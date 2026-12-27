@@ -51,7 +51,23 @@ It goes to sleep with 194 = FF002A4A, 18C = 00680011, 706A0011, 706A0010.
 FW89's first version left out 1C4, 180, 1A0, 1CC, 1F4, 98, 9C and the waits. On the first phone the
 viewfinder then had single wrong bytes in some 6 % of its pixels, mostly bits read as 1 that were
 written as 0, in places where neighbouring data differ. That fits a memory at the edge of its
-timing. `camera: W2182 memory` in the log tells (../camera.md, "Checking an S75").
+timing. `camera: W2182 memory` in the log tells (../camera.md, "Checking an S75"). Nearly all of the
+wrong bytes in a preview of that phone were in the second half word of eight bytes, at every column:
+one beat of a transfer, not noise of the sensor.
+
+### Reading over the host bus
+
+A03F02C8 reads words: index register 6 bit 7 on (A03F06F8), the address, the words one by one from the
+same port, bit 7 off. It waits for the ready bit only when +132D0 of its configuration is not 1; the
+S75's driver sets it to 1. A03F0814 divides a long read into pieces of A000 bytes and waits 1 ms
+between them. On a phone the ready bit never came for FW89's memory reads (`ready 0`), whatever 18
+held.
+
+The stock runs with 18 = 3D982400, 24 = 08038220, 28 = 32002083 and index 5 = 11, set before the
+clocks ([w2182.md](w2182.md) fact 20); after a reset they are 31882900, 00038220, 00002380. FW89 makes
+the fact's writes when the camera opens, and gets 18 = 3D882000: the stock's other bits are for its
+interrupt pin. Reads were already right on the phone without them (1024 words, single, in a burst and
+from SRAM after SDRAM in the same burst).
 
 ### Capture
 
@@ -94,8 +110,15 @@ VIP writes the sensor's lines into banks of 16 lines in SRAM, the JPEG block rea
 6. The scaler and the output registers, C24 = 0, C10 = 886050 and then with bit 2.
 7. The status acknowledged, 80C, 820 = 1.
 
-In its viewfinder the capture never stops: the stock points the bridge's display overlay (610..66C) at
-the picture finished last, and the chip sends it to the panel. No pixel crosses the host bus.
+Between two pictures of the viewfinder FW89 only repeats step 6's C24 and C10 and step 7; its first
+version, which never made the reset, showed whole viewfinder pictures on a phone that way. A phone's
+sensor gives one every 66 ms (below), so the next one starts as soon as the last is read.
+
+In its viewfinder the stock's capture never stops: the stock points the bridge's display overlay (610..66C) at
+the picture finished last, and the chip sends it to the panel. No pixel crosses the host bus. The picture
+is 160 x 120, a quarter of the sensor's in each direction, so sixteen samples make one pixel. FW89
+needs the halved one for recordings and zoom, and averages four of its samples for one of the
+screen's.
 
 **A still, OV9650** (A03174EC mode 5). COM8 (13) &= E2: gain and exposure control off, white balance
 as it is. Table 19. The exposure (A1 bits 5:0, 10, 04 bits 1:0, in rows) times 1050/498, the frames'
@@ -103,7 +126,8 @@ rows. Above 1050 the rest goes to 2D (low) and 2E as extra rows of the frame. Up
 for each of the gain's (00) bits 6, 5 and 4 that is set, which is cleared, and for a low nibble above
 10, which becomes 0. Then **120 GSM frames, 554 ms**, which drops the frames begun in the old mode.
 The Micron takes its table 23 and 28 GSM frames, 129 ms; its sequencer keeps the exposure. The still is
-done with 139C bits 1 and 9. Clearing 820 as soon as the first line bank is there does no harm.
+done with 139C bits 1 and 9. The 120 frames are the stock's own (TCC_Task_Sleep(0x78) at the end of
+the mode change), so this second can't be shorter than that. Clearing 820 as soon as the first line bank is there does no harm.
 Table 0 resets the sensor on the way back; after the tables the stock writes 13 = E2, the gain (00) and
 exposure (04, 10, A1) from before the still, and 13 = E7, so the control goes on from there.
 
@@ -115,6 +139,10 @@ JPEG block, "The encoder" below; C10 = 886304 makes the thumbnail.
 
 A02AA448 (ati_midCaptureJpeg) makes the JPEG from the 4:2:0 picture in SDRAM, memory to memory:
 
+Before it, whenever the block was in its soft reset (148 bit 3), C10 bit 0 goes on and off, as in step
+5 of "Between two modes". The bsp's test on a real chip (`unit/ati/vip/vip.c`, `jpeg_reset`) does the
+same before each encode, and found the count of C20 exact and the marker at the end.
+
 1. C28 = 0, C10 = 0, 16 words to C14, C10 = 4000, 16 words to C14, C2C = 2A15, C10 = 6000, 86000,
    886000. C10 bit 14 selects the table that C14 fills: luma 0, chroma 1.
 2. 0C1C the size, 13F0 = 0, 13A0 = 80060 (a picture in memory, 4:2:0), its planes at 13A4..13AC, the
@@ -124,18 +152,30 @@ A02AA448 (ati_midCaptureJpeg) makes the JPEG from the 4:2:0 picture in SDRAM, me
    the stream overwrites as it is read.
 4. C24 = 0, C10 = 886002, 882002, the luma table again, 886002, the chroma table again, the status
    acknowledged, 13F0 = 1.
-5. Done with 13E8 = 303 and 139C idle. C20 bits 19:0 is the length in words. 13F0 = 0, C10 = 886000.
+5. Done with 13E8 = 303 and 139C idle. C20 bits 19:0 is the length in words; A03D238C acknowledges
+   139C until it stays the same and reads C20 then. 13F0 = 0, C10 = 886000.
 
 A word of C14 holds four table values in zigzag order, the first in the high byte. A value is 256 over
-the divisor in 8 bits, so few of the larger divisors are exact: 3 stands for 74 to 102. The stream is
-the entropy-coded data of a baseline JPEG with the standard's Huffman tables for luma on all three
-components, filled up with FF to whole words with the EOI marker at the end. The headers are the
-host's.
+the divisor in 8 bits (the stock's own is 255 over it, A03953C4), so few of the larger divisors are
+exact: 3 stands for 74 to 102.
 
-FW89 puts the picture at 81F000 and the stream at 800000, and before step 1 holds the JPEG block in its
-soft reset (148 = 8). It takes the headers' divisors back from the 8-bit values. It refuses a stream
-without EOI at the end, with another marker inside, or as long as the luma plane, and then takes the
-picture again with its own encoder, for the rest of the time until the next start.
+The stream is the entropy-coded data of a baseline JPEG with the standard's Huffman tables for luma on
+all three components, no restart markers (property 900C is always 0, A03C2B84), filled up with up to
+three FF to whole words, with the EOI marker in the last one. The headers are the host's, and the
+stock adds and checks nothing at the end. This is so in 21 photos of 1280 x 1024 that the stock took on
+three phones (two S75, one SL75).
+
+FW89 puts the picture at 81F000 and the stream at 800000, and takes the headers' divisors back from
+the 8-bit values. It begins with the whole reset (steps 4 and 5 above). Its first version made the
+soft reset without C10 bit 0, and on a phone the data of two photos were refused, with every status as
+it should be. That is the only step in which it differed from the stock and the bsp's test; that it was
+the cause is not proven.
+
+`w2182_jpeg_check` decodes the Huffman codes: the data are good when they give the 30,720 blocks of the
+picture and end there. It accepts the 21 photos. FW89 reads 64 bytes more than C20 says, sets the EOI
+marker itself, and reads the data again before it gives them up; the picture is gone by then, because
+the stream has overwritten it. Then the photo is taken again and encoded by the CPU. After two such
+photos in a row the bridge's encoder is left alone until the next start.
 
 ### The first phone's scrambled photos
 
@@ -146,7 +186,7 @@ saved picture had 320 x 240 new pixels in the corner of the luma plane, pieces o
 pictures, and for the rest what the SDRAM held since power-up (pages of 256 bytes of 00 and FF). The
 output bank was reported as finished all the same.
 
-FW89 now does all seven steps between modes and none between two viewfinder pictures. Before a still
+FW89 now does all seven steps between modes. Before a still
 it writes marks where its lines have to end: six down the luma plane and one at the end of each chroma
 plane. Any that is left, a missing status bit or a capture that doesn't stop is an error; the capture
 is done once more and then given up.
@@ -165,6 +205,14 @@ otherwise count is 94 bits 23:16. A03ABEE0 temporarily sets 84's high byte to 45
 clears 88 bit 6 and DAC bits, delays 400 us and restores the lock setting.
 The driver rejects a chip outside the measured range instead of forcing the
 trace's gain and offset.
+
+The OV9650 gets 12 MHz: A02AC750 asks for 12,000,000 Hz (48 for the AU70), and C0 = 7D is the PLL's
+192 MHz over 16. Its own PLL (6B = 4A, times 4) makes 24 MHz of it after the halving. Table 19 (11 = 80)
+reads 1050 rows of 1520 clocks with that, table 17 (11 = 83, a quarter of the clock) 498 of 800: **both
+take 66.4 ms a frame, 15 a second**, which is why the exposure carries over as 1050/498. Night mode is
+off (3B = 01), and both have the same edges (15 = 02), so the viewfinder's pixel clock is the slower
+one. The stock's viewfinder shows each frame; on a phone an earlier FW89 showed 5.5 a second, every
+third or second one.
 
 OV9650 operating modes at A03174EC use pointers A0317180 (modes 1/2),
 A0317184 (3/4), A0317188 and A031718C (5, selected by a sensor flag).

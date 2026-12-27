@@ -1,13 +1,16 @@
 /* SPDX-License-Identifier: MIT */
 /* The camera session over third_party/siecamera (D138): preview, stills, raw dumps. */
 #include <errno.h>
+#include <fcntl.h>
 #include <stdlib.h>
 #include <string.h>
+#include <unistd.h>
 #include <siecamera.h>
 #include <platform/camera.h>
 #include <platform/cpu.h>
 #include <board.h>
 #include <platform/display.h>
+#include <platform/logs.h>
 #include <hal/camera.h>
 #include <hal/os.h>
 
@@ -687,13 +690,30 @@ int camera_picture(
 	return ret;
 }
 
+#if FW89_IMAGE_HAS_S75
+/* For whoever reads the log: the last data refused, as the bridge gave them. */
+static void keep_refused(const uint8_t *data, size_t n) {
+	if (!platform_log_enabled() || platform_log_dir())
+		return;
+	int fd = open(PLATFORM_LOG_DIR "/camera-jpeg.bin", O_WRONLY | O_CREAT | O_TRUNC, 0644);
+	if (fd < 0)
+		return;
+	ssize_t done = 1;
+	for (size_t at = 0; at < n && done > 0; at += (size_t)done)
+		done = write(fd, data + at, n - at);
+	close(fd);
+	hal_log(HAL_LOG_INFO, "camera: refused JPEG kept in the logs%s", done > 0 ? "" : ", not whole");
+}
+#endif
+
 int camera_jpeg(unsigned size, unsigned zoom, enum camera_flash flash,
         const uint8_t reciprocals[128], camera_jpeg_fn fn, void *ctx) {
 #if FW89_IMAGE_HAS_S75
-	/* Once is enough to know that a phone's encoder doesn't do. */
-	static bool useless;
+	/* A photo costs seconds more when the encoder fails: after two in a row it is left alone until
+	 * the next start. */
+	static unsigned failures;
 	/* The bridge encodes whole sensor frames only. */
-	if (!bridge() || size || zoom || useless)
+	if (!bridge() || size || zoom || failures >= 2)
 		return -ENOTSUP;
 	const struct camera_size *s = &camera_sizes[size];
 	enter();
@@ -713,8 +733,15 @@ int camera_jpeg(unsigned size, unsigned zoom, enum camera_flash flash,
 		uint64_t captured = hal_time_us();
 		if (lit)
 			light_out();
-		useless = ret == -ENOTSUP;
+		if (ret == -EBADMSG) {
+			keep_refused(data, n);
+			hal_dma_free(data);
+			ret = -ENOTSUP;
+		}
+		if (ret == -ENOTSUP)
+			failures++;
 		if (!ret) {
+			failures = 0;
 			ret = fn(ctx, s->width, s->height, data, n);
 			hal_dma_free(data);
 			hal_log(HAL_LOG_INFO, "camera: picture %ux%u: capture %lu ms, use %lu ms (%d)",

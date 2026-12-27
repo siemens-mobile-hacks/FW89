@@ -67,6 +67,19 @@ void w2182_memory_check(
 /* How many of W2182_CHECK_WORDS at address differ between one burst and a word at a time. */
 unsigned int w2182_memory_differs(const struct w2182_io *io, uint32_t address, uint32_t *work);
 
+/*
+ * A viewfinder's frame looked over for the log. Lone bytes stand out from both neighbours, which
+ * agree: noise of the sensor has them anywhere, a fault on a bus or in the memory prefers some
+ * places of the 16 bytes that the memory moves at once.
+ */
+struct w2182_view_check {
+	uint32_t changed;    /* words that a second reading gave differently */
+	uint32_t lone[3];    /* in Y, Cb and Cr */
+	uint32_t places[16]; /* the lone bytes by their address */
+};
+/* work has W2182_CHECK_WORDS words. */
+void w2182_view_check(const struct w2182_io *io, uint32_t *work, struct w2182_view_check *out);
+
 /* Ends a capture: waits until the frame under way is through. -ETIMEDOUT if it never is. */
 int w2182_capture_stop(const struct w2182_io *io);
 /*
@@ -74,6 +87,8 @@ int w2182_capture_stop(const struct w2182_io *io);
  * 640x480. A still: w x h, with marks where its lines have to go.
  */
 void w2182_view_start(const struct w2182_io *io);
+/* The next one after a viewfinder's frame that came whole, without the reset's waits. */
+void w2182_view_again(const struct w2182_io *io);
 void w2182_still_start(const struct w2182_io *io, unsigned int w, unsigned int h);
 #define W2182_VIEW_BASE W2182_SDRAM_BASE
 /* Waits for the viewfinder's frame and stops the capture: -ECANCELED by abort, -ETIMEDOUT. */
@@ -93,5 +108,20 @@ int w2182_still_wait(const struct w2182_io *io, unsigned int w, unsigned int h,
  */
 int w2182_jpeg_encode(const struct w2182_io *io, unsigned int w, unsigned int h,
         const uint8_t reciprocals[128], const volatile bool *abort, struct w2182_jpeg *out);
-/* Whether n bytes can be such data: EOI at the end and no other marker. */
-bool w2182_jpeg_plausible(const uint8_t *data, uint32_t n);
+/* What a check of such data found. */
+struct w2182_jpeg_check {
+	uint32_t blocks, wanted; /* decoded one after the other, and those of the whole picture */
+	uint32_t end;            /* the byte after the last of them, where the EOI marker belongs */
+	uint32_t stuffed;        /* FF00 pairs */
+	uint32_t markers;        /* others before the end, the first one's place and code */
+	uint32_t marker_at;
+	uint8_t marker;
+};
+/* Read past the counted length, in case the count was short. */
+#define W2182_JPEG_MARGIN 64u
+/*
+ * Decodes the n bytes' Huffman codes: 0 when they give every block of w x h in 4:2:0 and no more
+ * than a fill, a marker and the margin follow; -EBADMSG when they don't; -ENOMEM.
+ */
+int w2182_jpeg_check(const uint8_t *data, uint32_t n, unsigned int w, unsigned int h,
+        struct w2182_jpeg_check *out);
