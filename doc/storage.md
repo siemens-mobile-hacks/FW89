@@ -112,7 +112,7 @@ range, `[flash] apps_min` and `apps_max`, and the default, the data region's sta
 | | Lowest | Default | Highest | Step |
 |---|---|---|---|---|
 | EL71, E71 | A1000000 | A1800000 | A2000000 | 8 MiB |
-| S68 | A1000000 | A1800000 | A2000000 | 8 MiB |
+| S68 | A1000000 | A1800000 | A2000000 | 8 MiB; 2 MiB with two Intel dies |
 | S75 | A1000000 | A1800000 | A1E00000 | 2 MiB |
 
 - A border is the start of a read-while-write partition, so code in the apps area runs while `/data`
@@ -121,7 +121,7 @@ range, `[flash] apps_min` and `apps_max`, and the default, the data region's sta
   holds:
   1. With all of the stock's volumes there, it is the highest one that isn't above the lowest volume.
      The apps area so has what the stock leaves unused: up to A1C00000 on the S75, A1800000 on the
-     S68 and A2000000 on the EL71 and E71.
+     S68 (A1C00000 with two Intel dies) and A2000000 on the EL71 and E71.
   2. Otherwise it is the highest one that isn't above the lowest block with a volume's label.
   3. Without any label (an erase that a cut of power stopped, a blank phone) it is the first one, from
      the default up, above which everything reads erased. What is installed is then never taken.

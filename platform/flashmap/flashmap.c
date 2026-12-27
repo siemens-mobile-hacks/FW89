@@ -105,7 +105,8 @@ static const uint8_t *labelled_header(uint32_t addr) {
 
 #ifndef FW89_RAMBOOT
 /* A border (D154): a partition starts there, as the apps area holds code that runs while /data is
- * written, and below it lie whole erase blocks only, which the installer handles one at a time. */
+ * written, and below it each block of the board is one or more whole erase blocks: an S68 has 256 KiB
+ * blocks or, with two Intel dies, 128 KiB ones. */
 static bool valid_border(uint32_t at) {
 	const struct fw89_board *b = fw89_board();
 	const struct hal_cfi_chip *c = chip_at(at);
@@ -114,9 +115,9 @@ static bool valid_border(uint32_t at) {
 	if (!c || at < b->apps_min || at > b->apps_max || hal_cfi_partition(c, at, &start, &size) ||
 	        start != at)
 		return false;
-	for (uint32_t a = b->apps_min; a < at; a += b->flash_block)
+	for (uint32_t a = b->apps_min; a < at; a += size)
 		if (!(c = chip_at(a)) || hal_cfi_block(c, a, &start, &size) || start != a ||
-		        size != b->flash_block)
+		        (a % b->flash_block) + size > b->flash_block)
 			return false;
 	return true;
 }

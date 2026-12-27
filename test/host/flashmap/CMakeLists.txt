@@ -28,6 +28,20 @@ foreach(board el71 s75 s68)
 	add_test(NAME flashmap.${board} COMMAND test_flashmap_${board})
 endforeach()
 
+# An S68 with two Intel dies: two or more erase blocks in each block of the board.
+set(gen "${CMAKE_CURRENT_BINARY_DIR}/gen-s68")
+add_executable(test_flashmap_s68_pair test_flashmap.c fake_cfi.c
+	"${FW89_ROOT}/platform/flashmap/flashmap.c" "${FW89_ROOT}/platform/flashmap/flash_ops.c" "${gen}/board.c")
+set_target_properties(test_flashmap_s68_pair PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
+target_include_directories(test_flashmap_s68_pair PRIVATE "${gen}"
+	"${FW89_ROOT}/hal/include" "${FW89_ROOT}/platform/include")
+target_compile_definitions(test_flashmap_s68_pair PRIVATE FW89_BOARD_NAME_STR="s68" FAKE_INTEL_PAIR)
+target_compile_options(test_flashmap_s68_pair PRIVATE -g -O1 -Wall -Wextra -Werror
+	-include "${CMAKE_CURRENT_SOURCE_DIR}/fake_cfi.h" ${FW89_FLASHMAP_SANITIZE})
+target_link_options(test_flashmap_s68_pair PRIVATE ${FW89_FLASHMAP_SANITIZE})
+add_dependencies(test_flashmap_s68_pair test_flashmap_s68)
+add_test(NAME flashmap.s68_pair COMMAND test_flashmap_s68_pair)
+
 # The NOR driver's AMD command set (hal/src/cfi, cfi_bus.c's hal_cfi_put included) with flashmap
 # against a bus-level model of the owner's S75 flash, two Spansion S29WS256N dies, under the S75's
 # RAM and installed rules (amd/test_cfi_amd.c). amd/pmb887x.h stands in for the EBU registers.

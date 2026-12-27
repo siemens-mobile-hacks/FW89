@@ -941,6 +941,8 @@ emu_tests() {
 		test/emu/erase_drives_test.py --no-build
 	emu_test --parts stock erase-drives-spansion s75 '^(stock|sizes|FAIL|PASS)' \
 		test/emu/erase_drives_test.py --no-build --spansion
+	emu_test --parts 'erase resize stock' erase-drives-pair s68 '^(stock|packages|cancel|erase|again|resize|sizes|FAIL|PASS)' \
+		test/emu/erase_drives_test.py --no-build --intel-pair
 	# D125: the stock /cache's format cut: the question once the UI is up (golden), Not now, the
 	# Settings > Storage row asking again, Format (golden), and /cache formatted after a reset
 	emu_test --alone cut-format 'el71 s75' '^(found|again|FAIL|PASS)' \

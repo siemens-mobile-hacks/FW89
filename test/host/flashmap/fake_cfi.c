@@ -86,7 +86,7 @@ void fake_init(void) {
 	nlocks = 0;
 	nchips = 0;
 	data_start = data_size = 0;
-#if FW89_IMAGE_HAS_EL71 || FW89_IMAGE_HAS_S68
+#if (FW89_IMAGE_HAS_EL71 || FW89_IMAGE_HAS_S68) && !defined(FAKE_INTEL_PAIR)
 	static const struct hal_cfi_region r[] = {{0, 256, 0x40000}};
 	next_part_size = fake_cs0_parts ? 0x800000u : 0;
 	add_chip(0xA0000000u, 0x4000000u, r, 1, 1024, HAL_CFI_CMDSET_INTEL_PERF);
