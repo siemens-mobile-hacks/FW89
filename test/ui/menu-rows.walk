@@ -113,9 +113,9 @@ key center
 wait 3000
 shot removed
 key center
-expect mainmenu/target
+expect shortcuts/target
 key 2
-expect mainmenu/targets
+expect shortcuts/targets
 key center
 expect menu
 shot replaced

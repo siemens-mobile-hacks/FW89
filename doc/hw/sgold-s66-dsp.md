@@ -289,24 +289,46 @@ and frame code of the CX75 v25 decompile to the same.
 A recording leaves `microphone on ok=… id=… bias=… 48=… 4a=… 4b=…` (read back) and
 `microphone: N frames, … late, … lost` in the log.
 
-## The streams of the other stocks
+## The streams of the stocks
 
-Each SGOLD stock loads one patch stream, found by its form (`tools/dsp_bundle.py`) and compared record by
-record. The first record is P:0000, 100 words, and all branch to 0020.
+Each SGOLD stock loads one patch stream, found by its form (`tools/re/stock_dsp_stream.py`, whose `--check`
+compares a dump with FW89's table) and compared record by record. The first record is P:0000, 100 words,
+and all branch to 0020.
 
 | Bytes | SHA-256 | Stocks and place |
 |---|---|---|
+| 9192 | 63b53f6e21d9… | S66 v34 A11A8886 |
 | 8000 | 693f539c6bd9… | C65 v56 A130BFCC, CX65 v50 A13B2552, CX70 v56 A13240DC, M65 v58 A13B2A1E, S65 v58 A13E9C50, SK65 v50 A0B58F30, SL65 v53 A13BA75E, SP65 A13E2A58 |
 | 8202 | 6f83d473ee65… | C72 v22 A1326650, C75 v24 A0C55030, CF75 v23 A0C5EF58, CX75 v25 A0D07080, M75 v25 A0D0533C, ME75 v22 A0C53600 |
+| 9192 | fcda3e6aa12b… | C6V A1400F68; early versions of the S65, CX70, C65 and SL65 too |
 | 8118 | d4fcf754dfc9… | CX75 v13 |
-| 9192 | 63b53f6e21d9… | S66 v34 A11A8886, the one FW89 loads on every phone |
-| 9192 | fcda3e6aa12b… | C6V A1400F68 |
 
-They hook the ROM through the same table at P:0FE0. With the code's own addresses taken out, these
-hooks still differ: 584E and 58DB (the 8202 and 8118 streams), 5875 and 5877, the AMR coder and decoder (the
-same two), 5895, the interrupt entry, 58D3, the radio and interrupt service (the S66's and C6V's against the
-others), 58D4, the codec clock's sync (C6V). The 8202 stream has data at D:3A1D–3A1F that the others don't.
-What the differences do hasn't been read; recording, playback and call speech run through them.
+**FW89 gives each phone the first of these that its model's newest stock loads** (`R65_DSP_STREAM` in
+`tools/boardgen/r65_stock.py`, board data `dsp_stream_sha256`). The build takes the S66's from `FW89_FULLFLASH_S66`
+and the other three from any dumps it finds in `FW89_FULLFLASH_<PHONE>` (`tools/sgold/audio.py`): the C65, the
+CX75 and the C6V serve all, as would any other phone of the row. They cost 25,394 bytes of flash and no RAM.
+A stream that no dump has is a warning in the build's output; its phones get the S66's, and their log says so:
+`stream 63b53f6e: the S66's, this image has none of this phone's stock`. A phone that has its own logs only
+the first four bytes of the hash.
+
+They hook the mask ROM through the same table at P:0FE0. All hooks that FW89's playback, MIDI and recorder
+run through are the same code in every stream, only at other addresses. What differs, against the S66's:
+
+| Place in the S66's | Streams | What it does |
+|---|---|---|
+| P:0D5F–0FDF | 8000, 8202, 8118 | Nothing: the S66's and C6V's are filled up with `nop` |
+| Hooks 5875 and 5877 (ROM P:3EED–4108) | 8202; 8118 only 5875 | Stricter limits for a bad frame in the AMR decoder of a call's downlink |
+| Hook 584E, case 3 (ROM P:1DB6) | 8202, 8118 | The start of a call's speech decoder leaves the received frame's buffer D:28A9–28F5 as it is; the others clear it |
+| Hook 5895, the interrupt's entry | 8202, 8118 | Saves and restores the register MIXP around the interrupt; the others don't, which could spoil a calculation in progress |
+| Stages 39 and 3B of the sound chain (P:03B9, 03ED) | 8000, 8202, 8118 | The fade-in that protects the ear when it rings ("ASP"): other time constants. FW89 doesn't send these records |
+| P:09A5, behind hook 58D3's entry | 8000, 8202, 8118 | A correction that follows the network's clock may not become positive |
+| Hook 58D3's measurement records (P:08EA–091E) | C6V | Fills them in another order |
+| Hook 58D4 (P:0B80) | C6V | No protection from interrupts while the sound's clock is corrected |
+| Hook 58DB (P:06EA) | 8202, 8118 | Clears 4 words instead of 5 at D:41EA; what they are for hasn't been read |
+
+So a phone with the S66's stream sounds and records the same. The differences are in calls: on the C72, C75, CF75, CX75,
+M75 and ME75 mostly in how an AMR call sounds in bad reception. That is read from the code;
+no emulated call has shown it.
 
 ## Stock MIDI
 

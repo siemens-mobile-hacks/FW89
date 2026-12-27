@@ -153,7 +153,7 @@ void ui_port_switch_off(void) {
 }
 
 void ui_port_restart(void) {
-#ifndef FW89_SGOLD_FULL
+#if UI_HAS_RESTART
 	frozen = true;
 	if (ui_power_restart())
 		return;

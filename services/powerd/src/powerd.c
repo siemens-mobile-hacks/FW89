@@ -20,6 +20,7 @@
 #include <unistd.h>
 
 #include <audiod/audiod.h>
+#include <platform/accessory.h>
 #include <platform/cpu.h>
 #include <platform/display.h>
 #include <platform/flashmap.h>
@@ -30,7 +31,6 @@
 #include <platform/power.h>
 #include <platform/updater.h>
 #include <platform/watchdog.h>
-#include <safefile/safefile.h>
 #include <powerd/off_limit.h>
 #include <storaged/storaged.h>
 #include <telephony/cell.h>
@@ -59,7 +59,6 @@
 #define STOP_TIMEOUT     1000 /* audiod's stop at switch-off */
 /* A charger already attached won't generate a new insertion edge after switch-off. */
 #define OFFLINE_REQUEST FW89_VAR "/.offline-charge"
-#define RESTART_MARK    FW89_VAR "/.restart"
 #define USB_SAVE_MS     180000
 #define SHUTDOWN_UI_MS  1000  /* the UI's shutdown screen, when powerd switches off by itself */
 #define DSP_RETRY_MS    5000u /* the next try to idle a DSP that is in use */
@@ -1121,7 +1120,12 @@ static void request(const struct bus_msg *m, int len, uint32_t now) {
 				ret = -EINVAL;
 			else
 				ret = vibration_request(m->h.sender, req.id, req.value,
-				        P.mode != POWERD_MODE_CHARGE && P.bat.alert != POWERD_ALERT_EMPTY);
+				        P.mode != POWERD_MODE_CHARGE && P.bat.alert != POWERD_ALERT_EMPTY,
+				        charging() || accessory_vibra_locked());
+			if (ret >= 0) {
+				req.value = ret;
+				ret = 0;
+			}
 			break;
 		case POWERD_REQ_ACTIVITY:
 			apply(policy_activity(&P.pol, now), now);
@@ -1266,7 +1270,6 @@ static void *thread(void *arg) {
 		if (P.dsp_armed && !P.playing)
 			wait = sooner(wait, (int32_t)(P.dsp_next - now) > 0 ? P.dsp_next - now : 0);
 
-		wait = sooner(wait, vibration_wait());
 		struct pollfd pfd[2] = {{.fd = P.bus ? bus_fd(P.bus) : -1, .events = POLLIN},
 		                        {.fd = forward ? P.chg_fd[0] : -1, .events = POLLIN}};
 		watchdog_idle(P.wdt);
@@ -1279,7 +1282,6 @@ static void *thread(void *arg) {
 		        n > 0 && (len = bus_recv(P.bus, &m, 0)) != -EAGAIN; n--) {
 			if (len >= 0)
 				message(&m, len, now);
-			vibration_wait();
 			P.dsp_armed = true;
 		}
 
@@ -1356,7 +1358,10 @@ int powerd_start(void) {
 	P.wdt = watchdog_register("powerd", WDT_TIMEOUT_MS);
 	if (ret < 0)
 		say("display failed %d", ret);
-	vibration_init();
+	accessory_init();
+	int vibra = vibration_start();
+	if (vibra)
+		say("no vibration thread: %d", vibra);
 	P.bus = bus_open(BUS_EP_POWERD, 0);
 	if (!P.bus)
 		say("bus open failed %d", -errno);
@@ -1393,7 +1398,7 @@ int powerd_start(void) {
 			power_off();
 		offline = true;
 	}
-	bool restarted = unlink(RESTART_MARK) == 0;
+	bool restarted = unlink(POWERD_RESTART_MARK) == 0;
 	P.start = (uint8_t)policy_start_reason(reason, offline, restarted);
 	if (restarted)
 		say("restarted, not started by %s", power_start_name(reason));
@@ -1484,16 +1489,6 @@ static void stack_report(bool restart) {
 }
 #endif
 
-/* An empty file that the next powerd_start() finds and removes. */
-static int leave_mark(const char *path) {
-	safefile_mkdirs(FW89_VAR);
-	int fd = open(path, O_CREAT | O_WRONLY | O_TRUNC, 0600);
-	if (fd < 0)
-		return -errno;
-	close(fd);
-	return 0;
-}
-
 /* Everything but the last step of a switch-off or a restart: the UI told, audio stopped, sync.
    off_limit.h bounds all of it and gives the heartbeats. */
 static void wind_down(const char *reason, bool restart) {
@@ -1548,7 +1543,7 @@ static void wind_down(const char *reason, bool restart) {
 	watchdog_beat(P.wdt);
 	platform_log_flush();
 	if (restart) {
-		int ret = leave_mark(RESTART_MARK);
+		int ret = powerd_leave_mark(POWERD_RESTART_MARK);
 		if (ret < 0)
 			say("restart mark failed %d", ret);
 	}
@@ -1564,7 +1559,7 @@ void powerd_shutdown(const char *reason) {
 	wind_down(reason, false);
 	if (!strcmp(reason, "request") && P.mode == POWERD_MODE_NORMAL &&
 	        P.chg.state != POWERD_CHARGE_FAULT && charging()) {
-		int ret = leave_mark(OFFLINE_REQUEST);
+		int ret = powerd_leave_mark(OFFLINE_REQUEST);
 		if (ret == 0) {
 			sync();
 			off_limit_last();

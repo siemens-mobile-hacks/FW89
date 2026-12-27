@@ -412,6 +412,36 @@ class Full(unittest.TestCase):
             with self.assertRaises(ValueError):
                 audio.embedded(audio.MARKER * 2)
 
+    def test_dsp_streams(self):
+        """Each phone's own stream: collected by hash from any backup named, checked in the image, and
+        the phones without one named to the builder."""
+        def made_up(fill):
+            return struct.pack('<3H', 0, 0, 0x100) + bytes([fill]) * 0x200 + struct.pack('<2H', 2, 0x20)
+
+        one, two = made_up(1), made_up(2)
+        sha = [hashlib.sha256(s).hexdigest() for s in (one, two)]
+        table = {'s66': audio.S66_STREAM, 'c65': sha[0], 's65': sha[0], 'cx75': sha[1]}
+        quiet = {k: '' for k in os.environ if k.startswith(('FW89_FULLFLASH_', 'FW89_AUDIO_'))}
+        with tempfile.TemporaryDirectory() as directory, \
+                mock.patch.object(audio, 'R65_DSP_STREAM', table), mock.patch.dict(os.environ, quiet):
+            self.assertEqual(audio.collect(), {})
+            self.assertRegex(audio.warning([]), 'C65, S65; CX75. ')
+            backup = Path(directory) / 'backup'
+            backup.write_bytes(b'\xff' * 10 + made_up(3) + one + b'\xff' * 3)
+            with mock.patch.dict(os.environ, FW89_FULLFLASH_S65=str(backup)):
+                self.assertEqual(audio.collect(), {sha[0]: one})
+            self.assertRegex(audio.warning([sha[0]]), ': CX75. ')
+            backup.write_bytes(one + b'\xff' * 2 + two)
+            with mock.patch.dict(os.environ, FW89_FULLFLASH_CX75=str(backup)):
+                self.assertEqual(audio.collect(), {sha[0]: one, sha[1]: two})
+            self.assertIsNone(audio.warning(sha))
+            block = audio.STREAMS_MARKER + struct.pack('<H', 2)
+            self.assertEqual(audio.streams(b'image'), [])
+            self.assertEqual(audio.streams(b'image' + block + two + one), sha[::-1])
+            for bad in (block + one + made_up(3), block + one, block + one + two[:-2], 2 * (block + one + two)):
+                with self.assertRaises(ValueError):
+                    audio.streams(bad)
+
     @unittest.skipUnless(os.environ.get('FW89_FULLFLASH_S66'), 'no private S66 stock backup')
     def test_embedded_audio(self):
         original = Path(os.environ['FW89_FULLFLASH_S66'])

@@ -1,11 +1,10 @@
 /* SPDX-License-Identifier: MIT */
 /* The SGOLD phones (S66, S65 and the others of the sgold-132x176 image): what the flash layout FW89
- * found leaves to an update, and a switch-off, as no restart is known (doc/sgold-parity.md P9). */
+ * found leaves to an update, and their restart. */
 #include <string.h>
 
 #include <board.h>
 #include <hal/os.h>
-#include <hal/sgold.h>
 #include <hal/usart.h>
 #include <hal/wdt.h>
 #include <platform/display.h>
@@ -60,16 +59,11 @@ void phone_protect(const struct hal_cfi_chip *c, uint32_t block, bool done) {
 	(void)done;
 }
 
-/* As platform/power/sgold_power.c's power_off(), whose alarm and RTC mark FW89 has set already. */
+/* As platform/power/sgold_power.c's power_restart(). */
 _Noreturn void phone_leave(void) {
-	hal_log(HAL_LOG_INFO, "updater: switching off");
+	hal_log(HAL_LOG_INFO, "updater: restart");
 	display_backlight_set(0);
 	display_off();
-	if (!hal_sgold_power_off())
-		hal_log(HAL_LOG_ERR, "updater: PMIC switch-off request failed");
 	hal_usart0_flush();
-	/* If the PMIC ignores the request, its watchdog expires. */
-	hal_pmic_wdt_stop();
-	for (;;)
-		;
+	hal_scu_reset();
 }

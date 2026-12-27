@@ -145,6 +145,26 @@ For a 320 × 240 still, A0819A74 has 1280 × 1024 input and a centered 1280 × 9
 
 The stock geometry table is `A0819A34` with 0x20-byte stride (`A051AFB8` and the loaded pointer at `A8F5918C`). Input width and height are LE32 at +8/+0xC. The stock default requested format is 4 (`A051A14C`), with the large-area fallback in `A0603B40`. The callbacks installed by `A0603E34/A0603E44/A0603E50` carry the frame completion, buffer-pressure and error contexts respectively. Sensor-mode transitions are exposed by relative vtable slot +0x20 (`A06E91C0` for OV9650, `A06E9A7C` for OV9655, `A06EA3F0` for MT9M111).
 
+#### Zoom of a running stream
+
+The stock zooms without stopping the CIF, in the viewfinder and while it records:
+
+- `camdrv_set_parameter` (`A051B1CC`), parameter 3, stores the level at camera object +5 and sets the
+  flag at +6; an equal level does nothing. The levels divide the window by the floats at `A8F59190`
+  (1.0, about 1.495, 2.236, 3.344 and 5.0), about its centre (`camdrv_calc_zoom_window`, `A051A070`).
+- `camdrv_configure_window` (`A0519EEC`) registers `camdrv_planar_frame_done` (`A051A390`) as the
+  buffer callback. `cif_hisr` (`A0602C3C`) calls it at a frame's first 16 output lines while no next
+  buffer is set. With the flag set it writes the new window, scale and format (`cif_set_window`,
+  `A0603CE8`) and the next buffer, with the CIF in mode 3 and a frame in progress.
+- So the CIF must take window and scale at a frame's start, as it does the buffer address. That is
+  concluded from this code; the emulator's model does the same.
+- `camdrv_start_recording` (`A051AD98`) uses the same configuration. While recording,
+  `CamAE_VideoIsClientMsgAllowed` (`A067D3B8`) lets the request that sets a property (0xB) through,
+  and the driver's state table (`A0819B94`) takes "set parameter" in its recording state.
+
+FW89's stream is a chain of single frames, so the registers change while the CIF is idle between two
+of them, in the frame interrupt (`siecamera_stream_change`).
+
 ### What the CIF writes (format 2)
 
 The bsp names CTRL bits 7:5 = 2 `MBL420` (lib/data/modules/CIF.cfg, commit `dcbb44a`). An EL71 with sensor 10 captured frames with exactly the stock's register values above (owner's handset: 320 × 240 frames and 1280 × 1024 stills). Per pair of rows, 3W bytes:

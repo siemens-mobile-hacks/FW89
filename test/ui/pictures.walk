@@ -23,11 +23,11 @@ key 7                                              # zoom in: 200 %
 until pictures idle
 shot zoom2
 key center                                         # Centre again: back to fit
-key 0                                              # a quarter turn
-wait 500
+key 0                                              # a quarter turn, decoded for it
+until pictures idle
 shot rotated
-key hash                                           # full screen
-wait 500
+key hash                                           # full screen, decoded for it
+until pictures idle
 shot full
 key hash                                           # restore the bars
 wait 500

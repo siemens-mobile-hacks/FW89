@@ -17,7 +17,10 @@
  *   POWERD_EVT_SHUTDOWN struct powerd_shutdown: switching off now
  * Requests (payload struct powerd_req unless noted; replies carry status 0 or a negative errno):
  *   POWERD_REQ_VIBRATE .id strength 0..100, .value milliseconds (-1 until cancelled).
- *                      Zero in either field cancels this sender's pulse.
+ *                      Zero in either field cancels this sender's pulse. With
+ *                      POWERD_VIBRATE_JAVA in .id it follows the stock's rules for a MIDlet
+ *                      (doc/hw/vibra.md, "The same MIDlet on both"). The reply's .value is the
+ *                      motor's drive, 0..84.
  *   POWERD_REQ_STATUS    reply struct powerd_status
  *   POWERD_REQ_POWEROFF  the clean switch-off (one-way is fine; it doesn't return)
  *   POWERD_REQ_ACTIVITY  a key was pressed: restarts the timers, lights the screen (the
@@ -101,6 +104,7 @@ enum powerd_setting {
 
 /* POWERD_REQ_SET's value for the setting's default (Settings' reset). */
 #define POWERD_VALUE_DEFAULT INT32_MIN
+#define POWERD_VIBRATE_JAVA  0x100
 
 enum powerd_fake {
 	POWERD_FAKE_MV = 1,

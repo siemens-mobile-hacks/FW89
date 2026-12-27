@@ -30,8 +30,8 @@ No SGOLD phone has a charge-only start: one that is started by its charger start
 | **P6** Image name | the image's | `s66` in the header of the 16-phone image | rename |
 | **P7** Crash beep | yes | no | the PMIC's beeper registers from the stock |
 | **P8** DSP clock gated with the screen off | yes | no | |
-| **P9** Restart | yes | `-ENOTSUP`, not in the END menu | the stock's reset is known in part ([hw/sgold-s66-power.md](hw/sgold-s66-power.md#restart-boundary)): find out what it does before, then prove it on a phone |
-| Firmware updates from an `.upd89` file ([updates.md](updates.md)) | yes | on installed images; ends switched off instead of restarting; emulator only | a restart (P9); an update from the card, and any update, on a phone; the SK65 (its second flash die) and the CF75 with a Spansion flash; from a RAM boot, where the way back to the stock would be lost |
+| **P9** Restart | yes | yes, with each stock's own reset ([hw/sgold-s66-power.md](hw/sgold-s66-power.md#restart)); not from a RAM boot; emulator only | a phone: that the PMIC lives through the reset |
+| Firmware updates from an `.upd89` file ([updates.md](updates.md)) | yes | on installed images; emulator only | an update from the card, and any update, on a phone; the SK65 (its second flash die) and the CF75 with a Spansion flash; from a RAM boot, where the way back to the stock would be lost |
 | **P10** Switch-off steps | audio and radios stopped in order | flush and sync only, with the same 12 s limit | with P3 and telephony |
 | **P12** Accessory lines | yes | none: no headset detection or output, and no return to 115200 baud when a cable is changed. After 3 s of a wrong rate, or with `+++`, the port comes back ([obex.md](obex.md#speed)) | read the PMB8875's accessory line |
 | Loudness | the stock's volume steps | the stock's steps, up to its loudest, on every phone ([hw/sgold-board-facts.md](hw/sgold-board-facts.md) facts 34-37) | below the quietest step the volume is digital, where the DSP's gate cuts quiet passages |
@@ -55,7 +55,6 @@ No SGOLD phone has a charge-only start: one that is started by its charger start
 | Microphone | 16 kHz; a headset's | 8 kHz, the most the 0602 records (AMR); the phone's own only | the headset's with its route |
 | Wired headset | its own route, steps and microphone | no route; `out_sgold.c` refuses the output | the stocks' routes; the detection is P12 |
 | SRT tones: `.srt` files, the stock's tones, the call tones' generator | the DSP's generator | no `tone` output; no table in the image | does the 0602 have a generator |
-| The DSP's own patch stream per phone | the one of its stock, from the build's fullflash | every phone gets the S66 v34's | the stocks load five: one on the S65, SP65, CX65, CX70, C65, M65, SL65 and SK65, one on the C72, C75, CF75, ME75, CX75 v25 and M75, one each on the S66, the C6V and the CX75 v13. The same command table; they differ in the AMR coder and decoder (P:5875, 5877), the interrupt entry (5895), 584E, 58DB, 58D3 and 58D4, so in what records, plays and codes speech ([hw/sgold-s66-dsp.md](hw/sgold-s66-dsp.md), "The streams of the other stocks"). Next in line, before the recovery below |
 | DSP hang recovery (`dsp: hung`, restart, playback goes on) | yes | a DSP that stops leaves the phone without sound until it is switched off | |
 | Sound decoded on the DSP: AAC, MP3, FLAC | yes | the ARM decodes | in *Sound path* above |
 

@@ -10,11 +10,11 @@
 #include <hal/ringin.h>
 #include <pmb887x.h>
 
-#define RMC          1u /* the reset value: the module clock undivided */
-#define CLC_DIV8     0x30000u
-#define MODULE_HZ    26000000u
-#define HOLD_HZ      50u
-#define DUTY_HALF    500u /* permille */
+#define RMC       1u /* the reset value: the module clock undivided */
+#define CLC_DIV8  0x30000u
+#define MODULE_HZ 26000000u
+#define HOLD_HZ   50u
+#define DUTY_HALF 500u /* permille */
 
 static uint32_t pin_config;
 static bool held;
@@ -44,22 +44,38 @@ static void module_on(void) {
 		CAPCOM_CLC(CAPCOM1_BASE) = RMC << MOD_CLC_RMC_SHIFT;
 }
 
-static void pwm(unsigned int hz, unsigned int duty) {
-	uint32_t count;
-	unsigned int prescale;
-
-	module_on();
-	prescale = period_of(hz, &count);
-
+static void program_pwm(uint32_t count, unsigned int prescale, unsigned int duty) {
 	CAPCOM_T01CON(CAPCOM1_BASE) = 0;
 	CAPCOM_T0(CAPCOM1_BASE) = 0x10000u - count;
 	CAPCOM_T0REL(CAPCOM1_BASE) = 0x10000u - count;
 	/* Compare mode 7 for a duty, mode 0 (the channel off) for none. */
 	CAPCOM_CC(CAPCOM1_BASE, 5) = 0x10000u - (uint32_t)(count * duty / 1000u);
-	CAPCOM_CCM1(CAPCOM1_BASE) = (CAPCOM_CCM1(CAPCOM1_BASE) & ~CAPCOM_CCM1_MOD5) |
-	                            (duty ? CAPCOM_CCM1_MOD5_MODE3 : 0u);
-	CAPCOM_T01CON(CAPCOM1_BASE) = CAPCOM_T01CON_T0R_ENABLED |
-	                              (prescale << CAPCOM_T01CON_T0I_SHIFT);
+	CAPCOM_CCM1(CAPCOM1_BASE) =
+	        (CAPCOM_CCM1(CAPCOM1_BASE) & ~CAPCOM_CCM1_MOD5) | (duty ? CAPCOM_CCM1_MOD5_MODE3 : 0u);
+	CAPCOM_T01CON(CAPCOM1_BASE) = CAPCOM_T01CON_T0R_ENABLED | (prescale << CAPCOM_T01CON_T0I_SHIFT);
+}
+
+static void pwm(unsigned int hz, unsigned int duty) {
+	uint32_t count;
+
+	module_on();
+	unsigned int prescale = period_of(hz, &count);
+	program_pwm(count, prescale, duty);
+}
+
+bool hal_ringin_held(void) {
+	return held;
+}
+
+void hal_ringin_precise_note(unsigned int hz) {
+	if (hz < 1000 || hz > 3000)
+		return;
+	hal_irqstate_t s = hal_irq_save();
+
+	module_on();
+	uint32_t clock = CAPCOM_CLC(CAPCOM1_BASE) & CLC_DIV8 ? MODULE_HZ / 8u : MODULE_HZ;
+	program_pwm((clock + hz / 2u) / hz, 0, DUTY_HALF);
+	hal_irq_restore(s);
 }
 
 int hal_ringin_hold(void) {

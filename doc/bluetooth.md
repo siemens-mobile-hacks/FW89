@@ -143,7 +143,7 @@ device class, without which senders leave the phone out.
 
 In Files choose **Options → Send via Bluetooth** and a paired recipient. If another service is
 active, **Send** ends it and **Cancel** leaves it running. FW89 looks up Object Push and sends only
-that file; it counts as sent after the final OBEX response. A recipient confirmed not to support
+that file; it counts as sent after the final OBEX response. Several marked files go one after the other, each over a connection of its own; the first that fails ends it. A recipient confirmed not to support
 Object Push stays hidden until another profile search succeeds.
 
 ### Audio

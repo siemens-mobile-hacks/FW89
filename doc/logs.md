@@ -219,11 +219,9 @@ logs: EXIT not compacted: <error> (flash: …)
 `<way>` is `compacted` (with `exit.sav`), `compacted from RAM`, `not compacted without its file yet` (the
 longest report still fits), `not compacted` (no need) or `compaction failed` (the flash).
 
-**Crash sound.** At the end of a panic an SGOLD2 flash image plays two clicks 150 ms apart on the
-PMIC's key-click generator, a tone of its own so that it can be told from the stock's
-([hw/pmic.md](hw/pmic.md#crash-sound), `hal/src/pmic/pmic_crash_beep.c`). `fw89 crash-beep` plays it
-without a crash. RAM boots don't: it writes a PMIC value the stock never writes
-([D38](decisions.md)). How it sounds on a phone isn't recorded.
+**Crash sound.** After a fatal panic an SGOLD2 flash image plays the nine-note Moscow Metro
+turnstile melody on the [PMIC ringer](hw/pmic.md#crash-sound). `fw89 crash-beep` previews the
+sound without a crash. RAM boots skip it.
 
 ## Why did the phone go off?
 

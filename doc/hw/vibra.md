@@ -166,23 +166,83 @@ the fallback data is taken from the build's fullflash.
 
 ### FW89 runtime
 
-`powerd` (`services/powerd/src/vibration.c`) owns one deadline on the monotonic clock. A successful
-pulse replaces the previous one, so a stale timeout can't stop a newer pulse. A late cancellation
-from another bus endpoint has no effect. A failed transfer triggers a zero write, with failed stops
-retried every 50 ms. Shutdown prevents new starts and attempts a final stop. The power policy on
-SGOLD2 declines starts in charge-only mode and during the empty-battery countdown. This is FW89
-policy. The stock power-budget resource manager is not reproduced. SGOLD's powerd declines starts
-only while it has no battery reading.
+`powerd` owns the motor (`services/powerd/src/vibration.c`). It reads the battery and the temperature
+when a request comes, then a thread of its own, `vibra`, starts and stops the motor. The thread runs
+just above powerd's others and sleeps between the edges, so a sample, a charging check or a log line
+of powerd's doesn't hold up a stop. Start and stop are absolute times on the system tick (10 ms): a pulse
+starts at the first tick after the readings, at most 10 ms later, and lasts as long as asked.
+
+A successful request replaces the previous one; a cancellation from another bus endpoint has no effect.
+A failed write ends the vibration with a zero write, repeated every 50 ms until it works. Shutdown
+prevents new starts and attempts a final stop. The power policy on SGOLD2 declines starts in
+charge-only mode and during the empty-battery countdown. This is FW89 policy. The stock power-budget
+resource manager is not reproduced. SGOLD's powerd declines starts only while it has no battery
+reading.
+
+A MIDlet's requests carry `POWERD_VIBRATE_JAVA` and follow the stock's rules, below. FW89's own
+vibrations (calls, messages, alarms, `fw89_app_vibrate()`, SRT notes) are steady.
 
 Apps vibrate with `fw89_app_vibrate()` (sdk/include/fw89/app.h). To try the motor by hand:
-- the Developer app's vibration page: weak (30, 500 ms), medium (60, 500 ms), strong (100, 500 ms)
-  and long (100, 3000 ms); leaving the page stops the motor;
+- the Developer app's vibration page: weak (30, 500 ms), medium (60, 500 ms), strong (100, 500 ms),
+  long (100, 3000 ms), 20, 50 and 100 ms at strength 100, and what a MIDlet's 100 and 500 ms give.
+  Each row then shows the motor's drive, the value written to `0x47`, of 84. Leaving the page stops
+  the motor;
 - `fw89 powerd vibrate STRENGTH MS` on the console (strength 0-100).
+
+A debug build logs each request: strength, length and drive.
 
 Read-only checks with `eelite_find` and `vibra_parse` found ten usable curves in EL71 v45,
 E71 v45, S75 v40, S68 v52, S66 v34 and S65 v58. At a synthetic 3800 mV, 3000 dK and
 strength 100 the calculated drive byte was `48` on that E71 and `4E` on the other five.
 These are sample checks, never model defaults. See [powerd](../powerd.md) for requests.
+
+### The same MIDlet on both
+
+`test/java/vibra.jar` (`test/java/midlets/vibra`) calls every vibrator interface with the same lengths,
+on the stock and on FW89. The stock's register `0x47`, in the emulator with nothing plugged in:
+
+| | SGOLD2 (EL71 v45, S75 v40, S68 v52) | SGOLD (S66 v34, S65 v58) |
+|---|---|---|
+| `Display.vibrate(ms)` | yes | yes |
+| `com.siemens.mp.game.Vibrator` | no such class | `triggerVibrator(ms)` as `Display.vibrate`; `startVibrator()` until `stopVibrator()` |
+| `com.nokia.mid.ui.DeviceControl`, Samsung's and Motorola's classes | no such class | no such class |
+| Strength | 100 | 100 |
+| Motor | on 9.2 ms, off 9.2 ms (2 and 2 stock ticks) | on 244.6 ms, off 64.6 ms (53 and 14 ticks) |
+| Length | whole steps of 60 ms: 60 × ⌊ms / 60⌋, less about 4 ms | the same steps |
+| Under 60 ms | nothing (a blip of 0.5 ms) | nothing (2–6 ms) |
+| Another call meanwhile | takes over with its own length, the beat goes on | stops for 5 ms, begins with a new pulse |
+| `vibrate(0)` meanwhile | no effect | stops |
+
+The motor's time in milliseconds, for a request of:
+
+| | 50 | 100 | 200 | 500 | 1000 |
+|---|---|---|---|---|---|
+| SGOLD2 stock, first start to last stop | 0.5 | 56 | 175 | 471 | 951 |
+| SGOLD2 stock, motor on | 0.5 | 28 | 92 | 238 | 478 |
+| FW89 SGOLD2, motor on | 0 | 30 | 90 | 240 | 480 |
+| S66 stock, motor on | 2 | 58 | 178 | 413 | about 770 |
+| FW89 SGOLD, motor on | 0 | 60 | 180 | 420 | 780 |
+
+The beat comes from the effect the stock's Java loops: motor 100 at once, a light, end (EL71 A0216FF7,
+S75 v40 A103655F, S75 v47 A103416F, E71 A022279B, S68 A0DB4A8B). Its end stops the motor and the loop
+starts it again two ticks later, until the player's stop timer runs out. In the EL71:
+`NativeEffectProxy_playSimpleEffect` A0B6F68C, `jnf_effect_SetPlayParams` A0B6EFA0 (repeat, delay,
+duration), `SoundAE_PlayEffectSwitchOn` A05A4890, `rs_play_vibra_light_event` A06E554E,
+`Obs_StartNextLoop` A0CDBD70, `Obs_StartStopTimeTimer` A0CDF9C4. The player's function
+begins with the same instructions in the S75 v40 (A0310B5A) and v47 (A031127E).
+
+The Vibration setting doesn't matter to a MIDlet (S75 v40: with Vibration off the motor runs the same).
+What is plugged in does: see [the accessory lock](#accessory-lock). The calls return `true` in every
+case, also when the motor stays off. Whether the stock vibrates for a MIDlet during a call isn't known.
+
+FW89 does the same with its 10 ms tick: 10 ms on and off on SGOLD2, 240 and 60 ms on SGOLD. It differs
+in these points:
+
+- `vibrate(0)` stops the motor on every phone, as MIDP asks.
+- The vendor classes the stock lacks exist and vibrate in the phone's beat, Nokia's and Samsung's at the
+  strength given.
+- On SGOLD a stock vibration that replaces another may end later than its own length (500 ms, then
+  100 after 200: at 458 ms). FW89's ends by its own length.
 
 ### Stock alert patterns
 
@@ -267,8 +327,9 @@ Boot traces with `tools/emu/emu.py start NAME --device siemens-MODEL --flash STO
 --trace-time --sim virtual` confirm `07 = 09` on EL71 v45 (0.317 s), E71 v45 (0.319 s), S75 v47
 (0.188 s) and S66 v34 (0.154 s). They also confirm `47 = 00` in the startup burst on S75 and S66,
 and the E71 and S66 `07 = 0D` boost transition. Turning Vibration on under E71 Profiles changed
-the setting without a `0x47` write. Runtime pulse writes and the guards above come from static
-stock analysis. An incoming alert and the motor's physical behavior remain to be verified.
+the setting without a `0x47` write. A MIDlet's pulses and the accessory lock are measured (above); the
+other guards come from static stock analysis. An incoming alert and the motor's physical behavior
+remain to be verified.
 
 ### Details of the stock routines
 
@@ -287,9 +348,9 @@ Additional byte matches (table, writer's register instruction) are S75 v40
 match is binary evidence only. The build checks the table digest before converting the records to
 the same format as block 147. Missing ROM data leaves only handset calibration available.
 
-### Accessory lock on EL71
+### Accessory lock
 
-The guard before a stock motor note is an **accessory lock**. Both `rs_play_vibra_light_event` at
+The guard before a stock motor note is an **accessory lock**. In the EL71 both `rs_play_vibra_light_event` at
 A06E556E and `srt_play_note` at A06E63DA call the Thumb wrapper `vibra_accessory_locked` at
 A04B32AA. Its BLX at A04B32AC forwards the result of `acc_vibra_locked` at A0544C30. That function
 checks the connected accessory list at A8E26FD4 under its mutex against 28 IDs at A081F828. A match
@@ -308,20 +369,22 @@ The IDs, by the names A0544728 gives them:
 | 0x13, 0x1E, 0x21, 0x45 | no name |
 | the others | clip-on flash, TTY, Java device, FM radio, MP3 player, Mobile Music Set |
 
-The headsets and the music cable (0x14, 0x15, 0x20) are not among them. So the stock doesn't vibrate on a
-charger or a cable; that a plain charger enters the list as 0x0D is inferred from its name. FW89 doesn't
-apply the lock: a phone that charges vibrates.
+The headsets and the music cable (0x14, 0x15, 0x20) are not among them. In the emulator a MIDlet's
+vibration on the S75 v40 leaves the motor off with the data cable, the USB cable, the desktop charger and
+the music set, and runs it with either headset. A plain charger plugged into the running phone turns
+it off too. The S66 v34 leaves the motor off with the data cable and with the plain charger.
+
+FW89 keeps the lock for MIDlets: with a charger, and on SGOLD2 with what the connector's code names a
+cable or another accessory but no headset (`accessory_vibra_locked()`,
+`platform/accessory/accessory.c`). On SGOLD FW89 doesn't read the connector, so a MIDlet vibrates there
+with a data cable in. FW89's own vibrations have no lock: a phone that charges vibrates for a call.
 
 ### Emulator verification
 
-`test/emu/vibration_test.py` checks drive zero at boot, a 400 ms pulse, a replacement
-at a different strength, a backlight PWM change during that pulse and explicit cancellation
-after the replaced deadline. EL71, E71, S75 and S68 traces showed 406, 403, 403 and
-405 ms respectively. All four wrote `3F` at strength 60, followed by `4E` (EL71, S75,
-S68) or `47` (E71) at strength 100.
+`test/emu/vibration_test.py` (EL71, E71, S75, S68, S66) checks the register trace: drive zero at boot;
+pulses of 20, 50, 100 and 200 ms no more than 4 ms too long; a replacement at a different strength,
+a backlight change during it and a cancellation after the replaced deadline; and the MIDlet's seven
+lengths, pulse by pulse, while it draws without a pause and a thread of it computes.
 
-On S66 and S65 release images a temporary MIDlet called `Display.vibrate(400)`,
-slept 800 ms, called Siemens `Vibrator.startVibrator()`, slept 500 ms and exited
-without a stop. Register 47 showed zero at boot, a 397 ms (S66) or 391 ms (S65)
-pulse and a second drive cleared on VM exit. These checks establish the register
+These checks establish the register
 sequence and timing only. Motor response still needs handset testing.

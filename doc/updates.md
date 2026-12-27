@@ -149,8 +149,9 @@ chip has locked down is found before the first erase, and ends the update.
 - below 30 % battery on the S66, S65 and CX70. On the others FW89 can't read the battery
   ([sgold-parity.md](sgold-parity.md)): the prompt says so and asks to charge it fully first.
 
-**The end is a switch-off,** because no restart is proven on SGOLD (P9): the screen says to switch the
-phone on again, stays for 8 seconds, and the phone goes off, also after a refusal by the updater.
+**The end is a restart,** also after a refusal by the updater, with the stock's own steps
+([hw/sgold-s66-power.md](hw/sgold-s66-power.md#restart)). It is proven on no phone yet: the screen says to
+switch the phone on if it stays off, and stays for 8 seconds.
 
 | Memory | Use |
 |---|---|

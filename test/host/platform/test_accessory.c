@@ -95,6 +95,14 @@ static void check_type(const char *code, int want, unsigned low_ms, const char *
 	check_type_tx(code, true, want, low_ms, what);
 }
 
+static void check_locked(const char *code, bool want, const char *what) {
+	set(code, true);
+	if (accessory_vibra_locked() != want) {
+		fprintf(stderr, "%s (%s): the motor locked %d, expected %d\n", what, code, !want, want);
+		failures++;
+	}
+}
+
 /* The SCCU sleep's cable veto (D86): the UART peers only. */
 static void check_uart(const char *code, bool tx, enum accessory_kind kind, bool want, const char *what) {
 	/* The accessory before it is long gone. */
@@ -172,6 +180,13 @@ int main(void) {
 	check_type("T0T1", ACCESSORY_MONO_HEADSET, 0, "mono headset, button");
 	check("1000", true, ACCESSORY_OTHER, "data cable");
 	check("010T", true, ACCESSORY_OTHER, "desktop charger");
+	check_locked("0111", false, "none");
+	check_locked("T10T", false, "stereo headset");
+	check_locked("T0T0", false, "mono headset");
+	check_locked("0110", true, "music set");
+	check_locked("010T", true, "desktop charger");
+	check_locked("0000", true, "USB cable");
+	check_locked("1000", true, "data cable");
 	check_uart("0111", true, ACCESSORY_NONE, false, "none");
 	check_uart("1000", true, ACCESSORY_OTHER, true, "data cable");
 	check_uart("0000", true, ACCESSORY_OTHER, true, "USB cable");
@@ -234,6 +249,12 @@ int main(void) {
 	check("1000", false, ACCESSORY_OTHER, "data cable");
 	check("000T", true, ACCESSORY_OTHER, "TTY");
 	check("1110", true, ACCESSORY_OTHER, "ATC device");
+	check_locked("0011", false, "none");
+	check_locked("0T01", false, "stereo headset");
+	check_locked("TT01", false, "mono headset");
+	check_locked("T000", true, "USB cable");
+	check_locked("1000", true, "data cable");
+	check_locked("0111", false, "an unknown code");
 	check_uart("0011", true, ACCESSORY_NONE, false, "none");
 	check_uart("1000", true, ACCESSORY_OTHER, true, "data cable");
 	check_uart("T000", true, ACCESSORY_OTHER, true, "USB cable");

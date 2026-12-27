@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: MIT
 """update_test.py's cases for the SGOLD phones (doc/updates.md "SGOLD"): the debug image over a copy
-of the phone's stock, the update made by tools/sgold/update.py, and a switch-off at the end instead
-of a restart. The emulated S1D13716 has no card controller (doc/emu-gaps/2026-12-13-s66-mmc.md), so
+of the phone's stock, the update made by tools/sgold/update.py, and the stock's restart at the end
+(tools/re/stock_restart.py's steps), after which the phone starts from the flash as it was left. The emulated S1D13716 has no card controller (doc/emu-gaps/2026-12-13-s66-mmc.md), so
 the files lie in the phone.
 
   --case data      in the stock's FFS, FW89's /data beside a stock
@@ -27,8 +27,9 @@ import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-sys.path[:0] = [str(ROOT), str(ROOT / 'tools')]
+sys.path[:0] = [str(ROOT), str(ROOT / 'tools'), str(ROOT / 'tools/re')]
 import emu  # noqa: E402
+import stock_restart  # noqa: E402
 import upd89  # noqa: E402
 from boardgen import boardgen  # noqa: E402
 from sgold import contract, full, layout_plan, universal, update  # noqa: E402
@@ -104,30 +105,48 @@ def sgold_test(base_class, failed, old, new):
         def boot(self, flash, line, what):
             self.emu('start', self.name, '--device', f'siemens-{self.board}', '--flash', flash,
                      '--serial', '--rw', '--sim', 'none', '--battery', BATTERY,
-                     '--trace', 'FLASH*')
-            self.wait(rf'fw89_main: {line} board', 0, 120, what)
-            self.wait(r'fw89_main: ui 0', 0, 120, f'{what}: its UI')
-            self.wait(r'input: END released', 0, 120, f'{what}: its keys')
+                     '--trace', 'FLASH*', '--trace-io', 'PMIC,GPIO,EBU,CGU,SCU', '--trace-time')
+            self.started(0, line, what)
+
+        def started(self, start, line, what):
+            self.wait(rf'fw89_main: {line} board', start, 120, what)
+            self.wait(r'fw89_main: ui 0', start, 120, f'{what}: its UI')
+            if not start:  # END switched the phone on
+                self.wait(r'input: END released', 0, 120, f'{what}: its keys')
 
         def flash_now(self, start):
             """The flash as the phone reads it once FW89 has ended and before the first write. The
             emulator's file is behind it: it still lacks FW89's last lines of the log."""
             self.wait(r'updater: chip', start, 60, "the updater's first look at the flash")
-            path = self.out / 'before.bin'
-            path.unlink(missing_ok=True)
-            emu.monitor(self.name, f'pmemsave 0xA0000000 {layout_plan.SIZE:#x} "{path}"')
+            data = self.copy_flash('before')
             if 'updater: a0' in self.text(start):
                 raise failed('the updater wrote before the flash was copied')
+            return data
+
+        def copy_flash(self, name):
+            path = self.out / f'{name}.bin'
+            path.unlink(missing_ok=True)
+            emu.monitor(self.name, f'pmemsave 0xA0000000 {layout_plan.SIZE:#x} "{path}"')
             return path.read_bytes()
 
-        def off(self, start, what):
-            """The emulated PMIC cuts the power, which ends the emulator."""
-            pid = int((self.run_dir / 'pid').read_text())
-            self.wait(r'updater: switching off', start, 60, what)
-            end = emu.PhoneDeadline(self.name, 60)
-            while Path(f'/proc/{pid}').exists() and not end.expired():
+        def restart(self, start, line):
+            """The stock's reset, and the start after it. Returns the flash as the updater left it,
+            copied while it shows its last screen: the next start writes its log."""
+            after = self.copy_flash('after')
+            if 'updater: restart' in self.text(start):
+                raise failed('the phone restarted before the flash was copied')
+            self.wait(r'updater: restart', start, 60, 'the end')
+            end = emu.PhoneDeadline(self.name, 30)
+            while not (writes := stock_restart.until_reset(stock_restart.writes_of(
+                    (self.run_dir / 'trace.log').read_text(errors='replace')))):
+                if end.expired():
+                    raise failed('no reset')
                 time.sleep(0.1)
-            self.check(not Path(f'/proc/{pid}').exists(), 'the phone switches off')
+            problems = stock_restart.problems_of(writes)
+            self.check(not problems, f"the stock's restart {problems or ''}")
+            self.started(start + len(self.text(start).split('updater: restart')[0]), line,
+                         'the next start')
+            return after
 
         def files(self, parts):
             """The refused files: (name, what)."""
@@ -160,6 +179,9 @@ def sgold_test(base_class, failed, old, new):
             """The blocks unlocked since the updater's probe, from the flash model's trace: those
             whose contents differ now, once each, so none was erased and written back either."""
             trace = (self.run_dir / 'trace.log').read_text(errors='replace')
+            reset = next(m for m in stock_restart.WRITE.finditer(trace)
+                         if int(m[3], 16) == stock_restart.RST_CON)
+            trace = trace[:reset.start()]
             last = trace.rfind('cmd read cfi (98)')
             opened = [int(a, 16) % layout_plan.SIZE
                       for a in re.findall(r'unlock block ([0-9A-F]{8})', trace[last:])]
@@ -260,14 +282,10 @@ def sgold_test(base_class, failed, old, new):
             else:
                 self.written(start, 4 if self.case == 'data' else 60, parts)
                 line = 'START'
-            self.off(start, 'the end')
-            after = self.flash_file().read_bytes()
+            after = self.restart(start, line)
             self.compare(before, after, parts)
             self.blocks_opened(before, after)
-            next_flash = self.out / 'after.bin'
-            next_flash.write_bytes(after)
-            self.emu('stop', self.name)
-            self.boot(next_flash, line, 'the next start')
+            self.wait(r'powerd: restart worked, reset status 1', start, 60, "FW89's word on it")
             bad = re.search(r'PANIC|Assertion failed|sgold: CFI ', self.text())
             self.check(not bad, 'no fault in it')
 
