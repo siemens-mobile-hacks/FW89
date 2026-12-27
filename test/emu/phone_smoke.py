@@ -134,7 +134,7 @@ class Smoke:
 
     def shown(self):
         """The idle screen and the menu, an app opened and closed."""
-        info = self.send('fw89 display-info', r'display: panel (\S+) (\d+)x(\d+)')
+        info = self.send('fw89 display-info', r'display: panel (\S+) (\d+)x(\d+)\D')
         size = (int(info[2]), int(info[3]))
         self.send(f'fw89 {CFG}', r'test-cfg: OK')
         self.send(f'fw89 {STATUS}', r'ui-status: OK')

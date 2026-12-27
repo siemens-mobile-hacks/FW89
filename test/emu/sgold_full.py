@@ -36,7 +36,7 @@ SCREENS = {
     'apps': '6a6d542652d366d49f02d6fd6179756a730d3712d678ba8c471e39cbf7843487',
     'terminal': '2cc231ceaba0499829164752b06df2609df36eec404aea06c4a6400eca58f80a',
     'settings': 'b6fd35ad8601a04fba884e3e367b1cd31e104e46cafb96fe0988663b2ef90a2a',
-    'stock': '5645e0a84488ee4a32acd1f9c14996a71d2b65f9779187f6e8682c3e7fedc61d',
+    'stock': '9ed7f80a62ffc1cf5ccb0ec3db2f68185cded1d6a02228f1af05d48b4b302620',
     'picture': '327d7d47fdb7d70d0f792b0c92d7765a5a79e3b317c5f79b76d7937dea0bd16f',
     'fullscreen': '3778d133921e98927fbcc6b721d13f209e90614e68b293a2319cc26838d8cd54',
     'options': '2867a43c54e78b231966149366bb634e47940537bfbec9a30179ec89759923d2',
@@ -47,13 +47,13 @@ SCREENS = {
     'players': '7ef2969f27986b17fb884e876e4eb96c38ec1e76b032cfcf39a69eb517c3e4ab',
 }
 RAM_SCREENS = {
-    'files': '153680d5aa1d39d50aec48fe8f890a26efb537af619fc3da481aec4f8cb4bc77',  # no Apps drive
+    'files': '7611cc60f5c41ab69f36a1e7914eb0c25bfda56832d6fb83d9763e656ea6ec2d',  # no Apps drive
     'music': 'e77e16a293c8e265e252a7536e0d10b1b2681244168ebe1d5fd9f053132ba988',
     'fast': '36892dbbb587bc8d9757bb0d24322a3a80c3746422d45ff0b33ddaed788bc4a9',
     'power': '74cce5cb6d97c7f97b770f66429c1ddbe451821303b14050372fc2c179818fc6',
     'home': 'd2bc7567973609e6492bffb21c11f3c3794f81fdaea7380a41f266cdf68b75a2',
     'menu': '88383422d6168d7aa7635c34cab4964424ee76665222f8d02dbeeec5c95b9554',
-    'settings': 'fd34aae8c0676232d6094a66b1eecb2b8d7104ebe8d3e5035ca3fc68a68bd0b7',
+    'settings': '07f8515a10c7a496be891f425160d4956f858de26ba9f17590cbad433323adda',
 }
 # The launcher's slots (ui/appmgr/appmgr.c grid, menu_key): 7 Apps, 8 Music, 0 Files, # Settings.
 KEYS = {'terminal': 'kp_multiply up up up kp_enter', 'apps': '7', 'music': '8', 'files': '0',
@@ -141,8 +141,10 @@ def exercise(name, flash, ram=None):
     path = con.log.parent
 
     screens = {**SCREENS, **RAM_SCREENS} if ram else SCREENS
-    # The RAM Settings region ends above the Date and time row's clock.
-    regions = {**REGIONS, 'settings': (0, 16, 132, 84), 'power': (0, 120, 132, 176)} if ram else REGIONS
+    # In the RAM image the Settings region ends above the Date and time row's clock, and the drives'
+    # begins below the cache's free space.
+    regions = {**REGIONS, 'settings': (0, 16, 132, 84), 'files': (0, 68, 132, 176),
+               'power': (0, 120, 132, 176)} if ram else REGIONS
 
     def powered_off():
         # The PMIC cuts the power on the request, before the line after it leaves the UART.
@@ -310,16 +312,14 @@ def exercise(name, flash, ram=None):
         if not ram:
             screen('end-menu')  # Restart, GSM
         if ram:
+            screen('power')  # the Phone menu
+            press('f2')
             screen('home')
             wait(con, 'light: off 07=09', len(con.text()), timeout=60)
             press('down')
             screen('home')
-            press('f4', ms=1050)
-            screen('power')
-            press('f2')
-            screen('home')
             require('ui: sync' not in con.text(), 'shutdown on cancel')
-            press('f4', ms=1050)
+            press('f4')
             screen('power')
             press('kp_enter')
             powered_off()  # the emulator then waits for the next cable boot instead of exiting
