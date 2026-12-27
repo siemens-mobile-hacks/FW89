@@ -2057,3 +2057,11 @@ committed: changing it means every phone has to be written once more. [sgold-sta
   not be the user's any more.
 - The switcher's look follows the screen: cards show too little on the small ones, which start with the
   list.
+
+## D214. On SGOLD every photo is the bridge's own JPEG, and videos are coded by the CPU
+
+The bridges give no picture larger than the viewfinder's without coding it, so there is no BMP there and no
+larger picture is scaled by FW89: the sizes are what the chip's whole-number division gives, a small one a
+little larger than its name when zoomed. Videos are the same MP4 and AVI files as on SGOLD2, from the viewfinder's
+pictures, although the stocks' bridges code them faster: those paths need another file writer for each chip and
+can't be tried without a phone. [camera.md](camera.md#sgold)

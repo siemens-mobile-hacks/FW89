@@ -335,7 +335,8 @@ endforeach()
 
 set(siecamera "${FW89_ROOT}/third_party/siecamera")
 add_executable(test_camera fake/test_camera.c "${FW89_ROOT}/hal/src/camera/camera_port.c"
-	"${FW89_ROOT}/platform/camera/platform_camera.c" "${siecamera}/src/siecamera_cif.c"
+	"${FW89_ROOT}/platform/camera/platform_camera.c" "${FW89_ROOT}/platform/camera/camera_rgb.c"
+	"${siecamera}/src/siecamera_cif.c"
 	"${siecamera}/src/siecamera_sensor.c" "${siecamera}/src/siecamera_frame.c")
 target_link_libraries(test_camera PRIVATE fw89_encode)
 set_target_properties(test_camera PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
@@ -346,6 +347,20 @@ target_compile_options(test_camera PRIVATE -g -O1 -Wall -Wextra -Wpedantic -Wsha
 	${FW89_HAL_SANITIZE})
 target_link_options(test_camera PRIVATE ${FW89_HAL_SANITIZE})
 add_test(NAME hal.test_camera COMMAND test_camera)
+
+# The SGOLD phones' camera from platform/camera.h down to the DIF's words, on both display bridges.
+add_executable(test_sgold_camera fake/test_sgold_camera.c
+	"${FW89_ROOT}/platform/camera/platform_camera_epson.c" "${FW89_ROOT}/hal/src/dif/sgold_bridge.c"
+	"${siecamera}/src/siecamera_epson.c" "${siecamera}/src/siecamera_light.c"
+	"${siecamera}/src/siecamera_script.c" "${sgold_gen}/board.c")
+set_target_properties(test_sgold_camera PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
+target_include_directories(test_sgold_camera PRIVATE fake sgold_camera "${sgold_gen}"
+	"${FW89_ROOT}/hal/include" "${FW89_ROOT}/platform/include"
+	"${FW89_ROOT}/third_party/bsp/lib/gen" "${siecamera}/include")
+target_compile_options(test_sgold_camera PRIVATE -g -O1 -Wall -Wextra -Wpedantic -Wshadow -Werror -UNDEBUG
+	${FW89_HAL_SANITIZE})
+target_link_options(test_sgold_camera PRIVATE ${FW89_HAL_SANITIZE})
+add_test(NAME hal.test_sgold_camera COMMAND test_sgold_camera)
 
 add_executable(test_camera_i2c fake/test_camera_i2c.c "${FW89_ROOT}/hal/src/i2c/i2c.c")
 set_target_properties(test_camera_i2c PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)

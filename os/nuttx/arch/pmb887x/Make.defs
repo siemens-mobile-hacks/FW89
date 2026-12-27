@@ -94,6 +94,12 @@ CHIP_CSRCS += accessory_sgold.c capcom_edge.c
 # The card behind the S1D13716 (hal/src/mmci/s1d13716_mmc.c, doc/hw/sgold-s66-card.md).
 CHIP_CSRCS += s1d13716_mmc.c sd.c sd_regs.c
 ifneq ($(CONFIG_FW89_RAMBOOT),y)
+# The camera behind the display bridge (doc/hw/sgold-camera-sensors.md): the driver from
+# third_party/siecamera, its port and the session.
+VPATH += $(FW89_SRC)/hal/src/camera $(FW89_SRC)/platform/camera $(FW89_SRC)/siecamera/src
+CHIP_CSRCS += sgold_camera.c platform_camera_epson.c camera_rgb.c
+CHIP_CSRCS += siecamera_epson.c siecamera_light.c siecamera_script.c
+platform_camera_epson$(OBJEXT): CFLAGS += -marm -O2
 CHIP_CSRCS += sgold_adc.c sgold_battery.c light_battery.c vibra.c vibra_curve.c
 # The SIM card (doc/hw/sim.md "CX70"): SieGSM's card protocol on hal/sim, without layer 1.
 CHIP_CSRCS += sim.c card.c sim_info.c sgold_pps.c siegsm_os.c siegsm_cpu.c siegsm_simhw.c sgold_sim.c
@@ -138,7 +144,7 @@ HAL_CSRCS = boot.c board_detect.c board_match.c wdt.c clock.c ebu.c hwid.c stm.c
 # Its pictures are encoded above the platform, by services/encode.
 VPATH += $(FW89_SRC)/hal/src/camera $(FW89_SRC)/platform/camera $(FW89_SRC)/siecamera/src
 HAL_CSRCS += w2182_camera.c w2182_capture.c camera_port.c siecamera_cif.c siecamera_sensor.c siecamera_frame.c
-CHIP_CSRCS += platform_camera.c
+CHIP_CSRCS += platform_camera.c camera_rgb.c
 # Every pixel of the viewfinder and of the pictures goes through these.
 siecamera_frame$(OBJEXT) platform_camera$(OBJEXT) w2182_camera$(OBJEXT): CFLAGS += -marm -O2
 HAL_CSRCS += w2182.c i2c.c light.c gpio.c keypad.c clk32.c bt_uart.c

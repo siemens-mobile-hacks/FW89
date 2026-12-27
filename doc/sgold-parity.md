@@ -34,7 +34,6 @@ Started by its charger alone, a phone FW89 knows only charges
 | Web browser | Agave, preinstalled ([browser.md](browser.md)) | on the phones with Bluetooth, to be installed from its file | room in the apps area |
 | Card paging | RAM images | no | |
 | FW89 started from the memory card under the stock ([ramboot.md](ramboot.md#from-the-memory-card-s75-v47-el71-v45)) | EL71 v45, S75 v47 | no | a patch for each stock version |
-| Camera | EL71 and E71 | none: the bridge's camera side isn't driven ([camera.md](camera.md)) | |
 | Debug RAM image | yes | no: 8 MiB must hold everything | |
 
 **Sound**
@@ -50,6 +49,9 @@ Started by its charger alone, a phone FW89 knows only charges
 
 | Item | SGOLD2 | SGOLD | To do |
 |---|---|---|---|
+| Camera's debug commands `camera-dump` and `camera-bench` | EL71, E71 | `camera-record` only | the raw frames are the camera interface's, which SGOLD hasn't got |
+| Video recording | up to 15 pictures a second | 4 to 6 at 176 × 144 and 128 × 96 ([video-recording.md](video-recording.md#measured)) | the bridges' own video coding, as the stocks |
+| Raw photos (BMP) | yes | none: the bridge only gives JPEGs | |
 | Hot code of FFmpeg in SDRAM while a video plays | 60 KB ([video.md](video.md)) | runs from flash | the packages' saved layout has no room for it: it goes in together with a new one |
 
 **Power and accessories**

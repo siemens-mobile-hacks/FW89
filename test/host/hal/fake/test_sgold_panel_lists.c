@@ -62,6 +62,10 @@ void hal_mutex_unlock(hal_mutex_t *m) {
 void hal_log(enum hal_log_level level, const char *fmt, ...) {
 	(void)level, (void)fmt;
 }
+void hal_clk32_request(void) {
+}
+void hal_clk32_release(void) {
+}
 bool sgold_pixels_init(void) {
 	return true;
 }

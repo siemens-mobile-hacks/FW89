@@ -1,0 +1,497 @@
+/* SPDX-License-Identifier: MIT */
+/*
+ * siecamera's port on the display bridges of the SGOLD phones: register, memory and FIFO transfers
+ * as the stocks make them, the frame line, and which sensors this phone's stock looks for.
+ * Evidence: doc/hw/sgold-camera-s1d13716.md, sgold-camera-s1d13732.md, sgold-camera-sensors.md.
+ */
+#define FW89_REGS_PMB8875
+#include <errno.h>
+#include <string.h>
+#include <board.h>
+#include <pmb887x.h>
+#include <siecamera_epson.h>
+#include <hal/camera.h>
+#include <hal/clk32.h>
+#include <hal/gpio.h>
+#include <hal/os.h>
+#include <hal/sgold.h>
+#include "../dif/sgold_bridge.h"
+#include "../dif/sgold_pixels.h"
+#if __has_include("fw89_sgold_camera.h")
+#define FW89_SGOLD_CAMERA_IMPLEMENTATION
+#include "fw89_sgold_camera.h"
+#endif
+
+#define TICKS_MS(n)  ((n) * 4615u / 1000u + 1u)
+#define FRAME_PIN    GPIO_I2S3_CLK
+#define FRAME_WAIT   1000u /* ms; the stock waits without a limit */
+#define FRAME_SLICE  100u  /* an abort is seen after this */
+#define FRAME_FRESH  8000u /* us: a later reader could be passed by the sensor */
+#define BLIND_MS     150u  /* two frames at 15 a second, for a phone whose line doesn't move */
+#define DMA_LEAST    32u /* less than the pattern, which tries it */
+#define ERRORS_SHOWN 8u
+#define MEMORY       0x28u
+#define FIFO         0x9a6u
+
+#define PATTERN      64u /* words */
+
+static struct {
+	hal_sem_t frame;
+	bool sem_ready, held, still, tested, dma, slow, blind;
+	int line;
+	uint32_t pin;
+	volatile uint32_t edge_us, frames, shortest_us;
+	volatile bool waiting; /* the edges come all the time, a post only for a wait */
+	volatile bool *abort;
+	unsigned errors;
+} port;
+
+static bool wide(void) {
+	return fw89_board()->bridge_wide;
+}
+
+/* --- Transfers ------------------------------------------------------------------------------- */
+
+static bool put(bool data, uint16_t word) {
+	if (!port.held)
+		return false;
+	sgold_bridge_select(data);
+	bool ok = sgold_bridge_exchange(word, NULL);
+	sgold_bridge_release();
+	return ok;
+}
+
+static bool narrow_index(uint16_t reg) {
+	return put(false, 0x40) && put(true, reg & 0xff) && put(true, reg >> 8);
+}
+
+static uint16_t read_reg(void *ctx, uint16_t reg) {
+	uint16_t value = 0;
+
+	(void)ctx;
+	if (wide()) {
+		if (port.held)
+			hal_s66_bridge_read(reg, &value);
+	} else if (narrow_index(reg) && put(false, 0xc0)) {
+		sgold_bridge_select(true);
+		sgold_bridge_exchange(0, &value);
+		sgold_bridge_release();
+	}
+	return value;
+}
+
+static void write_reg(void *ctx, uint16_t reg, uint16_t value) {
+	(void)ctx;
+	if (!port.held)
+		return;
+	if (wide())
+		hal_s66_bridge_write(reg, value);
+	else if (narrow_index(reg) && put(false, 0x80))
+		put(true, value & 0xff);
+}
+
+/* The words of a transfer after its command, the select low. */
+static bool receive(void *data, uint32_t n) {
+	uint16_t v;
+
+	if (port.dma && n >= DMA_LEAST) {
+		if (sgold_dif_receive(data, n, wide()))
+			return true;
+		port.dma = false;
+		hal_log(HAL_LOG_WARN, "camera: DMA stopped, the CPU reads from now on");
+		return false;
+	}
+	for (uint32_t i = 0; i < n; i++) {
+		if (port.slow && !sgold_bridge_exchange(0, NULL))
+			return false;
+		if (!sgold_bridge_exchange(0, &v))
+			return false;
+		if (wide())
+			((uint16_t *)data)[i] = v;
+		else
+			((uint8_t *)data)[i] = (uint8_t)v;
+	}
+	return true;
+}
+
+/* n words through one register of the S1D13732; the last is clocked by 8000 with RS low. */
+static bool wide_burst(uint16_t reg, uint16_t *data, uint32_t n) {
+	bool ok = put(false, 0x4000) && put(true, reg);
+
+	if (!ok)
+		return false;
+	sgold_bridge_select(true);
+	if (!port.slow || n < 2)
+		ok = ok && sgold_bridge_exchange(0, NULL);
+	ok = ok && receive(data, n - 1);
+	sgold_bridge_select(false);
+	ok = ok && sgold_bridge_exchange(0x8000, &data[n - 1]);
+	sgold_bridge_release();
+	return ok;
+}
+
+static bool narrow_memory(uint32_t address, uint8_t *data, uint32_t n) {
+	write_reg(NULL, 0x20, address & 0xff);
+	write_reg(NULL, 0x21, address >> 8 & 0xff);
+	write_reg(NULL, 0x22, (uint16_t)(address >> 16));
+	bool ok = narrow_index(MEMORY) && put(false, 0xc0);
+	if (!ok)
+		return false;
+	sgold_bridge_select(true);
+	ok = ok && receive(data, n);
+	sgold_bridge_release();
+	return ok;
+}
+
+static bool read_memory(void *ctx, uint32_t address, void *data, uint32_t bytes) {
+	(void)ctx;
+	if (!bytes)
+		return true;
+	if (!wide())
+		return narrow_memory(address, data, bytes);
+	write_reg(NULL, 0x22, (uint16_t)(address | 1));
+	write_reg(NULL, 0x24, (uint16_t)(address >> 16));
+	return wide_burst(MEMORY, data, (bytes + 1) / 2);
+}
+
+static bool read_fifo(void *ctx, void *data, uint32_t bytes) {
+	(void)ctx;
+	return !bytes || wide_burst(FIFO, data, bytes / 2);
+}
+
+static void write_pattern(const uint8_t *data) {
+	for (unsigned reg = 0x20; !wide() && reg < 0x23; reg++)
+		write_reg(NULL, (uint16_t)reg, 0);
+	if (wide()) {
+		write_reg(NULL, 0x22, 0);
+		write_reg(NULL, 0x24, 0);
+		put(false, 0);
+		put(true, MEMORY);
+	} else {
+		narrow_index(MEMORY);
+		put(false, 0x80);
+	}
+	sgold_bridge_select(true);
+	for (unsigned i = 0; i < PATTERN * 2; i += wide() ? 2 : 1)
+		sgold_bridge_exchange(wide() ? (uint16_t)(data[i] | data[i + 1] << 8) : data[i], NULL);
+	sgold_bridge_release();
+}
+
+/* The S66's stock writes a pattern to the chip's memory and reads it back to choose between its two
+ * ways of reading (S66 A096FF80). FW89 also tries DMA with it, which no stock uses for the
+ * camera on the DIF. */
+static void test_memory(void) {
+	static uint8_t back[2 * PATTERN] __attribute__((aligned(HAL_DCACHE_LINE)));
+	uint8_t pattern[2 * PATTERN];
+	bool cpu;
+
+	if (port.tested)
+		return;
+	for (unsigned i = 0; i < sizeof(pattern); i++)
+		pattern[i] = (uint8_t)(i * 37 + 11);
+	port.slow = port.dma = false;
+	write_pattern(pattern);
+	cpu = read_memory(NULL, 0, back, sizeof(back)) && !memcmp(back, pattern, sizeof(back));
+	if (!cpu && wide()) {
+		port.slow = true;
+		cpu = read_memory(NULL, 0, back, sizeof(back)) && !memcmp(back, pattern, sizeof(back));
+	}
+	if (cpu && !port.slow) {
+		port.dma = true;
+		memset(back, 0, sizeof(back));
+		port.dma = read_memory(NULL, 0, back, sizeof(back)) && !memcmp(back, pattern, sizeof(back));
+	}
+	port.tested = cpu;
+	hal_log(cpu ? HAL_LOG_INFO : HAL_LOG_WARN,
+	        "camera: the bridge's memory %s, %02x%02x%02x%02x for %02x%02x%02x%02x, by %s",
+	        cpu ? "reads back" : "DOESN'T READ BACK", back[0], back[1], back[2], back[3], pattern[0],
+	        pattern[1], pattern[2], pattern[3],
+	        port.dma ? "DMA" : port.slow ? "the CPU, slow" : "the CPU");
+}
+
+/* --- Waits ------------------------------------------------------------------------------------ */
+
+static void on_frame(unsigned line, void *arg) {
+	uint32_t now = (uint32_t)hal_time_us(), span = now - port.edge_us;
+
+	(void)line;
+	(void)arg;
+	if (port.frames && span > 5000 && (!port.shortest_us || span < port.shortest_us))
+		port.shortest_us = span;
+	port.edge_us = now;
+	port.frames++;
+	if (port.waiting) {
+		port.waiting = false;
+		hal_sem_post(&port.frame);
+	}
+}
+
+static void lend(void) {
+	if (port.held)
+		hal_s66_bridge_end();
+	port.held = false;
+}
+
+static void take(void) {
+	port.held = hal_sgold_bridge_begin();
+	if (!port.held)
+		hal_log(HAL_LOG_ERR, "camera: the bridge doesn't answer");
+}
+
+/* An open still keeps the bridge: the encoder's FIFO has to be emptied as it fills. */
+static void sleep_ticks(void *ctx, unsigned ticks) {
+	(void)ctx;
+	if (port.still && ticks <= 1) {
+		hal_msleep(TICKS_MS(ticks));
+		return;
+	}
+	lend();
+	hal_msleep(TICKS_MS(ticks));
+	take();
+}
+
+static bool aborted(void) {
+	return port.abort && *port.abort;
+}
+
+static bool edge(void) {
+	uint32_t before = port.frames;
+
+	for (unsigned ms = 0; ms < FRAME_WAIT && port.frames == before && !aborted(); ms += FRAME_SLICE) {
+		port.waiting = true;
+		/* The edge may have come just before. A post that this wait misses ends the next one early,
+		 * which the count of frames then sees. */
+		if (port.frames == before)
+			hal_sem_timedwait(&port.frame, FRAME_SLICE);
+	}
+	port.waiting = false;
+	return port.frames != before;
+}
+
+static bool wait_frame(void *ctx) {
+	bool ok = true;
+
+	(void)ctx;
+	lend();
+	for (unsigned tries = 0; ok && tries < 3; tries++) {
+		if (port.blind) {
+			hal_msleep(BLIND_MS);
+			ok = !aborted();
+			break;
+		}
+		ok = edge();
+		if (!ok && !aborted() && !port.frames) {
+			port.blind = ok = true;
+			hal_log(HAL_LOG_WARN, "camera: no edge on GPIO%u in %u ms, pictures are taken by time",
+			        FRAME_PIN, FRAME_WAIT);
+		} else if (!ok && !aborted()) {
+			hal_log(HAL_LOG_WARN, "camera: the sensor's frames stopped after %lu",
+			        (unsigned long)port.frames);
+		}
+		take();
+		if (port.blind || (uint32_t)hal_time_us() - port.edge_us < FRAME_FRESH)
+			break;
+		lend();
+	}
+	if (!port.held)
+		take();
+	return ok && port.held;
+}
+
+static void bus_error(void *ctx, uint8_t device, uint16_t reg, uint16_t status) {
+	(void)ctx;
+	if (port.errors++ < ERRORS_SHOWN)
+		hal_log(HAL_LOG_WARN, "camera: sensor %02x register %04x failed, status %04x", device, reg,
+		        status);
+}
+
+/* --- The phone's sensors ----------------------------------------------------------------------- */
+
+static const struct siecamera_epson_port transfers = {NULL, read_reg, write_reg, sleep_ticks,
+        wait_frame, read_memory, read_fifo, bus_error};
+
+#ifdef FW89_SGOLD_CAMERA_IMPLEMENTATION
+static const struct fw89_sgold_phone *phone(void) {
+	const unsigned n = sizeof(fw89_sgold_camera_phones) / sizeof(fw89_sgold_camera_phones[0]);
+
+	for (unsigned i = 0; i < n; i++)
+		if (!strcmp(fw89_sgold_camera_phones[i].name, fw89_board()->name))
+			return &fw89_sgold_camera_phones[i];
+	return NULL;
+}
+#endif
+
+struct siecamera_epson *hal_sgold_camera(void) {
+#ifdef FW89_SGOLD_CAMERA_IMPLEMENTATION
+	/* Kept between sessions, as the driver wants it. */
+	static struct siecamera_epson camera = {.port = &transfers,
+	        .code = fw89_sgold_camera_code,
+	        .code_size = sizeof(fw89_sgold_camera_code),
+	        .select = fw89_sgold_camera_select};
+	const struct fw89_sgold_phone *own = phone();
+
+	if (!own || !own->count || fw89_board()->bridge == FW89_BRIDGE_NONE)
+		return NULL;
+	camera.chip = wide() ? SIECAMERA_S1D13732 : SIECAMERA_S1D13716;
+	camera.old_bus = own->old_bus;
+	return &camera;
+#else
+	return NULL;
+#endif
+}
+
+bool hal_sgold_camera_size(unsigned *width, unsigned *height) {
+#ifdef FW89_SGOLD_CAMERA_IMPLEMENTATION
+	const struct siecamera_epson *c = hal_sgold_camera();
+
+	if (!c)
+		return false;
+	const struct siecamera_script_sensor *s =
+	        c->sensor ? c->sensor : &fw89_sgold_camera_sensors[phone()->sensors[0]];
+	*width = s->width;
+	*height = s->height;
+	return true;
+#else
+	(void)width;
+	(void)height;
+	return false;
+#endif
+}
+
+/* --- Sessions ---------------------------------------------------------------------------------- */
+
+static bool line_on(bool rising) {
+	return hal_exti_attach((unsigned)port.line, rising ? HAL_EXTI_RISING : HAL_EXTI_FALLING,
+	               HAL_IRQ_PRIO_DEFAULT, on_frame, NULL) == 0;
+}
+
+static void frame_line(void) {
+	unsigned alt = 0;
+
+	if (!port.sem_ready)
+		hal_sem_init(&port.frame, 0);
+	port.sem_ready = true;
+	port.frames = port.shortest_us = 0;
+	port.errors = 0;
+	port.line = hal_gpio_exti_line(FRAME_PIN, &alt);
+	port.pin = hal_gpio_get_config(FRAME_PIN);
+	hal_gpio_config(FRAME_PIN, HAL_GPIO_IN_ALT(alt));
+	port.blind = port.line < 0 || !line_on(false);
+	if (!port.blind)
+		hal_exti_enable((unsigned)port.line);
+}
+
+static void frame_line_off(void) {
+	if (port.line >= 0)
+		hal_exti_detach((unsigned)port.line);
+	hal_gpio_config(FRAME_PIN, port.pin);
+}
+
+void hal_sgold_camera_still_edge(bool still) {
+	port.still = still && wide();
+	if (!wide() || port.blind)
+		return;
+	hal_exti_detach((unsigned)port.line);
+	if (line_on(still))
+		hal_exti_enable((unsigned)port.line);
+}
+
+bool hal_sgold_camera_begin(void) {
+	take();
+	return port.held;
+}
+
+void hal_sgold_camera_end(void) {
+	lend();
+}
+
+uint32_t hal_sgold_camera_frame_us(void) {
+	return port.shortest_us;
+}
+
+static bool wake(struct siecamera_epson *c) {
+	if (!wide()) {
+		sgold_bridge_reset();
+		return siecamera_epson_wake(c) == 0;
+	}
+	bool slept = !hal_bridge_awake();
+	if (!hal_bridge_wake(HAL_BRIDGE_CAMERA))
+		return false;
+	if (slept)
+		sleep_ticks(NULL, 50);
+	return true;
+}
+
+static void sleep_bridge(struct siecamera_epson *c) {
+	if (wide())
+		hal_bridge_sleep(HAL_BRIDGE_CAMERA);
+	else
+		siecamera_epson_sleep(c);
+}
+
+static int start(struct siecamera_epson *c) {
+#ifdef FW89_SGOLD_CAMERA_IMPLEMENTATION
+	const struct fw89_sgold_phone *own = phone();
+	uint16_t chip = read_reg(NULL, 0);
+
+	if (!wake(c)) {
+		hal_log(HAL_LOG_WARN, "camera: bridge %04x didn't wake up", chip);
+		return -EIO;
+	}
+	test_memory();
+	if (siecamera_epson_start(c, fw89_sgold_camera_sensors, own->sensors, own->count)) {
+		hal_log(HAL_LOG_WARN, "camera: none of the %u sensors of this phone answers (bridge %04x)",
+		        own->count, read_reg(NULL, 0));
+		sleep_bridge(c);
+		return -ENODEV;
+	}
+	hal_log(HAL_LOG_INFO, "camera: sensor %u, %ux%u, bridge %04x", c->sensor->id, c->sensor->width,
+	        c->sensor->height, read_reg(NULL, 0));
+	return 0;
+#else
+	(void)c;
+	(void)wake;
+	(void)test_memory;
+	(void)sleep_bridge;
+	return -ENODEV;
+#endif
+}
+
+int hal_sgold_camera_open(volatile bool *abort) {
+	struct siecamera_epson *c = hal_sgold_camera();
+	int ret = -EIO;
+
+	if (!c)
+		return -ENODEV;
+	port.abort = abort;
+	port.still = false;
+	frame_line();
+	if (!wide())
+		hal_clk32_request();
+	if (hal_sgold_camera_begin()) {
+		ret = start(c);
+		hal_sgold_camera_end();
+	}
+	if (ret) {
+		if (!wide())
+			hal_clk32_release();
+		frame_line_off();
+	}
+	return ret;
+}
+
+void hal_sgold_camera_close(void) {
+	struct siecamera_epson *c = hal_sgold_camera();
+
+	port.abort = NULL;
+	if (hal_sgold_camera_begin()) {
+		siecamera_epson_stop(c);
+		sleep_bridge(c);
+		hal_sgold_camera_end();
+	}
+	if (!wide())
+		hal_clk32_release();
+	frame_line_off();
+	hal_log(HAL_LOG_INFO, "camera: off, %lu frames, %u bus errors", (unsigned long)port.frames,
+	        port.errors);
+}

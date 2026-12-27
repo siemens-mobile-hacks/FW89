@@ -1,4 +1,5 @@
 /* SPDX-License-Identifier: MIT */
+#include <errno.h>
 #include <stdio.h>
 
 #include <fw89/fw89.h>
@@ -20,8 +21,8 @@ enum key {
 	ROW_HELP, /* a row, not a setting */
 };
 
-/* The still sizes fw89_camera_size() lists. Default: the stock's largest still (its own default
-   was not found). */
+/* The most still sizes fw89_camera_size() lists on a phone. Default: the stock's largest still (its
+   own default was not found). */
 #define CAMERA_SIZE_ROWS 4
 static const struct fw89_setting keys[] = {
         {KEY_SIZE, FW89_SETTING_INT, "size", 0, CAMERA_SIZE_ROWS - 1, 0, NULL},
@@ -73,15 +74,29 @@ fw89_settings *camera_prefs_open(void) {
 	return fw89_settings_open(&def);
 }
 
+/* A setting's highest value on this phone. */
+static int most(enum key k) {
+	unsigned w, h, count = 0;
+	if (k != KEY_SIZE)
+		return (int)keys[k - 1].max;
+	while (count < CAMERA_SIZE_ROWS && !fw89_camera_size(count, &w, &h))
+		count++;
+	return count ? (int)count - 1 : 0;
+}
+
+static bool makes_bmp(void) {
+	return fw89_camera_shoot(0, 0, FW89_CAMERA_FLASH_OFF, FW89_CAMERA_BMP, 80, -1) != -ENOTSUP;
+}
+
 static int get(fw89_settings *st, enum key k) {
 	int32_t v = st ? fw89_settings_get_int(st, k) : keys[k - 1].def;
-	return (int)(v < keys[k - 1].min || v > keys[k - 1].max ? keys[k - 1].def : v);
+	return (int)(v < keys[k - 1].min || v > most(k) ? keys[k - 1].def : v);
 }
 
 void camera_prefs_get(fw89_settings *st, struct camera_prefs *p) {
 	p->size = (unsigned)get(st, KEY_SIZE);
 	p->quality = qualities[get(st, KEY_QUALITY)];
-	p->format = (unsigned)get(st, KEY_FORMAT);
+	p->format = makes_bmp() ? (unsigned)get(st, KEY_FORMAT) : FW89_CAMERA_JPEG;
 	p->video_size = (unsigned)get(st, KEY_VIDEO_SIZE);
 	p->video_format = (unsigned)get(st, KEY_VIDEO_FORMAT);
 	p->video_preview = 1u << get(st, KEY_VIDEO_PREVIEW);
@@ -122,7 +137,7 @@ static const char *size_name(unsigned i, bool in_full, char *buf, size_t len) {
 
 /* A setting's choices are its values in order, the exposure's from the brightest. */
 static unsigned choices(enum key k) {
-	return (unsigned)(keys[k - 1].max - keys[k - 1].min) + 1;
+	return (unsigned)(most(k) - (int)keys[k - 1].min) + 1;
 }
 
 static int value_of(enum key k, unsigned choice) {
@@ -306,7 +321,7 @@ void camera_prefs_push(fw89_app *app, fw89_settings *st, bool video, bool flash,
 	const enum key *rows = video ? videos : photo;
 	unsigned count = video ? sizeof(videos) / sizeof(videos[0]) : sizeof(photo) / sizeof(photo[0]);
 	for (unsigned i = 0; i < count; i++)
-		if (rows[i] != KEY_FLASH || flash)
+		if ((rows[i] != KEY_FLASH || flash) && (rows[i] != KEY_FORMAT || makes_bmp()))
 			screen.rows[screen.count++] = rows[i];
 	fw89_screen_push(app, &prefs_def, NULL);
 }

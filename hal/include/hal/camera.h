@@ -25,3 +25,26 @@ int hal_camera_bridge_jpeg(struct siecamera *camera, const struct siecamera_geom
         const uint8_t reciprocals[128], uint8_t **data, size_t *size, volatile bool *abort);
 int hal_camera_bridge_exposure(struct siecamera *camera, int level);
 int hal_camera_bridge_i2c(void *ctx, uint8_t addr, uint8_t reg, bool read, uint8_t *data, size_t n);
+
+/*
+ * The SGOLD phones' cameras behind the display bridge (doc/hw/sgold-camera-sensors.md): siecamera's
+ * Epson driver over the bridge's session. NULL on a phone without one, or when the build had no
+ * scripts for it. One owner at a time (platform/camera/platform_camera_epson.c), and every
+ * call of the driver inside hal_sgold_camera_begin() and _end(); its waits lend the bridge to the
+ * panel and the card.
+ */
+struct siecamera_epson;
+struct siecamera_epson *hal_sgold_camera(void);
+/* The sensor's picture; before one was found, that of the first the phone's stock looks for (the
+ * others of a phone differ by 64 rows at most). False without a camera. */
+bool hal_sgold_camera_size(unsigned *width, unsigned *height);
+/* The bridge awake and the sensor found and set up; outside a session. *abort ends a wait for a
+ * frame. 0, -ENODEV when no sensor answers, -EIO. */
+int hal_sgold_camera_open(volatile bool *abort);
+void hal_sgold_camera_close(void);
+bool hal_sgold_camera_begin(void);
+void hal_sgold_camera_end(void);
+/* The stock waits for a still's frame at the line's other edge on the S1D13732. */
+void hal_sgold_camera_still_edge(bool still);
+/* The shortest time between two of the sensor's frames since the open, 0 before two. */
+uint32_t hal_sgold_camera_frame_us(void);

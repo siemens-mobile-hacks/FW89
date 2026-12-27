@@ -12,6 +12,7 @@
 #include <strings.h>
 
 #include <fw89/program.h>
+#include <fw89/system/camera.h>
 
 #include "apps.h"
 #include "icon.h"
@@ -269,13 +270,15 @@ static void label_jars(struct entry *e, unsigned n) {
 	free(say);
 }
 
-/* The S68 has the S75's packages, but no camera. */
+/* The S68, SP65 and SK65 have the other phones' packages, but no camera. */
 static bool listed(const struct fw89_store_item *it) {
 	struct fw89_device d;
+	unsigned w, h;
 	if (it->kind != FW89_MODULE_UI || it->hidden)
 		return false;
 	fw89_device_info(&d);
-	return strcmp(it->name, "camera") || strcmp(d.model, "S68");
+	return strcmp(it->name, "camera") ||
+	       (strcmp(d.model, "S68") && fw89_camera_size(0, &w, &h) != -ENODEV);
 }
 
 static void collect(void) {

@@ -13,6 +13,7 @@
 #include <hal/os.h>
 #include <hal/sgold.h>
 #include <hal/stm.h>
+#include "sgold_bridge.h"
 #include "sgold_pixels.h"
 
 enum {
@@ -58,6 +59,29 @@ static inline __attribute__((always_inline)) bool send_word(uint16_t word) {
 		if (!(DIF_CON & DIF_CON_BSY))
 			return true;
 	return sgold_dif_idle();
+}
+
+void sgold_bridge_select(bool data) {
+	GPIO_PIN(BRIDGE_CS) = HIGH;
+	GPIO_PIN(BRIDGE_CS) = LOW;
+	GPIO_PIN(RS) = data ? HIGH : LOW;
+}
+
+bool sgold_bridge_exchange(uint16_t out, uint16_t *in) {
+	bool ok = send_word(out);
+	if (in)
+		*in = (uint16_t)DIF_RB;
+	return ok;
+}
+
+void sgold_bridge_release(void) {
+	GPIO_PIN(BRIDGE_CS) = HIGH;
+}
+
+void sgold_bridge_reset(void) {
+	GPIO_PIN(BRIDGE_RESET) = LOW;
+	delay_us(260);
+	GPIO_PIN(BRIDGE_RESET) = HIGH;
 }
 
 static bool bridge_word(bool data, uint16_t word) {
@@ -163,13 +187,21 @@ static bool window(unsigned x, unsigned y, unsigned w, unsigned h) {
 /* The later R65 boards configure the bridge in 8-bit mode. The LR38826
  * and RGB565 pixels use 16-bit mode. See doc/hw/sgold-r65-peripherals.md. */
 static bool wide_mode;
+/* What the DIF is set to: the width in CON doesn't read back. */
+static uint32_t dif_con, dif_br;
+
+static void dif_set(uint32_t con, uint32_t br) {
+	dif_con = con;
+	dif_br = br;
+	DIF_CON = 0x4000;
+	DIF_BR = br;
+	DIF_CON = con & ~DIF_CON_EN;
+	DIF_CON = con;
+}
 
 static void serial_mode(bool wide) {
 	wide_mode = wide;
-	DIF_CON = 0x4000;
-	DIF_BR = sirius() ? 0 : 1; /* doc/hw/sgold-sirius.md */
-	DIF_CON = wide ? 0xf4030 : 0x74030;
-	DIF_CON = wide ? 0xfc030 : 0x7c030;
+	dif_set(wide ? 0xfc030 : 0x7c030, sirius() ? 0 : 1); /* doc/hw/sgold-sirius.md */
 }
 
 #define TICKS(n) ((n) * 4615u)
@@ -259,10 +291,7 @@ static bool code26_window(unsigned x, unsigned y, unsigned w, unsigned h) {
 }
 
 static void code26_mode(void) {
-	DIF_CON = 0x4000;
-	DIF_BR = 1;
-	DIF_CON = 0xf4050;
-	DIF_CON = 0xfc050;
+	dif_set(0xfc050, 1);
 }
 
 static bool code26_init(void) {
@@ -539,6 +568,8 @@ static sgold_pixels_close_fn pcf8882_open(unsigned x, unsigned y, unsigned w, un
 
 /* The small panels' DIF modes: the bridge set-up's at BR=1, the panel's at its own rate. */
 static void dif_mode(bool wide, unsigned br) {
+	dif_con = wide ? 0xfc030 : 0x7c030;
+	dif_br = br;
 	DIF_CON = 0x4000;
 	DIF_CON = 0x4030;
 	DIF_BR = br;
@@ -861,7 +892,8 @@ static void probe_bridge(bool wide) {
 
 static hal_mutex_t bridge_mutex;
 static atomic_bool bridge_mutex_ready;
-static bool bridge_up;
+static bool bridge_up; /* and it carries the card */
+static bool bridge_there;
 static uint32_t session_disp_cs;
 static bool session_narrow;
 
@@ -881,6 +913,7 @@ bool hal_sgold_display_init(void) {
 	bool ok = bring_up(&card);
 	init_sleeps = false;
 	bridge_up = ok && card;
+	bridge_there = ok && fw89_board()->bridge != FW89_BRIDGE_NONE;
 	hal_mutex_unlock(&bridge_mutex);
 	return ok;
 }
@@ -1013,6 +1046,7 @@ uint32_t hal_sgold_display_state(void) {
 void hal_sgold_display_adopt(uint32_t state) {
 	wide_mode = state & STATE_WIDE;
 	bridge_up = state & STATE_CARD;
+	bridge_there = fw89_board()->bridge != FW89_BRIDGE_NONE;
 	small_on = state & STATE_ON;
 	set_panel(state >> STATE_CODE);
 	hal_mutex_init(&bridge_mutex);
@@ -1384,9 +1418,33 @@ static bool bypass(bool on) {
 	       bridge_register(0x14, (uint16_t)(on ? config | 0x1000 : config & ~0x1000));
 }
 
+/* The S1D13716's session: its select and registers want 8-bit words, the panel's line 6 low is its
+ * bypass (doc/hw/sgold-camera-s1d13716.md "Transport"). Nothing of the chip changes. */
+static struct {
+	bool wide;
+	uint32_t con, br;
+} panel_mode;
+
+static bool narrow_start(void) {
+	panel_mode.wide = wide_mode;
+	panel_mode.con = dif_con;
+	panel_mode.br = dif_br;
+	GPIO_PIN(LCD_CS) = HIGH;
+	GPIO_PIN(PANEL_CS) = HIGH;
+	serial_mode(false);
+	session_active = true;
+	return true;
+}
+
+static void narrow_end(void) {
+	GPIO_PIN(PANEL_CS) = LOW;
+	dif_set(panel_mode.con, panel_mode.br);
+	wide_mode = panel_mode.wide;
+}
+
 static bool session_start(void) {
-	if (!bridge_up)
-		return false;
+	if (!fw89_board()->bridge_wide)
+		return narrow_start();
 	session_narrow = !wide_mode;
 	if (session_narrow || is(0x26))
 		serial_mode(true);
@@ -1402,7 +1460,11 @@ static bool session_start(void) {
 }
 
 bool hal_s66_bridge_begin(void) {
-	if (!bridge_mutex_ready)
+	return bridge_up && hal_sgold_bridge_begin();
+}
+
+bool hal_sgold_bridge_begin(void) {
+	if (!bridge_mutex_ready || !bridge_there)
 		return false;
 	hal_s66_bridge_lock();
 	if (session_start())
@@ -1425,6 +1487,11 @@ void hal_s66_bridge_end(void) {
 		return;
 	}
 	session_active = false;
+	if (!fw89_board()->bridge_wide) {
+		narrow_end();
+		hal_mutex_unlock(&bridge_mutex);
+		return;
+	}
 	bypass(true);
 	if (!sirius())
 		GPIO_PIN(PANEL_CS) = LOW;

@@ -576,6 +576,10 @@ def bridge_wide(result, st, at, lib, scripts, number):
             a = st.call(at['still'], rectangle(st, 0, 0, 0), 0xA8F20000, STUB, 0)[1]
             r = {e[1]: e[2] for e in a if e[0] == 'W' and 0x964 <= e[1] <= 0x96C}
             window = Window(r[0x964], r[0x966], r[0x968] - r[0x964] + 1, r[0x96A] - r[0x966] + 1, r[0x96C] & 0xFF)
+            sensor = ours.camera.sensor.contents
+            if not zoom and (window.left, window.top, window.width, window.height) != (0, 0, sensor.width, sensor.height):
+                result.fail(f'sensor {number}: the stock takes {window.width}x{window.height}, '
+                            f'FW89 {sensor.width}x{sensor.height}')
             b = ours.call('siecamera_epson_still', C.byref(window), quality, (U8 * 60000)(), 60000, C.byref(U32()))[1]
 
             def outside(log):

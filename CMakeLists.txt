@@ -158,7 +158,9 @@ set_property(GLOBAL PROPERTY FW89_APPS)
 if(FW89_BOARD MATCHES "^(sgold2-240x320|el71|e71)$")
 	set(FW89_DIRECT_CAMERA ON)
 endif()
-if(FW89_DIRECT_CAMERA OR FW89_BOARD MATCHES "^(sgold2-132x176|s75)$")
+# The SGOLD phones' camera is behind their display bridge; the 8 MiB cable image has no room for it.
+if(FW89_DIRECT_CAMERA OR FW89_BOARD MATCHES "^(sgold2-132x176|s75)$" OR
+		(FW89_SGOLD_FULL AND NOT FW89_RAMBOOT))
 	set(FW89_HAS_CAMERA ON)
 endif()
 # Apps that are UI-app packages in the apps area instead of code in the image (D131): the image

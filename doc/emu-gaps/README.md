@@ -112,6 +112,10 @@ Memory-timing mode (`PMB887X_MEMORY_TIMING=1`):
 | [el71-h263-display-timing](2026-12-21-el71-h263-display-timing.md) | el71 | Preparing and sending full-screen video takes far longer on the phone |
 | [ov9650-no-exposure](2026-12-20-ov9650-no-exposure.md) | el71, e71 | No exposure, gain, banding or night mode |
 | [w2182-camera-forgiving](2026-12-27-w2182-camera-forgiving.md) | s75 | The bridge's camera path works without soft reset and SDRAM timing; the stock doesn't find the OV9650 |
+| [sgold-bridges-without-camera](2026-12-27-sgold-bridges-without-camera.md) | SGOLD | The S1D13716 and S1D13732 have no camera side |
+| [s1d13732-memory-address-high](2026-12-27-s1d13732-memory-address-high.md) | s66, s65, cx75, m75 | Register 0024 written after 0022 is ignored |
+| [s1d13716-register-select](2026-12-27-s1d13716-register-select.md) | cx65 and the others with this chip | Register numbers are ORed together |
+| [pmb8875-gpio39-no-exti](2026-12-27-pmb8875-gpio39-no-exti.md) | SGOLD | GPIO 39 raises no external interrupt |
 | [cif-stops-without-pixel-clock](2026-12-20-cif-stops-without-pixel-clock.md) | el71, e71 | The CIF's busy bit clears although the sensor's clock stopped mid-frame |
 
 ### Sound and DSP

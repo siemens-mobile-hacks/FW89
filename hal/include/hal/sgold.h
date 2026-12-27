@@ -86,6 +86,8 @@ size_t hal_sgold_generic_text(char *buf, size_t size);
 void hal_s66_bridge_lock(void);
 void hal_s66_bridge_unlock(void);
 bool hal_s66_bridge_begin(void);
+/* The same on any phone with a bridge, the S1D13716's 8-bit registers too: hal/src/camera/. */
+bool hal_sgold_bridge_begin(void);
 /* Yield between polls or blocks. Even on failure the caller still owes one end. */
 bool hal_s66_bridge_yield(uint32_t ms);
 void hal_s66_bridge_end(void);
@@ -96,12 +98,16 @@ bool hal_s66_bridge_write(uint16_t addr, uint16_t value);
 bool hal_s66_bridge_write_bytes(uint16_t addr, const uint8_t *bytes, unsigned int n);
 bool hal_s66_bridge_read_bytes(uint16_t addr, uint8_t *bytes, unsigned int n);
 /*
- * The bridge's clock and PLL as the stock starts and stops them for its card controller, inside a
- * session. Only registers 0000-0018 answer while it is asleep. False: no such bridge, or it didn't
- * answer.
+ * The S1D13732's clock and PLL as the stock starts and stops them for its card controller and the
+ * camera, inside a session: awake while one of them needs it. Only registers 0000-0018 answer while it
+ * is asleep. False: no such bridge, or it didn't answer.
  */
-bool hal_bridge_wake(void);
-void hal_bridge_sleep(void);
+enum hal_bridge_user {
+	HAL_BRIDGE_CARD = 1,
+	HAL_BRIDGE_CAMERA = 2,
+};
+bool hal_bridge_wake(enum hal_bridge_user user);
+void hal_bridge_sleep(enum hal_bridge_user user);
 bool hal_bridge_awake(void);
 #ifdef FW89_S66_RAM_LIGHT
 bool hal_s66_light_armed(void);
