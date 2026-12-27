@@ -459,8 +459,8 @@ static bool write_block(const struct hal_cfi_chip *c, uint32_t start, uint32_t s
 		if (!err)
 			err = hal_cfi_unlock(c, start);
 		phone_writing();
-		bool protect = false;
 #if HAL_CFI_DYB
+		bool protect = false;
 		if (err == HAL_CFI_ERR_LOCKED && c->cmdset == HAL_CFI_CMDSET_AMD) {
 			err = hal_cfi_apps_dyb(c, start, false);
 			protect = !err;
