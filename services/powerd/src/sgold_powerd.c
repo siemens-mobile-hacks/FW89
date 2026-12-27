@@ -13,6 +13,9 @@
 #include <time.h>
 #include <unistd.h>
 #include <audiod/audiod.h>
+#ifdef FW89_BLUETOOTH
+#include <bluetooth/service.h>
+#endif
 #include <platform/display.h>
 #include <platform/logs.h>
 #include <platform/paths.h>
@@ -123,6 +126,10 @@ static void wind_down(void) {
 	off_limit_start(OFF_LIMIT_MS, power_off);
 	power_charge_end(); /* no charge checks from here on */
 	vibration_shutdown();
+#ifdef FW89_BLUETOOTH
+	bluetooth_shutdown();
+	watchdog_beat(wdt);
+#endif
 	printf("powerd: sync\n");
 	fflush(stdout);
 	/* At powerd's priority on purpose: the phone is going off. */
@@ -165,6 +172,10 @@ static void apply(uint32_t act, uint32_t now) {
 		printf("powerd: screen %s level=%u\n", policy_screen_name(s.state), s.level);
 		status.screen = s;
 		bus_publish(bus, BUS_TOPIC_BATTERY, POWERD_EVT_SCREEN, &s, sizeof(s));
+#ifdef FW89_BLUETOOTH
+		if (s.state == POWERD_SCREEN_ON)
+			bluetooth_screen_on();
+#endif
 		powerd_io_tidy(s.state == POWERD_SCREEN_OFF && !playing);
 	} else if (act & POLICY_ACT_BACKLIGHT) {
 		backlight(false, now);

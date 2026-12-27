@@ -25,6 +25,9 @@
 #include <hal/boot.h>
 #include <hal/os.h>
 #include <hal/rtc.h>
+#ifdef CONFIG_PMB887X_SGOLD_DIAG
+#include <hal/sgold.h>
+#endif
 #include <hal/stm.h>
 #include <hal/tcm.h>
 #include <hal/wdt.h>
@@ -157,8 +160,6 @@ void board_init_rngseed(void) {
 #endif
 
 #if defined(CONFIG_PMB887X_SGOLD_DIAG) && defined(CONFIG_SYSTEM_NSH)
-#include <hal/sgold.h>
-
 static void s66_pattern(void) {
 	static uint16_t frame[176][132];
 	static const uint16_t bars[] = {0xf800, 0x07e0, 0x001f, 0xffe0, 0xf81f, 0x07ff};
@@ -291,6 +292,10 @@ void board_late_initialize(void) {
 	rtc_report();
 #elif defined(CONFIG_PMB887X_SGOLD_DIAG)
 	sgold_rtc_32k();
+#endif
+#ifdef CONFIG_PMB887X_SGOLD_DIAG
+	if (hal_sgold_bluetooth_hold() == -EIO)
+		syslog(LOG_ERR, "sgold: the Bluetooth controller's reset failed\n");
 #endif
 	pmb887x_input_initialize();
 #ifdef CONFIG_FS_ROMFS

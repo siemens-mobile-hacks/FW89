@@ -1,7 +1,9 @@
-# Bluetooth on the EL71, E71, S75 and S68
+# Bluetooth
 
 What Bluetooth does in FW89 for the user, how to use it from a PC or an Android phone, and how to
-test it in the emulator. All four boards have a BRF6150 on USART1.
+test it in the emulator. The EL71, E71, S75 and S68 have a BRF6150 on USART1; of the SGOLD phones the
+S66, S65, SP65, CX75, M75 and SK65 have Infineon's BlueMoon there. Everything above the controller is
+the same on all ten. The other SGOLD phones have no Bluetooth, and FW89 shows none of it on them.
 
 The UART driver, controller sleep and the DSP audio path are in [hw/bluetooth.md](hw/bluetooth.md);
 the stock firmware's controller set-up, power management and SDP records in
@@ -9,7 +11,7 @@ the stock firmware's controller set-up, power management and SDP records in
 
 **Test status on phones.** EL71: the controller and PAN with an Android phone work. S75: file
 transfer, Gamepad, PAN in both directions and PC audio were exercised with a PC. Headphone playback
-needs a retest. E71 and S68 are untested. Everything else below was tested in the emulator only.
+needs a retest. E71, S68 and the six SGOLD phones are untested. Everything else below was tested in the emulator only.
 
 Each start logs `bluetooth: controller ready …` or `bluetooth: start failed … step=… error=…` in
 `dmesg.log`.
@@ -379,5 +381,6 @@ switched off. `scripts/check.sh` has rows `bluetooth`, `bluetooth-*` and `crysta
   time, or 85 % at the full clock. A 48 kHz link for such a file would go the direct way; it needs
   the stream to be set up again between tracks.
 - Bluetooth voice (HFP and the PCM path) isn't implemented.
-- SGOLD phones have a BlueMoon controller, which FW89 doesn't drive.
+- The BlueMoon has not run on a phone with FW89
+  ([hw/bluetooth.md](hw/bluetooth.md#the-sgold-phones) says what its log must show).
 - A complete graphical KDE session (Dolphin) and AAC with PipeWire are untested.

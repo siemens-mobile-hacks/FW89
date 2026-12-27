@@ -65,3 +65,12 @@ int dsp_init(void) {
 	        mask, stream.records, stream.branch);
 	return 0;
 }
+
+/* The 0602 has no filter of FW89's: the headphones' encoder runs on the ARM core. */
+bool dsp_sbc_analyze(const int16_t *pcm, const int16_t *history, int16_t *bands, unsigned *cookie) {
+	(void)pcm;
+	(void)history;
+	(void)bands;
+	(void)cookie;
+	return false;
+}

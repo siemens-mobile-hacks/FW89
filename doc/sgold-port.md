@@ -29,6 +29,10 @@ a [three-row main menu](ui/README.md#main-menu) by default and a status bar on t
 Every stock's own volumes are used where its partition table keeps them. They are read-only where FW89's flash driver doesn't write the die: the
 CF75's Spansion part and the SK65's second die.
 
+The S66, S65, SP65, CX75, M75 and SK65 have Bluetooth ([bluetooth.md](bluetooth.md)): file transfer,
+the network to and from a PC or phone, SSH, the app store, and the time from a server. The other ten
+have no controller, so Settings, Files, the app store and the browser leave all of it out.
+
 ## Tested
 
 | Phone | On hardware | In the emulator |
@@ -53,6 +57,7 @@ answers `-19`), and there is no sound.
 | Battery, charging | [hw/sgold-s66-power.md](hw/sgold-s66-power.md), [hw/sgold-s66-charging.md](hw/sgold-s66-charging.md) |
 | Sound | [hw/sgold-s66-dsp.md](hw/sgold-s66-dsp.md), [audiod.md](audiod.md) |
 | Card | [hw/sgold-s66-card.md](hw/sgold-s66-card.md) |
+| Bluetooth | [hw/bluetooth.md](hw/bluetooth.md#the-sgold-phones), [bluetooth.md](bluetooth.md) |
 
 ## Working in the emulator
 

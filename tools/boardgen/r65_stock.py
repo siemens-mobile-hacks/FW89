@@ -8,6 +8,10 @@ import math
 # 6000-613E, the bridge identity check 0000 & FC == 68): tools/re/stock_card.py, facts 1-6.
 R65_CARD_SLOT = ('s66', 's65', 'sp65', 'cx75', 'm75')
 
+# The boards with a Bluetooth controller, the PMB8761 BlueMoon: only their stocks have its start
+# (S66 v34 A12F8044) and its 60-byte configuration, EELITE 218 version 4 (doc/hw/bluetooth-stock.md).
+R65_BLUEMOON = ('s66', 's65', 'sp65', 'cx75', 'm75', 'sk65')
+
 # The battery calibration every SGOLD stock loads (EELITE block, bytes copied), the EELITE partition
 # (0x20000 bytes) holding it in the stock's own dumps, and the PMIC's I2C address in its register
 # writes: tools/re/stock_battery.py, facts 15-20.

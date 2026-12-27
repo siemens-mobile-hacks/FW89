@@ -5,7 +5,7 @@
 
   emu.py start NAME --device D --flash FILE [--rw] [--otp1 HEX] [--serial [--wait-serial]] [--wav]
                 [--sdcard DIR|IMG] [--accessory A] [--startup S] [--gdb] [--trace CH] [--trace-io CH]
-                [--trace-log CH] [--trace-time] [--bt-socket PATH|HOST:PORT] [--battery MV] [--mic WAV]
+                [--trace-log CH] [--trace-time] [--bt-socket PATH|HOST:PORT] [--bt-serial PATH] [--battery MV] [--mic WAV]
                 [--camera image:PNG|video:FILE|webcam]
                 [--gsm cell|off|trxmux[:HOST:PORT]|osmotrx:HOST:PORT] [--gsm-arfcn N]
                 [--gsm-pcs1900] [--gsm-gsmtap HOST] [--sim virtual|none] [--sim-imsi IMSI]
@@ -591,7 +591,8 @@ def sim_args(sim=None, imsi=None, operator=None, ki=None, pin1=None, storage=Non
 def start(name, device, flash, serial=False, wav=False, sdcard=None, accessory=None,
         startup=None, gdb=False, trace=None, trace_io=None, trace_log=None, trace_time=False,
         rw=False, gsm=(), sim=(), qemu=(), wait_serial=False, imei=None, esn=None,
-        bt_socket=None, battery=BATTERY_MV, otp1=None, mic=None, camera=None, usb_ip=None, usb_serial=None):
+        bt_socket=None, bt_serial=None, battery=BATTERY_MV, otp1=None, mic=None, camera=None, usb_ip=None,
+        usb_serial=None):
     d = rundir(name)
     flash = Path(flash).resolve()
     if not flash.is_file() or flash.is_relative_to(d.resolve()):
@@ -693,6 +694,10 @@ def start(name, device, flash, serial=False, wav=False, sdcard=None, accessory=N
         extra += ['-audio', audio]
     if trace or trace_io or trace_log:
         extra += ['-D', str(d / 'trace.log')]
+    # QEMU gives its -serial options to USART0 and USART1 in this order; the emulator's own
+    # --serial USART1= takes no socket.
+    if bt_serial:
+        extra += ([] if serial else ['-serial', 'none']) + ['-serial', f'unix:{Path(bt_serial).resolve()}']
     extra += list(qemu)
     if extra:
         args += ['--', *extra]
@@ -904,6 +909,9 @@ def add_start_options(p):
     p.add_argument('--sdcard', metavar='DIR|IMG', help='memory card (an image is copied first)')
     p.add_argument('--bt-socket', metavar='PATH|HOST:PORT',
                    help='Bluetooth H4 server, e.g. the private bt-server-bredr from bt_peer.py')
+    p.add_argument('--bt-serial', metavar='PATH',
+                   help='USART1 on the listening UNIX socket PATH: a controller played by a program '
+                        '(tools/emu/bluemoon_peer.py), for the boards the emulator has none for')
     p.add_argument('--accessory')
     p.add_argument('--startup', help='ONLINE (default), OFFLINE or PTEST')
     p.add_argument('--gdb', action='store_true', help='gdb server on :1234, CPU halted')
@@ -934,7 +942,7 @@ def start_kwargs(a, qemu):
         gsm=gsm_args(a.gsm, a.gsm_arfcn, a.gsm_pcs1900, a.gsm_gsmtap),
         sim=sim_args(a.sim, a.sim_imsi, a.sim_operator, a.sim_ki, a.sim_pin1, a.sim_storage),
         qemu=qemu, wait_serial=a.wait_serial, imei=a.siemens_imei,
-        esn=a.siemens_esn, bt_socket=a.bt_socket, battery=a.battery, otp1=a.otp1, mic=a.mic, camera=a.camera)
+        esn=a.siemens_esn, bt_socket=a.bt_socket, bt_serial=a.bt_serial, battery=a.battery, otp1=a.otp1, mic=a.mic, camera=a.camera)
 
 
 def decode_text(text):

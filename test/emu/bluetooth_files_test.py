@@ -3,6 +3,7 @@
 """A PC initiates an encrypted OBEX FTP session over the private virtual radio."""
 
 import argparse
+from contextlib import ExitStack
 from concurrent.futures import ThreadPoolExecutor
 import os
 import re
@@ -20,6 +21,7 @@ from uidemo import EMU, ROOT, Phone, emu_ok, run
 
 sys.path.insert(0, str(ROOT / 'tools/emu'))
 from bt_nap import Nap  # noqa: E402
+from bluemoon_peer import SGOLD, make_flash, put_files, start_args  # noqa: E402
 from bt_peer import command, controller, peer, phone_address, read  # noqa: E402
 import emu  # noqa: E402
 
@@ -842,9 +844,11 @@ def incoming_pair(phone, keys, pc, address, connect):
 
 
 def exercise(phone, sock, network, identity, reconnect, gamepad, audio, baud, readonly, seconds, incoming,
-             music=False, camera=False, cpu_max=None, lang='en', trial=None, raw=None, reject=False):
+             music=False, camera=False, cpu_max=None, lang='en', trial=None, raw=None, reject=False, data=None):
     if not phone.wait(re.compile(rb'fw89_main: ui 0\r?\n'), 0, 90):
         raise RuntimeError('UI failed to start')
+    if data and phone.board in SGOLD:
+        put_files(phone.name, data)
     if b'input: END held at start' in phone.log.read_bytes():
         assert phone.wait(re.compile(rb'input: END released'), 0, 60)
     if err := phone.command(f'test-cfg trace=1 hold=1 noanim=1 lang={lang} theme=dark'):
@@ -1259,17 +1263,20 @@ def pair_and_reboot(phone, sock, saved_key):
     return pc.key
 
 
-def restart(args, flash):
+def restart(args, flash, data):
     saved_key = None
     for index, (expected, action) in enumerate([('off', 'on'), ('ready', 'off'), ('off', None)]):
-        with peer(flash.parent / f'radio-{index}', expose_socket=True) as (path, sock):
+        with peer(flash.parent / f'radio-{index}', expose_socket=True) as (path, sock), \
+                start_args(args.board, args.name, path, flash.parent) as radio:
             run(EMU + ['start', args.name, '--device', 'siemens-' + args.board, '--flash', flash,
-                       '--rw', '--serial', '--gsm', 'off', '--bt-socket', path])
+                       '--rw', '--serial', '--gsm', 'off', *radio])
             try:
                 phone = Phone(args.name, args.board)
                 assert phone.wait(re.compile(rb'fw89_main: ui 0\r?\n'), 0, 90)
                 if b'input: END held at start' in phone.log.read_bytes():
                     assert phone.wait(re.compile(rb'input: END released'), 0, 60)
+                if index == 0 and args.board in SGOLD:
+                    put_files(args.name, data)
                 if expected == 'ready':
                     assert phone.wait(re.compile(rb'bluetooth: controller ready'), 0)
                 assert emu_ok('serial', args.name, '--send', r'fw89 bt status\r',
@@ -1369,11 +1376,11 @@ def main():
             folder = data / 'fw89var/settings'
             folder.mkdir(parents=True)
             (folder / 'authorized_keys').write_bytes(identity.with_suffix('.pub').read_bytes())
-        run(fw + ['flash', '--board', args.board, '--debug', '--base',
-                  os.environ['FW89_FULLFLASH_' + args.board.upper()], '--out', flash] + (['--data-dir', data] if data.exists() else []))
+        make_flash(args.board, os.environ['FW89_FULLFLASH_' + args.board.upper()], flash,
+                   data if data.exists() else None, apps=['agave.pkg89'] if args.network else ())
         if args.restart:
-            return restart(args, flash)
-        with peer(Path(tmp) / 'net', expose_socket=True) as (path, sock):
+            return restart(args, flash, data)
+        with peer(Path(tmp) / 'net', expose_socket=True) as (path, sock), ExitStack() as stack:
             if args.audio and args.audio.startswith('headphones'):
                 command(sock, 0x0c24, bytes.fromhex('180404'))  # Audio, headphones
             device = 'siemens-' + args.board
@@ -1383,13 +1390,14 @@ def main():
                 empty.mkdir()
                 (empty / 'readme.txt').write_text('card')
                 card = ['--sdcard', empty]
+            radio = stack.enter_context(start_args(args.board, args.name, path, tmp))
             run(EMU + ['start', args.name, '--device', device, '--flash', flash,
-                       '--serial', '--gsm', 'off', '--bt-socket', path, *card])
+                       '--serial', '--gsm', 'off', *radio, *card])
             try:
                 exercise(Phone(args.name, args.board), sock, args.network, identity, args.reconnect,
                          args.gamepad, args.audio, args.baud, args.readonly, seconds, args.incoming,
                          bool(args.music_card), args.open_camera, args.cpu_max, args.lang, args.trial,
-                         args.passthrough, args.reject_volume)
+                         args.passthrough, args.reject_volume, data if data.exists() else None)
                 if args.expect_direct:
                     log = Phone(args.name, args.board).log.read_bytes()
                     prefix = b'dsp-info: ' + args.expect_direct.encode()

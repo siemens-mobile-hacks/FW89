@@ -112,6 +112,8 @@ exitflash$(OBJEXT): CFLAGS += -DEXITFLASH_SGOLD
 # The hand-over to the updater (platform/updater.h).
 VPATH += $(FW89_SRC)/hal/src/vic
 CHIP_CSRCS += update.c updater_runs.c vic.c
+# Bluetooth on the phones that have it (doc/hw/bluetooth-stock.md, "BlueMoon start").
+CHIP_CSRCS += bt_uart.c platform_bt.c identity.c pan_net.c ssh.c
 endif
 $(CFI_OBJS): CFLAGS += -fno-tree-loop-distribute-patterns -mlong-calls -DCFI_S66
 endif

@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: MIT */
 /* What tells this phone from others: the Bluetooth address and the USB serial number. */
+#include <errno.h>
 #include <stdio.h>
 #include <string.h>
 
@@ -16,9 +17,52 @@
 #define IDENTITY_PTR(addr) ((const uint8_t *)(uintptr_t)(addr))
 #endif
 
-bool platform_bt_address(uint8_t address[6]) {
+static bool usable(const uint8_t address[6]) {
 	static const uint8_t zero[6], blank[6] = {0xff, 0xff, 0xff, 0xff, 0xff, 0xff};
+	return memcmp(address, zero, 6) != 0 && memcmp(address, blank, 6) != 0;
+}
+
+/* The UART's divider of 13 MHz in the record, the only rates the stock takes; it has 57600 and
+ * 921600 too, but refuses the one and FW89's driver doesn't go below 115200. */
+static unsigned bluemoon_baud(const uint8_t uart[18]) {
+	switch (uart[9] << 8 | uart[10]) {
+		case 0x70:
+			return 115200;
+		case 0x37:
+			return 230400;
+		case 0x1b:
+			return 460800;
+		default:
+			return 0;
+	}
+}
+
+int platform_bt_bluemoon(struct platform_bluemoon *out) {
 	const struct fw89_board *board = fw89_board();
+	struct eelite_block b;
+
+	if (board->bluetooth != FW89_BT_BLUEMOON)
+		return -ENODEV;
+	if (!board->eelite || eelite_find(IDENTITY_PTR(board->eelite), 0x20000, BT_ADDRESS_BLOCK, &b))
+		return -ENOENT;
+	/* The stock's own checks: the size, the version, and in the seventh byte what has to be set. */
+	if (b.size != 60 || b.version >= 6 || (b.data[6] & 0x27) != 0x20 || !usable(b.data))
+		return -EINVAL;
+	memcpy(out->radio, b.data, sizeof(out->radio));
+	memcpy(out->uart, b.data + 0x23, sizeof(out->uart));
+	out->baud = bluemoon_baud(out->uart);
+	return out->baud ? 0 : -EINVAL;
+}
+
+bool platform_bt_address(uint8_t address[6]) {
+	const struct fw89_board *board = fw89_board();
+	struct platform_bluemoon config;
+
+	if (!platform_bt_bluemoon(&config)) {
+		for (unsigned i = 0; i < 6; i++)
+			address[i] = config.radio[5 - i];
+		return true;
+	}
 
 	for (size_t i = 0; i < board->region_count; i++) {
 		const struct fw89_board_region *r = &board->regions[i];
@@ -27,7 +71,7 @@ bool platform_bt_address(uint8_t address[6]) {
 		if (strcmp(r->name, "EELITE") != 0)
 			continue;
 		if (eelite_find(IDENTITY_PTR(r->start), r->size, BT_ADDRESS_BLOCK, &b) || b.size != 6 ||
-		    !memcmp(b.data, zero, 6) || !memcmp(b.data, blank, 6))
+		    !usable(b.data))
 			return false;
 		memcpy(address, b.data, 6);
 		return true;

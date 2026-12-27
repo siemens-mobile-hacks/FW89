@@ -462,6 +462,23 @@ bool hal_sgold_pmic_charger(uint8_t reg, uint8_t *value, bool read) {
 	return ok;
 }
 
+int hal_sgold_pmic_bluetooth(bool run) {
+	uint8_t value = run ? 0x06 : 0x02;
+	if (fw89_board()->bluetooth == FW89_BT_NONE)
+		return -ENODEV;
+	acquire();
+	bool ok = s66_transfer(0x58, &value, false);
+	release();
+	return ok ? 0 : -EIO;
+}
+
+int hal_sgold_bluetooth_hold(void) {
+	int ret = hal_sgold_pmic_bluetooth(false);
+	if (ret != -ENODEV)
+		GPIO_PIN(GPIO_PIN41) = GPIO_PS_MANUAL | GPIO_DIR_OUT; /* I2S3_WA, its wake-up line */
+	return ret;
+}
+
 /* The CX70 stock's SIM supply (doc/hw/sim.md "CX70"). */
 #define SUPPLY1       0x06
 #define SUPPLY1_BASE  0x0F

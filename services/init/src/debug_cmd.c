@@ -940,7 +940,10 @@ static const struct {
         {"sim", sim_cmd, false},
         {"telephony", telephony_cmd, false},
 #endif
-#ifndef FW89_SGOLD_FULL /* the SGOLD2 phones' DSP, W2182, PMIC, NOR driver and Bluetooth */
+#ifdef FW89_BLUETOOTH
+        {"bt", bt_cmd, false},
+#endif
+#ifndef FW89_SGOLD_FULL /* the SGOLD2 phones' DSP, W2182, PMIC and NOR driver */
         {"display-standby-test", display_standby_test_cmd, true},
         {"flash-refuse", flash_refuse_cmd, false},
         {"w2182-audio", w2182_audio_cmd, true},
@@ -954,7 +957,6 @@ static const struct {
         {"power", power_cmd, false},
         {"crash-beep", crash_beep_cmd, false},
         {"restart", restart_cmd, false},
-        {"bt", bt_cmd, false},
 #ifndef FW89_RAMBOOT
         {"rww", rww_cmd, false},
 #endif

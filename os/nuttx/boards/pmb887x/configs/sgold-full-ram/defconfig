@@ -1,3 +1,9 @@
 # SPDX-License-Identifier: MIT
-#include "../sgold-full/defconfig"
+#include "sgold.defconfig"
+CONFIG_NDEBUG=y
+CONFIG_STACKCHECK_MARGIN=64
+CONFIG_TUN_NINTERFACES=1
+CONFIG_NET_TUN_PKTSIZE=1500
+# The entropy pool behind /dev/urandom (net.defconfig, the TLS client's keys) needs the crypto API.
+CONFIG_CRYPTO=y
 CONFIG_FW89_RAMBOOT=y

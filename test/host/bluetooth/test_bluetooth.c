@@ -187,6 +187,18 @@ const uint8_t *platform_bt_script(size_t *size) {
 	return script;
 }
 
+bool platform_bt_present(void) {
+	return strcmp(model, "s66") != 0;
+}
+
+/* 0: a BlueMoon that never greets, else no BlueMoon. */
+static int bluemoon = -ENODEV;
+
+int platform_bt_bluemoon(struct platform_bluemoon *out) {
+	memset(out, 0, sizeof(*out));
+	return bluemoon;
+}
+
 int platform_bt_open(void) {
 	baud = requested_baud = 115200;
 	at = end = 0;
@@ -1767,6 +1779,24 @@ static void test_audio_turn(void) {
 	assert(audio_turn(150, 7000, true) == TURN_GIVE && audio_turn(150, 8000, true) == TURN_NEW);
 }
 
+/* The stock's five tries, then an error; a phone without a usable configuration tries none. */
+static void test_bluemoon(void) {
+	bluemoon = 0;
+	opens = closed = 0;
+	assert(!fw89_bluetooth_enable(true));
+	assert(wait_for(FW89_BT_ERROR).error == -ETIMEDOUT);
+	assert(opens == 5 && closed >= 5);
+	bluemoon = -EINVAL;
+	opens = 0;
+	assert(!fw89_bluetooth_enable(true));
+	assert(wait_for(FW89_BT_ERROR).error == -EINVAL && !opens);
+	bluemoon = -ENODEV;
+	assert(!fw89_bluetooth_enable(true));
+	wait_for(FW89_BT_READY);
+	assert(!fw89_bluetooth_enable(false));
+	wait_for(FW89_BT_OFF);
+}
+
 int main(void) {
 	/* Left by a run that failed. */
 	unlink("test-pan.bin.ssh");
@@ -1821,6 +1851,7 @@ int main(void) {
 	mode = 0;
 	test_start_script();
 	test_factory_address();
+	test_bluemoon();
 	closed = 0;
 	mode = 2;
 	assert(!fw89_bluetooth_enable(true));

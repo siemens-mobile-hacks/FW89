@@ -4,14 +4,17 @@
 The BR/EDR controller is supplied by BlueZ btvirt. No TAP, external network
 or forwarding. The only network services are canned replies for this test.
 """
+import re
 import socket
 import struct
+import time
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 
 SERVER = socket.inet_aton('192.168.44.1')
 CLIENT = socket.inet_aton('192.168.44.2')
 WEB = socket.inet_aton('192.0.2.89')  # Outside the PAN subnet to exercise the default route.
+HOSTS = {'fw89.test': WEB, 'fw89-store.siepatch.dev': WEB, 'pool.ntp.org': SERVER}
 BROADCAST = b'\xff' * 4
 BNEP_MTU = 1691
 CID = 0x0042  # Distinct from the phone's local channel.
@@ -63,26 +66,43 @@ def dhcp(req):
 
 
 def dns(req):
+    """Known names: the page's, the app store's (its port 443 is closed here) and the time server's."""
     if len(req) < 17 or req[4:6] != b'\x00\x01':
         return None
     end = req.find(b'\x00', 12)
     if end < 0 or end + 5 > len(req):
         return None
     question = req[12:end + 5]
-    known = question[:-4].lower() == b'\x04fw89\x04test\x00'
+    host = b'.'.join(label for label in re.split(rb'[\x00-\x1f]', question[:-4]) if label).decode().lower()
+    known = host in HOSTS
     answer = known and question[-4:] == bytes.fromhex('00010001')
     if answer:
-        log('DNS fw89.test')
+        log(f'DNS {host}')
     return (req[:2] + struct.pack('!HHHHH', 0x8180 if known else 0x8183, 1, int(answer), 0, 0)
-            + question + (bytes.fromhex('c00c000100010000001e0004') + WEB if answer else b''))
+            + question + (bytes.fromhex('c00c000100010000001e0004') + HOSTS[host] if answer else b''))
+
+
+def ntp(req):
+    """A time server whose clock is a day ahead of the host's."""
+    if len(req) < 48:
+        return None
+    log('NTP')
+    now = time.time() + 86400 + 2208988800
+    stamp = struct.pack('!II', int(now), int(now % 1 * 2**32))
+    return struct.pack('!BBBbII4s', 0x24, 1, req[2], -20, 0, 0, b'FW89') + stamp + req[40:48] + stamp + stamp
 
 
 def http(src, dst, data):
     if len(data) < 20:
         return None
     sport, port, seq, ack, offset, flags = struct.unpack_from('!HHIIBB', data)
-    if port != 80 or flags & 4:
+    if flags & 4:
         return None
+    if port != 80:
+        log(f'TCP {port} refused')
+        packet = struct.pack('!HHIIBBHHH', port, sport, 0, (seq + 1) & 0xffffffff, 0x50, 0x14, 0, 0, 0)
+        pseudo = dst + src + struct.pack('!HH', 6, len(packet))
+        return ipv4(6, src, packet[:16] + struct.pack('!H', check(pseudo + packet)) + packet[18:], dst)
     request = data[(offset >> 4) * 4:]
     response = b''
     if flags & 2:
@@ -117,6 +137,8 @@ def network(mac, ethertype, data):
             return dhcp(payload[8:])
         if port == 53 and (answer := dns(payload[8:])):
             return udp(53, sport, src, answer)
+        if port == 123 and (answer := ntp(payload[8:])):
+            return udp(123, sport, src, answer)
     if proto == 1 and len(payload) >= 8 and payload[0] == 8:
         log('ICMP echo')
         return ipv4(1, src, bytes(2) + struct.pack('!H', check(payload[4:])) + payload[4:])

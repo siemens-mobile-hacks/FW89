@@ -120,6 +120,12 @@ if(FW89_BOARD STREQUAL "sgold-132x176")
 	set(FW89_SGOLD_FULL ON)
 endif()
 
+# Bluetooth, decided at run time by the board's data; the 8 MiB cable image has no room for it.
+if(NOT FW89_BOARD STREQUAL "s66" AND NOT (FW89_SGOLD_FULL AND FW89_RAMBOOT))
+	set(FW89_BLUETOOTH ON)
+	add_compile_definitions(FW89_BLUETOOTH=1)
+endif()
+
 if(FW89_BOARD STREQUAL "s66")
 	set(FW89_SGOLD_SHELL ON)
 	add_compile_definitions(FW89_SGOLD_SHELL)

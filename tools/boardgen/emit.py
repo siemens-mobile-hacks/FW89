@@ -9,6 +9,7 @@ import textwrap
 from bsp import BoardError
 from overlay import (ADC_TYPES, CHIP_IDS, KEY_NAMES, KP_GND, LIGHT_BOOSTS, LIGHT_INTERLOCKS, LIGHT_TORCHES, PANELS, PMIC_START_MAX,
                      ROLES)
+from r65_stock import R65_BLUEMOON
 
 FLASHMAP_FORMAT = 1
 KP_PIN_NONE = 0xFF
@@ -174,6 +175,9 @@ def board_h(image, root, *, diagnostic=False):
                                    for n, v in LIGHT_TORCHES.items()]),
         _enum('fw89_light_interlock', [(f'FW89_LIGHT_INTERLOCK_{n.upper()}', v)
                                        for n, v in LIGHT_INTERLOCKS.items()]),
+        '',
+        '/* The Bluetooth controller (doc/hw/bluetooth-stock.md) */',
+        _enum('fw89_bt', [('FW89_BT_NONE', 0), ('FW89_BT_BRF6150', 1), ('FW89_BT_BLUEMOON', 2)]),
         '',
         '/* GPIOs: CPU pin numbers by the bsp boards\' names (the same pin on every board that',
         ' * names it; fw89_board_has_gpio() says whether the current board does) */',
@@ -392,6 +396,8 @@ def board_h(image, root, *, diagnostic=False):
         '\t * (doc/hw/sgold-s66-card.md fact 32): the S66 */',
         '\tbool card_mmc_only;',
         '',
+        '\tuint8_t bluetooth; /* enum fw89_bt */',
+        '',
         '\tuint8_t adc_count;',
         '\tuint8_t adc_battery; /* the battery\'s channel */',
         '\tconst struct fw89_board_adc *adc;',
@@ -487,6 +493,7 @@ def r65_descriptor(board, card=False):
             f'     .kp_in = {n}_kp_in, .kp_ins = sizeof({n}_kp_in),']),
         *(['     .has_card = true, .card_cd_active_high = false, .card_mmc_only = true,']
           if card else []),
+        *(['     .bluetooth = FW89_BT_BLUEMOON,'] if n in R65_BLUEMOON else []),
         *([f'     .adc_battery = 1, .charge_enabled = true, .charge_single_write = true, '
            f'.charge_pulse_ms = {board.charge_pulse_ms},'] if board.charge_pulse_ms else []),
         '     .end_gpio = 1, .end_key = FW89_KEY_END_CALL, .role = {',
@@ -711,6 +718,7 @@ def _descriptor(image, board, p):
         ('has_card', 'true' if board.has_card else 'false'),
         ('card_cd_active_high', 'true' if board.card.get('detect') == 'high' else 'false'),
         ('card_cd_needs_power', 'true' if board.card.get('detect_needs_power') else 'false'),
+        ('bluetooth', 'FW89_BT_BRF6150'),
         ('adc_count', str(len(board.adc))),
         ('adc_battery', str(board.adc_battery)),
         ('adc', f'{p}_adc'),

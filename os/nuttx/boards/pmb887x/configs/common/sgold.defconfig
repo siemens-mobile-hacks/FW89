@@ -1,0 +1,16 @@
+# SPDX-License-Identifier: MIT
+# What every sgold-132x176 image has. The network's second TUN slot, SSH and the crypto API come from
+# pan.defconfig in the flash images; the cable image has no Bluetooth.
+#include "base.defconfig"
+#include "boardgen.defconfig"
+#include "fw89.defconfig"
+#include "net.defconfig"
+CONFIG_PMB887X_SGOLD_DIAG=y
+CONFIG_PMB887X_SGOLD_FULL=y
+CONFIG_PMB887X_FIQ_SELFTEST=y
+#include "data.defconfig"
+#include "card.defconfig"
+# The S66 card's write path is unverified on hardware (doc/hw/sgold-s66-card.md).
+CONFIG_FW89_CARD_READONLY=y
+# Stack overflow guard as on SGOLD2 (D117).
+CONFIG_STACK_COLORATION=y
