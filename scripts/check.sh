@@ -601,6 +601,9 @@ emu_tests() {
 	# delete, rename, new folder, Unicode names, the card pulled mid-copy), /data checked with
 	# "fw89 card tree", the card image on the host and with fsck.vfat -n
 	emu_test files 'el71 s75' '^(files_test|FAIL|PASS)' test/emu/files_test.py --no-build
+	# Install for .jar files in Files: test/emu/files-install.walk with FW89's own MIDlets, onto the card
+	# and the phone, a new version with its saved data, the card pulled mid-copy
+	emu_test files-install 'el71 s75' '^(files_install_test|FAIL|PASS)' test/emu/files_install_test.py --no-build
 	# Files' drives installed over the stock FFS: Cache and Config next to Phone and the card, and
 	# Config read-only on a damaged FFS_2 (test/emu/files-drives*.walk)
 	emu_test files-drives 'el71' '^(files_drives_test|FAIL|PASS)' test/emu/files_drives_test.py --no-build

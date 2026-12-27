@@ -34,6 +34,7 @@ enum fop_kind {
 	FOP_MOVE,
 	FOP_DELETE,
 	FOP_SCAN,
+	FOP_WORK, /* fop_start_work */
 };
 
 /* What becomes of something that has dst's name. */
@@ -176,6 +177,23 @@ fop *fop_start_onto(int kind, const char *src, const char *dst, enum fop_onto on
    it says of one, except old_bytes. An entry that is gone counts as nothing in it. */
 fop *fop_start_list(int kind, struct fop_list *list, const char *dst, enum fop_onto onto,
         enum fop_both both, const struct fop_scan *scan, int prio, int *err);
+/*
+ * Another job on such a thread, with the same progress, cancel and priority: what it returns is
+ * fop_progress.err. release gets ctx once nothing uses it any more, on any thread, and before the
+ * return when the thread can't start.
+ */
+typedef int (*fop_work)(fop *op, void *ctx);
+fop *fop_start_work(struct fop_list *list, fop_work work, void (*release)(void *ctx), void *ctx,
+        int prio, int *err);
+/* For the job itself: whether it was cancelled; the file it is at; the bytes it will copy. */
+bool fop_stopped(const fop *op);
+void fop_at(fop *op, const char *item, uint32_t index, uint32_t files);
+void fop_total(fop *op, uint64_t bytes);
+/* Copies the file src to the free name dst, down to the disk; dst is gone again after an error. */
+int fop_bring(fop *op, const char *src, const char *dst);
+/* Entry i of the list has ended. last: it is what stops the others, too. */
+void fop_item_done(fop *op, unsigned i, int err, bool last);
+
 void fop_get(fop *op, struct fop_progress *out);
 /* The answer while p.asking; all: for every further file too. */
 void fop_answer(fop *op, enum fop_both both, bool all);

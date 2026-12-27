@@ -15,6 +15,8 @@
  *   has PATH TEXT     the file holds TEXT; none PATH: nothing is there (_ is a space in all)
  *   bt on|off         a radio with one paired phone that takes files; bt hold N: its Nth transfer
  *                     stays at 0 % (0: goes on); bt decline N: is refused
+ *   jar PATH NAME VERSION  a MIDlet of that name in a jar of 2 KiB; run PATH: it runs, until Files
+ *                     closes it
  *   sent N            for "until": N files went over
  *   settled           for "until": no copy runs, or it asks something
  */
@@ -31,6 +33,7 @@
 
 #include <fw89/bluetooth.h>
 #include <fw89/fw89.h>
+#include <fw89/system/jars.h>
 #include <ui/core.h>
 
 static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
@@ -277,6 +280,91 @@ int __wrap_fw89_bluetooth_transfer(unsigned id, bool cancel) {
 	return 100;
 }
 
+/* --- Java ----------------------------------------------------------------------------------- */
+
+static char runs[256];
+
+bool __wrap_java_running(char *path, size_t len) {
+	snprintf(path, len, "%s", runs);
+	return runs[0];
+}
+
+int __wrap_java_end(const char *path) {
+	if (!strcmp(path, runs))
+		runs[0] = 0;
+	return 0;
+}
+
+static size_t le(uint8_t *p, uint32_t v, int n) {
+	for (int i = 0; i < n; i++)
+		p[i] = (uint8_t)(v >> 8 * i);
+	return (size_t)n;
+}
+
+/* A zip with nothing but the manifest, stored, and a comment's worth of zeros before it. */
+static int jar(const char *path, const char *name, const char *version) {
+	static const char file[] = "META-INF/MANIFEST.MF";
+	enum { AT = 2048, N = sizeof(file) - 1 };
+	uint8_t z[AT + 1024] = {0}, *p = z + AT;
+	char mf[300], real_path[1024];
+	int n = snprintf(mf, sizeof(mf),
+	        "MIDlet-Name: %s\r\nMIDlet-Vendor: FW89\r\nMIDlet-Version: %s\r\nMIDlet-1: A, , A\r\n", name,
+	        version);
+	le(p, 0x04034b50, 4);
+	le(p + 18, (uint32_t)n, 4);
+	le(p + 22, (uint32_t)n, 4);
+	le(p + 26, N, 2);
+	memcpy(p + 30, file, N);
+	memcpy(p + 30 + N, mf, (size_t)n);
+	uint8_t *dir = p + 30 + N + n, *end = dir + 46 + N;
+	le(dir, 0x02014b50, 4);
+	le(dir + 20, (uint32_t)n, 4);
+	le(dir + 24, (uint32_t)n, 4);
+	le(dir + 28, N, 2);
+	le(dir + 42, AT, 4);
+	memcpy(dir + 46, file, N);
+	le(end, 0x06054b50, 4);
+	le(end + 10, 1, 2);
+	le(end + 12, 46 + N, 4);
+	le(end + 16, (uint32_t)(dir - z), 4);
+	real(real_path, path);
+	for (char *c = real_path + strlen(root()) + 1; (c = strchr(c, '/')); c++) {
+		*c = 0;
+		__real_mkdir(real_path, 0755);
+		*c = '/';
+	}
+	FILE *f = __real_fopen(real_path, "wb");
+	bool ok = f && fwrite(z, 1, (size_t)(end + 22 - z), f) == (size_t)(end + 22 - z);
+	return f && fclose(f) == 0 && ok ? 0 : -1;
+}
+
+/* The Java app: the path it was opened with. */
+static char opened[256];
+static fw89_screen *java;
+
+static void java_build(fw89_screen *s) {
+	fw89_title(s, opened);
+	fw89_softkeys(s, NULL, FW89_ICON_NONE, fw89_tr("ui.back"));
+}
+
+static int java_create(fw89_app *app) {
+	static const struct fw89_screen_def def = {.id = "run", .build = java_build};
+	java = fw89_screen_push(app, &def, NULL);
+	return java ? 0 : -1;
+}
+
+static void java_open(fw89_app *app, const char *arg) {
+	(void)app;
+	snprintf(opened, sizeof(opened), "%s", arg);
+	fw89_screen_rebuild(java);
+}
+
+const struct fw89_app_def fw89_app_j2me = {.id = "j2me",
+        .name = "apps.java",
+        .menu_hidden = true,
+        .create = java_create,
+        .open = java_open};
+
 /* --- The commands --------------------------------------------------------------------------- */
 
 static void put(const char *path, const char *text) {
@@ -375,6 +463,12 @@ static int command(fw89_app *app, int argc, char *argv[]) {
 		memset(&bt, 0, sizeof(bt));
 		bt.on = strcmp(argv[1], "off");
 		bt.decline = n;
+		return 0;
+	}
+	if (argc == 4 && !strcmp(argv[0], "jar"))
+		return jar(argv[1], argv[2], argv[3]);
+	if (argc == 2 && !strcmp(argv[0], "run")) {
+		snprintf(runs, sizeof(runs), "%s", argv[1]);
 		return 0;
 	}
 	if (argc == 2 && !strcmp(argv[0], "sent"))

@@ -645,7 +645,7 @@ opens the file on the UI thread: about 280 ms for 300 files.
 |---|---|---|
 | `files` | Drives: Phone and Memory card with free space and a usage bar; "Not inserted" when the card is out. While the phone's own FFS is mounted (installed over the stock layout, or a RAM boot) also Cache (`/cache`) and Config (`/config`, gear icon), the same way; a volume mounted read-only says "Read-only" in place of its free space and offers no Move, Delete, Rename, Create ZIP or New folder. Apps (`/app`, read-only) shows how much of the apps area is used, with the same bar ("Read-only" without an area, as in a RAM boot, and while an install runs), and holds the installed packages: `bin` the programs and `lib` the libraries, each as its `.elf` (centre runs a program; Uninstall in their options), `packages` every package as the `.pkg89` it installs from (package icon; centre shows its Info), which Copy takes to the phone or the card as a file that installs again (on this phone or another), and `share` the packages' files. Centre on an `.upd89` file asks whether to install that firmware update, with its name, version, size and description ([updates.md](../updates.md)). The copy-to picker keeps to Phone and Memory card | Centre opens |
 | `folder` | Folders first (accent folder icon, item count), then files (type icon: Play for videos; size), sorted by name with numbers in order. Shows Latin, Cyrillic and CJK names | Centre: open folder; play audio (the folder becomes the queue, Now playing opens in Music and Back returns here; a file the library hasn't indexed plays alone, its folder following it); run a `.jar` in Java (Back returns here); play a video in Video, by its extension or its first bytes (Back returns here); show a picture in Pictures, by its extension or its first bytes (Back returns here); open PDFs in [PDF Viewer](#documents) and archives in [Archive Manager](#documents); other files open in the [Viewer](#viewer), as text or as hex rows (Back returns here). Left softkey: options. `#`: marks the entry ([below](#selecting-several-entries)). Back: up one level |
-| `file-options` | Play/Open, Open as text and Open as hex (files only, known types too: the [Viewer](#viewer)), Copy, Move, Delete, Rename, Create ZIP, Info, New folder (only New folder in an empty folder), Send via Bluetooth (files), Select and Select all ([below](#selecting-several-entries)) | as options sheets |
+| `file-options` | Play/Open, Install (a package, or a Java program: [below](#installing-java-programs)), Open as text and Open as hex (files only, known types too: the [Viewer](#viewer)), Copy, Move, Delete, Rename, Create ZIP, Info, New folder (only New folder in an empty folder), Send via Bluetooth (files), Select and Select all ([below](#selecting-several-entries)) | as options sheets |
 | `copy-to` | Destination picker: path line, "Up one level", sub-folders only; at the top level the two drives | Centre/Right: open folder. Left: up. Left softkey: Copy here / Move here, which asks when the name is taken there ([below](#copying-onto-something-that-is-there)). Right softkey: Cancel |
 | `progress` | Progress dialog: file being copied, bar, "2 of 3", percent, bytes done/total | Right softkey: Cancel. Ends with a toast ("3 files copied", and "1 file skipped"), or a dialog when anything of it wasn't done. While a copy, move, deletion or extraction uses the card, a PC gets the card read-only. A move to the other drive deletes only what it copied: files that came to the folder or changed during the copy stay in it, and a dialog says so |
 | `delete` | Delete confirmation: name, size (and file count for folders), "This can't be undone."; before it, that the file is write-protected or the folder holds such files | Left softkey: Delete. Right softkey: Cancel |
@@ -667,6 +667,7 @@ the sizes of rows not shown yet read within 60 ms. *Done* (right softkey) ends i
 
 | Options for the marked entries | Offered |
 |---|---|
+| Install | when all are `.jar` files, or their `.jad` files with them, outside the Java folders ([below](#installing-java-programs)) |
 | Copy, Info | always |
 | Move, Delete, Create ZIP | on a drive that can be written |
 | Send via Bluetooth | without a folder among them |
@@ -693,6 +694,24 @@ the sizes of rows not shown yet read within 60 ms. *Done* (right softkey) ends i
 
 Goldens `files-select-*` (`test/ui/files-select.walk`, host, on the two drives of `disk_model.c`);
 `apps.test_fop` has the operations on lists, with every file system call failing in turn.
+
+#### Installing Java programs
+
+*Install* on a `.jar`, or on a `.jad` with its jar beside it, that isn't in a folder where Apps finds
+Java programs (`apps/files/install.c`, [java-games.md](../java-games.md#installing-a-game)). Centre
+goes on running it where it is.
+
+- With a card in a sheet asks *Phone* or *Memory card*, unless the program is installed already: it is
+  replaced where it is.
+- The question has the program's name and version, its size and the free space there; for one that
+  is installed its version and that the saved data stays, and that it will be closed when it runs. The
+  left softkey says *Install* or *Replace*.
+- *Installed* offers *Run*. A jar that Java can't run where it is asks the same question when it is
+  opened, goes to the phone and runs then.
+- Several marked ones have one question, one progress and one result, which says how many of how many
+  are installed and what is wrong with the first of the others; those stay marked.
+
+Goldens `files-install-*` (`test/ui/files-install.walk`, host); `apps.jarinst` has the files.
 
 #### Copying onto something that is there
 

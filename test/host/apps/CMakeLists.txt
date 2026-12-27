@@ -20,6 +20,17 @@ add_test(NAME apps.test_fop COMMAND test_fop "${CMAKE_CURRENT_BINARY_DIR}/work")
 set_tests_properties(apps.test_fop PROPERTIES ENVIRONMENT
 	"ASAN_OPTIONS=detect_leaks=1:exitcode=99;UBSAN_OPTIONS=print_stacktrace=1:halt_on_error=1:exitcode=98")
 
+# Installing .jar files (apps/files/jarinst.c), with every call that changes the disk failing in turn.
+add_executable(test_jarinst test_jarinst.c "${FW89_ROOT}/apps/files/jarinst.c" "${FW89_ROOT}/apps/files/fop.c"
+	"${FW89_ROOT}/sdk/src/jar.c" "${FW89_ROOT}/sdk/src/jar_icon.c" "${FW89_ROOT}/sdk/src/text.c")
+set_target_properties(test_jarinst PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
+target_include_directories(test_jarinst PRIVATE "${FW89_ROOT}/apps/files" "${FW89_ROOT}/sdk/include")
+target_compile_definitions(test_jarinst PRIVATE _POSIX_C_SOURCE=200809L _DEFAULT_SOURCE FOP_STACK_SIZE=262144)
+target_compile_options(test_jarinst PRIVATE -g -O1 -Wall -Wextra -Werror ${APPS_SANITIZE})
+target_link_options(test_jarinst PRIVATE ${APPS_SANITIZE} -Wl,--wrap=unlink,--wrap=fsync,--wrap=mkdir,--wrap=rename,--wrap=write,--wrap=rmdir,--wrap=open)
+target_link_libraries(test_jarinst PRIVATE fw89_text fw89_path Threads::Threads)
+add_test(NAME apps.jarinst COMMAND test_jarinst "${CMAKE_CURRENT_BINARY_DIR}/work-jarinst")
+
 add_executable(test_files_confirm test_files_confirm.c)
 target_include_directories(test_files_confirm PRIVATE "${FW89_ROOT}/apps/files" "${FW89_ROOT}/sdk/include")
 target_compile_options(test_files_confirm PRIVATE -g -O1 -Wall -Wextra -Werror ${APPS_SANITIZE})

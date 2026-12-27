@@ -18,7 +18,7 @@
 #include <fw89/system/store.h>
 #include <fw89/system/update.h>
 
-#include "files.h"
+#include "install.h"
 
 /* Below the UI (100) and mediad (90): copying never delays a key or a scan step. */
 #define OP_PRIORITY 80
@@ -84,32 +84,6 @@ static void op_show(struct files *f) {
 	snprintf(bytes, sizeof(bytes), "%s / %s", done, total);
 	fw89_progress_update(f->op.screen, p.item[0] ? p.item : "…",
 	        of_n(counts, sizeof(counts), "files.of", i > p.files ? p.files : i, p.files), pct, bytes);
-}
-
-/* The jar is in its folder in FW89_JAVA_DIR: the .jad beside the original follows it under its new
-   name (a stale one of that name goes), then it runs. Without its .jad the jar goes again. */
-static void install_done(const struct files_op *o) {
-	char jad[FOP_PATH_MAX], dst[FOP_PATH_MAX];
-	size_t n = strlen(o->src), m = strlen(o->dst);
-	snprintf(jad, sizeof(jad), "%.*sjad", (int)(n - 3), o->src);
-	if (o->src[n - 1] == 'R')
-		memcpy(jad + n - 3, "JAD", 3);
-	snprintf(dst, sizeof(dst), "%.*sjad", (int)(m - 3), o->dst);
-	struct fop_scan scan;
-	int err = unlink(dst) == 0 || errno == ENOENT ? fop_scan(jad, &scan) : -errno;
-	if (!err) {
-		fop *op = fop_start(FOP_COPY, jad, dst, &scan, OP_PRIORITY, &err);
-		if (op)
-			err = fop_finish(op);
-	} else if (err == -ENOENT) {
-		err = 0;
-	}
-	if (err) {
-		unlink(o->dst);
-		files_error(o->from, "files.cant_install", err, err_drive(o->src, o->dst));
-		return;
-	}
-	fw89_app_start("j2me", o->dst);
 }
 
 static void add_line(char *text, size_t len, const char *line) {
@@ -225,8 +199,8 @@ static void show_result(const struct files_op *o, const struct fop_progress *p) 
 }
 
 /* Back may arrive after success but before the next poll. Report the worker's actual
-   result, even then. A late stop still prevents an installed jar from launching. */
-static void op_end(struct files *f, const struct fop_progress *p, bool stop_requested) {
+   result, even then. */
+static void op_end(struct files *f, const struct fop_progress *p) {
 	struct files_op o = f->op;
 	int err = p->err;
 	f->op.op = NULL;
@@ -236,15 +210,7 @@ static void op_end(struct files *f, const struct fop_progress *p, bool stop_requ
 	files_marks_done(folder_of(o.from), o.list);
 	files_refresh(f);
 	files_media_changed(f, o.src);
-	if (o.install) {
-		jars_changed(o.dst);
-		if (err && err != -ECANCELED)
-			files_error(o.from, "files.cant_install", err, err_drive(o.src, o.dst));
-		else if (stop_requested || err)
-			fw89_toast(fw89_tr("files.stopped"), FW89_ICON_X);
-		else
-			install_done(&o);
-	} else if (o.kind != FOP_DELETE) {
+	if (o.kind != FOP_DELETE) {
 		files_media_changed(f, o.dst);
 		/* Back from the picker to the folder. */
 		fw89_screen_pop(o.screen);
@@ -343,7 +309,17 @@ static void op_poll(void *ctx) {
 		return;
 	}
 	fop_finish(f->op.op);
-	op_end(f, &p, f->op.cancelled);
+	if (f->op.job) {
+		struct files_op o = f->op;
+		f->op.op = NULL;
+		f->op.list = NULL;
+		fw89_timer_stop(o.poll);
+		fw89_progress_close(o.screen);
+		o.job->ended(o.screen, o.list, &p);
+		fop_list_put(o.list);
+		return;
+	}
+	op_end(f, &p);
 }
 
 /* Right softkey or END on the progress dialog (its overlay is closed already). */
@@ -397,6 +373,11 @@ static void scan_folder(fw89_screen *s, const char *path, files_scanned done, co
 
 static void op_dialog(struct files *f) {
 	int kind = f->op.kind;
+	if (f->op.job) {
+		fw89_progress_show(f->op.screen, f->op.job->icon, fw89_tr(f->op.job->title), op_cancelled);
+		op_show(f);
+		return;
+	}
 	fw89_progress_show(f->op.screen,
 	        kind == FOP_COPY   ? FW89_ICON_COPY
 	        : kind == FOP_MOVE ? FW89_ICON_ARROW_RIGHT
@@ -427,114 +408,23 @@ static void op_start(fw89_screen *s, fw89_screen *from, int kind, struct fop_lis
 	op_dialog(f);
 }
 
-/* --- Installing a jar into FW89_JAVA_DIR/<MIDlet-Name> -------------------------------------- */
-
-static void space_dialog(fw89_screen *s, uint64_t need, uint64_t avail);
-
-/* name, cut at a character boundary to fit what the VM runs (FW89_JAVA_NAME_MAX, under the
-   phone's own limit) with ".jar" and fop_unique's " (999)", and without ";" (the VM's classpath
-   separator). */
-static void install_name(char *out, size_t len, const char *name) {
-	size_t max = FW89_JAVA_NAME_MAX;
-	size_t base = strlen(name) - 4;
-	if (strlen(name) > max) {
-		base = max - 4 - 6;
-		while (base > 0 && ((unsigned char)name[base] & 0xC0) == 0x80)
-			base--;
-	}
-	snprintf(out, len, "%.*s.jar", (int)base, name);
-	for (char *c = out; *c; c++)
-		if (*c == ';')
-			*c = '_';
-}
-
-/* The game's folder in FW89_JAVA_DIR (doc/java-games.md): the MIDlet-Name of the .jad beside jar,
-   else jar's name less ".jar" (base, from install_name), without what a folder's name cannot
-   hold and cut as install_name cuts. */
-static void install_folder(char *out, size_t len, const char *jar, const char *base) {
-	char jad[FOP_PATH_MAX], line[128];
-	size_t n = strlen(jar);
-	out[0] = 0;
-	snprintf(jad, sizeof(jad), "%.*s%s", (int)(n - 3), jar, jar[n - 1] == 'R' ? "JAD" : "jad");
-	FILE *f = fopen(jad, "r");
-	while (f && !out[0] && fgets(line, sizeof(line), f)) {
-		if (strncmp(line, "MIDlet-Name:", 12) != 0)
-			continue;
-		const char *v = line + 12;
-		while (*v == ' ')
-			v++;
-		snprintf(out, len, "%.*s", (int)strcspn(v, "\r\n"), v);
-	}
-	if (f)
-		fclose(f);
-	size_t max = len - 1 < FW89_JAVA_NAME_MAX - 6 ? len - 1 : FW89_JAVA_NAME_MAX - 6;
-	if (strlen(out) > max) {
-		size_t cut = max;
-		while (cut > 0 && ((unsigned char)out[cut] & 0xC0) == 0x80)
-			cut--;
-		out[cut] = 0;
-	}
-	for (char *c = out; *c; c++)
-		if (strchr("/\\:*?\"<>|;", *c) || (unsigned char)*c < ' ')
-			*c = '_';
-	size_t m = strlen(out);
-	while (m > 0 && (out[m - 1] == ' ' || out[m - 1] == '.'))
-		out[--m] = 0;
-	if (!out[0])
-		snprintf(out, len, "%s", base);
-}
-
-static void install_chosen(fw89_screen *s, bool left) {
+void files_run(fw89_screen *s, struct fop_list *list, const struct files_job *job, void *ctx) {
 	struct files *f = files_of(s);
-	char name[64], folder[64], dir[FOP_PATH_MAX], dst[FOP_PATH_MAX];
-	struct fop_scan scan;
-	uint64_t avail, total, bsize;
-	if (!left || files_busy(f))
-		return;
-	int err = fop_scan(f->dialog_path, &scan);
-	if (!err && files_space(DRIVE_PHONE, &avail, &total, &bsize) &&
-	        fop_need(&scan, bsize, 1) > avail) {
-		space_dialog(s, fop_need(&scan, bsize, 1), avail);
-		return;
-	}
-	install_name(name, sizeof(name), fw89_path_name(f->dialog_path));
-	name[strlen(name) - 4] = 0;
-	install_folder(folder, sizeof(folder), f->dialog_path, name);
-	strcat(name, ".jar");
-	if (!err)
-		err = mkdir(FW89_JAVA_DIR, 0777) == 0 || errno == EEXIST ? 0 : -errno;
-	if (!err && (size_t)snprintf(dir, sizeof(dir), "%s/%s", FW89_JAVA_DIR, folder) >= sizeof(dir))
-		err = -ENAMETOOLONG;
-	if (!err)
-		err = mkdir(dir, 0777) == 0 || errno == EEXIST ? 0 : -errno;
-	if (!err)
-		err = fop_unique(dir, name, false, dst, sizeof(dst));
-	if (!err && fw89_name_units(fw89_path_name(dst)) > files_name_max(DRIVE_PHONE))
-		err = -ENAMETOOLONG;
-	if (err) {
-		files_error(s, "files.cant_install", err, DRIVE_PHONE);
+	fw89_timer *poll = fw89_timer_start(f->app, POLL_MS, true, op_poll, f);
+	int err = -ENOMEM;
+	fop *op = NULL;
+	if (poll)
+		op = fop_start_work(list, job->run, job->release, ctx, OP_PRIORITY, &err);
+	else
+		job->release(ctx);
+	if (!op) {
+		fw89_timer_stop(poll);
+		files_error(s, job->cant, err, files_drive_of(list->dir));
 		return;
 	}
-	struct fop_list *list = fop_list_of(f->dialog_path, false);
-	if (list)
-		op_start(s, s, FOP_COPY, list, dst, FOP_REFUSE, &scan);
-	fop_list_put(list);
-	if (f->op.op)
-		f->op.install = true;
-}
-
-void files_ask_install(fw89_screen *s, const char *path) {
-	struct files *f = files_of(s);
-	snprintf(f->dialog_path, sizeof(f->dialog_path), "%s", path);
-	struct fw89_dialog d = {.icon = FW89_ICON_CARDS,
-	        .tone = FW89_TONE_ACCENT,
-	        .title = fw89_tr("files.install_title"),
-	        .name = fw89_path_name(path),
-	        .text = fw89_tr("files.install_text"),
-	        .left = fw89_tr("files.install"),
-	        .right = fw89_tr("ui.cancel"),
-	        .done = install_chosen};
-	fw89_dialog_show(s, &d);
+	f->op = (struct files_op){.op = op, .poll = poll, .kind = FOP_WORK, .screen = s, .from = s,
+	        .list = fop_list_hold(list), .job = job};
+	op_dialog(f);
 }
 
 /* --- The destination picker ----------------------------------------------------------------- */
@@ -675,7 +565,7 @@ static void pick_activate(fw89_screen *s, unsigned row) {
 	}
 }
 
-static void space_dialog(fw89_screen *s, uint64_t need, uint64_t avail) {
+void files_space_dialog(fw89_screen *s, uint64_t need, uint64_t avail) {
 	char a[24], b[24], tmp[96], text[96];
 	fw89_format_size(a, sizeof(a), need);
 	fw89_format_size(b, sizeof(b), avail);
@@ -729,7 +619,7 @@ static void pick_start(fw89_screen *s, enum fop_onto onto) {
 			return;
 		}
 		if (need > avail) {
-			space_dialog(s, need, avail);
+			files_space_dialog(s, need, avail);
 			return;
 		}
 	}
@@ -1593,6 +1483,8 @@ static unsigned marked_options(const struct files_folder *d, uint8_t ops[OPT_COU
 	bool readonly = files_drive_readonly(files_drive_of(d->path));
 	unsigned n = 0;
 	if (d->marked) {
+		if (files_can_install(d, NULL))
+			ops[n++] = OPT_INSTALL;
 		ops[n++] = OPT_COPY;
 		if (!readonly) {
 			ops[n++] = OPT_MOVE;
@@ -1610,8 +1502,8 @@ static unsigned marked_options(const struct files_folder *d, uint8_t ops[OPT_COU
 	return n;
 }
 
-/* The sheet's options for e: Open as text and as hex only for files; Install for packages
-   outside /app, Uninstall for what is in it. */
+/* The sheet's options for e: Open as text and as hex only for files; Install for packages and
+   Java programs outside /app and the Java folders, Uninstall for what is in it. */
 static unsigned option_list(
         const struct files_folder *d, const struct files_entry *e, uint8_t ops[OPT_COUNT]) {
 	unsigned n = 0;
@@ -1624,7 +1516,7 @@ static unsigned option_list(
 			continue;
 		if (i == OPT_SEND && (e->dir || !fw89_bluetooth_supported()))
 			continue;
-		if (i == OPT_INSTALL &&
+		if (i == OPT_INSTALL && !files_can_install(d, e) &&
 		        (e->dir || drive == DRIVE_APPS || !files_is_package(e->name) ||
 		                !fw89_store_available()))
 			continue;
@@ -1665,6 +1557,9 @@ static void marked_chosen(fw89_screen *s, uint8_t option) {
 		case OPT_DELETE:
 			ask_list(f, list);
 			scan_list(s, list, NULL, ask_delete_marked, "files.cant_delete");
+			break;
+		case OPT_INSTALL:
+			files_install(s, list);
 			break;
 		case OPT_ZIP:
 			zip_marked(s, list);
@@ -1724,7 +1619,12 @@ static void option_chosen(fw89_screen *s, int index) {
 				ask_delete(s, path, NULL);
 			break;
 		case OPT_INSTALL:
-			files_ask_install_package(s, path);
+			if (files_is_package(e->name)) {
+				files_ask_install_package(s, path);
+				break;
+			}
+			list = fop_list_of(path, false);
+			files_install(s, list);
 			break;
 		case OPT_UNINSTALL:
 			ask_uninstall(s, e, path);

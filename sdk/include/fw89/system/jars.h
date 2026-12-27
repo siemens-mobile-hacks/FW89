@@ -32,6 +32,13 @@ struct java_jar {
 
 /* The .jad's path of a jar: the same name beside it. */
 void jar_jad(const char *path, char *jad, size_t len);
+/* The jar a .jad names, beside the .jad: the file name at the end of its MIDlet-Jar-URL (a
+   download's URL or a local name), else the .jad's own name with .jar. False when neither is
+   there. */
+bool jar_of_jad(const char *jad, char *jar, size_t len);
+/* Whether a jar at path is in one of the Java folders of the volume at root, where jars_walk()
+   finds it. */
+bool jar_in_folder(const char *path, const char *root);
 /* Whether Java can run a file of that path and name. */
 bool jar_runs(const char *path);
 /* Describes the jar at path by its .jad: at jad, or beside it (NULL). False unless
@@ -59,6 +66,9 @@ struct jar_info {
 };
 /* What the .jad says of a suite, else its manifest. Any thread. */
 void jar_info(const char *path, const char *jad, struct jar_info *out);
+/* The same, and whether Java has something to run there: 0, -EBADMSG for a damaged jar, -ENOEXEC
+   for one without a MIDlet or a Main-Class in its .jad, -ENOENT, -ENOMEM. jad may be NULL. */
+int jar_suite(const char *path, const char *jad, struct jar_info *out);
 
 /*
  * The list of them. It is in a file for the phone and one for the card (FW89_VAR_CACHE), so it is

@@ -85,7 +85,7 @@ struct files_op {
 	uint32_t both, folders; /* files and folders whose place is taken, not asked about yet */
 	bool asked;             /* the sheet about the one that waits is open */
 	uint8_t answers[4], nanswers; /* its rows: enum fop_both, then the same for all */
-	bool install; /* a jar copied into its folder in FW89_JAVA_DIR: its .jad follows and it runs */
+	const struct files_job *job; /* another one (install.h), instead of kind */
 };
 
 /* The rename or new-folder editor's state (one editor at a time). */
@@ -111,6 +111,8 @@ struct files {
 	struct files_edit edit;
 	char dialog_path[FOP_PATH_MAX]; /* target of the install, uninstall or delete question */
 	struct fop_list *dialog_list;   /* of the question about marked entries */
+	struct jarinst *jars;           /* what is installed, or asked about (install.c) */
+	bool jars_run;                  /* and runs then: Java can't run it where it is */
 };
 
 /* A refresh can replace the focused row behind a destructive confirmation. */
@@ -181,8 +183,8 @@ bool files_is_library(const char *name);
 void files_open_file(fw89_screen *s, const char *p);
 /* Whether Java runs the jar at path where it is (fw89_java_run's limits). */
 bool files_jar_runs_here(const char *path);
-/* Asks to copy the jar at path, and the .jad beside it, into a folder of its own in
-   FW89_JAVA_DIR (named after its MIDlet-Name), then runs it there. */
+/* Asks to install the jar at path, and the .jad beside it, on the phone (install.c), then runs it
+   there. */
 void files_ask_install(fw89_screen *s, const char *path);
 uint16_t files_icon(const char *name, bool dir);
 

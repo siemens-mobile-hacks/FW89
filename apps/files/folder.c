@@ -11,7 +11,7 @@
 
 #include <fw89/program.h>
 
-#include "files.h"
+#include "install.h"
 
 /* --- Reading a folder ----------------------------------------------------------------------- */
 
@@ -297,7 +297,7 @@ static void folder_activate(fw89_screen *s, unsigned row) {
 }
 
 /* Whether FILE is one of FW89's own apps, which the image has a stub of. */
-static bool own_app(const char *file) {
+bool files_own_app(const char *file) {
 	const struct fw89_app_def *def;
 	size_t n = strcspn(file, ".");
 	for (unsigned i = 0; (def = fw89_app_at(i)) != NULL; i++)
@@ -316,7 +316,7 @@ void files_open_file(fw89_screen *s, const char *p) {
 			char arg[FOP_PATH_MAX + 8];
 			snprintf(arg, sizeof(arg), "run:%s", p);
 			fw89_app_start("terminal", arg);
-		} else if (kind == FW89_MODULE_UI && strncmp(p, "/app/", 5) && own_app(name)) {
+		} else if (kind == FW89_MODULE_UI && strncmp(p, "/app/", 5) && files_own_app(name)) {
 			files_run_package(s, p);
 		} else if (kind == FW89_MODULE_UI) {
 			if (fw89_app_start_file(p, NULL, why, sizeof(why)) < 0)
@@ -339,7 +339,7 @@ void files_open_file(fw89_screen *s, const char *p) {
 		snprintf(arg, sizeof(arg), "%s:%s",
 		        strcasecmp(fw89_path_ext(name), "7cicons") ? "theme" : "icons", p);
 		fw89_app_start("settings", arg);
-	} else if (!own_app("j2me") && (!strcasecmp(fw89_path_ext(name), "jad") || files_is_jar(name))) {
+	} else if (!files_own_app("j2me") && (!strcasecmp(fw89_path_ext(name), "jad") || files_is_jar(name))) {
 		fw89_error(fw89_tr("files.no_java"));
 	} else if (!strcasecmp(fw89_path_ext(name), "jad")) {
 		/* Java runs the jar it names; Back from its screen returns here. */

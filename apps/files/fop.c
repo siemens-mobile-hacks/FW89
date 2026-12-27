@@ -50,6 +50,9 @@ struct fop {
 	uint8_t *buf;
 	char *log; /* what a move copied, in order (log_add) */
 	size_t log_len, log_cap;
+	fop_work work; /* FOP_WORK */
+	void (*release)(void *ctx);
+	void *ctx;
 	atomic_int refs; /* the thread and the app; the last to let go frees */
 };
 
@@ -693,7 +696,7 @@ static int copy_file(fop *op, const char *from, const char *to, const struct sta
 	}
 	close(in);
 	/* The source, or what this replaces, is deleted after this copy. */
-	if (!err && (op->kind == FOP_MOVE || op->onto != FOP_REFUSE) && fsync(out) < 0)
+	if (!err && (op->kind == FOP_MOVE || op->kind == FOP_WORK || op->onto != FOP_REFUSE) && fsync(out) < 0)
 		err = -errno;
 	if (close(out) != 0 && !err)
 		err = -errno;
@@ -1012,6 +1015,8 @@ static void put(fop *op) {
 	pthread_cond_destroy(&op->answered);
 	pthread_mutex_destroy(&op->lock);
 	fop_list_put(op->list);
+	if (op->release)
+		op->release(op->ctx);
 	free(op->log);
 	free(op->buf);
 	free(op);
@@ -1128,10 +1133,12 @@ static void *run(void *arg) {
 	fop *op = arg;
 	/* An open folder keeps the card mounted: between two files a PC could take it, with half of
 	   the copy on it. */
-	DIR *hold = op->kind != FOP_SCAN && (on_card(op->list->dir) || on_card(op->to))
+	DIR *hold = op->kind == FOP_WORK || (op->kind != FOP_SCAN && (on_card(op->list->dir) || on_card(op->to)))
 	                    ? opendir(FW89_DIR_CARD)
 	                    : NULL;
-	int err = op->kind == FOP_SCAN ? scan_list(op) : run_list(op);
+	int err = op->kind == FOP_SCAN   ? scan_list(op)
+	          : op->kind == FOP_WORK ? op->work(op, op->ctx)
+	                                 : run_list(op);
 	if (hold)
 		closedir(hold);
 	pthread_mutex_lock(&op->lock);
@@ -1158,6 +1165,8 @@ fop *fop_start_onto(int kind, const char *src, const char *dst, enum fop_onto on
 	return op;
 }
 
+static int start(fop *op, int prio);
+
 fop *fop_start_list(int kind, struct fop_list *list, const char *dst, enum fop_onto onto,
         enum fop_both both, const struct fop_scan *scan, int prio, int *err) {
 	fop *op = calloc(1, sizeof(*op));
@@ -1177,8 +1186,6 @@ fop *fop_start_list(int kind, struct fop_list *list, const char *dst, enum fop_o
 		for (unsigned i = 0; i < list->n; i++)
 			list->items[i].err = FOP_WAITING;
 	}
-	atomic_init(&op->cancel, false);
-	atomic_init(&op->refs, 2);
 	if (snprintf(op->to, sizeof(op->to), "%s", dst ? dst : "") >= (int)sizeof(op->to)) {
 		free(op);
 		*err = -ENAMETOOLONG;
@@ -1189,6 +1196,14 @@ fop *fop_start_list(int kind, struct fop_list *list, const char *dst, enum fop_o
 		return NULL;
 	}
 	op->list = fop_list_hold(list);
+	*err = start(op, prio);
+	return *err ? NULL : op;
+}
+
+/* The thread. Without one op is gone. */
+static int start(fop *op, int prio) {
+	atomic_init(&op->cancel, false);
+	atomic_init(&op->refs, 2);
 	pthread_mutex_init(&op->lock, NULL);
 	pthread_cond_init(&op->answered, NULL);
 	pthread_attr_t attr;
@@ -1207,16 +1222,74 @@ fop *fop_start_list(int kind, struct fop_list *list, const char *dst, enum fop_o
 	}
 	pthread_attr_destroy(&attr);
 	if (r != 0) {
-		pthread_cond_destroy(&op->answered);
-		pthread_mutex_destroy(&op->lock);
-		fop_list_put(op->list);
-		free(op->buf);
+		atomic_store(&op->refs, 1);
+		put(op);
+	}
+	return -r;
+}
+
+/* --- Other jobs ------------------------------------------------------------------------------ */
+
+fop *fop_start_work(struct fop_list *list, fop_work work, void (*release)(void *ctx), void *ctx,
+        int prio, int *err) {
+	fop *op = calloc(1, sizeof(*op));
+	if (op)
+		op->buf = malloc(CHUNK);
+	if (!op || !op->buf) {
 		free(op);
-		*err = -r;
+		release(ctx);
+		*err = -ENOMEM;
 		return NULL;
 	}
-	*err = 0;
-	return op;
+	op->kind = FOP_WORK;
+	op->work = work;
+	op->release = release;
+	op->ctx = ctx;
+	op->list = fop_list_hold(list);
+	op->p.files = list->n;
+	for (unsigned i = 0; i < list->n; i++)
+		list->items[i].err = FOP_WAITING;
+	*err = start(op, prio);
+	return *err ? NULL : op;
+}
+
+bool fop_stopped(const fop *op) {
+	return atomic_load(&op->cancel);
+}
+
+void fop_at(fop *op, const char *item, uint32_t index, uint32_t files) {
+	pthread_mutex_lock(&op->lock);
+	snprintf(op->p.item, sizeof(op->p.item), "%s", item);
+	op->p.index = index;
+	op->p.files = files;
+	pthread_mutex_unlock(&op->lock);
+}
+
+void fop_total(fop *op, uint64_t bytes) {
+	pthread_mutex_lock(&op->lock);
+	op->p.total = bytes;
+	pthread_mutex_unlock(&op->lock);
+}
+
+int fop_bring(fop *op, const char *src, const char *dst) {
+	struct stat st;
+	if (stat(src, &st) != 0)
+		return -errno;
+	op->made = false;
+	int err = copy_file(op, src, dst, &st);
+	if (err && op->made)
+		unlink(dst);
+	return err;
+}
+
+void fop_item_done(fop *op, unsigned i, int err, bool last) {
+	pthread_mutex_lock(&op->lock);
+	op->list->items[i].err = (int16_t)err;
+	if (!err)
+		op->p.items_done++;
+	else if (!op->p.failed[0] || last)
+		snprintf(op->p.failed, sizeof(op->p.failed), "%s", fop_list_name(op->list, i));
+	pthread_mutex_unlock(&op->lock);
 }
 
 void fop_get(fop *op, struct fop_progress *out) {
