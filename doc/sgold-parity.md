@@ -26,7 +26,6 @@ Started by its charger alone, a phone FW89 knows only charges
 | Telephony, call lists, Messages, SIM menu, speed dial, GPRS | yes | not built. The END menu has no GSM row, and the dialler has no Call: it takes `*#06#` and the like and keeps a number in Contacts. The debug image can only look at the network (`fw89 cell-scan`, receive only, [hw/gsm-l1-sgold.md](hw/gsm-l1-sgold.md)). The SIM is started on installed images | layer 1 for the PMB8875 |
 | **P2** RAM image per phone | every phone | S66, S65 and SL65 start; only the S66 and S65 write their volumes | hardware ID, cable timing and image check for the other phones |
 | **P3** Bluetooth, PAN, SSH over it | yes | not built, the Settings row is hidden | hardware facts of the S66's and SK65's Bluetooth first |
-| Java on Jazelle | yes | software interpreter | |
 | **P6** Image name | the image's | `s66` in the header of the 16-phone image | rename |
 | **P9** Restart | yes | yes, with each stock's own reset ([hw/sgold-s66-power.md](hw/sgold-s66-power.md#restart)); not from a RAM boot; emulator only | a phone: that the PMIC lives through the reset |
 | Firmware updates from an `.upd89` file ([updates.md](updates.md)) | yes | on installed images; emulator only | an update from the card, and any update, on a phone; the SK65 (its second flash die) and the CF75 with a Spansion flash; from a RAM boot, where the way back to the stock would be lost |
