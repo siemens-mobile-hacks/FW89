@@ -387,7 +387,7 @@ latched charging fault goes into charge-only mode instead: powerd leaves an empt
 or switches off if the supply has gone.
 
 The UI stops drawing once it asked, so the panel isn't written while it is put to sleep. When the UI
-switches off (*Switch off* in the idle screen's END menu, the end of the countdown), its shutdown
+switches off (*Switch off* in the idle screen's Phone menu, the end of the countdown), its shutdown
 screen shows the steps in this order: "Stopping audio" while the UI stops audiod itself (only if
 something is playing or paused), then "Saving files"; it draws that last frame and then asks powerd.
 For powerd's own reasons the UI can draw only once and shows the first step that applies.
@@ -410,7 +410,7 @@ phone off about 3 s later.
 The UI saves the battery history on a thread of its own and waits 2 s at most for it before it asks
 powerd.
 
-**Restart** (`POWERD_REQ_RESTART`, *Restart* in the END menu; `fw89 restart` on the debug console
+**Restart** (`POWERD_REQ_RESTART`, *Restart* in the Phone menu; `fw89 restart` on the debug console
 without powerd): the same steps with "Restarting…" on the UI's screen (`powerd_shutdown`'s `restart`
 field set), then `power_restart()`: flash writes and PCM stopped, the SIM shut down (2 s), the
 backlight off (on the EL71 and E71 with the boost confirmed off), and the stock's SCU reset
@@ -475,7 +475,7 @@ sets it.
   sound, then a key beep, a song and a ringtone preview each start whole and without a click, on the
   loudspeaker and on a headset.
 - `POWERD_REQ_SCREEN_OFF` turns the screen off after the delay in its `value` (ms), which any
-  activity cancels (D143). The UI sends 0 when END is held on the idle screen (D20) and 3000 when
+  activity cancels (D143). The UI sends 0 for a key's action *Screen off* (D213) and 3000 when
   the keypad locks, by # or by the auto-lock: the backlight state goes to off as after the timeout
   (published, the DSP gated as above), the keypad lock's timer goes on, and the next key lights it
   as above.

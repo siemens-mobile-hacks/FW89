@@ -83,8 +83,9 @@ def check(p, clean):
     if err := p.command('test-cfg trace=1 noanim=1 hold=1'):
         raise ValueError(err)
     screens = {}
-    for key, expected in ((None, 'home'), ('center', 'menu'), ('end', 'home'),
-                          ('1', 'dial'), ('end', 'home'), ('end', 'home+sheet'), ('end', 'home')):
+    for key, expected in ((None, 'home'), ('center', 'menu'), ('end', 'switcher'),
+                          ('end', 'home'), ('1', 'dial'), ('end', 'switcher'), ('end', 'home'),
+                          ('soft_right', 'home+sheet'), ('soft_right', 'home')):
         if key and (err := p.key(key)):
             raise ValueError(err)
         if p.path != expected:
@@ -93,7 +94,7 @@ def check(p, clean):
             screens[expected] = shot(p)
     if len(set(screens.values())) != len(screens):
         raise ValueError('identical screenshots of different UI screens')
-    print('e71: Home, menu, dialler and power menu visible and responsive')
+    print('e71: Home, menu, switcher, dialler and Phone menu visible and responsive')
 
 
 def main():

@@ -22,7 +22,7 @@ No SGOLD phone has a charge-only start: one that is started by its charger start
 
 | Item | SGOLD2 | SGOLD | To do |
 |---|---|---|---|
-| Telephony, call lists, Messages, SIM menu, speed dial, GPRS | yes | not built. The END menu has no GSM row, and the dialler has no Call: it takes `*#06#` and the like and keeps a number in Contacts. The debug image can only look at the network (`fw89 cell-scan`, receive only, [hw/gsm-l1-sgold.md](hw/gsm-l1-sgold.md)). The SIM is started on installed images | layer 1 for the PMB8875 |
+| Telephony, call lists, Messages, SIM menu, speed dial, GPRS | yes | not built. The Phone menu has no GSM row, and the dialler has no Call: it takes `*#06#` and the like and keeps a number in Contacts. The debug image can only look at the network (`fw89 cell-scan`, receive only, [hw/gsm-l1-sgold.md](hw/gsm-l1-sgold.md)). The SIM is started on installed images | layer 1 for the PMB8875 |
 | **P2** RAM image per phone | every phone | S66, S65 and SL65 start; only the S66 and S65 write their volumes | hardware ID, cable timing and image check for the other phones |
 | **P3** Bluetooth, PAN, SSH over it | yes | not built, the Settings row is hidden | hardware facts of the S66's and SK65's Bluetooth first |
 | **P4** Fast `memset` | yes | off in every SGOLD image (`Make.defs`) | measure on the S66; no reason is recorded |

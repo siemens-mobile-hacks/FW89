@@ -12,9 +12,9 @@ One instance, in this order:
      the idle screen with END held (the screen ids come from the UI's "ui: shown" lines), the
      switcher, a song started in Music on the idle widget and in the menu, a user wallpaper;
      goldens test/emu/<board>/goldens/idle-apps-*.png.
-  3. Keypad lock, an event-log check: after holding #, every key other than the media keys,
-     END held and # held reaches the UI ("ui: key press ...") and is blocked ("ui: locked, key N
-     blocked") with the lock card in front; volume and play/pause act; holding # unlocks.
+  3. Keypad lock, an event-log check: after holding #, every key, the media keys and END
+     included, reaches the UI ("ui: key press ...") and is blocked ("ui: locked, key N blocked") with
+     the lock card in front; END held does nothing; holding # unlocks.
   4. Up leaves the track and playback state unchanged while stopped, playing and paused.
      Right advances to the next song.
   5. Wallpaper: a JPEG is fitted (colours of the picture's two halves where nothing covers it);
@@ -48,7 +48,7 @@ APPS_WALK = Path(__file__).resolve().parent / 'idle-apps.walk'
 SAMPLES = 6
 CFG = 'test-cfg trace=1 noanim=1 hold=1 clock=09:05 date=2026-12-07 lang=en theme=dark'
 BLOCKED = ['center', 'soft_left', 'soft_right', 'up', 'down', 'left', 'right', 'send', 'camera',
-           'music', 'app_switcher', 'end', '1', '0', 'star']
+           'music', 'app_switcher', 'play_pause', 'volume_down', 'volume_up', 'end', '1', '0', 'star']
 LOCKED_LINE = re.compile(rb'ui: locked, key \d+ blocked\r?\n')
 # The photo: its top 40 % one colour, the rest another (2000 x 1500, cropped to the screen).
 PHOTO_TOP, PHOTO_BOTTOM = (230, 60, 40), (40, 90, 200)
@@ -101,31 +101,16 @@ def lock_check(walker, ph, failures):
         n = len(LOCKED_LINE.findall(seg))
         if n != 1:
             failures.append(f'lock: {name}: {n} "ui: locked, key ... blocked" lines, want 1')
-    for name in ('volume_down', 'volume_up'):
-        start = walker.size()
-        key(name, 'home+hud')
-        if LOCKED_LINE.search(log_since(walker, start)):
-            failures.append(f'lock: {name} was blocked')
-    for want in ('playing', 'paused'):
-        start = walker.size()
-        key('play_pause', 'home+toast')
-        if LOCKED_LINE.search(log_since(walker, start)):
-            failures.append('lock: play_pause was blocked')
-        emu.phone_sleep(ph.name, 1)
-        st = ph.status()
-        if not st or st['state'] != want:
-            failures.append(f'lock: play_pause left audiod {st and st["state"]}, want {want}')
     start = walker.size()
-    key('end:long', 'home')  # locked: the screen off, the lock kept (D20)
-    if not walker.wait(re.compile(rb'powerd: screen off'), start, 10):
-        failures.append('lock: held END did not turn the screen off')
-    else:
-        key('soft_left', 'home')  # only lights it
+    err = walker.key('end:long')
+    emu.phone_sleep(ph.name, 2)
+    if err or re.search(rb'powerd: (screen|switch) off', log_since(walker, start)):
+        failures.append(f'lock: held END: {err or "not ignored"}')
     key('soft_left', 'home+lock')
     key('hash:long', 'home+toast')
     key('center', 'menu')
     key('end', 'home')
-    print(f'lock: {len(BLOCKED)} keys blocked, volume and play/pause acted, unlocked', flush=True)
+    print(f'lock: {len(BLOCKED)} keys blocked, unlocked', flush=True)
 
 
 def capture(name):

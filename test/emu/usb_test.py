@@ -371,7 +371,7 @@ def check_app(phone, port, connector, lun):
     # Back on the idle screen the app goes on, and the switcher has it.
     emu.key(phone.name, keys['soft_right'])
     phone.wait(pos, 'ui: shown home')
-    emu.key(phone.name, keys['app_switcher'])
+    emu.key(phone.name, keys.get('app_switcher', keys['end']))
     pos = len(phone.serial())
     emu.key(phone.name, keys['center'])
     phone.wait(pos, 'ui: shown usb/usb')

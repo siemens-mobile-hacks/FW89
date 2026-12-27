@@ -19,6 +19,9 @@
  *                        emulator does
  *   down NAME, up NAME   (host) only a key's press, or only its release: something can happen
  *                        between them, or one of them be missing
+ *   keys NAME press|hold TARGET   (host) what a key is set to in Settings, Keys ("act:back",
+ *                        "app:files", ...); "keys forget": read from the file again, as at a start
+ *   look cards|list      (host) how the switcher looks (Settings, Display, Running apps)
  *   type DIGITS          one short key per digit
  *   wait MS              time passes (a fifth of it in real time too, for an app's thread)
  *   shot NAME            the screen must equal GOLDENS/<P>NAME.png (--update writes it)
@@ -113,6 +116,7 @@ void lodepng_free(void *ptr);
 #include "audiod/audiod.h"
 #include "powerd/powerd.h"
 #include "ui/core.h"
+#include "ui/keys.h"
 #include <fw89/ussd.h>
 #include <telephony/ussd.h>
 #include <fw89/ui.h>
@@ -667,7 +671,7 @@ static int standin_start(void) {
 static void data_start(const char *dir) {
 	static const char *const files[] = {"alarm.list", "app-camera", "app-sounds",
 	        "calculator.prefs", "calendar.events-v2", "calendar.reminded", "calendar.reminders",
-	        "contacts.vcf", "messages.draft", "missed.unseen"};
+	        "contacts.vcf", "keys.layout", "messages.draft", "missed.unseen"};
 	for (unsigned i = 0; i < sizeof(files) / sizeof(files[0]); i++) {
 		char path[512];
 		snprintf(path, sizeof(path), "%s/%s", dir, files[i]);
@@ -1201,6 +1205,23 @@ int main(int argc, char *argv[]) {
 			pthread_mutex_lock(&tel_lock);
 			headset_in = av[1][0] == 'i';
 			pthread_mutex_unlock(&tel_lock);
+			continue;
+		}
+		if (!strcmp(av[0], "keys") && ac == 2 && !strcmp(av[1], "forget")) {
+			ui_keys_forget();
+			continue;
+		}
+		if (!strcmp(av[0], "keys") && ac == 4) {
+			struct fw89_target t = {0};
+			uint8_t role, code;
+			snprintf(t.id, sizeof(t.id), "%s", av[3]);
+			if (!parse_key(av[1], &role, &code) || fw89_keys_set(role, !strcmp(av[2], "hold"), &t))
+				fail(walk, lineno, "the key can't be set");
+			continue;
+		}
+		if (!strcmp(av[0], "look") && ac == 2) {
+			if (fw89_sys_set(FW89_SYS_SWITCHER_LIST, !strcmp(av[1], "list")))
+				fail(walk, lineno, "the setting was refused");
 			continue;
 		}
 		if (!strcmp(av[0], "autoanswer") && ac == 2) {

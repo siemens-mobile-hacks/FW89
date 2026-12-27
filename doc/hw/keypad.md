@@ -73,6 +73,29 @@ Times are emulated seconds, and the trace is not committed. Ghidra names are as 
 | 22 | **What the stock's UI does.** Closing: to the idle screen, and with the slide lock set and the keys unlocked, the "locked" pop-up and the lock; with another application in front it asks "Continue?" first. Fully open (0x18) always unlocks, whatever locked the keys, and the idle screen comes 100 ms later. Half-way (0x17) leaves the lock on, lights the phone and plays the slider's sound 0x1B, the only one that these positions trigger | el71 | Ghidra /EL71 `IdleUI_HandleSliderEvent` A0671CBA, `SliderUI_HandleClose` A0671C12, `KbdUnlock` A08DD386 | from stock code |
 | 23 | **The automatic key lock.** Its timer's function locks without a look at what is shown over the idle screen, notices of missed calls included. One state of the idle screen holds it off (its +0x134 is 1; in it the screen isn't drawn either; what sets it wasn't found). The timer runs on the idle screen only, isn't started in a direct call, and is started anew when the idle screen loses the front. A call that comes in unlocks, and the lock is put back after it | el71 | Ghidra /EL71 `Screensaver_AutoKeyLockTimerProc` A05C52F6, `Screensaver_RestartAutoLockTimer` A05C5348, `MainScreen_OnGuiEvent` A05C47D6, `IdleGui_OnRedraw` A06708E2, `CSM_cc_call_onMessage` A05BD6C4 | from stock code |
 
+### The keys' names
+
+Settings → Keys ([ui/README.md](../ui/README.md#keys)) calls the keys by these names. They are the usual
+ones of the role (`KEY_LABELS` in `tools/boardgen/overlay.py`), or a board's own (`[key_names]` in
+`boards/<board>.toml`, `R65_SIDE_KEYS` in boardgen for the SGOLD phones).
+
+| Phone | Switcher's key | Others, beside END |
+|---|---|---|
+| EL71 | Music ([1,6]) | Play/pause ([2,6]), Voice memo ([2,10]), Camera, Volume up and down |
+| E71 | none: END | Volume up and down |
+| S75 | Browser | Music, Play/pause, Camera, Volume up and down |
+| S68 | Push to talk ([3,10]) | Voice memo ([4,10]), Volume up and down |
+| S65, S66, SP65, CX75, M75, CF75 | Browser | Volume up and down |
+| C65, C6V, C72, C75, ME75, CX65, CX70, M65 | Browser | – |
+| SL65 | Browser | Voice memo, Volume up and down |
+| SK65 | none: END | Volume up and down |
+
+- The EL71's schematic labels [1,6] DIRECT LINE and [2,6] MUSIC (fact 19). The interface never says
+  "Direct line".
+- The two side keys of the CX75, M75 and CF75 have the stock's codes of the camera and play keys
+  ([sgold-board-facts.md](sgold-board-facts.md) facts 13, 14). FW89 has the volume on them.
+- Whether a real SL65 has a Browser key is not known.
+
 ## FW89's driver
 
 1. `input_init` reads END's level (fact 9) and the slider pins. Then it starts the keypad as the

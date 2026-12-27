@@ -379,8 +379,9 @@ the kit's files ([install.md](install.md)), which never contain the bootcore.
   music, play/pause, camera, volume. They are set in `boards/<board>.toml` `[keys]`; code uses
   roles, never key names. Game actions are mapped per board for apps.
 - **END (D20):** a press goes to the idle screen and leaves the app running; held, it goes back one
-  screen. On the idle screen a press opens the END menu (switch off, restart, GSM on/off) and
-  holding it turns the screen off ([ui/README.md](ui/README.md)).
+  screen. On the idle screen a press opens the Phone menu (switch off, restart, GSM on/off) and
+  holding it switches the phone off. What it does elsewhere
+  and what the other keys do is a setting (D213, [ui/README.md](ui/README.md#keys)).
 - END is ignored until its first release after power-on.
 
 ### Storage
@@ -504,8 +505,7 @@ PMIC traces.
 - **App manager** (`ui/appmgr`): the table of built-in and packaged apps and the app lifecycle.
   - **Several apps run at once (D20).** Each running app keeps its own screen stack. Going to
     the idle screen or switching apps pauses an app without closing it.
-  - **The switcher** lists the running apps with their current screens; you switch to one or
-    close it.
+  - **The switcher** lists the running apps; you switch to one, close it or close the others.
   - A system-modal layer for alerts, charging, low battery, keypad lock and calls.
 - **Chrome:** a status bar and a softkey bar.
 - **Theme:** generated from the design tokens (`doc/ui/tokens.json`), with two density classes:

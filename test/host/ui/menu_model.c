@@ -3,7 +3,7 @@
  * What test/ui/menu.walk's targets lead to: an installed app, "puzzle", and a Java program, "Duel",
  * that come and go, and a stand-in for the Java app. "ui model ..." lines:
  *   reset              no saved layout and speed dial, the package and the program there
- *   restart            forgets the layout in memory, as a restart
+ *   restart            forgets the layout and the keys' choices in memory, as a restart
  *   puzzle on|off, duel on|off
  *   place N TARGET     puts it at that place of the menu
  *   listed LABEL       for "until": the list in front has that row
@@ -27,6 +27,7 @@
 #include "../../../ui/sdk/menu_store.h"
 #include "sdk_port.h"
 #include "ui/core.h"
+#include "ui/keys.h"
 
 static bool puzzle;
 
@@ -159,7 +160,8 @@ static int command(fw89_app *app, int argc, char *argv[]) {
 		jars_roots(root(), root(), root());
 		jars_dir(root());
 		menu_store_forget();
-		int err = menu_store_reset(0, FW89_PLACES);
+		ui_keys_forget();
+		int err = menu_store_reset(0, FW89_PLACES) | fw89_keys_reset();
 		/* The stand-ins are for the idle screen's softkeys: the menu's walks do without them. */
 		err |= fw89_menu_set(7, NULL) | fw89_menu_set(10, NULL);
 		for (unsigned i = 1; i <= 9; i++)
@@ -167,9 +169,12 @@ static int command(fw89_app *app, int argc, char *argv[]) {
 		puzzle = true;
 		return err;
 	}
-	if (!strcmp(what, "restart"))
+	if (!strcmp(what, "restart")) {
 		menu_store_forget();
-	else if (!strcmp(what, "puzzle"))
+		ui_keys_forget();
+		return 0;
+	}
+	if (!strcmp(what, "puzzle"))
 		puzzle = on;
 	else if (!strcmp(what, "duel"))
 		set_duel(on);

@@ -171,7 +171,9 @@ foreach(board el71 s75)
 	add_test(NAME ui.licenses.${board} COMMAND test_licenses_${board})
 	set(sname ui_settings_${board})
 	add_executable(${sname} runner.c softkey_apps.c phone_settings.c ${FW89_UI_SOURCES} ${sdk_srcs}
-		"${FW89_ROOT}/apps/settings/settings.c" "${FW89_ROOT}/apps/settings/datetime.c"
+		"${FW89_ROOT}/apps/settings/settings.c" "${FW89_ROOT}/apps/settings/keys.c"
+		"${FW89_ROOT}/apps/shortcuts/pick.c"
+		"${FW89_ROOT}/apps/settings/datetime.c"
 		"${FW89_ROOT}/apps/settings/themes.c" "${FW89_ROOT}/apps/settings/profiles.c"
 		"${FW89_ROOT}/apps/settings/icon_packs.c"
 		"${FW89_ROOT}/apps/settings/bluetooth.c"
@@ -646,7 +648,8 @@ foreach(board el71 s75)
 		${sdk_srcs} ${ui_bluetooth_srcs} ${apps_srcs}
 		"${FW89_ROOT}/apps/files/fop.c"
 		${ui_shortcuts_srcs} "${FW89_ROOT}/apps/alarm/alarm.c"
-		"${FW89_ROOT}/apps/settings/settings.c" "${FW89_ROOT}/apps/settings/datetime.c"
+		"${FW89_ROOT}/apps/settings/settings.c" "${FW89_ROOT}/apps/settings/keys.c"
+		"${FW89_ROOT}/apps/settings/datetime.c"
 		"${FW89_ROOT}/apps/settings/themes.c" "${FW89_ROOT}/apps/settings/profiles.c"
 		"${FW89_ROOT}/apps/settings/icon_packs.c" "${FW89_ROOT}/apps/settings/phone.c"
 		"${FW89_ROOT}/apps/settings/network.c" "${FW89_ROOT}/apps/settings/bluetooth.c"
@@ -690,6 +693,45 @@ foreach(board el71 s75)
 		--goldens "${CMAKE_CURRENT_SOURCE_DIR}/goldens/${board}")
 	set_tests_properties(ui.shortcuts.${board} PROPERTIES ENVIRONMENT
 		"${menu_env};MENU_MODEL_DIR=${CMAKE_CURRENT_BINARY_DIR}/shortcuts-${board}")
+	# The switcher and Settings, Keys, also with other phones' keys (board_facts.c, FW89_TEST_KEYS) and
+	# on a square screen.
+	set(looks ${board})
+	if(board STREQUAL "s75")
+		list(APPEND looks square)
+	endif()
+	foreach(look ${looks})
+		foreach(test switcher keys keys-rules keys-e71 keys-s68 keys-c65 keys-sl65)
+			string(REPLACE "-" "_" id ${test})
+			set(walk ${test})
+			set(env "${menu_env};MENU_MODEL_DIR=${CMAKE_CURRENT_BINARY_DIR}/${test}-${look}")
+			if(test MATCHES "^keys-(e71|s68|c65|sl65)$")
+				list(APPEND env "FW89_TEST_KEYS=${CMAKE_MATCH_1}")
+				if(NOT CMAKE_MATCH_1 STREQUAL "e71")
+					set(walk keys-phone)
+				endif()
+			endif()
+			if(look STREQUAL "square")
+				set(name_of ui.square_${id}.s75)
+				list(APPEND env "FW89_TEST_SQUARE=1")
+			else()
+				set(name_of ui.${id}.${board})
+			endif()
+			add_test(NAME ${name_of} COMMAND ${uname} --walk "${FW89_ROOT}/test/ui/${walk}.walk"
+				--out "${CMAKE_CURRENT_BINARY_DIR}/shots-${look}" --prefix ${test}-
+				--goldens "${CMAKE_CURRENT_SOURCE_DIR}/goldens/${look}")
+			set_tests_properties(${name_of} PROPERTIES ENVIRONMENT "${env}")
+			foreach(lang en ru)
+				if(test MATCHES "^(switcher|keys|keys-e71)$")
+					string(REPLACE "ui." "ui.texts_${lang}_" texts ${name_of})
+					add_test(NAME ${texts} COMMAND ${uname} --texts ${lang}
+						--walk "${FW89_ROOT}/test/ui/${walk}.walk"
+						--out "${CMAKE_CURRENT_BINARY_DIR}/texts-${lang}-${test}-${look}")
+					set_tests_properties(${texts} PROPERTIES ENVIRONMENT
+						"${env};MENU_MODEL_DIR=${CMAKE_CURRENT_BINARY_DIR}/${test}-${lang}-${look}")
+				endif()
+			endforeach()
+		endforeach()
+	endforeach()
 	foreach(lang en ru)
 		add_test(NAME ui.texts_${lang}_shortcuts.${board} COMMAND ${uname} --texts ${lang}
 			--walk "${FW89_ROOT}/test/ui/shortcuts.walk"

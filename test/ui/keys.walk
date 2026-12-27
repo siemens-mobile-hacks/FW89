@@ -1,0 +1,145 @@
+# SPDX-License-Identifier: MIT
+#
+# Settings, Keys (doc/ui/README.md, "Keys"): the pages, every kind of choice, what a choice does and
+# that it is there after a restart, and the reset. Host only (ctest ui.keys.<board>; shots
+# goldens/<board>/keys-NAME.png). The programs that can be opened are test/host/ui/menu_model.c's.
+svc telephony
+cfg noanim=1 hold=1 clock=10:08 date=2026-12-08 lang=en theme=dark
+status batt=76 card=0 play=none charging=0 locked=0 h24=1 signal=4 registration=registered operator=Beeline
+ui model reset
+key end
+expect home
+ui settings open page:keys
+expect settings/keys
+shot list
+key center
+expect settings/key
+shot end
+key center
+expect settings/key-action
+shot actions
+key up
+key up
+shot actions-last
+
+# Open app, Open Setting and Call number go straight to their part of the picker, under their own
+# names; the key's page has the name of what was chosen.
+key up
+key up
+key up
+key center
+expect settings/targets
+shot open-app
+type 789
+key center
+expect settings/key-action
+shot app-chosen
+key soft_right
+expect settings/key
+shot end-app
+key down
+key center
+expect settings/key-action
+keys end hold act:nothing
+key soft_right
+key center
+key up
+key up
+key center
+expect settings/targets
+shot open-setting
+type 378
+key center
+expect settings/key-action
+key soft_right
+expect settings/key
+shot end-both
+key soft_right
+expect settings/keys
+
+# What they do, before and after a restart.
+key end
+expect model/probe
+keys forget
+key soft_right
+key end
+expect model/probe
+key end:long
+expect settings/equalizer
+key soft_right
+key soft_right
+
+# A number: chosen from the contacts or typed.
+ui settings open page:keys
+key down
+key center
+key center
+expect settings/key-action
+shot switcher-press
+key up
+key up
+key center
+expect settings/target
+shot call
+key soft_right
+expect settings/key-action
+keys app_switcher press tel:112
+key soft_right
+expect settings/key
+shot call-chosen
+key soft_right
+
+# A softkey has a hold only.
+key up
+key up
+key up
+key center
+expect settings/key
+shot soft
+key soft_right
+
+# The reset asks first.
+key down
+key center
+expect settings/keys+dialog
+shot reset
+key soft_right
+expect settings/keys
+shot list-set
+key center
+key soft_left
+expect settings/keys
+key down
+shot list
+key up
+key soft_right
+key soft_right
+expect home
+keys forget
+key end
+expect home+sheet
+key end
+expect home
+
+cfg lang=ru
+ui settings open page:keys
+shot list-ru
+key center
+shot end-ru
+key center
+shot actions-ru
+key up
+key up
+shot actions-last-ru
+key soft_right
+key soft_right
+key up
+key up
+key center
+expect settings/key
+shot soft-ru
+key soft_right
+key down
+key center
+shot reset-ru
+key soft_right

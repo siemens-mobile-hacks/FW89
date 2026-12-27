@@ -11,6 +11,7 @@
 #include <fw89/system/speed.h>
 
 #include "menu_store.h"
+#include "platform/board.h"
 #include "sdk_port.h"
 
 static int failures;
@@ -23,6 +24,14 @@ static int failures;
 	} while (0)
 
 static char dir[256];
+
+/* The E71 and the SK65 have no key for the switcher. */
+static bool switcher_key = true;
+const char *platform_board_key(unsigned int role, bool *unset) {
+	(void)role;
+	*unset = false;
+	return switcher_key ? "browser" : NULL;
+}
 
 static const char *in(const char *name) {
 	static char path[320];
@@ -197,6 +206,9 @@ static void menu(void) {
 /* The softkeys share the menu's file, and each is reset without the other. */
 static void softkeys(void) {
 	enum { LEFT = FW89_PLACE_SOFT_LEFT, RIGHT = FW89_PLACE_SOFT_RIGHT };
+	switcher_key = false;
+	CHECK(place_is(LEFT, "app:music", false) && place_is(RIGHT, "app:phonemenu", false));
+	switcher_key = true;
 	CHECK(place_is(LEFT, "app:music", false) && place_is(RIGHT, "app:files", false));
 	CHECK(set(LEFT, "tel:112", "") == -EINVAL && size_of("mainmenu.layout") < 0);
 

@@ -74,10 +74,10 @@ class S66Shell(Base):
         self.assertEqual(table.count('.panel = FW89_PANEL_S6B33B2'), 1)
         self.assertEqual(table.count('.eefull = 0xa0220000'), 10)
         self.assertEqual(table.count('.eefull = 0xa1fc0000'), 6)
-        self.assertEqual(table.count('[FW89_ROLE_VOLUME_UP]'), 5)
-        # The CX75, M75 and CF75 have the stock's camera and play keys there (R65_SIDE_KEYS).
-        self.assertEqual(table.count('[FW89_ROLE_CAMERA]'), 3)
-        self.assertEqual(table.count('[FW89_ROLE_PLAY_PAUSE]'), 3)
+        self.assertEqual(table.count('[FW89_ROLE_VOLUME_UP] = FW89_KEY_'), 8)
+        # The CX75, M75 and CF75: the volume keys with their stock's codes (R65_SIDE_KEYS).
+        self.assertEqual(table.count('[FW89_ROLE_VOLUME_UP] = FW89_KEY_CAMERA'), 3)
+        self.assertEqual(table.count('[FW89_ROLE_VOLUME_DOWN] = FW89_KEY_PLAY_PAUSE'), 3)
         self.assertEqual(table.count('[FW89_ROLE_CENTER]'), 16)
         for name in ('s66', 's65', 'cx65', 'cx70', 'm65', 'c75', 'me75', 'cx75', 'm75', 'sk65', 'c65',
                      'c72', 'cf75', 'sl65', 'sp65', 'c6v'):
@@ -235,8 +235,11 @@ class Overlay(Base):
                 self.refused(message, board, *edits)
 
     def test_roles(self):
-        self.refused('key role "keys.app_switcher" is missing', 'el71',
-                     (r'^app_switcher = .*\n', ''))
+        self.refused('key role "keys.volume_up" is missing', 'el71', (r'^volume_up = .*\n', ''))
+        self.refused("key_names.music = 'gramophone' is unknown", 'el71',
+                     (r'^music = "voice_memo"', 'music = "gramophone"'))
+        self.refused('key_names.music: the board has no such key role', 's68',
+                     (r'^\[key_names\]\n', '[key_names]\nmusic = "music"\n'))
         self.refused('keys.app_switcher = "OPERATOR": the board has no such key', 'el71',
                      (r'^app_switcher = "BROWSER"', 'app_switcher = "OPERATOR"'))
         self.refused('keys.app_switcher = "PTT": the board has no such key', 's75',
@@ -337,10 +340,10 @@ class Cli(Base):
         return status, out.getvalue(), err.getvalue()
 
     def test_error_exit(self):
-        boards = self.overlay('el71', (r'^app_switcher = .*\n', ''))
+        boards = self.overlay('el71', (r'^volume_up = .*\n', ''))
         status, _, err = self.run_main('--board', 'test', '--boards', str(boards), '--check')
         self.assertEqual(status, 1)
-        self.assertRegex(err, r'^boardgen: error: .*test\.toml: key role "keys\.app_switcher" '
+        self.assertRegex(err, r'^boardgen: error: .*test\.toml: key role "keys\.volume_up" '
                               r'is missing\n$')
 
     def test_check_writes_nothing(self):

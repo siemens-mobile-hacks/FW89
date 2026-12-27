@@ -95,6 +95,8 @@ enum fw89_sys_setting {
 	                           0 too while the network tells another offset (SDK 0.82) */
 	FW89_SYS_AUTO_ANSWER,   /* 0 or 1: with a wired headset, a call is answered after 11 s (SDK 0.87) */
 	FW89_SYS_MENU_3X3, /* 0 or 1: show three rows of the main menu, default on square screens (SDK 0.90) */
+	FW89_SYS_SWITCHER_LIST, /* 0 or 1: the switcher shows a list instead of cards, default on the
+	                           screens smaller than 240 x 320 (SDK 0.96) */
 };
 
 int fw89_sys_get(int id, int32_t *value);

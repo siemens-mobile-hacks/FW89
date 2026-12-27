@@ -20,7 +20,7 @@ tools/emu/emu.py's BATTERY_MV, above every board's low alert. Three instances ru
        ("ui: key woke the screen", no unlock hint); the next key shows the unlock hint.
        Screenshot: locked. Unlocked and in the menu, powerd's next keypad lock leaves the UI
        unlocked: the automatic lock is only for the idle screen.
-       Wake: at brightness 1 (the owner's S75, 2026-12-11) END held on the idle screen turns the
+       Wake: at brightness 1 (the owner's S75, 2026-12-11) locking the keypad turns the
        screen off and a key lights it at level 1: LIGHT_ENABLE, LIGHT_PWM1 and LIGHT_CONTROL in
        the trace are those of the lit screen before (on the S75 without a W2182 the boost stays
        refused, D46, so only the level, and the dimmed screen goes off without fading). "fw89 backlight-stress 5000": no backlight write fails
@@ -380,9 +380,9 @@ def check_wake(phone, failures):
     t_lit = writes[-1][0] if writes else 0
     lit = light_state(writes)
     start = len(phone.log())
-    phone.key('end', LONG_MS)
+    phone.key('hash', LONG_MS)
     if not expect(phone, rb'powerd: screen off level=0', start, failures,
-                  'wake: held END did not turn the screen off', 10):
+                  'wake: locking the keypad did not turn the screen off', 10):
         return
     writes = trace_until(phone, lambda w: any(
         t > t_lit and reg == LIGHT_PWM1 and v == 0 for t, reg, v in w))
@@ -401,6 +401,7 @@ def check_wake(phone, failures):
         failures.append(f'wake: light registers {after} after off and a key, lit {lit}')
     if b'powerd: backlight level' in phone.log()[start:]:
         failures.append('wake: a backlight write failed')
+    phone.key('hash', LONG_MS)
 
     text = phone.command('backlight-stress 5000', rb'backlight-stress: [^\r\n]*' + NL, 120)
     line = re.search(r'backlight-stress: [^\r\n]*', text or '')
@@ -669,12 +670,12 @@ def check_removed_at_boot(phone, flash, failures):
 
 
 def check_restart_normal(phone, failures):
-    """Restart in the END menu with the charger in (after the switch-on from charge-only mode): normal
+    """Restart in the Phone menu with the charger in (after the switch-on from charge-only mode): normal
     mode again, though the start reason is the charger's. The next reset gives charge-only mode
     (check_charger_removed): the mark works once."""
     start = len(phone.log())
     phone.key('end', 120)
-    if not expect(phone, rb'ui: shown home\+sheet', start, failures, 'restart: no END menu', 20):
+    if not expect(phone, rb'ui: shown home\+sheet', start, failures, 'restart: no Phone menu', 20):
         return
     phone.key('down', 120)
     phone.key('center', 120)

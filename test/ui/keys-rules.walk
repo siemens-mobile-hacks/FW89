@@ -1,0 +1,160 @@
+# SPDX-License-Identifier: MIT
+#
+# What no choice in Settings, Keys changes (doc/ui/README.md, "Keys"; D213), and when a key acts.
+# Host only (ctest ui.keys_rules.<board>).
+svc sound
+cfg noanim=1 hold=1 clock=10:08 date=2026-12-08 lang=en theme=dark
+status batt=76 card=0 play=none charging=0 locked=0 h24=1 signal=4 registration=registered operator=Beeline
+ui model reset
+key end
+expect home
+expect home
+
+# Calls: END rejects and hangs up, the volume keys are the call's.
+keys end press act:screen-off
+keys end hold act:switcher
+keys volume_up press act:switcher
+keys volume_up hold act:idle
+keys volume_down press act:switcher
+status call=incoming number=8916
+expect call
+key end
+saw reject
+status call=none
+status call=active number=8916
+expect call
+key volume_up
+expect call+hud
+key volume_down
+expect call+hud
+key end
+saw hangup
+status call=none
+expect home
+
+# The key does what it is set to outside a call.
+key volume_down
+expect switcher
+key soft_right
+expect home
+key end
+saw screen off
+powerd screen on
+
+# The locked keypad: nothing, the media keys included, and a held END.
+keys volume_up press act:volume-up
+keys volume_up hold act:nothing
+key hash:long
+expect home+toast
+saw screen off
+powerd screen on
+key volume_up
+expect home+lock
+key volume_down
+expect home+lock
+key play_pause
+expect home+lock
+key end
+expect home+lock
+key end:long
+expect home
+key volume_up
+expect home+lock
+key hash:long
+expect home+toast
+
+# END held on the idle screen switches off, elsewhere it does what it is set to.
+key 2
+expect dial
+key soft_right
+key soft_right
+expect home
+key center
+expect menu
+key end:long
+expect switcher
+# In the switcher a short END is the idle screen, a held one closes it.
+key end:long
+expect menu
+key end:long
+expect switcher
+key end
+expect home
+key end:long
+expect home+shutdown
+alert none
+expect home
+
+# END set to Open switcher: open, then the idle screen.
+keys end press act:switcher
+key end
+expect switcher
+key end
+expect home
+
+# A softkey with a hold acts on its release; without one at once.
+ui model place 12 app:model
+down soft_left
+expect model/probe
+up soft_left
+key soft_right
+expect home
+keys soft_left hold act:idle-menu
+down soft_left
+expect home
+up soft_left
+expect model/probe
+key soft_right
+key soft_left:long
+expect home+sheet
+key soft_right
+expect home
+keys soft_left hold act:nothing
+
+# Stop: the app in front, then the one used before it; on the idle screen and in the switcher nothing.
+keys app_switcher hold act:stop
+ui settings open page:keys
+expect settings/keys
+key end
+key end
+key soft_left
+expect model/probe
+key app_switcher
+expect switcher
+key app_switcher:long
+expect switcher
+key soft_right
+expect model/probe
+key app_switcher:long
+expect settings/keys
+key app_switcher:long
+expect home
+key app_switcher:long
+expect home
+
+# A held volume key goes on, also as another key's hold.
+key volume_up:1500
+expect home+hud
+shot volume-held
+keys volume_up press act:next
+keys volume_up hold act:volume-down
+key volume_up:1500
+expect home+hud
+shot volume-held-down
+
+# An error: a media key leaves it. END closes it, and goes to the idle screen only if it is set to that.
+keys play_pause press act:volume-up
+keys end press act:back
+cfg hold=0                   # the volume bar goes by itself
+ui settings open page:keys
+await settings/keys
+alert error Can't save
+expect settings/keys+error
+key play_pause
+expect settings/keys+error+hud
+key end
+await settings/keys
+keys end press act:idle-menu
+alert error Can't save
+key end
+await home

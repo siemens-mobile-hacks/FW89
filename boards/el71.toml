@@ -198,6 +198,12 @@ volume_up = "VOLUME_UP"
 volume_down = "VOLUME_DOWN"
 camera = "CAMERA"
 
+# What Settings, Keys calls them where it isn't the role's own name (doc/hw/keypad.md, "The keys'
+# names").
+[key_names]
+app_switcher = "music"
+music = "voice_memo"
+
 # The slider's two position switches.
 [slider]
 gpio = ["OPEN_CLOSE_SW1", "OPEN_CLOSE_SW2"]

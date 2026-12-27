@@ -15,7 +15,7 @@
 struct root {
 	struct target_pick def;
 	char title[64], number[FW89_NUMBER_MAX + 1];
-	fw89_screen *screen;
+	fw89_screen *screen; /* NULL: the list of apps or pages is the first screen */
 	fw89_timer *closing;
 };
 
@@ -27,6 +27,7 @@ struct item {
 
 struct list {
 	struct root *root;
+	bool own_root; /* which goes with the list */
 	bool pages;
 	struct item *items;
 	unsigned n, cap;
@@ -132,11 +133,20 @@ static void row(fw89_screen *s, unsigned i, struct fw89_row *r) {
 	}
 }
 
+/* Whether the title is whole beside the digits typed. */
+static bool fits(const char *title, const char *query) {
+	int room = fw89_ui_size(FW89_SIZE_SCREEN_W) - 5 * fw89_ui_size(FW89_SIZE_PAD);
+	return !query[0] || fw89_text_width(FW89_TEXT_TITLE, title, strlen(title)) +
+	                                    fw89_text_width(FW89_TEXT_CAPTION_STRONG, query, strlen(query)) <=
+	                            room;
+}
+
 static void build(fw89_screen *s) {
 	struct list *l = fw89_screen_ctx(s);
 	unsigned focus = l->top ? 0 : fw89_list_focus(s);
 	l->top = false;
-	fw89_title(s, fw89_tr(l->pages ? "target.page" : "target.app"));
+	const char *kind = fw89_tr(l->pages ? "target.page" : "target.app");
+	fw89_title(s, l->own_root && fits(l->root->title, l->query) ? l->root->title : kind);
 	fw89_title_pill(s, l->query[0] ? l->query : NULL);
 	const char *right = fw89_tr(l->query[0] ? "ui.clear" : "ui.back");
 	if (!l->nshown) {
@@ -155,7 +165,8 @@ static void activate(fw89_screen *s, unsigned i) {
 	fw89_screen *root = l->root->screen;
 	if (it && save(l->root, it->id, it->name)) {
 		fw89_screen_pop(s);
-		fw89_screen_pop(root);
+		if (root)
+			fw89_screen_pop(root);
 	}
 }
 
@@ -189,6 +200,8 @@ static void destroy(fw89_screen *s) {
 		item_free(&l->items[i]);
 	free(l->items);
 	free(l->shown);
+	if (l->own_root)
+		free(l->root);
 	free(l);
 }
 
@@ -264,24 +277,24 @@ static bool java_there(void) {
 	return !look.missing;
 }
 
-static void open_list(fw89_screen *s, bool pages) {
+static fw89_screen *open_list(fw89_app *app, struct root *root, bool pages) {
 	struct list *l = calloc(1, sizeof(*l));
 	if (!l)
-		return;
-	l->root = fw89_screen_ctx(s);
+		return NULL;
+	l->root = root;
+	l->own_root = !root->screen;
 	l->pages = pages;
 	if (pages)
 		add_pages(l);
 	else
 		add_apps(l);
 	if (!pages && java_there()) {
-		l->events = fw89_subscribe(
-		        fw89_screen_app(s), FW89_EV_MASK(FW89_EV_JAVA), java_changed, l);
+		l->events = fw89_subscribe(app, FW89_EV_MASK(FW89_EV_JAVA), java_changed, l);
 		if (jars_get(&l->jars))
 			add_java(l);
 	}
 	search(l);
-	l->screen = fw89_screen_push(fw89_screen_app(s), &list_def, l);
+	return l->screen = fw89_screen_push(app, &list_def, l);
 }
 
 /* --- The kinds -------------------------------------------------------------------------------- */
@@ -290,11 +303,14 @@ enum { CONTACT, NUMBER, APP, PAGE };
 
 static unsigned kinds(const struct root *r, uint8_t kind[4]) {
 	unsigned n = 0;
-	if (r->def.numbers) {
+	bool only = r->def.only == TARGET_PICK_NUMBER;
+	if (r->def.numbers || only) {
 		if (fw89_contact_count() > 0)
 			kind[n++] = CONTACT;
 		kind[n++] = NUMBER;
 	}
+	if (only)
+		return n;
 	kind[n++] = APP;
 	kind[n++] = PAGE;
 	return n;
@@ -324,7 +340,8 @@ static void root_build(fw89_screen *s) {
 	fw89_title(s, r->title);
 	fw89_list(s, kinds(r, kind), FW89_ROW_SINGLE, root_row, 0);
 	fw89_list_digits(s, true);
-	fw89_softkeys(s, NULL, FW89_ICON_CHECK, fw89_tr("ui.cancel"));
+	fw89_softkeys(s, NULL, FW89_ICON_CHECK,
+	        fw89_tr(r->def.only == TARGET_PICK_NUMBER ? "ui.back" : "ui.cancel"));
 }
 
 static bool save_number(struct root *r, const char *number, const char **why) {
@@ -382,7 +399,7 @@ static void root_activate(fw89_screen *s, unsigned i) {
 		        .done = typed};
 		fw89_number_push(fw89_screen_app(s), &ed, r);
 	} else {
-		open_list(s, kind[i] == PAGE);
+		open_list(fw89_screen_app(s), r, kind[i] == PAGE);
 	}
 }
 
@@ -404,10 +421,12 @@ fw89_screen *target_pick(fw89_app *app, const struct target_pick *def) {
 	r->def = *def;
 	snprintf(r->title, sizeof(r->title), "%s", def->title);
 	snprintf(r->number, sizeof(r->number), "%s", def->number ? def->number : "");
-	fw89_screen *s = fw89_screen_push(app, &root_def, r);
-	if (s)
-		r->screen = s;
+	fw89_screen *s;
+	if (def->only == TARGET_PICK_APP || def->only == TARGET_PICK_PAGE)
+		s = open_list(app, r, def->only == TARGET_PICK_PAGE);
 	else
+		s = r->screen = fw89_screen_push(app, &root_def, r);
+	if (!s)
 		free(r);
 	return s;
 }

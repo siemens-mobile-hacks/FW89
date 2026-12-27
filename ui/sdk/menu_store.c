@@ -11,6 +11,8 @@
 #include <unistd.h>
 
 #include <fw89/fs.h>
+#include <fw89/input.h>
+#include <platform/board.h>
 
 #include "menu_store.h"
 #include "sdk_port.h"
@@ -29,6 +31,14 @@ static const char *const defaults[FW89_PLACES] = {
         "", "app:files", "app:settings",
         [FW89_PLACE_SOFT_LEFT] = "app:music", [FW89_PLACE_SOFT_RIGHT] = "app:files",
 };
+
+/* A phone whose END opens the switcher has the Phone menu there: END doesn't lead to it. */
+static const char *default_of(unsigned place) {
+	bool unset;
+	if (place == FW89_PLACE_SOFT_RIGHT && !platform_board_key(FW89_ROLE_APP_SWITCHER, &unset))
+		return "app:phonemenu";
+	return defaults[place];
+}
 
 /* id NULL: the default. */
 struct place {
@@ -94,7 +104,7 @@ void menu_store_forget(void) {
 void menu_store_get(unsigned place, const char **id, const char **name, bool *own) {
 	load();
 	*own = place < FW89_PLACES && places[place].id;
-	*id = *own ? places[place].id : place < FW89_PLACES ? defaults[place] : "";
+	*id = *own ? places[place].id : place < FW89_PLACES ? default_of(place) : "";
 	*name = *own ? places[place].name : "";
 }
 
@@ -127,7 +137,7 @@ int menu_store_set(const struct menu_change *c, unsigned n) {
 			err = -ENOMEM;
 	for (unsigned i = 0; i < n; i++) {
 		struct place *p = &next[c[i].place];
-		if (!strcmp(c[i].id, defaults[c[i].place])) {
+		if (!strcmp(c[i].id, default_of(c[i].place))) {
 			free(p->id);
 			free(p->name);
 			*p = (struct place){0};
@@ -162,7 +172,7 @@ int menu_store_reset(unsigned first, unsigned n) {
 		any |= in;
 		others |= !in;
 		if (in)
-			c[changes++] = (struct menu_change){i, defaults[i], ""};
+			c[changes++] = (struct menu_change){i, default_of(i), ""};
 	}
 	if (!any && !unread)
 		return 0;

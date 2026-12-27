@@ -264,9 +264,9 @@ emu_tests() {
 				emu_test sgold-battery-$phone s66 '^(skipped|low|empty|charger|PASS|FAIL)' test/emu/sgold_battery.py --no-build --phone $phone
 			fi
 		done
-		# The stock's restart from the END menu and the console, and FW89 starting again; 2 min each.
+		# The stock's restart from the Phone menu and the console, and FW89 starting again; 2 min each.
 		if opted sgold-restart; then
-			emu_test sgold-restart s66 '^(END|console|PASS|FAIL)' test/emu/sgold_restart.py --no-build
+			emu_test sgold-restart s66 '^(Phone menu|console|PASS|FAIL)' test/emu/sgold_restart.py --no-build
 		fi
 		for phone in s65 cx70 sp65 sl65 sk65 cx65 m65 c65 c6v c72 c75 cf75 cx75 m75 me75; do
 			if opted sgold-restart-$phone; then
@@ -423,9 +423,11 @@ emu_tests() {
 	emu_test --alone power 'el71 s75' \
 		'^(boot|power-info: battery|start|after reset|rtc|poweroff|hang|PM_WADOG|FAIL|PASS)' \
 		test/emu/power_test.py --no-build
+	# Settings, Keys and the switcher's keys by real presses, a Java program's softkeys too (D213).
+	emu_test keys 'el71 e71 s75 s66' '^(keys|skipped|PASS|FAIL)' test/emu/keys_test.py --no-build
 	# The steady LED stays lit through display blank and wake.
 	emu_test torch 'el71 s75' '^(FAIL|PASS)' test/emu/torch_test.py --no-build
-	# The idle screen's END menu: GSM off stops layer 1 and stays off over a restart (the
+	# The idle screen's Phone menu: GSM off stops layer 1 and stays off over a restart (the
 	# setting read at start), GSM on resumes the search, Restart boots FW89 again, Switch off
 	emu_test power-menu el71 '^(menu|gsm|restart|reset|off|FAIL|PASS)' \
 		test/emu/power_menu_test.py --no-build

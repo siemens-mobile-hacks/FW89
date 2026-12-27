@@ -1,11 +1,10 @@
 # SPDX-License-Identifier: MIT
 #
-# The idle screen's END menu (doc/ui/README.md, "power-menu"): a short END opens it with Switch
+# The idle screen's Phone menu (doc/ui/README.md, "power-menu"): a short END opens it with Switch
 # off, Restart and Turn GSM off/on; GSM off sends services/telephony's radio request (the stand-in
 # here, "saw radio off"), puts the airplane where the signal bars were and turns the row into
 # Turn GSM on; the dialler refuses calls while it is off; Back and END close the menu; END held
-# on the idle screen asks powerd for the screen off ("saw screen off"; the stand-in then sends
-# powerd's screen event) and the next key only lights it. Host golden test
+# on the idle screen switches the phone off; a dark screen's first key only lights it. Host golden test
 # (test/host/ui/runner.c, ctest ui.power.<board>; shots goldens/<board>/power-NAME.png).
 svc telephony
 cfg noanim=1 hold=1 clock=10:08 date=2026-12-11 lang=en theme=dark
@@ -107,20 +106,22 @@ expect home+sheet
 key end
 expect home
 shot gsm-on
-# END held on the idle screen: the screen off; the first key after it only lights the screen.
-key end:long
-saw screen off
-expect home
+# The first key on a dark screen only lights it.
+powerd screen off
 key down                      # not Now playing: only lit
 expect home
 # Without that key's release, its next press counts all the same.
-key end:long
-saw screen off
+powerd screen off
 down 2
 expect home
 key 2
 expect dial
 key end
+expect home
+# END held: off, without the menu.
+key end:long
+expect home+shutdown
+alert none
 expect home
 # Restart and Switch off from the menu, without a question (hold=1: the phone stays on the screen).
 key end

@@ -159,11 +159,12 @@ This gets sequences that are hard to debug right on real hardware without guessi
 ## D20. Navigation: apps keep running, END goes to the idle screen, a switcher as XTask's
 
 - Leaving an app keeps it running. END short: the idle screen from anywhere, nothing closed; on the
-  idle screen, the END menu. END held: back one screen; on the idle screen, the display off. In a call
-  END hangs up, and held it goes to the idle screen without hanging up. Nothing switches the phone
-  off from a held END.
+  idle screen, the Phone menu. END held: back one screen; on the idle screen it switches the phone off,
+  but not while the keypad is locked. In a call END hangs up, and held it goes to the idle screen
+  without hanging up. What END does elsewhere is a setting (D213).
 - The switcher lists the running apps and the idle screen, most recent first, and opens on the second
-  card. Its key pressed again switches; `#` closes an app.
+  one. Its key pressed again switches, a digit goes to that one, END goes to the idle screen; `#`
+  closes an app, held all the others after a question.
 - Key roles follow the stock key codes, so a role is the same key on every phone, except the EL71's
   play/pause and music keys, which are swapped ([hw/keypad.md](hw/keypad.md) fact 19).
 - Siemens phones have no `C` key, so nothing depends on one: the right softkey erases.
@@ -426,9 +427,9 @@ Facts and tools: [hw/w2182.md](hw/w2182.md).
 The tick never assumes a peripheral clock: GPTU0's rate is measured against the STM at start, and
 system time follows the STM, any number of ticks per interrupt, because on an EL71 GPTU0's reload
 period was a quarter of the expected one ([hw/timers.md](hw/timers.md) facts 9–11). A bare payload
-stops serving PM_WADOG after 20 heartbeats, and full FW89 ends with `fw89 poweroff` or END held. An
-EL71 RAM boot puts GPIO 63, 112 and 17 (the flash and slider LED switches) at the stock's rest state
-before the boost starts.
+stops serving PM_WADOG after 20 heartbeats, and full FW89 ends with `fw89 poweroff` or END held on
+the idle screen. An EL71 RAM boot puts GPIO 63, 112 and 17 (the flash and slider LED switches) at
+the stock's rest state before the boost starts.
 
 ## D48. Debug commands run on their own thread, with stack checks
 
@@ -2022,3 +2023,18 @@ is one file, an update no longer erases the sector that holds the cable's way in
 ends in a phone that switches off instead of one that runs half a firmware. The price is a contract
 between two pieces of different age, so it is small, has numbers on both sides, and the Start's hash is
 committed: changing it means every phone has to be written once more. [sgold-start.md](sgold-start.md)
+
+## D213. What the keys do is a setting, and some of it is not
+
+- Every key that works on all screens has an action for a press and one for a hold, set in Settings →
+  Keys; a softkey has one for the hold only, because its press is what the screen says. The defaults are
+  per phone: a phone without a key for the switcher has it on END, and its idle screen's right softkey
+  opens the Phone menu, which END doesn't reach there.
+- Not settable: END and Send in a call and the volume keys' call volume; END held on the idle screen
+  (off), on a phone that is off (on) and in the switcher; the locked keypad, where no key does
+  anything, the media keys included. A phone can always be switched off, hung up and unlocked.
+- A key acts on its release only if its hold does something, so the others stay as quick as they were
+  and a MIDlet sees its softkeys held. An app gets no say: a key that did something else in one app would
+  not be the user's any more.
+- The switcher's look follows the screen: cards show too little on the small ones, which start with the
+  list.

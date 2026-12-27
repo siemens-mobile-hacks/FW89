@@ -71,38 +71,32 @@ cover its text. None of these phones has a card slot. The host tests `ui.square.
   options); the centre key does the main action, shown as an icon in the middle of the softkey
   bar; right is *Back* or *Cancel*. In text input the right softkey is *Clear* while there is
   text (see the editor below).
-- **END (D20):**
+- **END (D20, D213)** does what [Settings → Keys](#keys) says, by default:
   - Short press: the idle screen, from any app or screen. Nothing is closed or backed out: every
     running app stays on the screen it was on, and the main menu and the dialler (its number
     dropped) close. With a dialog, options sheet or progress open, it is cancelled first (a copy
-    in progress stops). In a call END rejects or hangs up ([Calls](#calls)). On the idle screen it
-    opens the END menu (`power-menu`). In the switcher it does nothing.
-  - Long press: back one screen, like the right softkey (Cancel in dialogs, close in options
-    sheets; in the editor back without saving). In the switcher it closes the switcher. In a call
-    the call stays in front, with the idle screen behind it for when the call ends.
-  - Long press on the idle screen, locked or not: the screen off, as the backlight timeout does;
-    the keypad lock stays as it was. Elsewhere while the keypad is locked it does nothing. When the
-    phone is off, a long press switches it on.
+    in progress stops). On the idle screen it opens the Phone menu (`power-menu`), and closes it
+    again. On the E71 and the SK65, which have no key for the switcher, it opens the switcher, on
+    the idle screen too, and a second press goes to the idle screen.
+  - Held: back one screen, like the right softkey (Cancel in dialogs, close in options sheets; in the
+    editor back without saving).
+- **END, whatever it is set to:** in a call it rejects or hangs up ([Calls](#calls)), and held it goes
+  to the idle screen behind the call. In the switcher a short press goes to the idle screen, held it
+  closes the switcher. Held on the idle screen it switches the phone off, and held on a phone that is
+  off it switches it on. While the keypad is locked, holding it does nothing.
 - **No `C` key:** Siemens phones have none, so nothing in the UI depends on one.
 - **Running apps (D20):** see [Running apps and the switcher](#running-apps-and-the-switcher).
-- **Role keys** are set per phone in `boards/<board>.toml`:
-
-  | Role | EL71 | E71 | S75 | S68 |
-  |---|---|---|---|---|
-  | App switcher | DIRECT LINE | MUSIC key | BROWSER | side CAMERA key |
-  | Play/pause | front play/pause key [2,6] | PLAY_PAUSE | PLAY_PAUSE | PTT |
-  | Music | side push-to-talk key [2,10] | – | MUSIC | – |
-- **Media keys work everywhere,** also while the keypad is locked: volume (with an overlay),
-  play/pause and the wired headset's button (short: play/pause, hold: next track; in a call either
-  answers or ends it, and answers a second one that waits). Outside the player a toast confirms
-  play/pause. The music key opens Now playing in the Music app and goes back on the second press. The
-  camera key opens Camera. **Send** opens the dialler on the idle
-  screen and answers an incoming call ([Calls](#calls)).
+- **The other keys that work on every screen** (the switcher's, music, play/pause, camera and volume keys)
+  do what [Settings → Keys](#keys) says. Which of them a phone has, and their names, are in
+  `boards/<board>.toml` and boardgen's SGOLD tables ([hw/keypad.md](../hw/keypad.md#the-keys-names)).
+- **The wired headset's button** plays and pauses, also while the keypad is locked; held it is the next
+  track. In a call either answers or ends it, and answers a second one that waits. **Send** opens the
+  calls on the idle screen and answers an incoming call ([Calls](#calls)).
 - **Keypad lock:** hold `#` on the idle screen, or auto-lock after the set time (off by default;
   when set, it locks only on the idle screen, under a notice too, never in an app, a call, an alarm
   or a dialog with a question, but then once the idle screen is back without a key). While locked,
-  any other key shows the overlay "Keypad locked, hold # to unlock" with a progress bar that
-  fills during the hold. On the EL71, closing the slider locks (a setting) and opening it
+  no key does anything, the media keys included, but for a call's; any key shows the overlay "Keypad
+  locked, hold # to unlock" with a progress bar that fills during the hold. On the EL71, closing the slider locks (a setting) and opening it
   unlocks, whatever locked it, and lights the screen; locking this way goes to the idle screen and
   leaves apps, their dialogs, playback and calls running, and the screen goes dark after 3 s, or at
   once if the keypad was locked already. A call or a ringing alarm stays in front and rings on.
@@ -132,8 +126,8 @@ cover its text. None of these phones has a card slot. The host tests `ui.square.
 - **Errors:** a failure the user has to know of is a dialog titled *Error* over every screen
   (`fw89_error`, `ui_error_show`; `ui/chrome/layer.c`; path `+error`), which stays until **OK**, the
   right softkey or centre. A text longer than the screen scrolls with Up/Down.
-  - The other keys do nothing, but for volume, play/pause and END: END closes it and goes to the
-    idle screen, held it only closes it. The keypad still locks, and the error waits behind the
+  - The other keys do nothing, but for those set to volume or playback, and END: END closes it and, if
+    it is set to that, goes to the idle screen; held it only closes it. The keypad still locks, and the error waits behind the
     lock.
   - Up to four errors and eight notices (the same dialog for what isn't a failure) wait their turn,
     oldest first; one more is a toast. The same text again is one error.
@@ -161,35 +155,81 @@ The idle screen and the main menu are not apps.
 - **Back from what another app opened** returns to that app, also when the opened app was already
   running and shows the file on a screen it had: a picture opened in Gallery returns to Gallery.
   Bringing the opened app to the front from the menu or the switcher ends that.
-- **The switcher** (`switcher`): a full screen titled "Running apps" with a position counter. Each
-  running app is a card with a live thumbnail of its current screen (half size on the S75, 0.55 on
-  the EL71), and so is the idle screen ("Idle screen", the clock icon; with the main menu and the
-  dialler), whose thumbnail is the idle screen as it was last shown. Cards are in a row, most recent
-  first (the one in front first), with the neighbours peeking in at the sides. Below the focused
-  card are the app's icon and name, and its current screen ("Now playing ·
-  <title>", a folder name, "Display"). An app may name itself there while it runs
-  (`fw89_app_set_label`): Java shows the running MIDlet's name.
-- **It opens on the second card** (as XTask): the app or idle screen used before the one in front,
+- **The switcher** (`switcher`): a full screen titled "Running apps" with a position counter, with the
+  running apps and the idle screen ("Idle screen", the clock icon; with the main menu and the dialler),
+  most recent first (the one in front first). Its look is a setting (Settings → Display → Running
+  apps):
+  - **Cards,** the default on the 240 × 320 screens: each is a thumbnail of the app's screen, or of the
+    idle screen as it was last shown, with the neighbours peeking in at the sides. Below the card in
+    focus are the app's icon and name and, on the large screens, where it is ("Now playing · <title>", a
+    folder name, "Display"). An icon for every one follows, with the digit that leads to it, as many as
+    fit around the one in focus.
+  - **List,** the default on the smaller screens: a row each with its digit, icon, name and where it
+    is; on the square screens that is beside the name, if both fit whole.
+  - Where the app is isn't said when it is the app's own name.
+  - Music has a green mark while it plays: a dot on its icon among the cards, the play icon in the list.
+  - An app may name itself there while it runs (`fw89_app_set_label`): Java shows the running MIDlet's
+    name.
+- **It opens on the second one** (as XTask): the app or idle screen used before the one in front,
   so pressing the switcher key twice swaps between two. On the idle screen that is the most recent
   app.
 - **Switcher keys:**
-  - Left/Right (or Up/Down): choose.
+  - Left/Right (or Up/Down): choose. 1–9: to the one with that digit.
   - Centre, or the switcher key again: switch (to the idle screen on its card).
-  - Left softkey *Idle*: to the idle screen; the apps keep running.
-  - `#`: close the focused app; closing Music stops playback, and the queue is kept. The idle
-    screen's card can't be closed (`#` does nothing there). A line with `#` boxed, as in the
-    editor's key hints, says "to stop" (on the S75 in place of the app's current screen); the
-    idle screen's card has none.
-  - `*`: a screenshot of the screen the switcher was opened over, saved and the switcher closed. The
-    hint line has `*` boxed and "screenshot" ("снимок") after the `#` hint, on every card and under
-    "No apps running" (on the compact screens with the narrow gap, so both fit 132 px); the SGOLD
-    shell, without screenshots, has none.
-  - Right softkey, or END held: back. A short END does nothing.
+  - Left softkey *Idle*, or END: to the idle screen; the apps keep running.
+  - `#`: close the app in focus; closing Music stops playback, and the queue is kept. The idle
+    screen can't be closed (`#` does nothing there), nor can an app that is pinned meanwhile. Held:
+    close all but the one in focus, after a question that names them.
+  - `*`: a screenshot of the screen the switcher was opened over, saved and the switcher closed.
+  - A line above the softkeys says both, "Kill" after a boxed `#` and "Screenshot" after a boxed `*`. The
+    first is left out where `#` does nothing, the second in the SGOLD shell, without screenshots.
+  - Right softkey, or END held: back. Over the question a held END closes only the question.
   - With no app running, it shows "No apps running" (no lone idle card).
-  - The switcher key does nothing while the progress of installing, updating or removing packages is
-    on the screen.
-- **Thumbnails** are snapshots taken when an app leaves the foreground, scaled to 66×88 (S75) or
-  132×176 (EL71) RGB565: 11.6 KB or 46 KB per app, and one more for the idle screen.
+  - It doesn't open while the progress of installing, updating or removing packages is on the screen.
+- **Thumbnails** are snapshots taken when an app leaves the foreground, in RGB565: 108 × 144 on the
+  240 × 320 screens, 53 × 70 on the 132 × 176 ones and 36 × 36 on the square ones; 30.4, 7.2 or 2.5 KB per
+  app, and one more for the idle screen.
+
+### Keys
+
+Settings → Keys (`apps/settings/keys.c`; `ui/appmgr/keys.c`, D213) has what each key that works on every
+screen does when it is pressed and when it is held.
+
+| Id | Screen | Keys |
+|---|---|---|
+| `keys` | The phone's keys, each with what a press and a hold does ("Nothing" dimmed), the softkeys with a hold only, then *Reset to defaults*, which asks first | centre |
+| `key` | Press and Hold of one key; below END's what can't be changed, below a softkey's that a press does what the screen shows | centre |
+| `key-action` | The actions, the one in use marked. *Open app*, *Open Setting* and *Call number* open that part of the picker of [targets](#targets); the key then shows the name of what was chosen | centre |
+
+| Action | What it does |
+|---|---|
+| Open switcher | Opens the switcher; in it, switches to the one in focus |
+| Idle screen, then Phone menu | The idle screen; on it, opens or closes the Phone menu |
+| Idle screen | The idle screen |
+| Back | As END held does by default; on the idle screen nothing |
+| Stop current app | Closes the app in front and shows the one used before it, or the idle screen without one. Not a pinned one, nor in the switcher; on the idle screen nothing |
+| Screen off | As the backlight's timeout does |
+| Back, then screen off | Back; on the idle screen, Screen off |
+| Lock keypad | The idle screen, locked, dark after 3 s |
+| Now playing | Opens it in Music; there, back |
+| Play/pause, Next track, Previous track | Playback; with a video in front Play/pause is the video's. Play/pause does nothing in a call; outside Music a toast confirms it |
+| Volume up, Volume down | The volume, with its overlay |
+| Open Camera | Opens Camera; in it, the shutter. Not on phones without a camera app |
+| Open app, Open Setting, Call number | What was chosen; no Call number on the SGOLD phones |
+| Nothing | Nothing |
+
+- **Defaults.** END: [above](#conventions). The switcher's key: Open switcher, held Stop current app. The
+  other keys do what their names say, Voice memo opens Now playing (Play/pause on the S68, nothing on the
+  SL65), and none of them has a hold; neither have the softkeys.
+- **A key with a hold** acts on its release, or after 0.7 s held; without one, at once.
+- **Volume** actions repeat while the key is held.
+- **Softkeys.** The press always does what the screen shows. With a hold set it comes on the release,
+  in Java programs too, which then never see that key held. The softkeys of a call, an error, a system
+  dialog and the locked keypad have no hold.
+- **In a call** the volume keys set its volume, and END and Send are the call's, whatever is set.
+- **On a dark screen** the first press only lights it, but for END and keys set to volume or playback.
+- The changed ones only are in `keys.layout` beside the [main menu's file](#main-menu), in its format.
+  Settings → Reset settings brings the defaults back too.
 
 ### XTask
 
@@ -199,7 +239,7 @@ has a licence file or header, so FW89 takes their behaviour only, never their co
 
 | | XTask | XTask3 | XTask4 | FW89 |
 |---|---|---|---|---|
-| Opens with | INTERNET (NSG), POC (ELKA), Enter held (SGOLD) (`main.c`) | "Activation key", short press: 0x11, 0x15 (ELKA), 99 (SGOLD) (`config_data.c`) | the same, RED on ELKA (`config.c`) | BROWSER / DIRECT LINE |
+| Opens with | INTERNET (NSG), POC (ELKA), Enter held (SGOLD) (`main.c`) | "Activation key", short press: 0x11, 0x15 (ELKA), 99 (SGOLD) (`config_data.c`) | the same, RED on ELKA (`config.c`) | its key ([Keys](#keys)); END on the E71 and SK65 |
 | Order | most recent first; the queue walked bottom-up, each prepended (`gui.c` `GetNumberOfDialogs`) | the same, daemons last (`gui.c`) | the same (`dialogs.c` `BuildDialogList`) | most recent first |
 | Idle screen | always an entry, "IDLE Screen" | "Show IDLE screen", on | "Show IDLE", on | a card, "Idle screen" |
 | Cursor at opening | the second entry (`gui.c` `CreateMenu(..., 1, ...)`) | the second, if there are two | the second, if there are two (`ui/ui.c` `UI_Create`) | the second card |
@@ -207,12 +247,12 @@ has a licence file or header, so FW89 takes their behaviour only, never their co
 | Centre / right softkey | switch / back | the same | the same (`ui/ui.c` `OnKey`) | the same |
 | Left softkey | "Idle" | "Idle" | "Options": Show IDLE, Close CSM, Close all, Exit (`ui/menu_options.c`) | "Idle" |
 | Close a task | `#` (not the idle entry) | `#` or Left | `#` or Left (`csm_utils.c` `CSM_Close`) | `#` (not the idle card) |
-| Other keys | 0 bookmarks, 1–9 start one | the same; `*` shows the daemons | the same | – |
+| Other keys | 0 bookmarks, 1–9 start one | the same; `*` shows the daemons | the same | 1–9 to that card, `#` held closes the others |
 | Red key mode (NSG) | "Hide all tasks" by default; As in FW, Classic (red = right softkey) | the same | "As in FW" by default | as "Hide all tasks" |
 | Red short, outside the list | the idle screen to the top, tasks kept (`main.c` `my_keyhook`) | the same | the same, when chosen | the idle screen |
 | Red held, outside the list | the firmware's own red press: back or close of the screen | the same | the same | back one screen |
-| Red on idle, in a call | the firmware's | the same | the same | END menu, screen off; the call's |
-| Red inside the list | short: nothing; held: the firmware's, closes the list | the same | the same | the same |
+| Red on idle, in a call | the firmware's | the same | the same | Phone menu, switches off; the call's |
+| Red inside the list | short: nothing; held: the firmware's, closes the list | the same | the same | short: the idle screen; held: closes the list |
 | While locked | doesn't open | opens ("Enable if keyboard locked", on) | doesn't open | doesn't open |
 
 ## Screens
@@ -225,7 +265,7 @@ screen adds to the conventions above.
 | Id | Screen | Keys |
 |---|---|---|
 | `boot` | The Viktor89 snowflake (120 px on the S75, 216 px on the EL71), centred, with FW89's version and commit below it on the theme background. A trailing `+` after the short Git hash marks changes to tracked files at build time. See [Boot image](#boot-image) | – |
-| `idle` | Status bar (no clock; the network's name instead), the SIM's provider below it when the SIM or a foreign network calls for it ([names](../gsm.md)), big clock (Noto Sans Condensed), date, card status line, now-playing widget (cover, title, artist, elapsed time, progress, play/pause and next icons; only the queue's song counts as playing, not a MIDlet's sound), softkeys with the names of what they open (Music and Files by default) and the menu icon between them | Centre: main menu. The softkeys: their targets, set in [Shortcuts](#shortcuts), an app resumed where you left it (Music: Now playing when it starts, Library when nothing is queued); one without a target has no name and does nothing. Up leaves playback unchanged. Left/Right: previous/next. Down: Now playing. Hold `#`: lock. Hold `*`: all ringtones off or on ([Sound profiles](#sound-profiles)). END: the END menu (`power-menu`). Hold END: the screen off. Send: the [dialled calls](#call-lists) |
+| `idle` | Status bar (no clock; the network's name instead), the SIM's provider below it when the SIM or a foreign network calls for it ([names](../gsm.md)), big clock (Noto Sans Condensed), date, card status line, now-playing widget (cover, title, artist, elapsed time, progress, play/pause and next icons; only the queue's song counts as playing, not a MIDlet's sound), softkeys with the names of what they open (Music and Files by default, Music and Phone on the E71 and the SK65) and the menu icon between them | Centre: main menu. The softkeys: their targets, set in [Shortcuts](#shortcuts), an app resumed where you left it (Music: Now playing when it starts, Library when nothing is queued); one without a target has no name and does nothing. Up leaves playback unchanged. Left/Right: previous/next. Down: Now playing. Hold `#`: lock. Hold `*`: all ringtones off or on ([Sound profiles](#sound-profiles)). END: the Phone menu (`power-menu`). Hold END: the phone switches off. Send: the [dialled calls](#call-lists) |
 | `idle-paused` | Paused and charging (status bar shows both) | as idle |
 | `idle-empty` | Nothing queued, no card: the widget shows "Nothing playing", the card line "No memory card" | as idle |
 
@@ -359,7 +399,12 @@ On EL71 and S75, choose **Other → Flashlight** to toggle the steady light.
 To assign it to a menu tile, a softkey or a speed dial key, choose **App → Flashlight** in
 the picker. All use `app:flashlight`. Assigning it leaves the light unchanged.
 Launching it toggles the light without opening a screen. The same battery checks
-apply as for [the END menu](../powerd.md). Like other apps, it leaves Other while pinned.
+apply as for [the Phone menu](../powerd.md). Like other apps, it leaves Other while pinned.
+
+### Phone menu
+
+The sheet of END on the idle screen (`power-menu`) is a target too, **App → Phone menu**
+(`app:phonemenu`): it goes to the idle screen and opens there. A softkey calls it *Phone*.
 
 ### Shortcuts
 
@@ -369,7 +414,7 @@ Settings → Shortcuts (`apps/shortcuts`) has what the keys open. The list row s
 |---|---|---|
 | `shortcuts` | Speed dial, Idle screen, Main menu (no Speed dial on the SGOLD phones) | centre or the digit |
 | `speed` | The keys 1 to 9 with what they open ([below](#speed-dial)) | centre or the digit |
-| `idle` | Left softkey and Right softkey, each with the icon and name of its target | Centre or the digit: the picker of [targets](#targets), without phone numbers. Options (left softkey): *Change* (*Assign* for an empty one), *Remove*, *Reset softkeys*, which asks first and brings Music and Files back |
+| `idle` | Left softkey and Right softkey, each with the icon and name of its target | Centre or the digit: the picker of [targets](#targets), without phone numbers. Options (left softkey): *Change* (*Assign* for an empty one), *Remove*, *Reset softkeys*, which asks first and brings the defaults back: Music and Files, on the E71 and the SK65 Music and the [Phone menu](#phone-menu) |
 | `layout` | The places of the [main menu](#main-menu) but `*` | as `idle`, with *Reset menu* |
 
 - **On the idle screen** a softkey has its target's name in the interface's language, an app of the
@@ -1101,7 +1146,7 @@ is left alone: its defaults apply and changes to it are refused until the next s
 | `phone` | *SIM and network* (`apps/settings/phone.c`, `network.c`): Network ›, Access point ›, Answer automatically (toggle, off by default: a wired headset answers after 11 s of ringing), SIM codes ›, Fixed dialling ›; [below](#sim-and-network) | centre opens or toggles; 1–5 |
 | `settings-scrolled` | The same list scrolled to the end (scroll bar and counter) | – |
 | `sound` | Profile ›, Ringtone › and Message tone › ([Sound profiles](#sound-profiles)), Media volume and Tones (15-step bars), Key clicks (toggle), Equalizer › (the presets, as in Music), Pause on unplug (toggle). The volume keys change Media from anywhere | Up/Down choose, Left/Right change, centre toggles |
-| `display` | Brightness (5 steps, applied at once), Backlight → timeout list, Theme › ([themes.md](themes.md)), Icons › ([icon-packs.md](icon-packs.md)), Theme wallpaper (back from a user picture, `fw89_wallpaper_set(NULL)`; a toast confirms), CPU in status bar, Free RAM and 3×3 menu | Left/Right brightness, centre on Backlight, Theme, Icons, Theme wallpaper or a toggle |
+| `display` | Brightness (5 steps, applied at once), Backlight → timeout list, Theme › ([themes.md](themes.md)), Icons › ([icon-packs.md](icon-packs.md)), Theme wallpaper (back from a user picture, `fw89_wallpaper_set(NULL)`; a toast confirms), CPU in status bar, Free RAM, 3×3 menu and Running apps → *Cards* or *List* ([the switcher's look](#running-apps-and-the-switcher)) | Left/Right brightness, centre on Backlight, Theme, Icons, Running apps, Theme wallpaper or a toggle |
 | `theme` | Light variant (toggle) and the colour schemes; Options: Install from file, and for an installed scheme Information, Export, Delete | centre applies; an installed scheme goes through `theme-keep` |
 | `theme-install`, `theme-info` | A scheme's name, author, version, licence, variants, parent and warnings | left softkey installs or replaces |
 | `theme-keep` | *Keep this theme?*, shown in the new colours with the seconds left of 15 | left softkey or centre keeps; Cancel, END or the time brings the old scheme back |
@@ -1129,14 +1174,14 @@ is left alone: its defaults apply and changes to it are refused until the next s
 |---|---|---|
 | `switcher` | Opened from a folder in Files with Music and Settings running: the cards Files, the idle screen (focused: it came in front between Music and Files), Music, Settings | see [above](#running-apps-and-the-switcher) |
 | `switcher-idle` | Opened on the idle screen: the idle screen's card first, Files (the most recent app) focused, Music beside it | as above |
-| `switcher-empty` | No app running: "No apps running" | Right softkey, END held: back |
+| `switcher-empty` | No app running: "No apps running" | Right softkey, END held: back; END: the idle screen |
 
 ### Power
 
 | Id | Screen | Keys |
 |---|---|---|
-| `power-menu` | The END menu: an options sheet titled "Phone" over the idle screen with *Switch off*, *Restart*, and *Turn GSM off* (or *Turn GSM on* while GSM is off) and *Profile: Normal* (the [sound profile](#sound-profiles) in use). EL71 and S75 also offer *Flashlight on* or *Flashlight off* on row 5. SGOLD phones have no *Restart* and no GSM row. Opened by a short END on the unlocked idle screen, always on *Switch off*: it closes when another screen covers it or the display goes off | Up/Down, centre or left softkey chooses, 1–4 and 5 where available. *Switch off*: the `shutdown` screen at once (the menu is the question). *Restart*: the same screen with "Restarting…", then the phone restarts (a RAM boot: into the stock firmware). *Turn GSM off/on*: services/telephony's radio off or on (kept over restarts), a toast "GSM is off" / "GSM is on" with the airplane. *Profile*: a sheet of the four profiles. Right softkey (Back), END: close |
-| `shutdown` | The boot image, "Switching off…" (or "Restarting…"), the current step (Saving files, Stopping audio). Shown after *Switch off* or *Restart* in the END menu, or when powerd switches off by itself | – |
+| `power-menu` | The Phone menu: an options sheet titled "Phone" over the idle screen with *Switch off*, *Restart*, and *Turn GSM off* (or *Turn GSM on* while GSM is off) and *Profile: Normal* (the [sound profile](#sound-profiles) in use). EL71 and S75 also offer *Flashlight on* or *Flashlight off* on row 5. SGOLD phones have no *Restart* and no GSM row. Opened by a short END on the unlocked idle screen, always on *Switch off*: it closes when another screen covers it or the display goes off | Up/Down, centre or left softkey chooses, 1–4 and 5 where available. *Switch off*: the `shutdown` screen at once (the menu is the question). *Restart*: the same screen with "Restarting…", then the phone restarts (a RAM boot: into the stock firmware). *Turn GSM off/on*: services/telephony's radio off or on (kept over restarts), a toast "GSM is off" / "GSM is on" with the airplane. *Profile*: a sheet of the four profiles. Right softkey (Back), END: close |
+| `shutdown` | The boot image, "Switching off…" (or "Restarting…"), the current step (Saving files, Stopping audio). Shown after *Switch off* or *Restart* in the Phone menu, or when powerd switches off by itself | – |
 | `charging` | Phone off, charger in: clock, battery with the level in green, percent, "Charging" or "Charged", "Hold ⏻ to switch on" | Hold END: switch on; centre: `charge-diag` |
 | `charge-diag` | Charging diagnostics ([powerd.md](../powerd.md) "Charging diagnostics"), on the charging screen's black: the title, then labelled lines refreshed every 5 s (state and reason, path, code and duty, battery min/max mV, board and battery temperature, timer, last fault, the last six changes), "Back" at the bottom right; longer than the screen, it scrolls | Up/Down scroll; right softkey, centre or END: back to `charging` (charge-only mode) or to what was shown; opened with the phone on by `*#2427#` in the dialler |
 | `low-battery` | Dialog at 10 %: "Battery low. 8 % left. Connect the charger." | Right softkey or centre: OK |
@@ -1159,7 +1204,7 @@ From left to right:
   text colour (no service, or searching with nothing found: all dim; a cell camped on without a
   registration, limited service or a phone that may not transmit, D38: all dim, at the camp's
   level, which holds through a location update's attempts rather than dropping to none; no SIM:
-  no bars); with GSM turned off in the END menu, the
+  no bars); with GSM turned off in the Phone menu, the
   airplane (`airplane`, fill) in their place;
 - the clock (not on the idle screen, which has a big one; there the network's name instead
   while the phone is registered or roaming, up to 24 characters, cut with an ellipsis where the icons
@@ -1377,7 +1422,7 @@ Two screens, both system screens without a header, so the number gets the whole 
   Emergency calls only.*, or *GSM transmit is off, so the phone can't register.* when the session
   may not transmit (as in RAM boot, D38); searching, the stack off or `fw89 radio off`, *No
   network.* (the stock says *Netw. blocked* on a forbidden network). Emergency numbers still go out
-  on a camp without a registration. With GSM turned off in the END menu the dialler refuses it
+  on a camp without a registration. With GSM turned off in the Phone menu the dialler refuses it
   itself, with *GSM is off.* and the airplane; emergency numbers too (a phone in flight mode makes
   no calls). With fixed dialling on (the SIM decides) a number that isn't on the SIM's list gives
   *Fixed dialling is on: the SIM allows only the numbers of its own list.*, a USSD code and an SMS
@@ -1442,7 +1487,7 @@ Two screens, both system screens without a header, so the number gets the whole 
 
 ### Sound profiles
 
-*Settings → Sound → Profile*, or *Profile* in the END menu. `ui/sdk/sounds.c` keeps them, in the
+*Settings → Sound → Profile*, or *Profile* in the Phone menu. `ui/sdk/sounds.c` keeps them, in the
 `sounds` settings, and does the ringing; the sound itself is audiod's ([audiod.md](../audiod.md#ringing)).
 
 | Profile | Ringtone | Messages | Vibrates |
@@ -1455,7 +1500,7 @@ Two screens, both system screens without a header, so the number gets the whole 
 - **Options → Change** sets a profile's two volumes, vibration and *Start quietly* (the ringtone rises
   from quiet). **Use for 1, 2, 4 or 8 hours** returns to the profile before when the time is over, also
   after a restart.
-- **A profile that neither sounds nor vibrates says so**, in Settings and in the END menu's list: a stock
+- **A profile that neither sounds nor vibrates says so**, in Settings and in the Phone menu's list: a stock
   phone's *Silent* vibrates, FW89's doesn't. *Meeting* has no beep, only vibration.
 - **Held `*` on the idle screen** switches all ringtones off, or on again, with a notice: calls, messages
   and the key tones, whatever the profile. Vibration stays as the profile has it, and alarms ring. Choosing
