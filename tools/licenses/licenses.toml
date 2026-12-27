@@ -385,3 +385,9 @@ name = "T9 dictionaries"
 package = ["t9en", "t9ru"]
 license = "MIT, CC BY 2.0 FR/2.5/3.0, CC BY-SA 3.0"
 files = ["assets/t9/PROVENANCE", "assets/t9/LICENSE.en", "assets/t9/LICENSE.ru"]
+
+[[component]]
+row = "FreeType"
+name = "FreeType"
+license = "FTL"
+files = ["third_party/freetype/LICENSE.TXT", "third_party/freetype/docs/FTL.TXT"]

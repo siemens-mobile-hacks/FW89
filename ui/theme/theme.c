@@ -79,7 +79,7 @@ static const lv_font_t *small_font(void) {
 	return &small;
 }
 
-const lv_font_t *ui_font(enum ui_type t) {
+const lv_font_t *ui_builtin_font(enum ui_type t) {
 	return t == UI_T_SMALL ? small_font() : t == UI_T_MONO ? mono_font() : type_fonts[t];
 }
 

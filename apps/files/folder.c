@@ -284,6 +284,10 @@ void files_open_file(fw89_screen *s, const char *p) {
 			files_open_package(s, p);
 	} else if (!strcasecmp(fw89_path_ext(name), "upd89")) {
 		files_ask_update(s, p);
+	} else if (!strcasecmp(fw89_path_ext(name), "ttf")) {
+		char arg[FOP_PATH_MAX + 6];
+		snprintf(arg, sizeof(arg), "font:%s", p);
+		fw89_app_start("settings", arg);
 	} else if (!strcasecmp(fw89_path_ext(name), "7cscheme") ||
 	           !strcasecmp(fw89_path_ext(name), "7cicons")) {
 		/* Settings asks to install the colour scheme or the icon pack. */

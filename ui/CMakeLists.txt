@@ -37,7 +37,7 @@ if(FW89_SGOLD_SHELL)
 	foreach(lib bus settings safefile)
 		target_include_directories(fw89_ui PRIVATE "${FW89_ROOT}/lib/${lib}/include")
 	endforeach()
-	target_link_libraries(fw89_ui PUBLIC fw89_sdk PRIVATE fw89_sdk_impl fw89_bus fw89_ui_assets fw89_lvgl
+	target_link_libraries(fw89_ui PUBLIC fw89_sdk PRIVATE fw89_freetype fw89_sdk_impl fw89_bus fw89_ui_assets fw89_lvgl
 		fw89_text fw89_zones fw89_platform)
 	target_compile_definitions(fw89_ui PRIVATE _POSIX_C_SOURCE=200809L _GNU_SOURCE)
 	add_dependencies(fw89_ui fw89_build_info_${FW89_BOARD})
@@ -50,7 +50,7 @@ add_library(fw89_ui STATIC ${FW89_UI_SOURCES} port/port_nuttx.c port/blend.c
 set_source_files_properties(port/blend.c PROPERTIES COMPILE_OPTIONS "-marm;-O2")
 target_include_directories(fw89_ui PUBLIC include PRIVATE "${gen}"
 	"${FW89_ROOT}/services/telephony/include")
-target_link_libraries(fw89_ui PUBLIC fw89_sdk fw89_sdk_impl PRIVATE fw89_ui_assets fw89_lvgl
+target_link_libraries(fw89_ui PUBLIC fw89_sdk fw89_sdk_impl PRIVATE fw89_freetype fw89_ui_assets fw89_lvgl
 	fw89_text fw89_bus fw89_settings fw89_storaged fw89_powerd fw89_platform fw89_audiod
 	fw89_mediad fw89_lodepng fw89_safefile fw89_zones)
 target_compile_definitions(fw89_ui PRIVATE _POSIX_C_SOURCE=200809L _GNU_SOURCE)

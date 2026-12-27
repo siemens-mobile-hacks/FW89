@@ -74,7 +74,7 @@ bool fw89_text_glyph(int style, uint32_t codepoint, struct fw89_glyph *out) {
 		return false;
 	/* Only the immutable face. The UI can unpin a fallback during a worker's draw.
 	   Tabs have a synthetic double width and no corresponding bitmap. */
-	const lv_font_t *font = ui_font(type_of(style));
+	const lv_font_t *font = ui_builtin_font(type_of(style));
 	const lv_font_fmt_txt_dsc_t *face = font->dsc;
 	lv_font_glyph_dsc_t d;
 	if ((face->bpp != 1 && face->bpp != 4) || face->bitmap_format || face->stride ||

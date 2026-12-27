@@ -2611,6 +2611,7 @@ int ui_relink_test(void) {
 }
 
 void ui_appmgr_init(void) {
+	ui_fonts_start();
 	napps = 0;
 	for (unsigned i = 0; fw89_app_table[i] && napps < APP_MAX; i++) {
 		/* S68 shares the S75 image but has no camera. */
