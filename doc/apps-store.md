@@ -506,8 +506,8 @@ when they don't fit.
   itself, linked against the image's own export table, so the phone finds the records current.
 - The kit writes the core (`FW89-<rev>_<PHONES>_From_0008.bin`) and the apps area
   (`…_Apps1_From_<addr>.bin`) for the same build. **Always flash both together.** The NewSGold kits
-  also have both in one file, `…_Full_From_0008.bin`. The S66's apps file is the last of its numbered
-  install files ([s66-flasher.md](s66-flasher.md#flasher-fields)).
+  also have both in one file, `…_Full_From_0008.bin`. The SGOLD phones have a
+  firmware file and, for layout A, an apps file ([sgold-install.md](sgold-install.md)).
 - The apps file ends after the last erase block its packages use, on SGOLD2 phones at A1000000 at the
   earliest. Flashing it replaces what is in that part and leaves the packages above it, which are relinked if they need to be. Of a package in both, the file's copy
   is used.

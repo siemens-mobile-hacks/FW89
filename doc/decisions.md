@@ -2012,3 +2012,13 @@ none. [camera.md](camera.md)
 
 They are stored with the menu, as places 12 and 13, and have the same picker. Speed dial, the softkeys and
 the main menu are set together in Settings, Shortcuts (D171). [ui/README.md](ui/README.md#shortcuts)
+
+## D212. The SGOLD phones' start sector is a piece of its own that no build changes
+
+Their calibration and partition tables lie between the sector the bootcore starts and the 5.75 MiB the
+firmware needs, and no other place on all 16 phones holds it in one run. A packed image that fits
+below the gap was tried on paper and dropped: it leaves no room for telephony. With all that changes in the body, a version
+is one file, an update no longer erases the sector that holds the cable's way in, and a cut write
+ends in a phone that switches off instead of one that runs half a firmware. The price is a contract
+between two pieces of different age, so it is small, has numbers on both sides, and the Start's hash is
+committed: changing it means every phone has to be written once more. [sgold-start.md](sgold-start.md)

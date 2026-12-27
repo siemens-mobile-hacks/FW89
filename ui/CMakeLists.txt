@@ -83,6 +83,9 @@ add_dependencies(fw89_ui fw89_build_info_${FW89_BOARD})
 if(FW89_ERASE_DRIVES)
 	target_sources(fw89_ui PRIVATE port/sgold_format.c port/erase_eta.c)
 endif()
+if(FW89_SGOLD_FULL AND NOT FW89_RAMBOOT)
+	target_sources(fw89_ui PRIVATE port/start_piece.c)
+endif()
 
 # The CJK fallbacks' glyphs as the cjkfont package (FW89_CJK_PACKAGE, D131): a library of the
 # generated fonts, which the UI keeps open through the store (theme/cjk_font.c).

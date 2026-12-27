@@ -62,13 +62,13 @@ CHIP_CSRCS = pmb887x_start.c pmb887x_mmu.c pmb887x_irq.c pmb887x_timer.c pmb887x
 CHIP_CSRCS += pmb887x_idle.c wakeups.c pmb887x_cache.c pmb887x_stack.c hal_os.c board.c $(HAL_CSRCS) $(CHIP_CSRCS_S66)
 CHIP_CSRCS += $(CHIP_CSRCS_PROGRAM)
 CHIP_ASRCS += flash_id.S flash_otp.S
-# The bootcore's service hook at 0xA0080100 (platform/power/bootsvc.c, the link script).
+# The panel's contrast (display_sgold.c), and the bootcore's service hook at 0xA0080100
+# (platform/power/bootsvc.c, the link script); the full image's is in the Start (os/start).
+ifneq ($(CONFIG_PMB887X_SGOLD_FULL),y)
+CHIP_CSRCS += eelite.c sieeeprom.c
 ifneq ($(CONFIG_FW89_RAMBOOT),y)
 CHIP_CSRCS += bootsvc.c
 endif
-# The panel's contrast (display_sgold.c) and the service hook.
-ifneq ($(CONFIG_PMB887X_SGOLD_FULL),y)
-CHIP_CSRCS += eelite.c sieeeprom.c
 endif
 ifeq ($(CONFIG_PMB887X_SGOLD_FULL),y)
 CHIP_CSRCS += pmb887x_paging.c lagtrace.c gfxstats.c net.c watchdog.c cache.c cpu_policy.c fastmem.c tcm.c
@@ -111,7 +111,7 @@ CFI_OBJS += cfi_crash$(OBJEXT)
 exitflash$(OBJEXT): CFLAGS += -DEXITFLASH_SGOLD
 # The hand-over to the updater (platform/updater.h).
 VPATH += $(FW89_SRC)/hal/src/vic
-CHIP_CSRCS += update.c updater_runs.c vic.c
+CHIP_CSRCS += update.c updater_runs.c vic.c start_piece.c
 endif
 $(CFI_OBJS): CFLAGS += -fno-tree-loop-distribute-patterns -mlong-calls -DCFI_S66
 endif
