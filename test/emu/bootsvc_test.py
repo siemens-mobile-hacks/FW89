@@ -23,6 +23,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import data_image  # noqa: E402
+from ramboot_test import ACK_TIMEOUT  # noqa: E402
 from uidemo import EMU, FW89IMG, ROOT, emu_ok, run  # noqa: E402
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'tools/emu'))
 import emu  # noqa: E402
@@ -76,8 +77,17 @@ def keyless_boot(name, flash, board):
     return log.read_text(errors='replace')
 
 
+def answered_boot(name, flash, board, tries=3):
+    """keyless_boot, again after boot.sh missed an ACK: it times them by the host's clock."""
+    for _ in range(tries):
+        text = keyless_boot(name, flash, board)
+        if text is None or 'Preloader ready' in text or ACK_TIMEOUT not in text:
+            break
+    return text
+
+
 def cable(name, flash, board, failures):
-    text = keyless_boot(name, flash, board)
+    text = answered_boot(name, flash, board)
     if text is None:
         failures.append('cable: the emulator did not start')
     elif 'Preloader ready' not in text or CUT not in text:
