@@ -38,10 +38,11 @@ DAY = 86400
 
 
 class Run:
-    def __init__(self, name, flash, phone, shots):
+    def __init__(self, name, flash, phone, shots, full):
         self.con, self.name, self.phone, self.shots = Console(name), name, phone, shots
         self.args = ['start', name, '--device', 'siemens-' + phone, '--flash', flash, '--rw', '--serial',
-                     '--sim', 'none', '--trace-io', 'PMIC', '--trace-time']
+                     '--sim', 'none', '--trace-io', 'PMIC', '--trace-time',
+                     *(['--battery', '4000'] if full else [])]
 
     def text(self, start=0):
         return self.con.text()[start:]
@@ -110,9 +111,9 @@ def check_info(r):
     emu.phone_sleep(r.name, 2)
     status('raw=3801 ')
     r.command('powerd fake-charger charger', 'powerd: fake-charger 0')
-    r.command('powerd fake-temp 3200', 'powerd: fake-temp 0')
     start = len(r.text())
-    m = wait(r.con, r'powerd: charge state=wait reason=temperature[^\r\n]*', start, timeout=40)
+    r.command('powerd fake-temp 3200', 'powerd: fake-temp 0')
+    m = wait(r.con, r'powerd: charge state=wait reason=temperature[^\r\n]*[\r\n]', start, timeout=40)
     require(' temp=3200 ' in m.group(0), m.group(0))
     print('info: ' + status('charger=charger'), flush=True)
     for what in ('charger', 'mv', 'temp'):
@@ -218,7 +219,8 @@ def s66_map(phone):
 
 def exercise(name, flash, phone, shots):
     for checks in ((check_info, check_charge, check_charger), (check_alarm,), (check_low,)):
-        r = Run(name, flash, phone, shots)
+        # At the default 3.8 V some phones' calibration is at the low battery's warning.
+        r = Run(name, flash, phone, shots, check_alarm in checks)
         run(*EMU, *r.args)
         try:
             wait(r.con, UI, timeout=150)
