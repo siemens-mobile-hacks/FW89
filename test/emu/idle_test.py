@@ -249,7 +249,7 @@ def wallpaper_check(walker, a, rundir, failures):
         failures.append(f'wallpaper: not kept over a reset ({want} before, {got} after)')
     err = walker.command('wallpaper default')
     theme = rundir / 'idle-wallpaper-default.png'
-    golden = ROOT / 'test/emu' / a.board / 'goldens' / 'idle-apps-home-card.png'
+    golden = uidemo.emu_golden(a.board, 'idle-apps-home-card.png', a.update_goldens)
     if err or not emu_shot(walker.name, theme):
         failures.append(f'wallpaper: default: {err or "no screenshot"}')
         return

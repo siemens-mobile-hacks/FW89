@@ -76,7 +76,9 @@ static void test_probe(void) {
 
 	uint32_t start, size;
 	hal_cfi_block(&chip, fw89_board()->data_start, &start, &size);
-	tap_eq_u32("erase block at the data region", fw89_board()->flash_block, size);
+	/* The C81's 256 KiB data blocks are two erase blocks of its chips each. */
+	tap_eq_u32("erase block at the data region",
+	        FW89_IMAGE_HAS_C81 ? 0x20000 : fw89_board()->flash_block, size);
 	hal_cfi_partition(&chip, fw89_board()->data_start, &start, &size);
 	tap_eq_u32("data region starts a partition", fw89_board()->data_start, start);
 	static const uint32_t apps[FW89_FLASH_APPS_COUNT][2] = FW89_FLASH_APPS_SPANS;

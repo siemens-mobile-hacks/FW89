@@ -72,7 +72,7 @@ PY = sys.executable
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from key_log import QEMU_KEYS, qemu_keys  # noqa: E402
-from uidemo import boot_screen_gone, wait_registered  # noqa: E402
+from uidemo import boot_screen_gone, emu_golden, wait_registered  # noqa: E402
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'tools/emu'))
 import emu  # noqa: E402
 
@@ -410,13 +410,13 @@ def main():
                 shutil.copyfile(actual, golden_dir / 'java-hello.png')
                 print(f'wrote {golden_dir / "java-hello.png"}')
             check(run([PY, 'tools/emu/emu.py', 'compare', actual,
-                       golden_dir / 'java-hello.png']).returncode == 0,
+                       emu_golden(board, 'java-hello.png')]).returncode == 0,
                   'java: the MIDlet screen is golden/java-hello.png')
             run([PY, 'tools/emu/emu.py', 'key', name, '5'])
             emu.phone_sleep(name, 1)
             check(shot(tmp / 'hello-key.png'), 'java: screenshot after the key')
             check(run([PY, 'tools/emu/emu.py', 'compare', tmp / 'hello-key.png',
-                       golden_dir / 'java-hello.png']).returncode != 0,
+                       emu_golden(board, 'java-hello.png')]).returncode != 0,
                   'java: the key changed the screen')
             # A stop returns once the MIDlet has ended, not after javad's whole wait
             # (JAVA_MIDLET_STOP_MS, 2 s).

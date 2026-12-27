@@ -35,7 +35,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import data_image  # noqa: E402
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'tools/emu'))
 import audio  # noqa: E402
-from uidemo import (EMU, FW89IMG, ROOT, Phone, boot_screen_gone, emu_ok, run,  # noqa: E402
+from uidemo import (EMU, FW89IMG, ROOT, Phone, boot_screen_gone, emu_golden, emu_ok, run,  # noqa: E402
                     wait_registered, walk)
 import emu  # noqa: E402
 
@@ -222,7 +222,7 @@ def restart(phone, failures, label):
 
 def shot(phone, a, rundir, name, failures):
     out = rundir / f'settings-{name}.png'
-    golden = ROOT / 'test/emu' / a.board / 'goldens' / out.name
+    golden = emu_golden(a.board, out.name, a.update_goldens)
     if err := wait_registered(phone.name):
         failures.append(f'{out.name}: {err}')
     elif a.update_goldens:

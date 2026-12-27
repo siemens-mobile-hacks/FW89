@@ -45,7 +45,7 @@ RUNS = (('mp4', 0), ('mp4', 1), ('avi', 0), ('avi', 1))
 SIZES = [(176, 144), (320, 240)]
 CROPS = [1280, 1120, 960, 800, 640, 480, 320]  # the field's width at each step
 # The S75's software zoom rounds to even pixels of the bridge's 320x240: up to 2 pixels at 4x.
-PSNR_MIN = {'el71': 23.0, 'e71': 23.0, 's75': 20.0}
+PSNR_MIN = {'el71': 23.0, 'e71': 23.0, 's75': 20.0, 'c81': 20.0}
 BANDS = 4
 LATE_MAX = 2  # the frame that waits and the one the camera is writing
 SPREAD_MAX = 3.0  # clip frames
@@ -203,7 +203,7 @@ KEYS = [
 
 def main():
     p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    p.add_argument('--board', default='el71', choices=['el71', 'e71', 's75', 'c81', 'c81'])
+    p.add_argument('--board', default='el71', choices=['el71', 'e71', 's75', 'c81'])
     p.add_argument('--no-build', action='store_true')
     p.add_argument('--name', default='camera-zoom-record')
     a = p.parse_args()

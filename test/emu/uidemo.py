@@ -269,6 +269,13 @@ def shot_settled(name, out, golden, update, timeout=20):
     return f'{out.name} did not settle on {golden.relative_to(ROOT)} in {timeout} s (diff: {diff})'
 
 
+def emu_golden(board, name, update=False):
+    """test/emu/<board>/goldens/NAME; for the C81, which has the S75's screen, the S75's unless it
+    has one of its own (update: always its own path)."""
+    own = ROOT / 'test/emu' / board / 'goldens' / name
+    return ROOT / 'test/emu/s75/goldens' / name if board == 'c81' and not (update or own.exists()) else own
+
+
 def host_golden(board, path, name):
     """The host tests' golden of the same step, or None. The S68 and C81 have the S75's screen."""
     golden = ROOT / 'test/host/ui/goldens' / {'s68': 's75', 'c81': 's75'}.get(board, board) / name
@@ -373,7 +380,7 @@ def walk(phone, a, rundir, failures, path):
             if getattr(a, 'keys_only', False):
                 continue
             out = rundir / f'{prefix}-{args[0]}.png'
-            golden = ROOT / 'test/emu' / a.board / 'goldens' / f'{prefix}-{args[0]}.png'
+            golden = emu_golden(a.board, f'{prefix}-{args[0]}.png', a.update_goldens)
             if err := wait_registered(phone.name):
                 pass
             elif op == 'shot-settled':

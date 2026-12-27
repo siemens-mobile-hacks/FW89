@@ -42,7 +42,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import data_image  # noqa: E402
-from uidemo import wait_registered  # noqa: E402
+from uidemo import emu_golden, wait_registered  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[2]
 EMU = [sys.executable, str(ROOT / 'tools/emu/emu.py')]
@@ -234,11 +234,11 @@ def check(a, base):
          '--image', out / f'fw89-{a.board}.img', '--out', flash] + data_image.args(a.board, flashmap))
     name = a.name or f'display-test-{a.board}'
     rundir = ROOT / 'build/run' / name
-    golden = ROOT / 'test/emu' / a.board / 'goldens/display-test.png'
-    pin = ROOT / 'test/emu' / a.board / 'goldens/pin-dialog.png'
+    golden = emu_golden(a.board, 'display-test.png', a.update_goldens)
+    pin = emu_golden(a.board, 'pin-dialog.png', a.update_goldens)
 
     def call(state):
-        return ROOT / 'test/emu' / a.board / 'goldens' / f'call-{state}.png'
+        return emu_golden(a.board, f'call-{state}.png', a.update_goldens)
     trace_io = 'PMIC,GPIO,LCD0' if a.board == 'el71' else 'PMIC,GPIO'
     run(EMU + ['start', name, '--device', f'siemens-{a.board}', '--flash', flash, '--serial',
                '--trace-io', trace_io, '--trace-time'])

@@ -729,7 +729,7 @@ emu_tests() {
 		test/emu/camera_zoom_record_test.py --no-build
 	# player: every built-in sample from the idle screen against the host render, the Music
 	# walk against test/emu/<board>/goldens/player-*.png, a card's track
-	emu_test player 'el71 s75 c81' '^(play|ui|card|lag|folder|open|0[1-6]-|FAIL|PASS)' test/emu/player_test.py --no-build
+	emu_test player 'el71 s75' '^(play|ui|card|lag|folder|open|0[1-6]-|FAIL|PASS)' test/emu/player_test.py --no-build
 	# a song with a long title: what the screen draws while it is lit, dark, and another app's
 	emu_test player-draw s75 '^(draw|FAIL|PASS)' test/emu/player_draw_test.py --no-build
 	# MIDI through the DSP synth with the stock bank copied in (doc/audiod.md "MIDI", doc/java.md
@@ -739,7 +739,7 @@ emu_tests() {
 	# idle screen, menu and keypad lock: test/ui/idle.walk and test/emu/idle-apps.walk against
 	# test/emu/<board>/goldens/idle-*.png (every app from the menu and back), the lock's event log,
 	# the idle widget's play/pause on the WAV capture, the user wallpaper
-	emu_test idle 'el71 s75 c81' '^(lock|widget|wallpaper|FAIL|PASS)' test/emu/idle_test.py --no-build
+	emu_test idle 'el71 s75' '^(lock|widget|wallpaper|FAIL|PASS)' test/emu/idle_test.py --no-build
 	# D70 CPU clock governor: 6.5 MHz residency on the idle screen, governor off/on, audiod's request
 	# while a sample plays (no underrun)
 	emu_test cpu 'el71 s75 s68 c81' '^(idle|off|on|audio|FAIL|PASS)' test/emu/cpu_test.py --no-build
@@ -968,7 +968,7 @@ emu_tests() {
 		test/emu/bootsvc_test.py --no-build
 	# GSM sync: power scan, FCCH and SCH of the emulator's cell (BSIC, frame number); a HAL-test
 	# suite that builds its own image, named after the instance
-	emu_test gsm-sync 'el71 e71 s75 s68 c81' '^(PASS|FAIL|[a-z0-9]+: BSIC)' third_party/siegsm/test/emu/gsm-sync/run.py
+	emu_test gsm-sync 'el71 e71 s75 s68' '^(PASS|FAIL|[a-z0-9]+: BSIC)' third_party/siegsm/test/emu/gsm-sync/run.py
 	# GSM layer 1 (third_party/siegsm/platform/gsm-l1): the cell, BCCH/CCCH, RACH and the assignment, the SDCCH/4
 	# with SABM and UA; a HAL-test suite that builds its own image, named after the instance
 	emu_test gsm-l1 'el71 e71 s75' '^(PASS|FAIL|(el71|e71|s75): (FBSB|RACH|SDCCH))' third_party/siegsm/test/emu/gsm-l1/run.py

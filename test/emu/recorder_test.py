@@ -48,7 +48,7 @@ class Run(files_test.Run):
 
     def masked_shot(self, where, shot):
         out = self.rundir / f'recorder-{shot}.png'
-        golden = ROOT / 'test/emu' / self.a.board / 'goldens' / out.name
+        golden = uidemo.emu_golden(self.a.board, out.name, self.a.update_goldens)
         if err := uidemo.wait_registered(self.name):
             return self.fail(where, err)
         if not uidemo.emu_ok('shot', self.name, out):
