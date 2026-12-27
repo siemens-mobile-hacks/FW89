@@ -35,13 +35,18 @@ struct fop {
 	bool across;  /* src and dst are on two drives (a rename said so) */
 	bool renamed; /* the last file or tree came by a rename */
 	int kind;
-	enum fop_onto onto;
-	enum fop_both both;
+	enum fop_onto onto; /* of the entry at hand; each: as asked for */
+	enum fop_onto each;
+	enum fop_both both, both_folders; /* the answers for all */
+	struct fop_list *list;
+	struct fop_item *item; /* the entry at hand */
+	uint32_t copied_before; /* p.copied when it began */
 	struct fop_scan scan;
 	struct fop_there there;
 	/* Free names beside what is replaced. Here, not on the stack below copy_at's recursion. */
 	char beside[FOP_PATH_MAX], aside[FOP_PATH_MAX];
-	char src[FOP_PATH_MAX], dst[FOP_PATH_MAX];
+	char src[FOP_PATH_MAX], dst[FOP_PATH_MAX]; /* the entry's */
+	char to[FOP_PATH_MAX];                     /* fop_start_list's dst */
 	uint8_t *buf;
 	char *log; /* what a move copied, in order (log_add) */
 	size_t log_len, log_cap;
@@ -136,9 +141,121 @@ bool fop_within(const char *path, const char *dir) {
 	}
 }
 
+static bool same_path(const char *a, const char *b) {
+	return fop_within(a, b) && fop_within(b, a);
+}
+
 static bool on_card(const char *path) {
 	size_t n = strlen(FW89_DIR_CARD);
 	return !strncmp(path, FW89_DIR_CARD, n) && (path[n] == '/' || !path[n]);
+}
+
+/* --- Lists of entries ----------------------------------------------------------------------- */
+
+static struct fop_list *list_at(const char *dir, size_t n, bool slash) {
+	struct fop_list *l = calloc(1, sizeof(*l));
+	if (!l || n + 2 > sizeof(l->dir)) {
+		free(l);
+		return NULL;
+	}
+	snprintf(l->dir, sizeof(l->dir), "%.*s%s", (int)n, dir, slash ? "/" : "");
+	atomic_init(&l->refs, 1);
+	return l;
+}
+
+struct fop_list *fop_list_new(const char *dir) {
+	size_t n = strlen(dir);
+	return list_at(dir, n, n && dir[n - 1] != '/');
+}
+
+int fop_list_add(struct fop_list *l, const char *name, bool dir) {
+	size_t len = strlen(name) + 1;
+	if (strlen(l->dir) + len > FOP_PATH_MAX)
+		return -ENAMETOOLONG;
+	if (l->n == l->cap) {
+		unsigned cap = l->cap ? l->cap * 2 : 1;
+		struct fop_item *items = realloc(l->items, cap * sizeof(*items));
+		if (!items)
+			return -ENOMEM;
+		l->items = items;
+		l->cap = cap;
+	}
+	if (l->names_len + len > l->names_cap) {
+		size_t cap = l->names_cap * 2 > l->names_len + len ? l->names_cap * 2 : l->names_len + len;
+		char *names = realloc(l->names, cap);
+		if (!names)
+			return -ENOMEM;
+		l->names = names;
+		l->names_cap = cap;
+	}
+	l->items[l->n++] = (struct fop_item){
+	        .name = (uint32_t)l->names_len, .files = dir ? 0 : 1, .err = FOP_WAITING, .dir = dir};
+	memcpy(l->names + l->names_len, name, len);
+	l->names_len += len;
+	return 0;
+}
+
+struct fop_list *fop_list_of(const char *path, bool dir) {
+	const char *name = base_name(path);
+	struct fop_list *l = list_at(path, (size_t)(name - path), false);
+	if (l && fop_list_add(l, name, dir)) {
+		fop_list_put(l);
+		return NULL;
+	}
+	return l;
+}
+
+struct fop_list *fop_list_hold(struct fop_list *l) {
+	atomic_fetch_add(&l->refs, 1);
+	return l;
+}
+
+void fop_list_put(struct fop_list *l) {
+	if (!l || atomic_fetch_sub(&l->refs, 1) != 1)
+		return;
+	free(l->items);
+	free(l->names);
+	free(l);
+}
+
+const char *fop_list_name(const struct fop_list *l, unsigned i) {
+	return l->names + l->items[i].name;
+}
+
+void fop_list_path(const struct fop_list *l, unsigned i, char out[FOP_PATH_MAX]) {
+	snprintf(out, FOP_PATH_MAX, "%s%s", l->dir, fop_list_name(l, i));
+}
+
+static const struct fop_list *sorting; /* under sort_lock */
+static pthread_mutex_t sort_lock = PTHREAD_MUTEX_INITIALIZER;
+
+static int by_name(const void *a, const void *b) {
+	return fw89_collate(fop_list_name(sorting, *(const uint32_t *)a),
+	        fop_list_name(sorting, *(const uint32_t *)b));
+}
+
+/* Notes two entries of one name. Such names sort together, apart from "01" beside "1". */
+static int find_twice(struct fop_list *l) {
+	l->twice = false;
+	if (l->n < 2)
+		return 0;
+	uint32_t *order = malloc(l->n * sizeof(*order));
+	if (!order)
+		return -ENOMEM;
+	for (uint32_t i = 0; i < l->n; i++)
+		order[i] = i;
+	pthread_mutex_lock(&sort_lock);
+	sorting = l;
+	qsort(order, l->n, sizeof(*order), by_name);
+	pthread_mutex_unlock(&sort_lock);
+	for (unsigned i = 0; i < l->n && !l->twice; i++)
+		for (unsigned k = i + 1; k < l->n && k <= i + 4 && !l->twice; k++)
+			if (fw89_same_name(fop_list_name(l, order[i]), fop_list_name(l, order[k]))) {
+				l->twice = true;
+				l->twice_at = order[k];
+			}
+	free(order);
+	return 0;
 }
 
 /* --- Scan, space, names --------------------------------------------------------------------- */
@@ -239,12 +356,13 @@ static int look_at(char *from, size_t nf, char *to, size_t nt, unsigned depth,
 	return err;
 }
 
-static int look(const char *src, const char *dst, struct fop_scan *out, struct fop_there *there,
-        fop *op) {
+/* Adds what the entry src holds to *out, and what has the name it is to get to *there. */
+static int look(const char *src, const char *dst, bool one, struct fop_scan *out,
+        struct fop_there *there, fop *op) {
 	char from[FOP_PATH_MAX], to[FOP_PATH_MAX];
 	struct stat was;
-	memset(out, 0, sizeof(*out));
-	memset(there, 0, sizeof(*there));
+	uint32_t dirs = out->dirs;
+	uint64_t bytes = out->bytes;
 	if (snprintf(from, sizeof(from), "%s", src) >= (int)sizeof(from) ||
 	        snprintf(to, sizeof(to), "%s", dst) >= (int)sizeof(to))
 		return -ENAMETOOLONG;
@@ -253,10 +371,23 @@ static int look(const char *src, const char *dst, struct fop_scan *out, struct f
 		return err;
 	if (lstat(to, &was) != 0) /* EINVAL: a name FAT refuses (out->bad_name) */
 		return errno == ENOENT || errno == EINVAL ? 0 : -errno;
-	there->kind = S_ISDIR(was.st_mode) ? FOP_FOLDER : FOP_FILE;
-	if (there->kind == FOP_FILE) {
+	bool dir = out->dirs != dirs, old_dir = S_ISDIR(was.st_mode);
+	if (!one) {
+		if (same_path(src, dst))
+			return 0;
+		if (!dir) {
+			there->both++;
+			there->both_bytes += out->bytes - bytes;
+		} else if (old_dir && !fop_within(src, dst)) {
+			there->folders++;
+			return look_at(from, strlen(from), to, strlen(to), 0, there, op);
+		}
+		return 0;
+	}
+	there->kind = old_dir ? FOP_FOLDER : FOP_FILE;
+	if (!old_dir) {
 		there->old_bytes = (uint64_t)was.st_size;
-	} else if (out->dirs) {
+	} else if (dir) {
 		struct fop_scan old = {0};
 		/* What can't be counted frees no room for sure. */
 		if (scan_at(to, strlen(to), 0, &old, op) == 0)
@@ -267,7 +398,9 @@ static int look(const char *src, const char *dst, struct fop_scan *out, struct f
 }
 
 int fop_look(const char *src, const char *dst, struct fop_scan *out, struct fop_there *there) {
-	return look(src, dst, out, there, NULL);
+	memset(out, 0, sizeof(*out));
+	memset(there, 0, sizeof(*there));
+	return look(src, dst, true, out, there, NULL);
 }
 
 uint64_t fop_need(const struct fop_scan *scan, uint64_t bsize, unsigned dir_blocks) {
@@ -605,13 +738,17 @@ static int put_file(fop *op, const char *from, const char *to, const struct stat
 	return err;
 }
 
+enum question { FILES, KINDS, FOLDERS };
+
 /* What to do about name, whose place is taken: enum fop_both or a negative errno. */
-static int decide(fop *op, const char *name, bool kinds) {
-	int both = op->both;
+static int decide(fop *op, const char *name, enum question q) {
+	enum fop_both *all = q == FOLDERS ? &op->both_folders : &op->both;
+	int both = *all;
 	if (both == FOP_ASK) {
 		pthread_mutex_lock(&op->lock);
 		snprintf(op->p.item, sizeof(op->p.item), "%s", name);
-		op->p.asking_kinds = kinds;
+		op->p.asking_kinds = q == KINDS;
+		op->p.asking_folder = q == FOLDERS;
 		op->p.asking = true;
 		op->answer = FOP_ASK;
 		while (op->answer == FOP_ASK && !atomic_load(&op->cancel))
@@ -619,12 +756,12 @@ static int decide(fop *op, const char *name, bool kinds) {
 		op->p.asking = false;
 		both = op->answer;
 		if (op->answer_all)
-			op->both = op->answer;
+			*all = op->answer;
 		pthread_mutex_unlock(&op->lock);
 		if (both == FOP_ASK)
 			return -ECANCELED;
 	}
-	return kinds && both == FOP_OVERWRITE ? FOP_KEEP : both;
+	return q == KINDS && both == FOP_OVERWRITE ? FOP_KEEP : both;
 }
 
 static int copy_tree(fop *op, const char *src, const char *dst);
@@ -665,7 +802,7 @@ static int replace(fop *op, const char *from, const char *to, const struct stat 
 		if (renamed) {
 			if (rename(op->beside, from) != 0)
 				note(op, &op->p.partial);
-			add_copied(op, st ? -1 : -(int)op->p.copied);
+			add_copied(op, st ? -1 : -(int)(op->p.copied - op->copied_before));
 		} else if (op->created) {
 			int left = fop_remove_tree(op->beside);
 			if (left && left != -ENOENT)
@@ -688,7 +825,7 @@ static __attribute__((noinline)) int place_file(
 		return put_file(op, from, to, st);
 	if (lstat(to, &was) != 0)
 		return errno == ENOENT ? put_file(op, from, to, st) : -errno;
-	int what = decide(op, base_name(from), S_ISDIR(was.st_mode));
+	int what = decide(op, base_name(from), S_ISDIR(was.st_mode) ? KINDS : FILES);
 	if (what < 0)
 		return what;
 	if (what == FOP_SKIP) {
@@ -709,7 +846,7 @@ static __attribute__((noinline)) int enter_folder(fop *op, const char *from, cha
 		return -errno;
 	if (S_ISDIR(was.st_mode))
 		return 0;
-	int what = decide(op, base_name(from), true);
+	int what = decide(op, base_name(from), KINDS);
 	if (what < 0)
 		return what;
 	if (what == FOP_SKIP) {
@@ -774,7 +911,7 @@ static int copy_tree(fop *op, const char *src, const char *dst) {
 	if (op->kind == FOP_MOVE && op->onto != FOP_MERGE) {
 		if (rename(src, dst) == 0) {
 			op->renamed = true;
-			count(op, op->p.files, op->p.total, true);
+			count(op, op->item->files, op->item->bytes, true);
 			return 0;
 		}
 		if (errno != EXDEV)
@@ -786,12 +923,51 @@ static int copy_tree(fop *op, const char *src, const char *dst) {
 	return copy_at(op, from, strlen(from), to, strlen(to), 0);
 }
 
+/* Of several entries: the place of this one is taken by was. Sets op->onto, and op->dst when both
+   stay. 0, SKIPPED or a negative errno. */
+static __attribute__((noinline)) int settle(fop *op, const struct stat *was) {
+	struct stat st;
+	if (stat(op->src, &st) != 0)
+		return -errno;
+	bool dir = S_ISDIR(st.st_mode), old_dir = S_ISDIR(was->st_mode);
+	int what = FOP_KEEP;
+	if (!same_path(op->src, op->dst))
+		what = decide(op, base_name(op->src),
+		        dir != old_dir || fop_within(op->src, op->dst) ? KINDS
+		        : dir                                          ? FOLDERS
+		                                                       : FILES);
+	else if (op->kind == FOP_MOVE)
+		return -EEXIST;
+	if (what < 0)
+		return what;
+	if (what == FOP_SKIP) {
+		count(op, op->item->files, op->item->bytes, false);
+		return SKIPPED;
+	}
+	op->onto = what == FOP_INTO ? FOP_MERGE : what == FOP_OVERWRITE ? FOP_REPLACE : FOP_REFUSE;
+	if (what != FOP_KEEP)
+		return 0;
+	int err = beside(op->dst, dir, op->beside);
+	if (!err)
+		strcpy(op->dst, op->beside);
+	return err;
+}
+
 static int copy_or_move(fop *op) {
 	struct stat st, src;
 	bool there = lstat(op->dst, &st) == 0;
 	int err = 0;
 	if (!there && errno != ENOENT)
 		return -errno;
+	if (op->onto == FOP_DECIDE) {
+		op->onto = FOP_REFUSE;
+		if (there) {
+			err = settle(op, &st);
+			if (err)
+				return err == SKIPPED ? 0 : err;
+			there = op->onto != FOP_REFUSE;
+		}
+	}
 	if (there && op->onto == FOP_REFUSE)
 		return -EEXIST;
 	if (fop_within(op->dst, op->src) || (there && fop_within(op->src, op->dst)))
@@ -835,28 +1011,127 @@ static void put(fop *op) {
 		return;
 	pthread_cond_destroy(&op->answered);
 	pthread_mutex_destroy(&op->lock);
+	fop_list_put(op->list);
 	free(op->log);
 	free(op->buf);
 	free(op);
 }
 
+/* The path of entry i, and where it goes: beside the others when there are several. */
+static int set_paths(fop *op, unsigned i) {
+	fop_list_path(op->list, i, op->src);
+	if (op->list->n == 1 || !op->to[0]) {
+		strcpy(op->dst, op->to);
+		return 0;
+	}
+	return snprintf(op->dst, sizeof(op->dst), "%s/%s", op->to, fop_list_name(op->list, i)) >=
+	                       (int)sizeof(op->dst)
+	               ? -ENAMETOOLONG
+	               : 0;
+}
+
+static bool reachable(const char *dir) {
+	struct stat st;
+	return !dir[0] || stat(dir, &st) == 0;
+}
+
+static int scan_list(fop *op) {
+	struct fop_list *l = op->list;
+	int err = op->to[0] ? find_twice(l) : 0;
+	for (unsigned i = 0; i < l->n && !err; i++) {
+		uint32_t files = op->scan.files;
+		uint64_t bytes = op->scan.bytes;
+		err = set_paths(op, i);
+		if (!err)
+			err = look(op->src, op->dst, l->n == 1, &op->scan, &op->there, op);
+		if (err == -ENOENT && l->n > 1)
+			err = reachable(l->dir) ? 0 : -errno; /* another program deleted it */
+		l->items[i].files = op->scan.files - files;
+		l->items[i].bytes = op->scan.bytes - bytes;
+	}
+	return err;
+}
+
+/* Whether after err the other entries would fail too. */
+static bool hopeless(const fop *op, int err) {
+	return err == -ECANCELED || err == -ENOSPC || err == -ENODEV || err == -EROFS ||
+	       err == -ENOMEM || !reachable(op->list->dir) || (op->list->n > 1 && !reachable(op->to));
+}
+
+static int work_on(fop *op) {
+	if (op->kind != FOP_DELETE)
+		return copy_or_move(op);
+	struct stat st;
+	char p[FOP_PATH_MAX];
+	/* Another program put something else in its place. */
+	if (op->list->n > 1 && lstat(op->src, &st) == 0 && S_ISDIR(st.st_mode) != op->item->dir)
+		return -ENOENT;
+	strcpy(p, op->src);
+	return remove_at(p, strlen(p), 0, op);
+}
+
+static int run_list(fop *op) {
+	struct fop_list *l = op->list;
+	int first = 0;
+	bool first_removing = false;
+	for (unsigned i = 0; i < l->n; i++) {
+		struct fop_progress was;
+		fop_get(op, &was);
+		op->item = &l->items[i];
+		op->onto = op->each;
+		op->copied_before = was.copied;
+		op->created = op->made = op->renamed = false;
+		op->log_len = 0;
+		int err = atomic_load(&op->cancel) ? -ECANCELED : set_paths(op, i);
+		if (!err)
+			err = work_on(op);
+		pthread_mutex_lock(&op->lock);
+		bool removing = op->p.removing;
+		/* What was left out on purpose is still there. */
+		if (l->n > 1 && err == -ENOTEMPTY && removing && op->p.skipped > was.skipped)
+			err = 0;
+		if (l->n > 1) {
+			/* What failed was removed again, unless it went into a folder that was there. */
+			if (err && !removing && op->onto != FOP_MERGE)
+				op->p.copied = was.copied;
+			op->p.removing = false;
+			op->p.index = was.index + op->item->files;
+			op->p.done = was.done + op->item->bytes;
+		}
+		pthread_mutex_unlock(&op->lock);
+		if (err != -ECANCELED)
+			op->item->err = (int16_t)err;
+		/* What stops the rest is a better reason than an earlier entry's own fault. */
+		bool last = err && hopeless(op, err);
+		pthread_mutex_lock(&op->lock);
+		if (!err)
+			op->p.items_done++;
+		else if (!first || last)
+			snprintf(op->p.failed, sizeof(op->p.failed), "%s", fop_list_name(l, i));
+		pthread_mutex_unlock(&op->lock);
+		if (err && (!first || last)) {
+			first = err;
+			first_removing = removing;
+		}
+		if (last)
+			break;
+	}
+	if (l->n > 1) {
+		pthread_mutex_lock(&op->lock);
+		op->p.removing = first_removing;
+		pthread_mutex_unlock(&op->lock);
+	}
+	return first;
+}
+
 static void *run(void *arg) {
 	fop *op = arg;
-	int err;
 	/* An open folder keeps the card mounted: between two files a PC could take it, with half of
 	   the copy on it. */
-	DIR *hold = op->kind != FOP_SCAN && (on_card(op->src) || on_card(op->dst))
+	DIR *hold = op->kind != FOP_SCAN && (on_card(op->list->dir) || on_card(op->to))
 	                    ? opendir(FW89_DIR_CARD)
 	                    : NULL;
-	if (op->kind == FOP_SCAN) {
-		err = look(op->src, op->dst, &op->scan, &op->there, op);
-	} else if (op->kind == FOP_DELETE) {
-		char p[FOP_PATH_MAX];
-		strcpy(p, op->src);
-		err = remove_at(p, strlen(p), 0, op);
-	} else {
-		err = copy_or_move(op);
-	}
+	int err = op->kind == FOP_SCAN ? scan_list(op) : run_list(op);
 	if (hold)
 		closedir(hold);
 	pthread_mutex_lock(&op->lock);
@@ -874,21 +1149,37 @@ fop *fop_start(int kind, const char *src, const char *dst, const struct fop_scan
 
 fop *fop_start_onto(int kind, const char *src, const char *dst, enum fop_onto onto,
         enum fop_both both, const struct fop_scan *scan, int prio, int *err) {
+	struct fop_list *l = fop_list_of(src, false);
+	fop *op = NULL;
+	*err = strlen(src) >= FOP_PATH_MAX ? -ENAMETOOLONG : -ENOMEM;
+	if (l)
+		op = fop_start_list(kind, l, dst, onto, both, scan, prio, err);
+	fop_list_put(l);
+	return op;
+}
+
+fop *fop_start_list(int kind, struct fop_list *list, const char *dst, enum fop_onto onto,
+        enum fop_both both, const struct fop_scan *scan, int prio, int *err) {
 	fop *op = calloc(1, sizeof(*op));
 	*err = -ENOMEM;
 	if (!op)
 		return NULL;
 	op->kind = kind;
-	op->onto = onto;
+	op->each = onto;
 	op->both = both;
 	if (kind != FOP_SCAN) {
 		op->p.files = scan->files;
 		op->p.total = scan->bytes;
+		if (list->n == 1) {
+			list->items[0].files = scan->files;
+			list->items[0].bytes = scan->bytes;
+		}
+		for (unsigned i = 0; i < list->n; i++)
+			list->items[i].err = FOP_WAITING;
 	}
 	atomic_init(&op->cancel, false);
 	atomic_init(&op->refs, 2);
-	if (snprintf(op->src, sizeof(op->src), "%s", src) >= (int)sizeof(op->src) ||
-	        snprintf(op->dst, sizeof(op->dst), "%s", dst ? dst : "") >= (int)sizeof(op->dst)) {
+	if (snprintf(op->to, sizeof(op->to), "%s", dst ? dst : "") >= (int)sizeof(op->to)) {
 		free(op);
 		*err = -ENAMETOOLONG;
 		return NULL;
@@ -897,6 +1188,7 @@ fop *fop_start_onto(int kind, const char *src, const char *dst, enum fop_onto on
 		free(op);
 		return NULL;
 	}
+	op->list = fop_list_hold(list);
 	pthread_mutex_init(&op->lock, NULL);
 	pthread_cond_init(&op->answered, NULL);
 	pthread_attr_t attr;
@@ -917,6 +1209,7 @@ fop *fop_start_onto(int kind, const char *src, const char *dst, enum fop_onto on
 	if (r != 0) {
 		pthread_cond_destroy(&op->answered);
 		pthread_mutex_destroy(&op->lock);
+		fop_list_put(op->list);
 		free(op->buf);
 		free(op);
 		*err = -r;

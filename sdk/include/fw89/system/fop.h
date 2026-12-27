@@ -11,9 +11,15 @@
  * the source or changed during the copy stay there: the move ends with -ENOTEMPTY.
  *
  * What is at dst already is refused, written into or replaced: enum fop_onto.
+ *
+ * An operation works on a list of entries of one folder (struct fop_list), one after the other; a
+ * single file or folder is a list of one. Each entry is finished, its originals deleted too, before
+ * the next begins. One that fails is noted and the others go on, unless none of them can succeed
+ * either: the drive is full or gone, or the operation was cancelled.
  */
 #pragma once
 
+#include <stdatomic.h>
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
@@ -41,6 +47,8 @@ enum fop_onto {
 	   and only then is the old one deleted. */
 	FOP_REPLACE,
 	FOP_REPLACE_FIRST, /* the old one is deleted first: when there is room only then */
+	/* It is up to enum fop_both when its turn comes; one copied onto itself gets a free name. */
+	FOP_DECIDE,
 };
 
 /* A file whose place in the folder written into is taken. When a folder and a file have the same
@@ -50,6 +58,7 @@ enum fop_both {
 	FOP_OVERWRITE,
 	FOP_SKIP,
 	FOP_KEEP, /* the new one gets a free name */
+	FOP_INTO, /* the folder is written into (fop_progress.asking_folder) */
 };
 
 struct fop_scan {
@@ -70,7 +79,42 @@ struct fop_there {
 	uint64_t old_bytes;  /* of the files in it; of a folder only when a folder comes */
 	uint32_t both;       /* files whose place in it is taken */
 	uint64_t both_bytes; /* of the new ones among them */
+	uint32_t folders;    /* of several entries: folders whose place is taken by a folder */
 };
+
+enum { FOP_WAITING = 1 }; /* fop_item.err: not done yet */
+
+struct fop_item {
+	uint32_t name; /* its place in fop_list.names */
+	uint32_t files; /* in it, from the scan, as bytes */
+	uint64_t bytes;
+	int16_t err; /* FOP_WAITING, 0 or a negative errno */
+	bool dir;
+};
+
+/* Entries of one folder. An operation holds it too: the last fop_list_put frees it. */
+struct fop_list {
+	char dir[FOP_PATH_MAX]; /* ends in "/", or "" for the current folder */
+	unsigned n, cap;
+	struct fop_item *items;
+	char *names;
+	size_t names_len, names_cap;
+	/* Two entries whose names a drive takes for the same: found by a scan with a destination. */
+	bool twice;
+	unsigned twice_at;
+	atomic_int refs;
+};
+
+/* An empty list of dir's entries; NULL without memory. */
+struct fop_list *fop_list_new(const char *dir);
+/* A list of one: path. */
+struct fop_list *fop_list_of(const char *path, bool dir);
+/* 0, -ENOMEM or -ENAMETOOLONG. */
+int fop_list_add(struct fop_list *l, const char *name, bool dir);
+struct fop_list *fop_list_hold(struct fop_list *l);
+void fop_list_put(struct fop_list *l); /* NULL is fine */
+const char *fop_list_name(const struct fop_list *l, unsigned i);
+void fop_list_path(const struct fop_list *l, unsigned i, char out[FOP_PATH_MAX]);
 
 /* Counts what path holds (itself if a file). 0 or a negative errno. */
 int fop_scan(const char *path, struct fop_scan *out);
@@ -104,12 +148,15 @@ struct fop_progress {
 	uint32_t skipped;   /* files left out by FOP_SKIP */
 	bool asking;        /* the thread waits for fop_answer about item */
 	bool asking_kinds;  /* one of the two is a folder: FOP_OVERWRITE isn't offered */
+	bool asking_folder; /* an entry of several, and both are folders: FOP_INTO is offered */
+	uint32_t items_done; /* entries of the list that are done */
+	char failed[256];    /* the first entry that failed (cut at 255 bytes) */
 	bool removing;      /* all is copied; the originals are being deleted */
 	bool old_gone;      /* FOP_REPLACE_FIRST has deleted the old one */
 	bool partial;       /* part of a failed copy couldn't be removed */
 	char old_left[256]; /* the replaced one couldn't be deleted whole and has this name now */
 	bool finished;
-	int err; /* when finished: 0, -ECANCELED or a negative errno */
+	int err; /* when finished: 0, -ECANCELED or a negative errno, of several the first */
 };
 
 typedef struct fop fop;
@@ -123,6 +170,11 @@ fop *fop_start(int kind, const char *src, const char *dst, const struct fop_scan
         int *err);
 /* The same for a dst that may exist. */
 fop *fop_start_onto(int kind, const char *src, const char *dst, enum fop_onto onto,
+        enum fop_both both, const struct fop_scan *scan, int prio, int *err);
+/* The same for a list, which the operation holds: dst is the new path of a list of one, the folder
+   of several. A scan writes the items' files and bytes and says of several entries together what
+   it says of one, except old_bytes. An entry that is gone counts as nothing in it. */
+fop *fop_start_list(int kind, struct fop_list *list, const char *dst, enum fop_onto onto,
         enum fop_both both, const struct fop_scan *scan, int prio, int *err);
 void fop_get(fop *op, struct fop_progress *out);
 /* The answer while p.asking; all: for every further file too. */

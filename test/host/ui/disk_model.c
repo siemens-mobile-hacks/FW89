@@ -6,9 +6,16 @@
  *   tree              Trips on both drives: a, b, c, k in both (k is a folder on the phone), new and
  *                     sub/d on the card only, kept on the phone only; Big, 20 KiB on the card and 40
  *                     on the phone; note.txt on both
+ *   many              Many on both drives: on the card the folder Sub (s1.txt, s2.txt) and a.txt to
+ *                     f.txt, d.txt write-protected; on the phone Sub/s1.txt, a.txt and b.txt
+ *   lose PATH         another program deletes the file; put PATH TEXT: or writes it
+ *   grow PATH KIB     the file's size
  *   space DRIVE KIB   what is free on phone or card; "-" as much as needed
  *   fail WHAT N       the Nth write (or unlink, rename) from now fails, writes with "no room"; 0: none
  *   has PATH TEXT     the file holds TEXT; none PATH: nothing is there (_ is a space in all)
+ *   bt on|off         a radio with one paired phone that takes files; bt hold N: its Nth transfer
+ *                     stays at 0 % (0: goes on); bt decline N: is refused
+ *   sent N            for "until": N files went over
  *   settled           for "until": no copy runs, or it asks something
  */
 #include <dirent.h>
@@ -22,6 +29,7 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
+#include <fw89/bluetooth.h>
 #include <fw89/fw89.h>
 #include <ui/core.h>
 
@@ -207,6 +215,68 @@ bool __wrap_fw89_fs_space(const char *dir, uint64_t *avail, uint64_t *total, uin
 	return true;
 }
 
+/* --- A radio that sends files --------------------------------------------------------------- */
+
+static struct {
+	bool on, asked;
+	int hold, decline, started, sent, busy;
+} bt;
+
+bool __wrap_fw89_bluetooth_supported(void) {
+	return bt.on;
+}
+
+void __wrap_fw89_bluetooth_status(struct fw89_bluetooth_status *out) {
+	*out = (struct fw89_bluetooth_status){.state = bt.on ? FW89_BT_READY : FW89_BT_OFF};
+}
+
+void __wrap_fw89_bluetooth_details(struct fw89_bluetooth_details *out) {
+	*out = (struct fw89_bluetooth_details){0};
+}
+
+unsigned __wrap_fw89_bluetooth_bonds(char *out, unsigned size) {
+	(void)size;
+	strcpy(out, "02:00:00:00:00:02");
+	return 1;
+}
+
+int __wrap_fw89_bluetooth_preferences(const char *address, int change, unsigned *last,
+        unsigned *used, unsigned *reported, char *name, unsigned size) {
+	(void)address, (void)change, (void)last, (void)used;
+	*reported = FW89_BT_HAS_PUSH;
+	snprintf(name, size, "Anna's phone");
+	return 0;
+}
+
+int __wrap_fw89_bluetooth_start(
+        const char *address, unsigned mode, const char *path, unsigned session) {
+	struct stat st;
+	(void)address, (void)session;
+	/* The connection of the file before is still closing. */
+	if (bt.started && bt.busy++ < 2)
+		return -EBUSY;
+	if (mode != FW89_BT_PUSH || stat(path, &st))
+		abort();
+	bt.busy = 0;
+	bt.asked = false;
+	return ++bt.started;
+}
+
+int __wrap_fw89_bluetooth_transfer(unsigned id, bool cancel) {
+	if ((int)id != bt.started || cancel)
+		return -ECANCELED;
+	if (bt.decline == (int)id)
+		return -EPERM;
+	if (bt.hold == (int)id)
+		return 0;
+	if (!bt.asked) {
+		bt.asked = true;
+		return 50;
+	}
+	bt.sent++;
+	return 100;
+}
+
 /* --- The commands --------------------------------------------------------------------------- */
 
 static void put(const char *path, const char *text) {
@@ -248,6 +318,23 @@ static void tree(void) {
 	room[0] = room[1] = 0;
 }
 
+static void many(void) {
+	static const char *const dirs[] = {"/card/Many", "/card/Many/Sub", "/data/Many", "/data/Many/Sub"};
+	static const char *const files[][2] = {{"/card/Many/Sub/s1.txt", "new s1"},
+	        {"/card/Many/Sub/s2.txt", "new s2"}, {"/card/Many/a.txt", "new a"},
+	        {"/card/Many/b.txt", "new b"}, {"/card/Many/c.txt", "new c"},
+	        {"/card/Many/d.txt", "new d"}, {"/card/Many/e.txt", "new e"},
+	        {"/card/Many/f.txt", "new f"}, {"/data/Many/Sub/s1.txt", "old s1"},
+	        {"/data/Many/a.txt", "old a"}, {"/data/Many/b.txt", "old b"}};
+	char p[1024];
+	tree();
+	for (unsigned i = 0; i < sizeof(dirs) / sizeof(dirs[0]); i++)
+		__real_mkdir(real(p, dirs[i]), 0755);
+	for (unsigned i = 0; i < sizeof(files) / sizeof(files[0]); i++)
+		put(files[i][0], files[i][1]);
+	chmod(real(p, "/card/Many/d.txt"), 0444);
+}
+
 static int has(const char *path, const char *want) {
 	char buf[64] = "", p[1024];
 	FILE *f = __real_fopen(real(p, path), "rb");
@@ -271,6 +358,36 @@ static int command(fw89_app *app, int argc, char *argv[]) {
 				*c = ' ';
 	if (!strcmp(argv[0], "tree")) {
 		tree();
+		return 0;
+	}
+	if (!strcmp(argv[0], "many")) {
+		many();
+		return 0;
+	}
+	if (argc == 2 && !strcmp(argv[0], "lose"))
+		return __real_unlink(real(p, argv[1]));
+	if (argc >= 2 && !strcmp(argv[0], "bt")) {
+		int n = argc > 2 ? atoi(argv[2]) : 0;
+		if (!strcmp(argv[1], "hold")) {
+			bt.hold = n;
+			return 0;
+		}
+		memset(&bt, 0, sizeof(bt));
+		bt.on = strcmp(argv[1], "off");
+		bt.decline = n;
+		return 0;
+	}
+	if (argc == 2 && !strcmp(argv[0], "sent"))
+		return bt.sent < atoi(argv[1]);
+	if (argc == 3 && !strcmp(argv[0], "grow")) {
+		FILE *f = __real_fopen(real(p, argv[1]), "ab");
+		int r = f ? ftruncate(fileno(f), (off_t)atoi(argv[2]) << 10) : -1;
+		if (f)
+			fclose(f);
+		return r;
+	}
+	if (argc == 3 && !strcmp(argv[0], "put")) {
+		put(argv[1], argv[2]);
 		return 0;
 	}
 	if (!strcmp(argv[0], "settled")) {

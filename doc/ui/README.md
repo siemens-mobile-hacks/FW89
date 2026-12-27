@@ -644,8 +644,8 @@ opens the file on the UI thread: about 280 ms for 300 files.
 | Id | Screen | Keys |
 |---|---|---|
 | `files` | Drives: Phone and Memory card with free space and a usage bar; "Not inserted" when the card is out. While the phone's own FFS is mounted (installed over the stock layout, or a RAM boot) also Cache (`/cache`) and Config (`/config`, gear icon), the same way; a volume mounted read-only says "Read-only" in place of its free space and offers no Move, Delete, Rename, Create ZIP or New folder. Apps (`/app`, read-only) shows how much of the apps area is used, with the same bar ("Read-only" without an area, as in a RAM boot, and while an install runs), and holds the installed packages: `bin` the programs and `lib` the libraries, each as its `.elf` (centre runs a program; Uninstall in their options), `packages` every package as the `.pkg89` it installs from (package icon; centre shows its Info), which Copy takes to the phone or the card as a file that installs again (on this phone or another), and `share` the packages' files. Centre on an `.upd89` file asks whether to install that firmware update, with its name, version, size and description ([updates.md](../updates.md)). The copy-to picker keeps to Phone and Memory card | Centre opens |
-| `folder` | Folders first (accent folder icon, item count), then files (type icon: Play for videos; size), sorted by name with numbers in order. Shows Latin, Cyrillic and CJK names | Centre: open folder; play audio (the folder becomes the queue, Now playing opens in Music and Back returns here; a file the library hasn't indexed plays alone, its folder following it); run a `.jar` in Java (Back returns here); play a video in Video, by its extension or its first bytes (Back returns here); show a picture in Pictures, by its extension or its first bytes (Back returns here); open PDFs in [PDF Viewer](#documents) and archives in [Archive Manager](#documents); other files open in the [Viewer](#viewer), as text or as hex rows (Back returns here). Left softkey: options. Back: up one level |
-| `file-options` | Play/Open, Open as text and Open as hex (files only, known types too: the [Viewer](#viewer)), Copy, Move, Delete, Rename, Create ZIP, Info, New folder (only New folder in an empty folder) | as options sheets |
+| `folder` | Folders first (accent folder icon, item count), then files (type icon: Play for videos; size), sorted by name with numbers in order. Shows Latin, Cyrillic and CJK names | Centre: open folder; play audio (the folder becomes the queue, Now playing opens in Music and Back returns here; a file the library hasn't indexed plays alone, its folder following it); run a `.jar` in Java (Back returns here); play a video in Video, by its extension or its first bytes (Back returns here); show a picture in Pictures, by its extension or its first bytes (Back returns here); open PDFs in [PDF Viewer](#documents) and archives in [Archive Manager](#documents); other files open in the [Viewer](#viewer), as text or as hex rows (Back returns here). Left softkey: options. `#`: marks the entry ([below](#selecting-several-entries)). Back: up one level |
+| `file-options` | Play/Open, Open as text and Open as hex (files only, known types too: the [Viewer](#viewer)), Copy, Move, Delete, Rename, Create ZIP, Info, New folder (only New folder in an empty folder), Send via Bluetooth (files), Select and Select all ([below](#selecting-several-entries)) | as options sheets |
 | `copy-to` | Destination picker: path line, "Up one level", sub-folders only; at the top level the two drives | Centre/Right: open folder. Left: up. Left softkey: Copy here / Move here, which asks when the name is taken there ([below](#copying-onto-something-that-is-there)). Right softkey: Cancel |
 | `progress` | Progress dialog: file being copied, bar, "2 of 3", percent, bytes done/total | Right softkey: Cancel. Ends with a toast ("3 files copied", and "1 file skipped"), or a dialog when anything of it wasn't done. While a copy, move, deletion or extraction uses the card, a PC gets the card read-only. A move to the other drive deletes only what it copied: files that came to the folder or changed during the copy stay in it, and a dialog says so |
 | `delete` | Delete confirmation: name, size (and file count for folders), "This can't be undone."; before it, that the file is write-protected or the folder holds such files | Left softkey: Delete. Right softkey: Cancel |
@@ -656,6 +656,43 @@ opens the file on the UI thread: about 280 ms for 300 files.
 | `toast` | Toast above the softkey bar; errors are dialogs ([Conventions](#conventions)) | – |
 
 <a id="predictive-text-t9"></a>
+
+#### Selecting several entries
+
+*Select* in the options marks the entry in focus, *Select all* every entry of the folder, and `#` marks
+or unmarks the one in focus and goes to the next (`apps/files/select.c`). While entries are being
+marked, Centre marks and unmarks, folders too; a check mark takes the place of a marked entry's icon,
+and the title says how many there are, with their size when it is known: no folder among them, and
+the sizes of rows not shown yet read within 60 ms. *Done* (right softkey) ends it and stays in the folder.
+
+| Options for the marked entries | Offered |
+|---|---|
+| Copy, Info | always |
+| Move, Delete, Create ZIP | on a drive that can be written |
+| Send via Bluetooth | without a folder among them |
+| Select all, Select none | |
+
+- One entry or a thousand is one operation (`fop_start_list`): one progress with the totals of all,
+  one *Cancel*, one result. Entries are finished one after the other; a move deletes an entry's
+  original before the next begins.
+- Space, names the destination doesn't take, a folder going into itself and two entries that get
+  the same name there are found out before anything is written.
+- When a name is taken there, the sheet of a [single copy](#copying-onto-something-that-is-there) asks
+  while the operation runs, with *Skip* added; for a folder it is *Write into*, *Replace*, *Skip* and
+  *Keep both*. An answer for all holds for every further entry and for the files inside the folders;
+  folders and files are answered for separately.
+- An entry that fails doesn't stop the others, unless they would fail too: the drive is full or
+  gone. A dialog then says how many of how many are done and what went wrong with the first of the others.
+  What isn't done stays marked; what is done isn't, and without a mark left the selection ends.
+- *Delete* asks once, with the number of entries, their files and size, and whether some are
+  write-protected. It deletes the entries it asked about, whatever the folder lists by then.
+- *Create ZIP* names the archive after the folder. Over Bluetooth the files go one after the
+  other to one recipient ([bluetooth.md](../bluetooth.md)); the first that isn't taken ends it.
+- Marks stay when the folder is read again (a PC or another program changed it); entries that are gone
+  lose theirs. Without the card they are lost.
+
+Goldens `files-select-*` (`test/ui/files-select.walk`, host, on the two drives of `disk_model.c`);
+`apps.test_fop` has the operations on lists, with every file system call failing in turn.
 
 #### Copying onto something that is there
 
@@ -881,7 +918,8 @@ and *Open as hex* remain available.
   archives (the phone says that they have a password), split volumes, links, special files and
   unsafe paths are unsupported.
 - **Create ZIP** in Files opens Archive Manager to compress a file or a folder tree to a
-  sibling with `.zip` appended, then shows the new archive. Existing files are never replaced. The limits are 2048
+  sibling with `.zip` appended, or several marked entries to one archive beside them, then shows the
+  new archive. Existing files are never replaced. The limits are 2048
   entries, 128 MiB of uncompressed data per operation, 511 bytes per path and 16 levels
   of recursion when creating. Extraction shows a progress dialog. Cancelled, it removes
   the new folder with what it wrote; after an error the completed files remain, and the
