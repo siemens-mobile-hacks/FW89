@@ -15,15 +15,15 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 're'))
 import stock_volumes  # noqa: E402
 
 if __package__:
+    from . import contract
     from .layout_plan import BODY_LIMIT, CHANGED_RANGES, PARTS, plan
-    from .package import START, entry_ok
 else:
+    import contract
     from layout_plan import BODY_LIMIT, CHANGED_RANGES, PARTS, plan
-    from package import START, entry_ok
 
 # Flash offsets in doc/hw/sgold-flash.md. The middle gap belongs to stock.
-BOOT_END = 0xA0000
-BODY = 0x840000
+START, BODY = contract.START, contract.BODY
+BOOT_END = START + contract.SECTOR
 LIMIT = BODY_LIMIT
 
 
@@ -56,18 +56,17 @@ def validate(board: str, base: bytes, image: bytes) -> None:
 
 
 def validate_image(image: bytes) -> None:
+    """The one Start piece, a gap of erased bytes, and a whole body it jumps into."""
     if not BODY - START < len(image) <= LIMIT - START:
         raise ValueError('missing body or image exceeds the S66 firmware slot')
-    if (not entry_ok(image)
-            or image[0x38:0x45] != struct.pack('<I', 0xA0080000) + b'CJKTFW89\x02'
-            or struct.unpack_from('<H8sII', image, 0x52) != (333, b's66full\0', len(image), 0xFFFFFFFF)):
-        raise ValueError('unexpected S66 full image header')
+    contract.check_start(image[:BOOT_END - START])
     if image.count(b'\xff', BOOT_END - START, BODY - START) != BODY - BOOT_END:
         raise ValueError('payload overlaps preserved stock storage')
-    digest = hashlib.sha256(image[:0x64] + bytes(32))
-    digest.update(memoryview(image)[0x84:])
-    if digest.digest() != image[0x64:0x84]:
-        raise ValueError('S66 image SHA-256 mismatch')
+    body = image[BODY - START:]
+    contract.check_body(body)
+    if (body[0x44] != 2 or struct.unpack_from('<H8s', body, 0x52) != (333, b's66full\0')
+            or struct.unpack_from('<I', body, 0x60)[0] != 0xFFFFFFFF):
+        raise ValueError('unexpected S66 full image header')
 
 
 def write_new(path: Path, data: bytes) -> None:

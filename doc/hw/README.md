@@ -127,7 +127,7 @@ Step-by-step, where order matters.
 |---|---|
 | [obex-stock.md](obex-stock.md) | the parameters of the stock's OBEX server, with its checksum |
 | [usart.md](usart.md), [usart-speed.md](usart-speed.md) | the serial port; speed changes with `AT+IPR` |
-| [accessory.md](accessory.md) | telling accessories apart on the connector |
+| [accessory.md](accessory.md), [sgold-accessory.md](sgold-accessory.md) | telling accessories apart on the connector |
 | [usb.md](usb.md) | the USB controller and connector sequence |
 | [bluetooth.md](bluetooth.md), [bluetooth-stock.md](bluetooth-stock.md) | the controller's UART and sleep; the stock's set-up on every phone |
 | [bluetooth-a2dp-patch.md](bluetooth-a2dp-patch.md) | how a patch for the stock plays to a headset, and what FW89 can learn from it |

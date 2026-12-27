@@ -19,7 +19,7 @@ from sgold_shell import default_apps, Console, EMU, FAULT, ROOT, WINDOW_S, monit
 import stock_light  # noqa: E402  (on the path through sgold_shell)
 
 sys.path.insert(0, str(ROOT))
-from tools.sgold import audio  # noqa: E402
+from tools.sgold import audio, contract  # noqa: E402
 from tools.sgold.flasher import prepare  # noqa: E402
 from tools.sgold.layout_plan import MAX_RANGES, PARTS, SECTOR, blocks  # noqa: E402
 from tools.fw89 import build_mksieffs  # noqa: E402
@@ -422,9 +422,8 @@ def reject_bad_stream(name, base, image, tmp):
     start = edited.index(audio.MARKER) + len(audio.MARKER)
     _, lo, hi, _ = audio.PARTS[0]
     edited[start + hi - lo + 7] ^= 1
-    edited[0x64:0x84] = bytes(32)
-    edited[0x64:0x84] = hashlib.sha256(edited).digest()
-    image = bytes(edited)
+    body = contract.BODY - contract.START
+    image = bytes(edited[:body]) + contract.seal(edited[body:-contract.TAIL])
     flash = tmp / 'unsupported.bin'
     package('s66', base, image, flash)
     con = Console(name)
