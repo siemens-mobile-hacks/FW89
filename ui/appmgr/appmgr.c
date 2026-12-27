@@ -1978,7 +1978,7 @@ static void sw_key(const struct fw89_key *k) {
 	if (press && d >= 1) {
 		if ((unsigned)d <= n) {
 			sw_focus = (unsigned)d - 1;
-			sw_redraw();
+			sw_choose();
 		}
 		return;
 	}

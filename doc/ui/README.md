@@ -213,7 +213,7 @@ The idle screen and the main menu are not apps.
   so pressing the switcher key twice swaps between two. On the idle screen that is the most recent
   app.
 - **Switcher keys:**
-  - Left/Right (or Up/Down): choose. 1–9: to the one with that digit.
+  - Left/Right (or Up/Down): choose. 1–9: switch to the one with that digit at once.
   - Centre, or the switcher key again: switch (to the idle screen on its card).
   - Left softkey *Idle*, or END: to the idle screen; the apps keep running.
   - `#`: close the app in focus; closing Music stops playback, and the queue is kept. The idle
