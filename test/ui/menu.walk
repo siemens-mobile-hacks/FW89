@@ -142,6 +142,13 @@ type 383
 shot java-search
 key center
 expect menu
+until model icon
+key soft_right
+key center
+expect menu
+shot java-icon               # the program's own, not Java's
+key right
+shot java-icon-left          # clear where it is transparent
 ui model restart
 key end
 key center

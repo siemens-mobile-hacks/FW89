@@ -2,8 +2,9 @@
 /*
  * The Java programs on the phone and the card, for FW89's own apps (doc/java.md, "The programs on
  * the phone"): Apps lists, describes and uninstalls them, Java runs them. jar_* and jars_walk()
- * (sdk/src/jar.c) are built into the image and into the j2me package; the list (sdk/src/jars.c) and
- * the java_* calls (sdk/src/java.c) are the image's, which no package can use.
+ * (sdk/src/jar.c) are built into the image and into the j2me package; the list (sdk/src/jars.c), the
+ * icons (sdk/src/jar_icon.c) and the java_* calls (sdk/src/java.c) are the image's, which no package
+ * can use.
  */
 #pragma once
 
@@ -43,6 +44,21 @@ typedef int (*jar_found)(void *ctx, const char *path, bool folder);
 int jars_walk(const char *root, bool whole, jar_found found, void *ctx);
 /* The bytes of s that are whole UTF-8 characters and fit max; -1 when it isn't UTF-8. */
 int jar_utf8(const char *s, size_t max);
+
+/* A suite's own icon: named by the .jad or the manifest, read from the jar and decoded into at most
+   box x box; a small one is grown by whole pixels. *px is the caller's to free. jar_icon() draws it
+   over bg, 0xRRGGBB; jar_icon_alpha() has w x h bytes of alpha after the pixels. 0 or a negative
+   errno. They take up to half a second: for a thread. */
+int jar_icon(const char *path, const char *jad, unsigned box, uint32_t bg, uint16_t **px,
+        uint16_t *w, uint16_t *h);
+int jar_icon_alpha(const char *path, const char *jad, unsigned box, uint16_t **px, uint16_t *w,
+        uint16_t *h);
+
+struct jar_info {
+	char name[96], vendor[96], version[24]; /* "" for none */
+};
+/* What the .jad says of a suite, else its manifest. Any thread. */
+void jar_info(const char *path, const char *jad, struct jar_info *out);
 
 /*
  * The list of them. It is in a file for the phone and one for the card (FW89_VAR_CACHE), so it is

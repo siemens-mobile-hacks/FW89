@@ -594,6 +594,7 @@ foreach(board el71 s75)
 	set(menu_dir "${CMAKE_CURRENT_BINARY_DIR}/menu-${board}")
 	target_compile_definitions(${uname} PRIVATE _POSIX_C_SOURCE=200809L _DEFAULT_SOURCE
 		FW89_UI_BLUETOOTH MENU_MODEL_DIR="${menu_dir}" SCHEMES_DIR="${menu_dir}/themes"
+		MENU_MODEL_JAR="${FW89_ROOT}/test/java/icon-jad.jar"
 		ICONS_DIR="${menu_dir}/icons" ICONS_ROM_DIR="${icon_rom}")
 	target_compile_options(${uname} PRIVATE -g -O1 ${UI_WARNINGS} ${UI_SANITIZE})
 	target_link_options(${uname} PRIVATE ${UI_SANITIZE}

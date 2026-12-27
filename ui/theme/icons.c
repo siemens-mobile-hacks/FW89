@@ -16,6 +16,7 @@
 #include <unistd.h>
 
 #include <fw89/system/store.h>
+#include <fw89/system/target.h>
 #include <safefile/safefile.h>
 
 #define UI_ICON_NAMES
@@ -40,10 +41,11 @@
 #define COPY_STEP   8192u
 #define APP_KEY_LEN 96
 #define PACK_PX_MIN 12 /* the packs' smallest pictures */
+#define JAVA_APP    "j2me"
 
-struct image {
-	struct image *next;
-	const struct ui_pack *pack; /* NULL once the pack isn't in use */
+struct ui_image {
+	struct ui_image *next;
+	const struct ui_pack *pack; /* NULL once the pack isn't in use, or never from one */
 	const struct ui_pack_item *item;
 	unsigned refs;
 	uint32_t used; /* order of the last use */
@@ -63,7 +65,7 @@ static struct {
 	struct chain c;
 } G[FW89_ICON_GROUPS];
 
-static struct image *images;
+static struct ui_image *images;
 static size_t idle_bytes;
 static uint32_t use_count;
 static bool missed; /* a picture of the packs in use couldn't be read */
@@ -221,16 +223,16 @@ int fw89_icon_pack_file_info(const char *path, struct fw89_icon_pack_info *info)
 
 /* --- Pictures ------------------------------------------------------------------------------- */
 
-static size_t image_bytes(const struct image *im) {
+static size_t image_bytes(const struct ui_image *im) {
 	return sizeof(*im) + im->dsc.data_size;
 }
 
 /* Frees what nothing shows: all of dropped packs, and the longest unused over the limit. */
 static void trim(void) {
 	for (;;) {
-		struct image **drop = NULL;
-		for (struct image **at = &images; *at; at = &(*at)->next) {
-			struct image *im = *at;
+		struct ui_image **drop = NULL;
+		for (struct ui_image **at = &images; *at; at = &(*at)->next) {
+			struct ui_image *im = *at;
 			if (im->refs || (im->pack && idle_bytes <= CACHE_MAX))
 				continue;
 			if (!im->pack || !drop || im->used < (*drop)->used)
@@ -240,31 +242,51 @@ static void trim(void) {
 		}
 		if (!drop)
 			return;
-		struct image *im = *drop;
+		struct ui_image *im = *drop;
 		*drop = im->next;
 		idle_bytes -= image_bytes(im);
 		free(im);
 	}
 }
 
-static void release(struct image *im) {
+void ui_image_release(struct ui_image *im) {
 	if (!im || --im->refs)
 		return;
 	idle_bytes += image_bytes(im);
 	trim();
 }
 
-static struct image *hold(const struct ui_pack *p, const struct ui_pack_item *it) {
-	struct image *im;
+void ui_image_hold(struct ui_image *im) {
+	if (!im->refs++)
+		idle_bytes -= image_bytes(im);
+}
+
+static struct ui_image *new_image(size_t bytes, unsigned w, unsigned h, bool mono) {
+	struct ui_image *im = calloc(1, sizeof(*im) + bytes);
+	if (!im)
+		return NULL;
+	im->refs = 1;
+	im->used = ++use_count;
+	im->mono = mono;
+	im->dsc.header.magic = LV_IMAGE_HEADER_MAGIC;
+	im->dsc.header.cf = mono ? LV_COLOR_FORMAT_A8 : LV_COLOR_FORMAT_RGB565A8;
+	im->dsc.header.w = w;
+	im->dsc.header.h = h;
+	im->dsc.header.stride = w * (mono ? 1u : 2u);
+	im->dsc.data_size = (uint32_t)bytes;
+	im->dsc.data = im->px;
+	return im;
+}
+
+static struct ui_image *hold(const struct ui_pack *p, const struct ui_pack_item *it) {
+	struct ui_image *im;
 	for (im = images; im; im = im->next)
 		if (im->pack == p && im->item == it) {
-			if (!im->refs++)
-				idle_bytes -= image_bytes(im);
+			ui_image_hold(im);
 			im->used = ++use_count;
 			return im;
 		}
-	size_t bytes = ui_pack_bytes(p, it);
-	im = calloc(1, sizeof(*im) + bytes);
+	im = new_image(ui_pack_bytes(p, it), it->size, it->size, p->mono);
 	if (!im || ui_pack_pixels(p, it, im->px)) {
 		missed = true;
 		free(im);
@@ -272,15 +294,17 @@ static struct image *hold(const struct ui_pack *p, const struct ui_pack_item *it
 	}
 	im->pack = p;
 	im->item = it;
-	im->refs = 1;
-	im->used = ++use_count;
-	im->mono = p->mono;
-	im->dsc.header.magic = LV_IMAGE_HEADER_MAGIC;
-	im->dsc.header.cf = p->mono ? LV_COLOR_FORMAT_A8 : LV_COLOR_FORMAT_RGB565A8;
-	im->dsc.header.w = im->dsc.header.h = it->size;
-	im->dsc.header.stride = it->size * (p->mono ? 1u : 2u);
-	im->dsc.data_size = (uint32_t)bytes;
-	im->dsc.data = im->px;
+	im->next = images;
+	images = im;
+	return im;
+}
+
+struct ui_image *ui_image_new(const uint16_t *px, unsigned w, unsigned h) {
+	size_t bytes = (size_t)w * h * 3;
+	struct ui_image *im = new_image(bytes, w, h, false);
+	if (!im)
+		return NULL;
+	memcpy(im->px, px, bytes);
 	im->next = images;
 	images = im;
 	return im;
@@ -291,7 +315,7 @@ static struct image *hold(const struct ui_pack *p, const struct ui_pack_item *it
 static void unload(struct chain *c) {
 	for (unsigned i = 0; i < c->n; i++) {
 		struct ui_pack *p = c->packs[i];
-		for (struct image *im = images; im; im = im->next)
+		for (struct ui_image *im = images; im; im = im->next)
 			if (im->pack == p) {
 				im->pack = NULL;
 				im->item = NULL;
@@ -587,19 +611,19 @@ void fw89_icon_install_close(struct fw89_icon_install *in) {
 
 /* What an icon's object shows from the packs, over the glyph's empty label. */
 struct art {
-	struct image *im; /* NULL: the glyph */
+	struct ui_image *im; /* NULL: the glyph */
 	bool status;
 	uint8_t max; /* pixels */
 	/* The animation: */
 	const struct ui_pack *pack;
 	const struct ui_pack_item *frames; /* the first */
-	struct image *shown;               /* the frame in place of im while it plays */
+	struct ui_image *shown;               /* the frame in place of im while it plays */
 };
 
 static void draw_art(lv_event_t *e) {
 	const struct art *a = lv_event_get_user_data(e);
 	lv_obj_t *obj = lv_event_get_current_target_obj(e);
-	const struct image *im = a->shown ? a->shown : a->im;
+	const struct ui_image *im = a->shown ? a->shown : a->im;
 	if (!im)
 		return;
 	lv_draw_image_dsc_t d;
@@ -610,11 +634,11 @@ static void draw_art(lv_event_t *e) {
 	d.recolor_opa = im->mono ? LV_OPA_COVER : LV_OPA_TRANSP;
 	lv_area_t at;
 	lv_obj_get_coords(obj, &at);
-	int32_t size = im->dsc.header.w;
-	at.x1 += (lv_area_get_width(&at) - size) / 2;
-	at.y1 += (lv_area_get_height(&at) - size) / 2;
-	at.x2 = at.x1 + size - 1;
-	at.y2 = at.y1 + size - 1;
+	int32_t w = im->dsc.header.w, h = im->dsc.header.h;
+	at.x1 += (lv_area_get_width(&at) - w) / 2;
+	at.y1 += (lv_area_get_height(&at) - h) / 2;
+	at.x2 = at.x1 + w - 1;
+	at.y2 = at.y1 + h - 1;
 	lv_draw_image(lv_event_get_layer(e), &d, &at);
 }
 
@@ -623,8 +647,8 @@ static void show_frame(void *var, int32_t frame);
 static void free_art(lv_event_t *e) {
 	struct art *a = lv_event_get_user_data(e);
 	lv_anim_delete(lv_event_get_current_target_obj(e), show_frame);
-	release(a->shown);
-	release(a->im);
+	ui_image_release(a->shown);
+	ui_image_release(a->im);
 	lv_free(a);
 }
 
@@ -649,7 +673,7 @@ static struct art *art_of(lv_obj_t *obj) {
 
 /* The picture of a key, or of its second name if it isn't "", in the first pack of the chain that
    has one. */
-static struct image *find_in(
+static struct ui_image *find_in(
         const struct chain *c, const char *key, const char *second, unsigned max) {
 	for (unsigned i = 0; i < c->n; i++) {
 		const struct ui_pack *p = c->packs[i];
@@ -662,7 +686,7 @@ static struct image *find_in(
 	return NULL;
 }
 
-static struct image *find(
+static struct ui_image *find(
         enum fw89_icon_group group, const char *key, const char *second, unsigned max) {
 	return find_in(&G[group].c, key, second, max);
 }
@@ -686,7 +710,7 @@ bool ui_icon_art_set(lv_obj_t *label, unsigned icon) {
 	struct art *a = art_of(label);
 	if (!a)
 		return false;
-	struct image *old = a->im;
+	struct ui_image *old = a->im;
 	a->im = NULL;
 	icon &= ~(unsigned)FW89_ICON_FILL;
 	if (icon < sizeof(icon_names) / sizeof(icon_names[0])) {
@@ -704,7 +728,7 @@ bool ui_icon_art_set(lv_obj_t *label, unsigned icon) {
 		lv_obj_set_size(label, a->im->dsc.header.w, a->im->dsc.header.w);
 	if (a->im != old)
 		lv_obj_invalidate(label);
-	release(old);
+	ui_image_release(old);
 	return a->im != NULL;
 }
 
@@ -740,7 +764,7 @@ static void app_keys(const char *id, char key[APP_KEY_LEN], char second[APP_KEY_
 }
 
 /* Takes over the caller's hold of the picture. */
-static lv_obj_t *picture(lv_obj_t *parent, struct image *im, unsigned max, enum ui_color c) {
+static lv_obj_t *picture(lv_obj_t *parent, struct ui_image *im, unsigned max, enum ui_color c) {
 	lv_obj_t *obj = ui_box(parent);
 	lv_obj_set_size(obj, (int32_t)max, (int32_t)max);
 	lv_obj_set_style_text_color(obj, ui_color(c), 0);
@@ -748,21 +772,28 @@ static lv_obj_t *picture(lv_obj_t *parent, struct image *im, unsigned max, enum 
 	if (a)
 		a->im = im;
 	else
-		release(im);
+		ui_image_release(im);
 	return obj;
 }
 
 lv_obj_t *ui_app_icon(lv_obj_t *parent, const char *app, unsigned max, enum ui_color c) {
 	char key[APP_KEY_LEN], second[APP_KEY_LEN];
+	const char *jar = app ? fw89_target_is(app, FW89_TARGET_JAVA) : NULL;
+	if (jar) {
+		struct ui_image *own = ui_java_icon(jar, max);
+		if (own)
+			return picture(parent, own, max, c);
+		app = JAVA_APP;
+	}
 	if (!app || !G[FW89_ICONS_APPS].c.n)
 		return NULL;
 	app_keys(app, key, second);
-	struct image *im = find(FW89_ICONS_APPS, key, second, max);
+	struct ui_image *im = find(FW89_ICONS_APPS, key, second, max);
 	return im ? picture(parent, im, max, c) : NULL;
 }
 
 static void show_still(lv_obj_t *obj, struct art *a) {
-	release(a->shown);
+	ui_image_release(a->shown);
 	a->shown = NULL;
 	lv_obj_invalidate(obj);
 }
@@ -772,14 +803,14 @@ static void show_still(lv_obj_t *obj, struct art *a) {
 static bool next_frame(struct art *a, unsigned frame) {
 	const struct ui_pack_item *it = a->frames + frame - 1;
 	uint32_t start = lv_tick_get();
-	struct image *im = hold(a->pack, it);
+	struct ui_image *im = hold(a->pack, it);
 	if (im && lv_tick_elaps(start) * it->fps > 1000) {
-		release(im);
+		ui_image_release(im);
 		im = NULL;
 	}
 	if (!im)
 		return false;
-	release(a->shown);
+	ui_image_release(a->shown);
 	a->shown = im;
 	return true;
 }
@@ -805,6 +836,11 @@ void ui_app_icon_play(lv_obj_t *obj, const char *app) {
 	char key[APP_KEY_LEN], second[APP_KEY_LEN];
 	if (!a || !a->im || ui_test.noanim || a->shown)
 		return;
+	if (fw89_target_is(app, FW89_TARGET_JAVA)) {
+		if (!a->im->pack)
+			return; /* its own icon */
+		app = JAVA_APP;
+	}
 	app_keys(app, key, second);
 	for (unsigned i = 0; i < G[FW89_ICONS_APPS].c.n; i++) {
 		const struct ui_pack *p = G[FW89_ICONS_APPS].c.packs[i];
@@ -851,7 +887,7 @@ void ui_app_icon_stop(lv_obj_t *obj) {
 struct shown {
 	char id[FW89_ICON_PACK_ID_MAX];
 	unsigned serial; /* list_serial */
-	struct image *im[PREVIEW_MAX]; /* NULL: FW89's own */
+	struct ui_image *im[PREVIEW_MAX]; /* NULL: FW89's own */
 };
 
 /* The next pack's pictures are read one by one between the keys, and replace the last pack's
@@ -902,7 +938,7 @@ static unsigned preview_count(enum fw89_icon_group group) {
 	return LV_MIN(n, PREVIEW_MAX);
 }
 
-static struct image *preview_picture(const struct ui_icon_preview *p, unsigned i) {
+static struct ui_image *preview_picture(const struct ui_icon_preview *p, unsigned i) {
 	unsigned max = (unsigned)preview_px(p->group);
 	char key[APP_KEY_LEN], second[APP_KEY_LEN];
 	if (p->group == FW89_ICONS_APPS) {
@@ -912,7 +948,7 @@ static struct image *preview_picture(const struct ui_icon_preview *p, unsigned i
 	const char *name = icon_names[preview_icons[p->group][i]];
 	bool status = p->group == FW89_ICONS_STATUS;
 	snprintf(key, sizeof(key), "%s.%s", status ? "status" : "system", name);
-	struct image *im = find_in(&p->c, key, "", max);
+	struct ui_image *im = find_in(&p->c, key, "", max);
 	if (!im && status) {
 		snprintf(key, sizeof(key), "system.%s", name);
 		im = find(FW89_ICONS_SYSTEM, key, "", max);
@@ -922,7 +958,7 @@ static struct image *preview_picture(const struct ui_icon_preview *p, unsigned i
 
 static void preview_drop(struct shown *w) {
 	for (unsigned i = 0; i < PREVIEW_MAX; i++) {
-		release(w->im[i]);
+		ui_image_release(w->im[i]);
 		w->im[i] = NULL;
 	}
 }
@@ -942,13 +978,13 @@ static void preview_draw(struct ui_icon_preview *p) {
 		return;
 	lv_obj_clean(p->strip);
 	for (unsigned i = 0; p->ready && i < preview_count(p->group); i++) {
-		struct image *im = p->now.im[i];
+		struct ui_image *im = p->now.im[i];
 		unsigned px = (unsigned)preview_px(p->group);
 		enum ui_color c = p->group == FW89_ICONS_APPS     ? UI_C_MENU_ICON
 		                  : p->group == FW89_ICONS_STATUS ? UI_C_STATUSBAR_FOREGROUND
 		                                                  : UI_C_TEXT;
 		if (im) {
-			im->refs++;
+			ui_image_hold(im);
 			picture(p->strip, im, px, c);
 		} else if (p->group == FW89_ICONS_APPS) {
 			lv_obj_t *tile = ui_box(p->strip);

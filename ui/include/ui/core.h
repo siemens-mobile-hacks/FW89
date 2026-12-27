@@ -120,13 +120,22 @@ void ui_icon_art_add(lv_obj_t *label, enum ui_icon_size size);
 int32_t ui_icon_art_px(enum ui_icon_size size);
 bool ui_icon_art_set(lv_obj_t *label, unsigned icon);
 /* An app's picture from the pack, up to max pixels in a box of max a side, or NULL without one: the
-   caller draws the app's icon. app is an app's or module's id, or UI_ICON_MENU_OTHER. A
-   single-colour picture has the object's text colour. */
+   caller draws the app's icon. app is an app's or module's id, UI_ICON_MENU_OTHER, or a Java
+   program's target id: its own icon, once it is read. A single-colour picture has the object's text
+   colour. */
 #define UI_ICON_MENU_OTHER "menu.extras"
 lv_obj_t *ui_app_icon(lv_obj_t *parent, const char *app, unsigned max, enum ui_color c);
 /* Plays its animation once, if it has one; stop returns to the still picture. */
 void ui_app_icon_play(lv_obj_t *obj, const char *app);
 void ui_app_icon_stop(lv_obj_t *obj);
+/* A picture that objects and others hold; the last one frees it. px: w x h RGB565, then alpha. */
+struct ui_image;
+struct ui_image *ui_image_new(const uint16_t *px, unsigned w, unsigned h);
+void ui_image_hold(struct ui_image *im);
+void ui_image_release(struct ui_image *im);
+/* A Java program's own icon in at most max x max, held for the caller, or NULL (java_icons.c): then
+   it is being read, and the screen in front is built again when it is there. */
+struct ui_image *ui_java_icon(const char *path, unsigned max);
 /* The strip of fw89_icon_pack_preview(), all without effect on a screen that has none: its height,
    making it in the body, following the list's focus, and freeing it with the screen. */
 int32_t ui_icon_preview_height(const fw89_screen *s);

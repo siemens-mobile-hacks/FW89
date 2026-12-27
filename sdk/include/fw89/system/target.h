@@ -39,7 +39,9 @@ const char *fw89_target_is(const char *id, const char *prefix);
 struct fw89_target_look {
 	char name[FW89_TARGET_NAME_MAX]; /* in the interface's language */
 	uint16_t icon;
-	const char *app; /* for fw89_row.app, or NULL; points into the target or a constant */
+	/* For fw89_row.app, or NULL: the app, or a Java program's whole id, which stands for its own icon.
+	   Points into the target. */
+	const char *app;
 	bool data;       /* the name is data, not the interface's text */
 	bool missing;    /* opening it would only say why it can't */
 };

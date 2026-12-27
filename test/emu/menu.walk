@@ -46,6 +46,8 @@ key 9                           # FW89
 shot java
 key center
 expect menu
+sleep 1                         # the program's own icon is read
+shot java-icon
 key 2
 expect developer/developer
 key soft_right

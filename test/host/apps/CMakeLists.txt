@@ -130,9 +130,9 @@ foreach(app calculator calendar)
 	add_test(NAME apps.${app} COMMAND test_${app})
 endforeach()
 
-# The Java list's icon reader (apps/apps/icon.c) on damaged jars.
+# The Java programs' icons (sdk/src/jar_icon.c) from damaged jars, and Apps' cache of them.
 add_executable(test_jar_icon test_jar_icon.c "${FW89_ROOT}/apps/apps/icon.c" "${FW89_ROOT}/apps/apps/work.c"
-	"${FW89_ROOT}/sdk/src/jar.c")
+	"${FW89_ROOT}/sdk/src/jar.c" "${FW89_ROOT}/sdk/src/jar_icon.c")
 set_target_properties(test_jar_icon PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
 target_include_directories(test_jar_icon PRIVATE "${FW89_ROOT}/apps/apps" "${FW89_ROOT}/sdk/include")
 target_compile_definitions(test_jar_icon PRIVATE _POSIX_C_SOURCE=200809L _DEFAULT_SOURCE)
