@@ -131,12 +131,11 @@ static void radio_off(void) {
 }
 
 /* The steps of a switch-off or a restart, up to what ends FW89. */
-static void wind_down(void (*last)(void) __attribute__((noreturn)), bool restart, bool keep_radio) {
+static void wind_down(void (*last)(void) __attribute__((noreturn)), bool restart) {
 	off_limit_start(OFF_LIMIT_MS, last);
 	power_charge_end(); /* no charge checks from here on */
 	vibration_shutdown();
-	if (!keep_radio)
-		radio_off();
+	radio_off();
 	/* Before the sync: a recording is saved first. */
 	struct audiod_msg stop = {.u.value = AUDIOD_STOP_ALL};
 	struct bus_msg reply;
@@ -163,7 +162,7 @@ static void wind_down(void (*last)(void) __attribute__((noreturn)), bool restart
 }
 
 static void switch_off(void) {
-	wind_down(power_off, false, false);
+	wind_down(power_off, false);
 	power_off();
 }
 
@@ -180,13 +179,13 @@ bool powerd_reads_battery(void) {
 #ifndef FW89_RAMBOOT
 static void run_update(void) {
 	announce("update", true);
-	wind_down(power_restart, true, false);
+	wind_down(power_restart, true);
 	updater_run(update.program, update.program_size, update.request, update.capacity, update.fd);
 }
 
 static _Noreturn void restart(void) {
 	announce("request", true);
-	wind_down(power_restart, true, true);
+	wind_down(power_restart, true);
 	power_restart();
 }
 

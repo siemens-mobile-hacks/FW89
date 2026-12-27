@@ -9,8 +9,8 @@
 
 A window's program is its events in the order the timing unit runs them, each with its tick, operation
 and strobe, a telegram slot with the telegram in it. Left out: the slot's and the group's number, the
-channel of a scan's and a neighbour's monitor (all channels' telegrams are compared on their own), the
-gain's telegram (it follows the level: compared on their own too), the timing advance. A ramp counts when
+channel of a scan's and a neighbour's monitor (all channels' telegrams are compared on their own; the
+Hitachi chips' mode is named), the gain's telegram (it follows the level: compared on their own too), the timing advance. A ramp counts when
 the next program goes out: the burst's own program runs a frame after it was written.
 
 "supplies" are the PMIC's RF_VOLTAGE and RF_ENABLE and the radio's pins up to the first init telegrams, and
@@ -19,6 +19,7 @@ a call, signalling and packet channels on their own: how many of 26 frames in a 
 run without a pause, two bursts in one frame.
 """
 import argparse
+import ast
 import collections
 import re
 import sys
@@ -35,6 +36,7 @@ COMMANDS = {1: 'FC_INIT', 2: 'MODU_INIT', 3: 'IQ_SWAP_1', 4: 'IQ_SWAP_2', 5: 'DE
             32: '', 33: ''}
 # How many parameters; DEC_INIT's profiles and the packet and traffic channels' lengths differ.
 PARAMS = {1: 3, 2: 7, 3: 1, 4: 1, 5: 6, 6: 11, 7: 7, 8: 3, 9: 9, 11: 9, 12: 5, 13: 0, 14: 0, 32: 4, 33: 3}
+HITACHI_AUX = '000602'  # beside the channel's telegram; the PMB6270 has the channel's second half there
 STROBED = {'EQON', 'MONON', 'SCON', 'FCON'}
 SEARCH = (0, 0x73, 0x23)  # the first FCCH search's FC_INIT
 PACKET_RX, PACKET_TX = 18, 0x1800  # the stock's packet channel program: its receive's group, its uplink's place
@@ -76,6 +78,8 @@ class Radio:
             return self.telegrams[title.split()[0]]
         if title.startswith('bursts, '):
             return self.bursts[title[8:]]
+        if title == 'ramps':
+            return {str(ramp): n for ramp, n in self.ramps.items()}
         return self.commands.get(int(title.split()[1]), {}) if title.startswith('command ') else \
             self.programs.get(title, {})
 
@@ -125,6 +129,7 @@ def program(events, kind, radio):
             if STROBED & set(names) and waiting:
                 roles.update({k: 'second' for k in waiting} | {waiting[-1]: 'gain', waiting[0]: 'channel'})
                 waiting = []
+    pmb = any(role == 'second' and hexes(events[i][3]) != HITACHI_AUX for i, role in roles.items())
     out = []
     for i, (op, tick, names, slot, _) in enumerate(events):
         if op == 'A':
@@ -135,7 +140,8 @@ def program(events, kind, radio):
             text = hexes(slot)
             if i in roles:
                 radio.telegrams[roles[i]][text] += 1
-                text = roles[i]
+                mode = kind == 'monitor' and roles[i] == 'channel' and not pmb and int(text, 16) >> 22
+                text = roles[i] + (f' mode {mode}' if mode else '')
             what = f'<{text}>' + (f'+{what}' if what else '')
         out.append(f'{op}{tick:x} {what}')
     return ' | '.join(out)
@@ -330,6 +336,15 @@ def sections(a, b):
     yield diff('ramps', [str(i) for i in a.ramps], [str(i) for i in b.ramps])
 
 
+def uncorrected(text, others):
+    """A ramp equal to one of the others but for the top's correction."""
+    ramp = ast.literal_eval(text)
+    for o in map(ast.literal_eval, others):
+        if len(o) == len(ramp) == 2 and o != ramp and o[0][:16] == ramp[0][:16] and o[1][2:] == ramp[1][2:]:
+            return ramp[0][16] == ramp[0][15] and ramp[1][1] == ramp[0][16] and o[1][1] == o[0][16]
+    return False
+
+
 def expected(title, first, text, own, other):
     """Why a difference between a stock (first) and FW89 is one FW89 makes on purpose, or None."""
     if title == 'other' and first and 'T12' in text and 'ADC' in text:
@@ -348,6 +363,10 @@ def expected(title, first, text, own, other):
     if title == 'uplink access' and ' | '.join(x for x in text.split(' | ') if x != 'A') in {
             ' | '.join(x for x in o.split(' | ') if x != 'A') for o in other}:
         return 'FW89 puts a timing advance of 0 around the access burst'
+    if title == 'other' and not first and text == 'C2e6c <04>+RXCLR | C2e6e RXOFF':
+        return "the end of a neighbour's search in a call's idle frame, the first search's; no neighbour for the stock"
+    if title == 'ramps' and first and uncorrected(text, other):
+        return "the stock's burst after setting the power level: without the channel's correction"
     if title == 'gain telegrams':
         return 'the gain follows the level'
     if title == 'channel telegrams' and first and own.get(text) == 1:
@@ -356,6 +375,10 @@ def expected(title, first, text, own, other):
         return "a further search: its threshold is the found FCCH's quality less 7, or 11 lower after none, 6F to 7D"
     if title.startswith('command 7 ') and first and text == 'FFFF 0000 0002 0000 0000 0001 0001':
         return "the first BCCH block after a search; FW89 uses the later ones' parameters"
+    if title.startswith('command 7 ') and text == 'FFFF 0000 0002 0007 0000 0002 0003':
+        return 'the paging block: only one of the two read it, the other was on the packet channel'
+    if title.startswith('command 11 ') and first and text == '0000 0000 0000 FFFF FFFF 0000 FFFF 0000 0000':
+        return "the USF in the third of the packet channel's slots; FW89's channel has one"
     if title.startswith('command 11 ') and not other:
         return 'only one of the two used the packet channel'
     return None

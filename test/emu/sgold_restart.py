@@ -6,9 +6,11 @@ of the phone's stock (FW89_FULLFLASH_<PHONE>):
 
   1. Restart in the END menu. Before the reset: PM_WADOG low for at least 600 ms after its last edge,
      the stock's flash bus, clock and SCU writes in its order, no switch-off asked of the PMIC, the
-     SIM's supply off on the CX70, the one phone whose card FW89 reads; the console says so. Then FW89 starts again and its log says that the restart
-     worked.
-  2. `fw89 restart`, the same without powerd.
+     SIM's supply off; the console says so. The radio is off first: the phone signs off from the
+     emulator's cell and the timing unit stops. Then FW89 starts again and its log says that the
+     restart worked.
+  2. `fw89 restart` while the phone registers, the same without powerd: nobody has switched the radio
+     off, and the timing unit must have every window closed for a frame at least.
 
 A SIM that doesn't shut down ends in a switch-off instead: test/host/platform/test_sgold_power.c. The
 emulator doesn't model the PMIC's own watchdog window
@@ -22,7 +24,7 @@ import sys
 import tempfile
 
 from sgold_shell import Console, EMU, FAULT, ROOT, monitor, require, run, wait
-from sgold_charge import PHONES, trace
+from sgold_charge import PHONES
 
 sys.path.insert(0, str(ROOT))
 from tools.sgold.full import package  # noqa: E402
@@ -33,6 +35,34 @@ import stock_restart  # noqa: E402
 START = r'fw89_main: start board'
 CGU_CON1 = 0xF45000A8
 SIM_RAIL = 0x06, 0x10  # the PMIC's register and bit
+TGER, TPU_PARAM, CLOSED, TINI = 0xF6400044, 0xF640005C, 1 << 31, 1
+FRAME = 60 / 13000
+REGISTERED, TRANSMITTING = r'telephony: registered \d', r'telephony: dm est chan'
+UPLINK = 1 << 1  # L1_G_TX
+
+
+def writes_of(con):
+    """The trace's writes; of the timing unit's only the two registers."""
+    kept = []
+    with (con.log.parent / 'trace.log').open(errors='replace') as f:
+        for line in f:
+            if '[TPU]' not in line or 'F6400044' in line or 'F640005C' in line:
+                kept.append(line)
+    return stock_restart.writes_of(''.join(kept))
+
+
+def closed(writes, how):
+    """Checks that nothing can go out up to the reset; what the radio did last, as text."""
+    end, tger, param = writes[-1][0], [w for w in writes if w[2] == TGER], [w for w in writes if w[2] == TPU_PARAM]
+    require(tger and param, f'{how}: the radio was never on')
+    if param[-1][3] & TINI:
+        require(tger[-1][3] == CLOSED, f'{how}: window {tger[-1][3]:08X} open at the reset')
+        off = tger[-1][0]
+    else:
+        off = param[-1][0]
+    require(end - off > FRAME, f'{how}: the radio closed {1000 * (end - off):.1f} ms before the reset')
+    last = [w[0] for w in tger if w[3] & UPLINK]
+    return f'closed {end - off:.3f} s before it, the last uplink window {end - last[-1]:.3f} s' if last else 'no uplink window'
 
 
 def started(con, start):
@@ -50,13 +80,12 @@ def press(con, key):
     emu.phone_sleep(con.name, .3)
 
 
-def restarted(con, start, skip, sim, how):
+def restarted(con, start, skip, how):
     """Checks the reset, which follows `skip` earlier ones."""
-    m = wait(con, r'power: restart: SIM (supply off|inactive)', start, timeout=40)
-    require(m.group(1) == ('supply off' if sim else 'inactive'), f'{how}: SIM {m.group(1)}')
+    wait(con, r'power: restart: SIM supply off', start, timeout=40)
     wait(con, r"power: restart: SCU reset as the stock's \([^)\n]*\)", start, timeout=10)
     wait(con, START, start, timeout=60)
-    writes, resets = stock_restart.writes_of(trace(con.log.parent)), []
+    writes, resets = writes_of(con), []
     while found := stock_restart.until_reset(writes):
         resets.append(found)
         writes = writes[len(found):]
@@ -66,23 +95,20 @@ def restarted(con, start, skip, sim, how):
     level = [w[3] for w in resets[-1] if w[2] == CGU_CON1][-3:]
     wadog = [w[0] for w in resets[-1] if w[2] == stock_restart.PM_WADOG][-1]
     rail = [w[3] & SIM_RAIL[1] for w in resets[-1] if w[1] == 'PMIC' and w[2] == SIM_RAIL[0]]
-    require(not sim or rail[-1:] == [0], f'{how}: the SIM keeps its supply')
+    require(rail[-1:] == [0], f'{how}: the SIM keeps its supply')
     print(f'{how}: the stock\'s steps, PM_WADOG low {resets[-1][-1][0] - wadog:.3f} s, '
           f'CGU_CON1 {" ".join(f"{v:08X}" for v in level)}', flush=True)
-    started(con, start)
-    press(con, 'down')
+    print(f'{how}: the radio {closed(resets[-1], how)}', flush=True)
 
 
 def exercise(name, flash, phone):
     con = Console(name)
-    sim = phone == 'cx70'
     run(*EMU, 'start', name, '--device', 'siemens-' + phone, '--flash', flash, '--rw', '--serial',
-        '--sim', 'virtual' if sim else 'none', '--battery', '4000', '--trace-io', 'PMIC,GPIO,EBU,CGU,SCU', '--trace-time')
+        '--battery', '4000', '--trace-io', 'PMIC,GPIO,EBU,CGU,SCU,TPU', '--trace-time')
     try:
         started(con, 0)
         require('powerd: restart ' not in con.text(), 'a restart in the log of a first start')
-        if sim:
-            wait(con, r'sim: card \S+, operator', timeout=30)
+        wait(con, REGISTERED, timeout=90)
 
         press(con, 'f4')
         run(*EMU, 'shot', name, con.log.parent / 'end-menu.png')
@@ -90,7 +116,8 @@ def exercise(name, flash, phone):
         start = len(con.text())
         press(con, 'kp_enter')
         wait(con, r'powerd: restart request', start, timeout=20)
-        restarted(con, start, 0, sim, 'END menu')
+        wait(con, r'powerd: radio off 0 in \d+ ms', start, timeout=20)
+        restarted(con, start, 0, 'END menu')
         # FW89 only reads the SK65's flash and the CF75's Spansion chip: no mark there.
         marked = 'powerd: restart mark failed -30' not in con.text()
         require(marked or 'sgold: flash not writable by FW89 here' in con.text(),
@@ -98,11 +125,12 @@ def exercise(name, flash, phone):
         wait(con, 'powerd: ' + 'restart worked, ' * marked + 'reset status 1000000[0-9a-f]', start,
              timeout=20)
 
-        if sim:
-            wait(con, r'sim: card \S+, operator', start, timeout=30)
+        wait(con, TRANSMITTING, start, timeout=90)
         start = len(con.text())
         run(*EMU, 'serial', name, '--send', r'fw89 restart\r')
-        restarted(con, start, 1, sim, 'console')
+        restarted(con, start, 1, 'console')
+        started(con, start)
+        press(con, 'down')
         require(not re.search(FAULT, con.text()), 'fault')
         print(f'PASS {phone.upper()} restart: END menu, console, started again', flush=True)
     finally:

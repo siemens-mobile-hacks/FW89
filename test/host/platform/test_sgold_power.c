@@ -5,6 +5,7 @@
 
 #include <hal/pmic.h>
 #include <hal/sgold.h>
+#include <hal/tpu.h>
 
 #include "off_steps.h"
 
@@ -14,6 +15,11 @@ static bool pmic_result;
 bool hal_sgold_power_off(void) {
 	step("pmic");
 	return pmic_result;
+}
+
+bool hal_tpu_crash_stop(void) {
+	step("tpu");
+	return true;
 }
 
 int hal_pmic_crash_beep(bool panic) {
@@ -30,9 +36,9 @@ int main(void) {
 	uint32_t status;
 
 	sim_result = 1;
-	CHECK_STR(run(power_restart), "flash sim drain serve unserved charge dark display drain mark reset ");
+	CHECK_STR(run(power_restart), "flash sim drain serve unserved charge dark display drain tpu mark reset ");
 	sim_result = 0;
-	CHECK_STR(run(power_restart), "flash sim drain serve unserved charge dark display drain mark reset ");
+	CHECK_STR(run(power_restart), "flash sim drain serve unserved charge dark display drain tpu mark reset ");
 
 	pmic_result = true;
 	CHECK_STR(run(power_off), off);

@@ -128,6 +128,22 @@ measurement report behind the power level and the timing advance. That is one bl
 SACCH goes out in every period too. FW89 does the same; where its layer 3 has no new report it repeats the
 last one.
 
+### Calls
+
+A full-rate call's idle frame has no receive, no burst and no monitor, and the frame before it has no
+monitor. Of the idle frames in the traces none had a window but a neighbour's search: 236 of S65v58, 395 of
+S66v34, 211 of C75v24, 180 of CX70v56. The EL71's stock sends in that frame ([gsm-l1.md](gsm-l1.md)
+fact 23), so this is a value of the chip (`L1_IDLE_FRAME_EMPTY`).
+
+The search for a neighbour in the idle frames is the EL71's code (S65v58: A13503D0 starts it, A135003C,
+A135005C and A1350078 step it, A134FBEE judges the FCCH, A134FC70 the SCH). The idle frame starts 1946
+ticks early: 4458 - 15AE - 10000, where the EL71 has 15AC and so 1948. The table with 15AE (S65v58 A87AB16C)
+is the same in all 16 stocks. In the emulator's network each phone hears its own cell only, so no search
+there finds a neighbour.
+
+On the HD155155 all monitors of a call, those of neighbours too, have the serving monitor's MODE 3; a scan's
+have the receive's 0 (S65v58, S66v34).
+
 ### Supplies
 
 The PMIC's VRF1 and VRF2 come on in turn at the radio's start and stay on: RF_VOLTAGE (0B), RF_ENABLE (08),
@@ -460,6 +476,10 @@ packet uplink goes out half a bit later than a call's. The network's timing adva
   leaves them out.
 - The stock samples the battery and the temperature with the timing unit in idle frames (T12, ADC and GP0
   events of group 15); FW89 reads them with the ADC driver.
+- One burst in each period of a signalling channel's SACCH goes out without the channel's correction
+  (above) on phones that have one at that level: SK65v50, SL65v53, DCS 512 (0x262 for 0x276 on the SK65).
+  The stock writes the whole ramp again when it sets the power level (A134049E), and the correction only
+  with a later burst. FW89's ramp always has the correction.
 - The first BCCH block after a search is read with the parameters of the later ones.
 - A scan's third pass takes at most a quarter of what the gain is off.
 - The loop starts a mode without the stock's extra step for the start-up state; an interval without any word
