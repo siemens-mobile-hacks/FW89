@@ -879,6 +879,16 @@ share them, wherever they are. `java_data_path()` names those files; uninstallin
 (`apps/apps/uninstall.c`) deletes them unless another program uses them. A program that runs is
 stopped first; one that doesn't stop (`FW89_JAVA_STUCK`) isn't deleted.
 
+**Installing** from Files is `apps/files/jarinst.c`, a job on the thread of the file operations
+(`fop_start_work`), with the questions in `install.c`. `jar_suite()` reads the name, vendor and
+version, and refuses a jar whose entries don't lie in the file or that has no `MIDlet-1` (nor a
+`Main-Class` in its `.jad`). `jars_walk()` finds the installed program of the same name and vendor;
+the manifest is read only of jars whose `.jad` doesn't name another program. The new files are
+written as `<name>.jar.new` and `<name>.jad.new`, which no list shows, and synced; then the old ones
+are renamed to `<name> (2)`, the new ones get their names, the `.jar` last, and the old ones are
+deleted. An error undoes the renames. After a power cut between them the next installation gives the
+old program its name back first.
+
 Each row leads with the suite's own icon (`sdk/src/jar_icon.c`): the file `MIDlet-Icon` names in the
 `.jad`, else in the manifest, else the icon of the first `MIDlet-1` entry of either. A leading `/`
 is dropped, and a name without an exact match is looked up ignoring case. The picture is decoded in
@@ -938,12 +948,15 @@ screen back. The switcher shows the running suite's `MIDlet-Name`.
 | `test/host/java/test_midp.py` | the MIDP classes on the JDK: graphics, PNG, layers, stores, key sets, vendor APIs, files, a whole MIDlet against a golden |
 | ctest `java.*` | the C side: key scan, JPEG, natives with arrays that move at every allocation, frame, blending, shapes, spans, heap choice, javad's start and stop with a stub VM |
 | ctest `apps.java_uninstall` | finding and naming the jars; what an uninstall deletes, keeps and reports |
+| ctest `apps.jarinst` | installing: folders and file names, replacing, jars that can't be installed, several, and every call that changes the disk failing, alone and with all after it |
+| ctest `ui.files_install.*` | Install in Files: the place, the questions, replacing a running program, errors, several |
 | ctest `apps.jars` | the list: there at once after a start, every kind of change, damaged files, cards that change or go, folders that can't be read |
 | ctest `apps.jar_icons` | the kept icons: there after a start without a jar being read, one write for many, changed jars and `.jad`s, every byte of the table damaged, cut files, an old version, no room, a read-only drive, the oldest of 97 going, uninstalled programs, cards |
 | ctest `ui.apps.*` | the list with FW89's apps, options, information, uninstalling, the card pulled |
 | ctest `ui.j2me_output.*` | the output screen of a CLDC program while it runs and after its end, with javad and a model of the VM |
 | `test/emu/java_test.py` | a CLDC program and MIDlets on the phone, failures and stops, opening from Files, key sets, scaling, a flood of frames that END still leaves, how a form and a menu open; `--nojit` for the interpreter alone |
 | `test/emu/java_kill_test.py` | a MIDlet that never yields, closed from the switcher again and again: each stop takes about 1.1 s, the free heap comes back, a stuck run is reported; Uninstall of such a program, cancelled and not |
+| `test/emu/files_install_test.py` | Install in Files on the phone: onto the card, a new version with the saved data kept, the card pulled during the copy, several onto the phone |
 | `test/emu/java_hidden_test.py` | a minimized MIDlet |
 | `test/emu/java_icons_test.py` | the kept icons in Apps and the main menu: no jar is read at the second opening or after a restart, a replaced jar, deleted programs; the list's icons against goldens |
 | `test/emu/apps_list_test.py` | Apps' first frame after a start, changes with Apps open, the card out and in, damaged list files; `--bench` times the opening, also the first after a restart |

@@ -10,7 +10,7 @@
 #include <fw89/system/jars.h>
 #include <fw89/system/store.h>
 
-#include "files.h"
+#include "install.h"
 
 struct files *files_of(fw89_screen *s) {
 	return fw89_app_data(fw89_screen_app(s));
@@ -318,6 +318,9 @@ static void files_destroy(fw89_app *app) {
 	/* Not joined: removing a partial copy can take long, and this is the UI thread. */
 	if (f->op.op)
 		fop_drop(f->op.op);
+	fop_list_put(f->op.list);
+	fop_list_put(f->dialog_list);
+	jarinst_put(f->jars);
 	free(f);
 }
 

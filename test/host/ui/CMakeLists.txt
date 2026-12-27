@@ -79,7 +79,7 @@ fw89_ui_apps_table("${CMAKE_CURRENT_BINARY_DIR}/apps_table_menu.c" settings abou
 fw89_ui_apps_table("${CMAKE_CURRENT_BINARY_DIR}/apps_table_icon_art.c" icon_art)
 fw89_ui_apps_table("${CMAKE_CURRENT_BINARY_DIR}/apps_table_editor.c" editor)
 fw89_ui_apps_table("${CMAKE_CURRENT_BINARY_DIR}/apps_table_camera.c" camera camera_model)
-fw89_ui_apps_table("${CMAKE_CURRENT_BINARY_DIR}/apps_table_disk.c" disk files)
+fw89_ui_apps_table("${CMAKE_CURRENT_BINARY_DIR}/apps_table_disk.c" disk files j2me)
 file(GLOB sdk_srcs "${FW89_ROOT}/sdk/src/*.c")
 # Stubs for an image whose archives package carries the archive readers (D131).
 list(FILTER sdk_srcs EXCLUDE REGEX "/archive_none\\.c$")
@@ -381,20 +381,26 @@ foreach(board el71 s75)
 	target_link_options(${dname} PRIVATE ${UI_SANITIZE}
 		"-Wl,--wrap=open,--wrap=fopen,--wrap=stat,--wrap=lstat,--wrap=mkdir,--wrap=rmdir,--wrap=unlink"
 		"-Wl,--wrap=write,--wrap=fsync,--wrap=rename,--wrap=opendir,--wrap=readdir,--wrap=closedir"
-		"-Wl,--wrap=fw89_fs_space")
+		"-Wl,--wrap=fw89_fs_space,--wrap=fw89_bluetooth_supported,--wrap=fw89_bluetooth_status"
+		"-Wl,--wrap=fw89_bluetooth_details,--wrap=fw89_bluetooth_bonds,--wrap=fw89_bluetooth_start"
+		"-Wl,--wrap=fw89_bluetooth_preferences,--wrap=fw89_bluetooth_transfer"
+		"-Wl,--wrap=java_running,--wrap=java_end")
 	target_link_libraries(${dname} PRIVATE ui_host_assets_${board} ui_host_lvgl ui_host_png
 		${ui_link})
-	add_test(NAME ui.files_onto.${board} COMMAND ${dname} --walk "${FW89_ROOT}/test/ui/files-onto.walk"
-		--out "${CMAKE_CURRENT_BINARY_DIR}/shots-${board}" --prefix files-onto-
-		--goldens "${CMAKE_CURRENT_SOURCE_DIR}/goldens/${board}")
-	set_tests_properties(ui.files_onto.${board} PROPERTIES ENVIRONMENT
-		"ASAN_OPTIONS=detect_leaks=0:exitcode=99;UBSAN_OPTIONS=print_stacktrace=1:halt_on_error=1:exitcode=98")
-	foreach(lang en ru)
-		add_test(NAME ui.texts_${lang}_files_onto.${board} COMMAND ${dname} --texts ${lang}
-			--walk "${FW89_ROOT}/test/ui/files-onto.walk"
-			--out "${CMAKE_CURRENT_BINARY_DIR}/texts-${lang}-files-onto-${board}")
-		set_tests_properties(ui.texts_${lang}_files_onto.${board} PROPERTIES ENVIRONMENT
-			"ASAN_OPTIONS=detect_leaks=0;DISK_MODEL_DIR=${CMAKE_CURRENT_BINARY_DIR}/disk-${lang}-${board}")
+	foreach(walk onto select install)
+		add_test(NAME ui.files_${walk}.${board} COMMAND ${dname}
+			--walk "${FW89_ROOT}/test/ui/files-${walk}.walk"
+			--out "${CMAKE_CURRENT_BINARY_DIR}/shots-${board}" --prefix files-${walk}-
+			--goldens "${CMAKE_CURRENT_SOURCE_DIR}/goldens/${board}")
+		set_tests_properties(ui.files_${walk}.${board} PROPERTIES ENVIRONMENT
+			"ASAN_OPTIONS=detect_leaks=0:exitcode=99;UBSAN_OPTIONS=print_stacktrace=1:halt_on_error=1:exitcode=98;DISK_MODEL_DIR=${CMAKE_CURRENT_BINARY_DIR}/disk-${walk}-${board}")
+		foreach(lang en ru)
+			add_test(NAME ui.texts_${lang}_files_${walk}.${board} COMMAND ${dname} --texts ${lang}
+				--walk "${FW89_ROOT}/test/ui/files-${walk}.walk"
+				--out "${CMAKE_CURRENT_BINARY_DIR}/texts-${lang}-files-${walk}-${board}")
+			set_tests_properties(ui.texts_${lang}_files_${walk}.${board} PROPERTIES ENVIRONMENT
+				"ASAN_OPTIONS=detect_leaks=0;DISK_MODEL_DIR=${CMAKE_CURRENT_BINARY_DIR}/disk-${walk}-${lang}-${board}")
+		endforeach()
 	endforeach()
 	# The folder picker through Settings → Storage → Screenshots (test/ui/folder-pick.walk).
 	add_test(NAME ui.folder_pick.${board} COMMAND ${sname} --walk "${FW89_ROOT}/test/ui/folder-pick.walk"

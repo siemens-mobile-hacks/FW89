@@ -310,6 +310,14 @@ def main():
         with zipfile.ZipFile(root / 'one.zip') as packed:
             assert packed.read('one/other') == data * 1024
             assert packed.getinfo('one/other').compress_type == zipfile.ZIP_DEFLATED
+        # Several entries of one folder; one that is missing leaves no archive.
+        run('pack', 'some.zip\nselected/dir/\nsub\nfirst')
+        with zipfile.ZipFile(root / 'some.zip') as packed:
+            assert sorted(packed.namelist()) == ['first', 'sub/', 'sub/last']
+            assert packed.read('sub/last') == data * 2
+        run('pack', 'none.zip\nselected/dir/\nfirst\nmissing', ok=False)
+        run('pack', 'none.zip\nselected/dir/', ok=False)
+        assert not (root / 'none.zip').exists()
         with zipfile.ZipFile(root / 'utf.zip', 'w') as z:
             z.writestr('тест.txt', data)
         run('utf.zip', 'utf', '-1')

@@ -6,9 +6,18 @@
  *   tree              Trips on both drives: a, b, c, k in both (k is a folder on the phone), new and
  *                     sub/d on the card only, kept on the phone only; Big, 20 KiB on the card and 40
  *                     on the phone; note.txt on both
+ *   many              Many on both drives: on the card the folder Sub (s1.txt, s2.txt) and a.txt to
+ *                     f.txt, d.txt write-protected; on the phone Sub/s1.txt, a.txt and b.txt
+ *   lose PATH         another program deletes the file; put PATH TEXT: or writes it
+ *   grow PATH KIB     the file's size
  *   space DRIVE KIB   what is free on phone or card; "-" as much as needed
  *   fail WHAT N       the Nth write (or unlink, rename) from now fails, writes with "no room"; 0: none
  *   has PATH TEXT     the file holds TEXT; none PATH: nothing is there (_ is a space in all)
+ *   bt on|off         a radio with one paired phone that takes files; bt hold N: its Nth transfer
+ *                     stays at 0 % (0: goes on); bt decline N: is refused
+ *   jar PATH NAME VERSION  a MIDlet of that name in a jar of 2 KiB; run PATH: it runs, until Files
+ *                     closes it
+ *   sent N            for "until": N files went over
  *   settled           for "until": no copy runs, or it asks something
  */
 #include <dirent.h>
@@ -22,7 +31,9 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
+#include <fw89/bluetooth.h>
 #include <fw89/fw89.h>
+#include <fw89/system/jars.h>
 #include <ui/core.h>
 
 static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
@@ -207,6 +218,153 @@ bool __wrap_fw89_fs_space(const char *dir, uint64_t *avail, uint64_t *total, uin
 	return true;
 }
 
+/* --- A radio that sends files --------------------------------------------------------------- */
+
+static struct {
+	bool on, asked;
+	int hold, decline, started, sent, busy;
+} bt;
+
+bool __wrap_fw89_bluetooth_supported(void) {
+	return bt.on;
+}
+
+void __wrap_fw89_bluetooth_status(struct fw89_bluetooth_status *out) {
+	*out = (struct fw89_bluetooth_status){.state = bt.on ? FW89_BT_READY : FW89_BT_OFF};
+}
+
+void __wrap_fw89_bluetooth_details(struct fw89_bluetooth_details *out) {
+	*out = (struct fw89_bluetooth_details){0};
+}
+
+unsigned __wrap_fw89_bluetooth_bonds(char *out, unsigned size) {
+	(void)size;
+	strcpy(out, "02:00:00:00:00:02");
+	return 1;
+}
+
+int __wrap_fw89_bluetooth_preferences(const char *address, int change, unsigned *last,
+        unsigned *used, unsigned *reported, char *name, unsigned size) {
+	(void)address, (void)change, (void)last, (void)used;
+	*reported = FW89_BT_HAS_PUSH;
+	snprintf(name, size, "Anna's phone");
+	return 0;
+}
+
+int __wrap_fw89_bluetooth_start(
+        const char *address, unsigned mode, const char *path, unsigned session) {
+	struct stat st;
+	(void)address, (void)session;
+	/* The connection of the file before is still closing. */
+	if (bt.started && bt.busy++ < 2)
+		return -EBUSY;
+	if (mode != FW89_BT_PUSH || stat(path, &st))
+		abort();
+	bt.busy = 0;
+	bt.asked = false;
+	return ++bt.started;
+}
+
+int __wrap_fw89_bluetooth_transfer(unsigned id, bool cancel) {
+	if ((int)id != bt.started || cancel)
+		return -ECANCELED;
+	if (bt.decline == (int)id)
+		return -EPERM;
+	if (bt.hold == (int)id)
+		return 0;
+	if (!bt.asked) {
+		bt.asked = true;
+		return 50;
+	}
+	bt.sent++;
+	return 100;
+}
+
+/* --- Java ----------------------------------------------------------------------------------- */
+
+static char runs[256];
+
+bool __wrap_java_running(char *path, size_t len) {
+	snprintf(path, len, "%s", runs);
+	return runs[0];
+}
+
+int __wrap_java_end(const char *path) {
+	if (!strcmp(path, runs))
+		runs[0] = 0;
+	return 0;
+}
+
+static size_t le(uint8_t *p, uint32_t v, int n) {
+	for (int i = 0; i < n; i++)
+		p[i] = (uint8_t)(v >> 8 * i);
+	return (size_t)n;
+}
+
+/* A zip with nothing but the manifest, stored, and a comment's worth of zeros before it. */
+static int jar(const char *path, const char *name, const char *version) {
+	static const char file[] = "META-INF/MANIFEST.MF";
+	enum { AT = 2048, N = sizeof(file) - 1 };
+	uint8_t z[AT + 1024] = {0}, *p = z + AT;
+	char mf[300], real_path[1024];
+	int n = snprintf(mf, sizeof(mf),
+	        "MIDlet-Name: %s\r\nMIDlet-Vendor: FW89\r\nMIDlet-Version: %s\r\nMIDlet-1: A, , A\r\n", name,
+	        version);
+	le(p, 0x04034b50, 4);
+	le(p + 18, (uint32_t)n, 4);
+	le(p + 22, (uint32_t)n, 4);
+	le(p + 26, N, 2);
+	memcpy(p + 30, file, N);
+	memcpy(p + 30 + N, mf, (size_t)n);
+	uint8_t *dir = p + 30 + N + n, *end = dir + 46 + N;
+	le(dir, 0x02014b50, 4);
+	le(dir + 20, (uint32_t)n, 4);
+	le(dir + 24, (uint32_t)n, 4);
+	le(dir + 28, N, 2);
+	le(dir + 42, AT, 4);
+	memcpy(dir + 46, file, N);
+	le(end, 0x06054b50, 4);
+	le(end + 10, 1, 2);
+	le(end + 12, 46 + N, 4);
+	le(end + 16, (uint32_t)(dir - z), 4);
+	real(real_path, path);
+	for (char *c = real_path + strlen(root()) + 1; (c = strchr(c, '/')); c++) {
+		*c = 0;
+		__real_mkdir(real_path, 0755);
+		*c = '/';
+	}
+	FILE *f = __real_fopen(real_path, "wb");
+	bool ok = f && fwrite(z, 1, (size_t)(end + 22 - z), f) == (size_t)(end + 22 - z);
+	return f && fclose(f) == 0 && ok ? 0 : -1;
+}
+
+/* The Java app: the path it was opened with. */
+static char opened[256];
+static fw89_screen *java;
+
+static void java_build(fw89_screen *s) {
+	fw89_title(s, opened);
+	fw89_softkeys(s, NULL, FW89_ICON_NONE, fw89_tr("ui.back"));
+}
+
+static int java_create(fw89_app *app) {
+	static const struct fw89_screen_def def = {.id = "run", .build = java_build};
+	java = fw89_screen_push(app, &def, NULL);
+	return java ? 0 : -1;
+}
+
+static void java_open(fw89_app *app, const char *arg) {
+	(void)app;
+	snprintf(opened, sizeof(opened), "%s", arg);
+	fw89_screen_rebuild(java);
+}
+
+const struct fw89_app_def fw89_app_j2me = {.id = "j2me",
+        .name = "apps.java",
+        .menu_hidden = true,
+        .create = java_create,
+        .open = java_open};
+
 /* --- The commands --------------------------------------------------------------------------- */
 
 static void put(const char *path, const char *text) {
@@ -248,6 +406,23 @@ static void tree(void) {
 	room[0] = room[1] = 0;
 }
 
+static void many(void) {
+	static const char *const dirs[] = {"/card/Many", "/card/Many/Sub", "/data/Many", "/data/Many/Sub"};
+	static const char *const files[][2] = {{"/card/Many/Sub/s1.txt", "new s1"},
+	        {"/card/Many/Sub/s2.txt", "new s2"}, {"/card/Many/a.txt", "new a"},
+	        {"/card/Many/b.txt", "new b"}, {"/card/Many/c.txt", "new c"},
+	        {"/card/Many/d.txt", "new d"}, {"/card/Many/e.txt", "new e"},
+	        {"/card/Many/f.txt", "new f"}, {"/data/Many/Sub/s1.txt", "old s1"},
+	        {"/data/Many/a.txt", "old a"}, {"/data/Many/b.txt", "old b"}};
+	char p[1024];
+	tree();
+	for (unsigned i = 0; i < sizeof(dirs) / sizeof(dirs[0]); i++)
+		__real_mkdir(real(p, dirs[i]), 0755);
+	for (unsigned i = 0; i < sizeof(files) / sizeof(files[0]); i++)
+		put(files[i][0], files[i][1]);
+	chmod(real(p, "/card/Many/d.txt"), 0444);
+}
+
 static int has(const char *path, const char *want) {
 	char buf[64] = "", p[1024];
 	FILE *f = __real_fopen(real(p, path), "rb");
@@ -271,6 +446,42 @@ static int command(fw89_app *app, int argc, char *argv[]) {
 				*c = ' ';
 	if (!strcmp(argv[0], "tree")) {
 		tree();
+		return 0;
+	}
+	if (!strcmp(argv[0], "many")) {
+		many();
+		return 0;
+	}
+	if (argc == 2 && !strcmp(argv[0], "lose"))
+		return __real_unlink(real(p, argv[1]));
+	if (argc >= 2 && !strcmp(argv[0], "bt")) {
+		int n = argc > 2 ? atoi(argv[2]) : 0;
+		if (!strcmp(argv[1], "hold")) {
+			bt.hold = n;
+			return 0;
+		}
+		memset(&bt, 0, sizeof(bt));
+		bt.on = strcmp(argv[1], "off");
+		bt.decline = n;
+		return 0;
+	}
+	if (argc == 4 && !strcmp(argv[0], "jar"))
+		return jar(argv[1], argv[2], argv[3]);
+	if (argc == 2 && !strcmp(argv[0], "run")) {
+		snprintf(runs, sizeof(runs), "%s", argv[1]);
+		return 0;
+	}
+	if (argc == 2 && !strcmp(argv[0], "sent"))
+		return bt.sent < atoi(argv[1]);
+	if (argc == 3 && !strcmp(argv[0], "grow")) {
+		FILE *f = __real_fopen(real(p, argv[1]), "ab");
+		int r = f ? ftruncate(fileno(f), (off_t)atoi(argv[2]) << 10) : -1;
+		if (f)
+			fclose(f);
+		return r;
+	}
+	if (argc == 3 && !strcmp(argv[0], "put")) {
+		put(argv[1], argv[2]);
 		return 0;
 	}
 	if (!strcmp(argv[0], "settled")) {

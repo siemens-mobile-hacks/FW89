@@ -1,0 +1,127 @@
+# SPDX-License-Identifier: MIT
+# Install for .jar files in Files (doc/ui/README.md, "Installing Java programs"), on the drives of
+# test/host/ui/disk_model.c (host only: ctest ui.files_install.<board>). A stand-in for Java shows
+# the path it was opened with.
+cfg noanim=1 hold=1 clock=14:41 date=2026-12-07 lang=en theme=dark
+status batt=76 card=1 play=none charging=0 locked=0
+ui disk tree
+ui disk jar /card/In/chess.jar Chess 1.0
+ui disk put /card/In/broken.jar PK
+ui disk put /card/In/notes.txt x
+# --- A new one, onto the card
+ui files option /card/In/chess.jar ui.select
+key soft_right
+key soft_left
+shot options
+key soft_right
+ui files option /card/In/chess.jar files.install_package
+until disk settled
+expect files/folder+sheet
+shot where
+key down
+key center                      # Memory card
+expect files/folder+dialog
+shot ask
+key soft_right                  # Cancel
+ui disk none /card/Java
+ui files option /card/In/chess.jar files.install_package
+until disk settled
+key down
+key center
+key soft_left                   # Install
+until disk settled
+expect files/folder+dialog
+shot installed
+key soft_left                   # Run
+expect j2me/run
+shot run
+key soft_right
+expect files/folder
+# --- The file stays; a newer one replaces it where it is, also while it runs
+ui disk jar /card/In/chess.jar Chess 1.1
+ui disk run /card/Java/Chess/chess.jar
+ui files option /card/In/chess.jar files.install_package
+until disk settled
+expect files/folder+dialog
+shot replace
+key soft_left
+until disk settled
+expect files/folder+dialog
+key soft_right                  # OK
+expect files/folder
+ui files option /card/In/chess.jar files.install_package
+until disk settled
+shot same-version
+key soft_right
+# --- None in a Java folder
+ui files option /card/Java/Chess/chess.jar ui.select
+key soft_right
+key soft_left
+shot options-java
+key soft_right
+# --- What can't be installed
+ui files option /card/In/broken.jar files.install_package
+until disk settled
+expect files/folder+dialog
+shot broken
+key soft_right
+ui disk space card 1
+ui disk space phone 1
+ui disk jar /card/In/go.jar Go 1.0
+ui files option /card/In/go.jar files.install_package
+until disk settled
+key center                      # Phone
+key soft_left
+expect files/folder+dialog
+shot no-space
+key soft_right
+ui disk space card -
+ui disk space phone -
+ui disk fail write 1
+ui files option /card/In/go.jar files.install_package
+until disk settled
+key center
+key soft_left
+until disk settled
+expect files/folder+dialog
+shot failed
+key soft_right
+ui disk none /data/Java
+# --- Several, one of them broken: the others are installed, it stays marked
+ui disk lose /card/In/notes.txt
+ui files option /card/In/go.jar files.select_all
+key soft_left
+shot options-several
+key center                      # Install
+until disk settled
+key center                      # Phone
+expect files/folder+dialog
+shot ask-several
+key soft_left
+until disk settled
+expect files/folder+dialog
+shot part
+key soft_right
+shot part-after
+key soft_right
+# --- Without a card straight to the phone; Centre runs it where it is
+ui disk jar /data/new.jar New 1.0
+status card=0
+ui files option /data/new.jar files.install_package
+until disk settled
+expect files/folder+dialog
+shot no-card
+key soft_right
+ui files open /data/new.jar
+expect j2me/run
+key soft_right
+# --- A name too long for Java: it is installed, and runs then
+ui disk jar /data/A-name-that-is-too-long-for-the-virtual-machine.jar Long 1.0
+ui files open /data/A-name-that-is-too-long-for-the-virtual-machine.jar
+until disk settled
+expect files/folder+dialog
+shot too-long
+key soft_left
+until disk settled
+expect j2me/run
+shot too-long-run
