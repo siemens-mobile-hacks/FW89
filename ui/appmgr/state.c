@@ -37,7 +37,8 @@
 #include "ui/core.h"
 
 struct ui_test_cfg ui_test = {.clock_min = -1};
-struct ui_status ui_status = {.battery = 100, .playing = -1, .h24 = true};
+struct ui_status ui_status = {
+        .battery = 100, .playing = -1, .h24 = true, .battery_percent = FW89_PERCENT_INSIDE};
 
 static bool parse_bool(const char *v, bool *out) {
 	if (!strcmp(v, "1") || !strcmp(v, "on") || !strcmp(v, "yes"))
@@ -144,6 +145,12 @@ static bool set_status(const char *k, const char *v) {
 		ui_power.batt_override = true;
 		return true;
 	}
+	if (!strcmp(k, "percent")) { /* enum fw89_battery_percent */
+		if (!parse_int(v, FW89_PERCENT_OFF, FW89_PERCENT_INSIDE, &n))
+			return false;
+		ui_status.battery_percent = (uint8_t)n;
+		return true;
+	}
 	if (!strcmp(k, "charging")) {
 		ui_power.batt_override = true;
 		return parse_bool(v, &ui_status.charging);
@@ -154,6 +161,8 @@ static bool set_status(const char *k, const char *v) {
 		return parse_bool(v, &ui_status.card);
 	if (!strcmp(k, "locked"))
 		return parse_bool(v, &ui_status.locked);
+	if (!strcmp(k, "usb"))
+		return parse_bool(v, &ui_status.usb);
 	if (!strcmp(k, "message"))
 		return parse_bool(v, &ui_status.message);
 	if (!strcmp(k, "msgfull"))

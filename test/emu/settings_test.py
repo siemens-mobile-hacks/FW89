@@ -51,11 +51,13 @@ DEFAULTS = {'language': '0', 'time_region': '0', 'clock_24h': '1', 'timezone_min
             'key_tones': '8', 'eq': '0', 'pause_on_unplug': '1', 'brightness': '5',
             'backlight_s': '30', 'autolock_s': '0', 'legacy_cp1251': '0', 'key_clicks': '0',
             'slider_lock': '1', 'cpu_widget': '0', 'cpu_max_mhz': '208', 'ram_widget': '0', 'menu_3x3': '0',
+            'battery_percent': '2',
             't9': '0', 't9_learn': '1', 'slider_sounds': '0'}
 CHANGED = {'language': '1', 'clock_24h': '0', 'timezone_min': '180', 'volume': '4',
            'key_tones': '10', 'eq': '1', 'pause_on_unplug': '0', 'brightness': '3',
            'backlight_s': '120', 'autolock_s': '120', 'legacy_cp1251': '1', 'key_clicks': '1',
            'slider_lock': '0', 'cpu_widget': '0', 'cpu_max_mhz': '104', 'ram_widget': '1', 'menu_3x3': '1',
+           'battery_percent': '1',
            't9': '1', 't9_learn': '0', 'slider_sounds': '1'}
 
 # The bottom right tile opens Settings.
@@ -72,7 +74,10 @@ SCRIPT_SOUND = ['down', 'down', 'down',  # past Profile and the tones
                 'down', 'center',  # Pause on unplug off
                 'soft_right']
 SCRIPT_DISPLAY = ['down', 'center', 'left', 'left', 'down', 'center', 'down', 'down', 'center',
-                  'soft_right'] + ['down'] * 6 + ['center', 'down', 'center', 'soft_right']  # RAM and 3×3
+                  'soft_right'] + ['down'] * 6 + \
+    ['center',  # Free RAM
+     'down', 'center', 'up', 'center', 'soft_right',  # Battery %: beside the icon
+     'down', 'center', 'soft_right']  # 3×3 menu
 TOGGLE_RAM = ['down', 'center'] + ['down'] * 7 + ['center', 'soft_right', 'up']
 SCRIPT_TIME = ['down', 'center', 'down', 'down', 'down', 'center', 'down'] + \
     ['right'] * 6 + ['soft_right']

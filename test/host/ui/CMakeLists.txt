@@ -403,6 +403,10 @@ foreach(board el71 s75)
 	add_test(NAME ui.cpu.${board} COMMAND ${sname} --walk "${FW89_ROOT}/test/ui/cpu.walk"
 		--out "${CMAKE_CURRENT_BINARY_DIR}/shots-${board}" --prefix cpu-
 		--goldens "${CMAKE_CURRENT_SOURCE_DIR}/goldens/${board}")
+	# The battery's percentage, the setting and the bar with it.
+	add_test(NAME ui.percent.${board} COMMAND ${sname} --walk "${FW89_ROOT}/test/ui/percent.walk"
+		--out "${CMAKE_CURRENT_BINARY_DIR}/shots-${board}" --prefix percent-
+		--goldens "${CMAKE_CURRENT_SOURCE_DIR}/goldens/${board}")
 	add_test(NAME ui.launcher.${board} COMMAND ${name} --walk "${FW89_ROOT}/test/ui/launcher.walk"
 		--out "${CMAKE_CURRENT_BINARY_DIR}/shots-${board}")
 	add_test(NAME ui.marquee.${board} COMMAND ${name} --walk "${FW89_ROOT}/test/ui/marquee.walk"
@@ -817,7 +821,7 @@ foreach(board el71 s75)
 		endforeach()
 	endforeach()
 	set_tests_properties(ui.shell.${board} ui.idle.${board} ui.calls.${board}
-	                     ui.settings.${board} ui.folder_pick.${board} ui.cpu.${board} ui.pictures.${board}
+	                     ui.settings.${board} ui.folder_pick.${board} ui.cpu.${board} ui.percent.${board} ui.pictures.${board}
 	                     ui.apps.${board} ui.j2me_output.${board} ui.viewer.${board} ui.terminal.${board} ui.terminal_paths.${board}
 		PROPERTIES ENVIRONMENT
 		"ASAN_OPTIONS=detect_leaks=0:exitcode=99;UBSAN_OPTIONS=print_stacktrace=1:halt_on_error=1:exitcode=98")

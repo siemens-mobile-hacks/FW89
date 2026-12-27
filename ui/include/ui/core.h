@@ -216,6 +216,7 @@ struct ui_status {
 	struct ui_zone zone;
 	bool cpu;             /* the CPU widget is on (FW89_SYS_CPU_WIDGET) */
 	bool ram;             /* free RAM in the status bar (FW89_SYS_RAM_WIDGET) */
+	uint8_t battery_percent; /* enum fw89_battery_percent (fw89/settings.h) */
 	bool message;         /* one came since Messages was last in front */
 	bool message_full;    /* one waits for room in the mailbox (fw89_sms_held) */
 };

@@ -3,7 +3,7 @@
 # host (ctest ui.icons.<board>, goldens icons-*): installs the packs of test/ui/icons, one of each
 # kind, and removes one.
 cfg noanim=1 hold=1 clock=14:41 date=2026-12-06 lang=en theme=dark build=fixed free=fixed
-status batt=76 card=0 play=none charging=0 locked=0
+status batt=76 card=0 play=none charging=0 locked=0 percent=1 # beside: with it inside a pack's battery isn't used
 expect home
 key center
 expect menu

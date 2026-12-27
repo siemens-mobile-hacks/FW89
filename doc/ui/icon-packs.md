@@ -36,7 +36,8 @@ use.
   SIM menu and Stopwatch, Fluent Emoji none for SIM menu and USB drive, Pixelarticons none for SIM
   menu.
 - Lucide's and Pixelarticons' batteries have at most three bars: one up to 50 %, two up to 80 %, three
-  above. Pixelarticons has no battery being charged and no airplane.
+  above. Pixelarticons has no battery being charged and no airplane. The status bar shows a pack's battery only
+  while Settings → Display → Battery % is *Off* or *Beside the icon*: the number in the icon needs FW89's own.
 - They have the sizes of the image's screen only, so one exported from a 132x176 phone has small
   pictures on a 240x320 one.
 

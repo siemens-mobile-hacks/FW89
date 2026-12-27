@@ -8,13 +8,16 @@
 
 #include <fw89/bus.h>
 #include <fw89/bluetooth.h>
+#include <fw89/settings.h>
 #include <platform/cpu.h>
 
 #include "ui/core.h"
 #include "ui/sounds.h"
 
 /* The battery (doc/ui/README.md, "Status bar"): a pack's picture for the level, or FW89's own drawn on the
- * pixel grid, filled in proportion to the charge, with a bolt beside it while it charges. */
+ * pixel grid, filled in proportion to the charge, with a bolt beside it while it charges. With the
+ * percentage in it (FW89_SYS_BATTERY_PERCENT) it is always FW89's own: larger, and the fill is soft, so that
+ * the digits stand out from the filled and from the empty part. */
 
 #define BATTERY_LOW_PCT 20 /* in the critical colour up to here */
 
@@ -24,6 +27,11 @@ enum {
 	BATTERY_NUB_W = UI_DENSITY_COMPACT ? 1 : 2,
 	BATTERY_NUB_H = 4,
 	BATTERY_FILL_W = BATTERY_W - 4, /* a line around it and a gap: a step per pixel */
+	NUMBERED_W = UI_DENSITY_COMPACT ? 13 : 23,
+	NUMBERED_H = UI_DENSITY_COMPACT ? 9 : 13,
+	NUMBERED_NUB_H = 5,
+	NUMBERED_FILL_OPA = 90,
+	DIGIT_H = UI_DENSITY_COMPACT ? 5 : 9,
 	BOLT_W = UI_DENSITY_COMPACT ? 4 : 5,
 	BOLT_H = 8,
 	BOLT_GAP = 1
@@ -33,6 +41,35 @@ static const uint8_t bolt[BOLT_H] = { /* its rows, the leftmost pixel in bit BOL
         0x1, 0x2, 0x6, 0xE, 0x7, 0x6, 0x4, 0x8
 #else
         0x01, 0x03, 0x06, 0x0F, 0x1E, 0x0C, 0x18, 0x10
+#endif
+};
+
+/* FW89's own digits for it, drawn here and not a font: only 0 to 9, and at most "100". */
+static const struct digit {
+	uint8_t w, rows[DIGIT_H]; /* the leftmost pixel in bit w - 1 */
+} digits[10] = {
+#if UI_DENSITY_COMPACT
+        {3, {0x07, 0x05, 0x05, 0x05, 0x07}},
+        {1, {0x01, 0x01, 0x01, 0x01, 0x01}},
+        {3, {0x07, 0x01, 0x07, 0x04, 0x07}},
+        {3, {0x07, 0x01, 0x07, 0x01, 0x07}},
+        {3, {0x05, 0x05, 0x07, 0x01, 0x01}},
+        {3, {0x07, 0x04, 0x07, 0x01, 0x07}},
+        {3, {0x07, 0x04, 0x07, 0x05, 0x07}},
+        {3, {0x07, 0x01, 0x01, 0x01, 0x01}},
+        {3, {0x07, 0x05, 0x07, 0x05, 0x07}},
+        {3, {0x07, 0x05, 0x07, 0x01, 0x07}},
+#else
+        {6, {0x1E, 0x33, 0x33, 0x33, 0x33, 0x33, 0x33, 0x33, 0x1E}},
+        {4, {0x03, 0x07, 0x0F, 0x03, 0x03, 0x03, 0x03, 0x03, 0x03}},
+        {6, {0x1E, 0x33, 0x03, 0x03, 0x06, 0x0C, 0x18, 0x30, 0x3F}},
+        {6, {0x1E, 0x33, 0x03, 0x03, 0x0E, 0x03, 0x03, 0x33, 0x1E}},
+        {6, {0x06, 0x0E, 0x0E, 0x16, 0x16, 0x26, 0x3F, 0x06, 0x06}},
+        {6, {0x3F, 0x30, 0x30, 0x3E, 0x03, 0x03, 0x03, 0x33, 0x1E}},
+        {6, {0x0E, 0x18, 0x30, 0x3E, 0x33, 0x33, 0x33, 0x33, 0x1E}},
+        {6, {0x3F, 0x03, 0x03, 0x06, 0x06, 0x0C, 0x0C, 0x18, 0x18}},
+        {6, {0x1E, 0x33, 0x33, 0x33, 0x1E, 0x33, 0x33, 0x33, 0x1E}},
+        {6, {0x1E, 0x33, 0x33, 0x33, 0x1F, 0x03, 0x03, 0x06, 0x1C}},
 #endif
 };
 
@@ -53,12 +90,12 @@ static uint16_t battery_icon(void) {
 	                          : FW89_ICON_BATTERY_FULL;
 }
 
-/* The columns that are filled: none only at 0 %, all of them only from 95 %. */
-static int32_t battery_fill(unsigned pct) {
-	int32_t w = (int32_t)(pct * BATTERY_FILL_W + 50) / 100;
+/* Of the inside's columns those that are filled: none only at 0 %, all of them only from 95 %. */
+static int32_t battery_fill(unsigned pct, int32_t inside) {
+	int32_t w = ((int32_t)pct * inside + 50) / 100;
 	if (!w && pct)
 		return 1;
-	return w >= BATTERY_FILL_W && pct < 95 ? BATTERY_FILL_W - 1 : LV_MIN(w, BATTERY_FILL_W);
+	return w >= inside && pct < 95 ? inside - 1 : LV_MIN(w, inside);
 }
 
 static void pixels(lv_event_t *e, const lv_draw_rect_dsc_t *d, int32_t x, int32_t y, int32_t w, int32_t h) {
@@ -85,48 +122,87 @@ static void pixel_paint(lv_event_t *e, lv_draw_rect_dsc_t *d) {
 	d->bg_color = lv_obj_get_style_text_color(lv_event_get_current_target_obj(e), 0);
 }
 
+static void bitmap(lv_event_t *e, const lv_draw_rect_dsc_t *d, int32_t x, int32_t y, const uint8_t *rows,
+        int32_t w, int32_t h) {
+	for (int32_t row = 0; row < h; row++)
+		for (int32_t col = 0, end; col < w; col = end + 1) {
+			for (end = col; end < w && rows[row] >> (w - 1 - end) & 1; end++)
+				;
+			pixels(e, d, x + col, y + row, end - col, 1);
+		}
+}
+
+static void battery_number(lv_event_t *e, const lv_draw_rect_dsc_t *d, int32_t x, unsigned pct) {
+	const struct digit *g[3];
+	int n = 0;
+	int32_t w = -1;
+	for (unsigned v = LV_MIN(pct, 100u), more = 1; more; v /= 10, more = v) {
+		g[n] = &digits[v % 10];
+		w += g[n++]->w + 1;
+	}
+	x += (NUMBERED_W - w + 1) / 2;
+	while (n--) {
+		bitmap(e, d, x, (NUMBERED_H - DIGIT_H) / 2, g[n]->rows, g[n]->w, DIGIT_H);
+		x += g[n]->w + 1;
+	}
+}
+
+enum { /* battery_draw()'s state, above the level */
+	BATTERY_BOLT = 0x100,
+	BATTERY_NUMBERED = 0x200
+};
+
 static void battery_draw(lv_event_t *e) {
 	lv_draw_rect_dsc_t d;
 	const unsigned state = (unsigned)(uintptr_t)lv_event_get_user_data(e);
-	const bool charging = state & 0x100;
+	const bool numbered = state & BATTERY_NUMBERED;
 	const unsigned pct = state & 0xFF;
+	const int32_t w = numbered ? NUMBERED_W : BATTERY_W, h = numbered ? NUMBERED_H : BATTERY_H;
+	const int32_t nub = numbered ? NUMBERED_NUB_H : BATTERY_NUB_H;
 	int32_t x = 0;
 	pixel_paint(e, &d);
-	if (charging) {
-		for (int32_t row = 0; row < BOLT_H; row++)
-			for (int32_t col = 0; col < BOLT_W; col++)
-				if (bolt[row] >> (BOLT_W - 1 - col) & 1)
-					pixels(e, &d, col, (BATTERY_H - BOLT_H) / 2 + row, 1, 1);
+	if (state & BATTERY_BOLT) {
+		bitmap(e, &d, 0, (h - BOLT_H) / 2, bolt, BOLT_W, BOLT_H);
 		x = BOLT_W + BOLT_GAP;
 	}
-	outline(e, &d, x, 0, BATTERY_W, BATTERY_H);
-	pixels(e, &d, x + BATTERY_W, (BATTERY_H - BATTERY_NUB_H) / 2, BATTERY_NUB_W, BATTERY_NUB_H);
-	if (pct != FW89_BATTERY_UNKNOWN)
-		pixels(e, &d, x + 2, 2, battery_fill(pct), BATTERY_H - 4);
+	outline(e, &d, x, 0, w, h);
+	pixels(e, &d, x + w, (h - nub) / 2, BATTERY_NUB_W, nub);
+	if (pct == FW89_BATTERY_UNKNOWN)
+		return;
+	if (!numbered) {
+		pixels(e, &d, x + 2, 2, battery_fill(pct, BATTERY_FILL_W), h - 4);
+		return;
+	}
+	lv_draw_rect_dsc_t soft = d;
+	soft.bg_opa = NUMBERED_FILL_OPA;
+	pixels(e, &soft, x + 1, 1, battery_fill(pct, w - 2), h - 2);
+	battery_number(e, &d, x, pct);
 }
 
 static bool battery_shown(void) {
 	return ui_status.charging || ui_status.battery != FW89_BATTERY_UNKNOWN;
 }
 
-static int32_t battery_width(void) {
-	return ui_icon_in_pack(battery_icon(), UI_IS_STATUS)
+static int32_t battery_width(bool numbered, bool with_bolt) {
+	return !numbered && ui_icon_in_pack(battery_icon(), UI_IS_STATUS)
 	               ? ui_icon_art_px(UI_IS_STATUS)
-	               : BATTERY_W + BATTERY_NUB_W + (ui_status.charging ? BOLT_W + BOLT_GAP : 0);
+	               : (numbered ? NUMBERED_W : BATTERY_W) + BATTERY_NUB_W +
+	                         (with_bolt ? BOLT_W + BOLT_GAP : 0);
 }
 
-static void battery(lv_obj_t *bar) {
-	if (ui_icon_in_pack(battery_icon(), UI_IS_STATUS)) {
+static void battery(lv_obj_t *bar, bool numbered, bool with_bolt) {
+	if (!numbered && ui_icon_in_pack(battery_icon(), UI_IS_STATUS)) {
 		ui_icon(bar, battery_icon() | FW89_ICON_FILL, UI_IS_STATUS,
 		        ui_status.charging || ui_status.battery <= 10 ? battery_color()
 		                                                       : UI_C_STATUSBAR_FOREGROUND);
 		return;
 	}
 	lv_obj_t *o = ui_box(bar);
-	lv_obj_set_size(o, battery_width(), BATTERY_H);
+	lv_obj_set_size(o, battery_width(numbered, with_bolt), numbered ? NUMBERED_H : BATTERY_H);
 	ui_set_text_color(o, battery_color(), LV_OPA_COVER);
 	lv_obj_add_event_cb(o, battery_draw, LV_EVENT_DRAW_MAIN,
-	        (void *)(uintptr_t)(ui_status.battery | (ui_status.charging ? 0x100u : 0)));
+	        (void *)(uintptr_t)(ui_status.battery | (with_bolt ? BATTERY_BOLT : 0u) |
+	                            (numbered ? BATTERY_NUMBERED : 0u)));
 }
 
 void ui_clock_text(char *buf, size_t len) {
@@ -383,7 +459,7 @@ uint32_t ui_stats_tick(void) {
 void ui_statusbar_update(lv_obj_t *bar) {
 	bool clock = lv_obj_get_user_data(bar) != NULL;
 	char buf[16];
-	int32_t used = 0, px = ui_icon_px(UI_IS_STATUS);
+	int32_t used = 0, name_w = 0, px = ui_icon_px(UI_IS_STATUS);
 	lv_obj_t *left;
 
 	lv_obj_clean(bar);
@@ -408,11 +484,11 @@ void ui_statusbar_update(lv_obj_t *bar) {
 		const char *text = ui_tr(keys[ui_status.limit < 4 ? ui_status.limit : 2]);
 
 		left = ui_label(bar, UI_T_CAPTION, UI_C_STATUSBAR_FOREGROUND_MUTED, text);
-		used += text_w(UI_T_CAPTION, text);
+		used += name_w = text_w(UI_T_CAPTION, text);
 	} else if (ui_status.registration != FW89_REG_OFF && ui_status.network[0]) {
 		/* The idle screen: the network's name where the clock is elsewhere. */
 		left = ui_label(bar, UI_T_CAPTION_STRONG, UI_C_STATUSBAR_FOREGROUND, ui_status.network);
-		used += text_w(UI_T_CAPTION_STRONG, ui_status.network);
+		used += name_w = text_w(UI_T_CAPTION_STRONG, ui_status.network);
 	} else {
 		left = ui_box(bar);
 	}
@@ -450,15 +526,35 @@ void ui_statusbar_update(lv_obj_t *bar) {
 	used += ui_icon_art_px(UI_IS_STATUS) *
 	        ((ui_status.playing >= 0) + ui_status.locked + ui_status.card + ui_status.usb +
 	         ui_status.voicemail + message + alarm + (profile != FW89_ICON_NONE));
-	if (battery_shown())
-		used += battery_width();
-	if (!UI_DENSITY_COMPACT && ui_status.battery != FW89_BATTERY_UNKNOWN) {
+	if (battery_shown()) {
+		/* What the others leave it; a network's name gives way. */
+		int32_t room = UI_SCREEN_W - 2 * UI_PAD - (used - name_w) -
+		               (int32_t)(lv_obj_get_child_count(bar) - (label != NULL)) * UI_SPACE_XS;
+		unsigned percent =
+		        ui_status.battery != FW89_BATTERY_UNKNOWN ? ui_status.battery_percent : FW89_PERCENT_OFF;
+		bool with_bolt = ui_status.charging;
 		snprintf(buf, sizeof(buf), "%u%%", ui_status.battery);
-		ui_label(bar, UI_T_CAPTION_STRONG, UI_C_STATUSBAR_FOREGROUND, buf);
-		used += text_w(UI_T_CAPTION_STRONG, buf);
+		int32_t text = text_w(UI_T_CAPTION_STRONG, buf);
+		if (percent == FW89_PERCENT_BESIDE && room < text + UI_SPACE_XS + battery_width(false, with_bolt))
+			percent = FW89_PERCENT_INSIDE;
+		if (percent == FW89_PERCENT_BESIDE) {
+			ui_label(bar, UI_T_CAPTION_STRONG, UI_C_STATUSBAR_FOREGROUND, buf);
+			used += text;
+			room -= text + UI_SPACE_XS;
+		}
+		/* A bar too full for all of it does without the bolt (the battery is green) and AM or PM. */
+		bool numbered = percent == FW89_PERCENT_INSIDE;
+		with_bolt = with_bolt && room >= battery_width(numbered, true);
+		if (clock && !ui_status.h24 && room < battery_width(numbered, with_bolt)) {
+			ui_clock_text(buf, sizeof(buf));
+			used -= text_w(UI_T_CAPTION_STRONG, buf);
+			buf[strcspn(buf, " ")] = '\0';
+			used += text_w(UI_T_CAPTION_STRONG, buf);
+			lv_label_set_text(left, buf);
+		}
+		battery(bar, numbered, with_bolt);
+		used += battery_width(numbered, with_bolt);
 	}
-	if (battery_shown())
-		battery(bar);
 	if (!label)
 		return;
 	int32_t width = stats_width(bar, used);

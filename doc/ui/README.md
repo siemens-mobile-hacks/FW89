@@ -979,7 +979,7 @@ is left alone: its defaults apply and changes to it are refused until the next s
 | `phone` | *SIM and network* (`apps/settings/phone.c`, `network.c`): Network ›, Access point ›, Answer automatically (toggle, off by default: a wired headset answers after 11 s of ringing), SIM codes ›, Fixed dialling ›; [below](#sim-and-network) | centre opens or toggles; 1–5 |
 | `settings-scrolled` | The same list scrolled to the end (scroll bar and counter) | – |
 | `sound` | Profile ›, Ringtone › and Message tone › ([Sound profiles](#sound-profiles)), Media volume and Tones (15-step bars), Key clicks (toggle), Equalizer › (the presets, as in Music), Pause on unplug (toggle). The volume keys change Media from anywhere | Up/Down choose, Left/Right change, centre toggles |
-| `display` | Brightness (5 steps, applied at once), Backlight → timeout list, Theme › ([themes.md](themes.md)), Icons › ([icon-packs.md](icon-packs.md)), Main menu › ([above](#main-menu)), Theme wallpaper (back from a user picture, `fw89_wallpaper_set(NULL)`; a toast confirms), CPU in status bar, Free RAM and 3×3 menu | Left/Right brightness, centre on Backlight, Theme, Icons, Main menu, Theme wallpaper or a toggle |
+| `display` | Brightness (5 steps, applied at once), Backlight → timeout list, Theme › ([themes.md](themes.md)), Icons › ([icon-packs.md](icon-packs.md)), Main menu › ([above](#main-menu)), Theme wallpaper (back from a user picture, `fw89_wallpaper_set(NULL)`; a toast confirms), CPU in status bar, Free RAM, Battery % › (`battery-percent`: Off, Beside the icon, In the icon; [status bar](#status-bar)) and 3×3 menu | Left/Right brightness, centre on Backlight, Theme, Icons, Main menu, Theme wallpaper, Battery % or a toggle |
 | `theme` | Light variant (toggle) and the colour schemes; Options: Install from file, and for an installed scheme Information, Export, Delete | centre applies; an installed scheme goes through `theme-keep` |
 | `theme-install`, `theme-info` | A scheme's name, author, version, licence, variants, parent and warnings | left softkey installs or replaces |
 | `theme-keep` | *Keep this theme?*, shown in the new colours with the seconds left of 15 | left softkey or centre keeps; Cancel, END or the time brings the old scheme back |
@@ -1061,12 +1061,20 @@ From left to right:
   ([Sound profiles](#sound-profiles));
 - a lock while the keypad is locked;
 - the memory card while one is inserted;
-- on the EL71, the battery percentage;
-- the battery, drawn on the pixel grid (`ui/chrome/chrome.c`): filled in proportion to the charge, a step
-  per pixel of its inside (13 on the EL71, 9 on 132 × 176), empty only at 0 % and full only from 95 %. Red at
-  20 % and below; green with a bolt beside it while charging, the level still shown. An icon pack that has
-  battery icons shows its own instead, which know five levels (10, 25, 50, 80 %). On a phone whose battery can't be read (`FW89_BATTERY_UNKNOWN`) there is neither, unless it
-  charges, and About says *Unknown*.
+- the battery, drawn on the pixel grid (`ui/chrome/chrome.c`), red at 20 % and below, green with a bolt beside
+  it while charging. Settings → Display → *Battery %* (`FW89_SYS_BATTERY_PERCENT`) puts the percentage
+  - *in the icon* (the default on every phone): 23 × 13 px on 240 × 320 and 13 × 9 on 132 × 176, with FW89's
+    own digits (6 × 9 and 3 × 5 px, drawn from tables there, not a font). The fill, in proportion to the
+    charge, is soft and the digits solid over both parts: inverted digits can't be read where the fill's edge
+    crosses them;
+  - *beside the icon*, or, where the bar has no room for that, in it;
+  - or nowhere (*Off*).
+
+  Without the number in it the battery is 17 × 10 or 13 × 8 px and its fill solid, a step per pixel of its
+  inside (13 or 9), and an icon pack that has battery icons shows its own, which know five levels (10, 25, 50,
+  80 %). Either way the fill is empty only at 0 % and full only from 95 %. In a bar too full for everything the
+  bolt goes first, then AM or PM, so that the clock isn't cut. On a phone whose battery can't be read
+  (`FW89_BATTERY_UNKNOWN`) there is neither battery nor number, unless it charges, and About says *Unknown*.
 
 **The CPU widget** (off by default; `FW89_SYS_CPU_WIDGET`, kept in the UI's "system"
 namespace) shows what the CPU did over the last second, in the caption font and the secondary
