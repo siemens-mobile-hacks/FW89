@@ -108,6 +108,9 @@ unsigned sdk_audio_volume_from(unsigned level);
 unsigned sdk_audio_volume_to(unsigned step);
 /* How many of the stock's tones audiod can play (AUDIOD_STOCK_TONE). */
 unsigned sdk_audio_stock_tones(void);
+/* A request to powerd and its answer, in req (ui/sdk/sdk_ui.c). 0 or -errno. */
+struct powerd_req;
+int sdk_powerd_call(uint16_t type, struct powerd_req *req);
 /* The volume audiod reported in an event, so fw89_audio_volume() needs no call. */
 void sdk_audio_volume_heard(unsigned level);
 /* A side key must not wait for the service to save the volume. */

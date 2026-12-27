@@ -137,9 +137,10 @@ dumps in `FW89_*FULLFLASH_*` and `FW89_AUDIO_*`, or lies in the data directory. 
 mounts the phone's own FFS partitions ([ramboot.md](ramboot.md)).
 
 **Stock data in the image.** The image carries the stock data it uses (DSP stream, NTC table, audio
-script, MIDI bank, SRT tones) for each of its phones, bundled at `build` time from
+script, MIDI bank, SRT tones, vibration patterns) for each of its phones, bundled at `build` time from
 `FW89_FULLFLASH_<PHONE>` or `FW89_AUDIO_<PHONE>`, and reads nothing of it from the phone. A phone
-without a fullflash, or with one whose data isn't accepted, fails the build.
+without a fullflash, or with one whose data isn't accepted, fails the build. Only missing vibration
+patterns are a warning that names them: the image then vibrates in plain pulses.
 
 **Images and phones.** Phones of one screen size share a flash image: `sgold2-240x320` (EL71 and E71)
 and `sgold2-132x176` (S75 and S68), both from `boards/images.toml`, and `sgold-132x176` (the S66's

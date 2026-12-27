@@ -238,6 +238,9 @@ class Phone:
         return f'{path} did not end within {timeout} s'
 
     def plug(self, accessory):
+        # Or a headset takes the console's lines (doc/hw/accessory.md fact 14).
+        emu('serial', self.name, '--send', r'fw89 audio keep-uart\r', '--expect', 'audio: keep-uart',
+            '--timeout', 15)
         if not emu('mon', self.name, 'qom-set', '/machine/peripheral/IO_CONNECTOR', 'accessory',
                    accessory):
             return False

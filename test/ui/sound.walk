@@ -10,10 +10,10 @@ expect home
 status call=incoming number=1001
 expect call
 saw ring 0 level 15 loops -1
-saw vibrate 100 500
+saw vibrate pattern 2 5000
 elapse 2600
 wait 100
-saw vibrate 100 500
+saw vibrate pattern 2 5000
 key soft_left
 saw vibrate 0 0
 saw ring off
@@ -28,7 +28,7 @@ status call=none
 # A volume key silences it; the call goes on ringing.
 status call=incoming number=1001
 saw ring 0 level 15 loops -1
-saw vibrate 100 500
+saw vibrate pattern 2 5000
 key volume_up
 expect call
 saw vibrate 0 0
@@ -52,7 +52,7 @@ key center
 expect home+toast
 shot vibrate-only
 status call=incoming number=1001
-saw vibrate 100 500
+saw vibrate pattern 2 5000
 status call=none
 saw vibrate 0 0
 saw ring off resume
@@ -69,7 +69,7 @@ expect home+toast
 text Ringtones off
 shot tones-off
 status call=incoming number=1001
-saw vibrate 100 500
+saw vibrate pattern 2 5000
 status call=none
 saw vibrate 0 0
 saw ring off resume
@@ -128,7 +128,7 @@ expect settings/profiles
 shot for-a-time
 status call=incoming number=1001
 saw ring 0 level 15 loops -1
-saw vibrate 100 500
+saw vibrate pattern 2 5000
 status call=none
 saw vibrate 0 0
 saw ring off resume
@@ -155,7 +155,52 @@ saw ring 1 level 12 loops 1
 key soft_right
 saw ring off resume
 expect settings/sound
+# The vibration pattern: each plays once when the focus rests on it, the chosen one again.
+key down
+key down
+key center
+expect settings/vibration
+text Standard
+shot vibration-call
+key down
+wait 400
+saw vibrate pattern 3 -2
+key down
+saw vibrate 0 0
+key down                      # passed quickly: not played
+wait 400
+saw vibrate pattern 5 -2
+key center
+saw vibrate pattern 5 -2
+shot vibration-chosen
+cfg lang=ru
+shot vibration-call-ru
+cfg lang=en
+# A call takes it over, with the chosen pattern.
 status call=incoming number=1001
 saw ring 1 level 16 loops -1
-saw vibrate 100 500
+saw vibrate pattern 5 5000
+key down                      # not while it rings
+status call=none
+saw vibrate 0 0
+saw ring off resume
+key soft_right
+expect settings/vibration
+key down
+wait 400
+saw vibrate pattern 6 -2
+key soft_right
+saw vibrate 0 0
+expect settings/sound
+text Shock
+key down
+key center
+expect settings/vibration
+text SMS vibration
+shot vibration-message
+key soft_right
+expect settings/sound
+status call=incoming number=1001
+saw ring 1 level 16 loops -1
+saw vibrate pattern 5 5000
 status call=none

@@ -66,7 +66,7 @@ OPEN_SETTINGS = ['center', 'hash']
 # apps/settings; Up and Down skip section rows). Settings comes back on the screen the walk left it
 # on (D20 amended 2026-12-11). The main menu keeps Settings selected.
 SCRIPT_OPEN_SOUND = ['center', 'center', '1']  # Menu remembers Settings, 1 selects Sound.
-SCRIPT_SOUND = ['down', 'down', 'down',  # past Profile and the tones
+SCRIPT_SOUND = ['down'] * 5 + [  # past Profile, the tones and their vibration
                 'left', 'left', 'left', 'left', 'left',  # Media 9 -> 4
                 'down', 'right', 'right',  # Tones 8 -> 10
                 'down', 'center',  # Key clicks on

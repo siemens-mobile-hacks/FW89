@@ -82,10 +82,14 @@ void fw89_app_keep_running(fw89_app *app, bool keep);
 void fw89_app_keep_screen_on(fw89_app *app, bool on);
 /* Replace the motor pulse. Strength 0..100, duration 0..INT32_MAX ms. Zero in either
    cancels this app's pulse, as does closing the app. Returns the drive given to the motor, 0..84
-   (0: too weak to turn it; before SDK 0.94 always 0), or a negative errno.
+   (0: too weak to turn it; before SDK 0.94 always 0), or a negative errno: -EBUSY while a call, a
+   message or an alarm vibrates. A pulse longer than the phone's stock firmware gives is cut into
+   shorter ones with pauses (SDK 0.97).
    Strength | FW89_VIBRATE_JAVA: as the stock firmware vibrates for a MIDlet, in short pulses, whole
    steps of 60 ms and never with a cable or a charger in (SDK 0.94). */
 #define FW89_VIBRATE_JAVA 0x100
+/* As the phone's stock firmware tests its motor, whatever the strength (SDK 0.97). */
+#define FW89_VIBRATE_TEST 0x200
 int fw89_app_vibrate(fw89_app *app, unsigned strength, uint32_t ms);
 /* Restarts the phone as the Phone menu's Restart does: the shutdown screen, audio stopped, files
    synced, then powerd's reset. Returns at once; the phone goes on until then. (SDK 0.48) */

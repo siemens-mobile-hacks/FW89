@@ -710,7 +710,6 @@ def check_charger_removed(phone, failures):
                           (rb'powerd: sync', 'no sync')):
         if not expect(phone, pattern, start, failures, f'removed: {what}', 20):
             return
-    # switch_off() doesn't drain the console, so "power: off" may be cut: check the PMIC itself.
     deadline = emu.PhoneDeadline(phone.name, 5)
     while not any(reg == PMIC_POWER and val & POWEROFF for _, reg, val in phone.pmic_writes()):
         if deadline.expired():

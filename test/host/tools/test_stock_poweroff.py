@@ -1,7 +1,8 @@
 # SPDX-License-Identifier: MIT
 """tools/re/stock_poweroff.py: classifies a stock's switch-off from PMIC trace lines (synthetic
-here, no stock bytes) and checks it against r65_stock.py R65_POWEROFF."""
+here, no stock bytes) and compares it with FW89's."""
 import importlib.util
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -29,10 +30,27 @@ class StockPoweroffTest(unittest.TestCase):
     def test_check(self):
         off = stock_poweroff.classify(True, OFF)
         self.assertEqual(stock_poweroff.check({'phone': 's66', 'poweroff': off}), [])
-        self.assertTrue(stock_poweroff.check({'phone': 'sk65', 'poweroff': off}))
+        late = stock_poweroff.classify(True, OFF + '\n' + trace((301.0, '12', '00')))
+        self.assertTrue(stock_poweroff.check({'phone': 'sk65', 'poweroff': late}))
         missed = stock_poweroff.classify(False, trace((0.15, '0E', '10')))
         self.assertEqual(stock_poweroff.check({'phone': 'sk65', 'poweroff': missed}), [])
-        self.assertEqual(stock_poweroff.check({'phone': 'el71', 'poweroff': off}), [])
+        self.assertEqual(stock_poweroff.check({'phone': 'el71', 'poweroff': late}), [])
+
+    def test_code(self):
+        # Made up: 32 NOPs, the routine's shape, its call, and a polled write that is not a stock's.
+        nop, call = (0xE1A00000).to_bytes(4, 'little'), (0xEB000000).to_bytes(4, 'little')
+        routine = b''.join(w.to_bytes(4, 'little') for w in (
+            0xE51F0000, 0xE92D4008, 0xE5D0100E, 0xE3A030FF, 0xE280200E, 0xE3811004, 0xE5C0100E))
+        image = routine + 4 * nop + call + nop + stock_poweroff.DEVICE_31.to_bytes(4, 'little') + call
+        with tempfile.NamedTemporaryFile() as f:
+            f.write(image + 100 * nop)
+            f.flush()
+            got = stock_poweroff.code(f.name)
+        self.assertEqual((got['power_off'], got['polled']), ('A0000000', 'A0000040'))
+        self.assertTrue(stock_poweroff.check_code({'phone': 'm65', 'code': got}))
+        self.assertFalse(stock_poweroff.check_code(
+            {'phone': 'm65', 'code': {'hash': stock_poweroff.POLLED_WRITE}}))
+        self.assertTrue(stock_poweroff.check_code({'phone': 'm65', 'code': {'found': 0}}))
 
 
 if __name__ == '__main__':

@@ -25,7 +25,7 @@ import overlay  # noqa: E402
 from bsp import BoardError, load_board, cfi_geometry, chip_select, cpu_gpios, flash_ids  # noqa: E402
 from r65_display import R65_DISPLAY  # noqa: E402
 from r65_stock import (R65_AUDIO_SCALE, R65_BATTERY, R65_CARD_SLOT, R65_CHARGE,  # noqa: E402
-                       R65_CHARGE_ENABLED, R65_DSP_STREAM, R65_EEFULL, R65_MICROPHONE, R65_POWEROFF, R65_SIDE_KEYS,
+                       R65_CHARGE_ENABLED, R65_DSP_STREAM, R65_EEFULL, R65_MICROPHONE, R65_SIDE_KEYS,
                        R65_SLIDER, R65_SPEAKER, R65_SPEAKER_DSP, microphone_filter, speaker_filter)
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -271,7 +271,6 @@ def r65_board(name):
     b.hwid, b.mobile_type = R65[name]
     b.version = SGOLD_BOOTCORE_VERSIONS[0]
     b.light_boost, b.light_level = 'vboost', R65_LIGHT_LEVEL.get(name, 0x40)
-    b.power_off = name in R65_POWEROFF
     named = {alias: pins[k] for k, alias in board['gpio']['aliases'].items()}
     b.slider = [named[n] for n in R65_SLIDER.get(name, ())]
     b.speaker_route, b.speaker_steps = R65_SPEAKER[name]

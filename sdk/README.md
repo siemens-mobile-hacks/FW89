@@ -1,5 +1,5 @@
 <!-- SPDX-License-Identifier: MIT -->
-# FW89 SDK v0.97
+# FW89 SDK v0.98
 
 The SDK is everything an app in `apps/` may use: the headers in `sdk/include/fw89` and POSIX.
 The build rejects any other include from an app (`tools/check_includes.py`, layer `apps`), so an
@@ -256,7 +256,8 @@ version added, for choosing that oldest version.
 | 0.94 | `fw89_app_vibrate` returns the motor's drive; `FW89_VIBRATE_JAVA`: as the stock vibrates for a MIDlet |
 | 0.95 | `<fw89/system/sim.h>`: `fw89_sim_info`, `fw89_sim_read`; `FW89_TEXT_HEADING`: headings in dense text |
 | 0.96 | `FW89_SYS_BATTERY_PERCENT`, `enum fw89_battery_percent`: the battery's percentage beside its icon in the status bar, in it, or not at all; `enum fw89_slider_lock`: `FW89_SYS_SLIDER_LOCK` has three values; `fw89_device.slider` is false on the SK65, whose keyboard turns |
-| 0.97 | `FW89_ROW_KEY`, `FW89_ROW_NOTE`, `FW89_ROW_DIM2`, `FW89_ROW_DIM3`; `FW89_ICON_KEY_PRESS`, `FW89_ICON_KEY_HOLD`; `FW89_SYS_SWITCHER_LIST`; `<fw89/system/keys.h>`: what the phone's keys do |
+| 0.97 | `fw89_vibration_name`, `fw89_vibration_pick`: the vibration pattern of calls, messages and alarms |
+| 0.98 | `FW89_ROW_KEY`, `FW89_ROW_NOTE`, `FW89_ROW_DIM2`, `FW89_ROW_DIM3`; `FW89_ICON_KEY_PRESS`, `FW89_ICON_KEY_HOLD`; `FW89_SYS_SWITCHER_LIST`; `<fw89/system/keys.h>`: what the phone's keys do |
 
 ## The function table and the exports
 

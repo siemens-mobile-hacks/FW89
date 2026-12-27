@@ -31,15 +31,14 @@
 #include <nuttx/syslog/syslog.h>
 
 #include <hal/rtc.h>
+#include <hal/vibra.h>
 #include <hal/wdt.h>
 #include <platform/logs.h>
 #if CRASH_EXIT
 #include <board.h>
 #include <hal/cfi.h>
 #include <platform/exitlog.h>
-#if !defined(CONFIG_PMB887X_SGOLD_FULL)
 #include <hal/pmic.h>
-#endif
 #endif
 
 #include "fw89_crash.h"
@@ -622,7 +621,7 @@ static int panic_cb(struct notifier_block *nb, unsigned long action, void *data)
 		mask_all();
 		on_stack(go_to, (void *)STOPPED, STACK_TOP);
 		seal();
-#if CRASH_EXIT && !defined(CONFIG_PMB887X_SGOLD_FULL)
+#if CRASH_EXIT
 		hal_pmic_crash_beep(true);
 #endif
 		hal_pmic_wdt_stop();
@@ -637,6 +636,7 @@ static int panic_cb(struct notifier_block *nb, unsigned long action, void *data)
 	if (fatal) {
 		mask_all();
 		hal_pmic_wdt_last_lease(LEASE_US);
+		hal_vibra_panic_off();
 	}
 	if (fatal)
 		hal_rtc_mark_set(HAL_RTC_MARK(HAL_RTC_MARK_REPORT, 0, 0));
@@ -690,6 +690,7 @@ void platform_hang_report(enum platform_hang how, const char *what, int tid, con
 	tried = true;
 	mask_all();
 	hal_pmic_wdt_last_lease(LEASE_US);
+	hal_vibra_panic_off();
 	const int stopped = fw89_crash_stop();
 	fw89_logs_crashed(false);
 	hal_rtc_mark_set(HAL_RTC_MARK(HAL_RTC_MARK_REPORT, 0, 0));

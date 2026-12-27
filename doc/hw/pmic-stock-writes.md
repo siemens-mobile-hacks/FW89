@@ -200,13 +200,26 @@ leave the screensaver and then held 10 s: CX70v56 (0E=14 at 560.803 s), CF75v23 
 CX65v50 (249.966), SL65v53 (250.271), C72v22 (255.823), C75v24 (251.310), C65v56 (302.171),
 CX75v25 (251.895) and the alternate M75 dump of [backlight.md](backlight.md) (251.977). In
 each 0E=14 is the last PMIC write and the emulator stops at it. Before it come the
-switch-off tune and 07=0D (on the CX75 and M75, 06=2F); none turns the light off first. Not
-traced: M65 (the clean dump stays in the bootcore), SP65 and C6V (no emulator device of
-their own), SK65 (its End is on the keyboard expander; the key did not reach the stock),
-ME75 (a near-blank idle screen; End had no effect in 15 minutes).
-`tools/re/stock_poweroff.py` repeats this run per dump; its `--check` compares the result
-with `tools/boardgen/r65_stock.py` R65_POWEROFF, the traced boards, from which the board
-descriptor's `power_off` comes.
+switch-off tune and 07=0D (on the CX75 and M75, 06=2F); none turns the light off first.
+`tools/re/stock_poweroff.py` repeats this run per dump.
+
+**The other five by their code.** Not traced, but for the C6V: M65 (the clean dump stays in the
+bootcore), SP65 (it ends by itself on the S65's device), SK65 and ME75 (End has no effect). `PASIC_PowerOff` is the same 17 instructions in every SGOLD stock, and
+so are the 66 of the polled write it ends in, but for call offsets and literals
+(`tools/re/stock_poweroff.py --code --check`, one hash for all). So every phone's request is POWER's
+shadow | 4 in that one transfer:
+
+| Phone, firmware | `PASIC_PowerOff` | polled write | 0E at the stock's start | Proof |
+|---|---|---|---|---|
+| M65v58 | A123800C | A123D898 | not seen: the clean dump stays in the bootcore | code |
+| SK65v50 | A09760DC | A097B968 | 10 at 0.187 s | code |
+| SP65 | A1253454 | A1258CE0 | 10 at 0.157 s (the S65's emulator device) | code |
+| C6V | A131A974 | A131EF50 | 10 at 0.154 s (the C65's device) | code; End held in the emulator: 0E=14 last |
+| ME75v22 | A07E1054 | A07E68EC | 10 at 0.155 s | code |
+
+10 is also the register's reset value ([watchdog.md](watchdog.md) fact 11). FW89 sends 0E=14 on all 16
+phones; one whose PMIC didn't take it goes off by the watchdog 3 s after the last toggle, and the
+console says "power: PMIC switch-off request failed" if the transfer itself failed.
 
 FW89 sends this command only from `power_off()` (a requested switch-off, or the PMIC's
 overtemperature on a board that charges) on a board with `power_off`, after reading a type 0 D1094
