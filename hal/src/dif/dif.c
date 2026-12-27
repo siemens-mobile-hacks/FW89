@@ -246,7 +246,7 @@ int hal_dif_panel_strap(void) {
 
 	bool el71 = fw89_board_is(FW89_PHONE_EL71) || fw89_board_is(FW89_PHONE_E71);
 
-	if (!el71 && !fw89_board_is(FW89_PHONE_S75))
+	if (!el71 && !fw89_board()->w2182)
 		return -ENOTSUP;
 	if (!initialized)
 		return -EINVAL;

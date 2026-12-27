@@ -3,7 +3,7 @@
 """FW89's build front end (doc/development.md, "Building FW89").
 
   tools/fw89.py build release|debug|ram|bringup|all [--board B ...] [--parallel N] [--fresh]
-  tools/fw89.py build --board el71|e71|sgold2-240x320|s75|s68|sgold2-132x176|s66|sgold-132x176 [--debug] [--config fw89|nsh|bare]
+  tools/fw89.py build --board el71|e71|sgold2-240x320|s75|s68|c81|sgold2-132x176|s66|sgold-132x176 [--debug] [--config fw89|nsh|bare]
                       [--fresh] [-v] [--ram]
   tools/fw89.py flash --board B [--debug] [--config C] [--base FULLFLASH] [--data-dir DIR | --blank-data] [--out FILE]
                       [--also BOARD=FULLFLASH ...] [--install-out FILE] [--apps-out PATTERN]
@@ -34,9 +34,9 @@ flash and run give /data an empty volume, what FW89's own format writes
 (build/data-empty/, made by mksieffs once and reused), or the files of --data-dir; with
 --blank-data the data region stays erased and the phone formats it on first boot.
 OUT is build/<board> (release) or build/<board>-debug (--debug, NuttX config fw89-debug).
-One flash image serves the phones of an image of boards/images.toml (D84): the S75 and the S68
-share sgold2-132x176, which finds the phone at start. Building it (--board sgold2-132x176, or
---board s75 or s68) makes build/sgold2-132x176[-debug]/fw89-sgold2-132x176.img; each of its phones
+One flash image serves the phones of an image of boards/images.toml (D84): the S75, the S68
+and the C81 share sgold2-132x176, which finds the phone at start. Building it (--board sgold2-132x176, or
+--board s75, s68 or c81) makes build/sgold2-132x176[-debug]/fw89-sgold2-132x176.img; each of its phones
 then gets in build/<board>[-debug]/ the image as fw89-<board>.img and .elf (hard links) and in
 gen/ its own flashmap.json, with the image's board.h and board.c, for flash, run and the tests.
 The EL71 and E71 share sgold2-240x320 in the same way. Every fw89 image and RAM payload carries
@@ -110,12 +110,12 @@ else:
     sys.path.insert(0, str(ROOT / 'tools'))
     import apps_image  # noqa: E402
 
-BOARDS = ('el71', 'e71', 's75', 's68')
+BOARDS = ('el71', 'e71', 's75', 's68', 'c81')
 # boards/images.toml: the images several phones share, by name (D84).
 SHARED_IMAGES = {name: image['boards'] for name, image in board_images.images()[1].items()
                  if len(image['boards']) > 1}
 # The phone's FFS layout (sieffs): ELKA or SGOLD2.
-DATA_LAYOUT = {'el71': 'elka', 'e71': 'elka', 's75': 'sgold2', 's68': 'elka'}
+DATA_LAYOUT = {'el71': 'elka', 'e71': 'elka', 's75': 'sgold2', 's68': 'elka', 'c81': 'elka'}
 CONFIGS = ('fw89', 'nsh', 'bare')
 CROSS = 'arm-none-eabi-'
 FW89IMG = ROOT / 'tools/fw89img/fw89img'

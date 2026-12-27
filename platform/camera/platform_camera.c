@@ -93,8 +93,8 @@ static void enter(void) {
 }
 
 static bool bridge(void) {
-#if FW89_IMAGE_HAS_S75
-	return fw89_board_is(FW89_PHONE_S75);
+#if FW89_IMAGE_HAS_W2182
+	return fw89_board()->w2182;
 #else
 	return false;
 #endif
@@ -162,7 +162,7 @@ static struct siecamera_area area_in(const struct field *f, const struct siecame
 	        (uint16_t)h, (uint16_t)width, (uint16_t)height};
 }
 
-#if FW89_IMAGE_HAS_S75
+#if FW89_IMAGE_HAS_W2182
 /* The display's bus for the bridge, which shares it, once the screen is drawn whole. */
 static int bridge_bus(void) {
 	for (unsigned ms = 0; display_drawing() && !aborted && ms < DRAWN_WAIT_MS; ms += 2)
@@ -176,8 +176,8 @@ static int session_up(void) {
 	if (!camera)
 		return -ENODEV;
 	int ret;
-#if FW89_IMAGE_HAS_S75
-	if (fw89_board_is(FW89_PHONE_S75)) {
+#if FW89_IMAGE_HAS_W2182
+	if (fw89_board()->w2182) {
 		aborted = false;
 		ret = bridge_bus();
 		if (ret)
@@ -202,8 +202,8 @@ static int session_up(void) {
 
 static int session_down(void) {
 	int ret = 0;
-#if FW89_IMAGE_HAS_S75
-	if (fw89_board_is(FW89_PHONE_S75)) {
+#if FW89_IMAGE_HAS_W2182
+	if (fw89_board()->w2182) {
 		ret = display_bus_acquire();
 		if (ret)
 			return ret;
@@ -267,8 +267,8 @@ static int capture(const struct siecamera_geometry *g, uint8_t **frame, bool ski
 			hal_dma_free(buf);
 		return -ENOMEM;
 	}
-#if FW89_IMAGE_HAS_S75
-	if (fw89_board_is(FW89_PHONE_S75)) {
+#if FW89_IMAGE_HAS_W2182
+	if (fw89_board()->w2182) {
 		*frame = buf;
 		int rc = bridge_bus();
 		if (rc)
@@ -293,8 +293,8 @@ static int capture(const struct siecamera_geometry *g, uint8_t **frame, bool ski
 /* Stills and dumps at the stock's sensor timing (siecamera_video_timing): 1 when it changed, so
    the next frame, partly in the old timing, is skipped. */
 static int still_timing(void) {
-#if FW89_IMAGE_HAS_S75
-	if (fw89_board_is(FW89_PHONE_S75))
+#if FW89_IMAGE_HAS_W2182
+	if (fw89_board()->w2182)
 		return 0;
 #endif
 	int ret = siecamera_capture_cancel(camera);
@@ -381,8 +381,8 @@ static int show(const struct siecamera_area *a, uint16_t *rgb) {
    old one are skipped. */
 static int preview_capture(
         struct siecamera_geometry *g, bool recording, uint8_t **frame, uint64_t *ended) {
-#if FW89_IMAGE_HAS_S75
-	if (fw89_board_is(FW89_PHONE_S75)) {
+#if FW89_IMAGE_HAS_W2182
+	if (fw89_board()->w2182) {
 		*frame = preview;
 		int rc = capture(g, frame, false);
 		*ended = hal_time_us();
@@ -582,7 +582,7 @@ int camera_exposure(int level) {
 	int ret = -EINVAL;
 	if (users && !bridge()) {
 		ret = siecamera_exposure(camera, level);
-#if FW89_IMAGE_HAS_S75
+#if FW89_IMAGE_HAS_W2182
 	} else if (users) {
 		ret = display_bus_acquire();
 		if (!ret) {
@@ -689,7 +689,7 @@ int camera_picture(
 
 int camera_jpeg(unsigned size, unsigned zoom, enum camera_flash flash,
         const uint8_t reciprocals[128], camera_jpeg_fn fn, void *ctx) {
-#if FW89_IMAGE_HAS_S75
+#if FW89_IMAGE_HAS_W2182
 	/* Once is enough to know that a phone's encoder doesn't do. */
 	static bool useless;
 	/* The bridge encodes whole sensor frames only. */
@@ -745,8 +745,8 @@ int camera_jpeg_file(unsigned size, unsigned zoom, unsigned quality, camera_file
 }
 
 int camera_dump(unsigned size, camera_write_fn write, void *ctx) {
-#if FW89_IMAGE_HAS_S75
-	if (fw89_board_is(FW89_PHONE_S75))
+#if FW89_IMAGE_HAS_W2182
+	if (fw89_board()->w2182)
 		return -ENOTSUP;
 #endif
 	if (size > CAMERA_SIZES || !write)

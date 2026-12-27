@@ -78,9 +78,9 @@ static void test_geometry(void) {
 #if FW89_IMAGE_HAS_EL71
 	CHECK(d->blocks == 157 && d->buffer == 1024, "EL71: 157 blocks, buffer %u", d->buffer);
 #else
-#if FW89_IMAGE_HAS_S68
+#if FW89_IMAGE_HAS_S68 || FW89_IMAGE_HAS_C81
 #ifdef FAKE_INTEL_PAIR
-	CHECK(d->blocks == 157 && d->buffer == 64, "S68 pair: 157 blocks, buffer %u", d->buffer);
+	CHECK(d->blocks == 157 && d->buffer == 64, "Intel pair: 157 blocks, buffer %u", d->buffer);
 #else
 	CHECK(d->blocks == 157 && d->buffer == 1024, "S68: 157 blocks, buffer %u", d->buffer);
 #endif
@@ -110,7 +110,7 @@ static const uint32_t borders[] = {0xA1000000u, 0xA1200000u, 0xA1400000u, 0xA160
 #elif defined(FAKE_INTEL_PAIR)
 static const uint32_t borders[] = {0xA1000000u, 0xA1200000u, 0xA1400000u, 0xA1600000u, 0xA1800000u,
         0xA1A00000u, 0xA1C00000u, 0xA1E00000u, 0xA2000000u};
-#define STOCK_BORDER 0xA1C00000u
+#define STOCK_BORDER (FW89_IMAGE_HAS_C81 ? 0xA2000000u : 0xA1C00000u)
 #elif FW89_IMAGE_HAS_S68
 static const uint32_t borders[] = {0xA1000000u, 0xA1800000u, 0xA2000000u};
 #define STOCK_BORDER 0xA1800000u

@@ -158,7 +158,7 @@ bool hal_sccu_init(void) {
 	if (!routine_load())
 		return false;
 #else
-	const uint32_t wakeup = fw89_board()->phone == FW89_PHONE_S75 ? HWWAKEUP_S75 : HWWAKEUP;
+	const uint32_t wakeup = fw89_board()->wake_external ? HWWAKEUP_S75 : HWWAKEUP;
 	const uint32_t spcr = SCCU_SPCR_DREN;
 #endif
 	/* The SCCU's clock: FPI2 / 2, 13 MHz, which the reference measurement counts (SCU_CLC, the

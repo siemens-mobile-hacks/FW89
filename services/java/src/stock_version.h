@@ -20,6 +20,7 @@ static const struct java_stock_version java_stock_versions[] = {
         {"S65", "58"},  {"SP65", "50"}, {"CX65", "50"}, {"CX70", "56"}, {"M65", "58"},
         {"C75", "24"},  {"ME75", "24"}, {"CX75", "25"}, {"M75", "25"},  {"SK65", "50"},
         {"C65", "56"},  {"C6V", "25"},  {"C72", "22"},  {"CF75", "23"}, {"SL65", "53"},
+        {"C81", "51"},
 };
 
 /* The model's version; "0" for a phone that matches no board (still a number: MicroReader and

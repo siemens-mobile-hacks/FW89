@@ -245,7 +245,7 @@ static void run(uint8_t id) {
 		EXPECT(log_[i].reg != D1094XX_SUPPLY_ENABLE_1, "id 0x%02x: audio switches the SIM's supply", id);
 	EXPECT(logged(at, D1094XX_SUPPLY_VOLTAGE_2, 0x06), "SUPPLY_MODE");
 	/* A stock loudspeaker step of each board (pmic-stock-writes.md, AMPLIFIER_GAIN_4_5). */
-#if FW89_IMAGE_HAS_S75
+#if FW89_IMAGE_HAS_S75 || FW89_IMAGE_HAS_C81
 	const uint8_t step = 0x0F;
 #elif FW89_IMAGE_HAS_S68
 	const uint8_t step = 0x10;

@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: MIT
-"""boardgen's tables for the EL71, E71, S75 and S68 against references that don't go
+"""boardgen's tables for the EL71, E71, S75, S68 and C81 against references that don't go
 through boardgen:
 
 - GPIOs: the bsp's generated lib/gen/board_siemens_<board>.h, resolved through pmb8876_regs.h;
@@ -28,7 +28,8 @@ import overlay  # noqa: E402
 BSP = ROOT / 'third_party' / 'bsp' / 'lib'
 HWDB = ROOT / 'third_party' / 'hwdb'
 TMP = ROOT / 'build' / 'host-tests' / 'boardgen'
-BOARDS = {'el71': 'siemens-el71', 'e71': 'siemens-e71', 's75': 'siemens-s75', 's68': 'siemens-s68'}
+BOARDS = {'el71': 'siemens-el71', 'e71': 'siemens-e71', 's75': 'siemens-s75', 's68': 'siemens-s68',
+          'c81': 'siemens-c81'}
 # D20 and the bsp boards: the app switcher key, and whether there is a slider. The hardware IDs
 # are the ones the stock firmware accepts (doc/hw/boot-handover.md, "Hardware ID").
 EXPECTED = {
@@ -41,6 +42,8 @@ EXPECTED = {
             'panel': ('ssd1286', 132, 176, 0), 'bsp_panel': 'pcf8882', 'hardware_id': 400, 'card': ('0', '0')},
     's68': {'app_switcher': 'CAMERA', 'slider': [], 'block': 0x40000,
             'panel': ('l2f50333t', 132, 176, 180), 'hardware_id': 404, 'card': None},
+    'c81': {'app_switcher': 'BROWSER', 'slider': [], 'block': 0x40000,
+            'panel': ('ssd1286', 132, 176, 0), 'bsp_panel': 'pcf8882', 'hardware_id': 412, 'card': ('0', '0')},
 }
 
 
@@ -310,7 +313,7 @@ class Golden(unittest.TestCase):
             self.assertTrue(all(s[0][2] for s in dies), board)
 
     def test_combined_image(self):
-        # D84: one image for the S75 and the S68, the same descriptors as their own images.
+        # D84: one image for the S75, S68 and C81, the same descriptors as their own images.
         _, table = boardgen.images()
         for name, image in table.items():
             if len(image['boards']) < 2:

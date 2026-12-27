@@ -76,7 +76,7 @@ personality = "el71-0801"  # the DSP command sequence for the stream (doc/hw/dsp
 
 [panel]
 driver = "jbt6k71"         # one of PANELS in overlay.py; the bsp's LCD0 type, unless other_drivers has it
-other_drivers = ["pcf8882"]  # optional: the panels fitted too, which the start tells apart (S75)
+other_drivers = ["pcf8882"]  # optional: the panels fitted too, which the start tells apart (S75, C81)
 backlight = "pmic"
 width = 240
 height = 320
@@ -110,8 +110,18 @@ detect = "high"            # MMC_CD's level with a card: "high" or "low"
 detect_needs_power = true  # the level is valid only while MMC_VCC_EN powers the card
 
 [exit]                     # optional: the stock's crash and turn-off log (doc/hw/exit-crashlog.md);
-layout = "a-half"          #   "a-half" (EL71, E71, S68) or "contiguous" (S75). Needs a "spare"
+layout = "a-half"          #   "a-half" (EL71, E71, S68, C81) or "contiguous" (S75). Needs a "spare"
                            #   flash region named EXIT
+
+[sleep]                    # optional
+wake_external = true       #   the external wake-up line ends a sleep too (doc/hw/clocks.md fact 34)
+
+[usb]                      # optional
+clk48m_div2 = true         #   USB leaves phase 4 at 96 MHz and halves only CLK48M (doc/hw/usb.md)
+
+[radio]                    # optional, without it the phone's own case in hal/src/rf/rf.c
+tx = "s75"                 #   the S75's transmitter telegrams and receiver supply (doc/hw/gsm-l1.md)
+afc_save = false           # optional, default true: whether the AFC fields of EEFULL may be saved (D8)
 
 [charging]                 # required: charging as the stock does (doc/hw/charging.md)
 enabled = true
@@ -174,7 +184,7 @@ whose apps area then starts after the image's end, D111):
   `apps_min`, and a PC's apps file covers the area at least up to there.
 - `[flash] size` is the sum of the bsp's flash chips and `block` is their largest erase block (256
   KiB on the EL71's M58PR512LE, 128 KiB on the S75's Intel chips, whose four 32 KiB parameter blocks
-  fall inside the data region);
+  fall inside the data region) or a multiple of it (the C81 uses the S75's chips in 256 KiB blocks);
 - `dsp.mask` is the bsp's DSP ROM version (the board's `[soc.DSP] rom-version`, else the CPU's
   `.dsp_rom_version`); accepted hashes need a stream address;
 - `[audio]` (optional): accepted script hashes need a script address and one length in
@@ -191,6 +201,8 @@ whose apps area then starts after the image's end, D111):
   resolve;
 - `[battery]`: 2-32 points of 2000-5000 mV, mV rising, used capacity (0-1000) never rising and
   ending at 0, the floor at most the cut-off and that at most the last point's mV;
+- `[light] interlock` is "w2182_flash" exactly when the bsp's GPU is the W2182, which also sets the
+  descriptor's `w2182` and `FW89_IMAGE_HAS_W2182`;
 - `[exit]` has its EXIT region, and each `[[stock_ffs]]` a name and mount of its own;
 - `[detect]`: the CPU has a known chip ID, every die set has a die on CS0;
 - `[[pmic.stock]]`: types 0-5, each once, and exactly one entry for an unknown identification;

@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: MIT
 """Makes a RAM-boot payload for the bsp's boot.sh from a FW89 ELF linked to SDRAM (doc/ramboot.md).
 
-  tools/ramboot/mkram.py --elf ELF --board el71|e71|s75|s68|s66 --out PAYLOAD [--debug] [--git-id HEX]
+  tools/ramboot/mkram.py --elf ELF --board el71|e71|s75|s68|c81|s66 --out PAYLOAD [--debug] [--git-id HEX]
 
 The payload is the ELF's loadable segments from 0xA8000000, gaps filled with zeros, with:
 
@@ -42,7 +42,8 @@ FLAG_DIRTY = 1 << 0
 FLAG_DEBUG = 1 << 1
 FLAG_RAM = 1 << 2
 HEADER_VERSION = 2
-BOARDS = {'el71': 'siemens-el71', 'e71': 'siemens-e71', 's75': 'siemens-s75', 's68': 'siemens-s68', 's66': 'siemens-s66'}
+BOARDS = {'el71': 'siemens-el71', 'e71': 'siemens-e71', 's75': 'siemens-s75', 's68': 'siemens-s68', 'c81': 'siemens-c81',
+          's66': 'siemens-s66'}
 
 
 class MkramError(Exception):

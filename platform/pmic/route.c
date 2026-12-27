@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: MIT */
 /*
- * The S75's W2182 audio bring-up helpers and the PMIC audio registers for dsp-info. The routing
+ * The W2182's audio bring-up helpers and the PMIC audio registers for dsp-info. The routing
  * itself is the stock script's (platform/dsp/routing.c, D85).
  */
 #include <errno.h>
@@ -25,7 +25,7 @@ int audio_route_chip_step(unsigned int step, const char **desc, bool *held_off) 
 
 	*desc = step >= 1 && step <= AUDIO_CHIP_STEPS ? names[step - 1] : "?";
 	*held_off = false;
-	if (fw89_board_is(FW89_PHONE_S75)) {
+	if (fw89_board()->w2182) {
 		static const enum hal_w2182_stage fact20[] = {
 		        HAL_W2182_STAGE_CLK18, HAL_W2182_STAGE_CLK24, HAL_W2182_STAGE_IDX5};
 
@@ -64,7 +64,7 @@ int audio_route_chip_route(bool *held_off) {
 	int ret = -ENODEV;
 
 	*held_off = false;
-	if (fw89_board_is(FW89_PHONE_S75)) {
+	if (fw89_board()->w2182) {
 		const bool was_bypassed = hal_w2182_bypassed();
 
 		ret = was_bypassed ? hal_w2182_bypass(false) : 0;
@@ -83,7 +83,7 @@ int audio_route_chip_route(bool *held_off) {
 
 int audio_route_chip_regs(const uint16_t **regs, const uint32_t **stock, uint32_t *stock_id,
         uint32_t *now, size_t n, size_t *count, int *now_ret) {
-	if (fw89_board_is(FW89_PHONE_S75)) {
+	if (fw89_board()->w2182) {
 		const int ret = hal_w2182_snapshot(regs, stock, count, stock_id);
 
 		*now_ret = hal_w2182_dump(now, n < *count ? n : *count);

@@ -36,8 +36,9 @@ def apps_spans(flashmap, image_size):
 
 
 # Read-while-write partition size of the board's flash where its apps area lies
-# (doc/hw/nor-flash.md facts 1 and 2; the E71 and S68 have the EL71's chip, doc/architecture.md).
-PARTITION = {'el71': 0x800000, 'e71': 0x800000, 's75': 0x200000, 's68': 0x800000}
+# (doc/hw/nor-flash.md facts 1 and 2; the E71 and S68 have the EL71's chip, the
+# C81 the S75's, doc/architecture.md).
+PARTITION = {'el71': 0x800000, 'e71': 0x800000, 's75': 0x200000, 's68': 0x800000, 'c81': 0x200000}
 
 
 def apps_pieces(spans, partition):

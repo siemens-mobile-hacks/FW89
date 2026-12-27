@@ -193,7 +193,7 @@ def check_prebuilt(a):
 
 def main(argv=None):
     p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    p.add_argument('--board', choices=('el71', 'e71', 's75', 's68', 's66'))
+    p.add_argument('--board', choices=('el71', 'e71', 's75', 's68', 'c81', 's66'))
     p.add_argument('--nuttx-include', type=Path, help="the NuttX export's include/")
     p.add_argument('--out', type=Path)
     p.add_argument('--jdk', default=os.environ.get('JDK_DIR', '/usr/lib/jvm/java-8-openjdk-amd64'),

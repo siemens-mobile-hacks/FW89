@@ -1,0 +1,251 @@
+# SPDX-License-Identifier: MIT
+#
+# FW89 board overlay for the C81. Format: tools/boardgen/README.md (all keys) and
+# tools/fw89img/README.md, "Board files" (the keys fw89img reads).
+# The C81 is an S75 (W2182, panels, radio, battery) with the EL71's bootcore, flash layout and
+# connector (doc/hw/board-c81.md). The flash map is the S68's, so the S68's install files fit.
+
+bsp = "siemens-c81"
+hardware_id = 412          # 400 + HW_DET_MOB_TYPE4..1, TYPE3 and TYPE4 strapped high
+                           # (doc/hw/board-c81.md fact 5)
+
+[flash]
+base = 0xA0000000
+size = 0x4000000           # 64 MiB, two 32 MiB Intel chips (doc/hw/board-c81.md fact 1)
+block = 0x40000            # the stock's 256 KiB blocks, two erase blocks each
+map_version = 5            # 2: the apps region (D43); 3: fw shrinks to 7.5 MiB, apps below it (D111);
+                           # 4: one apps area, its second range went to /data (D114)
+                           # 5: no stock or crashlog region, one apps run A0800000-A17FFFFF (D136)
+# The end of the apps area may lie anywhere from apps_min to apps_max, where the user puts it
+# (Erase drives, D154); the regions below give the usual place, below which FW89 offers none.
+apps_min = 0xA1000000
+apps_max = 0xA2000000      # the end of direct-call reach of fw
+
+[[flash.region]]
+name = "BCORE"
+kind = "kept"
+start = 0xA0000000
+size = 0x40000
+
+[[flash.region]]
+name = "EELITE"
+kind = "kept"
+start = 0xA0040000
+size = 0x40000
+
+[[flash.region]]
+name = "fw"
+kind = "fw"
+start = 0xA0080000
+size = 0x780000
+
+# Installed packages (D111, map 5): from where fw ends to /data, read-while-write partitions
+# 4-11 in two regions that are one run, within direct-call reach of fw.
+[[flash.region]]
+name = "apps_low"
+kind = "apps"
+start = 0xA0800000
+size = 0x800000
+
+[[flash.region]]
+name = "apps"
+kind = "apps"
+start = 0xA1000000
+size = 0x800000
+
+[[flash.region]]
+name = "data"
+kind = "data"
+start = 0xA1800000
+size = 0x2740000
+
+[[flash.region]]
+name = "EEFULL"
+kind = "kept"
+start = 0xA3F40000
+size = 0x80000
+
+# The stock's EXIT region, its crash and turn-off log, which FW89 writes as the stock does
+# ([exit] below, doc/hw/exit-crashlog.md).
+[[flash.region]]
+name = "EXIT"
+kind = "spare"
+start = 0xA3FC0000
+size = 0x40000
+
+[exit]
+layout = "a-half"          # the log's stream (EL71 family: A halves), doc/hw/exit-crashlog.md
+
+[bootcore]
+name = "BC85"              # at file offset 0xC70, as on the EL71
+version = 0x0300           # at file offset 0x1200, followed by "LS"
+
+# The stock's PMIC writes that depend on the PMIC type, the identification's model and vendor bits
+# (doc/hw/pmic.md fact 16: types 0-4; 0x06 is unknown here). Fact 36: the S75's and S68's start-up
+# image and everything after it are the same for every type, and for an unknown identification.
+# start: [register, value] at start, in order.
+[[pmic.stock]]
+types = [0, 1, 2, 3, 4]
+start = [[0x09, 0xFF], [0x0B, 0x12], [0x06, 0x0D], [0x07, 0x09], [0x08, 0x00],
+	[0x0C, 0x07], [0x0D, 0x00], [0x12, 0x00], [0x13, 0x00],
+	[0x14, 0x3A]]
+light = [0x3A, 0x3E]       # LIGHT_CONTROL, boost off and on
+rf_voltage = [0x12, 0x1A]  # RF_VOLTAGE with VRF1, then VRF2
+supplies_card = [0x0D, 0x1D]  # SUPPLY_ENABLE_1, the SIM's supply off and on
+switch_mux_5_mask = 0xFF
+
+[[pmic.stock]]
+unknown = true
+start = [[0x09, 0xFF], [0x0B, 0x12], [0x06, 0x0D], [0x07, 0x09], [0x08, 0x00],
+	[0x0C, 0x07], [0x0D, 0x00], [0x12, 0x00], [0x13, 0x00],
+	[0x14, 0x3A]]
+light = [0x3A, 0x3E]
+rf_voltage = [0x12, 0x1A]
+supplies_card = [0x0D, 0x1D]
+switch_mux_5_mask = 0xFF
+
+[detect]
+# Any die FW89's NOR driver programs, in either layout the stocks map (D84 amendment 2026-12-16).
+flash = [
+	["* 64M"],
+	["* 32M", "* 32M"],
+]
+
+# The DSP startup stream for mask ROM 0801 (doc/decisions.md D12, D22; doc/hw/dsp-boot.md): the
+# S75's and S68's, byte for byte (doc/hw/board-c81.md fact 30).
+[dsp]
+mask = 0x0801
+personality = "s75-0801"
+stream = 0xA0CE3D8C
+stream_sha256 = [
+	"c7e5cd6a4ca0e5fb52810a3c783b8c28d1898150ee5a866522dfe5ac3a49977b", # C81v51 (also v37, at A0CDD4B0)
+	"0b460f72a0ce41ce4d82da7edf010d728e911c1936ca4a911342f90ab27d37f9", # C81v33 (at A0CDEF4C)
+	"bd3e715df4b83be1cfec81770f37e098080169ded1af725e809c86c279ce7ef4", # C81v00 (at A0CDBD1C)
+]
+
+# The stock audio-routing script (doc/hw/audio-scripts.md facts 1-3, D85), embedded in
+# the image; script_words: each accepted script's length in 16-bit words, as its sha256.
+[audio]
+script = 0xA040487A
+script_sha256 = [
+	"fc256b47f9431306cfb2ecad73eacd73f4f098bdcc3bb8740a7260d66e800393", # C81v51
+	"a3d045126df44ee64ddf7f91b5b5f434ac372003de3e1e6100c25a8b478a92c4", # C81v37 (at A0404E02)
+	"15b2bee4b4376ed87fa8639a801f4c7842e04ec37b2d0b07092e038e8712f914", # C81v33 (at A0404B9A)
+	"028d4d853b06ebc445d0f5ab94ae2c5914993be82c100358840b2b71a32e4e93", # C81v00 (at A0403ACE)
+]
+script_words = [0x3C93, 0x3BE8, 0x3B52, 0x3B0A]
+
+[light]                    # doc/hw/backlight.md facts 1, 6; doc/hw/board-c81.md facts 14-15, D46
+boost = "led2"
+interlock = "w2182_flash"  # VBOOST would feed a flash LED on the W2182's GPIO3; the C81 has none fitted
+
+[panel]
+driver = "ssd1286"         # for an unknown panel strap, as in the stock (doc/hw/s75-s68-panels.md)
+other_drivers = ["lr38826", "pcf8882"]  # fitted too, chosen by the strap; the bsp's LCD0 is the latter
+backlight = "pmic"
+width = 132
+height = 176
+
+[adc]
+battery = "M_1"            # 330k/220k divider (doc/hw/board-c81.md fact 18)
+
+# Key roles (architecture section 6, "Input"; D20): role = the bsp's key name. The C81 has neither
+# the S75's camera nor its play/pause key (doc/hw/board-c81.md fact 12).
+[keys]
+soft_left = "SOFT_LEFT"
+soft_right = "SOFT_RIGHT"
+center = "NAV_CENTER"
+up = "NAV_UP"
+down = "NAV_DOWN"
+left = "NAV_LEFT"
+right = "NAV_RIGHT"
+end = "END_CALL"
+send = "SEND"
+app_switcher = "BROWSER"   # D20
+music = "MUSIC"
+volume_up = "VOLUME_UP"
+volume_down = "VOLUME_DOWN"
+
+# Memory card detect (doc/hw/mmci.md fact 13): MMC_CD is
+# low with a card, powered or not (board-c81.md fact 20).
+# Used for logging and power policy only; the card is found by probing it (D25).
+[card]
+detect = "low"
+detect_needs_power = false
+
+[sleep]                    # doc/hw/clocks.md fact 34; doc/hw/board-c81.md fact 10
+wake_external = true
+
+[usb]                      # doc/hw/usb.md; doc/hw/board-c81.md fact 23
+clk48m_div2 = true
+
+[radio]                    # doc/hw/board-c81.md facts 25-29
+tx = "s75"
+afc_save = false           # D8 approves the EEFULL save on named phones, not on this one
+
+# Charging (doc/hw/charging.md, D98): enabled once this phone's stock charging is decoded;
+# how its stock writes CHARGE_CONTROL for a current code: "clear_set", a read-modify-write that
+# clears bits, then one that sets them (facts 16, 48), or "value", the whole value once (fact 66).
+[charging]
+enabled = true
+charge_control_write = "value"
+
+# Battery gauge (doc/hw/battery.md facts 16-19; the S75's values in the C81's own stock too,
+# doc/hw/board-c81.md facts 16-17): the stock's idle curve for the battery type it
+# picks in the emulator, mV to used capacity in per mille, and its default idle cut-off
+# (cutoff_floor_mv: the lowest loaded cut-off the stock adapts to, fact 19, empty at any load,
+# doc/powerd.md step 6). A normal
+# start needs more than start_min_mv (doc/hw/charging.md fact 23, read on the EL71).
+[battery]
+curve = [[3452, 1000], [3548, 986], [3613, 971], [3649, 957], [3662, 943], [3681, 900],
+	[3711, 857], [3738, 800], [3771, 700], [3786, 600], [3812, 500], [3839, 443], [3920, 300],
+	[3999, 171], [4139, 0]]
+cutoff_mv = 3450
+cutoff_floor_mv = 3190
+# The cut-offs' adapting to the drop in transmit bursts (doc/hw/battery.md facts 48-51): the default
+# loaded one, the limits, and by band (900/850, 1800, 1900) the drop expected at the six highest power
+# levels, the one below which the cut-off sinks slowly, and the one from which a drop isn't believed.
+cutoff_loaded_mv = 3350
+cutoff_loaded_max_mv = 3640
+cutoff_min_mv = 3235
+cutoff_max_mv = 4050
+burst_drop = [[249, 226, 185, 150, 125, 96], [173, 129, 121, 102, 92, 60], [172, 147, 124, 106, 94, 80]]
+burst_drop_low = [220, 160, 160]
+burst_drop_max = [380, 280, 255]
+start_min_mv = 3200
+
+# The stock firmware's FFS volumes where the phone keeps them (doc/hw/nor-flash.md, "The stock
+# file system"): a RAM boot mounts them and may program and erase their blocks and nothing else
+# (D38, amended 2026-12-11). ids: what the volume's index holds in the phone's drive table (F14),
+# a record past it stops the phone; records: index room for each block (default: by size); first:
+# the block the phone's table lists first, the order of the mount's scan (W4); chunk: the piece
+# size its record 0 gives.
+
+# ELKA volumes with the EL71's drive table (doc/hw/board-c81.md fact 4).
+[[stock_ffs]]
+name = "FFS_0"
+mount = "/data"
+layout = "elka"
+start = 0xA2800000
+blocks = 71
+ids = 0xC400
+records = 256
+chunk = 2048
+
+[[stock_ffs]]
+name = "FFS_1"
+mount = "/cache"
+layout = "elka"
+start = 0xA3A00000
+blocks = 20
+ids = 0x3000
+chunk = 2048
+
+[[stock_ffs]]
+name = "FFS_2"
+mount = "/config"
+layout = "elka"
+start = 0xA2000000
+blocks = 32
+ids = 0x2000
+chunk = 4096

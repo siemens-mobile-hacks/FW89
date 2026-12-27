@@ -43,6 +43,10 @@ e777eaa6f41a89297e1570c769d986a92febaeb6d370c5b8435b6cb63dabf06f EL71v31 audio s
 b29f74266eb18e425ee104bac3dc6b823ae8c59e23d32a20a6cab30956f79562 S75v35 audio script (A03F9116, 0x3B57 words)
 d59399eab2e9efa321827072bdd2cc0789575520182b8139c81eeb3cc52d7fbb S75v31 audio script (A03F8522, 0x3B0F words; v32 the same)
 e4e273bbb15e95d1e90cb6675cf5901472e191eb220d0c75a317372b94ca9c5c S68v38 audio script (A03BE772, 0x38CB words)
+fc256b47f9431306cfb2ecad73eacd73f4f098bdcc3bb8740a7260d66e800393 C81v51 audio script (A040487A, 0x3C93 words)
+a3d045126df44ee64ddf7f91b5b5f434ac372003de3e1e6100c25a8b478a92c4 C81v37 audio script (A0404E02, 0x3BE8 words)
+15b2bee4b4376ed87fa8639a801f4c7842e04ec37b2d0b07092e038e8712f914 C81v33 audio script (A0404B9A, 0x3B52 words)
+028d4d853b06ebc445d0f5ab94ae2c5914993be82c100358840b2b71a32e4e93 C81v00 audio script (A0403ACE, 0x3B0A words)
 
 # Mask 0801 startup streams of other versions (doc/hw/firmware-versions.md), the records as stored.
 0b460f72a0ce41ce4d82da7edf010d728e911c1936ca4a911342f90ab27d37f9 S75v35 mask 0801 stream (A0CBCB30)

@@ -184,9 +184,10 @@ static void test_flash(const char *name, uint8_t straps, const char *bc, uint16_
 
 #ifdef FW89_TEST_IMAGE_SGOLD2
 static void test_sgold2_132x176(void) {
-	CHECK(FW89_IMAGE_BOARDS == 2, "two boards");
+	CHECK(FW89_IMAGE_BOARDS == 3, "three boards");
 	test_flash("s75", 0, "BC75", 0x0202);
 	test_flash("s68", 4, "BC85", 0x0300);
+	test_flash("c81", 12, "BC85", 0x0300);
 
 	/* The S75's straps with the S68's bootcore: the S68 for the bootcore, neither for both. */
 	struct hal_board_facts f = facts(st64, none, 0, "BC85", 0x0300);
@@ -199,6 +200,8 @@ static void test_sgold2_132x176(void) {
 	EXPECT(facts(die(0x0089, 0x880D, 25), die(0x0089, 0x881C, 25), 0, "BC85", 0x0202), "none");
 	EXPECT(facts(die(0x0089, 0x880D, 25), die(0x0089, 0x881C, 25), 0, "BC75", 0x0203), "none");
 	EXPECT(facts(st64, none, 4, "BC85", 0x0301), "none");
+	/* The S68 and C81 share the bootcore: the straps alone tell them apart. */
+	EXPECT(facts(st64, none, 12, "BC75", 0x0202), "none");
 	/* The EL71 isn't in this image. */
 	EXPECT(facts(st64, none, 8, "BC85", 0x0300), "none");
 }

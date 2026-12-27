@@ -157,7 +157,8 @@ const struct hal_boot_ebu *hal_boot_ebu_select(const struct fw89_board *board,
                                                const struct hal_board_facts *facts) {
 	switch (hal_board_flash_timing(facts)) {
 	case HAL_FLASH_SINGLE_BURST:
-		/* Each stock writes its own (flash-chips.md fact 5); the S75's has none, so the EL71's. */
+		/* Each stock writes its own (flash-chips.md fact 5); the S75's and C81's have none, so
+		 * the EL71's. */
 		return board->phone == FW89_PHONE_S68 ? &ebu_s68 : &ebu_el71;
 	case HAL_FLASH_INTEL_PAIR:
 		return &ebu_intel_pair;
@@ -189,6 +190,7 @@ const struct hal_boot_ebu *hal_boot_ebu_for(const struct fw89_board *board) {
 	case FW89_PHONE_S68:
 		return &ebu_s68;
 	case FW89_PHONE_S75:
+	case FW89_PHONE_C81:
 		return &ebu_intel_pair;
 	default:
 		return NULL;

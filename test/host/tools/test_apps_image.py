@@ -105,7 +105,7 @@ class AppsImage(unittest.TestCase):
     def test_no_file_covers_another_region(self):
         """On every NewSGold board, release and debug: the apps files cover apps regions only."""
         boards = {}
-        for board in ('el71', 'e71', 's75', 's68'):
+        for board in ('el71', 'e71', 's75', 's68', 'c81'):
             image = boardgen.image_of(board)
             boards[board] = overlay.load(board, boardgen.DEFAULT_BOARDS, boardgen.DEFAULT_HWDB)
             for into in (False, True):

@@ -24,10 +24,11 @@ struct allow {
 #define PHONE(p)   (1u << FW89_PHONE_##p)
 #define ALL_PHONES UINT32_MAX
 #define ELKA_240   (PHONE(EL71) | PHONE(E71))
-#define S75_S68    (PHONE(S75) | PHONE(S68))
+#define S75_C81    (PHONE(S75) | PHONE(C81))
+#define S75_S68    (S75_C81 | PHONE(S68))
 #define NOT_S75    (ELKA_240 | PHONE(S68))
-#define EL71_S75   (PHONE(EL71) | PHONE(S75))
-#define CLICK      (ELKA_240 | PHONE(S68) | PHONE(S75))
+#define EL71_S75   (PHONE(EL71) | S75_C81)
+#define CLICK      (ELKA_240 | S75_S68)
 
 #define ONE_ON(m, r, v)            {(r), (v), (v), 1, (m)}
 #define RANGE_ON(m, r, lo, hi)     {(r), (lo), (hi), 1, (m)}
@@ -56,7 +57,7 @@ static const struct allow allowed[] = {
         /* E71 backlight step-up, VBOOST_EN (board-e71.md fact 2). */
         ONE_ON(PHONE(E71), D1094XX_SUPPLY_ENABLE_2, 0x0D),
         ONE_ON(PHONE(E71), D1094XX_SUPPLY_ENABLE_2, 0x0F),
-        /* The S75's and S68's rest of their boot image near the supplies, only on `fw89 sim
+        /* The S75's, S68's and C81's rest of their boot image near the supplies, only on `fw89 sim
          * pmic-stock` (sim.md fact 20; the same image for every type, pmic.md fact 36). */
         ONE_ON(S75_S68, 0x0D, 0x00),
         ONE_ON(S75_S68, D1094XX_POWER, 0x10),
@@ -69,7 +70,7 @@ static const struct allow allowed[] = {
         ONE(D1094XX_SUPPLY_ENABLE_3, 0x03),
         /*
          * Backlight (display.md facts 33-35): every PWM value of the stock's fade. The boost
-         * values on the S75 only through boost_allowed().
+         * values on the S75 and C81 only through boost_allowed().
          */
         ONE(D1094XX_LIGHT_ENABLE, 0x07),
         ONE_ON(NOT_S75, D1094XX_LIGHT_ENABLE, 0x05),
@@ -119,10 +120,10 @@ static const struct allow allowed[] = {
         ONE_ON(PHONE(S68), D1094XX_POWER, 0x14),
         /* Stereo: dsp-audio-s75.md fact 16, dsp-audio-el71.md fact 49. */
         ONE_ON(EL71_S75, D1094XX_DAC_CONTROL, 0x70),
-        ONE_ON(PHONE(S75), D1094XX_I2S_TX_CONTROL, 0x72),
-        ONE_ON(PHONE(S75), D1094XX_MONO_CONTROL, 0x01),
-        /* S75 loudspeaker steps 2-16. */
-        EVERY_ON(PHONE(S75), D1094XX_AMPLIFIER_GAIN_4_5, 0x87, 0xA3, 2),
+        ONE_ON(S75_C81, D1094XX_I2S_TX_CONTROL, 0x72),
+        ONE_ON(S75_C81, D1094XX_MONO_CONTROL, 0x01),
+        /* The S75's loudspeaker steps 2-16, the C81's too (board-c81.md fact 31). */
+        EVERY_ON(S75_C81, D1094XX_AMPLIFIER_GAIN_4_5, 0x87, 0xA3, 2),
         ONE_ON(PHONE(EL71), D1094XX_MONO_CONTROL, 0x02),
         /* The key click on a key press (pmic.md facts 39, 42, 44): every SGOLD2 stock's, over
          * its playback routing (0x0A; the S75's 0x09). */
@@ -130,7 +131,7 @@ static const struct allow allowed[] = {
         ONE_ON(CLICK, D1094XX_TONE_CONTROL, 0x67),
         ONE_ON(CLICK, D1094XX_MONO_CONTROL, 0x08),
         ONE_ON(PHONE(EL71) | PHONE(S68), D1094XX_MONO_CONTROL, 0x0A),
-        ONE_ON(PHONE(S75), D1094XX_MONO_CONTROL, 0x09),
+        ONE_ON(S75_C81, D1094XX_MONO_CONTROL, 0x09),
         /* EL71 loudspeaker steps 2-16 (dsp-audio-el71.md fact 38). */
         EVERY_ON(PHONE(EL71), D1094XX_AMPLIFIER_GAIN_4_5, 0x88, 0x98, 2),
         RANGE_ON(PHONE(EL71), D1094XX_AMPLIFIER_GAIN_4_5, 0x82, 0x87),
@@ -145,14 +146,14 @@ static const struct allow allowed[] = {
 };
 
 /*
- * The S75's stock backlight-on values start VBOOST, which also feeds its flash LED (board-s75.md
- * facts 45-47): allowed only while the W2182 holds the LED off (D46).
+ * The S75's stock backlight-on values start VBOOST, which also feeds the flash LED on the W2182
+ * (board-s75.md facts 45-47; the C81 has the chip, but no LED fitted): allowed only while the W2182 holds the LED off (D46).
  */
 static bool boost_allowed(const struct fw89_board_pmic_stock *stock, uint8_t reg, uint8_t value) {
 	bool boost = (reg == D1094XX_LIGHT_ENABLE && value == 0x05) ||
 	             (reg == D1094XX_LIGHT_CONTROL && value == stock->light_boost);
 
-	if (fw89_board_is(FW89_PHONE_S75))
+	if (fw89_board()->w2182)
 		return boost && hal_w2182_boost_safe();
 	return boost;
 }

@@ -15,7 +15,7 @@ set(SIEEEPROM "${FW89_ROOT}/third_party/sieeeprom")
 set(EELITE_SRCS "${FW89_ROOT}/platform/power/eelite.c" "${SIEEEPROM}/src/sieeeprom.c")
 include_directories("${SIEEEPROM}/include")
 
-foreach(board el71 s75)
+foreach(board el71 s75 c81)
 	set(gen "${CMAKE_CURRENT_BINARY_DIR}/gen-${board}")
 	get_property(before DIRECTORY PROPERTY BUILDSYSTEM_TARGETS)
 	execute_process(COMMAND "${FW89_PYTHON}" "${FW89_ROOT}/tools/boardgen/boardgen.py"

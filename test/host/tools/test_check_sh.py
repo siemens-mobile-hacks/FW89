@@ -88,8 +88,8 @@ EOF
 
 	def test_levels(self):
 		"""One start of every phone; CHECK_FULL=1 every test of the four main phones, all everything."""
-		phones = 'el71 e71 s75 s68 s66 s65 c65 cx75 sk65'
-		main = phones.split()[:4]
+		phones = 'el71 e71 s75 s68 c81 s66 s65 c65 cx75 sk65'
+		main = phones.split()[:5]
 		probe = self.tree / 'tools/uart_probe/build.sh'
 		probe.parent.mkdir(parents=True)
 		probe.write_text(STUB)

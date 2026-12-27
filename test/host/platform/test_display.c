@@ -345,7 +345,7 @@ int main(int argc, char **argv) {
 	struct display_info info;
 
 	if (argc > 1)
-		return fw89_board_is(FW89_PHONE_S75) ? s75_panel(argv[1]) : pd161971a();
+		return fw89_board()->w2182 ? s75_panel(argv[1]) : pd161971a();
 
 	if (fw89_board_is(FW89_PHONE_EL71)) {
 		strap = 0x02;

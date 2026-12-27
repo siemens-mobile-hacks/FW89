@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: MIT */
-/* S75 camera, doc/hw/s75-camera.md. The caller owns the idle display bus. */
+/* The camera behind the W2182, doc/hw/s75-camera.md. The caller owns the idle display bus. */
 #include <board.h>
-#if FW89_IMAGE_HAS_S75
+#if FW89_IMAGE_HAS_W2182
 #include <errno.h>
 #include <stdio.h>
 #include <stdlib.h>

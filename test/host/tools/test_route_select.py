@@ -3,7 +3,7 @@
 what the stock's scripts then do (doc/hw/audio-scripts.md facts 24, 65-68).
 
 The selectors are checked by the names of tools/audio_scripts.py. On the fullflashes in
-FW89_FULLFLASH_EL71, _E71, _S75 and _S68 every route must be complete, open only its own output's
+FW89_FULLFLASH_EL71, _E71, _S75, _S68 and _C81 every route must be complete, open only its own output's
 amplifier and end muted; skipped without them, and nothing of a script is printed.
 """
 import subprocess
@@ -120,7 +120,7 @@ def graph(events):
     return sum(1 for e in events if e[0] == 'dsp' and e[1] == 43)
 
 
-@unittest.skipUnless(fullflashes(), 'no FW89_FULLFLASH_EL71/E71/S75/S68: the stock scripts are '
+@unittest.skipUnless(fullflashes(), 'no FW89_FULLFLASH_EL71/E71/S75/S68/C81: the stock scripts are '
                      'read from the owner\'s fullflash')
 class StockScripts(unittest.TestCase):
     def setUp(self):
@@ -170,7 +170,7 @@ class StockScripts(unittest.TestCase):
             on, change, off = run(script, sel, ('on', 'e14', 'off'))
             with self.subTest(board=board, key=key):
                 self.assertGreaterEqual(graph(on), 15)
-                self.assertEqual(graph(change) if board != 'S75' else 0, 0)
+                self.assertEqual(graph(change) if board not in ('S75', 'C81') else 0, 0)
                 got = gains(on)
                 if output == 'headset' and headset != 'cable':
                     self.assertLess(got[HEADSET], MUTE)

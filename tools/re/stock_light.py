@@ -37,7 +37,7 @@ ROOT = Path(__file__).resolve().parents[2]
 SUPPLY2, ENABLE, PWM1, PWM2, CONTROL = 0x07, 0x0C, 0x12, 0x13, 0x14
 BOOST_BIT = 0x04  # LIGHT_CONTROL LED2_EN and SUPPLY_ENABLE_2 VBOOST_EN
 # The SGOLD2 stocks' own hardware check value (stock_hwid.py, field 0x28) -> board.
-SGOLD2_CHECK = {0x20: 's75', 0x24: 's68', 0x28: 'el71', 0x2D: 'e71'}
+SGOLD2_CHECK = {0x20: 's75', 0x24: 's68', 0x28: 'el71', 0x2D: 'e71', 0x2C: 'c81'}
 SCALE = re.compile(rb'\x64\x00\x51\xE3...\xCA(.)\x20\xA0\xE3\x92\x01\x01\xE0', re.S)
 FLASH_BASE = 0xA0000000
 # Phones without an emulator device of their own run on their bsp parent's (their stocks may

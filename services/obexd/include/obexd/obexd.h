@@ -13,7 +13,7 @@
 #include <stdbool.h>
 #include <stddef.h>
 
-/* Opens the port; board is platform_board_name() ("el71", "s75", "s68"). 0 or -errno. */
+/* Opens the port; board is platform_board_name() ("el71", "s75", "s68", "c81"). 0 or -errno. */
 int obexd_init(const char *board);
 
 /* The next console line that is not an AT command, without its line end; AT commands and OBEX

@@ -58,17 +58,17 @@ END = r'(# result: [A-Z]+ \(\d+ failed\)\n|PANIC [^\n]*\n)'
 
 # The skips the suites make by design, per board. Any other skip fails the run, so that, say,
 # test/hal/suites/cfi.c skipping every write test on a data block that isn't blank is seen.
-DIF_NO_READ = ('s75', 's68')  # the emulator's SSD1286 and L2F50333T have no read
+DIF_NO_READ = ('s75', 's68', 'c81')  # the emulator's SSD1286, L2F50333T and PCF8882 have no read
 ALLOWED_SKIPS = {
     'gpio: driven levels and edges': ('el71',),
-    'mmci: SD card': ('el71', 's75', 's68'),  # no card in the slot (not with --sdcard)
+    'mmci: SD card': ('el71', 's75', 's68', 'c81'),  # no card in the slot (not with --sdcard)
     'dif: panel device code': DIF_NO_READ,
     'dif: GRAM read-back': DIF_NO_READ,
     'dif: argb GRAM read-back': DIF_NO_READ,
     'dif: vuy GRAM read-back': DIF_NO_READ,
-    'w2182: GPIO set-up read-back': ('s75',),  # the emulator has no W2182
-    'w2182_diag: W2182 diagnosis': ('el71', 's68'),  # S75 only
-    'w2182_panel: w2182_panel': ('el71', 's75', 's68'),  # S75 only, and no W2182 in the emulator
+    'w2182: GPIO set-up read-back': ('s75', 'c81'),  # the emulator has no W2182
+    'w2182_diag: W2182 diagnosis': ('el71', 's68'),  # phones with the W2182 only
+    'w2182_panel: w2182_panel': ('el71', 's75', 's68', 'c81'),  # the emulator has no W2182
 }
 
 
@@ -240,7 +240,7 @@ def check(board, log, trace, expect_fail, allow_skip=(), card=False, all_suites=
 
 def main():
     p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    p.add_argument('--board', required=True, choices=['el71', 's75', 's68'])
+    p.add_argument('--board', required=True, choices=['el71', 's75', 's68', 'c81'])
     p.add_argument('--suite', action='append', help='suite name or .c file (repeatable)')
     p.add_argument('--base', help='fullflash (default: $FW89_FULLFLASH_<BOARD>)')
     p.add_argument('--name', help='emulator instance (default: haltest-<board>)')

@@ -147,7 +147,7 @@ enum hal_rf_tx_layout hal_rf_tx_layout(void) {
 		return HAL_RF_TX_E71;
 	if (S68)
 		return HAL_RF_TX_S68;
-	return fw89_board_is(FW89_PHONE_S75) ? HAL_RF_TX_S75 : HAL_RF_TX_EL71;
+	return fw89_board()->radio_s75 ? HAL_RF_TX_S75 : HAL_RF_TX_EL71;
 }
 
 int16_t hal_rf_level_ref(void) {
@@ -325,7 +325,7 @@ void hal_rf_board_stop(void) {
 }
 
 bool hal_rf_board_power(bool on) {
-	if (BRIGHT || !(fw89_board_is(FW89_PHONE_EL71) || fw89_board_is(FW89_PHONE_S75)))
+	if (BRIGHT || !(fw89_board_is(FW89_PHONE_EL71) || fw89_board()->radio_s75))
 		return false;
 	hal_gpio_write(FW89_GPIO_PM_RF2_EN, on);
 	return true;

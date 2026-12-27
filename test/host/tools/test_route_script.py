@@ -3,7 +3,7 @@
 commands, waits and amplifier-client calls for the same requests (doc/hw/audio-scripts.md, D85).
 
 The synthetic script of test_audio_scripts.py always runs. The cross-test on the stock scripts
-runs on the fullflashes in FW89_FULLFLASH_EL71, _E71, _S75 and _S68 (FW89_EMU_FULLFLASH_* when those are
+runs on the fullflashes in FW89_FULLFLASH_EL71, _E71, _S75, _S68 and _C81 (FW89_EMU_FULLFLASH_* when those are
 unset) and is skipped without them; it prints only counts, never the script's data.
 """
 import os
@@ -144,7 +144,7 @@ class Synthetic(unittest.TestCase):
 
 def fullflashes():
     out = []
-    for board in ('EL71', 'E71', 'S75', 'S68'):
+    for board in ('EL71', 'E71', 'S75', 'S68', 'C81'):
         path = os.environ.get(f'FW89_FULLFLASH_{board}') or os.environ.get(
             f'FW89_EMU_FULLFLASH_{board}')
         if path and Path(path).is_file():
@@ -182,7 +182,7 @@ def scenarios(seed):
     return out
 
 
-@unittest.skipUnless(fullflashes(), 'no FW89_FULLFLASH_EL71/E71/S75/S68: the stock scripts are '
+@unittest.skipUnless(fullflashes(), 'no FW89_FULLFLASH_EL71/E71/S75/S68/C81: the stock scripts are '
                      'read from the owner\'s fullflash')
 class StockScripts(unittest.TestCase):
     def test_same_as_audio_scripts_py(self):
