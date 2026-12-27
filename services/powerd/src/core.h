@@ -533,7 +533,8 @@ struct charge {
  * taper (DISPLAY_TAPER_PCT at the cap to DISPLAY_MAX_PCT at "full"), at most
  * DISPLAY_RATE_M_PER_MIN x duty; it never falls while plugged and is 100 at "full". Without a
  * supply it never rises: the estimate is held while the voltage's level is at least as high,
- * and never below the gauge.
+ * and never below the gauge. Between the rounds after an end that wasn't full (struct charge_end)
+ * the estimate stands still at the resting voltage's level.
  */
 #define DISPLAY_LIFT_MV        200 /* L over the resting voltage while charging (E71 log) */
 #define DISPLAY_TAPER_PCT      90
@@ -548,6 +549,8 @@ struct display_in {
 	int gauge_pct; /* the gauge's level: the floor */
 	int l_pct;     /* the level of L - DISPLAY_LIFT_MV on the curve; -1 none */
 	int volt_pct;  /* without a supply: the level of the battery's voltage on the curve */
+	bool ended;    /* charge_end_rounds() */
+	int rest_pct;  /* then: the level of charge_end's rest_mv; -1 none yet */
 };
 struct charge_display {
 	int32_t shown_m; /* 0.001 %; -1 before the first update */
@@ -557,6 +560,35 @@ struct charge_display {
 };
 void shown_init(struct charge_display *d);
 int shown_update(struct charge_display *d, const struct display_in *in, uint32_t now_ms);
+
+/*
+ * What an end of the charge is worth (D121 amendment, doc/powerd.md "Full, or only ended"). The
+ * regulator and the in-pulse limit judge by the voltage in the pulses, so on a battery with a high
+ * resistance they end the charge long before it is full; it then starts again below
+ * CHARGE_RESTART_MV, a round a minute. The first reading at rest after the end tells: at or above
+ * CHARGE_RESTED_FULL_MV it is full, below it the user is told "charging" through all the rounds, at
+ * the resting voltage's level. Only for the display and the gauge; the charging doesn't use it.
+ */
+#define CHARGE_RESTED_FULL_MV 4100   /* 95 to 98 % shown on the boards' curves */
+#define CHARGE_RESTED_MS      10000u /* since the last pulse: the cell's quick recovery is over */
+#define CHARGE_ROUND_TICKS    60u    /* 5 min of charging without an end: no round, a real charge */
+struct charge_end {
+	bool early;      /* the charge has ended since the plug-in, and not at a full battery */
+	bool full;       /* it has ended at a full one; kept through the top-ups */
+	int rest_mv;     /* the last L at rest since the end; 0 none yet */
+	unsigned active; /* checks in a row while charging */
+};
+/* After each charge_tick(), with its cycle; zeroed at a plug. true: the verdict is new. */
+bool charge_end_tick(
+        struct charge_end *e, const struct charge *c, const struct amc_cycle *cycle);
+/* Ended early and not charging for longer than a round since. */
+bool charge_end_rounds(const struct charge_end *e);
+/* The state for the user (enum powerd_charge_state): "full" only for a full battery, steady through
+   the rounds and the top-ups. */
+uint8_t charge_end_state(const struct charge_end *e, const struct charge *c);
+/* The gauge's part of the check: gauge_charge_tick() with the verdict. */
+void gauge_charge_end(
+        struct gauge *g, const struct charge_end *e, const struct charge *c, uint32_t dt_ms);
 
 /*
  * The supply's settle time (doc/hw/charging.md fact 76): the stock's charger controller reports a
@@ -639,7 +671,8 @@ unsigned charge_s66_off_ticks(unsigned pulse_ms, int duty);
 uint32_t charge_off_ms(int duty);
 /* The AMC's period for the state: fast while waiting or charging, else slow (fact 69). */
 uint32_t charge_amc_period(const struct charge *c);
-/* The last check ran the pulsed path with L close to its target (-60 <= e < 10; battery.md fact 43). */
+/* The last check ran the pulsed path with L close to its target (-60 <= e < 10; battery.md fact 43).
+   Unlike the stock's, not with an L from inside a pulse: that is there at 60 to 70 % (D121). */
 bool charge_near_target(const struct charge *c);
 /* The stock's battery-process status for the gauge (fact 41): 1 waiting, 2 charging, 3 full,
    4 fault, 5 paused; 0 without a supply. */

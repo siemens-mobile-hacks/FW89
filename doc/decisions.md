@@ -1072,6 +1072,14 @@ near the pulsed path's target, 100 at full (EL71 A01A7048, A01A3340, A01AB97C, A
 shown rises above it by an estimate (at most 2 % a minute, 99 until "full"), which the gauge, the
 alerts and the regulation don't use. Not bench-checked. See [powerd.md](powerd.md).
 
+An end of the charge isn't taken as full until the battery says so at rest. The in-pulse limit (and,
+on a battery with a high resistance, the stock's regulator itself) ends a charge at 60 to 80 %, and
+the charge then starts again once a minute; an owner's S75 showed 100 % and "Charged" for 77 minutes
+with the battery at 3.92 to 3.96 V. Now the first reading at rest decides: from 4100 mV it is full,
+below it the screen says "Charging" at the resting voltage's level through all the rounds, and the
+gauge gets that level instead of 100. The stock shows 100 there. Only the display and the gauge use
+the verdict. See [powerd.md](powerd.md), "Full, or only ended".
+
 ## D122. AAC-LC synthesis runs as DSP jobs, like MP3
 
 `aac-dsp` (ADTS) and `m4a-dsp` (MP4) send one job per frame and channel element. They share MP3's

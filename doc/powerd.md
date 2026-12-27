@@ -151,10 +151,12 @@ From the calibrated battery voltage (`power_battery_read()`). The method is the 
    - **Charger in:** a capacity below 7 becomes 7; then a measurement at the gauge voltage before
      the plug + 30 mV, which only lowers it; the result is the plug-in capacity.
    - **Every 5 s check** (`gauge_charge_tick()`, the charging status of fact 41: 1 waiting,
-     2 charging, 3 full, 4 fault, 5 paused): full after a lower status → 100; charging after
+     2 charging, 3 full, 4 fault, 5 paused; 1 in the rounds after an end that wasn't full, see
+     "Full, or only ended"): full after a lower status → 100; charging after
      full → 100; charging after a fault or a pause restarts the estimate, and after any of the three
      the plug-in capacity is the capacity. **Charging raises the plug-in capacity** by 1 a minute up to
-     80, and to 81 (or the capacity) when the pulsed path is near its target (−60 ≤ e < 10); a
+     80, and to 81 (or the capacity) when the pulsed path is near its target (−60 ≤ e < 10; FW89:
+     not with an L from inside a pulse, which gets there at 60 to 70 %, so with the radio on never); a
      capacity below 80 becomes the plug-in capacity. So an unplug after a partial charge from nearly
      empty isn't low at once, and the first measurements take away what the voltage doesn't bear. Then, except while full, a measurement every 60 s (5 s at
      10 or below) that only lowers it.
@@ -186,6 +188,27 @@ gauge. SGOLD (no stock gauge yet) holds the level at plug-in as its gauge and sh
 estimate. A held level at a plug-in (a 100 from a "full") starts at most at the voltage's level
 before the plug, and at least at the gauge's plug-in value. The level after a charging check is the
 same estimate as after a reading.
+
+**Full, or only ended** (D121; `charge_end_tick()` in `src/display.c`). The regulator and the in-pulse
+limit judge by the voltage in the pulses, which on a battery with a high resistance is 320 to 480 mV
+above the resting one, so "full" can come at 60 to 80 %; the charge starts again below 4000 mV, a
+round of full, wait and active about once a minute. The state machine, its logs and the history keep
+their states. What the user is told waits for the first cycle after the end that lies at least 10 s
+after the last current, pulsed or steady (30 to 60 s after "full"):
+
+- **L at or above 4100 mV: full.** 100 %, "Charged", the gauge at 100, kept until the charger comes
+  out or the charge stops for a fault or a pause; a top-up (the restart below 4000 mV) doesn't change
+  it.
+- **Below: ended early.** The state published stays "active" ("Charging") through full, wait and
+  active. The level shown is the curve's level of that L, once it is higher than what was shown; each
+  round's reading at rest can raise it. The gauge's capacity and plug-in value are raised to the same
+  level, not to 100, and don't rise by the minute or by "near the target" (the in-pulse L says
+  nothing about such a battery), so an unplug shows the same level as before it.
+- 5 minutes of charging without an end is no round: the estimate goes on from there.
+
+Between 4000 and 4100 mV the charge doesn't start again, and the screen still says "Charging" at 92
+to 98 %. The verdict is logged once: `powerd: charge ended early|full rest=<mV>`. The SGOLD phones
+use the same code with their own thresholds for the level.
 
 **The level shown is about 10 above `capacity`:** that is the stock's own map (step 3):
 `capacity=70 percent=80` is a stock pair.
@@ -716,10 +739,11 @@ would clear the latch.
   changes=<n> peaks=<n> high=<highest> low=<lowest> duty=<..> temp=<..> ticks=<n> q=<..>`. A fault,
   a pause and another answer from platform/power are logged at every change, with all three lines.
   `powerd: battery` comes when the level, the charger or an alert changes.
-- **Status:** `fw89 powerd status` ends with `charge=<state> reason=<reason>`.
+- **Status:** `fw89 powerd status` ends with `charge=<state> reason=<reason>`, the state for the user
+  ("Full, or only ended"); the log lines above have the state machine's.
 - **Diagnostics:** `POWERD_REQ_CHARGE_DIAG` and `POWERD_REQ_CHARGE_HISTORY` feed the view below.
 - **UI:** a fault shows as an error ("Charging fault: unplug", until OK) and on the charging screen;
-  a pause shows "Charging paused" there, and full shows "Charged".
+  a pause shows "Charging paused" there, and a full battery shows "Charged" ("Full, or only ended").
 
 ## Charging diagnostics
 
@@ -859,7 +883,9 @@ Debug builds only:
   emulated 3631 mV (3 %, low, never empty) and a phone's 3895 mV (76 %). A low first reading (2729,
   3211, 3600 mV) then 3800 mV raises the capacity and raises no alert, a start's sag is still
   learned, a really low battery still alerts after the window (`test_start_outlier`); a held 100 at
-  a re-plug starts from the voltage's level (`test_replug_display`); a logged session with the
+  a re-plug starts from the voltage's level (`test_replug_display`); the owner's S75 whose charge
+  ended early for 77 minutes shows about 80 to 87 % and "Charging", never falls and stays there at the
+  unplug (`test_early_end`, `test_early_end_sgold`), and a real full (`test_real_end`); a logged session with the
   camera running in the start's learning, which must fall from 51 % to within 10 points of the next
   start's 24 % (`test_owner_2026_12_19`); the diagnostic's threshold and rate limit (`test_diag`).
 - `test/host/powerd/test_powerd_off.c`: `powerd.c` itself on a simulated battery and clock: empty in a

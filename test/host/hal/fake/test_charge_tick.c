@@ -177,6 +177,47 @@ static void bursts(void) {
 	CHECK_INT(hal_adc_burst_take(&n, &i), 0);
 }
 
+static uint32_t rest_ticks(unsigned n) {
+	struct hal_charge_sample s = {0};
+	while (n--) {
+		tick_isr(0, NULL);
+		while (hal_charge_tick_samples(&s, 1, NULL))
+			;
+	}
+	return s.since_off;
+}
+
+/* The time at rest counts from the end of any current, not only of a pulse. */
+static void rest(void) {
+	hal_charge_tick_stop();
+	CHECK_INT(hal_charge_tick_start(), 0);
+	const uint32_t all = 1;
+	hal_charge_tick_sampling(&all, 1, true);
+	CHECK_INT(rest_ticks(3), UINT32_MAX);
+	hal_charge_pulse_stop(true);
+	CHECK_INT(rest_ticks(5), 0);
+	hal_charge_pulse_stop(false);
+	CHECK_INT(rest_ticks(1), 1);
+	hal_charge_pulse_stop(false);
+	CHECK_INT(rest_ticks(6), 7);
+	/* After pulses, stopped in one. */
+	hal_charge_pulse(4, 9);
+	CHECK_INT(rest_ticks(4), 0);
+	CHECK_INT(rest_ticks(3), 3);
+	rest_ticks(7);
+	hal_charge_pulse(0, 0);
+	CHECK_INT(rest_ticks(2), 2);
+	/* A steady current after them, then a new plug-in. */
+	hal_charge_pulse_stop(true);
+	CHECK_INT(rest_ticks(20), 0);
+	hal_charge_pulse_stop(false);
+	CHECK_INT(rest_ticks(2), 2);
+	hal_charge_tick_stop();
+	CHECK_INT(hal_charge_tick_start(), 0);
+	hal_charge_tick_sampling(&all, 1, true);
+	CHECK_INT(rest_ticks(2), UINT32_MAX);
+}
+
 int main(void) {
 	uint32_t rc;
 	const uint32_t all = 1;
@@ -227,5 +268,6 @@ int main(void) {
 	hal_tpu_stop();
 	CHECK(!sample(0x1200, &rc));
 	bursts();
+	rest();
 	return check_result("test_charge_tick");
 }

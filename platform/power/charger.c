@@ -315,7 +315,7 @@ static int request(unsigned int ma, unsigned int *code_out) {
 	struct hal_charge_pulse_state st;
 	hal_charge_pulse_state(&st);
 	if (!st.running)
-		hal_pmic_charge_uc_high(); /* else the pulses own PM_CHARGE_UC */
+		hal_charge_pulse_stop(true); /* else the pulses own PM_CHARGE_UC */
 	return 0;
 }
 

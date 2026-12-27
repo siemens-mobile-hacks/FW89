@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: MIT */
 /* The level shown while charging (core.h, doc/powerd.md "The level shown while charging"; D121
-   amendment). Reporting only: nothing here feeds the gauge, the alerts or the charging. Pure. */
+   amendment), and what an end of the charge is worth ("Full, or only ended"). Nothing here
+   feeds the charging. Pure. */
 #include "core.h"
 
 void shown_init(struct charge_display *d) {
@@ -59,6 +60,10 @@ int shown_update(struct charge_display *d, const struct display_in *in, uint32_t
 	}
 	if (in->state == POWERD_CHARGE_FULL) {
 		d->shown_m = 100000;
+	} else if (in->ended) {
+		int rest_m = pct_m(in->rest_pct < DISPLAY_MAX_PCT ? in->rest_pct : DISPLAY_MAX_PCT);
+		if (d->shown_m < rest_m)
+			d->shown_m = rest_m;
 	} else if (in->state == POWERD_CHARGE_ACTIVE) {
 		int t = pct_m(target(in));
 		if (dt > DISPLAY_DT_MAX_MS)
@@ -71,4 +76,53 @@ int shown_update(struct charge_display *d, const struct display_in *in, uint32_t
 	if (d->shown_m < floor_m)
 		d->shown_m = floor_m;
 	return (d->shown_m + 500) / 1000;
+}
+
+bool charge_end_tick(
+        struct charge_end *e, const struct charge *c, const struct amc_cycle *cycle) {
+	if (c->state == POWERD_CHARGE_NONE || !charge_supplies(c->state, c->reason)) {
+		*e = (struct charge_end){0};
+		return false;
+	}
+	e->active = c->state == POWERD_CHARGE_ACTIVE ? e->active + 1 : 0;
+	if (e->full)
+		return false;
+	if (c->state == POWERD_CHARGE_FULL)
+		e->early = true;
+	if (e->active >= CHARGE_ROUND_TICKS)
+		e->rest_mv = 0;
+	if (!e->early || cycle->low <= 0 || cycle->in_pulse || cycle->rest_min < CHARGE_RESTED_MS)
+		return false;
+	bool first = !e->rest_mv;
+	e->rest_mv = cycle->low;
+	if (c->state != POWERD_CHARGE_FULL || cycle->low < CHARGE_RESTED_FULL_MV)
+		return first;
+	e->full = true;
+	e->early = false;
+	return true;
+}
+
+bool charge_end_rounds(const struct charge_end *e) {
+	return e->early && e->active < CHARGE_ROUND_TICKS;
+}
+
+uint8_t charge_end_state(const struct charge_end *e, const struct charge *c) {
+	if (c->state == POWERD_CHARGE_NONE || !charge_supplies(c->state, c->reason))
+		return c->state;
+	return e->full ? POWERD_CHARGE_FULL : e->early ? POWERD_CHARGE_ACTIVE : c->state;
+}
+
+/* In the rounds after an early end the voltage in the pulses says nothing (no rise, no "near the
+   target") and the resting one does. */
+void gauge_charge_end(
+        struct gauge *g, const struct charge_end *e, const struct charge *c, uint32_t dt_ms) {
+	bool rounds = charge_end_rounds(e);
+	gauge_charge_tick(g, rounds ? 1 : charge_status(c), !e->early && charge_near_target(c), dt_ms);
+	if (!rounds || !e->rest_mv || !g->plugged || g->capacity < 0)
+		return;
+	int cap = gauge_capacity(&g->prof, e->rest_mv);
+	if (g->capacity < cap)
+		g->capacity = cap;
+	if (g->plugin < cap)
+		g->plugin = cap;
 }

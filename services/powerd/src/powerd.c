@@ -93,6 +93,7 @@ static struct {
 	int fake_charger; /* 0: off, else enum power_charger */
 	int fake_temp;    /* 0: off, -1: a failed reading, else 0.1 K */
 	struct charge chg;
+	struct charge_end end;
 	uint32_t next_charge;
 	struct charge_report report;
 	int charge_ret;       /* power_charge_request()'s last result */
@@ -292,9 +293,11 @@ static int curve_percent(int mv) {
 /* The level shown (D121, amendment): the gauge's, rising while charging. */
 static int shown_percent(const struct powerd_battery *b, uint32_t now) {
 	struct display_in in = {.supplied = b->charging,
-	        .state = P.chg.state,
+	        .state = charge_end_state(&P.end, &P.chg),
 	        .path = P.chg.path,
 	        .duty = P.chg.duty,
+	        .ended = charge_end_rounds(&P.end),
+	        .rest_pct = curve_percent(P.end.rest_mv),
 	        .gauge_pct = b->percent,
 	        .l_pct = P.chg.last_low > 0 ? curve_percent(P.chg.last_low - DISPLAY_LIFT_MV) : -1,
 	        .volt_pct = curve_percent(b->mv)};
@@ -387,7 +390,7 @@ static void sample(uint32_t now) {
 		raw = -1;
 	struct powerd_battery b = P.bat;
 	bool loaded = P.pol.screen != POWERD_SCREEN_OFF || P.playing || display_torch_on();
-	b.charge = P.chg.state;
+	b.charge = charge_end_state(&P.end, &P.chg);
 	b.charge_reason = P.chg.reason;
 	uint32_t act = policy_sample(&P.pol, &P.gauge, &b, raw, P.charger, loaded, now);
 	if (raw >= 0 && !gauge_seeding(&P.gauge) && gauge_save_step(&P.gauge) != P.save_step) {
@@ -438,8 +441,9 @@ static void resample(uint32_t now) {
 
 static void charge_publish(void) {
 	pthread_mutex_lock(&P.lock);
-	bool changed = P.bat.charge != P.chg.state || P.bat.charge_reason != P.chg.reason;
-	P.bat.charge = P.chg.state;
+	uint8_t state = charge_end_state(&P.end, &P.chg);
+	bool changed = P.bat.charge != state || P.bat.charge_reason != P.chg.reason;
+	P.bat.charge = state;
 	if (P.chg.state == POWERD_CHARGE_FAULT)
 		P.bat.charging = false; /* publish the fault before the next ADC sample */
 	P.bat.charge_reason = P.chg.reason;
@@ -563,7 +567,7 @@ static void gauge_refresh(void) {
 	struct powerd_battery b = P.bat;
 	b.capacity = (uint8_t)P.gauge.capacity;
 	b.percent = (uint8_t)gauge_percent(&P.gauge);
-	b.charge = P.chg.state;
+	b.charge = charge_end_state(&P.end, &P.chg);
 	b.percent = (uint8_t)shown_percent(&b, now_ms());
 	pthread_mutex_lock(&P.lock);
 	bool changed = b.percent != P.bat.percent;
@@ -638,15 +642,19 @@ static void charge_check(uint32_t now) {
 		in.cycle.low = in.cycle.high = -1;
 	pthread_mutex_unlock(&A.lock);
 	in.temp_ok = read_temperature(&in.dk);
-	charge_apply(charge_tick(&P.chg, &in, now), true);
+	bool changed = charge_tick(&P.chg, &in, now);
+	if (charge_end_tick(&P.end, &P.chg, &in.cycle)) {
+		say("charge ended %s rest=%d", P.end.full ? "full" : "early", P.end.rest_mv);
+		charge_log("ended %s rest=%d", P.end.full ? "full" : "early", P.end.rest_mv);
+	}
+	charge_apply(changed, true);
 	charge_step_log(now);
 	if (P.chg.step.peak) {
 		charge_log("peak limit=%s high=%d duty %d>%d", charge_peak_name(P.chg.step.peak),
 		        P.chg.last_high, P.chg.step.duty_before, P.chg.duty);
 	}
 	if (P.charger != POWER_CHARGER_NONE) {
-		gauge_charge_tick(&P.gauge, charge_status(&P.chg), charge_near_target(&P.chg),
-		        CHARGE_TICK_MS);
+		gauge_charge_end(&P.gauge, &P.end, &P.chg, CHARGE_TICK_MS);
 		gauge_refresh();
 	}
 }
@@ -949,6 +957,7 @@ static void charger_changed(uint32_t now, bool removed) {
 	storaged_usb(c == POWER_CHARGER_USB);
 #endif
 	sampler_want(c != POWER_CHARGER_NONE);
+	P.end = (struct charge_end){0};
 	if (charge_present(&P.chg, c, power_charge_supported())) {
 		P.next_charge = now + CHARGE_TICK_MS;
 		P.last_fault = 0;
