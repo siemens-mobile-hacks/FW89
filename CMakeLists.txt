@@ -228,7 +228,7 @@ if(FW89_PACKAGED_APPS STREQUAL "default")
 	endif()
 	# Built but not preinstalled: the 8 MiB apps area has no room for them beside the others.
 	if(FW89_SGOLD_FULL)
-		set(FW89_PACKAGES_ON_REQUEST agave archives)
+		set(FW89_PACKAGES_ON_REQUEST agave cjkfont)
 	endif()
 elseif(FW89_PACKAGED_APPS STREQUAL "none")
 	set(FW89_PACKAGED)
