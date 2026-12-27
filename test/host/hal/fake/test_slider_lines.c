@@ -2,7 +2,8 @@
 /*
  * The slider's lines on the SGOLD phones: platform/input and hal/gpio on a register file. The SL65
  * gets the registers its stock writes (doc/hw/sl65-slider.md facts 2-4, 7, 8), and the ringer's
- * channel of the same CAPCOM stays; every other phone's registers aren't touched.
+ * channel of the same CAPCOM stays. The SK65 gets its keypad controller's and switches' lines
+ * (doc/hw/sgold-sk65.md fact 8) and reads the controller only when that asks. The other phones have none.
  */
 #include <stdarg.h>
 #include <string.h>
@@ -28,6 +29,10 @@ static struct {
 } regs[64];
 static unsigned int nregs;
 static uint64_t now = 1000000;
+static bool sk65;
+static uint8_t events[4]; /* what the SK65's controller has queued */
+static unsigned int reads;
+static bool read_fails;
 
 volatile uint32_t *fake_mmio32(uint32_t addr) {
 	for (unsigned int i = 0; i < nregs; i++)
@@ -43,11 +48,11 @@ static struct {
 	bool on;
 	hal_irq_handler_t fn;
 	void *arg;
-} irqs[4];
+} irqs[8];
 static unsigned int nirqs;
 
 int hal_irq_attach(int irq, hal_irq_handler_t fn, void *arg) {
-	CHECK(nirqs < 4);
+	CHECK(nirqs < 8);
 	irqs[nirqs].irq = irq;
 	irqs[nirqs].fn = fn;
 	irqs[nirqs++].arg = arg;
@@ -112,17 +117,27 @@ bool hal_keypad_end_held(void) {
 	return false;
 }
 
-/* The SK65's own keyboard, which this phone hasn't. */
+/* The SK65's own keyboard, which the SL65 hasn't. */
 bool hal_sk65_init(void) {
-	CHECK(false);
-	return false;
+	CHECK(sk65);
+	GPIO_PIN(3) = GPIO_PIN(5) = 3;
+	GPIO_PIN(7) = 3 | GPIO_DATA;
+	GPIO_PIN(3) |= GPIO_DATA; /* open */
+	return true;
 }
 bool hal_sk65_ru(void) {
 	return false;
 }
-bool hal_sk65_read(uint8_t events[16]) {
-	(void)events;
-	return false;
+bool hal_sk65_read(uint8_t out[16]) {
+	memset(out, 0, 16);
+	if (GPIO_PIN(7) & GPIO_DATA)
+		return true;
+	reads++;
+	if (read_fails)
+		return false;
+	memcpy(out, events, sizeof(events));
+	GPIO_PIN(7) |= GPIO_DATA;
+	return true;
 }
 
 /* The switches' levels, then the interrupt of the one whose edge it was. */
@@ -181,20 +196,95 @@ static void sl65(void) {
 	CHECK_INT(CAPCOM_CCM1(CAPCOM1_BASE), RINGER | 3);
 }
 
-int main(void) {
+static void raise_irq(int irq) {
+	for (unsigned int i = 0; i < nirqs; i++)
+		if (irqs[i].irq == irq)
+			irqs[i].fn(irq, irqs[i].arg);
+}
+
+static void expander(uint8_t first, uint8_t second, bool edge) {
+	events[0] = first;
+	events[1] = second;
+	GPIO_PIN(7) = 3;
+	if (edge)
+		raise_irq(VIC_SCU_EXTI1_IRQ);
+}
+
+static void sk65_lines(void) {
+	const uint32_t enabled = MOD_SRC_SRE | MOD_SRC_CLRR;
+	struct input_event ev;
+
+	sk65 = true;
+	nirqs = 0;
+	CAPCOM_CLC(CAPCOM0_BASE) = CAPCOM_CLC(CAPCOM1_BASE) = MOD_CLC_DISS;
+	CAPCOM_CCM0(CAPCOM1_BASE) = 0x0200;
+	SCU_EXTI_EDGE = 0x0410;
+	CHECK_INT(input_init(NULL), 0);
+	CHECK_INT(SCU_EXTI_EDGE, 0x0418);
+	CHECK_INT(CAPCOM_CCM0(CAPCOM0_BASE), 3);
+	CHECK_INT(CAPCOM_CCM0(CAPCOM1_BASE), 0x0203);
+	CHECK_INT(CAPCOM_CC0_SRC(CAPCOM0_BASE), MOD_SRC_SRE);
+	CHECK_INT(CAPCOM_CC0_SRC(CAPCOM1_BASE), MOD_SRC_SRE);
+
+	/* Queued before the start read: found by the level, without spinning until then. */
+	expander(0xA9, 0, true);
+	CHECK(!input_wait(&ev, 200));
+	CHECK_INT(SCU_EXTI1_SRC, enabled);
+	CHECK_INT(reads, 1);
+	expander(0x29, 0, true);
+	CHECK(!input_wait(&ev, 0));
+
+	/* Idle: not one read, and nothing to wait for. */
+	reads = 0;
+	uint64_t before = now;
+	CHECK(!input_wait(&ev, 60000));
+	CHECK(reads == 0 && now == before + 60000000u);
+
+	expander(0x83, 0, true);
+	CHECK(input_wait(&ev, 0) && ev.type == INPUT_PRESS);
+	/* The release falls between the read and the next wait, its edge lost: 10 ms later. */
+	expander(0x03, 0, false);
+	before = now;
+	CHECK(input_wait(&ev, 100) && ev.type == INPUT_RELEASE);
+	CHECK(now - before <= 11000);
+
+	reads = 0;
+	read_fails = true;
+	expander(0x83, 0, true);
+	CHECK(!input_wait(&ev, 50));
+	CHECK_INT(reads, 1);
+	read_fails = false;
+	CHECK(input_wait(&ev, 100) && ev.type == INPUT_PRESS);
+
+	/* A switch: after the debounce. */
+	before = now;
+	GPIO_PIN(3) = 3;
+	raise_irq(VIC_CAPCOM0_CC0_IRQ);
+	CHECK_INT(CAPCOM_CC0_SRC(CAPCOM0_BASE), MOD_SRC_CLRR);
+	do
+		CHECK(input_wait(&ev, 1000));
+	while (ev.type != INPUT_SLIDER);
+	CHECK(now - before >= 97000);
+	CHECK_INT(CAPCOM_CC0_SRC(CAPCOM0_BASE), MOD_SRC_SRE);
+}
+
+int main(int argc, char *argv[]) {
 	const struct fw89_board *with = NULL;
 
 	for (unsigned int i = 0; i < FW89_IMAGE_BOARDS; i++) {
 		const struct fw89_board *b = &fw89_boards[i];
-		if (b->phone == FW89_PHONE_SL65)
+		if (b->phone == (argc > 1 && !strcmp(argv[1], "sk65") ? FW89_PHONE_SK65 : FW89_PHONE_SL65))
 			with = b;
 		else
-			CHECK(!b->slider && (!b->slider_gpios || b->phone == FW89_PHONE_SK65));
+			CHECK(!b->slider_gpios || b->phone == FW89_PHONE_SK65 || b->phone == FW89_PHONE_SL65);
 	}
 	CHECK(with != NULL);
 	if (with) {
 		fw89_board_set(with);
-		sl65();
+		if (with->phone == FW89_PHONE_SK65)
+			sk65_lines();
+		else
+			sl65();
 	}
 	return check_result("test_slider_lines");
 }
