@@ -28,6 +28,7 @@ static unsigned int divisor_at;
 static uint32_t stream_limit; /* 0, or the length of a stream that is too long */
 static bool codec_ready;      /* 0xC10 bit 0 has gone on and off since the block's soft reset */
 static bool codec_held;
+static unsigned int resets;
 static uint8_t shade; /* of the next frame */
 
 /* Faults. */
@@ -146,6 +147,7 @@ static void write_reg(uint32_t address, uint32_t value) {
 	if (address == 0x148 && (value & 8)) {
 		divisor_at = 0;
 		codec_ready = codec_held = false;
+		resets++;
 	}
 	if (address == 0xc10) {
 		codec_ready |= codec_held && !(value & 1);

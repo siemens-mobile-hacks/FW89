@@ -74,6 +74,8 @@ int w2182_capture_stop(const struct w2182_io *io);
  * 640x480. A still: w x h, with marks where its lines have to go.
  */
 void w2182_view_start(const struct w2182_io *io);
+/* The next one after a viewfinder's frame that came whole, without the reset's waits. */
+void w2182_view_again(const struct w2182_io *io);
 void w2182_still_start(const struct w2182_io *io, unsigned int w, unsigned int h);
 #define W2182_VIEW_BASE W2182_SDRAM_BASE
 /* Waits for the viewfinder's frame and stops the capture: -ECANCELED by abort, -ETIMEDOUT. */

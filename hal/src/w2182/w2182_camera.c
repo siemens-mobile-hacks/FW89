@@ -228,6 +228,7 @@ static void power(bool on, bool micron) {
 }
 
 static bool viewing;       /* a viewfinder picture is under way or waits in memory */
+static bool view_set;      /* the path stands as the last viewfinder picture left it */
 static uint64_t viewed_at; /* its start */
 static bool first_view;
 static enum {
@@ -245,6 +246,7 @@ static void view_stop(void) {
 	if (ret)
 		hal_log(HAL_LOG_WARN, "camera: W2182 does not stop %d", ret);
 	viewing = false;
+	view_set = false;
 }
 
 void hal_camera_bridge_close(void) {
@@ -383,7 +385,10 @@ static int copy_frame(uint32_t base, unsigned w, unsigned h, uint8_t *frame, vol
 #define VIEW_OLD_US 500000u
 
 static void view_next(void) {
-	w2182_view_start(bus);
+	if (view_set)
+		w2182_view_again(bus);
+	else
+		w2182_view_start(bus);
 	viewed_at = hal_time_us();
 	viewing = true;
 }
@@ -415,6 +420,7 @@ static int view_frame(uint8_t *frame, volatile bool *abort) {
 			view_next();
 		ret = w2182_view_wait(bus, abort, &r);
 		viewing = false;
+		view_set = !ret;
 		if (ret == -ETIMEDOUT)
 			hal_log(HAL_LOG_ERR, "camera: W2182 no viewfinder frame, lines %lx output %lx errors %lx",
 			        (unsigned long)r.vip, (unsigned long)r.out, (unsigned long)r.vip_errors);
@@ -508,10 +514,11 @@ static int still_mode(struct siecamera *c, const volatile bool *abort) {
 		ret = program(c, count - 1, count);
 	if (!ret && omni)
 		ret = carry_exposure(c);
-	for (unsigned left = W2182_FRAMES_MS(omni ? 120 : 28); !ret && left;) {
-		unsigned ms = left < 20 ? left : 20;
-		hal_msleep(ms);
-		left -= ms;
+	/* By the clock: each sleep takes up to a tick longer than asked. */
+	uint64_t from = hal_time_us();
+	uint32_t wait = W2182_FRAMES_MS(omni ? 120 : 28) * 1000u;
+	while (!ret && hal_time_us() - from < wait) {
+		hal_msleep(10);
 		if (*abort)
 			ret = -ECANCELED;
 	}

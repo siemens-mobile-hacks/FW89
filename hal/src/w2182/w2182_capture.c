@@ -256,6 +256,18 @@ static void output_bank(
 	wr(io, 0x1360 + n * 12, base ? base + w * h * 5 / 4 : 0);
 }
 
+#define ZOOM_1_1    0x110u
+#define VIEW_HALVED 0x100u
+
+static void run(const struct w2182_io *io, unsigned int width, uint32_t control) {
+	wr(io, 0xc24, 0);
+	wr(io, 0xc10, control);
+	wr(io, 0xc10, control | 4);
+	acknowledge(io);
+	wr(io, 0x80c, width << 17);
+	wr(io, 0x820, 1);
+}
+
 /* width x height from the sensor to w x h in SDRAM: the same, or half of it. */
 static void configure(const struct w2182_io *io, unsigned int width, unsigned int height,
         unsigned int w, unsigned int h, bool view) {
@@ -295,9 +307,8 @@ static void configure(const struct w2182_io *io, unsigned int width, unsigned in
 	wr(io, 0x13dc, 0xf000f);
 	wr(io, 0x13e0, 8);
 	wr(io, 0x13e4, 0);
-	/* The zoom stage, at 1:1, only in the viewfinder: a whole line of 1280 never goes through it.
-	 */
-	wr(io, 0xc28, view ? 0x110 : 0);
+	/* The zoom stage only in the viewfinder: a whole line of 1280 never goes through it. */
+	wr(io, 0xc28, view ? ZOOM_1_1 : 0);
 	wr(io, 0x13ec, view ? 0x56 : 0);
 	wr(io, 0x1354, 0x60060);
 	output_bank(io, 0, view ? W2182_VIEW_BASE : W2182_STILL_BASE, w, h);
@@ -308,17 +319,17 @@ static void configure(const struct w2182_io *io, unsigned int width, unsigned in
 	wr(io, 0x138c, ((h - 1) << 16) | (w - 1));
 	wr(io, 0x1390, view ? 0x70007 : 0xf000f);
 	wr(io, 0x1394, 8);
-	wr(io, 0xc24, 0);
-	uint32_t control = 0x886050 | (view ? 0x100 : 0);
-	wr(io, 0xc10, control);
-	wr(io, 0xc10, control | 4);
-	acknowledge(io);
-	wr(io, 0x80c, width << 17);
-	wr(io, 0x820, 1);
+	run(io, width, 0x886050 | (view ? VIEW_HALVED : 0));
 }
 
 void w2182_view_start(const struct w2182_io *io) {
 	configure(io, 640, 480, 320, 240, true);
+}
+
+void w2182_view_again(const struct w2182_io *io) {
+	/* w2182_capture_stop took the zoom stage and the scaler's mode out. */
+	wr(io, 0xc28, ZOOM_1_1);
+	run(io, 640, 0x886050 | VIEW_HALVED);
 }
 
 /* Until the one frame is in memory and the capture has stopped. */
