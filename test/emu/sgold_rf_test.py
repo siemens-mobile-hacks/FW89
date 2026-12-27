@@ -25,7 +25,7 @@ from tools.sgold.full import package  # noqa: E402
 import emu  # noqa: E402
 import sgold_l1_trace  # noqa: E402
 
-TRACE = ('--trace-io', 'DSP,TPU,AFC,PMIC,GPIO', '--trace-time')
+TRACE = ('--trace-io', 'DSP,TPU,AFC,PMIC,GPIO,CGU', '--trace-time')
 STOCK_S = 70  # guest seconds: camped, registered and back in idle
 READY_S = 70  # FW89 reads every block until its READY timer (44 s) has run out, then rests between its own
 

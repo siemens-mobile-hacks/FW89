@@ -436,7 +436,9 @@ transceiver, the DSP and the ramp RAM, from two emulator traces.
 `tools/re/sgold_l1_trace.py`, what they write until both are registered and back in idle: the radio
 set-up, every window program (search, scan, receive, serving monitor, access burst, normal burst), every
 telegram, the power ramps, the DSP's set-up commands in their order, all later commands, the timing unit's
-registers and the AFC's start value. Telegrams of all channels of a scan are in it.
+registers and the AFC's start value. Telegrams of all channels of a scan are in it. It also compares how long
+the DSP's clock runs in the last 10 s, camped, and counts commands sent while it stands
+([sgold-s66-dsp.md](sgold-s66-dsp.md#the-dsps-clock)); neither firmware may have one.
 
 | Phone | Stock | Transceiver in the emulator | Cells compared |
 |---|---|---|---|

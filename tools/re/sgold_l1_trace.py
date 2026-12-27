@@ -45,6 +45,8 @@ PINS = {43: 'TXONPA', 45: 'GSM switch', 46: 'DCS switch', 48: 'antenna', 50: 'RF
 GPIO, HIGH = 0xF4300020, 0x200
 REST = 20  # frames: a shorter pause of the supply belongs to a change of state
 CHANNELS = {8: 'signalling', 9: 'a call', 11: 'packet'}  # the commands that tell whose bursts follow
+CGU_CON2 = 0xF45000AC
+CAMPED = 10.0  # the last seconds of a trace: both rest between their paging blocks
 CLOCK = 0x20  # from here to 2F, and 1C: the frame's length and place, which move with the cell's timing
 
 
@@ -61,6 +63,9 @@ class Radio:
         self.pins = {}                                   # the other pins then
         self.rests = collections.Counter()               # (frames since the last window, until the next init)
         self.bursts = collections.defaultdict(list)      # channel -> frame of each uplink burst
+        self.clock = []                                  # (time, the DSP's clock on), with CGU in the trace
+        self.stopped = 0                                 # commands to a DSP without its clock
+        self.end = 0.0
         self._channel = 'signalling'
         self._now = self._window = self._published = 0.0
         self._frame = 0                                  # counted by the programs, a lost interrupt by the time
@@ -71,6 +76,16 @@ class Radio:
         self._first = True
         self._burst = None                               # the ramps of the uplink program in front
 
+
+    def awake(self):
+        """Percent of the last CAMPED seconds with the DSP's clock on; None without a trace of it."""
+        if not self.clock:
+            return None
+        since, awake = self.end - CAMPED, 0.0
+        for (at, on), (then, _) in zip(self.clock, [*self.clock[1:], (self.end, False)]):
+            if on:
+                awake += max(0.0, then - max(at, since))
+        return 100 * awake / CAMPED
 
     def kind(self, title):
         """What this radio has under a section's title."""
@@ -156,7 +171,7 @@ def read(path):
             if not m or m[3] != 'WRITE':
                 continue
             unit, address, value = m[2], int(m[4], 16), int(m[5], 16)
-            radio._now = float(m[1])
+            radio._now = radio.end = float(m[1])
             if unit == 'TPU':
                 at = address - TPU
                 if at >= 0x1000:
@@ -169,6 +184,8 @@ def read(path):
                     publish(radio, windows(ram, bottom, top, value))
                 elif at not in (0x1C, 0xF8, 0xFC, 0xE4, 0xE8, 0xEC, 0xF0, 0xF4) and not CLOCK <= at < 0x30:
                     radio.registers[f'TPU+{at:02X}'] = value
+            elif unit == 'CGU' and address == CGU_CON2:
+                radio.clock.append((radio._now, value >> 28 & 3 == 2 and value & 7 == 2))
             elif unit == 'PMIC' and address in (0x08, 0x0B):
                 if 'init' not in radio.programs:
                     radio.supplies.append(f'PMIC {address:02X} = {value:02X}')
@@ -181,6 +198,7 @@ def read(path):
                     radio.registers[f'AFC+{address & 0xFF:02X}'] = value
             elif unit == 'DSP':
                 at = address - DSP
+                radio.stopped += at == 0x1C and radio.clock[-1:] != [] and not radio.clock[-1][1]
                 if 0x1000 <= at < 0x1000 + 2 * len(words):
                     words[(at - 0x1000) // 2] = value & 0xFFFF
                 elif at == 0x1C and value & 1 and words[5] in COMMANDS:
@@ -416,6 +434,12 @@ def report(stock, ours):
                 print(f'  {"stock" if first else "FW89"} only: {text[:700]}')
         for reason, n in reasons.items():
             print(f'  {n} expected: {reason}')
+    awake = stock.awake(), ours.awake()
+    if None not in awake:
+        print(f"DSP's clock on in the last {CAMPED:.0f} s: the stock {awake[0]:.1f} %, FW89 {awake[1]:.1f} %; "
+              f'commands to a stopped one: {stock.stopped}, {ours.stopped}')
+        # A frame of 4.6 ms more for each block of 471 ms (doc/hw/sgold-s66-dsp.md, "The DSP's clock").
+        unexplained += ours.stopped + (awake[1] > awake[0] + 2)
     print(f'{unexplained} differences without a reason')
     return unexplained
 
