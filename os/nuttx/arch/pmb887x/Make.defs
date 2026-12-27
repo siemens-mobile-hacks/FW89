@@ -114,6 +114,8 @@ exitflash$(OBJEXT): CFLAGS += -DEXITFLASH_SGOLD
 # The hand-over to the updater (platform/updater.h).
 VPATH += $(FW89_SRC)/hal/src/vic
 CHIP_CSRCS += update.c updater_runs.c vic.c
+# The USB cable (doc/hw/usb.md "SGOLD phones"); hal/src/usb/usb.c is the services' build's.
+CHIP_CSRCS += accessory_usb_sgold.c
 # Bluetooth on the phones that have it (doc/hw/bluetooth-stock.md, "BlueMoon start").
 CHIP_CSRCS += bt_uart.c platform_bt.c identity.c pan_net.c ssh.c
 endif

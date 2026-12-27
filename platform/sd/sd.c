@@ -759,7 +759,12 @@ int sd_write(uint32_t lba, const void *buf, uint32_t count) {
 	return sd_access(true, false, lba, (uint8_t *)(uintptr_t)buf, count);
 }
 
-#ifndef FW89_SGOLD_FULL
+#ifdef FW89_SGOLD_FULL
+/* The bridge's card controller doesn't run from the clock USB takes. */
+void sd_usb_clock(bool on) {
+	(void)on;
+}
+#else
 void sd_usb_clock(bool on) {
 	static uint32_t generation, previous;
 	bool locked = initialized;

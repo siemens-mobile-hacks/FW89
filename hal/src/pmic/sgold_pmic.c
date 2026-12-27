@@ -33,6 +33,10 @@ static int reg_write(uint8_t reg, uint8_t value) {
 	return hal_sgold_pmic_charger(reg, &value, false) ? 0 : -EIO;
 }
 
+int hal_pmic_read(uint8_t reg, uint8_t *value) {
+	return reg_read(reg, value);
+}
+
 int hal_pmic_init(void) {
 	if (!fw89_board()->charge_enabled)
 		return -ENODEV;

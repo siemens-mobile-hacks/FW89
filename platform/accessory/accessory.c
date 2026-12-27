@@ -149,6 +149,11 @@ bool accessory_usb_confirm(void) {
 	return fw89_board_is(FW89_PHONE_S75) || !line_with_tx(FW89_GPIO_AC_RX, false);
 }
 
+/* accessory_detect() only reads the lines. */
+void accessory_usb_session(bool on) {
+	(void)on;
+}
+
 /* A character on AC_RX pulls it low, which reads as another code (the EL71's data cable) or as
    nothing plugged in (the boot box). */
 #define PEER_GONE_US 100000u

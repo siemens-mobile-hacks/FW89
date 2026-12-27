@@ -34,6 +34,9 @@ The S66, S65, SP65, CX75, M75 and SK65 have Bluetooth ([bluetooth.md](bluetooth.
 the network to and from a PC or phone, SSH, the app store, and the time from a server. The other ten
 have no controller, so Settings, Files, the app store and the browser leave all of it out.
 
+Music plays to a Bluetooth headset in stereo, decoded and encoded by the ARM ([bluetooth.md](bluetooth.md)).
+Every one of the 16 phones has a USB device and lends its disk, and the card, to a PC ([usb.md](usb.md)).
+
 ## Tested
 
 | Phone | On hardware | In the emulator |

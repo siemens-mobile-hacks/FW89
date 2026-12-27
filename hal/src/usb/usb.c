@@ -1,8 +1,11 @@
 /* SPDX-License-Identifier: MIT */
-/* PMB8876 device mode. See doc/hw/usb.md and the MIT pmb887x-dev lib/usb.c. */
+/* PMB8876 and PMB8875 device mode. See doc/hw/usb.md and the MIT pmb887x-dev lib/usb.c. */
 #include <stdio.h>
 
 #include <board.h>
+#ifdef FW89_BOARD_CPU_PMB8875
+#define FW89_REGS_PMB8875
+#endif
 #include <hal/gpio.h>
 #include <hal/os.h>
 #include <hal/pmic.h>
@@ -21,6 +24,23 @@ typedef uint32_t stopwatch_t;
 
 #define IN_SLOT  (CDC_DATA_IN_EP + 1)
 #define OUT_SLOT (CDC_DATA_OUT_EP + 1)
+
+/* The S75's and every SGOLD phone's stock park the UART's pins and signal on DCD before the switch
+ * opens (doc/hw/usb.md, "Connector order" and "SGOLD phones"); the EL71's doesn't. The values are the
+ * stocks'. */
+#ifdef FW89_BOARD_CPU_PMB8875
+#define PARKS_UART  true
+#define DCD_FIRST   true /* before the clock and the reset; the S75's stock after them */
+#define PARKED      HAL_GPIO_MANUAL
+#define PARKED_TX   (HAL_GPIO_MANUAL | HAL_GPIO_OUTPUT | HAL_GPIO_HIGH)
+#define PHY_ON      USB_CFG_PHY_ENABLE
+#else
+#define PARKS_UART  fw89_board_is(FW89_PHONE_S75)
+#define DCD_FIRST   false
+#define PARKED      (HAL_GPIO_MANUAL | HAL_GPIO_ENAQ)
+#define PARKED_TX   HAL_GPIO_MANUAL
+#define PHY_ON      (USB_CFG_PHY_ENABLE | USB_CFG_DRIVE_ENABLE)
+#endif
 
 static uint32_t saved_pin;
 static const unsigned serial_pins[] = {
@@ -111,16 +131,17 @@ static void report_history(void) {
 	        change_count, reset_ms, setup_ms, supply, rc);
 }
 
-/* S75v40 A01CBEC4, A01CBBEC. DCD goes low here and high right before the switch, as the stock's
- * DCA-540 driver has it (doc/hw/usb.md). Never drive a UART character into D+ during USB. */
-static void s75_release_uart(void) {
+/* S75v40 A01CBEC4, A01CBBEC; CX75v25 A0A93C34, A0A939B4. DCD goes low here and high right before the
+ * switch, as the stock's DCA-540 driver has it (doc/hw/usb.md). Never drive a UART character into D+
+ * during USB. */
+static void release_uart(void) {
 	for (unsigned i = 0; i < ARRAY_SIZE(serial_pins); i++)
 		saved_serial[i] = hal_gpio_get_config(serial_pins[i]);
-	hal_gpio_config(FW89_GPIO_AC_CTS, HAL_GPIO_MANUAL | HAL_GPIO_ENAQ);
-	hal_gpio_config(FW89_GPIO_AC_DCD, HAL_GPIO_MANUAL | HAL_GPIO_ENAQ);
-	hal_gpio_config(FW89_GPIO_AC_RTS, HAL_GPIO_MANUAL | HAL_GPIO_ENAQ);
-	hal_gpio_config(FW89_GPIO_AC_RX, HAL_GPIO_MANUAL | HAL_GPIO_ENAQ);
-	hal_gpio_config(FW89_GPIO_AC_TX, HAL_GPIO_MANUAL);
+	hal_gpio_config(FW89_GPIO_AC_CTS, PARKED);
+	hal_gpio_config(FW89_GPIO_AC_DCD, PARKED);
+	hal_gpio_config(FW89_GPIO_AC_RTS, PARKED);
+	hal_gpio_config(FW89_GPIO_AC_RX, PARKED);
+	hal_gpio_config(FW89_GPIO_AC_TX, PARKED_TX);
 	hal_gpio_config(FW89_GPIO_SERIAL_EN, HAL_GPIO_MANUAL | HAL_GPIO_OUTPUT | HAL_GPIO_HIGH);
 	hal_msleep(5);
 	hal_gpio_config(FW89_GPIO_AC_RTS, HAL_GPIO_IN_ALT(2));
@@ -130,17 +151,44 @@ static void s75_release_uart(void) {
 
 static void enable_phy(void) {
 	hal_gpio_config(FW89_GPIO_SERIAL_EN, HAL_GPIO_MANUAL | HAL_GPIO_OUTPUT);
-	USB_CFG = USB_CFG_PHY_ENABLE | USB_CFG_DRIVE_ENABLE;
+	USB_CFG = PHY_ON;
+}
+
+/* The PMB8875's 48 MHz: 104 MHz * 12 / (4 * 6 + 2) from phase shifter 4, which nothing else in FW89
+ * uses there (CX75v25 A02108CC to A02109C4). The SGOLD2 phones' cards share theirs: hal_mmci_usb_clock(). */
+static void clock48(bool on) {
+#ifdef FW89_BOARD_CPU_PMB8875
+	hal_irqstate_t state = hal_irq_save();
+	if (on) {
+		CGU_CON0 = (CGU_CON0 & ~CGU_CON0_PHASE4_CONFIG) |
+		           (4u << CGU_CON0_PHASE4_K1_SHIFT) | (2u << CGU_CON0_PHASE4_K2_SHIFT);
+		CGU_OSC |= CGU_OSC_PHASE4_POWER_UP;
+		CGU_OSC |= CGU_OSC_PHASE4_BYPASS_N;
+		/* The stock's next access to the clock comes 6 us later. */
+		for (uint32_t t = hal_stm_us(); hal_stm_us() - t < 7;)
+			;
+		CGU_CON2 = (CGU_CON2 & ~CGU_CON2_CLK48M_CLKSEL) | CGU_CON2_CLK48M_CLKSEL_PHASE4;
+	} else {
+		CGU_CON2 = (CGU_CON2 & ~CGU_CON2_CLK48M_CLKSEL) | CGU_CON2_CLK48M_CLKSEL_DISABLE;
+		CGU_OSC &= ~(CGU_OSC_PHASE4_POWER_UP | CGU_OSC_PHASE4_BYPASS_N);
+	}
+	hal_irq_restore(state);
+#else
+	(void)on;
+#endif
 }
 
 bool usb_device_init(void) {
-	bool s75 = fw89_board_is(FW89_PHONE_S75);
-	if (s75)
-		s75_release_uart();
+	bool parks = PARKS_UART;
+	if (parks)
+		release_uart();
+	if (parks && DCD_FIRST)
+		hal_gpio_config(FW89_GPIO_AC_DCD, HAL_GPIO_MANUAL | HAL_GPIO_OUTPUT | HAL_GPIO_HIGH);
+	clock48(true);
 	SCU_RST_REQ |= SCU_RST_REQ_USB;
 	SCU_RST_REQ &= ~SCU_RST_REQ_USB;
 	USB_CLC = 1 << MOD_CLC_RMC_SHIFT;
-	if (s75)
+	if (parks && !DCD_FIRST)
 		hal_gpio_config(FW89_GPIO_AC_DCD, HAL_GPIO_MANUAL | HAL_GPIO_OUTPUT | HAL_GPIO_HIGH);
 	enable_phy();
 	USB_CONTROL = USB_CONTROL_ENABLE;
@@ -176,7 +224,8 @@ void usb_stop(void) {
 		hal_log(HAL_LOG_ERR, "usb: failed to restore supply");
 	USB_CFG = 0;
 	USB_CONTROL = 0;
-	if (fw89_board_is(FW89_PHONE_S75))
+	clock48(false);
+	if (PARKS_UART)
 		for (unsigned i = 0; i < ARRAY_SIZE(serial_pins); i++)
 			hal_gpio_config(serial_pins[i], saved_serial[i]);
 	hal_gpio_config(FW89_GPIO_SERIAL_EN, saved_pin);
@@ -242,7 +291,7 @@ static void bus_suspend(void) {
 	hal_irqstate_t state = hal_irq_save();
 	for (int i = 0; i < 2; i++) {
 		USB_CFG = 0;
-		USB_CFG = USB_CFG_PHY_ENABLE | USB_CFG_DRIVE_ENABLE;
+		USB_CFG = PHY_ON;
 	}
 	hal_irq_restore(state);
 }
@@ -323,8 +372,8 @@ bool usb_configured(void) {
 		hal_log(HAL_LOG_INFO, "usb: waiting resets=%u addr=%u supply=%02x read=%d pin=%lx cfg=%lx",
 		        (unsigned)(state.generation - initial_generation), addr, supply, rc,
 		        (unsigned long)hal_gpio_get_config(FW89_GPIO_SERIAL_EN), (unsigned long)USB_CFG);
-		/* S75 stock holds USBHS1 continuously while waiting for a host. */
-		if (!fw89_board_is(FW89_PHONE_S75) && !checks && !addr && first_setup == 0xffff &&
+		/* The stocks of these phones hold USBHS1 continuously while waiting for a host. */
+		if (!PARKS_UART && !checks && !addr && first_setup == 0xffff &&
 		        !(USB_DEVICE_ADDRESS & USB_DEVICE_ADDRESS_ADDRESS) && !control_pending()) {
 			hal_log(HAL_LOG_INFO, "usb: retry attach");
 			if (!retry_attach())

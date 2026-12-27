@@ -15,11 +15,23 @@ from pathlib import Path
 
 import data_image
 import obex_test
-from card_test import Phone, ROOT, FW89IMG, FW89
-from key_log import qemu_keys
+from card_test import SGOLD as CARD_SLOT, Phone, ROOT, FW89IMG, FW89
+from key_log import QEMU_KEYS, qemu_keys
 
 sys.path.insert(0, str(ROOT / 'tools/emu'))
 import emu  # noqa: E402
+from bluemoon_peer import SGOLD, make_flash  # noqa: E402
+
+OLD_CONNECTOR = ('s75', *SGOLD)  # the stocks release the serial lines and signal on DCD, and never let go
+
+
+def role_keys(board):
+    """{role: QEMU key}. An SGOLD phone's keys have their own names in every board file."""
+    if board in SGOLD:
+        return {'center': QEMU_KEYS['NAV_CENTER'], 'up': QEMU_KEYS['NAV_UP'], 'down': QEMU_KEYS['NAV_DOWN'],
+                'right': QEMU_KEYS['NAV_RIGHT'], 'soft_right': QEMU_KEYS['SOFT_RIGHT'],
+                'app_switcher': QEMU_KEYS['BROWSER']}
+    return qemu_keys(board, tomllib.loads((ROOT / f'boards/{board}.toml').read_text())['keys'])
 
 
 class Host:
@@ -228,10 +240,14 @@ def check_both(phone, port, connector, lun):
         phone.wait(pos, 'usb: detached')
     finally:
         host.sock.close()
-    phone.wait(pos, 'ui: error The PC changed a file')
+    pos += phone.wait(pos, 'ui: error The PC changed a file').end()
     console(phone, 'echo refused > /data/both.txt')
-    keys = qemu_keys(phone.a.board, tomllib.loads((ROOT / f'boards/{phone.a.board}.toml').read_text())['keys'])
-    emu.key(phone.name, keys['center'])
+    keys = role_keys(phone.a.board)
+    for _ in range(3):  # with the screen off a key only lights it
+        emu.key(phone.name, keys['center'])
+        emu.phone_sleep(phone.name, 1)
+        if '+error' not in phone.serial()[pos:].rpartition('ui: shown ')[2].split('\n')[0]:
+            break
     files = {k.lower(): v for k, v in phone.ls('/data').items()}
     assert files.get('both.txt') == 15 and files.get('both (phone).txt') == 6, files
     assert files.get('replace.txt') == 6 and files.get('added.txt') == 6, files
@@ -256,11 +272,16 @@ def check_both(phone, port, connector, lun):
     print('usb: the phone wrote to /data during the connection')
 
 
+def own_lun(phone, card):
+    """The number of the phone's own disk: after the card's, which is there without a card too."""
+    return int(card is not None or phone.a.board in CARD_SLOT)
+
+
 def check_disks(phone, port, card):
     host = Host(port)
     try:
         phone.wait(0, 'usb: host configured')
-        internal = int(card is not None)
+        internal = own_lun(phone, card)
         assert host.max_lun == internal
         if card:
             write_file(host, 0, b'SDCARD')
@@ -271,7 +292,7 @@ def check_disks(phone, port, card):
 
 def check_uart_swap(phone, connector, card):
     """A powered serial cable keeps the serial port, and a USB cable after it gets the disks."""
-    s75 = phone.a.board == 's75'
+    old = phone.a.board in OLD_CONNECTOR
     # The virtual UART answers even with the switch off. Check the pin trace too.
     port = obex_test.Port(phone.run_dir / 'serial.pty')
     try:
@@ -281,9 +302,9 @@ def check_uart_swap(phone, connector, card):
         emu.phone_sleep(phone.name, 2)
         assert 'charger=usb' in phone.serial()[pos:]
         assert 'usb: pull-up requested' not in phone.serial()
-        # The S75 knows its cables by levels alone. The others ask once, while the line is quiet.
+        # The old connector's phones know their cables by levels alone. The others ask once, while the line is quiet.
         asked = phone.serial().count('usb: a serial cable with power, not taken')
-        assert asked == (0 if s75 else 1), asked
+        assert asked == (0 if old else 1), asked
         # A low RX alone can mean the data cable has just been removed.
         emu.monitor(phone.name, connector + 'none')
         emu.phone_sleep(phone.name, 1)
@@ -301,7 +322,7 @@ def check_uart_swap(phone, connector, card):
         assert 'usb: pull-up requested' not in phone.serial()
         # Another cable, another question.
         asked = phone.serial().count('usb: a serial cable with power, not taken')
-        assert asked == (0 if s75 else 2), asked
+        assert asked == (0 if old else 2), asked
         connect_obex(port)
         # Keep VBUS asserted across the swap. Only the connector lines change.
         emu.monitor(phone.name, connector + 'usb-cable')
@@ -320,7 +341,7 @@ def check_uart_swap(phone, connector, card):
         port.close()
 
 
-def check_attach(trace, s75):
+def check_attach(trace, board):
     """The stock's connector order (doc/hw/usb.md): the pull-up last, onto a line cut off from the UART."""
     # Check actual writes, including transitions between the two idle reports.
     # The emulator synthesizes J even with no host, so J is not an assertion.
@@ -332,22 +353,28 @@ def check_attach(trace, s75):
                          '|'.join((*registers, dcd)) + r')\)')
     with trace.open() as stream:
         for line in stream:
-            match = pattern.search(line)
+            match = pattern.search(line.replace('PIN53_USB_SWITCH_EN', 'PIN53_SERIAL_EN'))  # the SGOLD bsp's name
             if match:
                 write = (match[2], int(match[1], 16))
                 if write[0] != dcd:
                     writes.append(write)
                 if write[0] in (dcd, 'GPIO_PIN53_SERIAL_EN'):
                     pins.append(write)
-    if not s75:
+    if board in SGOLD:
+        # The light's step-up is another bit of the register, written in between.
+        writes = [(reg, value & ~4 if reg == 'PMIC_SUPPLY_ENABLE_2' else value) for reg, value in writes]
+        first = writes.index(('GPIO_PIN53_SERIAL_EN', 0x700))
+        assert set(writes[:first]) <= {('PMIC_SUPPLY_ENABLE_2', 9)}, writes
+        writes = [w for i, w in enumerate(writes[first:]) if i == 0 or w != writes[first + i - 1]]
+    if board not in OLD_CONNECTOR:
         up = writes.index(('PMIC_SUPPLY_ENABLE_2', 0x0b))
         assert writes[up - 4:up] == [('USB_CLC', 0x100), ('GPIO_PIN53_SERIAL_EN', 0x500),
                                      ('USB_CFG', 3), ('USB_CONTROL', 1)], writes
         return
     assert writes == [
-        ('PMIC_SUPPLY_ENABLE_2', 0x09), ('GPIO_PIN53_SERIAL_EN', 0x700),
+        *([] if board in SGOLD else [('PMIC_SUPPLY_ENABLE_2', 0x09)]), ('GPIO_PIN53_SERIAL_EN', 0x700),
         ('USB_CLC', 0x100), ('GPIO_PIN53_SERIAL_EN', 0x500),
-        ('USB_CFG', 3), ('USB_CONTROL', 1), ('PMIC_SUPPLY_ENABLE_2', 0x0b),
+        ('USB_CFG', 1 if board in SGOLD else 3), ('USB_CONTROL', 1), ('PMIC_SUPPLY_ENABLE_2', 0x0b),
         ('PMIC_SUPPLY_ENABLE_2', 0x09), ('USB_CFG', 0), ('USB_CONTROL', 0),
         ('GPIO_PIN53_SERIAL_EN', 0xa300),
     ], writes
@@ -359,7 +386,7 @@ def check_attach(trace, s75):
 
 def check_app(phone, port, connector, lun):
     """The phone's USB screen: Sync now connects again, Disconnect lasts until the cable is out."""
-    keys = qemu_keys(phone.a.board, tomllib.loads((ROOT / f'boards/{phone.a.board}.toml').read_text())['keys'])
+    keys = role_keys(phone.a.board)
     pos = len(phone.serial())
     subprocess.run([sys.executable, ROOT / 'tools/emu/emu.py', 'serial', phone.name, '--send',
                     'fw89 test-cfg trace=1\\r'], check=True, stdout=subprocess.DEVNULL)
@@ -469,16 +496,19 @@ def check_card(phone, port, connector):
     emu.phone_sleep(phone.name, 5)
     console(phone, 'fw89 viewer open /card/text.txt')
     emu.phone_sleep(phone.name, 2)
-    keys = qemu_keys(phone.a.board, tomllib.loads((ROOT / f'boards/{phone.a.board}.toml').read_text())['keys'])
-    emu.key(phone.name, keys['right'])
-    emu.phone_sleep(phone.name, 1)
+    keys = role_keys(phone.a.board)
 
     def viewer():
         pos = len(phone.serial())
         console(phone, 'fw89 viewer state')
         return phone.wait(pos, r'viewer: text\.txt text [^\r\n]* size (\d+) top (\d+) [^\r\n]* err 0 ')
 
-    before = viewer()
+    for _ in range(2):  # with the screen off a key only lights it
+        emu.key(phone.name, keys['right'])
+        emu.phone_sleep(phone.name, 1)
+        before = viewer()
+        if int(before[2]) > 0:
+            break
     assert int(before[2]) > 0, before[0]
     lend_card(phone, port, connector, b'VIEWER  TXT')
     emu.phone_sleep(phone.name, 2)
@@ -495,6 +525,7 @@ def run(a, flash, card):
     try:
         emu.start(a.name, 'siemens-' + a.board, flash, serial=True, sdcard=card,
                   accessory='data-cable', usb_ip=None if a.no_host or ports else '127.0.0.1:0',
+                  **(dict(rw=True, sim=emu.sim_args('none')) if a.board in SGOLD else {}),
                   usb_serial=os.ttyname(ports[1]) if ports else None,
                   trace_io='GPIO,USB,PMIC' if a.no_host or a.uart_swap else None)
         phone.wait(0, 'fw89_main: ui 0')
@@ -504,8 +535,9 @@ def run(a, flash, card):
             return
         emu.monitor(a.name, connector + 'usb-cable')
         pos = phone.wait(0, 'usb: pull-up requested').end()
-        phase = '1120080b' if a.board == 's75' else '2220080b'
-        assert re.search(rf'usb: clock .* con0={phase} .* clc=100 ctrl=1 cfg=3', phone.serial()[:pos])
+        phase = '1120080b' if a.board == 's75' else '22000012' if a.board in SGOLD else '2220080b'
+        cfg = 1 if a.board in SGOLD else 3
+        assert re.search(rf'usb: clock .* con0={phase} .* clc=100 ctrl=1 cfg={cfg}', phone.serial()[:pos])
         if a.board == 's75':
             # Bit 9 reads the live pin level in input mode.
             assert re.search(r'usb: serial=a300->500 rx=8[13]00 tx=[13]00 cts=8[13]00 rts=(?:20)?3\b',
@@ -515,7 +547,7 @@ def run(a, flash, card):
             # for a modem interface. Storage itself is tested over USB/IP.
             pos = phone.wait(0, r'usb: data [1-9][0-9]* sectors', 30).end()
             assert re.search(r'usb: configured .*setup=(?!ffff)[0-9a-f]{4}', phone.serial()[:pos])
-            seen = re.search(r'usb: history( .*) changes=\d+ reset=(\d+) setup=(\d+) supply=0b read=0',
+            seen = re.search(r'usb: history( .*) changes=\d+ reset=(\d+) setup=(\d+) supply=0[bf] read=0',
                              phone.serial()[:pos])
             assert seen and ':J' in seen[1] and int(seen[2]) <= int(seen[3]), seen
             emu.monitor(a.name, connector + 'data-cable')
@@ -523,20 +555,20 @@ def run(a, flash, card):
             print('usb: serial host configured the storage device and detached')
             return
         if a.no_host:
-            if a.board == 's75':
+            if a.board in OLD_CONNECTOR:
                 for _ in range(2):
-                    pos += phone.wait(pos, r'usb: waiting .*supply=0b read=0 pin=500 cfg=3', 30).end()
+                    pos += phone.wait(pos, rf'usb: waiting .*supply=0[bf] read=0 pin=500 cfg={cfg}', 30).end()
             else:
                 pos += phone.wait(pos, 'usb: retry attach', 30).end()
                 phone.wait(pos, 'usb: waiting', 30)
             emu.monitor(a.name, connector + 'data-cable')
             phone.wait(pos, 'usb: detached')
-            assert phone.serial().count('usb: retry attach') == (0 if a.board == 's75' else 1)
+            assert phone.serial().count('usb: retry attach') == (0 if a.board in OLD_CONNECTOR else 1)
             assert 'usb: host configured' not in phone.serial()
-            if a.board == 's75':
+            if a.board in OLD_CONNECTOR:
                 # Still sampled after the second idle report, with the pull-up requested.
                 assert re.search(r'usb: history \d+:.* changes=[1-9]\d* reset=-?\d+ setup=-1 '
-                                 r'supply=0b read=0', phone.serial())
+                                 r'supply=0[bf] read=0', phone.serial())
             print('usb: idle cable handling and detach passed')
             return
         port = usb_ip_port(a.name)
@@ -560,7 +592,7 @@ def run(a, flash, card):
         emu.monitor(a.name, connector + 'usb-cable')
         host = Host(port)
         try:
-            lun = int(card is not None)
+            lun = own_lun(phone, card)
             host.ready(lun)
             assert disk_start(host, lun).count(b'usb: host configured') == 2
             write_file(host, lun, b'data', eject=False)
@@ -587,19 +619,22 @@ def main():
     parser.add_argument('--board', required=True)
     parser.add_argument('--name', required=True)
     parser.add_argument('--no-build', action='store_true')
+    parser.add_argument('--card', action='store_true',
+                        help='with a card on an SGOLD phone, for an emulator that has its card controller')
     host = parser.add_mutually_exclusive_group()
     host.add_argument('--serial-usb', action='store_true', help='check configuration with --serial USB=<pty>')
     host.add_argument('--no-host', action='store_true', help='exercise attachment without USB/IP')
     host.add_argument('--uart-swap', action='store_true', help='exercise OBEX on a powered serial cable and across a USB swap')
     a = parser.parse_args()
     if not a.no_build:
-        subprocess.run(FW89 + ['build', '--board', a.board, '--debug'], check=True)
+        subprocess.run(FW89 + ['build', '--board', 'sgold-132x176' if a.board in SGOLD else a.board, '--debug'],
+                       check=True)
     out = ROOT / 'build' / f'{a.board}-debug'
     fmap = out / 'gen/flashmap.json'
     with tempfile.TemporaryDirectory(prefix=a.name, dir=ROOT / 'build') as work:
         flash = Path(work) / 'flash.bin'
         card = None
-        if a.board != 's68':
+        if a.board != 's68' and (a.board not in SGOLD or a.card):
             card = Path(work) / 'card.img'
             subprocess.run(['mkfs.fat', '-F', '16', '-C', card, '16384'], check=True)
             songs = Path(work) / 'Songs'
@@ -612,14 +647,18 @@ def main():
                 (songs / f'song{i}.mp3').write_bytes(b'\xff\xfb\x90\0' + bytes(413))
             subprocess.run(['mcopy', '-s', '-i', card, songs, text,
                             ROOT / 'test/ui/pictures/spinner.gif', '::/'], check=True)
-        subprocess.run([FW89IMG, 'build-flash', '--flashmap', fmap, '--base',
-                        os.environ['FW89_FULLFLASH_' + a.board.upper()],
-                        '--image', out / f'fw89-{a.board}.img', '--out', flash,
-                        *data_image.args(a.board, fmap)], check=True)
-        data_image.install_default_packages(a.board, flash, fmap)
+        base = os.environ['FW89_FULLFLASH_' + a.board.upper()]
+        if a.board in SGOLD:
+            make_flash(a.board, base, flash, disk=True,
+                       apps=[f'{n}.elf' for n in ('music', 'pictures', 'viewer')] if a.card else ())
+        else:
+            subprocess.run([FW89IMG, 'build-flash', '--flashmap', fmap, '--base', base,
+                            '--image', out / f'fw89-{a.board}.img', '--out', flash,
+                            *data_image.args(a.board, fmap)], check=True)
+            data_image.install_default_packages(a.board, flash, fmap)
         run(a, flash, card)
         if a.no_host or a.uart_swap:
-            check_attach(emu.rundir(a.name) / 'trace.log', a.board == 's75')
+            check_attach(emu.rundir(a.name) / 'trace.log', a.board)
     print(f'PASS {a.board}: USB storage')
 
 

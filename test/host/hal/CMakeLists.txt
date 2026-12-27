@@ -263,7 +263,17 @@ target_compile_options(test_bluetooth_sgold PRIVATE -g -O1 -Wall -Wextra -Wpedan
 target_link_options(test_bluetooth_sgold PRIVATE ${FW89_HAL_SANITIZE})
 add_test(NAME hal.test_bluetooth_sgold COMMAND test_bluetooth_sgold)
 
-# Its DMA transmitter and the request line it shares with the card, on a model of the line.
+# hal/usb's PMB8875 values and the SGOLD stocks' order.
+add_executable(test_usb_bus_sgold test_usb_bus.c "${sgold_gen}/board.c")
+set_target_properties(test_usb_bus_sgold PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
+target_include_directories(test_usb_bus_sgold PRIVATE "${sgold_gen}" "${CMAKE_CURRENT_SOURCE_DIR}/fake"
+	"${FW89_ROOT}/hal/include" "${FW89_ROOT}/platform/include" "${FW89_ROOT}/hal/regs"
+	"${FW89_ROOT}/third_party/bsp" "${FW89_ROOT}/third_party/bsp/lib/gen")
+target_compile_options(test_usb_bus_sgold PRIVATE -g -O1 -Wall -Wextra -Werror ${FW89_HAL_SANITIZE})
+target_link_options(test_usb_bus_sgold PRIVATE ${FW89_HAL_SANITIZE})
+add_test(NAME hal.test_usb_bus_sgold COMMAND test_usb_bus_sgold)
+
+# The BlueMoon transport's DMA transmitter and the request line it shares with the card, on a model of the line.
 add_executable(test_bluetooth_dma fake/test_bluetooth_dma.c "${FW89_ROOT}/hal/src/usart/bt_uart.c" "${FW89_ROOT}/hal/src/gpio/clk32.c"
 	"${FW89_ROOT}/hal/src/dma/dma.c"
 	"${CMAKE_CURRENT_BINARY_DIR}/gen-image-sgold2-132x176/board.c")

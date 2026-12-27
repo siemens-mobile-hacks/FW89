@@ -250,8 +250,9 @@ def r65_board(name):
         raise BoardError(f'{name}: unexpected R65 geometry')
     pins = cpu_gpios(DEFAULT_HWDB, cpu)
     gpios = {alias: pins[k] for k, alias in board['gpio']['aliases'].items()
-             if alias in ('AC_TX', 'AC_RX', 'PM_WADOG')}
-    if gpios != {'AC_RX': 11, 'AC_TX': 12, 'PM_WADOG': 62}:
+             if alias in ('AC_CTS', 'AC_DCD', 'AC_RTS', 'AC_RX', 'AC_TX', 'PM_WADOG')}
+    # The connector's lines as each stock drives them (doc/hw/sgold-accessory.md fact 1).
+    if gpios != {'AC_RX': 11, 'AC_TX': 12, 'AC_RTS': 13, 'AC_CTS': 14, 'AC_DCD': 15, 'PM_WADOG': 62}:
         raise BoardError(f'{name}: unexpected diagnostic pins')
     bridge, wide, panel, *_ = R65_DISPLAY[name]
     b = SimpleNamespace(name=name, model=sgold_model(name), overlay=files[-1],
@@ -261,6 +262,8 @@ def r65_board(name):
                         bridge=bridge, bridge_wide=wide,
                         pmic={'type': periph['PMIC']['type'], **periph['PMIC']['props']},
                         maps=R65_MAPS[name])
+    # The connector's switch to USB: the stocks' resource behind GPIO 53 (doc/hw/usb.md, "SGOLD phones").
+    b.gpios['SERIAL_EN'] = pins['T_OUT10']
     b.hwid, b.mobile_type = R65[name]
     b.version = SGOLD_BOOTCORE_VERSIONS[0]
     b.light_boost, b.light_level = 'vboost', R65_LIGHT_LEVEL.get(name, 0x40)

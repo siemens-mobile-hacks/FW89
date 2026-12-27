@@ -100,7 +100,7 @@ function(fw89_add_layer dir layer)
 endfunction()
 set(FW89_ROOT_THIRD_PARTY "${FW89_ROOT}/third_party")
 
-if(FW89_BOARD MATCHES "^sgold2-")
+if(FW89_BOARD MATCHES "^sgold2-" OR (FW89_BOARD STREQUAL "sgold-132x176" AND NOT FW89_RAMBOOT))
 	add_library(fw89_usb STATIC hal/src/usb/usb.c)
 	target_include_directories(fw89_usb PRIVATE hal/include hal/regs "${FW89_OUT}/gen"
 		third_party/bsp third_party/bsp/lib/gen platform/include)
@@ -336,12 +336,12 @@ fw89_add_layer_dirs("apps/*" apps)
 get_property(found GLOBAL PROPERTY FW89_APPS)
 if(FW89_SGOLD_FULL)
 	# Installed and cable S66 builds have no telephony service.
-	list(REMOVE_ITEM found calls messages simmenu speeddial usb)
+	list(REMOVE_ITEM found calls messages simmenu speeddial)
 endif()
 if(FW89_SGOLD_FULL AND FW89_RAMBOOT)
 	# Keep room for Music on the 8 MiB cable target. Java's package loads there, but leaves too
 	# little memory for a MIDlet's heap (doc/java.md, "MIDlet heap on the S66").
-	list(REMOVE_ITEM found j2me terminal video calculator calendar notes converter date_calc stopwatch countdown alarm gallery world_time recorder disk_usage)
+	list(REMOVE_ITEM found usb j2me terminal video calculator calendar notes converter date_calc stopwatch countdown alarm gallery world_time recorder disk_usage)
 endif()
 list(SORT found)
 set(apps)

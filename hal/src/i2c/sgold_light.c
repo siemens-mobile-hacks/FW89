@@ -4,6 +4,7 @@
 #include <errno.h>
 #include <board.h>
 #include <pmb887x.h>
+#include <hal/pmic.h>
 #include <hal/sgold.h>
 #include <hal/os.h>
 #include <hal/vibra.h>
@@ -129,6 +130,7 @@ static bool read_bytes(uint8_t address, uint8_t reg, uint8_t *dst, unsigned n) {
 #define SUPPLY2       0x07
 #define SUPPLY2_IDLE  0x09
 #define SUPPLY2_BOOST 0x0D
+#define SUPPLY2_USB   0x02 /* USBHS1_EN, with either while a PC is looked for */
 #define ENABLE        0x0c
 #define ENABLE_SGOLD  0x06
 #define PWM1          0x12
@@ -152,6 +154,12 @@ static bool light_write(uint8_t reg, uint8_t value) {
 	            (reg == CONTROL && (value == 0 || (master && value == master))) ||
 	            (reg == SUPPLY2 && (value == SUPPLY2_IDLE || value == SUPPLY2_BOOST))))
 		return false;
+	if (reg == SUPPLY2) {
+		uint8_t now;
+		if (!s66_transfer(SUPPLY2, &now, true))
+			return false;
+		value |= now & SUPPLY2_USB;
+	}
 	return s66_transfer(reg, &value, false);
 }
 
@@ -186,11 +194,30 @@ static bool read_id(void) {
 	return ok;
 }
 
-/* SUPPLY_ENABLE_2 holds the stock's idle or boost value, so writing either changes nothing else. */
+/* SUPPLY_ENABLE_2 holds the stock's idle or boost value, the USB pull-up aside, so writing either
+ * changes nothing else. */
 static bool supply_known(void) {
 	uint8_t value;
-	return s66_transfer(SUPPLY2, &value, true) &&
-	       (value == SUPPLY2_IDLE || value == SUPPLY2_BOOST);
+	if (!s66_transfer(SUPPLY2, &value, true))
+		return false;
+	value &= (uint8_t)~SUPPLY2_USB;
+	return value == SUPPLY2_IDLE || value == SUPPLY2_BOOST;
+}
+
+int hal_pmic_usb(bool attach) {
+	uint8_t before = 0, value = 0, now = 0;
+	acquire();
+	bool ok = supply_known() && s66_transfer(SUPPLY2, &before, true);
+	if (ok) {
+		value = attach ? before | SUPPLY2_USB : before & (uint8_t)~SUPPLY2_USB;
+		if (value != before)
+			ok = s66_transfer(SUPPLY2, &value, false);
+		ok = s66_transfer(SUPPLY2, &now, true) && ok && now == value;
+	}
+	release();
+	if (!ok)
+		hal_log(HAL_LOG_WARN, "usb: supply 07=%02x, wanted %02x, now %02x", before, value, now);
+	return ok ? 0 : -EIO;
 }
 
 bool hal_vibra_write(uint8_t code) {
@@ -448,7 +475,7 @@ bool hal_sk65_read(uint8_t events[16]) {
 
 static bool charger_reg(uint8_t reg, uint8_t value, bool read) {
 	if (read)
-		return reg <= IRQ_MASK_2 || reg == CHARGE_CONTROL;
+		return reg <= IRQ_MASK_2 || reg == SUPPLY2 || reg == CHARGE_CONTROL;
 	return (reg == IRQ_MASK_1 && value == 0x0a) || (reg == IRQ_MASK_2 && value == 0x40) ||
 	       (reg == CHARGE_CONTROL && !(value & ~CHARGE_BITS));
 }

@@ -24,6 +24,7 @@
 #include <platform/watchdog.h>
 #include <powerd/off_limit.h>
 #include <powerd/powerd.h>
+#include <storaged/storaged.h>
 
 #include "core.h"
 #include "vibration.h"
@@ -41,6 +42,7 @@
 #define SHUTDOWN_UI_MS 1000u /* as powerd.c */
 #define MUSIC_SAVE_MS 8000 /* as powerd.c */
 #define STOP_TIMEOUT 1000 /* audiod's stop */
+#define USB_SAVE_MS 180000 /* as powerd.c */
 
 static struct powerd_status status = {
         .screen.state = POWERD_SCREEN_OFF, .mode = POWERD_MODE_NORMAL};
@@ -129,6 +131,15 @@ static void wind_down(void) {
 #ifdef FW89_BLUETOOTH
 	bluetooth_shutdown();
 	watchdog_beat(wdt);
+#endif
+#ifndef FW89_RAMBOOT
+	/* What a PC wrote can still be in RAM. */
+	for (unsigned i = 0; !storaged_usb_finish() && i < USB_SAVE_MS / 100; i++) {
+		usleep(100000);
+		watchdog_beat(wdt);
+		off_limit_extend();
+	}
+	off_limit_extend();
 #endif
 	printf("powerd: sync\n");
 	fflush(stdout);

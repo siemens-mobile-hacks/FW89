@@ -16,6 +16,7 @@
 #include <platform/logs.h>
 #include <platform/power.h>
 #include <powerd/powerd.h>
+#include <storaged/storaged.h>
 
 #include "core.h"
 #include "io.h"
@@ -197,6 +198,14 @@ static void sampler_want(bool want) {
 	pthread_mutex_unlock(&A.lock);
 }
 
+static void usb_supply(enum power_charger c) {
+#ifndef FW89_RAMBOOT
+	storaged_usb(c == POWER_CHARGER_USB);
+#else
+	(void)c;
+#endif
+}
+
 int sgold_charge_init(void) {
 	charge_init_form(&S.chg, CHARGE_FORM_S66, power_charge_pulse_ms());
 	S.supported = power_charge_supported() && power_charge_pulse_ms() != 0;
@@ -216,6 +225,7 @@ int sgold_charge_init(void) {
 	int ret = powerd_thread("battery", POWERD_PRIORITY, SAMPLER_STACK, sampler);
 	if (ret != 0)
 		return -ret;
+	usb_supply(S.charger);
 	sampler_want(S.charger != POWER_CHARGER_NONE);
 	if (charge_present(&S.chg, S.charger, S.supported)) {
 		S.next_charge = now_ms() + CHARGE_TICK_MS;
@@ -257,6 +267,7 @@ bool sgold_charge_poll(uint32_t now, int mv) {
 	if (c != S.charger) {
 		S.charger = c;
 		publish = true;
+		usb_supply(c);
 		sampler_want(c != POWER_CHARGER_NONE);
 		charge_log("charger %s", power_charger_name(c));
 		if (charge_present(&S.chg, c, S.supported)) {

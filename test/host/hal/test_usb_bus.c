@@ -1,7 +1,8 @@
 /* SPDX-License-Identifier: MIT */
 /*
  * hal/usb on fake/pmb887x.h's register file: what is connected before the pull-up (doc/hw/usb.md,
- * "Connector order"), the second try on a silent bus, and the PC's sleep ("Suspend and resume").
+ * "Connector order"), the second try on a silent bus, and the PC's sleep ("Suspend and resume"). On an
+ * SGOLD phone also the stocks' whole order from the pins to the pull-up ("SGOLD phones").
  */
 #include <stdio.h>
 #include <string.h>
@@ -11,6 +12,8 @@
 /* The bsp's control endpoint is part of this file. */
 #pragma GCC diagnostic ignored "-Wsign-compare"
 #include "../../../hal/src/usb/usb.c"
+
+#define PULL_UP 0xffffffffu /* a write like the others in the log */
 
 static int failures;
 
@@ -26,11 +29,36 @@ static struct {
 	uint32_t addr, value;
 } regs[256];
 
+#ifdef FW89_BOARD_CPU_PMB8875
+#define S75 true /* the same connector */
+#else
+#define S75 fw89_board_is(FW89_PHONE_S75)
+#endif
+
+/* The order of the registers' changes, found at the next access: a write of the same value isn't. */
+static struct {
+	uint32_t reg, value;
+} log_[1024];
+static unsigned logged;
+
+static void note(uint32_t reg, uint32_t value) {
+	if (logged < ARRAY_SIZE(log_))
+		log_[logged++].reg = reg, log_[logged - 1].value = value;
+}
+
+static void note_changes(void) {
+	static uint32_t seen[ARRAY_SIZE(regs)];
+	for (size_t i = 0; i < ARRAY_SIZE(regs) && regs[i].addr; i++)
+		if (regs[i].value != seen[i])
+			note(regs[i].addr, seen[i] = regs[i].value);
+}
+
 static uint32_t stm, pins[HAL_GPIO_PINS], cfg_accesses, cfg_masked;
 static bool irqs_off, pull_up;
 static unsigned attached, slept_ms, off_ms;
 
 volatile uint32_t *fake_mmio32(uint32_t addr) {
+	note_changes();
 	if (addr == USB_BASE + 0x804) {
 		cfg_accesses++;
 		cfg_masked += irqs_off;
@@ -59,15 +87,20 @@ uint32_t hal_gpio_get_config(unsigned int pin) {
 }
 
 void hal_gpio_config(unsigned int pin, uint32_t config) {
+	note_changes();
+	if (pins[pin] != config)
+		note(pin, config);
 	pins[pin] = config;
 }
 
 /* From here the PC sees the phone: everything else must be ready. */
 int hal_pmic_usb(bool attach) {
+	note_changes();
+	note(PULL_UP, attach);
 	if (attach && !pull_up) {
 		attached++;
 		CHECK(pins[FW89_GPIO_SERIAL_EN] == (HAL_GPIO_MANUAL | HAL_GPIO_OUTPUT));
-		CHECK(USB_CFG == (USB_CFG_PHY_ENABLE | USB_CFG_DRIVE_ENABLE));
+		CHECK(USB_CFG == PHY_ON);
 		CHECK(USB_CONTROL == USB_CONTROL_ENABLE && USB_EP_ENABLE_LOW == BIT(0));
 		CHECK(USB_GLOBAL_INT_ENABLE);
 	}
@@ -151,13 +184,55 @@ static bool set_configuration(unsigned n) {
 	return ready;
 }
 
+#ifdef FW89_BOARD_CPU_PMB8875
+/* What twelve SGOLD stocks write for a cable, in their order (doc/hw/usb.md, "SGOLD phones"), without
+ * the endpoints and interrupts, which are the bsp's. CGU_OSC and CGU_CON0 with this test's other bits. */
+static void stock_order(void) {
+	static const struct {
+		uint32_t reg, value;
+	} want[] = {
+	        {PULL_UP, 0}, {FW89_GPIO_AC_CTS, 0x100}, {FW89_GPIO_AC_DCD, 0x100},
+	        {FW89_GPIO_AC_RTS, 0x100}, {FW89_GPIO_AC_RX, 0x100}, {FW89_GPIO_AC_TX, 0x700},
+	        {FW89_GPIO_SERIAL_EN, 0x700}, {FW89_GPIO_AC_RTS, HAL_GPIO_IN_ALT(2)},
+	        {FW89_GPIO_AC_DCD, 0x500}, {FW89_GPIO_AC_DCD, 0x700}, {CGU_BASE + 0xA4, 0x22000012},
+	        {CGU_BASE + 0xA0, 0x20111}, {CGU_BASE + 0xA0, 0x21111}, {CGU_BASE + 0xAC, 0x2000A122},
+	        {USB_BASE + 0x800, 0x100}, {FW89_GPIO_SERIAL_EN, 0x500},
+	        {USB_BASE + 0x804, 1}, {USB_BASE + 0x18, 1}, {PULL_UP, 1},
+	};
+	unsigned n = 0;
+	for (unsigned i = 0; i < logged; i++) {
+		uint32_t reg = log_[i].reg;
+		if (reg >= USB_BASE && reg < USB_BASE + 0x1000 && reg != USB_BASE + 0x800 &&
+		        reg != USB_BASE + 0x804 && reg != USB_BASE + 0x18)
+			continue;
+		if (reg == SCU_BASE + 0x18)
+			continue;
+		if (n < ARRAY_SIZE(want) && (reg != want[n].reg || log_[i].value != want[n].value))
+			fprintf(stderr, "%u: %08x = %x, not %08x = %x\n", n, reg, log_[i].value, want[n].reg,
+			        want[n].value), failures++;
+		n++;
+	}
+	CHECK(n == ARRAY_SIZE(want));
+}
+#endif
+
 int main(void) {
 	const uint32_t suspend = USB_EVENT_INT_STATUS_SUSPEND, resume = USB_EVENT_INT_STATUS_RESUME;
 	const uint32_t reset = USB_EVENT_INT_STATUS_RESET, idle = USB_PHY_CONTROL_SUSPEND;
 
 	fw89_board_set(&fw89_boards[0]);
-	const bool s75 = fw89_board_is(FW89_PHONE_S75);
+	const bool s75 = S75;
+#ifdef FW89_BOARD_CPU_PMB8875
+	CGU_OSC = 0x20101;
+	CGU_CON0 = 0x10000012;
+	CGU_CON2 = 0x2000E122;
+	note_changes();
+	logged = 0;
+#endif
 	CHECK(usb_start(2, "0123456789AB"));
+#ifdef FW89_BOARD_CPU_PMB8875
+	stock_order();
+#endif
 	CHECK(attached == 1 && slept_ms < 20);
 	CHECK(usb.device.iSerialNumber && !strcmp(usb.strings[usb.device.iSerialNumber], "0123456789AB"));
 
@@ -180,7 +255,7 @@ int main(void) {
 		cfg_accesses = cfg_masked = 0;
 		CHECK(bus(suspend, idle) && suspended);
 		CHECK(cfg_accesses >= 4 && cfg_masked == cfg_accesses);
-		CHECK(USB_CFG == (USB_CFG_PHY_ENABLE | USB_CFG_DRIVE_ENABLE) && pull_up);
+		CHECK(USB_CFG == PHY_ON && pull_up);
 		CHECK((USB_EVENT_INT_ENABLE & resume) && !(USB_EVENT_INT_ENABLE & suspend));
 		cfg_accesses = 0;
 		CHECK(bus(suspend, idle) && !cfg_accesses);
