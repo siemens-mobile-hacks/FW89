@@ -205,8 +205,8 @@ it on, and holds every request to this:
 | A MIDlet's | 10 ms on, 10 off | 240 on, 60 off | [the same MIDlet](#the-same-midlet-on-both) |
 | Anything else: `fw89_app_vibrate()`, SRT notes, the Developer app | 500 on, 500 off | 240 on, 130 off | the built-in effect (EL71 A082F69C, E71 A0827568, S75 A04174E4, S68 A03DC18C); the S66's ring, whose longest run at full drive is shorter and whose shortest pause is 125 ms |
 
-- **The pause belongs to the motor, not to the request.** After each run the motor rests, and no
-  request shortens the rest. A request that ends or replaces a rhythm, from whatever sender, waits until
+- **The pause belongs to the motor, not to the request.** After each run the motor rests, counted from
+  the end of the write that stops it, and no request shortens the rest. A request that ends or replaces a rhythm, from whatever sender, waits until
   the motor has rested in that rhythm's own share of on and off time. Inside a pattern the stock's own
   pauses count (9 ms between two rounds).
 - **A pattern the phone doesn't offer** (a setting restored from another phone's backup) plays as the
