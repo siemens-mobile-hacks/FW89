@@ -170,7 +170,8 @@ first one of an FW89 from before it, has a moment in which a cut leaves the phon
 first sector, about a second. Then a loader needs the phone's own key.
 
 **Proven so far:** in the emulator only. S66 and S65 from the stock's `/data` and from FW89's own disk,
-C75 and CX75 from the stock's `/data`. The emulated S66 and S65 have no working card slot, so an update
+C75 and CX75 from the stock's `/data`; an FW89 from before the Start to one with it (S66), and an update cut in the
+middle and repaired with the firmware file (S66, C75). The emulated S66 and S65 have no working card slot, so an update
 from the card was never run on SGOLD. The other phones share the code and the ranges, but no install of
 FW89 on them has been tried on a phone either ([sgold-port.md](sgold-port.md)).
 
