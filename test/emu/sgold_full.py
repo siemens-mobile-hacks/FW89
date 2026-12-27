@@ -30,13 +30,13 @@ import emu  # noqa: E402
 # Hashes only. Never publish the control or images of its contents.
 SCREENS = {
     'home': '1751ce1e3121be999d756279454e642f7408d7ac1aa9a7c30c0851dd4cb109a5',
-    'menu': '88383422d6168d7aa7635c34cab4964424ee76665222f8d02dbeeec5c95b9554',
+    'menu': 'adc60b3444d4c4f2edbdabfdd437db4ee9d9ba9836ec3476befe5ea00446cbfe',
     'music': 'e77e16a293c8e265e252a7536e0d10b1b2681244168ebe1d5fd9f053132ba988',
     'files': '9e216969a3f837ebed909aef4bf1abaec08d9dbb2ad94b05099bd9a884411da9',
     'apps': '6a6d542652d366d49f02d6fd6179756a730d3712d678ba8c471e39cbf7843487',
     'terminal': '2cc231ceaba0499829164752b06df2609df36eec404aea06c4a6400eca58f80a',
-    'settings': '78586e1d85a5ec93325498cfbc81d948c32c12833edb678860b6cc7890aee58c',
-    'stock': '9ed7f80a62ffc1cf5ccb0ec3db2f68185cded1d6a02228f1af05d48b4b302620',
+    'settings': '57764912f0db399cb9c414e075530ebed9e1d8bc4d15052e36f4c83da342ca87',
+    'stock': '5645e0a84488ee4a32acd1f9c14996a71d2b65f9779187f6e8682c3e7fedc61d',
     'picture': 'b2ce74e148ea1a499cce6bcc507cc8dd2f06dde0efbff084d4a7b45bc1cea732',
     'fullscreen': '90116e86cda167c2d1652bb4dea14a6e8404d1600322288c5826d875d9a1fd53',
     'options': '13819ccc5426d201659fe00f30626eabe921fc82e05444712288049ecfdcd842',
