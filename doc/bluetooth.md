@@ -159,7 +159,7 @@ answer, FW89 waits five minutes for its call: select the phone as the Bluetooth 
 there. On later connections that device can start the saved mode itself. A paired device without a saved mode can also be admitted for
 **Phone as speaker** in the incoming request.
 
-Play and pause on the sender. The volume is one on both sides ([below](#the-speakers-volume)). The phone plays through its
+The volume is one on both sides ([below](#the-speakers-volume)), and the phone's play key works the sender's player ([below](#the-senders-player)). The phone plays through its
 loudspeaker or the wired headphones plugged into it. On the S75 the IMS-700 Mobile Music Set
 also takes the stereo output. Pause on unplug applies as for other media. To restart a stream
 after a call or another player took the output, pause and resume on the sender.
@@ -205,6 +205,35 @@ the records are also there while it pairs. Log lines:
 
 All begin with `bluetooth: `. The line when the link ends lists what the sender looked for (`110e+`) and the
 channels it opened (`17+`).
+
+#### The sender's player
+
+From the first sound of the sender until a song of the phone's own Music opens, the phone's play/pause key,
+the wired headset's button, the *Play or pause*, *Next* and *Previous* actions of Settings, Keys and the idle
+screen's left and right go to the sender. The status bar's play icon and the idle screen's player widget show
+its state. Keys inside Music are always Music's. If the sender has no remote control, all keys are Music's.
+
+The phone is an AVRCP controller of category 1. It registers for `EVENT_PLAYBACK_STATUS_CHANGED` as soon as
+the channel is open, so it sends PLAY or PAUSE (press and release) by what the sender told. A sender that
+refuses the registration counts as playing while its stream brings sound. Android reports *paused* for sound
+without a media session, such as a game's; the icon then says so too.
+
+| On the phone | The sender |
+| --- | --- |
+| A song in Music, or another app's sound | is paused; its sound is dropped until it plays again |
+| An incoming call, an alarm or a message tone starts; ends without an answer | is paused; plays on |
+| The call is answered | stays paused, as a song does |
+| The wired headset is unplugged | is paused |
+
+A pause of audiod's own reaches the sender only if it has told that it plays. Its stream can stay open for some
+seconds after a pause, so when its player goes on without a new AVDTP Start, so does the sound.
+
+| Line | Meaning |
+| --- | --- |
+| `the sender plays`, `the sender has paused` | What it reported |
+| `the sender doesn't tell whether it plays` | It refused the registration: the stream decides |
+| `key 44 to the sender` | A key went out: 44 play, 46 pause, 4b next, 4c previous |
+| `the sender doesn't take key 44` | It refused the key |
 
 ### Audio
 
@@ -427,7 +456,7 @@ and radio:
 | `--network local`, `--network reverse` | DHCP, routes, OpenSSH key login, shutdown; reverse adds DNS and HTTP |
 | `--gamepad` | Directions, buttons, release on a task switch, reconnect without a prompt |
 | `--audio sbc`, `--audio aac` | The PC starts: RTP sequence, timestamps, decoded tone, reconnect |
-| `--audio speaker` (EL71, S75) | The PC streams SBC to the loudspeaker, wired stereo headset and IMS-700 (EL71: music cable), with suspend and resume and a different recorded tone on each, one of them joint stereo at bitpool 53. Service records, absolute volume both ways, playback below full volume |
+| `--audio speaker` (EL71, S75) | The PC streams SBC to the loudspeaker, wired stereo headset and IMS-700 (EL71: music cable), with suspend and resume and a different recorded tone on each, one of them joint stereo at bitpool 53. Service records, absolute volume both ways, playback below full volume; play, pause and next to the sender, its state on the screen, a pulled headset, and the change to a song in Music and back |
 | `--audio headphones-sbc`, `--audio headphones-aac` | The phone starts: SBC, or SBC refused and AAC |
 
 `--memory-timing` makes the memory as slow as the phone's.
@@ -454,6 +483,10 @@ sender (`--flash IMAGE` for another image). `scripts/check.sh` has rows `bluetoo
 
 ## Open
 
+- To test on a phone: the speaker mode's volume and player keys with Android. Connect, move Android's media
+  slider and look for `sender set volume`; press the phone's volume keys and watch the slider; play, pause and
+  skip from the phone; start a song in Music while Android plays; let a call ring and miss it. The emulator's
+  sender follows AOSP's source, not a real Android phone.
 - Hardware tests of the E71 and S68; headphone playback on a phone; long playback and Android
   tethering beyond the first check.
 - Not proven on a phone (2026-12-25): that the untuned crystal with GSM off ([hw/bluetooth.md](hw/bluetooth.md#radio-clock))

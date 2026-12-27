@@ -20,10 +20,12 @@ bool dsp_sbc_analyze(const int16_t *pcm, const int16_t *history, int16_t *bands,
 	return false;
 }
 static uint8_t last[64];
-static unsigned written;
+static unsigned written, status_label; /* of the phone's question whether the sender plays */
 int platform_bt_write(const uint8_t *data, size_t size) {
 	written++;
 	memcpy(last, data, size < sizeof(last) ? size : sizeof(last));
+	if (size > 22 && get(last + 7) == 0x53 && !(last[9] & 15) && last[18] == 0x31 && last[22] == 1)
+		status_label = last[9] >> 4;
 	return 0;
 }
 int platform_bt_write_polled(const uint8_t *data, size_t size) { return platform_bt_write(data, size); }
@@ -596,6 +598,7 @@ static struct link *speaker_link(void) {
 	bt_volume_handler(take_level);
 	bt_volume_level(10);
 	open_channel(l, 0x17, 0x53, 3);
+	flush(l); /* the phone asks what the sender's player does */
 	return l;
 }
 
@@ -659,6 +662,7 @@ static void test_speaker_volume(void) {
 	bt_volume_level(3);
 	assert(!remote_said(l));
 	open_channel(l, 0x17, 0x53, 3);
+	flush(l);
 	assert(volume_said(remote_ask(l, 1, 3, 0x31, follow, 5), 1, 15, 19));
 	free(l);
 	remote_closed();
@@ -718,6 +722,178 @@ static void test_speaker_opens(void) {
 	remote_closed();
 }
 
+static unsigned sender_changes;
+static uint32_t feed;
+static bool feeding;
+
+static void sender_changed(void) {
+	sender_changes++;
+}
+
+/* As the firmware's: a new track for each feed. */
+static int feed_sound(unsigned rate, const int16_t *pcm, size_t frames) {
+	int err = play(rate, pcm, frames);
+	if (!rate || err)
+		feeding = false;
+	else if (!feeding) {
+		feeding = true;
+		bt_sender_took(++feed);
+	}
+	return err;
+}
+
+static void sender_answer(struct link *l, unsigned label, unsigned type, const uint8_t *p, unsigned n) {
+	uint8_t frame[32];
+	assert(!channel_data(l, CID + 3, frame, avrcp_metadata(frame, label << 4 | 2, type, 0x31, p, n)));
+}
+
+/* The next frame of the remote control that goes out, or NULL. */
+static const uint8_t *remote_next(struct link *l) {
+	memset(last, 0, sizeof(last));
+	l->credits = CREDITS;
+	assert(!transmit(l));
+	return get(last + 7) == 0x53 ? last + 9 : NULL;
+}
+
+/* The phone asks for the player's state; its answer. */
+static void sender_says(struct link *l, unsigned status) {
+	const uint8_t *asked = remote_next(l);
+	assert(asked && !(asked[0] & 15) && asked[3] == 3 && asked[9] == 0x31 && asked[12] == 5 && asked[13] == 1);
+	sender_answer(l, asked[0] >> 4, 15, (uint8_t[]){1, status}, 2);
+}
+
+static void sender_turns(struct link *l, unsigned status) {
+	sender_answer(l, status_label, 13, (uint8_t[]){1, status}, 2);
+	sender_says(l, status);
+}
+
+/* A press and its release. */
+static bool key_said(struct link *l, unsigned key) {
+	for (unsigned up = 0; up <= 128; up += 128) {
+		const uint8_t *p = remote_next(l);
+		if (!p || (p[0] & 15) || p[3] || p[4] != 0x48 || p[5] != 0x7c || p[6] != (key | up) || p[7])
+			return false;
+		uint8_t frame[8];
+		memcpy(frame, p, 8);
+		frame[0] |= 2;
+		frame[3] = 9;
+		assert(!channel_data(l, CID + 3, frame, 8));
+	}
+	return true;
+}
+
+static void test_sender(void) {
+	struct link *l = online(BT_SPEAKER);
+	bt_speaker_handler(feed_sound);
+	bt_sender_handler(sender_changed);
+	assert(bt_sender_state() == -1 && bt_sender_key(BT_PLAY) == -ENOTCONN);
+	open_channel(l, 0x19, 0x50, 1);
+	assert(speaker_command((uint8_t[]){0, 3, 4, 12, 1, 0, 7, 6, 0, 0, 0x22, 0x15, 2, 53}, 14, l->control_reply, false) == 2);
+	assert(speaker_command((uint8_t[]){0, 6, 4}, 3, l->control_reply, false) == 2);
+	open_channel(l, 0x19, 0x51, 2);
+	open_channel(l, 0x17, 0x53, 3);
+	flush(l);
+
+	int16_t pcm[256] = {[20] = 9000, [80] = -9000};
+	struct sbc_frame f = {.freq = SBC_FREQ_44K1, .mode = SBC_MODE_STEREO, .nblocks = 16, .nsubbands = 8, .bitpool = 47};
+	sbc_t encoder;
+	sbc_reset(&encoder);
+	uint8_t packet[512] = {0x80, 96, [12] = 1};
+	unsigned len = 13 + sbc_get_frame_size(&f);
+	assert(!sbc_encode(&encoder, pcm, 2, pcm + 1, 2, &f, packet + 13, len - 13));
+	const uint8_t start[] = {0x30, 7, 4}, suspend[] = {0x40, 9, 4};
+	output_rate = 44100;
+
+	/* Without a word from the sender, its stream tells. The first sound puts it in charge. */
+	assert(!channel_data(l, CID + 1, start, 3) && bt_sender_state() == -1 && !sender_changes);
+	flush(l);
+	assert(!channel_data(l, CID + 2, packet, len) && bt_sender_state() == 1 && sender_changes == 1);
+	assert(!channel_data(l, CID + 1, suspend, 3) && bt_sender_state() == 0 && sender_changes == 2);
+	flush(l);
+
+	/* Then its player does, also when the stream runs on for a while after a pause. */
+	sender_answer(l, status_label, 15, (uint8_t[]){1, 1}, 2);
+	assert(bt_sender_state() == 1);
+	assert(!channel_data(l, CID + 1, start, 3));
+	flush(l);
+	assert(!channel_data(l, CID + 2, packet, len));
+	assert(!bt_sender_key(BT_PAUSE) && key_said(l, BT_PAUSE) && !remote_next(l));
+	sender_answer(l, status_label, 13, (uint8_t[]){1, 2}, 2);
+	assert(bt_sender_state() == 0 && l->streaming);
+	sender_says(l, 2);
+	assert(!remote_next(l));
+	/* Keys keep their order. */
+	assert(!bt_sender_key(BT_NEXT) && !bt_sender_key(BT_PLAY));
+	assert(key_said(l, BT_NEXT) && key_said(l, BT_PLAY) && !remote_next(l));
+	for (int i = 0; i < 4; i++)
+		assert(!bt_sender_key(BT_NEXT));
+	assert(bt_sender_key(BT_NEXT) == -EAGAIN);
+	for (int i = 0; i < 4; i++)
+		assert(key_said(l, BT_NEXT));
+	sender_turns(l, 1);
+	assert(bt_sender_state() == 1);
+
+	/* Ringing pauses audiod, and the sender with it; both go on afterwards, on the open stream. */
+	assert(!channel_data(l, CID + 2, packet, len));
+	uint32_t track = feed;
+	unsigned over = ends;
+	bt_sender_output(track - 1, BT_OUTPUT_PAUSED);
+	assert(!remote_next(l));
+	bt_sender_output(track, BT_OUTPUT_PAUSED);
+	assert(key_said(l, BT_PAUSE) && ends == over + 1 && !speaker_streaming());
+	sender_turns(l, 2);
+	assert(!channel_data(l, CID + 2, packet, len) && feed == track);
+	bt_sender_output(track, BT_OUTPUT_PLAYING);
+	bt_sender_output(track, BT_OUTPUT_STOPPED);
+	assert(key_said(l, BT_PLAY) && speaker_streaming());
+	sender_turns(l, 1);
+	assert(!channel_data(l, CID + 2, packet, len) && feed == track + 1);
+	/* A call that is answered stops it. */
+	bt_sender_output(feed, BT_OUTPUT_PAUSED);
+	assert(key_said(l, BT_PAUSE));
+	sender_turns(l, 2);
+	bt_sender_output(feed, BT_OUTPUT_STOPPED);
+	assert(!remote_next(l) && bt_sender_state() == 0);
+	/* The user goes on at the sender, whose stream is still open. */
+	sender_turns(l, 1);
+	assert(!channel_data(l, CID + 2, packet, len) && feed == track + 2);
+
+	/* A song of the phone's own takes the output: the sender pauses instead of losing its sound. */
+	output_error = -EPIPE;
+	assert(!channel_data(l, CID + 2, packet, len) && !l->streaming && key_said(l, BT_PAUSE));
+	output_error = 0;
+	bt_sender_lost(feed);
+	assert(bt_sender_state() == 1);
+	unsigned told = sender_changes;
+	bt_sender_lost(feed + 1);
+	assert(bt_sender_state() == -1);
+	sender_turns(l, 2);
+	assert(sender_changes > told && !channel_data(l, CID + 2, packet, len) && !l->streaming);
+	/* And hands it back when the sender plays again. */
+	feed++;
+	sender_turns(l, 1);
+	assert(bt_sender_state() == -1 && !channel_data(l, CID + 2, packet, len) && bt_sender_state() == 1);
+
+	/* A lost remote control leaves the stream; the link's end leaves nothing. */
+	close_channel(l, 0x53, 3);
+	flush(l);
+	assert(bt_sender_state() == 1 && bt_sender_key(BT_PLAY) == -ENOTCONN);
+	/* A sender that refuses to tell: its stream does. */
+	open_channel(l, 0x17, 0x53, 3);
+	flush(l);
+	sender_answer(l, status_label, 8, (uint8_t[]){1}, 1);
+	assert(!channel_data(l, CID + 1, suspend, 3) && bt_sender_state() == 0);
+	flush(l);
+	assert(!remote_next(l));
+	free(l);
+	speaker_reset();
+	remote_ended();
+	assert(bt_sender_state() == -1);
+	bt_speaker_handler(NULL);
+	bt_sender_handler(NULL);
+	ends = samples = 0;
+}
+
 /* What Android goes by: a controller's record, and category 2 at version 1.4. */
 static void test_speaker_records(void) {
 	static const uint8_t ask[] = {6, 0, 1, 0, 19, 0x35, 3, 0x19, 0x11, 0x0e, 2, 0, 0x35, 9, 9, 0, 1, 9, 0, 9, 9, 3, 0x11, 0};
@@ -742,6 +918,7 @@ int main(void) {
 	test_speaker_plain();
 	test_speaker_opens();
 	test_speaker_records();
+	test_sender();
 	test_speaker();
 	test_completions();
 	test_encryption_pause();

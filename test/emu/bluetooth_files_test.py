@@ -51,6 +51,7 @@ class PC(Nap):
     reuse = False
     defer_pin = False
     pin_request = None
+    early = ()
 
     def event(self, code, data):
         if code in (3, 5, 6, 8, 15, 22, 23):
@@ -95,7 +96,7 @@ class PC(Nap):
 
     def recv(self, cid):
         while True:
-            packet = self.pump()
+            packet = self.early.pop(0) if self.early else self.pump()
             if packet:
                 assert packet[0] == cid, packet
                 return packet[1]
@@ -881,11 +882,13 @@ def joint_stereo(hz):
         return subprocess.check_output([tool, '-j', '-b', '53', wav], stderr=subprocess.DEVNULL)
 
 
-class Volume:
-    """Android's side of the absolute volume: it reads the level from INTERIM only."""
+class Remote:
+    """Android's side of the remote control: the absolute volume, which it reads from INTERIM only,
+    and its player, which the phone's keys control."""
 
     def __init__(self, phone, pc):
         self.phone, self.pc, self.label = phone, pc, 0
+        self.plays, self.asked = False, None
         sdp = pc.channel(1, 64)
         pc.send(sdp, bytes.fromhex('0600010013 350319110e 0200 3509090001 090009 090311 00'))
         records = pc.recv(64)
@@ -903,8 +906,33 @@ class Volume:
                      be(len(params)) + params)
         return self.label
 
+    def asks(self, got):
+        """The phone asks whether the player plays, and to be told of changes."""
+        if got[0] & 15 or got[3] != 3 or got[9:14] != bytes([0x31, 0, 0, 5, 1]):
+            return False
+        self.asked = got[0]
+        self.tell(15)
+        return True
+
+    def tell(self, ctype):
+        self.pc.send(self.remote, bytes([self.asked | 2, 0x11, 0x0e, ctype, 0x48, 0, 0, 0x19, 0x58, 0x31, 0, 0, 2, 1,
+                                         1 if self.plays else 2]))
+
+    def turn(self, plays):
+        self.plays = plays
+        self.tell(13)
+        assert self.asks(got := self.pc.recv(67)), got.hex()
+
+    def key(self, key):
+        """A press and its release from the phone."""
+        for up in (0, 128):
+            got = self.pc.recv(67)
+            assert not got[0] & 15 and got[1:] == bytes([0x11, 0x0e, 0, 0x48, 0x7c, key | up, 0]), got.hex()
+            self.pc.send(self.remote, bytes([got[0] | 2, 0x11, 0x0e, 9]) + got[4:])
+
     def recv(self, label, pdu):
-        got = self.pc.recv(67)
+        while self.asks(got := self.pc.recv(67)):
+            pass
         assert got[0] == label << 4 | 2 and got[9] == pdu and got[12] == len(got) - 13, got.hex()
         return got[3], got[13:]
 
@@ -964,6 +992,91 @@ class Volume:
             print('PASS', key, 'reaches the sender', value)
 
 
+def check_player(phone, remote, serial, signal, stream):
+    """Play and pause between the phone's keys, its own Music and the sender's player."""
+    play, pause, following = 0x44, 0x46, 0x4b
+
+    def press(key):
+        if err := phone.key(key):
+            raise RuntimeError(err)
+
+    def shown(state, icon, start):
+        assert phone.wait(re.compile(rb'ui: sender %d, play icon %d' % (state, icon)), start), (state, icon)
+
+    def start_sender():
+        start = phone.size()
+        remote.turn(True)
+        signal('100704')
+        stream(.5)
+        shown(1, 1, start)
+
+    accessory = ('mon', phone.name, 'qom-set', '/machine/peripheral/IO_CONNECTOR', 'accessory')
+    assert emu_ok(*accessory, 'none')
+    emu.phone_sleep(phone.name, .7)
+    press('end')
+    start = phone.size()
+    remote.turn(True)
+    shown(1, 1, start)
+    start = phone.size()
+    remote.turn(False)
+    shown(0, 0, start)
+    press('play_pause')
+    remote.key(play)
+    start_sender()
+    assert emu_ok('shot', phone.name, phone.log.parent / 'sender-plays.png')
+    press('play_pause')
+    remote.key(pause)
+    start = phone.size()
+    remote.turn(False)
+    shown(0, 0, start)
+    assert emu_ok('shot', phone.name, phone.log.parent / 'sender-paused.png')
+    print('PASS the play key pauses and starts the sender')
+    # Its stream is still open: it goes on without a new Start.
+    press('play_pause')
+    remote.key(play)
+    remote.turn(True)
+    stream(.5)
+    serial('audio status', 'audio: status state=playing')
+    press('right')
+    remote.key(following)
+    print('PASS next reaches the sender')
+
+    assert emu_ok(*accessory, 'headset-stereo')
+    stream(1)
+    serial('audio status', 'audio: status state=playing .*output=headset')
+    assert emu_ok(*accessory, 'none')
+    emu.phone_sleep(phone.name, .7)
+    remote.key(pause)
+    remote.turn(False)
+    press('play_pause')
+    remote.key(play)
+    remote.turn(True)
+    stream(.5)
+    serial('audio status', 'audio: status state=playing .*output=speaker')
+    print('PASS unplugging the headset pauses the sender')
+
+    start = phone.size()
+    serial('media all 0', 'media: all 0')
+    stream(.3)
+    remote.key(pause)
+    shown(-1, 1, start)
+    remote.turn(False)
+    signal('200904')
+    press('play_pause')
+    emu.phone_sleep(phone.name, .5)
+    serial('audio status', 'audio: status state=paused')
+    press('play_pause')
+    emu.phone_sleep(phone.name, .5)
+    serial('audio status', 'audio: status state=playing')
+    print('PASS a song of the phone pauses the sender and takes the keys')
+    start_sender()
+    press('play_pause')
+    remote.key(pause)
+    remote.turn(False)
+    signal('200904')
+    print('PASS the sender takes them back')
+
+
 def play_to_phone(phone, pc):
     def serial(cmd, expect):
         assert emu_ok('serial', phone.name, '--send', 'fw89 ' + cmd + '\r',
@@ -976,11 +1089,33 @@ def play_to_phone(phone, pc):
     signal('000604')
     media = pc.channel(25, 66)
     serial('audio keep-uart', 'audio: keep-uart')
-    volume = Volume(phone, pc)
+    volume = Remote(phone, pc)
     volume.check(serial)
     level = volume.level()
     assert 0 < level < 20
     seq = 0
+    jobs = []
+    pc.early = []
+
+    def stream(seconds, halfway=None):
+        """SECONDS of RAW in five-frame packets, paced by the phone's STM."""
+        nonlocal seq
+        clock = emu.PhoneClock(phone.name)
+        frames = min(int(seconds * 44100 / 128), len(raw) // size - 4)
+        for i in range(0, frames, 5):
+            while (delay := i * 128 / 44100 - clock.elapsed()) > 0:
+                time.sleep(delay)
+            # Drain HCI completion events. The remote control's frames wait for whoever expects them.
+            while select.select([pc.sock], [], [], 0)[0]:
+                if packet := pc.pump():
+                    pc.early.append(packet)
+            hdr = struct.pack('>BBHIIB', 0x80, 96, seq, seq * 640, 1, 5)
+            pc.send(media, hdr + raw[i * size:(i + 5) * size])
+            seq += 1
+            if halfway and i >= frames // 2:
+                halfway()
+                halfway = None
+
     wired = 'music-set' if phone.board == 's75' else 'music-cable'
     for plug, hz in [(None, 750), ('headset-stereo', 1000), (wired, 1250)]:
         if plug:
@@ -1003,19 +1138,9 @@ def play_to_phone(phone, pc):
         route = 'headset' if plug else 'speaker'
         # Query playback mid-stream without interrupting the sender.
         with ThreadPoolExecutor(max_workers=1) as pool:
-            clock = emu.PhoneClock(phone.name)
-            for i in range(0, len(raw) // size - 4, 5):
-                # Pace five-frame packets by the phone's STM. Drain HCI completion events.
-                while (delay := i * 128 / 44100 - clock.elapsed()) > 0:
-                    time.sleep(delay)
-                while select.select([pc.sock], [], [], 0)[0]:
-                    assert pc.pump() is None
-                hdr = struct.pack('>BBHIIB', 0x80, 96, seq, seq * 640, 1, 5)
-                pc.send(media, hdr + raw[i * size:(i + 5) * size])
-                seq += 1
-                if i == 300:
-                    status = pool.submit(serial, 'audio status', f'audio: status state=playing .*output={route} volume={level} ')
-            status.result()
+            stream(2, lambda: jobs.append(pool.submit(
+                serial, 'audio status', f'audio: status state=playing .*output={route} volume={level} ')))
+            jobs.pop().result()
         signal('200904')
         emu.phone_sleep(phone.name, .8)
         serial('audio status', 'audio: status state=stopped')
@@ -1024,6 +1149,7 @@ def play_to_phone(phone, pc):
             assert emu_ok('mon', phone.name, 'qom-set', '/machine/peripheral/IO_CONNECTOR',
                           'accessory', 'none')
             emu.phone_sleep(phone.name, .7)
+    check_player(phone, volume, serial, signal, stream)
     signal('300804')
     pc.drop_link()
 
@@ -1589,7 +1715,11 @@ def main():
             (data / 'tone.mid').write_bytes(bytes.fromhex(
                 '4d546864 00000006 0000 0001 0030 4d54726b 00000010 '
                 '00 c0 49 00 90 45 64 f800 80 45 00 00 ff 2f 00'))
-        elif args.audio and args.audio != 'speaker' and not args.music_card:
+        elif args.audio == 'speaker':
+            (data / 'music').mkdir(parents=True)
+            subprocess.run(['ffmpeg', '-v', 'error', '-f', 'lavfi', '-i', 'sine=frequency=440:duration=60',
+                            '-ar', '8000', '-ac', '1', data / 'music/tone.wav'], check=True)
+        elif args.audio and not args.music_card:
             # Keep audio playing through the headset controls and codec switch after capture.
             extra = 30 if args.sustained or args.audio.startswith('headphones') else 3
             subprocess.run(['ffmpeg', '-v', 'error', '-f', 'lavfi', '-i',

@@ -134,6 +134,8 @@ static void on_event(void *arg, uint16_t type, const struct audiod_msg *m, size_
 	struct service *s = arg;
 
 	bus_publish(s->bus, BUS_TOPIC_PLAYBACK, type, m, len);
+	if (type == AUDIOD_EVT_STATE && s->cfg.state)
+		s->cfg.state(m->u.state.track, m->u.state.state);
 }
 
 static void set_int(struct service *s, uint16_t key, int32_t v) {

@@ -22,6 +22,21 @@ void bt_volume_handler(int (*send)(unsigned level));
 /* The player's level, at the start and after each change. Any thread. */
 void bt_volume_level(unsigned level);
 
+/* The player of the sender that uses the phone as its speaker: 1 it plays, 0 it doesn't, -1 the last
+ * sound wasn't its, or there is no link. Any thread, as for the others unless said. */
+int bt_sender_state(void);
+/* Play, pause, next or previous for it. -ENOTCONN without a remote control. */
+int bt_sender_key(enum bt_media_key key);
+/* audiod's track of its sound, from when it has the output. On the radio thread. */
+void bt_sender_took(uint32_t track);
+/* The user's own player has opened TRACK. An older track than the sender's changes nothing. */
+void bt_sender_lost(uint32_t track);
+enum bt_output { BT_OUTPUT_STOPPED, BT_OUTPUT_PLAYING, BT_OUTPUT_PAUSED };
+/* audiod paused TRACK by itself (a call or an alarm rings, the headset was unplugged) or goes on. */
+void bt_sender_output(uint32_t track, enum bt_output state);
+/* Told on the radio thread when bt_sender_state() has changed. */
+void bt_sender_handler(void (*changed)(void));
+
 /* Received stereo PCM on the radio thread. Zero rate ends the feed. */
 void bt_speaker_handler(int (*write)(unsigned rate, const int16_t *pcm, size_t frames));
 

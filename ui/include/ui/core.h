@@ -952,6 +952,9 @@ const struct fw89_playback *ui_play_now(void);
 /* The state of the queue's song (enum fw89_play_state), whatever else audiod plays. */
 uint8_t ui_song_state(void);
 const struct fw89_now *ui_media_now(void);
+/* The player of the phone that uses this one as its Bluetooth speaker, while it was the last to play:
+   1 it plays, 0 it doesn't; else -1. */
+int ui_sender_state(void);
 /* A new playback state: the idle widget's time and bar follow it (ui/appmgr). */
 void ui_home_playback(void);
 int ui_idle_reset(void);

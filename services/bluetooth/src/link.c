@@ -1756,9 +1756,9 @@ int bt_link_run(struct bt_request *req) {
 	req->kept_awake |= l->sleep_asked; /* the service turns the sleep on again */
 	rfcomm_close(l->rf);
 	avrcp_closed();
-	remote_closed();
 	avdtp_reset();
 	speaker_reset();
+	remote_ended();
 	free(l);
 	return rc;
 }

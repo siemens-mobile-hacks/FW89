@@ -1035,7 +1035,15 @@ static void home_widget(lv_obj_t *c, enum fw89_idle_widget choice, bool compact_
 	ui_set_bg(wg, UI_C_SURFACE, 224);
 	lv_obj_set_style_radius(wg, UI_RADIUS_L, 0);
 	lv_obj_set_style_pad_all(wg, UI_SQUARE ? UI_SPACE_XS : UI_SPACE_M, 0);
-	if (choice == FW89_IDLE_PLAYER && now->song != FW89_MEDIA_NONE &&
+	int sender = choice == FW89_IDLE_PLAYER ? ui_sender_state() : -1;
+	if (sender >= 0) {
+		lv_obj_t *title = ui_label(wg, UI_T_BODY_STRONG, UI_C_TEXT, ui_tr("settings.bt_speaker_name"));
+		lv_obj_set_width(title, LV_PCT(100));
+		lv_obj_t *ctl = ui_row(wg, UI_SPACE_M);
+		lv_obj_set_width(ctl, LV_PCT(100));
+		ui_icon(ctl, (sender ? FW89_ICON_PAUSE : FW89_ICON_PLAY) | FW89_ICON_FILL, UI_IS_INLINE, UI_C_TEXT);
+		ui_label(ctl, UI_T_CAPTION, UI_C_TEXT2, ui_tr(sender ? "ui.playing" : "ui.paused"));
+	} else if (choice == FW89_IDLE_PLAYER && now->song != FW89_MEDIA_NONE &&
 	        (song = lv_malloc(sizeof(*song))) != NULL &&
 	        fw89_media_song(now->song, song) == 0) {
 		lv_obj_t *r = ui_row(wg, UI_SPACE_M);
@@ -1241,17 +1249,28 @@ int ui_app_background(const char *id) {
 	return err;
 }
 
+static void media_skip(bool next) {
+	if (ui_sender_state() >= 0 && !sdk_sender_key(next ? SDK_SENDER_NEXT : SDK_SENDER_PREV))
+		return;
+	if (next)
+		fw89_media_next();
+	else
+		fw89_media_prev();
+}
+
 /* Play or pause; toast: outside the Music app a toast confirms it. */
 static void media_toggle(bool toast) {
-	bool was = ui_status.playing > 0;
-	int err = fw89_media_play_pause();
+	int sender = ui_sender_state();
+	bool was = sender >= 0 ? sender : ui_status.playing > 0;
+	bool sent = sender >= 0 && !sdk_sender_key(was ? SDK_SENDER_PAUSE : SDK_SENDER_PLAY);
+	int err = sent ? 0 : fw89_media_play_pause();
 	if (err < 0) {
 		if (toast || err == -EBUSY)
 			ui_toast_show(ui_tr(err == -EBUSY ? "music.scanning" : "ui.no_music"),
 			        FW89_ICON_MUSIC_NOTES);
 		return;
 	}
-	if (!was)
+	if (!was && !sent)
 		music_background();
 	if (toast)
 		ui_toast_show(ui_tr(was ? "ui.paused" : "ui.playing"),
@@ -1418,10 +1437,10 @@ static bool home_key(fw89_screen *s, const struct fw89_key *k) {
 				fw89_target_open(&t);
 			return true;
 		case FW89_ROLE_LEFT:
-			fw89_media_prev();
+			media_skip(false);
 			return true;
 		case FW89_ROLE_RIGHT:
-			fw89_media_next();
+			media_skip(true);
 			return true;
 		case FW89_ROLE_DOWN:
 			fw89_app_start("music", "now-playing");
@@ -2454,11 +2473,11 @@ static void run_action(enum ui_act act, const struct fw89_target *t) {
 			break;
 		case UI_ACT_NEXT:
 			if (!UI_SHELL_ONLY)
-				fw89_media_next();
+				media_skip(true);
 			break;
 		case UI_ACT_PREV:
 			if (!UI_SHELL_ONLY)
-				fw89_media_prev();
+				media_skip(false);
 			break;
 		case UI_ACT_VOLUME_UP:
 			volume(1);
@@ -2647,7 +2666,7 @@ void ui_appmgr_headset_button(bool hold) {
 	} else if (!hold) {
 		play_pause();
 	} else if (!video || fg != video || sw_open) {
-		fw89_media_next();
+		media_skip(true);
 	}
 }
 

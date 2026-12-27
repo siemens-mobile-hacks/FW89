@@ -38,6 +38,8 @@ struct audiod_config {
 	/* The media volume's level (0 .. AUDIOD_VOLUME_MAX), at the start and each time it is set. NULL:
 	 * nobody. Called from audiod's thread. */
 	void (*volume)(unsigned int level);
+	/* As the first AUDIOD_EVT_STATE of a new state. NULL: nobody. From the player's thread. */
+	void (*state)(uint32_t track, uint8_t state);
 	int16_t step_db10[2][AUDIOD_STEPS + 1]; /* per output, as struct player_config */
 	unsigned int ring_ms;                   /* 0: 2000 */
 	bool priorities;

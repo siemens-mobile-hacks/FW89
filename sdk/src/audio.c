@@ -9,6 +9,9 @@
 
 #include <audiod/audiod.h>
 #include <audiod/capture.h>
+#ifdef FW89_SDK_BLUETOOTH
+#include <bluetooth/audio.h>
+#endif
 #include <bus/bus.h>
 
 #include <fw89/audio.h>
@@ -117,6 +120,29 @@ int32_t sdk_audio_error_at(uint32_t track) {
 
 uint8_t sdk_audio_player_state(const struct fw89_playback *p, uint8_t queue) {
 	return queue != FW89_PLAY_STOPPED || p->track == opened ? p->state : FW89_PLAY_STOPPED;
+}
+
+int sdk_sender_state(const struct fw89_playback *p, uint8_t queue) {
+#ifdef FW89_SDK_BLUETOOTH
+	if (bt_sender_state() >= 0 && sdk_audio_player_state(p, queue) != FW89_PLAY_STOPPED)
+		bt_sender_lost(p->track);
+	return bt_sender_state();
+#else
+	(void)p;
+	(void)queue;
+	return -1;
+#endif
+}
+
+int sdk_sender_key(enum sdk_sender_key key) {
+#ifdef FW89_SDK_BLUETOOTH
+	static const uint8_t sent[] = {[SDK_SENDER_PLAY] = BT_PLAY, [SDK_SENDER_PAUSE] = BT_PAUSE,
+	        [SDK_SENDER_NEXT] = BT_NEXT, [SDK_SENDER_PREV] = BT_PREVIOUS};
+	return bt_sender_key(sent[key]);
+#else
+	(void)key;
+	return -ENOTSUP;
+#endif
 }
 
 int fw89_audio_state(struct fw89_playback *out) {
