@@ -100,6 +100,8 @@ def check(phone, failures):
         start = len(phone.log())
         phone.command('powerd set backlight 5', rb'powerd: set -?\d+' + pt.NL)
         expect(what, rb'powerd: screen off', start, 60)
+
+    def lit_for_long():
         phone.command('powerd set backlight 30', rb'powerd: set -?\d+' + pt.NL)
 
     both, display, none = (PWM, PWM), (PWM, 0), (0, 0)
@@ -135,6 +137,7 @@ def check(phone, failures):
     darken('keys: dark again')
 
     press('dark', 'end', rb'ui: shown home\+lockask')
+    lit_for_long()
     expect_light('dark', display)
     press('dark', 'soft_left', rb'ui: shown home\+toast')
     press('dark: unlocked', 'center', rb'ui: shown menu')

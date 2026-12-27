@@ -12,10 +12,12 @@ key end
 expect home+sheet
 key soft_right
 expect home
+cfg hold=0
 key hash:long
 saw screen off
 key 2
 expect home
+cfg hold=1
 key hash:long
 expect home+toast
 key end

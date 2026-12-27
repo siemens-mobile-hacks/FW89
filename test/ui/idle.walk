@@ -62,10 +62,12 @@ key soft_left
 expect home+lock
 key hash:long
 expect home+toast
+emu-only cfg hold=0           # which keeps the screen lit
 key hash:long                 # locked again, and dark after 3 s
 expect home+toast
 emu-only saw screen off
 emu-only key volume_up        # only lights it
+emu-only cfg hold=1
 key volume_up
 expect home+lock
 key hash:long                 # held: unlocked

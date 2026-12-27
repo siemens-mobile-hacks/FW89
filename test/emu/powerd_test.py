@@ -133,6 +133,7 @@ class Phone:
         self.dir = ROOT / 'build/run' / name
         roles = tomllib.loads((ROOT / f'boards/{board}.toml').read_text())['keys']
         self.keys = {role: QEMU_KEYS[key] for role, key in roles.items()}
+        self.keys['hash'] = QEMU_KEYS['HASH']
 
     def log(self):
         p = self.dir / 'serial.log'
