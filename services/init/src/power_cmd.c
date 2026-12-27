@@ -106,7 +106,7 @@ int power_info_cmd(int argc, char *argv[]) {
 
 	struct power_calibration cal;
 	power_calibration_get(&cal);
-	printf("power-info: calibration found=%d version=%u gain=%u offset=%u\n", cal.found,
+	printf("power-info: calibration found=%d version=%u gain=%u offset=%d\n", cal.found,
 	        cal.version, cal.gain, cal.offset);
 
 	struct power_temperature t = {0};

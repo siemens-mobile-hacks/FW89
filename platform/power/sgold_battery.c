@@ -108,6 +108,15 @@ int power_init(void) {
 	return 0;
 }
 
+/* The same line as SGOLD2's: mV = code * gain / 1000 - offset. */
+void power_calibration_get(struct power_calibration *out) {
+	*out = (struct power_calibration){.found = cal.span != 0};
+	if (!cal.span)
+		return;
+	out->gain = (uint16_t)(cal.span * 1000 / (cal.high - cal.low));
+	out->offset = cal.high * cal.span / (cal.high - cal.low) - cal.mv;
+}
+
 static int code_mv(uint16_t raw) {
 	return cal.mv + ((int)raw - offset.codes - cal.high) * cal.span / (cal.high - cal.low);
 }
