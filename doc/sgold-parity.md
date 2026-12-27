@@ -30,7 +30,7 @@ Started by its charger alone, a phone FW89 knows only charges
 | **P9** Restart | yes | yes, with each stock's own reset ([hw/sgold-s66-power.md](hw/sgold-s66-power.md#restart)); not from a RAM boot; emulator only | a phone: that the PMIC lives through the reset |
 | Firmware updates from an `.upd89` file ([updates.md](updates.md)) | yes | on installed images; emulator only | an update from the card, and any update, on a phone; the SK65 (its second flash die) and the CF75 with a Spansion flash; from a RAM boot, where the way back to the stock would be lost |
 | Loudness | the stock's volume steps | the stock's steps, up to its loudest, on every phone ([hw/sgold-board-facts.md](hw/sgold-board-facts.md) facts 34-37) | below the quietest step the volume is digital, where the DSP's gate cuts quiet passages |
-| Sound path | stereo PCM, speaker and headset, DSP decoders | mono speaker at 16 kHz over the DSP's IMA transport; MP3 and AAC decoded by the ARM; MIDI on the DSP | |
+| Sound path | stereo PCM, speaker and headset, DSP decoders | mono at 16 kHz, speaker and headset, over the DSP's IMA transport; MP3 and AAC decoded by the ARM; MIDI on the DSP | |
 | Low and empty battery alerts, automatic switch-off | yes | yes, at voltages of FW89's own; not on a phone no board knows ([above](#battery-protection)) | a real battery running out |
 | Charge-only start | yes | yes, except after a switch-off where FW89 can't write `/data` (SK65, a Spansion CF75); emulator only | a phone: a start by the charger, and a switch-off with it in |
 | Memory card | read and write | S66, S65 and SP65, **read-only** until the write path has run on a phone; none on the CX75 and M75, whose stocks drive it through the S1D13732 | [hw/sgold-s66-card.md](hw/sgold-s66-card.md) |
@@ -44,9 +44,8 @@ Started by its charger alone, a phone FW89 knows only charges
 
 | Item | SGOLD2 | SGOLD | To do |
 |---|---|---|---|
-| Microphone | the phone's own; a headset's | the phone's own only | the headset's with its route |
-| Wired headset | its own route, steps and microphone | detected as each stock does ([hw/sgold-accessory.md](hw/sgold-accessory.md)); no route: `out_sgold.c` refuses the output | the stocks' routes |
-| SRT tones: `.srt` files, the stock's tones, the call tones' generator | the DSP's generator | no `tone` output; no table in the image | does the 0602 have a generator |
+| Wired headset in a call | its own route and microphone | the call stays on the earpiece | the scripts' routes for it |
+| SRT tones on the PMIC's ringer (`fw89 audio srt N 3`) | yes, for tests only | the DSP's generator only | none: no feature plays through the ringer |
 | Sound decoded on the DSP: AAC, MP3, FLAC | yes | the ARM decodes | in *Sound path* above |
 | MP3 and AAC in the CX75's and M75's Epson chip | none on SGOLD2 | the ARM decodes, 16 kHz | their stocks play up to 48 kHz stereo through it ([board facts](hw/sgold-board-facts.md), fact 49): needs its firmware from the fullflash |
 

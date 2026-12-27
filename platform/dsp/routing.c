@@ -517,8 +517,12 @@ int audio_route_tone_open(enum audio_output output, unsigned int step, struct au
 
 	/* The words the scripts keep for the generator on these routes (srt.md fact 11). */
 	*tone = (struct audio_tone){.param = {2048, 16384}, .rate = 8000};
+	/* The stock plays a tone in a call at 10 % (srt.md fact 26); the tone's own route halves it, so 20 is
+	 * the same there, for the ear. */
+	tone->volume = output == AUDIO_SPEAKER ? 100 : 20;
 	if (rt.users[AUDIO_ROUTE_CALL].open) {
 		tone->param[1] = 32767;
+		tone->volume = 10;
 		tone->in_call = true;
 		return 0;
 	}

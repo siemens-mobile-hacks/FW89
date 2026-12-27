@@ -7,7 +7,7 @@
  *   route_script_sim FILE OFFSET WORDS REQUEST...
  *
  * FILE holds the script at byte OFFSET, WORDS long. A REQUEST is ENTRY[:SEL=VALUE,...] with ENTRY
- * on, off, e12, e13 or e14 and SEL a selector number (1-15) or "device" (the ASP rule's device;
+ * on, off, e12, e13 or e14 and SEL a selector number (1-21) or "device" (the ASP rule's device;
  * without it ASP is taken as given). The requests share one state, as one `sim --entry a,b`.
  * Exit status 0, or 1 after "# error <errno>" when a request failed.
  */
@@ -79,7 +79,7 @@ static void note(void *ctx, const char *what, unsigned int a, unsigned int b) {
 	printf("# %s %X %X\n", what, a, b);
 }
 
-static const struct rs_ops ops = {pmic, dsp, wait_ms, ext, vote, note};
+static const struct rs_ops ops = {pmic, dsp, wait_ms, ext, vote, note, NULL};
 
 int main(int argc, char **argv) {
 	if (argc < 4) {

@@ -44,6 +44,10 @@ static bool finish(bool ok) {
 	return ok;
 }
 
+/* The audio registers as last written; start_image() writes them all first. */
+#define AUDIO_FIRST 0x40u
+static uint8_t audio_shadow[HAL_SGOLD_AUDIO_REGS];
+
 /* S66 PMIC, doc/hw/pmic-stock-writes.md. RTB access advances the
  * transfer. Clearing IRQD alone is not the receive handshake. */
 static bool quiet; /* a panic: the log may be held */
@@ -93,6 +97,8 @@ static bool s66_transfer(uint8_t reg, uint8_t *value, bool read) {
 	I2C_WHBSYSCON = I2C_WHBSYSCON_CLRIRQD;
 	if (said == reg)
 		said = -1;
+	if (!read && reg >= AUDIO_FIRST && reg < AUDIO_FIRST + sizeof(audio_shadow))
+		audio_shadow[reg - AUDIO_FIRST] = *value;
 	return true;
 fail:
 	status = I2C_SYSCON;
@@ -842,6 +848,68 @@ bool hal_sgold_microphone(bool on, bool wide) {
 	        "microphone %s ok=%d id=%02x failed_reg=%d bias=%02x 48=%02x 4a=%02x 4b=%02x 59=%02x readback=%d",
 	        on ? "on" : "off", ok, id, failed_reg, bias, r48, r4a, r4b, r59, read_back);
 	return ok;
+}
+
+static uint8_t route_id;
+
+bool hal_sgold_route_begin(uint8_t shadow[HAL_SGOLD_AUDIO_REGS]) {
+	bool ok = false;
+
+	acquire();
+	for (unsigned i = 0; !ok && i < 3; i++)
+		ok = s66_transfer(0, &route_id, true);
+	if (ok)
+		audio_pins(true);
+	for (unsigned i = 0; i < HAL_SGOLD_AUDIO_REGS; i++)
+		shadow[i] = audio_shadow[i];
+	release();
+	return ok;
+}
+
+bool hal_sgold_route_write(uint8_t reg, uint8_t value) {
+	if (reg < AUDIO_FIRST || reg >= AUDIO_FIRST + HAL_SGOLD_AUDIO_REGS)
+		return false;
+	acquire();
+	if (reg == 0x4d)
+		value |= mux2_mic;
+	bool ok = persist(reg, value);
+	if (ok && reg == 0x42)
+		mono_control = value;
+	if (ok && reg == 0x48)
+		pp1 = value;
+	release();
+	return ok;
+}
+
+bool hal_sgold_route_supply(bool on) {
+	uint8_t shown;
+
+	acquire();
+	bool ok = micbias(route_id, on, &shown);
+	release();
+	return ok;
+}
+
+void hal_sgold_route_end(void) {
+	acquire();
+	audio_pins(false);
+	release();
+}
+
+void hal_sgold_route_log(const char *what, int ret) {
+	static const uint8_t regs[] = {0x07, 0x42, 0x48, 0x4a, 0x4b, 0x4d, 0x4f, 0x50, 0x52, 0x59};
+	uint8_t v[sizeof(regs)] = {0};
+	bool ok = true;
+
+	acquire();
+	for (unsigned i = 0; i < sizeof(regs); i++)
+		ok = s66_transfer(regs[i], &v[i], true) && ok;
+	release();
+	hal_log(ret ? HAL_LOG_WARN : HAL_LOG_INFO,
+	        "%s: %d, PMIC %02x 07=%02x 42=%02x 48=%02x 4a=%02x 4b=%02x 4d=%02x 4f=%02x 50=%02x "
+	        "52=%02x "
+	        "59=%02x readback=%d",
+	        what, ret, route_id, v[0], v[1], v[2], v[3], v[4], v[5], v[6], v[7], v[8], v[9], ok);
 }
 
 /* The SGOLD stocks' click on a key press: AMPLIFIER_GAIN_2 with the click's level,

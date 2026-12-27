@@ -2345,10 +2345,12 @@ static void stop_front(void) {
 }
 
 static void volume(int step) {
-	if (ui_call_live())
-		ui_hud_show(sdk_audio_call_volume_step(step), SDK_CALL_VOLUME_MAX);
-	else
+	if (ui_call_live()) {
+		unsigned levels, level = sdk_audio_call_volume_step(step, &levels);
+		ui_hud_show(level, levels);
+	} else {
 		ui_hud_show(sdk_audio_volume_step(step), FW89_VOLUME_MAX);
+	}
 }
 
 static void play_pause(void) {

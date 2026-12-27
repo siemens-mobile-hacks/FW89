@@ -338,6 +338,8 @@ static void ring_halt(struct service *s) {
 	}
 	r->pl = NULL;
 	r->on = false;
+	if (s->pc.out->ringing)
+		s->pc.out->ringing(s->pc.out_ctx, false);
 	if (s->pc.out->local)
 		s->pc.out->local(s->pc.out_ctx, false);
 }
@@ -406,6 +408,8 @@ static int ring_start(struct service *s, const struct audiod_msg *m, const char 
 		printf("audiod: ring player %d\n", err);
 	r->on = true;
 	r->volume = st.volume;
+	if (s->pc.out->ringing)
+		s->pc.out->ringing(s->pc.out_ctx, true);
 	if (r->flags & AUDIOD_RING_SPEAKER && s->pc.out->local)
 		s->pc.out->local(s->pc.out_ctx, true);
 	player_set_volume(ring_player(s), r->level_now);
@@ -620,9 +624,7 @@ static int handle(struct service *s, const struct bus_msg *req, size_t size,
 				if (level < 0) {
 					player_status(s->pl, &st);
 					level = st.call_volume + m->u.volume.delta;
-					level = level < 1                        ? 1
-					        : level > AUDIOD_CALL_VOLUME_MAX ? AUDIOD_CALL_VOLUME_MAX
-					                                         : level;
+					level = level < 1 ? 1 : level > st.call_levels ? st.call_levels : level;
 				}
 				err = player_set_call_volume(s->pl, level                ? (unsigned int)level
 				                                    : s->cfg.call_volume ? s->cfg.call_volume

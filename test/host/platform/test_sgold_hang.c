@@ -170,6 +170,7 @@ void hal_dsp_signal(uint16_t pipe) {
 	if (w[0] == DSP_CMD_WRITE_PROG)
 		dsp.hung = true; /* only dsp_debug_hang() does here */
 	if (pipe == 4 && w[0] == 0x25) {
+		assert(w[10] == phone.mic_clock);
 		dsp.playing = w[3] == 3;
 		dsp.starts += dsp.playing;
 		dsp.next = now + 3000;
@@ -207,6 +208,17 @@ int dsp_stream_walk(const struct dsp_stream *s, int (*fn)(const struct dsp_recor
 	return 0;
 }
 
+/* The headset's requests (test_sgold_headset.c). */
+static bool headset;
+uint16_t sgold_route_level[5] = {0x28, 0x4000, 0, 15, 4};
+int sgold_headset_play(bool on, bool midi) {
+	(void)midi;
+	headset = on;
+	return 0;
+}
+int sgold_headset_step(unsigned int step) { return step < 99 ? 0 : -EIO; }
+void sgold_headset_rings(bool rings) { (void)rings; }
+
 static void on_restart(void *ctx, enum dsp_restart_event event, enum dsp_restart_reason why) {
 	(void)ctx;
 	assert(why == why_hung);
@@ -242,6 +254,19 @@ static void test_player(void) {
 	sgold_ima_stats(&st);
 	assert(st.requests > 40 && st.empty >= 4 && st.empty < 50);
 	assert(sgold_ima_stop() == 0 && !dsp.playing && !dsp.speaker);
+}
+
+/* The same on the headset: its route is opened again, and the loudspeaker stays off. */
+static void test_headset(void) {
+	const unsigned int resets = dsp.resets;
+
+	sgold_audio_output(AUDIO_HEADSET, false);
+	assert(play(50) == 0 && headset && !dsp.speaker);
+	assert(dsp_debug_hang() == 0 || dsp.hung);
+	assert(play(30) == 0 && dsp.resets == resets + 1 && headset && !dsp.speaker);
+	assert(sgold_ima_stop() == 0 && !headset);
+	sgold_audio_output(AUDIO_SPEAKER, false);
+	assert(play(20) == 0 && dsp.speaker && !headset && sgold_ima_stop() == 0);
 }
 
 /* It answers, but has stopped asking. */
@@ -362,7 +387,7 @@ static void test_dead(void) {
 }
 
 int main(void) {
-	phone = (struct fw89_board){.speaker_limiters = 2, .speaker_level = 0x4000};
+	phone = (struct fw89_board){.speaker_limiters = 2, .speaker_level = 0x4000, .mic_clock = 0x0714};
 	dsp_on_restart(on_restart, NULL);
 	assert(dsp_init() == 0 && dsp_init() == 0 && !dsp.resets);
 	log_text[0] = 0;
@@ -372,6 +397,7 @@ int main(void) {
 	test_midi();
 	test_single();
 	test_clock();
+	test_headset();
 	test_dead();
 	puts("PASS");
 	return 0;

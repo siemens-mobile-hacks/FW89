@@ -73,8 +73,10 @@ void audio_route_poll(void);
 
 /* Connected speech, serialized by audiod's output thread: its level from 1 to AUDIO_CALL_LEVELS, or
  * 0 when the call is over. Another output or the microphone switched closes the route and opens it
- * again, as the stock does; another level alone is a volume request. */
-#define AUDIO_CALL_LEVELS 5
+ * again, as the stock does; another level alone is a volume request. The SGOLD's stocks have four
+ * levels and no close in between (platform/dsp/sgold_call.c). */
+#define AUDIO_CALL_LEVELS       5
+#define AUDIO_CALL_LEVELS_SGOLD 4
 struct audio_call {
 	unsigned int level;
 	enum audio_output output;
@@ -99,6 +101,7 @@ static inline unsigned int audio_call_step(unsigned int level) {
 struct audio_tone {
 	int16_t param[2];
 	uint16_t rate; /* Hz */
+	uint8_t volume; /* percent */
 	bool in_call;
 };
 int audio_route_tone_open(enum audio_output output, unsigned int step, struct audio_tone *tone);
@@ -123,6 +126,9 @@ int audio_route_srt_gain_get(uint8_t *gain);
 int audio_route_srt_mono_get(uint8_t *mono);
 int audio_route_srt_gain_set(uint8_t gain);
 int audio_route_srt_mono_set(uint8_t mono);
+/* The ringer's gain at a volume step, mute for a step out of range. -ENOTSUP without a ringer: only the DSP
+ * plays tones on SGOLD. */
+int audio_route_srt_level(unsigned int step, uint8_t *gain);
 /* A ringer note in Hz, or silence for 0. */
 int audio_route_srt_ringer(unsigned int note);
 
