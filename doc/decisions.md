@@ -1951,3 +1951,10 @@ The DSP's recorder gives 8 kHz AMR frames, the way each of these phones' own sto
 store a WAV would take 10 to 20 times the space of the small disk and add nothing. 12.2 kbit/s is the
 best of the DSP's eight modes and already 95 KB a minute, so *Small files* (D157) has nothing to offer
 there and is hidden. [hw/sgold-s66-dsp.md](hw/sgold-s66-dsp.md)
+
+## D207. Java programs' icons are kept decoded in one file under cache/
+
+Decoding a list's icons takes long enough that the user sees the cup change into each program's own
+icon. The time to the first frame is no reason: with the file it is a few milliseconds longer. One
+file, read once, instead of one for each program: small files cost a block each and slow the listing.
+It lies in the cache folder because it can always be made again. [java.md](java.md)
