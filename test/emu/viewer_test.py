@@ -73,10 +73,10 @@ class Run(files_test.Run):
     WALK = WALK
 
     def action(self, where, op, arg):
-        if op == 'document':
+        if op in ('pdfviewer', 'archives'):
             for _ in range(30):
-                out = self.cmd('documents state', r'documents: [^\n]*\n', 30) or ''
-                if 'documents: busy' not in out:
+                out = self.cmd(f'{op} state', rf'{op}: [^\n]*\n', 30) or ''
+                if f'{op}: busy' not in out:
                     return arg in out or self.fail(where, f'{out!r} lacks {arg!r}')
             return self.fail(where, 'document still loading')
         if op == 'phone-copy':

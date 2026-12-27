@@ -760,12 +760,13 @@ layer 1 off, platform/cpu runs the TPU's frame timer in its place, which the sto
 active layer 1 always keeps its veto, and no sleep goes past the watchdog's 2.2 s. RAM-booted debug
 images don't sleep. Design, remaining differences and open phone checks: [sleep.md](sleep.md).
 
-## D87. Files opens documents and archives in a hidden app
+## D87. Files opens PDF Viewer and Archive Manager separately
 
-The PDF worker renders only the current page into a screen-sized RGB565 buffer. Reflow with
-the UI's fonts keeps text readable on narrow screens. A worker service reads archives with a
-subset of libarchive. It writes the files itself to limit the output, refuse links and require
-a new destination. See [ui/README.md](ui/README.md#documents).
+Files launches the hidden PDF Viewer for PDFs and Archive Manager for archives and Create ZIP.
+Each has its own package, screens and worker. PDF Viewer renders only the current page into a
+screen-sized RGB565 buffer. Reflow with the UI's fonts keeps text readable on narrow screens.
+Archive Manager reads archives with a subset of libarchive. It writes the files itself to limit
+the output, refuse links and require a new destination. See [ui/README.md](ui/README.md#documents).
 
 ## D88. Java shows one screen-sized ARGB8888 frame
 

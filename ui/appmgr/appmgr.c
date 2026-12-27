@@ -41,7 +41,7 @@
 #include <platform/paths.h>
 
 /* The built-in apps and the apps from files running at the same time. */
-#define APP_MAX 36
+#define APP_MAX 37
 
 #if defined(FW89_SGOLD_FULL) && defined(FW89_RAMBOOT)
 #define S66_RAM_UI 1

@@ -1494,7 +1494,8 @@ static uint16_t module_icon(const struct appstore_module *m) {
 /* The firmware's apps with a place of their own. By name too: packages from before "hidden" stay
  * installed over a firmware update. */
 static bool module_hidden(const struct appstore_module *m) {
-	static const char *const own[] = {"documents", "j2me", "music", "pictures", "video", "viewer"};
+	static const char *const own[] = {"archives", "documents", "j2me", "music",
+	        "pdfviewer", "pictures", "video", "viewer"};
 	if (m->kind != FW89_MODULE_UI)
 		return false;
 	for (size_t i = 0; i < sizeof(own) / sizeof(own[0]); i++)

@@ -1423,7 +1423,7 @@ static void option_chosen(fw89_screen *s, int index) {
 		case OPT_ZIP: {
 			char arg[FOP_PATH_MAX + 4];
 			snprintf(arg, sizeof(arg), "zip:%s", path);
-			fw89_app_start("documents", arg);
+			fw89_app_start("archives", arg);
 			break;
 		}
 		case OPT_SEND:

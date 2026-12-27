@@ -154,7 +154,8 @@ int fw89_open_file(const char *path) {
 		case FW89_FILE_AUDIO:
 			return open_audio(path);
 		case FW89_FILE_DOCUMENT:
-			return fw89_app_start("documents", path);
+			return fw89_app_start(
+			        !strcasecmp(fw89_path_ext(path), "pdf") ? "pdfviewer" : "archives", path);
 		case FW89_FILE_VIDEO:
 			return fw89_app_start("video", path);
 		case FW89_FILE_PICTURE:

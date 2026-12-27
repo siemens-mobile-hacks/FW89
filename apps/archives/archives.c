@@ -8,44 +8,30 @@
 #include <sys/stat.h>
 #include <fw89/fw89.h>
 #include "archivejob.h"
-#include "pdf.h"
-#include "pdfjob.h"
 
 #define SHOW_AFTER_MS 1000 /* the progress dialog, only for slow extractions */
 
-enum action {
-	OPEN_PDF,
-	PAGE,
-	LIST,
-	PACK,
-	EXTRACT
-};
-struct documents {
-	fw89_screen *screen, *over; /* over: the picker or page screen on it */
+struct archives {
+	fw89_screen *screen, *over;
 	fw89_timer *timer;
-	struct archive_job *aj; /* the running job, one of the two: dropped, never waited for */
-	struct pdf_job *pj;
-	bool busy, reflow;
-	enum action action;
+	struct archive_job *job;
+	bool busy;
+	enum archive_action action;
 	int err, index;
 	char path[512], dest[512], at[512];
 	char **dirs;
 	unsigned ndirs;
 	struct member *members;
-	unsigned count, focus, page, target;
-	struct pdf *pdf;
-	char *text;
-	struct bitmap *scan;
-	struct fw89_picture_opts box;
+	unsigned count, focus;
 	uint64_t total;   /* the bytes an extraction writes; 0 unknown */
 	uint32_t started; /* when it began */
 	bool progress;    /* its dialog is up */
 };
 
-static void start(struct documents *d, enum action action);
+static void start(struct archives *d, enum archive_action action);
 
 static void retry(fw89_screen *s, bool left);
-static const char *failure(struct documents *d) {
+static const char *failure(struct archives *d) {
 	switch (d->err) {
 		case -EACCES:
 		case -EROFS:
@@ -67,24 +53,24 @@ static const char *failure(struct documents *d) {
 			return fw89_tr("files.err_io");
 	}
 }
-static void hide_progress(struct documents *d) {
+static void hide_progress(struct archives *d) {
 	if (d->progress)
 		fw89_progress_close(d->screen);
 	d->progress = false;
 }
 /* The job's thread removes what it extracted. The progress dialog is closed already. */
 static void cancelled(fw89_screen *s) {
-	struct documents *d = fw89_screen_ctx(s);
+	struct archives *d = fw89_screen_ctx(s);
 	d->progress = false;
-	if (!d->busy || d->action != EXTRACT)
+	if (!d->busy || d->action != ARCHIVE_EXTRACT)
 		return;
-	archive_job_drop(d->aj);
-	d->aj = NULL;
+	archive_job_drop(d->job);
+	d->job = NULL;
 	d->busy = false;
 	fw89_screen_rebuild(s);
 	fw89_toast(fw89_tr("files.stopped"), FW89_ICON_X);
 }
-static void show_progress(struct documents *d) {
+static void show_progress(struct archives *d) {
 	if (!d->progress) {
 		if (fw89_ms() - d->started < SHOW_AFTER_MS)
 			return;
@@ -94,7 +80,7 @@ static void show_progress(struct documents *d) {
 	}
 	char item[256], done[24], total[24], bytes[56];
 	uint64_t n;
-	archive_job_progress(d->aj, item, sizeof(item), &n);
+	archive_job_progress(d->job, item, sizeof(item), &n);
 	fw89_format_size(done, sizeof(done), n);
 	fw89_format_size(total, sizeof(total), d->total);
 	snprintf(bytes, sizeof(bytes), d->total ? "%s / %s" : "%s", done, total);
@@ -102,7 +88,7 @@ static void show_progress(struct documents *d) {
 	        d->total ? (unsigned)(n < d->total ? n * 100 / d->total : 100) : 0, bytes);
 }
 /* As the list gives them: an entry with a directory's name takes what is in it along. */
-static uint64_t bytes_of(const struct documents *d) {
+static uint64_t bytes_of(const struct archives *d) {
 	uint64_t sum = 0;
 	const struct member *of = d->index < 0 ? NULL : &d->members[d->index];
 	size_t n = of ? strlen(of->name) : 0;
@@ -118,37 +104,30 @@ static uint64_t bytes_of(const struct documents *d) {
 	return sum;
 }
 static void poll_job(void *ctx) {
-	struct documents *d = ctx;
+	struct archives *d = ctx;
 	if (!d->busy)
 		return;
-	if (d->pj) {
-		if (!pdf_job_done(d->pj))
-			return;
-		d->err = pdf_job_finish(d->pj, &d->pdf, &d->text, &d->scan);
-		d->pj = NULL;
-	} else {
-		if (!archive_job_done(d->aj)) {
-			if (d->action == EXTRACT)
-				show_progress(d);
-			return;
-		}
-		struct archive_result r;
-		archive_job_finish(d->aj, &r);
-		d->aj = NULL;
-		d->err = r.err;
-		strcpy(d->dest, r.dest);
-		if (d->action == LIST) {
-			d->members = r.members;
-			d->count = r.count;
-		}
-	}
-	d->busy = false;
-	if (d->action == PACK && !d->err) {
-		strcat(d->path, ".zip");
-		start(d, LIST);
+	if (!archive_job_done(d->job)) {
+		if (d->action == ARCHIVE_EXTRACT)
+			show_progress(d);
 		return;
 	}
-	if (d->action == EXTRACT) {
+	struct archive_result r;
+	archive_job_finish(d->job, &r);
+	d->job = NULL;
+	d->err = r.err;
+	strcpy(d->dest, r.dest);
+	if (d->action == ARCHIVE_LIST) {
+		d->members = r.members;
+		d->count = r.count;
+	}
+	d->busy = false;
+	if (d->action == ARCHIVE_PACK && !d->err) {
+		strcat(d->path, ".zip");
+		start(d, ARCHIVE_LIST);
+		return;
+	}
+	if (d->action == ARCHIVE_EXTRACT) {
 		hide_progress(d);
 		bool failed = d->err != 0;
 		const char *reason = failed ? failure(d) : NULL;
@@ -166,68 +145,35 @@ static void poll_job(void *ctx) {
 	} else
 		fw89_screen_rebuild(d->screen);
 }
-static void start(struct documents *d, enum action action) {
+static void start(struct archives *d, enum archive_action action) {
 	d->action = action;
-	if (action == OPEN_PDF || action == PAGE) {
-		d->pj = pdf_job_start(d->path, d->pdf, d->page, &d->box, &d->err);
-		d->busy = d->pj != NULL;
-		if (d->busy) {
-			free(d->scan);
-			d->scan = NULL;
-			d->pdf = NULL;
-			free(d->text);
-			d->text = NULL;
-		}
-	} else {
-		d->aj = archive_job_start(action == PACK   ? ARCHIVE_PACK
-		                          : action == LIST ? ARCHIVE_LIST
-		                                           : ARCHIVE_EXTRACT,
-		        d->path, d->at, d->index, &d->err);
-		d->busy = d->aj != NULL;
-	}
-	if (!d->busy && (action == PAGE || action == EXTRACT)) {
+
+	d->job = archive_job_start(action, d->path, d->at, d->index, &d->err);
+	d->busy = d->job != NULL;
+	if (!d->busy && action == ARCHIVE_EXTRACT) {
 		/* The document is open and stays so. */
 		d->err = 0;
 		fw89_error(fw89_tr("tools.failed"));
 	}
 	fw89_screen_rebuild(d->screen);
-	if (d->busy && action == EXTRACT) {
+	if (d->busy && action == ARCHIVE_EXTRACT) {
 		d->total = bytes_of(d);
 		d->started = fw89_ms();
 	}
 }
-static void show_page(struct documents *d, unsigned page) {
-	unsigned old = d->page;
-	d->page = page;
-	start(d, PAGE);
-	if (!d->busy && d->page != old) {
-		d->page = old;
-		fw89_screen_rebuild(d->screen);
-	}
-}
-static void clear(struct documents *d) {
-	if (d->pj) {
-		pdf_job_drop(d->pj);
-		d->pj = NULL;
-	} else if (d->aj) {
-		archive_job_drop(d->aj);
-		d->aj = NULL;
+static void clear(struct archives *d) {
+	if (d->job) {
+		archive_job_drop(d->job);
+		d->job = NULL;
 	}
 	hide_progress(d);
 	d->busy = false;
 	archive_members_free(d->members, d->count);
 	d->members = NULL;
-	d->count = d->page = d->focus = 0;
-	d->reflow = false;
-	free(d->scan);
-	d->scan = NULL;
-	pdf_close(d->pdf);
-	d->pdf = NULL;
-	free(d->text);
-	d->text = NULL;
+	d->count = d->focus = 0;
 }
 static void row(fw89_screen *s, unsigned i, struct fw89_row *r) {
-	struct documents *d = fw89_screen_ctx(s);
+	struct archives *d = fw89_screen_ctx(s);
 	struct member *m = &d->members[i];
 	static char size[48];
 	r->label = m->name;
@@ -239,48 +185,31 @@ static void row(fw89_screen *s, unsigned i, struct fw89_row *r) {
 	}
 }
 static void build(fw89_screen *s) {
-	struct documents *d = fw89_screen_ctx(s);
+	struct archives *d = fw89_screen_ctx(s);
 	const char *back = fw89_tr("ui.back");
 	fw89_title_data(s, fw89_path_name(d->path));
 	fw89_softkeys(s, NULL, FW89_ICON_NONE, back);
 	if (d->busy) {
 		fw89_empty(s, FW89_ICON_FILE,
-		        fw89_tr(d->action == PACK      ? "documents.packing"
-		                : d->action == EXTRACT ? "documents.extracting"
-		                                       : "documents.loading"),
+		        fw89_tr(d->action == ARCHIVE_PACK      ? "documents.packing"
+		                : d->action == ARCHIVE_EXTRACT ? "documents.extracting"
+		                                               : "documents.loading"),
 		        NULL);
 	} else if (d->err) {
 		fw89_empty(s, FW89_ICON_WARNING,
-		        fw89_tr(d->action == PACK
+		        fw89_tr(d->action == ARCHIVE_PACK
 		                        ? (d->err == -EEXIST ? "documents.exists" : "documents.pack_failed")
-		                : d->err == -ENOTSUP ? (d->action == OPEN_PDF ? "documents.encrypted"
-		                                                              : "documents.password")
-		                : d->action == LIST && d->err == -EFBIG ? "documents.too_many"
-		                                                        : "documents.error"),
+		                : d->err == -ENOTSUP                            ? "documents.password"
+		                : d->action == ARCHIVE_LIST && d->err == -EFBIG ? "documents.too_many"
+		                                                                : "documents.error"),
 		        NULL);
-	} else if (d->pdf) {
-		char pill[24];
-		snprintf(pill, sizeof(pill), "%u/%u", d->page + 1, pdf_pages(d->pdf));
-		fw89_title_pill(s, pill);
-		if (d->text && (d->reflow || !d->scan))
-			fw89_textview(s, d->text);
-		else if (d->scan) {
-			struct bitmap *pic = d->scan;
-			fw89_el root = fw89_panel(s, FW89_GAP_0);
-			fw89_el box = fw89_el_box(s, root, FW89_EL_FILL | FW89_EL_CENTER, FW89_GAP_0);
-			fw89_el_image(s, box, 0, pic->px, pic->w, pic->h, pic->w);
-		} else
-			fw89_empty(s, FW89_ICON_FILE_TEXT, fw89_tr("documents.no_text"), NULL);
-		int icon = d->text && d->scan ? (d->reflow ? FW89_ICON_FILE_IMAGE : FW89_ICON_FILE_TEXT)
-		                              : FW89_ICON_NONE;
-		fw89_softkeys(s, pdf_pages(d->pdf) > 1 ? fw89_tr("documents.pages") : NULL, icon, back);
 	} else if (d->count) {
 		fw89_list(s, d->count, FW89_ROW_DOUBLE, row, d->focus);
 		fw89_softkeys(s, fw89_tr("documents.all"), FW89_ICON_CHECK, back);
 	} else
 		fw89_empty(s, FW89_ICON_FILE, fw89_tr("viewer.empty"), NULL);
 }
-static void free_dirs(struct documents *d) {
+static void free_dirs(struct archives *d) {
 	while (d->ndirs)
 		free(d->dirs[--d->ndirs]);
 	free(d->dirs);
@@ -294,7 +223,7 @@ static const char *destination_name(bool card) {
 }
 
 static void pick_row(fw89_screen *s, unsigned i, struct fw89_row *r) {
-	struct documents *d = fw89_screen_ctx(s);
+	struct archives *d = fw89_screen_ctx(s);
 	if (!*d->at) {
 		r->label = destination_name(i != 0);
 		r->icon = i ? FW89_ICON_SIM_CARD : FW89_ICON_DEVICE_MOBILE;
@@ -308,7 +237,7 @@ static void pick_row(fw89_screen *s, unsigned i, struct fw89_row *r) {
 	}
 }
 static void pick_build(fw89_screen *s) {
-	struct documents *d = fw89_screen_ctx(s);
+	struct archives *d = fw89_screen_ctx(s);
 	free_dirs(d);
 	fw89_title(s, fw89_tr("documents.destination"));
 	DIR *dir = *d->at ? opendir(d->at) : NULL;
@@ -354,7 +283,7 @@ static void pick_build(fw89_screen *s) {
 	fw89_softkeys(s, fw89_tr("documents.unpack"), FW89_ICON_FOLDER_OPEN, fw89_tr("ui.cancel"));
 }
 static void pick_open(fw89_screen *s, unsigned i) {
-	struct documents *d = fw89_screen_ctx(s);
+	struct archives *d = fw89_screen_ctx(s);
 	if (!*d->at)
 		strcpy(d->at, i ? FW89_DIR_CARD : FW89_DIR_DATA);
 	else if (!i) {
@@ -369,12 +298,12 @@ static void pick_open(fw89_screen *s, unsigned i) {
 	fw89_screen_rebuild(s);
 }
 static bool pick_key(fw89_screen *s, const struct fw89_key *k) {
-	struct documents *d = fw89_screen_ctx(s);
+	struct archives *d = fw89_screen_ctx(s);
 	if (k->type != FW89_KEY_PRESS)
 		return false;
 	if (k->role == FW89_ROLE_SOFT_LEFT && *d->at) {
 		fw89_screen_pop(s);
-		start(d, EXTRACT);
+		start(d, ARCHIVE_EXTRACT);
 	} else if (k->role == FW89_ROLE_LEFT && *d->at)
 		pick_open(s, 0);
 	else if (k->role == FW89_ROLE_RIGHT)
@@ -384,7 +313,7 @@ static bool pick_key(fw89_screen *s, const struct fw89_key *k) {
 	return true;
 }
 static void pick_destroy(fw89_screen *s) {
-	struct documents *d = fw89_screen_ctx(s);
+	struct archives *d = fw89_screen_ctx(s);
 	free_dirs(d);
 	d->over = NULL;
 }
@@ -394,14 +323,14 @@ static const struct fw89_screen_def picker = {.id = "extract-to",
         .key = pick_key,
         .destroy = pick_destroy};
 static void retry(fw89_screen *s, bool left) {
-	struct documents *d = fw89_screen_ctx(s);
-	if (left && d->action == EXTRACT) { /* not when another document has come since */
+	struct archives *d = fw89_screen_ctx(s);
+	if (left && d->action == ARCHIVE_EXTRACT) { /* not when another document has come since */
 		*d->at = 0;
 		d->over = fw89_screen_push(fw89_screen_app(s), &picker, d);
 	}
 }
 static void ask(fw89_screen *s, int index) {
-	struct documents *d = fw89_screen_ctx(s);
+	struct archives *d = fw89_screen_ctx(s);
 	d->focus = fw89_list_focus(s);
 	d->index = index;
 	strcpy(d->at, d->path);
@@ -412,91 +341,19 @@ static void ask(fw89_screen *s, int index) {
 	d->over = fw89_screen_push(fw89_screen_app(s), &picker, d);
 }
 static void activate(fw89_screen *s, unsigned i) {
-	struct documents *d = fw89_screen_ctx(s);
+	struct archives *d = fw89_screen_ctx(s);
 	if (!d->busy && i < d->count)
 		ask(s, (int)i);
 }
-static bool jump_key(fw89_screen *s, const struct fw89_key *k) {
-	struct documents *d = fw89_screen_ctx(s);
-	if (k->type != FW89_KEY_PRESS)
-		return false;
-	int digit = fw89_key_digit(k);
-	if (digit >= 0) {
-		if (d->target < 1000)
-			d->target = d->target * 10 + (unsigned)digit;
-	} else if (k->role == FW89_ROLE_SOFT_RIGHT && d->target) {
-		d->target /= 10;
-	} else if (k->role == FW89_ROLE_CENTER || k->role == FW89_ROLE_SOFT_LEFT) {
-		if (!d->target || d->target > pdf_pages(d->pdf)) {
-			fw89_toast(fw89_tr("documents.invalid"), FW89_ICON_WARNING);
-			return true;
-		}
-		fw89_screen_pop(s);
-		show_page(d, d->target - 1);
-		return true;
-	} else
-		return false;
-	fw89_screen_rebuild(s);
-	return true;
-}
-static void jump_build(fw89_screen *s) {
-	struct documents *d = fw89_screen_ctx(s);
-	char range[32], num[12] = "_";
-	snprintf(range, sizeof(range), "1 - %u", pdf_pages(d->pdf));
-	if (d->target)
-		snprintf(num, sizeof(num), "%u", d->target);
-	fw89_title(s, fw89_tr("documents.jump"));
-	fw89_empty(s, FW89_ICON_FILE_TEXT, num, range);
-	fw89_softkeys(
-	        s, fw89_tr("ui.ok"), FW89_ICON_CHECK, fw89_tr(d->target ? "ui.clear" : "ui.back"));
-}
-static void jump_destroy(fw89_screen *s) {
-	struct documents *d = fw89_screen_ctx(s);
-	d->over = NULL;
-}
-static const struct fw89_screen_def jump_screen = {
-        .id = "page", .build = jump_build, .key = jump_key, .destroy = jump_destroy};
-
-static void page_choice(fw89_screen *s, int choice) {
-	struct documents *d = fw89_screen_ctx(s);
-	if (choice < 0 || d->busy || !d->pdf)
-		return;
-	if (!choice) {
-		d->target = 0;
-		d->over = fw89_screen_push(fw89_screen_app(s), &jump_screen, d);
-		return;
-	}
-	show_page(d, choice == 2 ? pdf_pages(d->pdf) - 1 : 0);
-}
 static bool key(fw89_screen *s, const struct fw89_key *k) {
-	struct documents *d = fw89_screen_ctx(s);
-	if (d->busy && d->action == EXTRACT && k->type == FW89_KEY_PRESS &&
+	struct archives *d = fw89_screen_ctx(s);
+	if (d->busy && d->action == ARCHIVE_EXTRACT && k->type == FW89_KEY_PRESS &&
 	        k->role == FW89_ROLE_SOFT_RIGHT) {
 		cancelled(s); /* as in the dialog, before it shows */
 		return true;
 	}
 	if (d->busy || d->err || k->type != FW89_KEY_PRESS)
 		return false;
-	if (d->pdf && d->text && d->scan && k->role == FW89_ROLE_CENTER) {
-		d->reflow = !d->reflow;
-		fw89_screen_rebuild(s);
-		return true;
-	}
-	if (d->pdf && pdf_pages(d->pdf) > 1) {
-		if (k->role == FW89_ROLE_SOFT_LEFT) {
-			const char *items[] = {fw89_tr("documents.jump"), fw89_tr("documents.first"),
-			        fw89_tr("documents.last")};
-			fw89_sheet(s, fw89_tr("documents.pages"), items, 3, 0, page_choice);
-			return true;
-		}
-		if (k->role == FW89_ROLE_RIGHT && d->page + 1 < pdf_pages(d->pdf))
-			show_page(d, d->page + 1);
-		else if (k->role == FW89_ROLE_LEFT && d->page)
-			show_page(d, d->page - 1);
-		else
-			return false;
-		return true;
-	}
 	if (d->count && k->role == FW89_ROLE_SOFT_LEFT) {
 		ask(s, -1);
 		return true;
@@ -504,23 +361,18 @@ static bool key(fw89_screen *s, const struct fw89_key *k) {
 	return false;
 }
 static const struct fw89_screen_def screen = {
-        .id = "documents", .build = build, .activate = activate, .key = key};
+        .id = "archives", .build = build, .activate = activate, .key = key};
 static int create(fw89_app *app) {
-	struct documents *d = calloc(1, sizeof(*d));
+	struct archives *d = calloc(1, sizeof(*d));
 	if (!d)
 		return -ENOMEM;
 	fw89_app_set_data(app, d);
-	int pad = 2 * fw89_ui_size(FW89_SIZE_PAD);
-	d->box.max_w = (unsigned)(fw89_ui_size(FW89_SIZE_SCREEN_W) - pad);
-	d->box.max_h = (unsigned)(fw89_ui_size(FW89_SIZE_SCREEN_H) - fw89_ui_size(FW89_SIZE_HEADER) -
-	                          fw89_ui_size(FW89_SIZE_STATUS_BAR) -
-	                          fw89_ui_size(FW89_SIZE_SOFTKEY_BAR) - pad);
 	d->timer = fw89_timer_start(app, 100, true, poll_job, d);
 	d->screen = fw89_screen_push(app, &screen, d);
 	return d->timer && d->screen ? 0 : -ENOMEM;
 }
-static void open_document(fw89_app *app, const char *path) {
-	struct documents *d = fw89_app_data(app);
+static void open_archive(fw89_app *app, const char *path) {
+	struct archives *d = fw89_app_data(app);
 	bool pack = path && !strncmp(path, "zip:", 4);
 	if (pack)
 		path += 4;
@@ -530,32 +382,31 @@ static void open_document(fw89_app *app, const char *path) {
 		fw89_screen_pop(d->over);
 	clear(d);
 	strcpy(d->path, path);
-	start(d, pack ? PACK : !strcasecmp(fw89_path_ext(path), "pdf") ? OPEN_PDF : LIST);
+	start(d, pack ? ARCHIVE_PACK : ARCHIVE_LIST);
 }
 static void destroy(fw89_app *app) {
-	struct documents *d = fw89_app_data(app);
+	struct archives *d = fw89_app_data(app);
 	if (d) {
 		clear(d);
 		free(d);
 	}
 }
 static int command(fw89_app *app, int argc, char *argv[]) {
-	struct documents *d = fw89_app_data(app);
+	struct archives *d = fw89_app_data(app);
 	if (argc != 1 || strcmp(argv[0], "state"))
 		return -1;
 	if (d->busy)
-		printf("documents: busy\n");
+		printf("archives: busy\n");
 	else
-		printf("documents: page %u/%u entries %u error %d\n", d->pdf ? d->page + 1 : 0,
-		        pdf_pages(d->pdf), d->count, d->err);
+		printf("archives: entries %u error %d\n", d->count, d->err);
 	return 0;
 }
 
-const struct fw89_app_def fw89_app_documents = {.id = "documents",
-        .name = "documents.name",
-        .icon = FW89_ICON_BOOK_OPEN,
+const struct fw89_app_def fw89_app_archives = {.id = "archives",
+        .name = "archives.name",
+        .icon = FW89_ICON_FILE_ZIP,
         .menu_hidden = true,
         .create = create,
-        .open = open_document,
+        .open = open_archive,
         .command = command,
         .destroy = destroy};

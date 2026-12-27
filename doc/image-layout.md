@@ -62,7 +62,7 @@ build stops; a larger size counts at the next build, and only what lay right beh
 ## Packages
 
 A module larger than an erase block, or nearly, is linked the same way: FFmpeg, the Java VM, the video
-engine, Documents and the codecs (`fw89_module_layout()` in `sdk/CMakeLists.txt`). `fw89pkg.py elf --layout
+engine, Archive Manager and the codecs (`fw89_module_layout()` in `sdk/CMakeLists.txt`). `fw89pkg.py elf --layout
 FILE` takes the places from FILE, `--layout-out FILE` writes them. The files are
 `sdk/layout/<image>.<module>.txt`. Code, constants and variables each have about 2 % of free room at their
 end, so the module's parts stay where they are too. It makes these modules 4–6 % larger.

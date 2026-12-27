@@ -165,7 +165,9 @@ int main(void) {
 	OPENS("/card/a.mp3", "music now-playing:/card/a.mp3");
 	plays_as = -EIO;
 	REFUSES("/card/a.mp3", -EIO);
-	OPENS("/card/a.pdf", "documents /card/a.pdf");
+	OPENS("/card/a.PDF", "pdfviewer /card/a.PDF");
+	OPENS("/card/a.pdf.zip", "archives /card/a.pdf.zip");
+	OPENS("/data/a.TAR.GZ", "archives /data/a.TAR.GZ");
 	OPENS("/card/a.mp4", "video /card/a.mp4");
 	OPENS("/card/a.jpg", "pictures /card/a.jpg");
 	OPENS("/card/a.txt", "viewer /card/a.txt");

@@ -618,7 +618,7 @@ opens the file on the UI thread: about 280 ms for 300 files.
 | Id | Screen | Keys |
 |---|---|---|
 | `files` | Drives: Phone and Memory card with free space and a usage bar; "Not inserted" when the card is out. While the phone's own FFS is mounted (installed over the stock layout, or a RAM boot) also Cache (`/cache`) and Config (`/config`, gear icon), the same way; a volume mounted read-only says "Read-only" in place of its free space and offers no Move, Delete, Rename, Create ZIP or New folder. Apps (`/app`, read-only) shows how much of the apps area is used, with the same bar ("Read-only" without an area, as in a RAM boot, and while an install runs), and holds the installed packages: `bin` the programs and `lib` the libraries, each as its `.elf` (centre runs a program; Uninstall in their options), `packages` every package as the `.pkg89` it installs from (package icon; centre shows its Info), which Copy takes to the phone or the card as a file that installs again (on this phone or another), and `share` the packages' files. Centre on an `.upd89` file asks whether to install that firmware update, with its name, version, size and description ([updates.md](../updates.md)). The copy-to picker keeps to Phone and Memory card | Centre opens |
-| `folder` | Folders first (accent folder icon, item count), then files (type icon: Play for videos; size), sorted by name with numbers in order. Shows Latin, Cyrillic and CJK names | Centre: open folder; play audio (the folder becomes the queue, Now playing opens in Music and Back returns here; a file the library hasn't indexed plays alone, its folder following it); run a `.jar` in Java (Back returns here); play a video in Video, by its extension or its first bytes (Back returns here); show a picture in Pictures, by its extension or its first bytes (Back returns here); open PDFs and archives in [Documents](#documents); other files open in the [Viewer](#viewer), as text or as hex rows (Back returns here). Left softkey: options. Back: up one level |
+| `folder` | Folders first (accent folder icon, item count), then files (type icon: Play for videos; size), sorted by name with numbers in order. Shows Latin, Cyrillic and CJK names | Centre: open folder; play audio (the folder becomes the queue, Now playing opens in Music and Back returns here; a file the library hasn't indexed plays alone, its folder following it); run a `.jar` in Java (Back returns here); play a video in Video, by its extension or its first bytes (Back returns here); show a picture in Pictures, by its extension or its first bytes (Back returns here); open PDFs in [PDF Viewer](#documents) and archives in [Archive Manager](#documents); other files open in the [Viewer](#viewer), as text or as hex rows (Back returns here). Left softkey: options. Back: up one level |
 | `file-options` | Play/Open, Open as text and Open as hex (files only, known types too: the [Viewer](#viewer)), Copy, Move, Delete, Rename, Create ZIP, Info, New folder (only New folder in an empty folder) | as options sheets |
 | `copy-to` | Destination picker: path line, "Up one level", sub-folders only; at the top level the two drives | Centre/Right: open folder. Left: up. Left softkey: Copy here / Move here, which asks when the name is taken there ([below](#copying-onto-something-that-is-there)). Right softkey: Cancel |
 | `progress` | Progress dialog: file being copied, bar, "2 of 3", percent, bytes done/total | Right softkey: Cancel. Ends with a toast ("3 files copied", and "1 file skipped"), or a dialog when anything of it wasn't done. While a copy, move, deletion or extraction uses the card, a PC gets the card read-only. A move to the other drive deletes only what it copied: files that came to the folder or changed during the copy stay in it, and a dialog says so |
@@ -823,10 +823,12 @@ menu): 3GP, MP4, M4V, MOV, AVI, FLV, MKV and WebM. The walk is `test/ui/video.wa
 ### Documents
 
 Files uses the extension associations declared by ready UI packages
-([SDK guide](../../sdk/guide.md)). When none matches, PDFs and archives open in
-`apps/documents`. Back returns to the folder. *Open as text* and *Open as hex* remain available.
+([SDK guide](../../sdk/guide.md)). When none matches, Files opens PDFs in PDF Viewer
+(`pdfviewer`) and archives in Archive Manager (`archives`). Both apps are hidden from the Apps
+menu. Each can be installed or removed independently. Back returns to the folder. *Open as text*
+and *Open as hex* remain available.
 
-- **PDF** fits the current page to the screen. When a page also has readable text,
+- **PDF Viewer** fits the current page to the screen. When a page also has readable text,
   Centre switches between the page and scrolling text. Up and Down scroll the text.
   Left and Right turn pages. *Pages* offers the first page, last page and *Go to page*.
   Enter the page number with the keypad, erase a digit with the right softkey and confirm
@@ -840,7 +842,7 @@ Files uses the extension associations declared by ready UI packages
   Limits are 6 MiB per file, 32768 objects, 2048 pages, 512 KiB per decoded stream
   (up to 2 MiB for Flate or LZW images and 8 MiB for one-bit images when memory permits),
   2 MiB of expanded object streams and about 32 KiB of reflowed UTF-8 per page. Complex pages can render partially.
-- **Archives** lists relative names and sizes where known. Centre extracts the selected
+- **Archive Manager** lists relative names and sizes where known. Centre extracts the selected
   entry. The left softkey extracts all entries. Both open a folder picker beside the archive.
   Press Left to go up to the drives, Centre to enter a folder, then the left softkey to
   extract into a new folder named after the archive with `.out1`, `.out2`, etc. Choose
@@ -850,8 +852,8 @@ Files uses the extension associations declared by ready UI packages
   CBZ and CBR. Support depends on the compression method and available memory. Encrypted
   archives (the phone says that they have a password), split volumes, links, special files and
   unsafe paths are unsupported.
-- **Create ZIP** in Files' options compresses a file or a folder tree to a sibling with
-  `.zip` appended, then opens it. Existing files are never replaced. The limits are 2048
+- **Create ZIP** in Files opens Archive Manager to compress a file or a folder tree to a
+  sibling with `.zip` appended, then shows the new archive. Existing files are never replaced. The limits are 2048
   entries, 128 MiB of uncompressed data per operation, 511 bytes per path and 16 levels
   of recursion when creating. Extraction shows a progress dialog. Cancelled, it removes
   the new folder with what it wrote; after an error the completed files remain, and the

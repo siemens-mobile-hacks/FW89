@@ -78,7 +78,7 @@ fw89_ui_apps_table("${CMAKE_CURRENT_BINARY_DIR}/apps_table_icon_art.c" icon_art)
 fw89_ui_apps_table("${CMAKE_CURRENT_BINARY_DIR}/apps_table_editor.c" editor)
 fw89_ui_apps_table("${CMAKE_CURRENT_BINARY_DIR}/apps_table_disk.c" disk files)
 file(GLOB sdk_srcs "${FW89_ROOT}/sdk/src/*.c")
-# Stubs for an image whose documents package carries the archive readers (D131).
+# Stubs for an image whose archives package carries the archive readers (D131).
 list(FILTER sdk_srcs EXCLUDE REGEX "/archive_none\\.c$")
 
 # The time zones of apps/organizer/world_time.c, as its own CMakeLists.txt makes them.
