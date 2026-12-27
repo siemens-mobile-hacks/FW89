@@ -15,6 +15,8 @@ import argparse
 import os
 from pathlib import Path
 import re
+import shutil
+import subprocess
 import sys
 import tempfile
 import time
@@ -23,10 +25,12 @@ from sgold_charge import BATTERY, CHARGER, PHONES
 from sgold_shell import Console, EMU, FAULT, ROOT, default_apps, monitor, require, run, wait
 
 sys.path.insert(0, str(ROOT))
-from tools.sgold.full import package  # noqa: E402
+from tools.sgold.full import package, stock_map  # noqa: E402
+import stock_volumes  # noqa: E402  (on the path through full)
 sys.path.insert(0, str(ROOT / 'tools/emu'))
 import emu  # noqa: E402
 sys.path.insert(0, str(ROOT / 'tools/boardgen'))
+from boardgen import SGOLD_MAPS  # noqa: E402
 from r65_stock import R65_BATTERY  # noqa: E402
 
 OFF = re.compile(r'\[PMIC\] WRITE\[1\] 0E: 14')
@@ -35,6 +39,7 @@ CHARGING = r'ui: shown \S*\+charging'
 REST = r'fw89_main: (dsp|audiod|mediad)|sim: '
 TUESDAY_0650 = 1796712600  # 2026-12-08 06:50 UTC
 DAY = 86400
+SECTOR = 0x20000
 
 
 class Run:
@@ -217,6 +222,32 @@ def s66_map(phone):
     return R65_BATTERY[phone]['eelite'] == R65_BATTERY['s66']['eelite']
 
 
+def alarm_on_data(flash, phone):
+    """The alarm app's package in a fresh FFS: on the other flash map apps are installed from /data."""
+    from files_bench import sieffsimg
+    runs = SGOLD_MAPS[stock_volumes.map_name(phone, stock_map(flash.read_bytes()))]['FFS']
+    offsets = [at for start, end in runs for at in range(start, end, SECTOR)]
+    data = bytearray(flash.read_bytes())
+    for at in offsets:
+        data[at:at + SECTOR] = b'\xff' * SECTOR
+    flash.write_bytes(data)
+    tree, blocks, out = (flash.with_name(n) for n in ('tree', 'blocks', 'volume.bin'))
+    tree.mkdir()
+    shutil.copy(ROOT / 'build/sgold-132x176-debug/packages/alarm.elf', tree)
+    blocks.write_text(''.join(f'{at:x}\n' for at in offsets))
+    env = {k: v for k, v in os.environ.items() if not k.startswith('SIEFFSIMG_')}
+    env.update(SIEFFSIMG_MAP=str(blocks), SIEFFSIMG_SGOLD_OUT=str(out))
+    subprocess.run([sieffsimg(), flash, '0', str(SECTOR), str(len(offsets)), 'SGOLD', 'FFS', '1024',
+                    'format', 'tree', tree], check=True, env=env, stdout=subprocess.DEVNULL)
+    os.replace(out, flash)
+
+
+def install_alarm(r):
+    r.command('test-cfg trace=1', 'test-cfg: OK')
+    r.command('app-open terminal', r'ui: shown \S+ keys')
+    r.command('terminal type install /data/alarm.elf', r'store: alarm installed \(0\)', 60)
+
+
 def exercise(name, flash, phone, shots):
     for checks in ((check_info, check_charge, check_charger), (check_alarm,), (check_low,)):
         # At the default 3.8 V some phones' calibration is at the low battery's warning.
@@ -229,11 +260,11 @@ def exercise(name, flash, phone, shots):
             # No /data to keep an alarm or the restart's mark in, and the emulator's reset is one.
             read_only = 'sgold: flash not writable by FW89 here' in r.text()
             for check in checks:
-                if check == check_alarm and not s66_map(phone):
-                    print('alarm: no alarm app in this test on this flash map', flush=True)
-                elif read_only and check not in (check_info, check_low):
+                if read_only and check not in (check_info, check_low):
                     print(f'{check.__name__[6:]}: not without /data on the flash', flush=True)
                 else:
+                    if check == check_alarm and not s66_map(phone):
+                        install_alarm(r)
                     check(r)
             require(not re.search(FAULT, r.text()), 'guest fault')
         finally:
@@ -261,6 +292,8 @@ def main():
         package(args.phone, base, image, flash)
         if s66_map(args.phone):
             default_apps(flash)
+        else:
+            alarm_on_data(flash, args.phone)
         exercise(args.name, flash, args.phone, args.shots)
 
 
