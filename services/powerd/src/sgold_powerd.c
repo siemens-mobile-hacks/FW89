@@ -259,8 +259,7 @@ static _Noreturn void restart(void) {
 }
 
 /* Whether FW89 restarted itself. For a tester's log: whether that came as the reset, or ended
- * switched off. Where /data can't be written there is no mark, and only the
- * status tells. */
+ * switched off. Where /data can't be written there is no mark, and only the status tells. */
 static bool restarted(bool offline) {
 	uint32_t reg;
 	bool reset = power_was_reset(&reg), mark = unlink(POWERD_RESTART_MARK) == 0;

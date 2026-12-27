@@ -4,7 +4,6 @@
 #include <errno.h>
 #include <board.h>
 #include <pmb887x.h>
-#include <hal/pmic.h>
 #include <hal/sgold.h>
 #include <hal/os.h>
 #include <hal/pmic.h>
