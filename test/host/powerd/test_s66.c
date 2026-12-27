@@ -5,9 +5,12 @@
 #include <errno.h>
 #include <stdint.h>
 #include <stdbool.h>
+#include <string.h>
 #include <board.h>
 #include <hal/charge_tick.h>
+#include <hal/os.h>
 #include <hal/sgold_adc.h>
+#include <hal/stm.h>
 #include <platform/power.h>
 
 #include "eelite.h"
@@ -27,13 +30,36 @@ int hal_s66_battery_adc(uint16_t *code) {
 	return failure;
 }
 
-static int temp_calls;
+static int temp_calls, zero; /* the ADC's zero offset */
+static uint32_t stm_us;
 
 int hal_s66_temperature_adc(uint16_t *normal, uint16_t *inverted) {
 	temp_calls++;
-	*normal = 0x95d;
-	*inverted = 0x6a3;
+	*normal = (uint16_t)(0x95d + zero);
+	*inverted = (uint16_t)(0x6a3 + zero);
 	return failure;
+}
+
+uint32_t hal_stm_us(void) {
+	return stm_us;
+}
+
+static int log_lines, warnings;
+
+void hal_log(enum hal_log_level level, const char *fmt, ...) {
+	assert(strstr(fmt, "adc offset"));
+	log_lines++;
+	warnings += level == HAL_LOG_WARN;
+}
+
+/* A battery of true_code on an ADC that is `by` codes off, 6 s after the last reading. */
+static int read_off(int by, int true_code) {
+	struct power_battery bat;
+	stm_us += 6000000;
+	zero = by;
+	adc = (uint16_t)(true_code + by);
+	assert(power_battery_read(&bat) == 0);
+	return bat.mv;
 }
 
 static struct hal_charge_sample ticks[3];
@@ -64,6 +90,63 @@ static void put(unsigned int off, uint16_t value) {
 	block[off + 1] = (uint8_t)(value >> 8);
 }
 
+/* What the stock takes off once its cycle has settled (doc/hw/sgold-s66-charging.md fact 19, by
+ * tools/re/charge_compare.py): two thirds of the offset. */
+static void test_offset(void) {
+	static const int off[] = {0, 10, -10, 30, -30, 45, -45, 200, -200};
+	int before = temp_calls;
+	assert(read_off(0, 3563) == 4129);
+	assert(temp_calls == before + 4);
+	for (unsigned int i = 0; i < sizeof(off) / sizeof(off[0]); i++) {
+		int o = off[i], stock = o * 2 / 3;
+		stock = stock > 30 ? 30 : stock < -30 ? -30 : stock;
+		for (int code = 3300; code < 3600; code += 7) {
+			zero = 0;
+			int real = 4202 + (code - 3588) * 1005 / 344;
+			int stocks = 4202 + (code + o - stock - 3588) * 1005 / 344;
+			int mv = read_off(o, code);
+			/* Never lower than the stock reads it, nor than it is while the offset is one the
+			   stock corrects: so never charged further, never empty too early. */
+			assert(mv >= stocks);
+			if (o >= -30)
+				assert(mv >= real);
+			assert(mv <= (stocks > real ? stocks : real) + 3);
+		}
+	}
+	/* 4200 mV at the worst offset the stock corrects: 87 mV too low without it. */
+	assert(read_off(-30, 3588) == 4202);
+	/* The level, the alert and the switch-off come from the same reading. */
+	assert(s66_percent(read_off(-30, 3383)) == 5 && s66_percent(read_off(0, 3383)) == 5);
+	assert(s66_percent(read_off(-30, 3455)) == 55 && s66_percent(read_off(10, 3455)) >= 55);
+
+	/* The charging tick's samples get it too. */
+	assert(read_off(-30, 3455) == 3814);
+	struct power_tick_sample smp;
+	unsigned int lost;
+	ticks[0] = (struct hal_charge_sample){.normal = 3455 - 30};
+	tick_n = 1;
+	assert(power_tick_samples(&smp, 1, &lost) == 1 && smp.mv == 3814);
+
+	/* Measured again every 5 s only; a failed conversion keeps the last one. */
+	before = temp_calls;
+	struct power_battery bat;
+	adc = 3425;
+	zero = 0;
+	stm_us += 4000000;
+	assert(power_battery_read(&bat) == 0 && bat.mv == 3814 && temp_calls == before);
+
+	/* Logged once, then only when it moves; a warning beyond what the stock corrects. */
+	log_lines = warnings = 0;
+	read_off(-30, 3455);
+	read_off(-29, 3455);
+	assert(log_lines == 0);
+	read_off(0, 3455);
+	assert(log_lines == 1 && warnings == 0);
+	read_off(40, 3455);
+	assert(log_lines == 2 && warnings == 1);
+	read_off(0, 3455);
+}
+
 int main(void) {
 	struct power_battery bat;
 	assert(power_battery_read(&bat) == -ENODEV);
@@ -84,6 +167,14 @@ int main(void) {
 	put(4, 0);
 	failure = -EIO;
 	assert(power_init() == 0);
+	/* No offset yet: no reading, so no charging either. */
+	ticks[0] = (struct hal_charge_sample){.normal = 3455};
+	tick_n = 1;
+	struct power_tick_sample early;
+	unsigned int none;
+	assert(power_tick_samples(&early, 1, &none) == 1 && early.mv == -1);
+	assert(power_battery_read(&bat) == -EIO);
+	assert(log_lines == 0);
 	failure = 0;
 	static const struct {
 		uint16_t code, mv, pct;
@@ -98,6 +189,8 @@ int main(void) {
 	assert(s66_percent(3550) == 1 && s66_percent(3676) == 15 && s66_percent(4096) == 100);
 	for (int mv = 2000; mv < 5000; mv++)
 		assert(s66_percent(mv) <= s66_percent(mv + 1) && s66_percent(mv + 1) <= 100);
+	assert(log_lines == 1);
+	test_offset();
 	/* The tick's samples through the same calibration; a failed or absurd conversion is -1. */
 	ticks[0] = (struct hal_charge_sample){.tick = 7, .normal = 3455, .level = true,
 	        .since_off = UINT32_MAX};
@@ -121,7 +214,6 @@ int main(void) {
 	failure = -ETIMEDOUT;
 	assert(power_temperature_read(&t) == -ETIMEDOUT);
 	failure = 0;
-	assert(temp_calls == 2);
 	/* Without its entry: no calibration. */
 	power_temperature_cal_parse_sgold(block, sizeof(block), 1, &tc);
 	assert(!tc.found);

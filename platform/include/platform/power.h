@@ -250,6 +250,9 @@ int power_charger_init(void);
  * tries again until it has read them.
  */
 void power_charger_service(void);
+/* No thread runs power_charger_service(), error ret: FW89 wouldn't see the charger go, so it doesn't
+ * charge (power_charge_supported()). A failed interrupt has the same effect by itself. */
+void power_charger_unserviced(int ret);
 /* Whether the status was read since the start, and the current state. */
 bool power_charger_known(void);
 enum power_charger power_charger(void);

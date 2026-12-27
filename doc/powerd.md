@@ -678,6 +678,10 @@ machine in one of two forms (`charge_init_form()`: `CHARGE_FORM_S66` on the S66 
 - **the time limit:** 3 hours of checks on every phone, though the newest stocks of the C72, C75, CF75,
   CX75, M75 and ME75 allow 4: a timed-out charge can be started again, one that lasts too long can
   harm the battery;
+- **the readings** are less the ADC's zero offset (`platform/power/sgold_battery.c`, facts 18–20
+  there), measured before the first one and every 5 s; without a first offset there is no reading;
+- **readings that don't get newer** pause the charge: no completed sampling cycle for
+  `CHARGE_STALE_CHECKS` checks (10 s) counts as no battery voltage until there is one;
 - **a pause ends the charge** as the stock's state 9 → 6 → 1: back in wait, it starts again only
   once H < 4000 (`hold`).
 
@@ -689,6 +693,9 @@ duty=<..> high=<..> low=<..> ticks=<..> q=<..> ret=<..>` on the console, and in 
 a change or once a minute.
 The level while charging comes from L, as on the other phones. Not done on SGOLD: the S66's own
 AMC ring (FW89 uses the EL71's slots), charge-only mode and USB.
+
+On every phone, when the PMIC's interrupt can't be attached or the charger thread doesn't start, FW89
+doesn't charge: nothing would tell it that the charger went (`power_charge_supported()`).
 
 **The PMIC's events** (battery overvoltage, short circuit during supply, unexpected charging)
 change nothing, as in the stock (facts 7, 40; D107): the charger
@@ -914,7 +921,9 @@ Debug builds only:
   countdown stops when the empty alert clears (back above the cut-off, a charger) and switches off
   when it stays.
 - `tools/re/charge_compare.py FULLFLASH...`: the stock's own charging code, executed from the
-  fullflash, against `charge.c` and the pulse generator on the same readings. It needs Unicorn
+  fullflash, against `charge.c`, the pulse generator and the battery's measurement
+  (`sgold_battery.c`) on the same ADC codes and readings; it says what it doesn't run and which test
+  does. It needs Unicorn
   (GPL-2.0), which is optional and not part of FW89. Run it on a user's
   fullflash of a version not listed in [hw/sgold-s66-charging.md](hw/sgold-s66-charging.md#the-phones).
 - `test/emu/sgold_charge.py` (all 16 phones, `--phone`): charging in the emulator's charger.

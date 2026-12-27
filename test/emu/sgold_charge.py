@@ -5,7 +5,8 @@ image on a disposable copy of the phone's stock (FW89_FULLFLASH_<PHONE>) with th
 traced, and drives the emulator's charger, battery voltage and board temperature:
 
   1. Start: IRQ_MASK_1 = 0x0A, IRQ_MASK_2 = 0x40, no CHARGE_CONTROL bit 3, GPIO 44 low; the board
-     temperature read as the stock reads it (fact 9, about 2978 dK at 25 C).
+     temperature read as the stock reads it (fact 9, about 2978 dK at 25 C), the ADC's offset
+     measured (fact 18).
   2. Charger in at 3700 mV: "state=active path=pulsed", CHARGE_CONTROL = 0x00 once (code 5, fact
      4), GPIO 44 pulsing 21 ticks (S66; 22 on the others) high, the duty 55, 60, ... (fact 14),
      the line low until the first low phase is over (fact 15).
@@ -108,6 +109,9 @@ def exercise(name, flash, phone):
         require(all(not v & 0x08 for v in pmic_writes(text, 0x10)), 'CHARGE_CONTROL bit 3 set')
         require([lv for _, lv in uc_edges(text)][-1:] in ([], ['LOW']), 'GPIO 44 high at start')
         print(f'start: masks 0A/40, temperature {dk} dK', flush=True)
+
+        # The offset of the emulator's ADC is 0; the host tests have the others.
+        wait(con, r'power: adc offset 0 codes \(\d+, inverted \d+\), 0 taken off', timeout=20)
 
         # Plugged in.
         mark = len(text)

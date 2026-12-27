@@ -282,6 +282,7 @@ bool sgold_charge_poll(uint32_t now, int mv) {
 	struct charge_in in = {.dk = -1, .busy = S.busy};
 	pthread_mutex_lock(&A.lock);
 	in.q = A.q;
+	in.cycles = A.amc.cycles;
 	in.cycle = A.amc.last;
 	in.cycle.high = amc_take_high(&A.amc);
 	if (!A.have)

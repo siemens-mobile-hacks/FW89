@@ -46,6 +46,10 @@ the regulator's form (`R65_CHARGE` in `tools/boardgen/r65_stock.py`, checked wit
 | 15 | **The output** (A0AA68D4, tick A0AA6CC8; SL65 A125CE78, tick A125D274): on for row+0x3C · 1000 / 4615 ticks (21 at 100 ms, 22 at 102 ms), the period (row+0x3C · 100 / duty) ms in ticks; no pulses (the line high) when the period isn't longer than on. Every check starts the pulses again with their low phase at the next tick, whatever the line was, so the first pulse of a charge comes after one low phase. S66 form: low = period − on. S65 form: the tick wraps one later, low = period − on + 1; and while period − on is below 12, once in (3075 − row+0x3C) · 1000 / 4615 = 644 ticks a low phase lasts 12 ticks, a rest of 55 ms about every 3 s. | s66, sl65 | Ghidra; traces (S66: on 96.9 ms = 21 ticks; off 18, 14, 12, 9, 7, 6, 4, 3, 1 ticks; SL65: on 101.5 ms, off 87.7 ms = 19 ticks at duty 55, rests of 55.4 ms); the code executed | from stock code; verified (emulated, executed) |
 | 16 | **Full** (A0AA6C78): the pulsed path at duty ≤ 20, the others at request 0. In the trace the duty fell 5 a check to 25 and the next check went to state 1 with GPIO 44 low and no register write. | s66 | Ghidra; trace 438 s | verified (emulated) |
 | 17 | **Unplugged** in state 7 the stock stayed in state 7 for 40 s with no supply-gone event reaching the battery process; whether that is the stock or the emulator's accessory side is open. | s66 | trace 528.8 s | observed (emulated) |
+| 18 | **The battery is measured with an offset pair, on another channel.** The start-up (SL65 A122CEAC → A125EC28) converts channels 1, 2, 0, 3 and 4 once each and channel 4 once more inverted (list A12E7EA8, bit 0x1000 = inverted); an AMC cycle runs the ring A12E7E38: channels 0, 1, 3, 4, 4 inverted, 0 ×4, 1, 3, 2, 2, 0 ×40, 1 ×10, 3 ×10, 4 ×10. Channel 4 converts the board temperature's input (0x4018, inverted 0x4058). (4 normal + 4 inverted) / 2 − 0x800 is the ADC's zero offset; it is subtracted from every channel's code, **the battery's included**, before the conversion to millivolts (battery converter A1293EE8: mV = +2 + (code − +4) · +6 / (+4 − +0) of block 67). At the start the offset is limited to ±10. | sl65 | Ghidra, disassembly; executed | from stock code; verified (executed) |
+| 19 | **In the cycle only two thirds of the offset are taken off.** A125DC04 (AMC message 9) computes the offset from this cycle's inverted code and the result table's normal mean (entry (4, 3)) before it writes that mean. The table is double-buffered, so the mean is the one of two cycles ago, **with the offset of that time already subtracted**; and a new offset counts only when both numbers are the same as in the cycle before, else the last stays. It is 0 for the first cycle. Executed on codes with a constant offset x it gives x − x₀/2, swings and stays at 2x/3 from about the 25th cycle: 10 → 6 or 7, 30 → 20, −30 → −20, 45 → 30. A jump of the temperature's code gives a wrong offset for a few cycles. Without an offset nothing of this shows. | sl65 | disassembly; executed for −48…48 (`charge_compare.py`) | verified (executed) |
+| 20 | **Limits.** An offset outside ±30 is limited to that, with an EXIT entry (0xF, the two codes as text) every cycle; an implausible pair isn't told apart. A code below the offset lowers the offset for the rest of the cycle. A cycle without the inverted sample keeps the last one. | sl65 | disassembly A125DC74–A125DD3C | from stock code |
+| 21 | **An older unit of the temperature gains.** Loading block 67 (A125EB4C) multiplies +8 and +12, read as signed, by 10 when below 200. | sl65 | disassembly A125EBC0–A125EBE0 | from stock code |
 
 ## The trace
 
@@ -86,8 +90,14 @@ What FW89's charging rests on for each phone. "Decisions": `tools/re/charge_comp
 phone's own battery handler, state machine, regulator and pulse timer from its fullflash next to
 FW89's `charge.c` and `charge_pulse.h`, with the same readings: start, ramp, taper, full, restart, a
 cold and a warm board, too cold, too hot, plugged in hot, warm or full, a call, lost sampling, the
-board above 60 °C, the time limit (a long call before it too), unplugging, and random walks; the state, the duty and the level of
-PM_CHARGE_UC in every tick must be the same. "Hardware": PASIC_SetChargeCurrent,
+board above 60 °C, the time limit (a long call before it too), unplugging, random walks, and every
+threshold met exactly, one below and one above; the state, the duty and the level of PM_CHARGE_UC in
+every tick must be the same. (The profile's 60 °C never decides: the battery's own 45 °C ends the
+charge first.) The rule for H runs on an FW89 without its in-pulse limit, which would hide it. The
+stock's own measurement runs too, from the ADC's codes, on ADCs 0, ±10, ±30 and ±60 codes off: with
+none both read the same millivolts and tenths of a kelvin, with one FW89 never reads the battery
+lower than the stock or than it is, and never gives more current. FW89 runs with the phone's
+`R65_CHARGE`; a fullflash with other values fails. "Hardware": PASIC_SetChargeCurrent,
 PASIC_SetChargeEnabled, the accessory driver's charger messages and the PM_INT set-up compared by
 instruction, with branch and literal addresses masked, with the phone named (the accessory driver
 only up to the SK65; the last six by their traces below); the pin from the port manager's table
@@ -117,7 +127,7 @@ boards for them (the S65's and C65's hardware with their hardware ID, `tools/emu
 The M65, SK65, SP65, C6V and ME75 end an empty battery's switch-off by the PMIC's watchdog, as before.
 
 **Other firmware of the same phones** (62 dumps of the first ten, 9 more versions of the last six,
-none committed): with the form each fullflash has, all give the same decisions and never less
+none committed): with the form each fullflash has (`--own-form`), all give the same decisions and never less
 current than FW89 above its limits. FW89 always uses the form of the table above.
 
 | Phone | Handler at | Form |
@@ -133,8 +143,30 @@ current than FW89 above its limits. FW89 always uses the form of the table above
 | SK65 v34 | A0921C10 | S65 |
 | S66, one more | A0A857DC | S66 |
 | S66 (a Movistar one) | A100AAB0 | S65 |
-| C72 v16, C75, CF75, CX75 v13 | A1144948, A07C9808, A07D0DF8, A0818FEC | S65, 4 h |
+| C72 v16, C75 (the Ghidra export), CF75, CX75 v13 | A1144948, A07C9808, A07D0DF8, A0818FEC | S65, 4 h |
 | CF75, CX75, M75 (the alternate dump) | A07CC694, A07CDA8C; A08164AC, A0818234; A0817160 | S65, 3 h |
+
+**The measurement** (facts 18–21) is the same code on all 16, instruction by instruction apart from
+addresses (M75v25 too), and `charge_compare.py` executes each dump's own on raw codes:
+
+| Stock | The cycle's conversion | Start-up | Calibration | Battery converter | Channel 3's |
+|---|---|---|---|---|---|
+| S66v34 | A0C5B66C | A0BC8520 | A1021CA8 | A11E7900 | A1602160 |
+| S65v58 | A127A7C0 | A127B7E4 | A127B708 | A12BDDE8 | A12BDCDC |
+| CX70v56 | A1180F6C | A1181F90 | A1181EB4 | A11B4274 | A11B4168 |
+| SL65v53 | A125DC04 | A125EC28 | A125EB4C | A1293EE8 | A1293DDC |
+| SK65v50 | A09B2954 | A09B3978 | A09B389C | A0A0F780 | A0A0F674 |
+| CX65v50 | A117A024 | A117B048 | A117AF6C | A1196EB0 | A1196DA4 |
+| M65v58 | A1179430 | A117A454 | A117A378 | A11962C4 | A11961B8 |
+| C65v56 | A116CCB8 | A116DCDC | A116DC00 | A11A6600 | A11A64F4 |
+| C72v22 | A117ADC8 | A117BDEC | A117BD10 | A11AEBD4 | A11AEAC8 |
+| C75v24 | A0860740 | A0861764 | A0861688 | A08EC904 | A08EC7F8 |
+| ME75v22 | A08603BC | A08613E0 | A0861304 | A08EBDE8 | A08EBCDC |
+| CF75v23 | A0869738 | A086A75C | A086A680 | A08F2F48 | A08F2E3C |
+| CX75v25 | A08C50BC | A08C60E0 | A08C6004 | A096682C | A0966720 |
+| SP65 (the Ghidra export) | A1273D50 | A1274D74 | A1274C98 | A12BCAA8 | A12BC99C |
+| C6V (the Ghidra export) | A12ACB1C | A12ADB40 | A12ADA64 | A12C73A4 | A12C7298 |
+| M75 (the alternate dump) | A08C0DEC | A08C1E10 | A08C1D34 | A09628B0 | A09627A4 |
 
 **The gate of the six** (fact 5's resource 0x40). PASIC_SetChargeCurrent (C72 A115D30C, C75 A07DFAD8,
 ME75 A07DF934, CF75 A07E7188, CX75 A0A8F0F8, M75 A0A8A8C0) is the SL65's but for the resource number,
@@ -171,6 +203,17 @@ cable in a test build ([sgold-port.md](../sgold-port.md)). To test on a phone: t
 every 5 s with the duty rising by 5.
 
 **Where FW89 differs on purpose:**
+- the ADC's offset: FW89 measures it itself, four pairs on channel 4's input before the first battery
+  reading and then every 5 s, and takes it off at once. From a positive offset it takes two thirds,
+  what the stock's cycle settles at (fact 19); a negative one it takes off whole, where the stock's
+  two thirds leave the battery up to 30 mV lower than it is and so charge it that much higher. FW89
+  never reads the battery lower than the stock does, nor than it is. The limits are the stock's ±30.
+  A failed conversion keeps the last offset; before a first one there is no reading and no charging.
+  The board temperature gets its own pair's whole offset (at most 0.4 K from the stock's up to 60 °C);
+- with no new sampling cycle for two checks (10 s) charging pauses; the stock's cycle and its battery
+  process can't stop apart;
+- without the PMIC's interrupt or the thread behind it FW89 doesn't charge: it wouldn't see the
+  charger go;
 - the time limit is 3 hours on all 16 phones. The six whose newest stock allows 4 (fact 11) stop
   earlier: a time-out ends a charge that plugging in again restarts, too long a charge can harm the
   battery;
@@ -217,6 +260,9 @@ What is known about it:
   0x400 (`pmic_charger.c`), PM_CHARGE_UC on GPIO 44 (`FW89_GPIO_PM_CHARGE_UC`). The pulses
   (`charge_pulse.h`, `hal_charge_pulse_form()`): the low phase first at every check, and the S65
   form's rest (fact 15).
+- **The ADC's offset** (`sgold_battery.c`, `adc_offset.h`): off the battery's codes for the gauge, the
+  low-battery alert, the switch-off and the charging tick alike; the log has it once and when it moves
+  by 3 codes: `power: adc offset 4 codes (2401, inverted 1703), 2 taken off`.
 - **ADC** (`sgold_adc.c`): the battery as before; channel 3 as 0x4018 and 0x4058, BUFSIZE 7; the
   charging tick's interrupt converts M_1 (`hal_adc_measure_irq`); a thread's conversion runs with
   interrupts off.
@@ -231,5 +277,5 @@ What is known about it:
   `charge_s65_regulator` come from `R65_CHARGE`; enabled for `R65_CHARGE_ENABLED` (D120).
 - **Deviations:** the guard runs in every state (D98); a pause waits in WAIT for H < 4000 instead of
   going through states 6, 1 and 2 (the same restart condition); the AMC cycle
-  uses the EL71's ring slots (the S66's ADC schedule isn't decoded); USB is refused; the differences
+  uses the EL71's ring slots, 44 battery samples a lap as the SGOLD ring's 45 (fact 18); USB is refused; the differences
   under [The phones](#the-phones).

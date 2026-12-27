@@ -35,7 +35,7 @@ static enum power_start start = POWER_START_NONE;
 static bool known;
 static bool started;
 static bool ready;          /* the PMIC is set up and its interrupt attached */
-static int irq_ret;         /* hal_pmic_irq_attach()'s result */
+static int irq_ret;         /* hal_pmic_irq_attach()'s result, or the charger thread's */
 static bool end_key;        /* END was held at the start */
 static bool ended; /* power_charge_end(): no charging until the reset */
 static unsigned int written; /* the code last written to CHARGE_CONTROL, 0 none */
@@ -183,6 +183,10 @@ int power_charger_init(void) {
 	return irq_ret;
 }
 
+void power_charger_unserviced(int ret) {
+	irq_ret = ret;
+}
+
 void power_charger_service(void) {
 	hal_sem_wait(&irq_sem);
 	int ret = update();
@@ -234,7 +238,8 @@ bool power_charge_supported(void) {
 #ifdef FW89_RAMBOOT
 	return false;
 #else
-	return fw89_board()->charge_enabled;
+	/* Without the PMIC's interrupt or its thread FW89 wouldn't see the charger go. */
+	return fw89_board()->charge_enabled && irq_ret >= 0;
 #endif
 }
 

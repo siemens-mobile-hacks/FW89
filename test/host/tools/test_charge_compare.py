@@ -8,6 +8,7 @@ import os
 import sys
 import tempfile
 import unittest
+import unittest.mock
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[3]
@@ -17,30 +18,70 @@ import stock_card  # noqa: E402
 
 DUMPS = os.environ.get('FW89_STOCK_DUMPS')
 RUNS = ('ramp, taper, full, restart', 'cold board, correction', 'hot, back, restart')
+# Wrong numbers in FW89's sources, and a scenario that must notice each.
+WRONG = (({'CHARGE_S66_PULSE_H_MV': 4300}, 'H 4281'),
+         ({'CHARGE_S66_ON_MV': 3960}, 'at 3950 from 4205, a call'),
+         ({'CHARGE_FULL_MV': 4160}, 'plugged in at 4151'),
+         ({'CHARGE_START_DK': 60}, 'plugged in at 3159 dK'),
+         ({'CHARGE_TB_MAX_DK': 3190}, 'plugged in at 3160 dK'))
 
 
 @unittest.skipUnless(importlib.util.find_spec('unicorn'),
                      'Unicorn is not installed (optional, not part of FW89): nothing was compared')
 @unittest.skipUnless(DUMPS, 'FW89_STOCK_DUMPS not set: nothing was compared')
 class ChargeCompareTest(unittest.TestCase):
-    def test_both_forms(self):
-        dumps = {}
+    @classmethod
+    def setUpClass(cls):
+        cls.dumps = {}
         for path in sorted(Path(DUMPS).glob('*.bin')):
             board = stock_card.identity(path.read_bytes())[0]
-            if board in ('s66', 's65', 'sl65', 'cx70', 'c65'):
-                dumps.setdefault(cc.own_form(path)[0], path)
-        self.assertEqual(sorted(dumps), ['s65', 's66'])
-        with tempfile.TemporaryDirectory() as tmp:
-            fw = cc.build(tmp)
-            for name, path in dumps.items():
-                data, form = path.read_bytes(), cc.own_form(path)
-                for run in RUNS:
-                    with self.subTest(path=path.name, run=run):
-                        self.assertEqual(cc.compare(data, fw, form, cc.SCENARIOS[run], False), [])
-                self.assertEqual(cc.never_more(data, fw, form), [])
-                other = ('s66', 100) if name == 's65' else ('s65', 102)
-                self.assertTrue(cc.compare(data, fw, other, cc.SCENARIOS[RUNS[0]], False),
-                                'the other form passed as this one')
+            if board in ('s66', 's65', 'sl65') and cc.own_form(path) == cc.board_form(board):
+                cls.dumps.setdefault(cc.board_form(board)[0], (path, board))
+        cls.tmp = tempfile.TemporaryDirectory()
+        cls.addClassCleanup(cls.tmp.cleanup)
+        cls.fw = cc.build(cls.tmp.name)
+
+    def each(self):
+        self.assertEqual(sorted(self.dumps), ['s65', 's66'])
+        for path, board in self.dumps.values():
+            with self.subTest(path=path.name):
+                yield path, board, path.read_bytes(), cc.board_form(board)
+
+    def test_decisions(self):
+        free = cc.build(self.tmp.name, **cc.NO_PEAK)
+        more = {**cc.ABOVE, **cc.at_edges()}
+        for path, board, data, form in self.each():
+            for run in RUNS:
+                self.assertEqual(cc.compare(data, self.fw, form, cc.SCENARIOS[run], False), [], run)
+            for _, run in WRONG:
+                self.assertEqual(cc.compare(data, free, form, more[run], False), [], run)
+            self.assertEqual(cc.never_more(data, self.fw, form), [])
+            self.assertEqual(cc.fw_guard(data, self.fw, form), [])
+
+    def test_measurement(self):
+        for path, board, data, form in self.each():
+            self.assertEqual(cc.measure(data, self.fw, board), [])
+
+    def test_wrong_numbers_fail(self):
+        path, board = self.dumps['s66']
+        data, form, more = path.read_bytes(), cc.board_form(board), {**cc.ABOVE, **cc.at_edges()}
+        for change, run in WRONG:
+            lib = cc.build(self.tmp.name, **cc.NO_PEAK, **change)
+            self.assertTrue(cc.compare(data, lib, form, more[run], False), change)
+        self.assertTrue(cc.fw_guard(data, cc.build(self.tmp.name, CHARGE_GUARD_MV=4300), form))
+        # The battery's codes as they come from the ADC.
+        self.assertTrue(cc.measure(data, cc.build(self.tmp.name, ADC_OFFSET_LIMIT=0), board))
+
+    def test_wrong_board_data_fails(self):
+        path, board = self.dumps['s65']
+        data = path.read_bytes()
+        with unittest.mock.patch.object(cc, 'board_form', lambda _: ('s66', 100)):
+            failed, _, _ = cc.check(data, path, board, self.fw, self.fw, walks=0, only=RUNS[:1])
+        self.assertIn('board data', failed)
+        self.assertIn(RUNS[0], failed)
+        with unittest.mock.patch.object(cc.stock_charging, 'limit', lambda _: 1440):
+            failed, _, _ = cc.check(data, path, board, self.fw, self.fw, walks=0, only=())
+        self.assertEqual(list(failed), ['time limit'])
 
 
 if __name__ == '__main__':

@@ -21,7 +21,8 @@
 static uint32_t now;
 
 static struct charge_in in(int dk, bool busy) {
-	return (struct charge_in){.temp_ok = true, .dk = dk, .busy = busy, .q = CHARGE_Q_MAX};
+	static uint32_t cycles; /* the sampler runs: a new AMC cycle for every check */
+	return (struct charge_in){.temp_ok = true, .dk = dk, .busy = busy, .q = CHARGE_Q_MAX, .cycles = ++cycles};
 }
 
 static struct amc_cycle cycle(int low, int high) {
@@ -955,6 +956,40 @@ static void test_s66_pause(void) {
 	CHECK_INT(charge_output(&c), 0);
 }
 
+/* The sampler stops: the last cycle's values must not go on charging the battery. */
+static void test_sgold_stale(void) {
+	struct charge c;
+	plugged_s66(&c);
+	struct charge_in i = in(ROOM_DK, false);
+	tick_in(&c, 3800, i);
+	CHECK_INT(c.state, POWERD_CHARGE_ACTIVE);
+	for (int k = 1; k < CHARGE_STALE_CHECKS; k++) {
+		tick_in(&c, 3800, i);
+		CHECK_INT(c.state, POWERD_CHARGE_ACTIVE);
+	}
+	CHECK(tick_in(&c, 3800, i));
+	CHECK_INT(c.state, POWERD_CHARGE_INHIBITED);
+	CHECK_INT(c.reason, POWERD_CHARGE_NO_VOLTAGE);
+	CHECK_INT(charge_output(&c), 0);
+	for (int k = 0; k < 20; k++)
+		tick_in(&c, 3800, i);
+	CHECK_INT(c.state, POWERD_CHARGE_INHIBITED);
+	CHECK_INT(charge_output(&c), 0);
+	tick(&c, 3800, ROOM_DK); /* a new cycle: waiting, then charging as after any pause */
+	CHECK_INT(c.state, POWERD_CHARGE_WAIT);
+	tick(&c, 3800, ROOM_DK);
+	tick(&c, 3800, ROOM_DK);
+	CHECK_INT(c.state, POWERD_CHARGE_ACTIVE);
+	/* Full: its cycles are 30 s long, so checks without a new one are normal. */
+	c.duty = CHARGE_DUTY_FULL;
+	tick_lh(&c, 4210, 4210);
+	CHECK_INT(c.state, POWERD_CHARGE_FULL);
+	i = in(ROOM_DK, false);
+	for (int k = 0; k < 7; k++)
+		tick_in(&c, 4150, i);
+	CHECK_INT(c.state, POWERD_CHARGE_FULL);
+}
+
 /* The guard (FW89: in every state) and the deadline. */
 static void test_s66_limits(void) {
 	struct charge c;
@@ -1111,6 +1146,7 @@ int main(void) {
 	test_sgold_onoff_keep();
 	test_s66_onoff();
 	test_s66_pause();
+	test_sgold_stale();
 	test_s66_limits();
 	return check_result("test_charge");
 }

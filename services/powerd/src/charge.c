@@ -297,6 +297,16 @@ static bool full(struct charge *c) {
 	return set(c, POWERD_CHARGE_FULL, POWERD_CHARGE_OK);
 }
 
+/* Whether the sampler has stopped: the last cycle's values would hold until the time limit. */
+static bool stale(struct charge *c, uint32_t cycles) {
+	if (cycles != c->cycles)
+		c->stale = 0;
+	else if (charge_amc_period(c) == AMC_FAST_MS && c->stale < CHARGE_STALE_CHECKS)
+		c->stale++;
+	c->cycles = cycles;
+	return c->stale >= CHARGE_STALE_CHECKS;
+}
+
 bool charge_tick(struct charge *c, const struct charge_in *in, uint32_t now) {
 	(void)now;
 	int high = in->cycle.high, low = in->cycle.low;
@@ -320,7 +330,7 @@ bool charge_tick(struct charge *c, const struct charge_in *in, uint32_t now) {
 		return false;
 	/* FW89's own: no battery sample since the supply came stops charging (D98); afterwards the
 	   last cycle's values hold, as in the stock, and Q falls (fact 42). */
-	if (low < 0) {
+	if ((sgold(c) && stale(c, in->cycles)) || low < 0) {
 		c->last_high = c->last_low = -1;
 		return pause(c, POWERD_CHARGE_NO_VOLTAGE);
 	}
