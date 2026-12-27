@@ -117,7 +117,7 @@ watchdog) would be a sign to do that.
 |---|---|
 | PMIC watchdog | toggled right before the sleep if 450 ms have passed since the last toggle; no sleep goes past 2.2 s after it (`hal_pmic_wdt_sleep_us()`) |
 | OS | two TDMA frames (9.23 ms) before the first OS timer (`hal_os_sleep_budget_us()`) |
-| Layer 1 | the frames to its next scheduled receive, less 2 (`gsm_l1_sleep_frames()`); nothing while it has a dedicated, packet or synchronisation job |
+| Layer 1 | camped, the frames to its next scheduled receive, less 2 (`gsm_l1_sleep_frames()`); without a job, 457; nothing while it has a scan, a synchronisation, a dedicated or a packet channel |
 
 FW89 adds one limit the stock doesn't have: the watchdog policy's 5 s lease
 ([hw/watchdog.md](hw/watchdog.md), "FW89's policy"). A lease that runs out stops the serving for
@@ -170,13 +170,29 @@ the frames slept plus that frame. The one-time set-up is the stock's per phone (
 Not built into RAM-booted debug images (`CPU_SCCU_SLEEP`): the EL71's SRAM has no room for the
 routine, and a RAM boot comes over a cable or the boot box, with which there is no sleep anyway.
 
+### Without a cell
+
+GSM is on and layer 1 has no job: between two searches ([gsm.md](gsm.md)), without a SIM, while the SIM
+waits for its PIN, and whenever else nothing is camped. The phone then sleeps as the stock's does
+([hw/clocks.md](hw/clocks.md) fact 52).
+
+- **Entry.** Nine frames without a request after a job: the receiver's supply goes off (EL71, S75; the
+  S68 and E71 keep it), the DSP gets BB_OFF, then IDLE unless sound plays. Only when both commands
+  are done does layer 1 offer its 457 frames. So nothing sleeps over a running receiver or DSP job.
+- **Length.** The OS timers and the PMIC watchdog, as with GSM off.
+- **Exit.** A request (the next search, a dialled emergency call, a reset) ends the rest: the receiver on,
+  two frames, the transceiver's initialisation, also on the phones whose supply stays on, then the
+  request. The search's timer is an OS timer, so the sleep before it ends in time.
+- **During a search** there is no sleep, as on the stock. While the SIM waits for its PIN there is no
+  search either: the stock looks for a cell for emergency calls, which FW89 doesn't allow then
+  ([gsm.md](gsm.md)).
+
 ### With layer 1 off
 
 The stock has no counterpart. When layer 1 releases the TPU, platform/cpu runs the TPU's frame
 counter in its place, with no frame program and no RF, because the sleep's entry and exit need the
 frame interrupt (facts 29, 33). RF set-up reserves the TPU before it initialises the transceiver
-(`cpu_sleep_radio()`), and during a search or any other layer-1 operation only layer 1 may offer
-frames: a missing cell alone never overrides its veto.
+(`cpu_sleep_radio()`), and as long as layer 1 runs only layer 1 may offer frames.
 
 - **Length:** the OS's next timer and the PMIC watchdog, at most 476 frames (2.2 s). Longer sleeps
   would need the PMIC watchdog's period changed, which the stock never does (watchdog.md fact 12),
@@ -196,7 +212,8 @@ frames: a missing cell alone never overrides its veto.
 
 - In a wake-up that measures, the stock receives the neighbours in the block's own frames, FW89 in the
   three frames after it. FW89's receiver is on two to three frames longer then.
-- Without a cell FW89 also switches the receiver's supply off between two searches (EL71, S75).
+- The stock's screen stays lit at the PIN question, and on the EL71 without a SIM: it doesn't sleep there.
+  FW89's goes dark, and it sleeps.
 - FW89's DSP has decoded a block after two bursts, the stock's after one: at the same moment of the
   frame its status word still says busy. The cause is in FW89's receive path (gsm-l1.md fact 27) and
   isn't known; the DSP in IDLE before the block and CCH_RX sent a frame earlier, as the stock does,
@@ -226,6 +243,7 @@ powerd logs an hourly summary ([powerd.md](powerd.md#power-summary)).
 | `test/emu/java_hidden_test.py` | javad's request goes while a MIDlet is minimized and comes back |
 | `test/emu/sccu_sleep_test.py` (`sccu-sleep`; `--soak-ms` for longer runs) | the stock's sleeps traced, then FW89's camped, screen on and off |
 | `test/emu/sccu_off_test.py` | GSM off: sleeps, watchdog gaps, time, key and charger wake, then GSM again through DRX |
+| `test/emu/sccu_nocell_test.py` (`sccu-nocell`; `--sim none|pin`) | GSM on, no cell: the pauses' length and the share asleep, no sleep with the receiver on, watchdog gaps, time, key wake; then a cell in reach is found by the next search |
 
 `sccu_sleep_test.py`, no data cable, stock 120 s, FW89 300 s with the screen on and 600 s off:
 

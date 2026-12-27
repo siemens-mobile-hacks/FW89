@@ -300,8 +300,8 @@ The values are [the stock's](hw/gsm-layer3.md). Host tests: `osmocom.mm`, `osmoc
   starts a new attempt and waits for its result: it goes on after a success and ends with cause 21
   otherwise. What is asked for during an update, or while a channel is set up or released, waits too.
 - **Refused areas.** Reject causes 12, 13 and 15 bar the area. 13 and 15 keep the TMSI, area and key.
-- **Without a cell** the phone rests 20 s between two searches of all bands. The stock's setting for
-  60 s doesn't exist here.
+- **Without a cell** the phone rests 30 s between two searches of all bands and sleeps meanwhile
+  ([sleep.md](sleep.md#without-a-cell)). The stock's fast search (10 s) doesn't exist here.
 - **Refused areas are forgotten** every 12 hours, all at once, those for packet data as well.
 - **Known channels.** A start looks first on the channels where the last four networks were found, then on
   all bands. They are kept in `/data/fw89var/telephony/1.ba`, written when the phone or GSM is switched off
@@ -967,7 +967,7 @@ logs for a clock shutdown *before* the first missing block; a later one doesn't 
 - **Finding a cell.** Registration comes as soon as with the stock firmware, also on a weak signal and
   on a phone whose first `fbsb` lines show an `f=` beyond ±359 (an E71 read about −980): there the
   second or third line ends with `afc=`, and the next one's `f=` is small.
-- **Pause between searches.** With a SIM and no GSM network in reach, `No cell, search again in 20 s`
+- **Pause between searches.** With a SIM and no GSM network in reach, `No cell, search again in 30 s`
   appears once per search in the log (cell selection messages on), and the battery lasts longer than
   before.
 - **Lost signalling frames in a call.** On a weak signal, answering, hanging up and a change of channel
