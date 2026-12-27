@@ -478,20 +478,27 @@ registers and the AFC's start value. Telegrams of all channels of a scan are in 
 the DSP's clock runs in the last 10 s, camped, and counts commands sent while it stands
 ([sgold-s66-dsp.md](sgold-s66-dsp.md#the-dsps-clock)); neither firmware may have one.
 
-| Phone | Stock | Transceiver in the emulator | Cells compared |
+| Phone | Stock | Transceiver in the emulator | Compared with its own stock in a trace |
 |---|---|---|---|
-| S65 | v58 | HD155155 | DCS 512, GSM 900 30, E-GSM 1000, PCS 600 |
-| CX70 | v56 | PMB6270 | DCS 512, GSM 900 30, PCS 600 |
-| C75 | v24 | HD155165BP | DCS 512, GSM 900 3, PCS 560 |
-| S66 | v34 | HD155155 | DCS 512, GSM 850 190, PCS 700 |
+| S66 | v34 | HD155155 | registration, idle and the packet channel; DCS 512, GSM 850 190, PCS 700; a call |
+| S65 | v58 | HD155155 | registration, idle; DCS 512, GSM 900 30, E-GSM 1000, PCS 600; a call |
+| CX70 | v56 | PMB6270 | registration, idle; DCS 512, GSM 900 30, PCS 600; a call |
+| C75 | v24 | HD155165BP | registration, idle; DCS 512, GSM 900 3, PCS 560; a call |
+| CX75 | v25 | HD155155, more dummy bits | registration, idle |
+| C72 | v22 | PMB6270 | registration, idle |
+| ME75, CF75 | v22, v23 | HD155165BP | registration, idle |
+| CX65, C65, C6V, SK65, SL65, SP65 | v50, v56, –, v50, v53, – | HD155155 | registration, idle |
+| M65, M75 | v58, v25 | – | none: these dumps' stocks don't start in the emulator; the code and all TPU programs only |
+
+Not proven on these phones, and taken from what is compared above: a call on the CX75 and M75 with their own
+burst timing (from the driver's programs), and on every phone calibrated for two transceivers the one the
+emulator doesn't have (its programs and telegrams from the phones that show it).
 
 What is left are the differences below; the tool names each. Of two things the tool only says that they
 differ: the gain telegrams, which follow the level (`platform.test_l1_sgold_cal` checks the rule), and the
 packet channel's program (below). Only the S66's stock used the packet channel in these runs: its DSP
 commands are the same as FW89's. On the PMB6270 and the HD155165BP FW89's packet channel works in the
-emulator but has not been compared. The other phones' stocks have the same radio
-code as one of these ([above](#the-phones-stocks)); FW89 has not been compared with them in a trace.
-
+emulator but has not been compared.
 
 **A call.** `test/emu/sgold_gsmnet_rf.py` does the same on the Osmocom network of two cells: registration,
 a call to 1001, 40 s of talk in which the network turns the power down, the end, idle. On top of the above it

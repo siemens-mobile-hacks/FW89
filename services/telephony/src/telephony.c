@@ -703,6 +703,7 @@ int telephony_access_keep(const struct telephony_access *a) {
 
 /* When a layer 1 that did not come up after a DSP restart is tried again (now_ms()), or 0. */
 #define DSP_RETRY_MS 10000u
+#define DSP_WAIT_MS 500
 static uint64_t dsp_retry_ms;
 static atomic_bool dsp_retry_off; /* the radio was switched by hand: not tried again */
 static atomic_bool switched_off;  /* telephony_radio_off() */
@@ -712,6 +713,14 @@ static pthread_mutex_t off_lock = PTHREAD_MUTEX_INITIALIZER; /* its order with r
 void telephony_channels_keep(void) {
 	if (config_path == config_kept)
 		(void)telephony_channels_save(TELEPHONY_CHANNELS);
+}
+
+/* Never after telephony_radio_off(): the phone goes off. */
+static int radio_set(bool on) {
+	pthread_mutex_lock(&off_lock);
+	int ret = atomic_load(&switched_off) ? -ESHUTDOWN : l1_radio_set(on);
+	pthread_mutex_unlock(&off_lock);
+	return ret;
 }
 
 int telephony_radio_user(bool on) {
@@ -726,7 +735,7 @@ int telephony_radio_user(bool on) {
 		return ret;
 	atomic_store(&dsp_retry_off, true);
 	telephony_status_user_off(!on);
-	ret = l1_radio_set(on);
+	ret = radio_set(on);
 	if (!on)
 		telephony_channels_keep();
 	/* Off holds even without a layer: it is down already. */
@@ -825,11 +834,9 @@ bool telephony_transmit_on(void) {
 	return transmit;
 }
 
-/* Never after telephony_radio_off(): the phone goes off. */
 static int radio_on(void) {
-	pthread_mutex_lock(&off_lock);
-	int ret = atomic_load(&switched_off) ? -ESHUTDOWN : l1_radio_set(true);
-	pthread_mutex_unlock(&off_lock);
+	int ret = radio_set(true);
+
 	for (unsigned int i = 0; ret == 0 && i < RADIO_ON_MS / 50u && !l1_radio_on() && !atomic_load(&switched_off); i++)
 		usleep(50 * 1000);
 	return ret != 0 ? ret : l1_radio_on() ? 0 : -EIO;
@@ -898,6 +905,9 @@ int telephony_dsp_poll(void) {
 
 	if (event < 0)
 		return dsp_retry();
+	/* The layer is still starting: it starts again once it is up. */
+	if (event == DSP_EVENT_HUNG && !l1_radio_on() && l1_radio_wanted() && !atomic_load(&switched_off))
+		return DSP_WAIT_MS;
 	if (!l1_radio_on() || atomic_load(&switched_off)) {
 		dsp_event = -1;
 		return dsp_retry();
@@ -933,8 +943,10 @@ int telephony_start(void) {
 		goto out;
 	telephony_status_user_off(!radio);
 	osmo_l1ctl_inproc_set_software_version(FW89_RELEASE_MAJOR, FW89_RELEASE_MINOR);
-	l1_radio_initial(radio);
+	l1_radio_initial(radio && !atomic_load(&switched_off));
 	ret = l1_start();
+	if (atomic_load(&switched_off))
+		(void)l1_radio_off(0);
 	if (ret != 0) {
 		/* Without layer 1 the app could never read the SIM or find a cell: it is not started,
 		 * and the requests are refused at once (status.c, radio off). */

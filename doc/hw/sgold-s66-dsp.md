@@ -397,6 +397,9 @@ turns the clock on. A sound that ends while layer 1 rests stops the DSP with an 
   BB_OFF and IDLE when both are over. FW89's layer 1, on SGOLD2 too, measures them in the two frames after the block, when
   BB_OFF and IDLE have gone out. So the receiver and the clock run up to four frames longer at every other block.
 - **CGU_OSC isn't written:** the value doesn't change.
+
+Like the stock, FW89 reads none of the DSP's words or flags while its clock is off, and turns it on a frame ahead of
+an access burst.
 - **Charge-only mode** leaves the clock of the DSP, which isn't started there, as the start set it. What the stock
   does there wasn't traced; the charger feeds the phone.
 

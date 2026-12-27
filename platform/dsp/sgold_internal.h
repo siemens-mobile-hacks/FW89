@@ -73,3 +73,4 @@ int sgold_l1_idle(void);
 extern bool sgold_l1_idled; /* IDLE was the last command in its pipe */
 /* Nobody but a resting layer 1 holds the DSP. */
 bool sgold_dsp_unused(void);
+bool sgold_dsp_stopped(void); /* its clock is off */

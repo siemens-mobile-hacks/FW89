@@ -18,7 +18,7 @@ static uint16_t shared[64];
 static uint32_t flags, now_us;
 static bool answers = true, sound;
 static uint16_t error; /* added to the answer */
-static bool unused = true;
+static bool unused = true, stopped;
 static unsigned int signals, hangs, boots, wakes;
 static enum dsp_restart_reason hang_reason;
 
@@ -37,6 +37,7 @@ void hal_dsp_flags_set(uint16_t f) {
 	flags |= f;
 }
 uint16_t hal_dsp_flags(void) {
+	CHECK(!stopped); /* nothing is read without its clock */
 	return (uint16_t)flags;
 }
 void hal_dsp_signal(uint16_t f) {
@@ -81,6 +82,9 @@ void dsp_l1_rest(bool rest) {
 	CHECK(!rest);
 	wakes++;
 }
+bool sgold_dsp_stopped(void) {
+	return stopped;
+}
 bool sgold_dsp_unused(void) {
 	return unused;
 }
@@ -121,6 +125,10 @@ int main(void) {
 	CHECK_INT(signals, 2);
 	unused = true;
 	CHECK(!dsp_irq_pending(DSP_PIPE_RESERVED));
+
+	stopped = true;
+	CHECK(!dsp_irq_pending(DSP_PIPE_RESERVED));
+	stopped = false;
 
 	/* Every command but the interrupt's IDLE wakes the DSP. */
 	wakes = 0;

@@ -97,8 +97,9 @@ bool l1hw_dsp_idle_ok(void) {
 	return dsp_l1_alone();
 }
 
-void l1hw_dsp_rest(bool rest) {
+bool l1hw_dsp_rest(bool rest) {
 	dsp_l1_rest(rest);
+	return sgold_dsp_stopped();
 }
 
 /* FW89's only DSP code here, the recorder (platform/dsp/sgold_mic.c), has its own place in the DSP and

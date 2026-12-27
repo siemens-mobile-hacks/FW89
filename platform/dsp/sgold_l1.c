@@ -111,6 +111,8 @@ int dsp_irq_send(enum dsp_pipe pipe, uint16_t id, const uint16_t *params, size_t
 bool dsp_irq_pending(enum dsp_pipe pipe) {
 	if (dsp_hang.hung || thread)
 		return true;
+	if (!sent && sgold_dsp_stopped())
+		return false;
 	if (!(hal_dsp_flags() & FLAG)) {
 		if (sent)
 			dsp_hang_answer(pipe);

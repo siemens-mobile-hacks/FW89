@@ -4,6 +4,9 @@ FW89_SGOLD_DUMPS), with each of the phone's two transceivers: a burst, an access
 and the interference measurement, event by event. And that the board data tells the right stocks apart
 (tools/re/sgold_l1_programs.py, doc/hw/gsm-l1-sgold.md "The drivers' programs").
 
+It doesn't tell which telegram stands in a slot nor which group an event is in: tools/re/sgold_l1_trace.py
+compares those in the emulator, for the phone's transceiver there. MODU_INIT's words are test_l1_sgold_radio's.
+
     test_l1_programs.py TEST_L1_SGOLD_RADIO"""
 from pathlib import Path
 import subprocess

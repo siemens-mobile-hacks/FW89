@@ -133,6 +133,10 @@ bool sgold_dsp_unused(void) {
 	return dsp.holds == (dsp.resting ? 1u : 0u);
 }
 
+bool sgold_dsp_stopped(void) {
+	return dsp.stopped;
+}
+
 bool dsp_l1_alone(void) {
 	return dsp.holds <= 1;
 }
