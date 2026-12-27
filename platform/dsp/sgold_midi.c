@@ -38,7 +38,7 @@
 #define CHUNK_SPIN_US    5000u
 #define CHUNK_TIMEOUT_US 1000000u
 #define OFF_FRAMES       5u
-#define GAIN_UNITY       0x4000u /* command 28's first word while the stock plays */
+#define GAIN_UNITY       32768u /* Q15 */
 
 /* The SGOLD bank (doc/hw/sgold-s66-dsp.md "Stock MIDI"): the same bytes in every SGOLD stock. */
 #define TABLE_WORDS  0xD0Eu
@@ -195,7 +195,9 @@ static int download(void) {
 }
 
 static int gain_locked(void) {
-	return sgold_transfer(SGOLD_PIPE_CONFIG, (const uint16_t[]){0x28, midi.gain, 0, 5, 5}, 5);
+	uint32_t level = (uint32_t)midi.gain * fw89_board()->speaker_level;
+
+	return sgold_transfer(SGOLD_PIPE_CONFIG, (const uint16_t[]){0x28, (uint16_t)((level + 16384) >> 15), 0, 5, 5}, 5);
 }
 
 /* Back to idle after a failed start or at the stop: the PCM player's stop. */
@@ -328,7 +330,7 @@ int dsp_midi_volume(unsigned int step) {
 }
 
 int sgold_midi_gain(uint16_t gain_q15) {
-	LOCKED((midi.gain = (uint16_t)(((uint32_t)gain_q15 * GAIN_UNITY + 16384) >> 15),
+	LOCKED((midi.gain = gain_q15,
 	        midi.running && midi.started ? gain_locked() : 0));
 }
 

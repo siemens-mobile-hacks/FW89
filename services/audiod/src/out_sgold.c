@@ -3,6 +3,7 @@
  * Siemens bank (doc/audiod.md "MIDI"). */
 #include <errno.h>
 #include <limits.h>
+#include <math.h>
 #include <stdio.h>
 #include <string.h>
 
@@ -30,6 +31,17 @@ static struct encoder past[PAST];
 static unsigned int written;
 static unsigned int write_errors;
 static int peak; /* of the samples sent, for the log */
+
+/* audiod's last `steps` steps are the speaker's own, which the stock uses. Below the quietest of them
+ * the rest is digital, down to step 2, SPAN below the loudest. */
+#define SPAN 482 /* tenths of a dB: 1/256 */
+static unsigned int steps;
+static uint16_t lowest_gain; /* Q15, step 2's */
+
+static int set_step(unsigned int step) {
+	return steps && step + steps > AUDIOD_STEPS ? sgold_audio_step(step + steps - AUDIOD_STEPS - 1)
+	                                            : sgold_audio_step(0);
+}
 
 static unsigned int nibble(struct encoder *e, int sample) {
 	int diff = sample - e->predictor;
@@ -84,6 +96,7 @@ static int start(void *ctx, unsigned int rate, unsigned int output, unsigned int
 	e->saved = 4;
 	write_errors = 0;
 	peak = 0;
+	set_step(step);
 	/* The stock idles at 52 MHz, not 26, while it plays (doc/hw/sgold-s66-clocks.md). */
 	cpu_request(CPU_CLIENT_AUDIO, CPU_LEVEL_52M);
 	printf("audio: s66 start rate=%u step=%u\n", rate, step);
@@ -98,13 +111,13 @@ static size_t block(void *ctx) {
 static int volume(void *ctx, unsigned int step) {
 	((struct encoder *)ctx)->step = step;
 	printf("audio: s66 volume step=%u\n", step);
-	return 0;
+	return set_step(step);
 }
 
 static int downmix(const struct encoder *e, const int16_t *samples) {
 	int mono = (samples[0] + samples[1]) / 2;
 	if (e->step <= 2)
-		return e->step == 2 ? mono / 256 : 0;
+		return e->step == 2 ? mono * lowest_gain / 32768 : 0;
 	return mono;
 }
 
@@ -195,10 +208,10 @@ static int midi_bank(void *ctx, struct midi_bank *bank) {
 	return 0;
 }
 
-/* The speaker has no volume steps: step 2 is the PCM path's 1/256, step 1 silence. */
+/* Step 2 is the PCM path's lowest gain, step 1 silence. */
 static int midi_gain(void *ctx, unsigned int step, uint16_t gain_q15) {
 	(void)ctx;
-	uint32_t g = step <= 1 ? 0 : step == 2 ? gain_q15 / 256u : gain_q15;
+	uint32_t g = step <= 1 ? 0 : step == 2 ? (uint32_t)gain_q15 * lowest_gain >> 15 : gain_q15;
 	return sgold_midi_gain((uint16_t)g);
 }
 
@@ -213,6 +226,7 @@ static int midi_start(void *ctx, unsigned int output, unsigned int step, const u
 		return err;
 	/* The stock idles at 52 MHz while MIDI plays, as for PCM (doc/hw/sgold-s66-clocks.md). */
 	cpu_request(CPU_CLIENT_AUDIO, CPU_LEVEL_52M);
+	set_step(step);
 	err = dsp_midi_start(AUDIO_SPEAKER, step, frame);
 	printf("audio: s66 midi start %d\n", err);
 	if (err)
@@ -266,8 +280,15 @@ int audiod_platform_config(struct audiod_config *cfg) {
 	*cfg = (struct audiod_config){
 	        .out = &ops, .out_ctx = &speaker, .priorities = true,
 	        .ring_ms = 500};
-	/* The fixed analog route has no volume control. At minimum level use
-	 * 1/256 amplitude. All intermediate gains come from audiod_gain(). */
-	cfg->step_db10[AUDIOD_OUT_SPEAKER][2] = -482;
+	const uint8_t *gain = NULL;
+	steps = sgold_audio_steps(&gain);
+	int16_t *db10 = cfg->step_db10[AUDIOD_OUT_SPEAKER];
+	/* Steps below the speaker's own have its quietest's gain; audiod_gain() does the rest. */
+	for (unsigned int s = 3; steps && s <= AUDIOD_STEPS; s++) {
+		unsigned int own = s + steps > AUDIOD_STEPS ? s + steps - AUDIOD_STEPS - 1 : 0;
+		db10[s] = (int16_t)(-15 * (gain[own] - gain[steps - 1]));
+	}
+	lowest_gain = (uint16_t)lround(32768 * pow(10, (-SPAN - db10[3]) / 200.0));
+	db10[2] = -SPAN;
 	return 0;
 }

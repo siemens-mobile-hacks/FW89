@@ -19,7 +19,8 @@ and in that one start:
   - three brightness levels reach the PMIC's light outputs;
   - the battery's voltage is the emulator's; the vibrator runs and stops;
   - an app opens and the End key closes it;
-  - a beep is heard in the recorded sound, where FW89 has a driver for the phone's DSP;
+  - a beep is heard in the recorded sound, where FW89 has a driver for the phone's DSP, and on
+    SGOLD the amplifier goes from the stock's quietest step to its loudest;
   - the switch-off ends the emulator, and until then the watchdog was served in its window.
 
 --own-disk (SGOLD): the same start with FW89's own disk (doc/storage.md) in place of the stock's
@@ -49,6 +50,7 @@ import boardgen  # noqa: E402
 from tools.sgold import full  # noqa: E402
 import audio  # noqa: E402
 import emu  # noqa: E402
+import r65_stock  # noqa: E402
 import screen  # noqa: E402
 
 SGOLD2 = ('el71', 'e71', 's75', 's68')
@@ -59,6 +61,7 @@ APP, APP_SCREEN = 'about', r'about/\S+'
 KEY_MS = 100
 SECTOR = 0x20000
 VIBRA = 0x47  # doc/hw/vibra.md
+AMPLIFIER, MUTE = 0x50, 0xB9  # doc/hw/sgold-board-facts.md fact 34
 LIGHT = 0x12  # LIGHT_PWM1, the display's (doc/hw/display.md, doc/hw/backlight.md)
 LEVELS = (1, 3, 5)
 PMIC = re.compile(r'\[PMIC\] WRITE\[1\] ([0-9A-F]{2}): ([0-9A-F]{2})')
@@ -222,6 +225,19 @@ class Smoke:
         peak = np.abs(pcm - (pcm.mean() if pcm.size else 0)).max(initial=0)
         require(peak > 200, f'the beep is not in the recording (peak {peak:.0f})')
         self.say('sound', f'beep recorded, peak {peak:.0f}')
+        if self.sgold:
+            self.loudness()
+
+    def loudness(self):
+        """The amplifier's gain at the lowest and the top volume: the stock's quietest and loudest."""
+        steps = r65_stock.R65_SPEAKER[self.board][1]
+        for level, gain in ((1, steps[0]), (20, steps[-1])):
+            self.send(f'fw89 audio vol {level}', r'audio: vol 0')
+            at = (self.dir / 'trace.log').stat().st_size
+            self.send('fw89 audio beep 1', r'audio: beep 0')
+            writes = self.written(AMPLIFIER, at, lambda w: w and w[-1] == MUTE)
+            require(writes == [gain, MUTE], f'volume {level}: amplifier {bytes(writes).hex(" ")}, not {gain:02x}')
+        self.say('volume', f'amplifier {steps[0]:02X} to {steps[-1]:02X}, the stock\'s')
 
     def switch_off(self):
         pid = emu.read_pid(self.dir / 'pid')

@@ -15,6 +15,7 @@ The per-board tables the checks use are in `tools/boardgen/r65_stock.py`.
 | Measuring, vibrator | `stock_measure.py` | the S66 stock's routines, by hash | every stock measures its battery and temperature and drives the vibrator as the S66 (facts 27-29) |
 | Light | `stock_light.py` (emulator, one dump per phone) | `R65_LIGHT` | every stock that lights switches VBOOST_EN; first level 40 (M75 fades in to 24); M65 and SP65 don't reach their light-on |
 | Loudspeaker | `stock_speaker.py` (emulator, one dump per phone) | `R65_SPEAKER` | three routes through the PMIC: mono, mixed (C75, ME75), Sirius (CX75, M75); one key click (facts 30-33) |
+| Loudness | `stock_volume.py` | `R65_SPEAKER`, `R65_SPEAKER_DSP`, `R65_SPEAKER_FILTER` | four volume steps, 14 on the CX75 and M75; six tables and five DSP filters (facts 34-37) |
 
 Dumps: the clean S65v58, S66v34, CX65v50, CX70v56, M65v58, C65v56, C72v22, C75v24, CF75v23, ME75v22,
 CX75v13, CX75v25, M75v25, SK65v50 and SL65v53 of `/workspace/fullflashes/clean-fullflashes`, and the
@@ -86,20 +87,44 @@ SP65 and C6V dumps (on `siemens-s65` and `siemens-c65`) and the M75 alternate im
 
 | # | Fact | Phones | Source | Confidence |
 |---|---|---|---|---|
-| 25 | The bsp drives every SGOLD board's loudspeaker from the PMIC's mono output (`LOUDSPEAKER` `port = { in = "PMIC:MONO" }` in `include/siemens-sgl-r65.toml` and `include/siemens-sgl-sirius.toml`; the C72 changes only the gain). The S66 stock switches it with MONO_CONTROL (42) = 02 and AMPLIFIER_GAIN_4_5 (50), its I2S pins GPIO 31-34 aside ([pmic-stock-writes.md](pmic-stock-writes.md), "S66 stock mono output"). | all SGOLD (bsp); s66 (stock) | bsp; pmic-stock-writes.md | bsp data; s66 verified (emulator) |
+| 25 | The bsp drives every SGOLD board's loudspeaker from the PMIC's mono output (`LOUDSPEAKER` `port = { in = "PMIC:MONO" }` in `include/siemens-sgl-r65.toml` and `include/siemens-sgl-sirius.toml`; the C72 changes only the gain: -550 instead of -850, where the SL65 and SK65 have -1150 and the CX75 and M75 -700. Those differences are the ones between the loudest codes of fact 34). The S66 stock switches it with MONO_CONTROL (42) = 02 and AMPLIFIER_GAIN_4_5 (50), its I2S pins GPIO 31-34 aside ([pmic-stock-writes.md](pmic-stock-writes.md), "S66 stock mono output"). | all SGOLD (bsp); s66 (stock) | bsp; pmic-stock-writes.md | bsp data; s66 verified (emulator) |
 | 26 | A start without a melody writes MONO_CONTROL = 00 and AMPLIFIER_GAIN_4_5 = 39 once and nothing else to them (SP65 also 42 = 08). | as fact 21 | `stock_light.py` traces | verified (emulator) |
 | 30 | **Mono route,** for the start melody: every audio register is cleared, then 5B = 72, 5C = 72, 5A = 03, 59 = 30, 52 = 72, 4F = 03, 42 = 02 and the gain in 50 at once or 0.2 s later: 8B on the S65, CX65, CX70, C65 and C72, 8C on the SL65 and SK65, 92 on the CF75. The C6V plays no melody; its tones take the same route with 59 = 00 and 50 = 97. The S66 dump plays none either ([pmic-stock-writes.md](pmic-stock-writes.md) has its route). | s66, s65, cx65, cx70, c65, c6v, c72, sl65, sk65, cf75 | `stock_speaker.py` | verified (emulator) |
 | 31 | **Mixed route,** C75 and ME75: 52 = 10, 4F = 05, 55 = 40, 56 = 01 instead of 52 = 72, 4F = 03; the rest as fact 30, gain 8B. | c75, me75 | `stock_speaker.py` | verified (emulator) |
-| 32 | **Sirius route,** CX75 and M75: 4D = 00 first and 5B = 7A; the rest as fact 30. Gain 90 on the CX75; the M75 dump's melody is muted (50 = B9), so its gain is unknown and FW89 uses the CX75's. The PMIC identifies itself with 94 (fact 19). | cx75, m75 | `stock_speaker.py` | verified (emulator) |
+| 32 | **Sirius route,** CX75 and M75: 4D = 00 first and 5B = 7A; the rest as fact 30. Gain 90 on the CX75; the M75 dump's melody is muted (50 = B9), so its steps come from its script (fact 34). The PMIC identifies itself with 94 (fact 19). | cx75, m75 | `stock_speaker.py` | verified (emulator) |
 | 33 | **Pins and key click:** GPIO 31-34 (I2S) change from 8500, 8100, 8500, 8500 to 2410, 2001, 2410, 2410 with the route on every stock seen in facts 30-32, as FW89 does. A key press on the idle screen writes 44 = 62, 46 = 67, 42 = 08 on every stock except the M75's, whose dump clicks no key. | as facts 30-32 | GPIO and PMIC traces | verified (emulator) |
+| 34 | **Volume steps.** Each stock's routing script ([audio-scripts.md](audio-scripts.md#sgold)) writes register 50 by the selector VolPlayer, the same for ringing and for the media player (AudioMode Ringing), at every sample rate; step 0 is B9 (mute). Steps 1 to the loudest: **8F 8B 87 83** on the S66, S65, SP65, CX65, CX70, M65, C75 and ME75; **8F 8B 88 85** on the C65 and C72; **8A 86 82 80** on the C6V; **8C 88 84 81** on the SL65 and SK65; **92 8E 8A 86** on the CF75; **9E to 84 in steps of 2** (14 steps) on the CX75 and M75. The melody gains of facts 30-32 are among them; the C6V's tone gain 97 is not. | all SGOLD | `stock_volume.py` on 96 dumps | from stock data; s65, c75, cx75: every step seen written, verified (emulator) |
+| 35 | **Which step.** The user's 0-4 are the script's steps; 5, the rising ring, starts at step 1 (S66 `audio_routing_set_volume_selectors` A0BC8ECC). On the CX75 the player has 0-14 one to one (A08DB774), and the ringer's levels 1-4 are steps 5, 8, 11 and 14. The players of the S65 and C75 start at step 2, the CX75's at step 8, in these dumps. | s66, s65, c75, cx75 | Ghidra; the volume sweeps below | from stock code; verified (emulator) |
+| 36 | **The DSP's part.** With the step the script sends command 28, `4000 0 n s+1` (n = 5, or F on the CX75 and M75; the C6V 7FFF, 6 dB more), whose last word only moves the gate for very quiet sound. Command 29 carries EELITE block 42's pair (2000 or a phone's own calibration) and doesn't change media playback. The chain (command 2B) is each model's own: record 612F, two second-order sections of b1/2, a1/2, b2, a2, b0 in Q15, is the same on the eight phones with the S66's steps; the C65, C72 and C6V, the SL65 and SK65, the CF75, and the CX75 and M75 have four others with much less bass. The C6V, SL65 and SK65 have one limiter (types 42, 43) instead of two. | all SGOLD | `stock_volume.py`; captures of each chain on the S66 device | from stock data; effect measured (emulator) |
+| 37 | **Two old versions differ:** a C65 dump of version 25 has the C6V's table, level and single limiter, so it plays louder than fact 34's C65; a CX75 dump of version 18 has four steps, 90 8C 88 84. Nine dumps of early versions carry no script with a header that `audio_scripts.py` knows. | c65, cx75 | `stock_volume.py` | from stock data |
 
-**Register 50 attenuates:** in the emulator the same song is 4 times (12 dB) quieter at 8B than at 83, and
-0.6 times that at 8C. The melody's gain follows the ringer volume its dump was left with, so it is
-one of the stock's steps, not the phone's limit; the loudest step of each stock isn't known.
+**Register 50 attenuates** by 1.5 dB a code: in the emulator the same song is 4 times (12 dB) quieter
+at 8B than at 83.
 
-FW89 takes the route and gain from the board data (`R65_SPEAKER`): the S66, S65 and CX70 play at 83, the S66
-stock's in its media player, the others at their stock's melody gain and so more quietly. The M65 and SP65 take their relatives' values (CX65, S65): neither stock
-runs far enough (fact 23).
+**The sweeps behind facts 34 and 35** (stocks in the emulator, PMIC and DSP traced): Setup → Ringtones →
+Volume and a MIDI file from My stuff, each stepped through its range. S65v58: ringer 8F 8B 87 83, then
+8F for the rising ring; player B9 8F 8B 87 83. C75v24 (mixed route): the same. CX75v25 (Sirius route):
+ringer 96 90 8A 84; player B9 and all 14 steps. `audio_scripts.py check` finds the player's start on the
+CX75 in the simulated script: all 27 PMIC writes and the DSP's chain.
+
+**FW89** takes the route, steps and level from the board data and uses the steps for its volume
+([../audiod.md](../audiod.md#volume)), so its loudest is the stock's. The S66's chain is in the image and
+serves the phones that have the same. The other eight get a filter of FW89's own (`R65_SPEAKER_FILTER`),
+designed to stay at or below the stock's response. Measured on each phone's device against its stock's
+chain at the same amplifier gain, from the tones 100 Hz to 7.5 kHz at -20, -10 and -1 dBFS and 34
+synth notes:
+
+| Phones | PCM near full level, 630 Hz up | MIDI | Note |
+|---|---|---|---|
+| S65 (and the seven with its chain) | 0.0 dB | 0.0 dB | the same records |
+| C65, C72 | -0.2 to -1.8 dB | +0.1 to +0.6 dB | below 500 Hz 4 to 14 dB less |
+| C6V | 0 to -1.0 dB | +0.2 to +1.2 dB | below 500 Hz 6 to 23 dB less |
+| SL65, SK65 | -0.3 to -2.0 dB | -13 to +2.0 dB | up to 4 dB more at -20 dBFS: its own limiter differs |
+| CF75 | -0.1 to -1.3 dB | -0.6 to -2.5 dB | measured on the S66's device |
+| CX75, M75 | 0 to -0.7 dB | 0 to -4 dB, computed from the filters | measured on the S66's device |
+
+The levels above the stock are on single soft notes, 10 dB and more below what the stock plays at full
+level.
 
 Ghidra names in project `S66`: `keypad_select_table` A0BB2774,
 `keypad_lookup_code` A15C89FC, `battery_calibration_load` A1021CA8. The card routines of facts
@@ -112,6 +137,6 @@ Ghidra names in project `S66`: `keypad_select_table` A0BB2774,
 - Whether the S1D13732 of the CX75 and M75 answers the identity check of fact 3 and has the
   S1D13716's card controller (fact 5): the stocks expect it to.
 - How the SGOLD stocks identify the PMIC, if at all (fact 19).
-- Each stock's loudest loudspeaker gain (fact 30; the M75's gain at all, fact 32), and whether any SGOLD board has an amplifier outside the PMIC.
+- Whether any SGOLD board has an amplifier outside the PMIC.
 - The pin behind charge resource 40 on the C72, C75, ME75, CF75, CX75 and M75 (fact 29).
 - Light on the M65 and SP65 (fact 23).

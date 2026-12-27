@@ -519,8 +519,12 @@ int hal_sgold_pmic_rf(bool on, bool hd155155) {
  * "S66 and S65 key click"), so no read of it comes between. */
 static uint8_t mono_control;
 
+/* The volume step of the loudspeaker and whether its route is on. */
+static uint8_t speaker_step;
+static bool speaker_on;
+
 /* The stocks' ways to the loudspeaker (doc/hw/sgold-board-facts.md facts 30-32); no caller can request
- * other register writes. The gain (50) is the board's and comes last. */
+ * other register writes. The gain (50) is one of the board's steps and comes last. */
 static bool mono_path(bool on, bool khz32, int *failed_reg) {
 	static const uint8_t mono[][2] = {
 	        {0x5b, 0x72}, {0x5c, 0x72}, {0x5a, 3}, {0x59, 0x30}, {0x52, 0x72}, {0x4f, 3}, {0x42, 2}};
@@ -546,7 +550,7 @@ static bool mono_path(bool on, bool khz32, int *failed_reg) {
 	bool ok = true;
 	for (unsigned i = 0; i < n + on; ++i) {
 		uint8_t reg = i < n ? pairs[i][0] : 0x50;
-		uint8_t value = i < n ? pairs[i][1] : fw89_board()->speaker_gain;
+		uint8_t value = i < n ? pairs[i][1] : fw89_board()->speaker_gain[speaker_step];
 		/* 59: DAC rate 3 (16 kHz family) or 6 (32 kHz). */
 		if (on && reg == 0x59 && khz32)
 			value = 0x60;
@@ -576,6 +580,28 @@ bool hal_sgold_has_speaker(void) {
 	return fw89_board()->speaker_route != FW89_SPEAKER_NONE;
 }
 
+unsigned int hal_sgold_speaker_steps(const uint8_t **gain) {
+	*gain = fw89_board()->speaker_gain;
+	return hal_sgold_has_speaker() ? fw89_board()->speaker_steps : 0;
+}
+
+bool hal_sgold_speaker_step(unsigned int step) {
+	const uint8_t *gain;
+	unsigned int steps = hal_sgold_speaker_steps(&gain);
+	if (!steps)
+		return false;
+	acquire();
+	speaker_step = step < steps ? step : steps - 1;
+	uint8_t value = gain[speaker_step];
+	bool write = speaker_on;
+#ifdef FW89_S66_RAM_LIGHT
+	write &= !shutting_down;
+#endif
+	bool ok = !write || s66_transfer(0x50, &value, false);
+	release();
+	return ok;
+}
+
 bool hal_s66_speaker_rate(bool on, bool khz32) {
 	if (!hal_sgold_has_speaker())
 		return false;
@@ -597,6 +623,7 @@ bool hal_s66_speaker_rate(bool on, bool khz32) {
 		if (on && !ok)
 			mono_path(false, false, &unused);
 	}
+	speaker_on = on && ok;
 	if (!on || !ok)
 		audio_pins(false);
 	bool read_back = id_ok && s66_transfer(0x50, &r50, true) && s66_transfer(0x42, &r42, true);

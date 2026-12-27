@@ -442,10 +442,10 @@ is unconditional; the console uses it.
 | EL71 and S68 headset, S75 and S68 loudspeaker | 42 dB | 2.2 |
 | EL71 loudspeaker (3 dB steps up to step 10, 1.5 dB above) | 33 dB | 1.7 |
 | S75 headset (1.5 dB for the first two steps, then 3 dB) | 40.5 dB | |
-| SGOLD loudspeaker (no PMIC steps: the whole span is digital, down to 1/256) | 48.2 dB | 2.5 |
+| SGOLD loudspeaker (the stock's 4 or 14 steps at the top, below them digital, down to 1/256) | 48.2 dB | 2.5 |
 
 For each level, audiod picks the quietest step at or above the target and makes up the rest with a
-Q15 digital gain (0 to -3 dB on SGOLD2). So the curve is even in dB, and the DSP's input keeps full
+Q15 digital gain (0 to -3 dB on SGOLD2; on SGOLD up to the stock's 6 dB between two steps, and all of it below the quietest step, 15 to 18 dB under the loudest, 39 dB on the CX75 and M75). So the curve is even in dB, and the DSP's input keeps full
 resolution at the top level. One level serves both outputs, and each output has its own step table,
 both from the phone's script.
 
@@ -688,8 +688,8 @@ as SGOLD2, so the player behaves the same.
   (103 dumps). `tools/sgold/audio.py` bundles it with the S66's other resources from
   `FW89_AUDIO_S66` or `FW89_FULLFLASH_S66`; the build fails without one of them, also for RAM
   payloads. `tools/re/stock_midi_sgold.py --check` confirms the bytes across dumps.
-- **Level:** the speaker route has no volume steps, so the level is command 28's gain
-  (`midi_gain`). The stock's ringtone volume path was not traced.
+- **Level:** the speaker's steps, as for PCM ("SGOLD's speaker"), and command 28's gain (`midi_gain`)
+  for what lies between and below them. The stock's synth and player use the same steps.
 - **Clock:** the CPU waits at 52 MHz while it plays, as for PCM. ARM busy time in the emulator (the
   CGU trace of the idle waits, "Siemens mobile.mid", 10 s; the idle Files screen in brackets) is
   2.0 % (0.3 %) with a 104 MHz cap and 6.9 % (9.1 %) with a 26 MHz cap.
@@ -701,6 +701,13 @@ as SGOLD2, so the player behaves the same.
   (a beep over the synth).
 
 ## SGOLD's speaker
+
+**Volume.** The amplifier's steps are the stock's for each phone and its loudest is audiod's top level
+(`sgold_audio_steps()`; [hw/sgold-board-facts.md](hw/sgold-board-facts.md) facts 34-37). audiod's step 16
+is the loudest, the ones before it the others; step 2 is 48.2 dB below the top. The board data also has
+the DSP's level and, where the stock's equaliser isn't the S66's, a filter of FW89's own. The DSP gates
+quiet input, so sound that is scaled down digitally loses its quiet passages; the amplifier's steps
+don't touch them.
 
 The S66 family's speaker path is 16 kHz mono, and the ARM decodes everything. The usual chain is too
 slow there: on a CX70 an 18.3 s MP3 (44.1 kHz stereo, 96 kbit/s) took 34.5 s to play with pvmp3 and

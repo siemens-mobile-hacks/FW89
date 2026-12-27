@@ -15,6 +15,8 @@
 
 #define ROUTE_BEGIN 0x119d838
 #define ROUTE_END 0x11a04de
+#define LIMITER1 0x119ff78
+#define LIMITER2 0x119ffa8
 #define CONFIG SGOLD_PIPE_CONFIG
 #define OUTPUT SGOLD_PIPE_OUTPUT
 
@@ -85,6 +87,38 @@ static int idle(void) {
 
 #define CHECK(expr) do { int result = (expr); if (result < 0) return result; } while (0)
 
+/* The chain's equaliser (doc/hw/sgold-board-facts.md fact 36): the S66's, or FW89's own for a phone
+ * whose stock has another. */
+static int equaliser(bool midi) {
+	const uint16_t (*own)[10] = fw89_board()->speaker_filter;
+	uint16_t words[13] = {0x2b, 11, 0x612f};
+
+	/* The S66's is a filter for the rate, the synth's following PCM's in the route. */
+	if (!own)
+		return table(0x2b, 0x612f, midi ? 0x119ff50 : 0x119ff2a, 10);
+	memcpy(words + 3, own[midi], sizeof(own[0]));
+	return sgold_transfer(CONFIG, words, 13);
+}
+
+/* Two limiters, or for a stock with one the second in the first's place with the first's threshold at
+ * word 7. Bits 8-12 of a record's header number it. */
+static int limiters(uint16_t *next) {
+	uint16_t words[21] = {0x2b, 19, 0x6242};
+
+	*next = 0x6600;
+	if (fw89_board()->speaker_limiters == 2) {
+		CHECK(table(0x2b, 0x6242, LIMITER1, 18));
+		CHECK(SEND(CONFIG, 0x2b, 3, 0x6343, 0, 0));
+		CHECK(table(0x2b, 0x6446, LIMITER2, 18));
+		return SEND(CONFIG, 0x2b, 3, 0x6547, 0, 0);
+	}
+	*next = 0x6400;
+	memcpy(words + 3, route + (LIMITER2 - ROUTE_BEGIN), 18 * 2);
+	memcpy(words + 3 + 7, route + (LIMITER1 + 7 * 2 - ROUTE_BEGIN), 2);
+	CHECK(sgold_transfer(CONFIG, words, 21));
+	return SEND(CONFIG, 0x2b, 3, 0x6343, 0, 0);
+}
+
 /* The synth's differ from PCM's in the 2D buffer (640 words at 32 kHz), the 2B 602C parameters
  * instead of 6015's, the 612F filter and the clock words (doc/hw/sgold-s66-dsp.md "Stock MIDI"). */
 int sgold_audio_setup(bool midi) {
@@ -107,18 +141,15 @@ int sgold_audio_setup(bool midi) {
 		CHECK(SEND(CONFIG, 0x2d, 320, 0x507d, 1, 0, 0, 0, 0x4035, 16000));
 		CHECK(table(0x2b, 0x6015, 0x119ff24, 1));
 	}
-	/* 612F: a filter for the rate, the synth's following PCM's in the route. */
-	CHECK(table(0x2b, 0x612f, midi ? 0x119ff50 : 0x119ff2a, 10));
-	CHECK(table(0x2b, 0x6242, 0x119ff78, 18));
-	CHECK(SEND(CONFIG, 0x2b, 3, 0x6343, 0, 0));
-	CHECK(table(0x2b, 0x6446, 0x119ffa8, 18));
-	CHECK(SEND(CONFIG, 0x2b, 3, 0x6547, 0, 0));
-	CHECK(table(0x2b, 0x664a, 0x119eab4, 1));
-	CHECK(SEND(CONFIG, 0x2b, 1, 0x6706));
+	CHECK(equaliser(midi));
+	uint16_t next;
+	CHECK(limiters(&next));
+	CHECK(table(0x2b, next | 0x4a, 0x119eab4, 1));
+	CHECK(SEND(CONFIG, 0x2b, 1, (next + 0x100) | 0x06));
 	CHECK(SEND(CONFIG, 0x2b, 1, 0x803f));
 	CHECK(sgold_audio_clock(CONFIG, false, midi));
 	CHECK(SEND(CONFIG, 0x2a, 0));
-	return SEND(CONFIG, 0x28, 0x4000, 0, 5, 5);
+	return SEND(CONFIG, 0x28, fw89_board()->speaker_level, 0, 5, 5);
 }
 
 /* DSP consumes one buffer per 20 ms. A zero-step predictor and zero
@@ -273,6 +304,14 @@ unsigned int sgold_ima_take_back(unsigned int max) {
 
 bool sgold_audio_has_speaker(void) {
 	return hal_sgold_has_speaker();
+}
+
+unsigned int sgold_audio_steps(const uint8_t **gain) {
+	return hal_sgold_speaker_steps(gain);
+}
+
+int sgold_audio_step(unsigned int step) {
+	return hal_sgold_speaker_step(step) ? 0 : -EIO;
 }
 
 int sgold_key_click(void) {
