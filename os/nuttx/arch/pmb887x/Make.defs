@@ -92,6 +92,9 @@ ifneq ($(CONFIG_FW89_RAMBOOT),y)
 CHIP_CSRCS += sgold_adc.c sgold_battery.c vibra.c vibra_curve.c
 # The SIM card (doc/hw/sim.md "CX70"): SieGSM's card protocol on hal/sim.
 CHIP_CSRCS += sim.c card.c sgold_pps.c siegsm_os.c siegsm_cpu.c siegsm_simhw.c
+# A call's sound by the stock's routing script (doc/hw/audio-scripts.md "SGOLD").
+VPATH += $(FW89_SRC)/platform/audio
+CHIP_CSRCS += sgold_call.c route_script.c
 # The radio behind layer 1 (doc/hw/gsm-l1-sgold.md).
 CHIP_CSRCS += device_ecc.c
 CHIP_CSRCS += tpu.c afc.c rf_channels.c rf_sgold.c sgold_l1.c siegsm_l1hw.c siegsm_l1hw_sgold.c

@@ -92,6 +92,7 @@ struct player_out_ops {
 	/* An exclusive, connected call, or what changed about it; level 0 ends it. A route that fails
 	 * to open (-errno) is tried once more. */
 	int (*voice)(void *ctx, const struct player_voice *v);
+	unsigned int call_levels; /* how many a call's volume has; 0: AUDIOD_CALL_VOLUME_MAX */
 	/* The phone's own key click (the stock's PMIC key-click generator); NULL: the software beep.
 	 * Called from the output thread, without the lock. */
 	int (*key_click)(void *ctx);
@@ -195,7 +196,7 @@ int player_stop(struct player *p);
 void player_capture_off(struct player *p);
 /* A connected call has the audio path, on this output; its level is player_set_call_volume()'s. */
 void player_voice(struct player *p, bool active, unsigned int output, bool muted);
-/* The calls' own level, 1 to AUDIOD_CALL_VOLUME_MAX. */
+/* The calls' own level, 1 to the output's call_levels. */
 int player_set_call_volume(struct player *p, unsigned int level);
 /* Captures the microphone into c (audiod/capture.h; the player holds a reference) while
  * nothing plays: -EBUSY while a capture runs, -ENOTSUP without a microphone. NULL stops it and

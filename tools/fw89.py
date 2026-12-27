@@ -668,6 +668,11 @@ def build_fw89(board, debug, fresh, jobs):
                     else:
                         from sgold.ntc import generate as generate_ntc
                     generate_ntc(Path(source) if source else None, gen)
+                    if __package__:
+                        from .sgold.routes import generate as generate_routes
+                    else:
+                        from sgold.routes import generate as generate_routes
+                    generate_routes(gen, log)
             else:
                 if __package__:
                     from . import embedded_audio

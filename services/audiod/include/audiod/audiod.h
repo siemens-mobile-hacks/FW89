@@ -191,8 +191,9 @@ struct audiod_status {
 	uint32_t sample_rate; /* of the track */
 	uint32_t out_rate;    /* the DSP's: 16000, 22050, 24000, 32000, 44100 or 48000 */
 	uint32_t underruns;   /* output blocks the ring couldn't fill since start-up */
-	uint8_t call_volume;  /* 1 .. AUDIOD_CALL_VOLUME_MAX */
+	uint8_t call_volume;  /* 1 .. call_levels */
 	uint8_t stock_tones;  /* AUDIOD_STOCK_TONE "1" to this number can be opened */
+	uint8_t call_levels;  /* this phone's number, at most AUDIOD_CALL_VOLUME_MAX */
 };
 
 struct audiod_open {
@@ -218,7 +219,7 @@ struct audiod_msg {
 		struct {
 			int8_t level; /* absolute level, or -1 to use delta */
 			int8_t delta; /* relative change when level is -1 */
-			uint8_t call; /* 1: the calls' level, from 1 to AUDIOD_CALL_VOLUME_MAX, or 0 for
+			uint8_t call; /* 1: the calls' level, from 1 to call_levels, or 0 for
 			              the phone's default */
 			uint8_t remote; /* 1: a headset's own keys, for AUDIOD_EVT_VOLUME */
 		} volume;

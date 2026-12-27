@@ -16,7 +16,7 @@
 #include <stdint.h>
 
 #define RS_HEADER_WORDS 0x1Bu
-#define RS_SELECTORS    15u
+#define RS_SELECTORS    21u /* the SGOLD's; the SGOLD2 has the first 15 */
 #define RS_STACK        32u
 #define RS_MAX_STEPS    100000u
 #define RS_PMIC_FIRST   0x40u /* the shadowed audio registers, 0x40-0x5F */
@@ -74,6 +74,36 @@ enum {
 	RS_CHN_STEREO = 1,
 };
 
+/*
+ * The SGOLD stocks' scripts (DSP mask 0602, doc/hw/audio-scripts.md "SGOLD") have a header and
+ * selectors of their own. rs_init() tells the two apart by the header. RS_ON, RS_OFF and RS_CHANGE
+ * are the entries they have; ASP is always as sel gives it.
+ */
+enum rs_sgold_selector {
+	RS_SG_WIRED_ACC = 1,
+	RS_SG_MMI_OPT = 4,
+	RS_SG_DL_DEST = 5,
+	RS_SG_UL_SOURCE = 7,
+	RS_SG_AUDIO_MODE = 8,
+	RS_SG_MIC_MUTE = 11,
+	RS_SG_VOL_SPEECH = 14,
+	RS_SG_VOL_PLAYER = 15,
+};
+
+/* The names in tools/audio_scripts.py SGOLD_SELECTORS. */
+enum {
+	RS_SG_DL_SPEAKER = 1,
+	RS_SG_DL_HEADSET = 3,
+	RS_SG_UL_MIC = 1,
+	RS_SG_UL_HEADSET = 2,
+	RS_SG_MODE_CALL = 1,
+	RS_SG_MIC_ON = 1,
+	RS_SG_MMI_HANDSFREE = 2,
+	RS_SG_WIRED_MONO = 7,
+	RS_SG_WIRED_STEREO = 8,
+	RS_SG_VOLUMES = 5,
+};
+
 /* rs_request()'s device for the ASP rule (fact 16); RS_ASP_GIVEN keeps sel's ASP as it is. */
 #define RS_ASP_GIVEN (-1)
 
@@ -93,6 +123,8 @@ struct rs_ops {
 	/* Opcodes 21 and 23 store their words (fact 20), opcode 32 Exit, and anything the executor
 	 * doesn't know: for logs and the tests. May be NULL. */
 	void (*note)(void *ctx, const char *what, unsigned int a, unsigned int b);
+	/* 1D ASetVolt for supply 12, the microphone's: bit 6 of SWITCH_MUX_2 when NULL. */
+	int (*supply)(void *ctx, bool on);
 };
 
 struct rs_script {
@@ -121,6 +153,11 @@ struct rs_walk {
 struct rs_state {
 	struct rs_script s;
 	struct rs_walk walk;
+	bool sgold;
+	uint8_t selectors;                      /* how many the script may choose by */
+	uint8_t scaling;                        /* the header word of DSetScal's first default */
+	uint8_t entries[RS_CHANGE - RS_ON + 1]; /* their header words; 0: the script has none */
+	uint32_t volume_node; /* the last one that chose by a volume, for scripts without RS_CHANGE */
 	const struct rs_ops *ops;
 	void *ctx;
 	uint8_t shadow[RS_PMIC_COUNT];
@@ -138,7 +175,7 @@ struct rs_state {
 
 /*
  * Checks a script's header (fact 3): length, the format words 2, 22, 1, 4 and the entry
- * positions. 0 or -EBADMSG.
+ * positions; for the SGOLD's, the mask and its format words. 0 or -EBADMSG.
  */
 int rs_script_check(const uint16_t *w, size_t n);
 
@@ -152,7 +189,9 @@ void rs_init(struct rs_state *st, const uint16_t *w, size_t n, const struct rs_o
  * first and, unless device is RS_ASP_GIVEN, sets sel's ASP from the stock's rule for that device
  * (fact 24's device codes). Returns 0, the first failing callback's error, -EBADMSG for a script
  * error (st->pos names the command), -ECANCELED when the script ran Exit, RS_SUSPEND when a wait
- * suspended it, or -EBUSY while an earlier request is suspended.
+ * suspended it, -EBUSY while an earlier request is suspended, or -EINVAL for an entry the script
+ * doesn't have. A SGOLD script without RS_CHANGE runs the last node again that chose by a volume,
+ * as its stock does, and needs an "on" before.
  */
 int rs_request(struct rs_state *st, unsigned int entry, uint8_t sel[RS_SELECTORS], int device);
 

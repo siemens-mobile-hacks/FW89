@@ -2791,8 +2791,12 @@ void player_voice(struct player *p, bool active, unsigned int output, bool muted
 	pthread_mutex_unlock(&p->mu);
 }
 
+static unsigned int call_levels(const struct player *p) {
+	return p->cfg.out->call_levels ? p->cfg.out->call_levels : AUDIOD_CALL_VOLUME_MAX;
+}
+
 int player_set_call_volume(struct player *p, unsigned int level) {
-	if (level < 1 || level > AUDIOD_CALL_VOLUME_MAX)
+	if (level < 1 || level > call_levels(p))
 		return -ERANGE;
 	pthread_mutex_lock(&p->mu);
 	p->call_level = level;
@@ -3019,6 +3023,7 @@ static void status_locked(struct player *p, struct audiod_status *st) {
 	st->output = (uint8_t)p->output;
 	st->volume = (uint8_t)p->level;
 	st->call_volume = (uint8_t)p->call_level;
+	st->call_levels = (uint8_t)call_levels(p);
 	st->eq = (uint8_t)p->eq_preset;
 	st->format = p->pi.format;
 	st->channels = p->pi.channels;

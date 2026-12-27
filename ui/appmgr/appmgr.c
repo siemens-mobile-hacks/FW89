@@ -2233,10 +2233,13 @@ static void dispatch(const struct fw89_key *k) {
 		}
 		if (k->type == FW89_KEY_PRESS || k->type == FW89_KEY_REPEAT) {
 			int step = k->role == FW89_ROLE_VOLUME_UP ? 1 : -1;
-			if (ui_call_live())
-				ui_hud_show(sdk_audio_call_volume_step(step), SDK_CALL_VOLUME_MAX);
-			else
+			unsigned levels;
+			if (ui_call_live()) {
+				unsigned level = sdk_audio_call_volume_step(step, &levels);
+				ui_hud_show(level, levels);
+			} else {
 				ui_hud_show(sdk_audio_volume_step(step), FW89_VOLUME_MAX);
+			}
 		}
 		return;
 	}

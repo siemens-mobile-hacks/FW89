@@ -5,7 +5,7 @@
     sgold_l1_compare.py FULLFLASH_S65v58 FULLFLASH... [-v]
 
 Takes the functions of tools/re/sgold_l1_functions.txt (address, size and name in S65v58) and looks
-for each in the other fullflashes. Compared are the Thumb instructions, with everything a linker
+for each in the other fullflashes. Compared are the instructions, Thumb or ARM, with everything a linker
 moves left out: call targets, and flash and RAM addresses in the literal pools. Other literals
 count. Prints a line per fullflash and, with -v, every function that differs or isn't found.
 Reads the user's own fullflashes; nothing of them is kept."""
@@ -23,6 +23,7 @@ except ImportError:
 BASE = 0xA0000000
 LIST = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'sgold_l1_functions.txt')
 md = capstone.Cs(capstone.CS_ARCH_ARM, capstone.CS_MODE_THUMB)
+arm = capstone.Cs(capstone.CS_ARCH_ARM, capstone.CS_MODE_ARM)
 
 
 def half(d, i):
@@ -33,8 +34,32 @@ def is_address(v):
     return 0xA0000000 <= v < 0xAA000000 or 0x20000 <= v < 0xA0000
 
 
+def arm_tokens(d, start, size):
+    pool, out = set(), []
+    for i in range(start, start + size, 4):
+        w = struct.unpack_from('<I', d, i)[0]
+        if i in pool:
+            continue
+        if w & 0x0F7F0000 == 0x051F0000:
+            p = i + 8 + (w & 0xFFF if w >> 23 & 1 else -(w & 0xFFF))
+            pool.add(p)
+            v = struct.unpack_from('<I', d, p)[0]
+            out.append('ldr%x r%d, =%s' % (w >> 28, w >> 12 & 15, 'address' if is_address(v) else hex(v)))
+        elif w >> 25 & 7 == 5:
+            # A branch in the function counts with its length.
+            to = i + 8 + (((w & 0xFFFFFF) ^ 0x800000) - 0x800000) * 4
+            out.append('b.%x' % (w >> 28) + ('l' if w >> 24 & 1 else ' %d' % (to - i) if start <= to < start + size
+                                             else ''))
+        else:
+            ins = next(arm.disasm(d[i:i + 4], 0), None)
+            out.append('%s %s' % (ins.mnemonic, ins.op_str) if ins else '%08x' % w)
+    return out
+
+
 def tokens(d, start, size):
     """The function's instructions without its literals, up to its last return."""
+    if start % 4 == 0 and d[start + 3] >> 4 == 0xE and d[start + 1] >> 1 != 0x5A:
+        return arm_tokens(d, start, size)
     pool = set()
     for i in range(start, start + size, 2):
         h = half(d, i)
@@ -112,10 +137,11 @@ def main():
     ap.add_argument('ref')
     ap.add_argument('other', nargs='+')
     ap.add_argument('-v', action='store_true', help='list what differs')
+    ap.add_argument('--list', default=LIST, help="another list of functions, such as sgold_call_functions.txt")
     a = ap.parse_args()
     ref = open(a.ref, 'rb').read()
     functions = []
-    for line in open(LIST):
+    for line in open(a.list):
         if not line.startswith('#') and line.strip():
             at, size, name = line.split()
             functions.append((int(at, 16) - BASE, int(size, 16), name))
