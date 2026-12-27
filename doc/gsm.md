@@ -300,8 +300,8 @@ The values are [the stock's](hw/gsm-layer3.md). Host tests: `osmocom.mm`, `osmoc
   starts a new attempt and waits for its result: it goes on after a success and ends with cause 21
   otherwise. What is asked for during an update, or while a channel is set up or released, waits too.
 - **Refused areas.** Reject causes 12, 13 and 15 bar the area. 13 and 15 keep the TMSI, area and key.
-- **Without a cell** the phone rests 20 s between two searches of all bands. The stock's setting for
-  60 s doesn't exist here.
+- **Without a cell** the phone rests 30 s between two searches of all bands and sleeps meanwhile
+  ([sleep.md](sleep.md#without-a-cell)). The stock's fast search (10 s) doesn't exist here.
 - **Refused areas are forgotten** every 12 hours, all at once, those for packet data as well.
 - **Known channels.** A start looks first on the channels where the last four networks were found, then on
   all bands. They are kept in `/data/fw89var/telephony/1.ba`, written when the phone or GSM is switched off
@@ -787,6 +787,8 @@ still use the reserve up; a small request then fails as without it. Tests:
 - `telephony: fbsb 512 fn=1093 result=0 try=0 start=2506 tick=0 counter=10 late=1 count=0 reads=1
   pos=-1 sch=0000,0000 outcome=0` (debug): `result` 0 found, 1 not found, 2 bad SCH, 3 timeout.
   `reads` counts the frames until the SCH's result was there, 4 at most.
+  `late=1`: the SCH was let go, because the frame before it would have been too short; the next try has
+  it ([gsm-l1.md](hw/gsm-l1.md) fact 34).
   `result=3 try=1 start=0 counter=0 reads=0` on every try is a dead search, not a lost cell. Search
   lines come at most once a minute and sum up.
 - `telephony: pdch tn 7 ul=1 rach_fn=830 armed=65 read=63 lost=2 tx=12 rts=142 ul_req=13 blocks=63 …
@@ -967,7 +969,7 @@ logs for a clock shutdown *before* the first missing block; a later one doesn't 
 - **Finding a cell.** Registration comes as soon as with the stock firmware, also on a weak signal and
   on a phone whose first `fbsb` lines show an `f=` beyond ±359 (an E71 read about −980): there the
   second or third line ends with `afc=`, and the next one's `f=` is small.
-- **Pause between searches.** With a SIM and no GSM network in reach, `No cell, search again in 20 s`
+- **Pause between searches.** With a SIM and no GSM network in reach, `No cell, search again in 30 s`
   appears once per search in the log (cell selection messages on), and the battery lasts longer than
   before.
 - **Lost signalling frames in a call.** On a weak signal, answering, hanging up and a change of channel

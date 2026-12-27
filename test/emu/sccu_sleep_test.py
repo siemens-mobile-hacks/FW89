@@ -51,7 +51,7 @@ SCCU_PCT = 50
 PAGING_PCT = 90
 TIME_SLACK_S = 2
 RF_OFF_PCT = 85
-RF_KEPT_ON = ('s68',)
+RF_KEPT_ON = ('s68', 'e71')
 # The stock's way out handles a CPU clock that doesn't stop (doc/hw/clocks.md fact 33); about one
 # sleep in 3500 ends so since the OS timers bound the sleeps (cause not traced): one per soak, or
 # one per ABANDONED_PER sleeps, is allowed.
