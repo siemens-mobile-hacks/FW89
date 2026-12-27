@@ -2857,7 +2857,7 @@
 .text - fw89_init.dir/src/fw89_main.c.obj .text.start_rest 0x2ef1a4 156
 .text - fw89_init.dir/src/fw89_main.c.obj .text.start_sound 0x2ef02c 96
 .text - fw89_init.dir/src/fw89_main.c.obj .text.ui_busy 0x2328e4 16
-.text end 0x39c000 0
+.text end 0x3bc000 0
 .text far call AACDecode 0x12b188 8
 .text far call AACFlushCodec 0x12b1b0 8
 .text far call AACFreeDecoder 0x12b170 8
@@ -7602,6 +7602,7 @@
 .text libfw89_app_about.a fw89_licenses.c.obj .rodata.shared_0 0x24b05c 3480
 .text libfw89_app_about.a fw89_licenses.c.obj .rodata.shared_1 0x249c5c 5120
 .text libfw89_app_about.a fw89_licenses.c.obj .rodata.shared_2 0x284ad4 8396
+.text libfw89_app_about.a fw89_licenses.c.obj .rodata.shared_3 0x39c788 3456
 .text libfw89_app_about.a fw89_licenses.c.obj .rodata.str1 0x25b714 548
 .text libfw89_app_about.a fw89_licenses.c.obj .rodata.text_0 0x248b94 800
 .text libfw89_app_about.a fw89_licenses.c.obj .rodata.text_1 0x2a3f78 11528
@@ -7621,6 +7622,7 @@
 .text libfw89_app_about.a fw89_licenses.c.obj .rodata.text_22 0x241730 2600
 .text libfw89_app_about.a fw89_licenses.c.obj .rodata.text_23 0x26cde4 2600
 .text libfw89_app_about.a fw89_licenses.c.obj .rodata.text_24 0x34ce38 3716
+.text libfw89_app_about.a fw89_licenses.c.obj .rodata.text_25 0x39b904 3716
 .text libfw89_app_about.a fw89_licenses.c.obj .rodata.text_3 0x247f34 644
 .text libfw89_app_about.a fw89_licenses.c.obj .rodata.text_4 0x247cb0 644
 .text libfw89_app_about.a fw89_licenses.c.obj .rodata.text_5 0x247988 808
@@ -10388,7 +10390,7 @@
 .text libfw89_codec_voaacenc.a transform.c.obj .text.Shuffle 0x25d30c 352
 .text libfw89_codec_voaacenc.a transform.c.obj .text.Transform_Real 0x276268 1992
 .text libfw89_codec_voaacenc.a transform.c.obj .text.shiftMdctDelayBuffer 0x25d46c 240
-.text libfw89_elfload.a elfload.c.obj .rodata.elfload_link.str1 0x1ddadc 416
+.text libfw89_elfload.a elfload.c.obj .rodata.elfload_link.str1 0x39a49c 468
 .text libfw89_elfload.a elfload.c.obj .rodata.elfload_parse.str1 0x1dcd74 708
 .text libfw89_elfload.a elfload.c.obj .rodata.elfload_requires.str1 0x1dd1b0 120
 .text libfw89_elfload.a elfload.c.obj .text.elfload_abi_version 0x1dd228 92
@@ -14313,9 +14315,9 @@
 .text libfw89_sdk_impl.a settings.c.obj .rodata.fw89_settings_open.str1 0x199d6c 12
 .text libfw89_sdk_impl.a settings.c.obj .text.release 0x17dcc4 56
 .text libfw89_sdk_impl.a store.c.obj .rodata.CSWTCH 0x2116b4 24
-.text libfw89_sdk_impl.a store.c.obj .rodata.audio 0x232e74 24
 .text libfw89_sdk_impl.a store.c.obj .rodata.bare_name.str1 0x206e94 12
 .text libfw89_sdk_impl.a store.c.obj .rodata.bring_libraries.str1 0x209568 80
+.text libfw89_sdk_impl.a store.c.obj .rodata.by_name 0x39a670 28
 .text libfw89_sdk_impl.a store.c.obj .rodata.close_add.str1 0x2066a4 12
 .text libfw89_sdk_impl.a store.c.obj .rodata.close_listed.constprop.str1 0x208fcc 44
 .text libfw89_sdk_impl.a store.c.obj .rodata.core_library_open.str1 0x209230 144
@@ -14388,7 +14390,7 @@
 .text libfw89_sdk_impl.a store.c.obj .text.close_open 0x208d40 64
 .text libfw89_sdk_impl.a store.c.obj .text.core_library_close 0x208d04 60
 .text libfw89_sdk_impl.a store.c.obj .text.core_library_open 0x209118 280
-.text libfw89_sdk_impl.a store.c.obj .text.drop_idle 0x2075c8 196
+.text libfw89_sdk_impl.a store.c.obj .text.drop_idle 0x39a388 248
 .text libfw89_sdk_impl.a store.c.obj .text.ends_with 0x206dc0 48
 .text libfw89_sdk_impl.a store.c.obj .text.enter 0x206ca4 172
 .text libfw89_sdk_impl.a store.c.obj .text.estimate 0x206334 256
@@ -16831,7 +16833,7 @@
 .text libfw89_ui_assets.a ui_strings.c.obj .rodata.en_update 0x255d80 1280
 .text libfw89_ui_assets.a ui_strings.c.obj .rodata.en_usb 0x26a324 668
 .text libfw89_ui_assets.a ui_strings.c.obj .rodata.en_utility 0x26a134 496
-.text libfw89_ui_assets.a ui_strings.c.obj .rodata.en_video 0x269d74 960
+.text libfw89_ui_assets.a ui_strings.c.obj .rodata.en_video 0x39b028 1276
 .text libfw89_ui_assets.a ui_strings.c.obj .rodata.en_viewer 0x269ca4 208
 .text libfw89_ui_assets.a ui_strings.c.obj .rodata.en_world 0x2699b0 756
 .text libfw89_ui_assets.a ui_strings.c.obj .rodata.en_world_time 0x2699a0 16
@@ -16889,7 +16891,7 @@
 .text libfw89_ui_assets.a ui_strings.c.obj .rodata.key_update 0x249a4c 452
 .text libfw89_ui_assets.a ui_strings.c.obj .rodata.key_usb 0x272bf4 344
 .text libfw89_ui_assets.a ui_strings.c.obj .rodata.key_utility 0x27284c 936
-.text libfw89_ui_assets.a ui_strings.c.obj .rodata.key_video 0x2724c0 908
+.text libfw89_ui_assets.a ui_strings.c.obj .rodata.key_video 0x39b524 992
 .text libfw89_ui_assets.a ui_strings.c.obj .rodata.key_viewer 0x2723e0 224
 .text libfw89_ui_assets.a ui_strings.c.obj .rodata.key_world 0x271f00 1248
 .text libfw89_ui_assets.a ui_strings.c.obj .rodata.key_world_time 0x271eec 20
@@ -16947,7 +16949,7 @@
 .text libfw89_ui_assets.a ui_strings.c.obj .rodata.ru_update 0x248eb4 2292
 .text libfw89_ui_assets.a ui_strings.c.obj .rodata.ru_usb 0x2605fc 1184
 .text libfw89_ui_assets.a ui_strings.c.obj .rodata.ru_utility 0x260274 904
-.text libfw89_ui_assets.a ui_strings.c.obj .rodata.ru_video 0x25fb8c 1768
+.text libfw89_ui_assets.a ui_strings.c.obj .rodata.ru_video 0x39a79c 2188
 .text libfw89_ui_assets.a ui_strings.c.obj .rodata.ru_viewer 0x25fa20 364
 .text libfw89_ui_assets.a ui_strings.c.obj .rodata.ru_world 0x25f4cc 1364
 .text libfw89_ui_assets.a ui_strings.c.obj .rodata.ru_world_time 0x25f4b4 24
@@ -17070,7 +17072,7 @@
 .text libfw89_video_names.a names.c.obj .text.video_magic 0x13a6a8 544
 .text libfw89_video_names.a names.c.obj .text.video_name 0x13a640 104
 .text libfw89_video_shim.a shim.c.obj .rodata.names 0x1c27f0 72
-.text libfw89_video_shim.a shim.c.obj .rodata.str1 0x1c26f4 252
+.text libfw89_video_shim.a shim.c.obj .rodata.str1 0x39a68c 272
 .text libfw89_video_shim.a shim.c.obj .rodata.video_ffmpeg_use.str1 0x1b8734 8
 .text libfw89_video_shim.a shim.c.obj .rodata.video_open.str1 0x1b8820 16
 .text libfw89_video_shim.a shim.c.obj .text.release 0x1b8688 68
@@ -17089,6 +17091,7 @@
 .text libfw89_video_shim.a shim.c.obj .text.video_set_library_ops 0x1b86cc 16
 .text libfw89_video_shim.a shim.c.obj .text.video_set_view 0x1b8860 28
 .text libfw89_video_shim.a shim.c.obj .text.video_set_vuy 0x1b8908 20
+.text libfw89_video_shim.a shim.c.obj .text.video_sound_error 0x39a480 28
 .text libfw89_video_shim.a shim.c.obj .text.video_state 0x1b88b8 20
 .text libfw89_video_shim.a shim.c.obj .text.video_view_size 0x1b891c 20
 .text libfw89_zones.a zones.c.obj .text.change_at 0x13b62c 196
