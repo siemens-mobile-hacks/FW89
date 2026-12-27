@@ -67,7 +67,12 @@ class Phone:
 
     def ready(self, start=0):
         wait(self.con, r'fw89_main: ui 0', start, 240)
+        self.radio_off()
         self.ask('powerd set backlight 5', r'powerd: set 0')
+
+    def radio_off(self):
+        """Layer 1 gives no frames on the SGOLD phones: they stay awake while it runs."""
+        self.ask('radio off', r'radio: off 0')
 
     def ask(self, line, answer, timeout=30):
         start = len(self.con.text())
@@ -272,6 +277,8 @@ def stuck(name, case, flash, work):
                 continue
             m = wait(phone.con, r'logs: the phone went off in deep sleep[^\r\n]*', start, 120)
             require('the PLL did not lock' in m[0], m[0])
+            wait(phone.con, r'fw89_main: ui 0', start, 240)
+            phone.radio_off()
             wait(phone.con, r'sleep: order A, no deep sleep until the next start: the last one did not end', start, 120)
             phone.rest(20)
             done = phone.info()
