@@ -114,7 +114,7 @@ static void light(bool on) {
 int main(void) {
 	setvbuf(stdout, NULL, _IONBF, 0);
 	phone = (struct fw89_board){.light_boost = FW89_LIGHT_BOOST_VBOOST, .light_level = 0x40, .mic_gain = 3,
-	        .speaker_route = FW89_SPEAKER_MONO, .power_off = true};
+	        .speaker_route = FW89_SPEAKER_MONO};
 	reg[0] = 0xfc; /* type 0, revision 15: MICBIAS_EN is in 07 */
 
 	/* The phone went down in a recording with the light on. */

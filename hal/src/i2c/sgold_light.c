@@ -404,14 +404,11 @@ bool hal_sgold_light(bool on) {
 	return hal_sgold_light_pwm(on ? fw89_board()->light_level : 0);
 }
 
-/* The stocks' switch-off on the boards whose stock was traced doing it (board power_off,
- * doc/hw/pmic-stock-writes.md "SGOLD user-requested switch-off"): POWER = 14 in one three-byte
+/* The stocks' switch-off, the same routine in all of them
+ * (doc/hw/pmic-stock-writes.md "SGOLD user-requested switch-off"): POWER = 14 in one three-byte
  * transfer, finished as the S66 stock's polled write does. The ID is read with the S66 receive
  * handshake; the generic read fails there. */
 bool hal_sgold_power_off(void) {
-	if (!fw89_board()->power_off)
-		return false;
-
 	acquire();
 #ifdef FW89_S66_RAM_LIGHT
 	/* Serialize the final light restore and POWER write with idle/wake.
