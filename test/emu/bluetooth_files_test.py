@@ -1041,8 +1041,13 @@ def check_player(phone, remote, serial, signal, stream):
     remote.key(following)
     print('PASS next reaches the sender')
 
+    start = phone.size()
     assert emu_ok(*accessory, 'headset-stereo')
-    stream(1)
+    for _ in range(20):
+        stream(.5)
+        if b'audiod: a headset is plugged in' in phone.log.read_bytes()[start:]:
+            break
+    stream(.5)
     serial('audio status', 'audio: status state=playing .*output=headset')
     assert emu_ok(*accessory, 'none')
     emu.phone_sleep(phone.name, .7)
