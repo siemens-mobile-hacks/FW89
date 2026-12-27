@@ -60,8 +60,9 @@ which (`tools/boardgen/r65_stock.py`, `R65_BLUEMOON`).
   sends the stock's tuning after the first HCI Reset. The record is EELITE 218, read by
   `platform_bt_bluemoon()`; it holds the phone's address and is never logged. The rate is the record's
   (460800 on every dump at hand), so Settings doesn't offer another.
-- The board's start holds the chip in reset and its wake-up line low (`hal_sgold_bluetooth_hold()`), as the
-  stocks do, whether Bluetooth is used or not.
+- The start of every phone holds the chip in reset (58=02 in the PMIC's start image,
+  [sgold-board-facts.md](sgold-board-facts.md) fact 42) and its wake-up line low
+  (`hal_sgold_bluetooth_hold()`), as the stocks do, whether Bluetooth is used or not.
 - From there on the service is the same as on the SGOLD2 phones.
 
 What each stock does, how FW89 was compared with it and the differences on purpose are in

@@ -130,9 +130,9 @@ bool hal_sgold_pmic_charger(uint8_t reg, uint8_t *value, bool read);
 /* The Bluetooth controller's reset on the phones that have one: register 0x58, 0x06 lets it run, 0x02
  * holds it (doc/hw/bluetooth-stock.md, "BlueMoon start"). 0, -ENODEV elsewhere or -EIO. */
 int hal_sgold_pmic_bluetooth(bool run);
-/* At the start of the phone, as the stocks: the BlueMoon in reset and its wake-up line low, whatever
- * ran before left there. The same results. */
-int hal_sgold_bluetooth_hold(void);
+/* At the start of the phone, as the stocks: the BlueMoon's wake-up line low, whatever ran before left
+ * there. The PMIC's start image has it in reset already. */
+void hal_sgold_bluetooth_hold(void);
 
 /* The SIM card's supply on the CX70, its stock's two whole values: SUPPLY_VOLTAGE_2 = 0E, then
  * SUPPLY_ENABLE_1 = 1F (on) or 0F (off). Refused when the registers don't hold the stock's other

@@ -601,11 +601,9 @@ int hal_sgold_pmic_bluetooth(bool run) {
 	return ok ? 0 : -EIO;
 }
 
-int hal_sgold_bluetooth_hold(void) {
-	int ret = hal_sgold_pmic_bluetooth(false);
-	if (ret != -ENODEV)
+void hal_sgold_bluetooth_hold(void) {
+	if (fw89_board()->bluetooth != FW89_BT_NONE)
 		GPIO_PIN(GPIO_PIN41) = GPIO_PS_MANUAL | GPIO_DIR_OUT; /* I2S3_WA, its wake-up line */
-	return ret;
 }
 
 /* The CX70 stock's SIM supply (doc/hw/sim.md "CX70"). */

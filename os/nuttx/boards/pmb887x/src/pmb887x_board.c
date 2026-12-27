@@ -289,8 +289,7 @@ void board_late_initialize(void) {
 	sgold_rtc_32k();
 #endif
 #ifdef CONFIG_PMB887X_SGOLD_DIAG
-	if (hal_sgold_bluetooth_hold() == -EIO)
-		syslog(LOG_ERR, "sgold: the Bluetooth controller's reset failed\n");
+	hal_sgold_bluetooth_hold();
 #endif
 	pmb887x_input_initialize();
 #ifdef CONFIG_FS_ROMFS
