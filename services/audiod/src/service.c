@@ -134,6 +134,8 @@ static void on_event(void *arg, uint16_t type, const struct audiod_msg *m, size_
 	struct service *s = arg;
 
 	bus_publish(s->bus, BUS_TOPIC_PLAYBACK, type, m, len);
+	if (type == AUDIOD_EVT_STATE && s->cfg.state)
+		s->cfg.state(m->u.state.track, m->u.state.state);
 }
 
 static void set_int(struct service *s, uint16_t key, int32_t v) {
@@ -644,6 +646,8 @@ static int handle(struct service *s, const struct bus_msg *req, size_t size,
 			err = player_set_volume(s->pl, (unsigned int)level);
 			if (!err)
 				set_int(s, KEY_VOLUME, level);
+			if (!err && s->cfg.volume)
+				s->cfg.volume((unsigned int)level);
 			if (!err && told)
 				on_event(s, AUDIOD_EVT_VOLUME, &(struct audiod_msg){.u.value = (uint32_t)level}, sizeof(m->u.value));
 			return err;
@@ -784,6 +788,12 @@ static void *service_main(void *arg) {
 		s->pause_on_unplug = settings_get_bool(s->set, KEY_PAUSE_ON_UNPLUG);
 	} else {
 		s->pause_on_unplug = true;
+	}
+	if (s->cfg.volume) {
+		struct audiod_status st;
+
+		player_status(s->pl, &st);
+		s->cfg.volume(st.volume);
 	}
 	s->acc_last = s->acc_now = AUDIOD_OUT_SPEAKER;
 	if (s->cfg.accessory) {

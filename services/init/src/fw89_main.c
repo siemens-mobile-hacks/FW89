@@ -138,6 +138,13 @@ static bool debug_call_active(void) {
 }
 #endif
 
+#ifdef FW89_BLUETOOTH
+static void speaker_state(uint32_t track, uint8_t state) {
+	bt_sender_output(track, state == AUDIOD_PLAYING ? BT_OUTPUT_PLAYING :
+	        state == AUDIOD_PAUSED ? BT_OUTPUT_PAUSED : BT_OUTPUT_STOPPED);
+}
+#endif
+
 static void start_audiod(void) {
 	struct audiod_config cfg;
 	int err = audiod_platform_config(&cfg);
@@ -152,6 +159,8 @@ static void start_audiod(void) {
 #endif
 #ifdef FW89_BLUETOOTH
 	cfg.sink_returns = audiod_headset_returns;
+	cfg.volume = bt_volume_level;
+	cfg.state = speaker_state;
 #endif
 	if (!err)
 		err = audiod_start(&cfg);
@@ -224,7 +233,8 @@ static int speaker_write(unsigned rate, const int16_t *pcm, size_t frames) {
 	audiod_feed_pcm_header(header, rate, 2);
 	audiod_feed_put(feed, header, sizeof(header), pcm, frames * 4);
 	struct audiod_msg m = {.u.feed = {.feed = (uintptr_t)feed, .play = 1}};
-	int rc = audiod_client_call(bus, AUDIOD_REQ_FEED, &m, sizeof(m.u.feed), NULL, 1000);
+	struct audiod_status st;
+	int rc = audiod_client_call(bus, AUDIOD_REQ_FEED, &m, sizeof(m.u.feed), &st, 1000);
 	if (rc) {
 		printf("bluetooth: speaker feed error %d\n", rc);
 		audiod_feed_abort(feed);
@@ -232,8 +242,16 @@ static int speaker_write(unsigned rate, const int16_t *pcm, size_t frames) {
 		feed = NULL;
 		return -EPIPE;
 	}
+	bt_sender_took(st.track);
 	printf("bluetooth: speaker SBC rate=%u\n", rate);
 	return 0;
+}
+
+static void sender_changed(void) {
+	struct bus *bus = media_bus();
+	uint32_t state = (uint32_t)bt_sender_state();
+	if (bus)
+		bus_publish(bus, BUS_TOPIC_PLAYBACK, AUDIOD_EVT_SENDER, &state, sizeof(state));
 }
 
 static int media_volume(unsigned level) {
@@ -286,6 +304,7 @@ static void start_rest(void) {
 	bt_media_handler(media_button);
 	bt_volume_handler(media_volume);
 	bt_speaker_handler(speaker_write);
+	bt_sender_handler(sender_changed);
 	bluetooth_restore();
 #endif
 }

@@ -2,6 +2,7 @@
 /* AVDTP acceptor and A2DP SBC sink. Only the controller worker touches the decoder. */
 #include "speaker.h"
 #include "link.h"
+#include "remote.h"
 #include <bluetooth/audio.h>
 #include <errno.h>
 #include <sbc.h>
@@ -21,6 +22,7 @@ enum {
 static const uint8_t caps[] = {1, 0, 7, 6, 0, 0, 0x3f, 0xff, 2, MAX_POOL};
 static struct {
 	unsigned state;
+	bool held;
 	uint8_t config[4];
 	sbc_t decoder;
 } sink;
@@ -49,17 +51,34 @@ void speaker_idle(void) {
 	if (speaker_streaming()) {
 		output(0, NULL, 0);
 		sbc_reset(&sink.decoder);
+		remote_stream(false);
 	}
 }
 
 static void suspend(void) {
 	speaker_idle();
 	sink.state = OPEN;
+	sink.held = false;
+}
+
+void speaker_hold(void) {
+	if (speaker_streaming()) {
+		suspend();
+		sink.held = true;
+	}
+}
+
+void speaker_resume(void) {
+	if (sink.held) {
+		sink.held = false;
+		sink.state = STREAMING;
+	}
 }
 
 void speaker_reset(void) {
 	speaker_idle();
 	sink.state = IDLE;
+	sink.held = false;
 	atomic_store(&rate, 0);
 }
 
@@ -113,6 +132,7 @@ int speaker_command(const uint8_t *p, size_t n, uint8_t out[20], bool media) {
 		}
 		if (p[1] == 7 && media && sink.state == OPEN && output) {
 			sbc_reset(&sink.decoder);
+			sink.held = false;
 			sink.state = STREAMING;
 			bt_link_update(BT_CONNECTED, NULL);
 			return 2;
@@ -191,9 +211,12 @@ void speaker_packet(const uint8_t *p, size_t n) {
 				pcm[2 * j + 1] = pcm[2 * j];
 		int rc = output(speaker_rate(), pcm, frames);
 		if (rc && rc != -EAGAIN) {
-			/* A call or another player has taken the output. Wait for a new Start. */
-			suspend();
+			/* A call or another player has taken the output. Wait for a new Start, or until
+			 * the sender's player goes on. */
+			remote_outdone();
+			speaker_hold();
 			return;
 		}
+		remote_stream(true);
 	}
 }

@@ -103,7 +103,7 @@ static int requested(struct bytes attrs, unsigned id) {
 	return found;
 }
 
-static size_t record(uint8_t *out, unsigned channel, struct bytes attrs) {
+static size_t record(uint8_t *out, unsigned channel, struct bytes attrs, bool speaker) {
 	uint8_t handle[] = {10,0,1,0,channel};
 	uint8_t standard[] = {0x35,3,0x19,0x11,6};
 	uint8_t protocol[] = {0x35,17,0x35,3,0x19,1,0,0x35,5,0x19,0,3,8,channel,0x35,3,0x19,0,8};
@@ -141,11 +141,13 @@ static size_t record(uint8_t *out, unsigned channel, struct bytes attrs) {
 	uint8_t controller[] = {0x35,6,0x19,0x11,0x0e,0x19,0x11,0x0f};
 	bool avrcp = channel == TARGET || channel == CONTROLLER;
 	if (avrcp) {
-		/* Target for the player's keys, controller for the headset's absolute volume. That needs
-		 * AVRCP 1.4, which goes with AVCTP 1.3. */
+		/* Target for the player's keys, controller for the headset's absolute volume; a speaker the
+		 * other way round. The volume needs AVRCP 1.4, which goes with AVCTP 1.3. Android looks for it
+		 * in both records, but takes no remote control without a controller's. */
 		standard[4] = 0x0c;
 		profile[9] = 4;
-		player[2] = channel == TARGET ? 1 : 2;
+		/* The feature bits are categories: 1 a player, 2 an amplifier. */
+		player[2] = (channel == TARGET) != speaker ? 1 : 2;
 		profile[6] = 0x0e;
 		audio[9] = audio[14] = 0x17;
 		audio[17] = 3;
@@ -204,8 +206,8 @@ int bt_sdp(const uint8_t *p, size_t n, uint8_t *out, size_t mtu, int mode) {
 	int error = 3, mask;
 	struct bytes in = {p + 5, n - 5}, seq, attrs = {0};
 	unsigned op = *p;
-	int enabled = mode == BT_RECEIVE ? 0 : mode == BT_SPEAKER ? BIT(SINK) :
-	              mode == BT_PAIR_ONLY || mode == BT_PROFILES ? 1 | BIT(SINK) :
+	bool pairing = mode == BT_PAIR_ONLY || mode == BT_PROFILES, speaker = pairing || mode == BT_SPEAKER;
+	int enabled = mode == BT_RECEIVE ? 0 : speaker ? pairing | BIT(SINK) | BIT(TARGET) | BIT(CONTROLLER) :
 	              mode >= BT_AUDIO ? BIT(5) | BIT(TARGET) | BIT(CONTROLLER) : mode == BT_GAMEPAD ? 8 : mode >= BT_LOCAL ? 4 : mode == BT_JOIN ? 2 : 1;
 	/* Whatever the peer was let in for, it can send a file (link.c). */
 	if (mode != BT_JOIN && mode != BT_HEADPHONES)
@@ -260,7 +262,7 @@ int bt_sdp(const uint8_t *p, size_t n, uint8_t *out, size_t mtu, int mode) {
 	size_t len = op == 6 ? 3 : 0;
 	for (unsigned ch = 1; ch <= RECORDS; ch++)
 		if (mask & (1 << (ch - 1)))
-			len += record(data + len, ch, attrs);
+			len += record(data + len, ch, attrs, speaker);
 	if (op == 6) {
 		data[0] = 0x36;
 		store(data + 1, len - 3);

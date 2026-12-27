@@ -72,16 +72,11 @@ struct stream {
 static pthread_mutex_t mu = PTHREAD_MUTEX_INITIALIZER;
 static struct stream *stream;
 static unsigned source_rate, source_bitrate;
-static int (*volume_send)(unsigned);
 
 static uint32_t now_ms(void) {
 	struct timespec t;
 	clock_gettime(CLOCK_MONOTONIC, &t);
 	return (uint32_t)t.tv_sec * 1000u + t.tv_nsec / 1000000u;
-}
-
-void bt_volume_handler(int (*send)(unsigned)) {
-	volume_send = send;
 }
 
 void bt_aac_source(unsigned rate, unsigned bitrate) {
@@ -200,12 +195,6 @@ unsigned bt_aac_limit(void) {
 	return limit;
 }
 
-enum {
-	CAPABILITIES = 0x10, ATTRIBUTES = 0x20, PLAY_STATUS = 0x30, REGISTER = 0x31,
-	STATUS_CHANGED = 1, TRACK_CHANGED = 2, PLAYING = 1, PAUSED = 2,
-	CONTROL = 0, INQUIRE = 1, NOTIFY = 3,
-	REJECTED = 10, STABLE = 12, CHANGED = 13, INTERIM = 15,
-};
 /* The sink's registration for the play status. It gets one CHANGED for each. */
 static struct {
 	bool armed;
@@ -221,9 +210,7 @@ static unsigned play_status(void) {
 
 static int metadata(uint8_t *out, unsigned label, unsigned type, unsigned pdu, const uint8_t *params,
         size_t n) {
-	memcpy(out, (uint8_t[]){label | 2, 0x11, 0x0e, type, 0x48, 0, 0, 0x19, 0x58, pdu, 0, 0, n}, 13);
-	memcpy(out + 13, params, n);
-	return 13 + n;
+	return avrcp_metadata(out, label | 2, type, pdu, params, n);
 }
 
 /* Each attribute that the sink asked for, without a value: one that gets another answer than it asked
@@ -316,7 +303,7 @@ int avrcp_poll(uint8_t *out) {
 		n = sizeof(cmd);
 		s->volume_state = VOL_WAIT;
 		s->volume_asked = now_ms();
-	} else if (s && s->playing && volume_send && s->notify == NOTIFY_NEW) {
+	} else if (s && s->playing && avrcp_has_levels() && s->notify == NOTIFY_NEW) {
 		/* AVRCP RegisterNotification, EVENT_VOLUME_CHANGED, interval 0.
 		 * The label remains reserved until CHANGED or rejection. */
 		s->notify_label = (++transaction & 15) << 4;
@@ -341,10 +328,6 @@ void avrcp_closed(void) {
 		stream->pending_bytes = 0;
 	}
 	pthread_mutex_unlock(&mu);
-}
-
-static unsigned player_level(unsigned volume) {
-	return (volume * 20 + 63) / 127;
 }
 
 /* A sink answers with the level it could set, rounded to its own steps. */
@@ -377,7 +360,7 @@ static void volume_reply(const uint8_t *p, size_t n) {
 			} else if (p[3] == 13 && s->notify == NOTIFY_ARMED) {
 				s->notify = NOTIFY_NEW;
 				changed = p[14];
-				if (s->playing && volume_send && !volume_send(player_level(p[14]))) {
+				if (s->playing && !avrcp_set_level(player_level(p[14]))) {
 					s->volume = p[14];
 					s->remote_until = now_ms() + 500;
 					s->remote_pending = true;
@@ -401,10 +384,6 @@ static void volume_reply(const uint8_t *p, size_t n) {
 	if (asked >= 0)
 		printf("bluetooth: headset volume set to %d, answer %02x %d\n", asked, n > 3 ? p[3] : 0,
 		       n == 14 ? p[13] : -1);
-}
-
-static unsigned absolute_level(unsigned level) {
-	return (level * 127 + 10) / 20;
 }
 
 /* A sink's limit is a peak measured over a second (A2DP 4.5.2.5): single larger frames are fine. */
@@ -1082,50 +1061,20 @@ void avdtp_format(unsigned *rate, bool *aac, unsigned *kbps) {
 	pthread_mutex_unlock(&mu);
 }
 
-static int (*media_send)(enum bt_media_key);
-
-void bt_media_handler(int (*send)(enum bt_media_key)) {
-	media_send = send;
+static bool player_key(unsigned key) {
+	switch (key) {
+	case BT_VOLUME_UP: case BT_VOLUME_DOWN: case BT_PLAY: case BT_STOP:
+	case BT_PAUSE: case BT_NEXT: case BT_PREVIOUS:
+		return true;
+	default:
+		return false;
+	}
 }
 
-/* AVCTP single command to the player. Echo the transaction label and
- * operation, including the release bit. Never send a release to the player. */
 int avrcp_command(const uint8_t *p, size_t n, uint8_t out[AVRCP_REPLY]) {
 	if (n >= 3 && (p[0] & 15) == 2) {
 		volume_reply(p, n);
 		return 0;
 	}
-	if (n < 3 || (p[0] & 15))
-		return 0;
-	memcpy(out, p, n < 11 ? n : 11);
-	out[0] |= 2;
-	if (p[1] != 0x11 || p[2] != 0x0e) {
-		out[0] |= 1;
-		return 3;
-	}
-	if (n < 6)
-		return 0;
-	if (n >= 13 && !memcmp(p + 4, (uint8_t[]){0x48, 0, 0, 0x19, 0x58}, 5)) {
-		int len = player_command(p, n, out);
-		if (len)
-			return len;
-	}
-	out[3] = 8; /* NOT IMPLEMENTED */
-	if (n == 11 && p[3] == 1 && p[4] == 0xff && (p[5] == 0x30 || p[5] == 0x31)) {
-		out[3] = 12; /* stable, one panel subunit */
-		memset(out + 6, 0xff, 5);
-		out[6] = 7;
-		out[7] = 0x48;
-	} else if (n == 8 && !p[3] && p[4] == 0x48 && p[5] == 0x7c && !p[7]) {
-		unsigned key = p[6] & 127;
-		switch (key) {
-		case BT_VOLUME_UP: case BT_VOLUME_DOWN: case BT_PLAY: case BT_STOP:
-		case BT_PAUSE: case BT_NEXT: case BT_PREVIOUS:
-			if (!(p[6] & 128))
-				printf("bluetooth: headset key %02x\n", key);
-			out[3] = (p[6] & 128) || (media_send && !media_send(key)) ? 9 : 10;
-			break;
-		}
-	}
-	return n < 11 ? n : 11;
+	return avrcp_target(p, n, out, player_command, player_key);
 }

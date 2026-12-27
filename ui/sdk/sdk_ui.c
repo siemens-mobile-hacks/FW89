@@ -932,6 +932,10 @@ uint8_t ui_song_state(void) {
 	return media_now.state != FW89_PLAY_STOPPED ? play_now.state : FW89_PLAY_STOPPED;
 }
 
+int ui_sender_state(void) {
+	return sdk_sender_state(&play_now, media_now.state);
+}
+
 const struct fw89_now *ui_media_now(void) {
 	return &media_now;
 }
@@ -952,6 +956,9 @@ static bool update_playing(void) {
 	uint8_t state = sdk_audio_player_state(&play_now, media_now.state);
 	bool queued = media_now.song != FW89_MEDIA_NONE || state != FW89_PLAY_STOPPED;
 	int8_t playing = state == FW89_PLAY_PLAYING ? 1 : queued ? 0 : -1;
+	int sender = ui_sender_state();
+	if (sender >= 0)
+		playing = (int8_t)sender;
 	if (playing == ui_status.playing)
 		return false;
 	ui_status.playing = playing;
@@ -995,6 +1002,12 @@ static bool playback_in(const struct bus_msg *m) {
 			/* As the phone's own volume keys, which a call, an alarm or a dialog takes. */
 			if (!ui_power.dark && !ui_status.locked && !ui_call_live() && ui_sysmodal_get() == UI_SYS_NONE)
 				ui_hud_show(sdk_audio_volume_from(a->u.value), FW89_VOLUME_MAX);
+			return true;
+		case AUDIOD_EVT_SENDER:
+			update_playing();
+			if (ui_test.trace)
+				printf("ui: sender %d, play icon %d\n", ui_sender_state(), ui_status.playing);
+			ui_status_changed();
 			return true;
 		case AUDIOD_EVT_CALL:
 			ui_call_audio(a->u.call.speaker, a->u.call.muted);
