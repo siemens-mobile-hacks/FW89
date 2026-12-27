@@ -459,9 +459,9 @@ Goldens `bt-receive-*` (`test/ui/bt-receive.walk`).
   (only the received one if the sender didn't tell the length), and how many files came before it. It
   comes to the front after 1 s, or after 3 s if the file was more than half there by then; a small file
   never shows it.
-- *Hide* (or END) leaves it and the files go on. The switcher has it with percent and name, and `#`
+- *Hide* (left softkey, or END) leaves it and the files go on. The switcher has it with percent and name, and `#`
   there doesn't close it. It doesn't come up again by itself in the batch.
-- *Cancel* refuses the file and what the sender has after it, without a notice.
+- *Cancel* (right softkey) refuses the file and what the sender has after it, without a notice.
 - It starts hidden, only in the switcher, while the keypad is locked, in a call, under a system prompt
   such as the PIN, over a dialog, sheet or text being typed, and over a program that has the whole
   screen (games, video, pictures, camera). A toast says *Receiving …* then, but not over a call, a

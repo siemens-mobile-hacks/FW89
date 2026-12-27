@@ -764,7 +764,7 @@ foreach(board el71 s75)
 	# UI and the SDK go through its own functions.
 	set(mname ui_app_memory_${board})
 	file(GLOB app_srcs "${FW89_ROOT}/apps/*/*.c")
-	list(FILTER app_srcs EXCLUDE REGEX "/apps/camera/")
+	list(FILTER app_srcs EXCLUDE REGEX "/apps/(btreceive|camera)/")
 	add_executable(${mname} runner.c app_memory.c ${app_srcs} ${FW89_UI_SOURCES} ${sdk_srcs}
 		"${lic}/fw89_licenses.c" ${ui_srcs_extra} "${gen}/ui_tokens.h")
 	add_dependencies(${mname} fw89_build_info_${board} ui_zones)

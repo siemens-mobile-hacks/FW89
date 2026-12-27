@@ -327,7 +327,7 @@ class Test:
         self.shown(APP, start)
         emu.phone_sleep(self.name, 2)
         self.shot('progress')
-        self.keys('soft_right')
+        self.keys('soft_left')
         assert self.phone.path == before, (self.phone.path, before)
         self.keys('app_switcher')
         emu.phone_sleep(self.name, 1)
@@ -355,7 +355,7 @@ class Test:
         self.pc.hold(len(self.args.picture) // 2)
         push = Task(lambda: self.pc.push('Unwanted.png', self.args.picture))
         self.shown(APP, start)
-        self.keys('soft_left')
+        self.keys('soft_right')
         emu.phone_sleep(self.name, 1)
         assert self.state() == 'home', self.state()
         # Gone at once, though the sender hasn't asked yet.

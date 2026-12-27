@@ -43,7 +43,7 @@ expect btreceive/btreceive
 inbox at 1604321
 wait 600
 shot progress
-key soft_right
+key soft_left
 expect music/probe
 key app_switcher
 expect switcher
@@ -67,7 +67,7 @@ expect music/probe
 inbox start 3000000 unwanted.jpg
 wait 1500
 expect btreceive/btreceive
-key soft_left
+key soft_right
 saw inbox cancel
 wait 600
 expect music/probe

@@ -78,17 +78,21 @@ static void build(fw89_screen *s) {
 	bytes = fw89_el_text(s, box, FW89_EL_CENTER, FW89_TEXT_CAPTION, FW89_C_TEXT2, buf);
 	files_text(buf, sizeof(buf));
 	files = fw89_el_text(s, box, FW89_EL_CENTER, FW89_TEXT_CAPTION, FW89_C_TEXT2, buf);
-	fw89_softkeys(s, fw89_tr("ui.cancel"), FW89_ICON_NONE, fw89_tr("ui.hide"));
+	fw89_softkeys(s, fw89_tr("ui.hide"), FW89_ICON_NONE, fw89_tr("ui.cancel"));
 	/* Started hidden, the app has nothing to update until it is looked at. */
 	if (!timer)
 		timer = fw89_timer_start(fw89_screen_app(s), UPDATE_MS, true, update, NULL);
 }
 
 static bool key(fw89_screen *s, const struct fw89_key *k) {
-	(void)s;
-	if (k->type != FW89_KEY_PRESS || k->role != FW89_ROLE_SOFT_LEFT)
+	if (k->type != FW89_KEY_PRESS)
 		return false;
-	fw89_receiving_cancel();
+	if (k->role == FW89_ROLE_SOFT_LEFT)
+		fw89_screen_pop(s);
+	else if (k->role == FW89_ROLE_SOFT_RIGHT)
+		fw89_receiving_cancel();
+	else
+		return false;
 	return true;
 }
 
