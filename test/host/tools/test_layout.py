@@ -324,8 +324,8 @@ class Module(unittest.TestCase):
                '.text c': (20200, 8), '.text end': (0x5000, 0), '.bss d': (0, 4), '.bss end': (64, 0)}
         new = layout.close_gaps(old, set(old) - {'.text gone'})
         self.assertEqual(new, {'.text a': (0, 100), '.text b': (20100 - 0x4000, 40),
-                               '.text c': (20200 - 0x4000, 8), '.text end': (0xf80, 0),
-                               '.bss d': (0, 4), '.bss end': (128, 0)})
+                               '.text c': (20200 - 0x4000, 8), '.text end': (0x1000, 0),
+                               '.bss d': (0, 4), '.bss end': (64, 0)})
         self.assertEqual(layout.close_gaps(new, new), new)
 
 

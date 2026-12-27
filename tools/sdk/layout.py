@@ -815,8 +815,9 @@ def close_gaps(old, kept):
             places[key] = (offset - shift, size)
             at = max(at, offset + size)
         if at:
-            used = at - shift
-            places[f'{area} end'] = (up(used + used // 50 + 64, 64), 0)
+            # The next area starts there, so this too stays at the same place of a way.
+            end = old[f'{area} end'][0]
+            places[f'{area} end'] = (end - shift - (end - at) // CACHE_WAY * CACHE_WAY, 0)
     return places
 
 

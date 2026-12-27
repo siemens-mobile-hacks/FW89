@@ -506,7 +506,7 @@ Records of the modules in an EL71 debug image's default packages, without the `s
 | Module | Record | Module | Record |
 |---|---|---|---|
 | agave | 2276 KiB | disk_usage, music, pictures, video | 28 KiB each |
-| ffmpeg | 1396 KiB | camera, j2me, recorder, world_time | 20 KiB each |
+| ffmpeg | 1428 KiB | camera, j2me, recorder, world_time | 20 KiB each |
 | javavm | 1012 KiB | calculator, calendar, gallery, viewer | 16 KiB each |
 | t9ru | 512 KiB | alarm, converter, countdown | 12 KiB each |
 | archives | 368 KiB | date_calc, icons, notes, stopwatch | 8 KiB each |
@@ -514,11 +514,11 @@ Records of the modules in an EL71 debug image's default packages, without the `s
 | videoengine | 264 KiB | aacdec | 152 KiB |
 | t9en | 224 KiB | aacenc | 92 KiB |
 | pdfviewer | 36 KiB | flacdec, mp3dec | 60 and 48 KiB |
-| ffmpeg-extra | 392 KiB | | |
+| ffmpeg-extra | 400 KiB | | |
 
-With Java's classes, the icon packs and the other `share/` records, all 42 take about 8,830 KiB on the S75 and
-S68 and leave 7,550 of 16,384 KiB; on the EL71 9,050 KiB, leaving 7,330. The S66 has the least
-room: its 35 take about 5,650 KiB of the 6,144 the PC tools may fill. Its build fails
+With Java's classes, the icon packs and the other `share/` records, all 42 take about 8,860 KiB on the S75 and
+S68 and leave 7,520 of 16,384 KiB; on the EL71 9,080 KiB, leaving 7,300. The S66 has the least
+room: its 35 take about 5,680 KiB of the 6,144 the PC tools may fill. Its build fails
 when they don't fit.
 
 ## Writing the area from the PC
