@@ -27,9 +27,13 @@ static bool pmic_result;
 static uint32_t reset_status;
 static jmp_buf ended;
 
+static const char *stuck; /* the step that never returns */
+
 static void step(const char *name) {
 	strncat(steps, name, sizeof(steps) - strlen(steps) - 1);
 	strncat(steps, " ", sizeof(steps) - strlen(steps) - 1);
+	if (stuck && !strcmp(name, stuck))
+		longjmp(ended, 1);
 }
 
 void hal_log(enum hal_log_level level, const char *format, ...) {
@@ -88,8 +92,13 @@ bool hal_sgold_power_off(void) {
 	return pmic_result;
 }
 
+bool hal_pmic_wdt_serve(void) {
+	step("serve");
+	return true;
+}
+
 void watchdog_shutdown(void) {
-	step("watchdog");
+	step("unserved");
 }
 
 uint32_t hal_reset_status(void) {
@@ -109,20 +118,28 @@ static const char *run(void (*end)(void)) {
 }
 
 int main(void) {
-	const char *const off = "charge flash dark display alarm mark pmic watchdog ";
+	const char *const off = "charge flash alarm mark serve unserved dark display pmic ";
 	uint32_t status;
 
 	sim_result = 1;
-	CHECK_STR(run(power_restart), "charge flash sim dark display drain mark reset ");
+	CHECK_STR(run(power_restart), "charge flash sim serve unserved dark display drain mark reset ");
 	sim_result = 0;
-	CHECK_STR(run(power_restart), "charge flash sim dark display drain mark reset ");
+	CHECK_STR(run(power_restart), "charge flash sim serve unserved dark display drain mark reset ");
 
 	pmic_result = true;
 	CHECK_STR(run(power_off), off);
 	pmic_result = false;
 	CHECK_STR(run(power_off), off);
 	sim_result = -ETIMEDOUT;
-	CHECK_STR(run(power_restart), "charge flash sim charge flash dark display alarm mark pmic watchdog ");
+	CHECK_STR(run(power_restart), "charge flash sim charge flash alarm mark serve unserved dark display pmic ");
+
+	/* Whatever hangs in the last steps, the PMIC's watchdog already runs out. */
+	sim_result = 0;
+	stuck = "dark";
+	CHECK_STR(run(power_off), "charge flash alarm mark serve unserved dark ");
+	CHECK_STR(run(power_restart), "charge flash sim serve unserved dark ");
+	stuck = "pmic";
+	CHECK_STR(run(power_off), off);
 
 	reset_status = 0x10000003;
 	CHECK(power_was_reset(&status));
