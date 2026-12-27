@@ -639,7 +639,7 @@ owner. A volume step's wait suspends the request instead of blocking the player.
 ## MIDI
 
 MIDI files (`.mid`, `.midi`, `.kar`, up to 256 KiB) and MIDI data (`AUDIOD_REQ_MIDI`, Java's
-sounds) play the way the stock firmware plays them: the DSP's mask ROM synthesises, from the
+sounds) play locally the way the stock firmware plays them: the DSP's mask ROM synthesises, from the
 stock instrument bank, records the ARM sends every 20 ms
 ([hw/dsp-midi.md](hw/dsp-midi.md) has the protocol). There is no PCM, resampler or EQ on this
 path.
@@ -680,8 +680,17 @@ path.
   output, and `test/emu/midi_test.py` in the emulator (a MIDI file in the player and
   `test/java/midi.jar`, captures checked).
 
-There is no ARM synth: a player output without the `midi_*` ops has no MIDI (opening MIDI data fails
-with `-ENOTSUP`, a MIDI file finds no decoder).
+### Bluetooth MIDI
+
+The DSP synth plays directly to the local route. With a Bluetooth sink, the output thread instead
+renders the same player's voices on the ARM in 5 ms slots. It sends stereo PCM at the negotiated
+44.1 or 48 kHz through the usual Bluetooth volume control and SBC or AAC encoder. The oscillators
+and percussion approximate the instruments, so their timbres differ from the DSP's. The bank
+still supplies zone selection and drum pans. Local-only ringing keeps the DSP route.
+
+Connecting headphones during playback switches at a frame boundary. Losing the stream pauses the
+track or waits for a requested reconnect, as for PCM. `bluetooth-midi` checks the pitch of a
+MIDI note decoded from the headset's packets and exercises its playback controls.
 
 ### SGOLD (S65/S66)
 

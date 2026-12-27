@@ -1247,6 +1247,59 @@ static void test_player_events(void) {
 	fakeout_free(&fo);
 }
 
+static int midi_wireless_start(void *ctx, unsigned rate) {
+	return wireless_start(ctx, rate, 0, 0);
+}
+
+static int midi_connect(void *ctx, unsigned output, unsigned step, const uint16_t *frame) {
+	int err = fakeout_ops.midi_start(ctx, output, step, frame);
+	wireless = 44100;
+	return err;
+}
+
+static void test_midi_wireless(void) {
+	struct player_out_ops ops = fakeout_ops;
+	ops.preferred_rate = wireless_rate;
+	ops.wireless_start = midi_wireless_start;
+	enum { SBC_44100, SBC_48000, LOST, CONNECT };
+	for (unsigned i = SBC_44100; i <= CONNECT; i++) {
+		struct fakeout fo;
+		struct events ev;
+		struct audiod_status st;
+
+		wireless = i == CONNECT ? 0 : i == SBC_44100 ? 44100 : 48000;
+		if (i == CONNECT)
+			ops.midi_start = midi_connect;
+		fakeout_init(&fo, 768, false);
+		if (i == LOST)
+			fo.fail_write = -ENOTCONN;
+		player_ops = &ops;
+		struct player *p = make_player(&fo, &ev, true, 0);
+		player_ops = &fakeout_ops;
+		CHECK_INT(player_open(p, 0, wpath("two.mid"), 0, true), 0);
+		CHECK_INT(player_wait_idle(p, 20000), 0);
+		player_status(p, &st);
+		CHECK(fo.starts == 1 && fo.stops == 1 && fo.rate == wireless);
+		CHECK(!fo.running && !fo.midi_running);
+		CHECK(fo.midi_starts == (i == CONNECT) && fo.midi_stops == fo.midi_starts);
+		if (i == LOST) {
+			CHECK(st.state == AUDIOD_PAUSED && fo.n == 0);
+		} else {
+			CHECK(st.state == AUDIOD_STOPPED && st.position_ms == 500);
+			size_t total = fo.n + fo.midi_frames * 2 * (wireless / 50);
+			CHECK(total >= wireless && total <= wireless + wireless / 25);
+			if (fo.n >= wireless / 5) {
+				CHECK(rms(fo.buf, wireless / 10, 2) > 50);
+				CHECK(rms(fo.buf + 1, wireless / 10, 2) > 50);
+			}
+		}
+		player_destroy(p);
+		fakeout_free(&fo);
+		pthread_mutex_destroy(&ev.mu);
+	}
+	wireless = 0;
+}
+
 static void test_player_midi(void) {
 	struct fakeout fo;
 	struct events ev;
@@ -3506,6 +3559,7 @@ int main(int argc, char **argv) {
 	test_player_seek_back();
 	test_player_events();
 	test_player_midi();
+	test_midi_wireless();
 	test_player_midi_bank();
 	test_player_no_synth();
 	test_headset_dry();
