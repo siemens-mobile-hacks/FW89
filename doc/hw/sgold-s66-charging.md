@@ -13,8 +13,9 @@ emulator with its charger (below). No code is transcribed and no table is commit
 
 The S66's battery process is the EL71's: the same states, the same 5 s check, the same
 measurements, temperature window, time limit and overvoltage guard, the same battery row values.
-Three things differ: the regulator (its start and its pulsed and on/off paths), the pulse length
-(a row value), and how a pause ends (it ends the charge). The regulator has two forms, which differ
+Four things differ: the regulator (its start and its pulsed and on/off paths), the pulse length
+(a row value), how a pause ends (it ends the charge), and on six phones the time limit (4 hours, fact 11). The
+regulator has two forms, which differ
 in when the duty may pass 95 and in the low phase between two pulses (facts 14, 15): the S66's with
 100 ms pulses, in S66v34 and the C6V, and the S65's with 102 ms, in the newest firmware read of
 every other SGOLD phone. The form goes with the firmware's age, not with the phone: SL65 v12,
@@ -34,12 +35,12 @@ the regulator's form (`R65_CHARGE` in `tools/boardgen/r65_stock.py`, checked wit
 | 3 | **CHARGE_CONTROL (0x10) is one plain write of the shadow** (PASIC_SetChargeCurrent A1007998, S65 A1258E60): the shadow with bit 5 from the first argument and bit 2 from the second, then code 1–3: bits 0–1 cleared, 0x80 + code − 1 set; code 4: 0x83 set; code 5: bit 7 cleared; charger state 1 clears bit 4, state 2 sets it and needs bit 7. Equal to the shadow: no write. Then resource 0x3D (PM_CHARGE_UC, helper A100A2DC) high; code 0: resource 0x3D low, no write. PASIC_SetChargeEnabled (A10078FC) writes the shadow with bit 3. | s66, s65 | disassembly A1007998–A1007B14 | from stock code |
 | 4 | **The bytes with a charger:** at start the stock writes 0x20, 0x28, 0x20 (accessory detection, bit 3; no read first). Plugged in, code 5 is written once as **0x00** (62.91 s); no other CHARGE_CONTROL write for the whole charge, the pause, full and the fault, none at unplug. | s66 (s65: 0x00 at 47.38 s) | trace | verified (emulated) |
 | 5 | **PM_CHARGE_UC is GPIO 44** (T_OUT1; the S66 bsp file doesn't name it, the SK65's does): read 0xC100, written 0x0500 (output low) at 0.1534 s by A100A058; high from A1007AB8, low from A1007A28. The port manager's start-up table (records of 8 bytes: resource, pin, configuration, set up at once) gives resource 0x3D pin 44 and configuration 0x0500 in the S65 (A1312800), SP65, SL65 (A12E8C40), SK65, CX65, CX70, M65, C65 and C6V; in the C72, C75, ME75, CF75, CX75 and M75 it is resource 0x40 that has pin 44 and 0x0500. | s66; all SGOLD | trace; the stocks' tables | verified (emulated); from stock data |
-| 6 | **The charger subsystem** starts in FUN_a11c1c64 only for modes 3 and 0x12 (called from the mode manager FUN_a11290e0, 1 enter, 2 leave; FUN_a11c1d0c stops it). The battery process's handler A11C1F94: supply events 0x1A (class 1), 0x1B (class 3), 0x1C (class 2), 0x1D (gone, state 6); message 3, the check, restarts its timer with 0x43B = 1083 ticks (5 s) while charging and measures (A0C5B318, fact 7), checks the temperature (A10BCB28; reset A0C5B43C), runs the guard (fact 10), in state 5 the regulator's step (A0AA6AB4), then the state's step (A11C1D78). | s66 | Ghidra | from stock code |
+| 6 | **The charger subsystem** starts in FUN_a11c1c64 only for modes 3 and 0x12 (called from the mode manager FUN_a11290e0, 1 enter, 2 leave; FUN_a11c1d0c stops it). The battery process's handler A11C1F94: supply events 0x1A (class 1), 0x1B (class 3), 0x1C (class 2), 0x1D (gone, state 6); message 3, the check, restarts its timer with 0x43B = 1083 ticks (5 s) while charging and measures (A0C5B318, fact 7), checks the temperature (A10BCB28; reset A0C5B43C), runs the guard (fact 10), in state 5 the regulator's step (A0AA6AB4), then the state's step (A11C1D78). On the C72, C75, ME75, CF75, CX75 and M75 every supply message is 2 higher (0x1C class 1, 0x1D class 3, 0x1E class 2, 0x1F gone; C72 A1147164), through the same table. | s66; those six | Ghidra; disassembly | from stock code |
 | 7 | **The measurements** (A0C5B318) are the EL71's (fact 32): H = GetAkku(0, 2) + correction, L = GetAkku(0, 6) + correction (GetAkku A12E4810, its map A122E3CB), the correction 2·(2930 − T3)/10 below 2930 and 5·(T3 − 3130)/10 above 3130; system OK when Q ≥ 80 and T3 ≤ 3330. The AMC rate A0C5B29C(1) asks 500 ms, (0) 30000 ms. Tb (A11E788C, SL65 A1293C4C) = channel 4's converted value − 30; channel 4 converts the same input as channel 3 (`amc_setup`, SL65 A1294048, picks entry 3 of fact 9's table, 0x4018, for it). | s66 | Ghidra, disassembly A11E788C | from stock code |
 | 8 | **The board temperature:** EELITE block 67 version 0 (20 bytes, the battery's words at +0..+6, [sgold-s66-power.md](sgold-s66-power.md)) holds gain and offset at +8/+10 for the battery temperature (converter A16021B0, table A0B8C41C), +12/+14 for channels 3 and 4 (A1602160, A1602200, NTC table **A0B8C340**; S65 A13130D4) and +16/+18 for channel 2 (A0985A80, no table). The value is (s16)(gain · code / 1000) − offset, searched in the table by A1602044, the EL71's search (battery.md fact 33). The table has equal neighbours (a plateau), so the EL71's strictly-falling shape test doesn't apply; its SHA-256 is d253d6c8…3939 in every SGOLD stock. | s66, s65 | Ghidra | from stock code |
 | 9 | **The ADC conversions** (A105B010–A105B038): BUFSIZE 7, ENTRIG, ADCON and one input each; channel table A15A7258: 0x2 (M_1, battery), 0x4018 ×3 (channel 3), 0x4008, and the same with INV (0x42, 0x4058 ×3, 0x4048). In the trace at the emulator's 25 °C: channel 3 0x95D, inverted 0x6A3, and the stock's T3 = 2978, Tb = 2948. | s66 | disassembly; trace 0.63 s, 58 s | verified (emulated) |
 | 10 | **The overvoltage guard** (A11C222C–A11C2260): in state 1 only, L > row+0x0C (4250) counts, anything else clears; the 11th → state 7 (fault). | s66 | Ghidra; trace (count 0x0B, then state 7) | verified (emulated) |
-| 11 | **The state step** (A11C1D78): state 1 (full): H < 4000 → state 2 (ask again). State 3 (start): H > 4150 → full; OK and Tb + 50 ≥ 3180 → wait; OK → start, elapsed 0, deadline 2160 (3 h); not OK → state 9. State 5 (charging): elapsed ≥ deadline → stop (full if H > 4150, else fault); not OK → stop, state 9; the regulator complete (A0AA6C78) → full. **State 9 → 6 → 1**: a pause ends the charge, which starts again only through state 1's restart (H < 4000) — the EL71 resumes in state 10 instead. | s66 | Ghidra; trace (50 °C: state 9; 25 °C: 9 → 6 → 1 → 2 → 5 within 15 s, H below 4000) | from stock code; verified (emulated) |
+| 11 | **The state step** (A11C1D78): state 1 (full): H < 4000 → state 2 (ask again). State 3 (start): H > 4150 → full; OK and Tb + 50 ≥ 3180 → wait; OK → start, elapsed 0, deadline 2160 (3 h); not OK → state 9. State 5 (charging): elapsed ≥ deadline → stop (full if H > 4150, else fault); not OK → stop, state 9; the regulator complete (A0AA6C78) → full. **State 9 → 6 → 1**: a pause ends the charge, which starts again only through state 1's restart (H < 4000) — the EL71 resumes in state 10 instead. **The deadline** is an immediate in this routine: 2160 checks in every firmware read of the S66 to SK65 and in older ones of the CF75, CX75 and M75; **2880 (4 h)** in the newest of the C72 (A1146F30), C75 (A07C9864), ME75 (A07C9558), CF75 (A07D0D90), CX75 (A081A8D0) and M75 (A0819D5C). | s66 | Ghidra; trace (50 °C: state 9; 25 °C: 9 → 6 → 1 → 2 → 5 within 15 s, H below 4000) | from stock code; verified (emulated) |
 | 12 | **The battery rows** (two identical rows of 0x60 bytes; the trace's charge used A0CB8D6C, the second; S65 A1225B6C) carry the EL71's values in a row 4 bytes shorter at the front: +0x08 4000 (restart), +0x0C 4250 (guard), +0x14 4050, +0x18 4150 (full), +0x1C 3950 (on), +0x20 and +0x24 4200 (L limit), +0x28 4280 (H limit), +0x2C 2730 and +0x30 3180 (the window), +0x38 1000 (ceiling), +0x48 100 (duty base), +0x4C 5 (duty step), +0x50 20 (start duty), +0x54 20 (full duty), +0x5C 0. **+0x3C, the pulse, is 100 ms in the S66 form's stocks and 102 ms in the S65 form's.** The supply record of class 1 (A0A63C14): 1, 6500, 450, 450, pulse allowed, not stepped. | all SGOLD | `tools/re/stock_charging.py` over every dump | from stock data |
 | 13 | **The regulator's start** (A0AA6BAC): duty = 20 (row+0x50); the ceiling 0xFFFF (code 5) unless stepped, then min(1000, 450, 1000). If H < 4200 (row+0x24): request = ceiling and duty = 50, else request 0. Then one step at once. (With H ≤ 4150 required to start, H is always below 4200: duty 50.) The EL71 starts the request at L < 3600 and the duty at 20. | s66 | Ghidra A0AA6BAC; trace (first period duty 55) | from stock code; verified (emulated) |
 | 14 | **The step** (A0AA6AB4, SL65 A125D060): temperature flag 0 → stop. Stepped (A0AA6DC8, SL65 A125D3D0) only when the profile's 7th word, the supply record's 6th or the row's +0x5C isn't 0; all three are 0 for a wall charger, so **the stock never takes the stepped path with one, however cold or warm the board is** (the correction of fact 7 only moves L and H). Else the pulsed path (A0AA69BC, SL65 A125CF6C) when the pulse is allowed and layer 1 isn't in state 0x10 (a call), and on/off (A0AA6D14, SL65 A125D31C) in one. **Pulsed:** L > 4200 or H > 4280 → duty − 5 (not below 0); else + 5 if L < 4000, + 1 otherwise, up to 100. **The 95 cap:** S66 form: L < 3950 lifts it, L > 4200 sets it again, in between it stays (A0AA6A6C–A0AA6A84). S65 form: H < 4200 lifts it, H ≥ 4200 sets it (SL65 A125D020–A125D030); L > 4200 caps the check's duty on both. **On/off:** request = ceiling when L < 3950 − (2980 − T3 below 2980), 0 when L > 4200; in between nothing is called and the line stays as the pulses left it. | s66, sl65; the forms: all SGOLD | Ghidra; trace (duty 55, 60 … 100 at 5 s; at L 4176 +1 a check; at L 4321 −5 a check); the code executed (`charge_compare.py`, 2850 and 3170 dK) | from stock code; verified (emulated, executed) |
@@ -86,11 +87,12 @@ What FW89's charging rests on for each phone. "Decisions": `tools/re/charge_comp
 phone's own battery handler, state machine, regulator and pulse timer from its fullflash next to
 FW89's `charge.c` and `charge_pulse.h`, with the same readings: start, ramp, taper, full, restart, a
 cold and a warm board, too cold, too hot, plugged in hot, warm or full, a call, lost sampling, the
-board above 60 °C, three hours, unplugging, and random walks; the state, the duty and the level of
+board above 60 °C, the time limit (a long call before it too), unplugging, and random walks; the state, the duty and the level of
 PM_CHARGE_UC in every tick must be the same. "Hardware": PASIC_SetChargeCurrent,
 PASIC_SetChargeEnabled, the accessory driver's charger messages and the PM_INT set-up compared by
-instruction, with branch and literal addresses masked, with the phone named; the pin from the
-port manager's table (fact 5).
+instruction, with branch and literal addresses masked, with the phone named (the accessory driver
+only up to the SK65; the last six by their traces below); the pin from the port manager's table
+(fact 5).
 
 | Phone | Stock | Battery handler | Form, pulse | Decisions | Hardware | FW89 in the emulator |
 |---|---|---|---|---|---|---|
@@ -104,14 +106,19 @@ port manager's table (fact 5).
 | CX65 | v50 | A12251E4 | S65, 102 ms | same | as the S65; PM_INT as the CX70 | passes |
 | M65 | v58 | A1225A54 | S65, 102 ms | same | as the S65; PM_INT as the CX70 | passes |
 | C65 | v56 | A113E43C | S65, 102 ms | same | as the S65; PM_INT as the CX70 | passes |
-| C72, C75, ME75, CF75, CX75, M75 | v22, v24, v22, v23, v25, v25 | found | S65, 102 ms | not compared: their supply arrives in other messages | resource 0x40, pin 44 | off |
+| C72 | v22 | A1147058 | S65, 102 ms, 4 h | same | as the SL65, the pin through resource 0x40; PM_INT: line 53, edge 0x400, the same SRC writes | passes |
+| C75 | v24 | A07C998C | S65, 102 ms, 4 h | same | as the C72 | passes |
+| ME75 | v22 | A07C9680 | S65, 102 ms, 4 h | same | as the C72 | passes |
+| CF75 | v23 | A07D0EB8 | S65, 102 ms, 4 h | same | as the C72 | passes |
+| CX75 | v25 | A081A9F8 | S65, 102 ms, 4 h | same | as the C72; PMIC ID 94, not FC | passes |
+| M75 | v25 | A0819E84 | S65, 102 ms, 4 h | same | as the CX75 | passes, on the alternate dump |
 
 "Passes": `sgold_charge.py` and `sgold_battery.py`; the SP65 and C6V run on the emulator driver's own
 boards for them (the S65's and C65's hardware with their hardware ID, `tools/emu/emu.py` DERIVED).
-The M65, SK65, SP65 and C6V end an empty battery's switch-off by the PMIC's watchdog, as before.
+The M65, SK65, SP65, C6V and ME75 end an empty battery's switch-off by the PMIC's watchdog, as before.
 
-**Other firmware of the same phones** (62 dumps, none committed): with the form each fullflash has,
-all give the same decisions and never less current than FW89 above its limits. FW89 always uses the
+**Other firmware of the same phones** (62 dumps of the first ten, 9 more versions of the last six,
+none committed): with the form and time limit each fullflash has, all give the same decisions and never less current than FW89 above its limits. FW89 always uses the
 form of the table above.
 
 | Phone | Handler at | Form |
@@ -127,12 +134,37 @@ form of the table above.
 | SK65 v34 | A0921C10 | S65 |
 | S66, one more | A0A857DC | S66 |
 | S66 (a Movistar one) | A100AAB0 | S65 |
+| C72 v16, C75, CF75, CX75 v13 | A1144948, A07C9808, A07D0DF8, A0818FEC | S65, 4 h |
+| CF75, CX75, M75 (the alternate dump) | A07CC694, A07CDA8C; A08164AC, A0818234; A0817160 | S65, 3 h |
+
+**The gate of the six** (fact 5's resource 0x40). PASIC_SetChargeCurrent (C72 A115D30C, C75 A07DFAD8,
+ME75 A07DF934, CF75 A07E7188, CX75 A0A8F0F8, M75 A0A8A8C0) is the SL65's but for the resource number,
+twice; so are the level call behind it, which sets bit 9 (DATA) of the resource's pin for 1 and
+clears it for 0, and PASIC_SetChargeEnabled 0x9C bytes before. Active high, then, and so in the
+stocks' own traces: the emulator's wall charger in at 40 s, 50 °C on the board at 65 s, 25 °C at
+77 s, out at 102 s:
+
+| Stock | GPIO 44 at start | CHARGE_CONTROL at start | Charger in: status, GPIO 44 | Pulses at duty 55 | Too hot | Out |
+|---|---|---|---|---|---|---|
+| C72v22 | C100, then low | 00, 00, 08, 00 | 01 = 01; high at 0.49 s | 22 ticks high, 19 low | low 15 s | low |
+| C75v24 | the same | 00, 00, 08, 00 | 01 = 01; 0.49 s | 22, 19 | low 15 s | low |
+| ME75v22 | the same | 00, 00, 08, 00 | 01 = 01; 0.49 s | 22, 19 | low 15 s | low |
+| CF75v23 | the same | 00, 00, 08, 00 | 01 = 01; 0.49 s | 22, 19 | low 21 s | low |
+| CX75v25 | the same | 20, 20, 28, 20 | 01 = 01; 10 = 00, 0.49 s | 22, 19 | low 21 s | low |
+| M75, the alternate dump | the same | 20, 20, 28, 20 | 01 = 01; 10 = 00, 0.49 s | 22, 19 | low 15 s | low |
+
+The first four keep bit 5 of CHARGE_CONTROL clear from the start, so they write nothing at the plug;
+FW89 writes 00 there once. M75v25 itself doesn't start in the emulator; its code is compared, its
+trace is the alternate dump's.
 
 Unknown: whether a phone delivered with the older form has other hardware behind it. Nothing in the
 stocks says so: `stock_charging.py` finds the same rows apart from the pulse length, the same supply
 record, profile, NTC table and single CHARGE_CONTROL write in both. PASIC_SetChargeEnabled and the
 PM_INT set-up were compared only in the versions of the first table. The pin's record wasn't found
 in the S65 v12, in another S65 and in one S66 dump.
+
+Not compared on the six: USB and car-kit supplies, which FW89 refuses, and the pin table in their
+older firmware.
 
 None of these phones has been seen charging from a wall charger; a CX70 took 400 mA from a data
 cable in a test build ([sgold-port.md](../sgold-port.md)). To test on a phone: the first charge's log shows it:

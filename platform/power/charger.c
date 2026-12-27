@@ -246,6 +246,10 @@ bool power_charge_s65(void) {
 	return fw89_board()->charge_s65_regulator;
 }
 
+unsigned int power_charge_limit(void) {
+	return fw89_board()->charge_limit;
+}
+
 void power_charger_fake(int s) {
 	output_lock();
 	fake = s;

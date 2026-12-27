@@ -36,7 +36,7 @@ class ChargeCompareTest(unittest.TestCase):
                     with self.subTest(path=path.name, run=run):
                         self.assertEqual(cc.compare(data, fw, form, cc.SCENARIOS[run], False), [])
                 self.assertEqual(cc.never_more(data, fw, form), [])
-                other = ('s66', 100) if name == 's65' else ('s65', 102)
+                other = ('s66', 100, 2160) if name == 's65' else ('s65', 102, 2160)
                 self.assertTrue(cc.compare(data, fw, other, cc.SCENARIOS[RUNS[0]], False),
                                 'the other form passed as this one')
 

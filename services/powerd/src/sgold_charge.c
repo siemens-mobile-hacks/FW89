@@ -204,7 +204,7 @@ static void sampler_want(bool want) {
 
 int sgold_charge_init(void) {
 	charge_init_form(&S.chg, power_charge_s65() ? CHARGE_FORM_S65 : CHARGE_FORM_S66,
-	        power_charge_pulse_ms());
+	        power_charge_pulse_ms(), power_charge_limit());
 	S.supported = power_charge_supported() && power_charge_pulse_ms() != 0;
 	S.charger = power_charger();
 	charger_settle_init(&S.settle, S.charger);

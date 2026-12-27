@@ -282,6 +282,7 @@ def r65_board(name):
     # (doc/hw/sgold-s66-charging.md).
     b.charge_pulse_ms = R65_CHARGE[name]['row'][15] if name in R65_CHARGE_ENABLED else 0
     b.charge_s65 = R65_CHARGE[name]['regulator'] == 's65'
+    b.charge_limit = R65_CHARGE[name]['limit']
     if b.charge_pulse_ms:
         b.gpios['PM_CHARGE_UC'] = pins['T_OUT1']
     if sk65:

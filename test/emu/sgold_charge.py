@@ -33,7 +33,7 @@ from tools.sgold.full import package  # noqa: E402
 sys.path.insert(0, str(ROOT / 'tools/emu'))
 sys.path.insert(0, str(ROOT / 'tools/boardgen'))
 import emu  # noqa: E402
-from r65_stock import R65_CHARGE  # noqa: E402
+from r65_stock import R65_CHARGE, R65_CHARGE_ENABLED  # noqa: E402
 
 PMIC = re.compile(r'\[\s*([\d.]+)\] \[PMIC\] (WRITE|READ)\[1\] ([0-9A-F]{2}): ([0-9A-F]{2})')
 UC = re.compile(r'^\[\s*([0-9.]+)\]\s+\[GPIO\]\s+WRITE\[\d\]\s+\S+\s+\S+\s+\(GPIO_PIN44_\w*\):'
@@ -41,6 +41,7 @@ UC = re.compile(r'^\[\s*([0-9.]+)\]\s+\[GPIO\]\s+WRITE\[\d\]\s+\S+\s+\S+\s+\(GPI
 CHARGE = r'powerd: charge state=([a-z]+) reason=([a-z-]+) mv=(-?\d+) ma=(\d+) temp=(\S+) ' \
          r'path=([a-z-]+) code=(\d) duty=(-?\d+)'
 TICK_S = 60 / 13 / 1000
+PHONES = R65_CHARGE_ENABLED
 CHARGER = '/machine/peripheral/PMIC'
 BATTERY = '/machine/peripheral/BATTERY'
 TEMP = '/machine/peripheral/VCXO_TEMP'
@@ -189,7 +190,7 @@ def exercise(name, flash, phone):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--board', choices=['s66'], required=True)
-    parser.add_argument('--phone', choices=['s66', 's65', 'sp65', 'sl65', 'sk65', 'cx65', 'cx70', 'm65', 'c65', 'c6v'], default='s66')
+    parser.add_argument('--phone', choices=PHONES, default='s66')
     parser.add_argument('--name', required=True)
     parser.add_argument('--no-build', action='store_true')
     args = parser.parse_args()

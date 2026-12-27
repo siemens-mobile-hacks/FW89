@@ -190,6 +190,28 @@ def regulator(data):
     return form, {'pulsed': f'{BASE + pulsed:08X}', 'onoff': f'{BASE + onoff[0]:08X}'}
 
 
+# The battery process's message handler: push {r4-r8,sl,fp,lr}; sub sp,#0x18; mov r7,r0, and
+# within its first words cmp r0,#4; addls pc,pc,r0,lsl #2.
+HANDLER = struct.pack('<3I', 0xE92D4DF0, 0xE24DD018, 0xE1A07000)
+SWITCH = struct.pack('<2I', 0xE3500004, 0x908FF100)
+
+
+def battery_handlers(data):
+    return [at for at in find_all(data, HANDLER) if SWITCH in data[at + 0x10:at + 0x40]]
+
+
+def limit(data):
+    """The checks a charge may take: the state step's mov r0,#limit in front of the handler."""
+    hits = battery_handlers(data)
+    if len(hits) != 1:
+        return None
+    w = words(data, hits[0] - 0x128, 1)[0]
+    if w >> 12 != 0xE3A00:
+        return None
+    imm, right = w & 0xFF, 2 * (w >> 8 & 0xF)
+    return (imm >> right | imm << (32 - right)) & 0xFFFFFFFF
+
+
 def set_current(data):
     write = u32(0xE3A03021) + u32(0xE58D3000) + u32(0xE3A03001) + u32(0xE3A01010)
     for at in find_all(data, u32(0xE3811083)):
@@ -209,7 +231,7 @@ def scan(path):
             'supply': supply(data), 'profile': profile(data), 'adc': adc(data), 'ntc': tables,
             'el71_ntc': any(t['sha256'] == EL71_NTC for t in tables),
             'regulator': variant, 'regulator_at': where, 'set_current': form,
-            'set_current_at': at}
+            'set_current_at': at, 'limit': limit(data)}
 
 
 def summary(result):
@@ -223,7 +245,8 @@ def summary(result):
             'class1': sup, 'profile': bool(result['profile']),
             'adc_ch3': int(adc_, 16) if adc_ else None,
             'ntc': sorted({t['sha256'] for t in result['ntc']}),
-            'regulator': result['regulator'], 'set_current': result['set_current']}
+            'regulator': result['regulator'], 'set_current': result['set_current'],
+            'limit': result['limit']}
 
 
 def board_charge(board):

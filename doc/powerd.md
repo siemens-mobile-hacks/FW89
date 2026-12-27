@@ -529,8 +529,7 @@ SGOLD) and `power_charge_supported()`; elsewhere the supply shows as paused, "un
 | EL71, S68 | enabled | **tests on hold** ([overvoltage](hw/charging-overvoltage.md)) |
 | E71 | enabled (its stock is the EL71's code and tables) | charged; the PMIC once switched it off on overvoltage with the radio on |
 | S75 | enabled | not recorded |
-| S66, S65, SP65, SL65, SK65, CX65, CX70, M65, C65, C6V | enabled (D120); FW89 decides as each one's own code ([hw/sgold-s66-charging.md](hw/sgold-s66-charging.md#the-phones)) | not recorded with a wall charger |
-| C72, C75, CF75, CX75, M75, ME75 | "unsupported": how their stocks take the supply isn't read yet | – |
+| the 16 SGOLD phones | enabled (D120); FW89 decides as each one's own code ([hw/sgold-s66-charging.md](hw/sgold-s66-charging.md#the-phones)) | not recorded with a wall charger |
 
 RAM-boot images never charge. Only a wall charger (class 1, IRQ_STATUS_1 bit 0) charges: USB needs
 the USB stack's negotiation and the car kit (class 4) an accessory identification that FW89 doesn't
@@ -676,6 +675,8 @@ machine in one of two forms (`charge_init_form()`: `CHARGE_FORM_S66` on the S66 
 - **pulses:** high for the stock's row length (100 ms = 21 ticks, or 102 ms = 22), the period that
   length · 100 / duty, starting with the low phase at every check. In the S65 form the low phase is a
   tick longer, and every 644 ticks one lasts at least 12;
+- **the time limit:** 3 hours of checks, 4 on the C72, C75, CF75, CX75, M75 and ME75 (the board's
+  `charge_limit`);
 - **a pause ends the charge** as the stock's state 9 → 6 → 1: back in wait, it starts again only
   once H < 4000 (`hold`).
 
@@ -914,8 +915,7 @@ Debug builds only:
 - `tools/re/charge_compare.py FULLFLASH...`: the stock's own charging code, executed from the
   fullflash, against `charge.c` and the pulse generator on the same readings. Run it on a user's
   fullflash of a version not listed in [hw/sgold-s66-charging.md](hw/sgold-s66-charging.md#the-phones).
-- `test/emu/sgold_charge.py` (S66, S65, SP65, SL65, SK65, CX65, CX70, M65, C65, C6V):
-  charging in the emulator's charger.
+- `test/emu/sgold_charge.py` (all 16 phones, `--phone`): charging in the emulator's charger.
 - `test/emu/sgold_battery.py` (the same phones): low, empty, a charger that cancels the switch-off, and
   the switch-off. The rules alone are in `test/host/powerd/test_sgold_low.c`.
 - `test/emu/disk_fill_test.py` (`disk-fill`): powerd's longest heartbeat gap stays under 2.5 s while

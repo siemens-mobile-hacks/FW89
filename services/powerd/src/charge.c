@@ -24,6 +24,7 @@
 
 void charge_init(struct charge *c) {
 	*c = (struct charge){.state = POWERD_CHARGE_NONE,
+	        .limit = CHARGE_DEADLINE_TICKS,
 	        .last_high = -1,
 	        .last_low = -1,
 	        .last_dk = -1,
@@ -41,8 +42,9 @@ static bool sgold(const struct charge *c) {
 	return c->form != CHARGE_FORM_EL71;
 }
 
-void charge_init_form(struct charge *c, uint8_t form, unsigned pulse_ms) {
+void charge_init_form(struct charge *c, uint8_t form, unsigned pulse_ms, unsigned limit) {
 	charge_init(c);
+	c->limit = (uint16_t)limit;
 	c->form = form;
 	c->pulse_ms = (uint16_t)pulse_ms;
 }
@@ -52,7 +54,7 @@ bool charge_present(struct charge *c, int charger, bool allowed) {
 	bool supported = allowed && charger == POWER_CHARGER_CHARGER;
 	if (present == c->present && supported == c->supported)
 		return false;
-	charge_init_form(c, c->form, c->pulse_ms);
+	charge_init_form(c, c->form, c->pulse_ms, c->limit);
 	c->present = present;
 	c->supported = supported;
 	if (present && supported)
@@ -137,7 +139,7 @@ static bool regulate(struct charge *c, const struct charge_in *in, int high, int
 
 static void start(struct charge *c, const struct charge_in *in, int high, int low) {
 	c->ticks = 0;
-	c->deadline = CHARGE_DEADLINE_TICKS;
+	c->deadline = c->limit;
 	c->current = 0;
 	c->path = choose_path(c, in, low);
 	c->ceiling = path_ceiling(c->path);

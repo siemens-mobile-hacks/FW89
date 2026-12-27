@@ -39,7 +39,7 @@ No SGOLD phone has a charge-only start: one that is started by its charger start
 | Sound path | stereo PCM, speaker and headset, DSP decoders | mono speaker at 16 kHz over the DSP's IMA transport; MP3 and AAC decoded by the ARM; MIDI on the DSP | |
 | Low and empty battery alerts, automatic switch-off | yes | yes, at voltages of FW89's own; not on a phone no board knows ([above](#battery-protection)) | a real battery running out |
 | Charge-only start | yes | no | |
-| Battery charging | yes | every phone but C72, C75, CF75, CX75, M75 and ME75; every phone shows its level | those six: the pin is known, their stocks' supply messages aren't read yet ([hw/sgold-s66-charging.md](hw/sgold-s66-charging.md#the-phones)) |
+| Battery charging | yes | yes | |
 | Turn-off reason | logged and written to EXIT | not read | |
 | Memory card | read and write | S66, S65 and SP65, **read-only** until the write path has run on a phone; none on the CX75 and M75, whose stocks drive it through the S1D13732 | [hw/sgold-s66-card.md](hw/sgold-s66-card.md) |
 | Web browser | Agave ([browser.md](browser.md)) | none | the phones have no network yet |

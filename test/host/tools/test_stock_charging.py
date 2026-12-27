@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: MIT
 """tools/re/stock_charging.py: finds the battery rows, the supply class records, the measurement
-profile, the ADC channel table, the NTC table behind a converter, the regulator's two paths and the
-single CHARGE_CONTROL write in a synthetic flash (made-up numbers and instruction words assembled
+profile, the ADC channel table, the NTC table behind a converter, the regulator's two paths, the
+charge's time limit and the single CHARGE_CONTROL write in a synthetic flash (made-up numbers and instruction words assembled
 here, no stock bytes); --check fails on another value than R65_CHARGE. With FW89_STOCK_DUMPS set
 (a directory of the owner's fullflashes), every SGOLD dump must match R65_CHARGE
 (doc/hw/sgold-s66-charging.md)."""
@@ -34,7 +34,10 @@ CURRENT = [0xE3811080, 0xE3811081, 0xE3811082, 0xE3811083, 0xE3A03021, 0xE58D300
            0xE3A01010]
 
 
-def flash(row=ROW, regulator=True, pulsed=PULSED):
+THREE_HOURS, FOUR_HOURS = 0xE3A00E87, 0xE3A00EB4  # mov r0,#2160; mov r0,#2880
+
+
+def flash(row=ROW, regulator=True, pulsed=PULSED, limit=THREE_HOURS):
     data = bytearray(b'\xff' * 0x60000)
     data[0x870:0x874] = b'BC65'
     data[0x210:0x218] = b'S66'.ljust(8, b'\0')
@@ -51,6 +54,9 @@ def flash(row=ROW, regulator=True, pulsed=PULSED):
         put(0x12000, pulsed)
         put(0x12100, ONOFF)
     put(0x13000, CURRENT)
+    put(0x14000, [limit])
+    data[0x14128:0x14134] = stock_charging.HANDLER
+    data[0x14150:0x14158] = stock_charging.SWITCH
     return bytes(data)
 
 
@@ -75,10 +81,15 @@ class StockChargingTest(unittest.TestCase):
         self.assertEqual(r['regulator_at'], {'pulsed': 'A0012008', 'onoff': 'A0012100'})
         self.assertEqual(r['set_current_at'], 'A001300C')
         want = {'row': ROW, 'rows': 2, 'class1': [1, 6500, 450, 450, 1, 0], 'profile': True,
-                'adc_ch3': 0x4018, 'ntc': [sha], 'regulator': 's66', 'set_current': 'single'}
+                'adc_ch3': 0x4018, 'ntc': [sha], 'regulator': 's66', 'set_current': 'single',
+                'limit': 2160}
         self.assertEqual(stock_charging.summary(r), want)
         with patch.object(stock_charging, 'board_charge', return_value=want):
             self.assertEqual(stock_charging.check(r), [])
+
+    def test_limit(self):
+        self.assertEqual(self.scan(flash(limit=FOUR_HOURS))['limit'], 2880)
+        self.assertIsNone(self.scan(flash(limit=0xE59F0010))['limit'])
 
     def test_s65_regulator(self):
         self.assertEqual(self.scan(flash(pulsed=PULSED_S65))['regulator'], 's65')

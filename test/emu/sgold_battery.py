@@ -29,8 +29,9 @@ from tools.sgold.full import package  # noqa: E402
 sys.path.insert(0, str(ROOT / 'tools/emu'))
 sys.path.insert(0, str(ROOT / 'tools/boardgen'))
 import emu  # noqa: E402
-from r65_stock import R65_POWEROFF  # noqa: E402
+from r65_stock import R65_CHARGE_ENABLED, R65_POWEROFF  # noqa: E402
 
+PHONES = R65_CHARGE_ENABLED
 CHARGER = '/machine/peripheral/PMIC'
 BATTERY = '/machine/peripheral/BATTERY'
 DEFAULT_MV = 3800  # the emulator's battery
@@ -71,9 +72,9 @@ def exercise(name, flash, phone):
         battery(3300)
         monitor(name, f'qom-set {CHARGER} charger false')
         print('empty in the dark at', wait(con, EMPTY, start, timeout=150).group(1), 'mV', flush=True)
-        wait(con, r'powerd: sync', start, timeout=40)
+        # The power goes before the console's last lines are out, so the PMIC's trace decides.
         if phone in R65_POWEROFF:
-            deadline = time.monotonic() + 40
+            deadline = time.monotonic() + 240
             trace = con.log.parent / 'trace.log'
             while not OFF.search(trace.read_text(errors='replace')):
                 require(time.monotonic() < deadline, 'no POWER = 14 in the PMIC trace')
@@ -90,7 +91,7 @@ def exercise(name, flash, phone):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--board', choices=['s66'], required=True)
-    parser.add_argument('--phone', choices=['s66', 's65', 'sp65', 'sl65', 'sk65', 'cx65', 'cx70', 'm65', 'c65', 'c6v'], default='s66')
+    parser.add_argument('--phone', choices=PHONES, default='s66')
     parser.add_argument('--name', required=True)
     parser.add_argument('--no-build', action='store_true')
     args = parser.parse_args()

@@ -13,8 +13,8 @@ services/powerd/src/charge.c and hal/src/pmic/charge_pulse.h, compiled for the h
 same readings, a check every 1083 ticks, and must agree at every check on the state, the duty and
 the level of PM_CHARGE_UC in every tick.
 
-FW89 runs with the regulator form and the pulse length the fullflash itself has. Where these aren't
-the phone's in R65_CHARGE (another generation of its firmware), the result says so.
+FW89 runs with the regulator form, pulse length and time limit the fullflash itself has. Where
+these aren't the phone's in R65_CHARGE (another generation of its firmware), the result says so.
 
 Where FW89 is stricter on purpose the scenarios stay outside it, and never_more() checks only that
 FW89 never gives more: the in-pulse limit above 4250 mV (D121) and the guard in every state
@@ -44,10 +44,6 @@ RET, OUT, MSG = 0x7000000, 0x9000, 0x9100
 CHECK = 1083
 LAG = 3  # checks one side may start again later than the other
 LONG = 100  # scenarios longer than this many checks run only so many ticks of each
-PLUG, GONE = 0x1A, 0x1D
-# push {r4-r8,sl,fp,lr}; sub sp,#0x18; mov r7,r0; bl; 7 words on: cmp r0,#4; addls pc,pc,r0,lsl #2
-HEAD = struct.pack('<3I', 0xE92D4DF0, 0xE24DD018, 0xE1A07000)
-SWITCH = struct.pack('<2I', 0xE3500004, 0x908FF100)
 STATES = {0: 'none', 1: 'full', 2: 'ask', 3: 'start', 5: 'charge', 6: 'end', 7: 'fault', 9: 'pause'}
 
 
@@ -73,8 +69,7 @@ class Flash:
         return self.word(BASE + lit)
 
     def handler(self):
-        hits = [BASE + at for at in stock_charging.find_all(self.data, HEAD)
-                if SWITCH in self.data[at + 0x10:at + 0x40]]
+        hits = [BASE + at for at in stock_charging.battery_handlers(self.data)]
         if len(hits) != 1:
             raise ValueError(f'{len(hits)} battery handlers found')
         return hits[0]
@@ -90,6 +85,9 @@ class Stock:
         self.r = [arm.UC_ARM_REG_R0, arm.UC_ARM_REG_R1, arm.UC_ARM_REG_R2, arm.UC_ARM_REG_R3]
         f = Flash(data)
         self.handler = h = f.handler()
+        # The supply messages' first number, class 1: the sub before their switch.
+        self.plug = next(f.word(a - 4) & 0xFF for a in range(h + 0x100, h + 0x140, 4)
+                         if f.word(a) == 0xE3500006 and f.word(a - 4) >> 12 == 0xE2400)
         self.init = h - 0x330
         reg_init = f.call(self.init + 0x2C)
         self.tick_fn = f.literal(reg_init + 0x34)
@@ -197,7 +195,7 @@ class Stock:
         self.read(*reading)
         self.run(self.handler, MSG)
         if self.get()[0] == 'ask':  # the accessory driver answers the request with the supply
-            self.message(PLUG)
+            self.message(self.plug)
 
     def ticks(self, n):
         if not self.timer:
@@ -229,8 +227,10 @@ static void out(void) {
 	else
 		p.on = false, p.level = steady;
 }
+static unsigned limit;
+void fw_limit(unsigned checks) { limit = checks; }
 void fw_init(unsigned form, unsigned ms, unsigned rest, unsigned every) {
-	charge_init_form(&c, (uint8_t)form, ms);
+	charge_init_form(&c, (uint8_t)form, ms, limit);
 	p = (struct charge_pulse){.off_first = true, .rest = (uint16_t)rest, .every = (uint16_t)every};
 }
 void fw_plug(bool in) {
@@ -271,6 +271,7 @@ def build(tmp):
 class Fw89:
     def __init__(self, fw, form):
         ms, s65 = form[1], form[0] == 's65'
+        fw.fw_limit(form[2])
         self.fw = fw
         names = ('none', 'start', 'charge', 'full', 'pause', 'fault')
         self.names = {fw.fw_ids(k): n for k, n in enumerate(names)}
@@ -287,6 +288,7 @@ def room(n, high, low, dk=2978, busy=0, q=100):
     return [(high, low, dk, busy, q)] * n
 
 
+LIMIT = 'the time limit'
 SCENARIOS = {
     'ramp, taper, full, restart': room(12, 3800, 3700) + room(4, 4190, 4150) + room(6, 4205, 4100) +
         room(30, 4240, 4210) + room(3, 4010, 4005) + room(4, 3990, 3950),
@@ -304,9 +306,14 @@ SCENARIOS = {
     'a call, cold': room(2, 3950, 3920, 2900, 1) + room(2, 3900, 3880, 2900, 1),
     'sampling lost': room(3, 3800, 3700) + room(3, 3800, 3700, q=79) + room(8, 3800, 3700),
     'board above 60 C': room(3, 3800, 3700) + room(2, 3800, 3700, 3331) + room(8, 3800, 3700),
-    'three hours': room(2165, 4150, 4100),
-    'three hours, high': room(2160, 4149, 4100) + room(4, 4160, 4100),
 }
+
+
+def limits(checks):
+    return {LIMIT: room(checks + 5, 4150, 4100),
+            LIMIT + ', high': room(checks, 4149, 4100) + room(4, 4160, 4100),
+            LIMIT + ', a call': room(10, 3900, 3850) + room(300, 3900, 3850, busy=1) +
+            room(checks - 5, 4149, 4100)}
 
 
 def walk(seed):
@@ -330,7 +337,7 @@ def compare(data, fw, form, readings, show):
     stock, fw89 = Stock(data), Fw89(fw, form)
     stock.read(*readings[0])
     stock.run(stock.handler, MSG)
-    stock.message(PLUG)  # starts at once on the last readings, as FW89's first check does
+    stock.message(stock.plug)  # starts at once on the last readings, as FW89's first check does
     fw.fw_plug(True)
     problems = []
     ticks = CHECK if len(readings) <= 130 else LONG
@@ -363,7 +370,7 @@ def compare(data, fw, form, readings, show):
                             (f', PM_CHARGE_UC from tick {at + 1}\n        stock {longest(x[at:])}\n'
                              f'        FW89  {longest(y[at:])}' if at is not None else ''))
             break
-    stock.message(GONE)
+    stock.message(stock.plug + 3)  # gone
     fw.fw_plug(False)
     if any(stock.ticks(CHECK)) or any(fw.fw_tick() for _ in range(CHECK)):
         problems.append('PM_CHARGE_UC high without a charger')
@@ -372,13 +379,13 @@ def compare(data, fw, form, readings, show):
 
 def board_form(board):
     want = stock_charging.board_charge(board)
-    return want['regulator'], want['row'][15]
+    return want['regulator'], want['row'][15], want['limit']
 
 
 def own_form(path):
-    """The fullflash's regulator form and pulse length."""
+    """The fullflash's regulator form, pulse length and time limit."""
     r = stock_charging.scan(path)
-    return r['regulator'], r['rows'][0]['words'][0][15]
+    return r['regulator'], r['rows'][0]['words'][0][15], r['limit']
 
 
 def never_more(data, fw, form):
@@ -389,7 +396,7 @@ def never_more(data, fw, form):
         readings = room(10, 3800, 3700) + room(10, high, 4100) + room(12, high, 4260)
         stock.read(*readings[0])
         stock.run(stock.handler, MSG)
-        stock.message(PLUG)
+        stock.message(stock.plug)
         fw.fw_plug(True)
         fw.fw_check(*readings[0])
         for k, reading in enumerate(readings):
@@ -424,7 +431,7 @@ def main():
                 print('SKIP', path, 'has no SGOLD model string')
                 continue
             form = own_form(path)
-            runs = {**SCENARIOS, **{f'walk {s}': walk(s) for s in range(args.walks)}}
+            runs = {**SCENARIOS, **limits(form[2]), **{f'walk {s}': walk(s) for s in range(args.walks)}}
             failed = {}
             for name, readings in runs.items():
                 if args.show:
@@ -436,7 +443,8 @@ def main():
             print(f'{model}: battery handler {Flash(data).handler():08X}, {len(runs) - len(failed)} of '
                   f'{len(runs)} the same, above FW89\'s limits {"more current" if more else "never more"}'
                   + ('' if form == board_form(board) else
-                     f'; form {form[0]}, {form[1]} ms: not the one FW89 uses on this phone'))
+                     f'; form {form[0]}, {form[1]} ms, {form[2]} checks: '
+                     'not the one FW89 uses on this phone'))
             for name, p in failed.items():
                 print('  ', name, *p, sep='\n      ')
             for p in more:
