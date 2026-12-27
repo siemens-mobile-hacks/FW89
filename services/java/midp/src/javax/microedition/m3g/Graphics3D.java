@@ -334,6 +334,10 @@ public class Graphics3D {
 		int scope;
 		int layer;
 		boolean blended;
+
+		boolean lit() {
+			return geom != null && geom.nrm != null && app.material != null;
+		}
 	}
 
 	private static final int[] CLEAR_STATE = new int[Render.S_SIZE];
@@ -372,7 +376,7 @@ public class Graphics3D {
 		it.alpha = 1f;
 		it.scope = scope;
 		Mat.mul(it.mv, view, matrixOf(transform));
-		prepareLights(lights, lightMats, null);
+		prepareLights(lights, lightMats);
 		drawItem(it);
 	}
 
@@ -392,7 +396,7 @@ public class Graphics3D {
 		Mat.mul(m, view, matrixOf(transform));
 		Vector items = new Vector();
 		collect(node, m, 1f, items, camera.scope, true);
-		prepareLights(lights, lightMats, null);
+		prepareLights(lights, lightMats);
 		drawAll(items);
 	}
 
@@ -416,15 +420,21 @@ public class Graphics3D {
 		camera = cam;
 		System.arraycopy(v, 0, view, 0, 16);
 		try {
-			Vector ls = new Vector(), ms = new Vector();
-			findLights(world, new float[16], true, ls, ms);
-			prepareLights(ls, ms, null);
 			Vector items = new Vector();
-			float[] id = new float[16];
-			Mat.identity(id);
-			Mat.mul(id, v, id);
 			for (int i = 0; i < world.children.size(); i++)
-				collect((Node) world.children.elementAt(i), id, 1f, items, cam.scope, false);
+				collect((Node) world.children.elementAt(i), v, 1f, items, cam.scope, false);
+
+			/* Only meshes with both normals and a material consume lights.
+			   Avoid a second traversal of an entirely unlit scene. */
+			Vector ls = new Vector(), ms = new Vector();
+			for (int i = 0; i < items.size(); i++) {
+				Item it = (Item) items.elementAt(i);
+				if (it.lit()) {
+					findLights(world, null, ls, ms);
+					break;
+				}
+			}
+			prepareLights(ls, ms);
 			drawAll(items);
 		} finally {
 			camera = saved;
@@ -432,25 +442,25 @@ public class Graphics3D {
 		}
 	}
 
-	private void findLights(Group g, float[] parent, boolean root, Vector ls, Vector ms) {
+	private void findLights(Group g, float[] parent, Vector ls, Vector ms) {
 		for (int i = 0; i < g.children.size(); i++) {
 			Node n = (Node) g.children.elementAt(i);
-			if (!n.rendering)
+			if (!n.rendering || !(n instanceof Light || n instanceof Group))
 				continue;
 			float[] m = new float[16];
 			n.composite(m);
-			if (!root)
+			if (parent != null)
 				Mat.mul(m, parent, m);
 			if (n instanceof Light) {
 				ls.addElement(n);
 				ms.addElement(m);
 			} else if (n instanceof Group) {
-				findLights((Group) n, m, false, ls, ms);
+				findLights((Group) n, m, ls, ms);
 			}
 		}
 	}
 
-	private void prepareLights(Vector ls, Vector ms, Object unused) {
+	private void prepareLights(Vector ls, Vector ms) {
 		normalView = null;
 		packedProjection = false;
 		packedLights = -1;
@@ -471,13 +481,21 @@ public class Graphics3D {
 			boolean top) {
 		if (!n.rendering)
 			return;
-		float[] m;
-		if (top) {
-			m = parent;
-		} else {
-			m = new float[16];
-			n.composite(m);
-			Mat.mul(m, parent, m);
+		if (n instanceof Group) {
+			if (((Group) n).children.isEmpty())
+				return;
+		} else if (!(n instanceof Mesh || n instanceof Sprite3D) || (n.scope & camScope) == 0) {
+			return;
+		}
+		/* The modelview is read-only throughout the subtree. */
+		float[] m = parent;
+		if (!top) {
+			float[] local = new float[16];
+			n.composite(local);
+			if (!Mat.isIdentity(local)) {
+				m = new float[16];
+				Mat.mul(m, parent, local);
+			}
 		}
 		alpha *= n.alpha;
 		if (n instanceof Group) {
@@ -486,8 +504,6 @@ public class Graphics3D {
 				collect((Node) g.children.elementAt(i), m, alpha, items, camScope, false);
 			return;
 		}
-		if ((n.scope & camScope) == 0)
-			return;
 		if (n instanceof Mesh) {
 			Mesh mesh = (Mesh) n;
 			Geom geom = null;
@@ -601,7 +617,7 @@ public class Graphics3D {
 		float[] f = fl;
 		System.arraycopy(CLEAR_STATE, 0, s, 0, s.length);
 		int flags = compositingFlags(cm);
-		boolean lit = mat != null && g.nrm != null;
+		boolean lit = it.lit();
 		if (lit) {
 			flags |= Render.F_LIGHTING;
 			if (mat.tracking)

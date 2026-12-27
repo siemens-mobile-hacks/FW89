@@ -341,11 +341,12 @@ static void test_draw(void) {
 		}
 	}
 
-	/* A Java heap without room for the lookup: nothing is drawn. */
+	/* Array type checks must not allocate, even with no Java heap space left. */
 	draw_params();
 	heap_room = 0;
 	Java_fw89_m3g_Render_draw();
-	CHECK_INT(lit(kni_params[1].o), 0);
+	CHECK_INT(heap_room, 0);
+	CHECK_INT(lit(kni_params[1].o), W * H / 2);
 
 	/* A type that is not the array's. */
 	draw_params();
