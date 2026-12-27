@@ -20,8 +20,9 @@ from these display measurements; charging is in [sgold-s66-charging.md](sgold-s6
   starts a conversion (A105AED4–E4) and waits for BUSY (+1C bit 30) to
   clear. A105AF84 reads DATA0 (+20). In the ADC trace the first single
   battery conversion at 0.65013 s uses M_1, buffer 7, normal polarity,
-  control A0300002 including START, result 0D37. The inverted temperature
-  readings on a different input do not form a battery pair.
+  control A0300002 including START, result 0D37. The inverted readings
+  of the temperature input are the battery's too: they give the ADC's zero offset, which the stock
+  subtracts from the battery's codes ([sgold-s66-charging.md](sgold-s66-charging.md) facts 18–20).
 * Read-only EELITE A0FE0000, size 20000 hex, block 67, version 0, length
   20. The stock RAM calibration at A84B421C matches this block. A11E7900–
   A11E7958 requires a loaded calibration and distinct endpoint codes. The

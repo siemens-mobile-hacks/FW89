@@ -54,7 +54,7 @@ layout at start. **A** is the ten phones of flash layout a.
 | RAM | 8 MiB | 8 MiB | 8 MiB | 16 MiB | 16 MiB |
 | PMIC (facts 18-19) | yes | yes | yes | yes | yes |
 | Battery level, temperature (facts 15-20, 27-28) | yes | yes; the ME75's stock has another level curve | yes | yes | yes |
-| Charging (fact 29) | S66, S65, CX70: yes; C72: no, another charge pin; the others: no, same code as the S66 but never tried | no: another charge pin | no: another charge pin | no: another charge pin | no: same code as the S66, never tried |
+| Charging (fact 29) | yes, as each stock does ([sgold-s66-charging.md](sgold-s66-charging.md#the-phones)); no wall charger tried on hardware | the same | the same | the same | the same |
 | Vibrator | yes | yes | yes | yes | yes |
 | Speaker (facts 25-37) | yes, as loud as the stock | yes (mixed route), as loud as the stock | yes, as loud as the stock | yes (Sirius route), as loud as the stock | yes, as loud as the stock |
 | Earpiece, microphone, headset | no: Recorder says that the phone can't record | no | no | no | no |

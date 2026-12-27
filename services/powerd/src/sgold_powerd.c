@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: MIT */
 /*
- * SGOLD powerd: the battery monitor (S66, S65 and CX70, sgold_battery.c), charging on the boards that
+ * SGOLD powerd: the battery monitor (sgold_battery.c), charging on the boards that
  * charge (sgold_charge.c), the low-battery alerts and the switch-off of an empty battery
  * (sgold_low.c) and the backlight's timeout (core.h's policy). The UI's first activity, after its
  * first frame, lights the screen; keys keep it lit; the timeout dims and fades it, then turns it
@@ -21,6 +21,7 @@
 #include <platform/watchdog.h>
 #include <powerd/off_limit.h>
 #include <powerd/powerd.h>
+#include <telephony/telephony.h>
 
 #include "core.h"
 #include "vibration.h"
@@ -322,6 +323,9 @@ static void *monitor(void *arg) {
 			struct audiod_status st;
 			memcpy(&st, msg.data, sizeof(st));
 			playing = st.state == AUDIOD_PLAYING;
+		} else if (len >= 1 && msg.h.kind == BUS_K_EVENT && msg.h.type == TELEPHONY_EVT_CALL) {
+			uint8_t st = msg.data[0]; /* struct telephony_call's state */
+			sgold_charge_call(st != TELEPHONY_CALL_NONE && st != TELEPHONY_CALL_ENDED);
 		} else if (len >= 0)
 			request(&msg, len, now_ms());
 	}
@@ -347,6 +351,8 @@ int powerd_start(void) {
 		return -errno;
 	if (battery)
 		bus_subscribe(bus, BUS_TOPIC_PLAYBACK);
+	if (battery)
+		bus_subscribe(bus, BUS_TOPIC_TELEPHONY);
 	powerd_io_start(bus);
 	struct policy_cfg cfg;
 	read_cfg(&cfg);
