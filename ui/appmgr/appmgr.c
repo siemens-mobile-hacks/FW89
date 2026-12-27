@@ -1192,7 +1192,8 @@ static int torch_switch(void) {
 	if (ret)
 		ui_error_show(ui_tr("ui.torch_failed"));
 	else
-		ui_toast_show(ui_tr(enable ? "ui.torch_lit" : "ui.torch_dark"), FW89_ICON_NONE);
+		ui_toast_show(
+		        ui_tr(enable ? "ui.torch_lit" : "ui.torch_dark"), FW89_ICON_LIGHTNING);
 	return ret;
 }
 
