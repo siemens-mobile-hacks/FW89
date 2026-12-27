@@ -605,8 +605,8 @@ class AacDsp(unittest.TestCase):
     def test_fallback_and_seeks(self):
         """aacmodel refuses every n-th call, its readiness probes included. A frame whose probe
         is refused and the 16 after it go through Helix's own synthesis; a refused job has the
-        model synthesize its frame on the ARM. Each switch restarts the overlap: within a frame
-        of one the PCM is neither path's, elsewhere it is the DSP's or Helix's, word for word."""
+        model synthesize its frame on the ARM. Each switch hands the overlap over, so the PCM
+        stays as close to Helix's as without refusals: a lost overlap mutes half a frame."""
         for name in ("aac_lc_48k_st.aac", "aac_lc_22k_mo.m4a"):
             ops = ["-p", 4000, "-s", 1500, "-p", 4097, "-s", 0]
             ref, dsp = HOST.run(FX / name, "-A", 0, *ops)
@@ -620,14 +620,10 @@ class AacDsp(unittest.TestCase):
                         np.testing.assert_array_equal(pcm, helix)
                         continue
                     self.assertEqual(pcm.shape, dsp.shape)
-                    rows = lambda x: x.reshape(len(x), -1)  # noqa: E731
-                    off_dsp = np.any(rows(pcm) != rows(dsp), axis=1)
-                    off_helix = np.any(rows(pcm) != rows(helix), axis=1)
-                    self.assertGreater(np.count_nonzero(off_dsp), 0)
-                    self.assertGreater(np.count_nonzero(off_helix), 0)
-                    refusals = 2 * info["aac_jobs"] // refuse + 1
-                    self.assertLessEqual(np.count_nonzero(off_dsp & off_helix),
-                                         refusals * 2 * 2 * 1024)
+                    self.assertTrue(np.any(pcm != dsp))
+                    self.assertTrue(np.any(pcm != helix))
+                    diff = np.abs(pcm.astype(int) - helix.astype(int)).max()
+                    self.assertLessEqual(diff, self.MAX_ERROR + 1)
 
     def test_direct(self):
         """Direct output: the halves each frame plays, as the decoder trims them (gapless,
