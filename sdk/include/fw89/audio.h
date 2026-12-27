@@ -91,12 +91,6 @@ int fw89_audio_beep(int beep);
 #define FW89_CAPTURE_RATE      8000
 #define FW89_CAPTURE_RATE_WIDE 16000 /* SDK 0.77; -ENOTSUP before */
 #define FW89_CAPTURE_BLOCK_MAX 320
-/* For rate, SDK 0.94: the AMR frames of a phone whose DSP records only those (the SGOLD ones); -ENOTSUP
-   on the others. A block is one frame of 20 ms as an .amr file has it, in FW89_CAPTURE_AMR_WORDS
-   words; bits 3 to 6 of its first byte give its real size. With out NULL start only answers whether
-   the phone has them: 0 or -ENOTSUP. */
-#define FW89_CAPTURE_AMR       1
-#define FW89_CAPTURE_AMR_WORDS 16
 typedef struct fw89_capture fw89_capture;
 int fw89_audio_capture_start(unsigned rate, unsigned buffer_ms, fw89_capture **out);
 long fw89_audio_capture_read(

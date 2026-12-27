@@ -11,7 +11,6 @@
 
 #include <interf_dec.h>
 
-#include <audiod/capture.h>
 #include <audiod/pipeline.h>
 #include <audiod/service.h>
 #include <platform/cpu.h>
@@ -316,13 +315,20 @@ static int key_click(void *ctx) {
 }
 
 #define MIC_SILENT_MS 2000 /* a frame comes every 20 ms */
+#define MIC_FIRST_MS  400  /* without one from FW89's recorder: the mask ROM's takes over */
+#define MIC_PACE_MS   400  /* of frames, to see at which rate the converter really runs */
 
-/* The DSP records AMR at 8 kHz (platform/dsp/sgold_mic.c); its frames are decoded here. */
+/* FW89's recorder in the DSP gives the converter's samples (platform/dsp/sgold_mic.c). It and 16 kHz have
+ * no example in the stocks, so both have a way back: the mask ROM's AMR recorder, decoded here, and
+ * samples at 8 kHz, both brought to the rate that was asked for. */
 static struct mic {
-	void *amr; /* the decoder; NULL: the frames themselves are wanted */
+	unsigned int rate; /* wanted */
+	void *amr;         /* the decoder while the mask ROM records */
 	struct audiod_resampler up;
-	bool resample;
+	bool resample, paced, heard;
 	uint32_t silent_ms; /* without a frame */
+	uint32_t samples;   /* since first_us */
+	uint64_t first_us;
 	int16_t narrow[DSP_MIC_AMR_SAMPLES], wide[2 * 2 * DSP_MIC_AMR_SAMPLES];
 } *mic;
 
@@ -336,64 +342,125 @@ static void capture_free(void) {
 	cpu_request(CPU_CLIENT_AUDIO, CPU_LEVEL_6M5);
 }
 
+static int resample_from_narrow(void) {
+	int err = mic->rate == DSP_MIC_NARROW || mic->resample
+	                  ? 0
+	                  : audiod_resampler_init(&mic->up, DSP_MIC_NARROW, 1, mic->rate);
+	mic->resample |= !err && mic->rate != DSP_MIC_NARROW;
+	return err;
+}
+
+static int capture_start_amr(void) {
+	mic->amr = Decoder_Interface_init();
+	int err = mic->amr ? resample_from_narrow() : -ENOMEM;
+	return err ? err : dsp_mic_start(DSP_MIC_AMR, AUDIO_SPEAKER);
+}
+
 static int capture_start(void *ctx, unsigned int rate, unsigned int output) {
 	(void)ctx;
 	(void)output;
-	const bool frames = rate == AUDIOD_CAPTURE_AMR;
-	if (!frames && rate != DSP_MIC_NARROW && rate != DSP_MIC_WIDE)
+	if (rate != DSP_MIC_NARROW && rate != DSP_MIC_WIDE)
 		return -ENOTSUP;
 	int err = dsp_ready();
 	if (err)
 		return err;
 	cpu_request(CPU_CLIENT_AUDIO, CPU_LEVEL_52M);
 	mic = calloc(1, sizeof(*mic));
-	if (mic && !frames)
-		mic->amr = Decoder_Interface_init();
-	err = mic && (frames || mic->amr) ? 0 : -ENOMEM;
-	if (!err && rate == DSP_MIC_WIDE) {
-		err = audiod_resampler_init(&mic->up, DSP_MIC_NARROW, 1, rate);
-		mic->resample = !err;
+	if (mic) {
+		mic->rate = rate;
+		mic->paced = rate == DSP_MIC_NARROW;
 	}
-	if (!err)
-		err = dsp_mic_start(DSP_MIC_NARROW, AUDIO_SPEAKER);
+	err = mic ? dsp_mic_start(rate, AUDIO_SPEAKER) : -ENOMEM;
+	if (err && err != -ENOMEM && err != -EBUSY) {
+		printf("audio: s66 PCM recorder %d, recording AMR\n", err);
+		err = capture_start_amr();
+	}
 	if (err)
 		capture_free();
 	return err;
 }
 
-static int capture_read(void *ctx, int16_t *pcm, size_t cap, uint64_t *t_us, unsigned int timeout_ms) {
-	(void)ctx;
-	uint16_t frame[DSP_MIC_AMR_WORDS];
-	uint32_t age = 0;
-	int n = dsp_mic_read_amr(frame, &age, timeout_ms);
+/* A converter that stayed at 8 kHz gives half the samples in the time. */
+static int check_pace(unsigned int n, uint64_t now) {
+	mic->samples += mic->first_us ? n : 0;
+	mic->first_us = mic->first_us ? mic->first_us : now;
+	const uint32_t ms = (uint32_t)((now - mic->first_us) / 1000u);
 
+	if (ms < MIC_PACE_MS)
+		return 0;
+	const uint32_t hz = mic->samples * 1000u / ms;
+
+	mic->paced = true;
+	printf("audio: s66 microphone at %u Hz\n", (unsigned int)hz);
+	return hz < (DSP_MIC_NARROW + DSP_MIC_WIDE) / 2 ? resample_from_narrow() : 0;
+}
+
+static int no_frame(int err, unsigned int timeout_ms) {
 	/* The stock waits for a frame without end. */
-	mic->silent_ms = n == -ETIMEDOUT ? mic->silent_ms + timeout_ms : 0;
+	mic->silent_ms = err == -ETIMEDOUT ? mic->silent_ms + timeout_ms : 0;
+	if (!mic->amr && !mic->heard && mic->silent_ms >= MIC_FIRST_MS) {
+		printf("audio: s66 no PCM frame in %u ms, recording AMR\n", (unsigned int)mic->silent_ms);
+		mic->silent_ms = 0;
+		dsp_mic_stop();
+		err = capture_start_amr();
+		return err ? err : -ETIMEDOUT;
+	}
 	if (mic->silent_ms >= MIC_SILENT_MS) {
 		printf("audio: s66 no microphone frame in %u ms\n", (unsigned int)mic->silent_ms);
 		return -EIO;
 	}
-	if (n < 0)
-		return n;
-	size_t samples = DSP_MIC_AMR_SAMPLES;
-	if (mic->amr)
-		Decoder_Interface_Decode(mic->amr, (const unsigned char *)frame, mic->narrow, 0);
-	if (!mic->amr) {
-		samples = cap < AUDIOD_CAPTURE_AMR_WORDS ? cap : AUDIOD_CAPTURE_AMR_WORDS;
-		memcpy(pcm, frame, samples * sizeof(*pcm));
+	return err;
+}
+
+/* A block is two of the DSP's frames at 16 kHz. */
+static int read_pcm(int16_t *pcm, size_t cap, uint32_t *age, unsigned int timeout_ms) {
+	int n = dsp_mic_read(pcm, cap, age, timeout_ms);
+
+	for (int more = 1; n > 0 && more > 0 && (size_t)n < cap;) {
+		more = dsp_mic_read(pcm + n, cap - (size_t)n, age, 20);
+		n += more > 0 ? more : 0;
+	}
+	return n;
+}
+
+static int capture_read(void *ctx, int16_t *pcm, size_t cap, uint64_t *t_us, unsigned int timeout_ms) {
+	(void)ctx;
+	uint32_t age = 0;
+	struct timespec ts;
+	int n;
+
+	if (mic->amr) {
+		uint16_t frame[DSP_MIC_AMR_WORDS];
+		n = dsp_mic_read_amr(frame, &age, timeout_ms);
+		if (n > 0) {
+			Decoder_Interface_Decode(mic->amr, (const unsigned char *)frame, mic->narrow, 0);
+			n = DSP_MIC_AMR_SAMPLES;
+		}
 	} else if (mic->resample) {
-		samples = audiod_resample(&mic->up, mic->narrow, samples, mic->wide, 2 * DSP_MIC_AMR_SAMPLES);
+		n = dsp_mic_read(mic->narrow, DSP_MIC_AMR_SAMPLES, &age, timeout_ms);
+	} else {
+		n = read_pcm(pcm, cap, &age, timeout_ms);
+	}
+	if (n < 0)
+		return no_frame(n, timeout_ms);
+	mic->silent_ms = 0;
+	mic->heard = true;
+	clock_gettime(CLOCK_MONOTONIC, &ts);
+	*t_us = (uint64_t)ts.tv_sec * 1000000u + (uint64_t)ts.tv_nsec / 1000u - age;
+	if (mic->resample) {
+		size_t samples = audiod_resample(
+		        &mic->up, mic->narrow, (size_t)n, mic->wide, 2 * DSP_MIC_AMR_SAMPLES);
 		samples = samples < cap ? samples : cap;
 		for (size_t i = 0; i < samples; i++)
 			pcm[i] = mic->wide[2 * i];
-	} else {
-		samples = samples < cap ? samples : cap;
-		memcpy(pcm, mic->narrow, samples * sizeof(*pcm));
+		return (int)samples;
 	}
-	struct timespec ts;
-	clock_gettime(CLOCK_MONOTONIC, &ts);
-	*t_us = (uint64_t)ts.tv_sec * 1000000u + (uint64_t)ts.tv_nsec / 1000u - age;
-	return (int)samples;
+	if (mic->amr) {
+		n = (size_t)n < cap ? n : (int)cap;
+		memcpy(pcm, mic->narrow, (size_t)n * sizeof(*pcm));
+	}
+	const int err = mic->paced ? 0 : check_pace((unsigned int)n, *t_us);
+	return err ? err : n;
 }
 
 static int capture_stop(void *ctx) {
@@ -426,7 +493,6 @@ static const struct player_out_ops ops = {
         .capture_start = capture_start,
         .capture_read = capture_read,
         .capture_stop = capture_stop,
-        .capture_amr = true,
 };
 
 int audiod_platform_config(struct audiod_config *cfg) {

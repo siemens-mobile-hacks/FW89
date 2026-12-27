@@ -203,11 +203,10 @@ offset (a high-pass at about 10 Hz).
   capture stops.
 - **SDK.** `fw89_audio_capture_start/read/dropped/stop` (fw89/audio.h, sdk/guide.md).
 - **Phones.** EL71, E71 and S68 (and the S75's DSP code, whose emulator has no microphone);
-  the SGOLD phones with their own microphone. Their DSP gives AMR frames of 20 ms at 8 kHz
-  ([hw/sgold-s66-dsp.md](hw/sgold-s66-dsp.md), "The microphone"), which `out_sgold.c` decodes; at 16 kHz they
-  are resampled and hold nothing above 3.4 kHz. A capture at `AUDIOD_CAPTURE_AMR` in place of a rate gets
-  the frames themselves (-ENOTSUP elsewhere; `AUDIOD_FLAG_MIC_AMR` in the status tells).
-- **Test.** `fw89 mic SECONDS [RATE] [stall] [/FILE]` prints the blocks' continuity and the driver's
+  the SGOLD phones with their own microphone. Their DSP gives PCM frames of 160 samples through a
+  routine of FW89's own ([hw/sgold-s66-dsp.md](hw/sgold-s66-dsp.md), "FW89's PCM recorder"); where that fails,
+  `out_sgold.c` decodes the mask ROM's 8 kHz AMR frames and resamples them, and the log says so.
+- **Test.** `fw89 mic SECONDS [RATE] [stall] [mute] [/FILE]` prints the blocks' continuity and the driver's
   statistics (late and lost blocks, the time between them, the longest copy) and writes a WAV.
   `test/emu/mic_test.py` (check.sh `mic`) feeds 1 and 6 kHz: 500 of 500 blocks in 10 s with no
   step over 30 ms, both tones equally strong at 16 kHz, a play request refused meanwhile; then

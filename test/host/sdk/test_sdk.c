@@ -289,13 +289,12 @@ static void test_audio(void) {
 	CHECK_INT(pb.volume, 4);
 	CHECK_INT(fw89_audio_open("/card/a.mp3", 0, true), -ENOSYS);
 	CHECK_INT(fw89_audio_set_eq(FW89_EQ_COUNT), -ERANGE);
-	CHECK_INT(fw89_api_version(), 0x005E);
-	CHECK_INT(FW89_API_VERSION, (0 << 8) | 94);
+	CHECK_INT(fw89_api_version(), 0x005D);
+	CHECK_INT(FW89_API_VERSION, (0 << 8) | 93);
 	fw89_capture *cap = NULL;
 	CHECK_INT(fw89_audio_capture_start(FW89_CAPTURE_RATE, 1000, &cap), -ENOSYS);
 	CHECK_INT(fw89_audio_capture_start(FW89_CAPTURE_RATE_WIDE, 1000, &cap), -ENOSYS);
 	CHECK_INT(fw89_audio_capture_start(44100, 1000, &cap), -ENOTSUP);
-	CHECK_INT(fw89_audio_capture_start(FW89_CAPTURE_AMR, 0, NULL), -ENOSYS);
 }
 
 /* No mediad and no index: everything is empty or -ENOSYS, nothing crashes. */

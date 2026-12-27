@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
 """The Voice recorder on an SGOLD phone (doc/ui/README.md): it stops a song that plays, nothing plays
-while it records, it records with the light off and pauses, and its .amr file plays from the start and
-from any place. The microphone hears one tone before the pause and another after it.
+while it records, it records with the light off and pauses, and its WAV file, 16 kHz, plays from the
+start and from any place. The microphone hears one tone before the pause and another, above what 8 kHz
+hold, after it.
 A battery that runs empty ends and saves a recording before the phone switches off.
 
 Not tested here: the next start after a crash in a recording. The emulator's PMIC forgets its registers in
@@ -35,7 +36,8 @@ sys.path.insert(0, str(ROOT / 'tools/emu'))
 import emu  # noqa: E402
 import micfeed  # noqa: E402
 
-RATE, SONG, FIRST, SECOND = 16000, 1320, 700, 1000
+HEADER, FRAME = 44, 320  # a WAV file's, and one of the DSP's frames of 10 ms
+RATE, SONG, FIRST, SECOND = 16000, 1320, 700, 5000
 
 
 class Feed(threading.Thread):
@@ -63,15 +65,15 @@ class Feed(threading.Thread):
 
 def heard(path):
     """The tones the loudspeaker played, in their order, each at least 1 s long."""
-    raw = subprocess.check_output(['ffmpeg', '-v', 'error', '-i', path, '-ar', '8000', '-ac', '1', '-f',
+    raw = subprocess.check_output(['ffmpeg', '-v', 'error', '-i', path, '-ar', '16000', '-ac', '1', '-f',
                                    's16le', '-'])
     x = np.frombuffer(raw, '<i2').astype(float)
     runs = []
-    for at in range(0, len(x) - 1999, 2000):
-        part = x[at:at + 2000]
+    for at in range(0, len(x) - 3999, 4000):
+        part = x[at:at + 4000]
         hz = 0
         if np.abs(part).max() > .1 * np.abs(x).max():
-            peak = np.argmax(np.abs(np.fft.rfft(part * np.hanning(2000)))) * 4
+            peak = np.argmax(np.abs(np.fft.rfft(part * np.hanning(4000)))) * 4
             hz = next((t for t in (SONG, FIRST, SECOND) if abs(peak - t) <= 8), 0)
         if runs and runs[-1][0] == hz:
             runs[-1][1] += 1
@@ -147,20 +149,20 @@ def main():
             wait(con, r'powerd: screen off', timeout=60)
             emu.phone_sleep(a.name, 3)
             key('down', r'powerd: screen on')
-            on = key('kp_enter', r'microphone: (\d+) frames, 0 late, 0 lost')
+            on = key('kp_enter', r'microphone: PCM 16000 Hz, (\d+) frames, 0 late, 0 lost')
             feed.hz = SECOND
             emu.phone_sleep(a.name, 2)
             key('kp_enter', r'microphone on ok=1')
             emu.phone_sleep(a.name, 10)
-            more = key('f1', r'microphone: (\d+) frames, 0 late, 0 lost')
+            more = key('f1', r'microphone: PCM 16000 Hz, (\d+) frames, 0 late, 0 lost')
             emu.phone_sleep(a.name, 2)
             files = recordings()
-            require(len(files) == 1 and files[0][1].endswith('.amr'), f'recordings: {files}')
+            require(len(files) == 1 and files[0][1].endswith('.wav'), f'recordings: {files}')
             size, frames = int(files[0][0]), int(on[1]) + int(more[1])
             print(f'recorder: {files[0][1]}: {size} bytes, {frames} frames from the DSP')
-            require(size % 32 == 6 and frames - 4 <= (size - 6) / 32 <= frames, 'frames missing in the file')
+            require((size - HEADER) % FRAME == 0 and frames - 8 <= (size - HEADER) / FRAME <= frames, 'frames missing in the file')
 
-            seconds, pause = (size - 6) / 1600, int(on[1]) / 50
+            seconds, pause = (size - HEADER) / FRAME / 100, int(on[1]) / 100
             key('kp_enter', r'audio: s66 start')  # the list has it focused, Music plays it
             emu.phone_sleep(a.name, 3)
             got = send('fw89 audio status', r'state=playing pos=\d+ dur=(\d+) ')
@@ -195,7 +197,7 @@ def main():
             start()
             after = recordings()
             print('recorder: the switch-off left', [f for f in after if f not in before])
-            require(len(after) == len(before) + 1 and int(after[-1][0]) > 5 * 1600 + 6, f'{before} -> {after}')
+            require(len(after) == len(before) + 1 and int(after[-1][0]) > 5 * 100 * FRAME + HEADER, f'{before} -> {after}')
             send('fw89 mic 120 16000', r'microphone on ok=1')
             text = runs_empty().split('powerd: sync')[0]
             require(re.search(r'recording ended at the switch-off, closed', text) and

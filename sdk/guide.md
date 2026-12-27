@@ -134,10 +134,6 @@ if (fw89_audio_capture_start(FW89_CAPTURE_RATE_WIDE, 2000, &mic) == 0) { /* 2 s 
 }
 ```
 
-`FW89_CAPTURE_AMR` (SDK 0.94) in place of the rate gives the AMR frames of a phone whose DSP records those (the
-SGOLD ones), each ready to be written after `#!AMR\n`; other phones answer -ENOTSUP, also to a start with a NULL
-`out`, which only asks.
-
 A start fails with -EBUSY in a call or while another capture runs, -ENOTSUP for another rate or
 on a phone without the microphone path (the S66), and -ENOSYS without the audio service (host
 tests). `fw89_audio_capture_dropped()` counts the blocks lost because the reader fell more than
