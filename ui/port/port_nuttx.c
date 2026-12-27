@@ -44,6 +44,7 @@
 #ifdef FW89_ERASE_DRIVES
 #include "sdk_port.h"
 #include "sgold_format.h"
+#include "start_piece.h"
 #endif
 
 #ifdef FW89_RAMBOOT
@@ -542,6 +543,9 @@ static int setup(void) {
 	ui_core_read_cfg(CFG_CARD);
 #endif
 	ui_core_init();
+#if defined(FW89_SGOLD_FULL) && !defined(FW89_RAMBOOT)
+	ui_start_piece();
+#endif
 	slider_in(input_slider_levels(), true);
 	lv_refr_now(disp);
 	ui_port_lit();

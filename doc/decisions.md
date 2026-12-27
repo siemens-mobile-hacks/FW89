@@ -1958,3 +1958,13 @@ Decoding a list's icons takes long enough that the user sees the cup change into
 icon. The time to the first frame is no reason: with the file it is a few milliseconds longer. One
 file, read once, instead of one for each program: small files cost a block each and slow the listing.
 It lies in the cache folder because it can always be made again. [java.md](java.md)
+
+## D208. The SGOLD phones' start sector is a piece of its own that no build changes
+
+Their calibration and partition tables lie between the sector the bootcore starts and the 5.75 MiB the
+firmware needs, and no other place on all 16 phones holds it in one run. A packed image that fits
+below the gap was tried on paper and dropped: it leaves no room for telephony. With all that changes in the body, a version
+is one file, an update no longer erases the sector that holds the cable's way in, and a cut write
+ends in a phone that switches off instead of one that runs half a firmware. The price is a contract
+between two pieces of different age, so it is small, has numbers on both sides, and the Start's hash is
+committed: changing it means every phone has to be written once more. [sgold-start.md](sgold-start.md)

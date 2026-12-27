@@ -149,7 +149,8 @@ class HardwareKit(unittest.TestCase):
 
             def install(data, stem, apps):
                 self.assertEqual((data, apps), (b'image', b'apps'))
-                return {f'{stem}_1-body_From_0084.bin': (0x840000, b'body')}
+                return {f'{stem}_Firmware_From_0084.bin': (0x840000, b'body'),
+                        'FW89_SGOLD_Start-1_From_0008.bin': (0x80000, b'start')}
 
             def pack(out, data, version):
                 self.assertEqual((data, version), (b'image', '1234567'))
@@ -161,9 +162,11 @@ class HardwareKit(unittest.TestCase):
                     patch.object(kit.sgold_universal, 'files', install):
                 files = kit.build_flash('sgold-132x176', ['s66'], root, root, {'FW89_KIT_REV': '1234567'}, None)
             self.assertFalse(left.exists())
-            self.assertEqual(list(files), [f'flasher/sgold-132x176/FW89-1234567_{n}'
-                                           for n in ('SGOLD.upd89', 'SGOLD_1-body_From_0084.bin',
-                                                     'SGOLD_Apps.pkg89', 'SGOLD_Java.pkg89')])
+            self.assertEqual(list(files), [f'flasher/sgold-132x176/FW89{n}'
+                                           for n in ('-1234567_SGOLD.upd89', '-1234567_SGOLD_Apps.pkg89',
+                                                     '-1234567_SGOLD_Firmware_From_0084.bin',
+                                                     '-1234567_SGOLD_Java.pkg89',
+                                                     '_SGOLD_Start-1_From_0008.bin')])
             self.assertEqual(collected, [['clock.elf'], ['j2me.pkg89']])
 
     def test_unsaved_layout(self):

@@ -8,16 +8,19 @@ the files lie in the phone.
   --case disk      on FW89's own disk (D116), with a file for the apps area too, together larger
                    than the updater's memory
   --case refused   contents that don't match their CRC: the updater writes nothing; and files the
-                   dialog refuses: another image, no layout, another layout, a place outside
+                   dialog refuses: another image, no layout, another layout, a place outside, a
+                   firmware without its header for the Start piece or for a newer Start
+  --case cut       as data, the power gone after some of the body's blocks: the Start refuses it and
+                   the phone switches off; the firmware file by cable then starts, /data as it was
 
 The flash is copied when the updater takes over, so the comparison shows only the updater's writes.
+The Start piece is in every update and never among the blocks the updater opens.
 """
-import hashlib
 import os
 import random
 import re
 import shutil
-import struct
+import signal
 import subprocess
 import sys
 import time
@@ -28,7 +31,7 @@ sys.path[:0] = [str(ROOT), str(ROOT / 'tools')]
 import emu  # noqa: E402
 import upd89  # noqa: E402
 from boardgen import boardgen  # noqa: E402
-from sgold import full, layout_plan, update  # noqa: E402
+from sgold import contract, full, layout_plan, universal, update  # noqa: E402
 
 stock_volumes = full.stock_volumes
 
@@ -63,20 +66,18 @@ def sgold_test(base_class, failed, old, new):
             self.left, self.right, self.down = 'f1', 'f2', 'down'
             self.image = (ROOT / 'build/sgold-132x176-debug/fw89-sgold-132x176.img').read_bytes()
 
-        def new_image(self, name=None):
+        def new_image(self, name=None, needs=contract.NEEDS_START, extra=4096):
             """Changed as another build is: a string, more bytes at the end, a new header."""
-            image = bytearray(self.image)
-            if image.count(old) != 1:
+            at = full.BODY - full.START
+            body = bytearray(self.image[at:-contract.TAIL])
+            if body.count(old) != 1:
                 raise failed(f'{old!r} is not once in the image')
-            at = image.index(old)
-            image[at:at + len(new)] = new
-            image += random.Random(89).randbytes(4096)
+            text = body.index(old)
+            body[text:text + len(new)] = new
+            body += random.Random(89).randbytes(extra)
             if name:
-                image[0x54:0x5C] = name.ljust(8, b'\0')
-            struct.pack_into('<I', image, 0x5C, len(image))
-            image[0x64:0x84] = bytes(32)
-            image[0x64:0x84] = hashlib.sha256(image).digest()
-            return bytes(image)
+                body[0x54:0x5C] = name.ljust(8, b'\0')
+            return self.image[:at] + contract.seal(body, needs)
 
         def pack(self, path, parts, layouts=None):
             upd89.pack(path, 'FW89 test', '9.9', 'Changed for the test.\nSecond line.', [], parts,
@@ -130,11 +131,11 @@ def sgold_test(base_class, failed, old, new):
 
         def files(self, parts):
             """The refused files: (name, what)."""
-            image = self.new_image()
-            other = self.new_image(b'99x99')
-            low, body = update.parts(image)
-            self.pack(self.data / 'other.upd89', [(low[0], other[:SECTOR]),
-                                                  (body[0], other[body[0] - low[0]:])])
+            low, body = update.parts(self.new_image())
+            for name, data in (('other', self.new_image(b'99x99')),
+                               ('newer', self.new_image(needs=contract.START_NUMBER + 1)),
+                               ('bare', self.image[:body[0] - low[0]] + b'\xff' * 0x10000)):
+                self.pack(self.data / f'{name}.upd89', [low, (body[0], data[body[0] - low[0]:])])
             self.pack(self.data / 'none.upd89', parts, [])
             self.pack(self.data / 'layout.upd89', parts,
                       [x for x in update.layouts() if x != self.layout])
@@ -143,6 +144,7 @@ def sgold_test(base_class, failed, old, new):
             (self.data / 'text.upd89').write_text('not a zip\n')
             return (('other', 'another image'), ('none', 'no layout'), ('layout', 'other layouts'),
                     ('place', 'a place outside'), ('half', 'half the firmware'),
+                    ('newer', 'a firmware for a newer Start'), ('bare', 'a body without a header'),
                     ('text', 'not an update'))
 
         def refuse(self, name, what):
@@ -166,6 +168,43 @@ def sgold_test(base_class, failed, old, new):
             self.check(last >= 0 and opened == changed,
                        f'opened {[hex(b) for b in opened]}, changed {[hex(b) for b in changed]}')
 
+        def cut(self, start):
+            """The power gone in the middle of the body; the flash as it was then."""
+            self.wait(r'updater: a0[0-9a-f]{6} [^\n]*written[^\n]*\n(?:[^\n]*\n)*?[^\n]*updater: a0[0-9a-f]{6} [^\n]*written',
+                      start, 300, 'two blocks written')
+            pid = int((self.run_dir / 'pid').read_text())
+            os.kill(pid, signal.SIGKILL)
+            while Path(f'/proc/{pid}').exists():
+                time.sleep(0.05)
+            self.check('updater: done' not in self.text(start), 'cut before the end')
+            data = self.flash_file().read_bytes()
+            self.emu('stop', self.name)
+            return data
+
+        def repair(self, cut, image):
+            """What a user sees after the cut, and the way out of it."""
+            self.check(cut[full.START:full.BOOT_END] == image[:SECTOR], 'the Start is untouched')
+            try:
+                contract.check_body(cut[full.BODY:full.START + len(image)])
+                self.check(False, 'the cut firmware is not whole')
+            except ValueError:
+                pass
+            flash = self.out / 'cut.bin'
+            flash.write_bytes(cut)
+            self.emu('start', self.name, '--device', f'siemens-{self.board}', '--flash', flash,
+                     '--serial', '--sim', 'none', '--battery', BATTERY)
+            pid = int((self.run_dir / 'pid').read_text())
+            end = emu.PhoneDeadline(self.name, 20)
+            while Path(f'/proc/{pid}').exists() and not end.expired():
+                time.sleep(0.1)
+            self.check('the firmware is incomplete, switching off' in self.text() and
+                       not Path(f'/proc/{pid}').exists(), 'the Start refuses it and switches off')
+            self.emu('stop', self.name)
+            at, data = universal.files(image, 'FW89')['FW89_Firmware_From_0084.bin']
+            flash.write_bytes(cut[:at] + data + cut[at + len(data):])
+            self.boot(flash, 'START', 'the start after the repair')
+            self.send('fw89 fs ls /data', r'fs: ls new\.upd89')
+
         def compare(self, before, after, parts):
             want = bytearray(before)
             for offset, data in parts:
@@ -185,7 +224,8 @@ def sgold_test(base_class, failed, old, new):
             smap = boardgen.SGOLD_MAPS
             self.layout = stock_volumes.map_name(self.board, full.stock_map(stock))
             print(f'{self.board}: layout {self.layout}')
-            parts = update.parts(self.new_image())
+            image = self.new_image(extra=0x60000 if self.case == 'cut' else 4096)
+            parts = update.parts(image)
             if self.case == 'disk':
                 start, end = boardgen.SGOLD_APPS[self.layout][-1]
                 parts.append((start + SECTOR,
@@ -208,6 +248,9 @@ def sgold_test(base_class, failed, old, new):
             for name, what in refused:
                 self.refuse(name, what)
             start = self.install('/data/new.upd89')
+            if self.case == 'cut':
+                self.repair(self.cut(start), image)
+                return
             before = self.flash_now(start)
             if self.case == 'refused':
                 self.wait(r'updater: FAIL [^\n]*nothing written', start, 300, 'the refusal')
