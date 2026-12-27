@@ -72,15 +72,15 @@ SCRIPT_SOUND = ['down', 'down', 'down',  # past Profile and the tones
                 'down', 'center',  # Pause on unplug off
                 'soft_right']
 SCRIPT_DISPLAY = ['down', 'center', 'left', 'left', 'down', 'center', 'down', 'down', 'center',
-                  'soft_right'] + ['down'] * 6 + ['center', 'down', 'center', 'soft_right']  # RAM and 3×3
-TOGGLE_RAM = ['down', 'center'] + ['down'] * 7 + ['center', 'soft_right', 'up']
+                  'soft_right'] + ['down'] * 5 + ['center', 'down', 'center', 'soft_right']  # RAM and 3×3
+TOGGLE_RAM = ['down', 'center'] + ['down'] * 6 + ['center', 'soft_right', 'up']
 SCRIPT_TIME = ['down', 'center', 'down', 'down', 'down', 'center', 'down'] + \
     ['right'] * 6 + ['soft_right']
 SCRIPT_KEYPAD = ['down', 'down', 'center', 'down', 'down', 'down', 'center']  # Never -> 2 min
 SCRIPT_SLIDER = ['down', 'down', 'center', 'down', 'center']
-SCRIPT_CPU = ['soft_right', 'down', 'down', 'center', 'down', 'center']  # 208 -> 104 MHz
+SCRIPT_CPU = ['soft_right', 'down', 'down', 'down', 'center', 'down', 'center']  # 208 -> 104 MHz
 # Language last, from Processor: Windows-1251, then Русский (every screen is built again).
-SCRIPT_LANGUAGE = ['soft_right', 'up', 'up', 'up', 'center', 'down', 'down', 'down', 'center',
+SCRIPT_LANGUAGE = ['soft_right', 'up', 'up', 'up', 'up', 'center', 'down', 'down', 'down', 'center',
                    'down', 'center', 'down', 'center',  # T9 on, learning off
                    'up', 'up', 'up', 'up', 'center', 'soft_right', 'soft_right']
 

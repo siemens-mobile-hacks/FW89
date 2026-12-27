@@ -102,7 +102,8 @@ A picture is never scaled. The largest one that fits is drawn, centred:
   `app.` and the package's name for one whose name has a dot (the name alone, with `-` for `_`, is
   taken too); `menu.extras`, else `menu.folder`, for *Other*. An app whose 7cmOS counterpart has
   another name takes that one's picture if it has none of its own: Messages `sms`, Apps `store`, SIM
-  menu `sim-services`, Gallery `pictures`, Speed dial `contacts`.
+  menu `sim-services`, Gallery `pictures`, Speed dial
+  (`speeddial`) `contacts`.
 - **System and status bar:** `system.NAME` and `status.NAME` with the names in
   [ICONS](../../assets/icons/phosphor/ICONS), such as `system.trash` and `status.battery-high`. The
   filled variant of an icon has the same key.

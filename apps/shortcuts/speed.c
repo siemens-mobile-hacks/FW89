@@ -5,9 +5,10 @@
 #include <stdio.h>
 #include <stdlib.h>
 
-#include <fw89/fw89.h>
 #include <fw89/system/speed.h>
 #include <fw89/system/target_pick.h>
+
+#include "shortcuts.h"
 
 #define KEYS 9
 
@@ -16,7 +17,7 @@ struct key {
 	struct fw89_target_look look;
 };
 
-static struct key *keys; /* while the app runs */
+static struct key *keys; /* from their first use until the app closes */
 static unsigned selected;
 static bool from_idle; /* the picker was opened by a held digit */
 
@@ -44,7 +45,7 @@ static void build(fw89_screen *s) {
 	for (unsigned i = 0; i < KEYS; i++)
 		fw89_target_look(&keys[i].target, &keys[i].look);
 	fw89_title(s, fw89_tr("speeddial.name"));
-	fw89_list(s, KEYS, FW89_ROW_SINGLE, row, selected);
+	fw89_list(s, KEYS, FW89_ROW_SINGLE, row, 0);
 	fw89_list_digits(s, true);
 	fw89_softkeys(s, NULL, FW89_ICON_CHECK, fw89_tr("ui.back"));
 }
@@ -140,35 +141,30 @@ static void activate(fw89_screen *s, unsigned i) {
 
 static const struct fw89_screen_def def = {.id = "speed", .build = build, .activate = activate};
 
-static int create(fw89_app *app) {
-	selected = 0;
-	from_idle = false;
-	keys = calloc(KEYS, sizeof(*keys));
+static bool load(void) {
 	if (!keys)
-		return -ENOMEM;
-	for (unsigned i = 0; i < KEYS; i++)
+		keys = calloc(KEYS, sizeof(*keys));
+	for (unsigned i = 0; keys && i < KEYS; i++)
 		speed_read(i + 1, &keys[i].target);
-	return fw89_screen_push(app, &def, NULL) ? 0 : -ENOMEM;
+	return keys != NULL;
 }
 
-static void destroy(fw89_app *app) {
-	(void)app;
+void speed_push(fw89_app *app) {
+	if (!load() || !fw89_screen_push(app, &def, NULL))
+		fw89_error(fw89_tr("ui.no_memory"));
+}
+
+void speed_pick(fw89_app *app, char digit) {
+	if (!load()) {
+		fw89_error(fw89_tr("ui.no_memory"));
+		return;
+	}
+	selected = (unsigned)(digit - '1');
+	from_idle = true;
+	change(app);
+}
+
+void speed_free(void) {
 	free(keys);
 	keys = NULL;
 }
-
-/* A digit: the picker for its key. */
-static void open_key(fw89_app *app, const char *arg) {
-	if (*arg >= '1' && *arg <= '9' && !arg[1]) {
-		selected = (unsigned)(*arg - '1');
-		from_idle = true;
-		change(app);
-	}
-}
-
-const struct fw89_app_def fw89_app_speeddial = {.id = "speeddial",
-        .name = "speeddial.name",
-        .icon = FW89_ICON_DEVICE_MOBILE,
-        .create = create,
-        .open = open_key,
-        .destroy = destroy};

@@ -857,13 +857,14 @@ static void speed_key(unsigned key) {
 		/* In the dialler digits are for numbers: this one stays typed. */
 		ui_toast_show(ui_tr("speeddial.on_idle"), FW89_ICON_INFO);
 	} else {
-		char digit[] = {(char)('0' + key), 0};
+		char arg[8];
+		snprintf(arg, sizeof(arg), "speed:%u", key % 10);
 		dial_forget();
 		ui_show_front();
 		if (t.id[0])
 			fw89_target_open(&t);
 		else
-			ui_app_launch("speeddial", digit, true);
+			ui_app_launch("shortcuts", arg, true);
 	}
 }
 
