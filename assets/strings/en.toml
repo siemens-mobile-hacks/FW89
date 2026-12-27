@@ -1839,8 +1839,7 @@ twice = "The PC changed a file that is protected or that the phone changed too. 
 [update]
 restarts = "Everything open is closed and the phone restarts."
 replaces = "It replaces the firmware in the phone's flash. Everything open is closed and the phone restarts."
-switches_off = "Everything open is closed. At the end the phone switches off: switch it on again."
-switches_off_battery = "FW89 can't read the battery level of this phone: charge it fully first. Everything open is closed. At the end the phone switches off: switch it on again."
+restarts_battery = "FW89 can't read the battery level of this phone: charge it fully first. Everything open is closed and the phone restarts."
 needs_install = "FW89 runs from memory here. It can update only when it is installed in the phone's flash."
 unsupported = "This phone can't install updates by itself."
 cant_read = "Can't read the update file."
@@ -1859,9 +1858,8 @@ written = "Written"
 same = "Already there"
 card = "Put the memory card back."
 done = "Done. Restarting…"
-done_off = "Done. Switch the phone on again."
+done_or_off = "Done. Restarting… If the phone stays off, switch it on."
 refused = "The update can't be installed. Nothing was changed. Restarting…"
-refused_off = "The update can't be installed. Nothing was changed. Switching off…"
 failed = "The update failed. The phone may not start. Install the firmware with a cable."
 
 [theme]
