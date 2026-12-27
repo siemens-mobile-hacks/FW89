@@ -9,6 +9,10 @@ add_test(NAME java.test_midp
 set_tests_properties(java.test_midp PROPERTIES SKIP_RETURN_CODE 77
 	ENVIRONMENT "PYTHONDONTWRITEBYTECODE=1")
 
+add_test(NAME java.test_java_play
+	COMMAND "${FW89_PYTHON}" -B test_java_play.py
+	WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}")
+
 # Every phone has its com.siemens.OSVersion (services/java/src/stock_version.h).
 add_test(NAME java.test_stock_version
 	COMMAND "${FW89_PYTHON}" -B test_stock_version.py
