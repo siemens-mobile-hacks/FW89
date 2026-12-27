@@ -150,7 +150,8 @@ flags and the address of a program, three halfwords an event, both banks one aft
 `tools/re/sgold_l1_programs.py` compares them between stocks. The PMB6270's 26 are the same in all 16. The
 Hitachi's are the same within three groups: the HD155155's older ones, the HD155155's with more dummy bits
 (above), and the HD155165BP's, where the ME75v22 differs from the C75v24 and CF75v23 in one event: the FCCH's
-receive ends at 516 without the end telegram there. CX75v13 and v25 have the same.
+receive ends at 516 without the end telegram there. That event's group is not enabled (C75v24 trace), so
+it makes no difference. CX75v13 and v25 have the same.
 `sgold_gsm.test_l1_programs` compares FW89's burst, access burst, neighbour monitors and interference
 measurement with the programs of every phone that has a dump, with both of its transceivers.
 
