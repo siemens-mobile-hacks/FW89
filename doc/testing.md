@@ -176,6 +176,9 @@ passed over, not waited for. `CHECK_ALONE_JOBS=1` runs them one at a time after 
   ...`, for example `nuttx-nsh` (its uptime check), the OBEX tests (the "+++" guards and sieobex's
   timeouts), `power` (the start's `CLOCK_REALTIME`) and `cut-format` (host-time pauses between its
   keys);
+- **The phone's time stands still while the phone sleeps:** it is the STM's count, and the emulator stops the
+  STM with the oscillator. A wait of 5 s has taken 18 s while the phone dozed between a vibration's pulses. So
+  a test may only rely on a wait being at least as long as asked, never on something having gone on no longer.
 - ends every console pattern it reads a value from with the line's end, so that it can't match a
   line still being written;
 - runs its long, independent stages as parts (`--parts`, an argument `--part P`), so that the
