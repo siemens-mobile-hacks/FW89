@@ -27,6 +27,9 @@ from bt_peer import inquire, peer  # noqa: E402
 import emu  # noqa: E402
 
 
+UPDATE = False  # --update-goldens
+
+
 def check_screen(phone, state, label=None):
     # Ignore the clock and signal. Inspect every row, including the local and
     # remote addresses, the peer name, the selected action and the softkeys.
@@ -57,7 +60,14 @@ def check_screen(phone, state, label=None):
     # The connected screen now shows the peer name and two addresses.
     # Keep Disconnect pixel-exact, excluding the scrollbar.
     region = (0, 77, 230, 126) if state == 'connected' else (0, 0, 240, 300)
-    with Image.open(ROOT / f'test/emu/el71/goldens/bluetooth-{state}.png') as golden:
+    saved = ROOT / f'test/emu/el71/goldens/bluetooth-{state}.png'
+    if UPDATE:
+        emu.phone_sleep(phone.name, 5)
+        assert emu_ok('shot', phone.name, out)
+        with Image.open(out) as screen:
+            screen.crop((0, 20, 240, 320)).convert('RGB').save(saved)
+        return
+    with Image.open(saved) as golden:
         expected = golden.crop(region).tobytes()
     deadline = emu.PhoneDeadline(phone.name, 45)
     while True:
@@ -242,12 +252,16 @@ def walk(phone, path, addr):
 
 
 def main():
+    global UPDATE
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--board', choices=['el71', 's75'], default='el71')
     parser.add_argument('--name', default='bluetooth-el71')
     parser.add_argument('--no-build', action='store_true')
     parser.add_argument('--flash', type=Path, help='prebuilt debug emulator flash')
+    parser.add_argument('--update-goldens', action='store_true',
+                        help='save the screens as the EL71 goldens instead of comparing them')
     args = parser.parse_args()
+    UPDATE = args.update_goldens
     with tempfile.TemporaryDirectory(prefix='fw89-bt-') as tmp:
         flash = args.flash
         if not flash:
