@@ -25,4 +25,5 @@ python3 tools/emu/emu.py start s66-bt --device siemens-s66 --flash <copy of S66v
 
 ## Effect on FW89
 
-Bluetooth on the SGOLD phones can't be developed or tested in the emulator.
+`tools/emu/bluemoon_peer.py` plays the controller from outside, with the answers that the stocks' own checks
+ask for. What a real one answers stays unproven.
