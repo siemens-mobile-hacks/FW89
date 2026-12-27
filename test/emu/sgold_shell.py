@@ -45,6 +45,13 @@ PROFILES = {
 
 SIRIUS = ('cx75', 'm75')
 SK65 = ('sk65', 'sk65ru')
+
+
+def phone_menu_key(phone):
+    """On the idle screen. The SK65's END opens the switcher (D213)."""
+    return 'f2' if phone in SK65 else 'f4'
+
+
 GROUPS = {'r65': [p for p in PROFILES if p not in SIRIUS + SK65],
           'sirius': SIRIUS, 'sk': SK65, 'all': list(PROFILES)}
 EXPANDER_KEYS = {
@@ -142,6 +149,19 @@ def wait(con, pattern, offset=0, timeout=20):
             return match
         require(not deadline.expired(), f'waiting for {pattern}: {log[-320:]}')
         time.sleep(0.025)
+
+
+def command(con, line, answer, timeout=30):
+    """The match of answer after "fw89 LINE" on con's console. Sent again if the console never showed it:
+    the accessory detection after a start or a charger's change takes the console's pins."""
+    start = len(con.text())
+    for last in (False, False, True):
+        run(*EMU, 'serial', con.name, '--send', f'\\rfw89 {line}\\r')
+        deadline = PhoneDeadline(con.name, 5)
+        while not (heard := f'fw89 {line}' in con.text()[start:]) and not deadline.expired():
+            time.sleep(.05)
+        if heard or last:
+            return wait(con, answer, start, timeout)
 
 
 def check_input(name, con, profile, total, artifacts):

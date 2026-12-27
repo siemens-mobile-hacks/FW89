@@ -43,3 +43,12 @@ siemens-sk65ru. Numbers below are hexadecimal unless noted.
    captured during early board detection into retained internal SRAM. The
    cable loader must pass the full package. Both Hall signals are active low. The emulator starts
    open (P3/P5 levels 1/0), moves through 1/1, then reaches 0/1 closed.
+8. The stock never polls the expander or the switches (v50, a GPIO, SCU, CAPCOM and I2C trace with
+   keys pressed). P7's function 0003 is EXTI1: SCU_EXTI_EDGE is set to its falling edge (A0979E2C), its
+   SRC cleared (A0979858) and enabled (A0979D6C). Each press and each release gives one interrupt,
+   which clears the request (A0979EAC), and one read of the events 25 us later. P3's function is
+   CAPCOM0 CC0 and P5's CAPCOM1 CC0, both on both edges (CCM0 mode 3, A0979E2C) from 0.35 s after the
+   start, their requests enabled at 3.8 s (A0979D6C).
+9. FW89 does the same. Its differences: the switches count from the start of the input service; after a
+   read with P7 still low it reads again 10 ms later, and 100 ms after a failed read, so that no lost edge
+   leaves the keypad silent. The stock's answer to either wasn't read.

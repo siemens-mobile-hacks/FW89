@@ -162,7 +162,9 @@ a pin set to the value it has, a rate set twice and the automatic baud detection
 undoes (`simplify()` in the tool; `--raw` shows everything).
 
 The emulator test `sgold-bluetooth` holds FW89 to the same list on each of the six phones, and
-`hal.test_bluetooth_sgold` and `bluetooth.bluemoon` do so on the host. What this proves is what each phone
+`hal.test_bluetooth_sgold` and `bluetooth.bluemoon` do so on the host. `--check --sleep` does the same for the
+controller's sleep, a call of the controller and the way back: all six stocks were run (CX75 v25, M75 v12),
+and `sgold-bluetooth` holds FW89 to it. A wake-up by the phone was traced on the S65, SP65 and SK65. What this proves is what each phone
 sends and when. How a real BlueMoon answers comes from the checks in the stock, not from a chip.
 
 ### BlueMoon start
@@ -188,7 +190,7 @@ S66 v34 unless noted. `bluetooth_bluemoon_activate_driver` `A09F3BC4` is the ent
 | 13 | `FC1F` with bytes 0–1A of the record, the address first: Command Status, event `FF 02 19 00` | `A12F8044` |
 | 14 | Up to version 73A: `FC89 1A 01 22` | `A12F8044` |
 | 15 | `FC11 00 01`: leaves the mode and restarts; Command Complete, event `FF 01 00` within 900 ms, then 600 ms of rest | `A12F8044` |
-| 16 | HCI Reset and the host's own commands | `HCI_RunControllerInitStep` `A09F1372` |
+| 16 | HCI Reset, then the event of "BlueMoon sleep", 1, and the host's own commands. All but the S66 first send `FC11 01 00`, `FC22 00`, `FC24`, `FC11 00 01` and wait for `FF 01 00`; what the two do isn't known | `HCI_RunControllerInitStep` `A09F1372`, its table of steps: S66 `A1076BE4`; S65 v58 `A0C06D38`, SP65 `A0C018A0`, SK65 v50 `A0906828`; CX75 v25 and M75 v12 traces |
 
 An answer has 125 ms, a configuration 555 ms. After any failure the line is closed and all of it starts
 again, five times in all (`BtStart_RetryOrFail` `A12F7F50`).
@@ -200,14 +202,35 @@ Record checks (`A09F3A84`): 60 bytes, a version below 6, bits 0–2 and 5 of byt
 address that isn't all 00 or FF. Without a valid record the stock uses defaults in its ROM image.
 
 After the reset the stock reads the local version. For the LMP subversion 750 it sends eleven tuning
-commands first (`A1076BE4`), all versions get `FC26 00 01 00`, which closes the voice loop. These come
-from the code only: with the played controller no stock goes on after HCI Reset.
+commands first (`A1076BE4`), all versions get `FC26 00 01 00`, which closes the voice loop. The
+latter is in every trace; the tuning comes from the code only, the played controller has another version.
 
 Switch-off (`A14295B4`), the same on every phone: CLK32 off, CON = 0, WHBCON = 710, FCCON = 0, FIFOs
 flushed, GPIO 57 = 700, CLC = 0, register 58 = 02, GPIO 41 low. GPIO 16–19 stay as they are.
 
 The bytes are moved by the USART's FIFO interrupts, also where the function names say DMA. Overrun and
 framing errors are only counted (`A1429FD4`); a byte that starts no packet is skipped (`A11983F4`).
+
+### BlueMoon sleep
+
+S66 v34 unless noted. The controller and USART1 sleep between uses; each side can wake the other over a line
+of its own: GPIO 41 (WAKEUP_BT, the phone's) and KP_IN6 = GPIO 6 (WAKEUP_GSM, the controller's). Its state is
+the block A843C1F4: `prepared`, `asleep` (2), `waking`, `UART stopped` (2) and `skip once`.
+
+| # | Fact | Source |
+|---|---|---|
+| 1 | After HCI Reset's Command Complete the phone sends nothing until the vendor event `FF 00` or `FF 05`. | `HCI_HandleGeneralEvent` A1018C44 to `HCI_RunControllerInitStep` A09F1372; trace: without the event no further command |
+| 2 | The commands: `FC07 01` prepares (once after each start or wake), `FC0B` (no parameters) enters, `FC0C` (none) leaves the low-power mode. | builders A09F0C14, A09F0C5E, A09F0C52 |
+| 3 | When: checked after every event and by a timer of 100 slots (62.5 ms). Nothing being sent, no command without its answer, every connection in hold, sniff or park, no voice link, no message waiting in the stack, the start finished. Then `FC07 01`, at the next check `FC0B`. | `HCI_TryEnterLowPowerMode` A1019DD4, `HCI_CmdCompleteEventHandler` A1019FDA, `BT_CountLowPowerConnections`, `BT_IsIdleCounterExpired` A15BD4F2 |
+| 4 | `FC0B`'s Command Complete with status 0: asleep, and USART1 is stopped at once. Another status: awake, tried again later. | A1017E40 |
+| 5 | The vendor event `FF 0C` says that the controller went to sleep by itself; USART1 is stopped at the next check. | `HCI_ConfirmLowPowerEntry` A1129C18 |
+| 6 | **Stop**: IMSC saved, then 0; CON without its error flags, ABCON, FCCON, BG, FDV saved; BG = FDV = 0; both FIFOs flushed (103); ICR = FFFFFFFF; USART1's clock vote, bit 13 of the deep-sleep veto, given back. CLC stays 200 and FCCON as it is, so RTS isn't released. **Start**: the vote, then all of it back, FIFOs flushed, ICR, IMSC. | `BtPhy_SetSleep` A1428C0C, `usart1_suspend` A100AEF0 |
+| 7 | **The phone wakes it**: USART1 started, GPIO 41 high, nothing sent until the vendor event `FF 0D`. Then GPIO 41 low and what waits is sent. **CX75 and M75**: only if the event's parameter isn't 0; with 0 ("already awake" in their own trace text) they call the wake-up routine again, which does nothing while it waits. | `HCI_WakeupModule` A11294EA, `BT_TransportRequestWakeup` A09F3EB4, `End_LPM` A1019A5A; CX75 v25 A0546EAE, v13 A0545DB2; the text is in no other stock |
+| 8 | Without `FF 0D` within 4000 slots (2.5 s; **CX75 and M75: 100 slots, 62.5 ms**) it sends `FC0C`, GPIO 41 low. | timer message 10, `HCI_OnModuleAwake` A1129BD0 |
+| 9 | **The controller wakes the phone**: a rising edge on GPIO 6, which is 0003, input function ALT2, CAPCOM1's channel 4: CCM1 MOD4 = 1, CC4_SRC F41000E4 = 4000, then 1000, VIC 88. The handler starts USART1, sends `FC0C` and sets GPIO 41 low. | `bluetooth_bluemoon_init_board_resources` A14289D8, handler A1429D30 |
+| 10 | `FC0C`'s Command Complete doesn't end it: GPIO 41 goes high and the phone waits for `FF 0D` as in 7, also when one has just come. So the controller has to send one after every rise: played without that, or with the parameter 0, the CX75 v25 and M75 v12 repeat 8 and 10 for ever. | A1017E54; traces |
+| 11 | On the subversion 750 a Read Local Version goes out before anything else after `FF 0D`. | A1019A5A |
+| 12 | Switched off, GPIO 6 is 500 (output, low), CC4_SRC 0, then 4000. | `A14295B4`, trace |
 
 ### What FW89 does differently
 
@@ -220,7 +243,15 @@ framing errors are only counted (`A1429FD4`); a byte that starts no packet is sk
 | Without a valid record Bluetooth doesn't start | the stock's defaults are Siemens data |
 | A refused configuration, or one without its completion event, starts the next try | the S65's stock sends nothing more after either and keeps the line open for the minute that was watched |
 | Between two tries register 58 = 02 is written at the close too, and CLK32 goes off | the stock leaves both until the next open; the controller is in reset either way |
-| No low-power mode (`FC07`, `FC0B`, `FC0C`, WAKEUP_BT, KP_IN6) | the SGOLD images have no sleep that would stop the USART |
+| The controller's sleep is tried from the service's idle wait, 62.5 ms after the last traffic, not after every event | the same rest, without a timer of its own; nothing is tried during a start, a search or a transfer |
+| A refused `FC0B` is tried again after 5 s, not 62.5 ms | the stock's rate would keep the phone awake |
+| `FC07` or `FC0B` without an answer for 1 s: no more tries until Bluetooth starts again, with a log line | the stock's own reaction wasn't read |
+| After three `FC0C` without `FF 0D` the controller is started again | the stock repeats them for ever |
+| A line of the controller's that is still high 100 ms after the phone went to sleep counts as a call | the stock has only the edge |
+| The overrun flag is cleared when USART1 starts again | FW89's own overrun check would take what came meanwhile for an error |
+| Without the event after HCI Reset the start goes on after 900 ms | the stock waits for ever |
+| No extra Read Local Version after `FF 0D` on subversion 750 | FW89's commands wait for their answers; what the dummy is for isn't known |
+| Host settings such as `0C31`, `0C33`, `0C49` and `0C1C` aren't sent | FW89's service has its own on all phones ([bluetooth.md](bluetooth.md)) |
 
 ### Links and the order of data
 

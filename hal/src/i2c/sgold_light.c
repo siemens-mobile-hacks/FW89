@@ -553,8 +553,7 @@ bool hal_sgold_power_off(void) {
 }
 
 #ifdef FW89_SK65
-/* SK65 COP8 expander. Caller polls the active-low event line from the
- * input thread. Neither the IRQ path nor the display waits in this loop. */
+/* SK65 COP8 expander. The input thread calls when the active-low event line fell. */
 bool hal_sk65_init(void) {
 	GPIO_PIN(3) = 3;
 	GPIO_PIN(5) = 3;

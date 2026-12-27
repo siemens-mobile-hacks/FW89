@@ -152,15 +152,35 @@ int main(void) {
 	assert(start(5, NO_EVENT, &out) == -ETIMEDOUT && commands == 5);
 	assert(start(7, NO_EVENT, &out) == -ETIMEDOUT && commands == 7);
 
-	/* After the HCI Reset: settings for one version alone, then the voice loop. */
-	seen[0] = 0;
-	commands = 0;
+	config.radio[8] = 9;
+	/* After the HCI Reset: nothing before the controller's own event, which has two forms, then settings
+	 * for one version alone, then the voice loop. */
 	wrong.at = 0;
-	head = tail = 0;
-	assert(bluemoon_tune(9, stop) == 0 && !strcmp(seen, "1001 fc26:000100"));
+	for (unsigned code = 0; code <= 5; code += 5) {
+		seen[0] = 0;
+		commands = 0;
+		head = tail = 0;
+		EVENT(0x20, 1, 0);
+		EVENT(0xff, 2, code, 0);
+		since = ms;
+		assert(bluemoon_tune(&config, stop) == 0 && !strcmp(seen, "1001 fc26:000100") && ms == since);
+	}
+	/* One that doesn't send it is waited for, and used. */
+	seen[0] = 0;
+	since = ms;
+	assert(bluemoon_tune(&config, stop) == 0 && !strcmp(seen, "1001 fc26:000100"));
+	assert(ms - since >= 900 && ms - since <= 920);
+	/* The other five stocks' two commands, in a manufacturer mode of their own. */
+	config.fc22 = true;
+	seen[0] = 0;
+	EVENT(0xff, 2, 0, 0);
+	assert(bluemoon_tune(&config, stop) == 0);
+	assert(!strcmp(seen, "fc11:0100 fc22:00 fc24 fc11:0001 1001 fc26:000100"));
+	config.fc22 = false;
 	subversion = 0x750;
 	seen[0] = 0;
-	assert(bluemoon_tune(9, stop) == 0);
+	EVENT(0xff, 2, 0, 0);
+	assert(bluemoon_tune(&config, stop) == 0);
 	assert(!strcmp(seen, "1001 fc11:0100 fc89:1f000c fc89:1a005b fc89:1b00f6 fc89:1c00fc fc89:1d0001 fc89:1e0001 "
 	                     "fc11:0001 fc11:0100 fc8d:82ef801c fc11:0000 fc26:000100"));
 	/* A controller that refuses one of them still works. */
@@ -168,7 +188,7 @@ int main(void) {
 	wrong.at = 3;
 	wrong.how = REFUSE;
 	head = tail = 0;
-	assert(bluemoon_tune(9, stop) == 0 && commands == 13);
+	assert(bluemoon_tune(&config, stop) == 0 && commands == 13);
 	puts("PASS BlueMoon start");
 	return 0;
 }

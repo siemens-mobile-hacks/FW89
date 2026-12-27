@@ -15,6 +15,7 @@
 #endif
 #include <hal/bluetooth.h>
 #include <hal/boot.h>
+#include <hal/capcom_edge.h>
 #include <hal/clk32.h>
 #include <hal/dma.h>
 #include <hal/gpio.h>
@@ -24,6 +25,8 @@
 #include <hal/stm.h>
 #include <pmb887x.h>
 #include <peripheral/pmic/D1094XX.h>
+
+#include "bluemoon_sleep.h"
 
 #ifdef FW89_BOARD_CPU_PMB8875
 #define BT_SGOLD 1
@@ -43,6 +46,7 @@
 #define hal_dma_usart1_tx_give()      ((void)0)
 #define hal_dma_reachable(data, size) false
 #define PIN_WAKEUP GPIO_PIN41 /* I2S3_WA, to the BlueMoon; high wakes it */
+#define PIN_CALL   GPIO_KP_IN6 /* the BlueMoon's, CAPCOM1's channel 4; its rising edge wakes the phone */
 #define PIN_IRDA   GPIO_RF_STR1 /* the infrared module on the same wires; high switches it off */
 #define TX_TRIGGER 1u
 #else
@@ -101,6 +105,19 @@ static bool pin_armed, pin_woke;
 static uint32_t peer_since, pin_received, baud_now;
 static uint32_t peer_sleeps, peer_wakes, host_wakes, host_retries;
 
+#if BT_SGOLD
+/* The BlueMoon's own sleep (bluemoon_sleep.h). Its events never reach the reader, who sees an event
+ * once it is whole: rx up to `visible`. All of it with interrupts masked. */
+static struct moon moon;
+static unsigned visible, event_start, event_size;
+static uint8_t event_head[6], commands_due;
+static uint32_t missed_calls;
+static bool sleep_logged, give_up_logged, refusal_logged;
+#define RX_END visible
+#else
+#define RX_END head
+#endif
+
 static int controller_run(bool run) {
 #if BT_SGOLD
 	return hal_sgold_pmic_bluetooth(run);
@@ -131,6 +148,12 @@ void hal_bt_dump(const char *why) {
 	hal_log(HAL_LOG_ERR, "bt: controller state=%d sleeps=%lu wakes=%lu host_wakes=%lu retries=%lu due=%02x", peer,
 	        (unsigned long)peer_sleeps, (unsigned long)peer_wakes, (unsigned long)host_wakes,
 	        (unsigned long)host_retries, reply_due);
+#if BT_SGOLD
+	hal_log(HAL_LOG_ERR, "bt: bluemoon state=%d sleeps=%lu calls=%lu wakes=%lu retries=%lu refusals=%lu due=%02x "
+	        "stopped=%d wake=%08lx call=%08lx", moon.state, (unsigned long)moon.sleeps, (unsigned long)moon.calls,
+	        (unsigned long)moon.wakes, (unsigned long)moon.retries, (unsigned long)moon.refusals, commands_due,
+	        moon.stopped, (unsigned long)GPIO_PIN(PIN_WAKEUP), (unsigned long)GPIO_PIN(PIN_CALL));
+#endif
 	hal_log(HAL_LOG_ERR, "bt: usart1 clc=%08lx id=%08lx con=%08lx bg=%08lx fdv=%08lx fstat=%08lx",
 	        (unsigned long)USART_CLC(USART1), (unsigned long)USART_ID(USART1),
 	        (unsigned long)USART_CON(USART1), (unsigned long)USART_BG(USART1),
@@ -217,6 +240,36 @@ static bool handshake(uint8_t b) {
 	return false;
 }
 
+#if BT_SGOLD
+static void act(unsigned actions);
+
+/* After handshake() and the ring have taken it. */
+static void follow_event(uint8_t b) {
+	if (h4.type != 4 || h4.lost) {
+		visible = head;
+		return;
+	}
+	if (h4.header == 2) {
+		event_start = head - 1;
+		event_size = 0;
+		return;
+	}
+	if (event_size < sizeof(event_head))
+		event_head[event_size] = b;
+	event_size++;
+	if (h4.header || h4.left)
+		return;
+	unsigned actions;
+	if (moon_event(&moon, event_head, event_size < sizeof(event_head) ? event_size : sizeof(event_head),
+	            hal_stm_us(), &actions))
+		head = event_start;
+	else
+		moon_traffic(&moon, hal_stm_us());
+	visible = head;
+	act(actions);
+}
+#endif
+
 /* In the IRQ or with IRQs masked. Leave the FIFO occupied when the ring
  * fills. Deassert RTS at three bytes, leaving five slots in flight. */
 static void drain(void) {
@@ -233,8 +286,12 @@ static void drain(void) {
 		}
 		uint8_t b = (uint8_t)USART_RXB(USART1);
 		received++;
-		if (!handshake(b))
+		if (!handshake(b)) {
 			rx[head++ % RX_SIZE] = b;
+#if BT_SGOLD
+			follow_event(b);
+#endif
+		}
 	}
 }
 
@@ -246,6 +303,141 @@ static void refill(void) {
 		sent++;
 	}
 }
+
+#if BT_SGOLD
+static void flush_fifos(void) {
+	USART_RXFCON(USART1) = USART_RXFCON_RXFEN | USART_RXFCON_RXFFLU | (1u << USART_RXFCON_RXFITL_SHIFT);
+	USART_TXFCON(USART1) = USART_TXFCON_TXFEN | USART_TXFCON_TXFFLU |
+	                       (TX_TRIGGER << USART_TXFCON_TXFITL_SHIFT);
+}
+
+/* The stocks' usart1_suspend() (doc/hw/bluetooth-stock.md, "BlueMoon sleep", 6), register for
+ * register. CLC stays, and with FCCON the RTS. */
+static struct {
+	uint32_t imsc, con, abcon, fccon, bg, fdv;
+} stopped_uart;
+
+static void uart_stop(void) {
+	stopped_uart.imsc = USART_IMSC(USART1);
+	USART_IMSC(USART1) = 0;
+	stopped_uart.con = USART_CON(USART1) & ~(USART_CON_PEN | USART_CON_FEN | USART_CON_OEN);
+	stopped_uart.abcon = USART_ABCON(USART1);
+	stopped_uart.fccon = USART_FCCON(USART1);
+	stopped_uart.bg = USART_BG(USART1);
+	stopped_uart.fdv = USART_FDV(USART1);
+	USART_BG(USART1) = 0;
+	USART_FDV(USART1) = 0;
+	flush_fifos();
+	USART_ICR(USART1) = UINT32_MAX;
+}
+
+static void uart_start(void) {
+	USART_CON(USART1) |= stopped_uart.con;
+	USART_ABCON(USART1) = stopped_uart.abcon;
+	USART_FCCON(USART1) = stopped_uart.fccon;
+	USART_BG(USART1) = stopped_uart.bg;
+	USART_FDV(USART1) = stopped_uart.fdv;
+	flush_fifos();
+	USART_ICR(USART1) = UINT32_MAX;
+	USART_WHBCON(USART1) = USART_WHBCON_CLROE; /* FW89's own check, not the stocks' */
+	USART_IMSC(USART1) = stopped_uart.imsc | USART_IMSC_RX;
+}
+
+/* Never inside a packet of ours, as send_reply(). */
+static void send_commands(void) {
+	static const struct {
+		uint8_t action, size, bytes[5];
+	} commands[] = {{MOON_PREPARE, 5, {1, 0x07, 0xfc, 1, 1}}, {MOON_ENTER, 4, {1, 0x0b, 0xfc, 0}},
+	        {MOON_LEAVE, 4, {1, 0x0c, 0xfc, 0}}};
+	if (!commands_due || writing)
+		return;
+	for (unsigned i = 0; i < sizeof(commands) / sizeof(commands[0]); i++) {
+		if (!(commands_due & commands[i].action))
+			continue;
+		if (tx_level() + commands[i].size > FIFO_SIZE) {
+			USART_IMSC(USART1) |= USART_IMSC_TX;
+			return;
+		}
+		for (unsigned k = 0; k < commands[i].size; k++)
+			USART_TXB(USART1) = commands[i].bytes[k];
+		commands_due &= ~commands[i].action;
+	}
+}
+
+static void act(unsigned actions) {
+	if (actions & MOON_START)
+		uart_start();
+	if (actions & (MOON_LINE_HIGH | MOON_LINE_LOW))
+		GPIO_PIN(PIN_WAKEUP) = GPIO_PS_MANUAL | GPIO_DIR_OUT | (actions & MOON_LINE_HIGH ? GPIO_DATA_HIGH : 0);
+	if (actions & MOON_LEAVE)
+		commands_due = 0;
+	commands_due |= actions & (MOON_PREPARE | MOON_ENTER | MOON_LEAVE);
+	send_commands();
+	if (actions & MOON_STOP)
+		uart_stop();
+	if (actions & MOON_READY) {
+		hal_sem_post(&peer_awake);
+		if (wanted) {
+			wanted = 0;
+			hal_sem_post(&wake);
+		}
+	}
+}
+
+static const struct hal_capcom_line call_line = {.unit = 1, .channel = 4};
+
+static void call_irq(int irq, void *arg) {
+	(void)irq;
+	(void)arg;
+	hal_capcom_edge(call_line, HAL_EXTI_RISING);
+	hal_irqstate_t flags = hal_irq_save();
+	if (active)
+		act(moon_call(&moon, hal_stm_us()));
+	hal_irq_restore(flags);
+}
+
+static bool called(void) {
+	return GPIO_PIN(PIN_CALL) & GPIO_DATA_HIGH;
+}
+
+/* IRQs masked. What is due, and with rest a step towards the sleep; the time until the next. */
+static unsigned moon_step(bool rest, unsigned timeout_ms) {
+	static uint32_t high_since;
+	uint32_t t = hal_stm_us();
+	unsigned actions = moon_poll(&moon, t);
+	if (actions & MOON_FAILED)
+		fault = -EIO;
+	else if (rest && !actions && visible == tail && head == tail && !h4.header && !h4.left)
+		actions |= moon_rest(&moon, t);
+	/* A line that stays high was a call whose edge got lost. */
+	if (moon.state != MOON_ASLEEP || !called()) {
+		high_since = t;
+	} else if (t - high_since >= FALSE_WAKE_US) {
+		missed_calls++;
+		actions |= moon_call(&moon, t);
+	}
+	act(actions);
+	uint32_t left = moon_left(&moon, t, rest);
+	return left == UINT32_MAX || left / 1000u >= timeout_ms ? timeout_ms : left / 1000u + 1u;
+}
+
+/* What a tester's log has to show, each once an open. */
+static void moon_log(void) {
+	if (moon.sleeps && !sleep_logged) {
+		sleep_logged = true;
+		hal_log(HAL_LOG_INFO, "bt: controller asleep, usart1 stopped");
+	}
+	if (moon.refusals && !refusal_logged) {
+		refusal_logged = true;
+		hal_log(HAL_LOG_WARN, "bt: controller refused its sleep, status=%02x", moon.refused);
+	}
+	if (moon.given_up && !give_up_logged) {
+		give_up_logged = true;
+		hal_log(HAL_LOG_WARN, "bt: no answer to a sleep command: awake until Bluetooth starts again");
+		hal_bt_dump("sleep");
+	}
+}
+#endif
 
 static void transmit_irq(int irq, void *arg) {
 	(void)irq;
@@ -261,6 +453,11 @@ static void transmit_irq(int irq, void *arg) {
 	} else if (reply_due && !writing) {
 		USART_IMSC(USART1) &= ~USART_IMSC_TX;
 		send_reply();
+#if BT_SGOLD
+	} else if (commands_due && !writing) {
+		USART_IMSC(USART1) &= ~USART_IMSC_TX;
+		send_commands();
+#endif
 	}
 }
 
@@ -293,19 +490,24 @@ static void receive_irq(int irq, void *arg) {
 	(void)arg;
 	USART_ICR(USART1) = USART_ICR_RX;
 	drain();
-	if (wanted && (fault || head - tail >= wanted)) {
+	if (wanted && (fault || RX_END - tail >= wanted)) {
 		wanted = 0;
 		hal_sem_post(&wake);
 	}
 }
 
-void hal_bt_wait(size_t count, unsigned timeout_ms) {
+static void wait_for(size_t count, unsigned timeout_ms, bool rest) {
 	if (!active || !count)
 		return;
 	hal_irqstate_t flags = hal_irq_save();
+#if BT_SGOLD
+	timeout_ms = moon_step(rest, timeout_ms);
+#else
+	(void)rest;
+#endif
 	if (count > RX_SIZE)
 		count = RX_SIZE;
-	bool wait = !fault && !kicked && head - tail < count;
+	bool wait = !fault && !kicked && RX_END - tail < count;
 	if (wait)
 		wanted = count;
 	kicked = false;
@@ -317,6 +519,17 @@ void hal_bt_wait(size_t count, unsigned timeout_ms) {
 		kicked = false;
 		hal_irq_restore(flags);
 	}
+#if BT_SGOLD
+	moon_log();
+#endif
+}
+
+void hal_bt_wait(size_t count, unsigned timeout_ms) {
+	wait_for(count, timeout_ms, false);
+}
+
+void hal_bt_wait_idle(size_t count, unsigned timeout_ms) {
+	wait_for(count, timeout_ms, true);
 }
 
 void hal_bt_kick(void) {
@@ -331,6 +544,15 @@ void hal_bt_kick(void) {
 	hal_irq_restore(flags);
 }
 
+#if BT_SGOLD
+/* The controller's edge on PIN_CALL wakes the phone, and call_irq() does the rest. */
+bool hal_bt_sleep_enter(void) {
+	return !active || (moon.state == MOON_ASLEEP && !commands_due && !called());
+}
+
+void hal_bt_sleep_exit(void) {
+}
+#else
 static void rx_pin(uint32_t input) {
 	GPIO_PIN(PIN_RX) = input | GPIO_PS_ALT | GPIO_DIR_IN;
 }
@@ -380,6 +602,7 @@ void hal_bt_sleep_exit(void) {
 	hal_exti_disable(WAKE_LINE);
 	pin_armed = false;
 }
+#endif
 
 #if BT_SGOLD
 /* The stocks' own settings at 26 MHz (S66 v34 A847C36C, doc/hw/bluetooth-stock.md). */
@@ -437,12 +660,6 @@ int hal_bt_set_baud(uint32_t baud) {
 }
 
 #if BT_SGOLD
-static void flush_fifos(void) {
-	USART_RXFCON(USART1) = USART_RXFCON_RXFEN | USART_RXFCON_RXFFLU | (1u << USART_RXFCON_RXFITL_SHIFT);
-	USART_TXFCON(USART1) = USART_TXFCON_TXFEN | USART_TXFCON_TXFFLU |
-	                       (TX_TRIGGER << USART_TXFCON_TXFITL_SHIFT);
-}
-
 /* Every write and its place as the stocks of all six phones, doc/hw/bluetooth-stock.md, "BlueMoon
  * start"; tools/re/stock_bluetooth.py compares them. CON alone has the overrun check in addition. */
 static void setup(void) {
@@ -461,6 +678,8 @@ static void setup(void) {
 	set_rate(BT_BAUD);
 	USART_FCCON(USART1) = (6u << USART_FCCON_RTS_TRIGGER_SHIFT) | USART_FCCON_RTS | USART_FCCON_CTSEN |
 	                      USART_FCCON_RTSEN;
+	GPIO_PIN(PIN_CALL) = GPIO_IS_ALT2;
+	hal_capcom_edge(call_line, HAL_EXTI_RISING);
 	GPIO_PIN(PIN_WAKEUP) = GPIO_PS_MANUAL | GPIO_DIR_OUT;
 }
 
@@ -477,6 +696,8 @@ static void teardown(void) {
 	USART_CLC(USART1) = 0;
 	if (controller_run(false) < 0)
 		hal_log(HAL_LOG_ERR, "bt: controller reset failed");
+	hal_capcom_edge(call_line, HAL_EXTI_OFF);
+	GPIO_PIN(PIN_CALL) = GPIO_PS_MANUAL | GPIO_DIR_OUT;
 	GPIO_PIN(PIN_WAKEUP) = GPIO_PS_MANUAL | GPIO_DIR_OUT;
 }
 #else
@@ -527,6 +748,11 @@ void hal_bt_close(void) {
 	        (unsigned long)received, (unsigned long)sent, (unsigned long)refills,
 	        (unsigned long)dma_frames, (unsigned long)peer_sleeps, (unsigned long)peer_wakes,
 	        (unsigned long)host_wakes, (unsigned long)host_retries);
+#if BT_SGOLD
+	hal_log(HAL_LOG_INFO, "bt: controller slept=%lu called=%lu missed=%lu woken=%lu retries=%lu refusals=%lu",
+	        (unsigned long)moon.sleeps, (unsigned long)moon.calls, (unsigned long)missed_calls,
+	        (unsigned long)moon.wakes, (unsigned long)moon.retries, (unsigned long)moon.refusals);
+#endif
 	hal_irqstate_t flags = hal_irq_save();
 	active = false;
 	pin_armed = false;
@@ -657,7 +883,11 @@ int hal_bt_open(void) {
 	hal_irq_disable(VIC_USART1_RX_IRQ);
 	hal_irq_disable(VIC_USART1_TX_IRQ);
 	tx_irq_ok = hal_irq_attach(VIC_USART1_TX_IRQ, transmit_irq, NULL) == 0;
-	ret = BT_HCILL ? hal_exti_attach(WAKE_LINE, HAL_EXTI_FALLING, HAL_IRQ_PRIO_DEFAULT, wake_irq, NULL) : 0;
+#if BT_SGOLD
+	ret = hal_capcom_edge_attach(call_line, call_irq, NULL);
+#else
+	ret = hal_exti_attach(WAKE_LINE, HAL_EXTI_FALLING, HAL_IRQ_PRIO_DEFAULT, wake_irq, NULL);
+#endif
 	if (ret < 0) {
 		hal_log(HAL_LOG_ERR, "bt: wake line attach %d", ret);
 		return ret;
@@ -683,6 +913,11 @@ int hal_bt_open(void) {
 	writing = pin_armed = pin_woke = kicked = false;
 	peer_sleeps = peer_wakes = host_wakes = host_retries = pin_received = 0;
 	baud_now = BT_BAUD;
+#if BT_SGOLD
+	moon_reset(&moon, fw89_board()->bluetooth_wake_us, fw89_board()->bluetooth_wake_flag, hal_stm_us());
+	visible = event_size = missed_calls = commands_due = 0;
+	sleep_logged = give_up_logged = refusal_logged = false;
+#endif
 	hal_sem_init(&peer_awake, 0);
 	hal_sem_init(&wake, 0);
 	hal_sem_init(&tx_done, 0);
@@ -706,6 +941,31 @@ int hal_bt_open(void) {
 	return 0;
 }
 
+#if BT_SGOLD
+/* Claims the line for a packet, the controller awake. */
+static int begin_write(void) {
+	for (;;) {
+		hal_sem_timedwait(&peer_awake, 0); /* an answer that came after its timeout */
+		hal_irqstate_t flags = hal_irq_save();
+		uint32_t t = hal_stm_us();
+		unsigned actions = moon_poll(&moon, t);
+		bool failed = actions & MOON_FAILED;
+		bool ready = !failed && moon_write(&moon, t, &actions);
+		act(actions);
+		if (ready)
+			writing = true;
+		uint32_t left = moon_left(&moon, t, false);
+		hal_irq_restore(flags);
+		if (ready)
+			return 0;
+		if (failed) {
+			hal_bt_dump("wake");
+			return fault = -EIO;
+		}
+		hal_sem_timedwait(&peer_awake, left / 1000u + 1u);
+	}
+}
+#else
 /* Claims the line for a packet, the controller awake. */
 static int begin_write(void) {
 	for (unsigned i = 0; ; i++) {
@@ -730,6 +990,7 @@ static int begin_write(void) {
 		hal_sem_timedwait(&peer_awake, WAKE_MS);
 	}
 }
+#endif
 
 static int write_packet(const uint8_t *data, size_t size, bool use_irq);
 
@@ -745,6 +1006,10 @@ int hal_bt_write(const uint8_t *data, size_t size, bool use_irq) {
 	hal_irqstate_t flags = hal_irq_save();
 	writing = false;
 	send_reply();
+#if BT_SGOLD
+	moon_traffic(&moon, hal_stm_us());
+	send_commands();
+#endif
 	hal_irq_restore(flags);
 	return rc;
 }
@@ -908,20 +1173,30 @@ static int write_packet(const uint8_t *data, size_t size, bool use_irq) {
 	return 0;
 }
 
+static bool usart_runs(void) {
+#if BT_SGOLD
+	return !moon.stopped;
+#else
+	return true;
+#endif
+}
+
 int hal_bt_read(uint8_t *data, size_t size) {
 	if (!active)
 		return -ENODEV;
 	if (!data && size)
 		return -EINVAL;
 	hal_irqstate_t flags = hal_irq_save();
-	drain();
+	const bool runs = usart_runs();
+	if (runs)
+		drain();
 	int count = 0;
 	if (fault) {
 		count = fault;
 	} else {
-		while ((size_t)count < size && tail != head)
+		while ((size_t)count < size && tail != RX_END)
 			data[count++] = rx[tail++ % RX_SIZE];
-		if (head - tail < RX_SIZE)
+		if (runs && usart_runs() && head - tail < RX_SIZE)
 			USART_IMSC(USART1) |= USART_IMSC_RX;
 	}
 	hal_irq_restore(flags);
@@ -930,6 +1205,11 @@ int hal_bt_read(uint8_t *data, size_t size) {
 
 #else
 void hal_bt_wait(size_t count, unsigned timeout_ms) {
+	(void)count;
+	(void)timeout_ms;
+}
+
+void hal_bt_wait_idle(size_t count, unsigned timeout_ms) {
 	(void)count;
 	(void)timeout_ms;
 }

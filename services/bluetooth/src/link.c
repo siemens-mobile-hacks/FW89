@@ -1548,6 +1548,12 @@ static void until(unsigned *wait, uint32_t deadline) {
 		*wait = left > 1 ? left : 1;
 }
 
+/* A link in a low-power mode with nothing on its way: all a BlueMoon asks for before it sleeps. */
+static bool at_rest(const struct link *l) {
+	return l->sniff == SNIFF_ON && l->mode != ACTIVE && !l->traffic && !l->streaming && !command_pending() &&
+	       l->credits == acl_packets(l);
+}
+
 /* How long the link may wait for the controller. Requests, packets to send and audio end the wait
  * with platform_bt_kick(). */
 static unsigned link_wait(const struct link *l) {
@@ -1670,7 +1676,10 @@ int bt_link_run(struct bt_request *req) {
 		if (!rc && !received) {
 			uint32_t start = micros();
 
-			platform_bt_wait(1, link_wait(l));
+			if (at_rest(l))
+				platform_bt_wait_idle(1, link_wait(l));
+			else
+				platform_bt_wait(1, link_wait(l));
 			l->idle_us += micros() - start;
 		}
 	}

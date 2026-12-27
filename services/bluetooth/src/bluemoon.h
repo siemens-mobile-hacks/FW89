@@ -21,5 +21,5 @@ struct bluemoon {
  */
 int bluemoon_start(const struct platform_bluemoon *config, bool (*stop)(void), struct bluemoon *out);
 
-/* After the first HCI Reset: the stock's settings for this version. trim: config->radio[8]. */
-int bluemoon_tune(uint8_t trim, bool (*stop)(void));
+/* After the first HCI Reset: the stock's settings for this phone and the controller's version. */
+int bluemoon_tune(const struct platform_bluemoon *config, bool (*stop)(void));
