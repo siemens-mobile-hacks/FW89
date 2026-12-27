@@ -393,6 +393,9 @@ turns the clock on. A sound that ends while layer 1 rests stops the DSP with an 
 - **The limit is 1 ms.** A DSP that took IDLE but still runs then has its clock cut, with a warning.
 - **After a paging block the clock stops a frame later,** 4.6 ms: the frame interrupt doesn't wait for the DSP to take
   IDLE.
+- **The neighbours are measured after the block.** The stock measures them in the frames of the block's bursts and sends
+  BB_OFF and IDLE when both are over. FW89's layer 1, on SGOLD2 too, measures them in the two frames after the block, when
+  BB_OFF and IDLE have gone out. So the receiver and the clock run up to four frames longer at every other block.
 - **CGU_OSC isn't written:** the value doesn't change.
 - **Charge-only mode** leaves the clock of the DSP, which isn't started there, as the start set it. What the stock
   does there wasn't traced; the charger feeds the phone.

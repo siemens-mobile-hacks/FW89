@@ -438,8 +438,9 @@ def report(stock, ours):
     if None not in awake:
         print(f"DSP's clock on in the last {CAMPED:.0f} s: the stock {awake[0]:.1f} %, FW89 {awake[1]:.1f} %; "
               f'commands to a stopped one: {stock.stopped}, {ours.stopped}')
-        # A frame of 4.6 ms more for each block of 471 ms (doc/hw/sgold-s66-dsp.md, "The DSP's clock").
-        unexplained += ours.stopped + (awake[1] > awake[0] + 2)
+        # A frame of 4.6 ms more for each block of 471 ms and, at every other one, four for the neighbours
+        # (doc/hw/sgold-s66-dsp.md, "The DSP's clock").
+        unexplained += ours.stopped + (awake[1] > awake[0] + 3)
     print(f'{unexplained} differences without a reason')
     return unexplained
 
