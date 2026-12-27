@@ -208,8 +208,8 @@ static void test_sgold2_240x320(void) {
 	test_flash("e71", 13, "BC85", 0x0300);
 	test_flash("el71", 8, "BC85", 0x0300);
 	EXPECT(facts(st64, none, 13, "BC85", 0x0200), "none");
-	CHECK(board("e71")->slider_gpios == 0, "E71 has no slider");
-	CHECK(board("el71")->slider_gpios == 2, "EL71 has a slider");
+	CHECK(board("e71")->slider_gpios == 0 && !board("e71")->slider, "E71 has no slider");
+	CHECK(board("el71")->slider_gpios == 2 && board("el71")->slider, "EL71 has a slider");
 	/* The S68 has the EL71's flash and bootcore: its straps alone keep it out. */
 	EXPECT(facts(st64, none, 4, "BC85", 0x0300), "none");
 	EXPECT(facts(die(0x0089, 0x880D, 25), die(0x0089, 0x881C, 25), 0, "BC75", 0x0202), "none");

@@ -46,6 +46,7 @@
 #include <platform/version.h>
 
 #include "platform/paths.h"
+#include "ui/lock.h"
 #include "ui/multitap.h"
 #include "ui_fonts.h"
 #include "ui_strings.h"
@@ -485,10 +486,13 @@ int ui_file_launch(const char *path, char *why, size_t len);
 void ui_appmgr_init(void);
 /* One key event from platform/input. */
 void ui_appmgr_key(const struct fw89_key *k);
-/* The slider moved (doc/ui/README.md, "Conventions"): the light, the keypad lock and the sound. */
 /* The wired headset's button, let go or (hold) held down. */
 void ui_appmgr_headset_button(bool hold);
-void ui_appmgr_slider(bool closed);
+/* Where the slider is (doc/ui/README.md, "Keypad lock"): the light, the lock and the sound. start:
+   as the phone starts, when only the light follows it. */
+void ui_appmgr_slider(enum ui_slider at, bool start);
+/* Whether the keypad lock leaves this key alone: always while the keypad isn't locked. */
+bool ui_appmgr_lock_passes(const struct fw89_key *k);
 /* Key events went elsewhere: the keys held now act only from their next press. */
 void ui_appmgr_keys_lost(void);
 /* Changes with every press of a key, whatever takes it: a held key acts only where its press
@@ -805,8 +809,17 @@ bool ui_error_shown(void);
 void ui_error_close(void);
 void ui_error_key(const struct fw89_key *k);
 void ui_hud_show(unsigned level, unsigned max);
-void ui_lock_hint(bool unlocking);
-void ui_lock_hint_close(void);
+/* The card that says how to unlock. */
+enum ui_lock_card {
+	UI_LOCK_CARD_NONE,
+	UI_LOCK_CARD_HOLD,    /* hold # */
+	UI_LOCK_CARD_HOLDING, /* # is down: the bar fills */
+	UI_LOCK_CARD_CLOSED,  /* under a closed slider: END, or open it */
+	UI_LOCK_CARD_ASK,     /* "Press OK to unlock", with OK on the left softkey */
+};
+void ui_lock_card_show(enum ui_lock_card card);
+enum ui_lock_card ui_lock_card(void);
+void ui_lock_card_close(void);
 void ui_sysmodal_show(enum ui_sysmodal m, int value);
 void ui_sysmodal_close(void);
 enum ui_sysmodal ui_sysmodal_get(void);
@@ -884,6 +897,7 @@ bool ui_power_restart(void);
 int ui_power_update(void);
 /* Asks powerd to turn the screen off now (END held on the idle screen). */
 void ui_power_screen_off(uint32_t delay_ms); /* a key before then cancels it */
+bool ui_has_slider(void);
 /* Where the slider is, for the keypad's light; opening it lights the screen. */
 void ui_power_slider(bool closed);
 /* The first frame is drawn: powerd lights the screen; false without powerd. */

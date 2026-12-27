@@ -166,6 +166,21 @@ int main(void) {
 	assert(hal_sgold_microphone(true) && reg[0x4d] == 0x40 && reg[7] == 0x0d);
 	refuse[0x4d] = 1;
 	assert(hal_sgold_microphone(false) && !reg[0x4d]);
+
+#ifndef FW89_S66_RAM_LIGHT
+	/* A closed slider: PWM2 off by itself, off too for a light that comes on, and back at the
+	 * level. */
+	light(true);
+	assert(reg[0x13] == 0x40);
+	assert(hal_sgold_light_keypad(false) && !reg[0x13] && reg[0x12] == 0x40);
+	light(false);
+	light(true);
+	assert(!reg[0x13]);
+	assert(hal_sgold_light_pwm(0x20) && !reg[0x13] && reg[0x12] == 0x20);
+	assert(hal_sgold_light_keypad(true) && reg[0x13] == 0x20);
+	light(false);
+	assert(hal_sgold_light_keypad(false) && hal_sgold_light_keypad(true) && !reg[0x13]);
+#endif
 	puts("PASS");
 	return 0;
 }

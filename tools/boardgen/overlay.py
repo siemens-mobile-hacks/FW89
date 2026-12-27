@@ -130,6 +130,7 @@ class Board:
     adc: list                       # (channel, type, r1, r2, nominal), sorted by channel
     adc_battery: int
     slider: list = field(default_factory=list)  # (board name, CPU pin)
+    slider_debounce_ms: int = 0
     card: dict = field(default_factory=dict)    # detect ('high'/'low'), detect_needs_power
     battery: dict = field(default_factory=dict)  # curve [(mV, used)], cutoff_mv, cutoff_floor_mv, start_min_mv
     charging: dict = field(default_factory=dict)  # enabled, write
@@ -790,14 +791,17 @@ def load(name, boards_dir, data_dir):
     roles = _roles(c, overlay, {k[0] for k in keys} | {end['key']})
     adc, battery = _adc(c, cfg, overlay)
 
-    slider = []
+    slider, debounce = [], 0
     slider_table = c.table(overlay, 'slider', '', required=False)
     if slider_table is not None:
-        c.only(slider_table, {'gpio'}, 'slider.')
+        c.only(slider_table, {'gpio', 'debounce_ms'}, 'slider.')
         names = slider_table.get('gpio')
         if not isinstance(names, list) or not names or not all(isinstance(n, str) for n in names):
             c.fail('"slider.gpio" must be a non-empty list of GPIO names')
         slider = [(n, resolve(n)) for n in names]
+        debounce = slider_table.get('debounce_ms')
+        if type(debounce) is not int or not 0 <= debounce <= 1000:
+            c.fail('"slider.debounce_ms" must be 0 to 1000')
 
     card = {}
     card_table = c.table(overlay, 'card', '', required=False)
@@ -833,5 +837,5 @@ def load(name, boards_dir, data_dir):
         hardware_id=hardware_id or 0, ram_size=ram_size, flash=flash, regions=regions,
         bootcore=bootcore, dsp=dsp, audio=audio, panel=panel, pmic=pmic, has_card=has_card,
         gpios=gpios, kp_out=kp_out, kp_in=kp_in, keys=keys, end=end, roles=roles,
-        adc=adc, adc_battery=battery, slider=slider, card=card, battery=battery_profile, charging=charging,
+        adc=adc, adc_battery=battery, slider=slider, slider_debounce_ms=debounce, card=card, battery=battery_profile, charging=charging,
         stock_ffs=stock_ffs, dies=dies, pmic_stock=pmic_stock, exit=exit_region, light=light)

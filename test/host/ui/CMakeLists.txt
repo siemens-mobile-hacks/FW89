@@ -261,10 +261,11 @@ foreach(board el71 s75)
 	add_test(NAME ui.headset.${board} COMMAND ${sname}
 		--walk "${FW89_ROOT}/test/ui/headset.walk"
 		--out "${CMAKE_CURRENT_BINARY_DIR}/shots-${board}" --prefix headset-)
-	if(board STREQUAL "el71")
-		add_test(NAME ui.slider.${board} COMMAND ${sname} --walk "${FW89_ROOT}/test/ui/slider.walk"
-			--out "${CMAKE_CURRENT_BINARY_DIR}/shots-${board}" --prefix slider-)
-	endif()
+	add_test(NAME ui.slider.${board} COMMAND ${sname} --walk "${FW89_ROOT}/test/ui/slider.walk"
+		--out "${CMAKE_CURRENT_BINARY_DIR}/shots-${board}" --prefix slider-
+		--goldens "${CMAKE_CURRENT_SOURCE_DIR}/goldens/${board}")
+	set_tests_properties(ui.slider.${board} PROPERTIES ENVIRONMENT
+		"FW89_TEST_SLIDER=1;ASAN_OPTIONS=detect_leaks=0:exitcode=99;UBSAN_OPTIONS=print_stacktrace=1:halt_on_error=1:exitcode=98")
 	add_test(NAME ui.settings_full.${board} COMMAND ${sname}
 		--walk "${FW89_ROOT}/test/ui/settings-full.walk"
 		--out "${CMAKE_CURRENT_BINARY_DIR}/shots-full-${board}" --prefix settings-
@@ -553,6 +554,12 @@ foreach(board el71 s75)
 				--goldens "${CMAKE_CURRENT_SOURCE_DIR}/goldens/square")
 			list(APPEND square_tests ui.square_${walk}.s75)
 		endforeach()
+		# The SL65 (130x130).
+		add_test(NAME ui.square_slider.s75 COMMAND ${sname} --walk "${FW89_ROOT}/test/ui/slider.walk"
+			--out "${CMAKE_CURRENT_BINARY_DIR}/shots-square-slider" --prefix slider-
+			--goldens "${CMAKE_CURRENT_SOURCE_DIR}/goldens/square")
+		set_tests_properties(ui.square_slider.s75 PROPERTIES ENVIRONMENT
+			"FW89_TEST_SQUARE=1;FW89_TEST_SLIDER=1;ASAN_OPTIONS=detect_leaks=0:exitcode=99;UBSAN_OPTIONS=halt_on_error=1")
 		set_tests_properties(${square_tests} PROPERTIES ENVIRONMENT
 			"FW89_TEST_SQUARE=1;ASAN_OPTIONS=detect_leaks=0:exitcode=99;UBSAN_OPTIONS=halt_on_error=1")
 	endif()
@@ -904,6 +911,13 @@ target_include_directories(test_reminder_time PRIVATE "${FW89_ROOT}/ui/sdk" "${F
 target_compile_options(test_reminder_time PRIVATE -g -O1 ${UI_WARNINGS} -Wpedantic ${UI_SANITIZE})
 target_link_options(test_reminder_time PRIVATE ${UI_SANITIZE})
 add_test(NAME ui.test_reminder_time COMMAND test_reminder_time)
+
+add_executable(test_lock test_lock.c "${FW89_ROOT}/ui/appmgr/lock.c")
+set_target_properties(test_lock PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
+target_include_directories(test_lock PRIVATE "${FW89_ROOT}/ui/include" "${FW89_ROOT}/sdk/include")
+target_compile_options(test_lock PRIVATE -g -O1 ${UI_WARNINGS} -Wpedantic ${UI_SANITIZE})
+target_link_options(test_lock PRIVATE ${UI_SANITIZE})
+add_test(NAME ui.test_lock COMMAND test_lock)
 
 add_executable(test_multitap test_multitap.c "${FW89_ROOT}/ui/textinput/multitap.c")
 set_target_properties(test_multitap PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)

@@ -43,7 +43,7 @@ static int32_t vals[SYS_COUNT] = {
         [FW89_SYS_AUTOLOCK_S] = 0,
         [FW89_SYS_LEGACY_CP1251] = 0,
         [FW89_SYS_KEY_CLICKS] = 0,
-        [FW89_SYS_SLIDER_LOCK] = 1,
+        [FW89_SYS_SLIDER_LOCK] = FW89_SLIDER_LOCK_IDLE,
         [FW89_SYS_CPU_WIDGET] = 0,
         [FW89_SYS_CPU_MAX_MHZ] = CPU_DEFAULT_MHZ,
         [FW89_SYS_RAM_WIDGET] = 0,
@@ -621,10 +621,12 @@ static const struct fw89_screen_def language_def = {
 
 static const int16_t autolocks[] = {0, 30, 60, 120, 300};
 #define N_AUTOLOCKS (sizeof(autolocks) / sizeof(autolocks[0]))
-/* Rows: a section, the times; with a slider, a section and its toggles. */
-#define K_SLIDER_SECTION (1 + N_AUTOLOCKS)
-#define K_SLIDER_LOCK    (2 + N_AUTOLOCKS)
-#define K_SLIDER_SOUNDS  (3 + N_AUTOLOCKS)
+/* Rows: a section, the times; with a slider, a section, what closing it does, a section, its
+ * sounds. */
+#define K_CLOSING        (1 + N_AUTOLOCKS)
+#define K_SLIDER_LOCK    (2 + N_AUTOLOCKS) /* the first enum fw89_slider_lock */
+#define K_SLIDER_SECTION (K_SLIDER_LOCK + FW89_SLIDER_LOCK_ALWAYS + 1)
+#define K_SLIDER_SOUNDS  (K_SLIDER_SECTION + 1)
 
 static bool has_slider(void) {
 	struct fw89_device d;
@@ -644,11 +646,22 @@ static const char *autolock_text(char *buf, size_t len, int32_t s, const char *k
 static void keypad_row(fw89_screen *s, unsigned i, struct fw89_row *r) {
 	(void)s;
 	static char label[N_AUTOLOCKS][32];
-	if (i == 0 || i == K_SLIDER_SECTION) {
+	const bool narrow = fw89_ui_size(FW89_SIZE_SCREEN_W) < 200;
+	const char *const closing[] = {
+	        [FW89_SLIDER_LOCK_NEVER] = "settings.closing_nothing",
+	        [FW89_SLIDER_LOCK_IDLE] =
+	                narrow ? "settings.closing_idle_short" : "settings.closing_idle",
+	        [FW89_SLIDER_LOCK_ALWAYS] =
+	                narrow ? "settings.closing_always_short" : "settings.closing_always",
+	};
+	if (i == 0 || i == K_CLOSING || i == K_SLIDER_SECTION) {
 		r->kind = FW89_ROW_SECTION;
-		r->label = fw89_tr(i ? "settings.slider" : "settings.lock_auto");
-	} else if (i == K_SLIDER_LOCK) {
-		toggle(r, "settings.lock_on_close", st_get(FW89_SYS_SLIDER_LOCK));
+		r->label = fw89_tr(!i               ? "settings.lock_auto"
+		                   : i == K_CLOSING ? "settings.closing_slider"
+		                                    : "settings.slider");
+	} else if (i >= K_SLIDER_LOCK && i < K_SLIDER_SECTION) {
+		radio(r, fw89_tr(closing[i - K_SLIDER_LOCK]),
+		        st_get(FW89_SYS_SLIDER_LOCK) == (int32_t)(i - K_SLIDER_LOCK));
 	} else if (i == K_SLIDER_SOUNDS) {
 		toggle(r, "settings.slider_sounds", st_get(FW89_SYS_SLIDER_SOUNDS));
 	} else {
@@ -663,13 +676,13 @@ static void keypad_build(fw89_screen *s) {
 		if (autolocks[i] == st_get(FW89_SYS_AUTOLOCK_S))
 			focus = 1 + i;
 	fw89_title(s, fw89_tr("settings.keypad_lock"));
-	fw89_list(s, has_slider() ? K_SLIDER_SOUNDS + 1 : K_SLIDER_SECTION, -1, keypad_row, focus);
+	fw89_list(s, has_slider() ? K_SLIDER_SOUNDS + 1 : K_CLOSING, -1, keypad_row, focus);
 	back_softkeys(s, true);
 }
 
 static void keypad_activate(fw89_screen *s, unsigned row) {
-	if (row == K_SLIDER_LOCK)
-		st_set(FW89_SYS_SLIDER_LOCK, !st_get(FW89_SYS_SLIDER_LOCK));
+	if (row >= K_SLIDER_LOCK && row < K_SLIDER_SECTION)
+		st_set(FW89_SYS_SLIDER_LOCK, (int32_t)(row - K_SLIDER_LOCK));
 	else if (row == K_SLIDER_SOUNDS)
 		st_set(FW89_SYS_SLIDER_SOUNDS, !st_get(FW89_SYS_SLIDER_SOUNDS));
 	else if (row >= 1 && row <= N_AUTOLOCKS)

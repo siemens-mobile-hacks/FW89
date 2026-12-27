@@ -1,62 +1,231 @@
 # SPDX-License-Identifier: MIT
 #
-# The EL71's slider (doc/ui/README.md, "Conventions"): closing it locks the keypad if "Lock on
-# close" is set and goes to the idle screen with the app left as it was, opening it unlocks. Host
-# test (test/host/ui/runner.c, ctest ui.slider.el71).
+# The slider of the EL71 and the SL65 and the keypad lock (doc/ui/README.md, "Keypad lock"): what
+# closing it does at each setting, what the keys do while it is closed and locked, and how each
+# position unlocks. Host test (test/host/ui/runner.c, ctest ui.slider.<size>); the rules key by key
+# are test/host/ui/test_lock.c's.
 svc telephony
 cfg noanim=1 hold=1 clock=10:08 date=2026-12-11 lang=en theme=dark
 status batt=76 card=0 play=none charging=0 locked=0 h24=1 signal=3 registration=registered operator=Beeline
 expect home
-# From inside an app: idle, locked, the screen off soon.
-key center
+
+# --- As it comes: closing locks on the idle screen, and the screen goes dark soon.
+slider closed
+saw screen off
+expect home+toast
+key 5                         # dark: only lights the screen
+expect home+toast
+key 5
+expect home+lockclosed
+shot closed
+# Every key says the same, held too, # and the media keys with them.
+key center:long
+expect home+lockclosed
 key hash
+expect home+lockclosed
+key camera
+expect home+lockclosed
+key music
+expect home+lockclosed
+key app_switcher
+expect home+lockclosed
+key soft_left
+expect home+lockclosed
+key play_pause
+expect home+lockclosed
+key volume_up
+expect home+lockclosed
+key volume_down:1500
+expect home+lockclosed
+# END asks; the centre key and the right softkey are a no.
+key end
+expect home+lockask
+shot ask
 key center
-expect settings/sound
-slider closed
+expect home
+key end
+expect home+lockask
+key soft_right
+expect home
+key end
+expect home+lockask
+key 5
+expect home+lockclosed
+# Held, END turns the screen off and leaves the lock.
+key end
+expect home+lockask
+key end:long
 saw screen off
-expect home+toast
-key center                    # dark: only lights the screen
+expect home
+# OK unlocks, and held it does nothing more.
+key end
+expect home+lockask
+key soft_left:long
 expect home+toast
 key center
-expect home+lock
-# Closed again while locked (as after a half-open slider): dark at once.
-slider closed
-saw screen off
+expect menu
+key end
+expect home
+
+# --- The way to unlock follows the slider.
 slider open
+slider closed
+saw screen off
+key 5
+key 5
+expect home+lockclosed
+slider between                # lit and still locked, # in reach
+expect home+lock
+shot between
+key 5
+expect home+lock
+key end
+expect home+lock
+slider closed
+saw screen off
+key end                       # END acts at once in the dark
+expect home+lockask
+slider open                   # unlocks from inside the question
 expect home
 key center
 expect menu
-# The app is on the screen it was on.
-key hash
-expect settings/sound
-key soft_right
-# "Lock on close" off: closing changes nothing but the light, and the app stays in front.
-key down
-key down
-key down
-key down
-key center
-expect settings/keypad-lock
-key up
-key up
-key center
-slider closed
-expect settings/keypad-lock
+key end
+
+# --- Locked with the slider open, # is held as on every phone.
+key hash:long
+expect home+toast
+saw screen off
+key 5
+key 5
+expect home+lock
+key volume_up
+expect home+lock
+key play_pause
+expect home+lock
+slider between
+key 5
+expect home+lock
+key hash:long
+expect home+toast
 slider open
-expect settings/keypad-lock
-key center                    # on again
+
+# --- "Lock on the idle screen": with anything open closing changes nothing.
+key center
+expect menu
+slider closed
+expect menu
+slider open
+expect menu
+key hash
+key center
+expect settings/sound
+slider closed
+expect settings/sound
+key down
+expect settings/sound
+slider open
+expect settings/sound
+key end
+expect home
+key end                       # the END menu is open too
+expect home+sheet
+slider closed
+expect home+sheet
+slider open
+key soft_right
+expect home
+# In the background it doesn't count, nor does a song that plays.
+status play=playing
 slider closed
 saw screen off
 expect home+toast
 slider open
-# A call goes on, in front, with the keypad locked under it, and the screen isn't sent off.
+status play=none
+
+# --- A call: locked under it if the idle screen is behind it, and its keys work.
 status call=active number=8916
 slider closed
 expect call+toast
-key soft_right                # End works while locked too
+key volume_up
+expect call+hud
+key play_pause
+expect call
+key end                       # ends it, asks nothing
 saw hangup
 status call=none
 expect home
+key 5
+expect home+lockclosed
+slider open
+
+# --- The setting.
+key center
+key hash
+expect settings/sound
+key soft_right
+expect settings/settings
+key down
+key down
+key down
+key down
+key center
+expect settings/keypad-lock
+key up                        # wraps to the sounds
+shot setting
+key up
+key center                    # Always lock
+expect settings/keypad-lock
+slider closed                 # from an app
+saw screen off
+expect home+toast
 slider open
 key center
+key hash
+expect settings/keypad-lock   # as it was left
+key up
+key up
+key center                    # Do nothing
+slider closed
+expect settings/keypad-lock
+key end
+expect home
+slider open
+slider closed
+expect home
+key center                    # unlocked
 expect menu
+key end
+# Locked by hand it stays locked, and closing leaves the screen on.
+slider open
+key hash:long
+expect home+toast
+saw screen off
+slider closed
+expect home+toast
+key 5
+key 5
+expect home+lockclosed
+slider open
+expect home
+
+# --- Russian.
+cfg lang=ru
+key center
+key hash
+expect settings/keypad-lock
+shot setting-ru
+key down                      # back to the default
+key center
+key end
+expect home
+slider closed
+saw screen off
+key 5
+key 5
+expect home+lockclosed
+shot closed-ru
+key end
+expect home+lockask
+shot ask-ru
+key soft_left
+expect home+toast

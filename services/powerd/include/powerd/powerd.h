@@ -38,7 +38,7 @@
  *                        screen); the next key lights it, the keypad lock's timer goes on.
  *                        .value > 0: that many ms from now, unless activity comes first
  *   POWERD_REQ_SLIDER    .value 1: the slider is closed, the keypad's light stays off; 0: it isn't,
- *                        and as POWERD_REQ_ACTIVITY
+ *                        and as POWERD_REQ_ACTIVITY (the EL71 and the SL65)
  *   POWERD_REQ_RESTART   the clean switch-off's steps, then a reset (one-way; doesn't return)
  *   POWERD_REQ_UPDATE    writes the update powerd_update_set() has: reply 0, -EAGAIN if the battery
  *                        is too low, or -EINVAL; after 0 the restart's steps, then the updater

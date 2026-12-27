@@ -18,7 +18,6 @@
 #endif
 
 #define RAW_SCANS          16
-#define SLIDER_DEBOUNCE_US 97000u /* fact 15: 21 ticks of 4.615 ms */
 #define SLIDER_IRQ_PRIO    2
 #define NEVER              INPUT_CORE_NEVER
 
@@ -62,6 +61,10 @@ static void keypad_changed(const struct hal_keypad_scan *scan, void *arg) {
 	hal_sem_post(&wake);
 }
 
+static uint32_t slider_debounce_us(void) {
+	return fw89_board()->slider_debounce_ms * 1000u;
+}
+
 static uint8_t slider_read(void) {
 	uint8_t levels = 0;
 
@@ -87,7 +90,7 @@ static void slider_changed(unsigned int line, void *arg) {
 	(void)line;
 	(void)arg;
 	slider_lines_enable(false);
-	slider_due = hal_time_us() + SLIDER_DEBOUNCE_US;
+	slider_due = hal_time_us() + slider_debounce_us();
 	hal_sem_post(&wake);
 }
 
@@ -137,7 +140,7 @@ static void expander_poll(uint64_t now) {
 	uint8_t levels = slider_read();
 	if (levels != last_position) {
 		last_position = levels;
-		position_due = now + SLIDER_DEBOUNCE_US;
+		position_due = now + slider_debounce_us();
 	} else if (position_due && now >= position_due) {
 		position_due = 0;
 		input_core_slider(&core, levels, now);

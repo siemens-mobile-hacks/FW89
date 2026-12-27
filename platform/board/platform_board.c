@@ -19,7 +19,7 @@ void platform_board_device(struct platform_board_device *out) {
 	out->model = b->model;
 	out->chip = FW89_BOARD_CPU_NAME;
 	out->hardware_id = b->hardware_id;
-	out->slider = b->slider_gpios != 0;
+	out->slider = b->slider;
 	out->has_card = b->has_card;
 }
 
