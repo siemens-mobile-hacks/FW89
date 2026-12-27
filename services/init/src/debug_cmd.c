@@ -18,6 +18,7 @@
 #include <platform/board.h>
 #include <platform/cpu.h>
 #include <platform/display.h>
+#include <platform/dsp.h>
 #include <platform/flashmap.h>
 #include <platform/gfxstats.h>
 #include <platform/logs.h>
@@ -873,6 +874,20 @@ static int cell_scan_cmd(int argc, char *argv[]) {
 }
 #endif
 
+#ifdef FW89_DEBUG
+static int dsp_hang_cmd(int argc, char *argv[]) {
+	(void)argv;
+	if (argc != 1) {
+		printf("dsp-hang: usage: fw89 dsp-hang\n");
+		return -1;
+	}
+	int ret = dsp_debug_hang();
+
+	printf("dsp-hang: %d\n", ret);
+	return ret < 0 ? -1 : 0;
+}
+#endif
+
 /* screen: the command draws or reads keys itself, so the UI stops drawing and taking keys
    first (until "fw89 ui-resume"). */
 static const struct {
@@ -969,8 +984,10 @@ static const struct {
 #endif
 #ifdef FW89_DEBUG
         {"dsp-bench", dsp_bench_cmd, false},
-        {"dsp-hang", dsp_hang_cmd, false},
 #endif
+#endif
+#ifdef FW89_DEBUG
+        {"dsp-hang", dsp_hang_cmd, false},
 #endif
 };
 

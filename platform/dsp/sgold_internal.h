@@ -9,8 +9,11 @@
 #define SGOLD_PIPE_CONFIG 2
 #define SGOLD_PIPE_OUTPUT 4
 
-/* One mailbox command; 0 when the DSP answers with the negated command. */
+/* One mailbox command; 0 when the DSP answers with the negated command, -EIO also while it is hung: the next
+ * dsp_init() restarts it. */
 int sgold_transfer(unsigned int pipe, const uint16_t *words, size_t nwords);
+/* The same to a DSP that counts as hung, while it is being restarted. */
+int sgold_transfer_now(unsigned int pipe, const uint16_t *words, size_t nwords);
 /* The same with the stock's words at an offset of the S66 v34, behind the length and, for command 2B,
  * the record's header; -EINVAL outside the route block that the image carries. */
 int sgold_route_table(uint16_t cmd, uint16_t selector, unsigned int offset, unsigned int length);

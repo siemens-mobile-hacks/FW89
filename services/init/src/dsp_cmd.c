@@ -374,20 +374,6 @@ int dsp_power(int argc, char *argv[]) {
 	return ret < 0 ? -1 : 0;
 }
 
-#ifdef FW89_DEBUG
-int dsp_hang_cmd(int argc, char *argv[]) {
-	(void)argv;
-	if (argc != 1) {
-		printf("dsp-hang: usage: fw89 dsp-hang\n");
-		return -1;
-	}
-	int ret = dsp_debug_hang();
-
-	printf("dsp-hang: %d\n", ret);
-	return ret < 0 ? -1 : 0;
-}
-#endif
-
 static uint16_t mem_pattern(unsigned int address) {
 	return (uint16_t)(address * 0x9E37u ^ 0x5AA5u);
 }
