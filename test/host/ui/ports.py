@@ -62,10 +62,15 @@ def stream(board, work, sample):
     # 768 UTF-8 bytes of normalized text cover 192 CRLF lines. Cancel and retry the save.
     original = block * 420000
     sample.write_bytes(original)
-    out = walk(board, 'viewer', work, 'stream')
+    # Records that a power loss left behind don't stop a save.
+    kept = work / f'stream-{board}'
+    kept.mkdir()
+    for i in range(2):
+        (kept / f'viewer.undo{i}').write_bytes(b'left behind')
+    out = walk(board, 'viewer', work, 'stream', kept=kept)
     at = len(block) * 192
     assert sample.read_bytes() == original[:at] + b'a' + original[at:]
-    assert not list(out.glob('viewer.undo*'))
+    assert not (out / 'viewer.undo0').exists()
     assert not (work / 'edit.txt.tmp').exists()
     for codec in ('utf-8', 'utf-16', 'cp1251'):
         # Split a CRLF at the first block boundary, then jump beyond 64 KiB.

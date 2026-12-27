@@ -398,18 +398,18 @@ static void forget_edit(struct viewer *v) {
 	v->edit = NULL;
 }
 
-/* Keep the previous undo record until the replacement has succeeded. */
+/* The previous undo record stays until the replacement has succeeded. Two names are enough, and
+   one left by a power loss is written over. */
 static bool new_record(struct edit *e) {
-	char name[32];
-	for (unsigned i = 0; i < 16; i++) {
-		snprintf(name, sizeof(name), "undo%u", i);
-		if (fw89_fs_app_path("viewer", name, e->pending, sizeof(e->pending)))
+	for (unsigned i = 0; i < 2; i++) {
+		if (fw89_fs_app_path("viewer", i ? "undo1" : "undo0", e->pending, sizeof(e->pending)))
 			break;
-		e->scratch = open(e->pending, O_CREAT | O_EXCL | O_WRONLY, 0600);
+		if (!strcmp(e->pending, e->undo))
+			continue;
+		e->scratch = open(e->pending, O_CREAT | O_TRUNC | O_WRONLY, 0600);
 		if (e->scratch >= 0)
 			return true;
-		if (errno != EEXIST)
-			break;
+		break;
 	}
 	*e->pending = 0;
 	return false;
