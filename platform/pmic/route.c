@@ -70,7 +70,7 @@ int audio_route_chip_route(bool *held_off) {
 		ret = was_bypassed ? hal_w2182_bypass(false) : 0;
 		if (ret == 0)
 			ret = hal_w2182_stage(HAL_W2182_STAGE_ROUTE);
-		if (was_bypassed && hal_w2182_flash_held_off()) {
+		if (was_bypassed && hal_w2182_boost_safe()) {
 			const int back = hal_w2182_bypass(true);
 
 			if (ret == 0)

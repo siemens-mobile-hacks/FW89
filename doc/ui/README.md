@@ -323,6 +323,14 @@ What a place of the main menu or a speed dial key opens (`fw89/system/target.h`,
   the name it had; opening it says what is wrong. It works again when the app or the card is back,
   and can be changed or removed. While packages are written they count as present.
 
+### Flashlight
+
+On EL71 and S75, choose **Other → Flashlight** to toggle the steady light.
+To assign it to a menu tile or a speed dial key, choose **App → Flashlight** in
+the picker. Both use `app:flashlight`. Assigning it leaves the light unchanged.
+Launching it toggles the light without opening a screen. The same battery checks
+apply as for [the END menu](../powerd.md). Like other apps, it leaves Other while pinned.
+
 ### Speed dial
 
 Hold a digit from 1 to 9 on the idle screen: a number is called through the normal dialler, an app
@@ -985,7 +993,7 @@ is left alone: its defaults apply and changes to it are refused until the next s
 
 | Id | Screen | Keys |
 |---|---|---|
-| `power-menu` | The END menu: an options sheet titled "Phone" over the idle screen with *Switch off*, *Restart*, and *Turn GSM off* (or *Turn GSM on* while GSM is off) and *Profile: Normal* (the [sound profile](#sound-profiles) in use). SGOLD phones have no *Restart* and no GSM row. Opened by a short END on the unlocked idle screen, always on *Switch off*: it closes when another screen covers it or the display goes off | Up/Down, centre or left softkey chooses, 1–4. *Switch off*: the `shutdown` screen at once (the menu is the question). *Restart*: the same screen with "Restarting…", then the phone restarts (a RAM boot: into the stock firmware). *Turn GSM off/on*: services/telephony's radio off or on (kept over restarts), a toast "GSM is off" / "GSM is on" with the airplane. *Profile*: a sheet of the four profiles. Right softkey (Back), END: close |
+| `power-menu` | The END menu: an options sheet titled "Phone" over the idle screen with *Switch off*, *Restart*, and *Turn GSM off* (or *Turn GSM on* while GSM is off) and *Profile: Normal* (the [sound profile](#sound-profiles) in use). EL71 and S75 also offer *Flashlight on* or *Flashlight off* on row 5. SGOLD phones have no *Restart* and no GSM row. Opened by a short END on the unlocked idle screen, always on *Switch off*: it closes when another screen covers it or the display goes off | Up/Down, centre or left softkey chooses, 1–4 and 5 where available. *Switch off*: the `shutdown` screen at once (the menu is the question). *Restart*: the same screen with "Restarting…", then the phone restarts (a RAM boot: into the stock firmware). *Turn GSM off/on*: services/telephony's radio off or on (kept over restarts), a toast "GSM is off" / "GSM is on" with the airplane. *Profile*: a sheet of the four profiles. Right softkey (Back), END: close |
 | `shutdown` | The boot image, "Switching off…" (or "Restarting…"), the current step (Saving files, Stopping audio). Shown after *Switch off* or *Restart* in the END menu, or when powerd switches off by itself | – |
 | `charging` | Phone off, charger in: clock, battery with the level in green, percent, "Charging" or "Charged", "Hold ⏻ to switch on" | Hold END: switch on; centre: `charge-diag` |
 | `charge-diag` | Charging diagnostics ([powerd.md](../powerd.md) "Charging diagnostics"), on the charging screen's black: the title, then labelled lines refreshed every 5 s (state and reason, path, code and duty, battery min/max mV, board and battery temperature, timer, last fault, the last six changes), "Back" at the bottom right; longer than the screen, it scrolls | Up/Down scroll; right softkey, centre or END: back to `charging` (charge-only mode) or to what was shown; opened with the phone on by `*#2427#` in the dialler |

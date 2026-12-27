@@ -722,6 +722,14 @@ foreach(board el71 s75)
 	add_test(NAME ui.app_memory.${board} COMMAND ${mname}
 		--walk "${FW89_ROOT}/test/ui/app-memory.walk"
 		--root "${FW89_ROOT}" --out "${CMAKE_CURRENT_BINARY_DIR}/shots-${board}" --prefix app-memory-)
+	if(board STREQUAL "s75")
+		add_test(NAME ui.square_apps.s75 COMMAND ${mname}
+			--walk "${FW89_ROOT}/test/ui/square-apps.walk"
+			--root "${FW89_ROOT}" --out "${CMAKE_CURRENT_BINARY_DIR}/shots-square-apps" --prefix apps- --data
+			--goldens "${CMAKE_CURRENT_SOURCE_DIR}/goldens/square")
+		set_tests_properties(ui.square_apps.s75 PROPERTIES ENVIRONMENT
+			"FW89_TEST_SQUARE=1;ASAN_OPTIONS=detect_leaks=0:exitcode=99;UBSAN_OPTIONS=halt_on_error=1")
+	endif()
 	# A CLDC program's output, with javad and a model of the VM (java_model.c).
 	set(oname ui_j2me_output_${board})
 	add_executable(${oname} runner.c java_model.c ${FW89_UI_SOURCES} ${sdk_srcs}

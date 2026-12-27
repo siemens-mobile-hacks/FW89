@@ -203,3 +203,16 @@ int display_flush_vuy(int x1, int y1, int x2, int y2, const uint32_t *px) {
 	(void)px;
 	return -ENOTSUP;
 }
+
+bool display_torch_available(void) {
+	return false;
+}
+
+bool display_torch_on(void) {
+	return false;
+}
+
+int display_torch_set(bool enable) {
+	(void)enable;
+	return -ENODEV;
+}

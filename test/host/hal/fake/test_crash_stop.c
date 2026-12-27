@@ -296,3 +296,6 @@ int main(void) {
 	run(test_busy);
 	return check_result("test_crash_stop");
 }
+
+void hal_light_crash_off(void) {
+}

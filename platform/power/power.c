@@ -244,7 +244,10 @@ static _Noreturn void switch_off(bool drain) {
 	int ret = hal_pmic_switch_off_supplies();
 	if (ret < 0)
 		hal_log(HAL_LOG_ERR, "power: SUPPLY_ENABLE_1 failed (%d)", ret);
-	display_backlight_set(0);
+	if (display_torch_available())
+		(void)display_backlight_prepare_reset();
+	else
+		display_backlight_set(0);
 	display_off();
 	hal_pmic_charge_uc_low(); /* already, by power_charge_end(); here as in the stock */
 

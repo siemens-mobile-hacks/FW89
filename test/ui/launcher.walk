@@ -46,13 +46,13 @@ expect settings/probe
 key soft_right
 expect menu
 key star
-key 3
+key 4
 expect menu
 key 1
 expect about/probe
 key soft_right
 expect menu
-key 2
+key 3
 expect terminal/probe
 key soft_right
 expect menu

@@ -44,8 +44,7 @@ expect home
 key end
 expect home+sheet
 shot menu
-key up
-key center
+key 4
 expect home+sheet
 shot menu-profiles
 key down
@@ -61,8 +60,7 @@ expect home+error+toast
 key soft_right
 # A held * on the idle screen: every ringtone off, whatever the profile, the vibration stays.
 key end
-key up
-key center
+key 4
 key up
 key center                    # Normal
 expect home+toast
@@ -87,15 +85,13 @@ key soft_right
 key star:long
 text Ringtones off
 key end
-key up
-key center
+key 4
 shot menu-silent
 key down
 key center                    # Meeting
 expect home+toast
 key end
-key up
-key center
+key 4
 key up
 key center                    # Normal
 status call=incoming number=1001
@@ -104,8 +100,7 @@ status call=none
 saw ring off resume
 key soft_right
 key end
-key up
-key center
+key 4
 key down
 key center                    # Meeting, for what follows
 # * alone still starts a number, and held in one it does nothing.

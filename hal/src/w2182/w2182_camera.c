@@ -192,7 +192,7 @@ void hal_camera_bridge_close(void) {
 }
 
 int hal_camera_bridge_open(struct siecamera *c) {
-	if (!hal_w2182_flash_held_off() || !hal_w2182_bypassed())
+	if (!hal_w2182_boost_safe() || !hal_w2182_bypassed())
 		return -ENODEV;
 	bus = w2182_host_bus();
 	hal_clk32_request();

@@ -7,7 +7,7 @@ import json
 import textwrap
 
 from bsp import BoardError
-from overlay import (ADC_TYPES, CHIP_IDS, KEY_NAMES, KP_GND, LIGHT_BOOSTS, LIGHT_INTERLOCKS, PANELS, PMIC_START_MAX,
+from overlay import (ADC_TYPES, CHIP_IDS, KEY_NAMES, KP_GND, LIGHT_BOOSTS, LIGHT_INTERLOCKS, LIGHT_TORCHES, PANELS, PMIC_START_MAX,
                      ROLES)
 
 FLASHMAP_FORMAT = 1
@@ -170,6 +170,8 @@ def board_h(image, root, *, diagnostic=False):
         '/* The backlight\'s VBOOST switch and interlock (doc/hw/backlight.md) */',
         _enum('fw89_light_boost', [(f'FW89_LIGHT_BOOST_{n.upper()}', v)
                                    for n, v in LIGHT_BOOSTS.items()]),
+        _enum('fw89_light_torch', [(f'FW89_LIGHT_TORCH_{n.upper()}', v)
+                                   for n, v in LIGHT_TORCHES.items()]),
         _enum('fw89_light_interlock', [(f'FW89_LIGHT_INTERLOCK_{n.upper()}', v)
                                        for n, v in LIGHT_INTERLOCKS.items()]),
         '',
@@ -322,6 +324,7 @@ def board_h(image, root, *, diagnostic=False):
         '\t/* Backlight (doc/hw/backlight.md): how VBOOST is switched, what must hold first, the',
         '\t * pins on VBOOST put in output low before it starts */',
         '\tuint8_t light_boost;     /* enum fw89_light_boost */',
+        '\tuint8_t light_torch; /* enum fw89_light_torch */',
         '\tuint8_t light_interlock; /* enum fw89_light_interlock */',
         '\tuint8_t light_rest_lows;',
         '\tconst uint8_t *light_rest_low;',
@@ -651,6 +654,7 @@ def _descriptor(image, board, p):
         ('panel_rotation', str(board.panel['rotation'])),
         ('pmic_revision', f'0x{board.pmic["revision"]:02X}'),
         ('light_boost', f'FW89_LIGHT_BOOST_{board.light["boost"].upper()}'),
+        ('light_torch', f'FW89_LIGHT_TORCH_{board.light["torch"].upper()}'),
         ('light_interlock', f'FW89_LIGHT_INTERLOCK_{board.light["interlock"].upper()}'),
         ('light_rest_lows', str(len(board.light['rest_low']))),
         ('light_rest_low', f'{p}_light_rest_low' if board.light['rest_low'] else 'NULL'),

@@ -603,7 +603,9 @@ static void test_bypass(void) {
 static void test_allow_list(void) {
 	CHECK(w2182_write_allowed(0x41C, 0x02080000));
 	CHECK(w2182_write_allowed(0x838, 0x003C0000));
-	CHECK(!w2182_write_allowed(0x41C, 0x02080008)); /* GPIO3 high */
+	CHECK(w2182_write_allowed(0x41C, 0x02080008));  /* GPIO3 steady light */
+	CHECK(!w2182_write_allowed(0x420, 0x00060002)); /* GPIO17 flash trigger */
+	CHECK(!w2182_write_allowed(0x41C, 0x02080009));
 	CHECK(!w2182_write_allowed(0x85C, 0x20000000)); /* flash routed to GPIO3 */
 }
 

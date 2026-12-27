@@ -448,3 +448,11 @@ int main(int argc, char **argv) {
 	CHECK(!hal_dif_busy());
 	return check_result("display");
 }
+
+bool hal_light_torch_on(void) {
+	return false;
+}
+int hal_light_torch(bool enable) {
+	(void)enable;
+	return 0;
+}

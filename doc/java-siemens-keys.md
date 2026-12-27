@@ -12,6 +12,9 @@ No firmware code was read. Consistent with the table, but not its source: the EL
 data holds an int array at 0xA046326C with `-1, -59, -60, -61, -62, -26`, in that order, next to
 small integers.
 
+The C65's canvas sizes and platform string come from the C65v56 in the emulator, from a MIDlet that
+draws them, put in place of a preinstalled game in a copy of the fullflash.
+
 ## Key codes (S75v40 and EL71v45 alike)
 
 | Key | `keyPressed` | `getGameAction` | `getKeyName` | released |
@@ -71,6 +74,7 @@ game keys only, never the soft keys (`GameCanvas.keyEvent`).
 |---|---|---|
 | S75 (132x176) | 132x154: from the top, with a 22-pixel soft key bar below | 132x176 |
 | EL71 (240x320) | 240x264: below the 24-pixel status bar, above a 32-pixel soft key bar | 240x320 |
+| C65 (130x130) | 130x94: below an 18-pixel title bar, above an 18-pixel soft key bar | 130x130 |
 
 Each switch calls `sizeChanged`. A canvas without commands is the normal size too.
 
@@ -79,6 +83,6 @@ in both modes; the switch only calls `sizeChanged`.
 
 ## System properties
 
-`microedition.platform` is `SIE-S75/40` on the S75 and `SIE-EL71/45` on the EL71.
+`microedition.platform` is `SIE-S75/40` on the S75, `SIE-EL71/45` on the EL71 and `C65` on the C65.
 `microedition.locale` is `en`, `microedition.encoding` is `ISO8859_1`, and the profiles are MIDP-2.0
 and CLDC-1.1. `com.siemens.IMEI` is the phone's IMEI (15 digits).

@@ -386,7 +386,7 @@ static void sample(uint32_t now) {
 	if (gauge_reading(&raw) < 0)
 		raw = -1;
 	struct powerd_battery b = P.bat;
-	bool loaded = P.pol.screen != POWERD_SCREEN_OFF || P.playing;
+	bool loaded = P.pol.screen != POWERD_SCREEN_OFF || P.playing || display_torch_on();
 	b.charge = P.chg.state;
 	b.charge_reason = P.chg.reason;
 	uint32_t act = policy_sample(&P.pol, &P.gauge, &b, raw, P.charger, loaded, now);
@@ -899,6 +899,8 @@ static void apply(uint32_t act, uint32_t now) {
 		publish(POWERD_EVT_AUTOLOCK, NULL, 0);
 	}
 	if (act & (POLICY_ACT_ALERT_LOW | POLICY_ACT_ALERT_EMPTY)) {
+		if (display_torch_on())
+			(void)display_torch_set(false);
 		struct powerd_alert a = {
 		        .alert = act & POLICY_ACT_ALERT_EMPTY ? POWERD_ALERT_EMPTY : POWERD_ALERT_LOW,
 		        .percent = P.bat.percent,

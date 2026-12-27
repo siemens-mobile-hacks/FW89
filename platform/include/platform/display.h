@@ -114,3 +114,8 @@ int display_backlight_prepare_reset(void);
 /* Reserve the panel bus until display_bus_release(), after the last asynchronous transfer. */
 int display_bus_acquire(void);
 void display_bus_release(void);
+
+/* Shared boost and, on S75, shared display pins. */
+bool display_torch_available(void);
+bool display_torch_on(void);
+int display_torch_set(bool enable);

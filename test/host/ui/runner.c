@@ -94,6 +94,7 @@
 #include <platform/input.h>
 #include <platform/logs.h>
 #include <platform/display.h>
+#include <platform/board.h>
 #include <platform/rtc.h>
 #include <platform/sgold_storage.h>
 
@@ -296,6 +297,25 @@ bool fw89_storage_failed(void) {
 
 bool fw89_storage_readonly(void) {
 	return false;
+}
+
+static bool torch_lit;
+
+bool display_torch_available(void) {
+	struct platform_board_device device;
+	platform_board_device(&device);
+	return !strcmp(device.model, "EL71") || !strcmp(device.model, "S75");
+}
+
+bool display_torch_on(void) {
+	return torch_lit;
+}
+
+int display_torch_set(bool enable) {
+	if (!display_torch_available())
+		return -ENODEV;
+	torch_lit = enable;
+	return 0;
 }
 
 /* The panel (platform/display.h), for javad's frame buffer: the runner's screen. */
@@ -640,9 +660,9 @@ static int standin_start(void) {
 
 /* "--data": the settings' and the apps' files are in the output directory, none at first. */
 static void data_start(const char *dir) {
-	static const char *const files[] = {"alarm.list", "app-sounds", "calendar.events-v2",
-	        "calendar.reminded", "calendar.reminders", "contacts.vcf", "messages.draft",
-	        "missed.unseen"};
+	static const char *const files[] = {"alarm.list", "app-sounds", "calculator.prefs",
+	        "calendar.events-v2", "calendar.reminded", "calendar.reminders", "contacts.vcf",
+	        "messages.draft", "missed.unseen"};
 	for (unsigned i = 0; i < sizeof(files) / sizeof(files[0]); i++) {
 		char path[512];
 		snprintf(path, sizeof(path), "%s/%s", dir, files[i]);

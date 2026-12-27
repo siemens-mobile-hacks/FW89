@@ -21,6 +21,7 @@
 #include <fw89/system/store.h>
 #include <fw89/system/target.h>
 #include <fw89/system/theme.h>
+#include <platform/display.h>
 #include <platform/lagtrace.h>
 #include <powerd/powerd.h>
 
@@ -41,7 +42,7 @@
 #include <platform/paths.h>
 
 /* The built-in apps and the apps from files running at the same time. */
-#define APP_MAX 36
+#define APP_MAX 37
 
 #if defined(FW89_SGOLD_FULL) && defined(FW89_RAMBOOT)
 #define S66_RAM_UI 1
@@ -270,7 +271,14 @@ void ui_app_pause_front(void) {
 
 static int load_package(struct fw89_app *a);
 
+/* A launchable action with no screen or running instance. */
+static const struct fw89_app_def flashlight = {
+        .id = "flashlight", .name = "ui.flashlight", .icon = FW89_ICON_LIGHTNING};
+static int torch_switch(void);
+
 static int open_app(struct fw89_app *a, struct fw89_app *ret) {
+	if (a->def == &flashlight)
+		return torch_switch();
 	if (UI_SHELL_ONLY && !a->def->create) {
 		ui_toast_show(ui_tr("ui.unavailable"), FW89_ICON_INFO);
 		return -ENOSYS;
@@ -1157,11 +1165,35 @@ static void profile_menu(fw89_screen *s) {
 	        profile_chosen);
 }
 
-enum { POWER_OFF, POWER_RESTART, POWER_GSM, POWER_PROFILE, POWER_ROWS };
+enum {
+	POWER_OFF,
+	POWER_RESTART,
+	POWER_GSM,
+	POWER_PROFILE,
+	POWER_TORCH,
+	POWER_ROWS
+};
 
 static bool power_has(int row) {
 	return row == POWER_OFF || (row == POWER_RESTART && UI_HAS_RESTART) ||
-	       (row == POWER_GSM && UI_HAS_GSM) || (row == POWER_PROFILE && !S66_RAM_UI);
+	       (row == POWER_GSM && UI_HAS_GSM) || (row == POWER_PROFILE && !S66_RAM_UI) ||
+	       (row == POWER_TORCH && display_torch_available());
+}
+
+static int torch_switch(void) {
+	bool enable = !display_torch_on();
+	if (enable && !ui_status.charging && ui_status.battery <= 10) {
+		ui_error_show(ui_tr("ui.torch_low"));
+		return -EPERM;
+	}
+	int ret = display_torch_set(enable);
+	if (ui_test.trace)
+		printf("ui: torch %s %d\n", enable ? "on" : "off", ret);
+	if (ret)
+		ui_error_show(ui_tr("ui.torch_failed"));
+	else
+		ui_toast_show(ui_tr(enable ? "ui.torch_lit" : "ui.torch_dark"), FW89_ICON_NONE);
+	return ret;
 }
 
 static void power_chosen(fw89_screen *s, int index) {
@@ -1174,6 +1206,8 @@ static void power_chosen(fw89_screen *s, int index) {
 			ui_restart();
 		else if (row == POWER_GSM)
 			gsm_switch();
+		else if (row == POWER_TORCH)
+			torch_switch();
 		else
 			profile_menu(s);
 	}
@@ -1184,7 +1218,8 @@ static void power_menu(fw89_screen *s) {
 	snprintf(profile, sizeof(profile), "%s: %s", ui_tr("sound.profile"),
 	        fw89_profile_name(fw89_profile_current()));
 	const char *all[POWER_ROWS] = {ui_tr("ui.switch_off"), ui_tr("ui.restart"),
-	        ui_tr(gsm_is_off() ? "ui.gsm_on" : "ui.gsm_off"), profile};
+	        ui_tr(gsm_is_off() ? "ui.gsm_on" : "ui.gsm_off"), profile,
+	        ui_tr(display_torch_on() ? "ui.torch_off" : "ui.torch_on")};
 	const char *items[POWER_ROWS];
 	unsigned n = 0;
 	for (int row = 0; row < POWER_ROWS; row++)
@@ -2660,6 +2695,8 @@ void ui_appmgr_init(void) {
 		}
 		apps[napps++].def = fw89_app_table[i];
 	}
+	if (napps < APP_MAX && app_by_id("mainmenu") && display_torch_available())
+		apps[napps++].def = &flashlight;
 	nbuiltin = napps;
 	/* The apps area. After a new image the installed modules are relinked before any of them
 	   runs, as a job whose progress shows over the home screen (D131). */

@@ -68,6 +68,10 @@ enum fw89_size {
 /* Pixels on the active panel. FW89_SIZE_STATUS_BAR is the space reserved in apps (0 on
    square panels). */
 int fw89_ui_size(int size);
+/* Whether the panel is square (130x130): a page has about half the height it has elsewhere. */
+static inline bool fw89_ui_square(void) {
+	return fw89_ui_size(FW89_SIZE_SCREEN_H) == fw89_ui_size(FW89_SIZE_SCREEN_W);
+}
 /* Pixels of a gap (enum fw89_gap). A FW89_EL_CARD box has FW89_GAP_M of padding all around.
    (SDK 0.68) */
 int fw89_ui_gap(int gap);

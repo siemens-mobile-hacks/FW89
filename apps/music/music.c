@@ -201,7 +201,7 @@ static void now_build(fw89_screen *s) {
 		fw89_softkeys(s, fw89_tr("ui.options"), FW89_ICON_NONE, fw89_tr("ui.back"));
 		return;
 	}
-	bool square = fw89_ui_size(FW89_SIZE_SCREEN_H) == fw89_ui_size(FW89_SIZE_SCREEN_W);
+	bool square = fw89_ui_square();
 	if (square)
 		fw89_screen_style(s, FW89_SCREEN_NO_PAD);
 	fw89_el root = fw89_panel(s, square ? FW89_GAP_0 : FW89_GAP_M);
