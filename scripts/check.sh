@@ -667,7 +667,7 @@ emu_tests() {
 	# trace, settings kept, faked charger, low and empty battery to the switch-off, charge-only mode
 	# and switching on with END (screenshots in tmp/powerd-shots); the light registers after a
 	# screen off and a key, and backlight writes under a thread above powerd
-	emu_test powerd 'el71 s75 s68' \
+	emu_test powerd 'el71 e71 s75 s68' \
 		'^(start|gauge|status|sleep|wake|stress|after reset|low|empty|charge|FAIL|PASS)' \
 		test/emu/powerd_test.py --no-build
 	# The slider: the keypad lock, the idle screen, the display's and the keypad's light

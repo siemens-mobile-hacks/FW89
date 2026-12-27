@@ -410,17 +410,31 @@ const char *policy_alert_name(unsigned int alert);
 #define CHARGE_STEADY_STEP_MA  100
 #define CHARGE_STEADY_LOW_MA   200  /* code 2, 150 mA: the last step, and the probe's first */
 #define CHARGE_STEADY_START_MV 3900 /* a start with the battery at or above this has no pulses */
-/* The probe, once a plug-in: L at no current, at code 2 and at code 4, a check each. If the PMIC
-   limits the current, the second step raises L by 250/400 of the whole lift, by next to nothing if
-   it doesn't. */
-#define CHARGE_PROBE_MIN_MV 100 /* a smaller lift: a weak charger or none, nothing to limit */
-#define CHARGE_PROBE_PART   4   /* limited: the second step gives at least 1/4 of the lift */
-/* An end that isn't worth starting again after (no round a minute): the battery at rest below
-   CHARGE_RESTART_MV within CHARGE_FUTILE_FULL_TICKS checks after a charge shorter than
-   CHARGE_FUTILE_TICKS, or with the current found unlimited. The next start waits until it has
-   fallen by CHARGE_FUTILE_DROP_MV more. */
+/*
+ * The probe, a check for each L, before every steady stretch: no current and code 2, twice; then,
+ * once a plug-in, code 4. The phone's own load only lowers L, by up to 400 mA times the resistance,
+ * so the highest of the readings count, and "not limited" needs every comparison of neighbours to
+ * say so, over CHARGE_PROBE_MOST rounds.
+ * - Code 2 lifts L by CHARGE_PROBE_BIG_MV (1.1 ohm at 150 mA, 0.26 ohm at the PMIC's own 650 mA) or
+ *   more: not limited; above CHARGE_PEAK_MV at once.
+ * - Code 4 would lift L over CHARGE_PEAK_MV by the resistance found: code 2 stays, and the probe
+ *   comes again after CHARGE_HOLD_TICKS.
+ * - Code 4 lifts L by less than a quarter of its whole lift (250/400 are due) over code 2's: not
+ *   limited.
+ */
+#define CHARGE_PROBE_LOW_MA   150 /* what code 2 is */
+#define CHARGE_PROBE_ROUNDS   2
+#define CHARGE_PROBE_MOST     4
+#define CHARGE_PROBE_BIG_MV   170
+#define CHARGE_PROBE_MIN_MV   100 /* code 4's lift: less is a weak charger, nothing to limit */
+#define CHARGE_PROBE_PART     4
+#define CHARGE_HOLD_TICKS     120u
+#define CHARGE_PULSE_LIFT_X10 17 /* a pulse's peak to the current's lasting lift (fact 81) */
+/* An end that isn't worth starting again after: the battery below CHARGE_RESTART_MV within
+   CHARGE_FUTILE_FULL_TICKS checks (30 min) after a charge shorter than CHARGE_FUTILE_TICKS (5 min).
+   The next start waits until it has fallen by CHARGE_FUTILE_DROP_MV more. */
 #define CHARGE_FUTILE_TICKS      60u
-#define CHARGE_FUTILE_FULL_TICKS 12u
+#define CHARGE_FUTILE_FULL_TICKS 360u
 #define CHARGE_FUTILE_DROP_MV    80
 /* FW89's own, on the SGOLD forms: with no new AMC cycle for this many checks while cycles are fast,
    the readings are lost and charging pauses until there is one. */
@@ -521,6 +535,15 @@ struct charge_in {
 	                           low < 0: none yet */
 };
 
+/* What the coming check of the probe measures. */
+enum charge_probe_stage {
+	PROBE_NONE,
+	PROBE_REST, /* no current */
+	PROBE_LOW,  /* code 2 */
+	PROBE_TOP,  /* code 4 */
+	PROBE_BACK, /* code 2 again */
+};
+
 struct charge {
 	uint8_t form;            /* enum charge_form, kept across charge_present() */
 	uint16_t pulse_ms;       /* the SGOLD forms' pulse, the row's +0x3C: 100 ms on the S66, else 102 */
@@ -548,12 +571,18 @@ struct charge {
 	unsigned int request;    /* mA asked for now; on the pulsed path the pulses switch it */
 	unsigned int full_ticks; /* checks since the charge ended */
 	int restart;             /* full: charge again below this instead of CHARGE_RESTART_MV; 0 */
+	bool tried;              /* this charge had another path than the steady one */
 	struct charge_probe {    /* the steady path's, kept to the next plug-in */
-		uint8_t stage;       /* what the coming check measures: 1 no current, 2 code 2, 3 code 4,
-		                        4 code 2 again; 0 nothing */
+		uint8_t stage;       /* enum charge_probe_stage */
+		uint8_t rounds;      /* readings at code 2, then at code 4 */
+		bool plain;          /* a comparison at code 2 was as the program would have it */
 		bool limited;        /* the PMIC keeps to the programmed current */
 		bool unlimited;      /* it doesn't: no steady path before the next plug-in */
-		int rest, low, top;  /* L at each */
+		bool held;           /* code 4 would lift L too far: code 2 stays */
+		uint16_t held_ticks;
+		int last;           /* the check before's L */
+		int rest, low, top; /* the highest L at no current, code 2 and code 4; -1 none */
+		int lift;           /* over the resting L at 400 mA, mV; 0 not known */
 	} probe;
 	struct charge_step {     /* the last check's regulator inputs and result, for diagnostics */
 		unsigned int samples, in_pulse, bursts, q;

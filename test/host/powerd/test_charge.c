@@ -1127,16 +1127,27 @@ static unsigned code_now(struct charge *c) {
 	return power_charge_code(charge_output(c));
 }
 
-/* From a check at REST without current through the probe on a phone that limits the current. */
+/* Readings and the code each one leads to; 0 mV ends the list. */
+struct step {
+	int mv, code;
+};
+
+static void steps(struct charge *c, const struct step *s) {
+	for (; s->mv; s++) {
+		tick(c, s->mv, ROOM_DK);
+		CHECK_INT(code_now(c), s->code);
+	}
+}
+
+/* From a check at REST without current through the probe on a phone that limits the current: no
+   current and 150 mA twice, then 400. */
 static void probed(struct charge *c, int rest) {
 	CHECK_INT(c->path, POWERD_PATH_STEADY);
 	CHECK_INT(code_now(c), 0);
-	tick(c, rest, ROOM_DK);
-	CHECK_INT(code_now(c), 2);
-	tick(c, rest + 48, ROOM_DK);
-	CHECK_INT(code_now(c), 4);
+	steps(c, (const struct step[]){{rest, 2}, {rest + 48, 0}, {rest, 2}, {rest + 48, 4}, {0}});
+	CHECK(!c->probe.limited);
 	tick(c, rest + 128, ROOM_DK);
-	CHECK(c->probe.limited && !c->probe.unlimited);
+	CHECK(c->probe.limited && !c->probe.unlimited && !c->probe.held);
 }
 
 /* The owner's S75 of 2026-12-26: at 21:47 the in-pulse limit ended the charge with the battery at
@@ -1202,17 +1213,14 @@ static void test_steady_steps(void) {
 	CHECK_INT(c.state, POWERD_CHARGE_FULL);
 	CHECK_INT(code_now(&c), 0);
 	CHECK_INT(charge_lift_mv(&c), DISPLAY_LIFT_MV);
-	for (int i = 0; i < 20; i++)
-		CHECK(!tick(&c, 4140 - i * 7, ROOM_DK));
+	for (unsigned i = 0; i < CHARGE_FUTILE_FULL_TICKS; i++)
+		CHECK(!tick(&c, 4140 - (int)i / 3, ROOM_DK));
 	CHECK(tick(&c, 3999, ROOM_DK));
 	CHECK_INT(c.restart, 0);
 	tick(&c, 3999, ROOM_DK);
 	CHECK_INT(c.path, POWERD_PATH_STEADY);
-	static const unsigned codes[] = {2, 3, 4, 4};
-	for (unsigned k = 0; k < sizeof(codes) / sizeof(codes[0]); k++) {
-		tick(&c, 4050, ROOM_DK);
-		CHECK_INT(code_now(&c), codes[k]);
-	}
+	steps(&c, (const struct step[]){
+	                  {3999, 2}, {4047, 0}, {3999, 2}, {4047, 4}, {4127, 4}, {4130, 4}, {0}});
 	/* The regulator's own end takes the same way, from a cold board's path and a call too. */
 	static const struct {
 		int dk;
@@ -1230,26 +1238,28 @@ static void test_steady_steps(void) {
 		CHECK_INT(c.path, POWERD_PATH_STEADY);
 		CHECK_INT(c.state, POWERD_CHARGE_ACTIVE);
 		/* And it stays, whatever the board and the calls do. */
-		tick_in(&c, 4010, in(COLD_DK, false));
-		tick_in(&c, 4060, in(ROOM_DK, true));
-		tick_in(&c, 4140, in(HOT_DK, false));
+		for (int i = 0; i < 2; i++) {
+			tick_in(&c, 4000, in(COLD_DK, false));
+			tick_in(&c, 4040, in(ROOM_DK, true));
+		}
+		tick_in(&c, 4120, in(HOT_DK, false));
 		CHECK_INT(c.path, POWERD_PATH_STEADY);
 		CHECK_INT(code_now(&c), 4);
 	}
 }
 
-/* A PMIC that doesn't keep to the programmed current: the second step gives nothing. */
+/* A PMIC that doesn't keep to the programmed current. */
 static void test_steady_unlimited(void) {
 	struct charge c;
+	/* 0.32 ohm, after pulses: 150 mA lifts L by 205 mV, four times. The pulses have been tried, so
+	   the charge ends. */
+	static const struct step own[] = {
+	        {3905, 2}, {4110, 0}, {3905, 2}, {4111, 0}, {3906, 2}, {4112, 0}, {3907, 2}, {0}};
 	plugged(&c);
 	tick(&c, 3703, ROOM_DK);
 	tick_lh(&c, 3900, 4283);
-	tick(&c, 3905, ROOM_DK);
-	tick(&c, 4110, ROOM_DK);
-	CHECK_INT(code_now(&c), 4);
-	tick(&c, 4113, ROOM_DK);
-	CHECK(!c.probe.unlimited); /* once more */
-	CHECK_INT(code_now(&c), 2);
+	steps(&c, own);
+	CHECK(!c.probe.unlimited);
 	tick(&c, 4112, ROOM_DK);
 	CHECK(c.probe.unlimited && !c.probe.limited);
 	CHECK_INT(c.state, POWERD_CHARGE_FULL);
@@ -1271,29 +1281,176 @@ static void test_steady_unlimited(void) {
 	tick(&c, 3950, ROOM_DK);
 	probed(&c, 3950);
 
-	/* One odd reading (the screen's light went off between the steps) isn't the verdict. */
+	/* No pulses before: they come now, in the time the charge has left. */
+	plugged(&c);
+	tick(&c, 3905, ROOM_DK);
+	steps(&c, own);
+	tick(&c, 4112, ROOM_DK);
+	CHECK(c.probe.unlimited);
+	CHECK_INT(c.state, POWERD_CHARGE_ACTIVE);
+	CHECK_INT(c.path, POWERD_PATH_PULSED);
+	CHECK_INT(c.duty, CHARGE_DUTY_START);
+	CHECK_INT(code_now(&c), 0);
+	CHECK_INT(c.ticks, 8);
+	CHECK_INT(c.deadline, CHARGE_DEADLINE_TICKS);
+	tick(&c, 3910, ROOM_DK);
+	CHECK_INT(code_now(&c), 5);
+	c.duty = 25;
+	tick_lh(&c, 3900, 4283);
+	CHECK_INT(c.state, POWERD_CHARGE_FULL);
+
+	/* The verdict in the check that finds the board too hot: no second probe after the pause. */
+	plugged(&c);
+	tick(&c, 3703, ROOM_DK);
+	tick_lh(&c, 3900, 4283);
+	steps(&c, own);
+	tick(&c, 4112, 3300);
+	CHECK(c.probe.unlimited);
+	CHECK_INT(c.state, POWERD_CHARGE_FULL);
+
+	/* Limited at the plug-in, not any more at the top-up: the later verdict counts. */
 	plugged(&c);
 	tick(&c, 3950, ROOM_DK);
+	probed(&c, 3950);
+	tick(&c, 4201, ROOM_DK);
+	tick(&c, 4201, ROOM_DK);
+	tick(&c, 4201, ROOM_DK);
+	CHECK_INT(c.state, POWERD_CHARGE_FULL);
+	c.ticks = CHARGE_FUTILE_TICKS;
+	tick(&c, 3990, ROOM_DK);
 	tick(&c, 3950, ROOM_DK);
-	tick(&c, 4040, ROOM_DK);
-	tick(&c, 4060, ROOM_DK);
-	CHECK_INT(code_now(&c), 2);
-	tick(&c, 3999, ROOM_DK);
+	CHECK_INT(c.path, POWERD_PATH_STEADY);
+	steps(&c, (const struct step[]){{3950, 2}, {4300, 0}, {0}});
+	CHECK(c.probe.unlimited && !c.probe.limited);
+
+	/* 0.6 ohm near full: 4490 mV isn't tried twice, and pulses would go higher still. */
+	plugged(&c);
+	tick(&c, 4100, ROOM_DK);
+	steps(&c, (const struct step[]){{4100, 2}, {4490, 0}, {0}});
+	CHECK(c.probe.unlimited);
+	CHECK_INT(c.state, POWERD_CHARGE_FULL);
+
+	/* 0.2 ohm: 130 mV at 150 mA could be a worn battery's; code 4 gives no more, four times. */
+	plugged(&c);
+	tick(&c, 3910, ROOM_DK);
+	steps(&c, (const struct step[]){{3910, 2}, {4010, 0}, {3910, 2}, {4010, 4}, {4012, 2},
+	                  {4010, 4}, {4011, 2}, {4010, 4}, {4012, 2}, {4012, 4}, {0}});
+	CHECK(!c.probe.unlimited);
+	tick(&c, 4011, ROOM_DK);
+	CHECK(c.probe.unlimited);
+
+	/* One odd reading (the screen's light, a call's bursts) isn't the verdict, at either step. */
+	plugged(&c);
+	tick(&c, 3950, ROOM_DK);
+	steps(&c, (const struct step[]){{3750, 2}, {3998, 0}, {3950, 2}, {3998, 4}, {4078, 4}, {0}});
 	CHECK(c.probe.limited);
 	CHECK_INT(c.state, POWERD_CHARGE_ACTIVE);
+	/* On the way back, too. */
+	plugged(&c);
+	tick(&c, 3950, ROOM_DK);
+	steps(&c, (const struct step[]){
+	                  {3950, 2}, {3998, 0}, {3950, 2}, {4040, 4}, {4060, 2}, {3999, 4}, {0}});
+	CHECK(c.probe.limited);
 	/* A weak charger's 150 mA gives the same at both steps: too little to matter. */
 	plugged(&c);
 	tick(&c, 3950, ROOM_DK);
-	tick(&c, 3950, ROOM_DK);
-	tick(&c, 3998, ROOM_DK);
-	tick(&c, 3999, ROOM_DK);
+	steps(&c, (const struct step[]){{3950, 2}, {3998, 0}, {3950, 2}, {3998, 4}, {3999, 4}, {0}});
 	CHECK(c.probe.limited);
+}
+
+/* 0.6 ohm at 4100 mV: 400 mA would be 4340. 150 stay, and are looked at again ten minutes later. */
+static void test_steady_held(void) {
+	struct charge c;
+	plugged(&c);
+	tick(&c, 4100, ROOM_DK);
+	steps(&c, (const struct step[]){{4100, 2}, {4190, 0}, {4100, 2}, {4190, 2}, {0}});
+	CHECK(c.probe.held && !c.probe.limited && !c.probe.unlimited);
+	CHECK_INT(charge_lift_mv(&c), 120);
+	for (unsigned i = 1; i < CHARGE_HOLD_TICKS; i++)
+		CHECK(!tick(&c, 4050, ROOM_DK)); /* the phone's load: not up by it */
+	CHECK_INT(code_now(&c), 2);
+	tick(&c, 4050, ROOM_DK);
+	CHECK_INT(code_now(&c), 0);
+	/* It was the load: now it may. */
+	steps(&c, (const struct step[]){{4000, 2}, {4048, 0}, {4000, 2}, {4048, 4}, {4128, 4}, {0}});
+	CHECK(c.probe.limited && !c.probe.held);
+	/* Held to the end: off from 150 mA. */
+	plugged(&c);
+	tick(&c, 4100, ROOM_DK);
+	steps(&c, (const struct step[]){{4100, 2}, {4190, 0}, {4100, 2}, {4190, 2}, {4201, 0}, {0}});
+	CHECK_INT(c.state, POWERD_CHARGE_FULL);
+	/* Held or not, 150 mA above 4200 mV is the end. */
+	plugged(&c);
+	tick(&c, 4130, ROOM_DK);
+	steps(&c, (const struct step[]){{4130, 2}, {4202, 0}, {0}});
+	CHECK_INT(c.state, POWERD_CHARGE_FULL);
+}
+
+/* Load changes of 250 to 400 mA from one check to the next, against the wrong verdict; and a
+   current that is ignored must still be found. */
+static void test_steady_noise(void) {
+	enum {
+		RUNS = 4000
+	};
+	static const double ohms[] = {0.3, 0.45, 0.6, 1.0};
+	uint32_t seed = 1;
+	for (int ignored = 0; ignored < 2; ignored++) {
+		for (unsigned k = 0; k < sizeof(ohms) / sizeof(ohms[0]); k++) {
+			int unlimited = 0, worst = 0;
+			for (int n = 0; n < RUNS; n++) {
+				static const int prog[] = {0, 75, 150, 300, 400, 650};
+				struct charge c;
+				plugged(&c);
+				tick(&c, 3950, ROOM_DK);
+				seed = seed * 1103515245u + 12345u;
+				double heavy = 250 + (seed >> 16) % 151;
+				for (int i = 0; i < 20 && c.path == POWERD_PATH_STEADY; i++) {
+					seed = seed * 1103515245u + 12345u;
+					bool on = !ignored && (seed >> 16) % 10 < 5;
+					unsigned code = code_now(&c);
+					double ma = code && ignored ? 650 : prog[code];
+					int mv = (int)(3950 + (ma - (on ? heavy : 0)) * ohms[k]);
+					worst = mv > worst && !ignored ? mv : worst;
+					tick(&c, mv, ROOM_DK);
+				}
+				unlimited += c.probe.unlimited;
+			}
+			printf("%.2f ohm, %s: not limited in %d of %d, L at most %d\n", ohms[k],
+			        ignored ? "current ignored" : "load changes", unlimited, RUNS, worst);
+			CHECK(ignored ? unlimited == RUNS : unlimited < RUNS / 100);
+			CHECK(worst <= 4350);
+		}
+	}
+}
+
+/* The hold-off however slowly the voltage falls; none after a charge that was worth it. */
+static void test_steady_hold_off(void) {
+	struct charge c;
+	for (int minutes = 0; minutes <= 40; minutes += 5) {
+		plugged(&c);
+		tick(&c, 4130, ROOM_DK);
+		steps(&c, (const struct step[]){{4130, 2}, {4202, 0}, {0}});
+		for (int i = 0; i < minutes * 12; i++)
+			CHECK(!tick(&c, 4010, ROOM_DK));
+		CHECK_INT(tick(&c, 3999, ROOM_DK), minutes >= 30);
+		CHECK_INT(c.restart, minutes >= 30 ? 0 : 3999 - CHARGE_FUTILE_DROP_MV);
+	}
+	plugged(&c);
+	tick(&c, 3950, ROOM_DK);
+	probed(&c, 3950);
+	for (unsigned i = 0; i < CHARGE_FUTILE_TICKS; i++)
+		tick(&c, 4150, ROOM_DK);
+	for (int i = 0; i < 3; i++)
+		tick(&c, 4201, ROOM_DK);
+	CHECK_INT(c.state, POWERD_CHARGE_FULL);
+	CHECK(tick(&c, 3999, ROOM_DK));
 }
 
 /* Every guard at every step of the path: the charger out, a hot battery, lost readings, a refused
    request, the time limit, the overvoltage guard. */
 static void test_steady_guards(void) {
-	static const int readings[] = {3950, 3950, 3998, 4078, 4100, 4201, 4150, 4201, 4150};
+	static const int readings[] = {
+	        3950, 3950, 3998, 3950, 3998, 4078, 4100, 4201, 4150, 4201, 4150};
 	enum {
 		OUT,
 		HOT,
@@ -1345,15 +1502,14 @@ static void test_steady_guards(void) {
 			if (guard != HOT && guard != NO_TEMP && guard != NO_VOLTAGE)
 				continue;
 			CHECK_INT(c.state, POWERD_CHARGE_INHIBITED);
-			/* Back: one more check without current, then up by steps, the probe from its start. */
-			bool open = !c.probe.limited;
+			/* Back: one more check without current, then the probe from its start. */
 			tick(&c, 4000, ROOM_DK);
 			CHECK_INT(c.state, POWERD_CHARGE_ACTIVE);
 			CHECK_INT(charge_output(&c), 0);
 			tick(&c, 4000, ROOM_DK);
 			CHECK_INT(c.path, POWERD_PATH_STEADY);
 			CHECK_INT(charge_output(&c), CHARGE_STEADY_LOW_MA);
-			CHECK_INT(c.probe.stage, open ? 2 : 0);
+			CHECK_INT(c.probe.stage, PROBE_LOW);
 			for (int k = 0; k < 6; k++)
 				tick(&c, 4040 + k, ROOM_DK);
 			CHECK(charge_output(&c) <= CHARGE_STEADY_MA);
@@ -1521,6 +1677,7 @@ static void test_steady_packs(void) {
 		r = charge_run(bad, 6 * 60, ROOM_DK, 0, 0);
 		run_say("  the same from 80 %", &r);
 		CHECK(r.starts <= 6);
+		CHECK(r.pulse_high <= 4450 && r.steady_high <= 4350);
 	}
 }
 
@@ -1563,6 +1720,9 @@ int main(void) {
 	test_steady_owner();
 	test_steady_steps();
 	test_steady_unlimited();
+	test_steady_held();
+	test_steady_noise();
+	test_steady_hold_off();
 	test_steady_guards();
 	test_steady_packs();
 	return check_result("test_charge");

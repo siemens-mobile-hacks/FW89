@@ -135,12 +135,18 @@ static void enter_path(struct charge *c, uint8_t path) {
 
 static bool regulate(struct charge *c, const struct charge_in *in, int high, int low);
 
+static void begin(struct charge *c, const struct charge_in *in, int low) {
+	c->path = choose_path(c, in, low);
+	c->ceiling = path_ceiling(c->path);
+	bool weak = low < CHARGE_LOW_START_MV;
+	c->current = weak ? c->ceiling : 0;
+	c->duty = weak ? CHARGE_DUTY_LOW : CHARGE_DUTY_START;
+}
+
 static void start(struct charge *c, const struct charge_in *in, int high, int low) {
 	c->ticks = 0;
 	c->deadline = CHARGE_DEADLINE_TICKS;
-	c->current = 0;
-	c->path = choose_path(c, in, low);
-	c->ceiling = path_ceiling(c->path);
+	begin(c, in, low);
 	if (sgold(c)) {
 		/* Full current and half the duty unless H is at the pulsed path's limit already, then
 		   at once the first step (A0AA6BAC). */
@@ -148,11 +154,7 @@ static void start(struct charge *c, const struct charge_in *in, int high, int lo
 		c->current = below ? c->ceiling : 0;
 		c->duty = below ? CHARGE_S66_DUTY_HALF : CHARGE_DUTY_START;
 		regulate(c, in, high, low);
-		return;
 	}
-	bool weak = low < CHARGE_LOW_START_MV;
-	c->current = weak ? c->ceiling : 0;
-	c->duty = weak ? CHARGE_DUTY_LOW : CHARGE_DUTY_START;
 }
 
 const char *charge_peak_name(uint8_t peak) {
@@ -277,8 +279,8 @@ static bool regulate(struct charge *c, const struct charge_in *in, int high, int
 	}
 }
 
-/* From a check without current: the pulses' voltage goes, and the probe has its first reading.
-   False where the steady path isn't allowed. */
+/* From a check without current: the pulses' voltage goes. False where the steady path isn't
+ * allowed. */
 static bool steady_start(struct charge *c) {
 	if (sgold(c) || c->probe.unlimited)
 		return false;
@@ -286,56 +288,111 @@ static bool steady_start(struct charge *c) {
 	c->ceiling = CHARGE_STEADY_MA;
 	c->current = 0;
 	c->duty = 0;
+	c->probe.stage = PROBE_NONE;
 	return true;
+}
+
+static int max(int a, int b) {
+	return a > b ? a : b;
+}
+
+static bool probe_next(struct charge *c, uint8_t stage, unsigned current) {
+	c->probe.stage = stage;
+	c->current = current;
+	return true;
+}
+
+static bool probe_over(struct charge *c, bool unlimited) {
+	c->probe.unlimited = unlimited;
+	if (unlimited)
+		c->probe.limited = false;
+	c->probe.stage = PROBE_NONE;
+	return false;
 }
 
 /* One check of the probe (core.h). True while the next one still belongs to it. */
 static bool steady_probe(struct charge *c, int low) {
 	struct charge_probe *p = &c->probe;
+	int before = p->last;
+	p->last = low;
 	switch (p->stage) {
-		case 1:
-			c->current = CHARGE_STEADY_LOW_MA;
+		case PROBE_REST:
+			p->rest = max(p->rest, low);
+			if (p->rounds && before - low < CHARGE_PROBE_BIG_MV)
+				p->plain = true;
+			return probe_next(c, PROBE_LOW, CHARGE_STEADY_LOW_MA);
+		case PROBE_LOW: {
+			p->low = max(p->low, low);
+			p->rounds++;
+			if (low - before < CHARGE_PROBE_BIG_MV)
+				p->plain = true;
+			else if (low > CHARGE_PEAK_MV && low - p->rest >= CHARGE_PROBE_BIG_MV)
+				return probe_over(c, true); /* not again at this voltage */
+			if (p->plain && low > CHARGE_OFF_MV)
+				return probe_over(c, false); /* the end already */
+			if (p->rounds < CHARGE_PROBE_ROUNDS || (!p->plain && p->rounds < CHARGE_PROBE_MOST))
+				return probe_next(c, PROBE_REST, 0);
+			if (!p->plain)
+				return probe_over(c, true);
+			int lift = (p->low - p->rest) * CHARGE_STEADY_MA / CHARGE_PROBE_LOW_MA;
 			if (!p->limited)
-				p->rest = low;
-			p->stage = p->limited ? 0 : 2; /* once a plug-in */
-			return true;
-		case 2:
-			p->low = low;
-			if (low > CHARGE_OFF_MV) /* the end already: nothing to judge */
-				return false;
-			c->current = CHARGE_STEADY_MA;
-			p->stage = 3;
-			return true;
-		case 3:
-			p->top = low;
-			break;
-		case 4:
-			p->low = low;
-			break;
+				p->lift = lift;
+			p->held = p->rest + lift > CHARGE_PEAK_MV;
+			if (p->held) {
+				c->ceiling = CHARGE_STEADY_LOW_MA;
+				p->held_ticks = 0;
+				return probe_over(c, false);
+			}
+			p->rounds = 0;
+			return probe_next(c, p->limited ? PROBE_NONE : PROBE_TOP, CHARGE_STEADY_MA);
+		}
+		case PROBE_TOP:
+		case PROBE_BACK: {
+			bool top = p->stage == PROBE_TOP;
+			int high = top ? low : before, lift = high - p->rest;
+			if (top)
+				p->top = max(p->top, low);
+			else
+				p->low = max(p->low, low);
+			if (lift < CHARGE_PROBE_MIN_MV ||
+			        (top ? low - before : before - low) * CHARGE_PROBE_PART >= lift) {
+				p->limited = true;
+				p->lift = p->top - p->rest;
+				p->stage = PROBE_NONE;
+				c->current = CHARGE_STEADY_MA;
+				return !top; /* this check's L counts only with that current */
+			}
+			if (!top)
+				return probe_next(c, PROBE_TOP, CHARGE_STEADY_MA);
+			if (low > CHARGE_PEAK_MV || ++p->rounds >= CHARGE_PROBE_MOST)
+				return probe_over(c, true);
+			return probe_next(c, PROBE_BACK, CHARGE_STEADY_LOW_MA);
+		}
 		default:
 			return false;
 	}
-	int lift = p->top - p->rest;
-	p->limited = lift < CHARGE_PROBE_MIN_MV || (p->top - p->low) * CHARGE_PROBE_PART >= lift;
-	if (!p->limited && p->stage == 3) {
-		/* Once more on the way back: the phone's own load may have changed in between. */
-		c->current = CHARGE_STEADY_LOW_MA;
-		p->stage = 4;
-		return true;
-	}
-	p->unlimited = !p->limited;
-	p->stage = 0;
-	return false;
 }
 
 /* Runs to the charge's end, in a call and on a cold or hot board too: its current is below every
    other path's, and it has no pulses. True when complete. */
 static bool regulate_steady(struct charge *c, int high, int low) {
-	if (c->current == 0) /* the first check, or the one after a pause */
-		c->probe.stage = 1;
+	struct charge_probe *p = &c->probe;
+	if (p->held && c->current != 0 && p->stage == PROBE_NONE &&
+	        ++p->held_ticks >= CHARGE_HOLD_TICKS && low <= CHARGE_OFF_MV) {
+		c->ceiling = CHARGE_STEADY_MA;
+		c->current = 0;
+		p->stage = PROBE_NONE;
+		return false;
+	}
+	if (c->current == 0 && p->stage != PROBE_REST) { /* a start, or a pause came in between */
+		p->stage = PROBE_REST;
+		p->rounds = 0;
+		p->plain = false;
+		p->rest = p->low = p->top = -1;
+	}
 	if (steady_probe(c, low))
 		return false;
-	if (c->probe.unlimited)
+	if (p->unlimited)
 		c->current = 0;
 	else if (low > CHARGE_OFF_MV || high > CHARGE_PEAK_MV)
 		/* Never up again: code 2 is 50 mA below its step, enough to go to and fro. */
@@ -346,11 +403,15 @@ static bool regulate_steady(struct charge *c, int high, int low) {
 	return c->current == 0;
 }
 
+/* After "not limited": whether the pulses of that same current would keep below the hard limit. */
+static bool pulses_fit(const struct charge_probe *p) {
+	return p->rest + (p->low - p->rest) * CHARGE_PULSE_LIFT_X10 / 10 <= CHARGE_PEAK_HARD_MV;
+}
+
 int charge_lift_mv(const struct charge *c) {
-	const struct charge_probe *p = &c->probe;
-	if (c->path != POWERD_PATH_STEADY || !p->limited || p->top <= p->rest)
+	if (c->path != POWERD_PATH_STEADY || c->probe.lift <= 0)
 		return DISPLAY_LIFT_MV;
-	return (p->top - p->rest) * (int)c->current / CHARGE_STEADY_MA;
+	return c->probe.lift * (int)c->current / CHARGE_STEADY_MA;
 }
 
 /* SGOLD ends the charge at a pause: its state 9 goes on to 6 and 1, which starts again only below
@@ -458,6 +519,7 @@ bool charge_tick(struct charge *c, const struct charge_in *in, uint32_t now) {
 				return set(c, POWERD_CHARGE_WAIT, POWERD_CHARGE_TEMPERATURE);
 			start(c, in, high, low);
 			c->restart = 0;
+			c->tried = false;
 			if (low >= CHARGE_STEADY_START_MV)
 				steady_start(c);
 			c->step.duty_after = c->duty;
@@ -469,14 +531,24 @@ bool charge_tick(struct charge *c, const struct charge_in *in, uint32_t now) {
 				c->deadline++;
 			bool was_steady = c->path == POWERD_PATH_STEADY;
 			bool complete = was_steady ? regulate_steady(c, high, low) : regulate(c, in, high, low);
-			if (!was_steady && (complete || high > CHARGE_PEAK_MV) && steady_start(c))
+			if (!was_steady) {
+				c->tried = true;
+				if ((complete || high > CHARGE_PEAK_MV) && steady_start(c))
+					complete = false;
+			} else if (c->probe.unlimited && !c->tried && pulses_fit(&c->probe)) {
+				/* The stock's regulator from its start, in what is left of the time. */
+				begin(c, in, low);
 				complete = false;
+			}
 			c->step.duty_after = c->duty;
 			if (c->ticks >= c->deadline) {
 				if (high > CHARGE_FULL_MV)
 					return full(c);
 				return charge_fault(c, POWERD_CHARGE_TIMEOUT);
 			}
+			/* The steady path's end isn't put off: it would probe again after the pause. */
+			if (complete && was_steady)
+				return full(c);
 			if (!ok)
 				return pause(c, POWERD_CHARGE_TEMPERATURE);
 			if (complete)
@@ -486,8 +558,7 @@ bool charge_tick(struct charge *c, const struct charge_in *in, uint32_t now) {
 		case POWERD_CHARGE_FULL:
 			c->full_ticks++;
 			if (!sgold(c) && !c->restart && high < CHARGE_RESTART_MV &&
-			        c->full_ticks <= CHARGE_FUTILE_FULL_TICKS &&
-			        (c->ticks < CHARGE_FUTILE_TICKS || c->probe.unlimited))
+			        c->full_ticks <= CHARGE_FUTILE_FULL_TICKS && c->ticks < CHARGE_FUTILE_TICKS)
 				c->restart = high - CHARGE_FUTILE_DROP_MV;
 			if (high < (c->restart ? c->restart : CHARGE_RESTART_MV))
 				return set(c, POWERD_CHARGE_WAIT, POWERD_CHARGE_OK);

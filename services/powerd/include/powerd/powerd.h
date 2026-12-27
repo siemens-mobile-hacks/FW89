@@ -58,7 +58,8 @@
  *           path=<none|stepped|pulsed|on-off|steady> code=<0-5> current=<mA> duty=<0-100> high=<mV>
  *           low=<mV> temp=<board 0.1 K|-> battery=<0.1 K|->   (on a change; on the
  *           steady path at each step of the current too)
- *   powerd: charge steady current <limited|NOT limited, ended> rest=<mV> code2=<mV> code4=<mV>
+ *   powerd: charge steady current <limited|NOT limited> rest=<mV> code2=<mV> code4=<mV>
+ *   powerd: charge steady current stays at 150 rest=<mV> code2=<mV>
  *   powerd: charge ended <early|full> rest=<mV>
  *   powerd: charge starts again below <mV>
  *   powerd: charge timer ticks=<n> deadline=<n> q=<0-100> busy=<0|1> request=<mA> ret=<0|-errno>

@@ -655,15 +655,28 @@ board too: it is below the current of every other path and has no pulses. Everyt
 regulator stays: the temperature window, the deadline and its stretch in a call, the overvoltage guard,
 lost readings, a refused request, and what drives PM_CHARGE_UC low.
 
-- **The probe**, at the first steady stretch of a plug-in, a check each: L with no current, at code 2,
-  at code 4. If the PMIC keeps to the program, the second step gives 250 of 400 parts of the whole lift;
-  if it ignores it, nothing. Under a quarter, and with a lift of 100 mV or more (less is a weak charger),
-  code 2 is measured once more on the way back. Under a quarter again: `powerd: charge steady current
-  NOT limited, ended rest=<mV> code2=<mV> code4=<mV>`, the charge ends, and until the next plug-in the
-  pulses end a charge as before D206. Else `charge steady current limited …`, once a plug-in.
-- **No round a minute:** if H is below 4000 mV within a minute of the end, after a charge of less than 5
-  minutes or with the current not limited, the next start waits until H has fallen 80 mV more (`powerd:
-  charge starts again below <mV>`). After a real end the restart is the stock's, 4000 mV.
+- **The probe**, before each steady stretch, a check for each L: no current, 150 mA, no current, 150 mA,
+  and at a plug-in's first one 400 mA after that. The phone's own load only lowers L, so the highest of
+  the readings count, and "not limited" needs every comparison of two neighbours to say so, in up to four
+  rounds.
+  - 150 mA lift L by 170 mV or more: that is 1.1 ohm, or the PMIC's own 650 mA through 0.26 ohm; the
+    batteries measured have 0.3 to 0.45. Not limited. Above 4280 mV one reading is enough.
+  - 400 mA would come over 4280 mV by the resistance found (0.6 ohm at 4.10 V at rest: 4340): 150 mA
+    stay, `powerd: charge steady current stays at 150 rest=<mV> code2=<mV>`. The probe comes again after
+    10 minutes, as the phone's load may have misled it.
+  - 400 mA lift L by less than a quarter of their whole lift over 150 mA's (250 of 400 parts are due), and
+    by 100 mV or more over the one at rest (less is a weak charger): not limited.
+
+  The result is in the log when it is found: `powerd: charge steady current limited|NOT limited rest=<mV>
+  code2=<mV> code4=<mV>` (−1: not tried). A later "NOT limited" replaces "limited".
+- **Not limited:** no steady path until the next plug-in. If the charge has had no pulses yet, and theirs
+  would stay under 4350 mV (1.7 times the lift found), it goes on with them in the time it has left;
+  else it ends. In a model with load changes of 250 to 400 mA from check to check, this
+  verdict comes wrongly in up to 0.6 % of the charges begun at 3.95 V and 1.7 % near full; an ignored
+  current is always found from 0.26 ohm up while the load is steady.
+- **No round a minute:** if H is below 4000 mV within 30 minutes of the end of a charge shorter than 5
+  minutes, the next start waits until H has fallen 80 mV more (`powerd: charge starts again below
+  <mV>`). After any other end the restart is the stock's, 4000 mV.
 - **Expected** (a model of two batteries, `test_charge.c`): from 13 % the pulses end after 33 min on the
   S75's battery (3 min on an EL71's), full after about 90 (110) min at 4.14 (4.12) V at rest, H at most
   4.28 V once and 4.2 V after; three charges in 12 hours with the phone taking 30 mA.
@@ -779,7 +792,7 @@ would clear the latch.
   of peak gets one line, and the ten minutes end with `powerd: charge <s> s: state=<..> checks=<n>
   changes=<n> peaks=<n> high=<highest> low=<lowest> duty=<..> temp=<..> ticks=<n> q=<..>`. A fault,
   a pause and another answer from platform/power are logged at every change, with all three lines.
-  Each step of the steady path's current gets the state's line, about eight in a charge.
+  Each step of the steady path's current gets the state's line, about ten in a charge.
   `powerd: battery` comes when the level, the charger or an alert changes.
 - **Status:** `fw89 powerd status` ends with `charge=<state> reason=<reason>`, the state for the user
   ("Full, or only ended"); the log lines above have the state machine's.
@@ -851,21 +864,32 @@ comparison is with the stock.
 
 ### To test on a phone: the steady path
 
-One charge from a nearly empty battery, someone beside the phone until it is full. On the diagnostics
-(`*#2427#`):
+Start with the battery at about 3.7 V at rest (10 to 15 %), not nearly full: there the voltage has the
+least room if the PMIC ignores the program. Someone stays beside the phone until it is full. On the
+diagnostics (`*#2427#`):
 
-1. Path "pulsed" first. When "highest" comes to about 4280 mV, or at once if the battery is above 3900
-   mV: path "steady", code 0, then 2, then 4, 5 s each.
-2. **Code 4 must stay.** H drops to about 130 mV above the resting voltage (180 on an old EL71 battery),
-   4.0 to 4.1 V. If the state goes to "full" within the half minute, the PMIC ignores the program: the log
-   says "NOT limited". Send the log; the battery stays partly charged and nothing is broken.
-3. Then code 4 for half an hour to an hour, code 3 and code 2 near 4200 mV, "full" after 1.5 to 2 hours in
+1. Path "pulsed" first. When "highest" comes to about 4280 mV: path "steady", code 0, 2, 0, 2, then 4,
+   5 s each. "highest" is now well below the pulses'.
+2. **The line to look for** in `powerd-charge.log` and `dmesg.log`: `steady current limited rest= code2=
+   code4=`. On an S75's battery code2 is about 50 mV over rest and code4 about 130 (70 and 180 on an old
+   EL71's). Code 4 then stays.
+   - `steady current NOT limited …`: the PMIC ignores the program. The charge ends or goes back to
+     pulses, and the battery stays partly charged; nothing is broken. Send the log.
+   - `steady current stays at 150 …`: a worn battery near full, or the phone was busy; it looks again
+     every 10 minutes.
+3. Code 4 for half an hour to an hour, code 3 and code 2 near 4200 mV, "full" after 1.5 to 2 hours in
    all. Within a minute "Charged" and 100 %.
 4. Leave it plugged in for the night once: a new charge only every few hours, "Charged" throughout.
 
-**Unplug at once** if the phone or the battery gets warm to the touch, if "highest" stays above 4300 mV for
-more than two refreshes, if the screen goes dark by itself with the phone off, or after 3 hours without
-"full". Send `powerd-charge.log`, `powerd-charge.old.log` and `dmesg.log` of the day.
+**Unplug at once** if
+
+- the phone or the battery gets warm to the touch;
+- "lowest" stays above 4200 mV for more than about 20 s with the current on (at the end 15 s are normal:
+  code 4, 3, 2, off);
+- the screen goes dark by itself with the phone off;
+- there is no "full" after 3 hours.
+
+Send `powerd-charge.log`, `powerd-charge.old.log` and `dmesg.log` of the day.
 
 ## Charging log
 
@@ -974,7 +998,8 @@ Debug builds only:
     limit doesn't bind;
   - the S66 form; the in-pulse L and limit; the level shown while charging;
   - the steady path (`test_steady_*`): the owner's readings of 2026-12-26, the steps, the probe with an
-    ignored program, a weak charger and an odd reading, every guard at every step, and whole charges on
+    ignored program, a weak charger, odd readings and changing load, the 150 mA that stay, the return
+    to pulses, the restart's hold-off, every guard at every step, and whole charges on
     two modelled batteries, warm, cold, hot, with calls, overnight and with the program ignored.
 - `test/emu/gauge_start.py` (EL71 or E71, in `scripts/check.sh` as `gauge-start`): a start at 2900
   mV set to 3800 mV after the first reading (normal start, no alert, about 55 %), a charger in and
@@ -992,6 +1017,8 @@ Debug builds only:
   and GPIO traces and compared with the stock's documented ones:
   - pulsed (code 5, GPIO 44 pulsing) and stepped (code 4, 0x83, GPIO 44 steady);
   - too hot, a fault with its error, USB refused;
+  - the steady path from the probe to full, the verdict at rest and the restart's hold-off (the
+    emulator's battery doesn't react to the current, so the probe finds a weak charger);
   - the diagnostics from `*#2427#` and from the charging screen.
 
   The S75 and S68 give the same bits and the same GPIO 44 sequence with one write instead of two.

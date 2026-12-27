@@ -636,7 +636,13 @@ static void charge_end_say(const struct charge *was, bool ended) {
 	char line[96];
 	if (p->limited != was->probe.limited || p->unlimited != was->probe.unlimited) {
 		snprintf(line, sizeof(line), "steady current %s rest=%d code2=%d code4=%d",
-		        p->unlimited ? "NOT limited, ended" : "limited", p->rest, p->low, p->top);
+		        p->unlimited ? "NOT limited" : "limited", p->rest, p->low, p->top);
+		say("charge %s", line);
+		charge_log("%s", line);
+	}
+	if (p->held && !was->probe.held) {
+		snprintf(line, sizeof(line), "steady current stays at 150 rest=%d code2=%d", p->rest,
+		        p->low);
 		say("charge %s", line);
 		charge_log("%s", line);
 	}
