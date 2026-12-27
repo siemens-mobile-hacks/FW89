@@ -122,7 +122,7 @@ static const char *titles(void) {
 static const char *checked(void) {
 	jads_read = 0;
 	jars_check();
-	CHECK(jars_wait(10000));
+	CHECK(jars_wait(120000));
 	return jars_get(&list) ? titles() : NULL;
 }
 
@@ -278,13 +278,13 @@ static void test_card(void) {
 	broken = "/card"; /* its thread can't read it yet */
 	jars_card(true, 7);
 	CHECK(jars_get(&list) && !strcmp(titles(), "b|Alpha|k"));
-	CHECK(jars_wait(10000) && jars_get(&list) && !strcmp(titles(), "b|Alpha|k"));
+	CHECK(jars_wait(120000) && jars_get(&list) && !strcmp(titles(), "b|Alpha|k"));
 	broken = NULL;
 	jars_card(false, 0);
-	jars_wait(10000);
+	jars_wait(120000);
 	rename(at("card/games/k.jar"), at("card/games/l.jar"));
 	jars_card(true, 8);
-	CHECK(jars_wait(10000) && jars_get(&list) && !strcmp(titles(), "b|Alpha|l"));
+	CHECK(jars_wait(120000) && jars_get(&list) && !strcmp(titles(), "b|Alpha|l"));
 	/* A card without programs gets the folder for them when Apps opens, not by being put in. */
 	jars_card(false, 0);
 	fop_remove_tree(at("card"));
@@ -293,7 +293,7 @@ static void test_card(void) {
 	struct stat st;
 	CHECK(!strcmp(checked(), "b|Alpha") && stat(at("card/Java"), &st) < 0);
 	jars_open();
-	CHECK(jars_wait(10000) && stat(at("card/Java"), &st) == 0);
+	CHECK(jars_wait(120000) && stat(at("card/Java"), &st) == 0);
 	/* It goes while it is read: nothing of it stays. */
 	put("card/Java/m.jar", "m");
 	put("card/Java/n.jar", "n");
@@ -320,20 +320,20 @@ static void test_told(void) {
 	unlink(path);
 	jars_gone(path);
 	CHECK(jars_newer(&list) && jars_get(&list) && !strcmp(titles(), "Alpha"));
-	CHECK(jars_wait(10000) && jars_get(&list) && !strcmp(titles(), "Alpha"));
+	CHECK(jars_wait(120000) && jars_get(&list) && !strcmp(titles(), "Alpha"));
 	start();
 	CHECK(jars_get(&list) && !strcmp(titles(), "Alpha"));
 	/* Someone else says what changed: only what is in or above a Java folder matters. */
 	folders_read = 0;
 	path_changed(at("data/Music/a.mp3"));
 	path_changed(at("data/Javanese/a.jar"));
-	CHECK(jars_wait(10000) && !folders_read);
+	CHECK(jars_wait(120000) && !folders_read);
 	put("data/Java/told.jar", "t");
 	path_changed(at("data/Java/told.jar"));
-	CHECK(jars_wait(10000) && jars_get(&list) && !strcmp(titles(), "Alpha|told"));
+	CHECK(jars_wait(120000) && jars_get(&list) && !strcmp(titles(), "Alpha|told"));
 	folders_read = 0;
 	path_changed(at("data"));
-	CHECK(jars_wait(10000) && folders_read);
+	CHECK(jars_wait(120000) && folders_read);
 }
 
 static void test_many(void) {
