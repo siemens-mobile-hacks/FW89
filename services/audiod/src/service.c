@@ -281,6 +281,7 @@ static void poll_accessory(struct service *s, bool followed) {
 			player_pause(s->pl);
 	}
 	s->acc_now = out;
+	printf("audiod: %s\n", out == AUDIOD_OUT_HEADSET ? "a headset is plugged in" : "no headset plugged in");
 	/* Who plugs a headset in wants the call there. */
 	if (out == AUDIOD_OUT_HEADSET && s->call_speaker)
 		call_set(s, false, s->call_muted);

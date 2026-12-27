@@ -370,7 +370,7 @@ does and the emulator doesn't.
 
 Every minute (every 10 s when something was wrong) and at the end of a stretch the log has
 
-`audiod: local ms=N played=N <queue|live|direct> gaps=N gap_ms=N short=N low=N ring=N read=N cpu=N%`
+`audiod: local ms=N played=N <queue|live|direct> gaps=N gap_ms=N short=N low=N ring=N read=N cpu=N% out=<speaker|headset> vol=N peak=N`
 
 `gaps` counts blocks of silence the interrupt had to put in, `short` those the player did because the
 ring was empty, `gap_ms` both together. `low` is the least that lay ready for the interrupt, `ring` the
