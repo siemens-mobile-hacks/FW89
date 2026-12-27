@@ -111,8 +111,6 @@ chg_unavailable = "No data"
 to_switch_on = "to switch on"
 symbols = "Symbols"
 emoji = "Emoji"
-music = "Music"
-files = "Files"
 card_in = "Memory card"
 no_card = "No memory card"
 nothing_playing = "Nothing playing"
@@ -1779,6 +1777,14 @@ empty = "Unassigned"
 invalid = "Enter digits with an optional leading +."
 clear = "Clear assignment?"
 on_idle = "Opens when held on the idle screen"
+
+[shortcuts]
+name = "Shortcuts"
+left = "Left softkey"
+right = "Right softkey"
+reset = "Reset softkeys"
+reset_ask = "Reset the softkeys?"
+reset_text = "They open Music and Files again."
 
 [mainmenu]
 name = "Main menu"

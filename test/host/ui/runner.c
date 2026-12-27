@@ -1027,6 +1027,7 @@ static const char *label_state(const char *word) {
 
 static const char *texts; /* --texts */
 static int cut_strings;
+static bool texts_off; /* the walk's "texts off" */
 
 static bool own_string(const char *text) {
 	for (int i = 0; i < UI_STR_COUNT; i++) {
@@ -1172,7 +1173,7 @@ int main(int argc, char *argv[]) {
 			snprintf(tail, sizeof(tail), "%s", at + 6);
 			snprintf(at, sizeof(line) - (size_t)(at - line), "%s%s", root, tail);
 		}
-		if (texts) {
+		if (texts && !texts_off) {
 			cut_texts(lv_screen_active(), walk, lineno - 1);
 			cut_texts(lv_layer_top(), walk, lineno - 1);
 		}
@@ -1561,6 +1562,8 @@ int main(int argc, char *argv[]) {
 			/* Jump the monotonic clock between samples without playing hours of frames. */
 			now_ms += (uint32_t)strtoul(av[1], NULL, 10);
 			ui_core_tick();
+		} else if (!strcmp(av[0], "texts") && ac == 2) {
+			texts_off = !strcmp(av[1], "off");
 		} else if (!strcmp(av[0], "wait") && ac == 2) {
 			uint32_t ms = (uint32_t)strtoul(av[1], NULL, 10);
 			advance(ms);

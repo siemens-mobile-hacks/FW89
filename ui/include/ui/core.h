@@ -471,6 +471,8 @@ int ui_relink_test(void);
 
 /* App ID of the image, as its package's definition while that runs, or NULL. */
 const struct fw89_app_def *ui_image_app(const char *id);
+/* The page that app ID has become, or NULL. */
+const struct fw89_settings_page *ui_moved_app(const char *id);
 /* NULL past the last. */
 const struct fw89_app_def *ui_image_app_at(unsigned index);
 /* Opens an app as the main menu does: Back returns to what is in front now. PAGE: what the app
