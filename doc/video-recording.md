@@ -22,7 +22,9 @@ Camera → Video settings → Video format:
 **Sizes** (Video settings → Video size): 176 × 144 (default) or 320 × 240. The camera always delivers
 320 × 240. The small size is its centre 293 × 240, scaled 3/5 by nearest neighbour. The exposure
 ([camera.md](camera.md#zoom-exposure-and-flash)) is as the viewfinder has it when the recording
-starts, and doesn't change during it. The [zoom](#zoom) can.
+starts, and doesn't change during it. The [zoom](#zoom) can. On the SGOLD phones the sizes are
+176 × 144 (default) and 128 × 96, from the bridge's view of at most 160 × 120: at 176 × 144 the picture
+is enlarged a little.
 
 **Rate:** at most 15 fps (`FW89_RECORD_FPS`), on a fixed schedule of slots. A phone that can't keep
 up records fewer pictures; each carries its capture time, so playback speed is right.
@@ -72,6 +74,12 @@ interrupt marks the newest. Coding works on one buffer while the camera writes t
 interrupt the recorder falls back to single frames. The Camera shows every picture, every 2nd (the
 default), 4th or 8th while it records, as Video settings → Video preview says. Drawing one takes time
 from the coding, so on a slow phone fewer previews give the video more pictures a second.
+
+On the SGOLD phones there is one picture at a time: the recorder waits for the frame line, reads the
+picture out of the bridge while the CPU sleeps, and codes it. The stocks leave the coding to the bridge:
+the [S1D13716](hw/sgold-camera-s1d13716.md#video) gives one JPEG after another, the
+[S1D13732](hw/sgold-camera-s1d13732.md#video) MPEG-4 or H.263 at 15 pictures a second. FW89 doesn't use
+that, so it records far fewer pictures ([Measured](#measured)).
 
 ## Zoom
 
@@ -146,6 +154,18 @@ without: up to 0.5 s in MP4 (0.6 s on the S75) and 1.1 s in AVI (1.5 s).
 
 Recording the sound at 16 kHz and 64 kbit/s instead of 8 kHz and 16 kbit/s takes 11 % of the frame
 rate from MP4 at 320 × 240, whose coding fills the CPU, and up to 4 % from the others.
+
+**SGOLD** (memory timing, a copy of the emulator with a model of the bridges' camera side, which isn't in the tree; the
+sound and every picture in the viewfinder included, written to the phone's own storage), 104 MHz:
+
+| | S65 | CX65 |
+|---|---|---|
+| MP4 176 × 144 | 3.6 | 4.1 |
+| MP4 128 × 96 | 5.4 | 5.9 |
+| AVI 176 × 144 | 4.7 | 2.7 |
+
+A picture of 176 × 144 takes 250 to 290 ms: 80 to wait for it and read it from the bridge, 20 to convert, 40 to 60 to code, 60 to
+write and 50 for the sound of that time. The stocks' chips record 15 a second.
 
 **Handset** (the owner's EL71, a version from before continuous capture and the faster read-out),
 time per picture:

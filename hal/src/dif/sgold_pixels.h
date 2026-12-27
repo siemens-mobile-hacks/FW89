@@ -27,5 +27,10 @@ void sgold_pixels_wait(void);
 /* Stops a transfer without calling done; false: there was none. */
 bool sgold_pixels_cancel(void);
 
+/* n words of 16 bits (wide) or 8 from the DIF into memory, a word of zeros sent for each: the caller
+ * has the DIF and has sent the command. By DMA, for which data is alone in its cache lines; false:
+ * it didn't end, and how much came isn't known. */
+bool sgold_dif_receive(void *data, size_t n, bool wide);
+
 /* The last word is out; false after 2 ms. */
 bool sgold_dif_idle(void);

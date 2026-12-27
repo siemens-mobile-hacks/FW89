@@ -685,6 +685,8 @@ def build_fw89(board, debug, fresh, jobs):
                     else:
                         from sgold.ntc import generate as generate_ntc
                     generate_ntc(Path(source) if source else None, gen)
+                    camera = runpy.run_path(str(Path(__file__).parent / 're' / 'stock_sgold_camera.py'))
+                    camera['generate'](['s66'], gen, log)
             else:
                 if __package__:
                     from . import embedded_audio

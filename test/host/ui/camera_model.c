@@ -191,7 +191,8 @@ int __wrap_fw89_camera_shoot(unsigned index, unsigned zoom, enum fw89_camera_fla
 int __wrap_fw89_camera_shoot(unsigned index, unsigned zoom, enum fw89_camera_flash flash,
         enum fw89_camera_format format, unsigned quality, int fd) {
 	(void)format;
-	(void)fd;
+	if (fd < 0) /* the settings ask for a format */
+		return -EBADF;
 	pthread_mutex_lock(&lock);
 	m.shot_size = index;
 	m.shot_zoom = zoom;

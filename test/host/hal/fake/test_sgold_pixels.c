@@ -14,7 +14,7 @@
 #define TOUCHED 64
 static uint32_t dmac[128], dif[64], scu[64], other;
 static uint32_t touched[TOUCHED];
-static unsigned touches, logs, posts, closes, dones, waits, cleaned;
+static unsigned touches, logs, posts, closes, dones, waits, cleaned, invalidated;
 static int status;
 static hal_irq_handler_t handler;
 static void (*on_wait)(void);
@@ -83,6 +83,10 @@ void hal_dcache_clean(const void *p, size_t n) {
 	(void)p;
 	cleaned += n;
 }
+void hal_dcache_invalidate(void *p, size_t n) {
+	(void)p;
+	invalidated += n;
+}
 void hal_log(enum hal_log_level level, const char *fmt, ...) {
 	(void)level, (void)fmt;
 	logs++;
@@ -99,6 +103,25 @@ static void done(int ret, void *arg) {
 static void complete(void) {
 	DMAC_CH_CONFIG(1) &= ~1u;
 	handler(37, NULL);
+}
+
+static unsigned received;
+/* The bridge's words arrive: what the two channels were told, then the end of channel 1. */
+static void arrives(void) {
+	uint32_t control = DMAC_CH_CONTROL(1), n = control & 0xfff;
+
+	CHECK_INT(DMAC_CH_SRC_ADDR(1), (uint32_t)(uintptr_t)&dif[0x24 / 4]);
+	CHECK_INT(DMAC_CH_DST_ADDR(2), (uint32_t)(uintptr_t)&dif[0x20 / 4]);
+	CHECK((control & 0x7ffff000) == 0x18240000u || (control & 0x7ffff000) == 0x18000000u);
+	CHECK(control >> 31 && !(DMAC_CH_CONTROL(2) >> 31));
+	CHECK_INT(DMAC_CH_CONTROL(2) & 0xfff, n);
+	CHECK(!(DMAC_CH_CONTROL(2) & 0xc000000)); /* the same zeros for every word */
+	CHECK_INT(DMAC_CH_CONFIG(1), 0xD00B); /* from the DIF's receive request, 5 */
+	CHECK_INT(DMAC_CH_CONFIG(2), 0x901);  /* to its send request, 4 */
+	CHECK(DIF_TXFCON == 0x101 && DIF_RXFCON == 0x101 && DIF_DMAE == 3);
+	CHECK(n && n <= 4080);
+	received += n;
+	complete();
 }
 
 /* What the descriptors send must be the pixels, once each and in order. */
@@ -176,6 +199,20 @@ int main(void) {
 	CHECK_INT(sgold_pixels_send(sdram, 200, close_panel, done, &status), 0);
 	sgold_pixels_wait();
 	CHECK(waits == 2 && dones == before + 1 && status == 0);
+
+	/* Received words, in parts the controller can count. */
+	on_wait = arrives;
+	CHECK(sgold_dif_receive(sdram, 12288, true));
+	CHECK(received == 12288 && invalidated == 24576 && DIF_DMAE == 0 && !transfer.busy);
+	CHECK(DIF_RXFCON == 0x100);
+	received = 0;
+	CHECK(sgold_dif_receive(sdram, 100, false) && received == 100);
+	on_wait = NULL;
+	posts = 0;
+	unsigned had = logs;
+	CHECK(!sgold_dif_receive(sdram, 100, false));
+	CHECK(!(DMAC_CH_CONFIG(1) & 1) && !(DMAC_CH_CONFIG(2) & 1) && DIF_DMAE == 0 && logs > had);
+	logs = 0;
 
 	/* A transfer that never ends: stopped as the stock's abort, the drawer told once. */
 	on_wait = NULL;

@@ -24,6 +24,7 @@
 #include <fw89/settings.h>
 #include <fw89/program.h>
 #include <fw89/sim_menu.h>
+#include <fw89/system/camera.h>
 #include <fw89/system/idle.h>
 #include <fw89/system/store.h>
 #include <fw89/system/target.h>
@@ -3060,11 +3061,12 @@ void ui_appmgr_init(void) {
 	for (unsigned i = 0; fw89_app_table[i]; i++) {
 		if (lacks_network(fw89_app_table[i]->id))
 			continue;
-		/* S68 shares the S75 image but has no camera. */
+		/* S68, SP65 and SK65 share an image with phones that have a camera. */
 		if (!strcmp(fw89_app_table[i]->id, "camera")) {
 			struct platform_board_device device;
+			unsigned w, h;
 			platform_board_device(&device);
-			if (!strcmp(device.model, "S68"))
+			if (!strcmp(device.model, "S68") || fw89_camera_size(0, &w, &h) == -ENODEV)
 				continue;
 		}
 		apps[napps++].def = fw89_app_table[i];

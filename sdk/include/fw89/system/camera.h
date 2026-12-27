@@ -38,7 +38,8 @@ int fw89_camera_view(uint16_t *rgb, unsigned width, unsigned height);
 int fw89_camera_exposure(int level);
 /* Whether the phone has a light for the flash modes; without one they do nothing. */
 bool fw89_camera_has_flash(void);
-/* One still of size index at the zoom step into fd (left open). quality 1..100 for JPEG. */
+/* One still of size index at the zoom step into fd (left open). quality 1..100 for JPEG. -ENOTSUP
+   for a format this phone's camera can't make, with fd -1 too, which otherwise is -EBADF. */
 int fw89_camera_shoot(unsigned index, unsigned zoom, enum fw89_camera_flash flash,
         enum fw89_camera_format format, unsigned quality, int fd);
 /* Ends the frame or still in progress with -ECANCELED, and later ones until the close. */
@@ -63,7 +64,8 @@ int fw89_camera_dump(unsigned index, int fd);
    FW89_RECORD_FPS, with empty frames between the pictures, the header and index rewritten at
    every FW89_RECORD_KEY_MS (D140). fd must be seekable. */
 #define FW89_RECORD_AVI    2u
-/* The video sizes in order: 0 176x144 (the default), 1 320x240; -EINVAL past the last. */
+/* The video sizes in order: 0 176x144 (the default), 1 320x240, on SGOLD 128x96; -EINVAL past the
+   last. */
 int fw89_camera_video_size(unsigned index, unsigned *width, unsigned *height);
 int fw89_camera_record_start(unsigned size, int fd, unsigned flags);
 /* Waits for the next picture's time, takes it, codes it with the sound since the last one and
