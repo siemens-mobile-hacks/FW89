@@ -22,6 +22,7 @@ expect settings/settings
 key down
 key center
 expect settings/display
+key up                       # Idle widgets
 key up
 key up
 shot setting-off
@@ -137,6 +138,7 @@ key down
 key center
 key up
 key up
+key up
 key center
 key soft_right
 key soft_right
@@ -147,6 +149,7 @@ cfg noanim=1 hold=1 clock=10:08 date=2026-12-08 lang=ru theme=light
 key hash
 key down
 key center
+key up
 key up
 key up
 key center

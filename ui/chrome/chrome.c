@@ -457,10 +457,12 @@ uint32_t ui_stats_tick(void) {
 }
 
 void ui_statusbar_update(lv_obj_t *bar) {
-	bool clock = lv_obj_get_user_data(bar) != NULL;
+	const fw89_screen *screen = lv_obj_get_user_data(bar);
+	bool clock = !screen->noclock;
+	bool network = screen->home || !clock;
 	char buf[16];
 	int32_t used = 0, name_w = 0, px = ui_icon_px(UI_IS_STATUS);
-	lv_obj_t *left;
+	lv_obj_t *left = NULL, *time_label = NULL;
 
 	lv_obj_clean(bar);
 	if (UI_SHELL_ONLY) {
@@ -474,9 +476,10 @@ void ui_statusbar_update(lv_obj_t *bar) {
 	signal_bars(bar);
 	if (clock) {
 		ui_clock_text(buf, sizeof(buf));
-		left = ui_label(bar, UI_T_CAPTION_STRONG, UI_C_STATUSBAR_FOREGROUND, buf);
+		left = time_label = ui_label(bar, UI_T_CAPTION_STRONG, UI_C_STATUSBAR_FOREGROUND, buf);
 		used += text_w(UI_T_CAPTION_STRONG, buf);
-	} else if (ui_status.registration == FW89_REG_UNREGISTERED && ui_status.limit) {
+	}
+	if (network && ui_status.registration == FW89_REG_UNREGISTERED && ui_status.limit) {
 		/* Camped without a registration: what the phone can do instead of a name it isn't
 		 * on, as the stock's "Network search" there (doc/ui/README.md, "Status bar"). */
 		static const char *const keys[] = {"", "ui.net_registering", "ui.net_limited",
@@ -485,11 +488,11 @@ void ui_statusbar_update(lv_obj_t *bar) {
 
 		left = ui_label(bar, UI_T_CAPTION, UI_C_STATUSBAR_FOREGROUND_MUTED, text);
 		used += name_w = text_w(UI_T_CAPTION, text);
-	} else if (ui_status.registration != FW89_REG_OFF && ui_status.network[0]) {
-		/* The idle screen: the network's name where the clock is elsewhere. */
+	} else if (network && ui_status.registration != FW89_REG_OFF && ui_status.network[0]) {
+		/* The network label yields space to the clock and icons. */
 		left = ui_label(bar, UI_T_CAPTION_STRONG, UI_C_STATUSBAR_FOREGROUND, ui_status.network);
 		used += name_w = text_w(UI_T_CAPTION_STRONG, ui_status.network);
-	} else {
+	} else if (!left) {
 		left = ui_box(bar);
 	}
 	lv_obj_set_flex_grow(left, 1);
@@ -550,7 +553,7 @@ void ui_statusbar_update(lv_obj_t *bar) {
 			used -= text_w(UI_T_CAPTION_STRONG, buf);
 			buf[strcspn(buf, " ")] = '\0';
 			used += text_w(UI_T_CAPTION_STRONG, buf);
-			lv_label_set_text(left, buf);
+			lv_label_set_text(time_label, buf);
 		}
 		battery(bar, numbered, with_bolt);
 		used += battery_width(numbered, with_bolt);
@@ -572,12 +575,12 @@ void ui_statusbar_update(lv_obj_t *bar) {
 	stats_show();
 }
 
-lv_obj_t *ui_statusbar_create(lv_obj_t *parent, bool clock) {
-	lv_obj_t *bar = ui_row(parent, UI_SPACE_XS);
+lv_obj_t *ui_statusbar_create(fw89_screen *s) {
+	lv_obj_t *bar = ui_row(s->obj, UI_SPACE_XS);
 	lv_obj_set_size(bar, UI_SCREEN_W, UI_BAR_STATUS);
 	lv_obj_set_pos(bar, 0, 0);
 	lv_obj_set_style_pad_hor(bar, UI_PAD, 0);
-	lv_obj_set_user_data(bar, clock ? bar : NULL);
+	lv_obj_set_user_data(bar, s);
 	ui_statusbar_update(bar);
 	return bar;
 }

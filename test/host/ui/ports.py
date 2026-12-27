@@ -32,6 +32,19 @@ def run(board, app, work):
         assert shot('larger') != shot('resumed')
     else:
         out = walk(board, app, work, app)
+        if app == 'menu':
+            assert (out / 'model/mainmenu.widget').read_bytes() == bytes([5, 1])
+            assert (out / 'slots.png').read_bytes() != (out / 'selected.png').read_bytes()
+            saved = work / f'widgets-{board}'
+            saved.mkdir()
+            choices = saved / 'mainmenu.widget'
+            choices.write_bytes(bytes([1]))  # Single-widget format, Next alarm
+            walk(board, app, work, 'widgets', kept=saved)
+            assert choices.read_bytes() == bytes([5, 1])
+            swapped = (saved / 'after.png').read_bytes()
+            assert swapped != (saved / 'before.png').read_bytes()
+            walk(board, app, work, 'widgets', kept=saved)
+            assert (saved / 'before.png').read_bytes() == swapped
         if app == 'contacts':
             photos = walk(board, app, work, 'photo')
             data = photos / 'contacts'

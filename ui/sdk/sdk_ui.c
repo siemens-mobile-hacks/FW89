@@ -1929,7 +1929,7 @@ int fw89_sys_reset(void) {
 		if (ret < 0 && ret != -ENOSYS && !first)
 			first = ret;
 	}
-	const int places[] = {fw89_places_reset(), speed_reset(), fw89_keys_reset()};
+	const int places[] = {fw89_places_reset(), speed_reset(), fw89_keys_reset(), ui_idle_reset()};
 	for (unsigned i = 0; i < sizeof(places) / sizeof(places[0]); i++)
 		if (places[i] < 0 && !first)
 			first = places[i];

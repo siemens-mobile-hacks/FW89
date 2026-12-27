@@ -15,6 +15,7 @@
 #include <stdint.h>
 
 #include <fw89/app.h>
+#include <fw89/input.h>
 #include <fw89/bus.h>
 #include <fw89/java.h>
 
@@ -79,6 +80,14 @@ void fw89_settings_page_where(const char *id, char *buf, size_t len);
 #define FW89_PLACE_SOFT_LEFT  12
 #define FW89_PLACE_SOFT_RIGHT 13
 #define FW89_PLACES           14
+
+/* The grid and its folders use keypad order, including the bottom row. */
+static inline int fw89_menu_key_index(const struct fw89_key *k) {
+	int d = fw89_key_digit(k);
+	if (d >= 0)
+		return d ? d - 1 : 10;
+	return k->code == FW89_KC_STAR ? 9 : k->code == FW89_KC_HASH ? 11 : -1;
+}
 
 /* False for an empty place, also when the default isn't in this phone's image. */
 bool fw89_menu_get(unsigned place, struct fw89_target *out);

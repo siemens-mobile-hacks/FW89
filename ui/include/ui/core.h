@@ -664,7 +664,7 @@ void ui_strset(char **dst, const char *s);
 
 /* --- Chrome and widgets (ui/chrome, ui/widgets) --------------------------------------------- */
 
-lv_obj_t *ui_statusbar_create(lv_obj_t *parent, bool clock);
+lv_obj_t *ui_statusbar_create(fw89_screen *s);
 void ui_statusbar_update(lv_obj_t *bar);
 size_t ui_heap_free(void);
 /* Sample the enabled status bar widgets at most once a second while the screen is lit. */
@@ -953,3 +953,4 @@ uint8_t ui_song_state(void);
 const struct fw89_now *ui_media_now(void);
 /* A new playback state: the idle widget's time and bar follow it (ui/appmgr). */
 void ui_home_playback(void);
+int ui_idle_reset(void);
