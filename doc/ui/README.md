@@ -196,8 +196,7 @@ The idle screen and the main menu are not apps.
   Bringing the opened app to the front from the menu or the switcher ends that.
 - **The switcher** (`switcher`): a full screen titled "Running apps" with a position counter, with the
   running apps and the idle screen ("Idle screen", the clock icon; with the main menu and the dialler),
-  most recent first (the one in front first). Its look is a setting (Settings → Display → Running
-  apps):
+  most recent first (the one in front first). Its look is a setting (Settings → Task Switcher):
   - **Cards,** the default on the 240 × 320 screens: each is a thumbnail of the app's screen, or of the
     idle screen as it was last shown, with the neighbours peeking in at the sides. Below the card in
     focus are the app's icon and name and, on the large screens, where it is ("Now playing · <title>", a
@@ -316,11 +315,11 @@ Missed events counts calls and organizer alerts waiting for acknowledgement.
 
 ### Main menu
 
-Settings → Display → **3×3 menu** shows three rows at a time. This is the default on square
-phones (C65, C6V, C72 and SL65). Selecting the fourth row scrolls the grid up one row;
-on a square screen a bar at the right edge shows which rows are in view.
-The shortcuts `*`, `0` and `#` work even when that row is out of view. Turning the setting off
-shows all four rows. Switching layouts keeps the same places and assignments.
+Settings → Display → **3×3 menu** shows a fixed grid, the default on square phones
+(C65, C6V, C72 and SL65). The first two rows stay in place. The bottom row shows the
+tiles for `*`, `0` and `#`. Keys `7`, `8` and `9` also open those tiles, respectively.
+Apps from the hidden row are available in Other. Turning off 3×3 restores the hidden
+row with its assignments intact.
 
 The title names the selected tile, or says *Empty*. Use the arrows and Centre, or press the key of
 the tile. Every place but `*` can be changed; these are the defaults:
@@ -447,7 +446,7 @@ What a place of the main menu, a softkey of the idle screen or a speed dial key 
   Java icon is there. A jar without an icon keeps that one. While the card is out, its programs keep
   their icons.
 - **Settings pages** are all of its menus' pages. Not there: rows that do something at once (Reset
-  settings, Erase drives, Drive sizes, Rescan music, Theme wallpaper) and the Bluetooth pages of
+  settings, Erase drives, Drive sizes, Rescan music, Wallpaper) and the Bluetooth pages of
   one device. Back from a page opened this way leaves Settings.
 - **One that is gone** (its package uninstalled, its jar deleted, the card out) stays, dimmed, under
   the name it had; opening it says what is wrong. It works again when the app or the card is back,
@@ -1224,14 +1223,17 @@ is left alone: its defaults apply and changes to it are refused until the next s
 
 | Id | Screen | Keys |
 |---|---|---|
-| `settings-list` | Sound, Display, Date and time, Language, Keypad lock, [Shortcuts](#shortcuts), Storage, Processor, Reset settings, About, Apps (the installed packages), SIM and network (not on SGOLD phones) and, on phones where FW89 supports it, Bluetooth | centre or 1–9 for the first nine rows |
+| `settings-list` | Sound, Display, Date and time, Language, Keypad lock, [Shortcuts](#shortcuts), Keys, Storage, Processor, Task Switcher, Reset settings, About, Apps (the installed packages), SIM and network (not on SGOLD phones) and, on phones where FW89 supports it, Bluetooth | centre or 1–9 for the first nine rows |
 | `bluetooth` | The radio's switch, Add device (the search), My device and the known devices. While a link is up: the device and the service, *Disconnect*, the IP addresses and, on a network link, the SSH server ([../bluetooth.md](../bluetooth.md#pair-and-select-a-service)) | Up from Sound selects Bluetooth in the Settings list. Centre on the switch turns the radio on or off; on *Cancel*, *Disconnect* or a failed link it cancels, disconnects or retries. In the search, the left softkey stops it or searches again |
 | `bt-device`, `bt-ssh`, `bt-pad` | One device's modes and options, after *Mode* the headset's *Audio codec*, which shows the codec, sample rate and bitrate while connected; the SSH server's access; the phone as a gamepad | as lists; the gamepad: joystick and 1–8 |
 | `bt-incoming`, `bt-paired` | A device's request to connect or pair, with the PIN (1–16 digits, shown as typed), and the result; over whatever is on screen | centre confirms, Clear erases a digit, END rejects |
 | `phone` | *SIM and network* (`apps/settings/phone.c`, `network.c`): Network ›, Access point ›, Answer automatically (toggle, off by default: a wired headset answers after 11 s of ringing), SIM codes ›, Fixed dialling ›; [below](#sim-and-network) | centre opens or toggles; 1–5 |
 | `settings-scrolled` | The same list scrolled to the end (scroll bar and counter) | – |
 | `sound` | Profile ›, Ringtone › and Message tone › ([Sound profiles](#sound-profiles)), Media volume and Tones (15-step bars), Key clicks (toggle), Equalizer › (the presets, as in Music), Pause on unplug (toggle). The volume keys change Media from anywhere | Up/Down choose, Left/Right change, centre toggles |
-| `display` | Brightness (5 steps, applied at once), Backlight → timeout list, Theme › ([themes.md](themes.md)), Icons › ([icon-packs.md](icon-packs.md)), Fonts ›, Theme wallpaper (back from a user picture, `fw89_wallpaper_set(NULL)`; a toast confirms), CPU in status bar, Free RAM, Battery % › (`battery-percent`: Off, Beside the icon, In the icon; [status bar](#status-bar)), 3×3 menu, Running apps → *Cards* or *List*, and Idle widgets ([the switcher's look](#running-apps-and-the-switcher)) | Left/Right brightness, centre on Backlight, Theme, Icons, Theme wallpaper, Battery %, Running apps or a toggle |
+| `display` | Brightness, Backlight, Appearance, Status bar, 3×3 menu and Idle widgets | Left/Right adjusts brightness. Centre opens a page or toggles 3×3 |
+| `appearance` | [Color scheme](themes.md), [Icons](icon-packs.md), Fonts and Wallpaper | Centre opens a page or restores the scheme's wallpaper |
+| `status-bar` | CPU Freq and %, Free RAM and Battery % ([status bar](#status-bar)) | Centre toggles a reading or opens Battery % |
+| `settings/switcher` | Task Switcher in the Settings root sets the [switcher's look](#running-apps-and-the-switcher) | Centre selects Cards or List |
 | `fonts` | System font, Bold font, Clock font, Install TTF, Restore defaults and Remove font | Centre opens the selected action |
 | `font-preview` | A sample of the selected file at UI and clock sizes | Install starts conversion. Cancel leaves the previous selection intact |
 | `theme` | Light variant (toggle) and the colour schemes; Options: Install from file, and for an installed scheme Information, Export, Delete | centre applies; an installed scheme goes through `theme-keep` |
@@ -1301,7 +1303,7 @@ From left to right:
   calls only), *Transmit off* when the session may not transmit (D38). The stock firmware does
   the same: its operator line reads *Network search* on a camp it may not register on, never the
   cell's name (stock EL71 v45 in the emulator, a forbidden network);
-- the CPU and free RAM readings enabled under Settings › Display (below);
+- the CPU and free RAM readings enabled under Settings › Display › Status bar (below);
 - the Bluetooth symbol while Bluetooth is on, in the accent colour while a device is connected;
 - the USB symbol while a PC uses the phone as a drive, until everything is saved (below);
 - play or pause while something is queued;
@@ -1315,7 +1317,7 @@ From left to right:
 - a lock while the keypad is locked;
 - the memory card while one is inserted;
 - the battery, drawn on the pixel grid (`ui/chrome/chrome.c`), red at 20 % and below, green with a bolt beside
-  it while charging. Settings → Display → *Battery %* (`FW89_SYS_BATTERY_PERCENT`) puts the percentage
+  it while charging. Settings → Display → Status bar → *Battery %* (`FW89_SYS_BATTERY_PERCENT`) puts the percentage
   - *in the icon* (the default on every phone): 23 × 13 px on 240 × 320 and 13 × 9 on 132 × 176, with FW89's
     own digits (6 × 9 and 3 × 5 px, drawn from tables there, not a font). The fill, in proportion to the
     charge, is soft and the digits solid over both parts: inverted digits can't be read where the fill's edge
@@ -1868,7 +1870,7 @@ card.
 
 ## Installing TrueType fonts
 
-Open a `.ttf` file in Files or choose **Settings → Display → Fonts → Install TTF**.
+Open a `.ttf` file in Files or choose **Settings → Display → Appearance → Fonts → Install TTF**.
 Review the sample and press **Install**. The phone converts the font once. You can then
 delete the original or remove the card. Under **Fonts**, choose **System font** to set
 normal and bold text together. **Bold font** overrides the strong styles and **Clock font**

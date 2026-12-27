@@ -44,14 +44,15 @@ static const struct {
         {{"sound/equalizer", "settings.equalizer", FW89_ICON_EQUALIZER, NULL, NULL}, INSTALLED},
         {{"display", "settings.display", FW89_ICON_SUN, NULL, NULL}, ALWAYS},
         {{"display/backlight", "settings.backlight", FW89_ICON_TIMER, NULL, NULL}, INSTALLED},
-        {{"display/switcher", "ui.running_apps", FW89_ICON_CARDS, NULL, NULL}, ALWAYS},
+        {{"display/appearance", "settings.appearance", FW89_ICON_IMAGES, NULL, NULL}, ALWAYS},
+        {{"display/status-bar", "settings.status_bar", FW89_ICON_BATTERY_FULL, NULL, NULL}, ALWAYS},
         {{"display/widgets", "extras.widget", FW89_ICON_CLOCK, NULL, NULL}, ALWAYS},
-        {{"display/theme", "theme.title", FW89_ICON_IMAGES, NULL, NULL}, ALWAYS},
-        {{"display/icons", "icons.title", FW89_ICON_SQUARES_FOUR, NULL, NULL}, ALWAYS},
-        {{"display/fonts", "fonts.title", FW89_ICON_FILE_TEXT, NULL, NULL}, ALWAYS},
-        {{"display/icons/apps", "icons.apps", FW89_ICON_SQUARES_FOUR, NULL, NULL}, ALWAYS},
-        {{"display/icons/system", "icons.system", FW89_ICON_SQUARES_FOUR, NULL, NULL}, ALWAYS},
-        {{"display/icons/status", "icons.status", FW89_ICON_SQUARES_FOUR, NULL, NULL}, ALWAYS},
+        {{"display/appearance/theme", "theme.title", FW89_ICON_IMAGES, NULL, NULL}, ALWAYS},
+        {{"display/appearance/icons", "icons.title", FW89_ICON_SQUARES_FOUR, NULL, NULL}, ALWAYS},
+        {{"display/appearance/fonts", "fonts.title", FW89_ICON_FILE_TEXT, NULL, NULL}, ALWAYS},
+        {{"display/appearance/icons/apps", "icons.apps", FW89_ICON_SQUARES_FOUR, NULL, NULL}, ALWAYS},
+        {{"display/appearance/icons/system", "icons.system", FW89_ICON_SQUARES_FOUR, NULL, NULL}, ALWAYS},
+        {{"display/appearance/icons/status", "icons.status", FW89_ICON_SQUARES_FOUR, NULL, NULL}, ALWAYS},
         {{"time", "settings.date_time", FW89_ICON_CLOCK, NULL, NULL}, ALWAYS},
         {{"time/date", "settings.date", FW89_ICON_CALENDAR_BLANK, NULL, NULL}, ALWAYS},
         {{"time/time", "settings.time", FW89_ICON_CLOCK, NULL, NULL}, ALWAYS},
@@ -69,6 +70,7 @@ static const struct {
         {{"storage", "settings.storage", FW89_ICON_FOLDER_SIMPLE, NULL, NULL}, ALWAYS},
         {{"storage/screenshots", "settings.shots", FW89_ICON_FOLDER_SIMPLE, NULL, NULL}, ALWAYS},
         {{"processor", "settings.processor", FW89_ICON_LIGHTNING, NULL, NULL}, ALWAYS},
+        {{"switcher", "settings.task_switcher", FW89_ICON_CARDS, NULL, NULL}, ALWAYS},
         {{"about", "settings.about", FW89_ICON_INFO, "about", NULL}, ALWAYS},
         {{"about/battery", "history.name", FW89_ICON_BATTERY_FULL, "about", "battery"}, ALWAYS},
         {{"about/battery/statistics", "history.stats", FW89_ICON_BATTERY_FULL, "about", "statistics"},
@@ -111,6 +113,13 @@ static const struct fw89_settings_page *page_of(const char *id, size_t len) {
 static const struct {
 	const char *was, *now;
 } moved[] = {
+        {FW89_TARGET_PAGE "display/switcher", FW89_TARGET_PAGE "switcher"},
+        {FW89_TARGET_PAGE "display/theme", FW89_TARGET_PAGE "display/appearance/theme"},
+        {FW89_TARGET_PAGE "display/icons", FW89_TARGET_PAGE "display/appearance/icons"},
+        {FW89_TARGET_PAGE "display/fonts", FW89_TARGET_PAGE "display/appearance/fonts"},
+        {FW89_TARGET_PAGE "display/icons/apps", FW89_TARGET_PAGE "display/appearance/icons/apps"},
+        {FW89_TARGET_PAGE "display/icons/system", FW89_TARGET_PAGE "display/appearance/icons/system"},
+        {FW89_TARGET_PAGE "display/icons/status", FW89_TARGET_PAGE "display/appearance/icons/status"},
         {FW89_TARGET_APP "speeddial", FW89_TARGET_PAGE "shortcuts/speed"},
         {FW89_TARGET_APP "mainmenu", FW89_TARGET_PAGE "shortcuts/menu"},
         {FW89_TARGET_PAGE "display/menu", FW89_TARGET_PAGE "shortcuts/menu"},
@@ -383,14 +392,4 @@ void fw89_place_label(unsigned place, char *buf, size_t len) {
 		fw89_target_look(&t, &look);
 		copy(buf, len, look.name);
 	}
-}
-
-bool fw89_menu_has_app(const char *id) {
-	struct fw89_target t;
-	for (unsigned i = 0; i < FW89_MENU_PLACES; i++) {
-		const char *app = fw89_menu_get(i, &t) ? fw89_target_is(t.id, FW89_TARGET_APP) : NULL;
-		if (app && !strcmp(app, id))
-			return true;
-	}
-	return false;
 }

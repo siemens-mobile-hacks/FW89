@@ -348,15 +348,9 @@ void st_line(char *buf, size_t len, const char *key, const char *text) {
 enum {
 	D_BRIGHTNESS,
 	D_BACKLIGHT,
-	D_THEME,
-	D_ICONS,
-	D_FONTS,
-	D_WALLPAPER,
-	D_CPU,
-	D_RAM,
-	D_PERCENT,
+	D_APPEARANCE,
+	D_STATUS,
 	D_GRID,
-	D_SWITCHER,
 	D_WIDGETS,
 	D_COUNT
 };
@@ -364,7 +358,7 @@ enum {
 /* The S66 cable image has one backlight setting and a fixed key idle
  * timer. Keep the software-only display options, in their usual order. */
 #if defined(FW89_SGOLD_FULL) && defined(FW89_RAMBOOT)
-#define D_FIRST D_THEME
+#define D_FIRST D_APPEARANCE
 #else
 #define D_FIRST D_BRIGHTNESS
 #endif
@@ -425,15 +419,11 @@ static void push_widgets(fw89_app *app) {
 	fw89_screen_push(app, &widgets_def, NULL);
 }
 
-static void display_row(fw89_screen *s, unsigned i, struct fw89_row *r) {
+enum { A_THEME, A_ICONS, A_FONTS, A_WALLPAPER, A_COUNT };
+
+static void appearance_row(fw89_screen *s, unsigned i, struct fw89_row *r) {
 	(void)s;
-	static char v[12], sub[16];
-	i += D_FIRST;
-	if (i == D_BRIGHTNESS) {
-		slider(r, "settings.brightness", st_get(FW89_SYS_BRIGHTNESS), BRIGHTNESS_MAX, v);
-		return;
-	}
-	if (i == D_THEME) {
+	if (i == A_THEME) {
 		r->kind = FW89_ROW_DOUBLE;
 		r->icon = FW89_ICON_IMAGES;
 		r->label = fw89_tr("theme.title");
@@ -442,24 +432,105 @@ static void display_row(fw89_screen *s, unsigned i, struct fw89_row *r) {
 		r->tail = FW89_TAIL_NEXT;
 		return;
 	}
-	if (i == D_ICONS) {
+	if (i == A_ICONS) {
 		r->kind = FW89_ROW_SINGLE;
 		r->icon = FW89_ICON_SQUARES_FOUR;
 		r->label = fw89_tr("icons.title");
 		r->tail = FW89_TAIL_NEXT;
 		return;
 	}
-	if (i == D_FONTS) {
+	if (i == A_FONTS) {
 		r->kind = FW89_ROW_SINGLE;
 		r->icon = FW89_ICON_FILE_TEXT;
 		r->label = fw89_tr("fonts.title");
 		r->tail = FW89_TAIL_NEXT;
 		return;
 	}
-	if (i == D_WALLPAPER) {
+	if (i == A_WALLPAPER) {
 		r->kind = FW89_ROW_SINGLE;
 		r->icon = FW89_ICON_FILE_IMAGE;
 		r->label = fw89_tr("settings.wallpaper_reset");
+		return;
+	}
+}
+
+static void appearance_build(fw89_screen *s) {
+	fw89_title(s, fw89_tr("settings.appearance"));
+	fw89_list(s, A_COUNT, -1, appearance_row, 0);
+	back_softkeys(s, true);
+}
+
+static void appearance_activate(fw89_screen *s, unsigned row) {
+	fw89_app *app = fw89_screen_app(s);
+	if (row == A_THEME)
+		themes_push(app);
+	else if (row == A_ICONS)
+		icon_packs_push(app);
+	else if (row == A_FONTS)
+		fonts_push(app);
+	else if (row == A_WALLPAPER && fw89_wallpaper_set(NULL) == 0)
+		fw89_toast(fw89_tr("settings.wallpaper_done"), FW89_ICON_CHECK_CIRCLE);
+}
+
+static const struct fw89_screen_def appearance_def = {
+        .id = "appearance", .build = appearance_build, .activate = appearance_activate};
+
+enum { BAR_CPU, BAR_RAM, BAR_PERCENT, BAR_COUNT };
+
+static void status_bar_row(fw89_screen *s, unsigned i, struct fw89_row *r) {
+	(void)s;
+	if (i == BAR_CPU)
+		toggle(r, "settings.cpu_widget", st_get(FW89_SYS_CPU_WIDGET));
+	else if (i == BAR_RAM)
+		toggle(r, "settings.ram_widget", st_get(FW89_SYS_RAM_WIDGET));
+	else {
+		r->kind = FW89_ROW_DOUBLE;
+		r->icon = FW89_ICON_BATTERY_FULL;
+		r->label = fw89_tr("settings.percent");
+		r->sub = fw89_tr(percents[st_get(FW89_SYS_BATTERY_PERCENT)]);
+		r->tail = FW89_TAIL_NEXT;
+	}
+}
+
+static void status_bar_build(fw89_screen *s) {
+	fw89_title(s, fw89_tr("settings.status_bar"));
+	fw89_list(s, BAR_COUNT, -1, status_bar_row, 0);
+	back_softkeys(s, true);
+}
+
+static void status_bar_activate(fw89_screen *s, unsigned row) {
+	if (row == BAR_PERCENT) {
+		fw89_screen_push(fw89_screen_app(s), &percent_def, NULL);
+		return;
+	}
+	int id = row == BAR_CPU ? FW89_SYS_CPU_WIDGET : FW89_SYS_RAM_WIDGET;
+	st_set(id, !st_get(id));
+	fw89_list_set_focus(s, row);
+}
+
+static const struct fw89_screen_def status_bar_def = {
+        .id = "status-bar", .build = status_bar_build, .activate = status_bar_activate};
+
+static void display_row(fw89_screen *s, unsigned i, struct fw89_row *r) {
+	(void)s;
+	static char v[12], sub[16];
+	i += D_FIRST;
+	if (i == D_BRIGHTNESS) {
+		slider(r, "settings.brightness", st_get(FW89_SYS_BRIGHTNESS), BRIGHTNESS_MAX, v);
+		return;
+	}
+	if (i == D_APPEARANCE) {
+		r->kind = FW89_ROW_SINGLE;
+		r->icon = FW89_ICON_IMAGES;
+		r->label = fw89_tr("settings.appearance");
+		r->tail = FW89_TAIL_NEXT;
+		return;
+	}
+	if (i == D_STATUS) {
+		r->kind = FW89_ROW_SINGLE;
+		r->icon = FW89_ICON_BATTERY_FULL;
+		r->label = fw89_tr("settings.status_bar");
+		r->tail = FW89_TAIL_NEXT;
 		return;
 	}
 	if (i == D_WIDGETS) {
@@ -471,30 +542,6 @@ static void display_row(fw89_screen *s, unsigned i, struct fw89_row *r) {
 	}
 	if (i == D_GRID) {
 		toggle(r, "settings.menu_3x3", st_get(FW89_SYS_MENU_3X3));
-		return;
-	}
-	if (i == D_SWITCHER) {
-		r->kind = FW89_ROW_DOUBLE;
-		r->icon = FW89_ICON_CARDS;
-		r->label = fw89_tr("ui.running_apps");
-		r->sub = switcher_look(st_get(FW89_SYS_SWITCHER_LIST));
-		r->tail = FW89_TAIL_NEXT;
-		return;
-	}
-	if (i == D_RAM) {
-		toggle(r, "settings.ram_widget", st_get(FW89_SYS_RAM_WIDGET));
-		return;
-	}
-	if (i == D_PERCENT) {
-		r->kind = FW89_ROW_DOUBLE;
-		r->icon = FW89_ICON_BATTERY_FULL;
-		r->label = fw89_tr("settings.percent");
-		r->sub = fw89_tr(percents[st_get(FW89_SYS_BATTERY_PERCENT)]);
-		r->tail = FW89_TAIL_NEXT;
-		return;
-	}
-	if (i == D_CPU) {
-		toggle(r, "settings.cpu_widget", st_get(FW89_SYS_CPU_WIDGET));
 		return;
 	}
 	r->kind = FW89_ROW_DOUBLE;
@@ -521,25 +568,14 @@ static void display_activate(fw89_screen *s, unsigned row) {
 	row += D_FIRST;
 	if (row == D_BACKLIGHT)
 		fw89_screen_push(fw89_screen_app(s), &backlight_def, NULL);
-	else if (row == D_PERCENT)
-		fw89_screen_push(fw89_screen_app(s), &percent_def, NULL);
+	else if (row == D_APPEARANCE)
+		fw89_screen_push(fw89_screen_app(s), &appearance_def, NULL);
+	else if (row == D_STATUS)
+		fw89_screen_push(fw89_screen_app(s), &status_bar_def, NULL);
 	else if (row == D_WIDGETS)
 		push_widgets(fw89_screen_app(s));
-	else if (row == D_SWITCHER)
-		fw89_screen_push(fw89_screen_app(s), &switcher_def, NULL);
-	else if (row == D_THEME)
-		themes_push(fw89_screen_app(s));
-	else if (row == D_ICONS)
-		icon_packs_push(fw89_screen_app(s));
-	else if (row == D_FONTS)
-		fonts_push(fw89_screen_app(s));
-	else if (row == D_WALLPAPER && fw89_wallpaper_set(NULL) == 0)
-		fw89_toast(fw89_tr("settings.wallpaper_done"), FW89_ICON_CHECK_CIRCLE);
-	else if (row == D_CPU || row == D_RAM || row == D_GRID) {
-		int id = row == D_GRID  ? FW89_SYS_MENU_3X3
-		         : row == D_CPU ? FW89_SYS_CPU_WIDGET
-		                        : FW89_SYS_RAM_WIDGET;
-		st_set(id, !st_get(id));
+	else if (row == D_GRID) {
+		st_set(FW89_SYS_MENU_3X3, !st_get(FW89_SYS_MENU_3X3));
 		fw89_list_set_focus(s, row - D_FIRST);
 	}
 }
@@ -553,7 +589,7 @@ static void switcher_row(fw89_screen *s, unsigned i, struct fw89_row *r) {
 }
 
 static void switcher_build(fw89_screen *s) {
-	fw89_title(s, fw89_tr("ui.running_apps"));
+	fw89_title(s, fw89_tr("settings.task_switcher"));
 	fw89_list(s, 2, FW89_ROW_SINGLE, switcher_row, (unsigned)st_get(FW89_SYS_SWITCHER_LIST));
 	back_softkeys(s, true);
 }
@@ -1179,6 +1215,7 @@ enum {
 	R_KEYS,
 	R_STORAGE,
 	R_PROCESSOR,
+	R_SWITCHER,
 	R_RESET,
 	R_ABOUT,
 	R_APPS,
@@ -1203,6 +1240,7 @@ static const struct {
         [R_KEYS] = {FW89_ICON_KEY_PRESS, "keys.name", NULL},
         [R_STORAGE] = {FW89_ICON_FOLDER_SIMPLE, "settings.storage", &storage_def},
         [R_PROCESSOR] = {FW89_ICON_LIGHTNING, "settings.processor", &processor_def},
+        [R_SWITCHER] = {FW89_ICON_CARDS, "settings.task_switcher", &switcher_def},
         [R_RESET] = {FW89_ICON_WARNING, "settings.reset", NULL},
         [R_ABOUT] = {FW89_ICON_INFO, "settings.about", NULL},
         [R_APPS] = {FW89_ICON_SQUARES_FOUR, "settings.apps", NULL},
@@ -1214,7 +1252,7 @@ static const struct {
 
 #if defined(FW89_SGOLD_FULL) && defined(FW89_RAMBOOT)
 static const uint8_t s66_rows[] = {
-        R_DISPLAY, R_DATETIME, R_LANGUAGE, R_SHORTCUTS, R_KEYS, R_STORAGE, R_PROCESSOR, R_ABOUT};
+        R_DISPLAY, R_DATETIME, R_LANGUAGE, R_SHORTCUTS, R_KEYS, R_STORAGE, R_PROCESSOR, R_SWITCHER, R_ABOUT};
 #define ROOT_COUNT (sizeof(s66_rows) / sizeof(s66_rows[0]))
 #else
 #define ROOT_COUNT (fw89_bluetooth_supported() ? R_COUNT : R_BLUETOOTH)
@@ -1277,6 +1315,9 @@ static void list_row(fw89_screen *s, unsigned i, struct fw89_row *r) {
 		case R_STORAGE:
 			st_free_text(b, n, FW89_DIR_DATA);
 			break;
+		case R_SWITCHER:
+			r->sub = switcher_look(st_get(FW89_SYS_SWITCHER_LIST));
+			return;
 		case R_PROCESSOR:
 #if defined(FW89_SGOLD_FULL) && defined(FW89_RAMBOOT)
 			mhz_text(b, n, "settings.mhz", st_get(FW89_SYS_CPU_MAX_MHZ));
@@ -1439,6 +1480,12 @@ static void push_display(fw89_app *app) {
 static void push_backlight(fw89_app *app) {
 	fw89_screen_push(app, &backlight_def, NULL);
 }
+static void push_appearance(fw89_app *app) {
+	fw89_screen_push(app, &appearance_def, NULL);
+}
+static void push_status_bar(fw89_app *app) {
+	fw89_screen_push(app, &status_bar_def, NULL);
+}
 static void push_switcher(fw89_app *app) {
 	fw89_screen_push(app, &switcher_def, NULL);
 }
@@ -1489,14 +1536,16 @@ static const struct {
         {"sound/equalizer", push_equalizer},
         {"display", push_display},
         {"display/backlight", push_backlight},
-        {"display/switcher", push_switcher},
+        {"display/appearance", push_appearance},
+        {"display/status-bar", push_status_bar},
+        {"switcher", push_switcher},
         {"display/widgets", push_widgets},
-        {"display/theme", themes_push},
-        {"display/icons", icon_packs_push},
-        {"display/fonts", fonts_push},
-        {"display/icons/apps", push_app_icons},
-        {"display/icons/system", push_system_icons},
-        {"display/icons/status", push_status_icons},
+        {"display/appearance/theme", themes_push},
+        {"display/appearance/icons", icon_packs_push},
+        {"display/appearance/fonts", fonts_push},
+        {"display/appearance/icons/apps", push_app_icons},
+        {"display/appearance/icons/system", push_system_icons},
+        {"display/appearance/icons/status", push_status_icons},
         {"time", datetime_push},
         {"time/date", push_date},
         {"time/time", push_time},

@@ -8,18 +8,7 @@ phone sim 1 3 3 10 0
 key center
 key hash
 expect settings/settings
-key down
-key down
-key down
-key down
-key down
-key down
-key down
-key down
-key down
-key down
-key down
-key down
+key up                       # SIM and network is last on this model
 shot row
 key center
 expect settings/phone

@@ -5,7 +5,7 @@ files. The format is 7cmOS's (MIT), so a pack made for 7cmOS installs in FW89 as
 
 ## Using them
 
-Settings > Display > Icons has three groups, each with its own choice:
+Settings > Display > Appearance > Icons has three groups, each with its own choice:
 
 | Group | What it replaces |
 |---|---|
@@ -37,7 +37,7 @@ use.
   menu.
 - Lucide's and Pixelarticons' batteries have at most three bars: one up to 50 %, two up to 80 %, three
   above. Pixelarticons has no battery being charged and no airplane. The status bar shows a pack's battery only
-  while Settings → Display → Battery % is *Off* or *Beside the icon*: the number in the icon needs FW89's own.
+  while Settings → Display → Status bar → Battery % is *Off* or *Beside the icon*: the number in the icon needs FW89's own.
 - They have the sizes of the image's screen only, so one exported from a 132x176 phone has small
   pictures on a 240x320 one.
 

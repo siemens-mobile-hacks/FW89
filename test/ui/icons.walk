@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: MIT
-# The icon packs: Settings, Display, Icons (apps/settings/icon_packs.c; doc/ui/icon-packs.md), on the
+# The icon packs: Settings, Display, Appearance, Icons (apps/settings/icon_packs.c; doc/ui/icon-packs.md), on the
 # host (ctest ui.icons.<board>, goldens icons-*): installs the packs of test/ui/icons, one of each
 # kind, and removes one.
 cfg noanim=1 hold=1 clock=14:41 date=2026-12-06 lang=en theme=dark build=fixed free=fixed
@@ -12,6 +12,8 @@ expect settings/settings
 key 2
 key down
 key down
+key center
+expect settings/appearance
 key down
 key center
 expect settings/icons

@@ -65,15 +65,19 @@ key soft_right
 shot display-changed
 key down
 key center
+expect settings/appearance
+key center
 expect settings/theme
 shot theme
 key soft_right
 key down
 key down
 key down
-key center                   # Theme wallpaper (it already is)
-expect settings/display+toast
+key center                   # Wallpaper (restore the theme wallpaper)
+expect settings/appearance+toast
 shot display-wallpaper
+key soft_right
+expect settings/display
 key soft_right
 expect settings/settings
 shot list-changed
@@ -201,6 +205,16 @@ key up
 key center                   # 104 MHz again
 key soft_right
 shot list-processor
+# --- Task Switcher
+key down
+key center
+expect settings/switcher
+key down
+key center
+key up
+key center
+key soft_right
+expect settings/settings
 # --- Reset
 key down
 key center

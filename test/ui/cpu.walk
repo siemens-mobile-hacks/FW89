@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: MIT
 #
-# The status bar's CPU widget (doc/ui/README.md, "Status bar"; Settings > Display > CPU in status
-# bar), on the host only: the runner's "cpu" line sets what platform/cpu's counters show
+# The status bar's CPU widget (doc/ui/README.md, "Status bar"; Settings > Display > Status bar
+# > CPU Freq and %), on the host only: the runner's "cpu" line sets what platform/cpu's counters show
 # (test/host/ui/runner.c), so every value is fixed. Run by ctest ui.cpu.<board> with the settings
 # runner; shots are compared with goldens/<board>/cpu-NAME.png.
 cfg noanim=1 hold=1 clock=14:41 date=2026-12-06 lang=en theme=dark build=fixed
@@ -17,9 +17,8 @@ expect settings/display
 key down
 key down
 key down
-key down
-key down
-key down                     # CPU in status bar, off by default
+key center
+expect settings/status-bar
 shot display-off
 key center                   # on: the first second has no value yet
 shot display-on-empty
@@ -46,6 +45,8 @@ status locked=1
 wait 1000
 shot locked                  # one more icon: on the S75 the MHz go
 status locked=0 play=none card=0 h24=1
+key soft_right
+expect settings/display
 key soft_right
 expect settings/settings
 key soft_right
@@ -87,9 +88,8 @@ expect settings/display
 key down
 key down
 key down
-key down
-key down
-key down
+key center
+expect settings/status-bar
 key center                   # off again: the bar as before
 shot display-off-again
 key down                     # Free RAM alone, CPU stays off

@@ -101,9 +101,6 @@ int fw89_places_reset(void);
 /* What the idle screen writes above a softkey: its target's name, short for an app of the image
    ("Music", not "Mediaplayer"); "" for an empty place. */
 void fw89_place_label(unsigned place, char *buf, size_t len);
-/* Whether a place of the menu has app ID, so that Other leaves it out. */
-bool fw89_menu_has_app(const char *id);
-
 /* Whether a query typed on the keypad finds name, as in Contacts: the start of any word, a digit
    standing for its key's Latin and Russian letters. */
 bool fw89_name_matches(const char *name, const char *query);

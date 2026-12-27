@@ -1467,11 +1467,27 @@ static unsigned selected = 4;
    in, so a stale set (the screen unbuilt since) is never touched. */
 static lv_obj_t *tiles[PLACES], *grid_parent;
 static bool dimmed[PLACES];
-static unsigned grid_rows, grid_first;
+static bool grid_small;
 
-/* Keep the keypad's fourth row reachable in the three-row view. */
-static unsigned grid_start(unsigned place) {
-	return grid_rows == 3 && place >= 9 ? 3 : 0;
+/* The compact grid uses the last three stored places for its bottom row. */
+static bool grid_hidden(unsigned place) {
+	return grid_small && place >= 6 && place < 9;
+}
+
+static unsigned grid_place(unsigned index) {
+	return grid_hidden(index) ? index + 3 : index;
+}
+
+static bool grid_has_app(const char *id) {
+	struct fw89_target t;
+	for (unsigned i = 0; i < FW89_MENU_PLACES; i++) {
+		if (grid_hidden(i))
+			continue;
+		const char *app = fw89_menu_get(i, &t) ? fw89_target_is(t.id, FW89_TARGET_APP) : NULL;
+		if (app && !strcmp(app, id))
+			return true;
+	}
+	return false;
 }
 
 /* What tile i shows: while one is moved, it and the tile under the cursor have changed places. */
@@ -1514,15 +1530,11 @@ static void tile_focus(unsigned i, bool focus) {
 
 static void grid_body(fw89_screen *s, lv_obj_t *body) {
 	ui_set_area(body, UI_C_MENU_BACKGROUND);
-	int32_t small = UI_SQUARE;
-	fw89_sys_get(FW89_SYS_MENU_3X3, &small);
-	grid_rows = small ? 3 : 4;
-	grid_first = grid_start(selected);
-	/* Three rows of four are the square screen's usual menu: its bar tells of the fourth. */
-	bool bar = UI_SQUARE && grid_rows == 3;
-	int w = (UI_SCREEN_W - (bar ? UI_SCROLLBAR : 0)) / 3, h = ui_body_height(s) / (int)grid_rows;
+	int rows = grid_small ? 3 : 4;
+	int w = UI_SCREEN_W / 3, h = ui_body_height(s) / rows;
 	bool tight = h < UI_ICON_MENU_ART + 4;
-	for (unsigned i = grid_first; i < grid_first + grid_rows * 3; i++) {
+	for (unsigned pos = 0; pos < (unsigned)rows * 3; pos++) {
+		unsigned i = grid_place(pos);
 		struct fw89_target t;
 		struct fw89_target_look look = {.icon = FW89_ICON_ASTERISK, .app = UI_ICON_MENU_OTHER};
 		bool any = i == OTHER;
@@ -1530,7 +1542,7 @@ static void grid_body(fw89_screen *s, lv_obj_t *body) {
 			fw89_target_look(&t, &look);
 		lv_obj_t *tile = ui_box(body);
 		lv_obj_set_size(tile, w - 4, h - 4);
-		lv_obj_set_pos(tile, (i % 3) * w + 2, ((i - grid_first) / 3) * h + 2);
+		lv_obj_set_pos(tile, (i % 3) * w + 2, (pos / 3) * h + 2);
 		lv_obj_set_style_radius(tile, 5, 0);
 		if (any) {
 			lv_obj_t *icon = ui_app_icon(
@@ -1543,17 +1555,6 @@ static void grid_body(fw89_screen *s, lv_obj_t *body) {
 		tiles[i] = tile;
 		dimmed[i] = any && look.missing;
 		tile_focus(i, selected == i);
-	}
-	if (bar) {
-		int32_t full = ui_body_height(s);
-		lv_obj_t *track = ui_box(body);
-		lv_obj_set_size(track, UI_SCROLLBAR, full);
-		lv_obj_align(track, LV_ALIGN_TOP_RIGHT, 0, 0);
-		ui_set_bg(track, UI_C_SCROLLBAR_TRACK, LV_OPA_COVER);
-		lv_obj_t *thumb = ui_box(track);
-		lv_obj_set_size(thumb, UI_SCROLLBAR, full * 3 / 4);
-		lv_obj_set_y(thumb, grid_first ? full / 4 : 0);
-		ui_set_bg(thumb, UI_C_SCROLLBAR_THUMB, LV_OPA_COVER);
 	}
 	grid_parent = body;
 }
@@ -1599,7 +1600,7 @@ static void menu_remove(fw89_screen *s) {
 		def = ui_image_app(id);
 	int err = fw89_menu_set(selected, NULL);
 	menu_saved(s, err);
-	if (!err && def && !fw89_menu_has_app(def->id))
+	if (!err && def && !grid_has_app(def->id))
 		ui_toast_show(ui_tr("mainmenu.in_other"), FW89_ICON_ASTERISK);
 }
 
@@ -1711,7 +1712,7 @@ static void collect_other(void) {
 	nmenu = 0;
 	for (unsigned i = 0; i < nbuiltin; i++) {
 		const struct fw89_app_def *def = apps[i].def;
-		if ((def->menu_hidden && strcmp(def->id, "about")) || fw89_menu_has_app(def->id) ||
+		if ((def->menu_hidden && strcmp(def->id, "about")) || grid_has_app(def->id) ||
 		        (!strcmp(def->id, "simmenu") && !sim_menu_there))
 			continue;
 		unsigned at = nmenu++;
@@ -1773,7 +1774,7 @@ static bool menu_key(fw89_screen *s, const struct fw89_key *k) {
 	}
 	unsigned i = selected;
 	if (index >= 0)
-		i = (unsigned)index;
+		i = grid_place((unsigned)index);
 	else if (k->role != FW89_ROLE_CENTER) {
 		int step;
 		switch (k->role) {
@@ -1783,13 +1784,13 @@ static bool menu_key(fw89_screen *s, const struct fw89_key *k) {
 			case FW89_ROLE_RIGHT: step = 1; break;
 			default: return false;
 		}
-		i = (i + step) % PLACES;
-		if (moving >= 0 && i == OTHER)
+		do {
 			i = (i + step) % PLACES;
+		} while (grid_hidden(i) || (moving >= 0 && i == OTHER));
 		unsigned was = selected;
 		selected = i;
 		/* Two tiles and the title change, not the screen: a rebuild redraws every pixel. */
-		if (moving < 0 && s->bodyobj && s->bodyobj == grid_parent && grid_start(i) == grid_first) {
+		if (moving < 0 && s->bodyobj && s->bodyobj == grid_parent) {
 			tile_focus(was, false);
 			tile_focus(i, true);
 			if (lv_obj_get_child_count(tiles[was]))
@@ -1835,6 +1836,10 @@ static bool menu_key(fw89_screen *s, const struct fw89_key *k) {
 }
 
 static void menu_build(fw89_screen *s) {
+	int32_t small = UI_SQUARE;
+	fw89_sys_get(FW89_SYS_MENU_3X3, &small);
+	grid_small = small;
+	selected = grid_place(selected);
 	if (!other_open) {
 		grid_title(s);
 		s->body = UI_BODY_CUSTOM;
