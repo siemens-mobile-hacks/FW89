@@ -871,7 +871,9 @@ minute while a charger is in ([powerd.md](powerd.md)).
 - **Charging stays refused on a phone until its stock's inputs are decoded**
   (`power_charge_supported()`; `charging.enabled` in `boards/<b>.toml` switches a phone off again).
   Only a wall charger charges; USB and car kits are refused. RAM-boot images never charge.
-- Stricter than the stock: a missing or failed reading pauses charging, the guard (above 4250 mV for
+- When the battery's measurement stops, charging goes on by the last reading for about two minutes, as
+  each stock's does (owner, 2026-12-27: "follow stock here"; facts 83–86).
+- Stricter than the stock: a missing or failed temperature pauses charging, the guard (above 4250 mV for
   more than 10 checks) runs in every state, and a refused or failed write is a fault.
 - A "none" from the PMIC stops the current at once, even if the charger is back by the next look.
 - A phone's first charge is attended ([powerd.md](powerd.md#first-charge-on-hardware)). Facts:

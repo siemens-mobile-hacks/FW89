@@ -67,7 +67,6 @@ int amc_end(struct amc *a, uint32_t now_ms) {
 	if (now_ms - a->start_ms < a->period_ms)
 		return -1;
 	a->start_ms = now_ms;
-	a->cycles++;
 	bool had = a->cur.n > 0;
 	if (had)
 		a->last = a->cur;
@@ -75,6 +74,45 @@ int amc_end(struct amc *a, uint32_t now_ms) {
 		a->peak = a->cur.high;
 	clear(&a->cur);
 	return had;
+}
+
+static uint8_t pace(uint32_t period_ms) {
+	return period_ms <= AMC_FAST_MS ? AMC_MISSES - 1 : 0;
+}
+
+void amc_health_init(struct amc_health *h, uint32_t period_ms, uint32_t now_ms) {
+	*h = (struct amc_health){.period_ms = period_ms,
+	        .heard_ms = now_ms,
+	        .q = CHARGE_Q_MAX,
+	        .pace = pace(period_ms)};
+}
+
+unsigned amc_health(struct amc_health *h, uint32_t period_ms, uint32_t now_ms) {
+	if (period_ms != h->period_ms) { /* amc_set_cycle starts anew too */
+		h->period_ms = period_ms;
+		h->heard_ms = now_ms;
+		h->pace = pace(period_ms);
+	}
+	/* Half a cycle late isn't missed yet: a cycle ends with the sampler's first pass after it. */
+	int32_t late = (int32_t)(period_ms + period_ms / 2);
+	for (; (int32_t)(now_ms - h->heard_ms) >= late; h->heard_ms += period_ms) {
+		if (h->pace > 0) {
+			h->pace--;
+			continue;
+		}
+		h->pace = pace(period_ms);
+		if (h->q > 0)
+			h->q--;
+	}
+	return h->q;
+}
+
+void amc_health_cycle(struct amc_health *h, uint32_t now_ms) {
+	h->cycles++;
+	h->heard_ms = now_ms;
+	h->pace = pace(h->period_ms);
+	if (h->q < CHARGE_Q_MAX)
+		h->q++;
 }
 
 int amc_take_high(struct amc *a) {

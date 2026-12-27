@@ -82,6 +82,8 @@ void platform_log_console(const char *text, size_t len) {
 struct phone {
 	int rest, mohm;
 	bool ignored; /* the PMIC gives its own 650 mA whatever is asked */
+	uint32_t stops, resumes; /* no sample in between; dead: the sampler thread doesn't run either */
+	bool dead;
 };
 
 static void plug(uint32_t phase) {
@@ -96,8 +98,16 @@ static void plug(uint32_t phase) {
 	P.next_charge = clock_ms + CHARGE_TICK_MS;
 	A.period_ms = AMC_FAST_MS;
 	amc_init(&A.amc, AMC_FAST_MS, clock_ms - phase);
+	amc_health_init(&A.health, AMC_FAST_MS, clock_ms);
 	A.have = false;
 	asked = 0;
+}
+
+/* sampler()'s pass with one sample. */
+static void sampler_pass(int mv) {
+	amc_rate(&A.amc, A.period_ms);
+	amc_sample(&A.amc, mv, asked != 0, false, asked ? 0 : 20000);
+	sampler_passed(clock_ms);
 }
 
 /* Until END: a sample every 5 ms, the loop every LOOP_MS from its phase on. Returns for how long
@@ -109,10 +119,9 @@ static uint32_t run(const struct phone *p, uint32_t end, uint32_t phase) {
 		int ma = asked ? p->ignored ? 650 : programmed[power_charge_code(asked)] : 0;
 		int mv = p->rest + ma * p->mohm / 1000;
 		over += mv > CHARGE_PEAK_MV ? 5 : 0;
-		amc_rate(&A.amc, A.period_ms);
-		amc_sample(&A.amc, mv, asked != 0, false, asked ? 0 : 20000);
-		if (amc_end(&A.amc, clock_ms) > 0)
-			A.have = true;
+		bool unread = p->stops && clock_ms >= p->stops && clock_ms < p->resumes;
+		if (!unread || !p->dead)
+			sampler_pass(unread ? -1 : mv);
 		if (clock_ms % LOOP_MS == phase)
 			charge_check(clock_ms);
 	}
@@ -147,7 +156,36 @@ static void test_early(void) {
 	CHECK(P.chg.probe.limited);
 }
 
+/* Nothing measured for ten minutes, with the sampler running or not: as on the stock the current
+   ends within about two minutes and comes back with the measurement (charging.md fact 83). */
+static void test_sampler_stops(void) {
+	radio = false;
+	for (int dead = 0; dead < 2; dead++) {
+		for (int rest = 3700; rest <= 3950; rest += 250) { /* pulses, and the steady current */
+			struct phone p = {.rest = rest, .mohm = 320, .dead = dead};
+			plug(0);
+			p.stops = clock_ms + 60000;
+			p.resumes = p.stops + 600000;
+			/* At 4078 mV the lost cycles bring the end before the pause, as in the stock's trace. */
+			bool pulses = rest == 3700;
+			run(&p, p.stops + (pulses ? 110000 : 60000), 0);
+			CHECK(asked != 0);
+			run(&p, p.stops + 125000, 0);
+			CHECK_INT(asked, 0);
+			CHECK_INT(P.chg.state, pulses ? POWERD_CHARGE_INHIBITED : POWERD_CHARGE_FULL);
+			if (pulses)
+				CHECK_INT(P.chg.reason, POWERD_CHARGE_NO_VOLTAGE);
+			run(&p, p.resumes, 0);
+			CHECK_INT(asked, 0);
+			run(&p, p.resumes + 20u * AMC_SLOW_MS, 0);
+			CHECK_INT(P.chg.state, POWERD_CHARGE_ACTIVE);
+			CHECK(asked != 0);
+		}
+	}
+}
+
 int main(void) {
 	test_early();
+	test_sampler_stops();
 	return check_result("test_powerd_charge");
 }

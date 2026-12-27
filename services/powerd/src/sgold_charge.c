@@ -47,11 +47,11 @@ static struct {
 	bool want;
 	uint32_t period_ms;
 	struct amc amc;
+	struct amc_health health;
 	bool have;
-	unsigned q;
 } A = {.lock = PTHREAD_MUTEX_INITIALIZER,
         .cv = PTHREAD_COND_INITIALIZER,
-        .q = CHARGE_Q_MAX,
+        .health = {.q = CHARGE_Q_MAX, .period_ms = AMC_FAST_MS},
         .period_ms = AMC_FAST_MS};
 
 static uint32_t now_ms(void) {
@@ -139,6 +139,15 @@ static void output_apply(void) {
 	pthread_mutex_unlock(&A.lock);
 }
 
+/* The end of each pass of the sampler, under A.lock. */
+static void sampler_passed(uint32_t now) {
+	amc_health(&A.health, A.period_ms, now);
+	if (amc_end(&A.amc, now) > 0) {
+		amc_health_cycle(&A.health, now);
+		A.have = true;
+	}
+}
+
 static void *sampler(void *arg) {
 	(void)arg;
 	uint32_t mask[(AMC_LAP + 31) / 32];
@@ -149,6 +158,7 @@ static void *sampler(void *arg) {
 		while (!A.want)
 			pthread_cond_wait(&A.cv, &A.lock);
 		amc_init(&A.amc, A.period_ms, now_ms());
+		amc_health_init(&A.health, A.period_ms, now_ms());
 		A.have = false;
 		pthread_mutex_unlock(&A.lock);
 		int ret = power_tick_start();
@@ -174,12 +184,7 @@ static void *sampler(void *arg) {
 				        smp[k].since_off == UINT32_MAX
 				                ? CHARGE_REST_NONE
 				                : smp[k].since_off * CHARGE_OS_TICK_US / 1000u);
-			int end = amc_end(&A.amc, now);
-			if (end >= 0) {
-				A.q = charge_q(A.q, end > 0);
-				if (end > 0)
-					A.have = true;
-			}
+			sampler_passed(now);
 			bool sampling = want && amc_sampling(&A.amc, now);
 			pthread_mutex_unlock(&A.lock);
 			if (sampling != on) {
@@ -197,9 +202,11 @@ static void *sampler(void *arg) {
 
 static void sampler_want(bool want) {
 	pthread_mutex_lock(&A.lock);
+	if (want && !A.want) { /* the last charger's readings don't count, whatever the thread does */
+		amc_health_init(&A.health, A.period_ms, now_ms());
+		A.have = false;
+	}
 	A.want = want;
-	if (want)
-		A.q = CHARGE_Q_MAX;
 	pthread_cond_broadcast(&A.cv);
 	pthread_mutex_unlock(&A.lock);
 }
@@ -284,8 +291,8 @@ bool sgold_charge_poll(uint32_t now, int mv) {
 	S.next_charge = now + CHARGE_TICK_MS;
 	struct charge_in in = {.dk = -1, .busy = S.busy};
 	pthread_mutex_lock(&A.lock);
-	in.q = A.q;
-	in.cycles = A.amc.cycles;
+	in.q = amc_health(&A.health, A.period_ms, now);
+	in.cycles = A.health.cycles;
 	in.cycle = A.amc.last;
 	in.cycle.high = amc_take_high(&A.amc);
 	if (!A.have)
