@@ -84,7 +84,10 @@ void l1hw_tpu_start(void) {
 	hal_tpu_start();
 }
 
+/* A burst on the air ends as its window says: the TPU takes the closed groups over at the frame's end. */
 void l1hw_tpu_stop(void) {
+	if (hal_tpu_crash_stop())
+		hal_msleep(2 * 5);
 	hal_tpu_stop();
 }
 
@@ -321,6 +324,10 @@ void l1hw_dsp_power_release(void) {
 
 bool l1hw_dsp_idle_ok(void) {
 	return dsp_l1_alone();
+}
+
+bool l1hw_dsp_hung(void) {
+	return dsp_is_hung();
 }
 
 void l1hw_dsp_xram_claim(void) {

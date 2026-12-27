@@ -24,7 +24,7 @@ restart timing; CGU_CON1-3 = 0; SCU_BOOT_FLAG = 0, then SCU_RST_CON = 0. The RAM
 the first SRAM slot at 0x80000 before requesting restart (watchdog.md fact 31). EL71 and
 S68 RAM: two `fw89 powerd set brightness` (a settings file written on powerd's thread) before the
 menu's restart, and debug builds log powerd's stack high-water mark after its sync; the test
-prints it and fails if less than 2 KiB stays free. END is released before the menu restart. The emulator
+prints it and fails if less than 2 KiB stays free. The menu's restart must switch the radio off first. END is released before the menu restart. The emulator
 doesn't model the physical PMIC window (doc/emu-gaps/2026-12-11-restart-hides-pmic-window.md). Every
 instance is stopped. On EL71 check the final VBOOST shutdown and readback before the reset.
 
@@ -227,6 +227,19 @@ def check_stock_started(phone, failures, timeout=60):
         failures.append(f'PM_WADOG serviced for only {progress:.3f} s after takeover')
 
 
+def check_radio(phone, start, failures):
+    """Layer 1 stopped before anything else took time (watchdog.md fact 35)."""
+    log = phone.log()
+    if not re.search(rb'telephony: l1 start 0\r?\n', log):
+        print('radio: not on, not checked', flush=True)
+        return
+    m = re.search(rb'powerd: radio off (-?\d+) in (\d+) ms\r?\n(?=.*powerd: sync)', log[start:], re.S)
+    if not m or int(m[1]):
+        failures.append('the restart left the radio on')
+    else:
+        print(f'radio: off in {int(m[2])} ms before the restart', flush=True)
+
+
 def check_stack(phone, failures):
     m = STACK.search(phone.log())
     if not m:
@@ -297,6 +310,7 @@ def ram(a, base, failures):
         before, _ = split_at_reset(phone)
         check_sequence(a.board, before, failures)
         if a.board != 's75':
+            check_radio(phone, start, failures)
             check_stack(phone, failures)
         if a.shots:
             emu_ok('shot', name, Path(a.shots) / f'{a.board}-ram-after-restart.png')

@@ -85,6 +85,10 @@ void dsp_hang_over(uint64_t start) {
 	        (unsigned long)dsp_hang.restarts);
 }
 
+bool dsp_is_hung(void) {
+	return dsp_hang.hung;
+}
+
 uint32_t dsp_restart_count(void) {
 	return dsp_hang.restarts;
 }

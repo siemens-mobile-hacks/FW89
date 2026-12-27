@@ -466,7 +466,7 @@ emu_tests() {
 	# Restart (doc/hw/watchdog.md facts 24-31): the method line whole on the console, the stock's
 	# restart sequence before SCU_RST_CON; RAM boot: the boot ROM and the stock's PM_WADOG
 	# take-over after it, powerd's stack; flash: FW89 starts again
-	emu_test restart 'el71 s75 s68' '^(record|ram:|sequence|stock:|powerd|flash:|FAIL|PASS)' \
+	emu_test restart 'el71 s75 s68' '^(record|ram:|sequence|stock:|radio:|powerd|flash:|FAIL|PASS)' \
 		test/emu/restart_test.py --no-build
 	# UI and SDK: the shell and messages walks against
 	# test/emu/<board>/goldens/{shell,messages}-*.png, LVGL heap and list render time from ui-bench

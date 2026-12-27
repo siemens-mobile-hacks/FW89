@@ -4,6 +4,7 @@
 #include <errno.h>
 
 #include <hal/pmic.h>
+#include <hal/tpu.h>
 #include <platform/dsp.h>
 #include <platform/pmic.h>
 
@@ -35,6 +36,11 @@ bool display_torch_available(void) {
 	return torch;
 }
 
+bool hal_tpu_crash_stop(void) {
+	step("tpu");
+	return true;
+}
+
 int display_backlight_prepare_reset(void) {
 	step("boost");
 	return boost_result;
@@ -55,7 +61,7 @@ void hal_pmic_wdt_force_off(bool guard) {
 	longjmp(ended, 1);
 }
 
-#define OFF "flash drain serve unserved charge pcm dsp supplies dark display gate alarm mark pmic force "
+#define OFF "flash drain serve unserved charge pcm dsp supplies dark display gate alarm mark pmic tpu force "
 
 int main(void) {
 	CHECK_STR(run(power_off), OFF);
@@ -64,9 +70,9 @@ int main(void) {
 	CHECK_STR(run(power_off), OFF);
 	CHECK(!guarded);
 	torch = true;
-	CHECK_STR(run(power_off), "flash drain serve unserved charge pcm dsp supplies boost display gate alarm mark pmic force ");
+	CHECK_STR(run(power_off), "flash drain serve unserved charge pcm dsp supplies boost display gate alarm mark pmic tpu force ");
 
-	const char *const restart = "flash sim drain serve unserved charge pcm boost drain mark reset ";
+	const char *const restart = "flash sim drain serve unserved charge pcm boost drain tpu mark reset ";
 	CHECK_STR(run(power_restart), restart);
 	check_hangs(power_restart);
 	check_hangs(power_off);
