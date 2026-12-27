@@ -50,7 +50,7 @@ public abstract class Displayable {
 	}
 
 	public boolean isShown() {
-		return shown;
+		return shown || display != null && display.firstScreen(this);
 	}
 
 	public String getTitle() {

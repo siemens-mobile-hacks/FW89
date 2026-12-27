@@ -105,6 +105,9 @@ wait: unblocking a thread twice corrupts the VM's list.
   `repaint()` and then `callSerially()` of itself gets a paint for every call (`serial.jar`).
 - An exception in a callback (paint, key, command, serial call) ends that event, not the run, as on
   the stock VMs. The first three are printed with their traces.
+- A foreground MIDlet may poll `isShown()` on the event thread inside `startApp()`. Age of
+  Empires 2 waits here before it will return. That thread sees its pending screen if there is no
+  previous one to hide. Other threads still wait for the event loop to deliver the change.
 - A thread that `showNotify()` starts gets up to 0.5 s to ask for its first repaint before the first
   paint: NY Nights makes its back buffer there.
 - A MIDlet that called `notifyDestroyed()` gets no `destroyApp()`: Brick Challenge runs its own
