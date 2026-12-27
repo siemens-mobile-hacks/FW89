@@ -510,3 +510,14 @@ target_compile_options(test_sgold_mic PRIVATE -g -O1 -Wall -Wextra -Wpedantic -W
 target_link_options(test_sgold_mic PRIVATE ${FW89_PLATFORM_SANITIZE})
 target_link_libraries(test_sgold_mic PRIVATE m)
 add_test(NAME platform.test_sgold_mic COMMAND test_sgold_mic)
+
+# The SGOLD connector's accessories, by the stocks' codes (doc/hw/sgold-accessory.md).
+add_executable(test_accessory_sgold test_accessory_sgold.c
+	"${FW89_ROOT}/platform/accessory/accessory_sgold.c")
+set_target_properties(test_accessory_sgold PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
+target_include_directories(test_accessory_sgold PRIVATE "${gen}" "${FW89_ROOT}/hal/include"
+	"${FW89_ROOT}/platform/include")
+target_compile_options(test_accessory_sgold PRIVATE -g -O1 -Wall -Wextra -Wpedantic -Wshadow -Werror
+	${FW89_PLATFORM_SANITIZE})
+target_link_options(test_accessory_sgold PRIVATE ${FW89_PLATFORM_SANITIZE})
+add_test(NAME platform.test_accessory_sgold COMMAND test_accessory_sgold)

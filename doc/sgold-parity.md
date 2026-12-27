@@ -33,7 +33,6 @@ No SGOLD phone has a charge-only start: one that is started by its charger start
 | **P9** Restart | yes | yes, with each stock's own reset ([hw/sgold-s66-power.md](hw/sgold-s66-power.md#restart)); not from a RAM boot; emulator only | a phone: that the PMIC lives through the reset |
 | Firmware updates from an `.upd89` file ([updates.md](updates.md)) | yes | on installed images; emulator only | an update from the card, and any update, on a phone; the SK65 (its second flash die) and the CF75 with a Spansion flash; from a RAM boot, where the way back to the stock would be lost |
 | **P10** Switch-off steps | audio and radios stopped in order | flush and sync only, with the same 12 s limit | with P3 and telephony |
-| **P12** Accessory lines | yes | none: no headset detection or output, and no return to 115200 baud when a cable is changed. After 3 s of a wrong rate, or with `+++`, the port comes back ([obex.md](obex.md#speed)) | read the PMB8875's accessory line |
 | Loudness | the stock's volume steps | the stock's steps, up to its loudest, on every phone ([hw/sgold-board-facts.md](hw/sgold-board-facts.md) facts 34-37) | below the quietest step the volume is digital, where the DSP's gate cuts quiet passages |
 | Sound path | stereo PCM, speaker and headset, DSP decoders | mono speaker at 16 kHz over the DSP's IMA transport; MP3 and AAC decoded by the ARM; MIDI on the DSP | |
 | Low and empty battery alerts, automatic switch-off | yes | yes, at voltages of FW89's own; not on a phone no board knows ([above](#battery-protection)) | a real battery running out |
@@ -53,7 +52,7 @@ No SGOLD phone has a charge-only start: one that is started by its charger start
 | Item | SGOLD2 | SGOLD | To do |
 |---|---|---|---|
 | Microphone | the phone's own; a headset's | the phone's own only | the headset's with its route |
-| Wired headset | its own route, steps and microphone | no route; `out_sgold.c` refuses the output | the stocks' routes; the detection is P12 |
+| Wired headset | its own route, steps and microphone | detected as each stock does ([hw/sgold-accessory.md](hw/sgold-accessory.md)); no route: `out_sgold.c` refuses the output | the stocks' routes |
 | SRT tones: `.srt` files, the stock's tones, the call tones' generator | the DSP's generator | no `tone` output; no table in the image | does the 0602 have a generator |
 | DSP hang recovery (`dsp: hung`, restart, playback goes on) | yes | a DSP that stops leaves the phone without sound until it is switched off | |
 | Sound decoded on the DSP: AAC, MP3, FLAC | yes | the ARM decodes | in *Sound path* above |
@@ -75,7 +74,7 @@ No SGOLD phone has a charge-only start: one that is started by its charger start
 | Start by an alarm: only the alarm, the rest after a yes | yes | a normal start that rings | |
 | Light dimmed at a low battery (`display_backlight_scale`) | the stock's percentages | no | |
 | Flashlight | EL71, S75 | none (`display_torch_available()`) | does a phone's stock light one |
-| `fw89 power-info`, `power`, `crash-beep`, `restart`, `audio lines` | yes | no | |
+| `fw89 power-info`, `power`, `crash-beep` | yes | no | |
 
 **Bluetooth and storage**
 

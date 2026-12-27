@@ -378,6 +378,12 @@ passes, it logs "files not saved in 12000 ms, going on" and does step 6 (or the 
 written keeps its old version (`lib/safefile`). The SGOLD's powerd has one 12 s limit for its steps,
 and so has the UI where it switches off without powerd (the S66's RAM image).
 
+On SGOLD the limit ends where `power_off()` or `power_restart()` begins. Their last steps, light, panel
+and the PMIC's request, wait for the PMIC's bus and the display bridge without a limit, and a busy
+thread can keep the one that holds them from running (there is no priority inheritance). So the
+PMIC's watchdog is served once more before them and then no longer: if they hang, the PMIC switches the
+phone off about 3 s later.
+
 The UI saves the battery history on a thread of its own and waits 2 s at most for it before it asks
 powerd.
 
