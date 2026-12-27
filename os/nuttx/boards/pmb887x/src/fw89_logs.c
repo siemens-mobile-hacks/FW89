@@ -731,7 +731,9 @@ static void exit_boot(bool data) {
 		syslog(LOG_WARNING, "logs: the phone went off %s (mark %08lx)\n",
 		        exitlog_mark_text(mark, words, sizeof(words)), (unsigned long)mark);
 	fw89_crash_info(info);
-	ret = exitlog_boot_finish(&x.f, &s, info, turnoff_read ? &turnoff : NULL, data && o.saved >= 0 ? &store : NULL,
+	/* A crash that was just copied has said more. */
+	const bool fault = turnoff_read && !copied && exitlog_turnoff_fault(&turnoff);
+	ret = exitlog_boot_finish(&x.f, &s, info, fault ? &turnoff : NULL, data && o.saved >= 0 ? &store : NULL,
 	        buf, size, &b);
 	free(heap);
 	if (b.unread)
@@ -741,10 +743,10 @@ static void exit_boot(bool data) {
 		syslog(LOG_ERR, "logs: EXIT not compacted: %d (flash: %s %s)\n", b.rewrite, x.step,
 		        x.err ? hal_cfi_strerror(x.err) : "ok");
 	syslog(ret < 0 ? LOG_ERR : LOG_INFO,
-	        "logs: EXIT %u crash%s copied, turn-off seq %u %s (%d), firmware info %s (%d), %s, "
+	        "logs: EXIT %u crash%s copied, turn-off %s %s (%d), firmware info %s (%d), %s, "
 	        "%lu bytes free\n",
-	        (unsigned)copied, copied == 1 ? "" : "es", b.turnoff_seq,
-	        turnoff_read ? turnoff.text : "unknown", b.turnoff,
+	        (unsigned)copied, copied == 1 ? "" : "es", turnoff_read ? turnoff.text : "unknown",
+	        !fault ? "not recorded" : b.turnoff ? "failed" : "recorded", b.turnoff,
 	        b.info == 0 ? "written" : b.info == 1 ? "unchanged" : "failed", b.info,
 	        b.rewrite < 0 ? "compaction failed" : ways[b.rewrite], (unsigned long)b.free);
 }

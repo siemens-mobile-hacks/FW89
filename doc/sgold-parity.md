@@ -38,7 +38,7 @@ No SGOLD phone has a charge-only start: one that is started by its charger start
 | Sound path | stereo PCM, speaker and headset, DSP decoders | mono speaker at 16 kHz over the DSP's IMA transport; MP3 and AAC decoded by the ARM; MIDI on the DSP | |
 | Low and empty battery alerts, automatic switch-off | yes | yes, at voltages of FW89's own; not on a phone no board knows ([above](#battery-protection)) | a real battery running out |
 | Charge-only start | yes | no | |
-| Battery charging | yes | S66, S65 and CX70 only; every phone shows its level | the other phones: CX65, C65, C6V, M65, SP65, SL65 and SK65 have the S66's charging code, the rest another pin ([hw/sgold-board-facts.md](hw/sgold-board-facts.md) fact 29) |
+| Battery charging | yes | yes | |
 | Turn-off reason | logged and written to EXIT | not read | |
 | Memory card | read and write | S66, S65 and SP65, **read-only** until the write path has run on a phone; none on the CX75 and M75, whose stocks drive it through the S1D13732 | [hw/sgold-s66-card.md](hw/sgold-s66-card.md) |
 | Web browser | Agave ([browser.md](browser.md)) | none | the phones have no network yet |
@@ -47,6 +47,57 @@ No SGOLD phone has a charge-only start: one that is started by its charger start
 | USB mass storage | installed images | no | |
 | Debug RAM image | yes | no: 8 MiB must hold everything | |
 | Powerd test fakes (`fw89 powerd fake-…`) | debug images | no | |
+
+**Sound**
+
+| Item | SGOLD2 | SGOLD | To do |
+|---|---|---|---|
+| Microphone | 16 kHz; a headset's | 8 kHz, the most the 0602 records (AMR); the phone's own only | the headset's with its route |
+| Wired headset | its own route, steps and microphone | no route; `out_sgold.c` refuses the output | the stocks' routes; the detection is P12 |
+| SRT tones: `.srt` files, the stock's tones, the call tones' generator | the DSP's generator | no `tone` output; no table in the image | does the 0602 have a generator |
+| DSP hang recovery (`dsp: hung`, restart, playback goes on) | yes | a DSP that stops leaves the phone without sound until it is switched off | |
+| Sound decoded on the DSP: AAC, MP3, FLAC | yes | the ARM decodes | in *Sound path* above |
+
+**Camera and video**
+
+| Item | SGOLD2 | SGOLD | To do |
+|---|---|---|---|
+| AAC encoder in the `codecs` package (recorded videos, Bluetooth) | yes | not built | with the camera and the microphone |
+| Hot code of FFmpeg in SDRAM while a video plays | 60 KB ([video.md](video.md)) | runs from flash | |
+| Large copies and fills by the DMA controller (`ui/port/blend.c`) | from 2048 pixels on | the CPU copies; no SGOLD image uses the DMA controller | |
+
+**Power and accessories**
+
+| Item | SGOLD2 | SGOLD | To do |
+|---|---|---|---|
+| Deep sleep with the clocks stopped (`CPU_SCCU_SLEEP`) | release images | no | |
+| Panel in standby while the screen is off | yes | the light goes off, the panel stays on | the stock's commands for each panel |
+| Start by an alarm: only the alarm, the rest after a yes | yes | a normal start that rings | |
+| Light dimmed at a low battery (`display_backlight_scale`) | the stock's percentages | no | |
+| Flashlight | EL71, S75 | none (`display_torch_available()`) | does a phone's stock light one |
+| `fw89 power-info`, `power`, `crash-beep`, `restart`, `audio lines` | yes | no | |
+
+**Bluetooth and storage**
+
+| Item | SGOLD2 | SGOLD | To do |
+|---|---|---|---|
+| Settings → Storage → Format memory card | yes | no | the card's write path |
+| Shell in the release image (NSH, for SSH) | yes | debug image only | with P3 |
+| `fw89 bt`, `flash-refuse`, `rww` | yes | no | |
+
+**Telephony**
+
+| Item | SGOLD2 | SGOLD | To do |
+|---|---|---|---|
+| Settings → Phone, Developer (release), the cell monitor | yes | no | layer 1 |
+| Apps store, network time | yes | no: nothing to reach a network with | GPRS or Bluetooth PAN |
+| Call tones: ringing, busy, waiting, failed | yes | no | layer 1; the tone generator is under *Sound* |
+
+**Tests**
+
+| Item | SGOLD2 | SGOLD | To do |
+|---|---|---|---|
+| Emulator tests of the apps: Files, player, video, Java, organizer, T9, menu, themes | EL71, S75 | `sgold-full` opens every app; Files and Java's MIDI have a test | the same scripts take `s66` where they don't depend on the console |
 
 ## Reduced on purpose in the SGOLD RAM image
 

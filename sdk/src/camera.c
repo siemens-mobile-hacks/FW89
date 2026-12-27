@@ -252,7 +252,7 @@ static const uint16_t video_sizes[][4] = {{176, 144, 8, 80}, {320, 240, 6, 80}};
 static struct {
 	bool on, test, avi, kept; /* kept: a part of it is on the card for certain */
 	int fd, error, sound;
-	unsigned size;
+	unsigned size, zoom; /* zoom: the last picture's */
 	void *work;
 	void *fast; /* the MPEG-4 encoder's (platform/fastmem.h), NULL: none */
 	struct enc_rec *r;
@@ -330,10 +330,14 @@ static int sync_fragments(void) {
 static int encode_frame(
         void *ctx, unsigned width, unsigned height, camera_pair_fn pair, void *pair_ctx) {
 	(void)ctx;
-	/* The picture's time is when the CIF ended it (the camera writes ahead of the coding). */
+	/* The picture's time is when the sensor gave its middle (the camera writes ahead of the
+	   coding). Coded on its own at a zoom step: see enc_rec_cut. */
 	uint64_t t = mono_us() - camera_frame_age_us();
 	struct enc_picture im = {width, height, pair, pair_ctx};
 	rec.last_us = t;
+	if (camera_frame_zoom() != rec.zoom)
+		enc_rec_cut(rec.r);
+	rec.zoom = camera_frame_zoom();
 	return enc_rec_picture(rec.r, &im, t);
 }
 

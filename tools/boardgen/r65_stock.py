@@ -44,27 +44,31 @@ R65_LIGHT = {board: {'boost': 'vboost', 'master': _MASTER.get(board, 0x20),
 R65_POWEROFF = ('s66', 's65', 'cx65', 'cx70', 'c65', 'c72', 'sl65', 'c75', 'cf75', 'cx75', 'm75')
 
 # The stocks' charging data (tools/re/stock_charging.py, doc/hw/sgold-s66-charging.md): the battery
-# row (two identical rows of 0x60 bytes; +0x3C the pulse length, 100 ms on the S66, 102 ms on the
-# others), supply class 1's record (class, ?, ceiling, step, pulse allowed, stepped), the
+# row (two identical rows of 0x60 bytes; +0x3C the pulse length, 100 ms on the S66 and C6V, 102 ms on
+# the others), supply class 1's record (class, ?, ceiling, step, pulse allowed, stepped), the
 # measurement profile 1000, 1000, 1000, 3330, 2, 5, 0 present, ADC_CTRL of AMC channel 3, the
-# SHA-256 of the NTC table the temperature converters search, the regulator form (the S66's pulsed
-# and on/off paths) and PASIC_SetChargeCurrent's single CHARGE_CONTROL write. Every SGOLD stock
-# checked runs the same code with these numbers.
+# SHA-256 of the NTC table the temperature converters search, the regulator form (the S66's or the
+# S65's, which differ in the pulsed path's cap and its tick), PASIC_SetChargeCurrent's single
+# CHARGE_CONTROL write and the checks of 5 s a charge may take (3 hours, 4 in the newest firmware of
+# the X75 phones; FW89 stops after 3 hours on all).
 _ROW = [0, 700, 4000, 4250, 3000, 4050, 4150, 3950, 4200, 4200, 4280, 2730, 3180, 0, 1000, 102,
         1000, 0, 100, 5, 20, 20, 1, 0]
-_PULSE_MS = {'s66': 100}
+_PULSE_MS = {'s66': 100, 'c6v': 100}
 _NTC_S66 = 'd253d6c8fbcf1d52942023da138b321ed57bb0e3a1c6f90bd6bf4cd84b573939'
-_CHARGE_BOARDS = ('s66', 's65', 'sl65', 'c65', 'cx65', 'm65', 'sk65', 'cx70', 'c72', 'c75',
-                  'cf75', 'cx75', 'm75', 'me75')
+_CHARGE_BOARDS = ('s66', 's65', 'sp65', 'sl65', 'c65', 'c6v', 'cx65', 'm65', 'sk65', 'cx70', 'c72',
+                  'c75', 'cf75', 'cx75', 'm75', 'me75')
+_S66_REGULATOR = ('s66', 'c6v')
+_FOUR_HOURS = ('c72', 'c75', 'me75', 'cf75', 'cx75', 'm75')
 R65_CHARGE = {board: {'row': _ROW[:15] + [_PULSE_MS.get(board, 102)] + _ROW[16:], 'rows': 2,
                       'class1': [1, 6500, 450, 450, 1, 0], 'profile': True, 'adc_ch3': 0x4018,
-                      'ntc': [_NTC_S66], 'regulator': 's66', 'set_current': 'single'}
+                      'ntc': [_NTC_S66], 'regulator': 's66' if board in _S66_REGULATOR else 's65',
+                      'set_current': 'single',
+                      'limit': 2880 if board in _FOUR_HOURS else 2160}
               for board in _CHARGE_BOARDS}
-# The boards FW89 charges on (D120): the S66, whose hardware the owner tests, the S65, the same
-# phone, and the CX70, whose stock's charger code and PMIC were compared with the S66's
-# (doc/hw/sgold-s66-charging.md "CX70"; emulator only). The others run the same stock code but FW89's PMIC access, PM_CHARGE_UC and temperature
-# path are unverified on them, so their supply stays "unsupported".
-R65_CHARGE_ENABLED = ('s66', 's65', 'cx70')
+# The boards FW89 charges on (D120): those whose stock's charging code was run against FW89's
+# (tools/re/charge_compare.py) and whose PMIC access and PM_CHARGE_UC pin were compared
+# (doc/hw/sgold-s66-charging.md, "The phones"): all 16.
+R65_CHARGE_ENABLED = _CHARGE_BOARDS
 
 # The PMIC route each stock takes to the loudspeaker (tools/re/stock_speaker.py) and what it writes to
 # register 50 there at each volume step above mute, quietest first (tools/re/stock_volume.py; doc/hw/
@@ -103,6 +107,56 @@ R65_SPEAKER_FILTER = {
 }
 
 
+# The DSP's patch stream each model's newest stock at hand loads, by SHA-256 (doc/hw/sgold-s66-dsp.md, "The
+# streams of the stocks"; tools/re/stock_dsp_stream.py).
+_STREAM_S65 = '693f539c6bd91665d822ce8f42eb783b2a83240809f9d47e5d2334f1c81940d2'
+_STREAM_CX75 = '6f83d473ee65a5e272440b4f76666703d6a1bac2c9e74f684afd6fc5ccb8db16'
+R65_DSP_STREAM = {
+    's66': '63b53f6e21d9670d38a3f469e773bbbefae2bc24cb6849e6f74910ff866a6fce',
+    'c6v': 'fcda3e6aa12b1a9542deb2456a86b6d05e541566cc0818a37e237db295a9f1b8',
+    **{b: _STREAM_S65 for b in ('s65', 'sp65', 'cx65', 'cx70', 'm65', 'c65', 'sl65', 'sk65')},
+    **{b: _STREAM_CX75 for b in ('c72', 'c75', 'me75', 'cf75', 'cx75', 'm75')},
+}
+
+# The voice recorder's way from the microphone (doc/hw/sgold-board-facts.md fact 38, compared with a
+# dump's by tools/re/stock_microphone.py): register 4A, words 2 and 4 of the DSP's command 2C, word 10 of command 25, the
+# chain's gain records (types 13 and 15 before the filter, 16 after the gate; 0: not there), and the
+# gate's last two words behind its header (0: numbered as the others; else sent after the chain's end).
+_MIC = {'gain': 3, 'front': (0x003E, 0x8008), 'clock': 0x0710, 'levels': (0, 0, 0),
+        'gate': (0, 0x0900, 0x3000)}
+_MIC_CX65 = {**_MIC, 'gain': 4, 'front': (0, 0x0008)}
+_MIC_C65 = {**_MIC, 'levels': (0x2000, 0, 0), 'gate': (0x2011, 0x0900, 0x3000)}
+_MIC_CX75 = {**_MIC, 'clock': 0x0714, 'levels': (0, 0, 0x6000), 'gate': (0, 0x0200, 0x7FFF)}
+_MIC_SL65 = {**_MIC, 'gain': 5, 'levels': (0x2000, 0x1000, 0x6000), 'gate': (0, 0x0200, 0x7FFF)}
+R65_MICROPHONE = {
+    **{b: _MIC for b in ('s66', 's65', 'sp65', 'cf75')},
+    **{b: _MIC_CX65 for b in ('cx65', 'cx70', 'm65')},
+    **{b: _MIC_C65 for b in ('c65', 'c72')},
+    'c6v': {**_MIC_C65, 'gate': (0x2011, 0x0800, 0x7FFF)},
+    'sl65': _MIC_SL65,
+    'sk65': {**_MIC_SL65, 'gain': 3, 'levels': (0x2000, 0x11FE, 0x6000)},
+    **{b: {**_MIC, 'clock': 0x0714} for b in ('c75', 'me75')},
+    **{b: _MIC_CX75 for b in ('cx75', 'm75')},
+}
+# Command 29's two words come from EELITE block 0x42; what the routing script's header allows of each,
+# minimum and maximum (doc/hw/sgold-board-facts.md fact 41).
+_SCALE = (0x1000, 0x3000, 0x1000, 0x3000)
+R65_AUDIO_SCALE = {
+    **{b: _SCALE for b in R65_MICROPHONE},
+    **{b: (0x0F24, 0x35D8, 0x1000, 0x3000) for b in ('cx65', 'cx70', 'm65')},
+    'sl65': (0x1000, 0x4000, 0x2000, 0x2000),
+    'sk65': (0x11FE, 0x38E7, 0x1000, 0x3000),
+}
+# The filter of that chain (record 08) at 8 kHz: the S66's, or a fit of FW89's own within 1 dB of the
+# stock's from 200 Hz up. Two sections, each the zeros' Hz and damping and the poles' Hz and Q, and
+# the gain.
+_MIC_FILTER_C65 = (311, 7.251, 253, 1.124, 297, 2.748, 649, 0.965, 0.516)
+R65_MICROPHONE_FILTER = {
+    **{b: _MIC_FILTER_C65 for b in ('c65', 'c72', 'c6v')},
+    'sl65': (158, 4.072, 246, 1.683, 304, 1.506, 580, 1.163, 0.805),
+    'sk65': (353, 3.406, 261, 1.126, 280, 7.838, 1061, 0.64, 0.735),
+}
+
 def _section(zero, damping, pole, q, gain, rate):
     """A bilinear second-order section as the DSP's record has it: b1/2, a1/2, b2, a2, b0."""
     z, p = math.tan(math.pi * zero / rate), math.tan(math.pi * pole / rate)
@@ -111,12 +165,24 @@ def _section(zero, damping, pole, q, gain, rate):
                              1 - p / q + p * p, gain * (1 + z * damping + z * z))]
 
 
+def _q15(board, words):
+    if max(map(abs, words)) >= 1:
+        raise ValueError(f'{board}: a filter word does not fit Q15')
+    return [round(w * 32768) & 0xFFFF for w in words]
+
+
 def speaker_filter(board, rate):
     """The ten Q15 words of the board's own loudspeaker filter at RATE; None: the S66's serves."""
     if board not in R65_SPEAKER_FILTER:
         return None
     notch, depth, pole, q, pole2, q2, gain = R65_SPEAKER_FILTER[board]
-    words = _section(notch, depth, pole, q, gain, rate) + _section(0, 2, pole2, q2, 1, rate)
-    if max(map(abs, words)) >= 1:
-        raise ValueError(f'{board}: a filter word does not fit Q15')
-    return [round(w * 32768) & 0xFFFF for w in words]
+    return _q15(board, _section(notch, depth, pole, q, gain, rate) + _section(0, 2, pole2, q2, 1, rate))
+
+
+def microphone_filter(board):
+    """The ten Q15 words of the board's own recorder filter at 8 kHz; None: the S66's serves."""
+    if board not in R65_MICROPHONE_FILTER:
+        return None
+    zero, damping, pole, q, zero2, damping2, pole2, q2, gain = R65_MICROPHONE_FILTER[board]
+    return _q15(board, _section(zero, damping, pole, q, gain, 8000) +
+                _section(zero2, damping2, pole2, q2, 1, 8000))

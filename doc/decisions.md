@@ -893,8 +893,10 @@ What the serial console shows goes through a RAM ring to `/data/fw89var/logs/dme
 blocking a thread or an interrupt, in debug and release images. A crash writes a record in the
 stock's format to the EXIT region (SGOLD: a sector of its own), stops the phone, and becomes
 `crash-<n>.log` at the next start. FW89's records are ones the stock accepts, and a panic never
-erases flash. Restarting after a crash was rejected. The crash sound is two clicks, unlike the
-stock's one. A RAM boot has no crash writer. [logs.md](logs.md),
+erases flash. The log is for faults: a turn-off as asked, an empty battery and one taken out get no
+record, though the stock writes one for each. Restarting after a crash was rejected. SGOLD2 plays the
+nine-note Moscow Metro turnstile melody through PM_RINGIN, so the crash sound needs neither the DSP nor
+a running OS. A RAM boot has no crash writer. [logs.md](logs.md),
 [hw/exit-crashlog.md](hw/exit-crashlog.md)
 
 ## D102. The EL71/E71 image carries two panel drivers and picks one by the panel strap
@@ -1532,7 +1534,7 @@ Details: [stock-differences.md](stock-differences.md).
 **Decision (owner, 2026-12-26: the highest quality the phone supports):** 16 kHz, 16-bit mono everywhere. No
 SGOLD2 phone's converter was found to give more. The stock's own apps record 8 kHz AMR.
 
-- **Voice recorder writes PCM WAV** (32 KB a second), exactly what the converter gave. *Small files*, IMA
+- **Voice recorder writes PCM WAV** (32 KB a second), exactly what the converter gave. On SGOLD it writes AMR (D206). *Small files*, IMA
   ADPCM at the same 16 kHz (8 KB a second), is an option.
 - **Videos have AAC at 16 kHz, 64 kbit/s.** It costs about one picture a second at 320 × 240.
 - **Not proven on a phone:** the emulator can't show the real converter's bandwidth. If 16 kHz gives nothing
@@ -1943,3 +1945,17 @@ What already lies in Bluetooth's queue is still lost when the link stands still 
 
 For the same reason the decoder's overload rule may not use up sound that is there: the UI is slow for a
 moment instead. [audiod.md](audiod.md#buffering)
+
+## D206. An SGOLD phone records .amr at 12.2 kbit/s, without a quality choice
+
+The DSP's recorder gives 8 kHz AMR frames, the way each of these phones' own stock records. Decoding them only to
+store a WAV would take 10 to 20 times the space of the small disk and add nothing. 12.2 kbit/s is the
+best of the DSP's eight modes and already 95 KB a minute, so *Small files* (D157) has nothing to offer
+there and is hidden. [hw/sgold-s66-dsp.md](hw/sgold-s66-dsp.md)
+
+## D207. Java programs' icons are kept decoded in one file under cache/
+
+Decoding a list's icons takes long enough that the user sees the cup change into each program's own
+icon. The time to the first frame is no reason: with the file it is a few milliseconds longer. One
+file, read once, instead of one for each program: small files cost a block each and slow the listing.
+It lies in the cache folder because it can always be made again. [java.md](java.md)

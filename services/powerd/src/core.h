@@ -399,16 +399,20 @@ const char *policy_alert_name(unsigned int alert);
 #define CHARGE_PULSE_BASE_MS  10000u  /* ... then off for (this / duty - 100) ms in whole ticks */
 #define CHARGE_PULSE_ROW_MS   100     /* the row's pulse length, P+0x40 (fact 55) */
 #define CHARGE_OS_TICK_US     4615    /* the stock's OS tick, 60/13 ms, as the stock rounds it */
+/* FW89's own, on the SGOLD forms: with no new AMC cycle for this many checks while cycles are fast,
+   the readings are lost and charging pauses until there is one. */
+#define CHARGE_STALE_CHECKS   2
 /* FW89's own: how old a temperature may be (D98). */
 #define CHARGE_TEMP_MAX_AGE_MS (2u * CHARGE_TICK_MS)
 
 /*
- * The S66's and S65's form (doc/hw/sgold-s66-charging.md): the same measurement, window, start,
+ * The SGOLD forms (doc/hw/sgold-s66-charging.md): the same measurement, window, start,
  * restart, deadline and guard, with its own regulator and pause. Its battery row's words.
  */
 enum charge_form {
 	CHARGE_FORM_EL71,
-	CHARGE_FORM_S66
+	CHARGE_FORM_S66, /* the S66's and C6V's regulator */
+	CHARGE_FORM_S65  /* the S65's, SL65's and CX70's */
 };
 #define CHARGE_S66_ON_MV      3950 /* row +0x1C: stepped/on-off more current below this */
 #define CHARGE_S66_PULSE_L_MV 4200 /* row +0x24: the pulsed duty falls with L above this ... */
@@ -489,15 +493,19 @@ struct charge_in {
 	bool channel; /* a dedicated channel is open, for a call or not: the stock's state 0x10 itself */
 	bool radio; /* layer 1 runs: L is the cycle's lowest in-pulse sample, when it has one (D121) */
 	unsigned q; /* the battery sampling's health, 0-100 (fact 42; charge_q) */
+	uint32_t cycles; /* amc.cycles, to see that the sampler still runs; the SGOLD forms only */
 	struct amc_cycle cycle; /* the last cycle with a battery sample, its high from amc_take_high();
 	                           low < 0: none yet */
 };
 
 struct charge {
 	uint8_t form;            /* enum charge_form, kept across charge_present() */
-	uint16_t pulse_ms;       /* the S66 form's pulse, the row's +0x3C: 100 ms, 102 on the S65 */
-	bool hold;               /* S66: after a pause, start again only below CHARGE_RESTART_MV */
-	bool uncapped;           /* S66 pulsed: L fell below CHARGE_S66_ON_MV, the duty may pass 95 */
+	uint16_t pulse_ms;       /* the SGOLD forms' pulse, the row's +0x3C: 100 ms on the S66, else 102 */
+	bool hold;               /* SGOLD: after a pause, start again only below CHARGE_RESTART_MV */
+	bool uncapped;           /* SGOLD pulsed: the duty may pass 95. S66: from L below CHARGE_S66_ON_MV
+	                            until L above CHARGE_OFF_MV; S65: H below CHARGE_OFF_MV */
+	uint8_t stale;           /* SGOLD: checks since the last new AMC cycle, up to CHARGE_STALE_CHECKS */
+	uint32_t cycles;         /* the last check's charge_in.cycles */
 	uint8_t state;           /* enum powerd_charge_state */
 	uint8_t reason;          /* enum powerd_charge_reason */
 	uint8_t resume;          /* the state INHIBITED returns to */
@@ -512,6 +520,7 @@ struct charge {
 	int last_dk;             /* the last check's board temperature, -1 none */
 	unsigned int current;    /* the regulator's current I, mA (CHARGE_NO_LIMIT: code 5) */
 	unsigned int ceiling;    /* the regulator's ceiling: set at the start, then only lowered */
+	bool keep;               /* SGOLD on/off: PM_CHARGE_UC stays as it is (power_charge_hold) */
 	int duty;                /* the pulsed path's duty, 0-100 */
 	unsigned int request;    /* mA asked for now; on the pulsed path the pulses switch it */
 	struct charge_step {     /* the last check's regulator inputs and result, for diagnostics */

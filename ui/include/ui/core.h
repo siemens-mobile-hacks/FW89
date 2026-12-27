@@ -583,6 +583,8 @@ uint32_t ui_ussd_tick(void);
 #ifdef FW89_UI_BLUETOOTH
 fw89_screen *ui_bt_screen(void);
 uint32_t ui_bt_tick(void);
+/* The files a device sends (ui/appmgr/bt_receive.c). */
+uint32_t ui_receive_tick(void);
 #endif
 /* "ui-status call= number= cause= callms=". */
 int ui_call_status_set(const char *k, const char *v);
@@ -598,6 +600,8 @@ void ui_sdk_app_closed(fw89_app *app);
 void ui_sdk_forget_code(uintptr_t start, uintptr_t end);
 /* The running app's handle (for a console command of its own), NULL when it doesn't run. */
 fw89_app *ui_app_running(const char *id);
+/* Starts an app behind what is in front: the switcher opens on it. 0 or a negative errno. */
+int ui_app_background(const char *id);
 /* Pinned, an app can be left but not closed by the user. */
 void ui_app_pin(fw89_app *app, bool on);
 /* Closes an app that has nothing more to show; in front, the one before it comes back. */
@@ -789,7 +793,7 @@ void ui_notice_replace(const char *title, const char *text);
 void ui_notice_close(const char *title);
 /* One the caller keeps until the user closes it, when read() runs, before run(): shown once more
    with the same read() it takes the new text. After a call. LABEL is the left softkey's, or NULL; it
-   and TITLE are translations. False: no room now. */
+   and TITLE are translations; TITLE NULL: an error. False: no room now. */
 bool ui_notice_keep(const char *title, const char *text, const char *label, void (*run)(void),
         void (*read)(void));
 bool ui_error_shown(void);

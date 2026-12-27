@@ -16,6 +16,7 @@
 #include <path/changed.h>
 
 #include "../lib/check.h"
+#include "jar_icons.h"
 #include "sdk_port.h"
 
 static char root[200];
@@ -25,6 +26,19 @@ static const char *pull_at; /* at stat() of a path that ends so the card goes */
 
 struct bus *sdk_port_bus(void) {
 	return NULL;
+}
+
+/* The icons have a test of their own (test_jar_icons.c). */
+void jar_icons_load(void) {
+}
+
+void jar_icons_prune(uint32_t card, const char *(*path)(const void *ctx, unsigned i), const void *ctx,
+        unsigned n) {
+	(void)card, (void)path, (void)ctx, (void)n;
+}
+
+void jar_icons_dir(const char *dir) {
+	(void)dir;
 }
 
 static bool ends(const char *path, const char *end) {

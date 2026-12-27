@@ -175,6 +175,68 @@ static void test_limits(void) {
 	CHECK(err == -EBADF && wav_end(&w, true) == -EBADF);
 }
 
+static int frame(void) {
+	int16_t f[FW89_CAPTURE_AMR_WORDS];
+	for (int i = 0; i < FW89_CAPTURE_AMR_WORDS; i++)
+		f[i] = (int16_t)(i ? phase++ * 7919 : 0x3c | phase++ << 8);
+	int err = wav_put_amr(&w, f, now_us);
+	now_us += 20000;
+	return err;
+}
+
+/* 12.2 kbit/s AMR: 32 bytes and 160 samples a frame. */
+static void test_amr(void) {
+	static const int cut[] = {0, 1, 31, 32, 33, 700};
+	uint32_t ms;
+	int err = 0;
+
+	format = WAV_AMR;
+	begin(1 << 30);
+	for (int i = 0; i < 500; i++)
+		CHECK(frame() == 0);
+	CHECK(wav_ms(&w) == 10000 && wav_sync(&w) == 0 && w.synced == 16000);
+	CHECK(size_of() == 6 + 16000);
+	close(w.fd); /* the power goes */
+	for (size_t i = 0; i < sizeof(cut) / sizeof(cut[0]); i++) {
+		const long whole = (16000 - cut[i]) / 32;
+		CHECK(truncate(path, 16006 - cut[i]) == 0);
+		CHECK(wav_length(path, &ms) == 0 && ms == (uint32_t)whole * 20);
+		CHECK(decode(path) == whole * 160);
+	}
+	CHECK(truncate(path, 6) == 0 && wav_length(path, &ms) == 0 && ms == 0);
+	CHECK(truncate(path, 5) == 0 && wav_length(path, &ms) == -EINVAL);
+
+	/* A second lost: as many frames marked bad, which fade out. */
+	begin(1 << 30);
+	for (int i = 0; i < 50; i++)
+		frame();
+	now_us += 1000000;
+	frame();
+	now_us += 15000; /* jitter is no gap */
+	frame();
+	CHECK(wav_ms(&w) == 2040);
+	wav_pause(&w);
+	now_us += 60000000;
+	frame();
+	CHECK(wav_end(&w, true) == 0 && size_of() == 6 + 103 * 32);
+	uint8_t file[6 + 103 * 32] = {0};
+	int fd = open(path, O_RDONLY);
+	CHECK(read(fd, file, sizeof(file)) == (ssize_t)sizeof(file) && !memcmp(file, "#!AMR\n", 6));
+	close(fd);
+	for (int i = 0; i < 103; i++)
+		CHECK(file[6 + i * 32] == (i >= 50 && i < 100 ? 0x38 : 0x3c));
+	CHECK(decode(path) == 103 * 160);
+	for (int i = 60 * 160; i < 100 * 160; i++)
+		CHECK(abs(heard[i]) < 100);
+
+	begin(10 * 32 + 5);
+	for (int i = 0; i < 100 && !err; i++)
+		err = frame();
+	CHECK(err == -ENOSPC && wav_end(&w, true) == -ENOSPC && size_of() == 6 + 320);
+	CHECK(wav_bytes_ms(WAV_AMR, wav_ms_bytes(WAV_AMR, 60000)) == 60000);
+	CHECK(wav_ms_bytes(WAV_AMR, 1000) == wav_bytes_s(WAV_AMR));
+}
+
 int main(int argc, char **argv) {
 	if (argc != 2)
 		return 2;
@@ -189,6 +251,7 @@ int main(int argc, char **argv) {
 		test_gaps();
 		test_limits();
 	}
+	test_amr();
 	unlink(path);
 	printf("%s\n", failures ? "FAIL" : "PASS");
 	return failures != 0;

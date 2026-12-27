@@ -173,8 +173,12 @@ The format is read and written by **siesexit** (`third_party/siesexit`), the pol
   write and sets it again ([D38](decisions.md)). A flash it doesn't know gets no crash log, and each
   start says `logs: EXIT: no crash log on this flash`.
 - **At the next start** the `logs` thread copies each unread crash to `crash-<n>.log` and marks it
-  read. On SGOLD2 it also adds a turn-off record with the PMIC's reason. It doesn't wait for a `/data`
-  that can't be mounted.
+  read. It doesn't wait for a `/data` that can't be mounted.
+- **A turn-off gets a record only when it was a fault** (SGOLD2, `exitlog_turnoff_fault()`): the PMIC's
+  watchdog, a regulator's undervoltage or an overvoltage, or a run whose mark says that it wasn't
+  switching off when POWEROFF came. A switch-off as asked, an empty battery and one taken out leave
+  none, unlike in the stock, and neither does the turn-off after a crash that was copied. `dmesg.log` has
+  every reason.
 - **Then it rewrites the region if it is damaged or filling up.** Damaged is what a stock crash would
   erase the region for: a written byte behind the last record, a broken header, a status byte outside the
   accepted set; the records in front of the damage stay. Filling up is less room than one and a half of
@@ -205,7 +209,7 @@ crash: report written to EXIT, seq <n>, <n> bytes in <us> us (…)[, cut], stopp
 crash: report not written to EXIT: <why>
 crash: the rest not written to EXIT: <why>
 logs: crash report /data/fw89var/logs/crash-<n>.log from EXIT seq <n>: <FILE> pc <pc> <ExitString>
-logs: EXIT <n> crash(es) copied, turn-off seq …, firmware info …, <way>, … bytes free
+logs: EXIT <n> crash(es) copied, turn-off <reason> recorded|not recorded (<n>), firmware info …, <way>, … bytes free
 logs: EXIT damaged (flags 0x<siesexit's SIESEXIT_F_*>)
 logs: EXIT: the power went while it was rewritten, its records are back (1)
 logs: EXIT: <n> crash(es) not copied to /data, <n> dropped for room
@@ -215,11 +219,9 @@ logs: EXIT not compacted: <error> (flash: …)
 `<way>` is `compacted` (with `exit.sav`), `compacted from RAM`, `not compacted without its file yet` (the
 longest report still fits), `not compacted` (no need) or `compaction failed` (the flash).
 
-**Crash sound.** At the end of a panic an SGOLD2 flash image plays two clicks 150 ms apart on the
-PMIC's key-click generator, a tone of its own so that it can be told from the stock's
-([hw/pmic.md](hw/pmic.md#crash-sound), `hal/src/pmic/pmic_crash_beep.c`). `fw89 crash-beep` plays it
-without a crash. RAM boots don't: it writes a PMIC value the stock never writes
-([D38](decisions.md)). How it sounds on a phone isn't recorded.
+**Crash sound.** After a fatal panic an SGOLD2 flash image plays the nine-note Moscow Metro
+turnstile melody on the [PMIC ringer](hw/pmic.md#crash-sound). `fw89 crash-beep` previews the
+sound without a crash. RAM boots skip it.
 
 ## Why did the phone go off?
 
@@ -231,9 +233,9 @@ without a crash. RAM boots don't: it writes a PMIC value the stock never writes
 3. Without one, look at the last lines before that start. A `wdt:` line names the thread that hung.
 4. If the log just ends (`logs: the last run ended without a switch-off`), the CPU stopped, or the
    battery's contact opened. The end of the log is up to 30 s before the end of the session.
-5. Developer → Exit log shows the records on the phone, the newest 100: FW89's and the stock's. A
-   turn-off's record is written at the start after it and has that start's time. RAM boots don't
-   have the page's data.
+5. Developer → Exit log shows the records on the phone, the newest 100: FW89's and the stock's, without
+   the stock's ordinary turn-offs. A turn-off's record is written at the start after it and has that
+   start's time. RAM boots don't have the page's data.
 6. For a phone that can't start, read EXIT from a flash dump:
    `third_party/siesexit/build/siesexit-dump <flash.bin> <EXIT address> a|c --kind 0x89`
    (`a` for the EL71, E71 and S68, `c` for the S75).

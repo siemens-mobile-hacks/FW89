@@ -1,6 +1,6 @@
 # The emulated microphone falls behind the timer under host load
 
-- Phones: el71, e71
+- Phones: el71, e71, s66
 - Status: open, seen in the source of 631b8405c5 (`qemu/hw/audio/microphone.c`: the host's audio
   backend fills the buffer, and an empty one gives zeros)
 

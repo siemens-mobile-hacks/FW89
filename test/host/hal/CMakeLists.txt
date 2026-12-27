@@ -315,3 +315,23 @@ target_compile_options(test_siecamera PRIVATE -g -O1 -Wall -Wextra -Wpedantic -W
 target_link_options(test_siecamera PRIVATE ${FW89_HAL_SANITIZE})
 add_test(NAME hal.siecamera COMMAND test_siecamera)
 add_test(NAME hal.siecamera_raw_tool COMMAND "${FW89_PYTHON}" -I "${siecamera}/tests/test_raw_tool.py")
+
+# The installed image's light, and the cable images' (FW89_S66_RAM_LIGHT).
+set(gen "${CMAKE_CURRENT_BINARY_DIR}/gen-sgold")
+execute_process(COMMAND "${FW89_PYTHON}" -c
+	"import boardgen, pathlib, sys; boardgen.r65_files(pathlib.Path(sys.argv[1]), shell=True, full=True)"
+	"${gen}" WORKING_DIRECTORY "${FW89_ROOT}/tools/boardgen" COMMAND_ERROR_IS_FATAL ANY)
+foreach(kind installed ram)
+	set(name test_sgold_light_${kind})
+	add_executable(${name} fake/test_sgold_light.c "${FW89_ROOT}/hal/src/i2c/sgold_light.c")
+	set_target_properties(${name} PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
+	if(kind STREQUAL ram)
+		target_compile_definitions(${name} PRIVATE FW89_S66_RAM_LIGHT=1)
+	endif()
+	target_include_directories(${name} PRIVATE "${gen}" "${CMAKE_CURRENT_SOURCE_DIR}/fake"
+		"${FW89_ROOT}/hal/include" "${FW89_ROOT}/hal/src/i2c" "${FW89_ROOT}/third_party/bsp/lib/gen")
+	target_compile_options(${name} PRIVATE -g -O1 -Wall -Wextra -Wshadow -Wno-unused-function -Werror
+		-UNDEBUG ${FW89_HAL_SANITIZE})
+	target_link_options(${name} PRIVATE ${FW89_HAL_SANITIZE})
+	add_test(NAME hal.${name} COMMAND ${name})
+endforeach()

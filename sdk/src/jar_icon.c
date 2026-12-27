@@ -32,14 +32,15 @@ static uint32_t le32(const uint8_t *p) {
 	return (uint32_t)p[0] | (uint32_t)p[1] << 8 | (uint32_t)p[2] << 16 | (uint32_t)p[3] << 24;
 }
 
-static bool read_at(int fd, off_t off, void *buf, size_t len) {
+/* 0, -EBADMSG where the file ends before that, or the error of the drive. */
+static int read_at(int fd, off_t off, void *buf, size_t len) {
 	for (size_t got = 0; got < len;) {
 		ssize_t n = pread(fd, (uint8_t *)buf + got, len - got, off + (off_t)got);
 		if (n <= 0)
-			return false;
+			return n ? -errno : -EBADMSG;
 		got += (size_t)n;
 	}
-	return true;
+	return 0;
 }
 
 struct jar {
@@ -58,8 +59,9 @@ static int jar_open(struct jar *z, const char *path) {
 	if (fstat(z->fd, &st) != 0 || st.st_size < 22)
 		return -EINVAL;
 	size_t n = st.st_size < (off_t)sizeof(tail) ? (size_t)st.st_size : sizeof(tail);
-	if (!read_at(z->fd, st.st_size - (off_t)n, tail, n))
-		return -EIO;
+	int err = read_at(z->fd, st.st_size - (off_t)n, tail, n);
+	if (err)
+		return err;
 	for (size_t i = n - 22 + 1; i-- > 0;) {
 		const uint8_t *e = tail + i;
 		if (le32(e) != 0x06054b50)
@@ -70,8 +72,9 @@ static int jar_open(struct jar *z, const char *path) {
 		z->dir = malloc(len ? len : 1);
 		if (!z->dir)
 			return -ENOMEM;
-		if (!read_at(z->fd, off, z->dir, len))
-			return -EIO;
+		err = read_at(z->fd, off, z->dir, len);
+		if (err)
+			return err;
 		z->dir_len = len;
 		z->entries = le16(e + 10);
 		return 0;
@@ -114,8 +117,10 @@ static uint8_t *jar_read(struct jar *z, const char *want, uint32_t max, uint32_t
 			*err = -EFBIG;
 			if (csize > max || usize > max || (method != 0 && method != 8))
 				return NULL;
-			*err = -EIO;
-			if (!read_at(z->fd, off, local, sizeof(local)) || le32(local) != 0x04034b50)
+			*err = read_at(z->fd, off, local, sizeof(local));
+			if (!*err && le32(local) != 0x04034b50)
+				*err = -EBADMSG;
+			if (*err)
 				return NULL;
 			off_t data = (off_t)off + 30 + le16(local + 26) + le16(local + 28);
 			uint8_t *packed = malloc(csize ? csize : 1);
@@ -127,8 +132,8 @@ static uint8_t *jar_read(struct jar *z, const char *want, uint32_t max, uint32_t
 					free(out);
 				return NULL;
 			}
-			*err = -EIO;
-			bool ok = read_at(z->fd, data, packed, csize);
+			*err = read_at(z->fd, data, packed, csize);
+			bool ok = !*err;
 			if (ok && method == 8) {
 				long n = fw89_inflate(out, usize, packed, csize);
 				ok = n == (long)usize;
@@ -209,12 +214,15 @@ static void midlet_icon(const char *midlet, char *out, size_t cap) {
 	trim(out);
 }
 
-static char *read_file(const char *path, uint32_t max, size_t *len) {
+static char *read_file(const char *path, uint32_t max, size_t *len, int *err) {
 	int fd = open(path, O_RDONLY);
+	*err = fd < 0 ? -errno : 0;
 	if (fd < 0)
 		return NULL;
 	char *buf = malloc(max);
 	ssize_t n = buf ? read(fd, buf, max) : -1;
+	if (n < 0)
+		*err = buf ? -errno : -ENOMEM;
 	close(fd);
 	if (n < 0) {
 		free(buf);
@@ -243,14 +251,16 @@ static uint16_t *grow(uint16_t *px, uint16_t *w, uint16_t *h, unsigned box) {
 	return big;
 }
 
-/* The icon's file, or NULL. */
+/* The icon's file, or NULL. A .jad or manifest that is there but can't be read is an error: what
+   the other says would be kept as the icon. */
 static uint8_t *icon_file(const char *path, const char *jad, uint32_t *len, int *err) {
 	struct jar z;
 	char name[NAME_MAX_LEN], mid[2 * NAME_MAX_LEN];
 	size_t jad_len = 0;
 	uint32_t mf_len = 0;
 
-	char *jd = jad ? read_file(jad, MANIFEST_MAX, &jad_len) : NULL;
+	int jad_err = 0;
+	char *jd = jad ? read_file(jad, MANIFEST_MAX, &jad_len, &jad_err) : NULL;
 	*err = jar_open(&z, path);
 	char *mf = *err ? NULL : (char *)jar_read(&z, "META-INF/MANIFEST.MF", MANIFEST_MAX, &mf_len, err);
 	name[0] = 0;
@@ -270,10 +280,13 @@ static uint8_t *icon_file(const char *path, const char *jad, uint32_t *len, int 
 	free(mf);
 	trim(name);
 	uint8_t *data = NULL;
-	if (z.dir && name[0])
-		data = jar_read(&z, name, ICON_MAX, len, err);
-	else if (z.dir)
+	if (jad_err && jad_err != -ENOENT)
+		*err = jad_err;
+	else if (z.dir && *err != -ENOMEM && *err != -EIO) {
 		*err = -ENOENT;
+		if (name[0])
+			data = jar_read(&z, name, ICON_MAX, len, err);
+	}
 	jar_close(&z);
 	if (!data && !*err)
 		*err = -ENOENT;
@@ -300,20 +313,8 @@ static int decode(const uint8_t *data, uint32_t len, unsigned box, uint32_t bg, 
 	return 0;
 }
 
-int jar_icon(const char *path, const char *jad, unsigned box, uint32_t bg, uint16_t **px,
-        uint16_t *w, uint16_t *h) {
-	uint32_t len = 0;
-	int err;
-	*px = NULL;
-	uint8_t *data = icon_file(path, jad, &len, &err);
-	if (data)
-		err = decode(data, len, box, bg, px, w, h);
-	free(data);
-	return err;
-}
-
 /* fw89/picture.h has no transparency: a pixel's is how much it differs over black and white. */
-int jar_icon_alpha(const char *path, const char *jad, unsigned box, uint16_t **px, uint16_t *w,
+int jar_icon(const char *path, const char *jad, unsigned box, uint16_t **px, uint16_t *w,
         uint16_t *h) {
 	uint32_t len = 0;
 	int err;
@@ -367,18 +368,58 @@ static void info_text(const char *jd, size_t jad_len, const char *mf, size_t mf_
 	out[n < 0 ? 0 : n] = 0;
 }
 
-void jar_info(const char *path, const char *jad, struct jar_info *out) {
+/* Every entry lies in the file, and all that the end record counts are listed. */
+static bool jar_whole(const struct jar *z) {
+	const uint8_t *p = z->dir, *end = z->dir + z->dir_len;
+	struct stat st;
+	uint32_t i = 0;
+	if (fstat(z->fd, &st) != 0)
+		return false;
+	for (; i < z->entries && end - p >= 46 && le32(p) == 0x02014b50; i++) {
+		size_t step = 46u + le16(p + 28) + le16(p + 30) + le16(p + 32);
+		uint8_t local[4];
+		if ((size_t)(end - p) < step ||
+		        (uint64_t)le32(p + 42) + 30 + le32(p + 20) > (uint64_t)st.st_size ||
+		        !read_at(z->fd, le32(p + 42), local, sizeof(local)) || le32(local) != 0x04034b50)
+			return false;
+		p += step;
+	}
+	return i == z->entries;
+}
+
+static int read_info(const char *path, const char *jad, bool check, struct jar_info *out) {
 	struct jar z;
 	size_t jad_len = 0;
 	uint32_t mf_len = 0;
 	int err;
-	char *jd = read_file(jad, MANIFEST_MAX, &jad_len);
+	char *jd = jad ? read_file(jad, MANIFEST_MAX, &jad_len, &err) : NULL;
 	err = jar_open(&z, path);
 	char *mf = err ? NULL : (char *)jar_read(&z, "META-INF/MANIFEST.MF", MANIFEST_MAX, &mf_len, &err);
+	if (check && z.dir && (!err || err == -ENOENT)) {
+		char midlet[8] = "", cldc[8] = "";
+		if (mf)
+			attribute(mf, mf_len, "MIDlet-1", midlet, sizeof(midlet));
+		if (jd && !midlet[0])
+			attribute(jd, jad_len, "MIDlet-1", midlet, sizeof(midlet));
+		if (jd)
+			attribute(jd, jad_len, "Main-Class", cldc, sizeof(cldc));
+		err = !jar_whole(&z) ? -EBADMSG : midlet[0] || cldc[0] ? 0 : -ENOEXEC;
+	} else if (err && err != -ENOMEM && (z.fd >= 0 || err != -ENOENT)) {
+		err = -EBADMSG;
+	}
 	jar_close(&z);
 	info_text(jd, jad_len, mf, mf_len, "MIDlet-Name", out->name, sizeof(out->name));
 	info_text(jd, jad_len, mf, mf_len, "MIDlet-Vendor", out->vendor, sizeof(out->vendor));
 	info_text(jd, jad_len, mf, mf_len, "MIDlet-Version", out->version, sizeof(out->version));
 	free(jd);
 	free(mf);
+	return err;
+}
+
+void jar_info(const char *path, const char *jad, struct jar_info *out) {
+	read_info(path, jad, false, out);
+}
+
+int jar_suite(const char *path, const char *jad, struct jar_info *out) {
+	return read_info(path, jad, true, out);
 }

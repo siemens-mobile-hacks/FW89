@@ -90,7 +90,8 @@ location, exposure, flash, and whether the viewfinder takes photos or videos.
 sensor about its centre, 1280 to 320 pixels wide. A zoomed still is taken from the full frame and
 scaled linearly in software; up to 1× a 1280 × 1024, 2× a 640 × 480 and 4× a 320 × 240 still loses
 nothing. On the EL71 and E71 the viewfinder zooms by the CIF's crop, on the S75 in software. Zoom
-starts at 1× every time the Camera opens.
+starts at 1× every time the Camera opens. It also works while filming, in the film and in the
+viewfinder ([video-recording.md](video-recording.md#zoom)), and stays where the recording left it.
 
 **Exposure** has the stock's seven levels, +3 to −3, from its own tables
 ([hw/camera-stock.md](hw/camera-stock.md#brightness)). It holds for photos and videos and is kept.
@@ -121,7 +122,8 @@ shape (`camera_layout` in `apps/camera/view.c`):
 | Video 176 × 144 | 240 × 196 | 132 × 108 | 130 × 106, under the switch |
 
 - **The switch** *Photo* / *Video* is above the picture, or see-through over its top where there is
-  no room for both. While recording the time takes its place.
+  no room for both. While recording the time takes its place, and the values' strip shows the format
+  and, when it isn't 1×, the zoom. Without a strip that zoom is over the picture's lower left corner.
 - **The values** and their keys are in a strip below the picture: zoom, exposure, and for photos the
   flash. One that isn't the usual (1×, 0, Auto) is in the accent colour. Where the strip has no room
   the zoom is over the picture's lower left corner, and the exposure, if it isn't 0, or else the
@@ -138,8 +140,8 @@ shape (`camera_layout` in `apps/camera/view.c`):
 | Centre, camera key | takes the photo, starts and stops a recording |
 | Left softkey | *Photo settings* or *Video settings*, by the switch |
 
-Both settings end in *Help*, which lists these keys. While recording only the centre, the camera key
-and *Stop* do anything.
+Both settings end in *Help*, which lists these keys. While recording only Up and Down, the centre,
+the camera key and *Stop* do anything. Up or Down held steps on until the last zoom.
 
 ## The app
 

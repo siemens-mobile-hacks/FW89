@@ -373,6 +373,8 @@
 .bss libarch.a pmic.o .bss.sim_inhibited 0x9fa6c 8
 .bss libarch.a pmic.o .bss.usb_active 0x9fa64 8
 .bss libarch.a pmic_charge_tick.o .bss.hz 0xb17b0 8
+.bss libarch.a pmic_charge_tick.o .bss.off_at 0xc8abc 8
+.bss libarch.a pmic_charge_tick.o .bss.off_seen 0xc8ab4 8
 .bss libarch.a pmic_charge_tick.o .bss.pulse 0xb1780 24
 .bss libarch.a pmic_charge_tick.o .bss.ready 0xb17c0 8
 .bss libarch.a pmic_charge_tick.o .bss.reload 0xb17a0 8
@@ -3812,6 +3814,7 @@
 .text far call camera_rgb 0x201740 8
 .text far call camera_video_frame 0x201748 8
 .text far call camera_video_stats 0x201750 8
+.text far call charge_pulse_ticks 0x201778 8
 .text far call clock_gettime 0x2003a0 8
 .text far call clock_increase_sched_ticks 0x2016a8 8
 .text far call clock_systime_ticks 0x2013d8 8
@@ -4235,6 +4238,8 @@
 .text far call pmb887x_fiq_init 0x2013b0 8
 .text far call pmb887x_masked_hang 0x201390 8
 .text far call poll 0x200778 8
+.text far call power_charge_pulse 0x201780 8
+.text far call power_charge_supported 0x201788 8
 .text far call power_inhibit_update libfw89_ui.a sdk_ui.c.obj 0x2005d8 8
 .text far call powerd_call libfw89_ui.a sdk_ui.c.obj 0x2005e0 8
 .text far call pread 0x2011f0 8
@@ -5592,12 +5597,13 @@
 .text libarch.a charger.o .text.output_unlock 0x469ac4 36
 .text libarch.a charger.o .text.pmic_irq 0x469a90 16
 .text libarch.a charger.o .text.power_charge_end 0x46a484 72
-.text libarch.a charger.o .text.power_charge_pulse 0x46a1e8 148
+.text libarch.a charger.o .text.power_charge_pulse 0xb0824 168
 .text libarch.a charger.o .text.power_charge_request 0x46a27c 448
-.text libarch.a charger.o .text.power_charge_supported 0x46a1ac 20
+.text libarch.a charger.o .text.power_charge_supported 0xb07f8 44
 .text libarch.a charger.o .text.power_charger 0x469ae8 72
-.text libarch.a charger.o .text.power_charger_init 0x469ec0 252
+.text libarch.a charger.o .text.power_charger_init 0xb06a8 336
 .text libarch.a charger.o .text.power_charger_service 0x469ff4 156
+.text libarch.a charger.o .text.power_charger_unserviced 0xb0694 20
 .text libarch.a charger.o .text.power_charger_wait 0x46a0fc 156
 .text libarch.a charger.o .text.power_start_reason 0x46a198 20
 .text libarch.a charger.o .text.power_tick_sampling 0x46a1e0 8
@@ -6010,14 +6016,15 @@
 .text libarch.a light.o .rodata 0x4ab530 20
 .text libarch.a light.o .rodata.boost_off.str1 0x524d60 124
 .text libarch.a light.o .rodata.dark 0x52d1fc 8
-.text libarch.a light.o .rodata.hal_light_levels.str1 0x4aafb8 160
+.text libarch.a light.o .rodata.hal_light_levels.str1 0xb0d44 180
 .text libarch.a light.o .rodata.pwm_off 0x4ab528 8
 .text libarch.a light.o .text.boost_off 0x524c20 320
+.text libarch.a light.o .text.display_held 0xb08cc 148
 .text libarch.a light.o .text.hal_light_boost_off 0x4aa9f8 320
 .text libarch.a light.o .text.hal_light_crash_off 0x524f9c 100
 .text libarch.a light.o .text.hal_light_init 0x4aabb4 188
 .text libarch.a light.o .text.hal_light_keypad 0x4ab058 116
-.text libarch.a light.o .text.hal_light_levels 0x525000 916
+.text libarch.a light.o .text.hal_light_levels 0xb0960 996
 .text libarch.a light.o .text.hal_light_torch 0x524e00 412
 .text libarch.a light.o .text.hal_light_torch_on 0x524ddc 36
 .text libarch.a light.o .text.internal_boost 0x4aa9d8 32
@@ -6314,15 +6321,17 @@
 .text libarch.a pmic_audio.o .text.hal_pmic_audio_init 0x426cac 64
 .text libarch.a pmic_charge_tick.o .rodata.hal_charge_tick_start.str1 0x3ce730 72
 .text libarch.a pmic_charge_tick.o .text.hal_charge_crash_stop 0x3cea80 44
-.text libarch.a pmic_charge_tick.o .text.hal_charge_pulse 0x3ce994 164
-.text libarch.a pmic_charge_tick.o .text.hal_charge_pulse_state 0x3ceaac 76
+.text libarch.a pmic_charge_tick.o .text.hal_charge_pulse 0xb1160 268
+.text libarch.a pmic_charge_tick.o .text.hal_charge_pulse_form 0xb126c 52
+.text libarch.a pmic_charge_tick.o .text.hal_charge_pulse_state 0xb12a0 100
 .text libarch.a pmic_charge_tick.o .text.hal_charge_pulse_stop 0x3cea38 72
 .text libarch.a pmic_charge_tick.o .text.hal_charge_tick_samples 0x3ce900 148
 .text libarch.a pmic_charge_tick.o .text.hal_charge_tick_sampling 0x3ce850 176
 .text libarch.a pmic_charge_tick.o .text.hal_charge_tick_start 0x3ce4e8 584
 .text libarch.a pmic_charge_tick.o .text.hal_charge_tick_stop 0x3ce778 132
 .text libarch.a pmic_charge_tick.o .text.hal_charge_tick_wait 0x3ce7fc 84
-.text libarch.a pmic_charge_tick.o .text.isr 0x3ce27c 620
+.text libarch.a pmic_charge_tick.o .text.isr 0xb0e18 840
+.text libarch.a pmic_charge_tick.o .text.level 0xb0df8 32
 .text libarch.a pmic_charger.o .text.hal_pmic_charge_uc_crash_low 0x40b654 56
 .text libarch.a pmic_charger.o .text.hal_pmic_charge_uc_high 0x40b68c 72
 .text libarch.a pmic_charger.o .text.hal_pmic_charge_uc_is_high 0x40b628 44
@@ -7298,7 +7307,7 @@
 .text libboard.a pmb887x_power.o .rodata.pmb887x_power_initialize.str1 0x44ee78 60
 .text libboard.a pmb887x_power.o .rodata.pmb887x_watchdog_start.str1 0x44edd8 40
 .text libboard.a pmb887x_power.o .text.charger_thread 0x44ed74 16
-.text libboard.a pmb887x_power.o .text.pmb887x_power_initialize 0x44ee00 120
+.text libboard.a pmb887x_power.o .text.pmb887x_power_initialize 0xb1304 132
 .text libboard.a pmb887x_power.o .text.pmb887x_watchdog_start 0x44ed84 84
 .text libboard.a pmb887x_power.o .text.watchdog_thread 0x44ec78 252
 .text libc.a arch_setjmp.o .text 0x2c8bec 40
@@ -14519,7 +14528,7 @@
 .text libfw89_powerd.a charge.c.obj .text.charge_path_name 0x448de4 28
 .text libfw89_powerd.a charge.c.obj .text.charge_peak_name 0x4488fc 28
 .text libfw89_powerd.a charge.c.obj .text.charge_present 0x448858 100
-.text libfw89_powerd.a charge.c.obj .text.charge_pulse_ticks 0x448cd4 92
+.text libfw89_powerd.a charge.c.obj .text.charge_pulse_ticks 0xb0620 116
 .text libfw89_powerd.a charge.c.obj .text.charge_q 0x4488bc 28
 .text libfw89_powerd.a charge.c.obj .text.charge_reason_name 0x448dc8 28
 .text libfw89_powerd.a charge.c.obj .text.charge_report 0x448eb8 304
@@ -14533,11 +14542,11 @@
 .text libfw89_powerd.a charge.c.obj .text.charger_settle_events 0x448e50 32
 .text libfw89_powerd.a charge.c.obj .text.charger_settle_init 0x448e00 24
 .text libfw89_powerd.a charge.c.obj .text.charger_settle_wait_ms 0x448e70 44
-.text libfw89_powerd.a charge.c.obj .text.choose_path 0x44859c 92
+.text libfw89_powerd.a charge.c.obj .text.correction 0xb036c 64
 .text libfw89_powerd.a charge.c.obj .text.full 0x448584 24
 .text libfw89_powerd.a charge.c.obj .text.pause 0x448558 44
 .text libfw89_powerd.a charge.c.obj .text.peak_limit 0x44850c 76
-.text libfw89_powerd.a charge.c.obj .text.regulate 0x4485f8 576
+.text libfw89_powerd.a charge.c.obj .text.regulate 0xb03ac 628
 .text libfw89_powerd.a charge.c.obj .text.set 0x4484ec 32
 .text libfw89_powerd.a crystal.c.obj .rodata.crystal_tune.str1 0x3836c8 64
 .text libfw89_powerd.a crystal.c.obj .text.crystal_tune 0x38356c 348

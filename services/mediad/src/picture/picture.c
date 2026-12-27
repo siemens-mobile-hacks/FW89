@@ -262,6 +262,17 @@ int psrc_error(const struct pic_src *s, int bad) {
 
 /* --- The scaler ----------------------------------------------------------------------------- */
 
+/* A source pixel is shared between the targets it lies under in steps of 1/32, or larger ones for a
+   strong reduction, where a pixel's share matters less: a target's weight stays within SHARES_MAX,
+   for which flush's reciprocal is good. */
+#define SHARE_BITS 5
+#define SHARES_MAX (1u << 20)
+
+/* Where target pixel i of to begins in n source pixels, in steps of 1/2^bits. */
+static uint32_t edge(uint32_t i, uint32_t n, uint32_t to, unsigned bits) {
+	return (uint32_t)((((uint64_t)i * n << bits) + to / 2) / to);
+}
+
 int psink_init(struct pic_sink *k, uint32_t sw, uint32_t sh, const struct pic_rect *crop,
         uint32_t tw, uint32_t th, uint32_t bg, uint16_t *out) {
 	memset(k, 0, sizeof(*k));
@@ -275,9 +286,13 @@ int psink_init(struct pic_sink *k, uint32_t sw, uint32_t sh, const struct pic_re
 	}
 	if (!sw || !sh || !tw || !th || tw > sw || th > sh || tw > 0xFFFF || sw > PIC_MAX_SIDE)
 		return -EINVAL;
+	uint64_t area = (uint64_t)(sw / tw + 1) * (sh / th + 1);
 	/* A sum of 8-bit samples per output pixel fits the uint32_t accumulators. */
-	if ((uint64_t)(sw / tw + 1) * (sh / th + 1) * 255 > UINT32_MAX)
+	if (area > UINT32_MAX / 256)
 		return -EFBIG;
+	unsigned bits = SHARE_BITS;
+	while (bits && area << 2 * bits > SHARES_MAX)
+		bits--;
 	k->sw = sw;
 	k->sh = sh;
 	k->tw = tw;
@@ -286,14 +301,22 @@ int psink_init(struct pic_sink *k, uint32_t sw, uint32_t sh, const struct pic_re
 	k->bg[0] = (uint8_t)(bg >> 16);
 	k->bg[1] = (uint8_t)(bg >> 8);
 	k->bg[2] = (uint8_t)bg;
+	k->bits = bits;
 	k->acc = calloc((size_t)tw * 3, sizeof(*k->acc));
-	k->cx = calloc(tw, sizeof(*k->cx));
-	if (!k->acc || !k->cx) {
+	k->next = calloc((size_t)tw * 3, sizeof(*k->next));
+	k->cols = malloc(tw * sizeof(*k->cols));
+	if (!k->acc || !k->next || !k->cols) {
 		psink_free(k);
 		return -ENOMEM;
 	}
-	for (uint32_t x = 0; x < sw; x++)
-		k->cx[(uint64_t)x * tw / sw]++;
+	uint32_t part = (1u << bits) - 1, a = 0;
+	for (uint32_t x = 0; x < tw; x++) {
+		uint32_t b = edge(x + 1, sw, tw, bits), first = -a & part, last = b & part;
+		k->cols[x] = (struct pic_col){(uint16_t)((b - a - first - last) >> bits), (uint8_t)first,
+		        (uint8_t)last};
+		a = b;
+	}
+	k->to = edge(1, sh, th, bits);
 	return 0;
 }
 
@@ -304,9 +327,10 @@ void psink_flip(struct pic_sink *k, uint32_t sh) {
 
 void psink_free(struct pic_sink *k) {
 	free(k->acc);
-	free(k->cx);
-	k->acc = NULL;
-	k->cx = NULL;
+	free(k->next);
+	free(k->cols);
+	k->acc = k->next = NULL;
+	k->cols = NULL;
 }
 
 static inline uint16_t rgb565(uint32_t r, uint32_t g, uint32_t b) {
@@ -319,25 +343,32 @@ static uint16_t *out_row(const struct pic_sink *k, uint32_t y) {
 
 static void flush(struct pic_sink *k) {
 	uint16_t *o = out_row(k, k->oy);
-	const uint32_t *a = k->acc;
-	uint32_t n = 0, half = 0, inv = 0;
+	uint32_t *a = k->acc;
+	/* A column's width is one of two that lie a step apart. */
+	uint32_t weight[2] = {0, 0}, inv[2] = {0, 0}, rows = k->to - k->from;
 	for (uint32_t x = 0; x < k->tw; x++, a += 3) {
-		uint32_t m = k->cx[x] * k->rows;
-		if (m != n) {
-			n = m;
-			half = n / 2;
-			/* Exact for sums up to 256 n while n < 4096: the reciprocal's error is below n. */
-			inv = n > 1 && n < 4096 ? UINT32_MAX / n + 1 : 0;
+		const struct pic_col *c = &k->cols[x];
+		uint32_t w = ((uint32_t)c->whole << k->bits) + c->first + c->last, n = w * rows;
+		unsigned i = w & 1;
+		if (weight[i] != n) {
+			weight[i] = n;
+			/* Within 0.07 of the quotient for n up to SHARES_MAX. */
+			inv[i] = n > 1 && n <= SHARES_MAX ? UINT32_MAX / n + 1 : 0;
 		}
-		if (inv)
-			o[x] = rgb565((uint32_t)((uint64_t)(a[0] + half) * inv >> 32),
-			        (uint32_t)((uint64_t)(a[1] + half) * inv >> 32),
-			        (uint32_t)((uint64_t)(a[2] + half) * inv >> 32));
+		uint32_t half = n / 2, m = inv[i];
+		if (m)
+			o[x] = rgb565((uint32_t)((uint64_t)(a[0] + half) * m >> 32),
+			        (uint32_t)((uint64_t)(a[1] + half) * m >> 32),
+			        (uint32_t)((uint64_t)(a[2] + half) * m >> 32));
 		else
 			o[x] = rgb565((a[0] + half) / n, (a[1] + half) / n, (a[2] + half) / n);
 	}
-	memset(k->acc, 0, (size_t)k->tw * 3 * sizeof(*k->acc));
-	k->rows = 0;
+	a = k->acc;
+	k->acc = k->next;
+	k->next = memset(a, 0, (size_t)k->tw * 3 * sizeof(*a));
+	k->from = k->to;
+	k->oy++;
+	k->to = edge(k->oy + 1, k->sh, k->th, k->bits);
 }
 
 /* An RGBA pixel over bg as 0x00BB00RR (*g: green), each (c * a + bg * (255 - a) + 127) / 255. */
@@ -350,41 +381,50 @@ static inline uint32_t over(const struct pic_sink *k, const uint8_t *px, uint32_
 	return ((rb + ((rb >> 8) & 0x00FF00FF)) >> 8) & 0x00FF00FF;
 }
 
-/* The row's sums per target column are made in registers: a target's bytes are written once. */
-static void add_rgb(struct pic_sink *k, const uint8_t *px) {
-	uint32_t *a = k->acc;
-	for (const uint16_t *c = k->cx, *end = c + k->tw; c < end; c++, a += 3) {
+/* Adds the row to the target rows it lies under, now of its weight to the one being made and after
+   to the next. A row's sums per target column are made in registers: a target's bytes are written
+   once. */
+static inline __attribute__((always_inline)) void add_row(
+        struct pic_sink *k, const uint8_t *px, unsigned bpp, uint32_t now, uint32_t after) {
+	uint32_t *a = k->acc, *next = k->next;
+	unsigned bits = k->bits;
+	uint32_t pr = 0, pg = 0, pb = 0; /* the pixel the target shares with the one before */
+	for (const struct pic_col *c = k->cols, *end = c + k->tw; c < end; c++, a += 3, next += 3) {
 		uint32_t r = 0, g = 0, b = 0;
-		for (unsigned n = *c; n; n--, px += 3) {
-			r += px[0];
-			g += px[1];
-			b += px[2];
-		}
-		a[0] += r;
-		a[1] += g;
-		a[2] += b;
-	}
-}
-
-static void add_rgba(struct pic_sink *k, const uint8_t *px) {
-	uint32_t *a = k->acc;
-	for (const uint16_t *c = k->cx, *end = c + k->tw; c < end; c++, a += 3) {
-		uint32_t r = 0, g = 0, b = 0;
-		for (unsigned n = *c; n; n--, px += 4) {
-			if (px[3] == 255) {
-				r += px[0];
-				g += px[1];
-				b += px[2];
+		unsigned n = c->whole + (c->last != 0);
+		uint32_t fr = pr * c->first, fg = pg * c->first, fb = pb * c->first;
+		for (; n; n--, px += bpp) {
+			if (bpp == 3 || px[3] == 255) {
+				pr = px[0];
+				pg = px[1];
+				pb = px[2];
 			} else {
-				uint32_t gg, rb = over(k, px, &gg);
-				r += rb & 0xFFFF;
-				g += gg;
-				b += rb >> 16;
+				uint32_t rb = over(k, px, &pg);
+				pr = rb & 0xFFFF;
+				pb = rb >> 16;
 			}
+			r += pr;
+			g += pg;
+			b += pb;
 		}
-		a[0] += r;
-		a[1] += g;
-		a[2] += b;
+		if (c->last) {
+			/* Counted whole above. */
+			uint32_t less = (1u << bits) - c->last;
+			fr -= pr * less;
+			fg -= pg * less;
+			fb -= pb * less;
+		}
+		r = (r << bits) + fr;
+		g = (g << bits) + fg;
+		b = (b << bits) + fb;
+		a[0] += r * now;
+		a[1] += g * now;
+		a[2] += b * now;
+		if (after) {
+			next[0] += r * after;
+			next[1] += g * after;
+			next[2] += b * after;
+		}
 	}
 }
 
@@ -405,14 +445,14 @@ void psink_row(struct pic_sink *k, const uint8_t *px, unsigned bpp) {
 		k->y++;
 		return;
 	}
-	k->oy = (uint32_t)((uint64_t)k->y * k->th / k->sh);
+	uint32_t whole = 1u << k->bits, end = (k->y + 1) << k->bits;
+	uint32_t after = end > k->to ? end - k->to : 0;
 	if (bpp == 4)
-		add_rgba(k, px);
+		add_row(k, px, 4, whole - after, after);
 	else
-		add_rgb(k, px);
-	k->rows++;
+		add_row(k, px, 3, whole - after, after);
 	k->y++;
-	if (k->y == k->sh || (uint32_t)((uint64_t)k->y * k->th / k->sh) != k->oy)
+	if (end >= k->to)
 		flush(k);
 }
 

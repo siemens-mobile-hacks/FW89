@@ -6,9 +6,10 @@ import struct
 import sys
 import unittest
 from pathlib import Path
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[3]
-sys.path.insert(0, str(Path(__file__).resolve().parent))
+sys.path[:0] = [str(Path(__file__).resolve().parent), str(ROOT / 'tools/re')]
 spec = importlib.util.spec_from_file_location('stock_volume', ROOT / 'tools/re/stock_volume.py')
 stock_volume = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(stock_volume)
@@ -27,9 +28,10 @@ def image(board, steps=None, level=None, words=None, limiters=None, old=False):
     own_level, own_limiters = r65.R65_SPEAKER_DSP.get(board, (0x4000, 2))
     steps = [stock_volume.MUTE, *(steps or r65.R65_SPEAKER[board][1])]
     level = own_level if level is None else level
-    header = [0x20, 6, 0x0602] + [0x2000, 0x2000, 0x2000, 0x2000, 0x3FFF, 0x3FFF] * 2
+    low0, high0, low1, high1 = r65.R65_AUDIO_SCALE[board]
+    header = [0x20, 6, 0x0602] + [0x2000, 0x2000, low0, low1, high0, high1] * 2
     header += [0, 0] + [3, 0x1A, 3, 8, 0] if old else [0, 0, 0, 3, 0x21, 3, 0xA, 0, 0]
-    header = header if old else [1] + header
+    header = header if old else header[:2] + [5] + header[2:]
     s = list(header)
 
     def add(new):
@@ -58,6 +60,25 @@ def read(data):
 
 
 class StockVolumeTest(unittest.TestCase):
+    def calibration(self, board, block):
+        script, = a.find_sgold_scripts(image(board))
+        with mock.patch.object(stock_volume.stock_bootsvc, 'partitions', return_value=[(0, 16, False)]), \
+                mock.patch.object(stock_volume.eeprom, 'find', return_value=block and (block, 0, 0)):
+            return stock_volume.calibration(script, bytes(16))
+
+    def test_calibration(self):
+        for board, words, want in (('s66', (0x1B7A, 0x2000), [0x1B7A, 0x2000]),
+                                   ('s66', (0x3001, 0x1000), [0x2000, 0x1000]),
+                                   ('sl65', (0x3001, 0x1FFF), [0x3001, 0x2000])):
+            self.assertEqual(self.calibration(board, struct.pack('<2H', *words)), want)
+        self.assertEqual(self.calibration('s66', None), [0x2000, 0x2000])
+
+    def test_phone_script(self):
+        first, second = (mock.Mock(type=t) for t in (0, 4))
+        self.assertIs(a.phone_script([first, second], 4), second)
+        self.assertIs(a.phone_script([first, second], None), first)
+        self.assertIsNone(a.phone_script([first, second], 6))
+
     def test_every_board(self):
         for board, (_, steps) in r65.R65_SPEAKER.items():
             for old in (False, True):

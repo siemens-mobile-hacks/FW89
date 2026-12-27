@@ -261,6 +261,24 @@ static void chips(fw89_screen *s, const struct camera_layout *l, const struct ca
 		chip(s, l, look, FLASH, true);
 }
 
+/* What is recorded, and the zoom while it isn't 1×. */
+static void recording_values(
+        fw89_screen *s, const struct camera_layout *l, const struct camera_look *look) {
+	bool zoom = changed(look, ZOOM);
+	if (!l->strip) {
+		if (zoom)
+			chip(s, l, look, ZOOM, false);
+		return;
+	}
+	int format = text_width(FW89_TEXT_CAPTION, look->format), gap = fw89_ui_gap(FW89_GAP_M);
+	int width = format + (zoom ? gap + small_width(look, ZOOM) : 0), x = (l->body_w - width) / 2;
+	fw89_el box = fw89_el_box(s, FW89_EL_ROOT, 0, FW89_GAP_0);
+	fw89_el_place(s, box, 0, l->body_h - l->strip, l->body_w, l->strip);
+	text_at(s, box, x, l->strip, FW89_TEXT_CAPTION, FW89_C_TEXT2, look->format);
+	if (zoom)
+		small_value(s, box, x + format + gap, l->strip, look, ZOOM);
+}
+
 /* --- The screen ------------------------------------------------------------------------------ */
 
 static void message(fw89_screen *s, const struct camera_layout *l, const char *text) {
@@ -287,13 +305,11 @@ void camera_view_build(fw89_screen *s, const struct camera_layout *l,
 		v->time = recording(s, band, l, look);
 	else
 		tabs(s, band, l, look->video);
-	if (look->recording && l->strip) {
-		fw89_el box = fw89_el_box(s, FW89_EL_ROOT, FW89_EL_ROW | FW89_EL_CENTER, FW89_GAP_0);
-		fw89_el_place(s, box, 0, l->body_h - l->strip, l->body_w, l->strip);
-		fw89_el_text(s, box, 0, FW89_TEXT_CAPTION, FW89_C_TEXT2, look->format);
-	} else if (!look->recording && l->strip) {
+	if (look->recording) {
+		recording_values(s, l, look);
+	} else if (l->strip) {
 		strip(s, l, look);
-	} else if (!look->recording && !look->message) {
+	} else if (!look->message) {
 		chips(s, l, look);
 	}
 	if (look->message)

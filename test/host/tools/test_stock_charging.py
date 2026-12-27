@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: MIT
 """tools/re/stock_charging.py: finds the battery rows, the supply class records, the measurement
-profile, the ADC channel table, the NTC table behind a converter, the regulator's two paths and the
-single CHARGE_CONTROL write in a synthetic flash (made-up numbers and instruction words assembled
+profile, the ADC channel table, the NTC table behind a converter, the regulator's two paths, the
+charge's time limit and the single CHARGE_CONTROL write in a synthetic flash (made-up numbers and instruction words assembled
 here, no stock bytes); --check fails on another value than R65_CHARGE. With FW89_STOCK_DUMPS set
 (a directory of the owner's fullflashes), every SGOLD dump must match R65_CHARGE
 (doc/hw/sgold-s66-charging.md)."""
@@ -25,14 +25,19 @@ SUPPLY = [0] * 6 + [1, 6500, 450, 450, 1, 0, 2, 5000, 400, 100, 1, 1, 3, 12000, 
 PROFILE = [1000, 1000, 1000, 3330, 2, 5, 0]
 ADC = [0x2, 0x4018, 0x4018, 0x4018, 0x4008, 0x42, 0x4058, 0x4058, 0x4058, 0x4048]
 NTC = [4000 - 30 * i for i in range(110)]
-# ldr r12,[r3,#0x24]; ldr r1,[lr,#4]; sub r12,r12,#0xc8; cmp r0,r12; addcs r1,r1,#1
-PULSED = [0xE593C024, 0xE59E1004, 0xE24CC0C8, 0xE150000C, 0x22811001]
+# ldr r12,[r3,#0x24]; ldr r1,[lr,#4]; sub r12,r12,#0xc8; cmp r0,r12; addcs r1,r1,#1; then the cap's
+# flag: strhi r5,[lr,#0x34] on the S66, strhs r6,[lr,#0x40] on the S65
+PULSED = [0xE593C024, 0xE59E1004, 0xE24CC0C8, 0xE150000C, 0x22811001, 0x858E5034]
+PULSED_S65 = [*PULSED[:5], 0x258E6040]
 ONOFF = [0xE251CE80, 0x225CCFE9, 0x32614FE9]
 CURRENT = [0xE3811080, 0xE3811081, 0xE3811082, 0xE3811083, 0xE3A03021, 0xE58D3000, 0xE3A03001,
            0xE3A01010]
 
 
-def flash(row=ROW, regulator=True):
+THREE_HOURS, FOUR_HOURS = 0xE3A00E87, 0xE3A00EB4  # mov r0,#2160; mov r0,#2880
+
+
+def flash(row=ROW, regulator=True, pulsed=PULSED, limit=THREE_HOURS):
     data = bytearray(b'\xff' * 0x60000)
     data[0x870:0x874] = b'BC65'
     data[0x210:0x218] = b'S66'.ljust(8, b'\0')
@@ -46,9 +51,12 @@ def flash(row=ROW, regulator=True):
     put(0x10000, [0xE59F1008, 0xE3A020DC, 0xE3A03002, 0xEA000000, 0xA0024000])
     put(0x11000, [0xA0020000])
     if regulator:
-        put(0x12000, PULSED)
+        put(0x12000, pulsed)
         put(0x12100, ONOFF)
     put(0x13000, CURRENT)
+    put(0x14000, [limit])
+    data[0x14128:0x14134] = stock_charging.HANDLER
+    data[0x14150:0x14158] = stock_charging.SWITCH
     return bytes(data)
 
 
@@ -73,10 +81,19 @@ class StockChargingTest(unittest.TestCase):
         self.assertEqual(r['regulator_at'], {'pulsed': 'A0012008', 'onoff': 'A0012100'})
         self.assertEqual(r['set_current_at'], 'A001300C')
         want = {'row': ROW, 'rows': 2, 'class1': [1, 6500, 450, 450, 1, 0], 'profile': True,
-                'adc_ch3': 0x4018, 'ntc': [sha], 'regulator': 's66', 'set_current': 'single'}
+                'adc_ch3': 0x4018, 'ntc': [sha], 'regulator': 's66', 'set_current': 'single',
+                'limit': 2160}
         self.assertEqual(stock_charging.summary(r), want)
         with patch.object(stock_charging, 'board_charge', return_value=want):
             self.assertEqual(stock_charging.check(r), [])
+
+    def test_limit(self):
+        self.assertEqual(self.scan(flash(limit=FOUR_HOURS))['limit'], 2880)
+        self.assertIsNone(self.scan(flash(limit=0xE59F0010))['limit'])
+
+    def test_s65_regulator(self):
+        self.assertEqual(self.scan(flash(pulsed=PULSED_S65))['regulator'], 's65')
+        self.assertIsNone(self.scan(flash(pulsed=PULSED[:5]))['regulator'])
 
     def test_check(self):
         row = list(ROW)

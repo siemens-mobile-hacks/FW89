@@ -14,7 +14,7 @@ the folders ("jars: /data N programs, R read, T ms").
 
   test/emu/apps_list_test.py --board el71|s75 [--base FLASH] [--name N] [--no-build]
   test/emu/apps_list_test.py --board el71 --bench 0,20,300,20+100   only the times: from key 7 to
-      the first frame with so many games (+ on the card), with memory timing
+      the first frame with so many games (+ on the card), then after a restart, with memory timing
 """
 import argparse
 import os
@@ -37,7 +37,6 @@ import build_midlets  # noqa: E402
 import emu  # noqa: E402
 import files_test  # noqa: E402
 import gen  # noqa: E402
-import settings_test  # noqa: E402
 import uidemo  # noqa: E402
 
 GAMES, CARD_GAMES = 14, 6
@@ -46,9 +45,10 @@ CHECKED = re.compile(rb'jars: (/\w+) (\d+) programs, (\d+) read, \d+ ms(, change
 CACHE = '/data/fw89var/cache'
 STATS = re.compile(rb'ui-stats: key (\S+) [^\r\n]* total ([\d.]+) ms [^\r\n]* queued ([\d.]+) ms')
 ICON = build_midlets.icon_png('ring', 16, 16)
+BENCH_ICON = build_midlets.icon_png('wide', 40, 40)  # fills its square, with soft edges
 
 
-def game(root, n, title=None):
+def game(root, n, title=None, icon=ICON):
     """A game in a folder of its own, its .jad beside it."""
     title = title or f'Game {n:03d}'
     d = root / f'Game{n:03d}'
@@ -58,7 +58,7 @@ def game(root, n, title=None):
         z.writestr('META-INF/MANIFEST.MF', build_midlets.manifest(attrs))
         for k in range(40):
             z.writestr(f'a/C{k}.class', bytes(range(256)))
-        z.writestr('i.png', ICON)
+        z.writestr('i.png', icon)
     (d / f'game{n:03d}.jad').write_text(''.join(f'{k}: {v}\r\n' for k, v in attrs.items()))
 
 
@@ -78,12 +78,12 @@ def make_card(img, count, work):
     files_test.mtools(['mcopy', '-s', '-m', '-i', gen.part_spec(img), str(root), '::'])
 
 
-def make(a, base, work, games, card_games):
+def make(a, base, work, games, card_games, title='Game', icon=ICON):
     shutil.rmtree(work, ignore_errors=True)
     data = work / 'data' / 'Java'
     data.mkdir(parents=True)
     for n in range(games):
-        game(data, n)
+        game(data, n, f'{title} {n:03d}', icon)
     (work / 'data' / 'other.jad').write_text('MIDlet-Name: Another name\r\n')
     flash, card = work / 'flash.bin', None
     uidemo.run([sys.executable, ROOT / 'tools/fw89.py', 'flash', '--board', a.board, '--debug',
@@ -107,7 +107,8 @@ def bench(a, base, name, work):
     runs = []
     for spec in a.bench.split(','):
         games, _, card_games = spec.partition('+')
-        runs.append((spec, *make(a, base, work / spec, int(games), int(card_games or 0))))
+        runs.append((spec, *make(a, base, work / spec, int(games), int(card_games or 0),
+                                 '0 Game', BENCH_ICON)))  # above FW89's apps: in the first frame
     print('bench: flashes ready', flush=True)
     for spec, flash, card in runs:
         games = spec.partition('+')[0]
@@ -117,17 +118,27 @@ def bench(a, base, name, work):
         phone = uidemo.Phone(name, a.board)
         phone.command('test-cfg trace=1 noanim=1 hold=1')
         emu.phone_sleep(name, 20)
-        times = []
-        for i in range(4):
-            phone.key('center')
-            mark = phone.size()
-            phone.key('7')
-            m = phone.wait(STATS, mark, 60)
-            times.append(m and float(m[2]))
-            emu.phone_sleep(name, 15 if int(games) > 100 else 5)
-            phone.key('end')
+
+        def opens(count):
+            times = []
+            for i in range(count):
+                phone.key('center')
+                mark = phone.size()
+                phone.key('7')
+                m = phone.wait(STATS, mark, 60)
+                times.append(m and float(m[2]))
+                emu.phone_sleep(name, 15 if int(games) > 100 else 5)
+                phone.key('end')
+            return times
+        print(f'bench: {a.board} {spec} games: key 7 to the first frame {opens(4)} ms', flush=True)
+        emu.phone_sleep(name, 5)
+        test = Test(a, name, {})
+        test.phone = phone
+        if test.restart():  # the first one has the icons from their file
+            phone.command('test-cfg trace=1 noanim=1 hold=1')
+            emu.phone_sleep(name, 20)
+            print(f'bench: {a.board} {spec} games: after a restart {opens(2)} ms', flush=True)
         log = phone.log.read_bytes().decode(errors='replace')
-        print(f'bench: {a.board} {spec} games: key 7 to the first frame {times} ms', flush=True)
         for line in re.findall(r'^((?:apps|jars): [^\r\n]*)', log, re.M):
             print('  ' + line)
         uidemo.emu_ok('stop', name)
@@ -152,17 +163,6 @@ class Test(files_test.Run):
         print(f'apps_list_test: {where}: built {got}', flush=True)
         return len(got) == 1 and got[0][1] == java or self.fail(
             where, f'lists built {got}, want one of {java} programs')
-
-    def restart(self):
-        mark = self.phone.size()
-        uidemo.emu_ok('mon', self.name, 'system_reset')
-        if not self.phone.wait(settings_test.BOOTED, mark, 120):
-            return self.fail('restart', 'the phone did not start')
-        if b'input: END held at start' in self.phone.log.read_bytes()[mark:] and not self.phone.wait(
-                re.compile(rb'input: END released'), mark, 60):
-            return self.fail('restart', 'END stays held')
-        self.phone.releases = 0  # the phone counts its keys from its start
-        return uidemo.boot_screen_gone(self.name) or self.fail('restart', 'the boot screen stays')
 
     def focused(self):
         """The top of the row in focus and its pixels, without the icon that may still come."""

@@ -74,8 +74,10 @@ int pmb887x_power_initialize(void) {
 	pmic_init();
 	if (power_charger_init() == 0) {
 		int r = kthread_create("charger", CHARGER_PRIO, CHARGER_STACK, charger_thread, NULL);
-		if (r < 0)
+		if (r < 0) {
+			power_charger_unserviced(r);
 			syslog(LOG_ERR, "charger: thread failed: %d\n", r);
+		}
 	}
 	if (power_init() < 0)
 		syslog(LOG_ERR, "power: ADC failed\n");
@@ -83,8 +85,10 @@ int pmb887x_power_initialize(void) {
 	/* SGOLD: the PMIC's charger on the boards that charge (doc/hw/sgold-s66-charging.md). */
 	if (power_charge_supported() && power_charger_init() == 0) {
 		int r = kthread_create("charger", CHARGER_PRIO, CHARGER_STACK, charger_thread, NULL);
-		if (r < 0)
+		if (r < 0) {
+			power_charger_unserviced(r);
 			syslog(LOG_ERR, "charger: thread failed: %d\n", r);
+		}
 	}
 #endif
 	return 0;
