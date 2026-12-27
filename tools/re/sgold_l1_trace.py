@@ -65,6 +65,7 @@ class Radio:
         self.bursts = collections.defaultdict(list)      # channel -> frame of each uplink burst
         self.clock = []                                  # (time, the DSP's clock on), with CGU in the trace
         self.stopped = 0                                 # commands to a DSP without its clock
+        self.unread = 0                                  # reads from it
         self.end = 0.0
         self._channel = 'signalling'
         self._now = self._window = self._published = 0.0
@@ -168,7 +169,10 @@ def read(path):
     with open(path, errors='replace') as log:
         for line in log:
             m = LINE.match(line) if line[0] == '[' else None
-            if not m or m[3] != 'WRITE':
+            if not m:
+                continue
+            if m[3] != 'WRITE':
+                radio.unread += m[2] == 'DSP' and radio.clock[-1:] != [] and not radio.clock[-1][1]
                 continue
             unit, address, value = m[2], int(m[4], 16), int(m[5], 16)
             radio._now = radio.end = float(m[1])
@@ -437,10 +441,12 @@ def report(stock, ours):
     awake = stock.awake(), ours.awake()
     if None not in awake:
         print(f"DSP's clock on in the last {CAMPED:.0f} s: the stock {awake[0]:.1f} %, FW89 {awake[1]:.1f} %; "
-              f'commands to a stopped one: {stock.stopped}, {ours.stopped}')
+              f'commands to a stopped one: {stock.stopped}, {ours.stopped}; reads from it: {stock.unread}, {ours.unread}')
         # A frame of 4.6 ms more for each block of 471 ms and, at every other one, four for the neighbours
         # (doc/hw/sgold-s66-dsp.md, "The DSP's clock").
-        unexplained += ours.stopped + (awake[1] > awake[0] + 3)
+        unexplained += ours.stopped + (ours.unread > stock.unread) + (awake[1] > awake[0] + 3)
+    else:
+        print("DSP's clock: not compared, no CGU in the trace")
     print(f'{unexplained} differences without a reason')
     return unexplained
 

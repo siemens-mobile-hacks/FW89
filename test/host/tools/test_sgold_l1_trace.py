@@ -15,8 +15,9 @@ import sgold_l1_trace as t  # noqa: E402
 ON, OFF = 0x2000E172, 0x1000E177
 
 
-def trace(on, first=0x0101, late=False):
-    """A paging block every half second, the clock on for ON seconds, before or (LATE) after the command."""
+def trace(on, first=0x0101, late=False, read=None):
+    """A paging block every half second, the clock on for ON seconds, before or (LATE) after the command.
+    READ: a read of the DSP that long after the block's start."""
     lines = []
     for i in range(24):
         at = i * .5
@@ -24,8 +25,10 @@ def trace(on, first=0x0101, late=False):
         ops = [(clock, 'CGU', 0xF45000AC, ON), (send - .0001, 'DSP', 0xF600100A, 7),
                (send - .0001, 'DSP', 0xF600100C, first), (send, 'DSP', 0xF600001C, 1),
                (at + on, 'CGU', 0xF45000AC, OFF)]
-        lines += [f'[{when:14.9f}] [{unit}] WRITE[4] {address:08X}: {value:08X} (X)'
-                  for when, unit, address, value in sorted(ops)]
+        if read:
+            ops.append((at + read, 'DSP', 0xF6001104, None))
+        lines += [f'[{when:14.9f}] [{unit}] {"READ" if value is None else "WRITE"}[4] {address:08X}: {value or 0:08X} (X)'
+                  for when, unit, address, value in sorted(ops, key=lambda op: op[0])]
     with tempfile.NamedTemporaryFile('w', suffix='.trace') as f:
         f.write('\n'.join(lines))
         f.flush()
@@ -53,6 +56,10 @@ class Trace(unittest.TestCase):
     def test_command_to_a_stopped_dsp(self):
         n, out = report(trace(.012, late=True))
         self.assertGreater(n, 20, out)
+
+    def test_read_without_clock(self):
+        self.assertEqual(report(trace(.01, read=.005))[0], 0)
+        self.assertEqual(report(trace(.01, read=.1))[0], 1)
 
     def test_another_command(self):
         n, out = report(trace(.01, first=0x0202))
