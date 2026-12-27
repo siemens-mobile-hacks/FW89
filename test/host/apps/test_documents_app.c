@@ -52,7 +52,7 @@ bool pdf_job_done(const struct pdf_job *j) {
 	(void)j;
 	return true;
 }
-int pdf_job_finish(struct pdf_job *j, struct pdf **pdf, char **text, struct fw89_picture **scan) {
+int pdf_job_finish(struct pdf_job *j, struct pdf **pdf, char **text, struct bitmap **scan) {
 	(void)j;
 	*text = NULL;
 	*scan = NULL;
@@ -135,6 +135,12 @@ fw89_el fw89_panel(fw89_screen *s, int gap) {
 	(void)s;
 	(void)gap;
 	return (fw89_el){0};
+}
+fw89_el fw89_el_box(fw89_screen *s, fw89_el parent, unsigned flags, int gap) {
+	(void)s;
+	(void)flags;
+	(void)gap;
+	return parent;
 }
 fw89_el fw89_el_image(fw89_screen *s, fw89_el parent, unsigned flags, const uint16_t *px, int w,
         int h, int stride) {

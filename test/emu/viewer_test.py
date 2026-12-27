@@ -61,7 +61,7 @@ def make_card(out):
         for name, data in make.FILES.items():
             (top / name).write_bytes(data())
         (top / 'big.log').write_bytes(big_log())
-        (top / 'welcome.pdf').write_bytes(documents.pdf())
+        (top / 'welcome.pdf').write_bytes(documents.pdf(graphics=True))
         with zipfile.ZipFile(top / 'work.zip', 'w', zipfile.ZIP_DEFLATED) as z:
             z.writestr('docs/notes.txt', b'Hello from FW89')
         for p in [top, *top.rglob('*')]:
@@ -144,7 +144,7 @@ def main():
             run.failures.append('no valid ZIP on card')
         else:
             with zipfile.ZipFile(packed) as z:
-                if z.read('welcome.pdf') != documents.pdf():
+                if z.read('welcome.pdf') != documents.pdf(graphics=True):
                     run.failures.append('wrong ZIP contents')
         extracted = work / 'after/Text/work.zip.out1/docs/notes.txt'
         if not extracted.is_file() or extracted.read_bytes() != b'Hello from FW89':

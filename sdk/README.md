@@ -1,5 +1,5 @@
 <!-- SPDX-License-Identifier: MIT -->
-# FW89 SDK v0.90
+# FW89 SDK v0.92
 
 The SDK is everything an app in `apps/` may use: the headers in `sdk/include/fw89` and POSIX.
 The build rejects any other include from an app (`tools/check_includes.py`, layer `apps`), so an
@@ -100,7 +100,7 @@ few functions `sdk/exports-firmware.txt` lists.
 | `bluetooth.h` | Bluetooth: state, search, saved devices, profiles, sending files and their progress, preferences, the device's own name and visibility |
 | `cell.h` | The cell monitor's data and lines, from the GSM stack ([../doc/gsm-cell-monitor.md](../doc/gsm-cell-monitor.md)); `-ENOSYS` without telephony |
 | `emoji.h` | The library with the pictures of emoji that an app may bring for the UI's text |
-| `package.h`, `abi.h` | The manifest macros of a loadable module ([guide.md](guide.md)), and the structure versions they record (generated) |
+| `package.h`, `abi.h` | The manifest macros of a loadable module, including `FW89_FILE_EXTENSION` ([guide.md](guide.md)), and the structure versions they record (generated) |
 | `program.h` | Running `.elf` files: a console program with its stdin and stdout on pipes, a UI app, what kind a file is |
 | `t9.h` | The personal T9 dictionary: read, add and delete words |
 | `icons.h` | The icon set (Phosphor), `FW89_ICON_FILL` for the filled weight |
@@ -251,6 +251,7 @@ version added, for choosing that oldest version.
 | 0.89 | `fw89_bluetooth_options` with -3: the codec choices a saved headset takes. SBC high is 3, and SBC economy is gone |
 | 0.90 | `FW89_SYS_MENU_3X3` selects three visible menu rows. Screen sizes follow the active panel. Square panels reserve no status bar in apps. |
 | 0.91 | `fw89_ui_square`. The default canvas of `fw89_java_options_get` is 128 x 128 on a screen smaller than 132 x 176 |
+| 0.92 | `FW89_FILE_EXTENSION`: the types of files a UI app opens |
 
 ## The function table and the exports
 

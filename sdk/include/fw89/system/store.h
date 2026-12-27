@@ -75,6 +75,8 @@ int fw89_store_find(const char *name);
 /* NAME is installed. Without the ordered walk of fw89_store_find, so a screen can ask for every tile.
  * True while packages are written, when nobody can tell. */
 bool fw89_store_has(const char *name);
+/* First ready UI module by name that declares this extension. */
+bool fw89_store_handler(const char *ext, char *name, size_t len);
 /* Requirement K of item INDEX: 1 with the provider and its minimum version, 0 past the last. */
 int fw89_store_requires(int index, unsigned k, char *provider, size_t plen, char *min, size_t mlen);
 /* Bytes free and in all of the apps area. */

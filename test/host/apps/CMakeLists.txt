@@ -108,13 +108,13 @@ add_test(NAME apps.test_viewer_app COMMAND test_viewer_app "${CMAKE_CURRENT_BINA
 
 # The Documents app's readers, and its PDF job (apps/documents/pdfjob.c): "--drop" holds the
 # job's open (fopen) to drop it meanwhile, and joins its thread (pthread_create).
-add_executable(test_documents documents.c "${FW89_ROOT}/apps/documents/pdf.c"
-	"${FW89_ROOT}/apps/documents/pdfjob.c"
+add_executable(test_documents documents.c "${FW89_ROOT}/apps/documents/pdf.c" "${FW89_ROOT}/apps/documents/pdfdraw.c"
+	"${FW89_ROOT}/apps/documents/pdfjob.c" "${FW89_ROOT}/sdk/src/picture.c"
 	"${FW89_ROOT}/sdk/src/archive.c" "${FW89_ROOT}/sdk/src/inflate.c")
 target_include_directories(test_documents PRIVATE "${FW89_ROOT}/apps/documents" "${FW89_ROOT}/sdk/include")
 target_compile_options(test_documents PRIVATE -g -O1 -Wall -Wextra -Werror ${APPS_SANITIZE})
 target_link_options(test_documents PRIVATE ${APPS_SANITIZE}
-	-Wl,--wrap=fopen,--wrap=pdf_text,--wrap=pthread_create,--wrap=read)
+	-Wl,--wrap=fopen,--wrap=pdf_read_page,--wrap=pthread_create,--wrap=read)
 target_link_libraries(test_documents PRIVATE fw89_archive fw89_miniz fw89_mediad)
 add_test(NAME apps.documents COMMAND "${FW89_PYTHON}" "${CMAKE_CURRENT_SOURCE_DIR}/documents.py"
 	$<TARGET_FILE:test_documents>)

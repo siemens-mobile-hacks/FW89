@@ -62,6 +62,9 @@ key center
 expect documents/documents
 @document page 1/2 entries 0 error 0
 shot pdf
+key center
+shot pdf-reflow
+key center
 key right
 @document page 2/2 entries 0 error 0
 shot pdf-next

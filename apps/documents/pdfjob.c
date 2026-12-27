@@ -18,7 +18,7 @@ struct pdf_job {
 	struct fw89_picture_opts box;
 	struct pdf *pdf;
 	char *text;
-	struct fw89_picture *scan;
+	struct bitmap *scan;
 	int err;
 };
 
@@ -26,13 +26,18 @@ static void put(struct pdf_job *j) {
 	if (atomic_fetch_sub(&j->refs, 1) != 1)
 		return;
 	free(j->text);
-	fw89_picture_close(j->scan); /* before the PDF its data is borrowed from */
+	free(j->scan);
 	pdf_close(j->pdf);
 	free(j);
 }
 
 static bool cancelled(struct pdf_job *j) {
 	return atomic_load(&j->cancel);
+}
+
+static bool keep_reading(void *ctx, unsigned permille) {
+	(void)permille;
+	return !cancelled(ctx);
 }
 
 static void *run(void *arg) {
@@ -42,12 +47,21 @@ static void *run(void *arg) {
 		j->err = j->pdf ? 0 : -errno;
 	}
 	if (j->pdf && !cancelled(j))
-		j->text = pdf_text(j->pdf, j->page);
-	if (j->pdf && !j->text && !cancelled(j)) {
+		j->text = pdf_read_page(j->pdf, j->page, &j->box, &j->scan);
+	if (j->pdf && !j->scan && !cancelled(j)) {
 		size_t len;
 		const void *jpeg = pdf_scan(j->pdf, j->page, &len);
-		if (jpeg && !cancelled(j))
-			fw89_picture_open_mem(jpeg, len, &j->box, &j->scan);
+		struct fw89_picture *pic = NULL;
+		if (jpeg && !cancelled(j) && !fw89_picture_open_mem(jpeg, len, &j->box, &pic)) {
+			size_t bytes = pic->w * pic->h * 2;
+			j->scan = malloc(sizeof(*j->scan) + bytes);
+			if (j->scan) {
+				j->scan->w = pic->w;
+				j->scan->h = pic->h;
+				memcpy(j->scan->px, pic->px, bytes);
+			}
+			fw89_picture_close(pic);
+		}
 	}
 	atomic_store(&j->done, true);
 	put(j);
@@ -69,6 +83,8 @@ struct pdf_job *pdf_job_start(const char *path, struct pdf *pdf, unsigned page,
 	strcpy(j->path, path);
 	j->page = page;
 	j->box = *box;
+	j->box.progress = keep_reading;
+	j->box.ctx = j;
 	j->pdf = pdf;
 	pthread_attr_t attr;
 	pthread_t t;
@@ -92,7 +108,7 @@ bool pdf_job_done(const struct pdf_job *j) {
 	return atomic_load(&j->done);
 }
 
-int pdf_job_finish(struct pdf_job *j, struct pdf **pdf, char **text, struct fw89_picture **scan) {
+int pdf_job_finish(struct pdf_job *j, struct pdf **pdf, char **text, struct bitmap **scan) {
 	int err = j->err;
 	*pdf = j->pdf;
 	*text = j->text;

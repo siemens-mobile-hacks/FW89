@@ -25,7 +25,7 @@ struct documents {
 	fw89_timer *timer;
 	struct archive_job *aj; /* the running job, one of the two: dropped, never waited for */
 	struct pdf_job *pj;
-	bool busy;
+	bool busy, reflow;
 	enum action action;
 	int err, index;
 	char path[512], dest[512], at[512];
@@ -35,7 +35,7 @@ struct documents {
 	unsigned count, focus, page, target;
 	struct pdf *pdf;
 	char *text;
-	struct fw89_picture *scan;
+	struct bitmap *scan;
 	struct fw89_picture_opts box;
 	uint64_t total;   /* the bytes an extraction writes; 0 unknown */
 	uint32_t started; /* when it began */
@@ -172,7 +172,7 @@ static void start(struct documents *d, enum action action) {
 		d->pj = pdf_job_start(d->path, d->pdf, d->page, &d->box, &d->err);
 		d->busy = d->pj != NULL;
 		if (d->busy) {
-			fw89_picture_close(d->scan);
+			free(d->scan);
 			d->scan = NULL;
 			d->pdf = NULL;
 			free(d->text);
@@ -218,7 +218,8 @@ static void clear(struct documents *d) {
 	archive_members_free(d->members, d->count);
 	d->members = NULL;
 	d->count = d->page = d->focus = 0;
-	fw89_picture_close(d->scan);
+	d->reflow = false;
+	free(d->scan);
 	d->scan = NULL;
 	pdf_close(d->pdf);
 	d->pdf = NULL;
@@ -261,16 +262,18 @@ static void build(fw89_screen *s) {
 		char pill[24];
 		snprintf(pill, sizeof(pill), "%u/%u", d->page + 1, pdf_pages(d->pdf));
 		fw89_title_pill(s, pill);
-		if (d->text)
+		if (d->text && (d->reflow || !d->scan))
 			fw89_textview(s, d->text);
 		else if (d->scan) {
-			struct fw89_picture *pic = d->scan;
+			struct bitmap *pic = d->scan;
 			fw89_el root = fw89_panel(s, FW89_GAP_0);
-			fw89_el_image(s, root, FW89_EL_CENTER, pic->px, (int)pic->w, (int)pic->h, (int)pic->w);
+			fw89_el box = fw89_el_box(s, root, FW89_EL_FILL | FW89_EL_CENTER, FW89_GAP_0);
+			fw89_el_image(s, box, 0, pic->px, pic->w, pic->h, pic->w);
 		} else
 			fw89_empty(s, FW89_ICON_FILE_TEXT, fw89_tr("documents.no_text"), NULL);
-		if (pdf_pages(d->pdf) > 1)
-			fw89_softkeys(s, fw89_tr("documents.pages"), FW89_ICON_NONE, back);
+		int icon = d->text && d->scan ? (d->reflow ? FW89_ICON_FILE_IMAGE : FW89_ICON_FILE_TEXT)
+		                              : FW89_ICON_NONE;
+		fw89_softkeys(s, pdf_pages(d->pdf) > 1 ? fw89_tr("documents.pages") : NULL, icon, back);
 	} else if (d->count) {
 		fw89_list(s, d->count, FW89_ROW_DOUBLE, row, d->focus);
 		fw89_softkeys(s, fw89_tr("documents.all"), FW89_ICON_CHECK, back);
@@ -474,6 +477,11 @@ static bool key(fw89_screen *s, const struct fw89_key *k) {
 	}
 	if (d->busy || d->err || k->type != FW89_KEY_PRESS)
 		return false;
+	if (d->pdf && d->text && d->scan && k->role == FW89_ROLE_CENTER) {
+		d->reflow = !d->reflow;
+		fw89_screen_rebuild(s);
+		return true;
+	}
 	if (d->pdf && pdf_pages(d->pdf) > 1) {
 		if (k->role == FW89_ROLE_SOFT_LEFT) {
 			const char *items[] = {fw89_tr("documents.jump"), fw89_tr("documents.first"),
