@@ -155,10 +155,12 @@ int fw89_settings_set_int(fw89_settings *st, uint16_t id, int32_t value) {
 /* The microphone: silence, 20 ms at each read. */
 static uint64_t mic_us;
 static atomic_int mic_error; /* 1: silent */
+static atomic_int mics;
 int fw89_audio_capture_start(unsigned rate, unsigned buffer_ms, fw89_capture **out) {
 	(void)rate;
 	(void)buffer_ms;
 	*out = (fw89_capture *)&mic_us;
+	mics++;
 	return 0;
 }
 long fw89_audio_capture_read(
@@ -173,7 +175,8 @@ long fw89_audio_capture_read(
 	return (long)cap;
 }
 int fw89_audio_capture_stop(fw89_capture *c) {
-	(void)c;
+	CHECK(c && mics == 1);
+	mics--;
 	return 0;
 }
 
@@ -385,7 +388,7 @@ static void ended(int err, bool recorded, const char *says) {
 		usleep(1000);
 	/* The switch-off waits for the thread, not for the screen. */
 	if (err == -ESHUTDOWN)
-		CHECK(g.wav.synced && g.wav.synced == g.wav.bytes);
+		CHECK(g.wav.synced && g.wav.synced == g.wav.bytes && g.wav.fd < 0 && !mics);
 	if (err == 1)
 		key(FW89_ROLE_SOFT_LEFT);
 	else

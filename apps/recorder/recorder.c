@@ -72,7 +72,7 @@ static struct {
 	pthread_t thread;
 	atomic_bool stop, done;
 	atomic_uint ms;
-	int result;
+	int result, ended; /* the thread's error; wav_end()'s, where the thread called it */
 	fw89_timer *tick;
 	fw89_el time_el, room_el;
 } g;
@@ -220,9 +220,13 @@ static void *record(void *arg) {
 			err = wav_sync(&g.wav);
 		atomic_store(&g.ms, wav_ms(&g.wav));
 	}
-	/* At a switch-off the reply to audiod's end of the microphone is the file being safe. */
-	if (err == -ESHUTDOWN)
-		wav_sync(&g.wav);
+	/* At a switch-off audiod waits until the microphone is let go, for the file to be whole; the UI, whose
+	 * tick would end the recording, may have stopped by then. */
+	if (err == -ESHUTDOWN) {
+		g.ended = wav_end(&g.wav, g.on_card);
+		fw89_audio_capture_stop(g.mic);
+		g.mic = NULL;
+	}
 	g.result = err;
 	atomic_store(&g.done, true);
 	return NULL;
@@ -268,7 +272,8 @@ static int halt(void) {
 		return 0;
 	atomic_store(&g.stop, true);
 	pthread_join(g.thread, NULL);
-	fw89_audio_capture_stop(g.mic);
+	if (g.mic)
+		fw89_audio_capture_stop(g.mic);
 	fw89_timer_stop(g.tick);
 	g.tick = NULL;
 	g.state = PAUSED;
@@ -278,7 +283,7 @@ static int halt(void) {
 /* Ends the recording and keeps its file. Returns err, or else the first error. */
 static int save(int err) {
 	int why = halt();
-	int r = wav_end(&g.wav, g.on_card);
+	int r = g.wav.fd < 0 ? g.ended : wav_end(&g.wav, g.on_card);
 	if (!g.wav.bytes)
 		unlink(g.path);
 	else if (g.on_card && !g.wav.synced && (err || why || r))

@@ -111,6 +111,8 @@ class Run(files_test.Run):
 
 def switched_off(run):
     """Switches off with END's menu 8 s into a recording: it is closed before the last sync."""
+    if err := run.phone.command('test-cfg trace=1'):
+        return run.fail('switch-off', err)
     run.action('switch-off', 'open', '')
     start = run.phone.size()
     run.phone.key('center')
@@ -193,7 +195,6 @@ def main():
                                        ("the call's", "the pulled card's", "the power cut's"), 2.5)
         if not run.failures:
             run = Run(a, name, {})  # the keys count from the start
-            run.phone.path = 'home'
         if not run.failures and start():
             switched_off(run)
             uidemo.emu_ok('stop', name)
