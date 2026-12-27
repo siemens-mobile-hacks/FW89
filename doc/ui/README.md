@@ -964,7 +964,7 @@ is left alone: its defaults apply and changes to it are refused until the next s
 | `theme-install`, `theme-info` | A scheme's name, author, version, licence, variants, parent and warnings | left softkey installs or replaces |
 | `theme-keep` | *Keep this theme?*, shown in the new colours with the seconds left of 15 | left softkey or centre keeps; Cancel, END or the time brings the old scheme back |
 | `icons` | Applications, System icons, Status bar, each with the pack in use | centre opens |
-| `icon-packs` | FW89 and the group's packs; Options: Install from file, and for a pack Information, Export, Delete | centre applies |
+| `icon-packs` | FW89 and the group's packs, below them some icons of the focused one; Options: Install from file, and for a pack Information, Export, Delete | centre applies |
 | `icon-pack-install`, `icon-pack-info` | A pack's name, group, author, version, licence and number of pictures | left softkey installs or replaces, with a progress dialog |
 | `backlight` | 10 s, 15 s, 30 s, 1 min, 2 min, 5 min | centre chooses |
 | `date-time` | Automatic time (toggle), Date ›, Time ›, 24-hour clock (toggle), Time zone (the region with its UTC offset now, or the offset alone) ›, Internet time | centre edits, toggles, updates or opens the regions; Left/Right on time zone: an offset without a region, ±30 min; [below](#date-and-time) |
