@@ -571,9 +571,6 @@ the clock, `2026-12-07 14.41.wav`, with ` (2)` for the next one of the same minu
   16 kHz mono, 32 KB a second (115 MB an hour), exactly what the microphone gave. *Small files*: IMA
   ADPCM WAV at the same 16 kHz, 8 KB a second (29 MB an hour). Both play on any computer.
   Blocks the microphone lost become silence, so the length stays true.
-- **On the SGOLD phones** there is no choice: their DSP records AMR, and the file holds its frames as
-  they come, `2026-12-07 14.41.amr`, 12.2 kbit/s, 8 kHz, 1.6 KB a second (5.7 MB an hour). Lost ones are
-  frames marked bad, which players fade out.
 - **A cut file plays.** The header gives no size until the end, which players take as "to the end of
   the file", and the file is synced after 1 s and then
   every 3 s, so a pulled card or a power cut loses about the last 3 s. The message about a pulled
@@ -581,9 +578,7 @@ the clock, `2026-12-07 14.41.wav`, with ` (2)` for the next one of the same minu
   file on `/data` is never rewritten in place.
 - **Music's library** finds the recordings on the card at its next scan, like any other WAV file.
 
-There is no recording of calls. `test/emu/recorder_test.py` tests it, and `test/emu/sgold_recorder.py`
-(check.sh `sgold-recorder`) on an SGOLD phone: a song that plays when the recording starts, a pause, and
-the recording played and sought.
+There is no recording of calls. `test/emu/recorder_test.py` tests it.
 
 ### Disk usage
 

@@ -304,7 +304,6 @@ static void test_audio(void) {
 	CHECK_INT(fw89_audio_capture_start(FW89_CAPTURE_RATE, 1000, &cap), -ENOSYS);
 	CHECK_INT(fw89_audio_capture_start(FW89_CAPTURE_RATE_WIDE, 1000, &cap), -ENOSYS);
 	CHECK_INT(fw89_audio_capture_start(44100, 1000, &cap), -ENOTSUP);
-	CHECK_INT(fw89_audio_capture_start(FW89_CAPTURE_AMR, 0, NULL), -ENOSYS);
 }
 
 /* No mediad and no index: everything is empty or -ENOSYS, nothing crashes. */

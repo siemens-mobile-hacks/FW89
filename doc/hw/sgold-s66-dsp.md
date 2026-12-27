@@ -243,10 +243,10 @@ The stock's voice recorder. Addresses S66 v34 (Ghidra; the program's code equals
 and D: mask ROM 0602 (the bsp's listing `rom/dsp/0602.txt`). "Traced" is the stock S66 v34 in the emulator,
 My MEdia → Audio → Options → Record Audio, with DSP, PMIC, SCU, CGU and GPIO traced.
 
-1. **The DSP records AMR only.** The dispatcher of command 19 (P:1B22, P:5A2A–5A66) tests 0003, 0300, 0400,
-   0040, 0602 and 0501: the PCM recorder (0010) and the frame copy (000C) of mask ROM 0801 aren't there. Bit 8
-   encodes, bit 9 decodes, bits 12–14 are the AMR mode. The encoder takes 160 samples at D:2A48 (P:5C02),
-   8 kHz.
+1. **The mask ROM records no PCM.** The dispatcher of command 19 (P:1B22, P:5A2A–5A66) tests 0003, 0300, 0400,
+   0040, 0602 and 0501: the PCM recorder (0010) and the frame copy (000C) of mask ROM 0801 aren't there. The
+   stock records AMR: bit 8 encodes, bit 9 decodes, bits 12–14 are the AMR mode. The encoder takes 160 samples
+   at D:2A48 (P:5C02), 8 kHz. What else there is stands under "FW89's PCM recorder".
 2. **Order** (traced): the I2S pins 31–34; the script's "on" (`audio_routing_set_active_source`); command 19,
    seven words `0100 7FFF 0 0 0 0 0`, on the output pipe (`voice_memo_start_capture` A12860DC); at the end command
    19 with the one word 0 (`voice_memo_finish_capture` A1285FB0), then the script's "off". There is no wait
@@ -276,7 +276,9 @@ and frame code of the CX75 v25 decompile to the same.
 **FW89** (`platform/dsp/sgold_mic.c`, `hal_sgold_microphone()`) sends the same in the same order.
 `test/emu/sgold_mic.py` compares its commands and writes with the phone's own script. Meant differences:
 
-- AMR mode 7 (12.2 kbit/s), the best of the eight modes the stock's code knows, instead of 0.
+- PCM from FW89's own routine instead of the AMR encoder, at 16 or 8 kHz (next section).
+- Where that gives nothing, the stock's AMR recorder in mode 7 (12.2 kbit/s), the best of the eight modes the
+  stock's code knows, instead of 0.
 - The PMIC's writes are done before command 25 and the start; the stock's are still under way.
 - The reset has commands 28 and 2A as the S66's on every phone; the CX65, CX70 and M65 leave both out, the
   C65, C72, S65, SK65, SL65 and SP65 the 28.
@@ -286,8 +288,81 @@ and frame code of the CX75 v25 decompile to the same.
 - A filter of FW89's own on the C65, C72, C6V, SL65 and SK65, within 1 dB of the stock's.
 - The DSP runs the S66's patch stream on every phone (below).
 
-A recording leaves `microphone on ok=… id=… bias=… 48=… 4a=… 4b=…` (read back) and
-`microphone: N frames, … late, … lost` in the log.
+A recording leaves `microphone on ok=… id=… bias=… 48=… 4a=… 4b=… 59=…` (read back) and
+`microphone: PCM 16000 Hz, N frames, … late, … lost` in the log.
+
+## FW89's PCM recorder
+
+A recording is to be as good as on SGOLD2 (D206), so it needs the converter's samples. Addresses are mask ROM
+0602's; the streams' are in the next section.
+
+**What the ROM and the stocks have:**
+
+1. The uplink frame, 160 samples, is at D:2908 after the sound chain (fact 7's records), then scaled by
+   D:F562 to D:2A48 (P:594A–595C). It is made whenever the active mode D:5D93 or the pending one D:5D94 isn't 0
+   or a call runs (P:5938–5942), whatever the mode's bits.
+2. **Mode 0040** (P:5A89, coder P:8639, state D:3A93–3A97) records IMA ADPCM of D:2908: 45 words to D:D8D7, COM flag
+   12, interrupt line 3. It is the only other recorder. No stock was found to use it, and it loses quality.
+3. Voice recognition gets features, not samples: command 46 (P:AD3F) compares patterns in the DSP. The routing
+   scripts end with an error for its AudioMode, VoiceRec.
+4. The PMIC's converter is on the DSP's line I2S2. The chip has no such line for the ARM or its DMA.
+5. **16 kHz.** The converter's rate is bits 0–3 of PMIC 59 (0: 8, 3: 16 kHz), the line's are words 5 and 7 of
+   command 25 (1010: 8, 1020: 16 kHz). The stock's 16 kHz player uses this pair for the other direction: 59 = 30
+   with 1020. The routing scripts have a selector for a wide-band microphone (SMVoice VB16), but a call with it ends
+   the script with an error (S66: exit codes A5D3 and B5D3), and the recorder's branch doesn't look at it. Every microphone
+   request of the scripts of 15 models has 59 = 00 and 1010: no stock runs the microphone at 16 kHz.
+
+So there is no way to the samples without code of FW89's own in the DSP.
+
+**The routine** (`dsp/recorder/recorder.asm`, 46 words):
+
+- Nearly every function of the ROM first calls what its word in the table D:584D–58EC points at. The
+  dispatcher's is D:5888, called with case 0 once a frame (P:5A2A); the ROM keeps nothing in a register over it.
+- **The streams have a patch on this hook** (S66 P:01F6, C6V 01F2, the 8000 bytes 0203, the 8202 bytes 0207). Its case 0
+  (S66 P:063B) fills the uplink frame D:2A48 and the downlink's D:2AE8 with zeros when a mode starts or ends, so
+  that neither clicks. FW89's routine calls it first, at the address that the hook had, and the hook gets that address
+  back after the recorder's stop. If that fails, the routine that stays only passes the call on.
+- FW89 starts the recorder with mode 0010, a bit the ROM doesn't look at. The routine copies D:2A48 to one of
+  three places in turn in the PCM player's buffer (D:DA2F–DC0E, behind a counter at DA2D and the next place at
+  DA2E), sets COM flag 14 and raises interrupt line 3, as the AMR recorder does.
+  Nothing plays while the phone records, so the buffer is free. Three places give the interrupt 20 ms at 16 kHz.
+- **Its place is P:0F00.** The streams load P:0000–0D94 (8000 bytes), 0000–0DED (8202 bytes) and 0000–0FFF (S66, C6V),
+  the last with nothing but `nop` in 0D5F–0FDF and 0D3D–0FDF; all have the hooks' branches at 0FE0–0FFF. The ROM
+  branches below 1000 only through those.
+- For each recording the hook is read (command 21), the routine loaded with command 22 (P:1BB7), read back with 23 and
+  compared, then hooked with command 20. A hook that points outside the streams' code is left alone: no PCM then.
+- At 16 kHz the frames come every 10 ms. The chain's filter is for 8 kHz: FW89 converts its two sections by the bilinear
+  transform, which leaves the sound up to 1 kHz as it was (within 0.4 dB on every phone from 200 Hz) and stretches the upper
+  end from 3.4 to about 5.7 kHz. The gate's times are half as long.
+
+**When it doesn't work** the recording goes on, and the log says why:
+
+| Log | Then |
+|---|---|
+| `microphone: FW89's recorder isn't in the DSP, …` and `s66 PCM recorder …, recording AMR` | the DSP refused the code or the hook was taken: the mask ROM's AMR recorder, decoded |
+| `s66 no PCM frame in … ms, recording AMR` | the same after 400 ms without a frame |
+| `s66 microphone at … Hz` | how fast the samples come. Under 12 kHz the line stayed at 8: the samples are taken as 8 kHz and resampled, so the speed is right |
+
+**The file** says 16 kHz, 16 bit, mono in each of these cases, since the samples are brought to that rate. On the
+phone's own drive its two length fields stay FFFFFFFF ("to the end of the file"): FW89 rewrites nothing there. So a
+recording that a hang, an empty battery or a pulled battery cuts opens and plays up to the last save, every 3 s.
+
+**Is it really 16 kHz?** The system log ([logs.md](../logs.md), release and debug builds) of one recording with
+some "s" sounds tells:
+
+| Line | 16 kHz is real | Still 8 kHz |
+|---|---|---|
+| `microphone on … 59=…` | 03: the PMIC took the rate | another value |
+| `audio: s66 microphone at … Hz` | about 16000 | about 8000: the line didn't follow |
+| `audio: s66 microphone above 4 kHz … dB, steps A:B` | A and B near 50, and more than about -30 dB | 0:100 or 100:0: each sample comes twice. Near 50, but far below -40 dB: the converter filters at 4 kHz |
+| `microphone: PCM 16000 Hz, …` | frames about 10000 µs apart | about 20000 |
+
+**Tested in the emulator**, which runs the DSP's real ROM, streams and this routine: `test/emu/sgold_mic.py` on the
+S66, C65, CX75 and C6V, one phone for each stream, `test/emu/sgold_recorder.py`.
+
+**Not proven on a phone:** that the converter runs at 16 kHz with the microphone (taken from the stock's player, fact 5),
+and the load of a frame every 10 ms on the DSP. FW89 knows mask ROM 0602 only; the CX75's stock has a stream for
+a 0605 too.
 
 ## The streams of the stocks
 

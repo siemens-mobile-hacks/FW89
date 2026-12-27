@@ -1544,9 +1544,10 @@ Details: [stock-differences.md](stock-differences.md).
 **Decision (owner, 2026-12-26: the highest quality the phone supports):** 16 kHz, 16-bit mono everywhere. No
 SGOLD2 phone's converter was found to give more. The stock's own apps record 8 kHz AMR.
 
-- **Voice recorder writes PCM WAV** (32 KB a second), exactly what the converter gave. On SGOLD it writes AMR (D206). *Small files*, IMA
+- **Voice recorder writes PCM WAV** (32 KB a second), exactly what the converter gave. *Small files*, IMA
   ADPCM at the same 16 kHz (8 KB a second), is an option.
 - **Videos have AAC at 16 kHz, 64 kbit/s.** It costs about one picture a second at 320 × 240.
+- **SGOLD does the same** with a recorder of FW89's own in the DSP (D206).
 - **Not proven on a phone:** the emulator can't show the real converter's bandwidth. If 16 kHz gives nothing
   there, 8 kHz is still in the driver.
 
@@ -1956,12 +1957,20 @@ What already lies in Bluetooth's queue is still lost when the link stands still 
 For the same reason the decoder's overload rule may not use up sound that is there: the UI is slow for a
 moment instead. [audiod.md](audiod.md#buffering)
 
-## D206. An SGOLD phone records .amr at 12.2 kbit/s, without a quality choice
+## D206. SGOLD phones record PCM through a routine of FW89's own in the DSP
 
-The DSP's recorder gives 8 kHz AMR frames, the way each of these phones' own stock records. Decoding them only to
-store a WAV would take 10 to 20 times the space of the small disk and add nothing. 12.2 kbit/s is the
-best of the DSP's eight modes and already 95 KB a minute, so *Small files* (D157) has nothing to offer
-there and is hidden. [hw/sgold-s66-dsp.md](hw/sgold-s66-dsp.md)
+**Decision (owner, 2026-12-27):** the Voice recorder on SGOLD matches SGOLD2: WAV, the same quality menu (D157). AMR
+sounds too poor, and a WAV of decoded AMR would gain nothing.
+
+The DSP of these phones has only an AMR recorder, and their stocks use it. So FW89 loads 46 words into the
+DSP for the time of a recording, which copy the converter's samples out.
+
+- **At 16 kHz,** though no SGOLD stock runs its microphone faster than 8. The chip and the converter have the
+  setting; the stock uses it for playback.
+- **The stock's AMR recorder is the way back.** A tester always gets a recording, and the log says which kind.
+- The DSP's IMA ADPCM recorder isn't used: *Small files* is encoded from the same samples as on SGOLD2.
+
+Details: [hw/sgold-s66-dsp.md](hw/sgold-s66-dsp.md), "FW89's PCM recorder".
 
 ## D207. Java programs' icons are kept decoded in one file under cache/
 
