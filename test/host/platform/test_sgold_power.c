@@ -3,6 +3,7 @@
  * and that a SIM which doesn't shut down ends in a switch-off (doc/hw/sgold-s66-power.md). */
 #include <errno.h>
 
+#include <hal/pmic.h>
 #include <hal/sgold.h>
 
 #include "off_steps.h"
@@ -13,6 +14,11 @@ static bool pmic_result;
 bool hal_sgold_power_off(void) {
 	step("pmic");
 	return pmic_result;
+}
+
+int hal_pmic_crash_beep(bool panic) {
+	(void)panic;
+	return 0;
 }
 
 uint32_t hal_reset_status(void) {

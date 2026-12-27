@@ -3,6 +3,7 @@
  * whose transfers can fail: neither may leave the other's supply bit in register 07 wrong. */
 #define FW89_REGS_PMB8875
 #include <assert.h>
+#include <errno.h>
 #include <stdarg.h>
 #include <stdio.h>
 #include <string.h>
@@ -10,6 +11,7 @@
 #include <board.h>
 #include <pmb887x.h>
 #include <hal/os.h>
+#include <hal/pmic.h>
 #include <hal/sgold.h>
 #include <hal/stm.h>
 #include <hal/vibra.h>
@@ -166,6 +168,12 @@ int main(void) {
 	assert(hal_sgold_microphone(true) && reg[0x4d] == 0x40 && reg[7] == 0x0d);
 	refuse[0x4d] = 1;
 	assert(hal_sgold_microphone(false) && !reg[0x4d]);
+
+	/* The stocks' crash click, whoever holds the bus, and after refusals. */
+	refuse[0x46] = 2;
+	assert(hal_pmic_crash_beep(true) == 0 && reg[0x44] == 0x24 && reg[0x46] == 0x5f && reg[0x42] == 0x08);
+	refuse[0x46] = -1;
+	assert(hal_pmic_crash_beep(true) == -EIO);
 	puts("PASS");
 	return 0;
 }

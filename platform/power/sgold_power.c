@@ -3,11 +3,13 @@
 #include <errno.h>
 
 #include <hal/os.h>
+#include <hal/pmic.h>
 #include <hal/rtc.h>
 #include <hal/sgold.h>
 #include <hal/wdt.h>
 #include <platform/console.h>
 #include <platform/display.h>
+#include <platform/pmic.h>
 #include <platform/power.h>
 #include <platform/rtc.h>
 #include <siegsm/sim.h>
@@ -76,3 +78,7 @@ void power_restart(void) {
 	hal_scu_reset();
 }
 #endif
+
+int pmic_crash_beep(void) {
+	return hal_pmic_crash_beep(false);
+}

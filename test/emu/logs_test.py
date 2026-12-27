@@ -81,6 +81,7 @@ KIND = 0x89
 NOTE = 0xFFFE  # the payload that says what was cut (platform/exitlog.h)
 # SGOLD flash images (D117): the release image, no console; the crash log sector of layout A.
 SGOLD = ('s66', 's65')
+CRASH_CLICK = [('44', '24'), ('46', '5F'), ('42', '08')]
 SGOLD_CRASHLOG = 0x17E0000
 OK_STATUS = (0xFE, 0xFC, 0xF8, 0xF0, 0xE0, 0xC0, 0x80, 0x00)
 SHORT_MS = 120
@@ -710,7 +711,7 @@ def sg_boot(a, name, flash, gdb_cmds=None):
     """Starts the SGOLD phone; with gdb_cmds, gdb continues it and runs them at the key's
     breakpoint (sg_key), then detaches. Returns (phone, gdb process) once the UI is up."""
     args = ['start', name, '--device', f'siemens-{a.board}', '--flash', flash, '--serial', '--rw',
-            '--sim', 'none']
+            '--sim', 'none', '--trace-io', 'PMIC']
     run(EMU + args + (['--gdb'] if gdb_cmds else []))
     gdb = None
     if gdb_cmds:
@@ -762,6 +763,16 @@ def sg_crash(a, name, flash, failures):
     print(f'logs: {good.group(0)}', flush=True)
     if re.search(r'Data_Abort|data abort|Data abort', text, re.I) is None:
         failures.append('crash: no data abort in the panic')
+    # The stocks' sound of a fatal exit, the panic's last PMIC writes (doc/hw/pmic.md fact 45).
+    trace = ROOT / 'build/run' / name / 'trace.log'
+    for _ in range(20):
+        last = re.findall(r'\[PMIC\] WRITE\[1\] (\w\w): (\w\w)', trace.read_text(errors='replace'))[-3:]
+        if last == CRASH_CLICK:
+            print('logs: crash click 44=24 46=5F 42=08', flush=True)
+            break
+        time.sleep(.5)
+    else:
+        failures.append(f'crash: the last PMIC writes are {last}, not the click')
     return int(good.group(1)), sg_cycle(a, name, f'crash{good.group(1)}')
 
 
