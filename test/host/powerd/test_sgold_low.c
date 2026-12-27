@@ -6,6 +6,7 @@
 #include <string.h>
 
 #include "core.h"
+#include "panel_rest.h"
 #include "sgold_low.h"
 
 static struct sgold_low low;
@@ -34,6 +35,24 @@ static void run(int mv, bool loaded, bool supplied, unsigned int seconds) {
 		count(policy_battery(&pol, sgold_low_level(&low), low.empty, supplied, now));
 		count(policy_tick(&pol, now));
 	}
+}
+
+/* The panel's reduced mode: after the phone's time in the dark on the idle screen, back at once. */
+static void panel_rest(void) {
+	struct panel_rest r = {0};
+	const uint32_t t = UINT32_MAX - 10000u; /* across the clock's wrap */
+
+	assert(!panel_rest_step(&r, false, 29997, t) && !panel_rest_step(&r, true, 29997, t));
+	assert(!panel_rest_step(&r, true, 29997, t + 29996) && !r.reduced);
+	assert(panel_rest_step(&r, true, 29997, t + 29997) && r.reduced);
+	assert(!panel_rest_step(&r, true, 29997, t + 60000));
+	assert(panel_rest_step(&r, false, 29997, t + 60001) && !r.reduced);
+	/* The time starts again. */
+	assert(!panel_rest_step(&r, true, 29997, t + 60002) && !panel_rest_step(&r, true, 29997, t + 89998));
+	assert(!panel_rest_step(&r, false, 29997, t + 90001));
+	/* The C65, C6V and SL65: at once. */
+	assert(panel_rest_step(&r, true, 0, t) && r.reduced);
+	assert(panel_rest_step(&r, false, 0, t) && !r.reduced);
 }
 
 int main(void) {
@@ -92,5 +111,7 @@ int main(void) {
 	for (int i = 0; i < 6; i++)
 		run(3150, i & 1, false, 12);
 	assert(empties == 1);
+
+	panel_rest();
 	return 0;
 }

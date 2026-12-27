@@ -107,3 +107,6 @@ uint32_t hal_reset_record(void);
 /* SCU_RST_SR: what started the phone. */
 #define HAL_RESET_POWER (1u << 31 | 1u << 27) /* switched on, or the supply came */
 uint32_t hal_reset_status(void);
+/* Whether this start followed this image's hal_scu_reset(), as the stock's restart record tells it
+ * (doc/hw/watchdog.md fact 35). The first call reads and clears the mark in SRAM. */
+bool hal_was_restarted(void);

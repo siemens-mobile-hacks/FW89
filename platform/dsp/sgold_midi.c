@@ -218,6 +218,7 @@ static int close_output(void) {
 	int ret = sgold_audio_clock(SGOLD_PIPE_OUTPUT, false, true);
 	int closed = sgold_output_close();
 
+	dsp_power_release();
 	return ret < 0 ? ret : closed;
 }
 
@@ -236,11 +237,13 @@ static int start_locked(const uint16_t *frame) {
 	hal_sem_destroy(&midi.drained);
 	hal_sem_init(&midi.free, RING);
 	hal_sem_init(&midi.drained, 0);
-	if ((ret = sgold_audio_irq(false)) < 0)
+	if ((ret = dsp_power_hold()) < 0)
 		return ret;
 	midi.running = true;
 	midi.restarts = dsp_restart_count();
-	ret = sgold_output_open(true);
+	ret = sgold_audio_irq(false);
+	if (ret == 0)
+		ret = sgold_output_open(true);
 	if (ret == 0)
 		ret = sgold_audio_irq(true);
 	if (ret == 0)

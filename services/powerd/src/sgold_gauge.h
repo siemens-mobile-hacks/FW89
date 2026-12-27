@@ -3,14 +3,9 @@
 
 #include <stdint.h>
 
-/* Idle estimate only. Measured S66 thresholds, doc/hw/sgold-s66-power.md. */
-static inline uint8_t s66_percent(int mv) {
-	static const uint16_t threshold[] = {
-	        3550, 3562, 3574, 3586, 3598, 3610, 3622, 3634, 3646, 3664,
-	        3676, 3700, 3718, 3736, 3748, 3760, 3772, 3790, 3802, 3826,
-	        3844, 3874, 3898, 3934, 3970, 4006, 4042, 4096};
-	unsigned int i = 0;
-	while (i < sizeof(threshold) / sizeof(threshold[0]) && mv >= threshold[i])
-		i++;
-	return (uint8_t)(i <= 10 ? i : 10 + (i - 10) * 5);
-}
+#define SGOLD_LEVELS 29u
+/* The phone's voltages for 100, 95 ... 10, 9 ... 0 % (fw89_board.level_mv), NULL for the S66's, which
+ * every SGOLD phone but the ME75 has. */
+void sgold_gauge_use(const uint16_t *level_mv);
+/* The stock's level for a voltage at rest, without its history (doc/hw/sgold-s66-power.md). */
+uint8_t sgold_percent(int mv);

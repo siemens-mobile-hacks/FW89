@@ -48,6 +48,9 @@ int audio_route_tone_open(enum audio_output output, unsigned int step, struct au
 		        : output == AUDIO_SPEAKER ? "loudspeaker"
 		                                  : "earpiece",
 		        level);
+		ret = dsp_power_hold();
+		if (ret < 0)
+			return ret;
 		ret = sgold_route_request(RS_ON, playing, false, what);
 		open = true;
 		if (ret < 0)
@@ -70,7 +73,9 @@ int audio_route_tone_close(void) {
 	if (!open)
 		return 0;
 	open = false;
-	return sgold_route_request(RS_OFF, playing, false, "audio: tone off");
+	const int ret = sgold_route_request(RS_OFF, playing, false, "audio: tone off");
+	dsp_power_release();
+	return ret;
 }
 
 int audio_route_srt_table(const uint8_t **data, size_t *size) {

@@ -23,6 +23,7 @@
 #include <hal/sgold.h>
 #include <hal/tpu.h>
 #include <platform/cpu.h>
+#include <platform/dsp.h>
 #include <platform/sgold_sim.h>
 
 #define SET HAL_TPU_SET
@@ -711,10 +712,13 @@ static void log_levels(void) {
 int sgold_cell_scan(void) {
 	if (!fw89_board_is(FW89_PHONE_CX70))
 		return -ENODEV;
+	int ret = dsp_power_hold();
+	if (ret < 0)
+		return ret;
 	memset(&l1, 0, sizeof(l1));
 	cpu_request(CPU_CLIENT_L1, CPU_LEVEL_104M);
 	log_straps();
-	int ret = gsm_setup();
+	ret = gsm_setup();
 	if (ret == 0)
 		ret = radio_on();
 	if (ret < 0) {
@@ -762,6 +766,7 @@ int sgold_cell_scan(void) {
 stop:
 	radio_off();
 out:
+	dsp_power_release();
 	cpu_request(CPU_CLIENT_L1, CPU_LEVEL_6M5);
 	printf("cell: end\n");
 	fflush(stdout);

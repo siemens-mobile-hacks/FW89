@@ -188,6 +188,11 @@ int main(void) {
 	assert(hal_sgold_light_keypad(true) && reg[0x13] == 0x20);
 	light(false);
 	assert(hal_sgold_light_keypad(false) && hal_sgold_light_keypad(true) && !reg[0x13]);
+	/* The keypad's own share by the battery's voltage, kept through a closed slider. */
+	assert(hal_sgold_light_levels(0x40, 0x18) && reg[0x12] == 0x40 && reg[0x13] == 0x18);
+	assert(hal_sgold_light_keypad(false) && !reg[0x13] && hal_sgold_light_keypad(true) && reg[0x13] == 0x18);
+	assert(!hal_sgold_light_levels(0x40, HAL_SGOLD_LIGHT_PWM_MAX + 1) && hal_sgold_light_levels(0, 0));
+	assert(!reg[0x12] && !reg[0x13]);
 #endif
 
 	/* The stocks' crash click, whoever holds the bus, and after refusals. */

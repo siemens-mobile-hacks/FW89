@@ -364,6 +364,34 @@ S66, C65, CX75 and C6V, one phone for each stream, `test/emu/sgold_recorder.py`.
 and the load of a frame every 10 ms on the DSP. FW89 knows mask ROM 0602 only; the CX75's stock has a stream for
 a 0605 too.
 
+## The DSP's clock
+
+S66 v34, from the code and from a trace of the stock's start and idle screen in the emulator (109 stops in 56 s).
+The same code is in all 16 stocks (`tools/re/locate.py`).
+
+| # | Fact | Where |
+|---|---|---|
+| 1 | Each command function ends in `dsp_log_command_and_idle` A10C0F22: with no bit of the users' word (mask FEFE), no hold and the DSP not stopped yet, it stops the DSP at once. There is no waiting time | A10C0F22 |
+| 2 | **The stop** (`dsp_request_stop_and_wait` A127231A): the last command's flag clear, 000E (IDLE) in shared word 5, COM_SET 1, SCU_DSP_INT 1 then 0, then CGU_STAT (F45000B0) bit 9 awaited clear, for at most 600 ticks, else the phone restarts through its fatal error. 0.2 ms in the emulator. The answer to IDLE isn't read | A127231A |
+| 3 | Then `clock_client_set(client, 0)`: CGU_CON2 bits 28–29 from 2 to 1, in a second write bits 0–2 from 2 to 7 (2000E172, 1000E172, 1000E177), and CGU_OSC written with the value it has | A082D9C0, A082DBB8 |
+| 4 | **The wake** (`dsp_clock_wake` A1272378, `clock_client_set(client, 6)`), before the flag of the next command: bits 28–29 to 2, then bits 0–2 to 2, the same CGU_OSC write. The command's flag is set 2 µs later, without a wait; its words may already lie in the shared memory | A10C0DB6, A1272378 |
+| 5 | The PLL stays on. The display, the flash and the CPU divider's switches run the same in both states | trace |
+
+FW89 does the same (`platform/dsp/sgold_dsp.c`): sound, MIDI, the microphone and the network scan hold the DSP
+from their first command to their last, and the last release stops it.
+
+**Deliberate differences:**
+
+- **A DSP that doesn't take IDLE** counts as hung and is reset at its next use, instead of a restart of the phone.
+- **The limit is 1 ms.** A DSP that took IDLE but still runs then has its clock cut, with a warning.
+- **CGU_OSC isn't written:** the value doesn't change.
+- **Charge-only mode** leaves the clock of the DSP, which isn't started there, as the start set it. What the stock
+  does there wasn't traced; the charger feeds the phone.
+
+Not proven on a phone: that a real DSP stops and wakes like this. The log says once `dsp: clock off after N us, IDLE 0`,
+and warns with `cut while it ran` or `dsp: hung (IDLE)`; sound that fails after a pause would show in
+`dsp: restarted after hang`.
+
 ## Restarting the DSP
 
 A DSP that stops answering is reset and gets its stream again (`platform/dsp/sgold_dsp.c`); when it counts as

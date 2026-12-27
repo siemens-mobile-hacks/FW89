@@ -6,10 +6,11 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#define SGOLD_PIPE_CONTROL 1
 #define SGOLD_PIPE_CONFIG 2
 #define SGOLD_PIPE_OUTPUT 4
 
-/* One mailbox command; 0 when the DSP answers with the negated command, -EIO also while it is hung: the next
+/* One mailbox command to a held DSP (dsp_power_hold()); 0 when the DSP answers with the negated command, -EIO also while it is hung: the next
  * dsp_init() restarts it. */
 int sgold_transfer(unsigned int pipe, const uint16_t *words, size_t nwords);
 /* The same to a DSP that counts as hung, while it is being restarted. */

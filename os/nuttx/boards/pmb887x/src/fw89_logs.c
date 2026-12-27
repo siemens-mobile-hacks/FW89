@@ -65,13 +65,13 @@
 #include <hal/rtc.h>
 #include <platform/exitlog.h>
 #include <platform/pmic.h>
+#include <platform/power.h>
 #endif
 
 #include "fw89_crash.h"
 #include "fw89_data.h"
 #include "fw89_logs.h"
 #if LOGS_SGOLD
-#include <platform/power.h>
 #include "fw89_sgold_storage.h"
 #endif
 
@@ -724,12 +724,9 @@ static void exit_boot(bool data) {
 		syslog(LOG_WARNING, "logs: the phone went off %s (mark %08lx)\n",
 		        exitlog_mark_text(mark, words, sizeof(words)), (unsigned long)mark);
 	fw89_crash_info(info);
-	bool went_off = true;
-#if LOGS_SGOLD
 	/* The PMIC runs on through a restart and keeps the reason of the turn-off before it. */
 	uint32_t reset;
-	went_off = !power_was_reset(&reset);
-#endif
+	const bool went_off = !power_was_reset(&reset);
 	/* A crash that was just copied has said more. */
 	const bool fault = turnoff_read && went_off && !copied && exitlog_turnoff_fault(&turnoff);
 	ret = exitlog_boot_finish(&x.f, &s, info, fault ? &turnoff : NULL, data && o.saved >= 0 ? &store : NULL,
@@ -745,7 +742,7 @@ static void exit_boot(bool data) {
 	        "logs: EXIT %u crash%s copied, turn-off %s %s (%d), firmware info %s (%d), %s, "
 	        "%lu bytes free\n",
 	        (unsigned)copied, copied == 1 ? "" : "es", turnoff_read ? turnoff.text : "unknown",
-	        !fault ? "not recorded" : b.turnoff ? "failed" : "recorded", b.turnoff,
+	        !went_off ? "not recorded after a restart" : !fault ? "not recorded" : b.turnoff ? "failed" : "recorded", b.turnoff,
 	        b.info == 0 ? "written" : b.info == 1 ? "unchanged" : "failed", b.info,
 	        b.rewrite < 0 ? "compaction failed" : ways[b.rewrite], (unsigned long)b.free);
 }

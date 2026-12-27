@@ -60,6 +60,14 @@ bool sgold_ima_running(void) {
 bool dsp_midi_running(void) {
 	return midi;
 }
+static int holds;
+int dsp_power_hold(void) {
+	holds++;
+	return 0;
+}
+void dsp_power_release(void) {
+	holds--;
+}
 int sgold_audio_scale(void) {
 	event("scale ");
 	return 0;
@@ -121,8 +129,10 @@ static void test_tones(void) {
 		CHECK_INT(seen(audio_route_tone_open(AUDIO_EARPIECE, steps[i].step, &tone), want), 0);
 		CHECK(tone.param[0] == 6491 && tone.param[1] == 16384 && tone.rate == 8000 && !tone.in_call);
 		CHECK_INT(tone.volume, 25 * steps[i].level);
+		CHECK_INT(holds, 1);
 		CHECK_INT(seen(audio_route_tone(block), "2:43.195b/11 "), 0);
 		CHECK_INT(seen(audio_route_tone_close(), RESET), 0);
+		CHECK_INT(holds, 0);
 	}
 	/* In a call it is the call's graph and nothing is opened or closed. */
 	CHECK_INT(audio_route_call(&(struct audio_call){.level = 3}), 0);
@@ -180,5 +190,6 @@ int main(void) {
 	struct audio_tone tone;
 	CHECK_INT(seen(audio_route_tone_open(AUDIO_HEADSET, 9, &tone), ""), -EIO);
 	CHECK_INT(seen(audio_route_tone_close(), ""), 0);
+	CHECK_INT(holds, 0);
 	return check_result("test_sgold_headset");
 }

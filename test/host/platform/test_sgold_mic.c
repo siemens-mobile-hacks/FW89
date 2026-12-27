@@ -29,7 +29,7 @@ static struct fw89_board phone;
 static uint16_t sent[32][16];
 static unsigned int commands, resets, sem;
 static int fail_at; /* the command that the DSP doesn't answer; -1: none */
-static int dsp_state; /* dsp_init()'s answer */
+static int dsp_state; /* dsp_power_hold()'s answer */
 static bool pmic_ok, mic_on, mic_wide, playing, irq_on;
 static uint16_t ram[2048], code[64], hook; /* the DSP's */
 static bool bad_ram;
@@ -81,7 +81,12 @@ int eelite_find(const uint8_t *region, uint32_t size, uint32_t id, struct eelite
 bool sgold_ima_running(void) { return playing; }
 bool dsp_midi_running(void) { return false; }
 uint32_t dsp_restart_count(void) { return 0; }
-int dsp_init(void) { return dsp_state; }
+static int dsp_holds;
+int dsp_power_hold(void) {
+	dsp_holds += dsp_state == 0;
+	return dsp_state;
+}
+void dsp_power_release(void) { assert(--dsp_holds >= 0); }
 static bool headset_on, headset_wide;
 int sgold_headset_record(bool on, bool wide) {
 	headset_on = on;
@@ -456,6 +461,7 @@ int main(void) {
 	test_pcm_start();
 	test_pcm_frames();
 	test_wide_filter();
+	assert(dsp_holds == 0);
 	puts("PASS");
 	return 0;
 }

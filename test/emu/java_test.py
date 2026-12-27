@@ -270,11 +270,11 @@ def main():
                 print('SKIP java: Files and the card steps, the phone has no card slot (D69)',
                       flush=True)
             else:
-                # Files (the idle screen's right soft key): the card, Games, hello-cldc.jar (after
+                # Files (the idle screen's right soft key): the card (the last drive), Games, hello-cldc.jar (after
                 # the long name's two files and its .jad); Back returns to Files.
                 roles = tomllib.loads((ROOT / f'boards/{board}.toml').read_text())['keys']
                 keys = qemu_keys(board, roles)
-                for k in ('soft_right', 'down', 'center', 'center', 'down', 'down', 'down', 'center'):
+                for k in ('soft_right', 'up', 'center', 'center', 'down', 'down', 'down', 'center'):
                     run([PY, 'tools/emu/emu.py', 'key', name, keys[k]])
                     emu.phone_sleep(name, 1)
                 got = serial('--expect', r'javad: /card/Games/hello-cldc.jar HelloCLDC exited 0 in ',

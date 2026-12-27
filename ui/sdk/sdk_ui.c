@@ -903,6 +903,14 @@ void ui_power_slider(bool closed) {
 	powerd_send(POWERD_REQ_SLIDER, 0, closed);
 }
 
+void ui_power_main_screen(bool front) {
+	static bool told;
+	if (front == told || !sdk_port_bus())
+		return;
+	told = front;
+	powerd_send(POWERD_REQ_MAIN, 0, front);
+}
+
 bool ui_power_lit(void) {
 	struct powerd_req req = {0};
 	set_dark(false);

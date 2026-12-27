@@ -2407,13 +2407,16 @@ static void run_action(enum ui_act act, const struct fw89_target *t) {
 			music_key();
 			break;
 		case UI_ACT_PLAY_PAUSE:
-			play_pause();
+			if (!UI_SHELL_ONLY)
+				play_pause();
 			break;
 		case UI_ACT_NEXT:
-			fw89_media_next();
+			if (!UI_SHELL_ONLY)
+				fw89_media_next();
 			break;
 		case UI_ACT_PREV:
-			fw89_media_prev();
+			if (!UI_SHELL_ONLY)
+				fw89_media_prev();
 			break;
 		case UI_ACT_VOLUME_UP:
 			volume(1);
@@ -2981,6 +2984,8 @@ uint32_t ui_appmgr_tick(void) {
 		next = UI_TICK_ACTIVE;
 	}
 	autolock_tick();
+	ui_power_main_screen(home_s && ui_front() == home_s && home_s->ov == UI_OV_NONE &&
+	                     ui_sysmodal_get() == UI_SYS_NONE);
 	next = ui_tick_min(next, ui_layer_tick());
 	next = ui_tick_min(next, ui_stats_tick());
 	return next;

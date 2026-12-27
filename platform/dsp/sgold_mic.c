@@ -258,10 +258,11 @@ static void unhook(void) {
 
 /* Before anything is touched: closing the route would cut what plays. */
 int mic_port_hold(void) {
-	return sgold_ima_running() || dsp_midi_running() ? -EBUSY : dsp_init();
+	return sgold_ima_running() || dsp_midi_running() ? -EBUSY : dsp_power_hold();
 }
 
 void mic_port_release(void) {
+	dsp_power_release();
 }
 
 int mic_port_route(unsigned int rate, enum audio_output input) {

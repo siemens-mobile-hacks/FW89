@@ -39,12 +39,18 @@ def eelite(data, at, block=67, payload=20, version=0):
     data[at + 0x100 + payload] = version
 
 
-def flash(model=b'S66', words=None, block=67, payload=20):
+LEVELS = [4200 - 25 * i for i in range(29)]
+
+
+def flash(model=b'S66', words=None, block=67, payload=20, levels=LEVELS):
     data = bytearray(b'\xff' * 0x60000)
     data[0x870:0x874] = b'BC65'
     data[0x210:0x218] = model.ljust(8, b'\0')
     for i, part in enumerate(words if words is not None else (loader(), PMIC)):
         struct.pack_into(f'<{len(part)}I', data, 0x10000 + 0x1000 * i, *part)
+    if levels:
+        pairs = [v for pair in zip(levels, stock_battery.PERCENTS) for v in pair]
+        struct.pack_into(f'<{len(pairs)}H', data, 0x20002, *pairs)
     eelite(data, 0x40000, block, payload)
     return bytes(data)
 
@@ -61,10 +67,12 @@ class StockBatteryTest(unittest.TestCase):
         self.assertEqual(r['calibration'], [{'address': 'A0010004', 'block': 67, 'size': 20}])
         self.assertEqual(r['pmic'], [{'address': 'A0011000', 'i2c': 0x31}])
         self.assertEqual(r['eelite'], {'67': {'eelite': 'A0040000', 'version': 0, 'size': 20}})
-        with patch.object(stock_battery, 'board_battery', return_value={
-                'block': 67, 'size': 20, 'eelite': 0xA0040000, 'pmic_i2c': 0x31}):
+        self.assertEqual(r['levels'], [{'at': 'A0020002', 'mv': LEVELS}])
+        with patch.object(stock_battery, 'board_battery', return_value=({
+                'block': 67, 'size': 20, 'eelite': 0xA0040000, 'pmic_i2c': 0x31}, tuple(LEVELS))):
             self.assertEqual(stock_battery.check(r), [])
-        self.assertIn('EELITE block 67 at A0040000', stock_battery.check(r)[0])
+        self.assertIn('level tables [{', stock_battery.check(r)[0])
+        self.assertIn('EELITE block 67 at A0040000', stock_battery.check(r)[1])
 
     def test_needs_both_scalings(self):
         one = loader()[:-3]
@@ -72,7 +80,7 @@ class StockBatteryTest(unittest.TestCase):
 
     def test_check(self):
         r = self.scan(flash(words=(loader(0x44, 0x18), [*PMIC[:2], 0xE3A00032, BL]), payload=24,
-                            block=68))
+                            block=68, levels=stock_battery.board_battery('s66')[1]))
         self.assertEqual(stock_battery.check(r), [
             's66: calibration block/size [(68, 24)], R65_BATTERY (67, 20)',
             's66: PMIC address [50], R65_BATTERY 0x31',
