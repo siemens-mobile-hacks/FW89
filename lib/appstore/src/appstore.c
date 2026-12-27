@@ -583,6 +583,8 @@ int appstore_mount(struct appstore *s, const struct appstore_flash *f,
 
 /* --- Space ------------------------------------------------------------------------------------ */
 
+#define NO_END 0xFFFFFFFFu
+
 struct space {
 	unsigned pages;
 	uint8_t *status; /* per page of all spans in order */
@@ -691,14 +693,25 @@ static bool block_erasable(const struct appstore *s, const struct space *sp, uin
 	return true;
 }
 
-/* The cheapest run of NEED bytes (fewest blocks to erase): its address, or 0. */
-static uint32_t find_run(struct appstore *s, const struct space *sp, uint32_t need,
+/* Where a record must end for its hot code, run at HOT_VA, and the rest of it to branch to each other:
+ * BL reaches 32 MiB, and the hot window lies that far below the end of a 16 MiB apps area. A record
+ * in memory runs its hot code where it is. */
+static uint32_t reach_end(const struct appstore *s, uint32_t hot_va, uint32_t hot_size) {
+	return hot_size && !in_memory(s) ? hot_va + 0x2000000u : NO_END;
+}
+
+static uint32_t record_end(const struct appstore *s, const struct appstore_module *m) {
+	return reach_end(s, m->hot_va, m->hot_size);
+}
+
+/* The cheapest run of NEED bytes before TO (fewest blocks to erase): its address, or 0. */
+static uint32_t find_run(struct appstore *s, const struct space *sp, uint32_t need, uint32_t to,
         unsigned *erases) {
 	uint32_t best = 0;
 	unsigned best_cost = ~0u;
 	for (unsigned k = 0; k < s->f.nspans; k++) {
 		const struct appstore_span *span = &s->f.span[k];
-		uint32_t end = span->start + span->size;
+		uint32_t end = span->start + span->size < to ? span->start + span->size : to;
 		if (span->readonly)
 			continue;
 		for (uint32_t a = span->start; a + need <= end && best_cost; a += APPSTORE_PAGE) {
@@ -1059,7 +1072,8 @@ static bool window_empties(const struct appstore *s, const struct space *sp, uin
 			continue;
 		unsigned need = m->size / APPSTORE_PAGE, run = 0;
 		fits = false;
-		for (p = 0; p < sp->pages && !fits; p++) {
+		uint32_t last = record_end(s, m) - APPSTORE_PAGE;
+		for (p = 0; p < sp->pages && !fits && sp->page_addr[p] <= last; p++) {
 			if (run && sp->page_addr[p] != sp->page_addr[p - 1] + APPSTORE_PAGE)
 				run = 0;
 			run = room[p] ? run + 1 : 0;
@@ -1073,17 +1087,18 @@ static bool window_empties(const struct appstore *s, const struct space *sp, uin
 	return fits;
 }
 
-/* The window of whole blocks for SIZE bytes with the least live data, all of it records smaller than
- * SMALLER that can move away (none in use, nor EXCEPT): its address and *END, or 0. */
-static uint32_t movable_window(struct appstore *s, const struct space *sp, uint32_t size, int except,
-        uint32_t smaller, uint32_t *end) {
+/* The window of whole blocks before TO for SIZE bytes with the least live data, all of it records
+ * smaller than SMALLER that can move away (none in use, nor EXCEPT): its address and *END, or 0. */
+static uint32_t movable_window(struct appstore *s, const struct space *sp, uint32_t size, uint32_t to,
+        int except, uint32_t smaller, uint32_t *end) {
 	uint32_t best = 0, best_live = ~0u;
 	for (unsigned k = 0; k < s->f.nspans; k++) {
 		const struct appstore_span *span = &s->f.span[k];
 		uint32_t wsize = up(size, span->block);
 		if (span->readonly)
 			continue;
-		for (uint32_t w = span->start; w + wsize <= span->start + span->size; w += span->block) {
+		uint32_t last = span->start + span->size < to ? span->start + span->size : to;
+		for (uint32_t w = span->start; w + wsize <= last; w += span->block) {
 			uint32_t live = 0;
 			bool movable = !s->limit || w + wsize <= s->limit;
 			for (unsigned i = 0; i < s->n && movable; i++) {
@@ -1106,7 +1121,7 @@ static uint32_t movable_window(struct appstore *s, const struct space *sp, uint3
 	return best;
 }
 
-static uint32_t allocate(struct appstore *s, uint32_t size, int except) {
+static uint32_t allocate(struct appstore *s, uint32_t size, uint32_t to, int except) {
 	struct space sp;
 	if (in_memory(s)) {
 		ungrab(s);
@@ -1121,7 +1136,7 @@ static uint32_t allocate(struct appstore *s, uint32_t size, int except) {
 	if (space_init(s, &sp, 0, 0))
 		return 0;
 	unsigned erases;
-	uint32_t a = find_run(s, &sp, size, &erases);
+	uint32_t a = find_run(s, &sp, size, to, &erases);
 	if (a)
 		expect(s, erases, size);
 	if (a && prepare_run(s, &sp, a, size))
@@ -1133,7 +1148,7 @@ static uint32_t allocate(struct appstore *s, uint32_t size, int except) {
 	for (int attempt = 0; attempt < 4; attempt++) {
 		if (space_init(s, &sp, 0, 0))
 			return 0;
-		uint32_t best_end = 0, best = movable_window(s, &sp, size, except, ~0u, &best_end);
+		uint32_t best_end = 0, best = movable_window(s, &sp, size, to, except, ~0u, &best_end);
 		space_free(&sp);
 		if (!best)
 			break;
@@ -1147,7 +1162,7 @@ static uint32_t allocate(struct appstore *s, uint32_t size, int except) {
 			break;
 		if (space_init(s, &sp, 0, 0))
 			return 0;
-		a = find_run(s, &sp, size, &erases);
+		a = find_run(s, &sp, size, to, &erases);
 		if (a)
 			expect(s, erases, size);
 		if (a && prepare_run(s, &sp, a, size))
@@ -1158,8 +1173,8 @@ static uint32_t allocate(struct appstore *s, uint32_t size, int except) {
 	}
 	uint32_t free_bytes, total;
 	appstore_space(s, &free_bytes, &total);
-	fail(s, -ENOSPC, "needs %lu KiB, %lu KiB free", (unsigned long)(size / 1024),
-	        (unsigned long)(free_bytes / 1024));
+	fail(s, -ENOSPC, "needs %lu KiB%s, %lu KiB free", (unsigned long)(size / 1024),
+	        to == NO_END ? "" : " in the first part of the area", (unsigned long)(free_bytes / 1024));
 	return 0;
 }
 
@@ -1307,13 +1322,14 @@ static void build_buffer_free(struct appstore *s, uint8_t *buf) {
 		free(buf);
 }
 
-/* Room outside [from, to) without compaction: for moving a record out of the way. */
-static uint32_t allocate_outside(struct appstore *s, uint32_t size, uint32_t from, uint32_t to) {
+/* Room before END and outside [from, to) without compaction: for moving a record out of the way. */
+static uint32_t allocate_outside(struct appstore *s, uint32_t size, uint32_t end, uint32_t from,
+        uint32_t to) {
 	struct space sp;
 	if (space_init(s, &sp, from, to))
 		return 0;
 	unsigned erases = 0;
-	uint32_t a = find_run(s, &sp, size, &erases);
+	uint32_t a = find_run(s, &sp, size, end, &erases);
 	if (a)
 		expect(s, erases, size);
 	if (a && prepare_run(s, &sp, a, size))
@@ -1390,8 +1406,8 @@ static int rewrite(struct appstore *s, unsigned i, uint32_t avoid_from, uint32_t
 	struct hdr h = *oh;
 	if (relocs_check(block, blen, start, end, h.nimports, h.nrel, &h.ncross))
 		return fail(s, -EIO, "%s: damaged relocations", m->name);
-	uint32_t addr = avoid_to ? allocate_outside(s, h.size, avoid_from, avoid_to)
-	                         : allocate(s, h.size, (int)i);
+	uint32_t addr = avoid_to ? allocate_outside(s, h.size, record_end(s, m), avoid_from, avoid_to)
+	                         : allocate(s, h.size, record_end(s, m), (int)i);
 	if (!addr)
 		return in_memory(s) ? -ENOMEM : -ENOSPC;
 	if (in_memory(s))
@@ -1644,14 +1660,14 @@ static bool replaceable(const struct appstore *s, unsigned i, const struct build
 
 /* Before allocate(): the packages being replaced go when SIZE bytes have no run of pages and would
  * have the room without them. */
-static int make_way(struct appstore *s, uint32_t size, const struct build *b) {
+static int make_way(struct appstore *s, uint32_t size, uint32_t to, const struct build *b) {
 	if (!s->nreplacing || in_memory(s))
 		return 0;
 	struct space sp;
 	int ret = space_init(s, &sp, 0, 0);
 	if (ret)
 		return ret;
-	bool fits = find_run(s, &sp, size, NULL) != 0;
+	bool fits = find_run(s, &sp, size, to, NULL) != 0;
 	space_free(&sp);
 	uint32_t room, total;
 	appstore_space(s, &room, &total);
@@ -1863,6 +1879,7 @@ static int install(struct appstore *s, const void *elf, size_t len, const char *
 		ret = say(why, why_len, -ENOSPC, "there is no apps area");
 		goto out;
 	}
+	uint32_t end = reach_end(s, hot_va, m->size[ELFLOAD_HOT]);
 	uint32_t scratch = m->size[ELFLOAD_CODE] ? m->size[ELFLOAD_CODE] : 1;
 	/* In memory the record takes this buffer's place once it is freed: with the room it needs
 	 * for the rest, or it finds the heap cut up right behind the code. */
@@ -1885,7 +1902,8 @@ static int install(struct appstore *s, const void *elf, size_t len, const char *
 	link.base[ELFLOAD_DATA] = data_va;
 	/* An installed copy with room for the same variables may be the same module: this link is then
 	 * for its place, to compare. */
-	bool compare = old && !in_memory(s) && data_size == old->data_size &&
+	bool compare = old && !in_memory(s) && old->addr + old->size <= record_end(s, old) &&
+	               data_size == old->data_size &&
 	               m->size[ELFLOAD_HOT] == old->hot_size &&
 	               (old->state == APPSTORE_READY || old->state == APPSTORE_WAITING);
 	if (compare) {
@@ -1953,10 +1971,10 @@ static int install(struct appstore *s, const void *elf, size_t len, const char *
 		data_va = sh.data_va;
 	} else if (!ret) {
 		step(s, APPSTORE_STEP_ROOM);
-		if ((ret = make_way(s, l.size, &b)) != 0)
+		if ((ret = make_way(s, l.size, end, &b)) != 0)
 			ret = say(why, why_len, ret, "%s: %s", name, s->error);
 		else
-			addr = allocate(s, l.size, -1);
+			addr = allocate(s, l.size, end, -1);
 	}
 	if (!ret && !addr)
 		ret = say(why, why_len, in_memory(s) ? -ENOMEM : -ENOSPC, "%s doesn't fit: %s", name,
@@ -2089,10 +2107,10 @@ static int install_resources(struct appstore *s, const char *bundle, unsigned co
 		in_place = update_in_place(s, (unsigned)old, l.size, part, count + 1);
 		free(part);
 	}
-	int way = in_place ? 0 : make_way(s, l.size, NULL);
+	int way = in_place ? 0 : make_way(s, l.size, NO_END, NULL);
 	if (way)
 		return say(why, why_len, way, "%s", s->error);
-	uint32_t addr = in_place ? s->rec[old].addr : allocate(s, l.size, -1);
+	uint32_t addr = in_place ? s->rec[old].addr : allocate(s, l.size, NO_END, -1);
 	if (!addr)
 		return say(why, why_len, in_memory(s) ? -ENOMEM : -ENOSPC, "%s's files don't fit: %s", bundle,
 		        s->error);
@@ -2172,7 +2190,7 @@ static int remove_record(struct appstore *s, unsigned i) {
 	snprintf(name, sizeof(name), "%s", s->rec[i].name);
 	uint32_t len = (uint32_t)strlen(name) + 3;
 	uint8_t kind = is_resources(&s->rec[i]) ? APPSTORE_RESOURCES : s->rec[i].kind;
-	uint32_t addr = allocate(s, APPSTORE_PAGE, -1);
+	uint32_t addr = allocate(s, APPSTORE_PAGE, NO_END, -1);
 	if (!addr)
 		return s->error[0] ? -ENOSPC : fail(s, -ENOSPC, "no writable page for %s's tombstone", name);
 	uint8_t *buf = malloc(APPSTORE_PAGE);
@@ -2493,7 +2511,7 @@ bool appstore_fits_below(const struct appstore *s, uint32_t limit) {
 
 /* A tombstone copied below the limit: the old one is retired once the new one is committed. */
 static int move_tomb(struct appstore *s, unsigned i, uint32_t limit) {
-	uint32_t size = s->rec[i].size, addr = allocate_outside(s, size, limit, ~0u);
+	uint32_t size = s->rec[i].size, addr = allocate_outside(s, size, NO_END, limit, ~0u);
 	uint8_t *buf = addr ? malloc(size) : NULL;
 	if (!buf)
 		return addr ? fail(s, -ENOMEM, "out of memory") : -ENOSPC;
@@ -2524,7 +2542,7 @@ static int move_below(struct appstore *s, unsigned i, uint32_t limit) {
 			return -ENOMEM;
 		uint32_t size = s->rec[i].size, end = 0;
 		s->limit = limit;
-		uint32_t from = movable_window(s, &sp, size, (int)i, size, &end);
+		uint32_t from = movable_window(s, &sp, size, record_end(s, &s->rec[i]), (int)i, size, &end);
 		s->limit = 0;
 		space_free(&sp);
 		if (!from)
