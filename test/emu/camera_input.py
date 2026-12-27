@@ -9,6 +9,7 @@ same on every host.
   shapes  800x600 PNG (4:3, so the emulator crops 25 columns each side): a red disc, a green
           triangle, a blue square and a yellow ring on a gradient, a white frame with black
           corner blocks, a fine checkerboard
+  spot    640x512 PNG (5:4): white, with a black middle a little wider than the 4x zoom's field
   clip    160x128 (5:4), 15 frames/s, 45 frames (3 s, looped by the emulator): a white box
           crossing a gradient 6 pels a frame, the frame number in binary in the top row, a
           background hue that turns with the frame, still colour bars (20 pels each) along the
@@ -19,7 +20,7 @@ The emulator scales a picture to fill the 1280x1024 sensor by nearest neighbour 
 other aspect around the centre (qemu backends/videodev.c videodev_scale_frame); sensor() does the
 same here, so the tests know which input pixel each sensor pixel is.
 
-  test/emu/camera_input.py OUTDIR    writes bars.png, shapes.png and clip.avi there
+  test/emu/camera_input.py OUTDIR    writes bars.png, shapes.png, spot.png and clip.avi there
 """
 import shutil
 import subprocess
@@ -44,6 +45,12 @@ def bars():
         img[:RAMP_TOP, i * BARS_W // 8:(i + 1) * BARS_W // 8] = c
     for i in range(16):
         img[RAMP_TOP:, i * BARS_W // 16:(i + 1) * BARS_W // 16] = i * 17
+    return img
+
+
+def spot():
+    img = np.full((BARS_H, BARS_W, 3), 255, np.uint8)
+    img[176:336, 220:420] = 0
     return img
 
 
@@ -98,11 +105,11 @@ def write_clip(path):
 
 
 def write(outdir):
-    """bars.png, shapes.png and (with ffmpeg) clip.avi in outdir; their paths by name."""
+    """bars.png, shapes.png, spot.png and (with ffmpeg) clip.avi in outdir; their paths by name."""
     outdir = Path(outdir)
     outdir.mkdir(parents=True, exist_ok=True)
     out = {}
-    for name, fn in (('bars', bars), ('shapes', shapes)):
+    for name, fn in (('bars', bars), ('shapes', shapes), ('spot', spot)):
         out[name] = outdir / f'{name}.png'
         Image.fromarray(fn()).save(out[name], optimize=False)
     if shutil.which('ffmpeg'):
@@ -112,10 +119,11 @@ def write(outdir):
 
 
 def resolve(spec, outdir):
-    """A --camera value with a generated input named: image:bars, image:shapes, video:clip
-    become that file in outdir; anything else is returned unchanged."""
+    """A --camera value with a generated input named: image:bars, image:shapes, image:spot,
+    video:clip become that file in outdir; anything else is returned unchanged."""
     kind, _, name = spec.partition(':')
-    if (kind, name) in (('image', 'bars'), ('image', 'shapes'), ('video', 'clip')):
+    if (kind, name) in (('image', 'bars'), ('image', 'shapes'), ('image', 'spot'),
+                        ('video', 'clip')):
         return f'{kind}:{write(outdir)[name]}'
     return spec
 

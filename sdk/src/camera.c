@@ -8,6 +8,7 @@
 #include <fw89/settings.h>
 #include <fw89/system/camera.h>
 #include <platform/camera.h>
+#include <platform/fastmem.h>
 #ifdef FW89_HAS_CAMERA
 #include <stdio.h>
 #include <string.h>
@@ -17,8 +18,11 @@
 #include <fw89/audio.h>
 #endif
 
-_Static_assert(
-        FW89_CAMERA_WIDTH == CAMERA_WIDTH && FW89_CAMERA_HEIGHT == CAMERA_HEIGHT, "geometry");
+_Static_assert(FW89_CAMERA_VIEW_MAX == CAMERA_WIDTH, "geometry");
+_Static_assert((int)FW89_CAMERA_FLASH_OFF == (int)CAMERA_FLASH_OFF &&
+                       (int)FW89_CAMERA_FLASH_ON == (int)CAMERA_FLASH_ON &&
+                       (int)FW89_CAMERA_FLASH_AUTO == (int)CAMERA_FLASH_AUTO,
+        "flash modes");
 
 #ifdef FW89_HAS_CAMERA
 static int write_fd(void *ctx, const void *data, size_t n) {
@@ -105,15 +109,6 @@ int fw89_camera_open(void) {
 #endif
 }
 
-int fw89_camera_frame(uint8_t *bgr) {
-#ifdef FW89_HAS_CAMERA
-	return camera_frame(bgr);
-#else
-	(void)bgr;
-	return -ENODEV;
-#endif
-}
-
 int fw89_camera_close(void) {
 #ifdef FW89_HAS_CAMERA
 	return camera_close();
@@ -137,16 +132,71 @@ int fw89_camera_size(unsigned index, unsigned *width, unsigned *height) {
 #endif
 }
 
-int fw89_camera_still(unsigned index, enum fw89_camera_format format, unsigned quality, int fd) {
+int fw89_camera_aim(bool video, unsigned size, unsigned zoom) {
 #ifdef FW89_HAS_CAMERA
-	if (format > FW89_CAMERA_BMP || quality < 1 || quality > 100)
+	unsigned w, h;
+	if (!video)
+		return camera_aim(size, zoom);
+	return fw89_camera_video_size(size, &w, &h) ? -EINVAL : camera_aim_video(w, h, zoom);
+#else
+	(void)video;
+	(void)size;
+	(void)zoom;
+	return -ENODEV;
+#endif
+}
+
+int fw89_camera_zoom(unsigned step) {
+#ifdef FW89_HAS_CAMERA
+	if (step >= CAMERA_ZOOMS)
+		return -EINVAL;
+	return (int)((10u * camera_zooms[0] + camera_zooms[step] / 2u) / camera_zooms[step]);
+#else
+	return step ? -EINVAL : 10;
+#endif
+}
+
+int fw89_camera_view(uint16_t *rgb, unsigned width, unsigned height) {
+#ifdef FW89_HAS_CAMERA
+	return camera_view(rgb, width, height);
+#else
+	(void)rgb;
+	(void)width;
+	(void)height;
+	return -ENODEV;
+#endif
+}
+
+int fw89_camera_exposure(int level) {
+#ifdef FW89_HAS_CAMERA
+	return camera_exposure(level);
+#else
+	(void)level;
+	return -ENODEV;
+#endif
+}
+
+bool fw89_camera_has_flash(void) {
+#ifdef FW89_HAS_CAMERA
+	return camera_has_flash();
+#else
+	return false;
+#endif
+}
+
+int fw89_camera_shoot(unsigned index, unsigned zoom, enum fw89_camera_flash flash,
+        enum fw89_camera_format format, unsigned quality, int fd) {
+#ifdef FW89_HAS_CAMERA
+	if (format > FW89_CAMERA_BMP || flash > FW89_CAMERA_FLASH_AUTO || quality < 1 || quality > 100)
 		return -EINVAL;
 	struct still s = {.format = format, .quality = quality, .fd = fd};
 	if (format == FW89_CAMERA_JPEG)
 		still_exif(&s);
-	return camera_picture(index, encode_still, &s);
+	return camera_picture(index, zoom, (enum camera_flash)flash, encode_still, &s);
 #else
 	(void)index;
+	(void)zoom;
+	(void)flash;
 	(void)format;
 	(void)quality;
 	(void)fd;
@@ -187,6 +237,7 @@ static struct {
 	int fd, error, sound;
 	unsigned size;
 	void *work;
+	void *fast; /* the MPEG-4 encoder's (platform/fastmem.h), NULL: none */
 	struct enc_rec *r;
 	fw89_capture *mic;
 	struct aacenc *aac;
@@ -290,7 +341,7 @@ static void test_pair(void *ctx, unsigned p, uint8_t *y0, uint8_t *y1, uint8_t *
 
 static void test_preview_pair(
         void *ctx, unsigned p, uint8_t *y0, uint8_t *y1, uint8_t *cb, uint8_t *cr) {
-	pattern_pair(*(const unsigned *)ctx, FW89_CAMERA_WIDTH, p, y0, y1, cb, cr);
+	pattern_pair(*(const unsigned *)ctx, CAMERA_WIDTH, p, y0, y1, cb, cr);
 }
 
 int fw89_camera_video_size(unsigned index, unsigned *width, unsigned *height) {
@@ -306,6 +357,7 @@ static void record_free(void) {
 		fw89_audio_capture_stop(rec.mic);
 	aacenc_close(rec.aac);
 	free(rec.work);
+	fastmem_release(rec.fast);
 	memset(&rec, 0, sizeof(rec));
 }
 
@@ -362,17 +414,21 @@ int fw89_camera_record_start(unsigned size, int fd, unsigned flags) {
 		c.aac = aac_frame;
 		c.aac_ctx = rec.aac;
 	}
+	if (!rec.avi)
+		c.fast = rec.fast = fastmem_claim(&c.fast_size);
 	int ret = enc_rec_begin(&rec.r, &c, rec.work, work_size, FRAGMENT);
 	if (ret) {
 		record_free();
 		return ret;
 	}
+	if (rec.fast)
+		printf("record: encoder data in fast memory\n");
 	rec.on = true;
 	return 0;
 }
 
-int fw89_camera_record_frame(uint8_t *bgr) {
-	if (!rec.on)
+int fw89_camera_record_view(uint16_t *rgb, unsigned width, unsigned height) {
+	if (!rec.on || (rgb && (!width || !height || width > CAMERA_WIDTH)))
 		return -EINVAL;
 	if (rec.error)
 		return rec.error;
@@ -396,11 +452,12 @@ int fw89_camera_record_frame(uint8_t *bgr) {
 		struct enc_picture im = {video_sizes[rec.size][0], video_sizes[rec.size][1], test_pair, &f};
 		rec.last_us = mono_us();
 		ret = enc_rec_picture(rec.r, &im, rec.last_us);
-		if (!ret && bgr)
-			camera_bgr(test_preview_pair, &f, bgr);
+		if (!ret && rgb)
+			camera_rgb(test_preview_pair, &f, rgb, width, height);
 	} else {
-		ret = camera_video_frame(video_sizes[rec.size][0], video_sizes[rec.size][1],
-		        encode_frame, NULL, bgr);
+		struct camera_screen screen = {rgb, width, height};
+		ret = camera_video_frame(
+		        video_sizes[rec.size][0], video_sizes[rec.size][1], encode_frame, NULL, &screen);
 		struct camera_video_stats vs;
 		camera_video_stats(&vs);
 		rec.t_capture += vs.capture_us;
@@ -501,8 +558,10 @@ int fw89_camera_record_start(unsigned size, int fd, unsigned flags) {
 	return -ENODEV;
 }
 
-int fw89_camera_record_frame(uint8_t *bgr) {
-	(void)bgr;
+int fw89_camera_record_view(uint16_t *rgb, unsigned width, unsigned height) {
+	(void)rgb;
+	(void)width;
+	(void)height;
 	return -ENODEV;
 }
 

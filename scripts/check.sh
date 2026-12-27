@@ -430,6 +430,8 @@ emu_tests() {
 	# card: geometry, PSNR/SSIM and colour against what the sensor saw, the JPEG Exif
 	emu_test camera-photo 'el71 e71 s75' '^(camera_photo_test: IMG|FAIL|PASS)' \
 		test/emu/camera_photo_test.py --no-build
+	# The Camera's flash modes: the steady LED around a photo, never the high-current trigger
+	emu_test camera-flash 'el71 s75' '^(FAIL|PASS)' test/emu/camera_flash_test.py --no-build
 	emu_test camera-bridge s75 '^(ui-bench|FAIL|PASS)' test/emu/uidemo.py --no-build --walk test/emu/camera-bridge.walk --camera image:shapes
 	# The folder picker: Settings → Storage → Screenshots, a new folder on the phone chosen, and a
 	# screenshot (the switcher's *) that must land in it (fw89 card tree)

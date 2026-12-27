@@ -1,12 +1,12 @@
 # SPDX-License-Identifier: MIT
 # The Camera with the emulator's OV9650 seeing test/emu/camera_input.py's shapes picture
-# (--camera image:shapes): the viewfinder shows it (the sensor fills
-# 5:4 from the 4:3 picture, the preview is the 1280x960 window's 320x240), a photo is saved at the
-# default 1280x1024 to /data/Pictures, Settings' choices survive the reopen, the Photo/Video
-# switch (the joystick) is kept for the next start, the video format becomes Motion JPEG (AVI),
-# the video preview every 4th picture and the save location a new folder on the phone, made in the folder picker (/data/Pictures exists
-# by then), where the next photo, now 640x480, goes. The viewfinder shots wait for the preview to
-# settle: the sensor's first frame after power-up is dark.
+# (--camera image:shapes): the viewfinder shows what a photo will take, a photo is saved at the
+# default 1280x1024 to /data/Pictures, the choices of Photo settings survive the reopen, with a new
+# folder on the phone as the save location, made in the folder picker (/data/Pictures exists by
+# then), where the next photo, now 640x480, goes. Zoom; the Photo/Video switch (the joystick), kept
+# for the next start with the Video settings: 320x240, Motion JPEG (AVI), every 4th picture shown.
+# The viewfinder shots wait for the picture to settle: the sensor's first frame after power-up is
+# dark. Every state of the screen on all sizes: test/ui/camera.walk.
 cfg noanim=1 hold=1 clock=14:41 date=2026-12-06 lang=en theme=dark
 status batt=76 card=0 play=none charging=0 locked=0
 expect home
@@ -17,7 +17,7 @@ log camera: viewfinder ready
 shot-settled viewfinder
 key center                      # a photo
 log camera: saved /data/Pictures/IMG_0001\.jpg
-shot-settled saved              # "/data/Pictures/IMG_0001.jpg" under the preview
+shot-settled saved
 exists /data/Pictures IMG_0001\.jpg
 key soft_left
 expect camera/settings
@@ -42,29 +42,7 @@ shot format
 key soft_right
 expect camera/settings
 key down
-key center
-expect camera/choice
-shot video-size
 key down
-key center
-expect camera/settings
-shot settings-video
-key down
-key center
-expect camera/choice
-shot video-format
-key down
-key center                      # Motion JPEG (AVI)
-expect camera/settings
-shot settings-avi
-key down
-key center
-expect camera/choice
-shot video-preview
-key down
-key center                      # every 4th
-expect camera/settings
-shot settings-preview
 key down
 key center
 expect camera/folder-pick
@@ -93,16 +71,44 @@ key camera
 expect camera/viewfinder
 key soft_left
 expect camera/settings
-shot settings-reopen             # 640x480, AVI, every 4th and folder A kept
+shot settings-reopen             # 640x480 and folder A kept
 key soft_right
 expect camera/viewfinder
-key soft_right
-expect home
-key camera
-expect camera/viewfinder
-log camera: viewfinder ready
+key up                          # a zoomed, brighter picture
+key up
+key up
+key up
+key 2
+shot-settled viewfinder-zoom
+key 8
 key right
 shot-settled viewfinder-video
+key soft_left
+expect camera/settings
+shot video-settings
+key center
+expect camera/choice
+shot video-size
+key down
+key center                      # 320x240
+expect camera/settings
+key down
+key center
+expect camera/choice
+shot video-format
+key down
+key center                      # Motion JPEG (AVI)
+expect camera/settings
+key down
+key center
+expect camera/choice
+shot video-preview
+key down
+key center                      # every 4th
+expect camera/settings
+shot video-settings-changed
+key soft_right
+expect camera/viewfinder
 key soft_right
 expect home
 key camera
@@ -111,5 +117,13 @@ log camera: viewfinder ready
 shot-settled viewfinder-video-kept
 key left
 shot-settled viewfinder-photo
+key soft_left
+key up
+key center
+expect camera/help
+shot help
+key soft_right
+key soft_right
+expect camera/viewfinder
 key soft_right
 expect home

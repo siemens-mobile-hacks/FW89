@@ -1,0 +1,43 @@
+# SPDX-License-Identifier: MIT
+# The Camera's flash modes (camera_flash_test.py) on a picture that is bright, and dark at 4x.
+cfg noanim=1 hold=1 clock=14:41 date=2026-12-06 lang=en theme=dark
+status batt=76 card=0 play=none charging=0 locked=0
+expect home
+key camera
+expect camera/viewfinder
+log camera: viewfinder ready
+sleep 2
+key center                      # automatic, bright: no flash
+log camera: saved /data/Pictures/IMG_0001\.jpg
+key up
+key up
+key up
+key up
+key up
+key up
+sleep 2
+key center                      # automatic, dark: a flash
+log camera: saved /data/Pictures/IMG_0002\.jpg
+key down
+key down
+key down
+key down
+key down
+key down
+key star                        # on
+sleep 2
+key center
+log camera: saved /data/Pictures/IMG_0003\.jpg
+key star                        # off
+key up
+key up
+key up
+key up
+key up
+key up
+sleep 2
+key center
+log camera: saved /data/Pictures/IMG_0004\.jpg
+await camera/viewfinder+toast
+key soft_right
+expect home

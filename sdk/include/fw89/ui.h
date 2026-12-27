@@ -62,6 +62,7 @@ enum fw89_size {
 	FW89_SIZE_COVER_PLAYER, /* on Now playing */
 	FW89_SIZE_ICON_HERO,
 	FW89_SIZE_ROW_IMAGE, /* a picture in a one-line row (SDK 0.73) */
+	FW89_SIZE_ICON_SMALL, /* a FW89_ICONSIZE_SMALL icon (SDK 0.93) */
 	FW89_SIZE_COUNT,
 };
 
@@ -288,6 +289,9 @@ enum fw89_icon_size {
 /* Small keypad and calendar cells. Compact text gets an accent background with FW89_C_ON_ACCENT. */
 #define FW89_EL_COMPACT 0x400
 #define FW89_EL_FIELD   0x800 /* boxes: focused input surface with an accent outline */
+/* Boxes: the screen's background, see-through, for a box placed over a picture; with
+   FW89_EL_CARD, a card of it. (SDK 0.93) */
+#define FW89_EL_GLASS   0x1000
 
 /* Makes the body a panel: a column with the screen's padding and gap (enum fw89_gap) between its
    elements, which start at the left. Returns FW89_EL_ROOT. */
@@ -312,6 +316,10 @@ fw89_el fw89_el_bar(
 
 /* A box's width in pixels, its padding included; 0 for as wide as its elements. (SDK 0.68) */
 void fw89_el_set_width(fw89_screen *s, fw89_el el, int width);
+/* In build, after adding el: takes it out of its box's layout and puts it at x, y inside the box,
+   w x h pixels (0: as large as what it holds). What is added after it is drawn over it. (SDK
+   0.93) */
+void fw89_el_place(fw89_screen *s, fw89_el el, int x, int y, int w, int h);
 /* The most lines of a FW89_EL_WRAP text; 0 for as many as it takes. (SDK 0.68) */
 void fw89_el_set_lines(fw89_screen *s, fw89_el el, unsigned lines);
 

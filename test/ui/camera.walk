@@ -1,0 +1,164 @@
+# SPDX-License-Identifier: MIT
+# The Camera's screens (doc/camera.md, "The screen") on the camera of test/host/ui/camera_model.c;
+# host only. ui.camera.<board>, and on the square panel ui.square_camera.s75.
+cfg noanim=1 hold=1 clock=14:41 date=2026-12-06 lang=en theme=dark
+status batt=76 card=0 play=none charging=0 locked=0 h24=1
+ui camera_model start
+expect camera/viewfinder
+until camera_model settled
+ui camera_model aim 0 0 0 0
+shot photo
+# --- Zoom: Up and Down, no further than the last step
+key up
+key up
+key up
+until camera_model settled
+ui camera_model aim 0 0 3 0
+key 2
+until camera_model settled
+ui camera_model aim 0 0 3 1
+shot zoom-exposure
+key up
+key up
+key up
+key up
+until camera_model settled
+ui camera_model aim 0 0 6 1
+key down
+key down
+key down
+key down
+key down
+key down
+key down
+until camera_model settled
+ui camera_model aim 0 0 0 1
+# --- Exposure: 2 and 8
+key 8
+key 8
+key 8
+key 8
+key 8
+until camera_model settled
+ui camera_model aim 0 0 0 -3
+shot dark
+key 2
+key 2
+key 2
+until camera_model settled
+ui camera_model aim 0 0 0 0
+# --- Flash: automatic, on, off
+key star
+shot flash-on
+key center
+until camera_model settled
+ui camera_model shot 0 0 1 80
+shot saved
+key star
+key up
+key center
+until camera_model settled
+ui camera_model shot 0 1 0 80
+key star
+key down
+# --- While a photo is being saved, and when it can't be
+until camera_model settled
+ui camera_model slow 1
+key center
+wait 200
+shot saving
+ui camera_model result 28
+ui camera_model slow 0
+until camera_model settled
+shot full
+key 5
+ui camera_model result 0
+# --- Settings of photos: the shape of the picture follows the size
+key soft_left
+expect camera/settings
+shot photo-settings
+key center
+expect camera/choice
+shot resolution
+key down
+key center
+key soft_right
+until camera_model settled
+ui camera_model aim 0 1 0 0
+shot photo-4-3
+key soft_left
+key center
+key down
+key down
+key center
+key soft_right
+until camera_model settled
+ui camera_model aim 0 3 0 0
+shot wallpaper
+key star
+key 2
+until camera_model settled
+shot wallpaper-exposure
+key 8
+key star
+key star
+# --- Help, the last row
+key soft_left
+key up
+key center
+expect camera/help
+shot help
+key soft_right
+expect camera/settings
+key soft_right
+# --- Video
+key right
+until camera_model settled
+ui camera_model aim 1 0 0 0
+shot video
+key star
+key soft_left
+expect camera/settings
+shot video-settings
+key soft_right
+ui camera_model time 12
+key center
+wait 300
+until camera_model settled
+shot recording
+key up
+key 2
+key left
+until camera_model settled
+ui camera_model aim 1 0 0 0
+key soft_right
+until camera_model settled
+expect camera/viewfinder+toast
+shot video-saved
+# --- Other languages and colours
+cfg lang=ru theme=light
+until camera_model settled
+shot video-ru
+key left
+until camera_model settled
+key soft_left
+shot photo-settings-ru
+key up
+key center
+shot help-ru
+key soft_right
+key soft_right
+until camera_model settled
+shot photo-ru
+# --- With little battery the flash stays off
+powerd battery 8 none
+status batt=8                     # the event's voltage, and the level over the first line's
+until camera_model settled
+shot battery
+key star
+key center
+until camera_model settled
+ui camera_model shot 3 0 0 80
+key soft_right
+key soft_right
+until camera_model closed

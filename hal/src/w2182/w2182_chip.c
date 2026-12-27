@@ -62,6 +62,19 @@ static uint32_t bus_read32(uint32_t off) {
 	return MMIO32(MMICIF_MMAP_BASE + off);
 }
 
+static void bus_read32s(uint32_t off, uint32_t *out, unsigned int n) {
+	const volatile uint32_t *port = &MMIO32(MMICIF_MMAP_BASE + off);
+
+	for (; n >= 4; n -= 4, out += 4) {
+		out[0] = *port;
+		out[1] = *port;
+		out[2] = *port;
+		out[3] = *port;
+	}
+	while (n--)
+		*out++ = *port;
+}
+
 static void bus_write8(uint32_t off, uint8_t value) {
 	*(volatile uint8_t *)(MMICIF_MMAP_BASE + off) = value;
 }
@@ -80,6 +93,7 @@ static const struct w2182_io io = {
         .bus_read16 = bus_read16,
         .bus_write32 = bus_write32,
         .bus_read32 = bus_read32,
+        .bus_read32s = bus_read32s,
         .bus_write8 = bus_write8,
         .bus_read8 = bus_read8,
         .sleep_ms = hal_msleep,

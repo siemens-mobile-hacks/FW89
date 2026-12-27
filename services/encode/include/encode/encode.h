@@ -24,12 +24,19 @@ struct enc_picture {
 /* Receives the output; a non-zero return (a negative errno) stops the encoder, which returns it. */
 typedef int (*enc_write_fn)(void *ctx, const void *data, size_t n);
 
+/* Pictures are written in pieces of about this size. Each starts on a sector of the file and a
+   cache line of the memory, so a card takes it in one command without a copy. */
+#define ENC_PIECE  8192u
+#define ENC_SECTOR 512u
+#define ENC_ALIGN  32u
+
 /* --- JPEG ----------------------------------------------------------------------------------- */
 
 /* Work memory for enc_jpeg: the encoder's state and one 16-row strip. */
 size_t enc_jpeg_work(const struct enc_picture *im);
 /* A baseline JFIF, 4:2:0, quality 1..100 (the IJG scale of the standard's tables), written
-   through write in pieces of at most 1 KiB. The first error of write is returned. */
+   through write in pieces of ENC_PIECE bytes and a last shorter one. The first error of
+   write is returned. */
 int enc_jpeg(
         const struct enc_picture *im, unsigned quality, enc_write_fn write, void *ctx, void *work);
 
@@ -86,8 +93,11 @@ struct enc_m4v_stats {
    macroblocks): PacketVideo's encoder (third_party/codecs/pvm4venc) with its two padded pictures
    and tables, and the picture being coded: 216 KiB at 176 x 144, 496 KiB at 320 x 240. */
 size_t enc_m4v_work(unsigned width, unsigned height);
-/* -EINVAL for a size it can't code, -ENOMEM if PacketVideo's setup fails. */
-int enc_m4v_init(void *work, unsigned width, unsigned height);
+/* fast: NULL, or fast_size bytes, aligned to 8, that the CPU reads and writes without waiting
+   (platform/fastmem.h). What every macroblock works in goes there as far as it fits (about 7.6 KiB
+   for all of it); it is the encoder's until the last call with this work memory.
+   -EINVAL for a size it can't code, -ENOMEM if PacketVideo's setup fails. */
+int enc_m4v_init(void *work, void *fast, size_t fast_size, unsigned width, unsigned height);
 /* The visual object sequence, visual object and video object layer headers (Simple Profile @
    Level 3, H.263 quantisation, no resync markers): the MP4's decoder configuration. Returns the
    length, at most ENC_M4V_CONFIG_MAX. */
@@ -313,6 +323,8 @@ struct enc_rec_config {
 	enc_pwrite_fn pwrite; /* AVI: rewrites the header */
 	void *ctx;
 	uint32_t riff_max; /* AVI: 0, or a smaller RIFF size for tests */
+	void *fast;        /* MP4: enc_m4v_init's, the recording's until enc_rec_end */
+	size_t fast_size;
 };
 
 struct enc_rec_stats {

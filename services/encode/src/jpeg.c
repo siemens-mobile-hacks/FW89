@@ -8,6 +8,7 @@
 #include <string.h>
 #include <encode/encode.h>
 #include "dct.h"
+#include "stage.h"
 
 static const uint8_t zigzag[64] = {0, 1, 8, 16, 9, 2, 3, 10, 17, 24, 32, 25, 18, 11, 4, 5, 12, 19,
         26, 33, 40, 48, 41, 34, 27, 20, 13, 6, 7, 14, 21, 28, 35, 42, 49, 56, 57, 50, 43, 36, 29,
@@ -58,30 +59,32 @@ struct huff {
 	uint8_t size[256];
 };
 
-struct state {
-	enc_write_fn write;
-	void *ctx;
-	int error;
-	uint32_t acc;
-	unsigned bits, used;
-	int dc[3];
-	uint8_t q[2][64]; /* zigzag order, as written to DQT */
-	uint32_t recip[2][64];
-	struct huff dc_huff[2], ac_huff[2];
-	uint8_t out[1024];
-	int32_t block[64];
+/* A coefficient, in zigzag order: |coef| below least is 0, else |coef| * recip >> 18, rounded. */
+struct quant {
+	uint32_t recip;
+	uint16_t least;
+	uint8_t at; /* natural order */
 };
 
-static void flush(struct state *s) {
-	if (s->used && !s->error)
-		s->error = s->write(s->ctx, s->out, s->used);
-	s->used = 0;
-}
+/* What a block can add: 64 codes of at most 27 bits, every byte an FF with its 00. */
+#define BLOCK_MAX 440u
+
+struct state {
+	uint32_t acc;
+	unsigned room; /* free bits in acc, its low end */
+	int dc[3];
+	uint8_t q[2][64]; /* zigzag order, as written to DQT */
+	struct quant quant[2][64];
+	struct huff dc_huff[2], ac_huff[2];
+	int32_t block[64];
+	struct stage out;
+};
+
+_Static_assert(
+        ENC_EXIF_MAX + 700 + BLOCK_MAX < sizeof(((struct stage *)0)->stage), "headers, block");
 
 static void put(struct state *s, uint8_t b) {
-	if (s->used == sizeof(s->out))
-		flush(s);
-	s->out[s->used++] = b;
+	s->out.stage[s->out.used++] = b;
 }
 
 static void put16(struct state *s, unsigned v) {
@@ -89,17 +92,53 @@ static void put16(struct state *s, unsigned v) {
 	put(s, (uint8_t)v);
 }
 
-static void bits(struct state *s, uint32_t code, unsigned n) {
-	s->acc = (s->acc << n) | (code & ((1u << n) - 1));
-	s->bits += n;
-	while (s->bits >= 8) {
-		uint8_t b = (uint8_t)(s->acc >> (s->bits - 8));
-		put(s, b);
-		if (b == 0xff)
-			put(s, 0);
-		s->bits -= 8;
+/* The entropy-coded bits on their way out, in registers while a block is coded. */
+struct bits {
+	uint32_t acc;
+	unsigned room;
+	uint8_t *out;
+};
+
+static inline void bits(struct bits *b, uint32_t code, unsigned n) {
+	if (n <= b->room) {
+		b->room -= n;
+		b->acc |= code << b->room;
+		if (b->room)
+			return;
+		n = 0;
+	} else {
+		n -= b->room;
+		b->acc |= code >> n;
 	}
-	s->acc &= (1u << s->bits) - 1;
+	uint32_t a = b->acc;
+	uint8_t *o = b->out;
+	if (a & ~(a + 0x01010101u) & 0x80808080u) {
+		for (int shift = 24; shift >= 0; shift -= 8) {
+			*o++ = (uint8_t)(a >> shift);
+			if (o[-1] == 0xff)
+				*o++ = 0;
+		}
+	} else {
+		o[0] = (uint8_t)(a >> 24);
+		o[1] = (uint8_t)(a >> 16);
+		o[2] = (uint8_t)(a >> 8);
+		o[3] = (uint8_t)a;
+		o += 4;
+	}
+	b->out = o;
+	b->room = 32 - n;
+	b->acc = n ? code << b->room : 0;
+}
+
+/* The last bits, filled up with ones. */
+static void finish(struct state *s) {
+	unsigned n = 32 - s->room;
+	uint32_t a = s->acc | (s->room == 32 ? 0xffffffffu : (1u << s->room) - 1);
+	for (unsigned i = 0; i < (n + 7) / 8; i++) {
+		put(s, (uint8_t)(a >> (24 - 8 * i)));
+		if (s->out.stage[s->out.used - 1] == 0xff)
+			put(s, 0);
+	}
 }
 
 static void build(struct huff *h, const uint8_t *count, const uint8_t *vals) {
@@ -126,7 +165,9 @@ static void tables(struct state *s, unsigned quality) {
 			   aan[u] aan[v] / 2^28 * 8 * 4; quantized = coef * recip >> 18. */
 			unsigned n = zigzag[i];
 			uint64_t d = (uint64_t)q * enc_aan[n >> 3] * enc_aan[n & 7];
-			s->recip[t][n] = (uint32_t)(((1ull << 41) + d / 2) / d);
+			uint32_t recip = (uint32_t)(((1ull << 41) + d / 2) / d);
+			s->quant[t][i] =
+			        (struct quant){recip, (uint16_t)(((1u << 17) + recip - 1) / recip), (uint8_t)n};
 		}
 	build(&s->dc_huff[0], dc_bits[0], dc_vals);
 	build(&s->dc_huff[1], dc_bits[1], dc_vals);
@@ -134,66 +175,60 @@ static void tables(struct state *s, unsigned quality) {
 	build(&s->ac_huff[1], ac_bits[1], ac_vals[1]);
 }
 
-static void emit(struct state *s, const struct huff *h, unsigned symbol) {
-	bits(s, h->code[symbol], h->size[symbol]);
+/* A code and v's magnitude bits after it. */
+static inline void emit(struct bits *b, const struct huff *h, unsigned run, int v) {
+	unsigned n = v ? 32u - (unsigned)__builtin_clz((unsigned)(v < 0 ? -v : v)) : 0;
+	unsigned symbol = run << 4 | n;
+	uint32_t low = (uint32_t)(v + (v >> 31)) & ((1u << n) - 1);
+	bits(b, (uint32_t)h->code[symbol] << n | low, h->size[symbol] + n);
 }
 
-static unsigned magnitude(int v, uint32_t *code) {
-	unsigned a = (unsigned)(v < 0 ? -v : v), n = 0;
-	while (a >> n)
-		n++;
-	*code = (uint32_t)(v < 0 ? v - 1 : v);
-	return n;
+static inline int quantized(const struct quant *q, int32_t v) {
+	uint32_t n = (uint32_t)(((uint64_t)(uint32_t)(v < 0 ? -v : v) * q->recip + (1u << 17)) >> 18);
+	return v < 0 ? -(int)n : (int)n;
 }
 
 /* An 8x8 block at p (stride) of component c. */
 static void block(struct state *s, const uint8_t *p, unsigned stride, int c) {
 	int t = c ? 1 : 0;
 	int32_t *d = s->block;
-	for (int r = 0; r < 8; r++, p += stride)
-		for (int x = 0; x < 8; x++)
-			d[8 * r + x] = (p[x] - 128) * 4;
-	enc_fdct(d);
-	int z[64];
-	for (int i = 0; i < 64; i++) {
-		int32_t v = d[zigzag[i]];
-		uint32_t r = s->recip[t][zigzag[i]];
-		int64_t m = (int64_t)(v < 0 ? -v : v) * r + (1 << 17);
-		int q = (int)(m >> 18);
-		z[i] = v < 0 ? -q : q;
-	}
-	uint32_t code;
-	int diff = z[0] - s->dc[c];
-	s->dc[c] = z[0];
-	unsigned n = magnitude(diff, &code);
-	emit(s, &s->dc_huff[t], n);
-	if (n)
-		bits(s, code, n);
+	fetch(d, sizeof(s->block));
+	enc_fdct(p, stride, d);
+	fetch(s->out.stage + s->out.used, 64);
+	const struct quant *q = s->quant[t], *end = q + 64;
+	const struct huff *h = &s->ac_huff[t];
+	struct bits b = {s->acc, s->room, s->out.stage + s->out.used};
+	int dc = quantized(q, d[0]);
+	emit(&b, &s->dc_huff[t], 0, dc - s->dc[c]);
+	s->dc[c] = dc;
 	unsigned run = 0;
-	for (int i = 1; i < 64; i++) {
-		if (!z[i]) {
+	while (++q < end) {
+		int32_t v = d[q->at], least = q->least;
+		if (v < least && v > -least) {
 			run++;
 			continue;
 		}
 		for (; run >= 16; run -= 16)
-			emit(s, &s->ac_huff[t], 0xf0);
-		n = magnitude(z[i], &code);
-		emit(s, &s->ac_huff[t], (run << 4) | n);
-		bits(s, code, n);
+			bits(&b, h->code[0xf0], h->size[0xf0]);
+		emit(&b, h, run, quantized(q, v));
 		run = 0;
 	}
 	if (run)
-		emit(s, &s->ac_huff[t], 0);
+		bits(&b, h->code[0], h->size[0]);
+	s->acc = b.acc;
+	s->room = b.room;
+	s->out.used = (unsigned)(b.out - s->out.stage);
+	stage_drain(&s->out);
 }
 
-/* SOI, the Exif APP1 (s->out holds it, after SOI), then JFIF's APP0: Exif readers find their
+/* SOI, the Exif APP1 (the stage holds it, after SOI), then JFIF's APP0: Exif readers find their
    segment first, and JFIF readers find APP0 among the application segments. */
 static void headers(struct state *s, unsigned w, unsigned h, size_t exif) {
 	static const uint8_t jfif[] = {
 	        0xff, 0xe0, 0, 16, 'J', 'F', 'I', 'F', 0, 1, 1, 0, 0, 1, 0, 1, 0, 0};
-	s->out[0] = 0xff;
-	s->out[1] = 0xd8;
-	s->used = 2 + (unsigned)exif;
+	s->out.stage[0] = 0xff;
+	s->out.stage[1] = 0xd8;
+	s->out.used = 2 + (unsigned)exif;
 	for (size_t i = 0; i < sizeof(jfif); i++)
 		put(s, jfif[i]);
 	put16(s, 0xffdb);
@@ -235,7 +270,7 @@ static unsigned padded(unsigned n) {
 }
 
 size_t enc_jpeg_work(const struct enc_picture *im) {
-	return sizeof(struct state) + 24u * padded(im->width) + 8;
+	return sizeof(struct state) + 24u * padded(im->width) + ENC_ALIGN;
 }
 
 int enc_jpeg(
@@ -245,20 +280,22 @@ int enc_jpeg(
 
 int enc_jpeg_exif(const struct enc_picture *im, unsigned quality, const struct enc_exif *exif,
         enc_write_fn write, void *ctx, void *work) {
-	_Static_assert(ENC_EXIF_MAX + 2 + 20 <= sizeof(((struct state *)0)->out), "Exif buffer");
 	if (!im->width || !im->height || im->width % 2 || im->height % 2)
 		return -EINVAL;
-	struct state *s = (struct state *)(((uintptr_t)work + 7) & ~(uintptr_t)7);
+	struct state *s =
+	        (struct state *)(((uintptr_t)work + ENC_ALIGN - 1) & ~(uintptr_t)(ENC_ALIGN - 1));
 	memset(s, 0, sizeof(*s));
-	size_t app1 = exif ? enc_exif(exif, im->width, im->height, s->out + 2, ENC_EXIF_MAX) : 0;
+	size_t app1 = exif ? enc_exif(exif, im->width, im->height, s->out.stage + 2, ENC_EXIF_MAX) : 0;
 	if (exif && !app1)
 		return -EINVAL;
-	s->write = write;
-	s->ctx = ctx;
+	s->out.write = write;
+	s->out.ctx = ctx;
+	s->room = 32;
 	tables(s, quality);
 	unsigned w = im->width, h = im->height, pw = padded(w);
 	uint8_t *ys = (uint8_t *)(s + 1), *cbs = ys + 16 * pw, *crs = cbs + 8 * (pw / 2);
 	headers(s, w, h, app1);
+	stage_drain(&s->out);
 	for (unsigned top = 0; top < h; top += 16) {
 		for (unsigned k = 0; k < 8; k++) {
 			uint8_t *y0 = ys + 2 * k * pw, *y1 = y0 + pw;
@@ -288,12 +325,10 @@ int enc_jpeg_exif(const struct enc_picture *im, unsigned quality, const struct e
 			block(s, cbs + x / 2, pw / 2, 1);
 			block(s, crs + x / 2, pw / 2, 2);
 		}
-		if (s->error)
-			return s->error;
+		if (s->out.error)
+			return s->out.error;
 	}
-	if (s->bits)
-		bits(s, 0x7f, 8 - s->bits);
+	finish(s);
 	put16(s, 0xffd9);
-	flush(s);
-	return s->error;
+	return stage_end(&s->out);
 }

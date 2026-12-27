@@ -21,7 +21,7 @@ own document.
 | A Bluetooth link without a channel | Stays until one side ends it, and keeps others out meanwhile | Dropped after 5 s (A08C9A46) |
 | Hidden and system folders on the card | Files shows them | Left out (A069AB78) |
 | `platformRequest` of a MIDlet | Always fails | Opens the browser, starts a call and more, after a question (A0B8AAF0) |
-| Camera settings | Resolution, quality and format | Also zoom, exposure, white balance and effects (A051B1CC) |
+| Camera settings | Resolution, quality, format, zoom, exposure and flash | Also white balance and effects (A051B1CC) |
 
 ## Not worth implementing
 

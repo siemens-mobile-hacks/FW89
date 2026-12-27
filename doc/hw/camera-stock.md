@@ -97,6 +97,24 @@ E71 v45 independently confirms all 14 pin records at A08675D4. `camera_sensor_li
 | ov9655_create A06DD358 | A07FF9CC | ov9655_clock_level A06DD8C4 = 1 | ov9655_cif_input A06DD8CC = 2 |
 | mt9m111_create A06DDC14 | A07FF7B8 | mt9m111_clock_level A06DE25C = 3 | mt9m111_cif_input A06DE264 = 2 |
 
+#### Brightness
+
+The stock's camera setting "Brightness" has seven levels, +3 to −3, each a table of its own in the
+sensor's descriptor array. The level in the middle holds the start-up tables' values. Every phone's
+image has the same bytes (EL71 v45, E71 v45 and S75 v47; `tools/re/stock_camera.py` keeps their
+hashes and reads them from the owner's file).
+
+| Sensor | Descriptors, +3 first | What a table writes |
+|---|---|---|
+| OV9655 (id 8) | 2–8 | register 0x55, the digital brightness |
+| OV9650 (id 9) | 2–8 | registers 0x24, 0x25 and 0x26, the range the exposure control keeps the mean in |
+| MT9M111 (id 10) | 3–9 | page 2 register 0x2E, the exposure control's target |
+
+The arrays' bases are in the table above for the EL71 and E71; the S75's is searched for by its table
+lengths. The OV9650 and MT9M111 change the exposure itself, so a dark scene gains detail; the OV9655
+only shifts the values. The tables don't change the timing, and any level can follow any other. A
+start-up brings back the level in the middle.
+
 ### CIF setup, capture and teardown
 
 CIF is at `0xF7000000`, PMB8876 ID `0xF052C012`. The register offsets below are relative to this base. All accesses in this sequence are 32-bit. The defaults are ordered as in `A06035A4`.

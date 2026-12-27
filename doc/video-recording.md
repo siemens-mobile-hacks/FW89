@@ -10,7 +10,7 @@ worker thread. It takes pictures from the camera session and sound from audiod's
 
 ## Formats
 
-Camera → Settings → Video format:
+Camera → Video settings → Video format:
 
 | | MPEG-4 (MP4), the default | Motion JPEG (AVI) |
 |---|---|---|
@@ -20,8 +20,10 @@ Camera → Settings → Video format:
 | 6 s in the emulator, 176 × 144; 320 × 240 | 87 KB; 105 KB | 299 KB; 200 KB (fewer pictures) |
 | For | small files, players on phones and computers | programs that need every frame to be a picture |
 
-**Sizes** (Settings → Video size): 176 × 144 (default) or 320 × 240. The camera always delivers
-320 × 240. The small size is its centre 293 × 240, scaled 3/5 by nearest neighbour.
+**Sizes** (Video settings → Video size): 176 × 144 (default) or 320 × 240. The camera always delivers
+320 × 240. The small size is its centre 293 × 240, scaled 3/5 by nearest neighbour. Zoom and exposure
+([camera.md](camera.md#zoom-exposure-and-flash)) are as the viewfinder has them when the recording
+starts, and don't change during it.
 
 **Rate:** at most 15 fps (`FW89_RECORD_FPS`), on a fixed schedule of slots. A phone that can't keep
 up records fewer pictures; each carries its capture time, so playback speed is right.
@@ -41,10 +43,16 @@ comparison.
 ## Encoding
 
 - **MPEG-4** (`services/encode/src/m4v.c`) drives PacketVideo's encoder
-  (`third_party/codecs/pvm4venc`, Apache-2.0, unchanged): a constant quantiser (8 at 176 × 144, 6 at
+  (`third_party/codecs/pvm4venc`, Apache-2.0): a constant quantiser (8 at 176 × 144, 6 at
   320 × 240), half-pel search, AC prediction, one motion vector a macroblock, no resync markers, no
   scene detection, no frame skipping. It needs 216 or 496 KB of work memory, all taken when it
-  starts.
+  starts. What every macroblock works in (7.6 KB) goes to the CPU's fast memory
+  (`platform/fastmem.h`) unless a video player has it; `record: encoder data in fast memory` in the
+  log says so. In a model of the phone's CPU
+  ([hardware-profiling.md](hardware-profiling.md#what-memory-costs)) a 320 × 240 picture then takes
+  about 40 ms to code, 50 without the fast memory and 61 with PacketVideo's own way of storing the
+  picture. The emulator models neither the cache nor the fast memory and shows the opposite, about
+  10 % fewer pictures; a phone's log has to decide.
 - When a picture doesn't fit its buffer it is coded again at a higher quantiser, as a key frame,
   because the encoder's reference may hold the failed picture. A JPEG that doesn't fit is coded
   again at half the quality, down to 10.
@@ -63,9 +71,8 @@ comparison.
 The camera interface runs continuously into three DMA buffers (`siecamera_stream_*`), and its frame
 interrupt marks the newest. Coding works on one buffer while the camera writes the next. Without the
 interrupt the recorder falls back to single frames. The Camera shows every picture, every 2nd (the
-default), 4th or 8th while it records, as Settings → Video preview says. Converting one costs about as
-much as coding a 176 × 144 picture, so on a slow phone fewer previews give the video more pictures a
-second.
+default), 4th or 8th while it records, as Video settings → Video preview says. Drawing one takes time
+from the coding, so on a slow phone fewer previews give the video more pictures a second.
 
 **Memory while recording:** the encoder's work memory, a 128 KB fragment buffer, 96 KB of sound (3
 s) and three camera buffers of 115,200 bytes. AVI takes 35 KB of writer state and a small JPEG
@@ -87,7 +94,7 @@ new RIFF part; at 4,000 MiB, or 4.6 hours of sound (512 index segments), recordi
 (`-EFBIG`). There is no old-style `idx1`, so AVI 1.0 players can't seek.
 
 **Where:** `VID_NNNN.mp4` or `.avi` in `Videos` on the card, `/data/Videos` without a card, or the
-folder chosen in Settings → Save location. A chosen folder that is gone falls back to the default
+folder chosen in the settings, Save location. A chosen folder that is gone falls back to the default
 and the screen says so. A recording without a single picture is deleted.
 
 **What ends a recording**, each time with a complete file and the reason on the screen: less than 1
@@ -100,10 +107,10 @@ dialled: the ring starts once the file is complete), and leaving the Camera.
 
 | | File's fps, EL71; E71 | Recorder busy |
 |---|---|---|
-| MP4 176 × 144 | 14.2; 14.2 | 52 % |
-| MP4 320 × 240 | 10.3; 10.5 | 97 % |
-| AVI 176 × 144 | 11.9; 11.9 | 86 % |
-| AVI 320 × 240 | 5.3; 5.2 | 96 % |
+| MP4 176 × 144 | 14.2; 14.2 | 69 % |
+| MP4 320 × 240 | 6.4; 6.2 | 98 % |
+| AVI 176 × 144 | 12.8; 12.6 | 55 % |
+| AVI 320 × 240 | 11.3; 11.6 | 94 % |
 
 Recording the sound at 16 kHz and 64 kbit/s instead of 8 kHz and 16 kbit/s takes 11 % of the frame
 rate from MP4 at 320 × 240, whose coding fills the CPU, and up to 4 % from the others.
@@ -121,8 +128,8 @@ slower:
 
 | | 176 × 144 | 320 × 240 |
 |---|---|---|
-| MP4 | 8.9 to 11.9 fps | 2.9 to 3.9 fps |
-| AVI | 4.3 to 5.7 fps | 1.5 to 2.1 fps |
+| MP4 | 5.2 to 7.6 fps | 1.5 to 2.1 fps |
+| AVI | 5.5 to 7.6 fps | 2.5 to 3.7 fps |
 
 ## Tests and console commands
 

@@ -10,7 +10,7 @@
 
 #include <fw89/fw89.h>
 
-#define FW89_API_COUNT 377
+#define FW89_API_COUNT 378
 
 struct fw89_api {
 	unsigned version; /* FW89_API_VERSION */
@@ -392,6 +392,7 @@ struct fw89_api {
 	void (*fw89_t9_learn_name)(const char *name);
 	fw89_screen *(*fw89_name_push)(fw89_app *app, const struct fw89_editor_def *def, void *ctx);
 	int (*fw89_reminders_set)(const struct fw89_reminder *list, unsigned count);
+	void (*fw89_el_place)(fw89_screen *s, fw89_el el, int x, int y, int w, int h);
 };
 
 /* The firmware's table (sdk/src/api_table.c). */
@@ -776,4 +777,5 @@ struct fw89_api {
 		fw89_t9_learn_name, \
 		fw89_name_push, \
 		fw89_reminders_set, \
+		fw89_el_place, \
 	}
