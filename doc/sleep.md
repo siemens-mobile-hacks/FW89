@@ -245,6 +245,12 @@ FW89 sleeps from 16 frames on, as the stocks. It stays awake while one of these 
 A cable, a charger, USB, the console, Bluetooth and a running radio keep it awake as on the SGOLD2, and an
 accessory that is still being told apart. A headset doesn't.
 
+A card nobody uses doesn't: between two accesses nothing runs on the bridge, and 5 s after the last the
+card is switched off (`platform/sd`) and identified again at the next. `platform.test_sd_s66` checks that
+the driver never waits inside an access without the `card` reason. No emulated SGOLD phone has a card slot
+([emu-gaps/2026-12-13-s66-mmc.md](emu-gaps/2026-12-13-s66-mmc.md)), so a phone with a card has to show
+that it comes back after a night: the log then has no `sd: the card is gone` line.
+
 **No phone has run this yet**, so FW89 watches it:
 
 - The first sleep of each start is logged with the routine: `sleep: first deep sleep, order C2, …`.
