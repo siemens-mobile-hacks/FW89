@@ -258,7 +258,10 @@ static void test_txpwr(void) {
 	CHECK_INT(l1_txpwr_toward(L1HW_RF_DCS1800, 4, 4), 4);
 
 	/* the stock's channel index (fact 34) */
+	CHECK_INT(l1_txpwr_channel(L1HW_RF_GSM900, 0), 125);
+	CHECK_INT(l1_txpwr_channel(L1HW_RF_GSM900, 1), 1);
 	CHECK_INT(l1_txpwr_channel(L1HW_RF_GSM900, 30), 30);
+	CHECK_INT(l1_txpwr_channel(L1HW_RF_GSM900, 124), 124);
 	CHECK_INT(l1_txpwr_channel(L1HW_RF_GSM900, 975), 126);
 	CHECK_INT(l1_txpwr_channel(L1HW_RF_GSM900, 125), L1_TXPWR_CHANNELS);
 	CHECK_INT(l1_txpwr_channel(L1HW_RF_DCS1800, 512), 175);

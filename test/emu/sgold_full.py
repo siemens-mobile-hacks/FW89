@@ -47,13 +47,13 @@ SCREENS = {
     'players': '7ef2969f27986b17fb884e876e4eb96c38ec1e76b032cfcf39a69eb517c3e4ab',
 }
 RAM_SCREENS = {
-    'files': '153680d5aa1d39d50aec48fe8f890a26efb537af619fc3da481aec4f8cb4bc77',  # no Apps drive
+    'files': '7611cc60f5c41ab69f36a1e7914eb0c25bfda56832d6fb83d9763e656ea6ec2d',  # no Apps drive
     'music': 'e77e16a293c8e265e252a7536e0d10b1b2681244168ebe1d5fd9f053132ba988',
     'fast': '36892dbbb587bc8d9757bb0d24322a3a80c3746422d45ff0b33ddaed788bc4a9',
     'power': '74cce5cb6d97c7f97b770f66429c1ddbe451821303b14050372fc2c179818fc6',
     'home': 'd2bc7567973609e6492bffb21c11f3c3794f81fdaea7380a41f266cdf68b75a2',
     'menu': '88383422d6168d7aa7635c34cab4964424ee76665222f8d02dbeeec5c95b9554',
-    'settings': 'fd34aae8c0676232d6094a66b1eecb2b8d7104ebe8d3e5035ca3fc68a68bd0b7',
+    'settings': '07f8515a10c7a496be891f425160d4956f858de26ba9f17590cbad433323adda',
 }
 # The launcher's slots (ui/appmgr/appmgr.c grid, menu_key): 7 Apps, 8 Music, 0 Files, # Settings.
 KEYS = {'terminal': 'kp_multiply up up up kp_enter', 'apps': '7', 'music': '8', 'files': '0',
@@ -141,8 +141,10 @@ def exercise(name, flash, ram=None):
     path = con.log.parent
 
     screens = {**SCREENS, **RAM_SCREENS} if ram else SCREENS
-    # The RAM Settings region ends above the Date and time row's clock.
-    regions = {**REGIONS, 'settings': (0, 16, 132, 84), 'power': (0, 120, 132, 176)} if ram else REGIONS
+    # In the RAM image the Settings region ends above the Date and time row's clock, and the drives'
+    # begins below the cache's free space.
+    regions = {**REGIONS, 'settings': (0, 16, 132, 84), 'files': (0, 68, 132, 176),
+               'power': (0, 120, 132, 176)} if ram else REGIONS
 
     def powered_off():
         # The PMIC cuts the power on the request, before the line after it leaves the UART.
@@ -310,16 +312,14 @@ def exercise(name, flash, ram=None):
         if not ram:
             screen('end-menu')  # Restart, no GSM
         if ram:
+            screen('power')  # the Phone menu
+            press('f2')
             screen('home')
             wait(con, 'light: off 07=09', len(con.text()), timeout=60)
             press('down')
             screen('home')
-            press('f4', ms=1050)
-            screen('power')
-            press('f2')
-            screen('home')
             require('ui: sync' not in con.text(), 'shutdown on cancel')
-            press('f4', ms=1050)
+            press('f4')
             screen('power')
             press('kp_enter')
             powered_off()  # the emulator then waits for the next cable boot instead of exiting
