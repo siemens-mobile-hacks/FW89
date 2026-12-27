@@ -173,8 +173,7 @@ void Java_fw89_m3g_Render_draw(void) {
 			total += lengths[i];
 		}
 		ok = ok && total <= ilen;
-		for (int64_t i = 0; ok && i < total; i++)
-			ok = indices[i] >= 0 && indices[i] < count;
+		/* m3g_draw checks the index range as it finds the vertex span. */
 	}
 	if (ok) {
 		d.st = st;

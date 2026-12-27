@@ -332,8 +332,7 @@ public class Graphics3D {
 		float[] mv;
 		float alpha;
 		int scope;
-		int layer;
-		boolean blended;
+		int sortKey;
 
 		boolean lit() {
 			return geom != null && geom.nrm != null && app.material != null;
@@ -369,7 +368,7 @@ public class Graphics3D {
 		if (triangles.maxIndex >= vertices.getVertexCount())
 			throw new IllegalStateException();
 		Item it = new Item();
-		it.geom = Geom.of(vertices);
+		it.geom = vertices.geometry();
 		it.ib = triangles;
 		it.app = appearance;
 		it.mv = new float[16];
@@ -377,7 +376,8 @@ public class Graphics3D {
 		it.scope = scope;
 		Mat.mul(it.mv, view, matrixOf(transform));
 		prepareLights(lights, lightMats);
-		drawItem(it);
+		if (area() != null)
+			drawItem(it);
 	}
 
 	private void checkCamera() {
@@ -394,7 +394,7 @@ public class Graphics3D {
 		checkCamera();
 		float[] m = new float[16];
 		Mat.mul(m, view, matrixOf(transform));
-		Vector items = new Vector();
+		DrawList items = new DrawList();
 		collect(node, m, 1f, items, camera.scope, true);
 		prepareLights(lights, lightMats);
 		drawAll(items);
@@ -420,20 +420,15 @@ public class Graphics3D {
 		camera = cam;
 		System.arraycopy(v, 0, view, 0, 16);
 		try {
-			Vector items = new Vector();
+			DrawList items = new DrawList();
 			for (int i = 0; i < world.children.size(); i++)
 				collect((Node) world.children.elementAt(i), v, 1f, items, cam.scope, false);
 
 			/* Only meshes with both normals and a material consume lights.
 			   Avoid a second traversal of an entirely unlit scene. */
 			Vector ls = new Vector(), ms = new Vector();
-			for (int i = 0; i < items.size(); i++) {
-				Item it = (Item) items.elementAt(i);
-				if (it.lit()) {
-					findLights(world, null, ls, ms);
-					break;
-				}
-			}
+			if (items.lit)
+				findLights(world, null, ls, ms);
 			prepareLights(ls, ms);
 			drawAll(items);
 		} finally {
@@ -477,7 +472,7 @@ public class Graphics3D {
 
 	/* The node's draws into items; the node's own transform is left out for the node given to
 	   render(Node, Transform) (JSR-184). */
-	private void collect(Node n, float[] parent, float alpha, Vector items, int camScope,
+	private void collect(Node n, float[] parent, float alpha, DrawList items, int camScope,
 			boolean top) {
 		if (!n.rendering)
 			return;
@@ -487,16 +482,7 @@ public class Graphics3D {
 		} else if (!(n instanceof Mesh || n instanceof Sprite3D) || (n.scope & camScope) == 0) {
 			return;
 		}
-		/* The modelview is read-only throughout the subtree. */
-		float[] m = parent;
-		if (!top) {
-			float[] local = new float[16];
-			n.composite(local);
-			if (!Mat.isIdentity(local)) {
-				m = new float[16];
-				Mat.mul(m, parent, local);
-			}
-		}
+		float[] m = top ? parent : n.composeWith(parent);
 		alpha *= n.alpha;
 		if (n instanceof Group) {
 			Group g = (Group) n;
@@ -523,7 +509,7 @@ public class Graphics3D {
 				it.mv = m;
 				it.alpha = alpha;
 				it.scope = n.scope;
-				add(items, it);
+				items.add(it);
 			}
 			if (n instanceof SkinnedMesh)
 				collect(((SkinnedMesh) n).skeleton, m, alpha, items, camScope, false);
@@ -537,33 +523,44 @@ public class Graphics3D {
 			it.mv = m;
 			it.alpha = alpha;
 			it.scope = n.scope;
-			add(items, it);
+			items.add(it);
 		}
 	}
 
-	/* Sorted by layer; in a layer the blended ones after the others, otherwise in order. */
-	private static void add(Vector items, Item it) {
-		it.layer = it.app.layer;
-		CompositingMode c = it.app.compositing;
-		it.blended = c != null && c.blending != CompositingMode.REPLACE;
-		int i = items.size();
-		while (i > 0) {
-			Item p = (Item) items.elementAt(i - 1);
-			if (p.layer < it.layer || (p.layer == it.layer && (!p.blended || it.blended)))
-				break;
-			i--;
+	/* One traversal owns the list. Stable insertion by layer, with blended
+	   items after the opaque items in each layer. */
+	private static final class DrawList {
+		Item[] entries = new Item[16];
+		int size;
+		boolean lit;
+
+		void add(Item it) {
+			if (size == entries.length) {
+				Item[] more = new Item[size * 2];
+				System.arraycopy(entries, 0, more, 0, size);
+				entries = more;
+			}
+			lit |= it.lit();
+			CompositingMode c = it.app.compositing;
+			it.sortKey = 2 * it.app.layer + (c != null && c.blending != CompositingMode.REPLACE ? 1 : 0);
+			int i = size;
+			while (i > 0 && entries[i - 1].sortKey > it.sortKey)
+				i--;
+			if (i < size)
+				System.arraycopy(entries, i, entries, i + 1, size - i);
+			entries[i] = it;
+			size++;
 		}
-		items.insertElementAt(it, i);
 	}
 
-	private void drawAll(Vector items) {
-		for (int i = 0; i < items.size(); i++)
-			drawItem((Item) items.elementAt(i));
+	private void drawAll(DrawList items) {
+		if (area() == null)
+			return;
+		for (int i = 0; i < items.size; i++)
+			drawItem(items.entries[i]);
 	}
 
 	private void drawItem(Item it) {
-		if (area() == null)
-			return;
 		if (it.sprite != null)
 			drawSprite(it);
 		else
@@ -724,9 +721,9 @@ public class Graphics3D {
 			f[lo + 1] = g.tcBias[u * 3];
 			f[lo + 2] = g.tcBias[u * 3 + 1];
 			f[lo + 3] = g.tcBias[u * 3 + 2];
-			t.composite(tmp16);
-			System.arraycopy(tmp16, 0, f, lo + 4, 8);
-			System.arraycopy(tmp16, 12, f, lo + 12, 4);
+			float[] texMatrix = t.localTransform();
+			System.arraycopy(texMatrix, 0, f, lo + 4, 8);
+			System.arraycopy(texMatrix, 12, f, lo + 12, 4);
 			if (u == 0)
 				tex0 = im.px;
 			else

@@ -321,6 +321,15 @@ static void test_draw(void) {
 	Java_fw89_m3g_Render_draw();
 	CHECK_INT(lit(kni_params[1].o), W * H / 2);
 
+	/* A bad trailing vertex rejects the draw before even the first triangle. */
+	for (int i = 0; i < 2; i++) {
+		draw_params();
+		ints(kni_params[14].o)[0] = 4;
+		ints(kni_params[13].o)[3] = i ? 3 : -1;
+		Java_fw89_m3g_Render_draw();
+		CHECK_INT(lit(kni_params[1].o), 0);
+	}
+
 	/* The picture and the scratch array are written: neither may be an array of the counts and
 	   indices, nor each other. */
 	static const int written[] = {1, 15}, read[] = {4, 13, 14, 1, 15};

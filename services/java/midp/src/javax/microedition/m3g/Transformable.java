@@ -7,12 +7,25 @@ public abstract class Transformable extends Object3D {
 	final float[] q = {0f, 0f, 0f, 1f};
 	float[] matrix; /* the general transform M, null for the identity */
 
+	/* Read-only local transform, shared until a transform component changes. */
+	float[] localMatrix;
+
+	final float[] localTransform() {
+		if (localMatrix == null) {
+			float[] m = new float[16];
+			composite(m);
+			localMatrix = Mat.isIdentity(m) ? Mat.IDENTITY : m;
+		}
+		return localMatrix;
+	}
+
 	Transformable() {
 	}
 
 	void copyTo(Object3D o) {
 		super.copyTo(o);
 		Transformable t = (Transformable) o;
+		t.localMatrix = null;
 		t.tx = tx;
 		t.ty = ty;
 		t.tz = tz;
@@ -25,6 +38,7 @@ public abstract class Transformable extends Object3D {
 
 	/* The transform only (the Loader reads it before the object can be made). */
 	void copyTransformTo(Transformable t) {
+		t.localMatrix = null;
 		t.tx = tx;
 		t.ty = ty;
 		t.tz = tz;
@@ -47,6 +61,7 @@ public abstract class Transformable extends Object3D {
 	}
 
 	void applyAnimation(int property, float[] v, int comps) {
+		localMatrix = null;
 		switch (property) {
 		case AnimationTrack.ORIENTATION:
 			System.arraycopy(v, 0, q, 0, 4);
@@ -72,12 +87,14 @@ public abstract class Transformable extends Object3D {
 	}
 
 	public void setOrientation(float angle, float ax, float ay, float az) {
+		localMatrix = null;
 		if (angle != 0f && ax == 0f && ay == 0f && az == 0f)
 			throw new IllegalArgumentException();
 		Mat.quatFromAxisAngle(q, angle, ax, ay, az);
 	}
 
 	public void preRotate(float angle, float ax, float ay, float az) {
+		localMatrix = null;
 		if (angle != 0f && ax == 0f && ay == 0f && az == 0f)
 			throw new IllegalArgumentException();
 		float[] r = new float[4];
@@ -87,6 +104,7 @@ public abstract class Transformable extends Object3D {
 	}
 
 	public void postRotate(float angle, float ax, float ay, float az) {
+		localMatrix = null;
 		if (angle != 0f && ax == 0f && ay == 0f && az == 0f)
 			throw new IllegalArgumentException();
 		float[] r = new float[4];
@@ -104,12 +122,14 @@ public abstract class Transformable extends Object3D {
 	}
 
 	public void setScale(float sx, float sy, float sz) {
+		localMatrix = null;
 		this.sx = sx;
 		this.sy = sy;
 		this.sz = sz;
 	}
 
 	public void scale(float sx, float sy, float sz) {
+		localMatrix = null;
 		this.sx *= sx;
 		this.sy *= sy;
 		this.sz *= sz;
@@ -126,12 +146,14 @@ public abstract class Transformable extends Object3D {
 	}
 
 	public void setTranslation(float tx, float ty, float tz) {
+		localMatrix = null;
 		this.tx = tx;
 		this.ty = ty;
 		this.tz = tz;
 	}
 
 	public void translate(float tx, float ty, float tz) {
+		localMatrix = null;
 		this.tx += tx;
 		this.ty += ty;
 		this.tz += tz;
@@ -148,6 +170,7 @@ public abstract class Transformable extends Object3D {
 	}
 
 	public void setTransform(Transform transform) {
+		localMatrix = null;
 		if (transform == null || Mat.isIdentity(transform.m)) {
 			matrix = null;
 			return;

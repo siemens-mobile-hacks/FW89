@@ -785,6 +785,12 @@ use it; among the phones' own MIDlets, Super Stack Attack and Vijay Singh Pro Go
   sorted by layer with blended ones after opaque. `getProperties()` says 2 texture units, 8 lights,
   1024 for textures and viewports, no mipmaps, antialiasing or dithering. Mipmap filters fall back
   to the base level.
+- Rendering and picking share read-only local transforms until a setter, animation or alignment
+  changes them. Plain meshes reuse a vertex buffer's attribute bindings. Skinned and morphed
+  meshes build their own geometry. Picking reuses the inverse only for an unchanged transform
+  to the group. For rays parallel to a coordinate plane, a mesh with 4 to 256 strips can cache
+  strip bounds (24 bytes per strip). Writing positions or changing their scale or bias invalidates
+  those bounds.
 - Sine, cosine and tangent are M3G's own, in float (`Mat`), which is faster in software than the
   VM's doubles and gives the same frames everywhere.
 
@@ -795,6 +801,9 @@ use it; among the phones' own MIDlets, Super Stack Attack and Vijay Singh Pro Go
   of a texel.
 - Per vertex: transform, morphing, skinning, lighting (ambient, diffuse, specular, attenuation,
   spots, two-sided), linear and exponential fog, two texture units with projective matrices.
+- The fixed-point matrix bounds can reject a whole draw. Otherwise the renderer transforms
+  positions first and checks for a common outside plane before setting up lights, fog or textures.
+  Only triangles that survive trivial rejection request shading and projection of their vertices.
 - Clipping against near, far and a guard band four viewports wide.
 - A scanline rasteriser with the top-left rule: depth with write mask and offset, flat (the last
   vertex) and smooth shading, perspective-correct texture coordinates every 16 pixels, nearest and

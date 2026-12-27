@@ -10,6 +10,17 @@ public class VertexBuffer extends Object3D {
 	final float[] tcBias = new float[3 * Appearance.UNITS];
 	int defaultColor = 0xffffffff;
 
+	/* A plain mesh reads the same attribute arrays until a binding changes.
+	   VertexArray.set edits those arrays in place. Deforming meshes instead
+	   build a private Geom before replacing their position and normal data. */
+	private Geom cached;
+
+	final Geom geometry() {
+		if (cached == null)
+			cached = Geom.of(this);
+		return cached;
+	}
+
 	public VertexBuffer() {
 	}
 
@@ -50,6 +61,7 @@ public class VertexBuffer extends Object3D {
 	}
 
 	void applyAnimation(int property, float[] v, int comps) {
+		cached = null;
 		if (property == AnimationTrack.ALPHA)
 			defaultColor = (defaultColor & 0xffffff) | (Mat.colorByte(v[0]) << 24);
 		else if (property == AnimationTrack.COLOR)
@@ -92,6 +104,7 @@ public class VertexBuffer extends Object3D {
 	}
 
 	public void setPositions(VertexArray positions, float scale, float[] bias) {
+		cached = null;
 		if (positions != null && positions.components != 3)
 			throw new IllegalArgumentException();
 		checkCount(positions, this.positions);
@@ -116,6 +129,7 @@ public class VertexBuffer extends Object3D {
 	}
 
 	public void setTexCoords(int index, VertexArray texCoords, float scale, float[] bias) {
+		cached = null;
 		if (index < 0 || index >= texcoords.length)
 			throw new IndexOutOfBoundsException();
 		if (texCoords != null && texCoords.components != 2 && texCoords.components != 3)
@@ -147,6 +161,7 @@ public class VertexBuffer extends Object3D {
 	}
 
 	public void setNormals(VertexArray normals) {
+		cached = null;
 		if (normals != null && normals.components != 3)
 			throw new IllegalArgumentException();
 		checkCount(normals, this.normals);
@@ -158,6 +173,7 @@ public class VertexBuffer extends Object3D {
 	}
 
 	public void setColors(VertexArray colors) {
+		cached = null;
 		if (colors != null && (colors.size != 1 || colors.components < 3))
 			throw new IllegalArgumentException();
 		checkCount(colors, this.colors);
@@ -169,6 +185,7 @@ public class VertexBuffer extends Object3D {
 	}
 
 	public void setDefaultColor(int ARGB) {
+		cached = null;
 		defaultColor = ARGB;
 	}
 
