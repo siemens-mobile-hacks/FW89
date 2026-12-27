@@ -19,6 +19,19 @@ show its size separately. One-off builds show the uploaded filename so
 you can distinguish builds in the same folder. Installing the
 firmware alone leaves the installed apps in place for the new core to relink.
 
+## Upload logs
+
+**Upload logs** asks before sending the contents of `/data/fw89var/logs` to
+`fw89-store.siepatch.dev`. Review [the logs](logs.md) first. They may contain
+device identifiers, crash reports and saved SIM details. The store sends all
+regular files in that tree, including subfolders, without redaction. It leaves
+the originals in place. Memory card logs and lines still buffered in RAM are
+outside this snapshot.
+
+The worker compresses the files in memory with miniz, so the Archives package
+is optional. The ZIP is limited to 2 MiB. Cancel stops packing or transmission.
+Once the server has received the body, cancelling cannot recall it.
+
 ## Downloads
 
 - **Download only** keeps a file in Downloads with its name, version and a
@@ -44,6 +57,9 @@ The built-in app in apps/market uses its own HTTP client (below) with the
 SDK's TLS client ([browser.md](browser.md#https-the-sdks-tls-client-sdksrctlsc-fw89tlsh)). It contacts https://fw89-store.siepatch.dev only. The
 server project is fw89-swouta. The service uses schema 1.
 
+- POST `/v1/logs` sends the ZIP as the request body with `Content-Type: application/zip`
+  and a fixed Content-Length. Entries start with `logs/`. The server returns HTTP 200
+  after storing the archive privately. The client does not follow redirects or retry.
 - GET `/v1/apps?platform=PLATFORM&sdk=0.90&page=1&limit=10&q=TEXT` returns apps
   and the total number of matches. `sdk` is the phone's `FW89_API_VERSION`. The
   server answers with the newest version of each app that runs on it, and leaves out
@@ -62,7 +78,7 @@ server project is fw89-swouta. The service uses schema 1.
 
 ## The HTTP client (`apps/market/fetch.c`)
 
-A GET over a thread of its own (`fetch_start`, `fetch_get`, `fetch_cancel`, `fetch_finish`, and
+A GET or log POST on a thread of its own (`fetch_start`, `fetch_get`, `fetch_cancel`, `fetch_finish`, and
 `fetch_drop`, which cancels without waiting: the thread frees the fetch when it ends, so leaving
 a page, loading another or closing the app never waits on the UI thread for a connect or a name
 being resolved; the package's code stays until the thread ends: see
@@ -83,7 +99,7 @@ allowed include there):
   `fw89_tls_read` and `fw89_tls_write`. A failure
   of the handshake or of the certificate ends the fetch with the TLS client's reason
   (`tls_error`, `tls_text` in the result).
-- The request is `GET path HTTP/1.1`, `Host`, `User-Agent: FW89/0.1`, an `Accept` for
+- A download request is `GET path HTTP/1.1`, `Host`, `User-Agent: FW89/0.1`, an `Accept` for
   text, `Accept-Encoding: identity`, `Connection: close`.
 - The answer: the status line and headers up to 4 KiB (Content-Length, Transfer-Encoding:
   chunked, Location, Content-Type); the body to Content-Length, chunked, or to the end of the
@@ -129,4 +145,6 @@ Debug images print `fetch: timeline dns <ms> connect <ms> tls <ms> request <ms> 
   reasons cut to fit, the bracket closed); the SDK's calls
   alone. `TEST_VERBOSE=1` prints each GET's result.
 - `test_catalog` and `test_download` in the same folder: the catalog's answers and the downloads.
+- The HTTPS test also opens the ZIP received from the client and checks the contents
+  against a synthetic log larger than the response buffer.
 - **Emulator:** `emu_test market` (`test/emu/market_test.py`).

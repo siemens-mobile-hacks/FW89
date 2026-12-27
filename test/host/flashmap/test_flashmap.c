@@ -79,7 +79,11 @@ static void test_geometry(void) {
 	CHECK(d->blocks == 157 && d->buffer == 1024, "EL71: 157 blocks, buffer %u", d->buffer);
 #else
 #if FW89_IMAGE_HAS_S68
+#ifdef FAKE_INTEL_PAIR
+	CHECK(d->blocks == 157 && d->buffer == 64, "S68 pair: 157 blocks, buffer %u", d->buffer);
+#else
 	CHECK(d->blocks == 157 && d->buffer == 1024, "S68: 157 blocks, buffer %u", d->buffer);
+#endif
 #else
 	CHECK(d->blocks == 317 && d->buffer == 64, "s75: 317 blocks, buffer %u", d->buffer);
 #endif
@@ -102,6 +106,10 @@ static void header(uint8_t *h, const char *name) {
 #if FW89_IMAGE_HAS_S75
 static const uint32_t borders[] = {0xA1000000u, 0xA1200000u, 0xA1400000u, 0xA1600000u, 0xA1800000u,
         0xA1A00000u, 0xA1C00000u, 0xA1E00000u};
+#define STOCK_BORDER 0xA1C00000u
+#elif defined(FAKE_INTEL_PAIR)
+static const uint32_t borders[] = {0xA1000000u, 0xA1200000u, 0xA1400000u, 0xA1600000u, 0xA1800000u,
+        0xA1A00000u, 0xA1C00000u, 0xA1E00000u, 0xA2000000u};
 #define STOCK_BORDER 0xA1C00000u
 #elif FW89_IMAGE_HAS_S68
 static const uint32_t borders[] = {0xA1000000u, 0xA1800000u, 0xA2000000u};
@@ -373,6 +381,8 @@ static void test_erase_program(void) {
 #if FW89_IMAGE_HAS_S75
 		if (addr == 0xA1FE0000u || addr == 0xA2000000u)
 			expect = 4;
+#elif defined(FAKE_INTEL_PAIR)
+		expect = addr == 0xA1FC0000u || addr == 0xA2000000u ? 5 : 2;
 #endif
 		CHECK(fake_erases - before == expect, "block %08x: %u erases, expected %u", addr,
 		        fake_erases - before, expect);
@@ -413,7 +423,7 @@ static void test_erase_program(void) {
  * after test_erase_program(): every block erased, the first one programmed at its end. */
 static void test_blank_check(void) {
 	const struct flashmap_data *d = flashmap_data();
-#if FW89_IMAGE_HAS_EL71 || FW89_IMAGE_HAS_S68
+#if (FW89_IMAGE_HAS_EL71 || FW89_IMAGE_HAS_S68) && !defined(FAKE_INTEL_PAIR)
 	CHECK(flashmap_blank_check(d->block) == 1, "an erased block is blank");
 	CHECK(flashmap_blank_check(0) == 0, "a programmed block is not");
 	fake_weak_block = d->start + 2 * d->block;
@@ -518,8 +528,13 @@ int main(void) {
 	 * (a program there would stop the code's fetches, doc/hw/flash-chips.md). */
 	fake_cs0_parts = 0;
 	fake_init();
+#ifdef FAKE_INTEL_PAIR
+	CHECK(flashmap_init() == 0 && flashmap_data()->start == 0xA2000000u,
+	        "data only on the die without code");
+#else
 	CHECK(flashmap_init() == HAL_CFI_ERR_PARAM, "data beside the code on a die without partitions");
 	CHECK(!hal_cfi_writable(fw89_board()->data_start, 2), "then nothing is writable");
+#endif
 	fake_cs0_parts = 1;
 	fake_init();
 	CHECK(flashmap_init() == 0, "flashmap_init");

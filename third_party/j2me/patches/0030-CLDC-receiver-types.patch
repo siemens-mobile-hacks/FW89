@@ -1,0 +1,35 @@
+--- a/cldc/src/vm/share/verifier/VerifyMethodCodes.cpp
++++ b/cldc/src/vm/share/verifier/VerifyMethodCodes.cpp
+@@ -755,11 +755,17 @@
+
+   Symbol::Fast target_name;
+-  bool is_protected = is_protected_access(field_index, false JVM_CHECK);
+-  if (is_protected) {
+-    // get the class this method belongs to
+-    InstanceClass::Raw me = method()->holder();
+-    target_name = me().name();
+-  } else {
+-    target_name = field_klass_name;
++  // Static fields have no receiver. For a reference naming this class,
++  // both protected and ordinary receiver checks require this same type.
++  if (!is_static) {
++    {
++      InstanceClass::Raw me = method()->holder();
++      target_name = me().name();
++    }
++    if (!field_klass_name.equals(&target_name)) {
++      bool is_protected = is_protected_access(field_index, false JVM_CHECK);
++      if (!is_protected) {
++        target_name = field_klass_name;
++      }
++    }
+   }
+
+@@ -976,5 +982,6 @@
+       // done at runtime in order to implement lazy class loading.)
+       //
+-      if (opcode == Bytecodes::_invokevirtual) {
++      if (opcode == Bytecodes::_invokevirtual &&
++          !method_klass_name.equals(verifying_class().name())) {
+         bool protected_method_access =
+                    is_protected_access(method_index, true JVM_CHECK);

@@ -17,19 +17,19 @@ struct srt {
 static int srt_open(void *state, const struct dec_reader *rd, const struct dec_probe *p) {
 	struct srt *s = state;
 	const uint8_t *words;
-	uint8_t head[8];
 	size_t n;
+	const uint64_t left = p->audio_end > p->audio_start ? p->audio_end - p->audio_start : 0;
+	const size_t size = left < SRT_FILE_MAX ? (size_t)left : SRT_FILE_MAX;
 
-	if (!dec_pread(rd, head, sizeof(head), p->audio_start))
-		return DEC_ERR_IO;
-	const size_t size = sizeof(head) + dec_le16(head + 6);
+	if (!size)
+		return DEC_ERR_FORMAT;
 
 	s->data = malloc(size);
 	if (!s->data)
 		return DEC_ERR_NOMEM;
 	int ret = !dec_pread(rd, s->data, size, p->audio_start) ? DEC_ERR_IO
-	          : srt_record_at(s->data, size, 0, &words, &n) ? DEC_ERR_FORMAT
-	                                                        : DEC_OK;
+	          : srt_file(s->data, size, &words, &n)        ? DEC_ERR_FORMAT
+	                                                     : DEC_OK;
 
 	if (ret == DEC_OK) {
 		s->length_ms = srt_render_length(words, n);

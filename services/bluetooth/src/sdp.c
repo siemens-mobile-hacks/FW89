@@ -37,8 +37,8 @@ static bool sequence(struct bytes *in, struct bytes *seq) {
 }
 
 /* The records: 1 files, 2 and 3 the network's two sides, 4 the gamepad, 5 music, 6 and 8 the remote
- * control's target and controller, 7 the inbox. */
-enum { TARGET = 6, CONTROLLER = 8, RECORDS = 8 };
+ * control's target and controller, 7 the inbox, 9 the audio sink. */
+enum { TARGET = 6, CONTROLLER = 8, SINK = 9, RECORDS = SINK };
 #define BIT(channel) (1 << ((channel) - 1))
 
 static int matches(struct bytes uuids) {
@@ -54,8 +54,12 @@ static int matches(struct bytes uuids) {
 			mask = 0;
 		else {
 			unsigned id = be(p + (n == 2 ? 0 : 2));
-			if (id == 0x110a || id == 0x19)
-				mask &= 16;
+			if (id == 0x110a)
+				mask &= BIT(5);
+			else if (id == 0x110b)
+				mask &= BIT(SINK);
+			else if (id == 0x19 || id == 0x110d)
+				mask &= BIT(5) | BIT(SINK);
 			else if (id == 0x110c)
 				mask &= BIT(TARGET);
 			else if (id == 0x110f)
@@ -147,8 +151,9 @@ static size_t record(uint8_t *out, unsigned channel, struct bytes attrs) {
 		audio[17] = 3;
 		memcpy(name + 2, "FW89 Media", 10);
 	}
-	if (channel == 5) {
-		standard[4] = 0x0a;
+	if (channel == 5 || channel == SINK) {
+		standard[4] = channel == SINK ? 0x0b : 0x0a;
+		player[2] = channel == SINK ? 2 : 1;
 		profile[6] = 0x0d;
 		profile[9] = 2;
 		memcpy(name + 2, "FW89 Audio", 10);
@@ -172,7 +177,7 @@ static size_t record(uint8_t *out, unsigned channel, struct bytes attrs) {
 		{0x206,descriptor,pad ? sizeof(descriptor) : 0}, {0x207,language,pad ? sizeof(language) : 0},
 		{0x209,yes,pad ? 2 : 0}, {0x20d,no,pad ? 2 : 0}, {0x20e,no,pad ? 2 : 0},
 		{0x303,formats,push ? sizeof(formats) : 0},
-		{0x311,player,channel == 5 || avrcp ? sizeof(player) : 0},
+		{0x311,player,channel == 5 || channel == SINK || avrcp ? sizeof(player) : 0},
 		{0x30a,security,pan ? sizeof(security) : 0},
 		{0x30b,access,channel == 3 ? sizeof(access) : 0},
 		{0x30c,speed,channel == 3 ? sizeof(speed) : 0},
@@ -199,7 +204,9 @@ int bt_sdp(const uint8_t *p, size_t n, uint8_t *out, size_t mtu, int mode) {
 	int error = 3, mask;
 	struct bytes in = {p + 5, n - 5}, seq, attrs = {0};
 	unsigned op = *p;
-	int enabled = mode == BT_RECEIVE ? 0 : mode >= BT_AUDIO ? BIT(5) | BIT(TARGET) | BIT(CONTROLLER) : mode == BT_GAMEPAD ? 8 : mode >= BT_LOCAL ? 4 : mode == BT_JOIN ? 2 : 1;
+	int enabled = mode == BT_RECEIVE ? 0 : mode == BT_SPEAKER ? BIT(SINK) :
+	              mode == BT_PAIR_ONLY || mode == BT_PROFILES ? 1 | BIT(SINK) :
+	              mode >= BT_AUDIO ? BIT(5) | BIT(TARGET) | BIT(CONTROLLER) : mode == BT_GAMEPAD ? 8 : mode >= BT_LOCAL ? 4 : mode == BT_JOIN ? 2 : 1;
 	/* Whatever the peer was let in for, it can send a file (link.c). */
 	if (mode != BT_JOIN && mode != BT_HEADPHONES)
 		enabled |= 64;
@@ -322,6 +329,7 @@ int bt_sdp_profiles(const uint8_t *attributes, unsigned len) {
 			case 0x1105: mask |= BT_HAS_PUSH; break;
 			case 0x1116: mask |= 1u << BT_JOIN; break;
 			case 0x1115: mask |= (1u << BT_LOCAL) | (1u << BT_REVERSE); break;
+			case 0x110a: mask |= 1u << BT_SPEAKER; break;
 			case 0x110b: mask |= (1u << BT_HEADPHONES) | (1u << BT_AUDIO); break;
 			}
 		}

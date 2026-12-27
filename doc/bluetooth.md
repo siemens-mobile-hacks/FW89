@@ -71,6 +71,7 @@ opening one leaves the link in place, and a new service asks before it ends the 
 | Gamepad | Select FW89 in the host's Bluetooth settings |
 | Play audio on PC | Connect to the phone from the PC's Bluetooth settings |
 | Headphones | Make the headset available and select it on FW89 |
+| Phone as speaker | Choose FW89 for media output on the sending phone or computer |
 
 The waiting screen gives the other device five minutes and shows the time left. Only the selected
 address can connect, and profile data requires authentication and encryption.
@@ -106,9 +107,10 @@ timeout and when the device is found again.
     `FW89BT99.BAK`, which are not restored by themselves.
   - Names that start with `FW89BT`, contain `~` or end in a dot or space are hidden over Bluetooth;
     the data cable and Files show them.
-  - OBEX CONNECT, or SETPATH with an empty name, goes to the drive list. The log shows the folder
-    depth without names: 0 drive list, 1 drive, 2 folder.
-  - Multi-request transfers log body bytes, packet limits and elapsed ms, without file names.
+  - OBEX CONNECT, or SETPATH with an empty name, goes to the drive list. The log has refused folder
+    changes, with the depth but no names: 0 drive list, 1 drive, 2 folder.
+  - Transfers of 32 KiB and more log body bytes and elapsed ms, those over 10 s also their progress and
+    packet limits, without file names. Folder listings aren't logged.
     Settings and `fw89 bt status` show a download's percentage.
 - **Local network** and **PC as gateway** make the phone a NAP: join as PANU and use DHCP. **Use
   tethering** is the outgoing PANU. See [pan-ssh.md](pan-ssh.md).
@@ -147,6 +149,28 @@ In Files choose **Options → Send via Bluetooth** and a paired recipient. If an
 active, **Send** ends it and **Cancel** leaves it running. FW89 looks up Object Push and sends only
 that file; it counts as sent after the final OBEX response. Several marked files go one after the other, each over a connection of its own; the first that fails ends it. A recipient confirmed not to support
 Object Push stays hidden until another profile search succeeds.
+
+### Phone as speaker
+
+Pair the sending device. Open it in **Settings → Bluetooth**, choose **Mode → Phone as speaker**
+(under **Other modes** if the sender didn't advertise Audio Source), then **Connect**. FW89 calls
+the sender and opens the signalling channel; the sender sets up the stream. If the sender doesn't
+answer, FW89 waits five minutes for its call: select the phone as the Bluetooth media output
+there. On later connections that device can start the saved mode itself. A paired device without a saved mode can also be admitted for
+**Phone as speaker** in the incoming request.
+
+Play and pause on the sender. Use the phone's media volume keys. The phone plays through its
+loudspeaker or the wired headphones plugged into it. On the S75 the IMS-700 Mobile Music Set
+also takes the stereo output. Pause on unplug applies as for other media. To restart a stream
+after a call or another player took the output, pause and resume on the sender.
+
+This mode exposes an A2DP Audio Sink (0x110B). A sender may keep the list of services it read while
+it paired and offer only those, so FW89 also answers a service search during pairing and for 2 to 8
+seconds after it, with Audio Sink, Serial Port and Object Push. The sender opens the media
+channel and sends SBC at 44.1 or 48 kHz, bitpool 2–53. The controller worker decodes whole
+frames and writes a stereo PCM [feed](audiod.md#feeds). Invalid or fragmented SBC packets are
+discarded. A full feed drops frames so it cannot hold up the radio. Suspend, Close, Abort and
+link loss end the feed. There is no AVRCP remote control in this direction.
 
 ### Audio
 
@@ -369,6 +393,7 @@ and radio:
 | `--network local`, `--network reverse` | DHCP, routes, OpenSSH key login, shutdown; reverse adds DNS and HTTP |
 | `--gamepad` | Directions, buttons, release on a task switch, reconnect without a prompt |
 | `--audio sbc`, `--audio aac` | The PC starts: RTP sequence, timestamps, decoded tone, reconnect |
+| `--audio speaker` (EL71, S75) | The PC streams SBC to the loudspeaker, wired stereo headset and IMS-700 (EL71: music cable), with suspend and resume and a different recorded tone on each |
 | `--audio headphones-sbc`, `--audio headphones-aac` | The phone starts: SBC, or SBC refused and AAC |
 
 `--memory-timing` makes the memory as slow as the phone's.

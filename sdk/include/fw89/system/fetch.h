@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: MIT */
 /*
- * One HTTP/1.1 GET on a thread (fetch.c): the app starts it, polls its progress and joins it
+ * One HTTP/1.1 request on a thread (fetch.c): the app starts it, polls its progress and joins it
  * when done. It resolves, connects, secures (https: the SDK's TLS client, fw89/tls.h), sends
  * the request and reads up to FETCH_MAX bytes into memory or streams to a sink. Status, headers
  * of interest and errors come back in the result.
@@ -28,6 +28,7 @@ enum fetch_state {
 	FETCH_SECURING,
 	FETCH_SENDING,
 	FETCH_RECEIVING,
+	FETCH_PACKING,
 };
 
 struct fetch_progress {
@@ -80,3 +81,7 @@ struct fetch_sink {
 	uint32_t size;
 };
 fetch *fetch_stream(const struct url *u, int prio, int *err, const struct fetch_sink *sink);
+/* Pack the system log directory on the worker, then POST the ZIP over HTTPS. */
+fetch *fetch_upload_logs(const struct url *u, int prio, int *err);
+/* Worker only. On success the caller frees the compressed snapshot. */
+int fw89_log_zip(void **data, size_t *size, bool (*cancel)(void *), void *ctx);

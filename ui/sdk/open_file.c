@@ -30,13 +30,13 @@ static bool ext_in(const char *name, const char *const *list, size_t n) {
 
 /* A tone and subtitles have the same extension. */
 static bool srt_tone(const char *path) {
-	char head[6];
+	char head[4];
 	if (strcasecmp(fw89_path_ext(path), "srt") || path[0] != '/')
 		return false;
 	int fd = open(path, O_RDONLY | O_CLOEXEC);
 	if (fd < 0)
 		return false;
-	bool tone = read(fd, head, sizeof(head)) == (ssize_t)sizeof(head) && !memcmp(head, "SRTF\0", 6);
+	bool tone = read(fd, head, sizeof(head)) == (ssize_t)sizeof(head) && !memcmp(head, "SRTF", sizeof(head));
 	close(fd);
 	return tone;
 }

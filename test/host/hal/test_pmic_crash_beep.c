@@ -161,11 +161,11 @@ static void check(char kind) {
 	const uint8_t expected[][2] = {
 	        {0x40, 0x39},
 	        {0x42, 4},
-	        {0x40, 28},
+	        {0x40, 42},
 	        {0x42, kind == 'P' ? 0 : mono},
 	        {0x40, kind == 'P' ? 0x39 : 17},
 	};
-	static const unsigned int hz[] = {2511, 2378, 2511, 2654, 2511, 2014, 0, 2014, 1900, 1699, 0};
+	static const unsigned int hz[] = {5022, 4756, 5022, 5308, 5022, 4028, 0, 4028, 3800, 3398, 0};
 	static const unsigned int start[] = {0, 200, 300, 400, 600, 800, 1000, 1050, 1150, 1250, 1600};
 	unsigned int w = 0, note = 0, ms = 0;
 	for (unsigned int i = 0; i < nevents; i++) {

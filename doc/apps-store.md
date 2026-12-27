@@ -48,6 +48,10 @@ firmware into the app, which is all an FW89 app is.
 
 - The area lies within ARM `BL` reach (32 MiB) of the core, so installed code calls the core
   directly. boardgen and fw89img refuse a map that breaks this.
+- **A module with hot code lies below A1800000.** Its hot code runs at 9F800000 and up and branches to
+  the rest of the module and to its veneers, which `BL` reaches up to 32 MiB away. That is the end of a
+  16 MiB area, and of the first piece on SGOLD layout A. In a larger one, modules without hot code and
+  packages' files move past it when they are in the way of one that has some.
 - If the image runs past the fw region, the area starts at the erase block after its end.
 - The area is known only once the storage has found where `/data` starts, and on SGOLD the phone's
   layout ([storage.md](storage.md#flash-maps-of-the-sgold-phones)).

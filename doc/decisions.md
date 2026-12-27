@@ -1062,11 +1062,11 @@ because only `os/` may include NuttX headers. `tools/check_independent.sh` in Si
 independence. The API is described in `third_party/siegsm/doc/api.md`, FW89's side in
 [gsm.md](gsm.md#fw89s-side-of-siegsm).
 
-## D120. The S66, S65 and CX70 charge as their stock does; a supply that charges nothing keeps the alerts
+## D120. The SGOLD phones charge as their stock does; a supply that charges nothing keeps the alerts
 
 One charging machine has two forms: `CHARGE_FORM_S66` swaps in the S66 stock's start, regulator
-paths, pulse timing and pause. Only the boards in `R65_CHARGE_ENABLED` charge; the other SGOLD
-phones run the same stock code, but FW89's PMIC and temperature paths haven't been checked on them.
+paths, pulse timing and pause. Only the boards in `R65_CHARGE_ENABLED` charge: all 16, each
+with its stock's charging code run against FW89's and its PMIC access compared.
 The temperature table comes from the stock dump at build time (SHA-256 checked), and a build without
 it fails. On every phone a supply that charges nothing counts as no charger for the gauge, the
 alerts and the switch-off. See [hw/sgold-s66-charging.md](hw/sgold-s66-charging.md).
@@ -2057,3 +2057,11 @@ committed: changing it means every phone has to be written once more. [sgold-sta
   not be the user's any more.
 - The switcher's look follows the screen: cards show too little on the small ones, which start with the
   list.
+
+## D214. On SGOLD every photo is the bridge's own JPEG, and videos are coded by the CPU
+
+The bridges give no picture larger than the viewfinder's without coding it, so there is no BMP there and no
+larger picture is scaled by FW89: the sizes are what the chip's whole-number division gives, a small one a
+little larger than its name when zoomed. Videos are the same MP4 and AVI files as on SGOLD2, from the viewfinder's
+pictures, although the stocks' bridges code them faster: those paths need another file writer for each chip and
+can't be tried without a phone. [camera.md](camera.md#sgold)

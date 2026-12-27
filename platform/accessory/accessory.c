@@ -274,7 +274,19 @@ enum accessory_kind accessory_detect(void) {
 	/* Its own lines alone until it is gone, as in the stocks (facts 9, 10). */
 	if (state == HEADSET_IN)
 		return ACCESSORY_HEADSET;
-	enum accessory_kind kind = detect(accessory_lines());
+	uint32_t lines = accessory_lines();
+	/* The S75 Music Set shares its idle code with the TTY. Neither pulls a
+	 * headset interrupt line low (doc/hw/accessory.md, S75 Mobile Music Set). */
+	if (fw89_board_is(FW89_PHONE_S75) &&
+	    (lines & ~ACCESSORY_TX) == (ACCESSORY_CTS | ACCESSORY_RTS) &&
+	    !probing && line_with_tx(FW89_GPIO_AC_CTS, false)) {
+		static const struct code music_set = {
+		        .out = ACCESSORY_DCD, .type = ACCESSORY_MUSIC_CABLE};
+		headset = &music_set;
+		types = 1u << music_set.type;
+		return ACCESSORY_HEADSET;
+	}
+	enum accessory_kind kind = detect(lines);
 
 	if (kind == ACCESSORY_HEADSET && state == OTHER_IN && !keep_uart) {
 		hal_irqstate_t s = hal_irq_save();

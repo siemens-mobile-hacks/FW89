@@ -482,10 +482,12 @@ file no longer does (exit 77 without the corpus; not part of `check.sh`).
 
 ### Playing a game on the S75
 
-`test/emu/java_play.json` has keypad scripts for 79 games from the 132x176 archive. Each has
+`test/emu/java_play.json` has keypad scripts for 81 games from the 132x176 archive. Each has
 a stable numeric ID, the SHA-256 of the local jar, keys to get through setup, a separate stretch
 of play and a description of what the controls did in a reviewed run. A renamed jar still works.
 The scripts include playable tutorials and practice modes. No game files are included.
+IDs 79 and 80 drive Siemens 3D Rally 1.6.3LG3 and 1.6.5LG4 on the Training stage.
+Keep the matching `.jad` with 1.6.5LG4.
 
 After building the S75 debug firmware, use a new output directory for each run.
 
@@ -510,7 +512,21 @@ A moving menu can produce high frame counts. Loading times vary, especially with
 Check that the first play picture is in the intended stage and that the keys affect play before
 using a run for comparisons. Scores and game events can differ from the example.
 
-`run.json` identifies the flash and timing. `results.csv` measures the play section only, from
+`run.json` identifies the flash and timing. The debug VM logs
+`javad: startup pre 100 scan 80 first 490 ms` once per suite. In `results.csv`, `pre_scan_ms`
+runs from suite setup to key detection, `scan_ms` covers key detection and `first_flush_ms`
+runs from suite setup through the first MIDP flush, including both earlier stages. This can
+be a splash screen. These phone-clock times exclude opening the Java app and loading its VM
+library. Older images leave the columns empty on a full replay. With `--startup-only` the
+runner requires the debug report within 40 phone seconds, sends no game inputs and stops
+at the first report. Add `--startup-shot` to allow 50 phone milliseconds for presentation
+after the report, then take screenshots until the panel has more than one colour. The
+runner saves that sample as `startup.png`. Its `panel_sample_ms` runs from sending the open
+command to requesting that screenshot. This includes launcher overhead and polling delay.
+Inspect the sample, which can be a loading bar, splash or later screen. The resulting
+`started` status provides no evidence of gameplay.
+
+The graphics counters measure the play section only, from
 the graphics reset after the start picture to the final read before the end picture. Times are
 in phone milliseconds for the window and microseconds for each stage. `java_write` counts game
 flushes, `java_direct` counts direct panel transfers and `ui_frames` includes UI work. None
@@ -592,6 +608,14 @@ that code, and a change to a native changes the twin with it ([D78](decisions.md
   JPEGs decode through libjpeg-turbo.
 - **Resources:** single-byte reads of a compressed entry come from the decoded window (patch 0023),
   and plain resource names skip path normalization (patch 0022).
+
+### Time to the first flush
+
+The verifier walks stack maps in bytecode order. On a fall-through instruction without a
+map, the walk already establishes that there is nothing to merge. Patch 0029 avoids looking
+up that offset again, which would search linearly beyond the 512-byte cache. Map checks
+at branches, handlers and instructions following a break in control flow still apply.
+The same patch gives the ROM class lookup table 512 buckets and uses a mask to index it.
 
 ### Getting a frame out
 
@@ -761,6 +785,12 @@ use it; among the phones' own MIDlets, Super Stack Attack and Vijay Singh Pro Go
   sorted by layer with blended ones after opaque. `getProperties()` says 2 texture units, 8 lights,
   1024 for textures and viewports, no mipmaps, antialiasing or dithering. Mipmap filters fall back
   to the base level.
+- Rendering and picking share read-only local transforms until a setter, animation or alignment
+  changes them. Plain meshes reuse a vertex buffer's attribute bindings. Skinned and morphed
+  meshes build their own geometry. Picking reuses the inverse only for an unchanged transform
+  to the group. For rays parallel to a coordinate plane, a mesh with 4 to 256 strips can cache
+  strip bounds (24 bytes per strip). Writing positions or changing their scale or bias invalidates
+  those bounds.
 - Sine, cosine and tangent are M3G's own, in float (`Mat`), which is faster in software than the
   VM's doubles and gives the same frames everywhere.
 
@@ -771,6 +801,9 @@ use it; among the phones' own MIDlets, Super Stack Attack and Vijay Singh Pro Go
   of a texel.
 - Per vertex: transform, morphing, skinning, lighting (ambient, diffuse, specular, attenuation,
   spots, two-sided), linear and exponential fog, two texture units with projective matrices.
+- The fixed-point matrix bounds can reject a whole draw. Otherwise the renderer transforms
+  positions first and checks for a common outside plane before setting up lights, fog or textures.
+  Only triangles that survive trivial rejection request shading and projection of their vertices.
 - Clipping against near, far and a guard band four viewports wide.
 - A scanline rasteriser with the top-left rule: depth with write mask and offset, flat (the last
   vertex) and smooth shading, perspective-correct texture coordinates every 16 pixels, nearest and
@@ -793,7 +826,11 @@ KiB at 132x176, 150 KiB at 240x320), 80 bytes of scratch per vertex, textures as
 - Bones with the same node and rest matrix are merged when they are added. A geometry call keeps one
   inverse per mesh and one transform per ancestor. Only plain `Group` bones take this path, since a
   subclass can override `getTransformTo`.
-- Packed lights and the normal matrix are kept between submeshes of one render call.
+- A world needs a light search only if a visible mesh uses both normals and a material.
+  Empty groups need no modelview, and a node with an identity transform shares its parent's.
+  Packed lights and the normal matrix are kept between submeshes of one render call.
+- The drawing natives check array types with `java_array` (phoneME patch 0026) without
+  allocating class handles on each draw.
 - Backgrounds of the viewport's exact size are copied by rows; scaled ones reuse the row above.
 - `find()` keeps a hash set local to one search. `Loader` marks references by index.
 
@@ -890,6 +927,10 @@ Files offers to install the jar and its `.jad` into a folder in `/data/Java`, na
 **A `.jad` opened** runs the jar it names: the last path element of `MIDlet-Jar-URL`, beside the
 `.jad`, else the `.jad`'s own name with `.jar`. The VM takes the suite's attributes from the `.jad`
 with the jar's name.
+
+Keep the matching `.jad` beside Siemens 3D Rally 1.6.5LG4, including when copying the game
+to a card. It supplies `MIDlet-IntVersion`, `Content` and `Lang`. Without it the MIDlet exits
+with `NumberFormatException` before drawing. Version 1.6.3LG3 includes them in the jar.
 
 ### The programs on the phone
 

@@ -8,6 +8,7 @@
  */
 #include <errno.h>
 #include <math.h>
+#include <string.h>
 
 #include <srt/srt.h>
 
@@ -131,6 +132,16 @@ int srt_record_at(const uint8_t *data, size_t size, size_t at, const uint8_t **w
 		return -EBADMSG;
 	*words = data + at + 8;
 	*n = len / 2;
+	return 0;
+}
+
+int srt_file(const uint8_t *data, size_t size, const uint8_t **words, size_t *n) {
+	if (!srt_record_at(data, size, 0, words, n))
+		return 0;
+	if (size < 8 || memcmp(data, "SRTF", 4) || !(data[4] | data[5]))
+		return -EBADMSG;
+	*words = data + 4;
+	*n = (size - 4) / 2;
 	return 0;
 }
 

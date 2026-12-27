@@ -237,33 +237,27 @@ static void test_memory(void) {
 
 static void test_view(void) {
 	const volatile bool stop = true, go = false;
-	unsigned int bank = 9;
+	static uint32_t work[W2182_CHECK_WORDS];
+	struct w2182_still r;
 	reset_chip();
 	CHECK_INT(w2182_memory_start(&io), 0);
+	for (unsigned int i = 0; i < 3; i++) {
+		uint8_t first = shade;
+		w2182_view_start(&io);
+		CHECK_INT(w2182_view_wait(&io, &go, &r), 0);
+		CHECK_INT(*memory(W2182_VIEW_BASE), first);
+		CHECK_INT(*memory(W2182_VIEW_BASE + 319 + 239 * 320), (first + 319 + 239) & 255);
+		/* The chip leaves the memory alone while it is read. */
+		CHECK(!(*reg(0x820) & 1));
+		sleep_ms(3 * FRAME_US / 1000);
+		CHECK_INT(*memory(W2182_VIEW_BASE), first);
+	}
+	CHECK_INT(w2182_memory_differs(&io, W2182_VIEW_BASE, work), 0);
 	w2182_view_start(&io);
-	CHECK_INT(w2182_view_wait(&io, &go, &bank), 0);
-	CHECK_INT(bank, 0);
-	CHECK_INT(*memory(W2182_VIEW_BANK(0)), 3);
-	CHECK(!w2182_view_overwritten(&io, bank));
-	CHECK_INT(w2182_view_wait(&io, &go, &bank), 0);
-	CHECK_INT(bank, 1);
-	CHECK_INT(*memory(W2182_VIEW_BANK(1) + 319 + 239 * 320), (3 + 17 + 319 + 239) & 255);
-	/* The chip writes the bank again from the end of the next frame on. */
-	sleep_ms(FRAME_US / 1000 - 10);
-	CHECK(!w2182_view_overwritten(&io, bank));
-	sleep_ms(20);
-	CHECK(w2182_view_overwritten(&io, bank));
-	/* It is stopped with the last whole frame in memory. */
-	CHECK_INT(w2182_view_wait(&io, &go, &bank), 0);
-	uint8_t last = shade;
-	CHECK_INT(w2182_view_hold(&io, &bank), 0);
-	sleep_ms(3 * FRAME_US / 1000);
-	CHECK_INT(shade, last);
-	CHECK(!(*reg(0x820) & 1));
-	w2182_view_start(&io);
-	CHECK_INT(w2182_view_wait(&io, &stop, &bank), -ECANCELED);
+	CHECK_INT(w2182_view_wait(&io, &stop, &r), -ECANCELED);
 	no_frames = true;
-	CHECK_INT(w2182_view_wait(&io, &go, &bank), -ETIMEDOUT);
+	w2182_view_start(&io);
+	CHECK_INT(w2182_view_wait(&io, &go, &r), -ETIMEDOUT);
 }
 
 static int still(unsigned int h, struct w2182_still *r) {
@@ -275,12 +269,10 @@ static int still(unsigned int h, struct w2182_still *r) {
 static void test_still(void) {
 	struct w2182_still r;
 	const volatile bool go = false, stop = true;
-	unsigned int bank;
 	reset_chip();
 	CHECK_INT(w2182_memory_start(&io), 0);
 	w2182_view_start(&io);
-	CHECK_INT(w2182_view_wait(&io, &go, &bank), 0);
-	CHECK_INT(w2182_capture_stop(&io), 0);
+	CHECK_INT(w2182_view_wait(&io, &go, &r), 0);
 	CHECK_INT(still(1024, &r), 0);
 	CHECK_INT(r.marks, 0);
 	/* The zoom stage's lines are too short for a whole one of 1280. */
@@ -293,9 +285,7 @@ static void test_still(void) {
 
 	/* What the first field test saved: a frame of the viewfinder's size, reported as done. */
 	w2182_view_start(&io);
-	CHECK_INT(w2182_view_wait(&io, &go, &bank), 0);
-	CHECK_INT(w2182_view_wait(&io, &go, &bank), 0);
-	CHECK_INT(w2182_capture_stop(&io), 0);
+	CHECK_INT(w2182_view_wait(&io, &go, &r), 0);
 	no_reset = true;
 	CHECK_INT(still(1024, &r), -EIO);
 	CHECK((r.out & W2182_BANK_ANY) != 0);

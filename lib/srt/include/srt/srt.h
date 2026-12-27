@@ -88,6 +88,9 @@ int srt_next(struct srt_reader *r, struct srt_event *ev);
  * when it is not a tone or does not fit in size. The words are not checked.
  */
 int srt_record_at(const uint8_t *data, size_t size, size_t at, const uint8_t **words, size_t *n);
+/* The same for a tone in a file of its own (fact S7): such a record, or the four bytes `SRTF` and
+ * the words up to the file's end. */
+int srt_file(const uint8_t *data, size_t size, const uint8_t **words, size_t *n);
 /* The `count` tones of a table (fact S2): SRT records back to back from the start of data;
  * -EBADMSG when fewer than min_count are there. */
 int srt_table(const uint8_t *data, size_t size, size_t min_count, size_t *count);

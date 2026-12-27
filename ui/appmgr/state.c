@@ -184,6 +184,7 @@ static bool set_status(const char *k, const char *v) {
 		                                    "roaming", "pin", "gsm-off"};
 		for (uint8_t i = 0; i < 7; i++) {
 			if (!strcmp(v, names[i])) {
+				ui_status.gsm = true;
 				ui_status.registration = i;
 				return true;
 			}

@@ -439,6 +439,12 @@ def board_h(image, root, *, diagnostic=False):
         '\tconst struct fw89_card_bridge *card_bridge;',
         '',
         '\tuint8_t bluetooth; /* enum fw89_bt */',
+        '\t/* The BlueMoon has this long to wake, and FF 0D 00 doesn\'t say that it has',
+        '\t * (doc/hw/bluetooth-stock.md, "BlueMoon sleep", 7 and 8) */',
+        '\tuint32_t bluetooth_wake_us;',
+        '\tbool bluetooth_wake_flag;',
+        '\t/* The stock sends the BlueMoon FC22 and FC24 ("BlueMoon start", 16) */',
+        '\tbool bluetooth_fc22;',
         '',
         '\tuint8_t adc_count;',
         '\tuint8_t adc_battery; /* the battery\'s channel */',
@@ -562,7 +568,9 @@ def r65_descriptor(board, card=False):
           if board.slider else []),
         *([f'     .has_card = true, .card_cd_active_high = false, .card_mmc_only = true,',
            f'     .card_bridge = &{n}_card_bridge,'] if card else []),
-        *(['     .bluetooth = FW89_BT_BLUEMOON,'] if n in R65_BLUEMOON else []),
+        *([f'     .bluetooth = FW89_BT_BLUEMOON, .bluetooth_wake_us = {R65_BLUEMOON[n][0]}, '
+           f'.bluetooth_wake_flag = {"true" if R65_BLUEMOON[n][1] else "false"}, '
+           f'.bluetooth_fc22 = {"true" if n != "s66" else "false"},'] if n in R65_BLUEMOON else []),
         *([f'     .adc_battery = 1, .charge_enabled = true, .charge_single_write = true, '
            f'.charge_pulse_ms = {board.charge_pulse_ms}, '
            f'.charge_s65_regulator = {"true" if board.charge_s65 else "false"},'] if board.charge_pulse_ms else []),

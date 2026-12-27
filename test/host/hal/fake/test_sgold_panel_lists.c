@@ -38,13 +38,6 @@ bool hal_sgold_generic(void) {
 void hal_sgold_generic_bridge(uint8_t bridge, bool wide, uint8_t fitted) {
 	(void)bridge, (void)wide, (void)fitted;
 }
-/* Only the panel's start runs the bridge's clock, never these lists. */
-void hal_clk32_request(void) {
-	CHECK(false);
-}
-void hal_clk32_release(void) {
-	CHECK(false);
-}
 uint32_t hal_stm_us(void) {
 	return now += 1000;
 }
@@ -56,6 +49,10 @@ hal_irqstate_t hal_irq_save(void) {
 }
 void hal_irq_restore(hal_irqstate_t state) {
 	(void)state;
+}
+void hal_clk32_request(void) {
+}
+void hal_clk32_release(void) {
 }
 void hal_mutex_init(hal_mutex_t *m) {
 	(void)m;

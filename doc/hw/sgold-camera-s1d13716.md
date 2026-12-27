@@ -107,7 +107,7 @@ these tables is without a user, and the stock waits for its frames on the resour
 
 | Stock | FW89 | Why |
 |---|---|---|
-| SSC0 | DIF | one bus for screen and camera |
+| SSC0 | DIF; a memory pattern read back when the camera opens chooses DMA or word by word reading | one bus for screen, card and camera. **Not proven on a phone** |
 | The chip puts the view on the panel | the picture is read and drawn by the CPU | FW89's own screens lie over it |
 | Panel registers set at the wake | left out | nothing uses them |
 | Waits without a limit | limits, and a line in the log | a sensor that stops must not hang the phone |
@@ -115,4 +115,5 @@ these tables is without a user, and the stock waits for its frames on the resour
 
 ## The emulator
 
-It has the register protocol through the DIF but no camera, no frame line and no SSC0 function of the DIF's pins.
+It has the register protocol through the DIF, with a fault in it, but no camera, no frame line and no SSC0
+function of the DIF's pins ([emu-gaps](../emu-gaps/2026-12-27-sgold-bridges-without-camera.md)).

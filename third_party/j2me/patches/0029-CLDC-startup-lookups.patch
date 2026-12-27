@@ -1,0 +1,46 @@
+--- a/cldc/src/vm/share/verifier/VerifyMethodCodes.cpp
++++ b/cldc/src/vm/share/verifier/VerifyMethodCodes.cpp
+@@ -307,8 +307,10 @@
+   // offset in stackmaps points to the beginning of an instruction.
+   const int mybci = bci();
++  bool at_stackmap = false;
+   if (_current_stackmap_index < _num_stackmaps) {
+     int next_stackmap_bci =
+       frame()->get_stackmap_entry_offset(_current_stackmap_index);
+     if (next_stackmap_bci == mybci) {
++      at_stackmap = true;
+       _current_stackmap_index += 2;             // This offset is good.
+     } else if (next_stackmap_bci < mybci) {
+@@ -317,6 +319,9 @@
+   }
+
+-  // Make sure that we have an appropriate stack map for this instruction
+-  frame()->check_current_target(method(), mybci, no_control_flow() JVM_CHECK);
++  // The ordered walk above already detects an absent map. For fall-through
++  // that is a no-op. After a control transfer the map is mandatory.
++  if (at_stackmap || no_control_flow()) {
++    frame()->check_current_target(method(), mybci, no_control_flow() JVM_CHECK);
++  }
+
+ #ifndef PRODUCT
+--- a/cldc/src/vm/share/ROM/ROMWriter.hpp
++++ b/cldc/src/vm/share/ROM/ROMWriter.hpp
+@@ -419,5 +419,5 @@
+   };
+
+-#define NUM_TEXT_KLASS_BUCKETS 128
++#define NUM_TEXT_KLASS_BUCKETS 512
+
+   void visit_already_seen(RomOopVisitor *visitor, int npass JVM_TRAPS);
+--- a/cldc/src/vm/share/ROM/ROM.cpp
++++ b/cldc/src/vm/share/ROM/ROM.cpp
+@@ -882,5 +882,8 @@
+ #endif
+   juint code = byte_offset / 4;
+-  int index = ((int)code) % _rom_text_klass_table_size;
++  // The writer uses a power of two. Avoid software division on ARM.
++  const juint buckets = _rom_text_klass_table_size;
++  GUARANTEE(buckets && !(buckets & (buckets - 1)), "power of two");
++  const juint index = code & (buckets - 1);
+
+   OopDesc**p = (OopDesc**)(_rom_text_klass_table[index]);

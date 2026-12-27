@@ -217,6 +217,11 @@ static void test_turn(void) {
 	CHECK(open_at("l.png") == 'L');
 	zoom_toggle(v);
 	CHECK(zoomed(v));
+	int cy = v->cy;
+	CHECK(view_key(v->s, &(struct fw89_key){.type = FW89_KEY_PRESS, .role = FW89_ROLE_UP}));
+	CHECK(v->cy < cy);
+	CHECK(view_key(v->s, &(struct fw89_key){.type = FW89_KEY_REPEAT, .role = FW89_ROLE_DOWN}));
+	CHECK(v->cy == cy);
 	pan(v, 2, 0);
 	pan(v, 0, -3);
 	middle(v, &x0, &y0);
@@ -241,8 +246,12 @@ static void test_list(void) {
 	CHECK(shown() == 'c' && v->n == 3 && v->at == 1 && !strcmp(v->path, file("c.png")));
 	step(v, 1);
 	CHECK(shown() == 'a' && v->at == 2);
-	step(v, 1);
+	CHECK(view_key(v->s, &(struct fw89_key){.type = FW89_KEY_PRESS, .role = FW89_ROLE_DOWN}));
 	CHECK(shown() == 'b' && v->at == 0);
+	CHECK(view_key(v->s, &(struct fw89_key){.type = FW89_KEY_REPEAT, .role = FW89_ROLE_DOWN}));
+	CHECK(v->at == 0);
+	CHECK(view_key(v->s, &(struct fw89_key){.type = FW89_KEY_PRESS, .role = FW89_ROLE_UP}));
+	CHECK(shown() == 'a' && v->at == 2);
 	fw89_app_pictures.open(&the_app, "list:3\n/a\n/b");
 	CHECK(!strcmp(last_error, "gallery.open_failed"));
 	/* Files' again: the folder by name. */

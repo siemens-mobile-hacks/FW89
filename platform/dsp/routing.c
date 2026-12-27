@@ -153,8 +153,8 @@ static int op_wait(void *ctx, unsigned int ms) {
 
 /*
  * The external amplifier client (doc/hw/audio-scripts.md facts 52, 56-59): only a car kit or the
- * Mobile Music Set registers one, and FW89 supports neither, so there is none and the request
- * goes on at once, as on the stock.
+ * Mobile Music Set registers one on the stock. FW89 uses the stereo outputs for the S75 set
+ * without a separate amplifier client.
  */
 static int op_ext(void *ctx, unsigned int op, unsigned int value) {
 	static bool said;

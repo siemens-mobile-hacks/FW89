@@ -9,6 +9,7 @@
 
 #include <fw89/bluetooth.h>
 #include <fw89/system/card.h>
+#include <fw89/system/idle.h>
 #include <fw89/system/store.h>
 #include <fw89/system/target.h>
 #include <fw89/t9.h>
@@ -356,6 +357,7 @@ enum {
 	D_PERCENT,
 	D_GRID,
 	D_SWITCHER,
+	D_WIDGETS,
 	D_COUNT
 };
 
@@ -380,6 +382,47 @@ static const char *const percents[] = {
 
 static const char *switcher_look(bool list) {
 	return fw89_tr(list ? "settings.look_list" : "settings.look_cards");
+}
+
+static const char *slot_title(bool top) {
+	return fw89_tr(top ? "extras.widget_top" : "extras.widget_bottom");
+}
+
+static void widget_row(fw89_screen *s, unsigned i, struct fw89_row *r) {
+	(void)s;
+	r->label = slot_title(i == 0);
+	r->sub = fw89_idle_widget_name(fw89_idle_get(i == 0));
+	r->tail = FW89_TAIL_NEXT;
+}
+
+static void widgets_build(fw89_screen *s) {
+	fw89_title(s, fw89_tr("extras.widget"));
+	fw89_list(s, 2, FW89_ROW_DOUBLE, widget_row, 0);
+	back_softkeys(s, true);
+}
+
+static void widget_chosen(fw89_screen *s, int index) {
+	if (index < 0)
+		return;
+	if (fw89_idle_set(fw89_list_focus(s) == 0, index))
+		fw89_error(fw89_tr("settings.save_failed"));
+	else
+		fw89_list_refresh(s);
+}
+
+static void widget_activate(fw89_screen *s, unsigned row) {
+	const char *items[FW89_IDLE_COUNT];
+	for (unsigned i = 0; i < FW89_IDLE_COUNT; i++)
+		items[i] = fw89_idle_widget_name(i);
+	fw89_sheet(s, slot_title(row == 0), items, FW89_IDLE_COUNT, fw89_idle_get(row == 0),
+	        widget_chosen);
+}
+
+static const struct fw89_screen_def widgets_def = {
+        .id = "idle-widgets", .build = widgets_build, .activate = widget_activate};
+
+static void push_widgets(fw89_app *app) {
+	fw89_screen_push(app, &widgets_def, NULL);
 }
 
 static void display_row(fw89_screen *s, unsigned i, struct fw89_row *r) {
@@ -417,6 +460,13 @@ static void display_row(fw89_screen *s, unsigned i, struct fw89_row *r) {
 		r->kind = FW89_ROW_SINGLE;
 		r->icon = FW89_ICON_FILE_IMAGE;
 		r->label = fw89_tr("settings.wallpaper_reset");
+		return;
+	}
+	if (i == D_WIDGETS) {
+		r->kind = FW89_ROW_SINGLE;
+		r->icon = FW89_ICON_CLOCK;
+		r->label = fw89_tr("extras.widget");
+		r->tail = FW89_TAIL_NEXT;
 		return;
 	}
 	if (i == D_GRID) {
@@ -473,6 +523,8 @@ static void display_activate(fw89_screen *s, unsigned row) {
 		fw89_screen_push(fw89_screen_app(s), &backlight_def, NULL);
 	else if (row == D_PERCENT)
 		fw89_screen_push(fw89_screen_app(s), &percent_def, NULL);
+	else if (row == D_WIDGETS)
+		push_widgets(fw89_screen_app(s));
 	else if (row == D_SWITCHER)
 		fw89_screen_push(fw89_screen_app(s), &switcher_def, NULL);
 	else if (row == D_THEME)
@@ -1426,6 +1478,7 @@ static const struct {
         {"display", push_display},
         {"display/backlight", push_backlight},
         {"display/switcher", push_switcher},
+        {"display/widgets", push_widgets},
         {"display/theme", themes_push},
         {"display/icons", icon_packs_push},
         {"display/fonts", fonts_push},

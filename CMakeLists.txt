@@ -41,6 +41,18 @@ add_compile_definitions(__NuttX__)
 # __FILE__ in the Osmocom logs and asserts: no folders of the machine that builds.
 add_compile_options("-fmacro-prefix-map=${FW89_ROOT}/=" "-fmacro-prefix-map=${CMAKE_BINARY_DIR}/="
 	"-fmacro-prefix-map=${FW89_ROOT}/build/osmocom-src/=")
+# ccache passes the compiler the paths relative to this directory (tools/fw89.py, compiler_launcher):
+# the same names for them. The last option that matches counts.
+file(RELATIVE_PATH image "${FW89_ROOT}/build" "${FW89_OUT}")
+file(RELATIVE_PATH from_out "${CMAKE_BINARY_DIR}" "${FW89_OUT}")
+file(RELATIVE_PATH from_build "${CMAKE_BINARY_DIR}" "${FW89_ROOT}/build")
+file(RELATIVE_PATH from_root "${CMAKE_BINARY_DIR}" "${FW89_ROOT}")
+foreach(var image from_out from_build from_root)
+	string(REGEX REPLACE "/+$" "" ${var} "${${var}}")
+endforeach()
+add_compile_options("-fmacro-prefix-map=${from_out}/=build/${image}/" "-fmacro-prefix-map=${from_build}/=build/"
+	"-fmacro-prefix-map=${from_build}/osmocom-src/=" "-fmacro-prefix-map=${from_root}/="
+	"-fdebug-prefix-map=${FW89_ROOT}=.")
 
 set(CMAKE_C_FLAGS_RELEASE "-Os -g -DNDEBUG")
 set(CMAKE_C_FLAGS_DEBUG "-Og -g -DFW89_DEBUG=1 -DSIEGSM_DEBUG=1")
@@ -118,6 +130,8 @@ endfunction()
 if(FW89_BOARD STREQUAL "sgold-132x176")
 	add_compile_definitions(FW89_SGOLD_FULL=1)
 	set(FW89_SGOLD_FULL ON)
+	# With -Og it is larger than the SGOLD phones' 5.75 MiB for code (os/nuttx/boards/pmb887x/scripts/ld.script).
+	string(REPLACE "-Og" "-Os" CMAKE_C_FLAGS_DEBUG "${CMAKE_C_FLAGS_DEBUG}")
 endif()
 
 # Bluetooth, decided at run time by the board's data; the 8 MiB cable image has no room for it.
@@ -158,7 +172,9 @@ set_property(GLOBAL PROPERTY FW89_APPS)
 if(FW89_BOARD MATCHES "^(sgold2-240x320|el71|e71)$")
 	set(FW89_DIRECT_CAMERA ON)
 endif()
-if(FW89_DIRECT_CAMERA OR FW89_BOARD MATCHES "^(sgold2-132x176|s75)$")
+# The SGOLD phones' camera is behind their display bridge; the 8 MiB cable image has no room for it.
+if(FW89_DIRECT_CAMERA OR FW89_BOARD MATCHES "^(sgold2-132x176|s75)$" OR
+		(FW89_SGOLD_FULL AND NOT FW89_RAMBOOT))
 	set(FW89_HAS_CAMERA ON)
 endif()
 # Apps that are UI-app packages in the apps area instead of code in the image (D131): the image
@@ -212,9 +228,9 @@ if(FW89_PACKAGED_APPS STREQUAL "default")
 	if(NOT FW89_SGOLD_SHELL AND NOT (FW89_SGOLD_FULL AND FW89_RAMBOOT))
 		list(APPEND FW89_PACKAGED agave)
 	endif()
-	# Built but not preinstalled: the S66's 8 MiB apps area has no room for it beside the others.
+	# Built but not preinstalled: the 8 MiB apps area has no room for them beside the others.
 	if(FW89_SGOLD_FULL)
-		set(FW89_PACKAGES_ON_REQUEST agave)
+		set(FW89_PACKAGES_ON_REQUEST agave archives)
 	endif()
 elseif(FW89_PACKAGED_APPS STREQUAL "none")
 	set(FW89_PACKAGED)

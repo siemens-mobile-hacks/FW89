@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: MIT
 """FW89's build front end (doc/development.md, "Building FW89").
 
+  tools/fw89.py build release|debug|ram|bringup|all [--board B ...] [--parallel N] [--fresh]
   tools/fw89.py build --board el71|e71|sgold2-240x320|s75|s68|sgold2-132x176|s66|sgold-132x176 [--debug] [--config fw89|nsh|bare]
                       [--fresh] [-v] [--ram]
   tools/fw89.py flash --board B [--debug] [--config C] [--base FULLFLASH] [--data-dir DIR | --blank-data] [--out FILE]
@@ -79,6 +80,8 @@ and written as in a flash image. --config bare builds os/bare's first light
 """
 
 import argparse
+import concurrent.futures
+import contextlib
 import fcntl
 import filecmp
 import hashlib
@@ -98,7 +101,9 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'tools'))
 sys.path.insert(0, str(ROOT / 'tools/boardgen'))
 import boardgen as board_images  # noqa: E402
+import build_stamp  # noqa: E402
 import image_files  # noqa: E402
+import targets  # noqa: E402
 if __package__:
     from . import apps_image
 else:
@@ -455,6 +460,13 @@ def ccache():
     return None if os.environ.get('FW89_CCACHE') == '0' else shutil.which('ccache')
 
 
+def compiler_launcher():
+    """The userland's compiler launcher for CMake: ccache with paths relative to this tree, so that
+    the worktrees share what they compiled (CMakeLists.txt keeps __FILE__ the same)."""
+    tool = ccache()
+    return f'env;CCACHE_BASEDIR={ROOT};{tool}' if tool else ''
+
+
 def ccache_bin():
     """A directory whose cross compilers are ccache (its masquerade mode), for NuttX's and
     phoneME's makefiles, which call them by name; or None."""
@@ -679,11 +691,8 @@ def build_fw89(board, debug, fresh, jobs):
                     else:
                         from sgold.ntc import generate as generate_ntc
                     generate_ntc(Path(source) if source else None, gen)
-                    if __package__:
-                        from .sgold.routes import generate as generate_routes
-                    else:
-                        from sgold.routes import generate as generate_routes
-                    generate_routes(gen, log)
+                    camera = runpy.run_path(str(Path(__file__).parent / 're' / 'stock_sgold_camera.py'))
+                    camera['generate'](['s66'], gen, log)
             else:
                 if __package__:
                     from . import embedded_audio
@@ -721,7 +730,7 @@ def build_fw89(board, debug, fresh, jobs):
         # The program that writes firmware updates is data in the image (doc/updates.md).
         log(f'updater ({board})')
         run([ROOT / 'os/updater/build.sh', gen, out / 'updater', *(['sgold'] if full else [])], cwd=ROOT, logfile=logfile)
-    incremental = os.environ.get('FW89_INCREMENTAL') == '1' and not fresh
+    incremental = not fresh
     export, head, ldscript = build_export(out, board, cfg, gen, fresh, jobs, logfile, incremental)
 
     java_args = []
@@ -784,7 +793,7 @@ def build_fw89(board, debug, fresh, jobs):
                  f'-DNUTTX_HEAD_OBJ={head}', f'-DFW89_LDSCRIPT={ldscript}',
                  f'-DFW89_PYTHON={sys.executable}', f'-DFW89_TELEPHONY={"ON" if has_telephony(cfg) else "OFF"}',
                  f'-DFW89_OSMOCOM_SRC={OSMOCOM_SRC}', f'-DFW89_RAMBOOT={"ON" if RAM else "OFF"}'] + java_args
-    launcher = ccache() or ''
+    launcher = compiler_launcher()
     configure += [f'-DCMAKE_C_COMPILER_LAUNCHER={launcher}', f'-DCMAKE_CXX_COMPILER_LAUNCHER={launcher}']
     # Ninja tracks CMake files and CONFIGURE_DEPENDS globs. The command line is ours.
     stamp = cmake_dir / 'fw89-config.json'
@@ -998,16 +1007,40 @@ def publish_install(board, debug):
     log(f'install at raw offset 0x80000: {path}')
 
 
-def build_image(name, debug, fresh, jobs):
-    """The flash image for NAME (a board or an image's name) and, for a shared image, each
-    phone's view of it. check.sh's builds may ask for one image from two phones at once: one
-    build at a time."""
-    image = image_for(name) if name in BOARDS else name
-    lock_path = ROOT / 'build' / f'{out_dir(image, debug).name}.lock'
+@contextlib.contextmanager
+def made(name, debug, fresh, dirs=()):
+    """One build at a time of the image in out_dir(NAME), also when two phones ask for it at once.
+    Yields True if it has to be built; False if it is what its sources would make now. DIRS: the
+    other directories it leaves files in."""
+    out = out_dir(name, debug)
+    dirs = [out, *dirs]
+    lock_path = ROOT / 'build' / f'{out.name}.lock'
     lock_path.parent.mkdir(parents=True, exist_ok=True)
     with open(lock_path, 'w') as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
-        phones = phones_of(image)
+        target = [name, CONFIG, RAM, debug]
+        key = build_stamp.inputs(ROOT, target)
+        if not fresh and build_stamp.current(out, key, dirs):
+            log(f'{out.relative_to(ROOT)}: up to date')
+            yield False
+            return
+        build_stamp.forget(out)
+        yield True
+        # A source edited meanwhile may be in the image or not.
+        if build_stamp.inputs(ROOT, target) == key:
+            build_stamp.save(out, key, dirs)
+        else:
+            log(f'{out.relative_to(ROOT)}: the sources changed during the build, the next one builds it again')
+
+
+def build_image(name, debug, fresh, jobs):
+    """The flash image for NAME (a board or an image's name) and, for a shared image, each
+    phone's view of it."""
+    image = image_for(name) if name in BOARDS else name
+    phones = phones_of(image)
+    with made(image, debug, fresh, [out_dir(b, debug) for b in phones if b != image]) as needed:
+        if not needed:
+            return image_path(image, debug, 'fw89')
         try:
             for board in phones:
                 install_path(board, debug).unlink(missing_ok=True)
@@ -1021,7 +1054,44 @@ def build_image(name, debug, fresh, jobs):
         return img
 
 
+def build_sets(a):
+    """The images of the sets named (tools/targets.py), several at once, each by a run of its own
+    with its output in build/build-<image>.log."""
+    if a.debug or a.config != 'fw89' or a.ram:
+        raise BuildError('--debug, --ram and --config are for one image (--board), not for sets')
+    phones = tuple(dict.fromkeys(a.board or targets.MAIN + ('s66',)))
+    try:
+        wanted = targets.chosen(a.sets, phones)
+    except ValueError as exc:
+        raise BuildError(str(exc)) from exc
+    cpus = os.cpu_count() or 4
+    workers = max(1, min(a.parallel or cpus // 2, len(wanted)))
+    # Twice each one's share of the cores: a build often waits or runs one step (phoneME, the link).
+    jobs = max(1, -(-2 * a.jobs // workers))
+
+    def one(t):
+        name = '-'.join(t.output)
+        path = ROOT / 'build' / f'build-{name}.log'
+        t0 = time.monotonic()
+        with open(path, 'w') as out:
+            rc = subprocess.run([sys.executable, __file__, 'build', *t.args, '-j', str(jobs),
+                                 *(['--fresh'] if a.fresh else [])], stdout=out, stderr=subprocess.STDOUT).returncode
+        current = ': up to date' in path.read_text(errors='replace')
+        log(f'{name}: ' + (f'FAIL, see {path.relative_to(ROOT)}' if rc else 'up to date' if current
+                           else f'built in {time.monotonic() - t0:.0f} s'))
+        return name if rc else None
+
+    (ROOT / 'build').mkdir(exist_ok=True)
+    log(f'{len(wanted)} images, {workers} at once')
+    with concurrent.futures.ThreadPoolExecutor(workers) as pool:
+        failed = [name for name in pool.map(one, wanted) if name]
+    if failed:
+        raise BuildError(f'{len(failed)} of {len(wanted)} images failed: {", ".join(failed)}')
+
+
 def cmd_build(a):
+    if a.sets:
+        return build_sets(a)
     done = set()
     for board in a.board:
         t0 = time.monotonic()
@@ -1036,13 +1106,18 @@ def cmd_build(a):
                              f'({", ".join(SHARED_IMAGES[board])})')
         if a.config == 'nsh':
             nuttx_config('nsh', a.debug)
-            build_nsh(board, a.fresh, a.jobs)
+            # The pulse diagnostic goes to a directory of its own.
+            with made(board, a.debug, a.fresh or 'FW89_S66_PULSE' in os.environ) as needed:
+                if needed:
+                    build_nsh(board, a.fresh, a.jobs)
         elif a.config == 'bare':
             if a.debug:
                 raise BuildError('--debug applies to the fw89 configuration only')
             build_bare(board)
         elif RAM or board in ('s66', 'sgold-132x176'):
-            build_fw89(board, a.debug, a.fresh, a.jobs)
+            with made(board, a.debug, a.fresh) as needed:
+                if needed:
+                    build_fw89(board, a.debug, a.fresh, a.jobs)
         else:
             image = image_for(board) if board in BOARDS else board
             if image in done:
@@ -1405,9 +1480,13 @@ def main():
         sp.add_argument('-v', '--verbose', action='store_true', help='show every command\'s output')
 
     sp = sub.add_parser('build', help='build the image')
+    sp.add_argument('sets', nargs='*', metavar='SET',
+                    help=f'every image of a set, several at once: {", ".join(targets.SETS)} or all '
+                    '(of all phones, or of those of --board)')
     common(sp, images=True)
+    sp.add_argument('--parallel', type=int, help='images at once with SET (default: half the cores)')
     sp.add_argument('--fresh', action='store_true',
-                    help='make the NuttX tree and the CMake directory afresh')
+                    help='build everything again: a new NuttX tree, VM and CMake directory')
     sp.add_argument('--ram', action='store_true',
                     help='RAM-boot payload for the bsp\'s boot.sh (doc/ramboot.md)')
     sp.set_defaults(func=cmd_build)
@@ -1482,7 +1561,7 @@ def main():
     if RAM and getattr(a, 'config', 'fw89') == 'nsh':
         if a.cmd != 'build' or a.board != ['s66']:
             sys.exit('fw89: error: --config nsh --ram is only available for --board s66')
-    if a.cmd != 'run' and not a.board:
+    if a.cmd != 'run' and not a.board and not getattr(a, 'sets', None):
         a.board = list(BOARDS)
         if a.cmd == 'build' and CONFIG == 'fw89' and not RAM and not a.debug:
             a.board.append('sgold-132x176')

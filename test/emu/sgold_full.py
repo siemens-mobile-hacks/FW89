@@ -30,10 +30,10 @@ import emu  # noqa: E402
 # Hashes only. Never publish the control or images of its contents.
 SCREENS = {
     'home': '1751ce1e3121be999d756279454e642f7408d7ac1aa9a7c30c0851dd4cb109a5',
-    'menu': 'df34ce6c4eb20b2dcffd0dabb3ebbfeb154cf16901b7168e1996a42055c374a6',
-    'music': 'e77e16a293c8e265e252a7536e0d10b1b2681244168ebe1d5fd9f053132ba988',
-    'files': '6fdfb5ffede94d928a2e8118fee816032078805e581b772fd281617acfb6e9e1',
-    'apps': '6a6d542652d366d49f02d6fd6179756a730d3712d678ba8c471e39cbf7843487',
+    'menu': '682f813b6955c46a1029bbd88c73fc0bd34df04a3f0506b982cf87a157bd29c3',
+    'music': '6d2c7ea1e9338be54a1ce40d8a3c976edb029258e7418110fc70d099c8ade2a9',
+    'files': '18dd36120811ff94dd91fcb05da7c7771eafa4288ffbeefa0e1436d1adab568f',
+    'apps': '9b589c7f31d04c561ea0bb3222254b0144ff61ae09595d62935dc19d534e0240',
     'terminal': '2cc231ceaba0499829164752b06df2609df36eec404aea06c4a6400eca58f80a',
     'settings': '1132cb123b775d8728a55de017011fe839e6bf49e5f9f8b2f5ea3802e40468cd',
     'stock': '5645e0a84488ee4a32acd1f9c14996a71d2b65f9779187f6e8682c3e7fedc61d',
@@ -288,7 +288,7 @@ def exercise(name, flash, ram=None):
             if app == 'files':
                 files()
             if app == 'apps':
-                press('down', 11)  # OceanBattle
+                press('down', 12)  # OceanBattle
                 press('kp_enter')
                 screen('midlet')
                 press('kp_enter')
@@ -554,7 +554,7 @@ def main():
         require(original.read_bytes() == base, 'restoration mismatch')
         reject_bad_stream(args.name + '-bad', base, image, Path(tmp))
         # The kit's apps file: the image's default packages (D131), as the Flasher writes it.
-        default_apps(flash)
+        default_apps(flash, ('t9ru', 'archives'))
         try:
             exercise(args.name, flash)
         finally:

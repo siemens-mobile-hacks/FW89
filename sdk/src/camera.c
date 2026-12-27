@@ -100,6 +100,16 @@ static int encode_still(
 	return ret;
 }
 
+static int tag_still(void *ctx, const uint8_t *data, size_t n) {
+	const struct still *s = ctx;
+	void *work = malloc(enc_jpeg_wrap_work());
+	int fd = s->fd,
+	    ret = !work ? -ENOMEM
+	                : enc_jpeg_tag(&s->exif, data, n, write_fd, &fd, work);
+	free(work);
+	return ret;
+}
+
 static int wrap_still(
         void *ctx, unsigned width, unsigned height, const uint8_t *data, size_t n) {
 	const struct still *s = ctx;
@@ -130,11 +140,7 @@ int fw89_camera_close(void) {
 
 int fw89_camera_size(unsigned index, unsigned *width, unsigned *height) {
 #ifdef FW89_HAS_CAMERA
-	if (index >= CAMERA_SIZES || !width || !height)
-		return -EINVAL;
-	*width = camera_sizes[index].width;
-	*height = camera_sizes[index].height;
-	return 0;
+	return camera_still_size(index, width, height);
 #else
 	(void)index;
 	(void)width;
@@ -159,9 +165,7 @@ int fw89_camera_aim(bool video, unsigned size, unsigned zoom) {
 
 int fw89_camera_zoom(unsigned step) {
 #ifdef FW89_HAS_CAMERA
-	if (step >= CAMERA_ZOOMS)
-		return -EINVAL;
-	return (int)((10u * camera_zooms[0] + camera_zooms[step] / 2u) / camera_zooms[step]);
+	return camera_zoom(step);
 #else
 	return step ? -EINVAL : 10;
 #endif
@@ -200,12 +204,19 @@ int fw89_camera_shoot(unsigned index, unsigned zoom, enum fw89_camera_flash flas
 #ifdef FW89_HAS_CAMERA
 	if (format > FW89_CAMERA_BMP || flash > FW89_CAMERA_FLASH_AUTO || quality < 1 || quality > 100)
 		return -EINVAL;
+	if (format == FW89_CAMERA_BMP && !camera_lends_pictures())
+		return -ENOTSUP;
+	if (fd < 0)
+		return -EBADF;
 	struct still s = {.format = format, .quality = quality, .fd = fd};
 	if (format == FW89_CAMERA_JPEG) {
 		still_exif(&s);
 		uint8_t reciprocals[128];
+		int ret = camera_jpeg_file(index, zoom, quality, tag_still, &s);
+		if (ret != -ENOTSUP)
+			return ret;
 		enc_jpeg_reciprocals(quality, reciprocals);
-		int ret = camera_jpeg(index, zoom, (enum camera_flash)flash, reciprocals, wrap_still, &s);
+		ret = camera_jpeg(index, zoom, (enum camera_flash)flash, reciprocals, wrap_still, &s);
 		if (ret != -ENOTSUP)
 			return ret;
 	}
@@ -247,12 +258,26 @@ int fw89_camera_dump(unsigned index, int fd) {
 #define SOUND_BITS   64000u
 
 /* width, height, MPEG-4 qp, Motion JPEG quality */
-static const uint16_t video_sizes[][4] = {{176, 144, 8, 80}, {320, 240, 6, 80}};
+static const struct video_size {
+	uint16_t width, height, qp, quality;
+} video_sizes[] = {{176, 144, 8, 80}, {320, 240, 6, 80}, {128, 96, 6, 80}};
+
+/* The phone's size of that number (camera_video_size). */
+static const struct video_size *video_size(unsigned index) {
+	unsigned w, h;
+	if (camera_video_size(index, &w, &h))
+		return NULL;
+	for (unsigned i = 0; i < sizeof(video_sizes) / sizeof(video_sizes[0]); i++)
+		if (video_sizes[i].width == w && video_sizes[i].height == h)
+			return &video_sizes[i];
+	return NULL;
+}
 
 static struct {
 	bool on, test, avi, kept; /* kept: a part of it is on the card for certain */
 	int fd, error, sound;
-	unsigned size, zoom; /* zoom: the last picture's */
+	const struct video_size *size;
+	unsigned zoom; /* the last picture's */
 	void *work;
 	void *fast; /* the MPEG-4 encoder's (platform/fastmem.h), NULL: none */
 	struct enc_rec *r;
@@ -357,7 +382,7 @@ static void pattern_pair(unsigned f, unsigned w, unsigned p, uint8_t *y0, uint8_
 }
 
 static void test_pair(void *ctx, unsigned p, uint8_t *y0, uint8_t *y1, uint8_t *cb, uint8_t *cr) {
-	pattern_pair(*(const unsigned *)ctx, video_sizes[rec.size][0], p, y0, y1, cb, cr);
+	pattern_pair(*(const unsigned *)ctx, rec.size->width, p, y0, y1, cb, cr);
 }
 
 static void test_preview_pair(
@@ -366,11 +391,7 @@ static void test_preview_pair(
 }
 
 int fw89_camera_video_size(unsigned index, unsigned *width, unsigned *height) {
-	if (index >= sizeof(video_sizes) / sizeof(video_sizes[0]) || !width || !height)
-		return -EINVAL;
-	*width = video_sizes[index][0];
-	*height = video_sizes[index][1];
-	return 0;
+	return camera_video_size(index, width, height);
 }
 
 static void record_free(void) {
@@ -385,20 +406,20 @@ static void record_free(void) {
 int fw89_camera_record_start(unsigned size, int fd, unsigned flags) {
 	if (rec.on)
 		return -EBUSY;
-	if (size >= sizeof(video_sizes) / sizeof(video_sizes[0]) || fd < 0)
+	const struct video_size *v = video_size(size);
+	if (!v || fd < 0)
 		return -EINVAL;
-	const unsigned w = video_sizes[size][0], h = video_sizes[size][1];
 	memset(&rec, 0, sizeof(rec));
 	rec.fd = fd;
-	rec.size = size;
+	rec.size = v;
 	rec.test = flags & FW89_RECORD_TEST;
 	rec.avi = flags & FW89_RECORD_AVI;
 	struct enc_rec_config c = {.format = rec.avi ? ENC_REC_AVI : ENC_REC_MP4,
-	        .width = (uint16_t)w,
-	        .height = (uint16_t)h,
+	        .width = v->width,
+	        .height = v->height,
 	        .fps = FW89_RECORD_FPS,
-	        .qp = video_sizes[size][2],
-	        .quality = video_sizes[size][3],
+	        .qp = v->qp,
+	        .quality = v->quality,
 	        .key_ms = FW89_RECORD_KEY_MS,
 	        .write = rec_write,
 	        .pwrite = rec_pwrite,
@@ -470,7 +491,7 @@ int fw89_camera_record_view(uint16_t *rgb, unsigned width, unsigned height) {
 	int ret;
 	if (rec.test) {
 		unsigned f = rec.frame;
-		struct enc_picture im = {video_sizes[rec.size][0], video_sizes[rec.size][1], test_pair, &f};
+		struct enc_picture im = {rec.size->width, rec.size->height, test_pair, &f};
 		rec.last_us = mono_us();
 		ret = enc_rec_picture(rec.r, &im, rec.last_us);
 		if (!ret && rgb)
@@ -478,7 +499,7 @@ int fw89_camera_record_view(uint16_t *rgb, unsigned width, unsigned height) {
 	} else {
 		struct camera_screen screen = {rgb, width, height};
 		ret = camera_video_frame(
-		        video_sizes[rec.size][0], video_sizes[rec.size][1], encode_frame, NULL, &screen);
+		        rec.size->width, rec.size->height, encode_frame, NULL, &screen);
 		struct camera_video_stats vs;
 		camera_video_stats(&vs);
 		rec.t_capture += vs.capture_us;
@@ -537,7 +558,7 @@ int fw89_camera_record_stop(void) {
 	printf("record: %s %ux%u, %lu pictures (%lu key, %lu skipped) in %lu ms, busy %lu ms (%lu %%), "
 	       "sound %d: %lu frames, silence %lu, cut %lu, dropped %lu, mic %lu samples in %lu ms; "
 	       "%lu bytes, %lu fragments: %d\n",
-	        rec.avi ? "avi" : "mp4", video_sizes[rec.size][0], video_sizes[rec.size][1],
+	        rec.avi ? "avi" : "mp4", rec.size->width, rec.size->height,
 	        (unsigned long)st.pictures, (unsigned long)st.keys, (unsigned long)st.dropped,
 	        (unsigned long)(span / 1000), (unsigned long)(rec.busy_us / 1000),
 	        (unsigned long)(span ? rec.busy_us * 100 / span : 0), rec.sound,

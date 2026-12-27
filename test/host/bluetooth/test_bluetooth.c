@@ -63,7 +63,7 @@ static bool scanned;
 static _Atomic unsigned scan_enable;
 static atomic_int elapsed, sleep_modes;
 static atomic_bool refuse_sleep, refuse_sniff, nudge;
-static atomic_int sniffs, unsniffs, failed_inquiries;
+static atomic_int sniffs, unsniffs, failed_inquiries, silent_inquiries, silent_names;
 static atomic_int page_scan; /* the last page's repetition mode and clock offset */
 static atomic_int paused; /* encryption, by the peer */
 static atomic_bool resume;
@@ -176,6 +176,10 @@ void platform_bt_wait(size_t count, unsigned ms) {
 		pthread_cond_timedwait(&kick_cond, &kick_lock, &until);
 	kicked = false;
 	pthread_mutex_unlock(&kick_lock);
+}
+
+void platform_bt_wait_idle(size_t count, unsigned ms) {
+	platform_bt_wait(count, ms);
 }
 
 static const uint8_t *script;
@@ -544,6 +548,10 @@ int platform_bt_write(const uint8_t *data, size_t size) {
 			event(1, (uint8_t[]){0x0c}, 1);
 			break;
 		}
+		if (silent_inquiries) {
+			silent_inquiries--;
+			break;
+		}
 		uint8_t result[15] = {1, 10, 20, 30, 40, 50, 60, 2, [13] = 0x34, 0x12};
 		if (rounds) {
 			int round = rounds++;
@@ -575,6 +583,10 @@ int platform_bt_write(const uint8_t *data, size_t size) {
 		break;
 	case 0x0419: {
 		assert(size == 14);
+		if (silent_names) {
+			silent_names--;
+			break;
+		}
 		if (disconnect_on_name) {
 			event(15, status, sizeof(status));
 			event(5, (uint8_t[]){0,1,0,0x13}, 4);
@@ -1422,6 +1434,30 @@ static void test_failed_search(void) {
 	}
 }
 
+/* The controller doesn't end an inquiry, or doesn't answer a name request. */
+static void test_silent_search(void) {
+	for (int name = 0; name < 2; name++) {
+		int before = opens;
+		*(name ? &silent_names : &silent_inquiries) = 1;
+		assert(!fw89_bluetooth_discover());
+		struct fw89_bluetooth_status s;
+		for (int i = 0; i < 200; i++) {
+			fw89_bluetooth_status(&s);
+			if (s.state == FW89_BT_READY || s.state == FW89_BT_ERROR)
+				break;
+			elapsed++;
+			nanosleep(&(struct timespec){.tv_nsec = 50000000}, NULL);
+		}
+		assert(s.state == FW89_BT_READY && !s.error && !silent_names && !silent_inquiries);
+		assert(opens - before == name);
+	}
+	/* The reset left a lower rate, until Bluetooth restarts. */
+	assert(!fw89_bluetooth_enable(false));
+	wait_for(FW89_BT_OFF);
+	assert(!fw89_bluetooth_enable(true));
+	wait_for(FW89_BT_READY);
+}
+
 /* A controller that answers no wake-up is reset, at a lower rate, or ends in Error. */
 static void test_no_wake(const char *peer) {
 	assert(fw89_bluetooth_preferences(peer, 0, NULL, NULL, NULL, NULL, 0) >= 0);
@@ -1790,6 +1826,12 @@ static void inbox_test(void) {
 			languages += !memcmp(out + at, english, sizeof(english));
 		assert(records && languages == records && (int)end + 1 == n);
 	}
+	ask[9] = 0x0b;
+	assert(bt_sdp(ask, sizeof(ask), out, 640, BT_SPEAKER) > 60);
+	assert(bt_sdp(ask, sizeof(ask), out, 640, BT_AUDIO) == 11);
+	ask[9] = 0x0a;
+	assert(bt_sdp(ask, sizeof(ask), out, 640, BT_SPEAKER) == 11);
+	ask[9] = 5;
 	/* Remote control: a target with the player's keys and a controller for the headset's volume, each
 	 * AVRCP 1.4 over AVCTP 1.3. */
 	static const uint8_t classes[] = {0x0c, 0x0e, 0x0f}, records_of[] = {1, 2, 1};
@@ -1919,6 +1961,8 @@ int main(void) {
 	                  0x19,0x11,0x0b, 0x19,0x11,0x15};
 	assert(bt_sdp_profiles(attributes, sizeof(attributes)) == (1 | (1 << BT_HEADPHONES) | (1 << BT_AUDIO) |
 	                                               (1 << BT_LOCAL) | (1 << BT_REVERSE)));
+	attributes[15] = 0x0a;
+	assert(bt_sdp_profiles(attributes, sizeof(attributes)) & (1 << BT_SPEAKER));
 	for (unsigned i = 0; i < sizeof(attributes); i++)
 		assert(bt_sdp_profiles(attributes, i) == -EPROTO);
 	assert(!bt_sdp_profiles((uint8_t[]){0x36,0,0}, 3));
@@ -2302,6 +2346,11 @@ int main(void) {
 	assert(!fw89_bluetooth_disconnect());
 	wait_link(FW89_BT_DISCONNECTED);
 	/* Outgoing reconnect preferences don't block the host's selected mode. */
+	assert(fw89_bluetooth_mode(peer, FW89_BT_SPEAKER) == BT_SPEAKER);
+	bluetooth_shutdown();
+	bluetooth_restore();
+	wait_for(FW89_BT_READY);
+	assert(fw89_bluetooth_mode(peer, -1) == BT_SPEAKER);
 	assert(fw89_bluetooth_mode(peer, BT_WRITE) == BT_WRITE);
 	wait_link(FW89_BT_DISCONNECTED);
 	assert(!fw89_bluetooth_preferences(peer, 0, NULL, NULL, NULL, NULL, 0));
@@ -2417,6 +2466,7 @@ int main(void) {
 	assert(!fw89_bluetooth_enable(true));
 	wait_for(FW89_BT_READY);
 	test_failed_search();
+	test_silent_search();
 	test_no_wake(peer);
 	test_pages(peer);
 	assert(!fw89_bluetooth_enable(false));

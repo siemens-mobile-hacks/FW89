@@ -39,6 +39,7 @@ static const struct exti_pin exti_pins[] = {
         {GPIO_KP_OUT0, 2, 1},
 #ifdef FW89_BOARD_CPU_PMB8875
         {GPIO_USART1_RTS, 3, 0},
+        {GPIO_I2S3_CLK, 3, 1}, /* the camera's frames (doc/hw/sgold-camera-s1d13716.md) */
         {GPIO_KP_IN6, 2, HAL_EXTI_CAPCOM1_CC4},
 #else
         {GPIO_MMCI_DAT1, 2, 1},

@@ -27,6 +27,7 @@ Offsets are byte offsets in the channel record: 0xA0 bytes per channel at A8F046
 | S4 | The same 42-tone table is in every flash of the family that was searched, at other offsets: S65 sw50 (file 0x13DE924), CX65 (0x13B0400), CX70 (0x1523E1C), M75 (0x4CD9A0), S75 (0x103358C), E71 (0x220E68), C1F0/CF130 (0x10283DC), S66 (0x9B9438). Walked and hashed in EL71v45, E71 and S75: the same 1272 bytes, sha256 `93800d6c...dd670` (the hash FW89's tools accept). The M55 and A65 flashes have no `SRTF` data. | `SRTF` search over `/workspace/fullflashes-untracked` | read from the images |
 | S5 | **From a tone's number to its stream:** a table at A0219270, 16 bytes for each tone number 1 to 0x76 (`SAE_T_Prv_GetMelody` A0636EA8): the number of passes, the tone number, the kind (2 a single-voice SRT, 3 a three-voice SRT, 4 and 5 MIDI, 1, 7, 8 and A others) and a pointer to {address, length}. The 42 tones of S2 are of kind 2; the three-voice ones (kind 3) lie behind them. The firmware also knows SRT as a file type with the extension `.srt` (A0D2B7A0, A0855C5A). | tables read | read from the image |
 | S6 | The SRT code of EL71v45 is not the S65's or the S66's (the module A06E5E8A..A06E7114 has 110 of 2373 halfwords in common with both) and is the S75's (2025 of 2373, A0311BBA). The SGOLD players: "The player on SGOLD". | `tools/re/locate.py` | read from the images |
+| S7 | **A tone in a file of its own has no zero and no length:** the four bytes `SRTF`, then the words up to the file's end, on some with zeros behind the last command. Most start with the marker (`FFFA 0001`), `Popsicle.srt` with a note, `SilentMovie.srt` on the CX65, CX70 and M65 with a frequency the stock refuses (0xFAA4), which is a pause in FW89. All end in `FFF9 000N`. | `/Sounds/*.srt` of S66v34, ME75v22, CX70v56, M65v58 and CX65v50, read with sieffsimg | read from the files |
 
 So the SRT player and its tones are shared across the hardware family; FW89 supports the
 EL71/E71 (PMB887x) boards and the S75/S68, where the tones of S2 are the stock's own.
@@ -165,8 +166,8 @@ CX75's commands are the same with either). Differences, all deliberate:
 - **Register 40** (fact G7) stays as it is: FW89 never opens the ringer's path.
 - **No ringer.** Targets 2 and 3 are refused (`fw89 audio srt N 1` plays). No feature needs them: ringtones are PCM.
 
-**Files.** A record of fact S1 in a file of its own (`.srt`, told from subtitles by its magic
-`SRTF`) opens and plays in Music and Files like other music, from the library as well, and can be a
+**Files.** The stock's tone files (fact S7), and a record of fact S1 in a file of its own (`.srt`, told
+from subtitles by the magic `SRTF`), open and play in Music and Files like other music, from the library as well, and can be a
 ringtone. `lib/srt/render.c` makes PCM of it: each voice a square wave as the ringer makes it,
 without the overtones above half the rate, the notes with fact 14's lengths. A tone without an end
 plays for 20 s to the end of a pass. So it has the volume, the equalizer, the headset and Bluetooth

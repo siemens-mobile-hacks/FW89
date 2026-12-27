@@ -455,7 +455,7 @@ int fw_reading(unsigned high, unsigned low, unsigned normal, unsigned inverted, 
 '''
 BOARD_H = """#pragma once
 #include <stdint.h>
-struct fw89_board { uint32_t eelite; };
+struct fw89_board { uint32_t eelite; const uint16_t *level_mv; };
 const struct fw89_board *fw89_board(void);
 """
 NTC_H = """#include <stdint.h>
@@ -488,7 +488,7 @@ def build(tmp, **change):
            'lib/bus/include']
     subprocess.run([os.environ.get('CC', 'cc'), '-shared', '-fPIC', '-O1', '-std=gnu17', f'-I{dest}',
                     *(f'-I{ROOT / i}' for i in inc), '-o', lib, src,
-                    ROOT / 'platform/dsp/sha256.c'], check=True)
+                    ROOT / 'platform/dsp/sha256.c', ROOT / 'platform/power/light_battery.c'], check=True)
     fw = ctypes.CDLL(str(lib))
     fw.fw_tick.restype = ctypes.c_bool
     return fw

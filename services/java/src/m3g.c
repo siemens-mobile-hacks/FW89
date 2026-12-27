@@ -84,21 +84,39 @@ struct fxm {
 };
 
 static void fxm_make(struct fxm *x, const float *f, int rows) {
-	float mx = 0;
+	/* Positive binary32 bit patterns sort by magnitude. Scaling by a power
+	   of two and truncating needs only a shift of the significand, saving
+	   software float operations for every coefficient of every draw. */
+	uint32_t mx = 0;
 	for (int i = 0; i < rows * 4; i++) {
-		float a = fabsf_(f[i]);
-		if (a > mx)
+		union {
+			float f;
+			uint32_t u;
+		} v = {f[i]};
+		uint32_t a = v.u & 0x7fffffff;
+		if (a > mx && a <= 0x7f800000)
 			mx = a;
 	}
-	x->s = mx > 0 ? 28 - fexp(mx) : 0;
+	x->s = mx ? 28 + 126 - (int)(mx >> 23) : 0;
 	if (x->s > 120)
 		x->s = 120;
 	if (x->s < -100)
 		x->s = -100;
-	float k = pow2f(x->s > 126 ? 126 : x->s);
 	for (int i = 0; i < rows; i++) {
-		for (int j = 0; j < 4; j++)
-			x->m[i][j] = (int32_t)(f[i * 4 + j] * k);
+		for (int j = 0; j < 4; j++) {
+			union {
+				float f;
+				uint32_t u;
+			} v = {f[i * 4 + j]};
+			int exp = (int)(v.u >> 23 & 255);
+			int shift = exp - 127 - 23 + x->s;
+			/* Subnormals also truncate to zero at the maximum scale. */
+			uint32_t m = (v.u & 0x7fffff) | 0x800000;
+			int32_t q = exp == 255 || shift <= -24
+			                    ? 0
+			                    : (int32_t)(shift < 0 ? m >> -shift : m << shift);
+			x->m[i][j] = v.u >> 31 ? -q : q;
+		}
 	}
 	for (int i = rows; i < 4; i++)
 		memset(x->m[i], 0, sizeof(x->m[i]));
@@ -110,15 +128,30 @@ static inline int64_t fxm_row(const struct fxm *x, int r, int32_t a, int32_t b, 
 }
 
 /* The largest |row . (p, 1)| for |p| <= pmax. */
-static uint64_t fxm_bound(const struct fxm *x, int rows, uint32_t pmax) {
+static uint64_t fxm_bound(const struct fxm *x, int rows, uint32_t pmax, uint64_t *radius) {
 	uint64_t b = 0;
 	for (int r = 0; r < rows; r++) {
-		uint64_t s = (uint64_t)abs64(x->m[r][0]) * pmax + (uint64_t)abs64(x->m[r][1]) * pmax +
-		             (uint64_t)abs64(x->m[r][2]) * pmax + abs64(x->m[r][3]);
+		const int32_t *m = x->m[r];
+		uint64_t span = (abs64(m[0]) + abs64(m[1]) + abs64(m[2])) * pmax;
+		if (radius)
+			radius[r] = span;
+		uint64_t s = span + abs64(m[3]);
 		if (s > b)
 			b = s;
 	}
 	return b;
+}
+
+/* The same row bounds enclose every vertex in clip space. Compare after
+   shifting, exactly like outcode, to keep vertices on a clip plane. */
+static bool outside(const struct fxm *x, int shift, const uint64_t *radius) {
+	int64_t w = ((int64_t)x->m[3][3] + (int64_t)radius[3]) >> shift;
+	for (int r = 0; r < 3; r++) {
+		int64_t center = x->m[r][3], span = (int64_t)radius[r];
+		if (((center - span) >> shift) > w || ((center + span) >> shift) < -w)
+			return true;
+	}
+	return false;
 }
 
 /* A scalar as m * 2^-s. */
@@ -260,7 +293,7 @@ struct rv {
 	int32_t fog;    /* 0..65536: 1 = no fog */
 	int32_t tex[4]; /* u0, v0, u1, v1: texels << 8 */
 	uint32_t back;  /* the back face's colour, ARGB (two-sided lighting) */
-	uint32_t code;  /* outcodes; bit 31: projected */
+	uint32_t code;  /* outcodes and vertex processing flags */
 	int32_t sx, sy; /* 16ths of a pixel */
 	int32_t sz;     /* depth << 12 */
 	uint32_t inv;   /* 1/w = inv * 2^-(31 + e) */
@@ -281,6 +314,7 @@ enum {
 	OC_GB = 256,
 	OC_GT = 512,
 	OC_CLIP = OC_N | OC_F | OC_GL | OC_GR | OC_GB | OC_GT,
+	OC_SHADED = 1u << 30,
 	OC_PROJECTED = 1u << 31,
 };
 
@@ -480,16 +514,26 @@ static void set_color(struct rv *v, const int32_t q[4], int32_t alpha_factor) {
 	v->col[3] = (int32_t)((a > 65535 ? 65535 : a) << 8);
 }
 
-static void vertex(const struct ctx *c, int i, struct rv *v) {
+static void position(const struct ctx *c, int i, struct rv *v) {
 	const struct m3g_draw *d = c->d;
 	int32_t p[3];
 	for (int k = 0; k < 3; k++)
 		p[k] = rd(d->pos.p, d->pos.type, i * 3 + k);
 	for (int r = 0; r < 4; r++)
-		v->c[r] = sat32(shr64(fxm_row(&c->clip, r, p[0], p[1], p[2]), c->clip_shift));
+		v->c[r] = (int32_t)(fxm_row(&c->clip, r, p[0], p[1], p[2]) >> c->clip_shift);
 	v->code = outcode(v->c);
+}
+
+/* Defer attributes and projection until a triangle survives trivial rejection.
+   A vertex shared by several strips is still shaded only once per draw. */
+static void shade(const struct ctx *c, int i, struct rv *v) {
+	const struct m3g_draw *d = c->d;
+	v->code |= OC_SHADED;
 	int32_t eye[3] = {0, 0, 0};
 	if (c->need_eye) {
+		int32_t p[3];
+		for (int k = 0; k < 3; k++)
+			p[k] = rd(d->pos.p, d->pos.type, i * 3 + k);
 		for (int r = 0; r < 3; r++)
 			eye[r] = sat32(shr64(fxm_row(&c->eye, r, p[0], p[1], p[2]), c->eye_shift));
 	}
@@ -582,6 +626,15 @@ static uint32_t q16_of_byte(uint32_t argb, int shift) {
 /* The largest |component| of the positions of vertices first..last. */
 static uint32_t max_component(const struct m3g_array *a, int first, int last) {
 	uint32_t m = 1;
+	if (a->type == 2) {
+		const int16_t *pos = a->p;
+		for (int i = first * 3; i < last * 3 + 3; i++) {
+			uint32_t x = (uint32_t)abs(pos[i]);
+			if (x > m)
+				m = x;
+		}
+		return m;
+	}
 	for (int i = first * 3; i < last * 3 + 3; i++) {
 		int32_t v = rd(a->p, a->type, i);
 		uint32_t x = v < 0 ? (uint32_t)-(int64_t)v : (uint32_t)v;
@@ -591,13 +644,15 @@ static uint32_t max_component(const struct m3g_array *a, int first, int last) {
 	return m;
 }
 
-static void setup(
+static bool setup(
         struct ctx *c, const struct m3g_target *t, const struct m3g_draw *d, int vmin, int vmax) {
 	const int32_t *st = d->st;
 	const float *fl = d->fl;
 	if (!tabs_made)
 		make_tabs();
-	memset(c, 0, sizeof(*c));
+	c->ntex = 0;
+	c->nlights = 0;
+	memset(c->amb_light, 0, sizeof(c->amb_light));
 	c->t = t;
 	c->d = d;
 	c->flags = (unsigned)st[S_FLAGS];
@@ -608,6 +663,56 @@ static void setup(
 	c->vy0 = vy > st[S_CLIP_Y0] ? vy : st[S_CLIP_Y0];
 	c->vx1 = vx + vw < st[S_CLIP_X1] ? vx + vw : st[S_CLIP_X1];
 	c->vy1 = vy + vh < st[S_CLIP_Y1] ? vy + vh : st[S_CLIP_Y1];
+	if (c->vx0 >= c->vx1 || c->vy0 >= c->vy1)
+		return false;
+	/* object -> eye: the modelview times the positions' scale and bias */
+	float sc = fl[L_POS_SCALE];
+	const float *b = &fl[L_POS_BIAS];
+	float a[16], pa[16];
+	for (int i = 0; i < 12; i += 4) {
+		const float *row = &fl[L_MV + i];
+		a[i] = row[0] * sc;
+		a[i + 1] = row[1] * sc;
+		a[i + 2] = row[2] * sc;
+		a[i + 3] = row[0] * b[0] + row[1] * b[1] + row[2] * b[2] + row[3];
+	}
+	a[12] = a[13] = a[14] = 0;
+	a[15] = 1;
+	/* Camera.PERSPECTIVE has just five nonzero entries. A generic
+	   projection may contain anything, including an off-axis frustum. */
+	const float *pr = &fl[L_PROJ];
+	if (pr[14] == -1 && pr[15] == 0 && pr[1] == 0 && pr[2] == 0 && pr[3] == 0 && pr[4] == 0 &&
+	        pr[6] == 0 && pr[7] == 0 && pr[8] == 0 && pr[9] == 0 && pr[12] == 0 && pr[13] == 0) {
+		for (int i = 0; i < 4; i++) {
+			pa[i] = pr[0] * a[i];
+			pa[i + 4] = pr[5] * a[i + 4];
+			pa[i + 8] = pr[10] * a[i + 8];
+			pa[i + 12] = -a[i + 8];
+		}
+		pa[11] += pr[11];
+	} else {
+		mul44(pa, pr, a);
+	}
+	uint32_t pmax = max_component(&d->pos, vmin, vmax);
+	fxm_make(&c->clip, pa, 4);
+	uint64_t radius[4];
+	int bb = bits64(fxm_bound(&c->clip, 4, pmax, radius));
+	/* Every shifted position fits in 30 magnitude bits. */
+	c->clip_shift = bb > 30 ? bb - 30 : 0;
+	if (outside(&c->clip, c->clip_shift, radius))
+		return false;
+
+	/* Reject a whole draw before setting up lighting, fog and textures
+	   if every vertex lies outside the same frustum plane. */
+	struct rv *verts = (struct rv *)d->scratch;
+	uint32_t common = OC_L | OC_R | OC_B | OC_T | OC_N | OC_F;
+	for (int i = vmin; i <= vmax; i++) {
+		position(c, i, &verts[i]);
+		common &= verts[i].code;
+	}
+	if (common)
+		return false;
+
 	c->cx16 = vx * 16 + vw * 8;
 	c->cy16 = vy * 16 + vh * 8;
 	c->hx16 = vw * 8;
@@ -622,26 +727,12 @@ static void setup(
 	c->zoff_factor = fl[L_OFFSET_FACTOR];
 	c->zoff_units = (int32_t)(fl[L_OFFSET_UNITS] * 4096.0f);
 
-	/* object -> eye: the modelview times the positions' scale and bias */
-	float sc = fl[L_POS_SCALE];
-	const float *b = &fl[L_POS_BIAS];
-	float sb[16] = {sc, 0, 0, b[0], 0, sc, 0, b[1], 0, 0, sc, b[2], 0, 0, 0, 1};
-	float mv[16], a[16], pa[16];
-	memcpy(mv, &fl[L_MV], 12 * sizeof(float));
-	mv[12] = mv[13] = mv[14] = 0;
-	mv[15] = 1;
-	mul44(a, mv, sb);
-	mul44(pa, &fl[L_PROJ], a);
-	uint32_t pmax = max_component(&d->pos, vmin, vmax);
-	fxm_make(&c->clip, pa, 4);
-	int bb = bits64(fxm_bound(&c->clip, 4, pmax));
-	c->clip_shift = bb > 30 ? bb - 30 : 0;
-
 	c->fog_mode = st[S_FOG_MODE];
+	c->fog_r = c->fog_g = c->fog_b_ = 0;
 	c->need_eye = (c->flags & F_LIGHTING) || c->fog_mode;
 	if (c->need_eye) {
 		fxm_make(&c->eye, a, 3);
-		bb = bits64(fxm_bound(&c->eye, 3, pmax));
+		bb = bits64(fxm_bound(&c->eye, 3, pmax, NULL));
 		c->eye_shift = bb - 29;
 		c->E = c->eye.s - c->eye_shift;
 	}
@@ -750,20 +841,18 @@ static void setup(
 		const float *rows[3] = {&tf[4], &tf[8], &tf[12]};
 		float m[12];
 		float kw[3] = {(float)t->w * 256.0f, (float)t->h * 256.0f, 1.0f};
-		for (int r = 0; r < 3; r++) {
+		t->proj = !(rows[2][0] == 0 && rows[2][1] == 0 && rows[2][2] == 0 && rows[2][3] == 1);
+		int nr = t->proj ? 3 : 2;
+		for (int r = 0; r < nr; r++) {
 			const float *R = rows[r];
 			for (int j = 0; j < 3; j++)
 				m[r * 4 + j] = R[j] * tsc * kw[r];
 			m[r * 4 + 3] = (R[0] * tb[0] + R[1] * tb[1] + R[2] * tb[2] + R[3]) * kw[r];
 		}
-		t->proj = !(rows[2][0] == 0 && rows[2][1] == 0 && rows[2][2] == 0 && rows[2][3] == 1);
-		if (t->proj) {
-			fxm_make(&t->m, m, 3);
-		} else {
-			fxm_make(&t->m, m, 2);
-		}
+		fxm_make(&t->m, m, nr);
 		c->ntex++;
 	}
+	return true;
 }
 
 /* --- clipping ------------------------------------------------------------------------------- */
@@ -1563,6 +1652,12 @@ static void draw_triangle(struct ctx *c, struct rv *verts, int i0, int i1, int i
 	uint32_t and_ = a->code & b->code & cc->code;
 	if (and_ & (OC_L | OC_R | OC_B | OC_T | OC_N | OC_F))
 		return;
+	if (!(a->code & OC_SHADED))
+		shade(c, i0, a);
+	if (!(b->code & OC_SHADED))
+		shade(c, i1, b);
+	if (!(cc->code & OC_SHADED))
+		shade(c, i2, cc);
 	uint32_t or_ = (a->code | b->code | cc->code) & OC_CLIP;
 	if (!or_) {
 		struct rv *p[3] = {a, b, cc};
@@ -1598,15 +1693,13 @@ void m3g_draw(const struct m3g_target *t, const struct m3g_draw *d) {
 		if (idx[i] > vmax)
 			vmax = idx[i];
 	}
-	if (vmax < 0)
+	/* Validate every index before reading positions or writing scratch. */
+	if (vmin < 0 || vmax < 0 || vmax >= d->st[S_COUNT])
 		return;
 	struct ctx c;
-	setup(&c, t, d, vmin, vmax);
-	if (c.vx0 >= c.vx1 || c.vy0 >= c.vy1)
+	if (!setup(&c, t, d, vmin, vmax))
 		return;
 	struct rv *verts = (struct rv *)d->scratch;
-	for (int i = vmin; i <= vmax; i++)
-		vertex(&c, i, &verts[i]);
 	int p = 0;
 	for (int s = 0; s < d->nlengths; s++) {
 		int n = d->lengths[s];

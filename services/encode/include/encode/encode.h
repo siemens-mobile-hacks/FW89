@@ -74,6 +74,12 @@ int enc_jpeg_wrap(unsigned width, unsigned height, unsigned quality, const struc
 /* Work memory for enc_jpeg_wrap. */
 size_t enc_jpeg_wrap_work(void);
 
+/* A whole JPEG file that a chip made, with exif (if not NULL) as an APP1 segment after its SOI and
+   without what follows its EOI marker. -EBADMSG when it has no SOI, frame header or EOI. Work as
+   enc_jpeg_wrap. */
+int enc_jpeg_tag(const struct enc_exif *exif, const uint8_t *data, size_t n, enc_write_fn write,
+        void *ctx, void *work);
+
 /* --- BMP ------------------------------------------------------------------------------------ */
 
 #define ENC_BMP_HEADER 54

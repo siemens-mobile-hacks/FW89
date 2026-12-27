@@ -20,6 +20,9 @@ void bt_media_handler(int (*send)(enum bt_media_key));
 /* Remote volume changes in the player's 0..20 range, on the same thread. */
 void bt_volume_handler(int (*send)(unsigned level));
 
+/* Received stereo PCM on the radio thread. Zero rate ends the feed. */
+void bt_speaker_handler(int (*write)(unsigned rate, const int16_t *pcm, size_t frames));
+
 /* Zero unless the active stream accepts SBC. */
 unsigned bt_sbc_rate(void);
 /* Zero unless an MPEG-4 LC VBR stream is available. */

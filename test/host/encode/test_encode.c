@@ -192,6 +192,22 @@ static void test_exif(const char *dir) {
 			assert(r && chip * r >= 256 - r && chip * r <= 256 + r);
 			assert(chip * 10 >= q * 8 && chip * 10 <= q * 13);
 		}
+
+	/* A chip's whole file: its bytes but SOI and what follows EOI, behind the Exif, which has the
+	   frame header's size. */
+	struct enc_exif exif = {.make = "Siemens", .model = "CX65", .year = 2026, .month = 1, .day = 2};
+	uint8_t segment[ENC_EXIF_MAX];
+	struct mem tagged = {malloc(1 << 20), 0, 1 << 20, 0}, padded = {malloc(1 << 20), 0, 1 << 20, 0};
+	memcpy(padded.data, plain.data, plain.len);
+	memset(padded.data + plain.len, 0, 9);
+	assert(!enc_jpeg_tag(&exif, padded.data, plain.len + 9, mem_write, &tagged, work));
+	size_t app1 = enc_exif(&exif, 320, 240, segment, sizeof(segment));
+	assert(app1 && tagged.len == plain.len + app1);
+	assert(!memcmp(tagged.data, plain.data, 2) && !memcmp(tagged.data + 2, segment, app1));
+	assert(!memcmp(tagged.data + 2 + app1, plain.data + 2, plain.len - 2));
+	assert(enc_jpeg_tag(&exif, padded.data, 200, mem_write, &tagged, work) == -EBADMSG);
+	assert(enc_jpeg_tag(&exif, padded.data + 1, plain.len, mem_write, &tagged, work) == -EBADMSG);
+	free(tagged.data), free(padded.data);
 	free(plain.data), free(with.data), free(wrapped.data), free(work), free(buf);
 }
 

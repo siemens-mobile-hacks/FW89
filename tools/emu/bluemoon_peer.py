@@ -6,12 +6,15 @@ which has no model of it (doc/emu-gaps/2026-12-19-bluemoon-controller.md).
     from bluemoon_peer import BlueMoon
     with BlueMoon(socket_path, trace_log) as chip:
         emu.py start ... --bt-serial SOCKET --trace-io PMIC,USART1,GPIO,CGU --trace-time
+        chip.wake_phone = lambda high: ...   the wire to GPIO 6 (phone_wire(NAME)), for its sleep
 
 It answers what the stocks expect of the chip at its start (doc/hw/bluetooth-stock.md, "BlueMoon
-start") and a few plain HCI commands after that. With radio, btvirt's H4 socket (tools/emu/bt_peer.py),
-everything but the vendor's commands goes there, so that the phone has a network of virtual devices. It learns of the reset from the traced PMIC writes to
-register 58. Every packet it gets is in chip.packets. The chip's answers here come from the stocks'
-own checks, not from a chip: this shows what a phone sends and when, not how a real one answers.
+start") and a few plain HCI commands after that; nobody answers a page. With radio, btvirt's H4 socket (tools/emu/bt_peer.py),
+everything but the vendor's commands goes there, so that the phone has a network of virtual devices. It
+learns of the reset from the traced PMIC writes to register 58 and of its wake line from those to
+GPIO 41. After FC0B it sleeps until that line rises, and pulls GPIO 6 when it has something for the
+phone. Every packet it gets is in chip.packets. The chip's answers here come from the stocks' own
+checks, not from a chip: this shows what a phone sends and when, not how a real one answers.
 """
 import re
 import socket
@@ -24,6 +27,8 @@ from contextlib import contextmanager
 from pathlib import Path
 
 RESET = re.compile(r'\[PMIC\] WRITE\[\d+\] 58: ([0-9A-F]{2})')
+WAKE = re.compile(r'WRITE\[\d\] F43000C4: (\w+)')
+WAKE_S = .003  # how long it takes to wake: the emulator's phone can't tell
 ADDRESS = bytes.fromhex('665544332211')  # what it says if it was never configured
 
 
@@ -33,6 +38,15 @@ BUFFER_BYTES, BUFFERS = 339, 8
 
 def event(code, *data):
     return bytes((4, code, len(data), *data))
+
+
+def phone_wire(name):
+    """The controller's WAKEUP_HOST: GPIO 6 of the phone that runs as name (emu.py's part BT_WAKE)."""
+    import emu
+
+    def drive(high):
+        emu.monitor(name, f'qom-set /machine/peripheral/BT_WAKE open {"false" if high else "true"}')
+    return drive
 
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -88,7 +102,8 @@ def start_args(board, name, radio, directory):
         return
     trace = ROOT / 'build/run' / name / 'trace.log'
     with BlueMoon(Path(directory) / 'usart1', trace, radio=radio) as chip:
-        yield ['--trace-io', 'PMIC', '--trace-time', '--bt-serial', chip.path, '--rw', '--sim', 'none']
+        chip.wake_phone = phone_wire(name)
+        yield ['--trace-io', 'PMIC,GPIO', '--trace-time', '--bt-serial', chip.path, '--rw', '--sim', 'none']
 
 
 class BlueMoon:
@@ -106,6 +121,11 @@ class BlueMoon:
         self.radio, self.air = radio, None
         self.queue, self.credits, self.queued = deque(), 1, threading.Lock()  # one link at a time
         self.running, self.connection, self.lock = False, None, threading.Lock()
+        # asleep: since FC0B; line: its wake line; held: what waits for the phone; sleeps, calls: how
+        # often it slept and called the phone; early: packets that came while it slept.
+        self.wake_phone = lambda high: None
+        self.asleep, self.line, self.held, self.awake = False, False, [], threading.Lock()
+        self.sleeps, self.calls, self.early = 0, 0, []
 
     def __enter__(self):
         self.path.unlink(missing_ok=True)
@@ -142,13 +162,43 @@ class BlueMoon:
                     run = bool(int(m[1], 16) & 4)
                     if not run:
                         self._land()
+                        with self.awake:
+                            self.asleep, self.held = False, []
                     if run and not self.running:
                         self.resets += 1
                         self.send(event(0xff, 5, 0))
                     self.running = run
+                elif m := WAKE.search(line):
+                    line = bool(int(m[1], 16) & 0x200)
+                    if line and not self.line and self.running:
+                        self._wake()
+                    self.line = line
             time.sleep(.002)
 
+    def _wake(self):
+        """The phone's line went high: out of the sleep, with an event that says so. The stocks wait for
+        one after every rise, also after an FC0C that found the chip awake."""
+        time.sleep(WAKE_S)
+        with self.awake:
+            self.asleep, held, self.held = False, self.held, []
+            if held:
+                self.wake_phone(False)
+            self._put(event(0xff, 0x0d, 1))  # the CX75 and M75 don't take a 0
+            for data in held:
+                self._put(data)
+
     def send(self, data):
+        """For the phone: at once, or once the phone has woken this chip after its call."""
+        with self.awake:
+            if self.asleep:
+                if not self.held:
+                    self.calls += 1
+                    self.wake_phone(True)
+                self.held.append(data)
+                return
+            self._put(data)
+
+    def _put(self, data):
         with self.lock:
             if self.connection and not self.mute:
                 try:
@@ -202,6 +252,8 @@ class BlueMoon:
                 self.queue.clear()
                 self.credits = 1
         self.send(packet)
+        if packet[:2] == b'\4\x0e' and packet[4:6] == b'\3\x0c' and 0x0c03 not in self.quiet:
+            self.send(event(0xff, 5, 0))
 
     def _transmit(self, packet=None):
         """One of the phone's ACL packets into the chip's buffers, and on to the radio what it has room for.
@@ -246,6 +298,8 @@ class BlueMoon:
                     packet, buffer = buffer[:size], buffer[size:]
                     self.packets.append((time.monotonic(), packet))
                     op = packet[1] | packet[2] << 8 if packet[0] == 1 else 0
+                    if self.asleep and op != 0xfc0c:
+                        self.early.append(packet)
                     if self.radio and op >> 10 != 0x3f:
                         if not self.air:
                             self._fly()
@@ -278,6 +332,18 @@ class BlueMoon:
             time.sleep(.02)
             if op not in self.quiet:
                 self.send(event(0xff, 0))
+        elif op == 0xfc0b:
+            with self.awake:
+                self.sleeps += 1
+                self._put(event(0x0e, *head, 0))
+                self.asleep = True
+        elif op == 0xfc0c:  # the answer can't wait for the line, which only follows it
+            self._put(event(0x0e, *head, 0))
+        elif op == 0x0c03:
+            self.send(event(0x0e, *head, 0))
+            time.sleep(.02)
+            if op not in self.quiet:
+                self.send(event(0xff, 5, 0))
         elif op == 0x1001:
             self.send(event(0x0e, *head, 0, 2, 0, 0, 2, 9, 0, self.subversion & 255, self.subversion >> 8))
         elif op == 0x1005:
@@ -286,6 +352,10 @@ class BlueMoon:
             self.send(event(0x0e, *head, 0, 0xff, 0xff, 0x8f, 0x7e, 0x98, 0x19, 0, 0x80))
         elif op == 0x1009:
             self.send(event(0x0e, *head, 0, *self.address))
+        elif op == 0x0405:  # nobody is there: page timeout
+            self.send(event(0x0f, 0, *head))
+            time.sleep(1)
+            self.send(event(3, 4, 0, 0, *p[:6], 1, 0))
         elif op == 0x0c12:
             self.send(event(0x0e, *head, 0, 0, 0))
         else:

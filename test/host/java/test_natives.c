@@ -321,6 +321,15 @@ static void test_draw(void) {
 	Java_fw89_m3g_Render_draw();
 	CHECK_INT(lit(kni_params[1].o), W * H / 2);
 
+	/* A bad trailing vertex rejects the draw before even the first triangle. */
+	for (int i = 0; i < 2; i++) {
+		draw_params();
+		ints(kni_params[14].o)[0] = 4;
+		ints(kni_params[13].o)[3] = i ? 3 : -1;
+		Java_fw89_m3g_Render_draw();
+		CHECK_INT(lit(kni_params[1].o), 0);
+	}
+
 	/* The picture and the scratch array are written: neither may be an array of the counts and
 	   indices, nor each other. */
 	static const int written[] = {1, 15}, read[] = {4, 13, 14, 1, 15};
@@ -341,11 +350,12 @@ static void test_draw(void) {
 		}
 	}
 
-	/* A Java heap without room for the lookup: nothing is drawn. */
+	/* Array type checks must not allocate, even with no Java heap space left. */
 	draw_params();
 	heap_room = 0;
 	Java_fw89_m3g_Render_draw();
-	CHECK_INT(lit(kni_params[1].o), 0);
+	CHECK_INT(heap_room, 0);
+	CHECK_INT(lit(kni_params[1].o), W * H / 2);
 
 	/* A type that is not the array's. */
 	draw_params();

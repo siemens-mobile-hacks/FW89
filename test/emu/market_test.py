@@ -29,7 +29,8 @@ def walk(name, board):
                       ('down', 'market/market'), ('center', 'market/editor'),
                       ('soft_right', 'market/market'), ('down', 'market/market'),
                       ('center', 'market/market-updates'), ('soft_right', 'market/market'),
-                      ('soft_right', 'menu')]:
+                      ('down', 'market/market'), ('center', 'market/market+dialog'),
+                      ('soft_right', 'market/market'), ('soft_right', 'menu')]:
         if err := phone.key(key):
             return err
         if phone.path != path:

@@ -45,6 +45,13 @@ PROFILES = {
 
 SIRIUS = ('cx75', 'm75')
 SK65 = ('sk65', 'sk65ru')
+
+
+def phone_menu_key(phone):
+    """On the idle screen. The SK65's END opens the switcher (D213)."""
+    return 'f2' if phone in SK65 else 'f4'
+
+
 GROUPS = {'r65': [p for p in PROFILES if p not in SIRIUS + SK65],
           'sirius': SIRIUS, 'sk': SK65, 'all': list(PROFILES)}
 EXPANDER_KEYS = {
@@ -96,12 +103,15 @@ def fullflash(profile):
     return Path(path)
 
 
-def default_apps(flash):
-    """The kit's apps file in an S66 flash: the image's default packages (D131)."""
+def default_apps(flash, swap=None):
+    """The kit's apps file in an S66 flash: the image's default packages (D131). SWAP: (a default
+    package, the optional one that takes its room)."""
     sys.path.insert(0, str(ROOT))
     import tools.fw89 as fw89
-    fw89.write_sgold_apps(ROOT / 'build/sgold-132x176/fw89-sgold-132x176.img', Path(flash), None,
-                          fw89.default_packages('sgold-132x176', False))
+    packages = [Path(p) for p in fw89.default_packages('sgold-132x176', False)]
+    if swap:
+        packages = [p.with_name(f'{swap[1]}.pkg89') if p.stem == swap[0] else p for p in packages]
+    fw89.write_sgold_apps(ROOT / 'build/sgold-132x176/fw89-sgold-132x176.img', Path(flash), None, packages)
 
 
 def dsp_started(board, image):
@@ -158,6 +168,19 @@ def trace_rest(con, seconds):
     while trace_now(con) < end:
         require(time.monotonic() < stop, f'the phone\'s time stands still at {trace_now(con):.2f} s')
         time.sleep(.2)
+
+
+def command(con, line, answer, timeout=30):
+    """The match of answer after "fw89 LINE" on con's console. Sent again if the console never showed it:
+    the accessory detection after a start or a charger's change takes the console's pins."""
+    start = len(con.text())
+    for last in (False, False, True):
+        run(*EMU, 'serial', con.name, '--send', f'\\rfw89 {line}\\r')
+        deadline = PhoneDeadline(con.name, 5)
+        while not (heard := f'fw89 {line}' in con.text()[start:]) and not deadline.expired():
+            time.sleep(.05)
+        if heard or last:
+            return wait(con, answer, start, timeout)
 
 
 def check_input(name, con, profile, total, artifacts):
@@ -258,6 +281,11 @@ def exercise(name, flash, payload, cycles, profile, all_keys, artifacts):
             wait(con, f'shell: keys {count} free ', start)
             wait(con, f'ui: shown {screen} keys {count}\\b', start)
 
+        def leave():
+            if profile in SK65:
+                press('f4', 'switcher')  # no other key opens it there (D213)
+            press('f4', 'home')
+
         for step in range(cycles):
             press('kp_enter', 'menu')
             if step == 0:
@@ -272,14 +300,14 @@ def exercise(name, flash, payload, cycles, profile, all_keys, artifacts):
             press('kp_multiply', 'menu')
             press('kp_enter', 'about/info')
             press('f2', 'menu')
-            press('f4', 'home')
+            leave()
             if (step + 1) % 10 == 0:
                 print(f'navigation: {name} {step + 1}/{cycles}', flush=True)
         press('kp_enter', 'menu')
         press('right', 'menu')  # from Other to Files, which the shell doesn't have
         press('kp_enter', r'menu\+toast')
         wait(con, f'ui: shown menu keys {count}\\b')
-        press('f4', 'home')
+        leave()
         if all_keys:
             check_input(name, con, profile, total, artifacts)
     finally:
@@ -293,7 +321,8 @@ def exercise(name, flash, payload, cycles, profile, all_keys, artifacts):
     largest = min(m[2] for m in stats)
     peak = max(m[3] for m in stats)
     require(0 < peak < stats[0][4] - 256 and min(free, largest) > 3 << 20, 'memory budget')
-    require(stats[cycles * 7][1] >= stats[7][1] - 1024, 'idle heap drift')
+    keys = 8 if profile in SK65 else 7  # of one round
+    require(stats[cycles * keys][1] >= stats[keys][1] - 1024, 'idle heap drift')
     require((ram - 2) << 20 < free < ram << 20, 'heap inconsistent with SDRAM')
     trace = (path / 'trace.log').read_text(errors='replace')
     writes = re.findall(r'\[PMIC\] WRITE\[1\] ([0-9A-F]{2}: [0-9A-F]{2})', without_start_image(trace))

@@ -33,10 +33,12 @@ Part stock, on a phone as it came, with the stock's volumes:
   sizes:   Drive sizes says that it needs one FW89 drive, and Erase drives asks its question, twice
            each, and the phone goes on. --spansion: on AMD flash with every sector protected as at
            power-up (the owner's S75), where the list of sizes asks each block's protection.
+--intel-pair: the S68 with two Intel dies, whose erase blocks are half the board's: the apps area then
+           reaches from its usual place up to the stock's volumes, and packages lie there.
 The instance is always stopped.
 
   test/emu/erase_drives_test.py --board el71|e71|s75|s68 [--part erase|resize|stock] [--spansion]
-                                [--name N] [--no-build]
+                                [--intel-pair] [--name N] [--no-build]
 """
 import argparse
 import json
@@ -387,6 +389,7 @@ def main():
     p.add_argument('--part', choices=['erase', 'resize', 'stock'],
                    help='only this part (default: erase and resize)')
     p.add_argument('--spansion', action='store_true', help='AMD flash, every sector protected (S75)')
+    p.add_argument('--intel-pair', action='store_true', help='two Intel dies (S68)')
     p.add_argument('--no-build', action='store_true', help='use the existing debug image')
     p.add_argument('--shots', default=str(ROOT / 'tmp/erase-drives-shots'), help='screenshots')
     a = p.parse_args()
@@ -401,7 +404,7 @@ def main():
         flash = install(a.board, Path(base).resolve(), Path(tmp))
         phone = Phone(name, a.board, Path(a.shots))
         phone.usual = usual_border(a.board)
-        device = f'siemens-{a.board}' + ('+spansion-dyb' if a.spansion else '')
+        device = f'siemens-{a.board}' + ('+spansion-dyb' if a.spansion else '+intel-pair' if a.intel_pair else '')
         run(EMU + ['start', name, '--device', device, '--flash', flash, '--serial'])
         try:
             booted(phone, 0, 'boot')
@@ -410,6 +413,8 @@ def main():
             phone.border = border_at(phone, 0, 'stock')
             if int(phone.store[0]) == 0:
                 raise Failed('packages: the default packages are not installed')
+            if a.intel_pair and phone.border != 0xA1C00000:
+                raise Failed(f'stock: the apps area ends at {phone.border:08x}, not at the stock\'s volumes')
             print(f'packages: {int(phone.store[0])} modules installed', flush=True)
             print('stock: /data /cache /config are the phone\'s FFS', flush=True)
             if a.part == 'stock':

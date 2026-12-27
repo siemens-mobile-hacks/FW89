@@ -40,26 +40,28 @@ look cards
 key app_switcher
 expect switcher
 shot cards                    # on the one used before: the idle screen
-key 3
-shot cards-digit              # Music, which plays
-key 5
+key right
+shot cards-music              # which plays
+key right
+key right
 shot cards-last
 key 9                         # no such card
 expect switcher
-key 1
-key soft_right
+key 1                         # the one in front: back to it
 expect settings/sound
 look list
 key app_switcher
 expect switcher
 shot list
-key 3
-shot list-digit
-key 5
+key right
+shot list-music
+key right
+key right
 shot list-last
 
 # #, held: a question that names the others; Cancel and END held leave them.
-key 3
+key left
+key left
 key hash:long
 expect switcher+dialog
 shot others
@@ -68,7 +70,7 @@ expect switcher
 key hash:long
 key end:long
 expect switcher
-key 2                         # from the idle screen: all of them
+key left                      # from the idle screen: all of them
 key hash:long
 expect switcher+dialog
 shot others-all
@@ -84,7 +86,7 @@ look cards
 key right
 key left
 shot cards-ru
-key 3
+key right
 key hash:long
 key soft_left
 expect switcher
@@ -122,6 +124,17 @@ expect home
 key app_switcher
 key app_switcher
 expect contacts/contacts
+
+# A digit switches at once.
+key app_switcher
+key 3
+expect alarm/alarm
+key app_switcher
+key 2
+expect contacts/contacts
+key app_switcher
+key 3
+expect home
 
 # END: the idle screen; held, back to where the switcher was opened.
 key app_switcher

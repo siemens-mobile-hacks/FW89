@@ -35,6 +35,8 @@ the network to and from a PC or phone, SSH, the app store, and the time from a s
 have no controller, so Settings, Files, the app store and the browser leave all of it out.
 
 Music plays to a Bluetooth headset in stereo, decoded and encoded by the ARM ([bluetooth.md](bluetooth.md)).
+The camera works on 14 of them ([camera.md](camera.md#sgold)); the SP65 and SK65 have none, so the Camera, its
+key and its package are hidden there. The RAM image leaves it out.
 Every one of the 16 phones has a USB device and lends its disk, and the card, to a PC ([usb.md](usb.md)).
 
 ## Tested

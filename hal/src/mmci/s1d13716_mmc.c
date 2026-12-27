@@ -366,7 +366,7 @@ void hal_mmci_power_on(void) {
 		said = true;
 		return;
 	}
-	if (!hal_bridge_wake()) {
+	if (!hal_bridge_wake(HAL_BRIDGE_CARD)) {
 		hal_s66_bridge_end();
 		return;
 	}
@@ -397,7 +397,7 @@ void hal_mmci_power_off(bool keep_vcc) {
 	set_bits(S1D_MODE, 0x40, 0);
 	wr(S1D_CARD_POWER, 0x00FE);
 	if (line != LINE_DEAD)
-		hal_bridge_sleep();
+		hal_bridge_sleep(HAL_BRIDGE_CARD);
 	hal_s66_bridge_end();
 }
 

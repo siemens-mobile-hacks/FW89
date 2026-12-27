@@ -137,6 +137,9 @@ static void test_srt(void) {
 	plays_as = 1;
 	snprintf(want, sizeof(want), "music now-playing:%s", path);
 	OPENS(path, want);
+	path = file("open-file.srt", "SRTF\372\377\1\0\270\1\144\0\371\377\2\0", 16);
+	CHECK_INT(fw89_file_kind(path), FW89_FILE_AUDIO);
+	OPENS(path, want);
 	path = file("open-file.srt", "1\n00:00:01,000 --> 00:00:02,000\nSRTF\n", 38);
 	CHECK_INT(fw89_file_kind(path), FW89_FILE_OTHER);
 	snprintf(want, sizeof(want), "viewer %s", path);

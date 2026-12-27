@@ -317,6 +317,11 @@ int main(void) {
 	check_locked("T10T", false, "stereo headset");
 	check_locked("T0T0", false, "mono headset");
 	check_locked("0110", true, "music set");
+	check("0T10", true, ACCESSORY_OTHER, "TTY, CTS follows TX");
+	check("0110", true, ACCESSORY_HEADSET, "IMS-700");
+	check_type("0110", ACCESSORY_MUSIC_CABLE, 0, "IMS-700 stereo output");
+	check_headset("0110", "0110", true, IN, "IMS-700 has no button");
+	check_headset("0110", "0111", true, GONE, "IMS-700 pulled");
 	check_locked("010T", true, "desktop charger");
 	check_locked("0000", true, "USB cable");
 	check_locked("1000", true, "data cable");

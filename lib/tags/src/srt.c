@@ -18,7 +18,7 @@ void srt_parse(struct ctx *c, uint64_t off) {
 
 	if (!data)
 		return;
-	if (rd_read(&c->rd, off, data, len) == len && srt_record_at(data, len, 0, &words, &n) == 0) {
+	if (rd_read(&c->rd, off, data, len) == len && srt_file(data, len, &words, &n) == 0) {
 		c->t->format = TAGS_FMT_SRT;
 		c->t->duration_ms = srt_render_length(words, n);
 	}

@@ -1746,19 +1746,17 @@ static bool view_key(fw89_screen *s, const struct fw89_key *k) {
 				zoom_toggle(v);
 			return true;
 		case FW89_ROLE_LEFT:
-		case FW89_ROLE_RIGHT: {
-			int by = k->role == FW89_ROLE_LEFT ? -1 : 1;
+		case FW89_ROLE_RIGHT:
+		case FW89_ROLE_UP:
+		case FW89_ROLE_DOWN: {
+			bool vertical = k->role == FW89_ROLE_UP || k->role == FW89_ROLE_DOWN;
+			int by = k->role == FW89_ROLE_LEFT || k->role == FW89_ROLE_UP ? -1 : 1;
 			if (zoomed(v))
-				pan(v, by, 0);
+				pan(v, vertical ? 0 : by, vertical ? by : 0);
 			else if (press)
 				step(v, by);
 			return true;
 		}
-		case FW89_ROLE_UP:
-		case FW89_ROLE_DOWN:
-			if (zoomed(v))
-				pan(v, 0, k->role == FW89_ROLE_UP ? -1 : 1);
-			return true;
 		default:
 			break;
 	}

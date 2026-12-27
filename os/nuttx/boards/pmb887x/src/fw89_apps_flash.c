@@ -263,23 +263,35 @@ int apps_area_program(uint32_t addr, const void *src, size_t len) {
 	return 0;
 }
 
-int apps_area_erase(uint32_t addr) {
-	const struct hal_cfi_chip *c = chip_at(addr);
+/* WHAT for each erase block of the store's block at ADDR, which can be larger than the chip's, until
+ * one returns something else than GOOD. */
+static int each_block(uint32_t addr, int good,
+        int (*what)(const struct hal_cfi_chip *c, uint32_t start, uint32_t size)) {
+	const struct apps_piece *p = writable_piece(addr, 1);
 	uint32_t start, size;
-	if (!c || hal_cfi_block(c, addr, &start, &size) || start != addr)
-		return -EINVAL;
-	if (!writable_piece(start, size))
+	int ret = good;
+	if (!p)
 		return -EROFS;
+	if ((addr - p->start) % p->block)
+		return -EINVAL;
+	for (uint32_t a = addr; ret == good && a < addr + p->block; a += size) {
+		const struct hal_cfi_chip *c = chip_at(a);
+		if (!c || hal_cfi_block(c, a, &start, &size) || start != a || a + size > addr + p->block)
+			return -EINVAL;
+		ret = what(c, a, size);
+	}
+	return ret;
+}
+
+static int erase_one(const struct hal_cfi_chip *c, uint32_t start, uint32_t size) {
 	return one_block(c, start, size, start, NULL, 0);
 }
 
-int apps_area_blank(uint32_t addr) {
-	const struct hal_cfi_chip *c = chip_at(addr);
-	uint32_t start, size;
-	if (!c || hal_cfi_block(c, addr, &start, &size) || start != addr)
-		return -EINVAL;
-	if (!writable_piece(start, size))
-		return -EROFS;
+int apps_area_erase(uint32_t addr) {
+	return each_block(addr, 0, erase_one);
+}
+
+static int blank_one(const struct hal_cfi_chip *c, uint32_t start, uint32_t size) {
 	if (c->cmdset != HAL_CFI_CMDSET_INTEL_PERF)
 		return -ENOTSUP;
 	if (!hold(true))
@@ -296,6 +308,10 @@ int apps_area_blank(uint32_t addr) {
 	memprot_flash_close(start, size);
 	hold(false);
 	return r < 0 ? to_errno(r) : r;
+}
+
+int apps_area_blank(uint32_t addr) {
+	return each_block(addr, 1, blank_one);
 }
 
 int apps_area_times(uint32_t *erase_ms, uint32_t *buffer_us, uint32_t *buffer) {

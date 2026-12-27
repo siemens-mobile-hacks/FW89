@@ -21,6 +21,29 @@ const struct camera_size camera_sizes[CAMERA_SIZES] = {
 
 const uint16_t camera_zooms[CAMERA_ZOOMS] = {1280, 1120, 960, 800, 640, 480, 320};
 
+int camera_still_size(unsigned size, unsigned *width, unsigned *height) {
+	if (size >= CAMERA_SIZES || !width || !height)
+		return -EINVAL;
+	*width = camera_sizes[size].width;
+	*height = camera_sizes[size].height;
+	return 0;
+}
+
+int camera_video_size(unsigned size, unsigned *width, unsigned *height) {
+	static const uint16_t sizes[][2] = {{176, 144}, {320, 240}};
+	if (size >= sizeof(sizes) / sizeof(sizes[0]) || !width || !height)
+		return -EINVAL;
+	*width = sizes[size][0];
+	*height = sizes[size][1];
+	return 0;
+}
+
+int camera_zoom(unsigned step) {
+	if (step >= CAMERA_ZOOMS)
+		return -EINVAL;
+	return (int)((10u * camera_zooms[0] + camera_zooms[step] / 2u) / camera_zooms[step]);
+}
+
 /* The widest viewfinder frame, 320x256 for the sensor's own 5:4. */
 #define VIEW_BYTES (CAMERA_WIDTH * 256u * 3 / 2)
 /* The least the CIF is asked for: a smaller output comes in its format 4 (siecamera_geometry). */
@@ -339,18 +362,6 @@ static void frame_pair(void *ctx, unsigned p, uint8_t *y0, uint8_t *y1, uint8_t 
 	siecamera_frame_pair(ctx, p, y0, y1, cb, cr);
 }
 
-void camera_rgb(camera_pair_fn pair, void *ctx, uint16_t *rgb, unsigned width, unsigned height) {
-	uint8_t y[2][CAMERA_WIDTH], cb[CAMERA_WIDTH / 2], cr[CAMERA_WIDTH / 2];
-	for (unsigned r = 0; r < height; r++) {
-		unsigned row = (2 * r + 1) * CAMERA_HEIGHT / (2 * height);
-		pair(ctx, row / 2, y[0], y[1], cb, cr);
-		for (unsigned c = 0; c < width; c++) {
-			unsigned x = (2 * c + 1) * CAMERA_WIDTH / (2 * width);
-			*rgb++ = siecamera_rgb565(y[row & 1][x], cb[x / 2], cr[x / 2]);
-		}
-	}
-}
-
 /* The part of the frame the aim (or a video's field) is on, for the screen. */
 static int show(const struct siecamera_area *a, uint16_t *rgb) {
 	struct siecamera_view *v = malloc(sizeof(*v));
@@ -621,6 +632,10 @@ static void light_out(void) {
 	hal_log(ret ? HAL_LOG_ERR : HAL_LOG_INFO, "camera: flash used, off %d", ret);
 }
 
+bool camera_lends_pictures(void) {
+	return true;
+}
+
 int camera_picture(
         unsigned size, unsigned zoom, enum camera_flash flash, camera_picture_fn fn, void *ctx) {
 	if (size >= CAMERA_SIZES || zoom >= CAMERA_ZOOMS || !fn)
@@ -718,6 +733,15 @@ int camera_jpeg(unsigned size, unsigned zoom, enum camera_flash flash,
 	(void)ctx;
 	return -ENOTSUP;
 #endif
+}
+
+int camera_jpeg_file(unsigned size, unsigned zoom, unsigned quality, camera_file_fn fn, void *ctx) {
+	(void)size;
+	(void)zoom;
+	(void)quality;
+	(void)fn;
+	(void)ctx;
+	return -ENOTSUP;
 }
 
 int camera_dump(unsigned size, camera_write_fn write, void *ctx) {

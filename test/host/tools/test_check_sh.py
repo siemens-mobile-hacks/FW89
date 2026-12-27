@@ -15,6 +15,7 @@ echo "$*" >>"$STUB_LOG"
 case "$1" in
 	-) echo "${STUB_GSMNET:-}"; exit "${STUB_PROBE:-0}" ;;
 	test/emu/*) exit "${STUB_EXIT:-0}" ;;
+	tools/targets.py) shift; exec "$REAL_PYTHON" "$REAL_ROOT/tools/targets.py" "$@" ;;
 	tools/fw89.py) [ -z "${STUB_TOUCH:-}" ] || { sleep 0.05; : >"$STUB_TOUCH"; }; exit "${STUB_BUILD:-0}" ;;
 esac
 """
@@ -42,6 +43,7 @@ class CheckSh(unittest.TestCase):
 		log.write_text('')
 		env = {k: v for k, v in os.environ.items() if not k.startswith(('FW89_', 'CHECK_'))}
 		env.update(PATH=f'{self.tree}/bin:{env["PATH"]}', STUB_LOG=str(log), STUB_EXIT=str(status),
+		           REAL_PYTHON=sys.executable, REAL_ROOT=str(ROOT),
 		           CHECK_BOARDS=boards, CHECK_TESTS=tests, CHECK_JOBS='2', **stub)
 		for board in (boards if flashes is None else flashes).split():
 			env[f'FW89_FULLFLASH_{board.upper()}'] = '/nonexistent'
@@ -211,7 +213,8 @@ EOF
 			with self.subTest(flashes=flashes):
 				status, out, commands = self.run_emu('s66 s75', 'sgold-bare', flashes=flashes)
 				self.assertEqual(status, 0, out)
-				self.assertEqual(commands.count('132x176-bare'), 1, commands)
+				made = [c for c in commands if c == '132x176-bare' or '--board s66 --config bare' in c]
+				self.assertEqual(len(made), 1, commands)
 
 	def test_sgold_images(self):
 		"""Each test alone gets the image it runs built."""

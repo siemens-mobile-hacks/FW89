@@ -255,6 +255,14 @@ target_link_libraries(test_camera_app PRIVATE Threads::Threads)
 add_test(NAME apps.camera COMMAND test_camera_app "${CMAKE_CURRENT_BINARY_DIR}/work-camera")
 set_tests_properties(apps.camera PROPERTIES TIMEOUT 60)
 
+# Its settings (apps/camera/prefs.c, included) with the still sizes and formats of other phones.
+add_executable(test_camera_prefs test_camera_prefs.c)
+target_include_directories(test_camera_prefs PRIVATE "${FW89_ROOT}/apps/camera"
+	"${FW89_ROOT}/sdk/include" "${FW89_ROOT}/test/host/lib")
+target_compile_options(test_camera_prefs PRIVATE -Wall -Wextra -Werror ${APPS_SANITIZE})
+target_link_options(test_camera_prefs PRIVATE ${APPS_SANITIZE})
+add_test(NAME apps.camera_prefs COMMAND test_camera_prefs)
+
 # Disk usage's tree (apps/disk_usage/tree.c), and the voice recorder's file
 # read back with the player's decoder (apps/recorder/wav.c).
 add_executable(test_disk_tree test_disk_tree.c "${FW89_ROOT}/apps/disk_usage/tree.c"

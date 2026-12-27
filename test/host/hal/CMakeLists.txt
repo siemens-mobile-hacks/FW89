@@ -271,7 +271,8 @@ set(sgold_gen "${CMAKE_CURRENT_BINARY_DIR}/gen-image-sgold-132x176")
 execute_process(COMMAND "${FW89_PYTHON}" -c
 	"import sys, pathlib; sys.path.insert(0, '${FW89_ROOT}/tools/boardgen'); import boardgen; boardgen.r65_files(pathlib.Path('${sgold_gen}'), shell=True, full=True)"
 	COMMAND_ERROR_IS_FATAL ANY OUTPUT_QUIET)
-add_executable(test_bluetooth_sgold fake/test_bluetooth_sgold.c "${FW89_ROOT}/hal/src/usart/bt_uart.c" "${FW89_ROOT}/hal/src/gpio/clk32.c")
+add_executable(test_bluetooth_sgold fake/test_bluetooth_sgold.c "${FW89_ROOT}/hal/src/usart/bt_uart.c"
+	"${FW89_ROOT}/hal/src/usart/bluemoon_sleep.c" "${FW89_ROOT}/hal/src/gpio/clk32.c")
 set_target_properties(test_bluetooth_sgold PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
 target_include_directories(test_bluetooth_sgold PRIVATE "${sgold_gen}" "${CMAKE_CURRENT_SOURCE_DIR}/fake"
 	"${FW89_ROOT}/hal/regs" "${FW89_ROOT}/hal/include" "${FW89_ROOT}/platform/include"
@@ -335,7 +336,8 @@ endforeach()
 
 set(siecamera "${FW89_ROOT}/third_party/siecamera")
 add_executable(test_camera fake/test_camera.c "${FW89_ROOT}/hal/src/camera/camera_port.c"
-	"${FW89_ROOT}/platform/camera/platform_camera.c" "${siecamera}/src/siecamera_cif.c"
+	"${FW89_ROOT}/platform/camera/platform_camera.c" "${FW89_ROOT}/platform/camera/camera_rgb.c"
+	"${siecamera}/src/siecamera_cif.c"
 	"${siecamera}/src/siecamera_sensor.c" "${siecamera}/src/siecamera_frame.c")
 target_link_libraries(test_camera PRIVATE fw89_encode)
 set_target_properties(test_camera PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
@@ -346,6 +348,20 @@ target_compile_options(test_camera PRIVATE -g -O1 -Wall -Wextra -Wpedantic -Wsha
 	${FW89_HAL_SANITIZE})
 target_link_options(test_camera PRIVATE ${FW89_HAL_SANITIZE})
 add_test(NAME hal.test_camera COMMAND test_camera)
+
+# The SGOLD phones' camera from platform/camera.h down to the DIF's words, on both display bridges.
+add_executable(test_sgold_camera fake/test_sgold_camera.c
+	"${FW89_ROOT}/platform/camera/platform_camera_epson.c" "${FW89_ROOT}/hal/src/dif/sgold_bridge.c"
+	"${siecamera}/src/siecamera_epson.c" "${siecamera}/src/siecamera_light.c"
+	"${siecamera}/src/siecamera_script.c" "${sgold_gen}/board.c")
+set_target_properties(test_sgold_camera PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
+target_include_directories(test_sgold_camera PRIVATE fake sgold_camera "${sgold_gen}"
+	"${FW89_ROOT}/hal/include" "${FW89_ROOT}/platform/include"
+	"${FW89_ROOT}/third_party/bsp/lib/gen" "${siecamera}/include")
+target_compile_options(test_sgold_camera PRIVATE -g -O1 -Wall -Wextra -Wpedantic -Wshadow -Werror -UNDEBUG
+	${FW89_HAL_SANITIZE})
+target_link_options(test_sgold_camera PRIVATE ${FW89_HAL_SANITIZE})
+add_test(NAME hal.test_sgold_camera COMMAND test_sgold_camera)
 
 add_executable(test_camera_i2c fake/test_camera_i2c.c "${FW89_ROOT}/hal/src/i2c/i2c.c")
 set_target_properties(test_camera_i2c PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
@@ -373,10 +389,10 @@ set(gen "${CMAKE_CURRENT_BINARY_DIR}/gen-sgold")
 execute_process(COMMAND "${FW89_PYTHON}" -c
 	"import boardgen, pathlib, sys; boardgen.r65_files(pathlib.Path(sys.argv[1]), shell=True, full=True)"
 	"${gen}" WORKING_DIRECTORY "${FW89_ROOT}/tools/boardgen" COMMAND_ERROR_IS_FATAL ANY)
-# The SL65's slider: platform/input on hal/gpio.
+# The SL65's slider and the SK65's keypad controller: platform/input on hal/gpio.
 add_executable(test_slider_lines fake/test_slider_lines.c "${gen}/board.c"
-	"${FW89_ROOT}/hal/src/gpio/gpio.c" "${FW89_ROOT}/platform/input/input.c"
-	"${FW89_ROOT}/platform/input/input_core.c" "${FW89_ROOT}/platform/input/names.c")
+	"${FW89_ROOT}/hal/src/gpio/gpio.c" "${FW89_ROOT}/hal/src/gpio/capcom_edge.c"
+	"${FW89_ROOT}/platform/input/input.c" "${FW89_ROOT}/platform/input/input_core.c" "${FW89_ROOT}/platform/input/names.c")
 set_target_properties(test_slider_lines PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
 target_include_directories(test_slider_lines PRIVATE "${gen}" "${CMAKE_CURRENT_SOURCE_DIR}/fake"
 	"${FW89_ROOT}/hal/include" "${FW89_ROOT}/platform/include" "${FW89_ROOT}/platform/input"
@@ -385,6 +401,7 @@ target_compile_options(test_slider_lines PRIVATE -g -O1 -Wall -Wextra -Wshadow -
 	${FW89_HAL_SANITIZE})
 target_link_options(test_slider_lines PRIVATE ${FW89_HAL_SANITIZE})
 add_test(NAME hal.test_slider_lines COMMAND test_slider_lines)
+add_test(NAME hal.test_slider_lines_sk65 COMMAND test_slider_lines sk65)
 foreach(kind installed ram)
 	set(name test_sgold_light_${kind})
 	add_executable(${name} fake/test_sgold_light.c "${FW89_ROOT}/hal/src/i2c/sgold_light.c")

@@ -11,7 +11,7 @@ final class Mat {
 
 	static final float PI = 3.14159265f;
 
-	private static final float[] IDENTITY = {
+	static final float[] IDENTITY = {
 		1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1
 	};
 
@@ -44,21 +44,48 @@ final class Mat {
 			System.arraycopy(t, 0, out, 0, 16);
 	}
 
+	/* Right operand is a node transform, with last row (0, 0, 0, 1).
+	   Read a row before writing it so out may be a, but not b. */
+	static void mulNode(float[] out, float[] a, float[] b) {
+		int end = 16;
+		if (a[12] == 0 && a[13] == 0 && a[14] == 0 && a[15] == 1) {
+			out[12] = out[13] = out[14] = 0;
+			out[15] = 1;
+			end = 12;
+		}
+		for (int i = 0; i < end; i += 4) {
+			float x = a[i], y = a[i + 1], z = a[i + 2];
+			out[i] = x * b[0] + y * b[4] + z * b[8];
+			out[i + 1] = x * b[1] + y * b[5] + z * b[9];
+			out[i + 2] = x * b[2] + y * b[6] + z * b[10];
+			out[i + 3] = x * b[3] + y * b[7] + z * b[11] + a[i + 3];
+		}
+	}
+
 	/* out = inverse(m); false when m is singular (out unchanged). */
 	static boolean invert(float[] out, float[] m) {
 		float[] inv = new float[16];
 		/* Each inverse entry uses a signed 3x3 minor. Skip one row
 		 * and column, retaining the evaluation order of each cofactor. */
+		boolean affine = m[12] == 0 && m[13] == 0 && m[14] == 0 && m[15] == 1;
 		for (int row = 0; row < 4; row++) {
 			int a = row == 0 ? 4 : 0;
 			int b = row < 2 ? 8 : 4;
 			int c = row < 3 ? 12 : 8;
 			for (int col = 0; col < 4; col++) {
+				if (affine && row < 3 && col == 3)
+					continue;
 				int x = col == 0 ? 1 : 0;
 				int y = col < 2 ? 2 : 1;
 				int z = col < 3 ? 3 : 2;
 				float ax = m[a + x], ay = m[a + y], az = m[a + z];
 				float bx = m[b + x], by = m[b + y], bz = m[b + z];
+				if (affine && row < 3) {
+					/* Last row of this minor is (0, 0, 1). */
+					inv[col * 4 + row] = ((row + col) & 1) == 0
+							? ax * by - bx * ay : bx * ay - ax * by;
+					continue;
+				}
 				float cx = m[c + x], cy = m[c + y], cz = m[c + z];
 				if (((row + col) & 1) == 0)
 					inv[col * 4 + row] = ax * by * cz - ax * bz * cy - bx * ay * cz

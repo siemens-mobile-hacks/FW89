@@ -9,8 +9,9 @@ hardware do is in [hw/camera-stock.md](hw/camera-stock.md), the sensors' timing 
 |---|---|
 | EL71, E71 | works through the SGOLD2's camera interface (CIF) |
 | S75 | W2182 VIP and scaler, with the stock's sensor tables |
-| S66 | none: the bridge's camera side isn't driven |
-| S68 | has no camera |
+| S66, S65, CX75, M75 | behind the S1D13732, with the stock's sensor tables; JPEG by the bridge |
+| CX65, CX70, M65, SL65, C65, C6V, C72, C75, ME75, CF75 | behind the S1D13716, the same way |
+| S68, SP65, SK65 | have no camera; the app is hidden |
 
 ## Layers
 
@@ -20,7 +21,8 @@ hardware do is in [hw/camera-stock.md](hw/camera-stock.md), the sensors' timing 
 - **Sensor start-up tables** are never in the repository. The build extracts them from the owner's
   fullflash with `tools/re/stock_camera.py`, which accepts only verified lists and hashes for each
   phone. Without them the camera is unavailable.
-- **`platform/camera`** holds the session, shared by the app and the debug commands under a mutex.
+- **`platform/camera`** holds the session, shared by the app and the debug commands under a mutex:
+  `platform_camera.c` on SGOLD2, `platform_camera_epson.c` on SGOLD, behind the same header.
 - **`services/encode`** has the JPEG, BMP and video encoders.
 - **SDK** (`fw89/system/camera.h`): viewfinder, zoom, exposure, flash, still, abort, raw dump and
   recording, for FW89's own Camera package only. One worker thread drives a session; `fw89_camera_abort` may come from any
@@ -39,9 +41,9 @@ request keeps the camera running between transfers.
 The first screen of the Camera, "Saving" and each viewfinder picture are drawn whole before the
 camera takes the bus (`display_drawing()`, at most half a second).
 
-The sensor port probes OV9650 then MT9M111. In the viewfinder the bridge captures without a pause, VGA
-halved to 320 × 240, into two pictures in its own SDRAM in turn; FW89 reads the one finished last
-while the other is written. Larger pictures use the full sensor, cropping 32 lines at each end for
+The sensor port probes OV9650 then MT9M111. In the viewfinder the bridge takes one picture at a
+time, VGA halved to 320 × 240, into its own SDRAM and stops; FW89 reads it, starts the next and draws.
+The memory is never read during a capture, which the stock doesn't do either. Larger pictures use the full sensor, cropping 32 lines at each end for
 the 4:3 window; one planar 4:2:0 picture fits in the 2 MiB. For a still FW89 takes the capture path
 down and up again as the stock does, sets the sensor to full size with the viewfinder's exposure and
 waits for its first whole frame (0.55 s with the OV9650, 0.13 s with the MT9M111). The HAL reads the
@@ -59,7 +61,45 @@ after that the app shows that saving failed. When the camera opens, 4 KB of the 
 bridge's SRAM are written and read back, word by word and in one burst (3 ms), and the SDRAM's again
 after each still.
 
+## SGOLD
+
+What the stocks do is in [hw/sgold-camera-s1d13716.md](hw/sgold-camera-s1d13716.md),
+[hw/sgold-camera-s1d13732.md](hw/sgold-camera-s1d13732.md) and
+[hw/sgold-camera-sensors.md](hw/sgold-camera-sensors.md). The camera is behind the panel's bridge chip,
+and one image serves all 16 phones: the board data say which chip it is, and the phone's name chooses its
+sensors, in the order its stock looks for them, from tables that `tools/re/stock_sgold_camera.py` takes out
+of the owner's fullflash at build time. siecamera's `siecamera_epson` holds the chips' sequences, its
+`siecamera_script` plays the sensors' tables, and `hal/src/camera/sgold_camera.c` is the transport.
+
+- **Bus.** The chip shares its lines with the panel and the memory card. A camera transfer takes the display
+  lock, waits for the panel's transfer and gives the lines back after each picture, so the screen and the card
+  go on between two of them. The chip runs while the camera or the card needs it.
+- **View.** The chip scales the picture (at most 160 × 120, RGB565) into its own memory. After the frame line's edge
+  the CPU sleeps while the DMA controller reads it. When the camera opens, a pattern is written to the chip's memory and
+  read back, by DMA first, then word by word, then word by word with the slow command: the first way that
+  gives it back is used. A phone whose frame line stays silent for 1 s takes its pictures by time.
+- **Still.** The chip's own encoder makes every JPEG, as the stock's does, and FW89 puts Exif in. The three qualities
+  are the stock's tables. If the file is too large for the chip, the photo is taken again a quality lower.
+  There is no BMP: no picture larger than the view's comes out of these chips unencoded.
+- **RAM image.** `--ram` has no camera.
+
+| Sensor | Stills | Zoom |
+|---|---|---|
+| 1280 × 960, 1280 × 1024 | the whole sensor, 640 × 480, 320 × 240, 180 × 240 (wallpaper) | 5 steps |
+| 640 × 480 | 640 × 480, 320 × 240, 160 × 120, 180 × 240 | 5 steps |
+| 352 × 288 | 352 × 288, 176 × 144, 216 × 288 | 3 steps |
+
+The chips only divide by whole numbers and never enlarge. So a zoomed still of a small size can be larger
+than its name, and at the largest size it has the pixels that the smaller field has.
+
+The log has what a phone's owner has to send when something is wrong: `camera: the bridge's memory reads back`
+(the pattern and which way), `camera: sensor N, WxH, bridge ID`, `camera: no edge on GPIO39`, a line for each still
+(window, bytes, the file's first and last bytes, times, the error) and `camera: off` (frames, bus errors).
+
 ## Stills
+
+This is the SGOLD2 phones' path; [SGOLD](#sgold) has its own.
+
 
 | Size | How | Frame buffer | JPEG work memory |
 |---|---|---:|---:|
@@ -152,8 +192,6 @@ the camera key and *Stop* do anything. Up or Down held steps on until the last z
   because a single store to a picture costs more than four words at once
   ([hardware-profiling.md](hardware-profiling.md#what-memory-costs)). The JPEG and BMP encoders
   write the file in pieces of 8 KB that start on a sector, which go straight to the card.
-- On the S75 a frame that the bridge began to write over during the copy is dropped for the next one.
-  If that one is caught too, the bridge is stopped for a frame, so no picture mixes two.
 - Viewfinder and recording use the sensors' faster read-out; stills go back to the stock's timing
   and skip one frame when that changed it.
 - Leaving aborts the frame in progress instead of waiting for it, which in the dark can take a
@@ -192,6 +230,11 @@ display's chip.
 - Host tests: `test/host/encode`, `test/host/hal/camera`, `test/host/hal/test_w2182_capture.c` (the
   bridge's sequences and the check of a still, on a model as strict as the chip),
   `test/host/apps/test_camera_app.c` (the app's states).
+- SGOLD: `test_sgold_camera` on the host (the whole path on models of both bridges, with made-up sensors: every
+  size and zoom, the errors, the card between two pictures), `apps.camera_prefs`, and
+  `tools/re/sgold_camera_compare.py`, which executes each stock's own camera functions next to siecamera's and
+  compares every register access and wait, for every sensor of all 14 phones. `test/emu/sgold_camera.py` covers what
+  the emulator has: no sensor, a sensor that gives no picture, a phone without a camera, and videos of the test pattern.
 - The emulator's EL71 and E71 have the OV9650, without exposure, gain or night mode. The S75 uses
   the MT9M111 model behind the W2182. Gaps: [no
   exposure](emu-gaps/2026-12-20-ov9650-no-exposure.md), [CIF
@@ -212,6 +255,8 @@ Log the serial output or copy the log from the card afterwards; every line below
      SDRAM: its timing. SDRAM in the burst and SRAM too, but not single: the host bus reads too fast.
      `up` and `down` are the bits read as 1 and as 0 by mistake. `ready 0`: the chip never raised its
      ready bit.
+   - `W2182 viewfinder: frame N ms … read-out N ms, 0 of 1024 words differ`, once. Words that differ:
+     the host bus reads too fast. `no viewfinder frame`: the bridge never reported one.
 2. Take one JPEG at 1280 × 1024, one BMP at 1280 × 1024 and one JPEG at 640 × 480, of something
    with fine detail and even areas. The log has for each:
    - `exposure N rows gain …, still N gain …` (OV9650).
@@ -228,6 +273,21 @@ Log the serial output or copy the log from the card afterwards; every line below
 
 The photos and the log together are enough. See [hardware bring-up](hardware-bringup.md) for flash
 LED safety.
+
+## Checking an SGOLD phone
+
+Nothing of the SGOLD camera was tried on a phone yet. Copy the log from the card or the phone's storage afterwards.
+
+1. Open the Camera. The picture must appear within 2 s, upright, in the right colours. The log has
+   `the bridge's memory reads back, … by DMA`. `by the CPU` means that DMA didn't work, `DOESN'T READ BACK` that no way did.
+   Then `camera: sensor N, WxH, bridge ID`; `none of the N sensors … answers` means none was found. `no edge on GPIO39`
+   means that the frame signal isn't where the stock has it: pictures come, but slower and maybe torn.
+2. One photo at each size, one at each zoom step, one of each quality. For each, `camera: still …` has the window, the length and
+   `ffd8..ffd9`; a reason behind the error number says what the chip did.
+3. Exposure −3, 0 and +3 against a steady scene.
+4. A video of 20 s at each size, with speech, to the card if the phone takes one. `record: per picture … ms` says where the time goes.
+5. While the Camera is open, take the memory card out and put it in again, then take a photo.
+6. Leave the Camera, open it again, take a photo. `camera: off, N frames, 0 bus errors`.
 
 ## Checking a phone (EL71, E71)
 

@@ -174,7 +174,7 @@
     "id": 19,
     "title": "2006 Real Football",
     "sha256": "e6f2201b049fc6f4325e4b9cd7e66079a83765e614951c6773769e95cdcff016",
-    "setup": "w90 s 5 w12 s 5 w5 s 5 w4 s 5 w4 s 5 w4 s 5 w65 s 5 w3 s b w3 s 5 w3 s 5 w3 s 5 w3 s 5 w2 s",
+    "setup": "w90 s 5 w12 s 5 w5 s 5 w4 s 5 w4 s 5 w4 s 5 w135 s 5 w3 s b w3 s 5 w3 s 5 w3 s 5 w3 s 5 w2 s",
     "play": "6:750 w1 s 5 2:500 w1 s 4:850 5 6:850 0 w1 s",
     "status": "verified",
     "evidence": "Instant Play passes shirt selection and the opening tutorial. The match clock advances, the selected player moves, and a pass or cross changes play. Teams vary. Allow extra loading time if the hints are still visible."
@@ -709,5 +709,23 @@
     "play": "2:1000 s 6:700 2:1000 s 4:700 2:1000 s 6:650 w2",
     "status": "verified",
     "evidence": "English Single Race loads a snowy circuit. The red car accelerates from 0 to 34 km/h, steers toward a trackside fence, and slows when it reaches the barrier while the race timer advances."
+  },
+  {
+    "id": 79,
+    "title": "Siemens 3D Rally 1.6.3LG3",
+    "sha256": "61c8129068e51c2202587a455f69094f81d48dbb95422dd9b33fa8fb6dd55da3",
+    "setup": "w12 b w2 b w2 b w2 b w2 b w2 s b w9 s",
+    "play": "2:1000 s 6:400 2:900 s 4:400 2:900 s 6:400 2:900 s w2",
+    "status": "verified",
+    "evidence": "Arcade Training starts with the 1.6-litre car and automatic transmission. Holding 2 increases the speedometer reading. The car follows the dirt course and steers onto the grass in response to 4 and 6."
+  },
+  {
+    "id": 80,
+    "title": "Siemens 3D Rally 1.6.5LG4",
+    "sha256": "11b95ac893b96360794ad8bd9b8127a8b41b17ef153cd71cf3d6b73750ed3494",
+    "setup": "w12 b w2 b w2 b w2 b w2 b w2 s b w9 s",
+    "play": "2:1000 s 6:400 2:900 s 4:400 2:900 s 6:400 2:900 s w2",
+    "status": "verified",
+    "evidence": "Arcade Training starts with the 1.6-litre car and automatic transmission. Holding 2 increases the speedometer reading. The car follows the dirt course and steers onto the grass in response to 4 and 6."
   }
 ]

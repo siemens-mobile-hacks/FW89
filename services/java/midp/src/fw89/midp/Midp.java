@@ -43,7 +43,7 @@ public final class Midp {
 			if (siemensPlatform(o[4], manifest.get("FW89-Platform")))
 				Native.siemensPlatform();
 			System.out.println("MIDP: platform " + System.getProperty("microedition.platform"));
-			centre(args[0], scan);
+			centre(o, scan);
 			String cls = midletClass(manifest.get("MIDlet-1"));
 			if (cls == null)
 				throw new IOException("no MIDlet-1");
@@ -73,8 +73,7 @@ public final class Midp {
 
 	/* Where the suite's canvases go (D74, Centre): its "Centre on screen" option; automatic
 	   centring only for a suite that never asks for the size (or whose scan failed). */
-	static void centre(String suite, int scan) {
-		int[] o = Centre.parse(readText(Centre.OPTIONS_DIR + suite));
+	static void centre(int[] o, int scan) {
 		int mode = o[0];
 		if (mode == Centre.AUTO && (scan < 0 || (scan & Native.SCAN_SCREEN_SIZE) != 0))
 			mode = Centre.OFF;

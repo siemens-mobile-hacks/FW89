@@ -13,7 +13,10 @@ without a network, the SCCU, the CGU and the GPIOs traced.
   4. charger: seen at once by a sleeping phone, no sleep while it is in.
   5. sound (the S66): no sleep while a WAV plays.
   6. cable: none with a data cable.
-  7. stuck (the S66): a sleep whose PLL never locks is reset there; the next start names the step and
+  7. bt (the S66, and the CX75 for the other wake-up time; bt-PHONE with --only for the rest): the phone
+     sleeps with Bluetooth on once the played controller does (tools/emu/bluemoon_peer.py); its call wakes
+     the phone at once, a command of the phone wakes it, and both sleep again.
+  8. stuck (the S66): a sleep whose PLL never locks is reset there; the next start names the step and
      doesn't sleep any more.
 
   test/emu/sgold_sleep_test.py --board s66 [--only CASE,...] [--name N] [--no-build]
@@ -35,14 +38,22 @@ import numpy as np
 
 from sgold_audio import with_files
 from sgold_charge import CHARGER
-from sgold_shell import Console, EMU, FAULT, ROOT, fullflash, monitor, require, run, trace_now, trace_rest, wait
-sys.path[:0] = [str(ROOT), str(ROOT / 'tools/emu')]
+from sgold_shell import (command, Console, EMU, FAULT, ROOT, fullflash, monitor, require, run, trace_now, trace_rest,
+                         wait)
+sys.path[:0] = [str(ROOT), str(ROOT / 'tools/emu'), str(ROOT / 'tools/re')]
 import emu  # noqa: E402
+from bluemoon_peer import BlueMoon, event, phone_wire  # noqa: E402
+from stock_accessory import device_of  # noqa: E402
 from tools.sgold.full import package  # noqa: E402
 
 IMAGE = ROOT / 'build/sgold-132x176-debug/fw89-sgold-132x176'
 # case: (phone, the pin of the straps' bit 5, the routine)
-CASES = {'s66': ('s66', None, 'A'), 's65': ('s65', 0, 'B'), 'c75': ('c75', 0, 'C'), 'c75-rf': ('c75', 1, 'C2')}
+CASES = {'s66': ('s66', None, 'A'), 's65': ('s65', 0, 'B'), 'c75': ('c75', 0, 'C'), 'c75-rf': ('c75', 1, 'C2'),
+         'sk65': ('sk65', None, 'A')}
+BLUEMOON = {'s66': 'A', 's65': 'B', 'sp65': 'A', 'cx75': 'C', 'm75': 'C', 'sk65': 'A'}
+CASES |= {f'bt-{p}': (p, None, order) for p, order in BLUEMOON.items()}
+ONLY_ASKED = {'bt-s65', 'bt-sp65', 'bt-m75', 'bt-sk65'}
+CALL = event(0x20, 1, 2, 3, 4, 5, 6, 1)  # asks the phone for nothing
 WINDOW, ASLEEP_PCT = 60, 60
 WADOG_MAX_S = 2.21
 CLOCK_SLACK_S = 2
@@ -58,8 +69,12 @@ class Phone:
     def __init__(self, name, case, flash, work, *extra):
         self.name, (phone, rf, self.order) = name, CASES[case]
         board = work / f'{name}.toml'
-        base = os.path.relpath(emu.emulator_boards() / f'siemens-{phone}.toml', work)
-        pins = '' if rf is None else f'\n[gpio.inputs]\nHW_DET_RF_TYPE = {rf}\n'
+        base, inputs = emu.DERIVED.get(f'siemens-{phone}', (f'siemens-{phone}', {}))
+        # The emulator's SK65 has a data cable for good, with which no phone sleeps.
+        base = device_of(phone, work) if phone == 'sk65' else emu.emulator_boards() / f'{base}.toml'
+        base = os.path.relpath(base, work)
+        inputs = {**inputs, **({} if rf is None else {'HW_DET_RF_TYPE': rf})}
+        pins = ''.join(['\n[gpio.inputs]\n'] + [f'{k} = {v}\n' for k, v in inputs.items()]) if inputs else ''
         board.write_text(f'[board]\nextends = "{base}"\n{pins}')
         self.con = Console(name)
         run(*EMU, 'start', name, '--device', str(board), '--flash', flash, '--rw', '--serial', '--sim', 'none',
@@ -75,10 +90,7 @@ class Phone:
         self.ask('radio off', r'radio: off 0')
 
     def ask(self, line, answer, timeout=30):
-        start = len(self.con.text())
-        run(*EMU, 'serial', self.name, '--send', f'fw89 {line}\\r')
-        wait(self.con, answer, start, timeout)
-        return re.search(answer, self.con.text()[start:])
+        return command(self.con, line, answer, timeout)
 
     def info(self):
         m = self.ask('power-info', INFO.pattern)
@@ -233,6 +245,50 @@ def cable(name, case, flash, work):
     return 'no sleep with a data cable'
 
 
+def bluetooth(name, case, flash, work):
+    trace = ROOT / 'build/run' / name / 'trace.log'
+    with BlueMoon(work / 'usart1', trace) as chip:
+        chip.wake_phone = phone_wire(name)
+        phone = Phone(name, case, flash, work, '--accessory', 'none', '--trace-io', 'SCCU,CGU,GPIO,PMIC',
+                      '--trace-time', '--bt-serial', chip.path)
+
+        def both_asleep(times):
+            end = time.monotonic() + 240
+            while not (chip.asleep and chip.sleeps >= times):
+                require(time.monotonic() < end, f'the controller slept {chip.sleeps} times, not {times}')
+                time.sleep(.2)
+            phone.rest(5)
+            since = phone.now()
+            phone.rest(20)
+            sleeps, _, _, last = phone.trace(since)
+            share = 100 * sum(s[2] - s[1] for s in sleeps) / (last - since)
+            require(share >= ASLEEP_PCT, f'{share:.1f} % asleep with Bluetooth on')
+            return share
+        try:
+            phone.ready()
+            phone.ask('bt on', r'bt: state (?:ready|starting) error 0', 60)
+            wait(phone.con, r'bluetooth: controller ready', 0, 60)
+            wait(phone.con, r'powerd: screen off', 0, 60)
+            share = both_asleep(1)
+            at = phone.now()
+            chip.send(CALL)
+            end = time.monotonic() + 60
+            while chip.held:
+                require(time.monotonic() < end, 'the call did not wake the phone')
+                time.sleep(.05)
+            woke = phone.now() - at
+            both_asleep(2)
+            require(phone.ask('bt off', r'bt: state (?:off|stopping) error (-?\d+)', 60)[1] == '0', 'off')
+            m = wait(phone.con, r'bt: controller slept=(\d+) called=(\d+) missed=(\d+) woken=(\d+) retries=(\d+) '
+                                r'refusals=0\r?\n', 0, 30)
+            require(m[2] == '1' and m[3] == '0' and int(m[4]), m[0])
+            require(not chip.early, f'{len(chip.early)} packets for a sleeping controller')
+            require(not re.search(FAULT, phone.con.text()), 'fault')
+        finally:
+            phone.stop()
+    return f'{share:.1f} % asleep with Bluetooth on, the call answered within {woke:.2f} s'
+
+
 def stuck_pc():
     """Where a stuck routine stands: the branch to itself, in the ITCM's copy."""
     text = subprocess.run(['arm-none-eabi-objdump', '-d', '--disassemble=sgold_sleep_routine', f'{IMAGE}.elf'],
@@ -267,7 +323,7 @@ def stuck(name, case, flash, work):
                 pass  # its PMIC was faster
             if not caught:
                 continue
-            m = wait(phone.con, r'logs: the phone went off in deep sleep[^\r\n]*', start, 120)
+            m = wait(phone.con, r'logs: the phone went off in deep sleep[^\r\n]*\r?\n', start, 120)
             require('the PLL did not lock' in m[0], m[0])
             wait(phone.con, r'fw89_main: ui 0', start, 240)
             phone.radio_off()
@@ -291,9 +347,9 @@ def main():
     if not args.no_build:
         run(sys.executable, 'tools/fw89.py', 'build', '--board', 'sgold-132x176', '--debug')
     run(sys.executable, 'tools/re/stock_sgold_sleep.py', '--elf', f'{IMAGE}.elf')
-    ways = {**{c: (run_case, c) for c in CASES}, 'cable': (cable, 's66'), 'stuck': (stuck, 's66')}
+    ways = {**{c: (bluetooth if c.startswith('bt-') else run_case, c) for c in CASES}, 'cable': (cable, 's66'), 'stuck': (stuck, 's66')}
     dumps = {w: fullflash(CASES[case][0]) for w, (_, case) in ways.items()
-             if not args.only or w in args.only.split(',')}
+             if (w in args.only.split(',') if args.only else w not in ONLY_ASKED)}
     todo = [w for w, dump in dumps.items() if dump]
     if not todo:
         sys.exit(77)

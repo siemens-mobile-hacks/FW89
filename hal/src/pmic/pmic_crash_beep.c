@@ -17,20 +17,21 @@
 #define KEY_TONE ((3u << D1094XX_TONE_CONTROL_MODULATION_SHIFT) | 7u)
 
 #ifndef FW89_RAMBOOT
-/* Farewell to the Homeland, as played by the Moscow Metro turnstile (or9xXPfx6dc, 33.71 s). */
+/* Farewell to the Homeland, as played by the Moscow Metro turnstile (or9xXPfx6dc, 33.71 s), an octave higher. */
+#define MELODY_GAIN 0x2Au /* 21 dB below the code a rising ring tone starts at (srt.md fact 15) */
 static const struct {
 	uint16_t hz, ms;
 } melody[] = {
-        {2511, 200},
-        {2378, 100},
-        {2511, 100},
-        {2654, 200},
-        {2511, 200},
-        {2014, 200},
+        {5022, 200},
+        {4756, 100},
+        {5022, 100},
+        {5308, 200},
+        {5022, 200},
+        {4028, 200},
         {0, 50},
-        {2014, 100},
-        {1900, 100},
-        {1699, 350},
+        {4028, 100},
+        {3800, 100},
+        {3398, 350},
 };
 
 static int write_reg(bool panic, uint8_t reg, uint8_t value) {
@@ -75,7 +76,7 @@ int hal_pmic_crash_beep(bool panic) {
 	if (!ret)
 		ret = write_reg(panic, D1094XX_MONO_CONTROL, D1094XX_MONO_CONTROL_RINGIN);
 	if (!ret)
-		ret = write_reg(panic, D1094XX_AMPLIFIER_GAIN_0, 0x1C);
+		ret = write_reg(panic, D1094XX_AMPLIFIER_GAIN_0, MELODY_GAIN);
 	if (!ret) {
 		/* Anchor preview deadlines to the start so sleep rounding doesn't accumulate. */
 		uint64_t deadline = panic ? 0 : hal_time_us();

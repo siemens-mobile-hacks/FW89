@@ -184,7 +184,8 @@ emu_tests() {
 	if opted sgold-panel-rest && [[ " $BOARDS " == *" s66 "* ]]; then
 		emu_test sgold-panel-rest s66 '^(panel|skipped|PASS|FAIL)' test/emu/sgold_panel_rest.py --no-build
 	fi
-	# The deep sleep without a network, one phone of each order, and what keeps the phone awake.
+	# The deep sleep without a network, one phone of each order and the SK65, what keeps the phone awake,
+	# and the S66 and CX75 with Bluetooth on.
 	if opted sgold-sleep && [[ " $BOARDS " == *" s66 "* ]]; then
 		emu_test sgold-sleep s66 '^(sleep|skipped|PASS|FAIL)' test/emu/sgold_sleep_test.py --no-build
 	fi
@@ -337,8 +338,11 @@ emu_tests() {
 				emu_test sgold-headset-$phone s66 '^(skipped|headset:|PASS|FAIL)' test/emu/sgold_headset.py --no-build --phone $phone
 			fi
 		done
-		# The tone generator, next to the phone's own routing script; 1 min each.
-		if opted sgold-tones; then
+		if opted sgold-camera; then
+			emu_test sgold-camera s66 '^(camera |skipped|PASS|FAIL)' test/emu/sgold_camera.py --no-build
+		fi
+			# The tone generator, next to the phone's own routing script; 1 min each.
+	if opted sgold-tones; then
 			emu_test sgold-tones s66 '^(tones:|PASS|FAIL)' test/emu/sgold_tones.py --no-build
 		fi
 		for phone in s65 c65 cx75; do
@@ -912,6 +916,9 @@ emu_tests() {
 			emu_test "bluetooth-$mode" el71 "^(bluetooth:|PASS|FAIL)" test/emu/bluetooth_files_test.py --no-build --audio "$mode"
 		fi
 	done
+	if bt_opted bluetooth-speaker; then
+		emu_test bluetooth-speaker 'el71 s75' '^(bluetooth:|PASS|FAIL)' test/emu/bluetooth_files_test.py --no-build --audio speaker
+	fi
 	if bt_opted bluetooth-midi; then
 		emu_test bluetooth-midi el71 '^(bluetooth:|PASS|FAIL)' test/emu/bluetooth_files_test.py --no-build --audio headphones-sbc --midi
 	fi
@@ -992,6 +999,8 @@ emu_tests() {
 		test/emu/erase_drives_test.py --no-build
 	emu_test --parts stock erase-drives-spansion s75 '^(stock|sizes|FAIL|PASS)' \
 		test/emu/erase_drives_test.py --no-build --spansion
+	emu_test --parts 'erase resize stock' erase-drives-pair s68 '^(stock|packages|cancel|erase|again|resize|sizes|FAIL|PASS)' \
+		test/emu/erase_drives_test.py --no-build --intel-pair
 	# D125: the stock /cache's format cut: the question once the UI is up (golden), Not now, the
 	# Settings > Storage row asking again, Format (golden), and /cache formatted after a reset
 	emu_test --alone cut-format 'el71 s75' '^(found|again|FAIL|PASS)' \
@@ -1218,8 +1227,8 @@ changed_sources() {
 # is made.
 declare -A NEEDED_BY=(
 	[sgold-full]='sgold-full sgold-recorder disk-fill sgold-light sgold-light-s65 sgold-charge sgold-charge-s65 sgold-charge-cx70 sgold-charge-sl65 sgold-charge-sk65 sgold-charge-cx65 sgold-charge-m65 sgold-charge-c65 sgold-charge-sp65 sgold-charge-c6v sgold-charge-c72 sgold-charge-c75 sgold-charge-cf75 sgold-charge-cx75 sgold-charge-m75 sgold-charge-me75 sgold-battery sgold-battery-s65 sgold-battery-cx70 sgold-battery-sl65 sgold-battery-sk65 sgold-battery-cx65 sgold-battery-m65 sgold-battery-c65 sgold-battery-sp65 sgold-battery-c6v sgold-battery-c72 sgold-battery-c75 sgold-battery-cf75 sgold-battery-cx75 sgold-battery-m75 sgold-battery-me75 sgold-files sgold-files-bench sgold-rtc sgold-audio sgold-audio-c65 sgold-audio-unknown sgold-storage sgold-format sgold-format-unread sgold-cut-format sgold-cut sgold-bootsvc sgold-boards sgold-noffs sgold-java-midi sgold-cpu-star sgold-click-off sgold-logs sgold-reemit obex-speed sgold-start sgold-rf-s65 sgold-rf-cx70 sgold-rf-c75 sgold-rf-s66-850' [sgold-full-ram]='sgold-storage-ram sgold-audio-ram sgold-full-ram sgold-rtc-ram sgold-s65-card-ram'
-	[sgold-full-debug]='vibration sgold-restart sgold-restart-s65 sgold-restart-cx70 sgold-restart-sp65 sgold-restart-sl65 sgold-restart-sk65 sgold-restart-cx65 sgold-restart-m65 sgold-restart-c65 sgold-restart-c6v sgold-restart-c72 sgold-restart-c75 sgold-restart-cf75 sgold-restart-cx75 sgold-restart-m75 sgold-restart-me75 sgold-recorder sgold-mic sgold-mic-c65 sgold-mic-c6v sgold-mic-cx75 sgold-hang sgold-hang-c65 sgold-hang-c6v sgold-hang-cx75 phone-smoke sgold-disk sgold-panels sgold-update-disk-c75 sgold-console sgold-console-cx70 sgold-update-data sgold-update-disk sgold-update-refused sgold-update-c75 sgold-update-cx75 sgold-update-refused-c75 sgold-update-cut sgold-update-cut-c75 sgold-accessory sgold-accessory-s65 sgold-accessory-cx70 sgold-accessory-sp65 sgold-accessory-sl65 sgold-accessory-sk65 sgold-accessory-cx65 sgold-accessory-m65 sgold-accessory-c65 sgold-accessory-c6v sgold-accessory-c72 sgold-accessory-c75 sgold-accessory-cf75 sgold-accessory-cx75 sgold-accessory-m75 sgold-accessory-me75 sgold-call sgold-call-s65 sgold-call-c75 sgold-call-cx75 sgold-gsmnet-call sgold-gsmnet-call-c75 sgold-gsmnet-sms sgold-gsmnet-tones sgold-gsmnet-time sgold-gprs sgold-gsmnet-rf sgold-gsmnet-rf-c75 keys sgold-start-modes sgold-start-modes-s65 sgold-start-modes-cx70 sgold-start-modes-sp65 sgold-start-modes-sl65 sgold-start-modes-sk65 sgold-start-modes-cx65 sgold-start-modes-m65 sgold-start-modes-c65 sgold-start-modes-c6v sgold-start-modes-c72 sgold-start-modes-c75 sgold-start-modes-cf75 sgold-start-modes-cx75 sgold-start-modes-m75 sgold-start-modes-me75 sgold-panel-rest sgold-tones sgold-tones-s65 sgold-tones-c65 sgold-tones-cx75 sgold-headset sgold-headset-mono sgold-headset-s65 sgold-headset-cx70 sgold-headset-sp65 sgold-headset-sl65 sgold-headset-sk65 sgold-headset-cx65 sgold-headset-m65 sgold-headset-c65 sgold-headset-c6v sgold-headset-c72 sgold-headset-c75 sgold-headset-cf75 sgold-headset-cx75 sgold-headset-m75 sgold-headset-me75 usb usb-serial usb-idle sgold-bluetooth-s66 sgold-bluetooth-s65 sgold-bluetooth-sp65 sgold-bluetooth-cx75 sgold-bluetooth-m75 sgold-bluetooth-sk65 sgold-bluetooth-local sgold-bluetooth-reverse sgold-bluetooth-incoming-connect sgold-bluetooth-incoming-direct sgold-bluetooth-reconnect sgold-bluetooth-readonly sgold-bluetooth-gamepad sgold-bluetooth-restart sgold-bluetooth-files sgold-bluetooth-sbc sgold-bluetooth-aac sgold-bluetooth-headphones-sbc sgold-bluetooth-headphones-aac sgold-bluetooth-pan sgold-card sgold-flash sgold-update-card sgold-update-card-cx75 sgold-update-cf75 sgold-update-sk65 usb-idle-s65 usb-idle-cx70 usb-idle-sp65 usb-idle-sl65 usb-idle-sk65 usb-idle-cx65 usb-idle-m65 usb-idle-c65 usb-idle-c6v usb-idle-c72 usb-idle-c75 usb-idle-cf75 usb-idle-cx75 usb-idle-m75 usb-idle-me75 sgold-sleep' [sgold-shell]='sgold-shell sgold-r65 sgold-sirius sgold-sk65 sgold-package' [sgold-bare]='sgold-bare' [sgold-nsh]='sgold-nsh' [bare]='bare-hello' [nsh]='nuttx-nsh' [release]='fw89-release files-bench'
-	[debug]='! sgold-restart sgold-restart-s65 sgold-restart-cx70 sgold-restart-sp65 sgold-restart-sl65 sgold-restart-sk65 sgold-restart-cx65 sgold-restart-m65 sgold-restart-c65 sgold-restart-c6v sgold-restart-c72 sgold-restart-c75 sgold-restart-cf75 sgold-restart-cx75 sgold-restart-m75 sgold-restart-me75 uart-probe sgold-recorder sgold-mic sgold-mic-c65 sgold-mic-c6v sgold-mic-cx75 sgold-hang sgold-hang-c65 sgold-hang-c6v sgold-hang-cx75 sgold-disk sgold-panels sgold-update-disk-c75 sgold-console sgold-console-cx70 sgold-update-data sgold-update-disk sgold-update-refused sgold-update-c75 sgold-update-cx75 sgold-update-refused-c75 sgold-storage-ram sgold-logs sgold-reemit sgold-files-bench sgold-boards sgold-noffs sgold-bootsvc sgold-rtc sgold-rtc-ram sgold-format sgold-format-unread sgold-cut-format sgold-cut sgold-storage sgold-audio sgold-audio-c65 sgold-audio-unknown sgold-audio-ram sgold-full sgold-light sgold-light-s65 sgold-charge sgold-charge-s65 sgold-charge-cx70 sgold-charge-sl65 sgold-charge-sk65 sgold-charge-cx65 sgold-charge-m65 sgold-charge-c65 sgold-charge-sp65 sgold-charge-c6v sgold-charge-c72 sgold-charge-c75 sgold-charge-cf75 sgold-charge-cx75 sgold-charge-m75 sgold-charge-me75 sgold-files sgold-full-ram sgold-s65-card-ram sgold-java-midi sgold-cpu-star sgold-click-off sgold-shell sgold-r65 sgold-sirius sgold-sk65 sgold-package sgold-bare sgold-nsh bare-hello nuttx-nsh fw89-release haltest haltest-fail haltest-card gsm-sync gsm-l1 sgold-update-cut sgold-update-cut-c75 sgold-start sgold-accessory sgold-accessory-s65 sgold-accessory-cx70 sgold-accessory-sp65 sgold-accessory-sl65 sgold-accessory-sk65 sgold-accessory-cx65 sgold-accessory-m65 sgold-accessory-c65 sgold-accessory-c6v sgold-accessory-c72 sgold-accessory-c75 sgold-accessory-cf75 sgold-accessory-cx75 sgold-accessory-m75 sgold-accessory-me75 sgold-call sgold-call-s65 sgold-call-c75 sgold-call-cx75 sgold-gsmnet-call sgold-gsmnet-call-c75 sgold-gsmnet-sms sgold-gsmnet-tones sgold-gsmnet-time sgold-gprs sgold-gsmnet-rf sgold-gsmnet-rf-c75 sgold-start-modes sgold-start-modes-s65 sgold-start-modes-cx70 sgold-start-modes-sp65 sgold-start-modes-sl65 sgold-start-modes-sk65 sgold-start-modes-cx65 sgold-start-modes-m65 sgold-start-modes-c65 sgold-start-modes-c6v sgold-start-modes-c72 sgold-start-modes-c75 sgold-start-modes-cf75 sgold-start-modes-cx75 sgold-start-modes-m75 sgold-start-modes-me75 sgold-panel-rest sgold-tones sgold-tones-s65 sgold-tones-c65 sgold-tones-cx75 sgold-headset sgold-headset-mono sgold-headset-s65 sgold-headset-cx70 sgold-headset-sp65 sgold-headset-sl65 sgold-headset-sk65 sgold-headset-cx65 sgold-headset-m65 sgold-headset-c65 sgold-headset-c6v sgold-headset-c72 sgold-headset-c75 sgold-headset-cf75 sgold-headset-cx75 sgold-headset-m75 sgold-headset-me75 sgold-bluetooth-s66 sgold-bluetooth-s65 sgold-bluetooth-sp65 sgold-bluetooth-cx75 sgold-bluetooth-m75 sgold-bluetooth-sk65 sgold-bluetooth-local sgold-bluetooth-reverse sgold-bluetooth-incoming-connect sgold-bluetooth-incoming-direct sgold-bluetooth-reconnect sgold-bluetooth-readonly sgold-bluetooth-gamepad sgold-bluetooth-restart sgold-bluetooth-files sgold-bluetooth-sbc sgold-bluetooth-aac sgold-bluetooth-headphones-sbc sgold-bluetooth-headphones-aac sgold-bluetooth-pan sgold-card sgold-flash sgold-update-card sgold-update-card-cx75 sgold-update-cf75 sgold-update-sk65 usb-idle-s65 usb-idle-cx70 usb-idle-sp65 usb-idle-sl65 usb-idle-sk65 usb-idle-cx65 usb-idle-m65 usb-idle-c65 usb-idle-c6v usb-idle-c72 usb-idle-c75 usb-idle-cf75 usb-idle-cx75 usb-idle-m75 usb-idle-me75 sgold-sleep'
+	[sgold-full-debug]='vibration sgold-restart sgold-restart-s65 sgold-restart-cx70 sgold-restart-sp65 sgold-restart-sl65 sgold-restart-sk65 sgold-restart-cx65 sgold-restart-m65 sgold-restart-c65 sgold-restart-c6v sgold-restart-c72 sgold-restart-c75 sgold-restart-cf75 sgold-restart-cx75 sgold-restart-m75 sgold-restart-me75 sgold-recorder sgold-mic sgold-mic-c65 sgold-mic-c6v sgold-mic-cx75 sgold-hang sgold-hang-c65 sgold-hang-c6v sgold-hang-cx75 phone-smoke sgold-disk sgold-panels sgold-update-disk-c75 sgold-console sgold-console-cx70 sgold-update-data sgold-update-disk sgold-update-refused sgold-update-c75 sgold-update-cx75 sgold-update-refused-c75 sgold-update-cut sgold-update-cut-c75 sgold-accessory sgold-accessory-s65 sgold-accessory-cx70 sgold-accessory-sp65 sgold-accessory-sl65 sgold-accessory-sk65 sgold-accessory-cx65 sgold-accessory-m65 sgold-accessory-c65 sgold-accessory-c6v sgold-accessory-c72 sgold-accessory-c75 sgold-accessory-cf75 sgold-accessory-cx75 sgold-accessory-m75 sgold-accessory-me75 sgold-call sgold-call-s65 sgold-call-c75 sgold-call-cx75 sgold-gsmnet-call sgold-gsmnet-call-c75 sgold-gsmnet-sms sgold-gsmnet-tones sgold-gsmnet-time sgold-gprs sgold-gsmnet-rf sgold-gsmnet-rf-c75 keys sgold-start-modes sgold-start-modes-s65 sgold-start-modes-cx70 sgold-start-modes-sp65 sgold-start-modes-sl65 sgold-start-modes-sk65 sgold-start-modes-cx65 sgold-start-modes-m65 sgold-start-modes-c65 sgold-start-modes-c6v sgold-start-modes-c72 sgold-start-modes-c75 sgold-start-modes-cf75 sgold-start-modes-cx75 sgold-start-modes-m75 sgold-start-modes-me75 sgold-panel-rest sgold-tones sgold-tones-s65 sgold-tones-c65 sgold-tones-cx75 sgold-headset sgold-headset-mono sgold-headset-s65 sgold-headset-cx70 sgold-headset-sp65 sgold-headset-sl65 sgold-headset-sk65 sgold-headset-cx65 sgold-headset-m65 sgold-headset-c65 sgold-headset-c6v sgold-headset-c72 sgold-headset-c75 sgold-headset-cf75 sgold-headset-cx75 sgold-headset-m75 sgold-headset-me75 usb usb-serial usb-idle sgold-bluetooth-s66 sgold-bluetooth-s65 sgold-bluetooth-sp65 sgold-bluetooth-cx75 sgold-bluetooth-m75 sgold-bluetooth-sk65 sgold-bluetooth-local sgold-bluetooth-reverse sgold-bluetooth-incoming-connect sgold-bluetooth-incoming-direct sgold-bluetooth-reconnect sgold-bluetooth-readonly sgold-bluetooth-gamepad sgold-bluetooth-restart sgold-bluetooth-files sgold-bluetooth-sbc sgold-bluetooth-aac sgold-bluetooth-headphones-sbc sgold-bluetooth-headphones-aac sgold-bluetooth-pan sgold-card sgold-flash sgold-update-card sgold-update-card-cx75 sgold-update-cf75 sgold-update-sk65 usb-idle-s65 usb-idle-cx70 usb-idle-sp65 usb-idle-sl65 usb-idle-sk65 usb-idle-cx65 usb-idle-m65 usb-idle-c65 usb-idle-c6v usb-idle-c72 usb-idle-c75 usb-idle-cf75 usb-idle-cx75 usb-idle-m75 usb-idle-me75 sgold-sleep sgold-camera' [sgold-shell]='sgold-shell sgold-r65 sgold-sirius sgold-sk65 sgold-package' [sgold-bare]='sgold-bare' [sgold-nsh]='sgold-nsh' [bare]='bare-hello' [nsh]='nuttx-nsh' [release]='fw89-release files-bench'
+	[debug]='! sgold-restart sgold-restart-s65 sgold-restart-cx70 sgold-restart-sp65 sgold-restart-sl65 sgold-restart-sk65 sgold-restart-cx65 sgold-restart-m65 sgold-restart-c65 sgold-restart-c6v sgold-restart-c72 sgold-restart-c75 sgold-restart-cf75 sgold-restart-cx75 sgold-restart-m75 sgold-restart-me75 uart-probe sgold-recorder sgold-mic sgold-mic-c65 sgold-mic-c6v sgold-mic-cx75 sgold-hang sgold-hang-c65 sgold-hang-c6v sgold-hang-cx75 sgold-disk sgold-panels sgold-update-disk-c75 sgold-console sgold-console-cx70 sgold-update-data sgold-update-disk sgold-update-refused sgold-update-c75 sgold-update-cx75 sgold-update-refused-c75 sgold-storage-ram sgold-logs sgold-reemit sgold-files-bench sgold-boards sgold-noffs sgold-bootsvc sgold-rtc sgold-rtc-ram sgold-format sgold-format-unread sgold-cut-format sgold-cut sgold-storage sgold-audio sgold-audio-c65 sgold-audio-unknown sgold-audio-ram sgold-full sgold-light sgold-light-s65 sgold-charge sgold-charge-s65 sgold-charge-cx70 sgold-charge-sl65 sgold-charge-sk65 sgold-charge-cx65 sgold-charge-m65 sgold-charge-c65 sgold-charge-sp65 sgold-charge-c6v sgold-charge-c72 sgold-charge-c75 sgold-charge-cf75 sgold-charge-cx75 sgold-charge-m75 sgold-charge-me75 sgold-files sgold-full-ram sgold-s65-card-ram sgold-java-midi sgold-cpu-star sgold-click-off sgold-shell sgold-r65 sgold-sirius sgold-sk65 sgold-package sgold-bare sgold-nsh bare-hello nuttx-nsh fw89-release haltest haltest-fail haltest-card gsm-sync gsm-l1 sgold-update-cut sgold-update-cut-c75 sgold-start sgold-accessory sgold-accessory-s65 sgold-accessory-cx70 sgold-accessory-sp65 sgold-accessory-sl65 sgold-accessory-sk65 sgold-accessory-cx65 sgold-accessory-m65 sgold-accessory-c65 sgold-accessory-c6v sgold-accessory-c72 sgold-accessory-c75 sgold-accessory-cf75 sgold-accessory-cx75 sgold-accessory-m75 sgold-accessory-me75 sgold-call sgold-call-s65 sgold-call-c75 sgold-call-cx75 sgold-gsmnet-call sgold-gsmnet-call-c75 sgold-gsmnet-sms sgold-gsmnet-tones sgold-gsmnet-time sgold-gprs sgold-gsmnet-rf sgold-gsmnet-rf-c75 sgold-start-modes sgold-start-modes-s65 sgold-start-modes-cx70 sgold-start-modes-sp65 sgold-start-modes-sl65 sgold-start-modes-sk65 sgold-start-modes-cx65 sgold-start-modes-m65 sgold-start-modes-c65 sgold-start-modes-c6v sgold-start-modes-c72 sgold-start-modes-c75 sgold-start-modes-cf75 sgold-start-modes-cx75 sgold-start-modes-m75 sgold-start-modes-me75 sgold-panel-rest sgold-tones sgold-tones-s65 sgold-tones-c65 sgold-tones-cx75 sgold-headset sgold-headset-mono sgold-headset-s65 sgold-headset-cx70 sgold-headset-sp65 sgold-headset-sl65 sgold-headset-sk65 sgold-headset-cx65 sgold-headset-m65 sgold-headset-c65 sgold-headset-c6v sgold-headset-c72 sgold-headset-c75 sgold-headset-cf75 sgold-headset-cx75 sgold-headset-m75 sgold-headset-me75 sgold-bluetooth-s66 sgold-bluetooth-s65 sgold-bluetooth-sp65 sgold-bluetooth-cx75 sgold-bluetooth-m75 sgold-bluetooth-sk65 sgold-bluetooth-local sgold-bluetooth-reverse sgold-bluetooth-incoming-connect sgold-bluetooth-incoming-direct sgold-bluetooth-reconnect sgold-bluetooth-readonly sgold-bluetooth-gamepad sgold-bluetooth-restart sgold-bluetooth-files sgold-bluetooth-sbc sgold-bluetooth-aac sgold-bluetooth-headphones-sbc sgold-bluetooth-headphones-aac sgold-bluetooth-pan sgold-card sgold-flash sgold-update-card sgold-update-card-cx75 sgold-update-cf75 sgold-update-sk65 usb-idle-s65 usb-idle-cx70 usb-idle-sp65 usb-idle-sl65 usb-idle-sk65 usb-idle-cx65 usb-idle-m65 usb-idle-c65 usb-idle-c6v usb-idle-c72 usb-idle-c75 usb-idle-cf75 usb-idle-cx75 usb-idle-m75 usb-idle-me75 sgold-sleep sgold-camera'
 	[ram-bare]='ramboot' [ram-debug]='ramboot ramboot-mmc ramboot-stock imgcheck paging restart update-ram-card update-ram-data memory-packages-ram' [bsp-boot]='uart-probe bootsvc sgold-bootsvc sgold-storage-ram sgold-rtc-ram sgold-audio sgold-audio-c65 sgold-audio-unknown sgold-audio-ram sgold-full sgold-files sgold-full-ram sgold-s65-card-ram sgold-java-midi sgold-cpu-star sgold-click-off sgold-shell sgold-r65 sgold-sirius sgold-sk65 sgold-package sgold-bare sgold-nsh ramboot ramboot-mmc ramboot-stock imgcheck paging update-ram-card update-ram-data'
 	[mksieffs]='*' [host-tools]='audiod player flac-dsp idle playback-filters-sbc playback-filters-aac'
 	[card-image]='haltest-card' [mp3-model]='mp3-dsp aac-dsp aac-dsp-gprs aac-dsp-handover mp3-dsp-handover'
@@ -1465,66 +1474,20 @@ tier_lint() {
 	return "$status"
 }
 
-# queue_images BOARD TIER: the images of the build tier for BOARD: the bare-metal image
-# (os/bare/build.sh), NuttX's NSH image for bring-up, FW89's image in release and debug
-# (tools/fw89.py build; every feature in both, D66) and the RAM-boot payloads (bare and debug,
-# --ram), those CHECK_TESTS needs (NEEDED_BY). Logs: build/check-TIER-BOARD-WHAT.log.
+# queue_images BOARD TIER: BOARD's images in the build tier, from the one list of them
+# (tools/targets.py), those CHECK_TESTS needs (NEEDED_BY). What is up to date isn't built again
+# (tools/build_stamp.py). Logs: build/check-TIER-BOARD-WHAT.log.
 IMAGES=(ram-debug bare nsh release debug ram-bare)
+TARGETS=
 queue_images() {
-	local board=$1 tier=$2 what
-	if sgold_board "$board" && [ "$board" != s66 ]; then
-		# The same image on all of them: built once, by the S66's job when it runs too, else by the
-		# first one's.
-		local first
-		for first in ${EMU_BOARDS:-$BOARDS}; do sgold_board "$first" && break; done
-		[ "$first" = "$board" ] && [[ " ${EMU_BOARDS:-$BOARDS} " != *" s66 "* ]] || return
-		needed sgold-full && queue_job "$tier $board full" "build/check-$tier-$board-full.log" \
-			python3 tools/fw89.py build --board sgold-132x176 -j "$BUILD_J"
-		needed sgold-full-debug && queue_job "$tier $board full-debug" \
-			"build/check-$tier-$board-full-debug.log" \
-			python3 tools/fw89.py build --board sgold-132x176 --debug -j "$BUILD_J"
-		needed sgold-full-ram && queue_job "$tier $board full-ram" \
-			"build/check-$tier-$board-full-ram.log" \
-			python3 tools/fw89.py build --board sgold-132x176 --ram -j "$BUILD_J"
-		return
-	fi
-	if [ "$board" = s66 ]; then
-		if needed sgold-full; then
-			queue_job "$tier $board full" "build/check-$tier-$board-full.log" \
-				python3 tools/fw89.py build --board sgold-132x176 -j "$BUILD_J"
-		fi
-		if needed sgold-full-debug; then
-			queue_job "$tier $board full-debug" "build/check-$tier-$board-full-debug.log" \
-				python3 tools/fw89.py build --board sgold-132x176 --debug -j "$BUILD_J"
-		fi
-		if needed sgold-full-ram; then
-			queue_job "$tier $board full-ram" "build/check-$tier-$board-full-ram.log" \
-				python3 tools/fw89.py build --board sgold-132x176 --ram -j "$BUILD_J"
-		fi
-		if needed sgold-shell; then
-			queue_job "$tier $board shell" "build/check-$tier-$board-shell.log" \
-				python3 tools/fw89.py build --board s66 -j "$BUILD_J"
-			queue_job "$tier $board shell-ram" "build/check-$tier-$board-shell-ram.log" \
-				python3 tools/fw89.py build --board s66 --ram -j "$BUILD_J"
-		fi
-		needed sgold-bare && queue_job "$tier $board bare" "build/check-$tier-$board-bare.log" \
-			os/bare/build.sh 132x176-bare
-		needed sgold-nsh && queue_job "$tier $board nsh" "build/check-$tier-$board-nsh.log" \
-			python3 tools/fw89.py build --board s66 --config nsh --ram -j "$BUILD_J"
-		return
-	fi
-	for what in "${IMAGES[@]}"; do
-		needed "$what" || continue
-		set -- python3 tools/fw89.py build --board "$board" -j "$BUILD_J"
-		case $what in
-			bare) set -- os/bare/build.sh "$board" ;;
-			nsh) set -- "$@" --config nsh ;;
-			debug) set -- "$@" --debug ;;
-			ram-bare) set -- python3 tools/fw89.py build --board "$board" --config bare --ram ;;
-			ram-debug) set -- "$@" --ram --debug ;;
-		esac
-		queue_job "$tier $board $what" "build/check-$tier-$board-$what.log" "$@"
-	done
+	local board=$1 tier=$2 phone what need args
+	[ -n "$TARGETS" ] || TARGETS=$(python3 tools/targets.py ${EMU_BOARDS:-$BOARDS}) || return 1
+	while IFS=$'\t' read -r phone what need args; do
+		[ "$phone" = "$board" ] && needed "$need" || continue
+		# shellcheck disable=SC2086 # the words of one command
+		queue_job "$tier $board $what" "build/check-$tier-$board-$what.log" \
+			python3 tools/fw89.py build $args -j "$BUILD_J"
+	done <<<"$TARGETS"
 }
 
 # On main the places in the images just built must be in sdk/layout (D204); a branch leaves that to

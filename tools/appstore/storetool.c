@@ -61,10 +61,15 @@ static int program(void *ctx, uint32_t addr, const void *src, size_t len) {
 	return 0;
 }
 
+/* The kit starts from an erased area and never comes here; the tests do. */
 static int erase(void *ctx, uint32_t addr) {
-	(void)ctx;
-	(void)addr;
-	return -EINVAL; /* never needed: the kit starts from an erased area */
+	const struct appstore_flash *f = ctx;
+	for (unsigned k = 0; k < f->nspans; k++)
+		if (addr >= f->span[k].start && addr - f->span[k].start < f->span[k].size) {
+			memset(flash + (addr - flash_base), 0xFF, f->span[k].block);
+			return 0;
+		}
+	return -EINVAL;
 }
 
 /* The image is the area's exact bytes: what reads all FF is erased. */
@@ -151,6 +156,7 @@ int main(int argc, char **argv) {
 	const char *core = NULL, *image = NULL;
 	struct appstore_flash fl = {.map = map, .program = program, .erase = erase,
 	        .blank = blank};
+	fl.ctx = &fl;
 	struct appstore_env env = {.resolve_core = resolve_core,
 	        .abi = abi,
 	        .map_data = map_data,

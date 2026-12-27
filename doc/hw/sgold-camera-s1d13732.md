@@ -509,12 +509,14 @@ for a missing sensor and the time limits. Pictures need a phone or more of the m
 | Stock | FW89 | Why |
 |---|---|---|
 | The chip shows the view on the panel; two buffers | one buffer at B580, read and drawn by the CPU | FW89's screens lie over it |
-| 0240 = 25: RGB565 | the same, or 8100 (YUYV, the converter left out) for video | less work before the encoder; the value is the bsp's, **not proven** on the S66 |
 | The encoder's and FIFO's events by interrupt | the status polled every tick | the interrupt line is the card's |
 | 09A0 bits 10 and 1 cleared after an event | left alone | no effect at the values used, 0020 |
 | Flash line, thumbnail, panel scaler during a still | left out | FW89 has no flash accessory and makes its own thumbnail |
-| The chip sleeps between uses | stays awake | the card needs it |
-| Video by the chip's encoder | by the CPU, from the view's pictures | the same files as on the other phones |
+| Memory read by DMA on SSC0 (S66 A096EF6C: F1100034 = 401, F1100030 = 801, F110005C = 3) | by DMA on the DIF, channel 1 receiving, channel 2 sending zeros | one bus for screen, card and camera. **Not proven on a phone**: a pattern is written to the chip's memory and read back when the camera opens, and word by word reading takes over if it differs |
+| The frame line's edges only | after 1 s without an edge pictures are taken by time, 150 ms apart, with a line in the log | a silent line must not end the camera |
+| Waits without a limit | limits, and a line in the log | the same |
+| The chip sleeps between uses | it sleeps when neither the card nor the camera holds it | the same chip serves both |
+| Video by the chip's encoder | by the CPU, from the view's pictures | the same files as on the other phones; slower ([video-recording.md](../video-recording.md#measured)) |
 
 ## Open questions
 

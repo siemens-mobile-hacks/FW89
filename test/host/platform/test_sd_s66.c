@@ -41,8 +41,14 @@ uint64_t hal_time_us(void) {
 }
 
 static void log_sleep(uint32_t ms);
+static unsigned int locked, open_waits; /* waits in the middle of an access that deep sleep could cut */
+
+static void waited(void) {
+	open_waits += locked && !sd_busy();
+}
 
 void hal_msleep(uint32_t ms) {
+	waited();
 	now_us += (uint64_t)ms * 1000u;
 	log_sleep(ms);
 }
@@ -57,10 +63,12 @@ void hal_mutex_init(hal_mutex_t *m) {
 
 void hal_mutex_lock(hal_mutex_t *m) {
 	(void)m;
+	locked++;
 }
 
 void hal_mutex_unlock(hal_mutex_t *m) {
 	(void)m;
+	locked--;
 }
 
 void hal_sem_init(hal_sem_t *s, unsigned int value) {
@@ -74,6 +82,7 @@ void hal_sem_wait(hal_sem_t *s) {
 
 bool hal_sem_timedwait(hal_sem_t *s, uint32_t timeout_ms) {
 	(void)s;
+	waited();
 	now_us += (uint64_t)timeout_ms * 1000u;
 	return false;
 }
@@ -713,6 +722,8 @@ static void bridge_reset(void) {
 static void healthy(void) {
 	CHECK_INT(br.outside, 0);
 	CHECK_INT(br.touched_asleep, 0);
+	CHECK_INT(open_waits, 0);
+	CHECK_INT(locked, 0);
 	CHECK(!br.in_session);
 	CHECK_INT(card.bad_frames, 0);
 	CHECK_INT(br.clk32, hal_bridge_awake());

@@ -3271,9 +3271,6 @@ unsigned fw89_store_uninstall_text(const char *what, char *text, size_t len) {
 		return n;
 	}
 	fw89_store_close_note(text + o, len - o);
-	o = strlen(text);
-	if (!n)
-		snprintf(text + o, len - o, "\n%s", fw89_tr("files.uninstall_text"));
 	return n;
 }
 
@@ -3480,8 +3477,7 @@ unsigned fw89_store_users(const char *arg, char *list, size_t len) {
 
 unsigned fw89_store_uninstall_text(const char *what, char *text, size_t len) {
 	(void)what;
-	snprintf(text, len, "%s", fw89_tr("files.uninstall_text"));
-	return 0;
+	return fw89_store_close_note(text, len);
 }
 
 int fw89_store_members(const char *path, struct fw89_store_member **out) {

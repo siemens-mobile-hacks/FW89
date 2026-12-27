@@ -247,8 +247,8 @@ key presses. Not yet heard on hardware.
 **What FW89 plays** (`hal/src/pmic/pmic_crash_beep.c`, D101). After sealing a fatal crash
 report, SGOLD2 flash builds play the opening nine notes of *Farewell to the Homeland* once.
 The pitches and lengths follow the [Moscow Metro turnstile](https://www.youtube.com/watch?v=or9xXPfx6dc&t=33s)
-at 33.71 s. A 50 ms rest separates the two 2014 Hz notes. Playback lasts 1.6 s. The PMIC routes
-PM_RINGIN to the speaker at gain code 28
+at 33.71 s, an octave higher. A 50 ms rest separates the two 4028 Hz notes. Playback lasts 1.6 s. The PMIC routes
+PM_RINGIN to the speaker at gain code 42, 14 codes (21 dB) below the one a rising ring tone starts at
 ([srt.md](srt.md) facts 14–15). CAPCOM1 CC5 supplies a square wave with the period rounded to
 the nearest timer tick. The SRT player's 1024-tick steps would merge adjacent notes.
 

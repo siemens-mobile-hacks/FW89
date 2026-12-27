@@ -159,6 +159,22 @@ class Phone:
     def key(self, role, hold):
         return emu_ok('key', self.name, f'{self.keys[role]}:{hold}')
 
+    def press(self, role, hold=120):
+        """A key the interface took ("ui: shown ... keys N" with trace=1). Under load the emulator can end
+        the hold before the phone's debounce has seen it: then nothing was counted, and it is pressed again."""
+        def count(since=0):
+            seen = re.findall(rb'ui: shown \S+ keys (\d+)\r?\n', self.log()[since:])
+            return int(seen[-1]) if seen else -1
+        before = count()
+        for _ in range(3):
+            self.key(role, hold)
+            deadline = emu.PhoneDeadline(self.name, 10)
+            while not deadline.expired():
+                if count() > before:
+                    return True
+                time.sleep(0.1)
+        return False
+
     def shot(self, what):
         self.shots.mkdir(parents=True, exist_ok=True)
         out = self.shots / f'{self.board}-{what}.png'
@@ -678,14 +694,17 @@ def check_restart_normal(phone, failures):
     mode again, though the start reason is the charger's. The next reset gives charge-only mode
     (check_charger_removed): the mark works once."""
     start = len(phone.log())
-    phone.key('end' if 'app_switcher' in phone.keys else 'soft_right', 120)
+    phone.press('end' if 'app_switcher' in phone.keys else 'soft_right')
     if not expect(phone, rb'ui: shown home\+sheet', start, failures, 'restart: no Phone menu', 20):
         return
-    phone.key('down', 120)
+    if not phone.press('down'):
+        failures.append('restart: the Phone menu did not take the down key')
+        return
     phone.key('center', 120)
     at = start
     for pattern, what in ((rb'powerd: restart request', 'powerd was not asked'),
-                          (rb'power: restart: SCU reset', 'no reset'),
+                          # The reset can cut off the line that announces it: the console's rest has 500 ms.
+                          (rb'FW89 \S+ board=\S+ hwid=', 'no reset'),
                           (rb'powerd: restarted, not started by charger', 'no mark found'),
                           (rb'powerd: start mode=normal reason=key', 'not normal mode'),
                           (rb'fw89_main: ui -?\d+' + NL, 'no UI')):

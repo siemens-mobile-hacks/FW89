@@ -59,10 +59,44 @@ public class DrawChecks {
 				if (!Arrays.equals(grouped, image.px))
 					throw new AssertionError("per-mesh state");
 			}
+			worldLighting(g, image, camera, sun, v, triangles[0]);
 		} finally {
 			g.releaseTarget();
 			g.resetLights();
 			g.setCamera(null, null);
+		}
+	}
+
+	/* Compare a world with immediate draws as the same mesh gains and loses lighting. */
+	private static void worldLighting(Graphics3D g, Image2D image, Camera camera, Light sun,
+			VertexBuffer vertices, IndexBuffer triangle) {
+		World world = new World();
+		world.addChild(camera);
+		world.setActiveCamera(camera);
+		Group lights = new Group();
+		lights.addChild(sun);
+		world.addChild(lights);
+		Group group = new Group();
+		group.setTranslation(.25f, 0, -3);
+		Appearance app = new Appearance();
+		Mesh mesh = new Mesh(vertices, triangle, app);
+		mesh.setScope(1);
+		group.addChild(mesh);
+		world.addChild(group);
+		Transform pose = new Transform();
+		group.getCompositeTransform(pose);
+		int[] previous = null;
+		for (int i = 0; i < 3; i++) {
+			app.setMaterial(i == 1 ? new Material() : null);
+			g.render(world);
+			int[] frame = (int[]) image.px.clone();
+			if (Arrays.equals(previous, frame))
+				throw new AssertionError("material change");
+			previous = frame;
+			g.clear(null);
+			g.render(vertices, triangle, app, pose, 1);
+			if (!Arrays.equals(frame, image.px))
+				throw new AssertionError("world lighting");
 		}
 	}
 }

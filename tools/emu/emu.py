@@ -160,13 +160,14 @@ def narrow_flash0(d):
     return d
 
 
-def board_file(device, d, battery=0):
-    """The emulator's --device for DEVICE: itself, or a board file in d for D+VARIANT or a battery
-    at BATTERY mV."""
+def board_file(device, d, battery=0, bt_wake=False):
+    """The emulator's --device for DEVICE: itself, or a board file in d for D+VARIANT, a battery at
+    BATTERY mV or bt_wake: the wire by which bluemoon_peer.py wakes an SGOLD phone, high while the
+    part BT_WAKE isn't "open"."""
     base, _, variant = device.partition('+')
     derived = base in DERIVED
     base, straps = DERIVED.get(base, (base, {}))
-    if not variant and not battery and not derived:
+    if not variant and not battery and not derived and not bt_wake:
         return device
     intel_pair = device == 'siemens-s68+intel-pair'
     pmic = PMIC_VARIANT_RE.fullmatch(variant)
@@ -194,6 +195,9 @@ def board_file(device, d, battery=0):
     if mic:
         lines += ['', '[peripheral.MICROPHONE]', 'type = "microphone"',
                   'pins = { A = "PMIC:MIC1A", B = "PMIC:MIC1B" }', 'props = { gain = 880 }']
+    if bt_wake:
+        lines += ['', '[peripheral.BT_WAKE]', 'type = "slider-sensor"', 'pins = { OPEN = ["KP_IN6", "CAPCOM1:CC4"] }',
+                  'props = { "travel-ms" = 1 }']
     if slider:
         lines += ['', '[peripheral.SLIDER]', 'type = "slider-sensor"',
                   'pins = { OPEN = "HALL_2", CLOSED = "HALL_1" }']
@@ -619,7 +623,7 @@ def start(name, device, flash, serial=False, wav=False, sdcard=None, accessory=N
     clone(flash, copy)
     note_source(flash)
 
-    args = [EMU, '--device', board_file(device, d, battery), '--fullflash', str(copy), '--headless',
+    args = [EMU, '--device', board_file(device, d, battery, bool(bt_serial)), '--fullflash', str(copy), '--headless',
             '--qemu-monitor', f'unix:{d / "mon.sock"},server=on,wait=off']
     # The emulator opens the flash read-only unless told otherwise; with --rw it writes what the
     # phone programs back into the copy (after about 1 s, and in full when the VM stops).

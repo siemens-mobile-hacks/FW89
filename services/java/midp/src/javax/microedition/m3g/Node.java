@@ -77,6 +77,10 @@ public abstract class Node extends Transformable {
 		float[] a = new float[16], b = new float[16];
 		toRoot(a);
 		target.toRoot(b);
+		if (Mat.isIdentity(b)) {
+			System.arraycopy(a, 0, transform.m, 0, 16);
+			return true;
+		}
 		if (!Mat.invert(b, b))
 			throw new ArithmeticException();
 		Mat.mul(transform.m, b, a);
@@ -85,13 +89,11 @@ public abstract class Node extends Transformable {
 
 	/* This node's coordinates to its root's. */
 	void toRoot(float[] out) {
-		composite(out);
-		if (parent == null)
-			return;
-		float[] t = new float[16];
+		System.arraycopy(localTransform(), 0, out, 0, 16);
 		for (Node n = parent; n != null; n = n.parent) {
-			n.composite(t);
-			Mat.mul(out, t, out);
+			float[] t = n.localTransform();
+			if (t != Mat.IDENTITY)
+				Mat.mul(out, t, out);
 		}
 	}
 
@@ -244,6 +246,7 @@ public abstract class Node extends Transformable {
 			qy = (z[1] + y[2]) / s;
 			qz = 0.25f * s;
 		}
+		localMatrix = null;
 		q[0] = qx;
 		q[1] = qy;
 		q[2] = qz;
@@ -283,5 +286,17 @@ public abstract class Node extends Transformable {
 
 	public int getScope() {
 		return scope;
+	}
+
+	/* Rendering and picking share read-only transforms throughout a subtree. */
+	final float[] composeWith(float[] parentMatrix) {
+		float[] local = localTransform();
+		if (local == Mat.IDENTITY)
+			return parentMatrix;
+		if (parentMatrix == Mat.IDENTITY)
+			return local;
+		float[] result = new float[16];
+		Mat.mulNode(result, parentMatrix, local);
+		return result;
 	}
 }

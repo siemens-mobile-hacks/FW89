@@ -93,7 +93,8 @@ python3 tools/fw89.py build --board el71             # release: build/el71/fw89-
 python3 tools/fw89.py build --board sgold2-132x176 --debug  # the S75 and S68 image:
                                                      # build/sgold2-132x176-debug/fw89-sgold2-132x176.img
 python3 tools/fw89.py build --board s75 --debug      # the same image, by one of its phones
-python3 tools/fw89.py build                          # every image (--board is repeatable)
+python3 tools/fw89.py build                          # every release image (--board is repeatable)
+python3 tools/fw89.py build release debug            # sets of images, several at once: release, debug, ram, bringup, all
 python3 tools/fw89.py build --board el71 --config nsh   # NuttX's NSH image: build/el71/nuttx-nsh.img
 python3 tools/fw89.py flash --board el71             # build/el71/flash.bin from $FW89_FULLFLASH_EL71
 python3 tools/fw89.py run --board el71 --seconds 20  # build, flash, boot, print the serial console
@@ -106,11 +107,23 @@ python3 tools/fw89.py clean [--board el71] [--debug|--release]
 
 - `build` prints only its steps, the `size` line and a summary (image bytes and share of the fw
   region, static SDRAM and SRAM); NuttX's output goes to `build/<board>/nuttx-<config>.log` (`-v`
-  shows everything). `--fresh` makes the NuttX tree and the CMake directory afresh; `-j N` sets the
-  parallelism (default: all CPUs).
+  shows everything). `-j N` sets the parallelism (default: all CPUs).
+- **One list of images:** `tools/targets.py`. `build SET...`, `scripts/check.sh`, `tools/kit.py` and
+  `scripts/save-layout.sh` all build through `tools/fw89.py build`; a new image is added there.
+  With sets, `--parallel N` images build at once (default: half the cores), each with its output in
+  `build/build-<image>.log`.
+- **An image that is up to date is left alone** (`tools/build_stamp.py`). `build/<image>/build.json`
+  holds two hashes: of everything the image is made from (the commit, every changed or new file, the
+  same for each submodule, the Osmocom sources, the `FW89_*` variables with the contents of the files
+  they name, the compilers) and of the files it left. Only contents count, except in a directory a
+  variable names, where names, sizes and dates do. A failed build, or a source edited during one,
+  leaves nothing to reuse. The commit counts because the image carries it. Otherwise only what
+  changed is built. `--fresh` builds everything again, with a new NuttX tree, VM and CMake directory.
 - With `ccache` installed the compilers of NuttX, phoneME and the userland run through it
   (`FW89_CCACHE=0` turns it off). It matters because any change to a defconfig, Kconfig or NuttX
-  patch makes a fresh NuttX tree, which rebuilds every object of every image.
+  patch makes a fresh NuttX tree, which rebuilds every object of every image. The default 5 GB are
+  too few for several worktrees: `ccache -M 30G`. The userland's objects are shared between worktrees:
+  the compiler gets relative paths, which `CMakeLists.txt` maps for `__FILE__`. Its debug information names the sources from the tree's root: start gdb there.
 - `run` names its emulator instance `<tree>-run-<board>` (`--name` to change it), passes arguments
   after `--` to QEMU, stops the instance at Ctrl-C or after `--seconds` (`--keep` leaves it
   running), and takes `--no-build`. The emulator keeps nothing the phone writes unless the instance
@@ -303,7 +316,7 @@ and update the commit in [THIRD_PARTY.md](../THIRD_PARTY.md).
 | | release | debug (`--debug`) |
 |---|---|---|
 | NuttX config | `configs/fw89` (`CONFIG_NDEBUG`; the stack margin check, 64 bytes) | `configs/fw89-debug`: assertions, error and warning output, the stack checks with a 256-byte margin ([debug-console.md](debug-console.md#stacks)) |
-| userland | `-Os -g -DNDEBUG` | `-Og -g -DFW89_DEBUG=1` |
+| userland | `-Os -g -DNDEBUG` | `-Og -g -DFW89_DEBUG=1`; the SGOLD image `-Os`, to fit its 5.75 MiB of flash |
 | serial console | AT and OBEX only | the debug commands and NSH |
 | image header | | debug flag (bit 1) |
 
@@ -546,7 +559,8 @@ supported phones.
   The SGOLD phones share one set ([sgold-install.md](sgold-install.md)): `FW89-<revision>_SGOLD_Firmware_From_0084.bin`,
   the apps file for layout A, `FW89_SGOLD_Start-1_From_0008.bin`, which is the same in every build,
   and the default packages, `FW89-<revision>_SGOLD_Apps.pkg89` and `…_SGOLD_Java.pkg89`, two files so
-  that Java can be left out. FFmpeg is in neither: a running S66 lacks the
+  that Java can be left out. `…_SGOLD_Archives.pkg89` is the Archives app, for which the 8 MiB apps area
+  has no room beside all the default packages. FFmpeg is in neither: a running S66 lacks the
   1.8 MB in one piece that its install takes, so it comes with the install files only. There is no
   Full file. `FW89-<revision>_SGOLD.upd89` is the core for every SGOLD phone
   ([updates.md](updates.md#sgold)).
@@ -562,11 +576,10 @@ EL71 and S75 with `--sdcard`, and the S66 full image; a failure is retried once 
 installs passing boards, publishes flash files only if all selected boards passed, updates the
 checksums and writes `BUILD.txt`. Logs are in `build/kit/logs/`.
 
-- `--quick` skips the emulator tests and publishes each completed output immediately. It checks the
-  NuttX export against the source and configuration inputs, submodule revisions, compiler and saved
-  output hashes, reuses phoneME VMs that pass `--check-prebuilt`, and shares the MIDP jar when its
-  inputs match. It still runs Ninja. To force one export to rebuild, remove its generated
-  `build/<target>/nuttx-*/export.json`, or build that target with `tools/fw89.py build --fresh`.
+- `--quick` skips the emulator tests and publishes each completed output immediately. Images that
+  are up to date are only packed, as in every build. A changed one reuses its NuttX export if the
+  export's own inputs and files match, a phoneME VM that passes `--check-prebuilt` and the shared
+  MIDP jar.
 - `--board el71` limits a run to one phone and its shared flash image. Repeat for more phones.
 - `--ram-only`, `--emu-only` and `--flasher-only` are quick updates of one kind of output.
   `--ram-only` includes the loader and accepts `--sdcard`.

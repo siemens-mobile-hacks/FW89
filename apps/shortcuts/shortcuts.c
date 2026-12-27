@@ -271,9 +271,19 @@ static void folder_activate(fw89_screen *s, unsigned i) {
 	}
 }
 static bool folder_key(fw89_screen *s, const struct fw89_key *k) {
-	if (k->type != FW89_KEY_PRESS || k->role != FW89_ROLE_SOFT_LEFT)
+	if (k->type != FW89_KEY_PRESS)
 		return false;
 	struct folder *f = fw89_screen_ctx(s);
+	int index = fw89_menu_key_index(k);
+	if (index >= 0) {
+		if ((unsigned)index < f->count) {
+			fw89_list_set_focus(s, (unsigned)index);
+			folder_activate(s, (unsigned)index);
+		}
+		return true;
+	}
+	if (k->role != FW89_ROLE_SOFT_LEFT)
+		return false;
 	unsigned i = fw89_list_focus(s);
 	if (i >= f->count)
 		return true;

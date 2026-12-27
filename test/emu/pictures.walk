@@ -29,10 +29,10 @@ key 9
 @state full 0
 @settled
 shot landscape
-key right                       # spinner.gif, playing
+key down                        # spinner.gif, playing
 @settled
 @state spinner.gif 3/4 GIF
-key left
+key up
 key left                        # dots.png, over white
 @settled
 @state dots.png 1/4 PNG

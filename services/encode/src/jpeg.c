@@ -356,6 +356,51 @@ size_t enc_jpeg_wrap_work(void) {
 	return sizeof(struct state) + ENC_ALIGN;
 }
 
+static void copy_through(struct state *s, const uint8_t *data, size_t n) {
+	stage_drain(&s->out);
+	for (size_t k; n && !s->out.error; data += k, n -= k) {
+		k = n < STAGE ? n : STAGE;
+		memcpy(s->out.stage + s->out.used, data, k);
+		s->out.used += (unsigned)k;
+		stage_drain(&s->out);
+	}
+}
+
+/* The size in the frame header, which comes before the scan. */
+static bool frame_size(const uint8_t *data, size_t n, unsigned *width, unsigned *height) {
+	for (size_t at = 2; at + 9 <= n && data[at] == 0xff && data[at + 1] != 0xda;) {
+		if (data[at + 1] >= 0xc0 && data[at + 1] <= 0xc2) {
+			*height = (unsigned)data[at + 5] << 8 | data[at + 6];
+			*width = (unsigned)data[at + 7] << 8 | data[at + 8];
+			return *width && *height;
+		}
+		at += 2 + ((size_t)data[at + 2] << 8 | data[at + 3]);
+	}
+	return false;
+}
+
+int enc_jpeg_tag(const struct enc_exif *exif, const uint8_t *data, size_t n, enc_write_fn write,
+        void *ctx, void *work) {
+	unsigned width, height;
+	struct state *s =
+	        (struct state *)(((uintptr_t)work + ENC_ALIGN - 1) & ~(uintptr_t)(ENC_ALIGN - 1));
+	while (n > 4 && !(data[n - 2] == 0xff && data[n - 1] == 0xd9))
+		n--;
+	if (n <= 4 || data[0] != 0xff || data[1] != 0xd8 || !frame_size(data, n, &width, &height))
+		return -EBADMSG;
+	memset(s, 0, sizeof(*s));
+	size_t app1 = exif ? enc_exif(exif, width, height, s->out.stage + 2, ENC_EXIF_MAX) : 0;
+	if (exif && !app1)
+		return -EINVAL;
+	s->out.write = write;
+	s->out.ctx = ctx;
+	s->out.stage[0] = 0xff;
+	s->out.stage[1] = 0xd8;
+	s->out.used = 2 + (unsigned)app1;
+	copy_through(s, data + 2, n - 2);
+	return s->out.error ? s->out.error : stage_end(&s->out);
+}
+
 int enc_jpeg_wrap(unsigned width, unsigned height, unsigned quality, const struct enc_exif *exif,
         const uint8_t *data, size_t n, enc_write_fn write, void *ctx, void *work) {
 	struct state *s =
@@ -373,12 +418,6 @@ int enc_jpeg_wrap(unsigned width, unsigned height, unsigned quality, const struc
 		for (int i = 0; i < 64; i++)
 			s->q[t][i] = (uint8_t)reciprocal(reciprocal(s->q[t][i]));
 	headers(s, width, height, app1, true);
-	stage_drain(&s->out);
-	for (size_t k; n && !s->out.error; data += k, n -= k) {
-		k = n < STAGE ? n : STAGE;
-		memcpy(s->out.stage + s->out.used, data, k);
-		s->out.used += (unsigned)k;
-		stage_drain(&s->out);
-	}
+	copy_through(s, data, n);
 	return s->out.error ? s->out.error : stage_end(&s->out);
 }

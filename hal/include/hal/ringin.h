@@ -22,6 +22,6 @@ void hal_ringin_release(void);
  */
 void hal_ringin_note(unsigned int hz);
 
-/* The crash melody needs finer steps than the SRT player. Held, 1000 to 3000 Hz. */
+/* The crash melody needs finer steps than the SRT player. Held, 1000 to 6000 Hz. */
 void hal_ringin_precise_note(unsigned int hz);
 bool hal_ringin_held(void);

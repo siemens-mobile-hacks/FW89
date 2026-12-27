@@ -364,6 +364,10 @@ int main(void) {
 	      true), 0);
 	check("sony ericsson counts as nokia", scan("se", ret, sizeof(ret),
 	      "com/sonyericsson/media/X", true), JAVA_KEYSCAN_NOKIA_API);
+	check("multiple vendors in one descriptor", scan("mv", ret, sizeof(ret),
+	      "([Lcom/samsung/X;Lcom/motorola/Y;)Lcom/siemens/mp/Z;", true),
+	      JAVA_KEYSCAN_SAMSUNG_API | JAVA_KEYSCAN_MOTOROLA_API | JAVA_KEYSCAN_SIEMENS_API);
+	check("partial vendor prefix", scan("pv", ret, sizeof(ret), "Lcom/nokia/mid", false), 0);
 	/* D74: whether the suite asks a canvas for its size. */
 	const char *canvas = "javax/microedition/lcdui/Canvas", *object = "java/lang/Object";
 	check("Canvas.getWidth asks for the size", scan_ref("cw", object, canvas, "getWidth", "()I"),

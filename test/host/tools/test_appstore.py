@@ -980,6 +980,46 @@ class AppStore(unittest.TestCase):
                          extra=[('res', 'notes', f'note.txt={note}')])
         self.assertIn(b'a resource', image)
 
+    def far_store(self, name, *cmds, fill=None):
+        """storetool on 1 MiB of apps area on each side of 0xA1800000, where a branch from the hot
+        window's start ends, with the core's functions in RAM as the phone's memcpy."""
+        sys.path.insert(0, str(ROOT / 'tools/appstore'))
+        import appstore
+        img, core = self.tmp / f'{name}.img', self.tmp / 'far-core.txt'
+        if not img.exists():
+            img.write_bytes(b'\0' * (fill or 0) + b'\xff' * (0x200000 - (fill or 0)))
+        core.write_text('core-version 0.44\ncore-id 1\ndata-window 0x9F000000 0x800000\n'
+                        'hot-window 0x9F800000 0x400000\n'
+                        + ''.join(f'export {n} {0xA8000000 + 16 * i:#x} 0\n'
+                                  for i, n in enumerate(sorted(CORE))))
+        p = run(appstore.storetool(), '--core', core, '--image', img, '--base', '0xA1700000',
+                '--span', '0xA1700000:0x200000:0x20000', *cmds, check=False)
+        return p.returncode, p.stdout + p.stderr
+
+    def test_hot_code_stays_in_reach(self):
+        """Hot code and the rest of its module branch to each other, 32 MiB at most: in a larger apps
+        area the module goes where they reach, not where there is less to erase."""
+        hot = self.build('hot', 'hot.c')
+
+        def at(out, name):
+            return int(re.search(rf'^module {name} .* at (\w+)', out, re.M).group(1), 16)
+        ret, out = self.far_store('far', 'install', hot, ',', 'list', fill=0x100000)
+        self.assertEqual(ret, 0, out)
+        self.assertLess(at(out, 'hotprog'), 0xA1800000)
+
+        # What fills the near part and has no hot code makes way, into the far one.
+        pads = [self.build(f'far{i}', 'pad.c', defines=[f'-DNAME="far{i}"', '-DPAD=250000'])
+                for i in range(5)]
+        fill = [a for p in pads for a in ('install', p, ',')]
+        ret, out = self.far_store('far-full', *fill, 'list')
+        self.assertEqual(ret, 0, out)
+        self.assertEqual(sum(at(out, f'far{i}') < 0xA1800000 for i in range(5)), 4, out)
+        ret, out = self.far_store('far-full', 'install', hot, ',', 'list')
+        self.assertEqual(ret, 0, out)
+        self.assertLess(at(out, 'hotprog'), 0xA1800000)
+        self.assertEqual({m[2] for m in modules(out.replace(' at ', ' bundle '))}, {'ready'})
+        self.assertEqual(sum(at(out, f'far{i}') >= 0xA1800000 for i in range(5)), 2, out)
+
     def test_collection(self):
         """fw89pkg.py collect: many packages in one .pkg89, libraries first, a lone module as a
         package of its own; the PC's flasher takes it as those packages."""

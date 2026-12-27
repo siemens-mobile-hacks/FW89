@@ -32,9 +32,9 @@ Started by its charger alone, a phone FW89 knows only charges
 | Low and empty battery alerts, automatic switch-off | yes | yes, at voltages of FW89's own; not on a phone no board knows ([above](#battery-protection)) | a real battery running out |
 | Charge-only start | yes | yes; emulator only | a phone: a start by the charger, and a switch-off with it in |
 | Web browser | Agave, preinstalled ([browser.md](browser.md)) | over GPRS, and over Bluetooth on the phones that have it, from an apps file made on the PC: on the phone itself its installation runs out of memory ([browser.md](browser.md)) | room in the apps area; an installation that needs less memory |
+| Archives app | preinstalled | to be installed from its file, after another app is removed if there is no room | room in the apps area |
 | Card paging | RAM images | no | |
 | FW89 started from the memory card under the stock ([ramboot.md](ramboot.md#from-the-memory-card-s75-v47-el71-v45)) | EL71 v45, S75 v47 | no | a patch for each stock version |
-| Camera | EL71 and E71 | none: the bridge's camera side isn't driven ([camera.md](camera.md)) | |
 | Debug RAM image | yes | no: 8 MiB must hold everything | |
 
 **Sound**
@@ -50,15 +50,18 @@ Started by its charger alone, a phone FW89 knows only charges
 
 | Item | SGOLD2 | SGOLD | To do |
 |---|---|---|---|
+| Camera's debug commands `camera-dump` and `camera-bench` | EL71, E71 | `camera-record` only | the raw frames are the camera interface's, which SGOLD hasn't got |
+| Video recording | up to 15 pictures a second | 4 to 6 at 176 × 144 and 128 × 96 ([video-recording.md](video-recording.md#measured)) | the bridges' own video coding, as the stocks |
+| Raw photos (BMP) | yes | none: the bridge only gives JPEGs | |
 | Hot code of FFmpeg in SDRAM while a video plays | 60 KB ([video.md](video.md)) | runs from flash | the packages' saved layout has no room for it: it goes in together with a new one |
 
 **Power and accessories**
 
 | Item | SGOLD2 | SGOLD | To do |
 |---|---|---|---|
-| Deep sleep with the clocks stopped (`CPU_SCCU_SLEEP`) | installed images | by each phone's own steps, between paging blocks and with the radio off ([sleep.md](sleep.md#the-sgold-phones)); not with Bluetooth on; emulator only | a phone of each order: `power-info`'s sleep lines, or the log's `use` lines; the Bluetooth controller's low-power mode |
+| Deep sleep with the clocks stopped (`CPU_SCCU_SLEEP`) | installed images | by each phone's own steps, between paging blocks and with the radio off ([sleep.md](sleep.md#the-sgold-phones)), with Bluetooth on too; emulator only | a phone of each order: `power-info`'s sleep lines, or the log's `use` lines |
 | The panel's low-power mode while the screen is off | EL71, E71 | the stock's reduced mode on the idle screen, on the panels that have one ([hw/sgold-small-panels.md](hw/sgold-small-panels.md#the-panels-reduced-mode)); emulator only | a phone: the dark screen's picture, and the picture once the light is on |
-| Start by an alarm: only the alarm, the rest after a yes | yes | yes, except where FW89 can't write `/data` (SK65, a Spansion CF75): no alarm can be kept there; emulator only | a phone |
+| Start by an alarm: only the alarm, the rest after a yes | yes | yes, on every phone, the SK65 and a CF75 with the Spansion flash included; emulator only | a phone |
 | Light that follows the battery's voltage (`display_backlight_scale`) | the stock's percentages | the stock's; emulator only | an M65: the keypad's light at a full battery |
 | The DSP's clock off while nothing uses it | 4 s after the last use | at once, as the stock ([hw/sgold-s66-dsp.md](hw/sgold-s66-dsp.md#the-dsps-clock)); emulator only | a phone: sound, a MIDI file and a recording after a pause; `dsp: clock off` in the log |
 | Flashlight | EL71, S75 | no phone has the LED ([hw/flashlight.md](hw/flashlight.md) fact 4) | nothing |
@@ -67,7 +70,7 @@ Started by its charger alone, a phone FW89 knows only charges
 
 | Item | SGOLD2 | SGOLD | To do |
 |---|---|---|---|
-| Bluetooth | yes | on the S66, S65, SP65, CX75, M75 and SK65, by their stocks' start; emulator only | a phone |
+| Bluetooth | yes | on the S66, S65, SP65, CX75, M75 and SK65, by their stocks' start and controller sleep; emulator only, with a played controller | a phone: `bluetooth: bluemoon ready event=…` and the `bt: controller` lines |
 | Memory card | yes | on the S66, S65, SP65, CX75 and M75, read and written as the stocks do ([hw/sgold-s66-card.md](hw/sgold-s66-card.md)); emulator only | a phone |
 | USB disks | yes | in installed images, in the stocks' order on all 16 ([hw/usb.md](hw/usb.md#sgold-phones)); emulator only | a phone |
 | Writing the SK65's second die and the CF75's Spansion flash | no such parts | as their stocks do ([hw/sgold-flash.md](hw/sgold-flash.md)); emulator only | a phone |

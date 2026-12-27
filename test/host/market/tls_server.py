@@ -19,11 +19,14 @@ answer's TLS bytes 2000 at a time, SECONDS apart: a record that takes longer to 
 client's timeout, with bytes all along (GPRS).
 """
 import argparse
+import io
 import select
 import socket
 import ssl
 import sys
 import time
+import zipfile
+from pathlib import Path
 
 BODY = b'<html><body><p>Hello, <b>phone</b>!</p></body></html>'
 
@@ -65,6 +68,24 @@ def serve(tls):
         req += data
     line = req.split(b'\r\n')[0].split()
     path = line[1].decode() if len(line) > 1 else '/'
+    if path == '/v1/logs':
+        headers, _, data = req.partition(b'\r\n\r\n')
+        assert line == [b'POST', b'/v1/logs', b'HTTP/1.1']
+        assert b'Content-Type: application/zip' in headers
+        length = int(headers.split(b'Content-Length: ')[1].split(b'\r\n')[0])
+        assert length > 65536
+        while len(data) < length:
+            block = tls.recv(4096)
+            if not block:
+                return
+            data += block
+        assert len(data) == length
+        with zipfile.ZipFile(io.BytesIO(data)) as z:
+            assert sorted(z.namelist()) == ['logs/dmesg.log', 'logs/sub/crash.log']
+            for name in z.namelist():
+                assert z.read(name) == Path(name).read_bytes()
+        tls.sendall(b'HTTP/1.1 200 OK\r\nContent-Length: 0\r\n\r\n')
+        return
     head, body = answer(path if path.startswith('/echo') else path.split('?')[0])
     tls.sendall(head + body)
     try:

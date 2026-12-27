@@ -7,7 +7,7 @@
 #include <audiod/headset.h>
 #include <bluetooth/service.h>
 
-_Static_assert((int)FW89_BT_HEADPHONES == (int)BT_HEADPHONES, "Bluetooth profiles");
+_Static_assert((int)FW89_BT_SPEAKER == (int)BT_SPEAKER, "Bluetooth profiles");
 _Static_assert((int)FW89_SSH_KEYS_ONLY == (int)BT_SSH_KEYS_ONLY, "SSH actions");
 #endif
 

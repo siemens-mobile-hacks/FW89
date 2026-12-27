@@ -8,6 +8,16 @@
 #define CAMERA_WIDTH  320
 #define CAMERA_HEIGHT 240
 
+/* What this phone's camera has, in the order the calls below count them; -EINVAL past the last,
+   -ENODEV without a camera. A still at a zoom step may be bigger or smaller where the camera's chip
+   can't scale it (SGOLD). */
+int camera_still_size(unsigned size, unsigned *width, unsigned *height);
+int camera_video_size(unsigned size, unsigned *width, unsigned *height);
+/* The zoom step in tenths, from 10. */
+int camera_zoom(unsigned step);
+
+/* --- SGOLD2's camera interface ---------------------------------------------------------------- */
+
 /* The still sizes, the stock's CamAE choices (doc/hw/camera-stock.md): 1280x1024, 640x480,
    320x240 and the 240x320 wallpaper. */
 #define CAMERA_SIZES 4
@@ -34,6 +44,8 @@ typedef int (*camera_picture_fn)(
 #define CAMERA_ZOOMS 7
 extern const uint16_t camera_zooms[CAMERA_ZOOMS];
 
+/* --- Every phone's ----------------------------------------------------------------------------- */
+
 enum camera_flash {
 	CAMERA_FLASH_OFF,
 	CAMERA_FLASH_ON,
@@ -44,7 +56,7 @@ enum camera_flash {
  * after every successful open, even after a failed frame. Calls are serialised. */
 int camera_open(void);
 int camera_close(void);
-/* What camera_view shows: the part of the scene that camera_sizes[size] takes at the zoom step,
+/* What camera_view shows: the part of the scene that a still of that size takes at the zoom step,
    or a video of width x height (camera_aim_video). -EINVAL. The session starts at size 0, step
    0. */
 int camera_aim(unsigned size, unsigned zoom);
@@ -57,9 +69,11 @@ int camera_view(uint16_t *rgb, unsigned width, unsigned height);
 int camera_exposure(int level);
 /* Whether there is a light camera_picture can use: the steady LED, never the strobe. */
 bool camera_has_flash(void);
-/* Captures one picture of camera_sizes[size] at the zoom step and lends it to fn (the SDK encodes
-   it, services/encode) while the session is held. The light is out again before fn runs, unless
-   it was on before. */
+/* Captures one picture of the size at the zoom step and lends it to fn (the SDK encodes it,
+   services/encode) while the session is held. The light is out again before fn runs, unless it was
+   on before. -ENOTSUP where the camera's chip gives nothing but its JPEG (SGOLD), as
+   camera_lends_pictures says beforehand. */
+bool camera_lends_pictures(void);
 int camera_picture(
         unsigned size, unsigned zoom, enum camera_flash flash, camera_picture_fn fn, void *ctx);
 /* The same with the JPEG made by the camera's own chip, where that is faster: fn gets the
@@ -69,9 +83,14 @@ typedef int (*camera_jpeg_fn)(
         void *ctx, unsigned width, unsigned height, const uint8_t *data, size_t n);
 int camera_jpeg(unsigned size, unsigned zoom, enum camera_flash flash,
         const uint8_t reciprocals[128], camera_jpeg_fn fn, void *ctx);
+/* A whole JPEG file (4:2:2) made by the camera's chip, lent to fn. -ENOTSUP without a call of fn on
+   phones where the CPU makes the file. */
+typedef int (*camera_file_fn)(void *ctx, const uint8_t *data, size_t n);
+int camera_jpeg_file(unsigned size, unsigned zoom, unsigned quality, camera_file_fn fn, void *ctx);
 /* One raw frame of camera_sizes[size]'s CIF mode with the register state (siecamera's
  * SCAMRAW1); size CAMERA_SIZES: the stock's recording row, 176x144 in the CIF's format 4 (its
- * layout unknown, doc/hw/camera-stock.md). Opens a session of its own if none is open. */
+ * layout unknown, doc/hw/camera-stock.md). Opens a session of its own if none is open. -ENOTSUP on
+ * the S75 and SGOLD. */
 int camera_dump(unsigned size, camera_write_fn write, void *ctx);
 /* CAMERA_WIDTH x CAMERA_HEIGHT row pairs as camera_view's pixels, for a picture that does not come
    from the camera (a recording's test). */

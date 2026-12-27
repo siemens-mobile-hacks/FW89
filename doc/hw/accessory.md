@@ -85,6 +85,16 @@ out. This and
 | 15 | **The interrupts:** EL71, E71 and S68, both headsets: AC_RTS rising (CAPCOM1 CC2, CCM0 = 0x0100), AC_DCD both edges (CAPCOM1 CC6, CCM1 = 0x0300). S75 stereo: AC_RTS rising, AC_CTS both edges (CAPCOM0 CC6, CCM1 = 0x0300); S75 mono: AC_CTS rising (CAPCOM0 CC6), AC_DCD both edges. | el71, e71, s75, s68 | as fact 14 | verified (emulated) |
 | 16 | **Why it matters:** with the S75's two headsets and the EL71's mono headset and music cable AC_RX follows AC_TX (facts 2, 3). A UART that keeps both pins receives what it sends. | el71, s75 | facts 2, 3 | inference |
 
+### S75 Mobile Music Set (IMS-700)
+
+The S75 connector model (fact 3, hwdb `board/include/mixins/siemens-accessory-lumberg.toml`,
+`music-set`) connects the set's A and B to PMIC STEREO1_OUT and STEREO2_OUT. The TTY has the
+same code 0110 with TX high, but CTS follows TX on the TTY and stays high on the set. FW89
+checks CTS with TX low for 10 ms on this code. DCD returns high on unplug. Neither of the
+headset unplug lines falls, so detection is by polling. There is no button or microphone.
+The set uses the volume-controlled stereo output like a music cable. This is the emulator
+wiring, unverified on hardware.
+
 ## Open questions
 
 1. The codes are the emulator's board model and the stock's table. Whether real accessories pull the lines this way,
