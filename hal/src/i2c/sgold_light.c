@@ -193,6 +193,8 @@ static void start_image(void) {
 
 static hal_mutex_t bus_lock;
 static bool ready, started;
+static uint8_t start_id, start_turnoff;
+static bool start_turnoff_read;
 
 static void bus_on(void) {
 	GPIO_PIN(28) = 0x1011;
@@ -212,6 +214,9 @@ static void acquire(void) {
 	bus_on();
 	if (!started) {
 		started = true;
+		/* Before the first write, so that none can change what the last run left. */
+		(void)s66_transfer(0, &start_id, true);
+		start_turnoff_read = s66_transfer(HAL_SGOLD_PMIC_TURNOFF, &start_turnoff, true);
 		start_image();
 	}
 }
@@ -227,6 +232,23 @@ static bool read_id(void) {
 	uint8_t id = 0;
 	bool ok = s66_transfer(0, &id, true) && identify(id);
 	hal_log(ok ? HAL_LOG_INFO : HAL_LOG_WARN, "light: PMIC ID=%02x master=%02x", id, master);
+	return ok;
+}
+
+bool hal_sgold_pmic_start(uint8_t *id, uint8_t *turnoff, bool *turnoff_read) {
+	acquire();
+	*id = start_id;
+	*turnoff = start_turnoff;
+	*turnoff_read = start_turnoff_read;
+	bool known = identify(start_id);
+	release();
+	return known;
+}
+
+bool hal_sgold_pmic_read(uint8_t reg, uint8_t *value) {
+	acquire();
+	bool ok = s66_transfer(reg, value, true);
+	release();
 	return ok;
 }
 

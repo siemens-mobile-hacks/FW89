@@ -142,6 +142,7 @@ foreach(board el71 s75)
 
 	set(name test_pmic_info_${board})
 	add_executable(${name} test_pmic_info.c "${FW89_ROOT}/platform/pmic/pmic_info.c"
+		"${FW89_ROOT}/platform/pmic/turnoff.c"
 		"${FW89_ROOT}/hal/src/pmic/pmic_type.c")
 	set_target_properties(${name} PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
 	target_include_directories(${name} PRIVATE "${gen}" "${FW89_ROOT}/hal/include"
