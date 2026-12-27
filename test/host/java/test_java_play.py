@@ -6,6 +6,7 @@ from pathlib import Path
 import sys
 import tempfile
 import unittest
+from unittest.mock import Mock, patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'emu'))
 import java_play as play  # noqa: E402
@@ -49,6 +50,29 @@ class GameRoutes(unittest.TestCase):
         self.assertEqual(play.startup(['javad: startup pre 100 scan 80 first 490 ms']),
                          dict(pre_scan_ms=100, scan_ms=80, first_flush_ms=490))
         self.assertEqual(play.startup(['javad: made /data/Java 0']), {})
+
+    def test_startup_screen(self):
+        from PIL import Image
+
+        phone = Mock()
+        phone.since.return_value = ['javad: startup pre 90 scan 60 first 440 ms']
+        frames = iter([[(0, 0, 0)] * 2, [(255, 255, 255)] * 2, [(0, 0, 0), (255, 0, 0)]])
+
+        def shot(name, path):
+            frame = Image.new('RGB', (2, 1))
+            frame.putdata(next(frames))
+            frame.save(path)
+
+        with tempfile.TemporaryDirectory() as tmp, patch.object(play, 'emu') as emu:
+            emu.PhoneDeadline.return_value.expired.return_value = False
+            emu.PhoneClock.return_value.elapsed.side_effect = [0.55, 0.62, 0.68]
+            emu.shot.side_effect = shot
+            self.assertEqual(play.startup_screen(phone, 0, Path(tmp)), 680)
+            with Image.open(Path(tmp) / 'startup.png') as result:
+                self.assertEqual(result.getpixel((1, 0)), (255, 0, 0))
+            emu.PhoneDeadline.return_value.expired.return_value = True
+            with self.assertRaisesRegex(ValueError, 'only solid frames'):
+                play.startup_screen(phone, 0, Path(tmp))
 
     def test_measurement(self):
         result = play.counters([

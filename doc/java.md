@@ -517,7 +517,12 @@ runs from suite setup through the first MIDP flush, including both earlier stage
 be a splash screen. These phone-clock times exclude opening the Java app and loading its VM
 library. Older images leave the columns empty on a full replay. With `--startup-only` the
 runner requires the debug report within 40 phone seconds, sends no game inputs and stops
-before taking screenshots. The resulting `started` status provides no evidence of gameplay.
+at the first report. Add `--startup-shot` to allow 50 phone milliseconds for presentation
+after the report, then take screenshots until the panel has more than one colour. The
+runner saves that sample as `startup.png`. Its `panel_sample_ms` runs from sending the open
+command to requesting that screenshot. This includes launcher overhead and polling delay.
+Inspect the sample, which can be a loading bar, splash or later screen. The resulting
+`started` status provides no evidence of gameplay.
 
 The graphics counters measure the play section only, from
 the graphics reset after the start picture to the final read before the end picture. Times are
@@ -601,6 +606,14 @@ that code, and a change to a native changes the twin with it ([D78](decisions.md
   JPEGs decode through libjpeg-turbo.
 - **Resources:** single-byte reads of a compressed entry come from the decoded window (patch 0023),
   and plain resource names skip path normalization (patch 0022).
+
+### Time to the first flush
+
+The verifier walks stack maps in bytecode order. On a fall-through instruction without a
+map, the walk already establishes that there is nothing to merge. Patch 0029 avoids looking
+up that offset again, which would search linearly beyond the 512-byte cache. Map checks
+at branches, handlers and instructions following a break in control flow still apply.
+The same patch gives the ROM class lookup table 512 buckets and uses a mask to index it.
 
 ### Getting a frame out
 

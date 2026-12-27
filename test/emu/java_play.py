@@ -21,6 +21,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
@@ -135,6 +136,30 @@ def command(phone, line, match, timeout=12):
     return phone.since(start)
 
 
+def startup_screen(phone, offset, folder):
+    """Time the first nonuniform panel sample from sending the launch command."""
+    from PIL import Image
+
+    clock = emu.PhoneClock(phone.name)
+    emu.serial_send(phone.name, b'fw89 j2me open /card/game.jar\r')
+    deadline = emu.PhoneDeadline(phone.name, 40)
+    while not any(re.search(STARTUP, line) for line in phone.since(offset)):
+        if deadline.expired():
+            raise ValueError('no startup report')
+        time.sleep(0.01)
+    # The UI still has to present the announced frame. A game can also
+    # clear its canvas long before it draws the first logo or prompt.
+    emu.phone_sleep(phone.name, 0.05)
+    path = folder / 'startup.png'
+    while not deadline.expired():
+        sample_ms = round(clock.elapsed() * 1000)
+        emu.shot(phone.name, path)
+        with Image.open(path) as image:
+            if any(lo != hi for lo, hi in image.convert('RGB').getextrema()):
+                return sample_ms
+    raise ValueError('only solid frames after startup')
+
+
 def play(phone, route, folder, pictures):
     clock = emu.PhoneClock(phone.name)
 
@@ -189,11 +214,14 @@ def run(route, jar, args):
             if not phone.start():
                 raise RuntimeError('phone failed to boot')
             offset = phone.mark()
-            command(phone, 'j2me open /card/game.jar', 'j2me: opened', 20)
-            if args.startup_only:
-                emu.serial_expect(phone.name, STARTUP, 40, offset)
+            if args.startup_shot:
+                row['panel_sample_ms'] = startup_screen(phone, offset, folder)
             else:
-                row.update(play(phone, route, folder, pictures))
+                command(phone, 'j2me open /card/game.jar', 'j2me: opened', 20)
+                if args.startup_only:
+                    emu.serial_expect(phone.name, STARTUP, 40, offset)
+                else:
+                    row.update(play(phone, route, folder, pictures))
             lines = phone.since(offset)
             row.update(startup(lines))
             row['status'] = 'started' if args.startup_only else 'review'
@@ -226,9 +254,13 @@ def main():
     p.add_argument('--jobs', type=int, default=1)
     p.add_argument('--startup-only', action='store_true',
                    help='stop at the first debug startup report without sending game inputs')
+    p.add_argument('--startup-shot', action='store_true',
+                   help='with --startup-only, time and save the first nonuniform panel sample')
     p.add_argument('--memory', action='store_true', help='enable emulator memory timing')
     p.add_argument('--flash', type=Path, help='existing S75 debug emulator flash')
     args = p.parse_args()
+    if args.startup_shot and not args.startup_only:
+        p.error('--startup-shot requires --startup-only')
     try:
         by_id = routes(args.routes)
     except (OSError, ValueError, TypeError, KeyError) as exc:
@@ -263,11 +295,11 @@ def main():
         os.environ['PMB887X_MEMORY_TIMING'] = '1'
     info = dict(board='s75', flash_sha256=digest_of(args.flash),
                 memory_timing=os.environ.get('PMB887X_MEMORY_TIMING', '0'),
-                startup_only=args.startup_only, games=ids)
+                startup_only=args.startup_only, startup_shot=args.startup_shot, games=ids)
     (args.out / 'run.json').write_text(json.dumps(info, indent=2) + '\n')
     fields = ('id title status window_ms ui_frames java_write java_write_us java_direct '
               'java_direct_us direct_pixels java_wait java_wait_us '
-              'pre_scan_ms scan_ms first_flush_ms exceptions').split()
+              'pre_scan_ms scan_ms first_flush_ms panel_sample_ms exceptions').split()
     with (args.out / 'results.csv').open('w', newline='') as f, \
             ThreadPoolExecutor(args.jobs) as pool:
         out = csv.DictWriter(f, fields)
