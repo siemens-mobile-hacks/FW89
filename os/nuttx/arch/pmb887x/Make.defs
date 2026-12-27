@@ -91,7 +91,7 @@ CHIP_CSRCS += s1d13716_mmc.c sd.c sd_regs.c
 ifneq ($(CONFIG_FW89_RAMBOOT),y)
 CHIP_CSRCS += sgold_adc.c sgold_battery.c vibra.c vibra_curve.c
 # The SIM card (doc/hw/sim.md "CX70"): SieGSM's card protocol on hal/sim, without layer 1.
-CHIP_CSRCS += sim.c card.c sgold_pps.c siegsm_os.c siegsm_cpu.c siegsm_simhw.c sgold_sim.c
+CHIP_CSRCS += sim.c card.c sim_info.c sgold_pps.c siegsm_os.c siegsm_cpu.c siegsm_simhw.c sgold_sim.c
 # A receive-only look at the GSM network (doc/hw/gsm-l1-sgold.md).
 CHIP_CSRCS += tpu.c afc.c sgold_cell.c
 sim$(OBJEXT): CFLAGS += -DSIM_SGOLD
@@ -147,7 +147,7 @@ HAL_CSRCS += pmic_type.c pmic_crash_beep.c pmic_ringin.c pmic_charge_tick.c cras
 CHIP_CSRCS += $(HAL_CSRCS)
 # The SIM card's protocol on hal/sim's line (platform/sim), and SieGSM's port for it and for
 # layer 1 (platform/gsm, doc/gsm.md).
-CHIP_CSRCS += card.c pps.c
+CHIP_CSRCS += card.c pps.c sim_info.c
 CHIP_CSRCS += siegsm_os.c siegsm_cpu.c siegsm_simhw.c siegsm_l1hw.c rf_detect.c eefull_write.c
 CHIP_CSRCS += sieeeprom_check.c sieeeprom_write.c
 CHIP_CSRCS += display.c panel_detect.c jbt6k71.c pd161971a.c ssd1286.c l2f50333t.c blit.c

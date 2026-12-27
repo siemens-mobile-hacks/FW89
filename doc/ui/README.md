@@ -282,7 +282,26 @@ page in the log font (`fw89_textview_dense()`): its text, number, code, time and
 crash the registers, and from FW89 the report: its part records joined, the last log lines and the
 dump. `apps/developer/dense.c` makes the report fit: no empty lines, the seconds up instead of each
 line's stamp, registers and the stack four words a line (two on the narrow screens), and `*` for
-stack lines equal to the one above. Goldens `developer-*` (`test/ui/developer.walk`). File viewers
+stack lines equal to the one above.
+
+SIM card is one dense page with headings (`FW89_TEXT_HEADING`): a line that says how it is going
+(*Works without errors*, *Errors: 3. All repeated successfully*, *The card stopped answering at
+21:14*, *The card waits for the PIN*), then the card: first how many contacts and messages it holds
+of how many places (*Contacts: 87 of 250*, *Messages: 12 of 30, unread 2*) and the same of its own,
+service, last dialled and fixed numbers where it has those files, then its numbers and services. A
+list that can't be read says why (*not readable: PIN not entered*), one that is being read how far
+it is, and the page follows by itself. After that PIN and locks,
+the last failures with their time, the communication's counters, the answers other than success, the
+networks and the line. A line stands only for what is known. The page has the phone's local time,
+the file and the console the system log's UTC with the uptime. What each value means and where it
+comes from: [SIM information](../gsm.md#sim-information). Opened, it has
+only those files read that nobody has read since the switch-on. Options: *Read again*,
+*Save to a file* and *Save with numbers*, into `sim-<date>-<time>.txt` beside the logs. The first
+file has only the first digits of the ICCID and the IMSI. `fw89 sim info` (or `fw89 developer sim`)
+prints the page without either, since what an app prints goes into the system log. While GSM is
+off the page says that its values are from before.
+
+Goldens of all these pages `developer-*` (`test/ui/developer.walk`). File viewers
 open from Files.
 
 The walks of the menu, Other, the picker and speed dial are `test/ui/menu.walk` (goldens `menu-*`)
