@@ -270,7 +270,7 @@ emu_tests() {
 		fi
 		for phone in s65 cx70 sp65 sl65 sk65 cx65 m65 c65 c6v c72 c75 cf75 cx75 m75 me75; do
 			if opted sgold-restart-$phone; then
-				emu_test sgold-restart-$phone s66 '^(skipped|END|console|PASS|FAIL)' test/emu/sgold_restart.py --no-build --phone $phone
+				emu_test sgold-restart-$phone s66 '^(skipped|Phone menu|console|PASS|FAIL)' test/emu/sgold_restart.py --no-build --phone $phone
 			fi
 		done
 		# The connector's lines when a headset goes in and out, next to the stock's; 1 min each.

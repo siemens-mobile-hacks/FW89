@@ -64,7 +64,12 @@ class Keys:
     def go(self, role, screen, ms=SHORT_MS):
         mark = self.press(role, ms)
         wait(self.con, rf'ui: shown {screen} keys \d+\r?\n', mark)
+        self.released(role, mark)
         return mark
+
+    def released(self, role, mark):
+        """A held key acts before it is let go: the next one waits for that."""
+        wait(self.con, rf'ui: key release {role}\r?\n', mark)
 
     def front(self):
         return self.send('ui-state', r'ui-state: (\S+) keys')[1]
@@ -72,7 +77,8 @@ class Keys:
     def stays(self, role, ms, screens, phone_s=2):
         """A key that does nothing: the front afterwards is one of SCREENS."""
         mark = self.press(role, ms)
-        emu.phone_sleep(self.name, ms / 1000 + phone_s)
+        self.released(role, mark)
+        emu.phone_sleep(self.name, phone_s)
         front = self.front()
         require(front in screens, f'{role} for {ms} ms: {front} in front')
         return self.con.text()[mark:]
@@ -145,7 +151,8 @@ class Keys:
         wait(self.con, r'ui: shown j2me/run')
         mark = self.press('soft_left', LONG_MS)
         wait(self.con, r'TickMIDlet: key -?\d+', mark)
-        emu.phone_sleep(self.name, LONG_MS / 1000)
+        self.released('soft_left', mark)
+        emu.phone_sleep(self.name, 0.5)
         require(self.front() == 'j2me/run', 'java: a held softkey left the program')
 
         self.idle()
