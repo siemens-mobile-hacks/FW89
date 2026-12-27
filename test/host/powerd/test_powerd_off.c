@@ -385,6 +385,17 @@ static void restarted(void) {
 	powerd_restart("request");
 }
 
+/* Layer 1 is off for a moment while a DSP that hung restarts: told all the same, or it comes back. */
+static void between_end(void) {
+	said("switched off by hand while layer 1 starts again");
+	CHECK(T.radio_off && T.radio_off <= T.synced);
+}
+static void between(void) {
+	phone(3900, 200, false);
+	ticks(12, 0);
+	powerd_shutdown("request");
+}
+
 /* A recording is closed before the sync, with all the time audiod gives its reader. */
 static void recording_end(void) {
 	said("switched off by hand while recording");
@@ -520,6 +531,7 @@ int main(void) {
 	RUN(empty_never, empty_never_end);
 	RUN(by_hand, by_hand_end);
 	RUN(restarted, restart_end);
+	RUN(between, between_end);
 	RUN(recording, recording_end);
 	RUN(countdown, countdown_end);
 	RUN(single_low, still_on);
