@@ -4,6 +4,7 @@ include("${FW89_ROOT}/services/bluetooth/sbc.cmake")
 add_executable(test_bluetooth test_bluetooth.c
 	"${FW89_ROOT}/services/bluetooth/src/sbc_encoder.c" "${sbc}/src/bits.c"
 	"${FW89_ROOT}/services/bluetooth/src/audio.c"
+	"${FW89_ROOT}/services/bluetooth/src/avrcp.c" "${FW89_ROOT}/services/bluetooth/src/remote.c"
 	"${FW89_ROOT}/services/bluetooth/src/speaker.c"
 	"${FW89_ROOT}/sdk/src/bluetooth.c" "${FW89_ROOT}/services/bluetooth/src/service.c"
 	"${FW89_ROOT}/services/audiod/src/headset.c"
@@ -26,6 +27,7 @@ add_test(NAME bluetooth.controller COMMAND test_bluetooth)
 add_executable(test_bluetooth_link test_link.c
 	"${FW89_ROOT}/services/bluetooth/src/sbc_encoder.c" "${sbc}/src/bits.c"
 	"${FW89_ROOT}/services/bluetooth/src/audio.c"
+	"${FW89_ROOT}/services/bluetooth/src/avrcp.c" "${FW89_ROOT}/services/bluetooth/src/remote.c"
 	"${FW89_ROOT}/services/bluetooth/src/speaker.c"
 	"${FW89_ROOT}/services/bluetooth/src/sdp.c"
 	"${FW89_ROOT}/services/bluetooth/src/rfcomm.c"

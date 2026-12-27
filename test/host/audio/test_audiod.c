@@ -2487,6 +2487,13 @@ static void sink_ringing(void *ctx, bool on) {
 	__atomic_store_n(&ringing, on, __ATOMIC_SEQ_CST);
 }
 
+static atomic_uint heard_volume, volume_calls;
+
+static void volume_heard(unsigned int level) {
+	atomic_store(&heard_volume, level);
+	atomic_fetch_add(&volume_calls, 1);
+}
+
 static bool sink_returns(bool started) {
 	return !started && __atomic_load_n(&sink_back, __ATOMIC_SEQ_CST);
 }
@@ -2520,12 +2527,15 @@ static void start_service(struct fakeout *fo, const char *dir) {
 	cfg.out = &ops;
 	cfg.out_ctx = fo;
 	cfg.sink_returns = sink_returns;
+	cfg.volume = volume_heard;
 	steps(cfg.step_db10[0]);
 	steps(cfg.step_db10[1]);
 	cfg.accessory = accessory;
 	cfg.accessory_poll_ms = 50;
 	cfg.headset = headset;
+	unsigned int calls = atomic_load(&volume_calls);
 	CHECK_INT(audiod_start(&cfg), 0);
+	CHECK(atomic_load(&volume_calls) == calls + 1);
 }
 
 /* In a connected call at the start and at the end. */
@@ -2849,7 +2859,7 @@ static void test_service(void) {
 	CHECK(status(ui).volume == 0);
 	m.u.volume.delta = 3;
 	CHECK_INT(call(ui, AUDIOD_REQ_VOLUME, &m, sizeof(m.u.volume), NULL), 0);
-	CHECK(status(ui).volume == 3);
+	CHECK(status(ui).volume == 3 && atomic_load(&heard_volume) == 3);
 	/* Only a headset's own keys are announced: the phone shows its own at once. */
 	struct bus_msg heard;
 	while (bus_recv(ui, &heard, 50) >= 0)

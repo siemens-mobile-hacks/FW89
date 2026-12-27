@@ -869,6 +869,101 @@ def incoming_pair(phone, keys, pc, address, connect):
     print('PASS switch from pairing to read-only files without another PIN')
 
 
+def joint_stereo(hz):
+    """What Android sends: joint stereo at bitpool 53. FFmpeg's encoder can't."""
+    sbc = ROOT / 'third_party/libsbc'
+    with tempfile.TemporaryDirectory(prefix='bt-sbc-') as tmp:
+        tool, wav = Path(tmp) / 'esbc', Path(tmp) / 'tone.wav'
+        subprocess.run(['cc', '-w', '-O2', '-I', sbc / 'include', '-o', tool, sbc / 'tools/esbc.c',
+                        sbc / 'tools/wave.c', sbc / 'src/sbc.c', sbc / 'src/bits.c', '-lm'], check=True)
+        subprocess.run(['ffmpeg', '-v', 'error', '-f', 'lavfi', '-i',
+                        f'sine=frequency={hz}:sample_rate=44100:duration=2', '-ac', '2', '-bitexact', wav], check=True)
+        return subprocess.check_output([tool, '-j', '-b', '53', wav], stderr=subprocess.DEVNULL)
+
+
+class Volume:
+    """Android's side of the absolute volume: it reads the level from INTERIM only."""
+
+    def __init__(self, phone, pc):
+        self.phone, self.pc, self.label = phone, pc, 0
+        sdp = pc.channel(1, 64)
+        pc.send(sdp, bytes.fromhex('0600010013 350319110e 0200 3509090001 090009 090311 00'))
+        records = pc.recv(64)
+        for record in ('350319110c 090009 35083506 19110e 090104 090311 090002',
+                       '350619110e19110f 090009 35083506 19110e 090104 090311 090001'):
+            assert bytes.fromhex(record) in records, records.hex()
+        pc.signal(6, 3, words(sdp, 64))
+        assert pc.recv(1)[0] == 7
+        self.remote = pc.channel(0x17, 67)
+        assert self.ask(1, 0x10, b'\x03') == (12, b'\x03\x01\x0d')
+
+    def send(self, ctype, pdu, params):
+        self.label = (self.label + 1) % 15
+        self.pc.send(self.remote, bytes([self.label << 4, 0x11, 0x0e, ctype, 0x48, 0, 0, 0x19, 0x58, pdu, 0]) +
+                     be(len(params)) + params)
+        return self.label
+
+    def recv(self, label, pdu):
+        got = self.pc.recv(67)
+        assert got[0] == label << 4 | 2 and got[9] == pdu and got[12] == len(got) - 13, got.hex()
+        return got[3], got[13:]
+
+    def ask(self, ctype, pdu, params):
+        return self.recv(self.send(ctype, pdu, params), pdu)
+
+    def register(self):
+        ctype, params = self.ask(3, 0x31, bytes.fromhex('0d00000000'))
+        assert ctype == 15 and params[0] == 13, params
+        self.registered = self.label
+        return params[1]
+
+    def changed(self):
+        """The phone's own change, and the level that a new registration reads."""
+        ctype, params = self.recv(self.registered, 0x31)
+        assert ctype == 13 and params[0] == 13, params
+        assert self.register() == params[1]
+        return params[1]
+
+    def level(self):
+        """The player's."""
+        start = self.phone.size()
+        assert emu_ok('serial', self.phone.name, '--send', 'fw89 audio status\r', '--expect',
+                      r'audio: status .*volume=\d+ ', '--timeout', 12)
+        return int(re.search(rb'audio: status .*volume=(\d+) ', self.phone.log.read_bytes()[start:])[1])
+
+    def check(self, serial):
+        own = self.level()
+        # Together, so that a busy host can't stretch the moment in which the phone keeps its level.
+        first = self.send(3, 0x31, bytes.fromhex('0d00000000'))
+        push = self.send(0, 0x50, b'\x7f')
+        value = (own * 127 + 10) // 20
+        assert self.recv(first, 0x31) == (15, bytes([13, value]))
+        assert self.recv(push, 0x50) == (9, bytes([value]))
+        self.registered = first
+        assert self.changed() == value and self.level() == own
+        print('PASS the phone keeps its volume', own, value)
+        emu.phone_sleep(self.phone.name, 2.2)
+        serial('audio vol 16', 'audio: vol 0')
+        assert self.changed() == 102
+        for value in (127, 0, 93):
+            assert self.ask(0, 0x50, bytes([value])) == (9, bytes([value]))
+        assert self.phone.wait(re.compile(rb'sender set volume 93, level 15'), 0)
+        emu.phone_sleep(self.phone.name, .3)
+        assert self.level() == 15
+        print('PASS the sender sets the volume')
+        for key, way in (('volume_down', -1), ('volume_up', 1)):
+            if key not in self.phone.keys:
+                continue
+            before = self.level()
+            if err := self.phone.key(key):
+                raise RuntimeError(err)
+            # The next message is the key's: the sender's own levels made none.
+            value = self.changed()
+            level = self.level()
+            assert (level - before) * way > 0 and (value * 20 + 63) // 127 == level, (before, level, value)
+            print('PASS', key, 'reaches the sender', value)
+
+
 def play_to_phone(phone, pc):
     def serial(cmd, expect):
         assert emu_ok('serial', phone.name, '--send', 'fw89 ' + cmd + '\r',
@@ -881,7 +976,10 @@ def play_to_phone(phone, pc):
     signal('000604')
     media = pc.channel(25, 66)
     serial('audio keep-uart', 'audio: keep-uart')
-    serial('audio vol 16', 'audio: vol 0')
+    volume = Volume(phone, pc)
+    volume.check(serial)
+    level = volume.level()
+    assert 0 < level < 20
     seq = 0
     wired = 'music-set' if phone.board == 's75' else 'music-cable'
     for plug, hz in [(None, 750), ('headset-stereo', 1000), (wired, 1250)]:
@@ -890,11 +988,17 @@ def play_to_phone(phone, pc):
                           'accessory', plug)
             emu.phone_sleep(phone.name, .7)
             emu_ok('serial', phone.name, '--send', r'\r', '--expect', r'\n', '--timeout', 3)
-        raw = subprocess.check_output(['ffmpeg', '-v', 'error', '-f', 'lavfi', '-i',
-                                       f'sine=frequency={hz}:sample_rate=44100:duration=2',
-                                       '-ac', '2', '-b:a', '300k', '-f', 'sbc', '-'])
-        size = 12 + 2 * raw[2]
-        assert raw[:2] == b'\x9c\xb9' and 2 <= raw[2] <= 53 and len(raw) % size == 0
+        if hz == 1250:
+            signal('400504 0706000021150235')
+            raw = joint_stereo(hz)
+            size = 119
+            assert raw[:3] == b'\x9c\xbd\x35' and len(raw) % size == 0
+        else:
+            raw = subprocess.check_output(['ffmpeg', '-v', 'error', '-f', 'lavfi', '-i',
+                                           f'sine=frequency={hz}:sample_rate=44100:duration=2',
+                                           '-ac', '2', '-b:a', '300k', '-f', 'sbc', '-'])
+            size = 12 + 2 * raw[2]
+            assert raw[:2] == b'\x9c\xb9' and 2 <= raw[2] <= 53 and len(raw) % size == 0
         signal('100704')
         route = 'headset' if plug else 'speaker'
         # Query playback mid-stream without interrupting the sender.
@@ -910,7 +1014,7 @@ def play_to_phone(phone, pc):
                 pc.send(media, hdr + raw[i * size:(i + 5) * size])
                 seq += 1
                 if i == 300:
-                    status = pool.submit(serial, 'audio status', 'audio: status state=playing .*output=' + route)
+                    status = pool.submit(serial, 'audio status', f'audio: status state=playing .*output={route} volume={level} ')
             status.result()
         signal('200904')
         emu.phone_sleep(phone.name, .8)

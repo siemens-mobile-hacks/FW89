@@ -4,6 +4,7 @@
  * ACL buffers. Only transmit after a credit, including continuation packets. */
 #include "link.h"
 #include "audio.h"
+#include "remote.h"
 #include "speaker.h"
 #include "sdp.h"
 #include "rfcomm.h"
@@ -31,6 +32,9 @@ enum {
 	SNIFF_TRIES = 5, /* after collisions */
 	LINGER_MS = 2000, LINGER_MAX_MS = 8000, /* a new bond's link, for the peer's search */
 	ENCRYPT_MS = 3000, /* the stock's, A08CF4EC */
+	/* A sender opens the remote control once the stream is there: Android's own timers for it end
+	 * after 3.5 s. After a refusal, as when both sides open it at once, again after 0.1 to 1 s. */
+	REMOTE_MS = 5000, REMOTE_TRIES = 3,
 	WAIT_MS = 1000, /* bounds what a missed wake-up can cost */
 };
 
@@ -53,7 +57,7 @@ struct channel {
 	bool rx, tx;
 };
 /* The incoming channels: SDP, the service's own (up to three), and a file sent beside it. */
-enum { FILE_SLOT = 4, SLOTS };
+enum { REMOTE_SLOT = 3, FILE_SLOT, SLOTS };
 /* A service that the peer looked for or a channel that it asked for, for the log. */
 struct asked {
 	uint16_t what;
@@ -63,7 +67,8 @@ struct asked {
 struct link {
 	struct channel channels[SLOTS];
 	uint8_t remote_reply[4][AVRCP_REPLY], remote_size[4];
-	unsigned remote_head, remote_tail;
+	unsigned remote_head, remote_tail, remote_tries;
+	uint32_t remote_at; /* when this side opens the remote control, 0: never */
 	struct avdtp_client client;
 	unsigned opening;
 	uint8_t control_reply[20], control_size;
@@ -144,6 +149,10 @@ static unsigned acl_packets(const struct link *l) {
 
 static size_t acl_size(const struct link *l) {
 	return l->request->acl_size && l->request->acl_size < ACL_SIZE ? l->request->acl_size : ACL_SIZE;
+}
+
+static bool is_speaker(const struct link *l) {
+	return l->request->mode == BT_SPEAKER;
 }
 
 static uint16_t get(const uint8_t *p) {
@@ -306,7 +315,7 @@ static int transmit(struct link *l) {
 			len = l->remote_size[slot];
 			memcpy(l->tx + 4, l->remote_reply[slot], len);
 		} else if (l->request->encrypted && l->channels[3].rx && l->channels[3].tx &&
-		           (len = avrcp_poll(l->tx + 4)) > 0) {
+		           (len = is_speaker(l) ? remote_poll(l->tx + 4) : avrcp_poll(l->tx + 4)) > 0) {
 			cid = l->channels[3].remote;
 		} else if (l->control_size) {
 			cid = l->channels[1].remote;
@@ -488,7 +497,7 @@ static int incoming(struct link *l, uint8_t code, uint8_t id, const uint8_t *p, 
 		bool beside = psm == 3 && l->request->incoming && l->request->mode >= BT_LOCAL &&
 		              (l->request->mode <= BT_AUDIO || speaker) && (l->phase == ONLINE || l->phase == NETWORK);
 		unsigned i = beside ? FILE_SLOT : psm == 1 ? 0 : pad && psm == 0x13 ? 2 : 1;
-		if (audio && !speaker && psm == 0x17) /* AVCTP control, independent of the two AVDTP channels */
+		if (audio && psm == 0x17) /* AVCTP control, independent of the two AVDTP channels */
 			i = 3;
 		if (audio && psm == 0x19 && (speaker ? speaker_open() : avdtp_open()))
 			i = 2;
@@ -536,6 +545,7 @@ static int incoming(struct link *l, uint8_t code, uint8_t id, const uint8_t *p, 
 			return protocol_error(__LINE__);
 		if (i == 3) {
 			avrcp_closed();
+			remote_closed();
 			l->remote_tail = l->remote_head;
 			*c = (struct channel){0};
 			return signal_send(l, 7, id, p, n);
@@ -556,7 +566,10 @@ static int incoming(struct link *l, uint8_t code, uint8_t id, const uint8_t *p, 
 				stream_ended(l);
 			avdtp_reset();
 			speaker_reset();
-			l->opening = l->command_size = l->client.expected = 0;
+			l->command_size = l->client.expected = 0;
+			if (l->opening != REMOTE_SLOT)
+				l->opening = 0;
+			l->remote_at = 0;
 			l->sink_ready = false;
 			bt_link_update(BT_CONFIGURING, NULL);
 			if (i == 1)
@@ -605,9 +618,24 @@ static int incoming(struct link *l, uint8_t code, uint8_t id, const uint8_t *p, 
 }
 
 static int open_service(struct link *l, unsigned i) {
-	uint8_t channel[] = {audio_link(l) ? 0x19 : i == 1 ? 1 : 3, 0, CID + i, 0};
+	uint8_t channel[] = {!audio_link(l) ? (i == 1 ? 1 : 3) : i == REMOTE_SLOT ? 0x17 : 0x19, 0, CID + i, 0};
 	l->opening = i;
 	return signal_send(l, 2, 20 + i, channel, sizeof(channel));
+}
+
+static int open_remote(struct link *l) {
+	if (!l->remote_at || l->opening || (int32_t)(tick() - l->remote_at) < 0)
+		return 0;
+	l->remote_at = 0;
+	return l->channels[REMOTE_SLOT].remote ? 0 : open_service(l, REMOTE_SLOT);
+}
+
+static void remote_refused(struct link *l) {
+	l->opening = 0;
+	if (++l->remote_tries < REMOTE_TRIES)
+		l->remote_at = (tick() + 100 + micros() % 900) | 1;
+	else
+		puts("bluetooth: the sender has no remote control");
 }
 
 static int accept_service(struct link *l, unsigned id, const uint8_t *p, size_t n) {
@@ -616,6 +644,10 @@ static int accept_service(struct link *l, unsigned id, const uint8_t *p, size_t 
 		return protocol_error(__LINE__);
 	if (get(p + 4) == 1)
 		return 0;
+	if (get(p + 4) && i == REMOTE_SLOT) {
+		remote_refused(l);
+		return 0;
+	}
 	if (get(p + 4)) /* the channel ids mean nothing in a refusal */
 		return -ECONNREFUSED;
 	if (get(p + 2) != CID + i || get(p) < CID)
@@ -733,7 +765,8 @@ static int channel_data(struct link *l, uint16_t cid, const uint8_t *p, size_t n
 			if (!l->request->encrypted || l->remote_head - l->remote_tail == 4)
 				return 0;
 			unsigned slot = l->remote_head % 4;
-			int len = avrcp_command(p, n, l->remote_reply[slot]);
+			int len = is_speaker(l) ? remote_command(p, n, l->remote_reply[slot])
+			                        : avrcp_command(p, n, l->remote_reply[slot]);
 			if (len) {
 				const uint8_t *said = l->remote_reply[slot];
 				if (len > 7 && (said[3] == 8 || said[3] == 10))
@@ -930,6 +963,8 @@ static int channel_data(struct link *l, uint16_t cid, const uint8_t *p, size_t n
 	/* Connected before the first sound: a sender starts the stream only then. */
 	if (l->request->mode == BT_SPEAKER && !l->sink_ready && l->channels[2].tx && l->channels[2].rx) {
 		l->sink_ready = true;
+		l->remote_tries = 0;
+		l->remote_at = (tick() + REMOTE_MS) | 1;
 		bt_link_update(BT_CONNECTED, NULL);
 	}
 	if (!l->pad_ready && l->request->mode == BT_GAMEPAD && l->channels[1].tx &&
@@ -1566,6 +1601,10 @@ static unsigned link_wait(const struct link *l) {
 		wait = WAIT_MS;
 	if (l->phase != ONLINE)
 		until(&wait, l->deadline);
+	if (l->remote_at && !l->opening)
+		until(&wait, l->remote_at);
+	if (remote_wait() < wait)
+		wait = remote_wait();
 	if (l->linger_end)
 		until(&wait, l->channels[0].remote ? l->linger_end : l->linger_at);
 	if (l->paused)
@@ -1665,6 +1704,9 @@ int bt_link_run(struct bt_request *req) {
 				l->phase = ONLINE;
 			}
 		}
+		rc = open_remote(l);
+		if (rc)
+			break;
 		/* Keep the H4 pipe full while the controller grants credits. */
 		unsigned before;
 		do {
@@ -1714,6 +1756,7 @@ int bt_link_run(struct bt_request *req) {
 	req->kept_awake |= l->sleep_asked; /* the service turns the sleep on again */
 	rfcomm_close(l->rf);
 	avrcp_closed();
+	remote_closed();
 	avdtp_reset();
 	speaker_reset();
 	free(l);

@@ -19,7 +19,7 @@ bool dsp_sbc_analyze(const int16_t *pcm, const int16_t *history, int16_t *bands,
 	(void)pcm, (void)history, (void)bands, (void)cookie;
 	return false;
 }
-static uint8_t last[16];
+static uint8_t last[64];
 static unsigned written;
 int platform_bt_write(const uint8_t *data, size_t size) {
 	written++;
@@ -565,7 +565,183 @@ static void test_speaker(void) {
 	free(l);
 }
 
+static unsigned set_levels, set_level;
+
+static int take_level(unsigned level) {
+	set_levels++;
+	set_level = level;
+	return 0;
+}
+
+/* The answer or notification in LAST, after the headers of H4, ACL and L2CAP. */
+static const uint8_t *remote_said(struct link *l) {
+	memset(last, 0, sizeof(last));
+	flush(l);
+	return get(last + 7) == 0x53 ? last + 9 : NULL;
+}
+
+static const uint8_t *remote_ask(struct link *l, unsigned label, unsigned type, unsigned pdu, const uint8_t *p, unsigned n) {
+	uint8_t frame[32];
+	assert(!channel_data(l, CID + 3, frame, avrcp_metadata(frame, label << 4, type, pdu, p, n)));
+	return remote_said(l);
+}
+
+static bool volume_said(const uint8_t *said, unsigned label, unsigned type, unsigned volume) {
+	return said && said[0] == (label << 4 | 2) && said[3] == type && said[9] == 0x31 && said[12] == 2 &&
+	       said[13] == 13 && said[14] == volume;
+}
+
+static struct link *speaker_link(void) {
+	struct link *l = online(BT_SPEAKER);
+	bt_volume_handler(take_level);
+	bt_volume_level(10);
+	open_channel(l, 0x17, 0x53, 3);
+	return l;
+}
+
+static const uint8_t follow[] = {13, 0, 0, 0, 0};
+
+static void test_speaker_volume(void) {
+	struct link *l = speaker_link();
+	const uint8_t *said = remote_ask(l, 1, 1, 0x10, (uint8_t[]){3}, 1);
+	assert(said && said[0] == 0x12 && said[3] == 12 && !memcmp(said + 12, (uint8_t[]){3, 3, 1, 13}, 4));
+	said = remote_ask(l, 1, 1, 0x10, (uint8_t[]){2}, 1);
+	assert(said && !memcmp(said + 12, (uint8_t[]){5, 2, 1, 0, 0x19, 0x58}, 6));
+	said = remote_ask(l, 1, 1, 0x10, (uint8_t[]){7}, 1);
+	assert(said && said[3] == 10 && said[13] == 1);
+	said = remote_ask(l, 1, 3, 0x31, (uint8_t[]){1, 0, 0, 0, 0}, 5);
+	assert(said && said[3] == 10 && said[13] == 1);
+	said = remote_ask(l, 1, 1, 0x20, (uint8_t[]){0}, 1);
+	assert(said && said[3] == 10 && !said[13]);
+
+	/* The level that the sender remembers doesn't replace the phone's: it registers again and reads it. */
+	assert(volume_said(remote_ask(l, 2, 3, 0x31, follow, 5), 2, 15, 64));
+	assert(!channel_data(l, CID + 3, (uint8_t[]){0x30, 0x11, 0x0e, 0, 0x48, 0, 0, 0x19, 0x58, 0x50, 0, 0, 1, 127}, 14));
+	l->credits = 1;
+	assert(!transmit(l) && last[9] == 0x32 && last[12] == 9 && last[22] == 64 && !set_levels);
+	assert(volume_said(remote_said(l), 2, 13, 64));
+	assert(!remote_said(l));
+	assert(volume_said(remote_ask(l, 4, 3, 0x31, follow, 5), 4, 15, 64));
+	usleep(2010000);
+
+	/* The sender's slider: no notification, also while the player still has the old level. */
+	said = remote_ask(l, 5, 0, 0x50, (uint8_t[]){0x80 | 93}, 1);
+	assert(said && said[3] == 9 && said[13] == 93 && set_levels == 1 && set_level == 15);
+	assert(!remote_said(l) && link_wait(l) <= 500);
+	bt_volume_level(15);
+	assert(!remote_said(l) && link_wait(l) > 500);
+
+	/* The phone's keys: one notification for each registration, the newest level in the next. */
+	bt_volume_level(16);
+	assert(volume_said(remote_said(l), 4, 13, 102));
+	bt_volume_level(17);
+	assert(!remote_said(l));
+	assert(volume_said(remote_ask(l, 6, 3, 0x31, follow, 5), 6, 15, 108));
+	/* Back at the sender's level it hears its own number. */
+	bt_volume_level(15);
+	assert(volume_said(remote_said(l), 6, 13, 93));
+	assert(volume_said(remote_ask(l, 7, 3, 0x31, follow, 5), 7, 15, 93));
+
+	/* Zero is silent, the lowest step isn't. */
+	remote_ask(l, 8, 0, 0x50, (uint8_t[]){0}, 1);
+	assert(!set_level && set_levels == 2);
+	remote_ask(l, 8, 0, 0x50, (uint8_t[]){1}, 1);
+	assert(set_level == 1 && set_levels == 3);
+	/* The player didn't take it: the sender hears where it stands. */
+	usleep(510000);
+	assert(volume_said(remote_said(l), 7, 13, 95));
+	said = remote_ask(l, 9, 0, 0x50, (uint8_t[]){0}, 0);
+	assert(said && said[3] == 10);
+
+	/* Each new link starts over. */
+	close_channel(l, 0x53, 3);
+	flush(l);
+	bt_volume_level(3);
+	assert(!remote_said(l));
+	open_channel(l, 0x17, 0x53, 3);
+	assert(volume_said(remote_ask(l, 1, 3, 0x31, follow, 5), 1, 15, 19));
+	free(l);
+	remote_closed();
+	/* Every level survives the way there and back. */
+	for (unsigned i = 0; i <= 20; i++)
+		assert(player_level(absolute_level(i)) == i);
+}
+
+/* A sender without a registration has no part in the volume. */
+static void test_speaker_plain(void) {
+	struct link *l = speaker_link();
+	bt_volume_level(4);
+	assert(!remote_said(l) && l->channels[3].remote);
+	free(l);
+	remote_closed();
+	bt_volume_handler(NULL);
+}
+
+/* The phone opens the remote control when the sender doesn't. */
+static void test_speaker_opens(void) {
+	struct link *l = online(BT_SPEAKER);
+	open_channel(l, 0x19, 0x50, 1);
+	assert(!open_remote(l) && !l->opening);
+	assert(speaker_command((uint8_t[]){0, 3, 4, 12, 1, 0, 7, 6, 0, 0, 0x22, 0x15, 2, 53}, 14, l->control_reply, false) == 2);
+	assert(speaker_command((uint8_t[]){0, 6, 4}, 3, l->control_reply, false) == 2);
+	open_channel(l, 0x19, 0x51, 2);
+	assert(l->remote_at && !open_remote(l) && !l->opening);
+	for (int i = 0; i < REMOTE_TRIES; i++) {
+		l->remote_at = tick() | 1;
+		usleep(2000);
+		assert(!open_remote(l) && l->opening == 3);
+		flush(l);
+		assert(last[9] == 2 && last[13] == 0x17 && last[15] == CID + 3);
+		/* Both at once: the sender's gives way, and this one is tried again when it is refused too. */
+		assert(request_channel(l, 0x17, 0x60) == 4);
+		flush(l);
+		if (i < REMOTE_TRIES - 1) {
+			assert(!signalling(l, 3, 23, (uint8_t[8]){0, 0, 0, 0, 4}, 8) && !l->opening);
+			assert(l->remote_at - tick() <= 1000);
+		}
+	}
+	uint8_t cfg[6] = {CID + 3, 0};
+	assert(!signalling(l, 3, 23, (uint8_t[8]){0x53, 0, CID + 3, 0}, 8));
+	assert(!signalling(l, 4, 41, cfg, 4) && !signalling(l, 5, 13, cfg, 6));
+	assert(!l->opening && l->channels[3].tx && l->channels[3].rx);
+	flush(l);
+	assert(volume_said(remote_ask(l, 1, 3, 0x31, follow, 5), 1, 15, absolute_level(4)));
+	/* Refused for good: the sound goes on without it. */
+	close_channel(l, 0x53, 3);
+	l->remote_at = tick() | 1;
+	usleep(2000);
+	assert(!open_remote(l) && l->opening == 3);
+	assert(!signalling(l, 3, 23, (uint8_t[8]){0, 0, 0, 0, 2}, 8));
+	assert(!l->opening && !l->remote_at && speaker_open());
+	free(l);
+	speaker_reset();
+	remote_closed();
+}
+
+/* What Android goes by: a controller's record, and category 2 at version 1.4. */
+static void test_speaker_records(void) {
+	static const uint8_t ask[] = {6, 0, 1, 0, 19, 0x35, 3, 0x19, 0x11, 0x0e, 2, 0, 0x35, 9, 9, 0, 1, 9, 0, 9, 9, 3, 0x11, 0};
+	static const struct {
+		unsigned mode;
+		uint8_t target, controller;
+	} cases[] = {{BT_SPEAKER, 2, 1}, {BT_PAIR_ONLY, 2, 1}, {BT_PROFILES, 2, 1}, {BT_HEADPHONES, 1, 2}, {BT_AUDIO, 1, 2}};
+	for (unsigned i = 0; i < sizeof(cases) / sizeof(*cases); i++) {
+		const uint8_t want[] = {0x36, 0, 61,
+			0x35, 27, 9, 0, 1, 0x35, 3, 0x19, 0x11, 0x0c, 9, 0, 9, 0x35, 8, 0x35, 6, 0x19, 0x11, 0x0e, 9, 1, 4,
+			9, 3, 0x11, 9, 0, cases[i].target,
+			0x35, 30, 9, 0, 1, 0x35, 6, 0x19, 0x11, 0x0e, 0x19, 0x11, 0x0f, 9, 0, 9, 0x35, 8, 0x35, 6, 0x19, 0x11, 0x0e, 9, 1, 4,
+			9, 3, 0x11, 9, 0, cases[i].controller};
+		uint8_t out[200];
+		assert(bt_sdp(ask, sizeof(ask), out, sizeof(out), cases[i].mode) == 8 + (int)sizeof(want));
+		assert(!memcmp(out + 7, want, sizeof(want)));
+	}
+}
+
 int main(void) {
+	test_speaker_volume();
+	test_speaker_plain();
+	test_speaker_opens();
+	test_speaker_records();
 	test_speaker();
 	test_completions();
 	test_encryption_pause();

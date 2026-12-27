@@ -152,6 +152,7 @@ static void start_audiod(void) {
 #endif
 #ifdef FW89_BLUETOOTH
 	cfg.sink_returns = audiod_headset_returns;
+	cfg.volume = bt_volume_level;
 #endif
 	if (!err)
 		err = audiod_start(&cfg);

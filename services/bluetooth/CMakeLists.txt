@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: MIT
 if(FW89_BLUETOOTH)
-	add_library(fw89_bluetooth STATIC src/audio.c src/speaker.c src/bluemoon.c src/service.c src/link.c src/pan.c src/sdp.c src/rfcomm.c
+	add_library(fw89_bluetooth STATIC src/audio.c src/avrcp.c src/remote.c src/speaker.c src/bluemoon.c src/service.c src/link.c src/pan.c src/sdp.c src/rfcomm.c
 		src/inbox.c)
 	target_include_directories(fw89_bluetooth PUBLIC include)
 	target_link_libraries(fw89_bluetooth PUBLIC fw89_aacenc fw89_platform fw89_safefile fw89_obex)

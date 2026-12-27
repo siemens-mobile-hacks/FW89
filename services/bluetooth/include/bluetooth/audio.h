@@ -19,6 +19,8 @@ enum bt_media_key {
 void bt_media_handler(int (*send)(enum bt_media_key));
 /* Remote volume changes in the player's 0..20 range, on the same thread. */
 void bt_volume_handler(int (*send)(unsigned level));
+/* The player's level, at the start and after each change. Any thread. */
+void bt_volume_level(unsigned level);
 
 /* Received stereo PCM on the radio thread. Zero rate ends the feed. */
 void bt_speaker_handler(int (*write)(unsigned rate, const int16_t *pcm, size_t frames));
