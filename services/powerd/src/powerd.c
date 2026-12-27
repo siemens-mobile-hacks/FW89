@@ -657,10 +657,25 @@ static void charge_end_say(const struct charge *was, bool ended) {
 	}
 }
 
-/* Every CHARGE_TICK_MS while a supply is in: a fresh temperature, then the check. */
+static bool charge_check_early(void) {
+	bool radio = telephony_radio_on();
+	pthread_mutex_lock(&A.lock);
+	bool early = A.have && charge_early(&P.chg, &A.amc.last, radio);
+	pthread_mutex_unlock(&A.lock);
+	return early;
+}
+
+/* Every CHARGE_TICK_MS while a supply is in, or as soon as the probe has seen enough: a fresh
+   temperature, then the check. */
 static void charge_check(uint32_t now) {
-	if (!P.chg.present || (int32_t)(now - P.next_charge) < 0)
+	if (!P.chg.present)
 		return;
+	uint32_t since = CHARGE_TICK_MS;
+	if ((int32_t)(now - P.next_charge) < 0) {
+		if (!charge_check_early())
+			return;
+		since -= P.next_charge - now;
+	}
 	P.next_charge = now + CHARGE_TICK_MS;
 	struct charge_in in = {.dk = -1,
 	        .busy = P.call_busy,
@@ -684,7 +699,7 @@ static void charge_check(uint32_t now) {
 		        P.chg.last_high, P.chg.step.duty_before, P.chg.duty);
 	}
 	if (P.charger != POWER_CHARGER_NONE) {
-		gauge_charge_end(&P.gauge, &P.end, &P.chg, CHARGE_TICK_MS);
+		gauge_charge_end(&P.gauge, &P.end, &P.chg, since);
 		gauge_refresh();
 	}
 }

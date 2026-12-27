@@ -1975,18 +1975,20 @@ stands 320 to 480 mV above the battery's resting voltage whatever the duty, so F
 (D121) ended charges at 60 to 80 %, and without the limit the peak would reach 4.5 to 4.7 V, where EL71s
 have switched off. So when H passes 4280 mV, the regulator says full, or a charge starts at 3900 mV or
 more, FW89 programs 400 mA without pulses and above 4200 mV goes to 300, 150 and 0: the stock's own rule
-for a USB supply. The current is never above the pulses' own, which the stock uses in the same state;
-its average is, when the stock's regulator has thinned its pulses out (full at duty 20).
+for a USB supply. The current is never above the pulses' own, which the stock uses in the same state; its
+average is, when the stock's regulator has thinned its pulses out (full at duty 20).
 
 Nobody has measured that the PMIC keeps to a programmed current on a wall charger, so each plug-in tests
 it: L with no current, at 150 and at 400 mA. 400 are only tried if the voltage found at 150 says they stay
 below 4280 mV. If 150 mA lift the voltage by 170 mV, or 400 by next to nothing more, in up to four rounds,
-the current isn't limited: the steady path stays off until the next plug-in and the charge goes on with
-pulses, or ends if it has had them or they would pass 4350 mV. The test compares currents of the same
-charger, not the steady lift with the pulses': a weak charger gives the same current in both and would
-fail that.
+the current isn't limited, and until the next plug-in the phone charges as before this decision, with
+pulses, their in-pulse limit and the restart at 4000 mV: no better, but no worse either. Only the charge
+that found it ends instead if the pulses' peak would pass 4350 mV by the lift found. The test compares
+currents of the same charger, not the steady lift with the pulses': a weak charger gives the same current
+in both and would fail that.
 
-After a charge shorter than 5 minutes whose battery is below the restart level within 30 minutes, the
-next start waits for 80 mV less than 4000, so no fault can bring the round a minute back. In a model of two batteries the charge ends
-at 4.12 to 4.14 V at rest. Not bench-checked. The SGOLD phones keep their regulator. See
-[powerd.md](powerd.md), "The steady path".
+After a charge shorter than 5 minutes whose battery is below the restart level within 30 minutes, the next
+start waits for 80 mV less than 4000, so the steady path has no round a minute. Not after "not limited":
+in a 6-hour model the hold-off left such a phone 5 to 30 points of charge below what it reached before. In
+a model of two batteries the charge ends at 4.12 to 4.14 V at rest. Not bench-checked. The SGOLD phones
+keep their regulator. See [powerd.md](powerd.md), "The steady path".

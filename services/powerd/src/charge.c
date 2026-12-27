@@ -403,7 +403,9 @@ static bool regulate_steady(struct charge *c, int high, int low) {
 	return c->current == 0;
 }
 
-/* After "not limited": whether the pulses of that same current would keep below the hard limit. */
+/* In the charge that found "not limited": whether the pulses of that same current would keep below
+   the hard limit. Later charges start with pulses as without the steady path, on peak_limit()
+   alone. */
 static bool pulses_fit(const struct charge_probe *p) {
 	return p->rest + (p->low - p->rest) * CHARGE_PULSE_LIFT_X10 / 10 <= CHARGE_PEAK_HARD_MV;
 }
@@ -445,14 +447,22 @@ static bool stale(struct charge *c, uint32_t cycles) {
 	return c->stale >= CHARGE_STALE_CHECKS;
 }
 
+/* Camped, the stock converts once per paging block, so at a high duty its L is mostly a sample in a
+   pulse (doc/hw/charging-overvoltage.md); FW89 samples densely and takes the lowest of the in-pulse
+   ones. */
+static int cycle_low(const struct amc_cycle *cycle, bool radio) {
+	return radio && cycle->pulse_low > 0 ? cycle->pulse_low : cycle->low;
+}
+
+bool charge_early(const struct charge *c, const struct amc_cycle *cycle, bool radio) {
+	return c->state == POWERD_CHARGE_ACTIVE && c->path == POWERD_PATH_STEADY && c->current != 0 &&
+	       c->probe.stage != PROBE_NONE &&
+	       cycle_low(cycle, radio) + correction(c->last_dk) > CHARGE_PEAK_MV;
+}
+
 bool charge_tick(struct charge *c, const struct charge_in *in, uint32_t now) {
 	(void)now;
-	int high = in->cycle.high, low = in->cycle.low;
-	/* Camped, the stock converts once per paging block, so at a high duty its L is mostly a
-	   sample in a pulse (doc/hw/charging-overvoltage.md); FW89 samples densely and takes the
-	   lowest of the in-pulse ones. */
-	if (in->radio && in->cycle.pulse_low > 0)
-		low = in->cycle.pulse_low;
+	int high = in->cycle.high, low = cycle_low(&in->cycle, in->radio);
 	unsigned int was_current = c->current;
 	uint8_t was_path = c->path;
 	c->step = (struct charge_step){.samples = in->cycle.n,
@@ -519,7 +529,7 @@ bool charge_tick(struct charge *c, const struct charge_in *in, uint32_t now) {
 				return set(c, POWERD_CHARGE_WAIT, POWERD_CHARGE_TEMPERATURE);
 			start(c, in, high, low);
 			c->restart = 0;
-			c->tried = false;
+			c->pulses_done = false;
 			if (low >= CHARGE_STEADY_START_MV)
 				steady_start(c);
 			c->step.duty_after = c->duty;
@@ -532,11 +542,12 @@ bool charge_tick(struct charge *c, const struct charge_in *in, uint32_t now) {
 			bool was_steady = c->path == POWERD_PATH_STEADY;
 			bool complete = was_steady ? regulate_steady(c, high, low) : regulate(c, in, high, low);
 			if (!was_steady) {
-				c->tried = true;
+				c->pulses_done = complete;
 				if ((complete || high > CHARGE_PEAK_MV) && steady_start(c))
 					complete = false;
-			} else if (c->probe.unlimited && !c->tried && pulses_fit(&c->probe)) {
-				/* The stock's regulator from its start, in what is left of the time. */
+			} else if (c->probe.unlimited && !c->pulses_done && pulses_fit(&c->probe)) {
+				/* As without the steady path, from the pulses' start, in what is left of the time.
+				 */
 				begin(c, in, low);
 				complete = false;
 			}
@@ -557,7 +568,7 @@ bool charge_tick(struct charge *c, const struct charge_in *in, uint32_t now) {
 		}
 		case POWERD_CHARGE_FULL:
 			c->full_ticks++;
-			if (!sgold(c) && !c->restart && high < CHARGE_RESTART_MV &&
+			if (!sgold(c) && !c->probe.unlimited && !c->restart && high < CHARGE_RESTART_MV &&
 			        c->full_ticks <= CHARGE_FUTILE_FULL_TICKS && c->ticks < CHARGE_FUTILE_TICKS)
 				c->restart = high - CHARGE_FUTILE_DROP_MV;
 			if (high < (c->restart ? c->restart : CHARGE_RESTART_MV))

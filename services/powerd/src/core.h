@@ -421,6 +421,8 @@ const char *policy_alert_name(unsigned int alert);
  *   comes again after CHARGE_HOLD_TICKS.
  * - Code 4 lifts L by less than a quarter of its whole lift (250/400 are due) over code 2's: not
  *   limited.
+ * After "not limited" the charges to the next plug-in are those without the steady path. A check
+ * whose L passes CHARGE_PEAK_MV with the probe's current on comes at once (charge_early()).
  */
 #define CHARGE_PROBE_LOW_MA   150 /* what code 2 is */
 #define CHARGE_PROBE_ROUNDS   2
@@ -432,7 +434,8 @@ const char *policy_alert_name(unsigned int alert);
 #define CHARGE_PULSE_LIFT_X10 17 /* a pulse's peak to the current's lasting lift (fact 81) */
 /* An end that isn't worth starting again after: the battery below CHARGE_RESTART_MV within
    CHARGE_FUTILE_FULL_TICKS checks (30 min) after a charge shorter than CHARGE_FUTILE_TICKS (5 min).
-   The next start waits until it has fallen by CHARGE_FUTILE_DROP_MV more. */
+   The next start waits until it has fallen by CHARGE_FUTILE_DROP_MV more. Not after "not limited".
+ */
 #define CHARGE_FUTILE_TICKS      60u
 #define CHARGE_FUTILE_FULL_TICKS 360u
 #define CHARGE_FUTILE_DROP_MV    80
@@ -571,7 +574,7 @@ struct charge {
 	unsigned int request;    /* mA asked for now; on the pulsed path the pulses switch it */
 	unsigned int full_ticks; /* checks since the charge ended */
 	int restart;             /* full: charge again below this instead of CHARGE_RESTART_MV; 0 */
-	bool tried;              /* this charge had another path than the steady one */
+	bool pulses_done;        /* this charge's pulses came to their end by themselves */
 	struct charge_probe {    /* the steady path's, kept to the next plug-in */
 		uint8_t stage;       /* enum charge_probe_stage */
 		uint8_t rounds;      /* readings at code 2, then at code 4 */
@@ -696,6 +699,9 @@ bool charge_present(struct charge *c, int charger, bool allowed);
 unsigned charge_q(unsigned q, bool ok);
 /* Stops charging until the supply is taken out (FAULT, reason). True on a change. */
 bool charge_fault(struct charge *c, uint8_t reason);
+/* Whether the check is due before its time: the probe's current is on and the last cycle's L has
+   passed CHARGE_PEAK_MV. The lowest sample, so the cycle has none from before the current. */
+bool charge_early(const struct charge *c, const struct amc_cycle *cycle, bool radio);
 /* The check every CHARGE_TICK_MS while a supply is in, on in->cycle's L and H. The PMIC's
    events don't reach it (D107). True on a change of state, reason, path or regulator current. */
 bool charge_tick(struct charge *c, const struct charge_in *in, uint32_t now_ms);

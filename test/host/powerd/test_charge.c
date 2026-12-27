@@ -1251,26 +1251,34 @@ static void test_steady_steps(void) {
 /* A PMIC that doesn't keep to the programmed current. */
 static void test_steady_unlimited(void) {
 	struct charge c;
-	/* 0.32 ohm, after pulses: 150 mA lifts L by 205 mV, four times. The pulses have been tried, so
-	   the charge ends. */
+	/* 0.32 ohm: 150 mA lifts L by 205 mV, four times. */
 	static const struct step own[] = {
 	        {3905, 2}, {4110, 0}, {3905, 2}, {4111, 0}, {3906, 2}, {4112, 0}, {3907, 2}, {0}};
+	/* The pulses' peak brought the steady path: they go on where the steady path had cut in, now
+	   with the in-pulse limit alone. */
 	plugged(&c);
 	tick(&c, 3703, ROOM_DK);
+	c.duty = 60;
 	tick_lh(&c, 3900, 4283);
 	steps(&c, own);
 	CHECK(!c.probe.unlimited);
 	tick(&c, 4112, ROOM_DK);
 	CHECK(c.probe.unlimited && !c.probe.limited);
+	CHECK_INT(c.state, POWERD_CHARGE_ACTIVE);
+	CHECK_INT(c.path, POWERD_PATH_PULSED);
+	c.duty = 60;
+	tick_lh(&c, 3900, 4283);
+	CHECK_INT(c.state, POWERD_CHARGE_ACTIVE);
+	CHECK_INT(c.path, POWERD_PATH_PULSED);
+	c.duty = 25;
+	tick_lh(&c, 3900, 4283);
 	CHECK_INT(c.state, POWERD_CHARGE_FULL);
-	CHECK_INT(code_now(&c), 0);
-	/* No round a minute: only 80 mV further down, and with the pulses. */
-	for (int i = 0; i < 1000; i++)
-		CHECK(!tick(&c, 3905, ROOM_DK));
-	CHECK_INT(c.restart, 3905 - CHARGE_FUTILE_DROP_MV);
-	CHECK(!tick(&c, 3825, ROOM_DK));
-	CHECK(tick(&c, 3824, ROOM_DK));
-	tick(&c, 3824, ROOM_DK);
+	/* The restart is the stock's, without the hold-off, and with pulses at any voltage. */
+	c.ticks = 3;
+	CHECK(!tick(&c, 4000, ROOM_DK));
+	CHECK(tick(&c, 3999, ROOM_DK));
+	CHECK_INT(c.restart, 0);
+	tick(&c, 3999, ROOM_DK);
 	CHECK_INT(c.path, POWERD_PATH_PULSED);
 	c.duty = 25;
 	tick_lh(&c, 3900, 4283);
@@ -1280,6 +1288,17 @@ static void test_steady_unlimited(void) {
 	charge_present(&c, POWER_CHARGER_CHARGER, true);
 	tick(&c, 3950, ROOM_DK);
 	probed(&c, 3950);
+
+	/* The pulses had come to their end: the charge is over. */
+	plugged(&c);
+	tick(&c, 3850, ROOM_DK);
+	c.duty = 25;
+	tick_lh(&c, 4215, 4275);
+	CHECK_INT(c.path, POWERD_PATH_STEADY);
+	steps(&c, own);
+	tick(&c, 4112, ROOM_DK);
+	CHECK(c.probe.unlimited);
+	CHECK_INT(c.state, POWERD_CHARGE_FULL);
 
 	/* No pulses before: they come now, in the time the charge has left. */
 	plugged(&c);
@@ -1302,10 +1321,21 @@ static void test_steady_unlimited(void) {
 	/* The verdict in the check that finds the board too hot: no second probe after the pause. */
 	plugged(&c);
 	tick(&c, 3703, ROOM_DK);
+	c.duty = 60;
 	tick_lh(&c, 3900, 4283);
 	steps(&c, own);
-	tick(&c, 4112, 3300);
+	tick(&c, 4040, 3300); /* read low on a hot board; corrected up */
 	CHECK(c.probe.unlimited);
+	CHECK_INT(c.state, POWERD_CHARGE_INHIBITED);
+	tick(&c, 3905, ROOM_DK);
+	CHECK_INT(c.state, POWERD_CHARGE_ACTIVE);
+	tick(&c, 3905, ROOM_DK); /* a hot board's path until then */
+	CHECK_INT(c.path, POWERD_PATH_PULSED);
+	/* At 150 mA above 4200 mV that check is the end. */
+	plugged(&c);
+	tick(&c, 4130, ROOM_DK);
+	steps(&c, (const struct step[]){{4130, 2}, {0}});
+	tick(&c, 4202, 3300);
 	CHECK_INT(c.state, POWERD_CHARGE_FULL);
 
 	/* Limited at the plug-in, not any more at the top-up: the later verdict counts. */
@@ -1356,6 +1386,41 @@ static void test_steady_unlimited(void) {
 	tick(&c, 3950, ROOM_DK);
 	steps(&c, (const struct step[]){{3950, 2}, {3998, 0}, {3950, 2}, {3998, 4}, {3999, 4}, {0}});
 	CHECK(c.probe.limited);
+}
+
+/* The check comes before its time once the probe's current has lifted a whole cycle over 4280 mV.
+ */
+static void test_steady_early(void) {
+	struct charge c;
+	const struct amc_cycle at = cycle(4280, 4490), over = cycle(4281, 4490);
+	struct amc_cycle mixed = cycle(4100, 4490); /* it began before the current */
+	plugged(&c);
+	CHECK(!charge_early(&c, &over, false));
+	tick(&c, 4100, ROOM_DK);
+	CHECK(!charge_early(&c, &over, false)); /* no current */
+	tick(&c, 4100, ROOM_DK);
+	CHECK_INT(code_now(&c), 2);
+	CHECK(charge_early(&c, &over, false));
+	CHECK(!charge_early(&c, &at, false));
+	CHECK(!charge_early(&c, &mixed, false));
+	/* With the radio on the lowest sample with the current on is L, as in the check itself. */
+	mixed.pulse_low = 4481;
+	CHECK(charge_early(&c, &mixed, true));
+	CHECK(!charge_early(&c, &mixed, false));
+	tick(&c, 4490, ROOM_DK);
+	CHECK(c.probe.unlimited);
+	CHECK(!charge_early(&c, &over, false));
+	/* 400 mA, too; not once the probe is over, nor in the pulses. */
+	plugged(&c);
+	tick(&c, 3950, ROOM_DK);
+	steps(&c, (const struct step[]){{3950, 2}, {3998, 0}, {3950, 2}, {3998, 4}, {0}});
+	CHECK(charge_early(&c, &over, false));
+	tick(&c, 4078, ROOM_DK);
+	CHECK(!charge_early(&c, &over, false));
+	plugged_stock(&c);
+	tick(&c, 3700, ROOM_DK);
+	tick(&c, 3700, ROOM_DK);
+	CHECK(!charge_early(&c, &over, false));
 }
 
 /* 0.6 ohm at 4100 mV: 400 mA would be 4340. 150 stay, and are looked at again ten minutes later. */
@@ -1533,13 +1598,14 @@ static void test_steady_guards(void) {
 struct pack {
 	double soc, k, pol;
 	int mah, load;
-	bool ignored;
+	bool ignored, stock; /* stock: without the steady path */
 };
 struct run {
 	int fulls, starts, lines;
 	double full_min, full_mv, rest_mv;
 	int steady_high, pulse_high;
 	int seen, flips, falls, shown;
+	double soc;
 };
 
 static double pack_mv(double soc) {
@@ -1558,7 +1624,10 @@ static struct run charge_run(struct pack p, int minutes, int dk, int busy_from, 
 	struct charge c;
 	struct charge_end e = {0};
 	struct charge_report report = {0};
-	plugged(&c);
+	if (p.stock)
+		plugged_stock(&c);
+	else
+		plugged(&c);
 	uint8_t was = c.state;
 	int pulses_before = 0, since_full = 0;
 	for (int t = 0; t < minutes * 12; t++) {
@@ -1611,6 +1680,7 @@ static struct run charge_run(struct pack p, int minutes, int dk, int busy_from, 
 		was = c.state;
 	}
 	r.rest_mv = pack_mv(p.soc);
+	r.soc = p.soc;
 	return r;
 }
 
@@ -1664,20 +1734,25 @@ static void test_steady_packs(void) {
 			CHECK(r.full_mv >= 4090);
 			CHECK(r.steady_high <= 4285);
 		}
-		/* The PMIC ignores the programmed current. */
-		struct pack bad = p;
-		bad.ignored = true;
-		r = charge_run(bad, 6 * 60, ROOM_DK, 0, 0);
-		snprintf(name, sizeof(name), "%s, current ignored", packs[k].name);
-		run_say(name, &r);
-		CHECK(r.starts <= 6);
-		CHECK(r.pulse_high <= 4300);
-		CHECK_INT(r.seen, POWERD_CHARGE_ACTIVE);
-		bad.soc = 80;
-		r = charge_run(bad, 6 * 60, ROOM_DK, 0, 0);
-		run_say("  the same from 80 %", &r);
-		CHECK(r.starts <= 6);
-		CHECK(r.pulse_high <= 4450 && r.steady_high <= 4350);
+		/* The PMIC ignores the programmed current: as without the steady path. */
+		static const int from[] = {25, 80};
+		for (unsigned i = 0; i < 2; i++) {
+			struct pack bad = p;
+			bad.ignored = true;
+			bad.soc = from[i];
+			r = charge_run(bad, 6 * 60, ROOM_DK, 0, 0);
+			bad.stock = true;
+			struct run stock = charge_run(bad, 6 * 60, ROOM_DK, 0, 0);
+			snprintf(name, sizeof(name), "%s from %d %%, ignored", packs[k].name, from[i]);
+			run_say(name, &r);
+			run_say("  without the steady path", &stock);
+			printf("  after 6 h %.1f and %.1f %%\n", r.soc, stock.soc);
+			CHECK(r.soc > stock.soc - 1);
+			CHECK(r.starts <= stock.starts + 2);
+			CHECK(r.pulse_high <= stock.pulse_high + 10);
+			CHECK(r.steady_high <= 4350);
+			CHECK_INT(r.seen, stock.seen);
+		}
 	}
 }
 
@@ -1720,6 +1795,7 @@ int main(void) {
 	test_steady_owner();
 	test_steady_steps();
 	test_steady_unlimited();
+	test_steady_early();
 	test_steady_held();
 	test_steady_noise();
 	test_steady_hold_off();

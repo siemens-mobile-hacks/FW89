@@ -664,7 +664,9 @@ lost readings, a refused request, and what drives PM_CHARGE_UC low.
   the readings count, and "not limited" needs every comparison of two neighbours to say so, in up to four
   rounds.
   - 150 mA lift L by 170 mV or more: that is 1.1 ohm, or the PMIC's own 650 mA through 0.26 ohm; the
-    batteries measured have 0.3 to 0.45. Not limited. Above 4280 mV one reading is enough.
+    batteries measured have 0.3 to 0.45. Not limited. Above 4280 mV one reading is enough, and with the
+    probe's current on a cycle with L above 4280 mV brings the check at once: an ignored limit lasts
+    up to about 2 seconds there instead of 5.
   - 400 mA would come over 4280 mV by the resistance found (0.6 ohm at 4.10 V at rest: 4340): 150 mA
     stay, `powerd: charge steady current stays at 150 rest=<mV> code2=<mV>`. The probe comes again after
     10 minutes, as the phone's load may have misled it.
@@ -673,14 +675,22 @@ lost readings, a refused request, and what drives PM_CHARGE_UC low.
 
   The result is in the log when it is found: `powerd: charge steady current limited|NOT limited rest=<mV>
   code2=<mV> code4=<mV>` (−1: not tried). A later "NOT limited" replaces "limited".
-- **Not limited:** no steady path until the next plug-in. If the charge has had no pulses yet, and theirs
-  would stay under 4350 mV (1.7 times the lift found), it goes on with them in the time it has left;
-  else it ends. In a model with load changes of 250 to 400 mA from check to check, this
-  verdict comes wrongly in up to 0.6 % of the charges begun at 3.95 V and 1.7 % near full; an ignored
-  current is always found from 0.26 ohm up while the load is steady.
-- **No round a minute:** if H is below 4000 mV within 30 minutes of the end of a charge shorter than 5
-  minutes, the next start waits until H has fallen 80 mV more (`powerd: charge starts again below
-  <mV>`). After any other end the restart is the stock's, 4000 mV.
+- **Not limited:** until the next plug-in the phone charges as it did before the steady path: the
+  stock's pulses with the in-pulse limit, a restart below 4000 mV, no hold-off. A model of 6 hours from
+  3.7 V gives the same level as without the steady path, within 1 %. The charge that found it goes on
+  with pulses in the time it has left, unless its pulses had already come to their own end. One thing is
+  added in that charge only: if the pulses' peak would pass 4350 mV (1.7 times the lift found), it ends
+  instead. That matters from 4000 mV up, where the battery then waits for the restart; below, the next
+  charge follows at once, and later charges start with pulses without an estimate.
+- **What misleads the probe.** With load changes of 250 to 400 mA from check to check, a model gives "not
+  limited" wrongly in up to 0.6 % of the charges begun at 3.95 V and 1.7 % near full; an ignored current
+  is always found from 0.26 ohm up while the load is steady. A battery above about 1.13 ohm is always
+  judged "not limited", as 150 mA lift it by 170 mV: it can't be told from an ignored current at 0.26
+  ohm. It then charges as before the steady path, no worse and no better.
+- **No round a minute:** while the current is limited or not yet judged: if H is below 4000 mV within 30
+  minutes of the end of a charge shorter than 5 minutes, the next start waits until H has fallen 80 mV
+  more (`powerd: charge starts again below <mV>`). After any other end the restart is the stock's, 4000
+  mV.
 - **Expected** (a model of two batteries, `test_charge.c`): from 13 % the pulses end after 33 min on the
   S75's battery (3 min on an EL71's), full after about 90 (110) min at 4.14 (4.12) V at rest, H at most
   4.28 V once and 4.2 V after; three charges in 12 hours with the phone taking 30 mA.
@@ -877,8 +887,9 @@ diagnostics (`*#2427#`):
 2. **The line to look for** in `powerd-charge.log` and `dmesg.log`: `steady current limited rest= code2=
    code4=`. On an S75's battery code2 is about 50 mV over rest and code4 about 130 (70 and 180 on an old
    EL71's). Code 4 then stays.
-   - `steady current NOT limited …`: the PMIC ignores the program. The charge ends or goes back to
-     pulses, and the battery stays partly charged; nothing is broken. Send the log.
+   - `steady current NOT limited …`: the PMIC ignores the program. The phone goes on charging as before
+     the steady path, about a round a minute near the end, and the battery stays partly charged; nothing
+     is broken. Send the log.
    - `steady current stays at 150 …`: a worn battery near full, or the phone was busy; it looks again
      every 10 minutes.
 3. Code 4 for half an hour to an hour, code 3 and code 2 near 4200 mV, "full" after 1.5 to 2 hours in
@@ -988,6 +999,8 @@ Debug builds only:
   emulator's battery driven through QOM on the phone's clock: an 85 mV load for 40 s in the
   start's learning, 60 mV of discharge over 3 minutes lit, 90 s dark, 60 s lit, then `fw89
   restart`; the level must fall, never rise, and end within 10 points of the next start's.
+- `test/host/powerd/test_powerd_charge.c`: `powerd.c`'s charging checks on real sample cycles: an ignored
+  limit is cut within 2 s, a kept one gets its 5 s a step.
 - `test/host/powerd/test_charge.c`: the stock's state machine:
   - the three paths: their steps, ceilings (the start's, only lowered later: `test_ceiling`), the
     pulse timing and full;
@@ -1002,8 +1015,8 @@ Debug builds only:
     limit doesn't bind;
   - the S66 form; the in-pulse L and limit; the level shown while charging;
   - the steady path (`test_steady_*`): the owner's readings of 2026-12-26, the steps, the probe with an
-    ignored program, a weak charger, odd readings and changing load, the 150 mA that stay, the return
-    to pulses, the restart's hold-off, every guard at every step, and whole charges on
+    ignored program, a weak charger, odd readings and changing load, the check before its time, the 150 mA
+    that stay, the return to pulses against a run without the steady path, the restart's hold-off, every guard at every step, and whole charges on
     two modelled batteries, warm, cold, hot, with calls, overnight and with the program ignored.
 - `test/emu/gauge_start.py` (EL71 or E71, in `scripts/check.sh` as `gauge-start`): a start at 2900
   mV set to 3800 mV after the first reading (normal start, no alert, about 55 %), a charger in and
