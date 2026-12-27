@@ -78,26 +78,10 @@ import emu  # noqa: E402
 
 GOLDENS = ROOT / 'test/emu'
 LONG_JAR = 'a-program-whose-name-is-too-long-for-java'  # 45 bytes with ".jar"
-# Installed as FW89_JAVA_NAME_MAX (39) less ".jar" (apps/files/jarinst.c).
+# find_place (apps/files/jarinst.c) only reserves a numbered suffix on a collision.
 INSTALLED_BASE = 39 - 4
-LONG_NAME = 'FW89 LongName'
 SIZES = {'el71': (240, 320), 's75': (132, 176), 's68': (132, 176)}
 NO_CARD = ('s68',)
-
-
-def long_jar(folder):
-    """hello-cldc.jar and its .jad as another program, under LONG_JAR."""
-    old = b'MIDlet-Name: FW89 HelloCLDC'
-    new = f'MIDlet-Name: {LONG_NAME}'.encode()
-    jar = folder / f'{LONG_JAR}.jar'
-    with zipfile.ZipFile(ROOT / 'test/java/hello-cldc.jar') as a, zipfile.ZipFile(jar, 'w', zipfile.ZIP_DEFLATED) as b:
-        for item in a.infolist():
-            b.writestr(item.filename, a.read(item).replace(old, new))
-    jad = (ROOT / 'test/java/hello-cldc.jad').read_bytes().replace(old, new)
-    jad = re.sub(rb'MIDlet-Jar-Size: \d+', b'MIDlet-Jar-Size: %d' % jar.stat().st_size, jad)
-    (folder / f'{LONG_JAR}.jad').write_bytes(jad)
-
-
 # microedition.platform with the "Phone name" option on Siemens, and com.siemens.OSVersion
 # (services/java/src/stock_version.h).
 SIEMENS_PLATFORM = {'el71': 'SIE-EL71/45', 's75': 'SIE-S75/52', 's68': 'SIE-S68/52'}
@@ -159,9 +143,13 @@ def main():
         (card / 'Games').mkdir()
         for f in ('hello-cldc.jar', 'hello-cldc.jad'):
             shutil.copyfile(ROOT / 'test/java' / f, card / 'Games' / f)
-        # A name too long to run in place: Files offers to install it. The program has a name of its
-        # own, else it would replace the hello-cldc.jar that is installed.
-        long_jar(card / 'Games')
+        # Give the long-name suite its own identity. The installed hello-cldc.jar has
+        # the original name and vendor, so an unchanged copy would test replacement.
+        shutil.copyfile(ROOT / 'test/java/hello-cldc.jar', card / 'Games' / f'{LONG_JAR}.jar')
+        long_jad = (ROOT / 'test/java/hello-cldc.jad').read_bytes()
+        long_jad = long_jad.replace(b'FW89 HelloCLDC', b'FW89 Long Name')
+        long_jad = long_jad.replace(b'hello-cldc.jar', f'{LONG_JAR}.jar'.encode())
+        (card / 'Games' / f'{LONG_JAR}.jad').write_bytes(long_jad)
         # A jar without a MIDlet: it ends before it draws.
         (card / 'Nothing').mkdir()
         with zipfile.ZipFile(card / 'Nothing/no-midlet.jar', 'w') as z:
@@ -308,7 +296,7 @@ def main():
                 for k in ('up', 'up', 'center', 'soft_left'):
                     run([PY, 'tools/emu/emu.py', 'key', name, keys[k]])
                     emu.phone_sleep(name, 1)
-                got = serial('--expect', rf'javad: /data/Java/{LONG_NAME}/{LONG_JAR[:INSTALLED_BASE]}\.jar HelloCLDC exited 0 in ',
+                got = serial('--expect', rf'javad: /data/Java/FW89 Long Name/{LONG_JAR[:INSTALLED_BASE]}\.jar HelloCLDC exited 0 in ',
                              '--timeout', '60')
                 run([PY, 'tools/emu/emu.py', 'key', name, keys['soft_right']])
                 emu.phone_sleep(name, 1)
@@ -665,8 +653,11 @@ def main():
             from PIL import Image
             got = serial('--send', r'fw89 j2me run screens' + r'\n', '--expect',
                          'ScreensMIDlet: form', '--timeout', '60')
-            emu.phone_sleep(name, 2)
-            got = got and shot(tmp / 'form.png')
+            # The form switches to the list after five phone seconds. Capture directly
+            # so starting another Python interpreter cannot use up the remaining time.
+            emu.phone_sleep(name, 1)
+            if got:
+                emu.shot(name, tmp / 'form.png')
             check(got and (255, 0, 0) in set(Image.open(tmp / 'form.png').convert('RGB').getdata()),
                   'java: a form opens at its top')
             got = serial('--expect', 'ScreensMIDlet: list', '--timeout', '30')

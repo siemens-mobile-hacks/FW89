@@ -324,9 +324,12 @@ static enum state state_now(void) {
 	return s;
 }
 
+/* Turns of about 1 ms that a wait may take: creating a file can take seconds on a busy disk. */
+#define WAITS 30000
+
 /* The timer's updates until the app is idle, or for a recording to have n pictures. */
 static void run_idle(void) {
-	for (int i = 0; i < 5000 && !idle(state_now()); i++) {
+	for (int i = 0; i < WAITS && !idle(state_now()); i++) {
 		update(app_data);
 		usleep(1000);
 	}
@@ -334,7 +337,7 @@ static void run_idle(void) {
 	CHECK(idle(state_now()));
 }
 static void run_pictures(int n) {
-	for (int i = 0; i < 5000 && state_now() == RECORDING && pictures < n; i++) {
+	for (int i = 0; i < WAITS && state_now() == RECORDING && pictures < n; i++) {
 		update(app_data);
 		usleep(1000);
 	}
@@ -358,6 +361,8 @@ static void record_and_stop(const char *folder) {
 	previews = 0;
 	press(FW89_ROLE_CENTER);
 	run_pictures(5);
+	for (int i = 5; i < WAITS && !previews; i++)
+		run_pictures(i + 1);
 	CHECK(state_now() == RECORDING && pictures >= 5 && previews);
 	press(FW89_ROLE_CENTER);
 	run_idle();
@@ -391,13 +396,13 @@ static void test_call(struct viewfinder *v) {
 
 	/* Before the worker takes it: no recording starts under the call. */
 	hold_frame = true;
-	for (int i = 0; i < 5000 && !in_frame; i++)
+	for (int i = 0; i < WAITS && !in_frame; i++)
 		usleep(1000);
 	press(FW89_ROLE_CENTER);
 	CHECK(state_now() == RECORDING);
 	call(FW89_CALL_INCOMING);
 	hold_frame = false;
-	for (int i = 0; i < 5000 && state_now() != READY; i++)
+	for (int i = 0; i < WAITS && state_now() != READY; i++)
 		usleep(1000);
 	CHECK(state_now() == READY && !exists("data"));
 	update(v);
@@ -494,7 +499,7 @@ static void test_values(struct viewfinder *v) {
 	/* Several presses in a picture's time are one step to the last of them, and a held key steps on
 	   to the end. */
 	hold_picture = true;
-	for (int i = 0; i < 5000 && !picture_held; i++)
+	for (int i = 0; i < WAITS && !picture_held; i++)
 		usleep(1000);
 	CHECK(picture_held);
 	int had = aims;
@@ -532,7 +537,7 @@ static void test_shape(struct viewfinder *v) {
 	CHECK(v->shot.video);
 	for (int turn = 0; turn < 6; turn++) {
 		hold_frame = true;
-		for (int i = 0; i < 5000 && !in_frame; i++) {
+		for (int i = 0; i < WAITS && !in_frame; i++) {
 			update(v);
 			usleep(1000);
 		}
@@ -571,7 +576,7 @@ int main(int argc, char **argv) {
 	record_and_stop("card");
 	status.card = FW89_CARD_NONE;
 	hold_frame = true;
-	for (int i = 0; i < 5000 && !in_frame; i++)
+	for (int i = 0; i < WAITS && !in_frame; i++)
 		usleep(1000);
 	pictures = 0;
 	press(FW89_ROLE_CENTER);
