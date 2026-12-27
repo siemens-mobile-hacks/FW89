@@ -13,6 +13,7 @@
 #include <time.h>
 #include <unistd.h>
 #include <audiod/audiod.h>
+#include <platform/board.h>
 #include <platform/display.h>
 #include <platform/logs.h>
 #include <platform/paths.h>
@@ -364,6 +365,13 @@ static void request(struct bus_msg *msg, int len, uint32_t now) {
 				ret = 0;
 			}
 			break;
+		case POWERD_REQ_PATTERNS: {
+			int ring;
+			req.value = (int32_t)vibration_offered(platform_board_name(), &ring);
+			req.id = ring;
+			ret = 0;
+			break;
+		}
 		case POWERD_REQ_ACTIVITY:
 			apply(policy_activity(&pol, now), now);
 			break;
@@ -523,7 +531,7 @@ static int start(bool setup) {
 	}
 	if (ret < 0 && ret != -ENODEV)
 		return ret;
-	int vibra = vibration_start();
+	int vibra = vibration_start(platform_board_name());
 	if (vibra)
 		printf("powerd: no vibration thread: %d\n", vibra);
 	bus = bus_open(BUS_EP_POWERD, 0);

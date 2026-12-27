@@ -273,7 +273,7 @@ Developer contains Cell monitor, then System log: the newest lines of the system
 8 pixels on the others), opened at its end; its Options (left softkey) turn line wrapping off and on
 (`fw89_textview_wrap()`, kept); then Logging, the switch of the system and charging logs. While it
 is off the System log page says so; then Vibration: pulses of 0.5 s at strength 30, 60 and 100,
-one of 3 s, short ones of 20, 50 and 100 ms, and a MIDlet's of 100 and 500 ms
+one of 3 s, short ones of 20, 50 and 100 ms, a MIDlet's of 100 and 500 ms, and the stock's own test
 ([../powerd.md](../powerd.md#vibration)). A row played shows the motor's drive of 84; leaving the page
 stops the motor, and a refused pulse shows its error number. Exit log lists the phone's crashes and
 faulty turn-offs, newest first, the stock's own included, ordinary turn-offs not
@@ -1484,7 +1484,13 @@ Two screens, both system screens without a header, so the number gets the whole 
 - **Ringtones** belong to the phone, not to a profile: one for calls, one for messages, one for alarms,
   each a built-in tone, one of the stock's own ("Phone tone 1" to 42, on phones whose image has them)
   or any sound file the player plays.
-- **A call** rings and vibrates (0.5 s of every 1.9 s) until it is answered or gone, with the screen lit,
+- **Vibration patterns** are the stock's own: one for calls and one for SMS in *Settings → Sound*, one for
+  alarms and reminders in the alarm's settings (`ui/sdk/vibration_pick.c`). The EL71, E71, S75 and S68 have
+  six; an SGOLD phone has the one its stock rings with, and others only if they are no harder on the motor
+  ([hw/vibra.md](../hw/vibra.md#choosing-in-fw89)). The pattern under the focus plays once, 0.3 s after the
+  focus stops, and once more when it is chosen. Leaving the list, moving on and a call end it. With a charger
+  or a cable in nothing vibrates, as on the stock, and the list says so.
+- **A call** rings and vibrates in its pattern until it is answered or gone, with the screen lit,
   over the paused music. A volume key silences it and the call waits on. A second call during a call
   vibrates once, and two short tones sound in the call every 4 s while it waits.
 - **The tones of a call** (the other phone rings, busy, congestion, a lost connection, a failed call)
@@ -1492,8 +1498,9 @@ Two screens, both system screens without a header, so the number gets the whole 
 - **An alarm or a reminder in a call** vibrates once, sounds one short tone in a connected call, as on the stock
   ([hw/alarm-stock.md](../hw/alarm-stock.md) fact 15), and comes back later. It is as loud as a second caller's
   tone.
-- **A message** rings once and vibrates once, for at most 10 s if its tone is a longer file; any key
-  ends the sound and does what it always does. Messages within 5 s of another don't ring, as the
+- **A message** rings once, for at most 10 s if its tone is a longer file, and vibrates in its pattern for
+  5 s (SGOLD: 2.3 s), as on the stock; any key
+  ends both and does what it always does. Messages within 5 s of another don't ring, as the
   network hands over the ones it kept together.
 - **A tone on trial** (in the list of ringtones, a volume) also plays for 10 s at most, and ends when
   its screen or app is left.
@@ -1507,7 +1514,7 @@ Two screens, both system screens without a header, so the number gets the whole 
 The Alarm app (`apps/alarm`) edits up to ten alarms: a time, the weekdays (none: it rings once and is
 off then) and a label. Left/Right on the time moves it by a minute; Centre types it. *Alarm settings*
 has the volume, the snooze time (9 minutes at first), *Repeat unanswered* (off at first), the tone,
-vibration and *Start quietly*, for all alarms.
+vibration, its pattern and *Start quietly*, for all alarms.
 
 The UI rings them (`ui/sdk/alarm.c`), whether the app runs or not, over any screen and with the keypad
 locked:

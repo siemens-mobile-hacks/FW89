@@ -1143,7 +1143,9 @@ phone was doing while the level fell. They cannot isolate component current.
 Send `POWERD_REQ_VIBRATE` with a `struct powerd_req`. The `id` is strength 0–100 and
 `value` is the duration in milliseconds. Zero in either field cancels the sender's pulse.
 Siemens Java also uses −1 for continuous operation until cancellation or VM exit. With
-`POWERD_VIBRATE_JAVA` in `id`, as Java sends it, the request follows
+`POWERD_VIBRATE_PATTERN` and a number in `id` the stock's pattern plays for that time, or once with
+`POWERD_VIBRATE_ONCE`; `POWERD_REQ_PATTERNS` tells which the phone offers. With `POWERD_VIBRATE_JAVA`,
+as Java sends it, the request follows
 [the stock's rules for a MIDlet](hw/vibra.md#the-same-midlet-on-both): short pulses, whole steps of
 60 ms, nothing under 60 ms or with a cable or a charger in. The reply's `value` is the motor's drive,
 0–84.
@@ -1151,6 +1153,10 @@ Native apps call `fw89_app_vibrate(app, strength, ms)` (SDK 0.70; `FW89_VIBRATE_
 result: 0.94). Closing the owning app
 cancels its pulse. MIDP returns false on a refused request. Samsung strengths 1–5 select
 20–100 in steps of 20 and Nokia's 0–100 argument maps to strength.
+
+**No request drives the motor harder than the stock does:** longer pulses are cut, and the motor
+rests after each, whoever asks ([the limit](hw/vibra.md#the-limit)). A second thread, `vibguard`, switches
+it off if the first one hangs, and a crash does so at once.
 
 The single active request is separate from any profile preference. There is no automatic
 key vibration. Each start uses [handset calibration and fresh readings](hw/vibra.md). A thread of
