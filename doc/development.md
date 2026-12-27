@@ -555,7 +555,8 @@ supported phones.
   The SGOLD phones share one set ([sgold-install.md](sgold-install.md)): `FW89-<revision>_SGOLD_Firmware_From_0084.bin`,
   the apps file for layout A, `FW89_SGOLD_Start-1_From_0008.bin`, which is the same in every build,
   and the default packages, `FW89-<revision>_SGOLD_Apps.pkg89` and `…_SGOLD_Java.pkg89`, two files so
-  that Java can be left out. FFmpeg is in neither: a running S66 lacks the
+  that Java can be left out. `…_SGOLD_Archives.pkg89` is the Archives app, for which the 8 MiB apps area
+  has no room beside all the default packages. FFmpeg is in neither: a running S66 lacks the
   1.8 MB in one piece that its install takes, so it comes with the install files only. There is no
   Full file. `FW89-<revision>_SGOLD.upd89` is the core for every SGOLD phone
   ([updates.md](updates.md#sgold)).

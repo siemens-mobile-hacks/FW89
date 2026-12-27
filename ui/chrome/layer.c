@@ -1258,6 +1258,7 @@ bool ui_notice_keep(const char *title, const char *text, const char *label, void
 }
 
 void ui_error_show(const char *text) {
+	printf("ui: error \"%s\"\n", text);
 	ui_notice_show(NULL, text);
 }
 

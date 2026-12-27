@@ -3061,6 +3061,7 @@ void ui_appmgr_init(void) {
 	for (unsigned i = 0; fw89_app_table[i]; i++) {
 		if (lacks_network(fw89_app_table[i]->id))
 			continue;
+#ifndef FW89_SGOLD_SHELL
 		/* S68, SP65 and SK65 share an image with phones that have a camera. */
 		if (!strcmp(fw89_app_table[i]->id, "camera")) {
 			struct platform_board_device device;
@@ -3069,6 +3070,7 @@ void ui_appmgr_init(void) {
 			if (!strcmp(device.model, "S68") || fw89_camera_size(0, &w, &h) == -ENODEV)
 				continue;
 		}
+#endif
 		apps[napps++].def = fw89_app_table[i];
 	}
 	if (app_by_id("shortcuts")) {

@@ -201,6 +201,9 @@ def build_flash(image, phones, out, logs, env, debug):
             packages_file(stage / f'FW89-{env["FW89_KIT_REV"]}_SGOLD_{name}.pkg89',
                           ROOT / f'build/{image}/packages', env, log.with_name(f'update-{image}.log'),
                           only, without)
+        # Not preinstalled: the 8 MiB apps area has no room beside the others.
+        shutil.copyfile(ROOT / f'build/{image}/packages/archives.pkg89',
+                        stage / f'FW89-{env["FW89_KIT_REV"]}_SGOLD_Archives.pkg89')
         update = f'FW89-{env["FW89_KIT_REV"]}_SGOLD.upd89'
         try:
             sgold_update.pack(stage / update, img, env['FW89_KIT_REV'])
