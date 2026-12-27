@@ -316,6 +316,15 @@ target_compile_options(test_cpu PRIVATE -g -O1 -Wall -Wextra -Wpedantic -Wshadow
 	${FW89_PLATFORM_SANITIZE})
 target_link_options(test_cpu PRIVATE ${FW89_PLATFORM_SANITIZE})
 add_test(NAME platform.test_cpu COMMAND test_cpu)
+add_executable(test_cpu_sgold test_cpu_sgold.c "${FW89_ROOT}/platform/cpu/cpu_policy.c")
+set_target_properties(test_cpu_sgold PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
+target_compile_definitions(test_cpu_sgold PRIVATE FW89_SGOLD_FULL)
+target_include_directories(test_cpu_sgold PRIVATE "${FW89_ROOT}/platform/include"
+	"${FW89_ROOT}/platform/cpu")
+target_compile_options(test_cpu_sgold PRIVATE -g -O1 -Wall -Wextra -Wpedantic -Wshadow -Werror
+	${FW89_PLATFORM_SANITIZE})
+target_link_options(test_cpu_sgold PRIVATE ${FW89_PLATFORM_SANITIZE})
+add_test(NAME platform.test_cpu_sgold COMMAND test_cpu_sgold)
 add_executable(test_cpu_start test_cpu_start.c "${FW89_ROOT}/platform/cpu/cpu.c"
 	"${FW89_ROOT}/platform/cpu/cpu_policy.c")
 set_target_properties(test_cpu_start PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)

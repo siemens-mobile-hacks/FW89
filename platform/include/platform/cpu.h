@@ -38,7 +38,8 @@ enum cpu_client {
 	CPU_CLIENT_L1,
 	CPU_CLIENT_JAVA,
 	CPU_CLIENT_SIM,   /* raises the running clock too, not only the waits */
-	CPU_CLIENT_RADIO, /* as SIM: a call's or packet channel's layer 1, through the cap */
+	CPU_CLIENT_RADIO, /* as SIM: a call's or packet channel's layer 1, through the cap; on SGOLD all of
+	                     layer 1, and only the running clock */
 	CPU_CLIENT_VIDEO, /* the video player while it plays: no waits below the cap */
 	CPU_CLIENT_CAMERA, /* CIF writes SDRAM independently of the PL080. */
 	CPU_CLIENT_SERIAL, /* a PC's session on the serial port: no sleep, short waits for its FIFO */

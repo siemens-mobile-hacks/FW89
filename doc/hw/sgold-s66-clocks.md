@@ -264,6 +264,22 @@ clock adds ` measured=<MHz>`, timed by the STM with the boot line's loop
 (`hal_clock_measure_cpu_khz()`). In the emulator (pmb887x-emu 2f6ddc8e2e) the four rates
 measured 26.0, 52.0, 104.0 and 207.9 MHz on the S66 and the S65.
 
+### The clock while the radio is on
+
+S65 v58 on the emulator's cell and in a call on the Osmocom network, CGU_CON2 traced: the running clock is
+always 104 MHz (0100) and only a wait divides it, to 26 MHz (1300) or 52 MHz (1100). Time at each, waits included:
+
+| | 104 MHz | 52 MHz | 26 MHz |
+|---|---|---|---|
+| Search | 62 % | | 38 % |
+| Camped, idle | 36 % | | 64 % |
+| Call | 12 % | 4 % | 84 % |
+
+FW89 does the same: with GSM on, layer 1 lifts a 26 or 52 MHz cap of the user's to 104 MHz
+(`L1_CPU_FULL_ON_AIR`, CPU_CLIENT_RADIO in platform/cpu.h); the waits stay as low as without it,
+26 MHz in the camp and 52 MHz while layer 1 searches or has a channel (the stock waits at 26 MHz there too). A
+frame's work at 26 MHz would be late: the DSP's commands have to be out before its next frame.
+
 ### 208 MHz
 
 The stock S65/S66 never leaves the PLL's 104 MHz: its CPU domain has no faster configuration.
