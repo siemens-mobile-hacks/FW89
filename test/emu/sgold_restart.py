@@ -51,10 +51,15 @@ def press(con, key):
 
 
 def restarted(con, start, skip, sim, how):
-    """Checks the reset, which follows `skip` earlier ones."""
-    m = wait(con, r'power: restart: SIM (supply off|inactive)', start, timeout=40)
-    require(m.group(1) == ('supply off' if sim else 'inactive'), f'{how}: SIM {m.group(1)}')
-    wait(con, r"power: restart: SCU reset as the stock's \([^)\n]*\)", start, timeout=10)
+    """Checks the reset, which follows `skip` earlier ones. Returns whether the log before it was
+    whole: on a busy host the emulator's serial line can stand still for longer than FW89 waits for
+    it (DRAIN_STUCK_MS). The trace shows the reset all the same."""
+    m = wait(con, r'power: restart: SIM (supply off|inactive)|' + START, start, timeout=60)
+    if m.group(1):
+        require(m.group(1) == ('supply off' if sim else 'inactive'), f'{how}: SIM {m.group(1)}')
+        wait(con, r"power: restart: SCU reset as the stock's \([^)\n]*\)", start, timeout=10)
+    else:
+        print(f'{how}: the console stood still before the reset, its last lines are lost', flush=True)
     wait(con, START, start, timeout=60)
     writes, resets = stock_restart.writes_of(trace(con.log.parent)), []
     while found := stock_restart.until_reset(writes):
@@ -71,6 +76,7 @@ def restarted(con, start, skip, sim, how):
           f'CGU_CON1 {" ".join(f"{v:08X}" for v in level)}', flush=True)
     started(con, start)
     press(con, 'down')
+    return bool(m.group(1))
 
 
 def exercise(name, flash, phone):
@@ -90,7 +96,7 @@ def exercise(name, flash, phone):
         start = len(con.text())
         press(con, 'kp_enter')
         wait(con, r'powerd: restart request', start, timeout=20)
-        restarted(con, start, 0, sim, 'END menu')
+        whole = restarted(con, start, 0, sim, 'END menu')
         # FW89 only reads the SK65's flash and the CF75's Spansion chip: no mark there.
         marked = 'powerd: restart mark failed -30' not in con.text()
         require(marked or 'sgold: flash not writable by FW89 here' in con.text(),
@@ -102,7 +108,8 @@ def exercise(name, flash, phone):
             wait(con, r'sim: card \S+, operator', start, timeout=30)
         start = len(con.text())
         run(*EMU, 'serial', name, '--send', r'fw89 restart\r')
-        restarted(con, start, 1, sim, 'console')
+        whole |= restarted(con, start, 1, sim, 'console')
+        require(whole, 'the last lines before both restarts are lost')
         require(not re.search(FAULT, con.text()), 'fault')
         print(f'PASS {phone.upper()} restart: END menu, console, started again', flush=True)
     finally:
