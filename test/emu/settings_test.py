@@ -74,11 +74,11 @@ SCRIPT_SOUND = ['down'] * 5 + [  # past Profile, the tones and their vibration
                 'down', 'center',  # Pause on unplug off
                 'soft_right']
 SCRIPT_DISPLAY = ['down', 'center', 'left', 'left', 'down', 'center', 'down', 'down', 'center',
-                  'soft_right'] + ['down'] * 5 + \
+                  'soft_right'] + ['down'] * 6 + \
     ['center',  # Free RAM
      'down', 'center', 'up', 'center', 'soft_right',  # Battery %: beside the icon
      'down', 'center', 'soft_right']  # 3×3 menu
-TOGGLE_RAM = ['down', 'center'] + ['down'] * 6 + ['center', 'soft_right', 'up']
+TOGGLE_RAM = ['down', 'center'] + ['down'] * 7 + ['center', 'soft_right', 'up']
 SCRIPT_TIME = ['down', 'center', 'down', 'down', 'down', 'center', 'down'] + \
     ['right'] * 6 + ['soft_right']
 SCRIPT_KEYPAD = ['down', 'down', 'center', 'down', 'down', 'down', 'center']  # Never -> 2 min

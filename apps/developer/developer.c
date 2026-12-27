@@ -232,6 +232,7 @@ static const struct fw89_screen_def exits_def = {
 /* A function of its own, so that the report names it. Nothing is mapped at the address. */
 __attribute__((noinline)) static void crash_test(void) {
 	printf("developer: crash now\n");
+	fflush(stdout); /* so that the report's last lines say it was a test */
 	*(volatile uint32_t *)0x30000000u = 0xDEAD;
 }
 
