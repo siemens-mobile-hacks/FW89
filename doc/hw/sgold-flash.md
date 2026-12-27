@@ -110,7 +110,8 @@ path. After emulation repeat with `--verify` and the actual emulator copy as
    (`memprot_flash_cache()`); the installer maps one block uncached and writable for each program or
    erase, as on the NewSGold, and the crash log and the disk stay uncached. Layout A's 200000–220000
    (EXIT) and E00000–FE0000 (the partition with EELITE) are not in the apps area. The partitions
-   below are 2 MiB, as on the S66's 0089:880D. Layout B's chips are assumed to have the same. On
+   below are 2 MiB, as on the S66's 0089:880D and the CF75's S29WS256N
+   ([SK65: two dies](#sk65-two-dies), [CF75: Spansion](#cf75-spansion)). On
    layout B the first span shares partition 0 with FW89's boot window and EELITE. 220000–7E0000
    shares partitions 1 and 3 with the table's sector and the crash log. No span shares a partition
    with a stock volume. Every map's FFS starts on a 2 MiB boundary. Layout A's volumes end at 800000
@@ -207,3 +208,195 @@ install erases them. `tools/sgold/flasher.py` does that for a non-blank sector (
 `3-crashlog_From_017E.bin`, all FF) and puts the stock bytes back with the undo. Never armed: a RAM
 boot, a flash FW89 can't write (AMD, unknown geometry). The log has no turn-off record on SGOLD yet
 (no turn-off reason read) and no crash beep.
+
+## SK65: two dies
+
+From SK65 v50 (code and a 60 s emulator boot of `siemens-sk65`) and v34 (code, and a 40 s boot of
+its first die's dump with an erased second die). Addresses are v50's; v34's are in the last table.
+The commands are 16-bit writes; "+ AAA" is a byte offset. IRQ and FIQ are masked while a window is
+open. Times count the 1 MHz system timer (STM_CLC 001A1A14).
+
+**The dies.**
+
+| | Die 0 | Die 1 | Where |
+|---|---|---|---|
+| Part | 0089:880D (type 07) | 0089:881C (type 08) | ID table A021BAE8 |
+| NOR address, size | A0000000, 32 MiB | A2000000, 32 MiB | A020EA3C |
+| Chip select | CS0, alias CS4 | CS2; CS6 is off | A021477C, A0A19928 |
+| Read mode | synchronous burst, configuration 20CF | asynchronous, no configuration write | trace |
+| BUSCON, BUSAP | A2520E00, 89321220 | 0052266F, 42D84911 | trace |
+| BUSCON write protection (bit 31) | set, lifted on CS4 for each command | never set on CS2 | trace |
+| Partitions | 16 of 2 MiB | one of 32 MiB | A020F354 from the chip's CFI; constant A021B8FC |
+| Blocks | 255 × 128 KiB, then 4 × 32 KiB | 4 × 32 KiB, then 255 × 128 KiB | same |
+| Write buffer | 64 bytes | 64 bytes | same |
+
+The descriptor of the 881C is a constant (copied by A020F2EC); its CFI is read only for the command set.
+
+**What the stock keeps where** (partition table A021D748, file offsets). Die 0: BCORE 0–20000, EELITE
+20000–40000, FFS 1600000–1D00000, FFS_C 1D00000–1F00000, FFS_B 1F00000–1F80000, EXIT 1FA0000–1FC0000,
+EEFULL 1FC0000–2000000. Die 1: only FFS, 2020000–4000000. FFS is one volume over both dies.
+1F80000–1FA0000 is in no entry: the stock copies a block there while it rewrites it
+(A09B8244, restored at the next start by A09BB72C). 2000000–2020000, the 881C's four 32 KiB blocks,
+is in no entry either and gets no command.
+
+**Identification** (A0208854, one die after the other, with A0208740):
+
+1. CFI query 98 at + AAA, Q R Y at words 10–12, the command set from words 13–14, FF at the base
+   (A0094AA0). No answer: the die is absent, and no FF is written.
+2. Command set 1 or 3: 90 at the base, vendor at word 0, device at word 1, FF (A0095050). Command
+   set 2: AMD autoselect (A0094C08).
+3. The IDs must be in the table A021BAE8, and the pair in the list at A021BE44: 880C; 880F + 880C;
+   880D; 880D + 881C; 0001:227E:2218 twice; 0001:227E:2230. Anything else, an unknown second die
+   included, ends in an endless loop (A020F634) before any write.
+
+**Commands.** Both dies use the same routines (driver table set by A020F7D4) and so the same
+sequences. They run from flash in die 0's partition 1 (A0200000–A0202730), which holds no volume;
+only the BUSCON writes run from SRAM (A0094950 on is copied to 87000). The writes go to the
+CPU address + 10000000 (A020F6AC). A020F638 opens the window: it clears bit 31 of the alias' BUSCON
+(CS4, or CS6 for die 1) and A020F674 sets it. For die 1 that changes nothing, since CS6 is
+off and CS2 is never protected.
+
+| Operation | Sequence | Where |
+|---|---|---|
+| Unlock a block | 60, D0, FF at the block's start; no status read | A0201EC0 |
+| Lock a block | 60, 01, FF at the block's start | A0201EC0 |
+| Program, at most 32 words in one 64-byte page | E8, then at once the count − 1, at the first word's address; the words; D0 at the first word's address | A0202248 |
+| Erase a block | 20, D0 at the block's start | A0202544 |
+| Look at the status | 70, read; when ready FF | A0201A6C, A0202060 |
+| Suspend | B0, 70, read until SR.7 is set, FF | A02020FC |
+| Resume | 70, read; if SR.7 and SR.6 or SR.2 are set: D0, 70 | A02026B0 |
+
+- No SR.7 poll follows E8, and no 50 comes before a command. A page is programmed in parts: a second
+  program may go to the rest of a page that already holds data. Odd ends are filled from the flash.
+  The word program 40 is only for a chip without a buffer (A021BA88): neither die uses it.
+- Unlock: at a volume's mount, for each of its blocks (338 in the trace, 83 on die 0 and 255 on
+  die 1). They stay unlocked. The stock locks only the copy block and the block it
+  restored, after a restore at the start (A09BB72C).
+- Waiting: there is no time limit. A blocking operation (EELITE, or an urgent request) looks every
+  100 µs and suspends and resumes around each look, so that interrupts get in. All others
+  start, return, and are looked at from the main loop (about every 21 µs).
+- Errors, in this order: SR.6, SR.2, SR.3, SR.4, SR.1. The last three write 50 first. All stop the phone
+  (A0201F80, A0202130, class 7320); nothing is retried. SR.5 is not tested: an erase that fails with
+  SR.5 alone passes for done.
+- One operation at a time over both dies: the next starts only when neither die is
+  busy (A09BB68C). Before a read the stock suspends the operation under way only if it is in the
+  partition to be read (A09DE1BC, A09DE2B0): on die 0 the same 2 MiB, on die 1 anywhere on the die.
+  A read of the other die needs no suspend. At switch-off A09637F0 finishes everything.
+
+The v50 trace has 585 buffer programs on die 0 and 1,986 on die 1, one erase (2280000), and no suspend or
+lock. The v34 trace has 48 erases and 141 buffer programs on die 1, with the same accesses. **Not seen in a
+trace, from code only:** suspend, resume, lock, every error path.
+
+| Routine | v50 | v34 |
+|---|---|---|
+| CFI check, Intel ID (sources of the SRAM copies) | A0094AA0, A0095050 | A009498C, A0094F3C |
+| ID table, list of combinations | A021BAE8, A021BE44 | A021BB24, A021BE80 |
+| Detect | A0208854 | A02088A0 |
+| Asynchronous set-up of the 881C | A0A19928 | A0281B28 |
+| Window open, close | A020F638, A020F674 | A020F5F8, A020F634 |
+| Unlock, program, erase, status, suspend, resume | A0201EC0, A0202248, A0202544, A0202060, A02020FC, A02026B0 | the same addresses |
+| Partition table | A021D748 | A021D784 |
+| Next operation, suspend and resume for a read | A09BB68C, A09DE1BC, A09DE2B0 | A09790CC, A0980D04, A0980DF8 |
+
+**Unclear:** a routine that sets new bus timings for a new clock (A0095148, A00951B4) would
+also give CS2 burst timings, though the 881C is asynchronous. No caller was found, and neither trace
+shows it.
+
+## CF75: Spansion
+
+The CF75 has an Intel 0089:880D or a Spansion S29WS256N (0001:227E:2230, 32 MiB) on CS0, and one image
+drives both. From v23 (code; 60 s emulator boots of `siemens-cf75`, `siemens-cf75+spansion-dyb` and a
+CF75 board with a 0089:880D), v10 (code and a boot of `siemens-cf75`), v22 and v07 (code). The
+prototype v00 is compared by code only. Addresses are v23's; the others are in the last table. Two of the
+ten dumps are said to come from Intel phones; the images don't show the part.
+
+**Accepted parts** (ID table A021C2B8): 0089:880C, 880F, 880D, 881C; 0001:227E:2218, 227E:2230;
+00EC:22FC:0400, 22FD:0400. Combinations (A021C518): 880C; 880F + 880C; 880D; 880D + 881C;
+227E:2218 twice; 227E:2230; 22FC; 22FC twice. The Spansion's fourth ID word (word 0F) isn't read.
+Anything else stops at the start (A020FD7C) before any write.
+
+**Choice of driver** (A0208C88, A0208D94): CFI query 98 at + AAA, command set from words 13–14, FF at
+the base. Command set 2: AA at + AAA, 55 at + 554, 90 at + AAA, words 0, 1 and 0E, F0 at the base
+(A02000DC). The command set then selects the AMD or the Intel routines (A020FE10, A020FF88).
+The Intel routines are the SK65's, at other addresses (program A0202764, erase A0202A60, unlock
+A02023DC on v23). With a 0089:880D v23 sets configuration 20CF and BUSAP0 89321220, unlocks the same 115
+blocks as below, locks none and starts.
+
+**Geometry** (constant A021BE88): 16 banks of 2 MiB; 4 × 32 KiB, 254 × 128 KiB, 4 × 32 KiB; 64-byte
+write buffer. **Volumes** (partition table A021D728): EELITE 20000–40000, FFS 1200000–1D00000, FFS_C
+1D00000–1F00000, FFS_B 1F00000–1F80000, EXIT 1FA0000–1FC0000, EEFULL 1FC0000–2000000 (its second
+block is the four 32 KiB sectors); copy block 1F80000–1FA0000. v00's FFS starts at 1600000.
+
+**Start**, in the trace's order:
+
+1. 0.120 s: identification, then the configuration register: AA at + AAA, 55 at + 554, D0 at + AAA, the
+   value at the base, F0 at the base (A0095400). The value is 1FC0 on v22 and v23, 17C0 on v00, v07 and v10.
+   Bus: BUSCON0 A2520E00, BUSAP0 81B21220, BFCON 4B43; CS4 80520600, 89725220. v10's bus values are
+   the same.
+2. 0.157 s: lock register (AA, 55, 40 at + AAA; read at + EE; if bit 1 is set, A0 at the base and the
+   value without it at + EE, wait; 90, 0 at the base), then the PPB lock bit (AA, 55, 50 at + AAA; A0, 0,
+   90, 0 at the base; F0 at + AAA) (A0095794). **FW89 leaves both out.**
+3. 0.157–0.175 s: reads of the Secured Silicon sector.
+4. 0.162–0.605 s: at each volume's mount, the DYB of each of its sectors to "unprotected": 115
+   sectors, 20000–40000, 1200000–1F80000 and 1FA0000–2000000.
+
+No PPB is programmed or erased and no password command sent. The stock doesn't set all DYBs to "protected"
+first, as the S75's does, and doesn't read a DYB before it writes one. With every DYB set at
+power-up (`+spansion-dyb`) the stock sends the same commands and starts.
+
+**Commands**, all through the window CS4 (A020FD80, A020FDBC). "Base" is the address with the low
+14 bits cleared; "unlock" is AA at base + AAA, 55 at base + 554 (A0095214).
+
+| Operation | Sequence | Where |
+|---|---|---|
+| Write a DYB | unlock, E0 at base + AAA; A0, the value (1 unprotected, 0 protected), 90, 0 at the base | A009590C |
+| Program, at most 32 words in one 64-byte page | unlock; 25 and the count − 1 at the first word's address; the words; 29 at the base; 4 µs | A0201430 |
+| Erase a sector | unlock, 80 at base + AAA, unlock, 30 at the sector's start; 4 µs | A0201898 |
+| Suspend a program | B0 at its address, 20 µs | A0201410 |
+| Suspend an erase | B0 at the sector, 20 µs, then the status at the address with bit 17 inverted until it is not busy | A0201740 |
+| Resume | 30 at the operation's address | A0201A9C |
+
+- The base of a program lies in the same sector as its data. The word program (unlock, A0 at base + AAA,
+  the data; A0201100) is only for a chip without a buffer: not this one.
+- Status (A0095244): three reads of the last word programmed, or of the sector. If they disagree on
+  DQ7, DQ5 or (program) DQ1, or in the DQ6 and DQ2 toggles, two more reads. Then: DQ6 and DQ2 steady
+  is done; only DQ2 toggling is error 3; DQ5 is error 2; DQ1 in a buffer program is error 4; else busy.
+- After an error: F0 at the address for error 2; unlock and F0 at base + AAA for error 4 (A02013B0). Then the
+  phone stops (class 7330). Nothing is retried. The only time limit is the chip's DQ5.
+- DYBs back to "protected": only the copy block and the restored block, after a restore at the start (A0872118).
+- Scheduling is the SK65's: one operation at a time, no wait unless the volume is EELITE or the request urgent, and
+  a suspend only for a read in the same 2 MiB bank (A08936D0, A08937C4).
+
+The v23 trace has 2,716 buffer programs and one erase (1A20000); v10's has 4,016 buffer programs. **From
+code only:** suspend, resume, "protected" DYBs, every error path.
+
+**Against the S75's Spansion** ([nor-flash.md](nor-flash.md) facts 33 and 34, S75 v47):
+
+| Step | CF75 | S75 v47 |
+|---|---|---|
+| Unlock, status, program suspend | A0095214, A0095244, A0201410 | the same code: A13B6DE0, A13B6E10, A13B855C |
+| Buffer program, erase, resume | A0201430, A0201898, A0201A9C | same accesses: A13B857C, A13B8900, A13B8B14 |
+| Write a DYB | A009590C | same accesses: A13B7354 |
+| Erase suspend | the time it took is ignored on v22 and v23; over 35 µs is only logged on v00, v07 and v10 | A13B87A0: over 35 µs is an error |
+| Protection at the start | volumes unprotected only | all sectors protected, then the volumes unprotected |
+| Configuration register | 1FC0 or 17C0 | 1FCB |
+| Dies | one | two |
+
+| Routine | v22, v23 | v07 | v10 | v00 |
+|---|---|---|---|---|
+| ID table | A021C2B8 | A021C104 | A021C224 | A021BA6C |
+| Combinations | A021C518 | A021C324 | A021C444 | A021BDC8 |
+| Unlock | A0095214 | A0094DFC | A0094F14 | A0094E88 |
+| Protection set-up | A0095794 | A0095134 | A009524C | A0094FC0 |
+| Write a DYB | A009590C | A0095378 | A0095490 | A0095278 |
+| Status | A0095244 | A020011C | A020011C | A02000AC |
+| Buffer program | A0201430 | A0201358 | A0201358 | A0200EE0 |
+| Erase | A0201898 | A02017E4 | A02017E4 | A020136C |
+| Erase suspend | A0201740 | A0201668 | A0201668 | A02011F0 |
+| Resume | A0201A9C | A02019E8 | A02019E8 | A0201570 |
+| Partition table | A021D728 | A021D534 | A021D654 | A021CED4 |
+
+v00 accepts the SK65's combinations, not the 00EC parts.
+
+**Unclear:** which part a given CF75 has, except from its ID; why v22 changed the configuration register;
+and whether real CF75 parts power up with their DYBs set (the ordering option, nor-flash.md fact 32).
