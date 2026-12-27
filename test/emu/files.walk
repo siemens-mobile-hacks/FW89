@@ -420,7 +420,7 @@ key center
 # Several at once: Björk and Road trip.m3u to the phone, in one progress, held at 100000 bytes.
 key soft_right
 expect files/drives
-key down
+key up
 key center                      # Memory card
 key down
 key center                      # Music
