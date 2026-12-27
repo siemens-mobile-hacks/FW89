@@ -309,6 +309,20 @@ battery reading), as the stock's own timers would. In 30-minute runs (3825 pagin
 own paging block decoded on all three phones. With the sleep off the watchdog's toggles are
 0.58–2.18 s apart.
 
+The SGOLD phones, no cable, screen off. The stocks are camped on the emulator's cell, FW89 has no radio, so
+the shares don't compare the same work:
+
+| | S66 (order A) | S65 (B) | C75 (C) | C75, other RF strap (C2) |
+|---|---|---|---|---|
+| stock: asleep, median frames, over | 70.4 %, 50, 175 s | 83.5 %, 95, 314 s | 84.8 %, 95, 344 s | not traced |
+| FW89: asleep in the first minute | 75.5 % | 75.2 % | 87.3 % | 86.9 % |
+| FW89: asleep over about five minutes | 81.5 % | 81.5 % | 90.4 % | 89.7 % |
+| FW89: abandoned, late sleeps | 0, 0 | 0, 0 | 0, 0 | 0, 0 |
+| FW89: PMIC watchdog, longest gap | 1.03 s | 1.03 s | 1.02 s | 1.02 s |
+
+In the first minute the S66 and S65 still look for a card. After it powerd's and the UI's half-second loops
+end the sleeps, 104 frames at the longest.
+
 The emulator models neither current nor SDRAM self-refresh
 ([emu-gaps/2026-12-10-sdram-self-refresh.md](emu-gaps/2026-12-10-sdram-self-refresh.md)), and it runs
 the same number of instructions per second at every clock.
