@@ -28,6 +28,7 @@
 
 #include "core.h"
 #include "fakes.h"
+#include "light.h"
 #include "vibration.h"
 #include "io.h"
 #include "power_settings.h"
@@ -468,6 +469,8 @@ static void *monitor(void *arg) {
 				        sizeof(status.battery));
 				published = now;
 			}
+			if (ret == 0 && light_follows(status.battery.mv) && pol.screen != POWERD_SCREEN_OFF)
+				backlight(true, now);
 			apply(act, now);
 		}
 		apply(policy_tick(&pol, now), now);
@@ -563,9 +566,10 @@ static int start(bool setup) {
 	struct policy_cfg cfg;
 	read_cfg(&cfg);
 	policy_init(&pol, &cfg, now_ms());
-	if (battery)
+	if (battery) {
+		light_follows(status.battery.mv);
 		printf("powerd: S66 battery mv=%u percent=%u\n", status.battery.mv, status.battery.percent);
-	else
+	} else
 		printf("powerd: no battery reading on this board, screen policy only\n");
 	wdt = watchdog_register("powerd", WDT_TIMEOUT_MS);
 	int mode = setup ? POWERD_MODE_NORMAL : start_mode(status.start, offline);

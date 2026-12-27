@@ -51,6 +51,8 @@ bool hal_sgold_light(bool on);
 /* Both sinks at pwm, 1..HAL_SGOLD_LIGHT_PWM_MAX (the stocks' 100 %), 0: off. While lit, a new
  * level writes only the two sinks, as the stocks' fade does (doc/hw/backlight.md fact 10). */
 #define HAL_SGOLD_LIGHT_PWM_MAX 0x50u
+/* The display's and the keypad's light, off together. */
+bool hal_sgold_light_levels(unsigned display, unsigned keypad);
 bool hal_sgold_light_pwm(unsigned pwm);
 /* The keypad's sink off while follow is false, whatever the light's level; else at that level. */
 bool hal_sgold_light_keypad(bool follow);

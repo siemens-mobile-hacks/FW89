@@ -64,8 +64,9 @@ Started by its charger alone, a phone FW89 knows only charges
 | Deep sleep with the clocks stopped (`CPU_SCCU_SLEEP`) | release images | no | |
 | Panel in standby while the screen is off | yes | the light goes off, the panel stays on | the stock's commands for each panel |
 | Start by an alarm: only the alarm, the rest after a yes | yes | yes; emulator only | a phone |
-| Light dimmed at a low battery (`display_backlight_scale`) | the stock's percentages | no | |
-| Flashlight | EL71, S75 | none (`display_torch_available()`) | does a phone's stock light one |
+| Light that follows the battery's voltage (`display_backlight_scale`) | the stock's percentages | the stock's; emulator only | an M65: the keypad's light at a full battery |
+| The DSP's clock off while nothing uses it | 4 s after the last use | at once, as the stock ([hw/sgold-s66-dsp.md](hw/sgold-s66-dsp.md#the-dsps-clock)); emulator only | a phone: sound, a MIDI file and a recording after a pause; `dsp: clock off` in the log |
+| Flashlight | EL71, S75 | no phone has the LED ([hw/flashlight.md](hw/flashlight.md) fact 4) | nothing |
 
 **Bluetooth and storage**
 

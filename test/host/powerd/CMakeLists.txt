@@ -20,6 +20,7 @@ foreach(board el71 s75 s68)
 		"${FW89_ROOT}/services/powerd/src/display.c" "${FW89_ROOT}/services/powerd/src/amc.c"
 		"${FW89_ROOT}/services/powerd/src/charge.c" "${FW89_ROOT}/platform/power/charger_eval.c"
 		"${FW89_ROOT}/services/powerd/src/policy.c" "${FW89_ROOT}/platform/power/battery.c"
+		"${FW89_ROOT}/platform/power/light_battery.c"
 		"${gen}/board.c")
 	set_target_properties(${name} PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
 	target_include_directories(${name} PRIVATE "${gen}" "${FW89_ROOT}/platform/include"
@@ -49,6 +50,7 @@ execute_process(COMMAND "${FW89_PYTHON}" -c
 	"import boardgen, pathlib, sys; boardgen.r65_files(pathlib.Path(sys.argv[1]), shell=True, full=True)"
 	"${gen}" WORKING_DIRECTORY "${FW89_ROOT}/tools/boardgen" COMMAND_ERROR_IS_FATAL ANY)
 add_executable(test_powerd_s66 test_s66.c "${FW89_ROOT}/platform/power/sgold_battery.c"
+	"${FW89_ROOT}/platform/power/light_battery.c"
 	"${FW89_ROOT}/platform/power/temperature.c" "${FW89_ROOT}/platform/dsp/sha256.c")
 set_target_properties(test_powerd_s66 PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
 target_include_directories(test_powerd_s66 PRIVATE "${gen}" "${FW89_ROOT}/hal/include"
@@ -116,7 +118,8 @@ foreach(t test_powerd_off test_powerd_charge)
 		"${services}/powerd/src/policy.c" "${services}/powerd/src/cutoff.c" "${services}/powerd/src/charge.c"
 		"${services}/powerd/src/amc.c" "${services}/powerd/src/display.c" "${services}/powerd/src/off_limit.c"
 		"${services}/powerd/src/fakes.c"
-		"${FW89_ROOT}/platform/power/charger_eval.c" "${FW89_ROOT}/platform/power/battery.c" "${gen}/board.c")
+		"${FW89_ROOT}/platform/power/charger_eval.c" "${FW89_ROOT}/platform/power/battery.c"
+		"${FW89_ROOT}/platform/power/light_battery.c" "${gen}/board.c")
 	set_target_properties(${t} PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
 	target_compile_definitions(${t} PRIVATE _GNU_SOURCE FW89_TELEPHONY)
 	target_include_directories(${t} PRIVATE "${gen}" "${FW89_ROOT}/platform/include"

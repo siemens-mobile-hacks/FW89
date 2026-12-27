@@ -6,6 +6,7 @@
 #include <hal/os.h>
 #include <hal/stm.h>
 #include "backlight_pwm.h"
+#include "light_scale.h"
 #include "panel.h"
 #include "../power/eelite.h"
 #include <platform/display.h>
@@ -26,6 +27,7 @@ int panel_write_pixels(const uint16_t *px, size_t n, hal_dif_done_fn done, void 
 
 static bool initialized;
 static unsigned brightness;
+static struct light_scale scale;
 static uint32_t started, elapsed;
 static unsigned recoveries;
 
@@ -160,12 +162,21 @@ int display_adopt(int state) {
 }
 #endif
 
+static bool light(unsigned pwm) {
+	return hal_sgold_light_levels(
+	        light_scaled(pwm, scale.display_cut), light_scaled(pwm, scale.keypad_cut));
+}
+
+bool display_backlight_scale(unsigned display, unsigned keypad) {
+	return light_scale_set(&scale, display, keypad);
+}
+
 int display_backlight_set(unsigned level) {
 	if (level > DISPLAY_BACKLIGHT_LEVELS)
 		return -EINVAL;
 	/* The CX70 stock's 100 %: the dark theme needs it on its panel. */
 	bool full = level == DISPLAY_BACKLIGHT_LEVELS && fw89_board_is(FW89_PHONE_CX70);
-	if (!hal_sgold_light_pwm(full ? HAL_SGOLD_LIGHT_PWM_MAX : backlight_pwm[level]))
+	if (!light(full ? HAL_SGOLD_LIGHT_PWM_MAX : backlight_pwm[level]))
 		return -EIO;
 	brightness = level;
 	return 0;
@@ -174,7 +185,7 @@ int display_backlight_set(unsigned level) {
 int display_backlight_dim(unsigned pwm) {
 	if (!pwm || pwm > backlight_pwm[1])
 		return -EINVAL;
-	if (!hal_sgold_light_pwm(pwm))
+	if (!light(pwm))
 		return -EIO;
 	brightness = 1;
 	return 0;

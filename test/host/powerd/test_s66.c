@@ -47,6 +47,8 @@ uint32_t hal_stm_us(void) {
 static int log_lines, warnings;
 
 void hal_log(enum hal_log_level level, const char *fmt, ...) {
+	if (strstr(fmt, "light by battery voltage"))
+		return;
 	assert(strstr(fmt, "adc offset"));
 	log_lines++;
 	warnings += level == HAL_LOG_WARN;
@@ -80,7 +82,14 @@ void vibra_load(const uint8_t *region, uint32_t size) {
 }
 
 int eelite_find(const uint8_t *region, uint32_t size, uint32_t id, struct eelite_block *out) {
-	assert((uintptr_t)region == 0xa0fe0000 && size == 0x20000 && id == 67);
+	/* The clean M65v58 dump's shape: only the keypad and the third light follow the battery. */
+	static const uint8_t light[20] = {100, 100, 100, 100, 100, 100, 60, 44, 33, 26, 100, 60, 44, 33, 26,
+	        100, 100, 100, 100, 100};
+	assert((uintptr_t)region == 0xa0fe0000 && size == 0x20000 && (id == 67 || id == 0x8D));
+	if (id == 0x8D) {
+		*out = (struct eelite_block){.data = light, .size = sizeof(light)};
+		return 0;
+	}
 	*out = (struct eelite_block){.data = block, .size = sizeof(block)};
 	return failure;
 }
@@ -163,6 +172,10 @@ int main(void) {
 	put(12, 1000); /* the board temperature's gain and offset */
 	put(14, 0);
 	assert(power_init() == 0);
+	const struct power_light_scale *s = power_light_scale();
+	assert(power_light_percent(s->display, 3700) == 100);
+	assert(power_light_percent(s->keypad, 3500) == 100 && power_light_percent(s->keypad, 3700) == 80);
+	assert(power_light_percent(s->keypad, 3900) == 60 && power_light_percent(s->keypad, 5200) == 26);
 	/* Simulate a busy bank on subsequent powerd startup and samples. */
 	put(4, 0);
 	failure = -EIO;

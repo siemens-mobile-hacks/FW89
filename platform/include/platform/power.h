@@ -58,7 +58,7 @@ struct power_battery_cutoffs power_battery_stock_cutoffs(void);
 
 /*
  * The backlight's share of its level by battery voltage, from EELITE block 0x8D (doc/hw/backlight.md
- * fact 13): percent at 3500, 3900, 4300, 4700 and 5100 mV for the display and the keypad.
+ * fact 14): percent at 3500, 3900, 4300, 4700 and 5100 mV for the display and the keypad.
  */
 #define POWER_LIGHT_STEPS 5u
 struct power_light_scale {
