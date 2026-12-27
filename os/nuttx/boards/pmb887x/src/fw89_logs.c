@@ -514,7 +514,10 @@ static int crash_open(char *path, size_t path_size) {
 	return fd;
 }
 
+/* In flash when this returns: the caller then marks the crash in EXIT as copied. */
 static int crash_close(int fd, const char *path) {
+	if (fsync(fd) < 0 && !g_put_err)
+		g_put_err = -errno;
 	if (close(fd) < 0 && !g_put_err)
 		g_put_err = -errno;
 	if (g_put_err) {
