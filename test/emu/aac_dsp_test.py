@@ -14,6 +14,10 @@ runs may leave frames to Helix's ARM path (refused jobs, or the whole stream whe
 busy at open; the PCM differs from the DSP's) and must still give every frame. Decodes outside
 it must match the model exactly, and the DSP must take jobs again after it. A play through
 audiod across a packet channel must end normally.
+
+--handover: a tone plays from the start of the phone through its first packet channels, with the
+DSP's PCM read back (audio.dsp_decoders = 3): the synthesis moves between the DSP and the ARM and
+the level must not move.
 """
 import argparse
 import hashlib
@@ -25,6 +29,8 @@ import sys
 import time
 from pathlib import Path
 
+import numpy as np
+
 from flac_dsp_test import EMU, ROOT, Phone, audio, emu, packet_channel_during, run, sine_purity
 from mp3_dsp_test import MODEL, counters, prepare, status, tones
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'tools/emu'))
@@ -34,6 +40,9 @@ FW = [sys.executable, ROOT / 'tools/fw89.py']
 INFO = re.compile(r'dsp-info: aac frames=(\d+) fallback=(\d+) errors=(\d+) slices=(\d+)')
 AAC = re.compile(r'dsp-info: aac .*readback=(\d+) direct=(\d+)')
 TONE_HZ = 997
+HANDOVER_S = 30
+FADE_IN_S = 3  # the S75's loudspeaker (doc/hw/dsp-audio-s75.md fact 14)
+LEVEL_DB = 1
 
 
 def ffmpeg(*args):
@@ -226,13 +235,54 @@ def check_gprs(ph, streams):
     return None
 
 
+def check_handover(ph):
+    """Plays the tone while layer 1 takes the DSP and gives it back."""
+    if ph.cmd('fw89 audio play /data/play.m4a', r'audio: play -?\d+') != 'audio: play 0':
+        return 'play play.m4a'
+    deadline = PhoneDeadline(ph.name, HANDOVER_S + 20)
+    while ph.state() != 'stopped':
+        if deadline.expired():
+            return 'play.m4a did not end'
+        time.sleep(0.5)
+    info = aac_info(ph)
+    frames = HANDOVER_S * 44100 // 1024
+    print(f'aac handover: {info}, {frames} frames', flush=True)
+    if not info or not info[0]:
+        return 'no frame on the DSP'
+    if info[0] >= frames - 16:
+        return 'no packet channel during the play (SKIP)'
+    return None
+
+
+def check_level(wav, seconds):
+    """The tone's amplitude in every 4 ms, against its median."""
+    rate, x = audio.read_wav(wav)
+    spans = tones(x, rate, TONE_HZ, seconds - FADE_IN_S - 0.5)
+    if len(spans) != 1:
+        return f'missing the {seconds} s tone'
+    end = spans[0][1] - rate // 10
+    x = audio.mono(x)[end - int((seconds - FADE_IN_S - 0.5) * rate):end]
+    n = rate // 250
+    x = x[:len(x) // n * n].reshape(-1, n)
+    t = 2 * np.pi * TONE_HZ * np.arange(n) / rate
+    basis = np.column_stack((np.cos(t), np.sin(t)))
+    level = np.hypot(*np.linalg.lstsq(basis, x.T, rcond=None)[0])
+    db = 20 * np.log10(np.maximum(level, 1e-9) / np.median(level))
+    bad = np.count_nonzero(np.abs(db) > LEVEL_DB)
+    print(f'aac handover level {db.min():+.2f} to {db.max():+.2f} dB, {bad * 4} ms outside '
+          f'{LEVEL_DB} dB')
+    return 'the level moved where the synthesis changed hands' if bad else None
+
+
 def check(a, base):
-    work = ROOT / 'build' / (a.board + '-debug') / ('aac-dsp-gprs' if a.gprs else 'aac-dsp-test')
+    folder = 'aac-dsp-gprs' if a.gprs else 'aac-dsp-handover' if a.handover else 'aac-dsp-test'
+    work = ROOT / 'build' / (a.board + '-debug') / folder
     data = work / 'data'
     (data / 'fw89var').mkdir(parents=True, exist_ok=True)
     # The DSP decodes and plays directly on the phone's own outputs only when told to.
-    (data / 'fw89var/fw89-test.cfg').write_text('audio.dsp_decoders = 2\n')
-    seconds = 20 if a.gprs or a.eq else 3
+    (data / 'fw89var/fw89-test.cfg').write_text(
+        f'audio.dsp_decoders = {3 if a.handover else 2}\n')
+    seconds = HANDOVER_S if a.handover else 20 if a.gprs or a.eq else 3
     streams = fixtures(data, seconds)
     flash = work / 'test.bin'
     run(FW + ['flash', '--board', a.board, '--debug', '--base', Path(base).resolve(),
@@ -240,28 +290,34 @@ def check(a, base):
     ph = Phone(a.name)
     try:
         run(EMU + ['start', a.name, '--device', 'siemens-' + a.board, '--flash', flash,
-                   '--serial', '--wav', *([] if a.gprs else ['--gsm', 'off'])])
+                   '--serial', '--wav', *([] if a.gprs or a.handover else ['--gsm', 'off'])])
         if not emu('wait', a.name, '--serial', r'fw89_main: ui -?\d+', '--timeout', 180):
             return 'boot'
         if a.eq:
             return check_eq(ph)
-        if a.gprs:
+        if a.handover:
+            error = check_handover(ph)
+            if error:
+                return error
+        elif a.gprs:
             if not emu('wait', a.name, '--serial', r'gprs pdch tn', '--timeout', 600):
                 return 'no packet channel (SKIP)'
             return check_gprs(ph, streams)
-        for step in (lambda: check_automatic(ph), lambda: check_decodes(ph, streams),
-                     lambda: check_switches(ph, a.board, streams), lambda: check_play(ph)):
-            error = step()
-            if error:
-                return error
-        for backend in ('pvaac', 'helix-aac', 'aac-dsp'):
-            _, result = decode(ph, streams[0][0], backend, timing=True)
-            print(f'aac time {result}', flush=True)
-            if not isinstance(result, dict) or result['backend'] != backend:
-                return f'timing {backend}'
+        else:
+            for step in (lambda: check_automatic(ph), lambda: check_decodes(ph, streams),
+                         lambda: check_switches(ph, a.board, streams), lambda: check_play(ph)):
+                error = step()
+                if error:
+                    return error
+            for backend in ('pvaac', 'helix-aac', 'aac-dsp'):
+                _, result = decode(ph, streams[0][0], backend, timing=True)
+                print(f'aac time {result}', flush=True)
+                if not isinstance(result, dict) or result['backend'] != backend:
+                    return f'timing {backend}'
     finally:
         emu('stop', a.name)
-    return check_tone(ROOT / 'build/run' / a.name / 'audio.wav', seconds)
+    wav = ROOT / 'build/run' / a.name / 'audio.wav'
+    return check_level(wav, seconds) if a.handover else check_tone(wav, seconds)
 
 
 def main():
@@ -271,6 +327,7 @@ def main():
     parser.add_argument('--base')
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument('--gprs', action='store_true')
+    mode.add_argument('--handover', action='store_true')
     mode.add_argument('--eq', action='store_true', help='exercise live EQ changes during direct AAC')
     parser.add_argument('--no-build', action='store_true')
     a = parser.parse_args()
@@ -285,7 +342,7 @@ def main():
         print(f'SKIP {a.board} {failure}')
         return 77
     print(f'FAIL {a.board} {failure}' if failure else
-          f'PASS {a.board} aac-dsp{" gprs" if a.gprs else ""}')
+          f'PASS {a.board} aac-dsp{" gprs" if a.gprs else " handover" if a.handover else ""}')
     return int(bool(failure))
 
 

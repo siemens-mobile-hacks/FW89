@@ -85,10 +85,15 @@ accumulators and its memory leave no room for wider ones.
 As for MP3 ([mp3-dsp.md](mp3-dsp.md) "Fallback and ownership"):
 - The DSP keeps each channel's 1024-sample overlap between jobs. A cookie ties it to one stream.
 - A job that can't run (a traffic channel or the packet channel holds the DSP's words, a timeout,
-  an error) is synthesized by `aac_synth_run()` on the ARM from a fresh overlap.
+  an error) is synthesized by `aac_synth_run()` on the ARM.
 - A frame whose readiness probe fails, the 16 frames after it, and the 16 after a refused job go
-  through Helix's own synthesis (`AACSetDsp()` without operations, Helix's overlap cleared).
-- Each switch restarts the overlap: a transient of about one frame.
+  through Helix's own synthesis (`AACSetDsp()` without operations).
+- Each switch hands the overlap over; without it half a frame is nearly silent (32 ms at 16 kHz).
+  Helix's overlap and the model's differ only in scale. The DSP's isn't read back: a frame's overlap
+  depends on that frame alone, so the ARM keeps the last job and runs it again. A job the DSP ran
+  from a fresh overlap (after a switch, or because another stream used the DSP) gets the missing one
+  added to its PCM on the ARM: the overlap enters the DSP's output shift as a whole number of PCM
+  steps, so the result is the DSP's own unless it clips.
 - A command refused with its ID still in word 0 waits for the real reply and is sent again, as
   in mp3-dsp.md "Rejected commands".
 
@@ -145,13 +150,15 @@ The ranges are in [dsp-memory-map.md](hw/dsp-memory-map.md) fact 39.
   stereo, and mono. The worker's append and APPEND modes are checked too.
 - [Host decoder tests](../test/host/audio/test_decoders.py):
   - `AacDspAccuracy` holds aac-dsp to every decoder's checks against FFmpeg (75 dB).
-  - `AacDsp` checks the bounded error against Helix, refusals and seeks, direct output (`pcmdec
+  - `AacDsp` checks the bounded error against Helix, also across refused jobs (the hand-overs),
+    seeks, direct output (`pcmdec
     -A 0 -X`: the halves play exactly the PCM the decoder gives otherwise), and a feed.
   - `pcmdec -A N -J FILE` writes the jobs for the Teakra test.
 - [The emulator test](../test/emu/aac_dsp_test.py) decodes AAC-LC files on the phone and requires
   the PCM of the same Helix build and model under qemu-arm. It also checks the automatic choices,
   a played tone through direct output, the overlay switches between FLAC, MP3 and AAC, and
-  decoding while the built-in cell's packet channel runs.
+  decoding while the built-in cell's packet channel runs. With `--handover` a tone plays while the
+  first packet channels take the DSP and give it back: no 4 ms may leave the tone's level by 1 dB.
 
 ## Measurements
 
