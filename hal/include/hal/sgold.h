@@ -145,6 +145,20 @@ bool hal_s66_speaker_rate(bool on, bool khz32);
  * switches it (doc/hw/sgold-board-facts.md fact 38). wide: the converter at 16 kHz, where every stock has
  * it at 8. Nothing may play meanwhile. */
 bool hal_sgold_microphone(bool on, bool wide);
+/*
+ * A request of the stock's routing script (platform/dsp/sgold_call.c), which nothing else that
+ * plays or records may overlap. begin reads the PMIC's type, switches the codec's pins on and gives
+ * the registers from 40 as last written; write takes one of those registers, which the PMIC keeps
+ * after three tries or not at all; supply is the microphone's (fact 38); end parks the pins. False
+ * on a bus error.
+ */
+#define HAL_SGOLD_AUDIO_REGS 0x1D
+bool hal_sgold_route_begin(uint8_t shadow[HAL_SGOLD_AUDIO_REGS]);
+bool hal_sgold_route_write(uint8_t reg, uint8_t value);
+bool hal_sgold_route_supply(bool on);
+void hal_sgold_route_end(void);
+/* Logs a request's result with the registers read back. */
+void hal_sgold_route_log(const char *what, int ret);
 /* The stock's key click on the PMIC's click generator; false without a known speaker or on a bus
  * error. */
 bool hal_sgold_key_click(void);

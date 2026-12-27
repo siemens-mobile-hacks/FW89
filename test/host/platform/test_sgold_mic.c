@@ -87,6 +87,12 @@ int dsp_power_hold(void) {
 	return dsp_state;
 }
 void dsp_power_release(void) { assert(--dsp_holds >= 0); }
+static bool headset_on, headset_wide;
+int sgold_headset_record(bool on, bool wide) {
+	headset_on = on;
+	headset_wide = wide;
+	return 0;
+}
 bool hal_sgold_microphone(bool on, bool wide) {
 	mic_on = on && pmic_ok;
 	mic_wide = wide;
@@ -307,6 +313,17 @@ static void test_pcm_start(void) {
 	assert(command(0x25, 0)[5] == 0);
 	dsp_mic_stop();
 	assert(hook == STOCK_HOOK && sent[commands - 2][0] == 0x19 && sent[commands - 2][1] == 0 && !mic_on);
+
+	/* The headset's microphone comes by its own route, the recorder is the same. */
+	setup();
+	assert(dsp_mic_start(DSP_MIC_WIDE, AUDIO_HEADSET) == 0 && headset_on && headset_wide && !mic_on);
+	assert(hook == FW89_DSP_RECORDER_CODE && sent[commands - 1][0] == 0x19);
+	dsp_mic_stop();
+	assert(hook == STOCK_HOOK && !headset_on && !mic_on);
+	uint16_t clock[12] = {0x25, 0x0c, 1, 0, 0x47, 0x1010, 0x659, 0x1010, 0x659}, level[3] = {0x2b, 2, 0x0015};
+	sgold_mic_widen(clock);
+	sgold_mic_widen(level);
+	assert(clock[5] == 0x1020 && clock[7] == 0x1020 && clock[6] == 0x659 && level[2] == 0x0015);
 
 	setup();
 	assert(dsp_mic_start(DSP_MIC_WIDE, AUDIO_SPEAKER) == 0 && mic_wide);

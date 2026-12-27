@@ -85,13 +85,14 @@ struct player_out_ops {
 	int (*midi_start)(void *ctx, unsigned int output, unsigned int step, const uint16_t *frame);
 	int (*midi_write)(void *ctx, const uint16_t *frame);
 	int (*midi_stop)(void *ctx);
-	/* Optional: the synth's level for an output without volume steps (the S66 speaker), the
+	/* Optional: the synth's level for outputs with few volume steps (SGOLD's), the
 	 * step and the Q15 gain audiod would apply to PCM. Called before midi_start and with each
 	 * volume change, without the lock. */
-	int (*midi_gain)(void *ctx, unsigned int step, uint16_t gain_q15);
+	int (*midi_gain)(void *ctx, unsigned int output, unsigned int step, uint16_t gain_q15);
 	/* An exclusive, connected call, or what changed about it; level 0 ends it. A route that fails
 	 * to open (-errno) is tried once more. */
 	int (*voice)(void *ctx, const struct player_voice *v);
+	unsigned int call_levels; /* how many a call's volume has; 0: AUDIOD_CALL_VOLUME_MAX */
 	/* The phone's own key click (the stock's PMIC key-click generator); NULL: the software beep.
 	 * Called from the output thread, without the lock. */
 	int (*key_click)(void *ctx);
@@ -139,6 +140,9 @@ struct player_out_ops {
 	/* With on, the output is the phone's own although a wireless sink is connected. Called while
 	 * nothing plays. */
 	void (*local)(void *ctx, bool on);
+	/* Optional: what starts from now on rings, a ringtone or an alarm, or no longer does. Called while
+	 * nothing plays. */
+	void (*ringing)(void *ctx, bool on);
 	unsigned int fixed_rate; /* 0 selects the closest supported output rate. */
 	bool mono; /* Mix before resampling when the output cannot use stereo. */
 };
@@ -196,7 +200,7 @@ int player_stop(struct player *p);
 void player_capture_off(struct player *p);
 /* A connected call has the audio path, on this output; its level is player_set_call_volume()'s. */
 void player_voice(struct player *p, bool active, unsigned int output, bool muted);
-/* The calls' own level, 1 to AUDIOD_CALL_VOLUME_MAX. */
+/* The calls' own level, 1 to the output's call_levels. */
 int player_set_call_volume(struct player *p, unsigned int level);
 /* Captures the microphone into c (audiod/capture.h; the player holds a reference) while
  * nothing plays: -EBUSY while a capture runs, -ENOTSUP without a microphone. NULL stops it and

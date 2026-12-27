@@ -140,6 +140,16 @@ target_link_options(test_out_sgold PRIVATE ${FW89_SANITIZE})
 target_link_libraries(test_out_sgold PRIVATE fw89_audiod fw89_codec_amrnb m)
 set_target_properties(test_out_sgold PROPERTIES LINKER_LANGUAGE CXX)
 add_test(NAME audiod.out_sgold COMMAND test_out_sgold)
+
+# The tone player of both families' outputs, on a fake route.
+add_executable(test_tones test_tones.c "${FW89_ROOT}/services/audiod/src/tones.c")
+target_include_directories(test_tones PRIVATE "${FW89_ROOT}/services/audiod/src"
+	"${FW89_ROOT}/platform/include" "${FW89_ROOT}/hal/include")
+target_compile_options(test_tones PRIVATE -UNDEBUG -g -O1 ${FW89_AUDIO_WARNINGS} ${FW89_SANITIZE})
+target_link_options(test_tones PRIVATE ${FW89_SANITIZE})
+target_link_libraries(test_tones PRIVATE fw89_audiod m)
+set_target_properties(test_tones PROPERTIES LINKER_LANGUAGE CXX)
+add_test(NAME audiod.tones COMMAND test_tones)
 add_executable(test_headset test_headset.c "${FW89_ROOT}/services/audiod/src/headset.c")
 target_include_directories(test_headset PRIVATE "${FW89_ROOT}/services/audiod/include"
 	"${FW89_ROOT}/services/bluetooth/include")

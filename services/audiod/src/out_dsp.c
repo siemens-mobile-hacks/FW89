@@ -22,7 +22,6 @@
 #include <platform/cpu.h>
 #include <platform/dsp.h>
 #include <platform/paths.h>
-#include <srt/srt.h>
 
 #include "audiod/aac_dsp.h"
 #include "audiod/decoder.h"
@@ -32,6 +31,7 @@
 #include "lead.h"
 #include "player.h"
 #include "report.h"
+#include "tones.h"
 
 static enum audio_output route(unsigned int output) {
 	return output == AUDIOD_OUT_HEADSET ? AUDIO_HEADSET : AUDIO_SPEAKER;
@@ -543,260 +543,6 @@ static int o_voice(void *ctx, const struct player_voice *v) {
 	return err;
 }
 
-/* --- Tones (doc/hw/srt.md) -------------------------------------------------------------------- */
-
-/* The player runs in a thread of its own, its clock driven to the next deadline. The output thread
- * opens and closes the DSP's route; a request that comes while a tone plays ends that one. */
-static struct {
-	pthread_mutex_t mu;
-	pthread_cond_t cv;
-	bool pending; /* a tone waits for the thread */
-	bool stop;    /* the one that plays is to end */
-	bool active;  /* one waits or plays */
-	const uint8_t *words;
-	size_t n;
-	struct srt_route route;
-	struct srt_player player;
-} srt;
-
-static uint32_t now_ms(void) {
-	struct timespec ts;
-
-	clock_gettime(CLOCK_MONOTONIC, &ts);
-	return (uint32_t)(ts.tv_sec * 1000u + ts.tv_nsec / 1000000u);
-}
-
-static void srt_ended(void *ctx, enum srt_end end, uint32_t elapsed) {
-	(void)ctx;
-	if (end != SRT_END_STOPPED)
-		printf("audiod: srt tone %s after %lu ms\n",
-		       end == SRT_END_DONE ? "ended" : "failed", (unsigned long)elapsed);
-}
-
-static int o_gain_get(void *ctx, uint8_t *v) {
-	(void)ctx;
-	return audio_route_srt_gain_get(v);
-}
-
-static int o_mono_get(void *ctx, uint8_t *v) {
-	(void)ctx;
-	return audio_route_srt_mono_get(v);
-}
-
-static int o_gain_set(void *ctx, uint8_t v) {
-	(void)ctx;
-	return audio_route_srt_gain_set(v);
-}
-
-static int o_mono_set(void *ctx, uint8_t v) {
-	(void)ctx;
-	return audio_route_srt_mono_set(v);
-}
-
-static int o_ringer(void *ctx, unsigned int note) {
-	(void)ctx;
-	return audio_route_srt_ringer(note);
-}
-
-static int o_vibra(void *ctx, uint32_t ms) {
-	(void)ctx;
-	return audiod_vibrate(ms);
-}
-
-static int o_dsp_block(void *ctx, const int16_t block[9]) {
-	(void)ctx;
-	return audio_route_tone(block);
-}
-
-static const struct srt_out srt_out = {
-        .gain_get = o_gain_get,
-        .mono_get = o_mono_get,
-        .gain_set = o_gain_set,
-        .mono_set = o_mono_set,
-        .ringer = o_ringer,
-        .vibra = o_vibra,
-        .dsp = o_dsp_block,
-        .ended = srt_ended,
-};
-
-/* The nth record of the stock's table. */
-static int tone_at(const uint8_t *table, size_t size, unsigned int index, const uint8_t **words,
-        size_t *n) {
-	for (size_t at = 0; at < size; index--) {
-		int err = srt_record_at(table, size, at, words, n);
-
-		if (err)
-			return err;
-		if (!index)
-			return 0;
-		at += 8 + *n * 2;
-	}
-	return -ENOENT;
-}
-
-static bool sounds(const uint8_t *words, size_t n) {
-	struct srt_reader r;
-	struct srt_event ev;
-
-	srt_reader_init(&r, words, n);
-	for (size_t i = 0; i < n && srt_next(&r, &ev) == 1; i++)
-		if (ev.type == SRT_EV_NOTE && ev.kind == SRT_NOTE_TONE && ev.freq[0] < SRT_FREQ_LIMIT)
-			return true;
-	return false;
-}
-
-static int o_stock_tone(unsigned int number, const uint8_t **data, size_t *size) {
-	const uint8_t *table, *words;
-	size_t len, n;
-	int err = audio_route_srt_table(&table, &len);
-
-	for (unsigned int i = 0; !err; i++) {
-		err = tone_at(table, len, i, &words, &n);
-		if (!err && sounds(words, n) && --number == 0) {
-			*data = words - 8; /* the record's head */
-			*size = 8 + n * 2;
-			return 0;
-		}
-	}
-	return -ENOENT;
-}
-
-static void play(void) {
-	if (srt_player_start(&srt.player, srt.words, srt.n, &srt.route, &srt_out, NULL))
-		return;
-	uint32_t base = now_ms();
-
-	while (srt.player.active) {
-		pthread_mutex_lock(&srt.mu);
-		bool interrupted = srt.stop;
-		pthread_mutex_unlock(&srt.mu);
-		if (interrupted)
-			break;
-		uint32_t now = now_ms() - base, next = srt_player_next_deadline(&srt.player);
-
-		if (!next || now >= next) {
-			srt_player_clock(&srt.player, now, 64);
-			continue;
-		}
-		struct timespec until;
-
-		clock_gettime(CLOCK_MONOTONIC, &until);
-		until.tv_sec += (next - now) / 1000;
-		until.tv_nsec += (long)((next - now) % 1000) * 1000000L;
-		if (until.tv_nsec >= 1000000000L) {
-			until.tv_sec++;
-			until.tv_nsec -= 1000000000L;
-		}
-		pthread_mutex_lock(&srt.mu);
-		if (!srt.stop)
-			pthread_cond_timedwait(&srt.cv, &srt.mu, &until);
-		pthread_mutex_unlock(&srt.mu);
-	}
-	srt_player_stop(&srt.player);
-}
-
-static void *srt_thread(void *arg) {
-	(void)arg;
-	pthread_mutex_lock(&srt.mu);
-	for (;;) {
-		while (!srt.pending)
-			pthread_cond_wait(&srt.cv, &srt.mu);
-		srt.pending = false;
-		pthread_mutex_unlock(&srt.mu);
-		play();
-		pthread_mutex_lock(&srt.mu);
-		srt.active = false;
-		pthread_cond_broadcast(&srt.cv);
-	}
-	return NULL;
-}
-
-static void srt_start(void) {
-	static bool started;
-
-	if (started)
-		return;
-	started = true;
-	pthread_mutex_init(&srt.mu, NULL);
-	pthread_condattr_t attr;
-	pthread_condattr_init(&attr);
-	pthread_condattr_setclock(&attr, CLOCK_MONOTONIC); /* play()'s deadlines */
-	pthread_cond_init(&srt.cv, &attr);
-	pthread_condattr_destroy(&attr);
-	if (pthread_create(NULL, NULL, srt_thread, NULL))
-		abort();
-}
-
-static int tone_stop(void) {
-	pthread_mutex_lock(&srt.mu);
-	srt.stop = true;
-	pthread_cond_broadcast(&srt.cv);
-	while (srt.active)
-		pthread_cond_wait(&srt.cv, &srt.mu);
-	srt.stop = false;
-	pthread_mutex_unlock(&srt.mu);
-	return audio_route_tone_close();
-}
-
-/* The generator's volume in percent (srt.md fact 26). The stock plays a tone in a call at 10; the
- * tone's own route halves it, so 20 is the same there, for the ear. */
-static uint8_t tone_volume(const struct player_tone *t, bool in_call) {
-	return in_call ? 10 : t->output == AUDIOD_OUT_SPEAKER ? 100 : 20;
-}
-
-static int o_tone(void *ctx, const struct player_tone *t) {
-	(void)ctx;
-	srt_start();
-	int err = tone_stop();
-
-	if (!t)
-		return err;
-	srt.route = (struct srt_route){.target = (enum srt_target)t->target, .rise = true};
-	srt.words = (const uint8_t *)t->words;
-	srt.n = t->n;
-	if (!t->words) {
-		const uint8_t *table;
-		size_t size;
-
-		if (audio_route_srt_table(&table, &size)) {
-			printf("audiod: srt: the image carries no stock tones\n");
-			return -ENOENT;
-		}
-		if (!t->number || tone_at(table, size, t->number - 1u, &srt.words, &srt.n)) {
-			printf("audiod: srt: no tone %u\n", t->number);
-			return -ENOENT;
-		}
-	}
-	const unsigned int step = t->call ? audio_call_step(t->step) : t->step;
-
-	srt.route.gain = audio_route_gain(AUDIO_SPEAKER, step); /* mute for a step out of range */
-	if (t->target != SRT_TARGET_RINGER) {
-		struct audio_tone gen;
-
-		err = audio_route_tone_open(
-		        t->output == AUDIOD_OUT_EARPIECE ? AUDIO_EARPIECE : route(t->output), step, &gen);
-		if (err)
-			return err;
-		srt.route.dsp_param[0] = gen.param[0];
-		srt.route.dsp_param[1] = gen.param[1];
-		srt.route.dsp_rate = gen.rate;
-		srt.route.dsp_volume = tone_volume(t, gen.in_call);
-	}
-	pthread_mutex_lock(&srt.mu);
-	srt.pending = srt.active = true;
-	pthread_cond_broadcast(&srt.cv);
-	pthread_mutex_unlock(&srt.mu);
-	return 0;
-}
-
-static bool o_tone_active(void *ctx) {
-	(void)ctx;
-	pthread_mutex_lock(&srt.mu);
-	bool active = srt.active;
-	pthread_mutex_unlock(&srt.mu);
-	return active;
-}
-
 static int o_key_click(void *ctx) {
 	(void)ctx;
 	return audio_route_key_click();
@@ -859,9 +605,9 @@ static struct player_out_ops dsp_ops = {
         .midi_write = o_midi_write,
         .midi_stop = o_midi_stop,
         .key_click = o_key_click,
-        .tone = o_tone,
-        .tone_active = o_tone_active,
-        .stock_tone = o_stock_tone,
+        .tone = tones_play,
+        .tone_active = tones_active,
+        .stock_tone = tones_stock,
         .capture_start = o_capture_start,
         .capture_read = o_capture_read,
         .capture_stop = o_capture_stop,
