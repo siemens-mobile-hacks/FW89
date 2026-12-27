@@ -352,7 +352,9 @@ def board_h(image, root, *, diagnostic=False):
            '\t * FW89\'s filter for this phone (NULL: the S66\'s) */',
            '\tuint8_t mic_gain;',
            '\tuint16_t mic_front[2], mic_clock, mic_levels[3], mic_gate[3];',
-           '\tconst uint16_t *mic_filter;'] if diagnostic else []),
+           '\tconst uint16_t *mic_filter;',
+           '\t/* What the stock takes of EELITE block 0x42 for command 29: each word\'s minimum and maximum */',
+           '\tuint16_t audio_scale[4];'] if diagnostic else []),
         '',
         '\t/* SGOLD, whose boards have no regions: the stock\'s EEPROM partitions, read only, 0x20000 and',
         '\t * 0x40000 bytes; 0: not known */',
@@ -487,6 +489,7 @@ def r65_descriptor(board, card=False):
         f'.mic_clock = {board.mic["clock"]:#06x},',
         f'     .mic_levels = {_words(board.mic["levels"])}, .mic_gate = {_words(board.mic["gate"])},',
         *([f'     .mic_filter = {n}_mic_filter,'] if board.mic_filter else []),
+        f'     .audio_scale = {_words(board.audio_scale)},',
         f'     .eelite = {board.eelite:#010x}u, .eefull = {board.eefull:#010x}u,',
         f'     .light_boost = FW89_LIGHT_BOOST_{board.light_boost.upper()}, '
         f'.light_level = {board.light_level:#04x}, .power_off = {str(board.power_off).lower()},',

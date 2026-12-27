@@ -10,6 +10,7 @@
 
 #include <fcntl.h>
 #include <pthread.h>
+#include <stdatomic.h>
 #include <sys/stat.h>
 #include <unistd.h>
 
@@ -154,6 +155,7 @@ int fw89_settings_set_int(fw89_settings *st, uint16_t id, int32_t value) {
 /* The microphone: silence, 20 ms at each read. */
 static uint64_t mic_us;
 static bool amr_phone;
+static atomic_int mic_error; /* 1: silent */
 int fw89_audio_capture_start(unsigned rate, unsigned buffer_ms, fw89_capture **out) {
 	(void)buffer_ms;
 	if (rate == FW89_CAPTURE_AMR && !amr_phone)
@@ -167,9 +169,10 @@ int fw89_audio_capture_start(unsigned rate, unsigned buffer_ms, fw89_capture **o
 long fw89_audio_capture_read(
         fw89_capture *c, int16_t *pcm, size_t cap, uint64_t *t_us, int timeout_ms) {
 	(void)c;
-	if (!timeout_ms)
-		return 0;
 	usleep(1000);
+	int err = atomic_load(&mic_error);
+	if (!timeout_ms || err)
+		return err < 0 ? err : 0;
 	memset(pcm, 0, cap * sizeof(*pcm));
 	*t_us = mic_us += 20000;
 	if (amr_phone) {
@@ -408,6 +411,37 @@ static void test_amr(void) {
 	CHECK(sheet_items == 1);
 }
 
+static void ended(int err, bool recorded, const char *says) {
+	struct stat st;
+	last_error[0] = 0;
+	atomic_store(&mic_error, recorded ? 0 : err);
+	the_app.top->def->activate(the_app.top, 0);
+	CHECK(g.state == RECORDING);
+	for (int i = 0; i < 1000 && recorded && atomic_load(&g.ms) < 200; i++)
+		usleep(1000);
+	atomic_store(&mic_error, err);
+	for (int i = 0; err != 1 && i < 1000 && !atomic_load(&g.done); i++)
+		usleep(1000);
+	/* The switch-off waits for the thread, not for the screen. */
+	if (err == -ESHUTDOWN)
+		CHECK(g.wav.synced && g.wav.synced == g.wav.bytes);
+	if (err == 1)
+		key(FW89_ROLE_SOFT_LEFT);
+	else
+		on_tick(NULL);
+	atomic_store(&mic_error, 0);
+	CHECK(g.state == IDLE && the_app.top == g.list && !strcmp(last_error, says));
+	CHECK((stat(g.path, &st) == 0) == recorded);
+}
+
+/* A DSP that stops giving frames, a switch-off, and nothing recorded at all. */
+static void test_errors(void) {
+	ended(-EIO, true, "recorder.failed");
+	ended(-EIO, false, "recorder.failed_none");
+	ended(-ESHUTDOWN, true, "");
+	ended(1, false, "recorder.failed_none");
+}
+
 int main(int argc, char **argv) {
 	if (argc != 2)
 		return 2;
@@ -422,7 +456,9 @@ int main(int argc, char **argv) {
 	test_card();
 	test_delete();
 	test_quality();
+	test_errors();
 	test_amr();
+	test_errors();
 	while (the_app.top)
 		fw89_screen_pop(the_app.top);
 	fw89_app_recorder.destroy(&the_app);

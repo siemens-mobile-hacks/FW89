@@ -290,7 +290,9 @@ uint32_t fw89_audio_capture_dropped(fw89_capture *c) {
 int fw89_audio_capture_stop(fw89_capture *c) {
 	if (!c)
 		return -EINVAL;
-	int err = sdk_audio_call(AUDIOD_REQ_CAPTURE_STOP, NULL, 0, NULL);
+	int err = audiod_capture_shutdown((struct audiod_capture *)c)
+	                  ? 0
+	                  : sdk_audio_call(AUDIOD_REQ_CAPTURE_STOP, NULL, 0, NULL);
 	audiod_capture_end((struct audiod_capture *)c, 0);
 	audiod_capture_unref((struct audiod_capture *)c);
 	return err;

@@ -115,8 +115,9 @@ def spectrum(wav):
 
 
 def amplifier(trace):
-    return re.findall(r'\[\s*([0-9.]+)\] \[PMIC\] WRITE\[1\] 50: ([0-9A-F]{2})',
+    changes = re.findall(r'\[\s*([0-9.]+)\] \[PMIC\] WRITE\[1\] 50: ([0-9A-F]{2})',
                          trace.read_text(errors='replace'))
+    return changes[1:] if changes[:1] and changes[0][1] == '39' else changes  # the PMIC's start image
 
 
 def intervals(changes):

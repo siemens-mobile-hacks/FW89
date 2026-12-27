@@ -18,6 +18,8 @@ int sgold_route_table(uint16_t cmd, uint16_t selector, unsigned int offset, unsi
 const uint8_t *sgold_route_words(unsigned int offset, unsigned int length);
 /* What the script sends first at every "on" and at "off": everything stopped, the default clocks. */
 int sgold_audio_reset(void);
+/* Command 29 with the phone's own calibration. */
+int sgold_audio_scale(void);
 /* The stock's output set-up up to the start, for 16 kHz PCM or the 32 kHz synth. */
 int sgold_audio_setup(bool midi);
 /* Command 25 with the output clock on (start) or off. */

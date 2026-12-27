@@ -48,6 +48,10 @@ void audiod_capture_end(struct audiod_capture *c, int why);
 /* A client that gives up its CAPTURE request ends the capture itself: audiod then stops the
    microphone. */
 bool audiod_capture_ended(struct audiod_capture *c);
+/* audiod ended it for the switch-off and waits for the reader to let go: no CAPTURE_STOP then. */
+bool audiod_capture_shutdown(struct audiod_capture *c);
+/* The caller's reference is the last one: its reader has let go of it. */
+bool audiod_capture_alone(struct audiod_capture *c);
 
 /*
  * Reader: the next block into pcm (cap samples at least audiod_capture_block()) and its time;

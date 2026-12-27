@@ -123,6 +123,15 @@ R65_MICROPHONE = {
     **{b: {**_MIC, 'clock': 0x0714} for b in ('c75', 'me75')},
     **{b: _MIC_CX75 for b in ('cx75', 'm75')},
 }
+# Command 29's two words come from EELITE block 0x42; what the routing script's header allows of each,
+# minimum and maximum (doc/hw/sgold-board-facts.md fact 41).
+_SCALE = (0x1000, 0x3000, 0x1000, 0x3000)
+R65_AUDIO_SCALE = {
+    **{b: _SCALE for b in R65_MICROPHONE},
+    **{b: (0x0F24, 0x35D8, 0x1000, 0x3000) for b in ('cx65', 'cx70', 'm65')},
+    'sl65': (0x1000, 0x4000, 0x2000, 0x2000),
+    'sk65': (0x11FE, 0x38E7, 0x1000, 0x3000),
+}
 # The filter of that chain (record 08) at 8 kHz: the S66's, or a fit of FW89's own within 1 dB of the
 # stock's from 200 Hz up. Two sections, each the zeros' Hz and damping and the poles' Hz and Q, and
 # the gain.

@@ -315,11 +315,14 @@ static int key_click(void *ctx) {
 	return sgold_key_click();
 }
 
+#define MIC_SILENT_MS 2000 /* a frame comes every 20 ms */
+
 /* The DSP records AMR at 8 kHz (platform/dsp/sgold_mic.c); its frames are decoded here. */
 static struct mic {
 	void *amr; /* the decoder; NULL: the frames themselves are wanted */
 	struct audiod_resampler up;
 	bool resample;
+	uint32_t silent_ms; /* without a frame */
 	int16_t narrow[DSP_MIC_AMR_SAMPLES], wide[2 * 2 * DSP_MIC_AMR_SAMPLES];
 } *mic;
 
@@ -364,6 +367,12 @@ static int capture_read(void *ctx, int16_t *pcm, size_t cap, uint64_t *t_us, uns
 	uint32_t age = 0;
 	int n = dsp_mic_read_amr(frame, &age, timeout_ms);
 
+	/* The stock waits for a frame without end. */
+	mic->silent_ms = n == -ETIMEDOUT ? mic->silent_ms + timeout_ms : 0;
+	if (mic->silent_ms >= MIC_SILENT_MS) {
+		printf("audio: s66 no microphone frame in %u ms\n", (unsigned int)mic->silent_ms);
+		return -EIO;
+	}
 	if (n < 0)
 		return n;
 	size_t samples = DSP_MIC_AMR_SAMPLES;

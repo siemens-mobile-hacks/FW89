@@ -14,6 +14,7 @@
 #include <platform/dsp.h>
 
 #include "sgold_internal.h"
+#include "../../../platform/dsp/sgold_scale.c"
 
 #define FLAG 0x4000u
 
@@ -44,6 +45,13 @@ const uint8_t *sgold_route_words(unsigned int offset, unsigned int length) {
 	return zero;
 }
 int sgold_audio_reset(void) { resets++; return 0; }
+static const uint8_t *calibration;
+static uint32_t calibration_size;
+int eelite_find(const uint8_t *region, uint32_t size, uint32_t id, struct eelite_block *b) {
+	assert(region == SCALE_PTR(0x1000) && size == 0x20000 && id == 0x42);
+	*b = (struct eelite_block){.data = calibration, .size = calibration_size};
+	return calibration ? 0 : -ENOENT;
+}
 bool sgold_ima_running(void) { return playing; }
 bool dsp_midi_running(void) { return false; }
 uint32_t dsp_restart_count(void) { return 0; }
@@ -98,7 +106,8 @@ static void frame(void) {
 }
 
 static void setup(void) {
-	phone = (struct fw89_board){.mic_gain = 3, .mic_levels = {0x111, 0x222, 0x333}, .mic_gate = {0, 5, 6}};
+	phone = (struct fw89_board){.eelite = 0x1000, .audio_scale = {0x1000, 0x3000, 0x1000, 0x3000},
+	        .mic_gain = 3, .mic_levels = {0x111, 0x222, 0x333}, .mic_gate = {0, 5, 6}};
 	commands = resets = 0;
 	fail_at = -1;
 	pmic_ok = true;
@@ -135,10 +144,36 @@ static void test_chain(void) {
 	dsp_mic_stop();
 }
 
+/* The phone's own words, each within the script's limits; the CX65's and the SL65's differ. */
+static void test_scale(void) {
+	static const struct {
+		uint8_t data[4], size;
+		uint16_t limits[4], words[2];
+	} cases[] = {
+	        {{0x7a, 0x1b, 0x00, 0x20}, 8, {0x1000, 0x3000, 0x1000, 0x3000}, {0x1b7a, 0x2000}},
+	        {{0x00, 0x10, 0x00, 0x30}, 4, {0x1000, 0x3000, 0x1000, 0x3000}, {0x1000, 0x3000}},
+	        {{0xff, 0x0f, 0x01, 0x30}, 4, {0x1000, 0x3000, 0x1000, 0x3000}, {0x2000, 0x2000}},
+	        {{0xff, 0x0f, 0x01, 0x11}, 4, {0x0f24, 0x35d8, 0x1000, 0x3000}, {0x0fff, 0x1101}},
+	        {{0x00, 0x40, 0x01, 0x20}, 4, {0x1000, 0x4000, 0x2000, 0x2000}, {0x4000, 0x2000}},
+	        {{0x7a, 0x1b, 0x00, 0x20}, 2, {0x1000, 0x3000, 0x1000, 0x3000}, {0x2000, 0x2000}},
+	};
+	uint16_t words[2];
+
+	for (size_t i = 0; i < sizeof(cases) / sizeof(*cases); i++)
+		assert(choose(cases[i].data, cases[i].size, cases[i].limits, words) == (cases[i].size >= 4) &&
+		        words[0] == cases[i].words[0] && words[1] == cases[i].words[1]);
+	assert(!choose(NULL, 0, cases[0].limits, words) && words[0] == 0x2000 && words[1] == 0x2000);
+
+	setup();
+	calibration = cases[0].data;
+	calibration_size = 8;
+	assert(sgold_audio_scale() == 0 && sent[0][0] == 0x29 && sent[0][1] == 0x1b7a && sent[0][2] == 0x2000);
+}
+
 static void test_failures(void) {
 	setup();
-	playing = true;
-	assert(dsp_mic_start(DSP_MIC_NARROW, AUDIO_SPEAKER) == -EBUSY && !mic_on);
+	playing = true; /* what plays isn't cut */
+	assert(dsp_mic_start(DSP_MIC_NARROW, AUDIO_SPEAKER) == -EBUSY && !mic_on && !resets && !commands);
 	setup();
 	pmic_ok = false;
 	assert(dsp_mic_start(DSP_MIC_NARROW, AUDIO_SPEAKER) == -EIO && !mic_on && !irq_on && resets == 2);
@@ -187,6 +222,7 @@ static void test_frames(void) {
 }
 
 int main(void) {
+	test_scale();
 	test_chain();
 	test_failures();
 	test_frames();

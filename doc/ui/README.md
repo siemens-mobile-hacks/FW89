@@ -494,7 +494,8 @@ the clock, `2026-12-07 14.41.wav`, with ` (2)` for the next one of the same minu
 - **While it records nothing else plays,** key clicks included. A pause gives the microphone back.
 - **It ends by itself,** keeps the file and says why: on a call, as soon as it rings or is dialled;
   when the drive is full, less 512 KB on the phone and 64 KB on the card; when the card is pulled or
-  the USB drive takes it.
+  the USB drive takes it; when the microphone stops giving sound. Nothing recorded at all is said too,
+  and leaves no file. Switching the phone off, or an empty battery, saves it.
 - **Sound quality** (in Options, also of New recording) is kept. *Best*, the default: 16-bit PCM WAV,
   16 kHz mono, 32 KB a second (115 MB an hour), exactly what the microphone gave. *Small files*: IMA
   ADPCM WAV at the same 16 kHz, 8 KB a second (29 MB an hour). Both play on any computer.

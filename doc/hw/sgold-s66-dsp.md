@@ -66,7 +66,8 @@ copy carried mono 440 Hz tones. The original control stayed unchanged.
   after priming the first buffer, A10C0BF4 sends command 25 on the second
   mailbox with argument 3 changed to 3. It returns to 0 at 57.608169.
   A10C0A18 sets 2A with 0 during output, 1 on stop. A10C09C0 sets 28
-  with 4000,0,5,5 and on stop 0,0,5,1. A10C09F4 sets 29 with 1B7A,2000.
+  with 4000,0,5,5 and on stop 0,0,5,1. A10C09F4 sets 29 with the unit's
+  calibration ([sgold-board-facts.md](sgold-board-facts.md) fact 41).
   Stock also loads tuning coefficients through 2B and 2C. No coefficients
   from the control are distributed with FW89.
 * A0A24560 selects 60 hex halfwords. A082C328 copies blocks to F600145A
@@ -279,7 +280,9 @@ and frame code of the CX75 v25 decompile to the same.
 - The PMIC's writes are done before command 25 and the start; the stock's are still under way.
 - The reset has commands 28 and 2A as the S66's on every phone; the CX65, CX70 and M65 leave both out, the
   C65, C72, S65, SK65, SL65 and SP65 the 28.
-- Command 29's second word is 2000 instead of EELITE's calibration, as for playback.
+- The light's supply bits in 07 are read from the PMIC instead of a shadow. A transfer that fails is tried
+  three times, where the stock restarts the phone.
+- No frame for 2 s ends the recording with an error, what was recorded stays; the stock waits for ever.
 - A filter of FW89's own on the C65, C72, C6V, SL65 and SK65, within 1 dB of the stock's.
 
 A recording leaves `microphone on ok=… id=… bias=… 48=… 4a=… 4b=…` (read back) and

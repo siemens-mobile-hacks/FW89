@@ -170,6 +170,16 @@ static void test_capture(const struct audiod_config *cfg) {
 		assert(!out->capture_stop(cfg->out_ctx));
 	}
 	assert(mic_stops == 2);
+
+	/* A DSP that gives nothing any more is an error, a pause isn't. */
+	assert(!out->capture_start(cfg->out_ctx, 8000, AUDIOD_OUT_SPEAKER));
+	for (int round = 0; round < 2; round++) {
+		for (int i = 0; i < 19; i++)
+			assert(out->capture_read(cfg->out_ctx, pcm, 160, &t, 100) == -ETIMEDOUT);
+		frames = !round;
+		assert(out->capture_read(cfg->out_ctx, pcm, 160, &t, 100) == (round ? -EIO : 160));
+	}
+	assert(!out->capture_stop(cfg->out_ctx));
 }
 
 int main(void) {

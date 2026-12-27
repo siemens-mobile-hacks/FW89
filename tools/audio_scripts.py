@@ -120,7 +120,7 @@ class Script:
 	selectors: list = field(default_factory=lambda: SELECTORS)
 	entries: dict = field(default_factory=lambda: ENTRIES)
 	scaling: int = 4  # the header word of DSetScal's first default
-	type: int = -1  # SGOLD: hwid_get_mobile_type() of the phones it is for
+	type: int = -1  # SGOLD: hwid_get_mobile_type() of the phone it is for (audio_routing_init)
 
 	@property
 	def sgold(self):
@@ -194,8 +194,13 @@ def find_sgold_scripts(data):
 			continue
 		length = min(0x8000, (len(data) - off) // 2)
 		found.append(Script(_u16s(data, off, length), off, length, selectors=SGOLD_SELECTORS,
-			entries=entries, scaling=scaling, type=h[2]))
+			entries=entries, scaling=scaling, type=_u16s(data, off + 2, 1)[0]))
 	return found
+
+
+def phone_script(scripts, mobile_type):
+	"""The one that the stock takes on a phone of that type; without a type, the first."""
+	return next((s for s in scripts if mobile_type in (None, s.type)), None)
 
 
 def load(path):

@@ -2722,6 +2722,27 @@ int player_capture(struct player *p, struct audiod_capture *c) {
 	return err;
 }
 
+#define CAPTURE_SAVE_MS 1500
+
+void player_capture_off(struct player *p) {
+	pthread_mutex_lock(&p->mu);
+	struct audiod_capture *c = p->cap_wanted ? p->cap_wanted : p->cap_on;
+	if (c)
+		audiod_capture_ref(c);
+	pthread_mutex_unlock(&p->mu);
+	if (!c)
+		return;
+	audiod_capture_end(c, -ESHUTDOWN);
+	player_capture(p, NULL);
+	const uint64_t start = mono_ms();
+	while (!audiod_capture_alone(c) && mono_ms() - start < CAPTURE_SAVE_MS)
+		nanosleep(&(struct timespec){.tv_nsec = 10000000}, NULL);
+	printf("audiod: recording ended at the switch-off, %s after %u ms\n",
+	        audiod_capture_alone(c) ? "closed" : "still open", (unsigned int)(mono_ms() - start));
+	fflush(stdout);
+	audiod_capture_unref(c);
+}
+
 bool player_capturing(struct player *p) {
 	pthread_mutex_lock(&p->mu);
 	bool on = p->cap_wanted || p->cap_on || p->cap_switching;

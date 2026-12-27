@@ -140,7 +140,7 @@ int sgold_audio_reset(void) {
  * instead of 6015's, the 612F filter and the clock words (doc/hw/sgold-s66-dsp.md "Stock MIDI"). */
 int sgold_audio_setup(bool midi) {
 	CHECK(sgold_audio_reset());
-	CHECK(SEND(CONFIG, 0x29, 0x1b7a, 0x2000));
+	CHECK(sgold_audio_scale());
 	CHECK(sgold_route_table(0x2c, 0, 0x11a04c2, 14));
 	CHECK(sgold_route_table(0x2c, 0, 0x119d96e, 14));
 	CHECK(SEND(CONFIG, 0x2b, 1, 1));

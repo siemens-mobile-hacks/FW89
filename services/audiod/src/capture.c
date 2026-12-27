@@ -149,6 +149,20 @@ void audiod_capture_end(struct audiod_capture *c, int why) {
 	pthread_mutex_unlock(&c->mu);
 }
 
+bool audiod_capture_alone(struct audiod_capture *c) {
+	pthread_mutex_lock(&c->mu);
+	bool alone = c->refs == 1;
+	pthread_mutex_unlock(&c->mu);
+	return alone;
+}
+
+bool audiod_capture_shutdown(struct audiod_capture *c) {
+	pthread_mutex_lock(&c->mu);
+	bool off = c->ended && c->why == -ESHUTDOWN;
+	pthread_mutex_unlock(&c->mu);
+	return off;
+}
+
 bool audiod_capture_ended(struct audiod_capture *c) {
 	pthread_mutex_lock(&c->mu);
 	bool ended = c->ended;

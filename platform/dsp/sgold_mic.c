@@ -91,8 +91,9 @@ bool mic_port_rate(unsigned int rate) {
 	return rate == DSP_MIC_NARROW;
 }
 
+/* Before anything is touched: closing the route would cut what plays. */
 int mic_port_hold(void) {
-	return 0;
+	return sgold_ima_running() || dsp_midi_running() ? -EBUSY : 0;
 }
 
 void mic_port_release(void) {
@@ -103,15 +104,13 @@ int mic_port_route(unsigned int rate, enum audio_output input) {
 
 	(void)rate;
 	(void)input;
-	if (sgold_ima_running() || dsp_midi_running())
-		return -EBUSY;
 	if (!attached) {
 		CHECK(hal_dsp_irq_attach(3, request, NULL));
 		attached = true;
 	}
 	hal_dsp_irq_enable(3, true);
 	CHECK(sgold_audio_reset());
-	CHECK(SEND(CONFIG, 0x29, 0x1b7a, 0x2000));
+	CHECK(sgold_audio_scale());
 	CHECK(SEND(CONFIG, 0x2b, 1, 1));
 	CHECK(stock_words(0x2c, FRONT, 14, (const uint8_t[]){2, 4}, b->mic_front));
 	CHECK(SEND(CONFIG, 0x24, 0, 0, 4));

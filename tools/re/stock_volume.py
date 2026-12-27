@@ -19,13 +19,16 @@ import argparse
 import cmath
 import json
 import math
+import struct
 import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path[:0] = [str(ROOT / 'tools'), str(ROOT / 'tools/boardgen')]
 import audio_scripts  # noqa: E402
+import eeprom  # noqa: E402
 import r65_stock  # noqa: E402
+import stock_bootsvc  # noqa: E402
 
 RATES = {16000: 'P16', 32000: 'P32'}
 MUTE = 0xB9
@@ -91,7 +94,21 @@ def volume(script):
             next(r[2:] for r in records if r[1] & 0x7F == 0x2F), rate)]
         result['limiters'] = sum(r[1] & 0x7F in (0x42, 0x46) for r in records)
         result['level'] = last(events, 'dsp', 40)[3][0]
+    # Command 29's words: the default, the minimum and the maximum of each.
+    result['scale'] = script.words[script.scaling:script.scaling + 6]
     return result
+
+
+def calibration(script, data):
+    """Command 29's words on the phone of DATA: each of EELITE block 0x42's first two within the
+    script's limits, or the script's default (audio_routing_get_volume, S66 v34 A1021F68)."""
+    default, low, high = (script.words[script.scaling + i:script.scaling + i + 2] for i in (0, 2, 4))
+    for start, size, _ in stock_bootsvc.partitions(data):
+        block = eeprom.find(data[start:start + size], 0x42, False)
+        if block:
+            words = struct.unpack_from('<2H', block[0])
+            return [w if a <= w <= b else d for w, a, b, d in zip(words, low, high, default)]
+    return list(default)
 
 
 def check(board, got):
@@ -102,6 +119,9 @@ def check(board, got):
     dsp = r65_stock.R65_SPEAKER_DSP.get(board, (0x4000, 2))
     if got['level'] != dsp[0] or (got['limiters'] != dsp[1] and board not in OTHER_LIMITER):
         problems.append(f'level {got["level"]:04X} and {got["limiters"]} limiters, FW89 {dsp[0]:04X} and {dsp[1]}')
+    low, high, low2, high2 = r65_stock.R65_AUDIO_SCALE[board]
+    if got['scale'] != [0x2000, 0x2000, low, low2, high, high2]:
+        problems.append('command 29 %s, FW89 has other limits' % ' '.join(f'{w:04X}' for w in got['scale']))
     for rate, stock in got['filter'].items():
         own = r65_stock.speaker_filter(board, rate)
         if own is None:
@@ -132,7 +152,8 @@ def main():
             print('SKIP', path, 'has no audio script of a known header', file=sys.stderr)
         for script in scripts:
             got = volume(script)
-            shown = {**got, 'steps': bytes(got['steps']).hex(' ').upper(), 'level': f'{got["level"]:04X}'}
+            shown = {**got, 'steps': bytes(got['steps']).hex(' ').upper(), 'level': f'{got["level"]:04X}',
+                     'scale': [f'{w:04X}' for w in got['scale']]}
             print(json.dumps({'file': str(path), 'board': model, 'type': script.type,
                               'script': f'{audio_scripts.FLASH_BASE + script.offset:08X}', **shown}), flush=True)
             if args.check:

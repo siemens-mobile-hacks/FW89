@@ -3,6 +3,10 @@
 """The Voice recorder on an SGOLD phone (doc/ui/README.md): it stops a song that plays, nothing plays
 while it records, it records with the light off and pauses, and its .amr file plays from the start and
 from any place. The microphone hears one tone before the pause and another after it.
+A battery that runs empty ends and saves a recording before the phone switches off.
+
+Not tested here: the next start after a crash in a recording. The emulator's PMIC forgets its registers in
+every reset, the phone's keeps them (host test hal.test_sgold_light_*).
 
   test/emu/sgold_recorder.py --name N [--no-build]
 """
@@ -11,6 +15,7 @@ import math
 import os
 from pathlib import Path
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -21,6 +26,8 @@ import wave
 import numpy as np
 
 from sgold_audio import with_files
+from sgold_battery import BATTERY
+from sgold_full import switched_off
 from sgold_shell import EMU, FAULT, ROOT, Console, default_apps, monitor, require, run, wait
 sys.path.insert(0, str(ROOT))
 from tools.sgold.full import package  # noqa: E402
@@ -101,10 +108,19 @@ def main():
         default_apps(flash)
         feed = Feed(tmp / 'mic.wav')
         con = Console(a.name)
-        try:
+
+        written = ROOT / 'build/run' / a.name / 'flash.bin'
+        written.unlink(missing_ok=True)
+
+        def start(*more):
+            if written.exists():  # what the start before left; the emulator works on a copy
+                shutil.copyfile(written, flash)
             run(*EMU, 'start', a.name, '--device', 'siemens-s66+mic', '--flash', flash, '--rw', '--serial',
-                '--sim', 'none', '--gsm', 'off', '--mic', feed.path, '--wav')
-            wait(con, r'fw89_main: ui 0', timeout=90)
+                '--sim', 'none', '--gsm', 'off', '--mic', feed.path, *more)
+            wait(con, r'input: END released', timeout=90)
+
+        try:
+            start('--wav')
 
             def send(line, expect, timeout=30):
                 mark = len(con.text())
@@ -157,10 +173,36 @@ def main():
             send('fw89 audio stop', r'audio: stop 0')
             require(not re.search(FAULT, con.text()), 'a firmware fault')
             require('stack high' not in con.text(), 'over 3/4 of a stack used')
+            run(*EMU, 'stop', a.name)
+            tones = heard(con.log.parent / 'audio.wav')
+
+            start()
+            def runs_empty():
+                mark = len(con.text())
+                monitor(a.name, f'qom-set {BATTERY} voltage 3100')
+                wait(con, r'powerd: sync', mark, 90)
+                switched_off(a.name)
+                return con.text()[mark:]
+
+            before = recordings()
+            send('fw89 app-open recorder', r'app-open: OK')
+            key('kp_enter', r'microphone on ok=1')
+            emu.phone_sleep(a.name, 5)
+            text = runs_empty()
+            require('microphone off ok=1' in text.split('powerd: sync')[0], 'the app still recorded at the sync')
+
+            # No app has this one: audiod ends it.
+            start()
+            after = recordings()
+            print('recorder: the switch-off left', [f for f in after if f not in before])
+            require(len(after) == len(before) + 1 and int(after[-1][0]) > 5 * 1600 + 6, f'{before} -> {after}')
+            send('fw89 mic 120 16000', r'microphone on ok=1')
+            text = runs_empty().split('powerd: sync')[0]
+            require(re.search(r'recording ended at the switch-off, closed', text) and
+                    'microphone off ok=1' in text, "the console's recording went on")
         finally:
             feed.ended = True
             subprocess.run([*EMU, 'stop', a.name], cwd=ROOT, check=False)
-    tones = heard(con.log.parent / 'audio.wav')
     require(tones == [SONG, FIRST, SECOND, FIRST, SECOND], f'heard {tones}')
     print('PASS s66: the Voice recorder')
 

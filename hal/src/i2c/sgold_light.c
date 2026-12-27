@@ -137,7 +137,6 @@ static bool read_bytes(uint8_t address, uint8_t reg, uint8_t *dst, unsigned n) {
 #define CONTROL       0x14
 
 static uint8_t master;
-static uint8_t supply2_mic;
 
 /* A D1094 of type 0 (doc/hw/pmic.md fact 16), the only one any SGOLD stock was seen with. */
 static bool identify(uint8_t id) {
@@ -154,13 +153,43 @@ static bool light_write(uint8_t reg, uint8_t value) {
 	            (reg == CONTROL && (value == 0 || (master && value == master))) ||
 	            (reg == SUPPLY2 && (value == SUPPLY2_IDLE || value == SUPPLY2_BOOST))))
 		return false;
-	if (reg == SUPPLY2)
-		value |= supply2_mic;
+	if (reg == SUPPLY2) {
+		uint8_t now;
+		if (!s66_transfer(SUPPLY2, &now, true))
+			return false;
+		value |= now & MICBIAS;
+	}
 	return s66_transfer(reg, &value, false);
 }
 
+/* The stocks restart the phone when a transfer to the PMIC fails (pasic_i2c_completion, S66 v34);
+ * FW89 tries again. */
+static bool persist(uint8_t reg, uint8_t value) {
+	for (unsigned i = 0; i < 3; i++)
+		if (s66_transfer(reg, &value, false))
+			return true;
+	return false;
+}
+
+/* The PMIC keeps its registers over a restart. Every stock writes its whole image at every start
+ * (pasic_init, S66 v34 A1006A90; doc/hw/sgold-board-facts.md fact 42): the light's and the
+ * microphone's supply off and the audio part idle, whatever ran before. */
+static void start_image(void) {
+	static const uint8_t audio[] = {0x39, 0x39, 0, 0, 0x79, 0x39, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0x39,
+	        0x39, 0, 0x39, 0x39, 0, 0, 0, 2, 0, 3, 0, 0}; /* 40 to 5C */
+	uint8_t was = 0;
+	(void)s66_transfer(SUPPLY2, &was, true);
+	int failed_reg = persist(SUPPLY2, SUPPLY2_IDLE) ? -1 : SUPPLY2;
+
+	for (unsigned i = 0; i < sizeof(audio) && failed_reg < 0; i++)
+		if (!persist((uint8_t)(0x40 + i), audio[i]))
+			failed_reg = 0x40 + (int)i;
+	hal_log(failed_reg < 0 ? HAL_LOG_INFO : HAL_LOG_WARN, "PMIC start: 07 was %02x, failed_reg=%d", was,
+	        failed_reg);
+}
+
 static hal_mutex_t bus_lock;
-static bool ready;
+static bool ready, started;
 
 static void acquire(void) {
 	hal_irqstate_t state = hal_irq_save();
@@ -174,6 +203,10 @@ static void acquire(void) {
 	GPIO_PIN(29) = 0x1011;
 	I2C_CLC = 0x100;
 	I2C_BUSCON = 0xa0007e11;
+	if (!started) {
+		started = true;
+		start_image();
+	}
 }
 
 static void release(void) {
@@ -190,12 +223,14 @@ static bool read_id(void) {
 	return ok;
 }
 
-/* SUPPLY_ENABLE_2 holds the stock's idle or boost value, and the microphone's supply while that is on,
- * so writing either changes nothing else. */
+/* SUPPLY_ENABLE_2 holds the stock's idle or boost value, the microphone's supply aside, so writing
+ * either changes nothing else. */
 static bool supply_known(void) {
 	uint8_t value;
-	return s66_transfer(SUPPLY2, &value, true) &&
-	       (value == (SUPPLY2_IDLE | supply2_mic) || value == (SUPPLY2_BOOST | supply2_mic));
+	if (!s66_transfer(SUPPLY2, &value, true))
+		return false;
+	value &= (uint8_t)~MICBIAS;
+	return value == SUPPLY2_IDLE || value == SUPPLY2_BOOST;
 }
 
 bool hal_vibra_write(uint8_t code) {
@@ -229,7 +264,7 @@ static bool matches(uint8_t reg, uint8_t expected) {
 	if (!s66_transfer(reg, &value, true))
 		return false;
 	if (reg == SUPPLY2)
-		expected |= supply2_mic;
+		value &= (uint8_t)~MICBIAS;
 	if (value == expected)
 		return true;
 	hal_log(HAL_LOG_WARN, "light: %02x=%02x expected=%02x", reg, value, expected);
@@ -651,19 +686,22 @@ static uint8_t mux2_mic;
  * revision 9 or 15, a type 1 before revision 3; bit 6 of SWITCH_MUX_2 on any other. */
 static bool micbias(uint8_t id, bool on, uint8_t *shown) {
 	const unsigned type = id & 0x87, revision = (id >> 3) & 0xF;
-	uint8_t value;
+	uint8_t value = 0;
 
 	if ((type == 0x84 && (revision == 9 || revision == 15)) || (type == 0x04 && revision < 3)) {
-		if (!s66_transfer(SUPPLY2, &value, true))
+		bool read = false;
+		for (unsigned i = 0; !read && i < 3; i++)
+			read = s66_transfer(SUPPLY2, &value, true);
+		if (!read)
 			return false;
-		supply2_mic = on ? MICBIAS : 0;
-		value = (value & ~MICBIAS) | supply2_mic;
-		*shown = value;
-		return s66_transfer(SUPPLY2, &value, false);
+		*shown = value = (value & ~MICBIAS) | (on ? MICBIAS : 0);
+		return persist(SUPPLY2, value);
 	}
-	value = mux2_mic = on ? 0x40 : 0;
-	*shown = value;
-	return s66_transfer(0x4d, &value, false);
+	*shown = value = on ? 0x40 : 0;
+	if (!persist(0x4d, value))
+		return false;
+	mux2_mic = value;
+	return true;
 }
 
 /* PP_AMPLIFIER_1: a path is switched off by its bit 3 alone, its source stays. */
@@ -685,7 +723,7 @@ static bool mic_path(uint8_t id, bool on, uint8_t *bias, int *failed_reg) {
 			value = pp1 &= value;
 		if (reg == 0x4d)
 			value = mux2_mic;
-		if (!s66_transfer(reg, &value, false)) {
+		if (!persist(reg, value)) {
 			*failed_reg = ok ? reg : *failed_reg;
 			ok = false;
 		}
@@ -698,7 +736,7 @@ static bool mic_path(uint8_t id, bool on, uint8_t *bias, int *failed_reg) {
 
 		if (reg == 0x48)
 			value = pp1 = (pp1 & (value & 0xf ? 0xf0 : 0x0f)) | value;
-		ok = s66_transfer(reg, &value, false);
+		ok = persist(reg, value);
 		if (!ok)
 			*failed_reg = reg;
 	}
@@ -706,7 +744,8 @@ static bool mic_path(uint8_t id, bool on, uint8_t *bias, int *failed_reg) {
 }
 
 bool hal_sgold_microphone(bool on) {
-	uint8_t id = 0, bias = 0, r48 = 0, r4a = 0, r4b = 0;
+	static uint8_t id; /* the one it was switched on with: switching off needs no answer */
+	uint8_t bias = 0, r48 = 0, r4a = 0, r4b = 0;
 	int failed_reg = -1, unused = -1;
 
 	acquire();
@@ -716,7 +755,13 @@ bool hal_sgold_microphone(bool on) {
 		return false;
 	}
 #endif
-	bool ok = s66_transfer(0, &id, true);
+	uint8_t read_id_now = 0;
+	bool ok = false;
+	for (unsigned i = 0; !ok && i < 3; i++)
+		ok = s66_transfer(0, &read_id_now, true);
+	if (ok)
+		id = read_id_now;
+	ok |= !on && id;
 	if (ok) {
 		if (on)
 			audio_pins(true);

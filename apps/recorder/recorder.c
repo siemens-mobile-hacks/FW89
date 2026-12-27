@@ -229,6 +229,9 @@ static void *record(void *arg) {
 			err = wav_sync(&g.wav);
 		atomic_store(&g.ms, wav_ms(&g.wav));
 	}
+	/* At a switch-off the reply to audiod's end of the microphone is the file being safe. */
+	if (err == -ESHUTDOWN)
+		wav_sync(&g.wav);
 	g.result = err;
 	atomic_store(&g.done, true);
 	return NULL;
@@ -291,7 +294,8 @@ static int save(int err) {
 	else if (g.on_card && !g.wav.synced && (err || why || r))
 		strcpy(g.leftover, g.path);
 	g.state = IDLE;
-	return err ? err : why ? why : r;
+	err = err ? err : why ? why : r;
+	return err || g.wav.bytes ? err : -ENODATA;
 }
 
 /* Back to the list, saying what ended the recording: err, or the text why if not NULL. */
@@ -303,6 +307,8 @@ static void finish(const char *why, int err) {
 	reload(g.path);
 	if (why)
 		fw89_error(why);
+	else if (err == -ESHUTDOWN) /* the screen says so */
+		return;
 	else if (err == -EINTR) /* a dialog would cover the call */
 		fw89_toast(fw89_tr("recorder.call"), FW89_ICON_MICROPHONE_STAGE);
 	else if (err == -ENOSPC)

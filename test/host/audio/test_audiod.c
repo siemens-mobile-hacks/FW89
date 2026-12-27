@@ -2882,6 +2882,23 @@ static void ring_off(struct bus *b, unsigned int flags) {
 	CHECK_INT(call(b, AUDIOD_REQ_RING, &m, sizeof(m.u.ring), NULL), 0);
 }
 
+static int saved_why;
+
+static void *save_recording(void *arg) {
+	int16_t pcm[AUDIOD_CAPTURE_BLOCK_MAX];
+	uint64_t t;
+	long n;
+
+	while ((n = audiod_capture_read(arg, pcm, AUDIOD_CAPTURE_BLOCK_MAX, &t, WAIT_MS)) >= 0)
+		;
+	nanosleep(&(struct timespec){.tv_nsec = 100000000}, NULL);
+	/* audiod is busy with the switch-off: a CAPTURE_STOP now would wait for it, and it for us. */
+	CHECK(audiod_capture_shutdown(arg));
+	__atomic_store_n(&saved_why, (int)n, __ATOMIC_SEQ_CST);
+	audiod_capture_unref(arg);
+	return NULL;
+}
+
 /* A client whose CAPTURE request times out frees its capture: the late request must not reach it,
  * and the microphone must be off. */
 static void test_capture_timeout(void) {
@@ -2919,6 +2936,36 @@ static void test_capture_timeout(void) {
 	mic_stop_ms = 0;
 	CHECK(mic_starts == 1);
 	audiod_capture_unref(c);
+
+	/* An ordinary STOP leaves a recording alone; the switch-off's ends it and waits for the save. */
+	c = audiod_capture_create(8000, 4);
+	m.u.capture.capture = (uintptr_t)c;
+	CHECK_INT(call(ui, AUDIOD_REQ_CAPTURE, &m, sizeof(m.u.capture), NULL), 0);
+	CHECK_INT(call(ui, AUDIOD_REQ_STOP, NULL, 0, NULL), 0);
+	CHECK(!audiod_capture_ended(c));
+	pthread_t saver;
+	saved_why = 0;
+	pthread_create(&saver, NULL, save_recording, c);
+	m = (struct audiod_msg){.u.value = AUDIOD_STOP_ALL};
+	CHECK_INT(call(ui, AUDIOD_REQ_STOP, &m, sizeof(m), NULL), 0);
+	CHECK_INT(__atomic_load_n(&saved_why, __ATOMIC_SEQ_CST), -ESHUTDOWN);
+	CHECK(!__atomic_load_n(&mic_on, __ATOMIC_SEQ_CST));
+	pthread_join(saver, NULL);
+
+	/* A reader that never lets go doesn't hold up the switch-off for long. */
+	c = audiod_capture_create(8000, 4);
+	audiod_capture_ref(c);
+	m = (struct audiod_msg){.u.capture.capture = (uintptr_t)c};
+	CHECK_INT(call(ui, AUDIOD_REQ_CAPTURE, &m, sizeof(m.u.capture), NULL), 0);
+	struct timespec before, after;
+	clock_gettime(CLOCK_MONOTONIC, &before);
+	m = (struct audiod_msg){.u.value = AUDIOD_STOP_ALL};
+	CHECK_INT(call(ui, AUDIOD_REQ_STOP, &m, sizeof(m), NULL), 0);
+	clock_gettime(CLOCK_MONOTONIC, &after);
+	CHECK(after.tv_sec - before.tv_sec <= 3);
+	audiod_capture_unref(c);
+	audiod_capture_unref(c);
+	mic_starts = 1;
 
 	/* A headset plugged in and pulled moves the capture to its microphone and back. */
 	c = audiod_capture_create(8000, 4);

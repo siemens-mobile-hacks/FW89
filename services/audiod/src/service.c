@@ -606,6 +606,9 @@ static int handle(struct service *s, const struct bus_msg *req, size_t size,
 		case AUDIOD_REQ_PAUSE:
 			return player_pause(s->pl);
 		case AUDIOD_REQ_STOP:
+			if (size >= offsetof(struct audiod_msg, u) + sizeof(m->u.value) &&
+			        m->u.value == AUDIOD_STOP_ALL)
+				player_capture_off(s->pl);
 			return player_stop(s->pl);
 		case AUDIOD_REQ_SEEK:
 			return player_seek(s->pl, m->u.value);

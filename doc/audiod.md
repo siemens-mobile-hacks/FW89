@@ -195,6 +195,11 @@ offset (a high-pass at about 10 Hz).
 - **Threads.** The INT_TOMCU3 handler copies a block (58 µs at most in the emulator) into the
   driver's ring of three, 240 ms at 16 kHz; it must clear the flag within one 10 ms frame. The
   output thread runs the capture (it owns the DSP's start and stop) and moves the blocks on.
+- **At the switch-off** powerd's stop has the value `AUDIOD_STOP_ALL`: it ends a capture with -ESHUTDOWN and
+  waits up to 1.5 s until its reader has let go, which it does once its file is safe (without `CAPTURE_STOP`:
+  audiod is busy with the wait). So far the SGOLD's
+  powerd sends it; an ordinary `STOP` leaves a capture alone.
+- **A DSP that gives nothing** for 2 s (SGOLD) ends the capture with -EIO.
 - **At its ends.** Up to 80 ms (160 ms at 8 kHz) that the DSP is still collecting are lost when a
   capture stops.
 - **SDK.** `fw89_audio_capture_start/read/dropped/stop` (fw89/audio.h, sdk/guide.md).
