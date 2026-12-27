@@ -46,3 +46,12 @@ long fw89_alarm_next(void);
    told as a missed alarm. 0, -EAGAIN while the phone starts, -EINVAL for a label that is empty or
    too long, -EBUSY when FW89_ALARMS already ring or are snoozed. (SDK 0.73) */
 int fw89_alarm_ring(const char *label);
+
+/* One system countdown, independent of application lifetime. Duration and return value
+   are seconds. Set a nonzero duration to reset, or pass zero for the other commands. */
+enum fw89_countdown_command {
+	FW89_COUNTDOWN_READ,
+	FW89_COUNTDOWN_START,
+	FW89_COUNTDOWN_PAUSE
+};
+unsigned fw89_countdown(unsigned seconds, int command, unsigned *duration, bool *running);

@@ -13,6 +13,7 @@
 #define NOTE_BYTES 1024
 struct note {
 	unsigned slot;
+	time_t modified;
 	char title[96];
 };
 static struct note notes[MAX_NOTES];
@@ -50,6 +51,33 @@ static int read_note(unsigned id, char *out, size_t cap) {
 	out[n] = 0;
 	return err;
 }
+static char query[64];
+static int order;
+static int compare(const void *a, const void *b) {
+	const struct note *x = a, *y = b;
+	if (order == 2 && x->modified != y->modified)
+		return x->modified > y->modified ? -1 : 1;
+	int c = fw89_collate(x->title, y->title);
+	return c ? c : (int)x->slot - (int)y->slot;
+}
+static bool matches(void) {
+	size_t len = strlen(query);
+	if (!len)
+		return true;
+	size_t bytes = strlen(text);
+	for (size_t i = 0; i + len <= bytes; i++) {
+		char *p = text + i;
+		if (((unsigned char)*p & 192) == 128 || ((unsigned char)p[len] & 192) == 128)
+			continue;
+		char end = p[len];
+		p[len] = 0;
+		bool found = fw89_same_name(p, query);
+		p[len] = end;
+		if (found)
+			return true;
+	}
+	return false;
+}
 static void row(fw89_screen *s, unsigned i, struct fw89_row *r) {
 	(void)s;
 	r->kind = FW89_ROW_SINGLE;
@@ -60,7 +88,11 @@ static void row(fw89_screen *s, unsigned i, struct fw89_row *r) {
 static void build(fw89_screen *s) {
 	bool used[MAX_NOTES] = {0};
 	count = 0;
-	DIR *dir = opendir(FW89_DIR_APPS);
+	char directory[128];
+	char *leaf = path(directory, 0) ? NULL : strrchr(directory, '/');
+	if (leaf)
+		*leaf = 0;
+	DIR *dir = leaf ? opendir(directory) : NULL;
 	if (dir) {
 		struct dirent *entry;
 		while ((entry = readdir(dir))) {
@@ -82,7 +114,12 @@ static void build(fw89_screen *s) {
 		int err = read_note(id, text, sizeof(text));
 		if (err == -ENOENT)
 			continue; /* an empty .tmp */
+		if (*query && (err || !matches()))
+			continue;
 		struct note *n = &notes[count++];
+		char file[128];
+		struct stat st;
+		n->modified = order == 2 && !path(file, id) && !stat(file, &st) ? st.st_mtime : 0;
 		n->slot = id;
 		if (err)
 			snprintf(n->title, sizeof(n->title), "%s", fw89_tr("tools.failed"));
@@ -97,12 +134,16 @@ static void build(fw89_screen *s) {
 			n->title[len] = 0;
 		}
 	}
-	fw89_title(s, fw89_tr("notes.name"));
-	fw89_softkeys(s, fw89_tr("tools.new"), FW89_ICON_PENCIL_SIMPLE, fw89_tr("ui.back"));
+	if (order)
+		qsort(notes, count, sizeof(*notes), compare);
+	fw89_title(s, *query ? query : fw89_tr("notes.name"));
+	fw89_softkeys(s, fw89_tr(count || *query ? "ui.options" : "tools.new"), FW89_ICON_PENCIL_SIMPLE,
+	        fw89_tr("ui.back"));
 	if (count)
 		fw89_list(s, count, FW89_ROW_SINGLE, row, 0);
 	else
-		fw89_empty(s, FW89_ICON_FILE_TEXT, fw89_tr("tools.no_notes"), NULL);
+		fw89_empty(
+		        s, FW89_ICON_FILE_TEXT, fw89_tr(*query ? "extras.none" : "tools.no_notes"), NULL);
 }
 static bool taken(unsigned id) {
 	char file[128 + 4];
@@ -135,15 +176,61 @@ static void editor(fw89_app *app, const char *value, uintptr_t note) {
 	        .title = fw89_tr("tools.note"), .text = value, .max = NOTE_BYTES - 1, .done = save};
 	fw89_prose_push(app, &ed, (void *)note);
 }
+static bool searched(fw89_screen *s, const char *v, const char **why) {
+	(void)s;
+	(void)why;
+	if (strlen(v) >= sizeof(query)) {
+		*why = fw89_tr("tools.failed");
+		return false;
+	}
+	strcpy(query, v);
+	return true;
+}
+static void options(fw89_screen *s, int i) {
+	if (i < 0)
+		return;
+	if (!i)
+		editor(fw89_screen_app(s), "", 0);
+	else if (i == 1) {
+		struct fw89_editor_def ed = {.title = fw89_tr("extras.search"),
+		        .text = query,
+		        .max = sizeof(query) - 1,
+		        .done = searched};
+		fw89_editor_push(fw89_screen_app(s), &ed, NULL);
+	} else {
+		if (i == 4)
+			*query = 0;
+		else
+			order = i - 1;
+		fw89_screen_rebuild(s);
+	}
+}
 static bool key(fw89_screen *s, const struct fw89_key *k) {
 	if (k->type != FW89_KEY_PRESS ||
 	        (k->role != FW89_ROLE_SOFT_LEFT && (k->role != FW89_ROLE_CENTER || count)))
 		return false;
-	if (count < MAX_NOTES)
+	if (k->role == FW89_ROLE_SOFT_LEFT && (count || *query)) {
+		const char *items[] = {fw89_tr("tools.new"), fw89_tr("extras.search"),
+		        fw89_tr("extras.title"), fw89_tr("extras.date"), fw89_tr("extras.clear")};
+		fw89_sheet(s, fw89_tr("ui.options"), items, *query ? 5 : 4, 0, options);
+	} else if (count < MAX_NOTES)
 		editor(fw89_screen_app(s), "", 0);
 	else
 		fw89_error(fw89_tr("tools.failed"));
 	return true;
+}
+static void unpin(unsigned id) {
+	char name[128];
+	if (fw89_fs_app_path("notes", "pin", name, sizeof(name)))
+		return;
+	int fd = fw89_fs_open(name, NULL, NULL);
+	if (fd < 0)
+		return;
+	unsigned char value;
+	bool same = read(fd, &value, 1) == 1 && value == id;
+	close(fd);
+	if (same)
+		unlink(name);
 }
 static void remove_done(fw89_screen *s, bool yes) {
 	char file[128];
@@ -151,6 +238,8 @@ static void remove_done(fw89_screen *s, bool yes) {
 		return;
 	if (path(file, slot) || unlink(file))
 		fw89_error(fw89_tr("tools.failed"));
+	else
+		unpin(slot);
 	fw89_screen_rebuild(s);
 }
 static void choose(fw89_screen *s, int which) {
@@ -158,6 +247,15 @@ static void choose(fw89_screen *s, int which) {
 	if ((which == 0 || which == 1) && read_note(slot, text, sizeof(text))) {
 		fw89_error(fw89_tr("tools.failed"));
 		return;
+	}
+	if (which == 2) {
+		char name[128];
+		unsigned char value = slot;
+		if (fw89_fs_app_path("notes", "pin", name, sizeof(name)) ||
+		        fw89_fs_replace(name, &value, 1))
+			fw89_error(fw89_tr("tools.failed"));
+		else
+			fw89_toast(fw89_tr("extras.pinned"), FW89_ICON_CHECK);
 	}
 	if (which == 0)
 		editor(fw89_screen_app(s), text, slot + 1);
@@ -178,12 +276,13 @@ static void activate(fw89_screen *s, unsigned i) {
 		fw89_error(fw89_tr("tools.failed"));
 		return;
 	}
-	const char *opts[] = {fw89_tr("tools.edit"), fw89_tr("tools.delete")};
-	fw89_sheet(s, notes[i].title, opts, 2, 0, choose);
+	const char *opts[] = {fw89_tr("tools.edit"), fw89_tr("tools.delete"), fw89_tr("extras.pin")};
+	fw89_sheet(s, notes[i].title, opts, 3, 0, choose);
 }
 static const struct fw89_screen_def def = {
         .id = "notes", .build = build, .key = key, .activate = activate};
 static int create(fw89_app *app) {
+	*query = 0;
 	return fw89_screen_push(app, &def, NULL) ? 0 : -ENOMEM;
 }
 static void import_note(fw89_app *app, const char *value) {

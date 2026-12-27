@@ -346,6 +346,38 @@ static size_t encode(uint32_t cp, char *u) {
 	return 4;
 }
 
+size_t tv_encode(enum tv_enc enc, uint32_t cp, uint8_t *out) {
+	if (cp > 0x10ffff || (cp >= 0xd800 && cp <= 0xdfff))
+		return 0;
+	if (enc == TV_UTF8)
+		return encode(cp, (char *)out);
+	if (enc == TV_CP1251) {
+		if (cp < 128)
+			*out = cp;
+		else if (cp >= 0x410 && cp <= 0x44f)
+			*out = cp - 0x410 + 192;
+		else {
+			for (unsigned i = 0; i < 64; i++)
+				if (cp1251_hi[i] == cp) {
+					*out = i + 128;
+					return 1;
+				}
+			return 0;
+		}
+		return 1;
+	}
+	bool be = enc == TV_UTF16BE;
+	unsigned a = cp < 65536 ? cp : 0xd800 + ((cp - 65536) >> 10);
+	out[be] = a;
+	out[!be] = a >> 8;
+	if (cp < 65536)
+		return 2;
+	unsigned b = 0xdc00 + (cp & 1023);
+	out[2 + be] = b;
+	out[2 + !be] = b >> 8;
+	return 4;
+}
+
 static bool in_view(const struct tv_text *t, int x, int w) {
 	return !t->nowrap || (x >= t->skip && x + w <= t->skip + t->width);
 }
