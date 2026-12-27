@@ -279,6 +279,18 @@ lv_obj_t *ui_row_create(lv_obj_t *parent, const struct fw89_row *r, bool f, bool
 	return row;
 }
 
+/* A Bluetooth address that the caption font is too wide for: nobody can tell two devices apart by the
+ * start of one. */
+static bool narrow_address(const struct fw89_row *r, const char *s) {
+	if (UI_SCREEN_W > 132 || (r->icon == FW89_ICON_NONE && r->tail == FW89_TAIL_NONE) || !s ||
+	        strlen(s) != 17)
+		return false;
+	for (unsigned i = 2; i < 17; i += 3)
+		if (s[i] != ':')
+			return false;
+	return true;
+}
+
 static lv_obj_t *make_row(lv_obj_t *parent, const struct fw89_row *r, bool f, bool sheet) {
 	bool dim = r->flags & FW89_ROW_DIM;
 	bool kv = r->flags & FW89_ROW_KV;
@@ -346,6 +358,7 @@ static lv_obj_t *make_row(lv_obj_t *parent, const struct fw89_row *r, bool f, bo
 	}
 
 	/* Text */
+	bool address = narrow_address(r, r->label) || narrow_address(r, r->sub);
 	lv_obj_t *tx = ui_col(row, 0);
 	lv_obj_set_flex_grow(tx, 1);
 	lv_obj_set_style_flex_cross_place(tx, LV_FLEX_ALIGN_START, 0);
@@ -376,6 +389,8 @@ static lv_obj_t *make_row(lv_obj_t *parent, const struct fw89_row *r, bool f, bo
 					lt = UI_T_CAPTION;
 			}
 		}
+		if (narrow_address(r, r->label))
+			lt = UI_T_SMALL;
 		lv_obj_t *l = ui_label(tx, lt, UI_C_TEXT, r->label);
 		lv_obj_set_width(l, LV_PCT(100));
 		tint(l, f,
@@ -392,7 +407,9 @@ static lv_obj_t *make_row(lv_obj_t *parent, const struct fw89_row *r, bool f, bo
 			key_line(tx, FW89_ICON_KEY_HOLD, r->value, f, dim || r->flags & FW89_ROW_DIM3,
 			        r->flags & FW89_ROW_DATA2);
 		} else if (r->sub) {
-			lv_obj_t *s = ui_label(tx, kv ? UI_T_BODY : UI_T_CAPTION, UI_C_TEXT2, r->sub);
+			lv_obj_t *s = ui_label(tx,
+			        narrow_address(r, r->sub) ? UI_T_SMALL : kv ? UI_T_BODY : UI_T_CAPTION, UI_C_TEXT2,
+			        r->sub);
 			lv_obj_set_width(s, LV_PCT(100));
 			enum ui_color c = kv ? UI_C_LIST_FOREGROUND : UI_C_LIST_SECONDARY_FOREGROUND;
 			tint_to(s, f, c, menu ? UI_C_MENU_SELECTION_FOREGROUND : on_focus(c),
@@ -428,6 +445,8 @@ static lv_obj_t *make_row(lv_obj_t *parent, const struct fw89_row *r, bool f, bo
 			break;
 		}
 		case FW89_TAIL_NEXT: {
+			if (address)
+				break;
 			lv_obj_t *ic = ui_icon(row, FW89_ICON_CARET_RIGHT, UI_IS_INLINE, UI_C_TEXT3);
 			tint_to(ic, f, UI_C_TEXT_TERTIARY, UI_C_LIST_SELECTION_ICON, LV_OPA_COVER, false);
 			break;

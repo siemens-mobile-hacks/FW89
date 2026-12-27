@@ -882,7 +882,7 @@ static void nearby_row(fw89_screen *s, unsigned i, struct fw89_row *r) {
 	r->icon = device_icon(type);
 	r->label = d->name[0] ? d->name : d->address;
 	r->sub = type == 4 ? profile(FW89_BT_HEADPHONES) : type == 1 ? fw89_tr("settings.bt_computer") :
-	         type == 2 ? fw89_tr("settings.bt_mobile") : d->address;
+	         type == 2 ? fw89_tr("settings.bt_mobile") : d->name[0] ? d->address : NULL;
 	r->tail = FW89_TAIL_NEXT;
 }
 
