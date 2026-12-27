@@ -464,6 +464,7 @@ add_library(fw89_sdk_impl STATIC
 	src/fs.c
 	src/ima.c
 	src/download.c
+	src/log_zip.c
 	src/inflate.c
 	src/jar.c
 	src/jar_icon.c

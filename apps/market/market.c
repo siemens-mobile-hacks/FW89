@@ -19,7 +19,8 @@ enum action {
 	BROWSE,
 	SAVE,
 	INSTALL,
-	PREVIEW
+	PREVIEW,
+	UPLOAD
 };
 static const char *const channels[] = {"market.stable", "market.history", "market.testing",
         "market.test_history", "market.one_off"};
@@ -210,7 +211,7 @@ static void tick(void *ctx) {
 	fw89_screen *s = m->owner;
 	if (!p.finished) {
 		static const char *const stages[] = {"market.resolving", "market.connecting",
-		        "market.securing", "market.sending", "market.receiving"};
+		        "market.securing", "market.sending", "market.receiving", "market.packing"};
 		char bytes[24], total[24], progress[52] = "";
 		if (p.bytes || p.total) {
 			fw89_format_size(bytes, sizeof(bytes), p.bytes);
@@ -233,7 +234,7 @@ static void tick(void *ctx) {
 	m->timer = NULL;
 	m->owner = NULL;
 	fw89_progress_close(s);
-	if (!err && (res.status != 200 || res.truncated ||
+	if (!err && (res.status != 200 || res.incomplete || res.truncated ||
 	                    (res.content_length && res.content_length != res.len)))
 		err = -EIO;
 	if (m->download) {
@@ -248,8 +249,9 @@ static void tick(void *ctx) {
 		m->path[0] = 0;
 		if (res.status && res.status != 200) {
 			char message[96];
-			snprintf(
-			        message, sizeof(message), "%s (HTTP %d)", fw89_tr("market.failed"), res.status);
+			snprintf(message, sizeof(message), "%s (HTTP %d)",
+			        fw89_tr(m->action == UPLOAD ? "market.upload_failed" : "market.failed"),
+			        res.status);
 			fw89_error(message);
 		} else if (res.tls_error == FW89_TLS_ERR_CLOCK)
 			fw89_error(fw89_tr("market.tls_clock"));
@@ -263,10 +265,19 @@ static void tick(void *ctx) {
 			fw89_error(fw89_tr("market.no_host"));
 		else if (err == -ENETUNREACH || err == -ENETDOWN)
 			fw89_error(fw89_tr("market.no_net"));
+		else if (m->action == UPLOAD && err == -ENODATA)
+			fw89_error(fw89_tr("market.no_logs"));
+		else if (m->action == UPLOAD && err == -EFBIG)
+			fw89_error(fw89_tr("market.logs_large"));
+		else if (m->action == UPLOAD && err != -ENOMEM && err != -ENOSPC)
+			fw89_error(fw89_tr("market.upload_failed"));
 		else if (res.truncated)
 			fw89_error(fw89_tr("market.too_large"));
 		else
 			failed(err);
+	} else if (m->action == UPLOAD) {
+		free(res.body);
+		fw89_toast(fw89_tr("market.uploaded"), FW89_ICON_CHECK);
 	} else if (m->action == BROWSE)
 		receive(m, res.body, res.len);
 	else
@@ -284,7 +295,8 @@ static void start(struct market *m, fw89_screen *s, const char *path, unsigned s
 	m->owner = s;
 	m->timer = fw89_timer_start(m->app, 200, true, tick, m);
 	if (m->timer)
-		m->request = fetch_stream(&url, 80, &err, m->download ? &sink : NULL);
+		m->request = m->action == UPLOAD ? fetch_upload_logs(&url, 80, &err)
+		                                 : fetch_stream(&url, 80, &err, m->download ? &sink : NULL);
 	if (!m->request) {
 		if (m->download)
 			fw89_download_abort(m->download);
@@ -293,7 +305,10 @@ static void start(struct market *m, fw89_screen *s, const char *path, unsigned s
 		return;
 	}
 	fw89_progress_show(s, FW89_ICON_GLOBE,
-	        fw89_tr(m->download ? "market.transfer" : "market.loading"), cancel);
+	        fw89_tr(m->action == UPLOAD ? "market.upload"
+	                : m->download       ? "market.transfer"
+	                                    : "market.loading"),
+	        cancel);
 }
 
 static void browse(struct market *m, fw89_screen *s, unsigned page, const char *query) {
@@ -566,10 +581,19 @@ static void edit(struct market *m) {
 	fw89_editor_push(m->app, &ed, NULL);
 }
 
+static void upload_confirmed(fw89_screen *s, bool yes) {
+	if (yes) {
+		struct market *m = state(s);
+		m->action = UPLOAD;
+		start(m, s, "/v1/logs", 0);
+	}
+}
+
 static void home_row(fw89_screen *s, unsigned n, struct fw89_row *r) {
-	static const char *const keys[] = {"market.catalog", "market.search", "market.updates"};
-	static const unsigned icons[] = {
-	        FW89_ICON_SQUARES_FOUR, FW89_ICON_MAGNIFYING_GLASS_PLUS, FW89_ICON_DEVICE_MOBILE};
+	static const char *const keys[] = {
+	        "market.catalog", "market.search", "market.updates", "market.upload"};
+	static const unsigned icons[] = {FW89_ICON_SQUARES_FOUR, FW89_ICON_MAGNIFYING_GLASS_PLUS,
+	        FW89_ICON_DEVICE_MOBILE, FW89_ICON_ARROW_UP};
 	r->label = fw89_tr(keys[n]);
 	r->icon = icons[n];
 	if (!strcmp(state(s)->platform, "sgold2-240x320"))
@@ -578,7 +602,7 @@ static void home_row(fw89_screen *s, unsigned n, struct fw89_row *r) {
 
 static void home_build(fw89_screen *s) {
 	fw89_title(s, fw89_tr("market.name"));
-	fw89_list(s, 3, FW89_ROW_SINGLE, home_row, 0);
+	fw89_list(s, 4, FW89_ROW_SINGLE, home_row, 0);
 	fw89_softkeys(s, NULL, FW89_ICON_CHECK, fw89_tr("ui.back"));
 }
 
@@ -589,8 +613,18 @@ static void home_select(fw89_screen *s, unsigned row) {
 		browse(m, s, 1, "");
 	} else if (row == 1) {
 		edit(m);
-	} else
+	} else if (row == 2) {
 		fw89_screen_push(m->app, &updates, NULL);
+	} else {
+		fw89_dialog_show(s, &(struct fw89_dialog){.icon = FW89_ICON_WARNING,
+		                            .tone = FW89_TONE_WARN,
+		                            .title = fw89_tr("market.upload"),
+		                            .name = HOST,
+		                            .text = fw89_tr("market.upload_confirm"),
+		                            .left = fw89_tr("market.upload"),
+		                            .right = fw89_tr("ui.cancel"),
+		                            .done = upload_confirmed});
+	}
 }
 
 static const struct fw89_screen_def home = {

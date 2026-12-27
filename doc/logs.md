@@ -20,6 +20,8 @@ Release and debug images log the same way; a release image prints less, so it lo
 is made only when `/data` is a mounted sieffs: a `mkdir` on an unmounted `/data` would make a node
 in NuttX's pseudo file system that blocks the next mount.
 
+On phones with the App store, [Upload logs](market.md#upload-logs) sends a ZIP of this folder.
+
 ## The system log
 
 **In it:** what the serial console shows: syslog and `hal_log` lines from any context, the early

@@ -9,6 +9,7 @@
  */
 #include <arpa/inet.h>
 #include <errno.h>
+#include <fcntl.h>
 #include <netinet/in.h>
 #include <pthread.h>
 #include <signal.h>
@@ -17,6 +18,7 @@
 #include <string.h>
 #include <sys/socket.h>
 #include <sys/wait.h>
+#include <sys/stat.h>
 #include <time.h>
 #include <unistd.h>
 
@@ -732,6 +734,67 @@ static int tls_get(const char *stem, const char *opts, const char *host, const c
 	return r;
 }
 
+static bool stop_pack(void *ctx) {
+	return ctx != NULL;
+}
+
+static void test_upload(void) {
+	struct url u = {.host = "127.0.0.1", .path = "/v1/logs"};
+	int err;
+	CHECK(!fetch_upload_logs(&u, 0, &err) && err == -EINVAL);
+	char dir[] = "upload-XXXXXX";
+	int cwd = open(".", O_RDONLY);
+	if (cwd < 0 || !mkdtemp(dir) || chdir(dir) || mkdir("logs", 0700))
+		exit(2);
+	void *data = NULL;
+	size_t size = 0;
+	CHECK(fw89_log_zip(&data, &size, stop_pack, NULL) == -ENODATA);
+	CHECK(fw89_log_zip(&data, &size, stop_pack, &u) == -ECANCELED);
+	FILE *file = fopen("logs/dmesg.log", "wb");
+	CHECK(file);
+	if (!file)
+		return;
+	uint32_t x = 1;
+	for (unsigned i = 0; i < 80000; i++) {
+		x = 1664525u * x + 1013904223u;
+		fputc(x >> 24, file);
+	}
+	CHECK(!fclose(file));
+	CHECK(!mkdir("logs/sub", 0700));
+	CHECK(!link("logs/dmesg.log", "logs/sub/crash.log"));
+	CHECK(!symlink("../outside", "logs/link"));
+	unsigned port = py_start(TLS_FIXTURES "/server.pem", TLS_FIXTURES "/server.key", "");
+	snprintf(u.port, sizeof(u.port), "%u", port);
+	u.https = true;
+	fetch *f = fetch_upload_logs(&u, 0, &err);
+	CHECK(f);
+	if (f) {
+		CHECK(!fetch_finish(f, &res));
+		CHECK(res.status == 200 && !res.incomplete);
+		free(res.body);
+	}
+	py_stop();
+	CHECK(!unlink("logs/link"));
+	CHECK(!unlink("logs/sub/crash.log"));
+	CHECK(!rmdir("logs/sub"));
+	for (int i = 0; i < 26; i++) {
+		char name[32];
+		snprintf(name, sizeof(name), "logs/copy%d", i);
+		CHECK(!link("logs/dmesg.log", name));
+	}
+	CHECK(fw89_log_zip(&data, &size, stop_pack, NULL) == -EFBIG);
+	for (int i = 0; i < 26; i++) {
+		char name[32];
+		snprintf(name, sizeof(name), "logs/copy%d", i);
+		CHECK(!unlink(name));
+	}
+	CHECK(!unlink("logs/dmesg.log"));
+	CHECK(!rmdir("logs"));
+	CHECK(!fchdir(cwd));
+	close(cwd);
+	CHECK(!rmdir(dir));
+}
+
 static void test_https(void) {
 	uint8_t *ca1, *ca2;
 	size_t n1, n2;
@@ -754,6 +817,8 @@ static void test_https(void) {
 	CHECK(fw89_tls_trust(ca1, n1) == 0);
 	CHECK(fw89_tls_trust(ca1, n1) == 0); /* twice is fine */
 	CHECK(fw89_tls_trust(ca_ec, n3) == 0); /* the P-384 CA */
+
+	test_upload();
 
 	/* TLS 1.3 and TLS 1.2, by name and by address, an EC and an RSA certificate, a P-384 CA. */
 	CHECK(tls_get("server", "", "127.0.0.1", "/echo?x=1&y=2") == 0);
