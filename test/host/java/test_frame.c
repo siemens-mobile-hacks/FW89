@@ -27,6 +27,12 @@ static void *write_pixel(void *arg) {
 	return NULL;
 }
 
+static void *write_row(void *arg) {
+	int *row = arg;
+	row[6] = (int)java_frame_write(row, 6, 0, 6, 0, 2, 6, 1);
+	return NULL;
+}
+
 static void take(unsigned number, int x, int y, int w, int h) {
 	int area[4];
 	CHECK_INT(java_frame_take(area), number);
@@ -204,5 +210,39 @@ int main(void) {
 	CHECK_INT(java_frame_size(&w, &h), 0);
 	java_frame_close();
 	CHECK_INT(java_frame_size(&w, &h), -ENOENT);
+	/* A repeated full-width flush can finish during a hold. Keep earlier damage,
+	   including on the first frame. The clipped write starts one row into page. */
+	java_frame_reset();
+	CHECK_INT(java_frame_write(page, 24, 0, 6, 0, 0, 6, 4), 1);
+	view = java_frame_open(&w, &h);
+	CHECK(view);
+	java_frame_hold();
+	CHECK_INT(java_frame_write(page, 24, 0, 6, 0, 0, 6, 4), 2);
+	take(2, 0, 0, 6, 4);
+	CHECK_INT(java_frame_write(page, 24, 6, 6, 0, 1, 6, 1), 3);
+	take(3, 0, 0, 0, 0);
+	java_frame_release();
+	CHECK_INT(java_frame_write(page, 24, 0, 6, 0, -1, 6, 3), 4);
+	java_frame_hold();
+	CHECK_INT(java_frame_write(page, 24, 0, 6, 0, -1, 6, 3), 5);
+	take(5, 0, 0, 6, 2);
+
+	/* Only the last pixel's alpha differs, in the tail after the four-word loop. */
+	int row[7];
+	for (int i = 0; i < 6; i++)
+		row[i] = page[12 + i];
+	row[5] ^= 0x01000000;
+	CHECK_INT(sem_init(&waiting, 0, 0), 0);
+	CHECK_INT(pthread_create(&writer, NULL, write_row, row), 0);
+	CHECK_INT(sem_wait(&waiting), 0);
+	CHECK_INT(view[17], page[17]);
+	java_frame_release();
+	CHECK_INT(pthread_join(writer, NULL), 0);
+	CHECK_INT(sem_destroy(&waiting), 0);
+	CHECK_INT(row[6], 6);
+	CHECK_INT(view[17], row[5]);
+	take(6, 0, 2, 6, 1);
+	java_frame_ended();
+	java_frame_close();
 	return check_result("java frame");
 }

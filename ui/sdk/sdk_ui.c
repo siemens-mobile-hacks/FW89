@@ -1128,18 +1128,25 @@ static void java_event(uint16_t type) {
 	deliver(&ev);
 }
 
-/* A game that draws faster than this isn't slowed down: it waits while a frame goes to the panel
-   (up to 15 ms), so only the newest one is shown. */
+/* Show the newest frame. On compact screens a full send takes about 15 ms. Allow an
+   earlier next frame there, but leave the VM a longer turn after two close sends. */
 #define JAVA_FRAME_MS 30
 
 static lv_timer_t *java_late; /* a frame came too soon after the last one shown */
 static uint32_t java_shown;
+static uint32_t java_interval = JAVA_FRAME_MS;
+
+static void java_show(void) {
+	uint32_t now = ui_ms();
+	java_interval = UI_DENSITY_COMPACT && now - java_shown >= JAVA_FRAME_MS ? 20 : JAVA_FRAME_MS;
+	java_shown = now;
+	java_event(JAVA_EVT_FRAME);
+}
 
 static void java_late_cb(lv_timer_t *lt) {
 	(void)lt; /* it ran once: LVGL deletes it */
 	java_late = NULL;
-	java_shown = ui_ms();
-	java_event(JAVA_EVT_FRAME);
+	java_show();
 }
 
 static void java_in(const struct bus_msg *m) {
@@ -1147,14 +1154,15 @@ static void java_in(const struct bus_msg *m) {
 	if (m->h.type == JAVA_EVT_FRAME) {
 		if (java_late)
 			return;
-		if (since < JAVA_FRAME_MS) {
-			java_late = lv_timer_create(java_late_cb, JAVA_FRAME_MS - since, NULL);
+		if (since < java_interval) {
+			java_late = lv_timer_create(java_late_cb, java_interval - since, NULL);
 			if (java_late) {
 				lv_timer_set_repeat_count(java_late, 1);
 				return;
 			}
 		}
-		java_shown = ui_ms();
+		java_show();
+		return;
 	} else if (m->h.type == JAVA_EVT_STATE && java_late) {
 		/* The app shows the last frame with the run's end. */
 		lv_timer_delete(java_late);

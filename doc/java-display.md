@@ -17,8 +17,8 @@ the UI thread, so waiting for the display matters as well as CPU time.
    scaled window is enlarged as it is written; its tables and two cached rows (about 3 KiB on the
    EL71) are allocated with the first one.
 2. **A view pins the frame.** `fw89_java_frame_el` opens one when a frame exists. To read pixels the
-   UI takes a separate, short hold; the writer, window changes and a reset wait for its end on a
-   condition variable, so no refresh shows half of two frames. The frame is freed when the VM has
+   UI takes a separate, short hold. Pixel changes, window changes and a reset wait for its end
+   on a condition variable, so no refresh shows half of two frames. The frame is freed when the VM has
    ended and the last view is closed. A new run can reuse and clear a buffer that the previous
    screen still pins.
 3. **Direct:** `fw89_java_frame_show` takes the dirty area. When the frame is in front, unscaled by
@@ -33,9 +33,26 @@ the UI thread, so waiting for the display matters as well as CPU time.
 A window change repaints the borders. An element that the UI scales is refreshed whole, because
 frame coordinates aren't display coordinates there.
 
-A second buffer would spare the VM the waits for the UI's hold, at 300 KiB on the EL71. Emulated
-games wait little (the 2 Fast 2 Furious race not at all, a full-screen test 10 to 14 ms per wait),
-so there is one.
+A second buffer would cost 300 KiB on the EL71. Waits depend on the game. The 2 Fast 2 Furious
+race rarely waits. Other games repaint an identical screen many times during one transfer.
+
+## Repeated frames and pacing
+
+During a hold, a full-width, contiguous write to an unscaled full screen can compare the incoming
+rows with the held pixels while the panel reads them. This is limited to 132×176 words per write.
+If every word matches, including alpha, the flush advances the frame number without waiting or
+adding damage. Earlier damage stays pending. Any difference takes the ordinary wait and copy path.
+The first frame, scaled windows, partial-width writes and the two-destination GameCanvas path
+always use the ordinary path. The graphics counters charge comparison time to `java_write`,
+including a zero-pixel write for an identical flush. Only the subsequent wait is in `java_wait`.
+
+The UI keeps one notification pending and presents the newest frame. On a compact screen after a
+gap of 30 ms or more it can take the next frame after 20 ms. A shorter gap restores the 30 ms
+interval for the next send, leaving the VM time to draw. Other screens keep the 30 ms interval.
+The actual period depends on the timer tick and time spent in the UI. More transfers can increase
+panel load and time spent waiting when every frame differs. Skipping duplicates can reduce the
+transfer count without losing a change. Check the controls and scene alongside the counters with
+[the gameplay scripts](java.md#playing-a-game-on-the-s75).
 
 ## Measurements
 
@@ -66,6 +83,28 @@ To repeat the race with a local jar:
 ```
 
 The console says `gfx-java: direct` or why not, at each change.
+
+### S75 gameplay
+
+S75 debug emulator, default timing. Each side uses the same jar and keys on a fresh phone.
+The reference has a fixed 30 ms minimum and waits before copying every held frame. Both sides
+have the same VM, blitter and MIDP startup behaviour. The table gives medians of three reviewed
+play windows per build. Transfers are direct sends per second. Wait is the fraction of the
+window spent waiting to write to the frame.
+
+| Game | Reference transfers/s | Current transfers/s | Reference wait | Current wait |
+|---|---:|---:|---:|---:|
+| Tower Bloxx | 25.0 | 33.4 | 35% | 32% |
+| Zuma | 25.2 | 33.3 | 34% | 14% |
+| Collapse! | 25.3 | 33.3 | 36% | 2% |
+| Air Strike 1944 | 25.4 | 33.4 | 35% | 47% |
+
+Across 79 titles the median per-game change in direct sends is +0.8%. Among the 26 titles
+already reaching 23 sends/s or more on the reference the median change is +31%. Games with a
+fixed tick often stay at their own rate. For Air Strike the extra sends reduce the number of
+flushes the VM finishes, from 268/s to 215/s. Worms 2006 drops from 20.5 to 16.6 sends/s.
+The games can vary their maps, opponents and timing between runs. The figures include repeated
+frames and say nothing about how many game logic steps ran.
 
 ## Checking on a phone
 
