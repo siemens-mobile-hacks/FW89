@@ -272,7 +272,9 @@ interoperability with real clients nor radio behaviour.
 
 ### Virtual peer
 
-It needs BlueZ's `btvirt` with private socket support (`-s[path]`), on `PATH` or in `BTVIRT`.
+It needs BlueZ's `btvirt` with private socket support (`-s[path]`), on `PATH` or in `BTVIRT`;
+`tools/emu/btvirt.sh` finds it, or builds it, for the full levels of
+[check.sh](testing.md#checks).
 
 ```sh
 export PMB887X_EMU=/path/to/pmb887x-emu/build/pmb887x-emu

@@ -239,7 +239,8 @@ static int input_thread(int argc, char *argv[]) {
 	UNUSED(argv);
 	for (;;) {
 #ifdef FW89_S66_RAM_LIGHT
-		if (hal_s66_light_armed() && timeout > 250 && !asleep)
+		/* Before the light is on too: nothing wakes this thread when it comes on. */
+		if (timeout > 250 && !asleep)
 			timeout = 250;
 #endif
 		bool ready = input_wait(&ev, timeout);

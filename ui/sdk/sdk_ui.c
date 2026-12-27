@@ -637,7 +637,8 @@ static void battery_in(const struct powerd_battery *b, bool notify) {
 	if (ui_power.batt_override)
 		return;
 	bool was = ui_status.charging;
-	ui_status.battery = b->percent;
+	/* No voltage, no level: the reading failed. */
+	ui_status.battery = b->mv || b->percent ? b->percent : FW89_BATTERY_UNKNOWN;
 	ui_status.charging = b->charging;
 	if (!notify)
 		return;
@@ -996,6 +997,11 @@ static bool playback_in(const struct bus_msg *m) {
 				           (a->u.error.error == -ENOENT || a->u.error.error == -EIO ||
 				                   a->u.error.error == -ENODEV);
 				ui_toast_show(ui_tr(out ? "ui.no_card" : "ui.cant_play"), FW89_ICON_WARNING);
+			} else if (a->u.error.source == AUDIOD_ERROR_OUTPUT && a->u.error.error == -ENODEV &&
+			           play_now.state == AUDIOD_PLAYING) {
+				/* A song or a video's sound, not a key tone. */
+				printf("ui: no known loudspeaker on this phone\n");
+				ui_toast_show(ui_tr("ui.no_speaker"), FW89_ICON_WARNING);
 			}
 			break;
 		default:
@@ -2072,6 +2078,9 @@ void ui_sdk_start(struct bus *bus) {
 				                                 ? POWERD_EMPTY_COUNTDOWN_S
 				                                 : st.battery.percent;
 			}
+		} else if (!ui_power.batt_override) {
+			/* A phone whose battery powerd can't read. */
+			ui_status.battery = FW89_BATTERY_UNKNOWN;
 		}
 	}
 	/* The default cap without a settings file, so that the log has the clock from the start

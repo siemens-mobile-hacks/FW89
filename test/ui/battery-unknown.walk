@@ -1,0 +1,18 @@
+# SPDX-License-Identifier: MIT
+# A phone whose battery FW89 can't read: the status bar shows neither icon nor percentage and About
+# shows no level. A charger is still shown.
+cfg noanim=1 hold=1 clock=14:41 date=2026-12-06 lang=en theme=dark build=fixed
+status batt=unknown card=0 play=none charging=0 locked=0
+cpu 25 52
+expect home
+shot home
+key center
+key hash
+key 9
+expect about/about
+key up
+key up
+key up
+shot about
+status charging=1
+shot charging

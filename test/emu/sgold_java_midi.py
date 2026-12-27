@@ -82,7 +82,7 @@ def main():
             emu.phone_sleep(a.name, 3)
             require('fw89_main: audiod 0' in con.text(), 'audio service unavailable')
             # Launcher → Apps (7) → the one MIDlet, after Alarm to Disk usage.
-            for key in ['kp_enter', '7', *['down'] * 8, 'kp_enter']:
+            for key in ['kp_enter', '7', *['down'] * 7, 'kp_enter']:
                 mark = len(con.text())
                 monitor(a.name, f'sendkey {key} 100')
                 wait(con, r'sgold: \w+ release', mark)

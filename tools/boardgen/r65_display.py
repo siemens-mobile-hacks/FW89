@@ -6,8 +6,9 @@ doc/hw/sgold-sirius.md, doc/hw/sgold-sk65.md, doc/hw/sgold-small-panels.md). too
 board -> (bridge, wide, panel, width, height)
   bridge: 's1d13716', 's1d13732' or None (serial DIF straight to the panel)
   wide:   the stock starts the bridge in 16-bit mode (00/14/1600); otherwise 8-bit (40/4C/00/80/03)
-  panel:  the panel controller FW89 drives (tools/boardgen/overlay.py PANELS)
-  width, height: the panel's visible pixels; FW89 renders 132x176 and drops what doesn't fit
+  panel:  the panel FW89 assumes until it has found the phone's own at start, which may be any its
+          stock selects (hal/src/dif/sgold_display.c; tools/boardgen/overlay.py PANELS)
+  width, height: that panel's visible pixels
 """
 
 R65_DISPLAY = {
@@ -22,8 +23,7 @@ R65_DISPLAY = {
     'cx75': ('s1d13732', True, 'pcf8882', 132, 176),
     'm75': ('s1d13732', True, 'ssd1286', 132, 176),
     'sk65': (None, True, 'lr38826', 132, 176),
-    # The traced types of doc/hw/sgold-small-panels.md (codes 28, 2A, 39); the stocks also select
-    # codes 29/2F (c65, c6v), 36 (c72) and 37 (cf75) on other straps, not yet driven.
+    # Codes 28, 2A and 39 of doc/hw/sgold-small-panels.md.
     'c65': ('s1d13716', False, 'lh15kah2', 130, 130),
     'c6v': ('s1d13716', False, 'lh15kah2', 130, 130),
     'c72': ('s1d13716', False, 'lh15kah2', 130, 130),

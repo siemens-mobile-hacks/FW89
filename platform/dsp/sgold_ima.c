@@ -271,6 +271,10 @@ unsigned int sgold_ima_take_back(unsigned int max) {
 	return n;
 }
 
+bool sgold_audio_has_speaker(void) {
+	return hal_sgold_has_speaker();
+}
+
 int sgold_key_click(void) {
 	return hal_sgold_key_click() ? 0 : -EIO;
 }

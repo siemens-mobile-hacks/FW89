@@ -389,7 +389,10 @@ static int run(fw89_screen *s, const char *cmd, int n, char **args) {
 	} else if (!strcmp(cmd, "battery")) {
 		struct fw89_status st;
 		fw89_status_get(&st);
-		print(s, "%u%% %u mV %s\n", st.battery, st.battery_mv, st.charging ? TR("charging") : "");
+		if (st.battery == FW89_BATTERY_UNKNOWN)
+			print(s, "%s\n", fw89_tr("settings.unknown"));
+		else
+			print(s, "%u%% %u mV %s\n", st.battery, st.battery_mv, st.charging ? TR("charging") : "");
 	} else if (!strcmp(cmd, "sys")) {
 		struct fw89_device dev;
 		fw89_device_info(&dev);

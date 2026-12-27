@@ -76,10 +76,8 @@ const struct pmb887x_map g_pmb887x_map[] = {
         {0xa0260000, 0xa0000, PMB887X_RAM_UNCACHED},
         {0xa0300000, MIB(5), PMB887X_RAM_UNCACHED},
         {0xa0800000, MIB(6), PMB887X_ROM_CACHED},
-        {0xa0e00000, MIB(1), PMB887X_RAM_UNCACHED},
-        {0xa0f00000, 0xe0000, PMB887X_RAM_UNCACHED},
-        {0xa0fe0000, 0x20000, PMB887X_ROM_CACHED},
-        {0xa1000000, MIB(16), PMB887X_RAM_UNCACHED},
+        /* EELITE of layout A is in here: the storage makes it read-only (protect_eelite()). */
+        {0xa0e00000, MIB(18), PMB887X_RAM_UNCACHED},
 #elif defined(CONFIG_PMB887X_SGOLD_FULL)
         /* S66 RAM boot: the stock firmware stays read-only, so a stray store faults. Only the
          * stock FFS volumes are writable (hal_cfi_s66_ffs()), uncached for CFI status reads. */

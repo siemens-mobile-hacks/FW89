@@ -1,9 +1,13 @@
 /* SPDX-License-Identifier: MIT */
 #pragma once
 
+#include <stdbool.h>
 #include <stdint.h>
 
-/* S66 only, after successful dsp_init(). One owner supplies complete
+/* False on a phone whose loudspeaker's wiring no board describes: nothing can be heard there. */
+bool sgold_audio_has_speaker(void);
+
+/* After successful dsp_init(). One owner supplies complete
  * 16 kHz mono packets of 20 ms. Writes block when the queue is full.
  * Stop drains queued audio, then closes the mono route. */
 enum { SGOLD_IMA_DEPTH = 12 };
@@ -24,5 +28,5 @@ void sgold_ima_stats(struct sgold_ima_stats *out);
 /* The DSP synth's output gain (Q15, 32768 = the stock's level), audiod's volume on the S66
  * speaker, which has no steps. */
 int sgold_midi_gain(uint16_t gain_q15);
-/* The stock's key click on the PMIC (S66, S65), over whatever plays; no DSP. */
+/* The stock's key click on the PMIC, over whatever plays; no DSP. */
 int sgold_key_click(void);

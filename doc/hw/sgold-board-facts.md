@@ -2,7 +2,7 @@
 
 ## Summary
 
-What each SGOLD (PMB8875) phone's stock firmware does for five things that differ between boards,
+What each SGOLD (PMB8875) phone's stock firmware does for the things that could differ between boards,
 found once in the S66 stock in Ghidra and then read from every stock by an extractor in `tools/re/`
 whose `--check` compares it with FW89's board data ([../stock-analysis.md](../stock-analysis.md)).
 The per-board tables the checks use are in `tools/boardgen/r65_stock.py`.
@@ -10,10 +10,11 @@ The per-board tables the checks use are in `tools/boardgen/r65_stock.py`.
 | Topic | Extractor | Checked against | Result over the 94 SGOLD dumps |
 |---|---|---|---|
 | Memory card | `stock_card.py` | `R65_CARD_SLOT` | S66, S65, SP65, CX75 and M75 stocks run the bridge card driver; no other stock has it |
-| Keypad map | `stock_keypad.py` | the bsp key matrix (`r65_board(name).keys`, SK65 both layouts) | every board matches except the side keys of CX75, M75 and CF75 (fact 13) |
+| Keypad map | `stock_keypad.py` | the bsp key matrix (`r65_board(name).keys`, SK65 both layouts) | every board matches (side keys of the CX75, M75 and CF75: facts 13-14) |
 | Battery, PMIC | `stock_battery.py` | `R65_BATTERY` | every stock: EELITE block 67, 20 bytes, version 0; PMIC at I2C 0x31; EELITE at A0FE0000 or A0020000 |
+| Measuring, vibrator | `stock_measure.py` | the S66 stock's routines, by hash | every stock measures its battery and temperature and drives the vibrator as the S66 (facts 27-29) |
 | Light | `stock_light.py` (emulator, one dump per phone) | `R65_LIGHT` | every stock that lights switches VBOOST_EN; first level 40 (M75 fades in to 24); M65 and SP65 don't reach their light-on |
-| Loudspeaker | none yet | | not extracted: no stock enables it in a boot without a sound (facts 25-26) |
+| Loudspeaker | `stock_speaker.py` (emulator, one dump per phone) | `R65_SPEAKER` | three routes through the PMIC: mono, mixed (C75, ME75), Sirius (CX75, M75); one key click (facts 30-33) |
 
 Dumps: the clean S65v58, S66v34, CX65v50, CX70v56, M65v58, C65v56, C72v22, C75v24, CF75v23, ME75v22,
 CX75v13, CX75v25, M75v25, SK65v50 and SL65v53 of `/workspace/fullflashes/clean-fullflashes`, and the
@@ -46,7 +47,7 @@ hexadecimal unless they are counts.
 | 11 | A matrix record's value is the port word with one bit low: bit 8c + n is KP_OUTc and KP_INn, the bsp's [n, c] (R65 bsp: `out` = KP_IN, `in` = KP_OUT). A ground record has bit n low: KP_INn to ground, bsp [n, 10]. The S66's type-6 table: '*' [0,0], '7' [1,0], '4' [2,0], '1' [3,0], 0B SEND [4,0]; '0' [0,1], '8' [1,1], '5' [2,1], '2' [3,1], 01 left soft [4,1]; '#' [0,2], '9' [1,2], '6' [2,2], '3' [3,2], 04 right soft [4,2]; 3C down [0,3], 3D left [1,3], 1A centre [2,3], 3E right [3,3], 3B up [4,3]; ground 11 [0,10], 0C End [1,10], 0E [3,10], 0D [4,10]. These are the bsp's 23 positions plus End on KP_IN1, with the codes the EL71 and S75 stocks give these keys ([keypad.md](keypad.md) facts 17-18). | s66 | A0096758 (RAM A8721410) | from stock code |
 | 12 | The expander table (kind 2, mobile type F) holds the SK65 keypad expander's event codes: row = bits 6-4 minus 2 (mod 8), line = low nibble minus 1, low nibble 9 a ground contact (bsp [row, 10]). The SK65v50 table (A0096B5C, counts A0B3EB0C: 60, 0) has 60 entries: exactly the bsp's 59 contacts (both layouts share the positions, [sgold-sk65.md](sgold-sk65.md) fact 5) and End at [0,10] (PX_IN0, the bsp's `ON_OFF_OUT`). | sk65 | `stock_keypad.py` | from stock code |
 | 13 | **Per stock**, the table of the mobile type its own hardware check requires ([sgold-hwid.md](sgold-hwid.md) fact 6; CX70, which has none: the bsp straps' type 0). Selector / type / table: CX65v50 A1233B54 / 0 / A0096164; CX70v56 A1162660 / 0 / A009685C; M65v58 A1234404 / 4 / A0096400; C65v56 A1151398 / 7 / A0096DF0 (C6V the same type); C72v22 A115AD10 / 14 / A00975B0; C75v24 A07DD660 / 9 / A0096E08; ME75v22 A07DD338 / 13 / A0096E0C: 20 matrix keys, 11 and End on ground. S65v58 A125304C / 6 / A0096870 (SP65 type 3, the same table contents): as fact 11. SL65v53 A123C9FC / 11 / A0096580 (kind 1): SEND, left and right soft on ground lines 2-4, 0D, 0E, 06 at [4,0], [4,1], [4,2]. CX75v25 A0832698 / 1 / A0097448, CX75v13 A083064C, M75v25 A0831578 / 2 / A0097448, CF75v23 A07E4B8C / 10 / A0097A6C (kind 3): as the S65 but **15 at [3,10] and 14 at [4,10]** where the S65 has 0E and 0D. All dumps of a model give the same table. | all SGOLD | `stock_keypad.py` | from stock code |
-| 14 | On the S65 stock at idle, [4,10] (code 0D, the bsp's VOLUME_UP) opens the dictaphone ("no records"; held 2 s it records). On the CX75 stock at idle, [4,10] (code 14) shows "An error occurred!", [3,10] (15) shows nothing, and [4,10] held 2 s ended the emulator. In the S75 stock 14 is the camera key and 15 its play key ([keypad.md](keypad.md) fact 18). | s65, cx75 | `emu.py key ... kp_add` on idle, virtual SIM, screenshots (not committed) | verified (emulator) |
+| 14 | On the S65 stock at idle, [4,10] (code 0D, the bsp's VOLUME_UP) opens the dictaphone ("no records"; held 2 s it records). On the CX75 stock at idle, [4,10] (code 14) shows "An error occurred!", [3,10] (15) shows nothing, and [4,10] held 2 s ended the emulator. In the S75 stock 14 is the camera key and 15 its play key ([keypad.md](keypad.md) fact 18); FW89 gives [4,10] and [3,10] of the CX75, M75 and CF75 these roles (`R65_SIDE_KEYS`). | s65, cx75 | `emu.py key ... kp_add` on idle, virtual SIM, screenshots (not committed) | verified (emulator) |
 
 ### Battery and PMIC
 
@@ -57,7 +58,16 @@ hexadecimal unless they are counts.
 | 17 | Every SGOLD dump's EELITE holds block 67, version 0, 20 bytes. The EELITE partition (20000 bytes) is at A0FE0000 on the S66, S65, SP65, CX65, CX70, M65, C65, C6V, C72 and SL65, at A0020000 on the C75, CF75, ME75, CX75, M75 and SK65 (also [../stock-analysis.md](../stock-analysis.md), bootcore service hook). | all SGOLD | `stock_battery.py` (eelite.c's block lookup) | from stock data |
 | 18 | `pasic_write_reg` (A10BEB70), when the bus is polled (`i2c_is_polled` A1131C30), calls `i2c_write_polled` (A1131C48) with I2C address 31 (`ldrb r2,[r5]; mov r1,r6; mov r0,#31; bl`, A10BEBA0). Every SGOLD stock has it with 31: S65v58 A12A8400, CX65v50 A1271224, CX70v56 A11ABC14, M65v58 A1271AE4, C65v56 A1197E70, C72v22 A11A4B94, SL65v53 A127CAC4, C75v24 A088B790, CF75v23 A08947C0, ME75v22 A088AD00, CX75v13 A0AC58E0, CX75v25 A0AC7EC4, M75v25 A0AC7570, SK65v50 A09DF280. | all SGOLD | `stock_battery.py` | from stock code |
 | 19 | The S66 stock has no decode of the PMIC's IDENTIFICATION like the SGOLD2 stocks' (`id & 87` against 84, 04, 85, 05, 86, [pmic.md](pmic.md) fact 16): no `and #87` followed by those compares in the dump. The emulator's R65 profiles answer FC, the Sirius profiles (CX75, M75) 94 ([pmic-stock-writes.md](pmic-stock-writes.md)). | s66 | instruction search over the S66 dump | from stock code (absence) |
-| 20 | FW89's battery reading (`platform/power/sgold_battery.c`) reads block 67 version 0, 20 bytes from EELITE at A0FE0000 on the S66, S65 and CX70. By facts 16-17 the same reading holds on every SGOLD board with the EELITE address of fact 17. | all SGOLD | facts 16-17 | inference |
+| 20 | FW89's battery reading (`platform/power/sgold_battery.c`) reads block 67 version 0, 20 bytes from the board's EELITE (fact 17) on every SGOLD board; a phone no board knows has no EELITE address and no reading. | all SGOLD | facts 16-17, 27-28; `test/emu/phone_smoke.py` on all 16 phones (3.67-3.80 V against the emulator's 3.80 V) | verified (emulator) |
+| 27 | **Measuring:** every SGOLD stock has the S66's routines instruction for instruction (branch targets and literal offsets aside): the ADC's start (S66 A105AED4), read (A105AF78), channel select (A105B010) and averaged measurement (A0AB983C), code to mV (A11E7900), temperature (A1602160) and its table search (A1602044). The ADC_CTRL words of the measuring channels are the same ten in all: 2, 4018 (three times), 4008, 42, 4058 (three times), 4048 (S66 A15A7258). Every stock's addresses are in the tool's output. | all SGOLD | `stock_measure.py --check` | from stock code |
+| 28 | **Level curve:** the voltage-to-level table (29 entries, 4150 down to 3650 mV; S66 A0C1CE98) is the same in every stock except the ME75's (A09F2082: 4189 down to 3423 mV). FW89 uses the S66's on every phone, so an ME75 shows other percentages than its stock between the same voltages. | all SGOLD | raw comparison | from stock data |
+| 29 | **Charging:** the charge switch (SetChargeEnabled, S66 A10078FC) and the overvoltage guard (A11C222C) are the S66's in every stock. The charge current routine (SetChargeCurrent, A1007998) is the S66's on the S65, SP65, CX65, CX70, M65, C65, C6V, SL65 and SK65; on the C72, C75, ME75, CF75, CX75 and M75 its PM_CHARGE_UC resource is number 40 instead of 3D. Which pin that number stands for there is unknown. | all SGOLD | masked comparison as fact 27 | from stock code |
+
+### Vibrator
+
+The level, EELITE block 147, setting and register writers (S66 A14A19F4, A14A1CB4, A14A1AC4,
+A1007CAC) are the S66's in every stock, and every dump's block 147 has version 0 and 150 bytes
+(`stock_measure.py --check`). [vibra.md](vibra.md) describes them.
 
 ### Light
 
@@ -77,7 +87,19 @@ SP65 and C6V dumps (on `siemens-s65` and `siemens-c65`) and the M75 alternate im
 | # | Fact | Phones | Source | Confidence |
 |---|---|---|---|---|
 | 25 | The bsp drives every SGOLD board's loudspeaker from the PMIC's mono output (`LOUDSPEAKER` `port = { in = "PMIC:MONO" }` in `include/siemens-sgl-r65.toml` and `include/siemens-sgl-sirius.toml`; the C72 changes only the gain). The S66 stock switches it with MONO_CONTROL (42) = 02 and AMPLIFIER_GAIN_4_5 (50), its I2S pins GPIO 31-34 aside ([pmic-stock-writes.md](pmic-stock-writes.md), "S66 stock mono output"). | all SGOLD (bsp); s66 (stock) | bsp; pmic-stock-writes.md | bsp data; s66 verified (emulator) |
-| 26 | In the light runs no stock enables the loudspeaker: each writes MONO_CONTROL = 00 and AMPLIFIER_GAIN_4_5 = 39 once at start-up and nothing else to them (SP65 also 42 = 08). A per-stock answer needs a run that plays a sound. | as fact 21 | `stock_light.py` traces | verified (emulator) |
+| 26 | A start without a melody writes MONO_CONTROL = 00 and AMPLIFIER_GAIN_4_5 = 39 once and nothing else to them (SP65 also 42 = 08). | as fact 21 | `stock_light.py` traces | verified (emulator) |
+| 30 | **Mono route,** for the start melody: every audio register is cleared, then 5B = 72, 5C = 72, 5A = 03, 59 = 30, 52 = 72, 4F = 03, 42 = 02 and the gain in 50 at once or 0.2 s later: 8B on the S65, CX65, CX70, C65 and C72, 8C on the SL65 and SK65, 92 on the CF75. The C6V plays no melody; its tones take the same route with 59 = 00 and 50 = 97. The S66 dump plays none either ([pmic-stock-writes.md](pmic-stock-writes.md) has its route). | s66, s65, cx65, cx70, c65, c6v, c72, sl65, sk65, cf75 | `stock_speaker.py` | verified (emulator) |
+| 31 | **Mixed route,** C75 and ME75: 52 = 10, 4F = 05, 55 = 40, 56 = 01 instead of 52 = 72, 4F = 03; the rest as fact 30, gain 8B. | c75, me75 | `stock_speaker.py` | verified (emulator) |
+| 32 | **Sirius route,** CX75 and M75: 4D = 00 first and 5B = 7A; the rest as fact 30. Gain 90 on the CX75; the M75 dump's melody is muted (50 = B9), so its gain is unknown and FW89 uses the CX75's. The PMIC identifies itself with 94 (fact 19). | cx75, m75 | `stock_speaker.py` | verified (emulator) |
+| 33 | **Pins and key click:** GPIO 31-34 (I2S) change from 8500, 8100, 8500, 8500 to 2410, 2001, 2410, 2410 with the route on every stock seen in facts 30-32, as FW89 does. A key press on the idle screen writes 44 = 62, 46 = 67, 42 = 08 on every stock except the M75's, whose dump clicks no key. | as facts 30-32 | GPIO and PMIC traces | verified (emulator) |
+
+**Register 50 attenuates:** in the emulator the same song is 4 times (12 dB) quieter at 8B than at 83, and
+0.6 times that at 8C. The melody's gain follows the ringer volume its dump was left with, so it is
+one of the stock's steps, not the phone's limit; the loudest step of each stock isn't known.
+
+FW89 takes the route and gain from the board data (`R65_SPEAKER`): the S66, S65 and CX70 play at 83, the S66
+stock's in its media player, the others at their stock's melody gain and so more quietly. The M65 and SP65 take their relatives' values (CX65, S65): neither stock
+runs far enough (fact 23).
 
 Ghidra names in project `S66`: `keypad_select_table` A0BB2774,
 `keypad_lookup_code` A15C89FC, `battery_calibration_load` A1021CA8. The card routines of facts
@@ -85,13 +107,11 @@ Ghidra names in project `S66`: `keypad_select_table` A0BB2774,
 
 ## Open questions
 
-- What the codes 14 and 15 at [4,10] and [3,10] do on the CX75, M75 and CF75 (fact 14), and so
-  whether the bsp's VOLUME_UP and VOLUME_DOWN names fit those keys.
 - The meaning of the kind byte values 1 and 3, the third count byte (4), and code 06 at [4,2] on
   the SL65 (fact 13).
 - Whether the S1D13732 of the CX75 and M75 answers the identity check of fact 3 and has the
   S1D13716's card controller (fact 5): the stocks expect it to.
 - How the SGOLD stocks identify the PMIC, if at all (fact 19).
-- How each stock other than the S66's switches the loudspeaker amplifier (facts 25-26), and
-  whether any SGOLD board has an amplifier outside the PMIC.
+- Each stock's loudest loudspeaker gain (fact 30; the M75's gain at all, fact 32), and whether any SGOLD board has an amplifier outside the PMIC.
+- The pin behind charge resource 40 on the C72, C75, ME75, CF75, CX75 and M75 (fact 29).
 - Light on the M65 and SP65 (fact 23).

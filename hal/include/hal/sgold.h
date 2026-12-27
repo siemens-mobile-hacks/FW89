@@ -8,14 +8,22 @@
 
 #include <board.h>
 
-/* The SGOLD phones whose stock was compared with the S66's for the battery, the charger, the mono
- * route and the key click (doc/hw/sgold-s66-charging.md "CX70"), on the same D1094 and flash
- * layout A. */
-static inline bool hal_sgold_s66_like(void) {
-	return fw89_board_is(FW89_PHONE_S66) || fw89_board_is(FW89_PHONE_S65) ||
-	       fw89_board_is(FW89_PHONE_CX70);
+/* The battery, the board temperature and the vibrator work as on the S66 on every SGOLD phone with a
+ * board (doc/hw/sgold-board-facts.md, facts 27-29). A phone without one has no known EELITE. */
+static inline bool hal_sgold_measures(void) {
+	return fw89_board()->eelite != 0;
 }
 
+/* The panel fitted to this phone, found by hal_sgold_display_init() from the straps the stocks
+ * read; before that, the board's usual one. code: the stocks' number of the display type
+ * (doc/hw/sgold-small-panels.md). */
+struct hal_sgold_panel {
+	uint8_t code, width, height;
+	const char *name;
+};
+const struct hal_sgold_panel *hal_sgold_panel(void);
+/* The phone's contrast setting (EEFULL 5007), before the init; 7F otherwise. */
+void hal_sgold_display_contrast(uint8_t value);
 bool hal_sgold_display_init(void);
 bool hal_sgold_display_write(unsigned x, unsigned y, unsigned w, unsigned h,
         const uint16_t *pixels, unsigned stride);
@@ -38,7 +46,8 @@ bool hal_sgold_light_pwm(unsigned pwm);
  * log of what was detected and what was assumed ("" otherwise). */
 bool hal_sgold_generic(void);
 void hal_sgold_ram_probed(uint32_t bytes);
-/* What the display found on such a phone: the bridge (enum fw89_bridge), its mode, the panel. */
+/* What the display found on such a phone: the bridge (enum fw89_bridge), its mode, the panel.
+ * Ignored when the nearest board is the same model. */
 void hal_sgold_generic_bridge(uint8_t bridge, bool wide, uint8_t panel);
 size_t hal_sgold_generic_text(char *buf, size_t size);
 
@@ -93,10 +102,12 @@ int hal_sgold_pmic_sim(bool on, int16_t *enable, int16_t *voltage);
  * and SUPPLY_ENABLE_3 = 21, 23 (on) or 20 (off). 0, -ENODEV elsewhere or -EIO. */
 int hal_sgold_pmic_rf(bool on, bool hd155155);
 
-/* S66 D1094xx mono path only, doc/hw/pmic-stock-writes.md. The DAC runs in the 16 kHz family
+/* Whether this phone's way to the loudspeaker is known (R65_SPEAKER; not on one no board knows). */
+bool hal_sgold_has_speaker(void);
+/* That way, as the board's stock switches it (doc/hw/sgold-board-facts.md facts 30-33). The DAC runs in the 16 kHz family
  * (PCM), or the 32 kHz one with khz32 (the DSP synth, doc/hw/sgold-s66-dsp.md "Stock MIDI"). */
 bool hal_s66_speaker(bool on);
 bool hal_s66_speaker_rate(bool on, bool khz32);
-/* The stock's key click on the PMIC's click generator (S66, S65, CX70); false elsewhere or on a bus
+/* The stock's key click on the PMIC's click generator; false without a known speaker or on a bus
  * error. */
 bool hal_sgold_key_click(void);

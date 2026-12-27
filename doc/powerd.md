@@ -317,7 +317,7 @@ has switched the phone off 15 s after the EMPTY alert (no UI, a stuck UI), power
 
 ### SGOLD battery protection
 
-The S66, S65 and CX70 have the same alerts, countdown and switch-off, with simpler tests
+The SGOLD phones have the same alerts, countdown and switch-off, with simpler tests
 (`src/sgold_low.c`), because their level is the voltage's and no stock cut-off of theirs is known.
 All use the median of 5 readings, one every 2 s, taken under the same load (the screen lit or
 playback):
@@ -329,7 +329,8 @@ playback):
   boards. They have not been checked against a real battery running out.
 - A supply that charges ends both. One that charges nothing doesn't, as above.
 - There is no start check: a phone started with an empty battery shows the alert and switches off.
-- The other SGOLD phones have no battery reading in FW89, so no protection either.
+- A phone no board knows has no battery reading, so no protection either. The UI then shows no level
+  (`FW89_BATTERY_UNKNOWN`), and Erase drives and Drive sizes ask for a full charge first.
 
 Empty is the cut-off only, as in the stock (facts 20–21): its 0–10 level reaching 0 (≤ 5 %)
 raises its low message, not the empty one. A level alone never switches off: the stock S68 shows
@@ -471,8 +472,7 @@ The SGOLD flash image's powerd (`src/sgold_powerd.c`) runs the same
 policy for the screen: activity, screen-off, inhibit and the three settings. The brightness levels,
 the dim level and the fade write the same PWM values as on SGOLD2, on the stock's 0x50 scale (the
 CX70's level 5 is the full 0x50) ([hw/backlight.md](hw/backlight.md) fact 10, "What FW89 does"). On
-boards without FW89's battery reading (every SGOLD board but the S66, S65 and CX70,
-`platform/power/sgold_battery.c`) it runs the screen policy alone and answers the status request
+phones without a battery reading (one no board knows, `platform/power/sgold_battery.c`) it runs the screen policy alone and answers the status request
 with -ENODEV. The SGOLD RAM image has no powerd; its input thread turns the light off after 15 s.
 
 ## Start, boot screen, charge-only and alarm mode
@@ -530,7 +530,7 @@ SGOLD) and `power_charge_supported()`; elsewhere the supply shows as paused, "un
 | E71 | enabled (its stock is the EL71's code and tables) | charged; the PMIC once switched it off on overvoltage with the radio on |
 | S75 | enabled | not recorded |
 | S66, S65, CX70 | enabled (D120) | not recorded with a wall charger |
-| other SGOLD boards | "unsupported": same stock code, but FW89's PMIC access, GPIO 44 and temperature path are unverified there | – |
+| other SGOLD boards | "unsupported": CX65, C65, C6V, M65, SP65, SL65 and SK65 have the S66's charging code, the others another pin ([hw/sgold-board-facts.md](hw/sgold-board-facts.md) fact 29); none has been tried | – |
 
 RAM-boot images never charge. Only a wall charger (class 1, IRQ_STATUS_1 bit 0) charges: USB needs
 the USB stack's negotiation and the car kit (class 4) an accessory identification that FW89 doesn't

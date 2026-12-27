@@ -75,10 +75,13 @@ registers. `apps/` sees only `sdk/include/fw89` and POSIX. The full table is in
   between emulator builds is an emulator gap, not a reason to rerun elsewhere.
 - Iterate quickly: build the board you changed and run the tests that cover the change. No run
   longer than a few minutes in the middle of the work.
-- **Task agents never run the full `scripts/check.sh`,** and don't rerun main's failures to show
+- **`scripts/check.sh` without a flag starts every phone once** (`phone-smoke`); the full check is
+  `CHECK_FULL=1`, and `CHECK_FULL=all` adds the SGOLD tests on every phone
+  ([doc/testing.md](doc/testing.md#checks)).
+- **Task agents never run the full check,** and don't rerun main's failures to show
   they aren't theirs. They run lint, the host tests their change touches, and the emulator tests
   that cover the change (`CHECK_TESTS=…`), then hand off.
-- **The coordinator runs the full check once per handed-off branch,** after the agent has
+- **The coordinator runs the full check (`CHECK_FULL=1`; before a release `CHECK_FULL=all`) once per handed-off branch,** after the agent has
   finished, on the branch merged with current main. Failures go to a new task agent, which
   reruns only the failed tests (`CHECK_TESTS`, `CHECK_BOARDS`), never the full check. Screenshot
   goldens are regenerated in that step too
