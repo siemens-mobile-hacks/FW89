@@ -717,7 +717,9 @@ def sg_boot(a, name, flash, gdb_cmds=None):
     if gdb_cmds:
         script = ROOT / 'build/run' / name / 'inject.gdb'
         script.write_text('\n'.join(['set pagination off', 'set confirm off',
-                                      'set architecture armv5te',
+                                      # 2 s by default: an answer later than that is taken for the
+                                      # next question's
+                                      'set remotetimeout 120', 'set architecture armv5te',
                                       f'target remote localhost:{GDB_PORT}',
                                       f'hbreak *0x{sg_symbol(GDB_BREAK):x}', 'continue',
                                       *gdb_cmds, 'delete', 'detach', 'quit']) + '\n')
