@@ -478,12 +478,24 @@ static int data_response(uint32_t *r1) {
 
 static void log_data(unsigned int index, uint32_t arg, unsigned int done, unsigned int blocks,
         int ret, uint16_t events, uint16_t status) {
-	if (ret < 0 || verbose)
-		hal_log(ret < 0 ? HAL_LOG_WARN : HAL_LOG_INFO,
-		        "card: CMD%u %08lx block %u of %u -> %d 6008=%04x 6106=%04x", index,
-		        (unsigned long)arg, done, blocks, ret, events, status);
-	if (ret == 0)
+	if (ret < 0) {
+		/* What the controller and the card said: a card that refuses the command sends no data. */
+		uint8_t bytes[16] = {0};
+		uint32_t r[4];
+		uint16_t now = 0;
+
+		rd(S1D_STATUS, &now);
+		response(false, bytes);
+		s1d_unpack(bytes, false, r);
+		hal_log(HAL_LOG_WARN,
+		        "card: CMD%u %08lx block %u of %u -> %d 6008=%04x 6106=%04x/%04x resp %02x %08lx",
+		        index, (unsigned long)arg, done, blocks, ret, events, status, now, bytes[0],
+		        (unsigned long)r[0]);
+	} else if (verbose) {
+		hal_log(HAL_LOG_INFO, "card: CMD%u %08lx block %u of %u -> 0 6008=%04x 6106=%04x", index,
+		        (unsigned long)arg, done, blocks, events, status);
 		verbose = false;
+	}
 }
 
 static bool read_fifo(uint8_t *dst) {

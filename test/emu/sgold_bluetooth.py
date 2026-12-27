@@ -60,9 +60,12 @@ def exercise(name, flash, phone):
             require('FW89 ' + phone.upper() in seen.values(), f'visible: {sorted(seen.values())}')
             bt(con, name, 'off', r'bt: state off error 0')
             time.sleep(1)
-            steps = stock_bluetooth.writes(trace.read_text(errors='replace'))
+            # The card's bridge runs on CLK32 too, and the emulator has no card slot: its detect line calls
+            # without end, and the driver keeps the bridge awake. The SK65 has no card.
+            shared = phone != 'sk65'
+            steps = stock_bluetooth.writes(trace.read_text(errors='replace'), shared)
             commands = [stock_bluetooth.command(p) for _, p in chip.packets if p[0] == 1]
-            problems = stock_bluetooth.check(steps, commands, fw89=True)
+            problems = stock_bluetooth.check(steps, commands, fw89=True, clock_shared=shared)
             require(not problems, '; '.join(problems))
             print('PASS start and stop as the stocks')
             for fault, how in FAULTS.items():

@@ -619,7 +619,10 @@ card out and look at it in a PC. The phone's log then has:
   [Seen on the owner's S66](#seen-on-the-owners-s66));
 * `card: the bridge's interrupt line works`, or that it doesn't;
 * `card: CMDn … -> 0 6008=… 6106=…` for the identification, then `storaged: card … mounted /card`;
-* a line for every failed operation with 6008 and 6106, and for the first write that went through.
+* a line for the first read or write that went through, and for every failed one:
+  `card: CMDn … block b of n -> error 6008=… 6106=before/after resp i …`. `resp` is the number of the
+  command the card answered (0 to 63) and its status. When it isn't the command that was sent, the
+  bridge lost a register write; when it is and no data came, the status says why.
 
 ## Not known
 

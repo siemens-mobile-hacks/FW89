@@ -69,9 +69,10 @@ COMMANDS = ['fc11 0100', 'fc8d 42eb8000', 'fc8d 42ec8000', 'fc1e record', 'fc1f 
             'fc11 0001', '0c03']
 
 
-def writes(trace):
+def writes(trace, clock_shared=False):
     """(time, name, value) from the menu's switch-on: the last time CLK32 comes on before a run of USART1
-    writes that opens it. The stock's initialisation at boot, which only closes it, comes before."""
+    writes that opens it. The stock's initialisation at boot, which only closes it, comes before. With
+    clock_shared something else holds CLK32: it is left out, and the list starts at USART1's clock."""
     out, clock = [], None
     for line in trace.splitlines():
         m = WRITE.match(line)
@@ -80,7 +81,7 @@ def writes(trace):
         t, address, value = float(m[1]), m[2], int(m[3], 16)
         if address == 'F45000AC':
             bit = value >> 24 & 1
-            if clock is not None and bit != clock:
+            if clock is not None and bit != clock and not clock_shared:
                 out.append((t, 'CLK32', bit))
             clock = bit
         elif address == '58':
@@ -88,7 +89,8 @@ def writes(trace):
         elif address in REGISTERS:
             out.append((t, REGISTERS[address], value))
     opened = next((i for i, (_, n, v) in enumerate(out) if (n, v & ~0x80) == ('CON', 0x8801)), len(out))
-    first = next((i for i in range(opened - 1, -1, -1) if out[i][1:] == ('CLK32', 1)), opened)
+    start = ('CLC', 0x200) if clock_shared else ('CLK32', 1)
+    first = next((i for i in range(opened - 1, -1, -1) if out[i][1:] == start), opened)
     return out[first:]
 
 
@@ -153,11 +155,13 @@ def run(path, phone, args):
             return writes(text), [command(p) for _, p in chip.packets]
 
 
-def check(steps, commands, fw89=False):
+def check(steps, commands, fw89=False, clock_shared=False):
     """Problems of a run without a fault: the stock's list isn't what FW89 does, or FW89's own run isn't."""
     got = [f'{n}={v:X}' for _, n, v in simplify(steps)]
     problems = []
     for what, want in (('open', OPEN_FW89 if fw89 else OPEN), ('fast', FAST), ('close', CLOSE)):
+        if clock_shared:
+            want = [w for w in want if not w.startswith('CLK32')]
         part, got = got[:len(want)], got[len(want):]
         if part != want:
             problems.append(f'{what}: written {" ".join(part)}, expected {" ".join(want)}')
