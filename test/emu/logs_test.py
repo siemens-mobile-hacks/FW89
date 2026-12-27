@@ -7,10 +7,12 @@
    the command thread's replies.
 2. "fw89 restart": /data's top holds FW89's folder fw89var (with logs/ and settings/) and none
    of the places FW89 wrote before D113.
-3. The first start wrote the EXIT log's block header and FW89's firmware info in the stock's format
-   (doc/hw/exit-crashlog.md, siesexit).
-4. An ordinary switch-off (END, Switch off, "power: off"), a power cycle: no turn-off record;
-   "logs: EXIT ... turn-off ... not recorded" in dmesg.log.
+3. The first start wrote the EXIT log's block header, FW89's firmware info and a turn-off record
+   (type 1, the PMIC's reason) in the stock's format (doc/hw/exit-crashlog.md, siesexit). The
+   emulator's PMIC always starts with "Undervoltage_REG_2a" (doc/emu-gaps/2026-12-06-pmic-d1094xx.md),
+   a fault; that ordinary turn-offs get no record is test_exitlog's.
+4. A switch-off (END, Switch off, "power: off"), a power cycle: one more turn-off record, the older
+   ones checked (F0); "logs: EXIT ... turn-off ... recorded" in dmesg.log.
    "fw89 logs assert": a task's assertion is in crash-1.log at once, its dump included.
 5. "fw89 logs crash": a data abort and the panic, first "crash: stopped radio=...", then "crash:
    report written to EXIT, seq <n>", and no
@@ -562,7 +564,7 @@ def check(a, base, name):
         # Other threads' console lines (the governor's "cpu: ... by=sim" at each SIM exchange)
         # can land inside a line of the cat: a line missing from one read is read again.
         wanted = [r'FW89 [0-9a-f]{8}', r'powerd: start mode=', r'data: ',
-                  r'logs: EXIT 0 crashes copied, turn-off \w+ not recorded ']
+                  r'logs: EXIT 0 crashes copied, turn-off Undervoltage_REG_2a recorded ']
         for _ in range(3):
             dmesg = phone.output('cat /data/fw89var/logs/dmesg.log')
             if dmesg is None:
@@ -596,7 +598,7 @@ def check(a, base, name):
         assertion(phone, failures)
 
         first = flash
-        # An ordinary switch-off and a power cycle: no turn-off record.
+        # A switch-off and a power cycle: one more turn-off record.
         if not switch_off(a, phone, failures):
             return failures
         flash = power_cycle(a, name, 0)
@@ -604,8 +606,8 @@ def check(a, base, name):
         stock_safe(before, 'after the switch-off', failures)
         offs = [x for x in before.exits() if x[2] == 1]
         if not before.records or before.records[0][2] != 1 or \
-                not any(r[2] == 2 for r in before.records) or (offs and not a.spansion):
-            failures.append(f'after the switch-off: EXIT has no header or firmware info, or a '
+                not any(r[2] == 2 for r in before.records) or not offs:
+            failures.append(f'after the switch-off: EXIT has no header, firmware info or '
                             f'turn-off record: {before.exits()}')
         if not boot(a, name, flash):
             return failures + [f'no "{READY}" after the switch-off']
@@ -614,10 +616,12 @@ def check(a, base, name):
         after = Exit(a.board, ROOT / 'build/run' / name / 'flash.bin')
         stock_safe(after, 'start after the switch-off', failures)
         offs2 = [x for x in after.exits() if x[2] == 1]
-        if [x[0] for x in offs2] != [x[0] for x in offs]:
+        if len(offs2) != len(offs) + 1 or any(x[1] != 0xF0 for x in offs2[:-1]) or \
+                offs2[-1][1] != 0xF8 or offs2[-1][4] != 'TurnOff!':
             failures.append(f'after the switch-off: turn-off records {offs} then {offs2}')
         else:
-            print('logs: no record of the ordinary switch-off', flush=True)
+            print(f'logs: turn-off record seq {offs2[-1][0]} {offs2[-1][4]} "{offs2[-1][5]}" '
+                  f'code {offs2[-1][3]}, {len(offs)} older ones checked', flush=True)
         if not boot(a, name, power_cycle(a, name, 1)):
             return failures + [f'no "{READY}" before the first crash']
         cut(phone, 'a cut of the power', True, failures)
