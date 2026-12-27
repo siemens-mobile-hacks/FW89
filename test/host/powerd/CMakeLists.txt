@@ -16,6 +16,7 @@ foreach(board el71 s75 s68)
 
 	set(name test_powerd_${board})
 	add_executable(${name} test_powerd.c "${FW89_ROOT}/services/powerd/src/gauge.c"
+		"${FW89_ROOT}/services/powerd/src/sgold_gauge.c"
 		"${FW89_ROOT}/services/powerd/src/cutoff.c"
 		"${FW89_ROOT}/services/powerd/src/display.c" "${FW89_ROOT}/services/powerd/src/amc.c"
 		"${FW89_ROOT}/services/powerd/src/charge.c" "${FW89_ROOT}/platform/power/charger_eval.c"
@@ -49,7 +50,8 @@ set(gen "${CMAKE_CURRENT_BINARY_DIR}/gen-s66")
 execute_process(COMMAND "${FW89_PYTHON}" -c
 	"import boardgen, pathlib, sys; boardgen.r65_files(pathlib.Path(sys.argv[1]), shell=True, full=True)"
 	"${gen}" WORKING_DIRECTORY "${FW89_ROOT}/tools/boardgen" COMMAND_ERROR_IS_FATAL ANY)
-add_executable(test_powerd_s66 test_s66.c "${FW89_ROOT}/platform/power/sgold_battery.c"
+add_executable(test_powerd_s66 test_s66.c "${FW89_ROOT}/services/powerd/src/sgold_gauge.c"
+	"${FW89_ROOT}/platform/power/sgold_battery.c"
 	"${FW89_ROOT}/platform/power/light_battery.c"
 	"${FW89_ROOT}/platform/power/temperature.c" "${FW89_ROOT}/platform/dsp/sha256.c")
 set_target_properties(test_powerd_s66 PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
@@ -86,7 +88,8 @@ foreach(name test_vibration test_vibration_sgold)
 endforeach()
 target_compile_definitions(test_vibration_sgold PRIVATE FW89_SGOLD_FULL)
 
-add_executable(test_sgold_low test_sgold_low.c "${FW89_ROOT}/services/powerd/src/sgold_low.c"
+add_executable(test_sgold_low test_sgold_low.c "${FW89_ROOT}/services/powerd/src/sgold_gauge.c"
+	"${FW89_ROOT}/services/powerd/src/sgold_low.c"
 	"${FW89_ROOT}/services/powerd/src/policy.c" "${FW89_ROOT}/services/powerd/src/gauge.c"
 	"${FW89_ROOT}/services/powerd/src/charge.c" "${FW89_ROOT}/platform/power/charger_eval.c")
 set_target_properties(test_sgold_low PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)

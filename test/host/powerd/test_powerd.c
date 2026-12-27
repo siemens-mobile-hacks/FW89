@@ -1897,7 +1897,7 @@ static void test_early_end_sgold(void) {
 	struct charge_end e = {0};
 	struct charge_display d;
 	shown_init(&d);
-	int plug = s66_percent(3846), shown = plug;
+	int plug = sgold_percent(3846), shown = plug;
 	for (int rest = 3919; rest <= 3999; rest += 5) {
 		static const uint8_t states[] = {POWERD_CHARGE_FULL, POWERD_CHARGE_WAIT, POWERD_CHARGE_ACTIVE};
 		for (unsigned k = 0; k < sizeof(states); k++) {
@@ -1908,18 +1908,18 @@ static void test_early_end_sgold(void) {
 			        .state = charge_end_state(&e, &c),
 			        .duty = 20,
 			        .ended = charge_end_rounds(&e),
-			        .rest_pct = e.rest_mv ? s66_percent(e.rest_mv) : -1,
+			        .rest_pct = e.rest_mv ? sgold_percent(e.rest_mv) : -1,
 			        .gauge_pct = plug,
-			        .l_pct = s66_percent(cycle.low - DISPLAY_LIFT_MV)};
+			        .l_pct = sgold_percent(cycle.low - DISPLAY_LIFT_MV)};
 			int now = shown_update(&d, &in, clock_ms += CHARGE_TICK_MS);
 			CHECK_INT(in.state, POWERD_CHARGE_ACTIVE);
 			CHECK(now >= shown);
-			CHECK(now <= s66_percent(rest));
+			CHECK(now <= sgold_percent(rest));
 			shown = now;
 		}
-		CHECK_INT(shown, s66_percent(rest));
+		CHECK_INT(shown, sgold_percent(rest));
 	}
-	struct display_in off = {.gauge_pct = s66_percent(3999), .volt_pct = s66_percent(3999)};
+	struct display_in off = {.gauge_pct = sgold_percent(3999), .volt_pct = sgold_percent(3999)};
 	CHECK_INT(shown_update(&d, &off, clock_ms), shown);
 }
 

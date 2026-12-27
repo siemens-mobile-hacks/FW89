@@ -88,13 +88,13 @@ static int sample(struct powerd_battery *out, uint32_t now) {
 	bool low = !fakes.mv && sgold_charge_low(&mv);
 	*out = (struct powerd_battery){.mv = (uint16_t)mv, .raw_mv = (uint16_t)bat.mv, .fake = fakes_on(&fakes)};
 	sgold_charge_status(out);
-	int volt = s66_percent(mv);
+	int volt = sgold_percent(mv);
 	if (!out->charging || plug_pct < 0)
-		plug_pct = out->charging ? s66_percent(mv - DISPLAY_LIFT_MV) : volt;
+		plug_pct = out->charging ? sgold_percent(mv - DISPLAY_LIFT_MV) : volt;
 	int gauge = out->charging ? plug_pct : volt;
 	struct display_in in = {.supplied = out->charging,
 	        .gauge_pct = gauge,
-	        .l_pct = low ? s66_percent(mv - DISPLAY_LIFT_MV) : -1,
+	        .l_pct = low ? sgold_percent(mv - DISPLAY_LIFT_MV) : -1,
 	        .volt_pct = volt};
 	sgold_charge_display(&in);
 	out->capacity = (uint8_t)gauge;
@@ -539,6 +539,7 @@ static int start(bool setup) {
 		reason = POWER_START_CHARGER;
 #endif
 	if (battery) {
+		sgold_gauge_use(power_level_mv());
 		int r = sgold_charge_init(&fakes);
 		if (r < 0)
 			printf("powerd: charging failed to start %d\n", r);

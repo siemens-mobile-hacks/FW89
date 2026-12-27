@@ -354,7 +354,7 @@ void sgold_charge_display(struct display_in *in) {
 	in->path = S.chg.path;
 	in->duty = S.chg.duty;
 	in->ended = charge_end_rounds(&S.end);
-	in->rest_pct = S.end.rest_mv ? s66_percent(S.end.rest_mv) : -1;
+	in->rest_pct = S.end.rest_mv ? sgold_percent(S.end.rest_mv) : -1;
 }
 
 void sgold_charge_status(struct powerd_battery *b) {

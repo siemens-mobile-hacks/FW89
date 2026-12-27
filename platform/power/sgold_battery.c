@@ -119,6 +119,10 @@ int power_init(void) {
 	return 0;
 }
 
+const uint16_t *power_level_mv(void) {
+	return fw89_board()->level_mv;
+}
+
 const struct power_light_scale *power_light_scale(void) {
 	return &light;
 }

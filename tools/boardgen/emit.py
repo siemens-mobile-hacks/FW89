@@ -387,6 +387,7 @@ def board_h(image, root, *, diagnostic=False):
         '\tuint8_t end_key, end_gpio, end_level;',
         '\tuint8_t slider_gpios;',
         '\tconst uint8_t *slider_gpio;',
+        '\tconst uint16_t *level_mv; /* SGOLD: services/powerd/src/sgold_gauge.h, NULL for the S66\'s */',
         '\tuint16_t slider_debounce_ms;',
         '\tbool slider; /* over the number keys; the SK65\'s switches are its keyboard\'s */',
         '',
@@ -490,6 +491,7 @@ def r65_descriptor(board, card=False):
         f'.mic_clock = {board.mic["clock"]:#06x},',
         f'     .mic_levels = {_words(board.mic["levels"])}, .mic_gate = {_words(board.mic["gate"])},',
         *([f'     .mic_filter = {n}_mic_filter,'] if board.mic_filter else []),
+        *([f'     .level_mv = {n}_level_mv,'] if board.level_mv else []),
         f'     .audio_scale = {_words(board.audio_scale)},',
         f'     .dsp_stream_hashes = {len(board.dsp["sha256"])}, .dsp_stream_sha256 = {n}_dsp_sha256,',
         f'     .gpio = {_gpio_words(board)},',
@@ -630,6 +632,8 @@ def speaker_tables(board, p):
     """An SGOLD board's register 50 by volume step, FW89's filters for its sound, if it has any, and
     its stock's DSP stream."""
     lines = _dsp_hashes(board, p) + [_array(f'static const uint8_t {p}_speaker_gain[]', [f'{v:#04x}' for v in board.speaker_steps])]
+    if board.level_mv:
+        lines.append(_array(f'static const uint16_t {p}_level_mv[29]', [str(v) for v in board.level_mv]))
     if board.speaker_filter[0]:
         lines += [f'static const uint16_t {p}_speaker_filter[2][10] = {{',
                   *(f'\t{{{", ".join(f"{w:#06x}" for w in words)}}},' for words in board.speaker_filter), '};']

@@ -71,6 +71,8 @@ unsigned int power_light_percent(const uint8_t steps[POWER_LIGHT_STEPS], int mv)
 /* This phone's, read by power_init(). */
 const struct power_light_scale *power_light_scale(void);
 void power_battery_profile(struct power_battery_profile *out);
+/* SGOLD: the voltages below which the phone shows 100, 95 ... 10, 9 ... 0 %, NULL for the S66's. */
+const uint16_t *power_level_mv(void);
 
 /* The ADC and the calibration. Returns 0 or a negative errno. */
 int power_init(void);

@@ -125,8 +125,8 @@ static void test_offset(void) {
 	/* 4200 mV at the worst offset the stock corrects: 87 mV too low without it. */
 	assert(read_off(-30, 3588) == 4202);
 	/* The level, the alert and the switch-off come from the same reading. */
-	assert(s66_percent(read_off(-30, 3383)) == 5 && s66_percent(read_off(0, 3383)) == 5);
-	assert(s66_percent(read_off(-30, 3455)) == 55 && s66_percent(read_off(10, 3455)) >= 55);
+	assert(sgold_percent(read_off(-30, 3383)) == 5 && sgold_percent(read_off(0, 3383)) == 5);
+	assert(sgold_percent(read_off(-30, 3455)) == 55 && sgold_percent(read_off(10, 3455)) >= 55);
 
 	/* The charging tick's samples get it too. */
 	assert(read_off(-30, 3455) == 3814);
@@ -197,15 +197,25 @@ int main(void) {
 		adc = cases[i].code;
 		assert(power_battery_read(&bat) == 0);
 		assert(bat.calibrated && bat.normal == adc && bat.mv == cases[i].mv);
-		assert(s66_percent(bat.mv) == cases[i].pct);
+		assert(sgold_percent(bat.mv) == cases[i].pct);
 	}
 	/* As SGOLD2's line, for `fw89 power-info`: the same millivolts to the gain's rounding. */
 	struct power_calibration line;
 	power_calibration_get(&line);
 	assert(line.found && line.version == 0 && line.gain == 2921 && line.offset == 6280);
-	assert(s66_percent(3550) == 1 && s66_percent(3676) == 15 && s66_percent(4096) == 100);
+	assert(sgold_percent(3550) == 1 && sgold_percent(3676) == 15 && sgold_percent(4096) == 100);
 	for (int mv = 2000; mv < 5000; mv++)
-		assert(s66_percent(mv) <= s66_percent(mv + 1) && s66_percent(mv + 1) <= 100);
+		assert(sgold_percent(mv) <= sgold_percent(mv + 1) && sgold_percent(mv + 1) <= 100);
+	/* The ME75's voltages (tools/boardgen/r65_stock.py), which rise once on the way down. */
+	static const uint16_t me75[SGOLD_LEVELS] = {4189, 4126, 4087, 4049, 3998, 3972, 3940, 3928, 3883,
+	        3864, 3857, 3844, 3812, 3806, 3812, 3793, 3774, 3761, 3736, 3723, 3723, 3723, 3723, 3710,
+	        3704, 3678, 3653, 3608, 3550};
+	sgold_gauge_use(me75);
+	assert(sgold_percent(4126) == 100 && sgold_percent(4125) == 95 && sgold_percent(3800) == 30);
+	assert(sgold_percent(3812) == 45 && sgold_percent(3811) == 30 && sgold_percent(3807) == 30);
+	assert(sgold_percent(3722) == 6 && sgold_percent(3600) == 1 && sgold_percent(3549) == 0);
+	sgold_gauge_use(NULL);
+	assert(sgold_percent(3800) == 50);
 	assert(log_lines == 1);
 	test_offset();
 	/* The tick's samples through the same calibration; a failed or absurd conversion is -1. */
