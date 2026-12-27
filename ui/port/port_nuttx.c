@@ -325,6 +325,10 @@ static void refr_event(lv_event_t *e) {
 	GFX_ADD_US(GFX_RENDER, total - refr.wait, refr.px);
 }
 
+static void drawing_event(lv_event_t *e) {
+	display_set_drawing(lv_event_get_code(e) == LV_EVENT_INVALIDATE_AREA);
+}
+
 static void flush_cb(lv_display_t *disp, const lv_area_t *a, uint8_t *px) {
 	refr.areas++;
 	refr.px += (uint32_t)lv_area_get_size(a);
@@ -502,6 +506,8 @@ static int setup(void) {
 	lv_display_set_flush_wait_cb(disp, flush_wait_cb);
 	lv_display_add_event_cb(disp, refr_event, LV_EVENT_REFR_START, NULL);
 	lv_display_add_event_cb(disp, refr_event, LV_EVENT_REFR_READY, NULL);
+	lv_display_add_event_cb(disp, drawing_event, LV_EVENT_INVALIDATE_AREA, NULL);
+	lv_display_add_event_cb(disp, drawing_event, LV_EVENT_REFR_READY, NULL);
 	if (FRAME_COPY) {
 		fc.px = malloc((size_t)UI_SCREEN_W * UI_SCREEN_H * 2);
 		frame_stale();

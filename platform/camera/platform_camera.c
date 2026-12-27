@@ -31,6 +31,9 @@ const uint16_t camera_zooms[CAMERA_ZOOMS] = {1280, 1120, 960, 800, 640, 480, 320
 /* From the light coming on to the capture: the exposure control follows it. */
 #define FLASH_SETTLE_US 400000u
 
+/* Longer than a screen change's animation. */
+#define DRAWN_WAIT_MS 500u
+
 /* A centred part of the sensor. */
 struct field {
 	unsigned w, h;
@@ -134,6 +137,15 @@ static struct siecamera_area area_in(const struct field *f, const struct siecame
 	        (uint16_t)h, (uint16_t)width, (uint16_t)height};
 }
 
+#if FW89_IMAGE_HAS_S75
+/* The display's bus for the bridge, which shares it, once the screen is drawn whole. */
+static int bridge_bus(void) {
+	for (unsigned ms = 0; display_drawing() && !aborted && ms < DRAWN_WAIT_MS; ms += 2)
+		hal_msleep(2);
+	return display_bus_acquire();
+}
+#endif
+
 static int session_up(void) {
 	camera = hal_camera();
 	if (!camera)
@@ -141,7 +153,8 @@ static int session_up(void) {
 	int ret;
 #if FW89_IMAGE_HAS_S75
 	if (fw89_board_is(FW89_PHONE_S75)) {
-		ret = display_bus_acquire();
+		aborted = false;
+		ret = bridge_bus();
 		if (ret)
 			return ret;
 		ret = hal_camera_bridge_open(camera);
@@ -232,7 +245,7 @@ static int capture(const struct siecamera_geometry *g, uint8_t **frame, bool ski
 #if FW89_IMAGE_HAS_S75
 	if (fw89_board_is(FW89_PHONE_S75)) {
 		*frame = buf;
-		int rc = display_bus_acquire();
+		int rc = bridge_bus();
 		if (rc)
 			return rc;
 		rc = hal_camera_bridge_capture(camera, g, buf, &aborted);

@@ -36,6 +36,9 @@ The [W2182](hw/s75-camera.md) shares its host pins with the panel. The camera ta
 display lock, waits for the pending transfer and switches out of bypass. A separate CLK32
 request keeps the camera running between transfers.
 
+The first screen of the Camera, "Saving" and each viewfinder picture are drawn whole before the
+camera takes the bus (`display_drawing()`, at most half a second).
+
 The sensor port probes OV9650 then MT9M111. In the viewfinder the bridge captures without a pause, VGA
 halved to 320 × 240, into two pictures in its own SDRAM in turn; FW89 reads the one finished last
 while the other is written. Larger pictures use the full sensor, cropping 32 lines at each end for
@@ -189,7 +192,7 @@ display's chip.
 Log the serial output or copy the log from the card afterwards; every line below begins with
 `camera:`.
 
-1. Open the Camera. The viewfinder must show no
+1. Open the Camera. Its screen must appear whole, then the picture. The viewfinder must show no
    single wrong pixels. The log has:
    - `W2182 PLL …, counts H and L`: the chip's clock, tuned to 160 between the two counts.
    - two lines of registers, among them `198=1700031`, `194=2c002a4a`, `1a0=80100`, `1b8=30001`,
