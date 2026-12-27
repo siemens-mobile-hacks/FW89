@@ -326,7 +326,7 @@ the tile. Every place but `*` can be changed; these are the defaults:
 
 | Left | Middle | Right |
 |---|---|---|
-| 1 Contacts | 2 Developer | 3 Agave, the web browser (not on the SGOLD phones) |
+| 1 Contacts | 2 Developer | 3 Agave, the web browser |
 | 4 Camera (where available) | 5 Messages | 6 App store (not on the SGOLD phones) |
 | 7 Apps | 8 Mediaplayer | 9 — |
 | * Other | 0 File Explorer | # Settings |

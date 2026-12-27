@@ -1,6 +1,6 @@
 # The web browser, HTTPS and the network
 
-FW89's web browser is Agave (*Agave Browser* on the phone), a package among the default ones of the EL71, E71, S75 and S68. This page
+FW89's web browser is Agave (*Agave Browser* on the phone), a package among the default ones. This page
 covers how it comes into FW89, the SDK's TLS client that it and other apps use, the network
 configuration under them, the console commands and the tests.
 
@@ -16,10 +16,12 @@ limits and its tests are in its `README.md`.
   apps that start `agave` say that it isn't installed when it is gone. An image started from RAM has no
   apps area, and too little memory to run Agave from its file as it runs other packages: linking takes
   the unpacked 3.4 MB and the 2.3 MB of the result at once. Files then says that memory is short.
-- **On the SGOLD phones with Bluetooth** it is built (`packages/agave.pkg89`) but not preinstalled: it
-  takes 2.4 MB, and the S66's apps area is full without it. Uninstall Java or another large package
-  first. With 8 MiB of memory only light pages show as graphics. The phones without Bluetooth have no
-  network and no menu entry for it.
+- **On the SGOLD phones** it comes with the apps file of layout A (S66 …) only. A running phone can't
+  install it from its file: that takes the unpacked 3.4 MB and the 2.3 MB of the result at once, and
+  8 MiB of memory leave 5.6. So once uninstalled it needs the apps file again, and the phones of layouts
+  B (C75 …) don't get it. While it shows a light page 4.8 MB are free,
+  and only light pages show as graphics. The phones without Bluetooth have
+  no network and no menu entry for it.
 - **Build:** `tools/fw89.py build` runs Agave's own `Makefile` through `tools/agave/build.py`, in a copy
   under `build/agave/`. One build serves both SGOLD2 images, and nothing is built again while Agave,
   the SDK's exports and the compiler are the same. The engine's sources, 124 MB, are downloaded once

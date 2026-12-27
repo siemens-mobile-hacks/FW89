@@ -226,9 +226,9 @@ if(FW89_PACKAGED_APPS STREQUAL "default")
 	if(NOT FW89_SGOLD_SHELL AND NOT (FW89_SGOLD_FULL AND FW89_RAMBOOT))
 		list(APPEND FW89_PACKAGED agave)
 	endif()
-	# Built but not preinstalled: the 8 MiB apps area has no room for them beside the others.
+	# Built but not preinstalled: the 8 MiB apps area has no room for it beside the others.
 	if(FW89_SGOLD_FULL)
-		set(FW89_PACKAGES_ON_REQUEST agave cjkfont)
+		set(FW89_PACKAGES_ON_REQUEST cjkfont)
 	endif()
 elseif(FW89_PACKAGED_APPS STREQUAL "none")
 	set(FW89_PACKAGED)
