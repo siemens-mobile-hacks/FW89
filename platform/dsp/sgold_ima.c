@@ -100,6 +100,7 @@ int sgold_audio_clock(unsigned int pipe, bool on, bool midi) {
 	uint16_t words[12] = {0x25};
 	memcpy(words + 1, route + ((midi ? 0x119e96c : 0x119e92e) - ROUTE_BEGIN), sizeof(words) - 2);
 	words[3] = on ? 3 : 0;
+	words[10] = fw89_board()->mic_clock; /* the player's too (doc/hw/sgold-board-facts.md fact 36) */
 	return sgold_transfer(pipe, words, 12);
 }
 

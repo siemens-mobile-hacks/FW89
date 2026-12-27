@@ -151,6 +151,7 @@ void hal_dsp_signal(uint16_t pipe) {
 	if (w[0] == DSP_CMD_WRITE_PROG)
 		dsp.hung = true; /* only dsp_debug_hang() does here */
 	if (pipe == 4 && w[0] == 0x25) {
+		assert(w[10] == phone.mic_clock);
 		dsp.playing = w[3] == 3;
 		dsp.starts += dsp.playing;
 		dsp.next = now + 3000;
@@ -306,7 +307,7 @@ static void test_dead(void) {
 }
 
 int main(void) {
-	phone = (struct fw89_board){.speaker_limiters = 2, .speaker_level = 0x4000};
+	phone = (struct fw89_board){.speaker_limiters = 2, .speaker_level = 0x4000, .mic_clock = 0x0714};
 	dsp_on_restart(on_restart, NULL);
 	assert(dsp_init() == 0 && dsp_init() == 0 && !dsp.resets);
 	log_text[0] = 0;
