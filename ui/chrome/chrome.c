@@ -145,13 +145,9 @@ void ui_time_text(char *buf, size_t len, int h, int m) {
 /* The status bar's children are rebuilt on every update: it has at most seven. */
 /* The signal (doc/ui/README.md, "Status bar"): four bars, the first ui_status.signal of them in
  * the text colour, the rest dim. Without service (searching, or a cell camped on without a
- * registration: limited service, or a phone that may not transmit) four hollow ones in the text colour:
- * the dim ones, a pixel wide on 132 x 176, are next to invisible by themselves. Only while the stack
- * runs: no SIM, no bars. GSM turned off: the airplane instead. */
-enum {
-	HOLLOW_W = 3
-};
-
+ * registration: limited service, or a phone that may not transmit) an empty triangle as large as the bars,
+ * so that nothing moves when the phone registers. Only while the stack runs: no SIM, no bars. GSM turned
+ * off: the airplane instead. */
 static bool in_service(void) {
 	return ui_status.registration == FW89_REG_REGISTERED || ui_status.registration == FW89_REG_ROAMING;
 }
@@ -163,15 +159,20 @@ static int32_t signal_bar_h(int i) {
 static int32_t signal_width(void) {
 	return ui_status.registration == FW89_REG_OFF         ? 0
 	       : ui_status.registration == FW89_REG_RADIO_OFF ? ui_icon_art_px(UI_IS_STATUS)
-	       : 4 * (in_service() ? (ui_icon_px(UI_IS_STATUS) - 3) / 4 : HOLLOW_W) + 3;
+	       : 4 * ((ui_icon_px(UI_IS_STATUS) - 3) / 4) + 3;
 }
 
-static void hollow_draw(lv_event_t *e) {
+static void no_signal_draw(lv_event_t *e) {
+	const int32_t w = signal_width(), h = ui_icon_px(UI_IS_STATUS);
 	lv_draw_rect_dsc_t d;
 	pixel_paint(e, &d);
-	for (int i = 0; i < 4; i++)
-		outline(e, &d, i * (HOLLOW_W + 1), ui_icon_px(UI_IS_STATUS) - signal_bar_h(i), HOLLOW_W,
-		        signal_bar_h(i));
+	for (int32_t x = 0, below = 0; x < w - 1; x++) {
+		int32_t top = ((x + 1) * h + w / 2) / w;
+		pixels(e, &d, x, h - top, 1, LV_MAX(top - below, 1));
+		below = top;
+	}
+	pixels(e, &d, w - 1, 0, 1, h);
+	pixels(e, &d, 0, h - 1, w, 1);
 }
 
 static void signal_bars(lv_obj_t *bar) {
@@ -187,7 +188,7 @@ static void signal_bars(lv_obj_t *bar) {
 		lv_obj_t *o = ui_box(bar);
 		lv_obj_set_size(o, signal_width(), px);
 		ui_set_text_color(o, UI_C_STATUSBAR_FOREGROUND, LV_OPA_COVER);
-		lv_obj_add_event_cb(o, hollow_draw, LV_EVENT_DRAW_MAIN, NULL);
+		lv_obj_add_event_cb(o, no_signal_draw, LV_EVENT_DRAW_MAIN, NULL);
 		return;
 	}
 	lv_obj_t *g = ui_row(bar, 1);
