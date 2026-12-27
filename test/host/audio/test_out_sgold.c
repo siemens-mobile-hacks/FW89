@@ -142,6 +142,16 @@ static void pass(unsigned int ms) {
 	clock_at.tv_sec += (time_t)(ns / 1000000000u);
 	clock_at.tv_nsec = (long)(ns % 1000000000u);
 }
+static unsigned int dsp_checks;
+static bool hung; /* until it is asked: then it is restarted */
+int dsp_init(void) { return 0; }
+int dsp_check(void) {
+	dsp_checks++;
+	if (hung)
+		pcm_start = 0;
+	hung = false;
+	return 0;
+}
 int dsp_mic_start(unsigned int rate, enum audio_output input) {
 	const int err = rate == DSP_MIC_AMR ? amr_start : pcm_start;
 	(void)input;
@@ -227,6 +237,26 @@ static void measured(const struct audiod_config *cfg, double hz, bool twice, int
 	assert(found);
 	tone_hz = 0;
 	doubled = false;
+}
+
+/* A DSP that hung: the recording's start finds out and is made again, in PCM. */
+static void test_hung(const struct audiod_config *cfg) {
+	const unsigned int checks = dsp_checks;
+
+	hung = true;
+	pcm_start = -ETIMEDOUT;
+	assert(!cfg->out->capture_start(cfg->out_ctx, 16000, AUDIOD_OUT_SPEAKER));
+	assert(recording == 16000 && dsp_checks == checks + 1);
+	frames = 5;
+	record(cfg, 16000, &frames);
+	/* And in a recording: after 2 s without a frame it ends, the DSP having been asked. */
+	int16_t pcm[320];
+	uint64_t t;
+	int ret = -ETIMEDOUT;
+	for (int i = 0; i < 100 && ret == -ETIMEDOUT; i++)
+		ret = cfg->out->capture_read(cfg->out_ctx, pcm, 320, &t, 50);
+	assert(ret == -EIO && dsp_checks == checks + 2);
+	assert(!cfg->out->capture_stop(cfg->out_ctx));
 }
 
 static void test_measure(const struct audiod_config *cfg) {
@@ -322,6 +352,7 @@ int main(void) {
 	test_report(&cfg);
 	test_capture(&cfg);
 	test_measure(&cfg);
+	test_hung(&cfg);
 	assert(out->take_back && out->back_max == SGOLD_IMA_DEPTH * out->block(cfg.out_ctx));
 	for (unsigned int i = 0; i < BLOCKS * 320; i++)
 		pcm[i / 320][2 * (i % 320)] = pcm[i / 320][2 * (i % 320) + 1] =

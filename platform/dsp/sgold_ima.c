@@ -12,6 +12,8 @@
 #include <platform/dsp.h>
 #include <platform/sgold_ima.h>
 
+#include "dsp_internal.h"
+#include "hang.h"
 #include "sgold_internal.h"
 
 #define ROUTE_BEGIN 0x119d838
@@ -34,6 +36,13 @@ static bool attached;
 static bool filled;
 static struct sgold_ima_stats stats;
 static uint64_t last_request;
+/* sgold_ima_write() finds the queue full for so long: the DSP is asked whether it runs; and when it does. */
+#define CHECK_MS  80u
+#define SILENT_MS 1000u
+#define PROGRESS  64u /* requests between two starts of a player that only stopped */
+static uint32_t restarts; /* dsp_restart_count() at the start */
+static uint32_t asked, revived_at; /* the DSP's requests, ever and at the last revive() */
+static bool revived;
 
 _Static_assert(FW89_AUDIO_ROUTE_SIZE == ROUTE_END - ROUTE_BEGIN, "S66 embedded route size");
 static const uint8_t *const route = FW89_AUDIO_ROUTE;
@@ -42,18 +51,39 @@ const uint8_t *sgold_route_words(unsigned int offset, unsigned int length) {
 	return offset < ROUTE_BEGIN || offset > ROUTE_END - length * 2 ? NULL : route + (offset - ROUTE_BEGIN);
 }
 
-int sgold_transfer(unsigned int pipe, const uint16_t *words, size_t nwords) {
-	unsigned base = pipe == CONFIG ? 0x21 : 0x3d;
-	if (hal_dsp_flags() & pipe)
-		return -EBUSY;
-	hal_dsp_shared_write(base, words, nwords);
-	hal_dsp_flags_set(pipe);
-	hal_dsp_signal(pipe);
-	uint64_t start = hal_time_us();
+static bool flag_clears(unsigned int pipe) {
+	const uint64_t start = hal_time_us();
+
 	while (hal_dsp_flags() & pipe)
 		if (hal_time_us() - start >= 20000)
-			return -ETIMEDOUT;
+			return !(hal_dsp_flags() & pipe);
+	return true;
+}
+
+int sgold_transfer_now(unsigned int pipe, const uint16_t *words, size_t nwords) {
+	const unsigned int base = pipe == CONFIG ? 0x21 : 0x3d, number = pipe == CONFIG ? 1 : 2;
+
+	/* As the stock, a command waits for the one before it (doc/hw/sgold-s66-dsp.md "Restarting the DSP"). */
+	if (!flag_clears(pipe)) {
+		dsp_hang_timeout(number, words[0], "pipe never free");
+		return -ETIMEDOUT;
+	}
+	hal_dsp_shared_write(base, words, nwords);
+	/* Layer 1's frame interrupt signals its own pipe: no command of it inside this pulse. */
+	hal_irqstate_t s = hal_irq_save();
+	hal_dsp_flags_set(pipe);
+	hal_dsp_signal(pipe);
+	hal_irq_restore(s);
+	if (!flag_clears(pipe)) {
+		dsp_hang_timeout(number, words[0], "flag not cleared");
+		return -ETIMEDOUT;
+	}
+	dsp_hang_answer(number);
 	return hal_dsp_shared_get(base) == (uint16_t)-words[0] ? 0 : -EIO;
+}
+
+int sgold_transfer(unsigned int pipe, const uint16_t *words, size_t nwords) {
+	return dsp_hang.hung ? -EIO : sgold_transfer_now(pipe, words, nwords);
 }
 
 int sgold_route_table(uint16_t cmd, uint16_t selector, unsigned offset, unsigned length) {
@@ -173,6 +203,7 @@ static void refill(void) {
 		stats.longest_us = (unsigned int)(now - last_request);
 	last_request = now;
 	stats.requests++;
+	asked++;
 	playing = count != 0;
 	stats.empty += !playing;
 	if (filled && count < stats.low)
@@ -210,13 +241,19 @@ int sgold_audio_irq(bool on) {
 static int start(void) {
 	if (dsp_midi_running())
 		return -EBUSY;
+	CHECK(dsp_init()); /* a DSP that hung meanwhile */
 	CHECK(sgold_audio_irq(false));
 	int ret = sgold_audio_setup(false);
 	if (ret < 0 || !hal_s66_speaker(true)) {
 		idle();
 		return ret < 0 ? ret : -EIO;
 	}
-	stats = (struct sgold_ima_stats){.low = UINT_MAX};
+	if (!revived) {
+		stats = (struct sgold_ima_stats){.low = UINT_MAX};
+		revived_at = asked - PROGRESS;
+	}
+	revived = false;
+	restarts = dsp_restart_count();
 	filled = false;
 	last_request = 0;
 	refill();
@@ -233,7 +270,12 @@ static int start(void) {
 }
 
 static int begin(void) {
+	const uint32_t before = dsp_restart_count();
 	int ret = start();
+
+	/* Its own commands may be the first that a hung DSP leaves unanswered. */
+	if (ret < 0 && ret != -EBUSY && dsp_check() == 0 && dsp_restart_count() != before)
+		ret = start();
 	if (ret < 0)
 		count = 0;
 	return ret;
@@ -277,7 +319,42 @@ void sgold_ima_depth(unsigned int packets_max) {
 	depth = packets_max;
 }
 
+/* No request for a while: a hung DSP is restarted (doc/dsp-manager.md), and the player set up again from the
+ * next packets, also when the DSP runs but has stopped asking. False: it hasn't played since the last time. */
+static bool revive(uint32_t silent_ms) {
+	const int err = dsp_check();
+	const bool restarted = restarts != dsp_restart_count();
+
+	if (err < 0 || (!restarted && silent_ms < SILENT_MS))
+		return err == 0;
+	if (!restarted && asked - revived_at < PROGRESS)
+		return false;
+	hal_log(HAL_LOG_WARN, "dsp: no sound for %lu ms, %s: the player starts over", (unsigned long)silent_ms,
+	        restarted ? "the DSP was restarted" : "the DSP runs");
+	hal_dsp_irq_enable(1, false);
+	running = false;
+	count = 0;
+	revived_at = asked;
+	revived = true;
+	stats.requests += silent_ms / 20;
+	stats.empty += silent_ms / 20;
+	if (!restarted) {
+		clock_mode(OUTPUT, false);
+		idle();
+	}
+	hal_s66_speaker(false);
+	return true;
+}
+
 int sgold_ima_write(const uint16_t packet[96]) {
+	const uint64_t since = hal_time_us();
+	while (running && count >= depth) {
+		const uint32_t ms = (uint32_t)((hal_time_us() - since) / 1000);
+		if (ms >= CHECK_MS && !revive(ms))
+			return -ETIMEDOUT;
+		if (running)
+			hal_msleep(2);
+	}
 	if (!running) {
 		/* The first DSP request arrives after only 3 ms. A resampler can
 		 * take longer than this to produce the next block. */
@@ -285,12 +362,6 @@ int sgold_ima_write(const uint16_t packet[96]) {
 		memcpy(packets[count], packet, sizeof(packets[0]));
 		++count;
 		return count == START ? begin() : 0;
-	}
-	uint64_t began = hal_time_us();
-	while (count >= depth) {
-		if (hal_time_us() - began >= 80000)
-			return -ETIMEDOUT;
-		hal_msleep(2);
 	}
 	/* The ISR can only consume a packet. The tail does not move until
 	 * this writer publishes its copy. */

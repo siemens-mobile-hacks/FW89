@@ -68,10 +68,6 @@ void dsp_power_release(void);
 /* Hang recovery (D123): restarts so far. Users that keep state on the DSP compare it with the
  * count they set it up at. */
 uint32_t dsp_restart_count(void);
-/* For a writer the DSP stopped asking: pings it on the reserved pipe, and a hung one is restarted.
- * 0 when it answers (again), else a negative errno. Thread, no DSP lock held. */
-int dsp_check(void);
-
 /*
  * A command without the power hold, which the caller has. done: see pipe_send_ex() in
  * manager.c.
