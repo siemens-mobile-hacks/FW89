@@ -195,7 +195,9 @@ function(fw89_package_finish name elf version out)
 		DEPENDS "${elf}" ${extra} ${files} "${FW89_ROOT}/tools/licenses/licenses.toml"
 			"${FW89_ROOT}/tools/licenses/gen_licenses.py" "${FW89_ROOT}/tools/sdk/fw89pkg.py"
 		COMMENT "Package ${name}.pkg89" VERBATIM)
-	set_property(GLOBAL APPEND PROPERTY FW89_PACKAGE_FILES "${name}.pkg89")
+	if(NOT name IN_LIST FW89_PACKAGES_ON_REQUEST)
+		set_property(GLOBAL APPEND PROPERTY FW89_PACKAGE_FILES "${name}.pkg89")
+	endif()
 	set(${out} "${dir}/${name}.pkg89" PARENT_SCOPE)
 endfunction()
 # A package's module over an erase block keeps its functions where they are from one version to the

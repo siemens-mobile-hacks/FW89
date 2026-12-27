@@ -201,7 +201,7 @@ if(NOT FW89_SGOLD_SHELL)
 endif()
 if(FW89_PACKAGED_APPS STREQUAL "default")
 	# RAM-boot payloads have no apps area: only Java and Agave, the biggest, are left out, and their
-	# packages run from the card. The S66 shell has neither. The SGOLD phones have no network yet.
+	# packages run from the card. The S66 shell has neither, the 8 MiB SGOLD RAM boot no network.
 	if(FW89_RAMBOOT AND NOT FW89_SGOLD_SHELL)
 		set(FW89_PACKAGED j2me)
 	elseif(NOT FW89_SGOLD_SHELL)
@@ -209,8 +209,12 @@ if(FW89_PACKAGED_APPS STREQUAL "default")
 	else()
 		set(FW89_PACKAGED)
 	endif()
-	if(NOT FW89_SGOLD_FULL AND NOT FW89_SGOLD_SHELL)
+	if(NOT FW89_SGOLD_SHELL AND NOT (FW89_SGOLD_FULL AND FW89_RAMBOOT))
 		list(APPEND FW89_PACKAGED agave)
+	endif()
+	# Built but not preinstalled: the S66's 8 MiB apps area has no room for it beside the others.
+	if(FW89_SGOLD_FULL)
+		set(FW89_PACKAGES_ON_REQUEST agave)
 	endif()
 elseif(FW89_PACKAGED_APPS STREQUAL "none")
 	set(FW89_PACKAGED)

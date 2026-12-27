@@ -12,6 +12,7 @@
 #include <string.h>
 
 #include <fw89/audio.h>
+#include <fw89/bluetooth.h>
 #include <fw89/bus.h>
 #include <fw89/device.h>
 #include <fw89/media.h>
@@ -2683,9 +2684,21 @@ int ui_relink_test(void) {
 	return n;
 }
 
+/* The store and the browser on a phone that can't reach a network. */
+static bool lacks_network(const char *id) {
+#if defined(FW89_SGOLD_FULL) && !UI_HAS_GSM
+	return (!strcmp(id, "market") || !strcmp(id, "agave")) && !fw89_bluetooth_supported();
+#else
+	(void)id;
+	return false;
+#endif
+}
+
 void ui_appmgr_init(void) {
 	napps = 0;
 	for (unsigned i = 0; fw89_app_table[i]; i++) {
+		if (lacks_network(fw89_app_table[i]->id))
+			continue;
 		/* S68 shares the S75 image but has no camera. */
 		if (!strcmp(fw89_app_table[i]->id, "camera")) {
 			struct platform_board_device device;
