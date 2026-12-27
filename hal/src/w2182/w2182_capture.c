@@ -428,17 +428,12 @@ int w2182_jpeg_encode(const struct w2182_io *io, unsigned int w, unsigned int h,
         const uint8_t reciprocals[128], const volatile bool *abort, struct w2182_jpeg *out) {
 	const uint32_t done = W2182_BANK_DONE(0) | W2182_STATUS_IDLE | W2182_BANK_ANY;
 	*out = (struct w2182_jpeg){0};
-	wr(io, SOFT_RESET, SOFT_RESET_JPEG);
-	io->sleep_ms(RESET_MS);
-	wr(io, SOFT_RESET, 0);
-	io->sleep_ms(SETTLE_MS);
-	wr(io, 0xc28, 0);
+	reset(io);
 	/* Bit 14 of 0xC10 selects the table that 0xC14 fills. */
 	wr(io, 0xc10, 0);
 	divisors(io, reciprocals);
 	wr(io, 0xc10, 0x4000);
 	divisors(io, reciprocals + 64);
-	wr(io, 0xc2c, 0x2a15);
 	wr(io, 0xc10, 0x6000);
 	wr(io, 0xc10, 0x86000);
 	wr(io, 0xc10, 0x886000);
@@ -500,19 +495,4 @@ int w2182_jpeg_encode(const struct w2182_io *io, unsigned int w, unsigned int h,
 	if (!ret && (out->bytes < 4 || out->bytes > w * h))
 		ret = -EIO;
 	return ret;
-}
-
-bool w2182_jpeg_plausible(const uint8_t *data, uint32_t n) {
-	if (n < 4 || data[n - 2] != 0xff || data[n - 1] != 0xd9)
-		return false;
-	const uint8_t *end = data + n - 2, *p = data;
-	/* The stream is filled up to whole words with FF before the marker. */
-	while (end > data && end[-1] == 0xff)
-		end--;
-	while ((p = memchr(p, 0xff, (size_t)(end - p)))) {
-		if (p + 1 == end || p[1])
-			return false;
-		p += 2;
-	}
-	return true;
 }

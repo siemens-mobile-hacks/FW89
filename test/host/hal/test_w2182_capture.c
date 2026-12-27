@@ -25,7 +25,9 @@ static unsigned int kept_w, kept_h; /* the scaler's input size; 0 after a reset 
 static unsigned int next_bank, frames;
 static uint8_t divisor_table[2][64];
 static unsigned int divisor_at;
-static uint32_t stream_bytes = 96;
+static uint32_t stream_limit; /* 0, or the length of a stream that is too long */
+static bool codec_ready;      /* 0xC10 bit 0 has gone on and off since the block's soft reset */
+static bool codec_held;
 static uint8_t shade; /* of the next frame */
 
 /* Faults. */
@@ -77,6 +79,63 @@ static void run_until(uint64_t time) {
 	now_us = time;
 }
 
+/* --- The encoder's stream: small random blocks in the Huffman codes of T.81 K.3 and K.5 --- */
+
+static uint8_t stream[600000];
+static uint32_t stream_at, bit_buffer;
+static unsigned int bit_count;
+
+static void put(uint32_t code, unsigned int length) {
+	while (length--) {
+		bit_buffer = bit_buffer << 1 | (code >> length & 1);
+		if (++bit_count == 8) {
+			stream[stream_at++] = (uint8_t)bit_buffer;
+			if ((bit_buffer & 255) == 255)
+				stream[stream_at++] = 0;
+			bit_count = 0;
+		}
+	}
+}
+
+/* Returns the length up to the last block. */
+static uint32_t make_stream(unsigned int w, unsigned int h) {
+	uint32_t seed = 1;
+	bool raised[3] = {false};
+	stream_at = bit_count = 0;
+	for (unsigned int b = 0; b < w / 16 * (h / 16) * 6; b++) {
+		unsigned int c = b % 6 < 4 ? 0 : b % 6 - 3;
+		seed = seed * 1103515245 + 12345;
+		if (seed >> 16 & 1) {
+			put(2, 3); /* DC size 1: up by one, or back */
+			put(!raised[c], 1);
+			raised[c] = !raised[c];
+		} else {
+			put(0, 2);
+		}
+		for (unsigned int k = seed >> 17 & 7; k; k--) {
+			put(0xb, 4); /* AC run 0 size 4 */
+			put(seed >> (18 + k) & 15, 4);
+		}
+		put(0xa, 4); /* end of block */
+	}
+	while (bit_count)
+		put(1, 1);
+	return stream_at;
+}
+
+static void encode(uint32_t to) {
+	uint32_t n = make_stream(1280, 1024);
+	while (n % 4 != 2)
+		stream[n++] = 0xff;
+	stream[n++] = 0xff;
+	stream[n++] = 0xd9;
+	/* Bits of the picture before come first. */
+	if (!codec_ready)
+		memmove(stream + 1, stream, n - 1);
+	memcpy(memory(to), stream, n);
+	*reg(0xc20) = (stream_limit ? stream_limit : n) / 4;
+}
+
 static void write_reg(uint32_t address, uint32_t value) {
 	if (address == 0x1350 || address == 0x139c || address == 0x13e8) {
 		*reg(address) &= ~(value & 0x21f);
@@ -84,8 +143,14 @@ static void write_reg(uint32_t address, uint32_t value) {
 	}
 	if (address == 0x148 && (value & 0x408) == 0x408 && !no_reset)
 		kept_w = 0;
-	if (address == 0x148 && (value & 8))
+	if (address == 0x148 && (value & 8)) {
 		divisor_at = 0;
+		codec_ready = codec_held = false;
+	}
+	if (address == 0xc10) {
+		codec_ready |= codec_held && !(value & 1);
+		codec_held = value & 1;
+	}
 	if (address == 0xc14) {
 		for (int i = 0; i < 4; i++)
 			divisor_table[*reg(0xc10) >> 14 & 1][divisor_at + (unsigned)i] =
@@ -96,10 +161,7 @@ static void write_reg(uint32_t address, uint32_t value) {
 		CHECK_INT(*reg(0xc10), 0x886002);
 		CHECK_INT(*reg(0xc1c), 1280u << 16 | 1024);
 		CHECK_INT(*reg(0x13a4), W2182_STILL_BASE);
-		memset(memory(*reg(0x1358)), 0x55, stream_bytes);
-		memory(*reg(0x1358))[stream_bytes - 2] = 0xff;
-		memory(*reg(0x1358))[stream_bytes - 1] = 0xd9;
-		*reg(0xc20) = stream_bytes / 4;
+		encode(*reg(0x1358));
 		*reg(0x13e8) = 0x303;
 		*reg(0x139c) = 0x303;
 	}
@@ -326,22 +388,38 @@ static void test_jpeg(void) {
 	CHECK_INT(w2182_memory_start(&io), 0);
 	CHECK_INT(still(1024, &r), 0);
 	CHECK_INT(w2182_jpeg_encode(&io, 1280, 1024, reciprocals, &go, &j), 0);
-	CHECK_INT(j.bytes, stream_bytes);
 	CHECK(!memcmp(divisor_table, reciprocals, sizeof(reciprocals)));
-	const uint8_t *data = memory(W2182_JPEG_BASE);
-	CHECK(w2182_jpeg_plausible(data, j.bytes));
-	CHECK(!w2182_jpeg_plausible(data, j.bytes - 1));
+
+	uint8_t *data = memory(W2182_JPEG_BASE);
+	struct w2182_jpeg_check c;
+	uint32_t end = make_stream(1280, 1024), n = j.bytes + W2182_JPEG_MARGIN;
+	CHECK_INT(w2182_jpeg_check(data, n, 1280, 1024, &c), 0);
+	CHECK_INT(c.blocks, 80 * 64 * 6);
+	CHECK_INT(c.end, end);
+	CHECK_INT(c.markers, 0);
+	CHECK(c.stuffed > 0);
+	/* The end may be missing, the last block may not. */
+	CHECK_INT(w2182_jpeg_check(data, end, 1280, 1024, &c), 0);
+	CHECK_INT(w2182_jpeg_check(data, end - 2, 1280, 1024, &c), -EBADMSG);
+	CHECK(c.blocks < c.wanted);
+	/* A marker in the middle, and half a picture's data over. */
+	uint8_t kept[2] = {data[n / 2], data[n / 2 + 1]};
+	data[n / 2] = 0xff;
+	data[n / 2 + 1] = 0xc4;
+	CHECK_INT(w2182_jpeg_check(data, n, 1280, 1024, &c), -EBADMSG);
+	CHECK_INT(c.marker_at, n / 2);
+	CHECK_INT(c.marker, 0xc4);
+	memcpy(data + n / 2, kept, 2);
+	CHECK_INT(w2182_jpeg_check(data, n, 1280, 512, &c), -EBADMSG);
+	CHECK_INT(c.blocks, c.wanted);
+
 	no_frames = true;
 	CHECK_INT(w2182_jpeg_encode(&io, 1280, 1024, reciprocals, &go, &j), -ETIMEDOUT);
 	no_frames = false;
 	/* A stream longer than the luma has run over the picture it is made from. */
-	stream_bytes = 1280 * 1024 + 4;
+	stream_limit = 1280 * 1024 + 4;
 	CHECK_INT(w2182_jpeg_encode(&io, 1280, 1024, reciprocals, &go, &j), -EIO);
-
-	static const uint8_t filled[] = {1, 0xff, 0, 2, 0xff, 0xff, 0xff, 0xd9};
-	static const uint8_t marker[] = {1, 0xff, 0xc4, 2, 3, 4, 0xff, 0xd9};
-	CHECK(w2182_jpeg_plausible(filled, sizeof(filled)));
-	CHECK(!w2182_jpeg_plausible(marker, sizeof(marker)));
+	stream_limit = 0;
 }
 
 int main(void) {

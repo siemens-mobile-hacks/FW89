@@ -18,7 +18,8 @@ add_test(NAME hal.test_w2182 COMMAND test_w2182)
 
 # The camera path of the same chip (hal/src/w2182/w2182_capture.c, doc/hw/s75-camera.md).
 add_executable(test_w2182_capture test_w2182_capture.c
-	"${FW89_ROOT}/hal/src/w2182/w2182_seq.c" "${FW89_ROOT}/hal/src/w2182/w2182_capture.c")
+	"${FW89_ROOT}/hal/src/w2182/w2182_seq.c" "${FW89_ROOT}/hal/src/w2182/w2182_capture.c"
+	"${FW89_ROOT}/hal/src/w2182/w2182_jpeg.c")
 set_target_properties(test_w2182_capture PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
 target_include_directories(test_w2182_capture PRIVATE "${FW89_ROOT}/hal/include"
 	"${FW89_ROOT}/hal/src/w2182")

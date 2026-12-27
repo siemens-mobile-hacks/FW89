@@ -565,6 +565,34 @@ int hal_camera_bridge_capture(struct siecamera *c, const struct siecamera_geomet
 	return ret;
 }
 
+/* n bytes of the stream into buf, through the cache as copy_frame does. Returns how many words
+ * differ from what buf held. */
+static int read_stream(uint8_t *buf, uint32_t n, uint32_t *differ) {
+	uint32_t *part = malloc(4096);
+	if (!part)
+		return -ENOMEM;
+	*differ = 0;
+	w2182_burst(bus, true);
+	for (uint32_t at = 0; at < n; at += 4096) {
+		uint32_t size = n - at < 4096 ? n - at : 4096;
+		w2182_memory_read(bus, W2182_JPEG_BASE + at, part, size / 4);
+		const uint32_t *before = (const uint32_t *)(const void *)(buf + at);
+		for (uint32_t i = 0; i < size / 4; i++)
+			*differ += part[i] != before[i];
+		memcpy(buf + at, part, size);
+	}
+	w2182_burst(bus, false);
+	free(part);
+	return 0;
+}
+
+static void log_bytes(const char *what, const uint8_t *p) {
+	char line[16 * 2 + 1];
+	for (unsigned i = 0; i < 16; i++)
+		snprintf(line + i * 2, 3, "%02x", p[i]);
+	hal_log(HAL_LOG_ERR, "camera: W2182 JPEG %s %s", what, line);
+}
+
 static int encode(const struct siecamera_geometry *g, const uint8_t reciprocals[128],
         uint8_t **data, size_t *size, volatile bool *abort) {
 	struct w2182_jpeg r;
@@ -575,27 +603,55 @@ static int encode(const struct siecamera_geometry *g, const uint8_t reciprocals[
 	        (unsigned long)r.out, ret);
 	if (ret)
 		return ret == -ECANCELED ? ret : -ENOTSUP;
-	uint8_t *buf = hal_dma_alloc(r.bytes);
+	uint32_t n = r.bytes + W2182_JPEG_MARGIN;
+	uint8_t *buf = hal_dma_alloc(n + 2);
 	if (!buf)
 		return -ENOMEM;
-	uint64_t start = hal_time_us();
-	w2182_burst(bus, true);
-	for (uint32_t at = 0; at < r.bytes; at += 4096) {
-		uint32_t n = r.bytes - at < 4096 ? r.bytes - at : 4096;
-		w2182_memory_read(bus, W2182_JPEG_BASE + at, (uint32_t *)(void *)(buf + at), n / 4);
+	struct w2182_jpeg_check c;
+	/* The data are still in the bridge: a second look costs far less than a second still. */
+	for (unsigned look = 0; look < 2; look++) {
+		uint64_t start = hal_time_us();
+		uint32_t differ;
+		ret = read_stream(buf, n, &differ);
+		if (ret)
+			break;
+		uint64_t copied = hal_time_us();
+		ret = w2182_jpeg_check(buf, n, g->width, g->height, &c);
+		if (ret == -ENOMEM)
+			break;
+		hal_log(ret ? HAL_LOG_ERR : HAL_LOG_INFO,
+		        "camera: W2182 JPEG read-out %lu ms, check %lu ms, %s: %lu of %lu blocks to byte %lu",
+		        (unsigned long)((copied - start) / 1000),
+		        (unsigned long)((hal_time_us() - copied) / 1000), ret ? "damaged" : "whole",
+		        (unsigned long)c.blocks, (unsigned long)c.wanted, (unsigned long)c.end);
+		if (look)
+			hal_log(HAL_LOG_WARN, "camera: W2182 JPEG read again, %lu words differ",
+			        (unsigned long)differ);
+		if (!ret)
+			break;
+		hal_log(HAL_LOG_ERR,
+		        "camera: W2182 JPEG: %lu markers, first ff%02x at %lu, %lu ff00, count now %lu",
+		        (unsigned long)c.markers, c.marker, (unsigned long)c.marker_at,
+		        (unsigned long)c.stuffed, (unsigned long)(rd(0xc20) & 0xfffff) * 4);
+		log_bytes("begins", buf);
+		log_bytes("ends", buf + (r.bytes > 16 ? r.bytes - 16 : 0));
+		if (*abort) {
+			ret = -ECANCELED;
+			break;
+		}
 	}
-	w2182_burst(bus, false);
-	uint32_t us = (uint32_t)(hal_time_us() - start);
-	bool good = w2182_jpeg_plausible(buf, r.bytes);
-	hal_log(good ? HAL_LOG_INFO : HAL_LOG_ERR, "camera: W2182 JPEG read-out %lu ms, %s",
-	        (unsigned long)(us / 1000), good ? "whole" : "damaged");
-	if (!good) {
+	if (ret && ret != -EBADMSG) {
 		hal_dma_free(buf);
-		return -ENOTSUP;
+		return ret;
+	}
+	if (!ret) {
+		buf[c.end] = 0xff;
+		buf[c.end + 1] = 0xd9;
+		n = c.end + 2;
 	}
 	*data = buf;
-	*size = r.bytes;
-	return 0;
+	*size = n;
+	return ret;
 }
 
 int hal_camera_bridge_jpeg(struct siecamera *c, const struct siecamera_geometry *g,

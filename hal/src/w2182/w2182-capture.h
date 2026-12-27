@@ -93,5 +93,20 @@ int w2182_still_wait(const struct w2182_io *io, unsigned int w, unsigned int h,
  */
 int w2182_jpeg_encode(const struct w2182_io *io, unsigned int w, unsigned int h,
         const uint8_t reciprocals[128], const volatile bool *abort, struct w2182_jpeg *out);
-/* Whether n bytes can be such data: EOI at the end and no other marker. */
-bool w2182_jpeg_plausible(const uint8_t *data, uint32_t n);
+/* What a check of such data found. */
+struct w2182_jpeg_check {
+	uint32_t blocks, wanted; /* decoded one after the other, and those of the whole picture */
+	uint32_t end;            /* the byte after the last of them, where the EOI marker belongs */
+	uint32_t stuffed;        /* FF00 pairs */
+	uint32_t markers;        /* others before the end, the first one's place and code */
+	uint32_t marker_at;
+	uint8_t marker;
+};
+/* Read past the counted length, in case the count was short. */
+#define W2182_JPEG_MARGIN 64u
+/*
+ * Decodes the n bytes' Huffman codes: 0 when they give every block of w x h in 4:2:0 and no more
+ * than a fill, a marker and the margin follow; -EBADMSG when they don't; -ENOMEM.
+ */
+int w2182_jpeg_check(const uint8_t *data, uint32_t n, unsigned int w, unsigned int h,
+        struct w2182_jpeg_check *out);

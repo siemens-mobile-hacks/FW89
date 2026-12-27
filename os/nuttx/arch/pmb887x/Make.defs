@@ -143,7 +143,7 @@ HAL_CSRCS = boot.c board_detect.c board_match.c wdt.c clock.c ebu.c hwid.c stm.c
 # The EL71/E71 camera (third_party/siecamera, D138): the driver, the HAL's port, the session.
 # Its pictures are encoded above the platform, by services/encode.
 VPATH += $(FW89_SRC)/hal/src/camera $(FW89_SRC)/platform/camera $(FW89_SRC)/siecamera/src
-HAL_CSRCS += w2182_camera.c w2182_capture.c camera_port.c siecamera_cif.c siecamera_sensor.c siecamera_frame.c
+HAL_CSRCS += w2182_camera.c w2182_capture.c w2182_jpeg.c camera_port.c siecamera_cif.c siecamera_sensor.c siecamera_frame.c
 CHIP_CSRCS += platform_camera.c camera_rgb.c
 # Every pixel of the viewfinder and of the pictures goes through these.
 siecamera_frame$(OBJEXT) platform_camera$(OBJEXT) w2182_camera$(OBJEXT): CFLAGS += -marm -O2
