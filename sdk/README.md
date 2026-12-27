@@ -1,5 +1,5 @@
 <!-- SPDX-License-Identifier: MIT -->
-# FW89 SDK v0.90
+# FW89 SDK v0.92
 
 The SDK is everything an app in `apps/` may use: the headers in `sdk/include/fw89` and POSIX.
 The build rejects any other include from an app (`tools/check_includes.py`, layer `apps`), so an
@@ -251,6 +251,7 @@ version added, for choosing that oldest version.
 | 0.89 | `fw89_bluetooth_options` with -3: the codec choices a saved headset takes. SBC high is 3, and SBC economy is gone |
 | 0.90 | `FW89_SYS_MENU_3X3` selects three visible menu rows. Screen sizes follow the active panel. Square panels reserve no status bar in apps. |
 | 0.91 | `fw89_ui_square`. The default canvas of `fw89_java_options_get` is 128 x 128 on a screen smaller than 132 x 176 |
+| 0.92 | `fw89_el_place` puts a panel element at a place of its own in its box, over what was added before it; `FW89_EL_GLASS`: a see-through box for that; `FW89_SIZE_ICON_SMALL` |
 
 ## The function table and the exports
 

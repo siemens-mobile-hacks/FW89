@@ -353,6 +353,8 @@ struct ui_el {
 	uint16_t icon;
 	int16_t parent;
 	int16_t w, h, stride, width;
+	bool placed; /* fw89_el_place */
+	lv_area_t place; /* x1, y1 and, in x2 and y2, the width and the height */
 	uint32_t value, max; /* a bar's; a wrapped text's most lines in max */
 	char *text;
 	const uint16_t *px;

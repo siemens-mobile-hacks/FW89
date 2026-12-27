@@ -56,6 +56,9 @@ static const uint8_t icon_sizes[] = {
 
 #define N(a) (sizeof(a) / sizeof((a)[0]))
 
+/* Text on it stays readable over white. */
+#define GLASS_OPA 176
+
 enum ui_color ui_sdk_color(int c) {
 	return c >= 0 && c < FW89_C_COUNT ? (enum ui_color)colors[c] : UI_C_TEXT;
 }
@@ -253,6 +256,14 @@ fw89_el fw89_el_bar(
 	return el;
 }
 
+void fw89_el_place(fw89_screen *s, fw89_el el, int x, int y, int w, int h) {
+	struct ui_el *e = el_get(s, el);
+	if (!e || !el)
+		return;
+	e->placed = true;
+	e->place = (lv_area_t){x, y, w, h};
+}
+
 /* --- Objects -------------------------------------------------------------------------------- */
 
 static int32_t bar_pct(const struct ui_el *e) {
@@ -286,6 +297,8 @@ static void make_box(fw89_screen *s, struct ui_el *e, lv_obj_t *parent, bool roo
 		lv_obj_set_style_radius(o, UI_RADIUS_L, 0);
 		lv_obj_set_style_pad_all(o, UI_SPACE_M, 0);
 	}
+	if (e->flags & FW89_EL_GLASS)
+		ui_set_bg(o, UI_C_BG, GLASS_OPA);
 	if (e->flags & FW89_EL_COMPACT) {
 		/* Centred text keeps clear of a card's sides by itself. */
 		bool sides = (e->flags & FW89_EL_CARD) && !(e->flags & FW89_EL_CENTER);
@@ -480,6 +493,14 @@ void ui_panel_build(fw89_screen *s) {
 			lv_obj_set_flex_grow(e->obj, 1);
 		if (e->flags & FW89_EL_HIDDEN)
 			lv_obj_set_hidden(e->obj, true);
+		if (e->placed) {
+			lv_obj_set_ignore_layout(e->obj, true);
+			lv_obj_set_pos(e->obj, e->place.x1, e->place.y1);
+			if (e->place.x2 > 0)
+				lv_obj_set_width(e->obj, e->place.x2);
+			if (e->place.y2 > 0)
+				lv_obj_set_height(e->obj, e->place.y2);
+		}
 	}
 	/* Data text scrolls only if it doesn't fit, which is known once laid out. */
 	for (unsigned i = 0; i < p->n; i++) {
