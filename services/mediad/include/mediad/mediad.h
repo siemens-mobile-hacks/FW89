@@ -12,6 +12,7 @@
 #include <stdint.h>
 #include <time.h>
 
+#include "mediad/folder.h"
 #include "mediad/index.h"
 #include "mediad/msg.h"
 #include "mediad/thumbs.h"
@@ -37,7 +38,7 @@ enum mediad_state {
 struct mediad_now {
 	uint32_t generation;
 	uint32_t track; /* MDX_NONE when the queue is empty */
-	uint32_t pos;   /* in play order */
+	uint32_t pos;   /* in play order; MDX_NONE while the opened file's folder isn't read */
 	uint32_t len;
 	uint32_t position_ms;
 	uint8_t state;
@@ -128,6 +129,17 @@ struct mdt *mediad_thumbs(struct mediad *md);
 
 /* Queue. Positions are in play order. */
 int mediad_queue_set(struct mediad *md, uint32_t view, uint32_t parent, uint32_t start);
+/* Plays the file at once. The files beside it that play as sound become the queue, in the order of
+ * Files, once mediad_step() has read their names. MEDIAD_EINVAL: it doesn't play as sound. */
+int mediad_play_file(struct mediad *md, const char *path);
+/* A piece of the work that the queue wants done between requests: a folder's names, the tags and
+ * the cover of a file outside the library. */
+void mediad_step(struct mediad *md);
+/* When there is a piece, in ms; -1: none. */
+int mediad_step_wait(struct mediad *md);
+/* The drive at root (a static string) is out and nothing is read there; NULL: the drives are
+ * back. */
+void mediad_drive_out(struct mediad *md, const char *root);
 int mediad_queue_add(struct mediad *md, uint32_t track, bool next);
 int mediad_queue_remove(struct mediad *md, uint32_t pos);
 int mediad_queue_clear(struct mediad *md);
@@ -145,7 +157,7 @@ int mediad_save_state(struct mediad *md);
 bool mediad_saved(struct mediad *md);
 /* Resumes playback where the saved state left it. */
 int mediad_resume(struct mediad *md);
-/* The queue stands at pos, stopped, and mediad_resume() starts at position_ms. */
+/* The queue stands at pos (MDX_NONE: where it is), stopped, and mediad_resume() starts at position_ms. */
 void mediad_queue_place(struct mediad *md, uint32_t pos, uint32_t position_ms);
 /* The drive at root stays out, and the next scan takes its songs from the queue. If the current one
  * is on it, the queue comes back with the drive, unless something was played meanwhile. */

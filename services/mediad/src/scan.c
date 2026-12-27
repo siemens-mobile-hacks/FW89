@@ -1,12 +1,10 @@
 /* SPDX-License-Identifier: MIT */
 #include <dirent.h>
 #include <errno.h>
-#include <fcntl.h>
 #include <stdio.h>
 #include <string.h>
 #include <sys/stat.h>
 #include <time.h>
-#include <unistd.h>
 
 #include "service.h"
 
@@ -44,17 +42,6 @@ struct scan {
 	struct timespec t0;
 };
 
-/* Music only: MIDI files and the stock's .srt tones are ringtones, which Files opens. */
-/* clang-format off */
-static const char *const audio_ext[] = {
-        ".mp3", ".m4a", ".m4b", ".mp4", ".aac", ".wav", ".amr", ".awb",
-#if !defined(FW89_SGOLD_FULL) || !defined(FW89_RAMBOOT)
-        ".flac", ".ogg", ".oga",
-#endif
-};
-static const char *const cover_names[] = {"cover.jpg", "folder.jpg", "front.jpg", "albumart.jpg",
-        "cover.jpeg", "folder.jpeg", "cover.png", "folder.png", "front.png"};
-
 static bool ext_is(const char *name, const char *ext) {
 	size_t n = strlen(name), k = strlen(ext);
 
@@ -68,17 +55,6 @@ static bool ext_is(const char *name, const char *ext) {
 			return false;
 	}
 	return true;
-}
-
-static bool name_is_nocase(const char *a, const char *b) {
-	for (; *a && *b; a++, b++) {
-		char c = *a;
-		if (c >= 'A' && c <= 'Z')
-			c = (char)(c + 32);
-		if (c != *b)
-			return false;
-	}
-	return *a == *b;
 }
 
 static uint32_t elapsed_ms(const struct timespec *t0) {
@@ -105,7 +81,7 @@ static int push_dir(struct scan *s) {
 	s->st[depth].len = strlen(s->path);
 	s->st[depth].cover = COVER_TODO;
 	s->st[depth].cover_name[0] = '\0';
-	s->cover_rank = (int)(sizeof(cover_names) / sizeof(cover_names[0]));
+	s->cover_rank = MD_COVER_NAMES;
 	s->depth = depth;
 	return 1;
 }
@@ -139,71 +115,12 @@ static void key_add(struct scan *s, uint32_t key) {
 	s->newkeys[s->newkeys_n++] = key;
 }
 
-/* Decodes a picture into the pack. The reader is called twice: hashing, then decoding. */
-struct src {
-	int kind; /* 0: picture stream, 1: file */
-	struct tags_picture_stream ps;
-	const struct tags_io *io;
-	const struct tags_picture *pic;
-	int fd;
-	uint32_t left;
-	bool io_error; /* the file couldn't be read, unlike a picture cut short */
-	bool retry;    /* no cover now, but the picture may be fine */
-};
-/* clang-format on */
-
-static uint32_t file_size(int fd) {
-	struct stat st;
-	return fstat(fd, &st) == 0 && (uint64_t)st.st_size <= UINT32_MAX ? (uint32_t)st.st_size : 0;
-}
-
-static long src_read(void *ctx, void *buf, size_t n) {
-	struct src *r = ctx;
-
-	if (r->kind == 0)
-		return (long)tags_picture_read(&r->ps, buf, n);
-	if (n > r->left)
-		n = r->left;
-	ssize_t k = read(r->fd, buf, n);
-	if (k > 0)
-		r->left -= (uint32_t)k;
-	return (long)k;
-}
-
-static ssize_t song_pread(void *ctx, void *buf, size_t n, uint64_t off) {
-	struct src *r = ctx;
-	ssize_t got = pread(r->fd, buf, n, (off_t)off);
-	if (got < 0)
-		r->io_error = true;
-	return got;
-}
-
-static void src_rewind(struct src *r) {
-	if (r->kind == 0) {
-		tags_picture_open(&r->ps, r->io, r->pic);
-	} else {
-		lseek(r->fd, 0, SEEK_SET);
-		r->left = file_size(r->fd);
-	}
-}
-
-static uint32_t cover_from(
-        struct mediad *md, struct scan *s, struct src *r, int mime, uint32_t size) {
-	uint8_t buf[512];
-	uint32_t h = MDX_HASH_INIT;
-	long n;
+/* The key of the picture, which is decoded into the pack if that hasn't it. */
+static uint32_t cover_from(struct mediad *md, struct scan *s, struct md_cover *r) {
+	uint32_t h = md_cover_key(r);
 	int ret;
 
-	src_rewind(r);
-	while ((n = src_read(r, buf, sizeof(buf))) > 0)
-		h = md_fnv(h, buf, (size_t)n);
-	if (n < 0) {
-		r->retry = r->io_error;
-		return COVER_NONE;
-	}
-	if (h == 0)
-		h = 1;
-	if (key_known(md, s, h))
+	if (h == COVER_NONE || key_known(md, s, h))
 		return h;
 	r->retry = true;
 	if (!s->pack_writable)
@@ -213,11 +130,9 @@ static uint32_t cover_from(
 		if (!s->pixels)
 			return COVER_NONE;
 	}
-	src_rewind(r);
-	ret = md_thumb_decode(&md->tc, mime, size, src_read, r, s->pixels);
+	ret = md_cover_decode(r, &md->tc, s->pixels);
 	if (ret != MDT_OK) {
 		md->stats.covers_failed++;
-		r->retry = ret == MDT_ERR_NOMEM || r->io_error;
 		return COVER_NONE;
 	}
 	size_t all = md_thumb_pixels(&md->tc), n_px = all;
@@ -225,9 +140,9 @@ static uint32_t cover_from(
 		n_px = all - (size_t)md->tc.sizes[MDT_PLAYER] * md->tc.sizes[MDT_PLAYER];
 	if (mdt_append(md->pack_path, md->tc.sizes, h, s->pixels, n_px) != MDT_OK) {
 		s->pack_writable = false;
+		r->retry = true;
 		return COVER_NONE;
 	}
-	r->retry = false;
 	s->pack_bytes += sizeof(struct mdt_record) + n_px * 2;
 	key_add(s, h);
 	md->stats.covers_new++;
@@ -236,9 +151,7 @@ static uint32_t cover_from(
 
 static uint32_t folder_cover(struct mediad *md, struct scan *s) {
 	char p[MDX_PATH_MAX];
-	struct src r;
-	uint8_t head[8];
-	int mime;
+	struct md_cover r;
 	size_t len = s->st[s->depth].len;
 
 	if (s->st[s->depth].cover != COVER_TODO)
@@ -249,29 +162,18 @@ static uint32_t folder_cover(struct mediad *md, struct scan *s) {
 	memcpy(p, s->path, len);
 	p[len] = '/';
 	strcpy(p + len + 1, s->st[s->depth].cover_name);
-	memset(&r, 0, sizeof(r));
-	r.kind = 1;
-	r.fd = open(p, O_RDONLY);
-	if (r.fd < 0)
-		return COVER_NONE;
-	if (pread(r.fd, head, sizeof(head), 0) == (ssize_t)sizeof(head)) {
-		mime = head[0] == 0xFF && head[1] == 0xD8 ? TAGS_MIME_JPEG
-		       : memcmp(head, "\x89PNG", 4) == 0  ? TAGS_MIME_PNG
-		                                          : TAGS_MIME_OTHER;
-		if (mime != TAGS_MIME_OTHER)
-			s->st[s->depth].cover = cover_from(md, s, &r, mime, file_size(r.fd));
+	if (md_cover_open(&r, p, NULL)) {
+		s->st[s->depth].cover = cover_from(md, s, &r);
+		md_cover_close(&r);
 	}
-	close(r.fd);
 	return s->st[s->depth].cover;
 }
 
 static uint32_t embedded_cover(
         struct mediad *md, struct scan *s, const char *path, bool *retry) {
 	const struct tags *t = &s->tags;
-	struct tags_io io;
-	struct src r;
+	struct md_cover r;
 	uint32_t ah, key;
-	int fd;
 
 	/* The tracks of an album usually carry the same picture: decode it once. */
 	ah = mdx_text_hash(t->album[0] ? t->album : s->path, MDX_HASH_INIT);
@@ -283,25 +185,11 @@ static uint32_t embedded_cover(
 		}
 	}
 	*retry = true;
-	fd = open(path, O_RDONLY);
-	if (fd < 0)
+	if (!md_cover_open(&r, path, &t->picture))
 		return COVER_NONE;
-	struct stat st;
-	if (fstat(fd, &st) != 0) {
-		close(fd);
-		return COVER_NONE;
-	}
-	io.pread = song_pread;
-	io.ctx = &r;
-	io.size = (uint64_t)st.st_size;
-	memset(&r, 0, sizeof(r));
-	r.kind = 0;
-	r.fd = fd;
-	r.io = &io;
-	r.pic = &t->picture;
-	key = cover_from(md, s, &r, t->picture.mime, t->picture.length);
+	key = cover_from(md, s, &r);
 	*retry = r.retry;
-	close(fd);
+	md_cover_close(&r);
 	if (s->amap_n == s->amap_cap) {
 		uint32_t cap = s->amap_cap ? s->amap_cap * 2 : 32;
 		struct album_cover *a = md_realloc(s->amap, cap * sizeof(*a));
@@ -312,10 +200,6 @@ static uint32_t embedded_cover(
 	}
 	s->amap[s->amap_n++] = (struct album_cover){ah, t->picture.length, key, r.retry};
 	return key;
-}
-
-ssize_t md_fd_pread(void *ctx, void *buf, size_t n, uint64_t off) {
-	return pread(*(int *)ctx, buf, n, (off_t)off);
 }
 
 /* Reuses what the old index knows when the file is unchanged. */
@@ -574,12 +458,10 @@ int md_scan_step(struct mediad *md, unsigned budget) {
 				rewinddir(s->st[s->depth].d);
 				s->cover_rank = -1;
 			} else {
-				for (int i = 0; i < s->cover_rank; i++) {
-					if (name_is_nocase(e->d_name, cover_names[i])) {
-						strcpy(s->st[s->depth].cover_name, e->d_name);
-						s->cover_rank = i;
-						break;
-					}
+				int rank = md_cover_rank(e->d_name);
+				if (rank < s->cover_rank) {
+					strcpy(s->st[s->depth].cover_name, e->d_name);
+					s->cover_rank = rank;
 				}
 			}
 			continue;
@@ -592,9 +474,7 @@ int md_scan_step(struct mediad *md, unsigned budget) {
 		size_t len = s->st[s->depth].len, n = strlen(name);
 		if (name[0] == '.' || len + 1 + n >= sizeof(s->path))
 			continue;
-		bool audio = false;
-		for (size_t i = 0; i < sizeof(audio_ext) / sizeof(audio_ext[0]); i++)
-			audio |= ext_is(name, audio_ext[i]);
+		bool audio = tags_sound_name(name) == TAGS_SOUND_MUSIC || ext_is(name, ".mp4");
 		bool list = ext_is(name, ".m3u") || ext_is(name, ".m3u8");
 		/* A look-up for each of thousands of pictures would keep the card from the UI. */
 		if (e->d_type == DT_REG && !audio && !list) {

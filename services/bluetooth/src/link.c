@@ -66,7 +66,8 @@ struct asked {
 
 struct link {
 	struct channel channels[SLOTS];
-	uint8_t remote_reply[4][AVRCP_REPLY], remote_size[4];
+	uint8_t remote_reply[4][AVRCP_REPLY];
+	uint16_t remote_size[4];
 	unsigned remote_head, remote_tail, remote_tries;
 	uint32_t remote_at; /* when this side opens the remote control, 0: never */
 	struct avdtp_client client;
@@ -765,6 +766,7 @@ static int channel_data(struct link *l, uint16_t cid, const uint8_t *p, size_t n
 			if (!l->request->encrypted || l->remote_head - l->remote_tail == 4)
 				return 0;
 			unsigned slot = l->remote_head % 4;
+			avrcp_room(c->mtu);
 			int len = is_speaker(l) ? remote_command(p, n, l->remote_reply[slot])
 			                        : avrcp_command(p, n, l->remote_reply[slot]);
 			if (len) {

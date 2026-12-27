@@ -60,9 +60,9 @@ int media_cmd(int argc, char *argv[]) {
 	} else if (!strcmp(sub, "now")) {
 		err = call(MEDIAD_REQ_NOW, &m);
 		if (!err)
-			printf("media: now track=%ld pos=%ld len=%lu state=%s position=%lu shuffle=%u "
+			printf("media: now track=%lu pos=%ld len=%lu state=%s position=%lu shuffle=%u "
 			       "repeat=%u\n",
-			        m.u.now.track == MDX_NONE ? -1L : (long)m.u.now.track,
+			        (unsigned long)m.u.now.track,
 			        m.u.now.pos == MDX_NONE ? -1L : (long)m.u.now.pos, (unsigned long)m.u.now.len,
 			        state_name(m.u.now.state), (unsigned long)m.u.now.position_ms, m.u.now.shuffle,
 			        m.u.now.repeat);

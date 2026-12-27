@@ -687,8 +687,9 @@ path.
   (`AUDIOD_REQ_MIDI_LEVEL`) is the synth's master volume, under the media volume. An output
   error pauses the track and is reported `AUDIOD_AT_OUTPUT`.
 - **Tags and the library**: `lib/tags` reads a MIDI file's title (the first track's name) and
-  duration. The music library leaves MIDI files and `.srt` tones out: they are ringtones, and Files
-  opens them in the player.
+  duration. The music library leaves MIDI files and `.srt` tones out: they are ringtones. Files
+  opens them in the player, and in a folder's queue they play among the other files
+  ([mediad.md](mediad.md#a-folder-as-the-queue)).
 - **Tests**: `test/host/lib/test_midi.c` (the SMF reader, the encoder's records against the
   stock's traced ones, the scheduler, tone sequences), `test_audiod`'s MIDI track over the fake
   output, and `test/emu/midi_test.py` in the emulator (a MIDI file in the player and

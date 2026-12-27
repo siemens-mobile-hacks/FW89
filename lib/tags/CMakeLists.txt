@@ -8,6 +8,7 @@ add_library(fw89_tags STATIC
 	src/midi.c
 	src/mp4.c
 	src/mpeg.c
+	src/sound.c
 	src/srt.c
 	src/tags.c
 	src/vorbis.c

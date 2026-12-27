@@ -141,3 +141,5 @@ void sdk_audio_slider(bool closed);
 /* A request to mediad: 0, a negative errno, or -ENOSYS without mediad. */
 struct mediad_msg;
 int sdk_media_call(uint16_t type, const struct mediad_msg *req, struct mediad_msg *reply);
+/* What fw89_media_now_cached() answers, from an event or a reply with u.now (sdk_ui.c). */
+void sdk_media_now_heard(const struct mediad_msg *m);

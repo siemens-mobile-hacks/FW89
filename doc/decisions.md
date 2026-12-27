@@ -2078,3 +2078,12 @@ install files. The apps area needs the room more than most owners need those for
 When a sender connects, the phone keeps its level and tells it to the sender, which would otherwise push
 the one it remembers; after that either side sets both. The play, next and previous keys go to whichever
 player sounded last: the sender from its first sound on, Music once a song is opened there.
+
+## D217. A folder played from Files is mediad's queue
+
+`fw89_media_play_file` plays the file at once and makes the sound files beside it the queue, read from the
+folder itself in Files' order. MIDI files, tones and files that aren't indexed are in it; the library
+decides nothing about it and only lends its tags and covers. A folder and a library view replace each other
+and share order, shuffle, repeat, gapless, skipping and saving. mediad keeps the names in RAM under ids of
+their own (`MEDIAD_FILE`), and a tag or cover read for such a file is never written to the index or the
+thumbnail pack.

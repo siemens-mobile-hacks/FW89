@@ -23,8 +23,8 @@ bool avrcp_has_levels(void) {
 }
 
 int avrcp_metadata(uint8_t *out, unsigned label, unsigned type, unsigned pdu, const uint8_t *params, size_t n) {
-	memcpy(out, (uint8_t[]){label, 0x11, 0x0e, type, 0x48, 0, 0, 0x19, 0x58, pdu, 0, 0, n}, AVRCP_HEADER);
-	memcpy(out + AVRCP_HEADER, params, n);
+	memcpy(out, (uint8_t[]){label, 0x11, 0x0e, type, 0x48, 0, 0, 0x19, 0x58, pdu, 0, n >> 8, n}, AVRCP_HEADER);
+	memmove(out + AVRCP_HEADER, params, n);
 	return AVRCP_HEADER + n;
 }
 

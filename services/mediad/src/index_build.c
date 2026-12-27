@@ -684,8 +684,8 @@ static int remap_queue(const struct mdxb *b, const uint32_t *table, uint32_t buc
         struct mdxb_remap *r) {
 	char path[MDX_PATH_MAX];
 	for (uint32_t i = 0; i < r->count; i++) {
-		r->ids[i] = MDX_NONE;
-		if (!buckets)
+		r->ids[i] = mediad_is_file(r->items[i]) ? r->items[i] : MDX_NONE;
+		if (r->ids[i] != MDX_NONE || !buckets)
 			continue;
 		if (mdx_track_path(r->old, r->items[i], path, sizeof(path)) <= 0)
 			return -1;

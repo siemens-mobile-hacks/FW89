@@ -8,7 +8,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
-enum { AVRCP_REPLY = 70 }; /* seven attributes without a value (attributes()) */
+enum { AVRCP_REPLY = 336 }; /* seven attributes, their texts cut to it (attributes()) */
 enum { AVRCP_HEADER = 13, LEVELS = 20 };
 enum {
 	CAPABILITIES = 0x10, ATTRIBUTES = 0x20, PLAY_STATUS = 0x30, REGISTER = 0x31, SET_VOLUME = 0x50,
