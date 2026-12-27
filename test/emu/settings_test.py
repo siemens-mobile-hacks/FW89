@@ -65,7 +65,7 @@ OPEN_SETTINGS = ['center', 'hash']
 # From the home screen to every change of CHANGED, through the screens (rows as in
 # apps/settings; Up and Down skip section rows). Settings comes back on the screen the walk left it
 # on (D20 amended 2026-12-11). The main menu keeps Settings selected.
-SCRIPT_OPEN_SOUND = ['center', 'center', '1']  # Menu remembers Settings, 1 selects Sound.
+SCRIPT_OPEN_SOUND = ['center', 'hash', '4']  # Settings, Sound.
 SCRIPT_SOUND = ['down'] * 5 + [  # past Profile, the tones and their vibration
                 'left', 'left', 'left', 'left', 'left',  # Media 9 -> 4
                 'down', 'right', 'right',  # Tones 8 -> 10
@@ -73,20 +73,20 @@ SCRIPT_SOUND = ['down'] * 5 + [  # past Profile, the tones and their vibration
                 'down', 'center', 'down', 'center', 'soft_right',  # Equalizer: Bass
                 'down', 'center',  # Pause on unplug off
                 'soft_right']
-SCRIPT_DISPLAY = ['down', 'center', 'left', 'left', 'down', 'center', 'down', 'down', 'center',
-                  'soft_right', 'down', 'down', 'center',  # Status bar
+SCRIPT_DISPLAY = ['3', 'left', 'left', 'down', 'center', 'down', 'down', 'center',
+                  'soft_right', 'soft_right', '2',  # Appearance
+                  'down', 'down', 'down', 'down', 'center',  # Status bar
                   'down', 'center',  # Free RAM
                   'down', 'center', 'up', 'center', 'soft_right',  # Battery %: beside the icon
-                  'soft_right', 'down', 'center', 'soft_right']  # 3×3 menu
-TOGGLE_RAM = ['down', 'center', 'down', 'down', 'down', 'center', 'down', 'center',
+                  'soft_right', 'down', 'down', 'center', 'soft_right']  # 3×3 menu
+TOGGLE_RAM = ['2', 'down', 'down', 'down', 'down', 'center', 'down', 'center',
               'soft_right', 'soft_right', 'up']
-SCRIPT_TIME = ['down', 'center', 'down', 'down', 'down', 'center', 'down'] + \
-    ['right'] * 6 + ['soft_right']
-SCRIPT_KEYPAD = ['down', 'down', 'center', 'down', 'down', 'down', 'center']  # Never -> 2 min
+SCRIPT_TIME = ['9', 'down', 'down', 'down', 'center', 'down'] + ['right'] * 6 + ['soft_right']
+SCRIPT_KEYPAD = ['7', '1', 'down', 'down', 'down', 'center']  # Never -> 2 min
 SCRIPT_SLIDER = ['down'] * 4 + ['center', 'down', 'center']  # Always lock, the sounds on
-SCRIPT_CPU = ['soft_right', 'down', 'down', 'down', 'down', 'center', 'down', 'center']  # 208 -> 104 MHz
+SCRIPT_CPU = ['soft_right', 'soft_right', '8', 'down', 'center']  # 208 -> 104 MHz
 # Language last, from Processor: Windows-1251, then Русский (every screen is built again).
-SCRIPT_LANGUAGE = ['soft_right', 'up', 'up', 'up', 'up', 'up', 'center', 'down', 'down', 'down',
+SCRIPT_LANGUAGE = ['soft_right', 'down', 'down', 'center', 'down', 'down', 'down',
                    'center', 'down', 'center', 'down', 'center',  # T9 on, learning off
                    'up', 'up', 'up', 'up', 'center', 'soft_right', 'soft_right']
 

@@ -3,7 +3,7 @@
 # A walk through Settings and About (apps/settings, apps/about; doc/ui/README.md, "Settings"),
 # shared by the host golden test (test/host/ui/runner.c, ctest ui.settings.<board>, whose app
 # table has only these two apps) and the emulator test (test/emu/settings_test.py, whose debug
-# menu has the demo apps first). Settings is the menu's last row in either: About isn't listed.
+# menu has the demo apps first). Settings opens with #. Other lists About first.
 # "shot NAME" compares the screen with goldens/<board>/settings-NAME.png (host) or
 # test/emu/<board>/goldens/settings-NAME.png (emulator). Every value it changes is put back by Reset settings near the end.
 # free=fixed: the log grows during the walk and would move the rounded free space.
@@ -20,7 +20,7 @@ key up                       # wraps to the last row
 shot-frame list-end
 key down
 # --- Sound
-key center
+key 4
 expect settings/sound
 shot sound
 key down                     # past the profile, the ringtones and their vibration
@@ -49,8 +49,7 @@ key center                   # Pause on unplug off
 shot sound-eq
 key soft_right
 # --- Display
-key down
-key center
+key 3
 expect settings/display
 shot display
 key left                     # Brightness 5 -> 4
@@ -63,8 +62,8 @@ key center                   # 1 min
 shot backlight-1min
 key soft_right
 shot display-changed
-key down
-key center
+key soft_right
+key 2
 expect settings/appearance
 key center
 expect settings/theme
@@ -77,13 +76,10 @@ key center                   # Wallpaper (restore the theme wallpaper)
 expect settings/appearance+toast
 shot display-wallpaper
 key soft_right
-expect settings/display
-key soft_right
 expect settings/settings
 shot list-changed
 # --- Date and time
-key down
-key center
+key 9
 expect settings/date-time
 shot date-time
 key center                   # Automatic time off and on again
@@ -171,9 +167,10 @@ key down
 key center                   # Windows-1251
 shot language-cp1251
 key soft_right
-# --- Keypad lock
-key down
-key center
+# --- Keyboard
+key 7
+expect settings/keyboard
+key 1
 expect settings/keypad-lock
 shot keypad-lock
 key down
@@ -182,17 +179,15 @@ key down
 key center                   # After 2 min (from Never, the default)
 shot keypad-lock-2min
 key soft_right
+expect settings/keyboard
+key soft_right
 # --- Storage
-key down                     # past Shortcuts and Keys (test/ui/shortcuts.walk, keys.walk)
-key down
-key down
-key center
+key 6
 expect settings/storage
 shot storage
 key soft_right
 # --- Processor
-key down
-key center
+key 8
 expect settings/processor
 shot processor
 key down
@@ -206,7 +201,9 @@ key center                   # 104 MHz again
 key soft_right
 shot list-processor
 # --- Task Switcher
-key down
+key 2
+expect settings/appearance
+key up
 key center
 expect settings/switcher
 key down
@@ -214,9 +211,12 @@ key center
 key up
 key center
 key soft_right
+expect settings/appearance
+key soft_right
 expect settings/settings
 # --- Reset
-key down
+key up
+key up
 key center
 expect settings/settings+dialog
 shot reset
@@ -226,8 +226,11 @@ wait 4000                    # the toast goes
 emu-only sleep 4
 shot list-reset
 # --- About
-key down
+key end
+expect home
 key center
+key star
+key 1
 expect about/about
 shot about
 key up
@@ -257,16 +260,18 @@ shot-frame licenses-end
 key soft_right
 expect about/about
 key soft_right
-expect settings/settings     # back in Settings, which opened About
+expect menu
+key soft_right
+key hash
+expect settings/settings
 cfg lang=ru
 shot list-ru
-key 1                        # Sound, including when Bluetooth follows About
+key 4                        # Sound
 expect settings/sound
 shot sound-ru
 key up                       # headphones toggle, off screen on compact phones
 shot sound-unplug-ru
 key soft_right
-key up                       # the focus back on the last row, as the emulator test expects next
 cfg lang=en
 key end                      # END: the idle screen, Settings kept on its screen
 expect home

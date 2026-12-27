@@ -7,7 +7,10 @@ expect home
 key center
 key hash
 expect settings/settings
-key 4
+key up
+key up
+key up
+key center
 expect settings/language
 key down
 key down

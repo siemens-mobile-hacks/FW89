@@ -291,8 +291,8 @@ def choose_berlin(phone):
     start = len(phone.log())
     command(phone, 'app-open settings', rb'app-open: OK' + NL)
     need(phone, rb'ui: shown settings/settings keys', start, 'Settings did not open')
-    press(phone, 'down', rb'settings/settings')
-    press(phone, 'down', rb'settings/settings')
+    for _ in range(4):  # From Bluetooth, wrap past Reset, SIM and network, Language.
+        press(phone, 'up', rb'settings/settings')
     press(phone, 'center', rb'settings/date-time')
     for _ in range(4):
         press(phone, 'down', rb'settings/date-time')

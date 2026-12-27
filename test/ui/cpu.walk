@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: MIT
 #
-# The status bar's CPU widget (doc/ui/README.md, "Status bar"; Settings > Display > Status bar
+# The status bar's CPU widget (doc/ui/README.md, "Status bar"; Settings > Appearance > Status bar
 # > CPU Freq and %), on the host only: the runner's "cpu" line sets what platform/cpu's counters show
 # (test/host/ui/runner.c), so every value is fixed. Run by ctest ui.cpu.<board> with the settings
 # runner; shots are compared with goldens/<board>/cpu-NAME.png.
@@ -11,9 +11,9 @@ key center
 expect menu
 key hash
 expect settings/settings
-key down
 key center
-expect settings/display
+expect settings/appearance
+key down
 key down
 key down
 key down
@@ -46,26 +46,18 @@ wait 1000
 shot locked                  # one more icon: on the S75 the MHz go
 status locked=0 play=none card=0 h24=1
 key soft_right
-expect settings/display
+expect settings/appearance
 key soft_right
 expect settings/settings
 key soft_right
 key end
 expect home
 wait 1000
-shot home                    # the idle screen: no clock in the bar
+shot home                    # the idle screen with the clock in the bar
 key center
 key center                   # Settings, as before
 expect settings/settings
-key down
-key down
-key down
-key down
-key down
-key down
-key down
-key down
-key center
+key 7
 expect settings/processor
 key down
 key center                   # capped at 104 MHz: the running time counts at 104
@@ -76,15 +68,9 @@ key up
 key center                   # 208 again
 key soft_right
 expect settings/settings
-key up
-key up
-key up
-key up
-key up
-key up
-key up
-key center
-expect settings/display
+key 1
+expect settings/appearance
+key down
 key down
 key down
 key down

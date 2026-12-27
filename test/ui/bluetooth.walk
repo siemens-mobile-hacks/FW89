@@ -4,7 +4,7 @@ status batt=76 card=1 play=none charging=0 locked=0
 key center
 key hash
 expect settings/settings
-key up
+wait 220                     # Align the later link changes with the status bar poll
 shot list
 key center
 expect settings/bluetooth

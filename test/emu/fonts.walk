@@ -20,10 +20,6 @@ status batt=76 charging=0
 key center
 key hash
 key 2
-expect settings/display
-key down
-key down
-key center
 expect settings/appearance
 key down
 key down
@@ -45,9 +41,6 @@ shot clock
 key center
 key hash
 key 2
-key down
-key down
-key center
 expect settings/appearance
 key down
 key down

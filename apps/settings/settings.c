@@ -345,23 +345,7 @@ void st_line(char *buf, size_t len, const char *key, const char *text) {
 
 /* --- Display -------------------------------------------------------------------------------- */
 
-enum {
-	D_BRIGHTNESS,
-	D_BACKLIGHT,
-	D_APPEARANCE,
-	D_STATUS,
-	D_GRID,
-	D_WIDGETS,
-	D_COUNT
-};
-
-/* The S66 cable image has one backlight setting and a fixed key idle
- * timer. Keep the software-only display options, in their usual order. */
-#if defined(FW89_SGOLD_FULL) && defined(FW89_RAMBOOT)
-#define D_FIRST D_APPEARANCE
-#else
-#define D_FIRST D_BRIGHTNESS
-#endif
+enum { D_BRIGHTNESS, D_BACKLIGHT, D_COUNT };
 
 #define BRIGHTNESS_MAX 5
 
@@ -419,7 +403,9 @@ static void push_widgets(fw89_app *app) {
 	fw89_screen_push(app, &widgets_def, NULL);
 }
 
-enum { A_THEME, A_ICONS, A_FONTS, A_WALLPAPER, A_COUNT };
+static const struct fw89_screen_def status_bar_def;
+
+enum { A_THEME, A_ICONS, A_FONTS, A_WALLPAPER, A_STATUS, A_WIDGETS, A_GRID, A_SWITCHER, A_COUNT };
 
 static void appearance_row(fw89_screen *s, unsigned i, struct fw89_row *r) {
 	(void)s;
@@ -452,6 +438,29 @@ static void appearance_row(fw89_screen *s, unsigned i, struct fw89_row *r) {
 		r->label = fw89_tr("settings.wallpaper_reset");
 		return;
 	}
+	if (i == A_STATUS) {
+		r->kind = FW89_ROW_SINGLE;
+		r->icon = FW89_ICON_BATTERY_FULL;
+		r->label = fw89_tr("settings.status_bar");
+		r->tail = FW89_TAIL_NEXT;
+		return;
+	}
+	if (i == A_WIDGETS) {
+		r->kind = FW89_ROW_SINGLE;
+		r->icon = FW89_ICON_CLOCK;
+		r->label = fw89_tr("extras.widget");
+		r->tail = FW89_TAIL_NEXT;
+		return;
+	}
+	if (i == A_GRID) {
+		toggle(r, "settings.menu_3x3", st_get(FW89_SYS_MENU_3X3));
+		return;
+	}
+	r->kind = FW89_ROW_DOUBLE;
+	r->icon = FW89_ICON_CARDS;
+	r->label = fw89_tr("settings.task_switcher");
+	r->sub = switcher_look(st_get(FW89_SYS_SWITCHER_LIST));
+	r->tail = FW89_TAIL_NEXT;
 }
 
 static void appearance_build(fw89_screen *s) {
@@ -468,8 +477,18 @@ static void appearance_activate(fw89_screen *s, unsigned row) {
 		icon_packs_push(app);
 	else if (row == A_FONTS)
 		fonts_push(app);
-	else if (row == A_WALLPAPER && fw89_wallpaper_set(NULL) == 0)
-		fw89_toast(fw89_tr("settings.wallpaper_done"), FW89_ICON_CHECK_CIRCLE);
+	else if (row == A_WALLPAPER) {
+		if (fw89_wallpaper_set(NULL) == 0)
+			fw89_toast(fw89_tr("settings.wallpaper_done"), FW89_ICON_CHECK_CIRCLE);
+	} else if (row == A_STATUS)
+		fw89_screen_push(app, &status_bar_def, NULL);
+	else if (row == A_WIDGETS)
+		push_widgets(app);
+	else if (row == A_GRID) {
+		st_set(FW89_SYS_MENU_3X3, !st_get(FW89_SYS_MENU_3X3));
+		fw89_list_set_focus(s, row);
+	} else if (row == A_SWITCHER)
+		fw89_screen_push(app, &switcher_def, NULL);
 }
 
 static const struct fw89_screen_def appearance_def = {
@@ -514,34 +533,8 @@ static const struct fw89_screen_def status_bar_def = {
 static void display_row(fw89_screen *s, unsigned i, struct fw89_row *r) {
 	(void)s;
 	static char v[12], sub[16];
-	i += D_FIRST;
 	if (i == D_BRIGHTNESS) {
 		slider(r, "settings.brightness", st_get(FW89_SYS_BRIGHTNESS), BRIGHTNESS_MAX, v);
-		return;
-	}
-	if (i == D_APPEARANCE) {
-		r->kind = FW89_ROW_SINGLE;
-		r->icon = FW89_ICON_IMAGES;
-		r->label = fw89_tr("settings.appearance");
-		r->tail = FW89_TAIL_NEXT;
-		return;
-	}
-	if (i == D_STATUS) {
-		r->kind = FW89_ROW_SINGLE;
-		r->icon = FW89_ICON_BATTERY_FULL;
-		r->label = fw89_tr("settings.status_bar");
-		r->tail = FW89_TAIL_NEXT;
-		return;
-	}
-	if (i == D_WIDGETS) {
-		r->kind = FW89_ROW_SINGLE;
-		r->icon = FW89_ICON_CLOCK;
-		r->label = fw89_tr("extras.widget");
-		r->tail = FW89_TAIL_NEXT;
-		return;
-	}
-	if (i == D_GRID) {
-		toggle(r, "settings.menu_3x3", st_get(FW89_SYS_MENU_3X3));
 		return;
 	}
 	r->kind = FW89_ROW_DOUBLE;
@@ -553,31 +546,20 @@ static void display_row(fw89_screen *s, unsigned i, struct fw89_row *r) {
 
 static void display_build(fw89_screen *s) {
 	fw89_title(s, fw89_tr("settings.display"));
-	fw89_list(s, D_COUNT - D_FIRST, -1, display_row, 0);
+	fw89_list(s, D_COUNT, -1, display_row, 0);
 	back_softkeys(s, true);
 }
 
 static bool display_key(fw89_screen *s, const struct fw89_key *k) {
-	if (!left_right(k) || fw89_list_focus(s) + D_FIRST != D_BRIGHTNESS)
+	if (!left_right(k) || fw89_list_focus(s) != D_BRIGHTNESS)
 		return false;
 	step(s, FW89_SYS_BRIGHTNESS, 1, BRIGHTNESS_MAX, k);
 	return true;
 }
 
 static void display_activate(fw89_screen *s, unsigned row) {
-	row += D_FIRST;
 	if (row == D_BACKLIGHT)
 		fw89_screen_push(fw89_screen_app(s), &backlight_def, NULL);
-	else if (row == D_APPEARANCE)
-		fw89_screen_push(fw89_screen_app(s), &appearance_def, NULL);
-	else if (row == D_STATUS)
-		fw89_screen_push(fw89_screen_app(s), &status_bar_def, NULL);
-	else if (row == D_WIDGETS)
-		push_widgets(fw89_screen_app(s));
-	else if (row == D_GRID) {
-		st_set(FW89_SYS_MENU_3X3, !st_get(FW89_SYS_MENU_3X3));
-		fw89_list_set_focus(s, row - D_FIRST);
-	}
 }
 
 static const struct fw89_screen_def display_def = {
@@ -1205,24 +1187,29 @@ static const struct fw89_screen_def processor_def = {
 
 /* --- The list ------------------------------------------------------------------------------- */
 
+#if defined(FW89_SGOLD_FULL) && defined(FW89_RAMBOOT)
+#define CABLE_IMAGE 1
+#else
+#define CABLE_IMAGE 0
+#endif
+
+static const struct fw89_screen_def keyboard_def;
+
 enum {
-	R_SOUND,
+	R_BLUETOOTH,
+	R_APPEARANCE,
 	R_DISPLAY,
+	R_SOUND,
+	R_APPS,
+	R_STORAGE,
+	R_KEYBOARD,
+	R_PROCESSOR,
 	R_DATETIME,
 	R_LANGUAGE,
-	R_KEYPAD,
-	R_SHORTCUTS,
-	R_KEYS,
-	R_STORAGE,
-	R_PROCESSOR,
-	R_SWITCHER,
-	R_RESET,
-	R_ABOUT,
-	R_APPS,
 #ifndef FW89_SGOLD_FULL
 	R_PHONE,
 #endif
-	R_BLUETOOTH,
+	R_RESET,
 	R_COUNT
 };
 
@@ -1231,31 +1218,38 @@ static const struct {
 	const char *label;
 	const struct fw89_screen_def *def;
 } rows[R_COUNT] = {
-        [R_SOUND] = {FW89_ICON_SPEAKER_HIGH, "settings.sound", &sound_def},
+        [R_BLUETOOTH] = {FW89_ICON_BLUETOOTH, "settings.bluetooth", NULL},
+        [R_APPEARANCE] = {FW89_ICON_IMAGES, "settings.appearance", &appearance_def},
         [R_DISPLAY] = {FW89_ICON_SUN, "settings.display", &display_def},
+        [R_SOUND] = {FW89_ICON_SPEAKER_HIGH, "settings.sound", &sound_def},
+        [R_APPS] = {FW89_ICON_SQUARES_FOUR, "settings.apps", NULL},
+        [R_STORAGE] = {FW89_ICON_FOLDER_SIMPLE, "settings.storage", &storage_def},
+        [R_KEYBOARD] = {FW89_ICON_KEYBOARD, "settings.keyboard", &keyboard_def},
+        [R_PROCESSOR] = {FW89_ICON_LIGHTNING, "settings.processor", &processor_def},
         [R_DATETIME] = {FW89_ICON_CLOCK, "settings.date_time", NULL},
         [R_LANGUAGE] = {FW89_ICON_GLOBE, "settings.language", &language_def},
-        [R_KEYPAD] = {FW89_ICON_LOCK_SIMPLE, "settings.keypad_lock", &keypad_def},
-        [R_SHORTCUTS] = {FW89_ICON_KEYBOARD, "shortcuts.name", NULL},
-        [R_KEYS] = {FW89_ICON_KEY_PRESS, "keys.name", NULL},
-        [R_STORAGE] = {FW89_ICON_FOLDER_SIMPLE, "settings.storage", &storage_def},
-        [R_PROCESSOR] = {FW89_ICON_LIGHTNING, "settings.processor", &processor_def},
-        [R_SWITCHER] = {FW89_ICON_CARDS, "settings.task_switcher", &switcher_def},
-        [R_RESET] = {FW89_ICON_WARNING, "settings.reset", NULL},
-        [R_ABOUT] = {FW89_ICON_INFO, "settings.about", NULL},
-        [R_APPS] = {FW89_ICON_SQUARES_FOUR, "settings.apps", NULL},
 #ifndef FW89_SGOLD_FULL
         [R_PHONE] = {FW89_ICON_SIM_CARD, "phone.name", NULL},
 #endif
-        [R_BLUETOOTH] = {FW89_ICON_BLUETOOTH, "settings.bluetooth", NULL},
+        [R_RESET] = {FW89_ICON_WARNING, "settings.reset", NULL},
 };
 
-#if defined(FW89_SGOLD_FULL) && defined(FW89_RAMBOOT)
+/* The cable image has fixed backlight and lock settings. */
+#if CABLE_IMAGE
 static const uint8_t s66_rows[] = {
-        R_DISPLAY, R_DATETIME, R_LANGUAGE, R_SHORTCUTS, R_KEYS, R_STORAGE, R_PROCESSOR, R_SWITCHER, R_ABOUT};
+        R_APPEARANCE, R_STORAGE, R_KEYBOARD, R_PROCESSOR, R_DATETIME, R_LANGUAGE};
 #define ROOT_COUNT (sizeof(s66_rows) / sizeof(s66_rows[0]))
+static unsigned root_item(unsigned row) {
+	return s66_rows[row];
+}
 #else
-#define ROOT_COUNT (fw89_bluetooth_supported() ? R_COUNT : R_BLUETOOTH)
+static unsigned root_first(void) {
+	return fw89_bluetooth_supported() ? R_BLUETOOTH : R_APPEARANCE;
+}
+#define ROOT_COUNT (R_COUNT - root_first())
+static unsigned root_item(unsigned row) {
+	return row + root_first();
+}
 #endif
 
 /* "Music · Files" */
@@ -1269,11 +1263,52 @@ static const char *softkeys_text(void) {
 	return text;
 }
 
-static void list_row(fw89_screen *s, unsigned i, struct fw89_row *r) {
-#if defined(FW89_SGOLD_FULL) && defined(FW89_RAMBOOT)
-	i = s66_rows[i];
-#endif
+enum { K_LOCK, K_SHORTCUTS, K_KEYS, K_COUNT };
+
+static void keyboard_row(fw89_screen *s, unsigned i, struct fw89_row *r) {
 	(void)s;
+	static char lock[48];
+	i += CABLE_IMAGE;
+	if (i == K_LOCK) {
+		r->icon = FW89_ICON_LOCK_SIMPLE;
+		r->label = fw89_tr("settings.keypad_lock");
+		autolock_text(lock, sizeof(lock), st_get(FW89_SYS_AUTOLOCK_S), "settings.auto_after");
+		r->sub = lock;
+	} else if (i == K_SHORTCUTS) {
+		r->icon = FW89_ICON_KEYBOARD;
+		r->label = fw89_tr("shortcuts.name");
+		r->sub = softkeys_text();
+		r->flags = FW89_ROW_DATA2;
+	} else {
+		r->icon = FW89_ICON_KEY_PRESS;
+		r->label = fw89_tr("keys.name");
+		r->sub = fw89_tr("keys.sub");
+	}
+}
+
+static void keyboard_build(fw89_screen *s) {
+	fw89_title(s, fw89_tr("settings.keyboard"));
+	fw89_list(s, K_COUNT - CABLE_IMAGE, FW89_ROW_DOUBLE, keyboard_row, 0);
+	fw89_list_digits(s, true);
+	back_softkeys(s, true);
+}
+
+static void keyboard_activate(fw89_screen *s, unsigned row) {
+	row += CABLE_IMAGE;
+	if (row == K_LOCK)
+		fw89_screen_push(fw89_screen_app(s), &keypad_def, NULL);
+	else if (row == K_SHORTCUTS)
+		fw89_app_start("shortcuts", NULL);
+	else
+		keys_push(fw89_screen_app(s));
+}
+
+static const struct fw89_screen_def keyboard_def = {
+        .id = "keyboard", .build = keyboard_build, .activate = keyboard_activate};
+
+static void list_row(fw89_screen *s, unsigned i, struct fw89_row *r) {
+	(void)s;
+	i = root_item(i);
 	static char sub[R_COUNT][48];
 	char *b = sub[i];
 	size_t n = sizeof(sub[i]);
@@ -1286,12 +1321,11 @@ static void list_row(fw89_screen *s, unsigned i, struct fw89_row *r) {
 			        (long)st_get(FW89_SYS_VOLUME), fw89_tr("settings.tones"),
 			        (long)st_get(FW89_SYS_KEY_TONES));
 			break;
+		case R_APPEARANCE:
+			r->sub = themes_summary();
+			r->flags = FW89_ROW_DATA2;
+			return;
 		case R_DISPLAY:
-#if defined(FW89_SGOLD_FULL) && defined(FW89_RAMBOOT)
-			snprintf(b, n, "%d × %d", fw89_ui_size(FW89_SIZE_SCREEN_W),
-			        fw89_ui_size(FW89_SIZE_SCREEN_H));
-			break;
-#endif
 			snprintf(b, n, "%s %ld · %s", fw89_tr("settings.brightness"),
 			        (long)st_get(FW89_SYS_BRIGHTNESS),
 			        st_duration(d, sizeof(d), st_get(FW89_SYS_BACKLIGHT_S)));
@@ -1302,22 +1336,12 @@ static void list_row(fw89_screen *s, unsigned i, struct fw89_row *r) {
 		case R_LANGUAGE:
 			snprintf(b, n, "%s", fw89_tr("meta.name"));
 			break;
-		case R_KEYPAD:
-			autolock_text(b, n, st_get(FW89_SYS_AUTOLOCK_S), "settings.auto_after");
-			break;
-		case R_SHORTCUTS:
-			r->sub = softkeys_text();
-			r->flags = FW89_ROW_DATA2;
+		case R_KEYBOARD:
+			r->sub = fw89_tr("shortcuts.name");
 			return;
-		case R_KEYS:
-			snprintf(b, n, "%s", fw89_tr("keys.sub"));
-			break;
 		case R_STORAGE:
 			st_free_text(b, n, FW89_DIR_DATA);
 			break;
-		case R_SWITCHER:
-			r->sub = switcher_look(st_get(FW89_SYS_SWITCHER_LIST));
-			return;
 		case R_PROCESSOR:
 #if defined(FW89_SGOLD_FULL) && defined(FW89_RAMBOOT)
 			mhz_text(b, n, "settings.mhz", st_get(FW89_SYS_CPU_MAX_MHZ));
@@ -1346,12 +1370,6 @@ static void list_row(fw89_screen *s, unsigned i, struct fw89_row *r) {
 			} else {
 				snprintf(b, n, "%s", fw89_tr("settings.apps_none"));
 			}
-			break;
-		}
-		default: {
-			struct fw89_device dev;
-			fw89_device_info(&dev);
-			snprintf(b, n, "FW89 %s", dev.version);
 			break;
 		}
 	}
@@ -1383,20 +1401,12 @@ static void reset_done(fw89_screen *s, bool left) {
 }
 
 static void list_activate(fw89_screen *s, unsigned row) {
-#if defined(FW89_SGOLD_FULL) && defined(FW89_RAMBOOT)
-	row = s66_rows[row];
-#endif
+	row = root_item(row);
 	fw89_app *app = fw89_screen_app(s);
 	if (rows[row].def) {
 		fw89_screen_push(app, rows[row].def, NULL);
 	} else if (row == R_DATETIME) {
 		datetime_push(app);
-	} else if (row == R_SHORTCUTS) {
-		fw89_app_start("shortcuts", NULL);
-	} else if (row == R_KEYS) {
-		keys_push(app);
-	} else if (row == R_ABOUT) {
-		fw89_app_start("about", NULL);
 	} else if (row == R_APPS) {
 		fw89_app_start("apps", "manage");
 #ifndef FW89_SGOLD_FULL
@@ -1510,6 +1520,9 @@ static void push_language(fw89_app *app) {
 static void push_dictionary(fw89_app *app) {
 	fw89_screen_push(app, &dictionary, NULL);
 }
+static void push_keyboard(fw89_app *app) {
+	fw89_screen_push(app, &keyboard_def, NULL);
+}
 static void push_keypad(fw89_app *app) {
 	fw89_screen_push(app, &keypad_def, NULL);
 }
@@ -1536,24 +1549,25 @@ static const struct {
         {"sound/equalizer", push_equalizer},
         {"display", push_display},
         {"display/backlight", push_backlight},
-        {"display/appearance", push_appearance},
-        {"display/status-bar", push_status_bar},
-        {"switcher", push_switcher},
-        {"display/widgets", push_widgets},
-        {"display/appearance/theme", themes_push},
-        {"display/appearance/icons", icon_packs_push},
-        {"display/appearance/fonts", fonts_push},
-        {"display/appearance/icons/apps", push_app_icons},
-        {"display/appearance/icons/system", push_system_icons},
-        {"display/appearance/icons/status", push_status_icons},
+        {"appearance", push_appearance},
+        {"appearance/status-bar", push_status_bar},
+        {"appearance/switcher", push_switcher},
+        {"appearance/widgets", push_widgets},
+        {"appearance/theme", themes_push},
+        {"appearance/icons", icon_packs_push},
+        {"appearance/fonts", fonts_push},
+        {"appearance/icons/apps", push_app_icons},
+        {"appearance/icons/system", push_system_icons},
+        {"appearance/icons/status", push_status_icons},
         {"time", datetime_push},
         {"time/date", push_date},
         {"time/time", push_time},
         {"time/zone", datetime_zone_push},
         {"language", push_language},
         {"language/dictionary", push_dictionary},
-        {"lock", push_keypad},
-        {"keys", keys_push},
+        {"keyboard", push_keyboard},
+        {"keyboard/lock", push_keypad},
+        {"keyboard/keys", keys_push},
         {"storage", push_storage},
         {"storage/screenshots", shots_pick},
         {"processor", push_processor},
@@ -1566,6 +1580,19 @@ static const struct {
 #endif
         {"bluetooth", bt_push},
         {"bluetooth/phone", bt_phone_push},
+        /* Direct page: requests from older clients. */
+        {"display/appearance", push_appearance},
+        {"display/status-bar", push_status_bar},
+        {"switcher", push_switcher},
+        {"display/widgets", push_widgets},
+        {"display/appearance/theme", themes_push},
+        {"display/appearance/icons", icon_packs_push},
+        {"display/appearance/fonts", fonts_push},
+        {"display/appearance/icons/apps", push_app_icons},
+        {"display/appearance/icons/system", push_system_icons},
+        {"display/appearance/icons/status", push_status_icons},
+        {"lock", push_keypad},
+        {"keys", keys_push},
 };
 
 static void open_page(fw89_app *app, const char *id) {

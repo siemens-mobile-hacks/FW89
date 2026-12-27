@@ -276,7 +276,7 @@ class Test:
             assert phone.wait(re.compile(rb'input: END released'), 0, 60)
         if err := phone.command(f'test-cfg trace=1 hold=1 noanim=1 lang={self.args.lang} theme=dark'):
             raise RuntimeError(err)
-        self.keys('center', 'hash', 'up', 'center', 'center')
+        self.keys('center', 'hash', 'center', 'center')
         assert phone.wait(re.compile(rb'controller ready '), 0, 60)
         self.keys('end')
         page = phone_address(self.sock.getpeername()) + bytes.fromhex('18cc0100000001')

@@ -74,7 +74,7 @@ class Test:
             assert phone.wait(re.compile(rb'input: END released'), 0, 60)
         if err := phone.command('test-cfg trace=1 hold=1 noanim=1 lang=en theme=dark'):
             raise RuntimeError(err)
-        self.keys('center', 'hash', 'up', 'center', 'center')
+        self.keys('center', 'hash', 'center', 'center')
         assert phone.wait(re.compile(rb'controller ready '), 0, 60)
         check_screen(phone, 'on')
         headset = Headset(self.sock)

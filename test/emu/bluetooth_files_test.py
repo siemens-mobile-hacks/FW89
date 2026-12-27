@@ -860,7 +860,7 @@ def exercise(phone, sock, network, identity, reconnect, gamepad, audio, baud, re
     if baud:
         assert emu_ok('serial', phone.name, '--send', f'fw89 bt bench {baud}\r',
                       '--expect', 'bt: OK', '--timeout', 30)
-    keys('center', 'hash', 'up', 'center')
+    keys('center', 'hash', 'center')
     if not baud:
         keys('center')
     assert phone.wait(re.compile(rb'controller ready .*address=factory'), 0)
@@ -1237,7 +1237,7 @@ def pair_and_reboot(phone, sock, saved_key):
 
     pc.disconnecting = True
     if saved_key is None:
-        keys('center', 'hash', 'up', 'center')
+        keys('center', 'hash', 'center')
         check_screen(phone, 'on')
         keys('down', 'center')
         check_screen(phone, 'found')

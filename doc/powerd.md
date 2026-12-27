@@ -1117,7 +1117,7 @@ reason, charge regulation, band and full detection on a rising voltage, and a ch
 
 ## Battery history
 
-Settings → About → Battery reads a RAM log owned by the UI. It follows powerd
+Other → About → Battery reads a RAM log owned by the UI. It follows powerd
 events and existing UI ticks without polling the ADC. A ring
 holds 289 bytes of levels, each with an external power flag, covering up to
 24 hours at five-minute intervals including the live endpoint. Missing readings

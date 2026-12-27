@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: MIT
 #
-# The battery's percentage in the status bar (doc/ui/README.md, "Status bar"; Settings > Display > Status bar >
+# The battery's percentage in the status bar (doc/ui/README.md, "Status bar"; Settings > Appearance > Status bar >
 # Battery %): in the icon, beside it and off, at the levels where the digits and the fill's edge
 # meet, in a full bar, and the empty triangle while the phone searches. Run by ctest ui.percent.<board>
 # with the settings runner; shots are compared with goldens/<board>/percent-NAME.png.
@@ -10,9 +10,9 @@ key center
 expect menu
 key hash
 expect settings/settings
-key down
 key center
-expect settings/display
+expect settings/appearance
+key down
 key down
 key down
 key down

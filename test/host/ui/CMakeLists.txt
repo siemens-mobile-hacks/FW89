@@ -915,6 +915,10 @@ foreach(board el71 s75)
 		PROPERTIES ENVIRONMENT
 		"ASAN_OPTIONS=detect_leaks=0:exitcode=99;UBSAN_OPTIONS=print_stacktrace=1:halt_on_error=1:exitcode=98")
 	fw89_host_board_sources("${board_gen}" "${before}" PLATFORM)
+	# These walks share the Bluetooth-enabled Settings order with the emulator and text checks.
+	set_property(TEST ui.settings.${board} ui.themes.${board} ui.icons.${board}
+		ui.live_rows.${board} ui.sound.${board} ui.folder_pick.${board} ui.card_format.${board}
+		APPEND PROPERTY ENVIRONMENT FW89_TEST_BT=1)
 endforeach()
 add_test(NAME ui.pictures.touch
 	COMMAND "${FW89_PYTHON}" -B "${FW89_ROOT}/test/ui/pictures/make.py" --touch)

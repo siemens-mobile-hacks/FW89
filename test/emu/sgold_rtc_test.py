@@ -63,10 +63,7 @@ def exercise(name, flash, payload=None):
         press(name, con, 'kp_enter')
         emu.phone_sleep(name, 2)  # the menu ignores # until its apps are listed
         press(name, con, 'kp_divide')  # the menu's last item, Settings
-        # Date and time follows Display in the RAM image's rows, Sound and Display otherwise.
-        for _ in range(1 if payload else 2):
-            press(name, con, 'down')
-        press(name, con, 'kp_enter')  # Date and time
+        press(name, con, '5' if payload else '8')  # Date and time
         press(name, con, 'down')  # below Automatic
         press(name, con, 'kp_enter')  # Date
         for digit in '01012030':

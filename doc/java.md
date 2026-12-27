@@ -139,7 +139,7 @@ wait: unblocking a thread twice corrupts the VM's list.
 - **A ticker** wider than the screen runs, four steps a second.
 - The left soft key opens the menu of all commands when there are two or more, the right one runs the
   command that leaves; in the menu the right one closes it. A canvas without commands gets the soft
-  keys' presses, repeats and releases. A soft key whose hold is set in Settings → Keys
+  keys' presses, repeats and releases. A soft key whose hold is set in Settings → Keyboard → Keys
   ([ui/README.md](ui/README.md#keys)) gives it a short press when it is let go, and nothing when held.
 
 ### Stopping a program

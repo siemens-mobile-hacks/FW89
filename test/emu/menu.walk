@@ -30,7 +30,7 @@ key 8                           # Equ
 key center
 @wait home+toast 10
 sleep 4
-# The menu's 9: the Java program; 2: Display, Appearance, Color scheme; Alarm at 3, which is then not in Other.
+# The menu's 9: the Java program; 2: Appearance, Color scheme; Alarm at 3, which is then not in Other.
 key center
 expect menu
 key 9
@@ -86,7 +86,9 @@ expect home
 key center
 key hash
 expect settings/settings
-key 6
+key 7
+expect settings/keyboard
+key 2
 expect shortcuts/shortcuts
 shot shortcuts
 key 2

@@ -27,12 +27,26 @@
 #define CABLE_IMAGE 0
 #endif
 
-enum { ALWAYS, INSTALLED, BLUETOOTH };
+enum { ALWAYS, INSTALLED, BLUETOOTH, LEGACY };
 
 static const struct {
 	struct fw89_settings_page page;
 	uint8_t needs;
 } pages[] = {
+        {{"bluetooth", "settings.bluetooth", FW89_ICON_BLUETOOTH, NULL, NULL}, BLUETOOTH},
+        {{"bluetooth/phone", "settings.bt_my", FW89_ICON_DEVICE_MOBILE, NULL, NULL}, BLUETOOTH},
+        {{"appearance", "settings.appearance", FW89_ICON_IMAGES, NULL, NULL}, ALWAYS},
+        {{"appearance/theme", "theme.title", FW89_ICON_IMAGES, NULL, NULL}, ALWAYS},
+        {{"appearance/icons", "icons.title", FW89_ICON_SQUARES_FOUR, NULL, NULL}, ALWAYS},
+        {{"appearance/icons/apps", "icons.apps", FW89_ICON_SQUARES_FOUR, NULL, NULL}, ALWAYS},
+        {{"appearance/icons/system", "icons.system", FW89_ICON_SQUARES_FOUR, NULL, NULL}, ALWAYS},
+        {{"appearance/icons/status", "icons.status", FW89_ICON_SQUARES_FOUR, NULL, NULL}, ALWAYS},
+        {{"appearance/fonts", "fonts.title", FW89_ICON_FILE_TEXT, NULL, NULL}, ALWAYS},
+        {{"appearance/status-bar", "settings.status_bar", FW89_ICON_BATTERY_FULL, NULL, NULL}, ALWAYS},
+        {{"appearance/widgets", "extras.widget", FW89_ICON_CLOCK, NULL, NULL}, ALWAYS},
+        {{"appearance/switcher", "settings.task_switcher", FW89_ICON_CARDS, NULL, NULL}, ALWAYS},
+        {{"display", "settings.display", FW89_ICON_SUN, NULL, NULL}, INSTALLED},
+        {{"display/backlight", "settings.backlight", FW89_ICON_TIMER, NULL, NULL}, INSTALLED},
         {{"sound", "settings.sound", FW89_ICON_SPEAKER_HIGH, NULL, NULL}, INSTALLED},
         {{"sound/profile", "sound.profile", FW89_ICON_BELL, NULL, NULL}, INSTALLED},
         {{"sound/profile/normal", "sound.normal", FW89_ICON_BELL, NULL, NULL}, INSTALLED},
@@ -42,41 +56,25 @@ static const struct {
         {{"sound/call", "sound.tone_call", FW89_ICON_MUSIC_NOTES, NULL, NULL}, INSTALLED},
         {{"sound/message", "sound.tone_message", FW89_ICON_MUSIC_NOTES, NULL, NULL}, INSTALLED},
         {{"sound/equalizer", "settings.equalizer", FW89_ICON_EQUALIZER, NULL, NULL}, INSTALLED},
-        {{"display", "settings.display", FW89_ICON_SUN, NULL, NULL}, ALWAYS},
-        {{"display/backlight", "settings.backlight", FW89_ICON_TIMER, NULL, NULL}, INSTALLED},
-        {{"display/appearance", "settings.appearance", FW89_ICON_IMAGES, NULL, NULL}, ALWAYS},
-        {{"display/status-bar", "settings.status_bar", FW89_ICON_BATTERY_FULL, NULL, NULL}, ALWAYS},
-        {{"display/widgets", "extras.widget", FW89_ICON_CLOCK, NULL, NULL}, ALWAYS},
-        {{"display/appearance/theme", "theme.title", FW89_ICON_IMAGES, NULL, NULL}, ALWAYS},
-        {{"display/appearance/icons", "icons.title", FW89_ICON_SQUARES_FOUR, NULL, NULL}, ALWAYS},
-        {{"display/appearance/fonts", "fonts.title", FW89_ICON_FILE_TEXT, NULL, NULL}, ALWAYS},
-        {{"display/appearance/icons/apps", "icons.apps", FW89_ICON_SQUARES_FOUR, NULL, NULL}, ALWAYS},
-        {{"display/appearance/icons/system", "icons.system", FW89_ICON_SQUARES_FOUR, NULL, NULL}, ALWAYS},
-        {{"display/appearance/icons/status", "icons.status", FW89_ICON_SQUARES_FOUR, NULL, NULL}, ALWAYS},
+        {{"apps", "settings.apps", FW89_ICON_SQUARES_FOUR, "apps", "manage"}, INSTALLED},
+        {{"storage", "settings.storage", FW89_ICON_FOLDER_SIMPLE, NULL, NULL}, ALWAYS},
+        {{"storage/screenshots", "settings.shots", FW89_ICON_FOLDER_SIMPLE, NULL, NULL}, ALWAYS},
+        {{"keyboard", "settings.keyboard", FW89_ICON_KEYBOARD, NULL, NULL}, ALWAYS},
+        {{"keyboard/lock", "settings.keypad_lock", FW89_ICON_LOCK_SIMPLE, NULL, NULL}, INSTALLED},
+        {{"keyboard/shortcuts", "shortcuts.name", FW89_ICON_KEYBOARD, "shortcuts", NULL}, ALWAYS},
+#if UI_HAS_GSM
+        {{"keyboard/shortcuts/speed", "speeddial.name", FW89_ICON_DEVICE_MOBILE, "shortcuts", "speed"}, ALWAYS},
+#endif
+        {{"keyboard/shortcuts/idle", "ui.idle_screen", FW89_ICON_CLOCK, "shortcuts", "idle"}, ALWAYS},
+        {{"keyboard/shortcuts/menu", "mainmenu.name", FW89_ICON_LIST, "shortcuts", "menu"}, ALWAYS},
+        {{"keyboard/keys", "keys.name", FW89_ICON_KEY_PRESS, NULL, NULL}, ALWAYS},
+        {{"processor", "settings.processor", FW89_ICON_LIGHTNING, NULL, NULL}, ALWAYS},
         {{"time", "settings.date_time", FW89_ICON_CLOCK, NULL, NULL}, ALWAYS},
         {{"time/date", "settings.date", FW89_ICON_CALENDAR_BLANK, NULL, NULL}, ALWAYS},
         {{"time/time", "settings.time", FW89_ICON_CLOCK, NULL, NULL}, ALWAYS},
         {{"time/zone", "settings.time_zone", FW89_ICON_GLOBE, NULL, NULL}, ALWAYS},
         {{"language", "settings.language", FW89_ICON_GLOBE, NULL, NULL}, ALWAYS},
         {{"language/dictionary", "t9.dictionary", FW89_ICON_BOOK_OPEN, NULL, NULL}, INSTALLED},
-        {{"lock", "settings.keypad_lock", FW89_ICON_LOCK_SIMPLE, NULL, NULL}, INSTALLED},
-        {{"keys", "keys.name", FW89_ICON_KEY_PRESS, NULL, NULL}, ALWAYS},
-        {{"shortcuts", "shortcuts.name", FW89_ICON_KEYBOARD, "shortcuts", NULL}, ALWAYS},
-#if UI_HAS_GSM
-        {{"shortcuts/speed", "speeddial.name", FW89_ICON_DEVICE_MOBILE, "shortcuts", "speed"}, ALWAYS},
-#endif
-        {{"shortcuts/idle", "ui.idle_screen", FW89_ICON_CLOCK, "shortcuts", "idle"}, ALWAYS},
-        {{"shortcuts/menu", "mainmenu.name", FW89_ICON_LIST, "shortcuts", "menu"}, ALWAYS},
-        {{"storage", "settings.storage", FW89_ICON_FOLDER_SIMPLE, NULL, NULL}, ALWAYS},
-        {{"storage/screenshots", "settings.shots", FW89_ICON_FOLDER_SIMPLE, NULL, NULL}, ALWAYS},
-        {{"processor", "settings.processor", FW89_ICON_LIGHTNING, NULL, NULL}, ALWAYS},
-        {{"switcher", "settings.task_switcher", FW89_ICON_CARDS, NULL, NULL}, ALWAYS},
-        {{"about", "settings.about", FW89_ICON_INFO, "about", NULL}, ALWAYS},
-        {{"about/battery", "history.name", FW89_ICON_BATTERY_FULL, "about", "battery"}, ALWAYS},
-        {{"about/battery/statistics", "history.stats", FW89_ICON_BATTERY_FULL, "about", "statistics"},
-                ALWAYS},
-        {{"about/licenses", "settings.licenses", FW89_ICON_FILE_TEXT, "about", "licenses"}, ALWAYS},
-        {{"apps", "settings.apps", FW89_ICON_SQUARES_FOUR, "apps", "manage"}, INSTALLED},
 #if UI_HAS_GSM
         {{"phone", "phone.name", FW89_ICON_SIM_CARD, NULL, NULL}, ALWAYS},
         {{"phone/network", "phone.network", FW89_ICON_SIM_CARD, NULL, NULL}, ALWAYS},
@@ -84,20 +82,22 @@ static const struct {
         {{"phone/codes", "phone.codes", FW89_ICON_SIM_CARD, NULL, NULL}, ALWAYS},
         {{"phone/fixed", "phone.fixed", FW89_ICON_SIM_CARD, NULL, NULL}, ALWAYS},
 #endif
-        {{"bluetooth", "settings.bluetooth", FW89_ICON_BLUETOOTH, NULL, NULL}, BLUETOOTH},
-        {{"bluetooth/phone", "settings.bt_my", FW89_ICON_DEVICE_MOBILE, NULL, NULL}, BLUETOOTH},
+        {{"about", "settings.about", FW89_ICON_INFO, "about", NULL}, LEGACY},
+        {{"about/battery", "history.name", FW89_ICON_BATTERY_FULL, "about", "battery"}, LEGACY},
+        {{"about/battery/statistics", "history.stats", FW89_ICON_BATTERY_FULL, "about", "statistics"}, LEGACY},
+        {{"about/licenses", "settings.licenses", FW89_ICON_FILE_TEXT, "about", "licenses"}, LEGACY},
 };
 #define N_PAGES (sizeof(pages) / sizeof(pages[0]))
 
 static bool page_here(unsigned i) {
-	if (pages[i].needs != ALWAYS && CABLE_IMAGE)
+	if (pages[i].needs != ALWAYS && pages[i].needs != LEGACY && CABLE_IMAGE)
 		return false;
 	return pages[i].needs != BLUETOOTH || (!UI_SHELL_ONLY && fw89_bluetooth_supported());
 }
 
 const struct fw89_settings_page *fw89_settings_page_at(unsigned index) {
 	for (unsigned i = 0; i < N_PAGES; i++)
-		if (page_here(i) && index-- == 0)
+		if (pages[i].needs != LEGACY && page_here(i) && index-- == 0)
 			return &pages[i].page;
 	return NULL;
 }
@@ -113,16 +113,32 @@ static const struct fw89_settings_page *page_of(const char *id, size_t len) {
 static const struct {
 	const char *was, *now;
 } moved[] = {
-        {FW89_TARGET_PAGE "display/switcher", FW89_TARGET_PAGE "switcher"},
-        {FW89_TARGET_PAGE "display/theme", FW89_TARGET_PAGE "display/appearance/theme"},
-        {FW89_TARGET_PAGE "display/icons", FW89_TARGET_PAGE "display/appearance/icons"},
-        {FW89_TARGET_PAGE "display/fonts", FW89_TARGET_PAGE "display/appearance/fonts"},
-        {FW89_TARGET_PAGE "display/icons/apps", FW89_TARGET_PAGE "display/appearance/icons/apps"},
-        {FW89_TARGET_PAGE "display/icons/system", FW89_TARGET_PAGE "display/appearance/icons/system"},
-        {FW89_TARGET_PAGE "display/icons/status", FW89_TARGET_PAGE "display/appearance/icons/status"},
-        {FW89_TARGET_APP "speeddial", FW89_TARGET_PAGE "shortcuts/speed"},
-        {FW89_TARGET_APP "mainmenu", FW89_TARGET_PAGE "shortcuts/menu"},
-        {FW89_TARGET_PAGE "display/menu", FW89_TARGET_PAGE "shortcuts/menu"},
+        {FW89_TARGET_PAGE "display/appearance", FW89_TARGET_PAGE "appearance"},
+        {FW89_TARGET_PAGE "display/appearance/theme", FW89_TARGET_PAGE "appearance/theme"},
+        {FW89_TARGET_PAGE "display/appearance/icons", FW89_TARGET_PAGE "appearance/icons"},
+        {FW89_TARGET_PAGE "display/appearance/icons/apps", FW89_TARGET_PAGE "appearance/icons/apps"},
+        {FW89_TARGET_PAGE "display/appearance/icons/system", FW89_TARGET_PAGE "appearance/icons/system"},
+        {FW89_TARGET_PAGE "display/appearance/icons/status", FW89_TARGET_PAGE "appearance/icons/status"},
+        {FW89_TARGET_PAGE "display/appearance/fonts", FW89_TARGET_PAGE "appearance/fonts"},
+        {FW89_TARGET_PAGE "display/status-bar", FW89_TARGET_PAGE "appearance/status-bar"},
+        {FW89_TARGET_PAGE "display/widgets", FW89_TARGET_PAGE "appearance/widgets"},
+        {FW89_TARGET_PAGE "switcher", FW89_TARGET_PAGE "appearance/switcher"},
+        {FW89_TARGET_PAGE "lock", FW89_TARGET_PAGE "keyboard/lock"},
+        {FW89_TARGET_PAGE "shortcuts", FW89_TARGET_PAGE "keyboard/shortcuts"},
+        {FW89_TARGET_PAGE "shortcuts/speed", FW89_TARGET_PAGE "keyboard/shortcuts/speed"},
+        {FW89_TARGET_PAGE "shortcuts/idle", FW89_TARGET_PAGE "keyboard/shortcuts/idle"},
+        {FW89_TARGET_PAGE "shortcuts/menu", FW89_TARGET_PAGE "keyboard/shortcuts/menu"},
+        {FW89_TARGET_PAGE "keys", FW89_TARGET_PAGE "keyboard/keys"},
+        {FW89_TARGET_PAGE "display/switcher", FW89_TARGET_PAGE "appearance/switcher"},
+        {FW89_TARGET_PAGE "display/theme", FW89_TARGET_PAGE "appearance/theme"},
+        {FW89_TARGET_PAGE "display/icons", FW89_TARGET_PAGE "appearance/icons"},
+        {FW89_TARGET_PAGE "display/fonts", FW89_TARGET_PAGE "appearance/fonts"},
+        {FW89_TARGET_PAGE "display/icons/apps", FW89_TARGET_PAGE "appearance/icons/apps"},
+        {FW89_TARGET_PAGE "display/icons/system", FW89_TARGET_PAGE "appearance/icons/system"},
+        {FW89_TARGET_PAGE "display/icons/status", FW89_TARGET_PAGE "appearance/icons/status"},
+        {FW89_TARGET_APP "speeddial", FW89_TARGET_PAGE "keyboard/shortcuts/speed"},
+        {FW89_TARGET_APP "mainmenu", FW89_TARGET_PAGE "keyboard/shortcuts/menu"},
+        {FW89_TARGET_PAGE "display/menu", FW89_TARGET_PAGE "keyboard/shortcuts/menu"},
 };
 
 static const char *id_now(const char *id) {

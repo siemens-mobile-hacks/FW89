@@ -168,8 +168,8 @@ def walk(phone, path, addr):
         if expected and phone.path != expected:
             raise RuntimeError(f'expected {expected}, saw {phone.path}')
 
-    # Settings is last in the debug menu, Bluetooth is last in Settings.
-    keys('center', 'hash', 'up', 'center')
+    # Settings is last in the debug menu, Bluetooth is first in Settings.
+    keys('center', 'hash', 'center')
     check_screen(phone, 'off')
     only_peer = {(addr, 'FW89-peer')}
     both = only_peer | {('00:aa:01:01:00:42', f'FW89 {phone.board.upper()}')}
