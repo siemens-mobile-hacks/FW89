@@ -37,9 +37,7 @@
 #include <board.h>
 #include <hal/cfi.h>
 #include <platform/exitlog.h>
-#if !defined(CONFIG_PMB887X_SGOLD_FULL)
 #include <hal/pmic.h>
-#endif
 #endif
 
 #include "fw89_crash.h"
