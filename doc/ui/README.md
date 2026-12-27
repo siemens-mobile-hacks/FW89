@@ -148,10 +148,11 @@ locks as *Settings, Keypad lock, When closing the slider* says:
 |---|---|
 | Do nothing | changes nothing: the screen, its light and the app stay. An unlocked keypad stays unlocked, a locked one locked |
 | Lock on the idle screen (default; on small screens *Lock if idle*) | locks if the user has nothing open, else as *Do nothing* |
-| Always lock | locks from any screen and goes to the idle screen. Apps, their dialogs, playback, a recording and a call go on |
+| Always lock | locks from any screen and goes to the idle screen. Apps, their dialogs, playback, the Voice recorder and a call go on; filming ends and the video is kept, as whenever Camera leaves the screen |
 
 At each setting the keypad's light goes off and stays off until the slider opens. When closing locks, the
-screen goes dark after 3 s, or at once if the keypad was locked already; not during a call.
+screen goes dark after 3 s, or at once if the keypad was locked already; not during a call. The SK65 has no
+such setting: turning its keyboard in always locks, and `#` stays in reach.
 
 The idle screen counts as such when no app, menu, switcher, dialler, file offer or options sheet (the END
 menu too) is in front. What comes by itself doesn't count, only what is behind it does: a call, a ringing
