@@ -802,18 +802,15 @@ state follow as mediad's and audiod's events arrive.
   start each time (11 s for 300 files).
 
 From the key to Now playing on the panel, in the emulator at host speed (hardware is slower), with
-an MMC card holding 300 MP3s with ID3 tags and 500 px covers in one folder (`test/emu/player_test.py
---only open`, which bounds it at 500 ms; a library song must also be on the panel before audiod
-reports it playing):
+an MMC card holding MP3s with ID3 tags and 500 px covers, 200 in one folder of the library's and 100 in
+one it doesn't have (`test/emu/player_test.py --only open`, which bounds it at 500 ms and wants the
+song on the panel before audiod reports it playing). Whether the library has the song makes no
+difference:
 
-| Board | Library song | File alone |
+| Board | Now playing on the panel | Song playing |
 |---|---|---|
-| S75 | 169 ms | 257–277 ms |
-| EL71 | 223 ms | 310–340 ms |
-
-Known limits: a file alone is opened by audiod before Music starts, so its open (about 100 ms here)
-comes before the screen. Each step of the folder queue (its end, Left/Right) reads the folder and
-opens the file on the UI thread: about 280 ms for 300 files.
+| S75 | 129–133 ms | 225–252 ms |
+| EL71 | 141–144 ms | 259–287 ms |
 
 ### File manager
 
