@@ -528,9 +528,12 @@ The MIDP pixel loops are C natives in ARM code at -O2 (`gfx.c`, `gfx_kni.c`, cal
 loops they replaced are the reference:** the host twin `test/host/java/fw89/midp/Native.java` is
 that code, and a change to a native changes the twin with it ([D78](decisions.md)).
 
-- **Fills, lines, blits.** Opaque runs are written with four-word stores that GCC turns into one
-  `stm`. A line far outside the screen is clipped before it is drawn, since one native call holds
-  the VM's time slice. Solid horizontal and vertical lines are fills.
+- **Fills, lines, blits.** Opaque fills and copies between distinct arrays use four-word stores.
+  The last block ends at the right edge and may repeat up to three pixels. A self-copy walks
+  left to right so it reads earlier writes in order. Tightly packed source and destination rows
+  form one run. A one-pixel-wide ARGB strip needs only a vertical loop. A line far outside the
+  screen is clipped before it is drawn, since one native call holds the VM's time slice.
+  Solid horizontal and vertical lines are fills.
 - **Images keep what they know:** decoding records whether an image has transparent and partly
   transparent pixels, which selects an opaque copy, a masked copy or a blend. Drawing on an opaque
   mutable image keeps it opaque.
