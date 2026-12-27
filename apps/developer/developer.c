@@ -9,6 +9,7 @@
 #include <fw89/fw89.h>
 
 #include "dense.h"
+#include "sim.h"
 
 static const struct fw89_app_def *entries[1];
 static unsigned count;
@@ -229,6 +230,11 @@ static const struct fw89_screen_def exits_def = {
 
 static void developer_row(fw89_screen *s, unsigned i, struct fw89_row *r) {
 	(void)s;
+	if (i == count + 4) {
+		r->icon = FW89_ICON_SIM_CARD;
+		r->label = fw89_tr("developer.sim");
+		return;
+	}
 	if (i == count + 3) {
 		r->icon = FW89_ICON_POWER;
 		r->label = fw89_tr("developer.exits");
@@ -260,13 +266,15 @@ static void developer_row(fw89_screen *s, unsigned i, struct fw89_row *r) {
 
 static void developer_build(fw89_screen *s) {
 	fw89_title(s, fw89_tr("developer.name"));
-	fw89_list(s, count + 4, FW89_ROW_MENU, developer_row, 0);
+	fw89_list(s, count + 5, FW89_ROW_MENU, developer_row, 0);
 	fw89_list_digits(s, true);
 	fw89_softkeys(s, NULL, FW89_ICON_CHECK, fw89_tr("ui.back"));
 }
 
 static void developer_activate(fw89_screen *s, unsigned row) {
-	if (row == count + 3)
+	if (row == count + 4)
+		fw89_screen_push(fw89_screen_app(s), &sim_screen, NULL);
+	else if (row == count + 3)
 		fw89_screen_push(fw89_screen_app(s), &exits_def, NULL);
 	else if (row == count + 2)
 		fw89_screen_push(fw89_screen_app(s), &vibra_def, NULL);
@@ -302,10 +310,23 @@ static int developer_create(fw89_app *app) {
 	return fw89_screen_push(app, &developer_def, NULL) ? 0 : -ENOMEM;
 }
 
+/* fw89 developer sim, also as "fw89 sim info". */
+static int developer_command(fw89_app *app, int argc, char *argv[]) {
+	(void)app;
+	if (argc != 1 || strcmp(argv[0], "sim") != 0) {
+		printf("developer: usage developer sim\n");
+		return -1;
+	}
+	sim_print();
+	printf("developer: OK\n");
+	return 0;
+}
+
 const struct fw89_app_def fw89_app_developer = {
         .id = "developer",
         .name = "developer.name",
         .status = "cellmon.name",
         .icon = FW89_ICON_WAVEFORM,
         .create = developer_create,
+        .command = developer_command,
 };

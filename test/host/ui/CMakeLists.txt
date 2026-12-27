@@ -66,7 +66,7 @@ set(ui_shortcuts_srcs "${FW89_ROOT}/apps/shortcuts/shortcuts.c"
 fw89_ui_apps_table("${CMAKE_CURRENT_BINARY_DIR}/apps_table.c" developer agave messages
 	terminal market apps music files settings about simmenu cellmon camera usb btreceive shortcuts)
 fw89_ui_apps_table("${CMAKE_CURRENT_BINARY_DIR}/apps_table_settings.c" settings about music files)
-fw89_ui_apps_table("${CMAKE_CURRENT_BINARY_DIR}/apps_table_pictures.c" pictures shortcuts alarm)
+fw89_ui_apps_table("${CMAKE_CURRENT_BINARY_DIR}/apps_table_pictures.c" pictures shortcuts alarm music files)
 fw89_ui_apps_table("${CMAKE_CURRENT_BINARY_DIR}/apps_table_organizer.c" countdown world_time date_calc calendar contacts)
 fw89_ui_apps_table("${CMAKE_CURRENT_BINARY_DIR}/apps_table_contacts.c" messages calls shortcuts contacts
 	music files)
@@ -92,7 +92,8 @@ add_custom_command(OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/zones/zones.inc"
 		"${CMAKE_CURRENT_BINARY_DIR}/zones/zones.inc"
 	DEPENDS "${FW89_ROOT}/apps/organizer/zones.py" VERBATIM)
 # Its clock is the runner's, so that its screenshots repeat.
-set_source_files_properties("${FW89_ROOT}/apps/organizer/world_time.c" PROPERTIES
+set_source_files_properties("${FW89_ROOT}/apps/organizer/world_time.c"
+	"${FW89_ROOT}/apps/developer/sim_text.c" PROPERTIES
 	COMPILE_DEFINITIONS time=ui_test_time)
 add_custom_target(ui_zones DEPENDS "${CMAKE_CURRENT_BINARY_DIR}/zones/zones.inc")
 
@@ -109,7 +110,9 @@ foreach(board el71 s75)
 	target_compile_options(ui_host_assets_${board} PRIVATE -w)
 
 	set(name ui_host_${board})
-	add_executable(${name} runner.c launcher.c module_start.c charge_model.c "${FW89_ROOT}/apps/developer/developer.c"
+	add_executable(${name} runner.c launcher.c module_start.c charge_model.c sim_model.c "${FW89_ROOT}/apps/developer/developer.c"
+		"${FW89_ROOT}/apps/developer/sim.c" "${FW89_ROOT}/apps/developer/sim_text.c"
+		"${FW89_ROOT}/apps/developer/sim_decode.c"
 		"${FW89_ROOT}/apps/developer/dense.c"
 		"${FW89_ROOT}/apps/usb/usb.c" ${ui_shortcuts_srcs}
 		"${FW89_ROOT}/apps/btreceive/btreceive.c" ${ui_bluetooth_srcs}
@@ -128,7 +131,7 @@ foreach(board el71 s75)
 	target_compile_options(${name} PRIVATE -g -O1 ${UI_WARNINGS} ${UI_SANITIZE})
 	target_link_options(${name} PRIVATE ${UI_SANITIZE}
 		-Wl,--wrap=fw89_ussd_send,--wrap=fw89_ussd_get,--wrap=fw89_ussd_reply,--wrap=fw89_ussd_cancel
-		-Wl,--wrap=ui_power_charge_diag
+		-Wl,--wrap=ui_power_charge_diag,--wrap=fw89_sim_info,--wrap=fw89_sim_read
 		-Wl,--wrap=module_load,--wrap=module_unload,--wrap=module_entry,--wrap=module_name,--wrap=module_code)
 	target_link_libraries(${name} PRIVATE ui_host_assets_${board} ui_host_lvgl ui_host_png
 		${ui_link})
@@ -453,7 +456,7 @@ foreach(board el71 s75)
 		--goldens "${CMAKE_CURRENT_SOURCE_DIR}/goldens/${board}")
 	# The picture viewer (apps/pictures) on the pictures in test/ui/pictures ("{root}").
 	set(pname ui_pictures_${board})
-	add_executable(${pname} runner.c ${FW89_UI_SOURCES} ${sdk_srcs}
+	add_executable(${pname} runner.c softkey_apps.c ${FW89_UI_SOURCES} ${sdk_srcs}
 		"${FW89_ROOT}/apps/pictures/pictures.c" ${ui_shortcuts_srcs}
 		"${FW89_ROOT}/apps/alarm/alarm.c" ${ui_srcs_extra}
 		"${CMAKE_CURRENT_BINARY_DIR}/apps_table_pictures.c" "${gen}/ui_tokens.h")

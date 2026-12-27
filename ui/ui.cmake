@@ -60,6 +60,7 @@ set(FW89_UI_SOURCES
 	${FW89_UI_DIR}/appmgr/screenshot.c
 	${FW89_UI_DIR}/appmgr/target.c
 	${FW89_UI_DIR}/sdk/speed.c
+	${FW89_UI_DIR}/sdk/sim_info.c
 	${FW89_UI_DIR}/sdk/menu_store.c
 	${FW89_UI_DIR}/sdk/target_file.c
 	${FW89_UI_DIR}/sdk/sounds.c

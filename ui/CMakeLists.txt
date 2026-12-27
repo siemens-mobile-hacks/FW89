@@ -49,11 +49,14 @@ add_library(fw89_ui STATIC ${FW89_UI_SOURCES} port/port_nuttx.c port/blend.c
 # A MIDlet's frame under a popup is converted to RGB565 here, a refresh at a time (D88).
 set_source_files_properties(port/blend.c PROPERTIES COMPILE_OPTIONS "-marm;-O2")
 target_include_directories(fw89_ui PUBLIC include PRIVATE "${gen}"
-	"${FW89_ROOT}/services/telephony/include")
+	"${FW89_ROOT}/services/telephony/include" "${FW89_ROOT}/third_party/siegsm/include") # sdk/sim_info.c
 target_link_libraries(fw89_ui PUBLIC fw89_sdk fw89_sdk_impl PRIVATE fw89_ui_assets fw89_lvgl
 	fw89_text fw89_bus fw89_settings fw89_storaged fw89_powerd fw89_platform fw89_audiod
 	fw89_mediad fw89_lodepng fw89_safefile fw89_zones)
 target_compile_definitions(fw89_ui PRIVATE _POSIX_C_SOURCE=200809L _GNU_SOURCE)
+if(FW89_TELEPHONY)
+	set_source_files_properties(sdk/sim_info.c PROPERTIES COMPILE_DEFINITIONS FW89_TELEPHONY=1)
+endif()
 if(NOT FW89_SGOLD_SHELL AND NOT (FW89_SGOLD_FULL AND FW89_RAMBOOT))
 	# The updater (os/updater, doc/updates.md), which tools/fw89.py builds before the image.
 	set(updater "${FW89_OUT}/updater/updater.bin")

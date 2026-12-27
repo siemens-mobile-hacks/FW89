@@ -225,6 +225,14 @@ target_compile_options(test_dense PRIVATE -g -O1 -Wall -Wextra -Werror ${APPS_SA
 target_link_options(test_dense PRIVATE ${APPS_SANITIZE})
 add_test(NAME apps.dense COMMAND test_dense)
 
+# The SIM card's bytes in words (apps/developer/sim_decode.c).
+add_executable(test_sim_decode test_sim_decode.c "${FW89_ROOT}/apps/developer/sim_decode.c")
+set_target_properties(test_sim_decode PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
+target_include_directories(test_sim_decode PRIVATE "${FW89_ROOT}/apps/developer" "${FW89_ROOT}/sdk/include")
+target_compile_options(test_sim_decode PRIVATE -g -O1 -Wall -Wextra -Werror ${APPS_SANITIZE})
+target_link_options(test_sim_decode PRIVATE ${APPS_SANITIZE})
+add_test(NAME apps.sim_decode COMMAND test_sim_decode)
+
 # The Camera app's recording states (apps/camera/camera.c, included), the SDK replaced.
 add_executable(test_camera_app test_camera_app.c)
 set_target_properties(test_camera_app PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)

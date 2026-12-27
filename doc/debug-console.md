@@ -93,6 +93,7 @@ of all of FW89, whose own paths are absolute. The phone's Terminal app takes FW8
 |---|---|
 | `call dial NUMBER\|answer\|hangup\|reject\|clear\|dtmf DIGITS\|hold\|retrieve` | calls as an app does (`fw89_telephony_dial` and friends): `call <op> <0\|-errno>`; the call's progress follows as `telephony: call dialing\|alerting\|incoming\|active\|held\|ended`. The emulator's built-in cell answers a call attempt with CM SERVICE REJECT, so a dialled call ends at once |
 | `sim-pin PIN` | gives the SIM its PIN as an app does (`fw89_telephony_pin`): `sim-pin <0\|-errno>`; the card's answer follows as `telephony: pin ok\|wrong\|blocked` |
+| `sim info` | Developer → SIM card's page, without the card's numbers ([gsm.md](gsm.md#sim-information)) |
 | `sim atr\|status\|lose N\|pmic-stock` | starts the card now and shows its ATR; its state only; loses the answer to the next N commands; the stock's PMIC values on the S68 and S75 ([hw/sim.md](hw/sim.md) fact 20) |
 | `sms`, `cbch` | explicit message operations and the cell broadcast channel, for the two-phone tests ([gsm.md](gsm.md)) |
 | `radio [on\|off]` | GSM on or off, as Settings does: `radio: <on\|off> <0\|-errno>` |

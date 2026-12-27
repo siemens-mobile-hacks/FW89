@@ -688,6 +688,54 @@ starts is answered in `port/inproc/l23_ussd.c`, as the [stock](hw/stock-sms-ussd
   stock sends 81/2. A FACILITY while the user still writes ends the session with cause 98.
 - Such a session has the bit `TELEPHONY_USSD_NETWORK` in its id. The UI shows it; apps don't see it.
 
+## SIM information
+
+Developer → SIM card ([ui/README.md](ui/README.md), `apps/developer/sim*.c`) tells what the phone
+knows of the card and how the line has worked since the switch-on.
+
+**The record.** SieGSM's `platform/sim/sim_info.c` (`siegsm/sim_info.h`) is fed by `card.c` at the
+end of each exchange, in the thread that made it: nothing is added to the interrupt, nothing goes to
+the card for it and nothing is written to flash. It follows the SELECTs as the card does, so an answer
+to a READ, an UPDATE or a STATUS is put where it belongs, whoever asked. About 1.3 KiB of RAM hold:
+
+- the files ICCID, IMSI, Phase, SST, SPN, LP, AD, PLMNsel, PLMNwAcT, FPLMN and HPLMN, and of LOCI and
+  LOCIGPRS the area and the status. The TMSI and P-TMSI bytes, Kc, Ki and the PINs' digits are never
+  copied. Another card's ICCID clears all of it;
+- the PINs' and PUKs' tries, whether fixed and barred dialling are on (EF-ADN and EF-BDN
+  invalidated or not), and a USIM application in EF-DIR;
+- how many records of ADN, SMS, MSISDN, SDN, LND and FDN are in use, whoever read them: a message by
+  its status byte (03 is an unread one), an entry if it has a name or a number;
+- the counters, 20 kinds of status words other than success with the command and the file they
+  followed, and the last 16 failures with their time.
+
+**An error** is a command without an answer, or a line out of step. `card.c` resets the card and
+repeats it: *repeated successfully* means that this worked, *not repaired* that the caller got the
+error. The card is switched off for the second and counts as lost until it starts again. Parity errors are repeated
+by the sender within the byte and are only counted. A missing file (94 04) is an answer, not an error.
+
+**Reading.** The stack reads what it needs at the start. The screen asks for what is still missing,
+and *Read again* for all of it, through `telephony_sim_look()` (`telephony/sim_info.h`):
+`l23_look.c` queues one file or record at a time in the queue of all SIM jobs and the next when that
+is answered, so another user waits for one of them at most. It holds back while the phone registers
+or has a connection, ends with a call, and is refused during one, with GSM off and without a card.
+Before the PIN is given it reads only what every card tells without: ICCID, DIR, Phase, LP, AD and
+SPN.
+
+**Without telephony**, the SGOLD phones use a SIM card on the CX70 only, where
+`platform/gsm/sgold_sim.c` reads the same files on a thread of its own. The others say that the card
+isn't used. The Developer app is in their debug images.
+
+**The card's numbers.** The ICCID and the IMSI are on the screen and in a file saved with numbers,
+nowhere else: the stack's own log lines leave them out too (`mobile-number-log*.patch`).
+
+**Not shown**, because nothing in FW89 knows it: a provider lock of the phone. The supply is always
+2.9 V and the clock 3.25 MHz ([hw/sim.md](hw/sim.md) facts 4, 11 and 15), so a card that takes
+only 1.8 V can't be told from one with a bad contact.
+
+Tests: `platform.test_sim_info`, `osmocom.sim_files` and `osmocom.detach` (the record, the reading),
+`apps.sim_decode` (ATR, services, status words, the judgement), `ui.developer.*`, and `sim-info` in the emulator
+(`test/emu/sim_info_test.py`).
+
 ## SIM Toolkit
 
 `third_party/siegsm/src/stk.c` talks to the card as the [stock](hw/stock-sim.md#6-sim-toolkit) does;
@@ -897,6 +945,10 @@ logs for a clock shutdown *before* the first missing block; a later one doesn't 
 - Multislot ramps and EGPRS ([emulator gap](emu-gaps/2026-12-06-egprs-uplink-tbf-silent.md)).
 
 ## To test on a phone
+
+- **SIM card page.** Developer → SIM card with a real card: the page fills within about a minute, the
+  registration and a call go on as before, and the errors stay at 0. Then *Save to a file* and send
+  the file.
 
 - **The SIM's clock stop:** with several SIMs, old and new, calls, messages and registration work after
   hours of standby, without `sim: reset after` lines in the log. The standby current with and without a
