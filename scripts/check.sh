@@ -726,6 +726,10 @@ emu_tests() {
 			emu_test "bluetooth-$mode" el71 "^(bluetooth:|PASS|FAIL)" test/emu/bluetooth_files_test.py --no-build "--$mode"
 		fi
 	done
+	# What the user sees of files that arrive: doc/ui/README.md, "Receiving files"
+	if bt_opted bluetooth-receive; then
+		emu_test bluetooth-receive 'el71 s75' '^(bluetooth:|PASS|FAIL)' test/emu/bt_receive_test.py --no-build
+	fi
 	if bt_opted bluetooth-files; then
 		emu_test bluetooth-files el71 "^(bluetooth:|PASS|FAIL)" test/emu/bluetooth_files_test.py --no-build
 	fi

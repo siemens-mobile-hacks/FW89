@@ -2,6 +2,7 @@
 /* The receiving end of Object Push: OBEX packets in, answers out, files into "Bluetooth" on the
  * memory card, or on the phone without one. */
 #pragma once
+#include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
 
@@ -16,6 +17,13 @@ void inbox_reset(struct inbox *b);
 size_t inbox_request(struct inbox *b, const uint8_t *in, size_t len, uint8_t *out,
                      unsigned max_packet);
 
-/* For the worker's snapshot (service.c): a file started, PERCENT 100: it is there, -1: it was
- * dropped, or BT_INBOX_NO_SPACE. PATH is the file's, or just its name. */
-void bt_inbox_update(const char *path, int percent);
+/* The link has a moment: a file the user cancelled goes at once, not with the peer's next packet. */
+void inbox_poll(struct inbox *b);
+
+/* For the UI's snapshot (service.c). A file starts, LENGTH 0 if the peer didn't say; it has GOT
+ * bytes; it ended: WHY 0 with its path, or a BT_INBOX_* with its name. */
+void bt_inbox_start(const char *name, uint32_t length);
+void bt_inbox_got(uint32_t got);
+void bt_inbox_end(const char *path, int why);
+/* Whether the user cancelled since the last call. */
+bool bt_inbox_cancelled(void);

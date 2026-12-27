@@ -56,11 +56,15 @@ set(ui_srcs_extra ${FW89_TLS_ROOTS_C}
 	# The SDK's IMA ADPCM block (sdk/src/ima.c).
 	"${FW89_ROOT}/services/encode/src/ima.c")
 
+# Bluetooth's part of the shell, on stand-ins for the service.
+set(ui_bluetooth_srcs bluetooth.c inbox.c "${FW89_ROOT}/ui/appmgr/bluetooth.c"
+	"${FW89_ROOT}/ui/appmgr/bt_receive.c")
+
 # The picker of targets, which Speed dial and Main menu share.
 set(ui_pick_srcs "${FW89_ROOT}/apps/mainmenu/pick.c")
 
 fw89_ui_apps_table("${CMAKE_CURRENT_BINARY_DIR}/apps_table.c" developer agave messages
-	terminal market apps music files settings about simmenu cellmon camera usb mainmenu)
+	terminal market apps music files settings about simmenu cellmon camera usb btreceive mainmenu)
 fw89_ui_apps_table("${CMAKE_CURRENT_BINARY_DIR}/apps_table_settings.c" settings about)
 fw89_ui_apps_table("${CMAKE_CURRENT_BINARY_DIR}/apps_table_pictures.c" pictures speeddial alarm)
 fw89_ui_apps_table("${CMAKE_CURRENT_BINARY_DIR}/apps_table_organizer.c" countdown world_time date_calc calendar contacts)
@@ -107,6 +111,7 @@ foreach(board el71 s75)
 	add_executable(${name} runner.c launcher.c module_start.c charge_model.c "${FW89_ROOT}/apps/developer/developer.c"
 		"${FW89_ROOT}/apps/developer/dense.c"
 		"${FW89_ROOT}/apps/usb/usb.c" "${FW89_ROOT}/apps/mainmenu/mainmenu.c" ${ui_pick_srcs}
+		"${FW89_ROOT}/apps/btreceive/btreceive.c" ${ui_bluetooth_srcs}
 		${FW89_UI_SOURCES} ${sdk_srcs}
 		${ui_srcs_extra} "${CMAKE_CURRENT_BINARY_DIR}/apps_table.c" "${gen}/ui_tokens.h")
 	set_target_properties(${name} PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
@@ -117,8 +122,8 @@ foreach(board el71 s75)
 		"${FW89_ROOT}/services/powerd/include" "${FW89_ROOT}/services/telephony/include"
 		"${FW89_ROOT}/services/java/include"
 		"${FW89_ROOT}/platform/include" "${FW89_ROOT}/services/init/src"
-		"${FW89_ROOT}/services/encode/include")
-	target_compile_definitions(${name} PRIVATE _POSIX_C_SOURCE=200809L _DEFAULT_SOURCE)
+		"${FW89_ROOT}/services/encode/include" "${FW89_ROOT}/services/bluetooth/include")
+	target_compile_definitions(${name} PRIVATE _POSIX_C_SOURCE=200809L _DEFAULT_SOURCE FW89_UI_BLUETOOTH)
 	target_compile_options(${name} PRIVATE -g -O1 ${UI_WARNINGS} ${UI_SANITIZE})
 	target_link_options(${name} PRIVATE ${UI_SANITIZE}
 		-Wl,--wrap=fw89_ussd_send,--wrap=fw89_ussd_get,--wrap=fw89_ussd_reply,--wrap=fw89_ussd_cancel
@@ -188,7 +193,7 @@ foreach(board el71 s75)
 		-Wl,--wrap=phone_network_automatic,--wrap=phone_network_cancel,--wrap=phone_networks,--wrap=phone_network_get)
 	target_link_libraries(${sname} PRIVATE ui_host_assets_${board} ui_host_lvgl ui_host_png
 		${ui_link})
-	target_sources(${sname} PRIVATE bluetooth.c "${FW89_ROOT}/ui/appmgr/bluetooth.c")
+	target_sources(${sname} PRIVATE ${ui_bluetooth_srcs})
 	target_include_directories(${sname} PRIVATE "${FW89_ROOT}/services/bluetooth/include")
 	target_compile_definitions(${sname} PRIVATE FW89_UI_BLUETOOTH)
 	target_link_options(${sname} PRIVATE
@@ -418,6 +423,9 @@ foreach(board el71 s75)
 	add_test(NAME ui.usb.${board} COMMAND ${name} --walk "${FW89_ROOT}/test/ui/usb.walk"
 		--out "${CMAKE_CURRENT_BINARY_DIR}/shots-${board}" --prefix usb-
 		--goldens "${CMAKE_CURRENT_SOURCE_DIR}/goldens/${board}")
+	add_test(NAME ui.bt_receive.${board} COMMAND ${name} --walk "${FW89_ROOT}/test/ui/bt-receive.walk"
+		--out "${CMAKE_CURRENT_BINARY_DIR}/shots-${board}" --prefix bt-receive-
+		--goldens "${CMAKE_CURRENT_SOURCE_DIR}/goldens/${board}")
 	add_test(NAME ui.idle.${board} COMMAND ${name} --walk "${FW89_ROOT}/test/ui/idle.walk"
 		--out "${CMAKE_CURRENT_BINARY_DIR}/shots-${board}" --prefix idle-
 		--goldens "${CMAKE_CURRENT_SOURCE_DIR}/goldens/${board}")
@@ -486,7 +494,9 @@ foreach(board el71 s75)
 	add_dependencies(${cname} fw89_build_info_${board})
 	set_target_properties(${cname} PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
 	target_include_directories(${cname} PRIVATE ${dirs})
-	target_compile_definitions(${cname} PRIVATE _POSIX_C_SOURCE=200809L _DEFAULT_SOURCE)
+	target_sources(${cname} PRIVATE ${ui_bluetooth_srcs})
+	target_include_directories(${cname} PRIVATE "${FW89_ROOT}/services/bluetooth/include")
+	target_compile_definitions(${cname} PRIVATE _POSIX_C_SOURCE=200809L _DEFAULT_SOURCE FW89_UI_BLUETOOTH)
 	target_compile_options(${cname} PRIVATE -g -O1 ${UI_WARNINGS} ${UI_SANITIZE})
 	target_link_options(${cname} PRIVATE ${UI_SANITIZE}
 		-Wl,--wrap=fw89_ussd_send,--wrap=fw89_ussd_get,--wrap=fw89_ussd_reply,--wrap=fw89_ussd_cancel
@@ -622,8 +632,8 @@ foreach(board el71 s75)
 	# The main menu, Other, speed dial and the picker with the real Settings, About and Apps
 	# (menu_model.c: a package and a Java program that come and go).
 	set(uname ui_menu_${board})
-	add_executable(${uname} runner.c menu_model.c phone_settings.c bluetooth.c ${FW89_UI_SOURCES}
-		${sdk_srcs} "${FW89_ROOT}/ui/appmgr/bluetooth.c" ${apps_srcs}
+	add_executable(${uname} runner.c menu_model.c phone_settings.c ${FW89_UI_SOURCES}
+		${sdk_srcs} ${ui_bluetooth_srcs} ${apps_srcs}
 		"${FW89_ROOT}/apps/files/fop.c"
 		"${FW89_ROOT}/apps/mainmenu/mainmenu.c" "${FW89_ROOT}/apps/mainmenu/pick.c"
 		"${FW89_ROOT}/apps/speeddial/speeddial.c" "${FW89_ROOT}/apps/alarm/alarm.c"
@@ -798,9 +808,9 @@ foreach(board el71 s75)
 		--goldens "${CMAKE_CURRENT_SOURCE_DIR}/goldens/${board}")
 	# The interface's own texts fit on the screen in every language (runner.c, --texts).
 	foreach(lang en ru)
-		foreach(walk settings bluetooth sound headset_volume live-rows alarm alarm_states errors shell idle themes icons developer call-list contacts messages phone)
+		foreach(walk settings bluetooth sound headset_volume live-rows alarm alarm_states errors shell idle bt-receive themes icons developer call-list contacts messages phone)
 			set(texts ui_settings_${board})
-			if(walk MATCHES "^(errors|shell|idle|developer)$")
+			if(walk MATCHES "^(errors|shell|idle|developer|bt-receive)$")
 				set(texts ui_host_${board})
 			elseif(walk MATCHES "^alarm")
 				set(texts ui_pictures_${board})

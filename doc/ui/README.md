@@ -449,6 +449,30 @@ It closes by itself when the cable is out and all is saved. A save that lost som
 dialog, and a file changed on both sides is one titled *Two versions* (`ui_notice_show()`). Switching off
 or restarting waits for the save, up to three minutes.
 
+### Receiving files
+
+Files that a Bluetooth device sends ([bluetooth.md](../bluetooth.md#receive-files)) and that follow
+each other within 1.5 s are one batch, with one progress and one notice (`ui/appmgr/bt_receive.c`).
+Goldens `bt-receive-*` (`test/ui/bt-receive.walk`).
+
+- **The progress** is the app `apps/btreceive`: the file's name, percent, received and total size
+  (only the received one if the sender didn't tell the length), and how many files came before it. It
+  comes to the front after 1 s, or after 3 s if the file was more than half there by then; a small file
+  never shows it.
+- *Hide* (or END) leaves it and the files go on. The switcher has it with percent and name, and `#`
+  there doesn't close it. It doesn't come up again by itself in the batch.
+- *Cancel* refuses the file and what the sender has after it, without a notice.
+- It starts hidden, only in the switcher, while the keypad is locked, in a call, under a system prompt
+  such as the PIN, over a dialog, sheet or text being typed, and over a program that has the whole
+  screen (games, video, pictures, camera). A toast says *Receiving …* then, but not over a call, a
+  prompt or such a program.
+- **File received** or **Files received** (`ui_notice_keep()`) names the file, or says how many are in the
+  Bluetooth folder, until *Open* or OK. It has the message sound and vibration of the profile. *Open*
+  opens one file with the app for its type; a program or a type that nothing opens is shown in Files,
+  as is the last one of several. More files before it was read add to it. It isn't kept over a restart.
+- **Error**, the same way: *… didn't arrive*, or how many didn't, and why: the connection was lost, the
+  sender cancelled, not enough space, or it couldn't be saved.
+
 ### Screenshots
 
 Open the task switcher and press * to save the screen you left. The shortcut
