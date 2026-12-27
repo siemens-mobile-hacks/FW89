@@ -27,7 +27,6 @@ No SGOLD phone has a charge-only start: one that is started by its charger start
 | **P3** Bluetooth, PAN, SSH over it | yes | not built, the Settings row is hidden | hardware facts of the S66's and SK65's Bluetooth first |
 | **P4** Fast `memset` | yes | off in every SGOLD image (`Make.defs`) | measure on the S66; no reason is recorded |
 | Java on Jazelle | yes | software interpreter | |
-| **P5** Install kits for the other phones | kit | install files for layout A phones only (`tools/sgold/flasher.py`), the ready archive for the S66 only | layouts B: descriptor and boot hook checks, the crash log sector (7E0000 holds stock code there: install erases it, undo restores it) |
 | **P6** Image name | the image's | `s66` in the header of the 16-phone image | rename |
 | **P7** Crash beep | yes | no | the PMIC's beeper registers from the stock |
 | **P8** DSP clock gated with the screen off | yes | no | |

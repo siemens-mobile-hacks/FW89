@@ -8,10 +8,9 @@ in [ramboot.md](ramboot.md); a first run on hardware follows the checklist in
 | Phone | Way in | Install |
 |---|---|---|
 | EL71, E71, S75, S68 (SGOLD2) | RAM boot over the cable (the kit has none for the E71), or from the card on the EL71 v45 and S75 v47 | [one file, or a core and an apps file](#install-sgold2) |
-| S66 (SGOLD) | RAM boot over the cable | [the S66 kit](s66-flasher.md): two files with a gap between them |
-| S65 (SGOLD) | RAM boot over the cable | buffers made from the phone's own backup with the S66 kit's tools |
-| CX65, CX70, M65, SL65 (SGOLD) | none tested; the SL65's RAM boot doesn't write the flash | the same tools (`tools/sgold/flasher.py`, `BOARDS`) |
-| Other SGOLD phones | none | no install files ([sgold-parity.md](sgold-parity.md)) |
+| S66, S65 (SGOLD) | RAM boot over the cable | [the same files for every SGOLD phone](sgold-install.md) |
+| SL65 (SGOLD) | RAM boot over the cable, which doesn't write the flash | the same |
+| Other SGOLD phones | none | the same; tested in the emulator only |
 
 ## Read this first
 

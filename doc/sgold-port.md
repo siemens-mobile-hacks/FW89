@@ -2,7 +2,7 @@
 
 FW89 on the phones with the PMB8875 (SGOLD): which models the image knows, what is tested, and where
 each part is described. What these phones lack compared with the SGOLD2 phones is in
-[sgold-parity.md](sgold-parity.md); installing is in [s66-flasher.md](s66-flasher.md).
+[sgold-parity.md](sgold-parity.md); installing is in [sgold-install.md](sgold-install.md).
 
 One image, `sgold-132x176`, serves every model below and finds the phone at start from the
 bootcore's model text, the hardware straps and the flash chip
@@ -91,5 +91,4 @@ picks the SK65's keyboard through a tag after the payload. The SK65's slider is 
 1. Charging outside the S66, S65 and CX70 ([hw/sgold-board-facts.md](hw/sgold-board-facts.md)
    fact 29).
 2. The card on the CX75 and M75.
-3. Writing the CF75's Spansion flash and the SK65's second die, and install files for layouts B
-   (P5).
+3. Writing the CF75's Spansion flash and the SK65's second die.
