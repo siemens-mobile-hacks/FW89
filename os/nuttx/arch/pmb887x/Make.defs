@@ -55,7 +55,7 @@ CHIP_CSRCS_PROGRAM = pmb887x_program.c
 ifeq ($(CONFIG_PMB887X_SGOLD_DIAG),y)
 # Read-only probe, console and S66 peripherals. No storage or governor.
 HAL_CSRCS = boot.c board_detect.c board_match.c wdt.c clock.c ebu.c stm.c usart.c
-CHIP_CSRCS_S66 = platform_board.c display_sgold.c ssd1286.c input.c input_core.c names.c
+CHIP_CSRCS_S66 = platform_board.c display_sgold.c drawing.c ssd1286.c input.c input_core.c names.c
 HAL_CSRCS += sgold_display.c sgold_light.c
 HAL_CSRCS += gpio.c keypad.c sgold.c imgcheck.c imgcheck_core.c rtc.c
 CHIP_CSRCS = pmb887x_start.c pmb887x_mmu.c pmb887x_irq.c pmb887x_timer.c pmb887x_serial.c
@@ -152,7 +152,7 @@ CHIP_CSRCS += $(HAL_CSRCS)
 CHIP_CSRCS += card.c pps.c sim_info.c
 CHIP_CSRCS += siegsm_os.c siegsm_cpu.c siegsm_simhw.c siegsm_l1hw.c rf_detect.c eefull_write.c
 CHIP_CSRCS += sieeeprom_check.c sieeeprom_write.c
-CHIP_CSRCS += display.c panel_detect.c jbt6k71.c pd161971a.c ssd1286.c l2f50333t.c blit.c
+CHIP_CSRCS += display.c drawing.c panel_detect.c jbt6k71.c pd161971a.c ssd1286.c l2f50333t.c blit.c
 CHIP_CSRCS += s75_panels.c
 CHIP_CSRCS += sd.c sd_regs.c
 

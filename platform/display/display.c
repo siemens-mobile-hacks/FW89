@@ -263,16 +263,6 @@ static bool wait_transfer(void) {
 	return !hal_dif_busy();
 }
 
-static volatile bool drawing;
-
-void display_set_drawing(bool on) {
-	drawing = on;
-}
-
-bool display_drawing(void) {
-	return drawing;
-}
-
 int display_bus_acquire(void) {
 	hal_mutex_lock(&st.panel_lock);
 	if (!st.off && wait_transfer())
