@@ -27,7 +27,7 @@ powerd writes no PMIC register itself:
 | `src/display.c` | The level shown while charging. Pure. |
 | `src/policy.c` | Timers (backlight, dimming, keypad lock), alerts, the start mode. Pure, testable with simulated time. |
 | `src/charge.c`, `src/amc.c` | The charging supervision (the stock's checks, FW89's fail-safe choices) and the measurement cycle. Pure. |
-| `src/powerd.c` | The main thread: readings, charger, settings, bus, backlight, DSP gating, switch-off, debug fakes. |
+| `src/powerd.c` | The main thread: readings, charger, settings, bus, backlight, DSP gating, switch-off, debug fakes (`src/fakes.c`, SGOLD's too). |
 | `src/io.c` | powerd's threads' priority and its file writer (D127). |
 | `src/power_settings.c` | The keys and ranges of the three settings. |
 | `src/vibration.c` | The vibration requests and the thread that switches the motor. |
@@ -384,7 +384,8 @@ the snooze. A reading below 2500 mV is taken as a broken measurement and ignored
 A switch-off requested in normal mode with any supply in (USB and a paused charger too) and no
 latched charging fault goes into charge-only mode instead: powerd leaves an empty
 `/data/fw89var/.offline-charge` and restarts. The next start removes it and enters charge-only mode,
-or switches off if the supply has gone.
+or switches off if the supply has gone. SGOLD does the same, except where FW89 can't write `/data` (the
+SK65, a Spansion CF75): there it switches off.
 
 The UI stops drawing once it asked, so the panel isn't written while it is put to sleep. When the UI
 switches off (*Switch off* in the idle screen's Phone menu, the end of the countdown), its shutdown
@@ -534,8 +535,8 @@ charge-only mode switches off ("charger-removed", fact 26).
 
 **Alarm mode** (`POWERD_MODE_ALARM`) is a start by the RTC's alarm
 ([hw/alarm-stock.md](hw/alarm-stock.md) facts 16-19; what the user sees is in
-[ui/README.md](ui/README.md#alarm)). The DSP, audiod and mediad start for the sound
-(`powerd_wait_sound()`); telephony and the rest wait in `powerd_wait_normal()`. The UI ends the mode
+[ui/README.md](ui/README.md#alarm)). The DSP and audiod start for the sound
+(`powerd_wait_sound()`); mediad, telephony and the rest wait in `powerd_wait_normal()`. The UI ends the mode
 with `POWERD_REQ_ALARM` 0: powerd switches off ("alarm"), or goes to charge-only mode with a charger
 in. `POWERD_REQ_SWITCH_ON` leads to the normal mode, as from charge-only mode. An alarm that rings in
 charge-only mode makes it alarm mode (`POWERD_REQ_ALARM` 1).
@@ -545,8 +546,10 @@ charge-only mode makes it alarm mode (`POWERD_REQ_ALARM` 1).
 - **A restart by FW89** (`power_restart()`) is a normal start, also when an alarm came due meanwhile:
   the UI then rings it over the idle screen. After a crash or a watchdog reset in the second of an
   alarm the phone is in alarm mode, as in the stock: the RTC doesn't tell whether it was off.
-- **The SGOLD's powerd** has no start modes: the alarm starts these phones too, and it rings in a
-  normal start.
+- **The SGOLD's powerd** has the same start modes, from its phones' own decision, which is the EL71's
+  ([hw/sgold-s66-power.md](hw/sgold-s66-power.md#the-start)). It leaves the supplies as they are in
+  charge-only mode, and a phone whose battery it can't read always starts normally, as does one whose
+  storage has yet to be set up. The SIM waits with the telephony for the normal mode.
 
 ## Charging supervision
 
@@ -980,7 +983,7 @@ Debug builds only:
   charger event bits (`POWER_CHARGER_EVT_*`: 0x10 short, 0x20 unexpected, 0x40 overvoltage) once, as
   if the PMIC had sent them; with a faked charger the PMIC's own events are not used for the
   supervision.
-- `/data/fw89var/powerd-test.cfg`, read at start: `start=charger` (start as if by the charger, with
+- `/data/fw89var/powerd-test.cfg`, read at start (`src/fakes.c`): `start=charger` (start as if by the charger, with
   a faked charger), `start=charger-removed` (charger start with no simulated cable), `mv=N`,
   `charger=charger|usb`.
 - `load` prints `/proc/cpuload` (`CONFIG_SCHED_CPULOAD_EXTCLK` in the debug configurations).
@@ -991,7 +994,8 @@ Debug builds only:
   board's power pins with their control register and level (LED_FL_OFF, LED_FL_EN, LED_FL_TRIG
   or MM_EN, LIGHT_PWM3, PM_CHARGE_UC, PM_RF2_EN, MMC_VCC_EN, SERIAL_EN), the backlight level and
   whether PCM runs, `cpu-info`'s lines (the governor's time at each level), powerd's status line
-  (with `offset=` and `load=`) and five raw battery readings 200 ms apart.
+  (with `offset=` and `load=`) and five raw battery readings 200 ms apart. On SGOLD the only pin is
+  PM_CHARGE_UC, and the readings have no nominal value and no inverted code (both 0).
 
 ## Tests
 

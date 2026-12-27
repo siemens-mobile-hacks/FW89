@@ -170,8 +170,10 @@ passed over, not waited for. `CHECK_ALONE_JOBS=1` runs them one at a time after 
   ahead of the host's: a phone-time limit is never shorter than the same host limit. `emu.py serial
   --expect`, `emu.py wait`, `emu.py key`'s pause and a key script's `sleep` are in the phone's time.
   While the STM can't be read (no instance yet, the monitor held by a bench) or doesn't move (the
-  emulator paused: gdb, `stop`) the host's time counts; a running phone's STM always moves, even in
-  WFI. A wait gives up anyway after 10 times its length of the host's. Polling intervals stay host
+  emulator paused: gdb, `stop`) the host's time counts. A running phone's STM moves in WFI but
+  stands still in the SCCU's sleep, with the oscillator: 5 s of the phone's time have taken 18 s
+  while it dozed between a vibration's pulses. So a wait is at least as long as asked, but a test
+  can't rely on it being no longer. A wait gives up anyway after 10 times its length of the host's. Polling intervals stay host
   sleeps. A test that has to compare the phone with the host's clock is written `emu_test --alone
   ...`, for example `nuttx-nsh` (its uptime check), the OBEX tests (the "+++" guards and sieobex's
   timeouts), `power` (the start's `CLOCK_REALTIME`) and `cut-format` (host-time pauses between its

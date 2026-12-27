@@ -7,6 +7,7 @@
 #include <stdint.h>
 
 #include <board.h>
+#include <hal/dif.h>
 
 /* The battery, the board temperature and the vibrator work as on the S66 on every SGOLD phone with a
  * board (doc/hw/sgold-board-facts.md, facts 27-29). A phone without one has no known EELITE. */
@@ -25,8 +26,19 @@ const struct hal_sgold_panel *hal_sgold_panel(void);
 /* The phone's contrast setting (EEFULL 5007), before the init; 7F otherwise. */
 void hal_sgold_display_contrast(uint8_t value);
 bool hal_sgold_display_init(void);
+/* Lets the DMA controller send the pixels from then on: the interrupts must work. */
+bool hal_sgold_display_dma(void);
+/* An area with the bridge locked; stride 0 repeats one row. */
 bool hal_sgold_display_write(unsigned x, unsigned y, unsigned w, unsigned h,
         const uint16_t *pixels, unsigned stride);
+/* The same without a gap between the rows. Returns when the transfer has started: pixels stay
+ * untouched and done comes, from the interrupt, when the panel has them. The lock may be given back
+ * before that, it then waits for the end. Pixels outside the SDRAM go before the return, with done.
+ * An error returned: done isn't called. */
+int hal_sgold_display_write_async(unsigned x, unsigned y, unsigned w, unsigned h,
+        const uint16_t *pixels, hal_dif_done_fn done, void *arg);
+/* Stops a transfer that doesn't end, without done; false: there was none. */
+bool hal_sgold_display_cancel(void);
 /* LR38826 boards: a black frame, the panel's switch-off, the panel left in reset; writes fail
  * afterwards. False on other panels or a DIF timeout. */
 bool hal_sgold_display_off(void);
@@ -88,6 +100,13 @@ bool hal_sgold_power_off(void);
 bool hal_sk65_init(void);
 bool hal_sk65_read(uint8_t events[16]);
 bool hal_sk65_ru(void);
+
+/* The PMIC's IDENTIFICATION and TURNOFF_REASON as the first contact found them, before the stock's start
+ * values were written; makes that contact if there was none. False for an identity FW89 doesn't know. */
+#define HAL_SGOLD_PMIC_TURNOFF 0x05
+bool hal_sgold_pmic_start(uint8_t *id, uint8_t *turnoff, bool *turnoff_read);
+/* Any register; reading some has effects (doc/hw/pmic.md). */
+bool hal_sgold_pmic_read(uint8_t reg, uint8_t *value);
 
 /* The D1094's charger registers through the S66's polled transfer (hal/src/pmic/sgold_pmic.c,
  * doc/hw/sgold-s66-charging.md): read 0x00-0x04 and 0x10; write IRQ_MASK_1 = 0x0A, IRQ_MASK_2 =

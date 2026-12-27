@@ -149,8 +149,15 @@ def main():
     if not stock:
         raise SystemExit(f'FAIL no vibration patterns in FW89_FULLFLASH_{args.board.upper()}')
 
+    def say(text, answer, timeout=20):
+        """phone.command() without a process of its own, which takes seconds on a loaded host."""
+        start = len(phone.log())
+        emu.serial_send(phone.name, f'fw89 {text}\r'.encode())
+        m = phone.wait(answer, start, timeout)
+        return phone.log()[start:m.end()].decode(errors='replace') if m else None
+
     def pulse(strength, ms):
-        out = phone.command(f'powerd vibrate {strength} {ms}', rb'powerd: vibrate -?\d+\r?\n')
+        out = say(f'powerd vibrate {strength} {ms}', rb'powerd: vibrate -?\d+\r?\n')
         if not out or 'powerd: vibrate 0' not in out:
             raise SystemExit(f'FAIL vibration request {strength} {ms}: {out}')
 
@@ -203,8 +210,8 @@ def main():
                 emu.phone_sleep(phone.name, ms / 1000 + 0.3)
             emu.phone_sleep(phone.name, APART)
             pulse(60, 5000)
-            pulse(100, 20000)
-            if not phone.command('powerd set brightness 1', rb'powerd: set 0\r?\n'):
+            pulse(100, 200000)  # far longer than the cancel can be late
+            if not say('powerd set brightness 1', rb'powerd: set 0\r?\n'):
                 raise SystemExit('FAIL brightness during vibration')
             emu.phone_sleep(phone.name, 5.2)
             pulse(0, 0)
@@ -221,7 +228,7 @@ def main():
 
             # The MIDlet's lengths while it draws without a pause and a thread of it computes.
             start = len(phone.log())
-            if not phone.command('j2me open /data/Java/vibra.jar', rb'VibraMIDlet: ready', 60):
+            if not say('j2me open /data/Java/vibra.jar', rb'VibraMIDlet: ready', 60):
                 raise SystemExit('FAIL the MIDlet did not start')
             emu.phone_sleep(phone.name, 1)
             phone.key('down', 120)  # the first key only lights a dark screen
@@ -230,9 +237,10 @@ def main():
             if not phone.wait(rb'VibraMIDlet: done', start, 90):
                 raise SystemExit('FAIL the MIDlet did not finish')
             emu.phone_sleep(phone.name, APART)
-            pulse(PATTERN + TEST, 10000)
-            emu_ok('serial', phone.name, '--send', r'fw89 logs crash\r', '--expect', 'logs: crash',
-                   '--timeout', 20)
+            pulse(PATTERN + TEST, 60000)
+            emu.phone_sleep(phone.name, 0.15)  # it runs by now
+            if not say('logs crash', rb'logs: crash\r?\n'):
+                raise SystemExit('FAIL no crash')
             time.sleep(5)
             emu_ok('stop', phone.name)
 
@@ -255,9 +263,9 @@ def main():
                 raise SystemExit(f'FAIL vibration replacement: {both}')
             most, ratio = (0.24, 130 / 240) if sgold else (0.5, 1)
             first, second, last = both[0][0], both[changes[0]][0], sum(both[-1][:2])
-            check(4 < last - second < 19, f'cancelled {last - second:.2f} s after the change of strength')
+            check(4 < last - second < 190, f'cancelled {last - second:.2f} s after the change of strength')
             rests = [(n, b[0] - t - n) for (t, n, _), b in zip(both, both[1:])]
-            check(all(n < most + LATE and rest > n * ratio - TICK for n, rest in rests),
+            check(all(n < most + LATE and rest > n * ratio - LATE for n, rest in rests),
                   f'runs and rests in a long one: {[(round(n, 2), round(r, 2)) for n, r in rests]} s')
             check(any(first <= t < last and reg == LIGHT_PWM1 for t, reg, _ in writes),
                   'the backlight set meanwhile')

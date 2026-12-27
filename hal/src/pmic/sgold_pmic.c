@@ -53,6 +53,10 @@ uint8_t hal_pmic_id(void) {
 	return id;
 }
 
+int hal_pmic_read(uint8_t reg, uint8_t *value) {
+	return hal_sgold_pmic_read(reg, value) ? 0 : -EIO;
+}
+
 int hal_pmic_irq_masks_init(void) {
 	int ret = reg_write(IRQ_MASK_1, 0x0a);
 	return ret < 0 ? ret : reg_write(IRQ_MASK_2, 0x40);

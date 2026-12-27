@@ -175,11 +175,12 @@ The format is read and written by **siesexit** (`third_party/siesexit`), the pol
   start says `logs: EXIT: no crash log on this flash`.
 - **At the next start** the `logs` thread copies each unread crash to `crash-<n>.log` and marks it
   read. It doesn't wait for a `/data` that can't be mounted.
-- **A turn-off gets a record only when it was a fault** (SGOLD2, `exitlog_turnoff_fault()`): the PMIC's
+- **A turn-off gets a record only when it was a fault** (`exitlog_turnoff_fault()`): the PMIC's
   watchdog, a regulator's undervoltage or an overvoltage, or a run whose mark says that it wasn't
   switching off when POWEROFF came. A switch-off as asked, an empty battery and one taken out leave
   none, unlike in the stock, and neither does the turn-off after a crash that was copied. `dmesg.log` has
-  every reason.
+  every reason. On SGOLD a start after a restart records none either: the PMIC ran on, and its register
+  still has the turn-off before it.
 - **Then it rewrites the region if it is damaged or filling up.** Damaged is what a stock crash would
   erase the region for: a written byte behind the last record, a broken header, a status byte outside the
   accepted set; the records in front of the damage stay. Filling up is less room than one and a half of
@@ -261,7 +262,8 @@ battery was out.
   "pending" answers were taken for protocol errors; that is the likely cause, not a proven one. The
   line now names the check that failed.
 - What bit 3 of TURNOFF_REASON records on the S75.
-- SGOLD phones have no turn-off record and no crash sound ([sgold-parity.md](sgold-parity.md)).
+- What TURNOFF_REASON says on a real SGOLD phone, and whether it keeps the value over a restart there:
+  the `pmic:` line and `powerd: reset status` of a tester's log tell.
 - To test on a phone: a crash during a call or while registering. `crash: stopped radio=1` must come
   first, and the phone must not warm up or disturb a speaker nearby while it stands still.
 - To test on a phone: a crash on the idle screen with a SIM in, its clock stopped. The line must say

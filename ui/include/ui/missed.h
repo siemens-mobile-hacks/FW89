@@ -29,3 +29,4 @@ void ui_missed_more(unsigned n);
 void ui_missed_save(void);
 /* Shows what waits once the phone is on: from the UI's tick. */
 void ui_missed_tick(void);
+unsigned ui_missed_count(void);

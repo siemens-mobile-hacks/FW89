@@ -301,6 +301,13 @@ int policy_start_mode(enum power_start reason, bool charger, int mv, int start_m
 	return reason == POWER_START_ALARM ? POWERD_MODE_ALARM : POWERD_MODE_NORMAL;
 }
 
+const char *policy_mode_name(int mode) {
+	return mode == POWERD_MODE_CHARGE  ? "charge"
+	       : mode == POWERD_MODE_ALARM ? "alarm"
+	       : mode < 0                  ? "off"
+	                                   : "normal";
+}
+
 const char *policy_screen_name(unsigned int state) {
 	static const char *const names[] = {"on", "dim", "off"};
 	return state < 3 ? names[state] : "?";

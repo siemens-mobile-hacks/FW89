@@ -12309,7 +12309,7 @@
 .text libfw89_powerd.a vibration.c.obj .text.later 0x2760e0 32
 .text libfw89_powerd.a vibration.c.obj .text.load 0x29db2c 152
 .text libfw89_powerd.a vibration.c.obj .text.longest_run 0x291758 80
-.text libfw89_powerd.a vibration.c.obj .text.motor_off 0x292350 164
+.text libfw89_powerd.a vibration.c.obj .text.motor_off 0x2bcdd4 192
 .text libfw89_powerd.a vibration.c.obj .text.motor_on 0x291f5c 140
 .text libfw89_powerd.a vibration.c.obj .text.pattern 0x277fb0 56
 .text libfw89_powerd.a vibration.c.obj .text.rest_after 0x278e04 128

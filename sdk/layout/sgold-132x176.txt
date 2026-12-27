@@ -10278,7 +10278,7 @@
 .text libfw89_powerd.a vibration.c.obj .text.guard_thread 0x23849c 48
 .text libfw89_powerd.a vibration.c.obj .text.load 0x237cd0 120
 .text libfw89_powerd.a vibration.c.obj .text.longest_run 0x2310fc 76
-.text libfw89_powerd.a vibration.c.obj .text.motor_off 0x24edd4 284
+.text libfw89_powerd.a vibration.c.obj .text.motor_off 0x24edd4 308
 .text libfw89_powerd.a vibration.c.obj .text.pattern 0x1ec364 52
 .text libfw89_powerd.a vibration.c.obj .text.step 0x2572c4 656
 .text libfw89_powerd.a vibration.c.obj .text.stop 0x23806c 96

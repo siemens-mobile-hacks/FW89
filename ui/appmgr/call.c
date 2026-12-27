@@ -16,6 +16,7 @@
 #include <fw89/bus.h>
 #include <fw89/audio.h>
 #include <fw89/contacts.h>
+#include <fw89/system/contact_photo.h>
 #include <fw89/settings.h>
 #include <fw89/sound.h>
 #include <fw89/system/calls.h>
@@ -58,6 +59,10 @@ static struct {
 	lv_obj_t *state, *number, *under, *cause, *time; /* under: the number below its name */
 	lv_obj_t *speaker, *mute; /* what Up and Down do, in the cause's place */
 	uint32_t last_s;
+	lv_obj_t *photo;
+	lv_image_dsc_t image;
+	struct contact_photo pixels;
+	char photo_number[FW89_NUMBER_MAX + 1];
 } call_w;
 
 /* The call's time: running while connected, frozen at its end. */
@@ -228,6 +233,25 @@ static void wrap_text(lv_obj_t *label, const char *text, int lines) {
 static void party(void) {
 	bool named = name_of(ui_call.st.number)[0] != '\0';
 
+	if (strcmp(call_w.photo_number, ui_call.st.number)) {
+		snprintf(call_w.photo_number, sizeof(call_w.photo_number), "%s", ui_call.st.number);
+		uint32_t id;
+		struct fw89_contact c;
+		bool have = named && fw89_contact_find(ui_call.st.number, NULL, 0, &id) == 1 &&
+		            !fw89_contact_get(id, &c) && photo_read(&c, &call_w.pixels);
+		lv_obj_set_hidden(call_w.photo, !have);
+		if (have) {
+			struct contact_photo *p = &call_w.pixels;
+			call_w.image = (lv_image_dsc_t){.header = {.magic = LV_IMAGE_HEADER_MAGIC,
+			                                        .cf = LV_COLOR_FORMAT_RGB565,
+			                                        .w = p->w,
+			                                        .h = p->h,
+			                                        .stride = 2 * p->w},
+			        .data_size = 2 * p->w * p->h,
+			        .data = (const uint8_t *)p->px};
+			lv_image_set_src(call_w.photo, &call_w.image);
+		}
+	}
 	wrap_text(call_w.number, number_text(), named ? (UI_SQUARE ? 1 : 2) : 3);
 	wrap_text(call_w.under, named ? ui_call.st.number : "", 2);
 	lv_obj_set_hidden(call_w.under, !named);
@@ -421,7 +445,14 @@ static void call_body(fw89_screen *s, lv_obj_t *body) {
 	lv_obj_set_style_pad_hor(c, UI_PAD, 0);
 	lv_obj_set_style_flex_cross_place(c, LV_FLEX_ALIGN_START, 0);
 
-	call_w.state = line(c, UI_T_CAPTION, state_color(), state_text());
+	lv_obj_t *header = ui_row(c, UI_SPACE_XS);
+	lv_obj_set_width(header, LV_PCT(100));
+	call_w.photo = lv_image_create(header);
+	call_w.photo_number[0] = 0;
+	lv_obj_set_hidden(call_w.photo, true);
+	call_w.state = line(header, UI_T_CAPTION, state_color(), state_text());
+	lv_obj_set_width(call_w.state, 0);
+	lv_obj_set_flex_grow(call_w.state, 1);
 	call_w.number = line(c, UI_SQUARE ? UI_T_BODY_STRONG : UI_T_HEADLINE, UI_C_TEXT, "");
 	call_w.under = line(c, UI_SQUARE ? UI_T_CAPTION : UI_T_BODY, UI_C_TEXT2, "");
 	party();

@@ -186,6 +186,10 @@ int main(void) {
 		assert(bat.calibrated && bat.normal == adc && bat.mv == cases[i].mv);
 		assert(s66_percent(bat.mv) == cases[i].pct);
 	}
+	/* As SGOLD2's line, for `fw89 power-info`: the same millivolts to the gain's rounding. */
+	struct power_calibration line;
+	power_calibration_get(&line);
+	assert(line.found && line.version == 0 && line.gain == 2921 && line.offset == 6280);
 	assert(s66_percent(3550) == 1 && s66_percent(3676) == 15 && s66_percent(4096) == 100);
 	for (int mv = 2000; mv < 5000; mv++)
 		assert(s66_percent(mv) <= s66_percent(mv + 1) && s66_percent(mv + 1) <= 100);

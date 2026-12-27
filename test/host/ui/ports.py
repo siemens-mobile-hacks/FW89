@@ -1,0 +1,74 @@
+# SPDX-License-Identifier: MIT
+"""Exercise menu search, folders, idle widgets, SMS links and text editing on both displays."""
+import os
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+
+ROOT = Path(__file__).resolve().parents[3]
+HOST = Path(sys.argv[1]) if len(sys.argv) > 1 else ROOT / 'build/host/ui'
+
+
+def run(board, app, work):
+    if app == 'viewer':
+        for codec in ('utf-8', 'utf-16', 'cp1251'):
+            edit(board, work, codec)
+        sample = work / 'edit.txt'
+        sibling = work / 'edit.txt.tmp'
+        sibling.write_bytes(b'existing file')
+        before = sample.read_bytes()
+        walk(board, app, work, 'write-conflict')
+        assert sample.read_bytes() == before
+        assert sibling.read_bytes() == b'existing file'
+        sibling.unlink()
+        book = work / 'book.txt'
+        book.write_text('Intro\n' * 60 + 'Глава 2\n' + 'More text\n' * 60)
+        out = walk(board, app, work, 'reading')
+        def shot(name):
+            return (out / (name + '.png')).read_bytes()
+        assert shot('beginning') != shot('chapter') == shot('resumed')
+        assert shot('larger') != shot('resumed')
+    else:
+        out = walk(board, app, work, app)
+        if app == 'contacts':
+            photos = walk(board, app, work, 'photo')
+            data = photos / 'contacts'
+            thumb, = data.glob('contacts.photo*')
+            assert thumb.stat().st_size > 4
+            thumb.write_bytes(b'bad')
+            walk(board, app, work, 'fallback', kept=data)
+            assert (photos / 'incoming-photo.png').read_bytes() != (data / 'fallback.png').read_bytes()
+        if app == 'organizer':
+            assert (out / 'notes.pin').read_bytes() == bytes([0])
+
+
+def edit(board, work, codec):
+    original = 'Привет\r\nHello\r\n'.encode(codec)
+    sample = work / 'edit.txt'
+    sample.write_bytes(original)
+    out = walk(board, 'viewer', work, 'viewer', codec)
+    assert (out / 'changed.png').read_bytes() != (out / 'restored.png').read_bytes()
+    assert sample.read_bytes() == original
+
+
+def walk(board, app, work, scenario, suffix='', kept=None):
+    out = work / f'{scenario}-{board}-{suffix}'
+    if kept:
+        out = kept
+    else:
+        out.mkdir()
+    env = dict(os.environ, MENU_MODEL_DIR=str(out / 'model'), FW89_TEST_BT='1', ASAN_OPTIONS='detect_leaks=0:exitcode=99')
+    if scenario == 'photo':
+        env['FW89_TEST_CONTACT_PHOTO'] = str(ROOT / 'test/ui/pictures/landscape.jpg')
+    subprocess.run([HOST / f'ui_{app}_{board}', '--walk', ROOT / f'test/ui/ports-{scenario}.walk',
+                    '--root', work, '--out', out, '--data-kept' if kept else '--data'],
+                   check=True, env=env)
+    return out
+
+
+if __name__ == '__main__':
+    with tempfile.TemporaryDirectory(dir=HOST) as directory:
+        for board in (sys.argv[2:] or ['el71', 's75']):
+            for app in ('menu', 'contacts', 'viewer', 'organizer'):
+                run(board, app, Path(directory))

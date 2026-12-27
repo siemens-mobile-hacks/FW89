@@ -13,6 +13,9 @@
 #include <unistd.h>
 
 #include <fw89/fw89.h>
+#include <fw89/system/contact_photo.h>
+#include <pthread.h>
+#include <stdatomic.h>
 
 enum {
 	ROW_NAME,
@@ -24,7 +27,20 @@ enum {
 	ROWS
 };
 
+struct photo_job {
+	pthread_t thread;
+	atomic_bool done;
+	fw89_timer *timer;
+	unsigned edge;
+	char source[512], dest[128];
+	struct contact_photo image;
+	int error;
+};
 struct state {
+	struct photo_job *photo_job;
+	fw89_screen *detail;
+	struct contact_photo photo;
+	bool has_photo;
 	fw89_app *app;
 	fw89_screen *list;
 	fw89_screen *edit, *add, *transfer; /* while they are open */
@@ -397,6 +413,13 @@ static void save(fw89_screen *s) {
 	}
 	if (strcmp(st->edited.name, st->saved.name))
 		fw89_t9_learn_name(st->edited.name);
+	if (!added) {
+		char old[128], dest[128];
+		if (!photo_path(&st->saved, old) && !photo_path(&st->edited, dest) && strcmp(old, dest) &&
+		        photo_read(&st->saved, &st->photo) &&
+		        !fw89_fs_replace(dest, &st->photo, sizeof(st->photo)))
+			unlink(old);
+	}
 	st->shown = st->edited;
 	st->shown_birthday = st->birthday;
 	fw89_toast(fw89_tr("contacts.saved"), FW89_ICON_CHECK_CIRCLE | FW89_ICON_FILL);
@@ -487,11 +510,17 @@ static const struct fw89_screen_def note = {.id = "contact-note", .build = note_
 static void show_row(fw89_screen *s, unsigned i, struct fw89_row *r) {
 	struct state *st = fw89_screen_ctx(s);
 	contact_row(&st->shown, &st->shown_birthday, st->rows[i], r);
+	if (!i && st->has_photo) {
+		r->image = st->photo.px;
+		r->image_w = st->photo.w;
+		r->image_h = st->photo.h;
+	}
 }
 
 static void show_build(fw89_screen *s) {
 	struct state *st = fw89_screen_ctx(s);
 	const struct fw89_contact *c = &st->shown;
+	st->has_photo = photo_read(c, &st->photo);
 	st->nrows = 0;
 	for (unsigned i = 0; i < FW89_CONTACT_NUMBERS; i++)
 		if (c->numbers[i].number[0])
@@ -552,12 +581,90 @@ static void deleted(fw89_screen *s, bool yes) {
 		failed(err);
 		return;
 	}
+	char path[128];
+	if (!photo_path(&st->shown, path))
+		unlink(path);
 	fw89_screen_pop(s);
 }
 
+static void *decode_photo(void *ctx) {
+	struct photo_job *j = ctx;
+	struct fw89_picture_opts o = {.max_w = j->edge, .max_h = j->edge};
+	struct fw89_picture *p;
+	j->error = fw89_picture_open(j->source, &o, &p);
+	if (!j->error) {
+		j->image.w = p->w;
+		j->image.h = p->h;
+		memcpy(j->image.px, p->px, p->w * p->h * 2);
+		fw89_picture_close(p);
+	}
+	atomic_store(&j->done, true);
+	return NULL;
+}
+static void finish_photo(void *ctx) {
+	struct state *st = ctx;
+	struct photo_job *j = st->photo_job;
+	if (!atomic_load(&j->done))
+		return;
+	fw89_timer_stop(j->timer);
+	pthread_join(j->thread, NULL);
+	int err = j->error;
+	if (!err)
+		err = fw89_fs_replace(j->dest, &j->image, sizeof(j->image));
+	free(j);
+	st->photo_job = NULL;
+	if (err)
+		failed(err);
+	else
+		fw89_toast(fw89_tr("contacts.saved"), FW89_ICON_CHECK);
+	if (st->detail)
+		fw89_screen_rebuild(st->detail);
+}
+static bool photo_chosen(fw89_screen *s, const char *path, void *ctx) {
+	(void)s;
+	struct state *st = ctx;
+	struct photo_job *j = calloc(1, sizeof(*j));
+	if (!j || !path || strlen(path) >= sizeof(j->source) || photo_path(&st->shown, j->dest)) {
+		free(j);
+		failed(-EINVAL);
+		return false;
+	}
+	strcpy(j->source, path);
+	j->edge = fw89_ui_size(FW89_SIZE_COVER_THUMB);
+	if (j->edge > PHOTO_EDGE)
+		j->edge = PHOTO_EDGE;
+	atomic_init(&j->done, false);
+	pthread_attr_t attr;
+	pthread_attr_init(&attr);
+	pthread_attr_setstacksize(&attr, 64 * 1024);
+	j->timer = fw89_timer_start(st->app, 100, true, finish_photo, st);
+	int rc = j->timer ? pthread_create(&j->thread, &attr, decode_photo, j) : ENOMEM;
+	pthread_attr_destroy(&attr);
+	if (rc) {
+		if (j->timer)
+			fw89_timer_stop(j->timer);
+		free(j);
+		failed(-rc);
+		return false;
+	}
+	st->photo_job = j;
+	return true;
+}
 static void show_option(fw89_screen *s, int i) {
 	struct state *st = fw89_screen_ctx(s);
-	if (i == 0) {
+	if (st->photo_job) {
+		fw89_toast(fw89_tr("extras.photo"), FW89_ICON_USER);
+		return;
+	}
+	if (i == 2) {
+		struct fw89_folder_pick pick = {.title = fw89_tr("extras.photo"), .done = photo_chosen};
+		fw89_file_pick(st->app, &pick, st);
+	} else if (i == 3) {
+		char path[128];
+		if (photo_path(&st->shown, path) || unlink(path))
+			failed(-EIO);
+		fw89_screen_rebuild(s);
+	} else if (i == 0) {
 		edit(st, &st->shown, NULL);
 	} else if (i == 1) {
 		struct fw89_dialog d = {.icon = FW89_ICON_TRASH | FW89_ICON_FILL,
@@ -576,8 +683,9 @@ static bool show_key(fw89_screen *s, const struct fw89_key *k) {
 	if (k->type != FW89_KEY_PRESS)
 		return false;
 	if (k->role == FW89_ROLE_SOFT_LEFT) {
-		const char *items[] = {fw89_tr("tools.edit"), fw89_tr("messages.delete")};
-		fw89_sheet(s, st->shown.name, items, 2, 0, show_option);
+		const char *items[] = {fw89_tr("tools.edit"), fw89_tr("messages.delete"),
+		        fw89_tr("extras.photo"), fw89_tr("extras.unphoto")};
+		fw89_sheet(s, st->shown.name, items, st->has_photo ? 4 : 3, 0, show_option);
 		return true;
 	}
 	if (k->role == FW89_ROLE_SEND && st->phone) {
@@ -588,13 +696,18 @@ static bool show_key(fw89_screen *s, const struct fw89_key *k) {
 	return false;
 }
 
-static const struct fw89_screen_def details = {.id = "contact",
+static void detail_close(fw89_screen *s) {
+	struct state *st = fw89_screen_ctx(s);
+	st->detail = NULL;
+}
+static const struct fw89_screen_def details = {.destroy = detail_close,
+        .id = "contact",
         .build = show_build,
         .key = show_key,
         .activate = show_activate};
 
 static void show(struct state *st) {
-	fw89_screen_push(st->app, &details, st);
+	st->detail = fw89_screen_push(st->app, &details, st);
 }
 
 /* --- Import and export ---------------------------------------------------------------------- */
@@ -930,7 +1043,12 @@ static void open_arg(fw89_app *app, const char *arg) {
 }
 
 static void destroy(fw89_app *app) {
-	free(fw89_app_data(app));
+	struct state *st = fw89_app_data(app);
+	if (st && st->photo_job) {
+		pthread_join(st->photo_job->thread, NULL);
+		free(st->photo_job);
+	}
+	free(st);
 }
 
 /* "open PATH", "add NUMBER": as another app would. "find NUMBER": whose it is, and how long the

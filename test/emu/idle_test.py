@@ -114,6 +114,7 @@ def lock_check(walker, ph, failures):
     emu.phone_sleep(ph.name, 1)
     if media() != before or None in before:
         failures.append(f'lock: the keys changed (playback, volume) {before} to {media()}')
+    ph.cmd('fw89 test-cfg hold=0', r'test-cfg: OK', 15)  # which keeps the screen lit
     for name in ('volume_up', 'play_pause'):
         key('hash:long', 'home+toast')
         start = walker.size()
@@ -123,6 +124,7 @@ def lock_check(walker, ph, failures):
             continue
         walker.key(name)  # only lights it
         key(name, 'home+lock')
+    ph.cmd('fw89 test-cfg hold=1', r'test-cfg: OK', 15)
     if media() != before:
         failures.append(f'lock: in the dark the keys changed {before} to {media()}')
     start = walker.size()

@@ -374,6 +374,9 @@ def check_wake(phone, failures):
     if not expect(phone, rb'powerd: screen on level=1', start, failures, 'wake: not at level 1'):
         return
     start = len(phone.log())
+    if 'app_switcher' not in phone.keys:  # END opens the switcher first
+        phone.key('end', 120)
+        expect(phone, rb'ui: shown switcher', start, failures, 'wake: END opened no switcher', 10)
     phone.key('end', 120)
     expect(phone, rb'ui: shown home', start, failures, 'wake: END did not go home', 10)
     # The emulator writes trace.log behind the serial output.
@@ -675,7 +678,7 @@ def check_restart_normal(phone, failures):
     mode again, though the start reason is the charger's. The next reset gives charge-only mode
     (check_charger_removed): the mark works once."""
     start = len(phone.log())
-    phone.key('end', 120)
+    phone.key('end' if 'app_switcher' in phone.keys else 'soft_right', 120)
     if not expect(phone, rb'ui: shown home\+sheet', start, failures, 'restart: no Phone menu', 20):
         return
     phone.key('down', 120)

@@ -9,6 +9,7 @@
 
 #include <fw89/system/jars.h>
 #include <fw89/system/target_pick.h>
+#include "shortcuts.h"
 
 #define QUERY_MAX 16
 
@@ -145,7 +146,7 @@ static void build(fw89_screen *s) {
 	struct list *l = fw89_screen_ctx(s);
 	unsigned focus = l->top ? 0 : fw89_list_focus(s);
 	l->top = false;
-	const char *kind = fw89_tr(l->pages ? "target.page" : "target.app");
+	const char *kind = fw89_tr(!l->root ? "extras.search" : l->pages ? "target.page" : "target.app");
 	fw89_title(s, l->own_root && fits(l->root->title, l->query) ? l->root->title : kind);
 	fw89_title_pill(s, l->query[0] ? l->query : NULL);
 	const char *right = fw89_tr(l->query[0] ? "ui.clear" : "ui.back");
@@ -162,6 +163,15 @@ static void build(fw89_screen *s) {
 static void activate(fw89_screen *s, unsigned i) {
 	struct list *l = fw89_screen_ctx(s);
 	const struct item *it = item_at(l, i);
+	if (!l->root) {
+		if (it) {
+			struct fw89_target t = {0};
+			snprintf(t.id, sizeof(t.id), "%s", it->id);
+			snprintf(t.name, sizeof(t.name), "%s", it->name);
+			fw89_target_open(&t);
+		}
+		return;
+	}
 	fw89_screen *root = l->root->screen;
 	if (it && save(l->root, it->id, it->name)) {
 		fw89_screen_pop(s);
@@ -191,8 +201,7 @@ static bool key(fw89_screen *s, const struct fw89_key *k) {
 	return true;
 }
 
-static void destroy(fw89_screen *s) {
-	struct list *l = fw89_screen_ctx(s);
+static void free_list(struct list *l) {
 	if (l->events > 0)
 		fw89_unsubscribe(l->events);
 	jars_put(&l->jars);
@@ -205,11 +214,11 @@ static void destroy(fw89_screen *s) {
 	free(l);
 }
 
-static const struct fw89_screen_def list_def = {.id = "targets",
-        .build = build,
-        .key = key,
-        .activate = activate,
-        .destroy = destroy};
+static void destroy(fw89_screen *s) {
+	free_list(fw89_screen_ctx(s));
+}
+static const struct fw89_screen_def list_def = {
+        .id = "targets", .build = build, .key = key, .activate = activate, .destroy = destroy};
 
 /* --- The Java programs ------------------------------------------------------------------------ */
 
@@ -275,6 +284,17 @@ static bool java_there(void) {
 	struct fw89_target_look look;
 	fw89_target_look(&java, &look);
 	return !look.missing;
+}
+
+void target_search(fw89_app *app) {
+	struct list *l = calloc(1, sizeof(*l));
+	if (!l)
+		return;
+	add_apps(l);
+	add_pages(l);
+	search(l);
+	if (!fw89_screen_push(app, &list_def, l))
+		free_list(l);
 }
 
 static fw89_screen *open_list(fw89_app *app, struct root *root, bool pages) {

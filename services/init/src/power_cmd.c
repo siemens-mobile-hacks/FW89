@@ -106,7 +106,7 @@ int power_info_cmd(int argc, char *argv[]) {
 
 	struct power_calibration cal;
 	power_calibration_get(&cal);
-	printf("power-info: calibration found=%d version=%u gain=%u offset=%u\n", cal.found,
+	printf("power-info: calibration found=%d version=%u gain=%u offset=%d\n", cal.found,
 	        cal.version, cal.gain, cal.offset);
 
 	struct power_temperature t = {0};
@@ -351,7 +351,7 @@ int wdt_cmd(int argc, char *argv[]) {
 }
 
 static int powerd_call(uint16_t type, int32_t id, int32_t value, struct bus_msg *reply) {
-	struct bus *b = bus_open(BUS_EP_TEST2, 0);
+	struct bus *b = bus_open(BUS_EP_TEST1, 0); /* TEST2 stays open after `fw89 audio` */
 	if (!b)
 		return -errno;
 	struct powerd_req req = {.id = id, .value = value};

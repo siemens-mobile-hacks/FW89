@@ -308,6 +308,10 @@ screen adds to the conventions above.
 | `idle-paused` | Paused and charging (status bar shows both) | as idle |
 | `idle-empty` | Nothing queued, no card: the widget shows "Nothing playing", the card line "No memory card" | as idle |
 
+When there is no song in the queue, **Main menu → Options → Idle widget** selects the
+player, the next alarm, the next reminder time, a pinned note or the number of missed
+calls and organizer alerts waiting for acknowledgement. A locked keypad hides the note.
+
 ### Main menu
 
 Settings → Display → **3×3 menu** shows three rows at a time. This is the default on square
@@ -406,6 +410,14 @@ On the S75, Camera opens from key 4 or the camera key.
 The S68 has no camera and leaves this position empty. On the S75, EL71 and E71 a JPEG photo
 records in its Exif the phone ("Siemens EL71"), FW89's version and when it was taken, in the
 phone's time zone; a BMP records nothing.
+
+**Other → Search** or **Options → Search** lists applications and Settings pages together.
+Type the digits of a word as in Contacts. Clear removes one digit. Centre opens the result.
+
+**Options → New folder** assigns a named folder to the selected place. Open it and choose
+**Add shortcut** to use the existing target picker. The left softkey removes the selected
+shortcut. A folder holds up to twelve shortcuts and moves with its tile. Folders cannot
+contain other folders. Removing the tile leaves the original apps installed.
 
 ### Targets
 
@@ -547,6 +559,11 @@ one. The walk is `test/ui/contacts.walk` (goldens `contacts-*`).
   or Add to a contact* opens when the editor closes.
 - Without Messages in the image (the SGOLD phones) there is no *Call* and no *Send message*.
 - Contacts on the SIM card are not read.
+
+In contact details **Options → Choose photo** decodes a picture in the background and
+stores a small RGB565 thumbnail in phone memory. The first detail row and the call screen
+use the thumbnail. Remove photo deletes it. The association uses the name and first number.
+The thumbnail stays local and is not part of a vCard export.
 
 ### Pauses and tones
 
@@ -702,11 +719,11 @@ packages. The SIM menu stays separate.
 |---|---|
 | Calculator (`calculator`) | Enter numbers with the keypad, `*` for decimal and `#` for sign. Select an operation with the arrows and Centre. Options switches to the extended keypad, manages memory, copies the current value or opens it in Notes. |
 | Calendar (`calendar`) | Left/Right moves a day, Up/Down a week and `*`/`#` a month. Centre lists the selected day's events. Options opens a week, jumps to a date or adds an event. The number below the grid counts events on the selected date. |
-| Notes (`notes`) | New, or Centre on the empty list, opens a multiline note. Centre on an existing note offers Edit and Delete. The first line supplies its list title. |
+| Notes (`notes`) | New, or Centre on the empty list, opens a multiline note. Centre on an existing note offers Edit and Delete. The first line supplies its list title. Options searches titles and bodies or sorts by title or newest first. Centre also offers Pin note to choose the first line for the idle widget. |
 | Converter (`converter`) | Choose a category, source, target and amount. Swap reverses the conversion. Centre on the result copies the number. |
 | Date calc (`date_calc`) | Choose the difference between two dates or a date plus a signed day offset. Centre on the result copies it. |
 | Stopwatch (`stopwatch`) | Centre starts or pauses. Options records a lap, lists up to 40 laps or resets. |
-| Countdown (`countdown`) | Set HHMMSS in Options, then Centre starts or pauses. Its end rings as an alarm does, with the alarm's tone, level and vibration whatever the profile, until *Stop* or *Snooze*; unanswered for a minute it is told as a missed alarm. The app must remain running. |
+| Countdown (`countdown`) | Set HHMMSS in Options, then Centre starts or pauses. Its end rings as an alarm does, with the alarm's tone, level and vibration whatever the profile, until *Stop* or *Snooze*; unanswered for a minute it is told as a missed alarm. The timer keeps running when the app closes. Restarting the phone clears it. |
 | Alarm (`alarm`) | Centre switches an alarm on or off, Options changes or deletes it. [Alarm](#alarm) |
 | World time (`world_time`) | Cities selects the displayed clocks. Keep at least one. The package includes time zone transitions for 22 cities from 1970 through 2100. |
 
@@ -1146,6 +1163,19 @@ hex* in its options (`apps/viewer`; not in the main menu). The walks are
 - **Memory:** about 11 KB of heap while it runs (the 8 KB window, the 1 KB width cache, the
   lines on screen), the same for any file size, plus the LVGL objects of the lines on screen (a
   label each; three per hex row).
+
+In text mode **Options** changes the font size or cycles through the theme’s text,
+accent and secondary colors. **Next chapter** scans for lines beginning with Chapter,
+Глава, their uppercase forms or a Markdown level-one heading. **Search** finds exact text
+from the current position. Submit the same query to continue. Any navigation key stops a
+scan. The reader keeps up to 32 positions by path, file size and modification time.
+
+**Edit** opens the system editor at the top of the visible text. Each edit covers up to
+1,023 UTF-8 bytes. Move through the file to edit other sections. Confirm to save, or cancel
+to discard. **Undo save** restores the last version while that file stays open. The file
+must fit in 64 KiB, have consistent line endings and round-trip in the chosen encoding.
+Viewer preserves the BOM, line endings and untouched bytes, checks the file for external
+changes and refuses to overwrite an existing sibling with the suffix `.tmp`. Hex is read-only.
 
 ### Apps
 
@@ -1685,6 +1715,9 @@ To test on a phone: an appointment a few minutes ahead with the phone switched o
 snoozed; and one while the phone sleeps with its screen off.
 
 ### Messages
+
+**Options → Links and numbers** lists HTTP and HTTPS addresses and phone numbers in a
+message. Choose a value, then Copy, Call or Open. Opening a web link requires Agave.
 
 - A row shows the name or number and, for a received message, when it came (the time today, the date
   before that) and how its text begins; for a sent one its state and time. An unread one has the

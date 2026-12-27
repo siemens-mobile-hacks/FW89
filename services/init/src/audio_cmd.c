@@ -243,17 +243,22 @@ static int mic_wav_header(int fd, unsigned rate, uint32_t samples) {
 	                                                                                    : -errno;
 }
 
-/* mic SECONDS [RATE] [stall] [mute] [/FILE]: the capture's blocks. A time step over 30 ms is a lost
-   block. "mute": FW89's recorder on SGOLD gives nothing, so the mask ROM's AMR one takes over. A play request meanwhile must be refused (-EBUSY: the capture has the audio path). */
+/* mic SECONDS [RATE] [stall] [mute] [hang] [/FILE]: the capture's blocks. A time step over 30 ms is a lost
+   block. "mute": FW89's recorder on SGOLD gives nothing, so the mask ROM's AMR one takes over.
+   "hang": the DSP hangs after 1 s. A play request meanwhile must be refused (-EBUSY: the capture has the audio path). */
 int mic_cmd(int argc, char *argv[]) {
 	unsigned seconds = argc > 1 ? (unsigned)strtoul(argv[1], NULL, 0) : 3;
 	/* "stall": a reader that falls 300 ms behind a 4-block ring, whose lost blocks must show. */
-	bool stall = false;
+	bool stall = false, hang = false;
 	unsigned rate = 16000;
 	const char *path = NULL;
 	for (int i = 2; i < argc; i++) {
 		if (!strcmp(argv[i], "stall"))
 			stall = true;
+#ifdef FW89_DEBUG
+		else if (!strcmp(argv[i], "hang"))
+			hang = true;
+#endif
 #ifdef FW89_SGOLD_FULL
 		else if (!strcmp(argv[i], "mute"))
 			dsp_debug_mic_mute(true);
@@ -291,7 +296,7 @@ int mic_cmd(int argc, char *argv[]) {
 	long n = 0;
 	while (blocks < seconds * AUDIOD_CAPTURE_BLOCKS_S) {
 		uint64_t t;
-		n = audiod_capture_read(c, pcm, AUDIOD_CAPTURE_BLOCK_MAX, &t, 500);
+		n = audiod_capture_read(c, pcm, AUDIOD_CAPTURE_BLOCK_MAX, &t, hang ? 5000 : 500);
 		if (n <= 0)
 			break;
 		if (blocks) {
@@ -322,6 +327,10 @@ int mic_cmd(int argc, char *argv[]) {
 			play = audiod_client_call(b, AUDIOD_REQ_PLAY, NULL, 0, NULL, TIMEOUT_MS);
 		if (stall && blocks == 100)
 			usleep(300000);
+#ifdef FW89_DEBUG
+		if (hang && blocks == AUDIOD_CAPTURE_BLOCKS_S)
+			dsp_debug_hang();
+#endif
 	}
 	if (!audiod_capture_shutdown(c))
 		err = audiod_client_call(b, AUDIOD_REQ_CAPTURE_STOP, NULL, 0, NULL, TIMEOUT_MS);

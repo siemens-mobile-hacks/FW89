@@ -56,6 +56,9 @@ int powerd_io_flush(unsigned int timeout_ms);
 /* An empty file that the next powerd_start() finds and removes: 0 or a negative errno. */
 int powerd_leave_mark(const char *path);
 #define POWERD_RESTART_MARK FW89_VAR "/.restart"
+/* A switch-off with a supply in: the start after it is a charge-only one. A charger that is in already
+   gives no new insertion edge after a switch-off. */
+#define POWERD_OFFLINE_MARK FW89_VAR "/.offline-charge"
 
 /* Has mediad stop and write its queue, before a sync and a switch-off: 0 or a negative error. */
 int powerd_music_save(struct bus *bus, unsigned int timeout_ms);
