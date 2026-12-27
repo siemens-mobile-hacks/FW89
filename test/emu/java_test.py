@@ -78,10 +78,26 @@ import emu  # noqa: E402
 
 GOLDENS = ROOT / 'test/emu'
 LONG_JAR = 'a-program-whose-name-is-too-long-for-java'  # 45 bytes with ".jar"
-# Installed as FW89_JAVA_NAME_MAX (39) less ".jar" and fop_unique's " (999)" (apps/files/ops.c).
-INSTALLED_BASE = 39 - 4 - 6
+# Installed as FW89_JAVA_NAME_MAX (39) less ".jar" (apps/files/jarinst.c).
+INSTALLED_BASE = 39 - 4
+LONG_NAME = 'FW89 LongName'
 SIZES = {'el71': (240, 320), 's75': (132, 176), 's68': (132, 176)}
 NO_CARD = ('s68',)
+
+
+def long_jar(folder):
+    """hello-cldc.jar and its .jad as another program, under LONG_JAR."""
+    old = b'MIDlet-Name: FW89 HelloCLDC'
+    new = f'MIDlet-Name: {LONG_NAME}'.encode()
+    jar = folder / f'{LONG_JAR}.jar'
+    with zipfile.ZipFile(ROOT / 'test/java/hello-cldc.jar') as a, zipfile.ZipFile(jar, 'w', zipfile.ZIP_DEFLATED) as b:
+        for item in a.infolist():
+            b.writestr(item.filename, a.read(item).replace(old, new))
+    jad = (ROOT / 'test/java/hello-cldc.jad').read_bytes().replace(old, new)
+    jad = re.sub(rb'MIDlet-Jar-Size: \d+', b'MIDlet-Jar-Size: %d' % jar.stat().st_size, jad)
+    (folder / f'{LONG_JAR}.jad').write_bytes(jad)
+
+
 # microedition.platform with the "Phone name" option on Siemens, and com.siemens.OSVersion
 # (services/java/src/stock_version.h).
 SIEMENS_PLATFORM = {'el71': 'SIE-EL71/45', 's75': 'SIE-S75/52', 's68': 'SIE-S68/52'}
@@ -143,9 +159,9 @@ def main():
         (card / 'Games').mkdir()
         for f in ('hello-cldc.jar', 'hello-cldc.jad'):
             shutil.copyfile(ROOT / 'test/java' / f, card / 'Games' / f)
-            # A name too long to run in place: Files offers to install it.
-            shutil.copyfile(ROOT / 'test/java' / f,
-                            card / 'Games' / f'{LONG_JAR}{Path(f).suffix}')
+        # A name too long to run in place: Files offers to install it. The program has a name of its
+        # own, else it would replace the hello-cldc.jar that is installed.
+        long_jar(card / 'Games')
         # A jar without a MIDlet: it ends before it draws.
         (card / 'Nothing').mkdir()
         with zipfile.ZipFile(card / 'Nothing/no-midlet.jar', 'w') as z:
@@ -270,11 +286,11 @@ def main():
                 print('SKIP java: Files and the card steps, the phone has no card slot (D69)',
                       flush=True)
             else:
-                # Files (the idle screen's right soft key): the card, Games, hello-cldc.jar (after
+                # Files (the idle screen's right soft key): the card (the last drive), Games, hello-cldc.jar (after
                 # the long name's two files and its .jad); Back returns to Files.
                 roles = tomllib.loads((ROOT / f'boards/{board}.toml').read_text())['keys']
                 keys = qemu_keys(board, roles)
-                for k in ('soft_right', 'down', 'center', 'center', 'down', 'down', 'down', 'center'):
+                for k in ('soft_right', 'up', 'center', 'center', 'down', 'down', 'down', 'center'):
                     run([PY, 'tools/emu/emu.py', 'key', name, keys[k]])
                     emu.phone_sleep(name, 1)
                 got = serial('--expect', r'javad: /card/Games/hello-cldc.jar HelloCLDC exited 0 in ',
@@ -292,7 +308,7 @@ def main():
                 for k in ('up', 'up', 'center', 'soft_left'):
                     run([PY, 'tools/emu/emu.py', 'key', name, keys[k]])
                     emu.phone_sleep(name, 1)
-                got = serial('--expect', rf'javad: /data/Java/FW89 HelloCLDC/{LONG_JAR[:INSTALLED_BASE]}\.jar HelloCLDC exited 0 in ',
+                got = serial('--expect', rf'javad: /data/Java/{LONG_NAME}/{LONG_JAR[:INSTALLED_BASE]}\.jar HelloCLDC exited 0 in ',
                              '--timeout', '60')
                 run([PY, 'tools/emu/emu.py', 'key', name, keys['soft_right']])
                 emu.phone_sleep(name, 1)

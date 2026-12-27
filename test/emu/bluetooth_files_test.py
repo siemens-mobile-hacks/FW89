@@ -657,7 +657,7 @@ def send_selected(phone, keys):
     assert emu_ok('serial', phone.name, '--send', r'fw89 files option /data/ReadOnly.txt files.info\r',
                   '--expect', 'files: OK', '--timeout', 20)
     assert phone.wait(re.compile(rb'ui: shown files/file-info(?:\+hud)? keys '), start)
-    keys('soft_right', 'soft_left', 'up')
+    keys('soft_right', 'soft_left', 'up', 'up', 'up')  # Send via Bluetooth, before Select and Select all
     assert emu_ok('shot', phone.name, phone.log.parent / 'send-option.png')
     keys('center')
     assert phone.path == 'files/bt-send', phone.path
@@ -1097,7 +1097,7 @@ def exercise(phone, sock, network, identity, reconnect, gamepad, audio, baud, re
             assert pc.recv(66) == bytes.fromhex(report)
         chord = phone.keys['2'] + '-' + phone.keys['app_switcher']
         start = phone.size()
-        assert emu_ok('mon', phone.name, 'sendkey', chord, '1500')
+        assert emu_ok('mon', phone.name, 'sendkey', chord, '300')  # held, it closes the app
         assert phone.wait(re.compile(rb'ui: shown switcher keys '), start)
         assert pc.recv(66) == bytes.fromhex('a1000002')
         assert pc.recv(66) == bytes.fromhex('a1000000')

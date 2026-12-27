@@ -89,6 +89,12 @@ class Smoke:
         self.keys += 1
         return wait(self.con, rf'ui: shown {shown} keys \d+\r?\n', mark)
 
+    def leave(self):
+        """END to the idle screen, through the switcher where no other key opens that (D213)."""
+        if self.board in ('e71', 'sk65'):
+            self.press(QEMU_KEYS['END_CALL'], 'switcher')
+        self.press(QEMU_KEYS['END_CALL'], 'home')
+
     def picture(self, what, size):
         shot = self.dir / f'smoke-{what}.png'
         run(*EMU, 'shot', self.name, shot)
@@ -128,7 +134,7 @@ class Smoke:
 
     def shown(self):
         """The idle screen and the menu, an app opened and closed."""
-        info = self.send('fw89 display-info', r'display: panel (\S+) (\d+)x(\d+)')
+        info = self.send('fw89 display-info', r'display: panel (\S+) (\d+)x(\d+)\D')
         size = (int(info[2]), int(info[3]))
         self.send(f'fw89 {CFG}', r'test-cfg: OK')
         self.send(f'fw89 {STATUS}', r'ui-status: OK')
@@ -140,10 +146,10 @@ class Smoke:
         home = self.picture('home', size)
         self.press(QEMU_KEYS['NAV_CENTER'], 'menu')
         menu = self.picture('menu', size)
-        self.press(QEMU_KEYS['END_CALL'], 'home')
+        self.leave()
         self.say('screen', f'{info[1]} {size[0]}x{size[1]}, home: {home}, menu: {menu}')
         self.send(f'fw89 app-open {APP}', rf'ui: shown {APP_SCREEN} keys')
-        self.press(QEMU_KEYS['END_CALL'], 'home')
+        self.leave()
         self.say('app', f'{APP} opened and closed')
 
     def keypad(self, out):

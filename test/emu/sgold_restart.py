@@ -103,6 +103,10 @@ def exercise(name, flash, phone):
                 'the restart mark was not written')
         wait(con, 'powerd: ' + 'restart worked, ' * marked + 'reset status 1000000[0-9a-f]', start,
              timeout=20)
+        # The phones of the other flash map have no crash log to record it in.
+        wait(con, 'logs: EXIT: no crash log on this flash'
+             if 'sgold: crash log at' not in con.text()[:start] else
+             r'logs: EXIT \d+ crashes copied, turn-off \S+ not recorded after a restart', start, timeout=30)
 
         if sim:
             wait(con, r'sim: card \S+, operator', start, timeout=30)

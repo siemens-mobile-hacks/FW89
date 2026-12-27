@@ -3160,6 +3160,7 @@ static void test_capture_timeout(void) {
 	struct audiod_msg beep = {.u.value = 5};
 	CHECK_INT(call(ui, AUDIOD_REQ_BEEP, &beep, sizeof(beep.u.value), NULL), -EBUSY);
 	CHECK_INT(call(ui, AUDIOD_REQ_PLAY, NULL, 0, NULL), -EBUSY);
+	WAIT_UNTIL(__atomic_load_n(&mic_on, __ATOMIC_SEQ_CST));
 	CHECK(__atomic_load_n(&mic_on, __ATOMIC_SEQ_CST) && !audiod_capture_ended(c));
 	mic_stop_ms = 50;
 	__atomic_store_n(&dialling, true, __ATOMIC_SEQ_CST);

@@ -10,28 +10,18 @@ import subprocess
 import sys
 import tempfile
 import time
-import tomllib
 from pathlib import Path
 
 import data_image
 import obex_test
 from card_test import SGOLD as CARD_SLOT, Phone, ROOT, FW89IMG, FW89
-from key_log import QEMU_KEYS, qemu_keys
+from keys_test import role_keys
 
 sys.path.insert(0, str(ROOT / 'tools/emu'))
 import emu  # noqa: E402
 from bluemoon_peer import SGOLD, make_flash  # noqa: E402
 
 OLD_CONNECTOR = ('s75', *SGOLD)  # the stocks release the serial lines and signal on DCD, and never let go
-
-
-def role_keys(board):
-    """{role: QEMU key}. An SGOLD phone's keys have their own names in every board file."""
-    if board in SGOLD:
-        return {'center': QEMU_KEYS['NAV_CENTER'], 'up': QEMU_KEYS['NAV_UP'], 'down': QEMU_KEYS['NAV_DOWN'],
-                'right': QEMU_KEYS['NAV_RIGHT'], 'soft_right': QEMU_KEYS['SOFT_RIGHT'],
-                'app_switcher': QEMU_KEYS['BROWSER']}
-    return qemu_keys(board, tomllib.loads((ROOT / f'boards/{board}.toml').read_text())['keys'])
 
 
 class Host:
@@ -405,7 +395,7 @@ def check_app(phone, port, connector):
     # Back on the idle screen the app goes on, and the switcher has it.
     emu.key(phone.name, keys['soft_right'])
     phone.wait(pos, 'ui: shown home')
-    emu.key(phone.name, keys.get('app_switcher', keys['end']))
+    emu.key(phone.name, keys.get('app_switcher') or keys['end'])
     pos = len(phone.serial())
     emu.key(phone.name, keys['center'])
     phone.wait(pos, 'ui: shown usb/usb')

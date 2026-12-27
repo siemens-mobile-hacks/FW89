@@ -73,8 +73,9 @@ def sgold_test(base_class, failed, old, new):
             self.left, self.right, self.down = 'f1', 'f2', 'down'
             self.image = (ROOT / 'build/sgold-132x176-debug/fw89-sgold-132x176.img').read_bytes()
 
-        def new_image(self, name=None, needs=contract.NEEDS_START, extra=4096):
-            """Changed as another build is: a string, more bytes at the end, a new header."""
+        def new_image(self, name=None, needs=contract.NEEDS_START, extra=4096, small=False):
+            """Changed as another build is: a string, more bytes at the end, a new header. SMALL: mostly
+            zeros, so that many of them fit on the disk."""
             at = full.BODY - full.START
             body = bytearray(self.image[at:-contract.TAIL])
             if body.count(old) != 1:
@@ -82,6 +83,8 @@ def sgold_test(base_class, failed, old, new):
             text = body.index(old)
             body[text:text + len(new)] = new
             body += random.Random(89).randbytes(extra)
+            if small:
+                body[0x10000:] = bytes(len(body) - 0x10000)
             if name:
                 body[0x54:0x5C] = name.ljust(8, b'\0')
             return self.image[:at] + contract.seal(body, needs)
@@ -164,11 +167,11 @@ def sgold_test(base_class, failed, old, new):
                          'the next start')
             return after
 
-        def files(self, parts):
+        def files(self):
             """The refused files: (name, what)."""
-            low, body = update.parts(self.new_image())
-            for name, data in (('other', self.new_image(b'99x99')),
-                               ('newer', self.new_image(needs=contract.START_NUMBER + 1)),
+            parts = low, body = update.parts(self.new_image(small=True))
+            for name, data in (('other', self.new_image(b'99x99', small=True)),
+                               ('newer', self.new_image(needs=contract.START_NUMBER + 1, small=True)),
                                ('bare', self.image[:body[0] - low[0]] + b'\xff' * 0x10000)):
                 self.pack(self.data / f'{name}.upd89', [low, (body[0], data[body[0] - low[0]:])])
             self.pack(self.data / 'none.upd89', parts, [])
@@ -281,7 +284,7 @@ def sgold_test(base_class, failed, old, new):
             self.pack(self.data / 'new.upd89', parts, [self.layout] if self.case == 'disk' else None)
             refused = ()
             if self.case == 'refused':
-                refused = self.files(parts)
+                refused = self.files()
                 self.damage(self.data / 'new.upd89', full.BODY)
             flash = self.out / 'flash.bin'
             flash.unlink(missing_ok=True)
