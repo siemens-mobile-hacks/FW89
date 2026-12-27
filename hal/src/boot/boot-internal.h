@@ -46,6 +46,7 @@ HAL_RAMFUNC void hal_s66_ram_clocks(uint32_t expected);
 /* Clocks, SDRAM and the SGOLD stocks' NOR set-up for the dies found (sgold_flash.h). */
 void hal_sgold_start(const struct hal_board_facts *facts);
 HAL_RAMFUNC void hal_sgold_expand_ram(void);
+void hal_sgold_second_die(const struct hal_board_facts *facts);
 #endif
 
 /* Returns whether the watchdog reports itself disabled afterwards. */

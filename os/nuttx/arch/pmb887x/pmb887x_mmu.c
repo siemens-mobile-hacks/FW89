@@ -40,9 +40,6 @@
 #if defined(CONFIG_PMB887X_SGOLD_FULL) && !defined(CONFIG_FW89_RAMBOOT)
 /* S66 mixed MiB pages at the bootcore, EEFULL, EELITE and DSP. */
 #define L2_POOL    7
-#elif defined(CONFIG_PMB887X_SGOLD_FULL)
-/* S66 RAM boot: the MiB holding the first stock FFS sector is split. */
-#define L2_POOL    4
 #else
 #define L2_POOL    3
 #endif
@@ -592,6 +589,12 @@ int memprot_flash_cache(uint32_t addr, size_t size) {
 	g_cached_flash[slot].start = addr;
 	g_cached_flash[slot].end = addr + size;
 	return 0;
+}
+
+int memprot_flash_data(uint32_t addr, size_t size) {
+	if (!size || ((addr | size) & (PAGE_SIZE - 1)) || !in_code_banks(addr, size))
+		return -EINVAL;
+	return recache(addr, size, false);
 }
 
 int memprot_flash_uncache(uint32_t addr, size_t size) {

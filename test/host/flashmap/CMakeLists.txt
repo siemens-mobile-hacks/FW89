@@ -77,6 +77,16 @@ target_compile_options(test_cfi_s66 PRIVATE -g -O1 -Wall -Wextra -Werror -UNDEBU
 	${FW89_FLASHMAP_SANITIZE})
 target_link_options(test_cfi_s66 PRIVATE ${FW89_FLASHMAP_SANITIZE})
 add_test(NAME flashmap.cfi_s66 COMMAND test_cfi_s66)
+add_executable(test_cfi_s66_ram test_cfi_s66.c "${gen}/board.h"
+	"${FW89_ROOT}/hal/src/cfi/cfi.c" "${FW89_ROOT}/hal/src/cfi/cfi_amd.c")
+set_target_properties(test_cfi_s66_ram PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
+target_include_directories(test_cfi_s66_ram PRIVATE "${gen}"
+	"${FW89_ROOT}/hal/include" "${FW89_ROOT}/hal/src/cfi")
+target_compile_definitions(test_cfi_s66_ram PRIVATE CFI_S66 FW89_RAMBOOT=1)
+target_compile_options(test_cfi_s66_ram PRIVATE -g -O1 -Wall -Wextra -Werror -UNDEBUG
+	${FW89_FLASHMAP_SANITIZE})
+target_link_options(test_cfi_s66_ram PRIVATE ${FW89_FLASHMAP_SANITIZE})
+add_test(NAME flashmap.cfi_s66_ram COMMAND test_cfi_s66_ram)
 
 # What the updater may write on an SGOLD phone: the board data's maps against cfi.c's list.
 set(gen "${CMAKE_CURRENT_BINARY_DIR}/gen-sgold")

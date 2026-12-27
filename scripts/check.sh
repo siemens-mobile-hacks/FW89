@@ -238,7 +238,7 @@ emu_tests() {
 			emu_test --alone sgold-storage s66 '^(PASS|FAIL)' test/emu/sgold_storage.py --no-build
 		fi
 		if opted sgold-storage-ram; then
-			emu_test --alone sgold-storage-ram s66 '^(PASS|FAIL)' test/emu/sgold_storage.py --no-build --ram
+			emu_test --alone sgold-storage-ram 's66 s65 c75 cx75 cf75 sk65' '^(skipped|PASS|FAIL)' test/emu/sgold_storage.py --no-build --ram
 		fi
 		if opted sgold-full; then
 			emu_test sgold-full s66 '^(app|PASS|FAIL)' test/emu/sgold_full.py --no-build

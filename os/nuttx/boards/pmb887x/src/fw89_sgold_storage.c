@@ -1107,6 +1107,22 @@ static void allow_writes(const struct fw89_sgold_map *map, bool on) {
 		}
 	hal_cfi_sgold_volumes(runs, n);
 }
+
+#ifdef CONFIG_FW89_RAMBOOT
+/* A RAM boot maps the whole first die read-only until here; a second die is a data bank already. */
+static int open_volumes(const struct fw89_sgold_map *map) {
+	for (unsigned v = 0; v < FW89_SGOLD_MAP_VOLUMES; v++)
+		for (unsigned r = 0; r < map->volume[v].runs; r++) {
+			const uint32_t at = map->volume[v].run[r].start, end = map->volume[v].run[r].end;
+			int ret = at < 0xa2000000u ? memprot_flash_data(at, end - at) : 0;
+			if (ret < 0) {
+				syslog(LOG_ERR, "sgold: volume at %08" PRIx32 " not writable: %d\n", at, ret);
+				return ret;
+			}
+		}
+	return 0;
+}
+#endif
 #endif
 
 /* No stock volume FW89 may use (an FFS a user moved into FW89's image window, a stock without a
@@ -1202,14 +1218,11 @@ static int stock_mount(void) {
 	syslog(LOG_INFO, "sgold: volume map %s\n", map->name);
 #ifdef STOCK_WRITE
 	allow_writes(map, true);
-	read_only = !stock_geometry();
 #ifdef CONFIG_FW89_RAMBOOT
-	/* A RAM boot writes the stock volumes only on the S66 and S65 it was qualified on; anywhere
-	   else nothing of the flash (the SL65's RAM kit, D117). */
-	if (!read_only && !fw89_board_is(FW89_PHONE_S66) && !fw89_board_is(FW89_PHONE_S65)) {
-		read_only = true;
-		syslog(LOG_INFO, "sgold: RAM boot, stock volumes read-only on this phone\n");
-	}
+	/* Before the chips are asked what they are: the query is a store to the first volume. */
+	read_only = open_volumes(map) < 0 || !stock_geometry();
+#else
+	read_only = !stock_geometry();
 #endif
 	if (read_only)
 		allow_writes(map, false);

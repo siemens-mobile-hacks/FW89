@@ -23,7 +23,6 @@ No SGOLD phone has a charge-only start: one that is started by its charger start
 | Item | SGOLD2 | SGOLD | To do |
 |---|---|---|---|
 | Telephony, call lists, Messages, SIM menu, speed dial, GPRS | yes | not built. The END menu has no GSM row, and the dialler has no Call: it takes `*#06#` and the like and keeps a number in Contacts. The debug image can only look at the network (`fw89 cell-scan`, receive only, [hw/gsm-l1-sgold.md](hw/gsm-l1-sgold.md)). The SIM is started on installed images | layer 1 for the PMB8875 |
-| **P2** RAM image per phone | every phone | S66, S65 and SL65 start; only the S66 and S65 write their volumes | hardware ID, cable timing and image check for the other phones |
 | **P4** Fast `memset` | yes | off in every SGOLD image (`Make.defs`) | measure on the S66; no reason is recorded |
 | Java on Jazelle | yes | software interpreter | |
 | **P5** Install kits for the other phones | kit | install files for layout A phones only (`tools/sgold/flasher.py`), the ready archive for the S66 only | layouts B: descriptor and boot hook checks, the crash log sector (7E0000 holds stock code there: install erases it, undo restores it) |
@@ -42,6 +41,7 @@ No SGOLD phone has a charge-only start: one that is started by its charger start
 | Turn-off reason | logged and written to EXIT | not read | |
 | Web browser | Agave, preinstalled ([browser.md](browser.md)) | on the phones with Bluetooth, to be installed from its file | room in the apps area |
 | Card paging | RAM images | no | |
+| FW89 started from the memory card under the stock ([ramboot.md](ramboot.md#from-the-memory-card-s75-v47-el71-v45)) | EL71 v45, S75 v47 | no | a patch for each stock version |
 | Camera | EL71 and E71 | none: the bridge's camera side isn't driven ([camera.md](camera.md)) | |
 | Debug RAM image | yes | no: 8 MiB must hold everything | |
 | Powerd test fakes (`fw89 powerd fake-…`) | debug images | no | |

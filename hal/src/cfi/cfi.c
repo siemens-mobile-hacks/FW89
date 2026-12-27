@@ -138,10 +138,8 @@ static HAL_ALWAYS_INLINE uint32_t eeprom_in_block(uint32_t start, uint32_t size)
 
 #ifdef CFI_S66
 /* SGOLD bounds (doc/hw/sgold-flash.md, D116), copied from the storage's map: no flash may be read
- * while a die is busy, so they live in SRAM. A RAM boot runs only on layout A boards. */
-#ifdef FW89_RAMBOOT
-#define layout_a true
-#elif !defined(FW89_UPDATER)
+ * while a die is busy, so they live in SRAM. */
+#ifndef FW89_UPDATER
 static bool layout_a;
 #endif
 
@@ -212,11 +210,7 @@ static HAL_ALWAYS_INLINE bool kept(uint32_t addr, uint32_t len) {
 }
 
 HAL_RAMFUNC void hal_cfi_sgold_layout_a(bool found) {
-#ifdef FW89_RAMBOOT
-	(void)found;
-#else
 	layout_a = found;
-#endif
 }
 
 HAL_RAMFUNC __attribute__((noinline)) bool hal_cfi_s66_ffs(uint32_t addr, uint32_t len) {

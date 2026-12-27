@@ -62,7 +62,7 @@ layout at start. **A** is the ten phones of flash layout a.
 | Camera, behind the bridge ([camera-stock.md](camera-stock.md)) | no: the bridge's camera side has no driver (Camera says that it can't start). S66, S65: OV9640 family or SEMCO AU70. The others from the S66 stock's lists by mobile type, not checked in their own stocks: C65, C6V (type 7) Hitachi HAM49002H0 or Agilent ADCM1700; types 0-5, 11 and 12 one of three VGA modules | no | no | no | unknown: its stock names camera drivers, as every SGOLD stock does |
 | Bluetooth, PMB8761 ([bluetooth-stock.md](bluetooth-stock.md)) | S66, S65, SP65: yes, never on a phone; the others: – | – | – | CX75, M75: yes, never on a phone | yes, never on a phone |
 | Infrared ([irda.md](irda.md)) | no | no | no | no | no |
-| USB mass storage | no | no | no | no | no |
+| USB mass storage ([usb.md](usb.md#sgold-phones)) | yes, never on a phone; the M65 and C6V by comparison only | yes, never on a phone | yes, never on a phone | yes, never on a phone; the M75 by comparison only | yes, never on a phone, by comparison only |
 | Accessory lines | no | no | no | no | no |
 | Clock and alarm | yes | yes | yes | yes | yes |
 | SIM | yes, started only | yes, started only | yes, started only | yes, started only | yes, started only |
