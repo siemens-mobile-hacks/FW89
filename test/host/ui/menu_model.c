@@ -6,6 +6,7 @@
  *   restart            forgets the layout and the keys' choices in memory, as a restart
  *   puzzle on|off, duel on|off
  *   place N TARGET     puts it at that place of the menu
+ *   fill-folder        fill the first user folder with twelve different pages
  *   listed LABEL       for "until": the list in front has that row
  *   pages              opens every page of Settings by itself, and leaves it with Back
  */
@@ -138,6 +139,19 @@ static int place(char *argv[]) {
 	return fw89_menu_set((unsigned)atoi(argv[1]), &t);
 }
 
+static int fill_folder(void) {
+	static const char *const targets[] = {"sound", "sound/equalizer", "display", "display/backlight",
+	        "display/switcher", "language", "lock", "storage", "processor", "time", "keys",
+	        "display/widgets"};
+	struct fw89_target items[FW89_MENU_PLACES] = {0};
+	char path[128];
+	if (fw89_fs_app_path("mainmenu", "folder0", path, sizeof(path)))
+		return -1;
+	for (unsigned i = 0; i < FW89_MENU_PLACES; i++)
+		snprintf(items[i].id, sizeof(items[i].id), "set:%s", targets[i]);
+	return fw89_fs_replace(path, items, sizeof(items));
+}
+
 static int listed(const char *label) {
 	fw89_screen *s = ui_front();
 	for (unsigned i = 0; s && s->list.row && i < s->list.count; i++) {
@@ -169,6 +183,8 @@ static int command(fw89_app *app, int argc, char *argv[]) {
 		puzzle = true;
 		return err;
 	}
+	if (!strcmp(what, "fill-folder"))
+		return fill_folder();
 	if (!strcmp(what, "restart")) {
 		menu_store_forget();
 		ui_keys_forget();

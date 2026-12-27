@@ -304,13 +304,15 @@ screen adds to the conventions above.
 | Id | Screen | Keys |
 |---|---|---|
 | `boot` | The Viktor89 snowflake (120 px on the S75, 216 px on the EL71), centred, with FW89's version and commit below it on the theme background. A trailing `+` after the short Git hash marks changes to tracked files at build time. See [Boot image](#boot-image) | – |
-| `idle` | Status bar (no clock; the network's name instead), the SIM's provider below it when the SIM or a foreign network calls for it ([names](../gsm.md)), big clock (Noto Sans Condensed), date, card status line, now-playing widget (cover, title, artist, elapsed time, progress, play/pause and next icons; only the queue's song counts as playing, not a MIDlet's sound), softkeys with the names of what they open (Music and Files by default, Music and Phone on the E71 and the SK65) and the menu icon between them | Centre: main menu. The softkeys: their targets, set in [Shortcuts](#shortcuts), an app resumed where you left it (Music: Now playing when it starts, Library when nothing is queued); one without a target has no name and does nothing. Up leaves playback unchanged. Left/Right: previous/next. Down: Now playing. Hold `#`: lock. Hold `*`: all ringtones off or on ([Sound profiles](#sound-profiles)). END: the Phone menu (`power-menu`). Hold END: the phone switches off. Send: the [dialled calls](#call-lists) |
+| `idle` | Status bar with the time and network name, the SIM's provider below it when the SIM or a foreign network calls for it ([names](../gsm.md)), top widget (by default the clock and date), card status line, bottom widget (by default the player with cover, title, artist, elapsed time, progress, play/pause and next icons; only the queue's song counts as playing, not a MIDlet's sound), softkeys with the names of what they open (Music and Files by default, Music and Phone on the E71 and the SK65) and the menu icon between them | Centre: main menu. The softkeys: their targets, set in [Shortcuts](#shortcuts), an app resumed where you left it (Music: Now playing when it starts, Library when nothing is queued); one without a target has no name and does nothing. Up leaves playback unchanged. Left/Right: previous/next. Down: Now playing. Hold `#`: lock. Hold `*`: all ringtones off or on ([Sound profiles](#sound-profiles)). END: the Phone menu (`power-menu`). Hold END: the phone switches off. Send: the [dialled calls](#call-lists) |
 | `idle-paused` | Paused and charging (status bar shows both) | as idle |
 | `idle-empty` | Nothing queued, no card: the widget shows "Nothing playing", the card line "No memory card" | as idle |
 
-When there is no song in the queue, **Main menu → Options → Idle widget** selects the
-player, the next alarm, the next reminder time, a pinned note or the number of missed
-calls and organizer alerts waiting for acknowledgement. A locked keypad hides the note.
+**Settings → Display → Idle widgets** sets the top and bottom widgets. Choose Clock
+(time and date), Player, Next alarm, Next reminder, Pinned note, Missed events or None.
+Choosing the other slot's widget swaps them. Both slots can be empty. The status bar
+always shows the time, even when Clock is selected. A locked keypad hides a pinned note.
+Missed events counts calls and organizer alerts waiting for acknowledgement.
 
 ### Main menu
 
@@ -340,6 +342,9 @@ the SGOLD phones) is empty.
   it, and Centre opens the picker. `*` is always Other: nothing can be put there. The same list of
   places is in Settings → [Shortcuts](#shortcuts) → Main menu, with *Change*, *Remove* and *Reset
   menu*.
+- **Folder shortcuts** follow the keypad in both user folders and Other. Keys `1` to `9`
+  open the first nine items. Press `*` for the tenth, `0` for the eleventh or `#` for the
+  twelfth. An unused key does nothing. Select Add shortcut with the arrows and Centre.
 - **Other** has everything of the image that the menu doesn't show, About first, then by name in the
   interface's language. An app taken out of the menu is there again (a toast says so), one put into
   the menu leaves it. *Enter PIN* or *Enter PUK* is above About while the SIM waits for it, and the
@@ -416,8 +421,8 @@ Type the digits of a word as in Contacts. Clear removes one digit. Centre opens 
 
 **Options → New folder** assigns a named folder to the selected place. Open it and choose
 **Add shortcut** to use the existing target picker. The left softkey removes the selected
-shortcut. A folder holds up to twelve shortcuts and moves with its tile. Folders cannot
-contain other folders. Removing the tile leaves the original apps installed.
+shortcut. A folder holds up to twelve shortcuts in [keypad order](#main-menu) and moves
+with its tile. Folders cannot contain other folders. Removing the tile leaves the original apps installed.
 
 ### Targets
 
@@ -1226,7 +1231,7 @@ is left alone: its defaults apply and changes to it are refused until the next s
 | `phone` | *SIM and network* (`apps/settings/phone.c`, `network.c`): Network ›, Access point ›, Answer automatically (toggle, off by default: a wired headset answers after 11 s of ringing), SIM codes ›, Fixed dialling ›; [below](#sim-and-network) | centre opens or toggles; 1–5 |
 | `settings-scrolled` | The same list scrolled to the end (scroll bar and counter) | – |
 | `sound` | Profile ›, Ringtone › and Message tone › ([Sound profiles](#sound-profiles)), Media volume and Tones (15-step bars), Key clicks (toggle), Equalizer › (the presets, as in Music), Pause on unplug (toggle). The volume keys change Media from anywhere | Up/Down choose, Left/Right change, centre toggles |
-| `display` | Brightness (5 steps, applied at once), Backlight → timeout list, Theme › ([themes.md](themes.md)), Icons › ([icon-packs.md](icon-packs.md)), Fonts ›, Theme wallpaper (back from a user picture, `fw89_wallpaper_set(NULL)`; a toast confirms), CPU in status bar, Free RAM, Battery % › (`battery-percent`: Off, Beside the icon, In the icon; [status bar](#status-bar)), 3×3 menu and Running apps → *Cards* or *List* ([the switcher's look](#running-apps-and-the-switcher)) | Left/Right brightness, centre on Backlight, Theme, Icons, Theme wallpaper, Battery %, Running apps or a toggle |
+| `display` | Brightness (5 steps, applied at once), Backlight → timeout list, Theme › ([themes.md](themes.md)), Icons › ([icon-packs.md](icon-packs.md)), Fonts ›, Theme wallpaper (back from a user picture, `fw89_wallpaper_set(NULL)`; a toast confirms), CPU in status bar, Free RAM, Battery % › (`battery-percent`: Off, Beside the icon, In the icon; [status bar](#status-bar)), 3×3 menu, Running apps → *Cards* or *List*, and Idle widgets ([the switcher's look](#running-apps-and-the-switcher)) | Left/Right brightness, centre on Backlight, Theme, Icons, Theme wallpaper, Battery %, Running apps or a toggle |
 | `fonts` | System font, Bold font, Clock font, Install TTF, Restore defaults and Remove font | Centre opens the selected action |
 | `font-preview` | A sample of the selected file at UI and clock sizes | Install starts conversion. Cancel leaves the previous selection intact |
 | `theme` | Light variant (toggle) and the colour schemes; Options: Install from file, and for an installed scheme Information, Export, Delete | centre applies; an installed scheme goes through `theme-keep` |
@@ -1289,9 +1294,8 @@ From left to right:
   on a cell camped on without a registration (limited service, or a phone that may not transmit, D38). It
   doesn't move, so it costs nothing. A build without GSM shows nothing here. With GSM turned off in the Phone menu, the airplane
   (`airplane`, fill) in their place;
-- the clock (not on the idle screen, which has a big one; there the network's name instead
-  while the phone is registered or roaming, up to 24 characters, cut with an ellipsis where the icons
-  begin). Camped on a cell without a
+- the clock. On the idle screen the network name follows while the phone is registered
+  or roaming, up to 24 characters, cut with an ellipsis where the icons begin. Camped on a cell without a
   registration, the idle screen names the state instead, in the secondary colour: *Registering…*
   while the location update goes on, *Limited service* once one failed or was rejected (emergency
   calls only), *Transmit off* when the session may not transmit (D38). The stock firmware does

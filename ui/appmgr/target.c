@@ -45,6 +45,7 @@ static const struct {
         {{"display", "settings.display", FW89_ICON_SUN, NULL, NULL}, ALWAYS},
         {{"display/backlight", "settings.backlight", FW89_ICON_TIMER, NULL, NULL}, INSTALLED},
         {{"display/switcher", "ui.running_apps", FW89_ICON_CARDS, NULL, NULL}, ALWAYS},
+        {{"display/widgets", "extras.widget", FW89_ICON_CLOCK, NULL, NULL}, ALWAYS},
         {{"display/theme", "theme.title", FW89_ICON_IMAGES, NULL, NULL}, ALWAYS},
         {{"display/icons", "icons.title", FW89_ICON_SQUARES_FOUR, NULL, NULL}, ALWAYS},
         {{"display/fonts", "fonts.title", FW89_ICON_FILE_TEXT, NULL, NULL}, ALWAYS},

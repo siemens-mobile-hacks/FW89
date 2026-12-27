@@ -18,6 +18,7 @@ key center
 expect settings/display
 key up
 key up
+key up
 shot enabled
 key center
 shot disabled

@@ -24,6 +24,7 @@
 #include <fw89/settings.h>
 #include <fw89/program.h>
 #include <fw89/sim_menu.h>
+#include <fw89/system/idle.h>
 #include <fw89/system/store.h>
 #include <fw89/system/target.h>
 #include <fw89/system/theme.h>
@@ -899,42 +900,66 @@ static void mmss(char *buf, size_t len, uint32_t ms) {
 	snprintf(buf, len, "%u:%02u", (unsigned)(s / 60), (unsigned)(s % 60));
 }
 
-static const char *const widgets[] = {
-        "extras.player", "extras.alarm", "extras.upcoming", "extras.pinned", "extras.missed"};
-static int home_choice = -1;
-static unsigned widget_choice(void) {
-	if (home_choice < 0) {
+/* Bottom first so the original one-byte choice stays in its old position. */
+static uint8_t idle_slots[] = {FW89_IDLE_PLAYER, FW89_IDLE_CLOCK};
+static bool idle_slots_loaded;
+
+const char *fw89_idle_widget_name(enum fw89_idle_widget widget) {
+	static const char *const names[] = {"extras.player", "extras.alarm", "extras.upcoming",
+	        "extras.pinned", "extras.missed", "extras.clock", "extras.no_widget"};
+	return ui_tr(names[widget]);
+}
+
+enum fw89_idle_widget fw89_idle_get(bool top) {
+	if (!idle_slots_loaded) {
 		char path[128];
-		home_choice = 0;
 		if (!fw89_fs_app_path("mainmenu", "widget", path, sizeof(path))) {
-			FILE *file = fopen(path, "rb");
-			if (file) {
-				int value = fgetc(file);
-				fclose(file);
-				if (value > 0 && value < 5)
-					home_choice = value;
+			int fd = fw89_fs_open(path, NULL, NULL);
+			if (fd >= 0) {
+				uint8_t saved[2];
+				ssize_t n = read(fd, saved, sizeof(saved));
+				close(fd);
+				if (n == 1 && saved[0] <= FW89_IDLE_MISSED)
+					idle_slots[0] = saved[0];
+				else if (n == 2 && saved[0] < FW89_IDLE_COUNT && saved[1] < FW89_IDLE_COUNT &&
+				         (saved[0] != saved[1] || saved[0] == FW89_IDLE_NONE))
+					memcpy(idle_slots, saved, sizeof(idle_slots));
 			}
+			idle_slots_loaded = true;
 		}
 	}
-	return home_choice;
+	return idle_slots[top];
 }
-static void widget_set(fw89_screen *s, int i) {
-	(void)s;
-	if (i < 0)
-		return;
+
+static int save_widgets(const uint8_t next[2]) {
 	char path[128];
-	unsigned char value = i;
-	if (fw89_fs_app_path("mainmenu", "widget", path, sizeof(path)) ||
-	        fw89_fs_replace(path, &value, 1))
-		ui_error_show(ui_tr("mainmenu.failed"));
-	else
-		home_choice = i;
+	int err = fw89_fs_app_path("mainmenu", "widget", path, sizeof(path));
+	if (!err)
+		err = fw89_fs_replace(path, next, sizeof(idle_slots));
+	if (!err)
+		memcpy(idle_slots, next, sizeof(idle_slots));
+	return err;
 }
-static void widget_sheet(fw89_screen *s) {
-	const char *opts[] = {ui_tr(widgets[0]), ui_tr(widgets[1]), ui_tr(widgets[2]),
-	        ui_tr(widgets[3]), ui_tr(widgets[4])};
-	fw89_sheet(s, ui_tr("extras.widget"), opts, 5, widget_choice(), widget_set);
+
+int ui_idle_reset(void) {
+	if (fw89_idle_get(true) == FW89_IDLE_CLOCK && fw89_idle_get(false) == FW89_IDLE_PLAYER)
+		return 0;
+	return save_widgets((const uint8_t[]){FW89_IDLE_PLAYER, FW89_IDLE_CLOCK});
 }
+
+int fw89_idle_set(bool top, enum fw89_idle_widget widget) {
+	if ((unsigned)widget >= FW89_IDLE_COUNT)
+		return -EINVAL;
+	enum fw89_idle_widget old = fw89_idle_get(top);
+	if (old == widget)
+		return 0;
+	uint8_t next[2] = {idle_slots[0], idle_slots[1]};
+	if (widget != FW89_IDLE_NONE && next[!top] == widget)
+		next[!top] = old;
+	next[top] = widget;
+	return save_widgets(next);
+}
+
 static const char *pinned_note(char *out, size_t cap) {
 	if (ui_status.locked)
 		return ui_tr("extras.hidden");
@@ -968,21 +993,49 @@ static const char *pinned_note(char *out, size_t cap) {
 	out[strcspn(out, "\r\n")] = 0;
 	return *out ? out : none;
 }
-static void home_widget(lv_obj_t *c) {
+
+static void home_clock(lv_obj_t *c, bool compact_clock) {
+	int h, m, wd, md, mo, y;
+	char buf[48];
+	ui_now(&h, &m, &wd, &md, &mo, &y);
+	lv_obj_t *clk = ui_row(c, UI_SPACE_S);
+	lv_obj_set_style_flex_cross_place(clk, LV_FLEX_ALIGN_END, 0);
+	if (ui_status.h24)
+		snprintf(buf, sizeof(buf), "%02d:%02d", h, m);
+	else
+		snprintf(buf, sizeof(buf), "%d:%02d", h % 12 ? h % 12 : 12, m);
+	ui_label(clk, compact_clock ? UI_T_HEADLINE : UI_T_DISPLAY, UI_C_TEXT, buf);
+	if (!ui_status.h24) {
+		lv_obj_t *ap = ui_label(clk, UI_T_TITLE, UI_C_TEXT, h < 12 ? "AM" : "PM");
+		lv_obj_set_height(ap, LV_SIZE_CONTENT);
+		lv_obj_set_style_pad_bottom(
+		        ap, compact_clock ? 0 : (UI_TYPE_DISPLAY_LINE - UI_TYPE_TITLE_LINE) / 4, 0);
+	}
+	ui_date_short(buf, sizeof(buf), wd, md, mo);
+	ui_label(c, UI_T_TITLE, UI_C_TEXT, buf);
+}
+
+static void home_widget(lv_obj_t *c, enum fw89_idle_widget choice, bool compact_clock) {
+	if (choice == FW89_IDLE_NONE)
+		return;
+	if (choice == FW89_IDLE_CLOCK) {
+		home_clock(c, compact_clock);
+		return;
+	}
+
 	const struct fw89_now *now = ui_media_now();
 	const struct fw89_playback *pl = ui_play_now();
 	struct fw89_song *song = NULL;
 	char buf[16];
-	home_w.pos = home_w.fill = home_w.btn = NULL;
-	home_w.duration_ms = 0;
-	memset(&home_w.dsc, 0, sizeof(home_w.dsc));
+
 	lv_obj_t *wg = ui_col(c, UI_SQUARE ? UI_SPACE_XS : UI_SPACE_M);
 	lv_obj_set_width(wg, LV_PCT(100));
 	lv_obj_set_flex_align(wg, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START);
 	ui_set_bg(wg, UI_C_SURFACE, 224);
 	lv_obj_set_style_radius(wg, UI_RADIUS_L, 0);
 	lv_obj_set_style_pad_all(wg, UI_SQUARE ? UI_SPACE_XS : UI_SPACE_M, 0);
-	if (now->song != FW89_MEDIA_NONE && (song = lv_malloc(sizeof(*song))) != NULL &&
+	if (choice == FW89_IDLE_PLAYER && now->song != FW89_MEDIA_NONE &&
+	        (song = lv_malloc(sizeof(*song))) != NULL &&
 	        fw89_media_song(now->song, song) == 0) {
 		lv_obj_t *r = ui_row(wg, UI_SPACE_M);
 		lv_obj_set_width(r, LV_PCT(100));
@@ -1041,23 +1094,23 @@ static void home_widget(lv_obj_t *c) {
 		        (state == FW89_PLAY_PLAYING ? FW89_ICON_PAUSE : FW89_ICON_PLAY) | FW89_ICON_FILL,
 		        UI_IS_INLINE, UI_C_TEXT);
 		ui_icon(ctl, FW89_ICON_SKIP_FORWARD | FW89_ICON_FILL, UI_IS_INLINE, UI_C_TEXT);
-	} else if (!UI_SHELL_ONLY && widget_choice()) {
-		if (home_choice >= 3) {
+	} else if (choice != FW89_IDLE_PLAYER) {
+		lv_obj_t *title = ui_label(wg, UI_T_BODY_STRONG, UI_C_TEXT, fw89_idle_widget_name(choice));
+		lv_obj_set_width(title, LV_PCT(100));
+		if (choice == FW89_IDLE_PINNED || choice == FW89_IDLE_MISSED) {
 			char str[128];
-			ui_label(wg, UI_T_BODY_STRONG, UI_C_TEXT, ui_tr(widgets[home_choice]));
 			snprintf(str, sizeof(str), "%u", ui_missed_count());
-			const char *value = home_choice == 3 ? pinned_note(str, sizeof(str)) : str;
+			const char *value = choice == FW89_IDLE_PINNED ? pinned_note(str, sizeof(str)) : str;
 			lv_obj_t *label = ui_label(wg, UI_T_CAPTION, UI_C_TEXT2, value);
 			lv_obj_set_width(label, LV_PCT(100));
 			ui_label_data(label, false);
 		} else {
 			int64_t now = ui_alarm_now() / 60;
 			long alarm = fw89_alarm_next();
-			int64_t at = home_choice == 1 ? (alarm < 0 ? -1 : now + alarm) : ui_reminder_first(now);
+			int64_t at = choice == FW89_IDLE_ALARM ? (alarm < 0 ? -1 : now + alarm) : ui_reminder_first(now);
 			char when[80];
 			if (at >= 0)
 				fw89_format_when(when, sizeof(when), at * 60, true);
-			ui_label(wg, UI_T_BODY_STRONG, UI_C_TEXT, ui_tr(widgets[home_choice]));
 			ui_label(wg, UI_T_CAPTION, UI_C_TEXT2, at < 0 ? ui_tr("extras.empty") : when);
 		}
 	} else {
@@ -1088,9 +1141,7 @@ void ui_home_playback(void) {
 
 static void home_body(fw89_screen *s, lv_obj_t *body) {
 	(void)s;
-	int h, m, wd, md, mo, y;
 	char buf[48];
-	ui_now(&h, &m, &wd, &md, &mo, &y);
 	lv_obj_t *c = ui_col(body, 0);
 	lv_obj_set_size(c, UI_SCREEN_W, LV_PCT(100));
 	lv_obj_set_style_pad_top(c, UI_SQUARE ? 0 : UI_SPACE_S, 0);
@@ -1122,21 +1173,8 @@ static void home_body(fw89_screen *s, lv_obj_t *body) {
 		lv_obj_set_width(p, LV_PCT(100));
 		ui_label_data(p, false);
 	}
-	lv_obj_t *clk = ui_row(c, UI_SPACE_S);
-	lv_obj_set_style_flex_cross_place(clk, LV_FLEX_ALIGN_END, 0);
-	if (ui_status.h24)
-		snprintf(buf, sizeof(buf), "%02d:%02d", h, m);
-	else
-		snprintf(buf, sizeof(buf), "%d:%02d", h % 12 ? h % 12 : 12, m);
-	ui_label(clk, compact_clock ? UI_T_HEADLINE : UI_T_DISPLAY, UI_C_TEXT, buf);
-	if (!ui_status.h24) {
-		lv_obj_t *ap = ui_label(clk, UI_T_TITLE, UI_C_TEXT, h < 12 ? "AM" : "PM");
-		lv_obj_set_height(ap, LV_SIZE_CONTENT);
-		lv_obj_set_style_pad_bottom(
-		        ap, compact_clock ? 0 : (UI_TYPE_DISPLAY_LINE - UI_TYPE_TITLE_LINE) / 4, 0);
-	}
-	ui_date_short(buf, sizeof(buf), wd, md, mo);
-	ui_label(c, UI_T_TITLE, UI_C_TEXT, buf);
+	home_w.pos = home_w.fill = home_w.btn = NULL;
+	home_widget(c, fw89_idle_get(true), compact_clock);
 
 	if (fw89_has_card_slot()) {
 		lv_obj_t *card = ui_row(c, UI_SPACE_S);
@@ -1155,12 +1193,11 @@ static void home_body(fw89_screen *s, lv_obj_t *body) {
 	/* Its default width can be more than the column's, which moves the rows. */
 	lv_obj_set_width(gap, 0);
 	lv_obj_set_flex_grow(gap, 1);
-	home_widget(c);
+	home_widget(c, fw89_idle_get(false), compact_clock);
 }
 
 static void home_build(fw89_screen *s) {
 	s->wall = true;
-	s->noclock = true;
 	s->body = UI_BODY_CUSTOM;
 	if (UI_SHELL_ONLY) {
 		fw89_softkeys(s, NULL, FW89_ICON_SQUARES_FOUR, NULL);
@@ -1579,7 +1616,6 @@ enum {
 	GRID_RESET,
 	GRID_SEARCH,
 	GRID_FOLDER,
-	GRID_WIDGET,
 	GRID_OPTIONS
 };
 static uint8_t grid_options[GRID_OPTIONS];
@@ -1597,9 +1633,6 @@ static void grid_option(fw89_screen *s, int index) {
 			ui_app_launch("shortcuts", arg, true);
 			break;
 		}
-		case GRID_WIDGET:
-			widget_sheet(s);
-			break;
 		case GRID_CHANGE:
 			menu_change();
 			break;
@@ -1645,8 +1678,6 @@ static void grid_sheet(fw89_screen *s) {
 		items[n] = ui_tr("extras.folder");
 		grid_options[n++] = GRID_FOLDER;
 	}
-	items[n] = ui_tr("extras.widget");
-	grid_options[n++] = GRID_WIDGET;
 	fw89_sheet(s, ui_tr("ui.options"), items, n, 0, grid_option);
 }
 
@@ -1706,11 +1737,21 @@ static void refresh_other(fw89_screen *s) {
 			s->list.focus = i + (pin ? 1u : 0u);
 }
 
+static void menu_activate(fw89_screen *s, unsigned row);
+
 static bool menu_key(fw89_screen *s, const struct fw89_key *k) {
 	bool press = k->type == FW89_KEY_PRESS;
 	if (!press && k->type != FW89_KEY_REPEAT)
 		return false;
+	int index = fw89_menu_key_index(k);
 	if (other_open) {
+		if (index >= 0) {
+			if (press && (unsigned)index < nmenu + (pin_row() ? 1u : 0u)) {
+				fw89_list_set_focus(s, (unsigned)index);
+				menu_activate(s, (unsigned)index);
+			}
+			return true;
+		}
 		if (press && k->role == FW89_ROLE_SOFT_LEFT && can_change()) {
 			ui_app_launch("shortcuts", "search", true);
 			return true;
@@ -1731,14 +1772,9 @@ static bool menu_key(fw89_screen *s, const struct fw89_key *k) {
 		grid_sheet(s);
 		return true;
 	}
-	int d = fw89_key_digit(k);
 	unsigned i = selected;
-	if (d >= 0)
-		i = d ? (unsigned)d - 1 : 10;
-	else if (k->code == FW89_KC_STAR)
-		i = OTHER;
-	else if (k->code == FW89_KC_HASH)
-		i = 11;
+	if (index >= 0)
+		i = (unsigned)index;
 	else if (k->role != FW89_ROLE_CENTER) {
 		int step;
 		switch (k->role) {
@@ -1817,7 +1853,6 @@ static void menu_build(fw89_screen *s) {
 	}
 	fw89_list(s, nmenu + (pin_row() ? 1u : 0u), UI_SHELL_ONLY ? FW89_ROW_MENU : FW89_ROW_SINGLE,
 	        menu_row, 0);
-	fw89_list_digits(s, true);
 	fw89_softkeys(
 	        s, can_change() ? ui_tr("extras.search") : NULL, FW89_ICON_CHECK, ui_tr("ui.back"));
 }

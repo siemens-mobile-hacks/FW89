@@ -98,7 +98,7 @@ void ui_screen_build(fw89_screen *s) {
 	const lv_image_dsc_t *wallpaper = s->wall ? ui_wallpaper() : NULL;
 	if (wallpaper)
 		lv_image_set_src(lv_image_create(s->obj), wallpaper);
-	s->status = has_status(s) ? ui_statusbar_create(s->obj, !s->noclock) : NULL;
+	s->status = has_status(s) ? ui_statusbar_create(s) : NULL;
 	if (s->status && !ui_theme_plain()) {
 		/* The wallpaper shows through it. */
 		lv_opa_t opa = ui_color_opa(UI_C_STATUSBAR_BACKGROUND);
