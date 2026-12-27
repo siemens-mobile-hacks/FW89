@@ -15,6 +15,11 @@
 #include <fw89/fw89.h>
 
 #include <fw89/system/fop.h>
+#include <fw89/system/store.h>
+
+/* The Apps drive opens here: a package is one entry, under its friendly name. /app's other folders
+   (bin, lib, share) have its parts one by one and aren't in the way to it. */
+#define FILES_PACKAGES "/app/packages"
 
 enum files_drive {
 	DRIVE_NONE = -1,
@@ -34,6 +39,7 @@ struct files_entry {
 	uint64_t size;
 	int32_t items; /* folders: the entries in it, -1 until counted */
 	bool more;     /* and others, not counted */
+	const struct fw89_store_package *package; /* in FILES_PACKAGES: what is installed */
 };
 
 /* A folder screen's context. */
@@ -41,6 +47,7 @@ struct files_folder {
 	char path[FOP_PATH_MAX];
 	struct files_entry *e;
 	unsigned n;
+	struct fw89_store_package *packages; /* the entries' */
 	bool stale;           /* read the folder again at the next build */
 	int err;              /* of the last read */
 	char focus_name[256]; /* focus this entry at the next build (a renamed or new one) */

@@ -606,6 +606,7 @@ foreach(board el71 s75)
 	target_compile_options(${jname} PRIVATE -g -O1 ${UI_WARNINGS} ${UI_SANITIZE})
 	target_link_options(${jname} PRIVATE ${UI_SANITIZE}
 		"-Wl,--wrap=fw89_store_available,--wrap=fw89_store_item,--wrap=fw89_store_find,--wrap=fw89_store_run"
+		"-Wl,--wrap=fw89_store_count,--wrap=fw89_store_library"
 		"-Wl,--wrap=java_running,--wrap=java_data_path,--wrap=unlink,--wrap=fw89_folder_display")
 	target_link_libraries(${jname} PRIVATE ui_host_assets_${board} ui_host_lvgl ui_host_png
 		${ui_link})

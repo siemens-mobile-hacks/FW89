@@ -197,14 +197,15 @@ its details. The terminal has `install FILE`, `uninstall NAME` and `packages`. F
 `tools/fw89.py flash --package FILE` puts packages into the flash it makes, as the phone would
 install them.
 
-**Where it shows.** Installed modules are in Files under `/app` (programs in `bin`, libraries in
-`lib`, packages in `packages`), UI apps in Apps (key 7 in the main menu), and everything in Settings → Apps.
+**Where it shows.** A package is one entry, with all its modules and files, in Files' Apps drive and in
+Settings → Apps, whose information lists the parts; UI apps are in Apps (key 7 in the main menu). The parts
+are files under `/app`: programs in `bin`, libraries in `lib`, files in `share`.
 Every installed package, a lone `.elf` too, is also `/app/packages/<name>.pkg89`: copied to the
 phone, the card or over the cable (the OBEX folder Apps), it installs again on this phone or
 another.
 
-**Uninstalling.** Settings → Apps uninstalls anything. In Files, Uninstall is in the options: on a
-`.pkg89` for the whole package, on an `.elf` or `.so` for that module. `uninstall NAME` removes package
+**Uninstalling.** Settings → Apps and the options in Files' Apps drive uninstall a package whole. In the
+terminal, `uninstall NAME` removes package
 NAME if there is one, else module NAME (`NAME.pkg89`, `NAME.elf` and `NAME.so` say which). Uninstalling a
 package removes its modules and files, but keeps a library another package still uses.
 

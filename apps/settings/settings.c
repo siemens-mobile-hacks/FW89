@@ -1120,15 +1120,17 @@ static void list_row(fw89_screen *s, unsigned i, struct fw89_row *r) {
 		case R_RESET:
 			snprintf(b, n, "%s", fw89_tr("settings.reset_sub"));
 			break;
-		case R_APPS:
+		case R_APPS: {
+			int packages = fw89_store_packages(NULL);
 			if (fw89_store_available()) {
-				snprintf(b, n, "%d %s", fw89_store_count(), fw89_tr("settings.apps_installed"));
-			} else if (fw89_store_count() > 0) {
-				snprintf(b, n, "%d %s", fw89_store_count(), fw89_tr("apps.in_memory"));
+				snprintf(b, n, "%d %s", packages > 0 ? packages : 0, fw89_tr("settings.apps_installed"));
+			} else if (packages > 0) {
+				snprintf(b, n, "%d %s", packages, fw89_tr("apps.in_memory"));
 			} else {
 				snprintf(b, n, "%s", fw89_tr("settings.apps_none"));
 			}
 			break;
+		}
 		default: {
 			struct fw89_device dev;
 			fw89_device_info(&dev);

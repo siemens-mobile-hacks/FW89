@@ -201,3 +201,43 @@ key soft_right
 expect apps/apps
 key soft_right
 expect home
+# Settings → Apps: a package is one entry with all that is its own, then what others or the phone need.
+ui apps manage
+expect apps/packages
+ui model rows 7
+shot packages
+key up
+key up
+shot packages-end                                  # T9 for the phone, FFmpeg for Video, one that nothing uses
+key center
+expect apps/package
+shot info-shared
+key soft_right
+key down
+key down
+key down                                           # Java: the app, its virtual machine and its files
+key center
+expect apps/package
+shot info-parts
+key down
+key down
+key down
+key down
+shot info-parts-end
+key soft_left
+expect apps/package+dialog
+shot uninstall-parts                               # no question which part
+key soft_left
+expect apps/packages+toast
+ui model rows 6
+shot packages-gone
+key soft_right
+cfg lang=ru theme=dark
+ui apps manage
+key up
+shot packages-ru
+key center
+shot info-unused-ru
+key soft_right
+key soft_right
+cfg lang=en

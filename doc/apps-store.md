@@ -28,6 +28,7 @@ firmware into the app, which is all an FW89 app is.
 | The spans and pieces of the area, and its writes | `fw89_apps_area.c`, `fw89_apps_flash.c`; `platform/apps_area.h` |
 | Page mappings and code protection | `platform/memprot.h` |
 | The phone's store: jobs, closing apps, titles | `sdk/src/store.c` (the zip reader: `sdk/src/pkgzip.c`); API `fw89/system/store.h` |
+| The packages as a user sees them | `sdk/src/store_packages.c`, host test `test/host/sdk/test_store_packages.c` |
 | `/app` | `fw89_appfs.c`, NuttX patch `0012-fw89-appfs` |
 | Programs and apps from files | `sdk/src/program.c`, `platform/program.h` |
 | Host tools | `tools/sdk/fw89pkg.py`, `tools/appstore/`, `tools/apps_image.py` |
@@ -318,7 +319,7 @@ packs an installed one. For a single `.elf` the phone reads it from the section 
 (`fw89_store_needs()`). A package without the line shows the free space only.
 
 Files installs an `.elf`, `.so` or `.pkg89` on request, the terminal has `install`, `uninstall` and
-`packages`, and Settings → Apps lists everything with its sizes, state and dependencies. There is no
+`packages`, and Settings → Apps lists every package with its size, parts, state and dependencies. There is no
 signing and no permission question: install only packages you trust. Nothing installs from the card
 by itself. Every package can be uninstalled, FW89's own included.
 
@@ -379,6 +380,20 @@ message names it, and those before it stay installed. The file, at most 8 MiB, i
 whole: it is read once to check every package, then each package is read when its turn comes, so the
 largest one decides how much memory the job takes. Packages don't nest further.
 
+<a id="one-entry-a-package"></a>
+
+**One entry a package.** Settings → Apps and Files' Apps drive show a package as one thing
+(`fw89_store_packages()`, `sdk/src/store_packages.c`): the friendly name, icon and version of its app or
+program, and the size of all its modules and files. Its information lists the parts. Entries of their own are
+
+- a package of libraries only (codecs, FFmpeg, fonts, T9, icon packs), with the apps that use it, or the
+  phone itself for what the firmware opens (`fw89_store_item.system`), or *not used*;
+- a library that another package uses while its own package still has an app: it stays when that is
+  uninstalled.
+
+Uninstalling an entry removes all that is its own and nothing shared. The terminal's `packages` lists the
+modules.
+
 Uninstall rules:
 
 - `NAME.pkg89` is the whole package, `NAME.elf` or `NAME.so` that module, a bare `NAME` the package if there is
@@ -426,7 +441,7 @@ built in, until it closes. That app must be closed first.
 | `/app/packages/<package>.pkg89` | every installed package, a lone module too |
 | `/app/share/<package>/` | the packages' files |
 
-Files shows it as a drive, and it is the OBEX folder Apps over the cable ([obex.md](obex.md)).
+Files shows `/app/packages` as the drive Apps, a row for each package, and `/app` is the OBEX folder Apps over the cable ([obex.md](obex.md)).
 
 **Reading a file gives a package that installs again,** on this phone or another. It is made from
 the records as it is read (`lib/appstore/src/emit.c`): any range on its own, the store held for at

@@ -1054,11 +1054,16 @@ void files_ask_update(fw89_screen *s, const char *path) {
 	fw89_dialog_show(s, &d);
 }
 
+static char uninstalled_title[64]; /* asked for: its files can't tell it once it is gone */
+
 static void uninstalled(fw89_screen *s, int ret, const char *why) {
+	char line[200];
 	if (ret)
 		fw89_error(why);
 	else
-		fw89_toast(why, FW89_ICON_TRASH);
+		fw89_toast(fw89_store_titled(uninstalled_title, fw89_path_name(files_of(s)->dialog_path), why, line,
+		                   sizeof(line)),
+		        FW89_ICON_TRASH);
 	files_refresh(files_of(s));
 }
 
@@ -1083,6 +1088,7 @@ static void ask_uninstall(fw89_screen *s, struct files_entry *e, const char *pat
 	        .left = fw89_tr(users ? "store.uninstall_all" : "files.uninstall"),
 	        .right = fw89_tr("ui.cancel"),
 	        .done = uninstall_done};
+	snprintf(uninstalled_title, sizeof(uninstalled_title), "%s", dlg.name);
 	remember_target(s, path, e->dir);
 	fw89_dialog_show(s, &dlg);
 }
@@ -1377,7 +1383,7 @@ static unsigned option_list(
 		if (readonly && (i == OPT_MOVE || i == OPT_DELETE || i == OPT_RENAME ||
 		                        i == OPT_ZIP || i == OPT_NEW))
 			continue;
-		if (!e->dir || (i != OPT_TEXT && i != OPT_HEX))
+		if ((!e->dir && !e->package) || (i != OPT_TEXT && i != OPT_HEX))
 			ops[n++] = (uint8_t)i;
 	}
 	return n;

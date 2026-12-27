@@ -19,15 +19,29 @@ static void free_entries(struct files_folder *d) {
 	for (unsigned i = 0; i < d->n; i++)
 		free(d->e[i].name);
 	free(d->e);
+	free(d->packages);
+	d->packages = NULL;
 	d->e = NULL;
 	d->n = 0;
+}
+
+static const char *label(const struct files_entry *e) {
+	return e->package ? e->package->title : e->name;
 }
 
 static int by_name(const void *pa, const void *pb) {
 	const struct files_entry *a = pa, *b = pb;
 	if (a->dir != b->dir)
 		return a->dir ? -1 : 1;
-	return fw89_collate(a->name, b->name);
+	return fw89_collate(label(a), label(b));
+}
+
+static void find_packages(struct files_folder *d) {
+	const int n = fw89_store_packages(&d->packages);
+	for (unsigned i = 0; i < d->n; i++)
+		for (int k = 0; k < n; k++)
+			if (!strcmp(d->e[i].name, d->packages[k].target))
+				d->e[i].package = &d->packages[k];
 }
 
 /*
@@ -76,11 +90,14 @@ static int load(struct files_folder *d) {
 		e->size = e->dir ? 0 : (uint64_t)st.st_size;
 		e->items = -1;
 		e->more = false;
+		e->package = NULL;
 		d->n++;
 	}
 	if (errno)
 		printf("files: reading %s failed %d\n", d->path, -errno);
 	closedir(dir);
+	if (!strcmp(d->path, FILES_PACKAGES))
+		find_packages(d);
 	if (d->n > 1)
 		qsort(d->e, d->n, sizeof(d->e[0]), by_name);
 	return 0;
@@ -141,7 +158,21 @@ static void folder_row(fw89_screen *s, unsigned i, struct fw89_row *r) {
 	struct files_folder *d = folder_of(s);
 	struct files_entry *e = &d->e[i];
 	r->icon = files_icon(e->name, e->dir);
-	r->label = e->name;
+	r->label = label(e);
+	if (e->package) {
+		const struct fw89_store_package *p = e->package;
+		char size[24];
+		if (p->icon != FW89_ICON_NONE)
+			r->icon = p->icon;
+		else if (!p->app[0])
+			r->icon = FW89_ICON_CARDS;
+		r->app = p->app[0] ? p->app : NULL;
+		fw89_format_size(size, sizeof(size), p->size);
+		snprintf(sub, sizeof(sub), "%s%s%s", p->version, p->version[0] ? " · " : "", size);
+		r->sub = sub;
+		r->flags = FW89_ROW_DATA;
+		return;
+	}
 	r->flags = FW89_ROW_DATA | (e->dir ? FW89_ROW_ACCENT : 0);
 	if (e->dir) {
 		if (e->items < 0) {
@@ -180,7 +211,7 @@ const char *files_entry_size(
 
 static const char *folder_title(struct files_folder *d) {
 	int drive = files_drive_of(d->path);
-	if (!strcmp(d->path, files_drive_root(drive)))
+	if (!strcmp(d->path, files_drive_root(drive)) || !strcmp(d->path, FILES_PACKAGES))
 		return files_drive_name(drive);
 	return fw89_path_name(d->path);
 }
@@ -258,6 +289,19 @@ static bool own_app(const char *file) {
 	return false;
 }
 
+static void open_installed(fw89_screen *s, const char *path) {
+	struct fw89_store_package p;
+	char name[48];
+	snprintf(name, sizeof(name), "%.*s", (int)strcspn(fw89_path_name(path), "."), fw89_path_name(path));
+	if (!fw89_store_package(name, &p) && p.app[0]) {
+		char program[64];
+		snprintf(program, sizeof(program), "/app/bin/%s.elf", p.app);
+		files_open_file(s, program);
+	} else {
+		files_push_info(s, path);
+	}
+}
+
 void files_open_file(fw89_screen *s, const char *p) {
 	const char *name = fw89_path_name(p);
 	if ((files_is_program(name) || files_is_library(name) || !strncmp(p, "/app/bin/", 9)) && fw89_module_kind(p) > 0) {
@@ -277,9 +321,9 @@ void files_open_file(fw89_screen *s, const char *p) {
 			fw89_toast(fw89_tr("files.library"), FW89_ICON_INFO);
 		}
 	} else if (!strcasecmp(fw89_path_ext(name), "pkg89")) {
-		/* One in /app/packages is installed already: its details, to copy it from there. */
+		/* One in /app/packages is installed: its app or program, or the details of a library. */
 		if (fw89_path_within(p, "/app"))
-			files_push_info(s, p);
+			open_installed(s, p);
 		else
 			files_open_package(s, p);
 	} else if (!strcasecmp(fw89_path_ext(name), "upd89")) {
