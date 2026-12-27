@@ -2380,7 +2380,7 @@
 .sdram_text libfw89_audiod.a service.c.obj .text.now_ms 0x54cb8 76
 .sdram_text libfw89_audiod.a service.c.obj .text.on_event 0x54b18 44
 .sdram_text libfw89_audiod.a service.c.obj .text.owns_path 0x54978 88
-.sdram_text libfw89_audiod.a service.c.obj .text.poll_accessory 0x55034 364
+.sdram_text libfw89_audiod.a service.c.obj .text.poll_accessory 0x7bd40 412
 .sdram_text libfw89_audiod.a service.c.obj .text.read_accessory 0x54d04 136
 .sdram_text libfw89_audiod.a service.c.obj .text.ring_event 0x55224 84
 .sdram_text libfw89_audiod.a service.c.obj .text.ring_halt 0x6b2cc 164
@@ -2471,7 +2471,7 @@
 .sdram_text libfw89_audiod_dsp.a out_sgold.c.obj .text.voice 0x732b0 144
 .sdram_text libfw89_audiod_dsp.a out_sgold.c.obj .text.volume 0x7340c 48
 .sdram_text libfw89_audiod_dsp.a out_sgold.c.obj .text.write_block 0x51b08 444
-.sdram_text libfw89_audiod_dsp.a report.c.obj .text.report_local 0x6a5a8 108
+.sdram_text libfw89_audiod_dsp.a report.c.obj .text.report_local 0x7bedc 152
 .sdram_text libfw89_audiod_dsp.a report.c.obj .text.report_ms 0x6a584 36
 .sdram_text libfw89_audiod_dsp.a report.c.obj .text.report_threads 0x6a614 44
 .sdram_text libfw89_audiod_dsp.a tones.c.obj .text.now_ms 0x73a14 48
@@ -9482,7 +9482,7 @@
 .text libfw89_app_settings.a bluetooth.c.obj .text.mode_description 0x23e0c4 60
 .text libfw89_app_settings.a bluetooth.c.obj .text.mode_label 0x23e134 32
 .text libfw89_app_settings.a bluetooth.c.obj .text.nearby_changed 0x2406e0 208
-.text libfw89_app_settings.a bluetooth.c.obj .text.nearby_row 0x23ef88 256
+.text libfw89_app_settings.a bluetooth.c.obj .text.nearby_row 0x3dd700 276
 .text libfw89_app_settings.a bluetooth.c.obj .text.pad_build 0x23ecb4 96
 .text libfw89_app_settings.a bluetooth.c.obj .text.pad_destroy 0x23ebcc 36
 .text libfw89_app_settings.a bluetooth.c.obj .text.pad_key 0x23ebf0 196
@@ -9725,8 +9725,7 @@
 .text libfw89_app_settings.a settings.c.obj .rodata.list_activate.str1 0x3370dc 116
 .text libfw89_app_settings.a settings.c.obj .rodata.list_build.str1 0x277540 20
 .text libfw89_app_settings.a settings.c.obj .rodata.list_def 0x2792e0 28
-.text libfw89_app_settings.a settings.c.obj .rodata.list_row 0x38fc28 56
-.text libfw89_app_settings.a settings.c.obj .rodata.list_row.str1 0x337b10 204
+.text libfw89_app_settings.a settings.c.obj .rodata.list_sub.str1 0x3dd6b8 72
 .text libfw89_app_settings.a settings.c.obj .rodata.pages 0x3d7388 392
 .text libfw89_app_settings.a settings.c.obj .rodata.percent_build.str1 0x260c60 24
 .text libfw89_app_settings.a settings.c.obj .rodata.percent_def 0x2b27b8 28
@@ -9811,6 +9810,7 @@
 .text libfw89_app_settings.a settings.c.obj .text.list_activate 0x2615e8 212
 .text libfw89_app_settings.a settings.c.obj .text.list_build 0x2774f0 80
 .text libfw89_app_settings.a settings.c.obj .text.list_row 0x337900 528
+.text libfw89_app_settings.a settings.c.obj .text.list_sub 0x3dd5e4 212
 .text libfw89_app_settings.a settings.c.obj .text.load 0x2769e0 36
 .text libfw89_app_settings.a settings.c.obj .text.load_all 0x276a04 24
 .text libfw89_app_settings.a settings.c.obj .text.mhz_text 0x278098 48
@@ -10434,6 +10434,7 @@
 .text libfw89_audiod.a service.c.obj .rodata.eq_custom_default 0x26c750 12
 .text libfw89_audiod.a service.c.obj .rodata.handle 0x26c618 48
 .text libfw89_audiod.a service.c.obj .rodata.min_size 0x26c648 28
+.text libfw89_audiod.a service.c.obj .rodata.poll_accessory.str1 0x3dd814 64
 .text libfw89_audiod.a service.c.obj .rodata.ring_start.str1 0x26c5ac 28
 .text libfw89_audiod.a service.c.obj .rodata.service_main.str1 0x26c5c8 28
 .text libfw89_audiod.a service.c.obj .rodata.start_call_tone.str1 0x26c590 28
@@ -10673,9 +10674,11 @@
 .text libfw89_audiod_dsp.a out_sgold.c.obj .rodata.voice.str1 0x3885dc 112
 .text libfw89_audiod_dsp.a out_sgold.c.obj .rodata.volume.str1 0x204bf4 32
 .text libfw89_audiod_dsp.a out_sgold.c.obj .rodata.write_block.str1 0x204cc4 36
-.text libfw89_audiod_dsp.a report.c.obj .rodata.report_local.str1 0x2a9bc8 104
+.text libfw89_audiod_dsp.a report.c.obj .rodata.outputs 0x3dd8e8 12
+.text libfw89_audiod_dsp.a report.c.obj .rodata.report_local.str1 0x3dd854 128
 .text libfw89_audiod_dsp.a report.c.obj .rodata.report_ms.str1 0x2a9bbc 12
 .text libfw89_audiod_dsp.a report.c.obj .rodata.report_threads.str1 0x2a9c30 24
+.text libfw89_audiod_dsp.a report.c.obj .rodata.str1 0x3dd8d4 20
 .text libfw89_audiod_dsp.a tones.c.obj .rodata.outputs 0x392324 8
 .text libfw89_audiod_dsp.a tones.c.obj .rodata.srt_ended.str1 0x388678 56
 .text libfw89_audiod_dsp.a tones.c.obj .rodata.srt_out 0x39232c 36
@@ -14946,7 +14949,6 @@
 .text libfw89_mediad.a scan.c.obj .rodata.cover_names 0x25dd58 40
 .text libfw89_mediad.a scan.c.obj .rodata.folder_cover.str1 0x24f608 12
 .text libfw89_mediad.a scan.c.obj .rodata.md_scan_step.str1 0x24ff44 104
-.text libfw89_mediad.a scan.c.obj .rodata.srt_tone.str1 0x3b0c14 12
 .text libfw89_mediad.a scan.c.obj .rodata.str1 0x25dc70 232
 .text libfw89_mediad.a scan.c.obj .text.audio_file 0x24f854 520
 .text libfw89_mediad.a scan.c.obj .text.cover_from 0x24f170 464
@@ -14971,7 +14973,6 @@
 .text libfw89_mediad.a scan.c.obj .text.song_pread 0x24ec20 32
 .text libfw89_mediad.a scan.c.obj .text.src_read 0x24f0fc 60
 .text libfw89_mediad.a scan.c.obj .text.src_rewind 0x24f138 56
-.text libfw89_mediad.a scan.c.obj .text.srt_tone 0x24efec 76
 .text libfw89_mediad.a service.c.obj .rodata.mediad_create.str1 0x1fba84 84
 .text libfw89_mediad.a service.c.obj .rodata.mediad_handle 0x205810 68
 .text libfw89_mediad.a service.c.obj .text.copy_dir 0x1fb60c 56
@@ -18529,7 +18530,8 @@
 .text libfw89_ui.a row.c.obj .text.image_box 0x20b0f0 36
 .text libfw89_ui.a row.c.obj .text.image_side 0x20af28 20
 .text libfw89_ui.a row.c.obj .text.key_line 0x3357c4 136
-.text libfw89_ui.a row.c.obj .text.make_row 0x335914 1680
+.text libfw89_ui.a row.c.obj .text.make_row 0x3dceec 1784
+.text libfw89_ui.a row.c.obj .text.narrow_address 0x3dce98 84
 .text libfw89_ui.a row.c.obj .text.on_focus 0x20aef0 56
 .text libfw89_ui.a row.c.obj .text.paint_tint 0x20afe4 72
 .text libfw89_ui.a row.c.obj .text.record 0x20aeac 68
