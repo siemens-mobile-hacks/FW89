@@ -26,20 +26,20 @@ uint32_t hal_reset_status(void) {
 }
 
 int main(void) {
-	const char *const off = "flash serve unserved charge dark display alarm mark pmic ";
+	const char *const off = "flash drain serve unserved charge dark display alarm mark pmic ";
 	uint32_t status;
 
 	sim_result = 1;
-	CHECK_STR(run(power_restart), "flash sim serve unserved charge dark display drain mark reset ");
+	CHECK_STR(run(power_restart), "flash sim drain serve unserved charge dark display drain mark reset ");
 	sim_result = 0;
-	CHECK_STR(run(power_restart), "flash sim serve unserved charge dark display drain mark reset ");
+	CHECK_STR(run(power_restart), "flash sim drain serve unserved charge dark display drain mark reset ");
 
 	pmic_result = true;
 	CHECK_STR(run(power_off), off);
 	pmic_result = false;
 	CHECK_STR(run(power_off), off);
 	sim_result = -ETIMEDOUT;
-	CHECK_STR(run(power_restart), "flash sim flash serve unserved charge dark display alarm mark pmic ");
+	CHECK_STR(run(power_restart), "flash sim flash drain serve unserved charge dark display alarm mark pmic ");
 
 	sim_result = 0;
 	check_hangs(power_off);

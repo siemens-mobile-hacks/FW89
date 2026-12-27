@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: MIT */
 #include <hal/os.h>
 #include <hal/wdt.h>
+#include <platform/console.h>
 #include <platform/flashmap.h>
 #include <platform/watchdog.h>
 
@@ -8,6 +9,8 @@
 
 /* Longer than one block erase. */
 #define FREEZE_MS 5000u
+/* For an emulator on a loaded host, where the UART's interrupts come late. */
+#define LINES_MS 2000u
 
 void power_stop_flash_writes(void) {
 	int waited = flashmap_freeze(FREEZE_MS);
@@ -18,6 +21,7 @@ void power_stop_flash_writes(void) {
 }
 
 void power_last_steps(void) {
+	(void)platform_console_drain(LINES_MS);
 	hal_pmic_wdt_serve();
 	watchdog_shutdown();
 }

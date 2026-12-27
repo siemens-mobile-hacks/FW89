@@ -1561,10 +1561,6 @@ void powerd_shutdown(const char *reason) {
 		say("charge-only request failed %d", ret);
 	}
 	off_limit_last();
-#ifdef FW89_DEBUG
-	if (strcmp(reason, "request") == 0)
-		power_off_with_console_drain();
-#endif
 	power_off();
 }
 

@@ -382,7 +382,8 @@ The limit ends where `power_off()` or `power_restart()` begins. Their steps afte
 (charge gate, sound, light, panel, the PMIC's request) wait for locks without a limit, and a busy thread
 can keep the one that holds them from running (there is no priority inheritance). So the PMIC's watchdog
 is served once more before them and then no longer (`platform/power/going_off.c`, on every phone): if they
-hang, the PMIC switches the phone off about 3 s later.
+hang, the PMIC switches the phone off about 3 s later. Before that the console's queue is sent, at most
+178 ms of it ([hw/pmic.md](hw/pmic.md#switching-off), step 1), so a tester's log has the last lines.
 
 The UI saves the battery history on a thread of its own and waits 2 s at most for it before it asks
 powerd.

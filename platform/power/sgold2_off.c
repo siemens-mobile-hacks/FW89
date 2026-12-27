@@ -19,15 +19,10 @@
 #include "going_off.h"
 
 #define RESTART_DRAIN_MS 500u
-#define OFF_DRAIN_MS     30u
 
-static _Noreturn void switch_off(bool drain) {
+void power_off(void) {
 	power_stop_flash_writes();
 	hal_log(HAL_LOG_INFO, "power: off");
-	/* The final watchdog loop masks IRQs. A full 256-byte TX queue needs 23 ms at
-	   115200 baud. Never wait for the console on a low battery or a fault. */
-	if (drain)
-		platform_console_drain(OFF_DRAIN_MS);
 	power_last_steps();
 	power_charge_end();
 	dsp_pcm_shutdown();
@@ -49,14 +44,6 @@ static _Noreturn void switch_off(bool drain) {
 	if (ret < 0)
 		hal_log(HAL_LOG_ERR, "power: PMIC switch-off request failed (%d)", ret);
 	hal_pmic_wdt_force_off(ret == 0);
-}
-
-void power_off(void) {
-	switch_off(false);
-}
-
-void power_off_with_console_drain(void) {
-	switch_off(true);
 }
 
 int power_charge_only(void) {

@@ -157,7 +157,11 @@ alive. `power_off()` (`platform/power/sgold2_off.c`) does this on the SGOLD2 pho
 the end of its switch-off ([../powerd.md](../powerd.md)); the UI asks powerd and calls it itself
 only when powerd doesn't answer:
 
-1. Stop flash writes (at most 5 s for a running operation). Serve PM_WADOG once and then no more
+1. Stop flash writes (at most 5 s for a running operation). Wait for the lines the console's queue
+   holds at that moment: 2048 characters at most, 178 ms at 115200 baud, usually a few ms, on a low
+   battery and a fault too; PM_WADOG is still served meanwhile. `platform_console_drain()` gives up when
+   no character left for 200 ms, and after 2 s, which only an emulator on a loaded host comes near.
+   The error lines of the steps below leave during step 3's waits. Serve PM_WADOG once and then no more
    (`power_last_steps()`, `platform/power/going_off.c`, on every phone). The steps after it wait for
    locks without a limit, and a lock's holder may never run again; the PMIC then switches the phone
    off 3 s after that toggle. The steps together have to stay below 2.2 s, the stock's longest gap

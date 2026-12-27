@@ -55,7 +55,7 @@ void hal_pmic_wdt_force_off(bool guard) {
 	longjmp(ended, 1);
 }
 
-#define OFF "flash serve unserved charge pcm dsp supplies dark display gate alarm mark pmic force "
+#define OFF "flash drain serve unserved charge pcm dsp supplies dark display gate alarm mark pmic force "
 
 int main(void) {
 	CHECK_STR(run(power_off), OFF);
@@ -63,12 +63,10 @@ int main(void) {
 	pmic_result = -EIO;
 	CHECK_STR(run(power_off), OFF);
 	CHECK(!guarded);
-	CHECK_STR(run(power_off_with_console_drain),
-	        "flash drain serve unserved charge pcm dsp supplies dark display gate alarm mark pmic force ");
 	torch = true;
-	CHECK_STR(run(power_off), "flash serve unserved charge pcm dsp supplies boost display gate alarm mark pmic force ");
+	CHECK_STR(run(power_off), "flash drain serve unserved charge pcm dsp supplies boost display gate alarm mark pmic force ");
 
-	const char *const restart = "flash sim serve unserved charge pcm boost drain mark reset ";
+	const char *const restart = "flash sim drain serve unserved charge pcm boost drain mark reset ";
 	CHECK_STR(run(power_restart), restart);
 	check_hangs(power_restart);
 	check_hangs(power_off);
@@ -79,6 +77,6 @@ int main(void) {
 	CHECK_STR(run(power_restart), "flash sim " OFF);
 	sim_result = 0;
 	boost_result = -EIO;
-	CHECK_STR(run(power_restart), "flash sim serve unserved charge pcm boost " OFF);
+	CHECK_STR(run(power_restart), "flash sim drain serve unserved charge pcm boost " OFF);
 	return check_result("test_sgold2_off");
 }
