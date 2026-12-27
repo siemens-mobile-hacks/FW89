@@ -8,7 +8,8 @@
  * FW89_EV_MEDIA event with library set announces (fw89/bus.h); lists then read their views
  * again.
  *
- * The queue belongs to mediad: a view becomes the queue (fw89_media_play), mediad plays it
+ * The queue belongs to mediad: a view (fw89_media_play) or the folder of a file
+ * (fw89_media_play_file) becomes the queue, mediad plays it
  * through the audio service in order, shuffled or repeated, keeps playing when the app closes,
  * and restores it after a restart without playing. FW89_EV_MEDIA events with now set report the
  * current song, its place in the queue and the modes.
@@ -49,6 +50,7 @@ enum fw89_media_format {
 	FW89_FMT_AMR,
 	FW89_FMT_AMR_WB,
 	FW89_FMT_MIDI, /* the DSP synth plays it (doc/audiod.md "MIDI") */
+	FW89_FMT_SRT,  /* a Siemens phone's tone */
 };
 
 enum fw89_repeat {
@@ -70,7 +72,7 @@ enum fw89_cover_source {
 #define FW89_STRUCT_V_SONG 1
 struct fw89_song {
 	uint32_t id;
-	uint32_t artist_id, album_id, genre_id, folder_id;
+	uint32_t artist_id, album_id, genre_id, folder_id; /* FW89_MEDIA_NONE outside the library */
 	uint32_t cover; /* key for fw89_media_cover(), 0 for none */
 	uint32_t duration_ms;
 	uint32_t size; /* bytes */
@@ -154,7 +156,7 @@ int fw89_media_cover(uint32_t cover, int size, uint16_t *px, size_t cap_px);
 #define FW89_STRUCT_V_NOW 1
 struct fw89_now {
 	uint32_t song;        /* FW89_MEDIA_NONE: the queue is empty */
-	uint32_t pos;         /* the song's position in the queue (play order) */
+	uint32_t pos;         /* the song's position in the queue (play order), or FW89_MEDIA_NONE */
 	uint32_t len;         /* songs in the queue */
 	uint32_t position_ms; /* where mediad last heard the song was (fw89_audio_state is exact) */
 	uint32_t generation;  /* of the library the ids belong to */
@@ -170,8 +172,18 @@ int fw89_media_now_cached(struct fw89_now *out);
 
 /* The view becomes the queue, and its item index plays (the shuffle starts with it). */
 int fw89_media_play(int view, uint32_t parent, uint32_t index);
-/* Plays a file: its folder becomes the queue if the library knows it (0), else it plays alone
-   (1); or an error. */
+/*
+ * Plays a file at once. The audio files of its folder become the queue, in the order of Files: all
+ * that the phone can play, whether the library has them or not (MIDI and tones too), without those
+ * in folders inside it. mediad reads the folder afterwards: until then fw89_now.pos is
+ * FW89_MEDIA_NONE. Returns 0 or a negative errno: -EINVAL for a file without sound. A file that
+ * turns out damaged is passed over.
+ *
+ * Such a queue's ids name its files as long as it is the queue. fw89_media_song() has what the
+ * library or the file's tags tell; mediad reads the tags and the cover of the file that plays and
+ * then sends FW89_EV_MEDIA again. Of a file that isn't in the library and doesn't play, only the
+ * name is known.
+ */
 int fw89_media_play_file(const char *path);
 /* Pauses or plays: a paused song goes on, a stopped queue plays from where it stopped, and an
    empty one plays all songs. */

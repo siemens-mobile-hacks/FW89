@@ -958,7 +958,7 @@ static bool update_playing(void) {
 	return true;
 }
 
-static void now_from(const struct mediad_msg *mm) {
+void sdk_media_now_heard(const struct mediad_msg *mm) {
 	media_now.song = mm->u.now.track;
 	media_now.pos = mm->u.now.pos;
 	media_now.len = mm->u.now.len;
@@ -1048,7 +1048,7 @@ static bool media_in(const struct bus_msg *m) {
 		ev.u.media.library = true;
 	} else if (m->h.type == MEDIAD_EVT_NOW) {
 		LAG_MARK(LAG_NOW_IN);
-		now_from(&mm);
+		sdk_media_now_heard(&mm);
 	} else {
 		return true;
 	}

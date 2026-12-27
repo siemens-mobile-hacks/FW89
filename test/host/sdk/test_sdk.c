@@ -298,12 +298,17 @@ static void test_audio(void) {
 	CHECK_INT(pb.volume, 4);
 	CHECK_INT(fw89_audio_open("/card/a.mp3", 0, true), -ENOSYS);
 	CHECK_INT(fw89_audio_set_eq(FW89_EQ_COUNT), -ERANGE);
-	CHECK_INT(fw89_api_version(), 0x0063);
-	CHECK_INT(FW89_API_VERSION, (0 << 8) | 99);
+	CHECK_INT(fw89_api_version(), 0x0064);
+	CHECK_INT(FW89_API_VERSION, (0 << 8) | 100);
 	fw89_capture *cap = NULL;
 	CHECK_INT(fw89_audio_capture_start(FW89_CAPTURE_RATE, 1000, &cap), -ENOSYS);
 	CHECK_INT(fw89_audio_capture_start(FW89_CAPTURE_RATE_WIDE, 1000, &cap), -ENOSYS);
 	CHECK_INT(fw89_audio_capture_start(44100, 1000, &cap), -ENOTSUP);
+}
+
+static struct fw89_now heard;
+void sdk_media_now_heard(const struct mediad_msg *m) {
+	heard.song = m->u.now.track;
 }
 
 /* No mediad and no index: everything is empty or -ENOSYS, nothing crashes. */
@@ -322,6 +327,10 @@ static void test_media(const char *dir) {
 	CHECK_INT(fw89_media_cover(1, FW89_SIZE_COVER_THUMB, px, 4) < 0, 1);
 	CHECK_INT(fw89_media_play(FW89_MV_COUNT, 0, 0), -EINVAL);
 	CHECK_INT(fw89_media_next(), -ENOSYS);
+	CHECK_INT(fw89_media_play_file("/card/a.mp3"), -ENOSYS);
+	CHECK_INT(fw89_media_play_file(""), -ENAMETOOLONG);
+	CHECK_INT(heard.song, 0);
+	CHECK_INT(fw89_media_song(MEDIAD_FILE | 1, &song), -ENOENT);
 	CHECK_STR(fw89_media_format_name(FW89_FMT_MP3), "MP3");
 }
 
@@ -353,6 +362,54 @@ static void test_media_folders(const char *dir) {
 		CHECK_STR(g.name, names[i]);
 		CHECK(!strncmp(g.sub, folders[i], strlen(g.sub)));
 	}
+	sdk_media_close_index();
+}
+
+/* The ids of a folder's files: with the library's entry, and with only a name. */
+static void test_media_files(const char *dir) {
+	struct mediad_config cfg;
+	char music[500], path[600], got[600];
+	snprintf(music, sizeof(music), "%s/folder", dir);
+	mkdir(music, 0755);
+	static const char *const names[] = {"a.mp3", "b.mid"};
+	for (unsigned i = 0; i < 2; i++) {
+		snprintf(path, sizeof(path), "%s/%s", music, names[i]);
+		FILE *f = fopen(path, "w");
+		CHECK(f != NULL);
+		if (f)
+			fclose(f);
+	}
+	snprintf(path, sizeof(path), "%s/library.idx", dir);
+	struct mdxb *b = mdxb_new(1);
+	struct mdxb_entry e = {.folder = music, .name = "a.mp3", .title = "Title", .artist = "Artist",
+	        .album_artist = "", .album = "Album", .genre = ""};
+	CHECK_INT(mdxb_add(b, &e), 0);
+	CHECK_INT(mdxb_write(b, path, 1, NULL), 0);
+	mdxb_free(b);
+	sdk_media_set_dir(dir);
+	mediad_config_default(&cfg);
+	cfg.cache_dir = dir;
+	struct mediad *md = mediad_create(&cfg);
+	CHECK(md != NULL);
+	snprintf(path, sizeof(path), "%s/b.mid", music);
+	CHECK_INT(mediad_play_file(md, path), MEDIAD_EOK);
+	while (mediad_step_wait(md) == 0)
+		mediad_step(md);
+	uint32_t ids[3];
+	CHECK_INT(mediad_view_page(md, MEDIAD_V_QUEUE, MDX_NONE, 0, 3, ids), 2);
+	struct fw89_song song;
+	CHECK_INT(fw89_media_song(ids[0], &song), 0);
+	CHECK_STR(song.title, "Title");
+	CHECK_STR(song.album, "Album");
+	CHECK(song.id == ids[0] && song.album_id != FW89_MEDIA_NONE);
+	CHECK_INT(fw89_media_song(ids[1], &song), 0);
+	CHECK_STR(song.title, "b");
+	CHECK(song.id == ids[1] && song.album_id == FW89_MEDIA_NONE && song.title_from_name);
+	CHECK_INT(fw89_media_path(ids[1], got, sizeof(got)), strlen(path));
+	CHECK_STR(got, path);
+	mediad_destroy(md);
+	CHECK_INT(fw89_media_song(ids[0], &song), -ENOENT);
+	CHECK_INT(fw89_media_path(ids[0], got, sizeof(got)), -ENOENT);
 	sdk_media_close_index();
 }
 
@@ -527,6 +584,7 @@ int main(int argc, char *argv[]) {
 	test_sms_without_service();
 	test_media(argv[1]);
 	test_media_folders(argv[1]);
+	test_media_files(argv[1]);
 	test_names();
 	test_beep();
 	test_audio_error();

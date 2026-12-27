@@ -1,8 +1,8 @@
 /* SPDX-License-Identifier: MIT */
 /*
  * mediad's bus messages: struct mediad_msg is the payload of a lib/bus message, and its type is
- * the bus header's type. They carry ids only: names, paths and covers are read from the index
- * and the thumbnail pack (index.h, thumbs.h).
+ * the bus header's type. They carry ids: names, paths and covers are read from the index and the
+ * thumbnail pack (index.h, thumbs.h), those of a folder's files from memory (folder.h).
  */
 #ifndef FW89_MEDIAD_MSG_H
 #define FW89_MEDIAD_MSG_H
@@ -15,6 +15,7 @@
 #define MEDIAD_MSG_MAX  BUS_PAYLOAD_MAX
 #define MEDIAD_PAGE_MAX 9
 #define MEDIAD_NAME_MAX 48
+#define MEDIAD_PART_MAX 44
 
 /* MEDIAD_REQ_LEGACY's u.item.flag that only reads the setting (mediad/daemon.h). */
 #define MEDIAD_LEGACY_GET 0xFF
@@ -34,7 +35,10 @@ enum {
  * Message types are MEDIAD_REQ_* and MEDIAD_EVT_* in lib/bus's registry (bus/types.h). A
  * request's reply has the request's type. Events are published on BUS_TOPIC_MEDIA:
  * MEDIAD_EVT_LIBRARY (status: a new index generation) and MEDIAD_EVT_NOW (now: the current
- * track or the queue changed).
+ * track, what is known of it or the queue changed).
+ *
+ * MEDIAD_REQ_PLAY_FILE plays the file whose path MEDIAD_REQ_PATH sent before, in parts from
+ * offset 0 on; its u.item.id is mdx_path_hash() of the path, its reply is u.now.
  */
 
 struct mediad_msg {
@@ -63,6 +67,10 @@ struct mediad_msg {
 			uint8_t state, shuffle, repeat;
 		} now;
 		char name[MEDIAD_NAME_MAX];
+		struct {
+			uint32_t offset;
+			char text[MEDIAD_PART_MAX]; /* NUL-terminated if shorter */
+		} part;
 	} u;
 };
 

@@ -68,6 +68,29 @@ int md_thumb_decode(const struct md_thumb_cfg *cfg, int mime, size_t size, md_re
         void *ctx, uint16_t *out);
 size_t md_thumb_pixels(const struct md_thumb_cfg *cfg);
 
+/* A song's picture (pic: where tags_read() found it) or a picture's own file (pic NULL). */
+struct md_cover {
+	bool tagged;
+	struct tags_picture_stream ps;
+	struct tags_io io;
+	struct tags_picture pic;
+	int fd, mime;
+	uint32_t size, left;
+	bool io_error; /* the file couldn't be read, unlike a picture cut short */
+	bool retry;    /* no cover now, but the picture may be fine */
+};
+
+/* The struct stays where it is until md_cover_close(). */
+bool md_cover_open(struct md_cover *c, const char *path, const struct tags_picture *pic);
+/* A hash of the picture's bytes, 0 when it can't be read. */
+uint32_t md_cover_key(struct md_cover *c);
+/* As md_thumb_decode(). */
+int md_cover_decode(struct md_cover *c, const struct md_thumb_cfg *cfg, uint16_t *out);
+void md_cover_close(struct md_cover *c);
+/* Which of a folder's pictures is its cover: the lowest; MD_COVER_NAMES is none. */
+#define MD_COVER_NAMES 9
+int md_cover_rank(const char *name);
+
 bool mdt_prepare_append(struct mdt *t, const char *path);
 int mdt_append(const char *path, const uint16_t sizes[MDT_SIZES], uint32_t key,
         const uint16_t *pixels, size_t n_pixels);

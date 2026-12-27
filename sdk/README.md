@@ -1,5 +1,5 @@
 <!-- SPDX-License-Identifier: MIT -->
-# FW89 SDK v0.99
+# FW89 SDK v0.100
 
 The SDK is everything an app in `apps/` may use: the headers in `sdk/include/fw89` and POSIX.
 The build rejects any other include from an app (`tools/check_includes.py`, layer `apps`), so an
@@ -185,7 +185,7 @@ version added, for choosing that oldest version.
 | 0.23 | `fw89_picture_open_mem`; pictures in list rows (`image` in `struct fw89_row`, `FW89_ROW_IMAGE`); `fw89_list_refresh` |
 | 0.24 | A short END goes to the idle screen and no longer reaches the app. A held END is "back" and arrives as an END press |
 | 0.25 | `FW89_PICTURE_PREVIEW` (a JPEG's Exif thumbnail), `mem_peak` in `struct fw89_picture` |
-| 0.26 | `fw89_media_now_cached`, `fw89_audio_state_cached`. **Behaviour change:** `fw89_media_play_file` returns 1 when the file plays alone, 0 when the queue plays it: test `>= 0` for success |
+| 0.26 | `fw89_media_now_cached`, `fw89_audio_state_cached`. `fw89_media_play_file` returns 1 when the file plays alone, 0 when the queue plays it (until 0.100): test `>= 0` for success |
 | 0.27 | `decoded` in `struct fw89_video_stats`; more video and sound formats; a sound it can't decode plays silent (`info.sound` false) |
 | 0.28 | `imei` in `struct fw89_device`, "" when unknown |
 | 0.29 | `FW89_TEXT_MONO`, `fw89_text_width`, `fw89_text_line`, `fw89_panel_area`; `fw89_title_pill` works outside build |
@@ -259,6 +259,7 @@ version added, for choosing that oldest version.
 | 0.97 | `fw89_vibration_name`, `fw89_vibration_pick`: the vibration pattern of calls, messages and alarms; `enum fw89_slider_lock`: `FW89_SYS_SLIDER_LOCK` has three values; `fw89_device.slider` is false on the SK65, whose keyboard turns |
 | 0.98 | `fw89_countdown` in `alarm.h` controls a shared countdown that survives closing its app. A phone restart clears it. |
 | 0.99 | `FW89_ROW_KEY`, `FW89_ROW_NOTE`, `FW89_ROW_DIM2`, `FW89_ROW_DIM3`; `FW89_ICON_KEY_PRESS`, `FW89_ICON_KEY_HOLD`; `FW89_SYS_SWITCHER_LIST`; `<fw89/system/keys.h>`: what the phone's keys do |
+| 0.100 | **Behaviour change:** `fw89_media_play_file` returns 0 or an error; the file's folder is always the queue, whether the library has its files or not, and `fw89_now.pos` is `FW89_MEDIA_NONE` until it is read. `fw89_media_song`, `fw89_media_path` and `fw89_media_cover` take such a queue's ids. `FW89_FMT_SRT` |
 
 ## The function table and the exports
 

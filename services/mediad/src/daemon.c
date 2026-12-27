@@ -14,7 +14,7 @@
  * At the end of a track audiod either goes on into the preloaded next one (END with
  * next_started: mediad moves on) or stops (no next, or the next couldn't be opened): mediad then
  * opens the next track itself. A track that can't be opened is reported to mediad as failed,
- * after the call that tried it returned (mediad's calls into the player must not nest).
+ * between two messages (mediad's calls into the player must not nest).
  *
  * Player calls made while a request is handled are queued and run after the reply: opening a
  * track can take longer than a client waits (on hardware, seconds), and the client only needs to
@@ -171,7 +171,7 @@ static void op_play(void *ctx, uint32_t track, const char *path, uint32_t start_
 	struct daemon *d = ctx;
 	if (deferred(d, OP_PLAY, track, path, start_ms))
 		return;
-	d->preload_set = false;
+	d->preload_set = d->fail_pending = false;
 	struct audiod_status st = {0};
 	const struct audiod_open open = {.play = 1, .start_ms = start_ms};
 	int err = audiod_client_open_slot(d->bus, path, &open, &st, CALL_MS);
@@ -236,7 +236,7 @@ static void op_stop(void *ctx) {
 	struct daemon *d = ctx;
 	if (deferred(d, OP_STOP, 0, NULL, 0))
 		return;
-	d->preload_set = false;
+	d->preload_set = d->fail_pending = false;
 	/* Without a track of mediad's, what plays is another client's. */
 	if (d->atrack)
 		audiod_client_call(d->bus, AUDIOD_REQ_STOP, NULL, 0, NULL, CALL_MS);
@@ -522,11 +522,16 @@ static int16_t set_legacy(struct daemon *d, uint8_t legacy) {
  * (MEDIAD_REQ_PLAY resumes there; a store write, D111). audiod's stop forgets the position, so it
  * is read first, and the stop's own state event is not taken for one. */
 static int16_t stop_here(struct daemon *d) {
-	if (!d->atrack)
-		return MEDIAD_EOK;
 	struct audiod_status st;
 	struct mediad_now now;
 	mediad_now(d->md, &now);
+	d->fail_pending = false;
+	if (!d->atrack) {
+		/* Between two songs: the next one doesn't start. */
+		if (now.state == MEDIAD_PLAYING)
+			mediad_player_event(d->md, MEDIAD_PE_STOPPED, now.position_ms);
+		return MEDIAD_EOK;
+	}
 	uint32_t pos = now.position_ms; /* the last one told, when audiod was stopped already */
 	if (audiod_client_call(d->bus, AUDIOD_REQ_STATUS, NULL, 0, &st, CALL_MS) == 0 &&
 	        st.track == d->atrack)
@@ -552,6 +557,7 @@ static bool mutates(uint16_t type) {
 		case MEDIAD_REQ_SHUFFLE:
 		case MEDIAD_REQ_REPEAT:
 		case MEDIAD_REQ_PLAY:
+		case MEDIAD_REQ_PLAY_FILE:
 			return true;
 		default:
 			return false;
@@ -564,7 +570,8 @@ static void request_in(struct daemon *d, const struct bus_msg *m) {
 	memcpy(&req, m->data, sizeof(req));
 	req.type = m->h.type;
 	if (req.type == MEDIAD_REQ_NEXT || req.type == MEDIAD_REQ_PREV ||
-	        (req.type == MEDIAD_REQ_QUEUE_SET && LAG_MARKED(LAG_CALL)))
+	        ((req.type == MEDIAD_REQ_QUEUE_SET || req.type == MEDIAD_REQ_PLAY_FILE) &&
+	                LAG_MARKED(LAG_CALL)))
 		LAG_MARK(LAG_MEDIAD);
 	if (req.type == MEDIAD_REQ_RESCAN) {
 		scan_start(d);
@@ -609,7 +616,7 @@ static void request_in(struct daemon *d, const struct bus_msg *m) {
 	d->n_ops = 0;
 }
 
-/* A song another client opened (Files, a folder in Music): mediad doesn't know its path. */
+/* A file another client opened: mediad doesn't know its path. */
 static void stop_other_on_card(struct daemon *d) {
 	struct audiod_status st;
 
@@ -635,6 +642,7 @@ static void card_pulled(struct daemon *d) {
  * until it is back: one without its songs would take them out of the queue. */
 static void leave_card(struct daemon *d) {
 	scan_end(d);
+	mediad_drive_out(d->md, MEDIAD_ROOT_CARD);
 	d->card_away = true;
 	d->card_gone = false;
 	if (card_path(d->preload.path))
@@ -669,6 +677,7 @@ static void storage_in(struct daemon *d, const struct bus_msg *m) {
 			if (d->card_gone && m->h.type != STORAGED_EVT_REMOVED)
 				mediad_queue_hold(d->md, MEDIAD_ROOT_CARD);
 			d->card_gone = m->h.type == STORAGED_EVT_REMOVED;
+			mediad_drive_out(d->md, d->card_gone ? MEDIAD_ROOT_CARD : NULL);
 			if (d->card_gone)
 				card_pulled(d);
 			d->gone_ms = now_ms() + CARD_BACK_MS;
@@ -692,15 +701,17 @@ static void handle(struct daemon *d, const struct bus_msg *m) {
 		else if ((m->h.type & 0xFF00) == 0x0600)
 			storage_in(d, m);
 	}
-	while (d->fail_pending) {
-		d->fail_pending = false;
-		if (d->on_card)
-			lose_place(d);
-		if (d->on_card && card_out(d))
-			find_place(d);
-		else
-			mediad_player_event(d->md, MEDIAD_PE_FAILED, 0);
-	}
+}
+
+/* One song at a time: requests get their answers during a run of damaged ones. */
+static void song_failed(struct daemon *d) {
+	d->fail_pending = false;
+	if (d->on_card)
+		lose_place(d);
+	if (d->on_card && card_out(d))
+		find_place(d);
+	else
+		mediad_player_event(d->md, MEDIAD_PE_FAILED, 0);
 }
 
 /* --- Thread -------------------------------------------------------------------------------- */
@@ -740,6 +751,8 @@ static int setup(struct daemon *d) {
 		mediad_set_legacy(d->md, d->legacy, true);
 	/* Asked after subscribing: a PC may have taken the card while the phone only charged. */
 	d->card_away = d->cfg.card_away && d->cfg.card_away();
+	if (d->card_away)
+		mediad_drive_out(d->md, MEDIAD_ROOT_CARD);
 	scan_start(d);
 	return 0;
 }
@@ -762,8 +775,11 @@ static void *daemon_main(void *arg) {
 		struct bus_msg m;
 		/* Messages wake it (mediad_stop() too); the timeouts are its own: a scan's next step,
 		   the preload, and the position's save, every SAVE_EVERY_MS while playing. */
-		bool held = d->scanning && d->cfg.ui_busy && d->cfg.ui_busy();
-		int wait = held ? HELD_MS : d->scanning ? 0 : BUS_FOREVER;
+		int step = mediad_step_wait(d->md);
+		bool held = (d->scanning || step == 0) && d->cfg.ui_busy && d->cfg.ui_busy();
+		int wait = held ? HELD_MS : d->scanning ? 0 : step >= 0 ? step : BUS_FOREVER;
+		if (d->fail_pending)
+			wait = 0;
 		if (d->preload_set) {
 			int32_t left = (int32_t)(d->preload_ms - now_ms());
 			wait = left <= 0 ? 0 : wait == BUS_FOREVER || left < wait ? left : wait;
@@ -780,6 +796,10 @@ static void *daemon_main(void *arg) {
 		int n = bus_recv(d->bus, &m, wait);
 		if (n >= 0)
 			handle(d, &m);
+		else if (d->fail_pending)
+			song_failed(d);
+		else if (!held && mediad_step_wait(d->md) == 0)
+			mediad_step(d->md);
 		else if (d->scanning && !held)
 			scan_step(d);
 		preload_due(d);
