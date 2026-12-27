@@ -12,8 +12,6 @@
 #define VIEW_TIMEOUT_US  1200000u
 #define STILL_TIMEOUT_US 1500000u
 #define JPEG_TIMEOUT_US  1000000u
-/* Of a status register: a bank, each of the four, any. */
-#define DONE_BITS 0x21fu
 /* The stock's waits around the reset, in GSM frames. */
 #define RESET_MS  W2182_FRAMES_MS(1)
 #define SETTLE_MS W2182_FRAMES_MS(2)
@@ -189,6 +187,16 @@ void w2182_memory_check(
 	out->ready = !never_ready;
 }
 
+unsigned int w2182_memory_differs(const struct w2182_io *io, uint32_t address, uint32_t *work) {
+	unsigned int differs = 0;
+	w2182_burst(io, true);
+	w2182_memory_read(io, address, work, W2182_CHECK_WORDS);
+	w2182_burst(io, false);
+	for (unsigned int i = 0; i < W2182_CHECK_WORDS; i++)
+		differs += memory_word(io, address + i * 4) != work[i];
+	return differs;
+}
+
 /* --- Capture -------------------------------------------------------------------------------- */
 
 static void acknowledge(const struct w2182_io *io) {
@@ -197,7 +205,7 @@ static void acknowledge(const struct w2182_io *io) {
 	wr(io, 0x139c, 0x71f);
 }
 
-static int stop(const struct w2182_io *io, uint32_t *status) {
+int w2182_capture_stop(const struct w2182_io *io) {
 	int ret = -ETIMEDOUT;
 	wr(io, 0x820, 0);
 	for (unsigned int i = 0; i < STOP_POLLS; i++) {
@@ -207,22 +215,9 @@ static int stop(const struct w2182_io *io, uint32_t *status) {
 		}
 		io->sleep_ms(STOP_POLL_MS);
 	}
-	*status = w2182_read(io, 0x139c);
 	acknowledge(io);
 	wr(io, 0xc28, 0);
 	wr(io, 0xc10, w2182_read(io, 0xc10) & ~6u);
-	return ret;
-}
-
-int w2182_capture_stop(const struct w2182_io *io) {
-	uint32_t status;
-	return stop(io, &status);
-}
-
-int w2182_view_hold(const struct w2182_io *io, unsigned int *bank) {
-	uint32_t status;
-	int ret = stop(io, &status);
-	*bank = W2182_LAST_BANK(status) & 1;
 	return ret;
 }
 
@@ -278,7 +273,7 @@ static void configure(const struct w2182_io *io, unsigned int width, unsigned in
 	wr(io, 0x1398, 0);
 	wr(io, 0x810, 0x4080);
 	/* Bit 0: stop after one frame. */
-	wr(io, 0x814, view ? 0x810 : 0x811);
+	wr(io, 0x814, 0x811);
 	wr(io, 0x81c, 5);
 	wr(io, 0x808, ((top + height - 1) << 16) | top);
 	wr(io, 0x1308, 0x20 | (banks - 1));
@@ -304,9 +299,9 @@ static void configure(const struct w2182_io *io, unsigned int width, unsigned in
 	 */
 	wr(io, 0xc28, view ? 0x110 : 0);
 	wr(io, 0x13ec, view ? 0x56 : 0);
-	wr(io, 0x1354, view ? 0x60061 : 0x60060);
-	output_bank(io, 0, view ? W2182_VIEW_BANK(0) : W2182_STILL_BASE, w, h);
-	output_bank(io, 1, view ? W2182_VIEW_BANK(1) : 0, w, h);
+	wr(io, 0x1354, 0x60060);
+	output_bank(io, 0, view ? W2182_VIEW_BASE : W2182_STILL_BASE, w, h);
+	output_bank(io, 1, 0, w, h);
 	output_bank(io, 2, 0, w, h);
 	output_bank(io, 3, 0, w, h);
 	wr(io, 0x1388, w);
@@ -326,31 +321,41 @@ void w2182_view_start(const struct w2182_io *io) {
 	configure(io, 640, 480, 320, 240, true);
 }
 
-int w2182_view_wait(const struct w2182_io *io, const volatile bool *abort, unsigned int *bank) {
+/* Until the one frame is in memory and the capture has stopped. */
+static int frame_wait(const struct w2182_io *io, uint32_t timeout_us, const volatile bool *abort,
+        struct w2182_still *out) {
+	const uint32_t done = W2182_BANK_DONE(0) | W2182_BANK_ANY;
 	uint64_t start = io->time_us();
-	wr(io, 0x139c, DONE_BITS);
+	bool running = true;
+	int ret = 0;
+	*out = (struct w2182_still){0};
 	for (;;) {
-		bool late = io->time_us() - start > VIEW_TIMEOUT_US;
-		uint32_t status = w2182_read(io, 0x139c);
-		if (status & W2182_BANK_ANY) {
-			*bank = W2182_LAST_BANK(status) & 1;
-			/* The bits stay for w2182_view_overwritten: clearing them here could lose a frame's
-			 * end. With both banks finished the older one is being written, but the newer one's
-			 * time is unknown. */
-			if (!w2182_view_overwritten(io, *bank))
-				return 0;
-			wr(io, 0x139c, DONE_BITS);
+		out->us = (uint32_t)(io->time_us() - start);
+		out->vip = w2182_read(io, 0x1350);
+		out->out = w2182_read(io, 0x139c);
+		if ((out->out & done) == done)
+			break;
+		if (running && (out->vip & 1)) {
+			wr(io, 0x820, 0);
+			running = false;
 		}
 		if (*abort)
-			return -ECANCELED;
-		if (late)
-			return -ETIMEDOUT;
+			ret = -ECANCELED;
+		else if (out->us > timeout_us)
+			ret = -ETIMEDOUT;
+		if (ret)
+			break;
 		io->sleep_ms(1);
 	}
+	out->vip_errors = w2182_read(io, 0x828) & 3;
+	out->memory = w2182_read(io, 0x1b8);
+	int stopped = w2182_capture_stop(io);
+	return ret ? ret : stopped;
 }
 
-bool w2182_view_overwritten(const struct w2182_io *io, unsigned int bank) {
-	return w2182_read(io, 0x139c) & W2182_BANK_DONE(bank ^ 1);
+int w2182_view_wait(
+        const struct w2182_io *io, const volatile bool *abort, struct w2182_still *out) {
+	return frame_wait(io, VIEW_TIMEOUT_US, abort, out);
 }
 
 /*
@@ -398,34 +403,7 @@ void w2182_still_start(const struct w2182_io *io, unsigned int w, unsigned int h
 
 int w2182_still_wait(const struct w2182_io *io, unsigned int w, unsigned int h,
         const volatile bool *abort, struct w2182_still *out) {
-	const uint32_t done = W2182_BANK_DONE(0) | W2182_BANK_ANY;
-	uint64_t start = io->time_us();
-	bool running = true;
-	int ret = 0;
-	*out = (struct w2182_still){0};
-	for (;;) {
-		out->us = (uint32_t)(io->time_us() - start);
-		out->vip = w2182_read(io, 0x1350);
-		out->out = w2182_read(io, 0x139c);
-		if ((out->out & done) == done)
-			break;
-		if (running && (out->vip & 1)) {
-			wr(io, 0x820, 0);
-			running = false;
-		}
-		if (*abort)
-			ret = -ECANCELED;
-		else if (out->us > STILL_TIMEOUT_US)
-			ret = -ETIMEDOUT;
-		if (ret)
-			break;
-		io->sleep_ms(1);
-	}
-	out->vip_errors = w2182_read(io, 0x828) & 3;
-	out->memory = w2182_read(io, 0x1b8);
-	int stopped = w2182_capture_stop(io);
-	if (!ret)
-		ret = stopped;
+	int ret = frame_wait(io, STILL_TIMEOUT_US, abort, out);
 	out->marks = marks_left(io, w, h);
 	if (!ret && out->marks)
 		ret = -EIO;

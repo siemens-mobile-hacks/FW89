@@ -217,7 +217,9 @@ static void power(bool on, bool micron) {
 	}
 }
 
-static bool viewing;
+static bool viewing;       /* a viewfinder picture is under way or waits in memory */
+static uint64_t viewed_at; /* its start */
+static bool first_view;
 static enum {
 	SENSOR_VIEW,
 	SENSOR_CHANGING,
@@ -271,6 +273,7 @@ int hal_camera_bridge_open(struct siecamera *c) {
 		ret = program(c, 0, c->script->table_count - 1);
 		c->exposure = 0;
 		sensor = SENSOR_VIEW;
+		first_view = true;
 		wr(0x83c, 0xa310);
 	}
 	if (ret)
@@ -364,40 +367,57 @@ static int copy_frame(uint32_t base, unsigned w, unsigned h, uint8_t *frame, vol
 	return *abort ? -ECANCELED : 0;
 }
 
-static int next_view(const volatile bool *abort, unsigned *bank) {
-	int ret = -ETIMEDOUT;
-	for (unsigned i = 0; i < 2 && ret == -ETIMEDOUT; i++) {
-		if (!viewing)
-			w2182_view_start(bus);
-		viewing = true;
-		ret = w2182_view_wait(bus, abort, bank);
-		if (ret == -ETIMEDOUT) {
-			hal_log(HAL_LOG_ERR, "camera: W2182 no viewfinder frame, %lx %lx",
-			        (unsigned long)rd(0x1350), (unsigned long)rd(0x139c));
-			view_stop();
-		}
-	}
-	return ret;
+/* A picture left from before a pause would show the past. */
+#define VIEW_OLD_US 500000u
+
+static void view_next(void) {
+	w2182_view_start(bus);
+	viewed_at = hal_time_us();
+	viewing = true;
 }
 
-/* Never a mix of two frames: when the chip has caught up with the copy the next frame is taken, and
- * after a second time one that it can't write over, for which the viewfinder starts again. */
+/* For the log, once each time the camera opens. */
+static void check_view(const struct w2182_still *r, uint64_t copied, uint64_t start) {
+	uint32_t *work = malloc(W2182_CHECK_WORDS * 4);
+	if (!work)
+		return;
+	unsigned differs = w2182_memory_differs(bus, W2182_VIEW_BASE + 320 * 100, work);
+	free(work);
+	hal_log(differs ? HAL_LOG_ERR : HAL_LOG_INFO,
+	        "camera: W2182 viewfinder: frame %lu ms, lines %lx output %lx errors %lx, read-out %lu ms, "
+	        "%u of %u words differ",
+	        (unsigned long)(r->us / 1000), (unsigned long)r->vip, (unsigned long)r->out,
+	        (unsigned long)r->vip_errors, (unsigned long)((copied - start) / 1000), differs,
+	        W2182_CHECK_WORDS);
+}
+
+/* The memory is read only while the capture stands still, as for a photo; the next picture is
+ * taken while this one is drawn. The stock never reads one during a capture. */
 static int view_frame(uint8_t *frame, volatile bool *abort) {
-	static unsigned caught_up;
-	unsigned bank;
-	for (unsigned i = 0; i < 2; i++) {
-		int ret = next_view(abort, &bank);
-		if (!ret)
-			ret = copy_frame(W2182_VIEW_BANK(bank), 320, 240, frame, abort);
-		if (ret || !w2182_view_overwritten(bus, bank))
-			return ret;
-		if (!(caught_up++ % 64))
-			hal_log(HAL_LOG_WARN, "camera: W2182 viewfinder faster than the read-out, %u",
-			        caught_up);
+	struct w2182_still r;
+	int ret = -ETIMEDOUT;
+	if (viewing && hal_time_us() - viewed_at > VIEW_OLD_US)
+		view_stop();
+	for (unsigned i = 0; i < 2 && ret == -ETIMEDOUT; i++) {
+		if (!viewing)
+			view_next();
+		ret = w2182_view_wait(bus, abort, &r);
+		viewing = false;
+		if (ret == -ETIMEDOUT)
+			hal_log(HAL_LOG_ERR, "camera: W2182 no viewfinder frame, lines %lx output %lx errors %lx",
+			        (unsigned long)r.vip, (unsigned long)r.out, (unsigned long)r.vip_errors);
 	}
-	int ret = w2182_view_hold(bus, &bank);
-	viewing = false;
-	return ret ? ret : copy_frame(W2182_VIEW_BANK(bank), 320, 240, frame, abort);
+	if (ret)
+		return ret;
+	uint64_t start = hal_time_us();
+	ret = copy_frame(W2182_VIEW_BASE, 320, 240, frame, abort);
+	if (!ret && first_view) {
+		first_view = false;
+		check_view(&r, hal_time_us(), start);
+	}
+	if (!ret)
+		view_next();
+	return ret;
 }
 
 /* The OV9650's frames, in rows: 640x480 and full size. */
