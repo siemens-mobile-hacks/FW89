@@ -155,8 +155,7 @@ is set).
 
 | Phones | Place |
 |---|---|
-| EL71, E71, S68, S75 | the stock's own EXIT region, in the stock's format ([hw/exit-crashlog.md](hw/exit-crashlog.md)) |
-| SGOLD phones | a crash log sector of FW89's, not the stock's EXIT ([hw/sgold-flash.md](hw/sgold-flash.md#crash-log)) |
+| all | the stock's own EXIT region, in that stock's format ([hw/exit-crashlog.md](hw/exit-crashlog.md)) |
 
 The format is read and written by **siesexit** (`third_party/siesexit`), the policy is in
 `platform/logs/exitlog.c`, the flash side in `exitflash.c` and `hal/src/cfi/cfi_crash.c`. Rules:
@@ -168,11 +167,11 @@ The format is read and written by **siesexit** (`third_party/siesexit`), the pol
   there and its last line says how many bytes were cut. A part that was damaged is named, the others
   are read.
 - **The panic-time writer never erases.** It uses no malloc and no lock, runs its program steps from
-  SRAM with interrupts masked, and refuses any address outside the region. EEFULL, which shares the
-  S75's last bank, is never touched. If the panic interrupted a flash operation, it waits up to 1 s
+  SRAM with interrupts masked, and refuses any address outside the region. EEFULL, which shares
+  EXIT's bank, is never touched. If the panic interrupted a flash operation, it waits up to 1 s
   (2 s on a Spansion flash, whose erase takes one). A crash inside one of the flash driver's command
   sequences is no obstacle: the writer first ends the sequence without changing a cell.
-- **A Spansion S75:** the writer clears the volatile protection bit of the 32 KiB sector around each
+- **A Spansion S75 or CF75:** the writer clears the volatile protection bit of the sector around each
   write and sets it again ([D38](decisions.md)). A flash it doesn't know gets no crash log, and each
   start says `logs: EXIT: no crash log on this flash`.
 - **At the next start** the `logs` thread copies each unread crash to `crash-<n>.log` and marks it

@@ -173,26 +173,29 @@ SGOLD_MAPS = {
     'sk65': {'FFS': [(0x1600000, 0x1D00000), (0x2020000, 0x4000000)], **_B_SMALL, **_KEPT_B},
 }
 # The apps area (D111, D114) of each map: flash offsets, end excluded, from
-# tools/re/stock_volumes.py's apps_spans() over every dump (its --check compares). The SGOLD crash
-# log (D117) is outside: A 17E0000-1800000, B 7E0000-800000 (with 800000-840000, which shares FW89's
-# body's partition). The S66's audio sectors 1180000-11C0000 are apps area: the image carries both
+# tools/re/stock_volumes.py's apps_spans() over every dump (its --check compares). B's 800000-840000
+# is outside: it shares FW89's body's partition. The S66's audio sectors 1180000-11C0000 are apps area: the image carries both
 # resources (D111), nothing reads the flash there.
-_APPS_B = [(0xA0000, 0x200000), (0x220000, 0x7E0000)]
+_APPS_B = [(0xA0000, 0x200000), (0x220000, 0x800000)]
 SGOLD_APPS = {
-    'a': [(0x1000000, 0x17E0000)],
+    'a': [(0x1000000, 0x1800000)],
     'b88': _APPS_B,
     'b72': _APPS_B,
     'b56': _APPS_B,
     'sk65': _APPS_B,
 }
+# The stock's EXIT region, where FW89's crash log goes too (D101, doc/hw/exit-crashlog.md): one
+# sector, the same in every dump of a layout (stock_volumes.py --check).
+_EXIT_B = (0x1FA0000, 0x1FC0000)
+SGOLD_EXIT = {'a': (0x200000, 0x220000), 'b88': _EXIT_B, 'b72': _EXIT_B, 'b56': _EXIT_B, 'sk65': _EXIT_B}
 # FW89's own disk of each map (D116, Erase drives): every sector that is neither kept (BCORE,
-# EELITE, EEFULL, FW89's startup window 80000-A0000 and body 840000-E00000, the partition tables,
-# the crash log) nor apps area, in address order. Layout A: the stock's old OS and its volumes
-# (EXIT included). Layouts B: the old OS before the boot window, and from the body's end to EEFULL:
-# the old OS, the volumes, EXIT; the SK65's second die from its FFS's first block on.
-_DISK_B = [(0x40000, 0x80000), (0xE00000, 0x1FC0000)]
+# EELITE, EEFULL, EXIT, FW89's startup window 80000-A0000 and body 840000-E00000, the partition
+# tables) nor apps area, in address order. Layout A: the stock's old OS and its volumes. Layouts B:
+# the old OS before the boot window, and from the body's end to EXIT: the old OS, the volumes; the
+# SK65's second die from its FFS's first block on.
+_DISK_B = [(0x40000, 0x80000), (0xE00000, 0x1FA0000)]
 SGOLD_DISK = {
-    'a': [(0x20000, 0x80000), (0xA0000, 0x220000), (0x260000, 0x800000), (0xE00000, 0xFE0000),
+    'a': [(0x20000, 0x80000), (0xA0000, 0x200000), (0x260000, 0x800000), (0xE00000, 0xFE0000),
           (0x1800000, 0x2000000)],
     'b88': _DISK_B,
     'b72': _DISK_B,
@@ -371,7 +374,7 @@ def r65_files(out, *, shell, full=False):
     tables += ['};', '']
     maps = [m for m in SGOLD_MAPS if any(m in b.maps for b in boards)]
     tables += emit.sgold_maps({m: SGOLD_MAPS[m] for m in maps}, 0xA0000000, SGOLD_CHUNKS, SGOLD_APPS,
-                              SGOLD_DISK)
+                              SGOLD_DISK, SGOLD_EXIT)
     template = next(i for i, b in enumerate(boards)
                     if b.name == (SGOLD_GENERIC_TEMPLATE if len(boards) > 1 else boards[0].name))
     tables += [f'const uint8_t fw89_sgold_generic_template = {template};',

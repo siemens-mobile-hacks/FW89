@@ -117,7 +117,7 @@ def damage(name, installed, flash):
     require(all(first.values()), f'not every volume repaired: {first}')
     after = flash.read_bytes()
     require(after[where['FFS_C']:where['FFS_C'] + 6] == b'FFS_C\0', 'the block has no header')
-    for a, b in ((0, 0x260000), (0x800000, 0x1000000)):
+    for a, b in ((0, 0x200000), (0x220000, 0x260000), (0x800000, 0x1000000)):
         require(after[a:b] == data[a:b], 'changed bytes outside the stock storage')
     second = repairs(start(name, flash))
     require(not any(second.values()), f'repaired again: {second}')

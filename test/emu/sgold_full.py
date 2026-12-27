@@ -445,6 +445,7 @@ def check_restored_data(base, image, used, tmp):
     package('s66', base, image, used, restore=restored, after_run=True)
     actual = used.read_bytes()
     expected = bytearray(base)
+    expected[0x200000:0x220000] = actual[0x200000:0x220000]  # the stock's EXIT, the crash log
     expected[0x260000:0x800000] = actual[0x260000:0x800000]
     expected[0x1800000:] = actual[0x1800000:]
     require(expected != base, 'no persistent edits')
@@ -479,7 +480,7 @@ def check_flasher(base, image, flash, tmp):
     prepare(base, image, kit)
     installed = apply(base, kit / 'install')
     require(installed == flash.read_bytes(), 'Flasher offsets do not reproduce emulator image')
-    installed[0x1000000:0x17E0000] = b'P' * 0x7E0000  # installed packages
+    installed[0x1000000:0x1800000] = b'P' * 0x800000  # installed packages
     require(apply(installed, kit / 'undo-os-only') == base, 'OS rollback mismatch')
     for lo, hi in MAX_RANGES:
         installed[lo:hi] = b'X' * (hi - lo)

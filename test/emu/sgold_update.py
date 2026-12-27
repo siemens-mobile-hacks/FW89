@@ -53,7 +53,7 @@ def regions(smap, layout, size):
     allowed = [('startup', full.START, full.BOOT_END), ('the body', full.BODY, full.LIMIT),
                *(('the apps area', *r) for r in boardgen.SGOLD_APPS[layout])]
     kept = [(f'{n} {i}', *r) for n, runs in smap.items() for i, r in enumerate(runs)]
-    kept.append(('the crash log', *stock_volumes.crashlog(layout)))
+    kept.append(('EXIT', *boardgen.SGOLD_EXIT[layout]))
     at = 0
     for _, start, end in sorted(allowed, key=lambda r: r[1]):
         if at < start:

@@ -100,7 +100,7 @@ not in the image. Each is opened by itself, so a FLAC file doesn't load the AAC 
 | `mp3dec` | pvmp3 | SGOLD2 |
 | `aacenc` | the AAC encoder (`services/audiod/encoder/src/library.c`): camera sound, Bluetooth | SGOLD2; part of the image on SGOLD |
 
-The SGOLD images link the last four, because their packages have only 6 MiB.
+The SGOLD images link the last four, because their packages have only 8 MiB.
 
 - `dec_library.c` registers stand-ins for Vorbis, AMR-WB and dr_flac under the real backends' names;
   each stream opens the library from the apps store and forwards to its backend. The PV decoders are

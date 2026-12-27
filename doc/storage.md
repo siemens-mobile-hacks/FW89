@@ -173,7 +173,7 @@ and 0x12 belonged to regions that no longer exist and are not reused.
 ## Flash maps of the SGOLD phones
 
 An SGOLD image picks its map at start from the stock's partition table. The maps are
-`SGOLD_MAPS`, `SGOLD_APPS` and `SGOLD_DISK` in `tools/boardgen/boardgen.py`, checked against every
+`SGOLD_MAPS`, `SGOLD_APPS`, `SGOLD_EXIT` and `SGOLD_DISK` in `tools/boardgen/boardgen.py`, checked against every
 local dump by `tools/re/stock_volumes.py --check`. Offsets are from the start of flash, end
 excluded; sectors are 128 KiB. The evidence is in [hw/sgold-flash.md](hw/sgold-flash.md) facts 8
 and 9 and [hw/sgold-ffs.md](hw/sgold-ffs.md).
@@ -186,10 +186,10 @@ and 9 and [hw/sgold-ffs.md](hw/sgold-ffs.md).
 | Kept: EEFULL | 220000–260000 | 1FC0000–2000000 |
 | Kept: stock partition table | 800000–840000 | 200000–220000, 800000–840000 |
 | FW89's windows | 80000–A0000 (the [Start](sgold-start.md), once per phone), 840000–E00000 | the same |
-| Apps area, at least | 1000000–17E0000 (7.875 MiB) | A0000–200000 and 220000–7E0000 (7.25 MiB) |
+| Apps area, at least | 1000000–1800000 (8 MiB) | A0000–200000 and 220000–800000 (7.375 MiB) |
 | Apps area, more of it | from 1800000 up to 1E00000 | from E00000 up to 1800000 |
-| Crash log sector | 17E0000–1800000 | 7E0000–800000 |
-| FW89's own disk | 20000–80000, A0000–220000, 260000–800000, E00000–FE0000, 1800000–2000000: 139 sectors, 17.375 MiB | 40000–80000, E00000–1FC0000: 144 sectors, 18 MiB; the SK65 also 2020000–4000000 (399 sectors, 49.875 MiB) |
+| The stock's EXIT, the [crash log](logs.md#where-a-panic-writes) | 200000–220000 | 1FA0000–1FC0000 |
+| FW89's own disk | 20000–80000, A0000–200000, 260000–800000, E00000–FE0000, 1800000–2000000: 138 sectors, 17.25 MiB | 40000–80000, E00000–1FA0000: 143 sectors, 17.875 MiB; the SK65 also 2020000–4000000 (398 sectors, 49.75 MiB) |
 
 - A0FE0000 is EELITE on layout A and a sector of the apps area or the disk on layouts B, so the page
   tables map it writable at start and the storage makes it read-only unless it finds a layout B. The
@@ -365,7 +365,7 @@ of the index's slots may be used, their number is a power of two, and a slot is 
 |---|---|---|---|
 | EL71, E71, S68: 157 blocks of 256 KiB | 38,100 | 65,536 slots, 512 KiB | 49,152 records |
 | S75: 317 blocks of 128 KiB | 39,800 | 512 KiB | 49,152 |
-| S66: 139 or 144 blocks of 128 KiB, 1 KiB pieces | about 36,000 | 512 KiB | 49,152 |
+| S66: 138 or 143 blocks of 128 KiB, 1 KiB pieces | about 36,000 | 512 KiB | 49,152 |
 
 Files of a few hundred bytes use up the index before the flash, after about 24,000 of them. The free
 space `statfs()` gives counts the index and the ids as well as the flash, so the phone, USB and

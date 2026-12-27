@@ -474,10 +474,11 @@ def board_h(image, root, *, diagnostic=False):
         '\tuint8_t stock_ffs_count;',
         '\tconst struct fw89_board_stock_ffs *stock_ffs;',
         '\t/* The stock\'s EXIT region, the crash log (siesexit; size 0: none), its stream in the',
-        '\t * A halves (EL71 family) or contiguous */',
+        '\t * A halves (EL71 family) or contiguous. The SGOLD\'s place: fw89_sgold_maps */',
         '\tuint32_t exit_start;',
         '\tuint32_t exit_size;',
         '\tbool exit_ahalf;',
+        '\tuint8_t exit_version; /* of the stock\'s exit records */',
         '\t/* The stock\'s PMIC values per type, the unknown identification\'s last */',
         '\tuint8_t pmic_stock_count;',
         '\tconst struct fw89_board_pmic_stock *pmic_stock;',
@@ -543,7 +544,7 @@ def r65_descriptor(board, card=False):
         f'     .audio_scale = {_words(board.audio_scale)},',
         f'     .dsp_stream_hashes = {len(board.dsp["sha256"])}, .dsp_stream_sha256 = {n}_dsp_sha256,',
         f'     .gpio = {_gpio_words(board)},',
-        f'     .eelite = {board.eelite:#010x}u, .eefull = {board.eefull:#010x}u,',
+        f'     .eelite = {board.eelite:#010x}u, .eefull = {board.eefull:#010x}u, .exit_version = 3,',
         f'     .light_boost = FW89_LIGHT_BOOST_{board.light_boost.upper()}, '
         f'.light_level = {board.light_level:#04x},',
         f'     .sleep_order = FW89_SLEEP_ORDER_{board.sleep_order.upper()},',
@@ -608,7 +609,8 @@ def sgold_header(maps, versions):
         '\t} run[FW89_SGOLD_MAP_RUNS];',
         '};',
         '/* apps: the apps area (D111), in address order; a start of 0 is the erase block after',
-        ' * the image\'s end. disk: FW89\'s own disk (D116), in address order. */',
+        ' * the image\'s end. disk: FW89\'s own disk (D116), in address order. exit: the stock\'s EXIT',
+        ' * region, the crash log (D101). */',
         'struct fw89_sgold_run {',
         '\tuint32_t start, end;',
         '};',
@@ -621,6 +623,7 @@ def sgold_header(maps, versions):
         '\t} apps[FW89_SGOLD_MAP_APPS];',
         '\tuint8_t disk_runs;',
         '\tstruct fw89_sgold_run disk[FW89_SGOLD_MAP_DISK];',
+        '\tstruct fw89_sgold_run exit;',
         '};',
         'extern const struct fw89_sgold_map fw89_sgold_maps[FW89_SGOLD_MAPS];',
         '/* The board a phone that matches none starts from, when no board has its model or type */',
@@ -630,9 +633,9 @@ def sgold_header(maps, versions):
     ])
 
 
-def sgold_maps(maps, base, chunks, apps, disk):
+def sgold_maps(maps, base, chunks, apps, disk, exits):
     """The volume maps' table: FFS, FFS_B, FFS_C of each, with their piece sizes (default 1024),
-    the map's apps area and FW89's own disk."""
+    the map's apps area, FW89's own disk and the stock's EXIT."""
     lines = ['const struct fw89_sgold_map fw89_sgold_maps[FW89_SGOLD_MAPS] = {']
     for name, m in maps.items():
         lines.append(f'    {{"{name}", {{')
@@ -651,7 +654,9 @@ def sgold_maps(maps, base, chunks, apps, disk):
         if len(runs) > 5:
             raise ValueError(f'map {name}: more than 5 disk runs')
         own = ', '.join(f'{{{base + a:#010x}u, {base + e:#010x}u}}' for a, e in runs)
-        lines.append(f'    }}, {len(spans)}, {{{text}}}, {len(runs)}, {{{own}}}}},')
+        start, end = exits[name]
+        lines.append(f'    }}, {len(spans)}, {{{text}}}, {len(runs)}, {{{own}}}, '
+                     f'{{{base + start:#010x}u, {base + end:#010x}u}}}},')
     lines += ['};', '']
     return lines
 
@@ -843,6 +848,7 @@ def _descriptor(image, board, p):
         ('exit_start', f'0x{board.exit.get("start", 0):08X}u'),
         ('exit_size', f'0x{board.exit.get("size", 0):08X}u'),
         ('exit_ahalf', 'true' if board.exit.get('layout') == 'a-half' else 'false'),
+        ('exit_version', '4'),
         ('pmic_stock_count', str(len(board.pmic_stock))),
         ('pmic_stock', f'{p}_pmic_stock'),
     ]

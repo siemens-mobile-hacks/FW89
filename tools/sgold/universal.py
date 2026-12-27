@@ -14,15 +14,13 @@ if __package__:
     from .contract import START_NUMBER
     from .flasher import bootcore_hook
     from .full import BODY, BOOT_END, START, stock_map, validate_image, write_new
-    from .layout_plan import APPS, CRASHLOG, SECTOR
+    from .layout_plan import APPS, SECTOR
 else:
     from contract import START_NUMBER
     from flasher import bootcore_hook
     from full import BODY, BOOT_END, START, stock_map, validate_image, write_new
-    from layout_plan import APPS, CRASHLOG, SECTOR
+    from layout_plan import APPS, SECTOR
 
-# Layout A's apps file goes on through the crash log's sector, which FW89 only uses blank.
-APPS_END = CRASHLOG[1]
 # In the file's name: on the other phones the user's files are there.
 APPS_PHONES = 'S66-S65-SP65-CX65-CX70-M65-C65-C6V-C72-SL65'
 
@@ -37,7 +35,7 @@ def files(image, stem, apps=None):
     body = image[BODY - START:]
     parts = [(f'{stem}_Firmware', BODY, body + b'\xff' * (-len(body) % SECTOR))]
     if apps is not None:
-        parts.append((f'{stem}_Apps-only_{APPS_PHONES}', APPS[0], apps + b'\xff' * (APPS_END - APPS[1])))
+        parts.append((f'{stem}_Apps-only_{APPS_PHONES}', APPS[0], apps))
     parts.append((f'FW89_SGOLD_Start-{START_NUMBER}', START, image[:BOOT_END - START]))
     return {f'{name}_From_{at >> 16:04X}.bin': (at, data) for name, at, data in parts}
 

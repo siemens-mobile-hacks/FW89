@@ -407,10 +407,10 @@ emu_tests() {
 		if opted sgold-console-cx70; then
 			emu_test sgold-console-cx70 s66 '^(skipped|console|cell-scan|PASS|FAIL)' test/emu/sgold_console.py --no-build --phone cx70
 		fi
-		# The crash writer on SGOLD (D117): the crash log sector, faults put in through gdb's fixed
+		# The crash writer on SGOLD (D117): the stock's EXIT, faults put in through gdb's fixed
 		# port 1234, so one at a time.
 		if opted sgold-logs; then
-			emu_test --alone --lock gdb sgold-logs 's66 s65' '^(logs|FAIL|PASS)' \
+			emu_test --alone --lock gdb sgold-logs 's66 s65 c75 sk65' '^(logs|FAIL|PASS)' \
 				test/emu/logs_test.py --no-build
 		fi
 		# The time set in Settings survives a reset (doc/hw/rtc.md)

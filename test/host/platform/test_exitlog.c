@@ -175,6 +175,22 @@ static void fault_kinds(void) {
 	                !strcmp(e.file, "TurnOff!"),
 	        "turn-off");
 	CHECK(!strcmp(exitlog_turnoff_text(42), "Undefined"), "unknown reason");
+
+	/* The SGOLD's: version 3, an abort is type 2 with its code. */
+	exitlog_as_stock(&e, 3);
+	CHECK(e.version == 3 && e.type == 1 && e.field_0e == 1, "SGOLD turn-off");
+	f.log = log;
+	f.log_len = sizeof(log);
+	exitlog_fault(&e, &f);
+	exitlog_as_stock(&e, 3);
+	CHECK(e.version == 3 && e.type == 2 && e.code == 0x205 && e.address == 0xA0001234 && !e.field_0e,
+	        "SGOLD data abort");
+	char name[80];
+	exitlog_name(&e, name, sizeof(name));
+	CHECK(!strcmp(name, "Data Abort A0001234"), "SGOLD abort's name: %s", name);
+	exitlog_fault(&e, &f);
+	exitlog_as_stock(&e, 4);
+	CHECK(e.version == 4 && e.type == 7, "SGOLD2 data abort stays");
 }
 
 static uint8_t g_back[0x8000];

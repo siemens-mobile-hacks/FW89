@@ -469,9 +469,12 @@ static void test_crash(void) {
 	static const char text[] = "crash!";
 	struct hal_cfi_crash out;
 
-	for (int late = 0; late < 2; late++) {
+	for (int i = 0; i < 4; i++) {
+		const bool late = i & 1, beside = i & 2; /* in EXIT's partition */
 		start();
-		uint32_t at = flashmap_data()->start, exit = fw89_board()->exit_start;
+		uint32_t at = beside ? flashmap_data()->start + flashmap_data()->size - CHIP_BLOCK : flashmap_data()->start;
+		uint32_t exit = fw89_board()->exit_start;
+		CHECK(!beside || at / CHIP_PART == exit / CHIP_PART, "EXIT's partition");
 		const struct hal_cfi_chip *c = begin_erase(at);
 		intel_suspend_us = late ? 15000 : 20;
 		*intel_mem(at) = 0;

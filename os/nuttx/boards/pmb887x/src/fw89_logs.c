@@ -13,10 +13,8 @@
  *
  * The crash report is fw89_crash.c's: a flash image has it in the stock's EXIT log
  * (platform/exitlog.h, siesexit), and this thread copies it to crash-<n>.log at the next start and
- * marks it checked, as the stock does; it also logs the last turn-off there. The SGOLD flash images
- * have the same in the crash log sector their storage arms (D117, doc/hw/sgold-flash.md), without
- * the turn-off record (no turn-off reason read on SGOLD yet). An assertion that only ends its task
- * leaves this kernel thread running, which saves the report within a second.
+ * marks it checked, as the stock does; it also logs the last turn-off there. An assertion that only
+ * ends its task leaves this kernel thread running, which saves the report within a second.
  */
 #include <nuttx/config.h>
 
@@ -61,6 +59,7 @@
 #include <platform/paths.h>
 #include <platform/rtc.h>
 #if LOGS_EXIT
+#include <board.h>
 #include <hal/cfi.h>
 #include <hal/rtc.h>
 #include <platform/exitlog.h>
@@ -716,6 +715,7 @@ static void exit_boot(bool data) {
 	const struct pmic_boot *pb = pmic_boot_info();
 	const bool turnoff_read = pb->turnoff_read;
 	exitlog_turnoff(&turnoff, pmic_turnoff_decode(pb->turnoff), rt_s);
+	exitlog_as_stock(&turnoff, fw89_board()->exit_version);
 	turnoff.counter = up_ms;
 	const uint32_t mark = rtc_last_mark();
 	char words[EXITLOG_MARK_TEXT];
