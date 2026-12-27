@@ -46,7 +46,8 @@ def render(src, *opts):
     rate, x = audio.read_wav(out)
     return {'rate': int(m.group(1)), 'src_rate': int(m.group(2)), 'channels': int(m.group(3)),
             'direct': int(m.group(6)), 'off_ms': int(off[1]) if off else None,
-            'off_err': int(off[2]) if off else None}, rate, x
+            'off_err': int(off[2]) if off else None,
+            'history': int(re.search(r'history_error=(-?\d+)', r.stdout)[1])}, rate, x
 
 
 def noise(rate, seconds, channels, seed=1):
@@ -215,6 +216,12 @@ class Render(unittest.TestCase):
                     self.assertEqual(dinfo['off_err'], 0)
                     self.assertGreater(dinfo['direct'], at - 1)
                     self.assertTrue(np.array_equal(x[:2 * r], whole[:2 * r]))
+                    # The headset's SBC analysis gets the frames before those again.
+                    self.assertEqual(dinfo['history'], 0)
+        for volume in ('20', '12'):
+            dinfo, _, _ = render(mp3, '--volume', volume, *on, '--fifo', '128',
+                                 '--unready', f'50:{r}')
+            self.assertIn(dinfo['history'], (0, 1))  # the DSP's gain is Q14
         src = WORK / 'directsrc22.wav'
         write_wav(src, 22050, noise(22050, 2, 1, seed=5))
         mp3 = WORK / 'd22.mp3'

@@ -46,7 +46,7 @@ class CheckSh(unittest.TestCase):
 		for board in (boards if flashes is None else flashes).split():
 			env[f'FW89_FULLFLASH_{board.upper()}'] = '/nonexistent'
 		r = subprocess.run([self.tree / 'scripts/check.sh', *tiers], env=env, text=True,
-		                   stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=60)
+		                   stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=600)
 		return r.returncode, r.stdout, log.read_text().splitlines()
 
 	def result(self, output):

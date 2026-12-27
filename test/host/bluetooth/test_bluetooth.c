@@ -1079,6 +1079,37 @@ static void test_slow_link(void) {
 	avdtp_reset();
 }
 
+/* The SBC frame of a song's third 128 frames, sent as PCM after the first 256: as PCM, or as
+ * subbands with the frames before the third (bt_audio_history()), without them, or with ones that
+ * further subbands have made out of date. */
+enum before { PCM, HISTORY, BANDS, OLD_HISTORY };
+static void third_frame(enum before how, uint8_t *frame) {
+	static const uint8_t config[] = {0,3,4,8,1,0,7,6,0,0,0x22,0x15,53,53};
+	int16_t song[768];
+	uint8_t out[672];
+
+	for (unsigned i = 0; i < 768; i++)
+		song[i] = (int16_t)((i / 2 * 5003 + i % 2 * 977) % 20011 - 10005);
+	assert(avdtp_command(config, sizeof(config), out, false) == 2);
+	assert(avdtp_command((uint8_t[]){0,6,4}, 3, out, false) == 2);
+	assert(avdtp_command((uint8_t[]){0,7,4}, 3, out, true) == 2);
+	assert(!(how == PCM ? bt_audio_write : bt_audio_write_bands)(song, 512));
+	elapsed++;
+	assert(avdtp_packet(out, sizeof(out)) == 13 + 2 * 118);
+	if (how == HISTORY || how == OLD_HISTORY)
+		bt_audio_history(song + 512 - 2 * BT_AUDIO_HISTORY);
+	if (how == OLD_HISTORY) {
+		assert(!bt_audio_write_bands(song, 256));
+		elapsed++;
+		assert(avdtp_packet(out, sizeof(out)) == 13 + 118);
+	}
+	assert(!bt_audio_write(song + 512, 256));
+	elapsed++;
+	assert(avdtp_packet(out, sizeof(out)) == 13 + 118);
+	memcpy(frame, out + 13, 118);
+	avdtp_reset();
+}
+
 static void test_sbc_packets(void) {
 	/* Phone-initiated presets, including both ends of a narrower sink range. */
 	static const unsigned cases[][4] = {
@@ -1132,6 +1163,14 @@ static void test_sbc_packets(void) {
 	assert(!memcmp(silence, out + 13, 118));
 	assert(!avdtp_packet(out, sizeof(out)));
 	avdtp_reset();
+
+	uint8_t whole[118], went_on[118], fresh[118], again[118];
+	third_frame(PCM, whole);
+	third_frame(HISTORY, went_on);
+	third_frame(BANDS, fresh);
+	third_frame(OLD_HISTORY, again);
+	assert(!memcmp(went_on, whole, 118));
+	assert(memcmp(fresh, whole, 118) && !memcmp(again, fresh, 118));
 
 	const uint8_t joint[] = {0,3,4,8,1,0,7,6,0,0,0x11,0x15,2,53};
 	assert(avdtp_command(joint, sizeof(joint), out, false) == 2);

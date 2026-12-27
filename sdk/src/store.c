@@ -998,10 +998,11 @@ static int fs_lookup(const char *path, struct appfs_entry *out) {
 }
 
 /* A made file's bytes (platform/appfs.h): the store is held for one piece at a time, and the
- * file is made again (it must come out the same size) when its records have moved meanwhile. A
- * .pkg89's CRCs are summed first, a part at a time. */
+ * file is made again (it must come out the same size) when its records have moved meanwhile. */
 static int fs_read(const char *path, void **state, uint32_t off, void *buf, uint32_t len) {
 	struct made *d = *state;
+	if (len > 16384)
+		len = 16384;
 	if (!d && !(d = *state = calloc(1, sizeof(*d))))
 		return -ENOMEM;
 	for (;;) {
@@ -1025,14 +1026,14 @@ static int fs_read(const char *path, void **state, uint32_t off, void *buf, uint
 				return -EIO;
 			}
 		}
-		int more = pkg ? appstore_pkg_sum(s, &d->u.p, 32 * 1024) : 0;
+		int more = pkg ? appstore_pkg_sum(s, &d->u.p, off, 32 * 1024) : 0;
 		if (more > 0) {
 			unlock();
 			continue;
 		}
 		uint32_t n = more < 0 ? 0
-		           : pkg      ? appstore_pkg_read(s, &d->u.p, off, buf, len < 16384 ? len : 16384)
-		                      : appstore_elf_read(s, &d->u.e, off, buf, len < 16384 ? len : 16384);
+		           : pkg      ? appstore_pkg_read(s, &d->u.p, off, buf, len)
+		                      : appstore_elf_read(s, &d->u.e, off, buf, len);
 		unlock();
 		return more < 0 ? -EIO : (int)n;
 	}

@@ -22,6 +22,7 @@
 #include "cache.h"
 
 #define PLAYER_REPORT_MS 10000u
+#define PLAYER_HISTORY   72 /* frames: player_out_ops.history */
 
 /* How playback went since the last report (player_out_ops.report). */
 struct player_levels {
@@ -119,6 +120,9 @@ struct player_out_ops {
 	/* Takes back the frames of the last granules that a wireless sink hasn't been sent; the
 	 * track goes on with them on the ARM after a stop() (NULL: none). Called with the lock. */
 	size_t (*direct_left)(void *ctx);
+	/* Before that stream's first write(): the PLAYER_HISTORY frames that went out before it, for
+	 * filters that reach back (NULL: none). */
+	void (*history)(void *ctx, const int16_t *pcm);
 	/* The microphone (NULL: none): capture_start() at rate, the headset's for AUDIOD_OUT_HEADSET,
 	 * capture_read() waits up to timeout_ms for one block and its time (CLOCK_MONOTONIC µs;
 	 * -ETIMEDOUT), capture_stop() ends it. The output thread calls them, without the lock, while

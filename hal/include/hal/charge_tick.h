@@ -30,6 +30,13 @@ uint32_t hal_charge_tick_hz(void);
  * edge, as the stock re-arms its timer.
  */
 void hal_charge_pulse(unsigned int on, unsigned int off);
+/*
+ * How the SGOLD stocks' pulses differ (doc/hw/sgold-s66-charging.md fact 15), set once before the first pulse.
+ * off_first: every hal_charge_pulse() with an off phase starts it at the next tick, whatever the
+ * level was. every (0 never): once in so many ticks an off phase shorter than rest ticks lasts rest,
+ * which leaves the battery a moment without current.
+ */
+void hal_charge_pulse_form(bool off_first, unsigned int rest, unsigned int every);
 /* Stops the pulses and leaves PM_CHARGE_UC high or low, in one step. */
 void hal_charge_pulse_stop(bool high);
 /* A crash: the pulses stop and PM_CHARGE_UC goes low, if FW89 has driven it (doc/hw/pmic.md fact 38), and

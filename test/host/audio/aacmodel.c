@@ -15,7 +15,7 @@
 #include <audiod/helix.h>
 
 static struct aac_synth dsp;
-static unsigned calls, count, dequant, refuse, serial;
+static unsigned calls, count, dequant, refuse, lose, serial;
 static FILE *dump;
 
 /* Each job as it goes to the DSP: its word count, then its words (native order). */
@@ -38,12 +38,17 @@ static int job_run(uint16_t *job, size_t words, int16_t *pcm, size_t samples, un
 	count++;
 	if (job[AAC_JOB_FLAGS] & AAC_JOB_DEQUANT)
 		dequant++;
-	if (*cookie != serial || !serial) {
+	if (*cookie != serial || !serial || (lose && count % lose == 0)) {
 		job[AAC_JOB_FLAGS] |= AAC_JOB_RESET;
 		*cookie = ++serial;
 	}
 	dump_job(job, words);
 	return aac_synth_run(&dsp, job, words, pcm) < 0 ? -1 : 0;
+}
+
+/* Has another stream run a job of its own before every Nth job (0: never). */
+void aacmodel_lose(unsigned every) {
+	lose = every;
 }
 
 void aacmodel_init(unsigned refuse_every, const char *dump_path) {

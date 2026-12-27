@@ -62,7 +62,7 @@ hexadecimal unless they are counts.
 | 20 | FW89's battery reading (`platform/power/sgold_battery.c`) reads block 67 version 0, 20 bytes from the board's EELITE (fact 17) on every SGOLD board; a phone no board knows has no EELITE address and no reading. | all SGOLD | facts 16-17, 27-28; `test/emu/phone_smoke.py` on all 16 phones (3.67-3.80 V against the emulator's 3.80 V) | verified (emulator) |
 | 27 | **Measuring:** every SGOLD stock has the S66's routines instruction for instruction (branch targets and literal offsets aside): the ADC's start (S66 A105AED4), read (A105AF78), channel select (A105B010) and averaged measurement (A0AB983C), code to mV (A11E7900), temperature (A1602160) and its table search (A1602044). The ADC_CTRL words of the measuring channels are the same ten in all: 2, 4018 (three times), 4008, 42, 4058 (three times), 4048 (S66 A15A7258). Every stock's addresses are in the tool's output. | all SGOLD | `stock_measure.py --check` | from stock code |
 | 28 | **Level curve:** the voltage-to-level table (29 entries, 4150 down to 3650 mV; S66 A0C1CE98) is the same in every stock except the ME75's (A09F2082: 4189 down to 3423 mV). FW89 uses the S66's on every phone, so an ME75 shows other percentages than its stock between the same voltages. | all SGOLD | raw comparison | from stock data |
-| 29 | **Charging:** the charge switch (SetChargeEnabled, S66 A10078FC) and the overvoltage guard (A11C222C) are the S66's in every stock. The charge current routine (SetChargeCurrent, A1007998) is the S66's on the S65, SP65, CX65, CX70, M65, C65, C6V, SL65 and SK65; on the C72, C75, ME75, CF75, CX75 and M75 its PM_CHARGE_UC resource is number 40 instead of 3D. Which pin that number stands for there is unknown. | all SGOLD | masked comparison as fact 27 | from stock code |
+| 29 | **Charging:** the charge switch (SetChargeEnabled, S66 A10078FC) and the overvoltage guard (A11C222C) are the S66's in every stock. The charge current routine (SetChargeCurrent, A1007998) is the S66's on the S65, SP65, CX65, CX70, M65, C65, C6V, SL65 and SK65; on the C72, C75, ME75, CF75, CX75 and M75 its PM_CHARGE_UC resource is number 40 instead of 3D; both stand for GPIO 44 there and here ([sgold-s66-charging.md](sgold-s66-charging.md) fact 5). The regulator behind it has two forms, the S66's (S66, C6V) and the S65's (its facts 14 and 15). | all SGOLD | masked comparison as fact 27 | from stock code |
 
 ### Vibrator
 
@@ -161,5 +161,4 @@ reads it from the chip and logs it. The headset's microphone isn't used yet.
   S1D13716's card controller (fact 5): the stocks expect it to.
 - How the SGOLD stocks identify the PMIC, if at all (fact 19).
 - Whether any SGOLD board has an amplifier outside the PMIC.
-- The pin behind charge resource 40 on the C72, C75, ME75, CF75, CX75 and M75 (fact 29).
 - Light on the M65 and SP65 (fact 23).

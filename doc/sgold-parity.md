@@ -27,7 +27,6 @@ No SGOLD phone has a charge-only start: one that is started by its charger start
 | **P3** Bluetooth, PAN, SSH over it | yes | not built, the Settings row is hidden | hardware facts of the S66's and SK65's Bluetooth first |
 | **P4** Fast `memset` | yes | off in every SGOLD image (`Make.defs`) | measure on the S66; no reason is recorded |
 | Java on Jazelle | yes | software interpreter | |
-| **P5** Install kits for the other phones | kit | install files for layout A phones only (`tools/sgold/flasher.py`), the ready archive for the S66 only | layouts B: descriptor and boot hook checks, the crash log sector (7E0000 holds stock code there: install erases it, undo restores it) |
 | **P6** Image name | the image's | `s66` in the header of the 16-phone image | rename |
 | **P7** Crash beep | yes | no | the PMIC's beeper registers from the stock |
 | **P8** DSP clock gated with the screen off | yes | no | |
@@ -39,7 +38,7 @@ No SGOLD phone has a charge-only start: one that is started by its charger start
 | Sound path | stereo PCM, speaker and headset, DSP decoders | mono speaker at 16 kHz over the DSP's IMA transport; MP3 and AAC decoded by the ARM; MIDI on the DSP | |
 | Low and empty battery alerts, automatic switch-off | yes | yes, at voltages of FW89's own; not on a phone no board knows ([above](#battery-protection)) | a real battery running out |
 | Charge-only start | yes | no | |
-| Battery charging | yes | S66, S65 and CX70 only; every phone shows its level | the other phones: CX65, C65, C6V, M65, SP65, SL65 and SK65 have the S66's charging code, the rest another pin ([hw/sgold-board-facts.md](hw/sgold-board-facts.md) fact 29) |
+| Battery charging | yes | yes | |
 | Turn-off reason | logged and written to EXIT | not read | |
 | Memory card | read and write | S66, S65 and SP65, **read-only** until the write path has run on a phone; none on the CX75 and M75, whose stocks drive it through the S1D13732 | [hw/sgold-s66-card.md](hw/sgold-s66-card.md) |
 | Web browser | Agave ([browser.md](browser.md)) | none | the phones have no network yet |

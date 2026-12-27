@@ -448,6 +448,13 @@ static size_t o_direct_left(void *ctx) {
 	return wireless && !raw_aac ? dsp_pcm_bt_left() : 0;
 }
 
+static void o_history(void *ctx, const int16_t *pcm) {
+	_Static_assert(PLAYER_HISTORY == BT_AUDIO_HISTORY, "frames");
+	(void)ctx;
+	if (sink_rate())
+		bt_audio_history(pcm);
+}
+
 static bool o_direct_ready(void *ctx) {
 	(void)ctx;
 	return sink_aac_limit() || ((sink_rate() ? bt_sbc_rate() != 0 : wired_direct) &&
@@ -935,6 +942,8 @@ static void direct_on(long mode) {
 	dsp_ops.direct_ready = o_direct_ready;
 	dsp_ops.direct_end = o_direct_end;
 	dsp_ops.direct_left = o_direct_left;
+	dsp_ops.history = o_history;
+	dsp_ops.history = o_history;
 }
 
 static void register_dsp_decoders(void) {

@@ -383,14 +383,15 @@ uint32_t appstore_elf_read(struct appstore *s, const struct appstore_elf *e, uin
 /* The bundle name of installed package INDEX (in the order its first record was installed), NULL
  * past the last. */
 const char *appstore_package_at(const struct appstore *s, unsigned index);
-/* The .pkg89 of package BUNDLE: its layout and size (-ENOENT: no such package). Its members'
- * CRCs are summed by appstore_pkg_sum, a part at a time, before its bytes are read. */
+/* The .pkg89 of package BUNDLE: its layout and size (-ENOENT: no such package). */
 int appstore_pkg_open(const struct appstore *s, const char *bundle, struct appstore_pkg *p);
-/* Sums up to LEN more bytes of the first member whose CRC isn't done: 1 when more is left, 0
- * when all are done, -EIO. */
-int appstore_pkg_sum(struct appstore *s, struct appstore_pkg *p, uint32_t len);
-/* LEN bytes from OFF (fewer at its end), the CRCs of the members they cover summed: the count. */
-uint32_t appstore_pkg_read(struct appstore *s, const struct appstore_pkg *p, uint32_t off,
+/* Before a read at OFF, which may be in a member's CRC: sums up to LEN more bytes of a member whose
+ * CRC is needed there and isn't done. 1 when more is left, 0 when OFF can be read, -EIO. Reading a
+ * file from its start to its end sums as it goes and leaves nothing to do here. */
+int appstore_pkg_sum(struct appstore *s, struct appstore_pkg *p, uint32_t off, uint32_t len);
+/* Up to LEN bytes from OFF, after appstore_pkg_sum gave 0 for it: the count, less than LEN at the
+ * end and where a CRC that isn't done begins. */
+uint32_t appstore_pkg_read(struct appstore *s, struct appstore_pkg *p, uint32_t off,
         void *buf, uint32_t len);
 /* Whether the records P (or E) was made from are still the same: if not, open it again (a move
  * or a relink gives the same bytes, an update other ones). */

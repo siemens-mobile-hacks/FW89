@@ -98,6 +98,8 @@ foreach(board el71 s75)
 	add_test(NAME platform.${name} COMMAND ${name})
 	add_test(NAME platform.${name}_start COMMAND ${name} start)
 	add_test(NAME platform.${name}_foreign COMMAND ${name} foreign)
+	add_test(NAME platform.${name}_no_interrupt COMMAND ${name} no-interrupt)
+	add_test(NAME platform.${name}_no_thread COMMAND ${name} no-thread)
 	add_test(NAME platform.${name}_alarm COMMAND ${name} alarm)
 
 	set(name test_panel_detect_${board})

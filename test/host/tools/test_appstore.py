@@ -1155,7 +1155,8 @@ class AppStore(unittest.TestCase):
         place."""
         a, b = elf32.Elf(orig), elf32.Elf(again)
         (ra, at_a), (rb, at_b) = self.regions(a), self.regions(b)
-        ra[0] += bytes(-len(ra[0]) % 4)
+        # The store keeps whole words of a region.
+        ra = [bytes(x) + bytes(-len(x) % 4) for x in ra]
         # The data region's zeros at its end are .bss in either.
         self.assertEqual([len(x) for x in ra], [len(x) for x in rb], 'region sizes')
         sa, sb = sites(a, at_a), sites(b, at_b)

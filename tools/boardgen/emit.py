@@ -422,6 +422,7 @@ def board_h(image, root, *, diagnostic=False):
         '\tbool charge_enabled;',
         '\tbool charge_single_write;',
         '\tuint8_t charge_pulse_ms; /* SGOLD: the battery row\'s pulse (doc/hw/sgold-s66-charging.md) */',
+        '\tbool charge_s65_regulator; /* SGOLD: the S65\'s regulator, else the S66\'s */',
         '',
         '\t/* The flash map: erase block, map version, the data region, every region */',
         '\tuint32_t flash_block;',
@@ -501,7 +502,8 @@ def r65_descriptor(board, card=False):
         *(['     .has_card = true, .card_cd_active_high = false, .card_mmc_only = true,']
           if card else []),
         *([f'     .adc_battery = 1, .charge_enabled = true, .charge_single_write = true, '
-           f'.charge_pulse_ms = {board.charge_pulse_ms},'] if board.charge_pulse_ms else []),
+           f'.charge_pulse_ms = {board.charge_pulse_ms}, '
+           f'.charge_s65_regulator = {"true" if board.charge_s65 else "false"},'] if board.charge_pulse_ms else []),
         '     .end_gpio = 1, .end_key = FW89_KEY_END_CALL, .role = {',
         *(f'        [FW89_ROLE_{role}] = FW89_KEY_{key},'
           for role, key in roles.items() if key in present),

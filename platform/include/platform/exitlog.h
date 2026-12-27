@@ -14,7 +14,7 @@
  * compacts or erases the region because of FW89.
  * At the next start: every unchecked report is copied, then marked checked (F8 -> F0, as the
  * stock's ChkExit). A region that is damaged or filling up is rewritten with its newest records;
- * FW89's firmware info and a turn-off record with the PMIC's reason follow. In this order:
+ * FW89's firmware info and, after a fault, a turn-off record with the PMIC's reason follow. In this order:
  *  1. The longest report fits after every start, whatever /data and the heap do.
  *  2. Unread crashes stay before read ones, new before old.
  *  3. A power cut loses nothing: the records are in a file from before the erase until they are back.
@@ -56,6 +56,9 @@ void exitlog_turnoff(struct siesexit_exit *e, uint8_t reason, uint32_t time);
 /* What the phone was doing when it went off, by the mark its run left (hal/rtc.h), into the turn-off
  * record's context, which the stock leaves empty; 0: none. exitlog_text() shows it. */
 void exitlog_turnoff_mark(struct siesexit_exit *e, uint32_t mark);
+/* Whether a turn-off's record tells of a fault: the watchdog, a regulator, too high a voltage, or a
+ * mark of a run that went on after POWEROFF. Not one as asked, an empty battery or one taken out. */
+bool exitlog_turnoff_fault(const struct siesexit_exit *e);
 /* That in words, "" for no mark: at most EXITLOG_MARK_TEXT characters with the NUL. */
 #define EXITLOG_MARK_TEXT 120
 const char *exitlog_mark_text(uint32_t mark, char *buf, size_t size);
@@ -153,8 +156,9 @@ int exitlog_boot_finish(siesexit_flash *f, struct siesexit_scan *s,
 
 /* --- Reading it (Developer > Restarts and crashes) -------------------------------------------- */
 
-/* The offsets of the newest max exit records, newest first: their count, or SIESEXIT_ERR_IO. What
- * is before a damaged place still counts. */
+/* The offsets of the newest max exit records, newest first, without the turn-offs that are no fault
+ * (the stock records every one): their count, or SIESEXIT_ERR_IO. What is before a damaged place still
+ * counts. */
 int exitlog_newest(siesexit_flash *f, uint32_t *offs, unsigned max);
 /* A record in a few words: the turn-off's reason, a CPU fault and its address, or another crash's
  * file and text. */
