@@ -1,16 +1,17 @@
 # SPDX-License-Identifier: MIT
 enable_language(C)
-set(sbc "${FW89_ROOT}/third_party/libsbc")
+include("${FW89_ROOT}/services/bluetooth/sbc.cmake")
 add_executable(test_bluetooth test_bluetooth.c
 	"${FW89_ROOT}/services/bluetooth/src/sbc_encoder.c" "${sbc}/src/bits.c"
 	"${FW89_ROOT}/services/bluetooth/src/audio.c"
+	"${FW89_ROOT}/services/bluetooth/src/speaker.c"
 	"${FW89_ROOT}/sdk/src/bluetooth.c" "${FW89_ROOT}/services/bluetooth/src/service.c"
 	"${FW89_ROOT}/services/audiod/src/headset.c"
 	"${FW89_ROOT}/services/bluetooth/src/link.c"
 	"${FW89_ROOT}/services/bluetooth/src/sdp.c"
 	"${FW89_ROOT}/services/bluetooth/src/rfcomm.c"
 	"${FW89_ROOT}/services/bluetooth/src/inbox.c")
-target_include_directories(test_bluetooth PRIVATE "${sbc}/include" "${sbc}/src" "${FW89_ROOT}/sdk/include"
+target_include_directories(test_bluetooth PRIVATE "${CMAKE_CURRENT_BINARY_DIR}" "${sbc}/include" "${sbc}/src" "${FW89_ROOT}/sdk/include"
 	"${FW89_ROOT}/services/bluetooth/src"
 	"${FW89_ROOT}/services/audiod/include"
 	"${FW89_ROOT}/services/bluetooth/include" "${FW89_ROOT}/platform/include")
@@ -24,10 +25,11 @@ add_test(NAME bluetooth.controller COMMAND test_bluetooth)
 add_executable(test_bluetooth_link test_link.c
 	"${FW89_ROOT}/services/bluetooth/src/sbc_encoder.c" "${sbc}/src/bits.c"
 	"${FW89_ROOT}/services/bluetooth/src/audio.c"
+	"${FW89_ROOT}/services/bluetooth/src/speaker.c"
 	"${FW89_ROOT}/services/bluetooth/src/sdp.c"
 	"${FW89_ROOT}/services/bluetooth/src/rfcomm.c"
 	"${FW89_ROOT}/services/bluetooth/src/inbox.c")
-target_include_directories(test_bluetooth_link PRIVATE "${sbc}/include" "${sbc}/src"
+target_include_directories(test_bluetooth_link PRIVATE "${CMAKE_CURRENT_BINARY_DIR}" "${sbc}/include" "${sbc}/src"
 	"${FW89_ROOT}/services/bluetooth/src" "${FW89_ROOT}/services/bluetooth/include"
 	"${FW89_ROOT}/platform/include")
 target_compile_definitions(test_bluetooth_link PRIVATE _POSIX_C_SOURCE=200809L _DEFAULT_SOURCE

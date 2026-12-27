@@ -126,8 +126,9 @@ it may transmit.
 
 A feed is sound another service writes for audiod to play as its current track: the video player's
 (services/video, [video.md](video.md)), which demuxes a file once and must not open it twice. It is
-a track whose reader is a byte ring instead of a file; the decoders, resampler, EQ, volume, focus,
-routing and output are the same.
+a track whose reader is a byte ring instead of a file. The decoders, resampler, EQ, volume, focus,
+routing and output are the same. [Bluetooth speaker](bluetooth.md#bluetooth-speaker) writes a live
+PCM feed. Its reader can use a single SBC frame's worth of PCM at a time.
 
 - **The stream** is framed as the files audiod's decoders already read: ADTS for AAC, MPEG audio
   frames for MP3, `#!AMR\n` or `#!AMR-WB\n` storage frames, and a WAV header and s16 PCM for
@@ -596,7 +597,8 @@ during a capture. Otherwise the lines are read at start and when a request comes
 it to the loudspeaker. Going from the headset to anything else pauses playback when "pause on
 unplug" is set, which is the default. The output restarts with the new route at the next block.
 A mono headset gets the route the stock's script has for it, quieter and on its own outputs
-([hw/audio-scripts.md](hw/audio-scripts.md) fact 65); the music cable is played to as a stereo headset.
+([hw/audio-scripts.md](hw/audio-scripts.md) fact 65); the music cable and S75 Mobile Music Set (IMS-700) use the stereo
+headset route. Neither has a microphone.
 
 While a wired headset is followed, only its own lines count: the one that shows it is out, and its
 button's ([hw/accessory.md](hw/accessory.md) facts 9 and 10). It is followed while something plays,

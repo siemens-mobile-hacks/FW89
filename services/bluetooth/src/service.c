@@ -3,6 +3,7 @@
 #include "link.h"
 #include "inbox.h"
 #include "audio.h"
+#include "speaker.h"
 #include "rfcomm.h"
 #include <platform/paths.h>
 #include <platform/ssh.h>
@@ -94,8 +95,8 @@ struct preference {
 	/* The old last byte held only 0..7. Keep the record size and offsets. */
 	uint8_t last : 3, selected : 1, kind : 4;
 	uint8_t used, reported, flags;
-	/* Bit 31 was always 0: SBC High is offered until the sink is known not to take it. */
-	uint32_t order : 31, no_high : 1;
+	/* Keep no_high in bit 31. Even one new connection per second takes eight years to reach bit 28. */
+	uint32_t order : 28, speaker_last : 1, speaker_used : 1, speaker_reported : 1, no_high : 1;
 	char name[sizeof(((struct bt_device *)0)->name)];
 };
 static struct preference prefs[MAX_BONDS];
@@ -141,6 +142,26 @@ enum { CODECS = 3u << 3, PREFERRED = 3u << 5, HEADSET = 128 };
 /* Read/write permissions are local choices, never SDP results. Reuse
  * a reserved bit without resizing existing peer records. */
 enum { SBC_HIGH = 1u << BT_WRITE };
+
+/* The three-bit last field and eight-bit masks are full. Store the three
+ * speaker bits here so old preferences and every profile number stay valid. */
+static unsigned last_mode(const struct preference *p) {
+	return p->speaker_last ? BT_SPEAKER : p->last;
+}
+
+static void select_mode(struct preference *p, unsigned mode) {
+	p->last = mode == BT_SPEAKER ? BT_AUDIO : mode;
+	p->speaker_last = mode == BT_SPEAKER;
+	p->selected = true;
+}
+
+static unsigned used_modes(const struct preference *p) {
+	return p->used | (p->speaker_used ? 1u << BT_SPEAKER : 0);
+}
+
+static bool selectable(unsigned mode) {
+	return mode <= BT_HEADPHONES || mode == BT_SPEAKER;
+}
 
 static unsigned codec_choice(const struct preference *p) {
 	unsigned codec = (p->flags & PREFERRED) >> 5;
@@ -307,12 +328,14 @@ static void remember(bool connected) {
 			p.kind = category[j];
 	if (p.kind >= 4 && p.kind <= 6)
 		p.flags |= HEADSET;
-	if (connected && request.mode <= BT_HEADPHONES && !request.push_only) {
-		p.used |= 1u << request.mode;
-		if (!p.order || p.order != order || p.last != request.mode)
+	if (connected && selectable(request.mode) && !request.push_only) {
+		if (request.mode == BT_SPEAKER)
+			p.speaker_used = true;
+		else
+			p.used |= 1u << request.mode;
+		if (!p.order || p.order != order || last_mode(&p) != request.mode)
 			p.order = ++order;
-		p.last = request.mode;
-		p.selected = true;
+		select_mode(&p, request.mode);
 	}
 	if (store_pref(i, &p))
 		puts("bluetooth: cannot save device settings");
@@ -493,7 +516,7 @@ static void clear_offer(void) {
 static void prepare_service(unsigned mode, const char *pin, const struct bond *b);
 
 static bool incoming_mode(unsigned mode) {
-	return mode >= BT_BROWSE && mode <= BT_AUDIO;
+	return (mode >= BT_BROWSE && mode <= BT_AUDIO) || mode == BT_SPEAKER;
 }
 
 /* A mode selected in Settings is effective even if the host connects
@@ -503,10 +526,9 @@ static void select_incoming(const struct bond *b, unsigned mode) {
 		return;
 	unsigned i = b - bonds;
 	struct preference p = preference(i);
-	if (p.last == mode && p.selected)
+	if (last_mode(&p) == mode && p.selected)
 		return;
-	p.last = mode;
-	p.selected = true;
+	select_mode(&p, mode);
 	if (store_pref(i, &p))
 		puts("bluetooth: cannot save selected mode");
 }
@@ -554,8 +576,10 @@ static bool accept_peer(const uint8_t *remote, bool search) {
 	bool accept = snapshot.state == BT_READY && snapshot.link == BT_LISTENING &&
 	              (int32_t)(listen_until - now()) > 0 && !memcmp(remote, request.remote, 6);
 	struct bond *b = find_bond(remote, false);
-	bool headphones = b && prefs[b - bonds].last == BT_HEADPHONES &&
-	                  (prefs[b - bonds].selected || (prefs[b - bonds].used & (1u << BT_HEADPHONES)));
+	const struct preference *pref = b ? &prefs[b - bonds] : NULL;
+	unsigned mode = pref ? last_mode(pref) : BT_PAIR_ONLY;
+	bool selected = pref && (pref->selected || (used_modes(pref) & (1u << mode)));
+	bool headphones = selected && mode == BT_HEADPHONES;
 	if ((idle() || (search && snapshot.state == BT_SCANNING && !next_service.pending)) &&
 	    !(headphones && user_ended[b - bonds])) {
 		snapshot.state = BT_READY;
@@ -568,9 +592,8 @@ static bool accept_peer(const uint8_t *remote, bool search) {
 		if (headphones) {
 			paused[b - bonds] = peer_paused[b - bonds] = false;
 			prepare_service(BT_HEADPHONES, "", b);
-		} else if (b && incoming_mode(prefs[b - bonds].last) &&
-		    (prefs[b - bonds].selected || (prefs[b - bonds].used & (1u << prefs[b - bonds].last)))) {
-			prepare_service(prefs[b - bonds].last, "", b);
+		} else if (selected && incoming_mode(mode)) {
+			prepare_service(mode, "", b);
 			request.unsolicited = false;
 		}
 		memcpy(request.remote, remote, 6);
@@ -673,7 +696,7 @@ int bluetooth_answer(unsigned id, unsigned mode, const char *pin) {
 		silence_peer(request.remote);
 		clear_offer();
 		snapshot.link = BT_DISCONNECTING;
-	} else if ((!pin_request && mode != BT_PAIR_ONLY && mode != BT_RECEIVE && (mode < BT_BROWSE || mode > BT_AUDIO)) ||
+	} else if ((!pin_request && mode != BT_PAIR_ONLY && mode != BT_RECEIVE && !incoming_mode(mode)) ||
 	           !valid_pin(pin) || (pin_request && !*pin))
 		rc = -EINVAL;
 	else if (!find_bond(request.remote, true))
@@ -1378,15 +1401,18 @@ static int discover(void) {
 
 /* Only the H4 worker changes the advertised class. Keep receiving pages
  * while the controller applies the change, including a page from Android. */
-static int advertise(bool *gamepad) {
+static int advertise(unsigned *advertised) {
 	pthread_mutex_lock(&lock);
-	bool pad_mode = snapshot.link == BT_LISTENING && request.mode == BT_GAMEPAD;
+	unsigned mode = snapshot.link == BT_LISTENING &&
+	                (request.mode == BT_GAMEPAD || request.mode == BT_SPEAKER) ? request.mode : 0;
 	pthread_mutex_unlock(&lock);
-	if (pad_mode == *gamepad)
+	if (mode == *advertised)
 		return 0;
 	uint8_t packet[] = {1, WRITE_CLASS & 255, WRITE_CLASS >> 8, 3, 0, 0, 0};
-	memcpy(packet + 4, pad_mode ? gamepad_class : phone_class, 3);
-	*gamepad = pad_mode;
+	static const uint8_t speaker_class[] = {0x14, 4, 0x34}; /* loudspeaker, rendering, transfer, audio */
+	memcpy(packet + 4, mode == BT_SPEAKER ? speaker_class :
+	                   mode == BT_GAMEPAD ? gamepad_class : phone_class, 3);
+	*advertised = mode;
 	return platform_bt_write(packet, sizeof(packet));
 }
 
@@ -1514,7 +1540,7 @@ static void *worker(void *arg) {
 	pthread_setname_np(pthread_self(), "bluetooth");
 #endif
 	printf("bluetooth: power on\n");
-	bool gamepad = false;
+	unsigned advertised = 0;
 	int rc = benchmark_baud ? open_transport(benchmark_baud, true) : start_transport(0);
 	while (!rc) {
 		pthread_mutex_lock(&lock);
@@ -1523,7 +1549,7 @@ static void *worker(void *arg) {
 				/* Migrate the old single PAN preference on first boot. */
 				struct bond *b = find_bond(saved.remote, true);
 				if (b && (!b->version || !memcmp(b->key, saved.key, 16)) &&
-				    !prefs[b - bonds].used && !save_bond(b, &saved)) {
+				    !used_modes(&prefs[b - bonds]) && !save_bond(b, &saved)) {
 					struct preference p = preference(b - bonds);
 					p.used = 1u << BT_JOIN;
 					p.order = ++order;
@@ -1596,6 +1622,7 @@ static void *worker(void *arg) {
 				if (b && request.mode == BT_PROFILES && !result && request.served) {
 					struct preference p = preference(b - bonds);
 					p.reported = (request.profiles & ~SBC_HIGH) | (p.reported & SBC_HIGH);
+					p.speaker_reported = !!(request.profiles & (1u << BT_SPEAKER));
 					p.flags &= ~(PUSH_SUPPORTED | PUSH_UNSUPPORTED);
 					if (request.profiles & BT_HAS_PUSH)
 						p.flags |= PUSH_SUPPORTED;
@@ -1676,7 +1703,7 @@ static void *worker(void *arg) {
 				    command(WRITE_SCAN, &scan, 1, &reply))
 					puts("bluetooth: identity update failed");
 			}
-			rc = advertise(&gamepad);
+			rc = advertise(&advertised);
 			if (rc)
 				break;
 			struct packet p;
@@ -1711,7 +1738,7 @@ static void *worker(void *arg) {
 				platform_bt_dump("uart-recovery");
 				printf("bluetooth: reset after error %d, retry at %u\n", rc, retry);
 				platform_bt_close();
-				gamepad = false;
+				advertised = 0;
 				rc = open_transport(retry, false);
 				continue;
 			}
@@ -1723,7 +1750,7 @@ static void *worker(void *arg) {
 		trial_baud = 0;
 		pthread_mutex_unlock(&lock);
 		if (trial) {
-			gamepad = false;
+			advertised = 0;
 			platform_bt_close();
 			rc = start_transport(trial);
 		}
@@ -1969,7 +1996,7 @@ static void start_next(const char *pin) {
 	memcpy(request.remote, next_service.remote, sizeof(request.remote));
 	address(snapshot.peer, request.remote);
 	prepare_service(mode, pin, mode == BT_PAIR_ONLY ? NULL : b);
-	if (b && mode <= BT_HEADPHONES)
+	if (b && selectable(mode))
 		paused[b - bonds] = user_ended[b - bonds] = false;
 	request.unsolicited = automatic = false;
 	request.incoming = incoming_mode(mode);
@@ -1988,8 +2015,8 @@ static int connect_peer(const char *addr, const char *pin, unsigned mode, const 
                         unsigned replace) {
 	if (!bluetooth_supported())
 		return -ENOTSUP;
-	if (!addr || (pin && !valid_pin(pin)) || mode > BT_PUSH || (mode == BT_PUSH &&
-	    (!path || path[0] != '/' || strlen(path) >= sizeof(request.path))))
+	if (!addr || (pin && !valid_pin(pin)) || (mode > BT_PUSH && mode != BT_SPEAKER) ||
+	    (mode == BT_PUSH && (!path || path[0] != '/' || strlen(path) >= sizeof(request.path))))
 		return -EINVAL;
 	pthread_mutex_lock(&lock);
 	const uint8_t *remote = lookup_peer(addr);
@@ -2070,7 +2097,7 @@ int bluetooth_connect(const char *addr, const char *pin) {
 }
 
 int bluetooth_share(const char *addr, const char *pin, unsigned mode) {
-	if (mode < BT_BROWSE || mode > BT_HEADPHONES)
+	if (mode < BT_BROWSE || !selectable(mode))
 		return -EINVAL;
 	return pin ? connect_peer(addr, pin, mode, NULL, 0) : -EINVAL;
 }
@@ -2099,11 +2126,12 @@ int bluetooth_preferences(const char *addr, int automatic_mode, unsigned *last, 
 			}
 		}
 		if (last)
-			*last = p.last;
+			*last = last_mode(&p);
 		if (used)
-			*used = p.used;
+			*used = used_modes(&p);
 		if (reported)
-			*reported = (p.reported & ~SBC_HIGH) | (p.flags & PUSH_SUPPORTED ? BT_HAS_PUSH : 0) |
+			*reported = (p.reported & ~SBC_HIGH) | (p.speaker_reported ? 1u << BT_SPEAKER : 0) |
+		            (p.flags & PUSH_SUPPORTED ? BT_HAS_PUSH : 0) |
 			            (p.flags & PUSH_UNSUPPORTED ? BT_NO_PUSH : 0);
 		if (name && size)
 			snprintf(name, size, "%s", p.name);
@@ -2310,7 +2338,9 @@ void bluetooth_details(struct bluetooth_details *out) {
 		if (snapshot.link == BT_CONNECTED) {
 			memcpy(out->peer_ip, peer_ip, sizeof(peer_ip));
 			memcpy(out->gateway, gateway, sizeof(gateway));
-			if (request.mode == BT_AUDIO || request.mode == BT_HEADPHONES)
+			if (request.mode == BT_SPEAKER)
+				out->rate = speaker_rate();
+			else if (request.mode == BT_AUDIO || request.mode == BT_HEADPHONES)
 				avdtp_format(&out->rate, &out->aac, &out->kbps);
 			if (request.mode == BT_BROWSE || request.mode == BT_WRITE)
 				out->get_percent = rfcomm_get_percent();
@@ -2445,7 +2475,7 @@ bool bluetooth_paired_event(char peer[18]) {
 }
 
 int bluetooth_mode(const char *addr, int mode) {
-	if (!addr || mode < -1 || mode > BT_HEADPHONES)
+	if (!addr || mode < -1 || (mode >= 0 && !selectable(mode)))
 		return -EINVAL;
 	pthread_mutex_lock(&lock);
 	const uint8_t *remote = lookup_peer(addr);
@@ -2456,19 +2486,18 @@ int bluetooth_mode(const char *addr, int mode) {
 		struct preference p = preference(i);
 		rc = 0;
 		if (mode >= 0) {
-			bool changed = p.last != mode || (!p.selected && !p.used);
-			p.last = mode;
-			p.selected = true;
+			bool changed = last_mode(&p) != (unsigned)mode || (!p.selected && !used_modes(&p));
+			select_mode(&p, mode);
 			rc = store_pref(i, &p);
 			if (!rc && changed)
 				paused[i] = true; /* Mode selection alone never starts a connection. */
 		}
 		if (!rc) {
-			if (p.selected || p.used)
-				rc = p.last;
+			if (p.selected || used_modes(&p))
+				rc = last_mode(&p);
 			else if (p.flags & HEADSET)
 				rc = BT_HEADPHONES;
-			else if ((p.reported & ~SBC_HIGH) == (1u << BT_JOIN))
+			else if (!p.speaker_reported && (p.reported & ~SBC_HIGH) == (1u << BT_JOIN))
 				rc = BT_JOIN;
 			else
 				rc = BT_PAIR_ONLY;

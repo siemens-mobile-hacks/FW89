@@ -20,6 +20,7 @@
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
+#include <string.h>
 
 #include "audiod/decoder.h"
 #include "audiod/flac_dsp.h"
@@ -37,6 +38,27 @@ extern "C" {
 #define AUDIOD_FEED_FLAC_LOOKAHEAD DEC_FLAC_DSP_INPUT
 
 struct audiod_feed;
+
+/* Streaming WAV header for a signed 16-bit PCM feed. */
+static inline void audiod_feed_pcm_header(uint8_t h[44], unsigned rate, unsigned channels) {
+	memset(h, 0, 44);
+	memcpy(h, "RIFF", 4);
+	h[4] = 0xf0;
+	memset(h + 5, 0xff, 3);
+	memcpy(h + 8, "WAVEfmt ", 8);
+	h[16] = 16;
+	h[20] = 1;
+	h[22] = channels;
+	for (unsigned i = 0; i < 4; i++) {
+		h[24 + i] = rate >> (8 * i);
+		h[28 + i] = (rate * channels * 2) >> (8 * i);
+	}
+	h[32] = channels * 2;
+	h[34] = 16;
+	memcpy(h + 36, "data", 4);
+	h[40] = 0xd0;
+	memset(h + 41, 0xff, 3);
+}
 
 /* What the stream is: format is enum tags_format (TAGS_FMT_AAC, FLAC, MP3, AMR, AMR_WB or WAV). */
 struct audiod_feed_info {

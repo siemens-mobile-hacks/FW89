@@ -4,6 +4,7 @@
  * ACL buffers. Only transmit after a credit, including continuation packets. */
 #include "link.h"
 #include "audio.h"
+#include "speaker.h"
 #include "sdp.h"
 #include "rfcomm.h"
 #include <bluetooth/pan.h>
@@ -217,7 +218,8 @@ static int signal_send(struct link *l, unsigned code, unsigned id, const uint8_t
 }
 
 static bool audio_link(const struct link *l) {
-	return l->request->mode == BT_AUDIO || l->request->mode == BT_HEADPHONES;
+	return l->request->mode == BT_AUDIO || l->request->mode == BT_HEADPHONES ||
+	       l->request->mode == BT_SPEAKER;
 }
 
 /* The system's clock moves in steps of 10 ms: too coarse for a write or a wait for credits. */
@@ -317,7 +319,7 @@ static int transmit(struct link *l) {
 			if (len < 0)
 				return len;
 			cid = l->channels[FILE_SLOT].remote;
-		} else if (audio_link(l) && l->channels[2].tx && l->channels[2].rx) {
+		} else if (audio_link(l) && l->request->mode != BT_SPEAKER && l->channels[2].tx && l->channels[2].rx) {
 			cid = l->channels[2].remote;
 			len = avdtp_packet(l->tx + 4, l->channels[2].mtu);
 			if (len <= 0) {
@@ -460,28 +462,29 @@ static int incoming(struct link *l, uint8_t code, uint8_t id, const uint8_t *p, 
 			}
 			return signal_send(l, 3, id, rsp, 8);
 		}
-		if (l->request->mode >= BT_PAIR_ONLY) {
+		bool speaker = l->request->mode == BT_SPEAKER;
+		if (l->request->mode >= BT_PAIR_ONLY && !speaker) {
 			put(rsp + 4, 3);
 			return signal_send(l, 3, id, rsp, 8);
 		}
 		unsigned psm = get(p);
 		/* The peer sends a file although it was let in for another service. */
 		if (psm == 3 && l->request->incoming && l->request->mode >= BT_LOCAL &&
-		    l->request->mode <= BT_AUDIO && !l->channels[1].remote && !l->channels[FILE_SLOT].remote) {
+		    (l->request->mode <= BT_AUDIO || speaker) && !l->channels[1].remote && !l->channels[FILE_SLOT].remote) {
 			l->request->mode = BT_BROWSE;
 			l->request->push_only = true;
 			if (l->phase == ONLINE)
 				bt_link_update(BT_CONNECTED, NULL);
 		}
 		bool pad = l->request->mode == BT_GAMEPAD;
-		bool audio = l->request->mode >= BT_AUDIO;
+		bool audio = audio_link(l);
 		/* Or while it uses that service. */
 		bool beside = psm == 3 && l->request->incoming && l->request->mode >= BT_LOCAL &&
-		              l->request->mode <= BT_AUDIO && (l->phase == ONLINE || l->phase == NETWORK);
+		              (l->request->mode <= BT_AUDIO || speaker) && (l->phase == ONLINE || l->phase == NETWORK);
 		unsigned i = beside ? FILE_SLOT : psm == 1 ? 0 : pad && psm == 0x13 ? 2 : 1;
-		if (audio && psm == 0x17) /* AVCTP control, independent of the two AVDTP channels */
+		if (audio && !speaker && psm == 0x17) /* AVCTP control, independent of the two AVDTP channels */
 			i = 3;
-		if (audio && psm == 0x19 && avdtp_open())
+		if (audio && psm == 0x19 && (speaker ? speaker_open() : avdtp_open()))
 			i = 2;
 		struct channel *c = &l->channels[i];
 		unsigned service = audio ? 0x19 : pad ? 0x11 : l->request->mode >= BT_LOCAL ? BNEP : 3;
@@ -539,11 +542,14 @@ static int incoming(struct link *l, uint8_t code, uint8_t id, const uint8_t *p, 
 		}
 		if (l->request->mode == BT_PUSH && i == 2)
 			return -ECONNRESET;
-		if (i && (l->request->mode == BT_AUDIO || l->request->mode == BT_HEADPHONES)) {
+		if (i && audio_link(l)) {
 			if (i == 1)
 				l->request->peer_closed = true;
 			printf("bluetooth: peer closed audio channel %u\n", i);
+			if (l->request->mode == BT_SPEAKER)
+				stream_ended(l);
 			avdtp_reset();
+			speaker_reset();
 			l->opening = l->command_size = l->client.expected = 0;
 			bt_link_update(BT_CONFIGURING, NULL);
 			if (i == 1)
@@ -783,7 +789,17 @@ static int channel_data(struct link *l, uint16_t cid, const uint8_t *p, size_t n
 			l->reply = len;
 			return 0;
 		}
-		if (l->request->mode >= BT_AUDIO) {
+		if (audio_link(l)) {
+			if (l->request->mode == BT_SPEAKER && cid == CID + 2) {
+				if (l->phase != ONLINE || !l->request->encrypted)
+					return -EACCES;
+				speaker_packet(p, n);
+				if (speaker_streaming())
+					stream_started(l);
+				else
+					stream_ended(l);
+				return 0;
+			}
 			if (cid != CID + 1 || n < 2)
 				return protocol_error(__LINE__);
 			bool negotiating = l->request->mode == BT_HEADPHONES && l->phase == CHANNEL;
@@ -812,9 +828,20 @@ static int channel_data(struct link *l, uint16_t cid, const uint8_t *p, size_t n
 				refused(l, "AVDTP command", p[1], 0);
 				return 0;
 			}
-			int len = avdtp_command(p, n, l->control_reply, l->channels[2].tx && l->channels[2].rx);
+			bool media = l->channels[2].tx && l->channels[2].rx;
+			int len = l->request->mode == BT_SPEAKER ?
+			          speaker_command(p, n, l->control_reply, media) :
+			          avdtp_command(p, n, l->control_reply, media);
 			if (len < 0)
 				return len;
+			if (l->request->mode == BT_SPEAKER && len == 2) {
+				if (speaker_streaming()) {
+					l->request->served = true;
+					stream_started(l);
+				} else {
+					stream_ended(l);
+				}
+			}
 			if (p[1] == 3 && len == 2)
 				l->client.remote = p[3];
 			if (len > 1 && (l->control_reply[0] & 3) != 2)
@@ -945,8 +972,11 @@ static bool may_sniff(const struct link *l) {
 /* A stream's packets are 9 ms apart. A controller that sleeps between them would have to be woken
  * for each one, so its sleep is off from the first packet until the link has been quiet. */
 static int keep_awake(struct link *l) {
-	if (l->streaming && tick() - l->traffic_at >= SNIFF_AFTER_MS)
+	if (l->streaming && tick() - l->traffic_at >= SNIFF_AFTER_MS) {
+		if (l->request->mode == BT_SPEAKER)
+			speaker_idle();
 		stream_ended(l);
+	}
 	if (!l->request->may_sleep || l->sleep_asked || l->sleep_refused ||
 	    l->streaming == l->request->kept_awake)
 		return 0;
@@ -1632,6 +1662,7 @@ int bt_link_run(struct bt_request *req) {
 	rfcomm_close(l->rf);
 	avrcp_closed();
 	avdtp_reset();
+	speaker_reset();
 	free(l);
 	return rc;
 }
