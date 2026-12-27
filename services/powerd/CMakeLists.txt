@@ -18,7 +18,7 @@ else()
 		target_link_libraries(fw89_powerd PRIVATE siegsm_l1)
 	endif()
 endif()
-target_sources(fw89_powerd PRIVATE src/off_limit.c src/vibration.c src/patterns.c)
+target_sources(fw89_powerd PRIVATE src/off_limit.c src/vibration.c src/patterns.c src/fakes.c)
 target_include_directories(fw89_powerd PUBLIC include PRIVATE src "${FW89_OUT}/gen"
 	"${FW89_ROOT}/services/audiod/include" "${FW89_ROOT}/services/mediad/include"
 	"${FW89_ROOT}/services/telephony/include")

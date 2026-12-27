@@ -51,7 +51,9 @@ static const struct {
 	uint8_t pin;
 	const char *name;
 } pins[] = {
+#ifdef FW89_GPIO_LED_FL_OFF
         PIN(LED_FL_OFF),
+#endif
 #ifdef FW89_GPIO_LED_FL_EN
         PIN(LED_FL_EN),
 #endif
@@ -65,9 +67,15 @@ static const struct {
         PIN(LIGHT_PWM3),
 #endif
         PIN(PM_CHARGE_UC),
+#ifdef FW89_GPIO_PM_RF2_EN
         PIN(PM_RF2_EN),
+#endif
+#ifdef FW89_GPIO_MMC_VCC_EN
         PIN(MMC_VCC_EN),
+#endif
+#ifdef FW89_GPIO_SERIAL_EN
         PIN(SERIAL_EN),
+#endif
 };
 
 size_t power_audit_regs(struct power_audit_reg *out, size_t max) {

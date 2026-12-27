@@ -232,12 +232,12 @@ static void start_sound(void) {
 	if (!dsp)
 		start_audiod();
 #endif
-}
-
-static void start_rest(void) {
 #ifdef FW89_SGOLD_FULL
 	accessory_init(); /* audiod's elsewhere */
 #endif
+}
+
+static void start_rest(void) {
 	start_mediad();
 #if defined(FW89_SGOLD_FULL) && !defined(FW89_RAMBOOT)
 	sgold_sim_start();
@@ -249,7 +249,7 @@ static void start_rest(void) {
 #endif
 }
 
-#ifndef FW89_SGOLD_FULL
+#if !defined(FW89_SGOLD_FULL) || !defined(FW89_RAMBOOT)
 /* Started by the charger or the RTC's alarm: an alarm needs the sound, and only the user's yes the
    rest (doc/powerd.md, "Start modes"). */
 static void *start_later(void *arg) {
@@ -284,7 +284,7 @@ int fw89_main(int argc, char *argv[]) {
 	enum fw89_storage_state state = fw89_storage_state();
 	if (state != FW89_STORAGE_STOCK && state != FW89_STORAGE_POOLED && state != FW89_STORAGE_RAM) {
 		printf("fw89_main: storage setup %d\n", state);
-		printf("fw89_main: powerd %d\n", powerd_start());
+		printf("fw89_main: powerd %d\n", powerd_start_setup());
 		printf("fw89_main: setup UI %d\n", ui_start());
 		fflush(stdout);
 		for (;;)
@@ -307,10 +307,13 @@ int fw89_main(int argc, char *argv[]) {
 	printf("fw89_main: powerd %d\n", mode);
 #endif
 	fflush(stdout);
-#ifndef FW89_SGOLD_FULL
+#if !defined(FW89_SGOLD_FULL) || !defined(FW89_RAMBOOT)
 	if (mode == POWERD_MODE_CHARGE || mode == POWERD_MODE_ALARM) {
 		printf("fw89_main: ui %d\n", ui_start());
 		fflush(stdout);
+#ifdef FW89_SGOLD_FULL
+		storaged_start();
+#endif
 		pthread_attr_t attr;
 		pthread_t th;
 		pthread_attr_init(&attr);

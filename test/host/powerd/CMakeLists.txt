@@ -115,6 +115,7 @@ foreach(t test_powerd_off test_powerd_charge)
 	add_executable(${t} ${t}.c "${services}/powerd/src/gauge.c"
 		"${services}/powerd/src/policy.c" "${services}/powerd/src/cutoff.c" "${services}/powerd/src/charge.c"
 		"${services}/powerd/src/amc.c" "${services}/powerd/src/display.c" "${services}/powerd/src/off_limit.c"
+		"${services}/powerd/src/fakes.c"
 		"${FW89_ROOT}/platform/power/charger_eval.c" "${FW89_ROOT}/platform/power/battery.c" "${gen}/board.c")
 	set_target_properties(${t} PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
 	target_compile_definitions(${t} PRIVATE _GNU_SOURCE FW89_TELEPHONY)
@@ -128,3 +129,16 @@ foreach(t test_powerd_off test_powerd_charge)
 	add_test(NAME powerd.${t} COMMAND ${t})
 endforeach()
 target_link_options(test_powerd_off PRIVATE -Wl,--wrap=usleep,--wrap=sync)
+
+add_executable(test_powerd_fakes test_fakes.c "${FW89_ROOT}/services/powerd/src/fakes.c")
+set_target_properties(test_powerd_fakes PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
+target_include_directories(test_powerd_fakes PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/fakes-paths"
+	"${FW89_ROOT}/platform/include" "${FW89_ROOT}/services/powerd/include"
+	"${FW89_ROOT}/services/powerd/src" "${FW89_ROOT}/lib/bus/include")
+file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/fakes-paths/platform/paths.h"
+	"#define FW89_VAR \"${CMAKE_CURRENT_BINARY_DIR}/fakes-var\"\n")
+file(MAKE_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/fakes-var")
+target_compile_options(test_powerd_fakes PRIVATE -g -O1 -Wall -Wextra -Wpedantic -Wshadow -Werror
+	${FW89_POWERD_SANITIZE})
+target_link_options(test_powerd_fakes PRIVATE ${FW89_POWERD_SANITIZE})
+add_test(NAME powerd.test_powerd_fakes COMMAND test_powerd_fakes)

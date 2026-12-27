@@ -206,5 +206,4 @@ agree and the flash is writable, and only when the sector is blank or already an
 header 01 00 01 F8): the stock bytes of a patched layout-A dump or a layout-B stock stay until an
 install erases them. `tools/sgold/flasher.py` does that for a non-blank sector (install
 `3-crashlog_From_017E.bin`, all FF) and puts the stock bytes back with the undo. Never armed: a RAM
-boot, a flash FW89 can't write (AMD, unknown geometry). The log has no turn-off record on SGOLD yet
-(no turn-off reason read) and no crash beep.
+boot, a flash FW89 can't write (AMD, unknown geometry).

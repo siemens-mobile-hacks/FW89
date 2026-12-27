@@ -50,7 +50,7 @@ static void load_calibration(void) {
 			power_light_scale_parse(b.data, b.size, &light);
 #endif
 		if (cal.found)
-			hal_log(HAL_LOG_INFO, "power: battery calibration v%u gain %u offset %u", cal.version,
+			hal_log(HAL_LOG_INFO, "power: battery calibration v%u gain %u offset %d", cal.version,
 			        cal.gain, cal.offset);
 		else
 			hal_log(HAL_LOG_WARN, "power: no battery calibration (%d), nominal gain", ret);

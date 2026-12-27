@@ -492,6 +492,7 @@ def r65_descriptor(board, card=False):
         *([f'     .mic_filter = {n}_mic_filter,'] if board.mic_filter else []),
         f'     .audio_scale = {_words(board.audio_scale)},',
         f'     .dsp_stream_hashes = {len(board.dsp["sha256"])}, .dsp_stream_sha256 = {n}_dsp_sha256,',
+        f'     .gpio = {_gpio_words(board)},',
         f'     .eelite = {board.eelite:#010x}u, .eefull = {board.eefull:#010x}u,',
         f'     .light_boost = FW89_LIGHT_BOOST_{board.light_boost.upper()}, '
         f'.light_level = {board.light_level:#04x},',
@@ -603,6 +604,13 @@ def keypad_tables(board, p):
     return lines
 
 
+def _gpio_words(board):
+    gpio = [0] * GPIO_WORDS
+    for pin in board.gpios.values():
+        gpio[pin // 32] |= 1 << (pin % 32)
+    return '{' + ', '.join(f'0x{w:08X}u' for w in gpio) + '}'
+
+
 def _words(values):
     return '{' + ', '.join(f'{v:#06x}' for v in values) + '}'
 
@@ -690,9 +698,6 @@ def _battery_adapt(a):
 
 
 def _descriptor(image, board, p):
-    gpio = [0] * GPIO_WORDS
-    for pin in board.gpios.values():
-        gpio[pin // 32] |= 1 << (pin % 32)
     data = _region(board, 'data')
     roles = [f'FW89_KEY_{board.roles[r]}' if board.roles[r] else 'FW89_KEY_NONE' for r in ROLES]
     dsp = board.dsp
@@ -725,7 +730,7 @@ def _descriptor(image, board, p):
         ('audio_script_hashes', str(len(board.audio['sha256']))),
         ('audio_script_sha256', f'{p}_audio_sha256' if board.audio['sha256'] else 'NULL'),
         ('audio_script_words', f'{p}_audio_words' if board.audio['sha256'] else 'NULL'),
-        ('gpio', '{' + ', '.join(f'0x{w:08X}u' for w in gpio) + '}'),
+        ('gpio', _gpio_words(board)),
         ('role', roles),
         ('kp_outs', f'sizeof({p}_kp_out)'),
         ('kp_ins', f'sizeof({p}_kp_in)'),

@@ -127,6 +127,39 @@ switched on by hand, `powerd: restart FAILED: the phone went off and was switche
 phone sets isn't known.
 The line before the reset is `power: restart: SCU reset as the stock's (...)`.
 
+## The start
+
+Read in the S66v34 in Ghidra and from the disassembly; the other stocks compared by
+`tools/re/locate.py` with S66v34's bytes (S65v58, CX65v50, CX70v56, C65v56, C72v22, SL65v53, C75v24,
+CF75v23, CX75v25, M75v25, M65v58, SK65v50, ME75v22, SP65, C6V).
+
+| # | Fact | Phones | Source |
+|---|---|---|---|
+| S1 | **The decision.** `MODEMAN_SelectNextMode` (A12FC118): the alarm → mode 4; else the END key or an accessory → 2, normal; else external power → 3, charge-only; else 0, off. Mode 2 then needs source 4, else it becomes 3 with external power and 0 without. It is the EL71's ([charging.md](charging.md) facts 23 and 25). The other 15 stocks have the same code: 98 of 100 halfwords, the two others are addresses. | all | from stock code |
+| S2 | **The sources.** `MODEMAN_IsModeSelected` (A12FC0AC) asks the check registered for a number: 0 the END key (A1499A3C), 1 and 2 the accessory manager (A0A8E38C, registered at A0A8E6C4–A0A8E6DC; 2 is the charger's flag, 1 an accessory's state), 3 the RTC's alarm (A11BCAA8), 4 the battery (A11290AC). Without a check 0 and 4 count as true, the others as false. The accessory manager's check is the same 44 halfwords in all 16. | all | from stock code |
+| S3 | **The battery's limit** is 3200 mV: `pwcs_is_vbat_above_3200mV` (A109FE68) is 0xC7F < GetAkku(0, 3), so 3200 mV still starts. In all 16 stocks. | all | from stock code |
+| S4 | **Modes 3 and 4 run one process** (A0C41948), started as "ChargeOnlyModeModeMMI" (A0C41B78) or "AlarmModeMMI" (A0C41C2A), with 2 or 1 in the byte at A843A658. When the last screen has closed (message 0x93), the charge-only one goes back to its charging screen, and the alarm's switches the phone off (`SwitchPhoneOff`, A0C41ACE), also with a charger in. The other stocks have the process with other addresses in it. | all | from stock code |
+| S5 | **The charger's going in charge-only mode:** the process switches off (A095E3FC) on message 0x9B or 0x195 with the value 12 (A0C41A2C). That this is the accessory manager's "no charger" is taken from the EL71, whose process does the same on it (charging.md fact 26); the S66's sender wasn't traced. | s66 | from stock code; the sender: inference |
+
+**FW89** (`services/powerd/src/sgold_powerd.c`, the decision in `policy.c`, shared with SGOLD2). A
+tester's log has `powerd: start mode=<normal|charge|alarm|off> reason=<key|charger|alarm|none> mv=…`.
+What differs, on purpose:
+
+- **No source at all** (END let go before FW89 looks, a reset) is a normal start. The stock switches off.
+- **An accessory** isn't a source of its own: with the charger's bit it is a charge-only start.
+- **An alarm** doesn't start a phone whose battery is empty (3450 mV): it would ring, go off empty and
+  start again for the snooze. The stock's decision doesn't ask for the voltage there.
+- **After the alarm with a charger in** FW89 goes to charge-only mode, as on SGOLD2.
+- **A low battery** is read five times over 2 s before the phone goes off again; the stock takes its
+  last cycle's mean.
+- **The supplies stay as at a normal start** in charge-only mode. No write of its own by an SGOLD stock
+  is known there, so FW89 makes none; the DSP isn't started.
+- **A restart** counts as the END key, by its mark in /data. The SK65 and a Spansion CF75 have none, so
+  there the reset status decides.
+
+**Not proven on any SGOLD phone:** all of it. The restart into charge-only mode rests on
+[the restart](#restart), and what the reset status is after a start by the charger isn't known.
+
 ## RAM shutdown
 
 On an unlocked S66, hold the red End key for at least 700 ms on the
