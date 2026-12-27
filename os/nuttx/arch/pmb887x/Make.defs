@@ -57,7 +57,7 @@ ifeq ($(CONFIG_PMB887X_SGOLD_DIAG),y)
 HAL_CSRCS = boot.c board_detect.c board_match.c wdt.c clock.c ebu.c stm.c usart.c
 CHIP_CSRCS_S66 = platform_board.c display_sgold.c drawing.c ssd1286.c input.c input_core.c names.c
 HAL_CSRCS += sgold_display.c sgold_bridge.c clk32.c sgold_pixels.c dma.c sgold_light.c
-HAL_CSRCS += gpio.c keypad.c sgold.c imgcheck.c imgcheck_core.c rtc.c
+HAL_CSRCS += gpio.c capcom_edge.c keypad.c sgold.c imgcheck.c imgcheck_core.c rtc.c
 CHIP_CSRCS = pmb887x_start.c pmb887x_mmu.c pmb887x_irq.c pmb887x_timer.c pmb887x_serial.c
 CHIP_CSRCS += pmb887x_idle.c wakeups.c pmb887x_cache.c pmb887x_stack.c hal_os.c board.c $(HAL_CSRCS) $(CHIP_CSRCS_S66)
 CHIP_CSRCS += $(CHIP_CSRCS_PROGRAM)
@@ -90,7 +90,7 @@ CHIP_CSRCS += dsp.c hang.c sgold_dsp.c sgold_ima.c sgold_scale.c sgold_midi.c mi
 VPATH += $(FW89_SRC)/platform/audio
 CHIP_CSRCS += sgold_call.c sgold_headset.c sgold_tone.c route_script.c
 # What is plugged into the connector (doc/hw/sgold-accessory.md).
-CHIP_CSRCS += accessory_sgold.c capcom_edge.c
+CHIP_CSRCS += accessory_sgold.c
 # The card behind the S1D13716 (hal/src/mmci/s1d13716_mmc.c, doc/hw/sgold-s66-card.md).
 CHIP_CSRCS += s1d13716_mmc.c sd.c sd_regs.c
 ifneq ($(CONFIG_FW89_RAMBOOT),y)

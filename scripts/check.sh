@@ -184,7 +184,8 @@ emu_tests() {
 	if opted sgold-panel-rest && [[ " $BOARDS " == *" s66 "* ]]; then
 		emu_test sgold-panel-rest s66 '^(panel|skipped|PASS|FAIL)' test/emu/sgold_panel_rest.py --no-build
 	fi
-	# The deep sleep without a network, one phone of each order, and what keeps the phone awake.
+	# The deep sleep without a network, one phone of each order and the SK65, what keeps the phone awake,
+	# and the S66 and CX75 with Bluetooth on.
 	if opted sgold-sleep && [[ " $BOARDS " == *" s66 "* ]]; then
 		emu_test sgold-sleep s66 '^(sleep|skipped|PASS|FAIL)' test/emu/sgold_sleep_test.py --no-build
 	fi
