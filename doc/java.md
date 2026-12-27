@@ -510,7 +510,16 @@ A moving menu can produce high frame counts. Loading times vary, especially with
 Check that the first play picture is in the intended stage and that the keys affect play before
 using a run for comparisons. Scores and game events can differ from the example.
 
-`run.json` identifies the flash and timing. `results.csv` measures the play section only, from
+`run.json` identifies the flash and timing. The debug VM logs
+`javad: startup pre 100 scan 80 first 490 ms` once per suite. In `results.csv`, `pre_scan_ms`
+runs from suite setup to key detection, `scan_ms` covers key detection and `first_flush_ms`
+runs from suite setup through the first MIDP flush, including both earlier stages. This can
+be a splash screen. These phone-clock times exclude opening the Java app and loading its VM
+library. Older images leave the columns empty on a full replay. With `--startup-only` the
+runner requires the debug report within 40 phone seconds, sends no game inputs and stops
+before taking screenshots. The resulting `started` status provides no evidence of gameplay.
+
+The graphics counters measure the play section only, from
 the graphics reset after the start picture to the final read before the end picture. Times are
 in phone milliseconds for the window and microseconds for each stage. `java_write` counts game
 flushes, `java_direct` counts direct panel transfers and `ui_frames` includes UI work. None

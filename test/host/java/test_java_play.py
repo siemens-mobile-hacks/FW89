@@ -45,6 +45,11 @@ class GameRoutes(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     play.routes(catalog)
 
+    def test_startup(self):
+        self.assertEqual(play.startup(['javad: startup pre 100 scan 80 first 490 ms']),
+                         dict(pre_scan_ms=100, scan_ms=80, first_flush_ms=490))
+        self.assertEqual(play.startup(['javad: made /data/Java 0']), {})
+
     def test_measurement(self):
         result = play.counters([
             'gfx-stats: window 2000 ms frames 12 (6.0/s)',
