@@ -123,6 +123,12 @@ int audio_cmd(int argc, char *argv[]) {
 		        !!(l & ACCESSORY_DCD), (int)kind, kind == ACCESSORY_HEADSET ? " " : "",
 		        kind == ACCESSORY_HEADSET ? types[accessory_headset_type()] : "");
 		return 0;
+#ifndef FW89_SGOLD_FULL
+	} else if (!strcmp(sub, "keep-uart")) {
+		accessory_keep_uart();
+		printf("audio: keep-uart\n");
+		return 0;
+#endif
 	} else if ((!strcmp(sub, "play") || !strcmp(sub, "open") || !strcmp(sub, "next")) && argc > 2) {
 		uint32_t start = argc > 3 ? (uint32_t)strtoul(argv[3], NULL, 10) : 0;
 

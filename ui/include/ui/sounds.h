@@ -28,6 +28,16 @@ uint32_t ui_ring_tick(void);
 void ui_ringtones_toggle(void);
 /* The profiles and ringtones as they came. */
 int ui_sounds_reset(void);
+/* The vibration patterns of powerd/powerd.h: those this phone offers, bit N for number N (0: the
+   image has none), and the one its stock rings with. */
+uint32_t ui_vibrations(int *ring);
+/* The pattern of a use (enum fw89_ringtone_use), and the error of saving another. */
+int ui_vibration_get(int use);
+int ui_vibration_set(int use, int number);
+const char *ui_vibration_name(int number);
+/* Plays it once: the motor's drive, 0 with a charger or a cable in, or -errno. */
+int ui_vibration_try(int number);
+void ui_vibration_stop(void);
 /* A profile's name; one without a sound and vibration says so. */
 void ui_profile_label(int id, char *buf, size_t len);
 /* The status bar's icon for a profile without sound, else FW89_ICON_NONE. */

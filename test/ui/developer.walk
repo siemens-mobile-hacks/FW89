@@ -75,6 +75,9 @@ key 8                         # 256: as the stock's Java
 saw vibrate 356 100
 key 9
 saw vibrate 356 500
+key down                      # to the last row
+key center
+saw vibrate pattern 31 10000
 shot vibration-drive
 cfg lang=ru
 shot vibration-ru

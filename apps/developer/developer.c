@@ -86,6 +86,7 @@ static const struct {
         {"developer.vibra_100", 100, 100},
         {"developer.vibra_java_100", 100 | FW89_VIBRATE_JAVA, 100},
         {"developer.vibra_java_500", 100 | FW89_VIBRATE_JAVA, 500},
+        {"developer.vibra_stock", FW89_VIBRATE_TEST, 10000},
 };
 #define PULSES    (sizeof(pulses) / sizeof(pulses[0]))
 #define DRIVE_MAX 84           /* the PMIC's full drive */

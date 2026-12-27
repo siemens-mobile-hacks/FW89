@@ -66,6 +66,10 @@ int hal_i2c_write_reg(uint8_t addr, uint8_t reg, uint8_t value) {
 	return 0;
 }
 
+int hal_i2c_write_reg_panic(uint8_t addr, uint8_t reg, uint8_t value) {
+	return hal_i2c_write_reg(addr, reg, value);
+}
+
 int hal_i2c_write(uint8_t addr, const uint8_t *data, size_t n) {
 	(void)addr;
 	i2c_ops++;
