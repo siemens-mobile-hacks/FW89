@@ -4172,7 +4172,7 @@
 .text libarch.a board.o .rodata.fw89_expander_names 0x12f50c 164
 .text libarch.a board.o .rodata.fw89_sgold_bootcore_versions 0x12a840 8
 .text libarch.a board.o .rodata.fw89_sgold_generic_template 0x12a848 8
-.text libarch.a board.o .rodata.fw89_sgold_maps 0x12aae8 896
+.text libarch.a board.o .rodata.fw89_sgold_maps 0x3a2cb8 940
 .text libarch.a board.o .rodata.fw89_sgold_types 0x12ae68 20
 .text libarch.a board.o .rodata.m65_dsp_sha256 0x24e3ac 36
 .text libarch.a board.o .rodata.m65_keys 0x12f740 68
@@ -4470,7 +4470,9 @@
 .text libarch.a exitlog.o .rodata.turnoff_mark.str1 0x2265cc 16
 .text libarch.a exitlog.o .text.add 0x1b2b68 100
 .text libarch.a exitlog.o .text.copy.constprop 0x1b2bcc 88
+.text libarch.a exitlog.o .text.cpu_fault 0x3a27ec 84
 .text libarch.a exitlog.o .text.crash_room 0x1b2ddc 44
+.text libarch.a exitlog.o .text.exitlog_as_stock 0x3a2840 52
 .text libarch.a exitlog.o .text.exitlog_boot_finish 0x1b39a4 884
 .text libarch.a exitlog.o .text.exitlog_boot_open 0x1b3700 500
 .text libarch.a exitlog.o .text.exitlog_crash_begin 0x1b3200 320
@@ -5603,7 +5605,7 @@
 .text libarch.a siesexit.o .text.siesexit_read_payload_no 0xfc8a0 680
 .text libarch.a siesexit.o .text.siesexit_rewrite 0xfd33c 220
 .text libarch.a siesexit.o .text.siesexit_rewritten 0xfd418 216
-.text libarch.a siesexit.o .text.siesexit_scan 0xfba94 984
+.text libarch.a siesexit.o .text.siesexit_scan 0x3a2874 1092
 .text libarch.a siesexit.o .text.siesexit_set_status 0xfc06c 144
 .text libarch.a siesexit.o .text.siesexit_status_ok 0xfb550 88
 .text libarch.a siesexit.o .text.siesexit_walk_init 0xfb5a8 24
@@ -5928,7 +5930,6 @@
 .text libboard.a fw89_sgold_storage.o .rodata.table_lists.str1 0x2285f8 192
 .text libboard.a fw89_sgold_storage.o .rodata.zero 0x177654 8
 .text libboard.a fw89_sgold_storage.o .text.allow_writes 0x228d28 192
-.text libboard.a fw89_sgold_storage.o .text.blank 0x227b44 48
 .text libboard.a fw89_sgold_storage.o .text.border_max.isra 0x228e44 52
 .text libboard.a fw89_sgold_storage.o .text.bus_give 0x227b74 36
 .text libboard.a fw89_sgold_storage.o .text.bus_take 0x22879c 48

@@ -6102,7 +6102,9 @@
 .text libarch.a exitlog.o .rodata.turnoff_mark.str1 0x4f2ee4 16
 .text libarch.a exitlog.o .text.add 0x3f3034 100
 .text libarch.a exitlog.o .text.copy.constprop 0x3f3098 88
+.text libarch.a exitlog.o .text.cpu_fault 0x2c6c38 84
 .text libarch.a exitlog.o .text.crash_room 0x3f32a8 44
+.text libarch.a exitlog.o .text.exitlog_as_stock 0x2c6c8c 52
 .text libarch.a exitlog.o .text.exitlog_boot_finish 0x3f3f0c 884
 .text libarch.a exitlog.o .text.exitlog_boot_open 0x3f3c68 500
 .text libarch.a exitlog.o .text.exitlog_crash_begin 0x3f3768 320
@@ -7218,7 +7220,7 @@
 .text libarch.a siesexit.o .text.siesexit_read_payload_no 0x2c7a44 680
 .text libarch.a siesexit.o .text.siesexit_rewrite 0x2c84e0 220
 .text libarch.a siesexit.o .text.siesexit_rewritten 0x2c85bc 216
-.text libarch.a siesexit.o .text.siesexit_scan 0x2c6c38 984
+.text libarch.a siesexit.o .text.siesexit_scan 0x4f3184 1092
 .text libarch.a siesexit.o .text.siesexit_set_status 0x2c7210 144
 .text libarch.a siesexit.o .text.siesexit_status_ok 0x2c66f4 88
 .text libarch.a siesexit.o .text.siesexit_walk_init 0x2c674c 24
