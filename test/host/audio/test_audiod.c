@@ -2318,26 +2318,27 @@ static int sink_start(void *ctx, unsigned rate, unsigned output, unsigned step) 
 	return fakeout_ops.start(ctx, rate, output, step);
 }
 
+static struct player_out_ops service_ops;
+
 static void start_service(struct fakeout *fo, const char *dir) {
 	struct audiod_config cfg = {0};
 
 	cfg.settings_dir = dir;
-	static struct player_out_ops ops;
-	ops = fakeout_ops;
-	ops.start = sink_start;
-	ops.preferred_rate = sink_preferred;
-	ops.local = sink_local;
-	ops.voice = voice_route;
-	ops.capture_start = mic_start;
-	ops.capture_read = mic_read;
-	ops.capture_stop = mic_stop;
-	ops.tone = tone_out;
-	ops.tone_active = tone_active;
-	ops.stock_tone = stock_tone;
+	service_ops = fakeout_ops;
+	service_ops.start = sink_start;
+	service_ops.preferred_rate = sink_preferred;
+	service_ops.local = sink_local;
+	service_ops.voice = voice_route;
+	service_ops.capture_start = mic_start;
+	service_ops.capture_read = mic_read;
+	service_ops.capture_stop = mic_stop;
+	service_ops.tone = tone_out;
+	service_ops.tone_active = tone_active;
+	service_ops.stock_tone = stock_tone;
 	cfg.call_active = active_call;
 	cfg.call_live = live_call;
 	cfg.call_volume = 4;
-	cfg.out = &ops;
+	cfg.out = &service_ops;
 	cfg.out_ctx = fo;
 	cfg.sink_returns = sink_returns;
 	steps(cfg.step_db10[0]);
@@ -2411,6 +2412,17 @@ static void test_call_route_fails(struct bus *ui) {
 	CHECK_INT(call_volume(ui, 3, 0), 0);
 	WAIT_UNTIL(voice_is(AUDIOD_OUT_EARPIECE, false));
 	CHECK(voice_starts == n + 6);
+	/* An SGOLD phone has four levels. */
+	CHECK_INT(status(ui).call_levels, AUDIOD_CALL_VOLUME_MAX);
+	__atomic_store_n(&service_ops.call_levels, 4, __ATOMIC_SEQ_CST);
+	CHECK_INT(call_volume(ui, 5, 0), -ERANGE);
+	CHECK_INT(call_volume(ui, -1, 3), 0);
+	CHECK_INT(status(ui).call_volume, 4);
+	CHECK_INT(status(ui).call_levels, 4);
+	WAIT_UNTIL(voice_is(AUDIOD_OUT_EARPIECE, false));
+	__atomic_store_n(&service_ops.call_levels, 0, __ATOMIC_SEQ_CST);
+	CHECK_INT(call_volume(ui, 3, 0), 0);
+	n = voice_starts - 6;
 	/* A call that ends meanwhile isn't opened again. */
 	__atomic_store_n(&voice_fails, 1, __ATOMIC_SEQ_CST);
 	CHECK_INT(call_volume(ui, 2, 0), 0);

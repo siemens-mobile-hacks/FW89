@@ -102,7 +102,7 @@ compare the stock's own values. The tests were last run with:
 | `FW89_FULLFLASH_M75` | the other of the two known stocks | 81f0bdcb4d5c9bf3 |
 | `FW89_FULLFLASH_SK65` | v50, 64 MiB | 565caf75113fdf7a |
 | `FW89_FULLFLASH_SK65RU` | as `SK65`, for the Russian keyboard's test | the same file |
-| `FW89_SGOLD_DUMPS` | folders, separated by `:`, with one dump per SGOLD model (`sgold-boards`), and for `sgold-noffs` one whose stock keeps a volume where FW89's image goes, such as a CX65 sw50 | 252a933eee6a66be (that CX65) |
+| `FW89_SGOLD_DUMPS` | folders, separated by `:`, with one dump per SGOLD model (`sgold-boards`), and for `sgold-noffs` one whose stock keeps a volume where FW89's image goes, such as a CX65 sw50. The build takes the call routing scripts of phones without a variable of their own from here | 252a933eee6a66be (that CX65) |
 
 The emulator has devices for all of them; `siemens-sp65` and `siemens-c6v` are derived from the S65's
 and C65's.

@@ -51,7 +51,8 @@ coverage](hw/coverage.md)). On a phone no board knows, the battery can't be read
 | Display, keys, light | [hw/sgold-s66-peripherals.md](hw/sgold-s66-peripherals.md), [hw/sgold-r65-peripherals.md](hw/sgold-r65-peripherals.md), [hw/sgold-sirius.md](hw/sgold-sirius.md), [hw/sgold-sk65.md](hw/sgold-sk65.md) |
 | Board data read from every stock | [hw/sgold-board-facts.md](hw/sgold-board-facts.md), [hw/sgold-stock.md](hw/sgold-stock.md) |
 | Battery, charging | [hw/sgold-s66-power.md](hw/sgold-s66-power.md), [hw/sgold-s66-charging.md](hw/sgold-s66-charging.md) |
-| Sound | [hw/sgold-s66-dsp.md](hw/sgold-s66-dsp.md), [audiod.md](audiod.md) |
+| Sound | [hw/sgold-s66-dsp.md](hw/sgold-s66-dsp.md), [audiod.md](audiod.md), in calls [hw/audio-scripts.md](hw/audio-scripts.md#a-call-on-sgold) |
+| Phone | [hw/gsm-l1-sgold.md](hw/gsm-l1-sgold.md), [gsm.md](gsm.md) |
 | Card | [hw/sgold-s66-card.md](hw/sgold-s66-card.md) |
 
 ## Working in the emulator
@@ -66,7 +67,10 @@ python3 tools/emu/emu.py start s66-full --device siemens-s66 --flash tmp/s66-ful
 `FW89_FULLFLASH_S66` must name the untouched stock dump. For an image that other phones get too, also name
 a stock dump of one phone of each other group, for example `FW89_FULLFLASH_C65`, `FW89_FULLFLASH_CX75` and
 `FW89_FULLFLASH_C6V`: the DSP's patch streams come from them, and the build warns about each group without one
-([hw/sgold-s66-dsp.md](hw/sgold-s66-dsp.md), "The streams of the stocks").
+([hw/sgold-s66-dsp.md](hw/sgold-s66-dsp.md), "The streams of the stocks"). A call's sound needs a dump of
+**every** phone, by those variables or in the folders of `FW89_SGOLD_DUMPS`: each has its own routing script
+([hw/audio-scripts.md](hw/audio-scripts.md#a-call-on-sgold)), and one without a dump gets its nearest
+relative's, with a warning of the build and in the phone's log.
 `tools/sgold/full.py --base … --image … --out … --restore …` packs and unpacks a disposable copy and
 checks it. **Never write the flat `.img` or an emulator file to a phone:** both have a hole over the
 stock's volume table and data that the flasher would fill.

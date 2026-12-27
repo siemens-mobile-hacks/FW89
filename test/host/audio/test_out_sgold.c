@@ -11,6 +11,7 @@
 
 #include <audiod/capture.h>
 #include <audiod/service.h>
+#include <platform/audio_route.h>
 #include <platform/cpu.h>
 #include <platform/dsp.h>
 #include <platform/sgold_ima.h>
@@ -55,6 +56,11 @@ int dsp_midi_start(enum audio_output o, unsigned int step, const uint16_t *f) { 
 int dsp_midi_write(const uint16_t *f) { (void)f; return 0; }
 int dsp_midi_stop(void) { return 0; }
 void cpu_request(enum cpu_client client, enum cpu_level level) { (void)client, (void)level; }
+
+static struct audio_call call;
+static int call_ret;
+int audio_route_call(const struct audio_call *c) { call = *c; return call_ret; }
+unsigned int audio_route_call_default(void) { return 3; }
 
 static bool has_speaker = true;
 bool sgold_audio_has_speaker(void) { return has_speaker; }
@@ -182,6 +188,27 @@ static void test_capture(const struct audiod_config *cfg) {
 	assert(!out->capture_stop(cfg->out_ctx));
 }
 
+/* A call's place, level and mute reach the phone's route as they are, its errors come back. */
+static void test_voice(const struct audiod_config *cfg) {
+	static const struct {
+		unsigned int out;
+		enum audio_output route;
+	} places[] = {{AUDIOD_OUT_EARPIECE, AUDIO_EARPIECE},
+	        {AUDIOD_OUT_SPEAKER, AUDIO_SPEAKER},
+	        {AUDIOD_OUT_HEADSET, AUDIO_HEADSET}};
+
+	assert(cfg->call_volume == 3);
+	for (unsigned int i = 0; i < 3; i++) {
+		assert(!cfg->out->voice(cfg->out_ctx,
+		        &(struct player_voice){.output = places[i].out, .level = i + 1, .muted = i == 1}));
+		assert(call.output == places[i].route && call.level == i + 1 && call.muted == (i == 1));
+	}
+	call_ret = -EIO;
+	assert(cfg->out->voice(cfg->out_ctx, &(struct player_voice){.level = 2}) == -EIO);
+	call_ret = 0;
+	assert(!cfg->out->voice(cfg->out_ctx, &(struct player_voice){0}) && !call.level);
+}
+
 int main(void) {
 	struct audiod_config cfg;
 	static int16_t pcm[BLOCKS][640];
@@ -192,6 +219,7 @@ int main(void) {
 	test_volume(&cfg);
 	test_report(&cfg);
 	test_capture(&cfg);
+	test_voice(&cfg);
 	assert(out->take_back && out->back_max == SGOLD_IMA_DEPTH * out->block(cfg.out_ctx));
 	for (unsigned int i = 0; i < BLOCKS * 320; i++)
 		pcm[i / 320][2 * (i % 320)] = pcm[i / 320][2 * (i % 320) + 1] =

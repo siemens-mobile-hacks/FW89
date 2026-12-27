@@ -372,15 +372,16 @@ OLD_PLACES = re.compile(r'/(logs|settings|apps|cache|media|telephony|sms|rate|st
                         r'\.offline-charge|\.restart)(/|$)')
 
 
-def ffs(flash, volume, *command):
-    """sieffsimg (fw89.py's mksieffs) on a stock volume of an S66 flash copy, read-only."""
+def ffs(flash, volume, *command, write=False):
+    """sieffsimg (fw89.py's mksieffs) on a stock volume of an S66 flash copy, read-only unless `write`."""
     runs = next(part[4] for part in PARTS if part[0] == volume)
     offsets = list(blocks(*runs))
     with tempfile.TemporaryDirectory(dir=ROOT / 'build') as tmp:
         table = Path(tmp) / 'map'
         table.write_text(''.join(f'{b:x}\n' for b in offsets))
         env = {k: v for k, v in os.environ.items() if not k.startswith('SIEFFSIMG_')}
-        env.update(SIEFFSIMG_RO='1', SIEFFSIMG_MAP=str(table))
+        new = Path(tmp) / 'new.bin'  # an edited SGOLD image is another file
+        env.update(SIEFFSIMG_MAP=str(table), **({'SIEFFSIMG_SGOLD_OUT': str(new)} if write else {'SIEFFSIMG_RO': '1'}))
         out = Path(tmp) / 'out'
         args = [str(a) for a in command] + ([str(out)] if command[0] == 'get' else [])
         result = subprocess.run([build_mksieffs(), flash, '0', str(SECTOR), str(len(offsets)),
@@ -388,6 +389,8 @@ def ffs(flash, volume, *command):
         if command[0] == 'get':
             return out.read_text(errors='replace') if result.returncode == 0 else None
         require(result.returncode == 0, f'sieffsimg {volume} {command}: {result.stderr[-300:]}')
+        if write:
+            shutil.move(new, flash)
         return result.stdout.decode(errors='replace')
 
 

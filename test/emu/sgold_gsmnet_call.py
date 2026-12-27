@@ -97,7 +97,7 @@ def main():
             feed = subprocess.Popen([sys.executable, str(ROOT / 'tools/emu/micfeed.py'), str(mic), '--rate', '8000',
                                      '--freq', str(UP), '--level', '-12'])
             with phone_on_network(a, '--codecs', 'fr', '--mncc', started=lambda: endpoint.start(logs.parent),
-                                  device='+mic' if microphone else '',
+                                  stopping=endpoint.close, device='+mic' if microphone else '',
                                   emu_options=['--wav', '--mic', mic, *trace]) as con:
                 wav, serial = con.log.parent / 'audio.wav', con.log.parent / 'serial.log'
                 offset, msc_at = serial.stat().st_size, (logs / 'msc.log').stat().st_size
@@ -119,7 +119,6 @@ def main():
         finally:
             if feed:
                 feed.kill()
-            endpoint.close()
     for line in re.findall(r'(?:telephony: (?:call|tch (?:tn|end))|audio: call|audiod: call)[^\r\n]*', text):
         print(line)
     require('PANIC' not in text and 'up_assert' not in text, 'a crash in the log')

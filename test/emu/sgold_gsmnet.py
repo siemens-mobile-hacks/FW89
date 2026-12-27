@@ -26,8 +26,10 @@ def options(doc):
 
 
 @contextmanager
-def phone_on_network(a, *net_options, started=lambda: None, device='', emu_options=()):
-    """The console of the registered phone. `started` runs once the network is up."""
+def phone_on_network(a, *net_options, prepare=lambda flash: None, started=lambda: None, stopping=lambda: None,
+                     device='', emu_options=()):
+    """The console of the registered phone. `prepare` gets the flash copy, `started` runs once the network is up,
+    `stopping` before it goes."""
     base = os.environ.get('FW89_FULLFLASH_' + a.phone.upper())
     if not base or not shutil.which('osmo-bsc') or not shutil.which('osmo-bts-trx'):
         print(f'skipped: needs FW89_FULLFLASH_{a.phone.upper()} and the Osmocom programs (doc/gsm-test-network.md)')
@@ -38,12 +40,14 @@ def phone_on_network(a, *net_options, started=lambda: None, device='', emu_optio
     require(gsmnet_call.net('status').returncode, 'the Osmocom network runs already')
     r = gsmnet_call.net('start', '--cells', '1', *net_options)
     require(r.returncode == 0, 'the Osmocom network did not start: ' + r.stdout[-200:])
-    running = False
+    ready = running = False
     with tempfile.TemporaryDirectory(dir=ROOT / 'build') as directory:
         flash = Path(directory) / 'flash.bin'
         package(a.phone, Path(base).read_bytes(), image, flash)
+        prepare(flash)
         try:
             started()
+            ready = True
             require(gsmnet_call.net('subscriber', gsmnet_call.IMSI).returncode == 0, 'no subscriber')
             con = Console(a.name)
             run(*EMU, 'start', a.name, '--device', f'siemens-{a.phone}{device}', '--flash', flash, '--rw',
@@ -54,4 +58,8 @@ def phone_on_network(a, *net_options, started=lambda: None, device='', emu_optio
         finally:
             if running:
                 subprocess.run([*EMU, 'stop', a.name], cwd=ROOT, check=False)
-            gsmnet_call.net('stop')
+            try:
+                if ready:
+                    stopping()
+            finally:
+                gsmnet_call.net('stop')

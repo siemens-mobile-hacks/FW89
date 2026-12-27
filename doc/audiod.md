@@ -37,7 +37,7 @@ Endpoint `BUS_EP_AUDIOD`; messages `struct audiod_msg` (`include/audiod/audiod.h
 | `AUDIOD_REQ_OPEN` | 0x0402 | slot 0 (replace the track) or 1 (the next track, for gapless), play, start ms (slot 0) or expected current track ID (slot 1) |
 | `AUDIOD_REQ_PLAY`, `PAUSE`, `STOP` | 0x0403-05 | play after the end of a track starts it again |
 | `AUDIOD_REQ_SEEK` | 0x0406 | ms |
-| `AUDIOD_REQ_VOLUME` | 0x0407 | level 0-20, or a step up or down (the volume keys); with `call` set, the calls' own level 1-5 |
+| `AUDIOD_REQ_VOLUME` | 0x0407 | level 0-20, or a step up or down (the volume keys); with `call` set, the calls' own level, 1 to the status's `call_levels` (5; 4 on SGOLD) |
 | `AUDIOD_REQ_EQ` | 0x0408 | preset, or `custom` and five gains of ±12 dB |
 | `AUDIOD_REQ_BEEP` | 0x0409 | key, confirm, error, warning |
 | `AUDIOD_REQ_STATUS` | 0x040A | replies `struct audiod_status` |
@@ -114,8 +114,17 @@ A route that fails to open is opened once more after 300 ms; the log has "audiod
 -5, one more try" and then "opened at the second try" or "the call has no sound". After that it is
 tried again only when the call's volume, output or mute changes.
 
+**SGOLD** (`platform/dsp/sgold_call.c`). A call's sound comes from the phone's own routing script too, from
+its own dump at build time ([hw/audio-scripts.md](hw/audio-scripts.md#a-call-on-sgold)). As the stocks do, a call
+that moves to the loudspeaker or is muted changes over without an end in between, and there are four levels;
+a new call starts at 3. A wired headset is refused (-ENOTSUP), and nothing else has the DSP during a call
+(-EBUSY while a melody still stops; audiod's second try opens it). Each request logs its result with the PMIC's
+registers read back: `audio: call route, earpiece, level 3: 0, PMIC 11 07=… readback=1`. A failure switches
+everything off again.
+
 `fw89 audio call on|off` makes audiod take the phone for in a call, `call SPEAKER [MUTED]` and
-`call-vol N` change it (debug builds; test/emu/call_route_test.py).
+`call-vol N` change it (debug builds; test/emu/call_route_test.py, on SGOLD
+test/emu/sgold_call_test.py).
 
 To test on a phone, in a call: speech both ways on the earpiece; Up (loudspeaker; at level 1 first,
 away from the ear) and whether the other side hears an echo; Down (the other side hears nothing);
@@ -522,8 +531,8 @@ own announcement. The DSP's generator makes the tones, in the call's own route o
 route opened for them, on the output the call had: the earpiece, the loudspeaker or the headset. At
 the ear and in a call they are as loud as the stock's in a call, on the loudspeaker they have the
 stock's level. They move with the call to another output. The next call, or anything that plays, ends
-them. `fw89 audio call-state STATE [CAUSE]` publishes a call's state for tests. SGOLD has none, as it
-has no route for a call.
+them. `fw89 audio call-state STATE [CAUSE]` publishes a call's state for tests. SGOLD has none: FW89
+doesn't drive its DSP's generator yet.
 
 ## Beeps and focus
 

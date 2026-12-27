@@ -816,6 +816,8 @@ the network itself and must run alone, because the network's ports are fixed. Al
 | `telephony_oom.py` | An attach with the heap empty |
 | `gsm-sync/run.py`, `gsm-l1/run.py --board B` | Layer 1 alone, without NuttX |
 | `gsmnet_call.py --board el71\|e71` | One phone calls 1001 on a local MNCC v8 endpoint; needs `libgsm.so.1`. Requires MSC assignment completion, CONNECT ACK, cause 16 and a fresh registration. Signalling only |
+| `test/emu/sgold_gsmnet_call.py --board s66 [--phone c75]` | The same from an SGOLD phone, which FW89's package is made for, with a tone each way: the microphone's must be in the full-rate frames the network gets, the network's in the phone's earpiece and loudspeaker |
+| `test/emu/sgold_gsmnet_sms.py --board s66 [--phone c75]` | An SGOLD phone sends its own number a GSM-7 and a Cyrillic text, gets both back by paging and one more from a sender with a name; the store and the network's database must have each. |
 | `gsmnet_pair.py [--dtmf reject] [--codecs hr [--hr-subslot 1]] [--microphones]` | Two phones call each other from the keypad, both directions, with zero bad FACCH blocks |
 | `gsmnet_cipher.py [--packet] [--calls --codecs efr,fr]` | A5/1: authentication, ciphered location update, TMSI; optionally GPRS contexts and calls |
 | `gsmnet_release.py`, `gsmnet_detach.py`, `gsmnet_reassign.py` | Reject, cancel, answer and hang up; IMSI detach at the MSC; a timeslot change during a call |

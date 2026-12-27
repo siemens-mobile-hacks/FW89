@@ -180,6 +180,9 @@ F6001000 + 2n; the EL71's word is in brackets where it differs.
   MODU_INIT goes out again after the search.
 - The stock writes no buffer offsets at the start of a packet channel (EL71 42A), and there is no
   counterpart of the EL71's receive reference (57A) or of RF_ADAPT (67).
+- A full-rate call starts as on the EL71: after BB_OFF, with the FACCH block set to the fill octets
+  (104-10F = 0301 2B01 2B2B …) and 171 and 172 cleared, TCH_26 goes out as `0001 FFFF tsc 0003 tn 0004` and
+  six zeros. S65v58, S66v34, SK65v50, CX75v25 and C75v24 send the same words (traces on the Osmocom network).
 - Every command goes through pipe 0, word 5, with the EL71's numbers. TCH and PDCH take the EL71's
   parameters. CIPH_KEY is on pipe 0 (EL71: pipe 2). MODU_INIT has seven parameters: I, Q, then words
   8, 9, 10 of EELITE 65, 15 (hex) and the IQ swap (dsp_modu_init_for_band A13401E2).
@@ -340,7 +343,8 @@ EEFULL 5006 (138E), version 0, 34 bytes (offsets hexadecimal):
 | Stock | Same | Chip | What differs |
 |---|---|---|---|
 | CX65v50, C65v56, M65v58, SL65v53, SK65v50 | 881-883 | HD155155 or PMB6270 | compiler's choices; nothing in windows, words or rules |
-| CX70v56 | 884 | HD155155 or PMB6270 | the same |
+| CX70v56, SP65 | 884 | HD155155 or PMB6270; SP65 HD155155 | the same |
+| C6V | 881 | HD155155 or PMB6270 | as the C65, but for the in-band rate changes of AMR (`l1_ratscch_handle_request` A137574A is 95 % the same at A13C85EE, `l1_ratscch_classify_message` A13756E2 not found) |
 | C72v22 | 851 | HD155155 or PMB6270 | as the CX75, in the codec code |
 | CX75v13, CX75v25, M75v25 | 849 | HD155155 | AMR's records moved by six bytes, one more version of the DSP stream |
 | S66v34 | 848 | HD155155 | 31 functions of 4 to 28 instructions not found: too short to tell apart |
@@ -413,8 +417,8 @@ packet uplink goes out half a bit later than a call's. The network's timing adva
 
 ### Differences
 
-- The DSP runs the S66v34 stock's stream on every phone. The other stocks load one of 3941 or 4801 words;
-  the commands and words above are what all of them take.
+- A phone whose stream the build didn't have runs the S66v34's ([sgold-s66-dsp.md](sgold-s66-dsp.md), "The
+  streams of the stocks"); the commands and words above are what all of them take.
 - Both banks use RF triggers 30 and 31 for the ramps, as on the EL71; the stock has a second pair for bank 1.
 - An access burst stands between two ADVANCE events of 0; the stock's has none.
 - Without neighbours the stock's three neighbour monitors of a frame measure the serving cell again; FW89

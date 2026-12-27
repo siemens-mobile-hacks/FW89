@@ -218,10 +218,12 @@ step 12. It is what the stock S75 does with a stereo headset in the emulator; un
 
 The SGOLD stocks (DSP mask 0602) have a script too, with the same words and commands; other are the header
 and the selectors. `audio_scripts.py` finds and simulates it like the SGOLD2 ones, and
-[sgold-board-facts.md](sgold-board-facts.md) facts 34-37 come from it. FW89 doesn't interpret it: it sends
-the S66's loudspeaker route from its own code.
+[sgold-board-facts.md](sgold-board-facts.md) facts 34-37 come from it. FW89 interprets it for a call ("A
+call on SGOLD" below); the players and the recorder send the S66's loudspeaker and microphone routes from
+their own code.
 
-- **Header.** [0] version, [2] mobile type (`hwid_get_mobile_type`), [3] 0602, [4..F] the two DSetScal
+- **Header.** [0] version, [1] mobile type (`audio_routing_init` S65 v58 A128872C compares it with
+  `hwid_get_mobile_type`), [3] 0602, [4..F] the two DSetScal
   sets, [10] on, [11] off, [12] volume, [13] 3, [14] 21 or 1C, [15] 3, [16] A or 5. The S66 and C6V stocks
   have an older one: a word shorter at the start ([1] type, [2] 0602, [3..E], [F] on, [10] off,
   [11..14] 3, 1A, 3, 8) and no volume entry: a volume change there runs the last node that chose by VolSpeech
@@ -234,6 +236,76 @@ the S66's loudspeaker route from its own code.
   A122EB3E, M65 A1201BF2 and A12048BE, C65 A121C962, C6V A12F582E, C72 A12284A6, SL65 A1209752, C75
   A09F460E, ME75 A09F2F82, CF75 A09FABDE, CX75 A0A658C6, M75 A0A60BD2, SK65 A0B41FF2 (the dumps of
   sgold-board-facts.md).
+
+### A call on SGOLD
+
+Addresses are S65 v58's. The code behind a call's sound (`tools/re/sgold_call_functions.txt`: the script's
+interpreter, the selectors, the DSP command senders and the PMIC setters, 58 functions) was compared in all
+16 phones' stocks with `tools/re/sgold_l1_compare.py --list`:
+
+| Stocks | Against S65 v58 |
+|---|---|
+| SP65, CX65 v50, CX70 v56, M65 v58, C65 v56, SK65 v50, SL65 v53 | the same code (one to six small helpers aren't found, of selectors that a call doesn't use) |
+| C72 v22, C75 v24, CF75 v23, ME75 v22 | same senders and PMIC setters; the interpreter is compiled in other pieces |
+| CX75 v13 and v25, M75 v25 | the same; command 39 is one more that does nothing |
+| S66 v34, C6V | same senders and PMIC setters; the older header and no volume entry |
+
+What the traces below show is therefore the script, which each phone has its own of.
+
+- **Which script.** The one of the phone's mobile type. EELITE block 0x45 replaces it when its version is
+  higher and its words 13, 15 and 16 are 3, 3 and A (A128872C); none of the dumps has that block, and
+  FW89 doesn't look for it. Types: CX65, M65 and CX70 share 0, 4 and 5 (their images hold two), CX75 1, M75 2,
+  SP65 3, S65 and S66 6, C65 and C6V 7, C75 9, CF75 10, SL65 11, ME75 13, C72 14, SK65 15.
+- **Selectors** (`audio_routing_selectors_build` A128AC2C): DL_Dest 1 (Speaker), UL_Source 1 (the
+  microphone), AudioMode 1 (Call), MMiOpt 0 for the earpiece or 2 (StdHdsfre) for the loudspeaker, MicMute 1
+  with the microphone on or 0 when it is muted, VolSpeech the level. The volume's mode 5 (rising) is step 1
+  (`audio_routing_set_volume_selectors` A128AFFC).
+- **Requests**, in the order S66 v34 makes them in a call: answered, loudspeaker on or off and
+  mute on or off are each one "on" with the new selectors, with **no "off" before it**; another volume is the
+  volume entry, on the S66 and C6V the last node that chose by VolSpeech; the end is "off".
+- **Volume** has steps 0 to 4, and 0 is silent (gain B9), so a call has four levels. The PMIC's gain (50) of
+  steps 1 to 4:
+
+  | Phones | Earpiece | Loudspeaker |
+  |---|---|---|
+  | S65, S66, SP65, C75, ME75 | 9D 9A 97 94 | 8D 8A 87 84 |
+  | CX65, CX70, M65 | 9C 99 96 93 | as the S65 |
+  | C65, C72, C6V | 9B 97 95 93 | 8E 8C 8A 88 |
+  | SL65, SK65 | 91 91 8E 8E | 89 87 85 82 |
+  | CX75, M75 | 9D 9B 98 95 | 8B 88 85 82 |
+  | CF75 | A0 9D 9A 97 | as the S65 |
+
+  The volume keys of the S66 don't go below 1. The step a call starts with is the user's: 4 in the S65's,
+  S66's and ME75's dumps, 2 in the C65's, C75's, CF75's, CX65's, CX75's, SK65's and SL65's.
+- **DSP commands.** Script command 2D is DSP command 45 with **eight words on pipe 1**
+  (`dsp_control_pcm_player` A13423CE), where the SGOLD2 has four on pipe 2. 25 is command 37 with 9, 9, 18 or 3
+  coefficients by its form (A1342214). 2E, 2F and 3A to 3D end in an error (`audio_routing_execute_command`
+  A124A450). After each command the stock waits, with a limit, until the DSP has read it
+  (`dsp_wait_runtime_pipe1`).
+- **PMIC.** Command 1D's channel 6 (the microphone's supply) is bit 4 of register 07 on the older PMIC and
+  bit 6 of 4D on the newer ([sgold-board-facts.md](sgold-board-facts.md) fact 38).
+- **Command 43 with length FFF7** during a call isn't the script's: `srt_play_note` (A11AC838) sends a tone's
+  resonator.
+
+**Checked with traces.** `tools/re/sgold_call_trace.py FULLFLASH TRACE` finds a call's requests in an emulator
+trace of a stock or of FW89 and compares every DSP command, word for word and in order, and every PMIC write
+with that phone's script. Left out of the PMIC's are the key click (42, 53, 54 around it), the other bits of 07
+(the light's), and 48's source while its amplifier is off; command 41's calibration words are compared apart. An
+answered call matches on S65 v58, S66 v34, C65 v56, CF75 v23, CX65 v50, CX75 v25, C75 v24, ME75 v22, SK65 v50
+and SL65 v53, each on the Osmocom network; loudspeaker on the S66; levels, mute and end on the S65, S66, C65,
+CF75 and ME75; levels on the SK65. The stocks of the C6V, C72, CX70, M65, M75 and SP65 haven't been traced in a
+call: for them the script itself, read from their dumps, is the proof.
+
+**FW89.** `tools/sgold/routes.py` takes from the user's own dumps, at build time, the branches that a call uses
+of each phone's script, 889 to 1060 words a phone; nothing of them is in the repository.
+`platform/audio/route_script.c` runs them (`platform/dsp/sgold_call.c`). Every request of every phone gives the
+same commands in C as in `audio_scripts.py` (`test/host/tools/test_sgold_routes.py`). A phone whose dump the
+build doesn't have gets the script of the nearest phone (`LIKE` in `routes.py`), the build warns, and the log says
+`ANOTHER phone, not this one's`. Differences from the stock, all deliberate:
+
+- A new call starts at level 3, between the stocks' 2 and 4; the level is then the user's.
+- A PMIC write that fails three times gives up the route and switches everything off; the stock restarts the phone.
+- The headset isn't supported on SGOLD (its detection is [sgold-parity.md](../sgold-parity.md)'s).
 
 ### Oracle
 

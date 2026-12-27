@@ -11,6 +11,7 @@ from types import SimpleNamespace
 import sys
 
 from sgold_shell import ROOT, require, wait
+from sgold_full import ffs
 from sgold_gsmnet import options, phone_on_network
 import emu
 import gsmnet_call
@@ -18,9 +19,17 @@ import gsmnet_sms
 from gsmnet import msisdn
 
 
+def empty_store(flash):
+    """A used phone's store can be full, and then nothing is sent: the copy starts with none."""
+    store = '/System/SMS/SMS.dat'
+    if store in ffs(flash, 'FFS', 'ls'):
+        ffs(flash, 'FFS', 'rm', store, write=True)
+
+
 def main():
     a = options(__doc__).parse_args()
-    with phone_on_network(a) as con:
+    # ffs() knows the S66's volumes only.
+    with phone_on_network(a, prepare=empty_store if a.phone == 's66' else lambda flash: None) as con:
         # What gsmnet_sms.py asks of a phone.
         me = SimpleNamespace(name=a.name, board=a.phone, number=msisdn(gsmnet_call.IMSI),
                              log=ROOT / 'build/run' / a.name / 'serial.log')

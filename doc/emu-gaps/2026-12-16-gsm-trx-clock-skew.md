@@ -1,6 +1,7 @@
 # osmo-bts-trx shuts a cell down for TRX clock skew
 
 - Phones: el71, s75, one or two at a time, stock firmware included
+  (SGOLD's S66 and C75 too, one at a time; there `--trace-io DSP,TPU,AFC,PMIC` brings it on in most calls)
 - Status: open, seen again in a network run on 631b8405c5: the emulated phone's clock stalls, and why
   isn't known. The measurements below are from dd0ab6e4fe with external Osmocom (OsmoBTS-TRX 1.12),
   unless they say otherwise

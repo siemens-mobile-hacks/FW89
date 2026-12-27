@@ -22,7 +22,7 @@ No SGOLD phone has a charge-only start: one that is started by its charger start
 
 | Item | SGOLD2 | SGOLD | To do |
 |---|---|---|---|
-| Telephony | yes | on installed images. In the emulator it finds the cell, shows signal and operator, reads the SIM, registers and attaches to GPRS on all three transceivers, with the stock's radio programs ([hw/gsm-l1-sgold.md](hw/gsm-l1-sgold.md#fw89-against-the-stocks)) | SMS, calls with sound and GPRS traffic have not been tried; the call tones are missing; a phone on a live network |
+| Telephony | yes | on installed images. In the emulator it finds the cell, shows signal and operator, reads the SIM, registers and attaches to GPRS on all three transceivers, with the stock's radio programs ([hw/gsm-l1-sgold.md](hw/gsm-l1-sgold.md#fw89-against-the-stocks)); calls have sound both ways by each phone's own routing script ([hw/audio-scripts.md](hw/audio-scripts.md#a-call-on-sgold)) and messages go out and come in on the Osmocom test network | GPRS traffic has not been tried; the call tones are missing; a headset in a call; a phone on a live network |
 | **P2** RAM image per phone | every phone | S66, S65 and SL65 start; only the S66 and S65 write their volumes | hardware ID, cable timing and image check for the other phones |
 | **P3** Bluetooth, PAN, SSH over it | yes | not built, the Settings row is hidden | hardware facts of the S66's and SK65's Bluetooth first |
 | **P4** Fast `memset` | yes | off in every SGOLD image (`Make.defs`) | measure on the S66; no reason is recorded |
