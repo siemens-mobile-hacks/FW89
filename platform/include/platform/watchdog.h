@@ -63,3 +63,5 @@ void watchdog_reset_longest(void);
 bool watchdog_check(void);
 /* Permanently stop servicing the watchdog after a power-off request. */
 void watchdog_shutdown(void);
+/* Serving ended with watchdog_shutdown(), not with a hang. */
+bool watchdog_shut_down(void);

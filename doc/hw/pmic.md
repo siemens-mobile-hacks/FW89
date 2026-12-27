@@ -152,17 +152,24 @@ fast fall of the readings on an old battery (battery.md fact 24) is the cell's s
 
 Both stock firmwares switch off the same way (facts 9–11): SUPPLY_ENABLE_1 = 0x0D, PM_CHARGE_UC low,
 the POWEROFF request, and the 112.5 ms watchdog loop when the request fails or the phone is still
-alive. `power_off()` (`platform/power/power.c`) does this on the SGOLD2 phones (the SGOLD:
+alive. `power_off()` (`platform/power/sgold2_off.c`) does this on the SGOLD2 phones (the SGOLD:
 [pmic-stock-writes.md](pmic-stock-writes.md), "SGOLD user-requested switch-off"). powerd calls it at
 the end of its switch-off ([../powerd.md](../powerd.md)); the UI asks powerd and calls it itself
 only when powerd doesn't answer:
 
-1. End the charge current (`power_charge_end()`, FW89's own step). Stop flash writes (at most 5 s
-   for a running operation) and PCM; DSP standby (`dsp_power_down()`, IDLE).
+1. Stop flash writes (at most 5 s for a running operation). Serve PM_WADOG once and then no more
+   (`power_last_steps()`, `platform/power/going_off.c`, on every phone). The steps after it wait for
+   locks without a limit, and a lock's holder may never run again; the PMIC then switches the phone
+   off 3 s after that toggle. The steps together have to stay below 2.2 s, the stock's longest gap
+   ([watchdog.md](watchdog.md) fact 16); measured on the EL71: 0.35 s from the last toggle to step 5.
+   End the charge current (`power_charge_end()`, FW89's own step) and PCM; DSP standby
+   (`dsp_power_down()`, IDLE).
 2. SUPPLY_ENABLE_1 = the type's "card off" value: 0x0D (facts 13, 14), for an unknown identification
    0x00 on the EL71 and 0x05 on the E71.
 3. Backlight off; panel to sleep.
-4. PM_CHARGE_UC low ([charging.md](charging.md) fact 18).
+4. PM_CHARGE_UC low ([charging.md](charging.md) fact 18). The RTC's mark says "switching off as asked"
+   only now: a hang before it is a watchdog turn-off with the mark of a running phone, which the next
+   start records as a fault ([../logs.md](../logs.md)).
 5. POWER \|= POWEROFF (facts 9, 10, 13).
 6. IRQs masked. If step 5 failed, toggle PM_WADOG whenever more than 112.5 ms have passed, as the
    stock's wrapper does (fact 10, the S75 trace). If it succeeded, one toggle if 450 ms have

@@ -384,6 +384,11 @@ def check_poweroff(phone, since, failures):
     if phone.board == 'el71':
         check_display_off(last, at, failures)
     phone.off_start, phone.off_at = len(phone.trace()) - 1, at
+    # The last steps run unserved (power_last_steps()): within the stock's longest gap.
+    served = max((t for t in phone.toggles(last) if t <= at), default=0)
+    print(f'poweroff: last PM_WADOG toggle {at - served:.3f} s before the request', flush=True)
+    if at - served > WINDOW_S[1]:
+        failures.append(f'poweroff: PM_WADOG left alone for {at - served:.3f} s before the request')
     late = [t for t in phone.toggles(last) if t > at]
     # The emulator's PMIC acts on POWEROFF since pmb887x-emu ef6e5d9226: the phone is off, as on
     # the hardware. Older ones ignore it, and FW89's fallback toggles PM_WADOG until cut off.

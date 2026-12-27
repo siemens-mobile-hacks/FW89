@@ -275,16 +275,19 @@ battery was out.
 - `fw89 hang sleep`, then take the cable off with GSM and the light off: the phone stops in its next
   deep sleep. After the next start Exit log's newest entry has to say `before it: in deep sleep … the
   PLL did not lock`: then the register does keep the mark over the PMIC's cut.
+- `fw89 hang off`: the phone goes off about 3 s after `power: off`, by the PMIC's watchdog, and the next
+  start records that turn-off as a fault.
 - How long a report takes on the real flash: `in <us> us` of the `crash:` line, or the difference
   between its time and the last line's.
 
 ## Tests
 
-`test/emu/hang_test.py` (`hang` and `hang-spansion` in `scripts/check.sh`, each in four parts that run
+`test/emu/hang_test.py` (`hang` and `hang-spansion` in `scripts/check.sh`, each in five parts that run
 side by side): every way `fw89 hang` knows to hang or crash the phone, and a stack overflow. After the
 next start each report must name the kind and the thread, lead to the function that was made to fail,
 hold the log's last line and have a whole report's size; Exit log must show it, and no older record may
-be gone. For a deep sleep that doesn't end it is the mark. The command is in debug images only, and
+be gone. For a deep sleep that doesn't end it is the mark, and for a switch-off that hangs in its last steps that
+the PMIC ends it with no request and no mark of a switch-off as asked. The command is in debug images only, and
 `tools/fw89.py` refuses a release image that holds it. `test_exitlog` starts a phone 200 times that
 crashes at every start: no erase in the crash, a compaction every seventh start, each report whole.
 With `/data` full, read-only or missing, `exit.sav` unreadable or little memory, a full and a damaged

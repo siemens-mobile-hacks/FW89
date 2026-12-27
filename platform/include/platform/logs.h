@@ -56,7 +56,7 @@ enum platform_hang {
 void platform_hang_report(enum platform_hang how, const char *what, int tid, const uint32_t *regs);
 /* Debug images: makes the phone hang or crash in one of the ways PLATFORM_HANG_TESTS names.
  * -EINVAL: no such way. */
-#define PLATFORM_HANG_TESTS "loop block starve masked abort assert nested badsp irq busy flash sleep"
+#define PLATFORM_HANG_TESTS "loop block starve masked abort assert nested badsp irq busy flash off sleep"
 int platform_hang_test(const char *way);
 
 /* Holds (true) or releases (false) the writer's appends while media plays: they wait until the

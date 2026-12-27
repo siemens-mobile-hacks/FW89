@@ -120,6 +120,8 @@ int hal_pmic_irq_masks_init(void);
 int hal_pmic_charge_bit3_clear(void);
 /* PM_CHARGE_UC (GPIO 44) as an output, low (fact 18). */
 void hal_pmic_charge_uc_low(void);
+/* For the test of a hang in the switch-off: takes the bus lock and doesn't return. */
+void hal_pmic_stick(void) __attribute__((noreturn));
 /* PM_CHARGE_UC high: the charge gate on (facts 17, 48). Low instead after a crash. */
 void hal_pmic_charge_uc_high(void);
 /* False, and nothing written, until one of the two above has driven the pin: on boards whose charging

@@ -470,15 +470,21 @@ target_link_options(test_sgold_temperature PRIVATE ${FW89_PLATFORM_SANITIZE})
 add_test(NAME platform.test_sgold_temperature COMMAND test_sgold_temperature)
 
 # The SGOLD phones' restart and switch-off, step by step (doc/hw/sgold-s66-power.md "Restart").
-add_executable(test_sgold_power test_sgold_power.c "${FW89_ROOT}/platform/power/sgold_power.c")
-set_target_properties(test_sgold_power PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
-target_include_directories(test_sgold_power PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/gen-el71"
-	"${FW89_ROOT}/platform/include"
-	"${FW89_ROOT}/hal/include" "${SIEGSM}/include" "${FW89_ROOT}/test/host/lib")
-target_compile_options(test_sgold_power PRIVATE -g -O1 -Wall -Wextra -Wpedantic -Wshadow -Werror
-	${FW89_PLATFORM_SANITIZE})
-target_link_options(test_sgold_power PRIVATE ${FW89_PLATFORM_SANITIZE})
-add_test(NAME platform.test_sgold_power COMMAND test_sgold_power)
+# The SGOLD2 phones' (doc/hw/pmic.md "Switching off").
+foreach(family sgold sgold2)
+	string(REPLACE sgold2_power sgold2_off off ${family}_power)
+	add_executable(test_${off} test_${off}.c "${FW89_ROOT}/platform/power/${off}.c"
+		"${FW89_ROOT}/platform/power/going_off.c")
+	set_target_properties(test_${off} PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
+	target_compile_definitions(test_${off} PRIVATE _GNU_SOURCE)
+	target_include_directories(test_${off} PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/gen-el71"
+		"${FW89_ROOT}/platform/include"
+		"${FW89_ROOT}/hal/include" "${SIEGSM}/include" "${FW89_ROOT}/test/host/lib")
+	target_compile_options(test_${off} PRIVATE -g -O1 -Wall -Wextra -Wpedantic -Wshadow -Werror
+		${FW89_PLATFORM_SANITIZE})
+	target_link_options(test_${off} PRIVATE ${FW89_PLATFORM_SANITIZE})
+	add_test(NAME platform.test_${off} COMMAND test_${off})
+endforeach()
 
 # A new EEFULL block copy the stock's way (platform/power/eefull_write.c over sieeeprom, D130
 # amended 2026-12-18): synthetic partitions, and the E71's own when FW89_FULLFLASH_E71 is set.
