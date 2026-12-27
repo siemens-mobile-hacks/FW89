@@ -270,7 +270,7 @@ def stuck(name, case, flash, work):
                 pass  # its PMIC was faster
             if not caught:
                 continue
-            m = wait(phone.con, r'logs: the phone went off in deep sleep[^\r\n]*', start, 120)
+            m = wait(phone.con, r'logs: the phone went off in deep sleep[^\r\n]*\r?\n', start, 120)
             require('the PLL did not lock' in m[0], m[0])
             wait(phone.con, r'sleep: order A, no deep sleep until the next start: the last one did not end', start, 120)
             phone.rest(20)
