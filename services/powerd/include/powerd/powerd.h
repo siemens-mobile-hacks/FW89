@@ -117,7 +117,7 @@ enum powerd_setting {
 #define POWERD_VALUE_DEFAULT INT32_MIN
 #define POWERD_VIBRATE_JAVA    0x100
 #define POWERD_VIBRATE_PATTERN 0x200
-#define POWERD_VIBRATE_NOTE    0x400 /* a ringtone's: not with a charger or a cable in */
+#define POWERD_VIBRATE_NOTE    0x400 /* an alert's: not with a charger or a cable in */
 #define POWERD_VIBRATE_ONCE    (-2) /* .value with a pattern: play it once */
 
 /* The stock's vibration patterns. An image has those its build found in the fullflash. */

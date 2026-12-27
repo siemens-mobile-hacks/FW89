@@ -33,6 +33,16 @@
    volume mounted read-only reports no write permission on its root. */
 #define FW89_DIR_CACHE     "/cache"
 #define FW89_DIR_CONFIG    "/config"
+/* The drives in the order in which every list of them shows them. A phone doesn't have all of them.
+   A further one goes before FW89_DRIVE_APPS. platform/paths.h has the same order for the firmware. */
+enum fw89_drive {
+	FW89_DRIVE_PHONE,  /* FW89_DIR_DATA */
+	FW89_DRIVE_CACHE,  /* FW89_DIR_CACHE */
+	FW89_DRIVE_CONFIG, /* FW89_DIR_CONFIG */
+	FW89_DRIVE_APPS,   /* /app, the installed packages */
+	FW89_DRIVE_CARD,   /* FW89_DIR_CARD */
+	FW89_DRIVES
+};
 #define FW89_NAME_MAX_DATA 126 /* UTF-16 units of a file name on /data; no more bytes always fit */
 
 /* A UTF-8 name's length as the drives count it, in UTF-16 units: FW89_NAME_MAX_DATA on /data, 255

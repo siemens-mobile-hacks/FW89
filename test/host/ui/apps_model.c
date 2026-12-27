@@ -37,13 +37,22 @@ static const struct {
 	const char *name, *title, *bundle;
 	uint16_t icon;
 	uint8_t kind, state;
-	bool hidden;
+	bool hidden, system;
+	const char *library; /* that it uses */
 } packages[] = {
-        {"calculator", "Calculator", "calculator", FW89_ICON_CARDS, FW89_MODULE_UI, 0, false},
-        {"disk_usage", "Disk usage", "disk_usage", FW89_ICON_FOLDER_SIMPLE, FW89_MODULE_UI, 0, false},
-        {"j2me", "Java", "j2me", FW89_ICON_COFFEE, FW89_MODULE_UI, 0, true},
-        {"notes", "Notes", "documents", FW89_ICON_NONE, FW89_MODULE_UI, FW89_STORE_WAITING, false},
-        {"ffmpeg", NULL, "ffmpeg", FW89_ICON_NONE, FW89_MODULE_LIBRARY, 0, false},
+        {"calculator", "Calculator", "calculator", FW89_ICON_CARDS, FW89_MODULE_UI, 0, false, false, NULL},
+        {"disk_usage", "Disk usage", "disk_usage", FW89_ICON_FOLDER_SIMPLE, FW89_MODULE_UI, 0, false,
+                false, NULL},
+        {"ffmpeg", "FFmpeg video decoders", "ffmpeg", FW89_ICON_NONE, FW89_MODULE_LIBRARY, 0, false, false,
+                NULL},
+        {"j2me", "Java", "j2me", FW89_ICON_COFFEE, FW89_MODULE_UI, 0, true, false, "javavm"},
+        {"j2me", "Java", "j2me", FW89_ICON_NONE, FW89_STORE_FILES, 0, false, false, NULL},
+        {"javavm", NULL, "j2me", FW89_ICON_NONE, FW89_MODULE_LIBRARY, 0, false, false, NULL},
+        {"notes", "Notes", "documents", FW89_ICON_NONE, FW89_MODULE_UI, FW89_STORE_WAITING, false, false,
+                NULL},
+        {"t9en", "English T9 dictionary", "t9en", FW89_ICON_NONE, FW89_MODULE_LIBRARY, 0, false, true, NULL},
+        {"textlib", "Text library", "textlib", FW89_ICON_NONE, FW89_MODULE_LIBRARY, 0, false, false, NULL},
+        {"video", "Video", "video", FW89_ICON_PLAY, FW89_MODULE_UI, 0, true, false, "ffmpeg"},
 };
 #define N_PACKAGES (sizeof(packages) / sizeof(packages[0]))
 static bool uninstalled[N_PACKAGES];
@@ -68,6 +77,8 @@ int __wrap_fw89_store_item(int index, struct fw89_store_item *out) {
 		out->kind = packages[i].kind;
 		out->state = packages[i].state;
 		out->hidden = packages[i].hidden;
+		out->system = packages[i].system;
+		out->files = packages[i].kind == FW89_STORE_FILES ? 3 : 0;
 		out->size = 40960;
 		out->code_size = 30000;
 		out->data_size = 512;
@@ -76,11 +87,27 @@ int __wrap_fw89_store_item(int index, struct fw89_store_item *out) {
 	return -ENOENT;
 }
 
+int __wrap_fw89_store_count(void);
+int __wrap_fw89_store_count(void) {
+	int n = 0;
+	for (unsigned i = 0; i < N_PACKAGES; i++)
+		n += !uninstalled[i];
+	return n;
+}
+
+int __wrap_fw89_store_library(int index, unsigned k, char *name, size_t len);
+int __wrap_fw89_store_library(int index, unsigned k, char *name, size_t len) {
+	for (unsigned i = 0; i < N_PACKAGES; i++)
+		if (!uninstalled[i] && index-- == 0 && k == 0 && packages[i].library)
+			return snprintf(name, len, "%s", packages[i].library) > 0;
+	return 0;
+}
+
 int __wrap_fw89_store_find(const char *name);
 int __wrap_fw89_store_find(const char *name) {
 	struct fw89_store_item it;
 	for (int i = 0; __wrap_fw89_store_item(i, &it) == 0; i++)
-		if (!strcmp(it.name, name))
+		if (it.kind != FW89_STORE_FILES && !strcmp(it.name, name))
 			return i;
 	return -ENOENT;
 }

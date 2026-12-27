@@ -20,8 +20,9 @@
 static uint16_t ring[BLOCKS * VM_WORDS];
 static uint64_t times[BLOCKS];
 
-const struct mic_port mic_port = {.flag = 1u << 6, .buffer = DSP_PCM_BUFFER, .words = VM_WORDS,
+static const struct mic_port port = {.flag = 1u << 6, .buffer = DSP_PCM_BUFFER, .words = VM_WORDS,
         .samples = VM_WORDS, .late_us = 6000, .blocks = BLOCKS, .ring = ring, .time = times};
+const struct mic_port *mic_port = &port;
 
 static int vm_command(uint16_t mode) {
 	const uint16_t words[7] = {mode, 0x7FFF, 0, 0, 0, 0, 0};
@@ -30,6 +31,16 @@ static int vm_command(uint16_t mode) {
 
 bool mic_port_rate(unsigned int rate) {
 	return rate == DSP_MIC_NARROW || rate == DSP_MIC_WIDE;
+}
+
+/* The recorder drops frames while the flag is set, so there is never a younger block. */
+bool mic_port_block(struct mic_block *b) {
+	*b = (struct mic_block){.at = port.buffer};
+	return hal_dsp_flags() & port.flag;
+}
+
+void mic_port_taken(void) {
+	hal_dsp_flags_clear(port.flag);
 }
 
 int mic_port_hold(void) {
@@ -53,10 +64,6 @@ int mic_port_start(void) {
 void mic_port_stop(bool command) {
 	if (command)
 		vm_command(0);
-	hal_dsp_flags_clear(mic_port.flag);
+	mic_port_taken();
 	audio_route_close(AUDIO_ROUTE_RECORD);
-}
-
-int dsp_mic_read(int16_t *pcm, size_t cap, uint32_t *age_us, unsigned int timeout_ms) {
-	return mic_read((uint16_t *)pcm, cap, age_us, timeout_ms);
 }

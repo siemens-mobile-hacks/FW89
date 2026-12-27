@@ -524,7 +524,7 @@ static void powerd_serve(void) {
 			if (tel_n < sizeof(tel_ops) / sizeof(tel_ops[0]))
 				snprintf(tel_ops[tel_n++], sizeof(tel_ops[0]), "vibrate %s%d %d",
 				        req.id & POWERD_VIBRATE_PATTERN ? "pattern " : "",
-				        (int)req.id & ~POWERD_VIBRATE_PATTERN, (int)req.value);
+				        (int)req.id & ~(POWERD_VIBRATE_PATTERN | POWERD_VIBRATE_NOTE), (int)req.value);
 			pthread_mutex_unlock(&tel_lock);
 			req.value = req.value ? 78 : 0;
 			if (asked)

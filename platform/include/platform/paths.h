@@ -23,4 +23,16 @@
 #define FW89_CARD_VAR      "/card/fw89var"
 #define FW89_CARD_LOGS     FW89_CARD_VAR "/logs"
 
+/* The drives in the order in which every list has them: the USB disks and the OBEX folders here, the
+   apps' lists by enum fw89_drive (sdk/include/fw89/fs.h; test_sdk checks that the two agree). A
+   further drive goes before PLATFORM_DRIVE_APPS. */
+enum platform_drive {
+	PLATFORM_DRIVE_DATA,
+	PLATFORM_DRIVE_CACHE,
+	PLATFORM_DRIVE_CONFIG,
+	PLATFORM_DRIVE_APPS, /* /app, the installed packages */
+	PLATFORM_DRIVE_CARD,
+	PLATFORM_DRIVES
+};
+
 #endif

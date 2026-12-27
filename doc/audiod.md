@@ -197,18 +197,16 @@ offset (a high-pass at about 10 Hz).
   output thread runs the capture (it owns the DSP's start and stop) and moves the blocks on.
 - **At the switch-off** powerd's stop has the value `AUDIOD_STOP_ALL`: it ends a capture with -ESHUTDOWN and
   waits up to 1.5 s until its reader has let go, which it does once its file is safe (without `CAPTURE_STOP`:
-  audiod is busy with the wait). So far the SGOLD's
-  powerd sends it; an ordinary `STOP` leaves a capture alone.
+  audiod is busy with the wait). An ordinary `STOP` leaves a capture alone.
 - **A DSP that gives nothing** for 2 s (SGOLD) ends the capture with -EIO.
 - **At its ends.** Up to 80 ms (160 ms at 8 kHz) that the DSP is still collecting are lost when a
   capture stops.
 - **SDK.** `fw89_audio_capture_start/read/dropped/stop` (fw89/audio.h, sdk/guide.md).
 - **Phones.** EL71, E71 and S68 (and the S75's DSP code, whose emulator has no microphone);
-  the SGOLD phones with their own microphone. Their DSP gives AMR frames of 20 ms at 8 kHz
-  ([hw/sgold-s66-dsp.md](hw/sgold-s66-dsp.md), "The microphone"), which `out_sgold.c` decodes; at 16 kHz they
-  are resampled and hold nothing above 3.4 kHz. A capture at `AUDIOD_CAPTURE_AMR` in place of a rate gets
-  the frames themselves (-ENOTSUP elsewhere; `AUDIOD_FLAG_MIC_AMR` in the status tells).
-- **Test.** `fw89 mic SECONDS [RATE] [stall] [/FILE]` prints the blocks' continuity and the driver's
+  the SGOLD phones with their own microphone. Their DSP gives PCM frames of 160 samples through a
+  routine of FW89's own ([hw/sgold-s66-dsp.md](hw/sgold-s66-dsp.md), "FW89's PCM recorder"); where that fails,
+  `out_sgold.c` decodes the mask ROM's 8 kHz AMR frames and resamples them, and the log says so.
+- **Test.** `fw89 mic SECONDS [RATE] [stall] [mute] [/FILE]` prints the blocks' continuity and the driver's
   statistics (late and lost blocks, the time between them, the longest copy) and writes a WAV.
   `test/emu/mic_test.py` (check.sh `mic`) feeds 1 and 6 kHz: 500 of 500 blocks in 10 s with no
   step over 30 ms, both tones equally strong at 16 kHz, a play request refused meanwhile; then
@@ -639,7 +637,7 @@ owner. A volume step's wait suspends the request instead of blocking the player.
 ## MIDI
 
 MIDI files (`.mid`, `.midi`, `.kar`, up to 256 KiB) and MIDI data (`AUDIOD_REQ_MIDI`, Java's
-sounds) play the way the stock firmware plays them: the DSP's mask ROM synthesises, from the
+sounds) play locally the way the stock firmware plays them: the DSP's mask ROM synthesises, from the
 stock instrument bank, records the ARM sends every 20 ms
 ([hw/dsp-midi.md](hw/dsp-midi.md) has the protocol). There is no PCM, resampler or EQ on this
 path.
@@ -680,8 +678,17 @@ path.
   output, and `test/emu/midi_test.py` in the emulator (a MIDI file in the player and
   `test/java/midi.jar`, captures checked).
 
-There is no ARM synth: a player output without the `midi_*` ops has no MIDI (opening MIDI data fails
-with `-ENOTSUP`, a MIDI file finds no decoder).
+### Bluetooth MIDI
+
+The DSP synth plays directly to the local route. With a Bluetooth sink, the output thread instead
+renders the same player's voices on the ARM in 5 ms slots. It sends stereo PCM at the negotiated
+44.1 or 48 kHz through the usual Bluetooth volume control and SBC or AAC encoder. The oscillators
+and percussion approximate the instruments, so their timbres differ from the DSP's. The bank
+still supplies zone selection and drum pans. Local-only ringing keeps the DSP route.
+
+Connecting headphones during playback switches at a frame boundary. Losing the stream pauses the
+track or waits for a requested reconnect, as for PCM. `bluetooth-midi` checks the pitch of a
+MIDI note decoded from the headset's packets and exercises its playback controls.
 
 ### SGOLD (S65/S66)
 

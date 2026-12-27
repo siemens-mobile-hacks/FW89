@@ -221,8 +221,8 @@ it on, and holds every request to this:
 
 The stock has none of the last three. Only its two players, the rhythm player (`SndPly_RS_VibraOff`
 A06E53FE) and the SRT player (`SndPly_SRT_RingerAndVibraOff` A06E5F30), and the test commands
-(`vibra_test_on` A0512422 and its neighbours) call `SetVibration` (EL71); no exit or switch-off path writes the register. A motor that is on when
-the stock crashes or hangs runs until the restart writes the PMIC's start image or the PMIC's watchdog
+(`vibra_test_on` A0512422 and its neighbours) call `SetVibration` (EL71); no exit or switch-off path
+writes the register. A motor that is on when the stock crashes or hangs runs until the restart writes the PMIC's start image or the PMIC's watchdog
 switches the phone off, about 3 s after its last toggle.
 
 Read-only checks with `eelite_find` and `vibra_parse` found ten usable curves in EL71 v45,
@@ -317,7 +317,9 @@ sample (`VL_OnDemoTimer`, `0x1388`).
 **How long:** a call's and an alarm's repeat as long as it rings. A message's lasts as long as its tone may,
 a setting of 1 to 99 s with 5 s as the factory's (`GetAudioMessagesDuration` EL71 A06414D2, events A0842050):
 5.06 s measured on the EL71, 9.0 s on an S75 set to 9. With a charger or a cable in none plays
-(`vibra_accessory_locked`, [the accessory lock](#accessory-lock)).
+(`vibra_accessory_locked`, [the accessory lock](#accessory-lock)). With the ringtones switched off (held
+`*`, S75) calls and messages vibrate as before. How a second call vibrates during a call isn't known; its setting is Chopper. FW89 gives
+one 400 ms pulse for it, for a call lost and for an alarm during a call.
 
 **Lights:** a file's records of the types `0x00` to `0x0F` switch the lights through `SetIllumination`.
 FW89 leaves them out.
@@ -351,6 +353,21 @@ The S66 has a list "Off" and six tunes (43 and 36 to 40; A14449CA, `A144491A` ma
 the menu entry's pointer is at A0B84AA0), which plays the tune under the focus for 3 s (`0xBB8`), but its
 Audio Settings show only "Vibrating Alert", on or off. Its service
 menu's test (`VibraTest_Open` A1581D30) plays tone 43 for 10 s.
+
+### Event by event
+
+What vibrates, at the first start's settings. In every row the stock's rhythm is also FW89's, which counts in
+10 ms ticks.
+
+| | EL71, E71, S75, S68: stock | FW89 | SGOLD: stock | FW89 |
+|---|---|---|---|---|
+| Call | Standard, while it rings | the same | the phone's tune, while it rings | the same |
+| Message | Chopper, 5 s | the same | the phone's tune, 2.3 to 2.5 s | the same tune, 2.3 s |
+| Alarm, reminder | Mosquito, while it rings | the same | not measured | the phone's tune, while it rings |
+| Second call, lost call, alarm in a call | not measured | one pulse of 400 ms | not measured | 240 ms, 130 off, 160 ms |
+| A sample in the settings | 5 s | one round | S66: 3 s | one round |
+| The service menu's test | 1 s on, 1 s off, 10 s | the same, in Developer | S66: tone 43, 10 s | the phone's tune, 10 s |
+| A MIDlet | 9 ms on, 9 off | 10 on, 10 off | 245 on, 65 off | 240 on, 60 off |
 
 ### Choosing in FW89
 
@@ -473,17 +490,30 @@ vibration on the S75 v40 leaves the motor off with the data cable, the USB cable
 the music set, and runs it with either headset. A plain charger plugged into the running phone turns
 it off too. The S66 v34 leaves the motor off with the data cable and with the plain charger.
 
-FW89 keeps the lock for MIDlets: with a charger, and on SGOLD2 with what the connector's code names a
+FW89 keeps the lock for MIDlets, calls, messages, alarms and ringtones: with a charger, and on SGOLD2 with what the connector's code names a
 cable or another accessory but no headset (`accessory_vibra_locked()`,
-`platform/accessory/accessory.c`). On SGOLD FW89 doesn't read the connector, so a MIDlet vibrates there
-with a data cable in. FW89's own vibrations have no lock: a phone that charges vibrates for a call.
+`platform/accessory/accessory.c`). On SGOLD FW89 doesn't read the connector, so it vibrates there
+with a data cable in. `fw89_app_vibrate()` and the Developer app have no lock.
 
 ### Emulator verification
 
 `test/emu/vibration_test.py` (EL71, E71, S75, S68, S66) checks the register trace: drive zero at boot;
+the list of patterns, which plays the one under the focus;
 pulses of 20, 50, 100 and 200 ms no more than 4 ms too long; a replacement at a different strength,
-a backlight change during it and a cancellation after the replaced deadline; and the MIDlet's seven
-lengths, pulse by pulse, while it draws without a pause and a thread of it computes.
+a backlight change during it and a cancellation after the replaced deadline; each of the
+stock's patterns and its own test, run by run, against the files in the fullflash; the MIDlet's seven
+lengths, pulse by pulse, while it draws without a pause and a thread of it computes; and that a crash
+stops the motor. `test/host/powerd/test_vibration.c` tries to break the limit with overlapping, repeated
+and replaced requests of several senders and with a motor thread that hangs.
 
 These checks establish the register
 sequence and timing only. Motor response still needs handset testing.
+
+## To test on a phone
+
+The emulator shows what is written to the motor's register, not what the motor does with it.
+
+- Settings › Sound › Call vibration: each pattern feels as the stock's of the same name, and moving on stops it.
+- A call, a message and an alarm vibrate in the chosen pattern, and with a charger in not at all.
+- Developer › Crash now while the motor runs: it stops at once.
+- An SGOLD phone rings as with its stock.

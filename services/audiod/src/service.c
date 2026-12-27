@@ -720,7 +720,6 @@ static int handle(struct service *s, const struct bus_msg *req, size_t size,
 			reply->flags |= s->ring.paused ? AUDIOD_FLAG_RINGING : 0;
 			reply->flags |= s->call_speaker ? AUDIOD_FLAG_CALL_SPEAKER : 0;
 			reply->flags |= s->call_muted ? AUDIOD_FLAG_CALL_MUTED : 0;
-			reply->flags |= s->pc.out->capture_amr ? AUDIOD_FLAG_MIC_AMR : 0;
 			*with_status = true;
 			return 0;
 		case AUDIOD_REQ_FOCUS:

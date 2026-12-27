@@ -202,8 +202,11 @@ def main():
                 pulse(100, ms)
                 emu.phone_sleep(phone.name, ms / 1000 + 0.3)
             emu.phone_sleep(phone.name, APART)
-            pulse(60, 2000)
-            pulse(100, 10000)
+            # Both in one line, so that a slow host doesn't part them.
+            out = phone.command('powerd vibrate 60 2000; fw89 powerd vibrate 100 10000',
+                                rb'(?s)powerd: vibrate -?\d+\r?\n.*powerd: vibrate -?\d+\r?\n')
+            if not out or out.count('powerd: vibrate 0') != 2:
+                raise SystemExit(f'FAIL two vibration requests: {out}')
             if not phone.command('powerd set brightness 1', rb'powerd: set 0\r?\n'):
                 raise SystemExit('FAIL brightness during vibration')
             emu.phone_sleep(phone.name, 2.2)
@@ -252,7 +255,7 @@ def main():
             (first, some, a), (second, _, b), *_ = both
             long = sum(both[-1][:2]) - second
             rest = min(some, 0.5) * (130 / 240 if sgold else 1)
-            check(0 < a <= b <= 84 and rest - TICK < second - first - some < rest + 2 * TICK + LATE and
+            check(0 < a < b <= 84 and rest - TICK < second - first - some < rest + 2 * TICK + LATE and
                   1.5 < long < 9, f'replaced after a rest of {(second - first - some) * 1000:.0f} ms for '
                   f'{some * 1000:.0f} ms on, cancelled after {long:.2f} s, not at the first one\'s end')
             ons = [n for _, n, _ in both]

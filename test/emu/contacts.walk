@@ -36,7 +36,7 @@ key end
 key center
 key 0                           # Files
 expect files/drives
-key down
+key up                          # the card is the last drive
 key center
 expect files/folder
 key down                        # past the folder Many

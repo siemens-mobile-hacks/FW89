@@ -10,17 +10,13 @@
 
 struct package {
 	char name[48];
-	char title[96];  /* the friendly name, "" for none */
-	char bundle[48]; /* its package's name */
-	int kind;
-	bool memory; /* run from its file, not installed */
+	struct fw89_store_package p; /* from the last build; no parts: it is gone */
 	struct detail rows;
 };
 
 /* The uninstall that is being asked for or runs. */
 static struct {
-	struct package p;
-	char target[56]; /* "NAME.elf", "NAME.so" or "BUNDLE.pkg89" */
+	char target[40], title[64];
 	gone_fn gone;
 } g;
 
@@ -37,74 +33,111 @@ static const char *kind_key(int kind) {
 	}
 }
 
-const char *package_state(const struct fw89_store_item *it, char *buf, size_t len) {
+const char *package_state(int state, const char *missing, char *buf, size_t len) {
 	static const char *const keys[] = {
 	        "apps.ready", "apps.waiting", "apps.rebuild", "apps.stale"};
-	const char *label = fw89_tr(keys[it->state & 3]);
-	bool named = (it->state == FW89_STORE_WAITING || it->state == FW89_STORE_REBUILD) && *it->missing;
-	snprintf(buf, len, "%s%s%s", label, named ? " " : "", named ? it->missing : "");
+	const char *label = fw89_tr(keys[state & 3]);
+	bool named = (state == FW89_STORE_WAITING || state == FW89_STORE_REBUILD) && *missing;
+	snprintf(buf, len, "%s%s%s", label, named ? " " : "", named ? missing : "");
 	return buf;
 }
 
-/* --- Uninstall ------------------------------------------------------------------------------ */
+/* --- Information ---------------------------------------------------------------------------- */
 
-static void fill(struct package *p) {
-	struct fw89_store_item it;
-	char buf[96], size[24];
-	int i = fw89_store_find(p->name);
-	p->rows.n = 0;
-	if (i < 0 || fw89_store_item(i, &it)) {
-		/* A bundle's files are not found by name: look among them. */
-		for (i = 0; fw89_store_item(i, &it) == 0; i++)
-			if (it.kind == FW89_STORE_FILES && !strcmp(it.name, p->name))
-				break;
-		if (fw89_store_item(i, &it))
-			return;
-	}
-	p->kind = it.kind;
-	snprintf(p->bundle, sizeof(p->bundle), "%s", it.bundle);
-	snprintf(p->title, sizeof(p->title), "%s", it.title ? it.title : "");
-	if (it.title)
-		detail_add(&p->rows, "apps.id", it.name);
-	if (it.kind != FW89_STORE_FILES)
-		detail_add(&p->rows, "apps.version", it.version);
-	detail_add(&p->rows, "apps.kind", fw89_tr(kind_key(it.kind)));
-	detail_add(&p->rows, "apps.state", package_state(&it, buf, sizeof(buf)));
-	if (strcmp(it.bundle, it.name))
-		detail_add(&p->rows, "apps.bundle", it.bundle);
-	fw89_format_size(size, sizeof(size), it.size);
-	detail_add(&p->rows, "apps.size", size);
-	if (it.kind == FW89_STORE_FILES) {
-		snprintf(buf, sizeof(buf), "%u", it.files);
-		detail_add(&p->rows, "apps.files", buf);
-	} else {
-		fw89_format_size(size, sizeof(size), it.code_size);
-		detail_add(&p->rows, "apps.code", size);
-		fw89_format_size(size, sizeof(size), it.hot_size);
-		detail_add(&p->rows, "apps.hot", size);
-		fw89_format_size(size, sizeof(size), it.data_size);
-		snprintf(buf, sizeof(buf), "%s%s", size, it.open ? fw89_tr("apps.in_use") : "");
-		detail_add(&p->rows, "apps.ram", buf);
-	}
-	char provider[48], min[16];
-	for (unsigned k = 0; fw89_store_requires(i, k, provider, sizeof(provider), min, sizeof(min));
-	        k++) {
-		snprintf(buf, sizeof(buf), "%s %s %s", provider, *min ? ">=" : "", min);
-		detail_add(&p->rows, "apps.requires", buf);
-	}
-	p->memory = it.memory;
-	if (it.memory)
-		detail_add(&p->rows, "apps.where", fw89_tr("apps.memory_only"));
-	if (it.flasher_only)
-		detail_add(&p->rows, "apps.where", fw89_tr("apps.flasher_only"));
+static const char *part_name(const struct fw89_store_item *it, char *buf, size_t len) {
+	if (it->kind == FW89_STORE_FILES)
+		return fw89_trn("files.n_files", (int)it->files, buf, len);
+	snprintf(buf, len, "%s%s", it->name, it->kind == FW89_MODULE_LIBRARY ? ".so" : ".elf");
+	return buf;
 }
+
+static bool of_package(const struct fw89_store_package *p, const char *module) {
+	struct fw89_store_item it;
+	for (unsigned k = 0; k < p->parts && k < FW89_STORE_PARTS; k++)
+		if (!fw89_store_item(p->part[k], &it) && it.kind != FW89_STORE_FILES && !strcmp(it.name, module))
+			return true;
+	return false;
+}
+
+/* What the package's parts need that it doesn't bring, each once. */
+static void add_needs(struct detail *d, const struct fw89_store_package *p) {
+	char provider[48], min[16], buf[96];
+	const unsigned first = d->n;
+	for (unsigned k = 0; k < p->parts && k < FW89_STORE_PARTS; k++)
+		for (unsigned r = 0; fw89_store_requires(
+		             p->part[k], r, provider, sizeof(provider), min, sizeof(min));
+		        r++) {
+			snprintf(buf, sizeof(buf), "%s %s %s", provider, *min ? ">=" : "", min);
+			bool known = of_package(p, provider);
+			for (unsigned i = first; i < d->n; i++)
+				known |= !strcmp(d->value[i], buf);
+			if (!known)
+				detail_add(d, "apps.requires", buf);
+		}
+}
+
+static void fill(struct package *v) {
+	struct fw89_store_package *p = &v->p;
+	struct detail *d = &v->rows;
+	struct fw89_store_item it;
+	char buf[160], size[24];
+	uint32_t code = 0, hot = 0, data = 0;
+	d->n = 0;
+	if (fw89_store_package(v->name, p)) {
+		memset(p, 0, sizeof(*p));
+		return;
+	}
+	if (p->version[0])
+		detail_add(d, "apps.version", p->version);
+	fw89_format_size(size, sizeof(size), p->size);
+	detail_add(d, "apps.size", size);
+	detail_add(d, "apps.kind", fw89_tr(kind_key(p->kind)));
+	if (p->system || p->users[0]) {
+		snprintf(buf, sizeof(buf), "%s%s%s", p->system ? fw89_tr("apps.phone_itself") : "",
+		        p->system && p->users[0] ? ", " : "", p->users);
+		detail_add(d, "apps.used_by", buf);
+	} else if (fw89_store_unused(p)) {
+		detail_add(d, "apps.used_by", fw89_tr("apps.unused_long"));
+	}
+	detail_add(d, "apps.state", package_state(p->state, p->missing, buf, sizeof(buf)));
+	for (unsigned k = 0; p->parts > 1 && k < p->parts && k < FW89_STORE_PARTS; k++)
+		if (!fw89_store_item(p->part[k], &it)) {
+			char name[48];
+			fw89_format_size(size, sizeof(size), it.size);
+			snprintf(buf, sizeof(buf), "%s · %s", part_name(&it, name, sizeof(name)), size);
+			detail_add(d, "apps.part", buf);
+		}
+	if (strcmp(p->title, p->name))
+		detail_add(d, "apps.id", p->name);
+	for (unsigned k = 0; k < p->parts && k < FW89_STORE_PARTS; k++)
+		if (!fw89_store_item(p->part[k], &it)) {
+			code += it.code_size;
+			hot += it.hot_size;
+			data += it.data_size;
+		}
+	fw89_format_size(size, sizeof(size), code);
+	detail_add(d, "apps.code", size);
+	fw89_format_size(size, sizeof(size), hot);
+	detail_add(d, "apps.hot", size);
+	fw89_format_size(size, sizeof(size), data);
+	snprintf(buf, sizeof(buf), "%s%s", size, p->open ? fw89_tr("apps.in_use") : "");
+	detail_add(d, "apps.ram", buf);
+	add_needs(d, p);
+	if (p->memory)
+		detail_add(d, "apps.where", fw89_tr("apps.memory_only"));
+	if (p->flasher_only)
+		detail_add(d, "apps.where", fw89_tr("apps.flasher_only"));
+}
+
+/* --- Uninstall ------------------------------------------------------------------------------ */
 
 static void uninstalled(fw89_screen *s, int ret, const char *why) {
 	if (ret) {
 		fw89_error(why);
 		return;
 	}
-	fw89_toast(why, FW89_ICON_TRASH);
+	char line[200];
+	fw89_toast(fw89_store_titled(g.title, g.target, why, line, sizeof(line)), FW89_ICON_TRASH);
 	g.gone(s);
 }
 
@@ -117,59 +150,38 @@ static void uninstall_done(fw89_screen *s, bool left) {
 		        g.target, uninstalled);
 }
 
-static void ask(fw89_screen *s) {
-	char text[600], title[96];
-	if (fw89_store_title(g.target, title, sizeof(title)))
-		snprintf(title, sizeof(title), "%s", g.target);
+/* All of the package that is its own; a library that others use goes with them or stays. */
+void package_uninstall(fw89_screen *s, const char *name, gone_fn gone) {
+	struct fw89_store_package p;
+	char text[600];
+	if (fw89_store_package(name, &p))
+		return;
+	snprintf(g.target, sizeof(g.target), "%s", p.target);
+	snprintf(g.title, sizeof(g.title), "%s", p.title);
+	g.gone = gone;
 	unsigned users = fw89_store_uninstall_text(g.target, text, sizeof(text));
 	struct fw89_dialog dlg = {.icon = FW89_ICON_TRASH,
 	        .tone = FW89_TONE_DANGER,
-	        .title = fw89_tr(g.p.memory ? "apps.remove_title" : "files.uninstall_title"),
-	        .name = title,
+	        .title = fw89_tr(p.memory ? "apps.remove_title" : "files.uninstall_title"),
+	        .name = p.title,
 	        .text = text,
-	        .left = fw89_tr(users        ? "store.uninstall_all"
-	                        : g.p.memory ? "apps.remove"
-	                                     : "apps.uninstall"),
+	        .left = fw89_tr(users      ? "store.uninstall_all"
+	                        : p.memory ? "apps.remove"
+	                                   : "apps.uninstall"),
 	        .right = fw89_tr("ui.cancel"),
 	        .done = uninstall_done};
 	fw89_dialog_show(s, &dlg);
 }
 
-static void scope_chosen(fw89_screen *s, int index) {
-	if (index < 0)
-		return;
-	if (index == 0)
-		snprintf(g.target, sizeof(g.target), "%s%s", g.p.name,
-		        g.p.kind == FW89_MODULE_LIBRARY ? ".so" : ".elf");
-	else
-		snprintf(g.target, sizeof(g.target), "%s.pkg89", g.p.bundle);
-	ask(s);
-}
-
-/* Uninstall removes the whole package; a module of a package with another name may go alone. */
-void package_uninstall(fw89_screen *s, const char *name, gone_fn gone) {
-	memset(&g.p, 0, sizeof(g.p));
-	snprintf(g.p.name, sizeof(g.p.name), "%s", name);
-	fill(&g.p);
-	g.gone = gone;
-	if (g.p.bundle[0] && strcmp(g.p.bundle, g.p.name)) {
-		const char *items[] = {fw89_tr("apps.uninstall_module"), fw89_tr("apps.uninstall_package")};
-		fw89_sheet(s, fw89_tr("apps.uninstall"), items, 2, 0, scope_chosen);
-		return;
-	}
-	snprintf(g.target, sizeof(g.target), "%s.pkg89", g.p.bundle[0] ? g.p.bundle : g.p.name);
-	ask(s);
-}
-
-/* --- Information ---------------------------------------------------------------------------- */
+/* --- The information screen ----------------------------------------------------------------- */
 
 static void info_build(fw89_screen *s) {
-	struct package *p = fw89_screen_ctx(s);
-	fill(p);
-	fw89_title(s, p->title[0] ? p->title : p->name);
-	detail_list(s, &p->rows);
-	fw89_softkeys(s, fw89_tr(p->memory ? "apps.remove" : "apps.uninstall"), FW89_ICON_NONE,
-	        fw89_tr("ui.back"));
+	struct package *v = fw89_screen_ctx(s);
+	fill(v);
+	fw89_title_data(s, v->p.parts ? v->p.title : v->name);
+	detail_list(s, &v->rows);
+	fw89_softkeys(s, v->p.parts ? fw89_tr(v->p.memory ? "apps.remove" : "apps.uninstall") : NULL,
+	        FW89_ICON_NONE, fw89_tr("ui.back"));
 }
 
 static bool info_key(fw89_screen *s, const struct fw89_key *k) {

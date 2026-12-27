@@ -8,8 +8,8 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <unistd.h>
 
-#include <audiod/capture.h>
 #include <audiod/service.h>
 #include <platform/cpu.h>
 #include <platform/dsp.h>
@@ -122,64 +122,193 @@ static void test_report(const struct audiod_config *cfg) {
 	assert(lines == 3 && line_of.gaps == 1 && line_of.low_ms == UINT32_MAX);
 }
 
-/* The recorder's AMR frames become blocks of the rate that a capture asks for. */
-static int mic_start, frames, mic_stops;
+/* The microphone: FW89's PCM recorder at the rate asked for, else the mask ROM's AMR one. */
+static int pcm_start, amr_start, frames, amr_frames, mic_stops;
+static unsigned int recording; /* the rate, 0: no recorder runs */
+static bool slow;              /* a converter that stays at 8 kHz */
+static double tone_hz;         /* what the microphone hears */
+static bool doubled;           /* by a converter that stays at 8 kHz on a line at 16 */
+static unsigned int at;
+static struct timespec clock_at;
+
+/* Only the frames move it. */
+int clock_gettime(clockid_t id, struct timespec *ts) {
+	(void)id;
+	*ts = clock_at;
+	return 0;
+}
+static void pass(unsigned int ms) {
+	const uint64_t ns = (uint64_t)clock_at.tv_nsec + ms * 1000000u;
+	clock_at.tv_sec += (time_t)(ns / 1000000000u);
+	clock_at.tv_nsec = (long)(ns % 1000000000u);
+}
 int dsp_mic_start(unsigned int rate, enum audio_output input) {
+	const int err = rate == DSP_MIC_AMR ? amr_start : pcm_start;
 	(void)input;
-	assert(rate == DSP_MIC_NARROW);
-	return mic_start;
+	assert(!recording);
+	recording = err ? 0 : rate;
+	return err;
+}
+int dsp_mic_read(int16_t *pcm, size_t cap, uint32_t *age_us, unsigned int timeout_ms) {
+	assert(recording == 8000 || recording == 16000);
+	assert(cap >= 160);
+	if (!frames)
+		return pass(timeout_ms), -ETIMEDOUT;
+	frames--;
+	pass(recording == 8000 || slow ? 20 : 10);
+	for (int i = 0; i < 160; i++, at++) {
+		const unsigned int n = doubled ? at / 2 : at;
+		pcm[i] = tone_hz ? (int16_t)(9000 * sin(2 * acos(-1) * tone_hz * n / (doubled ? 8000. : 16000.))) : 1000;
+	}
+	*age_us = 0;
+	return 160;
 }
 int dsp_mic_read_amr(uint16_t frame[DSP_MIC_AMR_WORDS], uint32_t *age_us, unsigned int timeout_ms) {
-	if (!frames)
-		return assert(timeout_ms == 100), -ETIMEDOUT;
-	frames--;
+	assert(recording == DSP_MIC_AMR);
+	if (!amr_frames)
+		return pass(timeout_ms), -ETIMEDOUT;
+	amr_frames--;
+	pass(20);
 	memset(frame, 0, DSP_MIC_AMR_WORDS * 2);
 	frame[0] = 0x3c; /* 12.2 kbit/s */
 	*age_us = 5000;
 	return DSP_MIC_AMR_WORDS;
 }
-int dsp_mic_stop(void) { mic_stops++; return 0; }
+int dsp_mic_stop(void) {
+	assert(recording);
+	recording = 0;
+	mic_stops++;
+	return 0;
+}
+
+/* Everything that's there, and its samples per second of the frames' time. */
+static unsigned int record(const struct audiod_config *cfg, unsigned int rate, int *left) {
+	int16_t pcm[320];
+	const time_t s = clock_at.tv_sec;
+	const long ns = clock_at.tv_nsec;
+	uint64_t t = 0, last = 0;
+	unsigned int total = 0;
+
+	while (*left) {
+		int n = cfg->out->capture_read(cfg->out_ctx, pcm, rate / 50, &t, 100);
+		assert(n > 0 && n <= (int)rate / 50 && t >= last);
+		last = t;
+		total += (unsigned int)n;
+	}
+	return (unsigned int)(total * 1000ull /
+	                      (uint64_t)((clock_at.tv_sec - s) * 1000 + (clock_at.tv_nsec - ns) / 1000000));
+}
+
+/* The log's line on a recording at 16 kHz. */
+static void measured(const struct audiod_config *cfg, double hz, bool twice, int *db, unsigned int steps[2]) {
+	const int out = dup(1);
+	FILE *log = tmpfile();
+	char text[160];
+	bool found = false;
+
+	assert(out >= 0 && log);
+	fflush(stdout);
+	dup2(fileno(log), 1);
+	tone_hz = hz;
+	doubled = twice;
+	at = 0;
+	assert(!cfg->out->capture_start(cfg->out_ctx, 16000, AUDIOD_OUT_SPEAKER));
+	frames = 100;
+	record(cfg, 16000, &frames);
+	assert(!cfg->out->capture_stop(cfg->out_ctx));
+	fflush(stdout);
+	dup2(out, 1);
+	close(out);
+	rewind(log);
+	while (fgets(text, sizeof(text), log))
+		found |= sscanf(text, "audio: s66 microphone above 4 kHz %d dB, steps %u:%u", db, &steps[0],
+		                 &steps[1]) == 3;
+	fclose(log);
+	assert(found);
+	tone_hz = 0;
+	doubled = false;
+}
+
+static void test_measure(const struct audiod_config *cfg) {
+	int db;
+	unsigned int steps[2];
+
+	measured(cfg, 6000, false, &db, steps);
+	assert(db >= -2 && steps[0] > 45 && steps[0] < 55);
+	measured(cfg, 1000, false, &db, steps);
+	assert(db < -40 && steps[0] > 45 && steps[0] < 55);
+	measured(cfg, 1000, true, &db, steps);
+	assert(steps[0] == 0 && steps[1] == 100);
+}
 
 static void test_capture(const struct audiod_config *cfg) {
 	const struct player_out_ops *out = cfg->out;
 	int16_t pcm[320];
 	uint64_t t = 0;
 
+	pass(1000);
 	assert(out->capture_start(cfg->out_ctx, 44100, AUDIOD_OUT_SPEAKER) == -ENOTSUP);
-	assert(out->capture_amr && !out->capture_start(cfg->out_ctx, AUDIOD_CAPTURE_AMR, 0));
-	frames = 1;
-	assert(out->capture_read(cfg->out_ctx, pcm, AUDIOD_CAPTURE_AMR_WORDS, &t, 100) ==
-	        AUDIOD_CAPTURE_AMR_WORDS);
-	assert(pcm[0] == 0x3c && !pcm[1] && !out->capture_stop(cfg->out_ctx));
-	mic_stops = 0;
-	mic_start = -EIO;
+	pcm_start = amr_start = -EIO;
 	assert(out->capture_start(cfg->out_ctx, 16000, AUDIOD_OUT_SPEAKER) == -EIO);
-	mic_start = 0;
-	for (unsigned int rate = 8000; rate <= 16000; rate += 8000) {
-		int total = 0;
+	pcm_start = -EBUSY; /* something plays */
+	amr_start = 0;
+	assert(out->capture_start(cfg->out_ctx, 16000, AUDIOD_OUT_SPEAKER) == -EBUSY && !recording);
+	pcm_start = 0;
 
-		assert(!out->capture_start(cfg->out_ctx, rate, AUDIOD_OUT_SPEAKER));
-		frames = 50;
-		while (frames) {
-			int n = out->capture_read(cfg->out_ctx, pcm, rate / 50, &t, 100);
-			assert(n > 0 && n <= (int)rate / 50 && t > 0);
-			total += n;
+	for (unsigned int rate = 8000; rate <= 16000; rate += 8000) {
+		assert(!out->capture_start(cfg->out_ctx, rate, AUDIOD_OUT_SPEAKER) && recording == rate);
+		frames = 100;
+		assert(out->capture_read(cfg->out_ctx, pcm, rate / 50, &t, 100) == (int)rate / 50 && pcm[0] == 1000);
+		assert(record(cfg, rate, &frames) == rate);
+		assert(out->capture_read(cfg->out_ctx, pcm, rate / 50, &t, 100) == -ETIMEDOUT);
+		assert(!out->capture_stop(cfg->out_ctx) && !recording);
+
+		/* The routine doesn't get into the DSP, or gives nothing. */
+		for (int silent = 0; silent < 2; silent++) {
+			pcm_start = silent ? 0 : -EADDRINUSE;
+			assert(!out->capture_start(cfg->out_ctx, rate, AUDIOD_OUT_SPEAKER));
+			for (int i = 0; silent && i < 4; i++) {
+				assert(recording == rate);
+				assert(out->capture_read(cfg->out_ctx, pcm, rate / 50, &t, 100) == -ETIMEDOUT);
+			}
+			assert(recording == DSP_MIC_AMR);
+			amr_frames = 100;
+			const unsigned int got = record(cfg, rate, &amr_frames);
+			assert(got > rate * 98 / 100 && got <= rate);
+			assert(!out->capture_stop(cfg->out_ctx) && !recording);
 		}
-		assert(total > (int)rate * 98 / 100 && total <= (int)rate);
-		assert(out->capture_read(cfg->out_ctx, pcm, 320, &t, 100) == -ETIMEDOUT);
-		assert(!out->capture_stop(cfg->out_ctx));
 	}
-	assert(mic_stops == 2);
+	/* Neither recorder. */
+	assert(!out->capture_start(cfg->out_ctx, 8000, AUDIOD_OUT_SPEAKER));
+	amr_start = -EIO;
+	for (int i = 0; i < 4; i++)
+		assert(out->capture_read(cfg->out_ctx, pcm, 160, &t, 100) == (i < 3 ? -ETIMEDOUT : -EIO));
+	amr_start = 0;
+	recording = 8000; /* the caller's stop finds nothing to stop */
+	out->capture_stop(cfg->out_ctx);
+
+	/* The converter stays at 8 kHz: the speed is right all the same, but for the first moment. */
+	slow = true;
+	assert(!out->capture_start(cfg->out_ctx, 16000, AUDIOD_OUT_SPEAKER));
+	frames = 30;
+	record(cfg, 16000, &frames);
+	frames = 200;
+	const unsigned int got = record(cfg, 16000, &frames);
+	assert(got > 15700 && got <= 16000);
+	assert(!out->capture_stop(cfg->out_ctx));
+	slow = false;
 
 	/* A DSP that gives nothing any more is an error, a pause isn't. */
 	assert(!out->capture_start(cfg->out_ctx, 8000, AUDIOD_OUT_SPEAKER));
+	frames = 1;
+	assert(out->capture_read(cfg->out_ctx, pcm, 160, &t, 100) == 160);
 	for (int round = 0; round < 2; round++) {
 		for (int i = 0; i < 19; i++)
 			assert(out->capture_read(cfg->out_ctx, pcm, 160, &t, 100) == -ETIMEDOUT);
 		frames = !round;
 		assert(out->capture_read(cfg->out_ctx, pcm, 160, &t, 100) == (round ? -EIO : 160));
 	}
-	assert(!out->capture_stop(cfg->out_ctx));
+	assert(!out->capture_stop(cfg->out_ctx) && !recording);
 }
 
 int main(void) {
@@ -192,6 +321,7 @@ int main(void) {
 	test_volume(&cfg);
 	test_report(&cfg);
 	test_capture(&cfg);
+	test_measure(&cfg);
 	assert(out->take_back && out->back_max == SGOLD_IMA_DEPTH * out->block(cfg.out_ctx));
 	for (unsigned int i = 0; i < BLOCKS * 320; i++)
 		pcm[i / 320][2 * (i % 320)] = pcm[i / 320][2 * (i % 320) + 1] =

@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: MIT
 #
-# Developer → System log, Logging, Vibration test, Exit log and SIM card (doc/ui/README.md, "Main menu"; decisions D143): the log in
+# Developer → System log, Logging, Vibration test, Exit log, SIM card and Crash now (doc/ui/README.md, "Main menu"; decisions D143): the log in
 # the small font from its end, the switch, and the page while logging is off. ctest
 # ui.developer.<board>; shots goldens/<board>/developer-NAME.png.
 cfg noanim=1 hold=1 clock=14:41 date=2026-12-21 lang=en theme=dark
@@ -180,5 +180,17 @@ key 9
 shot sim-ru-2
 key 9
 shot sim-ru-3
+key soft_right
+expect developer/developer
+# Crash now asks first; Cancel leaves everything as it was.
+shot rows-end-ru
+key 7
+expect developer/developer+dialog
+shot crash-ru
+key soft_right
+cfg lang=en
+key 7
+expect developer/developer+dialog
+shot crash
 key soft_right
 expect developer/developer

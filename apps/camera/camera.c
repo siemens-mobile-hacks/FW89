@@ -200,8 +200,9 @@ static enum notice record(
 			break;
 		}
 		int sound = fw89_camera_record_sound();
-		if (sound == -EINTR) {
-			notice = NOTICE_CALL;
+		if (sound == -EINTR || sound == -ESHUTDOWN) {
+			/* At a switch-off the screen says so. */
+			notice = sound == -EINTR ? NOTICE_CALL : NOTICE_NONE;
 			break;
 		}
 		uint32_t ms;

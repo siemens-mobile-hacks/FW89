@@ -334,7 +334,7 @@ static struct {
 } ring;
 
 static void vibrate(unsigned ms) {
-	struct powerd_req req = {.id = ms ? 100 : 0, .value = (int32_t)ms};
+	struct powerd_req req = {.id = ms ? 100 | POWERD_VIBRATE_NOTE : 0, .value = (int32_t)ms};
 	if (sdk_port_bus())
 		bus_send(sdk_port_bus(), BUS_EP_POWERD, POWERD_REQ_VIBRATE, &req, sizeof(req));
 	ring.vibrating = ms != 0;

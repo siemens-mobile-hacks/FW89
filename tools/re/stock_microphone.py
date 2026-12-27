@@ -35,13 +35,18 @@ SUPPLY2 = 0x0D  # register 07 with the light on
 ROUTE = ('UL_Source=IntMic', 'VoiceMemo=RecAmr', 'AudioMode=VM_Only', 'MicMute=MuteOff', 'ASP=ASP_OFF')
 
 
-def requests(script, legacy_supply=False):
-    """The writes of the recorder's "on" and of the "off" after it."""
+def requests(script, legacy_supply=False, earlier=0):
+    """The writes of the recorder's "on" and of the "off" after it, behind so many EARLIER recordings:
+    the PMIC's shadows keep what those left."""
     sim = audio_scripts.Sim(script, audio_scripts.parse_sel(list(ROUTE), script.selectors),
                             vlpreg_legacy=legacy_supply)
     sim.shadow[0x07] = SUPPLY2
-    on = list(sim.run(script.entries['on']))
-    return on, sim.run(script.entries['off'])[len(on):]
+    for _ in range(earlier):
+        sim.run(script.entries['on'])
+        sim.run(script.entries['off'])
+    before = len(sim.events)
+    on = sim.run(script.entries['on'])[before:]
+    return on, sim.run(script.entries['off'])[before + len(on):]
 
 
 def last(events, kind, reg):
