@@ -56,9 +56,47 @@ def arm_tokens(d, start, size):
     return out
 
 
+def is_arm(d, start):
+    return start % 4 == 0 and d[start + 3] >> 4 == 0xE and d[start + 1] >> 1 != 0x5A
+
+
+def reached(d, entry, others):
+    """The addresses of a Thumb function's instructions, followed from its entry. A literal pool can lie in
+    the middle, and the list's size end there."""
+    todo, seen = [entry], set()
+    while todo:
+        i = todo.pop()
+        while i not in seen and 0 <= i < len(d) - 4:
+            h = half(d, i)
+            seen.add(i)
+            if h >> 11 == 0x1E and half(d, i + 2) >> 11 in (0x1D, 0x1F):
+                i += 4
+            elif h >> 12 == 13 and (h >> 8 & 15) < 14:
+                todo.append(i + 4 + 2 * (((h & 0xFF) ^ 0x80) - 0x80))
+                i += 2
+            elif h >> 11 == 0x1C:
+                to = i + 4 + 2 * (((h & 0x7FF) ^ 0x400) - 0x400)
+                if to in others and to != entry:
+                    break
+                i = to
+            elif h >> 8 == 0xBD or h >> 7 == 0x8E or h >> 8 in (0x44, 0x46) and h & 0x87 == 0x87:
+                break  # pop pc, bx, and a switch, whose cases only the linear comparison sees
+            else:
+                i += 2
+    return sorted(seen)
+
+
+def tail(d, start, size, others):
+    """The instructions behind the listed size."""
+    if is_arm(d, start):
+        return []
+    return [text for i in reached(d, start, others) if not start <= i < start + size
+            for text in tokens(d, i, 4 if half(d, i) >> 11 == 0x1E else 2)]
+
+
 def tokens(d, start, size):
     """The function's instructions without its literals, up to its last return."""
-    if start % 4 == 0 and d[start + 3] >> 4 == 0xE and d[start + 1] >> 1 != 0x5A:
+    if size > 4 and is_arm(d, start):
         return arm_tokens(d, start, size)
     pool = set()
     for i in range(start, start + size, 2):
@@ -147,11 +185,19 @@ def main():
             functions.append((int(at, 16) - BASE, int(size, 16), name))
     if ref[functions[0][0]:functions[0][0] + 2] == b'\xff\xff':
         raise SystemExit('%s is not S65v58' % a.ref)
+    starts = {start for start, _, _ in functions}
+    tails = {start: tail(ref, start, size, starts) for start, size, _ in functions}
     for path in a.other:
         d = open(path, 'rb').read()
         shift, same, differ, missing = 0, 0, [], []
         for start, size, name in functions:
             want, (r, s, got) = find(ref, d, start, size, shift)
+            if r >= 0.6 and tails[start]:
+                # Compared by what it calls and does, as the others; a tail call's target moves like a call's.
+                own = tail(d, start + s, size, {o + s for o in starts})
+                if own != tails[start]:
+                    want, got = want + ['behind the pool:'] + tails[start], got + ['behind the pool:'] + own
+                    r = min(r, 0.99)
             if r == 1.0:
                 same += 1
                 if len(want) > 12:
