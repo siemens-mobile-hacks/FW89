@@ -191,10 +191,10 @@ ARM to other threads.
 
 With the board's fullflash variable set, run `python3 test/emu/dsp_bench_test.py --board el71
 --no-build` after building debug firmware (`s75` for the S75). The default quick check reads the
-actual card report and checks the recorded tones for duration and gaps. `--suite` takes the other
-suites' names; the Helix suites also check the tone's frequency and purity. Memory timing is
-enabled. These checks validate the experiment, not the phone's speed, and a tone can't establish
-fidelity on music.
+actual card report and checks the recorded tones for duration and gaps. It runs without a cell, so
+that no packet channel takes the DSP during a case. `--suite` takes the other suites' names; the
+Helix suites also check the tone's frequency and purity. Memory timing is enabled. These checks
+validate the experiment, not the phone's speed, and a tone can't establish fidelity on music.
 
 Memory-timed emulator results, PacketVideo → Helix, for comparison with the handset's:
 

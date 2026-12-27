@@ -148,6 +148,7 @@ The S66 stock sample with SHA-256 prefix `ef21751c6f715f57` has
 A0220000 and A0240000 respectively, each 20000 bytes. Keep the sector
 containing the descriptors. The FW89 emulator image uses two windows
 in flash offsets, [080000, 0A0000) and [840000, end), end at most E00000.
+The first holds the [Start](../sgold-start.md), the second the firmware.
 The gap in the flat input image is FF padding. Copy the corresponding
 bytes from the stock control so its storage and descriptors survive.
 

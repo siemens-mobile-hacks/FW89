@@ -881,7 +881,7 @@ class AppStore(unittest.TestCase):
             self.assertEqual(z.testzip(), None)
             self.assertEqual(z.namelist(), ['manifest', 'hotprog.elf'])
             self.assertEqual(z.read('manifest').decode(), 'fw89-package=1\nname=hotprog\n'
-                             'version=1.0\nelf=hotprog.elf\n')
+                             'version=1.0\nsize=12288\nelf=hotprog.elf\n')
             self.assertEqual(z.read('hotprog.elf'), (self.tmp / 'e-hot.elf').read_bytes())
         for orig, again in ((self.relocs(), 'e-relocs.elf'), (hot, 'e-hot.elf'),
                             (textlib, 'e-textlib.elf')):
@@ -891,7 +891,7 @@ class AppStore(unittest.TestCase):
             self.assertEqual(z.namelist(), ['manifest', 'textlib.so', 'app1.elf',
                                             'share/motd.txt'])
             self.assertEqual(z.read('manifest').decode(), 'fw89-package=1\nname=app1\nversion=1.0'
-                             '\nelf=textlib.so\nelf=app1.elf\nres=motd.txt\n')
+                             '\nsize=24576\nelf=textlib.so\nelf=app1.elf\nres=motd.txt\n')
             self.assertEqual(z.read('share/motd.txt'), motd.read_bytes())
             self.same_module(app1.read_bytes(), z.read('app1.elf'))
             self.same_module(textlib.read_bytes(), z.read('textlib.so'))
@@ -994,7 +994,7 @@ class AppStore(unittest.TestCase):
             self.assertEqual(z.namelist(), ['manifest', *(f'{n}.pkg89' for n in names)])
             self.assertTrue(all(i.compress_type == zipfile.ZIP_STORED for i in z.infolist()))
             self.assertEqual(z.read('manifest').decode(), 'fw89-package=1\nname=all\nversion=1\n'
-                             'title=All of it\n' + ''.join(f'pkg={n}.pkg89\n' for n in names))
+                             f'title=All of it\nsize={8192 * len(names)}\n' + ''.join(f'pkg={n}.pkg89\n' for n in names))
             self.assertEqual(z.read('relocs.pkg89'), app.read_bytes())
         self.assertIn('package textlib 1.0', self.fw89pkg('info', out).stdout)
         sys.path.insert(0, str(ROOT / 'tools/appstore'))
@@ -1002,6 +1002,28 @@ class AppStore(unittest.TestCase):
         self.assertEqual([i[2] for i in appstore.items_of(out)], names)
         for files, why in (((hot, hot), 'two packages named'), ((out,), 'is a collection')):
             p = self.fw89pkg(*args, *files, check=False)
+            self.assertNotEqual(p.returncode, 0)
+            self.assertIn(why, p.stderr)
+
+    def test_sdk_limits(self):
+        """--sdk-min and --sdk-max write the App store's limits."""
+        out = self.tmp / 'limits.pkg89'
+        both = self.tmp / 'limits-all.pkg89'
+        head = 'fw89-package=1\nname=relocs\nversion=1\n'
+        self.fw89pkg('pkg', '-o', out, '--name', 'relocs', '--version', '1', '--sdk-min', '0.71',
+                     '--sdk-max', '0.100', self.relocs())
+        with zipfile.ZipFile(out) as z:
+            self.assertEqual(z.read('manifest').decode(),
+                             head + 'sdk-min=0.71\nsdk-max=0.100\nsize=8192\nelf=relocs.elf\n')
+        self.assertIn('sdk-max: 0.100', self.fw89pkg('info', out).stdout)
+        self.fw89pkg('collect', '-o', both, '--name', 'all', '--version', '1', '--sdk-max', '0.89',
+                     out)
+        with zipfile.ZipFile(both) as z:
+            self.assertIn('\nsdk-max=0.89\n', z.read('manifest').decode())
+        for limits, why in ((('--sdk-min', '1'), 'is not N.N'),
+                            (('--sdk-min', '0.100', '--sdk-max', '0.90'), 'newer than')):
+            p = self.fw89pkg('pkg', '-o', out, '--name', 'relocs', '--version', '1', *limits,
+                             self.relocs(), check=False)
             self.assertNotEqual(p.returncode, 0)
             self.assertIn(why, p.stderr)
 
@@ -1038,17 +1060,17 @@ class AppStore(unittest.TestCase):
         self.fw89pkg('pkg', '-o', pkg, '--name', 'titled', '--version', '1.0', textlib, app)
         with zipfile.ZipFile(pkg) as z:
             self.assertEqual(z.read('manifest').decode(), 'fw89-package=1\nname=titled\n'
-                             'version=1.0\ntitle=Bundled app\nelf=textlib.so\nelf=titled.elf\n')
+                             'version=1.0\ntitle=Bundled app\nsize=16384\nelf=textlib.so\nelf=titled.elf\n')
         mpkg = self.tmp / 'macro.pkg89'
         self.fw89pkg('pkg', '-o', mpkg, '--name', 'macro', '--version', '1.0', macro)
         with zipfile.ZipFile(mpkg) as z:
             self.assertEqual(z.read('manifest').decode(), 'fw89-package=1\nname=macro\n'
-                             'version=1.0\ntitle=Macro tool\nelf=macro.elf\n')
+                             'version=1.0\ntitle=Macro tool\nsize=8192\nelf=macro.elf\n')
         renamed = self.tmp / 'renamed.pkg89'
         self.fw89pkg('pkg', '-o', renamed, '--name', 'titled', '--version', '1.0',
                      '--title', 'Renamed', textlib, app)
         with zipfile.ZipFile(renamed) as z:
-            self.assertIn('\ntitle=Renamed\nelf=', z.read('manifest').decode())
+            self.assertIn('\ntitle=Renamed\nsize=', z.read('manifest').decode())
             (self.tmp / 'renamed-app.elf').write_bytes(z.read('titled.elf'))
         info = self.fw89pkg('info', self.tmp / 'renamed-app.elf').stdout
         self.assertIn('title: Renamed\n', info)
@@ -1069,9 +1091,9 @@ class AppStore(unittest.TestCase):
         with zipfile.ZipFile(self.tmp / 'e-titled.pkg89') as z:
             self.assertEqual(z.testzip(), None)
             self.assertEqual(z.read('manifest').decode(), 'fw89-package=1\nname=titled\n'
-                             'version=1.0\ntitle=Bundled app\nelf=textlib.so\nelf=titled.elf\n')
+                             'version=1.0\ntitle=Bundled app\nsize=16384\nelf=textlib.so\nelf=titled.elf\n')
         with zipfile.ZipFile(self.tmp / 'e-macro.pkg89') as z:
-            self.assertIn('\ntitle=Macro tool\nelf=macro.elf\n', z.read('manifest').decode())
+            self.assertRegex(z.read('manifest').decode(), r'\ntitle=Macro tool\nsize=\d+\nelf=macro.elf\n')
 
     def test_reemit_after_move_and_relink(self):
         """A module's .elf is the same after compaction moved its record and after a new core
@@ -1133,7 +1155,8 @@ class AppStore(unittest.TestCase):
         place."""
         a, b = elf32.Elf(orig), elf32.Elf(again)
         (ra, at_a), (rb, at_b) = self.regions(a), self.regions(b)
-        ra[0] += bytes(-len(ra[0]) % 4)
+        # The store keeps whole words of a region.
+        ra = [bytes(x) + bytes(-len(x) % 4) for x in ra]
         # The data region's zeros at its end are .bss in either.
         self.assertEqual([len(x) for x in ra], [len(x) for x in rb], 'region sizes')
         sa, sb = sites(a, at_a), sites(b, at_b)
@@ -1323,11 +1346,11 @@ class AppStore(unittest.TestCase):
                 out = self.ok(work, 'list', host=True, area=0x40000)
                 self.assertEqual([m[:2] for m in modules(out)], want, f'cut {cut}: {out}')
 
-    def flashed(self, name, new, old):
-        """OLD's phone after a PC wrote NEW's first 256 KiB."""
+    def flashed(self, name, new, old, size=0x40000):
+        """OLD's phone after a PC wrote NEW's first SIZE bytes."""
         img = self.image(name)
         a, b = new.read_bytes(), old.read_bytes()
-        img.write_bytes(a[:0x40000] + b[0x40000:])
+        img.write_bytes(a[:size] + b[size:])
         return img
 
     def test_stamp(self):
@@ -1353,6 +1376,37 @@ class AppStore(unittest.TestCase):
         first = self.places(out)['stamped']
         self.assertEqual(self.places(self.ok(img, 'list', flashed_to=0x40000))['stamped'], first)
         self.assertEqual(modules(self.ok(img, 'list', flashed_to=0x40000)), modules(out))
+
+    def test_long_file(self):
+        """A file that goes on above the place where the phone looks for its stamp and ends after its
+        last block, over what older ones and another firmware left: every package of the file counts,
+        and of what lies above it only whole packages that the file doesn't have."""
+        def pads(version, names):
+            return [w for n in names for w in ('install', self.build(
+                f'{n}-{version}', 'pad.c', defines=[f'-DNAME="{n}"', f'-DPAD={24000 + version}']), ',')]
+        names = [f'pad{i}' for i in range(7)]
+        old, new = self.image('long-old'), self.image('long-new')
+        self.ok(old, 'stamp', 1, ',', *pads(0, [*names, 'gone']), *pads(1, ['own', *names[:3]]), 'list')
+        self.ok(new, 'stamp', 2, ',', *pads(2, names), 'list')
+        size, stamp = 0x40000, 0x20000
+        self.assertEqual(new.read_bytes()[size:].strip(b'\xff'), b'', 'the file ends there')
+        self.assertTrue(new.read_bytes()[0x30000:size].strip(b'\xff'), 'but not before')
+        self.assertEqual({n for n, at in self.places(self.ok(old, 'list', host=True)).items() if at >= size},
+                         {'own', *names[:3]}, 'the old copies')
+        for name, after in (('records', old.read_bytes()), ('code', bytes(range(251)) * 0x2000)):
+            left = self.image(f'long-{name}-old')
+            left.write_bytes(after[:old.stat().st_size].ljust(old.stat().st_size, b'\x5a'))
+            img = self.flashed(f'long-{name}', new, left, size)
+            out = self.ok(img, 'list', flashed_to=stamp)
+            here = self.places(out)
+            self.assertEqual('own' in here, name == 'records', out)
+            self.assertEqual(set(here) - {'own'}, set(names), out)
+            self.assertTrue(all(here[n] < size for n in names), out)
+            self.assertFalse([m for m in modules(out) if m[2] != 'ready'], out)
+            # What it can't read is free, erased before use.
+            out = self.ok(img, *pads(3, ['more']), 'list', flashed_to=stamp)
+            self.assertEqual(set(self.places(out)) - {'own'}, {*names, 'more'}, out)
+            self.assertEqual(modules(self.ok(img, 'list', flashed_to=stamp)), modules(out))
 
     def test_stamp_provider(self):
         """An app left above the file whose library's number another file used for another copy of

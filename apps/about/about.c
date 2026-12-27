@@ -279,8 +279,14 @@ static const char *const labels[A_COUNT] = {
         [A_LICENSES] = "settings.licenses",
 };
 
-static void about_row(fw89_screen *s, unsigned i, struct fw89_row *r) {
+/* Without a card slot, the rows after the card's move up. */
+static unsigned item(unsigned row) {
+	return row >= A_CARD && !fw89_has_card_slot() ? row + 1 : row;
+}
+
+static void about_row(fw89_screen *s, unsigned row, struct fw89_row *r) {
 	(void)s;
+	unsigned i = item(row);
 	static char sub[A_COUNT][40];
 	char *b = sub[i];
 	size_t n = sizeof(sub[i]);
@@ -344,6 +350,8 @@ static void about_row(fw89_screen *s, unsigned i, struct fw89_row *r) {
 				snprintf(b, n, "%u%s%02u %s · %u %%", st.battery_mv / 1000,
 				        fw89_tr("settings.decimal"), st.battery_mv % 1000 / 10,
 				        fw89_tr("settings.volts"), st.battery);
+			else if (st.battery == FW89_BATTERY_UNKNOWN)
+				snprintf(b, n, "%s", fw89_tr("settings.unknown"));
 			else
 				snprintf(b, n, "%u %%", st.battery);
 			break;
@@ -358,14 +366,14 @@ static void about_row(fw89_screen *s, unsigned i, struct fw89_row *r) {
 
 static void about_build(fw89_screen *s) {
 	fw89_title(s, fw89_tr("settings.about"));
-	fw89_list(s, A_COUNT, -1, about_row, A_DEVICE);
+	fw89_list(s, fw89_has_card_slot() ? A_COUNT : A_COUNT - 1, -1, about_row, A_DEVICE);
 	fw89_softkeys(s, NULL, FW89_ICON_NONE, fw89_tr("ui.back"));
 }
 
 static void about_activate(fw89_screen *s, unsigned row) {
-	if (row == A_BATTERY)
+	if (item(row) == A_BATTERY)
 		battery_open(fw89_screen_app(s));
-	if (row == A_LICENSES)
+	if (item(row) == A_LICENSES)
 		fw89_screen_push(fw89_screen_app(s), &licenses_def, NULL);
 }
 

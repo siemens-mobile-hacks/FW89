@@ -26,6 +26,7 @@
 
 #include <board.h>
 #include <hal/board.h>
+#include <hal/sgold.h>
 
 /* The stocks' volume maps are board data (fw89_sgold_maps, doc/hw/sgold-ffs.md): a phone's
  * volumes are the largest map whose every block carries its volume's name (find_map(): but for one
@@ -1089,6 +1090,19 @@ static void cache_apps(const struct fw89_sgold_map *map) {
 }
 #endif
 
+#ifndef CONFIG_FW89_RAMBOOT
+/* A0FE0000 is EELITE on layout A, where a stray store must fault; on layouts B it is a sector of
+ * the apps area or the disk. Any phone not known to have a layout B gets the protection. */
+static void protect_eelite(void) {
+	const uint32_t at = 0xa0fe0000u;
+	if (stock_map && strcmp(stock_map->name, "a"))
+		return;
+	int ret = memprot_flash_cache(at, SECTOR);
+	if (ret)
+		syslog(LOG_ERR, "sgold: EELITE not protected: %d\n", ret);
+}
+#endif
+
 /* The map of a phone whose volumes FW89's disk replaced, or whose volumes are partly or wholly
  * gone (detect() then says damaged or missing): the one its stock's table lists. */
 static const struct fw89_sgold_map *disk_map(void) {
@@ -1242,6 +1256,29 @@ const struct fw89_sgold_map *fw89_sgold_stock_map(void) {
 #endif
 }
 
+const struct fw89_sgold_map *fw89_sgold_update_map(void) {
+#if defined(STOCK_WRITE) && !defined(CONFIG_FW89_RAMBOOT)
+	return own_disk && !read_only && !quarantined && !hal_sgold_generic() ? stock_map : NULL;
+#else
+	return NULL;
+#endif
+}
+
+unsigned fw89_sgold_data_parts(uint32_t (*parts)[2], unsigned max) {
+	unsigned n = 0;
+#ifdef STOCK_WRITE
+	if (pooled)
+		for (; n < disk_nruns && n < max; n++)
+			memcpy(parts[n], disk_runs[n], sizeof(parts[n]));
+	else if (state == FW89_STORAGE_STOCK)
+		for (; n < volumes[0].vol->runs && n < max; n++) {
+			parts[n][0] = volumes[0].vol->run[n].start;
+			parts[n][1] = volumes[0].vol->run[n].end;
+		}
+#endif
+	return n;
+}
+
 int fw89_sgold_storage(void) {
 #ifdef STOCK_WRITE
 	static const char *const dirs[] = {"/tmp"};
@@ -1260,7 +1297,11 @@ int fw89_sgold_storage(void) {
 	syslog(LOG_INFO, "sgold: /tmp /data /cache /config in RAM\n");
 #endif
 #ifdef STOCK_WRITE
-	return stock_mount();
+	int ret = stock_mount();
+#ifndef CONFIG_FW89_RAMBOOT
+	protect_eelite();
+#endif
+	return ret;
 #else
 #ifdef CONFIG_FS_SIEFFS
 	/* Optional read-only views alongside the RAM filesystems. */

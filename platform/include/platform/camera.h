@@ -4,9 +4,9 @@
 #include <stddef.h>
 #include <stdint.h>
 
-#define CAMERA_WIDTH     320
-#define CAMERA_HEIGHT    240
-#define CAMERA_BGR_BYTES (CAMERA_WIDTH * CAMERA_HEIGHT * 3)
+/* A video frame, the widest viewfinder. */
+#define CAMERA_WIDTH  320
+#define CAMERA_HEIGHT 240
 
 /* The still sizes, the stock's CamAE choices (doc/hw/camera-stock.md): 1280x1024, 640x480,
    320x240 and the 240x320 wallpaper. */
@@ -29,40 +29,78 @@ typedef void (*camera_pair_fn)(
 typedef int (*camera_picture_fn)(
         void *ctx, unsigned width, unsigned height, camera_pair_fn pair, void *pair_ctx);
 
+/* Zoom steps: how much of the sensor's 1280 columns the widest picture takes; the others take the
+   same share of theirs, about the same centre. */
+#define CAMERA_ZOOMS 7
+extern const uint16_t camera_zooms[CAMERA_ZOOMS];
+
+enum camera_flash {
+	CAMERA_FLASH_OFF,
+	CAMERA_FLASH_ON,
+	CAMERA_FLASH_AUTO, /* when the last viewfinder frame was dark */
+};
+
 /* Users share one session: the first open powers the camera up, the last close down. Close
  * after every successful open, even after a failed frame. Calls are serialised. */
 int camera_open(void);
 int camera_close(void);
-/* CAMERA_BGR_BYTES of preview, bottom row first (24-bit BMP pixel order). */
-int camera_frame(uint8_t *bgr);
-/* Captures one picture of camera_sizes[size] and lends it to fn (the SDK encodes it,
-   services/encode) while the session is held. */
-int camera_picture(unsigned size, camera_picture_fn fn, void *ctx);
+/* What camera_view shows: the part of the scene that camera_sizes[size] takes at the zoom step,
+   or a video of width x height (camera_aim_video). -EINVAL. The session starts at size 0, step
+   0. */
+int camera_aim(unsigned size, unsigned zoom);
+int camera_aim_video(unsigned width, unsigned height, unsigned zoom);
+/* The next viewfinder frame, width x height of RGB565, top row first; width at most
+   CAMERA_WIDTH. A phone whose viewfinder frame is flatter than the picture (S75, 1280x1024)
+   leaves out a little on every side, so the shape stays the picture's. */
+int camera_view(uint16_t *rgb, unsigned width, unsigned height);
+/* The brightness, -3..3 (siecamera_exposure), until the last close. */
+int camera_exposure(int level);
+/* Whether there is a light camera_picture can use: the steady LED, never the strobe. */
+bool camera_has_flash(void);
+/* Captures one picture of camera_sizes[size] at the zoom step and lends it to fn (the SDK encodes
+   it, services/encode) while the session is held. The light is out again before fn runs, unless
+   it was on before. */
+int camera_picture(
+        unsigned size, unsigned zoom, enum camera_flash flash, camera_picture_fn fn, void *ctx);
+/* The same with the JPEG made by the camera's own chip, where that is faster: fn gets the
+   entropy-coded data up to the EOI marker (hal_camera_bridge_jpeg's), once. -ENOTSUP without a call
+   of fn when only camera_picture makes this picture. */
+typedef int (*camera_jpeg_fn)(
+        void *ctx, unsigned width, unsigned height, const uint8_t *data, size_t n);
+int camera_jpeg(unsigned size, unsigned zoom, enum camera_flash flash,
+        const uint8_t reciprocals[128], camera_jpeg_fn fn, void *ctx);
 /* One raw frame of camera_sizes[size]'s CIF mode with the register state (siecamera's
  * SCAMRAW1); size CAMERA_SIZES: the stock's recording row, 176x144 in the CIF's format 4 (its
  * layout unknown, doc/hw/camera-stock.md). Opens a session of its own if none is open. */
 int camera_dump(unsigned size, camera_write_fn write, void *ctx);
-/* The preview (camera_frame's BGR rows, bottom up) from CAMERA_WIDTH x CAMERA_HEIGHT row pairs:
-   the camera's own conversion, for a picture that does not come from it (a recording's test). */
-void camera_bgr(camera_pair_fn pair, void *ctx, uint8_t *bgr);
+/* CAMERA_WIDTH x CAMERA_HEIGHT row pairs as camera_view's pixels, for a picture that does not come
+   from the camera (a recording's test). */
+void camera_rgb(camera_pair_fn pair, void *ctx, uint16_t *rgb, unsigned width, unsigned height);
 
-/* A video frame: one preview frame (320x240, the CIF's format 2), lent to fn at width x height
-   (both even, at most 320x240): the centre at 4:3, else the preview's whole height at that
-   shape, scaled (176x144: the centre 293x240 at 3/5); then, if bgr is not NULL, converted to the
-   preview (as camera_frame). The CIF writes the next preview frame meanwhile. */
-int camera_video_frame(
-        unsigned width, unsigned height, camera_picture_fn fn, void *ctx, uint8_t *bgr);
+/* Where camera_video_frame puts the viewfinder's picture of the same frame; rgb may be NULL. */
+struct camera_screen {
+	uint16_t *rgb;
+	unsigned width, height;
+};
+/* A video frame at the aim's zoom step, lent to fn at width x height (both even, at most
+   320x240): the centre at 4:3, else its whole height at that shape, scaled (176x144: the centre
+   293x240 at 3/5); then converted for the screen. The CIF writes the next frame meanwhile. A new
+   zoom step costs no frame: the ones already taken still come at the old step. */
+int camera_video_frame(unsigned width, unsigned height, camera_picture_fn fn, void *ctx,
+        const struct camera_screen *screen);
 /* The last preview or video frame's costs: waiting for the CIF, reading the picture's pairs
-   (inside fn's time), converting the preview; and how long before fn got it the CIF had ended
-   the frame; the sensor's frame period, measured (the shortest time between two frames of the
-   stream so far, 0 before two) and as its registers give it (0: unknown). */
+   (inside fn's time), converting the preview; and how long before fn got it the middle of the
+   frame was read from the sensor (a single frame: its end); the sensor's frame period, measured
+   (the shortest time between two frames of the stream so far, 0 before two) and as its registers
+   give it (0: unknown). */
 struct camera_video_stats {
 	uint32_t capture_us, convert_us, preview_us, age_us;
 	uint32_t sensor_us, sensor_expected_us;
 };
 void camera_video_stats(struct camera_video_stats *out);
-/* Inside camera_video_frame's fn: how long before the call the CIF had ended the frame, for the
-   picture's time. */
+/* Inside camera_video_frame's fn: how long before the call the middle of the frame was read, for
+   the picture's time (its end comes earlier the closer the zoom), and the frame's zoom step. */
 uint32_t camera_frame_age_us(void);
+unsigned camera_frame_zoom(void);
 /* Ends the capture in progress and every later one with -ECANCELED until the last close. */
 void camera_abort(void);

@@ -10,6 +10,7 @@
 #include <unistd.h>
 
 #include <fw89/fw89.h>
+#include <fw89/system/store.h>
 
 /* The 8 MiB S66 RAM image has no video app and fewer codecs. */
 #if defined(FW89_SGOLD_FULL) && defined(FW89_RAMBOOT)
@@ -129,6 +130,14 @@ int fw89_open_file(const char *path) {
 	int kind = fw89_file_kind(path);
 	if (kind == FW89_FILE_PROGRAM || fw89_path_within(path, "/app/bin"))
 		return -ENOTSUP;
+	char app[32];
+	if (fw89_store_handler(fw89_path_ext(path), app, sizeof(app))) {
+		char module[48], why[160];
+		snprintf(module, sizeof(module), "/app/bin/%s", app);
+		int err = fw89_app_start_file(module, path, why, sizeof(why));
+		if (err != -ENOENT)
+			return err;
+	}
 	if (!strcasecmp(fw89_path_ext(path), "vcf")) {
 		int err = fw89_app_start("contacts", path);
 		if (err != -ENOENT) /* without the app: as text */
@@ -145,7 +154,8 @@ int fw89_open_file(const char *path) {
 		case FW89_FILE_AUDIO:
 			return open_audio(path);
 		case FW89_FILE_DOCUMENT:
-			return fw89_app_start("documents", path);
+			return fw89_app_start(
+			        !strcasecmp(fw89_path_ext(path), "pdf") ? "pdfviewer" : "archives", path);
 		case FW89_FILE_VIDEO:
 			return fw89_app_start("video", path);
 		case FW89_FILE_PICTURE:

@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: MIT */
 /*
- * fw89/archive.h in an image whose documents app is a package (D131): the package carries the
+ * fw89/archive.h in an image whose archives app is a package (D131): the package carries the
  * readers (src/archive.c and libarchive), the image answers -ENOSYS.
  */
 #include <errno.h>

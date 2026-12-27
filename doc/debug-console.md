@@ -85,7 +85,7 @@ of all of FW89, whose own paths are absolute. The phone's Terminal app takes FW8
 | `dsp-mem`, `dsp-bench` | the DSP's memory ([hw/dsp-memory-map.md](hw/dsp-memory-map.md)) and its codecs' speed ([dsp-phone-bench.md](dsp-phone-bench.md)) |
 | `w2182-audio`, `w2182-dump`, `audio-watch` | the W2182's registers and audio path ([hw/w2182.md](hw/w2182.md)) |
 | `ffbench FILE [RUNS]` | FFmpeg's decoding speed on a file (5 runs) |
-| `camera-dump`, `camera-bench`, `camera-record` | images with the direct camera: the sensor, the capture path and recording ([camera.md](camera.md), [video-recording.md](video-recording.md)) |
+| `camera-dump`, `camera-bench`, `camera-record` | images with the direct camera, `camera-record` with any camera: the sensor, the capture path and recording ([camera.md](camera.md), [video-recording.md](video-recording.md)) |
 
 ### Telephony and network
 
@@ -93,6 +93,7 @@ of all of FW89, whose own paths are absolute. The phone's Terminal app takes FW8
 |---|---|
 | `call dial NUMBER\|answer\|hangup\|reject\|clear\|dtmf DIGITS\|hold\|retrieve` | calls as an app does (`fw89_telephony_dial` and friends): `call <op> <0\|-errno>`; the call's progress follows as `telephony: call dialing\|alerting\|incoming\|active\|held\|ended`. The emulator's built-in cell answers a call attempt with CM SERVICE REJECT, so a dialled call ends at once |
 | `sim-pin PIN` | gives the SIM its PIN as an app does (`fw89_telephony_pin`): `sim-pin <0\|-errno>`; the card's answer follows as `telephony: pin ok\|wrong\|blocked` |
+| `sim info` | Developer → SIM card's page, without the card's numbers ([gsm.md](gsm.md#sim-information)) |
 | `sim atr\|status\|lose N\|pmic-stock` | starts the card now and shows its ATR; its state only; loses the answer to the next N commands; the stock's PMIC values on the S68 and S75 ([hw/sim.md](hw/sim.md) fact 20) |
 | `sms`, `cbch` | explicit message operations and the cell broadcast channel, for the two-phone tests ([gsm.md](gsm.md)) |
 | `radio [on\|off]` | GSM on or off, as Settings does: `radio: <on\|off> <0\|-errno>` |
@@ -112,12 +113,12 @@ of all of FW89, whose own paths are absolute. The phone's Terminal app takes FW8
 | `ui-state` | `ui-state: <path> keys <n>`: what the UI shows and how many key releases it has handled. The path is `home`, `menu`, `switcher` or `<app>/<screen>`, plus what is over it: `+sheet`, `+dialog`, `+progress`, `+symbols`, `+poweroff`, `+lowbattery`, `+batteryempty`, `+boot`, `+shutdown`, `+charging`, `+lock`, `+hud`, `+toast` |
 | `ui-text` | `ui-text: <screen>`, the text of the front screen if it is a text view, `ui-text: OK` |
 | `test-cfg KEY=VALUE…` | UI test settings (`test-cfg: OK`): `trace=1` (prints `ui: key <type> <role>` per key, `ui: locked, key <code> blocked` per key press the keypad lock stops, and `ui: shown <path> keys <n>` whenever the screen has changed and is drawn), `noanim=1`, `hold=1`, `clock=HH:MM\|off`, `date=YYYY-MM-DD`, `lang=en\|ru`, `theme=dark\|light`, `build=fixed\|real` (About's commit and build date, for goldens), `free=fixed\|real` (the free space shown, likewise) (`ui/appmgr/state.c`). The same `KEY=VALUE` lines are read at start from `/data/fw89var/fw89-test.cfg`, then `/card/fw89-test.cfg` |
-| `ui-status KEY=VALUE…` | the status the services will publish, set by hand: `batt=0..100`, `charging`, `card`, `play=none\|paused\|playing`, `locked`, `h24`, `registration=off\|searching\|unregistered\|registered\|roaming\|pin\|gsm-off` (pin: the Enter PIN dialog), `limit=none\|registering\|failed\|no-transmit`, `signal=0..4`, `operator=NAME`, `call=none\|dialing\|alerting\|incoming\|active\|held\|ended`, `number=TEXT` (the other party), `cause=N` ([ui/README.md](ui/README.md), "Calls") |
+| `ui-status KEY=VALUE…` | the status the services will publish, set by hand: `batt=0..100` or `unknown`, `charging`, `card`, `play=none\|paused\|playing`, `locked`, `h24`, `registration=off\|searching\|unregistered\|registered\|roaming\|pin\|gsm-off` (pin: the Enter PIN dialog), `limit=none\|registering\|failed\|no-transmit`, `signal=0..4`, `operator=NAME`, `call=none\|dialing\|alerting\|incoming\|active\|held\|ended`, `number=TEXT` (the other party), `cause=N` ([ui/README.md](ui/README.md), "Calls") |
 | `ui-alert low-battery N\|battery-empty N\|pin\|boot\|shutdown\|restart\|charging\|error TEXT\|none` | shows a system screen or dialog, or TEXT as an error (one word, `_` for a space) (`ui-alert: OK`) |
 | `sys [reset]` | every phone setting as `fw89_sys_get` gives it, `-` where there is none (`sys: language=<n> clock_24h=<n> …`, then `sys: OK`); `reset` is `fw89_sys_reset` (`sys: OK` or `sys: FAIL <errno>`) |
 | `wallpaper PATH\|default` | fits a JPEG or PNG to the screen and keeps it as the idle wallpaper (`/data/fw89var/settings/wallpaper`, the SDK's `fw89_wallpaper_set`), or goes back to the theme's: `wallpaper: OK` or `wallpaper: FAIL <errno>` |
 | `settings open theme:PATH` | opens the installer of a `.7cscheme` file ([ui/themes.md](ui/themes.md)) |
-| `browser fetch URL`, `browser` | starts the browser if need be and loads URL, ending with `browser: OK` (its arrival is `browser: loaded <url> status=<n> bytes=<n> links=<n>` or `browser: failed <url> <why>`); an address it can't take ends with `browser: FAIL <why>`; without `fetch`, `browser: idle\|loading <url>` then `browser: OK` |
+| `app-open ID ARG` | starts the app if need be and hands it ARG, as Files does with a file: `app-open: OK`. `app-open agave URL` loads a page ([browser.md](browser.md#console-debug-builds) has the lines it prints) |
 | `java …`, `j2me list`, `j2me run JAR` | `java run JAR MAIN`, `midlet PATH`, `stop` (`java: stop <ms> ms`, how long javad took to answer), `status`, `output`, and `jazelle …` ([java.md](java.md), "Jazelle"); `j2me run` brings the Java app to the front with the MIDlet |
 | `apps manage\|show NAME\|wait\|icons\|dir PATH` | Settings > Apps' list; an app's information; waits until Apps has listed the jars and decoded the icons in view; decodes every jar's icon with the time each takes; lists only the jars in PATH. Each ends with `apps: OK <word>` or `apps: FAIL <why>` |
 | `pictures`, `video`, `viewer`, `files`, `about`, `terminal` | the app's own test commands, for the emulator tests: `open PATH` and `state` in the first three; a wrong argument prints the usage or fails |
@@ -148,7 +149,7 @@ of all of FW89, whose own paths are absolute. The phone's Terminal app takes FW8
 | `cpu-info [reset\|threads]`, `cpu max [208\|104\|52]`, `governor [on\|off]`, `cpu-hold MS [EVERY_MS [COUNT]]`, `wakeups [reset]`, `sleep [on\|off]` | the clocks, load and counters, the clock's cap and its governor, a thread above audiod's that keeps the CPU for a while (to test what a slow driver does), the OS's wake-ups by timer and interrupt, and the SCCU sleep with its counts ([powerd.md](powerd.md), [power-wakeups.md](power-wakeups.md), [hw/clocks.md](hw/clocks.md)) |
 | `powerd status`, `powerd …` | powerd's state, and its test inputs (a vibration, a pretended battery voltage; `fw89 powerd` prints them) ([powerd.md](powerd.md)) |
 | `power-info`, `power audit` | the battery, the temperature and the PMIC's registers ([hw/battery.md](hw/battery.md), [hw/pmic.md](hw/pmic.md)) |
-| `crash-beep` | the PMIC's beep after a crash ([hw/pmic.md](hw/pmic.md)) |
+| `crash-beep` | preview the crash melody ([hw/pmic.md](hw/pmic.md)) |
 | `hang <way>` | hangs or crashes the phone, for the report: `loop` (a watched thread at the UI's priority), `block` (one that waits for a lock for ever), `starve` (one above the watchdog's thread), `masked` (interrupts), `abort` (a data abort), `assert` (a failed assertion), `nested` (a fault in the report), `badsp` (a stack pointer that points nowhere), `irq` (in an interrupt), `busy` (while `/data` is written), `flash` (inside a flash command sequence), `noexit` (a hang whose report finds no place in EXIT, then a data abort), `sleep` (the next deep sleep doesn't end; no report, only the mark); [logs.md](logs.md#crashes) |
 | `wdt`, `wdt-hang` | the watchdog's state, and a hang that must end in a reset ([hw/watchdog.md](hw/watchdog.md)) |
 | `time`, `poweroff`, `restart` | the clock; switches off; restarts. By themselves come `clock: set by the network\|time server, moved <n> ms: <0\|-errno>`, `clock: zone <minutes> by the network`, `clock: the network's time <utc> refused` and `clock: time server: <-errno>` |
@@ -203,12 +204,13 @@ first, and the phone's writes stay in that copy until the instance starts again.
 ## FW89's own files on the phone
 
 Everything FW89 writes for itself is under `/data/fw89var` (`FW89_VAR` in
-`platform/include/platform/paths.h`, `FW89_DIR_VAR` in the SDK's `fw89/fs.h`): `logs/`,
-`settings/` (lib/settings' namespaces, the wallpaper, the PAN bond, the SSH files), `apps/` (the
-SDK's per-app files, `files.pause`), `java/` (record stores `rms/`, suite `options/`, the switches
-`nojit`, `jazelle`, `nojazelle`, `trace`, `fatal`, `hang`), `cache/mediad/` (the library index,
-thumbnails, the play queue), `telephony/`, `sms/`, `test/` (the `fw89 fs` stress files), the debug
-switches `fw89-test.cfg` and `powerd-test.cfg`, `.offline-charge` and `.restart`. Nothing of FW89's is
+`platform/include/platform/paths.h`, `FW89_DIR_VAR` in the SDK's `fw89/fs.h`): `logs/`, `settings/`
+(lib/settings' namespaces, the wallpaper, the PAN bond, the SSH files), `apps/` (the SDK's per-app
+files, `files.pause`), `java/` (record stores `rms/`, suite `options/`, the switches `nojit`,
+`jazelle`, `nojazelle`, `trace`, `fatal`, `hang`), `cache/` (`mediad/`: the library index,
+thumbnails, the play queue; `java.idx`, `java-card.idx`, `java-icons.bin`: the Java programs and
+their icons), `telephony/`, `sms/`, `test/` (the `fw89 fs` stress files), the debug switches
+`fw89-test.cfg` and `powerd-test.cfg`, `.offline-charge` and `.restart`. Nothing of FW89's is
 written elsewhere on `/data` nor on `/cache` or `/config`. Files shows the folder like any other.
 To set a debug switch before `flash`, put it under `fw89var/` in the data directory
 (`data/fw89var/fw89-test.cfg`). `scripts/lint.py` (rule `fw89var-path`) refuses the root spelled

@@ -45,12 +45,13 @@ static void output_build(fw89_screen *s) {
 	if (!st->current.path[0]) {
 		/* Opened by itself, or with a file it can't run: text says which. */
 		fw89_title(s, fw89_tr("j2me.name"));
-		fw89_empty(s, FW89_ICON_COFFEE, fw89_tr(st->next_pending ? "j2me.stopping"
-		                                          : st->len         ? "j2me.failed"
-		                                                            : "j2me.no_program"),
+		fw89_empty(s, FW89_ICON_COFFEE,
+		        fw89_tr(st->next_pending ? "j2me.stopping"
+		                : st->len        ? "j2me.failed"
+		                                 : "j2me.no_program"),
 		        st->next_pending ? NULL
 		        : st->len        ? st->text
-		                         : fw89_tr("j2me.where"));
+		                  : fw89_tr(fw89_has_card_slot() ? "j2me.where" : "j2me.where_phone"));
 		fw89_softkeys(s, fw89_tr("apps.name"), FW89_ICON_NONE, fw89_tr("ui.back"));
 		return;
 	}
@@ -374,35 +375,6 @@ static void event(const struct fw89_event *ev, void *ctx) {
 
 /* --- The app -------------------------------------------------------------------------------- */
 
-/* The jar a .jad names, beside the .jad: the file name at the end of its MIDlet-Jar-URL (a
-   download's URL or a local name), else the .jad's own name with .jar. False when neither is
-   there. */
-static bool jad_jar(const char *jad, char *jar, size_t len) {
-	char line[160], url[FW89_JAVA_PATH_MAX + 1] = "";
-	FILE *f = fopen(jad, "r");
-	while (f && fgets(line, sizeof(line), f)) {
-		if (strncmp(line, "MIDlet-Jar-URL:", 15) != 0)
-			continue;
-		char *v = line + 15;
-		while (*v == ' ' || *v == '\t')
-			v++;
-		v[strcspn(v, "\r\n?#")] = 0;
-		snprintf(url, sizeof(url), "%s", strrchr(v, '/') ? strrchr(v, '/') + 1 : v);
-		break;
-	}
-	if (f)
-		fclose(f);
-	size_t dir = (size_t)(strrchr(jad, '/') - jad) + 1;
-	struct stat s;
-	if (url[0] && (size_t)snprintf(jar, len, "%.*s%s", (int)dir, jad, url) < len &&
-	        stat(jar, &s) == 0)
-		return true;
-	snprintf(jar, len, "%s", jad);
-	size_t n = strlen(jar);
-	jar[n - 1] = jar[n - 1] == 'D' ? 'R' : 'r';
-	return stat(jar, &s) == 0;
-}
-
 /* A jar anywhere, with the .jad beside it (same name, .jad for .jar), from Apps or Files. A .jad
    runs the jar it names. Back from its screen returns to where it was opened. */
 static void j2me_open(fw89_app *app, const char *arg) {
@@ -412,7 +384,7 @@ static void j2me_open(fw89_app *app, const char *arg) {
 	size_t len = strlen(arg);
 	struct java_jar j;
 	if (arg[0] == '/' && len > 4 && len <= FW89_JAVA_PATH_MAX && !strcasecmp(arg + len - 4, ".jad")) {
-		if (!jad_jar(arg, named, sizeof(named))) {
+		if (!jar_of_jad(arg, named, sizeof(named))) {
 			fail(st, "j2me.no_jar");
 			return;
 		}

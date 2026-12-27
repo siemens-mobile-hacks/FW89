@@ -195,19 +195,28 @@ offset (a high-pass at about 10 Hz).
 - **Threads.** The INT_TOMCU3 handler copies a block (58 µs at most in the emulator) into the
   driver's ring of three, 240 ms at 16 kHz; it must clear the flag within one 10 ms frame. The
   output thread runs the capture (it owns the DSP's start and stop) and moves the blocks on.
+- **At the switch-off** powerd's stop has the value `AUDIOD_STOP_ALL`: it ends a capture with -ESHUTDOWN and
+  waits up to 1.5 s until its reader has let go, which it does once its file is safe (without `CAPTURE_STOP`:
+  audiod is busy with the wait). So far the SGOLD's
+  powerd sends it; an ordinary `STOP` leaves a capture alone.
+- **A DSP that gives nothing** for 2 s (SGOLD) ends the capture with -EIO.
 - **At its ends.** Up to 80 ms (160 ms at 8 kHz) that the DSP is still collecting are lost when a
   capture stops.
 - **SDK.** `fw89_audio_capture_start/read/dropped/stop` (fw89/audio.h, sdk/guide.md).
 - **Phones.** EL71, E71 and S68 (and the S75's DSP code, whose emulator has no microphone);
-  not the S66, whose output has no capture (-ENOTSUP).
+  the SGOLD phones with their own microphone. Their DSP gives AMR frames of 20 ms at 8 kHz
+  ([hw/sgold-s66-dsp.md](hw/sgold-s66-dsp.md), "The microphone"), which `out_sgold.c` decodes; at 16 kHz they
+  are resampled and hold nothing above 3.4 kHz. A capture at `AUDIOD_CAPTURE_AMR` in place of a rate gets
+  the frames themselves (-ENOTSUP elsewhere; `AUDIOD_FLAG_MIC_AMR` in the status tells).
 - **Test.** `fw89 mic SECONDS [RATE] [stall] [/FILE]` prints the blocks' continuity and the driver's
   statistics (late and lost blocks, the time between them, the longest copy) and writes a WAV.
   `test/emu/mic_test.py` (check.sh `mic`) feeds 1 and 6 kHz: 500 of 500 blocks in 10 s with no
   step over 30 ms, both tones equally strong at 16 kHz, a play request refused meanwhile; then
-  8 kHz; a headset's recording (300 Hz, 1 and 6 kHz equally strong), a pull and a plug in the
+  8 kHz; `test/emu/sgold_mic.py` (`sgold-mic`, and `sgold-mic-c65`, `-c6v` and `-cx75` for the other DSP streams) does it on an SGOLD phone and compares
+  every access with the stock's script; a headset's recording (300 Hz, 1 and 6 kHz equally strong), a pull and a plug in the
   middle of one; `fw89 mic 4 stall` (a reader 300 ms behind a 4-block ring) must show its dropped
   blocks as a gap. Host: `test_capture`, `test_capture_offset` and `test_capture_timeout` in
-  `test/host/audio/test_audiod.c`, `test_mic` in `test/host/platform/test_dsp.c`. What needs a phone:
+  `test/host/audio/test_audiod.c`, `test_mic` in `test/host/platform/test_dsp.c`, `test_sgold_mic.c`. What needs a phone:
   [hw/dsp-audio-el71.md](hw/dsp-audio-el71.md#to-test-on-a-phone).
 
 ## Threads
@@ -241,6 +250,12 @@ from the time it has had all of it once: up to 700 ms for a file. When its radio
 what it has, and takes that much from the ring at once when the radio works again. Its encoder then leaves
 the decoder little of the CPU, and a program that writes flash takes the rest. A start keeps the plain
 threshold, so that the UI has its turn as early as ever.
+
+**The Bluetooth thread** encodes and sends above the decoder. While it waits for the UART or the radio
+the others run; if that was less than a fifth of the last 50 ms, it sleeps for a moment (10 to 20 ms,
+`audio_turn()`). With its queue full, music is behind: it then sleeps only every 150 ms, and only after less
+than a twentieth. Otherwise an AAC encoder with a busy UI below it has just what the music needs, and
+after a gap in the radio the headset never gets its reserve back.
 
 **Overload** (`services/audiod/src/overload.h`). A decoder that was busy for 75 % of 500 ms, has less than
 200 ms in the ring and gained less than 30 ms, twice in a row, can't keep up. The next 500 ms then decode
@@ -290,7 +305,8 @@ test.
   resample directly into that space on the DSP after the prefill
   ([video-audio-dsp.md](video-audio-dsp.md)).
 - **Prefill:** playback starts once 200 ms are buffered. For wireless files, with at least a second
-  of ring capacity, it is 500 ms, or the whole of a shorter file: the decoder then reaches its
+  of ring capacity, it is 500 ms (800 ms for AMR-WB, which shares the DSP with the encoder),
+  or the whole of a shorter file. The decoder then reaches its
   background priority before the Bluetooth worker starts sending. Video feeds keep 200 ms.
 - **Card errors:** the card driver tries a failed read three times. The reader then tries a block that
   the decoder waits for three times more, after 100, 200 and 400 ms, before the song ends with an error.
@@ -332,7 +348,8 @@ interrupt can hand over must cover every time the output thread can't run: anoth
 
 - **Depth:** 32 blocks for a file, `dsp_pcm_config.depth`; 12 packets of 20 ms on the S65 and S66
   (`sgold_ima.c`); 8 frames of 20 ms for MIDI. A beep or tone without music, and a video's sound, keep
-  4 blocks, so that they come at once and the pictures' clock stays true.
+  4 blocks (4 packets on the S65 and S66, 80 ms), so that they come at once and the pictures' clock
+  stays true.
 - **Start:** the DSP starts with 4 blocks; the rest follows in a burst.
 - **Take back:** a pause, a seek, another song, another volume or EQ and a beep are heard at once: the
   output takes back the blocks the interrupt hasn't handed over, all but two, and the player puts the
@@ -398,8 +415,10 @@ are within 0.05 % at every rate, and the emulator measures 1000.00 and 1500.00 H
 A Bluetooth sink can fix the output rate to 48 kHz for a 44.1 kHz track or the reverse. For these
 ratios SpeexDSP builds a direct filter table at track open: 160 × 64 or 147 × 72 signed 16-bit
 coefficients, 20,480 or 21,168 bytes per resampler. That avoids computing four dot products for each
-output sample. Other ratios keep the usual table size selection. The host test checks stereo pitch
-in both directions.
+output sample. AMR at 8 and 16 kHz going to 44.1 kHz uses the mono polyphase filter with 441
+phases of 16 taps (14,112 bytes). It produces one channel before the stereo upmix. Other ratios
+keep the usual table size selection. The host test covers speech pitch and chunk boundaries as
+well as stereo pitch in both directions.
 
 A track is set up for a rate when it opens. If a sink connected or went away since, the rate is
 wrong when the output starts: the player then sets the resampler up again and seeks to the
@@ -433,10 +452,10 @@ is unconditional; the console uses it.
 | EL71 and S68 headset, S75 and S68 loudspeaker | 42 dB | 2.2 |
 | EL71 loudspeaker (3 dB steps up to step 10, 1.5 dB above) | 33 dB | 1.7 |
 | S75 headset (1.5 dB for the first two steps, then 3 dB) | 40.5 dB | |
-| SGOLD loudspeaker (no PMIC steps: the whole span is digital, down to 1/256) | 48.2 dB | 2.5 |
+| SGOLD loudspeaker (the stock's 4 or 14 steps at the top, below them digital, down to 1/256) | 48.2 dB | 2.5 |
 
 For each level, audiod picks the quietest step at or above the target and makes up the rest with a
-Q15 digital gain (0 to -3 dB on SGOLD2). So the curve is even in dB, and the DSP's input keeps full
+Q15 digital gain (0 to -3 dB on SGOLD2; on SGOLD up to the stock's 6 dB between two steps, and all of it below the quietest step, 15 to 18 dB under the loudest, 39 dB on the CX75 and M75). So the curve is even in dB, and the DSP's input keeps full
 resolution at the top level. One level serves both outputs, and each output has its own step table,
 both from the phone's script.
 
@@ -679,8 +698,8 @@ as SGOLD2, so the player behaves the same.
   (103 dumps). `tools/sgold/audio.py` bundles it with the S66's other resources from
   `FW89_AUDIO_S66` or `FW89_FULLFLASH_S66`; the build fails without one of them, also for RAM
   payloads. `tools/re/stock_midi_sgold.py --check` confirms the bytes across dumps.
-- **Level:** the speaker route has no volume steps, so the level is command 28's gain
-  (`midi_gain`). The stock's ringtone volume path was not traced.
+- **Level:** the speaker's steps, as for PCM ("SGOLD's speaker"), and command 28's gain (`midi_gain`)
+  for what lies between and below them. The stock's synth and player use the same steps.
 - **Clock:** the CPU waits at 52 MHz while it plays, as for PCM. ARM busy time in the emulator (the
   CGU trace of the idle waits, "Siemens mobile.mid", 10 s; the idle Files screen in brackets) is
   2.0 % (0.3 %) with a 104 MHz cap and 6.9 % (9.1 %) with a 26 MHz cap.
@@ -692,6 +711,13 @@ as SGOLD2, so the player behaves the same.
   (a beep over the synth).
 
 ## SGOLD's speaker
+
+**Volume.** The amplifier's steps are the stock's for each phone and its loudest is audiod's top level
+(`sgold_audio_steps()`; [hw/sgold-board-facts.md](hw/sgold-board-facts.md) facts 34-37). audiod's step 16
+is the loudest, the ones before it the others; step 2 is 48.2 dB below the top. The board data also has
+the DSP's level and, where the stock's equaliser isn't the S66's, a filter of FW89's own. The DSP gates
+quiet input, so sound that is scaled down digitally loses its quiet passages; the amplifier's steps
+don't touch them.
 
 The S66 family's speaker path is 16 kHz mono, and the ARM decodes everything. The usual chain is too
 slow there: on a CX70 an 18.3 s MP3 (44.1 kHz stereo, 96 kbit/s) took 34.5 s to play with pvmp3 and
@@ -752,7 +778,8 @@ in % of the CPU, with the emulator's memory timing (`test/emu/bt_cpu_bench.py`):
 - The direct output row is from before the code in RAM below.
 - Over SBC the DSP does the arithmetic, but not the rest: the ARM hands it each granule in about ten small
   transfers and waits for each, reads the subbands back, packs the bits and sends 115 packets a second.
-- For an AAC headset the encoder itself is a third of the CPU. FW89 has none for the DSP.
+- For an AAC headset the encoder itself is a third of the CPU in this measurement. Its DSP
+  contribution is described in [AMR and Bluetooth filters](audiod-decoders.md).
 - **The code runs from RAM** (`SDRAM_TEXT` in `os/nuttx/boards/pmb887x/scripts/ld.script`), with the
   semaphores, mutexes and drivers it calls for each block: a call between flash and SDRAM goes through a
   table of addresses and misses the cache twice more. With only the player itself in RAM, those jumps were
@@ -797,7 +824,8 @@ interpolation phases.
 | 3-minute VBR MP3 at 44.1 kHz, 199 UI key presses | 0 underruns (audiod and DSP) | |
 
 - **Emulator, under load** (`test/emu/playback_test.py`, "Playback under load"): check.sh's `playback`,
-  `playback-radio`, `playback-controls`, `playback-sbc`, `playback-aac` and `playback-stop`.
+  `playback-radio`, `playback-controls`, `playback-sbc`, `playback-aac`, `playback-stop` and
+  `playback-handover`.
 - **Emulator, CPU** (`test/emu/bt_cpu_bench.py`): the threads' share for each codec, wired, over SBC
   and AAC, and with `--profile` the functions.
 

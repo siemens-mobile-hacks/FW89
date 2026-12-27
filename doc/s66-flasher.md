@@ -23,6 +23,7 @@ Use `FW89_AUDIO_S66` to choose a separate S66 stock backup for those resources.
 The build fails without either variable: no image reads the stock's audio sectors
 (1180000–11C0000), which belong to the apps area.
 The installer checks the resource hashes in whichever source the build uses.
+The DSP streams of the other SGOLD phones come from further dumps ([sgold-port.md](sgold-port.md)).
 
 Setting `FW89_FULLFLASH_S66` also generates `private/install`,
 `private/undo-os-only` and `private/README.txt` beside the ZIP. The backup and
@@ -32,7 +33,7 @@ build removes the previous generated kit and private buffers before compiling.
 Keep original backups and readbacks outside the build directory.
 RAM and diagnostic builds do not replace this kit.
 
-Music, Java, Browser, Video, FFmpeg and most other apps are packages
+Music, Java, Video, FFmpeg and most other apps are packages
 ([apps-store.md](apps-store.md#what-the-image-ships-as-packages)). The apps file holds them, linked
 to this one image: write both from the same build. Without it the menu says "Not installed" for them.
 
@@ -86,7 +87,8 @@ lists what this build has.
 Do not add A0000000 to the address. Do not include the gaps between the
 files. The **last accessed** label is informational. **Size** controls the
 write length. Keep power stable. Read back and compare the first range before
-writing startup. Do not boot between writes. If a write is refused or a
+writing startup. If the phone already has this Start ([sgold-start.md](sgold-start.md)), `2-startup` changes nothing and
+can be left out. Do not boot between writes. If a write is refused or a
 comparison fails, stop and keep the original backup. Do not attempt to
 unlock the bootcore. Save a complete readback before first boot and check it.
 
@@ -115,6 +117,25 @@ If a speed chosen in **Settings → Processor** (208 MHz, for example) keeps
 the phone from starting properly, hold **\*** while switching on: that start
 runs at 104 MHz. The saved speed is kept and applies again at the next
 start, so choose another one in Settings during the 104 MHz start.
+
+## Update
+
+An installed FW89 updates itself from `FW89-<rev>_SGOLD.upd89` opened in Files, on layout A and B phones
+([updates.md](updates.md#sgold)); the matching `_S66_Apps.pkg89` follows after the next start. If the
+update is cut off, the phone switches off at each start until the firmware is written by cable: `1-body` of buffers
+made for the new build from the same backup, or its `…_SGOLD_Firmware_From_0084.bin`
+([sgold-install.md](sgold-install.md#a-new-version)).
+
+An update can write more of the body range than the first install did, and its undo files then miss
+that part. Before a return to stock after an update, take the whole range from the backup and write it
+in place of `1-body`, at From Address 0x00840000, size 0x005C0000:
+
+```sh
+dd if="$stock" of=stock-body_From_0084.bin bs=128K skip=66 count=46
+```
+
+`--verify` and `--recover` compare with one image. After an update give them the new one; they can still
+refuse, because bytes of a longer earlier image stay behind the new one's end.
 
 ## Return to stock
 

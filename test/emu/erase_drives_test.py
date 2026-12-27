@@ -24,9 +24,11 @@ the phone's time, its STM read through the monitor, so that a loaded host doesn'
            moved.
 Part resize, on its own phone: Erase drives with the smallest apps area, 8 MB of files, then Drive
 sizes (D155), after each restart with /data whole, every file's content and the packages checked:
-  resize-cut:   the next larger apps area, and a system reset once three blocks have moved;
+  resize-cut:   the next larger apps area, and a system reset once three blocks have moved, which
+                leaves the border where it was or at the new place;
   resize-apps:  the next larger one, to its end;
-  resize-files: one size back.
+  resize-files: one size back. Before resize-apps when the cut one had moved the border: most
+                phones have two sizes.
 Part stock, on a phone as it came, with the stock's volumes:
   sizes:   Drive sizes says that it needs one FW89 drive, and Erase drives asks its question, twice
            each, and the phone goes on. --spansion: on AMD flash with every sector protected as at
@@ -111,11 +113,11 @@ def full_path(board):
     """Storage's last row: Up from the first, as the list wraps (ui/widgets/list.c), whatever rows
     come before it (a card slot or not, D69; Screenshots, 97aac2fd). Erase drives is the last row
     unless a cut format adds Finish format after it (apps/settings/settings.c, storage_rows)."""
-    return ['center', 'hash', '6', 'up', 'center']
+    return ['center', 'hash', '7', 'up', 'center']
 
 
 def open_erase(phone, keys):
-    """full_path(): Home > Menu > Settings (the last item) > 6 Storage > the last row, Erase drives.
+    """full_path(): Home > Menu > Settings (the last item) > 7 Storage > the last row, Erase drives.
     Settings comes back where it was left (D20): after a cancel, Erase drives is still selected."""
     start = len(phone.log())
     for key in keys:
@@ -234,7 +236,7 @@ def erase(phone, label, keys, key, times=1):
     need(phone, rb'ui: storage progress erase \d+/\d+ left=\d+', start,
          f'{label}: no time left during the erase', 120)
     phone.shot(f'{label}-progress')
-    if key == 'left' and not re.search(rb'store: packed below [0-9a-f]{8} in \d+ ms: 0', phone.log()[start:]):
+    if key == 'left' and phone.border > phone.usual and not re.search(rb'store: packed below [0-9a-f]{8} in \d+ ms: 0', phone.log()[start:]):
         raise Failed(f'{label}: the packages were not moved below the new border')
     m = need(phone, rb'ui: storage format (-?\d+)', start, f'{label}: the erase never ended', 900)
     if m.group(1) != b'0':
@@ -276,7 +278,7 @@ def resize(phone, label, key, times=1, reset_at=0):
     """Settings > Storage > Drive sizes, the row above Erase drives. With RESET_AT, a reset once that
     many blocks were moved."""
     start = len(phone.log())
-    for k in ['center', 'hash', '6', 'up', 'up', 'center']:
+    for k in ['center', 'hash', '7', 'up', 'up', 'center']:
         press(phone, k)
     last = need(phone, SIZES, start, f'{label}: Drive sizes did not show the sizes', 20)
     for _ in range(times):
@@ -310,7 +312,7 @@ def resize(phone, label, key, times=1, reset_at=0):
 
 def stock_sizes(phone):
     # Cancel leaves the row selected.
-    keys = ['center', 'hash', '6', 'up', 'up']
+    keys = ['center', 'hash', '7', 'up', 'up']
     for up, question in ((None, rb'resize_none'), ('down', rb'drive_replace')) * 2:
         start = len(phone.log())
         for key in keys + ([up] if up else []) + ['center']:
@@ -324,7 +326,8 @@ def stock_sizes(phone):
     print('sizes: Drive sizes and Erase drives open with the stock\'s volumes', flush=True)
 
 
-# Installed past the smallest apps area, as by the user: a smaller area must move them.
+# Installed past the smallest apps area, as by the user: a smaller area must move them. (The S68's
+# stock volumes leave no room there: its border is at the usual place already.)
 ABOVE = ('world_time.elf', 'calculator.elf')
 
 
@@ -340,6 +343,11 @@ def put_above(flash, folder, elf, start, size, block):
                      [folder / 'packages' / name for name in ABOVE])
     at = start - 0xA0000000
     flash[at:at + size] = data
+
+
+def usual_border(board):
+    m = json.loads((ROOT / 'build' / f'{board}-debug/gen/flashmap.json').read_bytes())
+    return next(r['start'] for r in m['flash']['region'] if r['kind'] == 'data')
 
 
 def install(board, base, out):
@@ -365,7 +373,7 @@ def install(board, base, out):
         at = start - m['flash']['base']
         flash[at:at + len(apps)] = apps
     put_above(flash, fw89.out_dir(fw89.image_for(board), True), folder / f'fw89-{board}.elf',
-              m['flash']['apps_min'], 0x200000, m['flash']['block'])
+              usual_border(board), 0x200000, m['flash']['block'])
     path = out / 'flash.bin'
     path.write_bytes(flash)
     return path
@@ -392,6 +400,7 @@ def main():
     with tempfile.TemporaryDirectory(dir=ROOT / 'build') as tmp:
         flash = install(a.board, Path(base).resolve(), Path(tmp))
         phone = Phone(name, a.board, Path(a.shots))
+        phone.usual = usual_border(a.board)
         device = f'siemens-{a.board}' + ('+spansion-dyb' if a.spansion else '')
         run(EMU + ['start', name, '--device', device, '--flash', flash, '--serial'])
         try:
@@ -412,10 +421,12 @@ def main():
             if a.part != 'stock':
                 erase(phone, 'resize-erase' if a.part == 'resize' else 'again', full_path(a.board), 'left', 20)
             if a.part not in ('erase', 'stock'):
+                smallest = phone.border
                 files(phone, 'write', 'resize')
                 resize(phone, 'resize-cut', 'right', reset_at=3)
-                resize(phone, 'resize-apps', 'right')
-                resize(phone, 'resize-files', 'left')
+                steps = [('resize-apps', 'right'), ('resize-files', 'left')]
+                for label, key in steps if phone.border == smallest else steps[::-1]:
+                    resize(phone, label, key)
         except Failed as e:
             failures.append(str(e))
             phone.shot('failed')

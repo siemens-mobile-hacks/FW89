@@ -4,8 +4,10 @@
 
 On the flash image it also checks the CPU governor: the stock's 26 MHz idle divider, 52 MHz waits
 while it plays and a log line for each change, each new running clock timed by the STM; --cap
-plays at another cap chosen in Settings (208: the AHB on phase shifter 2). --board s65 installs on a
-copy of an S65 fullflash ($FW89_FULLFLASH_S65 or --base) on the emulator's S65."""
+plays at another cap chosen in Settings (208: the AHB on phase shifter 2). --phone installs on a copy
+of another phone's fullflash of flash layout a ($FW89_FULLFLASH_<PHONE> or --base), on that phone's
+emulator device. --unknown plays on a phone no board knows, whose loudspeaker FW89
+can't drive: the UI must say so."""
 import argparse
 import os
 from pathlib import Path
@@ -18,20 +20,26 @@ import wave
 
 import numpy as np
 
-from sgold_shell import default_apps, Console, EMU, FAULT, ROOT, monitor, require, run, wait
+from sgold_shell import default_apps, dsp_started, Console, EMU, FAULT, ROOT, monitor, require, run, wait
 
 sys.path.insert(0, str(ROOT))
 from tools.sgold import audio  # noqa: E402
 from tools.sgold.full import package  # noqa: E402
+sys.path.insert(0, str(ROOT / 'tools/boardgen'))
+import r65_stock  # noqa: E402
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'tools/emu'))
 import emu  # noqa: E402
+
+
+# The phones whose stock volumes lie as with_files() writes them.
+LAYOUT_A = ('s66', 's65', 'sp65', 'cx65', 'cx70', 'm65', 'c65', 'c6v', 'c72', 'sl65')
 
 
 def tones(tmp, base, low_rate=False):
     directory = tmp / 'files' / 'Sounds'
     directory.mkdir(parents=True)
-    for filename, rate, channels, hz in [('A.wav', 16000, 2, 440), ('B.wav', 8000, 1, 660),
-                                         ('C.wav', 44100, 2, 520), ('D.wav', 48000, 1, 780)]:
+    for filename, rate, channels, hz in [('A.wav', 16000, 2, 1320), ('B.wav', 8000, 1, 1980),
+                                         ('C.wav', 44100, 2, 1560), ('D.wav', 48000, 1, 2340)]:
         if low_rate and rate > 16000:
             rate, channels = 16000, 1
         with wave.open(str(directory / filename), 'wb') as out:
@@ -65,32 +73,35 @@ def with_files(tmp, base, root):
 
 
 def midi(path):
-    """C5 (523.25 Hz) on a flute, 2.9 s at 120 bpm; the release ends the track at about 3 s."""
+    """C7 (2093 Hz) on a flute, 2.9 s at 120 bpm; the release ends the track at about 3 s."""
     def var(n):
         out = [n & 0x7F]
         while n > 0x7F:
             n >>= 7
             out.insert(0, 0x80 | (n & 0x7F))
         return bytes(out)
-    events = (var(0) + bytes([0xC0, 73]) + var(0) + bytes([0x90, 72, 127]) +
-              var(2784) + bytes([0x80, 72, 0]) + var(0) + bytes([0xFF, 0x2F, 0]))
+    events = (var(0) + bytes([0xC0, 73]) + var(0) + bytes([0x90, 96, 127]) +
+              var(2784) + bytes([0x80, 96, 0]) + var(0) + bytes([0xFF, 0x2F, 0]))
     path.write_bytes(b'MThd' + (6).to_bytes(4, 'big') + bytes([0, 0, 0, 1, 1, 0xE0]) +
                      b'MTrk' + len(events).to_bytes(4, 'big') + events)
 
 
-# (Hz, the least share of the power at it): the MIDI flute is the bank's on the DSP synth (C5
-# lands in the 522 Hz bin, about 85 %; FW89's records match the stock's, doc/audiod.md "MIDI").
-TONES = ((440, .99), (660, .99), (520, .99), (780, .99), ((522, 524), .8))
+# (Hz, the least share of the power at it): above the bass that some models' filters cut
+# (R65_SPEAKER_FILTER). The MIDI flute, the bank's on the DSP synth, has 71 % at C7; FW89's records
+# match the stock's (doc/audiod.md "MIDI").
+TONES = ((1320, .98), (1980, .98), (1560, .98), (2340, .98), ((2090, 2092, 2094, 2096), .65))
 
 
 def spectrum(wav):
     raw = subprocess.check_output(['ffmpeg', '-v', 'error', '-i', wav, '-ar', '8000',
                                    '-ac', '1', '-f', 's16le', '-'])
     samples = np.frombuffer(raw, dtype='<i2')
+    # The gain differs by phone: a window counts from 3.5 % of the loudest sample.
+    quiet = .035 * np.max(np.abs(samples.astype(float)))
     bins = []
     for pos in range(0, len(samples) - 3999, 4000):
         segment = samples[pos:pos + 4000]
-        if np.max(np.abs(segment.astype(float))) < 100:
+        if np.max(np.abs(segment.astype(float))) < quiet:
             continue
         power = np.abs(np.fft.rfft(segment * np.hanning(len(segment)))) ** 2
         peak = int(np.argmax(power))
@@ -104,19 +115,28 @@ def spectrum(wav):
 
 
 def amplifier(trace):
-    return re.findall(r'\[\s*([0-9.]+)\] \[PMIC\] WRITE\[1\] 50: ([0-9A-F]{2})',
+    changes = re.findall(r'\[\s*([0-9.]+)\] \[PMIC\] WRITE\[1\] 50: ([0-9A-F]{2})',
                          trace.read_text(errors='replace'))
+    return changes[1:] if changes[:1] and changes[0][1] == '39' else changes  # the PMIC's start image
 
 
 def intervals(changes):
     return [float(end) - float(start) for (start, _), (end, _) in zip(changes[::2], changes[1::2])]
 
 
-def verify_audio(path):
+def verify_audio(path, board, log):
+    reports = re.findall(r'audiod: local ms=\d+ played=(\d+) queue gaps=(\d+)', log)
+    print('audio reports (played ms, gaps)', reports)
+    require(reports and all(int(played) > 1000 and gaps == '0' for played, gaps in reports),
+            'no clean playback report')
+    # The amplifier's step for audiod's (out_sgold.c): the last ones are the stock's own.
+    step = int(re.search(r'audio: s66 start rate=16000 step=(\d+)', log)[1])
+    steps = r65_stock.R65_SPEAKER[board][1]
+    gain = f'{steps[max(0, step + len(steps) - 17)]:02X}'
     changes = amplifier(path / 'trace.log')
     durations = intervals(changes)
     require(1 <= len(durations) <= len(TONES) and
-            [v for _, v in changes] == ['83', 'B9'] * len(durations),
+            [v for _, v in changes] == [gain, 'B9'] * len(durations),
             f'unexpected amplifier switches {changes}')
     print('audio speaker intervals', [round(d, 3) for d in durations])
     # Library queues can keep the speaker enabled across gapless transitions.
@@ -150,7 +170,7 @@ def exercise(name, tmp, base, image, ram=None, boost=False, cap=104, board='s66'
             wait(con, 'input: END released')
             wait(con, 'fw89_main: ui 0')
         require('fw89_main: audiod 0' in con.text(), 'audio service unavailable')
-        dsp_ready = 'sgold: DSP mask 0602 accepted 20 records, branch 0020'
+        dsp_ready = re.compile(dsp_started(board, ram.read_bytes() if ram else image), re.M)
         if ram:
             require('fw89_main: dsp deferred' in con.text(), 'eager DSP startup')
         time.sleep(.8)
@@ -159,20 +179,20 @@ def exercise(name, tmp, base, image, ram=None, boost=False, cap=104, board='s66'
         keys.append('kp_enter')
         if boost:
             # Settings → Processor → 208 MHz, Home, back to Music.
-            keys += ['down'] * 3 + ['kp_enter'] + ['down'] * 4
+            keys += ['down'] * 3 + ['kp_enter'] + ['down'] * 5
             keys += ['kp_enter', 'up', 'kp_enter', 'f4', 'kp_enter'] + ['up'] * 3
         if cap != 104:
-            # Settings (below Terminal) → Processor (row 7, on 104 MHz: 208 above, 52 and 26
+            # Settings (below Terminal) → Processor (row 8, on 104 MHz: 208 above, 52 and 26
             # below) → the cap, Home, the launcher again.
             moves = {208: ['up'], 52: ['down'], 26: ['down', 'down']}[cap]
-            keys += ['down', 'down', 'kp_enter'] + ['down'] * 6 + ['kp_enter', *moves, 'kp_enter']
+            keys += ['down', 'down', 'kp_enter'] + ['down'] * 7 + ['kp_enter', *moves, 'kp_enter']
             keys += ['f4', 'kp_enter']
         # Files (digit 0 in the launcher's grid) → Phone (the first row, the card's below it) →
         # Sounds (below fw89var and Java, which FW89 makes) → A.wav. The player advances automatically.
         keys += ['0', 'kp_enter', 'down', 'down', 'kp_enter', 'kp_enter']
         for index, key in enumerate(keys):
             if ram and index == len(keys) - 1:
-                require(dsp_ready not in con.text(), 'DSP started before playback')
+                require(not dsp_ready.search(con.text()), 'DSP started before playback')
             before = len(con.text())
             monitor(name, f'sendkey {key} 100')
             wait(con, r'sgold: \w+ release', before)
@@ -184,7 +204,7 @@ def exercise(name, tmp, base, image, ram=None, boost=False, cap=104, board='s66'
                 break
             time.sleep(.6)
         if ram:
-            require(con.text().count(dsp_ready) == 1, 'expected a single DSP boot')
+            require(len(dsp_ready.findall(con.text())) == 1, f'expected a single "{dsp_ready.pattern}"')
         # The speaker goes off inside the stop, before its line.
         wait(con, r'audio: s66 midi stop -?\d+')
         require('audio: s66 midi start 0' in con.text() and
@@ -203,7 +223,35 @@ def exercise(name, tmp, base, image, ram=None, boost=False, cap=104, board='s66'
                 '208 MHz phase not selected')
     if not ram:
         verify_governor(con.text(), trace, cap)
-    verify_audio(path)
+    verify_audio(path, board, con.text())
+
+
+def unknown(name, tmp, base, image):
+    """A song on a phone no board knows: nothing reaches the amplifier, and the UI says why."""
+    base = bytearray(base)
+    base[0x210:0x218] = b'X66'.ljust(8, b'\0')
+    flash = tmp / 'guest.bin'
+    package('generic', bytes(base), image, flash)
+    default_apps(flash)
+    con = Console(name)
+    run(*EMU, 'start', name, '--device', 'siemens-s66', '--flash', flash, '--rw', '--serial',
+        '--sim', 'none', '--trace-io', 'PMIC')
+    try:
+        wait(con, 'fw89_main: ui 0')
+        require('board: detected-generic' in con.text(), 'the phone was recognised')
+        emu.phone_sleep(name, 3)
+        for key in ('kp_enter', '0', 'kp_enter', 'down', 'down', 'kp_enter', 'kp_enter'):
+            before = len(con.text())
+            monitor(name, f'sendkey {key} 100')
+            wait(con, r'sgold: \w+ release', before)
+            emu.phone_sleep(name, .4)
+        wait(con, 'ui: no known loudspeaker on this phone')
+        run(*EMU, 'shot', name, con.log.parent / 'unknown.png')
+    finally:
+        run(*EMU, 'stop', name)
+    writes = re.findall(r'WRITE\[1\] (5[0B]|42): ([0-9A-F]{2})', (con.log.parent / 'trace.log').read_text(errors='replace'))
+    require(not writes, f'the amplifier was switched: {writes}')
+    print('PASS a phone without a known loudspeaker: the player says so')
 
 
 def measured_line(log, run, cap, by):
@@ -239,7 +287,10 @@ def verify_governor(log, trace, cap):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--name', required=True)
-    parser.add_argument('--board', choices=['s66', 's65', 'cx70'], required=True)
+    parser.add_argument('--board', choices=['s66'], required=True)
+    parser.add_argument('--phone', default='s66',
+                        choices=LAYOUT_A)
+    parser.add_argument('--unknown', action='store_true')
     parser.add_argument('--base', type=Path, help='fullflash (default: $FW89_FULLFLASH_<BOARD>)')
     parser.add_argument('--no-build', action='store_true')
     parser.add_argument('--ram', action='store_true')
@@ -253,12 +304,22 @@ def main():
         parser.error('--boost requires --ram')
     if args.cap != 104 and args.ram:
         parser.error('--cap is for the flash image')
+    args.board = args.phone
     if args.board != 's66' and args.ram:
         parser.error('--ram is for the S66')
     if not args.no_build:
         run(sys.executable, 'tools/fw89.py', 'build', '--board', 'sgold-132x176',
             *(['--ram'] if args.ram else []))
-    control = (args.base or Path(os.environ[f'FW89_FULLFLASH_{args.board.upper()}'])).read_bytes()
+    base = args.base or os.environ.get(f'FW89_FULLFLASH_{args.board.upper()}')
+    if not base:
+        print(f'skipped: FW89_FULLFLASH_{args.board.upper()} not set')
+        sys.exit(77)
+    control = Path(base).read_bytes()
+    if args.unknown:
+        image = (ROOT / 'build/sgold-132x176/fw89-sgold-132x176.img').read_bytes()
+        with tempfile.TemporaryDirectory(dir=ROOT / 'build') as directory:
+            unknown(args.name, Path(directory), tones(Path(directory), control), image)
+        return
     ram = ROOT / 'build/sgold-132x176-ram/fw89-s66.bin' if args.ram else None
     image = None if ram else (ROOT / 'build/sgold-132x176/fw89-sgold-132x176.img').read_bytes()
     # The bank, route and stream are the image's or payload's own: erased in the control, they

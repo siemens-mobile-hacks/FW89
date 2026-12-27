@@ -44,3 +44,19 @@ are PCs in that order. All numbers in register descriptions are hexadecimal.
   the SRAM routine expands the same base to A8000031 before the MMU.
   Static data stays within the first 8 MiB. Map the second 8 MiB and
   extend the flat heap to A9000000 only on a matching 16 MiB board.
+
+## Panels
+
+Both stocks look for the panel on every start and accept three on either phone (CX75 A0AC51E0; table
+A0CF8858). GPIO26 is an input while the SPI header selects one wire after the other, two ticks each.
+The wire that answers is also the panel's select afterwards.
+
+| Header 0060 | Wire | Code | Panel | FW89 |
+|---|---|---|---|---|
+| C0 | FPDAT6 | 31 | SSD1286 | the stock's words; the window takes 13 bytes |
+| E0 | FPDAT5 | 30 | LR38826A | the stock's words; no picture in the emulator ([gap](../emu-gaps/2026-12-26-s1d13732-command-polarity.md)) |
+| C1 | FPDAT0 | 32 | PCF8882 | the stock's words |
+
+The LR38826A's 16-bit register words go as two single command words, with register 003C bit 7
+(command and data polarity) set where the panel needs the line in the other state (CX75 A0B161D0,
+A0B15C40, A0B15CC4, A0B15FDC, A0B162E8).

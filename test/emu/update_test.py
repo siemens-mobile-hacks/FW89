@@ -11,14 +11,16 @@ padding. Files opens it, the dialog's left key installs it, and FW89 starts agai
                    sector is unprotected for its own write only, and protected again after it
   --case ram-card  the RAM-boot payload over the stock firmware: the update replaces it. A second
   --case ram-data  file goes to the apps area; from the card, or copied to the stock's /data first
+                   (the S68 has no card slot: there it is in the stock's /data from the start)
   --case refused   an update whose contents don't match their CRC: nothing is written, and the
                    phone starts as before; and files Files refuses with a message
+  s66, s65         sgold_update.py's cases: data, disk (FW89's own disk), cut and refused
 
 Each checks the flash file afterwards: the update is there, only blocks that differed were written,
 and the kept regions and everything else outside /data and EXIT are untouched. Screenshots of the
 dialog and of the updater's screen are left in build/check/update-<board>-<case>/.
 
-  test/emu/update_test.py --board el71|e71|s75 --case CASE [--name NAME] [--no-build]
+  test/emu/update_test.py --board el71|e71|s75|s68|s66|s65 --case CASE [--name NAME] [--no-build]
 """
 import argparse
 import os
@@ -42,6 +44,7 @@ from ramboot_test import DYB_WRITE, SPEED, UI_UP, boot as ram_boot  # noqa: E402
 PY = sys.executable
 BASE = 0xA0000000
 FW = 0x80000
+SGOLD = ('s66', 's65')
 OLD, NEW = b'fw89_main: start board', b'fw89_main: START board'
 BAD = re.compile(r'up_assert|PANIC|Assertion failed|stack overflow|updater: FAIL|panic', re.I)
 
@@ -59,7 +62,10 @@ class Test:
         self.run_dir = ROOT / 'build/run' / self.name
         self.log = self.run_dir / 'serial.log'
         self.failures = []
-        roles = tomllib.loads((ROOT / f'boards/{a.board}.toml').read_text())['keys']
+        if not (ROOT / f'boards/{a.board}.toml').exists():
+            return
+        board = tomllib.loads((ROOT / f'boards/{a.board}.toml').read_text())
+        self.slot, roles = 'card' in board, board['keys']
         self.left = QEMU_KEYS[roles['soft_left']]
         self.right = QEMU_KEYS[roles['soft_right']]
         self.down = QEMU_KEYS[roles['down']]
@@ -126,10 +132,10 @@ class Test:
             text = ('A description as long as it may be. ' * 15)[:500] + '\nLast line.'
         upd89.pack(path, 'FW89 test', '9.9', text, [], files, **kw)
 
-    def damage(self, path):
+    def damage(self, path, offset=FW):
         """One byte of the firmware's packed data, past what the first look reads."""
         with zipfile.ZipFile(path) as z:
-            i = z.getinfo(f'{FW:08x}.bin')
+            i = z.getinfo(f'{offset:08x}.bin')
         data = bytearray(path.read_bytes())
         data[i.header_offset + 60 + i.compress_size // 2] ^= 0x10
         path.write_bytes(data)
@@ -173,10 +179,20 @@ class Test:
             self.shot('dialog-end')
         start = self.mark()
         self.emu('key', self.name, self.left)
+        emu.phone_sleep(self.name, 1)
+        if 'powerd: screen on' in self.text(start):  # the key only lit it
+            self.emu('key', self.name, self.left)
         self.wait(r'updater: \w+, \d+ files', start, 60, 'the updater starts')
         return start
 
     def finish(self, start, blocks_max, parts):
+        self.written(start, blocks_max, parts)
+        self.wait(r'fw89_main: START board', start, 200, 'the new firmware starts')
+        self.wait(r'fw89_main: ui', start, 200, 'its UI starts')
+        bad = [x for x in self.text(start).splitlines() if BAD.search(x)]
+        self.check(not bad, f'no fault {bad[:1]}')
+
+    def written(self, start, blocks_max, parts):
         self.wait(r'updater: checked', start, 300, 'the update is checked')
         self.shot('writing')
         m = self.wait(r'updater: (\d+) blocks, (\d+) of them already right', start, 900, 'the writes')
@@ -188,10 +204,6 @@ class Test:
                    f'{b[1]} bytes written and {b[2]} already there make {total}')
         self.wait(r'updater: done', start, 60, 'the end')
         self.shot('done')
-        self.wait(r'fw89_main: START board', start, 200, 'the new firmware starts')
-        self.wait(r'fw89_main: ui', start, 200, 'its UI starts')
-        bad = [x for x in self.text(start).splitlines() if BAD.search(x)]
-        self.check(not bad, f'no fault {bad[:1]}')
 
     def compare(self, before, parts):
         """The flash file against BEFORE with PARTS written into it."""
@@ -218,19 +230,20 @@ class Test:
             for f in d.iterdir():
                 f.unlink()
         parts = [(FW, self.new_core())]
-        on_card = self.case not in ('data', 'dyb')
-        update = (card if on_card else data) / 'new.upd89'
+        on_card = self.slot and self.case not in ('data', 'dyb')
+        folder = card if on_card else data
+        update = folder / 'new.upd89'
         self.make(update, parts)
         if self.case == 'card':
             with zipfile.ZipFile(update, 'a') as z:
                 z.writestr('unused', random.Random(1).randbytes(15 << 20), zipfile.ZIP_STORED)
         if self.case == 'refused':
-            shutil.copyfile(update, card / 'other.upd89')
-            (card / 'text.upd89').write_text('not a zip\n')
+            shutil.copyfile(update, folder / 'other.upd89')
+            (folder / 'text.upd89').write_text('not a zip\n')
             self.damage(update)
             other = bytearray(parts[0][1])
             other[0x54:0x5C] = b'99x99\0\0\0'
-            self.make(card / 'other.upd89', [(FW, bytes(other))])
+            self.make(folder / 'other.upd89', [(FW, bytes(other))])
         flash = self.out / 'flash.bin'
         if not self.run(PY, 'tools/fw89.py', 'flash', '--board', self.board, '--debug', '--data-dir',
                         data, '--no-samples', '--out', flash):
@@ -239,14 +252,14 @@ class Test:
         self.start_flash(flash, card if on_card else None)
         if self.case == 'refused':
             for f, what in (('text', 'not an update'), ('other', "another phone's update")):
-                self.open(f'/card/{f}.upd89')
+                self.open(f'/{folder.name}/{f}.upd89')
                 self.shot(what.replace(' ', '-').replace("'", ''))
                 state = self.text(self.send('fw89 ui-state', r'ui-state: \S+ keys \d+'))
                 self.check('+error' in state, f'{what}: refused with a message')
                 self.emu('key', self.name, self.right)
                 state = self.text(self.send('fw89 ui-state', r'ui-state: \S+ keys \d+'))
                 self.check('+error' not in state, f'{what}: the message closes')
-        start = self.install(f'/{"card" if on_card else "data"}/new.upd89')
+        start = self.install(f'/{folder.name}/new.upd89')
         if self.case == 'refused':
             self.wait(r'updater: FAIL [^\n]*nothing written', start, 300, 'the refusal')
             emu.phone_sleep(self.name, 1)
@@ -278,6 +291,20 @@ class Test:
         self.check(opened is None and seen == wrote and wrote,
                    f'DYBs cleared {[hex(s) for s in seen]}, sectors written {[hex(s) for s in wrote]}')
 
+    def on_stock_disk(self, base, update):
+        """A copy of BASE with UPDATE in the stock's own /data."""
+        flash = self.out / 'stock.bin'
+        shutil.copyfile(base, flash)
+        # Not at the top: fw89.py's `boardgen` is the module, sgold_update.py's the package.
+        from fw89 import build_mksieffs
+        board = tomllib.loads((ROOT / f'boards/{self.board}.toml').read_text())
+        v, block = board['stock_ffs'][0], board['flash']['block']
+        os.environ['SIEFFSIMG_ID_LIMIT'] = str(v['ids'])
+        if not self.run(build_mksieffs(), flash, v['start'] - BASE, block, v['blocks'],
+                        v['layout'].upper(), v['name'], v['chunk'], 'put', '/new.upd89', update):
+            raise Failed("the update did not go into the stock's /data")
+        return flash
+
     def ram(self):
         base = Path(os.environ[f'FW89_FULLFLASH_{self.board.upper()}'])
         card = self.out / 'card'
@@ -286,9 +313,13 @@ class Test:
         apps = next(r for r in self.regions() if r['kind'] == 'apps')['start'] - BASE
         parts = [(FW, self.new_core()), (apps + 0x20000, extra)]
         self.make(card / 'new.upd89', parts)
-        self.start_ram(base, card)
         path = '/card/new.upd89'
-        if self.case == 'ram-data':
+        if self.slot:
+            self.start_ram(base, card)
+        else:
+            base, path = self.on_stock_disk(base, card / 'new.upd89'), '/data/new.upd89'
+            self.start_ram(base, None)
+        if self.slot and self.case == 'ram-data':
             self.send('cp /card/new.upd89 /data/new.upd89', r'cp ')
             self.send('echo copied-$?', r'copied-0', 300)
             path = '/data/new.upd89'
@@ -311,16 +342,30 @@ class Test:
 
 def main():
     p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    p.add_argument('--board', required=True, choices=('el71', 'e71', 's75'))
+    p.add_argument('--board', required=True, choices=('el71', 'e71', 's75', 's68', *SGOLD))
     p.add_argument('--case', required=True,
-                   choices=('card', 'data', 'dyb', 'ram-card', 'ram-data', 'refused'))
+                   choices=('card', 'cut', 'data', 'disk', 'dyb', 'ram-card', 'ram-data', 'refused'))
     p.add_argument('--name')
     p.add_argument('--no-build', action='store_true', help='use the existing images')
+    p.add_argument('--phone', help='an SGOLD phone in place of the S66: c75, cx75')
     a = p.parse_args()
+    sgold = a.board in SGOLD
+    if a.phone:
+        a.board = a.phone
+    if (sgold and a.case not in ('cut', 'data', 'disk', 'refused')) or (
+            not sgold and a.case in ('cut', 'disk')):
+        p.error(f'no case {a.case} for {a.board}')
+    if sgold and not os.environ.get(f'FW89_FULLFLASH_{a.board.upper()}'):
+        print(f'skipped: FW89_FULLFLASH_{a.board.upper()} not set')
+        return 77
     if not a.no_build:
         for ram in ([], ['--ram'])[:2 if a.case.startswith('ram') else 1]:
-            subprocess.run([PY, 'tools/fw89.py', 'build', '--board', a.board, '--debug', *ram],
+            subprocess.run([PY, 'tools/fw89.py', 'build', '--board',
+                            'sgold-132x176' if sgold else a.board, '--debug', *ram],
                            cwd=ROOT, check=True)
+    if sgold:
+        from sgold_update import sgold_test
+        return sgold_test(Test, Failed, OLD, NEW)(a).main()
     return Test(a).main()
 
 

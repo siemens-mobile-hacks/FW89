@@ -45,6 +45,7 @@ struct upd89 {
 	char version[32];
 	char description[512];
 	char images[64]; /* the image ids it is for, separated by spaces; empty: not said */
+	char layouts[64]; /* the flash layouts it is for, as images; empty: for phones with one only */
 	unsigned nfiles;
 	struct upd89_file file[UPD89_FILES]; /* by address */
 	uint32_t total;                      /* bytes written, all files */
@@ -65,18 +66,29 @@ int upd89_open(struct upd89 *u, const struct upd89_source *src);
 struct upd89_phone {
 	const char *image;         /* the image id in the header of FW89's flash image for it */
 	const char *board;         /* its board's name: an image of that one phone */
+	const char *layout; /* its flash layout, or NULL if the image's phones all have the same */
 	uint32_t fw_start, fw_size;
+	/* What the image leaves out of the firmware's region, both 0 for nothing: such an image comes
+	 * as two files, one up to the gap and one from its end on. */
+	uint32_t gap_start, gap_end;
 	uint32_t end;              /* the first address after the apps area */
 	const uint32_t (*kept)[2]; /* {start, size} of what is never written */
 	unsigned nkept;
 };
-/* Every file inside [fw_start, end), clear of what is kept and of the others; for this phone; and
- * a firmware that is written at all starts at fw_start. */
+/* Every file inside [fw_start, end), clear of what is kept and of the others; for this phone and
+ * its layout; and a firmware that is written at all starts at fw_start, with both its files. */
 int upd89_check(const struct upd89 *u, const struct upd89_phone *p);
 /* The file whose first bytes must be a FW89 image (upd89_check_header), or NULL. */
 const struct upd89_file *upd89_firmware(const struct upd89 *u, const struct upd89_phone *p);
-/* HEAD: the first UPD89_HEADER_BYTES of the firmware's file, which has SIZE bytes. */
+/* The bytes from fw_start to the end of the firmware's last file, the gap included; 0 without one. */
+uint32_t upd89_firmware_size(const struct upd89 *u, const struct upd89_phone *p);
+/* HEAD: the first UPD89_HEADER_BYTES of the firmware's file; SIZE: upd89_firmware_size(). */
 int upd89_check_header(const uint8_t *head, uint32_t size, const struct upd89_phone *p);
+/* The firmware's file after the gap. START: the first bytes of the one before it, which passed
+ * upd89_check_header(). If that is a Start piece (doc/sgold-start.md), BODY, the first bytes of this
+ * one, must be a header it starts, of SIZE bytes. An image from before it has none there. */
+const struct upd89_file *upd89_body(const struct upd89 *u, const struct upd89_phone *p);
+int upd89_check_body(const uint8_t *start, const uint8_t *body, uint32_t size, const struct upd89_phone *p);
 
 /* CRC-32 as zip has it; start with 0. */
 uint32_t upd89_crc32(uint32_t crc, const void *data, size_t len);

@@ -263,6 +263,28 @@ static bool wait_transfer(void) {
 	return !hal_dif_busy();
 }
 
+static volatile bool drawing;
+
+void display_set_drawing(bool on) {
+	drawing = on;
+}
+
+bool display_drawing(void) {
+	return drawing;
+}
+
+int display_bus_acquire(void) {
+	hal_mutex_lock(&st.panel_lock);
+	if (!st.off && wait_transfer())
+		return 0;
+	hal_mutex_unlock(&st.panel_lock);
+	return -EBUSY;
+}
+
+void display_bus_release(void) {
+	hal_mutex_unlock(&st.panel_lock);
+}
+
 /*
  * Lit or dark. The commands wait for a transfer that runs, and a flush waits for them, so nothing
  * drawn meanwhile is lost. If the bus stays busy, the next flush changes the mode. False: the mode
@@ -471,8 +493,33 @@ int display_keypad_light(bool lit) {
 	return ret;
 }
 
+bool display_torch_available(void) {
+	return fw89_board()->light_torch != FW89_LIGHT_TORCH_NONE;
+}
+
+bool display_torch_on(void) {
+	return hal_light_torch_on();
+}
+
+/* Acquire light_lock before panel_lock just like set_light(). */
+static int torch_locked(bool enable) {
+	hal_mutex_lock(&st.panel_lock);
+	int ret = !wait_transfer() ? -EBUSY : hal_light_torch(enable);
+	hal_mutex_unlock(&st.panel_lock);
+	return ret;
+}
+
+int display_torch_set(bool enable) {
+	if (!st.ready || !display_torch_available())
+		return -ENODEV;
+	hal_mutex_lock(&st.light_lock);
+	int ret = enable && (st.restarting || st.off) ? -EBUSY : torch_locked(enable);
+	hal_mutex_unlock(&st.light_lock);
+	return ret;
+}
+
 int display_backlight_prepare_reset(void) {
-	if (!fw89_board_is(FW89_PHONE_EL71) && !fw89_board_is(FW89_PHONE_E71)) {
+	if (!display_torch_available() && !fw89_board_is(FW89_PHONE_E71)) {
 		display_backlight_set(0);
 		return 0;
 	}
@@ -483,6 +530,8 @@ int display_backlight_prepare_reset(void) {
 		return hal_light_boost_off();
 	hal_mutex_lock(&st.light_lock);
 	st.restarting = true;
+	if (hal_light_torch_on())
+		(void)torch_locked(false);
 	int ret = hal_light_boost_off();
 	if (ret == 0)
 		st.backlight = 0;

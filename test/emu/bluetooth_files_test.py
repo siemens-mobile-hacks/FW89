@@ -239,7 +239,7 @@ class PC(Nap):
             self.send(sdp, bytes.fromhex('060001000f 350319110a ffff 35050a0000ffff 00'))
             assert bytes.fromhex('190019090102') in self.recv(64)
             self.send(sdp, bytes.fromhex('060002000f 350319110c ffff 35050a0000ffff 00'))
-            assert bytes.fromhex('190017090100') in self.recv(64)
+            assert bytes.fromhex('190017090103') in self.recv(64)
             self.av = self.channel(25, 65)
             self.send(self.av, bytes.fromhex('0001'))
             assert self.recv(65) == bytes.fromhex('020104000800')
@@ -693,8 +693,9 @@ def receive_files(phone, keys, pc, page):
             keys(*ask, 'center')
         pc.push_file(filename, data, beside)
         assert phone.wait(re.compile(rb'bluetooth: received %d bytes' % len(data)), start)
-        emu.phone_sleep(phone.name, 1)
+        assert phone.wait(re.compile(rb'ui: shown \S+\+error'), start)
         assert emu_ok('shot', phone.name, phone.log.parent / f'{label}-done.png')
+        keys('center')  # the notice
         if ask is None:
             assert b'ui: shown bt-incoming' not in phone.log.read_bytes()[start:]
         pc.drop_link()

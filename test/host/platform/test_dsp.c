@@ -197,6 +197,26 @@ static void test_bundled(void) {
 	CHECK_INT(s.branch, 0x0020);
 	CHECK(dsp_stream_accepted(&s, list, 2));
 	CHECK(!dsp_stream_accepted(&s, list, 1));
+	/* Several streams one behind the other: the accepted one, wherever it stands; none; a broken one. */
+	struct dsp_stream one;
+	uint8_t several[2 * sizeof(data)], hash[2][SHA256_BYTES];
+	memcpy(several, data, sizeof(data));
+	memcpy(several + sizeof(data), data, sizeof(data));
+	several[sizeof(data) + 6] ^= 1;
+	fw89_sha256(several + sizeof(data), sizeof(data), hash[0]);
+	memset(hash[1], 0, SHA256_BYTES);
+	CHECK_INT(dsp_stream_pick(several, sizeof(several), 0x0602, 507, list, 2, &one), 0);
+	CHECK(one.data == several && one.size == sizeof(data) && one.mask == 0x0602);
+	CHECK_INT(dsp_stream_pick(several, sizeof(several), 0x0602, 507,
+	                  (const uint8_t (*)[SHA256_BYTES])hash, 1, &one), 0);
+	CHECK(one.data == several + sizeof(data));
+	CHECK_INT(one.branch, 0x0020);
+	CHECK_INT(dsp_stream_pick(several, sizeof(several), 0x0602, 507,
+	                  (const uint8_t (*)[SHA256_BYTES])hash + 1, 1, &one), -ENOENT);
+	CHECK_INT(dsp_stream_pick(several, sizeof(several), 0x0602, 507, NULL, 0, &one), -ENOENT);
+	CHECK_INT(dsp_stream_pick(several, 0, 0x0602, 507, list, 2, &one), -ENOENT);
+	CHECK_INT(dsp_stream_pick(several, sizeof(several) - 1, 0x0602, 507,
+	                  (const uint8_t (*)[SHA256_BYTES])hash, 1, &one), -EBADMSG);
 	/* One changed byte is no longer accepted; records too long for the boot pipe are refused. */
 	data[7] ^= 1;
 	CHECK_INT(dsp_stream_check(&s, 507), 0);
@@ -762,7 +782,24 @@ static void test_hang_latches(void) {
 
 	if (!dsp_codecs_ready())
 		return;
-	/* Both kernels use command 57. A hot call skips loading, but a
+	int32_t corr[13] = {123};
+	dsp_codec_filters_enable(false);
+	CHECK(!dsp_amr_pitch(taps, 20, pcm + 128, 128, 40));
+	CHECK(!dsp_aac_correlate(pcm, corr, 400, 13, 10));
+	CHECK_INT(corr[0], 123);
+	dsp_codec_filters_enable(true);
+	CHECK(!dsp_amr_pitch(taps, 32, pcm + 128, 31, 65));
+	CHECK(!dsp_aac_correlate(pcm, corr, 12, 13, 10));
+	CHECK(dsp_amr_pitch(taps, 20, pcm + 128, 128, 40));
+	CHECK(dsp_amr_pitch(taps, 32, pcm + 128, 128, 65));
+	CHECK(dsp_aac_correlate(pcm, corr, 400, 13, 10));
+	struct dsp_fir_stats filters;
+	dsp_fir_get_stats(&filters);
+	CHECK_INT(filters.pitch_nb, 1);
+	CHECK_INT(filters.pitch_wb, 1);
+	CHECK_INT(filters.aac_corr, 1);
+	memset(pcm, 0, sizeof(pcm));
+	/* All kernels use command 57. A hot call skips loading, but a
 	 * switch in either direction must replace the previous kernel. */
 	CHECK(dsp_sbc_analyze(pcm, pcm + 256, bands, &cookie));
 	unsigned before = fake.signals;
@@ -781,6 +818,8 @@ static void test_hang_latches(void) {
 	CHECK_INT(stats.fallback, 0);
 	codec_busy = true;
 	before = fake.signals;
+	CHECK(!dsp_aac_correlate(pcm, corr, 400, 13, 10));
+	CHECK(!dsp_amr_pitch(taps, 20, pcm + 128, 128, 40));
 	CHECK(!dsp_sbc_analyze(pcm, pcm + 256, bands, &cookie));
 	CHECK_INT(cookie, 0);
 	CHECK_INT(fake.signals, before);
@@ -814,6 +853,16 @@ static void test_hang_latches(void) {
 	CHECK(dsp_sbc_analyze(pcm, pcm + 256, bands, &cookie));
 	dsp_sbc_get_stats(&stats);
 	CHECK_INT(stats.reused, 2);
+	/* Mono saved only a left tail. Stereo must restore both from the caller. */
+	pcm[1] = 1;
+	before = fake.signals;
+	CHECK(dsp_sbc_analyze(pcm, pcm + 256, bands, &cookie));
+	CHECK(fake.signals - before > hot);
+	dsp_sbc_get_stats(&stats);
+	CHECK_INT(stats.reused, 2);
+	CHECK(dsp_sbc_analyze(pcm, pcm + 256, bands, &cookie));
+	dsp_sbc_get_stats(&stats);
+	CHECK_INT(stats.reused, 3);
 	CHECK(dsp_flac_available() == flac);
 }
 

@@ -267,7 +267,7 @@ function(fw89_app_package name)
 	endforeach()
 	set(places)
 	set(places_dep)
-	if(name STREQUAL "documents")
+	if(name STREQUAL "archives")
 		fw89_module_layout(${name} places places_dep)
 	endif()
 	add_custom_command(OUTPUT "${elf}"
@@ -401,6 +401,10 @@ if(TARGET fw89_audiod_codecs)
 	set(codec_elfs)
 	# NAME, its package.c and .hot (or none), its TITLE, and its archives.
 	function(fw89_codec_library name src hot title_text)
+		set(filter_flag)
+		if(FW89_CODEC_LIBRARIES)
+			set(filter_flag -DFW89_AUDIO_FILTER_EXPORT)
+		endif()
 		set(elf "${dir}/obj/codecs/${name}.so")
 		set(archives)
 		foreach(lib IN LISTS ARGN)
@@ -416,7 +420,7 @@ if(TARGET fw89_audiod_codecs)
 		add_custom_command(OUTPUT "${elf}"
 			COMMAND "${CMAKE_COMMAND}" -E make_directory "${dir}/obj/codecs"
 			COMMAND ${fw89pkg} cc --sdk "${sdk_out}" -Wall -Werror
-				-c "${src}" -o "${dir}/obj/codecs/${name}.o"
+				${filter_flag} -c "${src}" -o "${dir}/obj/codecs/${name}.o"
 			COMMAND ${fw89pkg} elf --sdk "${sdk_out}" --firmware ${title}
 				${hot_args} ${places} -o "${elf}" "${dir}/obj/codecs/${name}.o" ${archives}
 			DEPENDS ${ARGN} "${src}" ${hot} ${places_dep} "${sdk_out}/include.stamp"
@@ -443,7 +447,7 @@ if(TARGET fw89_audiod_codecs)
 	list(POP_FRONT codec_elfs elf)
 	set_property(GLOBAL PROPERTY FW89_PACKAGE_EXTRA_codecs ${codec_elfs})
 	# The version of services/audiod/decoder/src/package.c too: the phone keeps that one.
-	fw89_package_finish(codecs "${elf}" 1.1 final)
+	fw89_package_finish(codecs "${elf}" 1.2 final)
 	add_custom_target(fw89_package_codecs DEPENDS "${final}")
 	add_dependencies(fw89_package_codecs fw89_sdk_dir)
 	add_dependencies(fw89_packages fw89_package_codecs)
@@ -462,6 +466,8 @@ add_library(fw89_sdk_impl STATIC
 	src/download.c
 	src/inflate.c
 	src/jar.c
+	src/jar_icon.c
+	src/jar_icons.c
 	src/jars.c
 	src/java.c
 	src/picture.c
@@ -488,11 +494,11 @@ target_include_directories(fw89_sdk_impl PUBLIC src PRIVATE . "${CMAKE_CURRENT_B
 target_link_libraries(fw89_sdk_impl PUBLIC fw89_sdk PRIVATE fw89_settings fw89_safefile fw89_path
 	fw89_text fw89_bus fw89_audiod fw89_mediad fw89_platform fw89_java_core PRIVATE fw89_mbedtls
 	fw89_miniz fw89_picture ${FW89_VIDEO_CORE} fw89_elfload fw89_appstore)
-# fw89/archive.h: the documents package carries it when it is one (D131), the image then has
+# fw89/archive.h: the archives package carries it when it is one (D131), the image then has
 # only src/archive_none.c.
 add_library(fw89_sdk_archive STATIC src/archive.c)
 target_link_libraries(fw89_sdk_archive PRIVATE fw89_sdk fw89_archive)
-if("documents" IN_LIST FW89_PACKAGED)
+if("archives" IN_LIST FW89_PACKAGED)
 	target_sources(fw89_sdk_impl PRIVATE src/archive_none.c)
 else()
 	target_link_libraries(fw89_sdk_impl PRIVATE fw89_sdk_archive)
@@ -516,7 +522,7 @@ if(FW89_CODEC_LIBRARIES)
 endif()
 target_sources(fw89_sdk_impl PRIVATE src/camera.c)
 target_link_libraries(fw89_sdk_impl PRIVATE fw89_encode)
-if(FW89_DIRECT_CAMERA)
-	target_compile_definitions(fw89_sdk_impl PRIVATE FW89_DIRECT_CAMERA)
+if(FW89_HAS_CAMERA)
+	target_compile_definitions(fw89_sdk_impl PRIVATE FW89_HAS_CAMERA)
 	target_link_libraries(fw89_sdk_impl PRIVATE fw89_aacenc)
 endif()

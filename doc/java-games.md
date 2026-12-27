@@ -3,9 +3,29 @@
 How to put J2ME games and programs (`.jar`, with or without a `.jad`) on a phone running FW89,
 and how they are shown. The design and its measurements are in [java.md](java.md).
 
+## Installing a game
+
+In Files, focus the game's `.jar` (or its `.jad`), press Options (left soft key) and choose
+**Install**. With a memory card in, choose the phone or the card. After the question, which shows
+the game's name and version, its size and the free space, Files copies the `.jar` and the `.jad`
+beside it into a folder of its own in the drive's `Java` folder, named after the game. It is in Apps
+at once, and the file you installed it from stays where it is. **Run** starts it.
+
+- **A newer version** takes the place of the installed one, on the drive and under the file name
+  that one has, so its saved data and settings stay. Files says which version is installed. The same
+  game is one with the same `MIDlet-Name` and `MIDlet-Vendor`; a jar of another game with the same
+  file name gets a number ("Chess (2).jar"), so that they don't share their saved data.
+- The installed version is deleted only once the new one is there whole. If the power goes while
+  the two change places, the old one can be in Apps as "Chess (2)"; installing again puts it right.
+- A game that is running is closed first.
+- **Several at once:** mark them (`#`), then Options → Install. A `.jad` marked together with its
+  `.jar` counts as one with it. What can't be installed stays marked.
+
+Install isn't offered in the folders where Apps finds games already.
+
 ## Where to put games
 
-Make a folder for each game in the `Java` folder, and copy the game's `.jar` and `.jad` into
+Games can also be copied by hand, over USB for example. Make a folder for each game in the `Java` folder, and copy the game's `.jar` and `.jad` into
 it. Apps (key 7 in the main menu) lists every game it finds, among the phone's apps by name.
 
 | Drive | Folder | Example |
@@ -39,9 +59,8 @@ them there too:
 In Files, open any `.jar` to run it, wherever it is. Opening a `.jad` runs the jar it names:
 the file name at the end of its `MIDlet-Jar-URL` line (a download's address or a plain name),
 looked for beside the `.jad`, or else the jar of the same name as the `.jad`. A jar whose name
-is too long to run where it is can be installed from Files: Files copies it, and its `.jad`,
-into a folder of its own in the phone's `Java` folder, named after the game (`MIDlet-Name` in
-the `.jad`, or else the jar's name), and runs it from there.
+or path is too long to run where it is: Files offers to [install](#installing-a-game) it on the
+phone and runs it from there.
 
 ## Information and uninstalling
 

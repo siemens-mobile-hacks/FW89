@@ -28,6 +28,7 @@ void fakedirect_ops(struct player_out_ops *ops);
 void fakedirect_at(size_t frames, void (*fn)(void *), void *arg);
 void fakedirect_unready(size_t from, size_t to);
 void fakedirect_fifo(size_t frames);
+int fakedirect_history_error(void);
 
 static struct player *player;
 static unsigned int at_preset = AUDIOD_EQ_PRESETS;
@@ -144,9 +145,10 @@ int main(int argc, char **argv) {
 	n = fakeout_take(&fo, &pcm);
 	if (!err)
 		err = wav_write(argv[2], pcm, n / 2, 2, st.out_rate);
-	printf("rate=%u src_rate=%u channels=%u frames=%zu duration_ms=%u direct_frames=%llu\n",
+	printf("rate=%u src_rate=%u channels=%u frames=%zu duration_ms=%u direct_frames=%llu "
+	       "history_error=%d\n",
 	        st.out_rate, st.sample_rate, st.channels, n / 2, st.duration_ms,
-	        (unsigned long long)ps.direct_frames);
+	        (unsigned long long)ps.direct_frames, fakedirect_history_error());
 	free(pcm);
 	fakeout_free(&fo);
 	return err ? 1 : 0;

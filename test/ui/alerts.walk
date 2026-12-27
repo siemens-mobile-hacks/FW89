@@ -13,7 +13,7 @@ expect home+toast
 elapse 6000
 status call=incoming number=1002
 saw ring 0 level 15 loops -1
-saw vibrate 100 1000
+saw vibrate 100 500
 sms 1001 Again
 expect call+toast
 status call=none
@@ -57,3 +57,15 @@ expect messages/messages
 key end
 expect home
 shot read
+# Files that came over Bluetooth, and one that didn't, sound as a message does.
+elapse 6000
+inbox start 10 a.txt
+inbox done
+wait 2100
+saw ring 3 level 12 loops 1
+saw vibrate 100 400
+elapse 6000
+inbox lost b.txt
+wait 2100
+saw ring 3 level 12 loops 1
+saw vibrate 100 400

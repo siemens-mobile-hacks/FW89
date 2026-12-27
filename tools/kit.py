@@ -20,8 +20,9 @@ Card updates require --sdcard. The outputs are:
     (FW89-<rev>_<PHONES>_Full_From_0008.bin: the core at 0x80000, erased bytes up to the apps
     area, the apps area to its end; full_install()), the two files that update a phone without a
     cable (FW89-<rev>_<PHONES>.upd89, the core, and FW89-<rev>_<PHONES>_Apps.pkg89, every default
-    package; phone_update()), and for the S66 the install and undo files of its backup (s66/) and
-    its default packages (no .upd89: the updater doesn't run on SGOLD).
+    package; phone_update()), and for the SGOLD phones one set for all of them (sgold/universal.py: the
+    firmware, layout A's apps, and the Start piece, whose name has no revision as it never changes),
+    its default packages and FW89-<rev>_SGOLD.upd89, the core for every SGOLD phone.
 Also the emulator's whole flash, emu/fw89-<b>-emu.bin (not the S66).
 Then, unless --quick, it runs the emulator acceptance tests in parallel (RAM boot on the EL71,
 S75 and S68, card boot on the EL71 and S75, the S66 full image; a failure is retried once alone)
@@ -50,6 +51,9 @@ sys.path.insert(0, str(ROOT / 'tools'))
 import apps_image  # noqa: E402
 import image_files  # noqa: E402
 import upd89  # noqa: E402
+from sgold import audio as sgold_audio  # noqa: E402
+from sgold import universal as sgold_universal  # noqa: E402
+from sgold import update as sgold_update  # noqa: E402
 BOARDS = ('el71', 'e71', 's75', 's68', 's66')
 CARD_BOARDS = ('el71', 's75')
 # E71 is flash-only. S66 has a RAM payload but uses its own launcher.
@@ -185,16 +189,23 @@ def build_flash(image, phones, out, logs, env, debug):
         flash.unlink(missing_ok=True)
         if failed:
             raise KitError(f'{image}: the apps-area file failed, see {apps_log}')
-        cmd = [sys.executable, 'tools/sgold/flasher.py', '--base', str(base(env, 's66')),
-               '--image', str(ROOT / 'build/sgold-132x176/fw89-sgold-132x176.img'), '--out', str(stage / 's66'),
-               '--apps', str(apps)]
-        if run(cmd, log.with_name(f'install-{image}.log'), env):
-            raise KitError(f'{image}: install files failed, see {log.with_name(f"install-{image}.log")}')
-        # A running S66 has memory for Java only in a file of its own, and never for FFmpeg.
+        img = (ROOT / f'build/{image}/fw89-{image}.img').read_bytes()
+        if warning := sgold_audio.warning(sgold_audio.streams(img)):
+            say(f'{image}: {warning}')
+        # The same files for every SGOLD phone; the way back is the phone's own full backup.
+        for name, (_, data) in sgold_universal.files(
+                img, f'FW89-{env["FW89_KIT_REV"]}_SGOLD', apps.read_bytes()).items():
+            (stage / name).write_bytes(data)
+        # Java apart, so that it can be left out; a running S66 has no memory to install FFmpeg.
         for name, only, without in (('Apps', (), ('j2me', 'ffmpeg')), ('Java', ('j2me',), ())):
-            packages_file(stage / f'FW89-{env["FW89_KIT_REV"]}_S66_{name}.pkg89',
+            packages_file(stage / f'FW89-{env["FW89_KIT_REV"]}_SGOLD_{name}.pkg89',
                           ROOT / f'build/{image}/packages', env, log.with_name(f'update-{image}.log'),
                           only, without)
+        update = f'FW89-{env["FW89_KIT_REV"]}_SGOLD.upd89'
+        try:
+            sgold_update.pack(stage / update, img, env['FW89_KIT_REV'])
+        except (upd89.UpdateError, ValueError) as exc:
+            raise KitError(f'{update}: {exc}') from exc
         return {f'flasher/{image}/{p.relative_to(stage)}': p for p in sorted(stage.rglob('*')) if p.is_file()}
     # The image embeds each phone's stock resources (tools/embedded_audio.py, from kit.env's
     # FW89_FULLFLASH_<B>), so it is the core install: written at the fw region, below the apps area.
@@ -457,7 +468,7 @@ def install_flash(kit, image, files):
     if image == 'sgold-132x176':
         shutil.rmtree(folder / 's66', ignore_errors=True)
     install(kit, files)
-    for pattern in ('FW89_*_From_*.bin', 'FW89-*_From_*.bin', 'FW89-*.upd89', 'FW89-*_Apps.pkg89'):
+    for pattern in ('FW89_*_From_*.bin', 'FW89-*_From_*.bin', 'FW89-*.upd89', 'FW89-*.pkg89'):
         for old in folder.glob(pattern):
             if str(old.relative_to(kit)) not in files:
                 old.unlink()

@@ -261,10 +261,10 @@ static void test_resampler(void) {
 	}
 }
 
-/* SGOLD's 16 kHz speaker: level and pitch in the passband, the stopband of the full filter (its
+/* Mono speaker and Bluetooth speech: level and pitch in the passband, the stopband of the full filter (its
  * source has everything; the limited one's has nothing up there), and no change with the chunks. */
 static void test_resampler_mono(void) {
-	static const unsigned int rates[] = {22050, 24000, 32000, 44100, 48000};
+	static const unsigned int rates[] = {8000, 16000, 22050, 24000, 32000, 44100, 48000};
 	static const struct {
 		double hz, min_db, max_db;
 		bool limited;
@@ -273,8 +273,10 @@ static void test_resampler_mono(void) {
 
 	for (size_t c = 0; c < sizeof(rates) / sizeof(rates[0]); c++)
 		for (size_t t = 0; t < sizeof(tones) / sizeof(tones[0]); t++) {
-			unsigned int in = rates[c];
-			size_t n = in, cap = 16000 + 64, got[2];
+			unsigned int in = rates[c], out = in <= 16000 ? 44100 : 16000;
+			if (out == 44100 && (tones[t].hz > in * .4 || tones[t].limited))
+				continue;
+			size_t n = in, cap = out + 64, got[2];
 			int16_t *s = malloc(n * sizeof(*s)), *o[2];
 
 			for (size_t i = 0; i < n; i++)
@@ -283,7 +285,7 @@ static void test_resampler_mono(void) {
 				struct audiod_resampler r;
 				size_t done = 0;
 
-				CHECK_INT(audiod_resampler_init_mono(&r, in, 16000, tones[t].limited), 0);
+				CHECK_INT(audiod_resampler_init_mono(&r, in, out, tones[t].limited), 0);
 				CHECK(r.fast != NULL);
 				o[run] = calloc(cap * 2, sizeof(int16_t));
 				for (size_t pos = 0, k; pos < n; pos += k) {
@@ -298,7 +300,7 @@ static void test_resampler_mono(void) {
 				audiod_resampler_free(&r);
 				got[run] = done;
 			}
-			CHECK(got[0] <= 16000 && got[0] + 40 > 16000);
+			CHECK(got[0] <= out && got[0] + (out == 44100 ? 70 : 40) > out);
 			CHECK(got[0] == got[1] && !memcmp(o[0], o[1], got[0] * 4));
 			for (size_t i = 0; i < got[0]; i++)
 				if (o[0][2 * i] != o[0][2 * i + 1]) {
@@ -306,10 +308,10 @@ static void test_resampler_mono(void) {
 					break;
 				}
 			double level = 20 * log10(rms(o[0], got[0], 2) / (10000.0 / sqrt(2.0)) + 1e-9);
-			double f = zc_freq(o[0], got[0], 2, 16000);
+			double f = zc_freq(o[0], got[0], 2, out);
 			if (level < tones[t].min_db || level > tones[t].max_db ||
 			        (tones[t].min_db > -100 && fabs(f - tones[t].hz) > tones[t].hz * .001)) {
-				fprintf(stderr, "mono %u->16000 %s %.0f Hz: %.2f Hz, %.2f dB\n", in,
+				fprintf(stderr, "mono %u->%u %s %.0f Hz: %.2f Hz, %.2f dB\n", in, out,
 				        tones[t].limited ? "limited" : "full", tones[t].hz, f, level);
 				failures++;
 			}
@@ -2880,6 +2882,23 @@ static void ring_off(struct bus *b, unsigned int flags) {
 	CHECK_INT(call(b, AUDIOD_REQ_RING, &m, sizeof(m.u.ring), NULL), 0);
 }
 
+static int saved_why;
+
+static void *save_recording(void *arg) {
+	int16_t pcm[AUDIOD_CAPTURE_BLOCK_MAX];
+	uint64_t t;
+	long n;
+
+	while ((n = audiod_capture_read(arg, pcm, AUDIOD_CAPTURE_BLOCK_MAX, &t, WAIT_MS)) >= 0)
+		;
+	nanosleep(&(struct timespec){.tv_nsec = 100000000}, NULL);
+	/* audiod is busy with the switch-off: a CAPTURE_STOP now would wait for it, and it for us. */
+	CHECK(audiod_capture_shutdown(arg));
+	__atomic_store_n(&saved_why, (int)n, __ATOMIC_SEQ_CST);
+	audiod_capture_unref(arg);
+	return NULL;
+}
+
 /* A client whose CAPTURE request times out frees its capture: the late request must not reach it,
  * and the microphone must be off. */
 static void test_capture_timeout(void) {
@@ -2894,8 +2913,17 @@ static void test_capture_timeout(void) {
 	int16_t pcm[AUDIOD_CAPTURE_BLOCK_MAX];
 	uint64_t t;
 
-	struct audiod_capture *c = audiod_capture_create(8000, 4);
+	/* No AMR from an output without it. */
+	struct audiod_capture *c = audiod_capture_create(AUDIOD_CAPTURE_AMR, 4);
 	struct audiod_msg m = {.u.capture.capture = (uintptr_t)c};
+	struct audiod_status st;
+	CHECK_INT(call(ui, AUDIOD_REQ_STATUS, NULL, 0, &st), 0);
+	CHECK(!(st.flags & AUDIOD_FLAG_MIC_AMR));
+	CHECK_INT(call(ui, AUDIOD_REQ_CAPTURE, &m, sizeof(m.u.capture), NULL), -ENOTSUP);
+	audiod_capture_unref(c);
+
+	c = audiod_capture_create(8000, 4);
+	m.u.capture.capture = (uintptr_t)c;
 	mic_starts = 0;
 	CHECK_INT(call(ui, AUDIOD_REQ_CAPTURE, &m, sizeof(m.u.capture), NULL), 0);
 	CHECK(audiod_capture_read(c, pcm, AUDIOD_CAPTURE_BLOCK_MAX, &t, WAIT_MS) > 0);
@@ -2908,6 +2936,36 @@ static void test_capture_timeout(void) {
 	mic_stop_ms = 0;
 	CHECK(mic_starts == 1);
 	audiod_capture_unref(c);
+
+	/* An ordinary STOP leaves a recording alone; the switch-off's ends it and waits for the save. */
+	c = audiod_capture_create(8000, 4);
+	m.u.capture.capture = (uintptr_t)c;
+	CHECK_INT(call(ui, AUDIOD_REQ_CAPTURE, &m, sizeof(m.u.capture), NULL), 0);
+	CHECK_INT(call(ui, AUDIOD_REQ_STOP, NULL, 0, NULL), 0);
+	CHECK(!audiod_capture_ended(c));
+	pthread_t saver;
+	saved_why = 0;
+	pthread_create(&saver, NULL, save_recording, c);
+	m = (struct audiod_msg){.u.value = AUDIOD_STOP_ALL};
+	CHECK_INT(call(ui, AUDIOD_REQ_STOP, &m, sizeof(m), NULL), 0);
+	CHECK_INT(__atomic_load_n(&saved_why, __ATOMIC_SEQ_CST), -ESHUTDOWN);
+	CHECK(!__atomic_load_n(&mic_on, __ATOMIC_SEQ_CST));
+	pthread_join(saver, NULL);
+
+	/* A reader that never lets go doesn't hold up the switch-off for long. */
+	c = audiod_capture_create(8000, 4);
+	audiod_capture_ref(c);
+	m = (struct audiod_msg){.u.capture.capture = (uintptr_t)c};
+	CHECK_INT(call(ui, AUDIOD_REQ_CAPTURE, &m, sizeof(m.u.capture), NULL), 0);
+	struct timespec before, after;
+	clock_gettime(CLOCK_MONOTONIC, &before);
+	m = (struct audiod_msg){.u.value = AUDIOD_STOP_ALL};
+	CHECK_INT(call(ui, AUDIOD_REQ_STOP, &m, sizeof(m), NULL), 0);
+	clock_gettime(CLOCK_MONOTONIC, &after);
+	CHECK(after.tv_sec - before.tv_sec <= 3);
+	audiod_capture_unref(c);
+	audiod_capture_unref(c);
+	mic_starts = 1;
 
 	/* A headset plugged in and pulled moves the capture to its microphone and back. */
 	c = audiod_capture_create(8000, 4);
@@ -3313,6 +3371,24 @@ static void test_capture_offset(void) {
 	audiod_capture_unref(c);
 }
 
+/* AMR frames go through as they are, 20 ms each. */
+static void test_capture_amr(void) {
+	struct audiod_capture *c = audiod_capture_create(AUDIOD_CAPTURE_AMR, 4);
+	int16_t frame[AUDIOD_CAPTURE_AMR_WORDS], out[AUDIOD_CAPTURE_BLOCK_MAX];
+	uint64_t t, last = 0;
+
+	assert(audiod_capture_block(c) == AUDIOD_CAPTURE_AMR_WORDS);
+	for (unsigned b = 0; b < 100; b++) {
+		for (unsigned i = 0; i < AUDIOD_CAPTURE_AMR_WORDS; i++)
+			frame[i] = (int16_t)(b * 977 + i * 31);
+		audiod_capture_put(c, frame, AUDIOD_CAPTURE_AMR_WORDS, 1000000 + 20000u * b);
+		assert(audiod_capture_read(c, out, AUDIOD_CAPTURE_BLOCK_MAX, &t, 0) == AUDIOD_CAPTURE_AMR_WORDS);
+		assert(!memcmp(frame, out, sizeof(frame)) && (!b || t - last == 20000));
+		last = t;
+	}
+	audiod_capture_unref(c);
+}
+
 /* The capture ring's clock: late reads leave no steps, lost blocks do. */
 static void test_capture(void) {
 	struct audiod_capture *c = audiod_capture_create(8000, 64);
@@ -3410,6 +3486,7 @@ int main(int argc, char **argv) {
 	}
 	test_capture();
 	test_capture_offset();
+	test_capture_amr();
 	test_out_rate();
 	test_resampler();
 	test_resampler_mono();

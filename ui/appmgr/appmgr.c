@@ -21,6 +21,7 @@
 #include <fw89/system/store.h>
 #include <fw89/system/target.h>
 #include <fw89/system/theme.h>
+#include <platform/display.h>
 #include <platform/lagtrace.h>
 #include <powerd/powerd.h>
 
@@ -40,8 +41,7 @@
 #include <platform/board.h>
 #include <platform/paths.h>
 
-/* The built-in apps and the apps from files running at the same time. */
-#define APP_MAX 36
+#define APP_MAX (UI_APPS_BUILTIN + UI_APPS_FILES)
 
 #if defined(FW89_SGOLD_FULL) && defined(FW89_RAMBOOT)
 #define S66_RAM_UI 1
@@ -107,11 +107,11 @@ static unsigned running(struct fw89_app **out) {
 }
 
 static int32_t thumb_w(void) {
-	return (UI_SCREEN_W * (UI_DENSITY_COMPACT ? 50 : 55) + 50) / 100;
+	return (UI_SCREEN_W * (UI_SQUARE ? 42 : UI_DENSITY_COMPACT ? 50 : 55) + 50) / 100;
 }
 
 static int32_t thumb_h(void) {
-	return (UI_SCREEN_H * (UI_DENSITY_COMPACT ? 50 : 55) + 50) / 100;
+	return (UI_SCREEN_H * (UI_SQUARE ? 42 : UI_DENSITY_COMPACT ? 50 : 55) + 50) / 100;
 }
 
 /* Move green to the high half so the RGB565 channels have room for
@@ -160,7 +160,7 @@ static void snapshot(struct fw89_app *a, fw89_screen *s) {
 	if (a->thumb) {
 		/* Cells of at most 2 x 2 pixels (every phone's thumbnail is half the screen or more) are
 		   averaged in all three channels at once, without the ARM926's software division. */
-		static int16_t xs[UI_SCREEN_W + 1];
+		static int16_t xs[UI_MAX_W + 1];
 		bool small = sw <= 2 * tw && sh <= 2 * th;
 		for (int32_t x = 0; x <= tw; x++)
 			xs[x] = (int16_t)(x * sw / tw);
@@ -270,7 +270,14 @@ void ui_app_pause_front(void) {
 
 static int load_package(struct fw89_app *a);
 
+/* A launchable action with no screen or running instance. */
+static const struct fw89_app_def flashlight = {
+        .id = "flashlight", .name = "ui.flashlight", .icon = FW89_ICON_LIGHTNING};
+static int torch_switch(void);
+
 static int open_app(struct fw89_app *a, struct fw89_app *ret) {
+	if (a->def == &flashlight)
+		return torch_switch();
 	if (UI_SHELL_ONLY && !a->def->create) {
 		ui_toast_show(ui_tr("ui.unavailable"), FW89_ICON_INFO);
 		return -ENOSYS;
@@ -301,7 +308,7 @@ static int open_app(struct fw89_app *a, struct fw89_app *ret) {
 		err = err < 0 ? err : -EINVAL;
 		/* An app that starts another one says what went wrong itself. */
 		if (err == -ENOMEM && !opening)
-			ui_toast_show(ui_tr("browser.no_memory"), FW89_ICON_WARNING);
+			ui_toast_show(ui_tr("ui.no_memory"), FW89_ICON_WARNING);
 	}
 	show_front();
 	return err < 0 ? err : 0;
@@ -907,12 +914,12 @@ static void home_widget(lv_obj_t *c) {
 	home_w.pos = home_w.fill = home_w.btn = NULL;
 	home_w.duration_ms = 0;
 	memset(&home_w.dsc, 0, sizeof(home_w.dsc));
-	lv_obj_t *wg = ui_col(c, UI_SPACE_M);
+	lv_obj_t *wg = ui_col(c, UI_SQUARE ? UI_SPACE_XS : UI_SPACE_M);
 	lv_obj_set_width(wg, LV_PCT(100));
-	lv_obj_set_style_flex_cross_place(wg, LV_FLEX_ALIGN_START, 0);
+	lv_obj_set_flex_align(wg, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START);
 	ui_set_bg(wg, UI_C_SURFACE, 224);
 	lv_obj_set_style_radius(wg, UI_RADIUS_L, 0);
-	lv_obj_set_style_pad_all(wg, UI_SPACE_M, 0);
+	lv_obj_set_style_pad_all(wg, UI_SQUARE ? UI_SPACE_XS : UI_SPACE_M, 0);
 	if (now->song != FW89_MEDIA_NONE && (song = lv_malloc(sizeof(*song))) != NULL &&
 	        fw89_media_song(now->song, song) == 0) {
 		lv_obj_t *r = ui_row(wg, UI_SPACE_M);
@@ -1005,8 +1012,8 @@ static void home_body(fw89_screen *s, lv_obj_t *body) {
 	ui_now(&h, &m, &wd, &md, &mo, &y);
 	lv_obj_t *c = ui_col(body, 0);
 	lv_obj_set_size(c, UI_SCREEN_W, LV_PCT(100));
-	lv_obj_set_style_pad_top(c, UI_SPACE_S, 0);
-	lv_obj_set_style_pad_bottom(c, UI_SPACE_M, 0);
+	lv_obj_set_style_pad_top(c, UI_SQUARE ? 0 : UI_SPACE_S, 0);
+	lv_obj_set_style_pad_bottom(c, UI_SQUARE ? 1 : UI_SPACE_M, 0);
 	lv_obj_set_style_pad_hor(c, UI_PAD, 0);
 	lv_obj_set_style_flex_cross_place(c, LV_FLEX_ALIGN_START, 0);
 
@@ -1026,8 +1033,10 @@ static void home_body(fw89_screen *s, lv_obj_t *body) {
 		return;
 	}
 	/* The SIM's provider, below the network's name in the status bar. */
-	if (ui_status.provider[0] && (ui_status.registration == FW89_REG_REGISTERED ||
-	                              ui_status.registration == FW89_REG_ROAMING)) {
+	bool provider = ui_status.provider[0] && (ui_status.registration == FW89_REG_REGISTERED ||
+	                                                 ui_status.registration == FW89_REG_ROAMING);
+	bool compact_clock = UI_SQUARE && (provider || fw89_has_card_slot());
+	if (provider && !(UI_SQUARE && fw89_has_card_slot())) {
 		lv_obj_t *p = ui_label(c, UI_T_CAPTION, UI_C_TEXT2, ui_status.provider);
 		lv_obj_set_width(p, LV_PCT(100));
 		ui_label_data(p, false);
@@ -1038,11 +1047,12 @@ static void home_body(fw89_screen *s, lv_obj_t *body) {
 		snprintf(buf, sizeof(buf), "%02d:%02d", h, m);
 	else
 		snprintf(buf, sizeof(buf), "%d:%02d", h % 12 ? h % 12 : 12, m);
-	ui_label(clk, UI_T_DISPLAY, UI_C_TEXT, buf);
+	ui_label(clk, compact_clock ? UI_T_HEADLINE : UI_T_DISPLAY, UI_C_TEXT, buf);
 	if (!ui_status.h24) {
 		lv_obj_t *ap = ui_label(clk, UI_T_TITLE, UI_C_TEXT, h < 12 ? "AM" : "PM");
 		lv_obj_set_height(ap, LV_SIZE_CONTENT);
-		lv_obj_set_style_pad_bottom(ap, (UI_TYPE_DISPLAY_LINE - UI_TYPE_TITLE_LINE) / 4, 0);
+		lv_obj_set_style_pad_bottom(
+		        ap, compact_clock ? 0 : (UI_TYPE_DISPLAY_LINE - UI_TYPE_TITLE_LINE) / 4, 0);
 	}
 	ui_date_short(buf, sizeof(buf), wd, md, mo);
 	ui_label(c, UI_T_TITLE, UI_C_TEXT, buf);
@@ -1060,7 +1070,10 @@ static void home_body(fw89_screen *s, lv_obj_t *body) {
 		ui_label(card, UI_T_CAPTION, UI_C_TEXT2, buf);
 	}
 
-	lv_obj_set_flex_grow(ui_box(c), 1);
+	lv_obj_t *gap = ui_box(c);
+	/* Its default width can be more than the column's, which moves the rows. */
+	lv_obj_set_width(gap, 0);
+	lv_obj_set_flex_grow(gap, 1);
 	home_widget(c);
 }
 
@@ -1072,21 +1085,41 @@ static void home_build(fw89_screen *s) {
 		fw89_softkeys(s, NULL, FW89_ICON_SQUARES_FOUR, NULL);
 		return;
 	}
-	fw89_softkeys(s, ui_tr("ui.music"), FW89_ICON_SQUARES_FOUR, ui_tr("ui.files"));
+	char left[FW89_TARGET_NAME_MAX], right[FW89_TARGET_NAME_MAX];
+	fw89_place_label(FW89_PLACE_SOFT_LEFT, left, sizeof(left));
+	fw89_place_label(FW89_PLACE_SOFT_RIGHT, right, sizeof(right));
+	fw89_softkeys(s, left, FW89_ICON_SQUARES_FOUR, right);
+}
+
+static int start_background(struct fw89_app *a) {
+	if (a->running)
+		return 0;
+	int err = a->def->create == ui_package_create ? load_package(a) : 0;
+	if (err < 0)
+		return err;
+	a->running = true;
+	a->used = ++use_seq;
+	err = a->def->create(a);
+	if (err >= 0 && a->top)
+		return 0;
+	close_app(a);
+	return err < 0 ? err : -EINVAL;
 }
 
 /* Starts Music in the background when playback starts outside it (doc/ui/README.md, "Running
    apps"), so that it shows in the switcher. */
 static void music_background(void) {
 	struct fw89_app *a = app_by_id("music");
-	if (!a || a->running)
-		return;
-	if (a->def->create == ui_package_create && load_package(a) < 0)
-		return;
-	a->running = true;
-	a->used = ++use_seq;
-	if (a->def->create(a) < 0 || !a->top)
-		close_app(a);
+	if (a)
+		(void)start_background(a);
+}
+
+int ui_app_background(const char *id) {
+	struct fw89_app *a = app_by_id(id);
+	int err = a ? start_background(a) : -ENOENT;
+	/* What is in front stays the switcher's first card. */
+	(fg ? fg : &idle_card)->used = ++use_seq;
+	return err;
 }
 
 /* Play or pause; toast: outside the Music app a toast confirms it. */
@@ -1151,11 +1184,36 @@ static void profile_menu(fw89_screen *s) {
 	        profile_chosen);
 }
 
-enum { POWER_OFF, POWER_RESTART, POWER_GSM, POWER_PROFILE, POWER_ROWS };
+enum {
+	POWER_OFF,
+	POWER_RESTART,
+	POWER_GSM,
+	POWER_PROFILE,
+	POWER_TORCH,
+	POWER_ROWS
+};
 
 static bool power_has(int row) {
 	return row == POWER_OFF || (row == POWER_RESTART && UI_HAS_RESTART) ||
-	       (row == POWER_GSM && UI_HAS_GSM) || (row == POWER_PROFILE && !S66_RAM_UI);
+	       (row == POWER_GSM && UI_HAS_GSM) || (row == POWER_PROFILE && !S66_RAM_UI) ||
+	       (row == POWER_TORCH && display_torch_available());
+}
+
+static int torch_switch(void) {
+	bool enable = !display_torch_on();
+	if (enable && !ui_status.charging && ui_status.battery <= 10) {
+		ui_error_show(ui_tr("ui.torch_low"));
+		return -EPERM;
+	}
+	int ret = display_torch_set(enable);
+	if (ui_test.trace)
+		printf("ui: torch %s %d\n", enable ? "on" : "off", ret);
+	if (ret)
+		ui_error_show(ui_tr("ui.torch_failed"));
+	else
+		ui_toast_show(
+		        ui_tr(enable ? "ui.torch_lit" : "ui.torch_dark"), FW89_ICON_LIGHTNING);
+	return ret;
 }
 
 static void power_chosen(fw89_screen *s, int index) {
@@ -1168,6 +1226,8 @@ static void power_chosen(fw89_screen *s, int index) {
 			ui_restart();
 		else if (row == POWER_GSM)
 			gsm_switch();
+		else if (row == POWER_TORCH)
+			torch_switch();
 		else
 			profile_menu(s);
 	}
@@ -1178,7 +1238,8 @@ static void power_menu(fw89_screen *s) {
 	snprintf(profile, sizeof(profile), "%s: %s", ui_tr("sound.profile"),
 	        fw89_profile_name(fw89_profile_current()));
 	const char *all[POWER_ROWS] = {ui_tr("ui.switch_off"), ui_tr("ui.restart"),
-	        ui_tr(gsm_is_off() ? "ui.gsm_on" : "ui.gsm_off"), profile};
+	        ui_tr(gsm_is_off() ? "ui.gsm_on" : "ui.gsm_off"), profile,
+	        ui_tr(display_torch_on() ? "ui.torch_off" : "ui.torch_on")};
 	const char *items[POWER_ROWS];
 	unsigned n = 0;
 	for (int row = 0; row < POWER_ROWS; row++)
@@ -1191,7 +1252,7 @@ static void power_menu(fw89_screen *s) {
 #define LOCK_SCREEN_OFF_MS 3000
 
 static bool home_key(fw89_screen *s, const struct fw89_key *k) {
-	struct fw89_app *a;
+	static struct fw89_target t;
 	if (k->code == FW89_KC_HASH && k->type == FW89_KEY_LONG) {
 		ui_status.locked = true;
 		ui_power_screen_off(LOCK_SCREEN_OFF_MS);
@@ -1226,9 +1287,11 @@ static bool home_key(fw89_screen *s, const struct fw89_key *k) {
 			return true;
 		case FW89_ROLE_SOFT_LEFT:
 		case FW89_ROLE_SOFT_RIGHT:
-			a = app_by_id(k->role == FW89_ROLE_SOFT_LEFT ? "music" : "files");
-			if (a)
-				user_open(a);
+			/* An empty one does nothing. */
+			if (fw89_menu_get(k->role == FW89_ROLE_SOFT_LEFT ? FW89_PLACE_SOFT_LEFT
+			                                                 : FW89_PLACE_SOFT_RIGHT,
+			            &t))
+				fw89_target_open(&t);
 			return true;
 		case FW89_ROLE_LEFT:
 			fw89_media_prev();
@@ -1285,6 +1348,12 @@ static unsigned selected = 4;
    in, so a stale set (the screen unbuilt since) is never touched. */
 static lv_obj_t *tiles[PLACES], *grid_parent;
 static bool dimmed[PLACES];
+static unsigned grid_rows, grid_first;
+
+/* Keep the keypad's fourth row reachable in the three-row view. */
+static unsigned grid_start(unsigned place) {
+	return grid_rows == 3 && place >= 9 ? 3 : 0;
+}
 
 /* What tile i shows: while one is moved, it and the tile under the cursor have changed places. */
 static bool tile_target(unsigned i, struct fw89_target *t) {
@@ -1326,8 +1395,15 @@ static void tile_focus(unsigned i, bool focus) {
 
 static void grid_body(fw89_screen *s, lv_obj_t *body) {
 	ui_set_area(body, UI_C_MENU_BACKGROUND);
-	int w = UI_SCREEN_W / 3, h = ui_body_height(s) / 4;
-	for (unsigned i = 0; i < PLACES; i++) {
+	int32_t small = UI_SQUARE;
+	fw89_sys_get(FW89_SYS_MENU_3X3, &small);
+	grid_rows = small ? 3 : 4;
+	grid_first = grid_start(selected);
+	/* Three rows of four are the square screen's usual menu: its bar tells of the fourth. */
+	bool bar = UI_SQUARE && grid_rows == 3;
+	int w = (UI_SCREEN_W - (bar ? UI_SCROLLBAR : 0)) / 3, h = ui_body_height(s) / (int)grid_rows;
+	bool tight = h < UI_ICON_MENU_ART + 4;
+	for (unsigned i = grid_first; i < grid_first + grid_rows * 3; i++) {
 		struct fw89_target t;
 		struct fw89_target_look look = {.icon = FW89_ICON_ASTERISK, .app = UI_ICON_MENU_OTHER};
 		bool any = i == OTHER;
@@ -1335,17 +1411,30 @@ static void grid_body(fw89_screen *s, lv_obj_t *body) {
 			fw89_target_look(&t, &look);
 		lv_obj_t *tile = ui_box(body);
 		lv_obj_set_size(tile, w - 4, h - 4);
-		lv_obj_set_pos(tile, (i % 3) * w + 2, (i / 3) * h + 2);
+		lv_obj_set_pos(tile, (i % 3) * w + 2, ((i - grid_first) / 3) * h + 2);
 		lv_obj_set_style_radius(tile, 5, 0);
 		if (any) {
-			lv_obj_t *icon = ui_app_icon(tile, look.app, UI_ICON_MENU_ART, UI_C_MENU_ICON);
+			lv_obj_t *icon = ui_app_icon(
+			        tile, look.app, tight ? UI_ICON_LIST : UI_ICON_MENU_ART, UI_C_MENU_ICON);
 			if (!icon)
-				icon = ui_icon(tile, look.icon | FW89_ICON_FILL, UI_IS_MENU, UI_C_MENU_ICON);
+				icon = ui_icon(tile, look.icon | FW89_ICON_FILL, tight ? UI_IS_LIST : UI_IS_MENU,
+				        UI_C_MENU_ICON);
 			lv_obj_center(icon);
 		}
 		tiles[i] = tile;
 		dimmed[i] = any && look.missing;
 		tile_focus(i, selected == i);
+	}
+	if (bar) {
+		int32_t full = ui_body_height(s);
+		lv_obj_t *track = ui_box(body);
+		lv_obj_set_size(track, UI_SCROLLBAR, full);
+		lv_obj_align(track, LV_ALIGN_TOP_RIGHT, 0, 0);
+		ui_set_bg(track, UI_C_SCROLLBAR_TRACK, LV_OPA_COVER);
+		lv_obj_t *thumb = ui_box(track);
+		lv_obj_set_size(thumb, UI_SCROLLBAR, full * 3 / 4);
+		lv_obj_set_y(thumb, grid_first ? full / 4 : 0);
+		ui_set_bg(thumb, UI_C_SCROLLBAR_THUMB, LV_OPA_COVER);
 	}
 	grid_parent = body;
 }
@@ -1380,7 +1469,7 @@ static void menu_saved(fw89_screen *s, int err) {
 static void menu_change(void) {
 	char arg[] = "change:00";
 	snprintf(arg, sizeof(arg), "change:%u", selected);
-	ui_app_launch("mainmenu", arg, true);
+	ui_app_launch("shortcuts", arg, true);
 }
 
 static void menu_remove(fw89_screen *s) {
@@ -1450,7 +1539,7 @@ static void grid_sheet(fw89_screen *s) {
 }
 
 static bool can_change(void) {
-	return ui_image_app("mainmenu") != NULL;
+	return ui_image_app("shortcuts") != NULL;
 }
 
 /* --- Other --- */
@@ -1549,7 +1638,7 @@ static bool menu_key(fw89_screen *s, const struct fw89_key *k) {
 		unsigned was = selected;
 		selected = i;
 		/* Two tiles and the title change, not the screen: a rebuild redraws every pixel. */
-		if (moving < 0 && s->bodyobj && s->bodyobj == grid_parent) {
+		if (moving < 0 && s->bodyobj && s->bodyobj == grid_parent && grid_start(i) == grid_first) {
 			tile_focus(was, false);
 			tile_focus(i, true);
 			if (lv_obj_get_child_count(tiles[was]))
@@ -1676,7 +1765,13 @@ static void sw_body(fw89_screen *s, lv_obj_t *body) {
 	unsigned n = running(run);
 	char buf[16];
 	if (!n) {
-		ui_empty_build(body, FW89_ICON_CARDS, ui_tr("ui.no_apps"), ui_tr("ui.no_apps_hint"));
+		lv_obj_t *empty = body;
+		if (UI_SQUARE && !UI_SHELL_ONLY) {
+			empty = ui_box(body);
+			lv_obj_set_size(
+			        empty, UI_SCREEN_W, ui_body_height(s) - UI_TYPE_CAPTION_LINE - UI_SPACE_S);
+		}
+		ui_empty_build(empty, FW89_ICON_CARDS, ui_tr("ui.no_apps"), ui_tr("ui.no_apps_hint"));
 		sw_hints_bottom(body, false);
 		return;
 	}
@@ -2612,7 +2707,7 @@ int ui_relink_test(void) {
 
 void ui_appmgr_init(void) {
 	napps = 0;
-	for (unsigned i = 0; fw89_app_table[i] && napps < APP_MAX; i++) {
+	for (unsigned i = 0; fw89_app_table[i]; i++) {
 		/* S68 shares the S75 image but has no camera. */
 		if (!strcmp(fw89_app_table[i]->id, "camera")) {
 			struct platform_board_device device;
@@ -2622,6 +2717,8 @@ void ui_appmgr_init(void) {
 		}
 		apps[napps++].def = fw89_app_table[i];
 	}
+	if (app_by_id("shortcuts") && display_torch_available())
+		apps[napps++].def = &flashlight;
 	nbuiltin = napps;
 	/* The apps area. After a new image the installed modules are relinked before any of them
 	   runs, as a job whose progress shows over the home screen (D131). */
@@ -2637,6 +2734,7 @@ void ui_appmgr_init(void) {
 	t9_start();
 #endif
 	home_s = sys_screen(&home_def, home_body);
+	home_s->home = true;
 	menu_s = sys_screen(&menu_def, NULL);
 	sw_s = sys_screen(&sw_def, sw_body);
 	ui_call_init();

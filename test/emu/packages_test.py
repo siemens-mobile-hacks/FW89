@@ -8,7 +8,7 @@ First, with the SDK's examples in /data/pkg (--rw, so what the phone writes stay
   - the store mounts an empty apps area, cut into writable and flasher-only pieces;
   - the terminal installs shout.pkg89 (the textutil library, shout, and its share/ file) and
     runs shout from the PATH (also as shout.elf), which reads /app/share/shout/motd.txt; installs hot.elf and runs
-    its hot function from the hot window; installs the documents app, built from apps/documents
+    its hot function from the hot window; installs the archives app, built from apps/archives
     with the SDK as an outside developer would, opens it, closes it and uninstalls it;
   - the terminal installs all.pkg89, a collection of shout, hot and spin (fw89pkg.py collect), twice
     (the second time writes nothing),
@@ -205,22 +205,22 @@ def main():
             sys.exit(f'FAIL {board}: packages: no {f}')
     data = Path(tempfile.mkdtemp(prefix='packages-data-'))
     try:
-        # The documents app, built outside the firmware with the SDK as a developer would, with
-        # an id of its own (test/emu/packages/docs.c): the built-in one holds "documents".
+        # The archives app, built outside the firmware with the SDK as a developer would, with
+        # an id of its own (test/emu/packages/docs.c): the built-in one holds "archives".
         sdk = ROOT / f'build/{GEN[board]}-debug/sdk'
         objs = []
         for src in ['test/emu/packages/docs.c',
-                    *sorted(str(f.relative_to(ROOT)) for f in (ROOT / 'apps/documents').glob('*.c'))]:
+                    *sorted(str(f.relative_to(ROOT)) for f in (ROOT / 'apps/archives').glob('*.c'))]:
             objs.append(data / f'{Path(src).stem}.o')
             if run([PY, 'tools/sdk/fw89pkg.py', 'cc', '--sdk', sdk, '-Wall', '-Wextra', '-Werror',
                     '-c', src, '-o', objs[-1]]).returncode:
-                sys.exit(f'FAIL {board}: packages: the documents app does not build with the SDK')
+                sys.exit(f'FAIL {board}: packages: the archives app does not build with the SDK')
         pkgs['docs.elf'] = data / 'docs.elf'
         if run([PY, 'tools/sdk/fw89pkg.py', 'elf', '--sdk', sdk, '-o', pkgs['docs.elf'],
                 *objs]).returncode:
-            sys.exit(f'FAIL {board}: packages: the documents module does not link')
-        # The image's own documents package carries its components' licence texts (D131).
-        pkgs['documents.pkg89'] = ROOT / f'build/{GEN[board]}-debug/packages/documents.pkg89'
+            sys.exit(f'FAIL {board}: packages: the archives module does not link')
+        # The image's own archives package carries its components' licence texts (D131).
+        pkgs['archives.pkg89'] = ROOT / f'build/{GEN[board]}-debug/packages/archives.pkg89'
         # The codecs package (Vorbis) and a minute of Ogg for mediad: playback that holds it.
         pkgs['codecs.pkg89'] = ROOT / f'build/{GEN[board]}-debug/packages/codecs.pkg89'
         (data / 'music').mkdir()
@@ -253,6 +253,7 @@ def main():
             sys.exit(f'FAIL {board}: packages: all.pkg89 does not build')
         # Not in /data/pkg, whose files the screenshots count.
         (data / 'big').mkdir()
+        shutil.copyfile(pkgs['shout.pkg89'], data / 'big/sample.ZIP')
         big = ROOT / 'test/arm/appstore/modules/big.c'
         for what, defs, opts in (
                 ('big-1.0', ['-DVER="1.0"', '-DMARK=1', '-DPAD=1200000'], []),
@@ -299,10 +300,16 @@ def main():
             check(term('hot 100', r'terminal\| hot: sum 5050 calls 1 at 0x9f[89a-f]'),
                   'hot runs its hot function from the hot window')
             check(term('install /data/pkg/docs.elf', r'terminal\| docs installed'),
-                  'the terminal installs the documents app built with the SDK')
+                  'the terminal installs the archives app built with the SDK')
+            check(send('fw89 files open /data/big/sample.ZIP', r'files: OK', 5) and
+                  send('fw89 ui-state', r'ui-state: docs/', 5),
+                  'Files starts a cold installed handler by extension')
+            start = mark()
+            key('soft_right', 1)
+            check(wait(r'program: docs unloaded', start, 10), 'the file handler closes')
             check(send('fw89 files open /app/bin/docs.elf', r'files: OK', 5) and
                   send('fw89 ui-state', r'ui-state: docs/', 5),
-                  'the installed documents app opens')
+                  'the installed archives app opens')
             start = mark()
             key('soft_right', 1)
             check(wait(r'program: docs unloaded', start, 10), 'and is unloaded when closed')
@@ -311,15 +318,15 @@ def main():
                   'About lists no package licences while none is installed')
             key('soft_right', 1)
             key('soft_right', 1)
-            check(term('install /data/pkg/documents.pkg89', r'terminal\| documents installed', 60),
-                  'the terminal installs the image\'s documents.pkg89')
-            check(term('ls /app/share/documents', r'terminal\| .*LICENSES\.txt'),
-                  'its licence texts are in /app/share/documents')
+            check(term('install /data/pkg/archives.pkg89', r'terminal\| archives installed', 60),
+                  'the terminal installs the image\'s archives.pkg89')
+            check(term('ls /app/share/archives', r'terminal\| .*LICENSES\.txt'),
+                  'its licence texts are in /app/share/archives')
             check(send('fw89 about licenses', r'about: OK licenses \d+, packages 1', 5),
                   'About lists them after the image\'s own')
             key('soft_right', 1)
             key('soft_right', 1)
-            check(term('uninstall documents', r'terminal\| documents uninstalled'),
+            check(term('uninstall archives', r'terminal\| archives uninstalled'),
                   'and it uninstalls')
             start = mark()
             check(term('install /data/pkg/all.pkg89', r'terminal\| all installed', 60) and

@@ -1,11 +1,18 @@
 /* SPDX-License-Identifier: MIT */
-/* S66 mono speaker via the stock 0602 DSP transport, and MIDI on the DSP's synth with the
+/* The SGOLD phones' mono speaker via the stock 0602 DSP transport, and MIDI on the DSP's synth with the
  * Siemens bank (doc/audiod.md "MIDI"). */
 #include <errno.h>
 #include <limits.h>
+#include <math.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
+#include <time.h>
 
+#include <interf_dec.h>
+
+#include <audiod/capture.h>
+#include <audiod/pipeline.h>
 #include <audiod/service.h>
 #include <platform/cpu.h>
 #include <platform/dsp.h>
@@ -13,6 +20,7 @@
 
 #include "../decoder/src/ima_tables.h"
 #include "player.h"
+#include "report.h"
 
 struct encoder {
 	int predictor;
@@ -30,6 +38,26 @@ static struct encoder past[PAST];
 static unsigned int written;
 static unsigned int write_errors;
 static int peak; /* of the samples sent, for the log */
+
+static bool live;
+static struct {
+	struct sgold_ima_stats at;
+	struct cpu_snapshot cpu;
+	unsigned int quiet;
+} meter;
+
+enum { PACKET_MS = 20, LOW_MS = 100, QUIET_REPORTS = 6 };
+
+/* audiod's last `steps` steps are the speaker's own, which the stock uses. Below the quietest of them
+ * the rest is digital, down to step 2, SPAN below the loudest. */
+#define SPAN 482 /* tenths of a dB: 1/256 */
+static unsigned int steps;
+static uint16_t lowest_gain; /* Q15, step 2's */
+
+static int set_step(unsigned int step) {
+	return steps && step + steps > AUDIOD_STEPS ? sgold_audio_step(step + steps - AUDIOD_STEPS - 1)
+	                                            : sgold_audio_step(0);
+}
 
 static unsigned int nibble(struct encoder *e, int sample) {
 	int diff = sample - e->predictor;
@@ -70,9 +98,54 @@ static int dsp_ready(void) {
 #endif
 }
 
+static void meter_start(void) {
+	char none[1];
+
+	sgold_ima_low_reset();
+	sgold_ima_stats(&meter.at);
+	cpu_threads(none, sizeof(none));
+	cpu_stats_snapshot(&meter.cpu);
+}
+
+/* As out_dsp.c's: a minute without a gap or a low queue is one line. */
+static void report(void *ctx, const struct player_levels *lv) {
+	struct sgold_ima_stats now;
+	struct cpu_snapshot cpu;
+	struct cpu_load load = {0};
+	unsigned int quiet = meter.quiet;
+
+	(void)ctx;
+	sgold_ima_stats(&now);
+	cpu_stats_snapshot(&cpu);
+	cpu_load(&meter.cpu, &cpu, &load);
+	uint32_t gaps = now.empty - meter.at.empty;
+	uint32_t played = now.requests - meter.at.requests - gaps;
+	uint32_t low_ms = now.low > SGOLD_IMA_DEPTH ? UINT32_MAX : now.low * PACKET_MS;
+
+	if (!gaps && !lv->shorts && low_ms >= LOW_MS && quiet && quiet < QUIET_REPORTS) {
+		meter_start();
+		meter.quiet = quiet + 1;
+		return;
+	}
+	report_local(lv, &(struct local_report){
+	        .path = live ? "live" : "queue", .played_ms = played * PACKET_MS, .gaps = gaps,
+	        .gap_ms = gaps * PACKET_MS, .low_ms = low_ms, .cpu = load.pct});
+	report_threads();
+	meter_start();
+	meter.quiet = 1;
+}
+
+/* A video's or a game's sound, or a beep alone: 80 ms in the queue instead of 240. */
+static void set_live(void *ctx, bool on) {
+	(void)ctx;
+	live = on;
+}
+
 static int start(void *ctx, unsigned int rate, unsigned int output, unsigned int step) {
 	if (rate != 16000 || output != AUDIOD_OUT_SPEAKER)
 		return -ENOTSUP;
+	if (!sgold_audio_has_speaker())
+		return -ENODEV;
 	int ready = dsp_ready();
 	if (ready < 0)
 		return ready;
@@ -82,6 +155,11 @@ static int start(void *ctx, unsigned int rate, unsigned int output, unsigned int
 	e->saved = 4;
 	write_errors = 0;
 	peak = 0;
+	sgold_ima_depth(live ? SGOLD_IMA_LIVE : SGOLD_IMA_DEPTH);
+	meter_start();
+	meter.at = (struct sgold_ima_stats){0};
+	meter.quiet = 0;
+	set_step(step);
 	/* The stock idles at 52 MHz, not 26, while it plays (doc/hw/sgold-s66-clocks.md). */
 	cpu_request(CPU_CLIENT_AUDIO, CPU_LEVEL_52M);
 	printf("audio: s66 start rate=%u step=%u\n", rate, step);
@@ -96,13 +174,13 @@ static size_t block(void *ctx) {
 static int volume(void *ctx, unsigned int step) {
 	((struct encoder *)ctx)->step = step;
 	printf("audio: s66 volume step=%u\n", step);
-	return 0;
+	return set_step(step);
 }
 
 static int downmix(const struct encoder *e, const int16_t *samples) {
 	int mono = (samples[0] + samples[1]) / 2;
 	if (e->step <= 2)
-		return e->step == 2 ? mono / 256 : 0;
+		return e->step == 2 ? mono * lowest_gain / 32768 : 0;
 	return mono;
 }
 
@@ -177,8 +255,8 @@ static int stop(void *ctx) {
 	struct sgold_ima_stats st;
 	sgold_ima_stats(&st);
 	/* The last buffer of a stop is always empty. */
-	printf("audio: s66 stop %d, %u write errors, %u buffers, %u empty, lowest queue %u, longest wait %u us, peak %d\n",
-	        err, write_errors, st.requests, st.empty, st.low, st.longest_us, peak);
+	printf("audio: s66 stop %d, %u write errors, %u buffers, %u empty, longest wait %u us, peak %d\n",
+	        err, write_errors, st.requests, st.empty, st.longest_us, peak);
 	return err;
 }
 
@@ -193,10 +271,10 @@ static int midi_bank(void *ctx, struct midi_bank *bank) {
 	return 0;
 }
 
-/* The speaker has no volume steps: step 2 is the PCM path's 1/256, step 1 silence. */
+/* Step 2 is the PCM path's lowest gain, step 1 silence. */
 static int midi_gain(void *ctx, unsigned int step, uint16_t gain_q15) {
 	(void)ctx;
-	uint32_t g = step <= 1 ? 0 : step == 2 ? gain_q15 / 256u : gain_q15;
+	uint32_t g = step <= 1 ? 0 : step == 2 ? (uint32_t)gain_q15 * lowest_gain >> 15 : gain_q15;
 	return sgold_midi_gain((uint16_t)g);
 }
 
@@ -204,11 +282,14 @@ static int midi_start(void *ctx, unsigned int output, unsigned int step, const u
 	(void)ctx;
 	if (output != AUDIOD_OUT_SPEAKER)
 		return -ENOTSUP;
+	if (!sgold_audio_has_speaker())
+		return -ENODEV;
 	int err = dsp_ready();
 	if (err < 0)
 		return err;
 	/* The stock idles at 52 MHz while MIDI plays, as for PCM (doc/hw/sgold-s66-clocks.md). */
 	cpu_request(CPU_CLIENT_AUDIO, CPU_LEVEL_52M);
+	set_step(step);
 	err = dsp_midi_start(AUDIO_SPEAKER, step, frame);
 	printf("audio: s66 midi start %d\n", err);
 	if (err)
@@ -234,6 +315,94 @@ static int key_click(void *ctx) {
 	return sgold_key_click();
 }
 
+#define MIC_SILENT_MS 2000 /* a frame comes every 20 ms */
+
+/* The DSP records AMR at 8 kHz (platform/dsp/sgold_mic.c); its frames are decoded here. */
+static struct mic {
+	void *amr; /* the decoder; NULL: the frames themselves are wanted */
+	struct audiod_resampler up;
+	bool resample;
+	uint32_t silent_ms; /* without a frame */
+	int16_t narrow[DSP_MIC_AMR_SAMPLES], wide[2 * 2 * DSP_MIC_AMR_SAMPLES];
+} *mic;
+
+static void capture_free(void) {
+	if (mic && mic->amr)
+		Decoder_Interface_exit(mic->amr);
+	if (mic && mic->resample)
+		audiod_resampler_free(&mic->up);
+	free(mic);
+	mic = NULL;
+	cpu_request(CPU_CLIENT_AUDIO, CPU_LEVEL_6M5);
+}
+
+static int capture_start(void *ctx, unsigned int rate, unsigned int output) {
+	(void)ctx;
+	(void)output;
+	const bool frames = rate == AUDIOD_CAPTURE_AMR;
+	if (!frames && rate != DSP_MIC_NARROW && rate != DSP_MIC_WIDE)
+		return -ENOTSUP;
+	int err = dsp_ready();
+	if (err)
+		return err;
+	cpu_request(CPU_CLIENT_AUDIO, CPU_LEVEL_52M);
+	mic = calloc(1, sizeof(*mic));
+	if (mic && !frames)
+		mic->amr = Decoder_Interface_init();
+	err = mic && (frames || mic->amr) ? 0 : -ENOMEM;
+	if (!err && rate == DSP_MIC_WIDE) {
+		err = audiod_resampler_init(&mic->up, DSP_MIC_NARROW, 1, rate);
+		mic->resample = !err;
+	}
+	if (!err)
+		err = dsp_mic_start(DSP_MIC_NARROW, AUDIO_SPEAKER);
+	if (err)
+		capture_free();
+	return err;
+}
+
+static int capture_read(void *ctx, int16_t *pcm, size_t cap, uint64_t *t_us, unsigned int timeout_ms) {
+	(void)ctx;
+	uint16_t frame[DSP_MIC_AMR_WORDS];
+	uint32_t age = 0;
+	int n = dsp_mic_read_amr(frame, &age, timeout_ms);
+
+	/* The stock waits for a frame without end. */
+	mic->silent_ms = n == -ETIMEDOUT ? mic->silent_ms + timeout_ms : 0;
+	if (mic->silent_ms >= MIC_SILENT_MS) {
+		printf("audio: s66 no microphone frame in %u ms\n", (unsigned int)mic->silent_ms);
+		return -EIO;
+	}
+	if (n < 0)
+		return n;
+	size_t samples = DSP_MIC_AMR_SAMPLES;
+	if (mic->amr)
+		Decoder_Interface_Decode(mic->amr, (const unsigned char *)frame, mic->narrow, 0);
+	if (!mic->amr) {
+		samples = cap < AUDIOD_CAPTURE_AMR_WORDS ? cap : AUDIOD_CAPTURE_AMR_WORDS;
+		memcpy(pcm, frame, samples * sizeof(*pcm));
+	} else if (mic->resample) {
+		samples = audiod_resample(&mic->up, mic->narrow, samples, mic->wide, 2 * DSP_MIC_AMR_SAMPLES);
+		samples = samples < cap ? samples : cap;
+		for (size_t i = 0; i < samples; i++)
+			pcm[i] = mic->wide[2 * i];
+	} else {
+		samples = samples < cap ? samples : cap;
+		memcpy(pcm, mic->narrow, samples * sizeof(*pcm));
+	}
+	struct timespec ts;
+	clock_gettime(CLOCK_MONOTONIC, &ts);
+	*t_us = (uint64_t)ts.tv_sec * 1000000u + (uint64_t)ts.tv_nsec / 1000u - age;
+	return (int)samples;
+}
+
+static int capture_stop(void *ctx) {
+	(void)ctx;
+	int err = dsp_mic_stop();
+	capture_free();
+	return err;
+}
+
 static const struct player_out_ops ops = {
         .start = start,
         .block = block,
@@ -242,6 +411,8 @@ static const struct player_out_ops ops = {
         .queued = queued,
         .take_back = take_back,
         .back_max = SGOLD_IMA_DEPTH * 640,
+        .live = set_live,
+        .report = report,
         .stop = stop,
         .midi_bank = midi_bank,
         .midi_start = midi_start,
@@ -251,6 +422,11 @@ static const struct player_out_ops ops = {
         .key_click = key_click,
         .fixed_rate = 16000,
         .mono = true,
+        .stack = 8192, /* the AMR decoder */
+        .capture_start = capture_start,
+        .capture_read = capture_read,
+        .capture_stop = capture_stop,
+        .capture_amr = true,
 };
 
 int audiod_platform_config(struct audiod_config *cfg) {
@@ -262,8 +438,15 @@ int audiod_platform_config(struct audiod_config *cfg) {
 	*cfg = (struct audiod_config){
 	        .out = &ops, .out_ctx = &speaker, .priorities = true,
 	        .ring_ms = 500};
-	/* The fixed analog route has no volume control. At minimum level use
-	 * 1/256 amplitude. All intermediate gains come from audiod_gain(). */
-	cfg->step_db10[AUDIOD_OUT_SPEAKER][2] = -482;
+	const uint8_t *gain = NULL;
+	steps = sgold_audio_steps(&gain);
+	int16_t *db10 = cfg->step_db10[AUDIOD_OUT_SPEAKER];
+	/* Steps below the speaker's own have its quietest's gain; audiod_gain() does the rest. */
+	for (unsigned int s = 3; steps && s <= AUDIOD_STEPS; s++) {
+		unsigned int own = s + steps > AUDIOD_STEPS ? s + steps - AUDIOD_STEPS - 1 : 0;
+		db10[s] = (int16_t)(-15 * (gain[own] - gain[steps - 1]));
+	}
+	lowest_gain = (uint16_t)lround(32768 * pow(10, (-SPAN - db10[3]) / 200.0));
+	db10[2] = -SPAN;
 	return 0;
 }

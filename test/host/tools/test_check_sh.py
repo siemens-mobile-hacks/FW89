@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: MIT
 """scripts/check.sh's emulator tier on a scratch tree where python3 only records its arguments."""
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -45,7 +46,7 @@ class CheckSh(unittest.TestCase):
 		for board in (boards if flashes is None else flashes).split():
 			env[f'FW89_FULLFLASH_{board.upper()}'] = '/nonexistent'
 		r = subprocess.run([self.tree / 'scripts/check.sh', *tiers], env=env, text=True,
-		                   stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=60)
+		                   stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=600)
 		return r.returncode, r.stdout, log.read_text().splitlines()
 
 	def result(self, output):
@@ -82,6 +83,41 @@ EOF
 		status, out, commands = self.run_emu('el71', 'idle')
 		self.assertEqual((status, self.result(out)), (0, ['emu', 'PASS']), out)
 		self.assertTrue(any(c.startswith('test/emu/idle_test.py') for c in commands), commands)
+
+	def test_levels(self):
+		"""One start of every phone; CHECK_FULL=1 every test of the four main phones, all everything."""
+		phones = 'el71 e71 s75 s68 s66 s65 c65 cx75 sk65'
+		main = phones.split()[:4]
+		probe = self.tree / 'tools/uart_probe/build.sh'
+		probe.parent.mkdir(parents=True)
+		probe.write_text(STUB)
+
+		def run(boards, flashes=phones, **env):
+			status, out, commands = self.run_emu(boards, '', flashes=flashes, **env)
+			self.assertEqual(status, 0, out)
+			ran = {}
+			for c in commands:
+				test = re.match(r'test/emu/(\w+)\.py .*--board (\w+) --name ', c)
+				if test:
+					ran.setdefault(test[2], []).append(test[1])
+			return ran, out
+		smoke, out = run('')
+		self.assertEqual(smoke, {b: ['phone_smoke'] for b in phones.split()}, out)
+		self.assertRegex(out, r'm75.*(skipped|SKIP)')  # no dump of it here
+		full, out = run('', CHECK_FULL='1')
+		self.assertEqual(sorted(full), sorted(main))
+		everything, out = run('', CHECK_FULL='all', BTVIRT='/bin/true')
+		self.assertEqual(sorted(everything), sorted(phones.split()))
+		for board in main:
+			self.assertIn('phone_smoke', full[board])
+			self.assertGreater(len(full[board]), 20, board)
+			self.assertLessEqual(set(full[board]), set(everything[board]) | {'bt_test'}, board)
+		self.assertIn('sgold_format', everything['s66'])
+		self.assertIn('phone_smoke', everything['sk65'])
+		only, _ = run('c65')
+		self.assertEqual(only, {'c65': ['phone_smoke']})
+		status, out, _ = self.run_emu('', '', flashes='', CHECK_FULL='2')
+		self.assertEqual(status, 2, out)
 
 	def test_unknown_name(self):
 		for boards, tests in (('el71', 'idel'), ('s68', 'idle'), ('el71', 'sgold-files'),
@@ -180,8 +216,9 @@ EOF
 	def test_sgold_images(self):
 		"""Each test alone gets the image it runs built."""
 		full, ram = '--board sgold-132x176 -j', '--board sgold-132x176 --ram'
+		debug = '--board sgold-132x176 --debug'
 		for boards, tests, image in (
-				('s66', 'sgold-storage-ram', ram), ('s66', 'sgold-logs', full),
+				('s66', 'sgold-storage-ram', ram), ('s66', 'sgold-logs', full), ('s66', 'vibration', debug),
 				('s66', 'sgold-reemit', full), ('s66', 'obex-speed', full),
 				('s65', 'sgold-logs', full), ('s65', 'sgold-click-off', full),
 				('s65', 'sgold-java-midi', full), ('s65', 'sgold-cpu-star', full),

@@ -15,4 +15,7 @@ Build:     as C++ (upstream's language), see third_party/codecs/CMakeLists.txt, 
            enc_m4v_pv_free after the build (objcopy --redefine-sym): services/encode/src/m4v.c serves them from the caller's
            work memory while PVInitVideoEncoder runs and refuses them afterwards.
 
-Local changes: none.
+Local changes (marked FW89 in the sources), which leave the coded video as it was:
+           src/fastcodemb.cpp, src/mp4lib_int.h: CodeMB_H263 reconstructs a macroblock in
+           VideoEncData's recMB and stores it to the picture in rows of whole words, instead of a
+           word at a time (doc/hardware-profiling.md, "What memory costs").

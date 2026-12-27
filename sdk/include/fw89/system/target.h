@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: MIT */
 /*
- * What a speed dial key or a place of the main menu opens (doc/ui/README.md, "Targets"), for FW89's
- * own apps. Call from the UI thread.
+ * What a speed dial key, a place of the main menu or a softkey of the idle screen opens
+ * (doc/ui/README.md, "Targets"), for FW89's own apps. Call from the UI thread.
  *
  * A target is a name that stays the same over a restart and an update, never a position:
  *   tel:NUMBER   a phone number (speed dial only)
@@ -39,7 +39,9 @@ const char *fw89_target_is(const char *id, const char *prefix);
 struct fw89_target_look {
 	char name[FW89_TARGET_NAME_MAX]; /* in the interface's language */
 	uint16_t icon;
-	const char *app; /* for fw89_row.app, or NULL; points into the target or a constant */
+	/* For fw89_row.app, or NULL: the app, or a Java program's whole id, which stands for its own icon.
+	   Points into the target. */
+	const char *app;
 	bool data;       /* the name is data, not the interface's text */
 	bool missing;    /* opening it would only say why it can't */
 };
@@ -69,19 +71,28 @@ void fw89_settings_page_where(const char *id, char *buf, size_t len);
 
 /*
  * The main menu's places: 0 to 8 are keys 1 to 9, FW89_MENU_OTHER is *, then 0 and #. A place has
- * the default until it is given another target or emptied.
+ * the default until it is given another target or emptied. The idle screen's softkeys are the two
+ * places after them.
  */
-#define FW89_MENU_PLACES 12
-#define FW89_MENU_OTHER  9
+#define FW89_MENU_PLACES      12
+#define FW89_MENU_OTHER       9
+#define FW89_PLACE_SOFT_LEFT  12
+#define FW89_PLACE_SOFT_RIGHT 13
+#define FW89_PLACES           14
 
 /* False for an empty place, also when the default isn't in this phone's image. */
 bool fw89_menu_get(unsigned place, struct fw89_target *out);
 /* t NULL: empty. 0 or a negative errno: nothing changed then. */
 int fw89_menu_set(unsigned place, const struct fw89_target *t);
 int fw89_menu_swap(unsigned a, unsigned b);
-/* Every place back to the default. */
+/* Back to the defaults: the menu's places, the softkeys, all of them. */
 int fw89_menu_reset(void);
-/* Whether a place has app ID, so that Other leaves it out. */
+int fw89_softkeys_reset(void);
+int fw89_places_reset(void);
+/* What the idle screen writes above a softkey: its target's name, short for an app of the image
+   ("Music", not "Mediaplayer"); "" for an empty place. */
+void fw89_place_label(unsigned place, char *buf, size_t len);
+/* Whether a place of the menu has app ID, so that Other leaves it out. */
 bool fw89_menu_has_app(const char *id);
 
 /* Whether a query typed on the keypad finds name, as in Contacts: the start of any word, a digit

@@ -69,8 +69,9 @@ def main():
             g = f'{name}-{weight}'
             order.append(g)
             glyphs[g] = glyph(ICONS / weight / f'{name}-{weight}.svg')
+            glyphs[g].recalcBounds(None)
             cmap[base + n] = g
-            metrics[g] = (EM, 0)
+            metrics[g] = (EM, glyphs[g].xMin)
     fb = FontBuilder(EM, isTTF=True)
     fb.setupGlyphOrder(order)
     fb.setupCharacterMap(cmap)

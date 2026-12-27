@@ -488,6 +488,8 @@ class Behaviour(unittest.TestCase):
 class Mp3Dsp(unittest.TestCase):
     """mp3-dsp: Helix with the synthesis model of the DSP (mp3model.c, doc/mp3-dsp.md)."""
 
+    MAX_ERROR = 2  # from Helix's own synthesis: 16-bit coefficients
+
     def test_synthesis(self):
         dequant = 0
         for name in fixtures("mp3_"):
@@ -508,34 +510,39 @@ class Mp3Dsp(unittest.TestCase):
 
     def test_fallback_and_seeks(self):
         """mp3model refuses every n-th call, its readiness probes included. A frame whose probe
-        is refused and the 16 after it go through Helix's own synthesis (mp3_helix_dsp.c); a
-        job refused within a frame and the rest of that frame go to the model on the ARM. Each
-        switch restarts the synthesis: within two granules of one the PCM is neither path's,
-        elsewhere it is the DSP's or Helix's, word for word."""
-        for name in ("mp3_vbr_48k_st.mp3", "mp3_mpeg2_22k_mo.mp3"):
+        is refused and the 16 after it go through Helix's own synthesis (mp3_helix_dsp.c), and so
+        does the rest of a frame with a refused job. Whoever takes over has the state of the
+        granules before, so the PCM stays as close to Helix's as without refusals: from an empty
+        state the next two granules fade in."""
+        for name in ("mp3_vbr_48k_st.mp3", "mp3_mpeg2_22k_mo.mp3", "mp3_cbr64_32k_mo.mp3"):
             ops = ["-p", 4000, "-s", 1500, "-p", 4097, "-s", 0]
             ref, dsp = HOST.run(FX / name, "-M", 0, *ops)
             _, helix = HOST.run(FX / name, "-M", 0, "-b", "helix-mp3", *ops)
-            for refuse in (1, 7, 40):
+            for refuse in (1, 2, 7, 40):
                 with self.subTest(name, refuse=refuse):
                     info, pcm = HOST.run(FX / name, "-M", refuse, *ops)
                     self.assertEqual(info["backend"], "mp3-dsp")
                     self.assertEqual(info["seeks"], ref["seeks"])
                     if refuse == 1:
-                        # A DSP that never takes a job: Helix alone, the C model never.
+                        # A DSP that never takes a job: Helix alone.
                         np.testing.assert_array_equal(pcm, helix)
                         continue
                     self.assertEqual(pcm.shape, dsp.shape)
-                    rows = lambda x: x.reshape(len(x), -1)
-                    off_dsp = np.any(rows(pcm) != rows(dsp), axis=1)
-                    off_helix = np.any(rows(pcm) != rows(helix), axis=1)
-                    self.assertGreater(np.count_nonzero(off_dsp), 0)
-                    self.assertGreater(np.count_nonzero(off_helix), 0)
-                    # Each refusal: to the model or Helix, maybe on to Helix, back to the DSP.
-                    # mp3_granules counts jobs; there is at most one probe per job.
-                    refusals = 2 * info["mp3_granules"] // refuse + 1
-                    self.assertLessEqual(np.count_nonzero(off_dsp & off_helix),
-                                         refusals * 3 * 2 * 576)
+                    self.assertTrue(np.any(pcm != dsp))
+                    self.assertTrue(np.any(pcm != helix))
+                    diff = np.abs(pcm.astype(int) - helix.astype(int)).max()
+                    self.assertLessEqual(diff, self.MAX_ERROR)
+
+    def test_lost_state(self):
+        """Another stream used the DSP between two jobs: nothing is heard of it."""
+        for name in ("mp3_vbr_48k_st.mp3", "mp3_mpeg2_22k_mo.mp3"):
+            _, helix = HOST.run(FX / name, "-M", 0, "-b", "helix-mp3")
+            for lose in (1, 2, 3, 20):
+                for refuse in (0, 7):
+                    with self.subTest(name, lose=lose, refuse=refuse):
+                        _, pcm = HOST.run(FX / name, "-M", refuse, "-L", lose)
+                        diff = np.abs(pcm.astype(int) - helix.astype(int)).max()
+                        self.assertLessEqual(diff, self.MAX_ERROR)
 
     def test_direct(self):
         """Direct output: the frames each granule plays, as the decoder trims them (gapless,
@@ -605,8 +612,8 @@ class AacDsp(unittest.TestCase):
     def test_fallback_and_seeks(self):
         """aacmodel refuses every n-th call, its readiness probes included. A frame whose probe
         is refused and the 16 after it go through Helix's own synthesis; a refused job has the
-        model synthesize its frame on the ARM. Each switch restarts the overlap: within a frame
-        of one the PCM is neither path's, elsewhere it is the DSP's or Helix's, word for word."""
+        model synthesize its frame on the ARM. Each switch hands the overlap over, so the PCM
+        stays as close to Helix's as without refusals: a lost overlap mutes half a frame."""
         for name in ("aac_lc_48k_st.aac", "aac_lc_22k_mo.m4a"):
             ops = ["-p", 4000, "-s", 1500, "-p", 4097, "-s", 0]
             ref, dsp = HOST.run(FX / name, "-A", 0, *ops)
@@ -620,14 +627,21 @@ class AacDsp(unittest.TestCase):
                         np.testing.assert_array_equal(pcm, helix)
                         continue
                     self.assertEqual(pcm.shape, dsp.shape)
-                    rows = lambda x: x.reshape(len(x), -1)  # noqa: E731
-                    off_dsp = np.any(rows(pcm) != rows(dsp), axis=1)
-                    off_helix = np.any(rows(pcm) != rows(helix), axis=1)
-                    self.assertGreater(np.count_nonzero(off_dsp), 0)
-                    self.assertGreater(np.count_nonzero(off_helix), 0)
-                    refusals = 2 * info["aac_jobs"] // refuse + 1
-                    self.assertLessEqual(np.count_nonzero(off_dsp & off_helix),
-                                         refusals * 2 * 2 * 1024)
+                    self.assertTrue(np.any(pcm != dsp))
+                    self.assertTrue(np.any(pcm != helix))
+                    diff = np.abs(pcm.astype(int) - helix.astype(int)).max()
+                    self.assertLessEqual(diff, self.MAX_ERROR + 1)
+
+    def test_lost_state(self):
+        """Another stream used the DSP between two jobs: nothing is heard of it."""
+        for name in ("aac_lc_48k_st.aac", "aac_lc_22k_mo.m4a"):
+            _, helix = HOST.run(FX / name, "-A", 0, "-b", self.helix(name))
+            for lose in (1, 2, 20):
+                for refuse in (0, 7):
+                    with self.subTest(name, lose=lose, refuse=refuse):
+                        _, pcm = HOST.run(FX / name, "-A", refuse, "-L", lose)
+                        diff = np.abs(pcm.astype(int) - helix.astype(int)).max()
+                        self.assertLessEqual(diff, self.MAX_ERROR + 1)
 
     def test_direct(self):
         """Direct output: the halves each frame plays, as the decoder trims them (gapless,

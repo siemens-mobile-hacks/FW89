@@ -1,7 +1,8 @@
 /* SPDX-License-Identifier: MIT */
 /*
  * Only the places the user changed are in the file, FW89_DIR_APPS/mainmenu.layout, so an update
- * that gives a place a new default reaches everyone who left it alone.
+ * that gives a place a new default reaches everyone who left it alone. Firmware that doesn't know
+ * the softkeys' places skips them.
  */
 #include <errno.h>
 #include <stdio.h>
@@ -12,6 +13,7 @@
 #include <fw89/fs.h>
 
 #include "menu_store.h"
+#include "sdk_port.h"
 #include "target_file.h"
 
 #ifdef FW89_SGOLD_SHELL
@@ -20,23 +22,24 @@
 #define NO_FILES 0
 #endif
 
-static const char *const defaults[FW89_MENU_PLACES] = {
-        "app:contacts", "app:developer", "app:browser",
+static const char *const defaults[FW89_PLACES] = {
+        "app:contacts", "app:developer", "app:agave",
         "app:camera", "app:messages", "app:market",
         "app:apps", "app:music", "",
         "", "app:files", "app:settings",
+        [FW89_PLACE_SOFT_LEFT] = "app:music", [FW89_PLACE_SOFT_RIGHT] = "app:files",
 };
 
 /* id NULL: the default. */
 struct place {
 	char *id, *name;
 };
-static struct place places[FW89_MENU_PLACES];
+static struct place places[FW89_PLACES];
 static bool loaded;
 static int unread; /* a file that is there but couldn't be read is not written over */
 
 static void clear(struct place *p) {
-	for (unsigned i = 0; i < FW89_MENU_PLACES; i++) {
+	for (unsigned i = 0; i < FW89_PLACES; i++) {
 		free(p[i].id);
 		free(p[i].name);
 		p[i] = (struct place){0};
@@ -57,7 +60,7 @@ static bool put(struct place *p, const char *id, const char *name) {
 }
 
 static void loaded_one(const struct target_record *r, void *ctx) {
-	if (r->place < FW89_MENU_PLACES && r->place != FW89_MENU_OTHER &&
+	if (r->place < FW89_PLACES && r->place != FW89_MENU_OTHER &&
 	        !put(&places[r->place], r->target.id, r->target.name))
 		*(int *)ctx = -ENOMEM;
 }
@@ -72,9 +75,8 @@ static void load(void) {
 		return;
 	loaded = true;
 	unread = 0;
-	/* Without the folder nothing was ever saved. */
-	if (file(path))
-		return;
+	/* Not file(), which makes the folder: the idle screen reads this at every start. */
+	snprintf(path, sizeof(path), "%s/mainmenu.layout", sdk_port_apps_dir());
 	int no_memory = 0, err = target_file_read(path, loaded_one, &no_memory);
 	if (!err)
 		err = no_memory;
@@ -91,8 +93,8 @@ void menu_store_forget(void) {
 
 void menu_store_get(unsigned place, const char **id, const char **name, bool *own) {
 	load();
-	*own = place < FW89_MENU_PLACES && places[place].id;
-	*id = *own ? places[place].id : place < FW89_MENU_PLACES ? defaults[place] : "";
+	*own = place < FW89_PLACES && places[place].id;
+	*id = *own ? places[place].id : place < FW89_PLACES ? defaults[place] : "";
 	*name = *own ? places[place].name : "";
 }
 
@@ -102,25 +104,25 @@ static int save(const struct place *p) {
 	int err = file(path);
 	if (err)
 		return err;
-	for (unsigned i = 0; i < FW89_MENU_PLACES; i++)
+	for (unsigned i = 0; i < FW89_PLACES; i++)
 		if (p[i].id)
 			target_file_add(&w, (uint8_t)i, p[i].id, p[i].name);
 	return target_file_commit(&w, path);
 }
 
 int menu_store_set(const struct menu_change *c, unsigned n) {
-	struct place next[FW89_MENU_PLACES] = {0};
+	struct place next[FW89_PLACES] = {0};
 	if (NO_FILES)
 		return -ENOSYS;
 	load();
 	if (unread)
 		return unread;
 	for (unsigned i = 0; i < n; i++)
-		if (c[i].place >= FW89_MENU_PLACES || c[i].place == FW89_MENU_OTHER ||
+		if (c[i].place >= FW89_PLACES || c[i].place == FW89_MENU_OTHER ||
 		        fw89_target_is(c[i].id, FW89_TARGET_NUMBER))
 			return -EINVAL;
 	int err = 0;
-	for (unsigned i = 0; i < FW89_MENU_PLACES; i++)
+	for (unsigned i = 0; i < FW89_PLACES; i++)
 		if (places[i].id && !put(&next[i], places[i].id, places[i].name))
 			err = -ENOMEM;
 	for (unsigned i = 0; i < n; i++) {
@@ -145,16 +147,27 @@ int menu_store_set(const struct menu_change *c, unsigned n) {
 	return 0;
 }
 
-int menu_store_reset(void) {
+int menu_store_reset(unsigned first, unsigned n) {
+	struct menu_change c[FW89_PLACES];
 	char path[128];
+	unsigned changes = 0;
+	bool any = false, others = false;
 	if (NO_FILES)
 		return 0;
 	load();
-	bool any = unread;
-	for (unsigned i = 0; i < FW89_MENU_PLACES; i++)
-		any |= places[i].id != NULL;
-	if (!any)
+	for (unsigned i = 0; i < FW89_PLACES; i++) {
+		bool in = i >= first && i < first + n;
+		if (!places[i].id)
+			continue;
+		any |= in;
+		others |= !in;
+		if (in)
+			c[changes++] = (struct menu_change){i, defaults[i], ""};
+	}
+	if (!any && !unread)
 		return 0;
+	if (others)
+		return menu_store_set(c, changes);
 	int err = file(path);
 	if (!err && unlink(path) && errno != ENOENT)
 		err = -errno;

@@ -11,6 +11,10 @@
 #include "ui/core.h"
 #include "ui/marquee.h"
 
+#if UI_DENSITY_COMPACT
+uint16_t ui_screen_width = UI_MAX_W, ui_screen_height = UI_MAX_H;
+#endif
+
 static const lv_font_t *const type_fonts[UI_T_COUNT] = {
         UI_FONT_CAPTION,
         UI_FONT_CAPTION_STRONG,
@@ -169,13 +173,24 @@ void ui_icon_set(lv_obj_t *label, uint16_t icon) {
 	ui_label_update(label, s);
 }
 
-lv_obj_t *ui_icon(lv_obj_t *parent, uint16_t icon, enum ui_icon_size size, enum ui_color c) {
+static lv_obj_t *icon_label(lv_obj_t *parent, enum ui_icon_size size, enum ui_color c) {
 	lv_obj_t *l = lv_label_create(parent);
 	lv_obj_set_style_text_font(l, icon_fonts[size], 0);
 	lv_obj_set_style_text_color(l, ui_color(c), 0);
 	lv_obj_set_size(l, icon_px[size], icon_px[size]);
 	lv_obj_set_style_text_align(l, LV_TEXT_ALIGN_CENTER, 0);
+	return l;
+}
+
+lv_obj_t *ui_icon(lv_obj_t *parent, uint16_t icon, enum ui_icon_size size, enum ui_color c) {
+	lv_obj_t *l = icon_label(parent, size, c);
 	ui_icon_art_add(l, size);
+	ui_icon_set(l, icon);
+	return l;
+}
+
+lv_obj_t *ui_icon_own(lv_obj_t *parent, uint16_t icon, enum ui_icon_size size, enum ui_color c) {
+	lv_obj_t *l = icon_label(parent, size, c);
 	ui_icon_set(l, icon);
 	return l;
 }

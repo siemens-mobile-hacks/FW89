@@ -398,7 +398,7 @@ def walk(phone, a, rundir, failures, path):
                 return
 
 
-def check(a, base):
+def check(a, base, trace_io=None):
     failures = []
     out = ROOT / 'build' / f'{a.board}-debug'
     if not a.no_build:
@@ -412,6 +412,7 @@ def check(a, base):
     rundir = ROOT / 'build/run' / name
     camera = a.camera and camera_input.resolve(a.camera, out / f'camera-{Path(name).name}')
     run(EMU + ['start', name, '--device', a.device or f'siemens-{a.board}', '--flash', flash, '--serial']
+        + (['--trace-io', trace_io] if trace_io else [])
         + (['--camera', camera] if camera else []))
     try:
         if not emu_ok('wait', name, '--serial', r'fw89_main: bus OK', '--timeout', 90):
@@ -452,7 +453,8 @@ def main():
     p.add_argument('--name', help='emulator instance (default: ui-uidemo-<board>)')
     p.add_argument('--no-build', action='store_true', help='use the existing image')
     p.add_argument('--camera', help='what the camera sees: image:PNG, video:FILE or webcam; '
-                   'image:bars, image:shapes and video:clip are made by test/emu/camera_input.py')
+                   'image:bars, image:shapes, image:spot and video:clip are made by '
+                   'test/emu/camera_input.py')
     p.add_argument('--device', help="emulator board (default siemens-BOARD), e.g. siemens-el71")
     p.add_argument('--memory-timing', action='store_true',
                    help='with the emulator\'s memory cost model: the closest to the handset\'s speed')

@@ -183,7 +183,9 @@ theme is generated (`tools/ui/gen_theme.py`), so that a rework of the look stays
 Code goes at P:1A5E–1FBF and command IDs come from 53–66, which both stock streams route to the mask
 ROM's reject handler. PCM plays through the stock path at 32, 44.1 or 48 kHz, the three I2S clock
 profiles; other rates are resampled first, except direct output (D108), which also plays 16–24 kHz.
-AMR-NB is decoded on the ARM (opencore-amr); the mask ROM's AMR decoder isn't used.
+OpenCORE decodes AMR-NB and AMR-WB with pitch prediction on the DSP when available. The mask
+ROM's AMR decoder is unused. The same overlay assists AAC encoding with TNS autocorrelation.
+[audiod-decoders.md](audiod-decoders.md)
 [hw/dsp-memory-map.md](hw/dsp-memory-map.md)
 
 ## D23. FW89's DSP code is loaded after the stock stream's BRANCH
@@ -403,7 +405,7 @@ switch-off yet. A charge-only start boots no DSP until END is held, and removing
 off. Defaults: brightness 5, backlight 30 s, automatic key lock off.
 How the level is estimated: D141. Rules and numbers: [powerd.md](powerd.md).
 
-## D46. S75: the backlight boost starts only while the W2182 holds the flash LED off
+## D46. S75 verifies the flash LED switch before enabling the shared boost
 
 VBOOST also feeds the camera flash LED, whose switch is the W2182's GPIO3. The boost may start only
 after `hal_w2182_gpio_safe()` read GPIO3 back as an output driven low, in RAM and flash builds.
@@ -411,6 +413,12 @@ Otherwise the chip is powered down: a RAM boot has no display, and a flash build
 backlight refused (-EPERM). RAM boots write only W2182 values traced from the stock, and hardware
 probes are single-purpose HAL-test payloads from `os/bare/build.sh`'s `ram_suites` list. Before
 writing the chip's registers 0x408–0x418 with other values, read GPIO3's pin function back again.
+After startup, an explicit [flashlight](hw/torch-control.md) request can raise GPIO3 while
+GPIO17 and GPIO18 remain low. The driver verifies the requested output before allowing
+VBOOST. A mismatch cuts power to the LEDs. The display and torch share the converter,
+and the panel lock excludes DIF transfers during W2182 access. The EL71 uses its own
+steady switch on GPIO63. E71 and S68 have no flashlight. The flashlight stays on at
+screen timeout and turns off at the low-battery alert, reset, update or switch-off.
 Facts and tools: [hw/w2182.md](hw/w2182.md).
 
 ## D47. Time follows the STM; every RAM-boot session can end without a battery pull
@@ -464,13 +472,23 @@ DSP command blocks the stock's PCM interrupt, so one command decodes 64 samples:
 with 64). Frames that arrive while GSM claims the XRAM or the staging words go to dr_flac. Measured
 in the emulator only. [audiod-decoders.md](audiod-decoders.md#flac-on-the-dsp)
 
-## D57. The browser has its own HTTP client; the network stack is its own Kconfig fragment
+## D57. The web browser is Agave, a package; the network stack is its own Kconfig fragment
 
-`apps/browser` is on the SDK and POSIX only, with an HTTP client of its own: NuttX-Apps' `webclient` is
-not an allowed include for `apps/`, and a service for one user would be the larger change. The network
-options are in `common/net.defconfig`, included by FW89's images and not by `nsh` or `bare`. An app can
-have a debug console command (`command` in `struct fw89_app_def`), which is how tests start a
-download. See [browser.md](browser.md).
+- The browser is Agave, from its own repository (`third_party/fw89-agave`), installed with the default
+  packages of the SGOLD2 phones and uninstalled like any other. FW89 has no browser of its own beside it.
+- Its engine has code under the LGPL, so it is never linked into an image: it is a package with its
+  notices and the place of its source, and anyone can build a changed one and install it.
+- The owner accepts shipping its polygon clipper, which derives from GPC 2.31 (free for non-commercial
+  use only; `tools/licenses/agave/NOTICE`).
+- FW89's build makes it, so that the package always fits the image's SDK; one build serves both SGOLD2
+  images. The host tests and lint need neither it nor a network.
+- The app store has an HTTP client of its own (`apps/market`): NuttX-Apps' `webclient` is not an allowed
+  include for `apps/`, and a service for one user would be the larger change.
+- The network options are in `common/net.defconfig`, included by FW89's images and not by `nsh` or
+  `bare`.
+- An app can have a debug console command (`command` in `struct fw89_app_def`) for its tests.
+
+See [browser.md](browser.md).
 
 ## D59. HTTPS: Mbed TLS in the SDK, Mozilla's roots compiled in, no "continue anyway"
 
@@ -760,12 +778,13 @@ layer 1 off, platform/cpu runs the TPU's frame timer in its place, which the sto
 active layer 1 always keeps its veto, and no sleep goes past the watchdog's 2.2 s. RAM-booted debug
 images don't sleep. Design, remaining differences and open phone checks: [sleep.md](sleep.md).
 
-## D87. Files opens documents and archives in a hidden app
+## D87. Files opens PDF Viewer and Archive Manager separately
 
-PDF text is reflowed with the UI's fonts, since the screens are narrow and memory is short, and the
-reader decodes only the current page. Archives go through one service on a subset of libarchive, off
-the UI thread; it writes the files itself, so that it can limit the output, refuse links and require a
-new destination. See [ui/README.md](ui/README.md#documents).
+Files launches the hidden PDF Viewer for PDFs and Archive Manager for archives and Create ZIP.
+Each has its own package, screens and worker. PDF Viewer renders only the current page into a
+screen-sized RGB565 buffer. Reflow with the UI's fonts keeps text readable on narrow screens.
+Archive Manager reads archives with a subset of libarchive. It writes the files itself to limit
+the output, refuse links and require a new destination. See [ui/README.md](ui/README.md#documents).
 
 ## D88. Java shows one screen-sized ARGB8888 frame
 
@@ -874,8 +893,10 @@ What the serial console shows goes through a RAM ring to `/data/fw89var/logs/dme
 blocking a thread or an interrupt, in debug and release images. A crash writes a record in the
 stock's format to the EXIT region (SGOLD: a sector of its own), stops the phone, and becomes
 `crash-<n>.log` at the next start. FW89's records are ones the stock accepts, and a panic never
-erases flash. Restarting after a crash was rejected. The crash sound is two clicks, unlike the
-stock's one. A RAM boot has no crash writer. [logs.md](logs.md),
+erases flash. The log is for faults: a turn-off as asked, an empty battery and one taken out get no
+record, though the stock writes one for each. Restarting after a crash was rejected. SGOLD2 plays the
+nine-note Moscow Metro turnstile melody through PM_RINGIN, so the crash sound needs neither the DSP nor
+a running OS. A RAM boot has no crash writer. [logs.md](logs.md),
 [hw/exit-crashlog.md](hw/exit-crashlog.md)
 
 ## D102. The EL71/E71 image carries two panel drivers and picks one by the panel strap
@@ -1045,13 +1066,21 @@ alerts and the switch-off. See [hw/sgold-s66-charging.md](hw/sgold-s66-charging.
 
 With layer 1 running, a check's L is the lowest sample taken inside a pulse, as the camped stock's
 mostly is. After the regulator, on every phone, an in-pulse H above 4250 mV stops the duty rising,
-above 4280 lowers it by 5 a check, and above 4350 by H − 4280, at least 20. This came from an E71
-the PMIC switched off for overvoltage; the PMIC's own threshold isn't known. For the same reason a
+above 4280 lowers it by 5 a check, and above 4350 by H − 4280, at least 20; on the SGOLD2 phones the
+pulses end at 4280 and D208 takes over. This came from an E71 the PMIC switched off for overvoltage; the PMIC's own threshold isn't known. For the same reason a
 charge above 4100 mV stays pulsed on an open channel, where the stock changes to its on/off path.
 While charging, the gauge itself rises as the stock's: its plug-in value by 1 a minute up to 80, 81
 near the pulsed path's target, 100 at full (EL71 A01A7048, A01A3340, A01AB97C, A01A892C). The level
 shown rises above it by an estimate (at most 2 % a minute, 99 until "full"), which the gauge, the
 alerts and the regulation don't use. Not bench-checked. See [powerd.md](powerd.md).
+
+An end of the charge isn't taken as full until the battery says so at rest. The in-pulse limit (and,
+on a battery with a high resistance, the stock's regulator itself) ends a charge at 60 to 80 %, and
+the charge then started again once a minute; an owner's S75 showed 100 % and "Charged" for 77 minutes
+with the battery at 3.92 to 3.96 V. Now the first reading at rest decides: from 4100 mV it is full,
+below it the screen says "Charging" at the resting voltage's level through all the rounds, and the
+gauge gets that level instead of 100. The stock shows 100 there. Only the display and the gauge use
+the verdict. See [powerd.md](powerd.md), "Full, or only ended".
 
 ## D122. AAC-LC synthesis runs as DSP jobs, like MP3
 
@@ -1211,7 +1240,9 @@ neighbours are measured in the stock's rounds (fact 30).
 
 `third_party/siecamera` (MIT) has the camera interface, the sensors and the pixel layout, reached
 through a port in the HAL, and holds no stock data: the sensors' tables are extracted from the
-owner's fullflash at build time. The encoders are in `services/encode`. Photos are JPEG with Exif
+owner's fullflash at build time. On S75 the HAL drives the W2182 under the display lock,
+uses siecamera for the sensor and repacks the bridge output for the same picture readers.
+The encoders are in `services/encode`. Photos are JPEG with Exif
 (default 1280 × 1024, quality 80) or 24-bit BMP, at four of the stock's five sizes. A still's buffer
 is separate from the preview's and freed after the picture; if the interface doesn't stop, the
 buffer stays allocated and opens answer `-EBUSY` until it does, because the hardware may still write
@@ -1245,7 +1276,8 @@ H.264 files are smaller but take two to three times as long to code. AMR and unc
 ruled out by the owner; AVI's sound is IMA ADPCM, not AAC. Both formats are synced every 2 s
 (`FW89_RECORD_KEY_MS`), so a power cut or a full card loses about the last two seconds. 176 × 144 is
 the default because phones are slow; the rate goes up to 15 fps and falls to what the phone manages,
-with each picture at its own time. [video-recording.md](video-recording.md)
+with each picture at its own time. How many of them the screen shows is the owner's choice of a setting
+(every, every 2nd, 4th or 8th; default every 2nd), as it costs rate. [video-recording.md](video-recording.md)
 
 ## D141. The battery level follows the battery: the stock's average, corrected by rested readings
 
@@ -1288,9 +1320,12 @@ log starts before the settings do. The log writer (priority 60) must stay above 
 
 What a messenger lacked was added only where it is general: which app opens a file, the file picker,
 boxes of a given width and measured texts in panels, and colour emoji as an installable library
-drawn in all text of the UI. `fw89_open_file` never starts or installs a program: the user opens
-what came from the network, in Files. TCP connections have write buffers (4 KB queued per
-connection, a pool of 96, callbacks allocated as needed, 8 TCP and 8 UDP connections), because
+drawn in all text of the UI. `fw89_open_file` refuses executable and package files and paths
+under `/app/bin`. For data files it checks ready UI modules' extension declarations before the
+built-in viewers. Module name order resolves ties. The store supplies the current declarations
+on each open, so removing or updating an app needs no separate registration step.
+TCP connections have write buffers (4 KB queued per connection, a pool of 96, callbacks
+allocated as needed, 8 TCP and 8 UDP connections), because
 without them `send()` on a non-blocking socket waits for the other side and can freeze the UI until
 the watchdog switches the phone off. See [../sdk/README.md](../sdk/README.md).
 
@@ -1337,6 +1372,10 @@ would run code from a block being erased.
 - **It reads the file where it lies,** card sectors or flash addresses, so the free RAM doesn't limit
   its size.
 - **It has no texts:** FW89 draws its screens beforehand, in the user's language.
+- **SGOLD phones get one file for all,** matched on the image and on the flash layout FW89 found, never
+  on the phone's name. They end in a restart too, and a RAM boot can't install one: the stock's bytes
+  for the way back are only kept by the cable install. Where FW89 can't read the battery, the prompt
+  asks to charge it instead of refusing for good: a cut update is repaired by cable.
 
 Details: [updates.md](updates.md).
 
@@ -1457,9 +1496,13 @@ area and of the drive that fit the phone, on the NewSGold and SGOLD phones alike
   reason: a cut of power leaves the labels that show the old border until last.
 - **The guard of the NOR driver opens for the border found,** not for the largest drive. It is closed
   until the storage has checked the border against the board's limits and the chip's partitions.
-- **PC files cover only the smallest application area,** the same for every phone, so that flashing one
-  never writes into a drive. Records above it stay; a stamp in every record tells which copy of a
-  package belongs to the file that was flashed last.
+- **The default is 16 MiB for applications on every SGOLD2 phone, and no less is offered.** The default
+  packages with the browser fill more than half of it. A phone with a smaller area keeps it and can
+  enlarge it.
+- **PC files may cover the area up to the default border,** the same for every phone, and end after the
+  last block in use. They never reach a stock volume, but writing one by cable overwrites the start of
+  FW89's own drive on a phone whose application area is smaller. Records above the file's end stay; a
+  stamp in every record tells which copy of a package belongs to the file that was flashed last.
 - **The steps are the chip's partitions,** 8 MiB on the EL71, E71 and S68 and 2 MiB on the S75 and SGOLD:
   a border inside one would stop code while `/data` is written.
 
@@ -1499,7 +1542,7 @@ Details: [stock-differences.md](stock-differences.md).
 **Decision (owner, 2026-12-26: the highest quality the phone supports):** 16 kHz, 16-bit mono everywhere. No
 SGOLD2 phone's converter was found to give more. The stock's own apps record 8 kHz AMR.
 
-- **Voice recorder writes PCM WAV** (32 KB a second), exactly what the converter gave. *Small files*, IMA
+- **Voice recorder writes PCM WAV** (32 KB a second), exactly what the converter gave. On SGOLD it writes AMR (D206). *Small files*, IMA
   ADPCM at the same 16 kHz (8 KB a second), is an option.
 - **Videos have AAC at 16 kHz, 64 kbit/s.** It costs about one picture a second at 320 × 240.
 - **Not proven on a phone:** the emulator can't show the real converter's bandwidth. If 16 kHz gives nothing
@@ -1910,3 +1953,72 @@ What already lies in Bluetooth's queue is still lost when the link stands still 
 
 For the same reason the decoder's overload rule may not use up sound that is there: the UI is slow for a
 moment instead. [audiod.md](audiod.md#buffering)
+
+## D206. An SGOLD phone records .amr at 12.2 kbit/s, without a quality choice
+
+The DSP's recorder gives 8 kHz AMR frames, the way each of these phones' own stock records. Decoding them only to
+store a WAV would take 10 to 20 times the space of the small disk and add nothing. 12.2 kbit/s is the
+best of the DSP's eight modes and already 95 KB a minute, so *Small files* (D157) has nothing to offer
+there and is hidden. [hw/sgold-s66-dsp.md](hw/sgold-s66-dsp.md)
+
+## D207. Java programs' icons are kept decoded in one file under cache/
+
+Decoding a list's icons takes long enough that the user sees the cup change into each program's own
+icon. The time to the first frame is no reason: with the file it is a few milliseconds longer. One
+file, read once, instead of one for each program: small files cost a block each and slow the listing.
+It lies in the cache folder because it can always be made again. [java.md](java.md)
+
+## D208. SGOLD2 phones end a charge with a steady current, not with pulses
+
+**Decision (owner, 2026-12-26).** The stock pulses the PMIC's own current to the end. The pulses' peak
+stands 320 to 480 mV above the battery's resting voltage whatever the duty, so FW89's in-pulse limit
+(D121) ended charges at 60 to 80 %, and without the limit the peak would reach 4.5 to 4.7 V, where EL71s
+have switched off. So when H passes 4280 mV, the regulator says full, or a charge starts at 3900 mV or
+more, FW89 programs 400 mA without pulses and above 4200 mV goes to 300, 150 and 0: the stock's own rule
+for a USB supply. The current is never above the pulses' own, which the stock uses in the same state; its
+average is, when the stock's regulator has thinned its pulses out (full at duty 20).
+
+Nobody has measured that the PMIC keeps to a programmed current on a wall charger, so each plug-in tests
+it: L with no current, at 150 and at 400 mA. 400 are only tried if the voltage found at 150 says they stay
+below 4280 mV. If 150 mA lift the voltage by 170 mV, or 400 by next to nothing more, in up to four rounds,
+the current isn't limited, and until the next plug-in the phone charges as before this decision, with
+pulses, their in-pulse limit and the restart at 4000 mV: no better, but no worse either. Only the charge
+that found it ends instead if the pulses' peak would pass 4350 mV by the lift found. The test compares
+currents of the same charger, not the steady lift with the pulses': a weak charger gives the same current
+in both and would fail that.
+
+After a charge shorter than 5 minutes whose battery is below the restart level within 30 minutes, the next
+start waits for 80 mV less than 4000, so the steady path has no round a minute. Not after "not limited":
+in a 6-hour model the hold-off left such a phone 5 to 30 points of charge below what it reached before. In
+a model of two batteries the charge ends at 4.12 to 4.14 V at rest. Not bench-checked. The SGOLD phones
+keep their regulator. See [powerd.md](powerd.md), "The steady path".
+
+## D209. Without a cell the phone searches every 30 s, however long there is none
+
+It is the stock's pause. The 20 s FW89 had before came from the stock's other case: cells in reach, but no
+network to register on. The stock doesn't lengthen the pause with time either, so a phone that comes back
+into coverage finds it within a pause and a search. Its 10 s belong to a "fast search" setting of the
+user's, which is off as delivered and which FW89 doesn't have: it would cost a third of the sleep to find a
+cell 20 s sooner. [hw/gsm-layer3.md](hw/gsm-layer3.md), [sleep.md](sleep.md#without-a-cell)
+
+## D210. The S75's camera chip makes the full-size JPEGs, and a photo that fails its check twice is an error
+
+As on the stock: reading a 1280 × 1024 picture out of the chip and encoding it here takes seconds. BMP,
+smaller sizes and zoomed photos are still read out. Each photo is checked to be new and whole and is taken
+once more if not. After that the user is told, because a wrong picture saved without a word is worse than
+none. [camera.md](camera.md)
+
+## D211. The idle screen's softkeys are targets like the menu's places
+
+They are stored with the menu, as places 12 and 13, and have the same picker. Speed dial, the softkeys and
+the main menu are set together in Settings, Shortcuts (D171). [ui/README.md](ui/README.md#shortcuts)
+
+## D212. The SGOLD phones' start sector is a piece of its own that no build changes
+
+Their calibration and partition tables lie between the sector the bootcore starts and the 5.75 MiB the
+firmware needs, and no other place on all 16 phones holds it in one run. A packed image that fits
+below the gap was tried on paper and dropped: it leaves no room for telephony. With all that changes in the body, a version
+is one file, an update no longer erases the sector that holds the cable's way in, and a cut write
+ends in a phone that switches off instead of one that runs half a firmware. The price is a contract
+between two pieces of different age, so it is small, has numbers on both sides, and the Start's hash is
+committed: changing it means every phone has to be written once more. [sgold-start.md](sgold-start.md)

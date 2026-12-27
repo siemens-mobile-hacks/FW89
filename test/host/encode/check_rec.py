@@ -8,7 +8,8 @@ frame at 15 frames/s (67 ms) of each other and of the event; the picture times m
 capture times (MP4: exactly; AVI: on its 15 frames/s grid, within a frame); and the file cut at
 60 % (a power cut) must still decode up to its last complete fragment or sync point (AVI: also
 cut at 25 %, 50 % and 90 %, and a 75 s recording with its RIFF AVIX extensions and index
-segments cut at 50 %, 80 % and 95 %, which must play to within 2 s of the cut, indexed).
+segments cut at 50 %, 80 % and 95 %, which must play to within 2 s of the cut, indexed). The
+pictures of a zoom step are coded on their own but start no fragment.
 
 python3 test/host/encode/check_rec.py RECMUX DIR    (needs ffmpeg and ffprobe; exits 77 without)
 """
@@ -56,6 +57,21 @@ def onset(pcm, around):
     return None
 
 
+def check_cuts(path, text):
+    """MP4: I pictures at the cuts, no sync point there, a fragment for each sync point."""
+    first, end = next(map(int, l.split()[1:]) for l in text.splitlines() if l.startswith('cuts '))
+    frames = json.loads(run('ffprobe', '-v', 'error', '-select_streams', 'v', '-show_entries',
+                            'frame=pict_type:packet=flags', '-show_frames', '-show_packets', '-of',
+                            'json', str(path)))['packets_and_frames']
+    coded = {i for i, f in enumerate(f for f in frames if f['type'] == 'frame')
+             if f['pict_type'] == 'I'}
+    sync = {i for i, p in enumerate(p for p in frames if p['type'] == 'packet')
+            if 'K' in p['flags']}
+    cuts = set(range(first, end))
+    assert cuts <= coded and not cuts & sync and sync <= coded, f'I {coded}, sync {sync}'
+    assert path.read_bytes().count(b'moof') == len(sync), 'a fragment without a sync point'
+
+
 def check(tool, folder, w, h, ext):
     avi = ext == 'avi'
     out = folder / f'rec-{w}x{h}.{ext}'
@@ -73,6 +89,8 @@ def check(tool, folder, w, h, ext):
     steps = sorted({round(frames[i + 1][0] - frames[i][0], 3) for i in range(len(frames) - 1)})
     print(f'  {len(frames)} pictures, steps {steps[0]}..{steps[-1]} s, '
           f'{len(pcm) / RATE:.2f} s of sound')
+    if not avi:
+        check_cuts(out, text)
     if avi:
         slots = [x / FRAME_S for x in steps]
         assert len(steps) >= 3 and all(abs(x - round(x)) < 0.02 for x in slots), \

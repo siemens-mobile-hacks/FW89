@@ -59,20 +59,23 @@ expect files/folder
 key down
 key down
 key center
-expect documents/documents
-@document page 1/2 entries 0 error 0
+expect pdfviewer/pdfviewer
+@pdfviewer page 1/2 error 0
 shot pdf
+key center
+shot pdf-reflow
+key center
 key right
-@document page 2/2 entries 0 error 0
+@pdfviewer page 2/2 error 0
 shot pdf-next
 key soft_left
 key center
-expect documents/page
+expect pdfviewer/page
 key 2
 key soft_right                  # erase
 key 1
 key center
-@document page 1/2 entries 0 error 0
+@pdfviewer page 1/2 error 0
 key soft_right
 expect files/folder
 key soft_left
@@ -81,31 +84,31 @@ key up
 key up
 key up
 key center                      # Create ZIP
-expect documents/documents
-@document entries 1 error 0
+expect archives/archives
+@archives entries 1 error 0
 key soft_right
 expect files/folder
 key down                        # welcome.pdf.zip
 key down
 key center
-expect documents/documents
-@document entries 1 error 0
+expect archives/archives
+@archives entries 1 error 0
 shot archive
 key soft_left
-expect documents/extract-to
+expect archives/extract-to
 key soft_left
-@wait documents/documents+dialog 30
+@wait archives/archives+dialog 30
 shot extracted
 key soft_right
 key soft_left
-expect documents/extract-to
+expect archives/extract-to
 key left                        # Text -> Memory card
 key left                        # drives
 key center                      # Phone
 key down
 key center                      # documents
 key soft_left
-@wait documents/documents+dialog 30
+@wait archives/archives+dialog 30
 @phone-copy
 key soft_right
 key soft_right

@@ -18,7 +18,7 @@ expect developer/developer
 key soft_right
 expect menu
 key 3
-expect browser/probe
+expect agave/probe
 key soft_right
 expect menu
 key 5
@@ -46,13 +46,13 @@ expect settings/probe
 key soft_right
 expect menu
 key star
-key 3
+key 4
 expect menu
 key 1
 expect about/probe
 key soft_right
 expect menu
-key 2
+key 3
 expect terminal/probe
 key soft_right
 expect menu
@@ -104,23 +104,23 @@ expect home
 # given on the screen it had.
 key center
 key 3
-expect browser/probe
+expect agave/probe
 key end
 expect home
 key center
 key 0
 expect files/probe
 key 3
-expect browser/probe
+expect agave/probe
 key soft_right
 expect files/probe
 # A start that comes back to an app further down: each is left once, and Back ends.
 key 3
-expect browser/probe
+expect agave/probe
 key 0
 expect files/probe
 key soft_right
-expect browser/probe
+expect agave/probe
 key soft_right
 expect home
 # The same with apps that go on in the background at their first screen.

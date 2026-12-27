@@ -323,7 +323,7 @@ tanh
 tempnam
 trunc
 
-# The documents package's archive readers (libarchive, D131)
+# The archives package's archive readers (libarchive, D131)
 lldiv
 mbrtowc
 wcrtomb

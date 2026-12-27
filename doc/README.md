@@ -37,7 +37,9 @@ line here; one about the hardware gets it in [hw/README.md](hw/README.md).
 | [install.md](install.md) | backing up, trying from RAM, installing, updating, going back to the stock firmware |
 | [updates.md](updates.md) | updates the phone installs by itself: the `.upd89` file and the updater |
 | [s66-installation.md](s66-installation.md) | what an installation changes on the S66 |
-| [s66-flasher.md](s66-flasher.md) | the steps for installing on the S66 with the web flasher |
+| [sgold-install.md](sgold-install.md) | installing on any SGOLD phone with the web flasher |
+| [sgold-start.md](sgold-start.md) | the SGOLD phones' Start piece, the same in every build, and the header of the firmware it starts |
+| [s66-flasher.md](s66-flasher.md) | the S66: install and undo files made from its own backup |
 | [hardware-bringup.md](hardware-bringup.md) | the hardware test checklist |
 | [ramboot.md](ramboot.md) | running FW89 from RAM: building, loading, what it may write |
 | [paging.md](paging.md) | RAM-boot images whose code is loaded from the card on demand |
@@ -61,7 +63,7 @@ line here; one about the hardware gets it in [hw/README.md](hw/README.md).
 | [../sdk/guide.md](../sdk/guide.md) | building programs, apps and packages |
 | [apps-store.md](apps-store.md) | installed packages: the apps area, its format, linking, installing |
 | [market.md](market.md) | App store, downloads and system updates |
-| [browser.md](browser.md) | the web browser, HTTPS and the network configuration |
+| [browser.md](browser.md) | the web browser (Agave), HTTPS and the network configuration |
 | [../apps/terminal/README.md](../apps/terminal/README.md) | the Terminal app's commands |
 | [gsm-cell-monitor.md](gsm-cell-monitor.md) | the Cell monitor app |
 

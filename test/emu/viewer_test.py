@@ -61,7 +61,7 @@ def make_card(out):
         for name, data in make.FILES.items():
             (top / name).write_bytes(data())
         (top / 'big.log').write_bytes(big_log())
-        (top / 'welcome.pdf').write_bytes(documents.pdf())
+        (top / 'welcome.pdf').write_bytes(documents.pdf(graphics=True))
         with zipfile.ZipFile(top / 'work.zip', 'w', zipfile.ZIP_DEFLATED) as z:
             z.writestr('docs/notes.txt', b'Hello from FW89')
         for p in [top, *top.rglob('*')]:
@@ -73,10 +73,10 @@ class Run(files_test.Run):
     WALK = WALK
 
     def action(self, where, op, arg):
-        if op == 'document':
+        if op in ('pdfviewer', 'archives'):
             for _ in range(30):
-                out = self.cmd('documents state', r'documents: [^\n]*\n', 30) or ''
-                if 'documents: busy' not in out:
+                out = self.cmd(f'{op} state', rf'{op}: [^\n]*\n', 30) or ''
+                if f'{op}: busy' not in out:
                     return arg in out or self.fail(where, f'{out!r} lacks {arg!r}')
             return self.fail(where, 'document still loading')
         if op == 'phone-copy':
@@ -144,7 +144,7 @@ def main():
             run.failures.append('no valid ZIP on card')
         else:
             with zipfile.ZipFile(packed) as z:
-                if z.read('welcome.pdf') != documents.pdf():
+                if z.read('welcome.pdf') != documents.pdf(graphics=True):
                     run.failures.append('wrong ZIP contents')
         extracted = work / 'after/Text/work.zip.out1/docs/notes.txt'
         if not extracted.is_file() or extracted.read_bytes() != b'Hello from FW89':

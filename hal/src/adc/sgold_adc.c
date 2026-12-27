@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: MIT */
-/* S66 single-shot conversions: the battery (M_1) and the board temperature (the stock's AMC channel
- * 3). See doc/hw/sgold-s66-power.md and doc/hw/sgold-s66-charging.md. */
+/* Single-shot conversions of every SGOLD phone: the battery (M_1) and the board temperature (the
+ * stock's AMC channel 3). See doc/hw/sgold-s66-power.md and doc/hw/sgold-s66-charging.md. */
 #define FW89_REGS_PMB8875
 #include <errno.h>
 #include <stdbool.h>
@@ -17,7 +17,7 @@
 #define TEMPERATURE_INV 0x4058u
 
 static bool supported(void) {
-	return hal_sgold_s66_like();
+	return hal_sgold_measures();
 }
 
 static int convert(uint32_t ctrl, uint16_t *code) {

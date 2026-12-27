@@ -27,6 +27,9 @@ from bt_peer import inquire, peer  # noqa: E402
 import emu  # noqa: E402
 
 
+UPDATE = False  # --update-goldens
+
+
 def check_screen(phone, state, label=None):
     # Ignore the clock and signal. Inspect every row, including the local and
     # remote addresses, the peer name, the selected action and the softkeys.
@@ -34,22 +37,21 @@ def check_screen(phone, state, label=None):
     if phone.board == 's75' or state in ('found', 'on', 'rejected'):
         if state == 'found':
             assert phone.wait(re.compile(rb'bluetooth: inquiry found 1'), 0, 45)
-        if state != 'page':
-            radio = 'off' if state == 'off' else 'ready'
-            if state == 'found' and not label:
-                radio = 'scanning'
-            link = {'rejected': 'error', 'connected': 'connected'}.get(state, 'disconnected')
-            target = f'bt: state {radio} error 0 link {link} '.encode()
-            deadline = emu.PhoneDeadline(phone.name, 45)
-            while not deadline.expired():
-                start = phone.size()
-                assert emu_ok('serial', phone.name, '--send', r'fw89 bt status\r',
-                              '--expect', 'bt: state ', '--timeout', 15)
-                if target in phone.log.read_bytes()[start:]:
-                    break
-                emu.phone_sleep(phone.name, .5)
-            else:
-                raise RuntimeError(f'expected {state}')
+        radio = 'off' if state == 'off' else 'ready'
+        if state == 'found' and not label:
+            radio = 'scanning'
+        link = {'rejected': 'error', 'connected': 'connected'}.get(state, 'disconnected')
+        target = f'bt: state {radio} error 0 link {link} '.encode()
+        deadline = emu.PhoneDeadline(phone.name, 45)
+        while not deadline.expired():
+            start = phone.size()
+            assert emu_ok('serial', phone.name, '--send', r'fw89 bt status\r',
+                          '--expect', 'bt: state ', '--timeout', 15)
+            if target in phone.log.read_bytes()[start:]:
+                break
+            emu.phone_sleep(phone.name, .5)
+        else:
+            raise RuntimeError(f'expected {state}')
         emu.phone_sleep(phone.name, 1)
         assert emu_ok('shot', phone.name, out)
         with Image.open(out) as screen:
@@ -58,7 +60,14 @@ def check_screen(phone, state, label=None):
     # The connected screen now shows the peer name and two addresses.
     # Keep Disconnect pixel-exact, excluding the scrollbar.
     region = (0, 77, 230, 126) if state == 'connected' else (0, 0, 240, 300)
-    with Image.open(ROOT / f'test/emu/el71/goldens/bluetooth-{state}.png') as golden:
+    saved = ROOT / f'test/emu/el71/goldens/bluetooth-{state}.png'
+    if UPDATE:
+        emu.phone_sleep(phone.name, 5)
+        assert emu_ok('shot', phone.name, out)
+        with Image.open(out) as screen:
+            screen.crop((0, 20, 240, 320)).convert('RGB').save(saved)
+        return
+    with Image.open(saved) as golden:
         expected = golden.crop(region).tobytes()
     deadline = emu.PhoneDeadline(phone.name, 45)
     while True:
@@ -109,16 +118,15 @@ def check_ssh_stopped(phone):
 
 def browse(phone):
     start = phone.size()
-    if not emu_ok('serial', phone.name, '--send', r'fw89 browser fetch http://fw89.test/\r',
-                  '--expect', 'browser: OK', '--timeout', 15):
-        raise RuntimeError('could not start the browser')
-    result = phone.wait(re.compile(rb'browser: (?:loaded|failed) [^\r\n]+\r?\n'), start, 60)
-    if not result or f'status=200 bytes={len(BODY)} '.encode() not in result.group():
+    if not emu_ok('serial', phone.name, '--send', r'fw89 app-open agave http://fw89.test/\r',
+                  '--expect', 'app-open: OK', '--timeout', 15):
+        raise RuntimeError('could not start Agave')
+    result = phone.wait(re.compile(rb'agave: (?:response|failed) (?!0 )[^\r\n]+\r?\n'), start, 60)
+    if not result or f'response 200 bytes={len(BODY)}' != result.group().decode()[7:].strip():
         raise RuntimeError(f'PAN HTTP request failed: {result and result.group()}')
     print('bluetooth:', result.group().decode().strip())
-    if not phone.wait(re.compile(rb'ui: shown browser/page keys '), result.end()):
-        raise RuntimeError('browser did not show page')
-    check_screen(phone, 'page')
+    if not phone.wait(re.compile(rb'agave: paint '), result.end()):
+        raise RuntimeError('Agave did not paint the page')
 
 
 def idle_link(phone):
@@ -244,12 +252,16 @@ def walk(phone, path, addr):
 
 
 def main():
+    global UPDATE
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--board', choices=['el71', 's75'], default='el71')
     parser.add_argument('--name', default='bluetooth-el71')
     parser.add_argument('--no-build', action='store_true')
     parser.add_argument('--flash', type=Path, help='prebuilt debug emulator flash')
+    parser.add_argument('--update-goldens', action='store_true',
+                        help='save the screens as the EL71 goldens instead of comparing them')
     args = parser.parse_args()
+    UPDATE = args.update_goldens
     with tempfile.TemporaryDirectory(prefix='fw89-bt-') as tmp:
         flash = args.flash
         if not flash:
@@ -259,7 +271,7 @@ def main():
             if not args.no_build:
                 run([sys.executable, ROOT / 'tools/fw89.py', 'build', '--board', args.board, '--debug'])
             flash = Path(tmp) / 'flash.bin'
-            # fw89.py flash: the browser is a default package (D131).
+            # fw89.py flash: Agave is a default package (D131).
             run([sys.executable, ROOT / 'tools/fw89.py', 'flash', '--board', args.board, '--debug',
                  '--base', base, '--out', flash])
         with peer(Path(tmp) / 'network', nap_pin='1234') as (path, addr):

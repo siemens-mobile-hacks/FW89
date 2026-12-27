@@ -120,3 +120,22 @@ def compare_frame(actual, golden, titled=True):
     if not want or 2 * got < want or got > 2 * want:
         return Result(False, f'the body has {got} pixels of text and pictures, the golden {want}')
     return Result(True, 'the frame matches')
+
+
+ROUGH_BLOCK, ROUGH_LIMIT = 8, 14.0
+
+
+def compare_rough(actual, golden):
+    """Whether two pictures look alike: the mean difference of their ROUGH_BLOCK-pixel blocks' average
+    colours (0-255) is at most ROUGH_LIMIT. Texts and lines may change; a shifted or torn picture, a
+    wrong colour order or a missing part may not."""
+    if actual.shape != golden.shape:
+        return Result(False, f'size {actual.shape[1]}x{actual.shape[0]} differs from golden '
+                             f'{golden.shape[1]}x{golden.shape[0]}')
+    h, w = (n // ROUGH_BLOCK for n in golden.shape[:2])
+
+    def blocks(rgb):
+        cut = rgb[:h * ROUGH_BLOCK, :w * ROUGH_BLOCK].astype(np.float64)
+        return cut.reshape(h, ROUGH_BLOCK, w, ROUGH_BLOCK, 3).mean(axis=(1, 3))
+    apart = float(np.abs(blocks(actual) - blocks(golden)).mean())
+    return Result(apart <= ROUGH_LIMIT, f'{apart:.1f} apart (at most {ROUGH_LIMIT:.0f})')

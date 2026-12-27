@@ -56,11 +56,14 @@ struct w2182_io {
 	uint16_t (*bus_read16)(uint32_t off);
 	void (*bus_write32)(uint32_t off, uint32_t value);
 	uint32_t (*bus_read32)(uint32_t off);
+	void (*bus_read32s)(uint32_t off, uint32_t *out, unsigned int n); /* one port, n times */
 	void (*bus_write8)(uint32_t off, uint8_t value);
 	uint8_t (*bus_read8)(uint32_t off);
 	void (*sleep_ms)(uint32_t ms);
 	uint64_t (*time_us)(void);
 };
+
+const struct w2182_io *w2182_host_bus(void);
 
 struct w2182_reg_value {
 	uint32_t reg;

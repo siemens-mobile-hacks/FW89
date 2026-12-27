@@ -25,6 +25,7 @@ shot options
 key soft_right
 # --- A pack of the image: used at once, exported but not deleted
 key down
+shot none-focused            # Fluent Emoji's preview, before it is chosen
 key down
 key center
 shot shipped
@@ -62,8 +63,7 @@ key center
 wait 3000
 expect settings/icon-packs+toast
 shot installed
-key up                       # Shapes, the last
-key soft_left
+key soft_left                # on Shapes, the last
 expect settings/icon-packs+sheet
 shot options-installed
 key down
@@ -107,6 +107,32 @@ key hash
 expect settings/icon-packs
 key down                     # from More to Shapes
 shot packs
+# With animations the pictures are read by a timer.
+cfg noanim=0
+key up
+key up
+wait 1000
+shot preview                 # Tango
+key down
+key down
+wait 1000
+key up
+key soft_right               # closed while a pack is to be read
+expect settings/icons
+key down
+key down
+key center
+expect settings/icon-packs
+key down
+wait 1000
+shot preview-status          # Lucide
+key soft_right
+key up
+key up
+key center
+expect settings/icon-packs
+cfg noanim=1
+key down
 key center
 ui settings open icons:{root}/test/ui/icons/masks.7cicons
 expect settings/icon-pack-install

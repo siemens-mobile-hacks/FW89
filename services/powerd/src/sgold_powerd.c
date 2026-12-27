@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: MIT */
 /*
- * SGOLD powerd: the battery monitor (S66, S65 and CX70, sgold_battery.c), charging on the boards that
+ * SGOLD powerd: the battery monitor (sgold_battery.c), charging on the boards that
  * charge (sgold_charge.c), the low-battery alerts and the switch-off of an empty battery
  * (sgold_low.c) and the backlight's timeout (core.h's policy). The UI's first activity, after its
  * first frame, lights the screen; keys keep it lit; the timeout dims and fades it, then turns it
@@ -17,9 +17,11 @@
 #include <platform/logs.h>
 #include <platform/paths.h>
 #include <platform/power.h>
+#include <platform/updater.h>
 #include <platform/watchdog.h>
 #include <powerd/off_limit.h>
 #include <powerd/powerd.h>
+#include <telephony/telephony.h>
 
 #include "core.h"
 #include "vibration.h"
@@ -36,7 +38,7 @@
 #define IO_FLUSH_MS 6000u /* as powerd.c */
 #define SHUTDOWN_UI_MS 1000u /* as powerd.c */
 #define MUSIC_SAVE_MS 8000 /* as powerd.c */
-#define STOP_TIMEOUT 1000 /* audiod's stop */
+#define STOP_TIMEOUT 2500 /* audiod's stop, a recording's last write in it */
 
 static struct powerd_status status = {
         .screen.state = POWERD_SCREEN_OFF, .mode = POWERD_MODE_NORMAL};
@@ -102,25 +104,27 @@ static void backlight(bool fresh, uint32_t now) {
 		        pol.bl_retry ? ", again" : "");
 }
 
-/* A switch-off of powerd's own: the UI shows it, playback stops. */
-static void announce(const char *reason) {
-	struct powerd_shutdown s = {0};
+/* A switch-off of powerd's own, or a restart: the UI shows it. */
+static void announce(const char *reason, bool restart) {
+	struct powerd_shutdown s = {.restart = restart};
 	snprintf(s.reason, sizeof(s.reason), "%s", reason);
-	printf("powerd: shutdown %s\n", reason);
+	printf("powerd: %s %s\n", restart ? "restart" : "shutdown", reason);
 	fflush(stdout);
 	bus_publish(bus, BUS_TOPIC_BATTERY, POWERD_EVT_SHUTDOWN, &s, sizeof(s));
 	usleep(SHUTDOWN_UI_MS * 1000u);
 	watchdog_beat(wdt);
-	struct audiod_msg stop = {0};
+}
+
+/* The steps of a switch-off or a restart, up to what ends FW89. */
+static void wind_down(void (*last)(void) __attribute__((noreturn)), bool restart) {
+	off_limit_start(OFF_LIMIT_MS, last);
+	power_charge_end(); /* no charge checks from here on */
+	vibration_shutdown();
+	/* Before the sync: a recording is saved first. */
+	struct audiod_msg stop = {.u.value = AUDIOD_STOP_ALL};
 	struct bus_msg reply;
 	bus_call(bus, BUS_EP_AUDIOD, AUDIOD_REQ_STOP, &stop, sizeof(stop), &reply, STOP_TIMEOUT);
 	watchdog_beat(wdt);
-}
-
-static void switch_off(void) {
-	off_limit_start(OFF_LIMIT_MS, power_off);
-	power_charge_end(); /* no charge checks from here on */
-	vibration_shutdown();
 	printf("powerd: sync\n");
 	fflush(stdout);
 	/* At powerd's priority on purpose: the phone is going off. */
@@ -129,10 +133,56 @@ static void switch_off(void) {
 	if (powerd_io_flush(IO_FLUSH_MS) < 0)
 		printf("powerd: charge log and settings not all written\n");
 	platform_log_flush();
+	if (restart) {
+		int ret = powerd_leave_mark(POWERD_RESTART_MARK);
+		if (ret < 0)
+			printf("powerd: restart mark failed %d\n", ret);
+	}
 	sync();
 	off_limit_last();
+}
+
+static void switch_off(void) {
+	wind_down(power_off, false);
 	power_off();
 }
+
+static struct powerd_update update;
+
+void powerd_update_set(const struct powerd_update *u) {
+	update = *u;
+}
+
+bool powerd_reads_battery(void) {
+	return battery;
+}
+
+#ifndef FW89_RAMBOOT
+static void run_update(void) {
+	announce("update", true);
+	wind_down(power_restart, true);
+	updater_run(update.program, update.program_size, update.request, update.capacity, update.fd);
+}
+
+static _Noreturn void restart(void) {
+	announce("request", true);
+	wind_down(power_restart, true);
+	power_restart();
+}
+
+/* For a tester's log: whether the restart asked for came as the reset, or ended switched off. Where
+ * /data can't be written (the SK65, a Spansion CF75) there is no mark, and only the status tells. */
+static void log_restart(void) {
+	uint32_t status;
+	bool reset = power_was_reset(&status);
+	if (unlink(POWERD_RESTART_MARK) == 0)
+		printf("powerd: restart %s, reset status %08x\n",
+		        reset ? "worked" : "FAILED: the phone went off and was switched on",
+		        (unsigned)status);
+	else
+		printf("powerd: reset status %08x\n", (unsigned)status);
+}
+#endif
 
 static void apply(uint32_t act, uint32_t now) {
 	if (act & POLICY_ACT_SCREEN) {
@@ -162,7 +212,7 @@ static void apply(uint32_t act, uint32_t now) {
 	}
 	fflush(stdout);
 	if (act & POLICY_ACT_SHUTDOWN) {
-		announce("battery-empty");
+		announce("battery-empty", false);
 		switch_off();
 	}
 }
@@ -192,6 +242,23 @@ static void request(struct bus_msg *msg, int len, uint32_t now) {
 				bus_reply(bus, msg, 0, NULL, 0);
 			switch_off();
 			return;
+#ifndef FW89_RAMBOOT
+		case POWERD_REQ_RESTART:
+			if (answer)
+				bus_reply(bus, msg, 0, NULL, 0);
+			restart();
+		case POWERD_REQ_UPDATE:
+			if (!update.program)
+				ret = -EINVAL;
+			else if (battery && !policy_update_allowed(&status.battery))
+				ret = -EAGAIN;
+			else {
+				if (answer)
+					bus_reply(bus, msg, 0, NULL, 0);
+				run_update();
+			}
+			break;
+#endif
 		case POWERD_REQ_STATUS: {
 			struct powerd_status fresh = status;
 			fresh.inhibit = pol.inhibit;
@@ -208,8 +275,12 @@ static void request(struct bus_msg *msg, int len, uint32_t now) {
 			if (len != (int)sizeof(req))
 				ret = -EINVAL;
 			else
-				ret = vibration_request(msg->h.sender, req.id, req.value,
-				        battery);
+				ret = vibration_request(msg->h.sender, req.id, req.value, battery,
+				        power_charger() != POWER_CHARGER_NONE);
+			if (ret >= 0) {
+				req.value = ret;
+				ret = 0;
+			}
 			break;
 		case POWERD_REQ_ACTIVITY:
 			apply(policy_activity(&pol, now), now);
@@ -233,7 +304,7 @@ static void request(struct bus_msg *msg, int len, uint32_t now) {
 			break;
 	}
 	if (answer)
-		bus_reply(bus, msg, ret, NULL, 0);
+		bus_reply(bus, msg, ret, &req, sizeof(req));
 }
 
 static void *monitor(void *arg) {
@@ -275,9 +346,6 @@ static void *monitor(void *arg) {
 		timer = sgold_charge_wait_ms(now);
 		if (timer < wait)
 			wait = timer;
-		timer = vibration_wait();
-		if (timer < wait)
-			wait = timer;
 		struct bus_msg msg;
 		int len = bus_recv(bus, &msg, (int)wait);
 		if (len >= (int)sizeof(struct audiod_status) && msg.h.kind == BUS_K_EVENT &&
@@ -285,6 +353,9 @@ static void *monitor(void *arg) {
 			struct audiod_status st;
 			memcpy(&st, msg.data, sizeof(st));
 			playing = st.state == AUDIOD_PLAYING;
+		} else if (len >= 1 && msg.h.kind == BUS_K_EVENT && msg.h.type == TELEPHONY_EVT_CALL) {
+			uint8_t st = msg.data[0]; /* struct telephony_call's state */
+			sgold_charge_call(st != TELEPHONY_CALL_NONE && st != TELEPHONY_CALL_ENDED);
 		} else if (len >= 0)
 			request(&msg, len, now_ms());
 	}
@@ -304,12 +375,19 @@ int powerd_start(void) {
 	}
 	if (ret < 0 && ret != -ENODEV)
 		return ret;
-	vibration_init();
+	int vibra = vibration_start();
+	if (vibra)
+		printf("powerd: no vibration thread: %d\n", vibra);
 	bus = bus_open(BUS_EP_POWERD, 0);
 	if (!bus)
 		return -errno;
 	if (battery)
 		bus_subscribe(bus, BUS_TOPIC_PLAYBACK);
+	if (battery)
+		bus_subscribe(bus, BUS_TOPIC_TELEPHONY);
+#ifndef FW89_RAMBOOT
+	log_restart();
+#endif
 	powerd_io_start(bus);
 	struct policy_cfg cfg;
 	read_cfg(&cfg);

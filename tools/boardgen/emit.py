@@ -7,7 +7,7 @@ import json
 import textwrap
 
 from bsp import BoardError
-from overlay import (ADC_TYPES, CHIP_IDS, KEY_NAMES, KP_GND, LIGHT_BOOSTS, LIGHT_INTERLOCKS, PANELS, PMIC_START_MAX,
+from overlay import (ADC_TYPES, CHIP_IDS, KEY_NAMES, KP_GND, LIGHT_BOOSTS, LIGHT_INTERLOCKS, LIGHT_TORCHES, PANELS, PMIC_START_MAX,
                      ROLES)
 
 FLASHMAP_FORMAT = 1
@@ -170,6 +170,8 @@ def board_h(image, root, *, diagnostic=False):
         '/* The backlight\'s VBOOST switch and interlock (doc/hw/backlight.md) */',
         _enum('fw89_light_boost', [(f'FW89_LIGHT_BOOST_{n.upper()}', v)
                                    for n, v in LIGHT_BOOSTS.items()]),
+        _enum('fw89_light_torch', [(f'FW89_LIGHT_TORCH_{n.upper()}', v)
+                                   for n, v in LIGHT_TORCHES.items()]),
         _enum('fw89_light_interlock', [(f'FW89_LIGHT_INTERLOCK_{n.upper()}', v)
                                        for n, v in LIGHT_INTERLOCKS.items()]),
         '',
@@ -322,6 +324,7 @@ def board_h(image, root, *, diagnostic=False):
         '\t/* Backlight (doc/hw/backlight.md): how VBOOST is switched, what must hold first, the',
         '\t * pins on VBOOST put in output low before it starts */',
         '\tuint8_t light_boost;     /* enum fw89_light_boost */',
+        '\tuint8_t light_torch; /* enum fw89_light_torch */',
         '\tuint8_t light_interlock; /* enum fw89_light_interlock */',
         '\tuint8_t light_rest_lows;',
         '\tconst uint8_t *light_rest_low;',
@@ -330,11 +333,32 @@ def board_h(image, root, *, diagnostic=False):
           if diagnostic else []),
         *(['',
            '\t/* SGOLD display path (tools/boardgen/r65_display.py): the bridge (enum fw89_bridge),',
-           '\t * whether the stock starts it in 16-bit mode, and the panel\'s visible size: the UI is',
-           '\t * rendered at the image\'s screen size and what doesn\'t fit is dropped */',
+           '\t * and whether the stock starts it in 16-bit mode; the panel found at start and its size',
+           '\t * are hal_sgold_panel() */',
            '\tuint8_t bridge;',
            '\tbool bridge_wide;',
-           '\tuint8_t panel_width, panel_height;'] if diagnostic else []),
+           '',
+           '\t/* The PMIC\'s way to the loudspeaker (enum fw89_speaker_route) and register 50 at each of the',
+           '\t * stock\'s volume steps, the loudest last */',
+           '\tuint8_t speaker_route, speaker_steps;',
+           '\tconst uint8_t *speaker_gain;',
+           '\t/* The DSP\'s part: command 28\'s level, the limiters in the chain, and FW89\'s filter for this',
+           '\t * phone at 16 and 32 kHz (NULL: the S66\'s) */',
+           '\tuint8_t speaker_limiters;',
+           '\tuint16_t speaker_level;',
+           '\tconst uint16_t (*speaker_filter)[10];',
+           '\t/* The recorder\'s way from the microphone (doc/hw/sgold-board-facts.md fact 38): register 4A,',
+           '\t * words of commands 2C and 25, the chain\'s gains (types 13, 15, 16; 0: none), its gate, and',
+           '\t * FW89\'s filter for this phone (NULL: the S66\'s) */',
+           '\tuint8_t mic_gain;',
+           '\tuint16_t mic_front[2], mic_clock, mic_levels[3], mic_gate[3];',
+           '\tconst uint16_t *mic_filter;',
+           '\t/* What the stock takes of EELITE block 0x42 for command 29: each word\'s minimum and maximum */',
+           '\tuint16_t audio_scale[4];'] if diagnostic else []),
+        '',
+        '\t/* SGOLD, whose boards have no regions: the stock\'s EEPROM partitions, read only, 0x20000 and',
+        '\t * 0x40000 bytes; 0: not known */',
+        '\tuint32_t eelite, eefull;',
         '',
         '\t/* DSP: mask ROM, personality, the stock stream\'s address (read in place by RAM boot;',
         '\t * 0: none) and its accepted SHA-256 values */',
@@ -398,6 +422,7 @@ def board_h(image, root, *, diagnostic=False):
         '\tbool charge_enabled;',
         '\tbool charge_single_write;',
         '\tuint8_t charge_pulse_ms; /* SGOLD: the battery row\'s pulse (doc/hw/sgold-s66-charging.md) */',
+        '\tbool charge_s65_regulator; /* SGOLD: the S65\'s regulator, else the S66\'s */',
         '',
         '\t/* The flash map: erase block, map version, the data region, every region */',
         '\tuint32_t flash_block;',
@@ -448,7 +473,7 @@ def r65_descriptor(board, card=False):
     dies = 'sk65_dies' if sk65 else 'r65_dies'
     roles = {'SOFT_LEFT': 'SOFT_LEFT', 'SOFT_RIGHT': 'SOFT_RIGHT', 'END': 'END_CALL',
              'SEND': 'SEND', 'APP_SWITCHER': 'BROWSER', 'VOLUME_UP': 'VOLUME_UP',
-             'VOLUME_DOWN': 'VOLUME_DOWN'}
+             'VOLUME_DOWN': 'VOLUME_DOWN', 'CAMERA': 'CAMERA', 'PLAY_PAUSE': 'PLAY_PAUSE'}
     roles.update({d: 'NAV_' + d for d in ('CENTER', 'UP', 'DOWN', 'LEFT', 'RIGHT')})
     present = {k for k, _, _ in board.keys} | {'END_CALL'}
     return [
@@ -456,8 +481,18 @@ def r65_descriptor(board, card=False):
         f'     .ram_size = {board.ram_size}u, .chip = 0x1a00, .hardware_id = {board.hwid}, .bootcore = "BC65",',
         f'     .bootcore_version = {board.version:#06x}, .dies = {dies}, .die_sets = 1,',
         f'     .bridge = FW89_BRIDGE_{(board.bridge or "none").upper()}, '
-        f'.bridge_wide = {str(board.bridge_wide).lower()}, .panel_width = {board.visible[0]}, '
-        f'.panel_height = {board.visible[1]},',
+        f'.bridge_wide = {str(board.bridge_wide).lower()},',
+        f'     .speaker_route = FW89_SPEAKER_{board.speaker_route.upper()}, '
+        f'.speaker_steps = {len(board.speaker_steps)}, .speaker_gain = {n}_speaker_gain,',
+        f'     .speaker_level = {board.speaker_level:#06x}, .speaker_limiters = {board.speaker_limiters},',
+        *([f'     .speaker_filter = {n}_speaker_filter,'] if board.speaker_filter[0] else []),
+        f'     .mic_gain = {board.mic["gain"]}, .mic_front = {_words(board.mic["front"])}, '
+        f'.mic_clock = {board.mic["clock"]:#06x},',
+        f'     .mic_levels = {_words(board.mic["levels"])}, .mic_gate = {_words(board.mic["gate"])},',
+        *([f'     .mic_filter = {n}_mic_filter,'] if board.mic_filter else []),
+        f'     .audio_scale = {_words(board.audio_scale)},',
+        f'     .dsp_stream_hashes = {len(board.dsp["sha256"])}, .dsp_stream_sha256 = {n}_dsp_sha256,',
+        f'     .eelite = {board.eelite:#010x}u, .eefull = {board.eefull:#010x}u,',
         f'     .light_boost = FW89_LIGHT_BOOST_{board.light_boost.upper()}, '
         f'.light_level = {board.light_level:#04x}, .power_off = {str(board.power_off).lower()},',
         f'     .panel = FW89_PANEL_{panel.upper()}, .panel_name = "{panel}",',
@@ -468,7 +503,8 @@ def r65_descriptor(board, card=False):
         *(['     .has_card = true, .card_cd_active_high = false, .card_mmc_only = true,']
           if card else []),
         *([f'     .adc_battery = 1, .charge_enabled = true, .charge_single_write = true, '
-           f'.charge_pulse_ms = {board.charge_pulse_ms},'] if board.charge_pulse_ms else []),
+           f'.charge_pulse_ms = {board.charge_pulse_ms}, '
+           f'.charge_s65_regulator = {"true" if board.charge_s65 else "false"},'] if board.charge_pulse_ms else []),
         '     .end_gpio = 1, .end_key = FW89_KEY_END_CALL, .role = {',
         *(f'        [FW89_ROLE_{role}] = FW89_KEY_{key},'
           for role, key in roles.items() if key in present),
@@ -481,6 +517,8 @@ def sgold_header(maps, versions):
     return '\n'.join([
         '',
         '/* SGOLD display bridges (doc/hw/sgold-r65-peripherals.md, sgold-sirius.md) */',
+        _enum('fw89_speaker_route', [('FW89_SPEAKER_NONE', 0), ('FW89_SPEAKER_MONO', 1),
+                                     ('FW89_SPEAKER_MIXED', 2), ('FW89_SPEAKER_SIRIUS', 3)]),
         _enum('fw89_bridge', [('FW89_BRIDGE_NONE', 0), ('FW89_BRIDGE_S1D13716', 1),
                               ('FW89_BRIDGE_S1D13732', 2)]),
         '',
@@ -563,6 +601,33 @@ def keypad_tables(board, p):
     return lines
 
 
+def _words(values):
+    return '{' + ', '.join(f'{v:#06x}' for v in values) + '}'
+
+
+def _dsp_hashes(board, p):
+    if not board.dsp['sha256']:
+        return []
+    lines = [f'static const uint8_t {p}_dsp_sha256[][32] = {{']
+    for digest in board.dsp['sha256']:
+        hexes = [f'0x{b:02x}' for b in bytes.fromhex(digest)]
+        lines += ['\t{', *[f'\t\t{", ".join(hexes[i:i + 8])},' for i in range(0, 32, 8)],
+                  '\t},']
+    return lines + ['};', '']
+
+
+def speaker_tables(board, p):
+    """An SGOLD board's register 50 by volume step, FW89's filters for its sound, if it has any, and
+    its stock's DSP stream."""
+    lines = _dsp_hashes(board, p) + [_array(f'static const uint8_t {p}_speaker_gain[]', [f'{v:#04x}' for v in board.speaker_steps])]
+    if board.speaker_filter[0]:
+        lines += [f'static const uint16_t {p}_speaker_filter[2][10] = {{',
+                  *(f'\t{{{", ".join(f"{w:#06x}" for w in words)}}},' for words in board.speaker_filter), '};']
+    if board.mic_filter:
+        lines.append(_array(f'static const uint16_t {p}_mic_filter[10]', [f'{w:#06x}' for w in board.mic_filter]))
+    return lines + ['']
+
+
 def _board_tables(image, board, p):
     lines = keypad_tables(board, p)
     if board.slider:
@@ -595,13 +660,7 @@ def _board_tables(image, board, p):
         lines += textwrap.wrap(f'{{{start}}}}},', 90, initial_indent='\t\t',
                                subsequent_indent='\t\t')
     lines += ['};', '']
-    if board.dsp['sha256']:
-        lines.append(f'static const uint8_t {p}_dsp_sha256[][32] = {{')
-        for digest in board.dsp['sha256']:
-            hexes = [f'0x{b:02x}' for b in bytes.fromhex(digest)]
-            lines += ['\t{', *[f'\t\t{", ".join(hexes[i:i + 8])},' for i in range(0, 32, 8)],
-                      '\t},']
-        lines += ['};', '']
+    lines += _dsp_hashes(board, p)
     if board.audio['sha256']:
         lines.append(f'static const uint8_t {p}_audio_sha256[][32] = {{')
         for digest in board.audio['sha256']:
@@ -651,6 +710,7 @@ def _descriptor(image, board, p):
         ('panel_rotation', str(board.panel['rotation'])),
         ('pmic_revision', f'0x{board.pmic["revision"]:02X}'),
         ('light_boost', f'FW89_LIGHT_BOOST_{board.light["boost"].upper()}'),
+        ('light_torch', f'FW89_LIGHT_TORCH_{board.light["torch"].upper()}'),
         ('light_interlock', f'FW89_LIGHT_INTERLOCK_{board.light["interlock"].upper()}'),
         ('light_rest_lows', str(len(board.light['rest_low']))),
         ('light_rest_low', f'{p}_light_rest_low' if board.light['rest_low'] else 'NULL'),

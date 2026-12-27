@@ -5,7 +5,7 @@
  * DSP takes FW89 code. Debug builds leave them out with this line in /data/fw89var/fw89-test.cfg or
  * /card/fw89-test.cfg:
  *   audio.dsp_decoders = 0
- * 1, the default: the DSP synthesizes MP3 and AAC for a Bluetooth SBC headset, the ARM decodes all else
+ * 1, the default: the DSP synthesizes MP3 and AAC for a Bluetooth SBC headset, and predicts AMR pitch
  * (doc/audiod.md "The output's queue"). 2 decodes on the DSP everywhere, for comparisons, 3 is
  * that without direct output (doc/mp3-dsp.md), 4 is 1 with direct output to the phone's own outputs.
  * Serial line: "audiod: dsp decoders <names>|none" */
@@ -31,6 +31,7 @@
 #include "audiod/service.h"
 #include "lead.h"
 #include "player.h"
+#include "report.h"
 
 static enum audio_output route(unsigned int output) {
 	return output == AUDIOD_OUT_HEADSET ? AUDIO_HEADSET : AUDIO_SPEAKER;
@@ -95,13 +96,6 @@ static void meter_start(unsigned int rate) {
 	cpu_stats_snapshot(&meter.cpu);
 }
 
-static void put_ms(char *s, size_t size, uint32_t ms) {
-	if (ms == UINT32_MAX)
-		snprintf(s, size, "-");
-	else
-		snprintf(s, size, "%lu", (unsigned long)ms);
-}
-
 /* On the phone's own outputs a minute without a gap or a low queue is one line. */
 static void o_report(void *ctx, const struct player_levels *lv) {
 	struct cpu_snapshot cpu;
@@ -109,17 +103,17 @@ static void o_report(void *ctx, const struct player_levels *lv) {
 	struct dsp_info info;
 	unsigned int quiet = meter.quiet, ms = (unsigned)lv->ms;
 	uint64_t samples = meter.samples + meter.queued;
-	char ring[12], low[12], threads[160];
+	char ring[12], low[12];
 
 	(void)ctx;
 	cpu_stats_snapshot(&cpu);
 	cpu_load(&meter.cpu, &cpu, &load);
-	put_ms(ring, sizeof(ring), lv->ring_ms);
 	if (wireless) {
 		unsigned dsp = meter.dsp / 1000000, queue = meter.queue / 1000000, idle = meter.idle / 1000000;
 		unsigned known = dsp + queue + idle;
 
-		put_ms(low, sizeof(low), lead.low_ms);
+		report_ms(ring, sizeof(ring), lv->ring_ms);
+		report_ms(low, sizeof(low), lead.low_ms);
 		printf("audiod: bluetooth ms=%u played=%u gaps=%lu short=%lu lead=%s dsp=%u queue=%u ahead=%u "
 		       "decoder=%u ring=%s read=%lu cpu=%u%%\n",
 		        ms, (unsigned)(meter.samples * 500 / meter.rate), (unsigned long)lead.gaps,
@@ -131,8 +125,6 @@ static void o_report(void *ctx, const struct player_levels *lv) {
 		uint32_t gaps = info.pcm.underruns - meter.underruns;
 
 		samples -= dsp_pcm_queued() < samples ? dsp_pcm_queued() : samples;
-		put_ms(low, sizeof(low), lv->direct || info.pcm.low == UINT32_MAX ?
-		                UINT32_MAX : info.pcm.low * block_us / 1000);
 		bool good = !gaps && !lv->shorts && (lv->direct || info.pcm.low >= LOW_MS * 1000u / block_us);
 
 		if (good && quiet && quiet < QUIET_REPORTS) {
@@ -140,16 +132,15 @@ static void o_report(void *ctx, const struct player_levels *lv) {
 			meter.quiet = quiet + 1;
 			return;
 		}
-		printf("audiod: local ms=%u played=%u %s gaps=%lu gap_ms=%lu short=%lu low=%s ring=%s read=%lu "
-		       "cpu=%u%%\n",
-		        ms, (unsigned)(samples * 500 / meter.rate),
-		        lv->direct ? "direct" : live ? "live" : "queue", (unsigned long)gaps,
-		        (unsigned long)(gaps * block_us / 1000 + lv->short_ms), (unsigned long)lv->shorts, low,
-		        ring, (unsigned long)lv->read_ms, load.pct);
+		report_local(lv, &(struct local_report){
+		        .path = lv->direct ? "direct" : live ? "live" : "queue",
+		        .played_ms = (uint32_t)(samples * 500 / meter.rate), .gaps = gaps,
+		        .gap_ms = gaps * block_us / 1000,
+		        .low_ms = lv->direct || info.pcm.low == UINT32_MAX ? UINT32_MAX
+		                                                          : info.pcm.low * block_us / 1000,
+		        .cpu = load.pct});
 	}
-	cpu_threads(threads, sizeof(threads));
-	if (*threads)
-		printf("audiod: threads %s\n", threads);
+	report_threads();
 	meter_start(meter.rate);
 	meter.quiet = 1;
 }
@@ -455,6 +446,13 @@ static size_t o_direct_left(void *ctx) {
 	(void)ctx;
 	moving = wireless;
 	return wireless && !raw_aac ? dsp_pcm_bt_left() : 0;
+}
+
+static void o_history(void *ctx, const int16_t *pcm) {
+	_Static_assert(PLAYER_HISTORY == BT_AUDIO_HISTORY, "frames");
+	(void)ctx;
+	if (sink_rate())
+		bt_audio_history(pcm);
 }
 
 static bool o_direct_ready(void *ctx) {
@@ -944,6 +942,8 @@ static void direct_on(long mode) {
 	dsp_ops.direct_ready = o_direct_ready;
 	dsp_ops.direct_end = o_direct_end;
 	dsp_ops.direct_left = o_direct_left;
+	dsp_ops.history = o_history;
+	dsp_ops.history = o_history;
 }
 
 static void register_dsp_decoders(void) {
@@ -991,6 +991,7 @@ static void register_dsp_decoders(void) {
 		}
 	}
 #endif
+	dsp_codec_filters_enable(enabled);
 	dsp_ops.fir = enabled ? dsp_fir_upsample : NULL;
 	printf("audiod: dsp decoders%s%s%s%s\n", *flac || *mp3 || *aac ? "" : " none", flac, mp3,
 	        aac);
@@ -1007,6 +1008,7 @@ void audiod_bench_mode(bool arm_filter, bool force_codec) {
 #if defined(DEC_HAVE_AAC) && defined(FW89_HELIX)
 	dec_aac_dsp_init(aac_frame);
 #endif
+	dsp_codec_filters_enable(!arm_filter);
 	dsp_ops.fir = arm_filter ? NULL : dsp_fir_upsample;
 }
 #endif

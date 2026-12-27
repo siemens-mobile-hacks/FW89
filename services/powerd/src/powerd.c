@@ -20,6 +20,7 @@
 #include <unistd.h>
 
 #include <audiod/audiod.h>
+#include <platform/accessory.h>
 #include <platform/cpu.h>
 #include <platform/display.h>
 #include <platform/flashmap.h>
@@ -30,7 +31,6 @@
 #include <platform/power.h>
 #include <platform/updater.h>
 #include <platform/watchdog.h>
-#include <safefile/safefile.h>
 #include <powerd/off_limit.h>
 #include <storaged/storaged.h>
 #include <telephony/cell.h>
@@ -59,7 +59,6 @@
 #define STOP_TIMEOUT     1000 /* audiod's stop at switch-off */
 /* A charger already attached won't generate a new insertion edge after switch-off. */
 #define OFFLINE_REQUEST FW89_VAR "/.offline-charge"
-#define RESTART_MARK    FW89_VAR "/.restart"
 #define USB_SAVE_MS     180000
 #define SHUTDOWN_UI_MS  1000  /* the UI's shutdown screen, when powerd switches off by itself */
 #define DSP_RETRY_MS    5000u /* the next try to idle a DSP that is in use */
@@ -93,6 +92,7 @@ static struct {
 	int fake_charger; /* 0: off, else enum power_charger */
 	int fake_temp;    /* 0: off, -1: a failed reading, else 0.1 K */
 	struct charge chg;
+	struct charge_end end;
 	uint32_t next_charge;
 	struct charge_report report;
 	int charge_ret;       /* power_charge_request()'s last result */
@@ -292,11 +292,14 @@ static int curve_percent(int mv) {
 /* The level shown (D121, amendment): the gauge's, rising while charging. */
 static int shown_percent(const struct powerd_battery *b, uint32_t now) {
 	struct display_in in = {.supplied = b->charging,
-	        .state = P.chg.state,
+	        .state = charge_end_state(&P.end, &P.chg),
 	        .path = P.chg.path,
 	        .duty = P.chg.duty,
+	        .ended = charge_end_rounds(&P.end),
+	        .rest_pct = curve_percent(P.end.rest_mv),
 	        .gauge_pct = b->percent,
-	        .l_pct = P.chg.last_low > 0 ? curve_percent(P.chg.last_low - DISPLAY_LIFT_MV) : -1,
+	        .l_pct = P.chg.last_low > 0 ? curve_percent(P.chg.last_low - charge_lift_mv(&P.chg))
+	                                    : -1,
 	        .volt_pct = curve_percent(b->mv)};
 	return shown_update(&P.disp, &in, now);
 }
@@ -386,8 +389,8 @@ static void sample(uint32_t now) {
 	if (gauge_reading(&raw) < 0)
 		raw = -1;
 	struct powerd_battery b = P.bat;
-	bool loaded = P.pol.screen != POWERD_SCREEN_OFF || P.playing;
-	b.charge = P.chg.state;
+	bool loaded = P.pol.screen != POWERD_SCREEN_OFF || P.playing || display_torch_on();
+	b.charge = charge_end_state(&P.end, &P.chg);
 	b.charge_reason = P.chg.reason;
 	uint32_t act = policy_sample(&P.pol, &P.gauge, &b, raw, P.charger, loaded, now);
 	if (raw >= 0 && !gauge_seeding(&P.gauge) && gauge_save_step(&P.gauge) != P.save_step) {
@@ -438,8 +441,9 @@ static void resample(uint32_t now) {
 
 static void charge_publish(void) {
 	pthread_mutex_lock(&P.lock);
-	bool changed = P.bat.charge != P.chg.state || P.bat.charge_reason != P.chg.reason;
-	P.bat.charge = P.chg.state;
+	uint8_t state = charge_end_state(&P.end, &P.chg);
+	bool changed = P.bat.charge != state || P.bat.charge_reason != P.chg.reason;
+	P.bat.charge = state;
 	if (P.chg.state == POWERD_CHARGE_FAULT)
 		P.bat.charging = false; /* publish the fault before the next ADC sample */
 	P.bat.charge_reason = P.chg.reason;
@@ -563,7 +567,7 @@ static void gauge_refresh(void) {
 	struct powerd_battery b = P.bat;
 	b.capacity = (uint8_t)P.gauge.capacity;
 	b.percent = (uint8_t)gauge_percent(&P.gauge);
-	b.charge = P.chg.state;
+	b.charge = charge_end_state(&P.end, &P.chg);
 	b.percent = (uint8_t)shown_percent(&b, now_ms());
 	pthread_mutex_lock(&P.lock);
 	bool changed = b.percent != P.bat.percent;
@@ -586,6 +590,9 @@ static void charge_apply(bool changed, bool check) {
 	unsigned what = charge_report(&P.report, &P.chg, P.charge_ret, check, now);
 	if (changed || check)
 		charge_say(what);
+	if (what & CHARGE_REPORT_STEP)
+		charge_log("steady code=%u current=%u high=%d low=%d", P.charge_code, P.chg.current,
+		        P.chg.last_high, P.chg.last_low);
 	if (check && P.chg.step.peak)
 		say_if(what & CHARGE_REPORT_PEAK, "charge peak limit=%s high=%d duty %d>%d",
 		        charge_peak_name(P.chg.step.peak), P.chg.last_high, P.chg.step.duty_before,
@@ -621,10 +628,54 @@ static bool channel_open(void) {
 #endif
 }
 
-/* Every CHARGE_TICK_MS while a supply is in: a fresh temperature, then the check. */
+/* What a check found out about the charge's end, once each. */
+static void charge_end_say(const struct charge *was, bool ended) {
+	const struct charge *c = &P.chg;
+	const struct charge_probe *p = &c->probe;
+	char line[96];
+	if (p->limited != was->probe.limited || p->unlimited != was->probe.unlimited) {
+		snprintf(line, sizeof(line), "steady current %s rest=%d code2=%d code4=%d",
+		        p->unlimited ? "NOT limited" : "limited", p->rest, p->low, p->top);
+		say("charge %s", line);
+		charge_log("%s", line);
+	}
+	if (p->held && !was->probe.held) {
+		snprintf(line, sizeof(line), "steady current stays at 150 rest=%d code2=%d", p->rest,
+		        p->low);
+		say("charge %s", line);
+		charge_log("%s", line);
+	}
+	if (ended) {
+		snprintf(line, sizeof(line), "ended %s rest=%d", P.end.full ? "full" : "early",
+		        P.end.rest_mv);
+		say("charge %s", line);
+		charge_log("%s", line);
+	}
+	if (c->restart && !was->restart) {
+		say("charge starts again below %d", c->restart);
+		charge_log("starts again below %d", c->restart);
+	}
+}
+
+static bool charge_check_early(void) {
+	bool radio = telephony_radio_on();
+	pthread_mutex_lock(&A.lock);
+	bool early = A.have && charge_early(&P.chg, &A.amc.last, radio);
+	pthread_mutex_unlock(&A.lock);
+	return early;
+}
+
+/* Every CHARGE_TICK_MS while a supply is in, or as soon as the probe has seen enough: a fresh
+   temperature, then the check. */
 static void charge_check(uint32_t now) {
-	if (!P.chg.present || (int32_t)(now - P.next_charge) < 0)
+	if (!P.chg.present)
 		return;
+	uint32_t since = CHARGE_TICK_MS;
+	if ((int32_t)(now - P.next_charge) < 0) {
+		if (!charge_check_early())
+			return;
+		since -= P.next_charge - now;
+	}
 	P.next_charge = now + CHARGE_TICK_MS;
 	struct charge_in in = {.dk = -1,
 	        .busy = P.call_busy,
@@ -638,15 +689,17 @@ static void charge_check(uint32_t now) {
 		in.cycle.low = in.cycle.high = -1;
 	pthread_mutex_unlock(&A.lock);
 	in.temp_ok = read_temperature(&in.dk);
-	charge_apply(charge_tick(&P.chg, &in, now), true);
+	struct charge was = P.chg;
+	bool changed = charge_tick(&P.chg, &in, now);
+	charge_end_say(&was, charge_end_tick(&P.end, &P.chg, &in.cycle));
+	charge_apply(changed, true);
 	charge_step_log(now);
 	if (P.chg.step.peak) {
 		charge_log("peak limit=%s high=%d duty %d>%d", charge_peak_name(P.chg.step.peak),
 		        P.chg.last_high, P.chg.step.duty_before, P.chg.duty);
 	}
 	if (P.charger != POWER_CHARGER_NONE) {
-		gauge_charge_tick(&P.gauge, charge_status(&P.chg), charge_near_target(&P.chg),
-		        CHARGE_TICK_MS);
+		gauge_charge_end(&P.gauge, &P.end, &P.chg, since);
 		gauge_refresh();
 	}
 }
@@ -899,6 +952,8 @@ static void apply(uint32_t act, uint32_t now) {
 		publish(POWERD_EVT_AUTOLOCK, NULL, 0);
 	}
 	if (act & (POLICY_ACT_ALERT_LOW | POLICY_ACT_ALERT_EMPTY)) {
+		if (display_torch_on())
+			(void)display_torch_set(false);
 		struct powerd_alert a = {
 		        .alert = act & POLICY_ACT_ALERT_EMPTY ? POWERD_ALERT_EMPTY : POWERD_ALERT_LOW,
 		        .percent = P.bat.percent,
@@ -947,6 +1002,7 @@ static void charger_changed(uint32_t now, bool removed) {
 	storaged_usb(c == POWER_CHARGER_USB);
 #endif
 	sampler_want(c != POWER_CHARGER_NONE);
+	P.end = (struct charge_end){0};
 	if (charge_present(&P.chg, c, power_charge_supported())) {
 		P.next_charge = now + CHARGE_TICK_MS;
 		P.last_fault = 0;
@@ -1119,7 +1175,12 @@ static void request(const struct bus_msg *m, int len, uint32_t now) {
 				ret = -EINVAL;
 			else
 				ret = vibration_request(m->h.sender, req.id, req.value,
-				        P.mode != POWERD_MODE_CHARGE && P.bat.alert != POWERD_ALERT_EMPTY);
+				        P.mode != POWERD_MODE_CHARGE && P.bat.alert != POWERD_ALERT_EMPTY,
+				        charging() || accessory_vibra_locked());
+			if (ret >= 0) {
+				req.value = ret;
+				ret = 0;
+			}
 			break;
 		case POWERD_REQ_ACTIVITY:
 			apply(policy_activity(&P.pol, now), now);
@@ -1264,7 +1325,6 @@ static void *thread(void *arg) {
 		if (P.dsp_armed && !P.playing)
 			wait = sooner(wait, (int32_t)(P.dsp_next - now) > 0 ? P.dsp_next - now : 0);
 
-		wait = sooner(wait, vibration_wait());
 		struct pollfd pfd[2] = {{.fd = P.bus ? bus_fd(P.bus) : -1, .events = POLLIN},
 		                        {.fd = forward ? P.chg_fd[0] : -1, .events = POLLIN}};
 		watchdog_idle(P.wdt);
@@ -1277,7 +1337,6 @@ static void *thread(void *arg) {
 		        n > 0 && (len = bus_recv(P.bus, &m, 0)) != -EAGAIN; n--) {
 			if (len >= 0)
 				message(&m, len, now);
-			vibration_wait();
 			P.dsp_armed = true;
 		}
 
@@ -1354,7 +1413,10 @@ int powerd_start(void) {
 	P.wdt = watchdog_register("powerd", WDT_TIMEOUT_MS);
 	if (ret < 0)
 		say("display failed %d", ret);
-	vibration_init();
+	accessory_init();
+	int vibra = vibration_start();
+	if (vibra)
+		say("no vibration thread: %d", vibra);
 	P.bus = bus_open(BUS_EP_POWERD, 0);
 	if (!P.bus)
 		say("bus open failed %d", -errno);
@@ -1391,7 +1453,7 @@ int powerd_start(void) {
 			power_off();
 		offline = true;
 	}
-	bool restarted = unlink(RESTART_MARK) == 0;
+	bool restarted = unlink(POWERD_RESTART_MARK) == 0;
 	P.start = (uint8_t)policy_start_reason(reason, offline, restarted);
 	if (restarted)
 		say("restarted, not started by %s", power_start_name(reason));
@@ -1482,16 +1544,6 @@ static void stack_report(bool restart) {
 }
 #endif
 
-/* An empty file that the next powerd_start() finds and removes. */
-static int leave_mark(const char *path) {
-	safefile_mkdirs(FW89_VAR);
-	int fd = open(path, O_CREAT | O_WRONLY | O_TRUNC, 0600);
-	if (fd < 0)
-		return -errno;
-	close(fd);
-	return 0;
-}
-
 /* Everything but the last step of a switch-off or a restart: the UI told, audio stopped, sync.
    off_limit.h bounds all of it and gives the heartbeats. */
 static void wind_down(const char *reason, bool restart) {
@@ -1546,7 +1598,7 @@ static void wind_down(const char *reason, bool restart) {
 	watchdog_beat(P.wdt);
 	platform_log_flush();
 	if (restart) {
-		int ret = leave_mark(RESTART_MARK);
+		int ret = powerd_leave_mark(POWERD_RESTART_MARK);
 		if (ret < 0)
 			say("restart mark failed %d", ret);
 	}
@@ -1562,7 +1614,7 @@ void powerd_shutdown(const char *reason) {
 	wind_down(reason, false);
 	if (!strcmp(reason, "request") && P.mode == POWERD_MODE_NORMAL &&
 	        P.chg.state != POWERD_CHARGE_FAULT && charging()) {
-		int ret = leave_mark(OFFLINE_REQUEST);
+		int ret = powerd_leave_mark(OFFLINE_REQUEST);
 		if (ret == 0) {
 			sync();
 			off_limit_last();

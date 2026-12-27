@@ -623,14 +623,18 @@ def build_fw89(board, debug, fresh, jobs):
     out.mkdir(parents=True, exist_ok=True)
     if full and not RAM:
         if __package__:
-            from .sgold import kit
+            from .sgold import contract, kit, start
         else:
-            from sgold import kit
+            from sgold import contract, kit, start
         try:
             kit.clear(out)
             (out / f'fw89-{board}.img').unlink(missing_ok=True)
         except (OSError, ValueError) as exc:
             raise BuildError(f'S66 Flasher cleanup: {exc}') from exc
+        try:
+            piece = start.make()  # now, not after the build: a changed Start stops it
+        except (OSError, ValueError, subprocess.CalledProcessError) as exc:
+            raise BuildError(str(exc)) from exc
     cfg = nuttx_config('fw89', debug)
     if full:
         cfg = 'sgold-full-ram' if RAM else 'sgold-full-debug' if debug else 'sgold-full'
@@ -653,7 +657,7 @@ def build_fw89(board, debug, fresh, jobs):
                 else:
                     from sgold.audio import generate
                 source = os.environ.get('FW89_AUDIO_S66') or os.environ.get('FW89_FULLFLASH_S66')
-                generate(Path(source) if source else None, gen)
+                generate(Path(source) if source else None, gen, log)
                 imei_cipher().generate(['s66'], gen)
                 if not RAM:
                     # The board temperature's table: without it FW89 doesn't charge (D119).
@@ -695,10 +699,10 @@ def build_fw89(board, debug, fresh, jobs):
             camera['generate'](phones_of(board), gen, log)
         except (OSError, ValueError) as exc:
             raise BuildError(f'{board} camera tables: {exc}') from exc
-    if not shell and not full:
+    if not shell and not (full and RAM):
         # The program that writes firmware updates is data in the image (doc/updates.md).
         log(f'updater ({board})')
-        run([ROOT / 'os/updater/build.sh', gen, out / 'updater'], cwd=ROOT, logfile=logfile)
+        run([ROOT / 'os/updater/build.sh', gen, out / 'updater', *(['sgold'] if full else [])], cwd=ROOT, logfile=logfile)
     incremental = os.environ.get('FW89_INCREMENTAL') == '1' and not fresh
     export, head, ldscript = build_export(out, board, cfg, gen, fresh, jobs, logfile, incremental)
 
@@ -783,6 +787,10 @@ def build_fw89(board, debug, fresh, jobs):
         run([sys.executable, ROOT / 'tools/ramboot/check_flash_writes.py', '--s66-full', elf])
         run(['node', '--import', FW89IMG.parent / 'node_modules/tsx/dist/loader.mjs',
              FW89IMG.parent / 'src/sgold-diag.ts', elf, payload, 's66full'])
+        try:
+            payload.write_bytes(contract.image(piece, contract.seal(payload.read_bytes())))
+        except (OSError, ValueError) as exc:
+            raise BuildError(f'SGOLD image: {exc}') from exc
         stock = os.environ.get('FW89_FULLFLASH_S66')
         apps = sgold_apps(payload, default_packages(board, debug))
         try:
@@ -1241,7 +1249,7 @@ def write_apps_image(flashmap, img, pattern, flash, packages=(), shift=0):
     files = apps_image.apps_area_image(
         spans, out, [Path(p).resolve() for p in packages], flash=flash, flash_base=base,
         core=core, partition=apps_image.PARTITION.get(flashmap['board']),
-        block=flashmap['flash']['block'], shift=shift)
+        block=flashmap['flash']['block'], shift=shift, least=flashmap['flash']['apps_min'])
     for start, data, path in files:
         log(f'{path}: {len(data)} bytes to write at {start:#010x} (flash offset {start - base:#x}, '
             f'to {start + len(data) - 1:#010x})')

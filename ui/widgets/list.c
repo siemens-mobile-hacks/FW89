@@ -22,9 +22,9 @@ struct list_w {
 	unsigned focus;  /* the focused row they were made with */
 };
 
-/* The rows' area: the body less the path line. */
+/* The rows' area: the body less the path line and the icon packs' preview. */
 static int32_t view_h(const fw89_screen *s) {
-	return ui_body_height(s) - (s->list_path ? UI_BAR_PATH : 0);
+	return ui_body_height(s) - (s->list_path ? UI_BAR_PATH : 0) - ui_icon_preview_height(s);
 }
 
 static void fill(fw89_screen *s, unsigned i, struct fw89_row *r) {
@@ -189,6 +189,19 @@ static void counter(fw89_screen *s, const struct list_w *w) {
 	}
 	char buf[16];
 	snprintf(buf, sizeof(buf), "%u/%u", pos, n);
+	/* A list that fits on a taller phone can need a counter on a square panel. */
+	if (UI_SQUARE && s->header && s->title) {
+		lv_obj_t *title = lv_obj_get_child(s->header, 0);
+		lv_point_t name, count;
+		lv_text_get_size(
+		        &name, s->title, ui_font(UI_T_TITLE), 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
+		lv_text_get_size(&count, buf, ui_font(UI_T_CAPTION), 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
+		int room = UI_SCREEN_W - 2 * lv_obj_get_style_pad_left(s->header, 0) -
+		           lv_obj_get_style_pad_column(s->header, 0) - count.x;
+		enum ui_type type = name.x > room ? UI_T_CAPTION_STRONG : UI_T_TITLE;
+		lv_obj_set_style_text_font(title, ui_font(type), 0);
+		lv_obj_set_height(title, ui_line(type));
+	}
 	lv_label_set_text(s->counter, buf);
 	lv_obj_set_hidden(s->counter, false);
 }
@@ -273,6 +286,7 @@ static void draw(fw89_screen *s, struct list_w *w) {
 		lv_obj_set_pos(w->thumb, 0, ((vh - th) * sc + (total - vh) / 2) / (total - vh));
 	}
 	counter(s, w);
+	ui_icon_preview_follow(s);
 }
 
 static void on_delete(lv_event_t *e) {
@@ -305,6 +319,7 @@ void ui_list_build(fw89_screen *s) {
 	lv_obj_set_y(w->area, s->list_path ? UI_BAR_PATH : 0);
 	lv_obj_add_event_cb(w->area, on_delete, LV_EVENT_DELETE, w);
 	s->widget = w;
+	ui_icon_preview_build(s);
 	ui_list_redraw(s);
 }
 

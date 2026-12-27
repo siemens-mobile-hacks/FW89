@@ -20,6 +20,17 @@ add_test(NAME apps.test_fop COMMAND test_fop "${CMAKE_CURRENT_BINARY_DIR}/work")
 set_tests_properties(apps.test_fop PROPERTIES ENVIRONMENT
 	"ASAN_OPTIONS=detect_leaks=1:exitcode=99;UBSAN_OPTIONS=print_stacktrace=1:halt_on_error=1:exitcode=98")
 
+# Installing .jar files (apps/files/jarinst.c), with every call that changes the disk failing in turn.
+add_executable(test_jarinst test_jarinst.c "${FW89_ROOT}/apps/files/jarinst.c" "${FW89_ROOT}/apps/files/fop.c"
+	"${FW89_ROOT}/sdk/src/jar.c" "${FW89_ROOT}/sdk/src/jar_icon.c" "${FW89_ROOT}/sdk/src/text.c")
+set_target_properties(test_jarinst PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
+target_include_directories(test_jarinst PRIVATE "${FW89_ROOT}/apps/files" "${FW89_ROOT}/sdk/include")
+target_compile_definitions(test_jarinst PRIVATE _POSIX_C_SOURCE=200809L _DEFAULT_SOURCE FOP_STACK_SIZE=262144)
+target_compile_options(test_jarinst PRIVATE -g -O1 -Wall -Wextra -Werror ${APPS_SANITIZE})
+target_link_options(test_jarinst PRIVATE ${APPS_SANITIZE} -Wl,--wrap=unlink,--wrap=fsync,--wrap=mkdir,--wrap=rename,--wrap=write,--wrap=rmdir,--wrap=open)
+target_link_libraries(test_jarinst PRIVATE fw89_text fw89_path Threads::Threads)
+add_test(NAME apps.jarinst COMMAND test_jarinst "${CMAKE_CURRENT_BINARY_DIR}/work-jarinst")
+
 add_executable(test_files_confirm test_files_confirm.c)
 target_include_directories(test_files_confirm PRIVATE "${FW89_ROOT}/apps/files" "${FW89_ROOT}/sdk/include")
 target_compile_options(test_files_confirm PRIVATE -g -O1 -Wall -Wextra -Werror ${APPS_SANITIZE})
@@ -65,14 +76,28 @@ foreach(t music_library music_app video_app pictures_app gallery_app)
 		"ASAN_OPTIONS=detect_leaks=1:exitcode=99;UBSAN_OPTIONS=print_stacktrace=1:halt_on_error=1:exitcode=98")
 endforeach()
 
+# What the Pictures viewer shows, with the phone's decoders, against an exact reduction.
+add_executable(pictures_view pictures_view.c "${FW89_ROOT}/sdk/src/picture.c")
+set_target_properties(pictures_view PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
+target_include_directories(pictures_view PRIVATE "${FW89_ROOT}/apps/pictures"
+	"${FW89_ROOT}/sdk/include")
+target_compile_definitions(pictures_view PRIVATE _POSIX_C_SOURCE=200809L _DEFAULT_SOURCE)
+target_compile_options(pictures_view PRIVATE -g -O1 -Wall -Wextra -Wshadow -Werror
+	${APPS_SANITIZE})
+target_link_options(pictures_view PRIVATE ${APPS_SANITIZE})
+target_link_libraries(pictures_view PRIVATE fw89_mediad Threads::Threads)
+add_test(NAME apps.pictures_view COMMAND "${FW89_PYTHON}" -B -m unittest -v pictures_view
+	WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}")
+set_tests_properties(apps.pictures_view PROPERTIES TIMEOUT 300 ENVIRONMENT
+	"PICTURES_VIEW=$<TARGET_FILE:pictures_view>;FW89_APPS_WORK=${CMAKE_CURRENT_BINARY_DIR};ASAN_OPTIONS=detect_leaks=1:exitcode=99;UBSAN_OPTIONS=print_stacktrace=1:halt_on_error=1:exitcode=98")
+
 # The organizer apps that keep files, on the same stand-ins and the SDK's own files (fw89/fs.h).
-foreach(t notes calendar_app calculator_app cellmon documents_app folder_name open_file datetime browser_app)
+foreach(t notes calendar_app calculator_app cellmon archives_app pdfviewer_app folder_name open_file datetime)
 	add_executable(test_${t} test_${t}.c "${FW89_ROOT}/sdk/src/fs.c"
 		"${FW89_ROOT}/lib/safefile/src/safefile.c" "${FW89_ROOT}/lib/path/src/path.c")
 	set_target_properties(test_${t} PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
 	target_include_directories(test_${t} PRIVATE "${FW89_ROOT}/apps/notes"
-		"${FW89_ROOT}/apps/settings" "${FW89_ROOT}/apps/browser"
-		"${FW89_ROOT}/apps/organizer" "${FW89_ROOT}/apps/documents" "${FW89_ROOT}/apps/cellmon"
+		"${FW89_ROOT}/apps/settings" "${FW89_ROOT}/apps/organizer" "${FW89_ROOT}/apps/pdfviewer" "${FW89_ROOT}/apps/cellmon"
 		"${FW89_ROOT}/sdk/include" "${FW89_ROOT}/sdk/src"
 		"${FW89_ROOT}/lib/safefile/include" "${FW89_ROOT}/lib/path/include")
 	target_compile_definitions(test_${t} PRIVATE _POSIX_C_SOURCE=200809L _DEFAULT_SOURCE)
@@ -85,8 +110,6 @@ endforeach()
 
 target_sources(test_calculator_app PRIVATE "${FW89_ROOT}/apps/organizer/engine.c")
 target_link_libraries(test_calculator_app PRIVATE m)
-target_sources(test_browser_app PRIVATE "${FW89_ROOT}/apps/browser/html.c"
-	"${FW89_ROOT}/apps/browser/charset.c" "${FW89_ROOT}/apps/browser/url.c")
 
 # The viewer's logic (apps/viewer/tv.c): text detection, decoding, wrapping and hex rows.
 add_executable(test_tv test_tv.c "${FW89_ROOT}/apps/viewer/tv.c")
@@ -109,15 +132,15 @@ target_compile_options(test_viewer_app PRIVATE -g -O1 -Wall -Wextra -Werror ${AP
 target_link_options(test_viewer_app PRIVATE ${APPS_SANITIZE})
 add_test(NAME apps.test_viewer_app COMMAND test_viewer_app "${CMAKE_CURRENT_BINARY_DIR}/work-viewer")
 
-# The Documents app's readers, and its PDF job (apps/documents/pdfjob.c): "--drop" holds the
+# The archive readers and PDF Viewer's job (apps/pdfviewer/pdfjob.c): "--drop" holds the
 # job's open (fopen) to drop it meanwhile, and joins its thread (pthread_create).
-add_executable(test_documents documents.c "${FW89_ROOT}/apps/documents/pdf.c"
-	"${FW89_ROOT}/apps/documents/pdfjob.c"
+add_executable(test_documents documents.c "${FW89_ROOT}/apps/pdfviewer/pdf.c" "${FW89_ROOT}/apps/pdfviewer/pdfdraw.c"
+	"${FW89_ROOT}/apps/pdfviewer/pdfjob.c" "${FW89_ROOT}/sdk/src/picture.c"
 	"${FW89_ROOT}/sdk/src/archive.c" "${FW89_ROOT}/sdk/src/inflate.c")
-target_include_directories(test_documents PRIVATE "${FW89_ROOT}/apps/documents" "${FW89_ROOT}/sdk/include")
+target_include_directories(test_documents PRIVATE "${FW89_ROOT}/apps/pdfviewer" "${FW89_ROOT}/sdk/include")
 target_compile_options(test_documents PRIVATE -g -O1 -Wall -Wextra -Werror ${APPS_SANITIZE})
 target_link_options(test_documents PRIVATE ${APPS_SANITIZE}
-	-Wl,--wrap=fopen,--wrap=pdf_text,--wrap=pthread_create,--wrap=read)
+	-Wl,--wrap=fopen,--wrap=pdf_read_page,--wrap=pthread_create,--wrap=read)
 target_link_libraries(test_documents PRIVATE fw89_archive fw89_miniz fw89_mediad)
 add_test(NAME apps.documents COMMAND "${FW89_PYTHON}" "${CMAKE_CURRENT_SOURCE_DIR}/documents.py"
 	$<TARGET_FILE:test_documents>)
@@ -133,9 +156,9 @@ foreach(app calculator calendar)
 	add_test(NAME apps.${app} COMMAND test_${app})
 endforeach()
 
-# The Java list's icon reader (apps/apps/icon.c) on damaged jars.
+# The Java programs' icons (sdk/src/jar_icon.c) from damaged jars, and Apps' cache of them.
 add_executable(test_jar_icon test_jar_icon.c "${FW89_ROOT}/apps/apps/icon.c" "${FW89_ROOT}/apps/apps/work.c"
-	"${FW89_ROOT}/sdk/src/jar.c")
+	"${FW89_ROOT}/sdk/src/jar.c" "${FW89_ROOT}/sdk/src/jar_icon.c")
 set_target_properties(test_jar_icon PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
 target_include_directories(test_jar_icon PRIVATE "${FW89_ROOT}/apps/apps" "${FW89_ROOT}/sdk/include")
 target_compile_definitions(test_jar_icon PRIVATE _POSIX_C_SOURCE=200809L _DEFAULT_SOURCE)
@@ -170,6 +193,21 @@ target_link_options(test_jars PRIVATE ${APPS_SANITIZE}
 target_link_libraries(test_jars PRIVATE fw89_text Threads::Threads fw89_safefile fw89_path fw89_bus)
 add_test(NAME apps.jars COMMAND test_jars "${CMAKE_CURRENT_BINARY_DIR}/jars")
 
+# The file of their icons (sdk/src/jar_icons.c), with a model of the decoder. The wraps count the
+# files put in place and make a write fail.
+add_executable(test_jar_icons test_jar_icons.c "${FW89_ROOT}/sdk/src/jar_icons.c"
+	"${FW89_ROOT}/sdk/src/jars.c" "${FW89_ROOT}/sdk/src/jar.c" "${FW89_ROOT}/apps/files/fop.c"
+	"${FW89_ROOT}/sdk/src/text.c")
+set_target_properties(test_jar_icons PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
+target_include_directories(test_jar_icons PRIVATE "${FW89_ROOT}/sdk/include" "${FW89_ROOT}/sdk/src"
+	"${FW89_ROOT}/platform/include")
+target_compile_definitions(test_jar_icons PRIVATE _POSIX_C_SOURCE=200809L _DEFAULT_SOURCE QUIET_MS=20)
+target_compile_options(test_jar_icons PRIVATE -g -O1 -Wall -Wextra -Werror ${APPS_SANITIZE})
+target_link_options(test_jar_icons PRIVATE ${APPS_SANITIZE} -Wl,--wrap=rename,--wrap=write)
+target_link_libraries(test_jar_icons PRIVATE fw89_text Threads::Threads fw89_safefile fw89_path fw89_bus)
+add_test(NAME apps.jar_icons COMMAND test_jar_icons "${CMAKE_CURRENT_BINARY_DIR}/jar-icons")
+set_tests_properties(apps.jar_icons PROPERTIES ENVIRONMENT "ASAN_OPTIONS=detect_leaks=1")
+
 # The drives of Files (apps/files/drives.c, included).
 add_executable(test_files_drives test_files_drives.c)
 set_target_properties(test_files_drives PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
@@ -186,6 +224,14 @@ target_include_directories(test_dense PRIVATE "${FW89_ROOT}/apps/developer")
 target_compile_options(test_dense PRIVATE -g -O1 -Wall -Wextra -Werror ${APPS_SANITIZE})
 target_link_options(test_dense PRIVATE ${APPS_SANITIZE})
 add_test(NAME apps.dense COMMAND test_dense)
+
+# The SIM card's bytes in words (apps/developer/sim_decode.c).
+add_executable(test_sim_decode test_sim_decode.c "${FW89_ROOT}/apps/developer/sim_decode.c")
+set_target_properties(test_sim_decode PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
+target_include_directories(test_sim_decode PRIVATE "${FW89_ROOT}/apps/developer" "${FW89_ROOT}/sdk/include")
+target_compile_options(test_sim_decode PRIVATE -g -O1 -Wall -Wextra -Werror ${APPS_SANITIZE})
+target_link_options(test_sim_decode PRIVATE ${APPS_SANITIZE})
+add_test(NAME apps.sim_decode COMMAND test_sim_decode)
 
 # The Camera app's recording states (apps/camera/camera.c, included), the SDK replaced.
 add_executable(test_camera_app test_camera_app.c)

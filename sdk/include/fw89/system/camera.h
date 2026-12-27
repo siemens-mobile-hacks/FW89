@@ -5,23 +5,42 @@
 #include <stdbool.h>
 #include <stdint.h>
 
-/* The preview: FW89_CAMERA_BYTES of bottom-up 24-bit BGR. */
-#define FW89_CAMERA_WIDTH  320
-#define FW89_CAMERA_HEIGHT 240
-#define FW89_CAMERA_BYTES  (FW89_CAMERA_WIDTH * FW89_CAMERA_HEIGHT * 3)
+/* The viewfinder is at most this wide. */
+#define FW89_CAMERA_VIEW_MAX 320
 
 enum fw89_camera_format {
 	FW89_CAMERA_JPEG,
 	FW89_CAMERA_BMP, /* bottom-up 24-bit, for debugging */
 };
 
+enum fw89_camera_flash {
+	FW89_CAMERA_FLASH_OFF,
+	FW89_CAMERA_FLASH_ON,
+	FW89_CAMERA_FLASH_AUTO, /* only when the last viewfinder frame was dark */
+};
+
 int fw89_camera_open(void);
-int fw89_camera_frame(uint8_t *bgr);
 int fw89_camera_close(void);
 /* The still sizes in order, largest first; -EINVAL past the last. */
 int fw89_camera_size(unsigned index, unsigned *width, unsigned *height);
-/* One still of size index into fd (left open). quality 1..100 for JPEG. */
-int fw89_camera_still(unsigned index, enum fw89_camera_format format, unsigned quality, int fd);
+/* What the next viewfinder frame shows: exactly what a still of that size, or a recording of that
+   fw89_camera_video_size, takes at the zoom step. Its shape is the picture's. During a recording a
+   new zoom step counts from one of the next pictures on; the size must stay. */
+int fw89_camera_aim(bool video, unsigned size, unsigned zoom);
+/* The zoom steps in order, from 0: how many tenths of the whole picture's (10: all of it);
+   -EINVAL past the last. */
+int fw89_camera_zoom(unsigned step);
+/* The next viewfinder frame, width x height of RGB565, top row first. */
+int fw89_camera_view(uint16_t *rgb, unsigned width, unsigned height);
+/* How bright the pictures are, -FW89_CAMERA_EXPOSURE_MAX..FW89_CAMERA_EXPOSURE_MAX, 0 at first;
+   the exposure follows within a few frames. -ENOTSUP if the sensor has no such setting. */
+#define FW89_CAMERA_EXPOSURE_MAX 3
+int fw89_camera_exposure(int level);
+/* Whether the phone has a light for the flash modes; without one they do nothing. */
+bool fw89_camera_has_flash(void);
+/* One still of size index at the zoom step into fd (left open). quality 1..100 for JPEG. */
+int fw89_camera_shoot(unsigned index, unsigned zoom, enum fw89_camera_flash flash,
+        enum fw89_camera_format format, unsigned quality, int fd);
 /* Ends the frame or still in progress with -ECANCELED, and later ones until the close. */
 void fw89_camera_abort(void);
 /* A raw frame of size index's CIF mode with the register state (siecamera SCAMRAW1); index 4:
@@ -29,7 +48,7 @@ void fw89_camera_abort(void);
 int fw89_camera_dump(unsigned index, int fd);
 
 /*
- * Video recording (D140): MPEG-4 Part 2 pictures cut from the preview's centre and, when the
+ * Video recording (D140): MPEG-4 Part 2 pictures of what fw89_camera_aim shows and, when the
  * microphone is free, AAC-LC sound (16 kHz mono, 64 kbit/s), in fragmented MP4 written to fd (left
  * open) as it goes: a key frame and a complete fragment every FW89_RECORD_KEY_MS, synced to the
  * card, so a recording cut short plays up to its last fragment. Each picture keeps its own
@@ -48,9 +67,9 @@ int fw89_camera_dump(unsigned index, int fd);
 int fw89_camera_video_size(unsigned index, unsigned *width, unsigned *height);
 int fw89_camera_record_start(unsigned size, int fd, unsigned flags);
 /* Waits for the next picture's time, takes it, codes it with the sound since the last one and
-   writes what is complete. bgr (FW89_CAMERA_BYTES, may be NULL) gets the preview. 0, or the
-   error that ends the recording (-ENOSPC: the card is full, -ECANCELED: aborted); stop then. */
-int fw89_camera_record_frame(uint8_t *bgr);
+   writes what is complete. rgb (as fw89_camera_view's, may be NULL) gets the same picture. 0, or
+   the error that ends the recording (-ENOSPC: the card is full, -ECANCELED: aborted); stop then. */
+int fw89_camera_record_view(uint16_t *rgb, unsigned width, unsigned height);
 /* 0 while sound is recorded, -ENODEV without it (no microphone or it was busy), -EINTR once a
    call took it, another negative errno when the microphone failed. */
 int fw89_camera_record_sound(void);

@@ -19,14 +19,15 @@ from uidemo import EMU, ROOT, emu_ok, run
 WRITE = re.compile(r'(?:program word [0-9A-F]+ to|write to buffer at page|erase sector) ([0-9A-F]{8})')
 
 
-def check_trace(lines, fm, expected):
-    """The flash's own account of its protection bits and writes: the writes to the apps area and
-    to EXIT."""
+def check_trace(lines, fm, expected, apps_end):
+    """The flash's own account of its protection bits and writes: the writes to the apps area (to
+    APPS_END, the phone's own word) and to EXIT."""
     base = fm['flash']['base']
     regions = {r['name']: range(r['start'] - base, r['start'] - base + r['size'])
                for r in fm['flash']['region']}
     kept = [regions[r['name']] for r in fm['flash']['region'] if r['kind'] == 'kept']
     apps = next(regions[r['name']] for r in fm['flash']['region'] if r['kind'] == 'apps')
+    apps = range(apps.start, apps_end - base)
     guarded = {'apps': (apps, 0x20000), 'EXIT': (regions['EXIT'], 0x8000)}
     actual, writes, opened = [], dict.fromkeys(guarded, 0), None
     for line in lines:
@@ -110,8 +111,11 @@ def main():
         count = sum(start <= addr < start + size for addr in expected)
         if f'data: {name} cleared and verified {count} DYBs' not in text:
             sys.exit(f'FAIL: {name} expected {count} verified sectors')
+    area = re.search(r'data: apps area up to 0x([0-9a-f]+)', text)
+    if not area:
+        sys.exit('FAIL: the phone names no apps area')
     with log.with_name('trace.log').open(errors='replace') as trace:
-        actual, writes = check_trace(trace, fm, expected)
+        actual, writes = check_trace(trace, fm, expected, int(area[1], 16))
     print(f'PASS: {len(actual)} stock sectors, writable mounts, dmesg.log read back, a package '
           f'reinstalled in {writes["apps"]} writes, {writes["EXIT"]} to the crash log, each sector '
           f'protected again')

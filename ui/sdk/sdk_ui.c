@@ -75,10 +75,13 @@ static bool has_slider(void) {
 /* --- Theme ---------------------------------------------------------------------------------- */
 
 int fw89_ui_size(int size) {
+	if (size == FW89_SIZE_SCREEN_W)
+		return UI_SCREEN_W;
+	if (size == FW89_SIZE_SCREEN_H)
+		return UI_SCREEN_H;
+	if (size == FW89_SIZE_STATUS_BAR)
+		return UI_SQUARE ? 0 : UI_BAR_STATUS;
 	static const int16_t px[FW89_SIZE_COUNT] = {
-	        [FW89_SIZE_SCREEN_W] = UI_SCREEN_W,
-	        [FW89_SIZE_SCREEN_H] = UI_SCREEN_H,
-	        [FW89_SIZE_STATUS_BAR] = UI_BAR_STATUS,
 	        [FW89_SIZE_HEADER] = UI_BAR_HEADER,
 	        [FW89_SIZE_SOFTKEY_BAR] = UI_BAR_SOFTKEY,
 	        [FW89_SIZE_PAD] = UI_PAD,
@@ -87,6 +90,7 @@ int fw89_ui_size(int size) {
 	        [FW89_SIZE_COVER_PLAYER] = UI_COVER_PLAYER,
 	        [FW89_SIZE_ICON_HERO] = UI_ICON_HERO,
 	        [FW89_SIZE_ROW_IMAGE] = UI_COVER_ROW,
+	        [FW89_SIZE_ICON_SMALL] = UI_ICON_STATUS,
 	};
 	return size >= 0 && size < FW89_SIZE_COUNT ? px[size] : 0;
 }
@@ -634,7 +638,8 @@ static void battery_in(const struct powerd_battery *b, bool notify) {
 	if (ui_power.batt_override)
 		return;
 	bool was = ui_status.charging;
-	ui_status.battery = b->percent;
+	/* No voltage, no level: the reading failed. */
+	ui_status.battery = b->mv || b->percent ? b->percent : FW89_BATTERY_UNKNOWN;
 	ui_status.charging = b->charging;
 	if (!notify)
 		return;
@@ -795,17 +800,21 @@ void fw89_app_keep_screen_on(fw89_app *app, bool on) {
 	power_inhibit_update();
 }
 
+_Static_assert(FW89_VIBRATE_JAVA == POWERD_VIBRATE_JAVA, "the flag goes to powerd as it is");
+
 int fw89_app_vibrate(fw89_app *app, unsigned strength, uint32_t ms) {
-	if (!app || strength > 100 || ms > INT32_MAX)
+	unsigned level = strength & ~(unsigned)FW89_VIBRATE_JAVA;
+	if (!app || level > 100 || ms > INT32_MAX)
 		return -EINVAL;
-	bool cancel = !strength || !ms;
+	bool cancel = !level || !ms;
 	if (cancel && ui_power.vibrator != app)
 		return 0;
 	struct powerd_req req = {.id = (int32_t)strength, .value = (int32_t)ms};
 	int ret = powerd_call(POWERD_REQ_VIBRATE, &req);
-	if (!ret)
-		ui_power.vibrator = cancel ? NULL : app;
-	return ret;
+	if (ret)
+		return ret;
+	ui_power.vibrator = cancel ? NULL : app;
+	return cancel ? 0 : req.value;
 }
 
 int ui_power_update(void) {
@@ -993,6 +1002,11 @@ static bool playback_in(const struct bus_msg *m) {
 				           (a->u.error.error == -ENOENT || a->u.error.error == -EIO ||
 				                   a->u.error.error == -ENODEV);
 				ui_toast_show(ui_tr(out ? "ui.no_card" : "ui.cant_play"), FW89_ICON_WARNING);
+			} else if (a->u.error.source == AUDIOD_ERROR_OUTPUT && a->u.error.error == -ENODEV &&
+			           play_now.state == AUDIOD_PLAYING) {
+				/* A song or a video's sound, not a key tone. */
+				printf("ui: no known loudspeaker on this phone\n");
+				ui_toast_show(ui_tr("ui.no_speaker"), FW89_ICON_WARNING);
 			}
 			break;
 		default:
@@ -1368,6 +1382,7 @@ enum {
 	SYS_REGION_AWAY,
 	SYS_SPACE_LOW,
 	SYS_AUTO_ANSWER,
+	SYS_MENU_3X3,
 };
 
 #define KEY_TONES_DEFAULT 8
@@ -1401,6 +1416,7 @@ static const struct settings_key sys_keys[] = {
         SETTINGS_KEY_BOOL(SYS_REGION_AWAY, "time_region_away", 0),
         SETTINGS_KEY_BOOL(SYS_SPACE_LOW, "space_low", 0),
         SETTINGS_KEY_BOOL(SYS_AUTO_ANSWER, "auto_answer", 0),
+        SETTINGS_KEY_INT(SYS_MENU_3X3, "menu_3x3", -1, -1, 1), /* -1 follows the panel */
 };
 
 static const struct settings_ns sys_ns = {
@@ -1621,6 +1637,11 @@ int fw89_sys_get(int id, int32_t *value) {
 		case FW89_SYS_AUTO_ANSWER:
 			*value = sys_int(SYS_AUTO_ANSWER);
 			return 0;
+		case FW89_SYS_MENU_3X3:
+			*value = sys_int(SYS_MENU_3X3);
+			if (*value < 0)
+				*value = UI_SQUARE;
+			return 0;
 		case FW89_SYS_RAM_WIDGET:
 			*value = ui_status.ram;
 			return 0;
@@ -1746,6 +1767,11 @@ int fw89_sys_set(int id, int32_t value) {
 				return -ERANGE;
 			ret = platform_log_set(value);
 			break;
+		case FW89_SYS_MENU_3X3:
+			if (!is_bool(value))
+				return -ERANGE;
+			ret = sys_store(SYS_MENU_3X3, value == UI_SQUARE ? -1 : value);
+			break;
 		case FW89_SYS_CPU_WIDGET:
 		case FW89_SYS_RAM_WIDGET: {
 			if (!is_bool(value))
@@ -1827,6 +1853,7 @@ int fw89_sys_reset(void) {
 	        {FW89_SYS_SLIDER_SOUNDS, sys_keys[SYS_SLIDER_SOUNDS - 1].def},
 	        {FW89_SYS_AUTO_ANSWER, sys_keys[SYS_AUTO_ANSWER - 1].def},
 	        {FW89_SYS_CPU_WIDGET, sys_keys[SYS_CPU_WIDGET - 1].def},
+	        {FW89_SYS_MENU_3X3, UI_SQUARE},
 	        {FW89_SYS_RAM_WIDGET, sys_keys[SYS_RAM_WIDGET - 1].def},
 	        {FW89_SYS_T9, sys_keys[SYS_T9 - 1].def},
 	        {FW89_SYS_T9_LEARN, sys_keys[SYS_T9_LEARN - 1].def},
@@ -1846,7 +1873,7 @@ int fw89_sys_reset(void) {
 		if (ret < 0 && ret != -ENOSYS && !first)
 			first = ret;
 	}
-	const int places[] = {fw89_menu_reset(), speed_reset()};
+	const int places[] = {fw89_places_reset(), speed_reset()};
 	for (unsigned i = 0; i < sizeof(places) / sizeof(places[0]); i++)
 		if (places[i] < 0 && !first)
 			first = places[i];
@@ -1989,6 +2016,7 @@ int ui_sys_command(int argc, char *argv[]) {
 	        [FW89_SYS_SLIDER_SOUNDS] = "slider_sounds",
 	        [FW89_SYS_TIME_REGION] = "time_region",
 	        [FW89_SYS_AUTO_ANSWER] = "auto_answer",
+	        [FW89_SYS_MENU_3X3] = "menu_3x3",
 	};
 	if (argc == 2 && !strcmp(argv[1], "reset")) {
 		int ret = fw89_sys_reset();
@@ -2055,6 +2083,9 @@ void ui_sdk_start(struct bus *bus) {
 				                                 ? POWERD_EMPTY_COUNTDOWN_S
 				                                 : st.battery.percent;
 			}
+		} else if (!ui_power.batt_override) {
+			/* A phone whose battery powerd can't read. */
+			ui_status.battery = FW89_BATTERY_UNKNOWN;
 		}
 	}
 	/* The default cap without a settings file, so that the log has the clock from the start

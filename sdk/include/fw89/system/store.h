@@ -70,11 +70,16 @@ int fw89_store_item(int index, struct fw89_store_item *out);
  * module as fw89_store_uninstall names it, of an installed file under /app, or of a module's file or a
  * .pkg89 elsewhere (read from the file). 0, or -ENOENT for none: show the name then. */
 int fw89_store_title(const char *what, char *out, size_t len);
+/* About how much of the apps area the module or .pkg89 at PATH takes once installed, or 0: its
+ * package doesn't say. */
+uint32_t fw89_store_needs(const char *path);
 /* The index of NAME (a program, app or library), or -ENOENT. */
 int fw89_store_find(const char *name);
 /* NAME is installed. Without the ordered walk of fw89_store_find, so a screen can ask for every tile.
  * True while packages are written, when nobody can tell. */
 bool fw89_store_has(const char *name);
+/* First ready UI module by name that declares this extension. */
+bool fw89_store_handler(const char *ext, char *name, size_t len);
 /* Requirement K of item INDEX: 1 with the provider and its minimum version, 0 past the last. */
 int fw89_store_requires(int index, unsigned k, char *provider, size_t plen, char *min, size_t mlen);
 /* Bytes free and in all of the apps area. */

@@ -3,7 +3,6 @@
 """Validate the shared SGOLD shell packages without starting any emulators."""
 import argparse
 import hashlib
-import os
 from pathlib import Path
 import struct
 import sys
@@ -12,6 +11,7 @@ import tempfile
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / 'tools' / 'sgold'))
 import package  # noqa: E402
+from sgold_shell import fullflash  # noqa: E402
 
 
 def require(ok, message):
@@ -97,9 +97,21 @@ def main():
     print('flash:', hashlib.sha256(image).hexdigest())
     print('cable:', hashlib.sha256(cable).hexdigest())
     with tempfile.TemporaryDirectory(dir=ROOT / 'build', prefix='sgold-pack-') as tmp:
+        done = 0
         for name in package.R65:
-            base = Path(os.environ['FW89_FULLFLASH_' + name.upper()]).read_bytes()
+            path = fullflash(name)
+            if not path:
+                continue
+            base = path.read_bytes()
+            # The M65's stock slot is only packaged over a stock with the bootcore's word
+            # (doc/hw/sgold-flash.md fact 4: the v58 has none).
+            if name == 'm65' and not base.startswith(b'CJKT', package.START + 0x3C):
+                print(f'skipped {name}: its stock has no CJKT at 8003C')
+                continue
             profile(name, base, image, cable, Path(tmp))
+            done += 1
+    if not done:
+        sys.exit(77)
 
 
 if __name__ == '__main__':

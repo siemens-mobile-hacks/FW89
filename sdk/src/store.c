@@ -44,6 +44,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <strings.h>
 #include <syslog.h>
 #include <sys/stat.h>
 #include <time.h>
@@ -122,6 +123,7 @@ static const char *reason(int err) {
 #include "appstore/appstore.h"
 #ifdef FW89_CODEC_LIBRARIES
 #include "audiod/aacenc.h"
+#include <platform/codec_filter.h>
 #endif
 #include "audiod/decoder.h"
 #include "bus/bus.h"
@@ -996,10 +998,11 @@ static int fs_lookup(const char *path, struct appfs_entry *out) {
 }
 
 /* A made file's bytes (platform/appfs.h): the store is held for one piece at a time, and the
- * file is made again (it must come out the same size) when its records have moved meanwhile. A
- * .pkg89's CRCs are summed first, a part at a time. */
+ * file is made again (it must come out the same size) when its records have moved meanwhile. */
 static int fs_read(const char *path, void **state, uint32_t off, void *buf, uint32_t len) {
 	struct made *d = *state;
+	if (len > 16384)
+		len = 16384;
 	if (!d && !(d = *state = calloc(1, sizeof(*d))))
 		return -ENOMEM;
 	for (;;) {
@@ -1023,14 +1026,14 @@ static int fs_read(const char *path, void **state, uint32_t off, void *buf, uint
 				return -EIO;
 			}
 		}
-		int more = pkg ? appstore_pkg_sum(s, &d->u.p, 32 * 1024) : 0;
+		int more = pkg ? appstore_pkg_sum(s, &d->u.p, off, 32 * 1024) : 0;
 		if (more > 0) {
 			unlock();
 			continue;
 		}
 		uint32_t n = more < 0 ? 0
-		           : pkg      ? appstore_pkg_read(s, &d->u.p, off, buf, len < 16384 ? len : 16384)
-		                      : appstore_elf_read(s, &d->u.e, off, buf, len < 16384 ? len : 16384);
+		           : pkg      ? appstore_pkg_read(s, &d->u.p, off, buf, len)
+		                      : appstore_elf_read(s, &d->u.e, off, buf, len);
 		unlock();
 		return more < 0 ? -EIO : (int)n;
 	}
@@ -1336,6 +1339,18 @@ static int core_library_open(int by, const char *name, const char *const *names,
 			addrs[i] = (void *)(uintptr_t)addr;
 	}
 	if (!ret) {
+#ifdef FW89_CODEC_LIBRARIES
+		/* Older packages have no hooks. Bind before publishing the first handle. */
+		if (by == HOLD_AUDIO && m->opened == 1) {
+			uint32_t addr;
+			if (!strcmp(name, "codecs") &&
+			        !appstore_export(store_of(m), m, "codec_set_pitch", &addr))
+				((void (*)(amr_pitch_fn *))(uintptr_t)addr)(dsp_amr_pitch);
+			if (!strcmp(name, "aacenc") &&
+			        !appstore_export(store_of(m), m, "codec_set_corr", &addr))
+				((void (*)(aac_corr_fn *))(uintptr_t)addr)(dsp_aac_correlate);
+		}
+#endif
 		*handle = m;
 		if (m->opened == 1)
 			syslog(LOG_INFO, "store: library %s opened at %08lx, code %lu bytes, in RAM %08lx %lu bytes\n",
@@ -1490,16 +1505,9 @@ static uint16_t module_icon(const struct appstore_module *m) {
 	return (icon & 0x3FF) < FW89_ICON_COUNT ? icon & 0x3FF : FW89_ICON_NONE;
 }
 
-/* The firmware's apps with a place of their own. By name too: packages from before "hidden" stay
- * installed over a firmware update. */
+/* The firmware's apps with a place of their own, and apps that only open files. */
 static bool module_hidden(const struct appstore_module *m) {
-	static const char *const own[] = {"documents", "j2me", "music", "pictures", "video", "viewer"};
-	if (m->kind != FW89_MODULE_UI)
-		return false;
-	for (size_t i = 0; i < sizeof(own) / sizeof(own[0]); i++)
-		if (!strcmp(m->name, own[i]))
-			return true;
-	return appstore_manifest(m, "hidden", 0) != NULL;
+	return m->kind == FW89_MODULE_UI && appstore_manifest(m, "hidden", 0);
 }
 
 int fw89_store_item(int index, struct fw89_store_item *out) {
@@ -1527,6 +1535,28 @@ int fw89_store_item(int index, struct fw89_store_item *out) {
 		        .flasher_only = store_of(m) == &g_s && flasher_only(m->addr)};
 	unlock();
 	return m ? 0 : -ENOENT;
+}
+
+bool fw89_store_handler(const char *ext, char *name, size_t len) {
+	if (!*ext || strlen(ext) > 31 || !enter())
+		return false;
+	const struct appstore_module *m, *best = NULL;
+	for (unsigned i = 0; any() && (m = any_at(i)); i++) {
+		if (m->kind != FW89_MODULE_UI || m->state != APPSTORE_READY ||
+		        (best && strcmp(m->name, best->name) >= 0))
+			continue;
+		const char *decl;
+		for (unsigned k = 0; (decl = appstore_manifest(m, "extension", k)); k++)
+			if (!strcasecmp(decl, ext)) {
+				best = m;
+				break;
+			}
+	}
+	bool found = best && strlen(best->name) < len;
+	if (found)
+		strcpy(name, best->name);
+	unlock();
+	return found;
 }
 
 bool fw89_store_has(const char *name) {
@@ -1772,8 +1802,6 @@ static int install_zip(const struct zip *z, bool inner, struct installing *in) {
 	int ret = zip_look(z, in, &nfiles, &packed);
 	if (!ret && packed && inner)
 		ret = -ENOEXEC;
-	if (!ret && packed)
-		atomic_store(&g_pr.all, packed);
 	/* The packages still to come, for appstore_replacing. */
 	char(*coming)[APPSTORE_NAME_MAX + 1] = NULL;
 	unsigned ncoming = 0;
@@ -1794,13 +1822,16 @@ static int install_zip(const struct zip *z, bool inner, struct installing *in) {
 	}
 	if (!ret && nfiles)
 		ret = shares_alloc(&files, nfiles);
-	/* For the flash all of it is read, and so checked, before anything is written. In memory, where
-	 * it wouldn't fit twice, what is there of a damaged package goes again (loaded). */
+	/* For the flash all of it is checked before anything is written; only the packages of a
+	 * collection, which can be larger than the free memory, are read again one by one. In memory,
+	 * where it wouldn't fit twice, what is there of a damaged package goes again (loaded). */
 	struct zip_data *all = NULL;
 	if (!ret && !in->from) {
 		char bad[PKG_MEMBER_MAX + 1];
-		ret = member_ret(in, bad, zip_read_all(z, &all, bad));
+		ret = member_ret(in, bad, packed ? zip_check_all(z, bad) : zip_read_all(z, &all, bad));
 	}
+	if (!ret && packed)
+		atomic_store(&g_pr.all, packed);
 	for (uint32_t i = 0, at = 0; !ret && i < z->count; i++) {
 		struct zip_member m;
 		struct zip_data d;
@@ -1812,6 +1843,11 @@ static int install_zip(const struct zip *z, bool inner, struct installing *in) {
 			d = all[i];
 			all[i].mem = NULL;
 		} else if (!ret) {
+			if (packed && is_bundled(m.name)) {
+				step_to(-1);
+				progress_part(m.usize);
+				step_to(ST_READ);
+			}
 			ret = member_ret(in, m.name, zip_read(z, &m, &d));
 		}
 		free(room);
@@ -1827,8 +1863,6 @@ static int install_zip(const struct zip *z, bool inner, struct installing *in) {
 			ret = !sub ? -ENOMEM : zip_open(&one, data, size) ? 0 : -ENOEXEC;
 			if (!ret) {
 				sub->to = in->to;
-				step_to(-1);
-				progress_part(size);
 				stem(name, sub->bundle, sizeof(sub->bundle));
 				if (coming)
 					appstore_replacing(in->to, coming + done, ncoming - done);
@@ -1881,21 +1915,82 @@ static int install_zip(const struct zip *z, bool inner, struct installing *in) {
 	return ret;
 }
 
+/* Where a package comes from: the .pkg89 at PATH, or package MEMBER of the collection at PATH.
+ * A library it needs and nobody has is looked for beside it: in the collection, or as
+ * <library>.pkg89 in the same folder. */
+struct source {
+	const char *path;
+	bool collection;
+	unsigned depth;
+	char missing[APPSTORE_NAME_MAX + 1]; /* a library that isn't beside it either */
+	unsigned nloaded;
+	char loaded[8][APPSTORE_NAME_MAX + 1]; /* the packages brought along */
+};
+
+/* Opens package NAME of SRC (NULL: the file SRC names); zip_close it. A collection stores its
+ * packages as they are. */
+static int source_open(const struct source *src, const char *name, struct zip *z) {
+	size_t size = strlen(src->path) + APPSTORE_NAME_MAX + 8;
+	char *path = malloc(size), want[APPSTORE_NAME_MAX + 8];
+	struct stat st;
+	*z = (struct zip){.fd = -1};
+	if (!path)
+		return -ENOMEM;
+	strcpy(path, src->path);
+	snprintf(want, sizeof(want), "%s.pkg89", name ? name : "");
+	if (name && !src->collection) {
+		char *slash = strrchr(path, '/');
+		strcpy(slash ? slash + 1 : path, want);
+	}
+	int fd = open(path, O_RDONLY), ret = fd < 0 ? -errno : 0;
+	free(path);
+	if (ret)
+		return ret;
+	if (fstat(fd, &st) < 0) {
+		ret = -errno;
+		close(fd);
+		return ret;
+	}
+	ret = zip_open_file(z, fd, 0, (uint32_t)st.st_size);
+	z->read = &g_pr.read;
+	if (ret || !name || !src->collection)
+		return ret;
+	struct zip all = *z;
+	struct zip_member m;
+	uint32_t at = 0, i = 0;
+	while (!ret && i++ < all.count) {
+		ret = zip_next(&all, &at, &m);
+		if (!ret && !strcmp(m.name, want))
+			break;
+	}
+	free(all.dir);
+	z->dir = NULL;
+	if (ret || i > all.count)
+		return ret ? ret : -ENOENT;
+	if (m.method)
+		return -ENOTSUP;
+	ret = zip_open_file(z, fd, m.at, m.csize);
+	z->read = &g_pr.read;
+	return ret;
+}
+
 static int install_pkg(const char *path, char *why, size_t len) {
 	struct installing in = {.to = &g_s};
 	stem(path, in.bundle, sizeof(in.bundle));
-	size_t zlen;
-	int err = 0;
-	uint8_t *z = read_file(path, PKG_MAX, &zlen, &err);
-	if (!z)
-		return outcome(err ? err : -EIO, in.bundle, "", why, len);
-	struct zip zip;
-	int ret = -EBADMSG;
-	if (zip_open(&zip, z, zlen))
-		ret = install_zip(&zip, false, &in);
-	else
+	struct source src = {.path = path};
+	struct zip z;
+	int ret = source_open(&src, NULL, &z);
+	if (!ret && z.len > PKG_MAX) {
+		ret = -ENOEXEC;
+	} else if (!ret) {
+		progress_start(z.len);
+		step_to(ST_READ);
+		ret = install_zip(&z, false, &in);
+	} else if (ret == -ENOEXEC) {
+		ret = -EBADMSG;
 		snprintf(in.msg, sizeof(in.msg), "%s", fw89_tr("store.damaged"));
-	free(z);
+	}
+	zip_close(&z);
 	const char *name = in.bundle;
 	if (!ret && in.last[0]) {
 		/* Of several modules the one the package is named after, unless the last one waits. */
@@ -1944,11 +2039,15 @@ static bool names_package(const char *arg, const char *name) {
 }
 
 /* A .pkg89's manifest (its first member, stored: fw89pkg.py pkg): its "title" lines. The package
- * starts at offset AT of the file. *APP: whether it has a program or an app. */
-static bool pkg_title_at(int fd, uint32_t start, bool *app, char *out, size_t len) {
+ * starts at offset AT of the file. *APP: whether it has a program or an app; *INSTALLED (if not NULL): its
+ * "size" line, or 0. */
+static bool pkg_title_at(
+        int fd, uint32_t start, bool *app, uint32_t *installed, char *out, size_t len) {
 	static char buf[1024];
 	ssize_t n = zip_file_at(fd, start, buf, sizeof(buf) - 1);
 	*app = false;
+	if (installed)
+		*installed = 0;
 	if (n < 30 || rd32((uint8_t *)buf) != 0x04034b50 || rd16((uint8_t *)buf + 8) != 0)
 		return false;
 	uint32_t size = rd32((uint8_t *)buf + 18), nl = rd16((uint8_t *)buf + 26),
@@ -1964,8 +2063,11 @@ static bool pkg_title_at(int fd, uint32_t start, bool *app, char *out, size_t le
 		if (mf[i] == '\n' || mf[i] == '\r')
 			mf[i] = 0;
 	mf[size] = 0;
-	for (uint32_t i = 0; i < size; i += (uint32_t)strlen(mf + i) + 1)
+	for (uint32_t i = 0; i < size; i += (uint32_t)strlen(mf + i) + 1) {
 		*app |= !strncmp(mf + i, "elf=", 4) && ends_with(mf + i, ".elf");
+		if (installed && !strncmp(mf + i, "size=", 5))
+			*installed = (uint32_t)strtoul(mf + i + 5, NULL, 10);
+	}
 	const char *t = manifest_title(mf, size + 1);
 	if (t)
 		snprintf(out, len, "%s", t);
@@ -1974,14 +2076,14 @@ static bool pkg_title_at(int fd, uint32_t start, bool *app, char *out, size_t le
 
 static bool pkg_file_title(int fd, char *out, size_t len) {
 	bool app;
-	return pkg_title_at(fd, 0, &app, out, len);
+	return pkg_title_at(fd, 0, &app, NULL, out, len);
 }
 
 /* Whether the package at offset START has an app or a program; its title in OUT, if any. */
 static bool pkg_file_info(int fd, uint32_t start, char *out, size_t len) {
 	bool app;
 	out[0] = 0;
-	pkg_title_at(fd, start, &app, out, len);
+	pkg_title_at(fd, start, &app, NULL, out, len);
 	return app;
 }
 
@@ -2018,6 +2120,36 @@ static bool elf_file_title(int fd, char *out, size_t len) {
 		return t != NULL;
 	}
 	return false;
+}
+
+/* About what a module's file takes in the apps area (fw89pkg.py installed_size). */
+static uint32_t elf_file_size(int fd) {
+	uint8_t eh[52], sh[40];
+	if (zip_file_at(fd, 0, eh, sizeof(eh)) != sizeof(eh) || memcmp(eh, "\177ELF\1\1", 6))
+		return 0;
+	uint32_t shoff = rd32(eh + 32), shnum = rd16(eh + 48), size = 0;
+	for (uint32_t i = 1; i < shnum; i++) {
+		if (zip_file_at(fd, shoff + i * sizeof(sh), sh, sizeof(sh)) != sizeof(sh))
+			return 0;
+		if (rd32(sh + 8) & 2 /* SHF_ALLOC */ && rd32(sh + 4) != 8 /* SHT_NOBITS */)
+			size += rd32(sh + 20);
+	}
+	return ((size + APPSTORE_PAGE - 1) & ~(APPSTORE_PAGE - 1)) + APPSTORE_PAGE;
+}
+
+uint32_t fw89_store_needs(const char *path) {
+	int fd = open(path, O_RDONLY);
+	if (fd < 0)
+		return 0;
+	uint32_t size;
+	char title[2];
+	bool app;
+	if (ends_with(path, ".pkg89"))
+		pkg_title_at(fd, 0, &app, &size, title, sizeof(title));
+	else
+		size = elf_file_size(fd);
+	close(fd);
+	return size;
 }
 
 int fw89_store_title(const char *what, char *out, size_t len) {
@@ -2205,65 +2337,6 @@ unsigned fw89_store_users(const char *arg, char *list, size_t len) {
 }
 
 /* --- Running a package without installing it --------------------------------------------------- */
-
-/* Where a package comes from: the .pkg89 at PATH, or package MEMBER of the collection at PATH.
- * A library it needs and nobody has is looked for beside it: in the collection, or as
- * <library>.pkg89 in the same folder. */
-struct source {
-	const char *path;
-	bool collection;
-	unsigned depth;
-	char missing[APPSTORE_NAME_MAX + 1]; /* a library that isn't beside it either */
-	unsigned nloaded;
-	char loaded[8][APPSTORE_NAME_MAX + 1]; /* the packages brought along */
-};
-
-/* Opens package NAME of SRC (NULL: the file SRC names); zip_close it. A collection stores its
- * packages as they are. */
-static int source_open(const struct source *src, const char *name, struct zip *z) {
-	size_t size = strlen(src->path) + APPSTORE_NAME_MAX + 8;
-	char *path = malloc(size), want[APPSTORE_NAME_MAX + 8];
-	struct stat st;
-	*z = (struct zip){.fd = -1};
-	if (!path)
-		return -ENOMEM;
-	strcpy(path, src->path);
-	snprintf(want, sizeof(want), "%s.pkg89", name ? name : "");
-	if (name && !src->collection) {
-		char *slash = strrchr(path, '/');
-		strcpy(slash ? slash + 1 : path, want);
-	}
-	int fd = open(path, O_RDONLY), ret = fd < 0 ? -errno : 0;
-	free(path);
-	if (ret)
-		return ret;
-	if (fstat(fd, &st) < 0) {
-		ret = -errno;
-		close(fd);
-		return ret;
-	}
-	ret = zip_open_file(z, fd, 0, (uint32_t)st.st_size);
-	z->read = &g_pr.read;
-	if (ret || !name || !src->collection)
-		return ret;
-	struct zip all = *z;
-	struct zip_member m;
-	uint32_t at = 0, i = 0;
-	while (!ret && i++ < all.count) {
-		ret = zip_next(&all, &at, &m);
-		if (!ret && !strcmp(m.name, want))
-			break;
-	}
-	free(all.dir);
-	z->dir = NULL;
-	if (ret || i > all.count)
-		return ret ? ret : -ENOENT;
-	if (m.method)
-		return -ENOTSUP;
-	ret = zip_open_file(z, fd, m.at, m.csize);
-	z->read = &g_pr.read;
-	return ret;
-}
 
 static bool zip_has(const struct zip *z, const char *want, bool inner);
 
@@ -3308,6 +3381,13 @@ int fw89_store_item(int index, struct fw89_store_item *out) {
 	return -ENOENT;
 }
 
+bool fw89_store_handler(const char *ext, char *name, size_t len) {
+	(void)ext;
+	(void)name;
+	(void)len;
+	return false;
+}
+
 bool fw89_store_has(const char *name) {
 	(void)name;
 	return false;
@@ -3316,6 +3396,11 @@ bool fw89_store_has(const char *name) {
 int fw89_store_find(const char *name) {
 	(void)name;
 	return -ENOENT;
+}
+
+uint32_t fw89_store_needs(const char *path) {
+	(void)path;
+	return 0;
 }
 
 int fw89_store_title(const char *what, char *out, size_t len) {

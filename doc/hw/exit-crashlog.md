@@ -110,7 +110,7 @@ crashed process) stored from the block's end downwards; the record holds its loc
 
 ## What FW89 does
 
-FW89 writes its crash reports and turn-off records here in the stock's format (decisions.md D101,
+FW89 writes its crash reports, and turn-off records for faults only ([logs.md](../logs.md)), here in the stock's format (decisions.md D101,
 library siesexit). The report goes into records of kind 0x89 behind its exit record; their layout,
 the write order and the free-space rules are in siesexit's
 [doc/stock-exit.md](../../third_party/siesexit/doc/stock-exit.md). The stock-visible exit record is

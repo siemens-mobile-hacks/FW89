@@ -72,8 +72,12 @@ class S66Shell(Base):
         self.assertEqual(table.count('.panel = FW89_PANEL_LH15KAH2'), 3)
         self.assertEqual(table.count('.panel = FW89_PANEL_L2F50250'), 1)
         self.assertEqual(table.count('.panel = FW89_PANEL_S6B33B2'), 1)
-        self.assertEqual(table.count('.panel_width = 130, .panel_height = 130'), 4)
-        self.assertEqual(table.count('[FW89_ROLE_VOLUME_UP]'), 8)
+        self.assertEqual(table.count('.eefull = 0xa0220000'), 10)
+        self.assertEqual(table.count('.eefull = 0xa1fc0000'), 6)
+        self.assertEqual(table.count('[FW89_ROLE_VOLUME_UP]'), 5)
+        # The CX75, M75 and CF75 have the stock's camera and play keys there (R65_SIDE_KEYS).
+        self.assertEqual(table.count('[FW89_ROLE_CAMERA]'), 3)
+        self.assertEqual(table.count('[FW89_ROLE_PLAY_PAUSE]'), 3)
         self.assertEqual(table.count('[FW89_ROLE_CENTER]'), 16)
         for name in ('s66', 's65', 'cx65', 'cx70', 'm65', 'c75', 'me75', 'cx75', 'm75', 'sk65', 'c65',
                      'c72', 'cf75', 'sl65', 'sp65', 'c6v'):
@@ -181,7 +185,7 @@ class Overlay(Base):
              (r'^start = 0xA1000000\nsize = 0x800000', 'start = 0xA1020000\nsize = 0x7E0000')),
             ('region "apps_low" isn\'t aligned to the 0x20000 erase block', 's75',
              (r'^start = 0xA0800000\nsize = 0x800000', 'start = 0xA0800000\nsize = 0x7F0000'),
-             (r'^start = 0xA1000000\nsize = 0x2FA0000', 'start = 0xA0FF0000\nsize = 0x2FB0000')),
+             (r'^start = 0xA1000000\nsize = 0x800000', 'start = 0xA0FF0000\nsize = 0x810000')),
             ('the flash map ends at A3FC0000', 'el71',
              (r'^\[\[flash.region\]\]\nname = "EXIT"\nkind = "spare"\nstart = 0xA3FC0000\n'
               r'size = 0x40000\n', '')),

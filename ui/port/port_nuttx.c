@@ -44,6 +44,7 @@
 #ifdef FW89_ERASE_DRIVES
 #include "sdk_port.h"
 #include "sgold_format.h"
+#include "start_piece.h"
 #endif
 
 #ifdef FW89_RAMBOOT
@@ -64,12 +65,12 @@
 /* SGOLD transfers synchronously. Let LVGL finish rendering even a full
  * invalidation before the first DIF word. Partial mode still bounds a
  * small redraw to the changed area. Keep the 46,464-byte buffer in SDRAM. */
-static uint16_t buf1[UI_SCREEN_W * UI_SCREEN_H] __attribute__((aligned(4)));
+static uint16_t buf1[UI_MAX_W * UI_MAX_H] __attribute__((aligned(4)));
 static uint16_t *const buf2 = NULL;
 #else
 /* Rendered here, sent by DMA (hal/dif cleans the D-cache first). */
-static uint16_t buf1[UI_SCREEN_W * BUF_ROWS] __attribute__((section(".sram_noinit"), aligned(4)));
-static uint16_t buf2[UI_SCREEN_W * BUF_ROWS] __attribute__((section(".sram_noinit"), aligned(4)));
+static uint16_t buf1[UI_MAX_W * BUF_ROWS] __attribute__((section(".sram_noinit"), aligned(4)));
+static uint16_t buf2[UI_MAX_W * BUF_ROWS] __attribute__((section(".sram_noinit"), aligned(4)));
 #endif
 
 static sem_t flush_sem;
@@ -152,7 +153,7 @@ void ui_port_switch_off(void) {
 }
 
 void ui_port_restart(void) {
-#ifndef FW89_SGOLD_FULL
+#if UI_HAS_RESTART
 	frozen = true;
 	if (ui_power_restart())
 		return;
@@ -197,7 +198,7 @@ static struct {
 	uint16_t *px;
 	uint32_t frames;
 	unsigned stale_rows;
-	uint8_t stale[(UI_SCREEN_H + 7) / 8];
+	uint8_t stale[(UI_MAX_H + 7) / 8];
 } fc;
 
 static void frame_copy(int x1, int y1, int x2, int y2, const uint16_t *px) {
@@ -323,6 +324,10 @@ static void refr_event(lv_event_t *e) {
 	uint32_t total = GFX_NOW() - refr.t0;
 	GFX_ADD_US(GFX_REFRESH, total, refr.px);
 	GFX_ADD_US(GFX_RENDER, total - refr.wait, refr.px);
+}
+
+static void drawing_event(lv_event_t *e) {
+	display_set_drawing(lv_event_get_code(e) == LV_EVENT_INVALIDATE_AREA);
 }
 
 static void flush_cb(lv_display_t *disp, const lv_area_t *a, uint8_t *px) {
@@ -485,6 +490,12 @@ static void command_in(void) {
 /* Everything LVGL runs on the UI thread's own stack: rendering needs more than the caller has. */
 static int setup(void) {
 	sem_init(&flush_sem, 0, 0);
+#if UI_DENSITY_COMPACT
+	struct display_info panel;
+	display_get_info(&panel);
+	ui_screen_width = panel.width;
+	ui_screen_height = panel.height;
+#endif
 	lv_init();
 	lv_tick_set_cb(tick_ms);
 	lv_display_t *disp = lv_display_create(UI_SCREEN_W, UI_SCREEN_H);
@@ -496,6 +507,8 @@ static int setup(void) {
 	lv_display_set_flush_wait_cb(disp, flush_wait_cb);
 	lv_display_add_event_cb(disp, refr_event, LV_EVENT_REFR_START, NULL);
 	lv_display_add_event_cb(disp, refr_event, LV_EVENT_REFR_READY, NULL);
+	lv_display_add_event_cb(disp, drawing_event, LV_EVENT_INVALIDATE_AREA, NULL);
+	lv_display_add_event_cb(disp, drawing_event, LV_EVENT_REFR_READY, NULL);
 	if (FRAME_COPY) {
 		fc.px = malloc((size_t)UI_SCREEN_W * UI_SCREEN_H * 2);
 		frame_stale();
@@ -536,6 +549,9 @@ static int setup(void) {
 	ui_core_read_cfg(CFG_CARD);
 #endif
 	ui_core_init();
+#if defined(FW89_SGOLD_FULL) && !defined(FW89_RAMBOOT)
+	ui_start_piece();
+#endif
 	slider_in(input_slider_levels(), true);
 	lv_refr_now(disp);
 	ui_port_lit();

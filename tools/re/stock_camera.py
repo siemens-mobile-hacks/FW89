@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: MIT
-"""Extract verified direct-CIF cold starts for third_party/siecamera. See doc/hw/camera-stock.md.
+"""Extract verified camera cold starts for third_party/siecamera. See doc/hw/camera-stock.md.
 
 FW89_FULLFLASH_EL71=... FW89_FULLFLASH_E71=... python3 tools/re/stock_camera.py --check
 """
@@ -9,8 +9,13 @@ import os
 from pathlib import Path
 import struct
 
-# ROM list, descriptor bases and hashes over count-prefixed tables in execution order.
+# ROM list, descriptor bases and hashes over count-prefixed tables in execution order. The S75's
+# descriptors are searched for (S75_LENGTHS): v40 and v47 have the same tables at other addresses.
 PROFILES = {
+    's75': (None, {
+        9: (None, '881a560648b4b853d8c05fb35cdb43f26a4ae1b4de49c92ecd2b1e7cc40ac75f'),
+        10: (None, 'a690ae53824f5dab554710d2da068b64901ad14b19214ec841dad993c71856ba'),
+    }),
     'el71': (0xa083e910, {
         9: (0xa12ec84c, '7bb559b500f27767a6cac0af227830242fd77fe7c9ba276c765d8d5332fd8880'),
         10: (0xa12eca1c, '87656637089e02462a143cc47d2705bc1d086ce1627340567df55fce57d6d834'),
@@ -25,10 +30,45 @@ PROFILES = {
 
 # The cold start's table numbers in the stock's order (doc/hw/camera-stock.md): OmniVision
 # A06E94CC/A06E93FC/A06E9368, Micron A06EA8AC..A06EA8C0 then the defaults' 2, 10, 16.
+S75_LENGTHS = {9: {0: 139, 14: 32, 12: 2, 1: 3, 9: 5, 17: 33, 19: 17},
+               10: {0: 114, 1: 7, 17: 3, 13: 4, 2: 1, 10: 1, 16: 4, 20: 4, 23: 3}}
 TABLES = ((0, 12, 1, 9, 19), (0, 23, 28, 1, 17, 13, 2, 10, 16))
 
 
+def tables_for(phone, sensor):
+    if phone == 's75':
+        # The last two tables select preview and still. See doc/hw/s75-camera.md.
+        return (0, 1, 17, 13, 2, 10, 16, 20, 23) if sensor == 10 else (0, 14, 12, 1, 9, 17, 19)
+    return TABLES[sensor == 10]
+
+
+def s75_descriptors(sensor, data):
+    """Every address whose {pointer, length} pairs have the sensor's table lengths."""
+    lengths = S75_LENGTHS[sensor]
+    first = struct.pack('<I', lengths[0])
+    off = data.find(first, 4)
+    while off >= 0:
+        base = off - 4
+        if off % 4 == 0 and base + 24 * 8 <= len(data) and all(
+                struct.unpack_from('<I', data, base + i * 8 + 4)[0] == n
+                for i, n in lengths.items()):
+            yield 0xa0000000 + base
+        off = data.find(first, off + 1)
+
+
+# The brightness tables (doc/hw/camera-stock.md, "Brightness"): seven descriptors, the brightest
+# first; the same values on every phone.
+EXPOSURE_FIRST = {8: 2, 9: 2, 10: 3}
+EXPOSURE_LEVELS = 7
+EXPOSURE_HASHES = {
+    8: '4d5d4a26443c5784e496a4c02094b39edb06a5895ff09380c39e8941ea667fb3',
+    9: '6ffdca296efa7060caa66ea932177b40ee4130c6dd43bb11324fd476fd34a074',
+    10: 'bf5c1f6bf06b3fa49196ae80dbc3b3c8852bb2db5f168b2e34391aaba1e82ee9',
+}
+
+
 def extract(phone, data):
+    """{sensor: (startup script, brightness script)}, count-prefixed tables."""
     def read(address, length):
         off = address - 0xa0000000
         if off < 0 or off + length > len(data):
@@ -36,18 +76,30 @@ def extract(phone, data):
         return data[off:off + length]
 
     address, sensors = PROFILES[phone]
-    if read(address, len(sensors) + 1) != bytes(sensors) + b'\0':
+    if phone != 's75' and read(address, len(sensors) + 1) != bytes(sensors) + b'\0':
         raise ValueError(f'{phone}: unrecognized camera list')
     result = {}
-    for sensor, (base, digest) in sensors.items():
-        script = bytearray()
-        for index in TABLES[sensor == 10]:
-            pointer, count = struct.unpack('<IB', read(base + index * 8, 5))
-            script.append(count)
-            script.extend(read(pointer, count * (4 if sensor == 10 else 2)))
-        if hashlib.sha256(script).hexdigest() != digest:
+    for sensor, (fixed, digest) in sensors.items():
+        for base in (fixed,) if fixed else s75_descriptors(sensor, data):
+            def tables(indices):
+                script = bytearray()
+                for index in indices:
+                    pointer, count = struct.unpack('<IB', read(base + index * 8, 5))
+                    script.append(count)
+                    script.extend(read(pointer, count * (4 if sensor == 10 else 2)))
+                return script
+            first = EXPOSURE_FIRST[sensor]
+            try:
+                script = tables(tables_for(phone, sensor))
+                exposure = tables(range(first, first + EXPOSURE_LEVELS))
+            except ValueError:
+                continue
+            if (hashlib.sha256(script).hexdigest() == digest and
+                    hashlib.sha256(exposure).hexdigest() == EXPOSURE_HASHES[sensor]):
+                result[sensor] = script, exposure
+                break
+        else:
             raise ValueError(f'{phone}: unverified camera tables for sensor {sensor}')
-        result[sensor] = script
     return result
 
 
@@ -67,17 +119,19 @@ def generate(phones, gen, log=print):
             log(f'WARNING: {exc}, camera disabled on {phone}')
             continue
         entries = []
-        for sensor, script in scripts.items():
+        for sensor, (script, exposure) in scripts.items():
             name = f'{phone}_sensor_{sensor}'
-            tables = TABLES[sensor == 10]
-            lines.append(f'static const uint8_t {name}[] = {{')
-            for i in range(0, len(script), 20):
-                lines.append('    ' + ','.join(map(str, script[i:i+20])) + ',')
-            lines.append('};')
+            tables = tables_for(phone, sensor)
+            for array, values in (name, script), (name + '_exposure', exposure):
+                lines.append(f'static const uint8_t {array}[] = {{')
+                for i in range(0, len(values), 20):
+                    lines.append('    ' + ','.join(map(str, values[i:i+20])) + ',')
+                lines.append('};')
             lines.append(f'static const uint8_t {name}_tables[] = {{{", ".join(map(str, tables))}}};')
-            entries.append(f'    {{{sensor}, {name}, sizeof({name}), {name}_tables, {len(tables)}}},')
+            entries.append(f'    {{{sensor}, {name}, sizeof({name}), {name}_tables, {len(tables)}, '
+                           f'{name}_exposure, sizeof({name}_exposure)}},')
         lines += [f'static const struct siecamera_script {phone}_scripts[] = {{',
-                  *entries, '    {0, NULL, 0, NULL, 0}', '};', f'#define CAMERA_{key} {phone}_scripts']
+                  *entries, '    {0}', '};', f'#define CAMERA_{key} {phone}_scripts']
     target = gen / 'fw89_camera.h'
     text = '\n'.join(lines) + '\n'
     if not target.exists() or target.read_text() != text:

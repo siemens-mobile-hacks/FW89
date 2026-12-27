@@ -5,15 +5,9 @@
  * (test/ui/<name>.walk, shared with the emulator walk test/emu/uidemo.py) drives the keys.
  *
  *   ui_host_<board> --walk FILE --out DIR [--goldens DIR] [--prefix P] [--update]
- *              [--root DIR] [--httpd PORT | --httpd-tls PORT] [--rtc not-set]
+ *              [--root DIR]
  *
- * --httpd PORT serves the phone's test page (services/init/src/httpd.c) on the loopback port
- * for the walk (a fixed one: it is in the screenshots): "{httpd}" in a line becomes
- * "127.0.0.1:<port>". --httpd-tls PORT is the same server with --tls (httpd_tls.c: Mbed TLS
- * and the test certificate), for the browser's https://: "{https}" becomes "127.0.0.1:<port>".
  * --root DIR: "{root}" in a line becomes DIR (the source tree, for the walks' pictures).
- * --rtc not-set makes the RTC report a clock that never was set, as a phone without its time
- * does at start (the TLS client refuses then: the "clock not set" screen).
  *
  * Walk file lines (# comments):
  *   cfg KEY=VALUE...     fw89 test-cfg
@@ -33,7 +27,8 @@
  *                        (tools/emu/screen.py compare_frame)
  *   expect PATH          the front path (ui-state) must be PATH
  *   await PATH           time passes until the front path is PATH (a timer), at most 10 s
- *   ui CMD ARGS...       a UI console command, on the UI thread ("ui browser fetch URL")
+ *   inbox ...            (host) what a Bluetooth device sends (inbox.c)
+ *   ui CMD ARGS...       a UI console command, on the UI thread ("ui pictures open FILE")
  *   until CMD ARGS...    time passes until the UI console command returns 0 ("until pictures
  *                        idle": an app's threads are done), at most 10 s
  *   svc speed            start with empty key 7 in the test output directory
@@ -75,7 +70,8 @@
  *                        waits the rest at LEVEL (6.5, 52, 104 or 208 MHz)
  *   imei DIGITS|unknown  the IMEI platform/imei.h gives from now on (at first the emulator's
  *                        default test one, 490154203237518)
- *   text @KEY|TEXT       (host) a visible label reads so: the string KEY, or TEXT
+ *   text @KEY|TEXT       (host) a visible label reads so: the string KEY, or TEXT; more than one
+ *                        with | between them: any of them
  *   label WORD dots|fits|waits|moves  (host) the visible label that begins with WORD is cut off
  *                        with dots, is whole, scrolls but is at its beginning, or has moved on
  *   host-only LINE       LINE here only (the emulator skips it); emu-only LINE is skipped here
@@ -99,6 +95,7 @@
 #include <platform/input.h>
 #include <platform/logs.h>
 #include <platform/display.h>
+#include <platform/board.h>
 #include <platform/rtc.h>
 #include <platform/sgold_storage.h>
 
@@ -122,12 +119,9 @@ void lodepng_free(void *ptr);
 #include <fw89/system/speed.h>
 #include "ui/port.h"
 #include "ui_assert.h"
-#include "httpd.h"
 
-/* The phone's RTC state (platform/rtc.h): set, unless the walk is about a clock that isn't. */
-static enum rtc_state rtc = RTC_STATE_OK;
 enum rtc_state rtc_state(void) {
-	return rtc;
+	return RTC_STATE_OK;
 }
 
 void rtc_set_zone(const struct rtc_zone *zone) {
@@ -250,7 +244,7 @@ int platform_exit_read(uint32_t id, uint32_t *time, char *name, size_t name_size
 	        "where: arm/arm_dataabort.c:169 panic\n\nlast lines:\n"
 	        "2026-12-25 14:36:52 up=85.020 storaged: mounted /card\n"
 	        "2026-12-25 14:36:55 up=88.410 mediad: scan 1 in 2370 ms, 214 files, 3 read\n"
-	        "2026-12-25 14:36:59 up=92.900 ui: started browser\n" AT
+	        "2026-12-25 14:36:59 up=92.900 ui: started agave\n" AT
 	        "arm_dataabort: Data abort. PC: a0001234 FAR: 30000000 FSR: 00000005\n\ndump:\n" AT
 	        "dump_assert_info: Assertion failed panic: at file: arm/arm_dataabort.c:169 task: "
 	        "fw89_main\n" AT
@@ -306,6 +300,25 @@ bool fw89_storage_readonly(void) {
 	return false;
 }
 
+static bool torch_lit;
+
+bool display_torch_available(void) {
+	struct platform_board_device device;
+	platform_board_device(&device);
+	return !strcmp(device.model, "EL71") || !strcmp(device.model, "S75");
+}
+
+bool display_torch_on(void) {
+	return torch_lit;
+}
+
+int display_torch_set(bool enable) {
+	if (!display_torch_available())
+		return -ENODEV;
+	torch_lit = enable;
+	return 0;
+}
+
 /* The panel (platform/display.h), for javad's frame buffer: the runner's screen. */
 void display_get_info(struct display_info *info) {
 	*info = (struct display_info){.width = UI_SCREEN_W, .height = UI_SCREEN_H, .panel = "host"};
@@ -322,8 +335,8 @@ void display_get_info(struct display_info *info) {
 __attribute__((weak)) uint32_t sms_arrive(const char *number, const char *text);
 __attribute__((weak)) uint32_t sms_command(const char *what);
 
-static uint16_t fb[UI_SCREEN_W * UI_SCREEN_H];
-static uint16_t buf1[UI_SCREEN_W * BUF_ROWS], buf2[UI_SCREEN_W * BUF_ROWS];
+static uint16_t fb[UI_MAX_W * UI_MAX_H];
+static uint16_t buf1[UI_MAX_W * BUF_ROWS], buf2[UI_MAX_W * BUF_ROWS];
 static int failures;
 
 /* The telephony stand-in ("svc telephony"): its requests, in order, for "saw". */
@@ -342,6 +355,7 @@ static pthread_mutex_t tel_lock = PTHREAD_MUTEX_INITIALIZER;
 void runner_note(const char *text);
 __attribute__((weak)) bool phone_command(int argc, char *argv[]);
 __attribute__((weak)) void phone_code_answer(unsigned op, bool ok);
+__attribute__((weak)) bool inbox_command(int argc, char *argv[]); /* inbox.c */
 
 void runner_note(const char *text) {
 	pthread_mutex_lock(&tel_lock);
@@ -511,7 +525,10 @@ static void powerd_serve(void) {
 				snprintf(tel_ops[tel_n++], sizeof(tel_ops[0]), "vibrate %d %d",
 				        (int)req.id, (int)req.value);
 			pthread_mutex_unlock(&tel_lock);
-			status = 0;
+			req.value = req.value ? 78 : 0;
+			if (asked)
+				bus_reply(powerd_bus, &m, 0, &req, sizeof(req));
+			continue;
 		}
 		if (asked)
 			bus_reply(powerd_bus, &m, status, NULL, 0);
@@ -648,9 +665,9 @@ static int standin_start(void) {
 
 /* "--data": the settings' and the apps' files are in the output directory, none at first. */
 static void data_start(const char *dir) {
-	static const char *const files[] = {"alarm.list", "app-sounds", "calendar.events-v2",
-	        "calendar.reminded", "calendar.reminders", "contacts.vcf", "messages.draft",
-	        "missed.unseen"};
+	static const char *const files[] = {"alarm.list", "app-camera", "app-sounds",
+	        "calculator.prefs", "calendar.events-v2", "calendar.reminded", "calendar.reminders",
+	        "contacts.vcf", "messages.draft", "missed.unseen"};
 	for (unsigned i = 0; i < sizeof(files) / sizeof(files[0]); i++) {
 		char path[512];
 		snprintf(path, sizeof(path), "%s/%s", dir, files[i]);
@@ -856,8 +873,8 @@ static void press(uint8_t role, uint8_t code, uint32_t hold) {
 }
 
 static int write_png(const char *path) {
-	static uint8_t rgb[UI_SCREEN_W * UI_SCREEN_H * 3];
-	for (size_t i = 0; i < sizeof(fb) / sizeof(fb[0]); i++) {
+	static uint8_t rgb[UI_MAX_W * UI_MAX_H * 3];
+	for (size_t i = 0; i < (size_t)UI_SCREEN_W * UI_SCREEN_H; i++) {
 		uint16_t c = fb[i];
 		uint8_t r = c >> 11, g = (c >> 5) & 0x3F, b = c & 0x1F;
 		rgb[i * 3] = (uint8_t)(r << 3 | r >> 2);
@@ -887,9 +904,37 @@ out:
 }
 
 #define SHOT_BIG    (UI_SCREEN_H == 320)
-#define SHOT_STATUS (SHOT_BIG ? 22u : 14u)
-#define SHOT_TITLE  (SHOT_BIG ? 48u : 32u)
-#define SHOT_KEYS   (SHOT_BIG ? 294u : 160u)
+#define SHOT_STATUS (UI_SQUARE ? 0u : SHOT_BIG ? 22u : 14u)
+#define SHOT_TITLE  (UI_SQUARE ? 18u : SHOT_BIG ? 48u : 32u)
+#define SHOT_KEYS   (UI_SCREEN_H - UI_BAR_SOFTKEY)
+
+/* --redraw: what a step left on the screen that a redraw of all of it doesn't show, or NULL. */
+static const char *stale(lv_display_t *d) {
+	static uint16_t was[UI_MAX_W * UI_MAX_H];
+	static char msg[96];
+	uint32_t px = key_px, changed = key_changed;
+	unsigned areas = key_areas, n = 0;
+	int first = -1;
+
+	lv_refr_now(d);
+	memcpy(was, fb, sizeof(was));
+	lv_obj_invalidate(lv_screen_active());
+	lv_refr_now(d);
+	key_px = px;
+	key_changed = changed;
+	key_areas = areas;
+	for (int i = 0; i < UI_SCREEN_W * UI_SCREEN_H; i++)
+		if (was[i] != fb[i]) {
+			if (first < 0)
+				first = i;
+			n++;
+		}
+	if (!n)
+		return NULL;
+	snprintf(msg, sizeof(msg), "%u stale pixels, the first at %d,%d", n, first % UI_SCREEN_W,
+	        first / UI_SCREEN_W);
+	return msg;
+}
 
 static int by_colour(const void *a, const void *b) {
 	uint32_t x = *(const uint32_t *)a, y = *(const uint32_t *)b;
@@ -898,7 +943,7 @@ static int by_colour(const void *a, const void *b) {
 
 /* The pixels of rows from..to that are not of their most common colour, *paper. */
 static unsigned ink(const unsigned char *rgb, unsigned from, unsigned to, uint32_t *paper) {
-	static uint32_t colours[UI_SCREEN_W * UI_SCREEN_H];
+	static uint32_t colours[UI_MAX_W * UI_MAX_H];
 	unsigned n = 0, most = 0, run = 0;
 	for (size_t i = (size_t)from * UI_SCREEN_W; i < (size_t)to * UI_SCREEN_W; i++)
 		colours[n++] = (uint32_t)rgb[i * 3] << 16 | (uint32_t)rgb[i * 3 + 1] << 8 | rgb[i * 3 + 2];
@@ -985,6 +1030,7 @@ static const char *label_state(const char *word) {
 
 static const char *texts; /* --texts */
 static int cut_strings;
+static bool texts_off; /* the walk's "texts off" */
 
 static bool own_string(const char *text) {
 	for (int i = 0; i < UI_STR_COUNT; i++) {
@@ -1047,8 +1093,7 @@ static bool glyph_metrics(void) {
 
 int main(int argc, char *argv[]) {
 	const char *walk = NULL, *out = NULL, *goldens = NULL, *prefix = "", *root = NULL;
-	bool data = false, update = false, tls = false, px_log = false;
-	unsigned httpd_port = 0;
+	bool data = false, update = false, px_log = false, redraw = false;
 	for (int i = 1; i < argc; i++) {
 		if (!strcmp(argv[i], "--walk") && i + 1 < argc)
 			walk = argv[++i];
@@ -1070,20 +1115,12 @@ int main(int argc, char *argv[]) {
 			sdk_port_set_dirs(out, out); /* after --out: those of the walk before, as at a restart */
 		else if (!strcmp(argv[i], "--px"))
 			px_log = true;
-		else if ((!strcmp(argv[i], "--httpd") || !strcmp(argv[i], "--httpd-tls")) &&
-		         i + 1 < argc) {
-			if (httpd_port) {
-				fprintf(stderr, "ui_host: one test server: --httpd or --httpd-tls\n");
-				return 2;
-			}
-			tls = !strcmp(argv[i], "--httpd-tls");
-			httpd_port = (unsigned)strtoul(argv[++i], NULL, 10); /* 0: any free port */
-		} else if (!strcmp(argv[i], "--rtc") && i + 1 < argc && !strcmp(argv[++i], "not-set"))
-			rtc = RTC_STATE_NOT_SET;
+		else if (!strcmp(argv[i], "--redraw"))
+			redraw = true;
 		else {
 			fprintf(stderr,
 			        "usage: %s --walk FILE --out DIR [--goldens DIR] [--prefix P] [--root DIR] [--data|--data-kept] [--update] [--texts LANG] "
-			        "[--httpd PORT | --httpd-tls PORT] [--rtc not-set] [--px]\n",
+			        "[--px] [--redraw]\n",
 			        argv[0]);
 			return 2;
 		}
@@ -1099,6 +1136,10 @@ int main(int argc, char *argv[]) {
 		return 1;
 	}
 
+#if UI_DENSITY_COMPACT
+	if (getenv("FW89_TEST_SQUARE"))
+		ui_screen_width = ui_screen_height = 130;
+#endif
 	lv_init();
 	lv_tick_set_cb(tick);
 	lv_display_t *d = lv_display_create(UI_SCREEN_W, UI_SCREEN_H);
@@ -1114,16 +1155,6 @@ int main(int argc, char *argv[]) {
 	}
 	advance(100);
 
-	if (httpd_port) {
-		unsigned count;
-		bool serving_tls;
-
-		if (httpd_start(httpd_port, tls) < 0 ||
-		    httpd_status(&httpd_port, &serving_tls, &count) < 0 || serving_tls != tls) {
-			fprintf(stderr, "ui_host: the test HTTP server did not start\n");
-			return 2;
-		}
-	}
 	FILE *f = fopen(walk, "r");
 	if (!f) {
 		fprintf(stderr, "ui_host: %s: %s\n", walk, strerror(errno));
@@ -1145,22 +1176,13 @@ int main(int argc, char *argv[]) {
 			snprintf(tail, sizeof(tail), "%s", at + 6);
 			snprintf(at, sizeof(line) - (size_t)(at - line), "%s%s", root, tail);
 		}
-		if (httpd_port) {
-			char *at;
-			const char *mark = tls ? "{https}" : "{httpd}";
-			size_t ml = strlen(mark);
-
-			while ((at = strstr(line, mark))) {
-				char tail[256];
-				snprintf(tail, sizeof(tail), "%s", at + ml);
-				snprintf(at, sizeof(line) - (size_t)(at - line), "127.0.0.1:%u%s", httpd_port,
-				         tail);
-			}
-		}
-		if (texts) {
+		if (texts && !texts_off) {
 			cut_texts(lv_screen_active(), walk, lineno - 1);
 			cut_texts(lv_layer_top(), walk, lineno - 1);
 		}
+		const char *left = redraw ? stale(d) : NULL;
+		if (left)
+			fail(walk, lineno - 1, left);
 		int ac = split(line, av, 16);
 		if (ac > 1 && !strcmp(av[0], "host-only")) {
 			memmove(av, av + 1, (size_t)(ac - 1) * sizeof(av[0]));
@@ -1270,8 +1292,9 @@ int main(int argc, char *argv[]) {
 			else
 				fail(walk, lineno, "unknown key");
 		} else if (!strcmp(av[0], "px") && ac == 2) {
-			unsigned long max = !strcmp(av[1], "partial") ? UI_SCREEN_W * UI_SCREEN_H - 1
-			                                             : strtoul(av[1], NULL, 10);
+			unsigned long max = !strcmp(av[1], "partial")
+			                            ? (unsigned long)UI_SCREEN_W * UI_SCREEN_H - 1
+			                            : strtoul(av[1], NULL, 10);
 			if (key_px > max) {
 				snprintf(msg, sizeof(msg), "redrew %lu pixels in %u areas, more than %lu",
 				        (unsigned long)key_px, key_areas, max);
@@ -1309,9 +1332,14 @@ int main(int argc, char *argv[]) {
 		} else if (!strcmp(av[0], "text") && ac >= 2) {
 			for (int i = 2; i < ac; i++) /* words, as split() left them */
 				av[i][-1] = ' ';
-			const char *text = av[1][0] == '@' ? ui_tr(av[1] + 1) : av[1];
-			if (!shows(lv_screen_active(), text) && !shows(lv_layer_top(), text) &&
-			        !shows(lv_layer_sys(), text))
+			bool on = false;
+			char *rest = av[1];
+			for (char *one; !on && (one = strsep(&rest, "|"));) {
+				const char *text = one[0] == '@' ? ui_tr(one + 1) : one;
+				on = shows(lv_screen_active(), text) || shows(lv_layer_top(), text) ||
+				     shows(lv_layer_sys(), text);
+			}
+			if (!on)
 				fail(walk, lineno, "the text is not on the screen");
 		} else if (!strcmp(av[0], "label") && ac == 3) {
 			const char *state = label_state(av[1]);
@@ -1412,6 +1440,10 @@ int main(int argc, char *argv[]) {
 			memcpy(m.data, &r, sizeof(r));
 			ui_sdk_bus_in(&m);
 			advance(100);
+		} else if (!strcmp(av[0], "inbox") && ac >= 2 && inbox_command) {
+			if (!inbox_command(ac, av))
+				fail(walk, lineno, "unknown inbox line");
+			advance(300);
 		} else if (!strcmp(av[0], "phone") && phone_command) {
 			if (!phone_command(ac, av)) {
 				fail(walk, lineno, "unknown phone line");
@@ -1533,6 +1565,8 @@ int main(int argc, char *argv[]) {
 			/* Jump the monotonic clock between samples without playing hours of frames. */
 			now_ms += (uint32_t)strtoul(av[1], NULL, 10);
 			ui_core_tick();
+		} else if (!strcmp(av[0], "texts") && ac == 2) {
+			texts_off = !strcmp(av[1], "off");
 		} else if (!strcmp(av[0], "wait") && ac == 2) {
 			uint32_t ms = (uint32_t)strtoul(av[1], NULL, 10);
 			advance(ms);
@@ -1608,8 +1642,6 @@ int main(int argc, char *argv[]) {
 		}
 	}
 	fclose(f);
-	if (httpd_port)
-		httpd_stop();
 	lv_mem_monitor_t mon;
 	lv_mem_monitor(&mon);
 	printf("ui_host %s: %d screenshots, LVGL heap max used %lu of %lu bytes\n", UI_DENSITY, shots,

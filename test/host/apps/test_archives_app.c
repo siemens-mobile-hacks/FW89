@@ -1,0 +1,232 @@
+/* SPDX-License-Identifier: MIT */
+/* Archive Manager with a second archive opened while the picker or a job is active. */
+#include "sdk_stand_in_edit.h"
+
+#include <dirent.h>
+#include <pthread.h>
+
+/* A thread that can't start, once no_thread is set. */
+static bool no_thread;
+static int start_thread(pthread_t *t, const pthread_attr_t *a, void *(*fn)(void *), void *arg) {
+	return no_thread ? EAGAIN : pthread_create(t, a, fn, arg);
+}
+/* The card's folder, which an extraction to the card keeps open (the host has no /card). */
+static DIR *card_open;
+static DIR *open_card(const char *path) {
+	CHECK(!strcmp(path, "/card"));
+	return card_open = opendir("/");
+}
+static int close_card(DIR *d) {
+	card_open = NULL;
+	return closedir(d);
+}
+#define pthread_create start_thread
+#define opendir        open_card
+#define closedir       close_card
+#include "../../../apps/archives/archivejob.c"
+#undef closedir
+#undef opendir
+#undef pthread_create
+#include "../../../apps/archives/archives.c"
+
+static bool card_kept; /* during the last extraction */
+static atomic_bool slow_reads, slow_ends, slow_cancelled;
+int fw89_archive_read(const char *path, const char *dest, int index,
+        int (*visitor)(void *ctx, const char *name, int64_t size), bool (*cancel)(void *ctx),
+        void *ctx) {
+	(void)index;
+	if (strstr(path, "slow")) {
+		if (dest) {
+			visitor(ctx, "dir/a", 0);
+			visitor(ctx, "dir/a", 1);
+		}
+		/* An entry that unpacks for long: it hears nothing of a cancel. */
+		atomic_store(&slow_reads, true);
+		while (!atomic_load(&slow_ends))
+			usleep(1000);
+		atomic_store(&slow_cancelled, cancel(ctx));
+	}
+	if (dest)
+		card_kept = card_open;
+	if (strstr(path, "many"))
+		return -EFBIG;
+	return dest ? -EIO : visitor(ctx, "a", 1);
+}
+static char zipped[128];
+int fw89_archive_zip(const char *path, bool (*cancel)(void *ctx), void *ctx) {
+	snprintf(zipped, sizeof(zipped), "%s", path);
+	(void)cancel;
+	(void)ctx;
+	return 0;
+}
+
+/* What Archive Manager draws with, beyond the shared stand-ins. */
+void fw89_format_size(char *buf, size_t len, uint64_t bytes) {
+	snprintf(buf, len, "%u", (unsigned)bytes);
+}
+int fw89_collate(const char *a, const char *b) {
+	return strcmp(a, b);
+}
+void fw89_status_get(struct fw89_status *out) {
+	*out = (struct fw89_status){.card = 1};
+}
+unsigned fw89_list_focus(fw89_screen *s) {
+	(void)s;
+	return 0;
+}
+void fw89_list_path(fw89_screen *s, const char *path) {
+	(void)s;
+	(void)path;
+}
+uint32_t fw89_ms(void) {
+	struct timespec t;
+	clock_gettime(CLOCK_MONOTONIC, &t);
+	return (uint32_t)((uint64_t)t.tv_sec * 1000 + (uint64_t)t.tv_nsec / 1000000);
+}
+static bool progress;
+static unsigned progress_percent;
+static char progress_item[64];
+static void (*progress_cancel)(fw89_screen *s);
+void fw89_progress_show(
+        fw89_screen *s, uint16_t icon, const char *title, void (*cancelled)(fw89_screen *s)) {
+	(void)s;
+	(void)icon;
+	(void)title;
+	progress = true;
+	progress_cancel = cancelled;
+}
+void fw89_progress_update(
+        fw89_screen *s, const char *item, const char *counts, unsigned percent, const char *bytes) {
+	(void)s;
+	(void)counts;
+	(void)bytes;
+	CHECK(progress);
+	progress_percent = percent;
+	snprintf(progress_item, sizeof(progress_item), "%s", item);
+}
+void fw89_progress_close(fw89_screen *s) {
+	(void)s;
+	CHECK(progress);
+	progress = false;
+}
+
+static struct archives *d;
+
+static void finish(void) {
+	while (d->busy)
+		poll_job(d);
+}
+
+int main(void) {
+	const struct fw89_app_def *app = &fw89_app_archives;
+	CHECK(app->menu_hidden && !strcmp(app->id, "archives"));
+	CHECK(app->create(&the_app) == 0);
+	d = the_app.data;
+	fw89_screen *first = the_app.top;
+
+	app->open(&the_app, "zip:/data/a.pdf");
+	finish();
+	CHECK(d->action == ARCHIVE_LIST && !strcmp(d->path, "/data/a.pdf.zip"));
+	CHECK(d->count == 1);
+
+	/* Several entries go into the archive on the first line. */
+	app->open(&the_app, "zip:/data/Many.zip\n/data/Many/\na\nb");
+	finish();
+	CHECK(!strcmp(zipped, "/data/Many.zip\n/data/Many/\na\nb"));
+	CHECK(d->action == ARCHIVE_LIST && !strcmp(d->path, "/data/Many.zip") && d->count == 1);
+
+	app->open(&the_app, "/data/b.zip");
+	finish();
+	CHECK(d->count == 1 && !d->entries);
+
+	/* An archive's folder picker, also after it was drawn again (back from the home screen). */
+	activate(first, 0);
+	CHECK(the_app.top != first);
+	pick_build(the_app.top);
+	app->open(&the_app, "/data/c.tar");
+	CHECK(the_app.top == first && !d->dirs);
+	finish();
+
+	/* A failed extraction's question, answered after another document came. */
+	app->open(&the_app, "/data/b.zip");
+	finish();
+	start(d, ARCHIVE_EXTRACT);
+	finish();
+	app->open(&the_app, "/data/c.tar");
+	finish();
+	retry(first, true);
+	CHECK(the_app.top == first);
+
+	/* More entries than it lists is no damaged file. */
+	app->open(&the_app, "/data/many.zip");
+	finish();
+	CHECK(d->err == -EFBIG && !strcmp(empty_line, "documents.too_many"));
+
+	/* Nor does an extraction that can't start hide the list. */
+	app->open(&the_app, "/data/b.zip");
+	finish();
+	no_thread = true;
+	start(d, ARCHIVE_EXTRACT);
+	CHECK(!d->busy && !d->err && d->count == 1);
+	no_thread = false;
+
+	/* A PC can't take the card between two entries of an extraction to it. */
+	for (int card = 0; card < 2; card++) {
+		int err;
+		struct archive_result out;
+		struct archive_job *j = archive_job_start(
+		        ARCHIVE_EXTRACT, "/data/a.zip", card ? "/card" : "/data", -1, &err);
+		CHECK(j);
+		while (!archive_job_done(j))
+			usleep(1000);
+		archive_job_finish(j, &out);
+		CHECK(out.err == -EIO && card_kept == card && !card_open);
+	}
+
+	/* An extraction shows how far it is, and Cancel goes back to the list at once,
+	   as Back does before the dialog is up. */
+	alarm(20);
+	for (int dialog = 0; dialog < 2; dialog++) {
+		strcpy(d->path, "/data/slow.zip");
+		d->index = -1;
+		start(d, ARCHIVE_EXTRACT);
+		CHECK(d->busy && !progress && d->total == 1);
+		while (!atomic_load(&slow_reads))
+			usleep(1000);
+		poll_job(d);
+		CHECK(!progress); /* not before it proves slow */
+		if (dialog) {
+			d->started -= SHOW_AFTER_MS;
+			poll_job(d);
+			CHECK(progress && progress_percent == 100 && !strcmp(progress_item, "a"));
+			progress_cancel(first);
+		} else
+			CHECK(key(first,
+			        &(struct fw89_key){.type = FW89_KEY_PRESS, .role = FW89_ROLE_SOFT_RIGHT}));
+		CHECK(!d->busy && !d->err && d->count == 1);
+		atomic_store(&slow_ends, true);
+		while (!atomic_load(&slow_cancelled))
+			usleep(1000);
+		atomic_store(&slow_reads, false);
+		atomic_store(&slow_ends, false);
+		atomic_store(&slow_cancelled, false);
+	}
+
+	/* An archive still being read is let go at once, for another document and at the close. */
+	app->open(&the_app, "/data/slow.tar.gz");
+	while (!atomic_load(&slow_reads))
+		usleep(1000);
+	app->open(&the_app, "/data/b.zip");
+	finish();
+	CHECK(d->count == 1);
+	atomic_store(&slow_reads, false);
+	app->open(&the_app, "/data/slow.tar.gz");
+	while (!atomic_load(&slow_reads))
+		usleep(1000);
+	fw89_screen_pop(first);
+	app->destroy(&the_app);
+	atomic_store(&slow_ends, true);
+	usleep(200 * 1000);
+	CHECK(atomic_load(&slow_cancelled));
+	return failures != 0;
+}

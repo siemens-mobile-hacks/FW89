@@ -48,6 +48,13 @@ for it when the backlight goes off ([flashlight.md](flashlight.md) facts 8, 9, 1
 | e71 | vboost | fact 3 |
 | s66, s65, cx65, cx70, m65, c75, me75, sk65, cx75, m75 | vboost | fact 3 in every build, LIGHT_CONTROL's master by fact 4 |
 
+**A level that doesn't hold (S75).** The owner's S75 has read 12 back without bit 3 on two starts of the
+light: 20 for 28, and 00 for 08, then six times in a row, right after the USB cable came out, with 14 = 3E
+as it should be. At 08 the screen stays dark. Why is not known; the stock doesn't read 12 back, and writes
+it again at every step of its ramp. FW89 reads it back on the S75 after every level from 08 up: when it is
+0 the level goes in again (the boost is up by then), then 10. powerd repeats a failed switch-on five times
+at 100 ms, and then at every key.
+
 FW89's switch-off order on the SGOLD2 differs from the stock's: 12 = 00, then the boost off (14, on
 the E71 07 = 09), then 13 = 00.
 

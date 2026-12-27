@@ -6,9 +6,9 @@
  * coefficients after its stereo processing and TNS. The DSP runs it through the function
  * dec_aac_dsp_init() set. As for MP3 (mp3_helix_dsp.c), a frame that starts while the DSP can't
  * take jobs and the ARM_FRAMES after it go through Helix's own synthesis, and a job refused
- * within a frame has aac_synth_run() give the same PCM on the ARM; each switch restarts the
- * overlap (doc/aac-dsp.md). For direct output the jobs go to a sink instead, each frame's output
- * in two halves.
+ * within a frame has aac_synth_run() give the same PCM on the ARM; each switch hands the overlap
+ * over (doc/aac-dsp.md). For direct output the jobs go to a sink instead, each frame's output in
+ * two halves.
  */
 #include "aac_helix_dsp.h"
 
@@ -20,7 +20,8 @@
 #include <libhelix-aac/aacdec.h>
 #include <libhelix-aac/coder.h>
 
-enum where { NOWHERE, ON_DSP, ON_ARM };
+/* Which synthesis has the overlap the next frame needs. */
+enum where { NOWHERE, ON_DSP, ON_ARM, ON_HELIX };
 
 /* About 0.4 s at 44.1 kHz: a busy DSP (GPRS) stays busy for seconds. */
 #define ARM_FRAMES 16
@@ -28,8 +29,9 @@ enum where { NOWHERE, ON_DSP, ON_ARM };
 
 struct aac_dsp {
 	struct aac_synth arm;
-	uint16_t job[AAC_JOB_MAX_WORDS];
-	size_t words;
+	uint16_t jobs[2][AAC_JOB_MAX_WORDS];
+	uint16_t *job, *last; /* this frame's, and the last one the DSP ran for the ARM */
+	size_t words, last_words;
 	uint16_t *at; /* the next channel's words (coefficients) */
 	bool taken;   /* dequantize() took this frame's element */
 	bool ran;     /* this frame's job went out */
@@ -57,12 +59,60 @@ bool dec_aac_dsp_ready(void) {
 	return dsp_job != NULL;
 }
 
-/* Helix's overlap is stale after the DSP's frames. */
-static void helix_restart(void *helix) {
-	PSInfoBase *psi = ((AACDecInfo *)helix)->psInfoBase;
+static int16_t sat16(int v) {
+	return (int16_t)(v > 32767 ? 32767 : v < -32768 ? -32768 : v);
+}
 
-	memset(psi->overlap, 0, sizeof(psi->overlap));
-	memset(psi->prevWinShape, 0, sizeof(psi->prevWinShape));
+/* Helix's overlap is PCM with FBITS_OUT_IMDCT fractional bits, d->arm's PCM / 2. */
+#define OVERLAP_SHIFT (FBITS_OUT_IMDCT + 1)
+
+/* Brings the overlap the next frame needs into d->arm, whoever has it. */
+static void overlap_to_arm(struct aac_dsp *d) {
+	PSInfoBase *psi = ((AACDecInfo *)d->helix)->psInfoBase;
+	_Static_assert(sizeof(d->patches) >= 2 * AAC_SYNTH_SAMPLES * sizeof(int16_t), "scratch PCM");
+
+	switch (d->state) {
+		case ON_ARM:
+			return;
+		case ON_DSP:
+			/* A frame's overlap depends on that frame alone; its PCM has been played. */
+			d->last[AAC_JOB_FLAGS] |= AAC_JOB_RESET;
+			if (aac_synth_run(&d->arm, d->last, d->last_words, (int16_t *)d->patches) < 0)
+				aac_synth_reset(&d->arm);
+			break;
+		case ON_HELIX:
+			for (unsigned ch = 0; ch < d->channels; ch++)
+				for (unsigned i = 0; i < AAC_SYNTH_SAMPLES; i++)
+					d->arm.ov[ch][i] = sat16(
+					        (psi->overlap[ch][i] + (1 << (OVERLAP_SHIFT - 1))) >> OVERLAP_SHIFT);
+			break;
+		case NOWHERE:
+			aac_synth_reset(&d->arm);
+			break;
+	}
+	d->state = ON_ARM;
+}
+
+static void overlap_to_helix(struct aac_dsp *d) {
+	PSInfoBase *psi = ((AACDecInfo *)d->helix)->psInfoBase;
+
+	overlap_to_arm(d);
+	for (unsigned ch = 0; ch < d->channels; ch++)
+		for (unsigned i = 0; i < AAC_SYNTH_SAMPLES; i++)
+			psi->overlap[ch][i] = d->arm.ov[ch][i] * (1 << OVERLAP_SHIFT);
+	d->state = ON_HELIX;
+}
+
+/* The DSP ran the frame from a fresh overlap: adds the one it should have had. */
+static void add_overlap(struct aac_dsp *d) {
+	if (d->state == NOWHERE)
+		return;
+	overlap_to_arm(d);
+	for (unsigned ch = 0; ch < d->channels; ch++)
+		for (unsigned i = 0; i < AAC_SYNTH_SAMPLES; i++) {
+			int16_t *v = &d->pcm[i * d->channels + ch];
+			*v = sat16(*v + 2 * d->arm.ov[ch][i]);
+		}
 }
 
 static void set_hook(struct aac_dsp *d, bool on) {
@@ -108,19 +158,26 @@ static void run(struct aac_dsp *d) {
 		return;
 	}
 	if (d->words && dsp_job && !d->arm_frames) {
+		unsigned had = d->cookie;
 		if (dsp_job(d->job, d->words, d->pcm, samples, &d->cookie) == 0) {
+			if (!had || d->cookie != had)
+				add_overlap(d);
+			uint16_t *job = d->job;
+			d->job = d->last;
+			d->last = job;
+			d->last_words = d->words;
 			d->state = ON_DSP;
 			return;
 		}
-		d->cookie = 0;
 		d->arm_frames = ARM_FRAMES;
 	}
+	overlap_to_arm(d);
+	d->cookie = 0;
 	d->job[AAC_JOB_FLAGS] &= (uint16_t)~AAC_JOB_RESET;
-	if (d->state != ON_ARM)
-		d->job[AAC_JOB_FLAGS] |= AAC_JOB_RESET;
-	d->state = ON_ARM;
-	if (aac_synth_run(&d->arm, d->job, d->words, d->pcm) < 0)
+	if (aac_synth_run(&d->arm, d->job, d->words, d->pcm) < 0) {
+		aac_synth_reset(&d->arm);
 		memset(d->pcm, 0, samples * sizeof(*d->pcm));
+	}
 }
 
 static uint16_t span(int pos, int windows) {
@@ -265,7 +322,13 @@ static int transform(void *ctx, int chOut, int outChans, int *coef, int winSeque
 static const AACDspOps ops = {.dequantize = dequantize, .transform = transform};
 
 struct aac_dsp *aac_dsp_new(void) {
-	return calloc(1, sizeof(struct aac_dsp));
+	struct aac_dsp *d = calloc(1, sizeof(*d));
+
+	if (d) {
+		d->job = d->jobs[0];
+		d->last = d->jobs[1];
+	}
+	return d;
 }
 
 void aac_dsp_free(struct aac_dsp *d) {
@@ -300,10 +363,11 @@ void aac_dsp_frame(struct aac_dsp *d, unsigned front, unsigned keep) {
 	if (helix)
 		d->arm_frames--;
 	if (helix == d->hooked) {
-		if (helix)
-			helix_restart(d->helix);
+		if (helix) {
+			overlap_to_helix(d);
+			d->cookie = 0;
+		}
 		set_hook(d, !helix);
-		d->state = NOWHERE;
 	}
 }
 

@@ -196,8 +196,18 @@ void hal_cfi_exit_region(const struct hal_cfi_chip *c, uint32_t start, uint32_t 
 /* Flash that is the apps area's: code, no disk's block. */
 static uint32_t cached[4][2];
 static unsigned ncached;
+static bool eelite_kept; /* A0FE0000 read-only: EELITE on layout A, apps area or disk on layouts B */
+
+bool hal_sgold_generic(void) {
+	return false;
+}
 
 int memprot_flash_cache(uint32_t addr, size_t size) {
+	if (addr == 0xa0fe0000) {
+		CHECK(size == SECTOR);
+		eelite_kept = true;
+		return 0;
+	}
 	CHECK(ncached < 4);
 	cached[ncached][0] = addr;
 	cached[ncached++][1] = addr + size;
@@ -933,6 +943,7 @@ static void install_below(uint32_t at) {
 
 static void check_border(uint32_t want, enum fw89_storage_state state_now) {
 	CHECK(fw89_sgold_storage() == 0 && fw89_storage_state() == state_now);
+	CHECK(eelite_kept == !strcmp(stock_map->name, "a"));
 	const struct fw89_sgold_run *run = shared_run(stock_map);
 	uint32_t start, end = fw89_sgold_apps_more(&start);
 	if (end != want)

@@ -129,8 +129,6 @@ static int emit(struct appstore *s, const char *name, const char *out) {
 	size_t olen = strlen(out);
 	bool pkg = olen > 6 && !strcmp(out + olen - 6, ".pkg89");
 	int ret = pkg ? appstore_pkg_open(s, name, &p) : !m ? -ENOENT : appstore_elf_open(s, m, &e);
-	while (!ret && pkg && (ret = appstore_pkg_sum(s, &p, 1000)) > 0)
-		ret = 0;
 	FILE *f = ret ? NULL : fopen(out, "wb");
 	uint32_t size = pkg ? p.size : e.size, off = 0;
 	while (f && off < size) {

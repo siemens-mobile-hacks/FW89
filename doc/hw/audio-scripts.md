@@ -214,6 +214,27 @@ routes, moves, levels and mute in test/emu/call_route_test.py.
 The S75's headset curve (fact 55) is quieter than the EL71's, by 7 codes (10.5 dB) at the starting
 step 12. It is what the stock S75 does with a stereo headset in the emulator; untested by ear.
 
+### SGOLD
+
+The SGOLD stocks (DSP mask 0602) have a script too, with the same words and commands; other are the header
+and the selectors. `audio_scripts.py` finds and simulates it like the SGOLD2 ones, and
+[sgold-board-facts.md](sgold-board-facts.md) facts 34-37 come from it. FW89 doesn't interpret it: it sends
+the S66's loudspeaker route from its own code.
+
+- **Header.** [0] version, [2] mobile type (`hwid_get_mobile_type`), [3] 0602, [4..F] the two DSetScal
+  sets, [10] on, [11] off, [12] volume, [13] 3, [14] 21 or 1C, [15] 3, [16] A or 5. The S66 and C6V stocks
+  have an older one: a word shorter at the start ([1] type, [2] 0602, [3..E], [F] on, [10] off,
+  [11..14] 3, 1A, 3, 8) and no volume entry: a volume change there runs the last node that chose by VolSpeech
+  or VolPlayer again. The CX65, CX70 and M65 images hold two scripts, for type 0 and their own, with the
+  same loudspeaker steps.
+- **Selectors.** 21: WiredAcc, BT_Acc, ClipAcc, MMiOpt, DL_Dest, DL_PCM0_S, UL_Source, AudioMode, VoiceMemo,
+  AnalogS, MicMute, Slider, TestMode, VolSpeech, VolPlayer, SMVoice, SMPCM0, ChnVoice, ChnPCM0, ASP, PROV_ID.
+  The player and the ringer: DL_Dest Speaker, AudioMode Ringing.
+- **Where.** S66 A119D7D0, S65 A130EA36, SP65 A1309582, CX65 A1201FA6 and A1204C72, CX70 A122BE72 and
+  A122EB3E, M65 A1201BF2 and A12048BE, C65 A121C962, C6V A12F582E, C72 A12284A6, SL65 A1209752, C75
+  A09F460E, ME75 A09F2F82, CF75 A09FABDE, CX75 A0A658C6, M75 A0A60BD2, SK65 A0B41FF2 (the dumps of
+  sgold-board-facts.md).
+
 ### Oracle
 
 `tools/audio_scripts.py` stays the reference: its `Sim` is what the C interpreter is cross-tested

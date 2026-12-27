@@ -40,22 +40,23 @@ COMMANDS = [
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--board', choices=['s66', 'cx70'], default='s66')
+    parser.add_argument('--board', choices=['s66'], default='s66')
+    parser.add_argument('--phone', choices=['s66', 'cx70'], default='s66')
     parser.add_argument('--name', required=True)
     parser.add_argument('--no-build', action='store_true')
     a = parser.parse_args()
-    base = os.environ.get('FW89_FULLFLASH_' + a.board.upper())
+    base = os.environ.get('FW89_FULLFLASH_' + a.phone.upper())
     if not base:
-        print(f'skipped: FW89_FULLFLASH_{a.board.upper()} not set')
+        print(f'skipped: FW89_FULLFLASH_{a.phone.upper()} not set')
         sys.exit(77)
     if not a.no_build:
         run(sys.executable, 'tools/fw89.py', 'build', '--board', 'sgold-132x176', '--debug')
     image = ROOT / 'build/sgold-132x176-debug/fw89-sgold-132x176.img'
     with tempfile.TemporaryDirectory(dir=ROOT / 'build') as directory:
         flash = Path(directory) / 'flash.bin'
-        package(a.board, Path(base).read_bytes(), image.read_bytes(), flash)
-        run(*EMU, 'start', a.name, '--device', f'siemens-{a.board}', '--flash', flash, '--rw',
-            '--serial', '--sim', 'none', *(['--gsm', 'cell'] if a.board == 'cx70' else []))
+        package(a.phone, Path(base).read_bytes(), image.read_bytes(), flash)
+        run(*EMU, 'start', a.name, '--device', f'siemens-{a.phone}', '--flash', flash, '--rw',
+            '--serial', '--sim', 'none', *(['--gsm', 'cell'] if a.phone == 'cx70' else []))
         try:
             con = Console(a.name)
             wait(con, 'fw89_main: start board=.* build=debug')
@@ -69,7 +70,7 @@ def main():
             for line, expect in COMMANDS:
                 send(line, expect)
             print(f'console: {len(COMMANDS)} commands')
-            if a.board == 'cx70':
+            if a.phone == 'cx70':
                 for _ in range(2):
                     found, text = send('fw89 cell-scan', r'cell-scan: (-?\d+)', 180)
                     require(found[1] == '0', text[-400:])
@@ -80,7 +81,7 @@ def main():
             send('fw89 poweroff', 'poweroff: sync')
         finally:
             subprocess.run([*EMU, 'stop', a.name], cwd=ROOT, check=False)
-    print(f'PASS {a.board}: debug console')
+    print(f'PASS {a.phone}: debug console')
 
 
 if __name__ == '__main__':

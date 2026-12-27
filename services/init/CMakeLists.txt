@@ -13,7 +13,7 @@ endif()
 # test calls the display and DSP platform APIs (platform/include), which the chip's NuttX library
 # provides. The /data tests (src/data_test.c) write through lib/safefile and lib/settings.
 # src/svc_test.c is the SVC behaviour test (D17). src/net_cmd.c ("fw89 net status") and
-# src/httpd.c ("fw89 httpd", the browser's test page on the loopback address) need the network
+# src/httpd.c ("fw89 httpd", a test page on the loopback address) need the network
 # stack every FW89 configuration has (configs/common/net.defconfig).
 # The image carries files as the ROMFS image the board mounts on /rom (tools/romfs.py,
 # os/nuttx/boards/pmb887x/src/fw89_rom.c; D68), so that nothing is copied to /data: the icon packs
@@ -62,6 +62,10 @@ if(CMAKE_BUILD_TYPE STREQUAL "Debug")
 		target_compile_definitions(fw89_init PRIVATE FW89_DIRECT_CAMERA=1)
 		target_include_directories(fw89_init PRIVATE "${FW89_ROOT}/third_party/siecamera/include")
 		target_link_libraries(fw89_init PRIVATE fw89_aacenc fw89_encode)
+	endif()
+	if(FW89_HAS_CAMERA)
+		target_sources(fw89_init PRIVATE src/camera_record_cmd.c)
+		target_compile_definitions(fw89_init PRIVATE FW89_HAS_CAMERA=1)
 	endif()
 	target_link_libraries(fw89_init PUBLIC fw89_sdk_impl fw89_mbedtls)
 endif()

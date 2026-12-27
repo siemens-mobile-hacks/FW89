@@ -1,11 +1,5 @@
 /* SPDX-License-Identifier: MIT */
-/*
- * The D1094's key-click generator: the click on a key press and FW89's crash sound (doc/hw/pmic.md
- * "Crash sound", facts 37-41; decisions.md D101). The stock's
- * fatal exit sets the key-click generator once: AMPLIFIER_GAIN_2 = 0x24 (tone level 0),
- * TONE_CONTROL = 0x5F (modulation 2, duration 31), MONO_CONTROL = 0x08. FW89 keeps the level and
- * gain, so it is as loud, but uses modulation 1 and duration 15 and clicks twice, 150 ms apart.
- */
+/* Crash melody on the PMIC ringer and ordinary key clicks (doc/hw/pmic.md "Crash sound"). */
 #include <errno.h>
 #include <stdbool.h>
 #include <stdint.h>
@@ -14,30 +8,36 @@
 #include <hal/i2c.h>
 #include <hal/os.h>
 #include <hal/pmic.h>
+#include <hal/ringin.h>
 #include <hal/wdt.h>
 #include <peripheral/pmic/D1094XX.h>
 
-#define LEVEL_GAIN 0x24u /* the stock's: tone level 0, gain 0x24 */
-#define TONE       ((1u << D1094XX_TONE_CONTROL_MODULATION_SHIFT) | 15u)
-#define CLICK      D1094XX_MONO_CONTROL_KEY_CLICK_EN
-#define GAP_US     150000u
-
 /* The stock's key press (fact 39; pmic-stock-writes.md): tone level 1, modulation 3, duration 7. */
-#define KEY_GAIN   0x62u
-#define KEY_TONE   ((3u << D1094XX_TONE_CONTROL_MODULATION_SHIFT) | 7u)
-
-const struct hal_pmic_beep_step hal_pmic_crash_beep_steps[] = {
-        {D1094XX_AMPLIFIER_GAIN_2, LEVEL_GAIN, 0},
-        {D1094XX_TONE_CONTROL, TONE, 0},
-        {D1094XX_MONO_CONTROL, 0x00, 0},
-        {D1094XX_MONO_CONTROL, CLICK, GAP_US},
-        {D1094XX_MONO_CONTROL, 0x00, 0},
-        {D1094XX_MONO_CONTROL, CLICK, GAP_US},
-};
-const unsigned int hal_pmic_crash_beep_nsteps =
-        sizeof(hal_pmic_crash_beep_steps) / sizeof(hal_pmic_crash_beep_steps[0]);
+#define KEY_GAIN 0x62u
+#define KEY_TONE ((3u << D1094XX_TONE_CONTROL_MODULATION_SHIFT) | 7u)
 
 #ifndef FW89_RAMBOOT
+/* Farewell to the Homeland, as played by the Moscow Metro turnstile (or9xXPfx6dc, 33.71 s). */
+static const struct {
+	uint16_t hz, ms;
+} melody[] = {
+        {2511, 200},
+        {2378, 100},
+        {2511, 100},
+        {2654, 200},
+        {2511, 200},
+        {2014, 200},
+        {0, 50},
+        {2014, 100},
+        {1900, 100},
+        {1699, 350},
+};
+
+static int write_reg(bool panic, uint8_t reg, uint8_t value) {
+	return panic ? hal_i2c_write_reg_panic(FW89_BOARD_PMIC_I2C_ADDR, reg, value)
+	             : hal_pmic_write(reg, value);
+}
+
 /* Busy-waits in 10 ms slices, serving the PMIC watchdog under its lease policy. */
 static void panic_wait(uint32_t us) {
 	while (us > 0) {
@@ -55,23 +55,52 @@ int hal_pmic_crash_beep(bool panic) {
 	(void)panic;
 	return -EPERM;
 #else
-	int first = 0;
+	uint8_t gain = 0x39, mono = 0;
+	int ret;
 
-	for (unsigned int i = 0; i < hal_pmic_crash_beep_nsteps; i++) {
-		const struct hal_pmic_beep_step *s = &hal_pmic_crash_beep_steps[i];
-		int ret = panic ? hal_i2c_write_reg_panic(FW89_BOARD_PMIC_I2C_ADDR, s->reg, s->value)
-		                : hal_pmic_write(s->reg, s->value);
-
-		if (ret < 0 && first == 0)
-			first = ret;
-		if (s->wait_us == 0)
-			continue;
-		if (panic)
-			panic_wait(s->wait_us);
-		else
-			hal_msleep((s->wait_us + 999u) / 1000u);
+	if (!panic) {
+		if (hal_ringin_held())
+			return -EBUSY;
+		ret = hal_pmic_read(D1094XX_AMPLIFIER_GAIN_0, &gain);
+		if (!ret)
+			ret = hal_pmic_read(D1094XX_MONO_CONTROL, &mono);
+		if (ret)
+			return ret;
 	}
-	return first;
+	ret = hal_ringin_hold();
+	if (ret)
+		return ret;
+	/* Mute before switching the speaker to RINGIN (doc/hw/srt.md, facts 14-15). */
+	ret = write_reg(panic, D1094XX_AMPLIFIER_GAIN_0, 0x39);
+	if (!ret)
+		ret = write_reg(panic, D1094XX_MONO_CONTROL, D1094XX_MONO_CONTROL_RINGIN);
+	if (!ret)
+		ret = write_reg(panic, D1094XX_AMPLIFIER_GAIN_0, 0x1C);
+	if (!ret) {
+		/* Anchor preview deadlines to the start so sleep rounding doesn't accumulate. */
+		uint64_t deadline = panic ? 0 : hal_time_us();
+
+		for (unsigned int i = 0; i < sizeof(melody) / sizeof(melody[0]); i++) {
+			if (melody[i].hz)
+				hal_ringin_precise_note(melody[i].hz);
+			else
+				hal_ringin_note(0);
+			uint32_t us = melody[i].ms * 1000u;
+			if (panic) {
+				panic_wait(us);
+			} else {
+				deadline += us;
+				uint64_t now = hal_time_us();
+				if (now < deadline)
+					hal_msleep((uint32_t)(deadline - now) / 1000u);
+			}
+		}
+	}
+	hal_ringin_note(0);
+	int route = write_reg(panic, D1094XX_MONO_CONTROL, mono);
+	int level = write_reg(panic, D1094XX_AMPLIFIER_GAIN_0, gain);
+	hal_ringin_release();
+	return ret ? ret : route ? route : level;
 #endif
 }
 
@@ -85,7 +114,7 @@ int hal_pmic_key_click(void) {
 	const uint8_t writes[][2] = {
 	        {D1094XX_AMPLIFIER_GAIN_2, KEY_GAIN},
 	        {D1094XX_TONE_CONTROL, KEY_TONE},
-	        {D1094XX_MONO_CONTROL, (uint8_t)(mono | CLICK)},
+	        {D1094XX_MONO_CONTROL, (uint8_t)(mono | D1094XX_MONO_CONTROL_KEY_CLICK_EN)},
 	};
 	for (unsigned int i = 0; i < sizeof(writes) / sizeof(writes[0]); i++) {
 		ret = hal_pmic_write(writes[i][0], writes[i][1]);

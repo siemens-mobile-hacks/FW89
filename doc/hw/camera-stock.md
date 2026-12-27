@@ -97,6 +97,24 @@ E71 v45 independently confirms all 14 pin records at A08675D4. `camera_sensor_li
 | ov9655_create A06DD358 | A07FF9CC | ov9655_clock_level A06DD8C4 = 1 | ov9655_cif_input A06DD8CC = 2 |
 | mt9m111_create A06DDC14 | A07FF7B8 | mt9m111_clock_level A06DE25C = 3 | mt9m111_cif_input A06DE264 = 2 |
 
+#### Brightness
+
+The stock's camera setting "Brightness" has seven levels, +3 to −3, each a table of its own in the
+sensor's descriptor array. The level in the middle holds the start-up tables' values. Every phone's
+image has the same bytes (EL71 v45, E71 v45 and S75 v47; `tools/re/stock_camera.py` keeps their
+hashes and reads them from the owner's file).
+
+| Sensor | Descriptors, +3 first | What a table writes |
+|---|---|---|
+| OV9655 (id 8) | 2–8 | register 0x55, the digital brightness |
+| OV9650 (id 9) | 2–8 | registers 0x24, 0x25 and 0x26, the range the exposure control keeps the mean in |
+| MT9M111 (id 10) | 3–9 | page 2 register 0x2E, the exposure control's target |
+
+The arrays' bases are in the table above for the EL71 and E71; the S75's is searched for by its table
+lengths. The OV9650 and MT9M111 change the exposure itself, so a dark scene gains detail; the OV9655
+only shifts the values. The tables don't change the timing, and any level can follow any other. A
+start-up brings back the level in the middle.
+
 ### CIF setup, capture and teardown
 
 CIF is at `0xF7000000`, PMB8876 ID `0xF052C012`. The register offsets below are relative to this base. All accesses in this sequence are 32-bit. The defaults are ordered as in `A06035A4`.
@@ -126,6 +144,26 @@ Stock viewfinder and recording both start CIF mode 3, after queue setup and a su
 For a 320 × 240 still, A0819A74 has 1280 × 1024 input and a centered 1280 × 960 crop (Y=32). A051A14C normalizes **before** calling camdrv_configure_cif A0519EEC, so format 4 has already become 2. After crop programming, slot +0x2C returns 2 for all three sensors (A06E9360/A06E9C1C/A06EA5B4), passed to A0603350 (+0x24 bits 8:7). A06031FC writes 2 for format 4 or **1 otherwise** to +0x20 bits 11:10, then A060326C clears bit 9. The queued addresses come from camdrv_queue_planar_buffer A0519C78 and camdrv_frame_bytes A0519C3C. FW89's 320 × 240 setup writes the same values to every register as this path (checked through A0519EEC → A0603CE8, A0603350(2), A06031FC(1), A060326C(0), and A060397C/A0602AC8 loading +0x2C..+0x38 from the A06038EC descriptor). The stock frame consumer behind the completion callback was not found (frames go to CamAE through MOPI; the display merge client uses format 7 through A051DD28), so how the stock reads format 2 is not established from code. The still trigger `A051AD50` (called from `A04B95A8` and `A04B9FAC`) installs the CIF completion callback `A0519E38` (literal at `A051A138`) and stores the client's handler at context +0x58; for completion code 2 `A0519E38` copies the 0x18-byte frame descriptor (`A058C0B4`) and calls that handler, which is `A04B9520` (literal at `A04B9BC4`): it posts the 0x20-byte descriptor as MOPI message 0x3402 and does not touch the pixels. The layout below is from hardware.
 
 The stock geometry table is `A0819A34` with 0x20-byte stride (`A051AFB8` and the loaded pointer at `A8F5918C`). Input width and height are LE32 at +8/+0xC. The stock default requested format is 4 (`A051A14C`), with the large-area fallback in `A0603B40`. The callbacks installed by `A0603E34/A0603E44/A0603E50` carry the frame completion, buffer-pressure and error contexts respectively. Sensor-mode transitions are exposed by relative vtable slot +0x20 (`A06E91C0` for OV9650, `A06E9A7C` for OV9655, `A06EA3F0` for MT9M111).
+
+#### Zoom of a running stream
+
+The stock zooms without stopping the CIF, in the viewfinder and while it records:
+
+- `camdrv_set_parameter` (`A051B1CC`), parameter 3, stores the level at camera object +5 and sets the
+  flag at +6; an equal level does nothing. The levels divide the window by the floats at `A8F59190`
+  (1.0, about 1.495, 2.236, 3.344 and 5.0), about its centre (`camdrv_calc_zoom_window`, `A051A070`).
+- `camdrv_configure_window` (`A0519EEC`) registers `camdrv_planar_frame_done` (`A051A390`) as the
+  buffer callback. `cif_hisr` (`A0602C3C`) calls it at a frame's first 16 output lines while no next
+  buffer is set. With the flag set it writes the new window, scale and format (`cif_set_window`,
+  `A0603CE8`) and the next buffer, with the CIF in mode 3 and a frame in progress.
+- So the CIF must take window and scale at a frame's start, as it does the buffer address. That is
+  concluded from this code; the emulator's model does the same.
+- `camdrv_start_recording` (`A051AD98`) uses the same configuration. While recording,
+  `CamAE_VideoIsClientMsgAllowed` (`A067D3B8`) lets the request that sets a property (0xB) through,
+  and the driver's state table (`A0819B94`) takes "set parameter" in its recording state.
+
+FW89's stream is a chain of single frames, so the registers change while the CIF is idle between two
+of them, in the frame interrupt (`siecamera_stream_change`).
 
 ### What the CIF writes (format 2)
 

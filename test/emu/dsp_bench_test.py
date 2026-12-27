@@ -1,6 +1,10 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
-"""Run the same dsp-bench as on a handset, then read the FAT report and speaker capture."""
+"""Run the same dsp-bench as on a handset, then read the FAT report and speaker capture.
+
+Without a cell: on a handset too the network settles first, and a packet channel through a whole
+play leaves the DSP nothing to do. aac_dsp_test.py --handover plays through packet channels.
+"""
 import argparse
 import os
 import sys
@@ -88,7 +92,7 @@ def main():
     run([sys.executable, ROOT / 'tools/fw89.py', 'flash', '--debug', '--board', a.board,
          '--base', Path(base).resolve(), '--out', flash])
     try:
-        if not v.start(name, a.board, flash, card):
+        if not v.start(name, a.board, flash, card, ('--gsm', 'off')):
             raise ValueError('boot or card mount failed')
         if a.suite == 'quick':
             # Pausing or leaving Music doesn't release its track. Check the

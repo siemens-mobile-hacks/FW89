@@ -6,7 +6,7 @@
   fw89pkg.py cc --sdk DIR [GCC ARGS...]      arm-none-eabi-gcc with those flags
   fw89pkg.py elf --sdk DIR -o OUT.elf|OUT.so [--name N --version V --kind console|ui|library
                  --entry SYM --stack BYTES --requires P[>=V] --uses P --lib LIB.so --hot LIST --thumb
-                 --firmware --title TEXT --hidden] INPUTS...
+                 --firmware --title TEXT --hidden --extension EXT] INPUTS...
                                              a relocatable module (ld -r) from objects and
                                              archives, with its manifest and imports
   fw89pkg.py pkg -o OUT.pkg89 --name N --version V [--res NAME=FILE] [--title TEXT] MODULE...
@@ -64,6 +64,7 @@ KINDS = ('console', 'ui', 'library')
 RELOCS = {'NONE', 'ABS32', 'TARGET1', 'REL32', 'PC24', 'CALL', 'JUMP24', 'THM_CALL', 'V4BX'}
 STACK_MIN, STACK_MAX, STACK_DEFAULT = 4096, 1 << 20, 16384
 PACKAGE_FORMAT = '1'
+STORE_PAGE = 4096  # lib/appstore APPSTORE_PAGE
 MEMBER_MAX = 95  # bytes of a member's name (sdk/src/store.c PKG_MEMBER_MAX)
 TITLE_MAX = 95  # bytes of UTF-8
 PACKAGE_MAX = 8 << 20  # sdk/src/store.c PKG_MAX
@@ -144,16 +145,32 @@ def extension(man):
     return '.so' if man['kind'] == 'library' else '.elf'
 
 
+def sdk_limits(low, high):
+    """The package manifest's lines for the App store's SDK limits."""
+    for version in (low, high):
+        if version and not re.fullmatch(r'\d{1,5}\.\d{1,5}', version):
+            raise Error(f'SDK version "{version}" is not N.N')
+    if low and high and parse_version(low) > parse_version(high):
+        raise Error(f'--sdk-min {low} is newer than --sdk-max {high}')
+    return [f'{k}={v}' for k, v in (('sdk-min', low), ('sdk-max', high)) if v]
+
+
 def titles_of(man):
     return [('title', man['title'])] if 'title' in man else []
 
 
 def check_manifest(recs, where):
     """The manifest as a dict (requires as a list); raises Error for a bad one."""
-    out = {'requires': [], 'uses': []}
+    out = {'requires': [], 'uses': [], 'extension': []}
     for key, value in recs:
         if key == 'requires':
             out['requires'].append(parse_requires(value))
+        elif key == 'extension':
+            if not re.fullmatch(r'[a-zA-Z0-9][a-zA-Z0-9_+-]{0,30}', value):
+                raise Error(f'{where}: bad file extension "{value}" (omit the dot)')
+            if value.lower() in out[key]:
+                raise Error(f'{where}: duplicate file extension "{value}"')
+            out[key].append(value.lower())
         elif key == 'uses':
             if not NAME.match(value):
                 raise Error(f'{where}: uses "{value}": bad library name')
@@ -184,6 +201,8 @@ def check_manifest(recs, where):
                         f'{STACK_MIN}-{STACK_MAX} bytes')
     if 'title' in out:
         check_title(out['title'], where)
+    if out['extension'] and out['kind'] != 'ui':
+        raise Error(f'{where}: file extensions are for UI apps')
     if 'hidden' in out and (out['kind'] != 'ui' or out['hidden'] != '1'):
         raise Error(f'{where}: hidden is for a UI app')
     for item in out.get('abi', '').split(',') if out.get('abi') else []:
@@ -404,6 +423,7 @@ def build_elf(args):
             extra.append(('firmware', '1'))
         extra += [('uses', p) for p in args.uses]
         extra += title_records(args.title, 'module')
+        extra += [('extension', ext) for ext in args.extension]
         if args.hidden:
             extra.append(('hidden', '1'))
         extra_bin = b''.join(f'{k}={v}\0'.encode() for k, v in extra)
@@ -454,6 +474,16 @@ def package_manifest(data):
     return out
 
 
+def installed_size(data, is_module):
+    """What a member takes in the apps area, about: its record's head, then what it loads."""
+    if is_module:
+        data_size = sum(s.size for s in elf32.Elf(data).sections
+                        if s.alloc and s.type != elf32.SHT_NOBITS)
+    else:
+        data_size = len(data)
+    return (1 + -(-data_size // STORE_PAGE)) * STORE_PAGE
+
+
 def retitle(data, titles):
     """The module DATA with TITLES in place of its own title records."""
     recs = [(k, v) for k, v in manifest_of(elf32.Elf(data)) if k != 'title']
@@ -489,10 +519,13 @@ def build_pkg(args, quiet=False):
         main[1] = retitle(main[1], titles)
     elif main:
         titles = titles_of(main[0])
-    lines += [f'{k}={v}' for k, v in titles]
+    lines += [f'{k}={v}' for k, v in titles] + sdk_limits(args.sdk_min, args.sdk_max)
+    size_at = len(lines)
+    size = 0
     members = []
     for man, data in modules:
         member = man['name'] + extension(man)
+        size += installed_size(data, True)
         lines.append(f'elf={member}')
         members.append((member, data))
     for spec in args.res:
@@ -507,6 +540,10 @@ def build_pkg(args, quiet=False):
             raise Error(f'--res "{name}": the name is over {MEMBER_MAX - 6} bytes, which the phone refuses')
     if not members:
         raise Error('a package holds at least one module')
+    if args.res:
+        files = b''.join(data for name, data in members if name.startswith('share/'))
+        size += installed_size(files, False)
+    lines.insert(size_at, f'size={size}')
     buf = io.BytesIO()
     with zipfile.ZipFile(buf, 'w', zipfile.ZIP_DEFLATED) as z:
         z.writestr('manifest', '\n'.join(lines) + '\n', zipfile.ZIP_STORED)
@@ -525,7 +562,8 @@ def build_collection(args):
     parse_version(args.version)
     lines = [f'fw89-package={PACKAGE_FORMAT}', f'name={args.name}', f'version={args.version}']
     lines += [f'{k}={v}' for k, v in title_records(args.title, 'package')]
-    members, libraries = {}, []
+    lines += sdk_limits(args.sdk_min, args.sdk_max)
+    members, libraries, sizes = {}, [], []
     with tempfile.TemporaryDirectory() as t:
         for path in args.files:
             data = Path(path).read_bytes()
@@ -533,7 +571,8 @@ def build_collection(args):
                 man, _, _ = describe(elf32.Elf(data))
                 single = Path(t) / 'single.pkg89'
                 build_pkg(argparse.Namespace(output=single, name=man['name'], version=man['version'],
-                                             title=None, res=[], elfs=[path]), quiet=True)
+                                             title=None, res=[], elfs=[path],
+                                             sdk_min=None, sdk_max=None), quiet=True)
                 data = single.read_bytes()
             with zipfile.ZipFile(io.BytesIO(data)) as z:
                 man = package_manifest(z.read('manifest'))
@@ -543,10 +582,13 @@ def build_collection(args):
             if man['name'] in members:
                 raise Error(f'two packages named {man["name"]}')
             members[man['name']] = data
+            sizes.append(int(man.get('size', 0)))
             if kinds == {'library'}:
                 libraries.append(man['name'])
     # Libraries first: an app's then links at once instead of waiting for them.
     members = dict(sorted(members.items(), key=lambda m: (m[0] not in libraries, m[0])))
+    if all(sizes):
+        lines.append(f'size={sum(sizes)}')
     lines += [f'pkg={name}.pkg89' for name in members]
     buf = io.BytesIO()
     with zipfile.ZipFile(buf, 'w', zipfile.ZIP_STORED) as z:
@@ -573,6 +615,11 @@ def show_package(data, indent):
         print(f'{indent}package {man["name"]} {man["version"]}')
         for key, value in titles_of(man):
             print(f'{indent}  {key}: {value}')
+        for key in ('sdk-min', 'sdk-max'):
+            if key in man:
+                print(f'{indent}  {key}: {man[key]}')
+        if 'size' in man:
+            print(f'{indent}  installed: about {int(man["size"]) // 1024} KiB')
         for member in man['elf']:
             print(f'{indent}  {member}:')
             show(elf32.Elf(z.read(member)), indent + '    ')
@@ -589,6 +636,8 @@ def show(module, indent):
             print(f'{indent}{key}: {man[key]}')
     for key, value in titles_of(man):
         print(f'{indent}{key}: {value}')
+    for ext in man['extension']:
+        print(f'{indent}extension: {ext}')
     for p, v in man['requires']:
         print(f'{indent}requires: {p}' + (f' >= {v}' if v else ''))
     for p in man['uses']:
@@ -711,6 +760,7 @@ def main(argv=None):
                     help="FW89's own package: may import the firmware-only names (D131)")
     sp.add_argument('--no-reloc-check', action='store_true', help=argparse.SUPPRESS)
     sp.add_argument('--title', help='the friendly name shown on the phone, in English')
+    sp.add_argument('--extension', action='append', default=[], help='file extension without dot')
     sp.add_argument('--hidden', action='store_true', help="a UI app that the Apps menu doesn't list")
     sp.add_argument('inputs', nargs='+', type=Path)
     sp = sub.add_parser('pkg')
@@ -726,6 +776,10 @@ def main(argv=None):
     sp.add_argument('--version', required=True)
     sp.add_argument('--title')
     sp.add_argument('files', nargs='+')
+    for sp in (sub.choices['pkg'], sp):
+        sp.add_argument('--sdk-min', help='the oldest SDK the App store offers it to '
+                        '(otherwise from its modules)')
+        sp.add_argument('--sdk-max', help='the newest SDK the App store offers it to')
     sp = sub.add_parser('info')
     sp.add_argument('file')
     sp = sub.add_parser('hot')

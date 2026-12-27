@@ -152,6 +152,13 @@ license = "LGPL-2.1-or-later"
 files = ["third_party/ffmpeg/NOTICE", "third_party/ffmpeg/COPYING.LGPLv2.1"]
 
 [[component]]
+row = "Agave (WebCore, WTF, Picasso, QuickJS)"
+package = "agave"
+name = "Agave"
+license = "LGPL-2.1-or-later, BSD-3-Clause, MIT"
+files = ["tools/licenses/agave/NOTICE", "third_party/fw89-agave/LICENSE", "third_party/ffmpeg/COPYING.LGPLv2.1", "tools/licenses/agave/Agave.LICENSE", "tools/licenses/agave/Picasso.LICENSE", "tools/licenses/agave/QuickJS.LICENSE", "tools/licenses/agave/curl.COPYING"]
+
+[[component]]
 row = "bzip2"
 name = "bzip2"
 license = "bzip2-1.0.6"
@@ -161,7 +168,7 @@ why = "bzip2-1.0.6: only redistributions of source code must retain the notice; 
 
 [[component]]
 row = "libarchive"
-package = "documents"
+package = "archives"
 name = "libarchive"
 license = "BSD-2-Clause and others"
 files = ["third_party/libarchive/LICENSE"]
@@ -176,7 +183,7 @@ why = "the Zlib licence: the notice must stay in source distributions only; an a
 
 [[component]]
 row = "zstd"
-package = "documents"
+package = "archives"
 name = "zstd"
 license = "BSD-3-Clause"
 files = ["third_party/zstd/LICENSE"]

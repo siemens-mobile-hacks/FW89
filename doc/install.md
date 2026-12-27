@@ -8,10 +8,9 @@ in [ramboot.md](ramboot.md); a first run on hardware follows the checklist in
 | Phone | Way in | Install |
 |---|---|---|
 | EL71, E71, S75, S68 (SGOLD2) | RAM boot over the cable (the kit has none for the E71), or from the card on the EL71 v45 and S75 v47 | [one file, or a core and an apps file](#install-sgold2) |
-| S66 (SGOLD) | RAM boot over the cable | [the S66 kit](s66-flasher.md): two files with a gap between them |
-| S65 (SGOLD) | RAM boot over the cable | buffers made from the phone's own backup with the S66 kit's tools |
-| CX65, CX70, M65, SL65 (SGOLD) | none tested; the SL65's RAM boot doesn't write the flash | the same tools (`tools/sgold/flasher.py`, `BOARDS`) |
-| Other SGOLD phones | none | no install files ([sgold-parity.md](sgold-parity.md)) |
+| S66, S65 (SGOLD) | RAM boot over the cable | [the same files for every SGOLD phone](sgold-install.md) |
+| SL65 (SGOLD) | RAM boot over the cable, which doesn't write the flash | the same |
+| Other SGOLD phones | none | the same; tested in the emulator only |
 
 ## Read this first
 
@@ -95,19 +94,21 @@ Its length depends on the build and the phone's erase blocks.
 <a id="the-apps-area-file-d111"></a>
 
 **The apps area file** covers the area for installed packages, from the end of the fw region. It
-holds the image's default packages already installed (Music, Java, Browser and most other apps, and
-FFmpeg; [apps-store.md](apps-store.md#what-the-image-ships-as-packages)); the rest is erased flash.
-**With the core file alone those apps are missing.**
+holds the image's default packages already installed (Music, Java, the Agave browser and most other
+apps, and FFmpeg; [apps-store.md](apps-store.md#what-the-image-ships-as-packages)) and ends after the
+last erase block they use, at `0x1000000` at the earliest.
+**With the core file alone those apps are missing.** Agave has code under the LGPL: whoever hands the
+file on also offers that source. Its `LICENSES.txt` (About lists it) says where it is.
 
 | Phones | Apps area (raw offsets) |
 |---|---|
-| EL71, E71, S75, S68 | `0x800000`–`0x1000000` |
+| EL71, E71, S75, S68 | `0x800000`–`0x1800000` |
 
 On the EL71 and E71 the image may be larger than its 7.5 MiB region (`image_into_apps` in the board
 files); the apps area then starts at the erase block after the image's end, and the build says how
 far over it is. The S75 and S68 image must fit. Make the file with
 `python3 tools/fw89.py flash --board el71 --also e71=E71.bin --apps-out 'Apps{n}_From_{from}.bin'`;
-the log names its range. `--no-default-packages` leaves the area empty.
+the log names its range. `--no-default-packages` leaves the area empty, and the file then ends at `0x1000000`.
 
 `tools/kit.py` ([development.md](development.md#the-hardware-kit)) writes five files per image:
 
@@ -115,7 +116,7 @@ the log names its range. `--no-default-packages` leaves the area empty.
 |---|---|
 | `FW89-<rev>_<PHONES>_From_0008.bin` | the core |
 | `FW89-<rev>_<PHONES>_Apps1_From_<addr>.bin` | the apps area with the default packages |
-| `FW89-<rev>_<PHONES>_Full_From_0008.bin` | both in one: the core, erased bytes up to the apps area, the apps area with the default packages to its end |
+| `FW89-<rev>_<PHONES>_Full_From_0008.bin` | both in one: the core, erased bytes up to the apps area, the apps area file |
 | `FW89-<rev>_<PHONES>.upd89` | the core, for the phone to install itself ([updates.md](updates.md)) |
 | `FW89-<rev>_<PHONES>_Apps.pkg89` | every default package in one file, opened in Files |
 
@@ -138,7 +139,8 @@ has an empty apps area.
 The start on the console (115200 baud) is the banner without `ram-boot`, then the lines in
 [debug-console.md](debug-console.md#serial-lines-and-the-boot-test).
 
-FW89 keeps the stock's file system and mounts its volumes, so the phone's files stay. It formats a
+FW89 keeps the stock's file system and mounts its volumes, which start above everything these files
+write, so the phone's files stay. It formats a
 data region by itself only when the region is entirely blank. [Erase
 drives](storage.md#erase-drives) turns the stock's volumes into one FW89 disk. **It erases every
 internal file,** and afterwards only the backup's data region brings the stock's files back.
@@ -146,14 +148,16 @@ internal file,** and afterwards only the backup's data region brings the stock's
 ## 4. Update
 
 Without a cable: put an `.upd89` file on the card or the phone and open it in Files
-([updates.md](updates.md)). After the restart, open the matching `_Apps.pkg89` the same way: it
+([updates.md](updates.md)). An SGOLD phone switches off at the end: switch it on again. Then open the matching `_Apps.pkg89` the same way: it
 installs the default packages of that build, and leaves the others you installed. Over the cable:
 
-Write the new core and apps files together, or the Full file, the same way. `/data` isn't touched.
-The default packages come back with the apps or Full file. Packages installed by hand are gone if they
-lay in the part of the apps area that the file covers, so copy them from `/app` first. **Don't write an
-apps or Full file of an older version that is 16 MiB long** (EL71, E71) to a phone whose application
-area was made smaller: it overwrites `/data`. A phone with an older flash map is updated the
+Write the new core and apps files together, or the Full file, the same way. The default packages come
+back with the apps or Full file. Packages installed by hand are gone if they lay in the part of the
+apps area that the file covers, so copy them from `/app` first. `/data` isn't touched if the
+application area is at least 16 MiB, which Settings → Storage → Drive sizes shows. **On a phone with a
+smaller application area the apps and Full files overwrite the start of its disk, and every file on it
+is lost:** enlarge the area to 16 MiB with Drive sizes first, which keeps the files, or copy the files
+off the phone and use Erase drives afterwards. A phone with an older flash map is updated the
 same way: FW89 never reads what an older map left in the apps area and erases it before use.
 
 ## 5. When FW89 doesn't start

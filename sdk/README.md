@@ -1,5 +1,5 @@
 <!-- SPDX-License-Identifier: MIT -->
-# FW89 SDK v0.89
+# FW89 SDK v0.95
 
 The SDK is everything an app in `apps/` may use: the headers in `sdk/include/fw89` and POSIX.
 The build rejects any other include from an app (`tools/check_includes.py`, layer `apps`), so an
@@ -60,9 +60,7 @@ A counter like it, built outside the firmware as a package, is the SDK's `ui-app
 An app may also have a console command of its own for debug builds, `command` in
 `struct fw89_app_def`: "fw89 <id> ARGS..." reaches it on the UI thread with the running app
 (started first if need be) and ARGS after the id; it prints `<id>: ...` lines and ends with
-`<id>: OK` or `<id>: FAIL ...`, which the console tests wait for. The browser's loads a page
-(`fw89 browser fetch https://example.com/`), which is how its walks start a download
-(doc/browser.md).
+`<id>: OK` or `<id>: FAIL ...`, which the console tests wait for.
 
 ## Rules
 
@@ -102,7 +100,7 @@ few functions `sdk/exports-firmware.txt` lists.
 | `bluetooth.h` | Bluetooth: state, search, saved devices, profiles, sending files and their progress, preferences, the device's own name and visibility |
 | `cell.h` | The cell monitor's data and lines, from the GSM stack ([../doc/gsm-cell-monitor.md](../doc/gsm-cell-monitor.md)); `-ENOSYS` without telephony |
 | `emoji.h` | The library with the pictures of emoji that an app may bring for the UI's text |
-| `package.h`, `abi.h` | The manifest macros of a loadable module ([guide.md](guide.md)), and the structure versions they record (generated) |
+| `package.h`, `abi.h` | The manifest macros of a loadable module, including `FW89_FILE_EXTENSION` ([guide.md](guide.md)), and the structure versions they record (generated) |
 | `program.h` | Running `.elf` files: a console program with its stdin and stdout on pipes, a UI app, what kind a file is |
 | `t9.h` | The personal T9 dictionary: read, add and delete words |
 | `icons.h` | The icon set (Phosphor), `FW89_ICON_FILL` for the filled weight |
@@ -154,7 +152,8 @@ firmware is not that number:
 - each public structure those functions pass has a version of its own, which the phone checks when
   it links the module ([guide.md](guide.md#versions));
 - a module may name an oldest SDK version with `FW89_REQUIRES("core", "0.47")`, compared as numbers
-  (0.9 is older than 0.47).
+  (0.9 is older than 0.47). The App store offers a version only to phones with that SDK or a
+  newer one ([guide.md](guide.md#sdk-versions-in-the-app-store)).
 
 Apps in `apps/` are built with the firmware, so they always match it. The table lists what each
 version added, for choosing that oldest version.
@@ -250,6 +249,12 @@ version added, for choosing that oldest version.
 | 0.87 | `FW89_SYS_AUTO_ANSWER`: a wired headset answers a call by itself; `FW89_CALL_DIALING_HELD`, `FW89_CALL_ALERTING_HELD`: a second number while a call is held |
 | 0.88 | A number may go on with tones after a pause (`5550100p12`): `fw89_dial` sends them once the call is answered, the contacts, the call lists and the speed dial keep them, `fw89_number_push` takes them in a field of `FW89_NUMBER_MAX` characters; `fw89_number_dialled`: the length without them |
 | 0.89 | `fw89_bluetooth_options` with -3: the codec choices a saved headset takes. SBC high is 3, and SBC economy is gone |
+| 0.90 | `FW89_SYS_MENU_3X3` selects three visible menu rows. Screen sizes follow the active panel. Square panels reserve no status bar in apps. |
+| 0.91 | `fw89_ui_square`. The default canvas of `fw89_java_options_get` is 128 x 128 on a screen smaller than 132 x 176 |
+| 0.92 | `FW89_FILE_EXTENSION`: the types of files a UI app opens |
+| 0.93 | `fw89_el_place` puts a panel element at a place of its own in its box, over what was added before it; `FW89_EL_GLASS`: a see-through box for that; `FW89_SIZE_ICON_SMALL` |
+| 0.94 | `FW89_CAPTURE_AMR`: `fw89_audio_capture_start` gives the microphone's AMR frames on phones whose DSP records those; `fw89_app_vibrate` returns the motor's drive; `FW89_VIBRATE_JAVA`: as the stock vibrates for a MIDlet |
+| 0.95 | `<fw89/system/sim.h>`: `fw89_sim_info`, `fw89_sim_read`; `FW89_TEXT_HEADING`: headings in dense text |
 
 ## The function table and the exports
 

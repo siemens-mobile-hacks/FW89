@@ -128,8 +128,14 @@ device class, without which senders leave the phone out.
 - Files go to `Bluetooth` on the memory card, or on the phone without one. A name that exists gets
   " (2)"; nothing is replaced. The file has the name `receiving.part` until it is complete, and an
   interrupted one is deleted, also when the sender starts another file without ending it. It stops
-  when under 64 KiB would stay free. A notice names the file as it starts, when it is there and when
-  it is refused or stopped because there isn't enough space.
+  when under 64 KiB would stay free.
+- A progress shows a file that takes more than a moment, and a notice that stays until it is read says
+  what came and opens it; another says what didn't arrive and why
+  ([ui/README.md](ui/README.md#receiving-files)). Received programs are neither started nor
+  installed.
+- **Cancel** in the progress deletes the part at once. The sender gets Forbidden (0xC3) for its next
+  packet and for every other file until it ends the session or starts another; it can send again then.
+- While the phone plays to headphones it chose itself, it takes no files: there is one link.
 - The first transfer pairs the devices. While the phone looks up the new device's services, one that
   sends at the same moment may have to try again.
 
@@ -137,7 +143,7 @@ device class, without which senders leave the phone out.
 
 In Files choose **Options → Send via Bluetooth** and a paired recipient. If another service is
 active, **Send** ends it and **Cancel** leaves it running. FW89 looks up Object Push and sends only
-that file; it counts as sent after the final OBEX response. A recipient confirmed not to support
+that file; it counts as sent after the final OBEX response. Several marked files go one after the other, each over a connection of its own; the first that fails ends it. A recipient confirmed not to support
 Object Push stays hidden until another profile search succeeds.
 
 ### Audio
@@ -272,7 +278,9 @@ interoperability with real clients nor radio behaviour.
 
 ### Virtual peer
 
-It needs BlueZ's `btvirt` with private socket support (`-s[path]`), on `PATH` or in `BTVIRT`.
+It needs BlueZ's `btvirt` with private socket support (`-s[path]`), on `PATH` or in `BTVIRT`;
+`tools/emu/btvirt.sh` finds it, or builds it, for the full levels of
+[check.sh](testing.md#checks).
 
 ```sh
 export PMB887X_EMU=/path/to/pmb887x-emu/build/pmb887x-emu
@@ -364,7 +372,10 @@ More options for the audio cases:
 `test/emu/bluetooth_test.py` checks the outgoing PAN, `bluetooth_speed_test.py` the UART rates,
 `bt_sleep_test.py` the sleep, `crystal_test.py` the crystal behind the radio with GSM off and
 `bt_codec_switch_test.py` that music goes on after a codec change and stays paused after a headset was
-switched off. `scripts/check.sh` has rows `bluetooth`, `bluetooth-*` and `crystal`.
+switched off. `bt_receive_test.py` sends files and looks at the phone meanwhile: Hide and the way back,
+Cancel, several files, a sender that aborts, a lost link, the card pulled, the keypad locked, and what
+the notices open; `--measure` prints the speed alone, with music on the phone and with music to the
+sender (`--flash IMAGE` for another image). `scripts/check.sh` has rows `bluetooth`, `bluetooth-*` and `crystal`.
 
 ## Open
 

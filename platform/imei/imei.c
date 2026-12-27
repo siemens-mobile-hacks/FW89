@@ -34,8 +34,8 @@ static enum platform_imei_status otp_imei(char out[16]) {
 }
 
 #ifdef FW89_IMEI_CIPHER_BUILTIN
-/* The board's EELITE or EEFULL region; the S65 and S66 have no flash map, their stock keeps
- * both at layout A's places (doc/hw/sgold-flash.md). */
+/* The board's EELITE or EEFULL region; the SGOLD boards have no regions but both addresses
+ * (doc/hw/sgold-flash.md). */
 static bool region(const char *name, const uint8_t **p, uint32_t *size) {
 	const struct fw89_board *b = fw89_board();
 
@@ -46,9 +46,10 @@ static bool region(const char *name, const uint8_t **p, uint32_t *size) {
 			return true;
 		}
 	}
-	if (hal_sgold_s66_like()) {
-		bool lite = name[2] == 'L';
-		*p = (const uint8_t *)(uintptr_t)(FW89_FLASH_BASE + (lite ? 0xFE0000u : 0x220000u));
+	bool lite = name[2] == 'L';
+	uint32_t start = b ? (lite ? b->eelite : b->eefull) : 0;
+	if (start) {
+		*p = (const uint8_t *)(uintptr_t)start;
 		*size = lite ? 0x20000u : 0x40000u;
 		return true;
 	}

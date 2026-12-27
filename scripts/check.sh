@@ -15,9 +15,15 @@
 # host slows them and not the long ones (default 10; 0 keeps every job at normal priority). The
 # tests' limits are in the phone's time (tools/emu/emu.py PhoneDeadline), so a slower phone
 # doesn't fail them (doc/development.md, Priority).
-# CHECK_BOARDS="el71 e71 s75 s68": the boards the build and emulator tiers cover (default all four).
-# Add s66 for SGOLD diagnostics.
-# CHECK_TESTS="NAME ...": only these emulator tests (the names of emu_tests below, for example
+# The emulator tier has three levels:
+#   default: one start of every phone (phone-smoke: board, screen, every key, light, battery, sound,
+#     an app, the switch-off). The phones: el71 e71 s75 s68 and those of the SGOLD image.
+#   CHECK_FULL=1: every test on the four main phones, el71 e71 s75 s68 (the full check before a release).
+#   CHECK_FULL=all: that and the SGOLD tests, on every phone.
+# A phone whose FW89_FULLFLASH_<PHONE> (doc/testing.md) isn't set is a visible SKIP.
+# CHECK_BOARDS="el71 c65 ...": only these phones in the build and emulator tiers. With CHECK_TESTS the
+# default is the four main phones.
+# CHECK_TESTS="NAME ...": only these emulator tests, whatever the level (the names of emu_tests below, for example
 # CHECK_TESTS="settings idle" scripts/check.sh build emu); the build tier and emu_prepare then
 # make only what those tests need (NEEDED_BY). The quick loop while working (AGENTS.md).
 # CHECK_GSMNET=1: run the Osmocom network tests even where gsmnet_missing finds that they can't
@@ -54,15 +60,59 @@ if ! [[ $ALONE_JOBS =~ ^[1-9][0-9]*$ ]]; then
 	echo "check.sh: CHECK_ALONE_JOBS must be a positive number, not '$ALONE_JOBS'" >&2
 	exit 2
 fi
-readonly BOARDS=${CHECK_BOARDS:-el71 e71 s75 s68}
+TESTS=${CHECK_TESTS:-}
+readonly TESTS=${TESTS//,/ }
+readonly MAIN_BOARDS="el71 e71 s75 s68"
+# The phones of the image sgold-132x176 (tools/boardgen R65), which finds out at start which it is on.
+readonly SGOLD_BOARDS="s66 s65 sp65 cx65 cx70 m65 c65 c6v c72 sl65 c75 me75 cf75 cx75 m75 sk65"
+# LEVEL: smoke, main (CHECK_FULL=1) or all.
+case ${CHECK_FULL:-0} in
+	0) LEVEL=smoke ;;
+	1) LEVEL=main ;;
+	all) LEVEL=all ;;
+	*) echo "check.sh: CHECK_FULL must be 1 or all, not '$CHECK_FULL'" >&2; exit 2 ;;
+esac
+readonly LEVEL
+if [ "$LEVEL" = main ] || { [ -n "$TESTS" ] && [ "$LEVEL" != all ]; }; then
+	readonly BOARDS=${CHECK_BOARDS:-$MAIN_BOARDS}
+else
+	readonly BOARDS=${CHECK_BOARDS:-$MAIN_BOARDS $SGOLD_BOARDS}
+fi
 for b in $BOARDS; do
-	if [ "$b" != el71 ] && [ "$b" != e71 ] && [ "$b" != s75 ] && [ "$b" != s68 ] && [ "$b" != s66 ] && [ "$b" != s65 ]; then
-		echo "check.sh: CHECK_BOARDS takes el71, e71, s75, s68, s66 and s65, not '$b'" >&2
+	if [[ " $MAIN_BOARDS $SGOLD_BOARDS " != *" $b "* ]]; then
+		echo "check.sh: CHECK_BOARDS takes $MAIN_BOARDS $SGOLD_BOARDS, not '$b'" >&2
 		exit 2
 	fi
 done
-TESTS=${CHECK_TESTS:-}
-readonly TESTS=${TESTS//,/ }
+
+sgold_board() {
+	[[ " $SGOLD_BOARDS " == *" $1 "* ]]
+}
+
+# opted NAME...: whether one of the tests outside the main phones' suite runs: named in CHECK_TESTS
+# (NAME may be a pattern), or every test of every phone.
+opted() {
+	local name
+	[ "$LEVEL" != all ] || [ -n "$TESTS" ] || return 0
+	for name in "$@"; do
+		# shellcheck disable=SC2027,SC2053 # a pattern
+		[[ " $TESTS " == *" "$name" "* ]] && return 0
+	done
+	return 1
+}
+
+# bt_opted NAME...: whether these tests of the virtual radio run: named, or in a full level with a
+# btvirt (tools/emu/btvirt.sh). Without one they are listed as skipped (BT_SKIPPED).
+bt_opted() {
+	local name
+	for name in "$@"; do
+		[[ " $TESTS " != *" $name "* ]] || return 0
+	done
+	[ -z "$TESTS" ] && [ "$LEVEL" != smoke ] || return 1
+	[ -z "${BTVIRT:-}" ] || return 0
+	BT_SKIPPED+=("$@")
+	return 1
+}
 TREE=$(basename "$PWD")
 # The relay between the Osmocom cells and the phones speaks one version of the emulator's radio
 # protocol: the one next to the emulator the tests run (tools/emu/emu.py). With another the phones
@@ -109,138 +159,206 @@ emu_tests() {
 	# 2026-12-18). S75 (SG layout) and EL71: a learning sample saved into EEFULL 5439 (D132 and
 	# D137 amended 2026-12-19).
 	emu_test eefull "e71 s75 el71" '^(e71:|s75:|el71:|FAIL|PASS)' test/emu/eefull_test.py --no-build
+	# One start of each phone, its main functions checked; the default level is this test alone.
+	emu_test phone-smoke "$MAIN_BOARDS $SGOLD_BOARDS" '^(smoke|skipped|PASS|FAIL)' \
+		test/emu/phone_smoke.py --no-build
+	# The same with FW89's own disk, one phone of each flash layout FW89 can write.
+	if opted sgold-disk; then
+		emu_test sgold-disk 's66 c75 cx75' '^(smoke|skipped|PASS|FAIL)' \
+			test/emu/phone_smoke.py --no-build --own-disk
+	fi
+	# The Start piece over good, foreign, erased and cut firmwares (doc/sgold-start.md).
+	if opted sgold-start; then
+		emu_test sgold-start 's66 sl65 c75 sk65' '^(skipped|PASS|FAIL)' test/emu/sgold_start_test.py --no-build
+	fi
+	# Every panel the stocks find by their straps gets the words its stock sends it.
+	if opted sgold-panels && [[ " $BOARDS " == *" s66 "* ]]; then
+		emu_test sgold-panels s66 '^(panel|skipped|PASS|FAIL)' test/emu/sgold_panels.py --no-build
+	fi
 	# Opt in with CHECK_BOARDS="s66 s75 s68" CHECK_TESTS="sgold-bare sgold-nsh sgold-shell".
 	# The full image on the S65 (CHECK_BOARDS=s65 CHECK_TESTS=sgold-s65-card-ram).
-	if [[ " $BOARDS " == *" s65 "* && " $TESTS " == *" sgold-s65-card-ram "* ]]; then
+	if [[ " $BOARDS " == *" s65 "* ]] && opted sgold-s65-card-ram; then
 		emu_test sgold-s65-card-ram s65 '^(PASS|FAIL)' test/emu/sgold_s65_card.py --no-build
 	fi
+	# An update file on an SGOLD phone (test/emu/sgold_update.py; the bases in FW89_FULLFLASH_<PHONE>):
+	# S66 and S65 have flash layout A, C75 and CX75 layouts B.
+	if opted 'sgold-update-*'; then
+		emu_test sgold-update-data 's66 s65' '^(ok|FAIL|PASS)' test/emu/update_test.py --no-build --case data
+		emu_test sgold-update-disk 's66 s65' '^(ok|FAIL|PASS)' test/emu/update_test.py --no-build --case disk
+		emu_test sgold-update-refused 's66 s65' '^(ok|FAIL|PASS)' \
+			test/emu/update_test.py --no-build --case refused
+		emu_test sgold-update-c75 s66 '^(ok|FAIL|PASS|skipped)' \
+			test/emu/update_test.py --no-build --case data --phone c75
+		emu_test sgold-update-cx75 s66 '^(ok|FAIL|PASS|skipped)' \
+			test/emu/update_test.py --no-build --case data --phone cx75
+		emu_test sgold-update-disk-c75 s66 '^(ok|FAIL|PASS|skipped)' \
+			test/emu/update_test.py --no-build --case disk --phone c75
+		emu_test sgold-update-refused-c75 s66 '^(ok|FAIL|PASS|skipped)' \
+			test/emu/update_test.py --no-build --case refused --phone c75
+		emu_test sgold-update-cut s66 '^(ok|FAIL|PASS)' test/emu/update_test.py --no-build --case cut
+		emu_test sgold-update-cut-c75 s66 '^(ok|FAIL|PASS|skipped)' \
+			test/emu/update_test.py --no-build --case cut --phone c75
+	fi
 	if [[ " $BOARDS " == *" s66 "* || (-n $TESTS && " $BOARDS " == *" s65 "*) ]]; then
-		if [[ " $TESTS " == *" sgold-audio "* || " $TESTS " == *" sgold-audio-ram "* ]]; then
+		if opted sgold-audio sgold-audio-ram sgold-audio-c65 sgold-audio-unknown; then
 			emu_test sgold-audio s66 '^(audio|PASS|FAIL)' test/emu/sgold_audio.py --no-build
 			emu_test sgold-audio-ram s66 '^(audio|PASS|FAIL)' test/emu/sgold_audio.py --no-build --ram
+			emu_test sgold-audio-c65 s66 '^(skipped|audio|PASS|FAIL)' test/emu/sgold_audio.py --no-build --phone c65
+			emu_test sgold-audio-unknown s66 '^(PASS|FAIL)' test/emu/sgold_audio.py --no-build --unknown
 		fi
-		if [[ " $TESTS " == *" sgold-full-ram "* ]]; then
+		if opted sgold-full-ram; then
 			emu_test sgold-full-ram s66 '^(app|PASS|FAIL)' test/emu/sgold_full.py --no-build --ram
 		fi
-		if [[ " $TESTS " == *" sgold-format "* ]]; then
+		if opted sgold-format sgold-format-unread; then
 			emu_test --alone sgold-format s66 '^(PASS|FAIL)' test/emu/sgold_format.py --no-build
+			emu_test --alone sgold-format-unread s66 '^(PASS|FAIL)' test/emu/sgold_format.py --no-build --unread
 		fi
 		# D125: FFS_B's format cut; the question at boot, Not now, Settings' row, Format (goldens)
-		if [[ " $TESTS " == *" sgold-cut-format "* ]]; then
+		if opted sgold-cut-format; then
 			emu_test --alone sgold-cut-format s66 '^(found|again|FAIL|PASS)' test/emu/cut_format_test.py --no-build
 		fi
 		# The stock volumes after cuts of power: repaired at the start, or refused and unchanged.
-		if [[ " $TESTS " == *" sgold-cut "* ]]; then
+		if opted sgold-cut; then
 			emu_test --alone sgold-cut s66 '^(damage|refused|cuts|FAIL|PASS)' test/emu/sgold_cut_test.py --no-build
 		fi
-		if [[ " $TESTS " == *" sgold-storage "* ]]; then
+		if opted sgold-storage; then
 			emu_test --alone sgold-storage s66 '^(PASS|FAIL)' test/emu/sgold_storage.py --no-build
 		fi
-		if [[ " $TESTS " == *" sgold-storage-ram "* ]]; then
+		if opted sgold-storage-ram; then
 			emu_test --alone sgold-storage-ram s66 '^(PASS|FAIL)' test/emu/sgold_storage.py --no-build --ram
 		fi
-		if [[ " $TESTS " == *" sgold-full "* ]]; then
+		if opted sgold-full; then
 			emu_test sgold-full s66 '^(app|PASS|FAIL)' test/emu/sgold_full.py --no-build
 		fi
 		# D111: every default package pulled from the Apps folder over OBEX is the build's.
-		if [[ " $TESTS " == *" sgold-reemit "* ]]; then
+		if opted sgold-reemit; then
 			emu_test --alone sgold-reemit s66 '^(ok|FAIL|PASS)' test/emu/reemit_test.py --no-build
 		fi
-		if [[ " $TESTS " == *" sgold-light "* ]]; then
+		if opted sgold-light; then
 			emu_test sgold-light s66 '^(PASS|FAIL)' test/emu/sgold_light.py --no-build
 		fi
-		if [[ " $TESTS " == *" sgold-light-s65 "* ]]; then
+		if opted sgold-light-s65; then
 			emu_test sgold-light-s65 s66 '^(skipped|PASS|FAIL)' test/emu/sgold_light.py --no-build --phone s65
 		fi
 		# Charging in the emulator's charger (doc/hw/sgold-s66-charging.md); about 5 min each.
-		if [[ " $TESTS " == *" sgold-charge "* ]]; then
+		if opted sgold-charge; then
 			emu_test sgold-charge s66 '^(start|charging|temperature|full|guard|PASS|FAIL)' test/emu/sgold_charge.py --no-build
 		fi
-		if [[ " $TESTS " == *" sgold-charge-s65 "* ]]; then
+		if opted sgold-charge-s65; then
 			emu_test sgold-charge-s65 s66 '^(skipped|start|charging|PASS|FAIL)' test/emu/sgold_charge.py --no-build --phone s65
 		fi
-		if [[ " $TESTS " == *" sgold-charge-cx70 "* ]]; then
-			emu_test sgold-charge-cx70 s66 '^(skipped|start|charging|PASS|FAIL)' test/emu/sgold_charge.py --no-build --phone cx70
-		fi
+		for phone in cx70 sp65 sl65 sk65 cx65 m65 c65 c6v c72 c75 cf75 cx75 m75 me75; do
+			if opted sgold-charge-$phone; then
+				emu_test sgold-charge-$phone s66 '^(skipped|start|charging|PASS|FAIL)' test/emu/sgold_charge.py --no-build --phone $phone
+			fi
+		done
 		# Low, empty and the switch-off on an empty battery; about 2 min each.
-		if [[ " $TESTS " == *" sgold-battery "* ]]; then
+		if opted sgold-battery; then
 			emu_test sgold-battery s66 '^(low|empty|charger|PASS|FAIL)' test/emu/sgold_battery.py --no-build
 		fi
-		if [[ " $TESTS " == *" sgold-battery-s65 "* ]]; then
+		if opted sgold-battery-s65; then
 			emu_test sgold-battery-s65 s66 '^(skipped|low|empty|charger|PASS|FAIL)' test/emu/sgold_battery.py --no-build --phone s65
 		fi
-		if [[ " $TESTS " == *" sgold-battery-cx70 "* ]]; then
-			emu_test sgold-battery-cx70 s66 '^(skipped|low|empty|charger|PASS|FAIL)' test/emu/sgold_battery.py --no-build --phone cx70
+		for phone in cx70 sp65 sl65 sk65 cx65 m65 c65 c6v c72 c75 cf75 cx75 m75 me75; do
+			if opted sgold-battery-$phone; then
+				emu_test sgold-battery-$phone s66 '^(skipped|low|empty|charger|PASS|FAIL)' test/emu/sgold_battery.py --no-build --phone $phone
+			fi
+		done
+		# The stock's restart from the END menu and the console, and FW89 starting again; 2 min each.
+		if opted sgold-restart; then
+			emu_test sgold-restart s66 '^(END|console|PASS|FAIL)' test/emu/sgold_restart.py --no-build
 		fi
+		for phone in s65 cx70 sp65 sl65 sk65 cx65 m65 c65 c6v c72 c75 cf75 cx75 m75 me75; do
+			if opted sgold-restart-$phone; then
+				emu_test sgold-restart-$phone s66 '^(skipped|END|console|PASS|FAIL)' test/emu/sgold_restart.py --no-build --phone $phone
+			fi
+		done
+		# The connector's lines when a headset goes in and out, next to the stock's; 1 min each.
+		if opted sgold-accessory; then
+			emu_test sgold-accessory s66 '^(cable|stereo|mono|none|PASS|FAIL)' test/emu/sgold_accessory.py --no-build
+		fi
+		for phone in s65 cx70 sp65 sl65 sk65 cx65 m65 c65 c6v c72 c75 cf75 cx75 m75 me75; do
+			if opted sgold-accessory-$phone; then
+				emu_test sgold-accessory-$phone s66 '^(skipped|cable|stereo|mono|none|PASS|FAIL)' test/emu/sgold_accessory.py --no-build --phone $phone
+			fi
+		done
 		# Files' drives on the S66: Phone, Cache and Config (FFS, FFS_B, FFS_C); Config opens
-		if [[ " $TESTS " == *" sgold-files "* ]]; then
+		if opted sgold-files; then
 			emu_test sgold-files s66 '^(PASS|FAIL)' test/emu/sgold_files.py --no-build
 		fi
 		# Cursor moves in a Files folder of 200 entries: pixels and time per move (ui-stats)
-		if [[ " $TESTS " == *" sgold-files-bench "* ]]; then
+		if opted sgold-files-bench; then
 			emu_test sgold-files-bench s66 '^(bench|skipped|PASS|FAIL)' test/emu/files_bench.py --no-build
 		fi
 		# Every SGOLD phone's stock with FW89 installed: its board or detected-generic, FIQ, FFS,
 		# UI (the fullflashes from FW89_SGOLD_DUMPS; two emulators at a time).
-		if [[ " $TESTS " == *" sgold-boards "* ]]; then
+		if opted sgold-boards; then
 			emu_test --alone sgold-boards s66 '^(phone|phones|skipped|PASS|FAIL)' test/emu/sgold_boards.py --no-build
 		fi
 		# A stock whose FFS reaches into FW89's image window: nothing mounted or written, UI up.
-		if [[ " $TESTS " == *" sgold-noffs "* ]]; then
+		if opted sgold-noffs; then
 			emu_test --alone sgold-noffs s66 '^(noffs|skipped|PASS|FAIL)' test/emu/sgold_noffs.py --no-build
 		fi
 		# Java MIDI through the ARM synth on the S66 and S65 (doc/audiod.md)
-		if [[ " $TESTS " == *" sgold-java-midi "* ]]; then
+		if opted sgold-java-midi; then
 			emu_test sgold-java-midi 's66 s65' '^(PASS|FAIL)' test/emu/sgold_java_midi.py --no-build
 		fi
 		# * held at power-on: 104 MHz for that boot only (doc/hw/keypad.md fact 20)
-		if [[ " $TESTS " == *" sgold-cpu-star "* ]]; then
+		if opted sgold-cpu-star; then
 			emu_test sgold-cpu-star 's66 s65' '^(PASS|FAIL)' test/emu/cpu_star_test.py --no-build
 		fi
 		# The stocks' key click on the PMIC, and the LR38826 off before 0E = 14 (doc/hw/sgold-s66-peripherals.md)
-		if [[ " $TESTS " == *" sgold-click-off "* ]]; then
+		if opted sgold-click-off; then
 			emu_test sgold-click-off 's66 s65' '^(clicks|switch-off|PASS|FAIL)' test/emu/sgold_click_off.py --no-build
 		fi
 		# The debug image's console, and on the CX70 its network scan (doc/hw/gsm-l1-sgold.md)
-		if [[ " $TESTS " == *" sgold-console "* ]]; then
+		if opted sgold-mic sgold-mic-c65 sgold-mic-c6v sgold-mic-cx75 sgold-recorder; then
+			emu_test sgold-recorder s66 '^(skipped|recorder|PASS|FAIL)' test/emu/sgold_recorder.py --no-build
+			emu_test sgold-mic s66 '^(skipped|mic|PASS|FAIL)' test/emu/sgold_mic.py --no-build
+			# One phone for each other DSP stream (doc/hw/sgold-s66-dsp.md)
+			emu_test sgold-mic-c65 s66 '^(skipped|mic|PASS|FAIL)' test/emu/sgold_mic.py --no-build --phone c65
+			emu_test sgold-mic-c6v s66 '^(skipped|mic|PASS|FAIL)' test/emu/sgold_mic.py --no-build --phone c6v
+			emu_test sgold-mic-cx75 s66 '^(skipped|mic|PASS|FAIL)' test/emu/sgold_mic.py --no-build --phone cx75
+		fi
+		if opted sgold-console; then
 			emu_test sgold-console s66 '^(console|PASS|FAIL)' test/emu/sgold_console.py --no-build
 		fi
-		if [[ " $TESTS " == *" sgold-console-cx70 "* ]]; then
-			emu_test sgold-console-cx70 s66 '^(skipped|console|cell-scan|PASS|FAIL)' test/emu/sgold_console.py --no-build --board cx70
+		if opted sgold-console-cx70; then
+			emu_test sgold-console-cx70 s66 '^(skipped|console|cell-scan|PASS|FAIL)' test/emu/sgold_console.py --no-build --phone cx70
 		fi
 		# The crash writer on SGOLD (D117): the crash log sector, faults put in through gdb's fixed
 		# port 1234, so one at a time.
-		if [[ " $TESTS " == *" sgold-logs "* ]]; then
+		if opted sgold-logs; then
 			emu_test --alone --lock gdb sgold-logs 's66 s65' '^(logs|FAIL|PASS)' \
 				test/emu/logs_test.py --no-build
 		fi
 		# The time set in Settings survives a reset (doc/hw/rtc.md)
-		if [[ " $TESTS " == *" sgold-rtc "* ]]; then
+		if opted sgold-rtc; then
 			emu_test sgold-rtc s66 '^(first start|after reset|PASS|FAIL)' test/emu/sgold_rtc_test.py --no-build
 		fi
-		if [[ " $TESTS " == *" sgold-rtc-ram "* ]]; then
+		if opted sgold-rtc-ram; then
 			emu_test sgold-rtc-ram s66 '^(first start|after reset|PASS|FAIL)' test/emu/sgold_rtc_test.py --no-build --ram
 		fi
-		if [[ " $TESTS " == *" sgold-r65 "* ]]; then
-			emu_test sgold-r65 s66 '^(navigation|keys|PASS|FAIL)' test/emu/sgold_shell.py --no-build --profile r65 --all-keys
+		if opted sgold-r65; then
+			emu_test sgold-r65 s66 '^(navigation|keys|skipped|PASS|FAIL)' test/emu/sgold_shell.py --no-build --profile r65 --all-keys
 		fi
-		if [[ " $TESTS " == *" sgold-sirius "* ]]; then
-			emu_test sgold-sirius s66 '^(navigation|keys|PASS|FAIL)' test/emu/sgold_shell.py --no-build --profile sirius --all-keys
+		if opted sgold-sirius; then
+			emu_test sgold-sirius s66 '^(navigation|keys|skipped|PASS|FAIL)' test/emu/sgold_shell.py --no-build --profile sirius --all-keys
 		fi
-		if [[ " $TESTS " == *" sgold-sk65 "* ]]; then
-			emu_test sgold-sk65 s66 '^(navigation|keys|PASS|FAIL)' test/emu/sgold_shell.py --no-build --profile sk --all-keys
+		if opted sgold-sk65; then
+			emu_test sgold-sk65 s66 '^(navigation|keys|skipped|PASS|FAIL)' test/emu/sgold_shell.py --no-build --profile sk --all-keys
 		fi
-		if [[ " $TESTS " == *" sgold-package "* ]]; then
-			emu_test sgold-package s66 '^(flash:|cable:|PASS|FAIL)' test/emu/sgold_package.py
+		if opted sgold-package; then
+			emu_test sgold-package s66 '^(flash:|cable:|skipped|PASS|FAIL)' test/emu/sgold_package.py
 		fi
-		if [[ " $TESTS " == *" sgold-bootsvc "* ]]; then
+		if opted sgold-bootsvc; then
 			emu_test sgold-bootsvc s66 '^(cable|flash|control|FAIL|PASS)' test/emu/bootsvc_test.py --no-build
 		fi
 		emu_test sgold-shell s66 '^(navigation|PASS|FAIL)' test/emu/sgold_shell.py --no-build
 		emu_test sgold-nsh s66 '^(tick|heap|stack|pattern|keys|ostest|PASS|FAIL)' test/emu/sgold_nsh.py --no-build
 		[[ " $BOARDS " != *" s66 "* ]] || emu_test sgold-bare 's66 s75 s68' '^(image:|PASS|FAIL)' test/emu/sgold_bare.py --no-build
 	fi
-	if [[ " $TESTS " == *" uart-probe "* ]]; then
+	if opted uart-probe; then
 		emu_test uart-probe 's66 el71 s75 s68' '^(PASS|FAIL)' test/emu/uart_probe.py --no-build
 	fi
 	# Bare-metal first light; NuttX NSH with the uptime check; FW89's image,
@@ -305,6 +423,8 @@ emu_tests() {
 	emu_test --alone power 'el71 s75' \
 		'^(boot|power-info: battery|start|after reset|rtc|poweroff|hang|PM_WADOG|FAIL|PASS)' \
 		test/emu/power_test.py --no-build
+	# The steady LED stays lit through display blank and wake.
+	emu_test torch 'el71 s75' '^(FAIL|PASS)' test/emu/torch_test.py --no-build
 	# The idle screen's END menu: GSM off stops layer 1 and stays off over a restart (the
 	# setting read at start), GSM on resumes the search, Restart boots FW89 again, Switch off
 	emu_test power-menu el71 '^(menu|gsm|restart|reset|off|FAIL|PASS)' \
@@ -343,11 +463,13 @@ emu_tests() {
 	emu_test camera-latency el71 '^(latency|ui-bench|FAIL|PASS)' test/emu/uidemo.py --no-build \
 		--keys-only --walk test/emu/camera-latency.walk --camera image:shapes \
 		--memory-timing
-	# The Camera's photos (D138) at every size, quality and format through the keys, pulled off the
+	# The Camera's photos (D138) at every size through the keys, all qualities and formats on EL71/E71, pulled off the
 	# card: geometry, PSNR/SSIM and colour against what the sensor saw, the JPEG Exif
-	emu_test camera-photo 'el71 e71' '^(camera_photo_test: IMG|FAIL|PASS)' \
+	emu_test camera-photo 'el71 e71 s75' '^(camera_photo_test: IMG|FAIL|PASS)' \
 		test/emu/camera_photo_test.py --no-build
-	emu_test camera-bridge s75 '^(ui-bench|FAIL|PASS)' test/emu/uidemo.py --no-build --walk test/emu/camera-bridge.walk
+	# The Camera's flash modes: the steady LED around a photo, never the high-current trigger
+	emu_test camera-flash 'el71 s75' '^(FAIL|PASS)' test/emu/camera_flash_test.py --no-build
+	emu_test camera-bridge s75 '^(ui-bench|FAIL|PASS)' test/emu/uidemo.py --no-build --walk test/emu/camera-bridge.walk --camera image:shapes
 	# The folder picker: Settings → Storage → Screenshots, a new folder on the phone chosen, and a
 	# screenshot (the switcher's *) that must land in it (fw89 card tree)
 	emu_test folder-pick 'el71 s75' '^(ui-bench|FAIL|PASS)' test/emu/uidemo.py --no-build --walk test/ui/folder-pick.walk
@@ -368,7 +490,8 @@ emu_tests() {
 	# The same with /data/fw89var/java/nojit: the interpreter alone, where the collections hit
 	# interpreted frames (patch 0017).
 	emu_test java-nojit 'el71 s75' '^(java:|FAIL|PASS)' test/emu/java_test.py --no-build --nojit
-	# Apps shows each suite's own icon (test/emu/<board>/goldens/java-icons-*.png), and
+	# Apps and the main menu have each suite's own icon, read from its jar only once, also over a
+	# restart. The list against test/emu/<board>/goldens/java-icons-*.png, and
 	# decoding the icon of a game-sized jar takes less than half a second.
 	emu_test java-icons 'el71 s75' '^(java_icons_test|FAIL|PASS)' test/emu/java_icons_test.py --no-build
 	# Apps has every Java program in its first frame, and follows changes in place.
@@ -391,15 +514,15 @@ emu_tests() {
 	emu_test memory-packages-ram 'el71' '^(memory:|FAIL|PASS)' \
 		test/emu/memory_packages_test.py --no-build --ram
 	# D147: an .upd89 update opened in Files, written by the updater, and the new firmware's start:
-	# from the card and from /data, over the stock from a RAM boot (EL71: the S75's has no display
-	# in the emulator), and updates that are refused.
-	emu_test update-card 'el71 s75' '^(ok|FAIL|PASS)' test/emu/update_test.py --no-build --case card
-	emu_test update-data 'el71 s75' '^(ok|FAIL|PASS)' test/emu/update_test.py --no-build --case data
+	# from the card and from /data, over the stock from a RAM boot (not the S75: no display in the
+	# emulator), and updates that are refused. The S68 has no card slot.
+	emu_test update-card 'el71 e71 s75' '^(ok|FAIL|PASS)' test/emu/update_test.py --no-build --case card
+	emu_test update-data 'el71 e71 s75 s68' '^(ok|FAIL|PASS)' test/emu/update_test.py --no-build --case data
 	emu_test update-dyb s75 '^(ok|FAIL|PASS)' test/emu/update_test.py --no-build --case dyb
-	emu_test update-refused 'el71 s75' '^(ok|FAIL|PASS)' \
+	emu_test update-refused 'el71 e71 s75 s68' '^(ok|FAIL|PASS)' \
 		test/emu/update_test.py --no-build --case refused
-	emu_test update-ram-card el71 '^(ok|FAIL|PASS)' test/emu/update_test.py --no-build --case ram-card
-	emu_test update-ram-data el71 '^(ok|FAIL|PASS)' test/emu/update_test.py --no-build --case ram-data
+	emu_test update-ram-card 'el71 e71' '^(ok|FAIL|PASS)' test/emu/update_test.py --no-build --case ram-card
+	emu_test update-ram-data 'el71 e71 s68' '^(ok|FAIL|PASS)' test/emu/update_test.py --no-build --case ram-data
 	# D131: the CJK font as the cjkfont package: boxes while the store writes or without it.
 	emu_test cjk-font 'el71 s75' '^(ok|FAIL|PASS)' test/emu/cjk_font_test.py --no-build
 	# D111: /app's files are the packages again: Files and OBEX copy each default package out,
@@ -461,6 +584,11 @@ emu_tests() {
 	# then decodes and a play across the built-in cell's packet channel (77 without one).
 	emu_test aac-dsp 'el71 s75 s68' '^(aac|FAIL|PASS)' test/emu/aac_dsp_test.py --no-build
 	emu_test aac-dsp-gprs 'el71' '^(aac gprs|FAIL|PASS|SKIP)' test/emu/aac_dsp_test.py --no-build --gprs
+	# A steady tone while the synthesis moves between the DSP and the ARM.
+	for codec in aac mp3; do
+		emu_test "$codec-dsp-handover" 'el71 s75' "^($codec handover|FAIL|PASS|SKIP)" \
+			test/emu/aac_dsp_test.py --no-build --handover "$codec"
+	done
 	# DSP FLAC decoder (EL71): every FLAC fixture's PCM hash with flac-dsp and dr_flac against
 	# the host, a 44.1 kHz sine without dropouts, tone and volume afterwards, and the ARM decoder
 	# alone with audio.dsp_decoders = 0
@@ -483,6 +611,10 @@ emu_tests() {
 	# each stage's cost, the sound
 	emu_test camera-record-cam 'el71 e71' '^(mp4|avi|camera |FAIL|PASS)' \
 		test/emu/camera_record_cam_test.py --no-build
+	# The zoom during a recording, by the console and by the keys: every picture whole and at one
+	# step, the steps in order, the times and the sound across them
+	emu_test camera-zoom-record 'el71 e71 s75' '^(mp4|avi|zoom|FAIL|PASS)' \
+		test/emu/camera_zoom_record_test.py --no-build
 	# player: every built-in sample from the idle screen against the host render, the Music
 	# walk against test/emu/<board>/goldens/player-*.png, a card's track
 	emu_test player 'el71 s75' '^(play|ui|card|lag|folder|open|0[1-6]-|FAIL|PASS)' test/emu/player_test.py --no-build
@@ -504,6 +636,14 @@ emu_tests() {
 	# watchdog window, RTC against the system clock), a key ending a sleep
 	emu_test sccu-sleep 'el71 s75 s68' '^(stock|soak|residency|key|FAIL|PASS)' test/emu/sccu_sleep_test.py --no-build
 	emu_test sccu-off 'el71 s75 s68' '^(off|FAIL|PASS)' test/emu/sccu_off_test.py --no-build
+	# GSM on without a network: asleep between two searches as the stock, then a cell comes into reach
+	emu_test sccu-nocell 'el71 e71 s75 s68' '^(pause|key|cell|FAIL|PASS)' test/emu/sccu_nocell_test.py --no-build
+	emu_test sccu-nocell-pin el71 '^(pause|key|cell|FAIL|PASS)' \
+		test/emu/sccu_nocell_test.py --no-build --sim pin
+	# what ends that sleep, a few seconds into a rest: charger, USB, SIM, call, manual search, GSM off
+	# and on, the clock set back, a Bluetooth link, a tone that plays on through a search, the alarm
+	emu_test sccu-nocell-events 'el71 s75 e71' '^(event|sound|FAIL|PASS)' \
+		test/emu/sccu_nocell_events_test.py --no-build
 	# doc/power-wakeups.md: an idle, camped phone's timer wake-ups per owner over 60 s, screen on
 	# and off; only the stock's periodic work (the watchdog's check, the battery reading)
 	emu_test wakeups 'el71 s75 s68' '^(on|off|FAIL|PASS)' test/emu/wakeups_test.py --no-build --strict
@@ -511,6 +651,9 @@ emu_tests() {
 	# delete, rename, new folder, Unicode names, the card pulled mid-copy), /data checked with
 	# "fw89 card tree", the card image on the host and with fsck.vfat -n
 	emu_test files 'el71 s75' '^(files_test|FAIL|PASS)' test/emu/files_test.py --no-build
+	# Install for .jar files in Files: test/emu/files-install.walk with FW89's own MIDlets, onto the card
+	# and the phone, a new version with its saved data, the card pulled mid-copy
+	emu_test files-install 'el71 s75' '^(files_install_test|FAIL|PASS)' test/emu/files_install_test.py --no-build
 	# Files' drives installed over the stock FFS: Cache and Config next to Phone and the card, and
 	# Config read-only on a damaged FFS_2 (test/emu/files-drives*.walk)
 	emu_test files-drives 'el71' '^(files_drives_test|FAIL|PASS)' test/emu/files_drives_test.py --no-build
@@ -568,12 +711,12 @@ emu_tests() {
 	# about 400 KiB more for the full disk.
 	emu_test ramboot-stock 'el71 s75 s68' '^(full|power cut|after the cut|stock|SKIP|FAIL|PASS)' \
 		test/emu/ramboot_stock_test.py --no-build --ballast 2048
-	emu_test vibration 'el71 e71 s75 s68' '^(vibra:|PASS|FAIL)' test/emu/vibration_test.py --no-build
+	emu_test vibration 'el71 e71 s75 s68 s66' '^(vibra:|PASS|FAIL)' test/emu/vibration_test.py --no-build
 	# powerd: the gauge for the emulated voltage, backlight timeout and keypad lock on the PMIC
 	# trace, settings kept, faked charger, low and empty battery to the switch-off, charge-only mode
 	# and switching on with END (screenshots in tmp/powerd-shots); the light registers after a
 	# screen off and a key, and backlight writes under a thread above powerd
-	emu_test powerd 'el71 s75 s68' \
+	emu_test powerd 'el71 e71 s75 s68' \
 		'^(start|gauge|status|sleep|wake|stress|after reset|low|empty|charge|FAIL|PASS)' \
 		test/emu/powerd_test.py --no-build
 	# The slider: the keypad lock, the idle screen, the display's and the keypad's light
@@ -594,51 +737,67 @@ emu_tests() {
 	emu_test gauge-follow 'el71 s75 s68' '^(load|fall|dark|session|next start|agree|FAIL|PASS)' \
 		test/emu/gauge_follow_test.py --no-build
 	# Virtual BR/EDR network requires a native emulator with --bt-socket and BlueZ btvirt.
-	if [[ -n "${BTVIRT:-}" || " $TESTS " == *" bluetooth-local "* || " $TESTS " == *" bluetooth-reverse "* ]]; then
+	if bt_opted bluetooth-local bluetooth-reverse; then
 		for mode in local reverse; do
 			emu_test "bluetooth-$mode" el71 "^(bluetooth:|PASS|FAIL)" test/emu/bluetooth_files_test.py --no-build --network "$mode"
 		done
 	fi
-	if [[ -n "${BTVIRT:-}" || " $TESTS " == *" bluetooth-fast "* ]]; then
+	if bt_opted bluetooth-fast; then
 		emu_test bluetooth-fast el71 "^(bluetooth:|PASS|FAIL)" test/emu/bluetooth_files_test.py --no-build --baud 3250000
 	fi
 	for mode in sbc aac headphones-sbc headphones-aac; do
-		if [[ -n "${BTVIRT:-}" || " $TESTS " == *" bluetooth-$mode "* ]]; then
+		if bt_opted "bluetooth-$mode"; then
 			emu_test "bluetooth-$mode" el71 "^(bluetooth:|PASS|FAIL)" test/emu/bluetooth_files_test.py --no-build --audio "$mode"
 		fi
 	done
 	# The same for a headset whose radio stands still for 150 ms every 5 s.
 	for mode in sbc aac; do
-		if [[ -n "${BTVIRT:-}" || " $TESTS " == *" playback-$mode "* ]]; then
+		if bt_opted "playback-$mode"; then
 			emu_test "playback-$mode" el71 '^(mp3|air|FAIL|playback)' \
 				test/emu/playback_test.py --no-build --output "$mode" --kinds mp3 --loads keys,hold --seconds 40
 		fi
+		if bt_opted "playback-filters-$mode"; then
+			emu_test "playback-filters-$mode" el71 '^(amr|awb|wav|  DSP|air|FAIL|playback)' \
+				test/emu/playback_test.py --no-build --output "$mode" --kinds amr,awb,wav \
+				--loads quiet --seconds 10 --check-filters --air 0,5
+		fi
 	done
+	# A tone while the GPRS attach takes the DSP and the song goes on through the ARM: no click, no
+	# sample lost or played twice.
+	if bt_opted playback-handover; then
+		emu_test playback-handover 'el71 s75' '^(mp3|aac|air|FAIL|playback)' \
+			test/emu/playback_test.py --no-build --output sbc --kinds mp3,aac --handover --gsm on \
+			--seconds 30 --air 0,0
+	fi
 	# Standing still for 3 s while flash is written: whole again within 1.5 s.
-	if [[ -n "${BTVIRT:-}" || " $TESTS " == *" playback-stop "* ]]; then
+	if bt_opted playback-stop; then
 		emu_test playback-stop el71 '^(mp3|air|FAIL|playback)' \
 			test/emu/playback_test.py --no-build --output aac --kinds mp3 --loads data --seconds 60 --air 3000,15
 	fi
 	for mode in reconnect readonly gamepad incoming inbox restart; do
-		if [[ -n "${BTVIRT:-}" || " $TESTS " == *" bluetooth-$mode "* ]]; then
+		if bt_opted "bluetooth-$mode"; then
 			emu_test "bluetooth-$mode" el71 "^(bluetooth:|PASS|FAIL)" test/emu/bluetooth_files_test.py --no-build "--$mode"
 		fi
 	done
-	if [[ -n "${BTVIRT:-}" || " $TESTS " == *" bluetooth-files "* ]]; then
+	# What the user sees of files that arrive: doc/ui/README.md, "Receiving files"
+	if bt_opted bluetooth-receive; then
+		emu_test bluetooth-receive 'el71 s75' '^(bluetooth:|PASS|FAIL)' test/emu/bt_receive_test.py --no-build
+	fi
+	if bt_opted bluetooth-files; then
 		emu_test bluetooth-files el71 "^(bluetooth:|PASS|FAIL)" test/emu/bluetooth_files_test.py --no-build
 	fi
-	if [[ -n "${BTVIRT:-}" || " $TESTS " == *" bluetooth-speed "* ]]; then
+	if bt_opted bluetooth-speed; then
 		emu_test bluetooth-speed "el71 e71 s75 s68" "^(bluetooth:|PASS|FAIL)" test/emu/bluetooth_speed_test.py --no-build
 	fi
 	# doc/hw/bluetooth.md, "Controller sleep": the SCCU sleep with Bluetooth on, a page that wakes the phone
-	if [[ -n "${BTVIRT:-}" || " $TESTS " == *" bluetooth-sleep "* ]]; then
+	if bt_opted bluetooth-sleep; then
 		emu_test bluetooth-sleep 'el71 s75 s68' '^(off|on|page|again|FAIL|PASS)' test/emu/bt_sleep_test.py --no-build
 	fi
 	# doc/audiod.md, "A sink that comes back": the music goes on after a codec change, and only then
-	if [[ -n "${BTVIRT:-}" || " $TESTS " == *" bluetooth-codec "* ]]; then
+	if bt_opted bluetooth-codec; then
 		emu_test bluetooth-codec s75 '^(bluetooth:|PASS|FAIL)' test/emu/bt_codec_switch_test.py --no-build
 	fi
-	if [[ -n "${BTVIRT:-}" || " $TESTS " == *" bluetooth "* ]]; then
+	if bt_opted bluetooth; then
 		emu_test bluetooth el71 '^(bluetooth:|PASS|FAIL)' test/emu/bluetooth_test.py --no-build
 	fi
 	# Settings and About: test/ui/settings.walk against the settings-* goldens, every setting
@@ -707,13 +866,13 @@ emu_tests() {
 	# must be the stock's (both from the traces) and the report must call it the model's
 	emu_test afc 'el71 s75' '^(PASS|FAIL|(el71|s75): skipped)' third_party/siegsm/test/emu/afc_test.py --no-build
 	emu_test market 'el71 s75' '^(PASS|FAIL|SKIP)' test/emu/market_test.py --no-build
-	# The browser (apps/browser, doc/browser.md): the network stack's loopback (fw89 net status),
-	# the test HTTP server (fw89 httpd) and the browser's walk with the test page over the
-	# loopback against test/emu/<board>/goldens/browser-*.png (the page, links, address, editor,
-	# 404, redirect, connection refused). --gprs adds https://example.com/ over GPRS
-	# through slirp: 77 (SKIP) until the GPRS layer 1 brings the TUN up, so it is not on yet.
-	emu_test browser 'el71 s75' '^(PASS|FAIL|SKIP|(el71|s75): (gprs|browser: (failed|loaded))|skipped)' \
-		test/emu/browser_test.py --no-build
+	# The kit's one file of every default package, installed by a phone without any, telephony on, and
+	# again over them: all are installed and none lacks memory
+	emu_test apps-file 'el71 s75' '^(ok|FAIL|PASS)' test/emu/apps_file_test.py --no-build
+	# Agave, the web browser (doc/browser.md): the menu opens it, the phone's test page over HTTP and
+	# TLS is painted, also with music playing; Settings uninstalls it, the menu says so, Files
+	# installs it again
+	emu_test agave 'el71 s75' '^(ok|FAIL|PASS|SKIP|skipped)' test/emu/agave_test.py --no-build
 	# A call's outputs, moves, levels and mute without a network, each PMIC write and DSP command
 	# against the stock script's (doc/audiod.md "Calls")
 	emu_test call-route 'el71 s75 s68' '^(ok|FAIL|PASS|SKIP)' test/emu/call_route_test.py --no-build
@@ -731,16 +890,16 @@ emu_tests() {
 	emu_test telephony-oom 'el71' '^(PASS|FAIL|SKIP|el71: |skipped)' third_party/siegsm/test/emu/telephony_oom.py --no-build
 	emu_test sim-menu 'el71 e71 s75 s68' '^(PASS|FAIL)' test/emu/sim_menu_test.py --no-build
 	emu_test sim-puk 'el71 s75' '^(PASS|FAIL)' test/emu/sim_puk_test.py --no-build
+	emu_test sim-info 'el71 s75' '^(PASS|FAIL)' test/emu/sim_info_test.py --no-build
 	emu_test sim-code 'el71 s75' '^(PASS|FAIL)' test/emu/sim_code_test.py --no-build
 	emu_test sim-fixed 'el71 s75' '^(PASS|FAIL)' test/emu/sim_fixed_test.py --no-build
 	emu_test network-choice 'el71 s75' '^(PASS|FAIL)' test/emu/network_choice_test.py --no-build
 	emu_test sim-sms 'el71 e71 s75' '^(PASS|FAIL)' test/emu/sim_sms_test.py --no-build
 	emu_test sim-sms-copy 'el71 s75' '^(PASS|FAIL)' test/emu/sim_sms_test.py --no-build --copy
 	emu_test sim-sms-multipart 'el71 s75' '^(PASS|FAIL)' test/emu/sim_sms_test.py --no-build --multipart
-	# HTTP over GPRS: the browser loads https://example.com/ over the telephony app's TUN
-	# (apps/browser, os/nuttx/siegsm/osmo_tun.c). The loopback walk is the row above.
-	emu_test gprs-ip 'el71' '^(PASS|FAIL|SKIP|el71: (gprs|browser: (failed|loaded))|skipped)' \
-		test/emu/browser_test.py --no-build --gprs --name gprs-ip
+	# HTTPS over GPRS: Agave loads https://example.com/ over the telephony app's TUN
+	# (os/nuttx/siegsm/osmo_tun.c). The loopback pages are the row above.
+	emu_test gprs-ip 'el71' '^(ok|FAIL|PASS|SKIP|skipped)' test/emu/agave_test.py --no-build --gprs --name gprs-ip
 	# The traffic channel (third_party/siegsm/platform/gsm-l1 l1_tch.c): the Osmocom network assigns a TCH/F and the
 	# image establishes it (ASSIGNMENT COMPLETE on FACCH, the SACCH both ways) and is released. The
 	# network's ports are fixed: alone, after the others.
@@ -827,7 +986,7 @@ emu_tests() {
 emu_prepare() {
 	local board build=${RESULT[build]:-SKIP} queued
 	[ "$build" != SKIP ] || mark_sources
-	if [[ " $TESTS " == *" uart-probe "* ]]; then
+	if opted uart-probe; then
 		prepare uart-probe sh tools/uart_probe/build.sh
 	fi
 	if [[ " $BOARDS " == *" s66 "* ]] && needed sgold-bare; then
@@ -860,7 +1019,7 @@ import fw89, appstore, eeprom
 fw89.build_mksieffs(); appstore.storetool(); eeprom.tool()
 for board in sys.argv[1:]:
     fw89.log(str(fw89.empty_data_image(board, True)))' $(for board in $EMU_BOARDS; do
-		[ "$board" = s66 ] || [ "$board" = s65 ] || echo "$board"; done)
+		sgold_board "$board" || echo "$board"; done)
 	# boot.sh installs the bsp's node_modules on its first run.
 	needed bsp-boot && prepare bsp-boot third_party/bsp/boot.sh --help
 	needed card-image && prepare card-image python3 test/fixtures/card/gen.py image build/check-card.img
@@ -892,19 +1051,22 @@ changed_sources() {
 # '!' every test but those listed (they build their own images). Without CHECK_TESTS everything
 # is made.
 declare -A NEEDED_BY=(
-	[sgold-full]='sgold-full disk-fill sgold-light sgold-light-s65 sgold-charge sgold-charge-s65 sgold-charge-cx70 sgold-battery sgold-battery-s65 sgold-battery-cx70 sgold-files sgold-files-bench sgold-rtc sgold-audio sgold-storage sgold-format sgold-cut-format sgold-cut sgold-bootsvc sgold-boards sgold-noffs sgold-java-midi sgold-cpu-star sgold-click-off sgold-logs sgold-reemit obex-speed' [sgold-full-ram]='sgold-storage-ram sgold-audio-ram sgold-full-ram sgold-rtc-ram sgold-s65-card-ram'
-	[sgold-full-debug]='sgold-console sgold-console-cx70' [sgold-shell]='sgold-shell sgold-r65 sgold-sirius sgold-sk65 sgold-package' [sgold-bare]='sgold-bare' [sgold-nsh]='sgold-nsh' [bare]='bare-hello' [nsh]='nuttx-nsh' [release]='fw89-release files-bench'
-	[debug]='! uart-probe sgold-console sgold-console-cx70 sgold-storage-ram sgold-logs sgold-reemit sgold-files-bench sgold-boards sgold-noffs sgold-bootsvc sgold-rtc sgold-rtc-ram sgold-format sgold-cut-format sgold-cut sgold-storage sgold-audio sgold-audio-ram sgold-full sgold-light sgold-light-s65 sgold-charge sgold-charge-s65 sgold-charge-cx70 sgold-files sgold-full-ram sgold-s65-card-ram sgold-java-midi sgold-cpu-star sgold-click-off sgold-shell sgold-r65 sgold-sirius sgold-sk65 sgold-package sgold-bare sgold-nsh bare-hello nuttx-nsh fw89-release haltest haltest-fail haltest-card gsm-sync gsm-l1'
-	[ram-bare]='ramboot' [ram-debug]='ramboot ramboot-mmc ramboot-stock imgcheck paging restart update-ram-card update-ram-data memory-packages-ram' [bsp-boot]='uart-probe bootsvc sgold-bootsvc sgold-storage-ram sgold-rtc-ram sgold-audio sgold-audio-ram sgold-full sgold-files sgold-full-ram sgold-s65-card-ram sgold-java-midi sgold-cpu-star sgold-click-off sgold-shell sgold-r65 sgold-sirius sgold-sk65 sgold-package sgold-bare sgold-nsh ramboot ramboot-mmc ramboot-stock imgcheck paging update-ram-card update-ram-data'
-	[mksieffs]='*' [host-tools]='audiod player flac-dsp idle'
-	[card-image]='haltest-card' [mp3-model]='mp3-dsp aac-dsp aac-dsp-gprs'
+	[sgold-full]='sgold-full sgold-recorder disk-fill sgold-light sgold-light-s65 sgold-charge sgold-charge-s65 sgold-charge-cx70 sgold-charge-sl65 sgold-charge-sk65 sgold-charge-cx65 sgold-charge-m65 sgold-charge-c65 sgold-charge-sp65 sgold-charge-c6v sgold-charge-c72 sgold-charge-c75 sgold-charge-cf75 sgold-charge-cx75 sgold-charge-m75 sgold-charge-me75 sgold-battery sgold-battery-s65 sgold-battery-cx70 sgold-battery-sl65 sgold-battery-sk65 sgold-battery-cx65 sgold-battery-m65 sgold-battery-c65 sgold-battery-sp65 sgold-battery-c6v sgold-battery-c72 sgold-battery-c75 sgold-battery-cf75 sgold-battery-cx75 sgold-battery-m75 sgold-battery-me75 sgold-files sgold-files-bench sgold-rtc sgold-audio sgold-audio-c65 sgold-audio-unknown sgold-storage sgold-format sgold-format-unread sgold-cut-format sgold-cut sgold-bootsvc sgold-boards sgold-noffs sgold-java-midi sgold-cpu-star sgold-click-off sgold-logs sgold-reemit obex-speed sgold-start' [sgold-full-ram]='sgold-storage-ram sgold-audio-ram sgold-full-ram sgold-rtc-ram sgold-s65-card-ram'
+	[sgold-full-debug]='vibration sgold-restart sgold-restart-s65 sgold-restart-cx70 sgold-restart-sp65 sgold-restart-sl65 sgold-restart-sk65 sgold-restart-cx65 sgold-restart-m65 sgold-restart-c65 sgold-restart-c6v sgold-restart-c72 sgold-restart-c75 sgold-restart-cf75 sgold-restart-cx75 sgold-restart-m75 sgold-restart-me75 sgold-recorder sgold-mic sgold-mic-c65 sgold-mic-c6v sgold-mic-cx75 phone-smoke sgold-disk sgold-panels sgold-update-disk-c75 sgold-console sgold-console-cx70 sgold-update-data sgold-update-disk sgold-update-refused sgold-update-c75 sgold-update-cx75 sgold-update-refused-c75 sgold-update-cut sgold-update-cut-c75 sgold-accessory sgold-accessory-s65 sgold-accessory-cx70 sgold-accessory-sp65 sgold-accessory-sl65 sgold-accessory-sk65 sgold-accessory-cx65 sgold-accessory-m65 sgold-accessory-c65 sgold-accessory-c6v sgold-accessory-c72 sgold-accessory-c75 sgold-accessory-cf75 sgold-accessory-cx75 sgold-accessory-m75 sgold-accessory-me75' [sgold-shell]='sgold-shell sgold-r65 sgold-sirius sgold-sk65 sgold-package' [sgold-bare]='sgold-bare' [sgold-nsh]='sgold-nsh' [bare]='bare-hello' [nsh]='nuttx-nsh' [release]='fw89-release files-bench'
+	[debug]='! sgold-restart sgold-restart-s65 sgold-restart-cx70 sgold-restart-sp65 sgold-restart-sl65 sgold-restart-sk65 sgold-restart-cx65 sgold-restart-m65 sgold-restart-c65 sgold-restart-c6v sgold-restart-c72 sgold-restart-c75 sgold-restart-cf75 sgold-restart-cx75 sgold-restart-m75 sgold-restart-me75 uart-probe sgold-recorder sgold-mic sgold-mic-c65 sgold-mic-c6v sgold-mic-cx75 sgold-disk sgold-panels sgold-update-disk-c75 sgold-console sgold-console-cx70 sgold-update-data sgold-update-disk sgold-update-refused sgold-update-c75 sgold-update-cx75 sgold-update-refused-c75 sgold-storage-ram sgold-logs sgold-reemit sgold-files-bench sgold-boards sgold-noffs sgold-bootsvc sgold-rtc sgold-rtc-ram sgold-format sgold-format-unread sgold-cut-format sgold-cut sgold-storage sgold-audio sgold-audio-c65 sgold-audio-unknown sgold-audio-ram sgold-full sgold-light sgold-light-s65 sgold-charge sgold-charge-s65 sgold-charge-cx70 sgold-charge-sl65 sgold-charge-sk65 sgold-charge-cx65 sgold-charge-m65 sgold-charge-c65 sgold-charge-sp65 sgold-charge-c6v sgold-charge-c72 sgold-charge-c75 sgold-charge-cf75 sgold-charge-cx75 sgold-charge-m75 sgold-charge-me75 sgold-files sgold-full-ram sgold-s65-card-ram sgold-java-midi sgold-cpu-star sgold-click-off sgold-shell sgold-r65 sgold-sirius sgold-sk65 sgold-package sgold-bare sgold-nsh bare-hello nuttx-nsh fw89-release haltest haltest-fail haltest-card gsm-sync gsm-l1 sgold-update-cut sgold-update-cut-c75 sgold-start sgold-accessory sgold-accessory-s65 sgold-accessory-cx70 sgold-accessory-sp65 sgold-accessory-sl65 sgold-accessory-sk65 sgold-accessory-cx65 sgold-accessory-m65 sgold-accessory-c65 sgold-accessory-c6v sgold-accessory-c72 sgold-accessory-c75 sgold-accessory-cf75 sgold-accessory-cx75 sgold-accessory-m75 sgold-accessory-me75'
+	[ram-bare]='ramboot' [ram-debug]='ramboot ramboot-mmc ramboot-stock imgcheck paging restart update-ram-card update-ram-data memory-packages-ram' [bsp-boot]='uart-probe bootsvc sgold-bootsvc sgold-storage-ram sgold-rtc-ram sgold-audio sgold-audio-c65 sgold-audio-unknown sgold-audio-ram sgold-full sgold-files sgold-full-ram sgold-s65-card-ram sgold-java-midi sgold-cpu-star sgold-click-off sgold-shell sgold-r65 sgold-sirius sgold-sk65 sgold-package sgold-bare sgold-nsh ramboot ramboot-mmc ramboot-stock imgcheck paging update-ram-card update-ram-data'
+	[mksieffs]='*' [host-tools]='audiod player flac-dsp idle playback-filters-sbc playback-filters-aac'
+	[card-image]='haltest-card' [mp3-model]='mp3-dsp aac-dsp aac-dsp-gprs aac-dsp-handover mp3-dsp-handover'
 )
 
-# needed WHAT: whether a test of CHECK_TESTS needs WHAT (always true without CHECK_TESTS).
+# needed WHAT: whether a test that runs needs WHAT: those of CHECK_TESTS, else phone-smoke in the
+# default level (SMOKE_NEEDS: the build tier adds what else it makes there), else every one.
+SMOKE_NEEDS=phone-smoke
 needed() {
-	local by=${NEEDED_BY[$1]} t
-	[ -n "$TESTS" ] && [ "$by" != '*' ] || return 0
-	for t in $TESTS; do
+	local by=${NEEDED_BY[$1]} t tests=$TESTS
+	[ -n "$TESTS" ] || [ "$LEVEL" != smoke ] || tests=$SMOKE_NEEDS
+	[ -n "$tests" ] && [ "$by" != '*' ] || return 0
+	for t in $tests; do
 		if [[ $by == '!'* ]]; then
 			[[ " ${by#!} " == *" $t "* ]] || return 0
 		elif [[ " $by " == *" $t "* ]]; then
@@ -1128,6 +1290,12 @@ tier_lint() {
 	python3 scripts/lint.py || status=1
 	echo "self-tests:"
 	python3 scripts/lint.py --self-test || status=1
+	# Every SGOLD phone has these bytes and no build may change them (doc/sgold-start.md).
+	if command -v arm-none-eabi-gcc >/dev/null; then
+		python3 tools/sgold/start.py || status=1
+	else
+		echo "Start piece: not checked, no arm-none-eabi-gcc"
+	fi
 	return "$status"
 }
 
@@ -1138,11 +1306,17 @@ tier_lint() {
 IMAGES=(ram-debug bare nsh release debug ram-bare)
 queue_images() {
 	local board=$1 tier=$2 what
-	if [ "$board" = s65 ]; then
-		# The same image as the S66's: built once, by the S66's job when it runs too.
-		[[ " ${EMU_BOARDS:-$BOARDS} " == *" s66 "* ]] && return
+	if sgold_board "$board" && [ "$board" != s66 ]; then
+		# The same image on all of them: built once, by the S66's job when it runs too, else by the
+		# first one's.
+		local first
+		for first in ${EMU_BOARDS:-$BOARDS}; do sgold_board "$first" && break; done
+		[ "$first" = "$board" ] && [[ " ${EMU_BOARDS:-$BOARDS} " != *" s66 "* ]] || return
 		needed sgold-full && queue_job "$tier $board full" "build/check-$tier-$board-full.log" \
 			python3 tools/fw89.py build --board sgold-132x176 -j "$BUILD_J"
+		needed sgold-full-debug && queue_job "$tier $board full-debug" \
+			"build/check-$tier-$board-full-debug.log" \
+			python3 tools/fw89.py build --board sgold-132x176 --debug -j "$BUILD_J"
 		needed sgold-full-ram && queue_job "$tier $board full-ram" \
 			"build/check-$tier-$board-full-ram.log" \
 			python3 tools/fw89.py build --board sgold-132x176 --ram -j "$BUILD_J"
@@ -1226,6 +1400,8 @@ tier_build() {
 		return "$SKIP"
 	fi
 	local status=0 board what i label log
+	# The default level builds the release images too, although no test of it runs them.
+	local SMOKE_NEEDS="phone-smoke fw89-release sgold-boards"
 	mark_sources
 	for board in $BOARDS; do
 		queue_images "$board" build
@@ -1305,7 +1481,11 @@ emu_test() {
 	done
 	local name=$1 boards=$2 pattern=$3 board part
 	shift 3
-	[ -z "$TESTS" ] || [[ " $TESTS " == *" $name "* ]] || return 0
+	if [ -n "$TESTS" ]; then
+		[[ " $TESTS " == *" $name "* ]] || return 0
+	else
+		[ "$LEVEL" != smoke ] || [ "$name" = phone-smoke ] || return 0
+	fi
 	EMU_NAMES+=("$name")
 	EMU_BOARDS_OF+=("$boards")
 	EMU_PATTERN+=("$pattern")
@@ -1349,7 +1529,7 @@ queued() {
 # Fails for a name in CHECK_TESTS that no emu_test registers on any of CHECK_BOARDS.
 check_test_names() {
 	local EMU_BOARDS=" $BOARDS " t status=0
-	GSMNET_SKIPPED=()
+	GSMNET_SKIPPED=() BT_SKIPPED=()
 	emu_tests
 	for t in $TESTS; do
 		if ! queued "$t" && [[ " ${GSMNET_SKIPPED[*]} " != *" $t "* ]]; then
@@ -1382,7 +1562,11 @@ gsmnet_missing() {
 # The Osmocom network tests: their network's ports are fixed, so one at a time, and alone.
 # Skipped where the network can't run.
 gsmnet_test() {
-	[ -z "$TESTS" ] || [[ " $TESTS " == *" $1 "* ]] || return 0
+	if [ -n "$TESTS" ]; then
+		[[ " $TESTS " == *" $1 "* ]] || return 0
+	else
+		[ "$LEVEL" != smoke ] || return 0
+	fi
 	if [ "${CHECK_GSMNET:-0}" != 1 ]; then
 		[ -n "${GSMNET_MISSING+set}" ] || GSMNET_MISSING=$(gsmnet_missing) ||
 			GSMNET_MISSING="a working tools/gsmnet/gsmnet.py"
@@ -1487,12 +1671,24 @@ tier_emu() {
 	fi
 	status=$images_failed
 
-	EMU_NAMES=() EMU_BOARDS_OF=() EMU_PATTERN=() EMU_PARTS=() GSMNET_SKIPPED=()
+	EMU_NAMES=() EMU_BOARDS_OF=() EMU_PATTERN=() EMU_PARTS=() GSMNET_SKIPPED=() BT_SKIPPED=()
+	local bt_why=
+	if [ -z "$TESTS" ] && [ "$LEVEL" != smoke ]; then
+		bt_why=$({ BTVIRT=$(tools/emu/btvirt.sh) && echo "=$BTVIRT"; } 2>&1)
+		if [[ $bt_why == =* ]]; then
+			export BTVIRT=${bt_why#=}
+		else
+			unset BTVIRT
+		fi
+	fi
 	emu_tests
 	local alone=0 a part id t ran=0
 	if ((${#GSMNET_SKIPPED[@]})); then
 		echo "-- Osmocom network: SKIP ${#GSMNET_SKIPPED[@]} tests: this machine lacks $GSMNET_MISSING" \
 			"(doc/gsm-test-network.md): ${GSMNET_SKIPPED[*]}"
+	fi
+	if ((${#BT_SKIPPED[@]})); then
+		echo "-- Bluetooth's virtual radio: SKIP ${#BT_SKIPPED[@]} tests: $bt_why: ${BT_SKIPPED[*]}"
 	fi
 	for t in $TESTS; do
 		[[ " ${GSMNET_SKIPPED[*]} " != *" $t "* ]] || continue
@@ -1534,6 +1730,15 @@ tier_emu() {
 			done
 		done
 	done
+	if [ "$LEVEL" = all ] && [ -z "$TESTS" ]; then
+		for board in $EMU_BOARDS; do
+			n=0
+			for i in "${!EMU_NAMES[@]}"; do
+				[[ " ${EMU_BOARDS_OF[$i]} " == *" $board "* ]] || n=$((n + 1))
+			done
+			echo "-- $board: SKIP $n of ${#EMU_NAMES[@]} tests: written for other phones (emu_tests)"
+		done
+	fi
 	((status || ran)) || return "$SKIP"
 	return "$status"
 }

@@ -25,6 +25,14 @@ shot empty-place
 key star
 expect menu
 shot other
+key 3
+expect menu+toast
+shot flashlight-on
+wait 3000
+key 3
+expect menu+toast
+shot flashlight-off
+wait 3000
 key 1
 expect about/about
 key soft_right
@@ -33,17 +41,17 @@ key soft_right
 # An installed app at 9: Centre on an empty place opens the picker.
 key 9
 key center
-expect mainmenu/target
+expect shortcuts/target
 shot kinds
 key 1
-expect mainmenu/targets
+expect shortcuts/targets
 until model listed Duel
 shot apps
 type 78
 shot apps-search
 key soft_right
 key soft_right
-expect mainmenu/targets
+expect shortcuts/targets
 type 789
 key center
 expect menu
@@ -59,9 +67,9 @@ key soft_left
 expect menu+sheet
 shot options-empty
 key center
-expect mainmenu/target
+expect shortcuts/target
 key 2
-expect mainmenu/targets
+expect shortcuts/targets
 shot pages
 key down
 key down
@@ -134,6 +142,13 @@ type 383
 shot java-search
 key center
 expect menu
+until model icon
+key soft_right
+key center
+expect menu
+shot java-icon               # the program's own, not Java's
+key right
+shot java-icon-left          # clear where it is transparent
 ui model restart
 key end
 key center
@@ -199,10 +214,10 @@ expect home
 
 # Speed dial: an empty digit asks what it is for.
 key 5:long
-expect speeddial/target
+expect shortcuts/target
 shot speed-kinds
 key 2
-expect speeddial/targets
+expect shortcuts/targets
 until model listed Duel
 type 789
 key center
@@ -237,25 +252,28 @@ key center
 expect home+toast
 wait 3000
 key center
-key star
-key 3
-expect speeddial/speed
+key hash
+expect settings/settings
+key 6
+expect shortcuts/shortcuts
+key 1
+expect shortcuts/speed
 shot speed
 ui model puzzle off
 key end
 key center
-key star
-key 3
-expect speeddial/speed
+key hash
+key 6
+expect shortcuts/speed
 shot speed-missing
 key 5
-expect speeddial/speed+sheet
+expect shortcuts/speed+sheet
 shot speed-options
 key down
 key center
-expect speeddial/speed+dialog
+expect shortcuts/speed+dialog
 key soft_left
-expect speeddial/speed
+expect shortcuts/speed
 key end
 
 # In the dialler a digit that opens something stays a digit.

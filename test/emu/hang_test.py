@@ -118,8 +118,7 @@ def calls(board, text):
 
 
 def viewer(phone, text, failures):
-    """Developer > Exit log, the crash: the newest entry is the turn-off after it. The screen has the
-    report TEXT has."""
+    """Developer > Exit log, the newest entry is the crash. The screen has the report TEXT has."""
     ui = uidemo.Phone(phone.name, phone.board)
     if not uidemo.boot_screen_gone(phone.name):
         failures.append('viewer: the boot screen stayed up')
@@ -128,7 +127,7 @@ def viewer(phone, text, failures):
     ui.releases = int(m[-1]) if m else 0
     for step in (lambda: ui.command('test-cfg trace=1 noanim=1 lang=en') or
                  ui.command('ui-status batt=76 card=0 play=none charging=0 locked=0'),
-                 *[lambda k=k: ui.key(k) for k in ('center', '2', '5', 'down', 'center')]):
+                 *[lambda k=k: ui.key(k) for k in ('center', '2', '5', 'center')]):
         if why := step():
             failures.append(f'viewer: {why}')
             return
@@ -202,6 +201,8 @@ def check(a, base, name, ways):
                     logs.emu_ok('wait', name, '--seconds', 1)
                 viewer(phone, text, failures)
             if way:
+                # The report holds the log's end only: the SIM's start-up would push the mark out.
+                phone.wait_after(0, r'Done reading SIM card', 30)
                 # platform_hang_test() logs "mark-<way>" after this: only the report can have it.
                 phone.send('fw89 logs flush', r'logs: flush')
                 hang(phone, way, failures)
@@ -249,8 +250,8 @@ def reset_in_sleep(name, stuck):
 
 def check_sleep(a, base, name):
     """A deep sleep that never ends writes no report: the RTC's mark says where it stopped, and the
-    next start logs it and puts it into the turn-off's record. The emulator's RTC keeps its registers
-    over a reset only, so the stuck phone is reset before its PMIC switches it off."""
+    next start logs it. The emulator's RTC keeps its registers over a reset only, so the stuck phone is
+    reset before its PMIC switches it off: no watchdog turn-off, whose record would have the mark."""
     flash = ROOT / 'build' / f'{a.board}-debug' / f'flash-{name}.bin'
     make_flash(a, base, flash)
     device = f'siemens-{a.board}' + ('+spansion-dyb' if a.spansion else '')
@@ -278,9 +279,6 @@ def check_sleep(a, base, name):
         exit_ = logs.Exit(a.board, ROOT / 'build/run' / name / 'flash.bin')
         failures = []
         logs.stock_safe(exit_, 'sleep', failures)
-        last = [body for _, _, kind, _, body in exit_.records if kind == 3][-1]
-        if not re.match(rb'FW89 mark fe[0-9a-f]{6}\0', last[0x58:0x98]):
-            failures.append(f'sleep: the turn-off\'s record has no mark: {last[0x58:0x98]}')
         return failures
     finally:
         logs.emu_ok('stop', name)

@@ -3,6 +3,7 @@
 #include <assert.h>
 #include <errno.h>
 #include <stdarg.h>
+#include <stddef.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -11,6 +12,7 @@
 #include <hal/camera.h>
 #include <platform/camera.h>
 #include <platform/cpu.h>
+#include <platform/display.h>
 #include <pmb887x.h>
 #include <encode/encode.h>
 #include <siecamera.h>
@@ -26,7 +28,7 @@ void cpu_request(enum cpu_client client, enum cpu_level min) {
 static struct fw89_board board;
 static uint32_t regs[64], gpio[128], con2, con3, osc;
 static uint64_t now;
-static int transfers, version, live;
+static int transfers, version, live, sensor_24;
 static bool busy, missing, frame_ready = true;
 /* A frame the CIF has begun: like the handset's, it ends only while the sensor clocks. */
 static bool frame_open;
@@ -34,6 +36,32 @@ static char logs[4096];
 /* The scene the fake CIF writes: luma of the first row pair, of the rest, and the two chroma
    planes in the order the CIF writes them. */
 static uint8_t luma_top = 200, luma = 81, first = 90, second = 240;
+/* Or the place on the sensor a sample comes from: luma its column or its row, grey. */
+static enum {
+	SCENE_FLAT,
+	SCENE_COLUMNS,
+	SCENE_ROWS
+} scene;
+static uint8_t place(unsigned at) {
+	return (uint8_t)(16 + at / 8);
+}
+/* The crop (WIN_X to WIN_H) each buffer's last frame ended with. */
+static struct drawn {
+	uint32_t buf, crop[4];
+} drawn[8];
+static void draw(uint32_t buf) {
+	unsigned i = 0;
+	while (i < 7 && drawn[i].buf != buf && drawn[i].buf)
+		i++;
+	drawn[i].buf = buf;
+	memcpy(drawn[i].crop, &regs[0x80 / 4], sizeof(drawn[i].crop));
+}
+static const uint32_t *crop_of(uint32_t buf) {
+	for (unsigned i = 0; i < 8; i++)
+		if (drawn[i].buf == buf)
+			return drawn[i].crop;
+	return &regs[0x80 / 4];
+}
 
 const struct fw89_board *fw89_board(void) {
 	return &board;
@@ -103,8 +131,22 @@ void hal_dcache_invalidate(void *p, size_t n) {
 	unsigned w = regs[0x48 / 4];
 	assert(w && n == (size_t)w * (n / w));
 	uint8_t *out = p;
+	const uint32_t *crop = crop_of((uint32_t)(uintptr_t)p);
 	for (size_t pair = 0; pair < n / (3 * w); pair++) {
 		uint8_t y = pair ? luma : luma_top;
+		if (scene) {
+			unsigned h = (unsigned)n * 2 / 3 / w;
+			for (unsigned i = 0; i < 2 * w; i++) {
+				unsigned x = i % w, row = 2 * (unsigned)pair + i / w;
+				uint8_t *at = i < w ? out + x : out + w + x / 16 * 32 + x % 16;
+				*at = scene == SCENE_COLUMNS ? place(crop[0] + (2 * x + 1) * crop[2] / (2 * w))
+				                             : place(crop[1] + (2 * row + 1) * crop[3] / (2 * h));
+			}
+			for (unsigned x = 0; x < w / 16; x++)
+				memset(out + w + 32 * x + 16, 128, 16);
+			out += 3 * w;
+			continue;
+		}
 		memset(out, y, w);
 		for (unsigned x = 0; x < w / 16; x++) {
 			uint8_t *b = out + w + 32 * x;
@@ -141,6 +183,8 @@ void hal_msleep(uint32_t ms) {
 	if ((con3 & CGU_CON3_CLKOUT2_EN) && (gpio[GPIO_CIF_PD] & GPIO_DATA_HIGH))
 		frame_open = false;
 	regs[0x28 / 4] = busy || frame_open ? BIT(16) : 0;
+	if (frame_ready && (regs[0x20 / 4] & 6) == 2)
+		draw(regs[0x2c / 4]);
 	regs[0xa8 / 4] = frame_ready && (regs[0x20 / 4] & 6) == 2 ? 2 : regs[0xa8 / 4];
 	if (irq_on && (regs[0xa8 / 4] & 6))
 		cif_handler(VIC_CIF_FRAME_IRQ, cif_arg);
@@ -154,6 +198,8 @@ int camera_transfer(uint8_t addr, uint8_t reg, bool read, uint8_t *data, size_t 
 		data[0] = reg == 10 ? 0x96 : reg == 11 ? version : reg;
 	else if (read)
 		data[0] = data[1] = reg;
+	else if (addr == 0x30 && reg == 0x24)
+		sensor_24 = data[0];
 	return 0;
 }
 
@@ -173,13 +219,38 @@ static int full(void *ctx, const void *data, size_t n) {
 	return -ENOSPC;
 }
 
+/* The steady LED, and what the CIF had been told when it changed. */
+static bool torch, torch_there = true;
+static int torch_error, torch_off_errors;
+static unsigned torch_changes, torch_crop;
+static uint64_t torch_at;
+bool display_torch_available(void) {
+	return torch_there;
+}
+bool display_torch_on(void) {
+	return torch;
+}
+int display_torch_set(bool enable) {
+	if (torch_error)
+		return torch_error;
+	if (!enable && torch_off_errors) {
+		torch_off_errors--;
+		return -EBUSY;
+	}
+	torch = enable;
+	torch_changes++;
+	torch_crop = regs[0x8c / 4];
+	torch_at = now;
+	return 0;
+}
+
 struct still {
 	bool bmp;
 	unsigned quality;
 	enc_write_fn write;
 };
 
-/* What the SDK's fw89_camera_still does with the lent picture (sdk/src/camera.c). */
+/* What the SDK's fw89_camera_shoot does with the lent picture (sdk/src/camera.c). */
 static int encode(void *ctx, unsigned w, unsigned h, camera_pair_fn pair, void *pair_ctx) {
 	const struct still *s = ctx;
 	struct enc_picture im = {w, h, pair, pair_ctx};
@@ -192,7 +263,7 @@ static int encode(void *ctx, unsigned w, unsigned h, camera_pair_fn pair, void *
 
 static int still(unsigned size, bool bmp, unsigned quality, enc_write_fn write) {
 	struct still s = {bmp, quality, write};
-	return camera_picture(size, encode, &s);
+	return camera_picture(size, 0, CAMERA_FLASH_OFF, encode, &s);
 }
 
 /* The SOF0's height and width. */
@@ -208,7 +279,232 @@ static void jpeg_size(unsigned *w, unsigned *h) {
 	assert(!"no SOF0");
 }
 
-static uint8_t bgr[CAMERA_BGR_BYTES];
+#define VIEW_W 240
+#define VIEW_H 180
+static uint16_t rgb[320 * 320];
+static const struct camera_screen screen = {rgb, VIEW_W, VIEW_H};
+
+static int view(void) {
+	return camera_view(rgb, VIEW_W, VIEW_H);
+}
+
+static unsigned crops(void) {
+	unsigned n = 0;
+	for (const char *p = logs; (p = strstr(p, "CIF crop")); p++)
+		n++;
+	return n;
+}
+
+/* A geometry's padding may hold anything: it is left over from the stack. */
+static void scribble(struct siecamera_geometry *g, int byte) {
+	enum {
+		PAD = offsetof(struct siecamera_geometry, format) + 1
+	};
+	memset((uint8_t *)g + PAD, byte, offsetof(struct siecamera_geometry, scale_x) - PAD);
+}
+
+/* The stream runs on while the aim stays: a restart costs about two frames. */
+static void test_stream_runs_on(void) {
+	struct siecamera *c = hal_camera();
+	unsigned frames = c->stream->frames, had = crops();
+	for (int i = 1; i <= 8; i++) {
+		scribble(&c->stream->g, i);
+		scribble(&c->last, 2 * i);
+		assert(!view() && c->stream->frames > frames);
+		frames = c->stream->frames;
+	}
+	assert(crops() == had);
+}
+
+static unsigned red(uint16_t c) {
+	return (c >> 11) * 255u / 31;
+}
+static unsigned green(uint16_t c) {
+	return (c >> 5 & 63) * 255u / 63;
+}
+static unsigned blue(uint16_t c) {
+	return (c & 31) * 255u / 31;
+}
+
+static bool close_to(unsigned a, unsigned b, unsigned by) {
+	return a <= b + by && b <= a + by;
+}
+
+/* A picture's or the viewfinder's middle row or column against the part of the sensor it must
+   show, w x h about the centre. */
+struct part {
+	unsigned w, h;
+	bool seen;
+};
+
+static int check_part(
+        void *ctx, unsigned width, unsigned height, camera_pair_fn pair, void *pair_ctx) {
+	struct part *f = ctx;
+	uint8_t *y0 = malloc(2 * width), *y1 = y0 + width, cb[640], cr[640];
+	assert(!torch);
+	for (unsigned p = 0; p < height / 2; p++) {
+		pair(pair_ctx, p, y0, y1, cb, cr);
+		assert(cb[0] == 128 && cr[width / 2 - 1] == 128);
+		for (unsigned x = 0; x < width; x++) {
+			unsigned at = scene == SCENE_COLUMNS
+			                      ? 640 - f->w / 2 + (2 * x + 1) * f->w / (2 * width)
+			                      : 512 - f->h / 2 + (4 * p + 1) * f->h / (2 * height);
+			assert(close_to(y0[x], place(at), 2));
+		}
+	}
+	free(y0);
+	f->seen = true;
+	return 0;
+}
+
+static void check_centred(void) {
+	const struct siecamera_geometry *g = &hal_camera()->last;
+	assert(2u * g->crop_x + g->crop_w == 1280 && 2u * g->crop_y + g->crop_h == 1024);
+}
+
+static void check_view(unsigned width, unsigned height, unsigned w, unsigned h) {
+	assert(!camera_view(rgb, width, height));
+	check_centred();
+	for (unsigned y = 0; y < height; y++)
+		for (unsigned x = 0; x < width; x++) {
+			unsigned at = scene == SCENE_COLUMNS ? 640 - w / 2 + (2 * x + 1) * w / (2 * width)
+			                                     : 512 - h / 2 + (2 * y + 1) * h / (2 * height);
+			assert(close_to(green(rgb[y * width + x]), place(at), 6));
+		}
+}
+
+/* Every size at every step: the viewfinder and the still take the same part, the size's own
+   share of the sensor. */
+static void test_zoom(void) {
+	static const unsigned whole[CAMERA_SIZES][2] = {
+	        {1280, 1024}, {1280, 960}, {1280, 960}, {480, 640}};
+	assert(camera_aim(CAMERA_SIZES, 0) == -EINVAL && camera_aim(0, CAMERA_ZOOMS) == -EINVAL);
+	assert(camera_picture(0, CAMERA_ZOOMS, CAMERA_FLASH_OFF, check_part, NULL) == -EINVAL);
+	for (scene = SCENE_COLUMNS; scene <= SCENE_ROWS; scene++) {
+		for (unsigned size = 0; size < CAMERA_SIZES; size++)
+			for (unsigned zoom = 0; zoom < CAMERA_ZOOMS; zoom++) {
+				unsigned w = whole[size][0] * camera_zooms[zoom] / 1280;
+				unsigned h = whole[size][1] * camera_zooms[zoom] / 1280;
+				struct part f = {w, h, false};
+				assert(!camera_aim(size, zoom));
+				if (size == 3)
+					check_view(206, 274, w, h);
+				else
+					check_view(240, size ? 180 : 192, w, h);
+				assert(!camera_picture(size, zoom, CAMERA_FLASH_OFF, check_part, &f) && f.seen);
+				check_centred();
+			}
+		for (unsigned zoom = 0; zoom < CAMERA_ZOOMS; zoom++) {
+			struct part f = {camera_zooms[zoom], camera_zooms[zoom] * 3 / 4, false};
+			assert(!camera_aim_video(320, 240, zoom));
+			check_view(132, 99, f.w, f.h);
+			assert(!camera_video_frame(320, 240, check_part, &f, NULL) && f.seen);
+			assert(!camera_aim_video(176, 144, zoom));
+			f = (struct part){1172 * camera_zooms[zoom] / 1280, camera_zooms[zoom] * 3 / 4, false};
+			check_view(132, 108, f.w, f.h);
+			assert(!camera_video_frame(176, 144, check_part, &f, NULL) && f.seen);
+		}
+	}
+	scene = SCENE_FLAT;
+	assert(camera_aim_video(176, 145, 0) == -EINVAL && camera_aim_video(322, 240, 0) == -EINVAL);
+	assert(!camera_aim(0, 0));
+}
+
+/* Zoom steps during a recording: every picture is whole and of one step, the old one until the CIF
+   has the new, no frame is lost to them, and a picture's time is its middle row's. */
+static void test_video_zoom(void) {
+	static const uint8_t steps[] = {0, 1, 2, 3, 4, 5, 6, 6, 5, 4, 3, 2, 1, 0, 6, 0, 3, 3};
+	static const unsigned sizes[][3] = {{176, 144, 1172}, {320, 240, 1280}};
+	struct siecamera *c = hal_camera();
+	scene = SCENE_COLUMNS;
+	for (unsigned s = 0; s < 2; s++) {
+		const unsigned *v = sizes[s];
+		struct part f = {v[2], 960, false};
+		assert(!camera_aim_video(v[0], v[1], 0) && !view());
+		assert(!camera_video_frame(v[0], v[1], check_part, &f, NULL));
+		const struct siecamera_stream *stream = c->stream;
+		unsigned had = 0, frames = stream->frames, taken = 0;
+		for (unsigned i = 0; i < sizeof(steps); i++) {
+			assert(!camera_aim_video(v[0], v[1], steps[i]));
+			for (unsigned n = 0; n < 2; n++) {
+				unsigned shown = n ? steps[i] : had, rows = camera_zooms[shown] * 3 / 4;
+				f = (struct part){v[2] * camera_zooms[shown] / 1280, rows, false};
+				assert(!camera_video_frame(v[0], v[1], check_part, &f, &screen) && f.seen);
+				assert(camera_frame_zoom() == shown);
+				assert(camera_frame_age_us() == c->frame_us * rows / 2048);
+				taken++;
+			}
+			had = steps[i];
+		}
+		assert(c->stream == stream && stream->frames - frames == taken && !stream->missed);
+	}
+	scene = SCENE_FLAT;
+	/* The viewfinder shows the new step at once. */
+	assert(!camera_aim_video(320, 240, 4) && !view());
+	assert(c->stream->of[c->stream->held].crop_w == 640);
+	assert(!camera_aim(0, 0));
+}
+
+static int lit_encode(
+        void *ctx, unsigned width, unsigned height, camera_pair_fn pair, void *pair_ctx) {
+	(void)width;
+	(void)height;
+	(void)pair;
+	(void)pair_ctx;
+	*(bool *)ctx = torch;
+	return 0;
+}
+
+/* The light: on, the exposure settles on frames, the still, off before the coding. */
+static void test_flash(void) {
+	bool lit = true;
+	uint8_t top = luma_top, rest = luma;
+	torch_changes = 0;
+	assert(!view() && camera_has_flash());
+	assert(!camera_picture(0, 0, CAMERA_FLASH_OFF, lit_encode, &lit) && !lit && !torch_changes);
+	assert(!camera_picture(0, 0, CAMERA_FLASH_AUTO, lit_encode, &lit) && !torch_changes);
+	uint64_t start = now;
+	lit = true;
+	assert(!camera_picture(2, 0, CAMERA_FLASH_ON, lit_encode, &lit) && !lit && !torch);
+	assert(torch_changes == 2 && torch_at - start >= 400000 && torch_crop == 960);
+	/* Auto in the dark. */
+	luma_top = luma = 20;
+	assert(!view() && !camera_picture(0, 0, CAMERA_FLASH_AUTO, lit_encode, &lit));
+	assert(torch_changes == 4 && !torch && torch_crop == 1024);
+	luma_top = top;
+	luma = rest;
+	/* Already on: it stays on. */
+	torch = true;
+	assert(!camera_picture(0, 0, CAMERA_FLASH_ON, lit_encode, &lit) && lit && torch);
+	assert(torch_changes == 4);
+	torch = false;
+	/* A panel busy at the wrong moment, and a light that won't come on. */
+	torch_off_errors = 3;
+	assert(!camera_picture(0, 0, CAMERA_FLASH_ON, lit_encode, &lit) && !lit && !torch);
+	torch_error = -EIO;
+	assert(!camera_picture(0, 0, CAMERA_FLASH_ON, lit_encode, &lit) && !torch);
+	torch_error = 0;
+	torch_there = false;
+	torch_changes = 0;
+	assert(!camera_has_flash());
+	assert(!camera_picture(0, 0, CAMERA_FLASH_ON, lit_encode, &lit) && !torch_changes);
+	torch_there = true;
+	/* Off after a still that failed, too. */
+	frame_ready = false;
+	regs[0xa8 / 4] = 0;
+	assert(camera_picture(0, 0, CAMERA_FLASH_ON, lit_encode, &lit) == -ETIMEDOUT && !torch);
+	frame_ready = true;
+	assert(torch_changes == 2);
+}
+
+static void test_levels(void) {
+	logs[0] = 0;
+	assert(!camera_exposure(3) && sensor_24 == 0x47);
+	assert(!camera_exposure(0) && sensor_24 == 0x44);
+	assert(!camera_exposure(-3) && sensor_24 == 0x41 && strstr(logs, "camera: exposure -3"));
+	assert(camera_exposure(4) == -EINVAL && camera_exposure(-4) == -EINVAL);
+	assert(!camera_exposure(0));
+}
 
 static int lend_video(
         void *ctx, unsigned width, unsigned height, camera_pair_fn pair, void *pair_ctx) {
@@ -245,15 +541,16 @@ int main(void) {
 	version = 0x57;
 	assert(!camera_open() && level == CPU_LEVEL_52M && strstr(logs, "camera: sensor 8 OV9655"));
 	assert(gpio[113] == 0x700 && (con3 & CGU_CON3_CLKOUT2_EN));
-	assert(!camera_frame(bgr) &&
-	        strstr(logs, "CIF crop 0,32 1280x960 -> 320x240 reduced format 2"));
+	assert(!camera_aim(1, 0));
+	assert(!view() && strstr(logs, "CIF crop 0,32 1280x960 -> 320x240 reduced format 2"));
 	assert(regs[0x38 / 4] == 115200 && regs[0x30 / 4] - regs[0x2c / 4] == 76800);
 	assert(regs[0x34 / 4] - regs[0x30 / 4] == 19200 && regs[0x48 / 4] == 320);
 	assert(regs[0x70 / 4] == 1 << 20 && regs[0x74 / 4] == 1 << 20 && regs[0x84 / 4] == 32);
 	assert((regs[0x20 / 4] & 0xff8) == 0x550);
-	/* Cb 240, Cr 90: blue. The top row (BMP order: last) has the brighter first pair. */
-	assert(bgr[0] == 255 && bgr[2] < 40 && bgr[CAMERA_BGR_BYTES - 3] == 255);
-	assert(bgr[CAMERA_BGR_BYTES - 2] > bgr[1] + 60);
+	/* Cb 240, Cr 90: blue. The top row has the brighter first pair. */
+	uint16_t last = rgb[VIEW_W * VIEW_H - 1];
+	assert(blue(last) == 255 && red(last) < 40 && blue(rgb[0]) == 255);
+	assert(green(rgb[0]) > green(last) + 60);
 	assert(!camera_close() && level == CPU_LEVEL_6M5 && !gpio[113]);
 	assert(live == 1);
 
@@ -267,13 +564,16 @@ int main(void) {
 	assert(!camera_open() && strstr(logs, "camera: sensor 9 OV9650"));
 	assert(strstr(logs, "OV9650 tables 0 12 1 9 19 applied, 4 writes"));
 	assert(!camera_open());
-	assert(!camera_frame(bgr) && bgr[0] < 40 && bgr[2] > 230);
-	assert(camera_frame(NULL) == -EINVAL);
+	assert(!camera_aim(1, 0));
+	assert(!view() && blue(rgb[VIEW_W * VIEW_H - 1]) < 40 && red(rgb[VIEW_W * VIEW_H - 1]) > 230);
+	assert(camera_view(NULL, 240, 180) == -EINVAL && camera_view(rgb, 0, 180) == -EINVAL);
+	assert(camera_view(rgb, 322, 180) == -EINVAL);
 	/* The preview streams: three buffers, the CIF restarted from its interrupt into another
 	   one than the frame just taken. */
 	assert(irq_on && hal_camera()->stream && live == 3);
 	uint32_t taken = regs[0x2c / 4];
-	assert(!camera_frame(bgr) && regs[0x2c / 4] != taken && hal_camera()->stream->frames >= 2);
+	assert(!view() && regs[0x2c / 4] != taken && hal_camera()->stream->frames >= 2);
+	test_stream_runs_on();
 	struct camera_video_stats vs;
 	camera_video_stats(&vs);
 	assert(vs.preview_us == 0 && vs.age_us == camera_frame_age_us());
@@ -291,7 +591,7 @@ int main(void) {
 	}
 	assert(strstr(logs, "camera: picture 1280x1024: capture"));
 	assert(!hal_camera()->video && strstr(logs, "OV9650 video timing off"));
-	assert(!camera_frame(bgr) && hal_camera()->video);
+	assert(!view() && hal_camera()->video);
 	assert(strstr(logs, "CIF crop 0,0 1280x1024 -> 1280x1024 format 2"));
 	for (unsigned i = 0; i < CAMERA_SIZES; i++) {
 		unsigned w = sizes[i][0], h = sizes[i][1];
@@ -306,7 +606,7 @@ int main(void) {
 	}
 	assert(still(2, false, 80, full) == -ENOSPC && live == 3);
 	assert(still(4, false, 80, collect) == -EINVAL);
-	assert(camera_picture(2, NULL, NULL) == -EINVAL);
+	assert(camera_picture(2, 0, CAMERA_FLASH_OFF, NULL, NULL) == -EINVAL);
 
 	/* A dump while open, then one with a session of its own. */
 	file_size = 0;
@@ -321,21 +621,29 @@ int main(void) {
 
 	/* A video frame: the preview's centre lent at the recording's size, and the preview. */
 	unsigned lent[2] = {0, 0};
-	assert(!camera_video_frame(176, 144, lend_video, lent, bgr) && lent[0] == 176 &&
+	assert(!camera_video_frame(176, 144, lend_video, lent, &screen) && lent[0] == 176 &&
 	        lent[1] == 144);
 	assert(!camera_video_frame(320, 240, lend_video_320, lent, NULL) && lent[0] == 320);
-	assert(camera_video_frame(176, 145, lend_video, lent, bgr) == -EINVAL);
+	assert(camera_video_frame(176, 145, lend_video, lent, &screen) == -EINVAL);
+
+	test_zoom();
+	test_video_zoom();
+	test_levels();
+	test_flash();
+
+	logs[0] = 0;
+	assert(!camera_aim(1, 0));
 
 	/* The CIF's error, a frame that never comes, an abort. */
 	frame_ready = false;
 	regs[0xa8 / 4] = 6;
-	assert(camera_frame(bgr) == -EIO);
+	assert(view() == -EIO);
 	regs[0xa8 / 4] = 0;
 	uint64_t start = now;
-	assert(camera_frame(bgr) == -ETIMEDOUT && now - start >= 1000000);
+	assert(view() == -ETIMEDOUT && now - start >= 1000000);
 	camera_abort();
 	start = now;
-	assert(camera_frame(bgr) == -ECANCELED && now - start < 10000);
+	assert(view() == -ECANCELED && now - start < 10000);
 	assert(!camera_close() && level == CPU_LEVEL_52M);
 	assert(!camera_close() && level == CPU_LEVEL_6M5);
 	assert(camera_close() == -EINVAL);
@@ -348,18 +656,18 @@ int main(void) {
 
 	/* Closed mid-frame while streaming (the handset's "CIF drain timed out"): the CIF is drained
 	   before the sensor's clock goes. */
-	assert(!camera_open() && !camera_frame(bgr) && hal_camera()->stream);
+	assert(!camera_open() && !view() && hal_camera()->stream);
 	frame_open = true;
 	regs[0x28 / 4] = BIT(16);
 	assert(!camera_close() && !frame_open && !hal_camera()->stalled && level == CPU_LEVEL_6M5);
 	assert(!gpio[GPIO_CIF_PD] && !(con3 & CGU_CON3_CLKOUT2_EN) && live == 1);
 
 	/* A CIF that does not stop keeps the buffer it was writing until a start drains it. */
-	assert(!camera_open() && !camera_frame(bgr));
+	assert(!camera_open() && !view());
 	busy = true;
 	regs[0x28 / 4] = BIT(16);
 	/* The stream still hands out the frame that ended; the next one never comes. */
-	assert(!camera_frame(bgr) && camera_frame(bgr) == -ETIMEDOUT && hal_camera()->stalled);
+	assert(!view() && view() == -ETIMEDOUT && hal_camera()->stalled);
 	assert(camera_close() == -ETIMEDOUT && level == CPU_LEVEL_52M && !gpio[113]);
 	assert(camera_open() == -EBUSY && live == 3 && !gpio[113]);
 	/* Once it stops with the sensor clocking the camera opens again, on the buffers it kept. */
@@ -368,7 +676,7 @@ int main(void) {
 	regs[0x28 / 4] = BIT(16);
 	assert(!camera_open() && !hal_camera()->stalled && !frame_open);
 	assert(strstr(logs, "CIF stopped after the sensor clock returned"));
-	assert(!camera_frame(bgr) && live == 3);
+	assert(!view() && live == 3);
 	assert(!camera_close() && level == CPU_LEVEL_6M5 && live == 1);
 	puts("camera tests passed");
 	return 0;

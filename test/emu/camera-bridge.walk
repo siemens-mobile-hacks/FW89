@@ -1,12 +1,23 @@
 # SPDX-License-Identifier: MIT
-# No W2182 capture. Quality and file format remain editable across launches; the save location
-# opens the folder picker.
+# S75 W2182, MT9M111, --camera image:shapes. Return the shared port to the panel
+# after each frame and recover the sensor after a still and a close.
 cfg noanim=1 hold=1 clock=14:41 date=2026-12-06 lang=en theme=dark
 status batt=76 card=0 play=none charging=0 locked=0
+expect home
 key center
 key 4
 expect camera/viewfinder
-shot unavailable
+# The screen is on the panel before the bridge takes its bus for most of a second.
+log key NUM4 .* flush \d{1,2}\.\d total
+log camera: W2182 memory at start: wrong 0 single 0 burst 0 SRAM
+log camera: viewfinder ready
+shot-settled viewfinder
+key center
+log camera: W2182 still 1280x1024: .* errors 0 .* marks left 0 \(0\)
+log camera: W2182 JPEG read-out \d+ ms, whole
+log camera: saved /data/Pictures/IMG_0001\.jpg
+exists /data/Pictures IMG_0001\.jpg
+shot-settled saved
 key soft_left
 expect camera/settings
 shot settings
@@ -14,21 +25,43 @@ key center
 expect camera/choice
 key down
 key center
-key down
-key center
-expect camera/choice
-key down
-key center
+expect camera/settings
 key soft_right
 key soft_right
 expect menu
 key soft_right
 expect home
+# The flashlight's LED is on the same chip: the camera works with it lit, and leaves it lit.
+key end
+expect home+sheet
+key 5
+log ui: torch on 0
 key camera
 expect camera/viewfinder
+log camera: viewfinder ready
+key center
+log camera: saved /data/Pictures/IMG_0002\.jpg
+exists /data/Pictures IMG_0002\.jpg
+key right                       # video
+key center
+sleep 4
+key center
+log camera: recording \S+/VID_\d+\.mp4 ended \(0, notice 0\)\s
+exists /data/Videos VID_0001\.mp4
 key soft_left
 expect camera/settings
-shot saved
+shot video-settings
+key soft_right
+key left
+key up
+key up
+shot-settled viewfinder-zoom
+key soft_left
+expect camera/settings
+shot reopened
+key down
+key down
+key down
 key down
 key down
 key center
@@ -39,3 +72,7 @@ expect camera/settings
 key soft_right
 key soft_right
 expect home
+key end
+expect home+sheet
+key 5
+log ui: torch off 0

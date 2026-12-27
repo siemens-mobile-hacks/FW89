@@ -7,6 +7,8 @@ idle:
 	mov [0x0354] a0
 	cmp 0x0000 a0
 	brr {idle} eq
+	cmp 0x0005 a0
+	brr {single} eq
 	cmp 0x0002 a0
 	brr {synthesize} eq
 	cmp 0x0004 a0
@@ -18,6 +20,10 @@ idle:
 	mov 0x034a r0
 	call 0x00001fec always
 	mov 0x034f r0
+	call 0x00001fec always
+	br 0x0000${done} always
+single:
+	mov 0x0340 r0
 	call 0x00001fec always
 	br 0x0000${done} always
 synthesize:

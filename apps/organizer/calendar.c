@@ -560,7 +560,10 @@ static void show_date(fw89_screen *s, int next) {
 static void month(fw89_screen *s) {
 	fw89_softkeys(s, tr("ui.options"), FW89_ICON_CHECK, tr("ui.back"));
 	bool full = fw89_ui_size(FW89_SIZE_SCREEN_W) >= 240;
-	fw89_el root = fw89_panel(s, full ? FW89_GAP_S : FW89_GAP_XS);
+	bool square = fw89_ui_square();
+	if (square)
+		fw89_screen_style(s, FW89_SCREEN_NO_PAD);
+	fw89_el root = fw89_panel(s, square ? FW89_GAP_0 : full ? FW89_GAP_S : FW89_GAP_XS);
 	unsigned flags = FW89_EL_GROW | FW89_EL_CENTER | FW89_EL_COMPACT;
 	for (int w = -1; w < 6; w++) {
 		fw89_el row = fw89_el_box(s, root, FW89_EL_ROW | FW89_EL_FILL, FW89_GAP_0);

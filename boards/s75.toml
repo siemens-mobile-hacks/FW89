@@ -15,9 +15,9 @@ size = 0x4000000           # 64 MiB, two 32 MiB Intel chips
 block = 0x20000            # 128 KiB erase blocks
 map_version = 5            # 2: the apps region (D43); 3: fw shrinks to 7.5 MiB, apps below it (D111);
                            # 4: one apps area, its second range went to /data (D114)
-                           # 5: no stock or crashlog region, apps A0800000-A0FFFFFF (D136)
+                           # 5: no stock or crashlog region, one apps run A0800000-A17FFFFF (D136)
 # The end of the apps area may lie anywhere from apps_min to apps_max, where the user puts it
-# (Erase drives, D154); the regions below give the usual place. PC files end at apps_min.
+# (Erase drives, D154); the regions below give the usual place, below which FW89 offers none.
 apps_min = 0xA1000000
 apps_max = 0xA1E00000      # below the parameter blocks at A1FE0000
 
@@ -46,7 +46,7 @@ start = 0xA0080000
 size = 0x780000
 
 # Installed packages (D111, map 5): from where fw ends to /data, read-while-write partitions
-# 4-7, within direct-call reach of fw.
+# 4-11 in two regions that are one run, within direct-call reach of fw.
 [[flash.region]]
 name = "apps_low"
 kind = "apps"
@@ -54,10 +54,16 @@ start = 0xA0800000
 size = 0x800000
 
 [[flash.region]]
+name = "apps"
+kind = "apps"
+start = 0xA1000000
+size = 0x800000
+
+[[flash.region]]
 name = "data"
 kind = "data"
-start = 0xA1000000
-size = 0x2FA0000
+start = 0xA1800000
+size = 0x27A0000
 
 [[flash.region]]
 name = "EEFULL"
@@ -142,6 +148,7 @@ script_sha256 = [
 script_words = [0x3B27, 0x3B90, 0x3B57, 0x3B0F]
 
 [light]                    # doc/hw/backlight.md facts 1, 6; board-s75.md facts 45-47, D46
+torch = "w2182"
 boost = "led2"
 interlock = "w2182_flash"  # VBOOST also feeds the flash LED, switched by the W2182's GPIO3
 

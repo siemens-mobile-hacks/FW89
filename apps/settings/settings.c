@@ -10,13 +10,14 @@
 #include <fw89/bluetooth.h>
 #include <fw89/system/card.h>
 #include <fw89/system/store.h>
+#include <fw89/system/target.h>
 #include <fw89/t9.h>
 
 #include "settings.h"
 
 /* --- Values --------------------------------------------------------------------------------- */
 
-#define SYS_COUNT (FW89_SYS_AUTO_ANSWER + 1)
+#define SYS_COUNT (FW89_SYS_MENU_3X3 + 1)
 
 /* The running clock's caps (D65), fastest first. */
 #if defined(FW89_SGOLD_FULL)
@@ -334,10 +335,10 @@ enum {
 	D_BACKLIGHT,
 	D_THEME,
 	D_ICONS,
-	D_MENU,
 	D_WALLPAPER,
 	D_CPU,
 	D_RAM,
+	D_GRID,
 	D_COUNT
 };
 
@@ -377,17 +378,14 @@ static void display_row(fw89_screen *s, unsigned i, struct fw89_row *r) {
 		r->tail = FW89_TAIL_NEXT;
 		return;
 	}
-	if (i == D_MENU) {
-		r->kind = FW89_ROW_SINGLE;
-		r->icon = FW89_ICON_LIST;
-		r->label = fw89_tr("mainmenu.name");
-		r->tail = FW89_TAIL_NEXT;
-		return;
-	}
 	if (i == D_WALLPAPER) {
 		r->kind = FW89_ROW_SINGLE;
 		r->icon = FW89_ICON_FILE_IMAGE;
 		r->label = fw89_tr("settings.wallpaper_reset");
+		return;
+	}
+	if (i == D_GRID) {
+		toggle(r, "settings.menu_3x3", st_get(FW89_SYS_MENU_3X3));
 		return;
 	}
 	if (i == D_RAM) {
@@ -426,12 +424,12 @@ static void display_activate(fw89_screen *s, unsigned row) {
 		themes_push(fw89_screen_app(s));
 	else if (row == D_ICONS)
 		icon_packs_push(fw89_screen_app(s));
-	else if (row == D_MENU)
-		fw89_app_start("mainmenu", NULL);
 	else if (row == D_WALLPAPER && fw89_wallpaper_set(NULL) == 0)
 		fw89_toast(fw89_tr("settings.wallpaper_done"), FW89_ICON_CHECK_CIRCLE);
-	else if (row == D_CPU || row == D_RAM) {
-		int id = row == D_CPU ? FW89_SYS_CPU_WIDGET : FW89_SYS_RAM_WIDGET;
+	else if (row == D_CPU || row == D_RAM || row == D_GRID) {
+		int id = row == D_GRID  ? FW89_SYS_MENU_3X3
+		         : row == D_CPU ? FW89_SYS_CPU_WIDGET
+		                        : FW89_SYS_RAM_WIDGET;
 		st_set(id, !st_get(id));
 		fw89_list_set_focus(s, row - D_FIRST);
 	}
@@ -1014,6 +1012,7 @@ enum {
 	R_DATETIME,
 	R_LANGUAGE,
 	R_KEYPAD,
+	R_SHORTCUTS,
 	R_STORAGE,
 	R_PROCESSOR,
 	R_RESET,
@@ -1036,6 +1035,7 @@ static const struct {
         [R_DATETIME] = {FW89_ICON_CLOCK, "settings.date_time", NULL},
         [R_LANGUAGE] = {FW89_ICON_GLOBE, "settings.language", &language_def},
         [R_KEYPAD] = {FW89_ICON_LOCK_SIMPLE, "settings.keypad_lock", &keypad_def},
+        [R_SHORTCUTS] = {FW89_ICON_KEYBOARD, "shortcuts.name", NULL},
         [R_STORAGE] = {FW89_ICON_FOLDER_SIMPLE, "settings.storage", &storage_def},
         [R_PROCESSOR] = {FW89_ICON_LIGHTNING, "settings.processor", &processor_def},
         [R_RESET] = {FW89_ICON_WARNING, "settings.reset", NULL},
@@ -1044,16 +1044,27 @@ static const struct {
 #ifndef FW89_SGOLD_FULL
         [R_PHONE] = {FW89_ICON_SIM_CARD, "phone.name", NULL},
 #endif
-        [R_BLUETOOTH] = {FW89_ICON_DEVICE_MOBILE, "settings.bluetooth", NULL},
+        [R_BLUETOOTH] = {FW89_ICON_BLUETOOTH, "settings.bluetooth", NULL},
 };
 
 #if defined(FW89_SGOLD_FULL) && defined(FW89_RAMBOOT)
 static const uint8_t s66_rows[] = {
-        R_DISPLAY, R_DATETIME, R_LANGUAGE, R_STORAGE, R_PROCESSOR, R_ABOUT};
+        R_DISPLAY, R_DATETIME, R_LANGUAGE, R_SHORTCUTS, R_STORAGE, R_PROCESSOR, R_ABOUT};
 #define ROOT_COUNT (sizeof(s66_rows) / sizeof(s66_rows[0]))
 #else
 #define ROOT_COUNT (fw89_bluetooth_supported() ? R_COUNT : R_BLUETOOTH)
 #endif
+
+/* "Music · Files" */
+static const char *softkeys_text(void) {
+	static char text[2 * FW89_TARGET_NAME_MAX + 4];
+	char left[FW89_TARGET_NAME_MAX], right[FW89_TARGET_NAME_MAX];
+	fw89_place_label(FW89_PLACE_SOFT_LEFT, left, sizeof(left));
+	fw89_place_label(FW89_PLACE_SOFT_RIGHT, right, sizeof(right));
+	snprintf(text, sizeof(text), "%s · %s", left[0] ? left : fw89_tr("mainmenu.empty"),
+	        right[0] ? right : fw89_tr("mainmenu.empty"));
+	return text;
+}
 
 static void list_row(fw89_screen *s, unsigned i, struct fw89_row *r) {
 #if defined(FW89_SGOLD_FULL) && defined(FW89_RAMBOOT)
@@ -1074,7 +1085,8 @@ static void list_row(fw89_screen *s, unsigned i, struct fw89_row *r) {
 			break;
 		case R_DISPLAY:
 #if defined(FW89_SGOLD_FULL) && defined(FW89_RAMBOOT)
-			snprintf(b, n, "132 × 176");
+			snprintf(b, n, "%d × %d", fw89_ui_size(FW89_SIZE_SCREEN_W),
+			        fw89_ui_size(FW89_SIZE_SCREEN_H));
 			break;
 #endif
 			snprintf(b, n, "%s %ld · %s", fw89_tr("settings.brightness"),
@@ -1090,6 +1102,10 @@ static void list_row(fw89_screen *s, unsigned i, struct fw89_row *r) {
 		case R_KEYPAD:
 			autolock_text(b, n, st_get(FW89_SYS_AUTOLOCK_S), "settings.auto_after");
 			break;
+		case R_SHORTCUTS:
+			r->sub = softkeys_text();
+			r->flags = FW89_ROW_DATA2;
+			return;
 		case R_STORAGE:
 			st_free_text(b, n, FW89_DIR_DATA);
 			break;
@@ -1164,6 +1180,8 @@ static void list_activate(fw89_screen *s, unsigned row) {
 		fw89_screen_push(app, rows[row].def, NULL);
 	} else if (row == R_DATETIME) {
 		datetime_push(app);
+	} else if (row == R_SHORTCUTS) {
+		fw89_app_start("shortcuts", NULL);
 	} else if (row == R_ABOUT) {
 		fw89_app_start("about", NULL);
 	} else if (row == R_APPS) {

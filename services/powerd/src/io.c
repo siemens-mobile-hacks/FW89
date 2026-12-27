@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: MIT */
 /* powerd's threads and its file writer (io.h, D127). */
 #include <errno.h>
+#include <fcntl.h>
 #include <pthread.h>
 #include <sched.h>
 #include <stdbool.h>
@@ -15,6 +16,7 @@
 #include <platform/logs.h>
 #include <platform/paths.h>
 #include <powerd/powerd.h>
+#include <safefile/safefile.h>
 #include <settings/settings.h>
 
 #include "io.h"
@@ -316,4 +318,13 @@ int powerd_music_save(struct bus *bus, unsigned int timeout_ms) {
 	if (ret == -ENOENT) /* not started: nothing to save */
 		return 0;
 	return ret < 0 ? ret : reply.h.status;
+}
+
+int powerd_leave_mark(const char *path) {
+	safefile_mkdirs(FW89_VAR);
+	int fd = open(path, O_CREAT | O_WRONLY | O_TRUNC, 0600);
+	if (fd < 0)
+		return -errno;
+	close(fd);
+	return 0;
 }

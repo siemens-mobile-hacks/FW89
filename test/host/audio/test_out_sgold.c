@@ -2,17 +2,21 @@
 /* The S65's and S66's output (out_sgold.c): packets that come back out of the queue are encoded again
  * to the same words, so nothing is heard of it. */
 #include <assert.h>
+#include <errno.h>
+#include <limits.h>
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
+#include <audiod/capture.h>
 #include <audiod/service.h>
 #include <platform/cpu.h>
 #include <platform/dsp.h>
 #include <platform/sgold_ima.h>
 
 #include "player.h"
+#include "report.h"
 
 #define BLOCKS 60u
 
@@ -31,14 +35,152 @@ unsigned int sgold_ima_take_back(unsigned int max) {
 	return n;
 }
 int sgold_ima_stop(void) { return 0; }
-void sgold_ima_stats(struct sgold_ima_stats *out) { *out = (struct sgold_ima_stats){0}; }
-int sgold_midi_gain(uint16_t gain) { (void)gain; return 0; }
+static struct sgold_ima_stats dsp = {.low = UINT_MAX};
+void sgold_ima_stats(struct sgold_ima_stats *out) { *out = dsp; }
+void sgold_ima_low_reset(void) { dsp.low = UINT_MAX; }
+static unsigned int depth;
+void sgold_ima_depth(unsigned int n) { depth = n; }
+void cpu_threads(char *out, size_t size) { (void)size; *out = 0; }
+void cpu_stats_snapshot(struct cpu_snapshot *out) { memset(out, 0, sizeof(*out)); }
+bool cpu_load(const struct cpu_snapshot *a, const struct cpu_snapshot *b, struct cpu_load *l) { (void)a, (void)b, (void)l; return true; }
+static struct local_report line_of;
+static unsigned int lines;
+void report_local(const struct player_levels *lv, const struct local_report *r) { (void)lv; line_of = *r; lines++; }
+void report_threads(void) {}
+static unsigned int midi_q15;
+int sgold_midi_gain(uint16_t q15) { midi_q15 = q15; return 0; }
 int sgold_key_click(void) { return 0; }
 int dsp_midi_bank(struct dsp_midi_bank *bank) { (void)bank; return -1; }
 int dsp_midi_start(enum audio_output o, unsigned int step, const uint16_t *f) { (void)o, (void)step, (void)f; return 0; }
 int dsp_midi_write(const uint16_t *f) { (void)f; return 0; }
 int dsp_midi_stop(void) { return 0; }
 void cpu_request(enum cpu_client client, enum cpu_level level) { (void)client, (void)level; }
+
+static bool has_speaker = true;
+bool sgold_audio_has_speaker(void) { return has_speaker; }
+
+static const uint8_t gain[] = {0x8f, 0x8b, 0x87, 0x83};
+static unsigned int amplifier = 99;
+unsigned int sgold_audio_steps(const uint8_t **codes) {
+	*codes = gain;
+	return 4;
+}
+int sgold_audio_step(unsigned int step) {
+	assert(step < 4);
+	amplifier = step;
+	return 0;
+}
+
+/* The amplifier's and the digital gain together fall evenly over the volume's levels, and only the
+ * top level is the amplifier's loudest without a digital gain. */
+static void test_volume(const struct audiod_config *cfg) {
+	const struct player_out_ops *out = cfg->out;
+	double last = 1;
+
+	for (unsigned int level = 20; level; level--) {
+		struct audiod_volume v;
+		audiod_volume_map(cfg->step_db10[AUDIOD_OUT_SPEAKER], level, &v);
+		assert(!out->volume(cfg->out_ctx, v.step));
+		midi_q15 = 0;
+		assert(!out->midi_gain(cfg->out_ctx, v.step, v.gain));
+		double db = 20 * log10(midi_q15 / 32768.) - 1.5 * (gain[amplifier] - gain[3]);
+		assert(fabs(db + 48.2 * (20 - level) / 19) < .3 && db < last);
+		assert(level < 20 || (amplifier == 3 && midi_q15 == 32768));
+		/* The amplifier does what it can: less than a step is left while it isn't at its quietest. */
+		assert(!amplifier || midi_q15 > 16384 * .99);
+		last = db;
+	}
+	assert(!out->start(cfg->out_ctx, 16000, AUDIOD_OUT_SPEAKER, 14) && amplifier == 1);
+	assert(!out->midi_start(cfg->out_ctx, AUDIOD_OUT_SPEAKER, 9, NULL) && amplifier == 0);
+}
+
+/* A video's sound waits in a short queue; each report covers the time since the one before, and good
+ * ones are gathered to one a minute. */
+static void test_report(const struct audiod_config *cfg) {
+	const struct player_out_ops *out = cfg->out;
+	struct player_levels lv = {.ms = 10000};
+
+	out->live(cfg->out_ctx, true);
+	assert(!out->start(cfg->out_ctx, 16000, AUDIOD_OUT_SPEAKER, AUDIOD_STEPS) && depth == SGOLD_IMA_LIVE);
+	out->live(cfg->out_ctx, false);
+	assert(!out->start(cfg->out_ctx, 16000, AUDIOD_OUT_SPEAKER, AUDIOD_STEPS) && depth == SGOLD_IMA_DEPTH);
+
+	dsp = (struct sgold_ima_stats){.requests = 500, .empty = 3, .low = 2};
+	out->report(cfg->out_ctx, &lv);
+	assert(lines == 1 && !strcmp(line_of.path, "queue") && line_of.gaps == 3 && line_of.gap_ms == 60);
+	assert(line_of.played_ms == 497 * 20 && line_of.low_ms == 40);
+	for (unsigned int i = 1; i <= 6; i++) {
+		dsp.requests += 500;
+		dsp.low = 11;
+		out->report(cfg->out_ctx, &lv);
+		assert(lines == (i < 6 ? 1 : 2));
+	}
+	assert(!line_of.gaps && line_of.played_ms == 10000 && line_of.low_ms == 220);
+	dsp.requests += 500; /* never full since the last line */
+	dsp.empty++;
+	out->report(cfg->out_ctx, &lv);
+	assert(lines == 3 && line_of.gaps == 1 && line_of.low_ms == UINT32_MAX);
+}
+
+/* The recorder's AMR frames become blocks of the rate that a capture asks for. */
+static int mic_start, frames, mic_stops;
+int dsp_mic_start(unsigned int rate, enum audio_output input) {
+	(void)input;
+	assert(rate == DSP_MIC_NARROW);
+	return mic_start;
+}
+int dsp_mic_read_amr(uint16_t frame[DSP_MIC_AMR_WORDS], uint32_t *age_us, unsigned int timeout_ms) {
+	if (!frames)
+		return assert(timeout_ms == 100), -ETIMEDOUT;
+	frames--;
+	memset(frame, 0, DSP_MIC_AMR_WORDS * 2);
+	frame[0] = 0x3c; /* 12.2 kbit/s */
+	*age_us = 5000;
+	return DSP_MIC_AMR_WORDS;
+}
+int dsp_mic_stop(void) { mic_stops++; return 0; }
+
+static void test_capture(const struct audiod_config *cfg) {
+	const struct player_out_ops *out = cfg->out;
+	int16_t pcm[320];
+	uint64_t t = 0;
+
+	assert(out->capture_start(cfg->out_ctx, 44100, AUDIOD_OUT_SPEAKER) == -ENOTSUP);
+	assert(out->capture_amr && !out->capture_start(cfg->out_ctx, AUDIOD_CAPTURE_AMR, 0));
+	frames = 1;
+	assert(out->capture_read(cfg->out_ctx, pcm, AUDIOD_CAPTURE_AMR_WORDS, &t, 100) ==
+	        AUDIOD_CAPTURE_AMR_WORDS);
+	assert(pcm[0] == 0x3c && !pcm[1] && !out->capture_stop(cfg->out_ctx));
+	mic_stops = 0;
+	mic_start = -EIO;
+	assert(out->capture_start(cfg->out_ctx, 16000, AUDIOD_OUT_SPEAKER) == -EIO);
+	mic_start = 0;
+	for (unsigned int rate = 8000; rate <= 16000; rate += 8000) {
+		int total = 0;
+
+		assert(!out->capture_start(cfg->out_ctx, rate, AUDIOD_OUT_SPEAKER));
+		frames = 50;
+		while (frames) {
+			int n = out->capture_read(cfg->out_ctx, pcm, rate / 50, &t, 100);
+			assert(n > 0 && n <= (int)rate / 50 && t > 0);
+			total += n;
+		}
+		assert(total > (int)rate * 98 / 100 && total <= (int)rate);
+		assert(out->capture_read(cfg->out_ctx, pcm, 320, &t, 100) == -ETIMEDOUT);
+		assert(!out->capture_stop(cfg->out_ctx));
+	}
+	assert(mic_stops == 2);
+
+	/* A DSP that gives nothing any more is an error, a pause isn't. */
+	assert(!out->capture_start(cfg->out_ctx, 8000, AUDIOD_OUT_SPEAKER));
+	for (int round = 0; round < 2; round++) {
+		for (int i = 0; i < 19; i++)
+			assert(out->capture_read(cfg->out_ctx, pcm, 160, &t, 100) == -ETIMEDOUT);
+		frames = !round;
+		assert(out->capture_read(cfg->out_ctx, pcm, 160, &t, 100) == (round ? -EIO : 160));
+	}
+	assert(!out->capture_stop(cfg->out_ctx));
+}
 
 int main(void) {
 	struct audiod_config cfg;
@@ -47,18 +189,21 @@ int main(void) {
 
 	assert(!audiod_platform_config(&cfg));
 	const struct player_out_ops *out = cfg.out;
+	test_volume(&cfg);
+	test_report(&cfg);
+	test_capture(&cfg);
 	assert(out->take_back && out->back_max == SGOLD_IMA_DEPTH * out->block(cfg.out_ctx));
 	for (unsigned int i = 0; i < BLOCKS * 320; i++)
 		pcm[i / 320][2 * (i % 320)] = pcm[i / 320][2 * (i % 320) + 1] =
 		        (int16_t)(9000 * sin(i * .13) + rand() % 4000 - 2000);
 
-	assert(!out->start(cfg.out_ctx, 16000, AUDIOD_OUT_SPEAKER, 20));
+	assert(!out->start(cfg.out_ctx, 16000, AUDIOD_OUT_SPEAKER, AUDIOD_STEPS));
 	for (unsigned int i = 0; i < BLOCKS; i++)
 		assert(!out->write(cfg.out_ctx, pcm[i], 640));
 	memcpy(want, line, sizeof(want));
 
 	sent = 0;
-	assert(!out->start(cfg.out_ctx, 16000, AUDIOD_OUT_SPEAKER, 20));
+	assert(!out->start(cfg.out_ctx, 16000, AUDIOD_OUT_SPEAKER, AUDIOD_STEPS));
 	for (unsigned int i = 0, step = 0; i < BLOCKS; i++) {
 		assert(!out->write(cfg.out_ctx, pcm[i], 640));
 		played = sent > SGOLD_IMA_DEPTH ? sent - SGOLD_IMA_DEPTH : 0;
@@ -71,6 +216,9 @@ int main(void) {
 		}
 	}
 	assert(sent == BLOCKS && !memcmp(want, line, sizeof(want)));
+
+	has_speaker = false; /* a phone no board matches */
+	assert(out->start(cfg.out_ctx, 16000, AUDIOD_OUT_SPEAKER, AUDIOD_STEPS) == -ENODEV);
 	puts("PASS");
 	return 0;
 }

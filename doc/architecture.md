@@ -146,7 +146,8 @@ FW89/
 ### Image layout
 
 FW89 is linked at **0xA0080000** on the SGOLD2 phones, the stock firmware's slot, and runs in place
-(XIP) from NOR; the SGOLD layouts are in [hw/sgold-flash.md](hw/sgold-flash.md). Everything keeps its
+(XIP) from NOR. On the SGOLD phones that slot holds only the [Start](sgold-start.md), the same in every build; FW89 is linked
+at 0xA0840000 with the same header there, its entry at 0xA0840100. Everything keeps its
 address from one version to the next ([image-layout.md](image-layout.md)).
 The header carries both entry forms seen in stock firmware: the EL71 jumps through the pointer at
 0x38, while the S75's stock pointer leads to a trampoline at 0x00.
@@ -158,7 +159,8 @@ The header carries both entry forms seen in stock firmware: the EL71 jumps throu
 | 0x38 | 0xA0080000 (the bootcore jumps through this; it leads to the trampoline at 0x00) |
 | 0x3C | `"CJKT"` (the bootcore's only check) |
 | 0x40 | FW89 header: magic, header version, firmware version and git id, board id (the image's id for a shared image), expected hardware ID (0 for a shared image), image size, SHA-256 of the image, the flash map (region id, start, size, flags, map version). Byte layout: [../tools/fw89img/README.md](../tools/fw89img/README.md#image-layout-0x000xff) |
-| 0x100 | the bootcore's service header: 0x534C0200, the boot-key hook, 0xFFFFFFFF (D95); a second copy at 0xFE00 in SGOLD2 images |
+| 0xE0, 0xFC | SGOLD: what the Start asks of the body ([sgold-start.md](sgold-start.md#the-bodys-header)) |
+| 0x100 | the bootcore's service header: 0x534C0200, the boot-key hook, 0xFFFFFFFF (D95); a second copy at 0xFE00 in SGOLD2 images. Not in the SGOLD body: the Start has it |
 | 0x110 | `head.S` entry, ARM state (RAM-boot images: 0x100) |
 
 ### EL71 flash map
@@ -184,8 +186,8 @@ that border, here and on the S75 and S68
 ### S75 flash map
 
 Two 32 MiB Intel chips with 128 KiB blocks. Chip 1 (A0000000) has sixteen read-while-write
-partitions of 2 MiB: fw lies in partitions 0–3, the apps area in partitions 4–7, and the data
-region starts at partition 8. Chip 2 is at A2000000 (CS2) and declares no partitions: the data
+partitions of 2 MiB: fw lies in partitions 0–3, the apps area in partitions 4–11, and the data
+region starts at partition 12. Chip 2 is at A2000000 (CS2) and declares no partitions: the data
 region's tail and EEFULL share it ([hw/nor-flash.md](hw/nor-flash.md) facts 2, 3, 6, 7; verified in
 the emulator).
 
@@ -195,7 +197,8 @@ the emulator).
 | spare | A0060000–A007FFFF | FW89's (stock UNUSED, empty). It shares the first bank with the code, so it suits only rarely written records; FW89 leaves it erased |
 | fw | A0080000–A07FFFFF | FW89's image, partitions 0–3 (7.5 MiB) |
 | apps | A0800000–A0FFFFFF | apps_low: the apps area; partitions 4–7 are writable at run time with a release image |
-| data | A1000000–A3F9FFFF | `/data`: the phone's own file system, sieffs: everything up to EEFULL (old firmware tail, the FFS regions, the empty unnamed region). The stock FFS volumes in it are mounted in place, read-write; the apps area takes what lies below them |
+| apps | A1000000–A17FFFFF | apps: partitions 8–11, the rest of the apps area |
+| data | A1800000–A3F9FFFF | `/data`: the phone's own file system, sieffs: everything up to EEFULL (old firmware tail, the FFS regions, the empty unnamed region). The stock FFS volumes in it are mounted in place, read-write; the apps area takes what lies below them |
 | EEFULL | A3FA0000–A3FDFFFF | kept; readable for calibration |
 | EXIT | A3FE0000–A3FFFFFF | crash and turn-off log in the stock's format (contiguous), shared with the stock (D101, siesexit) |
 
@@ -211,7 +214,8 @@ the data region in another order (FFS_2 at A1C00000, FFS_0 at A21C0000, FFS_1 at
 | BCORE, EELITE | A0000000–A007FFFF | kept; EELITE readable for calibration |
 | fw | A0080000–A07FFFFF | FW89's image, partition 0 (7.5 MiB) |
 | apps | A0800000–A0FFFFFF | apps_low: the apps area, partition 1; writable at run time while the image fits partition 0 |
-| data | A1000000–A3F3FFFF | `/data`: sieffs, as on the EL71; the apps area takes what lies below the stock's volumes |
+| apps | A1000000–A17FFFFF | apps: partition 2, the rest of the apps area |
+| data | A1800000–A3F3FFFF | `/data`: sieffs, as on the EL71; the apps area takes what lies below the stock's volumes |
 | EEFULL | A3F40000–A3FBFFFF | kept; readable for calibration |
 | EXIT | A3FC0000–A3FFFFFF | crash and turn-off log in the stock's format (A halves), shared with the stock (D101, siesexit) |
 
@@ -396,6 +400,8 @@ Which volumes are mounted, how files are written and what is repaired is in
 - **USB:** on SGOLD2, powerd signals cable changes to storaged, whose worker offers the card and
   FAT16 views of the internal volumes as mass storage and publishes its state on the bus for
   `apps/usb` ([usb.md](usb.md)).
+- **Bluetooth:** files that a device sends go to `Bluetooth` on the card, or in `/data`; the UI polls
+  the service for them and shows `apps/btreceive` ([bluetooth.md](bluetooth.md#receive-files)).
 
 ### DSP and audio
 
@@ -472,7 +478,8 @@ PMIC traces.
   `osmo_tundev`/`osmo_netdev` over that device and the socket ioctls; a PDP context is a TUN
   interface with the default route through it. Bluetooth PAN has one of its own
   ([pan-ssh.md](pan-ssh.md)).
-- **The browser** (`apps/browser`, [browser.md](browser.md)) uses it for `http` and `https`.
+- **Agave** ([browser.md](browser.md)) and the app store (`apps/market`, [market.md](market.md)) use it
+  for `http` and `https`.
   `services/init` has the console's `net status` and the loopback test server (`httpd`,
   with `--tls` in debug builds) the tests load a page from.
 - **TLS** is the SDK's (`fw89_tls_*` in `sdk/src/tls.c`) on Mbed TLS, built from

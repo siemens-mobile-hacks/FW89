@@ -2,7 +2,7 @@
 /*
  * Screen content and overlays (doc/ui/README.md; sdk/README.md).
  *
- * Every screen has the status bar at the top and the softkey bar at the bottom. Between them:
+ * On square panels the status bar is only on the idle screen. Between the visible bars:
  * an optional header (fw89_title) and one body: a list, a text view, an empty state, an editor,
  * a terminal (scrolling output over a command line) or a panel (a free layout of elements, for
  * Now playing, the idle widget, field editors).
@@ -62,11 +62,17 @@ enum fw89_size {
 	FW89_SIZE_COVER_PLAYER, /* on Now playing */
 	FW89_SIZE_ICON_HERO,
 	FW89_SIZE_ROW_IMAGE, /* a picture in a one-line row (SDK 0.73) */
+	FW89_SIZE_ICON_SMALL, /* a FW89_ICONSIZE_SMALL icon (SDK 0.93) */
 	FW89_SIZE_COUNT,
 };
 
-/* Pixels of a theme size on this phone (132x176 compact or 240x320 regular). */
+/* Pixels on the active panel. FW89_SIZE_STATUS_BAR is the space reserved in apps (0 on
+   square panels). */
 int fw89_ui_size(int size);
+/* Whether the panel is square (130x130): a page has about half the height it has elsewhere. */
+static inline bool fw89_ui_square(void) {
+	return fw89_ui_size(FW89_SIZE_SCREEN_H) == fw89_ui_size(FW89_SIZE_SCREEN_W);
+}
 /* Pixels of a gap (enum fw89_gap). A FW89_EL_CARD box has FW89_GAP_M of padding all around.
    (SDK 0.68) */
 int fw89_ui_gap(int gap);
@@ -188,8 +194,10 @@ void fw89_list_path(fw89_screen *s, const char *path);
 void fw89_textview(fw89_screen *s, const char *text);
 /* The same for a log: a smaller font, and it opens at its end. (SDK 0.65) */
 void fw89_textview_log(fw89_screen *s, const char *text);
-/* Long technical text: the log's font, opened at its start. (SDK 0.81) */
+/* Long technical text: the log's font, opened at its start. (SDK 0.81) A line that begins with
+   FW89_TEXT_HEADING is a heading. (SDK 0.95) */
 void fw89_textview_dense(fw89_screen *s, const char *text);
+#define FW89_TEXT_HEADING "\x02"
 /* Whether the text view's lines wrap. They do after each of these calls; off,
    Left and Right scroll sideways. In build, after one of them; or later, keeping the place. (SDK
    0.67) */
@@ -283,6 +291,9 @@ enum fw89_icon_size {
 /* Small keypad and calendar cells. Compact text gets an accent background with FW89_C_ON_ACCENT. */
 #define FW89_EL_COMPACT 0x400
 #define FW89_EL_FIELD   0x800 /* boxes: focused input surface with an accent outline */
+/* Boxes: the screen's background, see-through, for a box placed over a picture; with
+   FW89_EL_CARD, a card of it. (SDK 0.93) */
+#define FW89_EL_GLASS   0x1000
 
 /* Makes the body a panel: a column with the screen's padding and gap (enum fw89_gap) between its
    elements, which start at the left. Returns FW89_EL_ROOT. */
@@ -307,6 +318,10 @@ fw89_el fw89_el_bar(
 
 /* A box's width in pixels, its padding included; 0 for as wide as its elements. (SDK 0.68) */
 void fw89_el_set_width(fw89_screen *s, fw89_el el, int width);
+/* In build, after adding el: takes it out of its box's layout and puts it at x, y inside the box,
+   w x h pixels (0: as large as what it holds). What is added after it is drawn over it. (SDK
+   0.93) */
+void fw89_el_place(fw89_screen *s, fw89_el el, int x, int y, int w, int h);
 /* The most lines of a FW89_EL_WRAP text; 0 for as many as it takes. (SDK 0.68) */
 void fw89_el_set_lines(fw89_screen *s, fw89_el el, unsigned lines);
 

@@ -13,7 +13,8 @@ Settings > Display > Icons has three groups, each with its own choice:
 | System icons | lists, softkeys, dialogs, and the status bar where no status bar pack has the icon |
 | Status bar | the status bar |
 
-Centre on a pack in the list uses it at once. *FW89* brings FW89's own icons back, and so do deleting
+Under the list is a preview: some of the group's icons as they would be with the focused pack, those
+it lacks included. Centre on a pack uses it at once. *FW89* brings FW89's own icons back, and so do deleting
 the pack in use and Settings > Reset settings.
 
 Options installs a file, and shows, exports or deletes a pack. The image's packs can't be deleted or
@@ -101,7 +102,8 @@ A picture is never scaled. The largest one that fits is drawn, centred:
   `app.` and the package's name for one whose name has a dot (the name alone, with `-` for `_`, is
   taken too); `menu.extras`, else `menu.folder`, for *Other*. An app whose 7cmOS counterpart has
   another name takes that one's picture if it has none of its own: Messages `sms`, Apps `store`, SIM
-  menu `sim-services`, Gallery `pictures`, Speed dial `contacts`.
+  menu `sim-services`, Gallery `pictures`, Speed dial
+  (`speeddial`) `contacts`.
 - **System and status bar:** `system.NAME` and `status.NAME` with the names in
   [ICONS](../../assets/icons/phosphor/ICONS), such as `system.trash` and `status.battery-high`. The
   filled variant of an icon has the same key.
@@ -133,6 +135,8 @@ An icon that no pack in the chain has is FW89's own.
 - **Pictures are decoded when first drawn.** They stay in memory while something shows them; up to
   96 KB (32 KB on 132x176) of others are kept for the next screen. The file is open only while one
   is read, so a pack never keeps a volume busy.
+- **The preview reads its pack** once the focus has rested on the row for 120 ms, one picture at a time
+  between the keys, and shows them together. Until then the last pack's stay.
 - **An animation's frames are decoded one by one, each when it is due,** the first as the icon gets the
   focus. A frame that comes late doesn't delay the next ones. One that can't be read, or takes longer
   to read than it is shown, ends the animation, and the still picture returns.

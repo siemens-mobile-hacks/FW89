@@ -173,6 +173,27 @@ bool accessory_uart_peer(void) {
 	return peer;
 }
 
+bool accessory_vibra_locked(void) {
+	const bool s75 = fw89_board_is(FW89_PHONE_S75);
+	const struct code *codes = s75 ? codes_s75 : codes_other;
+	const size_t n = s75 ? sizeof(codes_s75) / sizeof(codes_s75[0])
+	                     : sizeof(codes_other) / sizeof(codes_other[0]);
+	uint32_t l = accessory_lines();
+	bool locked = false;
+
+	/* While AC_TX is low, in a character of the console's, a headset reads as a cable. */
+	for (int i = 0; i < 1000 && !(l & ACCESSORY_TX); i++)
+		l = accessory_lines();
+	for (size_t i = 0; i < n; i++) {
+		if (!matches(&codes[i], l))
+			continue;
+		if (codes[i].kind != ACCESSORY_OTHER)
+			return false;
+		locked = true;
+	}
+	return locked;
+}
+
 static enum accessory_kind detect(void) {
 	uint32_t l = accessory_lines();
 	const struct code *found = NULL;

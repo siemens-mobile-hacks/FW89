@@ -2,8 +2,9 @@
 /*
  * The Java programs on the phone and the card, for FW89's own apps (doc/java.md, "The programs on
  * the phone"): Apps lists, describes and uninstalls them, Java runs them. jar_* and jars_walk()
- * (sdk/src/jar.c) are built into the image and into the j2me package; the list (sdk/src/jars.c) and
- * the java_* calls (sdk/src/java.c) are the image's, which no package can use.
+ * (sdk/src/jar.c) are built into the image and into the j2me package; the list (sdk/src/jars.c),
+ * the icons (sdk/src/jar_icon.c, jar_icons.c) and the java_* calls (sdk/src/java.c) are the
+ * image's, which no package can use.
  */
 #pragma once
 
@@ -31,6 +32,13 @@ struct java_jar {
 
 /* The .jad's path of a jar: the same name beside it. */
 void jar_jad(const char *path, char *jad, size_t len);
+/* The jar a .jad names, beside the .jad: the file name at the end of its MIDlet-Jar-URL (a
+   download's URL or a local name), else the .jad's own name with .jar. False when neither is
+   there. */
+bool jar_of_jad(const char *jad, char *jar, size_t len);
+/* Whether a jar at path is in one of the Java folders of the volume at root, where jars_walk()
+   finds it. */
+bool jar_in_folder(const char *path, const char *root);
 /* Whether Java can run a file of that path and name. */
 bool jar_runs(const char *path);
 /* Describes the jar at path by its .jad: at jad, or beside it (NULL). False unless
@@ -43,6 +51,41 @@ typedef int (*jar_found)(void *ctx, const char *path, bool folder);
 int jars_walk(const char *root, bool whole, jar_found found, void *ctx);
 /* The bytes of s that are whole UTF-8 characters and fit max; -1 when it isn't UTF-8. */
 int jar_utf8(const char *s, size_t max);
+
+/* The stamp of the jar at path and its .jad, that of java_jar; false when the jar isn't there.
+   *lately, if not NULL: one of them was written within the last seconds, so it could still change
+   and keep its stamp. */
+bool jar_stamp(const char *path, uint32_t *stamp, bool *lately);
+
+/* A suite's own icon: named by the .jad or the manifest, read from the jar and decoded into at most
+   box x box; a small one is grown by whole pixels. *px, w x h RGB565 and then as many bytes of
+   alpha, is the caller's to free. 0 or a negative errno. It takes up to half a second: for a
+   thread. */
+int jar_icon(const char *path, const char *jad, unsigned box, uint16_t **px, uint16_t *w,
+        uint16_t *h);
+
+/*
+ * The icons that were decoded, kept in a file of FW89_VAR_CACHE for all who show them: at most 96,
+ * each for a jar with its stamp and a box. Any thread.
+ */
+/* The kept icon, as jar_icon() has it, within about a millisecond: 0, with *px NULL for a program
+   that has no usable one; -ENOENT when it isn't kept. stamp 0: that of the file last there. */
+int jar_icons_get(const char *path, uint32_t stamp, unsigned box, uint16_t **px, uint16_t *w,
+        uint16_t *h);
+/* jar_icon() with the .jad beside the jar, and keeps the result. The file is written later, by a
+   thread, once for all that come within two seconds of each other. */
+int jar_icons_read(const char *path, unsigned box, uint16_t **px, uint16_t *w, uint16_t *h);
+/* For tests: waits until the file is written, false after ms. */
+bool jar_icons_wait(unsigned ms);
+
+struct jar_info {
+	char name[96], vendor[96], version[24]; /* "" for none */
+};
+/* What the .jad says of a suite, else its manifest. Any thread. */
+void jar_info(const char *path, const char *jad, struct jar_info *out);
+/* The same, and whether Java has something to run there: 0, -EBADMSG for a damaged jar, -ENOEXEC
+   for one without a MIDlet or a Main-Class in its .jad, -ENOENT, -ENOMEM. jad may be NULL. */
+int jar_suite(const char *path, const char *jad, struct jar_info *out);
 
 /*
  * The list of them. It is in a file for the phone and one for the card (FW89_VAR_CACHE), so it is

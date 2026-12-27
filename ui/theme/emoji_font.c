@@ -9,7 +9,7 @@
 #include "ui/core.h"
 #include "ui/emoji_font.h"
 
-#define REGULAR (UI_SCREEN_W >= 240)
+#define REGULAR (!UI_DENSITY_COMPACT)
 #define PX      (REGULAR ? 16 : 12)
 #define DESCENT (REGULAR ? 4 : 2) /* fills a caption's line, centred in a body's */
 #define SPACING 1

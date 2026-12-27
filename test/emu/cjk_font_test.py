@@ -6,7 +6,7 @@ Boots build/<board>-debug/ with its default packages (cjkfont among them) and a 
 and arrow label on the top layer (fw89 ui-cjk show), then checks:
   font:      the store keeps the package open: "ui-cjk: font", a kanji as wide as the font has it;
   write:     with the emulator's NOR times (the chip's), the terminal uninstalls and installs
-             documents.pkg89 again: during the job the label shows boxes ("ui-cjk: boxes", a
+             archives.pkg89 again: during the job the label shows boxes ("ui-cjk: boxes", a
              kanji as wide as LVGL's placeholder), the UI keeps answering, and afterwards the
              font is back;
   missing:   the terminal uninstalls cjkfont: boxes, the arrows still the image's own, and the
@@ -97,7 +97,7 @@ def main():
     packages = ROOT / f'build/{GEN[board]}-debug/packages'
     data = Path(tempfile.mkdtemp(prefix='cjk-data-', dir=ROOT / 'tmp'))
     (data / 'pkg').mkdir()
-    for f in ('cjkfont.so', 'documents.pkg89'):
+    for f in ('cjkfont.so', 'archives.pkg89'):
         shutil.copy(packages / f, data / 'pkg' / f)
     roles = tomllib.loads((ROOT / f'boards/{board}.toml').read_text())['keys']
     keys = {role: QEMU_KEYS[roles[role]] for role in ('center', 'soft_right')}
@@ -121,13 +121,13 @@ def main():
 
             # A store write closes the package: boxes meanwhile, the font back after it.
             emu('serial', name, '--send', r'fw89 terminal mirror\n', '--timeout', '15')
-            check(bool(term('uninstall documents', r'terminal\| documents uninstalled', 60)),
-                  'write: documents uninstalled')
+            check(bool(term('uninstall archives', r'terminal\| archives uninstalled', 60)),
+                  'write: archives uninstalled')
             start = mark()
-            term('install /data/pkg/documents.pkg89', r'terminal: OK', 5)
+            term('install /data/pkg/archives.pkg89', r'terminal: OK', 5)
             during = None
             end = PhoneDeadline(name, 60)
-            while not end.expired() and not wait(r'documents installed', start, 0.1):
+            while not end.expired() and not wait(r'archives installed', start, 0.1):
                 s = state()
                 check(s is not None, 'write: the UI answers during the install')
                 if s and s[0] == 'boxes':
@@ -138,7 +138,7 @@ def main():
                 time.sleep(0.5)
             check(during is not None and font is not None and during[1] != font[1] and
                   during[3] == font[3], f'write: boxes during the install ({during})')
-            check(bool(wait(r'terminal\| documents installed', start, 120)), 'write: the install ends')
+            check(bool(wait(r'terminal\| archives installed', start, 120)), 'write: the install ends')
             check(bool(wait(r'ui: CJK font open', start, 10)), 'write: the package opens again')
             after = state()
             check(after == font, f'write: the font is back ({after})')

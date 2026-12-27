@@ -23,7 +23,8 @@ for detection and the v40 bus trace.
   0x24. Both A03E4BF0 and A03E4D50 have Epson L2F50333T at index zero,
   LCD_L2F50333T_Reset A030C8CC and LCD_L2F50333T_ColdStart A030C998.
   See [S68 facts 5–11](board-s68.md). Its single and dual flash layouts
-  use this same selection.
+  use this same selection. The S68 stock's second table also names an EPSON
+  L2F50126T at index 1 (A03E4DA8), which this selection never reaches.
 
 ## PCF8882
 

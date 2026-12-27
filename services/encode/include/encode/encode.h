@@ -24,12 +24,19 @@ struct enc_picture {
 /* Receives the output; a non-zero return (a negative errno) stops the encoder, which returns it. */
 typedef int (*enc_write_fn)(void *ctx, const void *data, size_t n);
 
+/* Pictures are written in pieces of about this size. Each starts on a sector of the file and a
+   cache line of the memory, so a card takes it in one command without a copy. */
+#define ENC_PIECE  8192u
+#define ENC_SECTOR 512u
+#define ENC_ALIGN  32u
+
 /* --- JPEG ----------------------------------------------------------------------------------- */
 
 /* Work memory for enc_jpeg: the encoder's state and one 16-row strip. */
 size_t enc_jpeg_work(const struct enc_picture *im);
 /* A baseline JFIF, 4:2:0, quality 1..100 (the IJG scale of the standard's tables), written
-   through write in pieces of at most 1 KiB. The first error of write is returned. */
+   through write in pieces of ENC_PIECE bytes and a last shorter one. The first error of
+   write is returned. */
 int enc_jpeg(
         const struct enc_picture *im, unsigned quality, enc_write_fn write, void *ctx, void *work);
 
@@ -57,6 +64,15 @@ size_t enc_exif(
    work as enc_jpeg_work. -EINVAL if the segment doesn't fit in ENC_EXIF_MAX. */
 int enc_jpeg_exif(const struct enc_picture *im, unsigned quality, const struct enc_exif *exif,
         enc_write_fn write, void *ctx, void *work);
+
+/* Around entropy-coded data that a chip made (n bytes with the EOI marker, 4:2:0, the standard's
+   Huffman tables for luma on every component): enc_jpeg_exif's headers. enc_jpeg_reciprocals has
+   made that chip's divisors, 256 / divisor in zigzag order, for the same quality. */
+void enc_jpeg_reciprocals(unsigned quality, uint8_t reciprocals[128]);
+int enc_jpeg_wrap(unsigned width, unsigned height, unsigned quality, const struct enc_exif *exif,
+        const uint8_t *data, size_t n, enc_write_fn write, void *ctx, void *work);
+/* Work memory for enc_jpeg_wrap. */
+size_t enc_jpeg_wrap_work(void);
 
 /* --- BMP ------------------------------------------------------------------------------------ */
 
@@ -86,8 +102,11 @@ struct enc_m4v_stats {
    macroblocks): PacketVideo's encoder (third_party/codecs/pvm4venc) with its two padded pictures
    and tables, and the picture being coded: 216 KiB at 176 x 144, 496 KiB at 320 x 240. */
 size_t enc_m4v_work(unsigned width, unsigned height);
-/* -EINVAL for a size it can't code, -ENOMEM if PacketVideo's setup fails. */
-int enc_m4v_init(void *work, unsigned width, unsigned height);
+/* fast: NULL, or fast_size bytes, aligned to 8, that the CPU reads and writes without waiting
+   (platform/fastmem.h). What every macroblock works in goes there as far as it fits (about 7.6 KiB
+   for all of it); it is the encoder's until the last call with this work memory.
+   -EINVAL for a size it can't code, -ENOMEM if PacketVideo's setup fails. */
+int enc_m4v_init(void *work, void *fast, size_t fast_size, unsigned width, unsigned height);
 /* The visual object sequence, visual object and video object layer headers (Simple Profile @
    Level 3, H.263 quantisation, no resync markers): the MP4's decoder configuration. Returns the
    length, at most ENC_M4V_CONFIG_MAX. */
@@ -313,6 +332,8 @@ struct enc_rec_config {
 	enc_pwrite_fn pwrite; /* AVI: rewrites the header */
 	void *ctx;
 	uint32_t riff_max; /* AVI: 0, or a smaller RIFF size for tests */
+	void *fast;        /* MP4: enc_m4v_init's, the recording's until enc_rec_end */
+	size_t fast_size;
 };
 
 struct enc_rec_stats {
@@ -335,6 +356,9 @@ int enc_rec_begin(struct enc_rec **out, const struct enc_rec_config *c, void *wo
         size_t fragment);
 /* A picture captured at t_us. The previous picture goes into the file with its duration. */
 int enc_rec_picture(struct enc_rec *r, const struct enc_picture *im, uint64_t t_us);
+/* The next picture has little in common with the last (a zoom step): it is coded on its own, which
+   takes less time than looking for what it shares. It starts no fragment. */
+void enc_rec_cut(struct enc_rec *r);
 /* A block of n samples (channels interleaved) whose last sample was captured at t_us. Ignored
    before the first picture's time is known only when it is too early to keep. */
 int enc_rec_sound(struct enc_rec *r, const int16_t *pcm, size_t n, uint64_t t_us);

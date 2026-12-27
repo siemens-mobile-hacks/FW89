@@ -67,6 +67,7 @@ What can't be tested because of it, and what covers it instead.
 | [s75-burst](2026-12-16-s75-burst.md) | s75 | Code runs although the die's read mode and BUSCON's burst mode disagree |
 | [s66-ebu-con-after-cable-boot](2026-12-13-s66-ebu-con-after-cable-boot.md) | s66 | EBU_CON after the cable boot is 0, on the phone 68 |
 | [s68-flash-second-die](2026-12-10-s68-flash-second-die.md) | s68 | One 64 MiB chip instead of two 32 MiB dies; no repeat above a small chip |
+| [gptu-chained-timer-overflows](2026-12-26-gptu-chained-timer-overflows.md) | all | A chained GPTU timer costs 100,000 host events a second, so everything that computes is slower |
 | [branch-at-page-end-from-mmio](2026-12-26-branch-at-page-end-from-mmio.md) | all | The emulator aborts on a branch into the last bytes of a page it runs as MMIO |
 | [m18-rewrite-of-programmed-a-half](2026-12-14-m18-rewrite-of-programmed-a-half.md) | e71, el71, s68 | A buffered program over a programmed A half completes; an E71 timed out |
 | [sgold-s29ws256n-autoselect](2026-12-17-sgold-s29ws256n-autoselect.md) | s66 | The stock stops at its AMD autoselect (maybe the stock) |
@@ -105,9 +106,11 @@ Memory-timing mode (`PMB887X_MEMORY_TIMING=1`):
 | [s75-panel-selection](2026-12-16-s75-panel-selection.md) | s75 | No board with the LR38826A panel; its model has other window registers |
 | [ssd1286-no-id-read](2026-12-06-ssd1286-no-id-read.md) | s75 | The SSD1286 can't be read |
 | [el71-panel-strap](2026-12-14-el71-panel-strap.md) | el71, e71 | The panel strap reads low in all six steps |
+| [s1d13732-command-polarity](2026-12-26-s1d13732-command-polarity.md) | cx75, m75 | The bridge ignores the LCD command polarity: an LR38826A behind it stays black |
 | [pd161971a-panel](2026-12-15-pd161971a-panel.md) | e71, el71 | No PD161971A panel |
 | [el71-h263-display-timing](2026-12-21-el71-h263-display-timing.md) | el71 | Preparing and sending full-screen video takes far longer on the phone |
 | [ov9650-no-exposure](2026-12-20-ov9650-no-exposure.md) | el71, e71 | No exposure, gain, banding or night mode |
+| [w2182-camera-forgiving](2026-12-27-w2182-camera-forgiving.md) | s75 | The bridge's camera path works without soft reset and SDRAM timing; the stock doesn't find the OV9650 |
 | [cif-stops-without-pixel-clock](2026-12-20-cif-stops-without-pixel-clock.md) | el71, e71 | The CIF's busy bit clears although the sensor's clock stopped mid-frame |
 
 ### Sound and DSP
@@ -115,7 +118,8 @@ Memory-timing mode (`PMB887X_MEMORY_TIMING=1`):
 | Report | Phones | Gap |
 |---|---|---|
 | [microphone-input-silent](2026-12-06-microphone-input-silent.md) | s75 | The S75 has no microphone |
-| [mic-clock-under-load](2026-12-19-mic-clock-under-load.md) | el71, e71 | The microphone falls behind the timer on a loaded host |
+| [sgold-boards-without-a-microphone](2026-12-26-sgold-boards-without-a-microphone.md) | all SGOLD but the cx75 and m75 | No microphone at the PMIC's input: recordings are silent |
+| [mic-clock-under-load](2026-12-19-mic-clock-under-load.md) | el71, e71, s66 | The microphone falls behind the timer on a loaded host |
 | [s75-loudspeaker-gain-not-captured](2026-12-07-s75-loudspeaker-gain-not-captured.md) | s75 | The WAV capture doesn't follow the loudspeaker gain |
 | [s75-mp3-playback-halts](2026-12-06-s75-mp3-playback-halts.md) | s75 | Stock MP3 playback halts the firmware |
 | [dsp-jobs-time-out-on-handset](2026-12-20-dsp-jobs-time-out-on-handset.md) | el71 | FW89's DSP programs time out only on the phone |

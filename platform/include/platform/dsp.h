@@ -14,6 +14,7 @@
 #include <stdio.h>
 
 #include <platform/audio_route.h>
+#include <platform/codec_filter.h>
 
 #define DSP_PIPES       3
 #define DSP_PIPE_PARAMS 27
@@ -285,7 +286,7 @@ bool dsp_pcm_running(void);
 unsigned int dsp_pcm_step(void);
 
 /*
- * The microphone (platform/dsp/mic.c): mono PCM from the stock's PCM recorder at the converter's
+ * The microphone (platform/dsp/mic.c): on SGOLD2 mono PCM from the stock's PCM recorder at the converter's
  * own rate (doc/hw/dsp-audio-el71.md, "Microphone"). One user at a time (-EBUSY); the routing
  * script's record request, so not during a call (-EBUSY). The DSP hands over 1280 samples at a
  * time, 80 ms at 16 kHz. dsp_mic_read() waits up to timeout_ms for the next ones: up to cap
@@ -306,6 +307,11 @@ struct dsp_mic_stats { /* of the current or last recording */
 /* AUDIO_HEADSET: the plugged headset's microphone, else the phone's own. */
 int dsp_mic_start(unsigned int rate, enum audio_output input);
 int dsp_mic_read(int16_t *pcm, size_t cap, uint32_t *age_us, unsigned int timeout_ms);
+/* SGOLD instead, whose DSP records AMR only (platform/dsp/sgold_mic.c), at DSP_MIC_NARROW: one frame of
+ * 20 ms, its bytes as in an .amr file from the header on. The number of words or an error as above. */
+#define DSP_MIC_AMR_WORDS   17u
+#define DSP_MIC_AMR_SAMPLES 160u
+int dsp_mic_read_amr(uint16_t frame[DSP_MIC_AMR_WORDS], uint32_t *age_us, unsigned int timeout_ms);
 int dsp_mic_stop(void);
 void dsp_mic_get_stats(struct dsp_mic_stats *out);
 
@@ -408,11 +414,14 @@ void dsp_aac_get_stats(struct dsp_synth_stats *out, bool reset);
 bool dsp_sbc_analyze(const int16_t *pcm, const int16_t *history,
                      int16_t *bands, unsigned *cookie);
 
+void dsp_codec_filters_enable(bool enabled);
+
 /* Per-channel upsampling, 2..6 phases of 64 taps. in includes 63 samples
  * of history before count new samples. Return the input count completed,
  * so the caller can resume on the ARM at the next whole phase group. */
 struct dsp_fir_stats {
 	uint32_t samples, fallback, errors, slices;
+	uint32_t pitch_nb, pitch_wb, aac_corr; /* successful subframes and TNS vectors */
 	uint64_t busy_us;
 };
 unsigned dsp_fir_upsample(const int16_t *taps, unsigned phases, const int16_t *in,

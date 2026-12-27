@@ -32,9 +32,9 @@ both `--flashmap` and `--board`, the board names must match. Errors print
   phone's own backup: the backup is checked like the base (step 1), and the two boards must
   place the image's regions alike. Nothing is copied from it: the image carries every phone's
   stock data ([D124](../../doc/decisions.md)).
-- `--install-out FILE` writes the image's regions, fw and the smallest apps area (up to `apps_min`,
-  D154), which are one run (0xA0080000-0xA0FFFFFF, flash offset 0x80000), as one file to write at fw's start: the image, then erased bytes, so the apps area
-  is a fresh store. A map whose fw and apps regions don't touch has no install file. The kit's
+- `--install-out FILE` writes the image's regions, fw and the apps area up to the default
+  border (D154), which are one run (0xA0080000-0xA17FFFFF, flash offset 0x80000), as one file to write at
+  fw's start: the image, then erased bytes, so the apps area is a fresh store. A map whose fw and apps regions don't touch has no install file. The kit's
   install is the image and the apps-area file instead (`tools/apps_image.py`, D111), or the two
   in one `_Full_` file. It leaves the data region and the kept regions alone. With `--also` the
   same file installs on every phone named.
@@ -59,7 +59,9 @@ both `--flashmap` and `--board`, the board names must match. Errors print
 
 **`mkimage`** turns an ELF into a flat image: every `PT_LOAD` segment with file data, placed at
 its load address (`p_paddr`) relative to the fw region; gaps are 0xFF and the length is rounded
-up to 4 bytes. It then fills in 0x00–0xFF (below). The ELF must leave 0x00–0xFF of the image to
+up to 4 bytes. (`src/sgold-diag.ts` does the same for the body of the SGOLD phones' firmware, whose fw
+region it takes as starting at 0xA0840000; `tools/sgold/contract.py` then adds to the header what the
+Start piece checks, [../../doc/sgold-start.md](../../doc/sgold-start.md).) It then fills in 0x00–0xFF (below). The ELF must leave 0x00–0xFF of the image to
 mkimage: bytes it puts there must be 0x00, 0xFF or equal to what mkimage writes. The entry point
 is the ELF's `e_entry`; it must lie in the image after 0x100. The git id defaults to the
 repository's `HEAD` (first 8 hex digits) with the dirty flag from `git status`; `--git-id`
@@ -166,6 +168,10 @@ All values little-endian.
 | 0x84 | 10 × 12 | the regions the image places, sorted by address; unused entries 0xFF. RAM-boot images (`tools/ramboot/mkram.py`) have no flash map: there 0x84-0x93 is the page CRC table's descriptor (`tools/ramboot/imgcrc.py`, doc/ramboot.md "Image check") and the rest 0xFF |
 | 0xFC | 4 | reserved, 0xFFFFFFFF |
 | 0x100 | | code (`head.S` entry) |
+
+The body of the SGOLD phones' firmware lists one region and uses 0xE0–0xE7 and 0xFC
+([../../doc/sgold-start.md](../../doc/sgold-start.md#the-bodys-header)); its hash counts them and its last 16 bytes
+differently.
 
 A flash map entry: `u8 id, u8 flags (bit 0: kept), u16 0, u32 start, u32 size`. Region ids:
 BCORE 0x01, EELITE 0x02, EEFULL 0x03 (kept regions by name); fw 0x10, data 0x13, spare 0x14,

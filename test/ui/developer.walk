@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: MIT
 #
-# Developer → System log, Logging, Vibration test and Exit log (doc/ui/README.md, "Main menu"; decisions D143): the log in
+# Developer → System log, Logging, Vibration test, Exit log and SIM card (doc/ui/README.md, "Main menu"; decisions D143): the log in
 # the small font from its end, the switch, and the page while logging is off. ctest
 # ui.developer.<board>; shots goldens/<board>/developer-NAME.png.
 cfg noanim=1 hold=1 clock=14:41 date=2026-12-21 lang=en theme=dark
@@ -65,6 +65,20 @@ key 3
 saw vibrate 100 500
 key 4
 saw vibrate 100 3000
+key 5
+saw vibrate 100 20
+key 6
+saw vibrate 100 50
+key 7
+saw vibrate 100 100
+key 8                         # 256: as the stock's Java
+saw vibrate 356 100
+key 9
+saw vibrate 356 500
+shot vibration-drive
+cfg lang=ru
+shot vibration-ru
+cfg lang=en
 key soft_right
 saw vibrate 0 0
 expect developer/developer
@@ -86,5 +100,82 @@ key down
 key down
 shot exit-crash-dump
 key soft_right
+key soft_right
+expect developer/developer
+# SIM card: a good one from top to end, then the bad cases, whose first page has to say it all.
+phone card ok
+key 6
+expect developer/developer-sim
+saw sim read rest             # what nobody has read yet
+shot sim
+key 9
+shot sim-2
+key 9
+shot sim-3
+key 9
+shot sim-4
+key 9
+shot sim-5
+key 9
+shot sim-6
+key soft_left
+expect developer/developer-sim+sheet
+shot sim-options
+key center                    # Read again
+saw sim read
+expect developer/developer-sim
+key soft_right
+phone card reading
+key center
+shot sim-reading
+phone card ok
+wait 1500
+shot sim-read                 # the page has the counts by itself
+key soft_right
+phone card errors
+key center
+saw sim read rest
+shot sim-errors
+key 9
+shot sim-errors-2
+key soft_right
+phone card lost
+key center
+shot sim-lost
+key soft_left
+key center
+saw sim read refused
+expect developer/developer-sim+error
+shot sim-read-refused
+key center
+key soft_right
+phone card none
+key center
+shot sim-none
+key soft_right
+phone card garbled
+key center
+shot sim-garbled
+key soft_right
+phone card pin
+key center
+shot sim-pin
+key soft_right
+phone card blocked
+key center
+shot sim-blocked
+key soft_right
+phone card off
+key center
+shot sim-off
+key soft_right
+cfg lang=ru
+phone card errors
+key center
+shot sim-ru
+key 9
+shot sim-ru-2
+key 9
+shot sim-ru-3
 key soft_right
 expect developer/developer

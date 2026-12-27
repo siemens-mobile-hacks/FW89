@@ -90,8 +90,13 @@ void hal_log(enum hal_log_level l, const char *f, ...) {
 uint32_t hal_rf_end(void) {
 	return 0;
 }
-void hal_pmic_charge_uc_low(void) {}
-void hal_pmic_charge_uc_high(void) {}
+static bool uc;
+void hal_pmic_charge_uc_low(void) {
+	uc = false;
+}
+void hal_pmic_charge_uc_high(void) {
+	uc = true;
+}
 bool hal_pmic_charge_uc_is_high(void) {
 	return false;
 }
@@ -177,6 +182,97 @@ static void bursts(void) {
 	CHECK_INT(hal_adc_burst_take(&n, &i), 0);
 }
 
+static uint32_t rest_ticks(unsigned n) {
+	struct hal_charge_sample s = {0};
+	while (n--) {
+		tick_isr(0, NULL);
+		while (hal_charge_tick_samples(&s, 1, NULL))
+			;
+	}
+	return s.since_off;
+}
+
+/* The time at rest counts from the end of any current, not only of a pulse. */
+static void rest(void) {
+	hal_charge_tick_stop();
+	CHECK_INT(hal_charge_tick_start(), 0);
+	const uint32_t all = 1;
+	hal_charge_tick_sampling(&all, 1, true);
+	CHECK_INT(rest_ticks(3), UINT32_MAX);
+	hal_charge_pulse_stop(true);
+	CHECK_INT(rest_ticks(5), 0);
+	hal_charge_pulse_stop(false);
+	CHECK_INT(rest_ticks(1), 1);
+	hal_charge_pulse_stop(false);
+	CHECK_INT(rest_ticks(6), 7);
+	/* After pulses, stopped in one. */
+	hal_charge_pulse(4, 9);
+	CHECK_INT(rest_ticks(4), 0);
+	CHECK_INT(rest_ticks(3), 3);
+	rest_ticks(7);
+	hal_charge_pulse(0, 0);
+	CHECK_INT(rest_ticks(2), 2);
+	/* A steady current after them, then a new plug-in. */
+	hal_charge_pulse_stop(true);
+	CHECK_INT(rest_ticks(20), 0);
+	hal_charge_pulse_stop(false);
+	CHECK_INT(rest_ticks(2), 2);
+	hal_charge_tick_stop();
+	CHECK_INT(hal_charge_tick_start(), 0);
+	hal_charge_tick_sampling(&all, 1, true);
+	CHECK_INT(rest_ticks(2), UINT32_MAX);
+}
+
+/* The next phase's length in ticks; it must be at the level given. */
+static unsigned phase(bool high) {
+	unsigned n = 0;
+	CHECK_INT(uc, high);
+	do {
+		tick_isr(0, NULL);
+		n++;
+	} while (uc == high && n < 100);
+	return n;
+}
+
+/* The SGOLD stocks' pulses, the numbers from their own code (tools/re/charge_compare.py): SL65v53 at
+   duty 90, 22 ticks high and 3 low, one low phase of 12 in 644 ticks; each check starts with the
+   low phase at its first tick. */
+static void sgold_pulses(void) {
+	hal_charge_pulse_form(true, 12, 644);
+	hal_charge_pulse_stop(false);
+	hal_charge_pulse(22, 3);
+	CHECK_INT(uc, 0); /* the line isn't raised before the low phase */
+	CHECK_INT(phase(false), 4);
+	unsigned ticks = 4, rests = 0;
+	while (ticks < 644 * 3) {
+		CHECK_INT(phase(true), 22);
+		unsigned low = phase(false);
+		CHECK(low == 3 || low == 12);
+		rests += low == 12;
+		ticks += 22 + low;
+	}
+	CHECK_INT(rests, 3);
+	/* A check in the middle of a pulse cuts it short. */
+	tick_isr(0, NULL);
+	CHECK_INT(uc, 1);
+	hal_charge_pulse(22, 3);
+	CHECK_INT(uc, 1);
+	tick_isr(0, NULL);
+	CHECK_INT(uc, 0);
+	CHECK_INT(phase(false), 3);
+	/* Duty 100: high at once and for good. */
+	hal_charge_pulse(22, 0);
+	CHECK_INT(phase(true), 100);
+	hal_charge_pulse(0, 0);
+	CHECK_INT(uc, 0);
+	hal_charge_pulse_form(false, 0, 0);
+	/* SGOLD2's start: high at once. */
+	hal_charge_pulse(21, 18);
+	CHECK_INT(phase(true), 21);
+	CHECK_INT(phase(false), 18);
+	hal_charge_pulse(0, 0);
+}
+
 int main(void) {
 	uint32_t rc;
 	const uint32_t all = 1;
@@ -227,5 +323,8 @@ int main(void) {
 	hal_tpu_stop();
 	CHECK(!sample(0x1200, &rc));
 	bursts();
+	rest();
+	hal_charge_tick_sampling(&all, 1, false);
+	sgold_pulses();
 	return check_result("test_charge_tick");
 }

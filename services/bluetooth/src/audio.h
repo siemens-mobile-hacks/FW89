@@ -18,6 +18,17 @@ void avdtp_reset(void);
 enum { SINK_SBC = 1, SINK_AAC = 2, SINK_SBC_HIGH = 4 };
 enum { BITPOOL = 47, BITPOOL_HIGH = 53 };
 
+/* The UI and the decoder run while the link's thread waits for the UART or for credits. An encoder
+ * that leaves them too little of that gives way for a moment, which lasts 10 to 20 ms. BEHIND, with a
+ * full queue, it does so less often: after a gap in the radio it needs that time to catch up. */
+enum audio_turn { TURN_KEEP, TURN_NEW, TURN_GIVE };
+
+static inline enum audio_turn audio_turn(uint32_t busy_ms, uint32_t idle_us, bool behind) {
+	if (busy_ms < (behind ? 150 : 50))
+		return TURN_KEEP;
+	return idle_us / 1000 * (behind ? 20 : 5) < busy_ms ? TURN_GIVE : TURN_NEW;
+}
+
 struct avdtp_client {
 	unsigned source_rate, source_bitrate;
 	uint8_t seid[62], count, next, transaction, expected;

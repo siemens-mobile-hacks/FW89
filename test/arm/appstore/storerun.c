@@ -454,23 +454,33 @@ static void list(const struct appstore *s) {
 	}
 }
 
-static uint32_t emit_read(struct appstore *s, bool pkg, const struct appstore_pkg *p,
+static unsigned sums; /* appstore_pkg_sum's calls with work to do */
+
+static uint32_t emit_read(struct appstore *s, bool pkg, struct appstore_pkg *p,
         const struct appstore_elf *e, uint32_t off, uint8_t *buf, uint32_t len) {
-	return pkg ? appstore_pkg_read(s, p, off, buf, len) : appstore_elf_read(s, e, off, buf, len);
+	uint32_t done = 0, n = 1;
+	while (pkg && n && done < len) {
+		int more;
+		while ((more = appstore_pkg_sum(s, p, off + done, 1000)) > 0)
+			sums++;
+		n = more < 0 ? 0 : appstore_pkg_read(s, p, off + done, buf + done, len - done);
+		done += n;
+	}
+	return pkg ? done : appstore_elf_read(s, e, off, buf, len);
 }
 
 /* "emit NAME OUT": the file as /app gives it (module NAME's .elf, or package NAME's .pkg89 when
  * OUT ends in .pkg89), read in odd-sized pieces as a copy would; then again from its end
- * backwards and in pieces of random sizes at random places, which must read the same. */
+ * backwards and in pieces of random sizes at random places, which must read the same. Reading on
+ * from the start never sums ahead (a copy's first byte would wait for the whole package). */
 static int emit(struct appstore *s, const char *name, const char *out) {
 	const struct appstore_module *m = appstore_find(s, name);
 	static struct appstore_pkg p;
 	struct appstore_elf e;
+	sums = 0;
 	size_t olen = strlen(out);
 	bool pkg = olen > 6 && !strcmp(out + olen - 6, ".pkg89");
 	int ret = pkg ? appstore_pkg_open(s, name, &p) : !m ? -ENOENT : appstore_elf_open(s, m, &e);
-	while (!ret && pkg && (ret = appstore_pkg_sum(s, &p, 1000)) > 0)
-		ret = 0;
 	FILE *f = ret ? NULL : fopen(out, "wb");
 	uint32_t size = pkg ? p.size : e.size, off = 0;
 	uint8_t *all = f ? malloc(size ? size : 1) : NULL;
@@ -482,9 +492,12 @@ static int emit(struct appstore *s, const char *name, const char *out) {
 	}
 	if (f)
 		fclose(f);
-	if (!ret && off != size)
+	if (!ret && (off != size || sums))
 		ret = -EIO;
 	uint8_t buf[4096];
+	/* From the end: the CRCs come before the bytes they are of. */
+	if (!ret && pkg)
+		ret = appstore_pkg_open(s, name, &p);
 	for (uint32_t end = size; !ret && end > 0;) {
 		uint32_t n = end < 333 ? end : 333;
 		if (emit_read(s, pkg, &p, &e, end - n, buf, n) != n || memcmp(buf, all + end - n, n))

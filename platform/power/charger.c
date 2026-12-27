@@ -17,6 +17,11 @@
 /* Between tries to read the status after an I2C error, doubled up to the longest. */
 #define RETRY_MS     100u
 #define RETRY_MAX_MS 5000u
+/* The S65 regulator's rest (doc/hw/sgold-s66-charging.md fact 15): an off phase of at least 12 ticks
+   once in (3075 ms - the pulse) of pulsing. */
+#define PULSE_REST_TICKS 12u
+#define PULSE_REST_MS    3075u
+#define OS_TICK_US       4615u
 
 static hal_mutex_t lock;
 /* The charger's state against the output: written, shadow and PM_CHARGE_UC. Taken before lock. */
@@ -30,7 +35,7 @@ static enum power_start start = POWER_START_NONE;
 static bool known;
 static bool started;
 static bool ready;          /* the PMIC is set up and its interrupt attached */
-static int irq_ret;         /* hal_pmic_irq_attach()'s result */
+static int irq_ret;         /* hal_pmic_irq_attach()'s result, or the charger thread's */
 static bool end_key;        /* END was held at the start */
 static bool ended; /* power_charge_end(): no charging until the reset */
 static unsigned int written; /* the code last written to CHARGE_CONTROL, 0 none */
@@ -157,6 +162,12 @@ int power_charger_init(void) {
 	hal_mutex_init(&output);
 	hal_sem_init(&irq_sem, 0);
 	hal_sem_init(&queued, 0);
+	unsigned int ms = fw89_board()->charge_pulse_ms;
+	if (ms) {
+		bool rest = fw89_board()->charge_s65_regulator;
+		hal_charge_pulse_form(true, rest ? PULSE_REST_TICKS : 0,
+		        rest ? (PULSE_REST_MS - ms) * 1000u / OS_TICK_US : 0);
+	}
 
 	end_key = hal_keypad_end_held();
 	hal_pmic_charge_uc_low();
@@ -170,6 +181,10 @@ int power_charger_init(void) {
 		return 0;
 	}
 	return irq_ret;
+}
+
+void power_charger_unserviced(int ret) {
+	irq_ret = ret;
 }
 
 void power_charger_service(void) {
@@ -223,12 +238,17 @@ bool power_charge_supported(void) {
 #ifdef FW89_RAMBOOT
 	return false;
 #else
-	return fw89_board()->charge_enabled;
+	/* Without the PMIC's interrupt or its thread FW89 wouldn't see the charger go. */
+	return fw89_board()->charge_enabled && irq_ret >= 0;
 #endif
 }
 
 unsigned int power_charge_pulse_ms(void) {
 	return fw89_board()->charge_pulse_ms;
+}
+
+bool power_charge_s65(void) {
+	return fw89_board()->charge_s65_regulator;
 }
 
 void power_charger_fake(int s) {
@@ -265,9 +285,18 @@ void power_charge_pulse(unsigned int on, unsigned int off) {
 	} else {
 		struct hal_charge_pulse_state st;
 		hal_charge_pulse_state(&st);
-		if (st.running)
+		if (st.running || fw89_board()->charge_pulse_ms)
 			hal_charge_pulse_stop(written != 0); /* the request's level: high after a current */
 	}
+	output_unlock();
+}
+
+void power_charge_hold(void) {
+	struct hal_charge_pulse_state st;
+	output_lock();
+	hal_charge_pulse_state(&st);
+	if (st.running)
+		hal_charge_pulse_stop(st.level);
 	output_unlock();
 }
 
@@ -314,8 +343,10 @@ static int request(unsigned int ma, unsigned int *code_out) {
 	}
 	struct hal_charge_pulse_state st;
 	hal_charge_pulse_state(&st);
-	if (!st.running)
-		hal_pmic_charge_uc_high(); /* else the pulses own PM_CHARGE_UC */
+	/* The pulses own PM_CHARGE_UC; the SGOLD stocks' start with the line low, so there
+	   power_charge_pulse() raises it. */
+	if (!st.running && !fw89_board()->charge_pulse_ms)
+		hal_charge_pulse_stop(true);
 	return 0;
 }
 

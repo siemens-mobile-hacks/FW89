@@ -32,6 +32,7 @@ function(fw89_host_board_sources gen before)
 			target_sources(${t} PRIVATE "${FW89_ROOT}/platform/board/platform_board.c"
 				"${FW89_ROOT}/hal/src/board/board_match.c"
 				"${FW89_ROOT}/test/host/ui/board_facts.c")
+			target_link_options(${t} PRIVATE -Wl,--wrap=platform_board_device)
 			set_source_files_properties("${FW89_ROOT}/platform/board/platform_board.c"
 				"${FW89_ROOT}/hal/src/board/board_match.c"
 				"${FW89_ROOT}/test/host/ui/board_facts.c" TARGET_DIRECTORY ${t}
@@ -62,7 +63,7 @@ add_subdirectory(bluetooth)
 add_subdirectory(ui)
 add_subdirectory(sdk)
 add_subdirectory(apps)
-add_subdirectory(browser)
+add_subdirectory(market)
 add_subdirectory(java)
 set(FW89_OSMOCOM_SRC "${FW89_ROOT}/build/osmocom-src" CACHE PATH "Pinned Osmocom sources")
 add_subdirectory("${SIEGSM}/test/host/osmocom" osmocom)

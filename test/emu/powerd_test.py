@@ -47,7 +47,7 @@ tools/emu/emu.py's BATTERY_MV, above every board's low alert. Three instances ru
 Screenshots go to tmp/powerd-shots/<board>-*.png (not goldens: the emulator draws the frame
 buffer whatever the backlight). Instances are stopped at the end.
 
-  test/emu/powerd_test.py --board el71|s75|s68 [--name PREFIX] [--no-build] [--shots DIR]
+  test/emu/powerd_test.py --board el71|e71|s75|s68 [--name PREFIX] [--no-build] [--shots DIR]
 """
 import argparse
 import os
@@ -206,9 +206,9 @@ def expect(phone, pattern, start, failures, what, timeout=30):
     return m
 
 
-def boot(phone, flash, failures):
+def boot(phone, flash, failures, *options):
     run(EMU + ['start', phone.name, '--device', f'siemens-{phone.board}', '--flash', flash,
-               '--serial', '--trace-io', 'PMIC', '--trace-time'])
+               '--serial', '--trace-io', 'PMIC', '--trace-time', *options])
     if not phone.wait(rb'fw89_main: ui -?\d+' + NL, 0, 120):
         failures.append('FW89 did not start')
         return False
@@ -720,7 +720,7 @@ def check_charger_removed(phone, failures):
 
 def main():
     p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    p.add_argument('--board', required=True, choices=['el71', 's75', 's68'])
+    p.add_argument('--board', required=True, choices=['el71', 'e71', 's75', 's68'])
     p.add_argument('--base', help='fullflash (default: $FW89_FULLFLASH_<BOARD>)')
     p.add_argument('--name', help='instance name prefix (default: powerd-test-<board>)')
     p.add_argument('--no-build', action='store_true', help='use the existing image')

@@ -686,7 +686,7 @@ class BoostGate(unittest.TestCase):
 
 class PmicAllowList(unittest.TestCase):
     def run_allow(self, board, body, held_off=False):
-        """held_off: what the stub hal_w2182_flash_held_off() answers (D46's boost gate)."""
+        """held_off: what the stub hal_w2182_boost_safe() answers (D46's boost gate)."""
         out = TMP / f'{board}-{int(held_off)}'
         if out.exists():
             shutil.rmtree(out)
@@ -697,7 +697,7 @@ class PmicAllowList(unittest.TestCase):
         main.write_text('#include <stdbool.h>\n#include <stdint.h>\n#include <stdio.h>\n'
                         '#include <hal/w2182.h>\n'
                         'bool hal_pmic_allowed(uint8_t id, uint8_t reg, uint8_t value);\n'
-                        'bool hal_w2182_flash_held_off(void) {\n'
+                        'bool hal_w2182_boost_safe(void) {\n'
                         f'\treturn {"true" if held_off else "false"};\n}}\n'
                         f'int main(void) {{\n{body}\treturn 0;\n}}\n')
         exe = out / 'allow'

@@ -55,6 +55,7 @@ Step-by-step, where order matters.
 |---|---|
 | [platform.md](platform.md) | the chips, the memory map, the phone families, register documentation |
 | [board-el71.md](board-el71.md), [board-e71.md](board-e71.md), [board-s75.md](board-s75.md), [board-s68.md](board-s68.md) | the four PMB8876 boards: schematic facts, pins, differences |
+| [coverage.md](coverage.md) | every phone's hardware against FW89's drivers: what is supported, what is missing |
 | [driver-status.md](driver-status.md) | FW89's drivers per phone, and what was seen on real phones |
 | [schematics.md](schematics.md) | index of the service schematics, how to read them |
 | [stock-firmware.md](stock-firmware.md) | structure of the stock EL71 firmware: tasks, boot order, where components lie |
@@ -96,7 +97,9 @@ Step-by-step, where order matters.
 | [flashlight.md](flashlight.md) | the flash LED as a torch: which phones, how the stock switches it, what FW89 needs |
 | [keypad.md](keypad.md), [el71-key-latency.md](el71-key-latency.md) | keypad, END, slider, key codes; key-to-screen time |
 | [vibra.md](vibra.md) | the vibration motor |
+| [torch-control.md](torch-control.md) | stock flashlight switches and shared boost |
 | [camera-stock.md](camera-stock.md), [camera-sensors.md](camera-sensors.md) | camera hardware; the sensors' frame timing |
+| [s75-camera.md](s75-camera.md) | S75 camera register trace |
 | [stock-video-rotation.md](stock-video-rotation.md) | how the stock's player rotates video |
 
 ### Power
@@ -125,7 +128,7 @@ Step-by-step, where order matters.
 |---|---|
 | [obex-stock.md](obex-stock.md) | the parameters of the stock's OBEX server, with its checksum |
 | [usart.md](usart.md), [usart-speed.md](usart-speed.md) | the serial port; speed changes with `AT+IPR` |
-| [accessory.md](accessory.md) | telling accessories apart on the connector |
+| [accessory.md](accessory.md), [sgold-accessory.md](sgold-accessory.md) | telling accessories apart on the connector |
 | [usb.md](usb.md) | the USB controller and connector sequence |
 | [bluetooth.md](bluetooth.md), [bluetooth-stock.md](bluetooth-stock.md) | the controller's UART and sleep; the stock's set-up on every phone |
 | [bluetooth-a2dp-patch.md](bluetooth-a2dp-patch.md) | how a patch for the stock plays to a headset, and what FW89 can learn from it |

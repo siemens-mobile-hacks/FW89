@@ -111,11 +111,18 @@ static const lv_image_dsc_t *theme_wall(void) {
 	if (W.px && W.serial == ui_theme_serial())
 		return &W.dsc;
 	uint32_t t0 = ui_port_us();
-	if (!W.px && !(W.px = malloc(WALL_PX * 2)))
+	const size_t bytes = UI_MAX_W * UI_MAX_H * 2;
+	if (!W.px && !(W.px = malloc(bytes)))
 		return NULL;
-	if (fw89_inflate(W.px, WALL_PX * 2, ui_img_wall, sizeof(ui_img_wall)) != (long)(WALL_PX * 2)) {
+	if (fw89_inflate(W.px, bytes, ui_img_wall, sizeof(ui_img_wall)) != (long)bytes) {
 		use(NULL);
 		return NULL;
+	}
+	/* Centre the density's background and pack its rows at the panel stride. */
+	if (UI_SCREEN_W != UI_MAX_W || UI_SCREEN_H != UI_MAX_H) {
+		int start = (UI_MAX_H - UI_SCREEN_H) / 2 * UI_MAX_W + (UI_MAX_W - UI_SCREEN_W) / 2;
+		for (int y = 0; y < UI_SCREEN_H; y++)
+			memmove(W.px + y * UI_SCREEN_W, W.px + start + y * UI_MAX_W, UI_SCREEN_W * 2);
 	}
 	uint32_t t1 = ui_port_us();
 	for (int k = 0; k < 4; k++)

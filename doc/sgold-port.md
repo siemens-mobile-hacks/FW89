@@ -2,7 +2,7 @@
 
 FW89 on the phones with the PMB8875 (SGOLD): which models the image knows, what is tested, and where
 each part is described. What these phones lack compared with the SGOLD2 phones is in
-[sgold-parity.md](sgold-parity.md); installing is in [s66-flasher.md](s66-flasher.md).
+[sgold-parity.md](sgold-parity.md); installing is in [sgold-install.md](sgold-install.md).
 
 One image, `sgold-132x176`, serves every model below and finds the phone at start from the
 bootcore's model text, the hardware straps and the flash chip
@@ -23,9 +23,10 @@ PMB8876 ([D92](decisions.md)).
 | M75 | 16 MiB | DIF → Epson S1D13732 | SSD1286 (132×176) | b72 |
 | SK65, SK65 RU | 16 MiB | direct serial DIF | LR38826 (132×176) | sk65 |
 
-The UI is 132×176 on every phone; a smaller panel shows its top-left part
-([hw/sgold-small-panels.md](hw/sgold-small-panels.md)). Every stock's own volumes are used where its
-partition table keeps them. They are read-only where FW89's flash driver doesn't write the die: the
+The image uses the detected panel's visible width and height for LVGL and the SDK
+([small panels](hw/sgold-small-panels.md)). The 130×130 phones use the compact fonts and icons,
+a [three-row main menu](ui/README.md#main-menu) by default and a status bar on the idle screen.
+Every stock's own volumes are used where its partition table keeps them. They are read-only where FW89's flash driver doesn't write the die: the
 CF75's Spansion part and the SK65's second die.
 
 ## Tested
@@ -35,10 +36,11 @@ CF75's Spansion part and the SK65's second die.
 | S66 | started from the cable and installed; card detection, power and commands answer, no log shows a card mounted yet | everything FW89 has on SGOLD |
 | CX70 | started; battery readings plausible; charged at 400 mA from a data cable with charging in a test build, never from a wall charger | start, charging, network scan |
 | S65 | – | start, card, charging, sound, MIDI |
-| The others | – | start and screen on each phone's stock (`test/emu/sgold_boards.py`) |
+| The others | – | start, screen, keys, light, battery level, vibrator, sound and switch-off (`test/emu/phone_smoke.py`) |
 
-Battery and charging are supported on the S66, S65 and CX70 (powerd refuses with `-19` elsewhere),
-sound on the S66 and S65.
+The battery's level, charging, the vibrator and sound work on all of them ([hardware
+coverage](hw/coverage.md)). On a phone no board knows, the battery can't be read (powerd answers
+`-19`), and there is no sound.
 
 ## Where each part is described
 
@@ -61,7 +63,10 @@ python3 tools/fw89.py flash --board s66 --out tmp/s66-full.bin
 python3 tools/emu/emu.py start s66-full --device siemens-s66 --flash tmp/s66-full.bin --rw --serial --sim none
 ```
 
-`FW89_FULLFLASH_S66` must name the untouched stock dump.
+`FW89_FULLFLASH_S66` must name the untouched stock dump. For an image that other phones get too, also name
+a stock dump of one phone of each other group, for example `FW89_FULLFLASH_C65`, `FW89_FULLFLASH_CX75` and
+`FW89_FULLFLASH_C6V`: the DSP's patch streams come from them, and the build warns about each group without one
+([hw/sgold-s66-dsp.md](hw/sgold-s66-dsp.md), "The streams of the stocks").
 `tools/sgold/full.py --base … --image … --out … --restore …` packs and unpacks a disposable copy and
 checks it. **Never write the flat `.img` or an emulator file to a phone:** both have a hole over the
 stock's volume table and data that the flasher would fill.
@@ -86,10 +91,7 @@ picks the SK65's keyboard through a tag after the payload. The SK65's slider is 
 
 ## Open
 
-1. Battery, charging and sound outside the phones named above. The calibration block and EELITE base
-   of every stock are known ([hw/sgold-board-facts.md](hw/sgold-board-facts.md) facts 15–20), and
-   every stock's charging data is the S65's (`R65_CHARGE`).
-2. Panel variants and side keys ([sgold-parity.md](sgold-parity.md), P11).
-3. The card on the CX75 and M75.
-4. Writing the CF75's Spansion flash and the SK65's second die, and install files for layouts B
-   (P5).
+1. A first charge from a wall charger on any SGOLD phone
+   ([hw/sgold-s66-charging.md](hw/sgold-s66-charging.md#the-phones)).
+2. The card on the CX75 and M75.
+3. Writing the CF75's Spansion flash and the SK65's second die.

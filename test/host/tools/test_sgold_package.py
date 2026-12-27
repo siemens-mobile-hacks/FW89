@@ -16,7 +16,7 @@ ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / 'tools/boardgen'))
 import boardgen  # noqa: E402
-from tools.sgold import audio, flasher, full, kit, layout_plan, package
+from tools.sgold import audio, contract, flasher, full, kit, layout_plan, package, start, universal
 
 
 def seal(image):
@@ -129,12 +129,17 @@ class Diagnostic(unittest.TestCase):
             package.package('s66', base, image, out, verify=True)
 
 
-def full_image(end=0x840010):
-    image = bytearray(b'\xff' * (end - 0x80000))
-    image[:0x114] = diagnostic()
-    struct.pack_into('<H8sII', image, 0x52, 333, b's66full', len(image), 0xFFFFFFFF)
-    image[0x7C0000:] = b'x' * (end - 0x840000)
-    return seal(image)
+def full_image(end=0x842010):
+    """The Start piece and a body that ends at END."""
+    body = bytearray(b'\xff' * 0x100 + b'x' * (end - 0x840000 - 0x100 - contract.TAIL))
+    struct.pack_into('<II', body, 0, 0xE51FF004, 0xA0840100)
+    struct.pack_into('<4sB', body, 0x40, b'FW89', 2)
+    struct.pack_into('<H8s', body, 0x52, 333, b's66full')
+    return contract.image(start.make(), contract.seal(body))
+
+
+def seal_body(image):
+    return image[:0x7C0000] + contract.seal(image[0x7C0000:])
 
 
 class Full(unittest.TestCase):
@@ -156,20 +161,67 @@ class Full(unittest.TestCase):
 
     def test_layout(self):
         full.validate('s66', self.base, full_image(0xE00000))
-        for data in (diagnostic(), full_image(0x840000), full_image(0xE00001), self.image[:-1],
+        for data in (diagnostic(), self.image[:0x7C0000], full_image(0xE00004), self.image[:-1],
                      self.image[:-1] + b'y'):
             with self.assertRaises(ValueError):
                 full.validate('s66', self.base, data)
-        for offset in (0, 4, 0x38, 0x3C, 0x40, 0x44, 0x52, 0x54, 0x5C, 0x60, 0x20000, 0x7BFFFF):
+        # Every byte of the Start is fixed, and the gap erased.
+        for offset in (0, 4, 0x38, 0x5C, 0x104, 0x200, 0x1FFFF, 0x20000, 0x7BFFFF):
             image = bytearray(self.image)
             image[offset] ^= 1
             with self.subTest(offset=offset), self.assertRaises(ValueError):
-                full.validate('s66', self.base, seal(image))
+                full.validate('s66', self.base, bytes(image))
+        # A new hash can't rescue a body with another entry, model or header.
+        for offset in (4, 0x40, 0x44, 0x52, 0x54, 0x60):
+            image = bytearray(self.image)
+            image[0x7C0000 + offset] ^= 1
+            with self.subTest(body=offset), self.assertRaises(ValueError):
+                full.validate('s66', self.base, seal_body(bytes(image)))
         for offset in (0x8003C, 0x83A7D8, 0x83A7D4, 0x83A458, 0x83A464, 0x83A730, 0x83A8BC):
             base = bytearray(self.base)
             base[offset] ^= 1
             with self.subTest(offset=offset), self.assertRaises(ValueError):
                 full.validate('s66', base, self.image)
+
+    def test_universal(self):
+        """The same files on any stock: the firmware, the apps area with a blank crash log, and the
+        Start, whose name and bytes don't change with the build."""
+        apps = b'a' * (layout_plan.APPS[1] - layout_plan.APPS[0])
+        made = universal.files(self.image, 'FW89-1a2b_SGOLD', apps)
+        self.assertEqual(list(made), ['FW89-1a2b_SGOLD_Firmware_From_0084.bin',
+                                      f'FW89-1a2b_SGOLD_Apps-only_{universal.APPS_PHONES}_From_0100.bin',
+                                      'FW89_SGOLD_Start-1_From_0008.bin'])
+        self.assertEqual(made['FW89_SGOLD_Start-1_From_0008.bin'], (0x80000, start.make()))
+        flash = bytearray(self.base)
+        for name, (at, data) in made.items():
+            self.assertEqual(int(name[-8:-4], 16) << 16, at)
+            self.assertEqual((at % 0x20000, len(data) % 0x20000), (0, 0), name)
+            flash[at:at + len(data)] = data
+        layouts = [n for n, spans in boardgen.SGOLD_APPS.items() if spans == [layout_plan.APPS]]
+        phones = {b for b, maps in boardgen.R65_MAPS.items() if set(maps) & set(layouts)}
+        self.assertEqual({p.lower() for p in universal.APPS_PHONES.split('-')}, phones)
+        end = 0x80000 + len(self.image)
+        self.assertEqual(flash[0x80000:0xA0000], self.image[:0x20000])
+        self.assertEqual(flash[0x840000:end], self.image[0x7C0000:])
+        self.assertEqual(flash[0x1000000:0x1800000], apps + b'\xff' * 0x20000)
+        for at, stop in ((0, 0x80000), (0xA0000, 0x840000), (0x860000, 0x1000000), (0x1800000, 0x2000000)):
+            self.assertEqual(flash[at:stop], self.base[at:stop], hex(at))
+        self.assertEqual(list(universal.files(self.image, 'FW89')),
+                         ['FW89_Firmware_From_0084.bin', 'FW89_SGOLD_Start-1_From_0008.bin'])
+        with self.assertRaises(ValueError):
+            universal.files(self.image, 'FW89', apps[1:])
+
+    def test_universal_check(self):
+        with mock.patch.object(universal, 'bootcore_hook') as hook, \
+                mock.patch.object(universal, 'stock_map', return_value={}) as smap, \
+                mock.patch.object(universal.stock_volumes, 'map_name', return_value='a'):
+            self.assertEqual(universal.check(self.base), ('S66', 'a'))
+            hook.side_effect = ValueError('no hook')
+            with self.assertRaisesRegex(ValueError, 'no hook'):
+                universal.check(self.base)
+            smap.side_effect = ValueError('extended')
+            with self.assertRaisesRegex(ValueError, 'extended'):
+                universal.check(self.base)
 
     def test_restore(self):
         root = ROOT / 'build/host-tests'
@@ -184,8 +236,8 @@ class Full(unittest.TestCase):
             self.assertEqual(data[:0x80000], self.base[:0x80000])
             self.assertEqual(data[0x80000:0xA0000], self.image[:0x20000])
             self.assertEqual(data[0xA0000:0x840000], self.base[0xA0000:0x840000])
-            self.assertEqual(data[0x840000:0x840010], b'x' * 16)
-            self.assertEqual(data[0x840010:], self.base[0x840010:])
+            self.assertEqual(data[0x840000:0x842010], self.image[0x7C0000:])
+            self.assertEqual(data[0x842010:], self.base[0x842010:])
             with self.assertRaises(FileExistsError):
                 full.package(*args)
             with self.assertRaises(FileExistsError):
@@ -204,11 +256,11 @@ class Full(unittest.TestCase):
             for at in (0x1000000, 0x17C0000, 0x17E0000):
                 used[at] ^= 1
             used[0x80000:0xA0000] = self.base[0x80000:0xA0000]
-            used[0x840000:0x840010] = self.base[0x840000:0x840010]
+            used[0x840000:0x842010] = self.base[0x840000:0x842010]
             self.assertEqual(restored.read_bytes(), used)
             out.write_bytes(data)
             restored.unlink()
-            for at in (0x80000, 0x220000, 0x83A7D8, 0x840000, 0x840010, 0xFE0000):
+            for at in (0x80000, 0x220000, 0x83A7D8, 0x840000, 0x842010, 0xFE0000):
                 with out.open('r+b') as f:
                     f.seek(at)
                     f.write(bytes([data[at] ^ 1]))
@@ -360,6 +412,36 @@ class Full(unittest.TestCase):
             with self.assertRaises(ValueError):
                 audio.embedded(audio.MARKER * 2)
 
+    def test_dsp_streams(self):
+        """Each phone's own stream: collected by hash from any backup named, checked in the image, and
+        the phones without one named to the builder."""
+        def made_up(fill):
+            return struct.pack('<3H', 0, 0, 0x100) + bytes([fill]) * 0x200 + struct.pack('<2H', 2, 0x20)
+
+        one, two = made_up(1), made_up(2)
+        sha = [hashlib.sha256(s).hexdigest() for s in (one, two)]
+        table = {'s66': audio.S66_STREAM, 'c65': sha[0], 's65': sha[0], 'cx75': sha[1]}
+        quiet = {k: '' for k in os.environ if k.startswith(('FW89_FULLFLASH_', 'FW89_AUDIO_'))}
+        with tempfile.TemporaryDirectory() as directory, \
+                mock.patch.object(audio, 'R65_DSP_STREAM', table), mock.patch.dict(os.environ, quiet):
+            self.assertEqual(audio.collect(), {})
+            self.assertRegex(audio.warning([]), 'C65, S65; CX75. ')
+            backup = Path(directory) / 'backup'
+            backup.write_bytes(b'\xff' * 10 + made_up(3) + one + b'\xff' * 3)
+            with mock.patch.dict(os.environ, FW89_FULLFLASH_S65=str(backup)):
+                self.assertEqual(audio.collect(), {sha[0]: one})
+            self.assertRegex(audio.warning([sha[0]]), ': CX75. ')
+            backup.write_bytes(one + b'\xff' * 2 + two)
+            with mock.patch.dict(os.environ, FW89_FULLFLASH_CX75=str(backup)):
+                self.assertEqual(audio.collect(), {sha[0]: one, sha[1]: two})
+            self.assertIsNone(audio.warning(sha))
+            block = audio.STREAMS_MARKER + struct.pack('<H', 2)
+            self.assertEqual(audio.streams(b'image'), [])
+            self.assertEqual(audio.streams(b'image' + block + two + one), sha[::-1])
+            for bad in (block + one + made_up(3), block + one, block + one + two[:-2], 2 * (block + one + two)):
+                with self.assertRaises(ValueError):
+                    audio.streams(bad)
+
     @unittest.skipUnless(os.environ.get('FW89_FULLFLASH_S66'), 'no private S66 stock backup')
     def test_embedded_audio(self):
         original = Path(os.environ['FW89_FULLFLASH_S66'])
@@ -367,9 +449,8 @@ class Full(unittest.TestCase):
         payload = audio.resources(control)
         for _, start, end, _ in audio.PARTS:
             control[start:end] = b'\xff' * (end - start)
-        edited = bytearray(self.image + audio.MARKER + payload)
-        struct.pack_into('<I', edited, 0x5c, len(edited))
-        image = seal(edited)
+        end = len(self.image) + len(audio.MARKER) + len(payload)
+        image = seal_body(self.image + audio.MARKER + payload)
         with tempfile.TemporaryDirectory() as directory:
             out = Path(directory)
             audio.generate(original, out)
@@ -379,11 +460,11 @@ class Full(unittest.TestCase):
             flasher.prepare(control, image, out / 'kit')
             with self.assertRaises(ValueError):
                 flasher.prepare(control, self.image, out / 'legacy')
-            for at in (-1, -len(payload)):
+            for at in (end - 1, end - len(payload)):
                 damaged = bytearray(image)
                 damaged[at] ^= 1
                 with self.assertRaises(ValueError):
-                    flasher.prepare(control, seal(damaged), out / 'bad')
+                    flasher.prepare(control, seal_body(bytes(damaged)), out / 'bad')
             with self.assertRaises(ValueError):
                 audio.generate(None, out)
             self.assertIn('fw89_s66_audio', header.read_text())

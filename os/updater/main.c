@@ -2,11 +2,11 @@
 /*
  * The updater (doc/updates.md): writes a firmware update after FW89 has ended. It is the only
  * program on the phone while it runs: one thread, no code or data in the flash, its own page
- * table and vectors, and two interrupts, the card's and the display's DMA.
+ * table and vectors, and at most two interrupts, the card's and the display's DMA (none on the SGOLD).
  *
  * In order: the flash's chips and the places, the update file into SDRAM if it fits, every CRC and
  * the image's header, with the contents kept in SDRAM if they fit too; only then the first erase. Blocks that hold their data already are left
- * alone. Any error before the first write restarts the phone as it was.
+ * alone. Any error before the first write leaves the phone as it was. phone.h has what differs by phone.
  *
  * Console lines: "updater: ...".
  */
@@ -18,7 +18,6 @@
 #include <hal/board.h>
 #include <hal/cfi.h>
 #include <hal/dif.h>
-#include <hal/light.h>
 #include <hal/os.h>
 #include <hal/stm.h>
 #include <hal/usart.h>
@@ -34,16 +33,17 @@
 #include "boot-internal.h"
 #include "mem.h"
 #include "miniz.h"
+#include "phone.h"
 #include "plan.h"
 
 #define MAX_CHIPS     3
 #define BLOCK_MAX     0x40000u
 #define WINDOW        0x8000u
 #define TRIES         3
+#define FW_START      (FW89_FLASH_BASE + 0x80000u)
 #define CARD_WAIT_S   1800u
 #define NOTICE_MS     6000u
 #define FAILED_MS     120000u
-#define DONE_MS       4000u
 #define BAR_PIXELS    (320u * 16u)
 #define NUMBER_PIXELS (80u * 32u)
 /* The bar: checking is its first part, writing the rest. */
@@ -62,8 +62,6 @@ static bool cached, screen, writing;
 static uint32_t window_at = UINT32_MAX;
 /* All files' contents one after the other, checked, or NULL: they are inflated once more. */
 static uint8_t *contents;
-
-uint32_t updater_reset_busap, updater_reset_record;
 
 #define say(...) hal_log(HAL_LOG_INFO, "updater: " __VA_ARGS__)
 
@@ -169,31 +167,12 @@ static void progress(uint32_t percent) {
 
 /* --- The end -------------------------------------------------------------------------------- */
 
-static _Noreturn void restart(void) {
-	int ret = 0;
-
-	/* As power_restart(): the boost must be off before the reset frees the pins on it. */
-	for (unsigned i = 0; i < TRIES; i++)
-		if ((ret = hal_light_boost_off()) == 0)
-			break;
-	if (ret < 0) {
-		say("boost not confirmed off, switching off");
-		hal_usart0_flush();
-		hal_pmic_wdt_force_off(true);
-	}
-	say("restart");
-	hal_usart0_flush();
-	hal_scu_reset();
-	for (;;)
-		;
-}
-
 static _Noreturn void stop(const char *why, uint32_t at) {
 	hal_log(HAL_LOG_ERR, "updater: FAIL %s at %08x, %s", why, (unsigned)at,
 	        writing ? "the firmware is incomplete" : "nothing written");
 	show(writing ? UPDATER_PICTURE_FAILED : UPDATER_PICTURE_REFUSED);
 	hal_msleep(writing ? FAILED_MS : NOTICE_MS);
-	restart();
+	phone_leave();
 }
 
 /* --- The update file ------------------------------------------------------------------------ */
@@ -368,18 +347,6 @@ static bool stream_read(uint8_t *dst, uint32_t len) {
 
 /* --- The checks ----------------------------------------------------------------------------- */
 
-static bool region_kept(uint32_t addr, uint32_t size) {
-	const struct fw89_board *b = fw89_board();
-
-	for (unsigned i = 0; i < b->region_count; i++) {
-		const struct fw89_board_region *r = &b->regions[i];
-		if (strcmp(r->name, "fw") && strncmp(r->name, "apps", 4) &&
-		        addr < r->start + r->size && r->start < addr + size)
-			return true;
-	}
-	return b->exit_size && addr < b->exit_start + b->exit_size && b->exit_start < addr + size;
-}
-
 static const struct hal_cfi_chip *chip_at(uint32_t addr) {
 	for (unsigned i = 0; i < nchips; i++)
 		if (addr >= chips[i].base && addr - chips[i].base < chips[i].size)
@@ -388,7 +355,7 @@ static const struct hal_cfi_chip *chip_at(uint32_t addr) {
 }
 
 static void check_places(void) {
-	const uint32_t end = fw89_board()->apps_min;
+	const uint32_t end = phone_end();
 
 	for (uint32_t at = FW89_FLASH_BASE; at < end;) {
 		if (nchips == MAX_CHIPS)
@@ -396,6 +363,8 @@ static void check_places(void) {
 		int err = hal_cfi_probe(at, &chips[nchips]);
 		if (err)
 			stop(hal_cfi_strerror(err), at);
+		if (!phone_chip(&chips[nchips]))
+			stop("chip", at);
 		say("chip %08x %u KiB, %04x:%04x", (unsigned)chips[nchips].base,
 		        (unsigned)(chips[nchips].size >> 10), chips[nchips].vendor, chips[nchips].device);
 		at = chips[nchips].base + chips[nchips].size;
@@ -403,15 +372,17 @@ static void check_places(void) {
 	}
 	for (uint32_t i = 0; i < req->nfiles; i++) {
 		const struct updater_file *f = &req->file[i];
-		if (!f->size || f->addr < FW89_FLASH_FW_START || f->addr >= end || f->size > end - f->addr ||
-		        region_kept(f->addr, f->size) ||
-		        (i && f[-1].addr + f[-1].size > f->addr))
+		if (!phone_writable(f->addr, f->size) || (i && f[-1].addr + f[-1].size > f->addr))
 			stop("place", f->addr);
 		for (uint32_t a = f->addr, start, size; a < f->addr + f->size; a = start + size) {
 			const struct hal_cfi_chip *c = chip_at(a);
 			if (!c || hal_cfi_block(c, a, &start, &size) || size > BLOCK_MAX ||
-			        region_kept(start, size) || start + size > end)
+			        !phone_writable(start, size))
 				stop("block", a);
+			/* Locked down: no unlock lifts it, so the write would fail half-way. */
+			int lock = c->cmdset == HAL_CFI_CMDSET_INTEL_EXT ? hal_cfi_lock_state(c, start) : 0;
+			if (lock < 0 || (lock & 2))
+				stop("lock", start);
 		}
 	}
 }
@@ -434,7 +405,7 @@ static void check_files(uint32_t total) {
 			uint8_t *to = keep ? keep + done : block;
 			if (!stream_read(to, n))
 				stop("contents", f->addr + at);
-			if (at == 0 && f->addr == FW89_FLASH_FW_START &&
+			if (at == 0 && f->addr == FW_START &&
 			        (n < UPD89_HEADER_BYTES || memcmp(to + 0x3C, "CJKTFW89", 8)))
 				stop("header", f->addr);
 			done += n;
@@ -484,25 +455,15 @@ static bool write_block(const struct hal_cfi_chip *c, uint32_t start, uint32_t s
 		if (!writing)
 			show(UPDATER_PICTURE_WRITING);
 		writing = true;
-		/* From here on the phone doesn't return to a stock firmware. */
-		updater_reset_record = 0;
 		err = hal_cfi_apps_open(start, size);
 		if (!err)
 			err = hal_cfi_unlock(c, start);
-#if FW89_IMAGE_HAS_S75
-		bool protect = false;
-		if (err == HAL_CFI_ERR_LOCKED && c->cmdset == HAL_CFI_CMDSET_AMD) {
-			err = hal_cfi_apps_dyb(c, start, false);
-			protect = !err;
-		}
-#endif
+		bool protect;
+		err = phone_unprotect(c, start, err, &protect);
 		if (!err)
 			err = program(c, start, size, need == BLOCK_ERASE);
 		hal_cfi_lock(c, start);
-#if FW89_IMAGE_HAS_S75
-		if (protect && hal_cfi_apps_dyb(c, start, true))
-			say("%08x left unprotected", (unsigned)start);
-#endif
+		phone_protect(c, start, protect);
 		hal_cfi_apps_open(0, 0);
 		if (!err) {
 			say("%08x %s", (unsigned)start, need == BLOCK_ERASE ? "erased, written" : "written");
@@ -584,9 +545,9 @@ _Noreturn void updater_main(const struct updater_request *from, uint32_t size) {
 	        upd89_crc32(0, (const uint8_t *)req + head, size - head) != req->crc)
 		hal_panic("updater: bad request");
 	fw89_board_set(board);
-	updater_reset_busap = req->reset_busap;
-	updater_reset_record = req->reset_record;
 	bare_os_init();
+	if (!phone_begin(req))
+		hal_panic("updater: no such layout");
 
 	int ret = display_adopt((int)req->panel_strap);
 	screen = ret == 0;
@@ -617,5 +578,5 @@ _Noreturn void updater_main(const struct updater_request *from, uint32_t size) {
 	show(UPDATER_PICTURE_DONE);
 	say("done");
 	hal_msleep(DONE_MS);
-	restart();
+	phone_leave();
 }

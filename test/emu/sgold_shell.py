@@ -17,7 +17,7 @@ from PIL import Image, ImageDraw
 
 from nuttx_nsh import Console, EMU, ROOT, WINDOW_S, wadog_intervals
 from ramboot_test import boot
-from sgold_nsh import require
+from sgold_nsh import require, without_start_image
 from key_log import board_keys, QEMU_KEYS
 
 sys.path.insert(0, str(ROOT / 'tools/emu'))
@@ -25,6 +25,9 @@ from emu import PhoneDeadline, monitor  # noqa: E402
 
 sys.path.insert(0, str(ROOT / 'tools/re'))
 import stock_light  # noqa: E402
+
+sys.path.insert(0, str(ROOT))
+from tools.sgold import audio  # noqa: E402
 
 PROFILES = {
     's66': (333, 'lr38826', 24),
@@ -51,6 +54,10 @@ EXPANDER_KEYS = {
     'QWERTY_ALT': 'alt', 'QWERTY_BLUE': 'ctrl', 'QWERTY_COMMA': 'comma', 'QWERTY_DOT': 'dot',
     'QWERTY_MINUS': 'minus', 'QWERTY_QUESTION': 'slash',
 }
+# FW89's key name -> the emulator's key. The CX75's, M75's and CF75's side keys have the stock's names
+# in FW89 and the bsp's in the emulator (tools/boardgen/r65_stock.py R65_SIDE_KEYS).
+SGOLD_KEYS = {**QEMU_KEYS, **EXPANDER_KEYS, 'PLAY_PAUSE': QEMU_KEYS['VOLUME_DOWN'],
+              'CAMERA': QEMU_KEYS['VOLUME_UP']}
 
 # Reviewed SGOLD RGB captures, excluding the variable memory and version labels.
 GOLDENS = {
@@ -64,11 +71,29 @@ GOLDENS = {
     'me75': '4448d0e0b12111a1c425402355bc69343404024e781e764bdd63963215f6bac3',
     's65': 'd281fd358964934299afd01aaaaa20791405bb8102c7f27fffe4ae552e4d9832',
     's66': '3f262f6acc0c7c18fb1cbe3a0ed9352c75761e30e201709c54865b67d73ec9bf',
-    'menu': '16b2fee93e4d10b85c46d87a9bcf57eb7c4732fb075a9a4ba6a26e6dc4ad4387',
-    'below': '86bfe2d38dbfa4780f9375c7ab3ba9389459e6d1b50ac8dd6db8892b88bf1bfa',
+    'menu': '832001a29a5b82bd914a77a4c82f442249f1c272b8eb0609778e63303b6e33c5',
+    'below': '2952b3ebedb2f9aea30b6cfc16aa03ece61174cf50cbec179085046e4a4d6f19',
 }
 FAULT = r'PANIC|Assertion failed|Data abort|Prefetch abort|WARN scu|shell failed|stopped:'
 MEM = r'shell: keys (\d+) free (\d+) largest (\d+) stack (\d+)/(\d+)'
+TICK = r'tick: \d+ ticks in \d+ GPTU0 interrupts\r?\n'  # from an interrupt, also in the middle of a line
+
+
+def fullflash(profile):
+    """The phone's fullflash, or None with a line that says it is skipped. Both SK65 keyboards run on
+    one dump."""
+    names = [f'FW89_FULLFLASH_{p.upper()}' for p in ([profile, 'sk65'] if profile == 'sk65ru' else [profile])]
+    path = next((os.environ[n] for n in names if os.environ.get(n)), None)
+    if not path:
+        print(f'skipped {profile}: {names[0]} not set', flush=True)
+        return None
+    if profile == 'm65':  # tools/sgold/package.py takes no other
+        with open(path, 'rb') as f:
+            f.seek(0x8003C)
+            if f.read(4) != b'CJKT':
+                print('skipped m65: the dump has no CJKT at A008003C, so its stock does not start', flush=True)
+                return None
+    return Path(path)
 
 
 def default_apps(flash):
@@ -77,6 +102,14 @@ def default_apps(flash):
     import tools.fw89 as fw89
     fw89.write_sgold_apps(ROOT / 'build/sgold-132x176/fw89-sgold-132x176.img', Path(flash), None,
                           fw89.default_packages('sgold-132x176', False))
+
+
+def dsp_started(board, image):
+    """The line FW89 logs once IMAGE (bytes) has started BOARD's DSP, with the stream it must take."""
+    own = audio.R65_DSP_STREAM[board]
+    held = own in [audio.S66_STREAM, *audio.streams(image)]
+    return (r'sgold: DSP mask 0602 accepted \d+ records, branch 0020, stream '
+            + (own[:8] + r'\s*$' if held else audio.S66_STREAM[:8] + ": the S66's, this image has none"))
 
 
 def run(*args):
@@ -104,7 +137,7 @@ def wait(con, pattern, offset=0, timeout=20):
     while True:
         log = con.text()[offset:]
         require(not re.search(FAULT, log), f'guest fault: {log[-320:]}')
-        match = re.search(pattern, log)
+        match = re.search(pattern, log) or re.search(pattern, re.sub(TICK, '', log))
         if match:
             return match
         require(not deadline.expired(), f'waiting for {pattern}: {log[-320:]}')
@@ -114,7 +147,7 @@ def wait(con, pattern, offset=0, timeout=20):
 def check_input(name, con, profile, total, artifacts):
     keys = board_keys(artifacts / 's66-ram', profile) + ['END_CALL']
     require(len(keys) == len(set(keys)) == total, f'{profile} keypad size')
-    bindings = {**QEMU_KEYS, **EXPANDER_KEYS}
+    bindings = SGOLD_KEYS
     if profile in SK65:
         start = len(con.text())
         monitor(name, 'qom-set /machine/peripheral/SLIDER open false')
@@ -169,7 +202,9 @@ def exercise(name, flash, payload, cycles, profile, all_keys, artifacts):
         require(re.search(r'rtc: 32 kHz clock (started|running)', log), 'RTC 32 kHz clock not started')
         # The stock's path on every model (doc/hw/backlight.md facts 3-5): ID, master, VBOOST_EN.
         pmic_id, master = (0x94, 0x38) if sirius else (0xFC, 0x20)
-        level = 0x20 if profile == 'm75' else 0x40
+        # The RAM image switches the light on at the board's start level, a flash boot at the UI's
+        # top brightness (display_backlight_set(): the CX70's is the stock's 100 %).
+        level = ({'m75': 0x20} if payload else {'cx70': 0x50}).get(profile, 0x40)
         on = f'07=0d 12={level:02x} 13={level:02x} 14={master:02x}'
         require(f'light: PMIC ID={pmic_id:02x} master={master:02x}' in log, 'wrong light identification')
         if payload:
@@ -236,7 +271,7 @@ def exercise(name, flash, payload, cycles, profile, all_keys, artifacts):
     require(filecmp.cmp(flash, path / 'flash.bin', shallow=False), 'NOR changed')
     log = con.text()
     require(log.count(f'board={model} hwid=') == 1 and not re.search(FAULT, log), 'reset or fault')
-    stats = [tuple(map(int, m)) for m in re.findall(MEM, log)][:count + 1]
+    stats = [tuple(map(int, m)) for m in re.findall(MEM, re.sub(TICK, '', log))][:count + 1]
     require([m[0] for m in stats] == list(range(count + 1)), 'missing memory samples')
     free = min(m[1] for m in stats)
     largest = min(m[2] for m in stats)
@@ -245,12 +280,12 @@ def exercise(name, flash, payload, cycles, profile, all_keys, artifacts):
     require(stats[cycles * 7][1] >= stats[7][1] - 1024, 'idle heap drift')
     require((ram - 2) << 20 < free < ram << 20, 'heap inconsistent with SDRAM')
     trace = (path / 'trace.log').read_text(errors='replace')
-    writes = re.findall(r'\[PMIC\] WRITE\[1\] ([0-9A-F]{2}: [0-9A-F]{2})', trace)
+    writes = re.findall(r'\[PMIC\] WRITE\[1\] ([0-9A-F]{2}: [0-9A-F]{2})', without_start_image(trace))
     # doc/hw/backlight.md fact 3, the stocks' light-on: the master, VBOOST_EN, both sinks.
     expected = ['0C: 06', f'14: {master:02X}', '07: 0D', f'12: {level:02X}', f'13: {level:02X}']
-    if profile == 's66' and payload:
+    if payload:
         from sgold_nsh import check_s66_ram_light
-        check_s66_ram_light(trace, wake=True)
+        check_s66_ram_light(trace, wake=True, master=master, level=level)
     else:
         require(writes == expected, f'wrong backlight or extra PMIC writes: {writes[:12]}')
     intervals = wadog_intervals(trace)
@@ -276,7 +311,10 @@ def main():
         parser.error('--artifacts requires --no-build')
     artifacts = args.artifacts.resolve() if args.artifacts else ROOT / 'build'
     require(args.cycles > 0, 'expected at least one cycle')
-    profiles = GROUPS.get(args.profile, [args.profile])
+    bases = {p: fullflash(p) for p in GROUPS.get(args.profile, [args.profile])}
+    profiles = [p for p in bases if bases[p]]
+    if not profiles:
+        sys.exit(77)
     with tempfile.TemporaryDirectory(dir=ROOT / 'build', prefix='sgold-shell-') as tmp:
         for mode in ('flash', 'ram'):
             if args.only and mode != args.only:
@@ -286,7 +324,7 @@ def main():
                 run(sys.executable, 'tools/fw89.py', 'build', '--board', args.board,
                     *(['--ram'] if cable else []))
             for profile in profiles:
-                base = Path(os.environ['FW89_FULLFLASH_' + profile.upper()])
+                base = bases[profile]
                 flash = Path(tmp) / f'{profile}-{mode}.bin'
                 if cable:
                     shutil.copyfile(base, flash)

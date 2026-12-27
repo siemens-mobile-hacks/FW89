@@ -19,7 +19,7 @@ it and, through the terminal (its debug command mirrors its output to the consol
 No assertion, no unclaimed fault and no "program: ... did not reach its own code" in the run.
 The instance is always stopped; the serial log is build/run/<name>/serial.log.
 
-  test/emu/programs_test.py --board el71 [--name NAME] [--no-build]
+  test/emu/programs_test.py --board el71 [--name NAME] [--no-build] [--update-goldens]
 """
 
 import argparse
@@ -63,6 +63,8 @@ def main():
     p.add_argument('--board', required=True, choices=('el71', 's75', 's68'))
     p.add_argument('--name', help='emulator instance (default: programs-<board>)')
     p.add_argument('--no-build', action='store_true', help='use the existing image')
+    p.add_argument('--update-goldens', action='store_true',
+                   help="save counter's screen as the golden instead of comparing it")
     a = p.parse_args()
     board, name = a.board, a.name or f'programs-{a.board}'
     out = ROOT / 'build/check' / f'programs-{board}'
@@ -212,8 +214,11 @@ def main():
             emu('key', name, keys['center'])
             phone_sleep(name, 1)
             shot = out / 'counter.png'
-            check(emu('shot', name, shot) and same_below_status(
-                shot, ROOT / f'test/emu/{board}/goldens/programs-counter.png'),
+            golden = ROOT / f'test/emu/{board}/goldens/programs-counter.png'
+            taken = emu('shot', name, shot)
+            if taken and a.update_goldens:
+                shutil.copyfile(shot, golden)
+            check(taken and same_below_status(shot, golden),
                   'counter counts with Centre (goldens/programs-counter.png, below the status bar)')
             emu('key', name, keys['soft_right'])
             check(wait(r'program: counter unloaded', start, 10), 'counter is unloaded when closed')

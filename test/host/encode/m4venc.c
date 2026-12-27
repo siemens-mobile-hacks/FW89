@@ -14,6 +14,8 @@
 #include <time.h>
 #include <encode/encode.h>
 
+#define FAST 8192u /* the phone's data TCM */
+
 static int out(void *ctx, const void *data, size_t n) {
 	return fwrite(data, 1, n, ctx) == n ? 0 : -5;
 }
@@ -70,8 +72,9 @@ int main(int argc, char **argv) {
 	size_t frame = (size_t)w * h * 3 / 2;
 	uint8_t *yuv = malloc(frame), *vop = malloc(256 * 1024);
 	void *work = malloc(h264 ? enc_h264_work(w, h) : enc_m4v_work(w, h));
-	assert(yuv && vop && work);
-	assert(!(h264 ? enc_h264_init(work, w, h) : enc_m4v_init(work, w, h)));
+	void *fast = malloc(FAST);
+	assert(yuv && vop && work && fast);
+	assert(!(h264 ? enc_h264_init(work, w, h) : enc_m4v_init(work, fast, FAST, w, h)));
 	uint8_t config[ENC_H264_CONFIG_MAX];
 	size_t config_len = 0;
 	long first = 0;
@@ -161,6 +164,7 @@ int main(int argc, char **argv) {
 	free(yuv);
 	free(vop);
 	free(work);
+	free(fast);
 	free(buf);
 	free(a);
 	return 0;

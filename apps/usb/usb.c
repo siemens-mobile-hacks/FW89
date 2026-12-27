@@ -40,9 +40,12 @@ static void detail_text(char *buf, size_t len) {
 static void progress(fw89_screen *s, const char *text, const char *hint) {
 	char buf[32];
 	bool shows_bar = usb.phase == FW89_USB_LISTING || usb.phase == FW89_USB_SAVING;
+	bool square = fw89_ui_square();
 	fw89_panel(s, FW89_GAP_M);
-	fw89_el box = fw89_el_box(s, FW89_EL_ROOT, FW89_EL_FILL | FW89_EL_GROW | FW89_EL_CENTER, FW89_GAP_M);
-	fw89_el_icon(s, box, 0, FW89_ICON_USB | FW89_ICON_FILL, FW89_ICONSIZE_HERO, FW89_C_ACCENT);
+	fw89_el box = fw89_el_box(s, FW89_EL_ROOT, FW89_EL_FILL | FW89_EL_GROW | FW89_EL_CENTER,
+	        square ? FW89_GAP_XS : FW89_GAP_M);
+	fw89_el_icon(s, box, 0, FW89_ICON_USB | FW89_ICON_FILL,
+	        square ? FW89_ICONSIZE_MENU : FW89_ICONSIZE_HERO, FW89_C_ACCENT);
 	fw89_el_text(s, box, FW89_EL_WRAP | FW89_EL_CENTER, FW89_TEXT_BODY_STRONG, FW89_C_TEXT, fw89_tr(text));
 	bar = fw89_el_bar(s, box, FW89_EL_FILL | (shows_bar ? 0 : FW89_EL_HIDDEN), 0, usb.percent, 100);
 	detail_text(buf, sizeof(buf));

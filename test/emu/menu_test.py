@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
-"""The main menu the user changes and speed dial with apps and settings pages (doc/ui/README.md,
-"Main menu", "Targets", "Speed dial") in the emulator: assigned by keys, there after a restart,
-opened; a Java program that is deleted; Reset settings.
+"""The main menu and the idle screen's softkeys the user changes and speed dial with apps and
+settings pages (doc/ui/README.md, "Main menu", "Targets", "Shortcuts", "Speed dial") in the
+emulator: assigned by keys, there after a restart, opened; an app that is uninstalled and a Java
+program that is deleted; Reset settings.
 
 test/emu/menu.walk runs against test/emu/<board>/goldens/menu-*.png. Its "@times NAME" line opens
 the menu from the idle screen TIMES times and prints the phone's own times from the key to the
@@ -45,6 +46,11 @@ class Run(files_test.Run):
         return True
 
     def action(self, where, op, arg):
+        if op == 'torch':
+            pattern = re.compile(rb'ui: torch ' + re.escape(arg.encode()) + rb' 0\r?\n')
+            if not self.phone.wait(pattern, self.key_mark, 10):
+                return self.fail(where, f'flashlight did not switch {arg}')
+            return True
         if op == 'times':
             return self.times(where, arg)
         if op == 'restart':
@@ -52,6 +58,9 @@ class Run(files_test.Run):
             settings_test.restart(self.phone, failures, where)
             self.failures += failures
             return not failures
+        if op == 'uninstall':
+            out = self.cmd(f'terminal type uninstall {arg}', rf'{arg} uninstalled', 60)
+            return bool(out) or self.fail(where, f'{arg} was not uninstalled')
         if op == 'reset':
             out = self.cmd('sys reset', r'sys: (OK|FAIL)[^\n]*\n', 30) or ''
             return 'sys: OK' in out or self.fail(where, 'fw89 sys reset failed')

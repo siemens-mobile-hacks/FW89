@@ -60,7 +60,7 @@ OPEN = {
 # The folder's screen below the status bar; --record prints a board's.
 SCREENS = {
     's66': 'f94548cc7043c7bc95ba966f518b8c45186753ae7b376f3a90c1b34953c96f98',
-    'el71': '7ad10caadf3ce65c017f241a9bc7585b5c197eb221abae87b1d05ebb6d3c06f8',
+    'el71': 'f89594a014468404764421acd6bc2fb49133e97d7c8846122a71ff4d691bd48b',
     's75': 'f94548cc7043c7bc95ba966f518b8c45186753ae7b376f3a90c1b34953c96f98',
 }
 # Moves within the first screenful (every board shows at least this many rows); later moves
@@ -159,8 +159,8 @@ def bench(a, flash, card):
             emu.phone_sleep(a.name, 1)
         default = 104 if a.board == 's66' else 208
         if a.mhz != default:
-            # Home > menu > Settings (#) > Processor (the seventh row) > the rate; End to home.
-            for key in ['kp_enter', 'kp_divide'] + ['down'] * 6 + ['kp_enter']:
+            # Home > menu > Settings (#) > Processor (the eighth row) > the rate; End to home.
+            for key in ['kp_enter', 'kp_divide'] + ['down'] * 7 + ['kp_enter']:
                 press(key, stats=False)
             step = RATES.index(a.mhz) - RATES.index(default)
             for _ in range(abs(step)):

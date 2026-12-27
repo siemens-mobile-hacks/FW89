@@ -61,10 +61,11 @@ Both incidents ran in normal mode, where the stock regulates on an in-pulse L an
 In charge-only mode the stock's L is a rested one, so on this battery the stock would hold duty
 95 with H near 4.5 V there too.
 
-FW89 takes L from the stock's 700 ms cycle and H from every cycle since the last check, with an in-pulse L while the radio is on and a
-limit on H that the EL71's stock doesn't have (D121): above 4250 mV in a pulse the duty no longer
-rises, above 4280 it falls. It still samples densely when camped, where the stock converts once per
-paging block.
+FW89 takes L from the stock's 700 ms cycle and H from every cycle since the last check, with an
+in-pulse L while the radio is on and a limit on H that the EL71's stock doesn't have (D121): above
+4250 mV in a pulse the duty no longer rises, above 4280 it falls, and on the SGOLD2 phones a steady
+400 mA takes over there (D208). It still samples densely when camped, where the stock converts once
+per paging block.
 
 ## S68 lost power during charging
 
@@ -94,6 +95,23 @@ overvoltage power-offs on every pack; the stock's handling of the IRQ_STATUS_2 b
 none at all (facts 7, 40). FW89 follows it: the event is logged and charging goes on. The protection
 left is the PMIC's own power-off.
 
+## The switch-offs side by side
+
+| Phone | Last H and L saved | Duty | What came |
+|---|---|---|---|
+| EL71, 6 December 01:45 | 4677 / 4195 (highest 4727) | 91 | TURNOFF_REASON 0x01, within 19 s |
+| EL71, 6 December 01:48 | 4686 / 4146 (highest 4701) | 89 | TURNOFF_REASON 0x01 |
+| EL71, 17 November | 4576 / 4099 | 95 | the PMIC's event, no switch-off |
+| E71, 18 December | 4273 / 4156, rising | 94 | TURNOFF_REASON 0x01, within 2 minutes |
+| E71, an hour before | H 4300–4426 for 20 minutes | not known | nothing |
+| S68, 6 December | 3953 / 3951, up to 8 minutes old | 100 | TURNOFF_REASON 0x01 |
+
+The EL71's fit a threshold between about 4.6 and 4.7 V in a pulse. The S68's at 3.95 V doesn't fit any
+threshold on the battery's voltage: there the battery was more likely cut off from the phone for a moment
+(its contacts, or the protection circuit in the pack), which leaves VBATT to the charger. That fits the
+E71's too. H says nothing about it beforehand, so no limit on H prevents it; less current makes it less
+likely and smaller.
+
 ## Verified, and what remains open
 
 In the emulator (`test/host/powerd`, `test/emu/charge_test.py`, `powerd_test.py`): the pulses
@@ -116,5 +134,7 @@ An E71 (hwid 413, FW89 ab50356e, before the in-pulse L and limit of D121): radio
 charger in at 21:36:31, pulsed path with code 5; the duty went 20 → 40 → 60 → 80 → 94 in 20 s (+20
 per check while e < −60, on a rested L 3936 → 4156) while H rose 3957 → 4273; the log ends at
 21:36:57 and the next start reads `turn-off seq 507 Overvoltage_VBATT`. In charge-only mode an hour
-earlier the same phone held H at 4300–4426 mV for 20 minutes without a trip, so the trip came from
-peaks the 5 s checks didn't see, with the radio's bursts on top.
+earlier the same phone held H at 4300–4426 mV for 20 minutes without a trip. The radio only
+received (scans without a cell; transmitting was refused), so its bursts add nothing. The switch-off
+came up to 2 minutes after the last saved line, with the duty at 94 and H still rising. What H was then
+isn't known.

@@ -9,6 +9,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(ROOT / 'tools'))
@@ -17,6 +18,7 @@ sys.path.insert(0, str(ROOT / 'tools/appstore'))
 import apps_image  # noqa: E402
 import appstore  # noqa: E402
 import boardgen  # noqa: E402
+import overlay  # noqa: E402
 
 MiB = 0x100000
 
@@ -35,13 +37,13 @@ class AppsImage(unittest.TestCase):
         cls.s75 = flashmap('s75', 'sgold2-132x176')
 
     def test_spans(self):
-        # PC files end where the smallest apps area ends, on every phone (D154).
-        self.assertEqual(apps_image.apps_spans(self.s75, 7 * MiB), [(0xA0800000, 8 * MiB)])
-        self.assertEqual(apps_image.apps_spans(self.el71, 7 * MiB),
-                         [(0xA0800000, 8 * MiB)])
+        # PC files may reach the default border, the same on every phone (D154).
+        upper = (0xA1000000, 8 * MiB)
+        self.assertEqual(apps_image.apps_spans(self.s75, 7 * MiB), [(0xA0800000, 8 * MiB), upper])
+        self.assertEqual(apps_image.apps_spans(self.el71, 7 * MiB), [(0xA0800000, 8 * MiB), upper])
         # The EL71 image may run past fw (image_into_apps): its apps area starts at the next block.
         self.assertEqual(apps_image.apps_spans(self.el71, 8 * MiB + 4),
-                         [(0xA08C0000, 0xA1000000 - 0xA08C0000)])
+                         [(0xA08C0000, 0xA1000000 - 0xA08C0000), upper])
         with self.assertRaisesRegex(ValueError, 'runs into the apps region'):
             apps_image.apps_spans(self.s75, 8 * MiB)
 
@@ -50,7 +52,7 @@ class AppsImage(unittest.TestCase):
         with tempfile.TemporaryDirectory() as out:
             files = apps_image.apps_area_image(
                 spans, lambda n, s: Path(out) / apps_image.file_name('Apps{n}_From_{from}.bin', n, s),
-                flash=flash)
+                flash=flash, block=fmap['flash']['block'], least=fmap['flash']['apps_min'])
             self.assertEqual(sorted(p.name for p in Path(out).iterdir()), sorted(p.name for *_, p in files))
             return [(s, d, p.name) for s, d, p in files]
 
@@ -81,10 +83,31 @@ class AppsImage(unittest.TestCase):
         self.assertEqual(apps_image.apps_runs([(0x100, 0x100), (0, 0x100), (0x300, 0x10)]),
                          [(0, 0x200), (0x300, 0x10)])
 
+    def test_file_end(self):
+        """After the last block in use, at the smallest area's end at the earliest."""
+        spans, block, least = [(0xA0800000, 8 * MiB), (0xA1000000, 8 * MiB)], 0x20000, 0xA1000000
+
+        def install(top):
+            def write(data, *args, **kw):
+                data[:top] = b'\0' * top
+                return ''
+            return write
+        for used, end in ((1, least), (8 * MiB, least), (8 * MiB + 1, least + block),
+                          (9 * MiB - 1, least + MiB), (16 * MiB, least + 8 * MiB)):
+            with self.subTest(used=used), tempfile.TemporaryDirectory() as out, \
+                    patch.object(appstore, 'install', install(used)):
+                (start, data, path), = apps_image.apps_area_image(
+                    spans, lambda n, s: Path(out) / 'apps.bin', ['a.elf'], partition=0x200000,
+                    block=block, least=least)
+                self.assertEqual((start, start + len(data)), (0xA0800000, end))
+                self.assertEqual(path.read_bytes(), data)
+
     def test_no_file_covers_another_region(self):
         """On every NewSGold board, release and debug: the apps files cover apps regions only."""
+        boards = {}
         for board in ('el71', 'e71', 's75', 's68'):
             image = boardgen.image_of(board)
+            boards[board] = overlay.load(board, boardgen.DEFAULT_BOARDS, boardgen.DEFAULT_HWDB)
             for into in (False, True):
                 fmap = json.loads(json.dumps(flashmap(board, image)))
                 fmap['flash']['image_into_apps'] = into
@@ -97,7 +120,9 @@ class AppsImage(unittest.TestCase):
                         files = self.files(fmap, int(size))
                         self.assertEqual(len(files), 1, 'flash map 5: one apps run')
                         self.assertEqual(files[0][0] + len(files[0][1]), fmap['flash']['apps_min'],
-                                         'to where /data may start')
+                                         'an empty one ends at the smallest area')
+                        self.assertLessEqual(max(b for _, b in apps), min(
+                            v['start'] for v in boards[board].stock_ffs), 'below every stock volume')
                         for s, d, _ in files:
                             e = s + len(d)
                             covered = sum(max(0, min(e, b) - max(s, a)) for a, b in apps)

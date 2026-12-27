@@ -20,12 +20,15 @@
 #else
 #define UI_SHELL_ONLY 0
 #endif
-/* The SGOLD phones have no GSM and no restart in FW89 yet (doc/sgold-parity.md). */
+/* The SGOLD phones have no GSM in FW89 yet (doc/sgold-parity.md), and no restart from a RAM boot. */
 #if defined(FW89_SGOLD_FULL) || defined(FW89_SGOLD_SHELL)
-#define UI_HAS_GSM     0
+#define UI_HAS_GSM 0
+#else
+#define UI_HAS_GSM 1
+#endif
+#if defined(FW89_SGOLD_SHELL) || (defined(FW89_SGOLD_FULL) && defined(FW89_RAMBOOT))
 #define UI_HAS_RESTART 0
 #else
-#define UI_HAS_GSM     1
 #define UI_HAS_RESTART 1
 #endif
 
@@ -108,6 +111,8 @@ lv_obj_t *ui_label(lv_obj_t *parent, enum ui_type t, enum ui_color c, const char
 /* Makes it wrap, to at most max_lines lines (ellipsis), 0 for any number. Set the width first. */
 void ui_label_wrap(lv_obj_t *label, int max_lines);
 lv_obj_t *ui_icon(lv_obj_t *parent, uint16_t icon, enum ui_icon_size size, enum ui_color c);
+/* FW89's own, whatever pack is in use. */
+lv_obj_t *ui_icon_own(lv_obj_t *parent, uint16_t icon, enum ui_icon_size size, enum ui_color c);
 void ui_label_update(lv_obj_t *label, const char *text);
 void ui_icon_set(lv_obj_t *label, uint16_t icon);
 /* Icon packs (ui/theme/icons.c). ui_icon() and ui_icon_set() draw a pack's pictures by themselves:
@@ -118,13 +123,28 @@ void ui_icon_art_add(lv_obj_t *label, enum ui_icon_size size);
 int32_t ui_icon_art_px(enum ui_icon_size size);
 bool ui_icon_art_set(lv_obj_t *label, unsigned icon);
 /* An app's picture from the pack, up to max pixels in a box of max a side, or NULL without one: the
-   caller draws the app's icon. app is an app's or module's id, or UI_ICON_MENU_OTHER. A
-   single-colour picture has the object's text colour. */
+   caller draws the app's icon. app is an app's or module's id, UI_ICON_MENU_OTHER, or a Java
+   program's target id: its own icon, once it is read. A single-colour picture has the object's text
+   colour. */
 #define UI_ICON_MENU_OTHER "menu.extras"
 lv_obj_t *ui_app_icon(lv_obj_t *parent, const char *app, unsigned max, enum ui_color c);
 /* Plays its animation once, if it has one; stop returns to the still picture. */
 void ui_app_icon_play(lv_obj_t *obj, const char *app);
 void ui_app_icon_stop(lv_obj_t *obj);
+/* A picture that objects and others hold; the last one frees it. px: w x h RGB565, then alpha. */
+struct ui_image;
+struct ui_image *ui_image_new(const uint16_t *px, unsigned w, unsigned h);
+void ui_image_hold(struct ui_image *im);
+void ui_image_release(struct ui_image *im);
+/* A Java program's own icon in at most max x max, held for the caller, or NULL (java_icons.c): then
+   it is being read, and the screen in front is built again when it is there. */
+struct ui_image *ui_java_icon(const char *path, unsigned max);
+/* The strip of fw89_icon_pack_preview(), all without effect on a screen that has none: its height,
+   making it in the body, following the list's focus, and freeing it with the screen. */
+int32_t ui_icon_preview_height(const fw89_screen *s);
+void ui_icon_preview_build(fw89_screen *s);
+void ui_icon_preview_follow(fw89_screen *s);
+void ui_icon_preview_free(fw89_screen *s);
 /* For the start: the pack in use, FW89's icons if it can't be read. ui_icons_store() keeps the
    choice (ui/sdk/sdk_ui.c). */
 void ui_icons_load(enum fw89_icon_group group, const char *id);
@@ -353,6 +373,8 @@ struct ui_el {
 	uint16_t icon;
 	int16_t parent;
 	int16_t w, h, stride, width;
+	bool placed; /* fw89_el_place */
+	lv_area_t place; /* x1, y1 and, in x2 and y2, the width and the height */
 	uint32_t value, max; /* a bar's; a wrapped text's most lines in max */
 	char *text;
 	const uint16_t *px;
@@ -383,6 +405,7 @@ struct fw89_screen {
 	enum ui_body body;
 	struct ui_list_state list;
 	char *list_path; /* the path line above the list (fw89_list_path) */
+	struct ui_icon_preview *preview; /* the strip under the list (fw89_icon_pack_preview) */
 	char *text; /* text view; empty state line */
 	char *hint; /* empty state hint */
 	uint16_t empty_icon;
@@ -395,7 +418,7 @@ struct fw89_screen {
 	struct ui_panel panel;
 	/* System screens draw their own body (home, menu, switcher). */
 	void (*custom)(fw89_screen *s, lv_obj_t *body);
-	bool wall, noclock, full, nopad;
+	bool home, wall, noclock, full, nopad;
 	bool building; /* inside def->build: SDK calls record, nothing is drawn */
 	uint32_t built_frames; /* ui_port_frame()'s count when show_front() built it */
 	/* Overlay */
@@ -428,7 +451,13 @@ struct fw89_app {
 	lv_image_dsc_t thumb_dsc;
 };
 
-/* The static app table (generated from apps/ at build time). */
+/* The places for the image's own apps, the flashlight included, and for apps from files running
+   at the same time. */
+enum { UI_APPS_BUILTIN = 40, UI_APPS_FILES = 8 };
+/* The static app table (generated from apps/ at build time). Its NULL has the flashlight's place. */
+#define UI_APP_TABLE_FITS \
+	_Static_assert(sizeof(fw89_app_table) / sizeof(fw89_app_table[0]) <= UI_APPS_BUILTIN, \
+	        "raise UI_APPS_BUILTIN")
 extern const struct fw89_app_def *const fw89_app_table[];
 /* A packaged app's stub (ui/appmgr/packaged.c) has these as create and, if the app has a console
    command, command. */
@@ -442,6 +471,8 @@ int ui_relink_test(void);
 
 /* App ID of the image, as its package's definition while that runs, or NULL. */
 const struct fw89_app_def *ui_image_app(const char *id);
+/* The page that app ID has become, or NULL. */
+const struct fw89_settings_page *ui_moved_app(const char *id);
 /* NULL past the last. */
 const struct fw89_app_def *ui_image_app_at(unsigned index);
 /* Opens an app as the main menu does: Back returns to what is in front now. PAGE: what the app
@@ -557,6 +588,8 @@ uint32_t ui_ussd_tick(void);
 #ifdef FW89_UI_BLUETOOTH
 fw89_screen *ui_bt_screen(void);
 uint32_t ui_bt_tick(void);
+/* The files a device sends (ui/appmgr/bt_receive.c). */
+uint32_t ui_receive_tick(void);
 #endif
 /* "ui-status call= number= cause= callms=". */
 int ui_call_status_set(const char *k, const char *v);
@@ -572,6 +605,8 @@ void ui_sdk_app_closed(fw89_app *app);
 void ui_sdk_forget_code(uintptr_t start, uintptr_t end);
 /* The running app's handle (for a console command of its own), NULL when it doesn't run. */
 fw89_app *ui_app_running(const char *id);
+/* Starts an app behind what is in front: the switcher opens on it. 0 or a negative errno. */
+int ui_app_background(const char *id);
 /* Pinned, an app can be left but not closed by the user. */
 void ui_app_pin(fw89_app *app, bool on);
 /* Closes an app that has nothing more to show; in front, the one before it comes back. */
@@ -763,7 +798,7 @@ void ui_notice_replace(const char *title, const char *text);
 void ui_notice_close(const char *title);
 /* One the caller keeps until the user closes it, when read() runs, before run(): shown once more
    with the same read() it takes the new text. After a call. LABEL is the left softkey's, or NULL; it
-   and TITLE are translations. False: no room now. */
+   and TITLE are translations; TITLE NULL: an error. False: no room now. */
 bool ui_notice_keep(const char *title, const char *text, const char *label, void (*run)(void),
         void (*read)(void));
 bool ui_error_shown(void);

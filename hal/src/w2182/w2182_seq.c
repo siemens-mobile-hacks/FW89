@@ -480,6 +480,8 @@ void w2182_seq_bypass(const struct w2182_io *io, bool on) {
 }
 
 bool w2182_write_allowed(uint32_t reg, uint32_t value) {
+	if (reg == HAL_W2182_REG_GPIO_0_15 && value == 0x02080008u)
+		return true; /* S75v47 steady LED, doc/hw/torch-control.md. */
 	for (size_t i = 0; i < sizeof(w2182_gpio_setup) / sizeof(w2182_gpio_setup[0]); i++) {
 		if (w2182_gpio_setup[i].reg == reg && w2182_gpio_setup[i].value == value)
 			return true;

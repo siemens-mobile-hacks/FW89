@@ -619,7 +619,8 @@ static int telephony_cmd(int argc, char *argv[]) {
 	return ret;
 }
 
-/* sim atr|status|lose N: "atr" starts the card now unless it is up (three attempts, about 0.3 s
+/* sim info: Developer → SIM card in words, without the card's numbers (apps/developer/sim.c).
+   sim atr|status|lose N: "atr" starts the card now unless it is up (three attempts, about 0.3 s
    without a card) and hands one that answers to the stack; "status" only reports; "lose N" makes
    the line lose the card's answer to the next N commands (platform/sim.h sim_test_lose_answers).
    One line each: "sim: <atr|status|lose> <0|-errno>: <state>, ATR ..., STAT ..., starts <n>,
@@ -632,6 +633,10 @@ static int sim_cmd(int argc, char *argv[]) {
 	char line[256];
 	int ret = 0;
 
+	if (argc == 2 && strcmp(argv[1], "info") == 0) {
+		char *args[] = {"developer", "sim", NULL};
+		return ui_command(2, args);
+	}
 	if (argc == 2 && strcmp(argv[1], "pmic-stock") == 0) {
 		uint8_t before[3] = {0};
 
@@ -643,7 +648,7 @@ static int sim_cmd(int argc, char *argv[]) {
 	if (argc == 3 && strcmp(argv[1], "lose") == 0) {
 		sim_test_lose_answers((unsigned int)strtoul(argv[2], NULL, 0));
 	} else if (argc != 2 || (strcmp(argv[1], "atr") != 0 && strcmp(argv[1], "status") != 0)) {
-		printf("sim: usage sim atr|status|pmic-stock|lose N\n");
+		printf("sim: usage sim info|atr|status|pmic-stock|lose N\n");
 		return -1;
 	}
 	if (strcmp(argv[1], "atr") == 0)
@@ -892,7 +897,9 @@ static const struct {
 #if defined(FW89_DEBUG) && defined(FW89_DIRECT_CAMERA)
         {"camera-dump", camera_cmd, false},
         {"camera-bench", camera_cmd, false},
-        {"camera-record", camera_cmd, false},
+#endif
+#if defined(FW89_DEBUG) && defined(FW89_HAS_CAMERA)
+        {"camera-record", camera_record_cmd, false},
 #endif
         {"ffbench", ff_bench_cmd, false},
         {"audio", audio_cmd, false},
@@ -928,6 +935,9 @@ static const struct {
 #if defined(FW89_DEBUG) && defined(FW89_SGOLD_FULL) && !defined(FW89_RAMBOOT)
         {"cell-scan", cell_scan_cmd, false},
 #endif
+#if !defined(FW89_SGOLD_FULL) || !defined(FW89_RAMBOOT)
+        {"restart", restart_cmd, false},
+#endif
 #ifdef FW89_TELEPHONY
         {"sim-pin", sim_pin_cmd, false},
         {"call", call_cmd, false},
@@ -953,7 +963,6 @@ static const struct {
         {"power-info", power_info_cmd, false},
         {"power", power_cmd, false},
         {"crash-beep", crash_beep_cmd, false},
-        {"restart", restart_cmd, false},
         {"bt", bt_cmd, false},
 #ifndef FW89_RAMBOOT
         {"rww", rww_cmd, false},

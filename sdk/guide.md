@@ -65,6 +65,14 @@ The manifest macros of `fw89/package.h` describe the module:
 - `FW89_UI_APP(name, version, def)`: a UI app; `def` is its `struct fw89_app_def`. While it runs
   it is an app like the built-in ones; installed, it is in the Apps menu with the icon `def` names
   (one of `fw89/icons.h`).
+- `FW89_FILE_EXTENSION("md");` declares a file type for a UI app. Repeat on separate lines
+  for more extensions, or pass `--extension md` to the module builder. Omit the dot. Use
+  1–31 ASCII letters, digits, underscores, plus signs or hyphens, starting with a letter or digit.
+  Files and `fw89_open_file` match the final extension ignoring case and pass the full path to
+  `.open`. The first ready matching app in module name order wins, including hidden apps.
+  Built-in viewers handle unmatched files. `fw89_file_kind` keeps its built-in classification.
+  Program formats and paths in `/app/bin` stay reserved. Files handles theme and icon pack
+  installation separately.
 - `FW89_HIDDEN`: a UI app that only makes sense when another app or a file opens it. The Apps menu
   leaves it out; Settings → Apps lists it.
 - `FW89_LIBRARY(name, version)` with `FW89_EXPORT(function)` for each function or variable it
@@ -89,7 +97,7 @@ modules. `fw89pkg.py info` shows what a module imports, from whom.
 The rules of sdk/README.md hold: `fw89_*` calls only on the UI thread (a UI app's callbacks); a
 console program uses POSIX and the C library from its own task and must not call the UI.
 
-An app may detach a thread and close while it still runs (Browser does, for a name lookup): the
+An app may detach a thread and close while it still runs, for a name lookup for example: the
 module's code stays, and its RAM stays mapped, until the thread's start routine returns.
 But when the app is opened again before that, its variables are reset for the new start, so the
 thread must own its data and call nothing of the app's by then. The same goes for a library that
@@ -124,6 +132,10 @@ if (fw89_audio_capture_start(FW89_CAPTURE_RATE_WIDE, 2000, &mic) == 0) { /* 2 s 
 	fw89_audio_capture_stop(mic); /* always, after a successful start */
 }
 ```
+
+`FW89_CAPTURE_AMR` (SDK 0.94) in place of the rate gives the AMR frames of a phone whose DSP records those (the
+SGOLD ones), each ready to be written after `#!AMR\n`; other phones answer -ENOTSUP, also to a start with a NULL
+`out`, which only asks.
 
 A start fails with -EBUSY in a call or while another capture runs, -ENOTSUP for another rate or
 on a phone without the microphone path (the S66), and -ENOSYS without the audio service (host
@@ -163,6 +175,19 @@ line of 1–95 bytes of UTF-8. A package's title is its main module's (its first
 else its first module): `pkg --title` writes it there and into the package's `manifest` as a
 `title=` line; without `--title`, `pkg` copies the main module's. A module or package without one
 shows its id.
+
+## SDK versions in the App store
+
+The [App store](../doc/market.md) keeps several versions of an app and offers a phone the newest one
+that runs on its SDK:
+
+- The oldest SDK is the one the modules name with `FW89_REQUIRES("core", "0.71")`, or the one they
+  were built with if they name none. Name it when the app also runs on older firmware.
+- `fw89pkg.py pkg --sdk-max 0.89` limits a version that a newer SDK breaks (`sdk-max=0.89` in the
+  package's `manifest`). `--sdk-min` replaces the modules' oldest SDK.
+
+These limits are for the store. The phone installs a package from a file if it links, whatever
+they say; only `FW89_REQUIRES` also counts there.
 
 ## Installing
 

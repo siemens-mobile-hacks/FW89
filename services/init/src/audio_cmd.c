@@ -113,7 +113,6 @@ int audio_cmd(int argc, char *argv[]) {
 		err = print_status(b);
 	} else if (!strcmp(sub, "stats")) {
 		err = print_stats(argc > 2 && !strcmp(argv[2], "reset"));
-#ifndef FW89_SGOLD_FULL
 	} else if (!strcmp(sub, "lines")) {
 		static const char *const types[] = {"stereo", "mono", "cable"};
 		uint32_t l = accessory_lines();
@@ -124,7 +123,6 @@ int audio_cmd(int argc, char *argv[]) {
 		        !!(l & ACCESSORY_DCD), (int)kind, kind == ACCESSORY_HEADSET ? " " : "",
 		        kind == ACCESSORY_HEADSET ? types[accessory_headset_type()] : "");
 		return 0;
-#endif
 	} else if ((!strcmp(sub, "play") || !strcmp(sub, "open") || !strcmp(sub, "next")) && argc > 2) {
 		uint32_t start = argc > 3 ? (uint32_t)strtoul(argv[3], NULL, 10) : 0;
 
@@ -315,7 +313,8 @@ int mic_cmd(int argc, char *argv[]) {
 		if (stall && blocks == 100)
 			usleep(300000);
 	}
-	err = audiod_client_call(b, AUDIOD_REQ_CAPTURE_STOP, NULL, 0, NULL, TIMEOUT_MS);
+	if (!audiod_capture_shutdown(c))
+		err = audiod_client_call(b, AUDIOD_REQ_CAPTURE_STOP, NULL, 0, NULL, TIMEOUT_MS);
 	long end = audiod_capture_read(c, pcm, AUDIOD_CAPTURE_BLOCK_MAX, NULL, 1000);
 	while (end > 0)
 		end = audiod_capture_read(c, pcm, AUDIOD_CAPTURE_BLOCK_MAX, NULL, 1000);

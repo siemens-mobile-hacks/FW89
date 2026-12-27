@@ -9,6 +9,8 @@
 #include <stdbool.h>
 #include <stddef.h>
 
+#include <fw89/app.h>
+
 enum fw89_icon_group {
 	FW89_ICONS_APPS,
 	FW89_ICONS_SYSTEM, /* lists, softkeys, dialogs */
@@ -42,6 +44,13 @@ const char *fw89_icon_pack_selected(enum fw89_icon_group group);
 int fw89_icon_pack_select(enum fw89_icon_group group, const char *id);
 /* FW89's own icons in every group. */
 int fw89_icon_pack_reset(void);
+
+/* In build, after fw89_list() with rows of one kind: a strip under the list with some of the group's
+   icons, as they would be with the focused row's pack. pack gives the id of a row's, "" for FW89's
+   own icons. */
+typedef const char *(*fw89_icon_pack_row_fn)(fw89_screen *s, unsigned row);
+void fw89_icon_pack_preview(
+        fw89_screen *s, enum fw89_icon_group group, fw89_icon_pack_row_fn pack);
 
 /* Reads a .7cicons file's description: -EBADMSG if it isn't a valid one, -EPROTONOSUPPORT for
    another version of the format, -EFBIG over its limits. */

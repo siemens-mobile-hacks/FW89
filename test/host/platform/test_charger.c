@@ -14,6 +14,7 @@
 #include <string.h>
 #include <unistd.h>
 
+#include <hal/charge_tick.h>
 #include <hal/i2c.h>
 #include <hal/keypad.h>
 #include <hal/os.h>
@@ -196,12 +197,14 @@ void hal_pmic_charge_uc_high(void) {
 	charge_uc = 1;
 }
 
+static int irq_error;
+
 int hal_pmic_irq_attach(hal_pmic_irq_handler_t handler, void *arg) {
 	/* An event between the first status read and this would raise no edge. */
 	CHECK(!power_charger_known());
 	irq_handler = handler;
 	irq_arg = arg;
-	return 0;
+	return irq_error;
 }
 
 void power_off(void) {
@@ -640,6 +643,31 @@ static void test_pulse(void) {
 	CHECK((regs[D1094XX_CHARGE_CONTROL] & 0x2C) == 0);
 }
 
+static uint32_t since_off(void) {
+	struct hal_charge_pulse_state st;
+	hal_charge_pulse_state(&st);
+	return st.level ? 0 : st.since_off;
+}
+
+/* The tick knows when a steady current ends, so that no reading under it passes for a rested one. */
+static void test_rest_after_steady(void) {
+	CHECK_INT(power_tick_start(), 0);
+	power_charge_request(0, NULL);
+	fake_charge_tick(1000);
+	CHECK(since_off() >= 990);
+	CHECK_INT(power_charge_request(400, NULL), 0);
+	fake_charge_tick(50);
+	CHECK_INT(since_off(), 0);
+	CHECK_INT(charge_uc, 1);
+	CHECK_INT(power_charge_request(0, NULL), 0);
+	CHECK_INT(charge_uc, 0);
+	fake_charge_tick(3);
+	CHECK_INT(since_off(), 3);
+	power_charge_request(0, NULL);
+	fake_charge_tick(1);
+	CHECK_INT(since_off(), 4);
+}
+
 static void test_end(void) {
 	unsigned int code;
 
@@ -698,6 +726,24 @@ static void test_start_foreign(void) {
 	log_hook = NULL;
 }
 
+/* Without the PMIC's interrupt, or its thread, nothing would tell FW89 that the charger went. */
+static void test_start_deaf(bool thread) {
+	unsigned int code;
+	reset_pmic();
+	regs[D1094XX_IRQ_STATUS_1] = 0x01;
+	irq_error = thread ? 0 : -EINVAL;
+	CHECK_INT(power_charger_init(), irq_error);
+	CHECK_INT(power_charger(), POWER_CHARGER_CHARGER);
+	if (thread) {
+		CHECK(power_charge_supported());
+		power_charger_unserviced(-ENOMEM);
+	}
+	CHECK(!power_charge_supported());
+	CHECK_INT(power_charge_request(450, &code), -EPERM);
+	CHECK_INT(charge_uc, 0);
+	CHECK((regs[D1094XX_CHARGE_CONTROL] & 0x07) == 0);
+}
+
 /* The RTC's alarm switched the phone on. */
 static void test_start_alarm(void) {
 	reset_pmic();
@@ -723,6 +769,10 @@ int main(int argc, char **argv) {
 			test_start_foreign();
 		else if (!strcmp(argv[1], "alarm"))
 			test_start_alarm();
+		else if (!strcmp(argv[1], "no-interrupt"))
+			test_start_deaf(false);
+		else if (!strcmp(argv[1], "no-thread"))
+			test_start_deaf(true);
 		else
 			test_start_fails();
 		return check_result("test_charger start");
@@ -732,6 +782,7 @@ int main(int argc, char **argv) {
 	test_request();
 	test_pulse();
 	test_unplug_race();
+	test_rest_after_steady();
 	test_end();
 	return check_result("test_charger");
 }

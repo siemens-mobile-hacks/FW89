@@ -3,7 +3,7 @@
 """Music plays without a break while the phone is busy (doc/audiod.md, "Playback under load").
 
   test/emu/playback_test.py [--board el71] [--output speaker|headset|sbc|aac]
-                            [--kinds mp3,aac,flac,wav]
+                            [--kinds mp3,aac,flac,wav,amr,awb]
                             [--loads quiet,keys,...] [--seconds 40] [--gsm off|on] [--no-build]
                             [--no-memory-timing] [--allow N] [--keep-wav] [--air STALL_MS,EVERY_S]
                             [--controls N]
@@ -35,6 +35,10 @@ The loads:
 --controls N instead plays a queue of the KINDS while the menu is walked and does N things to it:
 pause, seek, next, previous, a song's end, a headset's plug. After each, the song and the place that are
 heard must be the ones the phone reports, within 2 s.
+
+--handover plays a tone of each kind to the headset instead, with GSM off, and with --gsm on switches
+GSM on meanwhile: the packet channel of the GPRS attach takes the DSP, and the ARM goes on with the
+song. The headset must get every sample once (the tone's phase), at the same level, without a click.
 """
 import argparse
 import os
@@ -72,6 +76,8 @@ KINDS = {
     'aac-48': ('m4a', 48000, ['-c:a', 'aac', '-b:a', '128k']),
     'flac': ('flac', 44100, ['-c:a', 'flac', '-sample_fmt', 's16']),
     'flac-48': ('flac', 48000, ['-c:a', 'flac', '-sample_fmt', 's16']),
+    'amr': ('amr', 8000, ['enc-nb', '7']),
+    'awb': ('awb', 16000, ['enc-wb', '8']),
     'wav': ('wav', 44100, ['-c:a', 'pcm_s16le']),
     # A cover of about 1 MB before the sound, as downloaded songs have.
     'mp3-art': ('mp3', 44100, ['-i', 'COVER', '-map', '0:a', '-map', '1:v', '-c:a', 'libmp3lame', '-b:a',
@@ -84,6 +90,9 @@ LOADS = ('hold', 'quiet', 'keys', 'apps', 'data', 'erase', 'card', 'scan', 'volu
 MIX = ('keys', 'hold', 'data', 'apps', 'card', 'screen', 'picture', 'scan', 'volume', 'java', 'erase', 'radio',
        'usb')
 WIRELESS = ('sbc', 'aac')
+TONE_HZ = 997
+TONE_DB = 0.5
+CLICK_DB = 15
 
 
 class Load:
@@ -162,7 +171,7 @@ class Load:
         self.thread.join(200)
 
 
-def fixtures(board, kinds, seconds, tmp):
+def fixtures(board, kinds, seconds, tmp, tone=False):
     made = {}
     for i, size in enumerate(('2048x1536', '1600x1200')):
         subprocess.run(['ffmpeg', '-v', 'error', '-y', '-f', 'lavfi', '-i', f'nullsrc=s={size},geq=random(1)*255:128:128',
@@ -172,11 +181,21 @@ def fixtures(board, kinds, seconds, tmp):
     for seed, kind in enumerate(kinds, 1):
         ext, rate, options = KINDS[kind]
         src, out, ref = tmp / f'{kind}.src.wav', tmp / 'card' / f'{kind}.{ext}', tmp / f'{kind}.ref.wav'
-        audio.write_wav(src, rate, continuity.noise(seconds, rate, BANDS.get(board, (300, 6000)), seed, 0.2))
+        sound = continuity.noise(seconds, rate, BANDS.get(board, (300, 6000)), seed, 0.2)
+        if tone:
+            sound = 0.5 * np.sin(2 * np.pi * TONE_HZ / rate * np.arange(seconds * rate))
+            sound = np.column_stack((sound, sound))
+        audio.write_wav(src, rate, sound)
         cover = tmp / 'card/photo0.jpg'
         options = [cover if o == 'COVER' else o for o in options]
-        for cmd in ([src, *options, out], [out, '-c:a', 'pcm_s16le', ref]):
-            subprocess.run(['ffmpeg', '-v', 'error', '-y', '-i', *cmd], check=True)
+        ffmpeg = ['ffmpeg', '-v', 'error', '-y', '-i']
+        if kind in ('amr', 'awb'):
+            raw = tmp / f'{kind}.raw'
+            subprocess.run([*ffmpeg, src, '-ac', '1', '-f', 's16le', raw], check=True)
+            subprocess.run([ROOT / 'build/host/audio/amrtool', *options, '0', raw, out], check=True)
+        else:
+            subprocess.run([*ffmpeg, src, *options, out], check=True)
+        subprocess.run([*ffmpeg, out, '-c:a', 'pcm_s16le', ref], check=True)
         made[kind] = (f'/card/{out.name}', ref)
     return made
 
@@ -218,9 +237,16 @@ def wireless(sound, name, rate, tmp, kind, load, keep):
     return *audio.read_wav(out), bad, lambda s: sound.air.excuses(heard.when(s))
 
 
+def filters(ph):
+    line = ph.cmd('fw89 dsp-info', r'dsp-info: filters [^\r\n]*' + NL, 15)
+    sbc = ph.cmd('fw89 dsp-info', r'dsp-info: sbc frames=\d+ ', 15)
+    return {k: int(v) for k, v in re.findall(r'(\w+)=(\d+)', (line or '') + ' ' + (sbc or ''))}
+
+
 def scenario(ph, kind, load, fixture, a, wav, sound=None):
     """The breaks heard, or None if the song did not play."""
     path, ref = fixture
+    before = filters(ph) if a.check_filters else {}
     ph.cmd('fw89 audio stats reset', r'audio: stats -?\d+', 15)
     log = (ph.dir / 'serial.log').stat().st_size
     if sound:
@@ -253,6 +279,14 @@ def scenario(ph, kind, load, fixture, a, wav, sound=None):
         part = x[max(0, start - 44) // 4:]
         if a.keep_wav:
             audio.write_wav(wav.with_name(f'{kind}-{load}.wav'), rate, part)
+    if a.check_filters:
+        after = filters(ph)
+        delta = {k: after[k] - before[k] for k in before.keys() & after.keys()}
+        print(f'  DSP: {delta}')
+        for key in ({'amr': 'pitch_nb', 'awb': 'pitch_wb'}.get(kind),
+                    {'aac': 'aac_corr', 'sbc': 'frames'}.get(a.output)):
+            if key and delta.get(key, 0) <= 0:
+                bad.append(f'no DSP {key}')
     report = continuity.follow(part, rate, r, ref_rate)
     print(f'{kind} {load} ({work.steps} steps): {report}')
     print(f'  phone: {text.strip()}')
@@ -273,6 +307,75 @@ def scenario(ph, kind, load, fixture, a, wav, sound=None):
         bad.append('the phone counted none')
     if not state or state['state'] != 'stopped':
         bad.append(f'state {state}')
+    return bad
+
+
+def follow_tone(x, rate):
+    """Of every 2 ms: level (dB of the median), place against an unbroken tone (samples), and what
+    isn't the tone (dB of it)."""
+    n = rate // 500
+    x = x[:len(x) // n * n].reshape(-1, n)
+    t = 2 * np.pi * TONE_HZ / rate * np.arange(x.size).reshape(x.shape)
+    found = np.empty((len(x), 2))
+    rest = np.empty(len(x))
+    for i, part in enumerate(x):
+        basis = np.column_stack((np.cos(t[i]), np.sin(t[i])))
+        found[i] = np.linalg.lstsq(basis, part, rcond=None)[0]
+        rest[i] = np.sqrt(np.mean((part - basis @ found[i]) ** 2))
+    level = np.hypot(*found.T)
+    typical = np.median(level)
+    z = found[:, 1] + 1j * found[:, 0]
+    place = np.unwrap(np.angle(z * np.conj(np.median(z.real[:250]) + 1j * np.median(z.imag[:250]))))
+    return (20 * np.log10(np.maximum(level, 1e-9) / typical), place * rate / (2 * np.pi * TONE_HZ),
+            20 * np.log10(np.maximum(rest, 1e-9) / typical))
+
+
+def handover(ph, kind, fixture, a, sound):
+    """What is wrong with a tone that the headset gets while GSM comes on."""
+    ph.cmd('fw89 radio off', r'radio: [^\r\n]*' + NL, 30)
+    emu.phone_sleep(ph.name, 3)
+    log = (ph.dir / 'serial.log').stat().st_size
+    sound.take()
+    if ph.audio(f'play {fixture[0]}') != 0:
+        return ['did not play']
+    emu.phone_sleep(ph.name, 3)
+    status = ph.cmd('fw89 audio status', r'audio: status [^\r\n]*direct=[^\r\n]*' + NL, 15) or ''
+    if 'direct=1' not in status:
+        return [f'not on the DSP: {status}']
+    if a.gsm == 'on':
+        ph.cmd('fw89 radio on', r'radio: [^\r\n]*' + NL, 30)
+    deadline = emu.PhoneDeadline(ph.name, a.seconds + 30)
+    while (ph.status() or {}).get('state') != 'stopped':
+        if deadline.expired():
+            return ['did not end']
+        time.sleep(0.5)
+    emu.phone_sleep(ph.name, 0.5)
+    rate, x, bad, excused = wireless(sound, ph.name, 44100, fixture[1].parent, kind, 'handover', a.keep_wav)
+    if x is None:
+        return bad
+    text = (ph.dir / 'serial.log').read_bytes()[log:].decode(errors='replace')
+    left = 'direct output off' in text
+    for line in re.findall(r'(?:audiod: |telephony: gprs pdch)[^\r\n]*', text):
+        print(f'  log: {line}')
+    x = audio.mono(x)
+    played = len(x) / rate
+    edge = rate // 2
+    level, place, rest = follow_tone(x[edge:-edge], rate)
+    moved = np.abs(place) > 0.5
+    print(f'{kind} handover: left the DSP {left}, {played:.2f} s, level {level.min():+.2f} to '
+          f'{level.max():+.2f} dB, moved {place[np.argmax(np.abs(place))]:+.2f} samples, '
+          f'{np.count_nonzero(moved) * 2} ms of it, noise {np.median(rest):.0f} dB, at most '
+          f'{rest.max():.0f} dB at {np.argmax(rest) / 500 + 0.5:.3f} s')
+    if a.gsm == 'on' and not left:
+        bad.append('no packet channel took the DSP')
+    if abs(played - a.seconds) > 0.1:
+        bad.append(f'{played:.2f} s of {a.seconds} s')
+    if np.abs(level).max() > TONE_DB:
+        bad.append('the level moved')
+    if moved.any():
+        bad.append('samples lost or repeated')
+    if rest.max() > np.median(rest) + CLICK_DB:
+        bad.append('a click')
     return bad
 
 
@@ -320,7 +423,8 @@ def controls(ph, a, refs, wav, seconds):
         for i in range(a.controls + 1):
             state = now(ph)
             song, want = state[0] if state else 0, None
-            what = 'start' if not i or not state or state[1] == 'stopped' else rng.choice(['pause', 'seek', 'next', 'prev', 'end', 'plug'])
+            over = not state or state[1] == 'stopped' or (song + 1 == len(refs) and state[2] > seconds - 9)
+            what = 'start' if not i or over else rng.choice(['pause', 'seek', 'next', 'prev', 'end', 'plug'])
             if what == 'pause':
                 ph.audio('pause')
                 emu.phone_sleep(ph.name, rng.choice((0.05, 0.5, 6)))
@@ -416,6 +520,12 @@ def session(a, name, tmp, files, failures, path=None, sock=None):
         for kind in a.kinds.split(','):
             if not alive(name):
                 raise RuntimeError('the phone is off')
+            if a.handover:
+                bad = handover(ph, kind, files[kind], a, sound)
+                sound.check()
+                failures += [f'{kind} handover: {", ".join(bad)}'] * bool(bad)
+                sys.stdout.flush()
+                continue
             for load in a.loads.split(','):
                 bad = scenario(ph, kind, load, files[kind], a, ph.dir / 'audio.wav', sound)
                 if bad is None:
@@ -447,12 +557,16 @@ def main():
     ap.add_argument('--allow', type=int, default=0)
     ap.add_argument('--no-build', action='store_true')
     ap.add_argument('--no-memory-timing', action='store_true')
+    ap.add_argument('--check-filters', action='store_true', help='require DSP AMR and Bluetooth filters')
     ap.add_argument('--keep-wav', action='store_true')
     ap.add_argument('--cfg', default='', help='lines of fw89-test.cfg, separated by ";"')
     ap.add_argument('--controls', type=int, default=0, metavar='N')
+    ap.add_argument('--handover', action='store_true', help='a tone to the headset while GSM comes on')
     ap.add_argument('--air', default='150,5', help='a headset: the air stands still for MS every S seconds; '
                     'after more than 500 ms the sound must be whole again within 1.5 s')
     a = ap.parse_args()
+    if a.handover and a.output != 'sbc':
+        ap.error('--handover needs --output sbc')
     name = a.name or f'{ROOT.name}-playback-{a.board}'
     if not a.no_memory_timing:
         os.environ['PMB887X_MEMORY_TIMING'] = '1'
@@ -465,7 +579,7 @@ def main():
         for d in ('data', 'card'):
             (tmp / d).mkdir()
         (tmp / 'card/fw89-test.cfg').write_text(a.cfg.replace(';', '\n') + '\n')
-        files = fixtures(a.board, a.kinds.split(','), a.seconds, tmp)
+        files = fixtures(a.board, a.kinds.split(','), a.seconds, tmp, a.handover)
         run(fw89 + ['flash', '--board', a.board, '--debug', '--base',
                     os.environ[f'FW89_FULLFLASH_{a.board.upper()}'], '--out', tmp / 'flash.bin',
                     '--data-dir', tmp / 'data'])

@@ -1,4 +1,4 @@
-# SGOLD small panels: C65, C6V, C72, SL65, CF75
+# SGOLD panels: how the stocks tell them apart and drive them
 
 ## Summary
 
@@ -10,10 +10,13 @@ register words (code 0x28, the bsp's LH15KAH2). SL65 drives a 130x130 panel with
 (code 0x2A, the bsp's L2F50250). The CF75's main 128x160 panel gets S6B33B2 byte commands
 (code 0x39). All five start the S1D13716 in 8-bit mode (40/4C/00/80/03).
 
-The selection also allows other panels. A C65 with other straps gets code 0x29 or 0x2F (both
+The selection also allows other panels. FW89 makes the same choice at start and drives every one of
+them ("Selection"). A C65 with other straps gets code 0x29 or 0x2F (both
 130x130). A C72 with GPIO52 low gets 0x36 (128x128). A CF75 with both straps low gets 0x37
 (128x160). `tools/re/stock_display.py` reads the type table from every dump, and `--check`
-compares it with `tools/boardgen/r65_display.py`.
+compares it with `tools/boardgen/r65_display.py`. `tools/re/stock_panel.py` runs a stock in the
+emulator with other straps or another panel wire and prints the words it sends;
+`test/emu/sgold_panels.py` compares them with FW89's.
 
 Inputs (SHA-256 prefixes): the clean C65v56, C72v22, SL65v53 and CF75v23 of
 `/workspace/fullflashes/clean-fullflashes` (CF75v23 `445b2fa47a6c2a78`). The run of
@@ -82,12 +85,50 @@ Functions were also created at every descriptor slot of both tables in C65, SL65
 
 ## What FW89 needs
 
-The board data (`tools/boardgen/r65_display.py`) is confirmed by the stocks for the traced types:
-c65/c6v/c72 `('s1d13716', False, 'lh15kah2', 130, 130)`, sl65 `('s1d13716', False, 'l2f50250',
-130, 130)`, cf75 `('s1d13716', False, 's6b33b2', 128, 160)`. The board table has one panel per
-board. The other panels these stocks select (C65 code 29 and 2F, C72 code 36, CF75 code 37) are
-listed under open questions. FW89 logs the straps (`sgold: display straps …`) but always drives the
-board's panel.
+The driver is `hal/src/dif/sgold_display.c`. The board data (`tools/boardgen/r65_display.py`) names each
+board's usual panel; the one found at start replaces it, with its size, and the log names it
+(`sgold: panel strap… code XX`). When the straps answer nothing the stock knows, the usual panel stays.
+
+### Selection
+
+| Phones (mobile type) | What the stock reads | Panel codes |
+|---|---|---|
+| S66, S65, SP65, CX65, CX70, M65, SK65 (0, 4, 5, 6, 15) | GPIO26 as an input, about 18 ms after each step: RS (GPIO25) low, RS high, the data line (GPIO24) low, then high | 0 with RS low and high: 26. Low, then high on the data line: 2D. Else 2C (its 1, x answer is called 27 on the S65 and S66) |
+| C65, C6V (7) | GPIO26 and GPIO52 | 1, 1: 28. 0, 1: 29. Else 2F |
+| C72 (14) | GPIO52 | 1: 28. 0: 36 |
+| SL65 (11) | nothing | 2A |
+| CF75 (10) | GPIO26 and GPIO18 | 0, 0: 37. Else 39 |
+| C75, ME75 (9, 13) | GPIO26, 10 ticks (4.615 ms) after the data line goes low, then high | 1 with it low: 3D. 1 with it high: 3C. Neither: an error and code 36; FW89 keeps 3D there |
+| CX75, M75 (1, 2) | GPIO26 after the bridge's SPI header (0060) selects one wire at a time: C0, E0, C1, 2 ticks each | C0 (FPDAT6): 31. E0 (FPDAT5): 30. C1 (FPDAT0): 32. None: 31; FW89 keeps the usual one |
+
+The probe of the first row is the same code in the CX65 (A126E548), CX70 (A11A8F38), M65 (A126EE08) and
+SK65 (A09DC5A4) stocks; S66 A0AAA160, S65 A12A5A04; C75 A08885CC; CX75 A0AC51E0 (table A0CF8858).
+
+### Contrast
+
+Every panel takes the phone's calibrated contrast v: EEFULL block 5007, byte 0 (version 0; 7F when
+the block is missing). EEFULL is at A0220000 on layout A and at A1FC0000 on layouts B and the SK65.
+
+| Code | Word sent |
+|---|---|
+| 28 | word 11 of the list: (D5 - v) << 8 |
+| 29 | 2A00 or (131 - v) and FF |
+| 2F | 25: BB - v |
+| 36 | 25: C0 - v |
+| 37 | 81: 8C - v, 05 |
+| 39 | 2A: 106 - v |
+| 2A | a v outside 6A..8C counts as 7F. 7F sends nothing; else BE 9C (below) or BE 9D (above), one more time than the distance from 7F, one tick each, then 10 ticks |
+
+Readers: C65 A11BD514 (28), A11B989C (2F); CF75 A090E6E0 (39), A0910A18 (37); SL65 A129BDF0-A129BEDC.
+The init lists below show the values of the dumps they were traced with.
+
+### Not proven
+
+- Codes 2D and 3C can't be selected in the emulator (its strap inputs don't follow the data line). FW89's
+  words for them come from the stocks' code.
+- Codes 26, 29, 2F, 36, 37 and 30 send the stock's words in the emulator, where no model of these panels
+  exists or shows them, so no picture was seen. 26 was seen on a tester's CX70.
+- No other panel than the CX70's 26, the S66's and the S65's was seen on a physical SGOLD phone.
 
 ### Bridge setup (all five)
 
@@ -111,7 +152,7 @@ board's panel.
 | Window | 04xx X start, 05xx Y start, 06xx X end, 07xx Y end (inclusive), then 1B00; full frame: 0401 0500 0682 0781 1B00 | — |
 | Pixels | RS low, RGB565 16-bit words, MSB first, row by row from the window's start | — |
 | Visible area | GRAM columns 1..130, rows 0..129 (the stock never writes column 0 or 131) | — |
-| Refresh | every few seconds the init list again, with words 11-17 changed to 5600 (C72 4A00) 041A 0500 512E 0000 00A0 (fact 14). FW89 doesn't send it | — |
+| Refresh | every few seconds the init list again, with words 11-17 changed to 5600 (C72 4A00) 041A 0500 512E 0000 00A0 (fact 14). FW89 doesn't send it. The C72 also sets its first window once before display-on | — |
 
 ### Code 2A, 130x130 (SL65; bsp L2F50250)
 
@@ -146,11 +187,10 @@ board's panel.
 | Visible area | columns 0..127, GRAM rows 2..161 | — |
 | Outer display | leave GPIO18 high; the main panel needs nothing from it | — |
 
-## CX70
+## 132x176 panels
 
-CX70v56 (a tester's phone and the dump). The type table is at A1231D18 (fact 4's codes).
-Its detection (A11A8F38-A11A900C, types 0, 4, 5 and 6) reads GPIO26 as an input, about 18 ms after
-each step: RS (GPIO25) low, RS high, the data line (GPIO24) low, then high.
+From CX70v56 (a tester's phone and the dump; type table A1231D18, fact 4's codes). The other stocks of
+the first row of "Selection" send the same words.
 
 | GPIO26 answers | Code | Panel |
 |---|---|---|
@@ -162,14 +202,15 @@ Init, frame and switch-off words were read by running the stock's routines (init
 A11C9364; draw A11CA6A8, A11CCBA4, A11C9CA0) under Unicorn with a stock RAM snapshot. FW89's built
 driver sends the same init words for all three (176, 35 and 210 words). Code 26 uses DIF CON
 FC050, 2D 7C030 with FC030 for pixels. GPIO58 moves with GPIO26 at every select. The tester's phone
-answers 0, 0 (code 26) and shows FW89 correctly; 2D was never seen on hardware. FW89 detects only
-on the CX70: the other stocks' detections weren't compared.
+answers 0, 0 (code 26) and shows FW89 correctly; 2D was never seen on hardware.
+
+Code 3C on the C75 is the PCF8882 with its own init list (C75 A090641C); 3D is the SSD1286. The CX75's
+and M75's panels behind the S1D13732 are in [sgold-sirius.md](sgold-sirius.md).
 
 ## Other SGOLD stocks
 
 Beyond the panels in `R65_DISPLAY`, each stock's table carries these display types (fact 4).
-Whether a phone can select one depends on its mobile type and straps; that was decoded only for
-C65, C72, SL65 and CF75.
+Which of them a phone can select is in "Selection".
 
 | Stocks | Extra codes in the main table |
 |---|---|
@@ -180,14 +221,8 @@ C65, C72, SL65 and CF75.
 
 ## Open questions
 
-- Which controllers codes 26, 27, 2C, 2D, 3C and 3D are (the 132x176 panels FW89 drives as
-  LR38826, SSD1286 or PCF8882), and what the S65 family's mobile type 6 path selects. The extractor
-  checks the size only for those boards.
-- Codes 29, 2F (C65), 36 (C72) and 37 (CF75) are reachable on these phones. Their init lists come
-  from code (facts 18-20) but have no trace, because the emulator's straps can't be set to select
-  them. FW89 drives only the traced types until a phone with one of them, or a strap-settable
-  emulator board, gives a trace.
-- What the C65/C72 init words and the periodic refresh words mean (contrast, temperature).
+- Which controllers codes 26, 29, 2D, 2F, 36 and 37 are.
+- What the C65/C72 periodic refresh is for.
 - Whether the S6B33B2's DC-DC steps (26 01/09/0B/0F) need waits on hardware; the stock sends
   them back to back.
-- The C6V was checked with the extractor only (no trace).
+- The C6V has no board of its own in the emulator; it ran on the C65's (`emu.py` device `siemens-c6v`).

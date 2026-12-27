@@ -46,7 +46,10 @@ void bt_pad_current(uint8_t report[3]) { memset(report, 0, 3); }
 void bt_push_progress(int progress) { (void)progress; }
 void bt_pin_start(void) {}
 void bt_network_info(const char *peer, const char *gateway) { (void)peer, (void)gateway; }
-void bt_inbox_update(const char *path, int percent) { (void)path, (void)percent; }
+void bt_inbox_start(const char *name, uint32_t length) { (void)name, (void)length; }
+void bt_inbox_got(uint32_t got) { (void)got; }
+void bt_inbox_end(const char *path, int why) { (void)path, (void)why; }
+bool bt_inbox_cancelled(void) { return false; }
 int bt_pan_start(const uint8_t a[6], const uint8_t b[6], uint16_t mtu) { (void)a, (void)b, (void)mtu; return 0; }
 int bt_pan_host(const uint8_t a[6], const uint8_t b[6], uint16_t mtu, int reverse) {
 	(void)a, (void)b, (void)mtu, (void)reverse;

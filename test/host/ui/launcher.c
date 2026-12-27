@@ -7,6 +7,7 @@
 #include <ui/core.h>
 
 int module_start_command(fw89_app *app, int argc, char *argv[]); /* module_start.c */
+void runner_note(const char *text); /* runner.c */
 
 static void probe_build(fw89_screen *s) {
 	fw89_title(s, "Probe");
@@ -24,7 +25,7 @@ static bool probe_key(fw89_screen *s, const struct fw89_key *key) {
  * they have, as Pictures does. The last two go on in the background, as Music does. */
 static bool link_key(fw89_screen *s, const struct fw89_key *key) {
 	const char *to = key->code == FW89_KC_NUM0       ? "files"
-	                 : key->code == FW89_KC_NUM0 + 3 ? "browser"
+	                 : key->code == FW89_KC_NUM0 + 3 ? "agave"
 	                 : key->code == FW89_KC_NUM0 + 8 ? "music"
 	                 : key->code == FW89_KC_NUM0 + 9 ? "settings"
 	                                                 : NULL;
@@ -39,9 +40,15 @@ static int link_create(fw89_app *app) {
 	return fw89_screen_push(app, &def, NULL) ? 0 : -1;
 }
 
+/* A path that the shell opens is told to "saw". */
 static void link_open(fw89_app *app, const char *arg) {
+	char text[48];
 	if (!strcmp(arg, "keep"))
 		fw89_app_keep_running(app, true);
+	if (arg[0] == '/') {
+		snprintf(text, sizeof(text), "open %s %s", fw89_app_def(app)->id, arg);
+		runner_note(text);
+	}
 }
 
 /* A full-screen body, as a MIDlet's. Each step of a held key opens the screen named after it, so
@@ -201,8 +208,8 @@ static int names_command(fw89_app *app, int argc, char *argv[]) {
 	return 0;
 }
 
-const struct fw89_app_def fw89_app_browser = {
-        .id = "browser", .name = "browser.name", .icon = FW89_ICON_GLOBE,
+const struct fw89_app_def fw89_app_agave = {
+        .id = "agave", .name = "agave.name", .icon = FW89_ICON_GLOBE,
         .create = link_create, .open = link_open, .menu_hidden = false};
 const struct fw89_app_def fw89_app_messages = {
         .id = "messages", .name = "messages.name", .icon = FW89_ICON_FILE_TEXT,

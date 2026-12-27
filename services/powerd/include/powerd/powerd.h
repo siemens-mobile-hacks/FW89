@@ -17,7 +17,10 @@
  *   POWERD_EVT_SHUTDOWN struct powerd_shutdown: switching off now
  * Requests (payload struct powerd_req unless noted; replies carry status 0 or a negative errno):
  *   POWERD_REQ_VIBRATE .id strength 0..100, .value milliseconds (-1 until cancelled).
- *                      Zero in either field cancels this sender's pulse.
+ *                      Zero in either field cancels this sender's pulse. With
+ *                      POWERD_VIBRATE_JAVA in .id it follows the stock's rules for a MIDlet
+ *                      (doc/hw/vibra.md, "The same MIDlet on both"). The reply's .value is the
+ *                      motor's drive, 0..84.
  *   POWERD_REQ_STATUS    reply struct powerd_status
  *   POWERD_REQ_POWEROFF  the clean switch-off (one-way is fine; it doesn't return)
  *   POWERD_REQ_ACTIVITY  a key was pressed: restarts the timers, lights the screen (the
@@ -55,8 +58,13 @@
  *   powerd: autolock
  *   powerd: alert <low|empty> percent=<n>
  *   powerd: charge state=<none|wait|active|full|fault|inhibited> reason=<..>
- *           path=<none|stepped|pulsed|on-off> code=<0-5> current=<mA> duty=<0-100> high=<mV>
- *           low=<mV> temp=<board 0.1 K|-> battery=<0.1 K|->   (on a change)
+ *           path=<none|stepped|pulsed|on-off|steady> code=<0-5> current=<mA> duty=<0-100> high=<mV>
+ *           low=<mV> temp=<board 0.1 K|-> battery=<0.1 K|->   (on a change; on the
+ *           steady path at each step of the current too)
+ *   powerd: charge steady current <limited|NOT limited> rest=<mV> code2=<mV> code4=<mV>
+ *   powerd: charge steady current stays at 150 rest=<mV> code2=<mV>
+ *   powerd: charge ended <early|full> rest=<mV>
+ *   powerd: charge starts again below <mV>
  *   powerd: charge timer ticks=<n> deadline=<n> q=<0-100> busy=<0|1> request=<mA> ret=<0|-errno>
  *   powerd: charge step q=<n> ...   (both after the state's line when something is wrong)
  *                                   SGOLD phones have one line of their own (sgold_charge.c)
@@ -101,6 +109,7 @@ enum powerd_setting {
 
 /* POWERD_REQ_SET's value for the setting's default (Settings' reset). */
 #define POWERD_VALUE_DEFAULT INT32_MIN
+#define POWERD_VIBRATE_JAVA  0x100
 
 enum powerd_fake {
 	POWERD_FAKE_MV = 1,
@@ -142,6 +151,7 @@ enum powerd_charge_path {
 	POWERD_PATH_STEPPED = 1, /* the board outside 20-40 C: 450 mA steps, code 4 */
 	POWERD_PATH_PULSED = 2,  /* idle: code 5 for 97 ms of every 10000/duty ms */
 	POWERD_PATH_ONOFF = 3,   /* in a call: code 5 on below 4100 mV, off above 4200 */
+	POWERD_PATH_STEADY = 4,  /* FW89's own (D208), the charge's end: codes 4, 3, 2 without pulses */
 };
 
 struct powerd_battery {
@@ -278,7 +288,11 @@ struct powerd_update {
 	int fd;
 };
 void powerd_update_set(const struct powerd_update *u);
-/* The least battery level an update starts at, with a charger too: nothing charges during it. */
+/* The least battery level an update starts at, with a charger too: nothing charges during it. An
+ * SGOLD phone whose battery FW89 can't read (powerd_reads_battery) starts one at any level. */
 #define POWERD_UPDATE_PERCENT 30
+#ifdef FW89_SGOLD_FULL
+bool powerd_reads_battery(void);
+#endif
 
 #endif

@@ -13,6 +13,7 @@
  *   FW89_USES("ffmpeg");                        a library it opens by itself while it runs
  *   FW89_EXPORT(readers_open);                  a library's export
  *   FW89_TITLE("Readers");                      the friendly name the phone's lists show
+ *   FW89_FILE_EXTENSION("md");                 open .md files in this UI app (repeatable)
  *   FW89_HIDDEN;                                a UI app only other apps open: not in the Apps menu
  *
  * The title is English and shown in every UI language; without one the lists show the name.
@@ -44,6 +45,7 @@
 #define FW89_REQUIRES(provider, version)  FW89_MANIFEST_RECORD("requires=" provider ">=" version "\0")
 #define FW89_USES(library)                FW89_MANIFEST_RECORD("uses=" library "\0")
 #define FW89_TITLE(text)                  FW89_MANIFEST_RECORD("title=" text "\0")
+#define FW89_FILE_EXTENSION(ext)          FW89_MANIFEST_RECORD("extension=" ext "\0")
 #define FW89_HIDDEN                       FW89_MANIFEST_RECORD("hidden=1\0")
 #define FW89_EXPORT(symbol)                                                                       \
 	__attribute__((section(".fw89.exports"), used)) static const char FW89_CAT(fw89_export_,    \

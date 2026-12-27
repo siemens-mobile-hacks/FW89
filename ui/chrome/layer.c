@@ -636,16 +636,19 @@ static const lv_image_dsc_t *boot_image(void) {
 static void build_boot(lv_obj_t *o, const char *line1, const char *line2) {
 	ui_set_bg(o, UI_C_BG, LV_OPA_COVER);
 	int32_t cap = ui_line(UI_T_CAPTION);
-	int32_t total = UI_BOOT_IMAGE + UI_SPACE_S + cap + (line2 ? UI_SPACE_S + cap : 0);
+	int32_t art = UI_SQUARE ? UI_BOOT_IMAGE * 3 / 4 : UI_BOOT_IMAGE;
+	int32_t total = art + UI_SPACE_S + cap + (line2 ? UI_SPACE_S + cap : 0);
 	int32_t top = (UI_SCREEN_H - total) / 2;
 	const lv_image_dsc_t *img = boot_image();
 	if (img) {
 		lv_obj_t *im = lv_image_create(o);
 		lv_image_set_src(im, img);
+		if (UI_SQUARE)
+			lv_image_set_scale(im, LV_SCALE_NONE * 3 / 4);
 		lv_obj_set_pos(im, (UI_SCREEN_W - (int32_t)img->header.w) / 2,
-		        top - ((int32_t)img->header.h - UI_BOOT_IMAGE) / 2);
+		        top - ((int32_t)img->header.h - art) / 2);
 	}
-	int32_t y = top + UI_BOOT_IMAGE + UI_SPACE_S;
+	int32_t y = top + art + UI_SPACE_S;
 	lv_obj_t *l = centred(o, UI_T_CAPTION, 0, line1, y);
 	lv_obj_set_style_text_color(l, ui_color(UI_C_TEXT2), 0);
 	if (line2) {
@@ -686,12 +689,13 @@ static void charge_pulse(bool on) {
 /* The charging screen's changing parts, in place: a rebuild would restart the pulse. */
 static void charging_update(void) {
 	char buf[24];
-	int level = ui_status.battery > 100 ? 100 : (int)ui_status.battery;
+	bool known = ui_status.battery != FW89_BATTERY_UNKNOWN;
+	int level = !known ? 0 : ui_status.battery > 100 ? 100 : (int)ui_status.battery;
 	ui_clock_text(buf, sizeof(buf));
 	lv_label_set_text(L.chg_clock, buf);
 	lv_obj_set_height(L.chg_fill, L.chg_inner * level / 100);
 	snprintf(buf, sizeof(buf), "%d %%", level);
-	lv_label_set_text(L.chg_pct, buf);
+	lv_label_set_text(L.chg_pct, known ? buf : "");
 	const char *state = level >= 100 ? "ui.charged" : "ui.charging";
 	if (ui_power.charge == POWERD_CHARGE_FAULT)
 		state = "ui.charge_fault";
@@ -708,10 +712,11 @@ static void build_charging(lv_obj_t *o) {
 	lv_obj_set_style_bg_opa(o, LV_OPA_COVER, 0);
 	L.chg_clock = centred(o, UI_T_CAPTION, CHG_TEXT3, "", UI_SPACE_S);
 
-	int32_t bw = UI_ICON_HERO * 9 / 10, bh = UI_ICON_HERO * 16 / 10, cap = UI_SPACE_S;
+	int32_t bw = UI_ICON_HERO * 9 / 10, bh = UI_ICON_HERO * (UI_SQUARE ? 14 : 16) / 10,
+	        cap = UI_SPACE_S;
 	int32_t head = ui_line(UI_T_HEADLINE), line = ui_line(UI_T_CAPTION);
 	int32_t total = cap + bh + UI_SPACE_S + head + UI_SPACE_S + line;
-	int32_t top = (UI_SCREEN_H - total) / 2 + UI_SPACE_S / 2;
+	int32_t top = (UI_SCREEN_H - total) / 2 + (UI_SQUARE ? 0 : UI_SPACE_S / 2);
 	lv_obj_t *nub = ui_box(o);
 	lv_obj_set_size(nub, bw - 2 * (bw * 3 / 10), cap);
 	lv_obj_set_pos(nub, (UI_SCREEN_W - bw) / 2 + bw * 3 / 10, top);
@@ -770,7 +775,7 @@ static const char *const diag_states[] = {"none", "wait", "active", "full", "FAU
 static const char *const diag_reasons[] = {"ok", "PMIC overvoltage", "overvoltage", "short",
         "unexpected charging", "timeout", "temperature", "no temperature", "no voltage",
         "unsupported", "refused"};
-static const char *const diag_paths[] = {"-", "stepped", "pulsed", "on/off"};
+static const char *const diag_paths[] = {"-", "stepped", "pulsed", "on/off", "steady"};
 
 static void diag_dk(char *buf, size_t len, int dk) {
 	if (dk < 0)
@@ -860,6 +865,8 @@ static void build_charge_diag(lv_obj_t *o) {
 	(void)t;
 	int32_t top = UI_SPACE_S + ui_line(UI_T_BODY) + UI_SPACE_S;
 	int32_t h = UI_SCREEN_H - top - ui_line(UI_T_CAPTION) - 2 * UI_SPACE_S;
+	if (UI_SQUARE)
+		h -= h % ui_line(UI_T_CAPTION);
 	L.diag_box = ui_box(o);
 	lv_obj_set_pos(L.diag_box, UI_PAD, top);
 	lv_obj_set_size(L.diag_box, UI_SCREEN_W - 2 * UI_PAD - UI_SPACE_XS, h);
@@ -965,11 +972,11 @@ static void build_modal(void) {
 			    pin_title());
 		col = ui_col(c, UI_SPACE_XS);
 		lv_obj_set_width(col, LV_PCT(100));
-		lv_obj_set_style_pad_all(col, UI_SPACE_S, 0);
+		lv_obj_set_style_pad_ver(col, UI_SQUARE ? 0 : UI_SPACE_S, 0);
 		/* Eight digits fit, and the S75's clock font has no asterisk. */
 		if (L.pin_state != PIN_DEAD)
 			ui_label(col, UI_T_HEADLINE, UI_C_DIALOG_FOREGROUND, pin_field());
-		lv_obj_t *m = ui_label(col, UI_T_BODY,
+		lv_obj_t *m = ui_label(col, UI_SQUARE ? UI_T_CAPTION : UI_T_BODY,
 			    L.pin_state == PIN_WRONG || L.pin_state == PIN_FAILED ||
 			                    L.pin_state == PIN_DIFFER || L.pin_state == PIN_DEAD
 			            ? UI_C_SEMANTIC_ERROR
@@ -979,7 +986,7 @@ static void build_modal(void) {
 		ui_label_wrap(m, 0);
 		if (L.pin_state != PIN_CHECKING && L.pin_state != PIN_DEAD)
 			l = ui_tr("ui.ok");
-		r = ui_tr("ui.cancel");
+		r = ui_tr(L.pin_state == PIN_DEAD ? "ui.ok" : "ui.cancel");
 		text[0] = '\0';
 		break;
 	}
@@ -1032,7 +1039,7 @@ static void build_modal(void) {
 			c = ui_dialog_card(area, FW89_ICON_BATTERY_WARNING, UI_C_SEMANTIC_WARNING,
 			        ui_tr("ui.battery_low"));
 			fw89_trn("ui.battery_low_text", L.value, text, sizeof(text));
-			l = ui_tr("ui.ok");
+			r = ui_tr("ui.ok");
 			break;
 		default:
 			c = ui_dialog_card(
@@ -1095,6 +1102,11 @@ static void error_drop(void) {
 static void build_error(const char *title, const char *text, const char *left) {
 	L.err_built = text;
 	L.err_left = left;
+	/* On the square screen the toast ("Checking…") would lie on the answer's text. */
+	if (UI_SQUARE && L.toast_shown) {
+		L.toast_shown = false;
+		drop(&L.toast_obj);
+	}
 	L.err_obj = ui_box(lv_layer_top());
 	lv_obj_set_size(L.err_obj, UI_SCREEN_W, UI_SCREEN_H);
 	lv_obj_t *area = ui_overlay_area(L.err_obj, true, LV_FLEX_ALIGN_CENTER);
@@ -1111,9 +1123,12 @@ static void build_error(const char *title, const char *text, const char *left) {
 	ui_label_wrap(t, 0);
 	lv_obj_update_layout(L.err_obj);
 	/* A text too long for the screen scrolls. */
-	int32_t over = lv_obj_get_height(c) + 2 * UI_PAD - lv_obj_get_height(area);
+	int32_t over = lv_obj_get_height(c) + 2 * (UI_SQUARE ? UI_SPACE_XS : UI_PAD) -
+	               lv_obj_get_height(area);
 	if (over > 0) {
 		int32_t h = lv_obj_get_height(L.err_box) - over;
+		if (UI_SQUARE)
+			h -= h % UI_TYPE_BODY_LINE;
 		lv_obj_set_height(L.err_box, h);
 		lv_obj_t *bar = ui_box(row);
 		lv_obj_set_size(bar, UI_SCROLLBAR, h);
@@ -1451,13 +1466,6 @@ void ui_shutdown_show(bool restart, int step) {
 /* The steps follow powerd's order: audio stops, then the files are synced. The UI stops audiod
    itself while "Stopping audio" shows; powerd syncs after the UI has asked and stopped drawing. */
 static void wind_down(bool restart) {
-#ifdef FW89_SGOLD_FULL
-	/* Only the off sequence is qualified on S66. */
-	if (restart) {
-		ui_toast_show(ui_tr("ui.unavailable"), FW89_ICON_INFO);
-		return;
-	}
-#endif
 	if (ui_test.trace)
 		printf("ui: %s\n", restart ? "restart" : "switch off");
 	bool audio = audio_active();

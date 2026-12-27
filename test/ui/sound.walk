@@ -10,10 +10,10 @@ expect home
 status call=incoming number=1001
 expect call
 saw ring 0 level 15 loops -1
-saw vibrate 100 1000
+saw vibrate 100 500
 elapse 2600
 wait 100
-saw vibrate 100 1000
+saw vibrate 100 500
 key soft_left
 saw vibrate 0 0
 saw ring off
@@ -28,7 +28,7 @@ status call=none
 # A volume key silences it; the call goes on ringing.
 status call=incoming number=1001
 saw ring 0 level 15 loops -1
-saw vibrate 100 1000
+saw vibrate 100 500
 key volume_up
 expect call
 saw vibrate 0 0
@@ -44,8 +44,7 @@ expect home
 key end
 expect home+sheet
 shot menu
-key up
-key center
+key 4
 expect home+sheet
 shot menu-profiles
 key down
@@ -53,7 +52,7 @@ key center
 expect home+toast
 shot vibrate-only
 status call=incoming number=1001
-saw vibrate 100 1000
+saw vibrate 100 500
 status call=none
 saw vibrate 0 0
 saw ring off resume
@@ -61,8 +60,7 @@ expect home+error+toast
 key soft_right
 # A held * on the idle screen: every ringtone off, whatever the profile, the vibration stays.
 key end
-key up
-key center
+key 4
 key up
 key center                    # Normal
 expect home+toast
@@ -71,7 +69,7 @@ expect home+toast
 text Ringtones off
 shot tones-off
 status call=incoming number=1001
-saw vibrate 100 1000
+saw vibrate 100 500
 status call=none
 saw vibrate 0 0
 saw ring off resume
@@ -87,15 +85,13 @@ key soft_right
 key star:long
 text Ringtones off
 key end
-key up
-key center
+key 4
 shot menu-silent
 key down
 key center                    # Meeting
 expect home+toast
 key end
-key up
-key center
+key 4
 key up
 key center                    # Normal
 status call=incoming number=1001
@@ -104,8 +100,7 @@ status call=none
 saw ring off resume
 key soft_right
 key end
-key up
-key center
+key 4
 key down
 key center                    # Meeting, for what follows
 # * alone still starts a number, and held in one it does nothing.
@@ -133,7 +128,7 @@ expect settings/profiles
 shot for-a-time
 status call=incoming number=1001
 saw ring 0 level 15 loops -1
-saw vibrate 100 1000
+saw vibrate 100 500
 status call=none
 saw vibrate 0 0
 saw ring off resume
@@ -148,7 +143,8 @@ saw ring 0 level 16 loops 1
 key soft_right
 saw ring off resume
 key soft_right
-text Normal, 2:00              # whole, on the narrow screen too
+# Whole, on the narrow screen too. The profile runs by the computer's clock, whose minute may turn.
+text Normal, 2:00|Normal, 1:59
 key down
 key center
 expect settings/ringtone
@@ -161,5 +157,5 @@ saw ring off resume
 expect settings/sound
 status call=incoming number=1001
 saw ring 1 level 16 loops -1
-saw vibrate 100 1000
+saw vibrate 100 500
 status call=none

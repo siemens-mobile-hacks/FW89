@@ -31,7 +31,9 @@ part. siemens-s75+spansion is an S75 with the Spansion S29WS256N (0001:227E:2230
 the owner's phone (doc/hw/nor-flash.md); +spansion-dyb the same with every sector's DYB set at
 power-up (the part's other ordering option). D+pmic-REV is board D with the emulator's PMIC part
 REV (PMIC_REVISIONS): siemens-el71+pmic-aa presents the identification 0x86 (the stock's type 4).
-D may also be a board file's path (FILE.toml).
+D+mic connects a microphone to the PMIC, which the SGOLD boards of the emulator but the CX75 and M75
+lack. D may also be a board file's path (FILE.toml). siemens-sp65 and siemens-c6v (DERIVED), which the
+emulator has no board of, are the S65's and C65's hardware with their own hardware ID.
 
 Every phone's battery is BATTERY_MV (--battery; 0 for the emulator's own, 3700 mV, which the S75
 reads as 10 %, "Battery low"): board.toml sets its BATTERY peripheral's voltage.
@@ -84,6 +86,14 @@ FLASH_VARIANTS = {
 }
 # The emulator's D1094 parts (its "revision" property) and the identification each presents, with
 # the stock's type for it (doc/hw/pmic.md fact 16). The boards' own is ed.
+# Phones built like another one: that one's board and the hardware ID straps their stock demands
+# (doc/hw/sgold-board-facts.md fact 13).
+DERIVED = {
+    'siemens-sp65': ('siemens-s65', {'HW_DET_MOB_TYPE1': 1, 'HW_DET_MOB_TYPE2': 1,
+                                     'HW_DET_MOB_TYPE3': 0, 'HW_DET_MOB_TYPE4': 0,
+                                     'HW_DET_MOB_TYPE5': 0}),
+    'siemens-c6v': ('siemens-c65', {}),
+}
 PMIC_REVISIONS = {'ed': '0x85, type 2', 'ec': '0x94, type 0', 'db': '0xFC, type 0',
                   'bb': '0x9C, type 0', 'aa': '0x86, type 4'}
 PMIC_VARIANT_RE = re.compile(r'pmic-([0-9a-f]{2})')
@@ -129,7 +139,8 @@ def flash_peripherals(path):
 def sd_slot(device):
     """Whether the emulator's board for DEVICE has a card slot (hwdb has none on the S68, D69,
     and QEMU then refuses a card); a board file it doesn't have is taken to have one."""
-    path = emulator_boards() / f'{device.split("+", 1)[0]}.toml'
+    base = device.split('+', 1)[0]
+    path = emulator_boards() / f'{DERIVED.get(base, (base,))[0]}.toml'
     return not path.exists() or 'SD_SLOT' in peripherals(path)
 
 
@@ -152,12 +163,15 @@ def board_file(device, d, battery=0):
     """The emulator's --device for DEVICE: itself, or a board file in d for D+VARIANT or a battery
     at BATTERY mV."""
     base, _, variant = device.partition('+')
-    if not variant and not battery:
+    derived = base in DERIVED
+    base, straps = DERIVED.get(base, (base, {}))
+    if not variant and not battery and not derived:
         return device
     intel_pair = device == 'siemens-s68+intel-pair'
     pmic = PMIC_VARIANT_RE.fullmatch(variant)
     swap = FLASH_SWAP_RE.fullmatch(variant)
-    if (variant and not intel_pair and not swap and variant not in FLASH_VARIANTS and
+    mic = variant == 'mic'
+    if (variant and not mic and not intel_pair and not swap and variant not in FLASH_VARIANTS and
             not (pmic and pmic.group(1) in PMIC_REVISIONS)):
         raise EmuError(f'unknown variant {variant!r}: {", ".join(FLASH_VARIANTS)}, '
                        + ', '.join(f'pmic-{r}' for r in PMIC_REVISIONS))
@@ -171,8 +185,13 @@ def board_file(device, d, battery=0):
     lines = ['[board]', f'extends = "{os.path.relpath(base_file, d)}"']
     if battery and 'BATTERY' in peripherals(base_file):
         lines += ['', '[peripheral.BATTERY]', f'props = {{ voltage = {int(battery)} }}']
+    if straps:
+        lines += ['', '[gpio.inputs]', *(f'{pin} = {level}' for pin, level in straps.items())]
     if pmic:
         lines += ['', '[peripheral.PMIC]', f'props = {{ revision = 0x{pmic.group(1).upper()} }}']
+    if mic:
+        lines += ['', '[peripheral.MICROPHONE]', 'type = "microphone"',
+                  'pins = { A = "PMIC:MIC1A", B = "PMIC:MIC1B" }', 'props = { gain = 880 }']
     if intel_pair:
         # S68 stock v31/v52, doc/hw/board-s68.md. The default S68 has no FLASH1.
         lines += ['', '[peripheral.FLASH0]', 'props = { vid = 0x0089, pid = 0x880D }',
@@ -185,7 +204,7 @@ def board_file(device, d, battery=0):
                       f'props = {{ {flash_part(*swap.group(3, 4))} }}']
         elif 'FLASH1' in flash_peripherals(base_file):
             raise EmuError(f'{base} has a second flash: give both IDs')
-    for name in flash_peripherals(base_file) if variant and not (pmic or intel_pair or swap) else ():
+    for name in flash_peripherals(base_file) if variant and not (pmic or intel_pair or swap or mic) else ():
         lines += ['', f'[peripheral.{name}]', f'props = {{ {FLASH_VARIANTS[variant]} }}']
     out = d / 'board.toml'
     out.write_text('\n'.join(lines) + '\n')
@@ -886,7 +905,7 @@ def add_start_options(p):
                    'phone records (EL71, E71, S68)')
     p.add_argument('--camera', metavar='image:PNG|video:FILE|webcam',
                    help="what the camera sees (dark without it): the EL71 and the "
-                        "E71; the S75 and S68 have no camera here")
+                        "E71 and S75")
     p.add_argument('--sdcard', metavar='DIR|IMG', help='memory card (an image is copied first)')
     p.add_argument('--bt-socket', metavar='PATH|HOST:PORT',
                    help='Bluetooth H4 server, e.g. the private bt-server-bredr from bt_peer.py')

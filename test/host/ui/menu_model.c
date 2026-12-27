@@ -67,14 +67,32 @@ int __wrap_ui_file_launch(const char *path, char *why, size_t len) {
 	return strcmp(path, "/app/bin/puzzle") ? -ENOENT : ui_app_launch("model", NULL, false);
 }
 
+static void copy_file(const char *from, const char *to) {
+	char buf[4096];
+	FILE *in = fopen(from, "rb"), *out = fopen(to, "wb");
+	for (size_t n; in && out && (n = fread(buf, 1, sizeof(buf), in)) > 0;)
+		fwrite(buf, 1, n, out);
+	if (in)
+		fclose(in);
+	if (out)
+		fclose(out);
+}
+
+/* The main menu's picture of the program is there. */
+static int icon_read(void) {
+	struct ui_image *im = ui_java_icon(jar(), UI_DENSITY_COMPACT ? 24 : 40);
+	ui_image_release(im);
+	return im ? 0 : 1;
+}
+
 static void set_duel(bool on) {
 	char jad[400];
 	snprintf(jad, sizeof(jad), "%s/duel.jad", root());
 	if (on) {
-		close(open(jar(), O_WRONLY | O_CREAT, 0644));
+		copy_file(MENU_MODEL_JAR, jar());
 		FILE *f = fopen(jad, "w");
 		if (f) {
-			fputs("MIDlet-Name: Duel\n", f);
+			fputs("MIDlet-Name: Duel\nMIDlet-Icon: /icons/ring.png\n", f);
 			fclose(f);
 		}
 	} else {
@@ -136,15 +154,17 @@ static int command(fw89_app *app, int argc, char *argv[]) {
 	bool on = argc > 1 && !strcmp(argv[1], "on");
 	if (!strcmp(what, "reset")) {
 		mkdir(root(), 0755);
+		set_duel(true); /* before the first scan of the folder */
 		sdk_port_set_dirs(root(), root());
 		jars_roots(root(), root(), root());
 		jars_dir(root());
 		menu_store_forget();
-		int err = menu_store_reset();
+		int err = menu_store_reset(0, FW89_PLACES);
+		/* The stand-ins are for the idle screen's softkeys: the menu's walks do without them. */
+		err |= fw89_menu_set(7, NULL) | fw89_menu_set(10, NULL);
 		for (unsigned i = 1; i <= 9; i++)
 			err |= speed_write(i, NULL);
 		puzzle = true;
-		set_duel(true);
 		return err;
 	}
 	if (!strcmp(what, "restart"))
@@ -157,6 +177,8 @@ static int command(fw89_app *app, int argc, char *argv[]) {
 		return place(argv);
 	else if (!strcmp(what, "listed") && argc == 2)
 		return listed(argv[1]);
+	else if (!strcmp(what, "icon"))
+		return icon_read();
 	else if (!strcmp(what, "pages"))
 		return pages();
 	else

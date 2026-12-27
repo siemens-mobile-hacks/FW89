@@ -19,6 +19,30 @@ void jar_jad(const char *path, char *jad, size_t len) {
 		jad[n - 1] = jad[n - 1] == 'R' ? 'D' : 'd';
 }
 
+bool jar_of_jad(const char *jad, char *jar, size_t len) {
+	char line[160], url[FW89_JAVA_PATH_MAX + 1] = "";
+	FILE *f = fopen(jad, "r");
+	while (f && fgets(line, sizeof(line), f)) {
+		if (strncmp(line, "MIDlet-Jar-URL:", 15) != 0)
+			continue;
+		char *v = line + 15;
+		while (*v == ' ' || *v == '\t')
+			v++;
+		v[strcspn(v, "\r\n?#")] = 0;
+		snprintf(url, sizeof(url), "%s", strrchr(v, '/') ? strrchr(v, '/') + 1 : v);
+		break;
+	}
+	if (f)
+		fclose(f);
+	const char *slash = strrchr(jad, '/');
+	const int dir = slash ? (int)(slash - jad) + 1 : 0, n = (int)strlen(jad);
+	struct stat s;
+	if (url[0] && (size_t)snprintf(jar, len, "%.*s%s", dir, jad, url) < len && stat(jar, &s) == 0)
+		return true;
+	return n > 0 && (size_t)snprintf(jar, len, "%.*s%c", n - 1, jad, jad[n - 1] == 'D' ? 'R' : 'r') < len &&
+	       stat(jar, &s) == 0;
+}
+
 int jar_utf8(const char *s, size_t max) {
 	size_t n = 0;
 	while (s[n]) {
@@ -125,6 +149,22 @@ static const struct {
         {"/" FW89_JAVA_FOLDER "/jam", "Games"},
 #endif
 };
+
+bool jar_in_folder(const char *path, const char *root) {
+	size_t n = strlen(root);
+	if (strncmp(path, root, n) || path[n] != '/')
+		return false;
+	for (size_t i = 0; i < sizeof(folders) / sizeof(folders[0]); i++) {
+		char dir[40];
+		size_t k = (size_t)snprintf(dir, sizeof(dir), "%s/%s/", folders[i].in, folders[i].name);
+		if (strncasecmp(path + n, dir, k))
+			continue;
+		const char *slash = strchr(path + n + k, '/');
+		if (!slash || !strchr(slash + 1, '/'))
+			return true;
+	}
+	return false;
+}
 
 struct walk {
 	jar_found found;

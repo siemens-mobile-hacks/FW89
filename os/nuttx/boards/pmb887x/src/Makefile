@@ -21,6 +21,9 @@ endif
 
 ifeq ($(CONFIG_PMB887X_SGOLD_FULL),y)
 CSRCS += fw89_sgold_storage.c fw89_storage_progress.c fw89_disk_resize.c fw89_storage_cut.c pmb887x_power.c fw89_logs.c fw89_crash.c
+ifneq ($(CONFIG_FW89_RAMBOOT),y)
+CSRCS += fw89_update.c
+endif
 else ifeq ($(CONFIG_FS_SIEFFS),y)
 CSRCS += fw89_data.c fw89_storage_progress.c fw89_disk_resize.c fw89_storage_cut.c fw89_logs.c fw89_crash.c fw89_hang_test.c fw89_usb_snapshot.c \
 	fw89_update.c

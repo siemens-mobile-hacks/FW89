@@ -9,17 +9,22 @@ same on every host.
   shapes  800x600 PNG (4:3, so the emulator crops 25 columns each side): a red disc, a green
           triangle, a blue square and a yellow ring on a gradient, a white frame with black
           corner blocks, a fine checkerboard
+  spot    640x512 PNG (5:4): white, with a black middle a little wider than the 4x zoom's field
   clip    160x128 (5:4), 15 frames/s, 45 frames (3 s, looped by the emulator): a white box
           crossing a gradient 6 pels a frame, the frame number in binary in the top row, a
           background hue that turns with the frame, still colour bars (20 pels each) along the
           bottom; PNG frames in AVI, which GStreamer's
           avidemux and pngdec decode losslessly
+  mosaic  the clip for a zoom: the same size, rate and length; soft random tiles, which look
+          different at every scale in every part of the picture, a turning hue, a moving box, and
+          the frame number in cells within the middle quarter, which 4x still shows
 
 The emulator scales a picture to fill the 1280x1024 sensor by nearest neighbour and crops the
 other aspect around the centre (qemu backends/videodev.c videodev_scale_frame); sensor() does the
 same here, so the tests know which input pixel each sensor pixel is.
 
-  test/emu/camera_input.py OUTDIR    writes bars.png, shapes.png and clip.avi there
+  test/emu/camera_input.py OUTDIR    writes bars.png, shapes.png, spot.png, clip.avi and
+                                     mosaic.avi there
 """
 import shutil
 import subprocess
@@ -44,6 +49,12 @@ def bars():
         img[:RAMP_TOP, i * BARS_W // 8:(i + 1) * BARS_W // 8] = c
     for i in range(16):
         img[RAMP_TOP:, i * BARS_W // 16:(i + 1) * BARS_W // 16] = i * 17
+    return img
+
+
+def spot():
+    img = np.full((BARS_H, BARS_W, 3), 255, np.uint8)
+    img[176:336, 220:420] = 0
     return img
 
 
@@ -89,33 +100,53 @@ def clip_frame(n):
     return img
 
 
-def write_clip(path):
-    """The clip as PNG frames in AVI; raises without ffmpeg."""
-    frames = b''.join(clip_frame(n).tobytes() for n in range(CLIP_FRAMES))
+def mosaic_frame(n):
+    """Frame n of the mosaic clip (RGB, CLIP_H x CLIP_W)."""
+    y, x = np.mgrid[0:CLIP_H, 0:CLIP_W]
+    tile = (y // 8 * 20 + x // 8).astype(np.uint32)
+    grey = 70 + ((tile * 2654435761 + 12345) >> 13) % 100
+    hue = n * 80 // CLIP_FRAMES
+    img = np.stack([grey + hue, grey + 20, grey + 80 - hue], -1).astype(np.uint8)
+    bx = 6 * n % (CLIP_W + 32) - 32
+    img[(x >= bx) & (x < bx + 32) & (y >= 80) & (y < 112)] = 250
+    # The frame number: two rows of three cells of 6 pels in the middle, light 1, dark 0
+    # (black and white changing places are more than the MPEG-4 encoder codes cleanly).
+    for bit in range(6):
+        top, left = 58 + bit // 3 * 6, 71 + bit % 3 * 6
+        img[top:top + 6, left:left + 6] = 210 if n >> (5 - bit) & 1 else 50
+    return img
+
+
+def write_clip(path, frame=clip_frame):
+    """A clip as PNG frames in AVI; raises without ffmpeg."""
+    frames = b''.join(frame(n).tobytes() for n in range(CLIP_FRAMES))
     subprocess.run(['ffmpeg', '-v', 'error', '-y', '-f', 'rawvideo', '-pix_fmt', 'rgb24',
                     '-s', f'{CLIP_W}x{CLIP_H}', '-r', str(CLIP_FPS), '-i', '-', '-c:v', 'png',
                     '-f', 'avi', str(path)], input=frames, check=True)
 
 
 def write(outdir):
-    """bars.png, shapes.png and (with ffmpeg) clip.avi in outdir; their paths by name."""
+    """The pictures and (with ffmpeg) clip.avi and mosaic.avi in outdir; their paths by name."""
     outdir = Path(outdir)
     outdir.mkdir(parents=True, exist_ok=True)
     out = {}
-    for name, fn in (('bars', bars), ('shapes', shapes)):
+    for name, fn in (('bars', bars), ('shapes', shapes), ('spot', spot)):
         out[name] = outdir / f'{name}.png'
         Image.fromarray(fn()).save(out[name], optimize=False)
     if shutil.which('ffmpeg'):
         out['clip'] = outdir / 'clip.avi'
         write_clip(out['clip'])
+        out['mosaic'] = outdir / 'mosaic.avi'
+        write_clip(out['mosaic'], mosaic_frame)
     return out
 
 
 def resolve(spec, outdir):
-    """A --camera value with a generated input named: image:bars, image:shapes, video:clip
-    become that file in outdir; anything else is returned unchanged."""
+    """A --camera value with a generated input named: image:bars, image:shapes, image:spot,
+    video:clip, video:mosaic become that file in outdir; anything else is returned unchanged."""
     kind, _, name = spec.partition(':')
-    if (kind, name) in (('image', 'bars'), ('image', 'shapes'), ('video', 'clip')):
+    if (kind, name) in (('image', 'bars'), ('image', 'shapes'), ('image', 'spot'),
+                        ('video', 'clip'), ('video', 'mosaic')):
         return f'{kind}:{write(outdir)[name]}'
     return spec
 

@@ -17,6 +17,8 @@
 
 #define EMOJI_COLS 7
 #define SYM_MAX    64
+/* Above and below the tallest dialog. */
+#define DIALOG_MARGIN (UI_SQUARE ? UI_SPACE_XS : UI_SPACE_S)
 
 lv_obj_t *ui_overlay_area(lv_obj_t *parent, bool scrim, lv_flex_align_t place) {
 	lv_obj_t *a = ui_box(parent);
@@ -65,6 +67,10 @@ static lv_obj_t *wrapped(lv_obj_t *parent, enum ui_type t, enum ui_color c, cons
 lv_obj_t *ui_dialog_card(lv_obj_t *area, uint16_t icon, enum ui_color tone, const char *title) {
 	lv_obj_t *c = card(area, UI_SCREEN_W - 2 * UI_PAD);
 	lv_obj_set_style_pad_all(c, UI_SPACE_M, 0);
+	if (UI_SQUARE) {
+		lv_obj_set_style_pad_ver(c, UI_SPACE_S, 0);
+		lv_obj_set_style_pad_row(c, UI_SPACE_XS, 0);
+	}
 	lv_obj_t *dh = ui_row(c, UI_SPACE_M);
 	lv_obj_set_width(dh, LV_PCT(100));
 	ui_icon(dh, icon | FW89_ICON_FILL, UI_IS_LIST, tone);
@@ -103,7 +109,7 @@ static void dialog_scroll(struct ui_dialog_state *st, int32_t to) {
 /* Cuts the text's box down to what the screen has room for, with a scrollbar. */
 static void dialog_fit(struct ui_dialog_state *st, lv_obj_t *area, lv_obj_t *c, lv_obj_t *text) {
 	lv_obj_update_layout(area);
-	int32_t over = lv_obj_get_height(c) - (UI_SCREEN_H - UI_BAR_SOFTKEY - 2 * UI_SPACE_S);
+	int32_t over = lv_obj_get_height(c) - (UI_SCREEN_H - UI_BAR_SOFTKEY - 2 * DIALOG_MARGIN);
 	if (over <= 0)
 		return;
 	lv_obj_t *box = ui_box(c);
@@ -115,7 +121,7 @@ static void dialog_fit(struct ui_dialog_state *st, lv_obj_t *area, lv_obj_t *c, 
 	int32_t full = lv_obj_get_height(text);
 	lv_obj_set_height(box, 0);
 	lv_obj_update_layout(area);
-	int32_t h = UI_SCREEN_H - UI_BAR_SOFTKEY - 2 * UI_SPACE_S - lv_obj_get_height(c);
+	int32_t h = UI_SCREEN_H - UI_BAR_SOFTKEY - 2 * DIALOG_MARGIN - lv_obj_get_height(c);
 	if (h < UI_TYPE_BODY_LINE)
 		h = UI_TYPE_BODY_LINE;
 	h -= h % UI_TYPE_BODY_LINE;
@@ -199,8 +205,8 @@ static lv_obj_t *sheet_frame(lv_obj_t *area, const char *title) {
 
 /* The rows the sheet shows: n of them from *first, the focus near the middle. */
 static unsigned sheet_window(const struct ui_sheet *sh, unsigned *first) {
-	int32_t maxh = UI_SCREEN_H - UI_BAR_STATUS - UI_BAR_SOFTKEY - UI_TYPE_CAPTION_LINE -
-	               2 * UI_SPACE_XS - 4;
+	int32_t maxh = UI_SCREEN_H - (UI_SQUARE ? 0 : UI_BAR_STATUS) - UI_BAR_SOFTKEY -
+	               UI_TYPE_CAPTION_LINE - 2 * UI_SPACE_XS - 4;
 	unsigned n = sh->count, fit = (unsigned)(maxh / UI_ROW_SINGLE);
 	if (n > fit)
 		n = fit;
@@ -325,8 +331,9 @@ static void build_symbols(fw89_screen *s, lv_obj_t *area) {
 	        ch = UI_ROW_SINGLE - 2;
 	unsigned rows = (p.count + p.cols - 1) / p.cols;
 	/* The rows that fit; the page follows the cursor. */
-	unsigned fit = (unsigned)((UI_SCREEN_H * 3 / 5) / (ch + 1)), at = s->sym_focus / p.cols,
-	         top = 0;
+	int32_t room = UI_SQUARE ? UI_SCREEN_H - UI_BAR_SOFTKEY - UI_TYPE_CAPTION_LINE - 4 * UI_SPACE_S
+	                         : UI_SCREEN_H * 3 / 5;
+	unsigned fit = (unsigned)(room / (ch + 1)), at = s->sym_focus / p.cols, top = 0;
 	if (rows > fit) {
 		top = at >= fit ? at - fit + 1 : 0;
 		rows = fit;
