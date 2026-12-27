@@ -18,7 +18,7 @@ python3 tools/sgold/universal.py --image build/sgold-132x176/fw89-sgold-132x176.
 | 2 | `FW89-<rev>_SGOLD_Apps-only_S66-…-SL65_From_0100.bin` | 0x01000000 | every version | **only** those in its name: S66, S65, SP65, CX65, CX70, M65, C65, C6V, C72, SL65 |
 | 3 | `FW89_SGOLD_Start-1_From_0008.bin` | 0x00080000 | once per phone, at the first install | all |
 
-The apps file holds Music, Java, Video and the other apps and ends with the crash log's blank sector. On the other phones
+The apps file holds Music, Java, Video and the other apps. On the other phones
 (C75, ME75, CF75, CX75, M75, SK65) this place holds the user's files: **never write the apps file there.** They get the
 apps from `…_SGOLD_Apps.pkg89` and `…_SGOLD_Java.pkg89`, opened in Files. **Copy these to the phone while it still runs the stock:**
 FW89 has no Bluetooth, USB drive or card there yet to bring them in later.

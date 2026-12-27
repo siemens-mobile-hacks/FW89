@@ -21,7 +21,7 @@
 #define FFS    0xA1200000u
 #define SECTOR 0x20000u
 #define APPS   0xA0220000u
-#define LOG    0xA07E0000u
+#define EXIT   0xA1FA0000u
 
 jmp_buf amd_panic_jmp;
 char amd_panic_msg[256];
@@ -132,10 +132,11 @@ static void test_volumes(const struct hal_cfi_chip *c) {
 		CHECK(!refused(s, 0xF0));
 	}
 	/* FW89's own disk takes the volumes' place. */
-	const uint32_t disk[][2] = {{0xA0040000u, 0xA0080000u}, {0xA1400000u, 0xA1FC0000u}};
+	const uint32_t disk[][2] = {{0xA0040000u, 0xA0080000u}, {0xA1400000u, 0xA1FA0000u}};
 	hal_cfi_sgold_disk(disk, 2);
 	CHECK(hal_cfi_clear_stock_dyb(c, FFS) == HAL_CFI_ERR_REFUSED);
-	CHECK(!hal_cfi_clear_stock_dyb(c, 0xA0040000u) && !hal_cfi_clear_stock_dyb(c, 0xA1FA0000u));
+	CHECK(!hal_cfi_clear_stock_dyb(c, 0xA0040000u) && !hal_cfi_clear_stock_dyb(c, 0xA1F80000u));
+	CHECK(hal_cfi_clear_stock_dyb(c, EXIT) == HAL_CFI_ERR_REFUSED);
 	CHECK(hal_cfi_clear_stock_dyb(c, 0xA1FC0000u) == HAL_CFI_ERR_REFUSED);
 }
 
@@ -150,17 +151,37 @@ static void test_apps(const struct hal_cfi_chip *c) {
 	hal_cfi_apps_open(0, 0);
 }
 
+/* EXIT, in a partition with the disk's end and EEFULL. */
 static void test_crash_log(const struct hal_cfi_chip *c) {
 	const uint8_t text[16] = "crash report 01";
 	struct hal_cfi_crash h;
 
-	CHECK(hal_cfi_crash_program(c, LOG, text, 16, true, 1000000, true, &h) && !amd_word_programs);
-	hal_cfi_exit_region(c, LOG, SECTOR);
-	CHECK(!hal_cfi_exit_erase(c) && hal_cfi_lock_state(c, LOG) == 1);
-	CHECK(!hal_cfi_crash_program(c, LOG, text, 16, true, 1000000, true, &h));
-	CHECK(!memcmp(amd_mem(LOG), text, 16) && hal_cfi_lock_state(c, LOG) == 1);
-	CHECK(hal_cfi_crash_program(c, LOG - 16, text, 16, true, 1000000, true, &h) ==
+	const uint32_t disk = EXIT - SECTOR;
+	static uint8_t eefull[0x40000];
+
+	memset(amd_mem(EXIT + SECTOR), 0x5A, sizeof(eefull));
+	memset(eefull, 0x5A, sizeof(eefull));
+	CHECK(hal_cfi_crash_program(c, EXIT, text, 16, true, 1000000, true, &h) && !amd_word_programs);
+	hal_cfi_exit_region(c, EXIT, SECTOR);
+	CHECK(!hal_cfi_exit_erase(c) && hal_cfi_lock_state(c, EXIT) == 1);
+	CHECK(!hal_cfi_crash_program(c, EXIT, text, 16, true, 1000000, true, &h));
+	CHECK(!memcmp(amd_mem(EXIT), text, 16) && hal_cfi_lock_state(c, EXIT) == 1);
+	CHECK(hal_cfi_crash_program(c, EXIT - 16, text, 16, true, 1000000, true, &h) ==
 	        HAL_CFI_ERR_REFUSED);
+	CHECK(hal_cfi_crash_program(c, EXIT + SECTOR, text, 16, true, 1000000, true, &h) ==
+	        HAL_CFI_ERR_REFUSED);
+
+	/* The disk erases beside it: outside a panic later, at one after the erase. */
+	memset(amd_mem(disk), 0, 16);
+	CHECK(!hal_cfi_lock_state(c, disk) && !hal_cfi_erase_start(c, disk) && amd_busy(disk));
+	CHECK(hal_cfi_crash_program(c, EXIT + 16, text, 16, true, 1000000, false, &h) == HAL_CFI_ERR_BUSY);
+	CHECK(!hal_cfi_crash_program(c, EXIT + 16, text, 16, true, 1000000, true, &h) && !amd_busy(disk));
+	CHECK(!memcmp(amd_mem(EXIT + 16), text, 16) && *amd_mem(disk) == 0xFF);
+	CHECK(hal_cfi_lock_state(c, EXIT) == 1 && !hal_cfi_lock_state(c, disk));
+	while (hal_cfi_poll(c, disk) == 1)
+		;
+	CHECK(!memcmp(amd_mem(EXIT + SECTOR), eefull, sizeof(eefull)));
+	hal_cfi_exit_region(NULL, 0, 0);
 }
 
 int main(void) {

@@ -27,5 +27,5 @@ unsigned fw89_sgold_data_parts(uint32_t (*parts)[2], unsigned max);
 struct hal_cfi_chip;
 const struct hal_cfi_chip *fw89_sgold_chip(void);
 
-/* Flash images: keeps every stock-volume access out while on (the crash log's erase, exitflash). */
+/* Flash images: keeps every stock-volume access out while on (EXIT's erase, exitflash). */
 void fw89_sgold_storage_hold(bool on);

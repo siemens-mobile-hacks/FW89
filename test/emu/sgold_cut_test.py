@@ -8,7 +8,7 @@ with the application image installed.
            (sieffs's SGOLD recovery, in its writable mount) and writes nothing outside them; the
            next start finds nothing to repair.
   refused: a block of /config that holds files is erased: more than a cut explains. The storage is
-           damaged, the setup screen offers the erase, and not a byte changes.
+           damaged, the setup screen offers the erase, and only EXIT changes.
   cuts:    the machine stops during OBEX uploads that replace a file on /Cache. Every start
            after it mounts all volumes writable; another file there stays whole, and the replaced
            one is the old one, the new one, the new one's beginning or gone (lib/obex truncates it
@@ -28,7 +28,7 @@ import time
 
 from obex_test import names, sieobex
 from sgold_format import PROMPT, boot, switched_off
-from sgold_full import Console, EMU, FAULT, ROOT, package, require, run, wait
+from sgold_full import Console, EMU, FAULT, ROOT, but_exit, package, require, run, wait
 from sgold_storage import RANGES
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'tools/emu'))
 import emu  # noqa: E402
@@ -117,7 +117,7 @@ def damage(name, installed, flash):
     require(all(first.values()), f'not every volume repaired: {first}')
     after = flash.read_bytes()
     require(after[where['FFS_C']:where['FFS_C'] + 6] == b'FFS_C\0', 'the block has no header')
-    for a, b in ((0, 0x260000), (0x800000, 0x1000000)):
+    for a, b in ((0, 0x200000), (0x220000, 0x260000), (0x800000, 0x1000000)):
         require(after[a:b] == data[a:b], 'changed bytes outside the stock storage')
     second = repairs(start(name, flash))
     require(not any(second.values()), f'repaired again: {second}')
@@ -133,7 +133,7 @@ def refused(name, installed, flash):
         wait(con, PROMPT + 'damaged')
         key('f2')
         switched_off(name)
-    require(flash.read_bytes() == data, 'the flash changed')
+    require(but_exit(flash.read_bytes()) == but_exit(data), 'the flash changed')
     print(f'refused: block {block:07x} with files erased: damaged, nothing written', flush=True)
 
 

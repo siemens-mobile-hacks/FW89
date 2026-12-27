@@ -133,12 +133,12 @@ class AppsImage(unittest.TestCase):
                                 self.assertFalse(a < e and s < b, f'{s:#x}-{e:#x} covers {name}')
 
     def test_sgold_apps_clear_of_stock(self):
-        """The SGOLD layouts' apps ranges miss every stock volume, the kept sectors and the crash log."""
+        """The SGOLD layouts' apps ranges miss every stock volume, the kept sectors, EXIT and FW89's windows."""
         sys.path.insert(0, str(ROOT / 'tools/re'))
         import stock_volumes
         for lay, ranges in boardgen.SGOLD_APPS.items():
             used = [r for v in boardgen.SGOLD_MAPS[lay].values() for r in v]
-            used += stock_volumes.APPS_RESERVED['a' if lay == 'a' else 'b']
+            used += [boardgen.SGOLD_EXIT[lay], *stock_volumes.WINDOWS]
             for s, e in ranges:
                 for a, b in used:
                     with self.subTest(layout=lay, range=f'{s:#x}-{e:#x}'):

@@ -39,8 +39,8 @@ firmware into the app, which is all an FW89 app is.
 |---|---|---|---|
 | EL71, E71, S68, C81 | A0800000 | 16 MiB | 24 MiB |
 | S75 | A0800000 | 16 MiB | 22 MiB |
-| SGOLD layout A (S66, S65, …) | flash offset 1000000–17E0000, then from 1800000 | 7.875 MiB | 13.875 MiB |
-| SGOLD layouts B (C75, CX75, …) | A0000–200000 and 220000–7E0000, then from E00000 | 7.25 MiB | 17.25 MiB |
+| SGOLD layout A (S66, S65, …) | flash offset 1000000–1800000 and on | 8 MiB | 14 MiB |
+| SGOLD layouts B (C75, CX75, …) | A0000–200000 and 220000–800000, then from E00000 | 7.375 MiB | 17.375 MiB |
 
 - It ends where `/data` starts. The user chooses that in Settings → Storage → Erase drives, and with
   the stock's volumes it has all they leave unused
@@ -75,10 +75,8 @@ EL71, E71, S68 and C81: writable while the image fits the fw region. With the im
 aren't offered. S75: all writable with a release image. A
 debug image that reaches into partition 4 makes that partition flasher only.
 
-Layout A (S66): A1000000–A15FFFFF is writable, and the PC tools place packages only there. The piece from A1600000 shares its partition with the
-crash log sector. It is left out while the crash log is armed, and flasher only when it isn't
-([hw/sgold-flash.md](hw/sgold-flash.md)). Layouts B: the BCORE, stock-table and crash log partitions
-overlap the area, so only 400000–600000 is writable. The part from 1800000 (A) or E00000 (B) is all
+SGOLD layout A: all writable. Layouts B: BCORE, FW89's Start and the stock's table are in the partitions
+0–400000, so 400000–800000 is writable ([hw/sgold-flash.md](hw/sgold-flash.md#apps-area)). The part from 1800000 (A) or E00000 (B) is all
 writable.
 
 ### Writing safely
@@ -469,8 +467,7 @@ made, and so what `flash` and the kit take):
 
 - **Apps:** music, agave, j2me, pictures, video, viewer, pdfviewer, archives, camera,
   calculator, calendar, notes, converter, date_calc, stopwatch, countdown, alarm, gallery, world_time,
-  recorder, disk_usage. On SGOLD agave is built but not preinstalled: with it the S66's
-  apps area has no room for Java's files and a dictionary.
+  recorder, disk_usage.
 - **Libraries:** ffmpeg, ffmpeg-extra (not preinstalled on SGOLD), videoengine (in video), javavm (in j2me), codecs (with flacdec, aacdec, mp3dec and aacenc on SGOLD2), cjkfont, t9en, t9ru, icons (the icon packs as its files).
 
 RAM boots and the S66 shell have no apps area and keep what they include built in, except that RAM

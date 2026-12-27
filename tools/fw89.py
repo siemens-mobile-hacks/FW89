@@ -1274,21 +1274,18 @@ SGOLD_APPS_START = 0xA1000000
 
 
 def sgold_apps(image, packages):
-    """The apps area of layout A (S66, D114: 1000000-17E0000) with PACKAGES preinstalled for the
+    """The apps area of layout A (S66, D114: 1000000-1800000) with PACKAGES preinstalled for the
     image's core, as bytes."""
     sys.path.insert(0, str(ROOT / 'tools/appstore'))
     import appstore
-    start, size, block = SGOLD_APPS_START, 0x7E0000, 0x20000
-    # The phone leaves out the partition it shares with its crash log (A1600000 on,
-    # fw89_apps_flash.c): a package there would not be found.
-    usable = 0x600000
+    start, size, block = SGOLD_APPS_START, 0x800000, 0x20000
     elf = image.with_suffix('.elf')
     version = re.search(r'FW89_API_VERSION_MAJOR (\d+).*?FW89_API_VERSION_MINOR (\d+)',
                         (ROOT / 'sdk/include/fw89/version.h').read_text(), re.S)
     core = appstore.core_description(elf, f'{version[1]}.{version[2]}')
     data = bytearray(b'\xff' * size)
     if packages:
-        print(appstore.install(data, start, [(start, usable, block, False)], core,
+        print(appstore.install(data, start, [(start, size, block, False)], core,
                                [Path(p).resolve() for p in packages]), end='')
     return bytes(data)
 

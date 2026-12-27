@@ -895,7 +895,7 @@ restarts FW89 behind powerd's back, raw memory access, formatting, network clien
 
 What the serial console shows goes through a RAM ring to `/data/fw89var/logs/dmesg.log`, without
 blocking a thread or an interrupt, in debug and release images. A crash writes a record in the
-stock's format to the EXIT region (SGOLD: a sector of its own), stops the phone, and becomes
+stock's format to the EXIT region, stops the phone, and becomes
 `crash-<n>.log` at the next start. FW89's records are ones the stock accepts, and a panic never
 erases flash. The log is for faults: a turn-off as asked, an empty battery and one taken out get no
 record, though the stock writes one for each. Restarting after a crash was rejected. SGOLD2 plays the
@@ -1033,7 +1033,7 @@ See [apps-store.md](apps-store.md#the-record-format).
   apps area. Files, the terminal and Settings do it, as a job with a progress dialog
   ([apps-store.md](apps-store.md#installing-updating-uninstalling)).
 - On SGOLD, Erase drives formats FW89's own disk (`SGOLD_DISK` in boardgen) and leaves BCORE, the
-  startup sector, EELITE, EEFULL, FW89's body, the stock partition tables and the crash log sector
+  startup sector, EELITE, EEFULL, FW89's body, the stock partition tables and EXIT
   alone ([storage.md](storage.md#flash-maps-of-the-sgold-phones)).
 
 ## D117. SGOLD and SGOLD2 images are the same wherever the hardware allows

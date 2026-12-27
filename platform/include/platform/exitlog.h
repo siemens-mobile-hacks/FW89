@@ -81,6 +81,11 @@ struct exitlog_fault {
 };
 void exitlog_fault(struct siesexit_exit *e, const struct exitlog_fault *in);
 
+/* A record made by the two above, as the stock with this record version writes it: the SGOLD's has an
+ * abort as type 2 and a 1 in a turn-off's field_0e. The version is fw89_board()->exit_version. */
+#define EXITLOG_VERSION_SGOLD 3u
+void exitlog_as_stock(struct siesexit_exit *e, uint8_t version);
+
 struct exitlog_crash {
 	siesexit_flash *f;
 	struct siesexit_scan s;

@@ -130,11 +130,11 @@ Start (its first part is another one in each build) is still taken, to go back t
 
 | Layout | Phones | Firmware | Apps area |
 |---|---|---|---|
-| `a` | S66, S65, SP65, CX65, CX70, M65, C65, C6V, C72, SL65 | 80000–A0000, 840000–E00000 | 1000000–17E0000 |
-| `b88`, `b72`, `b56`, `sk65` | C75, ME75, CF75, CX75, M75, SK65 | the same | A0000–200000, 220000–7E0000 |
+| `a` | S66, S65, SP65, CX65, CX70, M65, C65, C6V, C72, SL65 | 80000–A0000, 840000–E00000 | 1000000–1800000 |
+| `b88`, `b72`, `b56`, `sk65` | C75, ME75, CF75, CX75, M75, SK65 | the same | A0000–200000, 220000–800000 |
 
 Nothing else, whatever the file says: BCORE, EELITE, EEFULL, the stock's EXIT and partition table, its
-volumes, FW89's disk and the crash log are outside. The phone's layout is the one FW89 found in its
+volumes and FW89's disk are outside. The phone's layout is the one FW89 found in its
 flash at the start, not its name. The updater gets it in the request, takes the ranges from its own copy
 of the board data (`platform/power/updater_runs.c`), and the NOR driver has a list of its own
 (`hal_cfi_sgold_update()`). `flashmap.updater_sgold` compares the two for every sector. A block the

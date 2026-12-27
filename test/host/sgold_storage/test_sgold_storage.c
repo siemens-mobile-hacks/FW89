@@ -252,9 +252,10 @@ int hal_cfi_settle(void) {
 	return stuck ? HAL_CFI_ERR_BUSY : 0;
 }
 
-/* The rest of the port: nothing the storage of these tests depends on. */
+static uint32_t exit_armed; /* the crash log's sector, 0: none */
 void hal_cfi_exit_region(const struct hal_cfi_chip *c, uint32_t start, uint32_t size) {
-	(void)c, (void)start, (void)size;
+	CHECK(!size || (c && c->base <= start && size == SECTOR));
+	exit_armed = size ? start : 0;
 }
 
 /* Flash that is the apps area's: code, no disk's block. */
@@ -543,15 +544,15 @@ static void put32(uint32_t addr, uint32_t v) {
 static void make_table(const struct fw89_sgold_map *map, uint32_t window) {
 	uint32_t entry = window + 0x100, name = window + 0x200, pairs = window + 0x400;
 	memset(nor(window), 0, 0x2000);
-	for (unsigned v = 0; v < 4; v++, entry += TABLE_ENTRY, name += 0x20) {
+	for (unsigned v = 0; v < 5; v++, entry += TABLE_ENTRY, name += 0x20) {
 		struct stock s = {.vol = v < 3 ? &map->volume[v] : NULL};
 		unsigned n = s.vol ? volume_blocks(s.vol) : 1;
-		strcpy((char *)nor(name), s.vol ? s.vol->name : "BCORE");
+		strcpy((char *)nor(name), s.vol ? s.vol->name : v == 3 ? "BCORE" : "EXIT");
 		put32(entry, name);
 		put32(entry + 0x14, n);
 		put32(entry + 0x18, pairs);
 		for (unsigned i = 0; i < n; i++, pairs += 8) {
-			put32(pairs, s.vol ? sector(&s, i) : NOR_BASE);
+			put32(pairs, s.vol ? sector(&s, i) : v == 3 ? NOR_BASE : map->exit.start);
 			put32(pairs + 4, SECTOR);
 		}
 	}
@@ -979,8 +980,8 @@ static void reads_beside_erase(void) {
 	START({
 		CHECK(fw89_sgold_storage() == 0);
 		unsigned n = flashmap_refusals(r, 32);
-		/* Seven places no volume may have, and the volumes' three outer ends: inside they touch. */
-		CHECK(n == 10);
+		/* Eight places no volume may have, and the volumes' three outer ends: inside they touch. */
+		CHECK(n == 11);
 		for (unsigned i = 0; i < n; i++)
 			CHECK(r[i].err == FLASHMAP_ERR_REFUSED);
 	});
@@ -1050,7 +1051,9 @@ static void install_below(uint32_t at) {
 
 static void check_border(uint32_t want, enum fw89_storage_state state_now) {
 	CHECK(fw89_sgold_storage() == 0 && fw89_storage_state() == state_now);
-	CHECK(eelite_kept == !strcmp(stock_map->name, "a"));
+	CHECK(eelite_kept == !strcmp(stock_map->name, "a") && exit_armed == stock_map->exit.start);
+	CHECK(!hal_cfi_writable(exit_armed, SECTOR) &&
+	      !memcmp(nor(exit_armed), pristine + (exit_armed - NOR_BASE), SECTOR));
 	const struct fw89_sgold_run *run = shared_run(stock_map);
 	uint32_t start, end = fw89_sgold_apps_more(&start);
 	if (end != want)

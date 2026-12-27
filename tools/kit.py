@@ -196,8 +196,8 @@ def build_flash(image, phones, out, logs, env, debug):
         for name, (_, data) in sgold_universal.files(
                 img, f'FW89-{env["FW89_KIT_REV"]}_SGOLD', apps.read_bytes()).items():
             (stage / name).write_bytes(data)
-        # Java apart, so that it can be left out; a running S66 has no memory to install FFmpeg.
-        for name, only, without in (('Apps', (), ('j2me', 'ffmpeg')), ('Java', ('j2me',), ())):
+        # Java apart, so that it can be left out; a running S66 has no memory to install FFmpeg or Agave.
+        for name, only, without in (('Apps', (), ('j2me', 'ffmpeg', 'agave')), ('Java', ('j2me',), ())):
             packages_file(stage / f'FW89-{env["FW89_KIT_REV"]}_SGOLD_{name}.pkg89',
                           ROOT / f'build/{image}/packages', env, log.with_name(f'update-{image}.log'),
                           only, without)

@@ -202,6 +202,23 @@ void exitlog_fault(struct siesexit_exit *e, const struct exitlog_fault *in) {
 	}
 }
 
+static bool cpu_fault(const struct siesexit_exit *e) {
+	return e->type == SIESEXIT_TYPE_CPU ||
+	       (e->type == SIESEXIT_TYPE_EXIT && e->version == EXITLOG_VERSION_SGOLD &&
+	               (e->code == SIESEXIT_CODE_UNDEF || e->code == SIESEXIT_CODE_DABORT ||
+	                       e->code == SIESEXIT_CODE_PABORT));
+}
+
+void exitlog_as_stock(struct siesexit_exit *e, uint8_t version) {
+	e->version = version;
+	if (version != EXITLOG_VERSION_SGOLD)
+		return;
+	if (e->type == SIESEXIT_TYPE_CPU)
+		e->type = SIESEXIT_TYPE_EXIT;
+	else if (e->type == SIESEXIT_TYPE_TURNOFF)
+		e->field_0e = 1;
+}
+
 int exitlog_crash_begin(struct exitlog_crash *c, siesexit_flash *f,
         const char *const info[SIESEXIT_INFO_STRINGS], const struct siesexit_exit *e) {
 	int ret;
@@ -616,7 +633,7 @@ void exitlog_name(const struct siesexit_exit *e, char *buf, size_t size) {
 		snprintf(buf, size, "%s", ours ? g_turnoff_short[n] : text[0] ? text : g_turnoff_short[0]);
 		return;
 	}
-	if (e->type == SIESEXIT_TYPE_CPU && file[0]) {
+	if (cpu_fault(e) && file[0]) {
 		for (char *p = file; *p; p++)
 			*p = *p == '_' ? ' ' : *p == '!' && !p[1] ? 0 : *p;
 		const bool at = !strncmp(text, address, sizeof(address) - 1);
@@ -691,10 +708,10 @@ int exitlog_text(siesexit_flash *f, uint32_t off, char *buf, size_t size) {
 	add(&t, "%s%s%s\n", file, file[0] && text[0] ? " " : "", text);
 	add(&t, "#%u %s", seq,
 	        turnoff                           ? "turn-off"
+	        : cpu_fault(&e)                   ? "CPU fault"
 	        : e.type == SIESEXIT_TYPE_EXIT    ? "exit"
 	        : e.type == SIESEXIT_TYPE_SEXIT   ? "exit within an exit"
 	        : e.type == SIESEXIT_TYPE_RESTART ? "restart"
-	        : e.type == SIESEXIT_TYPE_CPU     ? "CPU fault"
 	                                          : "unknown");
 	add(&t, " 0x%04x counter %lu\n", e.code, (unsigned long)e.counter);
 	if (e.time && gmtime_r(&when, &tm))

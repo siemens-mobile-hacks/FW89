@@ -134,9 +134,9 @@ class Keys:
         emu.phone_sleep(self.name, pause)
 
 
-def settings_path(board):
+def settings_path():
     """Home > Menu > Settings > Storage > the row after Erase drives, Finish format: the last."""
-    return full_path(board)
+    return full_path()
 
 
 def first_start(name, board, log, press, a, out):
@@ -159,7 +159,7 @@ def first_start(name, board, log, press, a, out):
                                      r'ui-state: home keys \d+', '--timeout', 10):
         raise Failed('END at the question did more than answer it')
     at = len(log())
-    keys = settings_path(board)
+    keys = settings_path()
     for key in keys[:-1]:
         press(key)
     # Not a golden: the row's neighbours show the phone's free space and the clock.

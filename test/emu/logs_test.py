@@ -38,14 +38,15 @@ make the stock erase or compact it).
 --spansion (S75): the same on the phone with a Spansion flash, every sector protected at power-up,
 with the stock's volumes and EXIT log as installing leaves them.
 
-SGOLD (--board s66|s65, D117): the release sgold-132x176 image on the board's stock. It has no
+SGOLD (--board s66|s65|c75|sk65, D117): the release sgold-132x176 image on the board's stock. It has no
 console, so the faults come in through the emulator's gdb server at a key press (a data abort on
-the UI thread; every watchdog client's timeout cut to 1 ms), and the crash log sector (layout A,
-0x17E0000) is read from the flash file: the first start's header and firmware info, two crashes
+the UI thread; every watchdog client's timeout cut to 1 ms), and EXIT is read from the flash file: the
+first start's firmware info and turn-off behind the stock's own records, two crashes
 each written at the panic and copied and checked at the next start, a watchdog stop, the
-compaction.
+compaction, a header as from the factory. EELITE and EEFULL stay as they were. The run's last flash
+with the stock's OS put back is flash-<name>-stock.bin.
 
-  test/emu/logs_test.py --board el71|e71|s75|s68|c81|s66|s65 [--name N] [--no-build] [--spansion]
+  test/emu/logs_test.py --board el71|e71|s75|s68|c81|s66|s65|c75|sk65 [--name N] [--no-build] [--spansion]
 """
 import argparse
 import json
@@ -66,6 +67,8 @@ import data_image  # noqa: E402
 from key_log import QEMU_KEYS  # noqa: E402
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'tools/emu'))
 import emu  # noqa: E402
+sys.path.insert(0, str(ROOT / 'tools'))
+from boardgen import boardgen  # noqa: E402
 
 EMU = [sys.executable, str(ROOT / 'tools/emu/emu.py')]
 FW89 = [sys.executable, str(ROOT / 'tools/fw89.py')]
@@ -79,10 +82,9 @@ CUT = r'logs: the last run ended without a switch-off, its last line is from up=
 CPU_LINE = re.compile(r'(?<! )cpu: run=[^\n]* cpu_mhz=\d+\n')
 KIND = 0x89
 NOTE = 0xFFFE  # the payload that says what was cut (platform/exitlog.h)
-# SGOLD flash images (D117): the release image, no console; the crash log sector of layout A.
-SGOLD = ('s66', 's65')
+# SGOLD flash images (D117): the release image, no console.
+SGOLD = ('s66', 's65', 'c75', 'sk65')
 CRASH_CLICK = [('44', '24'), ('46', '5F'), ('42', '08')]
-SGOLD_CRASHLOG = 0x17E0000
 OK_STATUS = (0xFE, 0xFC, 0xF8, 0xF0, 0xE0, 0xC0, 0x80, 0x00)
 SHORT_MS = 120
 # What FW89 wrote at /data's top before D113 (all of it now under /data/fw89var).
@@ -152,10 +154,10 @@ class Phone:
 
 
 def region(board):
-    """EXIT's flash offset, size and layout: the board's, or on SGOLD the crash log sector of its
-    map (doc/hw/sgold-flash.md "Crash log"; the S66 and S65 are layout A)."""
+    """EXIT's flash offset, size and layout."""
     if board in SGOLD:
-        return SGOLD_CRASHLOG, 0x20000, 'contiguous'
+        start, end = boardgen.SGOLD_EXIT[boardgen.R65_MAPS[board][0]]
+        return start, end - start, 'contiguous'
     fm = json.loads((ROOT / 'build' / f'{board}-debug' / 'gen' / 'flashmap.json').read_text())
     r = next(r for r in fm['flash']['region'] if r['name'] == 'EXIT')
     layout = tomllib.loads((ROOT / f'boards/{board}.toml').read_text())['exit']['layout']
@@ -747,7 +749,7 @@ def sg_cycle(a, name, n):
 
 def sg_crash(a, name, flash, failures):
     """A data abort on the UI thread (r0 unmapped, pc at a load through r0): the panic writes the
-    report into the crash log sector and the phone stops. Returns (seq, flash after)."""
+    report into EXIT and the phone stops. Returns (seq, flash after)."""
     phone, gdb = sg_boot(a, name, flash, [f'set $r0 = 0x{UNMAPPED:x}',
                                           f'set $pc = 0x{sg_load_r0():x}'])
     if not phone:
@@ -787,16 +789,19 @@ def check_sgold(a, base, name):
     flash.unlink(missing_ok=True)
     package(a.board, Path(base).read_bytes(), SG_ELF.with_suffix('.img').read_bytes(), flash)
     failures = []
+    stock = Exit(a.board, base)
+    print(f'logs: the stock\'s EXIT: {len(stock.exits())} records, 0x{stock.free:x} free', flush=True)
+    unread = sum(1 for r in stock.exits() if r[1] == 0xF8 and r[2] != 1)
+    copied = rf'{unread} crash{"" if unread == 1 else "es"} copied'
     try:
-        # The first start arms the sector and writes the block header, FW89's firmware info and the
-        # turn-off: the emulator's PMIC starts with TURNOFF_REASON 01, an overvoltage.
+        # The first start writes FW89's firmware info and the turn-off behind the stock's records: the emulator's PMIC starts with TURNOFF_REASON 01, an overvoltage.
         phone, _ = sg_boot(a, name, flash)
         if not phone:
             return ['no UI on the first start']
         text = phone.text(0)
-        for what in (r'sgold: crash log at a17e0000',
+        for what in (rf'sgold: crash log in EXIT at {0xA0000000 + region(a.board)[0]:08x}',
                      r'pmic: id 0x\w\w \(Dialog model 4 revision \d+\), last turn-off 0x01 overvoltage-vbatt',
-                     r'logs: EXIT 0 crashes copied, turn-off Overvoltage_VBATT recorded \(0\), firmware '
+                     rf'logs: EXIT {copied}, turn-off Overvoltage_VBATT recorded \(0\), firmware '
                      r'info written'):
             if not phone.wait_after(0, what, 30):
                 failures.append(f'first start: no "{what}"')
@@ -810,28 +815,43 @@ def check_sgold(a, base, name):
             failures.append('reset: the turn-off is not "not recorded"')
         phone.wait_after(start, READY, 120)
         emu_ok('wait', name, '--seconds', 4)
+        text = phone.text(0)
         first = Exit(a.board, sg_cycle(a, name, 0))
         stock_safe(first, 'first start', failures)
-        if [r[2] for r in first.records] != [1, 2, 3] or first.exits()[0][2:4] != (1, 9):
-            failures.append(f'first start: EXIT kinds {[r[2] for r in first.records]}, {first.exits()}, '
-                            'not header, info, turn-off')
+        # What the stock had stays, its unread records marked checked. A log without room for a whole
+        # crash report is rewritten first, with the stock's newest exits.
+        n = len(stock.records)
+        exits, before = ([r[4] for r in e.records if r[2] == 3] for e in (first, stock))
+        compacted = re.search(r'logs: EXIT .*, compacted,', text)
+        was, now = ([(*r[:3], 0xF0 if r[2] == 3 else r[3], r[4]) for r in e.records[:n]]
+                    for e in (stock, first))
+        if compacted:
+            print(f'logs: first start: compacted, {len(exits) - 1} of the stock\'s exits kept', flush=True)
+            if stock.free > 0x9000 or len(exits) < 20 or exits[:-1] != before[1 - len(exits):]:
+                failures.append(f'first start: compacted at 0x{stock.free:x} free, {len(exits)} exits')
+        elif was != now or [r[2] for r in first.records[n:]] != [2, 3]:
+            failures.append(f'first start: {len(first.records)} records on {n} of the stock\'s, the new '
+                            f'kinds {[r[2] for r in first.records[n:]]}')
+        elif first.records[-1][4][4:6] != b'\3\1' or first.exits()[-1][2:4] != (1, 9) or \
+                first.records[-1][4][10] != 1:
+            failures.append(f'first start: the turn-off is {first.exits()[-1]}')
 
         # D101 on SGOLD: two panics, each copied at the next start and marked checked.
         flash = SG_OUT / f'flash-{name}-cycle0.bin'
-        for n in (1, 2):
+        for n in range(unread + 1, unread + 3):
             seq, flash = sg_crash(a, name, flash, failures)
             if seq is None:
                 return failures
             e = Exit(a.board, flash)
             stock_safe(e, f'crash {n} before the start', failures)
             rec = [x for x in e.exits() if x[0] == seq]
-            if not rec or rec[0][1] != 0xF8 or rec[0][2] != 7:
-                failures.append(f'crash {n}: no unchecked type-7 exit record seq {seq}: {rec}')
+            if not rec or rec[0][1] != 0xF8 or rec[0][2:5] != (2, 0x205, 'Data_Abort!'):
+                failures.append(f'crash {n}: no unchecked exit record of an abort, record seq {seq}: {rec}')
             data, statuses, why = e.report(seq)
             if data is None or any(st != 0xF8 for st in statuses):
                 failures.append(f'crash {n}: the report of seq {seq}: {why or statuses}')
             else:
-                print(f'logs: crash {n}: EXIT seq {seq} type 7 "{rec[0][4]}", report {len(data)} '
+                print(f'logs: crash {n}: EXIT seq {seq} "{rec[0][4]}", report {len(data)} '
                       f'bytes in {len(statuses)} parts', flush=True)
             phone, _ = sg_boot(a, name, flash)
             line = rf'logs: crash report /data/fw89var/logs/crash-{n}\.log from EXIT seq {seq}: '
@@ -887,10 +907,38 @@ def check_sgold(a, base, name):
         if not phone or not phone.wait_after(0, r'logs: EXIT [^\n]*, compacted,', 60):
             failures.append('compaction: no "compacted" in the logs: EXIT line')
         emu_ok('stop', name)
-        done = Exit(a.board, ROOT / 'build/run' / name / 'flash.bin')
+        done_flash = sg_cycle(a, name, 'compacted')
+        done = Exit(a.board, done_flash)
         stock_safe(done, 'after the compaction', failures)
         if done.free <= full.free + 0x2000:
             failures.append(f'compaction: 0x{done.free:x} free after it')
+
+        # As a phone leaves the factory: the stock uses 0x200 bytes behind such a header. The flash of the
+        # first start, as no copy of the log for a rewrite is on it.
+        flash = SG_OUT / f'flash-{name}-new.bin'
+        shutil.copyfile(SG_OUT / f'flash-{name}-cycle0.bin', flash)
+        data, (start, size, _) = bytearray(flash.read_bytes()), region(a.board)
+        data[start:start + size] = b'\0\0\1\xF8' + b'\xFF' * (size - 4)
+        flash.write_bytes(data)
+        phone, _ = sg_boot(a, name, flash)
+        if not phone or not phone.wait_after(0, r'logs: EXIT [^\n]*, compacted,', 60):
+            failures.append('a new phone: no "compacted" in the logs: EXIT line')
+        emu_ok('stop', name)
+        new = Exit(a.board, ROOT / 'build/run' / name / 'flash.bin')
+        stock_safe(new, 'a new phone', failures)
+        if new.records[0][1] != 1 or [r[2] for r in new.records] != [1, 2, 3]:
+            failures.append(f'a new phone: records {[r[:4] for r in new.records]}')
+
+        # EXIT's neighbours in its partition and the rest FW89 never writes.
+        last, was = done_flash.read_bytes(), Path(base).read_bytes()
+        for region_name, runs in boardgen.SGOLD_MAPS[boardgen.R65_MAPS[a.board][0]].items():
+            for at, end in runs:
+                if region_name in ('BCORE', 'EELITE', 'EEFULL') and last[at:end] != was[at:end]:
+                    failures.append(f'{region_name} was written')
+        restored = SG_OUT / f'flash-{name}-stock.bin'
+        restored.unlink(missing_ok=True)
+        package(a.board, Path(base).read_bytes(), SG_ELF.with_suffix('.img').read_bytes(), done_flash,
+                restore=restored, after_run=True)
     finally:
         emu_ok('stop', name)
     return failures

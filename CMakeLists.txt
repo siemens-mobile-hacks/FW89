@@ -228,7 +228,7 @@ if(FW89_PACKAGED_APPS STREQUAL "default")
 	endif()
 	# Built but not preinstalled: the 8 MiB apps area has no room for them beside the others.
 	if(FW89_SGOLD_FULL)
-		set(FW89_PACKAGES_ON_REQUEST agave cjkfont ffmpeg-extra)
+		set(FW89_PACKAGES_ON_REQUEST cjkfont ffmpeg-extra)
 	endif()
 elseif(FW89_PACKAGED_APPS STREQUAL "none")
 	set(FW89_PACKAGED)
@@ -260,7 +260,7 @@ if(NOT FW89_RAMBOOT AND NOT FW89_SGOLD_SHELL)
 	set(FW89_ICONS_PACKAGE ON)
 endif()
 # Ogg Vorbis and AMR-WB in the "codecs" library package (D131; services/audiod/decoder), and on
-# SGOLD2 the other codecs the image can do without: SGOLD's packages have only 6 MiB (D114).
+# SGOLD2 the other codecs the image can do without: SGOLD's packages have only 8 MiB (D114).
 if(NOT FW89_RAMBOOT AND NOT FW89_SGOLD_SHELL)
 	set(FW89_DEC_LIBRARY ON)
 	if(NOT FW89_SGOLD_FULL)

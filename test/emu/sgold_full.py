@@ -21,7 +21,7 @@ import stock_light  # noqa: E402  (on the path through sgold_shell)
 sys.path.insert(0, str(ROOT))
 from tools.sgold import audio, contract  # noqa: E402
 from tools.sgold.flasher import prepare  # noqa: E402
-from tools.sgold.layout_plan import MAX_RANGES, PARTS, SECTOR, blocks  # noqa: E402
+from tools.sgold.layout_plan import EXIT, MAX_RANGES, PARTS, SECTOR, blocks  # noqa: E402
 from tools.fw89 import build_mksieffs  # noqa: E402
 from tools.sgold.full import package, validate  # noqa: E402
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'tools/emu'))
@@ -64,6 +64,12 @@ KEYS = {'terminal': 'kp_multiply up up up kp_enter', 'apps': '7', 'music': '8', 
 RECORD = False
 REGIONS = {'home': (0, 94, 132, 176), 'terminal': (0, 0, 132, 15), 'settings': (0, 16, 132, 110),
            'files': (0, 64, 132, 176), 'end-menu': (0, 100, 132, 176)}
+
+
+def but_exit(flash):
+    """The flash without the stock's EXIT, where every start may add records (D101)."""
+    start, end = EXIT
+    return flash[:start] + flash[end:]
 
 
 def check_ram_clock(log, trace):
@@ -446,6 +452,7 @@ def check_restored_data(base, image, used, tmp):
     package('s66', base, image, used, restore=restored, after_run=True)
     actual = used.read_bytes()
     expected = bytearray(base)
+    expected[0x200000:0x220000] = actual[0x200000:0x220000]  # the stock's EXIT, the crash log
     expected[0x260000:0x800000] = actual[0x260000:0x800000]
     expected[0x1800000:] = actual[0x1800000:]
     require(expected != base, 'no persistent edits')
@@ -480,7 +487,7 @@ def check_flasher(base, image, flash, tmp):
     prepare(base, image, kit)
     installed = apply(base, kit / 'install')
     require(installed == flash.read_bytes(), 'Flasher offsets do not reproduce emulator image')
-    installed[0x1000000:0x17E0000] = b'P' * 0x7E0000  # installed packages
+    installed[0x1000000:0x1800000] = b'P' * 0x800000  # installed packages
     require(apply(installed, kit / 'undo-os-only') == base, 'OS rollback mismatch')
     for lo, hi in MAX_RANGES:
         installed[lo:hi] = b'X' * (hi - lo)
