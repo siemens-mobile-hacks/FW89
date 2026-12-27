@@ -33,7 +33,21 @@
 
 #include "check.h"
 #include "internal.h"
+#include "jar_icons.h"
 #include "sdk_port.h"
+
+/* The icons have a test of their own (test/host/apps/test_jar_icons.c). */
+void jar_icons_load(void) {
+}
+
+void jar_icons_prune(uint32_t card, const char *(*path)(const void *ctx, unsigned i), const void *ctx,
+        unsigned n) {
+	(void)card, (void)path, (void)ctx, (void)n;
+}
+
+void jar_icons_dir(const char *dir) {
+	(void)dir;
+}
 
 static char settings_dir[512], apps_dir[512];
 

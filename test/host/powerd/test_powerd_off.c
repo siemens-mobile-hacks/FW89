@@ -248,8 +248,8 @@ void powerd_state_save(int key, int32_t value) {
 void powerd_io_tidy(bool on) {
 	(void)on;
 }
-int safefile_mkdirs(const char *dir) {
-	(void)dir;
+int powerd_leave_mark(const char *path) {
+	(void)path;
 	return -EROFS;
 }
 void platform_log_console(const char *text, size_t len) {

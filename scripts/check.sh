@@ -257,6 +257,15 @@ emu_tests() {
 				emu_test sgold-battery-$phone s66 '^(skipped|low|empty|charger|PASS|FAIL)' test/emu/sgold_battery.py --no-build --phone $phone
 			fi
 		done
+		# The stock's restart from the END menu and the console, and FW89 starting again; 2 min each.
+		if opted sgold-restart; then
+			emu_test sgold-restart s66 '^(END|console|PASS|FAIL)' test/emu/sgold_restart.py --no-build
+		fi
+		for phone in s65 cx70 sp65 sl65 sk65 cx65 m65 c65 c6v c72 c75 cf75 cx75 m75 me75; do
+			if opted sgold-restart-$phone; then
+				emu_test sgold-restart-$phone s66 '^(skipped|END|console|PASS|FAIL)' test/emu/sgold_restart.py --no-build --phone $phone
+			fi
+		done
 		# Files' drives on the S66: Phone, Cache and Config (FFS, FFS_B, FFS_C); Config opens
 		if opted sgold-files; then
 			emu_test sgold-files s66 '^(PASS|FAIL)' test/emu/sgold_files.py --no-build
@@ -465,7 +474,8 @@ emu_tests() {
 	# The same with /data/fw89var/java/nojit: the interpreter alone, where the collections hit
 	# interpreted frames (patch 0017).
 	emu_test java-nojit 'el71 s75' '^(java:|FAIL|PASS)' test/emu/java_test.py --no-build --nojit
-	# Apps shows each suite's own icon (test/emu/<board>/goldens/java-icons-*.png), and
+	# Apps and the main menu have each suite's own icon, read from its jar only once, also over a
+	# restart. The list against test/emu/<board>/goldens/java-icons-*.png, and
 	# decoding the icon of a game-sized jar takes less than half a second.
 	emu_test java-icons 'el71 s75' '^(java_icons_test|FAIL|PASS)' test/emu/java_icons_test.py --no-build
 	# Apps has every Java program in its first frame, and follows changes in place.
@@ -585,6 +595,10 @@ emu_tests() {
 	# each stage's cost, the sound
 	emu_test camera-record-cam 'el71 e71' '^(mp4|avi|camera |FAIL|PASS)' \
 		test/emu/camera_record_cam_test.py --no-build
+	# The zoom during a recording, by the console and by the keys: every picture whole and at one
+	# step, the steps in order, the times and the sound across them
+	emu_test camera-zoom-record 'el71 e71 s75' '^(mp4|avi|zoom|FAIL|PASS)' \
+		test/emu/camera_zoom_record_test.py --no-build
 	# player: every built-in sample from the idle screen against the host render, the Music
 	# walk against test/emu/<board>/goldens/player-*.png, a card's track
 	emu_test player 'el71 s75' '^(play|ui|card|lag|folder|open|0[1-6]-|FAIL|PASS)' test/emu/player_test.py --no-build
@@ -613,6 +627,9 @@ emu_tests() {
 	# delete, rename, new folder, Unicode names, the card pulled mid-copy), /data checked with
 	# "fw89 card tree", the card image on the host and with fsck.vfat -n
 	emu_test files 'el71 s75' '^(files_test|FAIL|PASS)' test/emu/files_test.py --no-build
+	# Install for .jar files in Files: test/emu/files-install.walk with FW89's own MIDlets, onto the card
+	# and the phone, a new version with its saved data, the card pulled mid-copy
+	emu_test files-install 'el71 s75' '^(files_install_test|FAIL|PASS)' test/emu/files_install_test.py --no-build
 	# Files' drives installed over the stock FFS: Cache and Config next to Phone and the card, and
 	# Config read-only on a damaged FFS_2 (test/emu/files-drives*.walk)
 	emu_test files-drives 'el71' '^(files_drives_test|FAIL|PASS)' test/emu/files_drives_test.py --no-build
@@ -738,6 +755,10 @@ emu_tests() {
 			emu_test "bluetooth-$mode" el71 "^(bluetooth:|PASS|FAIL)" test/emu/bluetooth_files_test.py --no-build "--$mode"
 		fi
 	done
+	# What the user sees of files that arrive: doc/ui/README.md, "Receiving files"
+	if bt_opted bluetooth-receive; then
+		emu_test bluetooth-receive 'el71 s75' '^(bluetooth:|PASS|FAIL)' test/emu/bt_receive_test.py --no-build
+	fi
 	if bt_opted bluetooth-files; then
 		emu_test bluetooth-files el71 "^(bluetooth:|PASS|FAIL)" test/emu/bluetooth_files_test.py --no-build
 	fi
@@ -1006,8 +1027,8 @@ changed_sources() {
 # is made.
 declare -A NEEDED_BY=(
 	[sgold-full]='sgold-full sgold-recorder disk-fill sgold-light sgold-light-s65 sgold-charge sgold-charge-s65 sgold-charge-cx70 sgold-charge-sl65 sgold-charge-sk65 sgold-charge-cx65 sgold-charge-m65 sgold-charge-c65 sgold-charge-sp65 sgold-charge-c6v sgold-charge-c72 sgold-charge-c75 sgold-charge-cf75 sgold-charge-cx75 sgold-charge-m75 sgold-charge-me75 sgold-battery sgold-battery-s65 sgold-battery-cx70 sgold-battery-sl65 sgold-battery-sk65 sgold-battery-cx65 sgold-battery-m65 sgold-battery-c65 sgold-battery-sp65 sgold-battery-c6v sgold-battery-c72 sgold-battery-c75 sgold-battery-cf75 sgold-battery-cx75 sgold-battery-m75 sgold-battery-me75 sgold-files sgold-files-bench sgold-rtc sgold-audio sgold-audio-c65 sgold-audio-unknown sgold-storage sgold-format sgold-format-unread sgold-cut-format sgold-cut sgold-bootsvc sgold-boards sgold-noffs sgold-java-midi sgold-cpu-star sgold-click-off sgold-logs sgold-reemit obex-speed' [sgold-full-ram]='sgold-storage-ram sgold-audio-ram sgold-full-ram sgold-rtc-ram sgold-s65-card-ram'
-	[sgold-full-debug]='sgold-recorder sgold-mic sgold-mic-c65 sgold-mic-c6v sgold-mic-cx75 phone-smoke sgold-disk sgold-panels sgold-update-disk-c75 sgold-console sgold-console-cx70 sgold-update-data sgold-update-disk sgold-update-refused sgold-update-c75 sgold-update-cx75 sgold-update-refused-c75' [sgold-shell]='sgold-shell sgold-r65 sgold-sirius sgold-sk65 sgold-package' [sgold-bare]='sgold-bare' [sgold-nsh]='sgold-nsh' [bare]='bare-hello' [nsh]='nuttx-nsh' [release]='fw89-release files-bench'
-	[debug]='! uart-probe sgold-recorder sgold-mic sgold-mic-c65 sgold-mic-c6v sgold-mic-cx75 sgold-disk sgold-panels sgold-update-disk-c75 sgold-console sgold-console-cx70 sgold-update-data sgold-update-disk sgold-update-refused sgold-update-c75 sgold-update-cx75 sgold-update-refused-c75 sgold-storage-ram sgold-logs sgold-reemit sgold-files-bench sgold-boards sgold-noffs sgold-bootsvc sgold-rtc sgold-rtc-ram sgold-format sgold-format-unread sgold-cut-format sgold-cut sgold-storage sgold-audio sgold-audio-c65 sgold-audio-unknown sgold-audio-ram sgold-full sgold-light sgold-light-s65 sgold-charge sgold-charge-s65 sgold-charge-cx70 sgold-charge-sl65 sgold-charge-sk65 sgold-charge-cx65 sgold-charge-m65 sgold-charge-c65 sgold-charge-sp65 sgold-charge-c6v sgold-charge-c72 sgold-charge-c75 sgold-charge-cf75 sgold-charge-cx75 sgold-charge-m75 sgold-charge-me75 sgold-files sgold-full-ram sgold-s65-card-ram sgold-java-midi sgold-cpu-star sgold-click-off sgold-shell sgold-r65 sgold-sirius sgold-sk65 sgold-package sgold-bare sgold-nsh bare-hello nuttx-nsh fw89-release haltest haltest-fail haltest-card gsm-sync gsm-l1'
+	[sgold-full-debug]='sgold-restart sgold-restart-s65 sgold-restart-cx70 sgold-restart-sp65 sgold-restart-sl65 sgold-restart-sk65 sgold-restart-cx65 sgold-restart-m65 sgold-restart-c65 sgold-restart-c6v sgold-restart-c72 sgold-restart-c75 sgold-restart-cf75 sgold-restart-cx75 sgold-restart-m75 sgold-restart-me75 sgold-recorder sgold-mic sgold-mic-c65 sgold-mic-c6v sgold-mic-cx75 phone-smoke sgold-disk sgold-panels sgold-update-disk-c75 sgold-console sgold-console-cx70 sgold-update-data sgold-update-disk sgold-update-refused sgold-update-c75 sgold-update-cx75 sgold-update-refused-c75' [sgold-shell]='sgold-shell sgold-r65 sgold-sirius sgold-sk65 sgold-package' [sgold-bare]='sgold-bare' [sgold-nsh]='sgold-nsh' [bare]='bare-hello' [nsh]='nuttx-nsh' [release]='fw89-release files-bench'
+	[debug]='! sgold-restart sgold-restart-s65 sgold-restart-cx70 sgold-restart-sp65 sgold-restart-sl65 sgold-restart-sk65 sgold-restart-cx65 sgold-restart-m65 sgold-restart-c65 sgold-restart-c6v sgold-restart-c72 sgold-restart-c75 sgold-restart-cf75 sgold-restart-cx75 sgold-restart-m75 sgold-restart-me75 uart-probe sgold-recorder sgold-mic sgold-mic-c65 sgold-mic-c6v sgold-mic-cx75 sgold-disk sgold-panels sgold-update-disk-c75 sgold-console sgold-console-cx70 sgold-update-data sgold-update-disk sgold-update-refused sgold-update-c75 sgold-update-cx75 sgold-update-refused-c75 sgold-storage-ram sgold-logs sgold-reemit sgold-files-bench sgold-boards sgold-noffs sgold-bootsvc sgold-rtc sgold-rtc-ram sgold-format sgold-format-unread sgold-cut-format sgold-cut sgold-storage sgold-audio sgold-audio-c65 sgold-audio-unknown sgold-audio-ram sgold-full sgold-light sgold-light-s65 sgold-charge sgold-charge-s65 sgold-charge-cx70 sgold-charge-sl65 sgold-charge-sk65 sgold-charge-cx65 sgold-charge-m65 sgold-charge-c65 sgold-charge-sp65 sgold-charge-c6v sgold-charge-c72 sgold-charge-c75 sgold-charge-cf75 sgold-charge-cx75 sgold-charge-m75 sgold-charge-me75 sgold-files sgold-full-ram sgold-s65-card-ram sgold-java-midi sgold-cpu-star sgold-click-off sgold-shell sgold-r65 sgold-sirius sgold-sk65 sgold-package sgold-bare sgold-nsh bare-hello nuttx-nsh fw89-release haltest haltest-fail haltest-card gsm-sync gsm-l1'
 	[ram-bare]='ramboot' [ram-debug]='ramboot ramboot-mmc ramboot-stock imgcheck paging restart update-ram-card update-ram-data memory-packages-ram' [bsp-boot]='uart-probe bootsvc sgold-bootsvc sgold-storage-ram sgold-rtc-ram sgold-audio sgold-audio-c65 sgold-audio-unknown sgold-audio-ram sgold-full sgold-files sgold-full-ram sgold-s65-card-ram sgold-java-midi sgold-cpu-star sgold-click-off sgold-shell sgold-r65 sgold-sirius sgold-sk65 sgold-package sgold-bare sgold-nsh ramboot ramboot-mmc ramboot-stock imgcheck paging update-ram-card update-ram-data'
 	[mksieffs]='*' [host-tools]='audiod player flac-dsp idle playback-filters-sbc playback-filters-aac'
 	[card-image]='haltest-card' [mp3-model]='mp3-dsp aac-dsp aac-dsp-gprs aac-dsp-handover mp3-dsp-handover'

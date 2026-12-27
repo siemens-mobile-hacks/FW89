@@ -99,18 +99,9 @@ int hal_pmic_stock_boot_rest(uint8_t before[3]);
 int hal_pmic_rf_supplies_on(void);
 
 /*
- * FW89's crash sound on the PMIC's key-click generator (doc/hw/pmic.md "Crash sound", D101):
- * the stock's fatal-exit writes (one long click) with a different tone and a double click, so
- * an FW89 crash is told apart by ear. panic: from the panic path with interrupts masked (polled
- * I2C without locks, busy waits, the PMIC watchdog served); otherwise through hal_pmic_write
- * with sleeps (`fw89 crash-beep`). -EPERM in RAM-boot images (not a stock write, D38).
+ * Crash melody on PM_RINGIN (D101). A panic uses polled I2C and busy waits with the watchdog
+ * served. The console preview sleeps and restores the route. RAM boots return -EPERM.
  */
-struct hal_pmic_beep_step {
-	uint8_t reg, value;
-	uint32_t wait_us; /* after the write */
-};
-extern const struct hal_pmic_beep_step hal_pmic_crash_beep_steps[];
-extern const unsigned int hal_pmic_crash_beep_nsteps;
 int hal_pmic_crash_beep(bool panic);
 /*
  * The stock's click on a key press (doc/hw/pmic.md fact 39; pmic-stock-writes.md): the key-click

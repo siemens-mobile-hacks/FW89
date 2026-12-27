@@ -72,6 +72,11 @@ bool platform_log_enabled(void) {
 	return true;
 }
 
+int safefile_mkdirs(const char *dir) {
+	(void)dir;
+	return 0;
+}
+
 int platform_log_dir(void) {
 	return busy ? -EBUSY : 0;
 }

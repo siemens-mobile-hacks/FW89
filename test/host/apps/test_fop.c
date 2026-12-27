@@ -18,6 +18,7 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
+#include <fw89/app.h>
 #include <fw89/fs.h>
 #include <fw89/system/fop.h>
 
@@ -971,6 +972,287 @@ static void test_every_failure(void) {
 	CHECK(fop_remove_tree(at("two")) == 0);
 }
 
+/* --- Several entries in one operation ------------------------------------------------------- */
+
+/* many/from: a, b, c (3 bytes each) and D with d1, d2; many/to is empty. */
+static void many_folder(void) {
+	fop_remove_tree(at("many"));
+	mkdir(at("many"), 0755);
+	mkdir(at("many/from"), 0755);
+	mkdir(at("many/from/D"), 0755);
+	mkdir(at("many/to"), 0755);
+	text("many/from/a", "n:a");
+	text("many/from/b", "n:b");
+	text("many/from/c", "n:c");
+	text("many/from/D/d1", "n:1");
+	text("many/from/D/d2", "n:2");
+}
+
+/* The same with an a, a b and a D/d1 at the destination. */
+static void many_taken(void) {
+	many_folder();
+	mkdir(at("many/to/D"), 0755);
+	text("many/to/a", "old a");
+	text("many/to/b", "old b");
+	text("many/to/D/d1", "old 1");
+	text("many/to/D/own", "own");
+}
+
+static struct fop_list *many_list(const char *dir) {
+	struct fop_list *l = fop_list_new(at(dir));
+	CHECK(l && !fop_list_add(l, "D", true) && !fop_list_add(l, "a", false) &&
+	        !fop_list_add(l, "b", false) && !fop_list_add(l, "c", false));
+	return l;
+}
+
+struct answer {
+	enum fop_both both;
+	bool all;
+};
+
+/* Scans and runs L as Files does; the questions get answers[] in turn, then a cancel. */
+static int several(int kind, struct fop_list *l, const char *to, const struct answer *answers,
+        unsigned n, struct fop_progress *p, unsigned *asked) {
+	struct fop_scan scan;
+	struct fop_there there;
+	char dst[FOP_PATH_MAX];
+	int err;
+	snprintf(dst, sizeof(dst), "%s", to);
+	*asked = 0;
+	fop *op = fop_start_list(FOP_SCAN, l, kind == FOP_DELETE ? NULL : dst, FOP_REFUSE, FOP_ASK, NULL,
+	        0, &err);
+	CHECK(op && fop_finish_scan(op, &scan, &there) == 0);
+	calls = 0;
+	counting = true;
+	op = fop_start_list(kind, l, kind == FOP_DELETE ? NULL : dst, FOP_DECIDE, FOP_ASK, &scan, 0,
+	        &err);
+	CHECK(op);
+	for (;;) {
+		fop_get(op, p);
+		if (p->finished)
+			break;
+		if (p->asking) {
+			unsigned i = (*asked)++;
+			if (i < n)
+				fop_answer(op, answers[i].both, answers[i].all);
+			else
+				fop_cancel(op);
+			while (p->asking && !p->finished && i >= n)
+				fop_get(op, p);
+		}
+		usleep(200);
+	}
+	err = fop_finish(op);
+	counting = false;
+	return err;
+}
+
+static void test_several(void) {
+	struct fop_progress p;
+	struct fop_scan s;
+	struct fop_there t;
+	unsigned asked;
+	int err;
+	static char to[FOP_PATH_MAX];
+	snprintf(to, sizeof(to), "%s", at("many/to"));
+
+	/* What the scan says of all of them, and of what is there. */
+	many_taken();
+	CHECK(chmod(at("many/from/c"), 0444) == 0);
+	struct fop_list *l = many_list("many/from");
+	CHECK(!fop_list_add(l, "gone", false));
+	fop *op = fop_start_list(FOP_SCAN, l, to, FOP_REFUSE, FOP_ASK, NULL, 0, &err);
+	CHECK(op && fop_finish_scan(op, &s, &t) == 0);
+	CHECK(s.files == 5 && s.dirs == 1 && s.bytes == 15 && s.protected == 1);
+	CHECK(t.both == 3 && t.both_bytes == 9 && t.folders == 1 && !l->twice);
+	CHECK(l->items[0].files == 2 && l->items[0].bytes == 6 && l->items[4].files == 0);
+	fop_list_put(l);
+
+	/* Two names a drive takes for one. */
+	l = fop_list_new(at("many/from"));
+	fop_list_add(l, "Ärger", true);
+	fop_list_add(l, "b", false);
+	fop_list_add(l, "ärger", false);
+	op = fop_start_list(FOP_SCAN, l, to, FOP_REFUSE, FOP_ASK, NULL, 0, &err);
+	CHECK(op && fop_finish_scan(op, &s, &t) == 0 && l->twice);
+	CHECK(fw89_same_name(fop_list_name(l, l->twice_at), "Ärger"));
+	fop_list_put(l);
+
+	for (int d = 0; d < 2; d++) {
+		across = d ? to : NULL;
+		for (int kind = FOP_COPY; kind <= FOP_MOVE; kind++) {
+			bool move = kind == FOP_MOVE;
+
+			many_folder();
+			l = many_list("many/from");
+			CHECK(several(kind, l, to, NULL, 0, &p, &asked) == 0);
+			CHECK(!asked && p.items_done == 4 && p.copied == 5 && p.files == 5 && p.index == 5);
+			CHECK(p.done == 15 && p.total == 15 && !p.failed[0]);
+			CHECK(has("many/to/a", "n:a") && has("many/to/c", "n:c") && has("many/to/D/d2", "n:2"));
+			CHECK(entries("many/from") == (move ? 0 : 4) && entries("many/to") == 4);
+			fop_list_put(l);
+
+			/* "For all" holds from one entry to the next, and inside the folders. */
+			many_taken();
+			l = many_list("many/from");
+			CHECK(several(kind, l, to, (struct answer[]){{FOP_INTO, false}, {FOP_OVERWRITE, true}},
+			              2, &p, &asked) == 0);
+			CHECK(asked == 2 && p.items_done == 4 && p.copied == 5);
+			CHECK(has("many/to/D/d1", "n:1") && has("many/to/D/own", "own"));
+			CHECK(has("many/to/a", "n:a") && has("many/to/b", "n:b"));
+			CHECK(entries("many/to") == 4 && entries("many/from") == (move ? 0 : 4));
+			fop_list_put(l);
+
+			/* One by one. What is skipped isn't a failure, and a move leaves it. */
+			many_taken();
+			l = many_list("many/from");
+			CHECK(several(kind, l, to,
+			              (struct answer[]){{FOP_SKIP, false}, {FOP_KEEP, false}, {FOP_SKIP, false}},
+			              3, &p, &asked) == 0);
+			CHECK(asked == 3 && p.items_done == 4 && p.copied == 2 && p.skipped == 3);
+			CHECK(has("many/to/a", "old a") && has("many/to/a (2)", "n:a"));
+			CHECK(has("many/to/b", "old b") && has("many/to/D/d1", "old 1"));
+			CHECK(has("many/from/b", "n:b") && has("many/from/D/d1", "n:1"));
+			CHECK(exists(at("many/from/a")) == !move);
+			fop_list_put(l);
+
+			/* Something skipped inside a folder that was written into. */
+			many_taken();
+			l = many_list("many/from");
+			CHECK(several(kind, l, to, (struct answer[]){{FOP_INTO, true}, {FOP_SKIP, true}}, 2, &p,
+			              &asked) == 0);
+			CHECK(asked == 2 && p.items_done == 4 && p.copied == 2 && p.skipped == 3);
+			CHECK(has("many/from/D/d1", "n:1") && exists(at("many/from/D/d2")) == !move);
+			fop_list_put(l);
+
+			/* A folder replaced by a folder. */
+			many_taken();
+			l = many_list("many/from");
+			CHECK(several(kind, l, to,
+			              (struct answer[]){{FOP_OVERWRITE, false}, {FOP_OVERWRITE, true}}, 2, &p,
+			              &asked) == 0);
+			CHECK(entries("many/to/D") == 2 && has("many/to/D/d1", "n:1") && p.copied == 5);
+			fop_list_put(l);
+
+			/* Cancelled at the second question: the first entry is done and stays done. */
+			many_taken();
+			l = many_list("many/from");
+			CHECK(several(kind, l, to, (struct answer[]){{FOP_KEEP, false}}, 1, &p, &asked) ==
+			        -ECANCELED);
+			CHECK(p.items_done == 1 && has("many/to/D (2)/d2", "n:2") && has("many/to/a", "old a"));
+			CHECK(!l->items[0].err && l->items[1].err == FOP_WAITING &&
+			        l->items[3].err == FOP_WAITING);
+			CHECK(has("many/from/a", "n:a") && has("many/from/c", "n:c"));
+			fop_list_put(l);
+
+			/* One that is gone doesn't stop the others, and is named. */
+			many_folder();
+			l = many_list("many/from");
+			unlink(at("many/from/a"));
+			CHECK(several(kind, l, to, NULL, 0, &p, &asked) == -ENOENT);
+			CHECK(p.items_done == 3 && !strcmp(p.failed, "a") && l->items[1].err == -ENOENT);
+			CHECK(!l->items[0].err && !l->items[2].err && !l->items[3].err);
+			CHECK(entries("many/to") == 3 && !p.partial);
+			fop_list_put(l);
+		}
+		/* No room any more: the rest isn't tried. */
+		many_folder();
+		l = many_list("many/from");
+		across = to;
+		fail_errno = ENOSPC;
+		fail_all = false;
+		fail_at = 20; /* in one of the files after the folder */
+		err = several(FOP_COPY, l, to, NULL, 0, &p, &asked);
+		fail_at = 0;
+		CHECK(err == -ENOSPC && p.items_done >= 1 && p.items_done < 4);
+		CHECK(!l->items[0].err && l->items[p.items_done].err == -ENOSPC);
+		CHECK(entries("many/to") == p.items_done && !p.partial);
+		for (unsigned i = p.items_done + 1; i < 4; i++)
+			CHECK(l->items[i].err == FOP_WAITING);
+		fop_list_put(l);
+	}
+	across = NULL;
+
+	/* Into their own folder: each gets a number, without a question. */
+	many_folder();
+	l = many_list("many/from");
+	CHECK(several(FOP_COPY, l, at("many/from"), NULL, 0, &p, &asked) == 0);
+	CHECK(!asked && entries("many/from") == 8 && has("many/from/a (2)", "n:a"));
+	CHECK(has("many/from/D (2)/d1", "n:1"));
+	fop_list_put(l);
+
+	/* A folder among them that the destination is in: only it fails. */
+	many_folder();
+	l = many_list("many/from");
+	CHECK(several(FOP_COPY, l, at("many/from/D"), NULL, 0, &p, &asked) == -EINVAL);
+	CHECK(p.items_done == 3 && l->items[0].err == -EINVAL && entries("many/from/D") == 5);
+	fop_list_put(l);
+
+	/* Deleted: one is gone, and another is something else by now. */
+	many_folder();
+	l = many_list("many/from");
+	unlink(at("many/from/b"));
+	unlink(at("many/from/c"));
+	mkdir(at("many/from/c"), 0755);
+	CHECK(several(FOP_DELETE, l, NULL, NULL, 0, &p, &asked) == -ENOENT);
+	CHECK(p.items_done == 2 && !strcmp(p.failed, "b") && entries("many/from") == 1);
+	CHECK(exists(at("many/from/c")) && !exists(at("many/from/D")));
+	fop_list_put(l);
+}
+
+/* As test_every_failure: a copy and a move of several, each call failing in turn. */
+static void test_several_failures(void) {
+	static char to[FOP_PATH_MAX];
+	static const char *const names[][2] = {
+	        {"a", "n:a"}, {"b", "n:b"}, {"c", "n:c"}, {"D/d1", "n:1"}, {"D/d2", "n:2"}};
+	unsigned runs = 0;
+	snprintf(to, sizeof(to), "%s", at("many/to"));
+	for (unsigned c = 0; c < 2 * 2 * 2; c++) {
+		int kind = c & 1 ? FOP_MOVE : FOP_COPY;
+		across = c & 2 ? to : NULL;
+		fail_all = c & 4;
+		fail_errno = EIO;
+		for (fail_at = 1;; fail_at++) {
+			struct fop_progress p;
+			unsigned asked;
+			many_taken();
+			struct fop_list *l = many_list("many/from");
+			int err = several(kind, l, to,
+			        (struct answer[]){{FOP_INTO, true}, {FOP_OVERWRITE, true}}, 2, &p, &asked);
+			bool last = calls < fail_at;
+			int before = failures;
+			runs++;
+			CHECK(!last || !err);
+			unsigned done = 0;
+			for (unsigned i = 0; i < l->n; i++)
+				done += !l->items[i].err;
+			CHECK(done == p.items_done && (done == l->n) == !err);
+			for (unsigned i = 0; i < 5; i++) {
+				char q[64];
+				snprintf(q, sizeof(q), "many/from/%s", names[i][0]);
+				bool there = has(q, names[i][1]);
+				snprintf(q, sizeof(q), "many/to/%s", names[i][0]);
+				bool came = has(q, names[i][1]);
+				CHECK(there || came || p.partial);
+				const struct fop_item *it = &l->items[i < 3 ? i + 1 : 0];
+				if (!it->err)
+					CHECK(came && there == (kind == FOP_COPY));
+			}
+			CHECK(has("many/to/D/own", "own"));
+			if (failures != before)
+				fprintf(stderr, "case %u, call %d of %d: err %d, %u done, failed '%s'\n", c, fail_at,
+				        calls, err, (unsigned)p.items_done, p.failed);
+			fop_list_put(l);
+			if (last || failures != before)
+				break;
+		}
+	}
+	fail_at = 0;
+	across = NULL;
+	printf("test_fop: %u failures injected into operations on several\n", runs);
+	CHECK(fop_remove_tree(at("many")) == 0);
+}
+
 int main(int argc, char **argv) {
 	if (argc < 2) {
 		fprintf(stderr, "usage: test_fop WORKDIR\n");
@@ -995,6 +1277,8 @@ int main(int argc, char **argv) {
 	test_look();
 	test_onto();
 	test_every_failure();
+	test_several();
+	test_several_failures();
 	CHECK(fop_remove_tree(at("src")) == 0);
 	printf("test_fop: %s\n", failures ? "FAIL" : "OK");
 	return failures ? 1 : 0;

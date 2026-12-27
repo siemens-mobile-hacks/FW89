@@ -1,0 +1,255 @@
+# SPDX-License-Identifier: MIT
+#
+# Files that a Bluetooth device sends (doc/ui/README.md, "Receiving files"; apps/btreceive,
+# ui/appmgr/bt_receive.c) on a stand-in for the service ("inbox ..."): when the progress comes up and
+# when it starts hidden, Hide and the way back, Cancel, a batch of files, and the notices. Host golden
+# test (ctest ui.bt_receive.<board>; shots goldens/<board>/bt-receive-NAME.png).
+svc telephony
+cfg noanim=1 hold=1 clock=10:08 date=2026-12-27 lang=en theme=dark
+status batt=76 card=1 play=none charging=0 locked=0 h24=1 signal=3 registration=registered operator=Beeline
+expect home
+# A file that is there within a second: no progress, one notice, and Open opens it.
+inbox start 20000 note.jar
+wait 600
+expect home
+inbox done
+wait 1200
+expect home
+wait 900
+expect home+error
+shot one
+key soft_left
+saw open files /card/Bluetooth/note.jar
+expect files/probe
+key end
+# More than half there after a second: still not shown, as it is over soon.
+inbox start 100000 nearly.txt
+inbox at 70000
+wait 1500
+expect home
+inbox done
+wait 2400
+expect home+error
+key center
+expect home
+# A larger one shows itself over an app. Hide goes back there, and the switcher opens on it.
+key music
+expect music/probe
+inbox start 3565158 Holiday in the mountains, the second day, 2026-12-26.jpg
+inbox at 300000
+expect music/probe
+wait 1200
+expect btreceive/btreceive
+inbox at 1604321
+wait 600
+shot progress
+key soft_left
+expect music/probe
+key app_switcher
+expect switcher
+shot switcher
+key hash                      # it goes on: not closed here
+key center
+expect btreceive/btreceive
+key end
+expect home
+wait 3000
+expect home                   # hidden once, it stays so
+inbox done
+wait 2100
+expect home+error
+shot long-name
+key end
+expect home
+# Cancel ends it at once, without a notice, and what was in front before is back.
+key music
+expect music/probe
+inbox start 3000000 unwanted.jpg
+wait 1500
+expect btreceive/btreceive
+key soft_right
+saw inbox cancel
+wait 600
+expect music/probe
+wait 3000
+expect music/probe
+key end
+expect home
+# Several files in a row are one progress, also when the sender doesn't say how long one is, and one
+# notice, which opens the folder at the last.
+inbox start 3000000 a.jpg
+wait 1500
+expect btreceive/btreceive
+inbox done
+wait 900
+expect btreceive/btreceive
+inbox start 0 b.jpg
+inbox at 1234567
+wait 600
+expect btreceive/btreceive
+shot no-length
+inbox done
+inbox start 3000000 c.jpg
+inbox at 2900000
+wait 600
+shot third
+inbox done
+wait 2100
+expect home+error
+shot several
+# Another before it was read: the same notice, with all of them.
+inbox start 10 d.jpg
+inbox done
+wait 2100
+expect home+error
+shot more
+key soft_left
+saw open files /card/Bluetooth/d.jpg
+expect files/probe
+key end
+expect home
+# What went wrong, each said once and in plain words.
+inbox start 3000000 a.jpg
+wait 1500
+expect btreceive/btreceive
+inbox aborted a.jpg
+wait 2100
+expect home+error
+shot aborted
+key center
+inbox space video.mp4
+wait 2100
+shot space
+key center
+inbox unsaved photo.jpg
+wait 2100
+shot unsaved
+key center
+inbox lost photo.jpg
+wait 2100
+shot lost
+key center
+expect home
+# Some came and some didn't: both are said.
+inbox start 10 a.txt
+inbox done
+inbox space b.mp4
+inbox space c.mp4
+wait 2100
+expect home+error
+key center
+expect home+error
+shot two-lost
+key center
+expect home
+# It starts hidden: with the keypad locked,
+status locked=1
+inbox start 3000000 a.jpg
+wait 1500
+expect home+toast
+shot locked
+status locked=0
+key app_switcher
+key center
+expect btreceive/btreceive
+inbox done
+wait 2100
+expect home+error
+key center
+expect home
+# in a call, where nothing but the call shows, and after it,
+status call=active number=1001
+inbox start 3000000 a.jpg
+wait 1500
+expect call
+inbox lost a.jpg
+wait 2100
+expect call                   # nor does the notice, until the call is over
+status call=none
+wait 600
+expect home+error
+key center
+expect home
+# while the SIM waits for its PIN,
+pin asked 3
+status registration=pin
+inbox start 3000000 a.jpg
+wait 1500
+expect home+pin
+inbox lost a.jpg
+wait 2100
+expect home+pin
+status registration=registered
+wait 300
+expect home+error
+key center
+# over a program that has the whole screen, without even a toast,
+key center
+key 7
+expect apps/probe
+inbox start 3000000 a.jpg
+wait 1500
+expect apps/probe
+key app_switcher
+key center
+expect btreceive/btreceive
+inbox aborted a.jpg
+wait 2100
+key center
+expect home
+# and over a question.
+key end
+expect home+sheet
+inbox start 3000000 a.jpg
+wait 1500
+expect home+sheet+toast
+key end
+expect home
+inbox done
+wait 2400
+expect home+error
+key center
+expect home
+# Failures that weren't read add up as well.
+inbox lost a.jpg
+wait 2100
+inbox space b.jpg
+wait 2100
+expect home+error
+shot two-batches
+key center
+expect home
+cfg lang=ru
+inbox start 3565158 Отпуск в горах 2026.jpg
+inbox at 1604321
+wait 1500
+shot progress-ru
+inbox done
+inbox start 3565158 b.jpg
+wait 600
+shot second-ru
+key app_switcher
+shot switcher-ru
+key soft_right
+inbox done
+wait 2100
+shot several-ru
+key center
+inbox start 10 Отпуск.jpg
+inbox done
+wait 2100
+shot one-ru
+key center
+inbox aborted Отпуск.jpg
+wait 2100
+shot aborted-ru
+key center
+inbox space Отпуск.jpg
+wait 2100
+shot space-ru
+key center
+inbox space a.jpg
+inbox unsaved b.jpg
+wait 2100
+shot two-lost-ru
+key center

@@ -319,8 +319,10 @@ What a place of the main menu or a speed dial key opens (`fw89/system/target.h`,
   (`fw89/system/jars.h`). When it changes, the rows follow and the focus stays on its row. Two
   programs of one title have their files' names. They have the Java icon, not their own.
 - **A Java program's own icon** is on its place in the main menu, its speed dial key and in
-  Settings, Main menu. A thread reads it from the jar when one of them is first shown, and until
-  then the Java icon is there (`ui/theme/java_icons.c`). A jar without an icon keeps that one.
+  Settings, Main menu (`ui/theme/java_icons.c`), from the first frame if it is one of the
+  [kept icons](../java.md#the-icons-are-kept). Else a thread reads it from the jar, and until then the
+  Java icon is there. A jar without an icon keeps that one. While the card is out, its programs keep
+  their icons.
 - **Settings pages** are all of its menus' pages. Not there: rows that do something at once (Reset
   settings, Erase drives, Drive sizes, Rescan music, Theme wallpaper) and the Bluetooth pages of
   one device. Back from a page opened this way leaves Settings.
@@ -448,6 +450,30 @@ name, and `#` there doesn't close it while it works. Goldens `usb-*` (`test/ui/u
 It closes by itself when the cable is out and all is saved. A save that lost something is an error
 dialog, and a file changed on both sides is one titled *Two versions* (`ui_notice_show()`). Switching off
 or restarting waits for the save, up to three minutes.
+
+### Receiving files
+
+Files that a Bluetooth device sends ([bluetooth.md](../bluetooth.md#receive-files)) and that follow
+each other within 1.5 s are one batch, with one progress and one notice (`ui/appmgr/bt_receive.c`).
+Goldens `bt-receive-*` (`test/ui/bt-receive.walk`).
+
+- **The progress** is the app `apps/btreceive`: the file's name, percent, received and total size
+  (only the received one if the sender didn't tell the length), and how many files came before it. It
+  comes to the front after 1 s, or after 3 s if the file was more than half there by then; a small file
+  never shows it.
+- *Hide* (left softkey, or END) leaves it and the files go on. The switcher has it with percent and name, and `#`
+  there doesn't close it. It doesn't come up again by itself in the batch.
+- *Cancel* (right softkey) refuses the file and what the sender has after it, without a notice.
+- It starts hidden, only in the switcher, while the keypad is locked, in a call, under a system prompt
+  such as the PIN, over a dialog, sheet or text being typed, and over a program that has the whole
+  screen (games, video, pictures, camera). A toast says *Receiving …* then, but not over a call, a
+  prompt or such a program.
+- **File received** or **Files received** (`ui_notice_keep()`) names the file, or says how many are in the
+  Bluetooth folder, until *Open* or OK. It has the message sound and vibration of the profile. *Open*
+  opens one file with the app for its type; a program or a type that nothing opens is shown in Files,
+  as is the last one of several. More files before it was read add to it. It isn't kept over a restart.
+- **Error**, the same way: *… didn't arrive*, or how many didn't, and why: the connection was lost, the
+  sender cancelled, not enough space, or it couldn't be saved.
 
 ### Screenshots
 
@@ -650,8 +676,8 @@ opens the file on the UI thread: about 280 ms for 300 files.
 | Id | Screen | Keys |
 |---|---|---|
 | `files` | Drives: Phone and Memory card with free space and a usage bar; "Not inserted" when the card is out. While the phone's own FFS is mounted (installed over the stock layout, or a RAM boot) also Cache (`/cache`) and Config (`/config`, gear icon), the same way; a volume mounted read-only says "Read-only" in place of its free space and offers no Move, Delete, Rename, Create ZIP or New folder. Apps (`/app`, read-only) shows how much of the apps area is used, with the same bar ("Read-only" without an area, as in a RAM boot, and while an install runs), and holds the installed packages: `bin` the programs and `lib` the libraries, each as its `.elf` (centre runs a program; Uninstall in their options), `packages` every package as the `.pkg89` it installs from (package icon; centre shows its Info), which Copy takes to the phone or the card as a file that installs again (on this phone or another), and `share` the packages' files. Centre on an `.upd89` file asks whether to install that firmware update, with its name, version, size and description ([updates.md](../updates.md)). The copy-to picker keeps to Phone and Memory card | Centre opens |
-| `folder` | Folders first (accent folder icon, item count), then files (type icon: Play for videos; size), sorted by name with numbers in order. Shows Latin, Cyrillic and CJK names | Centre: open folder; play audio (the folder becomes the queue, Now playing opens in Music and Back returns here; a file the library hasn't indexed plays alone, its folder following it); run a `.jar` in Java (Back returns here); play a video in Video, by its extension or its first bytes (Back returns here); show a picture in Pictures, by its extension or its first bytes (Back returns here); open PDFs in [PDF Viewer](#documents) and archives in [Archive Manager](#documents); other files open in the [Viewer](#viewer), as text or as hex rows (Back returns here). Left softkey: options. Back: up one level |
-| `file-options` | Play/Open, Open as text and Open as hex (files only, known types too: the [Viewer](#viewer)), Copy, Move, Delete, Rename, Create ZIP, Info, New folder (only New folder in an empty folder) | as options sheets |
+| `folder` | Folders first (accent folder icon, item count), then files (type icon: Play for videos; size), sorted by name with numbers in order. Shows Latin, Cyrillic and CJK names | Centre: open folder; play audio (the folder becomes the queue, Now playing opens in Music and Back returns here; a file the library hasn't indexed plays alone, its folder following it); run a `.jar` in Java (Back returns here); play a video in Video, by its extension or its first bytes (Back returns here); show a picture in Pictures, by its extension or its first bytes (Back returns here); open PDFs in [PDF Viewer](#documents) and archives in [Archive Manager](#documents); other files open in the [Viewer](#viewer), as text or as hex rows (Back returns here). Left softkey: options. `#`: marks the entry ([below](#selecting-several-entries)). Back: up one level |
+| `file-options` | Play/Open, Install (a package, or a Java program: [below](#installing-java-programs)), Open as text and Open as hex (files only, known types too: the [Viewer](#viewer)), Copy, Move, Delete, Rename, Create ZIP, Info, New folder (only New folder in an empty folder), Send via Bluetooth (files), Select and Select all ([below](#selecting-several-entries)) | as options sheets |
 | `copy-to` | Destination picker: path line, "Up one level", sub-folders only; at the top level the two drives | Centre/Right: open folder. Left: up. Left softkey: Copy here / Move here, which asks when the name is taken there ([below](#copying-onto-something-that-is-there)). Right softkey: Cancel |
 | `progress` | Progress dialog: file being copied, bar, "2 of 3", percent, bytes done/total | Right softkey: Cancel. Ends with a toast ("3 files copied", and "1 file skipped"), or a dialog when anything of it wasn't done. While a copy, move, deletion or extraction uses the card, a PC gets the card read-only. A move to the other drive deletes only what it copied: files that came to the folder or changed during the copy stay in it, and a dialog says so |
 | `delete` | Delete confirmation: name, size (and file count for folders), "This can't be undone."; before it, that the file is write-protected or the folder holds such files | Left softkey: Delete. Right softkey: Cancel |
@@ -662,6 +688,62 @@ opens the file on the UI thread: about 280 ms for 300 files.
 | `toast` | Toast above the softkey bar; errors are dialogs ([Conventions](#conventions)) | – |
 
 <a id="predictive-text-t9"></a>
+
+#### Selecting several entries
+
+*Select* in the options marks the entry in focus, *Select all* every entry of the folder, and `#` marks
+or unmarks the one in focus and goes to the next (`apps/files/select.c`). While entries are being
+marked, Centre marks and unmarks, folders too; a check mark takes the place of a marked entry's icon,
+and the title says how many there are, with their size when it is known: no folder among them, and
+the sizes of rows not shown yet read within 60 ms. *Done* (right softkey) ends it and stays in the folder.
+
+| Options for the marked entries | Offered |
+|---|---|
+| Install | when all are `.jar` files, or their `.jad` files with them, outside the Java folders ([below](#installing-java-programs)) |
+| Copy, Info | always |
+| Move, Delete, Create ZIP | on a drive that can be written |
+| Send via Bluetooth | without a folder among them |
+| Select all, Select none | |
+
+- One entry or a thousand is one operation (`fop_start_list`): one progress with the totals of all,
+  one *Cancel*, one result. Entries are finished one after the other; a move deletes an entry's
+  original before the next begins.
+- Space, names the destination doesn't take, a folder going into itself and two entries that get
+  the same name there are found out before anything is written.
+- When a name is taken there, the sheet of a [single copy](#copying-onto-something-that-is-there) asks
+  while the operation runs, with *Skip* added; for a folder it is *Write into*, *Replace*, *Skip* and
+  *Keep both*. An answer for all holds for every further entry and for the files inside the folders;
+  folders and files are answered for separately.
+- An entry that fails doesn't stop the others, unless they would fail too: the drive is full or
+  gone. A dialog then says how many of how many are done and what went wrong with the first of the others.
+  What isn't done stays marked; what is done isn't, and without a mark left the selection ends.
+- *Delete* asks once, with the number of entries, their files and size, and whether some are
+  write-protected. It deletes the entries it asked about, whatever the folder lists by then.
+- *Create ZIP* names the archive after the folder. Over Bluetooth the files go one after the
+  other to one recipient ([bluetooth.md](../bluetooth.md)); the first that isn't taken ends it.
+- Marks stay when the folder is read again (a PC or another program changed it); entries that are gone
+  lose theirs. Without the card they are lost.
+
+Goldens `files-select-*` (`test/ui/files-select.walk`, host, on the two drives of `disk_model.c`);
+`apps.test_fop` has the operations on lists, with every file system call failing in turn.
+
+#### Installing Java programs
+
+*Install* on a `.jar`, or on a `.jad` with its jar beside it, that isn't in a folder where Apps finds
+Java programs (`apps/files/install.c`, [java-games.md](../java-games.md#installing-a-game)). Centre
+goes on running it where it is.
+
+- With a card in a sheet asks *Phone* or *Memory card*, unless the program is installed already: it is
+  replaced where it is.
+- The question has the program's name and version, its size and the free space there; for one that
+  is installed its version and that the saved data stays, and that it will be closed when it runs. The
+  left softkey says *Install* or *Replace*.
+- *Installed* offers *Run*. A jar that Java can't run where it is asks the same question when it is
+  opened, goes to the phone and runs then.
+- Several marked ones have one question, one progress and one result, which says how many of how many
+  are installed and what is wrong with the first of the others; those stay marked.
+
+Goldens `files-install-*` (`test/ui/files-install.walk`, host); `apps.jarinst` has the files.
 
 #### Copying onto something that is there
 
@@ -839,7 +921,7 @@ GIF (animated), WebP (not animated), BMP, WBMP, TGA, PNM and ICO. The walk is
 
 | Id | Screen | Keys |
 |---|---|---|
-| `picture` | The picture between the bars on black, fitted and centred (never enlarged in Fit), a transparent one over white; the title is the file's name (data) with a pill: the position in the folder (`2/4`) or the zoom (`100%`). Full screen: the picture alone on the whole screen. A JPEG is turned as its Exif orientation says; an animated GIF plays. A progressive JPEG too large to decode shows its Exif thumbnail with the toast *Too large to show: its preview instead*. A camera's photo shows its Exif thumbnail at once, then the picture in its place. While a picture without one decodes, the progress dialog *Opening* (after 0.3 s; Cancel). The pictures before and after are decoded while the viewer is idle and a few are kept (640 KB at most), so stepping to them and back shows them at once; a file replaced since (another size or date) is decoded again. A zoom shows the picture enlarged at once and sharpens it when its sharper copy is decoded (the whole picture, or for a large one a window of 1.5 screens around the view, decoded again when a pan leaves it). A picture that can't be shown: the empty state *Can't show the picture* and why (*Picture too large*, *Not enough memory*, *The file is damaged or incomplete*, *This kind of WebP isn't supported*, *Not a picture*) | Centre (the centre softkey: a magnifier with + or −): from Fit to 1:1 (2:1 for a picture that fits the screen), from any zoom back to Fit. `7` / `*`: zoom in / out a step (Fit, doublings of it, 1:1, 2:1; a picture that fits: 1:1, 2:1, 4:1). Joystick or `2`/`4`/`6`/`8` while zoomed: pan a quarter of the screen. Left/Right when not zoomed, `1`/`3` always: the previous/next picture in the folder (by name, wrapping). `0`: a quarter turn clockwise about the middle of the screen. `5`: Info. `#` or `9`: full screen on/off. Left softkey: Options. Right softkey, END held: back to Files. The volume keys stay the volume's (media keys work everywhere) |
+| `picture` | The picture between the bars on black, fitted and centred (never enlarged in Fit), a transparent one over white; the title is the file's name (data) with a pill: the position in the folder (`2/4`) or the zoom (`100%`). Full screen: the picture alone on the whole screen, decoded for it (until then the one from between the bars shows, enlarged; a turn does the same). A JPEG is turned as its Exif orientation says; an animated GIF plays. A progressive JPEG too large to decode shows its Exif thumbnail with the toast *Too large to show: its preview instead*. A camera's photo shows its Exif thumbnail at once, then the picture in its place. While a picture without one decodes, the progress dialog *Opening* (after 1 s; Cancel). The pictures before and after are decoded while the viewer is idle and a few are kept (640 KB at most), so stepping to them and back shows them at once; a file replaced since (another size or date) is decoded again. A zoom shows the picture enlarged at once and sharpens it when its sharper copy is decoded (the whole picture, or for a large one a window of 1.5 screens around the view, decoded again when a pan leaves it). A picture that can't be shown: the empty state *Can't show the picture* and why (*Picture too large*, *Not enough memory*, *The file is damaged or incomplete*, *This kind of WebP isn't supported*, *Not a picture*) | Centre (the centre softkey: a magnifier with + or −): from Fit to 1:1 (2:1 for a picture that fits the screen), from any zoom back to Fit. `7` / `*`: zoom in / out a step (Fit, doublings of it, 1:1, 2:1; a picture that fits: 1:1, 2:1, 4:1; beyond 1:1 its pixels are hard squares). Joystick or `2`/`4`/`6`/`8` while zoomed: pan a quarter of the screen. Left/Right when not zoomed, `1`/`3` always: the previous/next picture in the folder (by name, wrapping). `0`: a quarter turn clockwise about the middle of the screen. `5`: Info. `#` or `9`: full screen on/off. Left softkey: Options. Right softkey, END held: back to Files. The volume keys stay the volume's (media keys work everywhere) |
 | `picture+sheet` | Options: Full screen, Zoom in, Zoom out, Rotate, Info, Set as wallpaper (a toast: *Wallpaper set*) | as options sheets |
 | `picture-info` | Name, format and its kind (*JPEG, progressive*; *GIF, animated*; *WebP, lossless*), picture size (*320 × 240*), *Shown: Its preview* when the Exif thumbnail is shown, frames for an animation, file size, modified | scroll; Back |
 
@@ -887,7 +969,8 @@ and *Open as hex* remain available.
   archives (the phone says that they have a password), split volumes, links, special files and
   unsafe paths are unsupported.
 - **Create ZIP** in Files opens Archive Manager to compress a file or a folder tree to a
-  sibling with `.zip` appended, then shows the new archive. Existing files are never replaced. The limits are 2048
+  sibling with `.zip` appended, or several marked entries to one archive beside them, then shows the
+  new archive. Existing files are never replaced. The limits are 2048
   entries, 128 MiB of uncompressed data per operation, 511 bytes per path and 16 levels
   of recursion when creating. Extraction shows a progress dialog. Cancelled, it removes
   the new folder with what it wrote; after an error the completed files remain, and the
