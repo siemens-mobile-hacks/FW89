@@ -905,6 +905,8 @@ void ui_power_screen_off(uint32_t delay_ms); /* a key before then cancels it */
 bool ui_has_slider(void);
 /* Where the slider is, for the keypad's light; opening it lights the screen. */
 void ui_power_slider(bool closed);
+/* Whether the idle screen is in front with nothing over it; told to powerd when it changes. */
+void ui_power_main_screen(bool front);
 /* The first frame is drawn: powerd lights the screen; false without powerd. */
 bool ui_power_lit(void);
 /* After whatever may have started an animation: stops them while the screen is dark. */

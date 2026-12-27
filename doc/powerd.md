@@ -509,6 +509,9 @@ the dim level and the fade write the same PWM values as on SGOLD2, on the stock'
 CX70's level 5 is the full 0x50) ([hw/backlight.md](hw/backlight.md) fact 10, "What FW89 does"). On
 phones without a battery reading (one no board knows, `platform/power/sgold_battery.c`) it runs the screen policy alone and answers the status request
 with -ENODEV. The SGOLD RAM image has no powerd; its input thread turns the light off after 15 s.
+With the light off and the idle screen in front (`POWERD_REQ_MAIN`), it puts the panel into the
+stock's reduced mode after that phone's time and back when either ends
+([hw/sgold-small-panels.md](hw/sgold-small-panels.md#the-panels-reduced-mode)).
 
 ## Start, boot screen, charge-only and alarm mode
 

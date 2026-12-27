@@ -35,6 +35,11 @@ def level_mv(board):
         top - (top - _IDLE_CUTOFF_MV) * ((top - mv) * 100 // span) // 100 for mv in ref]
 
 
+# How long the light is off on the main screen before the stock reduces the panel, in its ticks of
+# 4.615 ms (tools/re/stock_panel_rest.py, doc/hw/sgold-small-panels.md).
+R65_PANEL_REST_TICKS = {**dict.fromkeys(R65_BATTERY, 6500), **dict.fromkeys(('c65', 'c6v', 'sl65'), 0)}
+
+
 # Side keys the bsp names otherwise than the stock: its codes 15 and 14 at these places are the S75's
 # play and camera keys (tools/re/stock_keypad.py, doc/hw/sgold-board-facts.md facts 13-14).
 R65_SIDE_KEYS = {board: {(3, 10): 'PLAY_PAUSE', (4, 10): 'CAMERA'} for board in ('cx75', 'm75', 'cf75')}

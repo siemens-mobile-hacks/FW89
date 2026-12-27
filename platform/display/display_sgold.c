@@ -142,6 +142,21 @@ static int write_rect(int x1, int y1, int x2, int y2, const uint16_t *px) {
 	return write_area(x1, y1, x2, y2, px, NULL, NULL);
 }
 
+int display_reduced(bool on) {
+	if (!initialized)
+		return -ENODEV;
+	if (!hal_sgold_display_can_reduce())
+		return -ENOTSUP;
+	hal_s66_bridge_lock();
+	bool ok = hal_sgold_display_reduced(on);
+	hal_s66_bridge_unlock();
+	return ok ? 0 : -EIO;
+}
+
+unsigned int display_reduced_after_ms(void) {
+	return fw89_board()->panel_rest_ms;
+}
+
 int display_off(void) {
 	if (!initialized)
 		return -ENODEV;

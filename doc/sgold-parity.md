@@ -62,7 +62,7 @@ Started by its charger alone, a phone FW89 knows only charges
 | Item | SGOLD2 | SGOLD | To do |
 |---|---|---|---|
 | Deep sleep with the clocks stopped (`CPU_SCCU_SLEEP`) | release images | no | |
-| Panel in standby while the screen is off | yes | the light goes off, the panel stays on | the stock's commands for each panel |
+| The panel's low-power mode while the screen is off | EL71, E71 | the stock's reduced mode on the idle screen, on the panels that have one ([hw/sgold-small-panels.md](hw/sgold-small-panels.md#the-panels-reduced-mode)); emulator only | a phone: the dark screen's picture, and the picture once the light is on |
 | Start by an alarm: only the alarm, the rest after a yes | yes | yes; emulator only | a phone |
 | Light that follows the battery's voltage (`display_backlight_scale`) | the stock's percentages | the stock's; emulator only | an M65: the keypad's light at a full battery |
 | The DSP's clock off while nothing uses it | 4 s after the last use | at once, as the stock ([hw/sgold-s66-dsp.md](hw/sgold-s66-dsp.md#the-dsps-clock)); emulator only | a phone: sound, a MIDI file and a recording after a pause; `dsp: clock off` in the log |

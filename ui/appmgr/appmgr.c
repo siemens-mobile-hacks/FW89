@@ -2921,6 +2921,8 @@ uint32_t ui_appmgr_tick(void) {
 		next = UI_TICK_ACTIVE;
 	}
 	autolock_tick();
+	ui_power_main_screen(home_s && ui_front() == home_s && home_s->ov == UI_OV_NONE &&
+	                     ui_sysmodal_get() == UI_SYS_NONE);
 	next = ui_tick_min(next, ui_layer_tick());
 	next = ui_tick_min(next, ui_stats_tick());
 	return next;

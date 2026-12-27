@@ -31,6 +31,7 @@
 #include "light.h"
 #include "vibration.h"
 #include "io.h"
+#include "panel_rest.h"
 #include "power_settings.h"
 #include "sgold_charge.h"
 #include "sgold_gauge.h"
@@ -56,6 +57,8 @@ static struct sgold_low low_state;
 static int wdt = -1;
 static struct fakes fakes;
 static bool resample; /* a faked value: a reading now */
+static struct panel_rest rest;
+static bool main_screen; /* POWERD_REQ_MAIN */
 /* status.mode, for the threads in powerd_wait_*() */
 static pthread_mutex_t mode_lock = PTHREAD_MUTEX_INITIALIZER;
 static pthread_cond_t mode_cv = PTHREAD_COND_INITIALIZER;
@@ -120,6 +123,15 @@ static void backlight(bool fresh, uint32_t now) {
 	if (policy_backlight_result(&pol, ret, fresh, now))
 		printf("powerd: backlight level=%u error %d%s\n", level, ret,
 		        pol.bl_retry ? ", again" : "");
+}
+
+static void rest_panel(uint32_t now) {
+	bool dark = main_screen && pol.screen == POWERD_SCREEN_OFF;
+	if (!panel_rest_step(&rest, dark, display_reduced_after_ms(), now))
+		return;
+	int ret = display_reduced(rest.reduced);
+	if (ret != -ENOTSUP)
+		printf("powerd: panel %s %d\n", rest.reduced ? "reduced" : "full", ret);
 }
 
 /* A switch-off of powerd's own, or a restart: the UI shows it. */
@@ -255,6 +267,7 @@ static void apply(uint32_t act, uint32_t now) {
 	} else if (act & POLICY_ACT_BACKLIGHT) {
 		backlight(false, now);
 	}
+	rest_panel(now); /* the light first, as the stocks */
 	if (act & POLICY_ACT_AUTOLOCK) {
 		printf("powerd: autolock\n");
 		bus_publish(bus, BUS_TOPIC_BATTERY, POWERD_EVT_AUTOLOCK, NULL, 0);
@@ -387,6 +400,10 @@ static void request(struct bus_msg *msg, int len, uint32_t now) {
 			break;
 		case POWERD_REQ_SCREEN_OFF:
 			apply(policy_screen_off_in(&pol, req.value > 0 ? (uint32_t)req.value : 0, now), now);
+			break;
+		case POWERD_REQ_MAIN:
+			main_screen = req.value != 0;
+			rest_panel(now);
 			break;
 		case POWERD_REQ_SLIDER:
 			slider(req.value != 0, now);

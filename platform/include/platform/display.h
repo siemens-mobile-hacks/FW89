@@ -83,6 +83,11 @@ bool display_recover(void);
 
 /* Panel sleep (display off, panel in deep standby) and wake-up (doc/hw/display.md fact 72). */
 int display_sleep(bool sleep);
+/* SGOLD, a dark screen that stays (powerd): the stocks' reduced mode, which keeps the picture and
+   takes frames. -ENOTSUP: this panel has none. SGOLD2 does it in display_backlight_set(). */
+int display_reduced(bool on);
+/* How long the light is off before that, by this phone's stock. */
+unsigned int display_reduced_after_ms(void);
 /* Display off for switching off: the stock off sequence, panel left in reset (fact 71). Final:
    sleep, wake-up and drawing refuse afterwards. */
 int display_off(void);
