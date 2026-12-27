@@ -21,7 +21,8 @@
 static uint32_t now;
 
 static struct charge_in in(int dk, bool busy) {
-	return (struct charge_in){.temp_ok = true, .dk = dk, .busy = busy, .q = CHARGE_Q_MAX};
+	static uint32_t cycles; /* the sampler runs: a new AMC cycle for every check */
+	return (struct charge_in){.temp_ok = true, .dk = dk, .busy = busy, .q = CHARGE_Q_MAX, .cycles = ++cycles};
 }
 
 static struct amc_cycle cycle(int low, int high) {
@@ -473,40 +474,36 @@ static void test_stepped(void) {
    into 20-40 C, on every path. FW89 lowers it when the board gets cold or hot, for good. */
 static void test_ceiling(void) {
 	static const int start_dk[] = {COLD_DK, HOT_DK};
-	for (unsigned form = CHARGE_FORM_EL71; form <= CHARGE_FORM_S66; form++) {
-		for (unsigned k = 0; k < 2; k++) {
-			struct charge c;
-			charge_init_form(&c, (uint8_t)form, 100);
-			CHECK(charge_present(&c, POWER_CHARGER_CHARGER, true));
-			tick(&c, 3500, start_dk[k]);
-			CHECK_INT(c.path, POWERD_PATH_STEPPED);
-			tick(&c, 3700, ROOM_DK);
-			CHECK_INT(c.path, POWERD_PATH_PULSED);
-			CHECK_INT(c.ceiling, CHARGE_WALL_MA);
-			CHECK_INT(power_charge_code(charge_output(&c)), 4);
-			tick_in(&c, 3700, in(ROOM_DK, true));
-			CHECK_INT(c.path, POWERD_PATH_ONOFF);
-			CHECK_INT(power_charge_code(charge_output(&c)), 4);
-			/* A pause keeps it, too. */
-			if (form == CHARGE_FORM_EL71) {
-				tick(&c, 3700, 3250);
-				CHECK_INT(c.state, POWERD_CHARGE_INHIBITED);
-				tick(&c, 3700, ROOM_DK);
-				tick(&c, 3700, ROOM_DK);
-				CHECK_INT(c.state, POWERD_CHARGE_ACTIVE);
-				CHECK_INT(power_charge_code(charge_output(&c)), 4);
-			}
-			/* A new charge at room temperature has no limit again. */
-			charge_present(&c, POWER_CHARGER_NONE, true);
-			charge_present(&c, POWER_CHARGER_CHARGER, true);
-			tick(&c, 3500, ROOM_DK);
-			CHECK_INT(power_charge_code(charge_output(&c)), 5);
-			tick(&c, 3500, COLD_DK);
-			CHECK_INT(power_charge_code(charge_output(&c)), 4);
-			tick(&c, 3500, ROOM_DK);
-			CHECK_INT(c.path, POWERD_PATH_PULSED);
-			CHECK_INT(power_charge_code(charge_output(&c)), 4);
-		}
+	for (unsigned k = 0; k < 2; k++) {
+		struct charge c;
+		charge_init(&c);
+		CHECK(charge_present(&c, POWER_CHARGER_CHARGER, true));
+		tick(&c, 3500, start_dk[k]);
+		CHECK_INT(c.path, POWERD_PATH_STEPPED);
+		tick(&c, 3700, ROOM_DK);
+		CHECK_INT(c.path, POWERD_PATH_PULSED);
+		CHECK_INT(c.ceiling, CHARGE_WALL_MA);
+		CHECK_INT(power_charge_code(charge_output(&c)), 4);
+		tick_in(&c, 3700, in(ROOM_DK, true));
+		CHECK_INT(c.path, POWERD_PATH_ONOFF);
+		CHECK_INT(power_charge_code(charge_output(&c)), 4);
+		/* A pause keeps it, too. */
+		tick(&c, 3700, 3250);
+		CHECK_INT(c.state, POWERD_CHARGE_INHIBITED);
+		tick(&c, 3700, ROOM_DK);
+		tick(&c, 3700, ROOM_DK);
+		CHECK_INT(c.state, POWERD_CHARGE_ACTIVE);
+		CHECK_INT(power_charge_code(charge_output(&c)), 4);
+		/* A new charge at room temperature has no limit again. */
+		charge_present(&c, POWER_CHARGER_NONE, true);
+		charge_present(&c, POWER_CHARGER_CHARGER, true);
+		tick(&c, 3500, ROOM_DK);
+		CHECK_INT(power_charge_code(charge_output(&c)), 5);
+		tick(&c, 3500, COLD_DK);
+		CHECK_INT(power_charge_code(charge_output(&c)), 4);
+		tick(&c, 3500, ROOM_DK);
+		CHECK_INT(c.path, POWERD_PATH_PULSED);
+		CHECK_INT(power_charge_code(charge_output(&c)), 4);
 	}
 }
 
@@ -844,25 +841,67 @@ static void test_s66_off_ticks(void) {
 	CHECK_INT(off, charge_s66_off_ticks(102, c.duty));
 }
 
-/* Stepped outside 20-40 C on the board, with the S66's lower threshold of 3950 mV. */
-static void test_s66_stepped(void) {
+/* Outside 20-40 C on the board the SGOLD stocks stay on the pulsed path (tools/re/charge_compare.py,
+   "cold board" and "warm board"); only the readings are corrected. */
+static void test_sgold_never_stepped(void) {
+	for (uint8_t form = CHARGE_FORM_S66; form <= CHARGE_FORM_S65; form++) {
+		struct charge c;
+		charge_init_form(&c, form, 100);
+		CHECK(charge_present(&c, POWER_CHARGER_CHARGER, true));
+		CHECK(tick(&c, 3700, COLD_DK));
+		CHECK_INT(c.path, POWERD_PATH_PULSED);
+		CHECK_INT(c.duty, 55);
+		CHECK_INT(power_charge_code(charge_output(&c)), 5);
+		CHECK_INT(c.last_low, 3720);
+		tick(&c, 3700, 3170);
+		CHECK_INT(c.path, POWERD_PATH_PULSED);
+		CHECK_INT(c.duty, 60);
+	}
+}
+
+/* The S65's regulator (SL65v53 A125CF6C, A125D274): the cap goes by H alone, and the low phase is a
+   tick longer than the S66's. The numbers are the stock's own, from charge_compare.py --show. */
+static void test_s65_regulator(void) {
+	struct charge c;
+	unsigned on, off;
+	charge_init_form(&c, CHARGE_FORM_S65, 102);
+	CHECK(charge_present(&c, POWER_CHARGER_CHARGER, true));
+	tick_lh(&c, 3700, 3800);
+	CHECK_INT(c.duty, 55);
+	charge_pulse_ticks(&c, &on, &off);
+	CHECK_INT(on, 22);
+	CHECK_INT(off, 19); /* 87.7 ms low in the stock's trace */
+	for (int i = 0; i < 9; i++)
+		tick_lh(&c, 4100, 4190); /* never below 3950: the S66's cap would hold */
+	CHECK_INT(c.duty, 64);
+	c.duty = 95;
+	tick_lh(&c, 4100, 4190);
+	CHECK_INT(c.duty, 96);
+	charge_pulse_ticks(&c, &on, &off);
+	CHECK_INT(off, 0); /* the period is the pulse: steady */
+	tick_lh(&c, 4100, 4200);
+	CHECK_INT(c.duty, 95);
+	charge_pulse_ticks(&c, &on, &off);
+	CHECK_INT(off, 2);
+	c.duty = 100;
+	charge_pulse_ticks(&c, &on, &off);
+	CHECK_INT(off, 0);
+}
+
+/* On-off between its thresholds the stocks don't touch the line. */
+static void test_sgold_onoff_keep(void) {
 	struct charge c;
 	plugged_s66(&c);
-	CHECK(tick(&c, 3700, COLD_DK)); /* 3720 corrected */
-	CHECK_INT(c.path, POWERD_PATH_STEPPED);
-	CHECK_INT(c.current, CHARGE_WALL_MA); /* the start's ceiling, kept by the step */
-	CHECK_INT(power_charge_code(charge_output(&c)), 4);
-	CHECK(!tick(&c, 4000, COLD_DK)); /* 4020: kept */
-	CHECK(tick(&c, 4190, COLD_DK));  /* 4210: 450 <= 900, so 0: full */
-	CHECK_INT(c.state, POWERD_CHARGE_FULL);
-	/* From 0 it steps up only below 3950 (the EL71's 4100). */
-	plugged_s66(&c);
-	tick_lh(&c, 4100, 4250); /* H at 4200 or above: no current at the start */
-	struct charge_in i = in(COLD_DK, false);
-	now += CHARGE_TICK_MS;
-	i.cycle = cycle(3940, 3990); /* 3960: not below 3950 */
-	charge_tick(&c, &i, now);
-	CHECK_INT(c.state, POWERD_CHARGE_FULL); /* 0 is complete */
+	tick_in(&c, 4000, in(ROOM_DK, true));
+	CHECK_INT(c.path, POWERD_PATH_ONOFF);
+	CHECK(c.keep);
+	tick_in(&c, 3900, in(ROOM_DK, true));
+	CHECK(!c.keep);
+	tick_in(&c, 4000, in(ROOM_DK, true));
+	CHECK(c.keep);
+	tick(&c, 4000, ROOM_DK);
+	CHECK(!c.keep);
+	CHECK_INT(c.path, POWERD_PATH_PULSED);
 }
 
 /* On-off (in a call): the on threshold lowered by the board's distance below 2980 dK. */
@@ -924,6 +963,40 @@ static void test_s66_pause(void) {
 	CHECK(tick_in(&c, 3700, i));
 	CHECK_INT(c.state, POWERD_CHARGE_INHIBITED);
 	CHECK_INT(charge_output(&c), 0);
+}
+
+/* The sampler stops: the last cycle's values must not go on charging the battery. */
+static void test_sgold_stale(void) {
+	struct charge c;
+	plugged_s66(&c);
+	struct charge_in i = in(ROOM_DK, false);
+	tick_in(&c, 3800, i);
+	CHECK_INT(c.state, POWERD_CHARGE_ACTIVE);
+	for (int k = 1; k < CHARGE_STALE_CHECKS; k++) {
+		tick_in(&c, 3800, i);
+		CHECK_INT(c.state, POWERD_CHARGE_ACTIVE);
+	}
+	CHECK(tick_in(&c, 3800, i));
+	CHECK_INT(c.state, POWERD_CHARGE_INHIBITED);
+	CHECK_INT(c.reason, POWERD_CHARGE_NO_VOLTAGE);
+	CHECK_INT(charge_output(&c), 0);
+	for (int k = 0; k < 20; k++)
+		tick_in(&c, 3800, i);
+	CHECK_INT(c.state, POWERD_CHARGE_INHIBITED);
+	CHECK_INT(charge_output(&c), 0);
+	tick(&c, 3800, ROOM_DK); /* a new cycle: waiting, then charging as after any pause */
+	CHECK_INT(c.state, POWERD_CHARGE_WAIT);
+	tick(&c, 3800, ROOM_DK);
+	tick(&c, 3800, ROOM_DK);
+	CHECK_INT(c.state, POWERD_CHARGE_ACTIVE);
+	/* Full: its cycles are 30 s long, so checks without a new one are normal. */
+	c.duty = CHARGE_DUTY_FULL;
+	tick_lh(&c, 4210, 4210);
+	CHECK_INT(c.state, POWERD_CHARGE_FULL);
+	i = in(ROOM_DK, false);
+	for (int k = 0; k < 7; k++)
+		tick_in(&c, 4150, i);
+	CHECK_INT(c.state, POWERD_CHARGE_FULL);
 }
 
 /* The guard (FW89: in every state) and the deadline. */
@@ -1480,9 +1553,12 @@ int main(void) {
 	test_codes();
 	test_s66_pulsed();
 	test_s66_off_ticks();
-	test_s66_stepped();
+	test_sgold_never_stepped();
+	test_s65_regulator();
+	test_sgold_onoff_keep();
 	test_s66_onoff();
 	test_s66_pause();
+	test_sgold_stale();
 	test_s66_limits();
 	test_steady_owner();
 	test_steady_steps();

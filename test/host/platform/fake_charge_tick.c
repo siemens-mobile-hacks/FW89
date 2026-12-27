@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: MIT */
 /*
  * hal/charge_tick.h on the host: the tick, its sampled slots and the pulsed path's edges follow
- * hal/src/pmic/pmic_charge_tick.c, with fake_charge_tick() in place of the GPTU1 interrupt.
+ * hal/src/pmic/pmic_charge_tick.c (its pulse stepper is used as it is), with fake_charge_tick() in place of the GPTU1 interrupt.
  * PM_CHARGE_UC goes through hal_pmic_charge_uc_high/low, which the test fakes.
  */
 #include <stdint.h>
@@ -9,20 +9,16 @@
 #include <hal/charge_tick.h>
 #include <hal/pmic.h>
 
+#include "../../../hal/src/pmic/charge_pulse.h"
 #include "fake_charge_tick.h"
 
 static bool running;
 static uint32_t ticks;
 static unsigned int pending; /* sampled ticks hal_charge_tick_wait() hasn't taken */
 
-static struct {
-	bool on;
-	bool level;
-	unsigned int on_ticks, off_ticks;
-	uint32_t left;
-	uint32_t off_at;
-	bool off_seen;
-} pulse;
+static struct charge_pulse pulse;
+static uint32_t off_at;
+static bool off_seen;
 
 static struct {
 	bool on;
@@ -32,8 +28,8 @@ static struct {
 
 static void level(bool high) {
 	if (pulse.level && !high) {
-		pulse.off_at = ticks;
-		pulse.off_seen = true;
+		off_at = ticks;
+		off_seen = true;
 	}
 	pulse.level = high;
 	if (high)
@@ -51,13 +47,11 @@ void fake_charge_tick(unsigned int n) {
 			if (smp.mask[k / 32] & (1u << (k % 32)))
 				pending++;
 		}
-		if (pulse.on && --pulse.left == 0) {
-			if (pulse.level && pulse.off_ticks) {
-				level(false);
-				pulse.left = pulse.off_ticks;
-			} else {
-				level(true);
-				pulse.left = pulse.on_ticks;
+		if (charge_pulse_tick(&pulse)) {
+			level(pulse.level);
+			if (!pulse.level) {
+				off_at = ticks;
+				off_seen = true;
 			}
 		}
 	}
@@ -109,16 +103,19 @@ void hal_charge_pulse(unsigned int on, unsigned int off) {
 	if (on == 0 || !running) {
 		pulse.on = false;
 		level(false);
-	} else if (!pulse.on || on != pulse.on_ticks) {
-		pulse.on = true;
-		pulse.on_ticks = on;
-		pulse.off_ticks = off;
-		pulse.left = on;
-		pulse.off_seen = false;
-		level(true);
 	} else {
-		pulse.off_ticks = off;
+		bool was = pulse.level, fresh = !pulse.on || on != pulse.on_ticks;
+		if (fresh)
+			off_seen = false;
+		if (charge_pulse_set(&pulse, on, off) != was || fresh)
+			level(pulse.level);
 	}
+}
+
+void hal_charge_pulse_form(bool off_first, unsigned int rest, unsigned int every) {
+	pulse.off_first = off_first;
+	pulse.rest = (uint16_t)rest;
+	pulse.every = (uint16_t)every;
 }
 
 void hal_charge_pulse_stop(bool high) {
@@ -129,5 +126,5 @@ void hal_charge_pulse_stop(bool high) {
 void hal_charge_pulse_state(struct hal_charge_pulse_state *out) {
 	out->running = pulse.on;
 	out->level = pulse.level;
-	out->since_off = pulse.off_seen ? ticks - pulse.off_at : UINT32_MAX;
+	out->since_off = off_seen ? ticks - off_at : UINT32_MAX;
 }

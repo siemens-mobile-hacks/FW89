@@ -207,6 +207,26 @@ int hal_light_display(unsigned int pwm) {
 	return hal_light_levels(pwm, pwm);
 }
 
+/* The owner's S75 has read PWM1 back without bit 3 (0x28 as 0x20, 0x08 as 0): at 0x08 the screen
+ * stayed dark. DISPLAY goes in once more, then the lowest level that doesn't need the low bits.
+ * *LEVEL: what the PMIC has in the end; 0 is -EIO. Levels below 8 are the end of the fade. */
+#define LEVEL_LOWEST    0x08u
+#define LEVEL_HIGH_BITS 0x10u
+
+static int display_held(unsigned int display, uint8_t *level) {
+	const uint8_t again[] = {(uint8_t)display, LEVEL_HIGH_BITS};
+	int ret = hal_pmic_read(D1094XX_LIGHT_PWM1, level);
+
+	if (display < LEVEL_LOWEST)
+		return ret;
+	for (unsigned int i = 0; !ret && !*level && i < 2; i++) {
+		ret = hal_pmic_write(D1094XX_LIGHT_PWM1, again[i]);
+		if (!ret)
+			ret = hal_pmic_read(D1094XX_LIGHT_PWM1, level);
+	}
+	return ret ? ret : *level ? 0 : -EIO;
+}
+
 int hal_light_levels(unsigned int display, unsigned int keypad) {
 	const uint8_t light_off[][2] = {
 	        {D1094XX_LIGHT_PWM1, 0},
@@ -264,6 +284,12 @@ int hal_light_levels(unsigned int display, unsigned int keypad) {
 
 		if (ret == 0)
 			ret = hal_pmic_write(D1094XX_LIGHT_PWM2, keypad_pwm());
+		if (!ret && !torch && fw89_board()->light_interlock == FW89_LIGHT_INTERLOCK_W2182_FLASH) {
+			uint8_t level = 0;
+			ret = display_held(display, &level);
+			if (ret)
+				hal_log(HAL_LOG_ERR, "light: level error=%d wanted=%02x", ret, display);
+		}
 
 		on = ret == 0;
 		return ret;
@@ -292,15 +318,14 @@ int hal_light_levels(unsigned int display, unsigned int keypad) {
 		 * A failed check leaves on clear for powerd's full sequence retry. */
 		uint8_t control = 0, level = 0;
 		ret = hal_pmic_read(D1094XX_LIGHT_CONTROL, &control);
-		if (!ret)
-			ret = hal_pmic_read(D1094XX_LIGHT_PWM1, &level);
-		if (!ret && (!(control & D1094XX_LIGHT_CONTROL_LED2_EN) || !level))
+		if (!ret && !(control & D1094XX_LIGHT_CONTROL_LED2_EN))
 			ret = -EIO;
+		if (!ret)
+			ret = display_held(display, &level);
 		if (ret)
 			hal_log(HAL_LOG_ERR, "light: wake error=%d control=%02x pwm=%02x wanted=%02x", ret,
 			        control, level, display);
 		else if (level != display)
-			/* Lit all the same: the owner's S75 once kept reading 0x20 for 0x28. */
 			hal_log(HAL_LOG_WARN, "light: on at pwm=%02x, wanted=%02x", level, display);
 	}
 	on = ret == 0;

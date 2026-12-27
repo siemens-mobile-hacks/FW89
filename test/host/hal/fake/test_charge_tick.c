@@ -90,8 +90,13 @@ void hal_log(enum hal_log_level l, const char *f, ...) {
 uint32_t hal_rf_end(void) {
 	return 0;
 }
-void hal_pmic_charge_uc_low(void) {}
-void hal_pmic_charge_uc_high(void) {}
+static bool uc;
+void hal_pmic_charge_uc_low(void) {
+	uc = false;
+}
+void hal_pmic_charge_uc_high(void) {
+	uc = true;
+}
 bool hal_pmic_charge_uc_is_high(void) {
 	return false;
 }
@@ -218,6 +223,56 @@ static void rest(void) {
 	CHECK_INT(rest_ticks(2), UINT32_MAX);
 }
 
+/* The next phase's length in ticks; it must be at the level given. */
+static unsigned phase(bool high) {
+	unsigned n = 0;
+	CHECK_INT(uc, high);
+	do {
+		tick_isr(0, NULL);
+		n++;
+	} while (uc == high && n < 100);
+	return n;
+}
+
+/* The SGOLD stocks' pulses, the numbers from their own code (tools/re/charge_compare.py): SL65v53 at
+   duty 90, 22 ticks high and 3 low, one low phase of 12 in 644 ticks; each check starts with the
+   low phase at its first tick. */
+static void sgold_pulses(void) {
+	hal_charge_pulse_form(true, 12, 644);
+	hal_charge_pulse_stop(false);
+	hal_charge_pulse(22, 3);
+	CHECK_INT(uc, 0); /* the line isn't raised before the low phase */
+	CHECK_INT(phase(false), 4);
+	unsigned ticks = 4, rests = 0;
+	while (ticks < 644 * 3) {
+		CHECK_INT(phase(true), 22);
+		unsigned low = phase(false);
+		CHECK(low == 3 || low == 12);
+		rests += low == 12;
+		ticks += 22 + low;
+	}
+	CHECK_INT(rests, 3);
+	/* A check in the middle of a pulse cuts it short. */
+	tick_isr(0, NULL);
+	CHECK_INT(uc, 1);
+	hal_charge_pulse(22, 3);
+	CHECK_INT(uc, 1);
+	tick_isr(0, NULL);
+	CHECK_INT(uc, 0);
+	CHECK_INT(phase(false), 3);
+	/* Duty 100: high at once and for good. */
+	hal_charge_pulse(22, 0);
+	CHECK_INT(phase(true), 100);
+	hal_charge_pulse(0, 0);
+	CHECK_INT(uc, 0);
+	hal_charge_pulse_form(false, 0, 0);
+	/* SGOLD2's start: high at once. */
+	hal_charge_pulse(21, 18);
+	CHECK_INT(phase(true), 21);
+	CHECK_INT(phase(false), 18);
+	hal_charge_pulse(0, 0);
+}
+
 int main(void) {
 	uint32_t rc;
 	const uint32_t all = 1;
@@ -269,5 +324,7 @@ int main(void) {
 	CHECK(!sample(0x1200, &rc));
 	bursts();
 	rest();
+	hal_charge_tick_sampling(&all, 1, false);
+	sgold_pulses();
 	return check_result("test_charge_tick");
 }

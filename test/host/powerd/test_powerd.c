@@ -1506,6 +1506,22 @@ static void test_backlight_retry(uint32_t t0) {
 	CHECK_INT(p.screen, POWERD_SCREEN_DIM);
 	CHECK_INT(hw_level, 1);
 
+	/* A light that failed for good with the screen on: every key tries once more, until it's lit. */
+	set_fails = 100;
+	p.screen = POWERD_SCREEN_OFF;
+	apply_bl(&p, policy_activity(&p, now), now);
+	for (int i = 0; i < 2 * POLICY_BACKLIGHT_TRIES; i++) {
+		now += POLICY_BACKLIGHT_RETRY_MS;
+		apply_bl(&p, policy_tick(&p, now), now);
+	}
+	CHECK_INT(p.bl_retry, 0);
+	CHECK_INT(policy_activity(&p, now), POLICY_ACT_BACKLIGHT);
+	set_fails = 0;
+	apply_bl(&p, policy_activity(&p, now), now);
+	CHECK_INT(hw_level, policy_level(&p));
+	CHECK_INT(policy_activity(&p, now), 0);
+	p.screen = POWERD_SCREEN_DIM;
+
 	/* Inhibit stops the timeouts, not the retry. */
 	set_fails = 1;
 	apply_bl(&p, policy_activity(&p, now), now);
