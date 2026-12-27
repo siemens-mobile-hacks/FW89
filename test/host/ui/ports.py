@@ -22,6 +22,7 @@ def run(board, app, work):
         assert sample.read_bytes() == before
         assert sibling.read_bytes() == b'existing file'
         sibling.unlink()
+        stream(board, work, sample)
         book = work / 'book.txt'
         book.write_text('Intro\n' * 60 + 'Глава 2\n' + 'More text\n' * 60)
         out = walk(board, app, work, 'reading')
@@ -50,6 +51,39 @@ def edit(board, work, codec):
     out = walk(board, 'viewer', work, 'viewer', codec)
     assert (out / 'changed.png').read_bytes() != (out / 'restored.png').read_bytes()
     assert sample.read_bytes() == original
+
+
+def stream(board, work, sample):
+    block = b'abc\r\n'
+    invalid = block * 20000 + b'bad ending\n'
+    sample.write_bytes(invalid)
+    walk(board, 'viewer', work, 'stream-invalid')
+    assert sample.read_bytes() == invalid
+    # 768 UTF-8 bytes of normalized text cover 192 CRLF lines. Cancel and retry the save.
+    original = block * 420000
+    sample.write_bytes(original)
+    # Records that a power loss left behind don't stop a save.
+    kept = work / f'stream-{board}'
+    kept.mkdir()
+    for i in range(2):
+        (kept / f'viewer.undo{i}').write_bytes(b'left behind')
+    out = walk(board, 'viewer', work, 'stream', kept=kept)
+    at = len(block) * 192
+    assert sample.read_bytes() == original[:at] + b'a' + original[at:]
+    assert not (out / 'viewer.undo0').exists()
+    assert not (work / 'edit.txt.tmp').exists()
+    for codec in ('utf-8', 'utf-16', 'cp1251'):
+        # Split a CRLF at the first block boundary, then jump beyond 64 KiB.
+        prefix = 'x' * (2046 if codec == 'utf-16' else 4095)
+        if codec == 'cp1251':
+            prefix = 'Я' + prefix[1:]
+        original = (prefix + '\r\n' + 'Привет!\r\n' * 9000).encode(codec)
+        sample.write_bytes(original)
+        out = walk(board, 'viewer', work, 'stream-undo', codec)
+        assert (out / 'saved.png').read_bytes() != (out / 'undone.png').read_bytes()
+        assert sample.read_bytes() == original
+        assert not list(out.glob('viewer.undo*'))
+        assert not (work / 'edit.txt.tmp').exists()
 
 
 def walk(board, app, work, scenario, suffix='', kept=None):

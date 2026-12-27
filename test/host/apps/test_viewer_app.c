@@ -7,6 +7,7 @@
  */
 #include "sdk_stand_in_files.h"
 
+#include <errno.h>
 #include <fcntl.h>
 #include <sys/stat.h>
 #include <unistd.h>
@@ -98,11 +99,45 @@ int fw89_fs_open(const char *path, bool (*valid)(const char *tmp, void *ctx), vo
 	(void)ctx;
 	return -ENOENT;
 }
-int fw89_fs_replace(const char *path, const void *data, size_t len) {
+/* Nothing is saved here (test/host/ui/ports.py does). */
+fw89_file_update *fw89_fs_begin(const char *path) {
 	(void)path;
+	errno = EROFS;
+	return NULL;
+}
+int fw89_fs_write(fw89_file_update *u, const void *data, size_t len) {
+	(void)u;
 	(void)data;
 	(void)len;
 	return -EROFS;
+}
+int fw89_fs_commit(fw89_file_update *u) {
+	(void)u;
+	return -EROFS;
+}
+void fw89_fs_abort(fw89_file_update *u) {
+	(void)u;
+}
+static bool progress;
+void fw89_progress_show(
+        fw89_screen *s, uint16_t icon, const char *title, void (*cancelled)(fw89_screen *s)) {
+	(void)s;
+	(void)icon;
+	(void)title;
+	(void)cancelled;
+	progress = true;
+}
+void fw89_progress_update(
+        fw89_screen *s, const char *item, const char *counts, unsigned percent, const char *bytes) {
+	(void)s;
+	(void)item;
+	(void)counts;
+	(void)bytes;
+	CHECK(progress && percent < 100);
+}
+void fw89_progress_close(fw89_screen *s) {
+	(void)s;
+	progress = false;
 }
 fw89_settings *fw89_settings_open(const struct fw89_settings_def *def) {
 	(void)def;
@@ -218,6 +253,18 @@ int main(int argc, char **argv) {
 	CHECK(fd >= 0 && v->fd == fd);
 	card(FW89_CARD_MOUNTED);
 	CHECK(v->fd == fd);
+
+	/* While Edit reads through a large file: it stops and lets the file go. */
+	write_lines(text, 5000, 2000);
+	app->open(&the_app, text);
+	CHECK(begin_edit(v) && v->edit->timer && v->edit->source >= 0 && progress);
+	fire_timers();
+	CHECK(v->edit->at > 0 && v->edit->at < v->size);
+	card(FW89_CARD_NONE);
+	CHECK(!v->edit->timer && v->edit->source < 0 && !progress && v->fd < 0);
+	CHECK(!begin_edit(v));
+	card(FW89_CARD_MOUNTED);
+	CHECK(v->fd >= 0 && !toast[0]);
 
 	/* Gone meanwhile. */
 	app->open(&the_app, text);
