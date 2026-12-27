@@ -42,6 +42,12 @@ enum opt {
 	OPT_END,
 	OPT_OFFSET,
 	OPT_WRAP, /* text only */
+	OPT_SIZE,
+	OPT_COLOR,
+	OPT_CHAPTER,
+	OPT_SEARCH,
+	OPT_EDIT,
+	OPT_UNDO,
 	OPT_COUNT,
 };
 
@@ -56,6 +62,12 @@ static const struct fw89_settings_def settings_def = {
         .name = "viewer", .version = 1, .keys = setting_keys, .count = 1};
 
 struct viewer {
+	bool large, chapters, line_start;
+	unsigned color;
+	char query[128];
+	uint64_t scan_at, match_at;
+	fw89_timer *scan;
+	struct edit *edit;
 	fw89_app *app;
 	fw89_screen *s;
 	char path[512];
@@ -121,8 +133,8 @@ static enum tv_enc enc_of(const struct viewer *v) {
 }
 
 static int measure(void *ctx, const char *utf8, size_t len) {
-	(void)ctx;
-	return fw89_text_width(FW89_TEXT_CAPTION, utf8, len);
+	struct viewer *v = ctx;
+	return fw89_text_width(v->large ? FW89_TEXT_BODY : FW89_TEXT_CAPTION, utf8, len);
 }
 
 /* --- The file -------------------------------------------------------------------------------- */
@@ -174,11 +186,337 @@ static void from_start(struct viewer *v, enum mode mode) {
 	v->hex = mode == MODE_HEX || (mode == MODE_AUTO && !v->det.text);
 }
 
+struct bookmark {
+	uint64_t size, top;
+	int64_t mtime;
+	uint32_t key;
+	uint8_t choice, large, color;
+};
+static void bookmark(struct viewer *v, bool save) {
+	if (!v->path[0] || v->hex || v->err || v->away || !v->size)
+		return;
+	uint32_t key = 2166136261u;
+	for (const unsigned char *p = (const unsigned char *)v->path; *p; p++)
+		key = (key ^ *p) * 16777619u;
+	char path[128], name[24];
+	snprintf(name, sizeof(name), "position%u", key % 32);
+	if (fw89_fs_app_path("viewer", name, path, sizeof(path)))
+		return;
+	struct bookmark b = {0};
+	int fd = fw89_fs_open(path, NULL, NULL);
+	bool have = false;
+	if (fd >= 0) {
+		have = read(fd, &b, sizeof(b)) == sizeof(b);
+		close(fd);
+	}
+	if (save) {
+		if (!v->top && !v->choice && !v->large && !v->color && (!have || b.key != key))
+			return;
+		struct bookmark now = {.size = v->size,
+		        .mtime = v->mtime,
+		        .key = key,
+		        .top = v->top,
+		        .choice = v->choice,
+		        .large = v->large,
+		        .color = v->color};
+		if (!have || memcmp(&b, &now, sizeof(b)))
+			fw89_fs_replace(path, &now, sizeof(now));
+	} else if (have && b.key == key && b.size == v->size && b.mtime == v->mtime &&
+	           b.top < v->size && b.choice < CH_COUNT && b.color < 3) {
+		v->top = b.top;
+		v->choice = b.choice;
+		v->large = b.large != 0;
+		v->color = b.color;
+	}
+}
+static void stop_scan(struct viewer *v) {
+	if (v->scan) {
+		fw89_timer_stop(v->scan);
+		v->scan = NULL;
+	}
+}
+static bool prefix(struct viewer *v, uint64_t at, const char *word) {
+	size_t n = strlen(word);
+	while (n) {
+		size_t got;
+		const uint8_t *p = tv_win_at(&v->win, at, 4, &got);
+		if (!p)
+			return false;
+		uint32_t a, b;
+		at += tv_decode(enc_of(v), p, got, &a);
+		unsigned used = tv_decode(TV_UTF8, (const uint8_t *)word, n, &b);
+		if (a != b)
+			return false;
+		word += used;
+		n -= used;
+	}
+	return true;
+}
+static void scan_step(void *ctx) {
+	struct viewer *v = ctx;
+	if (v->away || v->err || !v->s) {
+		stop_scan(v);
+		return;
+	}
+	uint64_t end = v->scan_at + 4096;
+	while (v->scan_at < v->size && v->scan_at < end) {
+		size_t n;
+		const uint8_t *p = tv_win_at(&v->win, v->scan_at, 4, &n);
+		if (!p)
+			break;
+		uint32_t cp;
+		unsigned len = tv_decode(enc_of(v), p, n, &cp);
+		bool found = v->chapters ? (v->line_start && (prefix(v, v->scan_at, "Chapter ") ||
+		                                                     prefix(v, v->scan_at, "CHAPTER ") ||
+		                                                     prefix(v, v->scan_at, "Глава ") ||
+		                                                     prefix(v, v->scan_at, "ГЛАВА ") ||
+		                                                     prefix(v, v->scan_at, "# ")))
+		                         : prefix(v, v->scan_at, v->query);
+		if (found) {
+			stop_scan(v);
+			v->top = v->scan_at;
+			v->match_at = v->scan_at;
+			v->snap = true;
+			v->skip = 0;
+			fw89_screen_rebuild(v->s);
+			return;
+		}
+		v->line_start = cp == '\n' || cp == '\r' || cp == '\f';
+		v->scan_at += len;
+	}
+	if (v->scan_at >= v->size || v->win.err) {
+		stop_scan(v);
+		fw89_toast(fw89_tr(v->win.err ? "viewer.cant_read" : "extras.none"), FW89_ICON_INFO);
+	}
+}
+static void scan(struct viewer *v, bool chapters) {
+	stop_scan(v);
+	v->chapters = chapters;
+	v->line_start = false;
+	v->scan_at = v->top;
+	if (v->match_at >= v->top && v->match_at < v->starts[v->rows])
+		v->scan_at = v->match_at;
+	if (!chapters && v->scan_at == v->match_at) {
+		size_t n;
+		const uint8_t *p = tv_win_at(&v->win, v->scan_at, 4, &n);
+		uint32_t cp;
+		if (p)
+			v->scan_at += tv_decode(enc_of(v), p, n, &cp);
+	}
+	v->scan = fw89_timer_start(v->app, 10, true, scan_step, v);
+	if (!v->scan)
+		fw89_error(fw89_tr("tools.failed"));
+}
+static bool search_done(fw89_screen *s, const char *text, const char **why) {
+	struct viewer *v = fw89_screen_ctx(s);
+	if (!*text || strlen(text) >= sizeof(v->query) || v->away || v->err) {
+		*why = fw89_tr("tools.failed");
+		return false;
+	}
+	if (strcmp(v->query, text))
+		v->match_at = UINT64_MAX;
+	strcpy(v->query, text);
+	scan(v, false);
+	return true;
+}
+
+#define EDIT_MAX 65536
+struct edit {
+	uint8_t *bytes, *undo;
+	size_t size, undo_size, begin, end;
+	enum tv_enc enc;
+	char newline[3], text[1024];
+};
+static void forget_edit(struct viewer *v) {
+	if (!v->edit)
+		return;
+	free(v->edit->bytes);
+	free(v->edit->undo);
+	free(v->edit);
+	v->edit = NULL;
+}
+static bool unchanged(struct viewer *v, const struct edit *e) {
+	if (v->away || v->err || v->size != e->size)
+		return false;
+	FILE *f = fopen(v->path, "rb");
+	if (!f)
+		return false;
+	uint8_t buf[512];
+	size_t at = 0;
+	while (at < e->size) {
+		size_t n = fread(buf, 1, sizeof(buf), f);
+		if (!n || n > e->size - at || memcmp(e->bytes + at, buf, n))
+			break;
+		at += n;
+	}
+	bool ok = at == e->size && fgetc(f) == EOF && !ferror(f);
+	fclose(f);
+	return ok;
+}
+static bool replace_text(struct viewer *v, uint8_t *bytes, size_t len) {
+	struct edit *e = v->edit;
+	char path[sizeof(v->path) + 4];
+	struct stat st;
+	snprintf(path, sizeof(path), "%s.tmp", v->path);
+	if (!unchanged(v, e) || stat(path, &st) == 0 || errno != ENOENT)
+		return false;
+	close_file(v);
+	int err = fw89_fs_replace(v->path, bytes, len);
+	load(v);
+	if (err)
+		return false;
+	free(e->undo);
+	e->undo = e->bytes;
+	e->undo_size = e->size;
+	e->bytes = bytes;
+	e->size = len;
+	if (v->top >= len)
+		v->top = 0;
+	v->match_at = UINT64_MAX;
+	v->snap = true;
+	return true;
+}
+static bool edited(fw89_screen *s, const char *text, const char **why) {
+	struct viewer *v = fw89_screen_ctx(s);
+	struct edit *e = v->edit;
+	*why = fw89_tr("extras.cant_save");
+	if (!e)
+		return false;
+	if (!strcmp(e->text, text))
+		return true;
+	size_t n = strlen(text), at = e->begin;
+	uint8_t *out = malloc(e->size + 4 * n + 1);
+	if (!out)
+		return false;
+	memcpy(out, e->bytes, at);
+	while (n) {
+		uint32_t cp;
+		unsigned len = tv_decode(TV_UTF8, (const uint8_t *)text, n, &cp);
+		text += len;
+		n -= len;
+		if (cp == '\n') {
+			for (const char *p = e->newline; *p; p++)
+				at += tv_encode(e->enc, *p, out + at);
+		} else {
+			size_t written = tv_encode(e->enc, cp, out + at);
+			if (!written) {
+				free(out);
+				*why = fw89_tr("extras.loss");
+				return false;
+			}
+			at += written;
+		}
+	}
+	memcpy(out + at, e->bytes + e->end, e->size - e->end);
+	at += e->size - e->end;
+	if (at > EDIT_MAX || !replace_text(v, out, at)) {
+		free(out);
+		return false;
+	}
+	return true;
+}
+static bool begin_edit(struct viewer *v) {
+	if (v->size > EDIT_MAX || v->away || v->err || v->hex)
+		return false;
+	struct edit *e = v->edit;
+	if (!e) {
+		v->edit = e = calloc(1, sizeof(*e));
+		if (!e)
+			return false;
+		e->size = v->size;
+		e->bytes = malloc(e->size + 1);
+		if (!e->bytes) {
+			forget_edit(v);
+			return false;
+		}
+		size_t off = 0;
+		while (off < e->size) {
+			size_t n;
+			const uint8_t *p = tv_win_at(&v->win, off, 1, &n);
+			if (!p || !n) {
+				forget_edit(v);
+				return false;
+			}
+			memcpy(e->bytes + off, p, n);
+			off += n;
+		}
+	}
+	if (!unchanged(v, e))
+		return false;
+	e->enc = enc_of(v);
+	size_t bom = tv_bom(e->enc, e->bytes, e->size);
+	e->begin = v->top > bom ? v->top : bom;
+	e->end = e->begin;
+	size_t used = 0;
+	*e->newline = 0;
+	for (size_t i = bom; i < e->size;) {
+		uint32_t cp;
+		uint8_t check[4];
+		unsigned len = tv_decode(e->enc, e->bytes + i, e->size - i, &cp);
+		if (!cp || tv_encode(e->enc, cp, check) != len || memcmp(check, e->bytes + i, len))
+			return false;
+		if (cp == '\r' || cp == '\n') {
+			const char *nl = cp == '\n' ? "\n" : "\r";
+			if (cp == '\r' && i + len < e->size) {
+				uint32_t next;
+				unsigned extra = tv_decode(e->enc, e->bytes + i + len, e->size - i - len, &next);
+				if (next == '\n') {
+					len += extra;
+					nl = "\r\n";
+				}
+			}
+			if (!*e->newline)
+				strcpy(e->newline, nl);
+			else if (strcmp(e->newline, nl))
+				return false;
+			cp = '\n';
+		}
+		if (i == e->end && used + 4 < sizeof(e->text)) {
+			used += tv_encode(TV_UTF8, cp, (uint8_t *)e->text + used);
+			e->end += len;
+		}
+		i += len;
+	}
+	if (!*e->newline)
+		strcpy(e->newline, "\n");
+	e->text[used] = 0;
+	struct fw89_editor_def def = {
+	        .title = fw89_tr(e->end < e->size || e->begin > bom ? "extras.section" : "tools.edit"),
+	        .text = e->text,
+	        .max = 1023,
+	        .done = edited};
+	return fw89_prose_push(v->app, &def, v) != NULL;
+}
+static void undo_edit(struct viewer *v) {
+	struct edit *e = v->edit;
+	if (!e || !e->undo) {
+		fw89_error(fw89_tr("extras.no_undo"));
+		return;
+	}
+	uint8_t *old = e->undo;
+	e->undo = NULL;
+	if (!replace_text(v, old, e->undo_size)) {
+		e->undo = old;
+		fw89_error(fw89_tr("extras.cant_save"));
+		return;
+	}
+	free(e->undo);
+	e->undo = NULL;
+	fw89_screen_rebuild(v->s);
+}
+
 static void open_file(struct viewer *v, const char *path, enum mode mode) {
+	bookmark(v, true);
+	stop_scan(v);
+	forget_edit(v);
+	v->large = false;
+	v->color = 0;
+	v->match_at = UINT64_MAX;
 	snprintf(v->path, sizeof(v->path), "%s", path);
 	v->away = v->changed = false;
 	load(v);
 	from_start(v, mode);
+	bookmark(v, false);
 }
 
 static void say_changed(void *ctx) {
@@ -314,7 +652,9 @@ static void view_build(fw89_screen *s) {
 	}
 	if (!v->size) {
 		fw89_empty(s, FW89_ICON_FILE_TEXT, fw89_tr("viewer.empty"), NULL);
-		fw89_softkeys(s, NULL, FW89_ICON_NONE, fw89_tr("ui.back"));
+		fw89_softkeys(s,
+		        v->hex ? NULL : fw89_tr(v->edit && v->edit->undo ? "extras.undo" : "tools.edit"),
+		        FW89_ICON_NONE, fw89_tr("ui.back"));
 		return;
 	}
 	size_t got;
@@ -324,7 +664,7 @@ static void view_build(fw89_screen *s) {
 		return;
 	}
 	uint32_t t0 = now_ms();
-	int style = v->hex ? FW89_TEXT_MONO : FW89_TEXT_CAPTION, w, h;
+	int style = v->hex ? FW89_TEXT_MONO : v->large ? FW89_TEXT_BODY : FW89_TEXT_CAPTION, w, h;
 	fw89_el root = fw89_panel(s, FW89_GAP_0);
 	fw89_panel_area(s, &w, &h);
 	unsigned rows = (unsigned)(h / fw89_text_line(style));
@@ -350,7 +690,11 @@ static void view_build(fw89_screen *s) {
 			v->el[r][1] = fw89_el_text(s, row, 0, style, FW89_C_TEXT, "");
 			v->el[r][2] = fw89_el_text(s, row, 0, style, FW89_C_TEXT2, "");
 		} else {
-			v->el[r][0] = fw89_el_text(s, root, 0, style, FW89_C_TEXT, "");
+			v->el[r][0] = fw89_el_text(s, root, 0, style,
+			        v->color == 1   ? FW89_C_ACCENT
+			        : v->color == 2 ? FW89_C_TEXT2
+			                        : FW89_C_TEXT,
+			        "");
 		}
 	}
 	fw89_softkeys(s, fw89_tr("ui.options"), FW89_ICON_NONE, fw89_tr("ui.back"));
@@ -479,6 +823,34 @@ static bool offset_done(fw89_screen *s, const char *text, const char **why) {
 static void option_chosen(fw89_screen *s, int index) {
 	struct viewer *v = viewer_of(fw89_screen_app(s));
 	switch (index) {
+		case OPT_EDIT:
+			if (!begin_edit(v))
+				fw89_error(fw89_tr("extras.cant_edit"));
+			break;
+		case OPT_UNDO:
+			undo_edit(v);
+			break;
+		case OPT_SEARCH: {
+			struct fw89_editor_def ed = {.title = fw89_tr("extras.search"),
+			        .text = v->query,
+			        .max = 31,
+			        .done = search_done};
+			fw89_editor_push(v->app, &ed, v);
+			break;
+		}
+		case OPT_CHAPTER:
+			scan(v, true);
+			break;
+		case OPT_SIZE:
+			v->large = !v->large;
+			v->snap = true;
+			v->skip = 0;
+			fw89_screen_rebuild(s);
+			break;
+		case OPT_COLOR:
+			v->color = (v->color + 1) % 3;
+			fw89_screen_rebuild(s);
+			break;
 		case OPT_MODE:
 			v->hex = !v->hex;
 			v->snap = true;
@@ -527,6 +899,15 @@ static void option_chosen(fw89_screen *s, int index) {
 }
 
 /* The sheet's title names the encoding the text is shown in: "Options · UTF-8". */
+static void text_option(fw89_screen *s, int index) {
+	if (index < 0)
+		return;
+	option_chosen(s, index == OPT_COUNT - 1   ? OPT_WRAP
+	                 : index == OPT_COUNT - 2 ? OPT_OFFSET
+	                 : index >= OPT_OFFSET    ? index + 2
+	                                          : index);
+}
+
 static void options(struct viewer *v) {
 	char title[64];
 	const char *items[OPT_COUNT];
@@ -534,21 +915,47 @@ static void options(struct viewer *v) {
 		snprintf(title, sizeof(title), "%s", fw89_tr("ui.options"));
 	else
 		snprintf(title, sizeof(title), "%s · %s", fw89_tr("ui.options"), enc_names[enc_of(v)]);
+	items[OPT_SIZE] = fw89_tr(v->large ? "extras.small" : "extras.large");
+	items[OPT_COLOR] = fw89_tr("extras.color");
+	items[OPT_CHAPTER] = fw89_tr("extras.chapter");
+	items[OPT_SEARCH] = fw89_tr("extras.search");
+	items[OPT_EDIT] = fw89_tr("tools.edit");
+	items[OPT_UNDO] = fw89_tr("extras.undo");
 	items[OPT_MODE] = fw89_tr(v->hex ? "viewer.show_text" : "viewer.show_hex");
 	items[OPT_ENCODING] = fw89_tr("viewer.encoding");
 	items[OPT_START] = fw89_tr("viewer.go_start");
 	items[OPT_END] = fw89_tr("viewer.go_end");
 	items[OPT_OFFSET] = fw89_tr("viewer.go_offset");
 	items[OPT_WRAP] = fw89_tr(v->nowrap ? "ui.wrap_lines" : "ui.no_wrap");
-	fw89_sheet(v->s, title, items, v->hex ? OPT_WRAP : OPT_COUNT, 0, option_chosen);
+	if (v->hex)
+		fw89_sheet(v->s, title, items, OPT_WRAP, 0, option_chosen);
+	else {
+		/* Keep Up for wrapping and Up twice for offsets. */
+		const char *offset = items[OPT_OFFSET], *wrap = items[OPT_WRAP];
+		memmove(items + OPT_OFFSET, items + OPT_SIZE, (OPT_COUNT - OPT_SIZE) * sizeof(*items));
+		items[OPT_COUNT - 2] = offset;
+		items[OPT_COUNT - 1] = wrap;
+		fw89_sheet(v->s, title, items, OPT_COUNT, 0, text_option);
+	}
 }
 
 static bool view_key(fw89_screen *s, const struct fw89_key *k) {
 	struct viewer *v = viewer_of(fw89_screen_app(s));
 	if (k->type != FW89_KEY_PRESS && k->type != FW89_KEY_REPEAT)
 		return false;
-	if (v->away || v->err || !v->size)
+	stop_scan(v);
+	if (v->away || v->err)
 		return false;
+	if (!v->size) {
+		if (!v->hex && k->role == FW89_ROLE_SOFT_LEFT) {
+			if (v->edit && v->edit->undo)
+				undo_edit(v);
+			else if (!begin_edit(v))
+				fw89_error(fw89_tr("extras.cant_edit"));
+			return true;
+		}
+		return false;
+	}
 	int digit = fw89_key_digit(k);
 	if (digit == 3 || digit == 9) {
 		scroll(v, digit == 3 ? FW89_ROLE_LEFT : FW89_ROLE_RIGHT);
@@ -611,6 +1018,8 @@ static int viewer_create(fw89_app *app) {
 }
 
 static void viewer_pause(fw89_app *app) {
+	bookmark(viewer_of(app), true);
+	stop_scan(viewer_of(app));
 	viewer_of(app)->front = false;
 }
 
@@ -645,6 +1054,8 @@ static void viewer_destroy(fw89_app *app) {
 	struct viewer *v = viewer_of(app);
 	if (!v)
 		return;
+	bookmark(v, true);
+	forget_edit(v);
 	close_file(v);
 	if (v->settings)
 		fw89_settings_close(v->settings);

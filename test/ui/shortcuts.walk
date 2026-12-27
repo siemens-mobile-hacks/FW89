@@ -151,7 +151,9 @@ key end
 ui model place 12 app:alarm
 key center
 key soft_left
-key up
+key down
+key down
+key down
 key center
 expect menu+dialog
 key soft_left

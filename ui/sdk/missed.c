@@ -34,6 +34,9 @@ static bool loaded, unsaved;
 static bool call_shown, item_shown;
 static uint32_t more_shown; /* the item's notice only counts so many; 0: it is of the first item */
 
+unsigned ui_missed_count(void) {
+	return f ? f->calls + f->count + f->more : 0;
+}
 static uint32_t check(const struct missed_file *d) {
 	const uint8_t *p = (const uint8_t *)d;
 	uint32_t v = 2166136261u;

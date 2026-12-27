@@ -1,7 +1,8 @@
 /* SPDX-License-Identifier: MIT */
 /*
  * Targets (fw89/system/target.h; doc/ui/README.md, "Targets"): what they are called, whether they
- * are there, and opening them; the pages of Settings, the main menu's places and the idle screen's softkeys.
+ * are there, and opening them; the pages of Settings, the main menu's places and the idle screen's
+ * softkeys.
  */
 #include <errno.h>
 #include <stdio.h>
@@ -180,9 +181,12 @@ void fw89_target_look(const struct fw89_target *t, struct fw89_target_look *out)
 	const char *s, *id = id_now(t->id);
 	memset(out, 0, sizeof(*out));
 	out->icon = FW89_ICON_NONE;
-	if ((s = fw89_target_is(id, FW89_TARGET_NUMBER))) {
-		bool known = !UI_SHELL_ONLY &&
-		             fw89_contact_find(s, out->name, sizeof(out->name), NULL) == 1;
+	if (fw89_target_is(id, "folder:")) {
+		out->icon = FW89_ICON_FOLDER_SIMPLE;
+		out->data = true;
+	} else if ((s = fw89_target_is(id, FW89_TARGET_NUMBER))) {
+		bool known =
+		        !UI_SHELL_ONLY && fw89_contact_find(s, out->name, sizeof(out->name), NULL) == 1;
 		if (!known)
 			snprintf(out->name, sizeof(out->name), "%s", s);
 		out->icon = known ? FW89_ICON_USER : FW89_ICON_DEVICE_MOBILE;
@@ -284,6 +288,8 @@ static int open_page(const struct fw89_target *t, const char *id) {
 }
 
 int fw89_target_open(const struct fw89_target *t) {
+	if (fw89_target_is(t->id, "folder:"))
+		return ui_app_launch("shortcuts", t->id, true);
 	const char *s, *id = id_now(t->id);
 	if (!t->id[0])
 		return -EINVAL;
