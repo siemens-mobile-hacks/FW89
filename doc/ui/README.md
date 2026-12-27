@@ -1170,12 +1170,16 @@ accent and secondary colors. **Next chapter** scans for lines beginning with Cha
 from the current position. Submit the same query to continue. Any navigation key stops a
 scan. The reader keeps up to 32 positions by path, file size and modification time.
 
-**Edit** opens the system editor at the top of the visible text. Each edit covers up to
-1,023 UTF-8 bytes. Move through the file to edit other sections. Confirm to save, or cancel
-to discard. **Undo save** restores the last version while that file stays open. The file
-must fit in 64 KiB, have consistent line endings and round-trip in the chosen encoding.
-Viewer preserves the BOM, line endings and untouched bytes, checks the file for external
-changes and refuses to overwrite an existing sibling with the suffix `.tmp`. Hex is read-only.
+**Edit** checks the file in blocks and opens the system editor at the top of the visible text.
+The section starts with about 768 UTF-8 bytes or less, leaving room to type up to 1,023 bytes.
+Move through the file to edit other sections. Text must have consistent line endings and
+round-trip in the chosen encoding. Hex is read-only.
+
+Viewer streams the result to a sibling `.tmp` file, so the drive needs room for the new file.
+It preserves the BOM, line endings and untouched bytes, checks for external changes and
+refuses to overwrite an existing `.tmp`. Cancel a save to keep working on the draft.
+**Undo save** restores the previous section while the file stays open. Viewer keeps only
+the replaced bytes in phone storage and removes them on undo or when the file closes.
 
 ### Apps
 

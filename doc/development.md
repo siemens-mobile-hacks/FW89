@@ -489,6 +489,39 @@ sizes. RAM and diagnostic builds do not publish these files.
 For the S66 application, use `--board sgold-132x176` and the [separate S66 kit](s66-flasher.md); with
 `--debug` it has the debug console, without the commands for chips only SGOLD2 has.
 
+### Docker kit builds
+
+Use a dedicated checkout with its submodules initialized (`git submodule update --init`),
+Python 3 and Docker on Linux amd64 with 32-bit x86 support. The image runs
+`scripts/setup-toolchain.sh` for you. From the checkout, build the shared EL71/E71 install
+files into a new directory with
+
+```sh
+tools/docker-kit.py --flasher-only --board el71 --kit ../my-kit \
+  --fullflash EL71="/path/to/EL71 backup.bin" --fullflash E71=/path/to/E71v45.bin
+```
+
+Find the files in `../my-kit/flasher/` and logs in `build/kit/logs/`. The launcher builds
+`fw89-kit` using Docker's cache and runs as your user. Keep this checkout's `build/` separate
+from native builds because CMake records absolute paths. Dumps are mounted read-only at run
+time. Keep the output private.
+
+For repeat builds, put these lines in `../my-kit/kit.env` and omit both `--fullflash` options.
+
+```sh
+FW89_FULLFLASH_EL71="/path/to/EL71 backup.bin"
+FW89_FULLFLASH_E71=/path/to/E71v45.bin
+```
+
+Command-line paths override exported variables, which override `kit.env`. Relative paths start
+at the directory where you run the command. The S75/S68 image needs both of those dumps.
+The launcher also mounts `FW89_EMU_FULLFLASH_<PHONE>` and `FW89_AUDIO_<PHONE>` files.
+
+Use `tools/docker-kit.py --kit-help` for the options of `tools/kit.py`. For modes other than
+`--flasher-only`, point `--kit` at an existing hardware kit (default `../FW89-hw`). The image
+does not include the external emulator. Use `--quick` for a kit rebuild without acceptance
+tests, or run the native workflow below for those tests.
+
 ### The hardware kit
 
 `tools/kit.py` rebuilds every image the owner uses in one go, from a committed tree, into the kit

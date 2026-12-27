@@ -1,0 +1,31 @@
+# SPDX-License-Identifier: MIT
+cfg noanim=1 hold=1 clock=14:41 date=2026-12-06 lang=en theme=dark
+ui viewer open {root}/edit.txt
+key soft_left
+key down
+key down
+key down
+key center
+shot end
+key soft_left
+key up
+key up
+key up
+key up
+key center
+wait 3000
+expect viewer/editor
+key 2
+wait 1200
+key soft_left
+wait 3000
+expect viewer/viewer
+shot saved
+key soft_left
+key up
+key up
+key up
+key center
+wait 3000
+expect viewer/viewer
+shot undone
