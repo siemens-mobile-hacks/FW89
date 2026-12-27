@@ -1066,13 +1066,21 @@ alerts and the switch-off. See [hw/sgold-s66-charging.md](hw/sgold-s66-charging.
 
 With layer 1 running, a check's L is the lowest sample taken inside a pulse, as the camped stock's
 mostly is. After the regulator, on every phone, an in-pulse H above 4250 mV stops the duty rising,
-above 4280 lowers it by 5 a check, and above 4350 by H − 4280, at least 20. This came from an E71
-the PMIC switched off for overvoltage; the PMIC's own threshold isn't known. For the same reason a
+above 4280 lowers it by 5 a check, and above 4350 by H − 4280, at least 20; on the SGOLD2 phones the
+pulses end at 4280 and D208 takes over. This came from an E71 the PMIC switched off for overvoltage; the PMIC's own threshold isn't known. For the same reason a
 charge above 4100 mV stays pulsed on an open channel, where the stock changes to its on/off path.
 While charging, the gauge itself rises as the stock's: its plug-in value by 1 a minute up to 80, 81
 near the pulsed path's target, 100 at full (EL71 A01A7048, A01A3340, A01AB97C, A01A892C). The level
 shown rises above it by an estimate (at most 2 % a minute, 99 until "full"), which the gauge, the
 alerts and the regulation don't use. Not bench-checked. See [powerd.md](powerd.md).
+
+An end of the charge isn't taken as full until the battery says so at rest. The in-pulse limit (and,
+on a battery with a high resistance, the stock's regulator itself) ends a charge at 60 to 80 %, and
+the charge then started again once a minute; an owner's S75 showed 100 % and "Charged" for 77 minutes
+with the battery at 3.92 to 3.96 V. Now the first reading at rest decides: from 4100 mV it is full,
+below it the screen says "Charging" at the resting voltage's level through all the rounds, and the
+gauge gets that level instead of 100. The stock shows 100 there. Only the display and the gauge use
+the verdict. See [powerd.md](powerd.md), "Full, or only ended".
 
 ## D122. AAC-LC synthesis runs as DSP jobs, like MP3
 
@@ -1959,6 +1967,31 @@ Decoding a list's icons takes long enough that the user sees the cup change into
 icon. The time to the first frame is no reason: with the file it is a few milliseconds longer. One
 file, read once, instead of one for each program: small files cost a block each and slow the listing.
 It lies in the cache folder because it can always be made again. [java.md](java.md)
+
+## D208. SGOLD2 phones end a charge with a steady current, not with pulses
+
+**Decision (owner, 2026-12-26).** The stock pulses the PMIC's own current to the end. The pulses' peak
+stands 320 to 480 mV above the battery's resting voltage whatever the duty, so FW89's in-pulse limit
+(D121) ended charges at 60 to 80 %, and without the limit the peak would reach 4.5 to 4.7 V, where EL71s
+have switched off. So when H passes 4280 mV, the regulator says full, or a charge starts at 3900 mV or
+more, FW89 programs 400 mA without pulses and above 4200 mV goes to 300, 150 and 0: the stock's own rule
+for a USB supply. The current is never above the pulses' own, which the stock uses in the same state; its
+average is, when the stock's regulator has thinned its pulses out (full at duty 20).
+
+Nobody has measured that the PMIC keeps to a programmed current on a wall charger, so each plug-in tests
+it: L with no current, at 150 and at 400 mA. 400 are only tried if the voltage found at 150 says they stay
+below 4280 mV. If 150 mA lift the voltage by 170 mV, or 400 by next to nothing more, in up to four rounds,
+the current isn't limited, and until the next plug-in the phone charges as before this decision, with
+pulses, their in-pulse limit and the restart at 4000 mV: no better, but no worse either. Only the charge
+that found it ends instead if the pulses' peak would pass 4350 mV by the lift found. The test compares
+currents of the same charger, not the steady lift with the pulses': a weak charger gives the same current
+in both and would fail that.
+
+After a charge shorter than 5 minutes whose battery is below the restart level within 30 minutes, the next
+start waits for 80 mV less than 4000, so the steady path has no round a minute. Not after "not limited":
+in a 6-hour model the hold-off left such a phone 5 to 30 points of charge below what it reached before. In
+a model of two batteries the charge ends at 4.12 to 4.14 V at rest. Not bench-checked. The SGOLD phones
+keep their regulator. See [powerd.md](powerd.md), "The steady path".
 
 ## D209. Without a cell the phone searches every 30 s, however long there is none
 

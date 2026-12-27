@@ -57,7 +57,7 @@ static bool convert(uint32_t t) {
 	struct hal_charge_sample *e = &smp.q[smp.head % QUEUE];
 	e->tick = t - 1;
 	e->level = pulse.on && pulse.level;
-	e->since_off = off_seen && !pulse.level ? t - off_at : UINT32_MAX;
+	e->since_off = pulse.level ? 0 : off_seen ? t - off_at : UINT32_MAX;
 	e->burst = hal_tpu_transmitting();
 	e->err = (int16_t)hal_adc_measure_irq(fw89_board()->adc_battery, &e->normal, &e->inverted);
 	e->burst |= hal_tpu_transmitting();
@@ -110,6 +110,10 @@ static uint32_t measure(void) {
 }
 
 static void level(bool high) {
+	if (pulse.level && !high) {
+		off_at = ticks;
+		off_seen = true;
+	}
 	pulse.level = high;
 	if (high)
 		hal_pmic_charge_uc_high();
@@ -168,6 +172,7 @@ int hal_charge_tick_start(void) {
 	GPTU_SRSEL(GPTU1) = (GPTU_SRSEL(GPTU1) & ~GPTU_SRSEL_SSR6) | GPTU_SRSEL_SSR6_OUV_T2A;
 	GPTU_SRC(GPTU1, TICK_SRC) = MOD_SRC_CLRR | MOD_SRC_SRE;
 	ticks = 0;
+	off_seen = false;
 	slip = SLIP_NONE;
 	smp.slot = 0;
 	smp.tail = smp.head;
