@@ -1296,79 +1296,47 @@ static void keyboard_activate(fw89_screen *s, unsigned row) {
 static const struct fw89_screen_def keyboard_def = {
         .id = "keyboard", .build = keyboard_build, .activate = keyboard_activate};
 
-static void list_row(fw89_screen *s, unsigned i, struct fw89_row *r) {
-	(void)s;
-	i = root_item(i);
+/* The second line of the few rows that have one, or NULL. */
+static const char *list_sub(unsigned i) {
 	static char sub[R_COUNT][48];
 	char *b = sub[i];
 	size_t n = sizeof(sub[i]);
-	char d[16];
-	r->icon = rows[i].icon;
-	r->label = fw89_tr(rows[i].label);
 	switch (i) {
-		case R_SOUND:
-			snprintf(b, n, "%s %ld · %s %ld", fw89_tr("settings.media"),
-			        (long)st_get(FW89_SYS_VOLUME), fw89_tr("settings.tones"),
-			        (long)st_get(FW89_SYS_KEY_TONES));
-			break;
-		case R_APPEARANCE:
-			r->sub = themes_summary();
-			r->flags = FW89_ROW_DATA2;
-			return;
-		case R_DISPLAY:
-			snprintf(b, n, "%s %ld · %s", fw89_tr("settings.brightness"),
-			        (long)st_get(FW89_SYS_BRIGHTNESS),
-			        st_duration(d, sizeof(d), st_get(FW89_SYS_BACKLIGHT_S)));
-			break;
 		case R_DATETIME:
 			datetime_now_text(b, n);
-			break;
-		case R_LANGUAGE:
-			snprintf(b, n, "%s", fw89_tr("meta.name"));
-			break;
-		case R_KEYBOARD:
-			r->sub = fw89_tr("shortcuts.name");
-			return;
-		case R_STORAGE:
-			st_free_text(b, n, FW89_DIR_DATA);
-			break;
+			return b;
 		case R_PROCESSOR:
-#if defined(FW89_SGOLD_FULL) && defined(FW89_RAMBOOT)
-			mhz_text(b, n, "settings.mhz", st_get(FW89_SYS_CPU_MAX_MHZ));
-#else
-			mhz_text(b, n, "settings.cpu_up_to", st_get(FW89_SYS_CPU_MAX_MHZ));
-#endif
-			break;
-#ifndef FW89_SGOLD_FULL
-		case R_PHONE:
-			snprintf(b, n, "%s", phone_summary());
-			break;
-#endif
-		case R_BLUETOOTH: {
+			return mhz_text(b, n, "settings.mhz", st_get(FW89_SYS_CPU_MAX_MHZ));
+		case R_BLUETOOTH:
 			bt_summary(b, n);
-			break;
-		}
-		case R_RESET:
-			snprintf(b, n, "%s", fw89_tr("settings.reset_sub"));
-			break;
+			return b;
 		case R_APPS: {
 			int packages = fw89_store_packages(NULL);
-			if (fw89_store_available()) {
+			if (fw89_store_available())
 				snprintf(b, n, "%d %s", packages > 0 ? packages : 0, fw89_tr("settings.apps_installed"));
-			} else if (packages > 0) {
+			else if (packages > 0)
 				snprintf(b, n, "%d %s", packages, fw89_tr("apps.in_memory"));
-			} else {
+			else
 				snprintf(b, n, "%s", fw89_tr("settings.apps_none"));
-			}
-			break;
+			return b;
 		}
+		default:
+			return NULL;
 	}
-	r->sub = b;
+}
+
+static void list_row(fw89_screen *s, unsigned i, struct fw89_row *r) {
+	(void)s;
+	i = root_item(i);
+	r->icon = rows[i].icon;
+	r->label = fw89_tr(rows[i].label);
+	r->sub = list_sub(i);
+	r->kind = r->sub ? FW89_ROW_DOUBLE : FW89_ROW_SINGLE;
 }
 
 static void list_build(fw89_screen *s) {
 	fw89_title(s, fw89_tr("settings.name"));
-	fw89_list(s, ROOT_COUNT, FW89_ROW_DOUBLE, list_row, 0);
+	fw89_list(s, ROOT_COUNT, -1, list_row, 0);
 	fw89_list_digits(s, true);
 	back_softkeys(s, true);
 }
