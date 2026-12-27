@@ -167,6 +167,8 @@ Step-by-step, where order matters.
 | [sgold-small-panels.md](sgold-small-panels.md), [sgold-r65-peripherals.md](sgold-r65-peripherals.md), [sgold-sirius.md](sgold-sirius.md), [sgold-s66-peripherals.md](sgold-s66-peripherals.md) | displays and keys |
 | [sgold-s66-power.md](sgold-s66-power.md), [sgold-s66-charging.md](sgold-s66-charging.md) | battery, restart, charging |
 | [sgold-s66-dsp.md](sgold-s66-dsp.md), [sgold-s66-card.md](sgold-s66-card.md) | the DSP; the memory card's controller |
+| [sgold-camera-sensors.md](sgold-camera-sensors.md) | the cameras of the SGOLD phones: who has which sensor, modes, light |
+| [sgold-camera-s1d13716.md](sgold-camera-s1d13716.md), [sgold-camera-s1d13732.md](sgold-camera-s1d13732.md) | the camera side of the two bridges |
 | [sgold-sk65.md](sgold-sk65.md) | the SK65 |
 | [sl65-slider.md](sl65-slider.md) | the SL65's slider |
 | [sgold-stock.md](sgold-stock.md), [sgold-ui-speed.md](sgold-ui-speed.md) | the stocks in the emulator; UI speed |
