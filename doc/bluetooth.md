@@ -69,7 +69,7 @@ opening one leaves the link in place, and a new service asks before it ends the 
 | Gamepad | Select FW89 in the host's Bluetooth settings |
 | Play audio on PC | Connect to the phone from the PC's Bluetooth settings |
 | Headphones | Make the headset available and select it on FW89 |
-| Bluetooth speaker | Choose FW89 for media output on the sending phone or computer |
+| Phone as speaker | Choose FW89 for media output on the sending phone or computer |
 
 The waiting screen gives the other device five minutes and shows the time left. Only the selected
 address can connect, and profile data requires authentication and encryption.
@@ -147,13 +147,13 @@ active, **Send** ends it and **Cancel** leaves it running. FW89 looks up Object 
 that file; it counts as sent after the final OBEX response. Several marked files go one after the other, each over a connection of its own; the first that fails ends it. A recipient confirmed not to support
 Object Push stays hidden until another profile search succeeds.
 
-### Bluetooth speaker
+### Phone as speaker
 
-Pair the sending device. Open it in **Settings → Bluetooth**, choose **Mode → Bluetooth speaker**
+Pair the sending device. Open it in **Settings → Bluetooth**, choose **Mode → Phone as speaker**
 (under **Other modes** if the sender didn't advertise Audio Source), then **Connect**. While FW89
 waits, select it as the Bluetooth media output on the sender. On later connections that device
 can start the saved mode itself. A paired device without a saved mode can also be admitted for
-**Bluetooth speaker** in the incoming request.
+**Phone as speaker** in the incoming request.
 
 Play and pause on the sender. Use the phone's media volume keys. The phone plays through its
 loudspeaker or the wired headphones plugged into it. On the S75 the IMS-700 Mobile Music Set

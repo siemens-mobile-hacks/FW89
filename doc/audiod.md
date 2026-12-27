@@ -127,7 +127,7 @@ it may transmit.
 A feed is sound another service writes for audiod to play as its current track: the video player's
 (services/video, [video.md](video.md)), which demuxes a file once and must not open it twice. It is
 a track whose reader is a byte ring instead of a file. The decoders, resampler, EQ, volume, focus,
-routing and output are the same. [Bluetooth speaker](bluetooth.md#bluetooth-speaker) writes a live
+routing and output are the same. [Phone as speaker](bluetooth.md#phone-as-speaker) writes a live
 PCM feed. Its reader can use a single SBC frame's worth of PCM at a time.
 
 - **The stream** is framed as the files audiod's decoders already read: ADTS for AAC, MPEG audio
