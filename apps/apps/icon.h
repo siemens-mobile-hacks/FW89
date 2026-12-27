@@ -1,7 +1,8 @@
 /* SPDX-License-Identifier: MIT */
 /*
- * A MIDlet suite's own icon for Apps (doc/java.md, "The programs on the phone"), decoded on a thread of
- * the app's: only for the rows on screen, kept in RAM for as long as the app runs.
+ * A MIDlet suite's own icon for Apps (doc/java.md, "The icons are kept"), only for the rows on
+ * screen: from the file of them at once, else decoded on a thread of the app's. In RAM for as long
+ * as the app runs.
  */
 #pragma once
 
@@ -20,7 +21,7 @@ void icons_free(struct icons *c);
 void icons_set_screen(struct icons *c, fw89_screen *s);
 
 /* The icon of the jar at path (stamp: java_jar's, another one is another icon): fills row->image
-   when it is decoded, else asks the thread for it and leaves the row as it is. UI thread. */
+   when it is there or kept, else asks the thread for it and leaves the row as it is. UI thread. */
 void icons_row(struct icons *c, const char *path, uint32_t stamp, struct fw89_row *row);
 /* Icons that failed are tried again: the card is back. */
 void icons_again(struct icons *c);

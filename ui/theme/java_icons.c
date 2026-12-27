@@ -1,15 +1,14 @@
 /* SPDX-License-Identifier: MIT */
 /*
  * Java programs' own icons where a target is drawn: the main menu, Speed dial, Settings, Main menu
- * (doc/ui/README.md, "Targets"). A thread reads them from the jars, each once per size; a program
- * whose file is gone keeps the one that was read.
+ * (doc/ui/README.md, "Targets"): the kept ones (fw89/system/jars.h) at once, others by a thread
+ * from the jars, each once per size. A program whose file is gone keeps the one it had.
  */
 #include <pthread.h>
 #include <sched.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <sys/stat.h>
 #include <unistd.h>
 
 #include <fw89/system/jars.h>
@@ -26,8 +25,7 @@ enum { WANTED, BUSY, READ, DONE };
 struct java_icon {
 	char path[FW89_JAVA_PATH_MAX + 1];
 	unsigned max;
-	off_t size;
-	time_t time;
+	uint32_t stamp; /* 0: not of a file that is there */
 	uint32_t used;
 	uint8_t state; /* under lock; READ and DONE are only the UI's */
 	uint16_t *px;  /* READ: what the thread made, NULL if it couldn't */
@@ -53,19 +51,17 @@ static void *reader(void *arg) {
 	(void)arg;
 	pthread_mutex_lock(&lock);
 	for (struct java_icon *ic; (ic = next_wanted());) {
-		char jad[FW89_JAVA_PATH_MAX + 1];
 		uint16_t *px = NULL, w = 0, h = 0;
 		ic->state = BUSY; /* it stays, and so do its path and size */
 		pthread_mutex_unlock(&lock);
-		jar_jad(ic->path, jad, sizeof(jad));
-		jar_icon_alpha(ic->path, jad, ic->max, &px, &w, &h);
+		jar_icons_read(ic->path, ic->max, &px, &w, &h);
 		pthread_mutex_lock(&lock);
 		ic->px = px;
 		ic->w = w;
 		ic->h = h;
 		ic->state = READ;
 		if (!px && access(ic->path, F_OK))
-			ic->size = 0; /* the card went: again when it is back */
+			ic->stamp = 0; /* the card went: again when it is back */
 	}
 	running = false;
 	pthread_mutex_unlock(&lock);
@@ -121,8 +117,20 @@ static void start(void) {
 	pthread_attr_destroy(&attr);
 }
 
-/* The entry of path in this size, or the place for it: that of the icon shown longest ago. */
-static struct java_icon *entry(const char *path, unsigned max) {
+/* The kept icon of the file there now, or of the last one that was there (stamp 0). */
+static bool kept(struct java_icon *ic, uint32_t stamp) {
+	uint16_t *px, w, h;
+	if (jar_icons_get(ic->path, stamp, ic->max, &px, &w, &h))
+		return false;
+	ui_image_release(ic->im);
+	ic->im = px ? ui_image_new(px, w, h) : NULL;
+	free(px);
+	return true;
+}
+
+/* The entry of path in this size, or the place for it: that of the icon shown longest ago. *fresh:
+   it is new. */
+static struct java_icon *entry(const char *path, unsigned max, bool *fresh) {
 	struct java_icon **place = NULL;
 	for (unsigned i = 0; i < ICONS_MAX; i++) {
 		struct java_icon *ic = icons[i];
@@ -147,24 +155,28 @@ static struct java_icon *entry(const char *path, unsigned max) {
 		strcpy(ic->path, path);
 		ic->max = max;
 		ic->state = DONE;
+		*fresh = true;
 	}
 	return ic;
 }
 
 struct ui_image *ui_java_icon(const char *path, unsigned max) {
-	struct stat st;
+	uint32_t stamp;
+	bool fresh = false;
 	struct ui_image *im = NULL;
 	if (strlen(path) > FW89_JAVA_PATH_MAX)
 		return NULL;
-	bool there = !stat(path, &st);
+	bool there = jar_stamp(path, &stamp, NULL);
 	pthread_mutex_lock(&lock);
-	struct java_icon *ic = entry(path, max);
+	struct java_icon *ic = entry(path, max, &fresh);
 	if (ic) {
 		ic->used = ++clock_;
-		if (there && ic->state == DONE && (ic->size != st.st_size || ic->time != st.st_mtime)) {
-			ic->size = st.st_size;
-			ic->time = st.st_mtime;
-			ic->state = WANTED;
+		if (there && ic->state == DONE && ic->stamp != stamp) {
+			ic->stamp = stamp;
+			if (!kept(ic, stamp))
+				ic->state = WANTED;
+		} else if (!there && fresh) {
+			kept(ic, 0);
 		}
 		if (ic->state != DONE)
 			asked = ui_front();
