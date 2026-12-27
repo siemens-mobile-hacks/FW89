@@ -254,7 +254,7 @@ struct policy {
 	uint32_t last_key;
 	uint8_t screen;    /* enum powerd_screen_state */
 	uint8_t dim_pwm;   /* remaining PWM counts while dim */
-	bool fade_blocked; /* dim write refused or retries exhausted */
+	bool fade_blocked; /* write refused or retries exhausted: no fade, and a key tries again */
 	bool lock_sent;
 	bool off_due; /* the screen goes off at off_at (policy_screen_off_at) */
 	uint32_t off_at;
