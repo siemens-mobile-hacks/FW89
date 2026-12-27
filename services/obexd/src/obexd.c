@@ -327,7 +327,8 @@ static void apply(uint32_t now) {
 }
 
 static uint16_t max_packet(const char *board) {
-	/* What the stock firmware offers in CONNECT: S75 0x2010, EL71 0x200B. */
+	/* What the stock firmware offers in CONNECT: S75 0x2010, EL71 0x200B. The
+	 * C81's isn't read: the smaller (doc/hw/board-c81.md, "Not proven"). */
 	return strcmp(board, "s75") == 0 ? 0x2010 : 0x200B;
 }
 

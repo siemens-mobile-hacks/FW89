@@ -108,7 +108,7 @@ def exercise(args, flash, storage):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--board', required=True, choices=['el71', 'e71', 's75', 's68'])
+    parser.add_argument('--board', required=True, choices=['el71', 'e71', 's75', 'c81', 's68', 'c81'])
     parser.add_argument('--name', default='sim-puk')
     source = parser.add_mutually_exclusive_group(required=True)
     source.add_argument('--flash', type=Path)

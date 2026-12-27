@@ -40,7 +40,7 @@ def read(path):
 
 def main():
     p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    p.add_argument('--board', default='el71', choices=('el71', 's75', 's68'))
+    p.add_argument('--board', default='el71', choices=('el71', 's75', 'c81', 's68', 'c81'))
     p.add_argument('--list', default=str(OUT / 'games.txt'), help='jar paths, one a line')
     p.add_argument('--reference', default=str(OUT / 'games-reference.csv'))
     p.add_argument('--out', default=str(OUT / 'games-run'))

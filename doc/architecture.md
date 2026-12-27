@@ -120,7 +120,7 @@ FW89/
   | Image | Header ID | Phones |
   |---|---|---|
   | `sgold2-240x320` | `240x320` | EL71, E71 |
-  | `sgold2-132x176` | `132x176` | S75, S68 |
+  | `sgold2-132x176` | `132x176` | S75, S68, C81 |
 
   The SGOLD phones (S66, S65 and their relatives) have an image of their own, `sgold-132x176`, which
   `tools/fw89.py` builds ([sgold-port.md](sgold-port.md)).
@@ -170,7 +170,7 @@ The [E71](hw/board-e71.md) uses this same map.
 One ST M58PR512LE with eight read-while-write partitions of 8 MiB
 ([hw/nor-flash.md](hw/nor-flash.md) facts 1, 6; verified in the emulator). fw is partition 0, the
 apps area partitions 1 and 2 in one run, and the data region starts at partition 3. The user can move
-that border, here and on the S75 and S68
+that border, here and on the S75, S68 and C81
 ([storage.md](storage.md#the-border-between-the-apps-area-and-data)); the tables show the default.
 
 | Region | Range | Use |
@@ -219,6 +219,23 @@ the data region in another order (FFS_2 at A1C00000, FFS_0 at A21C0000, FFS_1 at
 | EEFULL | A3F40000–A3FBFFFF | kept; readable for calibration |
 | EXIT | A3FC0000–A3FFFFFF | crash and turn-off log in the stock's format (A halves), shared with the stock (D101, siesexit) |
 
+### C81 flash map
+
+The C81 boots as the S68 does and has the S75's two Intel chips ([hw/board-c81.md](hw/board-c81.md)
+facts 1–4), so the partitions are the S75's and the regions the S68's. Its stock counts in blocks of
+256 KiB, two erase blocks each, and so does FW89's `/data`. Its stock FFS partitions are FFS_2 at
+A2000000, FFS_0 at A2800000 and FFS_1 at A3A00000.
+
+| Region | Range | Use |
+|---|---|---|
+| BCORE, EELITE | A0000000–A007FFFF | kept; EELITE readable for calibration |
+| fw | A0080000–A07FFFFF | FW89's image, partitions 0–3 (7.5 MiB) |
+| apps | A0800000–A0FFFFFF | apps_low: the apps area, partitions 4–7 |
+| apps | A1000000–A17FFFFF | apps: partitions 8–11, the rest of the apps area |
+| data | A1800000–A3F3FFFF | `/data`: sieffs, as on the EL71; the apps area takes what lies below the stock's volumes |
+| EEFULL | A3F40000–A3FBFFFF | kept; readable for calibration |
+| EXIT | A3FC0000–A3FFFFFF | crash and turn-off log in the stock's format (A halves), shared with the stock (D101, siesexit) |
+
 ### Flash map rules
 
 The rules (what is never written, why code and `/data` never share a partition, the frozen map, the
@@ -226,7 +243,7 @@ calibration read once at boot) are in [storage.md](storage.md#rules), with the m
 phones and what to do about an [older map](storage.md#reflashing-from-an-older-map). Two more follow
 from the shared images:
 - **Same slots on the phones of one image:** fw and apps sit at the same addresses. Only the data
-  region and its erase block differ (256 KiB on the EL71, E71 and S68, 128 KiB on the S75).
+  region and its erase block differ (256 KiB on the EL71, E71, S68 and C81, 128 KiB on the S75).
 - **The apps area** lies within ARM `BL` reach (32 MiB) of the fw region, so installed ARM code
   calls the firmware directly; boardgen and fw89img refuse a map that breaks this.
 

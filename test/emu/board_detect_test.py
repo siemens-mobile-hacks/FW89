@@ -2,10 +2,10 @@
 # SPDX-License-Identifier: MIT
 """One image, the phone found at start (D84; hal/src/board/board_detect.c).
 
-The debug image of sgold2-132x176, the same file in build/s75-debug and build/s68-debug, with
+The debug image of sgold2-132x176, the same file in build/<board>-debug of its phones, with
 the phone's own stock data put in by fw89img build-flash (FW89_FULLFLASH_<BOARD>):
   1. --board s75 on siemens-s75 and siemens-s75+spansion (the S75's AMD dies), --board s68 on
-     siemens-s68 and siemens-s68+intel-pair: the banner's "board=<b> hwid=<n>", the start's "board: <b>
+     siemens-s68 and siemens-s68+intel-pair, --board c81 on siemens-c81: the banner's "board=<b> hwid=<n>", the start's "board: <b>
      image=sgold2-132x176, <facts>" with the chip, the dies on CS0/CS2/CS3, the hardware ID and
      the bootcore the emulated phone has, and "fw89 board" saying the same (not on the AMD dies);
      The other dies of the stocks' tables FW89 drives (doc/hw/flash-chips.md), fitted to the phone
@@ -18,7 +18,7 @@ the phone's own stock data put in by fw89img build-flash (FW89_FULLFLASH_<BOARD>
      NuttX.
 The instances are always stopped.
 
-  test/emu/board_detect_test.py --board s75|s68 [--base FULLFLASH] [--name N] [--no-build]
+  test/emu/board_detect_test.py --board s75|s68|c81 [--base FULLFLASH] [--name N] [--no-build]
 """
 import argparse
 import os
@@ -44,6 +44,8 @@ FACTS = {
                       'cs3 none, hwid 404, bootcore BC85 0300',
     's68': 'chip 1b00 rev [0-9a-f]{2}, flash cs0 0020:8819 64M cs2 none cs3 none, hwid 404, '
            'bootcore BC85 0300',
+    'c81': 'chip 1b00 rev [0-9a-f]{2}, flash cs0 0089:880d 32M cs2 0089:881c 32M cs3 none, '
+           'hwid 412, bootcore BC85 0300',
     'el71': 'chip 1b00 rev [0-9a-f]{2}, flash cs0 0020:8819 64M cs2 none cs3 none, hwid 408, '
             'bootcore BC85 0300',
 }
@@ -59,14 +61,15 @@ for device, (cs0, cs2) in SWAPS.items():
             else f'cs0 0089:{cs0} 32M cs2 0089:{cs2} 32M')
     FACTS[device] = (f'chip 1b00 rev [0-9a-f]{{2}}, flash {dies} cs3 none, hwid {400 if phone == "s75" else 404}, '
                      f'bootcore {"BC75 0202" if phone == "s75" else "BC85 0300"}')
-HWID = {'s75': 400, 's68': 404}
-PHONES = ('s75', 's68')
+HWID = {'s75': 400, 's68': 404, 'c81': 412}
+PHONES = ('s75', 's68', 'c81')
 # The emulated phones each phone's flash is started on: the S75's with its Intel and its AMD dies,
 # the S68's as an S68 and on the EL71 (hardware ID 408), which no board of the image is.
 DEVICES = {'s75': ('s75', 's75+spansion', 's75+flash-0089.880d-0089.880d',
                    's75+flash-0089.8819-0089.881c'),
            's68': ('s68', 's68+intel-pair', 's68+flash-0089.880d-0089.880d', 's68+flash-0089.887e',
-                   'el71')}
+                   'el71'),
+           'c81': ('c81',)}
 
 
 def log_of(name):

@@ -727,7 +727,7 @@ class PmicAllowList(unittest.TestCase):
         # Fact 35: the stock runs with every identification, so every one has a list; apart from
         # the type-dependent registers (test/host/hal/test_pmic_types.c checks their values) it is
         # the traced type 2's.
-        for board in ('el71', 's75', 's68'):
+        for board in ('el71', 's75', 's68', 'c81'):
             type2 = {p for p in self.allowed_pairs(board) if p[0] not in self.TYPE_REGS}
             for pmic_id in self.IDS:
                 with self.subTest(board=board, id=hex(pmic_id)):
@@ -750,7 +750,8 @@ class PmicAllowList(unittest.TestCase):
 
     def test_only_stock_writes(self):
         # The traced part is the emulator's 0x85 (type 2); 0x25 (type 3) gets the same list.
-        for board, held_off in (('el71', False), ('s75', False), ('s75', True), ('s68', False)):
+        for board, held_off in (('el71', False), ('s75', False), ('s75', True), ('s68', False),
+                                ('c81', False), ('c81', True)):
             for pmic_id in (0x85, 0x25):
                 with self.subTest(board=board, held_off=held_off, id=hex(pmic_id)):
                     stock = ramboot_test.stock_writes(board)
@@ -787,6 +788,13 @@ class PmicAllowList(unittest.TestCase):
         self.assertIn((0x14, 0x3E), el71)
         self.assertIn((0x0C, 0x05), el71)
         self.assertEqual(el71, set(self.allowed_pairs('el71', held_off=True)))
+
+    def test_c81(self):
+        # The S75's list (doc/hw/board-c81.md facts 11, 14, 31) with the W2182's gate, and its supply
+        # start in the start list, as on the S68.
+        for held_off in (False, True):
+            self.assertEqual(set(self.allowed_pairs('c81', held_off=held_off)),
+                             set(self.allowed_pairs('s75', held_off=held_off)))
 
     def test_s68(self):
         # The stock S68 (pmic-stock-writes.md, S-S68): its own loudspeaker steps, the boost values

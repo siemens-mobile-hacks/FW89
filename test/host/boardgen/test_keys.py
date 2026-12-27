@@ -19,6 +19,7 @@ PHONES = {
     'e71': (END, {END, UP, DOWN}),
     's75': ('browser', {END, 'browser', 'music', 'play_pause', 'camera', UP, DOWN}),
     's68': ('push_to_talk', {END, 'push_to_talk', 'voice_memo', UP, DOWN}),
+    'c81': ('browser', {END, 'browser', 'music', UP, DOWN}),
     **{p: ('browser', {END, 'browser', UP, DOWN})
        for p in ('s65', 's66', 'sp65', 'cx75', 'm75', 'cf75')},
     **{p: ('browser', {END, 'browser'})

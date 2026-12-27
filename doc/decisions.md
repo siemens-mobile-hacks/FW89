@@ -2087,3 +2087,11 @@ decides nothing about it and only lends its tags and covers. A folder and a libr
 and share order, shuffle, repeat, gapless, skipping and saving. mediad keeps the names in RAM under ids of
 their own (`MEDIAD_FILE`), and a tag or cover read for such a file is never written to the index or the
 thumbnail pack.
+
+## D218. The C81 is the third phone of the image sgold2-132x176
+
+The C81 has the S68's flash map and mostly the S75's hardware, so it shares their image and install files
+and is recognised at start. Its board file states what no C81 has shown yet
+([board-c81.md](hw/board-c81.md)). Two things stay off there until a decision names it: the learned crystal
+correction isn't written to EEFULL, and a Spansion chip's protected sectors aren't unprotected, which leaves
+the disk of such a phone read-only.

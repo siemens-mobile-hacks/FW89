@@ -26,6 +26,9 @@ PROFILES = {
         10: (0xa12e0234, '609f5b5542a457dbf9bce6e5bbb23f5099941116a8c2ee3d32c2f7ca868f15b7'),
     }),
 }
+# The phones with the W2182: one set of tables, the S75's (doc/hw/board-c81.md fact 34).
+W2182 = ('s75', 'c81')
+PROFILES['c81'] = PROFILES['s75']
 
 
 # The cold start's table numbers in the stock's order (doc/hw/camera-stock.md): OmniVision
@@ -36,7 +39,7 @@ TABLES = ((0, 12, 1, 9, 19), (0, 23, 28, 1, 17, 13, 2, 10, 16))
 
 
 def tables_for(phone, sensor):
-    if phone == 's75':
+    if phone in W2182:
         # The last two tables select preview and still. See doc/hw/s75-camera.md.
         return (0, 1, 17, 13, 2, 10, 16, 20, 23) if sensor == 10 else (0, 14, 12, 1, 9, 17, 19)
     return TABLES[sensor == 10]
@@ -76,7 +79,7 @@ def extract(phone, data):
         return data[off:off + length]
 
     address, sensors = PROFILES[phone]
-    if phone != 's75' and read(address, len(sensors) + 1) != bytes(sensors) + b'\0':
+    if phone not in W2182 and read(address, len(sensors) + 1) != bytes(sensors) + b'\0':
         raise ValueError(f'{phone}: unrecognized camera list')
     result = {}
     for sensor, (fixed, digest) in sensors.items():
@@ -109,6 +112,9 @@ def generate(phones, gen, log=print):
         if phone not in PROFILES:
             continue
         key = phone.upper()
+        define = 'W2182' if phone in W2182 else key
+        if f'#define CAMERA_{define} ' in '\n'.join(lines):
+            continue
         path = os.getenv('FW89_FULLFLASH_' + key) or os.getenv('FW89_AUDIO_' + key)
         if not path:
             log(f'WARNING: no camera stock input for {phone}, camera disabled')
@@ -131,7 +137,7 @@ def generate(phones, gen, log=print):
             entries.append(f'    {{{sensor}, {name}, sizeof({name}), {name}_tables, {len(tables)}, '
                            f'{name}_exposure, sizeof({name}_exposure)}},')
         lines += [f'static const struct siecamera_script {phone}_scripts[] = {{',
-                  *entries, '    {0}', '};', f'#define CAMERA_{key} {phone}_scripts']
+                  *entries, '    {0}', '};', f'#define CAMERA_{define} {phone}_scripts']
     target = gen / 'fw89_camera.h'
     text = '\n'.join(lines) + '\n'
     if not target.exists() or target.read_text() != text:

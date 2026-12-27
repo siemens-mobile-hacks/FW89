@@ -20,7 +20,7 @@ the colour difference between them over the picture (yuvcmp-*.png).
 Prints each scenario's gfx-stats lines with the setting, and writes them to build/check/
 gfx-stats-<board>/stats.txt. Numbers are the emulator's: see the spike for what they mean.
 
-  test/emu/gfx_stats.py --board el71|s75|s68 [--protos off,dma2d,...] [--name N] [--no-build]
+  test/emu/gfx_stats.py --board el71|s75|s68|c81 [--protos off,dma2d,...] [--name N] [--no-build]
                         [--only idle,menu,list,java,javapop,heap,video,argb,yuvcmp]
                         [--jar PATH [--start-keys center,center,...]] [--run-s S]
 
@@ -75,7 +75,7 @@ class Phone:
 
 def main():
     p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    p.add_argument('--board', required=True, choices=['el71', 's75', 's68'])
+    p.add_argument('--board', required=True, choices=['el71', 's75', 'c81', 's68', 'c81'])
     p.add_argument('--base', help='fullflash (default: $FW89_FULLFLASH_<BOARD>)')
     p.add_argument('--name', help='emulator instance (default: gfx-<board>)')
     p.add_argument('--no-build', action='store_true')

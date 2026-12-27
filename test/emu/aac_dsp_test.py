@@ -326,7 +326,7 @@ def check(a, base):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--board', choices=('el71', 'e71', 's75', 's68'), default='el71')
+    parser.add_argument('--board', choices=('el71', 'e71', 's75', 'c81', 's68', 'c81'), default='el71')
     parser.add_argument('--name', default='aac-dsp')
     parser.add_argument('--base')
     mode = parser.add_mutually_exclusive_group()

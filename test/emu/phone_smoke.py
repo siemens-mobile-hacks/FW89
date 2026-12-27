@@ -4,7 +4,7 @@
 
   test/emu/phone_smoke.py --board PHONE [--own-disk] [--name N] [--no-build] [--update]
 
-PHONE is any phone FW89 has an image and the emulator a board for: el71, e71, s75, s68, and every
+PHONE is any phone FW89 has an image and the emulator a board for: el71, e71, s75, s68, c81 and every
 phone of the SGOLD image (tools/boardgen R65). FW89's debug image is installed on a copy of the
 phone's own fullflash ($FW89_FULLFLASH_<PHONE>; without it the test is skipped) as the flasher does,
 and in that one start:
@@ -53,7 +53,7 @@ import emu  # noqa: E402
 import r65_stock  # noqa: E402
 import screen  # noqa: E402
 
-SGOLD2 = ('el71', 'e71', 's75', 's68')
+SGOLD2 = ('el71', 'e71', 's75', 's68', 'c81')
 SGOLD = tuple(boardgen.R65)
 CFG = 'test-cfg noanim=1 hold=1 clock=14:41 date=2026-12-06 lang=en theme=dark build=fixed trace=1'
 STATUS = 'ui-status batt=76 card=0 play=none charging=0 locked=0'

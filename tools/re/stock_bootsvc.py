@@ -55,8 +55,9 @@ FW89_HOOK = {
     'e71': SGOLD2_HOOK,
     's75': SGOLD2_HOOK,
     's68': SGOLD2_HOOK,
+    'c81': SGOLD2_HOOK,
 }
-SGOLD2_BOARDS = ('el71', 'e71', 's75', 's68')
+SGOLD2_BOARDS = ('el71', 'e71', 's75', 's68', 'c81')
 
 
 def u16(d, o):

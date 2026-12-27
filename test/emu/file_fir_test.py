@@ -65,7 +65,7 @@ def check(a):
     finally:
         emu('stop', a.name)
     rate, x = audio.read_wav(ROOT / 'build/run' / a.name / 'audio.wav')
-    if a.board in ('s75', 's68'):
+    if a.board in ('s75', 's68', 'c81'):
         x = x[int(2.5 * rate):]
     spans = [s for s in audio.tone_spans(x, rate, 997) if s.end - s.start > 7]
     if len(spans) != 1 or any(g[1] > 5 for g in spans[0].gaps):
@@ -82,7 +82,7 @@ def check(a):
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--board', choices=['el71', 'e71', 's75', 's68'], required=True)
+    parser.add_argument('--board', choices=['el71', 'e71', 's75', 'c81', 's68', 'c81'], required=True)
     parser.add_argument('--rate', type=int, choices=[16000, 22050, 24000], required=True)
     parser.add_argument('--codec', choices=['aac', 'm4a', 'mp3'], default='aac')
     parser.add_argument('--arm', action='store_true')

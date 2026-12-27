@@ -7,7 +7,7 @@ enable_language(C)
 set(FW89_FLASHMAP_SANITIZE -fsanitize=address,undefined -fno-sanitize-recover=all
 	-fno-omit-frame-pointer)
 
-foreach(board el71 s75 s68)
+foreach(board el71 s75 s68 c81)
 	set(gen "${CMAKE_CURRENT_BINARY_DIR}/gen-${board}")
 	add_custom_command(OUTPUT "${gen}/board.h" "${gen}/board.c"
 		COMMAND "${FW89_PYTHON}" "${FW89_ROOT}/tools/boardgen/boardgen.py" --board ${board}
@@ -22,6 +22,9 @@ foreach(board el71 s75 s68)
 		"${FW89_ROOT}/hal/include" "${FW89_ROOT}/platform/include")
 	target_compile_definitions(test_flashmap_${board} PRIVATE
 		"FW89_BOARD_NAME_STR=\"${board}\"")
+	if(board STREQUAL "c81") # two Intel dies, the emulator's and every known one's
+		target_compile_definitions(test_flashmap_${board} PRIVATE FAKE_INTEL_PAIR)
+	endif()
 	target_compile_options(test_flashmap_${board} PRIVATE -g -O1 -Wall -Wextra -Werror
 		-include "${CMAKE_CURRENT_SOURCE_DIR}/fake_cfi.h" ${FW89_FLASHMAP_SANITIZE})
 	target_link_options(test_flashmap_${board} PRIVATE ${FW89_FLASHMAP_SANITIZE})

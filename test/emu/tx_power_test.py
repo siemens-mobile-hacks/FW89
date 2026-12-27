@@ -18,7 +18,7 @@ temperature read and the ramp's state: 9300 Ohm (state 1) and 3 kOhm (about 63 C
 (doc/hw/battery.md facts 28-36). M_0 is the emulator's thermistor with its shunt: a board file
 sets the temperature that presents each resistance.
 
-  test/emu/tx_power_test.py [--board el71|e71|s75 ...] [--arfcn N ...] [--name PREFIX] [--no-build]
+  test/emu/tx_power_test.py [--board el71|e71|s75|c81 ...] [--arfcn N ...] [--name PREFIX] [--no-build]
 
 --arfcn picks the built-in cell's channel (512, DCS 1800, by default; 1-124 GSM 900); several
 run one after another. Needs FW89_FULLFLASH_<BOARD>; exits 77 ("skip") without any. The traces
@@ -215,7 +215,7 @@ def compare(stock, fw, *, check_init=True):
 
 def main():
 	parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-	parser.add_argument("--board", action="append", choices=["el71", "e71", "s75"])
+	parser.add_argument("--board", action="append", choices=["el71", "e71", "s75", "c81"])
 	parser.add_argument("--arfcn", action="append", type=int)
 	parser.add_argument("--name", default="tx-power")
 	parser.add_argument("--timeout", type=float, default=900,

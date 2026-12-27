@@ -759,7 +759,7 @@ def main():
     q.add_argument('--top', type=int, default=60)
     q = sub.add_parser('run')
     q.add_argument('list')
-    q.add_argument('--board', required=True, choices=('el71', 's75', 's68'))
+    q.add_argument('--board', required=True, choices=('el71', 's75', 'c81', 's68', 'c81'))
     q.add_argument('--name')
     q.add_argument('--out', default=str(OUT / 'run'))
     q.add_argument('--batch', type=int, default=20)

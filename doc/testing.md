@@ -36,7 +36,7 @@ CHECK_JOBS=1 scripts/check.sh  # one job at a time, in table order (for debuggin
 | Level | What runs | On |
 |---|---|---|
 | `scripts/check.sh` | one start of every phone (`test/emu/phone_smoke.py`, a minute for all twenty once the images are built): the right board and panel, the idle screen, every key and side key, the light's levels, the battery's level, the vibrator, a sound, the menu, an application opened and closed, `/data`, no watchdog gap and the switch-off | every phone |
-| `CHECK_FULL=1 scripts/check.sh` | that and every test of the four main phones: **the full check, before a release and before a merge** | el71, e71, s75, s68 |
+| `CHECK_FULL=1 scripts/check.sh` | that and every test of the five main phones: **the full check, before a release and before a merge** | el71, e71, s75, s68, c81 |
 | `CHECK_FULL=all scripts/check.sh` | that and the `sgold-*` tests, the other tests that otherwise only run when named, and every phone. A test written for other phones doesn't run on a phone; the summary counts these per phone | every phone |
 
 The tests of the virtual Bluetooth radio need BlueZ's `btvirt`; the full levels find or build it
@@ -52,7 +52,7 @@ anyway.
 | Variable | Meaning | Default |
 |---|---|---|
 | `CHECK_FULL` | the emulator tier's level: unset, `1` or `all` (above) | unset |
-| `CHECK_BOARDS` | the phones of the build and emulator tiers: el71 e71 s75 s68 and the SGOLD image's s66 s65 sp65 cx65 cx70 m65 c65 c6v c72 sl65 c75 me75 cf75 cx75 m75 sk65 | the level's; with `CHECK_TESTS` the four main phones |
+| `CHECK_BOARDS` | the phones of the build and emulator tiers: el71 e71 s75 s68 c81 and the SGOLD image's s66 s65 sp65 cx65 cx70 m65 c65 c6v c72 sl65 c75 me75 cf75 cx75 m75 sk65 | the level's; with `CHECK_TESTS` the five main phones |
 | `CHECK_TESTS` | only these emulator tests (space or comma separated); the build tier and `emu_prepare` then make only what they need (`NEEDED_BY` in check.sh: most need only the debug image) | all |
 | `CHECK_JOBS` | builds, host tests and emulator tests at once | half the cores |
 | `CHECK_EMU_JOBS` | emulator tests at once | `CHECK_JOBS` if set, else three quarters of the cores |
@@ -85,6 +85,7 @@ compare the stock's own values. The tests were last run with:
 | `FW89_FULLFLASH_E71` | v45 | 39a9e1edf510b1f8 |
 | `FW89_FULLFLASH_S75` | v40 lg1 | ac28e7b1744c4413 |
 | `FW89_FULLFLASH_S68` | v52 | e4294886869d6e9e |
+| `FW89_FULLFLASH_C81` | v51 | 569a5ed81a084cad |
 | `FW89_FULLFLASH_S66` | any | |
 | `FW89_FULLFLASH_S65` | v58 | 1b472c2922276824 |
 | `FW89_FULLFLASH_SP65` | any | afbbdd0c2c444787 |
@@ -556,7 +557,7 @@ value that changes with FW89, as the size of the installed packages in Files' dr
   image, waits for `input: END released`, sends the walk with `trace=1` and waits for each key's
   `ui: shown … keys <n>`; screenshots go to `build/run/<name>/` and are compared with
   `test/emu/<board>/goldens/<walk>-NAME.png`. It ends with `ui-bench`. A walk of `test/ui` also
-  passes with the host's golden, status bar aside (the S68 with the S75's): where the screens are
+  passes with the host's golden, status bar aside (the S68 and C81 with the S75's): where the screens are
   equal, `--update-goldens` keeps no copy for the emulator and a changed screen is accepted once, on
   the host.
 - **Live pictures:** the emulator's camera sees a picture or a clip (`--camera

@@ -48,7 +48,7 @@ class Run(files_test.Run):
 
     def masked_shot(self, where, shot):
         out = self.rundir / f'recorder-{shot}.png'
-        golden = ROOT / 'test/emu' / self.a.board / 'goldens' / out.name
+        golden = uidemo.emu_golden(self.a.board, out.name, self.a.update_goldens)
         if err := uidemo.wait_registered(self.name):
             return self.fail(where, err)
         if not uidemo.emu_ok('shot', self.name, out):
@@ -152,7 +152,7 @@ def check_card(img, work, tone, want, least):
 
 def main():
     p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    p.add_argument('--board', choices=['el71', 's75'], required=True)
+    p.add_argument('--board', choices=['el71', 's75', 'c81'], required=True)
     p.add_argument('--name')
     p.add_argument('--no-build', action='store_true', help='use the existing image')
     p.add_argument('--update-goldens', action='store_true')

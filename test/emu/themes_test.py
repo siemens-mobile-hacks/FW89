@@ -87,7 +87,7 @@ class FontsRun(Run):
 
 def main():
     p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    p.add_argument('--board', required=True, choices=['el71', 's75'])
+    p.add_argument('--board', required=True, choices=['el71', 's75', 'c81'])
     p.add_argument('--fonts', action='store_true', help='TrueType font import')
     p.add_argument('--icons', action='store_true', help='icon packs, not colour schemes')
     p.add_argument('--base', help='fullflash (default: $FW89_FULLFLASH_<BOARD>)')

@@ -28,7 +28,7 @@ First, from the ELF: hal_boot_early() and every function the check calls lie in 
 applied, as for sdboot_test.py; not in check.sh): the zeros case from the card's fw89.img, and the
 good case.
 
-Usage: imgcheck_test.py --board el71|s75|s68 [--case good|zeros|copy|dma ...] [--card PATCHED]
+Usage: imgcheck_test.py --board el71|s75|s68|c81 [--case good|zeros|copy|dma ...] [--card PATCHED]
                         [--name PREFIX] [--no-build]
 """
 import argparse
@@ -325,7 +325,7 @@ def check_placement(elf, failures):
 
 def main():
     p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    p.add_argument('--board', required=True, choices=('el71', 's75', 's68'))
+    p.add_argument('--board', required=True, choices=('el71', 's75', 'c81', 's68', 'c81'))
     p.add_argument('--case', '--part', dest='case', choices=('good', 'zeros', 'copy', 'dma'),
                    action='append', help='repeatable (default: all); --part as check.sh runs '
                    'each case as a job of its own')

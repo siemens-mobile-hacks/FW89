@@ -438,12 +438,12 @@ static void test_request(void) {
 	interrupt(0x01, 0);
 	(void)next_events();
 	unsigned int code = 9;
-	/* Every phone charges (the EL71 and E71 image, the S75 and S68 image alike). The EL71 and
-	 * E71's stock clears, then sets, two read-modify-writes that keep the other bits; the S75
-	 * and S68's writes its shadow's whole value once (charging.md facts 16, 66). */
+	/* Every phone charges (the EL71 and E71 image, the S75, S68 and C81 image alike). The EL71 and
+	 * E71's stock clears, then sets, two read-modify-writes that keep the other bits; the S75,
+	 * S68 and C81's writes its shadow's whole value once (charging.md facts 16, 66). */
 	CHECK(power_charge_supported());
 	enum fw89_phone phone = fw89_board()->phone;
-	unsigned int steps = (phone == FW89_PHONE_S75 || phone == FW89_PHONE_S68) ? 1 : 2;
+	unsigned int steps = (phone == FW89_PHONE_EL71) ? 2 : 1;
 	int ret = power_charge_request(450, &code);
 	CHECK_INT(code, 4);
 	CHECK_INT(ret, 0);

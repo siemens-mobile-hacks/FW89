@@ -128,13 +128,13 @@ static int detect_el71(void) {
 }
 
 /*
- * S75: the stock firmware's panel detection (doc/hw/display.md facts 39-41). An unknown strap
+ * S75 and C81: the stock firmware's panel detection (doc/hw/display.md facts 39-41). An unknown strap
  * gets the SSD1286, as in stock.
  */
 static int detect(void) {
 	if (fw89_board_is(FW89_PHONE_EL71) || fw89_board_is(FW89_PHONE_E71))
 		return detect_el71();
-	if (!fw89_board_is(FW89_PHONE_S75))
+	if (!fw89_board()->w2182)
 		return 0;
 	int strap = hal_dif_panel_strap();
 
@@ -210,7 +210,7 @@ int display_adopt(int strap) {
 		if (el71_panel_from_strap((unsigned int)strap, fw89_board_is(FW89_PHONE_EL71)).type ==
 		        EL71_PANEL_PD161971A)
 			st.panel = &panel_pd161971a;
-	} else if (fw89_board_is(FW89_PHONE_S75)) {
+	} else if (fw89_board()->w2182) {
 		enum panel_kind kind = panel_from_strap((unsigned int)strap);
 
 		if (kind == PANEL_KIND_PCF8882)

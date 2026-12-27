@@ -17,9 +17,9 @@
 
 #include "w2182-internal.h"
 
-#if FW89_IMAGE_HAS_S75
-/* Only the S75 has the chip: what acts without it having been found asks for the board. */
-#define NOT_S75 (!fw89_board_is(FW89_PHONE_S75))
+#if FW89_IMAGE_HAS_W2182
+/* What acts without the chip having been found asks for the board. */
+#define NO_CHIP (!fw89_board()->w2182)
 
 _Static_assert(W2182_PIN_RESET == GPIO_CLKOUT2 && W2182_PIN_BYPASS == GPIO_CIF_HSYNC, "pins");
 _Static_assert(W2182_PIN_MM_EN == FW89_GPIO_MM_EN && W2182_PIN_CIF_PD == GPIO_CIF_PD, "pins");
@@ -130,11 +130,11 @@ int hal_w2182_power_up(uint32_t *id) {
 	torch = false;
 	flash_verified = false;
 	bypassed = false;
-	if (NOT_S75 || hal_light_boost_off() < 0) {
+	if (NO_CHIP || hal_light_boost_off() < 0) {
 		if (id)
 			*id = 0;
 		chip_ok = false;
-		return NOT_S75 ? -ENODEV : -EIO;
+		return NO_CHIP ? -ENODEV : -EIO;
 	}
 	const int ret = w2182_seq_power_up(&io, id);
 	chip_ok = ret == 0;
@@ -224,7 +224,7 @@ void hal_w2182_power_down(void) {
 	torch = false;
 	flash_verified = false;
 	bypassed = false;
-	if (NOT_S75)
+	if (NO_CHIP)
 		return;
 	/* Without VBOOST confirmed off the chip stays as it is: its reset would free GPIO3. */
 	if (hal_light_boost_off() < 0) {
@@ -281,7 +281,7 @@ int hal_w2182_pins(struct hal_w2182_pins *p) {
 	static const uint8_t i2s[] = {GPIO_I2S2_CLK0, GPIO_I2S2_RX, GPIO_I2S2_TX, GPIO_I2S2_WA0,
 	        GPIO_I2S2_CLK1, GPIO_I2S2_WA1};
 
-	if (NOT_S75) {
+	if (NO_CHIP) {
 		*p = (struct hal_w2182_pins){0};
 		return -ENODEV;
 	}
@@ -375,7 +375,7 @@ int hal_w2182_hold_flash_off(struct hal_w2182_report *r) {
 	torch = false;
 	flash_verified = false;
 	bypassed = false;
-	if (NOT_S75) {
+	if (NO_CHIP) {
 		r->power_up = -ENODEV;
 		r->gpio = -ENODEV;
 		r->id = 0;

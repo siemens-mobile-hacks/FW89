@@ -22,7 +22,7 @@ stay resident" and the decodes still work (the S68, which has no card slot, alwa
 "paging: no card").
 Prints "paging: ..." lines with the figures, then PASS or FAIL lines.
 
-  test/emu/paging_test.py --board el71|s75|s68 [--name N] [--no-build] [--base FULLFLASH]
+  test/emu/paging_test.py --board el71|s75|s68|c81 [--name N] [--no-build] [--base FULLFLASH]
                           [--jar MIDLET.jar] [--resident] [--workloads]
 With --workloads, check GSM reception and audio playback. Also walk the menu and play
 an H.264/AAC clip on the EL71. The S75 display is unavailable in RAM boot.
@@ -343,7 +343,7 @@ def run_card(a, phone, payload, failures):
 
 def main():
     p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    p.add_argument('--board', required=True, choices=('el71', 's75', 's68'))
+    p.add_argument('--board', required=True, choices=('el71', 's75', 'c81', 's68', 'c81'))
     p.add_argument('--name')
     p.add_argument('--base', help='fullflash (default: $FW89_FULLFLASH_<BOARD>)')
     p.add_argument('--jar', help='a MIDlet suite to run from the card (never committed)')

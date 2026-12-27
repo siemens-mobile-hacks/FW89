@@ -186,6 +186,16 @@ camera = "CAMERA"
 [card]
 detect = "low"
 detect_needs_power = false
+
+[sleep]                    # doc/hw/clocks.md fact 34
+wake_external = true
+
+[usb]                      # doc/hw/usb.md, "The stock's cable driver and DCD"
+clk48m_div2 = true
+
+[radio]                    # doc/hw/gsm-l1.md fact 28
+tx = "s75"
+
 # Charging (doc/hw/charging.md, D98): enabled once this phone's stock charging is decoded;
 # how its stock writes CHARGE_CONTROL for a current code: "clear_set", a read-modify-write that
 # clears bits, then one that sets them (facts 16, 48), or "value", the whole value once (fact 66).

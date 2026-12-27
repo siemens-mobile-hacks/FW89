@@ -232,7 +232,7 @@ class Overlay(Base):
             ('the fw region must start at A0080000', 'el71',
              (r'^start = 0xA0040000\nsize = 0x40000', 'start = 0xA0040000\nsize = 0x80000'),
              (r'^start = 0xA0080000\nsize = 0x780000', 'start = 0xA00C0000\nsize = 0x740000')),
-            ('[flash] block 0x20000 isn\'t the flash chips\' erase block (0x40000)', 'el71',
+            ('[flash] block 0x20000 isn\'t a multiple of the flash chips\' erase block (0x40000)', 'el71',
              (r'^block = 0x40000', 'block = 0x20000')),
             ('[flash] size 0x2000000 isn\'t the size of the bsp\'s flash chips (0x4000000)', 'el71',
              (r'^size = 0x4000000', 'size = 0x2000000')),
@@ -323,6 +323,15 @@ class Overlay(Base):
         self.refused('"charging.charge_control_write" = "bits" must be one of clear_set, value', 's75',
                      ('charge_control_write = "value"', 'charge_control_write = "bits"'))
         self.refused('"charging.enabled" must be true or false', 's68', ('enabled = true', 'enabled = 1'))
+        # What the W2182 phones and the S75's radio differ in (doc/hw/board-c81.md).
+        self.refused('"sleep.wake_external" must be true or false', 's75',
+                     ('wake_external = true', 'wake_external = 1'))
+        self.refused('unknown key "usb.clk48m"', 'c81', ('clk48m_div2 = true', 'clk48m = true'))
+        self.refused('"radio.tx" must be one of s75', 'c81', (r'^tx = "s75"', 'tx = "s68"'))
+        self.refused('"radio.afc_save" must be true or false', 'c81',
+                     ('afc_save = false', 'afc_save = 0'))
+        self.refused('"light.interlock" = "none", but bsp board siemens-c81 has a W2182', 'c81',
+                     (r'^interlock = .*\n', ''))
         self.refused('must rise in mV and fall in used capacity', 'el71',
                      (r'\[3590, 970\]', '[3390, 970]'))
         self.refused('battery.curve[1] = [3590, 1001] is out of range', 's75',

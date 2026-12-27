@@ -115,7 +115,7 @@ class Resources(unittest.TestCase):
             f.check_image(old, m)
 
     def test_compact_install(self):
-        for board in ('s75', 's68'):
+        for board in ('s75', 's68', 'c81'):
             with self.subTest(board=board):
                 self.check_install(board)
 
@@ -143,7 +143,7 @@ class Resources(unittest.TestCase):
             header.write_bytes(b'stale private bytes')
             with patch.dict('os.environ', {}, clear=True):
                 with self.assertRaisesRegex(ValueError, 'FW89_FULLFLASH_S75'):
-                    embedded_audio.generate(['s75', 's68'], root)
+                    embedded_audio.generate(['s75', 's68', 'c81'], root)
             self.assertEqual(header.read_bytes(), b'stale private bytes')
 
     def test_reject_damaged_index(self):

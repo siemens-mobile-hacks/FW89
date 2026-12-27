@@ -1,6 +1,6 @@
 # The web browser, HTTPS and the network
 
-FW89's web browser is Agave (*Agave Browser* on the phone), a package among the default ones of the EL71, E71, S75 and S68. This page
+FW89's web browser is Agave (*Agave Browser* on the phone), a package among the default ones of the EL71, E71, S75, S68 and C81. This page
 covers how it comes into FW89, the SDK's TLS client that it and other apps use, the network
 configuration under them, the console commands and the tests.
 

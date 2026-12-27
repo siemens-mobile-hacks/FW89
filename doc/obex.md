@@ -104,7 +104,7 @@ faster speeds than any stock firmware has. Stock facts: [hw/usart-speed.md](hw/u
 
 | Client sends | Stock | FW89 |
 |---|---|---|
-| `AT+IPR=?` | NewSGold (EL71, E71, S75, S68): `+IPR: (0,1200,2400,4800,9600,19200,38400,57600,115200,200000,230400,400000,460800,526600,614400,737300,812500,921600)`; SGOLD (S65, S66, CX70): the same up to 460800 | on both families the NewSGold list, then 1228800, 1500000, 1625000, 2000000, 3000000 and 3250000 less any speed the USART can't make within 1 % (none at FW89's clock, table below) |
+| `AT+IPR=?` | NewSGold (EL71, E71, S75, S68, C81): `+IPR: (0,1200,2400,4800,9600,19200,38400,57600,115200,200000,230400,400000,460800,526600,614400,737300,812500,921600)`; SGOLD (S65, S66, CX70): the same up to 460800 | on both families the NewSGold list, then 1228800, 1500000, 1625000, 2000000, 3000000 and 3250000 less any speed the USART can't make within 1 % (none at FW89's clock, table below) |
 | `AT+IPR?` | `+IPR: 0` after start, then the speed set | same |
 | `AT+IPR=<n>`, n listed | OK at the old speed; the new speed about 44 ms after the answer has left | OK at the old speed; the new speed 40 ms after the answer has drained |
 | `AT+IPR=<n>`, n not listed (12345, 1000000; anything above 921600; 921600 on SGOLD) | ERROR | ERROR for what FW89 doesn't list (12345, 1000000, 1600000) |
@@ -198,7 +198,7 @@ stock firmware uses its own reserve and reports bytes (EL71 Data 17,573,880).
 
 | Operation | Behaviour (stock and FW89) |
 |---|---|
-| CONNECT | FlexMem target: A0, version 10, max packet EL71 0x200B / S75 0x2010 (S68 as EL71), Connection-Id 0x400 + 0x10000 per session left open, WHO = target. FBS and IRMC-SYNC targets are accepted the same way; no target: A0 without id or WHO. |
+| CONNECT | FlexMem target: A0, version 10, max packet EL71 0x200B / S75 0x2010 (S68 and C81 as EL71), Connection-Id 0x400 + 0x10000 per session left open, WHO = target. FBS and IRMC-SYNC targets are accepted the same way; no target: A0 without id or WHO. |
 | Before CONNECT | C3 (Forbidden) for SETPATH, GET, PUT |
 | Unknown opcode | D1 |
 | ABORT | A0, the transfer ends. With the FlexMem target a PUT keeps what was written; with the folder browsing (FBS) target the unfinished file is removed, also on DISCONNECT and a lost connection (stock: A0680C74). A PUT with another NAME and no ABORT ends the open one the same way |
@@ -352,4 +352,4 @@ With a debug or release image on the EL71 or S75, the data cable on a PC, 115200
 - **IrDA**: no driver. **USB** carries no OBEX.
 - **An S75 with a cable that reads as a headset** (0xBB and 0x99, [hw/accessory.md](hw/accessory.md)
   fact 11) can sleep before a PC's first AT command and lose it. A key press wakes the phone.
-- **The S68's max packet** is the EL71's until a stock S68 is measured.
+- **The S68's and C81's max packet** is the EL71's until a stock S68 or C81 is measured.

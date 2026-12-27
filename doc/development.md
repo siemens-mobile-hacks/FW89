@@ -52,8 +52,8 @@ lacks fontTools.
 Fetching uses https only; the development container has no ssh.
 
 **The stock data.** A build needs a fullflash of every phone of the image, because the image
-carries that phone's stock data (below). Set `FW89_FULLFLASH_EL71`, `_E71`, `_S75`, `_S68`, `_S66`
-to your own dumps; `FW89_AUDIO_<PHONE>` names another dump to take the stock data from. The
+carries that phone's stock data (below). Set `FW89_FULLFLASH_EL71`, `_E71`, `_S75`, `_S68`, `_C81`,
+`_S66` to your own dumps; `FW89_AUDIO_<PHONE>` names another dump to take the stock data from. The
 fullflashes never go into the repository.
 
 ## Third-party pins
@@ -90,7 +90,7 @@ tools/fw89img/fw89img build-flash --board el71 --base "$FW89_FULLFLASH_EL71" \
 
 ```sh
 python3 tools/fw89.py build --board el71             # release: build/el71/fw89-el71.img, .elf, .map
-python3 tools/fw89.py build --board sgold2-132x176 --debug  # the S75 and S68 image:
+python3 tools/fw89.py build --board sgold2-132x176 --debug  # the S75, S68, C81 image:
                                                      # build/sgold2-132x176-debug/fw89-sgold2-132x176.img
 python3 tools/fw89.py build --board s75 --debug      # the same image, by one of its phones
 python3 tools/fw89.py build                          # every release image (--board is repeatable)
@@ -156,7 +156,7 @@ without a fullflash, or with one whose data isn't accepted, fails the build. Onl
 patterns are a warning that names them: the image then vibrates in plain pulses.
 
 **Images and phones.** Phones of one screen size share a flash image: `sgold2-240x320` (EL71 and E71)
-and `sgold2-132x176` (S75 and S68), both from `boards/images.toml`, and `sgold-132x176` (the S66's
+and `sgold2-132x176` (S75, S68 and C81), both from `boards/images.toml`, and `sgold-132x176` (the S66's
 application). Each finds its phone at start ([architecture.md](architecture.md#3-boards)). Building by a phone's name
 builds the shared image, once, and then gives each of its phones its view of it in
 `build/<phone>[-debug]/`: `fw89-<phone>.img` and `.elf` (hard links to the image's),
@@ -523,7 +523,7 @@ FW89_FULLFLASH_E71=/path/to/E71v45.bin
 ```
 
 Command-line paths override exported variables, which override `kit.env`. Relative paths start
-at the directory where you run the command. The S75/S68 image needs both of those dumps.
+at the directory where you run the command. The S75/S68/C81 image needs all three of those dumps.
 The launcher also mounts `FW89_EMU_FULLFLASH_<PHONE>` and `FW89_AUDIO_<PHONE>` files.
 
 Use `tools/docker-kit.py --kit-help` for the options of `tools/kit.py`. For modes other than
@@ -537,8 +537,8 @@ tests, or run the native workflow below for those tests.
 folder (default `../FW89-hw`). The default run updates RAM, flash and emulator files for all
 supported phones.
 - **RAM boot:** `<board>/fw89-<board>-debug.bin` (S68: also `fw89-s68-cs2.bin`; S66: the release
-  application payload `s66/fw89-s66-app.bin`). None for the E71: it is only flashed, with `e71.sh`
-  in the kit (both 64 MiB chips, 0020:8819 and 0089:887E).
+  application payload `s66/fw89-s66-app.bin`). None for the E71 and the C81: they are only flashed, the E71 with
+  `e71.sh` in the kit (both 64 MiB chips, 0020:8819 and 0089:887E).
 - **Memory card** (only with `--sdcard`): `sdcard/<board>/fw89.img`, the same payload, keeping the
   image it replaces as `fw89-previous.img`. Only the EL71 and S75 have the stock patch that boots it
   (`vkp/`).

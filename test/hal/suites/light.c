@@ -19,7 +19,7 @@
 #include "../tap.h"
 
 #define PMIC FW89_BOARD_PMIC_I2C_ADDR
-#if FW89_IMAGE_HAS_S75
+#if FW89_IMAGE_HAS_W2182
 #define BOOST_REFUSED (!hal_w2182_flash_held_off())
 #else
 #define BOOST_REFUSED 0

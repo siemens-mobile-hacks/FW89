@@ -85,7 +85,7 @@ def check(a, base):
 
 def main():
     p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    p.add_argument('--board', required=True, choices=['el71', 's75', 'e71', 's68'])
+    p.add_argument('--board', required=True, choices=['el71', 's75', 'c81', 'e71', 's68', 'c81'])
     p.add_argument('--name')
     p.add_argument('--no-build', action='store_true', help='use the existing image')
     a = p.parse_args()

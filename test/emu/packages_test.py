@@ -74,7 +74,7 @@ from key_log import QEMU_KEYS  # noqa: E402
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'tools/emu'))
 from emu import PhoneDeadline, phone_sleep  # noqa: E402
 ANSI = re.compile(r'\x1b\[[0-9;]*m')
-GEN = {'el71': 'sgold2-240x320', 's75': 'sgold2-132x176', 's68': 'sgold2-132x176'}
+GEN = {'el71': 'sgold2-240x320', 's75': 'sgold2-132x176', 's68': 'sgold2-132x176', 'c81': 'sgold2-132x176'}
 BAD = re.compile(r'assert|unclaimed|PANIC|up_assert|did not reach its own code|'
                  r'wdt: .*(missed|late|ran out)')
 # The kit's packages for "another core" (tools/appstore/storetool.c --shift).
@@ -105,7 +105,7 @@ def golden_ok(emu, name, shot, golden, update):
 
 def main():
     p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    p.add_argument('--board', required=True, choices=('el71', 's75', 's68'))
+    p.add_argument('--board', required=True, choices=('el71', 's75', 'c81', 's68', 'c81'))
     p.add_argument('--name', help='emulator instance (default: packages-<board>)')
     p.add_argument('--no-build', action='store_true', help='use the existing image')
     p.add_argument('--update-goldens', action='store_true',

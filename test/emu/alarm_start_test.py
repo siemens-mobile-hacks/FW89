@@ -11,7 +11,7 @@ The emulator ends at a switch-off and doesn't start the phone from the RTC
  - the start: the RTC's alarm fires while the UI is paused and doesn't answer it. The RTC keeps that
    through a reset, which leaves what a phone started by the alarm finds.
 
-  alarm_start_test.py --board el71|s75|s68 [--base FULLFLASH] [--name NAME] [--no-build]
+  alarm_start_test.py --board el71|s75|s68|c81 [--base FULLFLASH] [--name NAME] [--no-build]
                       [--shots DIR]
 
 Cases, each a start of the emulator from the same flash copy, with a daily alarm that the first sets by
@@ -380,7 +380,7 @@ CASES = [case_off, case_no, case_yes, case_end, case_snooze, case_alone, case_em
 
 def main():
     p = argparse.ArgumentParser(description=__doc__.splitlines()[1])
-    p.add_argument('--board', required=True, choices=['el71', 's75', 's68'])
+    p.add_argument('--board', required=True, choices=['el71', 's75', 'c81', 's68', 'c81'])
     p.add_argument('--base', help='fullflash (default: $FW89_FULLFLASH_<BOARD>)')
     p.add_argument('--name', help='instance name (default: alarm-start-<board>)')
     p.add_argument('--no-build', action='store_true', help='use the existing image')

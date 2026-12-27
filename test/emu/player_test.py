@@ -309,19 +309,19 @@ def check_capture(name, board, plays, refs, failures, cursor=None):
     if cursor is None:
         active = audio.active_segments(audio.mono(x), rate)
         cursor = max(0, int((active[0][0] - 1.0) * rate)) if active else 0
-    skip = int(S75_FADE_S * rate) if board == 's75' else 0
+    skip = int(S75_FADE_S * rate) if board in ('s75', 'c81') else 0
     for label, wav, src_rate in plays:
         m = at.match(x, rate, wav.parent, wav.stem, cursor)
         if not m:
             failures.append(f'{label}: not found in the capture')
             continue
         s, t = m.s[skip:], m.t[skip:]
-        if board == 's75':
+        if board in ('s75', 'c81'):
             # One loudspeaker (PMIC:MONO): both channels carry the mix, so the reference is mixed
             # too, as in audiod_test (card-tone.wav has a different chord on each side).
             s, t = (np.repeat(v.mean(axis=1, keepdims=True), 2, axis=1) for v in (s, t))
         want = PLAY_MIN
-        if board == 's75':
+        if board in ('s75', 'c81'):
             want = S75_MIN
         elif src_rate > LOSSY_RATE and wav.stem.split('.')[1] in LOSSY:
             want = LOSSY_MIN
@@ -690,7 +690,7 @@ def open_run(a, flash, card, failures):
 
 def main():
     p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    p.add_argument('--board', required=True, choices=['el71', 's75'])
+    p.add_argument('--board', required=True, choices=['el71', 's75', 'c81'])
     p.add_argument('--base', help='fullflash (default: $FW89_FULLFLASH_<BOARD>)')
     p.add_argument('--name', help='emulator instance prefix (default: player-test-<board>)')
     p.add_argument('--no-build', action='store_true',

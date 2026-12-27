@@ -12,7 +12,7 @@ mounts there and the UI says so until OK; a memory card is inserted (an empty fo
 4. Without a card the flush finds nowhere to write (-ENODEV) and "fw89 dmesg" still prints.
 The instances are always stopped.
 
-  test/emu/logs_card_test.py --board s75|el71|s68 [--base FULLFLASH] [--no-build]
+  test/emu/logs_card_test.py --board s75|el71|s68|c81 [--base FULLFLASH] [--no-build]
 """
 import argparse
 import os
@@ -112,7 +112,7 @@ def session(board, flash, name, card, failures, state='not mounted'):
 
 def main():
     p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    p.add_argument('--board', required=True, choices=['el71', 's75', 's68'])
+    p.add_argument('--board', required=True, choices=['el71', 's75', 'c81', 's68', 'c81'])
     p.add_argument('--base', help='fullflash (default: $FW89_FULLFLASH_<BOARD>)')
     p.add_argument('--name', help='emulator instance name (default: logs-card-<board>)')
     p.add_argument('--no-build', action='store_true', help='use the existing debug image')

@@ -58,7 +58,7 @@ def make_flash(board, fullflash, out, data=None, apps=(), disk=False):
     SGOLD phone keeps its stock's volumes and gets the files once it runs (put_files()), or with disk has
     FW89's own disk with them. apps: names of packages for an S66's apps area; an SGOLD2 phone has all
     its default ones."""
-    if board in ('el71', 'e71', 's75', 's68'):
+    if board in ('el71', 'e71', 's75', 's68', 'c81'):
         subprocess.run([sys.executable, ROOT / 'tools/fw89.py', 'flash', '--board', board, '--debug', '--base', fullflash,
                         '--out', out, *(['--data-dir', data] if data else [])], check=True)
         return

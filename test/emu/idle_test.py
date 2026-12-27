@@ -249,7 +249,7 @@ def wallpaper_check(walker, a, rundir, failures):
         failures.append(f'wallpaper: not kept over a reset ({want} before, {got} after)')
     err = walker.command('wallpaper default')
     theme = rundir / 'idle-wallpaper-default.png'
-    golden = ROOT / 'test/emu' / a.board / 'goldens' / 'idle-apps-home-card.png'
+    golden = uidemo.emu_golden(a.board, 'idle-apps-home-card.png', a.update_goldens)
     if err or not emu_shot(walker.name, theme):
         failures.append(f'wallpaper: default: {err or "no screenshot"}')
         return
@@ -305,7 +305,7 @@ def check(a, base):
 
 def main():
     p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    p.add_argument('--board', required=True, choices=['el71', 's75', 's68'])
+    p.add_argument('--board', required=True, choices=['el71', 's75', 'c81', 's68', 'c81'])
     p.add_argument('--base', help='fullflash (default: $FW89_FULLFLASH_<BOARD>)')
     p.add_argument('--name', help='emulator instance (default: idle-test-<board>)')
     p.add_argument('--no-build', action='store_true', help='use the existing image')

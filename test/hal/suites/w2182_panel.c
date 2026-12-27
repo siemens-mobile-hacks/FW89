@@ -30,7 +30,7 @@
 #include "../../../platform/display/panel.h"
 #include "../tap.h"
 
-#if FW89_IMAGE_HAS_S75
+#if FW89_IMAGE_HAS_W2182
 #define W         132
 #define H         176
 #define HOLD_MS   10000u
@@ -255,7 +255,7 @@ static void clock_tests(void) {
 #endif
 
 HALTEST_SUITE(w2182_panel) {
-#if !FW89_IMAGE_HAS_S75
+#if !FW89_IMAGE_HAS_W2182
 	tap_skip("w2182_panel", "S75 only");
 #else
 	const int dif = hal_dif_init();

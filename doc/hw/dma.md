@@ -3,7 +3,7 @@
 The PMB8876's DMA controller is a PL080: eight channels, sixteen request lines and a selector,
 `SCU_DMARS`, that gives each line one of two peripherals. Drivers: `hal/src/dma/dma.c` (memory to
 memory, and the owner of line 6), `hal/src/dif/dif.c`, `hal/src/mmci/mmci.c` and
-`hal/src/usart/bt_uart.c`. All apply to the EL71, E71, S75 and S68; the SGOLD phones' controller is
+`hal/src/usart/bt_uart.c`. All apply to the EL71, E71, S75, S68 and C81; the SGOLD phones' controller is
 the same block with fewer users ("The PMB8875's" below).
 
 ## Channels

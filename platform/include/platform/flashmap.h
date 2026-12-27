@@ -184,7 +184,7 @@ unsigned flashmap_prepare_stock(uint32_t addr, uint32_t len, unsigned *cleared);
  * change nothing on a NOR flash, where it must refuse: the start of every board region outside
  * the writable flash and, in a RAM boot, around each stock FFS volume's ends (also straddling
  * them). err is the driver's answer, FLASHMAP_ERR_REFUSED when it refused. After
- * flashmap_init(); only addresses of the probed chips.
+ * flashmap_init(); only addresses of the probed chips, and no range across two of them.
  */
 #define FLASHMAP_ERR_REFUSED (-11) /* hal/cfi.h HAL_CFI_ERR_REFUSED */
 struct flashmap_refusal {

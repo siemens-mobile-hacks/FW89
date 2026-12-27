@@ -2,7 +2,7 @@
 cmake_minimum_required(VERSION 3.15)
 set(CMAKE_TOOLCHAIN_FILE "${CMAKE_CURRENT_LIST_DIR}/../../third_party/bsp/lib/toolchain.cmake")
 project(uart_probe LANGUAGES C ASM)
-if(NOT BOARD MATCHES "^siemens-(s66|el71|s75|s68)$")
+if(NOT BOARD MATCHES "^siemens-(s66|el71|s75|s68|c81)$")
     message(FATAL_ERROR "Choose a supported Siemens board")
 endif()
 add_executable(probe main.c)

@@ -316,7 +316,7 @@ def check(a):
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument('--board', required=True, choices=('el71', 's75'))
+    parser.add_argument('--board', required=True, choices=('el71', 's75', 'c81'))
     parser.add_argument('--name')
     parser.add_argument('--no-build', action='store_true')
     args = parser.parse_args()

@@ -17,12 +17,12 @@
 # doesn't fail them (doc/development.md, Priority).
 # The emulator tier has three levels:
 #   default: one start of every phone (phone-smoke: board, screen, every key, light, battery, sound,
-#     an app, the switch-off). The phones: el71 e71 s75 s68 and those of the SGOLD image.
-#   CHECK_FULL=1: every test on the four main phones, el71 e71 s75 s68 (the full check before a release).
+#     an app, the switch-off). The phones: el71 e71 s75 s68 c81 and those of the SGOLD image.
+#   CHECK_FULL=1: every test on the five main phones, el71 e71 s75 s68 c81 (the full check before a release).
 #   CHECK_FULL=all: that and the SGOLD tests, on every phone.
 # A phone whose FW89_FULLFLASH_<PHONE> (doc/testing.md) isn't set is a visible SKIP.
 # CHECK_BOARDS="el71 c65 ...": only these phones in the build and emulator tiers. With CHECK_TESTS the
-# default is the four main phones.
+# default is the five main phones.
 # CHECK_TESTS="NAME ...": only these emulator tests, whatever the level (the names of emu_tests below, for example
 # CHECK_TESTS="settings idle" scripts/check.sh build emu); the build tier and emu_prepare then
 # make only what those tests need (NEEDED_BY). The quick loop while working (AGENTS.md).
@@ -62,7 +62,7 @@ if ! [[ $ALONE_JOBS =~ ^[1-9][0-9]*$ ]]; then
 fi
 TESTS=${CHECK_TESTS:-}
 readonly TESTS=${TESTS//,/ }
-readonly MAIN_BOARDS="el71 e71 s75 s68"
+readonly MAIN_BOARDS="el71 e71 s75 s68 c81"
 # The phones of the image sgold-132x176 (tools/boardgen R65), which finds out at start which it is on.
 readonly SGOLD_BOARDS="s66 s65 sp65 cx65 cx70 m65 c65 c6v c72 sl65 c75 me75 cf75 cx75 m75 sk65"
 # LEVEL: smoke, main (CHECK_FULL=1) or all.
@@ -150,7 +150,7 @@ declare -A DESCRIPTION=(
 # separate jobs, SCRIPT ARGS... --part P --name <tree>-NAME-P-BOARD, logs
 # build/check-emu-BOARD-NAME-P.log; CHECK_TESTS=NAME selects them all.
 emu_tests() {
-	emu_test usb "el71 e71 s75 s68 s66 s65" '^(usb:|FAIL|PASS)' test/emu/usb_test.py --no-build
+	emu_test usb "el71 e71 s75 s68 c81 s66 s65" '^(usb:|FAIL|PASS)' test/emu/usb_test.py --no-build
 	emu_test usb-serial "s75 s66" '^(usb:|FAIL|PASS)' test/emu/usb_test.py --no-build --serial-usb
 	emu_test usb-idle "el71 s75 s66" '^(usb:|FAIL|PASS)' test/emu/usb_test.py --no-build --no-host
 	emu_test --alone usb-uart "el71 s75" '^(usb:|FAIL|PASS)' test/emu/usb_test.py --no-build --uart-swap
@@ -470,17 +470,17 @@ emu_tests() {
 	fi
 	# Bare-metal first light; NuttX NSH with the uptime check; FW89's image,
 	# release and debug, up to fw89_main's banner and bus check
-	emu_test bare-hello 'el71 e71 s75 s68' '^(PM_WADOG|FAIL|PASS)' \
+	emu_test bare-hello 'el71 e71 s75 s68 c81' '^(PM_WADOG|FAIL|PASS)' \
 		test/emu/bare_hello.py --no-build --heartbeats 10
-	emu_test --alone nuttx-nsh 'el71 e71 s75 s68' '^(uptime|PM_WADOG|FAIL|PASS)' \
+	emu_test --alone nuttx-nsh 'el71 e71 s75 s68 c81' '^(uptime|PM_WADOG|FAIL|PASS)' \
 		test/emu/nuttx_nsh.py --no-build --uptime 30
-	emu_test fw89-release 'el71 e71 s75 s68' '^(PM_WADOG|FAIL|PASS)' \
+	emu_test fw89-release 'el71 e71 s75 s68 c81' '^(PM_WADOG|FAIL|PASS)' \
 		test/emu/nuttx_nsh.py --no-build --config fw89 --banner-timeout 30 --main-timeout 30 --idle 5
-	emu_test fw89-debug 'el71 e71 s75 s68' '^(PM_WADOG|FAIL|PASS)' \
+	emu_test fw89-debug 'el71 e71 s75 s68 c81' '^(PM_WADOG|FAIL|PASS)' \
 		test/emu/nuttx_nsh.py --no-build --config fw89 --debug --banner-timeout 30 --main-timeout 30 \
 		--idle 5
 	# D83: a thread's stack overflow stops the phone with the thread's name
-	emu_test stack-guard 'el71 s75 s68' '^(stack-guard|FAIL|PASS)' \
+	emu_test stack-guard 'el71 s75 s68 c81' '^(stack-guard|FAIL|PASS)' \
 		test/emu/stack_guard_test.py --no-build
 	# D143: quick keys' "ui-stats:" lines stay out of dmesg.log, the screen goes off 3 s after the
 	# keypad locks, Developer → Logging off and on, kept over a restart
@@ -488,13 +488,13 @@ emu_tests() {
 		test/emu/logging_test.py --no-build
 	# D101, D113: /data/fw89var/logs/dmesg.log after a boot, FW89's files only under
 	# /data/fw89var after a restart, and a panic stops the phone with no restart
-	emu_test logs 'el71 s75 s68' '^(logs|FAIL|PASS)' test/emu/logs_test.py --no-build
-	emu_test crash-now 'el71 s75' '^(crash-now|FAIL|PASS)' test/emu/crash_now_test.py --no-build
+	emu_test logs 'el71 s75 s68 c81' '^(logs|FAIL|PASS)' test/emu/logs_test.py --no-build
+	emu_test crash-now 'el71 s75 c81' '^(crash-now|FAIL|PASS)' test/emu/crash_now_test.py --no-build
 	emu_test logs-spansion s75 '^(logs|FAIL|PASS)' test/emu/logs_test.py --no-build --spansion
 	# A wired headset takes AC_TX and AC_RX from the console's UART and gives them back
-	emu_test headset-uart 'el71 s75' '^(headset|console|FAIL|PASS)' test/emu/headset_uart_test.py --no-build
+	emu_test headset-uart 'el71 s75 c81' '^(headset|console|FAIL|PASS)' test/emu/headset_uart_test.py --no-build
 	# Every kind of hang and of a crash inside the crash path leaves its report in EXIT
-	emu_test --parts 'hang panic flash sleep off' hang 'el71 s75' '^(hang|FAIL|PASS)' test/emu/hang_test.py --no-build
+	emu_test --parts 'hang panic flash sleep off' hang 'el71 s75 c81' '^(hang|FAIL|PASS)' test/emu/hang_test.py --no-build
 	emu_test --parts 'hang panic flash sleep off' hang-spansion s75 '^(hang|FAIL|PASS)' test/emu/hang_test.py --no-build --spansion
 	# D127: /data filled by a thread at 100 (the console's fill; the S66's OBEX push into obexd)
 	# without a "wdt:" missed or late line, and powerd's longest heartbeat gap under 2.5 s
@@ -502,30 +502,30 @@ emu_tests() {
 	emu_test disk-fill-own 'el71 s68' '^(fill|big|wdt|off|FAIL|PASS)' test/emu/disk_fill_test.py --own --no-build
 	# D113's amendment: with /data's layout unknown or /data read-only the log goes to the card;
 	# fw89 dmesg
-	emu_test logs-card 'el71 s75' '^(card|no card|read-only|FAIL|PASS)' test/emu/logs_card_test.py --no-build
+	emu_test logs-card 'el71 s75 c81' '^(card|no card|read-only|FAIL|PASS)' test/emu/logs_card_test.py --no-build
 	emu_test cpu-star 'el71 s75' '^(PASS|FAIL)' test/emu/cpu_star_test.py --no-build
 	# HAL tests: every suite in test/hal/suites/ (haltest.py builds its own image, named after
 	# the instance); on the EL71 also the selftest whose failing assertion must fail the run
-	emu_test haltest 'el71 s75 s68' '^(PM_WADOG|FAIL|PASS)' tools/emu/haltest.py
+	emu_test haltest 'el71 s75 s68 c81' '^(PM_WADOG|FAIL|PASS)' tools/emu/haltest.py
 	emu_test haltest-fail el71 '^(FAIL|PASS)' \
 		tools/emu/haltest.py --suite fail --expect-fail 'fail: deliberately failing assertion'
 	# keypad: every key, a long END and a repeat through `fw89 key-log`, against
 	# test/emu/<board>/goldens/key-log.txt, with END held at start (ONLINE)
-	emu_test keylog 'el71 s75 s68' '^(END held|FAIL|PASS)' test/emu/key_log.py --no-build
+	emu_test keylog 'el71 s75 s68 c81' '^(END held|FAIL|PASS)' test/emu/key_log.py --no-build
 	# display: display-test screenshots, update time, backlight trace
-	emu_test display 'el71 s75 s68' '^(panel|full-screen update|backlight|w2182|FAIL|PASS)' \
+	emu_test display 'el71 s75 s68 c81' '^(panel|full-screen update|backlight|w2182|FAIL|PASS)' \
 		test/emu/display_test.py --no-build
 	# /data: pre-loaded sieffs image, persistence, FS overhead, RWW proof, power cuts (5 here; the
 	# acceptance run is test/emu/nor_data.py --runs 20), fw89img verify
-	emu_test nor-data 'el71 s75' '^(preload|persist|overhead|rww|powercut:|verify|FAIL|PASS)' \
+	emu_test nor-data 'el71 s75 c81' '^(preload|persist|overhead|rww|powercut:|verify|FAIL|PASS)' \
 		test/emu/nor_data.py --no-build --runs 5
 	# DSP: tone, volume step and headset route (EL71), corrupted stream refused; the DSP boots
 	# from the image's own stream with every other copy zeroed (D12)
-	emu_test dsp 'el71 s75 s68' '^(stripped|dsp: booted|tone tone|volume|speaker|headset|corrupted: dsp|FAIL|PASS)' \
+	emu_test dsp 'el71 s75 s68 c81' '^(stripped|dsp: booted|tone tone|volume|speaker|headset|corrupted: dsp|FAIL|PASS)' \
 		test/emu/dsp_test.py --no-build
 	# D123: the DSP hung during playback with layer 1 camped (fw89 dsp-hang): restarted, the track
 	# plays to its end, layer 1 restarts and camps again, the hang's lines in dmesg.log
-	emu_test dsp-hang 'el71 s75 s68' '^(camped|playing|hang|audio|gsm|info|logged|FAIL|PASS)' \
+	emu_test dsp-hang 'el71 s75 s68 c81' '^(camped|playing|hang|audio|gsm|info|logged|FAIL|PASS)' \
 		test/emu/dsp_hang_test.py --no-build
 	# power: PMIC, battery within 2 %, RTC and CLOCK_REALTIME across a reset, the UI's
 	# switch-off on the PMIC trace, the watchdog hang test. Alone: the start's CLOCK_REALTIME is
@@ -544,18 +544,18 @@ emu_tests() {
 	# The bench's "fw89 radio tx off|on" (D38, debug images): each kept and read at the next
 	# start ("telephony: transmit off", "on"); the S68's start refuses it (no calibration block
 	# 27), as it does the "on"
-	emu_test transmit 'el71 s75 s68' '^(start|setting|restart|FAIL|PASS)' \
+	emu_test transmit 'el71 s75 s68 c81' '^(start|setting|restart|FAIL|PASS)' \
 		test/emu/transmit_test.py --no-build
 	# The crystal behind the Bluetooth radio is tuned with GSM off too (doc/hw/bluetooth.md)
-	emu_test crystal 'el71 s75 s68' '^(gsm|FAIL|PASS)' test/emu/crystal_test.py
+	emu_test crystal 'el71 s75 s68 c81' '^(gsm|FAIL|PASS)' test/emu/crystal_test.py
 	# Restart (doc/hw/watchdog.md facts 24-31): the method line whole on the console, the stock's
 	# restart sequence before SCU_RST_CON; RAM boot: the boot ROM and the stock's PM_WADOG
 	# take-over after it, powerd's stack; flash: FW89 starts again
-	emu_test restart 'el71 s75 s68' '^(record|ram:|sequence|stock:|radio:|powerd|flash:|FAIL|PASS)' \
+	emu_test restart 'el71 s75 s68 c81' '^(record|ram:|sequence|stock:|radio:|powerd|flash:|FAIL|PASS)' \
 		test/emu/restart_test.py --no-build
 	# UI and SDK: the shell and messages walks against
 	# test/emu/<board>/goldens/{shell,messages}-*.png, LVGL heap and list render time from ui-bench
-	emu_test shell 'el71 s75 s68' '^(ui-bench|FAIL|PASS)' \
+	emu_test shell 'el71 s75 s68 c81' '^(ui-bench|FAIL|PASS)' \
 		test/emu/uidemo.py --no-build --walk test/ui/shell.walk --walk test/emu/messages.walk
 	emu_test history 'el71 s75' '^(ui-bench|FAIL|PASS)' test/emu/uidemo.py --no-build --walk test/emu/history.walk
 	emu_test features 'el71 s75' '^(ui-bench|FAIL|PASS)' test/emu/uidemo.py --no-build --walk test/emu/features.walk
@@ -577,7 +577,7 @@ emu_tests() {
 		--memory-timing
 	# The Camera's photos (D138) at every size through the keys, all qualities and formats on EL71/E71, pulled off the
 	# card: geometry, PSNR/SSIM and colour against what the sensor saw, the JPEG Exif
-	emu_test camera-photo 'el71 e71 s75' '^(camera_photo_test: IMG|FAIL|PASS)' \
+	emu_test camera-photo 'el71 e71 s75 c81' '^(camera_photo_test: IMG|FAIL|PASS)' \
 		test/emu/camera_photo_test.py --no-build
 	# The Camera's flash modes: the steady LED around a photo, never the high-current trigger
 	emu_test camera-flash 'el71 s75' '^(FAIL|PASS)' test/emu/camera_flash_test.py --no-build
@@ -590,15 +590,15 @@ emu_tests() {
 	emu_test disk-usage 'el71 s75' '^(FAIL|PASS)' test/emu/disk_usage_test.py --no-build
 	# The voice recorder: pause, background, play, rename, delete, a call, the card pulled, the power
 	# cut; every file on the card decodes, on the EL71 with the tone the microphone heard
-	emu_test recorder 'el71 s75' '^(recorder_test|FAIL|PASS)' test/emu/recorder_test.py --no-build
-	emu_test terminal 'el71 s75 s68' '^(ui-bench|FAIL|PASS)' \
+	emu_test recorder 'el71 s75 c81' '^(recorder_test|FAIL|PASS)' test/emu/recorder_test.py --no-build
+	emu_test terminal 'el71 s75 s68 c81' '^(ui-bench|FAIL|PASS)' \
 		test/emu/uidemo.py --no-build --walk test/ui/terminal.walk
 	# SVC: NuttX's own SVCs (context switches) work, a foreign "svc #0x8001" panics in
 	# arm_syscall.c with its return address (no foreign-SWI hook, D17)
-	emu_test svc 'el71 s75 s68' '^(svc-test|foreign|FAIL|PASS)' test/emu/svc_test.py --no-build
+	emu_test svc 'el71 s75 s68 c81' '^(svc-test|foreign|FAIL|PASS)' test/emu/svc_test.py --no-build
 	# The Java VM, in every image (test/emu/<board>/goldens/java-hello.png): it runs a CLDC
 	# program and the hello MIDlet, a failed run is followed by a good one.
-	emu_test java 'el71 s75 s68' '^(java:|FAIL|PASS)' test/emu/java_test.py --no-build
+	emu_test java 'el71 s75 s68 c81' '^(java:|FAIL|PASS)' test/emu/java_test.py --no-build
 	# The same with /data/fw89var/java/nojit: the interpreter alone, where the collections hit
 	# interpreted frames (patch 0017).
 	emu_test java-nojit 'el71 s75' '^(java:|FAIL|PASS)' test/emu/java_test.py --no-build --nojit
@@ -610,7 +610,7 @@ emu_tests() {
 	emu_test apps-list 'el71 s75' '^(apps_list_test|FAIL|PASS)' test/emu/apps_list_test.py --no-build
 	# A MIDlet killed from the switcher ends within its grace period, the next one starts with
 	# its own screen, and the free memory comes back; a run that doesn't end is reported stuck.
-	emu_test java-kill 'el71 s75 s68' '^(java-kill|ok|FAIL|PASS)' test/emu/java_kill_test.py --no-build
+	emu_test java-kill 'el71 s75 s68 c81' '^(java-kill|ok|FAIL|PASS)' test/emu/java_kill_test.py --no-build
 	# D111: .elf programs and apps run from RAM: arguments, stdin, Ctrl-C, faults that end only the
 	# program, out of memory, freed leaks, and a UI app from Files.
 	emu_test programs 'el71 s75' '^(ok|FAIL|PASS)' test/emu/programs_test.py --no-build
@@ -628,10 +628,10 @@ emu_tests() {
 	# D147: an .upd89 update opened in Files, written by the updater, and the new firmware's start:
 	# from the card and from /data, over the stock from a RAM boot (not the S75: no display in the
 	# emulator), and updates that are refused. The S68 has no card slot.
-	emu_test update-card 'el71 e71 s75' '^(ok|FAIL|PASS)' test/emu/update_test.py --no-build --case card
-	emu_test update-data 'el71 e71 s75 s68' '^(ok|FAIL|PASS)' test/emu/update_test.py --no-build --case data
+	emu_test update-card 'el71 e71 s75 c81' '^(ok|FAIL|PASS)' test/emu/update_test.py --no-build --case card
+	emu_test update-data 'el71 e71 s75 s68 c81' '^(ok|FAIL|PASS)' test/emu/update_test.py --no-build --case data
 	emu_test update-dyb s75 '^(ok|FAIL|PASS)' test/emu/update_test.py --no-build --case dyb
-	emu_test update-refused 'el71 e71 s75 s68' '^(ok|FAIL|PASS)' \
+	emu_test update-refused 'el71 e71 s75 s68 c81' '^(ok|FAIL|PASS)' \
 		test/emu/update_test.py --no-build --case refused
 	emu_test update-ram-card 'el71 e71' '^(ok|FAIL|PASS)' test/emu/update_test.py --no-build --case ram-card
 	emu_test update-ram-data 'el71 e71 s68' '^(ok|FAIL|PASS)' test/emu/update_test.py --no-build --case ram-data
@@ -647,7 +647,7 @@ emu_tests() {
 	emu_test video-extra 'el71 s66' '^(skipped|ok|FAIL|PASS)' test/emu/video_extra_test.py --no-build
 	# D70: a minimized MIDlet drops javad's 52 MHz floor, its own thread keeps time, and back in
 	# front it holds 52 again and gets keys and frames.
-	emu_test java-hidden 'el71 s75 s68' '^(java-hidden|ok|FAIL|PASS)' test/emu/java_hidden_test.py --no-build
+	emu_test java-hidden 'el71 s75 s68 c81' '^(java-hidden|ok|FAIL|PASS)' test/emu/java_hidden_test.py --no-build
 	# Java's speed (doc/java.md "Speed"): bench.jar's timings; its scene, drawn by the drawing
 	# natives, must be the JDK's picture of the same Java code.
 	emu_test java-bench 'el71 s75' '^(Bench:|FAIL|PASS)' test/emu/java_bench.py --no-build
@@ -661,7 +661,7 @@ emu_tests() {
 	# image card (5 MiB write, reboot, read back, fsck.vfat -n); the same with MMC cards in byte and
 	# sector mode (QEMU's eMMC model); the mmci HAL suite with an image card (identification,
 	# single and multiple block DMA transfers)
-	emu_test card 'el71 s75' '^(nocard|dir|throughput|hotplug|image|mmc|mmchc|FAIL|PASS)' \
+	emu_test card 'el71 s75 c81' '^(nocard|dir|throughput|hotplug|image|mmc|mmchc|FAIL|PASS)' \
 		test/emu/card_test.py --no-build
 	emu_test haltest-card 'el71 s75' '^(# CMD18|FAIL|PASS)' \
 		tools/emu/haltest.py --suite mmci --sdcard build/check-card.img
@@ -681,7 +681,7 @@ emu_tests() {
 		test/emu/obex_speed_test.py --no-build
 	# audiod: per-format match with the host pipeline, EQ, seek, pitch, headset hot plug and
 	# unplug pause, a 3-minute MP3 under a UI key script (EL71); the WAV match (S75)
-	emu_test audiod 'el71 s75 s68' '^(headset|pipeline|info|eq|seek|pitch|unplug|underruns|FAIL|PASS)' \
+	emu_test audiod 'el71 s75 s68 c81' '^(headset|pipeline|info|eq|seek|pitch|unplug|underruns|FAIL|PASS)' \
 		test/emu/audiod_test.py --no-build
 	# Music without a break while the phone is busy, followed through the captured sound; then a queue
 	# that is paused, sought and skipped, with the place heard against the place shown.
@@ -693,10 +693,10 @@ emu_tests() {
 	emu_test playback-controls 'el71 s75' '^(controls|FAIL|playback)' \
 		test/emu/playback_test.py --no-build --kinds mp3,wav,flac --seconds 30 --controls 25
 	# DSP synthesis hashes against the ARM paths and captured speaker tones.
-	emu_test mp3-dsp 'el71 s75 s68' '^(mp3|FAIL|PASS)' test/emu/mp3_dsp_test.py --no-build
+	emu_test mp3-dsp 'el71 s75 s68 c81' '^(mp3|FAIL|PASS)' test/emu/mp3_dsp_test.py --no-build
 	# AAC-LC synthesis jobs (D122): the model's PCM, direct output, FLAC/MP3/AAC overlay switches;
 	# then decodes and a play across the built-in cell's packet channel (77 without one).
-	emu_test aac-dsp 'el71 s75 s68' '^(aac|FAIL|PASS)' test/emu/aac_dsp_test.py --no-build
+	emu_test aac-dsp 'el71 s75 s68 c81' '^(aac|FAIL|PASS)' test/emu/aac_dsp_test.py --no-build
 	emu_test aac-dsp-gprs 'el71' '^(aac gprs|FAIL|PASS|SKIP)' test/emu/aac_dsp_test.py --no-build --gprs
 	# A steady tone while the synthesis moves between the DSP and the ARM.
 	for codec in aac mp3; do
@@ -727,7 +727,7 @@ emu_tests() {
 		test/emu/camera_record_cam_test.py --no-build
 	# The zoom during a recording, by the console and by the keys: every picture whole and at one
 	# step, the steps in order, the times and the sound across them
-	emu_test camera-zoom-record 'el71 e71 s75' '^(mp4|avi|zoom|FAIL|PASS)' \
+	emu_test camera-zoom-record 'el71 e71 s75 c81' '^(mp4|avi|zoom|FAIL|PASS)' \
 		test/emu/camera_zoom_record_test.py --no-build
 	# player: every built-in sample from the idle screen against the host render, the Music
 	# walk against test/emu/<board>/goldens/player-*.png, a card's track
@@ -737,21 +737,21 @@ emu_tests() {
 	# MIDI through the DSP synth with the stock bank copied in (doc/audiod.md "MIDI", doc/java.md
 	# "Sound"): a MIDI file in audiod and test/java/midi.jar's MMAPI and vendor sounds. A failed wave
 	# download fails it (doc/hw/dsp-midi.md fact 21).
-	emu_test midi 'el71 s75 s68' '^(player|hold|bank|java|FAIL|PASS)' test/emu/midi_test.py --no-build
+	emu_test midi 'el71 s75 s68 c81' '^(player|hold|bank|java|FAIL|PASS)' test/emu/midi_test.py --no-build
 	# idle screen, menu and keypad lock: test/ui/idle.walk and test/emu/idle-apps.walk against
 	# test/emu/<board>/goldens/idle-*.png (every app from the menu and back), the lock's event log,
 	# the idle widget's play/pause on the WAV capture, the user wallpaper
 	emu_test idle 'el71 s75' '^(lock|widget|wallpaper|FAIL|PASS)' test/emu/idle_test.py --no-build
 	# D70 CPU clock governor: 6.5 MHz residency on the idle screen, governor off/on, audiod's request
 	# while a sample plays (no underrun)
-	emu_test cpu 'el71 s75 s68' '^(idle|off|on|audio|FAIL|PASS)' test/emu/cpu_test.py --no-build
+	emu_test cpu 'el71 s75 s68 c81' '^(idle|off|on|audio|FAIL|PASS)' test/emu/cpu_test.py --no-build
 	# D86 SCCU sleep, no data cable: the stock's sleeps traced, then FW89 camped, 5 min with the screen on
 	# and 10 min off, of phone time (residency, a sleep per paging period, own paging blocks, PMIC
 	# watchdog window, RTC against the system clock), a key ending a sleep
-	emu_test sccu-sleep 'el71 s75 s68' '^(stock|soak|residency|key|FAIL|PASS)' test/emu/sccu_sleep_test.py --no-build
-	emu_test sccu-off 'el71 s75 s68' '^(off|FAIL|PASS)' test/emu/sccu_off_test.py --no-build
+	emu_test sccu-sleep 'el71 s75 s68 c81' '^(stock|soak|residency|key|FAIL|PASS)' test/emu/sccu_sleep_test.py --no-build
+	emu_test sccu-off 'el71 s75 s68 c81' '^(off|FAIL|PASS)' test/emu/sccu_off_test.py --no-build
 	# GSM on without a network: asleep between two searches as the stock, then a cell comes into reach
-	emu_test sccu-nocell 'el71 e71 s75 s68' '^(pause|key|cell|FAIL|PASS)' test/emu/sccu_nocell_test.py --no-build
+	emu_test sccu-nocell 'el71 e71 s75 s68 c81' '^(pause|key|cell|FAIL|PASS)' test/emu/sccu_nocell_test.py --no-build
 	emu_test sccu-nocell-pin el71 '^(pause|key|cell|FAIL|PASS)' \
 		test/emu/sccu_nocell_test.py --no-build --sim pin
 	# what ends that sleep, a few seconds into a rest: charger, USB, SIM, call, manual search, GSM off
@@ -760,7 +760,7 @@ emu_tests() {
 		test/emu/sccu_nocell_events_test.py --no-build
 	# doc/power-wakeups.md: an idle, camped phone's timer wake-ups per owner over 60 s, screen on
 	# and off; only the stock's periodic work (the watchdog's check, the battery reading)
-	emu_test wakeups 'el71 s75 s68' '^(on|off|FAIL|PASS)' test/emu/wakeups_test.py --no-build --strict
+	emu_test wakeups 'el71 s75 s68 c81' '^(on|off|FAIL|PASS)' test/emu/wakeups_test.py --no-build --strict
 	# files: test/emu/files.walk against test/emu/<board>/goldens/files-*.png (copy, move,
 	# delete, rename, new folder, Unicode names, the card pulled mid-copy), /data checked with
 	# "fw89 card tree", the card image on the host and with fsck.vfat -n
@@ -807,7 +807,7 @@ emu_tests() {
 	# phone's files stay and 64 KiB files are added on the host until 300 KiB are free, so the
 	# phone writes about that much and sieffs's reserve, not the 10-14 MB the volumes have free
 	# (S75 ramboot-mmc:push 614 s against 2171 s; doc/ramboot.md "Ballast")
-	emu_test paging 'el71 s75 s68' '^(paging|FAIL|PASS)' \
+	emu_test paging 'el71 s75 s68 c81' '^(paging|FAIL|PASS)' \
 		test/emu/paging_test.py --no-build
 	emu_test --parts 'bare main fill big push' ramboot 'el71 s75 s68' \
 		'^(==|pmic|tone|card|player|midlet|full|flash|stacks|FAIL|PASS)' \
@@ -816,8 +816,8 @@ emu_tests() {
 		test/emu/ramboot_test.py --no-build --payload fw89 --card mmc --stock-data --ballast 300
 	# The image check (doc/ramboot.md "Image check"): the page CRCs at start, a good payload, a
 	# page zeroed, a page swapped for another and a write between the two checks, each reported
-	emu_test --parts 'good zeros copy dma' imgcheck 'el71 s75 s68' \
-		'^((el71|s75|s68) cable|zeros|copy|dma|FAIL|PASS)' \
+	emu_test --parts 'good zeros copy dma' imgcheck 'el71 s75 s68 c81' \
+		'^((el71|s75|s68|c81) cable|zeros|copy|dma|FAIL|PASS)' \
 		test/emu/imgcheck_test.py --no-build
 	# D38 amended 2026-12-11: what a RAM boot writes to /data (files, a directory, a rename, a
 	# delete, a full disk, a power cut mid-write), the stock firmware finds over OBEX
@@ -825,12 +825,12 @@ emu_tests() {
 	# about 400 KiB more for the full disk.
 	emu_test ramboot-stock 'el71 s75 s68' '^(full|power cut|after the cut|stock|SKIP|FAIL|PASS)' \
 		test/emu/ramboot_stock_test.py --no-build --ballast 2048
-	emu_test vibration 'el71 e71 s75 s68 s66' '^(vibra:|PASS|FAIL)' test/emu/vibration_test.py --no-build
+	emu_test vibration 'el71 e71 s75 s68 c81 s66' '^(vibra:|PASS|FAIL)' test/emu/vibration_test.py --no-build
 	# powerd: the gauge for the emulated voltage, backlight timeout and keypad lock on the PMIC
 	# trace, settings kept, faked charger, low and empty battery to the switch-off, charge-only mode
 	# and switching on with END (screenshots in tmp/powerd-shots); the light registers after a
 	# screen off and a key, and backlight writes under a thread above powerd
-	emu_test powerd 'el71 e71 s75 s68' \
+	emu_test powerd 'el71 e71 s75 s68 c81' \
 		'^(start|gauge|status|sleep|wake|stress|after reset|low|empty|charge|FAIL|PASS)' \
 		test/emu/powerd_test.py --no-build
 	# The slider: the keypad lock, the idle screen, the display's and the keypad's light
@@ -839,7 +839,7 @@ emu_tests() {
 	# Charging (doc/powerd.md, D98): CHARGE_CONTROL and GPIO 44 per path against the stocks'
 	# documented writes on every phone, a pause, a fault, USB refused, the diagnostics view
 	# (screenshots in tmp/charge-shots)
-	emu_test charge 'el71 e71 s75 s68' \
+	emu_test charge 'el71 e71 s75 s68 c81' \
 		'^(plug|pulsed|stepped|hot|cool|overvoltage|usb|diag|refused|charge-only|FAIL|PASS)' \
 		test/emu/charge_test.py --no-build
 	# The start's readings and the supply's settle time (doc/powerd.md): a low first reading
@@ -848,7 +848,7 @@ emu_tests() {
 		test/emu/gauge_start.py --no-build
 	# D141: the level follows a discharge driven through QOM (a load in the start's learning, a
 	# lit fall, a rest) and agrees within 10 points with the next start after "fw89 restart"
-	emu_test gauge-follow 'el71 s75 s68' '^(load|fall|dark|session|next start|agree|FAIL|PASS)' \
+	emu_test gauge-follow 'el71 s75 s68 c81' '^(load|fall|dark|session|next start|agree|FAIL|PASS)' \
 		test/emu/gauge_follow_test.py --no-build
 	# Virtual BR/EDR network requires a native emulator with --bt-socket and BlueZ btvirt.
 	if bt_opted bluetooth-local bluetooth-reverse; then
@@ -907,11 +907,11 @@ emu_tests() {
 		emu_test bluetooth-files el71 "^(bluetooth:|PASS|FAIL)" test/emu/bluetooth_files_test.py --no-build
 	fi
 	if bt_opted bluetooth-speed; then
-		emu_test bluetooth-speed "el71 e71 s75 s68" "^(bluetooth:|PASS|FAIL)" test/emu/bluetooth_speed_test.py --no-build
+		emu_test bluetooth-speed "el71 e71 s75 s68 c81" "^(bluetooth:|PASS|FAIL)" test/emu/bluetooth_speed_test.py --no-build
 	fi
 	# doc/hw/bluetooth.md, "Controller sleep": the SCCU sleep with Bluetooth on, a page that wakes the phone
 	if bt_opted bluetooth-sleep; then
-		emu_test bluetooth-sleep 'el71 s75 s68' '^(off|on|page|again|FAIL|PASS)' test/emu/bt_sleep_test.py --no-build
+		emu_test bluetooth-sleep 'el71 s75 s68 c81' '^(off|on|page|again|FAIL|PASS)' test/emu/bt_sleep_test.py --no-build
 	fi
 	# doc/audiod.md, "A sink that comes back": the music goes on after a codec change, and only then
 	if bt_opted bluetooth-codec; then
@@ -923,7 +923,7 @@ emu_tests() {
 	# Settings and About: test/ui/settings.walk against the settings-* goldens, every setting
 	# changed by keys and kept over a restart (fw89 sys), brightness on the PMIC trace, volume in the
 	# WAV, language in a screenshot, fw89 sys reset
-	emu_test settings 'el71 s75 s68' \
+	emu_test settings 'el71 s75 s68 c81' \
 		'^(defaults|changed|after restart|brightness|reset|volume|default volume|FAIL|PASS)' \
 		test/emu/settings_test.py --no-build
 	# contacts typed in and opened from the card, kept over a restart, the name on a call; 1000 of them
@@ -936,14 +936,14 @@ emu_tests() {
 	emu_test fonts 'el71 s75' '^(themes_test|FAIL|PASS)' test/emu/themes_test.py --fonts --no-build
 	# D103: with key clicks on, every key press writes the stock's click to the PMIC's key-click
 	# generator (44 = 62, 46 = 67, 42 with bit 3), in the PMIC trace
-	emu_test key-click 'el71 s75' '^(clicks|FAIL|PASS)' test/emu/key_click_test.py --no-build
+	emu_test key-click 'el71 s75 c81' '^(clicks|FAIL|PASS)' test/emu/key_click_test.py --no-build
 	# D105: the stock's SRT tones through audiod: the PMIC writes in the stock's order and at the
 	# stock's note lengths (doc/hw/srt.md), from the tone table the image takes from the base
 	emu_test srt el71 '^(srt|FAIL|PASS)' test/emu/srt_test.py --no-build
 	# Settings > Storage > Erase drives on the debug image installed as the flasher kit does: the
 	# stock FFS, then one FW89 volume, each erased and mounted after a restart (waits and key
 	# pauses in the phone's time)
-	emu_test --parts 'erase resize stock' erase-drives 'el71 s75 s68' '^(stock|packages|cancel|erase|again|resize|sizes|FAIL|PASS)' \
+	emu_test --parts 'erase resize stock' erase-drives 'el71 s75 s68 c81' '^(stock|packages|cancel|erase|again|resize|sizes|FAIL|PASS)' \
 		test/emu/erase_drives_test.py --no-build
 	emu_test --parts stock erase-drives-spansion s75 '^(stock|sizes|FAIL|PASS)' \
 		test/emu/erase_drives_test.py --no-build --spansion
@@ -958,15 +958,15 @@ emu_tests() {
 	emu_test files-bench 'el71 s75' '^(bench|skipped|PASS|FAIL)' test/emu/files_bench.py --no-build
 	# The IMEI from the OTP (doc/hw/imei.md) against the test IMEI the emulator was given, and
 	# *#06# opening About; the S75 also with its Spansion die; then from the EEPROM, OTP blank
-	emu_test imei 'el71 s75 s68' '^(otp|spansion|eeprom|FAIL|PASS)' test/emu/imei_test.py --no-build
+	emu_test imei 'el71 s75 s68 c81' '^(otp|spansion|eeprom|FAIL|PASS)' test/emu/imei_test.py --no-build
 	# D84: the S75 and S68 image finds its phone at start (the S75 with both its flash models),
 	# and stops on the EL71, which isn't in it
 	emu_test s75-dyb 's75' '^(FAIL|PASS)' test/emu/s75_dyb_test.py --no-build
-	emu_test board-detect 's75 s68' '^(image|s75|s68|el71|FAIL|PASS)' \
+	emu_test board-detect 's75 s68 c81' '^(image|s75|s68|c81|el71|FAIL|PASS)' \
 		test/emu/board_detect_test.py --no-build
 	# A keyless cable loader reaches a phone with FW89 installed: the service hook's header
 	# (platform/power/bootsvc.c); without it the loader is locked out (doc/hw/uart-boot.md)
-	emu_test bootsvc 'el71 e71 s75 s68' '^(cable|flash|control|FAIL|PASS)' \
+	emu_test bootsvc 'el71 e71 s75 s68 c81' '^(cable|flash|control|FAIL|PASS)' \
 		test/emu/bootsvc_test.py --no-build
 	# GSM sync: power scan, FCCH and SCH of the emulator's cell (BSIC, frame number); a HAL-test
 	# suite that builds its own image, named after the instance
@@ -976,13 +976,13 @@ emu_tests() {
 	emu_test gsm-l1 'el71 e71 s75' '^(PASS|FAIL|(el71|e71|s75): (FBSB|RACH|SDCCH))' third_party/siegsm/test/emu/gsm-l1/run.py
 	# Paired GSMTAP and RF captures at cold, nominal and hot board temperatures through DISC.
 	emu_test gsm-rf 'el71' '^(PASS|FAIL|DIFF|el71: skipped)' test/emu/gsm_rf_test.py --no-build
-	emu_test gsm-rf-900 's75' '^(PASS|FAIL|DIFF|s75: skipped)' test/emu/gsm_rf_test.py --no-build --arfcn 30
+	emu_test gsm-rf-900 's75 c81' '^(PASS|FAIL|DIFF|(s75|c81): skipped)' test/emu/gsm_rf_test.py --no-build --arfcn 30
 	# G6 transmit power: the stock (the base flash) and the debug image to their first uplink
 	# burst on the built-in cell, DCS 512 and GSM 900 30: the RF init telegrams, the burst's R1, R3
 	# and R4 with their times, and the ramp RAM must be the stock's (all read from both traces), with
 	# the board temperature's input at the emulator's 9300 Ohm (about 22 C); then the
 	# debug image alone at about 22 and 63 C: the report's temperature and state 1 and 2
-	emu_test tx-power 'el71 e71 s75' '^(PASS|FAIL|(el71|e71|s75): skipped)' test/emu/tx_power_test.py --no-build \
+	emu_test tx-power 'el71 e71 s75 c81' '^(PASS|FAIL|(el71|e71|s75|c81): skipped)' test/emu/tx_power_test.py --no-build \
 		--arfcn 512 --arfcn 30
 	# The AFC start value (doc/hw/gsm-l1-rf.md facts 27-34): the stock and the debug image with
 	# the temperature sensor's input at 9300, 3000 and 20000 Ohm; FW89's first AFCVAL with ENAFC
@@ -998,7 +998,7 @@ emu_tests() {
 	emu_test agave 'el71 s75' '^(ok|FAIL|PASS|SKIP|skipped)' test/emu/agave_test.py --no-build
 	# A call's outputs, moves, levels and mute without a network, each PMIC write and DSP command
 	# against the stock script's (doc/audiod.md "Calls")
-	emu_test call-route 'el71 s75 s68' '^(ok|FAIL|PASS|SKIP)' test/emu/call_route_test.py --no-build
+	emu_test call-route 'el71 s75 s68 c81' '^(ok|FAIL|PASS|SKIP)' test/emu/call_route_test.py --no-build
 	# telephony (services/telephony, D64, D66; 77 is its skip without the Osmocom sources): the
 	# debug image registers on the built-in cell and unlocks the SIM with its PIN; then one boot
 	# with the location update and the SIM's number, the GPRS attach and PDP context (the packet
@@ -1011,7 +1011,7 @@ emu_tests() {
 	# The heap used up during the GPRS attach: the stack lives on its reserve and attaches once
 	# memory is back (doc/gsm.md, "When memory runs out").
 	emu_test telephony-oom 'el71' '^(PASS|FAIL|SKIP|el71: |skipped)' third_party/siegsm/test/emu/telephony_oom.py --no-build
-	emu_test sim-menu 'el71 e71 s75 s68' '^(PASS|FAIL)' test/emu/sim_menu_test.py --no-build
+	emu_test sim-menu 'el71 e71 s75 s68 c81' '^(PASS|FAIL)' test/emu/sim_menu_test.py --no-build
 	emu_test sim-puk 'el71 s75' '^(PASS|FAIL)' test/emu/sim_puk_test.py --no-build
 	emu_test sim-info 'el71 s75' '^(PASS|FAIL)' test/emu/sim_info_test.py --no-build
 	emu_test sim-code 'el71 s75' '^(PASS|FAIL)' test/emu/sim_code_test.py --no-build

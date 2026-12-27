@@ -1,7 +1,7 @@
 # FW89 UI design
 
 What the UI looks like and how it behaves: conventions, every screen with its keys, the status bar,
-theme, icons and fonts. The S75, S68 and SGOLD phones use the `compact` density at their panel size,
+theme, icons and fonts. The S75, S68, C81 and SGOLD phones use the `compact` density at their panel size,
 the 240 × 320 ones (EL71, E71) the `regular` one; "S75" and "EL71" below stand for the two unless a
 sentence is about that phone alone.
 
@@ -410,8 +410,8 @@ folder chosen in the [folder picker](#folder-picker), which can make one. Photos
 the same folder. A chosen folder that is missing: the default, and *Folder missing* after the
 photo or the recording.
 
-On the S75, Camera opens from key 4 or the camera key.
-The S68 has no camera and leaves this position empty. On the S75, EL71 and E71 a JPEG photo
+On the S75, Camera opens from key 4 or the camera key, on the C81 from key 4.
+The S68 has no camera and leaves this position empty. On the S75, C81, EL71 and E71 a JPEG photo
 records in its Exif the phone ("Siemens EL71"), FW89's version and when it was taken, in the
 phone's time zone; a BMP records nothing.
 
@@ -823,7 +823,7 @@ difference:
 | `progress` | Progress dialog: file being copied, bar, "2 of 3", percent, bytes done/total | Right softkey: Cancel. Ends with a toast ("3 files copied", and "1 file skipped"), or a dialog when anything of it wasn't done. While a copy, move, deletion or extraction uses the card, a PC gets the card read-only. A move to the other drive deletes only what it copied: files that came to the folder or changed during the copy stay in it, and a dialog says so |
 | `delete` | Delete confirmation: name, size (and file count for folders), "This can't be undone."; before it, that the file is write-protected or the folder holds such files | Left softkey: Delete. Right softkey: Cancel |
 | `rename`, `rename-latin`, `rename-empty`, `new-folder` | Multi-tap editor, see below (`rename-empty`: the field erased, so the right softkey reads Back) | see below |
-| `symbols` | Symbol table over the editor, laid out as the stock's (nine columns, on the S75 and S68 eight) | Joystick, centre/left softkey inserts, Back or `*` closes. In a prose editor, with an emoji library installed (SDK `emoji.h`), `#` turns to a page of emoji |
+| `symbols` | Symbol table over the editor, laid out as the stock's (nine columns, on the S75, S68 and C81 eight) | Joystick, centre/left softkey inserts, Back or `*` closes. In a prose editor, with an emoji library installed (SDK `emoji.h`), `#` turns to a page of emoji |
 | `file-info` | Name, the package's friendly name for an `.elf`, a `.pkg89` or a folder of `/app/share`, type, size (with bytes), length for audio, file count for folders, modified, location | scroll |
 | `folder-empty`, `no-card` | Empty states: "Folder is empty / Options → New folder"; "No memory card / Insert a card to see its files" | – |
 | `toast` | Toast above the softkey bar; errors are dialogs ([Conventions](#conventions)) | – |
@@ -1339,7 +1339,7 @@ and how deep it idles; with the governor off every wait is at the running clock,
 running clock. **Space:** the clock (or the network's name) and the icons come first; when the
 widest text (every digit as the widest) doesn't fit in what they leave, the MHz go (`34%`), and
 when that doesn't fit either, the widget. With Free RAM off, the EL71 fits the CPU widget with
-every icon and a 12-hour clock. On the S75 and S68 the MHz go with the 12-hour clock, play,
+every icon and a 12-hour clock. On the S75, S68 and C81 the MHz go with the 12-hour clock, play,
 the lock and the card.
 **Cost:** no thread or timer of its own: the UI loop's tick (the one that checks the clock's
 minute) takes a snapshot of the counters at most once a second, only while it is on and the
@@ -1606,7 +1606,7 @@ Two screens, both system screens without a header, so the number gets the whole 
   each a built-in tone, one of the stock's own ("Phone tone 1" to 42, on phones whose image has them)
   or any sound file the player plays.
 - **Vibration patterns** are the stock's own: one for calls and one for SMS in *Settings → Sound*, one for
-  alarms and reminders in the alarm's settings (`ui/sdk/vibration_pick.c`). The EL71, E71, S75 and S68 have
+  alarms and reminders in the alarm's settings (`ui/sdk/vibration_pick.c`). The EL71, E71, S75, S68 and C81 have
   six; an SGOLD phone has the one its stock rings with, and others only if they are no harder on the motor
   ([hw/vibra.md](../hw/vibra.md#choosing-in-fw89)). The pattern under the focus plays once, 0.3 s after the
   focus stops, and once more when it is chosen. Leaving the list, moving on and a call end it. With a charger

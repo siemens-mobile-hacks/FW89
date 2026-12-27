@@ -23,7 +23,7 @@ Time is the phone's: cpu-info's ms for FW89, the trace's emulated time for the s
 The sleep is on at boot (D86's amendment): the test checks that "fw89 sleep" says so. The
 instances are always stopped.
 
-  test/emu/sccu_sleep_test.py --board el71|s75|s68 [--name N] [--no-build] [--soak-ms MS]
+  test/emu/sccu_sleep_test.py --board el71|s75|s68|c81 [--name N] [--no-build] [--soak-ms MS]
 """
 import argparse
 import os
@@ -353,7 +353,7 @@ def check(a, base):
 
 def main():
     p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    p.add_argument('--board', required=True, choices=['el71', 's75', 's68'])
+    p.add_argument('--board', required=True, choices=['el71', 's75', 'c81', 's68', 'c81'])
     p.add_argument('--base', help='fullflash (default: $FW89_FULLFLASH_<BOARD>)')
     p.add_argument('--name', help='emulator instance (default: sccu-sleep-test-<board>)')
     p.add_argument('--no-build', action='store_true', help='use the existing image')

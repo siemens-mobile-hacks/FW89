@@ -1,6 +1,6 @@
 # Firmware updates on the phone
 
-FW89 installs firmware updates by itself from an `.upd89` file: on the EL71, E71, S75 and S68 from an
+FW89 installs firmware updates by itself from an `.upd89` file: on the EL71, E71, S75, S68 and C81 from an
 installed image and from a RAM boot, on the SGOLD phones from an installed image ([SGOLD](#sgold)). Opening one in Files shows its name, version, size and
 description; **Install** ends FW89 and starts the updater, which writes the flash and restarts the
 phone. Installing by cable is in [install.md](install.md).

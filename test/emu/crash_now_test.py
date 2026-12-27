@@ -9,7 +9,7 @@
 3. The next start copies the report to crash-1.log, a panic, and Developer → Exit log has it first
    (build/check/crash-now-<board>/exits.png, exit.png).
 
-  test/emu/crash_now_test.py --board el71|e71|s75|s68 [--name N] [--no-build]
+  test/emu/crash_now_test.py --board el71|e71|s75|s68|c81 [--name N] [--no-build]
 """
 import argparse
 import os
@@ -24,7 +24,7 @@ from logs_test import (EMU, FW89, NOT_WRITTEN, READY, STOPPED, WRITTEN, emu_ok, 
 from uidemo import Phone, boot_screen_gone  # noqa: E402
 
 # MONO_CONTROL to the ringer's input, then the first gain up from the mute (doc/hw/pmic.md)
-SOUND_ON, SOUND_LEVEL = ('42', '04'), ('40', '1C')
+SOUND_ON, SOUND_LEVEL = ('42', '04'), ('40', '2A')
 PMIC_WRITE = re.compile(r'\[PMIC\] WRITE\[\d\] ([0-9A-F]{2}): ([0-9A-F]{2})')
 
 
@@ -108,7 +108,7 @@ def check(a, flash, out):
 
 def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    p.add_argument('--board', required=True, choices=('el71', 'e71', 's75', 's68'))
+    p.add_argument('--board', required=True, choices=('el71', 'e71', 's75', 'c81', 's68', 'c81'))
     p.add_argument('--name')
     p.add_argument('--no-build', action='store_true')
     a = p.parse_args()

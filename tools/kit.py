@@ -9,7 +9,7 @@ rebuilding images or running acceptance tests. RAM89=0 selects the original load
 Card updates require --sdcard. The outputs are:
   - RAM boot: <b>/fw89-<b>-debug.bin, a debug payload (S68: also fw89-s68-cs2.bin; S66: the
     release application payload <b>/fw89-s66-app.bin, beside its own diagnostic files); none for
-    the E71, which is only flashed;
+    the E71 and C81, which are only flashed;
   - card boot: sdcard/<b>/fw89.img, the same payload; the image it replaces is kept as
     fw89-previous.img. Only the EL71 and S75 have the stock patch that boots it (vkp/);
   - flash, debug by default (release for S66 or with --release), unzipped, in flasher/<image>/:
@@ -54,13 +54,13 @@ import upd89  # noqa: E402
 from sgold import audio as sgold_audio  # noqa: E402
 from sgold import universal as sgold_universal  # noqa: E402
 from sgold import update as sgold_update  # noqa: E402
-BOARDS = ('el71', 'e71', 's75', 's68', 's66')
+BOARDS = ('el71', 'e71', 's75', 's68', 'c81', 's66')
 CARD_BOARDS = ('el71', 's75')
-# E71 is flash-only. S66 has a RAM payload but uses its own launcher.
+# E71 and C81 are flash-only. S66 has a RAM payload but uses its own launcher.
 RAM89_BOARDS = ('el71', 's75', 's68')
 RAM_BOARDS = (*RAM89_BOARDS, 's66')
 # The flash installs: each image, its phones (the first one's base is --base, the rest --also).
-FLASH_IMAGES = {'sgold2-240x320': ('e71', 'el71'), 'sgold2-132x176': ('s75', 's68'),
+FLASH_IMAGES = {'sgold2-240x320': ('e71', 'el71'), 'sgold2-132x176': ('s75', 's68', 'c81'),
                 'sgold-132x176': ('s66',)}
 CARD_VKP = {'el71': 'EL71v45-fw89-sdboot.vkp', 's75': 'S75v47-fw89-sdboot.vkp'}
 TEST_TIMEOUT = 1200
