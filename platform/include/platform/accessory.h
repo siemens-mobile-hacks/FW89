@@ -27,6 +27,9 @@ enum accessory_kind {
 
 /* Sets AC_CTS, AC_RTS and AC_DCD as inputs and starts to follow what is plugged in. */
 void accessory_init(void);
+/* Debug images' tests type at the console with a headset in: from now on it keeps AC_TX and AC_RX. SGOLD2
+ * only. */
+void accessory_keep_uart(void);
 /* The line levels, ACCESSORY_* bits. */
 uint32_t accessory_lines(void);
 enum accessory_kind accessory_detect(void);

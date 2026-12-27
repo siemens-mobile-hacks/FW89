@@ -49,6 +49,9 @@ def mic(name, what, limit):
 
 
 def accessory(name, what):
+    # Or a headset takes the console's lines (doc/hw/accessory.md fact 14).
+    uidemo.emu_ok('serial', name, '--send', r'fw89 audio keep-uart\r', '--expect', 'audio: keep-uart',
+                  '--timeout', 15)
     uidemo.emu_ok('mon', name, 'qom-set', '/machine/peripheral/IO_CONNECTOR', 'accessory', what)
 
 

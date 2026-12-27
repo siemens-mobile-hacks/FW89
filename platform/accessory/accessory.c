@@ -108,6 +108,7 @@ static enum {
 static hal_timer_t timer;
 static unsigned int tries, alike;
 static bool probing; /* line_with_tx() has AC_TX */
+static bool keep_uart;
 static uint32_t uart_tx;
 
 uint32_t accessory_lines(void) {
@@ -246,7 +247,7 @@ enum accessory_kind accessory_detect(void) {
 		return ACCESSORY_HEADSET;
 	enum accessory_kind kind = detect(accessory_lines());
 
-	if (kind == ACCESSORY_HEADSET && state == OTHER_IN) {
+	if (kind == ACCESSORY_HEADSET && state == OTHER_IN && !keep_uart) {
 		hal_irqstate_t s = hal_irq_save();
 		settle(); /* too many characters in the way before */
 		hal_irq_restore(s);
@@ -299,6 +300,10 @@ static void other_in(void) {
 
 /* The stocks' order: AC_RX, AC_TX, then the unplug line. */
 static void take(void) {
+	if (keep_uart) {
+		other_in();
+		return;
+	}
 	hal_usart0_connect(false);
 	hal_gpio_config(FW89_GPIO_AC_RX, IN);
 	hal_gpio_config(FW89_GPIO_AC_TX, TX_RELEASED);
@@ -358,6 +363,10 @@ static void on_timer(void *arg) {
 			hal_timer_start(&timer, AGAIN_MS);
 	}
 	hal_irq_restore(s);
+}
+
+void accessory_keep_uart(void) {
+	keep_uart = true;
 }
 
 void accessory_init(void) {

@@ -400,6 +400,15 @@ int main(void) {
 	check_pins("0011", "TT01", "TT00", ACCESSORY_MONO_HEADSET);
 #endif
 
+	accessory_keep_uart();
+#if FW89_IMAGE_HAS_S75
+	plug("T10T", false, 0);
+#else
+	plug("0T01", false, 0);
+#endif
+	expect(connected && tx_config == UART_TX && accessory_detect() == ACCESSORY_HEADSET, "headset",
+	        "the console's lines weren't kept");
+
 	if (failures)
 		fprintf(stderr, "test_accessory: %d check(s) failed\n", failures);
 	else
