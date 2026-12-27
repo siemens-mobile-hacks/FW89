@@ -380,7 +380,7 @@ static bool jar_whole(const struct jar *z) {
 		uint8_t local[4];
 		if ((size_t)(end - p) < step ||
 		        (uint64_t)le32(p + 42) + 30 + le32(p + 20) > (uint64_t)st.st_size ||
-		        !read_at(z->fd, le32(p + 42), local, sizeof(local)) || le32(local) != 0x04034b50)
+		        read_at(z->fd, le32(p + 42), local, sizeof(local)) || le32(local) != 0x04034b50)
 			return false;
 		p += step;
 	}
@@ -404,7 +404,7 @@ static int read_info(const char *path, const char *jad, bool check, struct jar_i
 		if (jd)
 			attribute(jd, jad_len, "Main-Class", cldc, sizeof(cldc));
 		err = !jar_whole(&z) ? -EBADMSG : midlet[0] || cldc[0] ? 0 : -ENOEXEC;
-	} else if (err && err != -ENOMEM && (z.fd >= 0 || err != -ENOENT)) {
+	} else if (err && err != -ENOMEM && err != -EIO && (z.fd >= 0 || err != -ENOENT)) {
 		err = -EBADMSG;
 	}
 	jar_close(&z);
