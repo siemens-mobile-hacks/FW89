@@ -152,9 +152,10 @@ Object Push stays hidden until another profile search succeeds.
 ### Phone as speaker
 
 Pair the sending device. Open it in **Settings → Bluetooth**, choose **Mode → Phone as speaker**
-(under **Other modes** if the sender didn't advertise Audio Source), then **Connect**. While FW89
-waits, select it as the Bluetooth media output on the sender. On later connections that device
-can start the saved mode itself. A paired device without a saved mode can also be admitted for
+(under **Other modes** if the sender didn't advertise Audio Source), then **Connect**. FW89 calls
+the sender and opens the signalling channel; the sender sets up the stream. If the sender doesn't
+answer, FW89 waits five minutes for its call: select the phone as the Bluetooth media output
+there. On later connections that device can start the saved mode itself. A paired device without a saved mode can also be admitted for
 **Phone as speaker** in the incoming request.
 
 Play and pause on the sender. Use the phone's media volume keys. The phone plays through its
@@ -162,8 +163,10 @@ loudspeaker or the wired headphones plugged into it. On the S75 the IMS-700 Mobi
 also takes the stereo output. Pause on unplug applies as for other media. To restart a stream
 after a call or another player took the output, pause and resume on the sender.
 
-This mode exposes an A2DP Audio Sink (0x110B). The sender opens the signalling and media
-channels and sends SBC at 44.1 or 48 kHz, bitpool 2–53. The controller worker decodes whole
+This mode exposes an A2DP Audio Sink (0x110B). A sender may keep the list of services it read while
+it paired and offer only those, so FW89 also answers a service search during pairing and for 2 to 8
+seconds after it, with Audio Sink, Serial Port and Object Push. The sender opens the media
+channel and sends SBC at 44.1 or 48 kHz, bitpool 2–53. The controller worker decodes whole
 frames and writes a stereo PCM [feed](audiod.md#feeds). Invalid or fragmented SBC packets are
 discarded. A full feed drops frames so it cannot hold up the radio. Suspend, Close, Abort and
 link loss end the feed. There is no AVRCP remote control in this direction.

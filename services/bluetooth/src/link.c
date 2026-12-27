@@ -28,6 +28,8 @@ enum {
 	TX_POWER = 0xc2d, FAILED_CONTACTS = 0x1401, AFH_MAP = 0x1406, RADIO = 6,
 	REMOTE_FEATURES = 0x41b, REMOTE_VERSION = 0x41d,
 	SNIFF_AFTER_MS = 5000,
+	SNIFF_TRIES = 5, /* after collisions */
+	LINGER_MS = 2000, LINGER_MAX_MS = 8000, /* a new bond's link, for the peer's search */
 	ENCRYPT_MS = 3000, /* the stock's, A08CF4EC */
 	WAIT_MS = 1000, /* bounds what a missed wake-up can cost */
 };
@@ -83,6 +85,8 @@ struct link {
 	uint32_t audio_since, idle_us, credit_warning; /* idle_us: this thread waited since audio_since */
 	enum sniff sniff;
 	uint8_t mode, policy; /* policy: the last one sent, 0 for none */
+	uint8_t sniff_tries;
+	uint32_t linger_at, linger_end;
 	bool traffic, sniff_said, pairing;
 	bool paused; /* the peer switched encryption off, for a role switch */
 	uint32_t encrypt_by;
@@ -94,7 +98,7 @@ struct link {
 	bool ask_radio;
 	int radio[RADIO];
 	unsigned peer_asked, events_said, modes_said, refusals_said;
-	bool rx_ready, tx_ready, pan, active, closing;
+	bool rx_ready, tx_ready, pan, active, closing, sink_ready;
 	uint8_t rx[MTU + 4], tx[MTU + 4];
 	size_t got, needed, sent, total;
 	struct asked sdp_asked[8], psm_asked[4];
@@ -462,12 +466,14 @@ static int incoming(struct link *l, uint8_t code, uint8_t id, const uint8_t *p, 
 			}
 			return signal_send(l, 3, id, rsp, 8);
 		}
+		unsigned psm = get(p);
 		bool speaker = l->request->mode == BT_SPEAKER;
-		if (l->request->mode >= BT_PAIR_ONLY && !speaker) {
+		/* A new bond's peer keeps what it finds now: Android offers only that later. */
+		bool search = psm == 1 && (l->request->mode == BT_PAIR_ONLY || l->request->mode == BT_PROFILES);
+		if (l->request->mode >= BT_PAIR_ONLY && !speaker && !search) {
 			put(rsp + 4, 3);
 			return signal_send(l, 3, id, rsp, 8);
 		}
-		unsigned psm = get(p);
 		/* The peer sends a file although it was let in for another service. */
 		if (psm == 3 && l->request->incoming && l->request->mode >= BT_LOCAL &&
 		    (l->request->mode <= BT_AUDIO || speaker) && !l->channels[1].remote && !l->channels[FILE_SLOT].remote) {
@@ -493,7 +499,7 @@ static int incoming(struct link *l, uint8_t code, uint8_t id, const uint8_t *p, 
 			return signal_send(l, 3, id, rsp, 8);
 		}
 		for (unsigned j = 0; j < SLOTS; j++) {
-			if (c->remote || l->channels[j].remote == get(p + 2)) {
+			if (c->remote || l->channels[j].remote == get(p + 2) || (speaker && i && l->opening == i)) {
 				put(rsp + 4, 4);
 				return signal_send(l, 3, id, rsp, 8);
 			}
@@ -551,6 +557,7 @@ static int incoming(struct link *l, uint8_t code, uint8_t id, const uint8_t *p, 
 			avdtp_reset();
 			speaker_reset();
 			l->opening = l->command_size = l->client.expected = 0;
+			l->sink_ready = false;
 			bt_link_update(BT_CONFIGURING, NULL);
 			if (i == 1)
 				l->control_size = 0;
@@ -561,6 +568,7 @@ static int incoming(struct link *l, uint8_t code, uint8_t id, const uint8_t *p, 
 		}
 		if (!i) {
 			l->reply = 0;
+			l->linger_at = tick() + LINGER_MS / 2;
 		} else if (l->request->mode != BT_PUSH && !l->channels[FILE_SLOT].remote) {
 			rfcomm_close(l->rf);
 			l->rf = NULL;
@@ -597,7 +605,7 @@ static int incoming(struct link *l, uint8_t code, uint8_t id, const uint8_t *p, 
 }
 
 static int open_service(struct link *l, unsigned i) {
-	uint8_t channel[] = {l->request->mode == BT_HEADPHONES ? 0x19 : i == 1 ? 1 : 3, 0, CID + i, 0};
+	uint8_t channel[] = {audio_link(l) ? 0x19 : i == 1 ? 1 : 3, 0, CID + i, 0};
 	l->opening = i;
 	return signal_send(l, 2, 20 + i, channel, sizeof(channel));
 }
@@ -628,7 +636,9 @@ static void refused(struct link *l, const char *what, unsigned which, unsigned r
 
 static int signal_one(struct link *l, uint8_t code, uint8_t id, const uint8_t *p, size_t n) {
 	uint8_t r[12] = {0};
-	if ((l->request->mode == BT_HEADPHONES || l->request->mode == BT_PROFILES || l->request->mode == BT_PUSH) && code == 3)
+	if ((l->request->mode == BT_HEADPHONES || l->request->mode == BT_PROFILES ||
+	            l->request->mode == BT_PUSH || (l->request->mode == BT_SPEAKER && l->opening)) &&
+	        code == 3)
 		return accept_service(l, id, p, n);
 	if (code == 2 || ((code == 4 || code == 5 || code == 6) &&
 	    (l->request->mode != BT_JOIN || (n >= 2 && get(p) == sdp_cid(l)))))
@@ -751,7 +761,7 @@ static int channel_data(struct link *l, uint16_t cid, const uint8_t *p, size_t n
 			}
 			return rc;
 		}
-		if (l->request->mode == BT_PROFILES || l->request->mode == BT_PUSH) {
+		if ((l->request->mode == BT_PROFILES || l->request->mode == BT_PUSH) && cid != sdp_cid(l)) {
 			if (cid != CID + 1 || l->push_channel || n < 8 || p[0] != 7 || p[1] || p[2] != 1 ||
 			    ((unsigned)p[3] << 8 | p[4]) != n - 5)
 				return protocol_error(__LINE__);
@@ -912,10 +922,15 @@ static int channel_data(struct link *l, uint16_t cid, const uint8_t *p, size_t n
 				return query_services(l, NULL, 0);
 			l->deadline = tick() + 90000;
 			return rfcomm_push(&l->rf, l->push_channel, l->request->path);
-		} else
+		} else if (l->request->mode != BT_SPEAKER) /* the sender asks */
 			l->command_size = l->opening == 1 ? avdtp_discover(&l->client, l->control_command)
 			                                  : avdtp_start(&l->client, l->control_command);
 		l->opening = 0;
+	}
+	/* Connected before the first sound: a sender starts the stream only then. */
+	if (l->request->mode == BT_SPEAKER && !l->sink_ready && l->channels[2].tx && l->channels[2].rx) {
+		l->sink_ready = true;
+		bt_link_update(BT_CONNECTED, NULL);
 	}
 	if (!l->pad_ready && l->request->mode == BT_GAMEPAD && l->channels[1].tx &&
 	    l->channels[1].rx && l->channels[2].tx && l->channels[2].rx) {
@@ -1083,22 +1098,32 @@ static int save_power(struct link *l) {
 	return audio_link(l) ? keep_awake(l) : 0;
 }
 
+/* The peer asked for something at the same moment: neither is a no. */
+static bool collided(uint8_t status) {
+	return status == 0x23 || status == 0x2A;
+}
+
 /* Every change on a music link, for the reason why a headset ends it. Otherwise one of a link. */
 static void mode_said(struct link *l, uint8_t status, unsigned mode, unsigned interval) {
 	if (audio_link(l)) {
 		if (l->modes_said++ < 32)
 			printf("bluetooth: link mode=%u status=%02x interval=%u\n", mode, status, interval);
 	} else if (!l->sniff_said && (status || mode)) {
-		l->sniff_said = true;
+		l->sniff_said = !collided(status);
 		printf("bluetooth: sniff status=%02x interval=%u\n", status, interval);
 	}
 }
 
-/* A low-power mode that wasn't entered or left. Leaving is tried again. */
+/* A low-power mode that wasn't entered or left. Leaving is tried again, and entering after a
+ * collision. */
 static void mode_refused(struct link *l, uint8_t status) {
 	if (l->sniff == SNIFF_LEAVING) {
 		l->sniff = SNIFF_ON;
 		l->leave_at = tick() + 1000;
+	} else if (l->sniff == SNIFF_ASKED && collided(status) && l->sniff_tries < SNIFF_TRIES) {
+		l->sniff_tries++;
+		l->sniff = SNIFF_OFF;
+		l->traffic_at = tick();
 	} else if (l->sniff == SNIFF_ASKED) {
 		l->sniff = SNIFF_REFUSED;
 	}
@@ -1258,9 +1283,14 @@ static int event(struct link *l, uint8_t code, const uint8_t *p, size_t n) {
 			memset(r, 0, sizeof(r));
 		}
 		req->encrypted = true;
+		/* From here on as if the sender had called. */
+		bool call = req->calling && !req->incoming && !req->paged;
+		req->incoming |= req->calling;
 		if (req->incoming || req->mode == BT_PAIR_ONLY) {
 			l->phase = ONLINE;
 			bt_link_update(req->mode <= BT_WRITE ? BT_CONNECTED : BT_CONFIGURING, NULL);
+			if (call)
+				return open_service(l, 1);
 			for (unsigned i = 1; i < 4; i++) {
 				uint8_t id = l->channels[i].pending_id;
 				if (id) {
@@ -1506,6 +1536,12 @@ static int read_frame(struct link *l) {
 	return rc ? rc : 1;
 }
 
+/* The peer of a new bond may still search for the phone's services, or start to. */
+static bool lingers(const struct link *l) {
+	return l->linger_end && (int32_t)(tick() - l->linger_end) < 0 &&
+	       (l->channels[0].remote || l->reply || (int32_t)(tick() - l->linger_at) < 0);
+}
+
 static void until(unsigned *wait, uint32_t deadline) {
 	int32_t left = (int32_t)(deadline - tick());
 	if (left < (int32_t)*wait)
@@ -1524,6 +1560,8 @@ static unsigned link_wait(const struct link *l) {
 		wait = WAIT_MS;
 	if (l->phase != ONLINE)
 		until(&wait, l->deadline);
+	if (l->linger_end)
+		until(&wait, l->channels[0].remote ? l->linger_end : l->linger_at);
 	if (l->paused)
 		until(&wait, l->encrypt_by);
 	if (l->naming)
@@ -1567,7 +1605,8 @@ int bt_link_run(struct bt_request *req) {
 		if (received < 0) {
 			/* The key exchange already succeeded. A desktop may close
 			 * this ACL before its optional name reply arrives. */
-			if (received == -ECONNRESET && req->mode == BT_PAIR_ONLY && req->encrypted)
+			if (received == -ECONNRESET && ((req->mode == BT_PAIR_ONLY && req->encrypted) ||
+			                                       (l->linger_end && req->served)))
 				break;
 			rc = received;
 			break;
@@ -1578,11 +1617,16 @@ int bt_link_run(struct bt_request *req) {
 				break;
 			l->phase = CHANNEL;
 			l->deadline = tick() + 5000;
+			l->linger_at = tick() + LINGER_MS;
+			l->linger_end = (tick() + LINGER_MAX_MS) | 1;
 			rc = open_service(l, 1);
 			continue;
 		}
-		if ((req->mode == BT_PROFILES || req->mode == BT_PUSH) && req->served)
-			break;
+		if ((req->mode == BT_PROFILES || req->mode == BT_PUSH) && req->served) {
+			if (!lingers(l))
+				break;
+			l->phase = ONLINE;
+		}
 		if (l->paused && (int32_t)(tick() - l->encrypt_by) >= 0) {
 			puts("bluetooth: the link stays without encryption");
 			rc = -EACCES;

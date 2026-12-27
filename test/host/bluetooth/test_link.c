@@ -303,6 +303,70 @@ static void test_policy(void) {
 	free(l);
 }
 
+/* The peer asks for a mode at the same moment: asked again after another quiet while, a few times. */
+static void test_sniff_collision(void) {
+	struct link *l = online(BT_BROWSE);
+	assert(wrote_policy(l, 0x0f));
+	taken(l);
+	l->traffic_at = tick();
+	for (int i = 0; i <= SNIFF_TRIES; i++) {
+		assert(quiet(l));
+		l->traffic_at -= 2 * SNIFF_AFTER_MS;
+		assert(wrote(l, 0x803));
+		taken(l);
+		changed(l, i & 1 ? 0x2a : 0x23, 0);
+	}
+	assert(l->sniff == SNIFF_REFUSED);
+	l->traffic_at -= 2 * SNIFF_AFTER_MS;
+	assert(quiet(l));
+	free(l);
+}
+
+/* Android keeps what it finds while it bonds, and offers only that later: the speaker must be there. */
+static void test_search_while_pairing(void) {
+	static const uint8_t ask[] = {6, 0, 1, 0, 15, 0x35, 3, 0x19, 0x11, 0x0b, 1, 0, 0x35, 5, 10, 0, 0, 0xff, 0xff, 0};
+	const unsigned modes[] = {BT_PAIR_ONLY, BT_PROFILES};
+	for (unsigned i = 0; i < 2; i++) {
+		struct link *l = online(modes[i]);
+		open_channel(l, 1, 0x40, 0);
+		assert(!channel_data(l, CID, ask, sizeof(ask)) && l->sdp[0] == 7 && l->reply > 60);
+		l->linger_at = tick() - 1;
+		l->linger_end = tick() + 1000;
+		assert(lingers(l));
+		flush(l);
+		assert(lingers(l));
+		close_channel(l, 0x40, 0);
+		l->linger_at = tick() - 1;
+		assert(!lingers(l));
+		flush(l);
+		assert(request_channel(l, 0x19, 0x41) == 3);
+		free(l);
+	}
+}
+
+/* A speaker calls its sender: encrypted, it opens AVDTP and leaves the rest to the sender. */
+static void test_speaker_calls(void) {
+	struct link *l = online(BT_SPEAKER);
+	request.incoming = false;
+	request.calling = true;
+	l->phase = SECURE;
+	assert(!event(l, 8, (uint8_t[]){0, 1, 0, 1}, 4));
+	assert(request.incoming && l->phase == ONLINE && l->opening == 1);
+	flush(l);
+	assert(last[9] == 2 && last[13] == 0x19 && last[15] == CID + 1);
+	/* The sender's own call at the same moment gives way. */
+	assert(request_channel(l, 0x19, 0x60) == 4);
+	flush(l);
+	uint8_t open[8] = {0x50, 0, CID + 1, 0}, cfg[6] = {CID + 1, 0};
+	assert(!signalling(l, 3, 21, open, 8));
+	assert(!signalling(l, 4, 41, cfg, 4) && !signalling(l, 5, 11, cfg, 6));
+	assert(!l->opening && !l->command_size && l->channels[1].remote == 0x50);
+	flush(l);
+	assert(!channel_data(l, CID + 1, (uint8_t[]){0, 1}, 2) && l->control_size == 4);
+	request.calling = false;
+	free(l);
+}
+
 /* A headset puts the link into sniff mode while the music pauses. */
 static void test_music_sniff(void) {
 	struct link *l = online(BT_HEADPHONES);
@@ -506,6 +570,9 @@ int main(void) {
 	test_encryption_pause();
 	test_summary();
 	test_policy();
+	test_sniff_collision();
+	test_search_while_pairing();
+	test_speaker_calls();
 	test_music_sniff();
 	assert(!system("rm -r -f link-card link-phone"));
 	assert(!mkdir("link-card", 0755) && !mkdir("link-phone", 0755));

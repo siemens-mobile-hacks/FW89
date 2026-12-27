@@ -1637,6 +1637,17 @@ static void *worker(void *arg) {
 					request.unsolicited = false;
 					result = 0;
 				}
+				bool called = request.calling;
+				request.calling = false;
+				if (called && !request.served && result != -EACCES && !next_service.pending &&
+				        snapshot.link != BT_DISCONNECTING && snapshot.state == BT_READY) {
+					request.incoming = true;
+					request.paged = false;
+					listen_until = now() + 5 * 60 * 1000;
+					snapshot.link = BT_LISTENING;
+					pthread_mutex_unlock(&lock);
+					continue;
+				}
 				if (!probing && request.incoming && result == -ECONNRESET) {
 					/* Desktop pairing and SDP may use a separate ACL. Never
 					 * extend the window or reuse a PIN on reconnection. */
@@ -2044,7 +2055,8 @@ static void start_next(const char *pin) {
 	if (b && selectable(mode))
 		paused[b - bonds] = user_ended[b - bonds] = false;
 	request.unsolicited = automatic = false;
-	request.incoming = incoming_mode(mode);
+	request.calling = mode == BT_SPEAKER && request.bonded;
+	request.incoming = incoming_mode(mode) && !request.calling;
 	if (request.bonded)
 		select_incoming(b, mode);
 	if (mode == BT_PUSH)

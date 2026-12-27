@@ -18,6 +18,7 @@ struct bt_request {
 	unsigned acl_size, acl_packets; /* the controller's buffers, 0: not known */
 	unsigned mode, profiles, preferred, codecs;
 	char path[512];
+	bool calling; /* a speaker calls its sender first, then waits for it */
 	bool paged; /* outgoing service on a link the peer opened */
 };
 

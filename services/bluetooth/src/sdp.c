@@ -205,6 +205,7 @@ int bt_sdp(const uint8_t *p, size_t n, uint8_t *out, size_t mtu, int mode) {
 	struct bytes in = {p + 5, n - 5}, seq, attrs = {0};
 	unsigned op = *p;
 	int enabled = mode == BT_RECEIVE ? 0 : mode == BT_SPEAKER ? BIT(SINK) :
+	              mode == BT_PAIR_ONLY || mode == BT_PROFILES ? 1 | BIT(SINK) :
 	              mode >= BT_AUDIO ? BIT(5) | BIT(TARGET) | BIT(CONTROLLER) : mode == BT_GAMEPAD ? 8 : mode >= BT_LOCAL ? 4 : mode == BT_JOIN ? 2 : 1;
 	/* Whatever the peer was let in for, it can send a file (link.c). */
 	if (mode != BT_JOIN && mode != BT_HEADPHONES)
