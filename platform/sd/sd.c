@@ -110,15 +110,19 @@ static uint32_t r1_errors(void) {
 static uint64_t last_use_us;
 static bool changed; /* the detect changed: the card that slept is not trusted */
 
+static volatile bool bus_in_use;
+
 static void bus_init(void) {
 }
 
 static void bus_take(void) {
 	hal_mutex_lock(&lock);
+	bus_in_use = true;
 }
 
 static void bus_give(void) {
 	last_use_us = hal_time_us();
+	bus_in_use = false;
 	hal_mutex_unlock(&lock);
 }
 
@@ -127,6 +131,10 @@ static void sleep_when_idle(void) {
 	if (hal_mmci_powered() && hal_time_us() - last_use_us >= SLEEP_MS * 1000u)
 		hal_mmci_power_off(false);
 	hal_mutex_unlock(&lock);
+}
+
+bool sd_busy(void) {
+	return bus_in_use;
 }
 #else
 static void sleep_when_idle(void) {

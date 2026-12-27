@@ -286,11 +286,18 @@ int hal_pmic_usb(bool attach) {
 	return ok ? 0 : -EIO;
 }
 
+static volatile bool motor_on;
+
+bool hal_sgold_motor_on(void) {
+	return motor_on;
+}
+
 bool hal_vibra_write(uint8_t code) {
 	if (code > 84)
 		return false;
 	acquire();
 	bool ok = s66_transfer(0x47, &code, false);
+	motor_on = ok ? code != 0 : motor_on || code != 0;
 	release();
 	return ok;
 }
@@ -438,6 +445,14 @@ static void log_readback(void) {
 		        control);
 }
 #endif
+
+bool hal_sgold_keypad_lit(void) {
+#ifdef FW89_S66_RAM_LIGHT
+	return false;
+#else
+	return lit && keypad_level && !keypad_off;
+#endif
+}
 
 bool hal_sgold_light_levels(unsigned pwm, unsigned keypad) {
 	if (pwm > HAL_SGOLD_LIGHT_PWM_MAX || keypad > HAL_SGOLD_LIGHT_PWM_MAX)

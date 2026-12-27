@@ -59,6 +59,9 @@ void platform_hang_report(enum platform_hang how, const char *what, int tid, con
 #define PLATFORM_HANG_TESTS "loop block starve masked abort assert nested badsp irq busy flash off sleep"
 int platform_hang_test(const char *way);
 
+/* The build's git id, from the image's header (flash images). */
+uint32_t platform_build_id(void);
+
 /* Holds (true) or releases (false) the writer's appends while media plays: they wait until the
    last hold goes, unless the ring would otherwise drop lines. Counted; platform_log_flush and
    crash reports still write at once. */

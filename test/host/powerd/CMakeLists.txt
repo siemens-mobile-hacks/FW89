@@ -111,6 +111,21 @@ target_compile_options(test_off_limit PRIVATE -g -O1 -Wall -Wextra -Werror ${FW8
 target_link_options(test_off_limit PRIVATE ${FW89_POWERD_SANITIZE})
 target_link_libraries(test_off_limit PRIVATE pthread)
 add_test(NAME powerd.test_off_limit COMMAND test_off_limit)
+add_executable(test_sleep_hangs test_sleep_hangs.c)
+set_target_properties(test_sleep_hangs PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
+target_include_directories(test_sleep_hangs PRIVATE "${FW89_ROOT}/services/powerd/src")
+target_compile_options(test_sleep_hangs PRIVATE -g -O1 -Wall -Wextra -Werror ${FW89_POWERD_SANITIZE})
+target_link_options(test_sleep_hangs PRIVATE ${FW89_POWERD_SANITIZE})
+add_test(NAME powerd.test_sleep_hangs COMMAND test_sleep_hangs)
+foreach(name test_power_use test_power_use_sgold)
+	add_executable(${name} test_power_use.c "${FW89_ROOT}/services/powerd/src/power_use.c")
+	set_target_properties(${name} PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
+	target_include_directories(${name} PRIVATE "${FW89_ROOT}/platform/include" "${FW89_ROOT}/services/powerd/src")
+	target_compile_options(${name} PRIVATE -g -O1 -Wall -Wextra -Werror ${FW89_POWERD_SANITIZE})
+	target_link_options(${name} PRIVATE ${FW89_POWERD_SANITIZE})
+	add_test(NAME powerd.${name} COMMAND ${name})
+endforeach()
+target_compile_definitions(test_power_use_sgold PRIVATE FW89_SGOLD_FULL)
 
 # powerd.c itself on a clock of the test's. The parts it never reaches are left out by the linker. Without
 # ASan: the switch-off and its limit take turns with swapcontext().
@@ -120,7 +135,7 @@ foreach(t test_powerd_off test_powerd_charge)
 	add_executable(${t} ${t}.c "${services}/powerd/src/gauge.c"
 		"${services}/powerd/src/policy.c" "${services}/powerd/src/cutoff.c" "${services}/powerd/src/charge.c"
 		"${services}/powerd/src/amc.c" "${services}/powerd/src/display.c" "${services}/powerd/src/off_limit.c"
-		"${services}/powerd/src/fakes.c"
+		"${services}/powerd/src/fakes.c" "${services}/powerd/src/power_use.c"
 		"${FW89_ROOT}/platform/power/charger_eval.c" "${FW89_ROOT}/platform/power/battery.c"
 		"${FW89_ROOT}/platform/power/light_battery.c" "${gen}/board.c")
 	set_target_properties(${t} PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)

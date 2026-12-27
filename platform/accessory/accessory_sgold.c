@@ -266,6 +266,14 @@ enum accessory_kind accessory_detect(void) {
 	return state == USB || reading() ? ACCESSORY_OTHER : ACCESSORY_NONE;
 }
 
+/* Any accessory that is no headset, a charger too, and one that is still being told apart. AC_RX high
+ * alone is a boot box, which no line of the detection shows. */
+bool accessory_uart_peer(void) {
+	const uint8_t s = state;
+
+	return s != HEADSET && (s != EMPTY || hal_gpio_read(FW89_GPIO_AC_RX));
+}
+
 bool accessory_vibra_locked(void) {
 	return state == OTHER || state == USB;
 }

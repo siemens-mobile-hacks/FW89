@@ -428,6 +428,16 @@ static void irq_restore(uint32_t psr) {
 	__asm__ volatile("msr cpsr_c, %0" : : "r"(psr) : "memory");
 }
 
+/* As the stock's clock_domain_apply() does it (S66 A082DB18), in one write from the running code. */
+void hal_sgold_ebu_follow_ahb(void) {
+	uint32_t psr = irq_mask();
+
+	if ((CGU_CON1 & CGU_CON1_AHB_CLKSEL) == CGU_CON1_AHB_CLKSEL_PLL &&
+	        (CGU_CON2 & CGU_CON2_EBU_CLKSEL) != CGU_CON2_EBU_CLKSEL_AHB)
+		CGU_CON2 = (CGU_CON2 & ~CGU_CON2_EBU_CLKSEL) | CGU_CON2_EBU_CLKSEL_AHB;
+	irq_restore(psr);
+}
+
 /* The stock's idle routine (A14B78B0): the divider for the wait, the write buffer drained, wait
  * for interrupt, the saved CGU_CON2 back. At 208 MHz the divider's / 4 gives 52 MHz at most. */
 void hal_clock_wait(enum hal_clock_level level, struct hal_clock_wait *out) {
@@ -646,6 +656,9 @@ static HAL_RAMFUNC uint32_t ahb_select_phase2(bool on, unsigned profile) {
 	sw.sdcmsel = (EBU_CON & EBU_CON_SDCMSEL) != 0;
 	sw.sdrmod[0] = EBU_SDRMOD(0);
 	sw.sdrmod[1] = EBU_SDRMOD(1);
+	/* After a deep sleep it follows the AHB (hal_sgold_ebu_follow_ahb()). */
+	if ((CGU_CON2 & CGU_CON2_EBU_CLKSEL) == CGU_CON2_EBU_CLKSEL_AHB)
+		CGU_CON2 = (CGU_CON2 & ~CGU_CON2_EBU_CLKSEL) | CGU_CON2_EBU_CLKSEL_PLL;
 	if (!(CGU_OSC & CGU_OSC_PLL_BYPASS_N) || !(CGU_STAT & CGU_STAT_LOCK) ||
 	        (CGU_CON1 & CGU_CON1_AHB_CLKSEL) != CGU_CON1_AHB_CLKSEL_PLL ||
 	        (CGU_CON2 & CGU_CON2_EBU_CLKSEL) != CGU_CON2_EBU_CLKSEL_PLL)

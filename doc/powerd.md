@@ -974,8 +974,15 @@ powerd: use refused os=58000 wdt=0 bt=15 by fw89_m:a01c3711=50000 watchdog=10000
 `CPU_SLEEP_VETO_*` bits at the end ([sleep.md](sleep.md)). The second line counts the refused
 sleeps: `os` because a timer was too close, `wdt` for the PMIC watchdog, `bt` because the Bluetooth
 controller was awake. After `by` come the timers that refused or shortened sleeps more than once in
-ten seconds (a task, or `task:function address`). The summary is made in the 5 s battery reading and
-wakes nothing itself. SGOLD boards have no deep sleep and don't write it.
+ten seconds (a task, or `task:function address`). The summary is made in the battery reading and wakes
+nothing itself. The SGOLD phones write a third line:
+
+```
+powerd: use busy keys=13400 flash=353 order=A late=0 abandoned=0 stop=0
+```
+
+What kept the phone awake, the routine, the sleeps that ended late or were given up, and `stop` other than
+0 when FW89 stopped sleeping ([sleep.md](sleep.md#the-sgold-phones)).
 
 ## Debug
 

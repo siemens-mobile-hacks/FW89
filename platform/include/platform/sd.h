@@ -87,6 +87,10 @@ struct sd_stats {
 	uint32_t cd_events;
 };
 
+#ifdef FW89_SGOLD_FULL
+/* A card operation runs: no deep sleep (platform/cpu). Any context. */
+bool sd_busy(void);
+#endif
 /* Sets up the MMCI and the detect interrupt. Leaves the card unpowered until sd_probe. */
 int sd_init(void);
 

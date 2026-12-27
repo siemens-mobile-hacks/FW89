@@ -68,6 +68,7 @@ Step-by-step, where order matters.
 | [boot-handover.md](boot-handover.md) | the state the bootcore leaves, hardware ID |
 | [uart-boot.md](uart-boot.md) | booting over the serial cable: boot ROM and preloader |
 | [clocks.md](clocks.md) | PLL, clock domains, sleep modes |
+| [sgold-sleep.md](sgold-sleep.md) | the SGOLD's deep sleep, all 16 stocks |
 | [ebu-sdram.md](ebu-sdram.md) | external bus: flash timings and SDRAM |
 | [watchdog.md](watchdog.md) | the SCU watchdog and the PMIC's |
 | [interrupts.md](interrupts.md), [timers.md](timers.md) | vectors, VIC, FIQ; system tick and clock source |

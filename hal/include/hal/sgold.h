@@ -55,6 +55,13 @@ int hal_sgold_display_refresh(void);
 uint32_t hal_sgold_display_state(void);
 void hal_sgold_display_adopt(uint32_t state);
 bool hal_sgold_light(bool on);
+/* The keypad's light is on, and the motor: neither lets the phone sleep (platform/cpu). */
+bool hal_sgold_keypad_lit(void);
+bool hal_sgold_motor_on(void);
+/* The EBU's clock from the AHB, as the stocks keep it from their start's end on, and not from the PLL
+ * behind it: the sleep takes the AHB, and with it the EBU, to the oscillator (doc/hw/sgold-sleep.md).
+ * Both are 104 MHz; not at 208 MHz, where hal_clock_run() puts the EBU back on the PLL first. */
+void hal_sgold_ebu_follow_ahb(void);
 /* Both sinks at pwm, 1..HAL_SGOLD_LIGHT_PWM_MAX (the stocks' 100 %), 0: off. While lit, a new
  * level writes only the two sinks, as the stocks' fade does (doc/hw/backlight.md fact 10). */
 #define HAL_SGOLD_LIGHT_PWM_MAX 0x50u

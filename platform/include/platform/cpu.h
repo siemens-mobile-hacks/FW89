@@ -107,7 +107,7 @@ const char *cpu_client_name(enum cpu_client client);
 struct cpu_clocks {
 	uint32_t cpu_hz, ahb_hz, fpi1_hz;
 	uint32_t flash_load_us, flash_load_restarts; /* hal_cfi_load_stats() */
-	uint32_t pll_lost; /* how often the PLL lost its lock (0 on the SGOLD, not watched there) */
+	uint32_t pll_lost; /* how often the PLL lost its lock */
 };
 void cpu_clocks(struct cpu_clocks *out);
 
@@ -117,15 +117,54 @@ void cpu_clocks(struct cpu_clocks *out);
  * paused. It runs only while layer 1 is its client and gives frames, no client asks for more than
  * the lowest level, no veto holds, the 32 kHz reference was measured, and the OS's next timer
  * and the PMIC watchdog leave at least HAL_SCCU_MIN_FRAMES. The screen may be on.
- * Not on the SGOLD (no SCCU sleep there), nor in RAM-booted debug images (FW89_RAMBOOT with
+ * Not in the SGOLD's RAM image, which has no governor, nor in RAM-booted debug images (FW89_RAMBOOT with
  * FW89_DEBUG in CMake's layers, FW89_RAMBOOT_DEBUG in NuttX's): their SRAM has no room
  * for the sleep routine (the EL71's is full), and a RAM boot comes over the boot box or a cable,
  * with which the stock doesn't sleep either (doc/hw/clocks.md fact 48).
  */
-#if !defined(FW89_SGOLD_FULL) && !defined(FW89_S66_RAM_104) && !defined(FW89_SGOLD_ONLY) && \
+#ifdef FW89_SGOLD_FULL
+#ifndef FW89_RAMBOOT
+#define CPU_SCCU_SLEEP 1
+#endif
+#elif !defined(FW89_S66_RAM_104) && !defined(FW89_SGOLD_ONLY) && \
         !(defined(FW89_RAMBOOT) && defined(FW89_DEBUG)) && !defined(FW89_RAMBOOT_DEBUG)
 #define CPU_SCCU_SLEEP 1
 #endif
+
+/*
+ * On the SGOLD no phone has shown yet that its sleep ends well, so FW89 watches it: a wake-up that took
+ * too long ends the sleeping until the next start, and so does a start after the watchdog had to switch
+ * the phone off in one (doc/sleep.md, "The SGOLD phones"). Each has a line in the log.
+ */
+enum cpu_sleep_stop {
+	CPU_SLEEP_GOES_ON,
+	CPU_SLEEP_STOP_LATE,    /* a wake-up took too long */
+	CPU_SLEEP_STOP_HUNG,    /* the last run ended in a sleep */
+	CPU_SLEEP_STOP_ROUTINE, /* the routine isn't in its place */
+	CPU_SLEEP_STOP_HANGS,   /* cpu_sleep_forbid(): it hung in more than one run */
+};
+/* What keeps the SGOLD awake, bits: whatever the sleep would take the clock from (the stock's, doc/hw/
+   sgold-sleep.md fact 4), then what FW89 adds. */
+enum cpu_sleep_busy {
+	CPU_SLEEP_BUSY_DSP,    /* sound, a recording, layer 1 */
+	CPU_SLEEP_BUSY_CHARGE, /* the charging tick */
+	CPU_SLEEP_BUSY_FAST,   /* 208 MHz */
+	CPU_SLEEP_BUSY_FLASH,  /* a flash operation */
+	CPU_SLEEP_BUSY_CARD,   /* a card operation */
+	CPU_SLEEP_BUSY_MOTOR,  /* vibration */
+	CPU_SLEEP_BUSY_KEYS,   /* the keypad's light */
+	CPU_SLEEP_BUSY_COUNT
+};
+const char *cpu_sleep_busy_name(enum cpu_sleep_busy busy);
+#ifdef FW89_SGOLD_FULL
+/* Whether the last run ended in a sleep that the PMIC's watchdog cut off; not one whose battery was taken
+   out meanwhile. */
+bool cpu_sleep_hung(void);
+/* No deep sleep in this run. Before the first cpu_sleep_temperature(). */
+void cpu_sleep_forbid(void);
+#endif
+/* hal_sccu_routine() */
+const char *cpu_sleep_order(void);
 
 /* Reserve the TPU across layer 1 setup and teardown, including failed starts. */
 void cpu_sleep_radio(bool active);
@@ -158,6 +197,10 @@ struct cpu_sleep_stats {
 	uint32_t short_wdt;   /* refused: the PMIC watchdog's toggle too close */
 	uint32_t short_bt;    /* refused: the Bluetooth controller awake (hal/bluetooth.h) */
 	uint32_t short_uart;  /* refused: the console sending or just received (platform/console.h) */
+	uint32_t short_busy[CPU_SLEEP_BUSY_COUNT]; /* refused, SGOLD */
+	uint32_t late;        /* wake-ups that took too long, SGOLD */
+	uint32_t worst_awake_us; /* the longest that a sleep's way in and out took, SGOLD */
+	uint8_t stop;         /* enum cpu_sleep_stop, now */
 	uint32_t limited_os;  /* shortened by the OS's next timer */
 	/* The OS timers' owners (hal/os.h) that refused or shortened sleeps most, with their counts:
 	   what keeps the phone awake. */

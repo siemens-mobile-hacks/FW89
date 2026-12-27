@@ -24,6 +24,7 @@ const struct settings_ns powerd_settings_ns = {
 static const struct settings_key battery_keys[] = {
         SETTINGS_KEY_INT(POWERD_STATE_GAUGE, "gauge", 0, 0, INT32_MAX),
         SETTINGS_KEY_INT(POWERD_STATE_CUTOFFS, "cutoffs", 0, 0, INT32_MAX),
+        SETTINGS_KEY_INT(POWERD_STATE_SLEEP, "sleep_hangs", 0, 0, INT32_MAX),
 };
 
 const struct settings_ns powerd_battery_ns = {

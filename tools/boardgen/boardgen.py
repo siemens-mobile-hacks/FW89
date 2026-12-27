@@ -218,6 +218,11 @@ def sgold_board_of_model(model):
     return next((n for n in R65 if sgold_model(n) == model), None)
 
 
+# The order of the stock's deep-sleep routine (doc/hw/sgold-sleep.md, tools/re/stock_sgold_sleep.py).
+R65_SLEEP_ORDER = {**dict.fromkeys(('s66', 'sp65', 'cx65', 'c6v', 'sl65', 'sk65'), 'a'),
+                   **dict.fromkeys(('s65', 'cx70', 'c65', 'm65'), 'b'),
+                   **dict.fromkeys(('c72', 'c75', 'cf75', 'cx75', 'm75', 'me75'), 'c')}
+
 # Every SGOLD stock switches VBOOST with the PMIC's own step-up (doc/hw/backlight.md fact 3);
 # the start-up PWM level FW89 uses, at or below each stock's (fact 5).
 R65_LIGHT_LEVEL = {'m75': 0x20}
@@ -268,6 +273,7 @@ def r65_board(name):
     b.hwid, b.mobile_type = R65[name]
     b.version = SGOLD_BOOTCORE_VERSIONS[0]
     b.light_boost, b.light_level = 'vboost', R65_LIGHT_LEVEL.get(name, 0x40)
+    b.sleep_order = R65_SLEEP_ORDER[name]
     named = {alias: pins[k] for k, alias in board['gpio']['aliases'].items()}
     b.slider = [named[n] for n in R65_SLIDER.get(name, ())]
     b.speaker_route, b.speaker_steps = R65_SPEAKER[name]

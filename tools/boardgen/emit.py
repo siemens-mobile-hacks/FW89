@@ -175,6 +175,9 @@ def board_h(image, root, *, diagnostic=False):
                                    for n, v in LIGHT_TORCHES.items()]),
         _enum('fw89_light_interlock', [(f'FW89_LIGHT_INTERLOCK_{n.upper()}', v)
                                        for n, v in LIGHT_INTERLOCKS.items()]),
+        *(['/* The stock\'s deep-sleep routine (doc/hw/sgold-sleep.md) */',
+           _enum('fw89_sleep_order', [(f'FW89_SLEEP_ORDER_{n}', v) for v, n in enumerate('ABC')])]
+          if diagnostic else []),
         '',
         '/* The Bluetooth controller (doc/hw/bluetooth-stock.md) */',
         _enum('fw89_bt', [('FW89_BT_NONE', 0), ('FW89_BT_BRF6150', 1), ('FW89_BT_BLUEMOON', 2)]),
@@ -345,7 +348,8 @@ def board_h(image, root, *, diagnostic=False):
         '\tuint8_t light_interlock; /* enum fw89_light_interlock */',
         '\tuint8_t light_rest_lows;',
         '\tconst uint8_t *light_rest_low;',
-        *(['\tuint8_t light_level;     /* the stock\'s start-up PWM level */'] if diagnostic else []),
+        *(['\tuint8_t light_level;     /* the stock\'s start-up PWM level */',
+           '\tuint8_t sleep_order;     /* enum fw89_sleep_order */'] if diagnostic else []),
         *(['',
            '\t/* SGOLD display path (tools/boardgen/r65_display.py): the bridge (enum fw89_bridge),',
            '\t * and whether the stock starts it in 16-bit mode; the panel found at start and its size',
@@ -536,6 +540,7 @@ def r65_descriptor(board, card=False):
         f'     .eelite = {board.eelite:#010x}u, .eefull = {board.eefull:#010x}u,',
         f'     .light_boost = FW89_LIGHT_BOOST_{board.light_boost.upper()}, '
         f'.light_level = {board.light_level:#04x},',
+        f'     .sleep_order = FW89_SLEEP_ORDER_{board.sleep_order.upper()},',
         f'     .panel = FW89_PANEL_{panel.upper()}, .panel_name = "{panel}",',
         f'     .keys = {n}_keys, .key_count = sizeof({n}_keys) / sizeof({n}_keys[0]),',
         *(['     .slider_gpio = sk65_slider, .slider_gpios = 2, .slider_debounce_ms = 97,'] if sk65 else [
