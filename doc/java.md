@@ -105,6 +105,9 @@ wait: unblocking a thread twice corrupts the VM's list.
   `repaint()` and then `callSerially()` of itself gets a paint for every call (`serial.jar`).
 - An exception in a callback (paint, key, command, serial call) ends that event, not the run, as on
   the stock VMs. The first three are printed with their traces.
+- A foreground MIDlet may poll `isShown()` on the event thread inside `startApp()`. Age of
+  Empires 2 waits here before it will return. That thread sees its pending screen if there is no
+  previous one to hide. Other threads still wait for the event loop to deliver the change.
 - A thread that `showNotify()` starts gets up to 0.5 s to ask for its first repaint before the first
   paint: NY Nights makes its back buffer there.
 - A MIDlet that called `notifyDestroyed()` gets no `destroyApp()`: Brick Challenge runs its own
@@ -476,6 +479,43 @@ worse and 15 did better, mostly games that had been too slow for the 20 s.
 `test/emu/java_games_test.py` reruns a list and fails when a jar that worked in a reference results
 file no longer does (exit 77 without the corpus; not part of `check.sh`).
 
+### Playing a game on the S75
+
+`test/emu/java_play.json` has keypad scripts for 79 games from the 132x176 archive. Each has
+a stable numeric ID, the SHA-256 of the local jar, keys to get through setup, a separate stretch
+of play and a description of what the controls did in a reviewed run. A renamed jar still works.
+The scripts include playable tutorials and practice modes. No game files are included.
+
+After building the S75 debug firmware, use a new output directory for each run.
+
+```sh
+.venv/bin/python test/emu/java_play.py --list
+.venv/bin/python test/emu/java_play.py "$ARCHIVE" --games 1 2 23 --out tmp/play-a --jobs 3
+```
+
+Omit `--games` for the full set. Supply `--flash FILE` to reuse an S75 debug flash and
+`--memory` for emulator memory timing. Use `--routes FILE` to try edited scripts. Every jar gets
+a fresh boot and card. The runner looks for a sibling `.jad`. With no matching jars it skips
+(exit 77). A missing member of a partial set, a failed run or an early exit gives status 1.
+
+Both `setup` and `play` are space-separated actions. `s` takes a screenshot and `w1.5` waits
+1.5 phone seconds. Press `l r u d` for directions, `a b` for the left and right soft keys, `c`
+for centre, `f` for 5, or a digit, `*` or `#`. A press lasts 100 ms with 350 ms after release.
+`r:800` holds right for 800 ms and `r+5:800` holds both keys together.
+
+Check each game's `sheet.png` against its `route.json`. The runner also saves `events.csv`,
+`serial.log`, individual screenshots and `stats.txt`. **Review** means that the script ran.
+A moving menu can produce high frame counts. Loading times vary, especially with memory timing.
+Check that the first play picture is in the intended stage and that the keys affect play before
+using a run for comparisons. Scores and game events can differ from the example.
+
+`run.json` identifies the flash and timing. `results.csv` measures the play section only, from
+the graphics reset after the start picture to the final read before the end picture. Times are
+in phone milliseconds for the window and microseconds for each stage. `java_write` counts game
+flushes, `java_direct` counts direct panel transfers and `ui_frames` includes UI work. None
+measures distinct game states. `java_wait_us` is time spent waiting to overwrite a held frame.
+See [Java display](java-display.md) for the transfer path.
+
 ## The phones' own MIDlets
 
 The preinstalled MIDlets of the S68, E71, EL71, S75 and SL75 (never committed), run with
@@ -529,9 +569,12 @@ The MIDP pixel loops are C natives in ARM code at -O2 (`gfx.c`, `gfx_kni.c`, cal
 loops they replaced are the reference:** the host twin `test/host/java/fw89/midp/Native.java` is
 that code, and a change to a native changes the twin with it ([D78](decisions.md)).
 
-- **Fills, lines, blits.** Opaque runs are written with four-word stores that GCC turns into one
-  `stm`. A line far outside the screen is clipped before it is drawn, since one native call holds
-  the VM's time slice. Solid horizontal and vertical lines are fills.
+- **Fills, lines, blits.** Opaque fills and copies between distinct arrays use four-word stores.
+  The last block ends at the right edge and may repeat up to three pixels. A self-copy walks
+  left to right so it reads earlier writes in order. Tightly packed source and destination rows
+  form one run. A one-pixel-wide ARGB strip needs only a vertical loop. A line far outside the
+  screen is clipped before it is drawn, since one native call holds the VM's time slice.
+  Solid horizontal and vertical lines are fills.
 - **Images keep what they know:** decoding records whether an image has transparent and partly
   transparent pixels, which selects an opaque copy, a masked copy or a blend. Drawing on an opaque
   mutable image keeps it opaque.
