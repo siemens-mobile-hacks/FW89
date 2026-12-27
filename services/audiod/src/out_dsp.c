@@ -158,6 +158,27 @@ static bool start_again(int err) {
 	return true;
 }
 
+static int start_stream(unsigned rate, int mismatch) {
+	if (rate != wireless) {
+		wireless = 0;
+		cpu_request(CPU_CLIENT_AUDIO, CPU_LEVEL_6M5);
+		return mismatch;
+	}
+	lead_again(&lead, now_ns(), live ? 0 : LEAD_NS, moving);
+	atomic_store(&sent_until, (unsigned)(lead_until(&lead) / 1000000));
+	moving = false;
+	meter_start(rate);
+	return 0;
+}
+
+static int o_wireless_start(void *ctx, unsigned rate) {
+	(void)ctx;
+	cpu_request(CPU_CLIENT_AUDIO, CPU_LEVEL_52M);
+	live = false;
+	wireless = sink_rate();
+	return start_stream(rate, -ENOTCONN);
+}
+
 static int o_start(void *ctx, unsigned int rate, unsigned int output, unsigned int step) {
 	struct dsp_pcm_config c = {
 	        .rate = rate,
@@ -171,17 +192,8 @@ static int o_start(void *ctx, unsigned int rate, unsigned int output, unsigned i
 	/* While the DSP plays, idle keeps SDRAM and the PLL clocks (D70). */
 	cpu_request(CPU_CLIENT_AUDIO, CPU_LEVEL_52M);
 	wireless = sink_rate();
-	if (wireless) {
-		lead_again(&lead, now_ns(), live ? 0 : LEAD_NS, moving);
-		atomic_store(&sent_until, (unsigned)(lead_until(&lead) / 1000000));
-		moving = false;
-		meter_start(rate);
-		if (rate == wireless)
-			return 0;
-		wireless = 0;
-		cpu_request(CPU_CLIENT_AUDIO, CPU_LEVEL_6M5);
-		return -EINVAL;
-	}
+	if (wireless)
+		return start_stream(rate, -EINVAL);
 	int err = dsp_pcm_start(&c);
 	if (err && start_again(err))
 		err = dsp_pcm_start(&c);
@@ -828,6 +840,7 @@ static struct player_out_ops dsp_ops = {
         .aac_source = bt_aac_source,
         .aac_limit = sink_aac_limit,
         .preferred_rate = sink_rate,
+        .wireless_start = o_wireless_start,
         .local = o_local,
         .direct_eq = o_direct_eq,
         .digital_gain = digital_gain,

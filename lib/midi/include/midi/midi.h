@@ -214,6 +214,17 @@ int midi_player_open(struct midi_player *p, const uint8_t *data, size_t len,
 /* The next 4 slots. Returns false once the file has played and the queue is empty (the frame is
  * then all midi_lane_empty()); with loops left the file starts again instead. */
 bool midi_player_frame(struct midi_player *p, uint16_t frame[MIDI_FRAME_WORDS]);
+/* Stereo PCM for outputs that cannot hear the DSP. Zero the oscillators on start.
+ * One frame needs rate / 50 stereo pairs at 44.1 or 48 kHz. */
+struct midi_pcm {
+	struct midi_osc {
+		uint32_t stamp, phase, noise;
+		int amplitude;
+		unsigned age, program;
+	} osc[MIDI_VOICES];
+};
+
+bool midi_player_pcm(struct midi_player *p, struct midi_pcm *pcm, unsigned rate, int16_t *out);
 /* Restarts at ms: the controllers and programs up to there apply, notes held over it don't. */
 void midi_player_seek(struct midi_player *p, uint32_t ms);
 uint32_t midi_player_position_ms(const struct midi_player *p);

@@ -751,6 +751,9 @@ emu_tests() {
 			emu_test "bluetooth-$mode" el71 "^(bluetooth:|PASS|FAIL)" test/emu/bluetooth_files_test.py --no-build --audio "$mode"
 		fi
 	done
+	if bt_opted bluetooth-midi; then
+		emu_test bluetooth-midi el71 '^(bluetooth:|PASS|FAIL)' test/emu/bluetooth_files_test.py --no-build --audio headphones-sbc --midi
+	fi
 	# The same for a headset whose radio stands still for 150 ms every 5 s.
 	for mode in sbc aac; do
 		if bt_opted "playback-$mode"; then
