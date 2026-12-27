@@ -31,15 +31,15 @@ import emu  # noqa: E402
 SCREENS = {
     'home': '1751ce1e3121be999d756279454e642f7408d7ac1aa9a7c30c0851dd4cb109a5',
     'menu': 'e6685de271c4f9b16d354888be52acfc0ca5dbf7e2cae2cb561e08073657270b',
-    'music': 'e77e16a293c8e265e252a7536e0d10b1b2681244168ebe1d5fd9f053132ba988',
-    'files': '6fdfb5ffede94d928a2e8118fee816032078805e581b772fd281617acfb6e9e1',
-    'apps': '6a6d542652d366d49f02d6fd6179756a730d3712d678ba8c471e39cbf7843487',
+    'music': '6d2c7ea1e9338be54a1ce40d8a3c976edb029258e7418110fc70d099c8ade2a9',
+    'files': 'c560ef64c87ad338ddb0759ea21ec7b1cefcc37208298079c5d852c18de5aee5',
+    'apps': '9b589c7f31d04c561ea0bb3222254b0144ff61ae09595d62935dc19d534e0240',
     'terminal': '2cc231ceaba0499829164752b06df2609df36eec404aea06c4a6400eca58f80a',
-    'settings': 'b6fd35ad8601a04fba884e3e367b1cd31e104e46cafb96fe0988663b2ef90a2a',
+    'settings': '6019ae6e80a9dc7ac414fd2513eb2cbff8ed5df0ad0cf06ea34c36a7657e00a3',
     'stock': '9ed7f80a62ffc1cf5ccb0ec3db2f68185cded1d6a02228f1af05d48b4b302620',
     'picture': '327d7d47fdb7d70d0f792b0c92d7765a5a79e3b317c5f79b76d7937dea0bd16f',
     'fullscreen': '3778d133921e98927fbcc6b721d13f209e90614e68b293a2319cc26838d8cd54',
-    'options': '2867a43c54e78b231966149366bb634e47940537bfbec9a30179ec89759923d2',
+    'options': '147e3e2dde727cc0e0deeeab1beddc373cbc76e410dcf24bfdf2f29cb06beb1d',
     'archive': 'a659f0916b4e1e38c7010edd1161107368696a7fd4f9ac9f4c2944b6e4d0cbfa',
     'midlet': '600b3e7152e42feef7faa3fad8ac1485899ec81b7be557f81a2ef011973e911a',
     'dial': '3d20da6b05a711c9b1640641f29c280930e752d3640f752bffe9d652bc4b386e',
@@ -48,12 +48,12 @@ SCREENS = {
 }
 RAM_SCREENS = {
     'files': '7611cc60f5c41ab69f36a1e7914eb0c25bfda56832d6fb83d9763e656ea6ec2d',  # no Apps drive
-    'music': 'e77e16a293c8e265e252a7536e0d10b1b2681244168ebe1d5fd9f053132ba988',
+    'music': '6d2c7ea1e9338be54a1ce40d8a3c976edb029258e7418110fc70d099c8ade2a9',
     'fast': '36892dbbb587bc8d9757bb0d24322a3a80c3746422d45ff0b33ddaed788bc4a9',
     'power': '74cce5cb6d97c7f97b770f66429c1ddbe451821303b14050372fc2c179818fc6',
     'home': 'd2bc7567973609e6492bffb21c11f3c3794f81fdaea7380a41f266cdf68b75a2',
     'menu': '88383422d6168d7aa7635c34cab4964424ee76665222f8d02dbeeec5c95b9554',
-    'settings': '07f8515a10c7a496be891f425160d4956f858de26ba9f17590cbad433323adda',
+    'settings': '769570cae85ff62943779fe9a2adcae349772107ec88c2d4def66bccdf79ea1a',
 }
 # The launcher's slots (ui/appmgr/appmgr.c grid, menu_key): 7 Apps, 8 Music, 0 Files, # Settings.
 KEYS = {'terminal': 'kp_multiply up up up kp_enter', 'apps': '7', 'music': '8', 'files': '0',
@@ -263,7 +263,7 @@ def exercise(name, flash, ram=None):
             screen('menu')
             press('kp_divide')  # # opens the grid's last slot, Settings
             screen('settings')
-            press('down', 6)  # Processor
+            press('down', 3)  # Processor
             press('kp_enter')
             press('up')
             press('kp_enter')  # 208 MHz, no confirmation; saved, so Files shows less free
@@ -288,7 +288,7 @@ def exercise(name, flash, ram=None):
             if app == 'files':
                 files()
             if app == 'apps':
-                press('down', 11)  # OceanBattle
+                press('down', 12)  # OceanBattle
                 press('kp_enter')
                 screen('midlet')
                 press('kp_enter')
