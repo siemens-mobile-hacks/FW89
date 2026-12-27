@@ -62,6 +62,14 @@ def modules(path):
         return [(Path(n).stem, z.read(n)) for n in z.namelist() if n.endswith(('.elf', '.so'))]
 
 
+def same_manifest(built, again):
+    """The same lines, but for size=: the build estimates it, the phone gives what the package takes."""
+    a, b = (m.decode().splitlines() for m in (built, again))
+    sizes = [int(next(x for x in m if x.startswith('size='))[5:]) for m in (a, b)]
+    return ([x for x in a if not x.startswith('size=')] == [x for x in b if not x.startswith('size=')]
+            and abs(sizes[0] - sizes[1]) <= max(16384, sizes[0] // 32))
+
+
 def kind(elf):
     man = elf32.Elf(elf).section('.fw89.manifest')
     return dict(x.split('=', 1) for x in man.data.decode().split('\0') if '=' in x).get('kind')
@@ -195,7 +203,9 @@ def main():
                     if f.suffix == '.pkg89':
                         with zipfile.ZipFile(f) as z1, zipfile.ZipFile(pulled / f.name) as z2:
                             for n in z1.namelist():
-                                if not n.endswith(('.elf', '.so')):
+                                if n == 'manifest':
+                                    assert same_manifest(z1.read(n), z2.read(n)), n
+                                elif not n.endswith(('.elf', '.so')):
                                     assert z1.read(n) == z2.read(n), n
                     check(True, f'obex: {f.name} has the build\'s modules and files')
                 except (AssertionError, ValueError, zipfile.BadZipFile) as e:

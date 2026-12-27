@@ -433,7 +433,10 @@ the records as it is read (`lib/appstore/src/emit.c`): any range on its own, the
 most 16 KiB at a time, nothing built in RAM. A move or relink meanwhile gives the same bytes; an
 update gives `-EIO`. The result differs from the original module in form only: one section per
 region, branches inside a region already linked, pointers into the module relative to their region's
-section, no debug sections, and a `.pkg89` stored without compression.
+section, no debug sections, and a `.pkg89` stored without compression. Each member's CRC-32
+follows its bytes (a data descriptor; the manifest's is in its header) and is summed while they are
+read, so a copy starts at once. A zip tool that uses the directory at the file's end reads it, as the
+phone does; one that only streams may not.
 
 ## What the image ships as packages
 
