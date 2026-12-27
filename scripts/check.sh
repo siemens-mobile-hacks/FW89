@@ -586,6 +586,10 @@ emu_tests() {
 	# each stage's cost, the sound
 	emu_test camera-record-cam 'el71 e71' '^(mp4|avi|camera |FAIL|PASS)' \
 		test/emu/camera_record_cam_test.py --no-build
+	# The zoom during a recording, by the console and by the keys: every picture whole and at one
+	# step, the steps in order, the times and the sound across them
+	emu_test camera-zoom-record 'el71 e71 s75' '^(mp4|avi|zoom|FAIL|PASS)' \
+		test/emu/camera_zoom_record_test.py --no-build
 	# player: every built-in sample from the idle screen against the host render, the Music
 	# walk against test/emu/<board>/goldens/player-*.png, a card's track
 	emu_test player 'el71 s75' '^(play|ui|card|lag|folder|open|0[1-6]-|FAIL|PASS)' test/emu/player_test.py --no-build

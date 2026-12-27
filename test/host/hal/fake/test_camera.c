@@ -45,6 +45,23 @@ static enum {
 static uint8_t place(unsigned at) {
 	return (uint8_t)(16 + at / 8);
 }
+/* The crop (WIN_X to WIN_H) each buffer's last frame ended with. */
+static struct drawn {
+	uint32_t buf, crop[4];
+} drawn[8];
+static void draw(uint32_t buf) {
+	unsigned i = 0;
+	while (i < 7 && drawn[i].buf != buf && drawn[i].buf)
+		i++;
+	drawn[i].buf = buf;
+	memcpy(drawn[i].crop, &regs[0x80 / 4], sizeof(drawn[i].crop));
+}
+static const uint32_t *crop_of(uint32_t buf) {
+	for (unsigned i = 0; i < 8; i++)
+		if (drawn[i].buf == buf)
+			return drawn[i].crop;
+	return &regs[0x80 / 4];
+}
 
 const struct fw89_board *fw89_board(void) {
 	return &board;
@@ -114,6 +131,7 @@ void hal_dcache_invalidate(void *p, size_t n) {
 	unsigned w = regs[0x48 / 4];
 	assert(w && n == (size_t)w * (n / w));
 	uint8_t *out = p;
+	const uint32_t *crop = crop_of((uint32_t)(uintptr_t)p);
 	for (size_t pair = 0; pair < n / (3 * w); pair++) {
 		uint8_t y = pair ? luma : luma_top;
 		if (scene) {
@@ -121,9 +139,8 @@ void hal_dcache_invalidate(void *p, size_t n) {
 			for (unsigned i = 0; i < 2 * w; i++) {
 				unsigned x = i % w, row = 2 * (unsigned)pair + i / w;
 				uint8_t *at = i < w ? out + x : out + w + x / 16 * 32 + x % 16;
-				*at = scene == SCENE_COLUMNS
-				              ? place(regs[0x80 / 4] + (2 * x + 1) * regs[0x88 / 4] / (2 * w))
-				              : place(regs[0x84 / 4] + (2 * row + 1) * regs[0x8c / 4] / (2 * h));
+				*at = scene == SCENE_COLUMNS ? place(crop[0] + (2 * x + 1) * crop[2] / (2 * w))
+				                             : place(crop[1] + (2 * row + 1) * crop[3] / (2 * h));
 			}
 			for (unsigned x = 0; x < w / 16; x++)
 				memset(out + w + 32 * x + 16, 128, 16);
@@ -166,6 +183,8 @@ void hal_msleep(uint32_t ms) {
 	if ((con3 & CGU_CON3_CLKOUT2_EN) && (gpio[GPIO_CIF_PD] & GPIO_DATA_HIGH))
 		frame_open = false;
 	regs[0x28 / 4] = busy || frame_open ? BIT(16) : 0;
+	if (frame_ready && (regs[0x20 / 4] & 6) == 2)
+		draw(regs[0x2c / 4]);
 	regs[0xa8 / 4] = frame_ready && (regs[0x20 / 4] & 6) == 2 ? 2 : regs[0xa8 / 4];
 	if (irq_on && (regs[0xa8 / 4] & 6))
 		cif_handler(VIC_CIF_FRAME_IRQ, cif_arg);
@@ -391,6 +410,41 @@ static void test_zoom(void) {
 	assert(!camera_aim(0, 0));
 }
 
+/* Zoom steps during a recording: every picture is whole and of one step, the old one until the CIF
+   has the new, no frame is lost to them, and a picture's time is its middle row's. */
+static void test_video_zoom(void) {
+	static const uint8_t steps[] = {0, 1, 2, 3, 4, 5, 6, 6, 5, 4, 3, 2, 1, 0, 6, 0, 3, 3};
+	static const unsigned sizes[][3] = {{176, 144, 1172}, {320, 240, 1280}};
+	struct siecamera *c = hal_camera();
+	scene = SCENE_COLUMNS;
+	for (unsigned s = 0; s < 2; s++) {
+		const unsigned *v = sizes[s];
+		struct part f = {v[2], 960, false};
+		assert(!camera_aim_video(v[0], v[1], 0) && !view());
+		assert(!camera_video_frame(v[0], v[1], check_part, &f, NULL));
+		const struct siecamera_stream *stream = c->stream;
+		unsigned had = 0, frames = stream->frames, taken = 0;
+		for (unsigned i = 0; i < sizeof(steps); i++) {
+			assert(!camera_aim_video(v[0], v[1], steps[i]));
+			for (unsigned n = 0; n < 2; n++) {
+				unsigned shown = n ? steps[i] : had, rows = camera_zooms[shown] * 3 / 4;
+				f = (struct part){v[2] * camera_zooms[shown] / 1280, rows, false};
+				assert(!camera_video_frame(v[0], v[1], check_part, &f, &screen) && f.seen);
+				assert(camera_frame_zoom() == shown);
+				assert(camera_frame_age_us() == c->frame_us * rows / 2048);
+				taken++;
+			}
+			had = steps[i];
+		}
+		assert(c->stream == stream && stream->frames - frames == taken && !stream->missed);
+	}
+	scene = SCENE_FLAT;
+	/* The viewfinder shows the new step at once. */
+	assert(!camera_aim_video(320, 240, 4) && !view());
+	assert(c->stream->of[c->stream->held].crop_w == 640);
+	assert(!camera_aim(0, 0));
+}
+
 static int lit_encode(
         void *ctx, unsigned width, unsigned height, camera_pair_fn pair, void *pair_ctx) {
 	(void)width;
@@ -573,6 +627,7 @@ int main(void) {
 	assert(camera_video_frame(176, 145, lend_video, lent, &screen) == -EINVAL);
 
 	test_zoom();
+	test_video_zoom();
 	test_levels();
 	test_flash();
 
