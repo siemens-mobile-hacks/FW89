@@ -13,6 +13,7 @@ Everything is under `/data/fw89var/logs` (`PLATFORM_LOG_DIR`, `platform/logs.h`)
 | `crash-<n>.log` | one report of a crash or a hang, 10 to 30 KiB | the last 4 |
 | `exit.sav`, `exit-old.sav` | EXIT's records while it is rewritten; those a cut kept from going back (below) | – |
 | `powerd-charge.log`, `powerd-charge.old.log` | the charging log | 2 × 64 KiB |
+| `camera-jpeg.bin` | the last JPEG data of the S75's display chip that FW89 refused ([camera.md](camera.md#checking-an-s75)); only while logging is on | the last one |
 | `sim-<date>-<time>.txt` | Developer → SIM card, saved by the user; the card's numbers whole only if chosen | until deleted |
 | `off` | the switch: while it exists, the system and charging logs aren't written | – |
 

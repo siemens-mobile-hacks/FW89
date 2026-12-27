@@ -12,7 +12,8 @@ wrong bytes for the same register writes. So a driver that works here can still 
 | SDRAM type and read timing (1A0, 1CC, 1F4, 180 bit 2) | ignored, the memory is always right | single bits wrong, more often read as 1 |
 | 1B8 bit 0 | set as soon as 18C and 198 are written | not measured |
 | Zoom stage in the path (13EC, C28) with lines of 1280 | works | not measured; the stock never does it |
-| Ready bit before the first word of a burst | the data are always there | not measured |
+| Ready bit for memory reads | always set | never set; the data are right all the same |
+| C10 bit 0 on and off after the JPEG block's soft reset (148 bit 3), before an encode | the stream is right | data refused in two photos; the only step left out, not proven to be the cause |
 
 Reproducer: with the viewfinder of 640 x 480 (halved) running, stop it with 820 = 0, write only the
 output and scaler registers for 1280 x 1024 and start again. 139C reports bank 0 as done on both. The
