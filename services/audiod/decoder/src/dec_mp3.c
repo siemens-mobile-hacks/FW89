@@ -35,6 +35,7 @@ struct mp3 {
 	struct mp3_dsp *dsp;
 	bool direct;
 	unsigned mono_rate; /* mono for an output of this rate (mp3_mono()), or 0 */
+	uint8_t stream_ch;  /* ch without it */
 #endif
 	void *mem;
 	const struct dec_pvmp3 *pv; /* held */
@@ -150,9 +151,7 @@ static bool parse_vbr_header(struct mp3 *s, const struct tags_mpeg_frame *f) {
 #ifdef FW89_HELIX
 /* One synthesis for both channels, of the subbands (rate / 64 Hz each) the output carries. */
 static void helix_limit(struct mp3 *s) {
-	if (!s->mono_rate)
-		return;
-	MP3SetDownmix(s->mem, 1);
+	MP3SetDownmix(s->mem, s->mono_rate != 0);
 	MP3SetMaxBands(s->mem, (int)((32u * s->mono_rate + s->rate - 1) / s->rate));
 }
 #endif
@@ -476,8 +475,10 @@ static int helix_open(void *state, const struct dec_reader *rd, const struct dec
 static int mp3_mono(void *state, unsigned out_rate) {
 	struct mp3 *s = state;
 
+	if (!s->mono_rate)
+		s->stream_ch = s->ch;
 	s->mono_rate = out_rate;
-	s->ch = s->pcm.ch = 1;
+	s->ch = s->pcm.ch = out_rate ? 1 : s->stream_ch;
 	helix_limit(s);
 	return DEC_OK;
 }

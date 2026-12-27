@@ -182,6 +182,18 @@ routes.
   `bluetooth: SBC bitpool N, step N, queued N, sent N and waited N of N ms`. A link that stands still
   for the time of a full queue drops that sound; the player pauses only after ten in a row. The AAC
   encoder stays loaded meanwhile, and the sound is whole again about a second after the link is back.
+- **On the SGOLD phones** the ARM decodes, resamples and encodes at 104 MHz. With the emulator's memory
+  timing on the S66, in % of the CPU:
+
+  | File and link | Decoder | Bluetooth | All | |
+  |---|---:|---:|---:|---|
+  | MP3 44.1 kHz, SBC 44.1 kHz | 32 | 28 | 80–84 | no gap in 45 s |
+  | WAV 44.1 kHz, SBC 48 kHz | 28 | 30 | 76–80 | no gap in 60 s |
+  | MP3 44.1 kHz, encoded to AAC | 35 | 46 | 100 | no gap in 45 s, but a key took up to 3.4 s |
+  | MP3 48 kHz, SBC 44.1 kHz | 55 | 25 | 100 | breaks off: 93 % of real time |
+
+  So leave the codec on Automatic or SBC there; Automatic takes AAC only for tracks whose own frames can
+  be sent.
 - **AVRCP** 1.4 over AVCTP 1.3, with a service record for each role: target for Play, Pause, Stop, Next, Previous
   and volume, controller for the headset's absolute volume. Next and Previous use the Music queue. The
   headset gets the play status and its changes (AVRCP 1.3's questions are logged as `bluetooth: headset asks
@@ -352,6 +364,8 @@ and radio:
 | `--gamepad` | Directions, buttons, release on a task switch, reconnect without a prompt |
 | `--audio sbc`, `--audio aac` | The PC starts: RTP sequence, timestamps, decoded tone, reconnect |
 | `--audio headphones-sbc`, `--audio headphones-aac` | The phone starts: SBC, or SBC refused and AAC |
+
+`--memory-timing` makes the memory as slow as the phone's.
 
 More options for the audio cases:
 

@@ -266,9 +266,9 @@ def install(board, base, out, flash):
     data_image.install_default_packages(board, flash, flashmap)
 
 
-def make_disk(board, flash):
-    """FW89's own disk, empty, over all its runs of the phone's flash layout (as Erase drives leaves
-    it with the smallest apps area)."""
+def make_disk(board, flash, tree=None):
+    """FW89's own disk over all its runs of the phone's flash layout (as Erase drives leaves it with
+    the smallest apps area): empty, or with the files of the folder tree."""
     from files_bench import sieffsimg
     layout = full.stock_volumes.map_name(board, full.stock_map(flash.read_bytes()))
     runs = boardgen.SGOLD_DISK[layout]
@@ -281,7 +281,7 @@ def make_disk(board, flash):
     blocks.write_text(''.join(f'{at:x}\n' for at in offsets))
     env = {k: v for k, v in os.environ.items() if not k.startswith('SIEFFSIMG_')}
     subprocess.run([sieffsimg(), flash, '0', str(SECTOR), str(len(offsets)), 'SGOLD', 'FW89', '1024',
-                    'format'], check=True, stdout=subprocess.DEVNULL,
+                    'format', *(['tree', tree] if tree else [])], check=True, stdout=subprocess.DEVNULL,
                    env={**env, 'SIEFFSIMG_MAP': str(blocks), 'SIEFFSIMG_SGOLD_OUT': str(out)})
     os.replace(out, flash)
 

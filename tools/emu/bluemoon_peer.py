@@ -19,11 +19,16 @@ import subprocess
 import sys
 import threading
 import time
+from collections import deque
 from contextlib import contextmanager
 from pathlib import Path
 
 RESET = re.compile(r'\[PMIC\] WRITE\[\d+\] 58: ([0-9A-F]{2})')
 ADDRESS = bytes.fromhex('665544332211')  # what it says if it was never configured
+
+
+RADIO_BYTES = 192  # btvirt's buffer
+BUFFER_BYTES, BUFFERS = 339, 8
 
 
 def event(code, *data):
@@ -34,10 +39,11 @@ ROOT = Path(__file__).resolve().parents[2]
 SGOLD = ('s66', 's65', 'sp65', 'cx75', 'm75', 'sk65')
 
 
-def make_flash(board, fullflash, out, data=None, apps=()):
+def make_flash(board, fullflash, out, data=None, apps=(), disk=False):
     """A flash with board's debug image on its fullflash. data: a folder for the SGOLD2 phones' /data; an
-    SGOLD phone keeps its stock's volumes and gets the files once it runs (put_files()). apps: names of
-    packages for an S66's apps area; an SGOLD2 phone has all its default ones."""
+    SGOLD phone keeps its stock's volumes and gets the files once it runs (put_files()), or with disk has
+    FW89's own disk with them. apps: names of packages for an S66's apps area; an SGOLD2 phone has all
+    its default ones."""
     if board not in SGOLD:
         subprocess.run([sys.executable, ROOT / 'tools/fw89.py', 'flash', '--board', board, '--debug', '--base', fullflash,
                         '--out', out, *(['--data-dir', data] if data else [])], check=True)
@@ -52,6 +58,10 @@ def make_flash(board, fullflash, out, data=None, apps=()):
         with open(out, 'r+b') as f:
             f.seek(fw89.SGOLD_APPS_START & 0x1ffffff)
             f.write(fw89.sgold_apps(image, [image.parent / 'packages' / a for a in apps]))
+    if disk:
+        sys.path.insert(0, str(ROOT / 'test/emu'))
+        from phone_smoke import make_disk
+        make_disk(board, Path(out), data)
 
 
 def put_files(name, data):
@@ -94,6 +104,7 @@ class BlueMoon:
         self.drop, self.refuse, self.quiet, self.delay = set(drop), dict(refuse or {}), set(quiet), delay
         self.packets, self.resets, self.address = [], 0, ADDRESS
         self.radio, self.air = radio, None
+        self.queue, self.credits, self.queued = deque(), 1, threading.Lock()  # one link at a time
         self.running, self.connection, self.lock = False, None, threading.Lock()
 
     def __enter__(self):
@@ -147,6 +158,9 @@ class BlueMoon:
 
     def _land(self):
         air, self.air = self.air, None
+        with self.queued:
+            self.queue.clear()
+            self.credits = 1
         if air:
             air.close()
 
@@ -164,11 +178,51 @@ class BlueMoon:
                         size = 3 + buffer[2] if buffer[0] == 4 else 5 + int.from_bytes(buffer[3:5], 'little')
                         if len(buffer) < size:
                             break
-                        self.send(buffer[:size])
+                        self._receive(buffer[:size])
                         buffer = buffer[size:]
             except OSError:
                 pass
         threading.Thread(target=relay, daemon=True).start()
+
+    def _receive(self, packet):
+        """The radio's packet for the phone. Its one buffer of 192 bytes would hold every packet of the
+        phone up for this process's reaction time: the chip has buffers of its own."""
+        if packet[:2] == b'\4\x0e' and packet[4:6] == b'\5\x10':
+            packet = event(0x0e, packet[3], 5, 0x10, 0, *BUFFER_BYTES.to_bytes(2, 'little'), 0, BUFFERS, 0, 0, 0)
+        elif packet[:2] == b'\4\x13':
+            for i in range(packet[3]):
+                done = int.from_bytes(packet[6 + 4 * i:8 + 4 * i], 'little')
+                with self.queued:
+                    self.credits += done
+            self._transmit()
+            return
+        elif packet[:2] in (b'\4\3', b'\4\5'):
+            # A link's start or end. The radio never answers for what the phone sent after the end.
+            with self.queued:
+                self.queue.clear()
+                self.credits = 1
+        self.send(packet)
+
+    def _transmit(self, packet=None):
+        """One of the phone's ACL packets into the chip's buffers, and on to the radio what it has room for.
+        The phone hears of a packet once its last piece is on its way."""
+        done = []
+        with self.queued:
+            if packet:
+                head, data = int.from_bytes(packet[1:3], 'little'), packet[5:]
+                pieces = [data[i:i + RADIO_BYTES] for i in range(0, len(data), RADIO_BYTES)] or [b'']
+                for i, piece in enumerate(pieces):
+                    flags = head & ~0x3000 | 0x1000 if i else head
+                    self.queue.append((head & 0xfff, i == len(pieces) - 1,
+                                       b'\2' + flags.to_bytes(2, 'little') + len(piece).to_bytes(2, 'little') + piece))
+            while self.credits and self.queue and self.air:
+                handle, last, piece = self.queue.popleft()
+                self.credits -= 1
+                self.air.sendall(piece)
+                if last:
+                    done.append(handle)
+        for handle in done:
+            self.send(event(0x13, 1, *handle.to_bytes(2, 'little'), 1, 0))
 
     def _serve(self):
         while not self.stop.is_set():
@@ -195,7 +249,10 @@ class BlueMoon:
                     if self.radio and op >> 10 != 0x3f:
                         if not self.air:
                             self._fly()
-                        self.air.sendall(packet)
+                        if packet[0] == 2:
+                            self._transmit(packet)
+                        else:
+                            self.air.sendall(packet)
                     elif op:
                         self._command(op, packet[4:])
 

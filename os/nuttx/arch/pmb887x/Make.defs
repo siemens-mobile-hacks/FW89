@@ -85,6 +85,8 @@ CHIP_CSRCS += logring.c
 # The shared phoneME interpreter references the ARM handlers even in software mode.
 CHIP_ASRCS += jazelle_handlers.S
 CHIP_CSRCS += jazelle_vm.c jazelle_switch.c
+# route_script.c: the gain of a wireless sink only.
+CHIP_CSRCS += route_script.c
 CHIP_CSRCS += dsp.c sgold_dsp.c sgold_ima.c sgold_midi.c stream.c sha256.c sgold_power.c
 # The card behind the S1D13716 (hal/src/mmci/s1d13716_mmc.c, doc/hw/sgold-s66-card.md).
 CHIP_CSRCS += s1d13716_mmc.c sd.c sd_regs.c

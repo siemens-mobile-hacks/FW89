@@ -444,6 +444,7 @@ def listen(phone, pc, codec, seconds, rate=44100, music=False, camera=False):
     arrivals = []
     opened = False
     buttons = [(6, 'volume_down'), (10, 'volume_up'), (20, 'soft_right')] if music and not camera else []
+    buttons = [b for b in buttons if b[1] in phone.keys]  # the SGOLD phones have no volume keys here
     levels = []
     units = []
     while timestamp < seconds * rate:
@@ -472,7 +473,9 @@ def listen(phone, pc, codec, seconds, rate=44100, music=False, camera=False):
         seq += 1
         if codec == 'sbc':
             count = packet[12]
-            assert 1 <= count <= 3
+            # An SGOLD phone's controller is a program here: when it is late the phone packs more into a
+            # packet, at a lower rate.
+            assert 1 <= count <= (6 if phone.board in SGOLD else 3)
             size, remainder = divmod(len(packet) - 13, count)
             assert not remainder and size > 0 and packet[13::size] == b'\x9c' * count
             data.extend(packet[13:])
@@ -604,6 +607,7 @@ def check_playback(phone, codec, seconds, rate, music, camera, opened, offset, d
                          stdout=subprocess.PIPE, check=True).stdout
     if codec == 'sbc':
         assert len(pcm) == timestamp * 2 and seq < timestamp // 128
+    if codec == 'sbc' and phone.board not in SGOLD:  # the SGOLD's DSP has no part in it
         start = phone.size()
         assert emu_ok('serial', phone.name, '--send', 'fw89 dsp-info\r',
                       '--expect', 'dsp-info: sbc ', '--timeout', 15)
@@ -623,7 +627,7 @@ def check_playback(phone, codec, seconds, rate, music, camera, opened, offset, d
             assert opened and b'camera: viewfinder ready' in log
         if not camera:
             for when, button in ((6, b'volume_down'), (10, b'volume_up'), (20, b'soft_right')):
-                if seconds <= when:
+                if seconds <= when or button.decode() not in phone.keys:
                     continue
                 match = re.search(rb'ui-stats: key ' + button + rb' handle ([\d.]+)', log)
                 assert match and float(match[1]) < 500, (button, match)
@@ -847,7 +851,7 @@ def exercise(phone, sock, network, identity, reconnect, gamepad, audio, baud, re
              music=False, camera=False, cpu_max=None, lang='en', trial=None, raw=None, reject=False, data=None):
     if not phone.wait(re.compile(rb'fw89_main: ui 0\r?\n'), 0, 90):
         raise RuntimeError('UI failed to start')
-    if data and phone.board in SGOLD:
+    if data and phone.board in SGOLD and not audio:
         put_files(phone.name, data)
     if b'input: END held at start' in phone.log.read_bytes():
         assert phone.wait(re.compile(rb'input: END released'), 0, 60)
@@ -1037,7 +1041,8 @@ def exercise(phone, sock, network, identity, reconnect, gamepad, audio, baud, re
                     keys('center')
                     disconnect.result()
                 # The controller must not sleep between a stream's packets, nor the link sniff.
-                assert phone.wait(re.compile(rb'bluetooth: audio packets=[1-9]\d* [^\r\n]* awake=1'), 0)
+                awake = rb'\d' if phone.board in SGOLD else rb'1'  # the BlueMoon has no wake-up line of its own
+                assert phone.wait(re.compile(rb'bluetooth: audio packets=[1-9]\d* [^\r\n]* awake=' + awake), 0)
                 assert b'bluetooth: sniff' not in phone.log.read_bytes()
                 assert b'bluetooth: link mode=2 status=00' not in phone.log.read_bytes()
                 pc.headphones(False, preferred=True)
@@ -1325,6 +1330,7 @@ def main():
     parser.add_argument('--cpu-max', type=int, choices=[52, 104, 208],
                         help='cap the phone clock in MHz during MP3 playback')
     parser.add_argument('--open-camera', action='store_true', help='open the viewfinder during MP3 playback')
+    parser.add_argument('--memory-timing', action='store_true', help='memory as slow as the phone\'s')
     parser.add_argument('--gamepad', action='store_true')
     parser.add_argument('--reconnect', action='store_true')
     parser.add_argument('--play-seconds', type=int, help='Sustained audio duration, e.g. 155 for dropout testing')
@@ -1351,6 +1357,8 @@ def main():
         parser.error('--cpu-max requires --music-card')
     if args.open_camera and (not args.music_card or args.board != 'el71'):
         parser.error('--open-camera requires --music-card and the EL71')
+    if args.memory_timing:
+        os.environ['PMB887X_MEMORY_TIMING'] = '1'
     seconds = args.play_seconds or (60 if args.sustained else 3)
     if args.music_card and not args.sustained:
         seconds = 45
@@ -1377,7 +1385,9 @@ def main():
             folder.mkdir(parents=True)
             (folder / 'authorized_keys').write_bytes(identity.with_suffix('.pub').read_bytes())
         make_flash(args.board, os.environ['FW89_FULLFLASH_' + args.board.upper()], flash,
-                   data if data.exists() else None, apps=['agave.pkg89'] if args.network else ())
+                   data if data.exists() else None, apps=(['agave.pkg89'] if args.network else []) +
+                   (['music.elf', 'codecs.pkg89'] if args.music_card else []),
+                   disk=args.board in SGOLD and bool(args.audio))
         if args.restart:
             return restart(args, flash, data)
         with peer(Path(tmp) / 'net', expose_socket=True) as (path, sock), ExitStack() as stack:

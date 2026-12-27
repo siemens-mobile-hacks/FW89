@@ -295,7 +295,7 @@ static long next_frame(struct aac *s) {
 	if (s->helix) {
 		unsigned char *data = s->au_buf;
 		int left = (int)s->au_len;
-		if (s->dsp) {
+		if (s->dsp || s->raw) {
 			uint32_t front = s->pcm.skip < s->spf ? s->pcm.skip : s->spf, keep = s->spf - front;
 			if (s->pcm.total) {
 				uint64_t rest = s->pcm.total > s->pcm.done ? s->pcm.total - s->pcm.done : 0;
@@ -780,36 +780,6 @@ static int helix_open(void *state, const struct dec_reader *rd, const struct dec
 	return DEC_OK;
 }
 
-const struct dec_backend dec_helix_aac = {
-        .name = "helix-aac",
-        .rank = DEC_RANK_ARM,
-        .format = TAGS_FMT_AAC,
-        .state_size = sizeof(struct aac),
-        .open = helix_open,
-        .info = aac_info,
-        .decode = aac_decode,
-        .seek = aac_seek,
-        .close = aac_close,
-};
-
-static int dsp_open(void *state, const struct dec_reader *rd, const struct dec_probe *p) {
-	struct aac *s = state;
-
-	if (!dec_aac_dsp_ready())
-		return DEC_ERR_UNSUPPORTED;
-	int ret = helix_open(state, rd, p);
-	if (ret != DEC_OK)
-		return ret;
-	s->dsp = aac_dsp_new();
-	if (!s->dsp) {
-		AACFreeDecoder(s->mem);
-		s->mem = NULL;
-		return DEC_ERR_NOMEM;
-	}
-	aac_dsp_attach(s->dsp, s->mem, s->ch);
-	return DEC_OK;
-}
-
 static int passthrough(void *state, dec_direct_sink sink, void *ctx, unsigned limit) {
 	struct aac *s = state;
 	/* helix_open has already excluded SBR, ADIF and non-LC profiles. */
@@ -827,9 +797,44 @@ static int passthrough(void *state, dec_direct_sink sink, void *ctx, unsigned li
 static int aac_direct(void *state, dec_direct_sink sink, void *ctx) {
 	struct aac *s = state;
 
+	if (sink && !s->dsp)
+		return DEC_ERR_UNSUPPORTED;
 	s->raw = NULL;
-	aac_dsp_direct(s->dsp, sink, ctx);
+	if (s->dsp)
+		aac_dsp_direct(s->dsp, sink, ctx);
 	s->direct = sink != NULL;
+	return DEC_OK;
+}
+
+const struct dec_backend dec_helix_aac = {
+        .name = "helix-aac",
+        .rank = DEC_RANK_ARM,
+        .format = TAGS_FMT_AAC,
+        .state_size = sizeof(struct aac),
+        .open = helix_open,
+        .info = aac_info,
+        .decode = aac_decode,
+        .seek = aac_seek,
+        .close = aac_close,
+        .passthrough = passthrough,
+        .direct = aac_direct,
+};
+
+static int dsp_open(void *state, const struct dec_reader *rd, const struct dec_probe *p) {
+	struct aac *s = state;
+
+	if (!dec_aac_dsp_ready())
+		return DEC_ERR_UNSUPPORTED;
+	int ret = helix_open(state, rd, p);
+	if (ret != DEC_OK)
+		return ret;
+	s->dsp = aac_dsp_new();
+	if (!s->dsp) {
+		AACFreeDecoder(s->mem);
+		s->mem = NULL;
+		return DEC_ERR_NOMEM;
+	}
+	aac_dsp_attach(s->dsp, s->mem, s->ch);
 	return DEC_OK;
 }
 
@@ -871,6 +876,8 @@ const struct dec_backend dec_helix_m4a = {
         .decode = aac_decode,
         .seek = aac_seek,
         .close = aac_close,
+        .passthrough = passthrough,
+        .direct = aac_direct,
 };
 #endif
 

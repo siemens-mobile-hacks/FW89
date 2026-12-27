@@ -735,12 +735,26 @@ static void play_info_of(const struct track *t, struct play_info *pi) {
 	pi->refused = t->refused;
 }
 
+static bool mono_output(const struct player *p) {
+	return p->cfg.out->mono && !(p->cfg.out->preferred_rate && p->cfg.out->preferred_rate());
+}
+
+/* Lock held or the track not in use yet; the caller seeks. */
+static void set_mono(struct player *p, struct track *t) {
+	bool mono = mono_output(p) && !t->direct;
+
+	if (mono || t->mono)
+		t->mono = dec_set_mono(t->dec, mono ? t->out_rate : 0) == DEC_OK && mono;
+}
+
 /* A mono output gets one channel, mixed by the decoder (t->mono) or before the resampler. */
 static int init_resampler(struct player *p, struct track *t) {
 	const struct dec_info *in = &t->info;
 
-	if (p->cfg.out->mono || in->format == TAGS_FMT_AMR || in->format == TAGS_FMT_AMR_WB)
+	if (mono_output(p) || t->mono || in->format == TAGS_FMT_AMR || in->format == TAGS_FMT_AMR_WB)
 		return audiod_resampler_init_mono(&t->rs, in->sample_rate, t->out_rate, t->mono);
+	if (p->cfg.out->short_filter)
+		return audiod_resampler_init_short(&t->rs, in->sample_rate, in->channels, t->out_rate);
 	return audiod_resampler_init(&t->rs, in->sample_rate, in->channels, t->out_rate);
 }
 
@@ -806,7 +820,7 @@ static int track_open(struct player *p, struct track *t, unsigned int slot, cons
 	pthread_mutex_unlock(&p->mu);
 	if (direct)
 		set_direct(p, t);
-	t->mono = p->cfg.out->mono && !t->direct && dec_set_mono(t->dec, t->out_rate) == DEC_OK;
+	set_mono(p, t);
 	err = init_resampler(p, t);
 	if (err) {
 		track_close(p, t);
@@ -1017,6 +1031,8 @@ static int output_path(struct player *p, struct track *t, bool arm) {
 	p->pi.direct = t->direct;
 	p->pi.raw = t->raw;
 	p->pi.refused = t->refused;
+	if (t->info.seekable)
+		set_mono(p, t);
 	return init_resampler(p, t);
 }
 
