@@ -2405,13 +2405,16 @@ static void run_action(enum ui_act act, const struct fw89_target *t) {
 			music_key();
 			break;
 		case UI_ACT_PLAY_PAUSE:
-			play_pause();
+			if (!UI_SHELL_ONLY)
+				play_pause();
 			break;
 		case UI_ACT_NEXT:
-			fw89_media_next();
+			if (!UI_SHELL_ONLY)
+				fw89_media_next();
 			break;
 		case UI_ACT_PREV:
-			fw89_media_prev();
+			if (!UI_SHELL_ONLY)
+				fw89_media_prev();
 			break;
 		case UI_ACT_VOLUME_UP:
 			volume(1);
