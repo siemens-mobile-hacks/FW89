@@ -31,6 +31,12 @@ static void test_synthetic(void) {
 	put16(blk + 14, 0xFFF0);
 	power_temperature_cal_parse_sgold(blk, sizeof(blk), 0, &cal);
 	CHECK(cal.found && cal.gain == 1012 && cal.offset == 0xFFF0);
+	put16(blk + 12, 101); /* below 200: tenfold, as every SGOLD stock takes it */
+	power_temperature_cal_parse_sgold(blk, sizeof(blk), 0, &cal);
+	CHECK(cal.found && cal.gain == 1010);
+	put16(blk + 12, 200);
+	power_temperature_cal_parse_sgold(blk, sizeof(blk), 0, &cal);
+	CHECK(cal.found && cal.gain == 200);
 	power_temperature_cal_parse_sgold(blk, sizeof(blk), 1, &cal);
 	CHECK(!cal.found);
 	power_temperature_cal_parse_sgold(blk, 16, 0, &cal);

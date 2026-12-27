@@ -3,8 +3,9 @@
  * The charging state machine (doc/powerd.md, "Charging supervision"): the stock EL71v45's
  * (doc/hw/charging.md facts 28-48) on the AMC cycle's L and H (D107), with FW89's stricter
  * handling of stale readings and the guard on top (D98). The PMIC's events don't reach it, as in
- * the stock (facts 7, 40). The S66's and S65's form (doc/hw/sgold-s66-charging.md) differs in the
- * regulator's paths, its start and in ending the charge after a pause. Pure.
+ * the stock (facts 7, 40). The SGOLD forms (doc/hw/sgold-s66-charging.md) differ in the regulator's
+ * paths, its start and in ending the charge after a pause; tools/re/charge_compare.py runs them
+ * against a stock's own code. Pure.
  */
 #include <stdbool.h>
 #include <stdint.h>
@@ -34,6 +35,10 @@ static bool set(struct charge *c, uint8_t state, uint8_t reason) {
 	c->state = state;
 	c->reason = reason;
 	return changed;
+}
+
+static bool sgold(const struct charge *c) {
+	return c->form != CHARGE_FORM_EL71;
 }
 
 void charge_init_form(struct charge *c, uint8_t form, unsigned pulse_ms) {
@@ -106,8 +111,10 @@ static bool temperature_ok(struct charge *c, const struct charge_in *in) {
    are 0), pulsed when the layer-1 state isn't 0x10 (class 1 and the row allow it), else on/off. */
 /* The on/off path has no limit on the in-pulse peak (D121): only a call goes there near the top. Below
    CHARGE_ON_MV both paths want about the full current. */
-static uint8_t choose_path(const struct charge_in *in, int low) {
-	if (correction(in->dk) != 0)
+/* The SGOLD stocks test constants of the profile, the supply class and the row there, all 0 for a
+   wall charger, not the correction: never stepped (fact 14). */
+static uint8_t choose_path(const struct charge *c, const struct charge_in *in, int low) {
+	if (!sgold(c) && correction(in->dk) != 0)
 		return POWERD_PATH_STEPPED;
 	return in->busy || (in->channel && low < CHARGE_ON_MV) ? POWERD_PATH_ONOFF : POWERD_PATH_PULSED;
 }
@@ -132,9 +139,9 @@ static void start(struct charge *c, const struct charge_in *in, int high, int lo
 	c->ticks = 0;
 	c->deadline = CHARGE_DEADLINE_TICKS;
 	c->current = 0;
-	c->path = choose_path(in, low);
+	c->path = choose_path(c, in, low);
 	c->ceiling = path_ceiling(c->path);
-	if (c->form == CHARGE_FORM_S66) {
+	if (sgold(c)) {
 		/* Full current and half the duty unless H is at the pulsed path's limit already, then
 		   at once the first step (A0AA6BAC). */
 		bool below = high < CHARGE_S66_PULSE_L_MV;
@@ -178,19 +185,9 @@ static void peak_limit(struct charge *c, int high, int before) {
 	}
 }
 
-/* The S66's paths (A0AA69BC pulsed, A0AA6D14 on-off, A0AA6DC8 stepped). */
-static bool regulate_s66(struct charge *c, const struct charge_in *in, int high, int low) {
+/* The SGOLD paths (S66 A0AA69BC pulsed, A0AA6D14 on-off; SL65 A125CF6C, A125D31C). */
+static bool regulate_sgold(struct charge *c, const struct charge_in *in, int high, int low) {
 	switch (c->path) {
-		case POWERD_PATH_STEPPED:
-			if (low < CHARGE_S66_ON_MV) {
-				if (c->current < c->ceiling)
-					c->current = c->current + CHARGE_WALL_MA > c->ceiling
-					                     ? c->ceiling
-					                     : c->current + CHARGE_WALL_MA;
-			} else if (low > CHARGE_OFF_MV) {
-				c->current = c->current <= 2 * CHARGE_WALL_MA ? 0 : c->current - CHARGE_WALL_MA;
-			}
-			return c->current == 0;
 		case POWERD_PATH_PULSED: {
 			int before = c->duty;
 			if (low > CHARGE_S66_PULSE_L_MV || high > CHARGE_S66_PULSE_H_MV) {
@@ -200,10 +197,14 @@ static bool regulate_s66(struct charge *c, const struct charge_in *in, int high,
 				if (c->duty > 100)
 					c->duty = 100;
 			}
-			if (low < CHARGE_S66_ON_MV)
-				c->uncapped = true;
-			if (low > CHARGE_OFF_MV)
-				c->uncapped = false;
+			if (c->form == CHARGE_FORM_S65) {
+				c->uncapped = high < CHARGE_OFF_MV; /* SL65 A125D020 */
+			} else {
+				if (low < CHARGE_S66_ON_MV) /* S66 A0AA6A6C */
+					c->uncapped = true;
+				if (low > CHARGE_OFF_MV)
+					c->uncapped = false;
+			}
 			if (c->duty > CHARGE_DUTY_CAP && !c->uncapped)
 				c->duty = CHARGE_DUTY_CAP;
 			peak_limit(c, high, before);
@@ -212,6 +213,8 @@ static bool regulate_s66(struct charge *c, const struct charge_in *in, int high,
 		}
 		default: {
 			int below = in->dk < CHARGE_S66_ONOFF_DK ? CHARGE_S66_ONOFF_DK - in->dk : 0;
+			/* In between the stocks call nothing, so the line stays as the pulses left it. */
+			c->keep = low >= CHARGE_S66_ON_MV - below && low <= CHARGE_OFF_MV;
 			if (low < CHARGE_S66_ON_MV - below)
 				c->current = c->ceiling;
 			else if (low > CHARGE_OFF_MV)
@@ -223,11 +226,12 @@ static bool regulate_s66(struct charge *c, const struct charge_in *in, int high,
 
 /* One step of the regulator (facts 37, 38). Returns true when it is complete (full). */
 static bool regulate(struct charge *c, const struct charge_in *in, int high, int low) {
-	uint8_t path = choose_path(in, low);
+	uint8_t path = choose_path(c, in, low);
 	if (path != c->path)
 		enter_path(c, path);
-	if (c->form == CHARGE_FORM_S66)
-		return regulate_s66(c, in, high, low);
+	c->keep = false;
+	if (sgold(c))
+		return regulate_sgold(c, in, high, low);
 	switch (c->path) {
 		case POWERD_PATH_STEPPED:
 			if (low < CHARGE_ON_MV)
@@ -273,10 +277,10 @@ static bool regulate(struct charge *c, const struct charge_in *in, int high, int
 	}
 }
 
-/* The S66 ends the charge at a pause: its state 9 goes on to 6 and 1, which starts again only
-   below the restart voltage (A11C1D78). */
+/* SGOLD ends the charge at a pause: its state 9 goes on to 6 and 1, which starts again only below
+   the restart voltage (S66 A11C1D78, SL65 A122BF4C). */
 static bool pause(struct charge *c, uint8_t reason) {
-	if (c->form == CHARGE_FORM_S66) {
+	if (sgold(c)) {
 		c->resume = POWERD_CHARGE_WAIT;
 		c->hold = true;
 		c->path = POWERD_PATH_NONE;
@@ -291,6 +295,16 @@ static bool full(struct charge *c) {
 	stop(c);
 	c->path = POWERD_PATH_NONE;
 	return set(c, POWERD_CHARGE_FULL, POWERD_CHARGE_OK);
+}
+
+/* Whether the sampler has stopped: the last cycle's values would hold until the time limit. */
+static bool stale(struct charge *c, uint32_t cycles) {
+	if (cycles != c->cycles)
+		c->stale = 0;
+	else if (charge_amc_period(c) == AMC_FAST_MS && c->stale < CHARGE_STALE_CHECKS)
+		c->stale++;
+	c->cycles = cycles;
+	return c->stale >= CHARGE_STALE_CHECKS;
 }
 
 bool charge_tick(struct charge *c, const struct charge_in *in, uint32_t now) {
@@ -316,7 +330,7 @@ bool charge_tick(struct charge *c, const struct charge_in *in, uint32_t now) {
 		return false;
 	/* FW89's own: no battery sample since the supply came stops charging (D98); afterwards the
 	   last cycle's values hold, as in the stock, and Q falls (fact 42). */
-	if (low < 0) {
+	if ((sgold(c) && stale(c, in->cycles)) || low < 0) {
 		c->last_high = c->last_low = -1;
 		return pause(c, POWERD_CHARGE_NO_VOLTAGE);
 	}
@@ -437,9 +451,11 @@ void charge_pulse_ticks(const struct charge *c, unsigned *on, unsigned *off) {
 	*on = *off = 0;
 	if (!pulsing(c) || c->duty <= 0)
 		return;
-	if (c->form == CHARGE_FORM_S66) {
+	if (sgold(c)) {
 		*on = charge_s66_on_ticks(c->pulse_ms);
 		*off = charge_s66_off_ticks(c->pulse_ms, c->duty);
+		if (c->form == CHARGE_FORM_S65 && *off != 0)
+			++*off; /* its tick wraps after the period, not at it (SL65 A125D274) */
 		return;
 	}
 	*on = CHARGE_PULSE_ON_TICKS;

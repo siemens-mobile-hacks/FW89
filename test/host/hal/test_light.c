@@ -42,6 +42,7 @@ static bool fail_applied; /* the failing write still reached the PMIC: a timeout
 static bool held_off = true;
 static bool fail_read, stuck_boost, drained, settled, settled_twice;
 static uint8_t stuck_low; /* PWM1 bits that read back 0 */
+static int lost;          /* the next writes to PWM1 lose those bits, then none */
 
 volatile uint32_t *fake_mmio32(uint32_t addr) {
 	uint32_t first = GPIO_BASE + 0x20;
@@ -59,7 +60,7 @@ int hal_pmic_read(uint8_t reg, uint8_t *value) {
 	if (fail_read)
 		return -ETIMEDOUT;
 	*value = pmic[reg];
-	if (reg == PWM1)
+	if (reg == PWM1 && !lost)
 		*value &= (uint8_t)~stuck_low;
 	if (reg == CONTROL && stuck_boost)
 		*value |= D1094XX_LIGHT_CONTROL_LED2_EN;
@@ -78,6 +79,10 @@ int hal_pmic_write(uint8_t reg, uint8_t value) {
 	if (fail_in > 0)
 		fail_in--;
 	pmic[reg] = value;
+	if (reg == PWM1 && lost > 0 && value) {
+		lost--;
+		pmic[reg] &= (uint8_t)~0x08;
+	}
 	writes++;
 	return 0;
 }
@@ -193,7 +198,7 @@ static void test_failed_level(void) {
 	writes = 0;
 	CHECK_INT(hal_light_display(16), 0);
 	CHECK_INT(writes, 5);
-	CHECK(lit(16));
+	CHECK_INT(pmic[PWM1], 16);
 }
 
 static void test_failed_off(void) {
@@ -226,7 +231,25 @@ static void test_s75_wake_check(void) {
 	writes = 0;
 	CHECK_INT(hal_light_display(0x28), 0);
 	CHECK_INT(writes, 2);
+	/* At 8 that bit is the whole level: the next level up instead of a dark screen, at a wake and
+	 * when the level changes; not at the end of the fade. */
 	CHECK_INT(hal_light_display(0), 0);
+	CHECK_INT(hal_light_display(8), 0);
+	CHECK_INT(pmic[PWM1], 16);
+	CHECK_INT(hal_light_display(0x28), 0);
+	CHECK_INT(hal_light_display(8), 0);
+	CHECK_INT(pmic[PWM1], 16);
+	CHECK_INT(hal_light_display(3), 0);
+	CHECK(lit(3));
+	stuck_low = 0;
+	/* Lost only by the first write, before the boost runs: written again. */
+	CHECK_INT(hal_light_display(0), 0);
+	lost = 1;
+	CHECK_INT(hal_light_display(8), 0);
+	CHECK(lit(8));
+	/* Nothing holds: an error, and the next call runs the whole sequence. */
+	CHECK_INT(hal_light_display(0), 0);
+	stuck_low = 0xFF;
 	CHECK_INT(hal_light_display(8), -EIO);
 	stuck_low = 0;
 	CHECK_INT(hal_light_display(8), 0);
@@ -248,7 +271,7 @@ static void test_keypad(void) {
 	CHECK_INT(hal_light_display(16), 0);
 	CHECK(pmic[PWM1] == 16 && pmic[pwm2] == 0);
 	CHECK_INT(hal_light_keypad(true), 0);
-	CHECK(lit(16));
+	CHECK_INT(pmic[PWM1], 16);
 	/* While dark only the state changes. */
 	CHECK_INT(hal_light_display(0), 0);
 	writes = 0;

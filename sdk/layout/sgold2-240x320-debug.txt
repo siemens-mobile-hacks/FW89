@@ -2966,7 +2966,7 @@
 .sdram_text far call midi_player_tones 0x2400 8
 .sdram_text far call midi_synth_set_master 0x24d0 8
 .sdram_text far call mkdir 0x26c8 8
-.sdram_text far call mp3_synth_run 0x2598 8
+.sdram_text far call mp3_synth_coefs 0x23f0 8
 .sdram_text far call mp3_synth_segment 0x25a0 8
 .sdram_text far call nanosleep 0x2158 8
 .sdram_text far call nxsched_checkstackoverflow 0x29c0 8
@@ -3465,7 +3465,7 @@
 .sdram_text libfw89_audiod.a player.c.obj .text.emit_track 0x453e0 356
 .sdram_text libfw89_audiod.a player.c.obj .text.init_resampler 0x3b614 76
 .sdram_text libfw89_audiod.a player.c.obj .text.jq_sink 0x3d0a8 448
-.sdram_text libfw89_audiod.a player.c.obj .text.leave_direct 0x46250 856
+.sdram_text libfw89_audiod.a player.c.obj .text.leave_direct 0x4d920 944
 .sdram_text libfw89_audiod.a player.c.obj .text.level 0x39e74 208
 .sdram_text libfw89_audiod.a player.c.obj .text.midi_path 0x3fef8 140
 .sdram_text libfw89_audiod.a player.c.obj .text.open_current 0x46a58 1452
@@ -3510,9 +3510,11 @@
 .sdram_text libfw89_audiod.a player.c.obj .text.position_ms 0x3b380 284
 .sdram_text libfw89_audiod.a player.c.obj .text.report 0x44108 340
 .sdram_text libfw89_audiod.a player.c.obj .text.rewind_next 0x3b9d8 180
+.sdram_text libfw89_audiod.a player.c.obj .text.ring_get 0x4d784 132
 .sdram_text libfw89_audiod.a player.c.obj .text.seek_locked 0x45b1c 876
 .sdram_text libfw89_audiod.a player.c.obj .text.set_direct 0x43a84 192
 .sdram_text libfw89_audiod.a player.c.obj .text.sink_failed 0x45e88 256
+.sdram_text libfw89_audiod.a player.c.obj .text.skip_history 0x4d808 280
 .sdram_text libfw89_audiod.a player.c.obj .text.status_locked 0x3bd28 292
 .sdram_text libfw89_audiod.a player.c.obj .text.timed_wait 0x3bad4 188
 .sdram_text libfw89_audiod.a player.c.obj .text.tone_request 0x43bd0 220
@@ -3574,23 +3576,26 @@
 .sdram_text libfw89_audiod_decoder.a mp3_helix_dsp.c.obj .text.dec_mp3_dsp_init 0x23298 20
 .sdram_text libfw89_audiod_decoder.a mp3_helix_dsp.c.obj .text.dec_mp3_dsp_ready 0x232ac 28
 .sdram_text libfw89_audiod_decoder.a mp3_helix_dsp.c.obj .text.dequantize 0x23070 552
-.sdram_text libfw89_audiod_decoder.a mp3_helix_dsp.c.obj .text.direct 0x22c74 316
-.sdram_text libfw89_audiod_decoder.a mp3_helix_dsp.c.obj .text.helix_restart 0x22db0 56
+.sdram_text libfw89_audiod_decoder.a mp3_helix_dsp.c.obj .text.direct 0x4e0f4 336
+.sdram_text libfw89_audiod_decoder.a mp3_helix_dsp.c.obj .text.helix_catch_up 0x4e3bc 228
+.sdram_text libfw89_audiod_decoder.a mp3_helix_dsp.c.obj .text.helix_run 0x4e288 308
+.sdram_text libfw89_audiod_decoder.a mp3_helix_dsp.c.obj .text.leave_dsp 0x4e0dc 24
 .sdram_text libfw89_audiod_decoder.a mp3_helix_dsp.c.obj .text.mp3_dsp_attach 0x232f4 72
 .sdram_text libfw89_audiod_decoder.a mp3_helix_dsp.c.obj .text.mp3_dsp_direct 0x2333c 92
 .sdram_text libfw89_audiod_decoder.a mp3_helix_dsp.c.obj .text.mp3_dsp_frame 0x23398 320
 .sdram_text libfw89_audiod_decoder.a mp3_helix_dsp.c.obj .text.mp3_dsp_frame_end 0x234d8 80
 .sdram_text libfw89_audiod_decoder.a mp3_helix_dsp.c.obj .text.mp3_dsp_free 0x232e4 16
-.sdram_text libfw89_audiod_decoder.a mp3_helix_dsp.c.obj .text.mp3_dsp_new 0x232c8 28
-.sdram_text libfw89_audiod_decoder.a mp3_helix_dsp.c.obj .text.run 0x22de8 344
-.sdram_text libfw89_audiod_decoder.a mp3_helix_dsp.c.obj .text.synthesize 0x22f40 304
+.sdram_text libfw89_audiod_decoder.a mp3_helix_dsp.c.obj .text.mp3_dsp_new 0x4e7e4 44
+.sdram_text libfw89_audiod_decoder.a mp3_helix_dsp.c.obj .text.run 0x4e4a0 488
+.sdram_text libfw89_audiod_decoder.a mp3_helix_dsp.c.obj .text.set_hook 0x4e244 68
+.sdram_text libfw89_audiod_decoder.a mp3_helix_dsp.c.obj .text.synthesize 0x4e688 348
 .sdram_text libfw89_audiod_dsp.a out_dsp.c.obj .text.aac_frame 0x39070 40
 .sdram_text libfw89_audiod_dsp.a out_dsp.c.obj .text.audiod_bench_mode 0x4d220 88
 .sdram_text libfw89_audiod_dsp.a out_dsp.c.obj .text.audiod_platform_config 0x397a4 188
 .sdram_text libfw89_audiod_dsp.a out_dsp.c.obj .text.bt_granule 0x393a0 76
 .sdram_text libfw89_audiod_dsp.a out_dsp.c.obj .text.detect 0x390d8 40
 .sdram_text libfw89_audiod_dsp.a out_dsp.c.obj .text.digital_gain 0x39024 76
-.sdram_text libfw89_audiod_dsp.a out_dsp.c.obj .text.direct_on 0x37cb0 64
+.sdram_text libfw89_audiod_dsp.a out_dsp.c.obj .text.direct_on 0x4e074 76
 .sdram_text libfw89_audiod_dsp.a out_dsp.c.obj .text.flac_frame 0x39708 80
 .sdram_text libfw89_audiod_dsp.a out_dsp.c.obj .text.flac_group 0x395fc 136
 .sdram_text libfw89_audiod_dsp.a out_dsp.c.obj .text.headset 0x390c0 24
@@ -3616,6 +3621,7 @@
 .sdram_text libfw89_audiod_dsp.a out_dsp.c.obj .text.o_full 0x38b84 132
 .sdram_text libfw89_audiod_dsp.a out_dsp.c.obj .text.o_gain_get 0x384cc 16
 .sdram_text libfw89_audiod_dsp.a out_dsp.c.obj .text.o_gain_set 0x384ac 16
+.sdram_text libfw89_audiod_dsp.a out_dsp.c.obj .text.o_history 0x4e0c0 28
 .sdram_text libfw89_audiod_dsp.a out_dsp.c.obj .text.o_key_click 0x3864c 12
 .sdram_text libfw89_audiod_dsp.a out_dsp.c.obj .text.o_live 0x37c84 16
 .sdram_text libfw89_audiod_dsp.a out_dsp.c.obj .text.o_local 0x37cf0 28
@@ -3675,6 +3681,7 @@
 .sdram_text libfw89_bluetooth.a audio.c.obj .text.bt_audio_block_words 0x48ed0 80
 .sdram_text libfw89_bluetooth.a audio.c.obj .text.bt_audio_full 0x48f20 112
 .sdram_text libfw89_bluetooth.a audio.c.obj .text.bt_audio_gain 0x49450 656
+.sdram_text libfw89_bluetooth.a audio.c.obj .text.bt_audio_history 0x4e028 76
 .sdram_text libfw89_bluetooth.a audio.c.obj .text.bt_audio_rate 0x48e7c 84
 .sdram_text libfw89_bluetooth.a audio.c.obj .text.bt_audio_write 0x48ff0 32
 .sdram_text libfw89_bluetooth.a audio.c.obj .text.bt_audio_write_aac 0x496e0 1228
@@ -3683,7 +3690,7 @@
 .sdram_text libfw89_bluetooth.a audio.c.obj .text.bt_sbc_rate 0x48f90 96
 .sdram_text libfw89_bluetooth.a audio.c.obj .text.bt_volume_handler 0x2788c 16
 .sdram_text libfw89_bluetooth.a audio.c.obj .text.configure 0x488e8 800
-.sdram_text libfw89_bluetooth.a audio.c.obj .text.enqueue.part 0x485c8 800
+.sdram_text libfw89_bluetooth.a audio.c.obj .text.enqueue.part 0x4dcd0 856
 .sdram_text libfw89_bluetooth.a audio.c.obj .text.latm 0x48318 688
 .sdram_text libfw89_bluetooth.a audio.c.obj .text.next_sink 0x48c08 564
 .sdram_text libfw89_bluetooth.a audio.c.obj .text.set_playing 0x26b90 172
@@ -4392,6 +4399,8 @@
 .text far call app_by_id libfw89_ui.a appmgr.c.obj 0x2005d8 8
 .text far call append libfw89_ui.a terminal.c.obj 0x2008b8 8
 .text far call appstore_find 0x201d88 8
+.text far call appstore_pkg_read 0x201da0 8
+.text far call appstore_pkg_sum 0x201d98 8
 .text far call appstore_resource_at 0x201d90 8
 .text far call appstore_title 0x201d80 8
 .text far call arm_stack_color 0x201ad8 8
@@ -8201,7 +8210,7 @@
 .text libboard.a fw89_logs.o .rodata.ways 0x4ff9b4 20
 .text libboard.a fw89_logs.o .rodata.writer.str1 0x4f33d0 32
 .text libboard.a fw89_logs.o .text.crash_check 0x4f2f50 260
-.text libboard.a fw89_logs.o .text.crash_close 0x4f1454 108
+.text libboard.a fw89_logs.o .text.crash_close 0x90614 160
 .text libboard.a fw89_logs.o .text.crash_open.constprop 0x4f1938 328
 .text libboard.a fw89_logs.o .text.crash_write.constprop 0x4f1ac8 96
 .text libboard.a fw89_logs.o .text.exit_boot 0x4f1bac 1640
@@ -11928,8 +11937,8 @@
 .text libfw89_appstore.a emit.c.obj .text.appstore_package_at 0x455c78 228
 .text libfw89_appstore.a emit.c.obj .text.appstore_pkg_check 0x455f60 104
 .text libfw89_appstore.a emit.c.obj .text.appstore_pkg_open 0x455d5c 508
-.text libfw89_appstore.a emit.c.obj .text.appstore_pkg_read 0x4560e0 696
-.text libfw89_appstore.a emit.c.obj .text.appstore_pkg_sum 0x455fc8 280
+.text libfw89_appstore.a emit.c.obj .text.appstore_pkg_read 0x90248 972
+.text libfw89_appstore.a emit.c.obj .text.appstore_pkg_sum 0x900f4 340
 .text libfw89_appstore.a emit.c.obj .text.at 0x454498 16
 .text libfw89_appstore.a emit.c.obj .text.cache 0x4545d8 80
 .text libfw89_appstore.a emit.c.obj .text.crc32_add 0x45451c 104
@@ -11937,7 +11946,7 @@
 .text libfw89_appstore.a emit.c.obj .text.emitted 0x4548a8 216
 .text libfw89_appstore.a emit.c.obj .text.hdr 0x4544a8 20
 .text libfw89_appstore.a emit.c.obj .text.head_of 0x455370 92
-.text libfw89_appstore.a emit.c.obj .text.local_header 0x45466c 96
+.text libfw89_appstore.a emit.c.obj .text.local_header 0x9008c 104
 .text libfw89_appstore.a emit.c.obj .text.main_module 0x4547f0 60
 .text libfw89_appstore.a emit.c.obj .text.manifest_walk 0x8af28 460
 .text libfw89_appstore.a emit.c.obj .text.member 0x455594 172
@@ -11953,6 +11962,7 @@
 .text libfw89_appstore.a emit.c.obj .text.same_bundle 0x4547cc 36
 .text libfw89_appstore.a emit.c.obj .text.shdr 0x4544d4 72
 .text libfw89_appstore.a emit.c.obj .text.strtab_piece 0x455278 248
+.text libfw89_appstore.a emit.c.obj .text.sum_read 0x90040 76
 .text libfw89_appstore.a emit.c.obj .text.symtab_piece 0x454f20 856
 .text libfw89_appstore.a emit.c.obj .text.up4 0x454444 12
 .text libfw89_appstore.a emit.c.obj .text.view 0x4546cc 92
@@ -12250,6 +12260,7 @@
 .text libfw89_audiod_decoder.a mp3_synth.c.obj .text.dequantize 0x3f97fc 432
 .text libfw89_audiod_decoder.a mp3_synth.c.obj .text.imdct 0x3f92a0 732
 .text libfw89_audiod_decoder.a mp3_synth.c.obj .text.mac 0x3f914c 52
+.text libfw89_audiod_decoder.a mp3_synth.c.obj .text.mp3_synth_coefs 0x8feb4 396
 .text libfw89_audiod_decoder.a mp3_synth.c.obj .text.mp3_synth_job_words 0x3f99ac 136
 .text libfw89_audiod_decoder.a mp3_synth.c.obj .text.mp3_synth_run 0x3f9a34 664
 .text libfw89_audiod_decoder.a mp3_synth.c.obj .text.mp3_synth_segment 0x3f9ccc 292

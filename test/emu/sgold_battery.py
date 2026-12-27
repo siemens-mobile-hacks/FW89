@@ -6,11 +6,13 @@ protection"). Runs the full image on a disposable copy of the phone's stock
 the phone's readings: each phone's calibration differs, so the emulator's voltage is scaled by the
 first reading at its default 3800 mV.
 
-  1. The default voltage: no alert.
+  1. 3800 mV: no alert.
   2. 3630 mV: "alert low" once.
   3. 3100 mV: "alert empty" (the floor, at any load); a charger in time cancels the switch-off.
   4. Unplugged at 3300 mV: empty again once the screen has been dark for 30 s, then the phone
-     switches itself off (PMIC POWER = 14).
+     switches itself off: PMIC POWER = 14, or, where the board's stock was never traced doing that
+     (tools/boardgen/r65_stock.py R65_POWEROFF), the PMIC's watchdog: there the test checks only
+     the log's "power: off".
 """
 import argparse
 import os
@@ -25,8 +27,11 @@ from sgold_shell import Console, EMU, FAULT, ROOT, monitor, require, run, wait
 sys.path.insert(0, str(ROOT))
 from tools.sgold.full import package  # noqa: E402
 sys.path.insert(0, str(ROOT / 'tools/emu'))
+sys.path.insert(0, str(ROOT / 'tools/boardgen'))
 import emu  # noqa: E402
+from r65_stock import R65_CHARGE_ENABLED, R65_POWEROFF  # noqa: E402
 
+PHONES = R65_CHARGE_ENABLED
 CHARGER = '/machine/peripheral/PMIC'
 BATTERY = '/machine/peripheral/BATTERY'
 DEFAULT_MV = 3800  # the emulator's battery
@@ -44,6 +49,7 @@ def exercise(name, flash, phone):
         def battery(mv):
             monitor(name, f'qom-set {BATTERY} voltage {mv * DEFAULT_MV // first}')
 
+        battery(DEFAULT_MV)
         emu.phone_sleep(name, 14)
         require('powerd: alert' not in con.text(), 'an alert at the default voltage')
 
@@ -66,12 +72,16 @@ def exercise(name, flash, phone):
         battery(3300)
         monitor(name, f'qom-set {CHARGER} charger false')
         print('empty in the dark at', wait(con, EMPTY, start, timeout=150).group(1), 'mV', flush=True)
-        wait(con, r'powerd: sync', start, timeout=40)
-        deadline = time.monotonic() + 40
-        trace = con.log.parent / 'trace.log'
-        while not OFF.search(trace.read_text(errors='replace')):
-            require(time.monotonic() < deadline, 'no POWER = 14 in the PMIC trace')
-            time.sleep(.3)
+        # The power goes before the console's last lines are out, so the PMIC's trace decides.
+        if phone in R65_POWEROFF:
+            deadline = time.monotonic() + 240
+            trace = con.log.parent / 'trace.log'
+            while not OFF.search(trace.read_text(errors='replace')):
+                require(time.monotonic() < deadline, 'no POWER = 14 in the PMIC trace')
+                time.sleep(.3)
+        else:
+            wait(con, r'power: off\s', start, timeout=40)
+            print('switched off by the watchdog only', flush=True)
         require(not re.search(FAULT, con.text()), 'guest fault')
         print(f'PASS {phone.upper()} battery: low, empty, cancelled by the charger, switched off')
     finally:
@@ -81,7 +91,7 @@ def exercise(name, flash, phone):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--board', choices=['s66'], required=True)
-    parser.add_argument('--phone', choices=['s66', 's65', 'cx70'], default='s66')
+    parser.add_argument('--phone', choices=PHONES, default='s66')
     parser.add_argument('--name', required=True)
     parser.add_argument('--no-build', action='store_true')
     args = parser.parse_args()

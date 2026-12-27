@@ -8,6 +8,8 @@
 #include <board.h>
 #include <platform/power.h>
 
+#include "adc_offset.h"
+
 #define BLOCK_HEADER   0x1Cu
 #define ENTRY_HEADER   4u
 #define TYPE_BATTERY   0u
@@ -25,21 +27,13 @@
 #define LIGHT_FIRST_MV 3500
 #define LIGHT_STEP_MV  400
 
-#define ADC_MID          0x800
-#define ADC_OFFSET_LIMIT 30
-
 /*
  * The two conversions are mirror images around the middle code; their mean less the middle is
  * the ADC's offset, which the stock clamps to +-30 before subtracting it from every channel's
  * code, the battery's included (doc/hw/battery.md facts 11, 30).
  */
 static int effective(uint16_t normal, uint16_t inverted) {
-	int offset = (normal + inverted) / 2 - ADC_MID;
-	if (offset > ADC_OFFSET_LIMIT)
-		offset = ADC_OFFSET_LIMIT;
-	if (offset < -ADC_OFFSET_LIMIT)
-		offset = -ADC_OFFSET_LIMIT;
-	return normal - offset;
+	return normal - adc_offset_clamp(adc_offset(normal, inverted));
 }
 
 int power_battery_mv(uint16_t normal, uint16_t inverted, const struct power_calibration *cal) {
