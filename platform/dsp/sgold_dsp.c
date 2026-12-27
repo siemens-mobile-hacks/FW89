@@ -14,6 +14,7 @@
 #include <platform/dsp.h>
 #include <platform/power.h>
 
+#include "dsp_internal.h"
 #include "stream.h"
 
 #define S66_MASK 0x0602
@@ -63,5 +64,9 @@ int dsp_init(void) {
 	hal_dsp_shared_fill(0, 0, 768);
 	hal_log(HAL_LOG_INFO, "sgold: DSP mask %04x accepted %u records, branch %04x",
 	        mask, stream.records, stream.branch);
+	return 0;
+}
+
+uint32_t dsp_restart_count(void) {
 	return 0;
 }

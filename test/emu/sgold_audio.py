@@ -115,8 +115,9 @@ def spectrum(wav):
 
 
 def amplifier(trace):
-    return re.findall(r'\[\s*([0-9.]+)\] \[PMIC\] WRITE\[1\] 50: ([0-9A-F]{2})',
+    changes = re.findall(r'\[\s*([0-9.]+)\] \[PMIC\] WRITE\[1\] 50: ([0-9A-F]{2})',
                          trace.read_text(errors='replace'))
+    return changes[1:] if changes[:1] and changes[0][1] == '39' else changes  # the PMIC's start image
 
 
 def intervals(changes):
@@ -124,6 +125,10 @@ def intervals(changes):
 
 
 def verify_audio(path, board, log):
+    reports = re.findall(r'audiod: local ms=\d+ played=(\d+) queue gaps=(\d+)', log)
+    print('audio reports (played ms, gaps)', reports)
+    require(reports and all(int(played) > 1000 and gaps == '0' for played, gaps in reports),
+            'no clean playback report')
     # The amplifier's step for audiod's (out_sgold.c): the last ones are the stock's own.
     step = int(re.search(r'audio: s66 start rate=16000 step=(\d+)', log)[1])
     steps = r65_stock.R65_SPEAKER[board][1]

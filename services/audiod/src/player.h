@@ -130,6 +130,8 @@ struct player_out_ops {
 	int (*capture_start)(void *ctx, unsigned int rate, unsigned int output);
 	int (*capture_read)(void *ctx, int16_t *pcm, size_t cap, uint64_t *t_us, unsigned int timeout_ms);
 	int (*capture_stop)(void *ctx);
+	bool capture_amr; /* rate may be AUDIOD_CAPTURE_AMR: capture_read() gives a frame's words */
+	size_t stack; /* the output thread's; 0: AUDIOD_STACK_OTHER */
 	void (*aac_source)(unsigned rate, unsigned bitrate);
 	unsigned (*aac_limit)(void);
 	unsigned (*preferred_rate)(void);
@@ -189,6 +191,8 @@ int player_open_feed(struct player *p, struct audiod_feed *feed, uint32_t start_
 int player_play(struct player *p);
 int player_pause(struct player *p);
 int player_stop(struct player *p);
+/* The phone goes off: ends a recording and waits a moment for its reader to let go of it. */
+void player_capture_off(struct player *p);
 /* A connected call has the audio path, on this output; its level is player_set_call_volume()'s. */
 void player_voice(struct player *p, bool active, unsigned int output, bool muted);
 /* The calls' own level, 1 to AUDIOD_CALL_VOLUME_MAX. */

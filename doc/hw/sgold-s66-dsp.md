@@ -66,7 +66,8 @@ copy carried mono 440 Hz tones. The original control stayed unchanged.
   after priming the first buffer, A10C0BF4 sends command 25 on the second
   mailbox with argument 3 changed to 3. It returns to 0 at 57.608169.
   A10C0A18 sets 2A with 0 during output, 1 on stop. A10C09C0 sets 28
-  with 4000,0,5,5 and on stop 0,0,5,1. A10C09F4 sets 29 with 1B7A,2000.
+  with 4000,0,5,5 and on stop 0,0,5,1. A10C09F4 sets 29 with the unit's
+  calibration ([sgold-board-facts.md](sgold-board-facts.md) fact 41).
   Stock also loads tuning coefficients through 2B and 2C. No coefficients
   from the control are distributed with FW89.
 * A0A24560 selects 60 hex halfwords. A082C328 copies blocks to F600145A
@@ -235,6 +236,77 @@ not a hang. With a better battery five plays ran with every DSP command
 acknowledged, 50–52 refill interrupts per second, 50=83 on and 50=B9
 off, no write errors, and normal power-off. Use a well-charged, healthy
 cell for speaker tests.
+
+## The microphone
+
+The stock's voice recorder. Addresses S66 v34 (Ghidra; the program's code equals the clean dump there), P:
+and D: mask ROM 0602 (the bsp's listing `rom/dsp/0602.txt`). "Traced" is the stock S66 v34 in the emulator,
+My MEdia → Audio → Options → Record Audio, with DSP, PMIC, SCU, CGU and GPIO traced.
+
+1. **The DSP records AMR only.** The dispatcher of command 19 (P:1B22, P:5A2A–5A66) tests 0003, 0300, 0400,
+   0040, 0602 and 0501: the PCM recorder (0010) and the frame copy (000C) of mask ROM 0801 aren't there. Bit 8
+   encodes, bit 9 decodes, bits 12–14 are the AMR mode. The encoder takes 160 samples at D:2A48 (P:5C02),
+   8 kHz.
+2. **Order** (traced): the I2S pins 31–34; the script's "on" (`audio_routing_set_active_source`); command 19,
+   seven words `0100 7FFF 0 0 0 0 0`, on the output pipe (`voice_memo_start_capture` A12860DC); at the end command
+   19 with the one word 0 (`voice_memo_finish_capture` A1285FB0), then the script's "off". There is no wait
+   between them: the start comes while the PMIC's writes are still in the queue. The DSP runs on the PLL
+   (CGU_CON2 2000E172), as for playback.
+3. **The mode** is `m100` for AMR mode m, 0 to 7 (`SndRec_Amr_SetCodecMode` A1286668); the S66 records in mode 0,
+   4.75 kbit/s. `SndRec_Amr_SetInfo` A128626C adds 8000 when its caller asks. The last six words are what the script stored (DSetVmPar).
+4. **A frame** is ready when COM flag 14 (4000) is set: the DSP writes 17 words to D:D8D7 (shared word D7,
+   F60011AE), unless the flag is still set, when the frame is dropped (P:5D5B–5D6A). It then raises interrupt line 3
+   (P:5D97; SCU F44000DC). Traced: the first 22 ms after the start, then every 20 ms.
+5. **Taking it.** The interrupt (`dsp_interrupt3_lisr` A1044E9C) acknowledges with 4000 and wakes the handler
+   `voice_memo_consume_capture_frame` A1286408: nothing if the flag isn't set; the frame's type is bits 3–6 of the
+   first word; its bytes go into the .amr file as they are; then COM_CLR 4000. The stock has no time-out for a
+   frame that doesn't come.
+6. The functions that Ghidra calls `SndRec_Pcm_*` (A0BE2BD0–A0BE32F0) send mode 0200 and write frames to
+   F60011D0 with flag 13: they are the AMR player.
+7. **The route** is the script's with AudioMode VM_Only, UL_Source IntMic, VoiceMemo RecAmr, MicMute MuteOff; the trace has
+   exactly the simulated commands and writes. What differs between the phones is
+   [sgold-board-facts.md](sgold-board-facts.md) fact 38.
+8. **The microphone's supply** (`PASIC_SetVoltage` A1006D40, supply 12) is bit 4 of PMIC 07 or bit 6 of 4D by the
+   identification (fact 39 there). 07 also has the light's step-up; the stock keeps one shadow for both.
+
+**Other stocks.** The start function's first 40 bytes are the same in all 15 clean dumps (S65 v58 A11A7FF0, CX65
+v50 A119B26C, C65 v56 A11AAAC0, C75 v24 A08F0E64, CX75 v25 A096B02C, SK65 v50 A0A13CDC and so on); start, stop
+and frame code of the CX75 v25 decompile to the same.
+
+**FW89** (`platform/dsp/sgold_mic.c`, `hal_sgold_microphone()`) sends the same in the same order.
+`test/emu/sgold_mic.py` compares its commands and writes with the phone's own script. Meant differences:
+
+- AMR mode 7 (12.2 kbit/s), the best of the eight modes the stock's code knows, instead of 0.
+- The PMIC's writes are done before command 25 and the start; the stock's are still under way.
+- The reset has commands 28 and 2A as the S66's on every phone; the CX65, CX70 and M65 leave both out, the
+  C65, C72, S65, SK65, SL65 and SP65 the 28.
+- The light's supply bits in 07 are read from the PMIC instead of a shadow. A transfer that fails is tried
+  three times, where the stock restarts the phone.
+- No frame for 2 s ends the recording with an error, what was recorded stays; the stock waits for ever.
+- A filter of FW89's own on the C65, C72, C6V, SL65 and SK65, within 1 dB of the stock's.
+- The DSP runs the S66's patch stream on every phone (below).
+
+A recording leaves `microphone on ok=… id=… bias=… 48=… 4a=… 4b=…` (read back) and
+`microphone: N frames, … late, … lost` in the log.
+
+## The streams of the other stocks
+
+Each SGOLD stock loads one patch stream, found by its form (`tools/dsp_bundle.py`) and compared record by
+record. The first record is P:0000, 100 words, and all branch to 0020.
+
+| Bytes | SHA-256 | Stocks and place |
+|---|---|---|
+| 8000 | 693f539c6bd9… | C65 v56 A130BFCC, CX65 v50 A13B2552, CX70 v56 A13240DC, M65 v58 A13B2A1E, S65 v58 A13E9C50, SK65 v50 A0B58F30, SL65 v53 A13BA75E, SP65 A13E2A58 |
+| 8202 | 6f83d473ee65… | C72 v22 A1326650, C75 v24 A0C55030, CF75 v23 A0C5EF58, CX75 v25 A0D07080, M75 v25 A0D0533C, ME75 v22 A0C53600 |
+| 8118 | d4fcf754dfc9… | CX75 v13 |
+| 9192 | 63b53f6e21d9… | S66 v34 A11A8886, the one FW89 loads on every phone |
+| 9192 | fcda3e6aa12b… | C6V A1400F68 |
+
+They hook the ROM through the same table at P:0FE0. With the code's own addresses taken out, these
+hooks still differ: 584E and 58DB (the 8202 and 8118 streams), 5875 and 5877, the AMR coder and decoder (the
+same two), 5895, the interrupt entry, 58D3, the radio and interrupt service (the S66's and C6V's against the
+others), 58D4, the codec clock's sync (C6V). The 8202 stream has data at D:3A1D–3A1F that the others don't.
+What the differences do hasn't been read; recording, playback and call speech run through them.
 
 ## Stock MIDI
 

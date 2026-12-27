@@ -1533,7 +1533,7 @@ Details: [stock-differences.md](stock-differences.md).
 **Decision (owner, 2026-12-26: the highest quality the phone supports):** 16 kHz, 16-bit mono everywhere. No
 SGOLD2 phone's converter was found to give more. The stock's own apps record 8 kHz AMR.
 
-- **Voice recorder writes PCM WAV** (32 KB a second), exactly what the converter gave. *Small files*, IMA
+- **Voice recorder writes PCM WAV** (32 KB a second), exactly what the converter gave. On SGOLD it writes AMR (D206). *Small files*, IMA
   ADPCM at the same 16 kHz (8 KB a second), is an option.
 - **Videos have AAC at 16 kHz, 64 kbit/s.** It costs about one picture a second at 320 × 240.
 - **Not proven on a phone:** the emulator can't show the real converter's bandwidth. If 16 kHz gives nothing
@@ -1944,3 +1944,10 @@ What already lies in Bluetooth's queue is still lost when the link stands still 
 
 For the same reason the decoder's overload rule may not use up sound that is there: the UI is slow for a
 moment instead. [audiod.md](audiod.md#buffering)
+
+## D206. An SGOLD phone records .amr at 12.2 kbit/s, without a quality choice
+
+The DSP's recorder gives 8 kHz AMR frames, the way each of these phones' own stock records. Decoding them only to
+store a WAV would take 10 to 20 times the space of the small disk and add nothing. 12.2 kbit/s is the
+best of the DSP's eight modes and already 95 KB a minute, so *Small files* (D157) has nothing to offer
+there and is hidden. [hw/sgold-s66-dsp.md](hw/sgold-s66-dsp.md)
