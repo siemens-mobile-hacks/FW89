@@ -41,7 +41,7 @@ size_t mp3_synth_job_words(const uint16_t *job) {
 	return words;
 }
 
-static bool dequantize(int32_t *x, const uint16_t *segs, unsigned nsegs, const uint16_t *values,
+static bool dequantize(int *x, const uint16_t *segs, unsigned nsegs, const uint16_t *values,
         unsigned count) {
 	memset(x, 0, MP3_SYNTH_SAMPLES * sizeof(*x));
 	unsigned at = 0;
@@ -63,7 +63,7 @@ static bool dequantize(int32_t *x, const uint16_t *segs, unsigned nsegs, const u
 	return true;
 }
 
-static void alias(int32_t *x, int bounds) {
+static void alias(int *x, int bounds) {
 	for (int sb = 1; sb <= bounds; sb++) {
 		for (int i = 0; i < 8; i++) {
 			int32_t lo = x[18 * sb - 1 - i], hi = x[18 * sb + i];
@@ -76,9 +76,10 @@ static void alias(int32_t *x, int bounds) {
 }
 
 /* IMDCT, window and overlap of each subband, in place; then frequency inversion. */
-static void imdct(int32_t *x, int32_t *overlap, int block, bool mixed) {
+static void imdct(int *x, int32_t *overlap, int block, bool mixed) {
 	for (int sb = 0; sb < 32; sb++) {
-		int32_t *X = x + 18 * sb, z[36] = {0};
+		int *X = x + 18 * sb;
+		int32_t z[36] = {0};
 		if (block == 2 && !(mixed && sb < 2)) {
 			for (int w = 0; w < 3; w++) {
 				int32_t y[6];
@@ -116,7 +117,7 @@ static void imdct(int32_t *x, int32_t *overlap, int block, bool mixed) {
 	}
 }
 
-static void polyphase(struct mp3_synth *s, int ch, const int32_t *x, int16_t *pcm, int stride) {
+static void polyphase(struct mp3_synth *s, int ch, const int *x, int16_t *pcm, int stride) {
 	for (int t = 0; t < 18; t++) {
 		int32_t e[16], o[16];
 		for (int k = 0; k < 16; k++) {
@@ -148,41 +149,50 @@ static void polyphase(struct mp3_synth *s, int ch, const int32_t *x, int16_t *pc
 	}
 }
 
-int mp3_synth_run(struct mp3_synth *s, const uint16_t *job, size_t words, int16_t *pcm) {
+int mp3_synth_coefs(const uint16_t *job, size_t words, int *left, int *right) {
 	size_t need = mp3_synth_job_words(job);
 	if (!need || words < need)
 		return -1;
 	uint16_t flags = job[MP3_JOB_FLAGS];
 	int channels = flags & MP3_JOB_STEREO ? 2 : 1;
 	bool dequant = flags & MP3_JOB_DEQUANT;
-	if (flags & MP3_JOB_RESET) {
-		memset(s->overlap, 0, sizeof(s->overlap));
-		memset(s->ring, 0, sizeof(s->ring));
-		memset(s->pos, 0, sizeof(s->pos));
-	}
+
 	const uint16_t *data = job + MP3_JOB_HEADER;
 	for (int ch = 0; ch < channels; ch++) {
+		int *x = ch ? right : left;
 		unsigned count = job[MP3_JOB_COUNT0 + ch];
 		if (dequant) {
 			unsigned segs = job[MP3_JOB_SEGS0 + ch];
-			if (!dequantize(s->x[ch], data, segs, data + segs * MP3_SEG_WORDS, count))
+			if (!dequantize(x, data, segs, data + segs * MP3_SEG_WORDS, count))
 				return -1;
 			data += segs * MP3_SEG_WORDS + count;
 		} else {
 			for (unsigned i = 0; i < MP3_SYNTH_SAMPLES; i++) {
 				uint32_t v = i < count ? data[2 * i] | (uint32_t)data[2 * i + 1] << 16 : 0;
-				s->x[ch][i] = (int32_t)v;
+				x[i] = (int32_t)v;
 			}
 			data += 2 * count;
 		}
 	}
 	if (dequant && (flags & MP3_JOB_MS) && channels == 2) {
 		for (int i = 0; i < MP3_SYNTH_SAMPLES; i++) {
-			int32_t m = s->x[0][i], d = s->x[1][i];
-			s->x[0][i] = wrap((int64_t)m + d);
-			s->x[1][i] = wrap((int64_t)m - d);
+			int32_t m = left[i], d = right[i];
+			left[i] = wrap((int64_t)m + d);
+			right[i] = wrap((int64_t)m - d);
 		}
 	}
+	return channels;
+}
+
+int mp3_synth_run(struct mp3_synth *s, const uint16_t *job, size_t words, int16_t *pcm) {
+	if (!mp3_synth_job_words(job) || words < mp3_synth_job_words(job))
+		return -1;
+	if (job[MP3_JOB_FLAGS] & MP3_JOB_RESET) {
+		memset(s->overlap, 0, sizeof(s->overlap));
+		memset(s->ring, 0, sizeof(s->ring));
+		memset(s->pos, 0, sizeof(s->pos));
+	}
+	int channels = mp3_synth_coefs(job, words, s->x[0], s->x[1]);
 	for (int ch = 0; ch < channels; ch++) {
 		int block = job[MP3_JOB_BLOCK0 + ch] & 3;
 		bool mixed = job[MP3_JOB_BLOCK0 + ch] & 4;
@@ -190,7 +200,7 @@ int mp3_synth_run(struct mp3_synth *s, const uint16_t *job, size_t words, int16_
 		imdct(s->x[ch], s->overlap[ch], block, mixed);
 		polyphase(s, ch, s->x[ch], pcm + ch, channels);
 	}
-	return 0;
+	return channels < 0 ? -1 : 0;
 }
 
 int mp3_synth_segment(uint16_t *seg, int len, int out, int stride, int gain, unsigned max) {

@@ -82,16 +82,22 @@ holds, whose state it holds, refusals and retries.
 - **State.** The DSP keeps each channel's overlap and filter rows between jobs. A cookie ties that
   state to one stream: another stream, a seek, a new overlay or a traffic channel restart it with
   the job's reset flag.
-- **A job that can't run** (a traffic channel holds the XRAM, a timeout, an error):
-  `mp3_synth_run()` synthesizes the rest of that frame on the ARM from its own state.
+- **A job that can't run** (a traffic channel holds the XRAM, a timeout, an error): Helix's own
+  synthesis runs the rest of that frame from the jobs, whose coefficients are Helix's
+  (`mp3_synth_coefs()`).
 - **Before each frame** the decoder asks the driver whether a job would run now (`dsp_mp3_granule()`
-  without a job). If not, that frame and the 16 after it (0.4 s at 44.1 kHz) go through Helix's own
-  synthesis (`MP3SetDsp()` without operations), and so does every frame for 16 frames after a
-  refused job. Then the next frame asks again. The C model can't replace Helix there: a packet
-  channel refuses jobs for seconds, and the model takes 14 ms per stereo granule in the EL71
-  emulator against the granule's 13.1 ms at 44.1 kHz.
-- **Each switch restarts the synthesis state**: the overlap and the window's history start from
-  zero (Helix's too), a transient of about two granules.
+  without a job). If not, that frame and the 16 after it (0.4 s at 44.1 kHz) go through Helix alone
+  (`MP3SetDsp()` without operations), and so does every frame for 16 frames after a refused job.
+  Then the next frame asks again. The C model can't replace Helix there: a packet channel refuses
+  jobs for seconds, and the model takes 14 ms per stereo granule in the EL71 emulator against the
+  granule's 13.1 ms at 44.1 kHz.
+- **Each switch hands the state over.** A granule's PCM depends on the two granules before it: the
+  overlap reaches one back, the polyphase window 15 of its 18 slots further. A synthesis that began
+  from zero would fade in over them, 26 ms of near silence at 44.1 kHz. So Helix, taking over, first
+  runs the last two jobs, which the decoder keeps, and drops their PCM. When the DSP takes jobs
+  again, or had its state restarted between two jobs, it gets the first two granules as usual, but
+  their PCM is Helix's: the DSP then has the state for the third. What plays stays within 2 LSB of
+  Helix alone. A refused granule costs the ARM three of Helix's, the DSP's return two.
 - **Errors** other than a refused command (below) turn that codec's DSP path off until the DSP
   restarts. After two timeouts without a successful job in between, across DSP restarts, the codec
   stays on the ARM until the phone reboots (`dsp: MP3 on ARM until reboot`): one recovery is tried,
@@ -253,7 +259,8 @@ files; `--container FILE` also writes all records for the Teakra test.
   equal the model's synthesis through the FIFO with the gain ramp, word for word.
 - [Host decoder tests](../test/host/audio/test_decoders.py) `Mp3Dsp` decode every MP3 fixture
   with Helix and the model as the DSP ([mp3model.c](../test/host/audio/mp3model.c)): at least
-  80 dB against FFmpeg (80.7–82.9 dB measured; pvmp3 83.5–87.5 dB), refusals and seeks.
+  80 dB against FFmpeg (80.7–82.9 dB measured; pvmp3 83.5–87.5 dB). With refused jobs, seeks and
+  another stream's jobs in between (`pcmdec -M`, `-L`) the PCM must stay within 2 LSB of Helix alone.
   `test_direct` (`pcmdec -X`): the frames each granule plays must be the PCM the decoder gives
   otherwise, after seeks too. `audiod.render`'s `test_direct` plays MP3s through audiod's player
   with the model as the DSP: word for word the ARM path's output at full volume and after a seek,
@@ -267,6 +274,8 @@ files; `--container FILE` also writes all records for the Teakra test.
   must play at 22.05 kHz, clean. A tone at volume 20 then 12 must drop by the same amount with
   direct output as on the ARM path. The emulated graph doesn't give two files the same level: a WAV
   and an MP3 of the same tone come out 1.1 dB apart, so compare one file on both paths.
+- `aac_dsp_test.py --handover mp3` ([aac-dsp.md](aac-dsp.md)) plays a tone with readback while the
+  packet channel takes the DSP and gives it back: every 4 ms must be within 1 dB of the median.
 - `fw89 dsp-info` shows pcm `direct=` (blocks answered from the FIFO), `direct_max_us=` (the
   longest answer) and `direct_gain=`, and mp3 `readback=` and `direct=` (jobs). `fw89 audio
   status` ends with `direct=1` while direct output plays, and `fw89 audio stats` with `direct=`

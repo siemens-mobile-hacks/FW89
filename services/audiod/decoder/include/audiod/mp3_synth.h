@@ -47,13 +47,17 @@ struct mp3_synth {
 	int32_t overlap[2][MP3_SYNTH_SAMPLES];
 	int32_t ring[2][16][32];
 	uint8_t pos[2];
-	int32_t x[2][MP3_SYNTH_SAMPLES];
+	int x[2][MP3_SYNTH_SAMPLES]; /* int: Helix's type */
 };
 
 void mp3_synth_reset(struct mp3_synth *s);
 
 /* Words of a well-formed job, from its header; 0 if the header is malformed. */
 size_t mp3_synth_job_words(const uint16_t *job);
+
+/* The job's coefficients, MP3_SYNTH_SAMPLES per channel in Helix's order and scale (right only of
+ * a stereo job). Its channels, -1 if the job is malformed. */
+int mp3_synth_coefs(const uint16_t *job, size_t words, int *left, int *right);
 
 /* Runs a job like the DSP: 576 frames of interleaved PCM. -1 if the job is malformed. */
 int mp3_synth_run(struct mp3_synth *s, const uint16_t *job, size_t words, int16_t *pcm);

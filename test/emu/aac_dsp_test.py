@@ -15,8 +15,8 @@ busy at open; the PCM differs from the DSP's) and must still give every frame. D
 it must match the model exactly, and the DSP must take jobs again after it. A play through
 audiod across a packet channel must end normally.
 
---handover: a tone plays from the start of the phone through its first packet channels, with the
-DSP's PCM read back (audio.dsp_decoders = 3): the synthesis moves between the DSP and the ARM and
+--handover aac|mp3: a tone plays from the start of the phone through its first packet channels, with
+the DSP's PCM read back (audio.dsp_decoders = 3): the synthesis moves between the DSP and the ARM and
 the level must not move.
 """
 import argparse
@@ -41,6 +41,7 @@ INFO = re.compile(r'dsp-info: aac frames=(\d+) fallback=(\d+) errors=(\d+) slice
 AAC = re.compile(r'dsp-info: aac .*readback=(\d+) direct=(\d+)')
 TONE_HZ = 997
 HANDOVER_S = 30
+HANDOVER_FILES = {'aac': 'play.m4a', 'mp3': 'play.mp3'}
 FADE_IN_S = 3  # the S75's loudspeaker (doc/hw/dsp-audio-s75.md fact 14)
 LEVEL_DB = 1
 
@@ -72,6 +73,7 @@ def fixtures(data, long_tone):
            '+0.05*(random(1)-0.5):s=48000:d=2', '-c:a', 'aac', '-b:a', '96k', data / 'clicks.aac')
     ffmpeg('-f', 'lavfi', '-i', f'sine=frequency={TONE_HZ}:sample_rate=44100:duration={long_tone}',
            '-ac', '2', '-c:a', 'aac', '-b:a', '128k', data / 'play.m4a')
+    ffmpeg('-i', data / 'play.m4a', '-c:a', 'libmp3lame', '-b:a', '128k', data / 'play.mp3')
     ffmpeg('-f', 'lavfi', '-i', 'sine=frequency=500:sample_rate=44100:duration=1', '-ac', '2',
            '-c:a', 'flac', data / 'switch.flac')
     ffmpeg('-f', 'lavfi', '-i', 'sine=frequency=600:sample_rate=44100:duration=1', '-ac', '2',
@@ -92,8 +94,9 @@ def decode(ph, path, backend=None, timing=False):
     return pcm, result
 
 
-def aac_info(ph):
-    m = INFO.search(ph.cmd('fw89 dsp-info', r'dsp-info: aac ') or '')
+def aac_info(ph, codec='aac'):
+    line = ph.cmd('fw89 dsp-info', rf'dsp-info: {codec} [^\r\n]*[\r\n]') or ''
+    m = INFO.search(line.replace(f': {codec}', ': aac').replace('granules=', 'frames='))
     return tuple(map(int, m.groups())) if m else None
 
 
@@ -235,26 +238,27 @@ def check_gprs(ph, streams):
     return None
 
 
-def check_handover(ph):
+def check_handover(ph, codec):
     """Plays the tone while layer 1 takes the DSP and gives it back."""
-    if ph.cmd('fw89 audio play /data/play.m4a', r'audio: play -?\d+') != 'audio: play 0':
-        return 'play play.m4a'
+    name = HANDOVER_FILES[codec]
+    if ph.cmd(f'fw89 audio play /data/{name}', r'audio: play -?\d+') != 'audio: play 0':
+        return f'play {name}'
     deadline = PhoneDeadline(ph.name, HANDOVER_S + 20)
     while ph.state() != 'stopped':
         if deadline.expired():
-            return 'play.m4a did not end'
+            return f'{name} did not end'
         time.sleep(0.5)
-    info = aac_info(ph)
-    frames = HANDOVER_S * 44100 // 1024
-    print(f'aac handover: {info}, {frames} frames', flush=True)
+    info = aac_info(ph, codec)
+    frames = HANDOVER_S * 44100 // (1024 if codec == 'aac' else 576)
+    print(f'{codec} handover: {info}, {frames} jobs', flush=True)
     if not info or not info[0]:
-        return 'no frame on the DSP'
+        return 'no job on the DSP'
     if info[0] >= frames - 16:
         return 'no packet channel during the play (SKIP)'
     return None
 
 
-def check_level(wav, seconds):
+def check_level(wav, seconds, codec):
     """The tone's amplitude in every 4 ms, against its median."""
     rate, x = audio.read_wav(wav)
     spans = tones(x, rate, TONE_HZ, seconds - FADE_IN_S - 0.5)
@@ -269,13 +273,13 @@ def check_level(wav, seconds):
     level = np.hypot(*np.linalg.lstsq(basis, x.T, rcond=None)[0])
     db = 20 * np.log10(np.maximum(level, 1e-9) / np.median(level))
     bad = np.count_nonzero(np.abs(db) > LEVEL_DB)
-    print(f'aac handover level {db.min():+.2f} to {db.max():+.2f} dB, {bad * 4} ms outside '
+    print(f'{codec} handover level {db.min():+.2f} to {db.max():+.2f} dB, {bad * 4} ms outside '
           f'{LEVEL_DB} dB')
     return 'the level moved where the synthesis changed hands' if bad else None
 
 
 def check(a, base):
-    folder = 'aac-dsp-gprs' if a.gprs else 'aac-dsp-handover' if a.handover else 'aac-dsp-test'
+    folder = f'{a.handover or "aac"}-dsp-{"gprs" if a.gprs else "handover" if a.handover else "test"}'
     work = ROOT / 'build' / (a.board + '-debug') / folder
     data = work / 'data'
     (data / 'fw89var').mkdir(parents=True, exist_ok=True)
@@ -296,7 +300,7 @@ def check(a, base):
         if a.eq:
             return check_eq(ph)
         if a.handover:
-            error = check_handover(ph)
+            error = check_handover(ph, a.handover)
             if error:
                 return error
         elif a.gprs:
@@ -317,7 +321,7 @@ def check(a, base):
     finally:
         emu('stop', a.name)
     wav = ROOT / 'build/run' / a.name / 'audio.wav'
-    return check_level(wav, seconds) if a.handover else check_tone(wav, seconds)
+    return check_level(wav, seconds, a.handover) if a.handover else check_tone(wav, seconds)
 
 
 def main():
@@ -327,7 +331,7 @@ def main():
     parser.add_argument('--base')
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument('--gprs', action='store_true')
-    mode.add_argument('--handover', action='store_true')
+    mode.add_argument('--handover', choices=HANDOVER_FILES)
     mode.add_argument('--eq', action='store_true', help='exercise live EQ changes during direct AAC')
     parser.add_argument('--no-build', action='store_true')
     a = parser.parse_args()
@@ -342,7 +346,8 @@ def main():
         print(f'SKIP {a.board} {failure}')
         return 77
     print(f'FAIL {a.board} {failure}' if failure else
-          f'PASS {a.board} aac-dsp{" gprs" if a.gprs else " handover" if a.handover else ""}')
+          f'PASS {a.board} {a.handover or "aac"}-dsp'
+          f'{" gprs" if a.gprs else " handover" if a.handover else ""}')
     return int(bool(failure))
 
 
