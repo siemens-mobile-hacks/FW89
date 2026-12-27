@@ -3,7 +3,8 @@
 ## Summary
 
 The flash region the stock calls **EXIT** (EL71, E71, S68: A3FC0000–A3FFFFFF, 256 KiB; S75:
-A3FE0000–A3FFFFFF, 128 KiB) is a log-structured record store: the stock's exit (crash) history and
+A3FE0000–A3FFFFFF, 128 KiB; SGOLD: one
+128 KiB sector, fact 29) is a log-structured record store: the stock's exit (crash) history and
 the reasons of past power-offs. FW89's flash map calls it "EXIT" too (architecture.md §4) and keeps
 its crash reports there (decisions.md D101). The format with every rule a writer must keep is
 written up in siesexit's [doc/stock-exit.md](../../third_party/siesexit/doc/stock-exit.md); this
@@ -17,12 +18,12 @@ file keeps the facts with their addresses.
 - Records are appended behind each other; a record's last header byte is a status byte whose
   bits are only cleared (FF → FE → FC → F8 → F0 → E0 → C0). Nothing is overwritten in place.
 - When the block fills up the stock keeps about the newest 10 KiB, erases the block and writes
-  them back.
+  them back. The SGOLD's erases it and starts again.
 - The stock can show the log in its developer menu ("Exits" → "Exit Info") and export records as
   HTML files to `0:\Debug`. No AT/BFC reader was found.
 
 The same format is in all seven fullflashes checked (EL71v45 ×2, E71v45, S68v31, S68v52, S75v40,
-S75v47). FW89 writes its own records in it ("What FW89 does").
+S75v47), and with small differences in 107 SGOLD ones (facts 29–33). FW89 writes its own records in it ("What FW89 does").
 
 ## Layout
 
@@ -107,6 +108,11 @@ crashed process) stored from the block's end downwards; the record holds its loc
 | 26 | **The crash callbacks.** The fatal-exit handler A0560A34 runs up to 8 callbacks registered with A0560984 (function, priority), in the order of their priorities 1 to 5, before it fills the rest of its record and stops. Known: 2 the TPU (fact 27), 3 the SIM (fact 28), 4 the charge gate and 5 the click sound ([pmic.md](pmic.md) fact 38). | el71 | A0560A34, A0560984; registrations A0984780, SIMDD_Init A05795B0, A04FA58C, A04FA598 | from stock code |
 | 27 | **The transmitter in a crash** (A098471A, priority 2): TPU_TGER = the word at 0x3184 without the extra groups of 0x3188 ([gsm-l1.md](gsm-l1.md) fact 31), then TPU_PARAM = 1 (TINI, with FDIS clear, so the fade-out unit is on; it runs at 3), then TPU_FADE = 0. The counter keeps running. | el71 | A098471A–A0984730; literals A09849FC (0x3184), A0984A00 (F6400040) | from stock code; that the fade-out unit ends a transmission: inference from its name |
 | 28 | **The SIM in a crash** (A0579548, priority 3): the SIM module's clock on (SIM_CLC bit 0 clear), then SIM_CON bit by bit: UARTON off, SIMRST low, CLKHIGH clear, SIMON off (the card's clock), SIMIOL off (the I/O line). SIMEN stays, and the supply isn't switched: that needs the PMIC's I2C. | el71 | A0579548–A05795AC, A08071AC, A0807170 | from stock code |
+| 29 | **EXIT on the SGOLD** is one 128 KiB sector, the only one of its table entry, with a contiguous stream: 200000–220000 on layout A, 1FA0000–1FC0000 on layouts B, in every one of 107 distinct dumps. In both it shares its 2 MiB partition with EEFULL and stock volumes. 100 dumps have the header 01 00 01 F8; 7 factory-new ones (C65v12, S65v12, SK65v34, SL65v12 and v49, a clean ME75v22) have 00 00 01 F8. | s66, s65, sp65, cx65, cx70, m65, c65, c6v, c72, sl65, c75, me75, cf75, cx75, m75, sk65 | dumps; `tools/re/stock_volumes.py --check` | verified (dumps) |
+| 30 | **SGOLD records.** Only kinds 1, 2 (firmware info, L 60–7C) and 3 (exit, L F8) occur. An exit record's version byte is **3** in all of 15,125 (SGOLD2: 4), its type 1 (10,158), 2 (4,902), 8 (57) or 3 (8), **never 7**: an abort is type 2 with ExitCode 0x203, 0x205 or 0x206, FILE "Data_Abort!" and the like, ExitString "Address: 0x%08X" and the address at body +0C. A turn-off has 1 at body +0A and the texts of fact 24. | as 29 | dumps | verified (dumps) |
+| 31 | **The SGOLD's walker, statuses, order of writing and classes are the EL71's** (facts 3, 15, 16), and unknown kinds are only counted. **It never compacts.** Before a crash record it scans with the settings at A0B88590: 0x1FC bytes free and blank, else, or with a corrupt header, a second kind-1 record or one past the limit, **"Reg-Erase" of the whole region**; the sequence goes on (dumps restart at 519, 1038, 6229 …). At boot (EELITE block 0x153, else ROM A147C5D8) it wants 0x100 bytes, erases nothing for want of them, and then writes no turn-off record. A first record that isn't a kind-1 header, or one with a flag above 1, is erased at any scan. FW89's reserve of 0xFDC bytes (fact 19) is above both. | s66 | S66v34: scan step A142727C, start A1427A48, header A12F957C, next record A12F94F0, blank check A12F9A14, find A12F98D0, settings A1427078, space A1426FE0, known kinds A142719C, write step A0C5AC90, header write A0C5AF28, status A0C5B14C, exit record A14096A8, turn-off A12549E0, erase A137A6F0 | from stock code |
+| 32 | **A block header's flag** 1 stands for the whole region, 0 for its first 0x200 bytes, and any other is damage. The EL71 has the same rule in its mount scan. | s66, el71 | S66v34 A142727C; EL71v45 A055E770 | from stock code |
+| 33 | **The code of fact 31 is the same** in C65 v12, v54, v56; C6V v25; C72 v16, v22; C75 v22, v24, v47; CF75 v07, v10, v22, v23; CX65 v50; CX70 v25, v50, v56; CX75 v05, v12, v13, v25; M65 v58; M75 v12, v25; ME75 v22; S65 v12, v16, v25, v50, v58; S66 v54; SK65 v34, v50; SL65 v12, v43, v50, v53; SP65 v50, but for the order of some instructions and, on the 75 series, four structure offsets; the settings are equal. The prototype S66 v00 is compiled differently and has the same logic and crash settings (A1102E1C). | as 29 | functions compared with addresses masked | from stock code |
 
 ## What FW89 does
 
@@ -119,8 +125,11 @@ kind, numbered from 0, each whole with its own CRC-32, so what was written befor
 of the power is readable; number 0xFFFE is the line that says what was cut. A hang's exit record is
 type 2 with the thread's name as FILE and the watchdog's reason as ExitString.
 
-SGOLD flash images (D117) write the same records into a crash log sector of their own, not the
-stock's EXIT: [sgold-flash.md](sgold-flash.md#crash-log).
+On the SGOLD everything goes into the stock's EXIT too, with that stock's record version and types
+(`exitlog_as_stock()`, `exit_version` in the board table). The storage arms the sector
+(`fw89_sgold_storage.c`, `crashlog_arm()`) once the phone's map is known, if the flash is writable and
+the stock's table has EXIT where boardgen's `SGOLD_EXIT` does. Neither the drives nor the apps area
+have it.
 
 ### Consequences for FW89's own records
 
