@@ -979,7 +979,8 @@ static void reads_beside_erase(void) {
 	START({
 		CHECK(fw89_sgold_storage() == 0);
 		unsigned n = flashmap_refusals(r, 32);
-		CHECK(n > 10 && n < 32);
+		/* Seven places no volume may have, and the volumes' three outer ends: inside they touch. */
+		CHECK(n == 10);
 		for (unsigned i = 0; i < n; i++)
 			CHECK(r[i].err == FLASHMAP_ERR_REFUSED);
 	});
