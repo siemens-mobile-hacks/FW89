@@ -95,8 +95,8 @@ def key(mon, con, k, pattern=r'sgold: \w+ release'):
 
 def set_cap(mon, con, mhz):
     """Home > menu > Settings > Processor > the rate (from the default 104); back home with End."""
-    # # opens the grid's Settings slot wherever the cursor is; Processor is its seventh row.
-    for k in ['kp_enter', 'kp_divide'] + ['down'] * 6 + ['kp_enter']:
+    # # opens the grid's Settings slot wherever the cursor is; Processor is its eighth row.
+    for k in ['kp_enter', 'kp_divide'] + ['down'] * 7 + ['kp_enter']:
         key(mon, con, k)
     step = RATES.index(mhz) - RATES.index(104)
     mark = len(con.text())

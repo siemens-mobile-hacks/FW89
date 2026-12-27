@@ -73,24 +73,34 @@ static const struct fw89_screen_def log_def = {
 
 static const struct {
 	const char *label;
-	uint8_t strength;
+	uint16_t strength;
 	uint16_t ms;
 } pulses[] = {
         {"developer.vibra_weak", 30, 500},
         {"developer.vibra_medium", 60, 500},
         {"developer.vibra_strong", 100, 500},
         {"developer.vibra_long", 100, 3000},
+        {"developer.vibra_20", 100, 20},
+        {"developer.vibra_50", 100, 50},
+        {"developer.vibra_100", 100, 100},
+        {"developer.vibra_java_100", 100 | FW89_VIBRATE_JAVA, 100},
+        {"developer.vibra_java_500", 100 | FW89_VIBRATE_JAVA, 500},
 };
+#define PULSES    (sizeof(pulses) / sizeof(pulses[0]))
+#define DRIVE_MAX 84           /* the PMIC's full drive */
+static char drive[PULSES][16]; /* what each row's last pulse gave the motor */
 
 static void vibra_row(fw89_screen *s, unsigned i, struct fw89_row *r) {
 	(void)s;
 	r->icon = FW89_ICON_DEVICE_MOBILE;
 	r->label = fw89_tr(pulses[i].label);
+	r->sub = *drive[i] ? drive[i] : NULL;
 }
 
 static void vibra_build(fw89_screen *s) {
 	fw89_title(s, fw89_tr("developer.vibra"));
-	fw89_list(s, sizeof(pulses) / sizeof(pulses[0]), FW89_ROW_MENU, vibra_row, 0);
+	memset(drive, 0, sizeof(drive));
+	fw89_list(s, PULSES, FW89_ROW_MENU, vibra_row, 0);
 	fw89_list_digits(s, true);
 	fw89_softkeys(s, NULL, FW89_ICON_CHECK, fw89_tr("ui.back"));
 }
@@ -101,7 +111,10 @@ static void vibra_activate(fw89_screen *s, unsigned row) {
 		char text[96];
 		snprintf(text, sizeof(text), "%s (%d)", fw89_tr("developer.vibra_failed"), ret);
 		fw89_error(text);
+		return;
 	}
+	snprintf(drive[row], sizeof(drive[row]), "%d/%d", ret, DRIVE_MAX);
+	fw89_list_refresh(s);
 }
 
 static void vibra_destroy(fw89_screen *s) {
@@ -109,7 +122,9 @@ static void vibra_destroy(fw89_screen *s) {
 }
 
 static const struct fw89_screen_def vibra_def = {.id = "developer-vibration",
-        .build = vibra_build, .activate = vibra_activate, .destroy = vibra_destroy};
+        .build = vibra_build,
+        .activate = vibra_activate,
+        .destroy = vibra_destroy};
 
 #define EXITS_MAX 100
 #define EXIT_TEXT 24576 /* a FW89 crash with its threads, log lines and dump */
@@ -197,9 +212,10 @@ static void exits_build(fw89_screen *s) {
 	if (n > 0)
 		fw89_list(s, nexit_rows, wide() ? FW89_ROW_DENSE : -1, exits_row, 0);
 	else
-		fw89_textview(s, fw89_tr(n == 0 ? "developer.exits_empty"
-		                      : n == -ENOSYS ? "developer.exits_ram"
-		                      : n == -ENODEV ? "developer.exits_none" : "developer.exits_failed"));
+		fw89_textview(s, fw89_tr(n == 0         ? "developer.exits_empty"
+		                         : n == -ENOSYS ? "developer.exits_ram"
+		                         : n == -ENODEV ? "developer.exits_none"
+		                                        : "developer.exits_failed"));
 	fw89_softkeys(s, NULL, n > 0 ? FW89_ICON_CHECK : FW89_ICON_NONE, fw89_tr("ui.back"));
 }
 

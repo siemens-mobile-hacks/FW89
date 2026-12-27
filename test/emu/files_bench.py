@@ -159,8 +159,8 @@ def bench(a, flash, card):
             emu.phone_sleep(a.name, 1)
         default = 104 if a.board == 's66' else 208
         if a.mhz != default:
-            # Home > menu > Settings (#) > Processor (the seventh row) > the rate; End to home.
-            for key in ['kp_enter', 'kp_divide'] + ['down'] * 6 + ['kp_enter']:
+            # Home > menu > Settings (#) > Processor (the eighth row) > the rate; End to home.
+            for key in ['kp_enter', 'kp_divide'] + ['down'] * 7 + ['kp_enter']:
                 press(key, stats=False)
             step = RATES.index(a.mhz) - RATES.index(default)
             for _ in range(abs(step)):

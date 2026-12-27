@@ -20,7 +20,7 @@ shot time
 minute 15:07
 shot time-later
 key soft_right
-key 6
+key 7
 expect settings/storage
 key down
 key down
