@@ -36,6 +36,7 @@ enum { PLAIN, MIDLET, PATTERN };
 #define JAVA_OFF  60u
 #define JAVA_RESTARTS true /* a new request begins with a pulse */
 #define JAVA_ZERO_STOPS true
+#define SGOLD_TUNES     true
 #else
 #define PLAIN_ON  500u
 #define PLAIN_OFF 500u
@@ -43,6 +44,7 @@ enum { PLAIN, MIDLET, PATTERN };
 #define JAVA_OFF  10u
 #define JAVA_RESTARTS false /* it goes on in the old one's beat */
 #define JAVA_ZERO_STOPS false
+#define SGOLD_TUNES     false
 #endif
 
 static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
@@ -50,6 +52,10 @@ static pthread_cond_t wake;
 static bool ready, closing;
 static uint32_t offered; /* the phone's patterns */
 static int own;
+
+/* The stock's own test of the motor (VibraTest, doc/hw/vibra.md): a second on, a second off. */
+static const struct vibra_step test_steps[] = {{217, 100}, {217, 0}};
+static const struct vibra_pattern test_pattern = {POWERD_PATTERN_TEST, 2, test_steps};
 
 static struct {
 	bool on;
@@ -248,6 +254,8 @@ int vibration_start(const char *phone) {
 }
 
 static const struct vibra_pattern *pattern(int number) {
+	if (number == POWERD_PATTERN_TEST)
+		return &test_pattern;
 	for (const struct vibra_pattern *p = vibration_patterns; p->number; p++)
 		if (p->number == number && p->n && p->n <= STEPS_MAX)
 			return p;
@@ -274,7 +282,7 @@ static int begin(unsigned sender, int kind, int number, int strength, int ms, bo
 	if (kind == MIDLET && ms > 0)
 		ms -= ms % JAVA_STEP_MS;
 	/* As the stock: too short or locked, the request succeeds and does nothing. */
-	if (!ms || (kind != PLAIN && locked))
+	if (!ms || locked)
 		return 0;
 	if (p) {
 		n = p->n;
@@ -307,7 +315,9 @@ static int begin(unsigned sender, int kind, int number, int strength, int ms, bo
 	else /* the same pattern asked for longer */
 		goes_on = goes_on && number && run.number == number && run.owner == sender &&
 		          ms != POWERD_VIBRATE_ONCE;
-	if (closing) {
+	/* What rings goes on whatever a game, an app or a ringtone's own notes ask meanwhile. */
+	bool rings = run.on && now < run.end && run.kind == PATTERN && kind != PATTERN;
+	if (closing || rings) {
 		ret = -EBUSY;
 	} else if (goes_on) {
 		run.owner = sender;
@@ -339,8 +349,9 @@ static int begin(unsigned sender, int kind, int number, int strength, int ms, bo
 int vibration_request(unsigned sender, int id, int ms, bool available, bool locked) {
 	int kind = id & POWERD_VIBRATE_PATTERN ? PATTERN : id & POWERD_VIBRATE_JAVA ? MIDLET : PLAIN;
 	int what = id & 0xff, ret = 0;
+	locked = locked && (kind != PLAIN || id & POWERD_VIBRATE_NOTE);
 
-	if (id < 0 || id & ~(0xff | POWERD_VIBRATE_PATTERN | POWERD_VIBRATE_JAVA) ||
+	if (id < 0 || id & ~(0xff | POWERD_VIBRATE_PATTERN | POWERD_VIBRATE_JAVA | POWERD_VIBRATE_NOTE) ||
 	        (kind != PATTERN && what > 100) ||
 	        ms < (kind == PATTERN ? POWERD_VIBRATE_ONCE : -1))
 		return -EINVAL;
@@ -363,7 +374,7 @@ int vibration_request(unsigned sender, int id, int ms, bool available, bool lock
 	} else {
 		/* Another phone's, out of a restored backup: this one's motor may not be made for it. */
 		if (kind == PATTERN && (what > 31 || !(offered & 1u << what)))
-			what = own;
+			what = what == POWERD_PATTERN_TEST && !SGOLD_TUNES ? what : own;
 		ret = begin(sender, kind, kind == PATTERN ? what : 0, kind == PATTERN ? 100 : what, ms,
 		        locked);
 	}
@@ -380,7 +391,7 @@ static void load(const struct vibra_pattern *p, uint32_t *longest, uint32_t *sha
 	uint8_t on[STEPS_MAX];
 	uint32_t length[STEPS_MAX], sum = 0, total = 0;
 	for (unsigned i = 0; i < p->n; i++) {
-		on[i] = p->steps[i].strength != 0;
+		on[i] = p->steps[i].strength >= power_vibra_least();
 		length[i] = p->steps[i].ticks * TICK;
 		sum += on[i] ? length[i] : 0;
 		total += length[i];
@@ -398,7 +409,8 @@ uint32_t vibration_offered(const char *phone, int *ring) {
 	static const struct {
 		const char *phone;
 		uint8_t number;
-	} tunes[] = {{"s66", POWERD_PATTERN_SWELL}, {"sl65", POWERD_PATTERN_QUICK}};
+	} tunes[] = {{"s66", POWERD_PATTERN_SWELL}, {"me75", POWERD_PATTERN_SWELL},
+	        {"sl65", POWERD_PATTERN_QUICK}, {"cf75", POWERD_PATTERN_QUICK}};
 	*ring = POWERD_PATTERN_PULSE;
 	for (unsigned i = 0; i < sizeof(tunes) / sizeof(tunes[0]); i++)
 		if (!strcmp(tunes[i].phone, phone))

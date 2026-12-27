@@ -70,6 +70,7 @@ set(FW89_UI_SOURCES
 	${FW89_UI_DIR}/sdk/stock_clock.c
 	${FW89_UI_DIR}/sdk/file_zone.c
 	${FW89_UI_DIR}/sdk/ringtone_pick.c
+	${FW89_UI_DIR}/sdk/vibration_pick.c
 	${FW89_UI_DIR}/sdk/build.c
 	${FW89_UI_DIR}/sdk/clock.c
 	${FW89_UI_DIR}/sdk/card.c

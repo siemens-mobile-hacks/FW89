@@ -447,8 +447,9 @@ int powerd_cmd(int argc, char *argv[]) {
 		return charge_log_cmd();
 	if (!strcmp(what, "vibrate") && argc == 4) {
 		char *end;
-		long strength = strtol(argv[2], &end, 10);
-		if (!*argv[2] || *end || strength < 0 || strength > 100)
+		/* A strength, or a pattern's number + 512 (POWERD_VIBRATE_PATTERN). */
+		long strength = strtol(argv[2], &end, 0);
+		if (!*argv[2] || *end || strength < 0 || strength > 1023)
 			return -EINVAL;
 		long ms = strtol(argv[3], &end, 10);
 		if (*argv[3] && !*end && ms >= 0 && ms <= INT32_MAX)

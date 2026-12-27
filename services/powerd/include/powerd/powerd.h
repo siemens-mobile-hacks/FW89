@@ -23,7 +23,8 @@
  *                      motor's drive, 0..84. A plain pulse is cut into the stock's plainest
  *                      rhythm (doc/hw/vibra.md, "The limit"). With POWERD_VIBRATE_PATTERN .id is
  *                      an enum powerd_pattern, repeated for .value ms; asked again by the same
- *                      sender while it plays, it goes on without a break.
+ *                      sender while it plays, it goes on without a break. Other requests get
+ *                      -EBUSY until it is over.
  *   POWERD_REQ_PATTERNS  reply .id the pattern this phone's stock rings with, .value the ones it
  *                        offers, bit N for number N
  *   POWERD_REQ_STATUS    reply struct powerd_status
@@ -116,6 +117,7 @@ enum powerd_setting {
 #define POWERD_VALUE_DEFAULT INT32_MIN
 #define POWERD_VIBRATE_JAVA    0x100
 #define POWERD_VIBRATE_PATTERN 0x200
+#define POWERD_VIBRATE_NOTE    0x400 /* a ringtone's: not with a charger or a cable in */
 #define POWERD_VIBRATE_ONCE    (-2) /* .value with a pattern: play it once */
 
 /* The stock's vibration patterns. An image has those its build found in the fullflash. */
@@ -130,6 +132,7 @@ enum powerd_pattern {
 	POWERD_PATTERN_SWELL = 9,
 	POWERD_PATTERN_QUICK = 10,
 	POWERD_PATTERN_END,
+	POWERD_PATTERN_TEST = 31, /* the stock's own test: 1 s on, 1 s off; SGOLD: as it rings */
 };
 
 enum powerd_fake {

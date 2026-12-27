@@ -23,6 +23,10 @@ bool power_vibra_init(void) {
 	return hal_vibra_init();
 }
 
+unsigned power_vibra_least(void) {
+	return cal.n ? 100u / cal.n : 1;
+}
+
 int power_vibra_codes(const uint8_t *strength, uint8_t *code, unsigned n) {
 	struct power_temperature t;
 	struct power_battery bat;
@@ -33,7 +37,7 @@ int power_vibra_codes(const uint8_t *strength, uint8_t *code, unsigned n) {
 		return -ENODEV;
 	for (unsigned i = 0; i < n; i++) {
 		code[i] = 0;
-		if (strength[i] < 100u / cal.n)
+		if (strength[i] < power_vibra_least())
 			continue;
 		if (!read && (power_temperature_read(&t) < 0 || power_battery_read(&bat) < 0))
 			return -ENODATA;

@@ -61,3 +61,8 @@ int fw89_ringtone_try(const char *tone, unsigned level);
 void fw89_ringtone_stop(void);
 /* A screen that chooses the ringtone of a use. */
 fw89_screen *fw89_ringtone_pick(fw89_app *app, int use);
+
+/* How the phone vibrates for a use of enum fw89_ringtone_use: one of the patterns of its stock
+   firmware (SDK 0.96). The chosen one's name, and a screen that chooses it. */
+const char *fw89_vibration_name(int use);
+fw89_screen *fw89_vibration_pick(fw89_app *app, int use);

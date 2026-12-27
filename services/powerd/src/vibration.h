@@ -30,7 +30,8 @@ extern const struct vibra_pattern *const vibration_patterns;
 /* After powerd_thread() may be used. 0 or a positive errno. */
 int vibration_start(const char *phone);
 /* id and ms as in POWERD_REQ_VIBRATE; locked: a charger, a cable or the like is in, with which
-   neither a pattern nor a MIDlet vibrates. Returns the motor's drive (0: none) or -errno. */
+   neither a pattern nor a MIDlet nor a ringtone's note vibrates. Returns the motor's drive
+   (0: none) or -errno. */
 int vibration_request(unsigned sender, int id, int ms, bool available, bool locked);
 void vibration_shutdown(void);
 /* The patterns this phone offers, bit N for number N, and the one its stock rings with. */

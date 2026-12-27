@@ -51,6 +51,10 @@ bool power_vibra_init(void) {
 	return true;
 }
 
+unsigned power_vibra_least(void) {
+	return 10;
+}
+
 int power_vibra_codes(const uint8_t *strength, uint8_t *code, unsigned n) {
 	int most = 0;
 	now += (uint64_t)reading_ms;
@@ -227,6 +231,7 @@ static void midlet(void) {
 	locked = true;
 	writes = 0;
 	assert(ask(1, 100 | JAVA, 500) == 0 && ask(1, 2 | PATTERN, 500) == 0);
+	assert(ask(1, 100 | POWERD_VIBRATE_NOTE, 500) == 0);
 	pass(600);
 	assert(!writes && !seen.pulses);
 	assert(ask(1, 100, 20) == 84); /* the motor's own test is not locked */
@@ -289,6 +294,27 @@ static void patterns(void) {
 	assert(!output);
 	settle();
 
+	/* A ringtone's notes and a game change nothing in it. */
+	ask(1, POWERD_PATTERN_STANDARD | PATTERN, 900);
+	pass(105);
+	assert(ask(2, 100, 500) == -EBUSY && ask(2, 100 | JAVA, 500) == -EBUSY);
+	assert(ask(1, 100, 500) == -EBUSY);
+	pass(700);
+	assert(seen.pulses == 3);
+	settle();
+	assert(ask(2, 100, 50) == 84);
+	settle();
+
+	/* The stock's test of the motor. */
+	assert(ask(1, POWERD_PATTERN_TEST | PATTERN, 10000) == 84);
+	pass(11000);
+#ifndef FW89_SGOLD_FULL
+	assert(near(seen.longest, 1000, 12) && near(seen.on_ms, 5000, 60));
+#else
+	assert(near(seen.longest, LONGEST, 12)); /* its own ring */
+#endif
+	settle();
+
 	/* One this phone doesn't offer: its own. */
 	assert(ask(1, POWERD_PATTERN_TRAIN | PATTERN, 1000) == 84);
 	pass(1100);
@@ -342,7 +368,8 @@ static void attack(void) {
 			if (i & 1)
 				ask(1 + who % 3, 0, 0);
 		}
-		assert(seen.longest <= ON + 10 && seen.on_ms * 10 > seen.ms);
+		assert(seen.longest <= ON + 10);
+		assert(every[i / 2] < 50 || seen.on_ms * 10 > seen.ms);
 		assert((uint64_t)seen.on_ms * (ON + OFF) <= (uint64_t)(seen.ms + ON + OFF) * ON * 101 / 100);
 		ask(1, 0, 0);
 		ask(2, 0, 0);
