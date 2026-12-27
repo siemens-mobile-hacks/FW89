@@ -482,13 +482,18 @@ static unsigned pick_drives(void) {
 	return files_drive_ready(DRIVE_CARD) ? 2 : 1;
 }
 
+static int pick_drive(unsigned row) {
+	return row ? DRIVE_CARD : DRIVE_PHONE;
+}
+
 static void pick_drive_row(fw89_screen *s, unsigned i, struct fw89_row *r) {
 	(void)s;
 	static char sub[48];
 	uint64_t avail, total;
-	r->icon = i == DRIVE_CARD ? FW89_ICON_SIM_CARD : FW89_ICON_DEVICE_MOBILE;
-	r->label = files_drive_name((int)i);
-	if (files_space((int)i, &avail, &total, NULL)) {
+	int drive = pick_drive(i);
+	r->icon = drive == DRIVE_CARD ? FW89_ICON_SIM_CARD : FW89_ICON_DEVICE_MOBILE;
+	r->label = files_drive_name(drive);
+	if (files_space(drive, &avail, &total, NULL)) {
 		files_free_text(sub, sizeof(sub), avail);
 		r->sub = sub;
 	}
@@ -556,7 +561,7 @@ static void pick_activate(fw89_screen *s, unsigned row) {
 	struct files_pick *p = pick_of(s);
 	char next[FOP_PATH_MAX];
 	if (!p->at[0]) {
-		pick_go(s, files_drive_root((int)row));
+		pick_go(s, files_drive_root(pick_drive(row)));
 	} else if (row == 0) {
 		pick_up(s);
 	} else if (row <= p->ndirs) {
@@ -1087,11 +1092,16 @@ void files_ask_update(fw89_screen *s, const char *path) {
 	fw89_dialog_show(s, &d);
 }
 
+static char uninstalled_title[64]; /* asked for: its files can't tell it once it is gone */
+
 static void uninstalled(fw89_screen *s, int ret, const char *why) {
+	char line[200];
 	if (ret)
 		fw89_error(why);
 	else
-		fw89_toast(why, FW89_ICON_TRASH);
+		fw89_toast(fw89_store_titled(uninstalled_title, fw89_path_name(files_of(s)->dialog_path), why, line,
+		                   sizeof(line)),
+		        FW89_ICON_TRASH);
 	files_refresh(files_of(s));
 }
 
@@ -1116,6 +1126,7 @@ static void ask_uninstall(fw89_screen *s, struct files_entry *e, const char *pat
 	        .left = fw89_tr(users ? "store.uninstall_all" : "files.uninstall"),
 	        .right = fw89_tr("ui.cancel"),
 	        .done = uninstall_done};
+	snprintf(uninstalled_title, sizeof(uninstalled_title), "%s", dlg.name);
 	remember_target(s, path, e->dir);
 	fw89_dialog_show(s, &dlg);
 }
@@ -1525,7 +1536,7 @@ static unsigned option_list(
 		if (readonly && (i == OPT_MOVE || i == OPT_DELETE || i == OPT_RENAME ||
 		                        i == OPT_ZIP || i == OPT_NEW))
 			continue;
-		if (!e->dir || (i != OPT_TEXT && i != OPT_HEX))
+		if ((!e->dir && !e->package) || (i != OPT_TEXT && i != OPT_HEX))
 			ops[n++] = (uint8_t)i;
 	}
 	return n;

@@ -584,7 +584,7 @@ the recording played and sought.
 ### Disk usage
 
 Other → Disk usage (`apps/disk_usage/`) is a preinstalled, removable package that shows what fills
-the phone, the card and, where mounted, Cache and Config.
+the phone, where mounted Cache and Config, and the card.
 
 | Screen | Keys |
 |---|---|
@@ -716,7 +716,7 @@ opens the file on the UI thread: about 280 ms for 300 files.
 
 | Id | Screen | Keys |
 |---|---|---|
-| `files` | Drives: Phone and Memory card with free space and a usage bar; "Not inserted" when the card is out. While the phone's own FFS is mounted (installed over the stock layout, or a RAM boot) also Cache (`/cache`) and Config (`/config`, gear icon), the same way; a volume mounted read-only says "Read-only" in place of its free space and offers no Move, Delete, Rename, Create ZIP or New folder. Apps (`/app`, read-only) shows how much of the apps area is used, with the same bar ("Read-only" without an area, as in a RAM boot, and while an install runs), and holds the installed packages: `bin` the programs and `lib` the libraries, each as its `.elf` (centre runs a program; Uninstall in their options), `packages` every package as the `.pkg89` it installs from (package icon; centre shows its Info), which Copy takes to the phone or the card as a file that installs again (on this phone or another), and `share` the packages' files. Centre on an `.upd89` file asks whether to install that firmware update, with its name, version, size and description ([updates.md](../updates.md)). The copy-to picker keeps to Phone and Memory card | Centre opens |
+| `files` | The [drives](#drives): Phone and Memory card with free space and a usage bar; "Not inserted" when the card is out. While the phone's own FFS is mounted (installed over the stock layout, or a RAM boot) also Cache (`/cache`) and Config (`/config`, gear icon), the same way; a volume mounted read-only says "Read-only" in place of its free space and offers no Move, Delete, Rename, Create ZIP or New folder. Apps (`/app`, read-only) shows how much of the apps area is used, with the same bar ("Read-only" without an area, as in a RAM boot, and while an install runs), and opens the list of the installed packages: each is one entry with its friendly name, icon, version and total size, whatever it is made of (its folder is `/app/packages`; centre opens the app or program, or the Info of a package of libraries; Copy takes the package to the phone or the card as a `.pkg89` that installs again, on this phone or another; Uninstall in the options). `/app`'s other folders, `bin`, `lib` and `share`, have the parts one by one for the terminal, the SDK and OBEX. Centre on an `.upd89` file asks whether to install that firmware update, with its name, version, size and description ([updates.md](../updates.md)). The copy-to picker keeps to Phone and Memory card | Centre opens |
 | `folder` | Folders first (accent folder icon, item count), then files (type icon: Play for videos; size), sorted by name with numbers in order. Shows Latin, Cyrillic and CJK names | Centre: open folder; play audio (the folder becomes the queue, Now playing opens in Music and Back returns here; a file the library hasn't indexed plays alone, its folder following it); run a `.jar` in Java (Back returns here); play a video in Video, by its extension or its first bytes (Back returns here); show a picture in Pictures, by its extension or its first bytes (Back returns here); open PDFs in [PDF Viewer](#documents) and archives in [Archive Manager](#documents); other files open in the [Viewer](#viewer), as text or as hex rows (Back returns here). Left softkey: options. `#`: marks the entry ([below](#selecting-several-entries)). Back: up one level |
 | `file-options` | Play/Open, Install (a package, or a Java program: [below](#installing-java-programs)), Open as text and Open as hex (files only, known types too: the [Viewer](#viewer)), Copy, Move, Delete, Rename, Create ZIP, Info, New folder (only New folder in an empty folder), Send via Bluetooth (files), Select and Select all ([below](#selecting-several-entries)) | as options sheets |
 | `copy-to` | Destination picker: path line, "Up one level", sub-folders only; at the top level the two drives | Centre/Right: open folder. Left: up. Left softkey: Copy here / Move here, which asks when the name is taken there ([below](#copying-onto-something-that-is-there)). Right softkey: Cancel |
@@ -727,6 +727,14 @@ opens the file on the UI thread: about 280 ms for 300 files.
 | `file-info` | Name, the package's friendly name for an `.elf`, a `.pkg89` or a folder of `/app/share`, type, size (with bytes), length for audio, file count for folders, modified, location | scroll |
 | `folder-empty`, `no-card` | Empty states: "Folder is empty / Options → New folder"; "No memory card / Insert a card to see its files" | – |
 | `toast` | Toast above the softkey bar; errors are dialogs ([Conventions](#conventions)) | – |
+
+<a id="drives"></a>
+
+**The order of the drives** is the same wherever they are listed: Phone, Cache, Config, Apps, Memory
+card, without those that the phone doesn't have or the list has no use for. A further drive goes before
+Apps. It is `enum fw89_drive` in `fw89/fs.h` for Files, Disk usage and the pickers, and `enum
+platform_drive` in `platform/paths.h` for the disks a PC sees over USB and the OBEX folders; a host test
+compares the two.
 
 <a id="predictive-text-t9"></a>
 
@@ -1066,10 +1074,10 @@ every installed package. The walks are `test/ui/apps.walk` (host) and `test/emu/
 |---|---|---|
 | `apps` | One line each, sorted together by name (`fw89_collate`): the apps with their icon (an icon pack's where it has one), dimmed while they wait for a library or a rebuild; the Java programs of the phone and the card ([../java.md](../java.md#the-programs-on-the-phone)) with the suite's own icon, else a cup. A Java program is called by its `.jad`'s `MIDlet-Name`, else its file; two of one name are both called by their files. The first frame has all of them; only while the Java folders were never read (the first start, another card) it says "Reading…" instead. The list follows the card, installs and removals, and the focus stays on its entry and its place on the screen (`fw89_list_follow()`) | Centre opens it; Back from it returns here. Left softkey: `apps+sheet` |
 | `apps+sheet` | Options: Information; Program settings (a MIDlet); Uninstall (Remove for an app that is only in memory) | as options sheets |
-| `package` | An FW89 package's ID, version, kind, state, package, sizes and what it needs | Left softkey: Uninstall |
+| `package` | A package's version, total size, kind, who uses it (a shared one), state, each of its parts with its size when it has several, ID, the RAM and code of all of them, and what it needs from others | Left softkey: Uninstall, all that is its own |
 | `program` | A Java program's name, vendor, version, kind with its class, size (jar and `.jad`), saved data, location and file; "–" for what neither the `.jad` nor the manifest says | Left softkey: Uninstall |
 | `midlet-options` | A MIDlet's Centre on screen (Automatic, On, Off), Scale to screen (Fit, Smooth, Whole steps only, Fill, Off), Game size (128x128 … 176x220) and Phone name (As the game asks, FW89, Siemens) | as lists |
-| `packages` | Settings → Apps: every package with its version and size, or what it waits for | Centre: `package` |
+| `packages` | Settings → Apps: every package as [one entry](../apps-store.md#one-entry-a-package) with its version and total size, or what it waits for; then what only others need, with its size and *system* (codecs, fonts, T9, icon packs), *for Video* or *not used* | Centre: `package` |
 
 **Uninstalling a Java program** asks first, in the danger tone, with its name and folder. It deletes
 the jar, its `.jad`, its record stores and options, and the folder of its own when nothing else is
@@ -1101,7 +1109,7 @@ is left alone: its defaults apply and changes to it are refused until the next s
 | `phone` | *SIM and network* (`apps/settings/phone.c`, `network.c`): Network ›, Access point ›, Answer automatically (toggle, off by default: a wired headset answers after 11 s of ringing), SIM codes ›, Fixed dialling ›; [below](#sim-and-network) | centre opens or toggles; 1–5 |
 | `settings-scrolled` | The same list scrolled to the end (scroll bar and counter) | – |
 | `sound` | Profile ›, Ringtone › and Message tone › ([Sound profiles](#sound-profiles)), Media volume and Tones (15-step bars), Key clicks (toggle), Equalizer › (the presets, as in Music), Pause on unplug (toggle). The volume keys change Media from anywhere | Up/Down choose, Left/Right change, centre toggles |
-| `display` | Brightness (5 steps, applied at once), Backlight → timeout list, Theme › ([themes.md](themes.md)), Icons › ([icon-packs.md](icon-packs.md)), Theme wallpaper (back from a user picture, `fw89_wallpaper_set(NULL)`; a toast confirms), CPU in status bar, Free RAM and 3×3 menu | Left/Right brightness, centre on Backlight, Theme, Icons, Theme wallpaper or a toggle |
+| `display` | Brightness (5 steps, applied at once), Backlight → timeout list, Theme › ([themes.md](themes.md)), Icons › ([icon-packs.md](icon-packs.md)), Theme wallpaper (back from a user picture, `fw89_wallpaper_set(NULL)`; a toast confirms), CPU in status bar, Free RAM, Battery % › (`battery-percent`: Off, Beside the icon, In the icon; [status bar](#status-bar)) and 3×3 menu | Left/Right brightness, centre on Backlight, Theme, Icons, Theme wallpaper, Battery % or a toggle |
 | `theme` | Light variant (toggle) and the colour schemes; Options: Install from file, and for an installed scheme Information, Export, Delete | centre applies; an installed scheme goes through `theme-keep` |
 | `theme-install`, `theme-info` | A scheme's name, author, version, licence, variants, parent and warnings | left softkey installs or replaces |
 | `theme-keep` | *Keep this theme?*, shown in the new colours with the seconds left of 15 | left softkey or centre keeps; Cancel, END or the time brings the old scheme back |
@@ -1155,12 +1163,13 @@ is left alone: its defaults apply and changes to it are refused until the next s
 ### Status bar
 
 From left to right:
-- the signal: four bars of 2 px, as many lit as the level (0 to 4), the rest in the secondary
-  text colour (no service, or searching with nothing found: all dim; a cell camped on without a
-  registration, limited service or a phone that may not transmit, D38: all dim, at the camp's
-  level, which holds through a location update's attempts rather than dropping to none; no SIM:
-  no bars); with GSM turned off in the END menu, the
-  airplane (`airplane`, fill) in their place;
+- the signal: four bars (2 px wide on the EL71, 1 px on 132 × 176), as many lit as the level (0 to 4), the
+  rest in the secondary text colour. Without service it is an empty triangle in the text colour, exactly as
+  large as the bars, so that nothing beside it moves when the phone registers: from the start until a network
+  has registered the phone, while it searches and in the rests between searches, after a network is lost, and
+  on a cell camped on without a registration (limited service, or a phone that may not transmit, D38). It
+  doesn't move, so it costs nothing. No SIM: nothing. With GSM turned off in the END menu, the airplane
+  (`airplane`, fill) in their place;
 - the clock (not on the idle screen, which has a big one; there the network's name instead
   while the phone is registered or roaming, up to 24 characters, cut with an ellipsis where the icons
   begin). Camped on a cell without a
@@ -1182,10 +1191,20 @@ From left to right:
   ([Sound profiles](#sound-profiles));
 - a lock while the keypad is locked;
 - the memory card while one is inserted;
-- on the EL71, the battery percentage;
-- the battery icon: 5 levels, red with a warning sign at 10 % and below, green with a bolt while
-  charging. On a phone whose battery can't be read (`FW89_BATTERY_UNKNOWN`) there is neither, unless it
-  charges, and About says *Unknown*.
+- the battery, drawn on the pixel grid (`ui/chrome/chrome.c`), red at 20 % and below, green with a bolt beside
+  it while charging. Settings → Display → *Battery %* (`FW89_SYS_BATTERY_PERCENT`) puts the percentage
+  - *in the icon* (the default on every phone): 23 × 13 px on 240 × 320 and 13 × 9 on 132 × 176, with FW89's
+    own digits (6 × 9 and 3 × 5 px, drawn from tables there, not a font). The fill, in proportion to the
+    charge, is soft and the digits solid over both parts: inverted digits can't be read where the fill's edge
+    crosses them;
+  - *beside the icon*, or, where the bar has no room for that, in it;
+  - or nowhere (*Off*).
+
+  Without the number in it the battery is 17 × 10 or 13 × 8 px and its fill solid, a step per pixel of its
+  inside (13 or 9), and an icon pack that has battery icons shows its own, which know five levels (10, 25, 50,
+  80 %). Either way the fill is empty only at 0 % and full only from 95 %. In a bar too full for everything the
+  bolt goes first, then AM or PM, so that the clock isn't cut. On a phone whose battery can't be read
+  (`FW89_BATTERY_UNKNOWN`) there is neither battery nor number, unless it charges, and About says *Unknown*.
 
 **The CPU widget** (off by default; `FW89_SYS_CPU_WIDGET`, kept in the UI's "system"
 namespace) shows what the CPU did over the last second, in the caption font and the secondary

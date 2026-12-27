@@ -17,7 +17,7 @@
 
 /* --- Values --------------------------------------------------------------------------------- */
 
-#define SYS_COUNT (FW89_SYS_MENU_3X3 + 1)
+#define SYS_COUNT (FW89_SYS_BATTERY_PERCENT + 1)
 
 /* The running clock's caps (D65), fastest first. */
 #if defined(FW89_SGOLD_FULL)
@@ -48,6 +48,7 @@ static int32_t vals[SYS_COUNT] = {
         [FW89_SYS_CPU_MAX_MHZ] = CPU_DEFAULT_MHZ,
         [FW89_SYS_RAM_WIDGET] = 0,
         [FW89_SYS_TIME_AUTO] = 1,
+        [FW89_SYS_BATTERY_PERCENT] = FW89_PERCENT_INSIDE,
 };
 static int setting; /* inside st_set: the id whose FW89_EV_SETTING needs no reading back */
 
@@ -338,6 +339,7 @@ enum {
 	D_WALLPAPER,
 	D_CPU,
 	D_RAM,
+	D_PERCENT,
 	D_GRID,
 	D_COUNT
 };
@@ -352,7 +354,14 @@ enum {
 
 #define BRIGHTNESS_MAX 5
 
-static const struct fw89_screen_def backlight_def;
+static const struct fw89_screen_def backlight_def, percent_def;
+
+static const char *const percents[] = {
+        [FW89_PERCENT_OFF] = "settings.percent_off",
+        [FW89_PERCENT_BESIDE] = "settings.percent_beside",
+        [FW89_PERCENT_INSIDE] = "settings.percent_inside",
+};
+#define N_PERCENTS (sizeof(percents) / sizeof(percents[0]))
 
 static void display_row(fw89_screen *s, unsigned i, struct fw89_row *r) {
 	(void)s;
@@ -392,6 +401,14 @@ static void display_row(fw89_screen *s, unsigned i, struct fw89_row *r) {
 		toggle(r, "settings.ram_widget", st_get(FW89_SYS_RAM_WIDGET));
 		return;
 	}
+	if (i == D_PERCENT) {
+		r->kind = FW89_ROW_DOUBLE;
+		r->icon = FW89_ICON_BATTERY_FULL;
+		r->label = fw89_tr("settings.percent");
+		r->sub = fw89_tr(percents[st_get(FW89_SYS_BATTERY_PERCENT)]);
+		r->tail = FW89_TAIL_NEXT;
+		return;
+	}
 	if (i == D_CPU) {
 		toggle(r, "settings.cpu_widget", st_get(FW89_SYS_CPU_WIDGET));
 		return;
@@ -420,6 +437,8 @@ static void display_activate(fw89_screen *s, unsigned row) {
 	row += D_FIRST;
 	if (row == D_BACKLIGHT)
 		fw89_screen_push(fw89_screen_app(s), &backlight_def, NULL);
+	else if (row == D_PERCENT)
+		fw89_screen_push(fw89_screen_app(s), &percent_def, NULL);
 	else if (row == D_THEME)
 		themes_push(fw89_screen_app(s));
 	else if (row == D_ICONS)
@@ -468,6 +487,28 @@ static void backlight_activate(fw89_screen *s, unsigned row) {
 
 static const struct fw89_screen_def backlight_def = {
         .id = "backlight", .build = backlight_build, .activate = backlight_activate};
+
+static void percent_row(fw89_screen *s, unsigned i, struct fw89_row *r) {
+	(void)s;
+	radio(r, fw89_tr(percents[i]), st_get(FW89_SYS_BATTERY_PERCENT) == (int32_t)i);
+}
+
+static void percent_build(fw89_screen *s) {
+	fw89_title(s, fw89_tr("settings.percent"));
+	fw89_list(s, N_PERCENTS, FW89_ROW_SINGLE, percent_row, (unsigned)st_get(FW89_SYS_BATTERY_PERCENT));
+	back_softkeys(s, true);
+}
+
+static void percent_activate(fw89_screen *s, unsigned row) {
+	if (st_set(FW89_SYS_BATTERY_PERCENT, (int32_t)row)) {
+		fw89_screen_rebuild(s);
+		return;
+	}
+	fw89_list_set_focus(s, row);
+}
+
+static const struct fw89_screen_def percent_def = {
+        .id = "battery-percent", .build = percent_build, .activate = percent_activate};
 
 /* --- Language ------------------------------------------------------------------------------- */
 
@@ -1128,15 +1169,17 @@ static void list_row(fw89_screen *s, unsigned i, struct fw89_row *r) {
 		case R_RESET:
 			snprintf(b, n, "%s", fw89_tr("settings.reset_sub"));
 			break;
-		case R_APPS:
+		case R_APPS: {
+			int packages = fw89_store_packages(NULL);
 			if (fw89_store_available()) {
-				snprintf(b, n, "%d %s", fw89_store_count(), fw89_tr("settings.apps_installed"));
-			} else if (fw89_store_count() > 0) {
-				snprintf(b, n, "%d %s", fw89_store_count(), fw89_tr("apps.in_memory"));
+				snprintf(b, n, "%d %s", packages > 0 ? packages : 0, fw89_tr("settings.apps_installed"));
+			} else if (packages > 0) {
+				snprintf(b, n, "%d %s", packages, fw89_tr("apps.in_memory"));
 			} else {
 				snprintf(b, n, "%s", fw89_tr("settings.apps_none"));
 			}
 			break;
+		}
 		default: {
 			struct fw89_device dev;
 			fw89_device_info(&dev);

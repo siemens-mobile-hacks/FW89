@@ -95,6 +95,14 @@ enum fw89_sys_setting {
 	                           0 too while the network tells another offset (SDK 0.82) */
 	FW89_SYS_AUTO_ANSWER,   /* 0 or 1: with a wired headset, a call is answered after 11 s (SDK 0.87) */
 	FW89_SYS_MENU_3X3, /* 0 or 1: show three rows of the main menu, default on square screens (SDK 0.90) */
+	FW89_SYS_BATTERY_PERCENT, /* enum fw89_battery_percent (SDK 0.96) */
+};
+
+/* Where the status bar has the battery's percentage. */
+enum fw89_battery_percent {
+	FW89_PERCENT_OFF,
+	FW89_PERCENT_BESIDE, /* before the icon; in it where the bar is too full */
+	FW89_PERCENT_INSIDE  /* in the icon: the default */
 };
 
 int fw89_sys_get(int id, int32_t *value);

@@ -217,6 +217,15 @@ target_compile_options(test_files_drives PRIVATE -g -O1 -Wall -Wextra -Werror ${
 target_link_options(test_files_drives PRIVATE ${APPS_SANITIZE})
 add_test(NAME apps.files_drives COMMAND test_files_drives)
 
+# Their order (apps/files/files.c, included; without what the test doesn't call).
+add_executable(test_files_order test_files_order.c)
+set_target_properties(test_files_order PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
+target_include_directories(test_files_order PRIVATE "${FW89_ROOT}/apps/files" "${FW89_ROOT}/sdk/include")
+target_compile_definitions(test_files_order PRIVATE _POSIX_C_SOURCE=200809L _DEFAULT_SOURCE)
+target_compile_options(test_files_order PRIVATE -O1 -Wall -Wextra -Werror -ffunction-sections -fdata-sections)
+target_link_options(test_files_order PRIVATE -Wl,--gc-sections)
+add_test(NAME apps.files_order COMMAND test_files_order)
+
 # A crash's text made dense for the screen (apps/developer/dense.c).
 add_executable(test_dense test_dense.c "${FW89_ROOT}/apps/developer/dense.c")
 set_target_properties(test_dense PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)

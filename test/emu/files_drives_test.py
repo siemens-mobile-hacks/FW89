@@ -4,7 +4,7 @@
 (fw89img build-flash --install-out, fw and the erased apps area written at fw's start of a
 copy of the fullflash; the data region keeps the stock FFS), as a user's first start after the
 install. fw89_data.c then mounts FFS_0, FFS_1 and FFS_2 on /data, /cache and /config, and the
-drive list shows Phone, Memory card, Cache and Config (doc/ui/README.md, "files").
+drive list shows Phone, Cache, Config, Apps and Memory card (doc/ui/README.md, "files").
 
 Two starts, each checking the boot's mount lines and then running a walk against
 test/emu/<board>/goldens/<walk>-*.png:

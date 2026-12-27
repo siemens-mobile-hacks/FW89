@@ -15,15 +15,20 @@
 #include <fw89/fw89.h>
 
 #include <fw89/system/fop.h>
+#include <fw89/system/store.h>
+
+/* The Apps drive opens here: a package is one entry, under its friendly name. /app's other folders
+   (bin, lib, share) have its parts one by one and aren't in the way to it. */
+#define FILES_PACKAGES "/app/packages"
 
 enum files_drive {
 	DRIVE_NONE = -1,
-	DRIVE_PHONE,
-	DRIVE_CARD,
-	DRIVE_CACHE,
-	DRIVE_CONFIG,
-	DRIVE_APPS, /* /app, the installed packages (D111): read-only */
-	DRIVE_COUNT
+	DRIVE_PHONE = FW89_DRIVE_PHONE,
+	DRIVE_CACHE = FW89_DRIVE_CACHE,
+	DRIVE_CONFIG = FW89_DRIVE_CONFIG,
+	DRIVE_APPS = FW89_DRIVE_APPS, /* /app, the installed packages (D111): read-only */
+	DRIVE_CARD = FW89_DRIVE_CARD,
+	DRIVE_COUNT = FW89_DRIVES
 };
 
 struct files_entry {
@@ -35,6 +40,7 @@ struct files_entry {
 	uint64_t size;
 	int32_t items; /* folders: the entries in it, -1 until counted */
 	bool more;     /* and others, not counted */
+	const struct fw89_store_package *package; /* in FILES_PACKAGES: what is installed */
 };
 
 /* A folder screen's context. */
@@ -42,6 +48,7 @@ struct files_folder {
 	char path[FOP_PATH_MAX];
 	struct files_entry *e;
 	unsigned n;
+	struct fw89_store_package *packages; /* the entries' */
 	bool stale;           /* read the folder again at the next build */
 	int err;              /* of the last read */
 	char focus_name[256]; /* focus this entry at the next build (a renamed or new one) */
@@ -154,8 +161,8 @@ void files_ask_update(fw89_screen *s, const char *path);
 /* Chooses the option with string KEY on the focused entry, as the sheet would. */
 int files_option(fw89_screen *s, const char *key);
 #endif
-/* The drives the drive list shows now, in order: the phone, the card slot, then /cache and
-   /config while mounted. */
+/* The drives the drive list shows now, in the order of enum fw89_drive: the phone and the card slot
+   always, the others while they are there. */
 unsigned files_drives(int out[DRIVE_COUNT]);
 /* "Memory card/Music/Кино" for /card/Music/Кино. */
 void files_display_path(char *buf, size_t len, const char *path);

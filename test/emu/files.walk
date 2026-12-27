@@ -9,7 +9,7 @@ key center
 key 0
 expect files/drives
 shot drives
-key down
+key up                          # the card is the last drive
 key center
 shot card
 key center                      # Downloads
@@ -129,7 +129,7 @@ shot stopped
 # And back from the phone into the card's Downloads.
 key soft_right
 key soft_right
-key up
+key down
 key center                      # Phone
 shot phone
 key down                        # telephony (the stack's configuration, written at its start)
@@ -147,7 +147,7 @@ key soft_left
 @wait files/folder+toast 120
 shot copied-back
 key soft_right
-key down
+key up
 key center                      # Memory card
 key down
 key center                      # Music
@@ -336,7 +336,7 @@ shot drives-end
 
 # The same on the phone's sieffs: notes.txt (moved here above) onto a notesa.txt made behind the
 # app's back.
-key up
+key down
 key center                      # Phone: Java (javad's), logs, Кино (copied above), notes.txt
 key down
 key down
@@ -420,7 +420,7 @@ key center
 # Several at once: Björk and Road trip.m3u to the phone, in one progress, held at 100000 bytes.
 key soft_right
 expect files/drives
-key down
+key up
 key center                      # Memory card
 key down
 key center                      # Music
