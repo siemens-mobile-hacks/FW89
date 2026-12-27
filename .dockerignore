@@ -1,0 +1,7 @@
+**
+!scripts/setup-toolchain.sh
+!tools/requirements.txt
+!tools/fonts/package.json
+!tools/fonts/pnpm-lock.yaml
+!tools/fw89img/package.json
+!tools/fw89img/pnpm-lock.yaml
