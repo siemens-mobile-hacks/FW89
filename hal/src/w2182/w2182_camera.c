@@ -287,35 +287,42 @@ static void burst(bool on) {
 	bus->bus_read8(0);
 }
 
-static void words(unsigned offset, uint8_t *out, unsigned bytes) {
+static void words(unsigned offset, uint32_t *out, unsigned bytes) {
 	bus->bus_write16(W2182_BUS_STATUS_ATI, 0);
 	bus->bus_write32(0, FRAME_BASE + offset);
-	for (unsigned i = 0; i < bytes; i += 4) {
-		uint32_t value = bus->bus_read32(0);
-		memcpy(out + i, &value, 4);
-	}
+	bus->bus_read32s(0, out, bytes / 4);
 }
 
-/* Pack the second luma row and the two chroma rows as siecamera_frame_pair expects. */
+/* Pack the second luma row and the two chroma rows as siecamera_frame_pair expects. A row pair is
+ * made in rows, which stays in the cache, and copied out whole: a single store to the frame would
+ * cost more than four words at once (doc/hardware-profiling.md). */
 static int copy_frame(unsigned w, unsigned h, uint8_t *frame, volatile bool *abort) {
-	uint8_t *row = malloc(2 * w);
-	if (!row)
+	uint32_t *rows = malloc(4 * w);
+	if (!rows)
 		return -ENOMEM;
 	burst(true);
-	for (unsigned p = 0; p < h / 2 && !*abort; p++) {
-		words(2 * p * w, frame, w);
-		words((2 * p + 1) * w, row, w);
-		words(w * h + p * w / 2, row + w, w / 2);
-		words(w * h * 5 / 4 + p * w / 2, row + w + w / 2, w / 2);
-		frame += w;
-		for (unsigned x = 0; x < w; x += 16, frame += 32) {
-			memcpy(frame, row + x, 16);
-			memcpy(frame + 16, row + w + x / 2, 8);
-			memcpy(frame + 24, row + w + w / 2 + x / 2, 8);
+	for (unsigned p = 0; p < h / 2 && !*abort; p++, frame += 3 * w) {
+		const uint32_t *y = rows, *cb = y + w / 4, *cr = cb + w / 8;
+		uint32_t *packed = rows + w / 2;
+		words(2 * p * w, rows, w);
+		memcpy(frame, rows, w);
+		words((2 * p + 1) * w, rows, w);
+		words(w * h + p * w / 2, rows + w / 4, w / 2);
+		words(w * h * 5 / 4 + p * w / 2, rows + w * 3 / 8, w / 2);
+		for (unsigned x = 0; x < w; x += 16, y += 4, cb += 2, cr += 2, packed += 8) {
+			packed[0] = y[0];
+			packed[1] = y[1];
+			packed[2] = y[2];
+			packed[3] = y[3];
+			packed[4] = cb[0];
+			packed[5] = cb[1];
+			packed[6] = cr[0];
+			packed[7] = cr[1];
 		}
+		memcpy(frame + w, rows + w / 2, 2 * w);
 	}
 	burst(false);
-	free(row);
+	free(rows);
 	return *abort ? -ECANCELED : 0;
 }
 
