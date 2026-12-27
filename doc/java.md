@@ -482,10 +482,12 @@ file no longer does (exit 77 without the corpus; not part of `check.sh`).
 
 ### Playing a game on the S75
 
-`test/emu/java_play.json` has keypad scripts for 79 games from the 132x176 archive. Each has
+`test/emu/java_play.json` has keypad scripts for 81 games from the 132x176 archive. Each has
 a stable numeric ID, the SHA-256 of the local jar, keys to get through setup, a separate stretch
 of play and a description of what the controls did in a reviewed run. A renamed jar still works.
 The scripts include playable tutorials and practice modes. No game files are included.
+IDs 79 and 80 drive Siemens 3D Rally 1.6.3LG3 and 1.6.5LG4 on the Training stage.
+Keep the matching `.jad` with 1.6.5LG4.
 
 After building the S75 debug firmware, use a new output directory for each run.
 
@@ -815,7 +817,11 @@ KiB at 132x176, 150 KiB at 240x320), 80 bytes of scratch per vertex, textures as
 - Bones with the same node and rest matrix are merged when they are added. A geometry call keeps one
   inverse per mesh and one transform per ancestor. Only plain `Group` bones take this path, since a
   subclass can override `getTransformTo`.
-- Packed lights and the normal matrix are kept between submeshes of one render call.
+- A world needs a light search only if a visible mesh uses both normals and a material.
+  Empty groups need no modelview, and a node with an identity transform shares its parent's.
+  Packed lights and the normal matrix are kept between submeshes of one render call.
+- The drawing natives check array types with `java_array` (phoneME patch 0026) without
+  allocating class handles on each draw.
 - Backgrounds of the viewport's exact size are copied by rows; scaled ones reuse the row above.
 - `find()` keeps a hash set local to one search. `Loader` marks references by index.
 
@@ -912,6 +918,10 @@ Files offers to install the jar and its `.jad` into a folder in `/data/Java`, na
 **A `.jad` opened** runs the jar it names: the last path element of `MIDlet-Jar-URL`, beside the
 `.jad`, else the `.jad`'s own name with `.jar`. The VM takes the suite's attributes from the `.jad`
 with the jar's name.
+
+Keep the matching `.jad` beside Siemens 3D Rally 1.6.5LG4, including when copying the game
+to a card. It supplies `MIDlet-IntVersion`, `Content` and `Lang`. Without it the MIDlet exits
+with `NumberFormatException` before drawing. Version 1.6.3LG3 includes them in the jar.
 
 ### The programs on the phone
 
