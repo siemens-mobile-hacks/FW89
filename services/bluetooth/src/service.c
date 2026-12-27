@@ -18,6 +18,7 @@
 #include <platform/board.h>
 #include <errno.h>
 #include <pthread.h>
+#include <stdatomic.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <string.h>
@@ -2381,36 +2382,55 @@ int bluetooth_options(const char *addr, int codec) {
 	return rc;
 }
 
-/* The file that arrives, from the worker to the UI. */
-static struct {
-	char path[176];
-	int percent;
-	bool news;
-} arriving = {.percent = -1};
+/* The files that arrive, from the worker to the UI. The bytes go by themselves: the worker has
+ * them with every packet, and must not wait for the lock then. */
+static struct bluetooth_inbox arriving;
+static atomic_uint arrived;
+static atomic_bool inbox_cancel;
 
-void bt_inbox_update(const char *path, int percent) {
+void bt_inbox_start(const char *name, uint32_t length) {
 	pthread_mutex_lock(&lock);
-	snprintf(arriving.path, sizeof(arriving.path), "%s", path);
-	arriving.percent = percent;
-	arriving.news |= percent <= 0 || percent == 100;
+	arriving.active = true;
+	arriving.length = length;
+	arrived = 0;
+	snprintf(arriving.name, sizeof(arriving.name), "%s", name);
 	pthread_mutex_unlock(&lock);
 }
 
-bool bluetooth_inbox_event(char *path, unsigned size, int *percent) {
-	pthread_mutex_lock(&lock);
-	bool news = arriving.news;
-	arriving.news = false;
-	snprintf(path, size, "%s", arriving.path);
-	*percent = arriving.percent;
-	pthread_mutex_unlock(&lock);
-	return news;
+void bt_inbox_got(uint32_t got) {
+	arrived = got;
 }
 
-int bluetooth_inbox_percent(void) {
+void bt_inbox_end(const char *path, int why) {
 	pthread_mutex_lock(&lock);
-	int percent = arriving.percent >= 0 && arriving.percent < 100 ? arriving.percent : -1;
+	arriving.active = false;
+	if (!why) {
+		arriving.received++;
+		snprintf(arriving.path, sizeof(arriving.path), "%s", path);
+	} else if (why != BT_INBOX_CANCELLED) {
+		arriving.failed++;
+		arriving.why = why;
+		snprintf(arriving.lost, sizeof(arriving.lost), "%s", path);
+	}
 	pthread_mutex_unlock(&lock);
-	return percent;
+}
+
+bool bt_inbox_cancelled(void) {
+	return atomic_exchange(&inbox_cancel, false);
+}
+
+void bluetooth_inbox(struct bluetooth_inbox *out) {
+	pthread_mutex_lock(&lock);
+	arriving.got = arrived;
+	*out = arriving;
+	pthread_mutex_unlock(&lock);
+}
+
+void bluetooth_inbox_cancel(void) {
+	pthread_mutex_lock(&lock);
+	arriving.active = false;
+	inbox_cancel = true;
+	unlock_and_wake();
 }
 
 bool bluetooth_paired_event(char peer[18]) {

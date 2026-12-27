@@ -7,6 +7,7 @@
 #include <ui/core.h>
 
 int module_start_command(fw89_app *app, int argc, char *argv[]); /* module_start.c */
+void runner_note(const char *text); /* runner.c */
 
 static void probe_build(fw89_screen *s) {
 	fw89_title(s, "Probe");
@@ -39,9 +40,15 @@ static int link_create(fw89_app *app) {
 	return fw89_screen_push(app, &def, NULL) ? 0 : -1;
 }
 
+/* A path that the shell opens is told to "saw". */
 static void link_open(fw89_app *app, const char *arg) {
+	char text[48];
 	if (!strcmp(arg, "keep"))
 		fw89_app_keep_running(app, true);
+	if (arg[0] == '/') {
+		snprintf(text, sizeof(text), "open %s %s", fw89_app_def(app)->id, arg);
+		runner_note(text);
+	}
 }
 
 /* A full-screen body, as a MIDlet's. Each step of a held key opens the screen named after it, so

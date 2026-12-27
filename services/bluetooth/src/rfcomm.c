@@ -436,6 +436,8 @@ int rfcomm_next(struct rfcomm *r, uint8_t *out, size_t mtu) {
 	}
 	if (!r->open)
 		return 0;
+	if (r->inbox)
+		inbox_poll(r->inbox);
 	int rc = dispatch(r);
 	if (rc)
 		return rc;
