@@ -518,13 +518,18 @@ static unsigned pick_drives(void) {
 	return files_drive_ready(DRIVE_CARD) ? 2 : 1;
 }
 
+static int pick_drive(unsigned row) {
+	return row ? DRIVE_CARD : DRIVE_PHONE;
+}
+
 static void pick_drive_row(fw89_screen *s, unsigned i, struct fw89_row *r) {
 	(void)s;
 	static char sub[48];
 	uint64_t avail, total;
-	r->icon = i == DRIVE_CARD ? FW89_ICON_SIM_CARD : FW89_ICON_DEVICE_MOBILE;
-	r->label = files_drive_name((int)i);
-	if (files_space((int)i, &avail, &total, NULL)) {
+	int drive = pick_drive(i);
+	r->icon = drive == DRIVE_CARD ? FW89_ICON_SIM_CARD : FW89_ICON_DEVICE_MOBILE;
+	r->label = files_drive_name(drive);
+	if (files_space(drive, &avail, &total, NULL)) {
 		files_free_text(sub, sizeof(sub), avail);
 		r->sub = sub;
 	}
@@ -592,7 +597,7 @@ static void pick_activate(fw89_screen *s, unsigned row) {
 	struct files_pick *p = pick_of(s);
 	char next[FOP_PATH_MAX];
 	if (!p->at[0]) {
-		pick_go(s, files_drive_root((int)row));
+		pick_go(s, files_drive_root(pick_drive(row)));
 	} else if (row == 0) {
 		pick_up(s);
 	} else if (row <= p->ndirs) {

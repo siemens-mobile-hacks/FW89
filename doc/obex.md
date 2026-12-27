@@ -177,10 +177,11 @@ tests/hw scripts on the emulator: FW89 EL71 23.3 / 23.1 s at 115200, 3.4 / 3.1 s
 | Data | /data | always |
 | Cache | /cache | mounted |
 | Config | /config | mounted |
-| MMCard | /card | a card is mounted (storaged) |
 | Apps | /app, read-only: bin and lib, the installed programs (.elf) and libraries (.so); packages, every installed package as a .pkg89 that installs again; share, the packages' files | the apps area is mounted |
+| MMCard | /card | a card is mounted (storaged) |
 
-The stock lists Cache, Config and Data always, and MMCard last when a card is in. Root entries
+The root lists them in this order ([the drives' order](ui/README.md#drives)); clients go by the names. The
+stock lists Cache, Config and Data always, and MMCard last when a card is in. Root entries
 are `modified="19970101T000000" user-perm="W"` with `group-perm="W"` (MMCard: `"RW"`). Folders
 below are `user-perm="RWD" group-perm=""`, files `RWD` (read-only files `RD`) with `group-perm=""`,
 on the card `"R"`. Times are the phone's local time. Lines end in CR LF, entries in `" />`.
@@ -268,7 +269,7 @@ a missing file and for a folder without -r, rm -r, a file to and from the card.
 
 | | Stock EL71v45 / S75v40 | FW89 |
 |---|---|---|
-| Root folders | Cache, Config, Data (MMCard with a card) | the same, and Apps |
+| Root folders | Cache, Config, Data (MMCard with a card) | Data, Cache, Config, Apps (MMCard with a card) |
 | Capacity | its own byte count (EL71 Data 16.8 MB, S75 25.8 MB) | `statfs` of /data in KiB |
 | Push speed, emulator | 10.9 KB/s | 11.1 KB/s |
 | After a speed the cable can't carry | deaf until a cable change or a restart | 115200 again within 3 s |

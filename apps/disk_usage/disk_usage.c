@@ -22,16 +22,23 @@
 #define RESCAN_TRIES  15
 #define POLL_MS       200
 
-enum { PHONE, CARD, CACHE, CONFIG, DRIVES };
+enum {
+	PHONE = FW89_DRIVE_PHONE,
+	CACHE = FW89_DRIVE_CACHE,
+	CONFIG = FW89_DRIVE_CONFIG,
+	CARD = FW89_DRIVE_CARD,
+	DRIVES = FW89_DRIVES
+};
 
+/* Those without a root aren't shown: the space of Apps is Files' and Settings'. */
 static const struct {
 	const char *root, *name;
 	uint16_t icon;
 } drives[DRIVES] = {
         [PHONE] = {FW89_DIR_DATA, "files.phone", FW89_ICON_DEVICE_MOBILE},
-        [CARD] = {FW89_DIR_CARD, "files.card", FW89_ICON_SIM_CARD},
         [CACHE] = {FW89_DIR_CACHE, "files.cache", FW89_ICON_DEVICE_MOBILE},
         [CONFIG] = {FW89_DIR_CONFIG, "files.config", FW89_ICON_GEAR_SIX},
+        [CARD] = {FW89_DIR_CARD, "files.card", FW89_ICON_SIM_CARD},
 };
 
 struct view {
@@ -509,7 +516,7 @@ static void drives_row(fw89_screen *s, unsigned i, struct fw89_row *r) {
 static void drives_build(fw89_screen *s) {
 	g.nshown = 0;
 	for (int d = 0; d < DRIVES; d++)
-		if (d == CARD ? fw89_has_card_slot() : mounted(d))
+		if (d == CARD ? fw89_has_card_slot() : drives[d].root && mounted(d))
 			g.shown[g.nshown++] = d;
 	fw89_title(s, fw89_tr("disk_usage.name"));
 	fw89_list(s, g.nshown, FW89_ROW_DOUBLE, drives_row, fw89_list_focus(s));

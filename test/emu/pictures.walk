@@ -8,7 +8,7 @@ status batt=100 charging=0
 key center
 key 0                           # Files (the 3x4 launcher, ccc199be)
 expect files/drives
-key down
+key up                          # the card is the last drive
 key center                      # the card: Camera, Other, Pictures, Web
 key down
 key down

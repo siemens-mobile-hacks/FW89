@@ -28,6 +28,7 @@
 #include <platform/board.h>
 #include <platform/console.h>
 #include <platform/cpu.h>
+#include <platform/paths.h>
 #include <platform/rtc.h>
 
 #include <obexd/obexd.h>
@@ -49,13 +50,14 @@ static const uint32_t speed_list[] = {1200,    2400,    4800,    9600,    19200,
                                       526600,  614400,  737300,  812500,  921600,  1228800,
                                       1500000, 1625000, 2000000, 3000000, 3250000};
 
-static const struct obex_root roots[] = {
-        {"Data", "/data", "W", ""},
-        {"Cache", "/cache", "W", ""},
-        {"Config", "/config", "W", ""},
-        {"MMCard", "/card", "RW", "R"},
-        {"Apps", "/app", "R", "R"}, /* the installed packages (D111), to read */
+static const struct obex_root roots[PLATFORM_DRIVES] = {
+        [PLATFORM_DRIVE_DATA] = {"Data", "/data", "W", ""},
+        [PLATFORM_DRIVE_CACHE] = {"Cache", "/cache", "W", ""},
+        [PLATFORM_DRIVE_CONFIG] = {"Config", "/config", "W", ""},
+        [PLATFORM_DRIVE_APPS] = {"Apps", "/app", "R", "R"}, /* the installed packages (D111), to read */
+        [PLATFORM_DRIVE_CARD] = {"MMCard", "/card", "RW", "R"},
 };
+_Static_assert(PLATFORM_DRIVE_DATA == 0, "queries without a partition ask about the first root");
 
 /* The last request that failed on the file system; pending until it is printed, which waits for
    the log to be unmuted after the session. */

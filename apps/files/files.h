@@ -18,12 +18,12 @@
 
 enum files_drive {
 	DRIVE_NONE = -1,
-	DRIVE_PHONE,
-	DRIVE_CARD,
-	DRIVE_CACHE,
-	DRIVE_CONFIG,
-	DRIVE_APPS, /* /app, the installed packages (D111): read-only */
-	DRIVE_COUNT
+	DRIVE_PHONE = FW89_DRIVE_PHONE,
+	DRIVE_CACHE = FW89_DRIVE_CACHE,
+	DRIVE_CONFIG = FW89_DRIVE_CONFIG,
+	DRIVE_APPS = FW89_DRIVE_APPS, /* /app, the installed packages (D111): read-only */
+	DRIVE_CARD = FW89_DRIVE_CARD,
+	DRIVE_COUNT = FW89_DRIVES
 };
 
 struct files_entry {
@@ -146,8 +146,8 @@ void files_ask_update(fw89_screen *s, const char *path);
 /* Chooses the option with string KEY on the focused entry, as the sheet would. */
 int files_option(fw89_screen *s, const char *key);
 #endif
-/* The drives the drive list shows now, in order: the phone, the card slot, then /cache and
-   /config while mounted. */
+/* The drives the drive list shows now, in the order of enum fw89_drive: the phone and the card slot
+   always, the others while they are there. */
 unsigned files_drives(int out[DRIVE_COUNT]);
 /* "Memory card/Music/Кино" for /card/Music/Кино. */
 void files_display_path(char *buf, size_t len, const char *path);
