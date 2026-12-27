@@ -46,6 +46,9 @@ bool hal_sgold_display_off(void);
  * sleeps. False: a DIF timeout, or a panel without one. */
 bool hal_sgold_display_can_reduce(void);
 bool hal_sgold_display_reduced(bool on);
+/* The registers this phone's stock sends its panel again every few seconds, under the bridge's lock
+ * like a frame. -ENOTSUP: it sends this panel none; -EAGAIN: not in the panel's present mode. */
+int hal_sgold_display_refresh(void);
 /* The display and the bridge as they are set up, for a program that takes them over running: the
  * updater (os/updater) gives it to hal_sgold_display_adopt() instead of the init. Read it with the
  * bridge locked. */

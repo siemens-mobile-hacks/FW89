@@ -53,6 +53,11 @@ def level_mv(board):
 # 4.615 ms (tools/re/stock_panel_rest.py, doc/hw/sgold-small-panels.md).
 R65_PANEL_REST_TICKS = {**dict.fromkeys(R65_BATTERY, 6500), **dict.fromkeys(('c65', 'c6v', 'sl65'), 0)}
 
+# How often the display driver sends the panel's registers again, in the same ticks (the same tool and
+# document, "The periodic register list").
+R65_PANEL_REFRESH_TICKS = {**dict.fromkeys(R65_BATTERY, 650), **dict.fromkeys(('s65', 'sp65'), 866),
+                           **dict.fromkeys(('c72', 'c75', 'cf75', 'me75', 'cx75', 'm75'), 1083)}
+
 
 # Side keys the bsp names otherwise than the stock: its codes 15 and 14 at these places are the S75's
 # play and camera keys (tools/re/stock_keypad.py, doc/hw/sgold-board-facts.md facts 13-14).
