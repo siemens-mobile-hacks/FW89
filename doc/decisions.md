@@ -762,10 +762,10 @@ images don't sleep. Design, remaining differences and open phone checks: [sleep.
 
 ## D87. Files opens documents and archives in a hidden app
 
-PDF text is reflowed with the UI's fonts, since the screens are narrow and memory is short, and the
-reader decodes only the current page. Archives go through one service on a subset of libarchive, off
-the UI thread; it writes the files itself, so that it can limit the output, refuse links and require a
-new destination. See [ui/README.md](ui/README.md#documents).
+The PDF worker renders only the current page into a screen-sized RGB565 buffer. Reflow with
+the UI's fonts keeps text readable on narrow screens. A worker service reads archives with a
+subset of libarchive. It writes the files itself to limit the output, refuse links and require
+a new destination. See [ui/README.md](ui/README.md#documents).
 
 ## D88. Java shows one screen-sized ARGB8888 frame
 

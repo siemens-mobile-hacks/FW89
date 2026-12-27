@@ -18,7 +18,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[3]
 
 
-def pdf(armored=False, glyphs=False, predictor=None):
+def pdf(armored=False, glyphs=False, predictor=None, graphics=False):
     data = bytearray(b'%PDF-1.4\n')
     offsets = {}
 
@@ -33,6 +33,9 @@ def pdf(armored=False, glyphs=False, predictor=None):
     obj(4, b'<</Type/Page/Parent 2 0 R/Contents [6 0 R]>>')
     for i, text in [(5, rb'(Page two \(end\)) Tj'), (6, b'[(Hello) -300 <46573839>] TJ')]:
         stream = b'BT /F1 14 Tf 20 250 Td ' + text + b' ET'
+        if graphics and i == 6:
+            stream = (b'q 0.1 0.3 0.7 rg 0 285 240 35 re f 0.9 0.4 0 rg 20 180 100 40 re f '
+                      b'0 0 1 RG 20 170 m 220 170 l S Q ' + stream)
         filt = b''
         if i == 6 and glyphs:
             stream = (b'BT 1 0 0 1 20 250 Tm (F) Tj ET BT 1 0 0 1 28 250 Tm (W) Tj '
@@ -109,6 +112,74 @@ def main():
 
         (root / 'a.pdf').write_bytes(pdf())
         assert run('a.pdf') == b'[0]Hello FW89\n[1]Page two (end)\n'
+        (root / 'layout.pdf').write_bytes(pdf(graphics=True))
+        size, pixels = run('--pixels', 'layout.pdf').split(b'\n', 1)
+        assert size == b'240 320'
+
+        def pixel(x, y):
+            return struct.unpack_from('=H', pixels, 2 * (240 * y + x))[0]
+
+        assert pixel(25, 110) == 0xe320 and pixel(50, 150) == 31
+        assert pixel(22, 60) == 0 and pixel(0, 319) == 65535
+
+        def stream(obj, attrs, body):
+            return (b'%d 0 obj <<%s/Length %d>>stream\n' % (obj, attrs, len(body))
+                    + body + b'\nendstream\nendobj\n')
+
+        base = pdf().replace(b'/Font<<', b'/XObject<</Form1 8 0 R>>/Font<<')
+        base += stream(6, b'', b'/Form1 Do')
+        form = (b'/Subtype/Form/Resources<</XObject<</A 9 0 R/B 10 0 R>>>>'
+                b'/Matrix[1 0 0 1 10 0]')
+        base += stream(8, form, b'q 100 0 0 100 0 0 cm /A Do Q 100 0 0 100 110 0 cm /B Do '
+                       b'BT 3 Tr (ocr) Tj ET')
+        rgb = b'/Subtype/Image/Width 2/Height 1/ColorSpace/DeviceRGB/BitsPerComponent 8'
+        base += stream(9, rgb + b'/Filter/FlateDecode', zlib.compress(b'\xff\0\0\0\xff\0'))
+        gray = b'/Subtype/Image/Width 2/Height 1/ColorSpace/DeviceGray/BitsPerComponent 1'
+        mixed = base + stream(10, gray, b'\x40')
+        (root / 'mixed.pdf').write_bytes(mixed)
+        assert run('mixed.pdf').startswith(b'[0]ocr\n')
+        size, pixels = run('--pixels', 'mixed.pdf').split(b'\n', 1)
+        assert [pixel(x, 270) for x in (5, 25, 80, 140, 200)] == [65535, 63488, 2016, 0, 65535]
+        (root / 'mixed.pdf').write_bytes(base + stream(10, gray + b'/Decode[1 0]', b'\x40'))
+        size, pixels = run('--pixels', 'mixed.pdf').split(b'\n', 1)
+        assert pixel(140, 270) == 65535 and pixel(200, 270) == 0
+        stencil = b'/Subtype/Image/Width 2/Height 1/ImageMask true'
+        (root / 'mixed.pdf').write_bytes(base + stream(10, stencil, b'\x40'))
+        size, pixels = run('--pixels', 'mixed.pdf').split(b'\n', 1)
+        assert pixel(140, 270) == 0 and pixel(200, 270) == 65535
+        (root / 'mixed.pdf').write_bytes(mixed.replace(b'/MediaBox', b'/Rotate 90/MediaBox'))
+        assert run('--pixels', 'mixed.pdf').startswith(b'240 180\n')
+        jpeg = (ROOT / 'test/host/java/data/halves.jpg').read_bytes()
+        (root / 'mixed.pdf').write_bytes(base + stream(10, b'/Subtype/Image/Filter/DCTDecode', jpeg))
+        size, pixels = run('--pixels', 'mixed.pdf').split(b'\n', 1)
+        assert pixel(150, 270) != 65535
+        wrapped = b'/Subtype/Image/Filter[/ASCII85Decode /DCTDecode]'
+        (root / 'mixed.pdf').write_bytes(base + stream(10, wrapped, base64.a85encode(jpeg) + b'~>'))
+        assert run('--pixels', 'mixed.pdf').endswith(pixels)
+        large = (b'/Subtype/Image/Width 600/Height 400/ColorSpace/DeviceRGB'
+                 b'/BitsPerComponent 8/Filter/FlateDecode')
+        image = zlib.compress(b'\x00\x00\xff' * 242000)
+        (root / 'mixed.pdf').write_bytes(base + stream(10, large, image))
+        size, pixels = run('--pixels', 'mixed.pdf').split(b'\n', 1)
+        assert pixel(150, 270) == 31
+        (root / 'mixed.pdf').write_bytes(base + stream(10, rgb, b'\0'))
+        size, pixels = run('--pixels', 'mixed.pdf').split(b'\n', 1)
+        assert pixel(150, 270) == 65535
+        # White paint alone must not hide a usable OCR layer. A form that invokes
+        # itself and an impossible image size must both leave the next operators usable.
+        white = b'1 g 0 0 240 320 re f BT 3 Tr (ocr) Tj ET'
+        (root / 'white.pdf').write_bytes(pdf() + stream(6, b'', white))
+        assert run('--pixels', 'white.pdf') == b''
+        assert run('white.pdf').startswith(b'[0]ocr\n')
+        nested = base + stream(8, b'/Subtype/Form/Resources<</XObject<</Loop 8 0 R>>>>',
+                               b'/Loop Do 0 g 20 20 80 80 re f')
+        (root / 'loop.pdf').write_bytes(nested)
+        size, pixels = run('--pixels', 'loop.pdf').split(b'\n', 1)
+        assert pixel(50, 270) == 0
+        huge = base + stream(10, gray.replace(b'/Width 2', b'/Width 99999999'), b'\0')
+        (root / 'huge.pdf').write_bytes(huge)
+        size, pixels = run('--pixels', 'huge.pdf').split(b'\n', 1)
+        assert pixel(140, 270) == 65535 and pixel(25, 270) == 63488
         (root / 'ascii.pdf').write_bytes(pdf(armored=True))
         assert run('ascii.pdf') == run('a.pdf')
         for pred in (2, 15):
