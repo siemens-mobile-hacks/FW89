@@ -107,6 +107,17 @@ R65_SPEAKER_FILTER = {
 }
 
 
+# The DSP's patch stream each model's newest stock at hand loads, by SHA-256 (doc/hw/sgold-s66-dsp.md, "The
+# streams of the stocks"; tools/re/stock_dsp_stream.py).
+_STREAM_S65 = '693f539c6bd91665d822ce8f42eb783b2a83240809f9d47e5d2334f1c81940d2'
+_STREAM_CX75 = '6f83d473ee65a5e272440b4f76666703d6a1bac2c9e74f684afd6fc5ccb8db16'
+R65_DSP_STREAM = {
+    's66': '63b53f6e21d9670d38a3f469e773bbbefae2bc24cb6849e6f74910ff866a6fce',
+    'c6v': 'fcda3e6aa12b1a9542deb2456a86b6d05e541566cc0818a37e237db295a9f1b8',
+    **{b: _STREAM_S65 for b in ('s65', 'sp65', 'cx65', 'cx70', 'm65', 'c65', 'sl65', 'sk65')},
+    **{b: _STREAM_CX75 for b in ('c72', 'c75', 'me75', 'cf75', 'cx75', 'm75')},
+}
+
 # The voice recorder's way from the microphone (doc/hw/sgold-board-facts.md fact 38, compared with a
 # dump's by tools/re/stock_microphone.py): register 4A, words 2 and 4 of the DSP's command 2C, word 10 of command 25, the
 # chain's gain records (types 13 and 15 before the filter, 16 after the gate; 0: not there), and the

@@ -212,7 +212,7 @@ offset (a high-pass at about 10 Hz).
   statistics (late and lost blocks, the time between them, the longest copy) and writes a WAV.
   `test/emu/mic_test.py` (check.sh `mic`) feeds 1 and 6 kHz: 500 of 500 blocks in 10 s with no
   step over 30 ms, both tones equally strong at 16 kHz, a play request refused meanwhile; then
-  8 kHz; `test/emu/sgold_mic.py` (`sgold-mic`, `sgold-mic-cx75`) does it on an SGOLD phone and compares
+  8 kHz; `test/emu/sgold_mic.py` (`sgold-mic`, and `sgold-mic-c65`, `-c6v` and `-cx75` for the other DSP streams) does it on an SGOLD phone and compares
   every access with the stock's script; a headset's recording (300 Hz, 1 and 6 kHz equally strong), a pull and a plug in the
   middle of one; `fw89 mic 4 stall` (a reader 300 ms behind a 4-block ring) must show its dropped
   blocks as a gap. Host: `test_capture`, `test_capture_offset` and `test_capture_timeout` in

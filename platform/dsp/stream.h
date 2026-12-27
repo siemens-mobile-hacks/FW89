@@ -73,6 +73,13 @@ int dsp_stream_find(const uint8_t *region, size_t size, struct dsp_stream *s);
 int dsp_stream_at(const uint8_t *data, size_t size, uint16_t mask, struct dsp_stream *s);
 
 /*
+ * The first of the streams that lie one behind the other in size bytes at data whose hash is accepted,
+ * checked as by dsp_stream_check(): 0, -ENOENT when none is, -EBADMSG at a malformed one.
+ */
+int dsp_stream_pick(const uint8_t *data, size_t size, uint16_t mask, size_t max_words,
+        const uint8_t (*accepted)[SHA256_BYTES], size_t count, struct dsp_stream *s);
+
+/*
  * Walks the records (PLOAD/DLOAD of at most max_words words each, closed by exactly one
  * BRANCH at the end), fills in branch, records, words and sha256. -EBADMSG if malformed.
  */

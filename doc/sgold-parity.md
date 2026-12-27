@@ -55,7 +55,6 @@ No SGOLD phone has a charge-only start: one that is started by its charger start
 | Microphone | 16 kHz; a headset's | 8 kHz, the most the 0602 records (AMR); the phone's own only | the headset's with its route |
 | Wired headset | its own route, steps and microphone | no route; `out_sgold.c` refuses the output | the stocks' routes; the detection is P12 |
 | SRT tones: `.srt` files, the stock's tones, the call tones' generator | the DSP's generator | no `tone` output; no table in the image | does the 0602 have a generator |
-| The DSP's own patch stream per phone | the one of its stock, from the build's fullflash | every phone gets the S66 v34's | the stocks load five: one on the S65, SP65, CX65, CX70, C65, M65, SL65 and SK65, one on the C72, C75, CF75, ME75, CX75 v25 and M75, one each on the S66, the C6V and the CX75 v13. The same command table; they differ in the AMR coder and decoder (P:5875, 5877), the interrupt entry (5895), 584E, 58DB, 58D3 and 58D4, so in what records, plays and codes speech ([hw/sgold-s66-dsp.md](hw/sgold-s66-dsp.md), "The streams of the other stocks"). Next in line, before the recovery below |
 | DSP hang recovery (`dsp: hung`, restart, playback goes on) | yes | a DSP that stops leaves the phone without sound until it is switched off | |
 | Sound decoded on the DSP: AAC, MP3, FLAC | yes | the ARM decodes | in *Sound path* above |
 
