@@ -65,6 +65,21 @@ foreach(t music_library music_app video_app pictures_app gallery_app)
 		"ASAN_OPTIONS=detect_leaks=1:exitcode=99;UBSAN_OPTIONS=print_stacktrace=1:halt_on_error=1:exitcode=98")
 endforeach()
 
+# What the Pictures viewer shows, with the phone's decoders, against an exact reduction.
+add_executable(pictures_view pictures_view.c "${FW89_ROOT}/sdk/src/picture.c")
+set_target_properties(pictures_view PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
+target_include_directories(pictures_view PRIVATE "${FW89_ROOT}/apps/pictures"
+	"${FW89_ROOT}/sdk/include")
+target_compile_definitions(pictures_view PRIVATE _POSIX_C_SOURCE=200809L _DEFAULT_SOURCE)
+target_compile_options(pictures_view PRIVATE -g -O1 -Wall -Wextra -Wshadow -Werror
+	${APPS_SANITIZE})
+target_link_options(pictures_view PRIVATE ${APPS_SANITIZE})
+target_link_libraries(pictures_view PRIVATE fw89_mediad Threads::Threads)
+add_test(NAME apps.pictures_view COMMAND "${FW89_PYTHON}" -B -m unittest -v pictures_view
+	WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}")
+set_tests_properties(apps.pictures_view PROPERTIES TIMEOUT 300 ENVIRONMENT
+	"PICTURES_VIEW=$<TARGET_FILE:pictures_view>;FW89_APPS_WORK=${CMAKE_CURRENT_BINARY_DIR};ASAN_OPTIONS=detect_leaks=1:exitcode=99;UBSAN_OPTIONS=print_stacktrace=1:halt_on_error=1:exitcode=98")
+
 # The organizer apps that keep files, on the same stand-ins and the SDK's own files (fw89/fs.h).
 foreach(t notes calendar_app calculator_app cellmon archives_app pdfviewer_app folder_name open_file datetime)
 	add_executable(test_${t} test_${t}.c "${FW89_ROOT}/sdk/src/fs.c"

@@ -78,9 +78,12 @@ static void src_term(j_decompress_ptr ci) {
 	(void)ci;
 }
 
-/* The smallest M/8 (M 1-8) at which w x h still covers tw x th. */
+/* The smallest M/8 (M 1-8) at which w x h still covers tw x th; 8 for a reduction to more than
+   half, which two in a row, the second from a copy hardly larger, would blur and make uneven. */
 static unsigned scale_for(uint32_t w, uint32_t h, uint32_t tw, uint32_t th) {
 	unsigned m = 1;
+	if (w < 2 * tw && h < 2 * th)
+		return 8;
 	while (m < 8 && ((uint64_t)w * m + 7) / 8 < tw)
 		m++;
 	while (m < 8 && ((uint64_t)h * m + 7) / 8 < th)
@@ -249,7 +252,7 @@ static int decode(struct pic_job *j, bool preview, size_t *peak) {
 		}
 	}
 out:
-	*peak = d->e.peak + sizeof(*d) + (d->sink ? (size_t)tw * 16 + (size_t)d->row_w * 2 : 0) +
+	*peak = d->e.peak + sizeof(*d) + (d->sink ? psink_heap(tw) : 0) +
 	        (d->row ? (size_t)d->row_w * (d->cmyk ? 7 : 4) : 0);
 	jpeg_destroy_decompress(&d->ci);
 	if (d->rgb != d->row)
