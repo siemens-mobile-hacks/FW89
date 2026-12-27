@@ -88,6 +88,10 @@ bool hal_mutex_timedlock(hal_mutex_t *m, uint32_t timeout_ms) {
 	return true;
 }
 
+void hal_msleep(uint32_t ms) {
+	(void)ms;
+}
+
 void hal_mutex_unlock(hal_mutex_t *m) {
 	(void)m;
 }
