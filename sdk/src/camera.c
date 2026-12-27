@@ -99,6 +99,17 @@ static int encode_still(
 	free(work);
 	return ret;
 }
+
+static int wrap_still(
+        void *ctx, unsigned width, unsigned height, const uint8_t *data, size_t n) {
+	const struct still *s = ctx;
+	void *work = malloc(enc_jpeg_wrap_work());
+	int fd = s->fd, ret = !work ? -ENOMEM
+	                            : enc_jpeg_wrap(width, height, s->quality, &s->exif, data, n,
+	                                      write_fd, &fd, work);
+	free(work);
+	return ret;
+}
 #endif
 
 int fw89_camera_open(void) {
@@ -190,8 +201,14 @@ int fw89_camera_shoot(unsigned index, unsigned zoom, enum fw89_camera_flash flas
 	if (format > FW89_CAMERA_BMP || flash > FW89_CAMERA_FLASH_AUTO || quality < 1 || quality > 100)
 		return -EINVAL;
 	struct still s = {.format = format, .quality = quality, .fd = fd};
-	if (format == FW89_CAMERA_JPEG)
+	if (format == FW89_CAMERA_JPEG) {
 		still_exif(&s);
+		uint8_t reciprocals[128];
+		enc_jpeg_reciprocals(quality, reciprocals);
+		int ret = camera_jpeg(index, zoom, (enum camera_flash)flash, reciprocals, wrap_still, &s);
+		if (ret != -ENOTSUP)
+			return ret;
+	}
 	return camera_picture(index, zoom, (enum camera_flash)flash, encode_still, &s);
 #else
 	(void)index;
