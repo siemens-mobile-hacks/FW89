@@ -16,7 +16,7 @@ ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / 'tools/boardgen'))
 import boardgen  # noqa: E402
-from tools.sgold import audio, flasher, full, kit, layout_plan, package
+from tools.sgold import audio, flasher, full, kit, layout_plan, package, universal
 
 
 def seal(image):
@@ -170,6 +170,43 @@ class Full(unittest.TestCase):
             base[offset] ^= 1
             with self.subTest(offset=offset), self.assertRaises(ValueError):
                 full.validate('s66', base, self.image)
+
+    def test_universal(self):
+        """The same files on any stock: FW89's two pieces, the apps area and a blank crash log."""
+        apps = b'a' * (layout_plan.APPS[1] - layout_plan.APPS[0])
+        made = universal.files(self.image, 'FW89', apps)
+        self.assertEqual(list(made), ['FW89_1-body_From_0084.bin', f'FW89_2-apps-only-{universal.APPS_PHONES}_From_0100.bin',
+                                      'FW89_3-start_From_0008.bin'])
+        flash = bytearray(self.base)
+        for name, (at, data) in made.items():
+            self.assertEqual(int(name[-8:-4], 16) << 16, at)
+            self.assertEqual((at % 0x20000, len(data) % 0x20000), (0, 0), name)
+            flash[at:at + len(data)] = data
+        layouts = [n for n, spans in boardgen.SGOLD_APPS.items() if spans == [layout_plan.APPS]]
+        phones = {b for b, maps in boardgen.R65_MAPS.items() if set(maps) & set(layouts)}
+        self.assertEqual({p.lower() for p in universal.APPS_PHONES.split('-')}, phones)
+        end = 0x80000 + len(self.image)
+        self.assertEqual(flash[0x80000:0xA0000], self.image[:0x20000])
+        self.assertEqual(flash[0x840000:end], self.image[0x7C0000:])
+        self.assertEqual(flash[0x1000000:0x1800000], apps + b'\xff' * 0x20000)
+        for start, stop in ((0, 0x80000), (0xA0000, 0x840000), (0x860000, 0x1000000), (0x1800000, 0x2000000)):
+            self.assertEqual(flash[start:stop], self.base[start:stop], hex(start))
+        self.assertEqual(list(universal.files(self.image, 'FW89')),
+                         ['FW89_1-body_From_0084.bin', 'FW89_2-start_From_0008.bin'])
+        with self.assertRaises(ValueError):
+            universal.files(self.image, 'FW89', apps[1:])
+
+    def test_universal_check(self):
+        with mock.patch.object(universal, 'bootcore_hook') as hook, \
+                mock.patch.object(universal, 'stock_map', return_value={}) as smap, \
+                mock.patch.object(universal.stock_volumes, 'map_name', return_value='a'):
+            self.assertEqual(universal.check(self.base), ('S66', 'a'))
+            hook.side_effect = ValueError('no hook')
+            with self.assertRaisesRegex(ValueError, 'no hook'):
+                universal.check(self.base)
+            smap.side_effect = ValueError('extended')
+            with self.assertRaisesRegex(ValueError, 'extended'):
+                universal.check(self.base)
 
     def test_restore(self):
         root = ROOT / 'build/host-tests'

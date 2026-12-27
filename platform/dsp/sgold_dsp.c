@@ -14,6 +14,7 @@
 #include <platform/dsp.h>
 #include <platform/power.h>
 
+#include "dsp_internal.h"
 #include "stream.h"
 
 #define S66_MASK 0x0602
@@ -86,4 +87,8 @@ int dsp_init(void) {
 	}
 	hal_mutex_unlock(&lock);
 	return result;
+}
+
+uint32_t dsp_restart_count(void) {
+	return 0;
 }

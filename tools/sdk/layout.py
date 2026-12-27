@@ -15,6 +15,7 @@ import shutil
 import struct
 import subprocess
 import sys
+import zipfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -744,6 +745,22 @@ def link_module(ld, script, objects, args, output, old, work):
 
 # --- Commands ------------------------------------------------------------------------------------
 
+def modules(build):
+    """The saved places of BUILD's large packages: those of a package that an earlier build left
+    beside them don't count."""
+    made = sorted((build / 'packages/layout').glob('*.txt'))
+    listed = build / 'packages/packages.txt'
+    if not listed.exists():
+        return made
+    names = set()
+    for package in listed.read_text().split():
+        names.add(Path(package).stem)
+        if package.endswith('.pkg89'):
+            with zipfile.ZipFile(build / 'packages' / package) as z:
+                names.update(Path(n).stem for n in z.namelist())
+    return [m for m in made if m.stem in names]
+
+
 def save(a):
     LAYOUTS.mkdir(exist_ok=True)
     for build in a.builds:
@@ -752,7 +769,7 @@ def save(a):
             continue
         target, content = LAYOUTS / f'{build.name}.txt', source.read_text()
         record(target, content)
-        for module in sorted((build / 'packages/layout').glob('*.txt')):
+        for module in modules(build):
             record(LAYOUTS / f'{build.name}.{module.name}', module.read_text())
     return 0
 
@@ -764,8 +781,7 @@ def unsaved(build):
         raise Error(f'{build}: no {image.relative_to(build)}')
     count = 0
     for made, saved in [(image, LAYOUTS / f'{build.name}.txt')] + [
-            (m, LAYOUTS / f'{build.name}.{m.name}')
-            for m in sorted((build / 'packages/layout').glob('*.txt'))]:
+            (m, LAYOUTS / f'{build.name}.{m.name}') for m in modules(build)]:
         old = parse(saved.read_text()) if saved.exists() else {}
         count += sum(old.get(k) != v for k, v in parse(made.read_text()).items())
     return count

@@ -167,6 +167,21 @@ target_link_options(test_jars PRIVATE ${APPS_SANITIZE}
 target_link_libraries(test_jars PRIVATE fw89_text Threads::Threads fw89_safefile fw89_path fw89_bus)
 add_test(NAME apps.jars COMMAND test_jars "${CMAKE_CURRENT_BINARY_DIR}/jars")
 
+# The file of their icons (sdk/src/jar_icons.c), with a model of the decoder. The wraps count the
+# files put in place and make a write fail.
+add_executable(test_jar_icons test_jar_icons.c "${FW89_ROOT}/sdk/src/jar_icons.c"
+	"${FW89_ROOT}/sdk/src/jars.c" "${FW89_ROOT}/sdk/src/jar.c" "${FW89_ROOT}/apps/files/fop.c"
+	"${FW89_ROOT}/sdk/src/text.c")
+set_target_properties(test_jar_icons PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
+target_include_directories(test_jar_icons PRIVATE "${FW89_ROOT}/sdk/include" "${FW89_ROOT}/sdk/src"
+	"${FW89_ROOT}/platform/include")
+target_compile_definitions(test_jar_icons PRIVATE _POSIX_C_SOURCE=200809L _DEFAULT_SOURCE QUIET_MS=20)
+target_compile_options(test_jar_icons PRIVATE -g -O1 -Wall -Wextra -Werror ${APPS_SANITIZE})
+target_link_options(test_jar_icons PRIVATE ${APPS_SANITIZE} -Wl,--wrap=rename,--wrap=write)
+target_link_libraries(test_jar_icons PRIVATE fw89_text Threads::Threads fw89_safefile fw89_path fw89_bus)
+add_test(NAME apps.jar_icons COMMAND test_jar_icons "${CMAKE_CURRENT_BINARY_DIR}/jar-icons")
+set_tests_properties(apps.jar_icons PROPERTIES ENVIRONMENT "ASAN_OPTIONS=detect_leaks=1")
+
 # The drives of Files (apps/files/drives.c, included).
 add_executable(test_files_drives test_files_drives.c)
 set_target_properties(test_files_drives PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)

@@ -273,8 +273,8 @@ Developer contains Cell monitor, then System log: the newest lines of the system
 (`fw89_textview_wrap()`, kept); then Logging, the switch of the system and charging logs. While it
 is off the System log page says so; then Vibration: pulses of 0.5 s at strength 30, 60 and 100
 and one of 3 s ([../powerd.md](../powerd.md#vibration)); leaving the page stops the motor, and a
-refused pulse shows its error number. Exit log lists the phone's turn-offs and crashes, newest
-first, the stock's own included (`fw89_exit_log()`, [../logs.md](../logs.md#where-a-panic-writes)),
+refused pulse shows its error number. Exit log lists the phone's crashes and faulty turn-offs, newest
+first, the stock's own included, ordinary turn-offs not (`fw89_exit_log()`, [../logs.md](../logs.md#where-a-panic-writes)),
 a record a line (`FW89_ROW_DENSE`: 11 rows on the 240 × 320 screens): the time and a few words,
 with the power icon for a turn-off and the warning icon for a crash. On the 132 × 176 screens the
 days are captions above their records, so a row has only the time of day. A record opens as a dense
@@ -319,8 +319,10 @@ What a place of the main menu or a speed dial key opens (`fw89/system/target.h`,
   (`fw89/system/jars.h`). When it changes, the rows follow and the focus stays on its row. Two
   programs of one title have their files' names. They have the Java icon, not their own.
 - **A Java program's own icon** is on its place in the main menu, its speed dial key and in
-  Settings, Main menu. A thread reads it from the jar when one of them is first shown, and until
-  then the Java icon is there (`ui/theme/java_icons.c`). A jar without an icon keeps that one.
+  Settings, Main menu (`ui/theme/java_icons.c`), from the first frame if it is one of the
+  [kept icons](../java.md#the-icons-are-kept). Else a thread reads it from the jar, and until then the
+  Java icon is there. A jar without an icon keeps that one. While the card is out, its programs keep
+  their icons.
 - **Settings pages** are all of its menus' pages. Not there: rows that do something at once (Reset
   settings, Erase drives, Drive sizes, Rescan music, Theme wallpaper) and the Bluetooth pages of
   one device. Back from a page opened this way leaves Settings.
@@ -449,6 +451,30 @@ It closes by itself when the cable is out and all is saved. A save that lost som
 dialog, and a file changed on both sides is one titled *Two versions* (`ui_notice_show()`). Switching off
 or restarting waits for the save, up to three minutes.
 
+### Receiving files
+
+Files that a Bluetooth device sends ([bluetooth.md](../bluetooth.md#receive-files)) and that follow
+each other within 1.5 s are one batch, with one progress and one notice (`ui/appmgr/bt_receive.c`).
+Goldens `bt-receive-*` (`test/ui/bt-receive.walk`).
+
+- **The progress** is the app `apps/btreceive`: the file's name, percent, received and total size
+  (only the received one if the sender didn't tell the length), and how many files came before it. It
+  comes to the front after 1 s, or after 3 s if the file was more than half there by then; a small file
+  never shows it.
+- *Hide* (left softkey, or END) leaves it and the files go on. The switcher has it with percent and name, and `#`
+  there doesn't close it. It doesn't come up again by itself in the batch.
+- *Cancel* (right softkey) refuses the file and what the sender has after it, without a notice.
+- It starts hidden, only in the switcher, while the keypad is locked, in a call, under a system prompt
+  such as the PIN, over a dialog, sheet or text being typed, and over a program that has the whole
+  screen (games, video, pictures, camera). A toast says *Receiving …* then, but not over a call, a
+  prompt or such a program.
+- **File received** or **Files received** (`ui_notice_keep()`) names the file, or says how many are in the
+  Bluetooth folder, until *Open* or OK. It has the message sound and vibration of the profile. *Open*
+  opens one file with the app for its type; a program or a type that nothing opens is shown in Files,
+  as is the last one of several. More files before it was read add to it. It isn't kept over a restart.
+- **Error**, the same way: *… didn't arrive*, or how many didn't, and why: the connection was lost, the
+  sender cancelled, not enough space, or it couldn't be saved.
+
 ### Screenshots
 
 Open the task switcher and press * to save the screen you left. The shortcut
@@ -494,11 +520,15 @@ the clock, `2026-12-07 14.41.wav`, with ` (2)` for the next one of the same minu
 - **While it records nothing else plays,** key clicks included. A pause gives the microphone back.
 - **It ends by itself,** keeps the file and says why: on a call, as soon as it rings or is dialled;
   when the drive is full, less 512 KB on the phone and 64 KB on the card; when the card is pulled or
-  the USB drive takes it.
+  the USB drive takes it; when the microphone stops giving sound. Nothing recorded at all is said too,
+  and leaves no file. Switching the phone off, or an empty battery, saves it.
 - **Sound quality** (in Options, also of New recording) is kept. *Best*, the default: 16-bit PCM WAV,
   16 kHz mono, 32 KB a second (115 MB an hour), exactly what the microphone gave. *Small files*: IMA
   ADPCM WAV at the same 16 kHz, 8 KB a second (29 MB an hour). Both play on any computer.
   Blocks the microphone lost become silence, so the length stays true.
+- **On the SGOLD phones** there is no choice: their DSP records AMR, and the file holds its frames as
+  they come, `2026-12-07 14.41.amr`, 12.2 kbit/s, 8 kHz, 1.6 KB a second (5.7 MB an hour). Lost ones are
+  frames marked bad, which players fade out.
 - **A cut file plays.** The header gives no size until the end, which players take as "to the end of
   the file", and the file is synced after 1 s and then
   every 3 s, so a pulled card or a power cut loses about the last 3 s. The message about a pulled
@@ -506,7 +536,9 @@ the clock, `2026-12-07 14.41.wav`, with ` (2)` for the next one of the same minu
   file on `/data` is never rewritten in place.
 - **Music's library** finds the recordings on the card at its next scan, like any other WAV file.
 
-There is no recording of calls. `test/emu/recorder_test.py` tests it.
+There is no recording of calls. `test/emu/recorder_test.py` tests it, and `test/emu/sgold_recorder.py`
+(check.sh `sgold-recorder`) on an SGOLD phone: a song that plays when the recording starts, a pause, and
+the recording played and sought.
 
 ### Disk usage
 

@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: MIT */
 /*
- * SGOLD powerd: the battery monitor (S66, S65 and CX70, sgold_battery.c), charging on the boards that
+ * SGOLD powerd: the battery monitor (sgold_battery.c), charging on the boards that
  * charge (sgold_charge.c), the low-battery alerts and the switch-off of an empty battery
  * (sgold_low.c) and the backlight's timeout (core.h's policy). The UI's first activity, after its
  * first frame, lights the screen; keys keep it lit; the timeout dims and fades it, then turns it
@@ -21,6 +21,7 @@
 #include <platform/watchdog.h>
 #include <powerd/off_limit.h>
 #include <powerd/powerd.h>
+#include <telephony/telephony.h>
 
 #include "core.h"
 #include "vibration.h"
@@ -37,7 +38,7 @@
 #define IO_FLUSH_MS 6000u /* as powerd.c */
 #define SHUTDOWN_UI_MS 1000u /* as powerd.c */
 #define MUSIC_SAVE_MS 8000 /* as powerd.c */
-#define STOP_TIMEOUT 1000 /* audiod's stop */
+#define STOP_TIMEOUT 2500 /* audiod's stop, a recording's last write in it */
 
 static struct powerd_status status = {
         .screen.state = POWERD_SCREEN_OFF, .mode = POWERD_MODE_NORMAL};
@@ -103,7 +104,7 @@ static void backlight(bool fresh, uint32_t now) {
 		        pol.bl_retry ? ", again" : "");
 }
 
-/* A switch-off of powerd's own: the UI shows it, playback stops. */
+/* A switch-off of powerd's own: the UI shows it. */
 static void announce(const char *reason) {
 	struct powerd_shutdown s = {0};
 	snprintf(s.reason, sizeof(s.reason), "%s", reason);
@@ -112,10 +113,6 @@ static void announce(const char *reason) {
 	bus_publish(bus, BUS_TOPIC_BATTERY, POWERD_EVT_SHUTDOWN, &s, sizeof(s));
 	usleep(SHUTDOWN_UI_MS * 1000u);
 	watchdog_beat(wdt);
-	struct audiod_msg stop = {0};
-	struct bus_msg reply;
-	bus_call(bus, BUS_EP_AUDIOD, AUDIOD_REQ_STOP, &stop, sizeof(stop), &reply, STOP_TIMEOUT);
-	watchdog_beat(wdt);
 }
 
 /* The switch-off's steps, up to what ends FW89. */
@@ -123,6 +120,11 @@ static void wind_down(void) {
 	off_limit_start(OFF_LIMIT_MS, power_off);
 	power_charge_end(); /* no charge checks from here on */
 	vibration_shutdown();
+	/* Before the sync: a recording is saved first. */
+	struct audiod_msg stop = {.u.value = AUDIOD_STOP_ALL};
+	struct bus_msg reply;
+	bus_call(bus, BUS_EP_AUDIOD, AUDIOD_REQ_STOP, &stop, sizeof(stop), &reply, STOP_TIMEOUT);
+	watchdog_beat(wdt);
 	printf("powerd: sync\n");
 	fflush(stdout);
 	/* At powerd's priority on purpose: the phone is going off. */
@@ -322,6 +324,9 @@ static void *monitor(void *arg) {
 			struct audiod_status st;
 			memcpy(&st, msg.data, sizeof(st));
 			playing = st.state == AUDIOD_PLAYING;
+		} else if (len >= 1 && msg.h.kind == BUS_K_EVENT && msg.h.type == TELEPHONY_EVT_CALL) {
+			uint8_t st = msg.data[0]; /* struct telephony_call's state */
+			sgold_charge_call(st != TELEPHONY_CALL_NONE && st != TELEPHONY_CALL_ENDED);
 		} else if (len >= 0)
 			request(&msg, len, now_ms());
 	}
@@ -347,6 +352,8 @@ int powerd_start(void) {
 		return -errno;
 	if (battery)
 		bus_subscribe(bus, BUS_TOPIC_PLAYBACK);
+	if (battery)
+		bus_subscribe(bus, BUS_TOPIC_TELEPHONY);
 	powerd_io_start(bus);
 	struct policy_cfg cfg;
 	read_cfg(&cfg);

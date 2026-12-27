@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: MIT */
-/* The cache of the icons and the thread that decodes them (icon.h). */
+/* The icons of the rows shown, and the thread that decodes those that aren't kept (icon.h). */
 #include <pthread.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -96,9 +96,28 @@ void icons_set_screen(struct icons *c, fw89_screen *s) {
 		c->screen = s;
 }
 
+/* The picture over bg: *px of w x h pixels, then their alpha, becomes that of the pixels alone. */
+static void flatten(uint16_t **px, unsigned w, unsigned h, uint32_t bg) {
+	const size_t n = (size_t)w * h;
+	const uint8_t *alpha = (const uint8_t *)(*px + n);
+	const unsigned r = bg >> 19 & 31, g = bg >> 10 & 63, b = bg >> 3 & 31;
+	for (size_t i = 0; i < n; i++) {
+		const unsigned a = alpha[i], z = 255 - a, c = (*px)[i];
+		if (a == 255)
+			continue;
+		(*px)[i] = (uint16_t)(((c >> 11) * a + r * z + 127) / 255 << 11 |
+		                      ((c >> 5 & 63) * a + g * z + 127) / 255 << 5 |
+		                      ((c & 31) * a + b * z + 127) / 255);
+	}
+	uint16_t *less = realloc(*px, n * sizeof(**px));
+	if (less)
+		*px = less;
+}
+
 /* Decodes the wanted icons, the newest first (the rows on screen now), until none is left. */
 static void *run(void *arg) {
 	struct icons *c = arg;
+	unsigned decoded = 0;
 	pthread_mutex_lock(&c->lock);
 	for (;;) {
 		struct icon *ic = NULL;
@@ -114,9 +133,10 @@ static void *run(void *arg) {
 		ic->state = I_BUSY;
 		pthread_mutex_unlock(&c->lock);
 		uint16_t *px = NULL, w = 0, h = 0;
-		char jad[FW89_JAVA_PATH_MAX + 1];
-		jar_jad(ic->path, jad, sizeof(jad));
-		int err = jar_icon(ic->path, jad, c->box, c->bg, &px, &w, &h);
+		int err = jar_icons_read(ic->path, c->box, &px, &w, &h);
+		if (px)
+			flatten(&px, w, h, c->bg);
+		decoded++;
 		pthread_mutex_lock(&c->lock);
 		ic->px = px;
 		ic->w = w;
@@ -126,6 +146,11 @@ static void *run(void *arg) {
 	}
 	bool left = c->quit;
 	pthread_mutex_unlock(&c->lock);
+#if FW89_DEBUG
+	printf("apps: %u icons read from their jars\n", decoded);
+#else
+	(void)decoded;
+#endif
 	if (left)
 		destroy(c);
 	return NULL;
@@ -209,6 +234,11 @@ void icons_row(struct icons *c, const char *path, uint32_t stamp, struct fw89_ro
 	if (!ic && (ic = place(c)) != NULL) {
 		snprintf(ic->path, sizeof(ic->path), "%s", path);
 		ic->stamp = stamp;
+	}
+	if (ic && ic->state == I_NONE && !jar_icons_get(path, stamp, c->box, &ic->px, &ic->w, &ic->h)) {
+		ic->state = ic->px ? I_DONE : I_FAILED;
+		if (ic->px)
+			flatten(&ic->px, ic->w, ic->h, c->bg);
 	}
 	if (ic)
 		ic->used = ++c->clock;

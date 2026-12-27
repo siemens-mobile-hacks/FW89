@@ -22,6 +22,7 @@
 #include "cache.h"
 
 #define PLAYER_REPORT_MS 10000u
+#define PLAYER_HISTORY   72 /* frames: player_out_ops.history */
 
 /* How playback went since the last report (player_out_ops.report). */
 struct player_levels {
@@ -119,6 +120,9 @@ struct player_out_ops {
 	/* Takes back the frames of the last granules that a wireless sink hasn't been sent; the
 	 * track goes on with them on the ARM after a stop() (NULL: none). Called with the lock. */
 	size_t (*direct_left)(void *ctx);
+	/* Before that stream's first write(): the PLAYER_HISTORY frames that went out before it, for
+	 * filters that reach back (NULL: none). */
+	void (*history)(void *ctx, const int16_t *pcm);
 	/* The microphone (NULL: none): capture_start() at rate, the headset's for AUDIOD_OUT_HEADSET,
 	 * capture_read() waits up to timeout_ms for one block and its time (CLOCK_MONOTONIC µs;
 	 * -ETIMEDOUT), capture_stop() ends it. The output thread calls them, without the lock, while
@@ -126,6 +130,8 @@ struct player_out_ops {
 	int (*capture_start)(void *ctx, unsigned int rate, unsigned int output);
 	int (*capture_read)(void *ctx, int16_t *pcm, size_t cap, uint64_t *t_us, unsigned int timeout_ms);
 	int (*capture_stop)(void *ctx);
+	bool capture_amr; /* rate may be AUDIOD_CAPTURE_AMR: capture_read() gives a frame's words */
+	size_t stack; /* the output thread's; 0: AUDIOD_STACK_OTHER */
 	void (*aac_source)(unsigned rate, unsigned bitrate);
 	unsigned (*aac_limit)(void);
 	unsigned (*preferred_rate)(void);
@@ -185,6 +191,8 @@ int player_open_feed(struct player *p, struct audiod_feed *feed, uint32_t start_
 int player_play(struct player *p);
 int player_pause(struct player *p);
 int player_stop(struct player *p);
+/* The phone goes off: ends a recording and waits a moment for its reader to let go of it. */
+void player_capture_off(struct player *p);
 /* A connected call has the audio path, on this output; its level is player_set_call_volume()'s. */
 void player_voice(struct player *p, bool active, unsigned int output, bool muted);
 /* The calls' own level, 1 to AUDIOD_CALL_VOLUME_MAX. */

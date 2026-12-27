@@ -529,8 +529,7 @@ SGOLD) and `power_charge_supported()`; elsewhere the supply shows as paused, "un
 | EL71, S68 | enabled | **tests on hold** ([overvoltage](hw/charging-overvoltage.md)) |
 | E71 | enabled (its stock is the EL71's code and tables) | charged; the PMIC once switched it off on overvoltage with the radio on |
 | S75 | enabled | not recorded |
-| S66, S65, CX70 | enabled (D120) | not recorded with a wall charger |
-| other SGOLD boards | "unsupported": CX65, C65, C6V, M65, SP65, SL65 and SK65 have the S66's charging code, the others another pin ([hw/sgold-board-facts.md](hw/sgold-board-facts.md) fact 29); none has been tried | – |
+| the 16 SGOLD phones | enabled (D120); FW89 decides as each one's own code ([hw/sgold-s66-charging.md](hw/sgold-s66-charging.md#the-phones)) | not recorded with a wall charger |
 
 RAM-boot images never charge. Only a wall charger (class 1, IRQ_STATUS_1 bit 0) charges: USB needs
 the USB stack's negotiation and the car kit (class 4) an accessory identification that FW89 doesn't
@@ -662,17 +661,27 @@ forgotten, so the next charge writes it again (the stock's shadow keeps it, exce
   fact 51);
 - a refused write is a fault.
 
-**The S66, S65 and CX70** ([hw/sgold-s66-charging.md](hw/sgold-s66-charging.md), D120) run the same
-machine in the S66 form (`charge_init_form(CHARGE_FORM_S66, pulse_ms)`), from
+**The SGOLD phones** ([hw/sgold-s66-charging.md](hw/sgold-s66-charging.md), D120) run the same
+machine in one of two forms (`charge_init_form()`: `CHARGE_FORM_S66` on the S66 and C6V,
+`CHARGE_FORM_S65` on the others, from the board's `charge_s65_regulator`), from
 `src/sgold_charge.c` in SGOLD powerd's thread with the same sampler:
 - **start:** duty 50 and the ceiling (the stock's start with H below 4200), then a step at once;
-- **pulsed** (correction 0, not busy): L > 4200 or H > 4280 → duty − 5; else + 5 below L 4000,
-  + 1 above; at most 95 until L falls below 3950, 100 after; full at duty ≤ 20;
-- **on/off** (busy): the ceiling below L 3950 (less 1 mV per 0.1 K the board is below 25 °C), 0
-  above 4200;
-- **stepped** (a cold or warm board): + 450 mA below L 3950, − 450 above 4200, at most 450 (code 4);
-- **pulses:** high for the stock's row length (100 ms on the S66 = 21 ticks, 102 ms on the S65
-  and CX70 = 22), the period that length · 100 / duty;
+- **pulsed** (no call): L > 4200 or H > 4280 → duty − 5; else + 5 below L 4000, + 1 above; full at
+  duty ≤ 20. The duty passes 95 in the S66 form once L fell below 3950, until L rises above 4200; in
+  the S65 form while H is below 4200;
+- **on/off** (a call): the ceiling below L 3950 (less 1 mV per 0.1 K the board is below 25 °C), 0
+  above 4200, the line left as it is in between;
+- never stepped: a cold or warm board only corrects the readings, unlike on the EL71;
+- **pulses:** high for the stock's row length (100 ms = 21 ticks, or 102 ms = 22), the period that
+  length · 100 / duty, starting with the low phase at every check. In the S65 form the low phase is a
+  tick longer, and every 644 ticks one lasts at least 12;
+- **the time limit:** 3 hours of checks on every phone, though the newest stocks of the C72, C75, CF75,
+  CX75, M75 and ME75 allow 4: a timed-out charge can be started again, one that lasts too long can
+  harm the battery;
+- **the readings** are less the ADC's zero offset (`platform/power/sgold_battery.c`, facts 18–20
+  there), measured before the first one and every 5 s; without a first offset there is no reading;
+- **readings that don't get newer** pause the charge: no completed sampling cycle for
+  `CHARGE_STALE_CHECKS` checks (10 s) counts as no battery voltage until there is one;
 - **a pause ends the charge** as the stock's state 9 → 6 → 1: back in wait, it starts again only
   once H < 4000 (`hold`).
 
@@ -684,6 +693,9 @@ duty=<..> high=<..> low=<..> ticks=<..> q=<..> ret=<..>` on the console, and in 
 a change or once a minute.
 The level while charging comes from L, as on the other phones. Not done on SGOLD: the S66's own
 AMC ring (FW89 uses the EL71's slots), charge-only mode and USB.
+
+On every phone, when the PMIC's interrupt can't be attached or the charger thread doesn't start, FW89
+doesn't charge: nothing would tell it that the charger went (`power_charge_supported()`).
 
 **The PMIC's events** (battery overvoltage, short circuit during supply, unexpected charging)
 change nothing, as in the stock (facts 7, 40; D107): the charger
@@ -908,8 +920,14 @@ Debug builds only:
 - `test/ui/battery.walk` on the host (`ui.battery.<board>`): powerd's events handed to the UI; the
   countdown stops when the empty alert clears (back above the cut-off, a charger) and switches off
   when it stays.
-- `test/emu/sgold_charge.py` (S66, S65, CX70): the S66 form in the emulator's charger.
-- `test/emu/sgold_battery.py` (S66, S65, CX70): low, empty, a charger that cancels the switch-off, and
+- `tools/re/charge_compare.py FULLFLASH...`: the stock's own charging code, executed from the
+  fullflash, against `charge.c`, the pulse generator and the battery's measurement
+  (`sgold_battery.c`) on the same ADC codes and readings; it says what it doesn't run and which test
+  does. It needs Unicorn
+  (GPL-2.0), which is optional and not part of FW89. Run it on a user's
+  fullflash of a version not listed in [hw/sgold-s66-charging.md](hw/sgold-s66-charging.md#the-phones).
+- `test/emu/sgold_charge.py` (all 16 phones, `--phone`): charging in the emulator's charger.
+- `test/emu/sgold_battery.py` (the same phones): low, empty, a charger that cancels the switch-off, and
   the switch-off. The rules alone are in `test/host/powerd/test_sgold_low.c`.
 - `test/emu/disk_fill_test.py` (`disk-fill`): powerd's longest heartbeat gap stays under 2.5 s while
   `fw89 fs -p 100 fill` fills `/data`, the phone switches off in time with `/data` full, and on the

@@ -4,12 +4,12 @@
  * (audiod/mp3_synth.h): the quantized values and their segments when every magnitude is
  * MP3_SYNTH_MAX_QUANT or less, no segment can pass MP3_SYNTH_COEF_LIMIT and no intensity stereo is
  * coded, Helix's dequantized coefficients otherwise. The DSP runs it through the function
- * dec_mp3_dsp_init() set. A frame that starts while the DSP can't take jobs, and the ARM_FRAMES
- * frames after it, go through Helix's own synthesis: on the ARM mp3_synth_run() can't keep up with
- * 44.1 kHz stereo, while Helix decodes a second of it in 80 ms. A job refused within a frame has
- * mp3_synth_run() give the same PCM on the ARM for the rest of that frame. Each switch restarts the
- * synthesis state, a short transient (doc/mp3-dsp.md). For direct output the jobs go to a sink
- * instead, with the frames of each granule's output the decoder keeps.
+ * dec_mp3_dsp_init() set. While the DSP can't take jobs Helix's own synthesis runs: for the rest of
+ * a frame from the jobs (one was refused), then for ARM_FRAMES frames without them.
+ * A granule's PCM depends on the two granules before it, so whoever takes over runs those first:
+ * Helix the last two jobs, silently; the DSP the first two after its return, whose PCM is
+ * Helix's. For direct output the jobs go to a sink instead, with the frames of each granule's
+ * output the decoder keeps.
  */
 #include "mp3_helix_dsp.h"
 
@@ -21,19 +21,25 @@
 #include <libhelix-mp3/coder.h>
 #include <libhelix-mp3/mp3dec.h>
 
-enum where { NOWHERE, ON_DSP, ON_ARM };
-
 /* About 0.4 s at 44.1 kHz: a busy DSP (GPRS) stays busy for seconds. */
 #define ARM_FRAMES 16
 
+/* The granules before one that its PCM depends on: one for the overlap, and one that reaches
+ * further back through the polyphase window. */
+#define HISTORY 2
+
 struct mp3_dsp {
-	struct mp3_synth arm;
-	uint16_t job[MP3_JOB_MAX_WORDS];
-	size_t words;
+	uint16_t jobs[HISTORY + 1][MP3_JOB_MAX_WORDS];
+	size_t job_words[HISTORY + 1];
+	uint16_t *job;    /* this granule's, jobs[at] */
+	unsigned at;
+	unsigned past;    /* the jobs of the granules before it that are still there */
+	bool helix_ready; /* Helix's synthesis has the state the next granule needs */
+	unsigned priming; /* granules until the DSP's has it */
 	int16_t *pcm;
 	unsigned granule;
 	unsigned cookie;
-	enum where state;
+	bool started; /* direct output: the DSP has the stream's state */
 	dec_direct_sink sink;
 	void *ctx;
 	unsigned front, keep, channels;
@@ -44,20 +50,60 @@ struct mp3_dsp {
 
 static dec_mp3_granule dsp_granule;
 
-/* Helix's synthesis state as MP3InitDecoder() leaves it: it is stale after the DSP's granules. */
-static void helix_restart(void *helix) {
-	MP3DecInfo *m = helix;
-
-	memset(m->IMDCTInfoPS, 0, sizeof(IMDCTInfo));
-	memset(m->SubbandInfoPS, 0, sizeof(SubbandInfo));
-}
-
 void dec_mp3_dsp_init(dec_mp3_granule granule) {
 	dsp_granule = granule;
 }
 
 bool dec_mp3_dsp_ready(void) {
 	return dsp_granule != NULL;
+}
+
+/* Runs a job through Helix's synthesis; granule: a place in its side info that is free. */
+static void helix_run(MP3DecInfo *m, const uint16_t *job, size_t words, unsigned granule,
+        int16_t *out) {
+	SideInfo *side = m->SideInfoPS;
+	HuffmanInfo *h = m->HuffmanInfoPS;
+
+	if (mp3_synth_coefs(job, words, h->huffDecBuf[0], h->huffDecBuf[1]) != m->nChans) {
+		memset(out, 0, (size_t)m->nChans * MP3_SYNTH_SAMPLES * sizeof(*out));
+		return;
+	}
+	for (int ch = 0; ch < m->nChans; ch++) {
+		const int *x = h->huffDecBuf[ch];
+		int bound = 0;
+		unsigned bits = 0;
+		for (int i = 0; i < MP3_SYNTH_SAMPLES; i++) {
+			if (x[i])
+				bound = i + 1;
+			bits |= (unsigned)(x[i] < 0 ? -x[i] : x[i]);
+		}
+		h->nonZeroBound[ch] = bound;
+		h->gb[ch] = bits ? __builtin_clz(bits) - 1 : 31;
+		side->sis[granule][ch].blockType = job[MP3_JOB_BLOCK0 + ch] & 3;
+		side->sis[granule][ch].mixedBlock = job[MP3_JOB_BLOCK0 + ch] >> 2 & 1;
+		IMDCT(m, (int)granule, ch);
+	}
+	Subband(m, out);
+}
+
+/* Gives Helix's synthesis the state the DSP has; scratch: room for a granule's PCM. */
+static void helix_catch_up(struct mp3_dsp *d, unsigned granule, int16_t *scratch) {
+	MP3DecInfo *m = d->helix;
+
+	if (d->helix_ready)
+		return;
+	memset(m->IMDCTInfoPS, 0, sizeof(IMDCTInfo));
+	memset(m->SubbandInfoPS, 0, sizeof(SubbandInfo));
+	for (unsigned n = d->past; n; n--) {
+		unsigned i = (d->at + HISTORY + 1 - n) % (HISTORY + 1);
+		helix_run(m, d->jobs[i], d->job_words[i], granule, scratch);
+	}
+	d->helix_ready = true;
+}
+
+static void leave_dsp(struct mp3_dsp *d, unsigned frames) {
+	d->arm_frames = frames;
+	d->cookie = 0; /* its state is out of date when it comes back */
 }
 
 /* Frames [front, front + keep) of the frame's output play: granule g's part of them. */
@@ -75,11 +121,11 @@ static void direct(struct mp3_dsp *d, uint16_t *job) {
 		job = NULL; /* a frame in the other channel mode plays as silence */
 	if (job) {
 		job[MP3_JOB_FLAGS] &= (uint16_t)~MP3_JOB_RESET;
-		if (d->state != ON_DSP)
+		if (!d->started)
 			job[MP3_JOB_FLAGS] |= MP3_JOB_RESET;
-		d->state = ON_DSP;
+		d->started = true;
 		g.job = job;
-		g.words = d->words;
+		g.words = d->job_words[d->at];
 	} else if (!g.frames) {
 		return;
 	}
@@ -92,22 +138,29 @@ static void run(struct mp3_dsp *d) {
 		return;
 	}
 	size_t samples = (d->job[MP3_JOB_FLAGS] & MP3_JOB_STEREO ? 2 : 1) * MP3_SYNTH_SAMPLES;
-	int16_t *out = d->pcm + d->granule++ * samples;
+	size_t words = d->job_words[d->at];
+	unsigned granule = d->granule++;
+	int16_t *out = d->pcm + granule * samples;
 
-	if (dsp_granule && !d->arm_frames) {
-		if (dsp_granule(d->job, d->words, out, samples, &d->cookie) == 0) {
-			d->state = ON_DSP;
-			return;
-		}
-		d->cookie = 0;
-		d->arm_frames = ARM_FRAMES;
+	if (!d->arm_frames) {
+		unsigned had = d->cookie;
+		if (dsp_granule(d->job, words, out, samples, &d->cookie) != 0)
+			leave_dsp(d, ARM_FRAMES);
+		else if (!had || d->cookie != had) /* it began from silence */
+			d->priming = d->helix_ready || d->past ? HISTORY : 0;
 	}
-	d->job[MP3_JOB_FLAGS] &= (uint16_t)~MP3_JOB_RESET;
-	if (d->state != ON_ARM)
-		d->job[MP3_JOB_FLAGS] |= MP3_JOB_RESET;
-	d->state = ON_ARM;
-	if (mp3_synth_run(&d->arm, d->job, d->words, out) < 0)
-		memset(out, 0, samples * sizeof(*out));
+	if (d->arm_frames || d->priming) {
+		helix_catch_up(d, granule, out);
+		helix_run(d->helix, d->job, words, granule, out);
+		if (d->priming)
+			d->priming--;
+	} else {
+		d->helix_ready = false;
+	}
+	d->at = (d->at + 1) % (HISTORY + 1);
+	d->job = d->jobs[d->at];
+	if (d->past < HISTORY)
+		d->past++;
 }
 
 static int dequantize(void *ctx, const MP3DspChannel *chs, int nch, int outch, int ms) {
@@ -146,7 +199,7 @@ static int dequantize(void *ctx, const MP3DspChannel *chs, int nch, int outch, i
 		d->job[MP3_JOB_SEGS0 + c] = (uint16_t)ch->nSegs;
 		p = values + at;
 	}
-	d->words = (size_t)(p - d->job);
+	d->job_words[d->at] = (size_t)(p - d->job);
 	run(d);
 	return 1;
 }
@@ -154,11 +207,12 @@ static int dequantize(void *ctx, const MP3DspChannel *chs, int nch, int outch, i
 static void synthesize(void *ctx, int ch, int nch, int outch, int *coef, int nz, int block,
         int mixed) {
 	struct mp3_dsp *d = ctx;
+	size_t *words = &d->job_words[d->at];
 
 	(void)outch;
 	if (ch == 0) {
 		d->job[MP3_JOB_FLAGS] = nch == 2 ? MP3_JOB_STEREO : 0;
-		d->words = MP3_JOB_HEADER;
+		*words = MP3_JOB_HEADER;
 	}
 	if (nz < 0)
 		nz = 0;
@@ -173,8 +227,8 @@ static void synthesize(void *ctx, int ch, int nch, int outch, int *coef, int nz,
 			v = MP3_SYNTH_COEF_LIMIT - 1;
 		else if (v < -MP3_SYNTH_COEF_LIMIT)
 			v = -MP3_SYNTH_COEF_LIMIT;
-		d->job[d->words++] = (uint16_t)v;
-		d->job[d->words++] = (uint16_t)((uint32_t)v >> 16);
+		d->job[(*words)++] = (uint16_t)v;
+		d->job[(*words)++] = (uint16_t)((uint32_t)v >> 16);
 	}
 	if (ch == nch - 1)
 		run(d);
@@ -182,8 +236,17 @@ static void synthesize(void *ctx, int ch, int nch, int outch, int *coef, int nz,
 
 static const MP3DspOps ops = {.dequantize = dequantize, .synthesize = synthesize};
 
+static void set_hook(struct mp3_dsp *d, bool on) {
+	MP3SetDsp(d->helix, on ? &ops : NULL, on ? d : NULL);
+	d->hooked = on;
+}
+
 struct mp3_dsp *mp3_dsp_new(void) {
-	return calloc(1, sizeof(struct mp3_dsp));
+	struct mp3_dsp *d = calloc(1, sizeof(*d));
+
+	if (d)
+		d->job = d->jobs[0];
+	return d;
 }
 
 void mp3_dsp_free(struct mp3_dsp *d) {
@@ -191,22 +254,20 @@ void mp3_dsp_free(struct mp3_dsp *d) {
 }
 
 void mp3_dsp_attach(struct mp3_dsp *d, void *helix) {
-	MP3SetDsp(helix, &ops, d);
 	d->helix = helix;
-	d->hooked = true;
+	set_hook(d, true);
 	d->arm_frames = 0;
-	d->state = NOWHERE;
+	d->past = 0;
+	d->priming = 0;
+	d->helix_ready = false;
+	d->started = false;
 	d->cookie = 0;
 }
 
 void mp3_dsp_direct(struct mp3_dsp *d, dec_direct_sink sink, void *ctx) {
 	d->sink = sink;
 	d->ctx = ctx;
-	d->state = NOWHERE;
-	d->arm_frames = 0;
-	if (!d->hooked)
-		MP3SetDsp(d->helix, &ops, d);
-	d->hooked = true;
+	mp3_dsp_attach(d, d->helix);
 }
 
 void mp3_dsp_frame(struct mp3_dsp *d, int16_t *pcm, unsigned front, unsigned keep,
@@ -216,17 +277,20 @@ void mp3_dsp_frame(struct mp3_dsp *d, int16_t *pcm, unsigned front, unsigned kee
 	d->front = front;
 	d->keep = keep;
 	d->channels = channels;
-	if (!d->sink && !d->arm_frames && dsp_granule && dsp_granule(NULL, 0, NULL, 0, &d->cookie))
-		d->arm_frames = ARM_FRAMES + 1;
-	bool helix = !d->sink && d->arm_frames;
+	if (d->sink)
+		return;
+	if (!d->arm_frames && dsp_granule(NULL, 0, NULL, 0, &d->cookie))
+		leave_dsp(d, ARM_FRAMES + 1);
+	bool helix = d->arm_frames;
 	if (helix)
 		d->arm_frames--;
 	if (helix == d->hooked) {
-		if (helix)
-			helix_restart(d->helix);
-		MP3SetDsp(d->helix, helix ? NULL : &ops, helix ? NULL : d);
-		d->hooked = !helix;
-		d->state = NOWHERE;
+		if (helix) {
+			helix_catch_up(d, 0, pcm);
+			d->past = 0; /* the granules Helix decodes alone leave no jobs */
+			d->priming = 0;
+		}
+		set_hook(d, !helix);
 	}
 }
 

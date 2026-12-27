@@ -1040,7 +1040,8 @@ static void track_failed(struct player *p, int err) {
  * DSP synthesized and a headset hasn't been sent is played by the ARM. After an error
  * direct output stays off until a track is opened (not a gapless next one). Not while the
  * decoder is on the next track already (rewind_next()). Returns whether the output's track
- * switched. Lock held, may drop it.
+ * switched. The seek goes PLAYER_HISTORY frames further back, for skip_history(). Lock held, may
+ * drop it.
  */
 static bool leave_direct(struct player *p, bool error) {
 	p->no_direct |= error;
@@ -1063,12 +1064,16 @@ static bool leave_direct(struct player *p, bool error) {
 	/* At its end the track stays stopped there; the next play seeks to its start. */
 	if (!err && !p->at_end) {
 		bool exact = p->pi.out_rate == rate && frame >= left;
+		uint32_t from = ms;
 
-		if (exact)
-			ms = (uint32_t)((frame - left) * 1000 / rate);
-		err = seek_locked(p, ms);
-		if (!err && exact && frame - left - p->pos_start < rate / 100)
-			p->skip = (size_t)(frame - left - p->pos_start);
+		if (exact) {
+			frame -= left;
+			ms = (uint32_t)(frame * 1000 / rate);
+			from = (uint32_t)((frame < PLAYER_HISTORY ? 0 : frame - PLAYER_HISTORY) * 1000 / rate);
+		}
+		err = seek_locked(p, from);
+		if (!err && exact && frame - p->pos_start < rate / 100 + PLAYER_HISTORY)
+			p->skip = (size_t)(frame - p->pos_start);
 		p->resumed = p->running;
 	}
 	printf("audiod: direct output off at %lu ms: %d\n", (unsigned long)ms, err);
@@ -1361,6 +1366,26 @@ static bool tone_stop(struct player *p) {
 
 static uint16_t output_gain(const struct player *p) {
 	return p->cfg.out->digital_gain ? p->cfg.out->digital_gain(p->level, p->vol.gain) : p->vol.gain;
+}
+
+/* The ring begins before the place the track goes on from: the last of those frames are what the
+ * output sent before it. Lock held, dropped around the output's call. */
+static void skip_history(struct player *p) {
+	int16_t before[2 * PLAYER_HISTORY] = {0};
+	size_t have = (size_t)(p->wr - p->rd), n = have < p->skip ? have : p->skip;
+	size_t last = n < PLAYER_HISTORY ? n : PLAYER_HISTORY;
+	uint16_t gain = output_gain(p);
+
+	p->rd += n - last;
+	ring_get(p, before + 2 * (PLAYER_HISTORY - last), last);
+	p->back = p->rd;
+	p->skip = 0;
+	if (!p->cfg.out->history)
+		return;
+	pthread_mutex_unlock(&p->mu);
+	audiod_gain(before, 2 * PLAYER_HISTORY, gain);
+	p->cfg.out->history(p->cfg.out_ctx, before);
+	pthread_mutex_lock(&p->mu);
 }
 
 /* live: player_out_ops.live. */
@@ -1983,9 +2008,7 @@ static void *output_main(void *arg) {
 				timed_wait(&p->out_cv, &p->mu, 2);
 				continue;
 			}
-			p->rd += have < p->skip ? have : p->skip;
-			p->back = p->rd;
-			p->skip = 0;
+			skip_history(p);
 			continue;
 		}
 		if (p->running && p->run_direct && !direct && p->run_rate == rate &&
@@ -2181,7 +2204,7 @@ int player_create(const struct player_config *cfg, struct player **out) {
 		goto fail_sync;
 	p->dec_started = true;
 	err = -audiod_thread_start(&p->out_th, "audiod-out", cfg->priorities ? AUDIOD_PRIO_OUTPUT : 0,
-	        AUDIOD_STACK_OTHER, output_main, p);
+	        p->cfg.out->stack ? p->cfg.out->stack : AUDIOD_STACK_OTHER, output_main, p);
 	if (err)
 		goto fail_sync;
 	p->out_started = true;
@@ -2698,7 +2721,8 @@ int player_pause(struct player *p) {
 int player_capture(struct player *p, struct audiod_capture *c) {
 	int err = 0;
 
-	if (c && !p->cfg.out->capture_start)
+	if (c && (!p->cfg.out->capture_start || (audiod_capture_rate(c) == AUDIOD_CAPTURE_AMR &&
+	                                                !p->cfg.out->capture_amr)))
 		return -ENOTSUP;
 	pthread_mutex_lock(&p->mu);
 	if (c && (p->cap_wanted || p->cap_on)) {
@@ -2719,6 +2743,27 @@ int player_capture(struct player *p, struct audiod_capture *c) {
 		timed_wait(&p->busy_cv, &p->mu, 10);
 	pthread_mutex_unlock(&p->mu);
 	return err;
+}
+
+#define CAPTURE_SAVE_MS 1500
+
+void player_capture_off(struct player *p) {
+	pthread_mutex_lock(&p->mu);
+	struct audiod_capture *c = p->cap_wanted ? p->cap_wanted : p->cap_on;
+	if (c)
+		audiod_capture_ref(c);
+	pthread_mutex_unlock(&p->mu);
+	if (!c)
+		return;
+	audiod_capture_end(c, -ESHUTDOWN);
+	player_capture(p, NULL);
+	const uint64_t start = mono_ms();
+	while (!audiod_capture_alone(c) && mono_ms() - start < CAPTURE_SAVE_MS)
+		nanosleep(&(struct timespec){.tv_nsec = 10000000}, NULL);
+	printf("audiod: recording ended at the switch-off, %s after %u ms\n",
+	        audiod_capture_alone(c) ? "closed" : "still open", (unsigned int)(mono_ms() - start));
+	fflush(stdout);
+	audiod_capture_unref(c);
 }
 
 bool player_capturing(struct player *p) {

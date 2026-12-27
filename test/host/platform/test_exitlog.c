@@ -11,6 +11,7 @@
 #include <hal/rtc.h>
 #include <hal/sccu.h>
 #include <platform/exitlog.h>
+#include <platform/pmic.h>
 
 #include "stock_model.h"
 
@@ -777,6 +778,24 @@ static void mark(void) {
 	exitlog_turnoff(&e, 8, 100);
 	exitlog_turnoff_mark(&e, 0);
 	CHECK(!e.context[0], "none given");
+
+	/* Which turn-offs are recorded, and shown. */
+	const uint32_t as_asked = HAL_RTC_MARK(HAL_RTC_MARK_OFF, 0, 0), awake = HAL_RTC_MARK(HAL_RTC_MARK_AWAKE, 0, 0);
+	static const bool fault[] = {false, false, false, true, true, true, false, true, true, true};
+	for (uint8_t i = 0; i < sizeof(fault); i++) {
+		exitlog_turnoff(&e, i, 100);
+		CHECK(exitlog_turnoff_fault(&e) == fault[i], "reason %u without a mark", i);
+		exitlog_turnoff_mark(&e, as_asked);
+		CHECK(exitlog_turnoff_fault(&e) == fault[i], "reason %u, as asked", i);
+		exitlog_turnoff(&e, i, 100);
+		exitlog_turnoff_mark(&e, awake);
+		CHECK(exitlog_turnoff_fault(&e) == (fault[i] || i == PMIC_TURNOFF_BY_REGISTER || i == PMIC_TURNOFF_UNDEFINED),
+		        "reason %u while running", i);
+	}
+	exitlog_turnoff(&e, PMIC_TURNOFF_BY_REGISTER, 100);
+	siesexit_write_exit(&m.f, &s, &e, EXITLOG_RESERVE, &seq);
+	uint32_t shown[4];
+	CHECK(exitlog_newest(&m.f, shown, 4) == 1 && shown[0] == off, "an ordinary turn-off isn't listed");
 	mem_free(&m);
 }
 

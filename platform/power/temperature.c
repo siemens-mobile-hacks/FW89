@@ -7,11 +7,11 @@
 #include <platform/power.h>
 
 #include "../dsp/sha256.h"
+#include "adc_offset.h"
 
 #define BLOCK_HEADER     0x1Cu
 #define ENTRY_HEADER     4u
 #define TYPE_TEMPERATURE 3u
-#define OFFSET_LIMIT     30
 #define NTC_COLDEST_DK   2430 /* -30.0 C, the table's first point */
 
 /* The stock's table (fact 33), the same bytes in every firmware looked at. */
@@ -57,13 +57,7 @@ void power_temperature_cal_parse(
 }
 
 int power_temperature_code(uint16_t normal, uint16_t inverted) {
-	int offset = (normal + inverted) / 2 - 0x800;
-
-	if (offset > OFFSET_LIMIT)
-		offset = OFFSET_LIMIT;
-	if (offset < -OFFSET_LIMIT)
-		offset = -OFFSET_LIMIT;
-	return s16((int32_t)normal - offset);
+	return s16((int32_t)normal - adc_offset_clamp(adc_offset(normal, inverted)));
 }
 
 bool power_ntc_shape(const uint8_t *p) {
@@ -81,6 +75,9 @@ void power_temperature_cal_parse_sgold(
 	cal->gain = u16(data + 12);
 	cal->offset = u16(data + 14);
 	cal->found = cal->gain != 0 && cal->gain != 0xFFFF;
+	/* An older unit of the gain (doc/hw/sgold-s66-charging.md fact 21). */
+	if (cal->found && s16(cal->gain) < 200)
+		cal->gain = (uint16_t)(cal->gain * 10u);
 }
 
 bool power_ntc_accepted_sgold(const uint8_t *p) {

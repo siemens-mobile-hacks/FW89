@@ -13,7 +13,7 @@
 #include <audiod/mp3_synth.h>
 
 static struct mp3_synth dsp;
-static unsigned calls, count, dequant, refuse, serial;
+static unsigned calls, count, dequant, refuse, lose, serial;
 
 static int granule(uint16_t *job, size_t words, int16_t *pcm, size_t samples, unsigned *cookie) {
 	(void)samples;
@@ -27,11 +27,16 @@ static int granule(uint16_t *job, size_t words, int16_t *pcm, size_t samples, un
 	count++;
 	if (job[MP3_JOB_FLAGS] & MP3_JOB_DEQUANT)
 		dequant++;
-	if (*cookie != serial || !serial) {
+	if (*cookie != serial || !serial || (lose && count % lose == 0)) {
 		job[MP3_JOB_FLAGS] |= MP3_JOB_RESET;
 		*cookie = ++serial;
 	}
 	return mp3_synth_run(&dsp, job, words, pcm) < 0 ? -1 : 0;
+}
+
+/* Has another stream run a job of its own before every Nth job (0: never). */
+void mp3model_lose(unsigned every) {
+	lose = every;
 }
 
 void mp3model_init(unsigned refuse_every) {

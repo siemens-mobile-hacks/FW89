@@ -17,7 +17,7 @@ from PIL import Image, ImageDraw
 
 from nuttx_nsh import Console, EMU, ROOT, WINDOW_S, wadog_intervals
 from ramboot_test import boot
-from sgold_nsh import require
+from sgold_nsh import require, without_start_image
 from key_log import board_keys, QEMU_KEYS
 
 sys.path.insert(0, str(ROOT / 'tools/emu'))
@@ -73,6 +73,7 @@ GOLDENS = {
 }
 FAULT = r'PANIC|Assertion failed|Data abort|Prefetch abort|WARN scu|shell failed|stopped:'
 MEM = r'shell: keys (\d+) free (\d+) largest (\d+) stack (\d+)/(\d+)'
+TICK = r'tick: \d+ ticks in \d+ GPTU0 interrupts\r?\n'  # from an interrupt, also in the middle of a line
 
 
 def fullflash(profile):
@@ -125,7 +126,7 @@ def wait(con, pattern, offset=0, timeout=20):
     while True:
         log = con.text()[offset:]
         require(not re.search(FAULT, log), f'guest fault: {log[-320:]}')
-        match = re.search(pattern, log)
+        match = re.search(pattern, log) or re.search(pattern, re.sub(TICK, '', log))
         if match:
             return match
         require(not deadline.expired(), f'waiting for {pattern}: {log[-320:]}')
@@ -259,7 +260,7 @@ def exercise(name, flash, payload, cycles, profile, all_keys, artifacts):
     require(filecmp.cmp(flash, path / 'flash.bin', shallow=False), 'NOR changed')
     log = con.text()
     require(log.count(f'board={model} hwid=') == 1 and not re.search(FAULT, log), 'reset or fault')
-    stats = [tuple(map(int, m)) for m in re.findall(MEM, log)][:count + 1]
+    stats = [tuple(map(int, m)) for m in re.findall(MEM, re.sub(TICK, '', log))][:count + 1]
     require([m[0] for m in stats] == list(range(count + 1)), 'missing memory samples')
     free = min(m[1] for m in stats)
     largest = min(m[2] for m in stats)
@@ -268,7 +269,7 @@ def exercise(name, flash, payload, cycles, profile, all_keys, artifacts):
     require(stats[cycles * 7][1] >= stats[7][1] - 1024, 'idle heap drift')
     require((ram - 2) << 20 < free < ram << 20, 'heap inconsistent with SDRAM')
     trace = (path / 'trace.log').read_text(errors='replace')
-    writes = re.findall(r'\[PMIC\] WRITE\[1\] ([0-9A-F]{2}: [0-9A-F]{2})', trace)
+    writes = re.findall(r'\[PMIC\] WRITE\[1\] ([0-9A-F]{2}: [0-9A-F]{2})', without_start_image(trace))
     # doc/hw/backlight.md fact 3, the stocks' light-on: the master, VBOOST_EN, both sinks.
     expected = ['0C: 06', f'14: {master:02X}', '07: 0D', f'12: {level:02X}', f'13: {level:02X}']
     if payload:

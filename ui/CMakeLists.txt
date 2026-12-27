@@ -72,7 +72,7 @@ updater_program_end:
 	target_link_libraries(fw89_ui PRIVATE fw89_upd89 fw89_miniz)
 endif()
 if(TARGET fw89_bluetooth)
-	target_sources(fw89_ui PRIVATE appmgr/bluetooth.c)
+	target_sources(fw89_ui PRIVATE appmgr/bluetooth.c appmgr/bt_receive.c)
 	target_link_libraries(fw89_ui PRIVATE fw89_bluetooth)
 	target_compile_definitions(fw89_ui PRIVATE FW89_UI_BLUETOOTH)
 endif()

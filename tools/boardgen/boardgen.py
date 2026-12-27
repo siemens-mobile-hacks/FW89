@@ -24,8 +24,9 @@ import emit  # noqa: E402
 import overlay  # noqa: E402
 from bsp import BoardError, load_board, cfi_geometry, chip_select, cpu_gpios, flash_ids  # noqa: E402
 from r65_display import R65_DISPLAY  # noqa: E402
-from r65_stock import (R65_BATTERY, R65_CARD_SLOT, R65_CHARGE, R65_CHARGE_ENABLED,  # noqa: E402
-                       R65_EEFULL, R65_HD155165, R65_POWEROFF, R65_SIDE_KEYS, R65_SIMB_ON, R65_SPEAKER, R65_SPEAKER_DSP,
+from r65_stock import (R65_AUDIO_SCALE, R65_BATTERY, R65_CARD_SLOT, R65_CHARGE,  # noqa: E402
+                       R65_CHARGE_ENABLED, R65_EEFULL, R65_HD155165, R65_MICROPHONE, R65_POWEROFF,
+                       R65_SIDE_KEYS, R65_SIMB_ON, R65_SPEAKER, R65_SPEAKER_DSP, microphone_filter,
                        speaker_filter)
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -277,12 +278,15 @@ def r65_board(name):
         raise BoardError(f'{name}: unexpected loudspeaker steps')
     b.speaker_level, b.speaker_limiters = R65_SPEAKER_DSP.get(name, (0x4000, 2))
     b.speaker_filter = [speaker_filter(name, rate) for rate in (16000, 32000)]
+    b.mic, b.mic_filter = R65_MICROPHONE[name], microphone_filter(name)
+    b.audio_scale = R65_AUDIO_SCALE[name]
     b.eelite, b.eefull = R65_BATTERY[name]['eelite'], R65_EEFULL[name]
     b.rf_hd155165 = name in R65_HD155165
     b.pmic_simb_on = name in R65_SIMB_ON
     # PM_CHARGE_UC: T_OUT1, as the SK65's bsp names it; the stock's resource 0x3D
     # (doc/hw/sgold-s66-charging.md).
     b.charge_pulse_ms = R65_CHARGE[name]['row'][15] if name in R65_CHARGE_ENABLED else 0
+    b.charge_s65 = R65_CHARGE[name]['regulator'] == 's65'
     if b.charge_pulse_ms:
         b.gpios['PM_CHARGE_UC'] = pins['T_OUT1']
     if sk65:

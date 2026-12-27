@@ -11,6 +11,10 @@
 #define FILL_MAX   (60 * WAV_RATE)
 #define UNKNOWN    0xffffffffu /* a size that is not known yet: players read to the end */
 #define HEADER_MAX 60
+#define AMR_MAGIC  "#!AMR\n"
+#define AMR_FRAME  (FW89_CAPTURE_AMR_WORDS * 2) /* 12.2 kbit/s */
+#define AMR_MS     20
+#define AMR_GOOD   0x04 /* the first byte's quality bit */
 
 static void le32(uint8_t *p, uint32_t v) {
 	for (int i = 0; i < 4; i++)
@@ -22,17 +26,23 @@ static uint32_t get32(const uint8_t *p) {
 }
 
 unsigned wav_header(enum wav_format format) {
-	return format == WAV_PCM ? 44 : HEADER_MAX;
+	return format == WAV_PCM ? 44 : format == WAV_IMA ? HEADER_MAX : sizeof(AMR_MAGIC) - 1;
 }
 
 unsigned wav_bytes_s(enum wav_format format) {
-	return format == WAV_PCM ? WAV_RATE * 2 : WAV_RATE * FW89_IMA_BLOCK / FW89_IMA_SAMPLES;
+	return format == WAV_PCM   ? WAV_RATE * 2
+	       : format == WAV_IMA ? WAV_RATE * FW89_IMA_BLOCK / FW89_IMA_SAMPLES
+	                           : AMR_FRAME * 1000 / AMR_MS;
 }
 
 /* Returns its length. */
 static size_t header(uint8_t h[HEADER_MAX], enum wav_format format, uint32_t data) {
 	const bool pcm = format == WAV_PCM;
 	const unsigned len = wav_header(format);
+	if (format == WAV_AMR) {
+		memcpy(h, AMR_MAGIC, len);
+		return len;
+	}
 	memcpy(h, "RIFF....WAVEfmt ", 16);
 	le32(h + 4, data == UNKNOWN ? UNKNOWN : data + len - 8);
 	le32(h + 16, pcm ? 16 : 20);
@@ -124,6 +134,22 @@ int wav_put(struct wav *w, const int16_t *pcm, unsigned n, uint64_t t_us) {
 	return w->err;
 }
 
+int wav_put_amr(struct wav *w, const int16_t frame[FW89_CAPTURE_AMR_WORDS], uint64_t t_us) {
+	uint8_t lost[AMR_FRAME] = {((const uint8_t *)frame)[0] & ~AMR_GOOD}; /* players fade it out */
+	unsigned n = 0;
+	if (w->next_us && t_us > w->next_us + JITTER_US)
+		n = (unsigned)((t_us - w->next_us + AMR_MS * 500) / (AMR_MS * 1000));
+	n = n < FILL_MAX / WAV_RATE * 1000 / AMR_MS ? n : FILL_MAX / WAV_RATE * 1000 / AMR_MS;
+	for (unsigned i = 0; i <= n && !w->err && fits(w, AMR_FRAME); i++) {
+		memcpy(w->out + w->used, i < n ? (const void *)lost : frame, AMR_FRAME);
+		w->used += AMR_FRAME;
+		if (w->used == sizeof(w->out))
+			flush(w);
+	}
+	w->next_us = t_us + AMR_MS * 1000;
+	return w->err;
+}
+
 void wav_pause(struct wav *w) {
 	w->next_us = 0;
 }
@@ -142,7 +168,7 @@ int wav_end(struct wav *w, bool in_place) {
 		sample(w, 0);
 	flush(w);
 	int err = w->err;
-	if (in_place && w->bytes < UNKNOWN - HEADER_MAX) {
+	if (in_place && w->format != WAV_AMR && w->bytes < UNKNOWN - HEADER_MAX) {
 		uint8_t h[HEADER_MAX];
 		size_t done, len = header(h, w->format, (uint32_t)w->bytes);
 		if (lseek(w->fd, 0, SEEK_SET) == 0) {
@@ -163,17 +189,23 @@ int wav_end(struct wav *w, bool in_place) {
 }
 
 uint64_t wav_bytes_ms(enum wav_format format, uint64_t bytes) {
+	if (format == WAV_AMR)
+		return bytes / AMR_FRAME * AMR_MS;
 	uint64_t samples = format == WAV_PCM ? bytes / 2 : bytes * FW89_IMA_SAMPLES / FW89_IMA_BLOCK;
 	return samples * 1000 / WAV_RATE;
 }
 
 uint64_t wav_ms_bytes(enum wav_format format, uint64_t ms) {
+	if (format == WAV_AMR)
+		return ms / AMR_MS * AMR_FRAME;
 	uint64_t samples = ms * WAV_RATE / 1000;
 	return format == WAV_PCM ? samples * 2 : samples * FW89_IMA_BLOCK / FW89_IMA_SAMPLES;
 }
 
 uint32_t wav_ms(const struct wav *w) {
 	uint64_t n = w->bytes + w->used;
+	if (w->format == WAV_AMR)
+		return (uint32_t)wav_bytes_ms(w->format, n);
 	n = w->format == WAV_PCM ? n / 2 : n / FW89_IMA_BLOCK * FW89_IMA_SAMPLES + w->have;
 	return (uint32_t)(n * 1000 / WAV_RATE);
 }
@@ -186,8 +218,18 @@ int wav_length(const char *path, uint32_t *ms) {
 		return -errno;
 	int err = -EINVAL;
 	uint32_t rate = 0;
-	if (fstat(fd, &st) == 0 && read(fd, h, 12) == 12 && !memcmp(h, "RIFF", 4) &&
-	        !memcmp(h + 8, "WAVE", 4)) {
+	const int amr = sizeof(AMR_MAGIC) - 1;
+	const ssize_t got = fstat(fd, &st) == 0 ? read(fd, h, 12) : -1;
+	if (got >= amr && !memcmp(h, AMR_MAGIC, (size_t)amr)) {
+		/* The sizes of the types 0 to 7 (RFC 4867). A sound that begins with another is none of the
+		   recorder's or the stock's. */
+		static const uint8_t size[] = {13, 14, 16, 18, 20, 21, 27, 32};
+		const unsigned type = got > amr ? h[amr] >> 3 & 15 : 0;
+		if (type < sizeof(size)) {
+			*ms = (uint32_t)((uint64_t)(st.st_size - amr) / size[type] * AMR_MS);
+			err = 0;
+		}
+	} else if (got == 12 && !memcmp(h, "RIFF", 4) && !memcmp(h + 8, "WAVE", 4)) {
 		uint64_t size = (uint64_t)st.st_size;
 		uint64_t at = 12;
 		for (int i = 0; i < 16 && at + 8 <= size; i++) {

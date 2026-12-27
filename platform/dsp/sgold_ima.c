@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: MIT */
 /* S66 mask 0602. See doc/hw/sgold-s66-dsp.md for mailbox and route evidence. */
 #include <errno.h>
+#include <limits.h>
 #include <string.h>
 
 #include <board.h>
@@ -21,12 +22,13 @@
 #define OUTPUT SGOLD_PIPE_OUTPUT
 
 #define QUEUE_SIZE SGOLD_IMA_DEPTH
-#define START 4u /* packets before the DSP is started */
+#define START SGOLD_IMA_LIVE /* packets before the DSP is started */
 #define KEEP  1u /* never taken back: the DSP may be about to ask for it */
 static uint16_t packets[QUEUE_SIZE][96];
 static unsigned int head;
 static volatile unsigned int count;
 static volatile bool playing;
+static unsigned int depth = QUEUE_SIZE;
 static bool running;
 static bool attached;
 static bool filled;
@@ -35,6 +37,10 @@ static uint64_t last_request;
 
 _Static_assert(FW89_AUDIO_ROUTE_SIZE == ROUTE_END - ROUTE_BEGIN, "S66 embedded route size");
 static const uint8_t *const route = FW89_AUDIO_ROUTE;
+
+const uint8_t *sgold_route_words(unsigned int offset, unsigned int length) {
+	return offset < ROUTE_BEGIN || offset > ROUTE_END - length * 2 ? NULL : route + (offset - ROUTE_BEGIN);
+}
 
 int sgold_transfer(unsigned int pipe, const uint16_t *words, size_t nwords) {
 	unsigned base = pipe == CONFIG ? 0x21 : 0x3d;
@@ -53,7 +59,7 @@ int sgold_transfer(unsigned int pipe, const uint16_t *words, size_t nwords) {
 	return hal_dsp_shared_get(base) == (uint16_t)-words[0] ? 0 : -EIO;
 }
 
-static int table(uint16_t cmd, uint16_t selector, unsigned offset, unsigned length) {
+int sgold_route_table(uint16_t cmd, uint16_t selector, unsigned offset, unsigned length) {
 	uint16_t words[24] = {cmd, length + 1, selector};
 	unsigned prefix = cmd == 0x2b ? 3 : 1;
 	if (length > 21 || offset < ROUTE_BEGIN || offset > ROUTE_END - length * 2)
@@ -98,7 +104,7 @@ static int equaliser(bool midi) {
 
 	/* The S66's is a filter for the rate, the synth's following PCM's in the route. */
 	if (!own)
-		return table(0x2b, 0x612f, midi ? 0x119ff50 : 0x119ff2a, 10);
+		return sgold_route_table(0x2b, 0x612f, midi ? 0x119ff50 : 0x119ff2a, 10);
 	memcpy(words + 3, own[midi], sizeof(own[0]));
 	return sgold_transfer(CONFIG, words, 13);
 }
@@ -110,9 +116,9 @@ static int limiters(uint16_t *next) {
 
 	*next = 0x6600;
 	if (fw89_board()->speaker_limiters == 2) {
-		CHECK(table(0x2b, 0x6242, LIMITER1, 18));
+		CHECK(sgold_route_table(0x2b, 0x6242, LIMITER1, 18));
 		CHECK(SEND(CONFIG, 0x2b, 3, 0x6343, 0, 0));
-		CHECK(table(0x2b, 0x6446, LIMITER2, 18));
+		CHECK(sgold_route_table(0x2b, 0x6446, LIMITER2, 18));
 		return SEND(CONFIG, 0x2b, 3, 0x6547, 0, 0);
 	}
 	*next = 0x6400;
@@ -122,32 +128,36 @@ static int limiters(uint16_t *next) {
 	return SEND(CONFIG, 0x2b, 3, 0x6343, 0, 0);
 }
 
-/* The synth's differ from PCM's in the 2D buffer (640 words at 32 kHz), the 2B 602C parameters
- * instead of 6015's, the 612F filter and the clock words (doc/hw/sgold-s66-dsp.md "Stock MIDI"). */
-int sgold_audio_setup(bool midi) {
+int sgold_audio_reset(void) {
 	CHECK(SEND(OUTPUT, 0x19, 0, 0, 0, 0x7fff, 0, 0x7fff, 0));
 	CHECK(SEND(CONFIG, 0x28, 0, 0, 5, 1));
 	CHECK(SEND(CONFIG, 0x2a, 1));
 	CHECK(SEND(CONFIG, 0x2b, 1, 1));
 	CHECK(SEND(CONFIG, 0x24, 0, 0, 0));
 	CHECK(SEND(CONFIG, 0x2d, 0x240, 0xda2d, 0, 0, 0, 0, 0, 8000));
-	CHECK(table(0x25, 0, 0x119d838, 20));
-	CHECK(table(0x2c, 0, 0x119d868, 14));
-	CHECK(SEND(CONFIG, 0x29, 0x1b7a, 0x2000));
-	CHECK(table(0x2c, 0, 0x11a04c2, 14));
-	CHECK(table(0x2c, 0, 0x119d96e, 14));
+	CHECK(sgold_route_table(0x25, 0, 0x119d838, 20));
+	return sgold_route_table(0x2c, 0, 0x119d868, 14);
+}
+
+/* The synth's differ from PCM's in the 2D buffer (640 words at 32 kHz), the 2B 602C parameters
+ * instead of 6015's, the 612F filter and the clock words (doc/hw/sgold-s66-dsp.md "Stock MIDI"). */
+int sgold_audio_setup(bool midi) {
+	CHECK(sgold_audio_reset());
+	CHECK(sgold_audio_scale());
+	CHECK(sgold_route_table(0x2c, 0, 0x11a04c2, 14));
+	CHECK(sgold_route_table(0x2c, 0, 0x119d96e, 14));
 	CHECK(SEND(CONFIG, 0x2b, 1, 1));
 	if (midi) {
 		CHECK(SEND(CONFIG, 0x2d, 640, 0x51bd, 1, 0, 0, 0, 0x403a, 32000));
-		CHECK(table(0x2b, 0x602c, 0x11a04aa, 3));
+		CHECK(sgold_route_table(0x2b, 0x602c, 0x11a04aa, 3));
 	} else {
 		CHECK(SEND(CONFIG, 0x2d, 320, 0x507d, 1, 0, 0, 0, 0x4035, 16000));
-		CHECK(table(0x2b, 0x6015, 0x119ff24, 1));
+		CHECK(sgold_route_table(0x2b, 0x6015, 0x119ff24, 1));
 	}
 	CHECK(equaliser(midi));
 	uint16_t next;
 	CHECK(limiters(&next));
-	CHECK(table(0x2b, next | 0x4a, 0x119eab4, 1));
+	CHECK(sgold_route_table(0x2b, next | 0x4a, 0x119eab4, 1));
 	CHECK(SEND(CONFIG, 0x2b, 1, (next + 0x100) | 0x06));
 	CHECK(SEND(CONFIG, 0x2b, 1, 0x803f));
 	CHECK(sgold_audio_clock(CONFIG, false, midi));
@@ -209,7 +219,7 @@ static int start(void) {
 		idle();
 		return ret < 0 ? ret : -EIO;
 	}
-	stats = (struct sgold_ima_stats){.low = QUEUE_SIZE};
+	stats = (struct sgold_ima_stats){.low = UINT_MAX};
 	filled = false;
 	last_request = 0;
 	refill();
@@ -262,6 +272,14 @@ void sgold_ima_stats(struct sgold_ima_stats *out) {
 	*out = stats;
 }
 
+void sgold_ima_low_reset(void) {
+	stats.low = UINT_MAX;
+}
+
+void sgold_ima_depth(unsigned int packets_max) {
+	depth = packets_max;
+}
+
 int sgold_ima_write(const uint16_t packet[96]) {
 	if (!running) {
 		/* The first DSP request arrives after only 3 ms. A resampler can
@@ -272,7 +290,7 @@ int sgold_ima_write(const uint16_t packet[96]) {
 		return count == START ? begin() : 0;
 	}
 	uint64_t began = hal_time_us();
-	while (count == QUEUE_SIZE) {
+	while (count >= depth) {
 		if (hal_time_us() - began >= 80000)
 			return -ETIMEDOUT;
 		hal_msleep(2);
@@ -284,7 +302,7 @@ int sgold_ima_write(const uint16_t packet[96]) {
 	hal_irq_restore(state);
 	memcpy(packets[tail], packet, sizeof(packets[tail]));
 	state = hal_irq_save();
-	filled |= ++count == QUEUE_SIZE;
+	filled |= ++count == depth;
 	hal_irq_restore(state);
 	return 0;
 }
