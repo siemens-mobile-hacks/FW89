@@ -13,7 +13,7 @@ expect home+toast
 elapse 6000
 status call=incoming number=1002
 saw ring 0 level 15 loops -1
-saw vibrate 100 1000
+saw vibrate 100 500
 sms 1001 Again
 expect call+toast
 status call=none

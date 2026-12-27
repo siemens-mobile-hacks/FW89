@@ -95,7 +95,7 @@ static void settle(void) {
 
 /* A plain pulse is as long as asked, whenever it comes and however long the readings take. */
 static void lengths(void) {
-	static const int ms[] = {10, 20, 50, 100, 200, 500, 1000};
+	static const int ms[] = {10, 20, 50, 100, 200, 500};
 	for (unsigned i = 0; i < sizeof(ms) / sizeof(ms[0]); i++) {
 		for (unsigned phase = 0; phase < 10; phase += 3) {
 			pass(phase);
@@ -109,6 +109,16 @@ static void lengths(void) {
 		}
 	}
 	reading_ms = 0;
+
+	ask(1, 100, 3000);
+	pass(3050);
+	assert(seen.pulses == 3 && seen.on_ms == 1500 && seen.longest == 500);
+	settle();
+	ask(1, 100, -1);
+	pass(6000);
+	assert(seen.longest == 500 && seen.on_ms <= 3000);
+	ask(1, 0, 0);
+	settle();
 }
 
 struct want {

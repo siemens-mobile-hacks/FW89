@@ -1464,7 +1464,7 @@ Two screens, both system screens without a header, so the number gets the whole 
 - **Ringtones** belong to the phone, not to a profile: one for calls, one for messages, one for alarms,
   each a built-in tone, one of the stock's own ("Phone tone 1" to 42, on phones whose image has them)
   or any sound file the player plays.
-- **A call** rings and vibrates (1 s of every 2.5 s) until it is answered or gone, with the screen lit,
+- **A call** rings and vibrates (0.5 s of every 1.9 s) until it is answered or gone, with the screen lit,
   over the paused music. A volume key silences it and the call waits on. A second call during a call
   vibrates once, and two short tones sound in the call every 4 s while it waits.
 - **The tones of a call** (the other phone rings, busy, congestion, a lost connection, a failed call)

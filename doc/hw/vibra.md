@@ -180,7 +180,10 @@ resource manager is not reproduced. SGOLD's powerd declines starts only while it
 reading.
 
 A MIDlet's requests carry `POWERD_VIBRATE_JAVA` and follow the stock's rules, below. FW89's own
-vibrations (calls, messages, alarms, `fw89_app_vibrate()`, SRT notes) are steady.
+vibrations (calls, messages, alarms, `fw89_app_vibrate()`, SRT notes) run at most 500 ms, then pause
+for 500 ms: the timing of the stock's built-in effect (EL71 A082F69C, E71 A0827568, S75 A04174E4,
+S68 A03DC18C). The stock's longest run at strength 100 found so far is 1000 ms, then 1000 ms off
+(`VibraTest`: EL71 A0893410, E71 A0889BA4, S75 A0441524, S68 A04130A4).
 
 Apps vibrate with `fw89_app_vibrate()` (sdk/include/fw89/app.h). To try the motor by hand:
 - the Developer app's vibration page: weak (30, 500 ms), medium (60, 500 ms), strong (100, 500 ms),
