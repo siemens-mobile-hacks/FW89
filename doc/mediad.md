@@ -265,7 +265,8 @@ the terminal reach it by the same requests.
   (`mediad_step`). Each name goes to its place in the sorted list as it is read. Until the end the
   queue is the opened file alone and its place is unknown (`pos` is `MDX_NONE`). Next, Previous, the
   song's end or its failure count as steps then, and are taken from the opened file once the
-  list is there. What changes the queue reads the rest first.
+  list is there. What changes the queue reads the rest first. 2,000 files on an MMC card take
+  about 0.6 s in the emulator (EL71 and S75, at host speed).
 - **Tags and covers:** for the current song mediad takes the library's entry, else the file's tags
   (`lib/tags`), then its picture or the folder's (as the scan does, `src/cover.c`), decoded 500 ms
   after the start at the earliest. `MEDIAD_EVT_NOW` is sent again after each. The next song's are
