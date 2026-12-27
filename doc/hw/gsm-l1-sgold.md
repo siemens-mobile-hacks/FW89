@@ -118,6 +118,42 @@ antenna switch, T0 the amplifier's enable. The events in brackets are a normal b
 A burst stands between two ADVANCE events, the timing advance and 0, as the EL71's
 ([gsm-l1.md](gsm-l1.md) fact 29).
 
+### The dummy bits
+
+MODU_INIT's sixth parameter is the number of bits the DSP's modulator sends in front of a burst. The older
+stocks have 15 (hex) in the code (S65v58 A13419AA). The C72, CX75, M75, C75, ME75 and CF75 ask the
+transceiver's driver (CX75v25 A0AA25A4, C72v22 A1246304), whose set-up writes it into its description. It has
+not run at the first MODU_INIT, which therefore has 0. With the PMB6270 and the HD155165BP it is 15 too. With
+the **HD155155 it is 2C** (CX75v25 A0B29084; CX75v13, M75v25 and C72v22 the same): 23 bits more. In exchange
+CODON is 23 bits of 8 ticks earlier, at F4A instead of 1002, so the burst itself doesn't move, and TXON is at
+F50 instead of F38, after the auxiliary telegram. So the modulator runs before the transmitter is on. This is
+so in all their transmit programs (6, 7, 15, 17 and 22 below). The board data has it as `rf_dummy_by_driver`.
+
+### The drivers' programs
+
+A driver's set-up (the PMB6270's S65v58 A135B0B2, the Hitachi's A135AAB0, from the table below) fills a
+description in RAM: the dummy bits at +5E, at +48 the address of 26 pointers. Each points to a word count,
+flags and the address of a program, three halfwords an event, both banks one after the other. Among them:
+
+| Program | Window |
+|---|---|
+| 0, 1 | the init telegrams, the scan for the FCCH |
+| 2, 3 | the FCCH and the SCH |
+| 4, 13, 21 | receives |
+| 6, 7 | a normal burst, an access burst |
+| 8, 9, 10, 19 | the serving monitor, four places |
+| 11, 12 | neighbour monitors of the camp, a scan's |
+| 15 to 18 | uplink bursts 9C8 later, the packet channel's place, in parts |
+| 20 | the interference measurement |
+| 22 | a normal burst again, with groups of its own; when it is used is not known |
+
+`tools/re/sgold_l1_programs.py` compares them between stocks. The PMB6270's 26 are the same in all 16. The
+Hitachi's are the same within three groups: the HD155155's older ones, the HD155155's with more dummy bits
+(above), and the HD155165BP's, where the ME75v22 differs from the C75v24 and CF75v23 in one event: the FCCH's
+receive ends at 516 without the end telegram there. CX75v13 and v25 have the same.
+`sgold_gsm.test_l1_programs` compares FW89's burst, access burst, neighbour monitors and interference
+measurement with the programs of every phone that has a dump, with both of its transceivers.
+
 ### Signalling channels
 
 No uplink block of an SDCCH stays empty from the SABM to the release (traces of S65v58, S66v34, C75v24 and
@@ -227,7 +263,8 @@ F6001000 + 2n; the EL71's word is in brackets where it differs.
 - DEC_INIT's profiles are the EL71's but for the end of two: 3, 0 is 1164 1164 12B4 1164 and 3, 1 ends with
   1164.
 - The order of the set-up: the profiles, MODU_INIT, command 12, with the PMB6270 33, IDLE, 32 and IDLE, then
-  the I/Q swaps 3 and 4 = 1, MODU_INIT with the swap, IDLE. C75v24's first MODU_INIT has 0 for the 15 (hex).
+  the I/Q swaps 3 and 4 = 1, MODU_INIT with the swap, IDLE. The first MODU_INIT of some
+  stocks has 0 for the 15 (hex) ([above](#the-dummy-bits)).
   MODU_INIT goes out again after the search.
 - The stock writes no buffer offsets at the start of a packet channel (EL71 42A), and there is no
   counterpart of the EL71's receive reference (57A) or of RF_ADAPT (67).
@@ -236,7 +273,7 @@ F6001000 + 2n; the EL71's word is in brackets where it differs.
   six zeros. S65v58, S66v34, SK65v50, CX75v25 and C75v24 send the same words (traces on the Osmocom network).
 - Every command goes through pipe 0, word 5, with the EL71's numbers. TCH and PDCH take the EL71's
   parameters. CIPH_KEY is on pipe 0 (EL71: pipe 2). MODU_INIT has seven parameters: I, Q, then words
-  8, 9, 10 of EELITE 65, 15 (hex) and the IQ swap (dsp_modu_init_for_band A13401E2).
+  8, 9, 10 of EELITE 65, the [dummy bits](#the-dummy-bits) and the IQ swap (dsp_modu_init_for_band A13401E2).
 - Command 12 is `0 0599 1 0010 0` with an HD155155 and `0 0333 1 0018 0` with a PMB6270.
 
 ## Calibration
@@ -396,8 +433,8 @@ EEFULL 5006 (138E), version 0, 34 bytes (offsets hexadecimal):
 | CX65v50, C65v56, M65v58, SL65v53, SK65v50 | 881-883 | HD155155 or PMB6270 | compiler's choices; nothing in windows, words or rules |
 | CX70v56, SP65 | 884 | HD155155 or PMB6270; SP65 HD155155 | the same |
 | C6V | 881 | HD155155 or PMB6270 | as the C65, but for the in-band rate changes of AMR (`l1_ratscch_handle_request` A137574A is 95 % the same at A13C85EE, `l1_ratscch_classify_message` A13756E2 not found) |
-| C72v22 | 851 | HD155155 or PMB6270 | as the CX75, in the codec code |
-| CX75v13, CX75v25, M75v25 | 849 | HD155155 | AMR's records moved by six bytes, one more version of the DSP stream |
+| C72v22 | 851 | HD155155 or PMB6270 | as the CX75, in the codec code; the [dummy bits](#the-dummy-bits) |
+| CX75v13, CX75v25, M75v25 | 849 | HD155155 | AMR's records moved by six bytes, one more version of the DSP stream; the [dummy bits](#the-dummy-bits) |
 | S66v34 | 848 | HD155155 | 31 functions of 4 to 28 instructions not found: too short to tell apart |
 | C75v24, ME75v22, CF75v23 | 791 | HD155165BP | the chip's driver, gain rule and windows (above) |
 

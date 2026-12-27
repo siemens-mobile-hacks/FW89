@@ -47,6 +47,10 @@ uint32_t l1hw_rf_gain(uint8_t band, uint16_t gain) {
 	return hal_rf_gain_in(band, gain);
 }
 
+bool l1hw_rf_dummy_by_driver(void) {
+	return fw89_board()->rf_dummy_by_driver;
+}
+
 unsigned int l1hw_rf_gain_bytes(void) {
 	return hal_rf_gain_bytes();
 }

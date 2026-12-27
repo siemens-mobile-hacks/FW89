@@ -212,6 +212,10 @@ def microphone_filter(board):
 # (tools/re/sgold_l1_compare.py, doc/hw/gsm-l1-sgold.md "The phones' stocks").
 R65_HD155165 = ('c75', 'me75', 'cf75')
 
+# The boards whose stock takes the number of dummy bits in front of a burst from the transceiver's driver
+# (tools/re/sgold_l1_programs.py, doc/hw/gsm-l1-sgold.md "The dummy bits").
+R65_DUMMY_BY_DRIVER = ('c72', 'cx75', 'm75', *R65_HD155165)
+
 # The boards whose stock keeps the PMIC's second SIM regulator (SUPPLY_ENABLE_1 bit 5) on; the others
 # switch it off at their start (doc/hw/sim.md "SGOLD").
 R65_SIMB_ON = ('s65', 'sp65', 's66', 'sk65', 'cx75', 'm75')

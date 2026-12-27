@@ -33,3 +33,7 @@ sgold_gsm_test(test_l1_sgold_dumps "${l1}/sgold/l1_agc_cal.c" "${l1}/sgold/l1_tx
 	"${l1}/sgold/l1_afc_track.c" "${l1}/l1_agc_bands.c" "${l1}/l1_txpwr.c" "${l1}/l1_modu_cal.c"
 	"${FW89_ROOT}/platform/power/eelite.c" "${FW89_ROOT}/third_party/sieeeprom/src/sieeeprom.c")
 target_include_directories(test_l1_sgold_dumps PRIVATE "${FW89_ROOT}/third_party/sieeeprom/include")
+
+add_test(NAME sgold_gsm.test_l1_programs COMMAND "${FW89_PYTHON}" -B
+	"${CMAKE_CURRENT_SOURCE_DIR}/test_l1_programs.py" $<TARGET_FILE:test_l1_sgold_radio>)
+set_tests_properties(sgold_gsm.test_l1_programs PROPERTIES SKIP_RETURN_CODE 77)

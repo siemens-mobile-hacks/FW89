@@ -361,6 +361,9 @@ def board_h(image, root, *, diagnostic=False):
         '\t/* SGOLD: the Hitachi transceiver this phone may have is the HD155165BP, not the HD155155',
         '\t * (doc/hw/gsm-l1-sgold.md, "The phones\' stocks") */',
         '\tbool rf_hd155165;',
+        '\t/* SGOLD: its stock takes the dummy bits in front of a burst from the transceiver\'s driver',
+        '\t * (the same document, "The dummy bits") */',
+        '\tbool rf_dummy_by_driver;',
         '\tbool pmic_vrf3_pin;      /* VRF3 at 2.7 V, switched by its pin, as in the stock */',
         '\tbool pmic_simb_on;       /* SUPPLY_ENABLE_1 bit 5 stays on, as in the stock */',
         '',
@@ -518,6 +521,7 @@ def r65_descriptor(board, card=False):
         f'     .gpio = {_gpio_words(board)},',
         f'     .eelite = {board.eelite:#010x}u, .eefull = {board.eefull:#010x}u,',
         f'     .rf_hd155165 = {str(board.rf_hd155165).lower()},',
+        f'     .rf_dummy_by_driver = {str(board.rf_dummy_by_driver).lower()},',
         f'     .pmic_vrf3_pin = {str(board.pmic_vrf3_pin).lower()},',
         f'     .pmic_simb_on = {str(board.pmic_simb_on).lower()},',
         f'     .light_boost = FW89_LIGHT_BOOST_{board.light_boost.upper()}, '
