@@ -14,9 +14,8 @@ emulator with its charger (below). No code is transcribed and no table is commit
 The S66's battery process is the EL71's: the same states, the same 5 s check, the same
 measurements, temperature window, time limit and overvoltage guard, the same battery row values.
 Four things differ: the regulator (its start and its pulsed and on/off paths), the pulse length
-(a row value), how a pause ends (it ends the charge), and on six phones the time limit (4 hours, fact 11). The
-regulator has two forms, which differ
-in when the duty may pass 95 and in the low phase between two pulses (facts 14, 15): the S66's with
+(a row value), how a pause ends (it ends the charge), and on six phones the time limit (4 hours, fact 11; FW89
+keeps to 3). The regulator has two forms, which differ in when the duty may pass 95 and in the low phase between two pulses (facts 14, 15): the S66's with
 100 ms pulses, in S66v34 and the C6V, and the S65's with 102 ms, in the newest firmware read of
 every other SGOLD phone. The form goes with the firmware's age, not with the phone: SL65 v12,
 CX70 v25, C65 v12 and S65 v12 have the S66's, one S66 has the S65's (see
@@ -94,7 +93,7 @@ instruction, with branch and literal addresses masked, with the phone named (the
 only up to the SK65; the last six by their traces below); the pin from the port manager's table
 (fact 5).
 
-| Phone | Stock | Battery handler | Form, pulse | Decisions | Hardware | FW89 in the emulator |
+| Phone | Stock | Battery handler | Form, pulse, the stock's limit if not 3 h | Decisions | Hardware | FW89 in the emulator |
 |---|---|---|---|---|---|---|
 | S66 | v34 | A11C1F94 | S66, 100 ms | same | the reference (facts 1–5) | passes |
 | C6V | the Ghidra export's | A1294708 | S66, 100 ms | same | as the S66 | passes |
@@ -118,8 +117,8 @@ boards for them (the S65's and C65's hardware with their hardware ID, `tools/emu
 The M65, SK65, SP65, C6V and ME75 end an empty battery's switch-off by the PMIC's watchdog, as before.
 
 **Other firmware of the same phones** (62 dumps of the first ten, 9 more versions of the last six,
-none committed): with the form and time limit each fullflash has, all give the same decisions and never less current than FW89 above its limits. FW89 always uses the
-form of the table above.
+none committed): with the form each fullflash has, all give the same decisions and never less
+current than FW89 above its limits. FW89 always uses the form of the table above.
 
 | Phone | Handler at | Form |
 |---|---|---|
@@ -172,6 +171,9 @@ cable in a test build ([sgold-port.md](../sgold-port.md)). To test on a phone: t
 every 5 s with the duty rising by 5.
 
 **Where FW89 differs on purpose:**
+- the time limit is 3 hours on all 16 phones. The six whose newest stock allows 4 (fact 11) stop
+  earlier: a time-out ends a charge that plugging in again restarts, too long a charge can harm the
+  battery;
 - the guard in every state (D98) and the in-pulse limit above 4250 mV (D121) only take current away;
   `charge_compare.py` checks that FW89 never gives more than the stock there;
 - at full the stock's last pulses (duty 20 or less) run until its next check, FW89's stop at once;

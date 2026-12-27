@@ -675,8 +675,9 @@ machine in one of two forms (`charge_init_form()`: `CHARGE_FORM_S66` on the S66 
 - **pulses:** high for the stock's row length (100 ms = 21 ticks, or 102 ms = 22), the period that
   length · 100 / duty, starting with the low phase at every check. In the S65 form the low phase is a
   tick longer, and every 644 ticks one lasts at least 12;
-- **the time limit:** 3 hours of checks, 4 on the C72, C75, CF75, CX75, M75 and ME75 (the board's
-  `charge_limit`);
+- **the time limit:** 3 hours of checks on every phone, though the newest stocks of the C72, C75, CF75,
+  CX75, M75 and ME75 allow 4: a timed-out charge can be started again, one that lasts too long can
+  harm the battery;
 - **a pause ends the charge** as the stock's state 9 → 6 → 1: back in wait, it starts again only
   once H < 4000 (`hold`).
 
@@ -913,7 +914,8 @@ Debug builds only:
   countdown stops when the empty alert clears (back above the cut-off, a charger) and switches off
   when it stays.
 - `tools/re/charge_compare.py FULLFLASH...`: the stock's own charging code, executed from the
-  fullflash, against `charge.c` and the pulse generator on the same readings. Run it on a user's
+  fullflash, against `charge.c` and the pulse generator on the same readings. It needs Unicorn
+  (GPL-2.0), which is optional and not part of FW89. Run it on a user's
   fullflash of a version not listed in [hw/sgold-s66-charging.md](hw/sgold-s66-charging.md#the-phones).
 - `test/emu/sgold_charge.py` (all 16 phones, `--phone`): charging in the emulator's charger.
 - `test/emu/sgold_battery.py` (the same phones): low, empty, a charger that cancels the switch-off, and

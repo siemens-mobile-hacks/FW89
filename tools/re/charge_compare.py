@@ -5,16 +5,20 @@
     tools/re/charge_compare.py FULLFLASH...        compare; exit 1 on a difference
     tools/re/charge_compare.py --show FULLFLASH    also print every check of the scenarios
 
-The stock's battery process is executed from the fullflash in a CPU emulator (`pip install
-unicorn`): its message handler, state machine, regulator and pulse timer, unchanged. Only what lies
-around them is replaced: the operating system's calls, the readings (GetAkku), the layer-1 state,
-the sampling health and the accessory driver that takes the current. FW89's side is
+The stock's battery process is executed from the fullflash in the CPU emulator Unicorn, which is
+GPL-2.0: FW89 neither ships nor needs it, no setup step installs it, and this tool only uses it when
+a developer has installed it (`pip install unicorn`); without it, it says so and exits 77.
+
+What runs is the process's message handler, state machine, regulator and pulse timer, unchanged. Only
+what lies around them is replaced: the operating system's calls, the readings (GetAkku), the layer-1
+state, the sampling health and the accessory driver that takes the current. FW89's side is
 services/powerd/src/charge.c and hal/src/pmic/charge_pulse.h, compiled for the host. Both get the
 same readings, a check every 1083 ticks, and must agree at every check on the state, the duty and
 the level of PM_CHARGE_UC in every tick.
 
-FW89 runs with the regulator form, pulse length and time limit the fullflash itself has. Where
-these aren't the phone's in R65_CHARGE (another generation of its firmware), the result says so.
+FW89 runs with the regulator form and pulse length the fullflash itself has. Where these aren't the
+phone's in R65_CHARGE (another generation of its firmware), the result says so. FW89's time limit is
+3 hours on every phone; where the stock's is longer, FW89 only has to stop first.
 
 Where FW89 is stricter on purpose the scenarios stay outside it, and never_more() checks only that
 FW89 never gives more: the in-pulse limit above 4250 mV (D121) and the guard in every state
@@ -227,10 +231,9 @@ static void out(void) {
 	else
 		p.on = false, p.level = steady;
 }
-static unsigned limit;
-void fw_limit(unsigned checks) { limit = checks; }
+unsigned fw_deadline(void) { return CHARGE_DEADLINE_TICKS; }
 void fw_init(unsigned form, unsigned ms, unsigned rest, unsigned every) {
-	charge_init_form(&c, (uint8_t)form, ms, limit);
+	charge_init_form(&c, (uint8_t)form, ms);
 	p = (struct charge_pulse){.off_first = true, .rest = (uint16_t)rest, .every = (uint16_t)every};
 }
 void fw_plug(bool in) {
@@ -271,7 +274,6 @@ def build(tmp):
 class Fw89:
     def __init__(self, fw, form):
         ms, s65 = form[1], form[0] == 's65'
-        fw.fw_limit(form[2])
         self.fw = fw
         names = ('none', 'start', 'charge', 'full', 'pause', 'fault')
         self.names = {fw.fw_ids(k): n for k, n in enumerate(names)}
@@ -309,7 +311,11 @@ SCENARIOS = {
 }
 
 
-def limits(checks):
+def limits(checks, stock):
+    """FW89's limit of checks is the stock's, or shorter: then they agree up to it (never_more() has
+    the rest)."""
+    if stock > checks:
+        return {LIMIT + ', up to FW89\'s': room(checks, 4149, 4100)}
     return {LIMIT: room(checks + 5, 4150, 4100),
             LIMIT + ', high': room(checks, 4149, 4100) + room(4, 4160, 4100),
             LIMIT + ', a call': room(10, 3900, 3850) + room(300, 3900, 3850, busy=1) +
@@ -379,21 +385,25 @@ def compare(data, fw, form, readings, show):
 
 def board_form(board):
     want = stock_charging.board_charge(board)
-    return want['regulator'], want['row'][15], want['limit']
+    return want['regulator'], want['row'][15]
 
 
 def own_form(path):
-    """The fullflash's regulator form, pulse length and time limit."""
+    """The fullflash's regulator form and pulse length."""
     r = stock_charging.scan(path)
-    return r['regulator'], r['rows'][0]['words'][0][15], r['limit']
+    return r['regulator'], r['rows'][0]['words'][0][15]
 
 
 def never_more(data, fw, form):
     """Above FW89's own limits: it never gives more than the stock."""
     out = []
-    for high in (4260, 4290, 4340, 4400):
+    runs = {f'H {high}': room(10, 3800, 3700) + room(10, high, 4100) + room(12, high, 4260)
+            for high in (4260, 4290, 4340, 4400)}
+    if stock_charging.limit(data) != fw.fw_deadline():
+        runs[LIMIT] = room(stock_charging.limit(data) + 5, 4149, 4100)
+    for name, readings in runs.items():
         stock, fw89 = Stock(data), Fw89(fw, form)
-        readings = room(10, 3800, 3700) + room(10, high, 4100) + room(12, high, 4260)
+        ticks = CHECK if len(readings) <= 130 else LONG
         stock.read(*readings[0])
         stock.run(stock.handler, MSG)
         stock.message(stock.plug)
@@ -403,9 +413,9 @@ def never_more(data, fw, form):
             if k:
                 stock.check(*reading)
                 fw.fw_check(*reading)
-            a, b = sum(stock.ticks(CHECK)), sum(fw.fw_tick() for _ in range(CHECK))
+            a, b = sum(stock.ticks(ticks)), sum(fw.fw_tick() for _ in range(ticks))
             if b > a:
-                out.append(f'H {high}, check {k}: FW89 {fw89.get()} {b} ticks, stock {stock.get()} {a}')
+                out.append(f'{name}, check {k}: FW89 {fw89.get()} {b} ticks, stock {stock.get()} {a}')
                 break
     return out
 
@@ -419,7 +429,7 @@ def main():
     try:
         import unicorn  # noqa: F401
     except ImportError:
-        print('skipped: no unicorn (pip install unicorn)')
+        print('skipped: Unicorn is not installed; it is optional and not part of FW89 (pip install unicorn)')
         return 77
     bad = 0
     with tempfile.TemporaryDirectory() as tmp:
@@ -431,7 +441,8 @@ def main():
                 print('SKIP', path, 'has no SGOLD model string')
                 continue
             form = own_form(path)
-            runs = {**SCENARIOS, **limits(form[2]), **{f'walk {s}': walk(s) for s in range(args.walks)}}
+            runs = {**SCENARIOS, **limits(fw.fw_deadline(), stock_charging.limit(data)),
+                    **{f'walk {s}': walk(s) for s in range(args.walks)}}
             failed = {}
             for name, readings in runs.items():
                 if args.show:
@@ -443,8 +454,7 @@ def main():
             print(f'{model}: battery handler {Flash(data).handler():08X}, {len(runs) - len(failed)} of '
                   f'{len(runs)} the same, above FW89\'s limits {"more current" if more else "never more"}'
                   + ('' if form == board_form(board) else
-                     f'; form {form[0]}, {form[1]} ms, {form[2]} checks: '
-                     'not the one FW89 uses on this phone'))
+                     f'; form {form[0]}, {form[1]} ms: not the one FW89 uses on this phone'))
             for name, p in failed.items():
                 print('  ', name, *p, sep='\n      ')
             for p in more:

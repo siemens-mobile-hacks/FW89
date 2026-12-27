@@ -280,8 +280,6 @@ bool power_charge_supported(void);
 unsigned int power_charge_pulse_ms(void);
 /* This SGOLD phone's regulator is the S65's form, not the S66's. */
 bool power_charge_s65(void);
-/* The checks (5 s each) this SGOLD phone's stock lets a charge take. */
-unsigned int power_charge_limit(void);
 /*
  * powerd's charge request in mA (doc/powerd.md, "Charging supervision"), as the stock's callback
  * and PASIC_SetChargeCurrent (facts 15-17, 48): 0 drives PM_CHARGE_UC low and writes nothing;

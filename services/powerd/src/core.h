@@ -370,7 +370,7 @@ const char *policy_alert_name(unsigned int alert);
  * interval, limits and regulator. Temperatures in 0.1 K, voltages in mV.
  */
 #define CHARGE_TICK_MS        5000u /* 1083 ticks of 4.615 ms */
-#define CHARGE_DEADLINE_TICKS 2160u /* 3 hours of checks; an SGOLD board has its own limit */
+#define CHARGE_DEADLINE_TICKS 2160u /* 3 hours of checks while charging */
 #define CHARGE_FULL_MV        4150  /* "already high": full without charging */
 #define CHARGE_RESTART_MV     4000  /* full: charge again below this */
 #define CHARGE_ON_MV          4100  /* stepped/on-off: more current below this ... */
@@ -496,7 +496,6 @@ struct charge_in {
 
 struct charge {
 	uint8_t form;            /* enum charge_form, kept across charge_present() */
-	uint16_t limit;          /* the ticks a charge may take */
 	uint16_t pulse_ms;       /* the SGOLD forms' pulse, the row's +0x3C: 100 ms on the S66, else 102 */
 	bool hold;               /* SGOLD: after a pause, start again only below CHARGE_RESTART_MV */
 	bool uncapped;           /* SGOLD pulsed: the duty may pass 95. S66: from L below CHARGE_S66_ON_MV
@@ -585,7 +584,7 @@ uint8_t charger_settle_events(struct charger_settle *s, bool removed, uint8_t ra
 void charge_init(struct charge *c);
 const char *charge_peak_name(uint8_t peak);
 /* charge_init() in the given form (enum charge_form) and, for the S66's, its pulse length. */
-void charge_init_form(struct charge *c, uint8_t form, unsigned pulse_ms, unsigned limit);
+void charge_init_form(struct charge *c, uint8_t form, unsigned pulse_ms);
 /*
  * The supply came, changed or went (enum power_charger); going clears everything, faults
  * included. A USB supply, or any supply when !allowed (power_charge_supported()), is refused:

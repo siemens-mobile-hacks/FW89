@@ -13,6 +13,8 @@ foreach(test test_screen test_audio test_audio_scripts test_continuity test_bt_a
 		COMMAND "${FW89_PYTHON}" -B -m unittest -v ${test}
 		WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}")
 endforeach()
+# A run that compared nothing must not count as passed.
+set_tests_properties(tools.test_charge_compare PROPERTIES SKIP_REGULAR_EXPRESSION "nothing was compared")
 foreach(test test_gsmnet test_hostnet)
 	add_test(NAME tools.${test} COMMAND "${FW89_PYTHON}" -B -m unittest -v ${test}
 		WORKING_DIRECTORY "${SIEGSM}/test/host/tools")

@@ -347,7 +347,7 @@ static void test_peak_limit(void) {
 	CHECK_INT(c.state, POWERD_CHARGE_FULL);
 
 	/* The S66 form: its own H rule is the stage of 5. */
-	charge_init_form(&c, CHARGE_FORM_S66, 100, CHARGE_DEADLINE_TICKS);
+	charge_init_form(&c, CHARGE_FORM_S66, 100);
 	CHECK(charge_present(&c, POWER_CHARGER_CHARGER, true));
 	tick_lh(&c, 3800, 3900);
 	int duty = c.duty;
@@ -745,7 +745,7 @@ static void test_duty_95_trace(void) {
 /* --- The S66's and S65's form (doc/hw/sgold-s66-charging.md) ------------------------------- */
 
 static void plugged_s66(struct charge *c) {
-	charge_init_form(c, CHARGE_FORM_S66, 100, CHARGE_DEADLINE_TICKS);
+	charge_init_form(c, CHARGE_FORM_S66, 100);
 	CHECK(charge_present(c, POWER_CHARGER_CHARGER, true));
 	CHECK_INT(c->state, POWERD_CHARGE_WAIT);
 	CHECK_INT(c->form, CHARGE_FORM_S66);
@@ -821,7 +821,7 @@ static void test_s66_off_ticks(void) {
 	CHECK_INT(charge_s66_off_ticks(102, 50), 22); /* 204 ms, 44 ticks */
 	CHECK_INT(charge_s66_off_ticks(102, 20), 88); /* 510 ms, 110 ticks */
 	struct charge c;
-	charge_init_form(&c, CHARGE_FORM_S66, 102, CHARGE_DEADLINE_TICKS);
+	charge_init_form(&c, CHARGE_FORM_S66, 102);
 	CHECK(charge_present(&c, POWER_CHARGER_CHARGER, true));
 	CHECK_INT(c.pulse_ms, 102);
 	tick_lh(&c, 3700, 3800);
@@ -836,7 +836,7 @@ static void test_s66_off_ticks(void) {
 static void test_sgold_never_stepped(void) {
 	for (uint8_t form = CHARGE_FORM_S66; form <= CHARGE_FORM_S65; form++) {
 		struct charge c;
-		charge_init_form(&c, form, 100, CHARGE_DEADLINE_TICKS);
+		charge_init_form(&c, form, 100);
 		CHECK(charge_present(&c, POWER_CHARGER_CHARGER, true));
 		CHECK(tick(&c, 3700, COLD_DK));
 		CHECK_INT(c.path, POWERD_PATH_PULSED);
@@ -854,7 +854,7 @@ static void test_sgold_never_stepped(void) {
 static void test_s65_regulator(void) {
 	struct charge c;
 	unsigned on, off;
-	charge_init_form(&c, CHARGE_FORM_S65, 102, CHARGE_DEADLINE_TICKS);
+	charge_init_form(&c, CHARGE_FORM_S65, 102);
 	CHECK(charge_present(&c, POWER_CHARGER_CHARGER, true));
 	tick_lh(&c, 3700, 3800);
 	CHECK_INT(c.duty, 55);
@@ -876,23 +876,6 @@ static void test_s65_regulator(void) {
 	c.duty = 100;
 	charge_pulse_ticks(&c, &on, &off);
 	CHECK_INT(off, 0);
-}
-
-/* The X75 phones' newest stocks allow 4 hours (C72v22 A1146F30), and so after a replug. */
-static void test_sgold_limit(void) {
-	struct charge c;
-	charge_init_form(&c, CHARGE_FORM_S65, 102, 2880);
-	for (int plug = 0; plug < 2; plug++) {
-		CHECK(charge_present(&c, POWER_CHARGER_CHARGER, true));
-		for (unsigned k = 0; k < 2880; k++)
-			tick_lh(&c, 4100, 4140);
-		CHECK_INT(c.state, POWERD_CHARGE_ACTIVE);
-		CHECK(tick_lh(&c, 4100, 4140));
-		CHECK_INT(c.state, POWERD_CHARGE_FAULT);
-		CHECK_INT(c.reason, POWERD_CHARGE_TIMEOUT);
-		CHECK_INT(charge_output(&c), 0);
-		CHECK(charge_present(&c, POWER_CHARGER_NONE, true));
-	}
 }
 
 /* On-off between its thresholds the stocks don't touch the line. */
@@ -997,7 +980,7 @@ static void test_s66_limits(void) {
 	CHECK_INT(c.reason, POWERD_CHARGE_TIMEOUT);
 	CHECK_INT(charge_output(&c), 0);
 	/* USB is refused as on the other phones. */
-	charge_init_form(&c, CHARGE_FORM_S66, 100, CHARGE_DEADLINE_TICKS);
+	charge_init_form(&c, CHARGE_FORM_S66, 100);
 	CHECK(charge_present(&c, POWER_CHARGER_USB, true));
 	CHECK_INT(c.reason, POWERD_CHARGE_UNSUPPORTED);
 	CHECK(!tick(&c, 3500, ROOM_DK));
@@ -1125,7 +1108,6 @@ int main(void) {
 	test_s66_off_ticks();
 	test_sgold_never_stepped();
 	test_s65_regulator();
-	test_sgold_limit();
 	test_sgold_onoff_keep();
 	test_s66_onoff();
 	test_s66_pause();

@@ -50,7 +50,7 @@ R65_POWEROFF = ('s66', 's65', 'cx65', 'cx70', 'c65', 'c72', 'sl65', 'c75', 'cf75
 # SHA-256 of the NTC table the temperature converters search, the regulator form (the S66's or the
 # S65's, which differ in the pulsed path's cap and its tick), PASIC_SetChargeCurrent's single
 # CHARGE_CONTROL write and the checks of 5 s a charge may take (3 hours, 4 in the newest firmware of
-# the X75 phones).
+# the X75 phones; FW89 stops after 3 hours on all).
 _ROW = [0, 700, 4000, 4250, 3000, 4050, 4150, 3950, 4200, 4200, 4280, 2730, 3180, 0, 1000, 102,
         1000, 0, 100, 5, 20, 20, 1, 0]
 _PULSE_MS = {'s66': 100, 'c6v': 100}
