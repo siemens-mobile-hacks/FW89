@@ -20,18 +20,19 @@ import sys
 import threading
 import time
 
-from sgold_shell import EMU, ROOT, SGOLD_KEYS, require, run, wait
+from sgold_shell import EMU, ROOT, require, run, wait
 from sgold_gsmnet import options, phone_on_network
 from sgold_tones import blocks
 import audio_scripts
 import emu
 import gsmnet_call
 import gsmnet_mncc
+sys.path[:0] = [str(ROOT / 'third_party/siegsm/tools/gsmnet')]
+import stock_check  # noqa: E402
 
 TRACE = ('--trace-io', 'DSP,PMIC', '--trace-time')
 NETWORK = ('--cells', '1', '--codecs', 'fr', '--mncc')
 RING_S, BUSY_S = 14, 8
-STOCK_IDLE_S = 45  # until its idle screen, registered
 BUSY = 17
 HZ = 425
 GSM_CODING = 3  # 24.008, 10.5.4.11: with another coding standard a phone takes the cause as 127, without a tone
@@ -78,15 +79,13 @@ def stock_call(a, trace):
         require(gsmnet_call.net('subscriber', gsmnet_call.IMSI).returncode == 0, 'no subscriber')
         flash = os.environ['FW89_FULLFLASH_' + a.phone.upper()]
         run(*EMU, 'start', name, '--device', 'siemens-' + a.phone, '--flash', flash, '--serial', '--gsm', 'trxmux',
-            '--accessory', 'none', '--sim-imsi', gsmnet_call.IMSI, *TRACE)
+            '--sim-imsi', gsmnet_call.IMSI, *TRACE)
         running = True
-        emu.phone_sleep(name, STOCK_IDLE_S)
-        for _ in range(2):  # its questions about a new SIM card's phonebook: the right soft key's "No" and "OK"
-            emu.monitor(name, 'sendkey f2 120')
-            emu.phone_sleep(name, 2)
-        for key in ('NUM1', 'NUM0', 'NUM0', 'NUM1', 'SEND'):
-            emu.monitor(name, f'sendkey {SGOLD_KEYS[key]} 120')
-            emu.phone_sleep(name, .5)
+        phone = stock_check.Phone(name, 'siemens-' + a.phone, flash)
+        emu.phone_sleep(name, 20)
+        phone.at('ATE1')
+        require(stock_check.registered(phone, 200)[0], 'the stock did not register')
+        phone.at('ATD1001;')
         ring(name, endpoint)
     finally:
         if running:

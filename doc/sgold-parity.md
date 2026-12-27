@@ -23,7 +23,7 @@ Started by its charger alone, a phone FW89 knows only charges
 
 | Item | SGOLD2 | SGOLD | To do |
 |---|---|---|---|
-| Telephony | yes | on installed images. In the emulator it finds the cell, shows signal and operator, reads the SIM, registers and attaches to GPRS on all three transceivers, with the stock's radio programs ([hw/gsm-l1-sgold.md](hw/gsm-l1-sgold.md#fw89-against-the-stocks)); calls have sound both ways by each phone's own routing script ([hw/audio-scripts.md](hw/audio-scripts.md#a-call-on-sgold)) and messages go out and come in on the Osmocom test network | GPRS traffic has not been tried; the call tones are missing; a headset in a call; a phone on a live network |
+| Telephony | yes | on installed images. In the emulator it finds the cell, shows signal and operator, reads the SIM, registers and attaches to GPRS on all three transceivers, with the stock's radio programs ([hw/gsm-l1-sgold.md](hw/gsm-l1-sgold.md#fw89-against-the-stocks)); calls have sound both ways by each phone's own routing script ([hw/audio-scripts.md](hw/audio-scripts.md#a-call-on-sgold)) messages go out and come in, ringing and busy sound as from the stock and the network sets the clock on the Osmocom test network; pages load over GPRS on the emulator's own cell | a headset in a call; a phone on a live network |
 | **P6** Image name | the image's | `s66` in the header of the 16-phone image | rename |
 | **P9** Restart | yes | yes, with each stock's own reset ([hw/sgold-s66-power.md](hw/sgold-s66-power.md#restart)); not from a RAM boot; emulator only | a phone: that the PMIC lives through the reset |
 | Firmware updates from an `.upd89` file ([updates.md](updates.md)) | yes | on installed images; emulator only | an update from the card, and any update, on a phone; from a RAM boot, where the way back to the stock would be lost |
@@ -31,7 +31,7 @@ Started by its charger alone, a phone FW89 knows only charges
 | Sound path | stereo PCM, speaker and headset, DSP decoders | mono at 16 kHz, speaker and headset, over the DSP's IMA transport; MP3 and AAC decoded by the ARM; MIDI on the DSP | |
 | Low and empty battery alerts, automatic switch-off | yes | yes, at voltages of FW89's own; not on a phone no board knows ([above](#battery-protection)) | a real battery running out |
 | Charge-only start | yes | yes; emulator only | a phone: a start by the charger, and a switch-off with it in |
-| Web browser | Agave, preinstalled ([browser.md](browser.md)) | on the phones with Bluetooth, to be installed from its file | room in the apps area |
+| Web browser | Agave, preinstalled ([browser.md](browser.md)) | over GPRS, and over Bluetooth on the phones that have it, from an apps file made on the PC: on the phone itself its installation runs out of memory ([browser.md](browser.md)) | room in the apps area; an installation that needs less memory |
 | Card paging | RAM images | no | |
 | FW89 started from the memory card under the stock ([ramboot.md](ramboot.md#from-the-memory-card-s75-v47-el71-v45)) | EL71 v45, S75 v47 | no | a patch for each stock version |
 | Camera | EL71 and E71 | none: the bridge's camera side isn't driven ([camera.md](camera.md)) | |
@@ -71,13 +71,6 @@ Started by its charger alone, a phone FW89 knows only charges
 | Memory card | yes | on the S66, S65, SP65, CX75 and M75, read and written as the stocks do ([hw/sgold-s66-card.md](hw/sgold-s66-card.md)); emulator only | a phone |
 | USB disks | yes | in installed images, in the stocks' order on all 16 ([hw/usb.md](hw/usb.md#sgold-phones)); emulator only | a phone |
 | Writing the SK65's second die and the CF75's Spansion flash | no such parts | as their stocks do ([hw/sgold-flash.md](hw/sgold-flash.md)); emulator only | a phone |
-
-**Telephony**
-
-| Item | SGOLD2 | SGOLD | To do |
-|---|---|---|---|
-| Apps store | over GPRS or Bluetooth | over Bluetooth, on the phones that have it | GPRS |
-| Network time | yes | the same code, not tried | a test with a network that sends it |
 
 **Tests**
 
