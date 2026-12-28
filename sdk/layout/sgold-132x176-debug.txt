@@ -361,7 +361,6 @@
 .bss libarch.a l1_sched.o .bss.l1 0xdf968 3136
 .bss libarch.a l1_sync.o .bss.last 0xe05a8 8
 .bss libarch.a l1_sync.o .bss.scan 0xe05b0 3164
-.bss libarch.a l1_tch.o .bss.frame_tn 0xe123c 8
 .bss libarch.a l1_tch.o .bss.levels 0xe120c 16
 .bss libarch.a l1_tch.o .bss.period 0xe121c 32
 .bss libarch.a l1_tch.o .bss.xram_claimed 0xe1244 8
@@ -371,6 +370,7 @@
 .bss libarch.a l1_txpower.o .bss.next_ramp 0xe124c 72
 .bss libarch.a l1_txpower.o .bss.packet 0xe135c 32
 .bss libarch.a l1_txpower.o .bss.packet_cell 0xe1354 8
+.bss libarch.a l1_txpower.o .bss.ramps 0xe193c 668
 .bss libarch.a l1_txpower.o .bss.temp_dk 0xe1294 8
 .bss libarch.a l1_txpower.o .bss.temp_raw 0xe12a4 8
 .bss libarch.a l1_txpower.o .bss.temp_state 0xe129c 8
@@ -432,6 +432,7 @@
 .bss libarch.a pmb887x_serial.o .bss.g_stats 0x8e6a4 20
 .bss libarch.a pmb887x_serial.o .bss.g_usart0_rxbuf 0x8ef18 9360
 .bss libarch.a pmb887x_serial.o .bss.g_usart0_txbuf 0x8e6c0 2136
+.bss libarch.a pmb887x_serial.o .bss.g_usb_probe 0xe1934 8
 .bss libarch.a pmb887x_serial.o .bss.g_writers 0x8e684 8
 .bss libarch.a pmb887x_stack.o .bss.pmb887x_overflowed 0xab278 8
 .bss libarch.a pmb887x_timer.o .bss.g_wake 0x8dff8 1628
@@ -4455,7 +4456,20 @@
 .text far call fprintf 0x14d7a8 8
 .text far call fputs 0x14d7b0 8
 .text far call free 0x14d670 8
+.text far call fw89_app_set_data 0x14da70 8
+.text far call fw89_error 0x14daf8 8
 .text far call fw89_inflate 0x14d728 8
+.text far call fw89_screen_app 0x14da98 8
+.text far call fw89_screen_ctx 0x14da90 8
+.text far call fw89_screen_push 0x14da80 8
+.text far call fw89_sim_menu_close 0x14da88 8
+.text far call fw89_sim_menu_done 0x14dad8 8
+.text far call fw89_sim_menu_open 0x14da78 8
+.text far call fw89_sim_menu_select 0x14dae0 8
+.text far call fw89_timer_start 0x14daa0 8
+.text far call fw89_timer_stop 0x14dad0 8
+.text far call fw89_toast 0x14daf0 8
+.text far call fw89_tr 0x14dae8 8
 .text far call getcwd 0x14d8d8 8
 .text far call getenv 0x14d990 8
 .text far call getoptargp 0x14d9f0 8
@@ -4551,6 +4565,7 @@
 .text far call mp3_dsp_frame 0x14d168 8
 .text far call mp3_dsp_frame_end 0x14d180 8
 .text far call mp3_dsp_free 0x14d150 8
+.text far call nanosleep 0x14db00 8
 .text far call ntohl 0x14d7f0 8
 .text far call ntohs 0x14d7d8 8
 .text far call nxclock_gettime 0x14d380 8
@@ -4577,6 +4592,7 @@
 .text far call nxsig_pendingset 0x14d4d8 8
 .text far call open 0x14d680 8
 .text far call perror 0x14d8e8 8
+.text far call platform_board_device 0x14db08 8
 .text far call platform_shell_stack 0x14da20 8
 .text far call pmb887x_fiq_handler 0x14d238 8
 .text far call pmb887x_fiq_init 0x14d260 8
@@ -4584,9 +4600,14 @@
 .text far call pmb887x_masked_hang 0x14d240 8
 .text far call poll 0x14d9a8 8
 .text far call printf 0x14d830 8
+.text far call pthread_attr_destroy 0x14dac8 8
+.text far call pthread_attr_init 0x14daa8 8
+.text far call pthread_attr_setdetachstate 0x14dab8 8
+.text far call pthread_attr_setstacksize 0x14dab0 8
 .text far call pthread_cond_broadcast 0x14d0e0 8
 .text far call pthread_cond_clockwait 0x14d3c8 8
 .text far call pthread_cond_wait 0x14d0e8 8
+.text far call pthread_create 0x14dac0 8
 .text far call pthread_mutex_destroy 0x14da18 8
 .text far call pthread_mutex_init 0x14da10 8
 .text far call pthread_mutex_lock 0x14d0b8 8
@@ -4629,6 +4650,7 @@
 .text far call srt_render 0x14d778 8
 .text far call srt_render_seek 0x14d770 8
 .text far call stat 0x14d858 8
+.text far call statfs 0x14db10 8
 .text far call strcasecmp 0x14d750 8
 .text far call strcat 0x14d848 8
 .text far call strchr 0x14d748 8
@@ -4983,6 +5005,7 @@
 .text libarch.a accessory_sgold.o .text.accessory_lines 0x2a0f78 84
 .text libarch.a accessory_sgold.o .text.accessory_uart_peer 0x34b120 72
 .text libarch.a accessory_sgold.o .text.accessory_usb_confirm 0x34b22c 12
+.text libarch.a accessory_sgold.o .text.accessory_usb_loopback 0x4cca04 12
 .text libarch.a accessory_sgold.o .text.accessory_usb_sample 0x34b1f4 56
 .text libarch.a accessory_sgold.o .text.accessory_usb_session 0x34b238 140
 .text libarch.a accessory_sgold.o .text.accessory_vibra_locked 0x34b168 44
@@ -5211,7 +5234,7 @@
 .text libarch.a card.o .text.replay 0x221d48 84
 .text libarch.a card.o .text.restore 0x221eb8 448
 .text libarch.a card.o .text.sim_activations 0x481230 20
-.text libarch.a card.o .text.sim_apdu 0x222c78 1988
+.text libarch.a card.o .text.sim_apdu 0x4cca10 2108
 .text libarch.a card.o .text.sim_clock_poll 0x481304 260
 .text libarch.a card.o .text.sim_describe 0x2220a8 828
 .text libarch.a card.o .text.sim_info 0x2a138c 152
@@ -5504,7 +5527,7 @@
 .text libarch.a gsm_l1.o .text.gsm_l1_stop 0x48270c 356
 .text libarch.a gsm_l1.o .text.gsm_l1_subrange 0x482e0c 8
 .text libarch.a gsm_l1.o .text.gsm_l1_subrange_step 0x482e14 8
-.text libarch.a gsm_l1.o .text.gsm_l1_tch_trace 0x482e9c 152
+.text libarch.a gsm_l1.o .text.gsm_l1_tch_trace 0x4cd24c 188
 .text libarch.a gsm_l1.o .text.gsm_l1_temp_name 0x482e40 32
 .text libarch.a gsm_l1.o .text.gsm_l1_transmit_check 0x482d20 8
 .text libarch.a gsm_l1.o .text.gsm_l1_transmit_on 0x482d64 20
@@ -5961,6 +5984,7 @@
 .text libarch.a l1_tch.o .text.l1_tch_off 0x48f27c 104
 .text libarch.a l1_tch.o .text.l1_tch_release 0x48f1c4 88
 .text libarch.a l1_tch.o .text.l1_tch_xram_release 0x48e6a0 24
+.text libarch.a l1_tch.o .text.move_slot 0x4cd308 92
 .text libarch.a l1_tch.o .text.reset_quality 0x48dff4 84
 .text libarch.a l1_tch.o .text.subset_burst 0x48e22c 156
 .text libarch.a l1_tch.o .text.tch_xram 0x48e048 44
@@ -5978,7 +6002,7 @@
 .text libarch.a l1_txpower.o .text.l1_tx_dm_start 0x48f6a4 72
 .text libarch.a l1_txpower.o .text.l1_tx_frame 0x48f954 448
 .text libarch.a l1_txpower.o .text.l1_tx_frame_ramp 0x48fc3c 52
-.text libarch.a l1_txpower.o .text.l1_tx_load 0x48f5e4 192
+.text libarch.a l1_txpower.o .text.l1_tx_load 0x4cd364 212
 .text libarch.a l1_txpower.o .text.l1_tx_param 0x48f6ec 44
 .text libarch.a l1_txpower.o .text.l1_tx_pdch_block_level 0x48f814 156
 .text libarch.a l1_txpower.o .text.l1_tx_pdch_c 0x48f8c4 40
@@ -5990,7 +6014,7 @@
 .text libarch.a l1_txpower.o .text.l1_tx_sacch_header 0x48f8ec 104
 .text libarch.a l1_txpower.o .text.l1_tx_temp_info 0x48fde0 56
 .text libarch.a l1_txpower.o .text.l1_tx_temperature 0x48fcc4 284
-.text libarch.a l1_txpower.o .text.l1_tx_window 0x48fb14 296
+.text libarch.a l1_txpower.o .text.l1_tx_window 0x4cd438 476
 .text libarch.a l1_txpower.o .text.serving_level_ok 0x48f510 120
 .text libarch.a l1_txpwr.o .rodata.l1_txpwr_channel 0x4ca8b0 8
 .text libarch.a l1_txpwr.o .text.l1_txpwr_channel 0x48feb0 184
@@ -6222,8 +6246,10 @@
 .text libarch.a pmb887x_serial.o .text.platform_console_end 0xd0194 44
 .text libarch.a pmb887x_serial.o .text.platform_console_flush 0xd020c 112
 .text libarch.a pmb887x_serial.o .text.platform_console_mute 0xd02ac 32
+.text libarch.a pmb887x_serial.o .text.platform_console_muted 0x4cc9bc 44
 .text libarch.a pmb887x_serial.o .text.platform_console_rate 0xd02cc 8
 .text libarch.a pmb887x_serial.o .text.platform_console_stats 0xd027c 48
+.text libarch.a pmb887x_serial.o .text.platform_console_usb_probe 0x4cc9e8 28
 .text libarch.a pmb887x_serial.o .text.tx_level 0x29c4a0 24
 .text libarch.a pmb887x_serial.o .text.up_putc 0xd02d4 88
 .text libarch.a pmb887x_serial.o .text.usart_attach 0xcff6c 88
@@ -7210,7 +7236,7 @@
 .text libarch.a sim.o .text.hal_sim_diag 0x23cba4 44
 .text libarch.a sim.o .text.hal_sim_error_signal 0x23cbf4 36
 .text libarch.a sim.o .text.hal_sim_etu_us 0x23cc90 60
-.text libarch.a sim.o .text.hal_sim_init 0x23c9a0 200
+.text libarch.a sim.o .text.hal_sim_init 0x4cd614 228
 .text libarch.a sim.o .text.hal_sim_inverse 0x23cbd0 36
 .text libarch.a sim.o .text.hal_sim_lose_answers 0x49382c 20
 .text libarch.a sim.o .text.hal_sim_off 0x23d1c0 8
@@ -10714,6 +10740,7 @@
 .text libfw89_app_shortcuts.a speed.c.obj .text.title 0x1e2038 56
 .text libfw89_app_shortcuts.a speed.c.obj .text.typed 0x1e420c 48
 .text libfw89_app_simmenu.a simmenu.c.obj .rodata.build.str1 0x19f7b0 48
+.text libfw89_app_simmenu.a simmenu.c.obj .rodata.complete.str1 0x4cb8dc 12
 .text libfw89_app_simmenu.a simmenu.c.obj .rodata.display.str1 0x19f3bc 12
 .text libfw89_app_simmenu.a simmenu.c.obj .rodata.fw89_app_simmenu 0x499670 52
 .text libfw89_app_simmenu.a simmenu.c.obj .rodata.info 0x4996c0 28
@@ -10721,13 +10748,17 @@
 .text libfw89_app_simmenu.a simmenu.c.obj .rodata.select_item.str1 0x19f79c 20
 .text libfw89_app_simmenu.a simmenu.c.obj .rodata.str1 0x49965c 20
 .text libfw89_app_simmenu.a simmenu.c.obj .text.build 0x19ff94 176
-.text libfw89_app_simmenu.a simmenu.c.obj .text.create 0x19eb94 64
+.text libfw89_app_simmenu.a simmenu.c.obj .text.complete 0x4cb86c 112
+.text libfw89_app_simmenu.a simmenu.c.obj .text.create 0x4cb704 76
 .text libfw89_app_simmenu.a simmenu.c.obj .text.destroy 0x19ea80 28
 .text libfw89_app_simmenu.a simmenu.c.obj .text.display 0x19ef90 64
-.text libfw89_app_simmenu.a simmenu.c.obj .text.done 0x19f3c8 24
+.text libfw89_app_simmenu.a simmenu.c.obj .text.done 0x4cb80c 40
 .text libfw89_app_simmenu.a simmenu.c.obj .text.key 0x19ebd4 32
+.text libfw89_app_simmenu.a simmenu.c.obj .text.release 0x4cb750 36
+.text libfw89_app_simmenu.a simmenu.c.obj .text.request 0x4cb834 56
 .text libfw89_app_simmenu.a simmenu.c.obj .text.row 0x19ebf4 36
 .text libfw89_app_simmenu.a simmenu.c.obj .text.select_item 0x19f3e0 88
+.text libfw89_app_simmenu.a simmenu.c.obj .text.start 0x4cb774 152
 .text libfw89_app_terminal.a terminal.c.obj .rodata.build.str1 0x219f44 64
 .text libfw89_app_terminal.a terminal.c.obj .rodata.command.str1 0x219db4 144
 .text libfw89_app_terminal.a terminal.c.obj .rodata.commands 0x226214 688
@@ -16831,7 +16862,7 @@
 .text libfw89_storaged.a usb_worker.c.obj .text.storaged_usb_start 0x1ec408 40
 .text libfw89_storaged.a usb_worker.c.obj .text.usb_card_busy 0x1ebfe0 40
 .text libfw89_storaged.a usb_worker.c.obj .text.wish 0x1a67b0 36
-.text libfw89_storaged.a usb_worker.c.obj .text.worker 0x239c38 1672
+.text libfw89_storaged.a usb_worker.c.obj .text.worker 0x4cb8e8 1888
 .text libfw89_tags.a frame.c.obj .rodata.br_table 0x1994b8 168
 .text libfw89_tags.a frame.c.obj .rodata.rate_table 0x199490 40
 .text libfw89_tags.a frame.c.obj .rodata.tags_adts_rates 0x19944c 68
@@ -19871,7 +19902,7 @@
 .text libl23_common.a l23_sms.c.obj .text.submit 0x427c58 300
 .text libl23_common.a l23_sms.c.obj .text.waits_for_answer 0x42791c 72
 .text libl23_common.a l23_status.c.obj .text.osmo_l23_set_loop_hook 0x420cdc 16
-.text libl23_common.a l23_status.c.obj .text.osmo_l23_status 0x420d1c 636
+.text libl23_common.a l23_status.c.obj .text.osmo_l23_status 0x4cc618 712
 .text libl23_common.a l23_status.c.obj .text.osmo_port_select_main 0x420cec 48
 .text libl23_common.a l23_time.c.obj .rodata.month_days 0x4a6e80 16
 .text libl23_common.a l23_time.c.obj .text.osmo_l23_time_decode 0x423b50 500
@@ -21537,7 +21568,7 @@
 .text libl23_mobile.a gsm48_rr.c.obj .text.gsm48_rr_ho_hopping 0x28c36c 116
 .text libl23_mobile.a gsm48_rr.c.obj .text.gsm48_rr_init 0x319ba0 236
 .text libl23_mobile.a gsm48_rr.c.obj .text.gsm48_rr_los 0x33150c 496
-.text libl23_mobile.a gsm48_rr.c.obj .text.gsm48_rr_mdl_error_ind 0x2e0abc 468
+.text libl23_mobile.a gsm48_rr.c.obj .text.gsm48_rr_mdl_error_ind 0x4cc410 520
 .text libl23_mobile.a gsm48_rr.c.obj .text.gsm48_rr_msgb_alloc 0x2a3364 48
 .text libl23_mobile.a gsm48_rr.c.obj .text.gsm48_rr_new_cipher 0x280e78 272
 .text libl23_mobile.a gsm48_rr.c.obj .text.gsm48_rr_rach_spread.isra 0x294c58 104
@@ -23926,6 +23957,7 @@
 .text libosmo_gprs_rlcmac.a rlc_window_ul.c.obj .text.gprs_rlcmac_rlc_v_b_mark_unacked 0x441058 16
 .text libosmo_gprs_rlcmac.a rlc_window_ul.c.obj .text.gprs_rlcmac_rlc_v_b_reset 0x441048 16
 .text libosmo_gprs_rlcmac.a rlcmac.c.obj .rodata.accept_assignment.str1 0x43425c 96
+.text libosmo_gprs_rlcmac.a rlcmac.c.obj .rodata.apply_si13.str1 0x4cc98c 48
 .text libosmo_gprs_rlcmac.a rlcmac.c.obj .rodata.decode_t3192_tbl 0x4be3d0 36
 .text libosmo_gprs_rlcmac.a rlcmac.c.obj .rodata.establish_pdch.str1 0x433b5c 192
 .text libosmo_gprs_rlcmac.a rlcmac.c.obj .rodata.find_tbf_by_global_tfi.str1 0x434910 8
@@ -23940,6 +23972,7 @@
 .text libosmo_gprs_rlcmac.a rlcmac.c.obj .rodata.str1 0x4be3f4 400
 .text libosmo_gprs_rlcmac.a rlcmac.c.obj .text.accept_assignment 0x434034 552
 .text libosmo_gprs_rlcmac.a rlcmac.c.obj .text.answer_poll 0x433d78 76
+.text libosmo_gprs_rlcmac.a rlcmac.c.obj .text.apply_si13 0x4cc8e0 172
 .text libosmo_gprs_rlcmac.a rlcmac.c.obj .text.assigned_ta_index.isra 0x433e6c 92
 .text libosmo_gprs_rlcmac.a rlcmac.c.obj .text.dl_assigned 0x433958 28
 .text libosmo_gprs_rlcmac.a rlcmac.c.obj .text.dl_slots 0x433fdc 88
@@ -25703,7 +25736,7 @@
 .text libsiegsm.a l1.c.obj .rodata.queue.str1 0x25f470 52
 .text libsiegsm.a l1.c.obj .rodata.release_mark.str1 0x24db7c 68
 .text libsiegsm.a l1.c.obj .rodata.req_names 0x49e530 48
-.text libsiegsm.a l1.c.obj .rodata.request.str1 0x294910 744
+.text libsiegsm.a l1.c.obj .rodata.request.str1 0x4cc048 788
 .text libsiegsm.a l1.c.obj .rodata.sdcch_trace.str1 0x24efec 68
 .text libsiegsm.a l1.c.obj .rodata.status 0x49e560 12
 .text libsiegsm.a l1.c.obj .rodata.str1 0x49e484 120
@@ -25798,7 +25831,7 @@
 .text libsiegsm.a stk.c.obj .text.respond.isra 0x267958 172
 .text libsiegsm.a stk.c.obj .text.serve 0x3330ec 1120
 .text libsiegsm.a stk.c.obj .text.siegsm_menu_done 0x267730 56
-.text libsiegsm.a stk.c.obj .text.siegsm_menu_select 0x267ea4 140
+.text libsiegsm.a stk.c.obj .text.siegsm_menu_select 0x4cc35c 180
 .text libsiegsm.a stk.c.obj .text.siegsm_stk_due 0x267f30 76
 .text libsiegsm.a stk.c.obj .text.siegsm_stk_ready 0x267860 36
 .text libsiegsm.a stk.c.obj .text.siegsm_stk_run 0x268418 140
