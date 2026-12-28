@@ -72,7 +72,9 @@ enum accessory_usb_path {
 	ACCESSORY_USB_CANDIDATE, /* a USB cable, or on the other phones a serial one */
 	ACCESSORY_USB_UNKNOWN,   /* no cable's code; never on the S75 and the SGOLD phones */
 };
-enum accessory_usb_path accessory_usb_sample(void);
+enum accessory_usb_path accessory_usb_sample(uint32_t lines);
+/* Whether a USB plug ties UART RX to TX while the serial switch is on. */
+bool accessory_usb_loopback(void);
 /* Tells a candidate from a serial cable (doc/hw/accessory.md fact 12). Holds AC_TX low for 10 ms: the
  * console must be quiet, and a peer on a serial cable sees a break. */
 bool accessory_usb_confirm(void);

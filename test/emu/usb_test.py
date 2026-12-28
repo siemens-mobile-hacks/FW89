@@ -290,6 +290,30 @@ def check_disks(phone, port, card):
         host.sock.close()
 
 
+def check_uart_loopback(phone, connector, card):
+    """The connector model follows TX at GPIO level. Return the terminal echo at byte level too."""
+    port = obex_test.Port(phone.run_dir / 'serial.pty')
+    try:
+        port.read(0.1)
+        emu.monitor(phone.name, connector + 'usb-cable')
+        deadline = emu.PhoneDeadline(phone.name, 4)
+        count = 0
+        port.write(b'~')
+        while not deadline.expired():
+            if b'~' not in port.read(1, lambda data: b'~' in data):
+                break
+            count += 1
+            time.sleep(0.025)
+            port.write(b'~')
+        assert count >= 3, f'no terminal loopback ({count} characters)'
+        assert not deadline.expired(), 'UART echo kept USB waiting'
+        phone.wait(0, 'usb: pull-up requested')
+        check_disks(phone, usb_ip_port(phone.name), card)
+        print(f'usb: terminal loopback stopped after {count} echoes')
+    finally:
+        port.close()
+
+
 def check_uart_swap(phone, connector, card):
     """A powered serial cable keeps the serial port, and a USB cable after it gets the disks."""
     old = phone.a.board in OLD_CONNECTOR
@@ -367,7 +391,12 @@ def check_attach(trace, board):
         assert set(writes[:first]) <= {('PMIC_SUPPLY_ENABLE_2', 9)}, writes
         writes = [w for i, w in enumerate(writes[first:]) if i == 0 or w != writes[first + i - 1]]
     if board not in OLD_CONNECTOR:
-        up = writes.index(('PMIC_SUPPLY_ENABLE_2', 0x0b))
+        # E71 keeps VBOOST enabled across the pull-up (doc/hw/usb.md).
+        supply = 0x0f if board == 'e71' else 0x0b
+        up = writes.index(('PMIC_SUPPLY_ENABLE_2', supply))
+        if board == 'e71':
+            assert ('PMIC_SUPPLY_ENABLE_2', 0x0d) in writes[:up], writes
+            assert ('PMIC_SUPPLY_ENABLE_2', 0x0d) in writes[up + 1:], writes
         assert writes[up - 4:up] == [('USB_CLC', 0x100), ('GPIO_PIN53_SERIAL_EN', 0x500),
                                      ('USB_CFG', 3), ('USB_CONTROL', 1)], writes
         return
@@ -531,6 +560,9 @@ def run(a, flash, card):
                   trace_io='GPIO,USB,PMIC' if a.no_host or a.uart_swap else None)
         phone.wait(0, 'fw89_main: ui 0')
         connector = 'qom-set /machine/peripheral/IO_CONNECTOR accessory '
+        if a.uart_loopback:
+            check_uart_loopback(phone, connector, card)
+            return
         if a.uart_swap:
             check_uart_swap(phone, connector, card)
             return
@@ -625,6 +657,7 @@ def main():
     host = parser.add_mutually_exclusive_group()
     host.add_argument('--serial-usb', action='store_true', help='check configuration with --serial USB=<pty>')
     host.add_argument('--no-host', action='store_true', help='exercise attachment without USB/IP')
+    host.add_argument('--uart-loopback', action='store_true', help='return terminal echo while a USB cable is plugged in')
     host.add_argument('--uart-swap', action='store_true', help='exercise OBEX on a powered serial cable and across a USB swap')
     a = parser.parse_args()
     if not a.no_build:

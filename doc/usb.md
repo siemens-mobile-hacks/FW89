@@ -41,6 +41,11 @@ USB and the serial port share the connector's pins through a switch
    second while a PC's OBEX session is open. The check
    goes on as long as there is power, so a cable swap without a new charger event still starts USB,
    and a powered serial adapter keeps the serial port.
+   - On connectors where RX follows TX, a USB plug can feed the phone's own log and
+     terminal echo back into the UART. If reads keep interrupting detection, the worker
+     pauses console output and idle line editing echo for at most 750 ms per attempt.
+     File logging and AT/OBEX replies continue. Any received data still restarts the quiet
+     interval. Disconnect, confirmation or timeout releases only the worker's pause.
    - **S75 and the SGOLD phones:** RX, CTS, RTS and DCD all low, the stocks' code 77. After 2 s of other
      levels the log has them (`usb: a PC's power, lines=…: no USB cable`), and the wait goes on.
    - **EL71, E71, S68 and C81:** CTS, RTS and DCD low and RX following TX, the stock's code 0x5D. A serial
