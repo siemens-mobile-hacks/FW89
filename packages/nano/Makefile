@@ -29,6 +29,8 @@ $(OUT)/nano.pkg89: $(OUT)/nano.elf $(OUT)/LICENSES.txt
 $(OUT)/nano.elf: $(OBJ)
 	$(PKG) elf --firmware --sdk $(FW89_SDK) -o $@ $^
 
+# Optimize the hot bytecode loop without growing the entire runtime.
+$(OUT)/src/core/nj_interp.o: FLAGS += -O2 -DNJ_THREADED_DISPATCH=1
 $(OUT)/audio.o: FLAGS += -I$(ROOT)/services/audiod/include -I$(ROOT)/services/audiod/decoder/include -I$(ROOT)/lib/bus/include -I$(ROOT)/lib/tags/include
 $(OUT)/src/midp/nj_lib_datagram.o: FLAGS += -DNJ_USE_LIBC=0
 $(OUT)/src/%.o: $(NANO)/src/%.c Makefile

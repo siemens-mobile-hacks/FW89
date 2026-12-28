@@ -82,8 +82,8 @@ firmware address space. It has no separate process sandbox.
 | EL71 debug, HelloMIDlet | 240×320, 889408 bytes reported free with 1 MiB heap, weak-reference check fails | 240×320, about 5.6 million bytes reported free, weak-reference check passes |
 
 In one EL71 debug emulator run of `test/java/bench.jar` with the default settings, Nano
-took 12610 ms total and phoneME 1030 ms. The sieve took 5660 vs 110 ms and the frame test
-1640 vs 280 ms. Both passed the PNG check. The final scene checksums differed (Nano
+took 7790 ms total and phoneME 1070 ms. The sieve took 2800 vs 100 ms and the frame test
+1600 vs 280 ms. Both passed the PNG check. The final scene checksums differed (Nano
 `7d54ffdd`, phoneME `440da0d0`). These emulated phone-clock times cannot predict hardware
 performance for individual games.
 

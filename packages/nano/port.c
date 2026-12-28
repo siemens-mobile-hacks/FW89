@@ -268,8 +268,9 @@ static const char *run(struct game *g) {
 			continue;
 		}
 		nano_audio_tick(g, nano_ms(g));
-		nj_midp_frame(vm);
-		usleep(1000);
+		/* Successful frames already pace themselves, including runnable Java threads. */
+		if (nj_midp_frame(vm) != NJ_OK)
+			usleep(1000);
 	}
 	nj_vm_set_halt_after_ms(vm, 500);
 	nj_midp_destroy_app(vm, 1);
