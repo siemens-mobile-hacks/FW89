@@ -29553,7 +29553,6 @@
 .text libsiegsm_l1.a l1_camp.c.obj .text.timing_step 0x4d49c8 32
 .text libsiegsm_l1.a l1_camp.c.obj .text.ul_sacch 0x4d49b0 24
 .text libsiegsm_l1.a l1_camp.c.obj .text.ul_sdcch 0x4d4968 24
-.text libsiegsm_l1.a l1_camp.c.obj .text.waits_for_block 0x2deac4 148
 .text libsiegsm_l1.a l1_camp.c.obj .text.write_control_block 0x4d5014 36
 .text libsiegsm_l1.a l1_dsp.c.obj .rodata.PROFILES 0x4cd058 760
 .text libsiegsm_l1.a l1_dsp.c.obj .rodata.REARM 0x4cd04c 12

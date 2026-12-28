@@ -4930,7 +4930,6 @@
 .text far call gfx_now 0x200168 8
 .text far call gfx_proto_on 0x2007d8 8
 .text far call gfx_stat_add 0x2007e0 8
-.text far call gsm_l1_sleep_frames 0x200c10 8
 .text far call hal_bt_close 0x200e98 8
 .text far call hal_bt_dump 0x200eb0 8
 .text far call hal_bt_kick 0x200ec0 8
@@ -29171,7 +29170,6 @@
 .text libsiegsm_l1.a l1_camp.c.obj .text.timing_step 0x403a60 32
 .text libsiegsm_l1.a l1_camp.c.obj .text.ul_sacch 0x403a48 24
 .text libsiegsm_l1.a l1_camp.c.obj .text.ul_sdcch 0x403a00 24
-.text libsiegsm_l1.a l1_camp.c.obj .text.waits_for_block 0xa2020 148
 .text libsiegsm_l1.a l1_camp.c.obj .text.write_control_block 0x4040ac 36
 .text libsiegsm_l1.a l1_dsp.c.obj .rodata.PROFILES 0x3fc0f0 760
 .text libsiegsm_l1.a l1_dsp.c.obj .rodata.REARM 0x3fc0e4 12
