@@ -219,6 +219,7 @@
 .bss libarch.a dma.o .bss.xfer 0x9e76c 16
 .bss libarch.a drawing.o .bss.drawing 0xcb574 8
 .bss libarch.a dsp.o .bss.lines 0xafca4 36
+.bss libarch.a eelite_copy.o .bss.copies 0xd09dc 8
 .bss libarch.a fastmem.o .bss.taken 0xaf310 8
 .bss libarch.a fir.o .bss.codec_failed 0xc6218 8
 .bss libarch.a fir.o .bss.filter_epoch 0xc6210 8
@@ -475,6 +476,7 @@
 .bss libarch.a w2182_camera.o .bss.exposure_before 0xcb534 12
 .bss libarch.a w2182_camera.o .bss.sensor 0xcb540 8
 .bss libarch.a w2182_camera.o .bss.trim_result 0xcb550 16
+.bss libarch.a w2182_camera.o .bss.view_middle 0xd09d0 12
 .bss libarch.a w2182_camera.o .bss.view_set 0x1a98 8
 .bss libarch.a w2182_camera.o .bss.viewed_at 0xcefe8 12
 .bss libarch.a w2182_camera.o .bss.viewing 0xcb548 8
@@ -4759,6 +4761,8 @@
 .text libarch.a eefull_write.o .text.eefull_write 0x32ddac 812
 .text libarch.a eefull_write.o .text.prog 0x32dd34 80
 .text libarch.a eefull_write.o .text.rd 0x32dd84 40
+.text libarch.a eelite_copy.o .rodata.eelite_copy.str1 0x1fec90 12
+.text libarch.a eelite_copy.o .text.eelite_copy 0x1feb38 344
 .text libarch.a exitflash.o .rodata.exitflash_open.str1 0x368f98 12
 .text libarch.a exitflash.o .rodata.g_steps 0x36a05c 32
 .text libarch.a exitflash.o .rodata.str1 0x36a038 36
@@ -5205,7 +5209,7 @@
 .text libarch.a platform_camera.o .rodata.capture.str1 0x45dcd0 44
 .text libarch.a platform_camera.o .rodata.light_out.str1 0x3f0df8 32
 .text libarch.a platform_camera.o .rodata.light_up.str1 0x3f0e18 24
-.text libarch.a platform_camera.o .rodata.preview_capture.part.str1 0x477158 36
+.text libarch.a platform_camera.o .rodata.preview_capture.str1 0x477158 36
 .text libarch.a platform_camera.o .rodata.sizes 0x4b7ddc 12
 .text libarch.a platform_camera.o .rodata.still_timing.str1 0x45de1c 36
 .text libarch.a platform_camera.o .text.aim_at 0x47717c 404
@@ -5235,7 +5239,7 @@
 .text libarch.a platform_camera.o .text.light_out 0x3f0d8c 108
 .text libarch.a platform_camera.o .text.light_up 0x4efa50 332
 .text libarch.a platform_camera.o .text.preview_buffers 0x476acc 168
-.text libarch.a platform_camera.o .text.preview_capture.part 0x2f9f88 1112
+.text libarch.a platform_camera.o .text.preview_capture 0x2f9f88 1112
 .text libarch.a platform_camera.o .text.preview_frame 0x45df94 1304
 .text libarch.a platform_camera.o .text.read_pair 0x45da54 44
 .text libarch.a platform_camera.o .text.scale_pair 0x45da80 8
@@ -5780,12 +5784,11 @@
 .text libarch.a siegsm_cpu.o .rodata.clients 0x2e868c 8
 .text libarch.a siegsm_cpu.o .rodata.levels 0x2e8684 8
 .text libarch.a siegsm_cpu.o .text.l1hw_cpu_request 0x2d4e20 32
-.text libarch.a siegsm_l1hw.o .rodata.eeprom_region.str1 0x1c7f3c 20
-.text libarch.a siegsm_l1hw.o .text.eeprom_region 0x1c84c0 216
+.text libarch.a siegsm_l1hw.o .rodata.l1hw_cal_eefull.str1 0x1f9324 12
 .text libarch.a siegsm_l1hw.o .text.l1hw_afc_init 0x378040 8
 .text libarch.a siegsm_l1hw.o .text.l1hw_afc_set 0x378048 8
 .text libarch.a siegsm_l1hw.o .text.l1hw_battery_mv 0x37840c 40
-.text libarch.a siegsm_l1hw.o .text.l1hw_cal_eefull 0x378180 92
+.text libarch.a siegsm_l1hw.o .text.l1hw_cal_eefull 0x1c84d4 168
 .text libarch.a siegsm_l1hw.o .text.l1hw_cal_eelite 0x3780f0 144
 .text libarch.a siegsm_l1hw.o .text.l1hw_dsp_flags 0x378080 8
 .text libarch.a siegsm_l1hw.o .text.l1hw_dsp_flags_clear 0x378078 8
@@ -6088,6 +6091,7 @@
 .text libarch.a w2182_camera.o .text.hal_camera_bridge_i2c 0x45ee3c 144
 .text libarch.a w2182_camera.o .text.hal_camera_bridge_jpeg 0x98000 1300
 .text libarch.a w2182_camera.o .text.hal_camera_bridge_open 0x434928 1088
+.text libarch.a w2182_camera.o .text.hal_camera_bridge_view_time 0x1c84c0 20
 .text libarch.a w2182_camera.o .text.log_registers 0x9796c 192
 .text libarch.a w2182_camera.o .text.pll_count 0x3f1560 204
 .text libarch.a w2182_camera.o .text.power.constprop 0x3f3d6c 80

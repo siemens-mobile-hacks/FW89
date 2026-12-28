@@ -262,6 +262,7 @@
 .bss libarch.a dsp.o .bss.lines 0xbf504 36
 .bss libarch.a dsp_profile.o .bss.counters 0xb0138 1652
 .bss libarch.a dsp_profile.o .bss.dsp_profile_epoch 0xb0130 8
+.bss libarch.a eelite_copy.o .bss.copies 0xe19dc 8
 .bss libarch.a fastmem.o .bss.taken 0xbeb70 8
 .bss libarch.a fir.o .bss.codec_failed 0xd7060 8
 .bss libarch.a fir.o .bss.filter_epoch 0xd7058 8
@@ -535,6 +536,7 @@
 .bss libarch.a w2182_camera.o .bss.exposure_before 0xdc37c 12
 .bss libarch.a w2182_camera.o .bss.sensor 0xdc388 8
 .bss libarch.a w2182_camera.o .bss.trim_result 0xdc398 16
+.bss libarch.a w2182_camera.o .bss.view_middle 0xe19d0 12
 .bss libarch.a w2182_camera.o .bss.view_set 0xdffe4 8
 .bss libarch.a w2182_camera.o .bss.viewed_at 0xdfcb8 12
 .bss libarch.a w2182_camera.o .bss.viewing 0xdc390 8
@@ -5973,6 +5975,8 @@
 .text libarch.a eefull_write.o .text.eefull_write 0x36d96c 812
 .text libarch.a eefull_write.o .text.prog 0x36d8f4 80
 .text libarch.a eefull_write.o .text.rd 0x36d944 40
+.text libarch.a eelite_copy.o .rodata.eelite_copy.str1 0xa5c90 12
+.text libarch.a eelite_copy.o .text.eelite_copy 0xa5b38 344
 .text libarch.a exitflash.o .rodata.exitflash_open.str1 0x3b1a64 12
 .text libarch.a exitflash.o .rodata.g_steps 0x3b2fac 32
 .text libarch.a exitflash.o .rodata.str1 0x3b2f88 36
@@ -6498,7 +6502,7 @@
 .text libarch.a platform_camera.o .rodata.capture.str1 0x4c5508 44
 .text libarch.a platform_camera.o .rodata.light_out.str1 0x50495c 32
 .text libarch.a platform_camera.o .rodata.light_up.str1 0x504a8c 24
-.text libarch.a platform_camera.o .rodata.preview_capture.part.str1 0x4defd0 36
+.text libarch.a platform_camera.o .rodata.preview_capture.str1 0x4defd0 36
 .text libarch.a platform_camera.o .rodata.sizes 0x52f604 12
 .text libarch.a platform_camera.o .rodata.still_timing.str1 0x4c5654 36
 .text libarch.a platform_camera.o .text.aim_at 0x4deff4 404
@@ -6528,7 +6532,7 @@
 .text libarch.a platform_camera.o .text.light_out 0x5048f0 108
 .text libarch.a platform_camera.o .text.light_up 0x5681ec 332
 .text libarch.a platform_camera.o .text.preview_buffers 0x4de944 168
-.text libarch.a platform_camera.o .text.preview_capture.part 0x47f3f8 1112
+.text libarch.a platform_camera.o .text.preview_capture 0x47f3f8 1112
 .text libarch.a platform_camera.o .text.preview_frame 0x4c57cc 1304
 .text libarch.a platform_camera.o .text.read_pair 0x4c528c 44
 .text libarch.a platform_camera.o .text.scale_pair 0x4c52b8 8
@@ -7107,12 +7111,11 @@
 .text libarch.a siegsm_cpu.o .rodata.clients 0x31d2c4 8
 .text libarch.a siegsm_cpu.o .rodata.levels 0x31d2bc 8
 .text libarch.a siegsm_cpu.o .text.l1hw_cpu_request 0x307598 32
-.text libarch.a siegsm_l1hw.o .rodata.eeprom_region.str1 0xa39e4 20
-.text libarch.a siegsm_l1hw.o .text.eeprom_region 0xa390c 216
+.text libarch.a siegsm_l1hw.o .rodata.l1hw_cal_eefull.str1 0xa5b2c 12
 .text libarch.a siegsm_l1hw.o .text.l1hw_afc_init 0x3c44b8 8
 .text libarch.a siegsm_l1hw.o .text.l1hw_afc_set 0x3c44c0 8
 .text libarch.a siegsm_l1hw.o .text.l1hw_battery_mv 0x3c4884 40
-.text libarch.a siegsm_l1hw.o .text.l1hw_cal_eefull 0x3c45f8 92
+.text libarch.a siegsm_l1hw.o .text.l1hw_cal_eefull 0xa3920 168
 .text libarch.a siegsm_l1hw.o .text.l1hw_cal_eelite 0x3c4568 144
 .text libarch.a siegsm_l1hw.o .text.l1hw_dsp_flags 0x3c44f8 8
 .text libarch.a siegsm_l1hw.o .text.l1hw_dsp_flags_clear 0x3c44f0 8
@@ -7418,6 +7421,7 @@
 .text libarch.a w2182_camera.o .text.hal_camera_bridge_i2c 0x4c6674 144
 .text libarch.a w2182_camera.o .text.hal_camera_bridge_jpeg 0x568e10 1300
 .text libarch.a w2182_camera.o .text.hal_camera_bridge_open 0x505c3c 1088
+.text libarch.a w2182_camera.o .text.hal_camera_bridge_view_time 0xa390c 20
 .text libarch.a w2182_camera.o .text.log_registers 0x56877c 192
 .text libarch.a w2182_camera.o .text.pll_count 0x505018 204
 .text libarch.a w2182_camera.o .text.power.constprop 0x5055d4 80
@@ -19686,7 +19690,7 @@
 .text libfw89_ui.a layer.c.obj .text.wind_down 0x44b7c0 120
 .text libfw89_ui.a list.c.obj .rodata.counter.str1 0x3b81f0 12
 .text libfw89_ui.a list.c.obj .rodata.mix_str.str1 0x3b7f64 8
-.text libfw89_ui.a list.c.obj .text.counter 0x325224 368
+.text libfw89_ui.a list.c.obj .text.counter 0xa59a4 392
 .text libfw89_ui.a list.c.obj .text.draw 0x3b81fc 816
 .text libfw89_ui.a list.c.obj .text.fill 0x3b7e98 64
 .text libfw89_ui.a list.c.obj .text.first_focusable 0x3b7d04 44

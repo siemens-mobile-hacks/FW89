@@ -262,6 +262,7 @@
 .bss libarch.a dsp.o .bss.lines 0xc0880 36
 .bss libarch.a dsp_profile.o .bss.counters 0xb14f0 1652
 .bss libarch.a dsp_profile.o .bss.dsp_profile_epoch 0xb14e8 8
+.bss libarch.a eelite_copy.o .bss.copies 0xe29d4 8
 .bss libarch.a fastmem.o .bss.taken 0xbff28 8
 .bss libarch.a fir.o .bss.codec_failed 0xd7c80 8
 .bss libarch.a fir.o .bss.filter_epoch 0xd7c78 8
@@ -6406,6 +6407,8 @@
 .text libarch.a eefull_write.o .text.eefull_write 0x436ae8 812
 .text libarch.a eefull_write.o .text.prog 0x436a70 80
 .text libarch.a eefull_write.o .text.rd 0x436ac0 40
+.text libarch.a eelite_copy.o .rodata.eelite_copy.str1 0x2e25b4 12
+.text libarch.a eelite_copy.o .text.eelite_copy 0x2e245c 344
 .text libarch.a exitflash.o .rodata.exitflash_open.str1 0x47c9c4 12
 .text libarch.a exitflash.o .rodata.g_steps 0x47deb4 32
 .text libarch.a exitflash.o .rodata.str1 0x47de90 36
@@ -7535,12 +7538,11 @@
 .text libarch.a siegsm_cpu.o .rodata.clients 0x3e5284 8
 .text libarch.a siegsm_cpu.o .rodata.levels 0x3e527c 8
 .text libarch.a siegsm_cpu.o .text.l1hw_cpu_request 0x3cb88c 32
-.text libarch.a siegsm_l1hw.o .rodata.eeprom_region.str1 0x2e0488 20
-.text libarch.a siegsm_l1hw.o .text.eeprom_region 0x2e03b0 216
+.text libarch.a siegsm_l1hw.o .rodata.l1hw_cal_eefull.str1 0x2e0458 12
 .text libarch.a siegsm_l1hw.o .text.l1hw_afc_init 0x497698 8
 .text libarch.a siegsm_l1hw.o .text.l1hw_afc_set 0x4976a0 8
 .text libarch.a siegsm_l1hw.o .text.l1hw_battery_mv 0x497ab0 40
-.text libarch.a siegsm_l1hw.o .text.l1hw_cal_eefull 0x4977d8 92
+.text libarch.a siegsm_l1hw.o .text.l1hw_cal_eefull 0x2e03b0 168
 .text libarch.a siegsm_l1hw.o .text.l1hw_cal_eelite 0x497748 144
 .text libarch.a siegsm_l1hw.o .text.l1hw_dsp_flags 0x4976d8 8
 .text libarch.a siegsm_l1hw.o .text.l1hw_dsp_flags_clear 0x4976d0 8
