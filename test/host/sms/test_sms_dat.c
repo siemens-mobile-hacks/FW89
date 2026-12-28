@@ -63,6 +63,22 @@ static void codec(void) {
 	assert(!sms_dat_decode(raw, &out, &parts) && !parts.total && !strcmp(out.text, "B"));
 	raw[5] = 3;
 	assert(sms_dat_decode(raw, &out, &parts) < 0);
+
+	/* Seven sender septets and a trailing CR in the spare seven bits. */
+	const uint8_t padded[] = {0x11, 0x11, 1, 1, 0x81, 4, 14, 0xd0,
+		0xc3, 0xb0, 0x5c, 0x9e, 0x2e, 0xcb, 0x1b, 0, 8,
+		0x32, 0x11, 0x41, 0x22, 0x31, 0x02, 0, 2, 0, 'X'};
+	memset(raw, 0xff, sizeof(raw));
+	memcpy(raw, padded, sizeof(padded));
+	assert(!sms_dat_decode(raw, &out, &parts));
+	assert(!strcmp(out.number, "Carrier") && !strcmp(out.text, "X"));
+	raw[6] = 13; /* Only the useful semi-octets are counted. */
+	assert(!sms_dat_decode(raw, &out, &parts));
+	assert(!strcmp(out.number, "Carrier") && !strcmp(out.text, "X"));
+	raw[6] = 14;
+	raw[14] = 0xb1; /* The eighth septet is an actual sender character. */
+	assert(!sms_dat_decode(raw, &out, &parts));
+	assert(!strcmp(out.number, "CarrierX") && !strcmp(out.text, "X"));
 }
 
 /* number and text of one DELIVER from "1000", with the given PID, DCS and user data. */
