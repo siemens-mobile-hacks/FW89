@@ -67,6 +67,8 @@ HAL_CFI_FN bool hal_cfi_s66_ffs(uint32_t addr, uint32_t len);
 HAL_CFI_FN bool cfi_exit_opened(uint32_t addr, uint32_t len);
 /* cfi.c, flash images: [addr, addr + len) lies in the block hal_cfi_apps_open() has open. */
 HAL_CFI_FN bool cfi_apps_opened(uint32_t addr, uint32_t len);
+/* cfi.c, flash images but the SGOLD's: [addr, addr + len) lies in the open data region. */
+HAL_CFI_FN bool cfi_disk_opened(uint32_t addr, uint32_t len);
 
 /* cfi.c: the block of an erase that is suspended or was told to suspend, or 0. */
 HAL_CFI_FN uint32_t cfi_suspended(void);

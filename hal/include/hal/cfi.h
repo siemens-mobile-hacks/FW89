@@ -120,6 +120,12 @@ HAL_CFI_FN int hal_cfi_lock_state(const struct hal_cfi_chip *chip, uint32_t addr
 /* At mount, as the stocks: clears the volatile DYB of a sector of a stock volume (on SGOLD also of
  * FW89's own disk) of a Spansion part and checks the combined protection again. */
 HAL_CFI_FN int hal_cfi_clear_stock_dyb(const struct hal_cfi_chip *chip, uint32_t sector);
+/* Flash images with HAL_CFI_DYB, but not the SGOLD's: clears or sets the volatile DYB of a sector
+ * of the region FW89's own disk has or is about to get (hal_cfi_data_open()), and checks the combined
+ * protection. HAL_CFI_ERR_LOCKED as hal_cfi_apps_dyb(). */
+HAL_CFI_FN int hal_cfi_disk_dyb(const struct hal_cfi_chip *chip, uint32_t sector, bool protect);
+/* Whether *chip is a Spansion part whose DYBs FW89 may write on this phone. */
+bool hal_cfi_has_dyb(const struct hal_cfi_chip *chip);
 /* Flash images, Spansion parts only: clears or sets the volatile DYB of the sector that
  * hal_cfi_apps_open() has open, and checks the combined protection. HAL_CFI_ERR_LOCKED when the
  * sector does not end up as asked (a PPB keeps it protected). */

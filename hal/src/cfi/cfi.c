@@ -227,6 +227,18 @@ HAL_RAMFUNC __attribute__((noinline)) bool hal_cfi_s66_ffs(uint32_t addr, uint32
 #endif
 #endif
 
+#if !defined(FW89_RAMBOOT) && !defined(CFI_S66)
+static HAL_ALWAYS_INLINE bool in_data(uint32_t addr, uint32_t len) {
+	return addr >= data_start && len <= data_size && addr - data_start <= data_size - len;
+}
+
+#if HAL_CFI_DYB && !defined(FW89_UPDATER)
+HAL_RAMFUNC bool cfi_disk_opened(uint32_t addr, uint32_t len) {
+	return in_data(addr, len);
+}
+#endif
+#endif
+
 #ifndef FW89_RAMBOOT
 static HAL_ALWAYS_INLINE bool in_apps(uint32_t addr, uint32_t len) {
 	return g_apps_size && addr >= g_apps_start && len <= g_apps_size &&
@@ -355,7 +367,7 @@ HAL_RAMFUNC bool hal_cfi_writable(uint32_t addr, uint32_t len) {
 		return true;
 	if (in_exit(addr, len))
 		return true;
-	return addr >= data_start && len <= data_size && addr - data_start <= data_size - len;
+	return in_data(addr, len);
 #endif
 }
 

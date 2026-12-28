@@ -949,7 +949,7 @@ emu_tests() {
 	# pauses in the phone's time)
 	emu_test --parts 'erase resize stock' erase-drives 'el71 s75 s68 c81' '^(stock|packages|cancel|erase|again|resize|sizes|FAIL|PASS)' \
 		test/emu/erase_drives_test.py --no-build
-	emu_test --parts stock erase-drives-spansion 's75 c81' '^(stock|sizes|FAIL|PASS)' \
+	emu_test --parts 'erase resize stock' erase-drives-spansion 's75 c81' '^(stock|packages|cancel|erase|again|resize|sizes|protection|FAIL|PASS)' \
 		test/emu/erase_drives_test.py --no-build --spansion
 	emu_test --parts 'erase resize stock' erase-drives-pair s68 '^(stock|packages|cancel|erase|again|resize|sizes|FAIL|PASS)' \
 		test/emu/erase_drives_test.py --no-build --intel-pair

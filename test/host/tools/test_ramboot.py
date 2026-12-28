@@ -328,6 +328,16 @@ class FlashWrites(unittest.TestCase):
         early = [apps[0], apps[2], apps[1]] + apps[3:]
         self.assertIn('sends commands before cfi_amd_apps_sector',
                       ' '.join(self.amd(self.AMD_PUT + early)))
+        names = {'hal_cfi_apps_dyb': 'hal_cfi_disk_dyb', 'cfi_amd_apps_sector': 'cfi_amd_disk_sector',
+                 'cfi_apps_opened': 'cfi_disk_opened'}
+        disk = '\n'.join(apps)
+        for old, new in names.items():
+            disk = disk.replace(old, new)
+        disk = disk.split('\n')
+        self.assertEqual(self.amd(self.AMD_PUT + disk), [])
+        for i, target in ((1, 'cfi_amd_disk_sector'), (3, 'cfi_amd_protected'), (6, 'cfi_disk_opened')):
+            self.assertIn(f'does not call {target}',
+                          ' '.join(self.amd(self.AMD_PUT + disk[:i] + disk[i + 1:])))
         unchecked = [l for l in self.AMD_PUT if not l.startswith('a0000300:')]
         self.assertIn('cfi_amd_allowed: does not call hal_cfi_writable',
                       ' '.join(self.amd(unchecked)))

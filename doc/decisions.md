@@ -343,10 +343,15 @@ These limits hold for every image and every hardware test:
   update the user installs ends the RAM boot and writes more (D147).
 - **A RAM boot writes the PMIC only with values the stock writes for that PMIC identification,** and
   never charges. Every identification is accepted; values that differ by type come from one table.
-- **Protection bits:** on the Spansion dies of the S75, the C81 and the CF75 FW89 may clear a sector's volatile
-  DYB, for the stock's volumes and FW89's disk at mount and for an apps sector, a sector of the crash log (EXIT, D101) or a
-  sector an update writes (D147), only around each write to it (then set again).
-  PPBs, lock registers, the password and the OTP are never written.
+- **Protection bits:** on the Spansion dies of the S75, the C81 and the CF75 FW89 may clear a sector's
+  volatile DYB, and no other:
+  - of the stock's volumes and of FW89's own disk at mount, and of the disk that Erase drives or Drive
+    sizes is about to make, also outside the stock's volumes;
+  - of an apps sector, a sector of the crash log (EXIT, D101) or a sector an update writes (D147), only
+    around each write to it (then set again).
+
+  Never one of BCORE, EELITE or EEFULL. PPBs, lock registers, the password and the OTP are never
+  written: with a sector that stays protected nothing is erased.
 - **A step whose worst case is worse than "take the battery out and the phone is as before"** is
   done only when the owner asks for it knowing the risk. The FFS, the card and transmitting are
   allowed.
@@ -2094,4 +2099,6 @@ The C81 has the S68's flash map and mostly the S75's hardware, so it shares thei
 and is recognised at start. Its board file states what no C81 has shown yet
 ([board-c81.md](hw/board-c81.md)). On the owner's word it has both exceptions the S75 has, by the same code
 and with the same limits: the learned crystal correction is saved in EEFULL (D137), and a Spansion chip's
-protected sectors are unprotected by their volatile bit alone (D38).
+protected sectors are unprotected by their volatile bit alone (D38). On both phones that includes all of
+FW89's own disk, whose border decides which sectors these are, so that Erase drives and Drive sizes work
+on a chip that starts fully protected.

@@ -835,19 +835,107 @@ static void test_unprotected_from(void) {
 
 	amd_init(false);
 	CHECK(flashmap_init() == 0, "flashmap_init");
-	const uint32_t start = flashmap_data()->start, end = start + flashmap_data()->size;
+	const uint32_t start = flashmap_data()->start;
 	g_opened = 0;
 	CHECK(flashmap_unprotected_from(lowest, open_block, close_block) == lowest, "none protected");
 	CHECK(g_opened == (start - lowest) / block, "%u blocks opened", g_opened);
 	CHECK(flashmap_unprotected_from(lowest, refuse_block, close_block) == start, "no mapping");
 	amd_set_dyb(lowest + 5 * block, true);
-	CHECK(flashmap_unprotected_from(lowest, open_block, close_block) == lowest + 6 * block,
-	        "from above a protected one");
-	amd_set_dyb(end - block, true);
-	g_opened = 0;
-	CHECK(flashmap_unprotected_from(lowest, open_block, close_block) == end && !g_opened,
-	        "the last one protected");
+	CHECK(flashmap_unprotected_from(lowest, open_block, close_block) == lowest, "a DYB can go");
+	CHECK(hal_cfi_lock_state(flashmap_chip(lowest), lowest + 5 * block) == 1, "the question clears none");
 	CHECK(amd_bad == 0, "the model refused: %s", amd_bad_what);
+	amd_init(false);
+}
+
+static bool protected_at(uint32_t a) {
+	return hal_cfi_lock_state(flashmap_chip(a), a) == 1;
+}
+
+/* Every sector is protected but those of [start, end), and those are not. */
+static void only_open(uint32_t start, uint32_t end, const char *what) {
+	unsigned wrong = 0;
+	uint32_t first = 0;
+	for (uint32_t a = AMD_BASE + 0x1000000; a < AMD_BASE + 2 * AMD_DIE_SIZE; a += amd_sector_size(a))
+		if (protected_at(a) == (a >= start && a < end)) {
+			wrong++;
+			first = first ? first : a;
+		}
+	CHECK(!wrong, "%s: %u sectors, the first %08x", what, wrong, first);
+}
+
+/* FW89's own disk on a part that starts with every sector protected: all of the data region is
+ * unprotected, also what no stock volume had, and nothing beside it, wherever the border goes. */
+static void test_own_disk(void) {
+	const struct fw89_board *b = fw89_board();
+	const uint32_t block = b->flash_block, end = b->data_start + b->data_size;
+	struct hal_cfi_chip c;
+	unsigned cleared;
+
+	amd_init(true);
+	amd_ebu_addrsel[6] = amd_ebu_addrsel[2];
+	CHECK(flashmap_init() == 0, "flashmap_init");
+	const uint32_t start = flashmap_data()->start, low = 0xA1000000, high = 0xA1E00000;
+	CHECK(flashmap_held(start, end - start) == 0, "no sector is known to stay protected");
+	only_open(0, 0, "at the start");
+	CHECK(!flashmap_prepare_disk(start, end - start, &cleared) && cleared, "the disk");
+	only_open(start, end, "the disk");
+
+	/* A larger apps area, then a smaller one. */
+	CHECK(!flashmap_protect_again(start, high - start) && !flashmap_move_border(high), "up");
+	only_open(high, end, "a larger apps area");
+	CHECK(!hal_cfi_probe(AMD_BASE, &c), "probe");
+	amd_log_clear();
+	CHECK(hal_cfi_disk_dyb(&c, high - 0x20000, false) == HAL_CFI_ERR_REFUSED && !amd_nlog,
+	        "the apps area's sector");
+	CHECK(!flashmap_move_border(low) && !flashmap_prepare_disk(low, end - low, &cleared), "down");
+	only_open(low, end, "a smaller apps area");
+
+	const uint32_t excluded[] = {AMD_BASE, 0xA0040000, 0xA0080000, low - 0x20000, low + 2,
+	        region_start("EEFULL"), b->exit_start};
+	for (unsigned i = 0; i < sizeof(excluded) / sizeof(excluded[0]); i++) {
+		CHECK(!hal_cfi_probe(excluded[i] < AMD_BASE + AMD_DIE_SIZE ? AMD_BASE : AMD_BASE + AMD_DIE_SIZE,
+		              &c), "probe");
+		amd_log_clear();
+		CHECK(hal_cfi_disk_dyb(&c, excluded[i], false) == HAL_CFI_ERR_REFUSED &&
+		              hal_cfi_disk_dyb(&c, excluded[i], true) == HAL_CFI_ERR_REFUSED && !amd_nlog,
+		        "excluded %08x", excluded[i]);
+	}
+
+	/* A PPB: all or none, and the borders below it are no longer offered. */
+	CHECK(!flashmap_protect_again(low, end - low), "closed");
+	only_open(0, 0, "closed");
+	const uint32_t held = low + 5 * block;
+	amd_set_ppb(held);
+	CHECK(flashmap_held(low, end - low) == 0, "not known yet");
+	CHECK(flashmap_prepare_disk(low, end - low, &cleared) == 1, "one stays protected");
+	only_open(0, 0, "refused");
+	CHECK(flashmap_held(low, end - low) == 1, "known now");
+	CHECK(!flashmap_move_border(high) && !flashmap_held(high, end - high), "above it");
+	CHECK(flashmap_unprotected_from(low, open_block, close_block) == held + block, "from above it");
+	CHECK(!amd_erases && !amd_buffer_programs && !amd_word_programs && !amd_bad,
+	        "no program, erase or bad cycles: %s", amd_bad_what);
+
+	/* The stock's volumes first, then Erase drives for the whole region. */
+	amd_init(true);
+	amd_ebu_addrsel[6] = amd_ebu_addrsel[2];
+	CHECK(flashmap_init() == 0, "flashmap_init");
+	unsigned volumes = 0, sectors = 0;
+	for (unsigned i = 0; i < b->stock_ffs_count; i++) {
+		CHECK(!flashmap_prepare_stock(b->stock_ffs[i].start, b->stock_ffs[i].size, &cleared), "stock");
+		volumes += cleared;
+	}
+	for (uint32_t a = start; a < end; a += amd_sector_size(a))
+		sectors++;
+	CHECK(!flashmap_prepare_disk(start, end - start, &cleared) && cleared == sectors - volumes,
+	        "%u more, not %u", cleared, sectors - volumes);
+	only_open(start, end, "after the stock's");
+
+	/* A part that starts unprotected isn't protected by a change of the border. */
+	amd_init(false);
+	CHECK(flashmap_init() == 0, "flashmap_init");
+	CHECK(!flashmap_prepare_disk(start, end - start, &cleared) && !cleared, "nothing to clear");
+	amd_log_clear();
+	CHECK(!flashmap_protect_again(start, high - start) && !amd_nlog, "nothing to set");
 	amd_init(false);
 }
 #endif
@@ -858,6 +946,7 @@ int main(void) {
 #ifndef FW89_RAMBOOT
 	test_border();
 	test_unprotected_from();
+	test_own_disk();
 #endif
 	CHECK(flashmap_init() == 0, "flashmap_init");
 	test_probe();

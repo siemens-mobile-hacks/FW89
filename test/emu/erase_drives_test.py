@@ -31,8 +31,12 @@ sizes (D155), after each restart with /data whole, every file's content and the 
                 phones have two sizes.
 Part stock, on a phone as it came, with the stock's volumes:
   sizes:   Drive sizes says that it needs one FW89 drive, and Erase drives asks its question, twice
-           each, and the phone goes on. --spansion: on AMD flash with every sector protected as at
-           power-up (some S75s), where the list of sizes asks each block's protection.
+           each, and the phone goes on.
+--spansion, any part: on AMD flash with every sector protected at each start (some S75s). At each
+           start the flash's own account must show the disk's sectors unprotected, all of them and no
+           others but one of the apps area or EXIT around its own write; every write goes to an
+           unprotected one, a sector that the apps area gets is protected again, no PPB or lock command is
+           sent, and BCORE, EELITE and EEFULL are the same bytes at the end.
 --intel-pair: the S68 with two Intel dies, whose erase blocks are half the board's: the apps area then
            reaches from its usual place up to the stock's volumes, and packages lie there.
 The instance is always stopped.
@@ -51,6 +55,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from power_test import EMU, ROOT, Phone, emu_ok, run  # noqa: E402
+from ramboot_test import DYB_WRITE, amd_sector, dyb_sectors  # noqa: E402
 from uidemo import boot_screen_gone  # noqa: E402
 
 sys.path.insert(0, str(ROOT / 'tools/emu'))
@@ -381,6 +386,68 @@ def install(board, base, out):
     return path
 
 
+FLASH_WRITE = re.compile(r'(?:program word [0-9A-F]+ to|write to buffer at page|erase sector) ([0-9A-F]{8})')
+FLASH_REFUSED = re.compile(r'PPB|lock register|password|invalid DYB| ignored')
+
+
+def check_protection(phone, base):
+    """The flash's trace, start by start, against the borders the phone named."""
+    m = json.loads((ROOT / 'build' / f'{phone.board}-debug/gen/flashmap.json').read_bytes())
+    at = m['flash']['base']
+    regions = {r['name']: range(r['start'] - at, r['start'] - at + r['size'])
+               for r in m['flash']['region']}
+    kept = {n: regions[n] for n in ('BCORE', 'EELITE', 'EEFULL')}
+    data_end = next(r['start'] + r['size'] for r in m['flash']['region'] if r['kind'] == 'data') - at
+    apps = next(regions[r['name']].start for r in m['flash']['region'] if r['kind'] == 'apps')
+    stock = set(dyb_sectors([(v['name'], v['start'] - at, v['size']) for v in m['stock_ffs']]))
+    borders = [int(b[1], 16) - at for b in re.finditer(BORDER, phone.log())]
+    mounts = [b'sieffs' in v[0] for v in re.finditer(STOCK + b'|' + SINGLE, phone.log())]
+    ends = {int(b[1], 16) - at for b in re.finditer(rb'(?:apps area up to|resized from 0x[0-9a-f]+ to|'
+                                                    rb'one empty volume of \d+ blocks at) 0x([0-9a-f]+)', phone.log())}
+    if len(borders) != len(mounts):
+        raise Failed(f'protection: {len(borders)} borders for {len(mounts)} mounts')
+
+    def disk(border):
+        return set(dyb_sectors([('disk', border, data_end - border)]))
+
+    starts, opened, single, writes = [], set(), None, 0
+    with (phone.dir / 'trace.log').open(errors='replace') as trace:
+        for line in trace:
+            if line.startswith('CPU Reset'):
+                starts.append(opened)
+                opened, single = set(), None
+            if '[FLASH' not in line:
+                continue
+            if d := DYB_WRITE.search(line.rstrip()):
+                sector, clear = int(d[3], 16), d[4] == 'unprotected'
+                if sector != amd_sector(sector) or not (apps <= sector < data_end or
+                                                        sector in regions['EXIT']):
+                    raise Failed(f'protection: {line.strip()}')
+                opened = opened | {sector} if clear else opened - {sector}
+            elif FLASH_REFUSED.search(line):
+                raise Failed(f'protection: {line.strip()}')
+            elif w := FLASH_WRITE.search(line):
+                addr, writes = int(w[1], 16), writes + 1
+                if amd_sector(addr) not in opened:
+                    raise Failed(f'protection: {line.strip()} in a protected sector')
+    starts = [s for s in starts + [opened] if s]
+    if len(starts) != len(borders):
+        raise Failed(f'protection: {len(starts)} starts with sectors unprotected, not {len(borders)}')
+    for i, (left, border, own) in enumerate(zip(starts, borders, mounts)):
+        # What is unprotected when the start ends: its own disk, or that of the change made in it.
+        allowed = [disk(b) for b in ends | {border}] if own or left != stock else [stock]
+        if left not in allowed:
+            raise Failed(f'protection: start {i}: {len(left)} sectors unprotected, e.g. '
+                         f'{min(left):08x}-{max(left):08x}, with the border at {border:08x}')
+    after = (phone.dir / 'flash.bin').read_bytes()
+    before = Path(base).read_bytes()
+    for name, r in kept.items():
+        if before[r.start:r.stop] != after[r.start:r.stop]:
+            raise Failed(f'protection: {name} changed')
+    print(f'protection: {len(starts)} starts, {writes} writes, {", ".join(map(str, map(len, starts)))} '
+          f'sectors unprotected; {", ".join(kept)} unchanged', flush=True)
+
+
 def main():
     p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     p.add_argument('--board', required=True, choices=['el71', 'e71', 's75', 'c81', 's68', 'c81'])
@@ -405,7 +472,8 @@ def main():
         phone = Phone(name, a.board, Path(a.shots))
         phone.usual = usual_border(a.board)
         device = f'siemens-{a.board}' + ('+spansion-dyb' if a.spansion else '+intel-pair' if a.intel_pair else '')
-        run(EMU + ['start', name, '--device', device, '--flash', flash, '--serial'])
+        run(EMU + ['start', name, '--device', device, '--flash', flash, '--serial'] +
+            (['--rw', '--trace', 'FLASH*'] if a.spansion else []))
         try:
             booted(phone, 0, 'boot')
             need(phone, STOCK, 0, 'stock: the phone\'s FFS did not mount', 5)
@@ -438,6 +506,11 @@ def main():
             print(phone.log()[-1500:].decode(errors='replace'), flush=True)
         finally:
             emu_ok('stop', name)
+        if a.spansion and not failures:
+            try:
+                check_protection(phone, flash)
+            except Failed as e:
+                failures.append(str(e))
     crash = CRASH.search(phone.log())
     if crash:
         failures.append(f'{crash.group(0).decode()} on the console')

@@ -166,6 +166,25 @@ block with a label is as good as any other.
   start `disk_finish_release()` marks the blocks that still have a label in a released partition: the
   store may erase the marked one, and the border must not come back over what is installed.
 
+#### A chip that starts protected
+
+A Spansion chip of an S75 or C81 may start with every sector protected
+([hw/nor-flash.md](hw/nor-flash.md) facts 32–35). FW89 clears the volatile bits (DYBs) of the disk's sectors;
+elsewhere it opens one sector at a time, around a write to it ([D38](decisions.md)):
+
+- **With the stock's volumes** it clears theirs at the mount. The gaps between them stay protected.
+- **FW89's own disk** is the whole data region from the border up. `flashmap_prepare_disk()` clears it at
+  the mount and checks every sector. If one stays protected (a PPB), the others are protected again and
+  `/data` mounts read-only.
+- **Erase drives and Drive sizes** do the same, after unmounting and before the first erase, with the
+  region from the lower one of the two borders up. If a sector stays protected, the border goes back, the
+  volumes mount again and the screen says that nothing was erased. The sizes that would need that
+  sector are then no longer offered until a restart.
+- **What the apps area gets** is protected again before the border moves (`flashmap_protect_again()`),
+  and only if FW89 had unprotected it.
+- **After a cut of power** every sector is protected again, and the next start clears those from the
+  border it finds. To finish an interrupted change it opens only the partitions that have a mark.
+
 **Older versions of FW89 don't know a border other than the default.** After installing one on a phone
 with another size, `/data` isn't mounted, and its Erase drives erases the apps area's larger part.
 
@@ -559,13 +578,13 @@ Settings → Storage → Erase drives turns the whole data region (on SGOLD, FW8
 FW89 volume, on every installed image ([D96](decisions.md)). RAM boots and the S66 shell don't have
 it. After it, only a full backup brings the stock's files back.
 
-- Nothing is erased unless every volume unmounts, and no data block may be protected by the chip or
-  share a read-while-write partition with code FW89 runs.
+- Nothing is erased unless every volume unmounts, and no data block may stay protected by the chip
+  ([above](#a-chip-that-starts-protected)) or share a read-while-write partition with code FW89 runs.
 - **The user chooses the sizes** ([D154](decisions.md)): ←→ goes through what the phone's flash allows,
   application area and drive side by side. It starts at the present sizes, and on a phone with the
   stock's volumes at the default ones. `fw89_storage_splits()` lists them, on SGOLD2 none with an
-  application area below the default but the phone's own; those with a protected
-  sector in the drive or no partition for the installer are left out.
+  application area below the default but the phone's own; those with a sector in the drive that is known
+  to stay protected or no partition for the installer are left out.
 - **It never erases installed packages.** For a smaller application area the store first closes what
   runs and packs every record below the new border (`sdk_store_evacuate()`). If they don't fit, the
   screen says so, nothing is erased, and the choice comes back.
@@ -657,7 +676,7 @@ to tell).
 |---|---|
 | `test/emu/nor_data.py` | `/data` on the debug image: preloaded volume, persistence, overhead, read-while-write proof, power cuts, `fw89img verify`; `--only rate` prints updates per second |
 | `test/emu/ramboot_test.py` | a RAM boot's three stock volumes, a nearly full FFS_0, filling to `ENOSPC` |
-| `test/emu/erase_drives_test.py` | Erase drives with the largest and the smallest application area, and Drive sizes both ways, each with a reset during it; packages, and with Drive sizes files, survive |
+| `test/emu/erase_drives_test.py` | Erase drives with the largest and the smallest application area, and Drive sizes both ways, each with a reset during it; packages, and with Drive sizes files, survive; `--spansion`: the same on a chip that starts protected, with the sectors unprotected at each start |
 | `test/emu/sgold_format.py` | the same on the S66, and its setup at start |
 | `test/host/sgold_storage` | cuts of power at many points of Erase drives and of Drive sizes, on layouts A and B; a disk too full for the size; blocks moved within the rule of the EL71's chip for programs |
 | `test/emu/cut_format_test.py` | a cut format: the question, Not now, Settings, Format (EL71, S75, S66) |
