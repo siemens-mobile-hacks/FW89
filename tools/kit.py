@@ -181,11 +181,12 @@ def build_flash(image, phones, out, logs, env, debug):
     if image == 'sgold-132x176':
         # The apps file with the default packages, as on the other phones; the flash is not kept.
         flash = out / f'{image}-apps-flash.bin'
-        apps = out / f'{image}-apps.bin'
+        apps, apps_b = out / f'{image}-apps.bin', out / f'{image}-apps-b.bin'
         apps_log = log.with_name(f'apps-{image}.log')
         flash.unlink(missing_ok=True)  # an interrupted run's: full.py only makes a new file
         failed = run([sys.executable, 'tools/fw89.py', 'flash', '--board', 's66', '--base',
-                      str(base(env, 's66')), '--out', str(flash), '--apps-out', str(apps)], apps_log, env)
+                      str(base(env, 's66')), '--out', str(flash), '--apps-out', str(apps),
+                      '--apps-b-out', str(apps_b)], apps_log, env)
         flash.unlink(missing_ok=True)
         if failed:
             raise KitError(f'{image}: the apps-area file failed, see {apps_log}')
@@ -194,7 +195,8 @@ def build_flash(image, phones, out, logs, env, debug):
             say(f'{image}: {warning}')
         # The same files for every SGOLD phone; the way back is the phone's own full backup.
         for name, (_, data) in sgold_universal.files(
-                img, f'FW89-{env["FW89_KIT_REV"]}_SGOLD', apps.read_bytes()).items():
+                img, f'FW89-{env["FW89_KIT_REV"]}_SGOLD', apps.read_bytes(),
+                apps_b.read_bytes()).items():
             (stage / name).write_bytes(data)
         # Java apart, so that it can be left out; a running S66 has no memory to install FFmpeg or Agave.
         for name, only, without in (('Apps', (), ('j2me', 'ffmpeg', 'agave')), ('Java', ('j2me',), ())):

@@ -23,6 +23,8 @@ void platform_bt_wait(size_t count, unsigned timeout_ms);
 /* The same while no command waits for its answer and there is nothing to send: the controller may go to
  * sleep. It may end early. */
 void platform_bt_wait_idle(size_t count, unsigned timeout_ms);
+/* For the rest of a packet while a sender's sound comes in. */
+void platform_bt_wait_sound(size_t count, unsigned timeout_ms);
 /* Ends a wait, or the next one, at once. Any thread. */
 void platform_bt_kick(void);
 /* The stock's vendor commands for the controller's start, as opcode (little-endian), length and

@@ -1521,6 +1521,11 @@ area and of the drive that fit the phone, on the NewSGold and SGOLD phones alike
   stamp in every record tells which copy of a package belongs to the file that was flashed last.
 - **The steps are the chip's partitions,** 8 MiB on the EL71, E71 and S68 and 2 MiB on the S75 and SGOLD:
   a border inside one would stop code while `/data` is written.
+- **The SGOLD layouts B have 11.375 MiB at least** (owner, 2026-12-27), so that the default packages fit
+  with Agave and FFmpeg. FW89's disk is 13.875 MiB there, more than the C75's stock volumes. A phone of these can't
+  install those two itself, so they come in a file for the cable, for the part of the area behind the firmware.
+  Its records get numbers from the clock, above any the phone gave: the file covers a part of the area
+  only, and an older copy elsewhere must lose.
 
 Details: [storage.md](storage.md#the-border-between-the-apps-area-and-data),
 [apps-store.md](apps-store.md#the-apps-area).
@@ -2078,11 +2083,16 @@ holds HEVC, Theora, VP6 and AC-3, links to exactly one build of `ffmpeg`, and is
 needs it. EL71, E71, S75 and S68 have both preinstalled; SGOLD phones get the second as a file beside the
 install files. The apps area needs the room more than most owners need those formats.
 
-## D216. The phone as a Bluetooth speaker: its own volume wins on connecting, and the last player gets the keys
+## D216. The phone as a Bluetooth speaker: its own volume wins on connecting, and Music is the sender's player
 
 When a sender connects, the phone keeps its level and tells it to the sender, which would otherwise push
-the one it remembers; after that either side sets both. The play, next and previous keys go to whichever
-player sounded last: the sender from its first sound on, Music once a song is opened there.
+the one it remembers; after that either side sets both.
+
+While a phone uses FW89 as its speaker, Music is that phone's player. It shows the sender's song and
+device name, and the media keys go to the sender from the moment it connects. A song of the phone's own
+that plays pauses the sender and takes the keys and the screen until the sender plays again. "This
+phone's music" in the options opens the library. SGOLD phones decode to mono at half the rate and offer
+a bitpool of at most 35: their UART can't carry Android's usual 53 without gaps.
 
 ## D217. A folder played from Files is mediad's queue
 

@@ -45,7 +45,7 @@ BATTERY = 4150  # mV: the emulator's own is below the level an update needs
 DEVICES = {'cf75': 'siemens-cf75+spansion-dyb'}
 # What the stock v23 sets at every start, as FW89's does (doc/hw/sgold-flash.md); lost at power-off.
 CF75_CONFIG = '1FC0'
-OTHER_APPS = 0x500000, 0x1020000  # in the apps area of layouts B, and of A
+OTHER_APPS = 0x500000, 0x1220000  # only in the apps area of layouts B, and of A
 
 
 def regions(smap, layout, size):

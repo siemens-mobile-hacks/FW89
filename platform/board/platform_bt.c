@@ -56,6 +56,10 @@ void platform_bt_wait_idle(size_t count, unsigned timeout_ms) {
 	hal_bt_wait_idle(count, timeout_ms);
 }
 
+void platform_bt_wait_sound(size_t count, unsigned timeout_ms) {
+	hal_bt_wait_sound(count, timeout_ms);
+}
+
 void platform_bt_kick(void) {
 	hal_bt_kick();
 }

@@ -68,7 +68,7 @@ static const uint32_t disk_a[][2] = {
         {BASE + 0x20000, BASE + 0x80000}, {BASE + 0xa0000, BASE + 0x200000},
         {BASE + 0x260000, BASE + 0x800000}, {BASE + 0xe00000, BASE + 0xfe0000},
         {BASE + 0x1800000, BASE + 0x2000000}};
-static const uint32_t disk_b[][2] = {{BASE + 0x40000, BASE + 0x80000}, {BASE + 0xe00000, BASE + 0x1fa0000}};
+static const uint32_t disk_b[][2] = {{BASE + 0x40000, BASE + 0x80000}, {BASE + 0x1200000, BASE + 0x1fa0000}};
 
 /* Describe layout A's protected sectors independently of the driver's allowlist. */
 static bool protected_a(uint32_t off) {
@@ -127,11 +127,11 @@ static void check_layout_b(void) {
 	hal_cfi_sgold_disk(disk_b, 2);
 	count = 0;
 	for (uint32_t off = 0; off < 0x2000000; off += BLOCK) {
-		bool allowed = (off >= 0x40000 && off < 0x80000) || (off >= 0xe00000 && off < 0x1fa0000);
+		bool allowed = (off >= 0x40000 && off < 0x80000) || (off >= 0x1200000 && off < 0x1fa0000);
 		assert(hal_cfi_writable(BASE + off, BLOCK) == allowed);
 		count += allowed;
 	}
-	assert(count == 143);
+	assert(count == 111);
 	/* A disk that leaves the apps area part of its run and of the stock's volumes (D154). */
 	static const uint32_t smaller[][2] = {{BASE + 0x40000, BASE + 0x80000}, {BASE + 0x1600000, BASE + 0x1fa0000}};
 	hal_cfi_sgold_disk(smaller, 2);

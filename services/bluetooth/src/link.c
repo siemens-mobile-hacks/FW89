@@ -967,6 +967,7 @@ static int channel_data(struct link *l, uint16_t cid, const uint8_t *p, size_t n
 		l->sink_ready = true;
 		l->remote_tries = 0;
 		l->remote_at = (tick() + REMOTE_MS) | 1;
+		remote_started();
 		bt_link_update(BT_CONNECTED, NULL);
 	}
 	if (!l->pad_ready && l->request->mode == BT_GAMEPAD && l->channels[1].tx &&
@@ -1532,13 +1533,14 @@ static int read_frame(struct link *l) {
 	unsigned total = hdr, at = 1;
 	uint32_t deadline = tick() + 500;
 	while (at < total) {
+		/* The rest at once: taking what there is means polling for as long as the frame takes. */
+		(speaker_streaming() ? platform_bt_wait_sound : platform_bt_wait)(total - at, 20);
 		rc = platform_bt_read(frame + at, total - at);
 		if (rc < 0)
 			return rc;
 		if (!rc) {
 			if ((int32_t)(tick() - deadline) >= 0)
 				return -ETIMEDOUT;
-			platform_bt_wait(total - at, 20);
 			continue;
 		}
 		at += rc;

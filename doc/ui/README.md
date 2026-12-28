@@ -327,12 +327,13 @@ the tile. Every place but `*` can be changed; these are the defaults:
 | Left | Middle | Right |
 |---|---|---|
 | 1 Contacts | 2 Developer | 3 Agave, the web browser |
-| 4 Camera (where available) | 5 Messages | 6 App store (not on the SGOLD phones) |
+| 4 Camera (where available) | 5 Messages | 6 App store |
 | 7 Apps | 8 Mediaplayer | 9 — |
 | * Other | 0 File Explorer | # Settings |
 
-A place whose app the phone's image doesn't have (Camera on the S68, Agave and the App store on
-the SGOLD phones) is empty.
+A place whose app the phone doesn't have (Camera on the S68, Agave on the SGOLD phones without
+Bluetooth, Messages on every SGOLD phone) is empty. The App store is there on every phone, also
+in the 3×3 menu; on an SGOLD phone without Bluetooth it can't reach its server.
 
 - **Changing it:** *Options* (left softkey) on a tile: *Change* (*Assign* on an empty place) opens
   the picker of [targets](#targets), *Move*, *Remove*, and *Reset menu*, which asks first. While a
@@ -775,6 +776,22 @@ and output stay with the screen while another app is in front.
 | `artists`, `albums`, `album`, `genres`, `folders`, `playlists`, `all-songs` | Lists: artists with album and song counts; albums with cover thumbs, artist and year; album tracks with numbers and lengths; genres with counts; folders with paths; playlists; all songs with artist and length. When the library changes, an open list stays with its artist, album, genre, folder or playlist; it is empty while the library doesn't have it | Centre plays from the focused song (the list becomes the queue). Left softkey on songs: Play, Play next, Song info |
 | `queue` | Numbered queue, the current song marked with a play icon in the accent colour | Centre plays the song. Left softkey: Remove from queue, Clear queue |
 | `library-empty` | Empty state: "No music yet. Copy songs to the Music folder on the phone or the memory card" | – |
+
+#### The player of a phone that plays here
+
+While a phone or computer uses FW89 as its [Bluetooth speaker](../bluetooth.md#the-senders-player), Music is its
+player: `sender` is the first screen, also in an open Music, and the library comes back when the link ends.
+
+| Id | Screen | Keys |
+|---|---|---|
+| `sender` | As `now-playing`, without a cover, shuffle and repeat: the place in its list, playing or paused, the EQ preset; a Bluetooth icon with the device's name, always; title (scrolls; without one *Playing* or *Paused*), artist, album or else the genre; progress and times if the device tells them | As `now-playing`: Centre, Left/Right, held to seek, Up/Down. Left softkey: Equalizer, This phone's music. Every phone has these keys |
+
+- **This phone's music** opens the library, with Now playing on top when something is queued. Back leads to
+  `sender`.
+- **A song of the phone that plays**, such as a file opened in Files, has its Now playing over `sender` and pauses
+  the device. When the device plays again, `sender` is alone in front again.
+- **The idle screen's widget** has the title, the artist and the device's name in three lines. Without an artist
+  the name is the second line, without a title the first, over *Playing* or *Paused*.
 
 #### Opening a song
 

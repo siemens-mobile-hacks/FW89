@@ -300,6 +300,7 @@ no_music_hint = "Скопируйте песни в папку Music в теле
 no_music_phone = "Скопируйте песни в папку Music в телефоне"
 scanning = "Поиск музыки…"
 no_songs = "Нет песен"
+this_phone = "Музыка на телефоне"
 nothing_hint = "Опции → Медиатека"
 of = "{i} из {n}"
 unknown_artist = "Неизвестный исполнитель"

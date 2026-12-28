@@ -31,7 +31,7 @@ Started by its charger alone, a phone FW89 knows only charges
 | Sound path | stereo PCM, speaker and headset, DSP decoders | mono at 16 kHz, speaker and headset, over the DSP's IMA transport; MP3 and AAC decoded by the ARM; MIDI on the DSP | |
 | Low and empty battery alerts, automatic switch-off | yes | yes, at voltages of FW89's own; not on a phone no board knows ([above](#battery-protection)) | a real battery running out |
 | Charge-only start | yes | yes; emulator only | a phone: a start by the charger, and a switch-off with it in |
-| Web browser | Agave, preinstalled ([browser.md](browser.md)) | preinstalled on layout A; layouts B can't install it on the phone | memory for its install |
+| Web browser | Agave, preinstalled ([browser.md](browser.md)) | in the apps file of each layout; a running phone can't install it | memory for its install |
 | Chinese, Japanese and Korean text | the font preinstalled | boxes until the font is installed from its file, after an app is removed if there is no room | room in the apps area |
 | Card paging | RAM images | no | |
 | FW89 started from the memory card under the stock ([ramboot.md](ramboot.md#from-the-memory-card-s75-v47-el71-v45)) | EL71 v45, S75 v47 | no | a patch for each stock version |
@@ -79,8 +79,9 @@ Started by its charger alone, a phone FW89 knows only charges
 
 | Item | SGOLD2 | SGOLD | To do |
 |---|---|---|---|
-| Settings → Phone, Developer (release), the cell monitor | yes | no | layer 1 |
-| Apps store | over GPRS or Bluetooth | over Bluetooth, on the phones that have it | GPRS |
+| Developer in release builds | yes | yes, without the cell monitor | layer 1 |
+| Settings → Phone, the cell monitor | yes | no | layer 1 |
+| Apps store | over GPRS or Bluetooth | over Bluetooth, on the phones that have it; on the others it opens without a connection | GPRS |
 | Network time | yes | no | layer 1 |
 | Call tones: ringing, busy, waiting, failed | yes | no | layer 1; the tone generator is under *Sound* |
 

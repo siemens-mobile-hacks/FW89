@@ -1150,8 +1150,8 @@ static void borders(void) {
 	erase_to("a", 0xa1800000, 0xa1e00000);
 	erase_to("a", 0xa1e00000, 0xa1a00000);
 	erase_to("b88", 0, 0xa1800000);
-	erase_to("b88", 0, 0xa0e00000);
-	erase_to("b72", 0xa1600000, 0xa1000000);
+	erase_to("b88", 0, 0xa1200000);
+	erase_to("b72", 0xa1600000, 0xa1400000);
 }
 
 /* --- D155: another size without losing a file ---------------------------------------------- */
@@ -1267,8 +1267,8 @@ static void too_full(void) {
 static void sizes(void) {
 	change_size("a", 0xa1800000, 0xa1a00000);
 	change_size("a", 0xa1e00000, 0xa1a00000);
-	change_size("b88", 0xa0e00000, 0xa1200000);
-	change_size("b72", 0xa1400000, 0xa1200000);
+	change_size("b88", 0xa1200000, 0xa1600000);
+	change_size("b72", 0xa1600000, 0xa1200000);
 	too_full();
 }
 
@@ -1327,7 +1327,7 @@ static void spansion_die(void) {
 	untagged_blocks("b88");
 	stock_border("b88", 0xa1200000);
 	erase_to("b88", 0, 0xa1800000);
-	change_size("b88", 0xa0e00000, 0xa1200000);
+	change_size("b88", 0xa1200000, 0xa1600000);
 }
 
 int main(int argc, char **argv) {

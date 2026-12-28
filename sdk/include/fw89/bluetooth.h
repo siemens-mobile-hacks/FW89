@@ -2,6 +2,7 @@
 #pragma once
 
 #include <stdbool.h>
+#include <stdint.h>
 
 enum fw89_bt_state {
 	FW89_BT_OFF,
@@ -139,3 +140,39 @@ int fw89_bluetooth_mode(const char *address, int mode);
  * An idle radio accepts a session-only trial at 115200 or 921600..3250000.
  * A successful request returns 0. Read back the rate after READY. */
 int fw89_bluetooth_speed(unsigned baud);
+
+/* The phone that uses this one as its speaker (FW89_BT_SPEAKER), and its player (SDK 0.102).
+ * FW89_EV_SENDER tells of every change; in between, the position goes on by itself. */
+#define FW89_SENDER_TEXT     128
+#define FW89_STRUCT_V_SENDER 1
+struct fw89_sender {
+	bool keys;    /* play, pause, next and previous are for it: it was the last to play, or nothing
+	                 has played here since it connected */
+	bool control; /* fw89_sender_key() reaches it */
+	bool seek;    /* and it hasn't refused to seek */
+	bool playing;
+	bool timed;             /* position_ms is known */
+	uint32_t number, count; /* the song's place in its list, 0 when unknown */
+	uint32_t duration_ms;   /* 0 when unknown */
+	uint32_t position_ms;
+	char device[64]; /* its name, or its address */
+	/* As it reported them, "" when unknown. */
+	char title[FW89_SENDER_TEXT], artist[FW89_SENDER_TEXT], album[FW89_SENDER_TEXT];
+	char genre[FW89_SENDER_TEXT];
+};
+/* 0, or -ENOTCONN while the phone is nobody's speaker. */
+int fw89_sender_get(struct fw89_sender *out);
+
+enum fw89_sender_key {
+	FW89_SENDER_PLAY,
+	FW89_SENDER_PAUSE,
+	FW89_SENDER_NEXT,
+	FW89_SENDER_PREV,
+	/* A seek goes on until FW89_SENDER_SEEK_END. Call again at least every 2 s while the key is
+	 * held. */
+	FW89_SENDER_FORWARD,
+	FW89_SENDER_REWIND,
+	FW89_SENDER_SEEK_END
+};
+/* 0, or a negative errno: -ENOTCONN when it takes no keys. */
+int fw89_sender_key(int key);

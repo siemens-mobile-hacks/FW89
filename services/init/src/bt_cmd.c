@@ -1,12 +1,13 @@
 /* SPDX-License-Identifier: MIT */
 /*
- * fw89 bt [status|on|off|dump|bench BAUD]: the Bluetooth service from the console, the same calls as
- * Settings → Bluetooth. "on", "off" and "bench" wait up to 8 s for their state or Error. "dump"
- * logs the transport counters and the USART1, pin and PMIC OUTPORT registers.
- *   bt: address XX:XX:XX:XX:XX:XX
+ * fw89 bt [status|sender|on|off|dump|bench BAUD]: the Bluetooth service from the console, the same
+ * calls as Settings → Bluetooth. "on", "off" and "bench" wait up to 8 s for their state or Error.
+ * "dump" logs the transport counters and the USART1, pin and PMIC OUTPORT registers. "sender"
+ * prints the player of the phone that uses this one as its speaker. bt: address XX:XX:XX:XX:XX:XX
  *   bt: state NAME error N link NAME link_error N devices N
  *   bt: OK | bt: FAIL <reason>
  */
+#include <bluetooth/audio.h>
 #include <bluetooth/service.h>
 #include <platform/bluetooth.h>
 #include <stdio.h>
@@ -51,6 +52,15 @@ int bt_cmd(int argc, char *argv[]) {
 	}
 	if (!strcmp(sub, "status")) {
 		show();
+	} else if (!strcmp(sub, "sender")) {
+		static struct bt_sender p;
+		bt_sender_get(&p);
+		printf("bt: sender state=%d connected=%d keys=%d seeks=%d song=%lu/%lu at=%lu of=%lu "
+		       "timed=%d\n"
+		       "bt: title=[%s] artist=[%s] album=[%s] genre=[%s]\n",
+		        bt_sender_state(), p.connected, p.reachable, p.seeks, (unsigned long)p.number,
+		        (unsigned long)p.count, (unsigned long)p.position, (unsigned long)p.duration,
+		        p.timed, p.title, p.artist, p.album, p.genre);
 	} else if (!strcmp(sub, "dump")) {
 		platform_bt_dump("console");
 	} else if (!strcmp(sub, "on") || !strcmp(sub, "off") || (!strcmp(sub, "bench") && argc == 3)) {
@@ -73,7 +83,7 @@ int bt_cmd(int argc, char *argv[]) {
 			nanosleep(&step, NULL);
 		}
 	} else {
-		printf("bt: FAIL usage: bt [status|on|off|dump|bench BAUD]\n");
+		printf("bt: FAIL usage: bt [status|sender|on|off|dump|bench BAUD]\n");
 		return 1;
 	}
 	printf("bt: OK\n");

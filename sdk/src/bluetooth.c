@@ -5,6 +5,7 @@
 
 #ifdef FW89_SDK_BLUETOOTH
 #include <audiod/headset.h>
+#include <bluetooth/audio.h>
 #include <bluetooth/service.h>
 
 _Static_assert((int)FW89_BT_SPEAKER == (int)BT_SPEAKER, "Bluetooth profiles");
@@ -276,5 +277,59 @@ int fw89_bluetooth_speed(unsigned baud) {
 #else
 	(void)baud;
 	return -ENOTSUP;
+#endif
+}
+
+int fw89_sender_get(struct fw89_sender *out) {
+	memset(out, 0, sizeof(*out));
+#ifdef FW89_SDK_BLUETOOTH
+	_Static_assert((int)FW89_SENDER_TEXT == (int)BT_SENDER_TEXT, "Sender's texts");
+	struct bt_sender from;
+	bt_sender_get(&from);
+	if (!from.connected)
+		return -ENOTCONN;
+	struct bluetooth_details details;
+	bluetooth_details(&details);
+	if (details.name[0]) {
+		memcpy(out->device, details.name, sizeof(out->device));
+	} else {
+		struct bluetooth_status status;
+		bluetooth_status(&status);
+		memcpy(out->device, status.peer, sizeof(status.peer));
+	}
+	out->keys = bt_sender_state() >= 0;
+	out->control = from.reachable;
+	out->seek = from.reachable && from.seeks;
+	out->playing = from.plays;
+	out->timed = from.timed;
+	out->number = from.number;
+	out->count = from.count;
+	out->duration_ms = from.duration;
+	out->position_ms = from.position;
+	memcpy(out->title, from.title, sizeof(out->title));
+	memcpy(out->artist, from.artist, sizeof(out->artist));
+	memcpy(out->album, from.album, sizeof(out->album));
+	memcpy(out->genre, from.genre, sizeof(out->genre));
+	return 0;
+#else
+	return -ENOTCONN;
+#endif
+}
+
+int fw89_sender_key(int key) {
+#ifdef FW89_SDK_BLUETOOTH
+	static const uint8_t sent[] = {[FW89_SENDER_PLAY] = BT_PLAY,
+	        [FW89_SENDER_PAUSE] = BT_PAUSE,
+	        [FW89_SENDER_NEXT] = BT_NEXT,
+	        [FW89_SENDER_PREV] = BT_PREVIOUS,
+	        [FW89_SENDER_FORWARD] = BT_FORWARD,
+	        [FW89_SENDER_REWIND] = BT_REWIND,
+	        [FW89_SENDER_SEEK_END] = BT_SEEK_END};
+	if (key < 0 || key >= (int)sizeof(sent))
+		return -EINVAL;
+	return bt_sender_key(sent[key]);
+#else
+	(void)key;
+	return -ENOTCONN;
 #endif
 }

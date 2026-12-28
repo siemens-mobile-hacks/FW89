@@ -71,10 +71,10 @@ static const struct layout layouts[] = {
                 {{0, 0x20000}, {0xFE0000, 0x1000000}, {0x220000, 0x260000}, {0x200000, 0x220000},
                         {0x820000, 0x840000}, {0x260000, 0x800000},
                         {0x1800000, 0x2000000}}},
-        {"b", {{0x80000, 0x200000}, {0x220000, 0x800000}, {0x840000, 0xE00000}},
+        {"b", {{0x80000, 0x200000}, {0x220000, 0x800000}, {0x840000, 0x1200000}},
                 {{0, 0x20000}, {0x20000, 0x40000}, {0x1FC0000, 0x2000000}, {0x1FA0000, 0x1FC0000},
                         {0x200000, 0x220000}, {0x800000, 0x840000},
-                        {0xE00000, 0x1FA0000}}},
+                        {0x1200000, 0x1FA0000}}},
 };
 
 static bool in(const uint32_t (*r)[2], unsigned n, uint32_t off) {
@@ -104,7 +104,8 @@ static void check_map(const struct fw89_sgold_map *map) {
 	}
 	assert(!updater_in_runs(runs, n, UPDATER_SGOLD_BODY, 0));
 	assert(!updater_in_runs(runs, n, UPDATER_SGOLD_BODY, UINT32_MAX));
-	assert(!updater_in_runs(runs, n, UPDATER_SGOLD_BODY_END - 2, 4));
+	/* On layouts B the apps area goes on where FW89's body may end. */
+	assert(updater_in_runs(runs, n, UPDATER_SGOLD_BODY_END - 2, 4) == (l != &layouts[0]));
 
 	/* The same as upd89_check sees it: [fw_start, end) without the kept ranges and the gap. */
 	struct updater_phone phone;

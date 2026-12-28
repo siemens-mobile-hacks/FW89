@@ -296,7 +296,7 @@ bool hal_cfi_sgold_die(const struct hal_cfi_chip *c) {
 static const uint32_t update_a[][2] = {
         {0xa0080000u, 0xa00a0000u}, {0xa0840000u, 0xa0e00000u}, {0xa1000000u, 0xa1800000u}};
 static const uint32_t update_b[][2] = {
-        {0xa0080000u, 0xa0200000u}, {0xa0220000u, 0xa0800000u}, {0xa0840000u, 0xa0e00000u}};
+        {0xa0080000u, 0xa0200000u}, {0xa0220000u, 0xa0800000u}, {0xa0840000u, 0xa1200000u}};
 static struct sgold_runs sgold_update;
 
 void hal_cfi_sgold_update(bool a) {

@@ -174,9 +174,9 @@ SGOLD_MAPS = {
 }
 # The apps area (D111, D114) of each map: flash offsets, end excluded, from
 # tools/re/stock_volumes.py's apps_spans() over every dump (its --check compares). B's 800000-840000
-# is outside: it shares FW89's body's partition. The S66's audio sectors 1180000-11C0000 are apps area: the image carries both
+# is outside: it shares FW89's body's partition. No stock of B has a volume below 1200000. The S66's audio sectors 1180000-11C0000 are apps area: the image carries both
 # resources (D111), nothing reads the flash there.
-_APPS_B = [(0xA0000, 0x200000), (0x220000, 0x800000)]
+_APPS_B = [(0xA0000, 0x200000), (0x220000, 0x800000), (0xE00000, 0x1200000)]
 SGOLD_APPS = {
     'a': [(0x1000000, 0x1800000)],
     'b88': _APPS_B,
@@ -191,9 +191,9 @@ SGOLD_EXIT = {'a': (0x200000, 0x220000), 'b88': _EXIT_B, 'b72': _EXIT_B, 'b56': 
 # FW89's own disk of each map (D116, Erase drives): every sector that is neither kept (BCORE,
 # EELITE, EEFULL, EXIT, FW89's startup window 80000-A0000 and body 840000-E00000, the partition
 # tables) nor apps area, in address order. Layout A: the stock's old OS and its volumes. Layouts B:
-# the old OS before the boot window, and from the body's end to EXIT: the old OS, the volumes; the
+# the old OS before the boot window, and from the apps area's end to EXIT: the volumes; the
 # SK65's second die from its FFS's first block on.
-_DISK_B = [(0x40000, 0x80000), (0xE00000, 0x1FA0000)]
+_DISK_B = [(0x40000, 0x80000), (0x1200000, 0x1FA0000)]
 SGOLD_DISK = {
     'a': [(0x20000, 0x80000), (0xA0000, 0x200000), (0x260000, 0x800000), (0xE00000, 0xFE0000),
           (0x1800000, 0x2000000)],

@@ -14,7 +14,11 @@ bool bt_audio_full(void);
 /* Install before starting Bluetooth. Called on the radio thread, once per press. */
 enum bt_media_key {
 	BT_VOLUME_UP = 0x41, BT_VOLUME_DOWN, BT_PLAY = 0x44, BT_STOP, BT_PAUSE,
-	BT_NEXT = 0x4b, BT_PREVIOUS
+	BT_REWIND = 0x48,
+	BT_FORWARD,
+	BT_NEXT = 0x4b,
+	BT_PREVIOUS,
+	BT_SEEK_END = 0x7f /* not a key of AVRCP: lets go of the held one */
 };
 void bt_media_handler(int (*send)(enum bt_media_key));
 /* Remote volume changes in the player's 0..20 range, on the same thread. */
@@ -22,19 +26,38 @@ void bt_volume_handler(int (*send)(unsigned level));
 /* The player's level, at the start and after each change. Any thread. */
 void bt_volume_level(unsigned level);
 
-/* The player of the sender that uses the phone as its speaker: 1 it plays, 0 it doesn't, -1 the last
- * sound wasn't its, or there is no link. Any thread, as for the others unless said. */
+/* The player of the sender that uses the phone as its speaker: 1 it plays, 0 it doesn't, -1 the
+ * phone's own has the keys, or there is no link. The sender has them from connecting on, unless
+ * something plays here then, and until it does. Any thread, as for the others unless said. */
 int bt_sender_state(void);
-/* Play, pause, next or previous for it. -ENOTCONN without a remote control. */
+/* Play, pause, next, previous or a seek for it. A seek lasts until BT_SEEK_END, or two seconds
+ * after the last call for it. -ENOTCONN without a remote control. */
 int bt_sender_key(enum bt_media_key key);
 /* audiod's track of its sound, from when it has the output. On the radio thread. */
 void bt_sender_took(uint32_t track);
-/* The user's own player has opened TRACK. An older track than the sender's changes nothing. */
+/* The user's own player plays TRACK. An older track than the sender's changes nothing. */
 void bt_sender_lost(uint32_t track);
 enum bt_output { BT_OUTPUT_STOPPED, BT_OUTPUT_PLAYING, BT_OUTPUT_PAUSED };
-/* audiod paused TRACK by itself (a call or an alarm rings, the headset was unplugged) or goes on. */
+/* Each change of audiod's. It pauses the sender's track when a call or an alarm rings or the
+ * headset is unplugged. */
 void bt_sender_output(uint32_t track, enum bt_output state);
-/* Told on the radio thread when bt_sender_state() has changed. */
+enum {
+	BT_SENDER_TEXT = 128
+};
+struct bt_sender {
+	bool connected;
+	bool reachable; /* it takes keys */
+	bool seeks;     /* and hasn't refused to seek */
+	bool plays;
+	bool timed;                  /* position is known */
+	uint32_t number, count;      /* the song's place in its list, 0: not known */
+	uint32_t duration, position; /* ms. A duration of 0 isn't known */
+	/* UTF-8, "" when it told none. */
+	char title[BT_SENDER_TEXT], artist[BT_SENDER_TEXT], album[BT_SENDER_TEXT],
+	        genre[BT_SENDER_TEXT];
+};
+void bt_sender_get(struct bt_sender *out);
+/* Told on the radio thread when bt_sender_state() or what bt_sender_get() tells has changed. */
 void bt_sender_handler(void (*changed)(void));
 
 /* What plays, for a sink that shows it. */
@@ -52,7 +75,11 @@ struct bt_songs {
 void bt_song_handler(const struct bt_songs *songs);
 
 /* Received stereo PCM on the radio thread. Zero rate ends the feed. */
-void bt_speaker_handler(int (*write)(unsigned rate, const int16_t *pcm, size_t frames));
+/* MONO: the output is a mono one of 16 kHz at most. Streams of eight bands, as nearly all are, then
+ * come as mono at half their rate. */
+void bt_speaker_handler(
+        int (*write)(unsigned rate, unsigned channels, const int16_t *pcm, size_t frames),
+        bool mono);
 
 /* Zero unless the active stream accepts SBC. */
 unsigned bt_sbc_rate(void);

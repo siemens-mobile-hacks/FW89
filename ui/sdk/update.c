@@ -66,6 +66,7 @@ int fw89_update_install(const char *path, const char **why) {
 #define DONE "update.done"
 #endif
 
+/* Its size, then raw deflate (os/updater/build.sh). */
 extern const uint8_t updater_program[], updater_program_end[];
 
 /* --- The update file ------------------------------------------------------------------------ */
@@ -418,12 +419,21 @@ int fw89_update_install(const char *path, const char **why) {
 		goto out;
 	}
 	ret = -ENOMEM;
-	up.program_size = (size_t)(updater_program_end - updater_program);
+	uint32_t program_size;
+	memcpy(&program_size, updater_program, sizeof(program_size));
+	up.program_size = program_size;
 	program = aligned_alloc(32, (up.program_size + 31) & ~(size_t)31);
 	req = build_request(u, size, where->nruns + SPARE_RUNS, &up.capacity);
 	if (!program || !req)
 		goto out;
-	up.program = memcpy(program, updater_program, up.program_size);
+	const uint8_t *packed = updater_program + sizeof(program_size);
+	if (fw89_inflate(program, program_size, packed, (size_t)(updater_program_end - packed)) !=
+	        (long)program_size) {
+		ret = -EIO;
+		*why = ui_tr("update.cant_start");
+		goto out;
+	}
+	up.program = program;
 	up.request = req;
 	powerd_update_set(&up);
 	ret = ui_power_update();

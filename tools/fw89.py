@@ -1290,6 +1290,28 @@ def sgold_apps(image, packages):
     return bytes(data)
 
 
+# What a running SGOLD phone has no memory to install (doc/apps-store.md).
+SGOLD_APPS_B_PACKAGES = ('agave', 'ffmpeg')
+
+
+def sgold_apps_b(image, packages, first):
+    """The part of layouts B's apps area behind the firmware (E00000-1200000) with PACKAGES, up to
+    the last sector in use. FIRST is above any number a phone gave its own records, so that these
+    packages win over older copies in the other parts, which the file doesn't write."""
+    sys.path.insert(0, str(ROOT / 'tools/appstore'))
+    import appstore
+    lo, hi = board_images.SGOLD_APPS['b88'][-1]
+    block, start = 0x20000, 0xA0000000 + lo
+    version = re.search(r'FW89_API_VERSION_MAJOR (\d+).*?FW89_API_VERSION_MINOR (\d+)',
+                        (ROOT / 'sdk/include/fw89/version.h').read_text(), re.S)
+    core = appstore.core_description(image.with_suffix('.elf'), f'{version[1]}.{version[2]}')
+    data = bytearray(b'\xff' * (hi - lo))
+    print(appstore.install(data, start, [(start, hi - lo, block, False)], core,
+                           [Path(p).resolve() for p in packages], first=first), end='')
+    used = len(data.rstrip(b'\xff'))
+    return bytes(data[:-(-used // block) * block])
+
+
 def write_sgold_apps(image, flash_path, pattern, packages):
     """sgold_apps() written into the emulator flash FLASH_PATH and, with PATTERN, to an apps file
     for the Flasher ({from}: its flash offset in 64 KiB)."""
@@ -1363,6 +1385,12 @@ def cmd_flash(a):
             log(f'{target}')
             if a.apps_out or packages:
                 write_sgold_apps(image, target, a.apps_out, packages)
+            if a.apps_b_out:
+                names = SGOLD_APPS_B_PACKAGES
+                chosen = [p for p in packages if Path(p).stem in names]
+                if len(chosen) != len(names):
+                    raise BuildError(f'--apps-b-out needs the packages {", ".join(names)}')
+                a.apps_b_out.write_bytes(sgold_apps_b(image, chosen, int(time.time()) // 60))
             continue
         packages = [*(a.package or ()),
                     *([] if a.no_default_packages or a.config != 'fw89'
@@ -1501,6 +1529,9 @@ def main():
                     help='install this .elf, .so or .pkg89 into the apps area (D111), as the kit can')
     sp.add_argument('--no-default-packages', action='store_true',
                     help="leave out the image's default packages (OUT/packages, D131)")
+    sp.add_argument('--apps-b-out', type=Path, metavar='FILE',
+                    help="s66: also write the apps file of the SGOLD phones with a layout B, Agave and "
+                         'FFmpeg behind the firmware (doc/sgold-install.md)')
     sp.add_argument('--package-shift', type=lambda v: int(v, 0), default=0, help=argparse.SUPPRESS)
     sp.add_argument('--out', type=Path, metavar='FILE',
                     help='the flash (default OUT/flash.bin); its data image and staging '

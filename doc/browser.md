@@ -16,10 +16,9 @@ limits and its tests are in its `README.md`.
   apps that start `agave` say that it isn't installed when it is gone. An image started from RAM has no
   apps area, and too little memory to run Agave from its file as it runs other packages: linking takes
   the unpacked 3.4 MB and the 2.3 MB of the result at once. Files then says that memory is short.
-- **On the SGOLD phones** it comes with the apps file of layout A (S66 …) only. A running phone can't
-  install it from its file: that takes the unpacked 3.4 MB and the 2.3 MB of the result at once, and
-  8 MiB of memory leave 5.6. So once uninstalled it needs the apps file again, and the phones of layouts
-  B (C75 …) don't get it. While it shows a light page 4.8 MB are free,
+- **On the SGOLD phones** it comes with an apps file for the cable, one for layout A (S66 …) and one for
+  layouts B (C75 …) ([sgold-install.md](sgold-install.md)). A running phone can't install it from its file: that takes the unpacked 3.4 MB and the 2.3 MB of the result at once, and
+  8 MiB of memory leave 5.6. So once uninstalled it needs the apps file again. While it shows a light page 4.8 MB are free,
   and only light pages show as graphics. The phones without Bluetooth have
   no network and no menu entry for it.
 - **Build:** `tools/fw89.py build` runs Agave's own `Makefile` through `tools/agave/build.py`, in a copy

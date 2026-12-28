@@ -164,10 +164,17 @@ loudspeaker or the wired headphones plugged into it. On the S75 the IMS-700 Mobi
 also takes the stereo output. Pause on unplug applies as for other media. To restart a stream
 after a call or another player took the output, pause and resume on the sender.
 
+The SGOLD phones play mono at 16 kHz, on the loudspeaker and the headset. There the phone decodes only the lower
+half of the subbands, mixed to one channel, at half the rate (`bt_sbc_decode_half`, 22.05 or 24 kHz), which audiod
+resamples: the whole decoder doesn't keep up on the 104 MHz ARM. They also offer a bitpool of
+only 2–35, about 230 kbit/s: joint stereo at 53 needs 42 of the 46 kB/s that their UART carries at 460,800 baud, and
+a third of it was lost in the emulator with memory timing. Streams of four subbands, which hardly any sender
+chooses, still take the whole decoder and may break off.
+
 This mode exposes an A2DP Audio Sink (0x110B). A sender may keep the list of services it read while
 it paired and offer only those, so FW89 also answers a service search during pairing and for 2 to 8
 seconds after it, with Audio Sink, Serial Port and Object Push. The sender opens the media
-channel and sends SBC at 44.1 or 48 kHz, bitpool 2–53. The controller worker decodes whole
+channel and sends SBC at 44.1 or 48 kHz, bitpool 2–53 (2–35 on SGOLD). The controller worker decodes whole
 frames and writes a stereo PCM [feed](audiod.md#feeds). Invalid or fragmented SBC packets are
 discarded. A full feed drops frames so it cannot hold up the radio. Suspend, Close, Abort and
 link loss end the feed.
@@ -208,15 +215,42 @@ channels it opened (`17+`).
 
 #### The sender's player
 
-From the first sound of the sender until a song of the phone's own Music opens, the phone's play/pause key,
-the wired headset's button, the *Play or pause*, *Next* and *Previous* actions of Settings, Keys and the idle
-screen's left and right go to the sender. The status bar's play icon and the idle screen's player widget show
-its state. Keys inside Music are always Music's. If the sender has no remote control, all keys are Music's.
+While a sender is connected, [Music](ui/README.md#the-player-of-a-phone-that-plays-here) shows its song and
+its device name in place of the library, and works its player. The idle screen's player widget has the title
+and the artist too.
+
+From connecting on the phone's play/pause key, the wired headset's button, the *Play or pause*, *Next* and
+*Previous* actions of Settings, Keys and the idle screen's left and right go to the sender. A song of the
+phone's own that plays has them instead, until the sender plays: one that already plays when the sender
+connects, a file opened in Files, or a song started under **Options → This phone's music**. If the sender has
+no remote control, all keys are Music's.
 
 The phone is an AVRCP controller of category 1. It registers for `EVENT_PLAYBACK_STATUS_CHANGED` as soon as
 the channel is open, so it sends PLAY or PAUSE (press and release) by what the sender told. A sender that
 refuses the registration counts as playing while its stream brings sound. Android reports *paused* for sound
 without a media session, such as a game's; the icon then says so too.
+
+What it asks (`services/bluetooth/src/remote.c`), each again after the change that it tells of:
+
+| Question | When |
+| --- | --- |
+| Notifications: playback status, track, position (every 10 s) | On connecting, and after each change |
+| `GetElementAttributes`: title, artist, album, number, count, genre, length | On connecting and for each new track |
+| `GetPlayStatus`: length and position | The same, on play and pause, and after a seek |
+
+- Between two reports the phone counts the position on itself, up to the song's length.
+- Texts are UTF-8 (others are read as ISO 8859-1), cut to 127 bytes. An answer in several parts is asked for to
+  its end (`RequestContinuingResponse`).
+- A sender's *Not Provided*, Android's word for a player that tells nothing, counts as no text. The place in the
+  list is shown only for a list of two songs or more.
+- When its user changes to another player, Android ends all notifications with the status 0x16; the phone
+  asks for them again.
+- A held key is AVRCP's fast forward or rewind: pressed again each second and released at the end, by itself
+  if nothing renews it for 2 s. A sender that refuses it isn't asked again.
+- Titles aren't in the log. `fw89 bt sender` prints them on the console.
+
+Not there: the cover, which AVRCP 1.6 sends as a file (Basic Imaging over a second L2CAP channel with OBEX),
+and shuffle and repeat, which are an optional group of further questions.
 
 | On the phone | The sender |
 | --- | --- |
@@ -232,7 +266,7 @@ seconds after a pause, so when its player goes on without a new AVDTP Start, so 
 | --- | --- |
 | `the sender plays`, `the sender has paused` | What it reported |
 | `the sender doesn't tell whether it plays` | It refused the registration: the stream decides |
-| `key 44 to the sender` | A key went out: 44 play, 46 pause, 4b next, 4c previous |
+| `key 44 to the sender` | A key went out: 44 play, 46 pause, 4b next, 4c previous, 48 rewind, 49 forward (c8, c9: let go) |
 | `the sender doesn't take key 44` | It refused the key |
 
 ### Audio
@@ -458,7 +492,7 @@ and radio:
 | `--network local`, `--network reverse` | DHCP, routes, OpenSSH key login, shutdown; reverse adds DNS and HTTP |
 | `--gamepad` | Directions, buttons, release on a task switch, reconnect without a prompt |
 | `--audio sbc`, `--audio aac` | The PC starts: RTP sequence, timestamps, decoded tone, reconnect |
-| `--audio speaker` (EL71, S75) | The PC streams SBC to the loudspeaker, wired stereo headset and IMS-700 (EL71: music cable), with suspend and resume and a different recorded tone on each, one of them joint stereo at bitpool 53. Service records, absolute volume both ways, playback below full volume; play, pause and next to the sender, its state on the screen, a pulled headset, and the change to a song in Music and back |
+| `--audio speaker` (EL71, S75, S66) | The PC streams SBC to the loudspeaker, wired stereo headset and IMS-700 (EL71: music cable), with suspend and resume and a different recorded tone on each, one of them joint stereo at the highest bitpool the phone offers; no gap may add up to 100 ms. Service records, absolute volume both ways, playback below full volume; the sender's song, position, keys and seeking in Music and on the idle screen, a pulled headset, a file from Files and back, and Music after the link's end. On the S66 with memory timing, without the music cable, and without a console while the headset has its lines |
 | `--audio headphones-sbc`, `--audio headphones-aac` | The phone starts: SBC, or SBC refused and AAC |
 
 `--memory-timing` makes the memory as slow as the phone's.
@@ -487,7 +521,9 @@ sender (`--flash IMAGE` for another image). `scripts/check.sh` has rows `bluetoo
 
 - To test on a phone: the speaker mode's volume and player keys with Android. Connect, move Android's media
   slider and look for `sender set volume`; press the phone's volume keys and watch the slider; play, pause and
-  skip from the phone; start a song in Music while Android plays; let a call ring and miss it. The emulator's
+  skip from the phone; open a file in Files while Android plays; let a call ring and miss it. In Music look for the
+  title, artist and length of several Android players, a new title after each song, the position after a seek on
+  Android, and whether a held left or right seeks; change to another player on Android. The emulator's
   sender follows AOSP's source, not a real Android phone.
 - Hardware tests of the E71 and S68; headphone playback on a phone; long playback and Android
   tethering beyond the first check.
@@ -498,6 +534,9 @@ sender (`--flash IMAGE` for another image). `scripts/check.sh` has rows `bluetoo
   time, or 85 % at the full clock. A 48 kHz link for such a file would go the direct way; it needs
   the stream to be set up again between tracks.
 - Bluetooth voice (HFP and the PCM path) isn't implemented.
+- To test on a phone, SGOLD: five minutes of Android's sound. `audiod: local … live` must show `gaps=0`;
+  its `cpu` was 79 % in the emulator, `audiod: threads` has the shares. Gaps with a high `bluetooth` share mean
+  that the UART's interrupt doesn't come every third byte ([hw/bluetooth.md](hw/bluetooth.md)).
 - The BlueMoon has not run on a phone with FW89
   ([hw/bluetooth.md](hw/bluetooth.md#the-sgold-phones) says what its log must show).
 - A complete graphical KDE session (Dolphin) and AAC with PipeWire are untested.
