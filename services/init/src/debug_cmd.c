@@ -53,26 +53,7 @@
 /* A command that takes the thread's high-water mark above this prints a warning. */
 #define CMD_STACK_WARN (CMD_STACK_SIZE * 3 / 4)
 
-static long stack_high;
-
-/* The calling thread's stack bottom, size and high-water mark from procfs; -1 without
-   CONFIG_STACK_COLORATION (release builds). */
-static int stack_usage(long *size, long *used, void **base) {
-	FILE *f = fopen("/proc/self/stack", "r");
-	char line[48];
-
-	*size = *used = -1;
-	*base = NULL;
-	if (!f)
-		return -1;
-	while (fgets(line, sizeof(line), f)) {
-		sscanf(line, "StackBase: %p", base);
-		sscanf(line, "StackSize: %ld", size);
-		sscanf(line, "StackUsed: %ld", used);
-	}
-	fclose(f);
-	return *size > 0 && *used >= 0 && *base ? 0 : -1;
-}
+static size_t stack_high;
 
 static void __attribute__((noinline)) stack_touch(size_t n) {
 	char buf[n];
@@ -82,14 +63,14 @@ static void __attribute__((noinline)) stack_touch(size_t n) {
 }
 
 static void stack_check(const char *cmd) {
-	long size, used;
+	size_t size, used;
 	void *base;
 
-	if (stack_usage(&size, &used, &base) || used <= stack_high)
+	if (platform_shell_stack(&size, &used, &base) || used <= stack_high)
 		return;
 	stack_high = used;
 	if (used > CMD_STACK_WARN)
-		printf("fw89: stack high %s %ld of %ld\n", cmd, used, size);
+		printf("fw89: stack high %s %zu of %zu\n", cmd, used, size);
 }
 
 /* "stack": the high-water mark; "stack fill LEFT": use the stack down to about LEFT bytes above its
@@ -191,7 +172,7 @@ static int stack_overflow(void) {
 }
 
 static int stack_cmd(int argc, char *argv[]) {
-	long size, used;
+	size_t size, used;
 	void *base;
 	char here;
 
@@ -199,7 +180,7 @@ static int stack_cmd(int argc, char *argv[]) {
 		return stack_all();
 	if (argc == 2 && strcmp(argv[1], "overflow") == 0)
 		return stack_overflow();
-	if (stack_usage(&size, &used, &base)) {
+	if (platform_shell_stack(&size, &used, &base)) {
 		printf("fw89: stack unknown\n");
 		return -1;
 	}
@@ -207,9 +188,9 @@ static int stack_cmd(int argc, char *argv[]) {
 		uintptr_t left = strtoul(argv[2], NULL, 0), top = (uintptr_t)&here;
 		if (top - (uintptr_t)base > left)
 			stack_touch(top - (uintptr_t)base - left);
-		stack_usage(&size, &used, &base);
+		platform_shell_stack(&size, &used, &base);
 	}
-	printf("fw89: stack %ld of %ld\n", used, size);
+	printf("fw89: stack %zu of %zu\n", used, size);
 	return 0;
 }
 
