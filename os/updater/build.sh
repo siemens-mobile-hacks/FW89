@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: MIT
 #
-# Builds the updater (doc/updates.md) for an image: OUT/updater.elf and OUT/updater.bin.
+# Builds the updater (doc/updates.md) for an image: OUT/updater.elf, OUT/updater.bin and OUT/updater.z,
+# what the image carries: the size (little-endian, 32 bits) and the program as raw deflate.
 # Usage: os/updater/build.sh GEN OUT [sgold]
 # GEN is the image's boardgen output. tools/fw89.py runs this before the image, which contains the
 # result.
@@ -82,3 +83,12 @@ python3 tools/check_updater.py "$out/updater.elf" "$sdram_end"
 arm-none-eabi-objcopy -O binary -j .text "$out/updater.elf" "$out/updater.bin.tmp"
 cmp -s "$out/updater.bin.tmp" "$out/updater.bin" || cp "$out/updater.bin.tmp" "$out/updater.bin"
 rm "$out/updater.bin.tmp"
+python3 - "$out/updater.bin" "$out/updater.z" <<'PY'
+import struct, sys, zlib
+from pathlib import Path
+program, out = Path(sys.argv[1]).read_bytes(), Path(sys.argv[2])
+z = zlib.compressobj(9, zlib.DEFLATED, -15, 9)
+data = struct.pack('<I', len(program)) + z.compress(program) + z.flush()
+if not out.is_file() or out.read_bytes() != data:
+    out.write_bytes(data)
+PY

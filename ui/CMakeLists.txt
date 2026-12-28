@@ -59,7 +59,7 @@ if(FW89_TELEPHONY)
 endif()
 if(NOT FW89_SGOLD_SHELL AND NOT (FW89_SGOLD_FULL AND FW89_RAMBOOT))
 	# The updater (os/updater, doc/updates.md), which tools/fw89.py builds before the image.
-	set(updater "${FW89_OUT}/updater/updater.bin")
+	set(updater "${FW89_OUT}/updater/updater.z")
 	set(updater_asm "${CMAKE_CURRENT_BINARY_DIR}/updater_data.S")
 	file(CONFIGURE OUTPUT "${updater_asm}" @ONLY CONTENT [[
 	.section .rodata.updater_program, "a"
