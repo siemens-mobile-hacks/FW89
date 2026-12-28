@@ -19,6 +19,7 @@
 #include <siegsm/port/l1hw.h>
 
 #include "eelite.h"
+#include "eelite_copy.h"
 #include "eeprom_region.h"
 
 #define SAME_FIELD(a, b, f) (offsetof(struct a, f) == offsetof(struct b, f))
@@ -262,17 +263,18 @@ _Static_assert(L1HW_CAL_INLINE_MAX == EELITE_INLINE_MAX, "EELITE inline blocks")
 
 int l1hw_cal_eelite(uint32_t id, struct l1hw_cal_block *block) {
 	struct eelite_block e;
-	uint32_t start, size;
+	int ret = eelite_copy(id, &e);
 
-	if (!eeprom_region(true, &start, &size))
-		return -ENOENT;
-	int ret = eelite_find((const uint8_t *)(uintptr_t)start, size, id, &e);
 	if (ret != 0)
 		return ret;
 	block->size = e.size;
 	block->version = e.version;
-	memcpy(block->inline_data, e.inline_data, sizeof(block->inline_data));
-	block->data = e.data == e.inline_data ? block->inline_data : e.data;
+	if (e.data == e.inline_data) {
+		memcpy(block->inline_data, e.inline_data, sizeof(block->inline_data));
+		block->data = block->inline_data;
+	} else {
+		block->data = e.data;
+	}
 	return 0;
 }
 

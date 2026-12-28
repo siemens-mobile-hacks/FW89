@@ -133,6 +133,11 @@ path. After emulation repeat with `--verify` and the actual emulator copy as
    run on any layout ([D154](../decisions.md)). 40000–80000 on B is stock code between EELITE
    and the startup sector, as 20000–80000 is on A. The SK65's second die's first block
    2000000–2020000 is erased in the dumps but in no table entry: it stays out.
+   The first run (B) and E00000–FE0000 (A) share a partition with EELITE, as the apps area's first span on B does, so
+   nothing may read EELITE while FW89 writes there: layer 1 works on copies in RAM (`platform/gsm/eelite_copy.c`),
+   its transmit tables being looked up in every burst. A read in the partition gets the chip's status, and on a
+   Spansion it also turns DQ6, which the driver's own pair of status reads would take for the end of the operation;
+   `cfi_amd.c` makes the pair with interrupts masked.
 
    Measured with `tools/re/stock_volumes.py --check`, which computes the spans per dump
    (`apps_spans()`) and compares them with boardgen's `SGOLD_APPS`, and checks `SGOLD_DISK`

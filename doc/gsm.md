@@ -28,7 +28,7 @@ SieGSM knows nothing of FW89 or NuttX. It asks the firmware for a port, resolved
 
 | SieGSM port | FW89 implementation | Built into |
 |---|---|---|
-| `siegsm/port/l1hw.h` (TPU, RF, AFC, DSP, calibration, board, sensors, CPU) | `platform/gsm/siegsm_l1hw.c` over `hal/{tpu,rf,afc,dsp}.h`, `platform/dsp.h`, `platform/power.h`, the EELITE/EEFULL readers and `board.h`; `platform/gsm/siegsm_cpu.c` over `platform/cpu.h` | NuttX chip library (`os/nuttx/arch/pmb887x/Make.defs`) |
+| `siegsm/port/l1hw.h` (TPU, RF, AFC, DSP, calibration, board, sensors, CPU) | `platform/gsm/siegsm_l1hw.c` over `hal/{tpu,rf,afc,dsp}.h`, `platform/dsp.h`, `platform/power.h`, the EELITE (`platform/gsm/eelite_copy.c`, blocks kept in RAM) and EEFULL readers and `board.h`; `platform/gsm/siegsm_cpu.c` over `platform/cpu.h` | NuttX chip library (`os/nuttx/arch/pmb887x/Make.defs`) |
 | `siegsm/port/simhw.h` | `platform/gsm/siegsm_simhw.c` over `hal/sim.h` | chip library; `os/bare` (with `siegsm_os.c`, `siegsm_cpu.c`) for the `sim` haltest suite and the gsm-l1 payload |
 | `siegsm/port/os.h`, `siegsm/port/log.h` | `platform/gsm/siegsm_os.c` over `hal/os.h` | chip library |
 | `siegsm/port/net.h` (DNS) | `os/nuttx/siegsm/net.c` | `osmo_core` |
