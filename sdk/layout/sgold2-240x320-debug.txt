@@ -3535,6 +3535,7 @@
 .sdram_text libfw89_audiod.a client.c.obj .text.call_object 0x2596c 356
 .sdram_text libfw89_audiod.a client.c.obj .text.claim 0x258c8 164
 .sdram_text libfw89_audiod.a client.c.obj .text.send_path 0x25b0c 212
+.sdram_text libfw89_audiod.a feed.c.obj .text.audiod_feed_pending 0x1e624 140
 .sdram_text libfw89_audiod.a feed.c.obj .text.audiod_feed_probe 0x1f3b8 92
 .sdram_text libfw89_audiod.a feed.c.obj .text.audiod_feed_read_aborted 0x1f358 36
 .sdram_text libfw89_audiod.a feed.c.obj .text.audiod_feed_reader 0x1f388 48
@@ -4621,7 +4622,9 @@
 .text far call audiod_feed_abort 0x202290 8
 .text far call audiod_feed_create 0x202288 8
 .text far call audiod_feed_end 0x202278 8
+.text far call audiod_feed_pending 0x200080 8
 .text far call audiod_feed_put 0x201208 8
+.text far call audiod_feed_queued 0x201090 8
 .text far call audiod_feed_unref 0x202280 8
 .text far call audiod_platform_config 0x200030 8
 .text far call audiod_start 0x200048 8
@@ -17526,7 +17529,7 @@
 .text libfw89_sdk_impl.a download.c.obj .text.fw89_download_write 0x37d048 108
 .text libfw89_sdk_impl.a exports.c.obj .rodata.fw89_abi_structs 0x47d30c 400
 .text libfw89_sdk_impl.a exports.c.obj .rodata.fw89_abi_structs_count 0x47d304 8
-.text libfw89_sdk_impl.a exports.c.obj .rodata.fw89_exports 0x463788 10952
+.text libfw89_sdk_impl.a exports.c.obj .rodata.fw89_exports 0x2e3e00 11196
 .text libfw89_sdk_impl.a exports.c.obj .rodata.fw89_exports_count 0x47d49c 8
 .text libfw89_sdk_impl.a exports.c.obj .rodata.fw89_fw_exports 0x2ddf08 2852
 .text libfw89_sdk_impl.a exports.c.obj .rodata.fw89_fw_exports_count 0x47cd40 8
@@ -17711,6 +17714,10 @@
 .text libfw89_sdk_impl.a media.c.obj .text.str 0x4a4424 40
 .text libfw89_sdk_impl.a media.c.obj .text.top_level 0x4a4404 32
 .text libfw89_sdk_impl.a media.c.obj .text.via_bus 0x4a43d8 20
+.text libfw89_sdk_impl.a pcm.c.obj .rodata.audiod_feed_pcm_header.str1 0x2e6a64 32
+.text libfw89_sdk_impl.a pcm.c.obj .text.audiod_feed_pcm_header 0x2e69bc 168
+.text libfw89_sdk_impl.a pcm.c.obj .text.start 0x2e6abc 60
+.text libfw89_sdk_impl.a pcm.c.obj .text.writable 0x2e6a84 56
 .text libfw89_sdk_impl.a picture.c.obj .rodata.ext 0x3d63d8 72
 .text libfw89_sdk_impl.a picture.c.obj .rodata.fw89_picture_format_name.str1 0x3d6318 8
 .text libfw89_sdk_impl.a picture.c.obj .rodata.names 0x3d63ac 44
