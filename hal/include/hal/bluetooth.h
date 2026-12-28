@@ -21,6 +21,8 @@ void hal_bt_wait(size_t count, unsigned timeout_ms);
 /* The same while the caller has no command without its answer and nothing to send: a BlueMoon may go to
  * sleep. It may end early. */
 void hal_bt_wait_idle(size_t count, unsigned timeout_ms);
+/* hal_bt_wait for the rest of a packet while a sender's sound comes in: fewer interrupts on SGOLD. */
+void hal_bt_wait_sound(size_t count, unsigned timeout_ms);
 /* Ends a wait, or the next one, at once. Any thread. */
 void hal_bt_kick(void);
 /* Around the SCCU sleep, from the idle thread with IRQ masked. False: the controller is awake or

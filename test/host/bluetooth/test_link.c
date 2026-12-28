@@ -40,6 +40,7 @@ int platform_bt_write_polled(const uint8_t *data, size_t size) { return platform
 int platform_bt_read(uint8_t *data, size_t size) { (void)data, (void)size; return 0; }
 void platform_bt_wait(size_t count, unsigned ms) { (void)count, (void)ms; }
 void platform_bt_wait_idle(size_t count, unsigned ms) { (void)count, (void)ms; }
+void platform_bt_wait_sound(size_t count, unsigned ms) { (void)count, (void)ms; }
 uint64_t cpu_time_us(void) {
 	struct timespec t;
 	clock_gettime(CLOCK_MONOTONIC, &t);
