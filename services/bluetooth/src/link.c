@@ -1534,7 +1534,7 @@ static int read_frame(struct link *l) {
 	uint32_t deadline = tick() + 500;
 	while (at < total) {
 		/* The rest at once: taking what there is means polling for as long as the frame takes. */
-		platform_bt_wait(total - at, 20);
+		(speaker_streaming() ? platform_bt_wait_sound : platform_bt_wait)(total - at, 20);
 		rc = platform_bt_read(frame + at, total - at);
 		if (rc < 0)
 			return rc;

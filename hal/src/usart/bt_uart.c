@@ -49,7 +49,7 @@
 #define PIN_CALL   GPIO_KP_IN6 /* the BlueMoon's, CAPCOM1's channel 4; its rising edge wakes the phone */
 #define PIN_IRDA   GPIO_RF_STR1 /* the infrared module on the same wires; high switches it off */
 #define TX_TRIGGER 1u
-#define RX_BATCH   3u /* RTS stops the controller here */
+#define RX_BATCH   3u /* below the six bytes at which RTS stops the controller */
 #else
 /* The ordinary TXD pin is LIGHT_PWM3. BT_TX is IRDA_TX ALT2. */
 #define PIN_RX     FW89_GPIO_BT_RX
@@ -85,6 +85,9 @@ static bool dma_ok, dma_banned, dma_seen;
 static volatile bool dma_busy;
 static uint32_t dma_frames;
 static volatile unsigned wanted;
+#if BT_SGOLD
+static bool sound; /* the wait is for a packet of sound */
+#endif
 static int fault;
 static uint32_t received, sent, fault_con, refills;
 static bool kicked;
@@ -297,12 +300,12 @@ static void drain(void) {
 }
 
 #if BT_SGOLD
-/* A byte an interrupt is more than the ARM can do beside a stream's decoder. While a reader waits
- * for a packet's rest, which is on its way, they come three at a time, and the last ones singly
- * again. In the IRQ or with IRQs masked. */
+/* The stock takes a byte an interrupt, which is more than the ARM can do beside the decoder of a
+ * sender's sound. While a reader waits for the rest of such a packet they come three at a time, and
+ * the last ones singly again. In the IRQ or with IRQs masked. */
 static void batch(void) {
 	size_t have = RX_END - tail;
-	uint32_t level = wanted > have && wanted - have >= RX_BATCH ? RX_BATCH : 1;
+	uint32_t level = sound && wanted > have && wanted - have >= RX_BATCH ? RX_BATCH : 1;
 	uint32_t con = USART_RXFCON(USART1);
 	if ((con & USART_RXFCON_RXFITL) >> USART_RXFCON_RXFITL_SHIFT == level)
 		return;
@@ -558,6 +561,16 @@ void hal_bt_wait(size_t count, unsigned timeout_ms) {
 
 void hal_bt_wait_idle(size_t count, unsigned timeout_ms) {
 	wait_for(count, timeout_ms, true);
+}
+
+void hal_bt_wait_sound(size_t count, unsigned timeout_ms) {
+#if BT_SGOLD
+	sound = true;
+#endif
+	wait_for(count, timeout_ms, false);
+#if BT_SGOLD
+	sound = false;
+#endif
 }
 
 void hal_bt_kick(void) {
@@ -1238,6 +1251,11 @@ void hal_bt_wait(size_t count, unsigned timeout_ms) {
 }
 
 void hal_bt_wait_idle(size_t count, unsigned timeout_ms) {
+	(void)count;
+	(void)timeout_ms;
+}
+
+void hal_bt_wait_sound(size_t count, unsigned timeout_ms) {
 	(void)count;
 	(void)timeout_ms;
 }

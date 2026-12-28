@@ -230,18 +230,20 @@ static void half_arrives(void) {
 static void batches(void) {
 	uint8_t b[8];
 	chip = rest_arrives;
-	hal_bt_wait(7, 20);
+	hal_bt_wait_sound(7, 20);
 	expect("");
 	assert(hal_bt_read(b, sizeof(b)) == 8 && b[0] == 1 && b[7] == 8);
 
 	/* The rest doesn't come: a lone byte raises the interrupt again. */
 	chip = half_arrives;
-	hal_bt_wait(7, 20);
+	hal_bt_wait_sound(7, 20);
 	expect("RXFCON=101");
 	assert(hal_bt_read(b, sizeof(b)) == 3);
 
 	chip = NULL;
-	hal_bt_wait(1, 20);
+	hal_bt_wait_sound(1, 20);
+	expect("");
+	hal_bt_wait(7, 20); /* no sound: as the stock */
 	expect("");
 }
 

@@ -184,6 +184,10 @@ void platform_bt_wait_idle(size_t count, unsigned ms) {
 	platform_bt_wait(count, ms);
 }
 
+void platform_bt_wait_sound(size_t count, unsigned ms) {
+	platform_bt_wait(count, ms);
+}
+
 static const uint8_t *script;
 static size_t script_size;
 static unsigned script_commands, script_fails; /* the n-th of them, from 1 */
