@@ -327,12 +327,13 @@ the tile. Every place but `*` can be changed; these are the defaults:
 | Left | Middle | Right |
 |---|---|---|
 | 1 Contacts | 2 Developer | 3 Agave, the web browser |
-| 4 Camera (where available) | 5 Messages | 6 App store (not on the SGOLD phones) |
+| 4 Camera (where available) | 5 Messages | 6 App store |
 | 7 Apps | 8 Mediaplayer | 9 — |
 | * Other | 0 File Explorer | # Settings |
 
-A place whose app the phone's image doesn't have (Camera on the S68, Agave and the App store on
-the SGOLD phones) is empty.
+A place whose app the phone doesn't have (Camera on the S68, Agave on the SGOLD phones without
+Bluetooth, Messages on every SGOLD phone) is empty. The App store is there on every phone, also
+in the 3×3 menu; on an SGOLD phone without Bluetooth it can't reach its server.
 
 - **Changing it:** *Options* (left softkey) on a tile: *Change* (*Assign* on an empty place) opens
   the picker of [targets](#targets), *Move*, *Remove*, and *Reset menu*, which asks first. While a

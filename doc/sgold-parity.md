@@ -79,8 +79,9 @@ Started by its charger alone, a phone FW89 knows only charges
 
 | Item | SGOLD2 | SGOLD | To do |
 |---|---|---|---|
-| Settings → Phone, Developer (release), the cell monitor | yes | no | layer 1 |
-| Apps store | over GPRS or Bluetooth | over Bluetooth, on the phones that have it | GPRS |
+| Developer in release builds | yes | yes, without the cell monitor | layer 1 |
+| Settings → Phone, the cell monitor | yes | no | layer 1 |
+| Apps store | over GPRS or Bluetooth | over Bluetooth, on the phones that have it; on the others it opens without a connection | GPRS |
 | Network time | yes | no | layer 1 |
 | Call tones: ringing, busy, waiting, failed | yes | no | layer 1; the tone generator is under *Sound* |
 

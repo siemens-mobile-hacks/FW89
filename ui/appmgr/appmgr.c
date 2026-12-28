@@ -3069,10 +3069,10 @@ int ui_relink_test(void) {
 	return n;
 }
 
-/* The store and the browser on a phone that can't reach a network. */
+/* The browser on a phone that can't reach a network. The store keeps its place in the menu. */
 static bool lacks_network(const char *id) {
 #if defined(FW89_SGOLD_FULL) && !UI_HAS_GSM
-	return (!strcmp(id, "market") || !strcmp(id, "agave")) && !fw89_bluetooth_supported();
+	return !strcmp(id, "agave") && !fw89_bluetooth_supported();
 #else
 	(void)id;
 	return false;
