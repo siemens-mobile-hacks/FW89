@@ -86,7 +86,7 @@ struct hal_cfi_chip {
 	uint16_t device2; /* AMD: autoselect word 0x0E (the S29WS256N's 0x2230); else 0 */
 	uint16_t cmdset;
 	uint16_t buffer_size; /* write buffer, bytes */
-	uint32_t features;    /* Intel/ST PRI feature bits; 0 on AMD chips */
+	uint32_t features;    /* Intel/ST PRI bits, or PROGRAM_SUSPEND from the AMD PRI */
 	uint8_t nregions;
 	struct hal_cfi_region region[HAL_CFI_MAX_REGIONS]; /* erase blocks */
 	uint8_t nparts;
@@ -142,6 +142,24 @@ HAL_CFI_FN int hal_cfi_program(
         const struct hal_cfi_chip *chip, uint32_t addr, const void *src, size_t len);
 /* One word with the single-word program command. */
 HAL_CFI_FN int hal_cfi_program_word(const struct hal_cfi_chip *chip, uint32_t addr, uint16_t value);
+
+/*
+ * Disk program in one erase block. Start and next launch one changed buffer or word (1),
+ * finish the range (0), or fail (<0). Keep src and the writer lock until the range ends.
+ * Between launches poll until it returns 0 (call next to verify and advance) or <0 (stop).
+ * A poll that returns 1 leaves the chip busy. Only one writer, as for the stepped erase.
+ */
+int hal_cfi_program_start(
+        const struct hal_cfi_chip *chip, uint32_t addr, const void *src, size_t len);
+int hal_cfi_program_poll(void);
+int hal_cfi_program_next(void);
+/* Serialize with poll. After SUSPENDED copy once and resume before letting the writer run.
+ * An unconfirmed suspend leaves the writer polling for completion or a late suspend. */
+enum hal_cfi_access {
+	HAL_CFI_WAIT, HAL_CFI_READ, HAL_CFI_SUSPENDED, HAL_CFI_SUSPEND_TIMEOUT
+};
+enum hal_cfi_access hal_cfi_program_access(uint32_t addr, uint32_t len, bool suspend);
+void hal_cfi_program_resume(void);
 
 /* Erases the block containing addr and waits for it; an AMD sector is read back blank. */
 HAL_CFI_FN int hal_cfi_erase(const struct hal_cfi_chip *chip, uint32_t addr);

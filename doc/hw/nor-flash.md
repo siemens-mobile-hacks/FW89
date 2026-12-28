@@ -77,6 +77,24 @@ The first sequence runs through CS6 with BUSCON6 WRITE lifted at SRAM PC 0008E13
 profile below and `--trace-io EBU`, then QEMU `-d cpu,nochain -dfilter 0xa8f77c00..0xa8f7cc00`.
 The B3 addresses are the stock mapping of the second die. FW89 uses the same offsets.
 
+### Reading beside a program
+
+The Intel primary table at PRI + 5 advertises program suspend in bit 2. The stock SK65
+tests SR7 and SR2 to distinguish a suspended program from one that finished before the
+suspend arrived. The commands are B0, 70, wait for SR7, FF to read, D0, 70 to resume
+(A02020FC, A02026B0 in [sgold-flash.md](sgold-flash.md)). EL71's running buffer
+programs and the reads inside them are in fact 11. The command at the start of a
+buffer load that an interrupt cuts short is separate from a suspend after D0.
+
+On S29WS256N the PRI 1.4 byte at PRI + 0x10 (word 0x50) is 1 for program suspend.
+The [S29WS-N data sheet](https://www.infineon.com/assets/row/public/documents/10/57/infineon-s29ws256n-s29ws128n-256-128-mbit-16-8-m-x-16-bit-1.8-v-simultaneous-read-write-burst-flash-datasheet-additionaltechnicalinformation-en.pdf)
+§7.6.6 allows reads outside the target sector, with a maximum suspend latency
+(tPSL) of 20 µs. The CF75 sends B0 to the program address, waits 20 µs and resumes
+with 30 at that address (A0201410, A0201A9C). EL71's Spansion path waits the same
+time (fact 33). DQ6 stops toggling both on suspend and at completion. A resume is
+safe in that race only with no underlying suspended erase. See also libnor
+`amd_read_features()` and `nor_suspend_start()`.
+
 ### The stock file system
 
 The phones' "FFS" keeps to the EL71's program regions by its layout: records of up to 512 bytes lie
@@ -98,10 +116,20 @@ $E start nor-stock-el71 --device siemens-el71 --flash "$FW89_FULLFLASH_EL71" \
 $E start nor-stock-s75 --device siemens-s75 --flash "$FW89_FULLFLASH_S75" \
     --trace 'FLASH*' --trace-io EBU --trace-time
 # FW89's probe, program, erase and lock tests and their diagnostics
-python3 tools/emu/haltest.py --board el71 --suite cfi     # likewise s75
+python3 tools/emu/haltest.py --board el71 --suite cfi     # likewise s75, s68, c81
+# Concurrent reader, program suspend, tick, write guard and preserved regions
+python3 test/emu/nor_program.py --board sk65             # any supported phone
+python3 test/emu/nor_program.py --board s75 --spansion   # likewise c81
 # /data acceptance: pre-load, persistence, overhead, RWW proof, power cuts, fw89img verify
 python3 test/emu/nor_data.py --board el71 --runs 20       # likewise s75
 ```
+
+The CFI suite programs 27 buffers on each of the synchronous and stepped paths. A timer
+requests an interrupt 5 to 395 µs into each write. The suite reports the total write time,
+interrupts delivered and longest delay beyond the requested time. The longest interval
+with interrupts masked is a separate measure. It includes loads with no interrupt pending.
+The bare suite has no task switches. The installed test exercises the scheduler, the reader
+and the system tick. Times come from the emulator's phone clock.
 
 The emulator's chip tables are `qemu/hw/block/cfi-flash/parts.c` in pmb887x-emu, its command
 handling `intel.c` and `amd.c`. The Spansion part on an S75 (facts 27–36): `--device
@@ -161,10 +189,12 @@ compile `cfi.c` in Thumb mode to leave room for the boot stack. It owns the prob
 write policy and libnor adapter. `cfi_amd.c` guards AMD cycles, handles DYBs and polls DQ6
 (fact 36). `cfi_bus.c` owns the single store, `hal_cfi_put()`, and lifts EBU write protection
 only around that store. Each command sequence runs with
-IRQ and FIQ masked; waiting for SR.7 (Intel/ST) or for DQ6 to stop toggling (AMD) runs with IRQ enabled,
-from SRAM, and after 2 ms sleeps between polls. `hal_cfi_program()` splits at write-buffer
-boundaries (fact 12), uses 0x41/0xE9, 0x40/0xE8 or AMD's 0x25/0x29 by command set (facts 8, 33) and
-reads the data back. `platform/flashmap` splits operations at physical erase blocks (fact 14),
+IRQ and FIQ masked. Waiting for SR.7 (Intel/ST) or for DQ6 to stop toggling (AMD) runs with IRQ
+enabled except for the pairs of toggle reads. The disk scheduler executes between commands
+from a different partition ([storage](../storage.md#reading-while-a-block-is-programmed)).
+Both the scheduler and `hal_cfi_program()` split at write-buffer
+boundaries (fact 12), use 0x41/0xE9, 0x40/0xE8 or AMD's 0x25/0x29 by command set (facts 8, 33) and
+read the data back. `platform/flashmap` splits operations at physical erase blocks (fact 14),
 unlocks each block for its operation only, and panics on any address `hal_cfi_writable()`
 refuses: it allows the data region, the parts of the apps area the phone may write, the crash log's
 block, and the EEPROM window while it is open ([eefull-write.md](eefull-write.md) fact 10). In a RAM

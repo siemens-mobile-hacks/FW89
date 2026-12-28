@@ -15,7 +15,7 @@
 #define REST_US 1000u
 #define STOP_US 8000u
 #define RUN_US  4000u
-/* The bytes read beside an erase in one go, and how often the erase may spoil one. */
+/* Bound each copy and the retries if the operation changes under it. */
 #define BESIDE_BYTES 2048u
 #define BESIDE_TRIES 4u
 
@@ -25,17 +25,20 @@
 #endif
 
 static uint32_t g_ops;
+static volatile uint32_t g_epoch;
+static bool g_program, g_program_suspend_failed;
+static struct flashmap_program_stats g_program_stats;
+enum read_result { READ_NOW, READ_LATER, READ_WAITS, READ_COPIED };
 static uint64_t g_busy_us;
 static uint32_t g_lo, g_hi;
 
 /*
  * The erase under way, for reads beside it (doc/storage.md, "Reading while a block is erased").
- * Changed with hal_sched_hold(). epoch counts the changes: bytes copied between two looks at the
+ * Changed with hal_sched_hold(). g_epoch counts the changes: bytes copied between two looks at the
  * same epoch are good.
  */
 static struct {
 	enum { ERASE_NONE, ERASE_RUNS, ERASE_SUSPENDED, ERASE_ENDED } state;
-	volatile uint32_t epoch;
 	const struct hal_cfi_chip *chip;
 	uint32_t block, block_size, part, part_size;
 	uint32_t since, read_at; /* when it began to run or was suspended, and the last read */
@@ -55,6 +58,7 @@ void flashmap_get_stats(struct flashmap_stats *stats) {
 }
 
 void flashmap_reset_stats(void) {
+	g_program_stats = (struct flashmap_program_stats){0};
 	g_ops = 0;
 	g_busy_us = 0;
 	g_lo = g_hi = 0;
@@ -69,6 +73,7 @@ void flashmap_set_min_erase(uint32_t us) {
 }
 
 void flash_ops_init(void) {
+	g_program_suspend_failed = false;
 	g_suspend_failed = false;
 }
 
@@ -81,10 +86,72 @@ void flash_count(uint32_t addr, uint32_t len, uint64_t since) {
 		g_hi = addr + len - 1;
 }
 
+void flashmap_get_program_stats(struct flashmap_program_stats *stats) {
+	*stats = g_program_stats;
+	stats->suspend_failed = g_program_suspend_failed;
+}
+
+/* Publish only confirmed commands. No reader can issue B0 during setup, verification,
+ * relock or a change of buffer. A normal buffer is shorter than the OS tick, so let a
+ * ready peer run immediately and sleep only for unusually slow commands. */
+int flash_program_range(const struct hal_cfi_chip *c, uint32_t addr, const void *src, size_t len) {
+	int err = hal_cfi_program_start(c, addr, src, len);
+	while (err == 1) {
+		uint32_t since = hal_stm_us();
+		hal_sched_hold(true);
+		g_program = true;
+		g_epoch++;
+		g_program_stats.commands++;
+		hal_sched_hold(false);
+		bool yielded = false;
+		do {
+			hal_sched_hold(true);
+			err = hal_cfi_program_poll();
+			if (err != 1) {
+				g_program = false;
+				g_epoch++;
+			}
+			hal_sched_hold(false);
+			if (err == 1) {
+				if (!yielded) {
+					yielded = true;
+					g_program_stats.yields++;
+					hal_sched_yield();
+				} else if (hal_stm_us() - since > 4000u) {
+					hal_msleep(1);
+				}
+			}
+		} while (err == 1);
+		if (!err)
+			err = hal_cfi_program_next();
+	}
+	return err;
+}
+
+/* The reader resumes a program itself. Bound the copy to one piece with interrupts enabled
+ * and preemption held, so neither a slow reader nor a stream of them can strand the writer. */
+static enum read_result beside_program(uint32_t addr, void *buf, uint32_t len) {
+	uint32_t start = hal_stm_us();
+	enum hal_cfi_access access = hal_cfi_program_access(addr, len, !g_program_suspend_failed);
+	if (access == HAL_CFI_READ)
+		return READ_NOW;
+	if (access == HAL_CFI_SUSPEND_TIMEOUT)
+		g_program_suspend_failed = true;
+	if (access != HAL_CFI_SUSPENDED)
+		return READ_WAITS;
+	memcpy(buf, FLASHMAP_PTR(addr), len);
+	hal_cfi_program_resume();
+	uint32_t elapsed = hal_stm_us() - start;
+	g_program_stats.suspends++;
+	if (elapsed > g_program_stats.longest_us)
+		g_program_stats.longest_us = elapsed;
+	return READ_COPIED;
+}
+
 static void erase_state(int state, uint32_t now) {
 	g_erase.state = state;
 	g_erase.since = g_erase.read_at = now;
-	g_erase.epoch++;
+	g_epoch++;
 }
 
 /* The erase as the thread that does it sees it: 1 while it goes on. */
@@ -154,12 +221,14 @@ int flash_erase_block(const struct hal_cfi_chip *c, uint32_t start, uint32_t siz
 }
 
 /* Whether [addr, addr + len) reads as data now, and the epoch that holds for. */
-static enum { READ_NOW, READ_LATER, READ_WAITS } beside(uint32_t addr, uint32_t len, uint32_t *epoch) {
-	int r = READ_WAITS;
+static enum read_result beside(uint32_t addr, void *buf, uint32_t len, uint32_t *epoch) {
+	enum read_result r = READ_WAITS;
 
 	hal_sched_hold(true);
 	uint32_t now = hal_stm_us();
-	if (g_erase.state == ERASE_NONE || (addr < g_erase.block + g_erase.block_size &&
+	if (g_program) {
+		r = beside_program(addr, buf, len);
+	} else if (g_erase.state == ERASE_NONE || (addr < g_erase.block + g_erase.block_size &&
 	                                           g_erase.block < addr + len)) {
 		/* Not beside one, or in the block itself. */
 	} else if (addr + len <= g_erase.part || addr >= g_erase.part + g_erase.part_size) {
@@ -186,7 +255,7 @@ static enum { READ_NOW, READ_LATER, READ_WAITS } beside(uint32_t addr, uint32_t 
 			r = READ_NOW;
 		}
 	}
-	*epoch = g_erase.epoch;
+	*epoch = g_epoch;
 	hal_sched_hold(false);
 	return r;
 }
@@ -197,19 +266,23 @@ bool flash_read_beside(uint32_t addr, void *buf, size_t len) {
 
 	while (len) {
 		uint32_t n = len < BESIDE_BYTES ? len : BESIDE_BYTES, epoch;
-		int r = beside(addr, n, &epoch);
+		enum read_result r = beside(addr, to, n, &epoch);
 		if (r == READ_WAITS)
 			return false;
 		if (r == READ_LATER) {
 			hal_msleep(1);
 			continue;
 		}
-		memcpy(to, FLASHMAP_PTR(addr), n);
-		__asm__ volatile("" ::: "memory");
-		if (g_erase.epoch != epoch) {
-			if (++tries == BESIDE_TRIES)
-				return false;
-			continue;
+		if (r == READ_NOW) {
+			memcpy(to, FLASHMAP_PTR(addr), n);
+			__asm__ volatile("" ::: "memory");
+			if (g_epoch != epoch) {
+				if (++tries == BESIDE_TRIES)
+					return false;
+				continue;
+			}
+			if (g_program)
+				g_program_stats.parallel++;
 		}
 		addr += n;
 		to += n;

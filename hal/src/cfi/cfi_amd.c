@@ -28,6 +28,7 @@
 #define CMD_BUFFER_WRITE 0x29
 #define CMD_ERASE_SETUP  0x80
 #define CMD_SECTOR_ERASE 0x30
+#define CMD_SUSPEND      0xB0
 #define CMD_AUTOSELECT   0x90
 #define CMD_QUERY        0x98
 #define CMD_RESET        0xF0
@@ -114,7 +115,8 @@ HAL_RAMFUNC unsigned cfi_recover_dyb(uint32_t *sector, uint16_t *value) {
  * A program's data, a write-buffer load with its count, words and confirm (29), and the sector
  * erase (30) must lie in hal_cfi_writable(). Outside the separate DYB sequence, DYB entry is
  * refused. PPB, PPB lock, lock register, password, Secured Silicon and configuration-register
- * commands, unlock bypass, chip erase (10) and suspend/resume are refused.
+ * commands, unlock bypass and chip erase (10) are refused. A suspend or resume must name
+ * the exact address the program scheduler has opened for it.
  */
 HAL_RAMFUNC bool cfi_amd_allowed(unsigned window, uint32_t addr, uint16_t value) {
 	struct guard *g = &g_guard[window & 1];
@@ -154,6 +156,10 @@ HAL_RAMFUNC bool cfi_amd_allowed(unsigned window, uint32_t addr, uint16_t value)
 	}
 	switch (g->state) {
 		case IDLE:
+			/* A standalone 30 is a resume only for this program. A sector erase
+			 * still needs its entire unlock sequence, below. */
+			if (value == CMD_SUSPEND || value == CFI_AMD_RESUME)
+				return writable && addr == cfi_suspended();
 			if (value == CMD_UNLOCK1) {
 				g->state = UNLOCK1;
 				return true;

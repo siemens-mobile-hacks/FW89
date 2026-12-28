@@ -100,6 +100,9 @@ target_compile_options(test_cfi_intel PRIVATE -g -O1 -Wall -Wextra -Werror
 target_link_options(test_cfi_intel PRIVATE ${FW89_FLASHMAP_SANITIZE})
 target_link_libraries(test_cfi_intel PRIVATE Threads::Threads)
 add_test(NAME flashmap.cfi_intel COMMAND test_cfi_intel)
+# A panic ends the process with the interrupted writer still on its stack.
+add_test(NAME flashmap.program_panic COMMAND test_cfi_intel panic 0)
+add_test(NAME flashmap.program_panic_pending COMMAND test_cfi_intel panic 1)
 
 # S66 uses fixed Intel NOR bounds rather than board-generated data regions.
 add_executable(test_cfi_s66 test_cfi_s66.c "${gen}/board.h"

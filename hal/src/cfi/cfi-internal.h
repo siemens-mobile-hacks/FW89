@@ -28,6 +28,8 @@
 #define CFI_AMD_DQ1 (1u << 1) /* write-buffer abort */
 #define CFI_AMD_DQ5 (1u << 5) /* exceeded timing limits */
 #define CFI_AMD_DQ6 (1u << 6) /* toggles while busy */
+#define CFI_AMD_SUSPEND_US 20u
+#define CFI_AMD_RESUME     0x30
 
 /* cfi_bus.c */
 HAL_CFI_FN uint16_t cfi_get(uint32_t addr);
@@ -67,7 +69,7 @@ HAL_CFI_FN bool cfi_apps_opened(uint32_t addr, uint32_t len);
 /* cfi.c, flash images but the SGOLD's: [addr, addr + len) lies in the open data region. */
 HAL_CFI_FN bool cfi_disk_opened(uint32_t addr, uint32_t len);
 
-/* cfi.c: the block of an erase that is suspended or was told to suspend, or 0. */
+/* cfi.c: the address of a program or erase told to suspend, until resume or completion. */
 HAL_CFI_FN uint32_t cfi_suspended(void);
 
 /* Intel lock change inside an already checked block, IRQ masked. */

@@ -226,6 +226,24 @@ class FlashWrites(unittest.TestCase):
     def guard(self, lines):
         return check.check_guard(check.functions('\n'.join(lines)), self.ADDR)
 
+    def test_interworking_literals(self):
+        symbols = (' 1: 0008943d 180 FUNC GLOBAL DEFAULT 5 hal_cfi_writable\n'
+                   ' 2: 0008aec0 368 FUNC GLOBAL DEFAULT 5 hal_cfi_put\n'
+                   ' 3: 00000000 0 NOTYPE GLOBAL DEFAULT UND hal_panic\n')
+        with patch.object(check.subprocess, 'run') as run:
+            run.return_value.stdout = symbols
+            addresses = check.addresses_of('image.elf', check.GUARD)
+        self.assertEqual(addresses, {'hal_cfi_writable': 0x8943d, 'hal_cfi_put': 0x8aec0})
+        for name, line, pool in (
+                ('hal_cfi_writable', '8af78:\tldr\tr3, [pc, #192]\t@ 8b040 <hal_cfi_put+0x180>', '8b040'),
+                ('hal_cfi_put', '89dec:\tldr\tr3, [pc, #32]\t@ (89e10 <intel_program_fill+0x44>)', '89e10')):
+            target = name, addresses[name]
+            code = [line, '89df0:\tblx\tr3']
+            literal = f'{pool}:\t.word\t0x{target[1]:08x}'
+            self.assertEqual(check.references(code + [literal], target), [0])
+            self.assertFalse(check.references(code + [literal], (name, target[1] ^ 1)))
+            self.assertFalse(check.references([literal], target))
+
     def test_guard(self):
         self.assertEqual(self.guard(self.PUT), [])
 

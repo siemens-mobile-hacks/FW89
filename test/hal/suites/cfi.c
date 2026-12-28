@@ -174,10 +174,23 @@ static void shot(int irq, void *arg) {
 	GPTU_T012RUN(GPTU0) = GPTU_T012RUN_T2ACLRR;
 }
 
+static int stepped_program(uint32_t addr) {
+	int r = hal_cfi_program_start(&chip, addr, pattern, BUFFER);
+	while (r == 1) {
+		do {
+			r = hal_cfi_program_poll();
+		} while (r == 1);
+		if (!r)
+			r = hal_cfi_program_next();
+	}
+	return r;
+}
+
 /* An interrupt during a buffer's load is served within it, and the data still arrives whole
  * (nor-flash.md fact 39). Buffers of 32 words are too short to break off. */
-static void test_load_interrupted(uint32_t blk) {
-	uint32_t longest, before, restarts, a = blk + 16 * BUFFER;
+static void test_load_interrupted(uint32_t blk, bool stepped) {
+	uint32_t longest, before, restarts, a = blk + (stepped ? 48 : 16) * BUFFER;
+	uint32_t shots = 0, worst = 0, total = 0;
 
 	GPTU_CLC(GPTU0) = 1 << MOD_CLC_RMC_SHIFT;
 	GPTU_T012RUN(GPTU0) = GPTU_T012RUN_T2ACLRR | GPTU_T012RUN_T2BCLRR;
@@ -190,8 +203,17 @@ static void test_load_interrupted(uint32_t blk) {
 	/* The verify and the command come first: shots from early to late, one of them in the load. */
 	for (uint32_t us = 5; us <= 400; us += 15) {
 		GPTU_T2(GPTU0) = 0u - FPI2_MHZ * us;
+		shot_us = 0;
+		uint32_t start = hal_stm_us();
 		GPTU_T012RUN(GPTU0) = GPTU_T012RUN_T2ASETR;
-		int ret = hal_cfi_program(&chip, a, pattern, BUFFER);
+		int ret = stepped ? stepped_program(a) : hal_cfi_program(&chip, a, pattern, BUFFER);
+		total += hal_stm_us() - start;
+		if (shot_us) {
+			uint32_t elapsed = shot_us - start;
+			if (elapsed > us + worst)
+				worst = elapsed - us;
+			shots++;
+		}
 		if (ret || !equal(a, pattern, BUFFER)) {
 			tap_ok(false, "a shot after %lu us: program %d", (unsigned long)us, ret);
 			break;
@@ -202,9 +224,12 @@ static void test_load_interrupted(uint32_t blk) {
 	hal_irq_disable(SHOT);
 	hal_irq_attach(SHOT, NULL, NULL);
 	hal_cfi_load_stats(&longest, &restarts);
-	tap_ok(shot_us != 0, "interrupts served while programming");
+	tap_ok(shots != 0, "interrupts served while programming");
 	tap_ok(BUFFER == 64 ? restarts == before : restarts > before,
 	        "a waiting interrupt breaks off the load");
+	tap_diag("emulated %s: %lu us writing, %lu IRQs, longest delay %lu us",
+	        stepped ? "stepped" : "synchronous", (unsigned long)total, (unsigned long)shots,
+	        (unsigned long)worst);
 	tap_diag("emulated: longest load with IRQ off %lu us, %lu broken off", (unsigned long)longest,
 	        (unsigned long)(restarts - before));
 }
@@ -297,7 +322,8 @@ HALTEST_SUITE(cfi) {
 	}
 	test_locks(blk);
 	test_program(blk, fw89_board()->flash_block);
-	test_load_interrupted(blk);
+	test_load_interrupted(blk, false);
+	test_load_interrupted(blk, true);
 	test_errors(blk);
 	test_suspend(blk, fw89_board()->flash_block);
 	test_cleanup(blk);

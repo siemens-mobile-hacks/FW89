@@ -2,7 +2,8 @@ SPDX-License-Identifier: MIT
 
 FW89 checks every bus access and polls lock status. A buffer can contain just one
 word. Keep the stock AMD confirm address and leave a failed buffer setup alone
-until reset (doc/hw/nor-flash.md, facts 33 and 39, doc/hw/sgold-flash.md).
+until reset. Suspend and resume at the program address, and on Intel clear status
+only after an error (doc/hw/nor-flash.md, doc/hw/sgold-flash.md).
 
 --- a/nor.h
 +++ b/nor.h
@@ -33,6 +34,12 @@ until reset (doc/hw/nor-flash.md, facts 33 and 39, doc/hw/sgold-flash.md).
 @@ -268 +268 @@
 -	nor_write_word(die, program->offset, AMD_WRITE_BUFFER_CONFIRM);
 +	nor_write_word(die, base, AMD_WRITE_BUFFER_CONFIRM);
+@@ -331 +331 @@
+-	nor_write_word(die, amd_get_command_base(operation->status_offset), AMD_SUSPEND);
++	nor_write_word(die, operation->result.offset, AMD_SUSPEND);
+@@ -335 +335 @@
+-	nor_write_word(die, amd_get_command_base(operation->status_offset), AMD_RESUME);
++	nor_write_word(die, operation->result.offset, AMD_RESUME);
 --- a/nor-intel.c
 +++ b/nor-intel.c
 @@ -207 +207 @@
@@ -47,3 +54,12 @@ until reset (doc/hw/nor-flash.md, facts 33 and 39, doc/hw/sgold-flash.md).
 +	if (!intel_wait_buffer(die, program->offset))
 @@ -305 +303,0 @@
 -	}
+@@ -345,2 +343,4 @@
+-	intel_reset(die, operation->status_offset);
+-	nor_status_t result = intel_decode_status(status);
++	nor_status_t result = intel_decode_status(status);
++	if (result != NOR_STATUS_DONE)
++		nor_write_word(die, operation->status_offset, INTEL_CLEAR_STATUS);
++	nor_write_word(die, operation->status_offset, INTEL_READ_ARRAY);
+@@ -356 +355,0 @@
+-	nor_write_word(die, operation->status_offset, INTEL_CLEAR_STATUS);

@@ -422,7 +422,8 @@ statically too, the stock at a difference of 16 erases. sieffs: after a reclaim,
 Every program and erase of the data region (and EXIT's erase, through `fw89_data_hold()`) runs under
 one lock, and a counter is odd while anything holds it. A read copies from the uncached data banks
 without the lock if the counter is even before the copy and the same after it, and no NOR operation
-is in progress; otherwise it reads beside an erase, as below, or under the lock. A mount makes about 200,000 reads on the S66, and
+is in progress. Otherwise it reads beside a program or erase, as below, or under the lock.
+A mount makes about 200,000 reads on the S66, and
 a mutex on ARMv5 is software atomics, so the lock would dominate the mount.
 
 | | Counter, lock | Mount time, without against with the lock (emulator, memory timing on) |
@@ -433,10 +434,38 @@ a mutex on ARMv5 is software atomics, so the lock would dominate the mount.
 The crash writer masks interrupts for each operation and leaves every partition in read-array mode,
 so it needs no count.
 
+### Reading while a block is programmed
+
+On both phone families `flash_program_range()` starts a command and publishes it after the
+buffer confirm or the single-word write. The writer gives a ready thread at its priority a turn
+and polls with interrupts enabled. A normal program takes less than the OS tick (10 ms).
+The writer sleeps between polls only if a command takes over 4 ms. It withdraws the command
+before verifying or loading another. The caller keeps the write lock, the source buffer and
+the block until the last readback and relock. EXIT, the updater, the apps installer and the
+EEPROM windows use the synchronous path.
+
+The scheduler uses libnor's `nor_program_start_in_parts()`, `nor_poll()` and
+`nor_get_read_access()`. Each command describes the current partition and excludes the
+whole physical block, including bytes outside the buffer. A read in another partition
+or on another die needs no command. The same-partition path requires the CFI program
+suspend bit. On Spansion it also requires the known S29WS256N command set. See the
+[command sequences](hw/nor-flash.md#reading-beside-a-program).
+
+The reader asks libnor to suspend, copies up to 2 KiB and resumes before letting another
+task run. IRQs run during the wait and copy. Only one pause is allowed per command.
+If the chip does not confirm within 200 µs, the reader takes the ordinary lock path and no
+more programs are suspended until restart. The writer handles a late acknowledgement.
+Only time spent running counts toward the program timeout. The crash writer also handles
+a suspended program before writing EXIT.
+
+This is an MTD read path. Separate mounted volumes can use it while sharing a chip.
+The file system still serializes access to a volume's changing indexes and scratch buffers.
+The debug command `fw89 rww program` checks a known file extent directly at the MTD layer
+while another thread writes, then checks the files through sieffs.
+
 ### Reading while a block is erased
 
-An erase takes about a second by the chips' tables, and every other operation a few milliseconds at
-most. So only an erase lets readers in. A reader has two things in its way: the file system, whose
+An erase takes about a second by the chips' tables. A reader has two things in its way: the file system, whose
 tables a write is changing, and the chip, whose busy partition returns status instead of data.
 
 **The file system.** A reclaim is two halves (`sieffs_gc_begin()`, `sieffs_gc_end()`). The first
@@ -452,7 +481,7 @@ while the first half moves records. A reclaim that is only found necessary insid
 one that replaces a large file in a single write, still erases inside it, with the volume held.
 
 **The chip.** `flashmap_erase()` publishes the block it erases and polls it. A read of `/data` then
-goes one of three ways (`flashmap_read_beside_erase()`):
+goes one of three ways (`flashmap_read_beside()`):
 
 | The bytes are in | The read |
 |---|---|
@@ -462,7 +491,7 @@ goes one of three ways (`flashmap_read_beside_erase()`):
 
 The thread that erases resumes it (`0xD0`): 1 ms after the last read, or after 8 ms in any case. It
 then runs for at least 4 ms before the next read may suspend it, so an erase always ends, in at most
-three times its own length. AMD chips (the S75's Spansion) aren't suspended.
+three times its own length. Erases on Spansion chips always run to completion.
 
 What counts is where every byte a call needs is, not only the file's. Opening a file reads the
 records of its directory, which every change in the directory writes anew somewhere else.
@@ -476,9 +505,9 @@ records of its directory, which every change in the directory writes anew somewh
 | the MTD's lock (`fw89_data.c`) | programs, erases, `fw89_data_hold()`, reads that have to wait | each operation |
 | the flash lock (`flashmap.c`) | programs and erases of `/data` and of the apps area | each operation |
 
-The erase's state itself has no lock: a reader and the erasing thread change it with preemption off,
-and each change counts up. A reader copies at most 2 KiB at a time and then looks at the count: if it
-changed, the erase went on or ended under the copy, which is made again, and after four tries the read
+The program and erase states share a counter. A reader and the writer change them with preemption
+off, and each change counts up. A reader copying with preemption on checks the count after at most
+2 KiB. If it changed, the operation may have ended under the copy. After four tries the read
 waits like one that can't go beside. A read that waits for the MTD's lock looks again every 10 ms.
 
 **What can go wrong:**
@@ -513,8 +542,9 @@ times`). With the switch on the music must not stop, the copied files must read 
 
 `flashmap.cfi_intel` runs a writer and two readers against a model of the EL71's chip, switched at
 any point and in the middle of copies, and the faults above; `sieffs.binding.erase.*` reads the volume
-during each erase of a full drive; `nor-data` reads a file in the emulator while another partition is
-erased. The emulated chip erases at once, so no suspend is tested there.
+during each erase of a full drive. In the emulator `nor-data` reads a file while a block is
+erased, with erase suspend both on and off. It checks the bytes, independently of whether
+the file and the erase happen to share a partition.
 
 The SGOLD phones share this code (`platform/flashmap/flash_ops.c`): a read of another partition, or on
 the SK65 of the other die, goes beside the erase, and otherwise waits for `bus_lock`.

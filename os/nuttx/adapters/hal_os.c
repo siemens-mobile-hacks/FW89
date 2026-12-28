@@ -4,6 +4,7 @@
 
 #include <assert.h>
 #include <errno.h>
+#include <sched.h>
 #include <stdarg.h>
 #include <stdio.h>
 #include <stdint.h>
@@ -177,6 +178,10 @@ void hal_sched_hold(bool on) {
 		sched_lock();
 	else
 		sched_unlock();
+}
+
+void hal_sched_yield(void) {
+	sched_yield();
 }
 
 struct os_timer {

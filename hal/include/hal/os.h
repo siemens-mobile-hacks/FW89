@@ -101,6 +101,8 @@ void hal_sem_post(hal_sem_t *s);
 
 /* While held, no other thread runs; interrupts do. The holder must not sleep. */
 void hal_sched_hold(bool on);
+/* Give another ready thread at this priority a turn without waiting for a timer tick. */
+void hal_sched_yield(void);
 
 /*
  * A one-shot timer. fn(arg) runs in interrupt context, so nothing in it may block. Starting one that

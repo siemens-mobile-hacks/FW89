@@ -66,6 +66,9 @@ void hal_msleep(uint32_t ms) {
 	g_now += ms * 1000;
 }
 
+void hal_sched_yield(void) {
+}
+
 void hal_sched_hold(bool on) {
 	(void)on;
 }
@@ -313,7 +316,7 @@ static void test_failures(void) {
 	CHECK(hal_cfi_program(&c, s, buf, sizeof(buf)) == 0, "a program held off past its time-out");
 	CHECK(g_held_off_at == 0 && !amd_busy(s), "held off once");
 	CHECK(hal_cfi_suspend(&c, s) == HAL_CFI_ERR_PARAM && hal_cfi_resume(&c, s) == HAL_CFI_ERR_PARAM,
-	        "no suspend on AMD");
+	        "no erase suspend on AMD");
 	CHECK(amd_bad == 0, "the model refused: %s", amd_bad_what);
 }
 
@@ -336,6 +339,56 @@ static void test_read_while_write(void) {
 
 static uint32_t now(void) {
 	return g_now;
+}
+
+static void test_program_suspend(void) {
+	uint32_t base = volume("FFS_0")->start;
+	uint32_t at = base + 0x1040, other = base ^ 0x20000u;
+	struct hal_cfi_chip c;
+	uint8_t data[64] = {0x42};
+	CHECK(!hal_cfi_probe(base, &c) && (c.features & HAL_CFI_FEAT_PROGRAM_SUSPEND),
+	        "PRI program suspend");
+	amd_clock_us = now;
+	for (unsigned i = 0; i < 2; i++, at += AMD_PAGE) {
+		amd_inject_next = i ? AMD_FINISH_ON_SUSPEND : AMD_OK;
+		CHECK(hal_cfi_program_start(&c, at, data, sizeof(data)) == 1, "program launch");
+		CHECK(hal_cfi_program_access(base, 2, true) == HAL_CFI_WAIT, "target sector excluded");
+		CHECK(hal_cfi_program_access(base ^ AMD_BANK_SIZE, 2, true) == HAL_CFI_READ,
+		        "another bank");
+		amd_log_clear();
+		CHECK(hal_cfi_program_access(other, 2, true) == HAL_CFI_SUSPENDED, "B0");
+		CHECK(amd_chip_read(other) == (amd_mem(other)[0] | amd_mem(other)[1] << 8),
+		        "array in the same bank");
+		hal_cfi_program_resume();
+		CHECK(amd_nlog == 2 && cycle(0, at, 0xB0) && cycle(1, at, 0x30), "resume at target");
+		int err;
+		while ((err = hal_cfi_program_poll()) == 1)
+			;
+		CHECK(!err && !hal_cfi_program_next() && !memcmp(amd_mem(at), data, sizeof(data)),
+		        "completed program");
+	}
+
+	/* A steady DQ6 before B0 means completion. After B0 it is ambiguous. Also make
+	 * sure the reader leaves errors found by this status check for the writer. */
+	CHECK(hal_cfi_program_start(&c, at, data, sizeof(data)) == 1, "completion before B0");
+	amd_complete(at);
+	amd_log_clear();
+	CHECK(hal_cfi_program_access(other, 2, true) == HAL_CFI_WAIT && !amd_nlog,
+	        "no suspend after completion");
+	CHECK(!hal_cfi_program_poll() && !hal_cfi_program_next(), "consumed completion");
+	for (unsigned i = 0; i < 2; i++) {
+		at += AMD_PAGE;
+		amd_inject_next = i ? AMD_ABORT : AMD_DQ5;
+		CHECK(hal_cfi_program_start(&c, at, data, sizeof(data)) == 1, "failing program");
+		amd_log_clear();
+		CHECK(hal_cfi_program_access(other, 2, true) == HAL_CFI_WAIT, "failed before B0");
+		CHECK(hal_cfi_program_poll() == (i ? HAL_CFI_ERR_SEQUENCE : HAL_CFI_ERR_PROGRAM),
+		        "writer saw the program error");
+		CHECK(!hal_cfi_busy() && !amd_busy(at) && amd_nlog == (i ? 3u : 1u),
+		        "only the error reset was sent");
+	}
+	amd_clock_us = NULL;
+	CHECK(!amd_bad && !amd_early, "suspend: %s", amd_bad_what);
 }
 
 /* The first look at the status comes 4 us after a buffer program and an erase, as the stock's. */
@@ -959,6 +1012,7 @@ int main(void) {
 	test_protected();
 	test_failures();
 	test_read_while_write();
+	test_program_suspend();
 	test_first_look();
 	test_guard();
 	test_all_protected();

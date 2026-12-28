@@ -357,11 +357,12 @@ HAL_RAMFUNC bool hal_cfi_writable(uint32_t addr, uint32_t len) {
 #endif
 }
 
-/* The erase of hal_cfi_erase_start(): when it last started to run, how long it ran before that, and
- * its block from the suspend command until it runs again or has ended, for the crash writer. */
+/* The address sent B0, including a suspend still pending, for the guard and crash writer. */
+static volatile uint32_t g_suspended;
+
+/* The erase of hal_cfi_erase_start(): when it last started to run and how long it ran before. */
 static struct {
 	uint32_t since, ran;
-	volatile uint32_t suspended;
 } g_erase;
 
 static HAL_ALWAYS_INLINE void put(uint32_t addr, uint16_t value) {
@@ -521,8 +522,15 @@ HAL_RAMFUNC int hal_cfi_settle(void) {
 	if (g_stuck.state == STUCK_RESET)
 		return HAL_CFI_ERR_BUSY;
 	if (g_stuck.amd) {
-		if (cfi_amd_poll(g_stuck.sector, g_stuck.addr, g_stuck.erase) == 1)
+		int r = cfi_amd_poll(g_stuck.sector, g_stuck.addr, g_stuck.erase);
+		if (r == 1)
 			return HAL_CFI_ERR_BUSY;
+		if (!r && g_suspended) {
+			hal_cfi_command(g_suspended, CFI_AMD_RESUME);
+			g_suspended = 0;
+			return HAL_CFI_ERR_BUSY;
+		}
+		g_suspended = 0;
 		g_stuck.state = STUCK_NONE;
 		g_busy = 0;
 		return 0;
@@ -533,6 +541,15 @@ HAL_RAMFUNC int hal_cfi_settle(void) {
 	irq_restore(s);
 	if (!(sr & HAL_CFI_SR_READY))
 		return HAL_CFI_ERR_BUSY;
+	if (g_suspended && (sr & (HAL_CFI_SR_PROG_SUSPEND | HAL_CFI_SR_ERASE_SUSPEND))) {
+		s = irq_mask();
+		put(g_suspended, CMD_CONFIRM);
+		put(g_suspended, CMD_READ_STATUS);
+		g_suspended = 0;
+		irq_restore(s);
+		return HAL_CFI_ERR_BUSY;
+	}
+	g_suspended = 0;
 	finish(g_stuck.addr, sr);
 	return 0;
 }
@@ -669,8 +686,11 @@ HAL_RAMFUNC static int read_query(uint32_t q, struct hal_cfi_chip *chip) {
 	bool v14 = query_byte(q, pri + 4) >= '4';
 	chip->nparts = 0;
 	if (chip->cmdset == HAL_CFI_CMDSET_AMD) {
-		if (v14)
+		if (v14) {
+			if (query_byte(q, pri + AMD_PRIMARY_PROGRAM_SUSPEND) == 1)
+				chip->features = HAL_CFI_FEAT_PROGRAM_SUSPEND;
 			parse_banks(q, pri, chip);
+		}
 		return whole_chip_unless_covered(chip);
 	}
 	chip->features = query_le(q, pri + 5, 4);
@@ -897,40 +917,44 @@ HAL_RAMFUNC static uint32_t abort_address(uint32_t addr) {
 #endif
 }
 
-HAL_RAMFUNC int cfi_program_start(const struct hal_cfi_chip *chip, uint32_t addr,
-        const uint8_t *src, uint32_t len, enum cfi_program_mode mode) {
+/* The panic writer cannot call memset in flash. Build only the fields the command
+ * driver needs, for aligned, complete words. libnor prepares its own disk programs. */
+HAL_RAMFUNC static void prepare_words(
+        nor_program_t *p, uint32_t addr, const uint8_t *src, uint32_t len) {
+	p->offset = addr;
+	p->data = src;
+	p->word_count = p->data_words = len / 2;
+	p->first_word = (uint16_t)(src[0] | src[1] << 8);
+	p->last_word = (uint16_t)(src[len - 2] | src[len - 1] << 8);
+}
+
+HAL_RAMFUNC static int load_program(
+        const struct hal_cfi_chip *chip, nor_program_t *p, enum cfi_program_mode mode) {
 	const nor_die_t *die = chip->cmdset == HAL_CFI_CMDSET_INTEL_PERF ? &g_m18 : &g_extended;
-	/* Aligned complete words only. Avoid a structure clear that calls memset in flash
-	 * from the panic writer. libnor sets filled_count when it starts the command. */
-	nor_program_t program;
-	program.offset = addr;
-	program.data = src;
-	program.data_words = len / 2;
-	program.word_count = mode == CFI_EXIT_BUFFER ? chip->buffer_size / 2 : len / 2;
-	program.buffered = mode != CFI_WORD;
-	program.first_word = (uint16_t)(src[0] | src[1] << 8);
-	program.last_word = (uint16_t)(src[len - 2] | src[len - 1] << 8);
-	uint32_t other = mode == CFI_BUFFER ? abort_address(addr) : 0;
+	uint32_t other = mode == CFI_BUFFER ? abort_address(p->offset) : 0;
+	p->buffered = mode != CFI_WORD;
+	if (mode == CFI_EXIT_BUFFER)
+		p->word_count = chip->buffer_size / 2;
 	uint32_t s = irq_mask(), since = cfi_time_us();
 	nor_status_t result;
 
 	if (amd(chip)) {
-		result = amd_program_start(die, NOR_SPACE_ARRAY, &program);
+		result = amd_program_start(die, NOR_SPACE_ARRAY, p);
 	} else {
-		result = intel_program_start(die, NOR_SPACE_ARRAY, &program);
+		result = intel_program_start(die, NOR_SPACE_ARRAY, p);
 		unsigned restarts = 0;
-		while (result == NOR_STATUS_DONE && program.filled_count < program.word_count) {
-			if (other && program.filled_count + LOAD_FINISH <= program.word_count &&
+		while (result == NOR_STATUS_DONE && p->filled_count < p->word_count) {
+			if (other && p->filled_count + LOAD_FINISH <= p->word_count &&
 			        restarts < LOAD_RESTARTS && cfi_irq_waiting(s)) {
-				intel_program_abort(die, &program);
+				intel_program_abort(die, p);
 				load_unmask(s, since);
 				restarts++;
 				g_load_restarts++;
 				s = irq_mask();
 				since = cfi_time_us();
-				result = intel_program_start(die, NOR_SPACE_ARRAY, &program);
+				result = intel_program_start(die, NOR_SPACE_ARRAY, p);
 			} else {
-				intel_program_fill(die, &program);
+				intel_program_fill(die, p);
 			}
 		}
 	}
@@ -938,25 +962,41 @@ HAL_RAMFUNC int cfi_program_start(const struct hal_cfi_chip *chip, uint32_t addr
 	return result == NOR_STATUS_DONE ? 0 : HAL_CFI_ERR_TIMEOUT;
 }
 
-HAL_RAMFUNC static int program_one(const struct hal_cfi_chip *chip, uint32_t addr,
-        const uint8_t *src, uint32_t len, bool buffered) {
+HAL_RAMFUNC int cfi_program_start(const struct hal_cfi_chip *chip, uint32_t addr,
+        const uint8_t *src, uint32_t len, enum cfi_program_mode mode) {
+	nor_program_t p;
+	prepare_words(&p, addr, src, len);
+	return load_program(chip, &p, mode);
+}
+
+HAL_RAMFUNC static int launch(const struct hal_cfi_chip *chip, nor_program_t *p, bool buffered) {
 	busy_begin();
 	g_last_phase = buffered ? HAL_CFI_PHASE_BUFFER_SETUP : HAL_CFI_PHASE_WORD;
-	if (cfi_program_start(chip, addr, src, len, buffered ? CFI_BUFFER : CFI_WORD)) {
+	if (load_program(chip, p, buffered ? CFI_BUFFER : CFI_WORD)) {
 		g_last_sr = 0;
 		g_last_us = 0;
 		g_stuck.state = STUCK_RESET;
 		return HAL_CFI_ERR_TIMEOUT;
 	}
+	if (amd(chip) && buffered)
+		await_status();
+	if (buffered)
+		g_last_phase = HAL_CFI_PHASE_BUFFER;
+	return 0;
+}
+
+HAL_RAMFUNC static int program_one(const struct hal_cfi_chip *chip, uint32_t addr,
+        const uint8_t *src, uint32_t len, bool buffered) {
+	nor_program_t p;
+	prepare_words(&p, addr, src, len);
+	int err = launch(chip, &p, buffered);
+	if (err)
+		return err;
 	if (amd(chip)) {
 		uint32_t start, size;
 		hal_cfi_block(chip, addr, &start, &size);
-		if (buffered)
-			await_status();
 		return amd_finish(chip, start, addr + len - 2, false);
 	}
-	if (buffered)
-		g_last_phase = HAL_CFI_PHASE_BUFFER;
 	return finish(addr, wait_ready(addr, hal_stm_us(), program_timeout(chip), false));
 }
 
@@ -977,20 +1017,6 @@ HAL_RAMFUNC int hal_cfi_program_word(
 	return err;
 }
 
-/* One buffered program; [addr, addr + len) lies in one write buffer. */
-HAL_RAMFUNC static int program_chunk(
-        const struct hal_cfi_chip *chip, uint32_t addr, const uint8_t *src, uint32_t len) {
-	uint32_t words = len / 2;
-
-	/* Empty SMS.dat slots and other FF padding can fill whole buffers.
-	 * Only omit a program if every word already has the requested value. */
-	if (!verify(addr, src, words))
-		return 0;
-
-	int err = program_one(chip, addr, src, len, true);
-	return err ? err : verify(addr, src, words);
-}
-
 /*
  * A range that already holds data gets single-word programs of the words that change, as the
  * stock EL71/E71 firmware changes state words in place (doc/hw/nor-flash.md fact 37); a buffered
@@ -1003,43 +1029,281 @@ HAL_RAMFUNC static bool holds_data(uint32_t addr, uint32_t words) {
 	return false;
 }
 
-HAL_RAMFUNC static int program_words(
-        const struct hal_cfi_chip *chip, uint32_t addr, const uint8_t *src, uint32_t words) {
-	for (uint32_t i = 0; i < words; i++) {
-		uint16_t v = (uint16_t)(src[2 * i] | (src[2 * i + 1] << 8));
-		if (get(addr + i * 2) == v)
-			continue;
-		int err = hal_cfi_program_word(chip, addr + i * 2, v);
-		if (err)
-			return err;
-	}
-	return verify(addr, src, words);
-}
+/* Both the synchronous writer and the disk scheduler use the same buffer boundaries, skip
+ * identical bytes and check the whole buffer after the last word. */
+struct span {
+	const struct hal_cfi_chip *chip;
+	const uint8_t *src;
+	uint32_t addr, left, chunk, pos, size;
+	bool buffered;
+};
 
-HAL_RAMFUNC int hal_cfi_program(
-        const struct hal_cfi_chip *chip, uint32_t addr, const void *src, size_t len) {
-	const uint8_t *p = src;
-
-	if ((addr & 1) || (len & 1) || !in_chip(chip, addr, len))
+HAL_RAMFUNC static int prepare(struct span *p, const struct hal_cfi_chip *chip, uint32_t addr,
+        const void *src, size_t len) {
+	if ((addr & 1) || (len & 1) || !src || !in_chip(chip, addr, len))
 		return HAL_CFI_ERR_PARAM;
 	if (!hal_cfi_writable(addr, (uint32_t)len))
 		return HAL_CFI_ERR_REFUSED;
 	if (hal_cfi_settle())
 		return HAL_CFI_ERR_BUSY;
-	while (len) {
-		uint32_t room = chip->buffer_size - (addr & (chip->buffer_size - 1u));
-		uint32_t n = len < room ? (uint32_t)len : room;
-		if (n > CHUNK_MAX)
-			n = CHUNK_MAX;
-		int err = !amd(chip) && holds_data(addr, n / 2) ? program_words(chip, addr, p, n / 2)
-		                                                : program_chunk(chip, addr, p, n);
-		if (err)
-			return err;
-		addr += n;
-		p += n;
-		len -= n;
+	p->chip = chip;
+	p->src = src;
+	p->addr = addr;
+	p->left = len;
+	p->chunk = p->pos = p->size = 0;
+	return 0;
+}
+
+/* 1 for a command at pos of size bytes, 0 for the end, or a verification error. */
+HAL_RAMFUNC static int next_command(struct span *p) {
+	while (p->left) {
+		bool issued = p->chunk != 0;
+		if (!issued) {
+			uint32_t buf = p->chip->buffer_size;
+			uint32_t room = buf - (p->addr & (buf - 1u));
+			p->chunk = p->left < room ? p->left : room;
+			if (p->chunk > CHUNK_MAX)
+				p->chunk = CHUNK_MAX;
+			p->pos = 0;
+			p->buffered = amd(p->chip) || !holds_data(p->addr, p->chunk / 2);
+			p->size = p->buffered ? p->chunk : 2;
+		} else {
+			p->pos += p->size;
+		}
+		while (p->pos < p->chunk) {
+			if (verify(p->addr + p->pos, p->src + p->pos, p->size / 2))
+				return 1;
+			p->pos += p->size;
+		}
+		if (issued && verify(p->addr, p->src, p->chunk / 2))
+			return HAL_CFI_ERR_VERIFY;
+		p->src += p->chunk;
+		p->addr += p->chunk;
+		p->left -= p->chunk;
+		p->chunk = 0;
 	}
 	return 0;
+}
+
+HAL_RAMFUNC int hal_cfi_program(
+        const struct hal_cfi_chip *chip, uint32_t addr, const void *src, size_t len) {
+	struct span p;
+	int err = prepare(&p, chip, addr, src, len);
+	while (!err && (err = next_command(&p)) == 1)
+		err = program_one(chip, p.addr + p.pos, p.src + p.pos, p.size, p.buffered);
+	return err;
+}
+
+/*
+ * Only data blocks outside the executing partition use the scheduler. One writer owns the
+ * range from start to the last next, including verification. It publishes only the interval
+ * between confirm and the final poll to readers. The other writers (including panic and the
+ * updater) never enter this code.
+ */
+static struct {
+	struct span span;
+	nor_die_t die;
+	uint32_t block, block_size, part;
+} disk;
+
+/* Load with the same IRQ checkpoints and abort limits as the synchronous path. By the time
+ * libnor sees RUNNING, the buffer has been confirmed and the AMD status delay has passed. */
+static nor_status_t disk_start(const nor_die_t *die, nor_space_t space, nor_program_t *p) {
+	(void)die;
+	(void)space;
+	return launch(disk.span.chip, p, disk.span.buffered) ? NOR_STATUS_TIMEOUT : NOR_STATUS_DONE;
+}
+
+/* A timeout is handled by hal_cfi_settle(). The chip still owns the bus in this partition. */
+static void leave_busy(const nor_die_t *die, uint32_t addr) {
+	(void)die;
+	(void)addr;
+}
+
+/* Keep DQ6 pairs indivisible. libnor's default AMD error probe would enter protection modes. */
+static nor_status_t disk_amd_status(const nor_die_t *die, const nor_operation_t *op, uint16_t *sr) {
+	(void)die;
+	(void)sr;
+	int r = cfi_amd_poll(disk.block, op->status_offset, false);
+	if (r == 1)
+		return NOR_STATUS_BUSY;
+	if (r)
+		return r == HAL_CFI_ERR_SEQUENCE ? NOR_STATUS_SEQUENCE_ERROR : NOR_STATUS_PROGRAM_FAILED;
+	return op->state == NOR_OPERATION_SUSPENDING ? NOR_STATUS_SUSPENDED : NOR_STATUS_DONE;
+}
+
+/* Keep the panic writer's address in step with the commands. Leave interrupts
+ * enabled for the scheduler's state checks and the wait, except for DQ6 pairs. */
+static void disk_suspend(const nor_die_t *die, const nor_operation_t *op) {
+	bool spansion = amd(disk.span.chip);
+	uint32_t s = irq_mask();
+	g_suspended = op->result.offset;
+	if (spansion)
+		amd_suspend(die, op);
+	else
+		intel_suspend(die, op);
+	irq_restore(s);
+}
+
+static void disk_resume(const nor_die_t *die, const nor_operation_t *op) {
+	bool spansion = amd(disk.span.chip);
+	uint32_t s = irq_mask();
+	if (spansion)
+		amd_resume(die, op);
+	else
+		intel_resume(die, op);
+	g_suspended = 0;
+	irq_restore(s);
+}
+
+static const nor_driver_t disk_intel = {
+        .program_start = disk_start, .get_status = intel_get_status, .reset = leave_busy,
+        .suspend = disk_suspend, .resume = disk_resume};
+static const nor_driver_t disk_amd = {
+        .program_start = disk_start, .get_status = disk_amd_status, .reset = leave_busy,
+        .is_suspend_ambiguous = true, .suspend = disk_suspend, .resume = disk_resume};
+
+static nor_operation_t *program_op(void) {
+	return &disk.die.operations[NOR_OPERATION_PROGRAM];
+}
+
+static int disk_end(int err) {
+	disk.span.chip = NULL;
+	return err;
+}
+
+int hal_cfi_program_next(void) {
+	struct span *p = &disk.span;
+	nor_operation_t *op = program_op();
+	if (!p->chip || g_busy || op->state != NOR_OPERATION_IDLE)
+		return HAL_CFI_ERR_BUSY;
+	int r = next_command(p);
+	if (r != 1)
+		return disk_end(r);
+	uint32_t at = p->addr + p->pos;
+	if (nor_program_start_in_parts(&disk.die, at, p->src + p->pos, p->size) != NOR_STATUS_DONE)
+		return disk_end(HAL_CFI_ERR_TIMEOUT);
+
+	/* One partition at a time, even where the geometry changes across a die. libnor's read
+	 * exclusion is for the entire target block, in coordinates relative to this partition.
+	 * The command and status offsets stay CPU addresses. */
+	op->block.offset = disk.block - disk.part;
+	op->block.size = disk.block_size;
+	if (!amd(p->chip))
+		op->status_offset = at;
+	op->is_timed = true;
+	op->run_start_us = hal_stm_us();
+	disk.die.can_suspend_program = (p->chip->features & HAL_CFI_FEAT_PROGRAM_SUSPEND) &&
+	        (!amd(p->chip) || cfi_amd_known(p->chip));
+	return 1;
+}
+
+int hal_cfi_program_start(
+        const struct hal_cfi_chip *chip, uint32_t addr, const void *src, size_t len) {
+	if (disk.span.chip)
+		return HAL_CFI_ERR_BUSY;
+	int err = prepare(&disk.span, chip, addr, src, len);
+	if (err)
+		return err;
+	if (g_busy)
+		return disk_end(HAL_CFI_ERR_BUSY);
+	nor_die_t *d = &disk.die;
+	if (hal_cfi_block(chip, addr, &disk.block, &disk.block_size) ||
+	        len > disk.block_size - (addr - disk.block) ||
+	        hal_cfi_partition(chip, addr, &disk.part, &d->partition_size) ||
+	        disk.block < disk.part || disk.block + disk.block_size > disk.part + d->partition_size)
+		return disk_end(HAL_CFI_ERR_PARAM);
+	d->driver = amd(chip) ? &disk_amd : &disk_intel;
+	d->operations[NOR_OPERATION_PROGRAM].type = NOR_OPERATION_PROGRAM;
+	d->operations[NOR_OPERATION_ERASE].type = NOR_OPERATION_ERASE;
+	d->word_program_typical_us = chip->word_us;
+	d->program_typical_us = chip->buffer_us;
+	d->program_timeout_us = program_timeout(chip) + g_min_busy_us;
+	return hal_cfi_program_next();
+}
+
+void hal_cfi_program_resume(void) {
+	nor_operation_t *op = program_op();
+	if (op->state != NOR_OPERATION_SUSPENDED)
+		return;
+	nor_resume(&disk.die, NOR_OPERATION_PROGRAM);
+	op->is_timed = true;
+	op->run_start_us = hal_stm_us();
+}
+
+int hal_cfi_program_poll(void) {
+	nor_operation_t *op = program_op();
+	if (op->state == NOR_OPERATION_IDLE)
+		return HAL_CFI_ERR_PARAM;
+	uint32_t now = hal_stm_us();
+	g_last_us = op->active_us + (now - op->run_start_us);
+	if (g_last_us < g_min_busy_us && op->state == NOR_OPERATION_RUNNING)
+		return 1;
+	nor_result_t r = nor_poll(&disk.die, NOR_OPERATION_PROGRAM, now);
+	if (r.status == NOR_STATUS_BUSY)
+		return 1;
+	if (r.status == NOR_STATUS_SUSPENDED) {
+		/* A late acknowledgement after the reader stopped waiting. */
+		hal_cfi_program_resume();
+		return 1;
+	}
+	g_last_sr = r.device_status;
+	if (r.status == NOR_STATUS_TIMEOUT) {
+		int err = amd(disk.span.chip) ? amd_stuck(disk.block, op->status_offset, false)
+		                              : finish(op->status_offset, 0);
+		return disk_end(err);
+	}
+	g_suspended = 0;
+	g_busy = 0;
+	if (r.status == NOR_STATUS_DONE)
+		return 0;
+	if (!amd(disk.span.chip))
+		return disk_end(hal_cfi_decode_status(r.device_status));
+	return disk_end(r.status == NOR_STATUS_SEQUENCE_ERROR ? HAL_CFI_ERR_SEQUENCE
+	                                                     : HAL_CFI_ERR_PROGRAM);
+}
+
+/* Never hold off another task for the program timeout. A reader that misses this bound
+ * defers to the writer. No further suspend request goes to this command after a resume. */
+#define PROGRAM_SUSPEND_US 200u
+
+enum hal_cfi_access hal_cfi_program_access(uint32_t addr, uint32_t len, bool suspend) {
+	nor_operation_t *op = program_op();
+	/* While waiting for a late acknowledgement libnor still admits other partitions.
+	 * A finished command may have timed out, so let the writer settle it first. */
+	if ((op->state != NOR_OPERATION_RUNNING && op->state != NOR_OPERATION_SUSPENDING) ||
+	        !len || len > UINT32_MAX - addr)
+		return HAL_CFI_WAIT;
+	nor_access_t access = nor_get_read_access(&disk.die, addr - disk.part, len);
+	if (access == NOR_ACCESS_READY)
+		return HAL_CFI_READ;
+	if (access != NOR_ACCESS_NEEDS_SUSPEND || !suspend || g_min_busy_us)
+		return HAL_CFI_WAIT;
+
+	nor_status_t status = nor_suspend_start(&disk.die, hal_stm_us());
+	disk.die.can_suspend_program = false;
+	if (status != NOR_STATUS_DONE || op->state != NOR_OPERATION_SUSPENDING)
+		return HAL_CFI_WAIT;
+	uint32_t start = hal_stm_us();
+	if (amd(disk.span.chip)) {
+		while (hal_stm_us() - start < CFI_AMD_SUSPEND_US)
+			;
+	}
+	/* Recheck the chip at the deadline. An interrupt after a busy sample may have
+	 * used up the rest of the wait while the flash acknowledged the request. */
+	for (;;) {
+		uint32_t now = hal_stm_us();
+		if (nor_suspend_poll(&disk.die, now) != NOR_STATUS_BUSY)
+			break;
+		if (now - start >= PROGRAM_SUSPEND_US)
+			return HAL_CFI_SUSPEND_TIMEOUT;
+	}
+	if (op->state == NOR_OPERATION_SUSPENDED)
+		return HAL_CFI_SUSPENDED;
+	/* Completion raced the suspend. Leave the result for the writer's poll. */
+	if (op->result.status != NOR_STATUS_TIMEOUT)
+		g_suspended = 0;
+	return HAL_CFI_WAIT;
 }
 
 HAL_RAMFUNC int hal_cfi_erase_start(const struct hal_cfi_chip *chip, uint32_t addr) {
@@ -1053,7 +1317,7 @@ HAL_RAMFUNC int hal_cfi_erase_start(const struct hal_cfi_chip *chip, uint32_t ad
 		return HAL_CFI_ERR_BUSY;
 	busy_begin();
 	g_erase.ran = 0;
-	g_erase.suspended = 0;
+	g_suspended = 0;
 	nor_block_t block = {.offset = start, .size = size};
 	uint32_t s = irq_mask();
 	if (amd(chip))
@@ -1105,7 +1369,7 @@ int hal_cfi_poll(const struct hal_cfi_chip *chip, uint32_t addr) {
 		g_erase.ran = ran;
 		return hal_cfi_resume(chip, addr) ? HAL_CFI_ERR_ERASE : 1;
 	}
-	g_erase.suspended = 0;
+	g_suspended = 0;
 	return finish(start, sr);
 }
 
@@ -1155,7 +1419,7 @@ int hal_cfi_suspend(const struct hal_cfi_chip *chip, uint32_t addr) {
 	uint32_t t0 = hal_stm_us(), elapsed;
 	uint16_t sr;
 	uint32_t s = irq_mask();
-	g_erase.suspended = start;
+	g_suspended = start;
 	nor_operation_t op;
 	op.status_offset = start;
 	intel_suspend(&g_extended, &op);
@@ -1171,7 +1435,7 @@ int hal_cfi_suspend(const struct hal_cfi_chip *chip, uint32_t addr) {
 		read_array(start);
 		return 1;
 	}
-	g_erase.suspended = 0;
+	g_suspended = 0;
 	return finish(start, sr);
 }
 
@@ -1186,14 +1450,14 @@ int hal_cfi_resume(const struct hal_cfi_chip *chip, uint32_t addr) {
 	uint32_t s = irq_mask();
 	put(start, CMD_CONFIRM);
 	put(start, CMD_READ_STATUS);
-	g_erase.suspended = 0;
+	g_suspended = 0;
 	irq_restore(s);
 	g_erase.since = hal_stm_us();
 	return 0;
 }
 
 HAL_RAMFUNC uint32_t cfi_suspended(void) {
-	return g_erase.suspended;
+	return g_suspended;
 }
 
 void hal_cfi_last_status(uint8_t *phase, uint16_t *sr, uint32_t *us) {

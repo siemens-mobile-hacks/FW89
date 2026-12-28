@@ -4,10 +4,10 @@
  * 32 MiB each, at 0xA0000000 (CS0, written through CS4) and 0xA2000000 (CS2). Geometry, banks,
  * CFI and the command sequences as the datasheet has them (doc/hw/nor-flash.md, "The AMD command
  * set"): autoselect, CFI query, word and write-buffer program, sector erase, the DQ7/DQ6/DQ5/DQ1
- * status of the bank that is busy while the other banks read array data, the DYB of each sector.
+ * status of the bank that is busy, program suspend and resume, the DYB of each sector.
  * Every cycle that is not part of those sequences (protection, lock register, configuration,
- * Secured Silicon, chip erase, unlock bypass, suspend) counts in amd_bad, as does a cycle that
- * reaches a window whose write protection is not lifted.
+ * Secured Silicon, chip erase, unlock bypass, erase suspend) counts in amd_bad, as does
+ * a cycle that reaches a window whose write protection is not lifted.
  */
 #pragma once
 
@@ -37,7 +37,7 @@ extern char amd_bad_what[160]; /* the first of them */
 extern unsigned amd_word_programs, amd_buffer_programs, amd_erases;
 
 /* The next operation started fails: DQ5 (exceeded timing), a write-buffer abort, or never ends. */
-enum amd_inject { AMD_OK, AMD_DQ5, AMD_ABORT, AMD_STUCK };
+enum amd_inject { AMD_OK, AMD_DQ5, AMD_ABORT, AMD_STUCK, AMD_FINISH_ON_SUSPEND };
 extern enum amd_inject amd_inject_next;
 
 /* The cycle after this many is a data abort (longjmp 2 to amd_panic_jmp), before it reaches the chip

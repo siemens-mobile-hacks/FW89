@@ -101,7 +101,8 @@ AMD_PREFIX = 'cfi_amd_'
 AMD_SENDERS = ('cfi_amd_id', 'cfi_amd_protected', 'amd_program_start',
                'amd_erase_start', 'cfi_amd_fail')
 LIBNOR_SENDERS = ('intel_program_start', 'intel_program_fill', 'intel_program_abort',
-                  'intel_set_lock', 'intel_erase_start', 'intel_blank_check_start')
+                  'intel_set_lock', 'intel_erase_start', 'intel_blank_check_start',
+                  'intel_suspend', 'intel_resume', 'amd_suspend', 'amd_resume')
 SENDERS = AMD_SENDERS + LIBNOR_SENDERS
 # What hal_cfi_writable allows in a RAM boot: the board file's [[stock_ffs]] (tools/boardgen), in
 # the descriptor fw89_board() returns.
@@ -309,7 +310,8 @@ def constants(lines):
             yield int(n, 0) & 0xFFFFFFFF
 
 
-LITERAL_LOAD = re.compile(r'\bldr\w*\s+\w+, \[pc, #-?\d+\]\s+@\s*(?:0x)?([0-9a-f]+)')
+# objdump encloses the destination of a Thumb literal load in parentheses.
+LITERAL_LOAD = re.compile(r'\bldr\w*\s+\w+, \[pc, #-?\d+\]\s+@\s*\(?(?:0x)?([0-9a-f]+)')
 
 
 def literals(lines):
@@ -428,13 +430,15 @@ def check_ebu_users(root=ROOT, *, s66_full=False, linked=()):  # s66_full: any S
 
 
 def addresses_of(elf, names):
-    out = subprocess.run(['arm-none-eabi-nm', '--defined-only', str(elf)], check=True,
+    # Interworking long calls load the function pointer, including the Thumb bit.
+    # nm strips it. Use the exact ELF value so a wrong instruction set still fails.
+    out = subprocess.run(['arm-none-eabi-readelf', '-Ws', str(elf)], check=True,
                          capture_output=True, text=True).stdout
     found = {}
     for line in out.splitlines():
         parts = line.split()
-        if len(parts) == 3 and parts[2] in names:
-            found[parts[2]] = int(parts[0], 16)
+        if len(parts) == 8 and parts[6] != 'UND' and parts[7] in names:
+            found[parts[7]] = int(parts[1], 16)
     return found
 
 

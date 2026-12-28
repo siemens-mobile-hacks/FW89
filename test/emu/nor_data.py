@@ -30,7 +30,7 @@ Builds FW89's debug image (unless --no-build) and runs, each from the flash the 
 Every instance is stopped. Prints
 "PASS <board>: nor-data" or FAIL lines.
 
-  test/emu/nor_data.py --board el71|s75 [--runs N] [--seed S] [--name N] [--no-build]
+  test/emu/nor_data.py --board el71|e71|s75|s68|c81 [--runs N] [--seed S] [--name N] [--no-build]
                        [--only STEP[,STEP]] [--rate-seconds S]
 """
 import argparse
@@ -238,8 +238,7 @@ class Board:
         print(line, flush=True)
         if not line.endswith('OK'):
             raise Failure(line)
-        # With and without erase suspend; the emulated chip has erased by then and only holds its
-        # partition busy, so a real suspend is the host test's (flashmap.cfi_intel).
+        # A reclaim can choose another partition. The host test forces same-partition erases.
         for on in (0, 1):
             self.cmd(f'powerd set erase-suspend {on}', r'powerd: set 0')
             out = self.cmd('rww beside', r'rww: beside .*(OK|FAIL)', timeout=300)
@@ -356,7 +355,7 @@ class Board:
 
 def main():
     p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    p.add_argument('--board', required=True, choices=['el71', 's75', 'c81', 's68', 'c81'])
+    p.add_argument('--board', required=True, choices=['el71', 'e71', 's75', 's68', 'c81'])
     p.add_argument('--base', help='fullflash (default: $FW89_FULLFLASH_<BOARD>)')
     p.add_argument('--name', help='emulator instance (default: nor-data-<board>)')
     p.add_argument('--runs', type=int, default=20, help='power cuts (default 20)')

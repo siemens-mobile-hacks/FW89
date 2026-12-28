@@ -15,6 +15,7 @@
 #include <sys/wait.h>
 
 #include "fw89_sgold_storage.c"
+#include "../flashmap/instant_program.h"
 
 #include <sieffs.h>
 

@@ -79,12 +79,17 @@ int flashmap_program(uint32_t off, const void *src, size_t len);
 /* Erases the data block that starts at off. */
 int flashmap_erase(uint32_t off);
 /*
- * For a thread that finds the data region held: copies [off, off + len) while a block is erased,
- * from any partition but the erase's, and with erase suspend on from the erase's too, except the
- * block itself. False if that can't be: the caller waits for the end, and what is in buf is
- * undefined.
+ * For a thread that finds the data region held: copies [off, off + len) beside a program or
+ * erase. The target block is excluded. Reads in the same partition need suspend support.
+ * On false the caller waits for the lock and discards the contents of buf.
  */
-bool flashmap_read_beside_erase(uint32_t off, void *buf, size_t len);
+bool flashmap_read_beside(uint32_t off, void *buf, size_t len);
+/* Counts since flashmap_reset_stats(). A suspend timeout disables further attempts until boot. */
+struct flashmap_program_stats {
+	uint32_t commands, yields, parallel, suspends, longest_us;
+	bool suspend_failed;
+};
+void flashmap_get_program_stats(struct flashmap_program_stats *stats);
 /* Whether a read may suspend an erase in its partition (Intel/ST chips; off at the start). */
 void flashmap_set_erase_suspend(bool on);
 /* The last erase: how long it took, how often a read suspended it, and whether the chip didn't

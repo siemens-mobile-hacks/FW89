@@ -81,6 +81,16 @@ static void preempt(unsigned one_in) {
 		turn();
 }
 
+static void (*on_yield)(void);
+
+void hal_sched_yield(void) {
+	if (on_yield)
+		on_yield();
+	CHECK(!sched.held, "yield with the scheduler held");
+	if (sched.on)
+		turn();
+}
+
 void hal_sched_hold(bool on) {
 	if (on)
 		preempt(4);
@@ -241,7 +251,7 @@ static const void *racy(uint32_t addr) {
 			intel_now += 5;
 			preempt(16);
 			/* A more urgent thread runs for some ms. */
-			if (!greedy && rnd(200) == 0)
+			if (!sched.held && !greedy && rnd(200) == 0)
 				hal_msleep(1 + rnd(12));
 		}
 	}
@@ -272,7 +282,7 @@ static int copy(uint32_t off, void *buf, uint32_t len) {
 			if (seq == was)
 				return 0;
 		}
-		if (flashmap_read_beside_erase(off, buf, len)) {
+		if (flashmap_read_beside(off, buf, len)) {
 			beside_reads++;
 			return 0;
 		}
@@ -322,7 +332,7 @@ static void read_all(void) {
 			}
 		if (took > longest[self])
 			longest[self] = took;
-		CHECK(!flashmap_read_beside_erase((first_in_part + ERASED_BLOCK) * CHIP_BLOCK + 64, buf, 16),
+		CHECK(!flashmap_read_beside((first_in_part + ERASED_BLOCK) * CHIP_BLOCK + 64, buf, 16),
 		        "a read of the block being erased");
 		if (!greedy && rnd(3) == 0)
 			hal_msleep(1 + rnd(20));
@@ -383,6 +393,7 @@ static void race(uint32_t seed, bool suspend) {
 				*intel_mem(d->start + off) = pattern(off);
 			}
 	flashmap_set_erase_suspend(suspend);
+	flashmap_reset_stats();
 	greedy = seed % 4 == 1;
 	memset(longest, 0, sizeof(longest));
 	writer_done = false;
@@ -404,14 +415,18 @@ static void race(uint32_t seed, bool suspend) {
 	CHECK(beside_reads, "seed %u: no read went beside an erase", seed);
 	CHECK(longest[2] < 200000, "seed %u: %llu us for a read of another partition", seed,
 	        (unsigned long long)longest[2]);
+	struct flashmap_program_stats programs;
+	flashmap_get_program_stats(&programs);
+	CHECK(intel_suspends >= intel_resumes && intel_resumes == suspends + programs.suspends,
+	        "seed %u: %u erase and %u program suspends, %u resumes", seed, suspends,
+	        programs.suspends, intel_resumes);
 	if (suspend) {
-		CHECK(suspends && intel_suspends >= suspends && intel_resumes == suspends,
-		        "seed %u: %u suspends, %u resumes", seed, intel_suspends, intel_resumes);
+		CHECK(suspends, "seed %u: no erase suspended", seed);
 		CHECK(longest[1] < 200000, "seed %u: %llu us for a read of the erase's partition", seed,
 		        (unsigned long long)longest[1]);
 		CHECK(longest_erase < 3500, "seed %u: an erase took %u ms", seed, longest_erase);
 	} else {
-		CHECK(!intel_suspends && longest[1] > 500000, "seed %u: without suspend a read waits",
+		CHECK(!suspends && longest[1] > 500000, "seed %u: without erase suspend a read waits",
 		        seed);
 	}
 	good("reads beside an erase");
@@ -425,6 +440,153 @@ static const struct hal_cfi_chip *begin_erase(uint32_t at) {
 	CHECK(!hal_cfi_unlock(c, at) && !hal_cfi_erase_start(c, at), "erase start");
 	intel_now += 5000;
 	return c;
+}
+
+static uint32_t program_off;
+
+static void read_during_program(void) {
+	uint8_t data[512];
+	uint32_t other = program_off + CHIP_PART;
+	CHECK(hal_cfi_busy() && intel_busy(), "writer yielded before completion");
+	CHECK(!flashmap_read_beside(program_off + 4096, data, 16), "target block");
+	CHECK(!flashmap_read_beside(program_off - 2, data, 4), "range entering target");
+	CHECK(flashmap_read_beside(other, data, sizeof(data)) && data[0] == 0x33, "other partition");
+	CHECK(intel_suspends == intel_resumes, "other partition never suspends");
+	CHECK(flashmap_read_beside(program_off + CHIP_BLOCK, data, sizeof(data)) && data[0] == 0x55,
+	        "same partition data");
+	CHECK(intel_busy() && !intel_suspended(), "resumed before returning to reader");
+	CHECK(!flashmap_read_beside(program_off + CHIP_BLOCK, data, sizeof(data)),
+	        "one pause per command");
+}
+
+static void read_after_timeout(void) {
+	uint8_t data[16];
+	CHECK(!flashmap_read_beside(program_off + CHIP_BLOCK, data, sizeof(data)),
+	        "unconfirmed suspend must wait");
+	CHECK(flashmap_read_beside(program_off + CHIP_PART, data, sizeof(data)) && data[0] == 0x33,
+	        "other partitions remain readable");
+}
+
+static void test_programs(void) {
+	uint8_t data[2048];
+	struct flashmap_program_stats stats;
+	start();
+	uint32_t first = flashmap_data()->start;
+	program_off = CHIP_PART - first % CHIP_PART + CHIP_BLOCK;
+	uint32_t at = first + program_off;
+	*intel_mem(at + CHIP_PART) = 0x33;
+	*intel_mem(at + CHIP_BLOCK) = 0x55;
+	memset(data, 0x55, sizeof(data));
+	flashmap_reset_stats();
+	on_yield = read_during_program;
+	CHECK(!flashmap_program(program_off + 16, data, sizeof(data)), "three buffers");
+	CHECK(!flashmap_program(program_off + 16, data, sizeof(data)), "identical buffers");
+	data[0] = 0x11;
+	CHECK(!flashmap_program(program_off + 16, data, sizeof(data)), "one changed word");
+	on_yield = NULL;
+	flashmap_get_program_stats(&stats);
+	CHECK(stats.commands == 4 && stats.suspends == 4 && stats.yields == 4 && stats.parallel == 4,
+	        "programs %u suspends %u yields %u parallel %u", stats.commands, stats.suspends,
+	        stats.yields, stats.parallel);
+	CHECK(!stats.suspend_failed && intel_suspends == 4 && intel_resumes == 4 &&
+	                !memcmp(intel_mem(at + 16), data, sizeof(data)), "all operations verified");
+	good("a read during each program");
+
+	intel_program_us = 1000;
+	intel_suspend_us = 400;
+	on_yield = read_after_timeout;
+	CHECK(!flashmap_program(program_off + 4096, data, sizeof(data)), "two buffers");
+	on_yield = NULL;
+	flashmap_get_program_stats(&stats);
+	CHECK(stats.suspend_failed && intel_suspends == 5 && intel_resumes == 5,
+	        "writer resumed once, no second attempt");
+	CHECK(!memcmp(intel_mem(at + 4096), data, sizeof(data)), "verified after late suspend");
+	good("program suspension disabled after a timeout");
+}
+
+static int complete_program(void) {
+	int r;
+	while ((r = hal_cfi_program_poll()) == 1)
+		;
+	return r ? r : hal_cfi_program_next();
+}
+
+static void test_program_faults(void) {
+	uint8_t data[64] = {0x44};
+	start();
+	uint32_t at = (flashmap_data()->start + CHIP_PART) & ~(CHIP_PART - 1u);
+	struct hal_cfi_chip c = *flashmap_chip(at);
+	uint32_t near = at + CHIP_BLOCK;
+	CHECK(!hal_cfi_unlock(&c, at), "unlocked");
+	CHECK(hal_cfi_program_start(&c, at + 1, data, sizeof(data)) == HAL_CFI_ERR_PARAM,
+	        "odd address");
+	CHECK(hal_cfi_program_start(&c, near - 2, data, sizeof(data)) == HAL_CFI_ERR_PARAM,
+	        "two blocks");
+	CHECK(hal_cfi_program_start(&c, c.base, data, 2) == HAL_CFI_ERR_REFUSED, "kept bytes");
+	c.features &= ~HAL_CFI_FEAT_PROGRAM_SUSPEND;
+	CHECK(hal_cfi_program_start(&c, at, data, sizeof(data)) == 1, "started");
+	CHECK(hal_cfi_program_access(near, 2, true) == HAL_CFI_WAIT &&
+	                hal_cfi_program_access(at + CHIP_PART, 2, true) == HAL_CFI_READ,
+	        "no suspend bit");
+	CHECK(!intel_suspends && !complete_program(), "ordinary polling");
+	c.features |= HAL_CFI_FEAT_PROGRAM_SUSPEND;
+
+	/* A completion racing the command is never resumed. */
+	intel_program_us = 30;
+	intel_suspend_us = 60;
+	CHECK(hal_cfi_program_start(&c, at + 64, data, sizeof(data)) == 1, "short program");
+	CHECK(hal_cfi_program_access(near, 2, true) != HAL_CFI_SUSPENDED &&
+	                !complete_program() && !intel_resumes, "finished during suspend");
+
+	intel_program_us = 1000;
+	intel_suspend_us = 400;
+	intel_now = UINT32_MAX - 120u;
+	CHECK(hal_cfi_program_start(&c, at + 128, data, sizeof(data)) == 1, "late suspend");
+	CHECK(hal_cfi_program_access(near, 2, true) == HAL_CFI_SUSPEND_TIMEOUT, "no data yet");
+	CHECK(!complete_program() && intel_resumes == 1, "writer resumed a late suspend");
+
+	/* The writer and the suspend both time out. Only settle may restart it. */
+	intel_program_us = 50000;
+	intel_suspend_us = 15000;
+	CHECK(hal_cfi_program_start(&c, at + 192, data, sizeof(data)) == 1, "long program");
+	CHECK(hal_cfi_program_access(near, 2, true) == HAL_CFI_SUSPEND_TIMEOUT, "late again");
+	CHECK(complete_program() == HAL_CFI_ERR_TIMEOUT && hal_cfi_busy(), "quarantine");
+	intel_now += 6000;
+	CHECK(hal_cfi_settle() == HAL_CFI_ERR_BUSY && intel_resumes == 2 && hal_cfi_busy(),
+	        "settle resumed the program");
+	intel_now += 60000;
+	CHECK(!hal_cfi_settle() && !hal_cfi_busy() && !memcmp(intel_mem(at + 192), data, sizeof(data)),
+	        "settled only after completion");
+
+	intel_program_us = 1000;
+	intel_suspend_us = 64;
+	intel_irq_after_busy_us = 250;
+	CHECK(hal_cfi_program_start(&c, at + 256, data, sizeof(data)) == 1, "interrupted");
+	CHECK(hal_cfi_program_access(near, 2, true) == HAL_CFI_SUSPENDED && !intel_irq_after_busy_us,
+	        "suspend acknowledged during IRQ");
+	hal_cfi_program_resume();
+	CHECK(!complete_program() && intel_resumes == 3, "resumed after IRQ");
+	good("program suspend races");
+}
+
+static int crash_in_program(bool late) {
+	uint8_t data[64] = {0x33};
+	struct hal_cfi_crash out;
+	start();
+	uint32_t at = (flashmap_data()->start + CHIP_PART) & ~(CHIP_PART - 1u);
+	uint32_t exit = fw89_board()->exit_start;
+	const struct hal_cfi_chip *c = flashmap_chip(at);
+	CHECK(!hal_cfi_unlock(c, at), "unlock");
+	intel_suspend_us = late ? 350 : 20;
+	CHECK(hal_cfi_program_start(c, at, data, sizeof(data)) == 1, "launch");
+	CHECK(hal_cfi_program_access(at + CHIP_BLOCK, 2, true) ==
+	                (late ? HAL_CFI_SUSPEND_TIMEOUT : HAL_CFI_SUSPENDED), "suspend");
+	CHECK(!hal_cfi_crash_program(c, exit, data, 6, true, 1000000, true, &out),
+	        "EXIT after a suspended program");
+	CHECK(!memcmp(intel_mem(at), data, sizeof(data)) && !memcmp(intel_mem(exit), data, 6) &&
+	                intel_resumes == 1 && !intel_busy(), "both programs finished");
+	good("panic in program suspend");
+	return failures != 0;
 }
 
 static void test_suspend_faults(void) {
@@ -497,7 +659,11 @@ static void test_crash(void) {
 int main(int argc, char **argv) {
 	uint32_t from = argc > 1 ? strtoul(argv[1], NULL, 0) : 1, n = argc > 2 ? atoi(argv[2]) : 12;
 
+	if (argc == 3 && !strcmp(argv[1], "panic"))
+		return crash_in_program(atoi(argv[2]));
 	test_basic();
+	test_programs();
+	test_program_faults();
 	test_suspend_faults();
 	test_crash();
 	for (uint32_t seed = from; seed < from + n && !failures; seed++)

@@ -186,6 +186,13 @@ static void test_crash_log(const struct hal_cfi_chip *c) {
 	CHECK(hal_cfi_lock_state(c, EXIT) == 1 && !hal_cfi_lock_state(c, disk));
 	while (hal_cfi_poll(c, disk) == 1)
 		;
+	/* CF75 resumes at the exact program address before it can use EXIT. */
+	CHECK(refused(disk, 0xB0) && refused(disk, 0x30));
+	CHECK(hal_cfi_program_start(c, disk + 64, text, sizeof(text)) == 1);
+	CHECK(hal_cfi_program_access(disk - SECTOR, 16, true) == HAL_CFI_SUSPENDED);
+	CHECK(refused(disk, 0x30));
+	CHECK(!hal_cfi_crash_program(c, EXIT + 32, text, 16, true, 1000000, true, &h));
+	CHECK(!memcmp(amd_mem(disk + 64), text, 16) && !memcmp(amd_mem(EXIT + 32), text, 16));
 	CHECK(!memcmp(amd_mem(EXIT + SECTOR), eefull, sizeof(eefull)));
 	hal_cfi_exit_region(NULL, 0, 0);
 }

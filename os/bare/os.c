@@ -245,6 +245,9 @@ void hal_sched_hold(bool on) {
 	(void)on;
 }
 
+void hal_sched_yield(void) {
+}
+
 void hal_timer_init(hal_timer_t *t, void (*fn)(void *arg), void *arg) {
 	*(struct bare_timer *)t->opaque = (struct bare_timer){fn, arg};
 }

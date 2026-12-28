@@ -523,7 +523,7 @@ static int stock_change(const struct stock *s, size_t off, size_t len, const uin
 			err = HAL_CFI_ERR_LOCKED;
 		uint64_t t0 = hal_time_us();
 		if (!err)
-			err = src ? hal_cfi_program(c, addr, src, n) : flash_erase_block(c, base, size);
+			err = src ? flash_program_range(c, addr, src, n) : flash_erase_block(c, base, size);
 		flash_count(addr, n, t0);
 		int lock = hal_cfi_busy() ? HAL_CFI_ERR_TIMEOUT : hal_cfi_lock(c, base);
 		/* A Spansion sector has no block lock: it stays as the mount left it. */
@@ -610,7 +610,7 @@ static void copy_out(const struct stock *s, off_t off, size_t len, uint8_t *buf)
 }
 
 #ifdef STOCK_WRITE
-/* How long a read waits before it looks again whether it can go beside an erase, as fw89_data.c. */
+/* How long a read waits before checking for another program or erase, as in fw89_data.c. */
 #define LOOK_MS 10
 
 static bool read_beside(const struct stock *s, off_t off, size_t len, uint8_t *buf) {
@@ -644,7 +644,7 @@ static ssize_t stock_read(struct mtd_dev_s *dev, off_t off, size_t len, uint8_t 
 		if (bus_seq == seq)
 			return len;
 	}
-	/* While the holder erases a block, any other partition can be read. */
+	/* Programs and erases publish their safe read ranges while the holder polls. */
 	int ret;
 	do {
 		if (read_beside(s, off, len, buf))
@@ -1331,6 +1331,12 @@ const struct fw89_sgold_map *fw89_sgold_update_map(void) {
 }
 
 #ifdef STOCK_WRITE
+bool flashmap_read_beside(uint32_t off, void *buf, size_t len) {
+	const struct stock *s = pooled ? &pool : &volumes[0];
+	size_t size = s->count * SECTOR;
+	return off <= size && len <= size - off && read_beside(s, off, len, buf);
+}
+
 uint32_t flashmap_data_address(uint32_t off) {
 	return sector(pooled ? &pool : &volumes[0], off / SECTOR) + off % SECTOR;
 }
