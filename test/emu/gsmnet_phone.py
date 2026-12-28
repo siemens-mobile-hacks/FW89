@@ -129,6 +129,7 @@ class Session:
 def main():
     parser = options(__doc__)
     next(x for x in parser._actions if x.dest == 'board').choices = ['el71', 'e71', 's75', 'c81', 's68', 's66']
+    parser.add_argument('--sdcch8', action='store_true', help='require SDCCH/8 on TN1 for registration')
     a = parser.parse_args()
     if a.board != 's66':
         a.phone = a.board
@@ -138,9 +139,14 @@ def main():
         configure_msc()
         endpoint.start(ROOT / 'build/gsmnet')
 
-    with phone_on_network(a, '--codecs', 'fr', '--mncc', started=started, stopping=endpoint.close,
+    extra = ['--sdcch8'] if a.sdcch8 else []
+    with phone_on_network(a, '--codecs', 'fr', '--mncc', *extra, started=started, stopping=endpoint.close,
                           prepare=empty_store if a.phone == 's66' else lambda flash: None) as con:
         s = Session(a, con, endpoint)
+        if a.sdcch8:
+            require(re.search(r'telephony: dm est chan [4-7][19] arfcn ', con.text()),
+                    'no SDCCH/8 on TN1 before registration')
+            s.step('SDCCH/8 on TN1')
         s.step('registered')
         for step in (s.call_out, s.call_in, s.messages):
             steady(con, step, endpoint)

@@ -1119,6 +1119,8 @@ emu_tests() {
 	# One phone's time, calls and messages both ways, GSM off and on, switch-off
 	gsmnet_test gsmnet-phone 'el71 e71 s75 c81 s68' '^(PASS|FAIL|SKIP|(el71|e71|s75|c81|s68) |skipped)' \
 		test/emu/gsmnet_phone.py --no-build
+	# A cell with a separate SDCCH/8 on TN1, as in the E71 field log.
+	gsmnet_test gsmnet-sdcch8 'e71' '^(PASS|FAIL|SKIP|e71 |skipped)' test/emu/gsmnet_phone.py --no-build --sdcch8
 	# The cell monitor (apps/cellmon, doc/gsm-cell-monitor.md): the Osmocom network with two cells; the
 	# console's "fw89 cellmon" must name the serving cell (ARFCN 512, BSIC, PLMN, LAC, CI, a receive
 	# level) and the second cell as a neighbour. The network's ports are fixed: alone.
