@@ -13,28 +13,36 @@ from obex_test import names, sieobex
 from sgold_full import Console, EMU, FAULT, ROOT, package, require, run, wait
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'tools/emu'))
 import emu  # noqa: E402
+from tools.boardgen import boardgen  # noqa: E402
 from tools.re import stock_volumes  # noqa: E402
 from tools.sgold.full import stock_map  # noqa: E402
 
 VOLUMES = ('Data', 'Cache', 'Config')
+# S66 fixtures for sgold_cut_test.py and sgold_format.py.
 RANGES = ((0x260000, 0x2e0000), (0x2e0000, 0x4e0000), (0x4e0000, 0x800000),
           (0x1800000, 0x2000000))
 FILE = 'fw89-check.bin'
 
 
-def check_ram(board, before, after, phase):
-    """A RAM boot changes the stock's volumes and nothing else, on every layout."""
+def check_volumes(board, before, after, phase, ram):
+    """Check every byte outside the writable ranges for this phone and boot mode."""
     smap = stock_map(before)
     data = [run for volume in stock_volumes.VOLUMES for run in smap[volume]]
+    if not ram:
+        # The installed image also sets up the apps area and writes EXIT (D101).
+        layout = stock_volumes.map_name(board, smap)
+        data.extend(boardgen.SGOLD_APPS[layout])
+        data.append(boardgen.SGOLD_EXIT[layout])
     kept = bytearray(after)
     for start, end in data:
         kept[start:end] = before[start:end]
-    require(kept == before, 'changed bytes outside the stock\'s volumes')
+    require(kept == before, 'changed bytes outside the writable ranges')
     if phase != 'removed':
         for volume in stock_volumes.VOLUMES:
             require(any(before[start:end] != after[start:end] for start, end in smap[volume]),
                     f'nothing written to the stock\'s volume {volume}')
-    print(f'PASS {board.upper()} RAM boot storage {phase}', flush=True)
+    mode = 'RAM boot' if ram else 'stock'
+    print(f'PASS {board.upper()} {mode} storage {phase}', flush=True)
 
 
 def exercise(name, flash, directory, phase, *, pooled=False, ram=None, board='s66'):
@@ -58,6 +66,9 @@ def exercise(name, flash, directory, phase, *, pooled=False, ram=None, board='s6
         else:
             wait(con, 'fw89_main: ui 0')
             wait(con, 'input: END released')
+            if not pooled:
+                # Wait for the startup writes in phone time before sieobex's host timers start.
+                wait(con, r'logs: EXIT \d+ crash', timeout=30)
         for volume in volumes:
             require(f'sgold: /{volume.lower()} mounted' in con.text(), f'unmounted {volume}')
         require(len(re.findall(r'sieffs: .* records, 0 repaired$', con.text(), re.M)) == (1 if pooled else 3),
@@ -88,10 +99,6 @@ def exercise(name, flash, directory, phase, *, pooled=False, ram=None, board='s6
         run(*EMU, 'stop', name)
     after = (con.log.parent / 'flash.bin').read_bytes()
     require(len(after) == len(before), 'flash size changed')
-    if ram:
-        check_ram(board, before, after, phase)
-        flash.write_bytes(after)
-        return
     if pooled:
         from tools.sgold.layout_plan import CHANGED_RANGES, SECTOR, blocks
         require(f'sgold: FW89 disk {pooled} sectors' in con.text(), 'missing disk')
@@ -100,50 +107,39 @@ def exercise(name, flash, directory, phase, *, pooled=False, ram=None, board='s6
         require(changed.issubset(blocks(*CHANGED_RANGES)), 'changed bytes outside the disk, apps '
                 'area and EXIT')
         require(phase == 'removed' or changed, 'missing NOR changes')
-        flash.write_bytes(after)
         print(f'PASS S66 pooled storage {phase}', flush=True)
-        return
-    # Besides the stock volumes: the apps area the store sets up, and EXIT, the crash log (D101).
-    for start, end in ((0, 0x200000), (0x220000, 0x260000), (0x800000, 0x1000000)):
-        require(before[start:end] == after[start:end], 'changed bytes outside stock storage')
-    if phase != 'removed':
-        changes = [before[start:end] != after[start:end] for start, end in RANGES]
-        require(changes[0] and changes[1] and any(changes[2:]), 'missing NOR changes')
+    else:
+        check_volumes(board, before, after, phase, ram)
     flash.write_bytes(after)
-    print(f'PASS S66 stock storage {phase}', flush=True)
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--name', default='sgold-storage')
-    parser.add_argument('--board', default='s66', help='with --ram any SGOLD phone')
+    parser.add_argument('--board', default='s66', choices=tuple(boardgen.R65))
     parser.add_argument('--no-build', action='store_true')
     parser.add_argument('--ram', action='store_true', help='cable RAM boot over the stock firmware')
     args = parser.parse_args()
-    if not args.no_build:
-        run(sys.executable, 'tools/fw89.py', 'build', '--board', 'sgold-132x176',
-            *(['--ram'] if args.ram else []))
     base = os.environ.get(f'FW89_FULLFLASH_{args.board.upper()}')
     if not base:
         print(f'skipped {args.board}: FW89_FULLFLASH_{args.board.upper()} not set')
         return 77
+    if not args.no_build:
+        run(sys.executable, 'tools/fw89.py', 'build', '--board', 'sgold-132x176',
+            *(['--ram'] if args.ram else []))
     base = Path(base).read_bytes()
-    if args.ram:
-        payload = ROOT / 'build/sgold-132x176-ram/fw89-s66.bin'
-        with tempfile.TemporaryDirectory(dir=ROOT / 'tmp') as tmp:
-            directory = Path(tmp)
-            flash = directory / 'test.bin'
-            flash.write_bytes(base)
-            for phase in ('write', 'check', 'removed'):
-                exercise(args.name, flash, directory, phase, ram=payload, board=args.board)
-        return 0
-    image = (ROOT / 'build/sgold-132x176/fw89-sgold-132x176.img').read_bytes()
     with tempfile.TemporaryDirectory(dir=ROOT / 'tmp') as tmp:
         directory = Path(tmp)
         flash = directory / 'test.bin'
-        package('s66', base, image, flash)
+        payload = None
+        if args.ram:
+            payload = ROOT / 'build/sgold-132x176-ram/fw89-s66.bin'
+            flash.write_bytes(base)
+        else:
+            image = (ROOT / 'build/sgold-132x176/fw89-sgold-132x176.img').read_bytes()
+            package(args.board, base, image, flash)
         for phase in ('write', 'check', 'removed'):
-            exercise(args.name, flash, directory, phase)
+            exercise(args.name, flash, directory, phase, ram=payload, board=args.board)
     return 0
 
 

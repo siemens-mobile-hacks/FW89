@@ -176,6 +176,15 @@ emu_tests() {
 		emu_test sgold-flash 's66 cf75 sk65' '^(rww|flash-refuse|skipped|PASS|FAIL)' \
 			test/emu/sgold_flash.py --no-build
 	fi
+	# The three stock volumes, on each layout with the installed image and by cable.
+	if opted sgold-storage; then
+		emu_test --alone sgold-storage 's66 c75 cx75 cf75 sk65' '^(skipped|PASS|FAIL)' \
+			test/emu/sgold_storage.py --no-build
+	fi
+	if opted sgold-storage-ram; then
+		emu_test --alone sgold-storage-ram 's66 s65 c75 cx75 cf75 sk65' '^(skipped|PASS|FAIL)' \
+			test/emu/sgold_storage.py --no-build --ram
+	fi
 	# A fresh boot per format. Play from /Data while a competing read suspends NOR programming.
 	if opted sgold-playback-nor; then
 		emu_test --parts 'mp3-128 wav' sgold-playback-nor "$SGOLD_BOARDS" '^(mp3|wav|  NOR:|skipped|FAIL|playback)' \
@@ -258,12 +267,6 @@ emu_tests() {
 		# The stock volumes after cuts of power: repaired at the start, or refused and unchanged.
 		if opted sgold-cut; then
 			emu_test --alone sgold-cut s66 '^(damage|refused|cuts|FAIL|PASS)' test/emu/sgold_cut_test.py --no-build
-		fi
-		if opted sgold-storage; then
-			emu_test --alone sgold-storage s66 '^(PASS|FAIL)' test/emu/sgold_storage.py --no-build
-		fi
-		if opted sgold-storage-ram; then
-			emu_test --alone sgold-storage-ram 's66 s65 c75 cx75 cf75 sk65' '^(skipped|PASS|FAIL)' test/emu/sgold_storage.py --no-build --ram
 		fi
 		if opted sgold-full; then
 			emu_test sgold-full s66 '^(app|PASS|FAIL)' test/emu/sgold_full.py --no-build
