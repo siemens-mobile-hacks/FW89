@@ -265,6 +265,8 @@ To find out whether an S75 attaches at all without FW89's storage, run the RAM p
 
 ## Open
 
+- A network card beside the disks, to go online through the PC, is planned:
+  [roadmap.md](roadmap.md#internet-over-the-usb-cable).
 - The owner's S75 enumerated with the first build that drives DCD. That DCD was the cause is likely,
   not proven, and what the pin does at the far end is unknown.
 - The listing and eject times of the current code haven't been measured on a phone.
