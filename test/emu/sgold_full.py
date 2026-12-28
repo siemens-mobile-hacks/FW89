@@ -346,7 +346,7 @@ def exercise(name, flash, ram=None):
             f'watchdog lease or timing: {gaps[:4]}')
     writes = re.findall(r'\[PMIC\] WRITE\[1\] ([0-9A-F]{2}: [0-9A-F]{2})', trace)
     if ram:
-        from sgold_nsh import check_s66_ram_light
+        from sgold_nsh import check_s66_ram_light, without_start_image
         log = con.text()
         require('S66 keys poll' in log and 'S66 keys recovered' not in log,
                 'expected real keypad interrupts throughout normal operation')
@@ -358,8 +358,9 @@ def exercise(name, flash, ram=None):
         require(writes[-1:] == ['0E: 14'] and writes.count('0E: 14') == 1,
                 f'expected one final POWER request: {writes[-4:]}')
         # The MIDlet's MIDI powers the audio codec (PMIC 0x42-0x5C); only light registers count.
-        light = re.sub(r'.*\[PMIC\] WRITE\[1\] (?!0[7C]|1[234])[0-9A-F]{2}: .*\n?', '', trace)
-        check_s66_ram_light(light)
+        light = re.sub(r'.*\[PMIC\] WRITE\[1\] (?!0[7C]|1[234])[0-9A-F]{2}: .*\n?', '',
+                       without_start_image(trace))
+        check_s66_ram_light(light, start_image=False)
     else:
         require(writes[-1:] == ['0E: 14'], f'no power-off request: {writes[-4:]}')
         # The stock's path (doc/hw/backlight.md facts 3, 8): master, VBOOST_EN, both sinks.

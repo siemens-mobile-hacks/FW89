@@ -135,8 +135,10 @@ def check_light(trace):
     check_s66_ram_light(trace)
 
 
-def check_s66_ram_light(trace, wake=False, master=0x20, level=0x40):
-    trace = without_start_image(trace)
+def check_s66_ram_light(trace, wake=False, master=0x20, level=0x40, start_image=True):
+    """start_image False: the trace is without it already."""
+    if start_image:
+        trace = without_start_image(trace)
     writes = re.findall(r'\[PMIC\] WRITE\[1\] (\w+): (\w+)', trace)
     on = [('0C', '06'), ('12', '00'), ('13', '00'), ('14', '00'),
           ('14', f'{master:02X}'), ('07', '0D'), ('12', f'{level:02X}'), ('13', f'{level:02X}')]
