@@ -307,18 +307,20 @@ def main():
                     if f.name not in where:
                         continue
                     head = f.stem
+                    gone = head == 'ffmpeg-extra' and 'ffmpeg.pkg89' in where  # it went with ffmpeg
                     start = mark()
                     ext = '.so' if head_dir(f) == 'lib' else '.elf'
-                    send(f'fw89 files option /app/{head_dir(f)}/{head}{ext} files.uninstall',
-                         r'files: (OK|FAIL)')
-                    key('soft_left', 2)
-                    check(bool(wait(rf'store: {head} uninstalled', start, 60)),
-                          f'again: Files uninstalls {f.name}')
+                    if not gone:
+                        send(f'fw89 files option /app/{head_dir(f)}/{head}{ext} files.uninstall',
+                             r'files: (OK|FAIL)')
+                        key('soft_left', 2)
+                        check(bool(wait(rf'store: {head} uninstalled', start, 60)),
+                              f'again: Files uninstalls {f.name}')
                     check(card_sum(f'/app/{where[f.name]}/{f.name}', 10) is None,
                           f'again: {f.name} is gone from /app')
                     if head == 'ffmpeg':
-                        check(card_sum('/app/bin/video.elf', 10) is None,
-                              'again: the video app, which uses it, went with it')
+                        for user in ('/app/bin/video.elf', '/app/lib/ffmpeg-extra.so'):
+                            check(card_sum(user, 10) is None, f'again: {user}, which uses it, went with it')
                     start = mark()
                     send(f'fw89 files option /data/{f.name} files.install_package', r'files: (OK|FAIL)')
                     key('soft_left', 2)
@@ -334,6 +336,8 @@ def main():
                         key('soft_left', 2)
                         check(bool(wait(r'store: video installed', start, 300)),
                               'again: and the video app is installed again')
+                        # A package's programs start once the store is done with it.
+                        wait(r'store: \d+ records listed', start, 60)
                     kinds = {n: kind(e) for n, e in modules(f)}
                     if kinds.get(head) == 'ui':
                         start = mark()

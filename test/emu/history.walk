@@ -3,18 +3,7 @@
 # checks the pixels with deterministic powerd readings.
 cfg noanim=1 hold=1 clock=14:41 date=2026-12-06 lang=en theme=dark
 expect home
-key center
-key hash
-key down
-key down
-key down
-key down
-key down
-key down
-key down
-key down
-key down
-key center
+ui app-open about
 expect about/about
 key up
 key up

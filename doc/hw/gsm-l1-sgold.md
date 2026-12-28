@@ -542,7 +542,8 @@ packet uplink goes out half a bit later than a call's. The network's timing adva
 - The stock samples the battery and the temperature with the timing unit in idle frames (T12, ADC and GP0
   events of group 15); FW89 reads them with the ADC driver.
 - One burst in each period of a signalling channel's SACCH goes out without the channel's correction
-  (above) on phones that have one at that level: SK65v50, SL65v53, DCS 512 (0x262 for 0x276 on the SK65).
+  (above) on phones that have one at that level: SK65v50, SL65v53, DCS 512 (0x262 for 0x276 on the SK65);
+  S66v34, GSM 850 190 (0x3B9 for 0x3EF, one burst of 12).
   The stock writes the whole ramp again when it sets the power level (A134049E), and the correction only
   with a later burst. FW89's ramp always has the correction.
 - The first BCCH block after a search is read with the parameters of the later ones.

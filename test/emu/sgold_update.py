@@ -275,7 +275,9 @@ def sgold_test(base_class, failed, old, new):
             smap = boardgen.SGOLD_MAPS
             self.layout = stock_volumes.map_name(self.board, full.stock_map(stock))
             print(f'{self.board}: layout {self.layout}')
-            image = self.new_image(extra=0x60000 if self.case == 'cut' else 4096)
+            # Several whole blocks more to write, so that the cut falls between two.
+            room = (full.LIMIT - full.START - len(self.image)) // SECTOR * SECTOR
+            image = self.new_image(extra=min(0x60000, room) if self.case == 'cut' else 4096)
             parts = update.parts(image)
             if self.case == 'disk':
                 start, end = boardgen.SGOLD_APPS[self.layout][-1]

@@ -45,7 +45,7 @@ class Headset(PC):
 
     def reset(self):
         super().reset()
-        self.remote = {}
+        self.channels = {}
         self.codec = None
         self.playing = False
         self.media_requested = False
@@ -95,27 +95,27 @@ class Headset(PC):
     def l2cap(self, code, ident, data):
         if code == 2:
             psm, source = struct.unpack('<HH', data)
-            local = AVDTP if AVDTP not in self.remote else MEDIA
+            local = AVDTP if AVDTP not in self.channels else MEDIA
             result = 0 if psm == 25 else 2
             self.signal(3, ident, words(0 if result else local, source, result, 0))
             if not result:
-                self.remote[local] = source
+                self.channels[local] = source
                 self.signal(4, 30 + local, words(source, 0, 0x0201, 672))
         elif code == 3:
             dest, source, result, _ = struct.unpack('<HHHH', data)
             assert result in (0, 1), result
             if not result:
-                self.remote[source] = dest
+                self.channels[source] = dest
                 self.signal(4, 9, words(dest, 0, 0x0201, 672))
         elif code == 4:
-            self.signal(5, ident, words(self.remote[struct.unpack_from('<H', data)[0]], 0, 0))
+            self.signal(5, ident, words(self.channels[struct.unpack_from('<H', data)[0]], 0, 0))
         elif code == 6:
             dest, source = struct.unpack('<HH', data)
-            self.remote.pop(dest, None)
+            self.channels.pop(dest, None)
             self.signal(7, ident, data)
 
     def to(self, local, payload):
-        self.send(self.remote[local], payload)
+        self.send(self.channels[local], payload)
 
     def avdtp(self, p):
         if p[0] & 3:

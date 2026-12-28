@@ -9,7 +9,8 @@
   other:     (SGOLD2) after an update of ffmpeg alone HEVC says so (-ELIBBAD) and H.264 plays; with the
              ffmpeg-extra of that build HEVC plays again. The other build is this one with another name.
 
-The SGOLD phones come without the package; a running one lacks the memory to install ffmpeg itself.
+The SGOLD phones come without the package; a running one lacks the memory to install ffmpeg itself. The
+S66's apps area has no room for it beside every default package, so Agave is left out here.
 Screens and the serial log: build/check/video-extra-<board>/.
 
   test/emu/video_extra_test.py --board el71|s75|s66 [--name NAME] [--no-build]
@@ -148,7 +149,8 @@ def main():
             image = build / 'fw89-sgold-132x176.img'
             package('s66', bytes(with_files(tmp, Path(os.environ['FW89_FULLFLASH_S66']).read_bytes(), data)),
                     image.read_bytes(), flash)
-            fw89.write_sgold_apps(image, flash, None, fw89.default_packages('sgold-132x176', True))
+            fw89.write_sgold_apps(image, flash, None, [p for p in fw89.default_packages('sgold-132x176', True)
+                                                       if Path(p).stem != 'agave'])
         elif not run([PY, 'tools/fw89.py', 'flash', '--board', board, '--debug', '--data-dir', data,
                       '--no-samples', '--out', flash]):
             sys.exit(f'FAIL {board}: video-extra: the flash failed')

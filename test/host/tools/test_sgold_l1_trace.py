@@ -73,6 +73,19 @@ class Trace(unittest.TestCase):
         ours.sleeps = [(0.0, True)]
         self.assertEqual(report(ours, stock)[0], 0)
 
+    def test_burst_without_correction(self):
+        """One burst of a SACCH period has the profile's own top. Only the stock may send it."""
+        def ramp(top):
+            return (0, *[203] * 14, 935, top, 0), (0, top, 869, *[0] * 15)
+
+        both, corrected, plain = {ramp(1007): 77, ramp(953): 3}, {ramp(1007): 80}, {ramp(953): 80}
+        for theirs, ours, n in ((both, corrected, 0), (corrected, both, 1), (both, plain, 1),
+                                ({ramp(1007): 40, ramp(953): 40}, corrected, 1), (both, {ramp(980): 80}, 3)):
+            a, b = trace(.01), trace(.01)
+            a.ramps.update(theirs)
+            b.ramps.update(ours)
+            self.assertEqual(report(b, a)[0], n, (theirs, ours))
+
     def test_another_command(self):
         n, out = report(trace(.01, first=0x0202))
         self.assertGreater(n, 0, out)

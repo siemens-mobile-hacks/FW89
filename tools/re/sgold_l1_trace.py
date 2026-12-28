@@ -369,12 +369,14 @@ def sections(a, b):
     yield diff('ramps', [str(i) for i in a.ramps], [str(i) for i in b.ramps])
 
 
-def uncorrected(text, others):
-    """A ramp equal to one of the others but for the top's correction."""
+def uncorrected(text, own, others):
+    """A ramp equal to one of FW89's but for the top's correction: a top as high as the step before it, or
+    the rarer of two that the stock sends itself (one burst in a SACCH period)."""
     ramp = ast.literal_eval(text)
     for o in map(ast.literal_eval, others):
         if len(o) == len(ramp) == 2 and o != ramp and o[0][:16] == ramp[0][:16] and o[1][2:] == ramp[1][2:]:
-            return ramp[0][16] == ramp[0][15] and ramp[1][1] == ramp[0][16] and o[1][1] == o[0][16]
+            return ramp[1][1] == ramp[0][16] and o[1][1] == o[0][16] and \
+                (ramp[0][16] == ramp[0][15] or own[text] < own.get(str(o), 0))
     return False
 
 
@@ -398,7 +400,7 @@ def expected(title, first, text, own, other):
         return 'FW89 puts a timing advance of 0 around the access burst'
     if title == 'other' and not first and re.fullmatch(r'C2e6c <(04|0048B2)>\+RXCLR \| C2e6e RXOFF', text):
         return "the end of a neighbour's search in a call's idle frame, the first search's; no neighbour for the stock"
-    if title == 'ramps' and first and uncorrected(text, other):
+    if title == 'ramps' and first and uncorrected(text, own, other):
         return "the stock's burst after setting the power level: without the channel's correction"
     if title == 'gain telegrams':
         return 'the gain follows the level'

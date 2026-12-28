@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: MIT
 # No calls placed. The host exercises the second long press with simulated telephony.
+status-bar aside
 cfg noanim=1 hold=1 clock=14:41 date=2026-12-06 lang=en theme=dark
 status batt=76 card=0 play=none charging=0 locked=0
 key 7:long
@@ -27,13 +28,13 @@ shot-frame menu
 ui app-open gallery
 sleep 4
 expect gallery/gallery
-shot grid
+shot-frame grid
 key center
 sleep 3
 expect pictures/picture
-shot view
+shot-frame view
 key soft_right
 expect gallery/gallery
 key soft_left
 expect gallery/gallery+sheet
-shot options
+shot-frame options

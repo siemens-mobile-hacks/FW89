@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: MIT
 # Disk usage, run by test/emu/disk_usage_test.py, which makes the card and does the "@" lines.
+status-bar aside
 cfg noanim=1 hold=1 clock=14:41 date=2026-12-07 lang=en theme=dark free=fixed
 status batt=100 charging=0
 key end                         # Wakes the screen: the library took longer than its time-out

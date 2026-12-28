@@ -7,6 +7,7 @@
 # "shot NAME" compares the screen with goldens/<board>/settings-NAME.png (host) or
 # test/emu/<board>/goldens/settings-NAME.png (emulator). Every value it changes is put back by Reset settings near the end.
 # free=fixed: the log grows during the walk and would move the rounded free space.
+emu-only status-bar aside
 cfg noanim=1 hold=1 clock=14:41 date=2026-12-06 lang=en theme=dark build=fixed free=fixed
 host-only svc telephony  # and with it powerd's vibration patterns
 status batt=76 card=1 play=none charging=0 locked=0
@@ -15,7 +16,8 @@ key center
 expect menu
 key hash
 expect settings/settings
-shot list
+host-only shot list
+emu-only shot-frame list
 key up                       # wraps to the last row
 shot-frame list-end
 key down
@@ -77,7 +79,8 @@ expect settings/appearance+toast
 shot display-wallpaper
 key soft_right
 expect settings/settings
-shot list-changed
+host-only shot list-changed
+emu-only shot-frame list-changed
 # --- Date and time
 key 9
 expect settings/date-time
@@ -249,10 +252,12 @@ key soft_right
 key down
 key center
 expect about/license-text
-shot license-nuttx
+host-only shot license-nuttx
+emu-only shot-frame license-nuttx
 key right                    # the next page, in place of this one
 expect about/license-text
-shot license-nuttx-2
+host-only shot license-nuttx-2
+emu-only shot-frame license-nuttx-2
 key soft_right
 key up
 key up                       # the DSP's startup code, at the end

@@ -7,6 +7,7 @@
 # goldens/<board>/shell-NAME.png (host) or test/emu/<board>/goldens/shell-NAME.png (emulator);
 # "expect PATH" checks the screen in front (fw89 ui-state). On the host Messages is a stand-in
 # (test/host/ui/launcher.c) whose screen is "probe".
+emu-only status-bar aside
 cfg noanim=1 hold=1 clock=14:41 date=2026-12-06 lang=en theme=dark build=fixed
 status batt=76 card=1 play=playing charging=0 locked=0
 expect home
@@ -16,7 +17,8 @@ expect menu
 shot menu
 key 2
 expect developer/developer
-shot developer
+host-only shot developer
+emu-only shot-frame developer
 key end
 expect home
 # The switcher (doc/ui/README.md, "Running apps and the switcher", as XTask): most recent first,
@@ -34,17 +36,21 @@ key 2
 expect developer/developer    # resumed
 key app_switcher
 expect switcher
-shot switcher-front           # Developer, Idle screen (focused, 2/3), Messages
+host-only shot switcher-front           # Developer, Idle screen (focused, 2/3), Messages
+emu-only shot-frame switcher-front
 key right
-shot switcher-next            # Messages, 3/3
+host-only shot switcher-next            # Messages, 3/3
+emu-only shot-frame switcher-next
 key hash                      # closes it
 key hash                      # the idle screen's card: nothing
-shot switcher-idle-card       # Developer and the idle screen, focused
+host-only shot switcher-idle-card       # Developer and the idle screen, focused
+emu-only shot-frame switcher-idle-card
 key app_switcher              # switches: the idle screen
 expect home
 key app_switcher
 expect switcher
-shot switcher-idle            # Idle screen, Developer (focused, the most recent app)
+host-only shot switcher-idle            # Idle screen, Developer (focused, the most recent app)
+emu-only shot-frame switcher-idle
 key end:long                  # held: closes the switcher
 expect home
 key app_switcher
@@ -55,7 +61,8 @@ key app_switcher
 expect developer/developer
 key volume_up
 expect developer/developer+hud
-shot volume
+host-only shot volume
+emu-only shot-frame volume
 key 2                         # the system log (the key also closes the HUD, hold=1)
 expect developer/developer-log
 key end:2500                  # held in an app: back one screen
@@ -117,14 +124,16 @@ expect home+toast
 key app_switcher              # on the idle screen: Developer, the card after Idle
 key center
 expect developer/developer    # back where it was left
-shot developer-ru
+host-only shot developer-ru
+emu-only shot-frame developer-ru
 key end                       # a short END in an app: the idle screen, the app kept as it was
 expect home
 key app_switcher
 key app_switcher              # the key again switches, as Centre
 expect developer/developer
 cfg lang=en theme=light
-shot developer-light
+host-only shot developer-light
+emu-only shot-frame developer-light
 cfg theme=dark
 key end:long                  # held: back, out of Developer's first screen (closes it)
 expect home

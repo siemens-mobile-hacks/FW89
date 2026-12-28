@@ -231,6 +231,9 @@ def main():
             print(f'hang: microphone: the next recording: {answer}')
             require('PASS' in answer, 'no recording after the restart')
             restarts += 1
+            if not files:  # until here with layer 1 searching: its use of the DSP ends now
+                phone.ask('radio off', r'radio: off 0')
+                emu.phone_sleep(a.name, 1)
             require(not re.search(FAULT, phone.con.text()), 'firmware fault')
         finally:
             feed.kill()

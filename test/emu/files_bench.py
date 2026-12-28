@@ -54,8 +54,8 @@ S66_FFS = [*range(0x4E0000, 0x800000, 0x20000), *range(0x1800000, 0x2000000, 0x2
 # Keys from the idle screen to the folder: Files, the drive, the folder.
 OPEN = {
     's66': ['f2', 'kp_enter', 'kp_enter'],
-    'el71': ['kp_enter', '0', 'down', 'kp_enter', 'kp_enter'],
-    's75': ['kp_enter', '0', 'down', 'kp_enter', 'kp_enter'],
+    'el71': ['kp_enter', '0', 'up', 'kp_enter', 'kp_enter'],  # the card is the last drive
+    's75': ['kp_enter', '0', 'up', 'kp_enter', 'kp_enter'],
 }
 # The folder's screen below the status bar; --record prints a board's.
 SCREENS = {
@@ -160,7 +160,7 @@ def bench(a, flash, card):
         default = 104 if a.board == 's66' else 208
         if a.mhz != default:
             # Home > menu > Settings (#) > Processor > the rate; End to home.
-            for key in ['kp_enter', 'kp_divide', '7' if a.board == 's66' else '8']:
+            for key in ['kp_enter', 'kp_divide', '8']:
                 press(key, stats=False)
             step = RATES.index(a.mhz) - RATES.index(default)
             for _ in range(abs(step)):

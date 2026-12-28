@@ -53,8 +53,12 @@ def check(trace, phone):
     # The stock's times leave out nothing: the wire's 16 bits a pixel.
     ms, pixels = FRAME[phone]
     times = Counter(round(1e3 * (t['end'] - t['start']), 1) for t in found if not t['during'])
-    longest = max(times)
-    require(abs(longest - ms) < .2, f'the largest area takes {longest} ms, a frame of the stock {ms} ms')
+    # A transfer ends with its interrupt's first write here, which other interrupts can put off.
+    full = sorted(t for t in times.elements() if t > ms * .9)
+    require(full, f'no full frame: the longest area takes {max(times)} ms, the stock\'s {ms} ms')
+    typical = full[len(full) // 2]
+    require(abs(typical - ms) < .2, f'a full area takes {typical} ms, a frame of the stock {ms} ms')
+    require(full[-1] < ms + 1, f'a full area took {full[-1]} ms, a frame of the stock {ms} ms')
     spans = iter((t['start'], t['end']) for t in found)
     span, deep, waits = next(spans), 0, 0
     with trace.open(errors='replace') as lines:
@@ -73,7 +77,7 @@ def check(trace, phone):
                 deep += int(m[4], 16) & 0x1300 == 0x1300
     require(halted, 'no clock change fell into a frame')
     require(waits and not deep, f'{deep} of {waits} clock changes under DMA divide by 4')
-    print(f'frames: {phone}: {len(found)} areas by DMA as the stock starts them, a full one {longest} ms, '
+    print(f'frames: {phone}: {len(found)} areas by DMA as the stock starts them, a full one {typical} ms, '
           f'{halted} held for the 208 MHz change, idle at / 2 under them')
 
 

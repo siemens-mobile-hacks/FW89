@@ -3,6 +3,7 @@
 # The card: Downloads (empty) and Music (test/emu/files_test.py, TREE). Music lists Albums, Кино,
 # Подкасты, Björk – Jóga.wav, cover.jpg, notes.txt, Road trip.m3u, Земфира – Хочешь.wav,
 # 宇多田ヒカル – 花束を君に.wav, 방탄소년단 – 봄날.wav.
+status-bar aside
 cfg noanim=1 hold=1 clock=14:41 date=2026-12-07 lang=en theme=dark
 status batt=100 charging=0
 key center

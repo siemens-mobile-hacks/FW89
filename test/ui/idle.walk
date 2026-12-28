@@ -26,6 +26,7 @@ expect home+sheet
 key end
 expect home
 shot home-light
+emu-only status-bar aside      # the screens above show it
 cfg theme=dark
 key center
 expect menu

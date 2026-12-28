@@ -204,7 +204,8 @@ def after_sleep(phone, rundir, failures):
     time.sleep(0.5)
     rate, x = audio.read_wav(rundir / 'audio.wav')
     x = audio.mono(x)[begin:]
-    segs = audio.active_segments(x, rate, threshold_db=-60, window_ms=5)[:2]
+    # A call leaves the emulated DAC at a constant -59 dBFS until the next sound; the notes are at -38.
+    segs = audio.active_segments(x, rate, threshold_db=-50, window_ms=5)[:2]
     notes = [((e - s) * 1000, float(abs(x[int(s * rate):int(e * rate)]).max())) for s, e in segs]
     print('srt: after the sleep: ' + ' '.join(f'{ms:.0f} ms peak {p:.4f}' for ms, p in notes),
           flush=True)

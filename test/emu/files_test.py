@@ -305,7 +305,7 @@ class Run:
                 fails = []
                 uidemo.walk(self.phone, self.a, self.rundir, fails, one)
                 self.failures += [f.replace(f'{self.WALK.name}:1', where) for f in fails]
-                if fails and not line.startswith(('shot ', 'expect ')):
+                if fails and not line.startswith(('shot', 'expect ')):
                     return
 
 

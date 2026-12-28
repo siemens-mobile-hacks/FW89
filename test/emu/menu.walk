@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: MIT
 # Apps, a Java program and pages of Settings on speed dial keys and in the main menu, kept over a
 # restart (test/emu/menu_test.py, which does the "@" lines). /data/Java has icon-midlet.jar.
+status-bar aside
 cfg noanim=1 hold=1 clock=14:41 date=2026-12-07 lang=en theme=dark
 status batt=100 charging=0 call=none
 @times default
@@ -11,7 +12,7 @@ key down
 key center                      # App
 expect shortcuts/targets
 sleep 3
-shot apps
+shot-frame apps
 key 2
 key 2
 key 5
@@ -23,7 +24,7 @@ key 6:long
 expect shortcuts/target
 key 3                           # Settings page
 expect shortcuts/targets
-shot pages
+shot-frame pages
 key 3
 key 7
 key 8                           # Equ
@@ -79,7 +80,7 @@ key center
 expect menu
 shot changed
 key star
-shot other
+shot-frame other
 key end
 expect home
 # The idle screen's softkeys: Stopwatch on the left, Sound's Equalizer on the right.

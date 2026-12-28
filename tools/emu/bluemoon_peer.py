@@ -28,6 +28,9 @@ from pathlib import Path
 
 RESET = re.compile(r'\[PMIC\] WRITE\[\d+\] 58: ([0-9A-F]{2})')
 WAKE = re.compile(r'WRITE\[\d\] F43000C4: (\w+)')
+RATE = re.compile(r'WRITE\[\d\] F1800018: (\w+)')
+FIRST_FDV = 0x16b  # USART1's divider at 115200, as after the reset
+RATE_S = .5  # below the 555 ms that the phones wait for the event
 WAKE_S = .003  # how long it takes to wake: the emulator's phone can't tell
 ADDRESS = bytes.fromhex('665544332211')  # what it says if it was never configured
 
@@ -126,6 +129,7 @@ class BlueMoon:
         self.wake_phone = lambda high: None
         self.asleep, self.line, self.held, self.awake = False, False, [], threading.Lock()
         self.sleeps, self.calls, self.early = 0, 0, []
+        self.traced, self.rate = False, threading.Event()  # USART1 is in the trace; the phone's own rate is set
 
     def __enter__(self):
         self.path.unlink(missing_ok=True)
@@ -158,7 +162,11 @@ class BlueMoon:
             lines = (rest + text).split('\n')
             rest = lines.pop()
             for line in lines:
-                if m := RESET.search(line):
+                if m := RATE.search(line):
+                    self.traced = True
+                    if int(m[1], 16) not in (0, FIRST_FDV):
+                        self.rate.set()
+                elif m := RESET.search(line):
                     run = bool(int(m[1], 16) & 4)
                     if not run:
                         self._land()
@@ -166,6 +174,7 @@ class BlueMoon:
                             self.asleep, self.held = False, []
                     if run and not self.running:
                         self.resets += 1
+                        self.rate.clear()
                         self.send(event(0xff, 5, 0))
                     self.running = run
                 elif m := WAKE.search(line):
@@ -321,6 +330,10 @@ class BlueMoon:
             if op == 0xfc1f:
                 self.address = p[:6]
             self.send(event(0x0f, 0, *head))
+            # Sent at the new rate, which the phone sets once it has read the status. On a loaded host
+            # that takes it longer than any fixed pause.
+            if op == 0xfc1e and self.traced:
+                self.rate.wait(RATE_S)
             time.sleep(.02)
             if op not in self.quiet:
                 self.send(event(0xff, 0x12 if op == 0xfc1e else 0x19, 0))

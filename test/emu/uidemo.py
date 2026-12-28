@@ -13,6 +13,7 @@ test/emu/<board>/goldens/<walk>-NAME.png exactly (--update-goldens writes them);
 NAME" does so for a screen that changes by itself for a while (the camera's first frames): it
 must come to equal the golden within 20 s (updating: three shots alike); "shot-frame NAME
 [untitled]" compares the title, the soft keys and how full the body is (screen.compare_frame).
+After "status-bar aside" the walk's shots are compared below the status bar.
 A walk of test/ui passes too with the host tests' golden, status bar aside: a change of such a
 screen is accepted there once, and --update-goldens keeps no copy here. "log REGEX" waits up to
 60 s for REGEX in the serial log after the last key. "max-pixels KEY N"
@@ -162,6 +163,7 @@ class Phone:
         self.releases = 0
         self.path = None
         self.traced = False
+        self.bar_aside = False
 
     def size(self):
         return self.log.stat().st_size if self.log.exists() else 0
@@ -282,6 +284,40 @@ def host_golden(board, path, name):
     return golden if path.parent.name == 'ui' and golden.exists() else None
 
 
+def differs(out, golden, frame=False, titled=True, bar_aside=True):
+    """None if the screenshot OUT is GOLDEN, or how it differs; the picture of it goes beside OUT."""
+    if not golden.exists():
+        return f'{out.name} has no golden {golden.relative_to(ROOT)}'
+    actual, want = screen.load_rgb(out), screen.load_rgb(golden)
+    if frame:
+        result = screen.compare_frame(actual, want, titled)
+    else:
+        file = golden.with_suffix('.mask.png')
+        mask = screen.load_mask(file) if file.exists() else None
+        result = (screen.below_status if bar_aside else screen.compare)(actual, want, mask)
+    if result.ok:
+        return None
+    err = f'{out.name} differs from {golden.relative_to(ROOT)}: {result.message}'
+    if result.diff is not None:
+        diff = out.with_name(out.stem + '-diff.png')
+        screen.save_png(result.diff, diff)
+        err += f' (diff: {diff})'
+    return err
+
+
+def shot_below_bar(name, out, golden, update, frame=False):
+    """Takes a screenshot and compares it without the status bar (frame: as "shot-frame"); with
+    update, writes the golden if it differs. None, or what failed."""
+    if not emu_ok('shot', name, out):
+        return f'screenshot {out.name} failed'
+    err = differs(out, golden, frame)
+    if err and update:
+        golden.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(out, golden)
+        return None
+    return err
+
+
 def shot(phone, a, out, golden, path, frame, titled):
     """Takes a screenshot and compares it, or updates its golden. None, or what failed."""
     if not emu_ok('shot', phone.name, out):
@@ -296,26 +332,12 @@ def shot(phone, a, out, golden, path, frame, titled):
         if a.update_goldens:
             golden.unlink(missing_ok=True)
         return None
-    if a.update_goldens:
+    against = golden if golden.exists() or a.update_goldens or not host else host
+    err = differs(out, against, frame, titled, phone.bar_aside or against == host)
+    if err and a.update_goldens:
         golden.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(out, golden)
         return None
-    against = golden if golden.exists() else host
-    if not against:
-        return f'{out.name} has no golden {golden.relative_to(ROOT)}'
-    if frame or against == host:
-        result = same(against)
-    else:
-        mask = against.with_suffix('.mask.png')
-        result = screen.compare(actual, screen.load_rgb(against),
-                                screen.load_mask(mask) if mask.exists() else None)
-    if result.ok:
-        return None
-    err = f'{out.name} differs from {against.relative_to(ROOT)}: {result.message}'
-    if result.diff is not None:
-        diff = out.with_name(out.stem + '-diff.png')
-        screen.save_png(result.diff, diff)
-        err += f' (diff: {diff})'
     return err
 
 
@@ -387,6 +409,8 @@ def walk(phone, a, rundir, failures, path):
                 err = shot_settled(phone.name, out, golden, a.update_goldens)
             else:
                 err = shot(phone, a, out, golden, path, op == 'shot-frame', 'untitled' not in args)
+        elif op == 'status-bar' and args == ['aside']:
+            phone.bar_aside = True
         elif op == 'wait':
             pass  # host-only: the emulator's own time passes anyway
         elif op == 'log':
@@ -439,6 +463,7 @@ def check(a, base, trace_io=None):
         if not boot_screen_gone(name):
             return ['the boot screen stayed up, or "Battery low" came up']
         for path in a.walk:
+            phone.bar_aside = False
             walk(phone, a, rundir, failures, path)
         start = phone.size()
         if emu_ok('serial', name, '--send', r'fw89 ui-bench\r', '--expect',

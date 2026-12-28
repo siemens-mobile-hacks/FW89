@@ -59,11 +59,11 @@ class Run(files_test.Run):
             im.paste((0, 0, 0), (int(x0 * im.width), int(y0 * im.height), int(x1 * im.width),
                                  int(y1 * im.height)))
         im.save(out)
-        if self.a.update_goldens:
+        err = uidemo.differs(out, golden)
+        if err and self.a.update_goldens:
             shutil.copyfile(out, golden)
             return True
-        return uidemo.emu_ok('compare', out, golden) or \
-            self.fail(where, f'{out.name} differs from its golden')
+        return not err or self.fail(where, err)
 
     def files(self, folder):
         """The names and sizes in folder."""

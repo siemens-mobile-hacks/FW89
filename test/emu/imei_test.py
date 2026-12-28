@@ -27,7 +27,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import data_image  # noqa: E402
 from uidemo import (EMU, FW89IMG, ROOT, Phone, boot_screen_gone, emu_golden, emu_ok, run,  # noqa: E402
-                    wait_registered)
+                    shot_below_bar, wait_registered)
 
 sys.path.insert(0, str(ROOT / 'tools'))
 import eeprom  # noqa: E402
@@ -54,15 +54,8 @@ def shot(phone, a, rundir, name, failures):
     golden = emu_golden(a.board, out.name, a.update_goldens)
     if err := wait_registered(phone.name):
         failures.append(f'{out.name}: {err}')
-    elif a.update_goldens:
-        if emu_ok('shot', phone.name, out):
-            golden.parent.mkdir(parents=True, exist_ok=True)
-            golden.write_bytes(out.read_bytes())
-        else:
-            failures.append(f'screenshot {out.name} failed')
-    elif not emu_ok('shot', phone.name, out, '--compare', golden,
-                    '--diff', out.with_name(out.stem + '-diff.png')):
-        failures.append(f'{out.name} differs from {golden.relative_to(ROOT)}')
+    elif err := shot_below_bar(phone.name, out, golden, a.update_goldens):
+        failures.append(err)
 
 
 def one_run(a, flash, name, device, label, failures):

@@ -189,7 +189,7 @@ def main():
             phone.release_end(0)
             emu.phone_sleep(phone.name, 2)
             # Settings > Sound > Call vibration: the next row's pattern plays once.
-            for key in ('center', 'hash', *['down'] * (2 if sgold else 3), 'center', 'down', 'down', 'down'):
+            for key in ('center', 'hash', *['down'] * 3, 'center', 'down', 'down', 'down'):
                 emu_ok('key', phone.name, 'kp_divide') if key == 'hash' else phone.key(key, 120)
                 emu.phone_sleep(phone.name, 0.4)
             emu.shot(phone.name, phone.dir / 'vibration-sound.png')

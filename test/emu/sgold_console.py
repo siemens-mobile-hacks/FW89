@@ -31,7 +31,7 @@ COMMANDS = [
     ('fw89 audio status', r'audio: status state='),
     ('fw89 display-info', r'lr38826 132x176'),
     ('fw89 ui-state', r'ui-state: '),
-    ('fw89 bt', r'bt: state \w+ error -?\d+'),
+    ('fw89 bt', r'bt: (state \w+ error -?\d+|FAIL not on this board)'),
     ('ps', r'fw89_main'),
     ('ls /data', r'fw89var'),
 ]
@@ -67,7 +67,9 @@ def main():
                 return wait(con, expect, mark, timeout), con.text()[mark:]
 
             for line, expect in COMMANDS:
-                send(line, expect)
+                m, _ = send(line, expect)
+                if line == 'fw89 bt':  # the CX70 has no Bluetooth
+                    require(('FAIL' in m[0]) == (a.phone == 'cx70'), f'{a.phone}: {m[0]}')
             print(f'console: {len(COMMANDS)} commands')
             require('stack high' not in con.text(), 'a command used over 3/4 of its stack')
             send('fw89 poweroff', 'poweroff: sync')

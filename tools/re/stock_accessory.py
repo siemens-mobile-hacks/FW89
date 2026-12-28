@@ -53,6 +53,7 @@ MONO = {'pins': {TX: 0x700, RX: 0x100, RTS: 0x100, CTS: 3, DCD: 3}, 'edges': {CT
 REFUSED = {('cf75', 'stereo')}
 EDGE_OF = {0xF4000018: (8, RTS), 0xF4100014: (8, CTS), 0xF4100018: (8, DCD)}
 SETTLE_S, LOW_S = 0.2, 0.01
+LATE_S = 0.0005  # FW89 times the low by its tick, whose interrupt others put off
 WRITE = re.compile(r'\[\s*([\d.]+)\] \[(\w+)\]\s+WRITE\[4\] ([0-9A-F]+): ([0-9A-F]+)')
 
 # The two shapes of the routine, up to the first codes it compares (r1 is the code). The second's
@@ -144,7 +145,7 @@ def sequence_problems(name, got):
         out.append(f'{name}: pins ' + ' '.join(f'{k}={v:X}' for k, v in sorted(got['pins'].items())))
     if got['edges'] != want['edges']:
         out.append(f'{name}: edges {got["edges"]}')
-    if not got['low_s'] or not LOW_S <= got['low_s'] < 2 * LOW_S:
+    if not got['low_s'] or not LOW_S - LATE_S <= got['low_s'] < 2 * LOW_S:
         out.append(f'{name}: AC_TX low {got["low_s"]} s')
     if not SETTLE_S <= got['settle_s'] < SETTLE_S + 0.1:
         out.append(f'{name}: AC_TX low {got["settle_s"]} s after the plug')

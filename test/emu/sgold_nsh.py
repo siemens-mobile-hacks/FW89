@@ -100,17 +100,19 @@ def check_keys(con, name):
 
 def without_start_image(trace):
     """The trace after the PMIC's start image (doc/hw/sgold-board-facts.md fact 42), which has to come
-    first, after the chip's identity and turn-off reason are read. sgold_full.py's trace has no writes
-    to 40-5C."""
+    first, after the chip's identity and turn-off reason are read: 07, the radio's supplies with VRF3 as
+    the phone has it (doc/hw/gsm-l1-sgold.md "Supplies"), and 40-5C."""
     lines = [line for line in trace.splitlines() if '[PMIC]' in line]
     if len(lines) > 1 and 'READ[1] 00: ' in lines[0] and 'READ[1] 05: ' in lines[1]:
         lines = lines[2:]
     require(len(lines) > 1 and 'READ[1] 07: 09' in lines[0] and 'WRITE[1] 07: 09' in lines[1],
             f'no PMIC start image: {lines[:2]}')
-    at = 2
+    radio = re.findall(r'WRITE\[1\] (\w\w: \w\w)', '\n'.join(lines[2:4]))
+    require(radio in (['0B: 11', '08: 00'], ['0B: 01', '08: 20']), f'radio supplies in the PMIC start image: {radio}')
+    at = 4
     while at < len(lines) and re.search(r'WRITE\[1\] [45]\w: ', lines[at]):
         at += 1
-    require(at in (2, 31), f'{at - 2} audio registers in the PMIC start image')
+    require(at == 33, f'{at - 4} audio registers in the PMIC start image')
     return '\n'.join(lines[at:])
 
 

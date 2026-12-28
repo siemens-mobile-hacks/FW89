@@ -82,13 +82,14 @@ class Bars:
 BARS = {(240, 320): Bars(22, 48, 294), (132, 176): Bars(14, 32, 160)}
 
 
-def below_status(actual, golden):
-    """The exact comparison without the status bar."""
+def below_status(actual, golden, mask=None):
+    """The exact comparison without the status bar, and without what MASK hides."""
     bars = BARS.get((golden.shape[1], golden.shape[0]))
     if bars is None:
-        return compare(actual, golden)
-    mask = np.zeros(golden.shape[:2], dtype=bool)
-    mask[:bars.status] = True
+        return compare(actual, golden, mask)
+    mask = np.zeros(golden.shape[:2], dtype=bool) if mask is None else mask.copy()
+    if mask.shape == golden.shape[:2]:
+        mask[:bars.status] = True
     return compare(actual, golden, mask)
 
 

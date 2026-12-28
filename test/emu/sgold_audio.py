@@ -20,6 +20,7 @@ import wave
 
 import numpy as np
 
+from sgold_nsh import without_start_image
 from sgold_shell import default_apps, dsp_started, Console, EMU, FAULT, ROOT, monitor, require, run, wait
 
 sys.path.insert(0, str(ROOT))
@@ -249,7 +250,8 @@ def unknown(name, tmp, base, image):
         run(*EMU, 'shot', name, con.log.parent / 'unknown.png')
     finally:
         run(*EMU, 'stop', name)
-    writes = re.findall(r'WRITE\[1\] (5[0B]|42): ([0-9A-F]{2})', (con.log.parent / 'trace.log').read_text(errors='replace'))
+    trace = without_start_image((con.log.parent / 'trace.log').read_text(errors='replace'))
+    writes = re.findall(r'WRITE\[1\] (5[0B]|42): ([0-9A-F]{2})', trace)
     require(not writes, f'the amplifier was switched: {writes}')
     print('PASS a phone without a known loudspeaker: the player says so')
 

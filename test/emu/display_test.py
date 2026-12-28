@@ -42,7 +42,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import data_image  # noqa: E402
-from uidemo import emu_golden, wait_registered  # noqa: E402
+from uidemo import emu_golden, shot_below_bar, wait_registered  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[2]
 EMU = [sys.executable, str(ROOT / 'tools/emu/emu.py')]
@@ -205,10 +205,11 @@ def check_jbt_sleep(trace, failures):
 
 
 def shot(name, out, golden, update, failures):
-    # The UI's screens show the status bar: taken once the phone has registered (the
+    # The UI's screens, taken once the phone has registered and compared below the status bar (the
     # display-test patterns are drawn with the UI paused).
-    if not out.name.startswith('display-test') and (err := wait_registered(name)):
-        failures.append(f'{out.name}: {err}')
+    if not out.name.startswith('display-test'):
+        if err := wait_registered(name) or shot_below_bar(name, out, golden, update):
+            failures.append(f'{out.name}: {err}')
         return
     if update:
         if not emu_ok('shot', name, out):

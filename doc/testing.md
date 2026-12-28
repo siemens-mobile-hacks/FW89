@@ -545,6 +545,10 @@ commands or licences. It compares the title without the count at its right, the 
 body's background colour and how full the body is (half to twice the golden's). `untitled`: the
 screen has no title bar, as the terminal. Use `shot` for everything else.
 
+`status-bar aside` (`emu-only status-bar aside` in `test/ui`) compares the walk's `shot`s from there
+on below the status bar in the emulator. It is for every walk whose subject isn't the bar, which
+`idle.walk`'s home screens and the host compare.
+
 A `NAME.mask.png` beside an emulator golden hides the pixels it doesn't leave black from `shot`: one
 value that changes with FW89, as the size of the installed packages in Files' drives.
 

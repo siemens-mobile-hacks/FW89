@@ -177,6 +177,8 @@ def set_alarm(phone):
     m = need(phone, ARMED, start, 'the alarm was not armed')
     if m[2] != b'0' or not TUESDAY_0650 < int(m[1]) < TUESDAY_0650 + DAY:
         raise Failed(f'armed {m[1]!r}: {m[2]!r}')
+    if phone.board == 'e71':  # no switcher key: END opens the switcher, and leaves it for the idle screen
+        press(phone, 'end', rb'switcher\S*')
     press(phone, 'end', rb'home')
     print(f'off: alarm at {int(m[1])}', flush=True)
     return int(m[1])
