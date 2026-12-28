@@ -88,7 +88,7 @@ static void on_event(const struct fw89_event *ev, void *ctx) {
 		load(ev->u.setting.id);
 		datetime_changed();
 	}
-#ifndef FW89_SGOLD_FULL
+#ifndef FW89_NO_PHONE
 	phone_event(ev);
 #endif
 }
@@ -1196,7 +1196,7 @@ enum {
 	R_PROCESSOR,
 	R_DATETIME,
 	R_LANGUAGE,
-#ifndef FW89_SGOLD_FULL
+#ifndef FW89_NO_PHONE
 	R_PHONE,
 #endif
 	R_RESET,
@@ -1218,7 +1218,7 @@ static const struct {
         [R_PROCESSOR] = {FW89_ICON_LIGHTNING, "settings.processor", &processor_def},
         [R_DATETIME] = {FW89_ICON_CLOCK, "settings.date_time", NULL},
         [R_LANGUAGE] = {FW89_ICON_GLOBE, "settings.language", &language_def},
-#ifndef FW89_SGOLD_FULL
+#ifndef FW89_NO_PHONE
         [R_PHONE] = {FW89_ICON_SIM_CARD, "phone.name", NULL},
 #endif
         [R_RESET] = {FW89_ICON_WARNING, "settings.reset", NULL},
@@ -1367,7 +1367,7 @@ static void list_activate(fw89_screen *s, unsigned row) {
 		datetime_push(app);
 	} else if (row == R_APPS) {
 		fw89_app_start("apps", "manage");
-#ifndef FW89_SGOLD_FULL
+#ifndef FW89_NO_PHONE
 	} else if (row == R_PHONE) {
 		phone_push(app);
 #endif
@@ -1410,7 +1410,7 @@ static int settings_create(fw89_app *app) {
 	        FW89_EV_MASK(FW89_EV_SETTING) | FW89_EV_MASK(FW89_EV_CARD) | FW89_EV_MASK(FW89_EV_TELEPHONY) |
 	                FW89_EV_MASK(FW89_EV_SIM_CODE),
 	        on_event, NULL);
-#ifndef FW89_SGOLD_FULL
+#ifndef FW89_NO_PHONE
 	phone_start(app);
 #endif
 	return fw89_screen_push(app, &list_def, NULL) ? 0 : -ENOMEM;
@@ -1527,7 +1527,7 @@ static const struct {
         {"storage", push_storage},
         {"storage/screenshots", shots_pick},
         {"processor", push_processor},
-#ifndef FW89_SGOLD_FULL
+#ifndef FW89_NO_PHONE
         {"phone", phone_push},
         {"phone/network", network_push},
         {"phone/access", access_push},

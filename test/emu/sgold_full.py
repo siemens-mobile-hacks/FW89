@@ -30,20 +30,20 @@ import emu  # noqa: E402
 # Hashes only. Never publish the control or images of its contents.
 SCREENS = {
     'home': '1751ce1e3121be999d756279454e642f7408d7ac1aa9a7c30c0851dd4cb109a5',
-    'menu': 'e11af974ba05394795e23afafd72b6fea6661f41cc9eb06524e486a5744fc6a3',
+    'menu': '927940d470476048b827ac3b0d5e6ba35f960f1b2696caf4aff6d4b2d1f24cc8',
     'music': '402ef06d347977ee7210230416a3a97535f9613d33fa632fd33ccd0bbeebcea6',
-    'files': '2c54fd4e39983ff6584efea8ee6b400dfa6cbcfa1ba71f4a4b005441e84a77a9',
+    'files': 'b8edc0d8997fc4951684b24cacb1ab334a7ea7f62fbf3ef8a22e2f391e081880',
     'apps': '22ae78e29851f90df14d426ee5eccdae3c25f5fe032a112f6136c1fc8827c363',
     'terminal': '2cc231ceaba0499829164752b06df2609df36eec404aea06c4a6400eca58f80a',
-    'settings': '4dff55eb65f0fd9529f46ddc63099a4463777b8a7d99889e8953473848bd4401',
-    'stock': '9ed7f80a62ffc1cf5ccb0ec3db2f68185cded1d6a02228f1af05d48b4b302620',
+    'settings': 'e6392406900d270c65f617d55f37adb5b6a23f542cf770bfc5ab6f8383de0b7b',
+    'stock': '5645e0a84488ee4a32acd1f9c14996a71d2b65f9779187f6e8682c3e7fedc61d',
     'picture': '327d7d47fdb7d70d0f792b0c92d7765a5a79e3b317c5f79b76d7937dea0bd16f',
     'fullscreen': '3778d133921e98927fbcc6b721d13f209e90614e68b293a2319cc26838d8cd54',
     'options': '147e3e2dde727cc0e0deeeab1beddc373cbc76e410dcf24bfdf2f29cb06beb1d',
     'archive': 'a659f0916b4e1e38c7010edd1161107368696a7fd4f9ac9f4c2944b6e4d0cbfa',
     'midlet': '600b3e7152e42feef7faa3fad8ac1485899ec81b7be557f81a2ef011973e911a',
-    'dial': '3d20da6b05a711c9b1640641f29c280930e752d3640f752bffe9d652bc4b386e',
-    'end-menu': '336840e6dd937e04b24ac0b1362de2df5a59019a6c1167d5173f8ea7028c6818',
+    'dial': '14e8b67ae4dcd80277cc5d9fff7b3eb4a27c8c5eb85f547d948bcc47e8ca8ef4',
+    'end-menu': '46749feb7deded944347cbb3157e428276f23877a34e997c4e1089b38761a5b5',
     'players': '7ef2969f27986b17fb884e876e4eb96c38ec1e76b032cfcf39a69eb517c3e4ab',
 }
 RAM_SCREENS = {
@@ -317,7 +317,7 @@ def exercise(name, flash, ram=None):
             screen('home')
         press('f4')
         if not ram:
-            screen('end-menu')  # Restart, no GSM
+            screen('end-menu')  # Restart, GSM
         if ram:
             screen('power')  # the Phone menu
             press('f2')
@@ -335,7 +335,8 @@ def exercise(name, flash, ram=None):
             press('kp_enter')
             powered_off()
             switched_off(name)
-            require('powerd: sync' in con.text(), 'missing sync')
+            require(re.search(r'powerd: radio off 0 in \d+ ms[^\x00]*powerd: sync', con.text()),
+                    'missing sync, or the radio was not off before it')
     finally:
         run(*EMU, 'stop', name)
     trace = (path / 'trace.log').read_text(errors='replace')
@@ -379,15 +380,16 @@ OLD_PLACES = re.compile(r'/(logs|settings|apps|cache|media|telephony|sms|rate|st
                         r'\.offline-charge|\.restart)(/|$)')
 
 
-def ffs(flash, volume, *command):
-    """sieffsimg (fw89.py's mksieffs) on a stock volume of an S66 flash copy, read-only."""
+def ffs(flash, volume, *command, write=False):
+    """sieffsimg (fw89.py's mksieffs) on a stock volume of an S66 flash copy, read-only unless `write`."""
     runs = next(part[4] for part in PARTS if part[0] == volume)
     offsets = list(blocks(*runs))
     with tempfile.TemporaryDirectory(dir=ROOT / 'build') as tmp:
         table = Path(tmp) / 'map'
         table.write_text(''.join(f'{b:x}\n' for b in offsets))
         env = {k: v for k, v in os.environ.items() if not k.startswith('SIEFFSIMG_')}
-        env.update(SIEFFSIMG_RO='1', SIEFFSIMG_MAP=str(table))
+        new = Path(tmp) / 'new.bin'  # an edited SGOLD image is another file
+        env.update(SIEFFSIMG_MAP=str(table), **({'SIEFFSIMG_SGOLD_OUT': str(new)} if write else {'SIEFFSIMG_RO': '1'}))
         out = Path(tmp) / 'out'
         args = [str(a) for a in command] + ([str(out)] if command[0] == 'get' else [])
         result = subprocess.run([build_mksieffs(), flash, '0', str(SECTOR), str(len(offsets)),
@@ -395,6 +397,8 @@ def ffs(flash, volume, *command):
         if command[0] == 'get':
             return out.read_text(errors='replace') if result.returncode == 0 else None
         require(result.returncode == 0, f'sieffsimg {volume} {command}: {result.stderr[-300:]}')
+        if write:
+            shutil.move(new, flash)
         return result.stdout.decode(errors='replace')
 
 
@@ -558,7 +562,7 @@ def main():
         require(original.read_bytes() == base, 'restoration mismatch')
         reject_bad_stream(args.name + '-bad', base, image, Path(tmp))
         # The kit's apps file: the image's default packages (D131), as the Flasher writes it.
-        default_apps(flash)
+        default_apps(flash, ('t9ru', 'archives'))
         try:
             exercise(args.name, flash)
         finally:

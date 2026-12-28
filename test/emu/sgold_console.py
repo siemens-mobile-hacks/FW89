@@ -5,8 +5,7 @@
   test/emu/sgold_console.py --board s66|cx70 --name N [--no-build]
 
 FW89's commands, the UI's and NSH's answer as on SGOLD2 (doc/debug-console.md "Debug commands"), a
-command only SGOLD2 has is unknown, and nothing overflows a stack. On the CX70 "cell-scan" finds the
-emulator's cell, twice, which needs the radio switched off properly in between.
+command only SGOLD2 has is unknown, and nothing overflows a stack.
 """
 import argparse
 import os
@@ -56,7 +55,7 @@ def main():
         flash = Path(directory) / 'flash.bin'
         package(a.phone, Path(base).read_bytes(), image.read_bytes(), flash)
         run(*EMU, 'start', a.name, '--device', f'siemens-{a.phone}', '--flash', flash, '--rw',
-            '--serial', '--sim', 'none', *(['--gsm', 'cell'] if a.phone == 'cx70' else []))
+            '--serial', '--sim', 'none')
         try:
             con = Console(a.name)
             wait(con, 'fw89_main: start board=.* build=debug')
@@ -70,13 +69,6 @@ def main():
             for line, expect in COMMANDS:
                 send(line, expect)
             print(f'console: {len(COMMANDS)} commands')
-            if a.phone == 'cx70':
-                for _ in range(2):
-                    found, text = send('fw89 cell-scan', r'cell-scan: (-?\d+)', 180)
-                    require(found[1] == '0', text[-400:])
-                    require('cell: DCS1800 512: BSIC' in text and
-                            'cell: BCCH: 16 blocks good, 0 bad' in text, 'no cell: ' + text[-400:])
-                print('cell-scan: the cell twice')
             require('stack high' not in con.text(), 'a command used over 3/4 of its stack')
             send('fw89 poweroff', 'poweroff: sync')
         finally:

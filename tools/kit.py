@@ -52,6 +52,7 @@ import apps_image  # noqa: E402
 import image_files  # noqa: E402
 import upd89  # noqa: E402
 from sgold import audio as sgold_audio  # noqa: E402
+from sgold import routes as sgold_routes  # noqa: E402
 from sgold import universal as sgold_universal  # noqa: E402
 from sgold import update as sgold_update  # noqa: E402
 BOARDS = ('el71', 'e71', 's75', 's68', 'c81', 's66')
@@ -191,8 +192,10 @@ def build_flash(image, phones, out, logs, env, debug):
         if failed:
             raise KitError(f'{image}: the apps-area file failed, see {apps_log}')
         img = (ROOT / f'build/{image}/fw89-{image}.img').read_bytes()
-        if warning := sgold_audio.warning(sgold_audio.streams(img)):
-            say(f'{image}: {warning}')
+        for warning in (sgold_audio.warning(sgold_audio.streams(img)),
+                        sgold_routes.warning(sgold_routes.sources(img))):
+            if warning:
+                say(f'{image}: {warning}')
         # The same files for every SGOLD phone; the way back is the phone's own full backup.
         for name, (_, data) in sgold_universal.files(
                 img, f'FW89-{env["FW89_KIT_REV"]}_SGOLD', apps.read_bytes(),

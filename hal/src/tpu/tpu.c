@@ -64,8 +64,9 @@ void hal_tpu_init(uint32_t ticks) {
 	clocked = true;
 }
 
-void hal_tpu_strobe_low(void) {
-	TPU_RFCON1 = TPU_RFCON1_STBSEL_ACTIVE_LOW;
+void hal_tpu_strobe(bool high) {
+	if (clocked)
+		TPU_RFCON1 = high ? TPU_RFCON1_STBSEL_ACTIVE_HIGH : TPU_RFCON1_STBSEL_ACTIVE_LOW;
 }
 
 void hal_tpu_start(void) {
@@ -159,8 +160,8 @@ void hal_tpu_slot(unsigned int bank, unsigned int slot, uint32_t telegram, unsig
 }
 
 void hal_tpu_slot_disable(unsigned int bank, unsigned int slot) {
-	/* R4 = 0: what the stock sends at the end of every receive window, harmless on its own. */
-	hal_tpu_slot(bank, slot, hal_rf_end(), 1);
+	/* What the stock sends at the end of every receive window, harmless on its own. */
+	hal_tpu_slot(bank, slot, hal_rf_end(), hal_rf_end_bytes());
 }
 
 void hal_tpu_ramp(const uint16_t up[HAL_TPU_RAMP_STEPS], const uint16_t down[HAL_TPU_RAMP_STEPS]) {

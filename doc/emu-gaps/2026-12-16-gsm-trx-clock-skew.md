@@ -1,6 +1,7 @@
 # osmo-bts-trx shuts a cell down for TRX clock skew
 
 - Phones: el71, s75, one or two at a time, stock firmware included
+  (SGOLD's S66 and C75 too, one at a time; there `--trace-io DSP,TPU,AFC,PMIC` brings it on in most calls)
 - Status: open, seen again in a network run on 631b8405c5: the emulated phone's clock stalls, and why
   isn't known. The measurements below are from dd0ab6e4fe with external Osmocom (OsmoBTS-TRX 1.12),
   unless they say otherwise
@@ -36,6 +37,11 @@ them and jumped 10 to 44 frames in the others. The host was mostly idle (load 2)
 - a shutdown takes the call's channel: every downlink block is good, then every one is bad (all
   zeros) until the phone's loss counter ends the call with cause 16;
 - a jump without a shutdown costs single blocks: "1 failed FACCH decodes".
+- a long jump on a busy host ends the call without a shutdown: every downlink block from there on is bad. In one
+  S66 call (load 44) the first bad frame was 12266; the serving cell's log has "We missed 34 timers", "RTP clock out of
+  sync … (12250->12458)" and 451 bursts of its own refused with "enqueueing message failed (queue full, 1024 msgs)".
+  The phone's frame timing against the cell was the same before and after, and a gap of five frames just before cost
+  it nothing. Look for "queue full" in the serving cell's log before suspecting the phone.
 
 ## What should happen
 

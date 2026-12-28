@@ -1,6 +1,5 @@
 /* SPDX-License-Identifier: MIT */
-/* fw89/system/sim.h from the telephony service's record; on the CX70, which has no telephony, from
- * the platform's reading of its card. */
+/* fw89/system/sim.h from the telephony service's record. */
 #include <errno.h>
 #include <stdlib.h>
 #include <string.h>
@@ -8,16 +7,8 @@
 #include <fw89/system/sim.h>
 
 #if defined(FW89_TELEPHONY)
-#define CARD 1
 #include <telephony/sim_info.h>
 #include <telephony/telephony.h>
-#elif defined(FW89_SGOLD_FULL) && !defined(FW89_RAMBOOT)
-#define CARD 1
-#include <platform/sgold_sim.h>
-#include <siegsm/sim_info.h>
-#endif
-
-#ifdef CARD
 
 _Static_assert(
         (int)FW89_SIM_ITEMS == SIM_ITEMS && (int)FW89_SIM_SEARCH == SIM_ITEM_SEARCH &&
@@ -133,16 +124,10 @@ static void copy(struct fw89_sim_info *out, const struct sim_info *card) {
 
 int fw89_sim_info(struct fw89_sim_info *out) {
 	memset(out, 0, sizeof(*out));
-#ifdef CARD
-	struct sim_info *card;
-#ifndef FW89_TELEPHONY
-	if (!sgold_sim_used())
-		return -ENODEV;
-#endif
-	card = malloc(sizeof(*card));
+#ifdef FW89_TELEPHONY
+	struct sim_info *card = malloc(sizeof(*card));
 	if (!card)
 		return -ENOMEM;
-#ifdef FW89_TELEPHONY
 	struct telephony_sim_use use;
 
 	telephony_sim_info(card, &use);
@@ -152,10 +137,6 @@ int fw89_sim_info(struct fw89_sim_info *out) {
 	out->registered =
 	        use.registration == TELEPHONY_REGISTERED || use.registration == TELEPHONY_ROAMING;
 	out->pin_asked = use.registration == TELEPHONY_PIN_REQUIRED;
-#else
-	sim_info(card);
-	out->reading = sgold_sim_reading();
-#endif
 	copy(out, card);
 	free(card);
 	return 0;
@@ -167,8 +148,6 @@ int fw89_sim_info(struct fw89_sim_info *out) {
 int fw89_sim_read(bool all) {
 #if defined(FW89_TELEPHONY)
 	return telephony_sim_look(all);
-#elif defined(CARD)
-	return sgold_sim_look(all);
 #else
 	(void)all;
 	return -ENODEV;

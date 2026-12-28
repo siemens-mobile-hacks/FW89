@@ -29,7 +29,7 @@ depends on the running clock, and time follows the STM (D47). The stock S75 and 
 The user can cap it: Settings > Processor offers 208 MHz (default), 104 MHz and "52 MHz (best
 effort)", kept as `cpu_max_mhz` in the UI's "system" settings (`FW89_SYS_CPU_MAX_MHZ`) and applied
 when the UI starts. On the SGOLD phones the default is 104 MHz and 26 MHz is offered too.
-`fw89 cpu max [208|104|52]` sets it until the next start. The switches
+`fw89 cpu max [208|104|52|26]` (26 on SGOLD only) sets it until the next start. The switches
 themselves are in [hw/clocks.md](hw/clocks.md#the-running-clocks-cap).
 
 Two clients lift the running clock to 104 MHz through a 52 MHz cap; every other request concerns
@@ -242,8 +242,8 @@ FW89 sleeps from 16 frames on, as the stocks. It stays awake while one of these 
 | `flash`, `card` | an operation of the flash or the card runs | FW89 |
 | `motor`, `keys` | the motor turns, the keypad is lit | FW89 |
 
-A cable, a charger, USB, the console, Bluetooth and a running radio keep it awake as on the SGOLD2, and an
-accessory that is still being told apart. A headset doesn't.
+A cable, a charger, USB and the console keep it awake as on the SGOLD2, a search for a cell and a call too,
+and an accessory that is still being told apart. A headset doesn't.
 
 With Bluetooth on, the phone sleeps while the BlueMoon does, by the stocks' own commands and wake-up lines
 ([hw/bluetooth-stock.md](hw/bluetooth-stock.md#bluemoon-sleep)): between links, and with a link that has gone
@@ -274,8 +274,10 @@ that it comes back after a night: the log then has no `sd: the card is gone` lin
 whether FW89 stopped sleeping. The release image has no such command: there the power summary has the same
 counts.
 
-For sleep between paging blocks layer 1 gives its frames through `cpu_sleep_client()`, as on the SGOLD2. The
-DSP's clock has to be off by then: the `dsp` reason refuses the sleep otherwise.
+Between paging blocks layer 1 gives its frames through `cpu_sleep_client()`, as on the SGOLD2. The DSP's clock
+is off by then ([hw/sgold-s66-dsp.md](hw/sgold-s66-dsp.md#the-dsps-clock)): the `dsp` reason refuses the sleep
+otherwise. After the sleep the frames up to the block are the stocks', and one more: two frames after the
+frame interrupt that ends the sleep the stocks give the DSP the block's command, FW89 three, on the SGOLD2 too.
 
 ### Counters
 
@@ -322,8 +324,20 @@ battery reading), as the stock's own timers would. In 30-minute runs (3825 pagin
 own paging block decoded on all three phones. With the sleep off the watchdog's toggles are
 0.58–2.18 s apart.
 
-The SGOLD phones, no cable, screen off. The stocks are camped on the emulator's cell, FW89 has no radio, so
-the shares don't compare the same work:
+The SGOLD phones, no cable, screen off, camped on the emulator's built-in cell and attached to GPRS, from 75 s
+after the start on:
+
+| | S66 | C75 |
+|---|---|---|
+| stock: asleep, median frames, over | 89.8 %, 95, 45 s | 89.7 %, 95, 45 s |
+| FW89: the same | 71.0 %, 36, 75 s | 78.9 %, 48, 75 s |
+
+FW89's sleeps are shorter because powerd's and the UI's half-second loops cut into them, and each such wake-up
+costs about eight frames. The stocks sleep from 12 s after the start on, FW89 only once the network's READY
+timer has run out (44 s after the last packet): until then the shared stack reads every paging block, on the
+SGOLD2 too. A message whose page came during such a sleep arrived (S66, Osmocom network).
+
+With the radio off, the stocks camped, so the shares don't compare the same work:
 
 | | S66 (order A) | S65 (B) | C75 (C) | C75, other RF strap (C2) |
 |---|---|---|---|---|

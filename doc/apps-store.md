@@ -569,7 +569,8 @@ against a shifted core, to test the relink.
 - The start of Java takes about 30 ms longer (114 ms against 83) since records keep
   relocation streams. The cause isn't known.
 - Evicting hot code when memory runs short isn't implemented.
-- **An internet store** doesn't exist. If it is built: the S66 and S65 have no network link; a file
+- **An internet store** doesn't exist. If it is built: GPRS has carried no traffic on the
+  SGOLD phones yet; a file
   from the internet runs with full rights, so an index signed with a key kept off the server is
   needed; firmware packages must match the core's build exactly.
 - **Updating the core over the air** isn't possible today. The core can't rewrite the partition it

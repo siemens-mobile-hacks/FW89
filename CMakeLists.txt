@@ -130,6 +130,8 @@ endfunction()
 if(FW89_BOARD STREQUAL "sgold-132x176")
 	add_compile_definitions(FW89_SGOLD_FULL=1)
 	set(FW89_SGOLD_FULL ON)
+	# With -Og it is larger than the SGOLD phones' 5.75 MiB for code (os/nuttx/boards/pmb887x/scripts/ld.script).
+	string(REPLACE "-Og" "-Os" CMAKE_C_FLAGS_DEBUG "${CMAKE_C_FLAGS_DEBUG}")
 endif()
 
 # Bluetooth, decided at run time by the board's data; the 8 MiB cable image has no room for it.
@@ -295,6 +297,9 @@ endif()
 # with the modem app's GPRS stack in it (GSM service and GPRS data), started by
 # services/telephony. A firmware with it is AGPL-3.0 as a whole.
 option(FW89_TELEPHONY "Link the Osmocom stack and services/telephony (every fw89.py image)" OFF)
+if(FW89_SGOLD_SHELL OR (FW89_SGOLD_FULL AND NOT FW89_TELEPHONY))
+	add_compile_definitions(FW89_NO_PHONE=1)
+endif()
 if(FW89_TELEPHONY)
 	# The in-process stack with FW89's NuttX port of it (doc/gsm.md).
 	set(OSMO_PORT inproc)
@@ -349,8 +354,9 @@ fw89_add_layer_dirs("apps/*" apps)
 
 get_property(found GLOBAL PROPERTY FW89_APPS)
 if(FW89_SGOLD_FULL)
-	# Installed and cable S66 builds have no telephony service.
-	list(REMOVE_ITEM found calls messages simmenu)
+	if(NOT FW89_TELEPHONY)
+		list(REMOVE_ITEM found calls messages simmenu)
+	endif()
 endif()
 if(FW89_SGOLD_FULL AND FW89_RAMBOOT)
 	# Keep room for Music on the 8 MiB cable target. Java's package loads there, but leaves too

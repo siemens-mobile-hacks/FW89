@@ -70,7 +70,16 @@ int sgold_audio_scale(void) {
 void sgold_mic_widen(uint16_t *words) {
 	(void)words;
 }
+static int holds;
+int dsp_power_hold(void) {
+	holds++;
+	return 0;
+}
+void dsp_power_release(void) {
+	holds--;
+}
 int sgold_transfer(unsigned int pipe, const uint16_t *words, size_t n) {
+	CHECK_INT(holds, 1); /* else the DSP's clock may be off */
 	event("%u:%u.%x/%zu ", pipe, words[0], words[1], n);
 	return words[0] == dsp_fails ? -ETIMEDOUT : 0;
 }
@@ -159,5 +168,6 @@ int main(void) {
 	CHECK(!pins);
 	bus_dead = false;
 	CHECK_INT(call(0, AUDIO_SPEAKER, true, ""), 0);
+	CHECK_INT(holds, 0);
 	return check_result("test_sgold_call");
 }

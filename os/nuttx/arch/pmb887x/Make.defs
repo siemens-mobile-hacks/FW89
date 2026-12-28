@@ -101,10 +101,14 @@ CHIP_CSRCS += sgold_camera.c platform_camera_epson.c camera_rgb.c
 CHIP_CSRCS += siecamera_epson.c siecamera_light.c siecamera_script.c
 platform_camera_epson$(OBJEXT): CFLAGS += -marm -O2
 CHIP_CSRCS += sgold_adc.c sgold_battery.c light_battery.c vibra.c vibra_curve.c
-# The SIM card (doc/hw/sim.md "CX70"): SieGSM's card protocol on hal/sim, without layer 1.
-CHIP_CSRCS += sim.c card.c sim_info.c sgold_pps.c siegsm_os.c siegsm_cpu.c siegsm_simhw.c sgold_sim.c
-# A receive-only look at the GSM network (doc/hw/gsm-l1-sgold.md).
-CHIP_CSRCS += tpu.c afc.c sgold_cell.c
+# The SIM card (doc/hw/sim.md "CX70"): SieGSM's card protocol on hal/sim.
+CHIP_CSRCS += sim.c card.c sim_info.c sgold_pps.c siegsm_os.c siegsm_cpu.c siegsm_simhw.c
+# A call's sound by the stock's routing script (doc/hw/audio-scripts.md "SGOLD").
+VPATH += $(FW89_SRC)/platform/audio
+CHIP_CSRCS += sgold_call.c route_script.c
+# The radio behind layer 1 (doc/hw/gsm-l1-sgold.md).
+CHIP_CSRCS += device_ecc.c
+CHIP_CSRCS += tpu.c afc.c rf_channels.c rf_sgold.c sgold_l1.c siegsm_l1hw.c siegsm_l1hw_sgold.c
 sim$(OBJEXT): CFLAGS += -DSIM_SGOLD
 VPATH += $(FW89_SRC)/platform/gsm
 # Charging on the boards with charge_enabled (doc/hw/sgold-s66-charging.md, D120).
@@ -153,13 +157,13 @@ ifeq ($(CONFIG_NET_TUN),y)
 CHIP_CSRCS += pan_net.c
 endif
 HAL_CSRCS += dsp.c pmic_audio.c mmci.c pmic.c pmic_charger.c rtc.c adc.c adc_burst.c w2182_chip.c w2182_seq.c
-HAL_CSRCS += tpu.c sccu.c rf.c rf_bright.c afc.c sim.c jazelle.c jazelle_vm.c jazelle_selftest.c
+HAL_CSRCS += tpu.c sccu.c rf_channels.c rf.c rf_bright.c afc.c sim.c jazelle.c jazelle_vm.c jazelle_selftest.c
 HAL_CSRCS += pmic_type.c pmic_crash_beep.c pmic_ringin.c pmic_charge_tick.c crash.c dma.c
 CHIP_CSRCS += $(HAL_CSRCS)
 # The SIM card's protocol on hal/sim's line (platform/sim), and SieGSM's port for it and for
 # layer 1 (platform/gsm, doc/gsm.md).
 CHIP_CSRCS += card.c pps.c sim_info.c
-CHIP_CSRCS += siegsm_os.c siegsm_cpu.c siegsm_simhw.c siegsm_l1hw.c rf_detect.c eefull_write.c
+CHIP_CSRCS += siegsm_os.c siegsm_cpu.c siegsm_simhw.c siegsm_l1hw.c siegsm_l1hw_sgold2.c rf_detect.c eefull_write.c
 CHIP_CSRCS += sieeeprom_check.c sieeeprom_write.c
 CHIP_CSRCS += display.c drawing.c panel_detect.c jbt6k71.c pd161971a.c ssd1286.c l2f50333t.c blit.c
 CHIP_CSRCS += s75_panels.c
@@ -224,17 +228,22 @@ CHIP_CSRCS += imei.c imei_decode.c
 # The system log's ring (platform/logring.h, D101).
 CHIP_CSRCS += logring.c
 
-# GSM layer 1 (platform/gsm-l1): telephony builds only, so the default images don't change.
+endif
+
+# GSM layer 1 (platform/gsm-l1): telephony builds only, so the default images don't change. The
+# files of the chip's directory have the same names in both.
 ifeq ($(CONFIG_FW89_GSM_L1),y)
-VPATH += $(FW89_SRC)/siegsm/platform/gsm-l1
+FW89_L1_DIR := $(FW89_SRC)/siegsm/platform/gsm-l1
+FW89_L1_CHIP := $(FW89_L1_DIR)/$(if $(filter y,$(CONFIG_PMB887X_SGOLD_FULL)),sgold,sgold2)
+VPATH += $(FW89_L1_DIR) $(FW89_L1_CHIP)
 # Match siegsm/test/emu/gsm-l1/run.py, including newly added drivers.
-FW89_L1_SRCS := $(notdir $(wildcard $(FW89_SRC)/siegsm/platform/gsm-l1/*.c))
+FW89_L1_SRCS := $(notdir $(wildcard $(FW89_L1_DIR)/*.c $(FW89_L1_CHIP)/*.c))
 ifeq ($(filter gsm_l1.c,$(FW89_L1_SRCS)),)
 $(error Missing staged GSM Layer 1 sources)
 endif
 CHIP_CSRCS += $(FW89_L1_SRCS)
-endif
-
+INCLUDES += -I$(FW89_DIR)/siegsm/platform/gsm-l1
+INCLUDES += -I$(FW89_DIR)/siegsm/platform/gsm-l1/$(notdir $(FW89_L1_CHIP))
 endif
 
 # The EELITE reader runs in the bootcore's service hook, before libc is reachable (bootsvc.c).

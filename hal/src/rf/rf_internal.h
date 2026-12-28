@@ -1,7 +1,9 @@
 /* SPDX-License-Identifier: MIT */
-/* What rf.c (the channel plan, the HD155153NP) shares with rf_bright.c (the Bright 6PLA). */
+/* What the transceivers' files share: the channel plan and the Hitachi chips' channel telegrams
+ * (rf_channels.c), the Bright 6PLA's telegrams (rf_bright.c). */
 #pragma once
 
+#include <stdbool.h>
 #include <stdint.h>
 
 #include <hal/rf.h>
@@ -11,6 +13,10 @@
 uint32_t rf_downlink_units(uint8_t band, uint16_t arfcn);
 /* Downlink minus uplink, in the same units. */
 uint32_t rf_duplex_units(uint8_t band);
+
+/* 0 for a channel outside the bands. hd155165: that chip's TX_OFFSET ranges. */
+uint32_t rf_hitachi_receive(uint8_t band, uint16_t arfcn, unsigned int mode, bool hd155165);
+uint32_t rf_hitachi_transmit(uint8_t band, uint16_t arfcn, bool hd155165);
 
 uint32_t rf_bright_receive(uint8_t band, uint16_t arfcn);
 uint32_t rf_bright_transmit(uint8_t band, uint16_t arfcn);

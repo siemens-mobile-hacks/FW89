@@ -119,5 +119,7 @@ change saves 2 and 3 blocks of the larger update and none of the smaller.
   slots or the second service header. Make it smaller.
 - **The same elsewhere:** the linker added a detour the tool didn't foresee. `OUT/sdk/slots/work/final`
   keeps the link's files; its map names the detour (`*_veneer`, `*_from_thumb`).
+- **The image fits, but not with its recorded places** (large changes leave gaps): the tool gives everything a
+  new place and says so. The update then writes the whole image.
 - **"a call from … to a label … is out of reach":** an assembly file calls a local label in another section.
   Make the label global.

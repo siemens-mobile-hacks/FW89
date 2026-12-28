@@ -228,3 +228,20 @@ def microphone_filter(board):
     zero, damping, pole, q, zero2, damping2, pole2, q2, gain = R65_MICROPHONE_FILTER[board]
     return _q15(board, _section(zero, damping, pole, q, gain, 8000) +
                 _section(zero2, damping2, pole2, q2, 1, 8000))
+
+
+# The boards whose stock's Hitachi transceiver driver is the HD155165BP's; the others' is the HD155155's
+# (tools/re/sgold_l1_compare.py, doc/hw/gsm-l1-sgold.md "The phones' stocks").
+R65_HD155165 = ('c75', 'me75', 'cf75')
+
+# The boards whose stock takes the number of dummy bits in front of a burst from the transceiver's driver
+# (tools/re/sgold_l1_programs.py, doc/hw/gsm-l1-sgold.md "The dummy bits").
+R65_DUMMY_BY_DRIVER = ('c72', 'cx75', 'm75', *R65_HD155165)
+
+# The boards whose stock keeps the PMIC's second SIM regulator (SUPPLY_ENABLE_1 bit 5) on; the others
+# switch it off at their start (doc/hw/sim.md "SGOLD").
+R65_SIMB_ON = ('s65', 'sp65', 's66', 'sk65', 'cx75', 'm75')
+
+# The boards whose stock starts with SUPPLY_VOLTAGE_3 = 11 and SUPPLY_ENABLE_3 = 00: VRF3 at 2.7 V,
+# switched by its pin; the others' 01 and 20 (doc/hw/gsm-l1-sgold.md "Supplies").
+R65_VRF3_PIN = ('s65', 'sp65', 's66', 'sk65', 'cx75', 'm75')

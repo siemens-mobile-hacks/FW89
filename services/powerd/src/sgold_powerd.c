@@ -201,12 +201,29 @@ static void announce(const char *reason, bool restart) {
 	watchdog_beat(wdt);
 }
 
+/* Before all that takes time or writes: the transmitter is the battery's heaviest load. */
+static void radio_off(void) {
+#ifdef FW89_TELEPHONY
+	uint32_t from = now_ms();
+
+	const bool radio = telephony_radio_on();
+	/* Also when it is off: a DSP that hung may be starting it again. */
+	int ret = telephony_radio_off(policy_detach_ms(&status.battery));
+	if (!radio && ret != -EIO)
+		return;
+	printf("powerd: radio off %d in %u ms\n", ret, (unsigned)(now_ms() - from));
+	fflush(stdout);
+	watchdog_beat(wdt);
+#endif
+}
+
 /* The steps of a switch-off or a restart, up to what ends FW89. mark: a file for the next start, or
    NULL; 0 or a negative errno if it couldn't be left. */
 static int wind_down(void (*last)(void) __attribute__((noreturn)), const char *mark) {
 	off_limit_start(OFF_LIMIT_MS, last);
 	power_charge_end(); /* no charge checks from here on */
 	vibration_shutdown();
+	radio_off();
 #ifdef FW89_BLUETOOTH
 	bluetooth_shutdown();
 	watchdog_beat(wdt);
@@ -230,6 +247,9 @@ static int wind_down(void (*last)(void) __attribute__((noreturn)), const char *m
 	/* At powerd's priority on purpose: the phone is going off. */
 	if (powerd_music_save(bus, MUSIC_SAVE_MS) < 0)
 		printf("powerd: music queue not saved yet, going on\n");
+#ifdef FW89_TELEPHONY
+	telephony_channels_keep();
+#endif
 	if (powerd_io_flush(IO_FLUSH_MS) < 0)
 		printf("powerd: charge log and settings not all written\n");
 	platform_log_flush();

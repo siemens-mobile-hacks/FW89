@@ -193,9 +193,15 @@ def nuttx_config(config, debug):
     return f'{cfg}-debug' if debug else cfg
 
 
+def has_telephony(cfg):
+    """SGOLD: flash images only. The 8 MiB cable image has no room for it, nor the calibrated
+    battery and temperature readings layer 1 transmits by."""
+    return TELEPHONY and (not cfg.startswith('sgold-') or cfg in ('sgold-full', 'sgold-full-debug'))
+
+
 def config_extra(cfg):
     """Kconfig lines appended to boardgen's fragment for this build's options."""
-    return TELEPHONY_FRAGMENT.read_bytes() if TELEPHONY and not cfg.startswith('sgold-') else b''
+    return TELEPHONY_FRAGMENT.read_bytes() if has_telephony(cfg) else b''
 
 
 def sync_tree(src, dst, manifest):
@@ -439,7 +445,7 @@ def prepare_tree(tree, cfg, gen, fresh, logfile):
             raise BuildError('CONFIG_FS_SIEFFS is not set (configs/common/data.defconfig)')
     if cfg.startswith('sgold-'):
         options = (tree / 'nuttx/.config').read_text().splitlines()
-        excluded = ('FW89_GSM_L1',)
+        excluded = () if has_telephony(cfg) else ('FW89_GSM_L1',)
         if cfg not in ('sgold-full', 'sgold-full-debug', 'sgold-full-ram'):
             excluded += ('NET', 'FS_TMPFS', 'FS_SIEFFS', 'FS_FAT')
         for option in excluded:
@@ -629,7 +635,7 @@ def build_export(out, board, cfg, gen, fresh, jobs, logfile, incremental):
 def build_fw89(board, debug, fresh, jobs):
     shell = board == 's66'
     full = board == 'sgold-132x176'
-    if not shell and not full and TELEPHONY and not (OSMOCOM_SRC / 'libosmocore/src/core/msgb.c').exists():
+    if not shell and not (full and RAM) and TELEPHONY and not (OSMOCOM_SRC / 'libosmocore/src/core/msgb.c').exists():
         raise BuildError('no Osmocom sources: run tools/telephony/fetch_osmocom.py first')
     out = out_dir(board, debug)
     out.mkdir(parents=True, exist_ok=True)
@@ -785,7 +791,7 @@ def build_fw89(board, debug, fresh, jobs):
                  f'-DCMAKE_BUILD_TYPE={"Debug" if debug else "Release"}',
                  f'-DFW89_BOARD={board}', f'-DFW89_OUT={out}', f'-DNUTTX_EXPORT={export}',
                  f'-DNUTTX_HEAD_OBJ={head}', f'-DFW89_LDSCRIPT={ldscript}',
-                 f'-DFW89_PYTHON={sys.executable}', f'-DFW89_TELEPHONY={"ON" if TELEPHONY and not (shell or full) else "OFF"}',
+                 f'-DFW89_PYTHON={sys.executable}', f'-DFW89_TELEPHONY={"ON" if has_telephony(cfg) else "OFF"}',
                  f'-DFW89_OSMOCOM_SRC={OSMOCOM_SRC}', f'-DFW89_RAMBOOT={"ON" if RAM else "OFF"}'] + java_args
     launcher = compiler_launcher()
     configure += [f'-DCMAKE_C_COMPILER_LAUNCHER={launcher}', f'-DCMAKE_CXX_COMPILER_LAUNCHER={launcher}']

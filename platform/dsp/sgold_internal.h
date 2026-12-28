@@ -67,3 +67,10 @@ int sgold_output_close(void);
 void sgold_midi_regain(void);
 /* The words of a recording's command at 8 kHz, made for 16 (sgold_mic.c). */
 void sgold_mic_widen(uint16_t *words);
+
+/* The stop's IDLE, in layer 1's pipe: -EBUSY when layer 1 needs the DSP again (sgold_l1.c). */
+int sgold_l1_idle(void);
+extern bool sgold_l1_idled; /* IDLE was the last command in its pipe */
+/* Nobody but a resting layer 1 holds the DSP. */
+bool sgold_dsp_unused(void);
+bool sgold_dsp_stopped(void); /* its clock is off */

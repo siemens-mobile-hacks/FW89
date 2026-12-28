@@ -26,9 +26,6 @@
 #if defined(FW89_DEBUG) && defined(FW89_ERASE_DRIVES)
 #include <platform/sgold_storage.h>
 #endif
-#if defined(FW89_DEBUG) && defined(FW89_SGOLD_FULL)
-#include <platform/sgold_sim.h>
-#endif
 #ifdef FW89_TELEPHONY
 #include <siegsm/gsm_l1.h>
 #include <siegsm/sim.h>
@@ -650,6 +647,7 @@ static int sim_cmd(int argc, char *argv[]) {
 		char *args[] = {"developer", "sim", NULL};
 		return ui_command(2, args);
 	}
+#ifndef FW89_SGOLD_FULL
 	if (argc == 2 && strcmp(argv[1], "pmic-stock") == 0) {
 		uint8_t before[3] = {0};
 
@@ -658,6 +656,7 @@ static int sim_cmd(int argc, char *argv[]) {
 		        before[0], before[1], before[2]);
 		return ret;
 	}
+#endif
 	if (argc == 3 && strcmp(argv[1], "lose") == 0) {
 		sim_test_lose_answers((unsigned int)strtoul(argv[2], NULL, 0));
 	} else if (argc != 2 || (strcmp(argv[1], "atr") != 0 && strcmp(argv[1], "status") != 0)) {
@@ -874,18 +873,6 @@ static int gfx_proto_cmd(int argc, char *argv[]) {
 }
 #endif
 
-#if defined(FW89_DEBUG) && defined(FW89_SGOLD_FULL) && !defined(FW89_RAMBOOT)
-/* "cell-scan": one receive-only look at the GSM cells around on the CX70, about 35 s
-   (platform/gsm/sgold_cell.c). */
-static int cell_scan_cmd(int argc, char *argv[]) {
-	(void)argc;
-	(void)argv;
-	int ret = sgold_cell_scan();
-	printf("cell-scan: %d\n", ret);
-	return ret;
-}
-#endif
-
 #ifdef FW89_DEBUG
 static int dsp_hang_cmd(int argc, char *argv[]) {
 	(void)argv;
@@ -959,9 +946,6 @@ static const struct {
         {"free", free_cmd, false},
         {"paging", paging_cmd, false},
         {"obex", obex_cmd, false},
-#if defined(FW89_DEBUG) && defined(FW89_SGOLD_FULL) && !defined(FW89_RAMBOOT)
-        {"cell-scan", cell_scan_cmd, false},
-#endif
 #if !defined(FW89_SGOLD_FULL) || !defined(FW89_RAMBOOT)
         {"restart", restart_cmd, false},
         {"crash-beep", crash_beep_cmd, false},

@@ -152,8 +152,12 @@ mounts the phone's own FFS partitions ([ramboot.md](ramboot.md)).
 **Stock data in the image.** The image carries the stock data it uses (DSP stream, NTC table, audio
 script, MIDI bank, SRT tones, vibration patterns) for each of its phones, bundled at `build` time from
 `FW89_FULLFLASH_<PHONE>` or `FW89_AUDIO_<PHONE>`, and reads nothing of it from the phone. A phone
-without a fullflash, or with one whose data isn't accepted, fails the build. Only missing vibration
-patterns are a warning that names them: the image then vibrates in plain pulses.
+without a fullflash, or with one whose data isn't accepted, fails the build, with two exceptions. Missing
+vibration patterns are a warning that names them: the image then vibrates in plain pulses. And the SGOLD image
+needs only the S66's fullflash. For another phone's DSP stream and call routing script the build looks in
+`FW89_FULLFLASH_<PHONE>`, for the script also in the folders of `FW89_SGOLD_DUMPS`; without it that phone gets a
+near phone's, and the build and the phone's log say so ([hw/sgold-s66-dsp.md](hw/sgold-s66-dsp.md),
+[hw/audio-scripts.md](hw/audio-scripts.md#a-call-on-sgold)).
 
 **Images and phones.** Phones of one screen size share a flash image: `sgold2-240x320` (EL71 and E71)
 and `sgold2-132x176` (S75, S68 and C81), both from `boards/images.toml`, and `sgold-132x176` (the S66's
@@ -312,7 +316,7 @@ and update the commit in [THIRD_PARTY.md](../THIRD_PARTY.md).
 | | release | debug (`--debug`) |
 |---|---|---|
 | NuttX config | `configs/fw89` (`CONFIG_NDEBUG`; the stack margin check, 64 bytes) | `configs/fw89-debug`: assertions, error and warning output, the stack checks with a 256-byte margin ([debug-console.md](debug-console.md#stacks)) |
-| userland | `-Os -g -DNDEBUG` | `-Og -g -DFW89_DEBUG=1` |
+| userland | `-Os -g -DNDEBUG` | `-Og -g -DFW89_DEBUG=1`; the SGOLD image `-Os`, to fit its 5.75 MiB of flash |
 | serial console | AT and OBEX only | the debug commands and NSH |
 | image header | | debug flag (bit 1) |
 
@@ -324,7 +328,7 @@ in both. Every config uses NuttX's own libm (`CONFIG_LIBM`), so `<math.h>` is in
 the default would link newlib's libm, whose header the userland can't see.
 
 Telephony, Java, Bluetooth and the rest are not build options: every image of a chip family has all
-the family supports. The SGOLD image has no telephony, Bluetooth or USB drive
+the family supports. The SGOLD image has no Bluetooth or USB drive
 ([sgold-parity.md](sgold-parity.md)).
 
 ### Compiler flags and layers

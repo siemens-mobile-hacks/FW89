@@ -211,11 +211,13 @@ function(fw89_ui_generate dir board)
 				"${root}/tools/fonts/sources.toml" "${root}/doc/ui/tokens.json"
 			COMMENT "UI fonts (${density})" VERBATIM)
 	endif()
-	# SGOLD phones have no GSM, and the S66's image has no room for the texts of screens it lacks.
-	# Only they have a Start piece (doc/sgold-start.md).
+	# The S66's RAM image has no GSM and no room for the texts of screens it lacks.
+	# Only SGOLD phones have a Start piece (doc/sgold-start.md).
 	set(no_strings --without start)
-	if(FW89_SGOLD_FULL)
+	if(FW89_SGOLD_FULL AND NOT FW89_TELEPHONY)
 		set(no_strings --without calls,phone)
+	elseif(FW89_SGOLD_FULL)
+		set(no_strings)
 	endif()
 	add_custom_command(OUTPUT "${dir}/ui_strings.c" "${dir}/ui_strings.h"
 		COMMAND "${py}" "${root}/tools/i18n/gen_strings.py" --out "${dir}" ${no_strings}

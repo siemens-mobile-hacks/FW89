@@ -250,9 +250,11 @@ static void test_failures(void) {
 	setup();
 	playing = true; /* what plays isn't cut */
 	assert(dsp_mic_start(DSP_MIC_NARROW, AUDIO_SPEAKER) == -EBUSY && !mic_on && !resets && !commands);
+	assert(!dsp_holds);
 	setup();
 	pmic_ok = false;
 	assert(dsp_mic_start(DSP_MIC_NARROW, AUDIO_SPEAKER) == -EIO && !mic_on && !irq_on && resets == 2);
+	assert(!dsp_holds);
 	for (int command = 0x19; command <= 0x2d; command++) {
 		if (command != 0x19 && command != 0x25 && command != 0x2b && command != 0x2d)
 			continue;
@@ -301,7 +303,9 @@ static void test_frames(void) {
 /* The routine is read back and its hook set before the mode, and the hook cleared after it. */
 static void test_pcm_start(void) {
 	setup();
+	assert(!dsp_holds);
 	assert(dsp_mic_start(DSP_MIC_NARROW, AUDIO_SPEAKER) == 0 && mic_on && !mic_wide);
+	assert(dsp_holds == 1);
 	assert(CALLS(code) == STOCK_HOOK);
 	CALLS(code) = CALLS(fw89_dsp_recorder_record_0);
 	assert(!memcmp(code, fw89_dsp_recorder_record_0, sizeof(fw89_dsp_recorder_record_0)));

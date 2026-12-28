@@ -64,7 +64,7 @@ foreach(board el71 s75 c81)
 
 	set(name test_rf_power_${board})
 	add_executable(${name} test_rf_power.c "${FW89_ROOT}/hal/src/rf/rf.c"
-		"${FW89_ROOT}/hal/src/rf/rf_bright.c")
+		"${FW89_ROOT}/hal/src/rf/rf_bright.c" "${FW89_ROOT}/hal/src/rf/rf_channels.c")
 	set_target_properties(${name} PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
 	target_include_directories(${name} PRIVATE "${gen}" "${FW89_ROOT}/hal/include")
 	target_compile_options(${name} PRIVATE -g -O1 -Wall -Wextra -Wpedantic -Wshadow -Werror
@@ -191,10 +191,12 @@ foreach(board el71 s75 c81)
 	set(name test_temperature_${board})
 	add_executable(${name} test_temperature.c "${FW89_ROOT}/platform/power/temperature.c"
 		${EELITE_SRCS} "${FW89_ROOT}/platform/dsp/sha256.c"
-		"${SIEGSM}/platform/gsm-l1/l1_txpwr.c" "${gen}/board.c")
+		"${SIEGSM}/platform/gsm-l1/l1_txpwr.c"
+		"${SIEGSM}/platform/gsm-l1/l1_agc_bands.c" "${SIEGSM}/platform/gsm-l1/sgold2/l1_txpwr_cal.c" "${gen}/board.c")
 	set_target_properties(${name} PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
 	target_include_directories(${name} PRIVATE "${gen}" "${FW89_ROOT}/hal/include"
 		"${FW89_ROOT}/platform/include" "${FW89_ROOT}/platform/power" "${SIEGSM}/platform/gsm-l1"
+		"${SIEGSM}/platform/gsm-l1/sgold2"
 		"${SIEGSM}/include" "${FW89_ROOT}/test/host/lib")
 	target_compile_definitions(${name} PRIVATE FULLFLASH_VAR="FW89_FULLFLASH_${BOARD}")
 	target_compile_options(${name} PRIVATE -g -O1 -Wall -Wextra -Wpedantic -Wshadow -Werror
@@ -221,13 +223,14 @@ foreach(board el71 s75 c81)
 	add_test(NAME platform.${name} COMMAND ${name})
 
 	set(name test_l1_afc_${board})
-	add_executable(${name} test_l1_afc.c "${SIEGSM}/platform/gsm-l1/l1_afc_cal.c"
-		"${SIEGSM}/platform/gsm-l1/l1_afc_track.c" "${SIEGSM}/platform/gsm-l1/l1_afc_learn.c"
+	add_executable(${name} test_l1_afc.c "${SIEGSM}/platform/gsm-l1/sgold2/l1_afc_cal.c"
+		"${SIEGSM}/platform/gsm-l1/sgold2/l1_afc_track.c" "${SIEGSM}/platform/gsm-l1/sgold2/l1_afc_learn.c"
 		"${SIEGSM}/platform/gsm-l1/l1_timing.c"
 		${EELITE_SRCS} "${gen}/board.c")
 	set_target_properties(${name} PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
 	target_include_directories(${name} PRIVATE "${gen}" "${FW89_ROOT}/platform/include"
 		"${FW89_ROOT}/platform/power" "${SIEGSM}/platform/gsm-l1"
+		"${SIEGSM}/platform/gsm-l1/sgold2"
 		"${SIEGSM}/include" "${FW89_ROOT}/test/host/lib")
 	target_compile_definitions(${name} PRIVATE FULLFLASH_VAR="FW89_FULLFLASH_${BOARD}")
 	if(board STREQUAL "el71")
@@ -246,6 +249,7 @@ foreach(board el71 s75 c81)
 	set_target_properties(${name} PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
 	target_include_directories(${name} PRIVATE "${gen}" "${FW89_ROOT}/hal/include" "${FW89_ROOT}/platform/include"
 		"${FW89_ROOT}/platform/power" "${SIEGSM}/platform/gsm-l1"
+		"${SIEGSM}/platform/gsm-l1/sgold2"
 		"${SIEGSM}/include" "${FW89_ROOT}/test/host/lib")
 	target_compile_definitions(${name} PRIVATE FULLFLASH_VAR="FW89_FULLFLASH_${BOARD}")
 	target_compile_options(${name} PRIVATE -g -O1 -Wall -Wextra -Wpedantic -Wshadow -Werror
@@ -254,12 +258,14 @@ foreach(board el71 s75 c81)
 	add_test(NAME platform.${name} COMMAND ${name})
 
 	set(name test_l1_agc_${board})
-	add_executable(${name} test_l1_agc.c "${SIEGSM}/platform/gsm-l1/l1_agc_cal.c"
+	add_executable(${name} test_l1_agc.c "${SIEGSM}/platform/gsm-l1/sgold2/l1_agc_cal.c"
 		"${SIEGSM}/platform/gsm-l1/l1_txpwr.c"
+		"${SIEGSM}/platform/gsm-l1/l1_agc_bands.c" "${SIEGSM}/platform/gsm-l1/sgold2/l1_txpwr_cal.c"
 		${EELITE_SRCS} "${gen}/board.c")
 	set_target_properties(${name} PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
 	target_include_directories(${name} PRIVATE "${gen}" "${FW89_ROOT}/hal/include"
 		"${FW89_ROOT}/platform/include" "${FW89_ROOT}/platform/power" "${SIEGSM}/platform/gsm-l1"
+		"${SIEGSM}/platform/gsm-l1/sgold2"
 		"${SIEGSM}/include" "${FW89_ROOT}/test/host/lib")
 	target_compile_definitions(${name} PRIVATE FULLFLASH_VAR="FW89_FULLFLASH_${BOARD}")
 	target_compile_options(${name} PRIVATE -g -O1 -Wall -Wextra -Wpedantic -Wshadow -Werror
@@ -320,6 +326,15 @@ target_compile_options(test_cpu PRIVATE -g -O1 -Wall -Wextra -Wpedantic -Wshadow
 	${FW89_PLATFORM_SANITIZE})
 target_link_options(test_cpu PRIVATE ${FW89_PLATFORM_SANITIZE})
 add_test(NAME platform.test_cpu COMMAND test_cpu)
+add_executable(test_cpu_sgold_radio test_cpu_sgold_radio.c "${FW89_ROOT}/platform/cpu/cpu_policy.c")
+set_target_properties(test_cpu_sgold_radio PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
+target_compile_definitions(test_cpu_sgold_radio PRIVATE FW89_SGOLD_FULL)
+target_include_directories(test_cpu_sgold_radio PRIVATE "${FW89_ROOT}/platform/include"
+	"${FW89_ROOT}/platform/cpu")
+target_compile_options(test_cpu_sgold_radio PRIVATE -g -O1 -Wall -Wextra -Wpedantic -Wshadow -Werror
+	${FW89_PLATFORM_SANITIZE})
+target_link_options(test_cpu_sgold_radio PRIVATE ${FW89_PLATFORM_SANITIZE})
+add_test(NAME platform.test_cpu_sgold_radio COMMAND test_cpu_sgold_radio)
 add_executable(test_cpu_start test_cpu_start.c "${FW89_ROOT}/platform/cpu/cpu.c"
 	"${FW89_ROOT}/platform/cpu/cpu_policy.c")
 set_target_properties(test_cpu_start PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
@@ -542,7 +557,7 @@ add_test(NAME platform.test_sgold_mic COMMAND test_sgold_mic)
 # The recovery from a hung DSP on SGOLD: fake/fw89_audio.h stands for the stock's data.
 add_executable(test_sgold_hang test_sgold_hang.c "${FW89_ROOT}/platform/dsp/hang.c"
 	"${FW89_ROOT}/platform/dsp/sgold_dsp.c" "${FW89_ROOT}/platform/dsp/sgold_ima.c"
-	"${FW89_ROOT}/platform/dsp/sgold_midi.c")
+	"${FW89_ROOT}/platform/dsp/sgold_midi.c" "${FW89_ROOT}/platform/dsp/sgold_l1.c")
 set_target_properties(test_sgold_hang PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
 target_include_directories(test_sgold_hang PRIVATE sgold_hang "${gen}" "${FW89_ROOT}/hal/include"
 	"${FW89_ROOT}/platform/include" "${FW89_ROOT}/platform/dsp")

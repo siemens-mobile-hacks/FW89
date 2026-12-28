@@ -6,9 +6,15 @@
 static void update(struct cpu_policy *p) {
 	uint8_t level = CPU_LEVEL_6M5;
 
-	for (int i = 0; i < CPU_CLIENTS; i++)
+	for (int i = 0; i < CPU_CLIENTS; i++) {
+#ifdef CPU_SGOLD_DIVIDER
+		/* The radio needs the running clock only: the stocks wait at 26 MHz in a call too. */
+		if (i == CPU_CLIENT_RADIO)
+			continue;
+#endif
 		if (p->request[i] > level)
 			level = p->request[i];
+	}
 	p->run = p->max;
 	if (p->request[CPU_CLIENT_SIM] > p->run)
 		p->run = p->request[CPU_CLIENT_SIM];

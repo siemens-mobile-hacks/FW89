@@ -76,6 +76,7 @@ void sgold_mic_widen(uint16_t *words) {
 	widened += words[0] == 0x2b;
 }
 int sgold_transfer(unsigned int pipe, const uint16_t *words, size_t n) {
+	CHECK(holds > 0); /* else the DSP's clock may be off */
 	event("%u:%u.%x/%zu ", pipe, words[0], words[n > 3 ? 3 : 1], n);
 	return 0;
 }
@@ -157,6 +158,7 @@ int main(void) {
 	CHECK(gain[0] == 0xa0 && gain[1] == 0x9c && gain[2] == 0x98 && !pins);
 	CHECK_INT(sgold_headset_steps(&gain), 3);
 
+	holds = 1; /* the players' and the recorder's */
 	/* A step before the start waits for it. */
 	CHECK_INT(seen(sgold_headset_step(1), ""), 0);
 	CHECK_INT(seen(sgold_headset_play(true, false),
@@ -183,6 +185,7 @@ int main(void) {
 	CHECK(widened == 1);
 	CHECK_INT(seen(sgold_headset_record(false, true), RESET), 0);
 
+	holds = 0;
 	test_tones();
 	bus_dead = true;
 	CHECK_INT(seen(sgold_headset_play(true, false), ""), -EIO);

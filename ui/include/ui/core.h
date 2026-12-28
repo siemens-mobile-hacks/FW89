@@ -20,8 +20,8 @@
 #else
 #define UI_SHELL_ONLY 0
 #endif
-/* The SGOLD phones have no GSM in FW89 yet (doc/sgold-parity.md), and no restart from a RAM boot. */
-#if defined(FW89_SGOLD_FULL) || defined(FW89_SGOLD_SHELL)
+/* The SGOLD phones have no GSM and no restart from a RAM boot (FW89_NO_PHONE is CMakeLists.txt's). */
+#ifdef FW89_NO_PHONE
 #define UI_HAS_GSM 0
 #else
 #define UI_HAS_GSM 1

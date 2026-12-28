@@ -499,7 +499,10 @@ def far_calls(objects, sections, at, bounds, places, old, symbols, wrapped):
                         continue
                     target = at[o.names[section]] + value
                 else:
-                    real = f'__wrap_{name}' if name in wrapped and not section else name
+                    if name in wrapped and not section:
+                        real = f'__wrap_{name}'
+                    else:
+                        real = name.removeprefix('__real_') if name[7:] in wrapped else name
                     if real not in symbols:
                         continue
                     target = now(symbols[real])
@@ -596,6 +599,8 @@ def link(command, out, slot_scripts, cc, old, block):
     prepared = [str(paths.get(arg, arg)) for arg in command]
     first = next(n for n, arg in enumerate(command) if arg in inputs)
 
+    errors = []
+
     def run(folder, objects, name, changed):
         folder.mkdir(parents=True, exist_ok=True)
         for file, content in slot_scripts.items():
@@ -610,7 +615,9 @@ def link(command, out, slot_scripts, cc, old, block):
         args[first:first] = ['-Wl,--use-blx', '-Wl,--stub-group-size=100000000', f'-L{folder}',
                              *map(str, objects)]
         args.append(f'-Wl,-Map={folder}/image.map')
-        return subprocess.run(args).returncode
+        done = subprocess.run(args, stderr=subprocess.PIPE, text=True, errors='replace')
+        errors.append(done.stderr)
+        return done.returncode
 
     trial = work / 'trial'
     trial.mkdir(parents=True)
@@ -618,6 +625,7 @@ def link(command, out, slot_scripts, cc, old, block):
         include(trial, area, '')
     slots = [out / 'slots-extern.ld', out / 'slots.o']
     if ret := run(trial, slots, 'image.elf', inputs):
+        print(errors[-1], end='', file=sys.stderr)
         shutil.rmtree(work)
         return ret
     sections, areas = read_map(trial / 'image.map')
@@ -649,9 +657,14 @@ def link(command, out, slot_scripts, cc, old, block):
     subprocess.run([cc, '-c', '-mcpu=arm926ej-s', final / 'far.S', '-o', final / 'far.o'],
                    check=True)
     if ret := run(final, [*slots, final / 'far.o'], 'image.elf', changed):
+        if was and ' will not fit in region ' in errors[-1]:
+            print(f'layout: the image does not fit with the places of {old.name}: all are new', flush=True)
+            return link(command, out, slot_scripts, cc, None, block)
+        print(errors[-1], end='', file=sys.stderr)
         print('layout: the places did not hold: see doc/image-layout.md "When the link fails"',
               file=sys.stderr)
         return ret
+    print(errors[-1], end='', file=sys.stderr)
     got, _ = read_map(final / 'image.map')
     wrong = [s for s, (area, address, size) in sections.items() if size and area in AREAS and
              got.get(s, (0, 0))[1] != at.get(s, address)]

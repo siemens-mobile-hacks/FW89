@@ -280,6 +280,7 @@ and frame code of the CX75 v25 decompile to the same.
 - Where that gives nothing, the stock's AMR recorder in mode 7 (12.2 kbit/s), the best of the eight modes the
   stock's code knows, instead of 0.
 - The PMIC's writes are done before command 25 and the start; the stock's are still under way.
+- After 16 kHz the stop also sets 59 back to 00: the scripts' first write of 59 keeps the bits that are there.
 - The reset has commands 28 and 2A as the S66's on every phone; the CX65, CX70 and M65 leave both out, the
   C65, C72, S65, SK65, SL65 and SP65 the 28.
 - The light's supply bits in 07 are read from the PMIC instead of a shadow. A transfer that fails is tried
@@ -326,6 +327,9 @@ So there is no way to the samples without code of FW89's own in the DSP.
   three places in turn in the PCM player's buffer (D:DA2F–DC0E, behind a counter at DA2D and the next place at
   DA2E), sets COM flag 14 and raises interrupt line 3, as the AMR recorder does.
   Nothing plays while the phone records, so the buffer is free. Three places give the interrupt 20 ms at 16 kHz.
+- **Layer 1 runs beside it.** Its shared words end at D:DA19 (word 219, the packet channel's eight uplink flags,
+  [gsm-l1-sgold.md](gsm-l1-sgold.md)), below the buffer, and it loads no code. Its IDLE command would stop the
+  recorder's mode as it stops a sound, so it is left out while the phone records.
 - **Its place is P:0F00.** The streams load P:0000–0D94 (8000 bytes), 0000–0DED (8202 bytes) and 0000–0FFF (S66, C6V),
   the last with nothing but `nop` in 0D5F–0FDF and 0D3D–0FDF; all have the hooks' branches at 0FE0–0FFF. The ROM
   branches below 1000 only through those.
@@ -376,15 +380,26 @@ The same code is in all 16 stocks (`tools/re/locate.py`).
 | 3 | Then `clock_client_set(client, 0)`: CGU_CON2 bits 28–29 from 2 to 1, in a second write bits 0–2 from 2 to 7 (2000E172, 1000E172, 1000E177), and CGU_OSC written with the value it has | A082D9C0, A082DBB8 |
 | 4 | **The wake** (`dsp_clock_wake` A1272378, `clock_client_set(client, 6)`), before the flag of the next command: bits 28–29 to 2, then bits 0–2 to 2, the same CGU_OSC write. The command's flag is set 2 µs later, without a wait; its words may already lie in the shared memory | A10C0DB6, A1272378 |
 | 5 | The PLL stays on. The display, the flash and the CPU divider's switches run the same in both states | trace |
+| 6 | **Between paging blocks** the camped phone's DSP stands still too: its clock ran 9.5 ms of every 471 ms, 14.1 ms when the neighbours were measured (62 blocks in 25 s). In the frame interrupt before the block's first burst: CCH_RX's words, the clock on, the flag. After the block, in one interrupt: BB_OFF, IDLE, 0.2 ms, the clock off | trace, S66 v34 on the emulator's cell |
 
-FW89 does the same (`platform/dsp/sgold_dsp.c`): sound, MIDI, the microphone and the network scan hold the DSP
-from their first command to their last, and the last release stops it.
+FW89 does the same (`platform/dsp/sgold_dsp.c`): sound, MIDI, the microphone and a call's route hold the DSP
+from their first command to their last, and the last release stops it. Layer 1 holds it as long as the radio is on
+and says in every frame whether it rests (`dsp_l1_rest()`): then its hold doesn't count, and its next command
+turns the clock on. A sound that ends while layer 1 rests stops the DSP with an IDLE in layer 1's pipe.
 
 **Deliberate differences:**
 
 - **A DSP that doesn't take IDLE** counts as hung and is reset at its next use, instead of a restart of the phone.
 - **The limit is 1 ms.** A DSP that took IDLE but still runs then has its clock cut, with a warning.
+- **After a paging block the clock stops a frame later,** 4.6 ms: the frame interrupt doesn't wait for the DSP to take
+  IDLE.
+- **The neighbours are measured after the block.** The stock measures them in the frames of the block's bursts and sends
+  BB_OFF and IDLE when both are over. FW89's layer 1, on SGOLD2 too, measures them in the two frames after the block, when
+  BB_OFF and IDLE have gone out. So the receiver and the clock run up to four frames longer at every other block.
 - **CGU_OSC isn't written:** the value doesn't change.
+
+Like the stock, FW89 reads none of the DSP's words or flags while its clock is off, and turns it on a frame ahead of
+an access burst.
 - **Charge-only mode** leaves the clock of the DSP, which isn't started there, as the start set it. What the stock
   does there wasn't traced; the charger feeds the phone.
 

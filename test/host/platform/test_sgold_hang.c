@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: MIT */
 /* An SGOLD DSP that stops answering (platform/dsp/hang.c, sgold_dsp.c) while the player (sgold_ima.c) or the
- * synth (sgold_midi.c) uses it, over a fake DSP: who notices, the restart, and what goes on after it. */
+ * synth (sgold_midi.c) uses it, over a fake DSP: who notices, the restart, and what goes on after it. And its
+ * clock, between layer 1's paging blocks (sgold_l1.c) and those two; a command without the clock fails. */
 #include <assert.h>
 #include <errno.h>
 #include <stdarg.h>
@@ -28,6 +29,7 @@ static struct {
 	bool hung, booted, playing, irq, speaker, deaf; /* deaf: it runs, but asks for nothing */
 	bool dies_booting;
 	bool gated, idle, ignores_idle;
+	bool frame; /* layer 1 wakes up while the next IDLE is under way */
 	unsigned int stops, wakes;
 	unsigned int slow_boot; /* commands it doesn't take after a boot */
 	unsigned int resets, starts, commands, taken;
@@ -81,6 +83,7 @@ uint64_t hal_time_us(void) {
 	pass(5);
 	return now;
 }
+uint32_t hal_stm_us(void) { return (uint32_t)now; }
 void hal_msleep(uint32_t ms) { pass(ms * 1000u); }
 hal_irqstate_t hal_irq_save(void) { return 0; }
 void hal_irq_restore(hal_irqstate_t state) { (void)state; }
@@ -165,8 +168,12 @@ void hal_dsp_signal(uint16_t pipe) {
 		return;
 	}
 	dsp.commands++;
-	assert((pipe == 1) == (w[0] == DSP_CMD_IDLE));
-	dsp.idle = pipe == 1 && !dsp.ignores_idle;
+	assert(pipe == 1 || w[0] != DSP_CMD_IDLE);
+	dsp.idle = w[0] == DSP_CMD_IDLE && !dsp.ignores_idle;
+	if (dsp.idle && dsp.frame) {
+		dsp.frame = false;
+		dsp_l1_rest(false);
+	}
 	if (w[0] == DSP_CMD_WRITE_PROG)
 		dsp.hung = true; /* only dsp_debug_hang() does here */
 	if (pipe == 4 && w[0] == 0x25) {
@@ -376,6 +383,60 @@ static void test_clock(void) {
 	why_hung = DSP_RESTART_TIMEOUTS;
 }
 
+/* Layer 1 holds the DSP for good, but its clock stops between its blocks, as the stock's. */
+static void test_layer1(void) {
+	static const uint16_t block[7] = {0xffff};
+	const enum dsp_pipe pipe = DSP_PIPE_RESERVED;
+	unsigned int stops = dsp.stops;
+
+	assert(dsp.gated && dsp_power_hold() == 0 && !dsp.gated && dsp_l1_alone());
+	for (int i = 0; i < 3; i++) {
+		assert(dsp_irq_send(pipe, 7, block, 7) == 0 && !dsp.gated);
+		assert(!dsp_l1_rest(false));
+		assert(dsp_irq_send(pipe, DSP_CMD_IDLE, NULL, 0) == 0 && !dsp.gated);
+		dsp_l1_rest(true);
+		assert(dsp_l1_rest(true) && dsp.gated && dsp.stops == ++stops);
+	}
+	/* A thread's command wakes it too. */
+	assert(dsp_l1_command(pipe, 13, NULL, 0) == 0 && !dsp.gated);
+	assert(dsp_l1_command(pipe, DSP_CMD_IDLE, NULL, 0) == 0);
+	dsp_l1_rest(true);
+	assert(dsp.gated && dsp.stops == ++stops);
+
+	/* Its clock off without IDLE, as just after a boot: IDLE comes first all the same. */
+	assert(dsp_l1_command(pipe, 13, NULL, 0) == 0);
+	dsp.idle = true;
+	const unsigned int commands = dsp.commands;
+	dsp_l1_rest(true);
+	assert(!dsp.gated && dsp.commands == commands);
+	dsp_l1_rest(true);
+	dsp_l1_rest(true);
+	assert(dsp.gated && dsp.commands == commands + 1 && dsp.stops == ++stops);
+
+	/* A sound between and over the blocks; the end that finds layer 1 resting stops the DSP. */
+	assert(play(20) == 0 && !dsp.gated && !dsp_l1_alone());
+	dsp_l1_rest(true);
+	assert(!dsp.gated && dsp_irq_send(pipe, 7, block, 7) == 0);
+	dsp_l1_rest(true);
+	assert(!dsp.gated && sgold_ima_stop() == 0 && dsp.gated && dsp.stops == ++stops);
+	/* The end that finds it awake leaves the DSP to it, and it sends the IDLE when it rests. */
+	assert(play(20) == 0);
+	dsp_l1_rest(false);
+	assert(sgold_ima_stop() == 0 && !dsp.gated && !dsp.idle);
+	for (int i = 0; i < 3; i++)
+		dsp_l1_rest(true);
+	assert(dsp.gated && dsp.stops == ++stops);
+	/* It wakes up during the end's IDLE. */
+	assert(play(20) == 0);
+	dsp.frame = true;
+	assert(sgold_ima_stop() == 0 && !dsp.frame && !dsp.gated && dsp.stops == stops);
+	dsp_l1_rest(true);
+	assert(dsp.gated && dsp.stops == ++stops);
+	dsp_power_release();
+	assert(dsp.gated && dsp.stops == stops);
+	log_text[0] = 0;
+}
+
 /* It doesn't come back: everything fails at once from then on. */
 static void test_dead(void) {
 	dsp.hung = dsp.dies_booting = true;
@@ -397,6 +458,7 @@ int main(void) {
 	test_midi();
 	test_single();
 	test_clock();
+	test_layer1();
 	test_headset();
 	test_dead();
 	puts("PASS");

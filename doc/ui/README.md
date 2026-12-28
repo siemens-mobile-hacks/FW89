@@ -363,9 +363,8 @@ the tile. Every place but `*` can be changed; these are the defaults:
 | 7 Apps | 8 Mediaplayer | 9 — |
 | * Other | 0 File Explorer | # Settings |
 
-A place whose app the phone doesn't have (Camera on the S68, Agave on the SGOLD phones without
-Bluetooth, Messages on every SGOLD phone) is empty. The App store is there on every phone, also
-in the 3×3 menu; on an SGOLD phone without Bluetooth it can't reach its server.
+A place whose app the phone doesn't have (Camera on the S68) is empty. The App store is there on every
+phone, also in the 3×3 menu.
 
 - **Changing it:** *Options* (left softkey) on a tile: *Change* (*Assign* on an empty place) opens
   the picker of [targets](#targets), *Move*, *Remove*, and *Reset menu*, which asks first. While a
@@ -504,7 +503,7 @@ Settings → Keyboard → Shortcuts (`apps/shortcuts`) has what the keys open. T
 
 | Id | Screen | Keys |
 |---|---|---|
-| `shortcuts` | Speed dial, Idle screen, Main menu (no Speed dial on the SGOLD phones) | centre or the digit |
+| `shortcuts` | Speed dial, Idle screen, Main menu (no Speed dial in the SGOLD RAM image) | centre or the digit |
 | `speed` | The keys 1 to 9 with what they open ([below](#speed-dial)) | centre or the digit |
 | `idle` | Left softkey and Right softkey, each with the icon and name of its target | Centre or the digit: the picker of [targets](#targets), without phone numbers. Options (left softkey): *Change* (*Assign* for an empty one), *Remove*, *Reset softkeys*, which asks first and brings the defaults back: Music and Files, on the E71 and the SK65 Music and the [Phone menu](#phone-menu) |
 | `layout` | The places of the [main menu](#main-menu) but `*` | as `idle`, with *Reset menu* |
@@ -594,7 +593,7 @@ one. The walk is `test/ui/contacts.walk` (goldens `contacts-*`).
   code such as `*100#` is sent as USSD, with the answer over Contacts.
 - A number that comes from the dialler or a message while a contact is edited waits, and *New contact
   or Add to a contact* opens when the editor closes.
-- Without Messages in the image (the SGOLD phones) there is no *Call* and no *Send message*.
+- Without Messages in the image (the SGOLD RAM image) there is no *Call* and no *Send message*.
 - Contacts on the SIM card are not read.
 
 In contact details **Options → Choose photo** decodes a picture in the background and
@@ -1268,7 +1267,7 @@ is left alone: its defaults apply and changes to it are refused until the next s
 
 | Id | Screen | Keys |
 |---|---|---|
-| `settings-list` | Bluetooth (where supported), Appearance, Display, Sound, Apps, Storage, Keyboard, Processor, Date and time, Language, SIM and network (except on SGOLD), Reset settings | Centre or 1–9 for the first nine visible rows |
+| `settings-list` | Bluetooth (where supported), Appearance, Display, Sound, Apps, Storage, Keyboard, Processor, Date and time, Language, SIM and network (not in the SGOLD RAM image), Reset settings | Centre or 1–9 for the first nine visible rows |
 | `keyboard` | [Keypad lock](#keypad-lock), [Shortcuts](#shortcuts), [Keys](#keys) | Centre or a digit opens a page |
 | `bluetooth` | The radio's switch, Add device (the search), My device and the known devices. While a link is up: the device and the service, *Disconnect*, the IP addresses and, on a network link, the SSH server ([../bluetooth.md](../bluetooth.md#pair-and-select-a-service)) | Bluetooth is first on supported phones. Centre on the switch turns the radio on or off; on *Cancel*, *Disconnect* or a failed link it cancels, disconnects or retries. In the search, the left softkey stops it or searches again |
 | `bt-device`, `bt-ssh`, `bt-pad` | One device's modes and options, after *Mode* the headset's *Audio codec*, which shows the codec, sample rate and bitrate while connected; the SSH server's access; the phone as a gamepad | as lists; the gamepad: joystick and 1–8 |
@@ -1315,7 +1314,7 @@ is left alone: its defaults apply and changes to it are refused until the next s
 
 | Id | Screen | Keys |
 |---|---|---|
-| `power-menu` | The Phone menu: an options sheet titled "Phone" over the idle screen with *Switch off*, *Restart*, and *Turn GSM off* (or *Turn GSM on* while GSM is off) and *Profile: Normal* (the [sound profile](#sound-profiles) in use). EL71 and S75 also offer *Flashlight on* or *Flashlight off* on row 5. SGOLD phones have no *Restart* and no GSM row. Opened by a short END on the unlocked idle screen, always on *Switch off*: it closes when another screen covers it or the display goes off | Up/Down, centre or left softkey chooses, 1–4 and 5 where available. *Switch off*: the `shutdown` screen at once (the menu is the question). *Restart*: the same screen with "Restarting…", then the phone restarts (a RAM boot: into the stock firmware). *Turn GSM off/on*: services/telephony's radio off or on (kept over restarts), a toast "GSM is off" / "GSM is on" with the airplane. *Profile*: a sheet of the four profiles. Right softkey (Back), END: close |
+| `power-menu` | The Phone menu: an options sheet titled "Phone" over the idle screen with *Switch off*, *Restart*, and *Turn GSM off* (or *Turn GSM on* while GSM is off) and *Profile: Normal* (the [sound profile](#sound-profiles) in use). EL71 and S75 also offer *Flashlight on* or *Flashlight off* on row 5. The SGOLD phones' RAM image has no *Restart* and no GSM row. Opened by a short END on the unlocked idle screen, always on *Switch off*: it closes when another screen covers it or the display goes off | Up/Down, centre or left softkey chooses, 1–4 and 5 where available. *Switch off*: the `shutdown` screen at once (the menu is the question). *Restart*: the same screen with "Restarting…", then the phone restarts (a RAM boot: into the stock firmware). *Turn GSM off/on*: services/telephony's radio off or on (kept over restarts), a toast "GSM is off" / "GSM is on" with the airplane. *Profile*: a sheet of the four profiles. Right softkey (Back), END: close |
 | `shutdown` | The boot image, "Switching off…" (or "Restarting…"), the current step (Saving files, Stopping audio). Shown after *Switch off* or *Restart* in the Phone menu, or when powerd switches off by itself | – |
 | `charging` | Phone off, charger in: clock, battery with the level in green, percent, "Charging" or "Charged", "Hold ⏻ to switch on" | Hold END: switch on; centre: `charge-diag` |
 | `charge-diag` | Charging diagnostics ([powerd.md](../powerd.md) "Charging diagnostics"), on the charging screen's black: the title, then labelled lines refreshed every 5 s (state and reason, path, code and duty, battery min/max mV, board and battery temperature, timer, last fault, the last six changes), "Back" at the bottom right; longer than the screen, it scrolls | Up/Down scroll; right softkey, centre or END: back to `charging` (charge-only mode) or to what was shown; opened with the phone on by `*#2427#` in the dialler |
@@ -1556,7 +1555,7 @@ Two screens, both system screens without a header, so the number gets the whole 
   *Joining…* while it waits and *Conference* on confirmation. End
   clears both legs of a confirmed conference. If the request fails,
   the two calls stay separate.
-- **Without GSM** (SGOLD phones) the dialler has no Call, and there are no call lists; digits still
+- **Without GSM** (the SGOLD phones' RAM image) the dialler has no Call, and there are no call lists; digits still
   open the dialler for the codes below and to keep a number in Contacts.
 - **Starting a call:** a digit or `*` typed on the idle screen opens the dialler with it; the Send
   key opens the [dialled calls](#call-lists). Hold the first 0 for an international + prefix. **Call** (left softkey, centre

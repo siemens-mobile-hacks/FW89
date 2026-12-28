@@ -11,7 +11,7 @@
 
 #include "shortcuts.h"
 
-#ifdef FW89_SGOLD_FULL
+#ifdef FW89_NO_PHONE
 #define SPEED_DIAL 0
 #else
 #define SPEED_DIAL 1

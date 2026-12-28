@@ -48,8 +48,9 @@ SieGSM knows nothing of FW89 or NuttX. It asks the firmware for a port, resolved
   fails with "GSM authentication unacceptable".
 - `third_party/siegsm/tools/check_independent.sh` builds SieGSM alone with every FW89 and NuttX
   header poisoned.
-- `platform/gsm/sgold_cell.c` and `sgold_sim.c` are a receive-only network scan and SIM read on the
-  CX70; SGOLD phones have no telephony ([hw/gsm-l1-sgold.md](hw/gsm-l1-sgold.md)).
+- Layer 1 has one file set per chip family, `platform/gsm-l1/sgold2/` and `platform/gsm-l1/sgold/`, chosen
+  by the build (`SIEGSM_L1_CHIP`); everything else in `platform/gsm-l1/` is common. The SGOLD part finds
+  the phone's transceiver at every start of the radio ([hw/gsm-l1-sgold.md](hw/gsm-l1-sgold.md)).
 
 FW89 keeps the telephony service (`services/telephony`), the configuration file, the SMS store,
 settings, the transmit policy, the bus events and the UI.
@@ -92,7 +93,7 @@ each own and reset the radio. The mobile side owns the cell and wins the channel
 
 The service starts the app on `/data/fw89var/telephony/both.cfg` and writes a default when the file
 is missing (`DEFAULT_CONFIG` in `services/telephony/src/telephony.c`): the SIM through layer 1, any
-network, all bands but GSM 850, a location update, the APN `internet` on the TUN `fw89tun0`. The
+network, every band of the phone, a location update, the APN `internet` on the TUN `fw89tun0`. The
 access point of the settings goes before the file's ([Access point](#access-point)).
 
 - When `/data` is read-only the default goes to `/tmp/both.cfg`. An existing `both.cfg` is kept;
@@ -203,9 +204,10 @@ What the network is told: GPRS multislot class 1, no EGPRS, no GEA, A5/1 only
 ## Cell access and mobility
 
 - **Bands.** GSM 900, DCS 1800 and PCS 1900, as in the [stock](hw/gsm-layer3.md#choosing-a-network).
-  Layer 23 applies the band mask of EELITE 299 before scanning; all donor flashes lack the block, so
-  the default 0x1B applies. GSM 850 needs an explicit bit there
-  ([loaders](hw/gsm-l1-calibration.md#band-mask-on-s75-s68-and-e71)) and in the configuration file.
+  Layer 23 applies the band mask of EELITE 299 before scanning; without the block the default 0x1B
+  applies. GSM 850 needs an explicit bit there
+  ([loaders](hw/gsm-l1-calibration.md#band-mask-on-s75-s68-and-e71)) and its power table, EELITE 230. Of
+  the dumps in hand only the S66's has both, and no GSM 900.
   `osmocom.bands` compares the frequency map with the classmarks for every mask. The packet
   capability has the serving band as its full entry and the other searched ones after it
   (`osmocom.gmm_capability`).
@@ -721,9 +723,7 @@ or has a connection, ends with a call, and is refused during one, with GSM off a
 Before the PIN is given it reads only what every card tells without: ICCID, DIR, Phase, LP, AD and
 SPN.
 
-**Without telephony**, the SGOLD phones use a SIM card on the CX70 only, where
-`platform/gsm/sgold_sim.c` reads the same files on a thread of its own. The others say that the card
-isn't used. The Developer app is in their debug images.
+The RAM image of the SGOLD phones has no telephony, and there the page says that the card isn't used.
 
 **The card's numbers.** The ICCID and the IMSI are on the screen and in a file saved with numbers,
 nowhere else: the stack's own log lines leave them out too (`mobile-number-log*.patch`).
@@ -858,12 +858,20 @@ the network itself and must run alone, because the network's ports are fixed. Al
 
 | Script | Checks |
 |---|---|
-| `sim_code_test.py` (`test/emu`) | The dialler's PIN codes against the simulated card's counters |
+| `sim_code_test.py` (`test/emu`) | The dialler's PIN codes against the simulated card's counters. This and the other `sim_*_test.py` take `--board s66 [--phone c75]` for an SGOLD phone |
 | `sim_fixed_test.py` (`test/emu`) | A card with fixed dialling on: registers, and refuses calls and codes off its list |
 | `telephony.py --board B` | Built-in cell: registration, PIN, the phone's number, attach, PDP context, a page over GPRS, a dialled call (rejected by the cell), the page again. S68: camped, receive only |
 | `telephony_oom.py` | An attach with the heap empty |
 | `gsm-sync/run.py`, `gsm-l1/run.py --board B` | Layer 1 alone, without NuttX |
 | `gsmnet_call.py --board el71\|e71` | One phone calls 1001 on a local MNCC v8 endpoint; needs `libgsm.so.1`. Requires MSC assignment completion, CONNECT ACK, cause 16 and a fresh registration. Signalling only |
+| `test/emu/sgold_gsmnet_call.py --board s66 [--phone c75]` | The same from an SGOLD phone, which FW89's package is made for, with a tone each way: the microphone's must be in the full-rate frames the network gets, the network's in the phone's earpiece and loudspeaker |
+| `test/emu/sgold_gsmnet_rf.py --board s66 [--phone c75] [--traces DIR]` | The radio of an SGOLD phone in a call against its own stock's ([hw/gsm-l1-sgold.md](hw/gsm-l1-sgold.md#fw89-against-the-stocks)). The traces hold the stock's DSP stream: they are deleted, and `DIR` must not be in the repository |
+| `test/emu/sgold_gsmnet_sms.py --board s66 [--phone c75]` | An SGOLD phone sends its own number a GSM-7 and a Cyrillic text, gets both back by paging and one more from a sender with a name; the store and the network's database must have each. |
+| `test/emu/sgold_gsmnet_tones.py --board s66 [--phone c75] [--traces DIR]` | The ringing and the busy tone of an SGOLD phone against its stock's: the notes' length, distance and level in the DSP's commands ([hw/srt.md](hw/srt.md#call-tones)). |
+| `test/emu/sgold_gsmnet_time.py --board s66 [--phone c75]` | The network's time and zone set an SGOLD phone's clock, which was two hours behind. |
+| `test/emu/sgold_gsmnet_bluetooth.py --board s66 [--phone cx75]` | An SGOLD phone with a BlueMoon and Bluetooth on: it sleeps between the paging blocks while the played controller sleeps, the controller's call wakes it, a message and a call reach it asleep, the call has speech while the controller calls again. |
+| `test/emu/gsmnet_phone.py --board el71\|e71\|s75\|c81\|s66 [--phone c75]` | One phone: the network's time, a call out and one in with speech frames and cause 16, messages both ways, GSM off and on and the switch-off, each with one IMSI detach at the MSC; GSM off and on in a call whose base station is gone. The S68 doesn't transmit. |
+| `test/emu/sgold_gprs.py --board s66` | Built-in cell: an S66 gets its address, Agave loads two pages of a server on the host, every byte of them, and the app store looks up its server over the link. |
 | `gsmnet_pair.py [--dtmf reject] [--codecs hr [--hr-subslot 1]] [--microphones]` | Two phones call each other from the keypad, both directions, with zero bad FACCH blocks |
 | `gsmnet_cipher.py [--packet] [--calls --codecs efr,fr]` | A5/1: authentication, ciphered location update, TMSI; optionally GPRS contexts and calls |
 | `gsmnet_release.py`, `gsmnet_detach.py`, `gsmnet_reassign.py` | Reject, cancel, answer and hang up; IMSI detach at the MSC; a timeslot change during a call |
@@ -894,7 +902,7 @@ logs for a clock shutdown *before* the first missing block; a later one doesn't 
 - The packet channel's downlink power control (P0, PR_MODE) is not read. LB_MS_TXPWR_MAX_CCH and
   GPRS_MS_TXPWR_MAX_CCH aren't either: the stock doesn't use the first and takes the second only from
   a PBCCH, which FW89 doesn't support.
-- No GSM 850: neither the calibration masks nor the configuration allow it; no transmit on the S68; no telephony on SGOLD.
+- No transmit on the S68.
 - **Transmitting on PCS 1900 is not blocked.** That is decided; keep it in mind when testing with a
   real radio.
 - No emergency calls while the SIM waits for its PIN or is blocked, or with GSM off.

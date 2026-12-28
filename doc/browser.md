@@ -19,8 +19,8 @@ limits and its tests are in its `README.md`.
 - **On the SGOLD phones** it comes with an apps file for the cable, one for layout A (S66 …) and one for
   layouts B (C75 …) ([sgold-install.md](sgold-install.md)). A running phone can't install it from its file: that takes the unpacked 3.4 MB and the 2.3 MB of the result at once, and
   8 MiB of memory leave 5.6. So once uninstalled it needs the apps file again. While it shows a light page 4.8 MB are free,
-  and only light pages show as graphics. The phones without Bluetooth have
-  no network and no menu entry for it.
+  and only light pages show as graphics. The phones without Bluetooth
+  use GPRS.
 - **Build:** `tools/fw89.py build` runs Agave's own `Makefile` through `tools/agave/build.py`, in a copy
   under `build/agave/`. One build serves both SGOLD2 images, and nothing is built again while Agave,
   the SDK's exports and the compiler are the same. The engine's sources, 124 MB, are downloaded once

@@ -44,9 +44,21 @@ Every one of the 16 phones has a USB device and lends its disk, and the card, to
 | Phone | On hardware | In the emulator |
 |---|---|---|
 | S66 | started from the cable and installed; card detection, power and commands answer, no log shows a card mounted yet | everything FW89 has on SGOLD |
-| CX70 | started; battery readings plausible; charged at 400 mA from a data cable with charging in a test build, never from a wall charger | start, charging, network scan |
+| CX70 | started; battery readings plausible; charged at 400 mA from a data cable with charging in a test build, never from a wall charger | start, charging, network |
 | S65 | – | start, card, charging, sound, MIDI |
 | The others | – | start, screen, keys, light, battery level, vibrator, sound and switch-off (`test/emu/phone_smoke.py`) |
+
+### Telephony in the emulator
+
+From `scripts/check.sh` ([gsm.md](gsm.md)); the third row by hand (`test/emu/sim_puk_test.py --board s66 --phone
+cx70`, `sim_menu_test.py`). None of the phones has been on a live network.
+
+| Phones | Proven |
+|---|---|
+| S66 | registration with a PIN and without, calls both ways, messages both ways, the network's time, GSM off and on, switch-off with a detach, pages over GPRS, the PUK, the card's menu, its data and messages, fixed dialling, the camera while registered |
+| S66, S65, SP65, CX75, M75, SK65 | with Bluetooth on: sleep between the paging blocks, a message, a call with sound, and the controller's calls in between |
+| CX70, C75, CX75, SK65 | the PIN, the PUK and the card's menu |
+| C75, S65, CX70 | registration with the stock's radio programs; the C75 a call with sound |
 
 The battery's level, charging, the vibrator and sound work on all of them ([hardware
 coverage](hw/coverage.md)). On a phone no board knows, the battery can't be read (powerd answers
@@ -61,7 +73,8 @@ coverage](hw/coverage.md)). On a phone no board knows, the battery can't be read
 | Display, keys, light | [hw/sgold-s66-peripherals.md](hw/sgold-s66-peripherals.md), [hw/sgold-r65-peripherals.md](hw/sgold-r65-peripherals.md), [hw/sgold-sirius.md](hw/sgold-sirius.md), [hw/sgold-sk65.md](hw/sgold-sk65.md) |
 | Board data read from every stock | [hw/sgold-board-facts.md](hw/sgold-board-facts.md), [hw/sgold-stock.md](hw/sgold-stock.md) |
 | Battery, charging | [hw/sgold-s66-power.md](hw/sgold-s66-power.md), [hw/sgold-s66-charging.md](hw/sgold-s66-charging.md) |
-| Sound | [hw/sgold-s66-dsp.md](hw/sgold-s66-dsp.md), [audiod.md](audiod.md) |
+| Sound | [hw/sgold-s66-dsp.md](hw/sgold-s66-dsp.md), [audiod.md](audiod.md), in calls [hw/audio-scripts.md](hw/audio-scripts.md#a-call-on-sgold) |
+| Phone | [hw/gsm-l1-sgold.md](hw/gsm-l1-sgold.md), [gsm.md](gsm.md) |
 | Card | [hw/sgold-s66-card.md](hw/sgold-s66-card.md) |
 | Bluetooth | [hw/bluetooth.md](hw/bluetooth.md#the-sgold-phones), [bluetooth.md](bluetooth.md) |
 
@@ -77,7 +90,10 @@ python3 tools/emu/emu.py start s66-full --device siemens-s66 --flash tmp/s66-ful
 `FW89_FULLFLASH_S66` must name the untouched stock dump. For an image that other phones get too, also name
 a stock dump of one phone of each other group, for example `FW89_FULLFLASH_C65`, `FW89_FULLFLASH_CX75` and
 `FW89_FULLFLASH_C6V`: the DSP's patch streams come from them, and the build warns about each group without one
-([hw/sgold-s66-dsp.md](hw/sgold-s66-dsp.md), "The streams of the stocks").
+([hw/sgold-s66-dsp.md](hw/sgold-s66-dsp.md), "The streams of the stocks"). A call's sound needs a dump of
+**every** phone, by those variables or in the folders of `FW89_SGOLD_DUMPS`: each has its own routing script
+([hw/audio-scripts.md](hw/audio-scripts.md#a-call-on-sgold)), and one without a dump gets its nearest
+relative's, with a warning of the build and in the phone's log.
 `tools/sgold/full.py --base … --image … --out … --restore …` packs and unpacks a disposable copy and
 checks it. **Never write the flat `.img` or an emulator file to a phone:** both have a hole over the
 stock's volume table and data that the flasher would fill.

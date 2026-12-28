@@ -6,6 +6,7 @@
 #include <hal/pmic.h>
 #include <hal/rtc.h>
 #include <hal/sgold.h>
+#include <hal/tpu.h>
 #include <hal/wdt.h>
 #include <platform/console.h>
 #include <platform/display.h>
@@ -39,6 +40,10 @@ void power_off(void) {
 #endif
 	dark();
 	rtc_alarm_going_off();
+	/* The radio is off by now. If that failed, nothing publishes a transmit window any more. */
+	hal_tpu_irq_enable(false);
+	hal_tpu_mid_irq_enable(false);
+	hal_tpu_crash_stop();
 	/* Last, so that a hang before it isn't taken for a switch-off as asked. */
 	hal_rtc_mark_set(HAL_RTC_MARK(HAL_RTC_MARK_OFF, 0, 0));
 	if (hal_sgold_power_off())
@@ -74,6 +79,9 @@ void power_restart(void) {
 	        "power: restart: SCU reset as the stock's (PM_WADOG low >= 600 ms, caches and MMU off, "
 	        "flash async, clocks on the oscillator)");
 	platform_console_drain(RESTART_DRAIN_MS);
+	/* The radio is off by now. If that failed, its last window would go on in every frame until the reset. */
+	hal_irq_save();
+	hal_tpu_crash_stop();
 	hal_rtc_mark_set(HAL_RTC_MARK(HAL_RTC_MARK_OFF, 0, 0));
 	hal_scu_reset();
 }

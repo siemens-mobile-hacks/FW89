@@ -110,7 +110,7 @@ gsm=third_party/siegsm
 hal_inc=(-Ihal/include -I"$gen" -Ihal/regs -Ithird_party/bsp/lib/gen)
 os_inc=(-Ihal/include -I"$gen")
 test_inc=("${hal_inc[@]}" -Ios/bare -Iplatform/include -I"$gsm/include" -Iplatform/gsm
-	-Iplatform/power -Iplatform/dsp -Itest/hal)
+	-Iplatform/power -Iplatform/dsp -Itest/hal -I"$gsm/platform/gsm-l1" -I"$gsm/platform/gsm-l1/sgold2")
 
 hal_src=(hal/src/boot/head.S hal/src/boot/boot.c hal/src/boot/wdt.c hal/src/boot/clock.c
 	hal/src/boot/ebu.c hal/src/boot/flash_id.S hal/src/boot/flash_otp.S
@@ -123,7 +123,7 @@ hal_src=(hal/src/boot/head.S hal/src/boot/boot.c hal/src/boot/wdt.c hal/src/boot
 	hal/src/pmic/pmic.c hal/src/pmic/pmic_audio.c hal/src/pmic/pmic_charger.c
 	hal/src/pmic/pmic_type.c
 	hal/src/rtc/rtc.c hal/src/adc/adc.c hal/src/mmci/mmci.c
-	hal/src/{tpu/tpu,sccu/sccu,rf/rf,rf/rf_bright,afc/afc,sim/sim}.c "$gen/board.c")
+	hal/src/{tpu/tpu,sccu/sccu,rf/rf,rf/rf_channels,rf/rf_bright,afc/afc,sim/sim}.c "$gen/board.c")
 # platform/sim, the SIM card's protocol on hal/sim, for the sim suite, with the governor it asks
 # for the clock (platform/cpu): the platform sources of the bare build, compiled with the platform
 # headers instead of the registers.

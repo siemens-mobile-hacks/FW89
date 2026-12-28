@@ -35,7 +35,6 @@
 #include <settings/settings.h>
 #include <storaged/storaged.h>
 #include <telephony/telephony.h>
-#include <platform/sgold_sim.h>
 
 #include <fw89/bus.h>
 #include <fw89/canvas.h>
@@ -1324,7 +1323,7 @@ void ui_sdk_bus_in(const struct bus_msg *m) {
 			telephony_in(m);
 			return;
 		}
-#if !defined(FW89_SGOLD_FULL) && !defined(FW89_SGOLD_SHELL)
+#ifndef FW89_NO_PHONE
 		if (m->h.type == TELEPHONY_EVT_NETWORK) {
 			struct fw89_event ev = {.type = FW89_EV_TELEPHONY};
 
@@ -1973,13 +1972,9 @@ int fw89_sys_reset(void) {
 }
 
 int fw89_sim_name(char *buf, size_t len) {
-#if defined(FW89_SGOLD_FULL) && !defined(FW89_RAMBOOT)
-	return sgold_sim_name(buf, len);
-#else
 	(void)buf;
 	(void)len;
 	return -1;
-#endif
 }
 
 bool fw89_has_card_slot(void) {

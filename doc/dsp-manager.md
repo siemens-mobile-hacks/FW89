@@ -113,7 +113,7 @@ records also restore the idle loop's words that FW89's hook replaced. A boot tha
 | The PCM player | sets itself up again in the writer's thread: ring empty, route closed and opened, the next blocks prime and start it. audiod starts an output once more whose route request timed out on the hung DSP. |
 | Direct output | answers -EIO (its FIFO is gone), and audiod goes on through the ring from the same position |
 | MIDI | answers -EIO and the track pauses: its waves would have to be downloaded again |
-| Layer 1 | is told through `dsp_on_restart()` (one subscriber, services/telephony): `DSP_EVENT_HUNG` at the hang from any context, `DSP_EVENT_RESTARTED` after the boot with no DSP lock held, `DSP_EVENT_DEAD` when it failed. The status thread restarts layer 1 as `fw89 radio off` and `on` do, and it camps again. A call it carried drops, without a detach: nothing is transmitted from the hang on, because what the modulator would send is unknown (`l1_tx_window()`). A hang that only the frame interrupt sees reaches the status thread within a second, through layer 1's worker. The log shows `telephony: dsp <hung\|restarted> (<why>), layer 1 restarts`. |
+| Layer 1 | is told through `dsp_on_restart()` (one subscriber, services/telephony): `DSP_EVENT_HUNG` at the hang from any context, `DSP_EVENT_RESTARTED` after the boot with no DSP lock held, `DSP_EVENT_DEAD` when it failed. The status thread restarts layer 1 as `fw89 radio off` and `on` do, and it camps again. A call it carried drops, without a detach: nothing is transmitted from the hang on, because what the modulator would send is unknown (`l1_tx_window()`). A hang that only the frame interrupt sees reaches the status thread within a second, through layer 1's worker. The log shows `telephony: dsp <hung\|restarted> (<why>), layer 1 restarts`. From the hang on it publishes no transmit window. In a call without neighbours to look for no command goes out, as in the stocks, so a hang there may be noticed only when the radio link counter runs out (some 30 s). |
 
 **Playing across layer 1's IDLE.** The new track may already play when the radio worker sends IDLE,
 on shutdown and twice during setup. Layer 1's thread commands go through `dsp_l1_command()`: for
@@ -124,8 +124,9 @@ never take this lock: after a paging block they send IDLE only when layer 1 has 
 
 **On SGOLD** (`platform/dsp/sgold_dsp.c`):
 
-- A command is unanswered after 20 ms and FW89 has none that the DSP refuses, so three in a row are a sign, as is an IDLE
-  that isn't taken when the last user is done.
+- A command is unanswered after 20 ms, and FW89 has none that the DSP refuses. The signs are three in a row,
+  60 ms without an answer to the frame interrupt's (`sgold_l1.c`), and an IDLE that isn't taken when the last
+  user is done. Layer 1 restarts as on SGOLD2.
 - The lines at the hang are `dsp: hung (timeouts): …` and `dsp: at the hang sound= midi= microphone=<frames>
   com=<COM flags>`. The next command that starts something, or `dsp_check()`, restarts the DSP, and the
   boot counts as done when it answers READ_DSP within 500 ms of its stream's end.

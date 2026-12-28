@@ -103,12 +103,15 @@ def fullflash(profile):
     return Path(path)
 
 
-def default_apps(flash):
-    """The kit's apps file in an S66 flash: the image's default packages (D131)."""
+def default_apps(flash, swap=None):
+    """The kit's apps file in an S66 flash: the image's default packages (D131). SWAP: (a default
+    package, the optional one that takes its room)."""
     sys.path.insert(0, str(ROOT))
     import tools.fw89 as fw89
-    fw89.write_sgold_apps(ROOT / 'build/sgold-132x176/fw89-sgold-132x176.img', Path(flash), None,
-                          fw89.default_packages('sgold-132x176', False))
+    packages = [Path(p) for p in fw89.default_packages('sgold-132x176', False)]
+    if swap:
+        packages = [p.with_name(f'{swap[1]}.pkg89') if p.stem == swap[0] else p for p in packages]
+    fw89.write_sgold_apps(ROOT / 'build/sgold-132x176/fw89-sgold-132x176.img', Path(flash), None, packages)
 
 
 def dsp_started(board, image):
@@ -149,6 +152,22 @@ def wait(con, pattern, offset=0, timeout=20):
             return match
         require(not deadline.expired(), f'waiting for {pattern}: {log[-320:]}')
         time.sleep(0.025)
+
+
+def trace_now(con):
+    """The phone's time: the last record of its trace (--trace-time)."""
+    with open(con.log.parent / 'trace.log', 'rb') as f:
+        f.seek(max(0, os.fstat(f.fileno()).st_size - 4096))
+        times = re.findall(rb'^\[\s*([\d.]+)\] \[', f.read(), re.M)
+    return float(times[-1]) if times else 0.0
+
+
+def trace_rest(con, seconds):
+    """emu.phone_sleep() counts the CPU's time, which a sleeping phone hardly spends."""
+    end, stop = trace_now(con) + seconds, time.monotonic() + 60 + 20 * seconds
+    while trace_now(con) < end:
+        require(time.monotonic() < stop, f'the phone\'s time stands still at {trace_now(con):.2f} s')
+        time.sleep(.2)
 
 
 def command(con, line, answer, timeout=30):

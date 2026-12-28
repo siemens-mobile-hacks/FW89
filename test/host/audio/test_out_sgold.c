@@ -423,6 +423,7 @@ static void test_voice(const struct audiod_config *cfg) {
 	        {AUDIOD_OUT_HEADSET, AUDIO_HEADSET}};
 
 	assert(cfg->call_volume == 3);
+	assert(cfg->call_tone_level == 2);
 	for (unsigned int i = 0; i < 3; i++) {
 		assert(!cfg->out->voice(cfg->out_ctx,
 		        &(struct player_voice){.output = places[i].out, .level = i + 1, .muted = i == 1}));
@@ -447,6 +448,7 @@ int main(void) {
 	test_report(&cfg);
 	test_voice(&cfg);
 	test_capture(&cfg);
+	test_voice(&cfg);
 	test_measure(&cfg);
 	test_hung(&cfg);
 	assert(out->take_back && out->back_max == SGOLD_IMA_DEPTH * out->block(cfg.out_ctx));

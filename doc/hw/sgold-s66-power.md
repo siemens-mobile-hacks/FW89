@@ -72,6 +72,7 @@ An SGOLD phone restarts with a hardware reset through the SCU, as the SGOLD2 pho
 | R8 | **Reset** (A0838574 through A1042D20): ENDINIT cleared, SCU_BOOT_FLAG (F4400078) = 0, SCU_RST_CON (F4400014) = 0. | executed, traces | verified (executed, emulated) |
 | R9 | After it SCU_RST_SR reads 0x10000003 in the emulator (HDRST), the boot ROM and the bootcore run, and the stock takes PM_WADOG over again (0xD00, 0xF00). | trace | verified (emulated) |
 | R10 | If the PMIC refuses the switch-off, A126F578 toggles PM_WADOG every 150 ms without end (0x24000 + 0x9F0; 112.5 ms on SGOLD2, watchdog.md fact 18). | Ghidra | from stock code |
+| R11 | **The radio is off before the reset.** Registered on the emulator's cell, the stock first signs off from the network. Then TGER is 8000C000 (every window closed) 5.11 s before the reset on the S65v58, 9.85 s on the CX70v56 and 80004000 1.1 and 1.7 s before it. The frame interrupt runs until interrupts are masked; the timing unit isn't stopped, and VRF1 and VRF2 (0B, 08) stay on. The EL71 does the same ([watchdog.md](watchdog.md) fact 36), and so does FW89 (`wind_down()` in `services/powerd/src/sgold_powerd.c`). If layer 1 doesn't stop in its time, `power_restart()` closes the windows itself. | traces S65v58, CX70v56 | verified (emulated) |
 
 R4 to R8 are the same on every phone. `tools/re/stock_restart.py --code` executes each stock's routine
 from eight states (PM_WADOG low or high, its last edge 0.1 or 0.7 s old, one or two dies) and

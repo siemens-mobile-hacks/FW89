@@ -25,8 +25,9 @@ import overlay  # noqa: E402
 from bsp import BoardError, load_board, cfi_geometry, chip_select, cpu_gpios, flash_ids  # noqa: E402
 from r65_display import R65_DISPLAY  # noqa: E402
 from r65_stock import (R65_AUDIO_SCALE, R65_BATTERY, R65_CARD_SLOT, R65_CHARGE,  # noqa: E402
-                       R65_CHARGE_ENABLED, R65_DSP_STREAM, R65_EEFULL, R65_MICROPHONE, R65_SIDE_KEYS,
-                       R65_PANEL_REFRESH_TICKS, R65_PANEL_REST_TICKS, R65_SLIDER, R65_SPEAKER, R65_SPEAKER_DSP, level_mv,
+                       R65_CHARGE_ENABLED, R65_DSP_STREAM, R65_DUMMY_BY_DRIVER, R65_EEFULL, R65_HD155165, R65_MICROPHONE,
+                       R65_PANEL_REFRESH_TICKS, R65_PANEL_REST_TICKS, R65_SIDE_KEYS, R65_SIMB_ON, R65_SLIDER, R65_SPEAKER,
+                       R65_SPEAKER_DSP, R65_VRF3_PIN, level_mv,
                        microphone_filter, speaker_filter)
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -292,6 +293,10 @@ def r65_board(name):
     b.panel_rest_ms = R65_PANEL_REST_TICKS[name] * 4615 // 1000
     b.panel_refresh_ms = R65_PANEL_REFRESH_TICKS[name] * 4615 // 1000
     b.eelite, b.eefull = R65_BATTERY[name]['eelite'], R65_EEFULL[name]
+    b.rf_hd155165 = name in R65_HD155165
+    b.rf_dummy_by_driver = name in R65_DUMMY_BY_DRIVER
+    b.pmic_simb_on = name in R65_SIMB_ON
+    b.pmic_vrf3_pin = name in R65_VRF3_PIN
     # PM_CHARGE_UC: T_OUT1, as the SK65's bsp names it; the stock's resource 0x3D
     # (doc/hw/sgold-s66-charging.md).
     b.charge_pulse_ms = R65_CHARGE[name]['row'][15] if name in R65_CHARGE_ENABLED else 0

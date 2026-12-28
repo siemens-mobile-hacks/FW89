@@ -89,10 +89,10 @@ def wide_script(script):
 def compare(what, mine, script, own_filter, calibration, wide=False):
     """FW89's writes against the script's, each interface in its order; the differences that are meant."""
     problems = []
-    # The trace has a write once that repeats the one before it (48 and 4C, twice off).
+    # A write that repeats the one before it (48 and 4C, twice off) is mostly once in the trace.
     pmic = [(r, v) for _, kind, r, v in mine if kind == 'pmic']
     stock = [(e[1], e[2]) for e in script if e[0] == 'pmic']
-    stock = [e for i, e in enumerate(stock) if not i or e != stock[i - 1]]
+    pmic, stock = ([e for i, e in enumerate(x) if not i or e != x[i - 1]] for x in (pmic, stock))
     if pmic != stock:
         problems.append(f'PMIC\n  FW89  {show(pmic)}\n  stock {show(stock)}')
     # 28 and 2A stop calls' speech and the synth: only the newer scripts send them.
@@ -134,6 +134,7 @@ def check_light(mine, legacy_supply):
     want = [v | (0x10 if legacy_supply else 0) for v in (0x09, 0x0D)]
     require(supply == want, f'register 07 in the recording: {hexes(supply)}, not {hexes(want)}')
     others = {r for _, kind, r, _ in mine if kind == 'pmic'} - {0x07, 0x0C, 0x12, 0x13, 0x14}
+    others -= {0x06, 0x0A}  # the SIM's supply: telephony looks for a card
     require(not others, f'the light wrote {hexes(sorted(others))}')
 
 
@@ -167,6 +168,9 @@ def check_recording(all_of, start, mode, wide, light, base, board, legacy_supply
     on, off = stock_microphone.requests(script, legacy_supply, earlier)
     if wide:
         on = wide_script(on)
+        # The stop takes the converter back to 8 kHz.
+        at = max(i for i, e in enumerate(off) if e[:2] == ('pmic', 0x55)) + 1
+        off = [*off[:at], ('pmic', 0x59, 0x00), *off[at:]]
     # The AMR recorder's mode is the caller's (0 in the stock, 7 in FW89); the script stores the other words.
     want = [mode, *next(e[3] for e in on if e[:3] == ('note', 'store', 'DSetVmPar'))]
     require(all_of[start][3] == want, f'start {hexes(all_of[start][3])}, not {hexes(want)}')

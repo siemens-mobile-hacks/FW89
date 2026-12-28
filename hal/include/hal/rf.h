@@ -2,11 +2,11 @@
 /*
  * The RF transceiver: the HD155153NP (doc/hw/gsm-l1-rf.md), the S68's HD155165BP with the stock
  * S68's values where they differ (doc/hw/board-s68.md facts 73-77), or the E71's Bright 6PLA
- * (doc/hw/gsm-l1-rf-bright6pla.md). None has registers on the ARM bus: the TPU strobes 24-bit
- * telegrams to it (hal/tpu.h). The receive channel telegram is computed from the band and the
- * ARFCN, as from the stock's table (fact 6); the transmit one from the receive one (fact 7). The
- * telegrams below are the HD155153NP's until hal_rf_select() picks the Bright 6PLA. One user:
- * platform/gsm-l1 (and the HAL tests).
+ * (doc/hw/gsm-l1-rf-bright6pla.md); on the SGOLD the HD155155, HD155165BP or PMB6270. None has
+ * registers on the ARM bus: the TPU strobes 24-bit telegrams to it (hal/tpu.h). The receive channel
+ * telegram is computed from the band and the ARFCN, as from the stock's table (fact 6); the
+ * transmit one from the receive one (fact 7). The telegrams below are the HD155153NP's until
+ * hal_rf_select() picks the Bright 6PLA. One user: platform/gsm-l1 (and the HAL tests).
  */
 #pragma once
 
@@ -22,9 +22,18 @@
 enum hal_rf_chip {
 	HAL_RF_HD155153NP, /* the HD155165BP on the S68 */
 	HAL_RF_BRIGHT6PLA,
+	/* The SGOLD's (rf_sgold.c, doc/hw/gsm-l1-sgold.md), picked by a strap and the board. */
+	HAL_RF_HD155155,
+	HAL_RF_HD155165,
+	HAL_RF_PMB6270,
 };
 void hal_rf_select(enum hal_rf_chip chip, unsigned int subrange);
 enum hal_rf_chip hal_rf_chip(void);
+/* SGOLD: selects the chip the strap HW_DET_RF_TYPE and the board name, as the stocks do. Before
+ * hal_rf_board_init(). */
+void hal_rf_detect(void);
+/* SGOLD: the pin by which the stock picks the transmit power's channel correction. */
+bool hal_rf_antenna(void);
 
 /* GSM900 0-124, E-GSM 975-1023, DCS1800 512-885, PCS1900 512-810 and GSM850 128-251, in this
  * order: the stock's scan order (gsm-l1.md fact 13). */
@@ -66,6 +75,10 @@ uint32_t hal_rf_receive(uint8_t band, uint16_t arfcn, unsigned int mode);
  */
 uint32_t hal_rf_transmit(uint8_t band, uint16_t arfcn);
 
+/* SGOLD: the telegram after the channel's, to receive or to transmit: the PMB6270's second part,
+ * the HD155155's 000602 to receive; 0: none. */
+uint32_t hal_rf_second(uint8_t band, uint16_t arfcn, bool transmit);
+
 /* R3 as the stock sends it 170 us after the transmit R1 (T-EL71-IDLE 8.0924 s, 8.4109 s): the
  * register's meaning is unknown, the value is 0x3F81 on every transmit seen; the S68 sends 0x00
  * (one byte). The byte count is hal_rf_transmit_aux_bytes(). */
@@ -75,6 +88,7 @@ unsigned int hal_rf_transmit_aux_bytes(void);
 
 /* R4 = 0, one byte: what ends every receive and transmit window (0x04; the Bright's 0x40). */
 uint32_t hal_rf_end(void);
+unsigned int hal_rf_end_bytes(void); /* the PMB6270's has three */
 /* The telegram before it at the end of a transmit on the Bright, R6 = 0 (0x60, one byte, fact
  * 12); the HD155153NP has none and gets hal_rf_end(). */
 uint32_t hal_rf_transmit_end(void);
@@ -106,6 +120,10 @@ enum hal_rf_tx_layout hal_rf_tx_layout(void);
 /* R2: FRONT_END from the range (0 -> 3, 1 -> 2, 2 -> 0) and the PGA step; on the Bright
  * 0x2000 | step << 6 | 0x30, 0x20 or 0x00 (two bytes either way). */
 uint32_t hal_rf_gain(uint16_t gain);
+/* SGOLD: its state is bit 7 the amplifier, bit 6 the PMB6270's other 6 dB, bits 5:0 the step; the
+ * Hitachi chips' depends on the band. */
+uint32_t hal_rf_gain_in(uint8_t band, uint16_t gain);
+unsigned int hal_rf_gain_bytes(void);
 /* The gain telegram of a raw HD155153NP R2 value: bits 5:0 PGA step, bits 7:6 front end (fact
  * 5); on the Bright the gain state of the same front end (3 -> range 0, 2 -> 1, 0 and 1 -> 2). */
 uint32_t hal_rf_gain_r2(uint8_t r2);
@@ -144,6 +162,7 @@ unsigned int hal_rf_init_telegrams(struct hal_rf_init_telegram slots[HAL_RF_INIT
  */
 int hal_rf_board_init(void);
 void hal_rf_board_stop(void);
-/* PM_RF2_EN between two paging blocks, from an interrupt: the EL71 and the S75 only, as their stock
- * (gsm-l1-rf.md fact 56). False on the others, whose receiver stays on. */
+/* PM_RF2_EN between two paging blocks, from an interrupt: the EL71, the S75 (gsm-l1-rf.md fact 56) and
+ * the SGOLD phones with the PMB6270 (gsm-l1-sgold.md "Supplies"), as their stocks. False on the others,
+ * where the pin stays as it is. */
 bool hal_rf_board_power(bool on);

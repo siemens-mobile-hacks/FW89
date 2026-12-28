@@ -208,14 +208,19 @@ int audio_route_call(const struct audio_call *call) {
 	if (!next.level) {
 		ret = request(RS_OFF, &now);
 		now.level = 0;
+		dsp_power_release();
 		return ret;
 	}
+	/* From the route's start to its end, with layer 1's own hold or without (fw89 audio call). */
+	if (!now.level && (ret = dsp_power_hold()) < 0)
+		return ret;
 	const bool volume = now.level && now.output == next.output && now.muted == next.muted;
 	ret = request(volume ? RS_CHANGE : RS_ON, &next);
 	now = next;
 	if (ret < 0) {
 		request(RS_OFF, &next);
 		now.level = 0;
+		dsp_power_release();
 	}
 	return ret;
 }
