@@ -74,6 +74,15 @@ void bluetooth_restore(void);
 void bluetooth_screen_on(void);
 void bluetooth_shutdown(void);
 
+/* The apps store's library lookup (sdk/src/store.c), for the SSH server in the ssh package: open maps
+ * library NAME and resolves N names into ADDRS, 0 or -errno (-ENOPKG: not installed). */
+struct bluetooth_library_ops {
+	int (*open)(const char *name, const char *const *names, unsigned n, void **addrs,
+	        const void **handle);
+	void (*close)(const void *handle);
+};
+void bluetooth_set_library_ops(const struct bluetooth_library_ops *ops);
+
 /* NULL stops the server. */
 int bluetooth_ssh(const char *password);
 int bluetooth_ssh_control(unsigned action, char out[20]);

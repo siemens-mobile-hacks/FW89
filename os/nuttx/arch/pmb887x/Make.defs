@@ -125,7 +125,7 @@ exitflash$(OBJEXT): CFLAGS += -DEXITFLASH_SGOLD
 VPATH += $(FW89_SRC)/hal/src/vic
 CHIP_CSRCS += update.c updater_runs.c vic.c start_piece.c
 # Bluetooth on the phones that have it (doc/hw/bluetooth-stock.md, "BlueMoon start").
-CHIP_CSRCS += bt_uart.c bluemoon_sleep.c platform_bt.c identity.c pan_net.c ssh.c
+CHIP_CSRCS += bt_uart.c bluemoon_sleep.c platform_bt.c identity.c pan_net.c
 endif
 $(CFI_OBJS): CFLAGS += -fno-tree-loop-distribute-patterns -mlong-calls -DCFI_S66
 endif
@@ -151,9 +151,6 @@ HAL_CSRCS += w2182.c i2c.c light.c gpio.c keypad.c clk32.c bt_uart.c
 CHIP_CSRCS += platform_bt.c
 ifeq ($(CONFIG_NET_TUN),y)
 CHIP_CSRCS += pan_net.c
-ifeq ($(CONFIG_NETUTILS_DROPBEAR),y)
-CHIP_CSRCS += ssh.c
-endif
 endif
 HAL_CSRCS += dsp.c pmic_audio.c mmci.c pmic.c pmic_charger.c rtc.c adc.c adc_burst.c w2182_chip.c w2182_seq.c
 HAL_CSRCS += tpu.c sccu.c rf.c rf_bright.c afc.c sim.c jazelle.c jazelle_vm.c jazelle_selftest.c

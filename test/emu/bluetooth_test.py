@@ -293,7 +293,7 @@ def main():
             if not args.no_build:
                 run([sys.executable, ROOT / 'tools/fw89.py', 'build', '--board', args.board, '--debug'])
             flash = Path(tmp) / 'flash.bin'
-            make_flash(args.board, base, flash, apps=['agave.pkg89'])
+            make_flash(args.board, base, flash, apps=['agave.pkg89', 'ssh.pkg89'])
         with peer(Path(tmp) / 'network', nap_pin='1234') as (path, addr):
             with start_args(args.board, args.name, path, tmp) as radio:
                 run(EMU + ['start', args.name, '--device', 'siemens-' + args.board, '--flash', flash.resolve(),

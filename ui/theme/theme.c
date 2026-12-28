@@ -158,18 +158,23 @@ void ui_label_update(lv_obj_t *label, const char *text) {
 		lv_label_set_text(label, text);
 }
 
+/* The image has only the hero-size icons that its own screens show (tools/ui/large_icons.py). */
+static bool in_image(uint32_t cp) {
+	lv_font_glyph_dsc_t g;
+	return lv_font_get_glyph_dsc(UI_FONT_ICON_HERO, &g, cp, 0);
+}
+
 void ui_icon_set(lv_obj_t *label, uint16_t icon) {
-	if (ui_icon_art_set(label, icon)) {
-		ui_label_update(label, "");
-		return;
-	}
+	bool drawn = ui_icon_art_set(label, icon) || (icon & 0x3FFu) >= FW89_ICON_COUNT;
 	uint32_t cp = (icon & FW89_ICON_FILL ? 0xE100u : 0xE000u) + (icon & 0x3FFu);
 	char s[5] = {0};
-	if ((icon & 0x3FFu) >= FW89_ICON_COUNT) {
-		ui_label_update(label, "");
-		return;
+	if (lv_obj_get_style_height(label, 0) == UI_ICON_HERO) {
+		bool smaller = !drawn && !in_image(cp) && !(drawn = ui_icon_large_set(label, icon));
+		lv_obj_set_style_text_font(label, icon_fonts[smaller ? UI_IS_MENU : UI_IS_HERO], 0);
+		lv_obj_set_style_pad_top(label, smaller ? (UI_ICON_HERO - UI_ICON_MENU) / 2 : 0, 0);
 	}
-	tx_utf8_encode(cp, s);
+	if (!drawn)
+		tx_utf8_encode(cp, s);
 	ui_label_update(label, s);
 }
 

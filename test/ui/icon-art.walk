@@ -3,9 +3,17 @@
 # "play APP" shows an app's icon and starts its animation, "played FRAMES FPS" checks when each frame
 # was drawn, "ended FRAMES" that the still picture came after so many, "decoded N" how many pictures
 # were since the last time, "still APP RED" the picture an app gets, "in-image ID"
-# the rules for a pack of the image.
+# the rules for a pack of the image, "large package|none|gone" draws large icons that the image
+# lacks, with or without the package's file.
 cfg noanim=0 hold=1 clock=14:41 date=2026-12-06 lang=en theme=dark build=fixed free=fixed
 status batt=76 card=0 play=none charging=0 locked=0
+# --- Large icons of the package; the menu's instead without it; the last is the image's
+ui icon_art large none
+shot large-icons-none
+ui icon_art large gone
+ui icon_art large package
+shot large-icons
+ui icon_art large gone
 ui icon_art install {root}/test/ui/icons/moving.7cicons
 ui icon_art play two
 wait 600

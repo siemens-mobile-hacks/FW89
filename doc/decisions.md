@@ -2112,3 +2112,11 @@ and with the same limits: the learned crystal correction is saved in EEFULL (D13
 protected sectors are unprotected by their volatile bit alone (D38). On both phones that includes all of
 FW89's own disk, whose border decides which sectors these are, so that Erase drives and Drive sizes work
 on a chip that starts fully protected.
+
+## D219. The SSH server is a package
+
+Dropbear, NSH and the ciphers took about 260 KB of every release image for something few owners use. They are
+the `ssh` package: preinstalled on the SGOLD2 phones, a file beside the install files on SGOLD, whose core has
+the least room. Dropbear uses its own ChaCha20-Poly1305 and HMAC instead of NuttX's `/dev/crypto`, which a
+package can't carry, and compares the password in RAM instead of through a password file. A store job stops the
+server, as it stops music. Debug images keep NSH for the console (D100). [pan-ssh.md](pan-ssh.md#the-package)

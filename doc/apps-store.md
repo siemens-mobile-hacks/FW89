@@ -283,6 +283,7 @@ name; a public structure needs a new version.
 | ffmpeg-extra | `services/video/src/ff.c` | the same, if the video needs it ([video.md](video.md#two-packages)) |
 | codecs (Ogg Vorbis, AMR-WB), flacdec, aacdec, mp3dec | audiod's decoders (`services/audiod/decoder/src/dec_library.c`) | a stream that needs it plays ([audiod-decoders.md](audiod-decoders.md)) |
 | aacenc | `services/audiod/encoder/src/library.c` | the camera records MP4 sound; Bluetooth encodes AAC, and 0.5 s longer |
+| ssh | `services/bluetooth/src/ssh_library.c` | the SSH server is on ([pan-ssh.md](pan-ssh.md)) |
 | javavm | `services/java/src/vm_library.c` | a MIDlet runs; it stays open after a VM fault |
 | cjkfont, emoji, icons, t9en, t9ru | `fw89_store_pin` | always when installed, except during a store write |
 
@@ -460,7 +461,7 @@ phone does; one that only streams may not.
 
 The core keeps everything the phone needs to boot, make calls and recover with an empty apps area:
 drivers and services, telephony, messages, contacts (the call screen and the dialler use them) and alarms, the UI shell, Settings, Files, the
-terminal and logs, the store, SSH, JPEG and PNG, and the decoders for ringtones and alerts (MP3,
+terminal and logs, the store, JPEG and PNG, and the decoders for ringtones and alerts (MP3,
 AAC-LC, AMR-NB, WAV, MIDI). The rest is built as packages (`FW89_PACKAGED_APPS` in `CMakeLists.txt`,
 `default`, `none` or a list; output in `OUT/packages/`, whose `packages.txt` lists what this build
 made, and so what `flash` and the kit take):
@@ -468,7 +469,7 @@ made, and so what `flash` and the kit take):
 - **Apps:** music, agave, j2me, pictures, video, viewer, pdfviewer, archives, camera,
   calculator, calendar, notes, converter, date_calc, stopwatch, countdown, alarm, gallery, world_time,
   recorder, disk_usage.
-- **Libraries:** ffmpeg, ffmpeg-extra (not preinstalled on SGOLD), videoengine (in video), javavm (in j2me), codecs (with flacdec, aacdec, mp3dec and aacenc on SGOLD2), cjkfont, t9en, t9ru, icons (the icon packs as its files).
+- **Libraries:** ffmpeg, ffmpeg-extra (not preinstalled on SGOLD), videoengine (in video), javavm (in j2me), codecs (with flacdec, aacdec, mp3dec and aacenc on SGOLD2), cjkfont, t9en, t9ru, icons (the icon packs as its files), ssh (not preinstalled on SGOLD).
 
 RAM boots and the S66 shell have no apps area and keep what they include built in, except that RAM
 boots leave out Java and FFmpeg, which would take 2.5 MB of the SDRAM, and Agave, which is never code
@@ -511,10 +512,10 @@ Records of the modules in an EL71 debug image's default packages, without the `s
 | videoengine | 264 KiB | aacdec | 152 KiB |
 | t9en | 224 KiB | aacenc | 92 KiB |
 | pdfviewer | 36 KiB | flacdec, mp3dec | 60 and 48 KiB |
-| ffmpeg-extra | 400 KiB | | |
+| ffmpeg-extra | 400 KiB | ssh | 188 KiB |
 
-With Java's classes, the icon packs and the other `share/` records, all 42 take about 8,860 KiB on the S75 and
-S68 and leave 7,520 of 16,384 KiB; on the EL71 9,080 KiB, leaving 7,300. The S66 has the least
+With Java's classes, the icon packs and the other `share/` records, all 46 take about 9,230 KiB on the S75 and
+S68 and leave 7,150 of 16,384 KiB; on the EL71 9,430 KiB, leaving 6,950. The S66 has the least
 room: its 35 take about 5,680 KiB of the 6,144 the PC tools may fill. Its build fails
 when they don't fit.
 

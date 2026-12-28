@@ -28,8 +28,7 @@ live inside it between "@generated <name> begin/end" markers. This tool rewrites
           font pixel is a CSS pixel; the ascent and descent fill the style's line with the
           firmware's baseline. No anti-aliasing beyond the browser's edges, no hinting.
 
---phosphor DIR first copies the icons named in assets/icons/phosphor/ICONS from an unpacked
-@phosphor-icons/core package. Needs fontTools and brotli (tools/requirements.txt).
+Needs fontTools and brotli (tools/requirements.txt).
 """
 
 import argparse
@@ -37,17 +36,15 @@ import base64
 import io
 import json
 import re
-import shutil
 import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tools/fonts"))
 sys.path.insert(0, str(ROOT / "tools/ui"))
+from icon_names import icon_names, svg  # noqa: E402
 PAGE = ROOT / "doc/ui/mockups/index.html"
 TOKENS = ROOT / "doc/ui/tokens.json"
-ICONS = ROOT / "assets/icons/phosphor"
-OWN = {"key-press", "key-hold"}  # drawn for FW89 (assets/icons/phosphor/PROVENANCE)
 BOOT_IMAGE = ROOT / "assets/images/boot/boot-source.webp"
 WEIGHTS = {"bold": "b", "fill": "f"}
 
@@ -70,32 +67,13 @@ def block(text, name, body, css):
 	return pat.sub(lambda _: f"{begin}\n{body}\n{end}", text, count=1)
 
 
-def icon_names():
-	lines = (ICONS / "ICONS").read_text(encoding="utf-8").splitlines()
-	return [n.strip() for n in lines if n.strip() and not n.startswith("#")]
-
-
-def import_phosphor(pkg):
-	pkg = Path(pkg)
-	for weight in WEIGHTS:
-		out = ICONS / weight
-		out.mkdir(parents=True, exist_ok=True)
-		for old in out.glob("*.svg"):
-			if old.stem.removesuffix(f"-{weight}") not in OWN:
-				old.unlink()
-		for name in icon_names():
-			if name not in OWN:
-				shutil.copy(pkg / "assets" / weight / f"{name}-{weight}.svg", out)
-	shutil.copy(pkg / "LICENSE", ICONS / "LICENSE")
-
-
 def pixel_icons():
 	"""const PIXEL_ICONS: {names, data: {size: base64 bits}}."""
 	import gen_pixel_icons
 	names, data = icon_names(), {}
-	for f in sorted(gen_pixel_icons.SRC.glob("*.txt"), key=lambda f: int(f.stem)):
+	for f in gen_pixel_icons.sources():
 		n = int(f.stem)
-		grids = gen_pixel_icons.parse(f, n)
+		grids = gen_pixel_icons.load(n)[1]
 		bits = [b for name in names for w in WEIGHTS for row in grids[(name, w)] for b in row]
 		bits += [0] * (-len(bits) % 8)
 		raw = bytes(int("".join(map(str, bits[i:i + 8])), 2) for i in range(0, len(bits), 8))
@@ -107,8 +85,8 @@ def sprite():
 	symbols = []
 	for weight, prefix in WEIGHTS.items():
 		for name in icon_names():
-			svg = (ICONS / weight / f"{name}-{weight}.svg").read_text(encoding="utf-8")
-			inner = re.search(r"<svg[^>]*>(.*)</svg>", svg, re.S).group(1).strip()
+			text = svg(name, weight).read_text(encoding="utf-8")
+			inner = re.search(r"<svg[^>]*>(.*)</svg>", text, re.S).group(1).strip()
 			symbols.append(f'<symbol id="{prefix}-{name}" viewBox="0 0 256 256">'
 			               f'<g style="display:var(--pv,inline)">{inner}</g></symbol>')
 	return '<svg xmlns="http://www.w3.org/2000/svg" style="display:none">\n' + "\n".join(symbols) + "\n</svg>"
@@ -217,6 +195,9 @@ def pixel_ttf(glyphs, size, line, base, family):
 	fb.setupPost()
 	buf = io.BytesIO()
 	fb.font.flavor = "woff2"
+	# The page stays the same when nothing changed.
+	fb.font.recalcTimestamp = False
+	fb.font["head"].created = fb.font["head"].modified = 3061152000  # 2001
 	fb.font.save(buf)
 	return base64.b64encode(buf.getvalue()).decode("ascii"), len(buf.getvalue())
 
@@ -259,15 +240,12 @@ def images():
 
 def main():
 	ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-	ap.add_argument("--phosphor", help="unpacked @phosphor-icons/core package directory")
 	ap.add_argument("--noto", help="NotoSans[wdth,wght].ttf from google/fonts")
 	ap.add_argument("--noto-jp", help="NotoSansJP[wght].ttf from google/fonts")
 	args = ap.parse_args()
 	if bool(args.noto) != bool(args.noto_jp):
 		ap.error("--noto and --noto-jp go together")
 
-	if args.phosphor:
-		import_phosphor(args.phosphor)
 	page = PAGE.read_text(encoding="utf-8")
 	page = block(page, "icons", sprite(), css=False)
 	tokens = json.loads(TOKENS.read_text(encoding="utf-8"))

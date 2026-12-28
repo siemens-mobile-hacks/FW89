@@ -490,6 +490,7 @@ and radio:
 | `--incoming` | Reject and block, pair only, profile search, send from Files, read-only sharing |
 | `--readonly` | Listings and downloads allowed, changes refused, then a confirmed switch to write access |
 | `--network local`, `--network reverse` | DHCP, routes, OpenSSH key login, shutdown; reverse adds DNS and HTTP |
+| `--network package` | The SSH server without its package, installed on the running phone, password and key logins, removed and replaced under a live shell |
 | `--gamepad` | Directions, buttons, release on a task switch, reconnect without a prompt |
 | `--audio sbc`, `--audio aac` | The PC starts: RTP sequence, timestamps, decoded tone, reconnect |
 | `--audio speaker` (EL71, S75, S66) | The PC streams SBC to the loudspeaker, wired stereo headset and IMS-700 (EL71: music cable), with suspend and resume and a different recorded tone on each, one of them joint stereo at the highest bitpool the phone offers; no gap may add up to 100 ms. Service records, absolute volume both ways, playback below full volume; the sender's song, position, keys and seeking in Music and on the idle screen, a pulled headset, a file from Files and back, and Music after the link's end. On the S66 with memory timing, without the music cable, and without a console while the headset has its lines |

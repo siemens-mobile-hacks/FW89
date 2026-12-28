@@ -118,6 +118,7 @@ static const char *reason(int err) {
 #include <platform/memprot.h>
 
 #include <fw89/audio.h>
+#include <fw89/bluetooth.h>
 #include <fw89/java.h>
 
 #include "appstore/appstore.h"
@@ -126,6 +127,9 @@ static const char *reason(int err) {
 #include <platform/codec_filter.h>
 #endif
 #include "audiod/decoder.h"
+#ifdef FW89_BLUETOOTH
+#include <bluetooth/service.h>
+#endif
 #include "bus/bus.h"
 #include "mediad/msg.h"
 #include "java/java.h"
@@ -1293,9 +1297,9 @@ static bool mounted(void) {
 
 /* Installed libraries the image itself holds (core_library_open), by what holds them: a store
  * job stops that after closing the apps (D111, owner 2026-12-19: "just stop the music"). */
-enum { HOLD_AUDIO, HOLD_VIDEO, HOLD_JAVA, HOLDS };
+enum { HOLD_AUDIO, HOLD_VIDEO, HOLD_JAVA, HOLD_SSH, HOLDS };
 static const char *const g_hold_keys[HOLDS] = {"store.stop_audio", "store.stop_video",
-        "store.stop_java"};
+        "store.stop_java", "store.stop_ssh"};
 #define HELD_MAX 8
 static struct {
 	const void *m;
@@ -1393,6 +1397,14 @@ static int java_library_open(const char *name, const char *const *names, unsigne
 	return core_library_open(HOLD_JAVA, name, names, n, addrs, handle);
 }
 
+#ifdef FW89_BLUETOOTH
+static int ssh_library_open(const char *name, const char *const *names, unsigned n,
+        void **addrs, const void **handle) {
+	return core_library_open(HOLD_SSH, name, names, n, addrs, handle);
+}
+
+static const struct bluetooth_library_ops g_ssh_libs = {ssh_library_open, core_library_close};
+#endif
 static const struct video_library_ops g_video_libs = {video_library_open, core_library_close};
 static const struct dec_library_ops g_dec_libs = {audio_library_open, core_library_close};
 static const struct java_library_ops g_java_libs = {java_library_open, core_library_close};
@@ -1421,6 +1433,9 @@ int fw89_store_start(void) {
 	aacenc_set_library_ops(&g_dec_libs);
 #endif
 	java_set_library_ops(&g_java_libs);
+#ifdef FW89_BLUETOOTH
+	bluetooth_set_library_ops(&g_ssh_libs);
+#endif
 	return stale;
 }
 
@@ -1512,10 +1527,11 @@ static bool module_hidden(const struct appstore_module *m) {
 
 /* A library that the firmware itself opens: a pinned one, or one opened by name, from the codecs
  * package by audiod (services/audiod: decoder/src/dec_library.c, encoder/src/library.c) and
- * "ffmpeg-extra" for some videos (services/video/src/ff.c). */
+ * "ffmpeg-extra" for some videos (services/video/src/ff.c), "ssh" for the SSH server
+ * (services/bluetooth/src/ssh_library.c). */
 static bool module_system(const struct appstore_module *m) {
 	static const char *const by_name[] = {
-	        "codecs", "flacdec", "aacdec", "mp3dec", "aacenc", "ffmpeg-extra"};
+	        "codecs", "flacdec", "aacdec", "mp3dec", "aacenc", "ffmpeg-extra", "ssh"};
 	if (m->kind != FW89_MODULE_LIBRARY)
 		return false;
 	for (unsigned i = 0; i < sizeof(by_name) / sizeof(by_name[0]); i++)
@@ -3015,6 +3031,8 @@ static void close_now(void) {
 		}
 		if (g_close.stop & 1u << HOLD_JAVA)
 			fw89_java_stop();
+		if (g_close.stop & 1u << HOLD_SSH)
+			fw89_bluetooth_ssh_control(FW89_SSH_STOP, NULL);
 		g_close.stopped = g_close.stop;
 		atomic_store(&g_close.phase, 4);
 		return;
