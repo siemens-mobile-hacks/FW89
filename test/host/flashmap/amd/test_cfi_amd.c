@@ -387,6 +387,22 @@ static void test_program_suspend(void) {
 		CHECK(!hal_cfi_busy() && !amd_busy(at) && amd_nlog == (i ? 3u : 1u),
 		        "only the error reset was sent");
 	}
+
+	/* A reader must leave a still toggling bank alone. The writer sees it settle
+	 * after the reader's deadline, resumes once and verifies the program. */
+	at += AMD_PAGE;
+	amd_inject_next = AMD_LATE_SUSPEND;
+	g_now = UINT32_MAX - 120;
+	CHECK(hal_cfi_program_start(&c, at, data, sizeof(data)) == 1, "late suspend");
+	amd_log_clear();
+	CHECK(hal_cfi_program_access(other, 2, true) == HAL_CFI_SUSPEND_TIMEOUT &&
+	                amd_nlog == 1 && cycle(0, at, 0xB0), "no premature resume");
+	CHECK(hal_cfi_program_access(other, 2, true) == HAL_CFI_WAIT, "no second suspend");
+	int err;
+	while ((err = hal_cfi_program_poll()) == 1)
+		;
+	CHECK(!err && !hal_cfi_program_next() && amd_nlog == 2 && cycle(1, at, 0x30) &&
+	                !memcmp(amd_mem(at), data, sizeof(data)), "late suspend recovered");
 	amd_clock_us = NULL;
 	CHECK(!amd_bad && !amd_early, "suspend: %s", amd_bad_what);
 }
@@ -650,6 +666,28 @@ static unsigned dyb_entries(void) {
 		        "DYB entry at %08x", amd_log[i].addr);
 	}
 	return n;
+}
+
+/* Last in the process: the panic takes the bus away from the interrupted writer. */
+static void crash_in_suspend(void) {
+	struct hal_cfi_crash out;
+	struct hal_cfi_chip c;
+	uint32_t at = volume("FFS_2")->start, exit = fw89_board()->exit_start;
+	uint8_t data[AMD_PAGE] = {0x44};
+	amd_init(false);
+	CHECK(!flashmap_init() && !hal_cfi_probe(at, &c), "panic flash probe");
+	amd_clock_us = now;
+	CHECK(hal_cfi_program_start(&c, at, data, sizeof(data)) == 1, "start before panic");
+	CHECK(hal_cfi_program_access(at ^ 0x20000u, 2, true) == HAL_CFI_SUSPENDED,
+	        "suspended before panic");
+	amd_log_clear();
+	CHECK(hal_cfi_crash_program(&c, exit, data, 6, true, 1000000, false, &out) ==
+	                HAL_CFI_ERR_BUSY && !amd_nlog, "only a panic may take over");
+	CHECK(!hal_cfi_crash_program(&c, exit, data, 6, true, 1000000, true, &out),
+	        "panic during program suspend");
+	CHECK(cycle(0, at, 0x30) && !amd_busy(at) && !memcmp(amd_mem(at), data, sizeof(data)) &&
+	                !memcmp(amd_mem(exit), data, 6), "resume then write EXIT");
+	CHECK(!amd_bad && !amd_early, "panic: %s", amd_bad_what);
 }
 
 static void test_crash(bool protected) {
@@ -1029,6 +1067,9 @@ int main(void) {
 	test_probe();
 	test_erase_program();
 	CHECK(amd_bad == 0 && (amd_ebu_buscon[6] & (1u << 31)), "CS6 protected after commands");
+#ifndef FW89_RAMBOOT
+	crash_in_suspend();
+#endif
 	if (failures) {
 		printf("%d failures\n", failures);
 		return 1;

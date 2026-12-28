@@ -69,7 +69,7 @@ struct die {
 	uint32_t since;
 	bool word;
 	bool dq5, toggle;
-	bool suspended, finish_on_suspend;
+	bool suspended, finish_on_suspend, late_suspend;
 	uint32_t suspend_at;
 	uint16_t last; /* the last word programmed, for DQ7# */
 	/* the write buffer being loaded */
@@ -222,6 +222,7 @@ static void start(struct die *d, enum op op, uint32_t off) {
 	d->reads_left = op == ERASE ? ERASE_READS : BUSY_READS;
 	enum amd_inject inject = amd_inject_next;
 	d->finish_on_suspend = inject == AMD_FINISH_ON_SUSPEND;
+	d->late_suspend = inject == AMD_LATE_SUSPEND;
 	amd_inject_next = AMD_OK;
 	if (inject == AMD_DQ5)
 		d->dq5 = true, d->reads_left = -1;
@@ -240,8 +241,13 @@ uint16_t amd_chip_read(uint32_t addr) {
 	uint32_t bank = off / AMD_BANK_SIZE;
 
 	if (d->suspended && bank == d->op_bank) {
-		if (amd_clock_us && amd_clock_us() - d->suspend_at < 20)
+		uint32_t elapsed = amd_clock_us ? amd_clock_us() - d->suspend_at : UINT32_MAX;
+		if (elapsed < 20)
 			bad("read before the program suspend latency");
+		if (d->late_suspend && elapsed < 400) {
+			d->toggle = !d->toggle;
+			return d->toggle ? 0x40 : 0;
+		}
 		return word_at(d, off);
 	}
 	if (d->op != NONE && bank == d->op_bank) {
@@ -323,6 +329,8 @@ static void write_cycle(uint32_t addr, uint16_t value) {
 	if (d->suspended) {
 		if (off != d->op_addr || value != 0x30)
 			bad("%04x at %08x during suspend", value, addr);
+		if (d->late_suspend && amd_clock_us && amd_clock_us() - d->suspend_at < 400)
+			bad("resumed before the chip acknowledged suspend");
 		d->suspended = false;
 		return;
 	}
