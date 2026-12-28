@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: MIT */
 /*
- * fw89 bt [status|on|off|dump|bench BAUD]: the Bluetooth service from the console, the same calls as
+ * fw89 bt [status|on|off|dump|ssh|bench BAUD]: the Bluetooth service from the console, the same calls as
  * Settings → Bluetooth. "on", "off" and "bench" wait up to 8 s for their state or Error. "dump"
  * logs the transport counters and the USART1, pin and PMIC OUTPORT registers.
  *   bt: address XX:XX:XX:XX:XX:XX
@@ -53,6 +53,14 @@ int bt_cmd(int argc, char *argv[]) {
 		show();
 	} else if (!strcmp(sub, "dump")) {
 		platform_bt_dump("console");
+	} else if (!strcmp(sub, "ssh")) {
+		char password[20];
+		int rc = bluetooth_ssh_control(BT_SSH_SHOW, password);
+		if (rc) {
+			printf("bt: FAIL no password %d\n", rc);
+			return 1;
+		}
+		printf("bt: ssh password %s\n", password);
 	} else if (!strcmp(sub, "on") || !strcmp(sub, "off") || (!strcmp(sub, "bench") && argc == 3)) {
 		bool on = strcmp(sub, "off") != 0;
 		int rc = !strcmp(sub, "bench") ? bluetooth_benchmark(strtoul(argv[2], NULL, 10))
@@ -73,7 +81,7 @@ int bt_cmd(int argc, char *argv[]) {
 			nanosleep(&step, NULL);
 		}
 	} else {
-		printf("bt: FAIL usage: bt [status|on|off|dump|bench BAUD]\n");
+		printf("bt: FAIL usage: bt [status|on|off|dump|ssh|bench BAUD]\n");
 		return 1;
 	}
 	printf("bt: OK\n");
