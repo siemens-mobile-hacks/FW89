@@ -364,7 +364,7 @@ int avrcp_poll(uint8_t *out) {
 		n = sizeof(cmd);
 		s->volume_state = VOL_WAIT;
 		s->volume_asked = now_ms();
-	} else if (s && s->playing && avrcp_has_levels() && s->notify == NOTIFY_NEW) {
+	} else if (s && s->playing && s->notify == NOTIFY_NEW && avrcp_has_levels()) {
 		/* AVRCP RegisterNotification, EVENT_VOLUME_CHANGED, interval 0.
 		 * The label remains reserved until CHANGED or rejection. */
 		s->notify_label = (++transaction & 15) << 4;

@@ -1534,7 +1534,7 @@ static int read_frame(struct link *l) {
 	uint32_t deadline = tick() + 500;
 	while (at < total) {
 		/* The rest at once: taking what there is means polling for as long as the frame takes. */
-		(speaker_streaming() ? platform_bt_wait_sound : platform_bt_wait)(total - at, 20);
+		(is_speaker(l) && speaker_streaming() ? platform_bt_wait_sound : platform_bt_wait)(total - at, 20);
 		rc = platform_bt_read(frame + at, total - at);
 		if (rc < 0)
 			return rc;
@@ -1607,8 +1607,11 @@ static unsigned link_wait(const struct link *l) {
 		until(&wait, l->deadline);
 	if (l->remote_at && !l->opening)
 		until(&wait, l->remote_at);
-	if (remote_wait() < wait)
-		wait = remote_wait();
+	if (is_speaker(l)) {
+		unsigned remote = remote_wait();
+		if (remote < wait)
+			wait = remote;
+	}
 	if (l->linger_end)
 		until(&wait, l->channels[0].remote ? l->linger_end : l->linger_at);
 	if (l->paused)
