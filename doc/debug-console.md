@@ -104,7 +104,7 @@ of all of FW89, whose own paths are absolute. The phone's Terminal app takes FW8
 | `cell-scan` | SGOLD debug image, the CX70 only: one receive-only look at the GSM cells around, about 35 s (`cell:` lines, [hw/gsm-l1-sgold.md](hw/gsm-l1-sgold.md); they tell where the phone is) |
 | `net status` | the network devices of `/proc/net/<name>` and the routes of `/proc/net/route/ipv4`: `net: if NAME ADDRESS/BITS STATE mtu N` per device (`lo`, GPRS's `fw89tun0`), `net: route ...` per route, `net: routes N`, `net: dns ADDRESS` (the DNS client's servers, `-` when none), `net: OK` |
 | `httpd [start [--tls] [PORT]]\|stop\|status` | the test HTTP server on the loopback address with one built-in page (`httpd_page.h`), with `--tls` over the test CA's certificate: `httpd: listening 127.0.0.1:<port>` (PORT default 80), `httpd: running 127.0.0.1:<port> served <n>`, `httpd: stopped (<n> served)`, `httpd: FAIL ...` |
-| `bt [status\|on\|off\|dump\|bench BAUD]` | Bluetooth ([bluetooth.md](bluetooth.md)) |
+| `bt [status\|on\|off\|dump\|ssh\|bench BAUD]` | Bluetooth ([bluetooth.md](bluetooth.md)); `ssh` prints the SSH server's password |
 
 ### UI and apps
 

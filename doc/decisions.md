@@ -2105,3 +2105,11 @@ and is recognised at start. Its board file states what no C81 has shown yet
 ([board-c81.md](hw/board-c81.md)). Two things stay off there until a decision names it: the learned crystal
 correction isn't written to EEFULL, and a Spansion chip's protected sectors aren't unprotected, which leaves
 the disk of such a phone read-only.
+
+## D219. The SSH server is a package
+
+Dropbear, NSH and the ciphers took about 260 KB of every release image for something few owners use. They are
+the `ssh` package: preinstalled on the SGOLD2 phones, a file beside the install files on SGOLD, whose core has
+the least room. Dropbear uses its own ChaCha20-Poly1305 and HMAC instead of NuttX's `/dev/crypto`, which a
+package can't carry, and compares the password in RAM instead of through a password file. A store job stops the
+server, as it stops music. Debug images keep NSH for the console (D100). [pan-ssh.md](pan-ssh.md#the-package)

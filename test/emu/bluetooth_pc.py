@@ -49,24 +49,36 @@ def dhcp(pc, kind):
             return
 
 
-def ssh(pc, identity, port, stop):
+def ssh(pc, identity, port, stop, password=None, refused=False):
+    """OpenSSH's client over the PAN: a login with the key identity, or with password; then stop() ends the
+    server under its shell. refused: the login must fail."""
     with tempfile.TemporaryDirectory() as tmp, socket.socket() as listener:
         listener.bind(('127.0.0.1', 0))
         listener.listen(1)
         listener.settimeout(10)
-        cmd = ['ssh', '-F', '/dev/null', '-tt', '-i', identity, '-o', 'IdentitiesOnly=yes',
-               '-o', 'PreferredAuthentications=publickey', '-o', 'BatchMode=yes',
+        env = dict(os.environ)
+        if password:
+            ask = Path(tmp) / 'ask'
+            ask.write_text('#!/bin/sh\nprintf "%s\\n" "$FW89_TEST_PASSWORD"\n')
+            ask.chmod(0o700)
+            env.update(SSH_ASKPASS=str(ask), SSH_ASKPASS_REQUIRE='force', FW89_TEST_PASSWORD=password)
+            login = ['-o', 'PreferredAuthentications=password', '-o', 'PubkeyAuthentication=no',
+                     '-o', 'NumberOfPasswordPrompts=1']
+        else:
+            login = ['-i', identity, '-o', 'IdentitiesOnly=yes', '-o', 'PreferredAuthentications=publickey',
+                     '-o', 'BatchMode=yes']
+        cmd = ['ssh', '-F', '/dev/null', '-tt', *login,
                '-o', 'StrictHostKeyChecking=accept-new', '-o', f'UserKnownHostsFile={tmp}/known',
                '-p', str(listener.getsockname()[1]), 'fw89@127.0.0.1']
-        with subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE) as client:
+        with subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, env=env) as client:
             try:
                 with listener.accept()[0] as stream:
-                    relay(pc, stream, client, port, stop)
+                    relay(pc, stream, client, port, stop, refused)
             finally:
                 client.terminate()
 
 
-def relay(pc, stream, client, port, stop):
+def relay(pc, stream, client, port, stop, refused=False):
     # Minimal ordered TCP endpoint for the lossless test socket.
     seq, ack = 12345, 0
 
@@ -89,6 +101,9 @@ def relay(pc, stream, client, port, stop):
             raise RuntimeError('SSH timed out')
         if client.stdout in ready:
             chunk = os.read(client.stdout.fileno(), 4096)
+            if not chunk and refused:
+                send(0x14)
+                return
             if not chunk:
                 raise RuntimeError('SSH ended before shell response')
             output += chunk
@@ -96,12 +111,17 @@ def relay(pc, stream, client, port, stop):
                 sent = True
                 client.stdin.write(b'pwd\n')
                 client.stdin.flush()
+            if refused and sent:
+                raise RuntimeError('the login was not refused')
             if sent and re.search(rb'\n/[^\r\n]*\r*\n', output):
                 print('PASS OpenSSH interactive NSH pwd')
                 stop()
                 closing = True
         if not closing and stream in ready:
             chunk = stream.recv(512)
+            if not chunk and refused:
+                send(0x14)
+                return
             if not chunk:
                 raise RuntimeError('SSH transport closed')
             send(0x18, chunk)
@@ -156,6 +176,103 @@ def exercise_network(phone, pc, keys, mode, identity):
     keys('soft_right')
     if mode == 'reverse':
         browse_via_pc(phone, pc)
+
+
+def exercise_package(phone, pc, keys, identity):
+    """The server's package, ssh (doc/pan-ssh.md): missing, installed while the phone runs, password and key
+    logins, removed and replaced under a live shell. The SGOLD phones come without it."""
+    from bluemoon_peer import SGOLD
+    from bluetooth_test import check_ssh_stopped
+
+    def term(line, expect=None):
+        start = phone.size()
+        assert emu_ok('serial', phone.name, '--send', f'fw89 terminal type {line}\r', '--timeout', 3)
+        assert not expect or phone.wait(re.compile(expect.encode()), start, 120), f'{line}: no "{expect}"'
+
+    def shot(what):
+        assert emu_ok('shot', phone.name, phone.log.parent / f'ssh-{what}.png')
+
+    def used():
+        start = phone.size()
+        assert emu_ok('serial', phone.name, '--send', 'fw89 free\r', '--expect', 'free midlet-heap')
+        return int(re.search(rb'free heap \d+ used (\d+)', phone.log.read_bytes()[start:])[1])
+
+    def start_server():
+        start = phone.size()
+        keys('center')
+        assert phone.wait(re.compile(rb'dropbear: listening on port 192\.168\.89\.1:2222'), start, 45)
+
+    def ssh_row():
+        """The terminal's commands come from the Terminal app, over Settings."""
+        if err := phone.command('app-open settings page:bluetooth'):
+            raise RuntimeError(err)
+        keys('down', 'down', 'down', 'down', 'center')
+
+    def missing(what):
+        ssh_row()
+        assert 'bt-ssh' not in phone.path, phone.path
+        shot(what)
+        keys('center')
+
+    dhcp(pc, 1)
+    dhcp(pc, 3)
+    assert emu_ok('serial', phone.name, '--send', 'fw89 terminal mirror\r', '--timeout', 3)
+    if phone.board not in SGOLD:
+        term('uninstall ssh', 'ssh uninstalled')
+    missing('missing')
+    print('PASS no SSH without its package')
+
+    term('install /data/ssh.pkg89', 'ssh installed')
+    ssh_row()
+    assert phone.path == 'settings/bt-ssh', phone.path
+    keys('down', 'down', 'down', 'center')
+    shot('password')
+    start = phone.size()
+    assert emu_ok('serial', phone.name, '--send', 'fw89 bt ssh\r', '--expect', 'bt: OK')
+    password = re.search(rb'bt: ssh password (Fw!7\w{15})', phone.log.read_bytes()[start:])[1].decode()
+    keys('up', 'up', 'up')
+    idle = used()
+    start_server()
+    running = used()
+    keys('center')
+    check_ssh_stopped(phone)
+    kept = used() - idle
+    start_server()
+    print(f'bluetooth: SSH takes {(running - idle) // 1024} KiB while it waits, {kept} bytes stay after it')
+    ssh(pc, identity, 40011, None, 'Fw!7' + 'A' * 15, refused=True)
+    print('PASS a wrong password is refused')
+
+    def remove():
+        print(f'bluetooth: SSH takes {(used() - idle) // 1024} KiB with a shell')
+        term('uninstall ssh')
+
+    start = phone.size()
+    ssh(pc, identity, 40012, remove, password)
+    assert phone.wait(re.compile(rb'ssh uninstalled'), start, 120)
+    check_ssh_stopped(phone)
+    print('PASS password login, and the package removed under its shell')
+    missing('gone')
+
+    term('install /data/ssh.pkg89', 'ssh installed')
+    ssh_row()
+    start_server()
+    start = phone.size()
+    ssh(pc, identity, 40013, lambda: term('install /data/ssh.pkg89'))
+    assert phone.wait(re.compile(rb'ssh installed'), start, 120)
+    check_ssh_stopped(phone)
+    ssh_row()
+    start_server()
+    keys('center')
+    check_ssh_stopped(phone)
+    after = []
+    for _ in range(4):
+        start_server()
+        keys('center')
+        check_ssh_stopped(phone)
+        after.append(used())
+    print(f'bluetooth: heap used after each stop: {after}')
+    assert after[-1] - after[0] < 4096
+    print('PASS key login, the package replaced under its shell, and started again')
 
 
 def browse_via_pc(phone, pc):

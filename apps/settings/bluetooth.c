@@ -6,6 +6,7 @@
 #include <string.h>
 
 #include <fw89/bluetooth.h>
+#include <fw89/system/store.h>
 
 #include "settings.h"
 
@@ -671,7 +672,8 @@ static void ssh_activate(fw89_screen *s, unsigned row) {
 			rc = fw89_bluetooth_ssh_control(FW89_SSH_SHOW, bt->secret);
 	}
 	if (rc < 0) {
-		const char *msg = rc == -ENOENT && row == 2 ? "settings.ssh_empty" :
+		const char *msg = rc == -ENOPKG ? "settings.ssh_get" :
+		                  rc == -ENOENT && row == 2 ? "settings.ssh_empty" :
 		                  bt->keys_only ? "settings.ssh_no_keys" : "settings.bt_ssh_error";
 		fw89_error(fw89_tr(msg));
 	}
@@ -781,9 +783,12 @@ static void bt_row(fw89_screen *s, unsigned i, struct fw89_row *r) {
 		}
 	} else if (i == 5 && st->link == FW89_BT_CONNECTED && st->ip[0]) {
 		r->label = fw89_tr("settings.ssh");
-		r->tail = FW89_TAIL_TOGGLE;
-		r->on = st->ssh;
-		r->sub = fw89_tr(st->ssh ? "settings.ssh_running" : "settings.ssh_manage");
+		if (fw89_store_has("ssh")) {
+			r->tail = FW89_TAIL_TOGGLE;
+			r->on = st->ssh;
+			r->sub = fw89_tr(st->ssh ? "settings.ssh_running" : "settings.ssh_manage");
+		} else
+			r->sub = fw89_tr("settings.ssh_missing");
 	} else if (active(st) && i == 2) {
 		r->label = link_text(st);
 		r->sub = bt->details.name[0] ? bt->details.name : st->peer;
@@ -1140,7 +1145,10 @@ static void bt_activate(fw89_screen *s, unsigned row) {
 		bt->child = fw89_screen_push(fw89_screen_app(s), &pad_def, bt);
 		return;
 	} else if (row == 5 && bt->status.ip[0] && bt->status.link == FW89_BT_CONNECTED) {
-		bt->child = fw89_screen_push(fw89_screen_app(s), &ssh_def, bt);
+		if (fw89_store_has("ssh"))
+			bt->child = fw89_screen_push(fw89_screen_app(s), &ssh_def, bt);
+		else
+			fw89_error(fw89_tr("settings.ssh_get"));
 		return;
 	} else if (bt->status.link == FW89_BT_CONNECTED && (row == 2 || (row == 3 && !bt->status.ip[0]))) {
 		device_open(bt, bt->status.peer);

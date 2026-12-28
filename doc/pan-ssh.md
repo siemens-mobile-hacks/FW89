@@ -22,6 +22,28 @@ For a network shared by Android, turn on Bluetooth tethering there and choose **
 FW89. FW89 connects as a PANU and gets an address from DHCP. **Phone IP** is the address to use for
 SSH. The gateway can be a different machine from the Bluetooth peer.
 
+## The package
+
+The server, its shell NSH and its ciphers are the library package `ssh`, *SSH server*. EL71, E71, S75, S68
+and C81 have it preinstalled. The SGOLD phones get it as a file beside the install files,
+`…_SGOLD_SSH_server.pkg89`: copy it to the phone or the card and open it in Files. Without it the Bluetooth
+screen's **SSH server** row says *Not installed*.
+
+- **When it is opened:** `services/bluetooth/src/ssh_library.c` opens the library when the server is switched
+  on and closes it once the server's task is gone. Running, the server takes about 71 KiB of RAM, and 135 KiB
+  with a shell open. Almost all of it comes back when it stops.
+- **The store writes only while no library is open**, so installing, updating or uninstalling any package stops
+  a running server first, and the store says so.
+- **What it consists of:** Dropbear and nshlib as the NuttX tree builds them (`libapps.a`), with
+  `os/nuttx/adapters/ssh.c`, linked in `sdk/CMakeLists.txt`. Release images link neither. Debug images have
+  NSH for their console besides. `os/nuttx/apps-patches/dropbear.patch` makes Dropbear use its own ciphers and
+  check the password against the one in RAM, so the image needs neither NuttX's `/dev/crypto` nor a password file.
+- **What stays in the image:** the pseudo-terminal driver (2.4 KB), and the C library and kernel calls the
+  package uses, 79 names in `sdk/exports-firmware.txt` with 2.3 KB of export table.
+- **Room:** it takes 188 KiB of the apps area. Beside all the default packages it just fits the 8 MiB of the
+  SGOLD phones' layout A; removed there, it may not go in again until something else is uninstalled.
+- **Test:** `test/emu/bluetooth_files_test.py --network package`.
+
 ## Server controls
 
 SSH is off until you turn it on, in each network session, and dropping PAN stops it. Once the

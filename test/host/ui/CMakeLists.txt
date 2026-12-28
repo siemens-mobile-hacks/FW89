@@ -209,13 +209,13 @@ foreach(board el71 s75)
 		-Wl,--wrap=phone_network_automatic,--wrap=phone_network_cancel,--wrap=phone_networks,--wrap=phone_network_get)
 	target_link_libraries(${sname} PRIVATE ui_host_assets_${board} ui_host_lvgl ui_host_png
 		${ui_link})
-	target_sources(${sname} PRIVATE ${ui_bluetooth_srcs})
+	target_sources(${sname} PRIVATE ${ui_bluetooth_srcs} ssh_package.c)
 	target_include_directories(${sname} PRIVATE "${FW89_ROOT}/services/bluetooth/include")
 	target_compile_definitions(${sname} PRIVATE FW89_UI_BLUETOOTH)
 	target_link_options(${sname} PRIVATE
 		-Wl,--wrap=fw89_bluetooth_supported,--wrap=fw89_bluetooth_status,--wrap=fw89_bluetooth_devices
 		-Wl,--wrap=fw89_bluetooth_enable,--wrap=fw89_bluetooth_search,--wrap=fw89_bluetooth_stop_search
-		-Wl,--wrap=fw89_bluetooth_start,--wrap=fw89_bluetooth_disconnect,--wrap=fw89_bluetooth_ssh_control
+		-Wl,--wrap=fw89_bluetooth_start,--wrap=fw89_bluetooth_disconnect,--wrap=fw89_bluetooth_ssh_control,--wrap=fw89_store_has
 		-Wl,--wrap=fw89_bluetooth_bond,--wrap=fw89_bluetooth_mode,--wrap=fw89_bluetooth_options
 		-Wl,--wrap=fw89_bluetooth_preferences,--wrap=fw89_bluetooth_bonds,--wrap=fw89_bluetooth_details)
 	add_test(NAME ui.bluetooth.${board} COMMAND ${sname} --walk "${FW89_ROOT}/test/ui/bluetooth.walk"
@@ -668,7 +668,7 @@ foreach(board el71 s75)
 	# (menu_model.c: a package and a Java program that come and go).
 	set(uname ui_menu_${board})
 	add_executable(${uname} runner.c softkey_apps.c menu_model.c phone_settings.c ${FW89_UI_SOURCES}
-		${sdk_srcs} ${ui_bluetooth_srcs} ${apps_srcs}
+		${sdk_srcs} ${ui_bluetooth_srcs} ssh_package.c ${apps_srcs}
 		"${FW89_ROOT}/apps/files/fop.c"
 		${ui_shortcuts_srcs} "${FW89_ROOT}/apps/alarm/alarm.c"
 		"${FW89_ROOT}/apps/settings/settings.c" "${FW89_ROOT}/apps/settings/keys.c"
@@ -694,7 +694,7 @@ foreach(board el71 s75)
 		-Wl,--wrap=ui_theme_store,--wrap=ui_icons_store
 		-Wl,--wrap=fw89_bluetooth_supported,--wrap=fw89_bluetooth_status,--wrap=fw89_bluetooth_devices
 		-Wl,--wrap=fw89_bluetooth_enable,--wrap=fw89_bluetooth_search,--wrap=fw89_bluetooth_stop_search
-		-Wl,--wrap=fw89_bluetooth_start,--wrap=fw89_bluetooth_disconnect,--wrap=fw89_bluetooth_ssh_control
+		-Wl,--wrap=fw89_bluetooth_start,--wrap=fw89_bluetooth_disconnect,--wrap=fw89_bluetooth_ssh_control,--wrap=fw89_store_has
 		-Wl,--wrap=fw89_bluetooth_bond,--wrap=fw89_bluetooth_mode,--wrap=fw89_bluetooth_options
 		-Wl,--wrap=fw89_bluetooth_preferences,--wrap=fw89_bluetooth_bonds,--wrap=fw89_bluetooth_details
 		-Wl,--wrap=fw89_store_item,--wrap=fw89_store_find,--wrap=ui_file_launch)

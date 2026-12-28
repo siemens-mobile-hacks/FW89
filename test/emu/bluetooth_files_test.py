@@ -1310,7 +1310,7 @@ def exercise(phone, sock, network, identity, reconnect, gamepad, audio, baud, re
              data=None):
     if not phone.wait(re.compile(rb'fw89_main: ui 0\r?\n'), 0, 90):
         raise RuntimeError('UI failed to start')
-    if data and phone.board in SGOLD and not audio:
+    if data and phone.board in SGOLD and not audio and network != 'package':
         put_files(phone.name, data)
     if b'input: END held at start' in phone.log.read_bytes():
         assert phone.wait(re.compile(rb'input: END released'), 0, 60)
@@ -1575,8 +1575,10 @@ def exercise(phone, sock, network, identity, reconnect, gamepad, audio, baud, re
         interrupt_and_send(phone, keys, pc)
         return
     if network:
-        from bluetooth_pc import exercise_network
+        from bluetooth_pc import exercise_network, exercise_package
         auto_reconnect()
+        if network == 'package':
+            return exercise_package(phone, pc, keys, identity)
         exercise_network(phone, pc, keys, network, identity)
         if network == 'local':
             interrupt_and_send(phone, keys, pc)
@@ -1788,7 +1790,8 @@ def main():
     parser.add_argument('--board', default='el71')
     parser.add_argument('--name', default='bt-next-files')
     parser.add_argument('--no-build', action='store_true')
-    parser.add_argument('--network', choices=['local', 'reverse'])
+    parser.add_argument('--network', choices=['local', 'reverse', 'package'],
+                        help="package: the SSH server's package, installed, removed and replaced")
     parser.add_argument('--audio', choices=['sbc', 'aac', 'headphones-sbc', 'headphones-aac', 'speaker'])
     parser.add_argument('--midi', action='store_true', help='play the 440 Hz tone from a MIDI file')
     parser.add_argument('--sustained', action='store_true', help='check a minute of A2DP audio')
@@ -1842,7 +1845,7 @@ def main():
         flash = Path(tmp) / 'flash.bin'
         identity = Path(tmp) / 'test_key'
         data = Path(tmp) / 'data'
-        if args.readonly or args.restart or args.gamepad or args.network == 'local' or args.audio:
+        if args.readonly or args.restart or args.gamepad or args.network in ('local', 'package') or args.audio:
             data.mkdir()
             (data / 'ReadOnly.txt').write_bytes(b'unchanged')
         if args.arm:
@@ -1868,10 +1871,19 @@ def main():
             folder = data / 'fw89var/settings'
             folder.mkdir(parents=True)
             (folder / 'authorized_keys').write_bytes(identity.with_suffix('.pub').read_bytes())
+        if args.network == 'package':
+            sys.path.insert(0, str(ROOT / 'tools'))
+            from fw89 import image_for
+            image = 'sgold-132x176' if args.board in SGOLD else image_for(args.board)
+            packages = ROOT / f'build/{image}-debug/packages'
+            shutil.copy(packages / 'ssh.pkg89', data / 'ssh.pkg89')
         make_flash(args.board, os.environ['FW89_FULLFLASH_' + args.board.upper()], flash,
-                   data if data.exists() else None, apps=(['agave.pkg89'] if args.network else []) +
+                   data if data.exists() else None,
+                   apps=([p for p in (packages / 'packages.txt').read_text().split() if p != 'agave.pkg89']
+                         if args.network == 'package' else
+                         ['agave.pkg89', 'ssh.pkg89'] if args.network else []) +
                    (['music.elf', 'codecs.pkg89'] if args.music_card or args.audio == 'speaker' else []),
-                   disk=args.board in SGOLD and bool(args.audio))
+                   disk=args.board in SGOLD and bool(args.audio or args.network == 'package'))
         if args.restart:
             return restart(args, flash, data)
         with peer(Path(tmp) / 'net', expose_socket=True) as (path, sock), ExitStack() as stack:

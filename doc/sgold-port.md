@@ -31,7 +31,7 @@ CF75's Spansion part and the SK65's second die ([hw/sgold-flash.md](hw/sgold-fla
 has run on a phone yet.
 
 The S66, S65, SP65, CX75, M75 and SK65 have Bluetooth ([bluetooth.md](bluetooth.md)): file transfer,
-the network to and from a PC or phone, SSH, the app store, and the time from a server. The other ten
+the network to and from a PC or phone, SSH once its [package](pan-ssh.md#the-package) is installed, the app store, and the time from a server. The other ten
 have no controller, so Settings, Files, the app store and the browser leave all of it out.
 
 Music plays to a Bluetooth headset in stereo, decoded and encoded by the ARM ([bluetooth.md](bluetooth.md)).

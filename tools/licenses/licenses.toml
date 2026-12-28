@@ -377,6 +377,7 @@ when = "java"
 [[component]]
 row = "Dropbear"
 name = "Dropbear"
+package = ["ssh"]
 license = "MIT, BSD, public domain"
 files = ["tools/licenses/Dropbear.LICENSE"]
 
