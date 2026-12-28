@@ -19,7 +19,9 @@ enum { ACL_PAYLOAD = 339, MEDIA_HEADERS = 17 }; /* L2CAP 4, RTP 12, SBC's frame 
 enum {
 	SLOWEST = 3, POOL_MIN = 19,
 	LONG_QUEUE = QUEUE / 4, SHORT_QUEUE = QUEUE / 8, /* stereo samples: half and a quarter full */
-	BEHIND_MS = 500, CLEAR_MS = 3000, FASTER_MS = 15000, RELAPSE_MS = 10000, FASTER_MAX_MS = 240000,
+	BEHIND_MS = 500, URGENT_MS = 160, SHORTFALL_MS = 70, PROBE_SHORTFALL_MS = 15,
+	SPARE_MS = 600, CLEAR_MS = 1250, FASTER_MS = 15000, RELAPSE_MS = 3000,
+	MAX_FAILURES = 4, /* double the retry interval up to 16 times its base */
 	PARTIAL_MS = 30, /* a packet waits this long for its last frames */
 	PACKET_MS = 10, /* three frames */
 	STALLS = 10, /* full queues dropped in a row before the player hears of it */
@@ -55,16 +57,14 @@ struct stream {
 	size_t pending_bytes;
 	unsigned passed;
 	/* A link too slow for the rate gets fewer, fuller packets of a lower bitpool (adapt()). */
-	unsigned slower, retry_ms[SLOWEST]; /* backoff for each failed step up */
-	bool clear;
-	uint32_t clear_since, clear_starved, clear_timestamp;
+	unsigned slower;
+	uint8_t failures[SLOWEST]; /* backoff for each failed step up */
 	uint8_t pool, pool_min;
-	bool behind, confirm_slow;
-	uint32_t behind_since, pool_since;
-	uint32_t starved; /* us without credits */
-	uint32_t behind_starved, behind_timestamp; /* as they were at behind_since */
+	bool behind, confirm_slow, clear, faster_tried;
+	uint32_t pool_since;
+	uint32_t starved, idle; /* us with no credits and with all credits */
+	uint32_t since, start_starved, start_idle, start_timestamp, longest;
 	uint32_t waited, carried, watched; /* ms of the last window without credits, of music, and all */
-	bool faster_tried;
 	unsigned stalls;
 	bool fed;
 	uint32_t fed_at, queued_at; /* the last write asked for, and the last that found room */
@@ -598,8 +598,16 @@ static bool partial(const struct stream *s, unsigned available, size_t mtu) {
 }
 
 void avdtp_starved(unsigned us) {
-	if (stream)
+	if (stream) {
 		stream->starved += us;
+		if (us > stream->longest)
+			stream->longest = us;
+	}
+}
+
+void avdtp_idle(unsigned us) {
+	if (stream)
+		stream->idle += us;
 }
 
 unsigned avdtp_wait(void) {
@@ -695,10 +703,14 @@ static void set_playing(bool playing) {
 	stream->volume_state = VOL_UNKNOWN;
 	stream->volume_taken = false;
 	stream->head = stream->tail = stream->offset = stream->length = 0;
-	stream->behind = stream->confirm_slow = stream->clear = false;
+	stream->behind = stream->confirm_slow = stream->clear = stream->faster_tried = false;
 	pthread_mutex_unlock(&mu);
-	if (playing)
-		printf("bluetooth: A2DP started codec=%s rate=%u\n", stream->aac ? "AAC" : "SBC", stream->rate);
+	if (playing && !stream->aac)
+		printf("bluetooth: A2DP started codec=SBC rate=%u mode=%s bitpool=%u target=%u\n",
+		       stream->rate, stream->frame.mode == SBC_MODE_JOINT_STEREO ? "joint" : "stereo",
+		       stream->frame.bitpool, stream->pool);
+	else if (playing)
+		printf("bluetooth: A2DP started codec=AAC rate=%u\n", stream->rate);
 	bt_link_update(playing ? BT_CONNECTED : BT_CONFIGURING, NULL);
 }
 
@@ -818,88 +830,122 @@ static unsigned slower_pool(const struct stream *s, unsigned slower, size_t mtu)
 	return frame.bitpool;
 }
 
-/* Probe sooner only while music is actually moving, with controller buffers
- * available at least 95% of the time. Silence and a backed-up queue don't count. */
-static bool clear_link(struct stream *s, uint32_t t) {
-	if (!s->clear) {
-		s->clear = true;
-		s->clear_since = t;
-		s->clear_starved = s->starved;
-		s->clear_timestamp = s->timestamp;
-		return false;
-	}
-	uint32_t span = t - s->clear_since;
-	if (span < CLEAR_MS)
-		return false;
-	s->clear = false;
-	s->watched = span;
-	s->waited = (s->starved - s->clear_starved) / 1000;
-	s->carried = (uint64_t)(s->timestamp - s->clear_timestamp) * 1000 / s->rate;
-	return s->waited <= span / 20 && s->carried >= span - span / 20;
+/* The same counters measure a long queue or the time since it drained. */
+static void watch(struct stream *s, uint32_t t) {
+	s->since = t;
+	s->start_starved = s->starved;
+	s->start_idle = s->idle;
+	s->start_timestamp = s->timestamp;
+	s->longest = 0;
 }
 
-/* The queue stays long and the credits stay away when the link carries less than the music needs,
- * for the air time that repeated packets take. Fewer, fuller packets of a lower bitpool then keep the music whole. After a
- * good while the next higher rate gets a try, later each time it fails. Returns whether the bitpool
- * changed. */
+static void measure(struct stream *s, uint32_t t) {
+	s->watched = t - s->since;
+	s->waited = (s->starved - s->start_starved) / 1000;
+	s->carried = (uint64_t)(s->timestamp - s->start_timestamp) * 1000 / s->rate;
+}
+
+/* With N frames per full packet the next rate needs N-1 frames per packet.
+ * It fits if the controller was idle for at least 1/N of the time, plus a margin.
+ * Batched completions hide idle time: also allow a trial after sustained,
+ * real-time delivery, later after a failure at that particular rate. */
+static bool can_raise(struct stream *s, uint32_t t, size_t mtu) {
+	unsigned retry = 1u << s->failures[s->slower - 1];
+	bool due = t - s->pool_since >= FASTER_MS * retry;
+	if (s->behind)
+		return due;
+	if (!s->clear) {
+		s->clear = true;
+		watch(s, t);
+	}
+	uint32_t span = t - s->since;
+	if (!due && span < (retry > 1 ? CLEAR_MS : SPARE_MS))
+		return false;
+	measure(s, t);
+	if (due)
+		return true;
+	bool paced = s->carried >= span - span / 20;
+	unsigned idle = (s->idle - s->start_idle) / 1000;
+	if (paced && s->waited <= span / 20 && idle >= span / packet_frames(&s->frame, mtu) + span / 20)
+		return true;
+	if (span < CLEAR_MS * retry)
+		return false;
+	s->clear = false;
+	return paced && s->waited <= span / (retry > 1 ? 50 : 20);
+}
+
+/* The controller's full packets are nearly the same size across rates. Skip
+ * a step only if even its additional frame would leave us well short of real
+ * time. A single late completion isn't a measurement of sustained capacity. */
+static unsigned slower_step(const struct stream *s, size_t mtu, bool repeated) {
+	unsigned frames = packet_frames(&s->frame, mtu);
+	unsigned step = s->slower;
+	while (step < SLOWEST && slower_pool(s, step + 1, mtu)) {
+		step++;
+		if (!repeated || (uint64_t)s->carried * (frames + step - s->slower) * 10 >=
+		        (uint64_t)s->watched * frames * 9)
+			break;
+	}
+	return step;
+}
+
+/* Judge a shortfall only with a long queue and a busy controller. */
 static bool adapt(struct stream *s, unsigned queued, size_t mtu) {
 	uint32_t t = now_ms();
 	if (queued < SHORT_QUEUE)
 		s->behind = false;
 	if (queued >= LONG_QUEUE && !s->behind) {
 		s->behind = true;
-		s->behind_since = t;
-		s->behind_starved = s->starved;
-		s->behind_timestamp = s->timestamp;
-	}
-	uint32_t behind = s->behind ? t - s->behind_since : 0;
-	if (s->behind)
 		s->clear = false;
-	if (s->behind && behind < BEHIND_MS)
-		return false;
-	/* With credits left the queue is long because this thread didn't get to run, or by the
-	 * player's choice. At the start it is, too, while the sink's buffer fills. */
-	s->watched = behind;
-	s->waited = (s->starved - s->behind_starved) / 1000;
-	s->carried = (uint64_t)(s->timestamp - s->behind_timestamp) * 1000 / s->rate;
-	bool slow = s->behind && s->waited * 2 >= behind && s->carried + PACKET_MS < behind;
-	s->behind_since = t;
-	s->behind_starved = s->starved;
-	s->behind_timestamp = s->timestamp;
-	/* One late packet can otherwise cost 15 seconds at the lower rate.
-	 * Confirm a shortfall smaller than half the queue in the next window. */
-	if (slow && !s->confirm_slow && behind - s->carried < LONG_QUEUE * 1000 / s->rate) {
-		s->confirm_slow = true;
-		return false;
+		watch(s, t);
 	}
-	s->confirm_slow = false;
-	unsigned slower = s->slower;
-	if (slow) {
-		if (slower == SLOWEST) {
-			s->pool_since = t; /* Time still congested doesn't count toward recovery. */
+	bool probe = s->faster_tried && t - s->pool_since < RELAPSE_MS;
+	bool slow = false, repeated = false;
+	if (s->behind) {
+		if (t - s->since < URGENT_MS)
+			return false;
+		measure(s, t);
+		/* Ignore the longest wait when looking for repeated pressure.
+		 * Protect the playback lead against a severe drop or a failed trial. */
+		repeated = s->carried >= SHORTFALL_MS && s->waited >= s->longest / 1000 + s->watched / 3;
+		unsigned loss = probe ? PROBE_SHORTFALL_MS : SHORTFALL_MS;
+		unsigned busy = probe ? s->watched / 2 : s->watched * 3 / 4;
+		if (s->watched < BEHIND_MS && (!repeated || s->waited < busy || s->carried + loss >= s->watched))
+			return false;
+		slow = s->waited * 2 >= s->watched && s->carried + PACKET_MS < s->watched;
+		watch(s, t);
+		/* Confirm a shortfall smaller than half the queue in the next window. */
+		if (slow && !(probe && repeated) && !s->confirm_slow &&
+		    s->watched - s->carried < LONG_QUEUE * 1000 / s->rate) {
+			s->confirm_slow = true;
 			return false;
 		}
-		slower++;
+	}
+	s->confirm_slow = false;
+	unsigned slower;
+	if (slow) {
+		slower = slower_step(s, mtu, repeated);
+		if (slower == s->slower) {
+			s->pool_since = t; /* Time still congested doesn't count toward recovery. */
+			s->faster_tried = false;
+			return false;
+		}
 	} else {
-		if (!slower)
+		if (!s->slower || !can_raise(s, t, mtu))
 			return false;
-		slower--;
-		unsigned retry = s->retry_ms[slower];
-		if (t - s->pool_since < (retry ? retry : FASTER_MS) &&
-		    (retry || s->behind || !clear_link(s, t)))
-			return false;
+		slower = s->slower - 1;
 	}
 	unsigned pool = slower_pool(s, slower, mtu);
 	if (!pool)
 		return false;
 	/* A failed probe at 47 must not keep a recovered link at 20. */
 	if (s->faster_tried) {
-		unsigned *retry = &s->retry_ms[s->slower];
-		if (slower > s->slower && t - s->pool_since < RELAPSE_MS) {
-			if (*retry < FASTER_MAX_MS)
-				*retry = 2 * (*retry ? *retry : FASTER_MS);
+		uint8_t *failures = &s->failures[s->slower];
+		if (slow && probe) {
+			if (*failures < MAX_FAILURES)
+				(*failures)++;
 		} else {
-			*retry = 0;
+			*failures = 0;
 		}
 	}
 	s->clear = false;

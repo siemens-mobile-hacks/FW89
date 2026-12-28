@@ -29,6 +29,7 @@ enum {
 	TX_POWER = 0xc2d, FAILED_CONTACTS = 0x1401, AFH_MAP = 0x1406, RADIO = 6,
 	REMOTE_FEATURES = 0x41b, REMOTE_VERSION = 0x41d,
 	SNIFF_AFTER_MS = 5000,
+	EMPTY_LIMIT_US = 30000, /* longer than a full SBC packet of sound */
 	SNIFF_TRIES = 5, /* after collisions */
 	LINGER_MS = 2000, LINGER_MAX_MS = 8000, /* a new bond's link, for the peer's search */
 	ENCRYPT_MS = 3000, /* the stock's, A08CF4EC */
@@ -99,7 +100,7 @@ struct link {
 	uint32_t traffic_at, leave_at;
 	bool streaming, sleep_asked, sleep_refused;
 	int priority; /* the thread's without audio */
-	uint32_t stream_at, starved_at, starved_us, write_us;
+	uint32_t stream_at, starved_at, starved_us, write_us, empty_at, empty_us;
 	unsigned stream_packets, stream_pieces, slowest_write, longest_starved;
 	bool ask_radio;
 	int radio[RADIO];
@@ -268,15 +269,16 @@ static void stream_started(struct link *l) {
 	l->streaming = true;
 	l->stream_at = tick();
 	l->stream_packets = l->stream_pieces = l->slowest_write = l->longest_starved = 0;
-	l->write_us = l->starved_us = 0;
+	l->write_us = l->starved_us = l->empty_us = 0;
 }
 
 /* Tells a slow controller wake-up (write) from a slow radio (credits) in a phone's log. */
 static void stream_report(struct link *l, uint32_t end) {
-	printf("bluetooth: audio packets=%u in %u, buffers=%u ms=%lu writing=%lu ms slowest=%u us longest without credits=%u us all=%lu ms awake=%d\n",
+	printf("bluetooth: audio packets=%u in %u, buffers=%u ms=%lu writing=%lu ms slowest=%u us longest without credits=%u us all=%lu ms awake=%d empty=%lu ms\n",
 	       l->stream_packets, l->stream_pieces, acl_packets(l), (unsigned long)(end - l->stream_at),
 	       (unsigned long)l->write_us / 1000, l->slowest_write, l->longest_starved,
-	       (unsigned long)l->starved_us / 1000, l->request->kept_awake);
+	       (unsigned long)l->starved_us / 1000, l->request->kept_awake,
+	       (unsigned long)l->empty_us / 1000);
 }
 
 static void stream_ended(struct link *l) {
@@ -380,6 +382,15 @@ static int transmit(struct link *l) {
 	put(frame + 1, l->handle | (l->sent ? 0x1000 : 0x2000));
 	put(frame + 3, n);
 	memcpy(frame + 5, l->tx + l->sent, n);
+	if (l->empty_at && l->media_packet) {
+		uint32_t us = micros() - l->empty_at;
+		/* An idle link between songs says nothing about the next one's capacity. */
+		if (us < EMPTY_LIMIT_US) {
+			l->empty_us += us;
+			avdtp_idle(us);
+		}
+	}
+	l->empty_at = 0;
 	if (!--l->credits)
 		l->starved_at = micros();
 	traffic(l);
@@ -1419,14 +1430,17 @@ static int event(struct link *l, uint8_t code, const uint8_t *p, size_t n) {
 		if (!n || n != 1u + 4u * p[0])
 			return protocol_error(__LINE__);
 		for (unsigned i = 1; i < n; i += 4) {
-			if (get(p + i) == l->handle) {
+			if (get(p + i) == l->handle && get(p + i + 2)) {
 				if (!l->credits)
 					avdtp_starved(spent(&l->starved_us, &l->longest_starved, l->starved_at));
 				l->credits += get(p + i + 2);
 				if (l->credits)
 					l->credit_warning = 0;
-				if (l->credits > acl_packets(l))
+				if (l->credits >= acl_packets(l)) {
 					l->credits = acl_packets(l);
+					if (l->streaming)
+						l->empty_at = micros();
+				}
 			}
 		}
 		break;

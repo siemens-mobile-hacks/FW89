@@ -252,15 +252,21 @@ after 5 s without traffic or at the end of the link, so that the controller isn'
 packet. The phone doesn't enter deep sleep meanwhile. `00 00` is accepted by the emulator; no stock
 use of it is known, and a phone logs `controller sleep change refused` if it isn't. Every 10 s
 of audio and the end of a stretch log `bluetooth: audio packets=N in <pieces>, buffers=N ms=N writing=N ms slowest=N us
-longest without credits=N us all=N ms awake=<0|1>`: a long write is a slow controller wake-up, a long
-wait without credits (`all`: the sum) a slow radio. `bluetooth: radio quality=N rssi=N role=N power=N
+longest without credits=N us all=N ms awake=<0|1> empty=N ms`. The write time covers UART transfers
+and any controller wake-up. `all` sums the time with no free ACL buffers, which overlaps the last
+write into the controller. `empty` sums the time between the last outstanding buffer being returned
+and the next media transmission. It excludes pauses of 30 ms or more. Batched completion events
+can understate this time. `bluetooth: radio quality=N rssi=N role=N power=N
 failed=N afh=N` follows, also after 500 ms without credits: the controller's Get Link Quality (255 is
-best; of what the phone receives), Read RSSI (0: in the receiver's golden range), Role Discovery (0:
-the phone is master), transmit power in dBm, Failed Contact Counter and the channels in use (0: all
-79, no adaptive hopping); -1000 is a refusal. The first audio also asks for the headset's version and
+best on the controller's own scale), Read RSSI (0 in the receiver's golden range), Role Discovery (0
+when the phone is central), transmit power in dBm, consecutive failed contacts and the channels in use
+(0 for all 79 without adaptive hopping). A refusal gives -1000. Neither the quality sample nor the
+failed contact counter measures the number of retransmissions during playback
+([HCI §§7.5.1–7.5.3](https://www.bluetooth.com/wp-content/uploads/Files/Specification/HTML/Core-61/out/en/host-controller-interface/host-controller-interface-functional-specification.html)).
+The first audio also asks for the headset's version and
 features, which come as `bluetooth: event 0c` and `0b`. So does every event FW89 has no use for (at most 32 of a link). audiod logs `audiod: bluetooth ms=N played=N gaps=N short=N lead=N dsp=N queue=N ahead=N
 decoder=N ring=N read=N cpu=N%` as often. `played` below `ms` is sound that falls behind. `gaps`
-counts the times the headset must have run dry, `short` how often nothing was decoded in time and the
+counts how often the phone's estimate of the playback lead ran out, `short` how often nothing was decoded in time and the
 sound was held back until there was enough ([../audiod.md](../audiod.md#buffering)), and `lead` is the least it was ahead, in ms (of 250).
 `dsp`, `queue`, `ahead` and `decoder` are the output thread's time in the DSP, waiting for room in
 Bluetooth's queue, ahead of time, and waiting for the decoder; with an AAC headset the decoding for
@@ -441,8 +447,8 @@ pointing to that same file on the host and `--play-seconds 25`. The peer
 unpacks each LATM payload, compares it to the source and checks volume
 changes. Add `--reject-volume` for the fallback test.
 
-Joint-stereo presets at 44.1 kHz, 16 blocks and 8 subbands use
-bitpools 35, 47 and 53 (about 229, 295 and 328 kbit/s). Respect the
+Joint-stereo presets at 44.1 kHz, 16 blocks and 8 subbands target
+bitpools 47 and 53 (about 295 and 328 kbit/s). Respect the
 sink's negotiated limits. Bitpool 53 needs smaller packet groups to
 stay within a single 339-byte ACL buffer. A lower bitpool leaves
 the analysis filter's work unchanged.
@@ -515,10 +521,11 @@ an open, and `bt: tx irq` and `bt: tx dma stopped` mark a fallback.
    offered as before.
 4. **Music to a headset, SBC, then AAC** (Settings, Bluetooth, the headset, Codec): 10 minutes each, with
    Settings and Files opened meanwhile, then 5 minutes with the phone at rest. The log's
-   `audiod: bluetooth ms=… gaps=… lead=… cpu=…` tells it: `gaps=0 short=0` and `lead` above 0 in every line means the
-   phone kept up, and a fault that was heard came from the radio. The `bluetooth: audio …` line after it has the
-   time without credits then. `gaps` above 0 with a low `ring` is the decoder, with a full `ring` the
-   output or the encoder. `audiod: threads` has each thread's share.
+   `audiod: bluetooth ms=… gaps=… lead=… cpu=…` reports the phone's estimate of playback.
+   `gaps=0 short=0` and positive `lead` indicate that the phone kept up. For poor sound without
+   gaps, check the negotiated codec and `SBC bitpool` changes alongside the time waiting for
+   controller buffers in `bluetooth: audio …`. For gaps with a low `ring`, check the decoder.
+   With a full `ring`, check the output and encoder. `audiod: threads` has each thread's share.
 5. **A lost link:** when the headset or a computer ends the connection, `the link was up for … ms`
    says which side opened it and what the other side looked for. `reason=13` in the line before it means
    the other side ended it, `08` that the radio lost it. With a headset the lines above it that belong
