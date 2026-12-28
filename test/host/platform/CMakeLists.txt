@@ -556,6 +556,17 @@ set(gen "${CMAKE_CURRENT_BINARY_DIR}/gen-sgold")
 execute_process(COMMAND "${FW89_PYTHON}" -c
 	"import boardgen, pathlib, sys; boardgen.r65_files(pathlib.Path(sys.argv[1]), shell=True, full=True)"
 	"${gen}" WORKING_DIRECTORY "${FW89_ROOT}/tools/boardgen" COMMAND_ERROR_IS_FATAL ANY)
+# Layer 1's EELITE blocks in RAM.
+add_executable(test_eelite_copy test_eelite_copy.c "${FW89_ROOT}/platform/gsm/eelite_copy.c")
+set_target_properties(test_eelite_copy PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
+target_include_directories(test_eelite_copy PRIVATE "${gen}" "${FW89_ROOT}/hal/include"
+	"${FW89_ROOT}/platform/include" "${FW89_ROOT}/platform/power" "${FW89_ROOT}/platform/gsm"
+	"${FW89_ROOT}/test/host/lib")
+target_compile_options(test_eelite_copy PRIVATE -g -O1 -Wall -Wextra -Wpedantic -Wshadow -Werror
+	${FW89_PLATFORM_SANITIZE})
+target_link_options(test_eelite_copy PRIVATE ${FW89_PLATFORM_SANITIZE})
+add_test(NAME platform.test_eelite_copy COMMAND test_eelite_copy)
+
 add_executable(test_sgold_mic test_sgold_mic.c "${FW89_ROOT}/platform/dsp/mic.c"
 	"${FW89_ROOT}/platform/dsp/sgold_mic.c")
 set_target_properties(test_sgold_mic PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)

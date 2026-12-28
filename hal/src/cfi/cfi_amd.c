@@ -373,9 +373,12 @@ HAL_RAMFUNC void cfi_amd_erase_start(uint32_t sector) {
 }
 
 static HAL_ALWAYS_INLINE bool toggling(uint32_t addr, uint16_t *status) {
+	/* Any read in the bank turns DQ6: one by an interrupt in between would look like the end. */
+	uint32_t s = cfi_irq_mask();
 	uint16_t first = cfi_get(addr);
 
 	*status = cfi_get(addr);
+	cfi_irq_restore(s);
 	return ((first ^ *status) & CFI_AMD_DQ6) != 0;
 }
 
