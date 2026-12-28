@@ -119,8 +119,10 @@ class Load:
         if name == 'quiet':
             time.sleep(0.3)
         elif name == 'keys':
+            # Retrace the menu moves and return home once. A second right softkey
+            # invokes the idle shortcut, which can open the E71's power menu.
             walk = ['center', 'down', 'down', 'right', 'center', 'down', 'down', 'soft_right', 'up',
-                    'left', 'soft_right', 'soft_right']
+                    'up', 'left', 'soft_right']
             ph.key(walk[n % len(walk)])
             emu.phone_sleep(ph.name, 0.25)
         elif name == 'apps':
