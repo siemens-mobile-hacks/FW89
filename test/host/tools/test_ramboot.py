@@ -236,6 +236,7 @@ class FlashWrites(unittest.TestCase):
         self.assertEqual(addresses, {'hal_cfi_writable': 0x8943d, 'hal_cfi_put': 0x8aec0})
         for name, line, pool in (
                 ('hal_cfi_writable', '8af78:\tldr\tr3, [pc, #192]\t@ 8b040 <hal_cfi_put+0x180>', '8b040'),
+                ('hal_cfi_put', '88e78:\tldr\tr3, [pc]\t@ 88e80 <amd_suspend+0x14>', '88e80'),
                 ('hal_cfi_put', '89dec:\tldr\tr3, [pc, #32]\t@ (89e10 <intel_program_fill+0x44>)', '89e10')):
             target = name, addresses[name]
             code = [line, '89df0:\tblx\tr3']

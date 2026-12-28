@@ -310,8 +310,8 @@ def constants(lines):
             yield int(n, 0) & 0xFFFFFFFF
 
 
-# objdump encloses the destination of a Thumb literal load in parentheses.
-LITERAL_LOAD = re.compile(r'\bldr\w*\s+\w+, \[pc, #-?\d+\]\s+@\s*\(?(?:0x)?([0-9a-f]+)')
+# objdump omits a zero PC offset and puts Thumb literal destinations in parentheses.
+LITERAL_LOAD = re.compile(r'\bldr\w*\s+\w+, \[pc(?:, #-?\d+)?\]\s+@\s*\(?(?:0x)?([0-9a-f]+)')
 
 
 def literals(lines):
