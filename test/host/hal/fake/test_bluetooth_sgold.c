@@ -211,6 +211,40 @@ static void nothing_for_the_reader(void) {
 
 static void ms(unsigned n) { now += n * 1000u; }
 
+/* A packet's rest: three bytes an interrupt while a reader waits for it, one for its end. */
+static void rest_arrives(void) {
+	expect("RXFCON=301");
+	HEAR(1, 2, 3);
+	expect("");
+	HEAR(4, 5, 6);
+	expect("RXFCON=101");
+	HEAR(7);
+	HEAR(8);
+}
+
+static void half_arrives(void) {
+	expect("RXFCON=301");
+	HEAR(1, 2, 3);
+}
+
+static void batches(void) {
+	uint8_t b[8];
+	chip = rest_arrives;
+	hal_bt_wait(7, 20);
+	expect("");
+	assert(hal_bt_read(b, sizeof(b)) == 8 && b[0] == 1 && b[7] == 8);
+
+	/* The rest doesn't come: a lone byte raises the interrupt again. */
+	chip = half_arrives;
+	hal_bt_wait(7, 20);
+	expect("RXFCON=101");
+	assert(hal_bt_read(b, sizeof(b)) == 3);
+
+	chip = NULL;
+	hal_bt_wait(1, 20);
+	expect("");
+}
+
 /* The controller's line, which is no write of the driver's. */
 static void line(bool high) {
 	settle();
@@ -426,6 +460,7 @@ int main(void) {
 	uint8_t b[4];
 	assert(hal_bt_read(b, sizeof(b)) == 1 && b[0] == 3);
 	expect("");
+	batches();
 
 	assert(hal_bt_set_baud(460800) == 0);
 	expect("BG=2 FDV=1B3");
