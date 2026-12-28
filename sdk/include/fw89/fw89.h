@@ -22,6 +22,7 @@
 #include <fw89/media.h>
 #include <fw89/picture.h>
 #include <fw89/program.h>
+#include <fw89/runtime.h>
 #include <fw89/reminder.h>
 #include <fw89/settings.h>
 #include <fw89/sms.h>

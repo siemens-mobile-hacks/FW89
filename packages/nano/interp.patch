@@ -1,0 +1,947 @@
+# SPDX-License-Identifier: MIT
+--- core/nj_interp.c
++++ core/nj_interp.c
+@@ -942,14 +942,6 @@
+             } else if ((nj_u1)(njil_nx_ - 0x1au) <= 3u) {                 \
+                 pc++;                                                     \
+                 NJ_IINC_LOAD_BODY(locals[njil_nx_ - 0x1au].i);             \
+-            } else if (njil_nx_ == 0xa7u && pc + 3u <= code_len) {        \
+-                nj_u4 njig_at_ = pc;                                      \
+-                nj_s2 njig_off_;                                          \
+-                pc++;                                                     \
+-                njig_off_ = S2();                                         \
+-                pc = (nj_u4)(nj_s4)((nj_s4)njig_at_ + njig_off_);         \
+-                JUMP_THREAD();                                            \
+-                DISPATCH();                                               \
+             }                                                             \
+         }                                                                 \
+     }
+@@ -1516,13 +1508,18 @@
+ }
+ #endif
+
+-#if !NJ_THREADED_DISPATCH && !NJ_ENABLE_SUPERINSTR
++#if NJ_FW89_LOOPS
+ #include "nj_interp_loop.h"
+ #endif
+
+ nj_status nj_interp_run(nj_vm *vm, nj_thread *th, int stop_depth)
+ {
+-#if !NJ_THREADED_DISPATCH && !NJ_ENABLE_SUPERINSTR
++#if NJ_FW89_LOOPS
++    /* Class metadata stays valid until this interpreter invocation returns. */
++    struct nano_init init_site = {0};
++    const nj_class *new_owner = NULL;
++    nj_class *new_class = NULL;
++    nj_u2 new_index = 0;
+     const nj_method *loop_method = NULL;
+     nj_u4 loop_pc = 0, visits = 0;
+ #endif
+@@ -2677,7 +2674,7 @@
+             sp++; DISPATCH(); }
+
+         /* ================= branches ================= */
+-#if !NJ_THREADED_DISPATCH && !NJ_ENABLE_SUPERINSTR
++#if NJ_FW89_LOOPS
+ #define NJ_INT_JUMP(o) do {                                            \
+         JMP(o);                                                        \
+         if ((o) < 0 && pc == op_pc + (nj_u4)(nj_s4)(o)) goto L_loop_edge; \
+@@ -2722,10 +2719,11 @@
+         L_0xa7: case 0xa7: {                                    /* goto */
+             nj_s2 o = S2();
+             JMP(o);
+-#if !NJ_THREADED_DISPATCH && !NJ_ENABLE_SUPERINSTR
++#if NJ_FW89_LOOPS
+             if (pc != op_pc + (nj_u4)(nj_s4)o) DISPATCH();
+ L_loop_edge:
+-            if (sp == stack && pc < op_pc && op_pc - pc <= LOOP_BYTES &&
++            if (sp == stack && fr->stack == locals + m->max_locals &&
++                code_len - op_pc >= 3u && pc < op_pc && op_pc - pc <= LOOP_BYTES &&
+ #if NJ_ENABLE_ENGINE
+                 !vm->engine &&
+ #endif
+@@ -2734,15 +2732,23 @@
+                 && !vm->trace
+ #endif
+             ) {
++                int cached = arm_cached(vm, th, fr, &pc, op_pc, quantum - 1u);
++                if (cached >= 0) {
++                    quantum -= (nj_u4)cached;
++                    insns_ += (nj_u4)cached;
++                    DISPATCH();
++                }
+                 if (loop_method != m || loop_pc != pc) {
+                     loop_method = m;
+                     loop_pc = pc;
+                     visits = 0u;
+                 }
+-                if ((++visits & 63u) == 4u) {
+-                    nj_u4 ran = nj_run_loop(vm, fr, op_pc, &pc, quantum - 1u);
++                if ((++visits & 63u) == 2u) {
++                    int failed = 0;
++                    nj_u4 ran = nj_run_loop(vm, th, fr, op_pc, &pc, quantum - 1u, &failed);
+                     quantum -= ran;
+                     insns_ += ran;
++                    if (failed) goto do_unwind;
+                 }
+             }
+ #endif
+@@ -3242,6 +3248,25 @@
+
+             total = (nj_u2)(target->arg_slots +
+                             ((target->flags & NJ_ACC_STATIC) ? 0u : 1u));
++            if (NJ_FUSION_ALLOWED && op == 0xb7 && quantum > 12 &&
++                total && sp - stack >= total && e->kind == NJ_LINK_METHOD_INST) {
++                unsigned cost = nano_constructor(vm, th, target, sp - total, total, &init_site);
++                if (cost) {
++                    quantum -= cost;
++                    insns_ += cost;
++                    sp -= total;
++                    DISPATCH();
++                }
++            }
++            if (NJ_FUSION_ALLOWED && total && sp - stack >= total &&
++                quantum > 6 && nano_leaf(vm, th, target, sp - total, total,
++                                           th->stack_end - (sp - total))) {
++                unsigned cost = target->code_len == 5 ? 3 : target->code_len == 7 ? 5 : 4;
++                quantum -= cost;
++                insns_ += cost;
++                sp -= total - 1;
++                DISPATCH();
++            }
+             /*
+              * Publish pc/sp into the frame BEFORE pushing the callee: if the
+              * callee is Java, interp_invoke makes its frame current and the
+@@ -3276,12 +3301,17 @@
+         /* ================= object creation ================= */
+         L_0xbb: case 0xbb: {                                       /* new */
+             nj_u2 idx = U2();
+-            const char *cn = nj_cp_class_name(m->owner, idx);
+-            nj_class *c;
++            nj_class *c = new_class;
+             nj_ref o;
+-            if (!cn) THROW("java/lang/NoClassDefFoundError", NULL);
+-            c = nj_class_lookup(vm, cn);
+-            if (!c) THROW("java/lang/NoClassDefFoundError", cn);
++            if (!c || new_owner != m->owner || new_index != idx) {
++                const char *cn = nj_cp_class_name(m->owner, idx);
++                if (!cn) THROW("java/lang/NoClassDefFoundError", NULL);
++                c = nj_class_lookup(vm, cn);
++                if (!c) THROW("java/lang/NoClassDefFoundError", cn);
++                new_owner = m->owner;
++                new_index = idx;
++                new_class = c;
++            }
+             /* SAVE FIRST - see the note in the dispatch path above.  This is
+              * the site that was found by a corpus title: `new DoorKey` ran
+              * DoorKey.<clinit>, whose frame landed on top of the live operand
+--- core/nj_interp_loop.h
++++ core/nj_interp_loop.h
+@@ -26,32 +26,64 @@
+     LOOP_EQ, LOOP_NE, LOOP_LT, LOOP_GE, LOOP_GT, LOOP_LE,
+     LOOP_EQZ, LOOP_NEZ, LOOP_LTZ, LOOP_GEZ, LOOP_GTZ, LOOP_LEZ, LOOP_JUMP,
+     LOOP_ADD_K, LOOP_MUL_K, LOOP_AND_K, LOOP_SHL_K, LOOP_USHR_K,
+-    LOOP_FIXED_GET, LOOP_FIXED_PUT
++    LOOP_FIXED_GET, LOOP_FIXED_PUT, LOOP_BOOL, LOOP_SELECT, LOOP_STRLEN, LOOP_CHARAT,
++    LOOP_DRAW, LOOP_NEW, LOOP_NULL_IF, LOOP_DIV_K, LOOP_REM_K,
++    LOOP_LMUL_K, LOOP_LSHL_K, LOOP_LSHR_K, LOOP_LUSHR_K,
++    LOOP_FADD, LOOP_FSUB, LOOP_FMUL, LOOP_FDIV, LOOP_I2F,
++    LOOP_LCONST, LOOP_LLOAD, LOOP_LSTORE, LOOP_I2L, LOOP_L2I, LOOP_LADD,
++    LOOP_LSUB, LOOP_LMUL, LOOP_LAND, LOOP_LOR, LOOP_LXOR, LOOP_LSHL,
++    LOOP_LSHR, LOOP_LUSHR, LOOP_LCMP,
++    LOOP_DADD, LOOP_DSUB, LOOP_DMUL, LOOP_DDIV, LOOP_I2D, LOOP_SQRT
+ };
+
+ typedef struct {
+     nj_u1 at, insns;
+ } nj_loop_origin;
+
++#include "loop_draw.h"
++
++struct nano_init {
++	const nj_method *method;
++	const nj_field *fields[3];
++	unsigned slots[3], count, room;
++};
++
+ typedef struct {
++    struct nano_init init;
++    struct loop_draw draw[2];
++    unsigned draws;
+     nj_loop_op ops[LOOP_LIMIT];
+     nj_loop_origin origin[LOOP_LIMIT];
+-    unsigned count;
++    unsigned count, cacheable, condition, extra, receivers[2];
++    nj_u4 values[2];
++    nj_s8 wide_bits[4];
++    struct { nj_u4 divisor, reciprocal; } divisors[3];
++    unsigned nwide, flow, back_targets;
+ } nj_loop_plan;
+
++#include "loop_calls.h"
++#include "sqrt.h"
++
+ /* Return the bytecode count before the back edge, or zero on rejection.
+  * The compact operands index the contiguous locals and stack of this frame. */
+-static unsigned nj_loop_decode(nj_vm *vm, const nj_method *m, nj_u4 first,
+-                               nj_u4 end, const nj_value *locals, nj_loop_plan *plan)
++static unsigned nj_loop_decode(nj_vm *vm, nj_thread *th, const nj_method *m, nj_u4 first,
++                               nj_u4 end, const nj_value *locals, nj_loop_plan *plan, int allow_flow)
+ {
+     const nj_u1 *code = m->code;
+     nj_u4 changed[8] = {0};
+-    nj_u1 slots[LOOP_LIMIT], targets[LOOP_BYTES];
++    nj_u1 tail[LOOP_LIMIT], slots[LOOP_LIMIT], targets[LOOP_BYTES];
+     nj_loop_origin start = {0, 0};
++    int trace = 0;
++    nj_class *pending = NULL;
++    plan->init.method = NULL;
+     unsigned n = 0, count = 0, depth = 0;
+     nj_u4 pc = first;
+     int conditional = code[end] != 0xa7;
++    plan->flow = plan->back_targets = 0;
+     if (m->max_locals + m->max_stack > 256u) return 0;
++    plan->nwide = plan->extra = plan->condition = 0;
++    plan->cacheable = 1;
++    plan->draws = 0;
+     memset(targets, 0xff, sizeof(targets));
+     while (pc < end || (conditional && pc == end)) {
+         unsigned byte, pop = 0, push = 0, index, local = 0;
+@@ -64,10 +96,101 @@
+         }
+         ++n;
+         byte = code[pc++];
+-        if (byte >= 0x02 && byte <= 0x08) {
++        if (pending && !(byte == 0xb7 || byte == 0x99 || byte == 0x9a ||
++            (byte >= 1 && byte <= 8) || (byte >= 0x10 && byte <= 0x13) ||
++            byte == 0x15 || byte == 0x19 || (byte >= 0x1a && byte <= 0x1d) ||
++            (byte >= 0x2a && byte <= 0x2d) || byte == 0x60 || byte == 0x64 ||
++            byte == 0x68 || byte == 0x74 || byte == 0x78 || byte == 0x7a ||
++            byte == 0x7c || byte == 0x7e || byte == 0x80 || byte == 0x82 ||
++            (byte >= 0x91 && byte <= 0x93))) return 0;
++        /* Float and double local moves copy raw bits just like int and long. */
++        if (byte == 0x17 || byte == 0x18 || byte == 0x38 || byte == 0x39) byte -= 2;
++        if ((byte >= 0x22 && byte <= 0x29) || (byte >= 0x43 && byte <= 0x4a)) byte -= 8;
++        /* Delay allocation until the arguments are ready. Only pure,
++         * non-throwing argument expressions may precede invokespecial.
++         * The two slots for new and dup are reserved until that point. */
++        if (byte == 0xbb) {
++            if (depth || plan->init.method || end - pc < 3 || code[pc + 2] != 0x59 ||
++                m->max_stack < 2 || n >= LOOP_LIMIT) return 0;
++            index = ((unsigned)code[pc] << 8) | code[pc + 1];
++            const char *name = nj_cp_class_name(m->owner, index);
++            pending = name ? nj_class_find(vm, name) : NULL;
++            if (!pending || pending->state != NJ_CLASS_READY) return 0;
++            plan->cacheable = 0;
++            pc += 3;
++            ++n;
++            depth = 2;
++            continue;
++        } else if (pending && byte == 0xb7) {
++            if (end - pc < 3 || depth > 5) return 0;
++            index = ((unsigned)code[pc] << 8) | code[pc + 1];
++            const nj_cpentry *e = nj_bc_cp_peek(vm, m->owner, index);
++            if (!e || e->kind != NJ_LINK_METHOD_INST || !e->target) return 0;
++            nj_method *ctor = e->target;
++            if (ctor->owner != pending || ctor->arg_slots != depth - 2 ||
++                !nano_init_decode(vm, ctor, depth - 1, &plan->init) ||
++                th->nframes + 2 > NJ_MAX_FRAMES ||
++                th->stack_end - (locals + m->max_locals + 1) < plan->init.room) return 0;
++            for (unsigned k = 0; k < plan->init.count; ++k) {
++                unsigned arg = plan->init.slots[k];
++                if (!arg) return 0;
++                plan->init.slots[k] = slots[arg + 1];
++            }
++            n += 3 + 3 * plan->init.count;
++            if (n >= LOOP_LIMIT) return 0;
++            pc += 2;
++            if (code[pc] != 0x3a && (code[pc] < 0x4b || code[pc] > 0x4e)) return 0;
++            pending = NULL;
++            depth = 0;
++            x.op = LOOP_NEW;
++            push = 1;
++        } else if (pending && (byte == 0x99 || byte == 0x9a)) {
++            /* ifeq/ifne L; aconst_null; goto join; L: aload local */
++            if (end - pc < 7 || code[pc] || code[pc+1] != 7 || code[pc+2] != 1 ||
++                code[pc+3] != 0xa7 || code[pc+4] || n + 2 >= LOOP_LIMIT) return 0;
++            unsigned load = code[pc+6];
++            if (load == 0x19 && end - pc >= 8) index = code[pc+7];
++            else if (load >= 0x2a && load <= 0x2d) index = load - 0x2a;
++            else return 0;
++            if (index >= m->max_locals || code[pc+5] != 4 + (load == 0x19)) return 0;
++            pc += 7 + (load == 0x19);
++            n += 2;
++            x.op = LOOP_NULL_IF;
++            x.value = index;
++            x.b = byte == 0x9a;
++            pop = push = 1;
++        } else if (pending && byte == 1) {
++            x.op = LOOP_CONST;
++            push = 1;
++        } else if (byte >= 0x02 && byte <= 0x08) {
+             x.op = LOOP_CONST;
+             x.value = byte - 3u;
+             push = 1;
++        } else if (byte == 0x09 || byte == 0x0a || byte == 0x14) {
++            if (plan->nwide == 4) return 0;
++            x.op = LOOP_LCONST;
++            x.value = plan->nwide++;
++            if (byte == 0x14) {
++                nj_value c[2];
++                if (end - pc < 2u) return 0;
++                index = ((unsigned)code[pc] << 8) | code[pc + 1];
++                pc += 2;
++                if (!m->owner || !m->owner->cp_info || index >= m->owner->cp_count ||
++                    ((m->owner->cp_info[index] & 15u) != NJ_CP_LONG &&
++                     (m->owner->cp_info[index] & 15u) != NJ_CP_DOUBLE) ||
++                    nj_cp_const(vm, m->owner, index, 0, c, NULL) < 0) return 0;
++                plan->wide_bits[x.value] = c[0].j;
++            } else plan->wide_bits[x.value] = byte - 0x09;
++            push = 2;
++        } else if (byte == 0x16 || byte == 0x37 ||
++                   (byte >= 0x1e && byte <= 0x21) || (byte >= 0x3f && byte <= 0x42)) {
++            if (byte == 0x16 || byte == 0x37) {
++                if (pc == end) return 0;
++                local = code[pc++];
++            } else local = byte - (byte < 0x37 ? 0x1eu : 0x3fu);
++            if (local + 1 >= m->max_locals) return 0;
++            if (byte < 0x37) { x.op = LOOP_LLOAD; push = 2; }
++            else { x.op = LOOP_LSTORE; pop = 2; }
+         } else if (byte == 0x10 || byte == 0x11) {
+             if (end - pc < byte - 0x0fu) return 0;
+             x.op = LOOP_CONST;
+@@ -78,6 +201,7 @@
+             if (end - pc < byte - 0x11u) return 0;
+             index = code[pc++];
+             if (byte == 0x13) index = (index << 8) | code[pc++];
++            plan->cacheable = 0;
+             if (!nj_bc_numeric_constant(m, index, &x.value)) return 0;
+             x.op = LOOP_CONST;
+             push = 1;
+@@ -109,7 +233,39 @@
+             x.op = LOOP_INC;
+             local = code[pc++];
+             x.value = (nj_u4)(nj_s4)(nj_s1)code[pc++];
++        } else if (byte == 0xb6) {
++            if (end - pc < 2u) return 0;
++            index = ((unsigned)code[pc] << 8) | code[pc + 1u];
++            pc += 2u;
++            x.op = loop_string(vm, th, m, locals, slots, depth, index, 0);
++            if (x.op) {
++                pop = x.op == LOOP_CHARAT ? 2 : 1;
++                if (locals[slots[depth - pop]].r->aflags & NJ_STR_WRAPPED)
++                    plan->cacheable = 0;
++                x.value = index | (depth << 16);
++                push = 1;
++            } else {
++                if (plan->draws == 2) return 0;
++                struct loop_draw *draw = plan->draw + plan->draws;
++                if (!loop_draw_decode(vm, m, index, depth, slots, draw)) return 0;
++                draw->next = pc - first;
++                draw->insns = n;
++                x.op = LOOP_DRAW;
++                x.value = plan->draws++;
++                plan->cacheable = 0;
++                pop = depth;
++            }
++        } else if (byte == 0xb8) {
++            if (depth < 2 || end - pc < 2u) return 0;
++            index = ((unsigned)code[pc] << 8) | code[pc + 1u];
++            pc += 2u;
++            x.op = loop_helper(vm, th, m, index, locals + m->max_locals + depth - 2);
++            if (!x.op) return 0;
++            pop = 2;
++            if (x.op == LOOP_SQRT) push = 2;
++            else { plan->extra += 4; push = 1; }
+         } else if (byte >= 0xb2 && byte <= 0xb5) {
++            plan->cacheable = 0;
+             const nj_field *f;
+             if (end - pc < 2u) return 0;
+             index = ((unsigned)code[pc] << 8) | code[pc + 1u];
+@@ -144,18 +300,58 @@
+             } else {
+                 if (end - pc < 2u) return 0;
+                 rel = (nj_s2)(((unsigned)code[pc] << 8) | code[pc + 1u]);
+-                if (rel <= 0) return 0;
++                if (!rel || (rel < 0 && (!allow_flow || (nj_u4)-rel > pc - 1u - first)))
++                    return 0;
+             }
+             x.op = byte == 0xa7 ? LOOP_JUMP : byte < 0x9f ?
+                     (nj_u1)(LOOP_EQZ + byte - 0x99u) : (nj_u1)(LOOP_EQ + byte - 0x9fu);
+             x.value = pc - 1u - first + (unsigned)rel;
+             pc += 2u;
+             pop = byte == 0xa7 ? 0 : byte < 0x9f ? 1 : 2;
+-            if (depth != pop) return 0;
++            unsigned join = 0;
++            if (byte != 0xa7 && depth >= pop && x.value < end - first)
++                join = loop_select(vm, th, m, locals, depth - pop, pc,
++                                   first + x.value, end, plan);
++            if (join) {
++                plan->condition = x.op;
++                x.op = LOOP_SELECT;
++                pc = join;
++                push = 1;
++            } else if (depth != pop) return 0;
++            /* Trace the fallthrough of tests and follow forward gotos. A
++             * taken test leaves the trace at an empty-stack boundary. */
++            if (!join && allow_flow && x.value < end - first) plan->flow = 1;
++            if (!allow_flow && byte == 0xa7 && x.value >= pc - first && x.value < end - first) {
++                pc = first + x.value;
++                trace = 1;
++                continue;
++            }
+         } else {
+             pop = 2;
+             push = 1;
+             switch (byte) {
++            case 0x86: x.op = LOOP_I2F; pop = 1; break;
++            case 0x87: x.op = LOOP_I2D; pop = 1; push = 2; break;
++            case 0x62: x.op = LOOP_FADD; break;
++            case 0x66: x.op = LOOP_FSUB; break;
++            case 0x6a: x.op = LOOP_FMUL; break;
++            case 0x6e: x.op = LOOP_FDIV; break;
++            case 0x63: x.op = LOOP_DADD; pop = 4; push = 2; break;
++            case 0x67: x.op = LOOP_DSUB; pop = 4; push = 2; break;
++            case 0x6b: x.op = LOOP_DMUL; pop = 4; push = 2; break;
++            case 0x6f: x.op = LOOP_DDIV; pop = 4; push = 2; break;
++            case 0x85: x.op = LOOP_I2L; pop = 1; push = 2; break;
++            case 0x88: x.op = LOOP_L2I; break;
++            case 0x61: x.op = LOOP_LADD; pop = 4; push = 2; break;
++            case 0x65: x.op = LOOP_LSUB; pop = 4; push = 2; break;
++            case 0x69: x.op = LOOP_LMUL; pop = 4; push = 2; break;
++            case 0x7f: x.op = LOOP_LAND; pop = 4; push = 2; break;
++            case 0x81: x.op = LOOP_LOR; pop = 4; push = 2; break;
++            case 0x83: x.op = LOOP_LXOR; pop = 4; push = 2; break;
++            case 0x79: x.op = LOOP_LSHL; pop = 3; push = 2; break;
++            case 0x7b: x.op = LOOP_LSHR; pop = 3; push = 2; break;
++            case 0x7d: x.op = LOOP_LUSHR; pop = 3; push = 2; break;
++            case 0x94: x.op = LOOP_LCMP; pop = 4; break;
+             case 0x59: x.op = LOOP_DUP; pop = 1; push = 2; break;
+             case 0xbe: x.op = LOOP_LENGTH; pop = 1; break;
+             case 0x60: x.op = LOOP_ADD; break;
+@@ -185,13 +381,30 @@
+             default: return 0;
+             }
+         }
++        if (pending && depth < pop + 2) return 0;
+         if (depth < pop || depth - pop + push > m->max_stack) return 0;
+         depth -= pop;
++        if (depth + push > LOOP_LIMIT) return 0;
++        /* A long or double occupies two JVM slots but its bits live in the first.
++         * Never let an ordinary operation split a category-2 operand. */
++        int wide = x.op >= LOOP_LCONST;
++        if (x.op >= LOOP_FADD) plan->cacheable = 0;
++        for (unsigned t = 0; t < pop; ++t) {
++            int second = wide && (t == 1 || t == 3);
++            if (tail[depth + t] != second) return 0;
++        }
++        if (push) tail[depth] = 0;
++        if (push == 2) tail[depth + 1] = wide;
+         /* Stores must finish a statement. This keeps replay of the current
+          * expression side-effect free, and local aliases valid until use. */
+         if (!push && depth) return 0;
+         if (pop) x.a = slots[depth];
+-        if (pop >= 2) x.b = slots[depth + 1u];
++        if (pop >= 2) x.b = slots[depth + (wide && pop >= 3 ? 2u : 1u)];
++        if (x.op == LOOP_LLOAD) {
++            slots[depth++] = (nj_u1)local;
++            slots[depth++] = (nj_u1)(local + 1);
++            continue;
++        }
+         if (x.op == LOOP_LOAD || x.op == LOOP_REF) {
+             slots[depth++] = (nj_u1)local;
+             continue;
+@@ -206,6 +419,15 @@
+         if (push) {
+             x.dst = (nj_u1)(m->max_locals + depth);
+             slots[depth++] = x.dst;
++            if (wide && push == 2) slots[depth++] = x.dst + 1;
++        } else if (x.op == LOOP_LSTORE) {
++            x.dst = (nj_u1)local;
++            for (unsigned k = local; k <= local + 1; ++k)
++                changed[k >> 5] |= 1u << (k & 31u);
++            if (x.a >= m->max_locals && count && plan->ops[count - 1].dst == x.a) {
++                plan->ops[count - 1].dst = x.dst;
++                continue;
++            }
+         } else if (pop == 3) {
+             x.dst = slots[depth + 2u]; /* value for an array store */
+         } else if (x.op == LOOP_INC || x.op == LOOP_STORE || x.op == LOOP_ASTORE) {
+@@ -216,7 +438,7 @@
+             if (pop && x.a >= m->max_locals && count &&
+                 plan->ops[count - 1u].dst == x.a) {
+                 nj_loop_op *prev = &plan->ops[count - 1u];
+-                int ref = prev->op == LOOP_STATIC_REF || prev->op == LOOP_AALOAD;
++                int ref = prev->op == LOOP_NEW || prev->op == LOOP_STATIC_REF || prev->op == LOOP_AALOAD;
+                 if (ref != (x.op == LOOP_ASTORE)) return 0;
+                 prev->dst = x.dst;
+                 continue;
+@@ -224,24 +446,74 @@
+         } else if (x.op >= LOOP_EQ && x.op <= LOOP_JUMP) {
+             x.dst = (nj_u1)n; /* replaced by the target after decoding */
+         }
+-        if (pop == 2 && push && count && x.b >= m->max_locals &&
+-            plan->ops[count - 1u].op == LOOP_CONST && plan->ops[count - 1u].dst == x.b) {
+-            switch (x.op) {
+-            case LOOP_ADD: x.op = LOOP_ADD_K; break;
+-            case LOOP_MUL: x.op = LOOP_MUL_K; break;
+-            case LOOP_AND: x.op = LOOP_AND_K; break;
+-            case LOOP_SHL: x.op = LOOP_SHL_K; break;
+-            case LOOP_USHR: x.op = LOOP_USHR_K; break;
+-            default: break;
++        if (pop >= 2 && push && count && x.b >= m->max_locals &&
++            plan->ops[count - 1].dst == x.b) {
++            const nj_loop_op *rhs = plan->ops + count - 1;
++            if (rhs->op == LOOP_LCONST && x.op == LOOP_LMUL) {
++                x.op = LOOP_LMUL_K;
++                x.value = rhs->value;
++                --count;
++            } else if (rhs->op == LOOP_CONST) {
++                unsigned op = x.op;
++                switch (x.op) {
++                case LOOP_ADD: x.op = LOOP_ADD_K; break;
++                case LOOP_MUL: x.op = LOOP_MUL_K; break;
++                case LOOP_AND: x.op = LOOP_AND_K; break;
++                case LOOP_SHL: x.op = LOOP_SHL_K; break;
++                case LOOP_USHR: x.op = LOOP_USHR_K; break;
++                case LOOP_LSHL: x.op = LOOP_LSHL_K; break;
++                case LOOP_LSHR: x.op = LOOP_LSHR_K; break;
++                case LOOP_LUSHR: x.op = LOOP_LUSHR_K; break;
++                case LOOP_DIV: if ((nj_s4)rhs->value > 1) x.op = LOOP_DIV_K; break;
++                case LOOP_REM: if ((nj_s4)rhs->value > 1) x.op = LOOP_REM_K; break;
++                default: break;
++                }
++                if (op != x.op) x.value = plan->ops[--count].value;
+             }
+-            if (x.op >= LOOP_ADD_K && x.op <= LOOP_USHR_K) x.value = plan->ops[--count].value;
+         }
+         plan->origin[count] = start;
+         plan->ops[count++] = x;
+     }
+     if (depth || !count) return 0;
++    if (plan->flow && (count > 20 || !plan->cacheable || plan->extra)) return 0;
++    if (plan->condition) {
++        for (unsigned k = 0; k < 2; ++k) {
++            unsigned slot = plan->receivers[k];
++            if (slot < m->max_locals && (changed[slot >> 5] & (1u << (slot & 31u)))) return 0;
++        }
++    }
++    unsigned ndiv = 0;
+     for (unsigned i = 0; i < count; ++i) {
+         nj_loop_op *u = &plan->ops[i];
++        /* A positive divisor can be shared for the whole slice, even
++         * when loaded from a local such as a surface width or height. */
++        if (u->op == LOOP_DIV || u->op == LOOP_REM ||
++            u->op == LOOP_DIV_K || u->op == LOOP_REM_K) {
++            int literal = u->op == LOOP_DIV_K || u->op == LOOP_REM_K;
++            if (!literal && (u->b >= m->max_locals ||
++                (changed[u->b >> 5] & (1u << (u->b & 31u))))) continue;
++            nj_u4 d = literal ? u->value : locals[u->b].bits;
++            if ((nj_s4)d <= 1) {
++                if (literal) return 0;
++                continue;
++            }
++            unsigned j = 0;
++            while (j < ndiv && plan->divisors[j].divisor != d) ++j;
++            if (j == ndiv) {
++                if (ndiv == 3) {
++                    if (literal) return 0;
++                    continue;
++                }
++                plan->divisors[j].divisor = d;
++                plan->divisors[j].reciprocal = (nj_u4)(((nj_u8)1 << 32) / d);
++                ++ndiv;
++            }
++            if (!literal) u->op = u->op == LOOP_DIV ? LOOP_DIV_K : LOOP_REM_K;
++            u->value = j;
++            continue;
++        }
++        if ((u->op == LOOP_STRLEN || u->op == LOOP_CHARAT) &&
++            (changed[u->a >> 5] & (1u << (u->a & 31u)))) return 0;
+         /* An unmodified local has the same receiver throughout this slice.
+          * There are no safepoints in the loop. Check the object once, but
+          * keep the index check on every array access. A bad speculative
+@@ -255,13 +527,28 @@
+                 if (obj->size < u->value + sizeof(nj_s4)) return 0;
+                 u->op = u->op == LOOP_GET ? LOOP_FIXED_GET : LOOP_FIXED_PUT;
+             } else {
+-                if (obj->kind != NJ_OBJ_ARRAY || obj->aflags != u->value) return 0;
++                if (obj->kind != NJ_OBJ_ARRAY) return 0;
++                if (obj->aflags == NJ_ARRAY_T_BOOLEAN && u->op == LOOP_BALOAD)
++                    u->op = LOOP_BOOL;
++                else if (obj->aflags != u->value &&
++                         !(u->op == LOOP_BASTORE && obj->aflags == NJ_ARRAY_T_BOOLEAN)) return 0;
+                 u->value = 0; /* no dynamic kind guard required */
+             }
+         }
+         if (u->op < LOOP_EQ || u->op > LOOP_JUMP) continue;
+-        if (u->value >= end - first) {
+-            u->dst = 0; /* a taken exit resumes at the expression start */
++        if (plan->flow) {
++            u->dst = 0;
++            if (u->value < end - first) {
++                unsigned j = targets[u->value];
++                if (j >= count || plan->origin[j].at != u->value) return 0;
++                u->dst = (nj_u1)(j + 1);
++                if (j <= i) plan->back_targets |= 1u << j;
++            }
++        } else if (trace || u->value >= end - first) {
++            /* Keep the instruction count with the relative branch target.
++             * The portable interpreter still replays the expression. */
++            u->value |= (nj_u4)u->dst << 16;
++            u->dst = 0;
+         } else {
+             unsigned j = targets[u->value];
+             if (j <= i || j >= count || plan->ops[j].op == LOOP_JUMP) return 0;
+@@ -273,11 +560,13 @@
+     return n - (unsigned)conditional;
+ }
+
++#include "arm_loop.h"
++
+ #if defined(__GNUC__) || defined(__clang__)
+ __attribute__((noinline))
+ #endif
+-static nj_u4 nj_run_loop(nj_vm *vm, const nj_frame *fr, nj_u4 end, nj_u4 *pc,
+-                         nj_u4 budget)
++static nj_u4 nj_run_loop(nj_vm *vm, nj_thread *th, nj_frame *fr, nj_u4 end, nj_u4 *pc,
++                         nj_u4 budget, int *failed)
+ {
+     nj_loop_plan plan;
+     nj_u4 first = *pc, done = 0, skipped = 0;
+@@ -285,17 +574,122 @@
+     unsigned n;
+     const nj_loop_op *u, *limit;
+     if (fr->stack != r + fr->m->max_locals) return 0;
+-    n = nj_loop_decode(vm, fr->m, first, end, r, &plan);
++    int allow_flow = fr->m->code[end] == 0xa7;
++retry:
++    n = nj_loop_decode(vm, th, fr->m, first, end, r, &plan, allow_flow);
++    if (allow_flow && plan.flow && !n) {
++        allow_flow = 0;
++        goto retry;
++    }
+     if (!n) return 0;
++    int ran = arm_compile(vm, fr, &plan, pc, end, n + 1u + plan.extra, budget);
++    if (ran >= 0) return (nj_u4)ran;
++    if (plan.flow) {
++        allow_flow = 0;
++        goto retry;
++    }
++    if (plan.extra) return 0; /* ARM-only expressions */
+     limit = plan.ops + plan.count;
+     /* Reserve a whole iteration including its back edge. The caller still
+-     * charges the goto that brought us here. No calls or GC inside a slice. */
++     * charges the goto that brought us here. Only LCDUI draws may enter native frames. */
+     while (budget - done > n) {
++        unsigned arg_skips = 0;
+         skipped = 0;
+         for (u = plan.ops; u < limit; ++u) {
+             switch (u->op) {
++            case LOOP_DRAW: {
++                const struct loop_draw *draw = plan.draw + u->value;
++                nj_ref self = r[draw->slots[0]].r;
++                if (!self || !nj_heap_owns_object_fast(vm, self) ||
++                    self->cls != draw->method->owner) goto resume;
++                /* Sources are either locals or their own stack slots.
++                 * Publish the original argument window before native entry. */
++                unsigned total = draw->method->arg_slots + 1;
++                for (unsigned i = 0; i < total; ++i)
++                    fr->stack[i] = r[draw->slots[i]];
++                fr->pc = first + draw->next;
++                fr->sp = fr->stack + total;
++                nj_value ret[2];
++                nj_status st = nj_invoke_native(vm, th, draw->method, fr->stack, total, ret);
++                fr->sp = fr->stack;
++                if (st != NJ_OK) {
++                    *failed = 1;
++                    *pc = first + draw->next;
++                    return done + draw->insns - skipped;
++                }
++                break;
++            }
++            case LOOP_NULL_IF: {
++                int take = (r[u->a].i != 0) == u->b;
++                r[u->dst].r = take ? r[u->value].r : NULL;
++                arg_skips += take;
++                break;
++            }
++            case LOOP_NEW: {
++                const struct nano_init *init = &plan.init;
++                nj_ref obj = nj_try_instance(vm, init->method->owner);
++                if (!obj) goto resume;
++                for (unsigned k = 0; k < init->count; ++k) {
++                    const nj_field *f = init->fields[k];
++                    nj_value arg = r[init->slots[k]];
++                    if (f->ptype == NJ_PT_INT) nj_field_write_int_fast(vm, obj, f, arg.i);
++                    else nj_field_write_ref_fast(vm, obj, f, arg.r);
++                }
++                r[u->dst].r = obj;
++                skipped += arg_skips;
++                break;
++            }
+             case LOOP_DUP: r[u->dst] = r[u->a]; break;
+             case LOOP_ASTORE: r[u->dst].r = r[u->a].r; break;
++            case LOOP_I2F: r[u->dst].f = (float)r[u->a].i; break;
++            case LOOP_I2D: loop_put_wide(r + u->dst, nj_d2j((double)r[u->a].i)); break;
++            case LOOP_FADD: r[u->dst].f = r[u->a].f + r[u->b].f; break;
++            case LOOP_FSUB: r[u->dst].f = r[u->a].f - r[u->b].f; break;
++            case LOOP_FMUL: r[u->dst].f = r[u->a].f * r[u->b].f; break;
++            case LOOP_FDIV: r[u->dst].f = r[u->a].f / r[u->b].f; break;
++            case LOOP_DADD: loop_put_wide(r + u->dst, nj_d2j(r[u->a].d + r[u->b].d)); break;
++            case LOOP_DSUB: loop_put_wide(r + u->dst, nj_d2j(r[u->a].d - r[u->b].d)); break;
++            case LOOP_DMUL: loop_put_wide(r + u->dst, nj_d2j(r[u->a].d * r[u->b].d)); break;
++            case LOOP_DDIV: loop_put_wide(r + u->dst, nj_d2j(r[u->a].d / r[u->b].d)); break;
++            case LOOP_SQRT:
++                loop_put_wide(r + u->dst, (nj_s8)nano_sqrt_bits((nj_u8)r[u->a].j));
++                break;
++            case LOOP_LCONST: loop_put_wide(r + u->dst, plan.wide_bits[u->value]); break;
++            case LOOP_LSTORE: loop_put_wide(r + u->dst, r[u->a].j); break;
++            case LOOP_I2L: loop_put_wide(r + u->dst, r[u->a].i); break;
++            case LOOP_L2I: r[u->dst].bits = (nj_u4)r[u->a].j; break;
++            case LOOP_LADD: loop_put_wide(r + u->dst, (nj_s8)((nj_u8)r[u->a].j + (nj_u8)r[u->b].j)); break;
++            case LOOP_LSUB: loop_put_wide(r + u->dst, (nj_s8)((nj_u8)r[u->a].j - (nj_u8)r[u->b].j)); break;
++            case LOOP_LMUL_K:
++                loop_put_wide(r + u->dst, (nj_s8)((nj_u8)r[u->a].j * (nj_u8)plan.wide_bits[u->value]));
++                break;
++            case LOOP_LSHL_K:
++                loop_put_wide(r + u->dst, (nj_s8)((nj_u8)r[u->a].j << (u->value & 63)));
++                break;
++            case LOOP_LSHR_K:
++                loop_put_wide(r + u->dst, r[u->a].j >> (u->value & 63));
++                break;
++            case LOOP_LUSHR_K:
++                loop_put_wide(r + u->dst, (nj_s8)((nj_u8)r[u->a].j >> (u->value & 63)));
++                break;
++            case LOOP_LMUL: loop_put_wide(r + u->dst, (nj_s8)((nj_u8)r[u->a].j * (nj_u8)r[u->b].j)); break;
++            case LOOP_LAND: loop_put_wide(r + u->dst, r[u->a].j & r[u->b].j); break;
++            case LOOP_LOR: loop_put_wide(r + u->dst, r[u->a].j | r[u->b].j); break;
++            case LOOP_LXOR: loop_put_wide(r + u->dst, r[u->a].j ^ r[u->b].j); break;
++            case LOOP_LSHL: loop_put_wide(r + u->dst, (nj_s8)((nj_u8)r[u->a].j << (r[u->b].bits & 63))); break;
++            case LOOP_LSHR: loop_put_wide(r + u->dst, r[u->a].j >> (r[u->b].bits & 63)); break;
++            case LOOP_LUSHR: loop_put_wide(r + u->dst, (nj_s8)((nj_u8)r[u->a].j >> (r[u->b].bits & 63))); break;
++            case LOOP_LCMP:
++                r[u->dst].i = (r[u->a].j > r[u->b].j) - (r[u->a].j < r[u->b].j);
++                break;
++            case LOOP_STRLEN: r[u->dst].bits = r[u->a].r->length; break;
++            case LOOP_CHARAT: {
++                nj_ref s = r[u->a].r;
++                nj_u4 index = r[u->b].bits;
++                if (index >= s->length) goto resume;
++                r[u->dst].bits = nj_string_chars(s)[index];
++                break;
++            }
+             case LOOP_LENGTH: {
+                 nj_ref a = r[u->a].r;
+                 if (!a || !nj_heap_owns_object_fast(vm, a) || a->kind != NJ_OBJ_ARRAY)
+@@ -324,6 +718,19 @@
+             case LOOP_CHAR: r[u->dst].bits = (nj_u2)r[u->a].bits; break;
+             case LOOP_SHORT: r[u->dst].i = (nj_s2)r[u->a].i; break;
+             case LOOP_NEG: r[u->dst].bits = 0u - r[u->a].bits; break;
++            case LOOP_DIV_K: case LOOP_REM_K: {
++                /* A rounded-down reciprocal underestimates by at most one.
++                 * Use unsigned magnitudes so MIN_VALUE is representable. */
++                nj_u4 sign = 0u - (r[u->a].bits >> 31);
++                nj_u4 mag = (r[u->a].bits ^ sign) - sign;
++                nj_u4 divisor = plan.divisors[u->value].divisor;
++                nj_u4 q = ((nj_u8)mag * plan.divisors[u->value].reciprocal) >> 32;
++                nj_u4 rem = mag - q * divisor;
++                if (rem >= divisor) { ++q; rem -= divisor; }
++                nj_u4 result = u->op == LOOP_DIV_K ? q : rem;
++                r[u->dst].bits = (result ^ sign) - sign;
++                break;
++            }
+             case LOOP_DIV: case LOOP_REM: {
+                 nj_s4 a = r[u->a].i, b = r[u->b].i;
+                 if (!b) goto resume;
+@@ -369,7 +776,7 @@
+                 else *field = r[u->b].i;
+                 break;
+             }
+-            case LOOP_IALOAD: case LOOP_BALOAD: case LOOP_AALOAD:
++            case LOOP_BOOL: case LOOP_IALOAD: case LOOP_BALOAD: case LOOP_AALOAD:
+             case LOOP_CALOAD: case LOOP_SALOAD: case LOOP_IASTORE:
+             case LOOP_BASTORE: case LOOP_CASTORE: case LOOP_SASTORE: {
+                 nj_ref array = r[u->a].r;
+@@ -378,6 +785,7 @@
+                     array->kind != NJ_OBJ_ARRAY || array->aflags != u->value)) goto resume;
+                 if (i >= array->length) goto resume;
+                 switch (u->op) {
++                case LOOP_BOOL: r[u->dst].i = !!((nj_u1 *)array->u.bytes)[i]; break;
+                 case LOOP_IALOAD: r[u->dst].i = ((nj_s4 *)array->u.bytes)[i]; break;
+                 case LOOP_BALOAD: r[u->dst].i = ((nj_s1 *)array->u.bytes)[i]; break;
+                 case LOOP_AALOAD: r[u->dst].r = array->u.refs[i]; break;
+--- midp/nj_lib_midlet.c
++++ midp/nj_lib_midlet.c
+@@ -13,6 +13,7 @@
+  * that returns immediately must still get its Canvas painted.
+  */
+ #include "nj_midp.h"
++#include "port.h"
+ #include "nj2me/nj_app.h"
+
+ #if NJ_USE_LIBC
+@@ -253,6 +254,14 @@
+  * Sleep only when nothing can run; with a scheduler thread present the gap is
+  * spent executing it and the frame period stays the same.
+  */
++/* A synchronous paint can finish early in FW89 adaptive mode. Keep the
++ * ordinary 30 Hz schedule for background work and media playback. */
++static int adaptive_paint(nj_vm *vm)
++{
++    const struct game *g = vm->port ? vm->port->ud : NULL;
++    return g && !g->fps && vm->npace_waiters;
++}
++
+ static void frame_pace_wait(nj_vm *vm, nj_s8 wait)
+ {
+     nj_s8 deadline;
+@@ -273,6 +282,10 @@
+         if (vm->port && vm->port->state_request_pending) {
+             break;              /* serve the queued request, do not pace */
+         }
++        if (adaptive_paint(vm)) {
++            vm->frame_due_us = 0;
++            break;
++        }
+         if (nj_scheduler_has_threads(vm)) {
+             /*
+              * Even a thread that is asleep needs the scheduler: its deadline
+@@ -317,6 +330,10 @@
+     nj_s8 budget_ms;
+     nj_s8 elapsed;
+
++    if (adaptive_paint(vm)) {
++        vm->frame_due_us = 0;
++        return;
++    }
+     if (cap <= 0) {
+         /* Uncapped: no sleep at all, but still give the RTOS a chance to run
+          * so a busy-wait does not starve everything else on the device. */
+--- core/nj_lib_string.c
++++ core/nj_lib_string.c
+@@ -1299,12 +1299,16 @@
+ /* ------------------------------------------------------------------ */
+ static nj_field *sb_value(nj_vm *vm)
+ {
+-    return nj_field_lookup(vm, "java/lang/StringBuffer", "value", "[C", 0);
++    nj_field **slot = &vm->fld_memo[NJ_FIELD_CACHE_SLOTS + 0];
++    if (!*slot) *slot = nj_field_lookup(vm, "java/lang/StringBuffer", "value", "[C", 0);
++    return *slot;
+ }
+
+ static nj_field *sb_count(nj_vm *vm)
+ {
+-    return nj_field_lookup(vm, "java/lang/StringBuffer", "count", "I", 0);
++    nj_field **slot = &vm->fld_memo[NJ_FIELD_CACHE_SLOTS + 1];
++    if (!*slot) *slot = nj_field_lookup(vm, "java/lang/StringBuffer", "count", "I", 0);
++    return *slot;
+ }
+
+ static nj_status sb_ensure(nj_vm *vm, nj_ref sb, nj_u4 need)
+@@ -1354,13 +1358,15 @@
+     if (n == 0u) {
+         return NJ_OK;
+     }
+-    cnt = nj_field_read_int(vm, sb, fc);
+-    if (sb_ensure(vm, sb, (nj_u4)cnt + n) != NJ_OK) {
+-        return NJ_ERR;
++    if (!fv || !fc) return nj_throw(vm, "java/lang/InternalError", "StringBuffer layout");
++    cnt = nj_field_read_int_fast(vm, sb, fc);
++    arr = nj_field_read_ref_fast(vm, sb, fv);
++    if (!arr || arr->length < (nj_u4)cnt + n) {
++        if (sb_ensure(vm, sb, (nj_u4)cnt + n) != NJ_OK) return NJ_ERR;
++        arr = nj_field_read_ref_fast(vm, sb, fv);
+     }
+-    arr = nj_field_read_ref(vm, sb, fv);
+     memcpy((nj_u2 *)arr->u.bytes + cnt, s, (nj_size)n * sizeof(nj_u2));
+-    nj_field_write_int(vm, sb, fc, cnt + (nj_s4)n);
++    nj_field_write_int_fast(vm, sb, fc, cnt + (nj_s4)n);
+     return NJ_OK;
+ }
+
+@@ -1409,8 +1415,8 @@
+     if (!arr) {
+         return nj_throw_oom(vm);
+     }
+-    nj_field_write_ref(vm, sb, fv, arr);
+-    nj_field_write_int(vm, sb, fc, 0);
++    nj_field_write_ref_fast(vm, sb, fv, arr);
++    nj_field_write_int_fast(vm, sb, fc, 0);
+     return NJ_OK;
+ }
+
+@@ -1453,19 +1459,12 @@
+     if (!fv || !fc) {
+         return nj_throw(vm, "java/lang/InternalError", "StringBuffer layout");
+     }
+-    arr = nj_field_read_ref(vm, sb, fv);
+-    cnt = nj_field_read_int(vm, sb, fc);
++    arr = nj_field_read_ref_fast(vm, sb, fv);
++    cnt = nj_field_read_int_fast(vm, sb, fc);
+     {
+-        nj_u2 *tmp = (nj_u2 *)nj_host_alloc(vm, ((nj_size)cnt + 1u) * sizeof(nj_u2));
+-        nj_ref out;
+-        if (!tmp) {
+-            return nj_throw_oom(vm);
+-        }
+-        if (cnt > 0 && arr) {
+-            memcpy(tmp, arr->u.bytes, (nj_size)cnt * sizeof(nj_u2));
+-        }
+-        out = nj_new_string_utf16(vm, tmp, cnt);
+-        nj_host_free(vm, tmp);
++        /* The native receiver roots the backing array through allocation.
++         * Nano's collector is non-moving and the new String takes a copy. */
++        nj_ref out = nj_new_string_utf16(vm, arr ? (const nj_u2 *)arr->u.bytes : NULL, cnt);
+         if (!out) {
+             return nj_throw_oom(vm);
+         }
+@@ -1561,18 +1560,19 @@
+
+ NJFN(sb_append_int)
+ {
+-    nj_u4 mark = nj_root_mark(vm);
+-    nj_ref s = nj_string_new_from_int(vm, NJ_ARG_INT(args, 0));
++    /* Decimal digits plus the sign of Integer.MIN_VALUE. Use unsigned
++     * negation to handle that value without overflowing a signed int. */
++    nj_u2 chars[11];
++    nj_s4 value = NJ_ARG_INT(args, 0);
++    nj_u4 magnitude = value < 0 ? 0u - (nj_u4)value : (nj_u4)value;
++    unsigned at = 11;
+     nj_status st;
+-
+-    if (!s) {
+-        nj_root_release(vm, mark);
+-        return nj_throw_oom(vm);
+-    }
+-    /* sb_append_chars() may allocate; keep the decimal String alive. */
+-    s = nj_root(vm, s);
+-    st = sb_append_chars(vm, NJ_THIS(args), nj_string_chars(s), nj_string_len(s));
+-    nj_root_release(vm, mark);
++    do {
++        chars[--at] = (nj_u2)('0' + magnitude % 10u);
++        magnitude /= 10u;
++    } while (magnitude);
++    if (value < 0) chars[--at] = '-';
++    st = sb_append_chars(vm, NJ_THIS(args), chars + at, 11u - at);
+     if (st == NJ_OK) {
+         ret->r = NJ_THIS(args);
+     }
+--- core/nj_lib_math.c
++++ core/nj_lib_math.c
+@@ -116,8 +116,13 @@
+  * lives with the interpreter.
+  */
+ #if NJ_ENABLE_FLOAT
+-NJFN(math_sqrt)  { double x = NJ_ARG_DOUBLE(args,0);
+-                   ret->d = (x < 0.0) ? (0.0/0.0) : sqrt(x); return NJ_OK; }
++#include "sqrt.h"
++NJFN(math_sqrt) {
++    nj_value x;
++    x.d = NJ_ARG_DOUBLE(args, 0);
++    ret->j = (nj_s8)nano_sqrt_bits((nj_u8)x.j);
++    return NJ_OK;
++}
+ NJFN(math_cbrt)  { ret->d = cbrt(NJ_ARG_DOUBLE(args,0)); return NJ_OK; }
+ NJFN(math_sin)   { ret->d = sin(NJ_ARG_DOUBLE(args,0)); return NJ_OK; }
+ NJFN(math_cos)   { ret->d = cos(NJ_ARG_DOUBLE(args,0)); return NJ_OK; }

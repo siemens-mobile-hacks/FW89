@@ -1,0 +1,174 @@
+# SPDX-License-Identifier: MIT
+--- nj_internal.h
++++ nj_internal.h
+@@ -349,6 +349,7 @@
+      */
+     nj_u4   allocs_since_gc;
+     nj_gcbin bins[NJ_GC_BINS];
++    nj_u4 free_bins; /* bitmap of non-empty small free lists */
+     void   *big_free;       /* free list for allocations > bin range */
+     nj_u1   external;       /* base came from the port: never free it */
+ } nj_heap;
+@@ -559,3 +560,4 @@
+-    nj_field   *fld_memo[NJ_FIELD_CACHE_SLOTS];
++    /* The two StringBuffer slots share the snapshot invalidation path. */
++    nj_field   *fld_memo[NJ_FIELD_CACHE_SLOTS + 2];
+     nj_u8       find_hits;
+     nj_u8       find_misses;
+@@ -1297,1 +1299,2 @@
++nj_ref    nj_try_instance(nj_vm *vm, nj_class *cls);
+ void     *nj_alloc(nj_vm *vm, nj_size bytes);         /* raw, zeroed */
+--- nj_heap.c
++++ nj_heap.c
+@@ -270,6 +270,7 @@
+         bins[i].head = NULL;
+         bins[i].count = 0u;
+     }
++    vm->heap.free_bins = 0;
+     vm->heap.big_free = NULL;
+     vm->heap.used = 0u;
+     vm->heap.bump = 0u;
+@@ -348,6 +349,7 @@
+         NJ_BLOCK_LINK(b) = vm->heap.bins[bin].head;
+         vm->heap.bins[bin].head = b;
+         vm->heap.bins[bin].count++;
++        vm->heap.free_bins |= 1u << bin;
+     }
+ }
+
+@@ -359,6 +361,7 @@
+         vm->heap.bins[bin].head = NJ_BLOCK_LINK(b);
+         if (vm->heap.bins[bin].count > 0u) {
+             vm->heap.bins[bin].count--;
++            if (!vm->heap.bins[bin].head) vm->heap.free_bins &= ~(1u << bin);
+         }
+     }
+     return b;
+@@ -372,18 +375,13 @@
+ static nj_block *nj_free_find(nj_vm *vm, nj_size total)
+ {
+     int bin = nj_bin_for(total);
+-    int i;
+     nj_block **pp;
+
++    /* The lowest eligible bit gives the same first fit as scanning bins. */
++    _Static_assert(NJ_GC_BINS <= 32, "free list bitmap capacity");
+     if (bin >= 0) {
+-        if (vm->heap.bins[bin].head) {
+-            return nj_free_pop_bin(vm, bin);
+-        }
+-        for (i = bin + 1; i < NJ_GC_BINS; i++) {
+-            if (vm->heap.bins[i].head) {
+-                return nj_free_pop_bin(vm, i);
+-            }
+-        }
++        nj_u4 available = vm->heap.free_bins & (~0u << bin);
++        if (available) return nj_free_pop_bin(vm, __builtin_ctz(available));
+     }
+     /* Big list: first fit. */
+     pp = (nj_block **)&vm->heap.big_free;
+@@ -455,6 +453,7 @@
+         *pp = (nj_block *)NJ_BLOCK_LINK(last);
+         if (bin >= 0) {
+             vm->heap.bins[bin].count--;
++            if (!vm->heap.bins[bin].head) vm->heap.free_bins &= ~(1u << bin);
+         }
+         tail = last;
+     } else {
+@@ -471,7 +470,7 @@
+     return 1;
+ }
+
+-void *nj_alloc(nj_vm *vm, nj_size bytes)
++static void *alloc_block(nj_vm *vm, nj_size bytes, int collect)
+ {
+     nj_block *b;
+     nj_size total;
+@@ -541,6 +540,10 @@
+          * where the JVM contract says OutOfMemoryError.  The caller turns the
+          * NULL into that exception, which is what a game is written to catch.
+          */
++        if (!collect) {
++            vm->heap.allocs_since_gc--;
++            return NULL;
++        }
+         if (!collected) {
+             collected = 1;
+             vm->gc_requested = 1u;
+@@ -554,6 +557,11 @@
+         }
+         return NULL;
+     }
++}
++
++void *nj_alloc(nj_vm *vm, nj_size bytes)
++{
++    return alloc_block(vm, bytes, 1);
+ }
+
+ /* ------------------------------------------------------------------ */
+@@ -893,6 +901,7 @@
+         vm->heap.bins[i].head = NULL;
+         vm->heap.bins[i].count = 0u;
+     }
++    vm->heap.free_bins = 0;
+     vm->heap.big_free = NULL;
+
+     while (p < end) {
+@@ -1060,14 +1069,14 @@
+ /* ------------------------------------------------------------------ */
+ /* Object construction                                                 */
+ /* ------------------------------------------------------------------ */
+-nj_ref nj_new_instance(nj_vm *vm, nj_class *cls)
++static nj_ref new_instance(nj_vm *vm, nj_class *cls, int collect)
+ {
+     nj_object *o;
+
+     if (!vm || !cls) {
+         return NULL;
+     }
+-    o = (nj_object *)nj_alloc(vm, cls->instance_size);
++    o = (nj_object *)alloc_block(vm, cls->instance_size, collect);
+     if (!o) {
+         return NULL;
+     }
+@@ -1079,6 +1088,17 @@
+     o->mark = 0u;
+     vm->total_objects++;
+     return o;
++}
++
++nj_ref nj_new_instance(nj_vm *vm, nj_class *cls)
++{
++    return new_instance(vm, cls, 1);
++}
++
++/* A decoded loop must return to the interpreter before a safepoint. */
++nj_ref nj_try_instance(nj_vm *vm, nj_class *cls)
++{
++    return new_instance(vm, cls, 0);
+ }
+
+ nj_ref nj_new_array(nj_vm *vm, nj_class *array_cls, nj_u4 length, int elem_kind)
+--- nj_class.c
++++ nj_class.c
+@@ -2179,7 +2179,7 @@
+     }
+     vm->find_hits = 0u;
+     vm->find_misses = 0u;
+-    for (i = 0u; i < (nj_u2)NJ_FIELD_CACHE_SLOTS; i++) {
++    for (i = 0u; i < sizeof(vm->fld_memo) / sizeof(vm->fld_memo[0]); i++) {
+         vm->fld_memo[i] = NULL;
+     }
+     for (i = 0u; i < (nj_u2)NJ_CLASS_CACHE_SLOTS; i++) {
+--- nj_save.c
++++ nj_save.c
+@@ -1797,7 +1797,7 @@
+ #ifdef NJ_FIELD_CACHE_SLOTS
+     vm->find_hits = 0u;
+     vm->find_misses = 0u;
+-    for (i = 0u; i < (nj_u4)NJ_FIELD_CACHE_SLOTS; i++) {
++    for (i = 0u; i < sizeof(vm->fld_memo) / sizeof(vm->fld_memo[0]); i++) {
+         vm->fld_memo[i] = NULL;
+     }
+     for (i = 0u; i < (nj_u4)NJ_CLASS_CACHE_SLOTS; i++) {
