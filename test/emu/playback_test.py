@@ -6,7 +6,7 @@
                             [--kinds mp3,aac,flac,wav,amr,awb]
                             [--loads quiet,keys,...] [--seconds 40] [--gsm off|on] [--no-build]
                             [--no-memory-timing] [--allow N] [--keep-wav] [--air STALL_MS,EVERY_S]
-                            [--controls N] [--source card|data]
+                            [--controls N] [--source card|data] [--spansion]
 
 Plays noise that never repeats and follows the captured sound through it (tools/emu/continuity.py):
 silence put in, sound left out or played twice fails, whatever the phone counts. The phone's own
@@ -485,7 +485,8 @@ def session(a, name, tmp, files, failures, path=None, sock=None):
         stall, every = map(float, a.air.split(','))
         radio = bt_air.Radio(tmp / 'air', path, clock, stall, every)
         extra += ['--bt-socket', tmp / 'air']
-    run(EMU + ['start', name, '--device', f'siemens-{a.board}', '--flash', tmp / 'flash.bin', '--serial',
+    device = f'siemens-{a.board}' + ('+spansion' if a.spansion else '')
+    run(EMU + ['start', name, '--device', device, '--flash', tmp / 'flash.bin', '--serial',
                '--wav', '--sdcard', tmp / 'card', *extra])
     try:
         ph = Phone(name, a.board, uidemo.SGOLD_KEYS if a.board in SGOLD else None)
@@ -560,6 +561,7 @@ def session(a, name, tmp, files, failures, path=None, sock=None):
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument('--board', default='el71')
+    ap.add_argument('--spansion', action='store_true', help='use the S75 or C81 Spansion flash pair')
     ap.add_argument('--name')
     ap.add_argument('--output', choices=('speaker', 'headset', *WIRELESS), default='speaker')
     ap.add_argument('--source', choices=('card', 'data'), help='where to play the test tracks from')
@@ -578,6 +580,8 @@ def main():
     ap.add_argument('--air', default='150,5', help='a headset: the air stands still for MS every S seconds; '
                     'after more than 500 ms the sound must be whole again within 1.5 s')
     a = ap.parse_args()
+    if a.spansion and a.board not in ('s75', 'c81'):
+        ap.error('--spansion needs --board s75 or c81')
     if a.handover and a.output != 'sbc':
         ap.error('--handover needs --output sbc')
     name = a.name or f'{ROOT.name}-playback-{a.board}'
