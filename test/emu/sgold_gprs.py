@@ -92,7 +92,7 @@ def main():
             for path in ('/small', '/big'):
                 at = len(con.text())
                 ask(f'app-open agave http://{HOST}:{server.server_port}{path}', r'app-open: OK')
-                got = int(wait(con, r'agave: response 200 bytes=(\d+)', at, LIMIT_S)[1])
+                got = int(wait(con, r'agave: response 200 bytes=(\d+)\r?\n', at, LIMIT_S)[1])
                 wait(con, r'agave: paint \d+x\d+ ', at, LIMIT_S)
                 require(got == Pages.sent.get(path), f'{path}: {got} bytes of {Pages.sent.get(path)}')
                 print(f'gprs: {path} {got} bytes')
