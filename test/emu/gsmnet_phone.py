@@ -78,7 +78,10 @@ class Session:
 
     def messages(self):
         after = gsmnet_sms.watermark()
-        self.ask(f'sms send {self.me.number} Привет', r'sms: send 0 id=')
+        at = len(self.con.text())
+        # Once: command() repeats a line it doesn't find, and the console echoes this one in its own way.
+        emu.serial_send(self.name, f'fw89 sms send {self.me.number} Привет\r'.encode())
+        wait(self.con, r'sms: send 0 id=', at, 45)
         gsmnet_sms.verify(self.me, self.me, 'Привет', 0)     # the one that came back, the newest
         gsmnet_sms.verify(self.me, self.me, 'Привет', 2, 1)  # the one sent
         gsmnet_sms.acknowledged(after, self.me.number, self.me.number, 1)
