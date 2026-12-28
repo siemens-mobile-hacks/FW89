@@ -200,8 +200,12 @@ static void counter(fw89_screen *s, const struct list_w *w) {
 		int room = UI_SCREEN_W - 2 * lv_obj_get_style_pad_left(s->header, 0) -
 		           lv_obj_get_style_pad_column(s->header, 0) - count.x;
 		enum ui_type type = name.x > room ? UI_T_CAPTION_STRONG : UI_T_TITLE;
-		lv_obj_set_style_text_font(title, ui_font(type), 0);
-		lv_obj_set_height(title, ui_line(type));
+		/* LVGL redraws the title even when nothing changes. */
+		if (lv_obj_get_style_text_font(title, 0) != ui_font(type) ||
+		        lv_obj_get_style_height(title, 0) != ui_line(type)) {
+			lv_obj_set_style_text_font(title, ui_font(type), 0);
+			lv_obj_set_height(title, ui_line(type));
+		}
 	}
 	lv_label_set_text(s->counter, buf);
 	lv_obj_set_hidden(s->counter, false);
