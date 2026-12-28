@@ -576,6 +576,7 @@
 .bss libarch.a ssd1286.o .bss.gram_mode 0x84158 8
 .bss libarch.a tpu.o .bss.burst_handler 0xb8fbc 8
 .bss libarch.a tpu.o .bss.clocked 0xb8fb4 8
+.bss libarch.a tpu.o .bss.corrected_ticks 0xd3e7c 8
 .bss libarch.a tpu.o .bss.first_late_mid 0xb8f94 8
 .bss libarch.a tpu.o .bss.frame_arg 0xb8f84 8
 .bss libarch.a tpu.o .bss.frame_handler 0xb8f8c 8
@@ -4883,7 +4884,7 @@
 .text libarch.a l1_afc_track.o .text.l1_afc_word_fresh 0x452430 80
 .text libarch.a l1_afc_track.o .text.l1_afc_word_taken 0x452480 20
 .text libarch.a l1_agc.o .rodata.ids 0x48d8d4 8
-.text libarch.a l1_agc.o .text.gsm_l1_band_mask 0x447d08 104
+.text libarch.a l1_agc.o .text.gsm_l1_band_mask 0x48e3d0 112
 .text libarch.a l1_agc.o .text.l1_agc_gain 0x447e40 96
 .text libarch.a l1_agc.o .text.l1_agc_load 0x447d70 136
 .text libarch.a l1_agc.o .text.l1_agc_mean 0x447f58 44
@@ -4893,7 +4894,7 @@
 .text libarch.a l1_agc.o .text.l1_agc_pace_start 0x447ea0 52
 .text libarch.a l1_agc.o .text.l1_agc_power 0x4480bc 100
 .text libarch.a l1_agc.o .text.l1_agc_scan_rxlev 0x447f84 72
-.text libarch.a l1_agc.o .text.l1_agc_scanned 0x448120 176
+.text libarch.a l1_agc.o .text.l1_agc_scanned 0x48e440 208
 .text libarch.a l1_agc.o .text.l1_agc_start 0x44805c 96
 .text libarch.a l1_agc.o .text.l1_agc_status 0x447df8 72
 .text libarch.a l1_agc.o .text.l1_agc_temperature 0x447ed4 44
@@ -4910,9 +4911,11 @@
 .text libarch.a l1_agc_cal.o .rodata.l1_agc_block_id 0x48df74 16
 .text libarch.a l1_agc_cal.o .rodata.l1_agc_parse 0x48df0c 12
 .text libarch.a l1_agc_cal.o .text.hold 0x4524b8 68
+.text libarch.a l1_agc_cal.o .text.l1_agc_chip_bands 0x48e5b4 16
 .text libarch.a l1_agc_cal.o .text.l1_agc_next_for 0x452df8 892
 .text libarch.a l1_agc_cal.o .text.l1_agc_parse 0x4525c0 1688
 .text libarch.a l1_agc_cal.o .text.l1_agc_power_x8 0x452ca4 340
+.text libarch.a l1_agc_cal.o .text.l1_agc_scan_correction 0x48e5a8 12
 .text libarch.a l1_agc_cal.o .text.l1_agc_settled 0x453174 84
 .text libarch.a l1_agc_cal.o .text.l1_agc_temperature_dk 0x452c58 76
 .text libarch.a l1_agc_cal.o .text.nominal 0x4524fc 144
@@ -5257,7 +5260,7 @@
 .text libarch.a l1_windows.o .text.l1_win_neighbour 0x450da8 32
 .text libarch.a l1_windows.o .text.l1_win_rx 0x450c34 100
 .text libarch.a l1_windows.o .text.l1_win_sorted 0x450850 160
-.text libarch.a l1_windows.o .text.l1_win_tx 0x450dc8 128
+.text libarch.a l1_windows.o .text.l1_win_tx 0x48e510 152
 .text libarch.a l1_windows.o .text.publish_tger 0x450758 16
 .text libarch.a l1_windows.o .text.slots_write 0x450768 76
 .text libarch.a l1_windows.o .text.win_end 0x450804 76
@@ -5521,6 +5524,7 @@
 .text libarch.a rf_sgold.o .text.hal_rf_transmit 0x4465e8 136
 .text libarch.a rf_sgold.o .text.hal_rf_transmit_aux 0x4464f4 32
 .text libarch.a rf_sgold.o .text.hal_rf_transmit_aux_bytes 0x446514 32
+.text libarch.a rf_sgold.o .text.hal_rf_tx_layout 0x48e3c4 12
 .text libarch.a rf_sgold.o .text.pmb_word 0x446480 96
 .text libarch.a rf_sgold.o .text.tunes 0x446444 56
 .text libarch.a route_script.o .rodata.direct 0x357d8c 20
@@ -6463,7 +6467,7 @@
 .text libarch.a tpu.o .text.hal_tpu_counter 0x44638c 28
 .text libarch.a tpu.o .text.hal_tpu_crash_stop 0x204de0 68
 .text libarch.a tpu.o .text.hal_tpu_first_late_mid 0x4461cc 32
-.text libarch.a tpu.o .text.hal_tpu_frame_ticks 0x446368 36
+.text libarch.a tpu.o .text.hal_tpu_frame_ticks 0x48e394 48
 .text libarch.a tpu.o .text.hal_tpu_init 0x2fd858 244
 .text libarch.a tpu.o .text.hal_tpu_irq_attach 0x2fdb8c 96
 .text libarch.a tpu.o .text.hal_tpu_irq_enable 0x2fdbec 24
@@ -6479,7 +6483,7 @@
 .text libarch.a tpu.o .text.hal_tpu_stop 0x2fd964 56
 .text libarch.a tpu.o .text.hal_tpu_strobe 0x446224 36
 .text libarch.a tpu.o .text.hal_tpu_transmitting 0x204e24 92
-.text libarch.a tpu.o .text.on_frame 0x2fd7d4 132
+.text libarch.a tpu.o .text.on_frame 0x48e2d4 192
 .text libarch.a tpu.o .text.on_mid 0x446138 148
 .text libarch.a turnoff.o .rodata.names 0x35802c 44
 .text libarch.a turnoff.o .rodata.pmic_turnoff_decode 0x357f78 24
