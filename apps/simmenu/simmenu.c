@@ -1,5 +1,7 @@
 /* SPDX-License-Identifier: MIT */
 #include <errno.h>
+#include <pthread.h>
+#include <stdatomic.h>
 #include <stdlib.h>
 
 #include <fw89/fw89.h>
@@ -9,7 +11,58 @@ struct state {
 	const char *text;
 	int count;
 	unsigned selected;
+	fw89_timer *poll;
+	fw89_app *app;
+	atomic_uint users;
+	atomic_bool ready;
+	bool acknowledge;
+	int result;
 };
+
+static void release(struct state *m) {
+	if (atomic_fetch_sub(&m->users, 1) == 1) {
+		fw89_sim_menu_close(m->menu);
+		free(m);
+	}
+}
+
+static void *request(void *ctx) {
+	struct state *m = ctx;
+	if (m->acknowledge)
+		fw89_sim_menu_done(m->menu);
+	else
+		m->result = fw89_sim_menu_select(m->menu, m->selected, &m->text);
+	atomic_store(&m->ready, true);
+	release(m);
+	return NULL;
+}
+
+static void complete(void *ctx);
+
+/* Closing the app drops only the UI's reference. The card still gets its
+ * response even if the user has already left the menu. */
+static bool start(fw89_screen *s, bool acknowledge) {
+	struct state *m = fw89_screen_ctx(s);
+	m->acknowledge = acknowledge;
+	atomic_store(&m->ready, false);
+	m->poll = fw89_timer_start(fw89_screen_app(s), 40, true, complete, m);
+	if (!m->poll)
+		return false;
+	pthread_attr_t attr;
+	pthread_t worker;
+	pthread_attr_init(&attr);
+	pthread_attr_setstacksize(&attr, 8192);
+	pthread_attr_setdetachstate(&attr, PTHREAD_CREATE_DETACHED);
+	atomic_fetch_add(&m->users, 1);
+	int err = pthread_create(&worker, &attr, request, m);
+	pthread_attr_destroy(&attr);
+	if (err) {
+		fw89_timer_stop(m->poll);
+		m->poll = NULL;
+		release(m);
+	}
+	return !err;
+}
 
 static void display(fw89_screen *s) {
 	struct state *m = fw89_screen_ctx(s);
@@ -27,8 +80,9 @@ static bool key(fw89_screen *s, const struct fw89_key *k) {
 
 static void done(fw89_screen *s) {
 	struct state *m = fw89_screen_ctx(s);
-	fw89_sim_menu_done(m->menu);
 	m->text = NULL;
+	if (!start(s, true))
+		fw89_sim_menu_done(m->menu);
 }
 
 static const struct fw89_screen_def info = {.id = "siminfo", .build = display,
@@ -60,15 +114,31 @@ static void build(fw89_screen *s) {
 
 static void select_item(fw89_screen *s, unsigned i) {
 	struct state *m = fw89_screen_ctx(s);
-	if (m->count <= 0 || i >= (unsigned)m->count)
+	if (m->poll || m->count <= 0 || i >= (unsigned)m->count)
 		return;
 	m->selected = i + 1;
-	if (fw89_sim_menu_select(m->menu, m->selected, &m->text)) {
+	if (!start(s, false))
+		fw89_error(fw89_tr("simmenu.failed"));
+}
+
+static void complete(void *ctx) {
+	struct state *m = ctx;
+	if (!atomic_load(&m->ready))
+		return;
+	fw89_timer_stop(m->poll);
+	m->poll = NULL;
+	if (m->acknowledge)
+		return;
+	if (m->result == -ENODATA) {
+		fw89_toast(fw89_tr("ui.done"), FW89_ICON_CHECK);
+		return;
+	}
+	if (m->result) {
 		fw89_error(fw89_tr("simmenu.failed"));
 		return;
 	}
-	if (!fw89_screen_push(fw89_screen_app(s), &info, m))
-		done(s);
+	if (!fw89_screen_push(m->app, &info, m))
+		fw89_sim_menu_done(m->menu);
 }
 
 static const struct fw89_screen_def list = {.id = "simmenu", .build = build,
@@ -78,6 +148,9 @@ static int create(fw89_app *app) {
 	struct state *m = calloc(1, sizeof(*m));
 	if (!m)
 		return -ENOMEM;
+	m->app = app;
+	atomic_init(&m->users, 1);
+	atomic_init(&m->ready, false);
 	fw89_app_set_data(app, m);
 	m->count = fw89_sim_menu_open(&m->menu);
 	return fw89_screen_push(app, &list, m) ? 0 : -ENOMEM;
@@ -85,9 +158,10 @@ static int create(fw89_app *app) {
 
 static void destroy(fw89_app *app) {
 	struct state *m = fw89_app_data(app);
-	if (m)
-		fw89_sim_menu_close(m->menu);
-	free(m);
+	if (m) {
+		fw89_timer_stop(m->poll);
+		release(m);
+	}
 }
 
 const struct fw89_app_def fw89_app_simmenu = {.id = "simmenu", .name = "simmenu.name",

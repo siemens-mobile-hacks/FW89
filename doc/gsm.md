@@ -739,6 +739,13 @@ Tests: `platform.test_sim_info`, `osmocom.sim_files` and `osmocom.detach` (the r
 `apps.sim_decode` (ATR, services, status words, the judgement), `ui.developer.*`, and `sim-info` in the emulator
 (`test/emu/sim_info_test.py`).
 
+### Packet system information and attach errors
+
+On a cell without PBCCH, Packet SI 13 on PACCH updates the same cell options, T3168,
+T3192 and power parameters as SI 13 on BCCH. After five unanswered attach attempts the
+local failure is reported as network failure (17). A received ATTACH REJECT keeps the
+network's cause.
+
 ## SIM Toolkit
 
 `third_party/siegsm/src/stk.c` talks to the card as the [stock](hw/stock-sim.md#6-sim-toolkit) does;
@@ -746,6 +753,9 @@ Tests: `platform.test_sim_info`, `osmocom.sim_files` and `osmocom.detach` (the r
 work for seconds (host tests `platform.test_stk`, `osmocom.sms_rp`, `telephony.toolkit`; emulator test
 `sim-menu`).
 
+- **Menu:** a worker selects an item or acknowledges a displayed text. Only one request
+  per menu can be in flight. A successful selection with no proactive command (90 00)
+  shows *Done*. The worker retains the menu until the exchange ends if the user leaves.
 - **Profile:** a phase 2+ card gets TERMINAL PROFILE once after each start, also after a reset that
   [repaired a lost answer](hw/sim.md). It names only what is done: the menu, texts, polls and messages
   for the card, and REFRESH. No call control.

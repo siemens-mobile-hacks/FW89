@@ -425,8 +425,10 @@ restart the same way with their own stock's reset
 The supplies stay on and the PMIC keeps the phone
 running through the reset; the boot ROM and the bootcore start the flash's firmware again. A
 RAM-boot FW89 can't be reloaded that way, so the phone comes back in its stock firmware. Before the
-sync powerd leaves an empty `/data/fw89var/.restart`. The next start removes it and doesn't take a
-cable that is in for the start reason, so the phone comes back in normal mode; a battery at or below
+sync powerd leaves an empty `/data/fw89var/.restart`. The next start removes it. On SGOLD2
+the pair of retained SRAM words written just before the SCU reset confirms a restart. A request
+that ended in a power cut is logged as `requested but no warm reset`. Only a confirmed restart
+overrides the cable start reason. A battery at or below
 the start minimum still gives charge-only mode, or a switch-off without a supply. Console:
 `powerd: restart request`, `powerd: sync`, `power: restart`. No SGOLD phone's restart is proven yet, so
 their next start also says how it went, from the SCU's reset status: `powerd: restart worked, reset status

@@ -757,7 +757,7 @@ own bursts are left.
 | When | multiframe positions 12, 13 and 25: the idle frame of a full-rate channel on an even or odd timeslot and of the half-rate subchannels | A0BADF32, A0B160F8 |
 | The frames | three steps: one frame before the idle frame, in it, and two after it | A0C81998, A0C819CC; A0B15D5C, A0B15D7E, A0B15DA0 |
 | Their lengths | the idle frame starts **1948 ticks** early (0x4458 − 0x15AC − 10000) and is that much longer; its INT1 is at tick 10948 | A8F1A0E8 |
-| FCCH | the DSP's search with flags 0x80 and the words 1, 0x73, 0x21; the receiver is open from tick 598 to 0x2E6C, a frame and 160 bits | A0B16474, A0A73C9A, A0CB9A78 |
+| FCCH | the DSP's search on pipe 0 with the words 1, 0x73, 0x21; the receiver is open from tick 598 to 0x2E6C, a frame and 160 bits | A0B16474, A0A73C9A, A0CB9A78 |
 | Its place | (word 90 − 6) × 8 ticks, taken from −5 bits to 10000 + 32 ticks and clipped at 10000; COM_STATUS bit 3 means nothing found, bit 4 found | A0B15BA8, A0A754C6 |
 | How often | up to **11** idle frames; by then every FCCH has gone by once | A0B15926 |
 | SCH | two idle frames on, 52 frames, at the same place | A0B16454, A0A73CFC, A0CB99E8 |
@@ -765,8 +765,25 @@ own bursts are left.
 | Which cells | RR asks for the six strongest one after the other, 4 s each; three searches in vain drop a cell. A cell whose frame times are known is read at its next SCH without the FCCH search | A0DB00EE, A0D4540C, A0D461F6, A0DB0274 |
 | SDCCH | its free frames are enough for the ordinary search of fact 33, held between two blocks | A0A6CABE, A0A6CCF8 |
 
+**The search's DSP flag on SGOLD2.** EL71 A0A74E5E and A0A74E9A both pass 0x80 to
+`dsp_signal_communication_flags` (A0A76344). It can wake the DSP, but A0A76356–A0A76358 test only
+the low three bits and branch past **both** the COM_SET write at A0A7635E and the SCU interrupt
+pulse at A0A76362–A0A76366 for this value. The 0x80 is also given to the command log at A0A763D0,
+where it inhibits idle. The FCCH command itself (A0A74E70, called from A0B16474) uses flag 1
+at A0A74E84, then waits for pipe 0 (A0A746E2, budget 100 STM ticks). Layer 1 keeps the DSP awake
+across the channel. It leaves the preparation flag alone and tracks the command reply asynchronously.
+
 **FW89** (`l1_neighbour.c`) uses the same frames, windows and limits. Its own choices:
 
+- On SGOLD2 a traffic or packet channel starts preparing the next ordinary window at tick
+  8576, after the monitor ends at 8398. The two shifted frames retain their own INT1 times.
+  A frame start already past the stock's 2166-tick limit skips the search. The serving
+  channel keeps its full frame. The TPU driver reuses unchanged event words and RF slots
+  independently in the two banks, invalidated when it clears RAM. A transmit ramp is reused
+  only for identical band, power level, channel correction index, antenna, set, battery and
+  temperature inputs under the same calibration.
+- At release `telephony: sacch missing=... crc_bad=...` distinguishes absent DSP results
+  from decoded blocks the DSP marked bad. Both count towards radio link failure.
 - Layer 1 picks the cell: of the six strongest in the last report the one searched longest ago. It
   looks for the FCCH each time, so that a cell takes up to 13 idle frames, 1.6 s, and all six 9.4 s.
 - After an SCH that couldn't be read the rest of the 11 windows is used before the cell counts as

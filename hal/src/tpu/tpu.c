@@ -12,6 +12,8 @@
 #include <hal/tpu.h>
 #include <pmb887x.h>
 
+#include "bank.h"
+
 #define RAM_WORDS      1024u
 #define RF_RAM         64u /* first RF control RAM word */
 #define SLOT_WORDS     4u
@@ -28,6 +30,8 @@ static volatile uint32_t tx_next, tx_now;
 
 static hal_irq_handler_t burst_handler;
 static bool clocked;
+static struct tpu_bank banks[HAL_TPU_BANKS];
+static uint32_t telegrams[HAL_TPU_BANKS][HAL_TPU_RF_SLOTS];
 
 static volatile uint32_t late_frame, late_mid, late_commit;
 static volatile uint32_t first_late_mid;
@@ -55,6 +59,11 @@ void hal_tpu_init(uint32_t ticks) {
 	TPU_RFCON2 = 0;
 	for (unsigned int i = 0; i < RAM_WORDS; i++)
 		TPU_RAM(i) = 0;
+	for (unsigned int bank = 0; bank < HAL_TPU_BANKS; bank++) {
+		banks[bank].count = 0;
+		for (unsigned int i = 0; i < HAL_TPU_RF_SLOTS; i++)
+			telegrams[bank][i] = 0;
+	}
 	TPU_GSMCLK1 = 1u << TPU_GSMCLK1_K_SHIFT;
 	TPU_GSMCLK2 = 4u << TPU_GSMCLK2_L_SHIFT;
 	TPU_GSMCLK3 = TPU_GSMCLK3_INIT;
@@ -132,6 +141,8 @@ void hal_tpu_publish(unsigned int bank, const struct hal_tpu_event *events, size
 	if (bank >= HAL_TPU_BANKS || n > HAL_TPU_MAX_EVENTS)
 		return;
 	for (size_t i = 0; i < n; i++) {
+		if (!tpu_event_changed(&banks[bank], i, &events[i]))
+			continue;
 		uint32_t trig = events[i].triggers;
 		unsigned int slot = trig & 0x3Fu;
 		/* Triggers 8..27 of bank 1 are slots 20..39 (fact 7). */
@@ -143,6 +154,7 @@ void hal_tpu_publish(unsigned int bank, const struct hal_tpu_event *events, size
 		TPU_RAM(w + 1) = events[i].tick | (uint32_t)((trig >> 25) & 1u) << 15;
 		TPU_RAM(w + 2) = trig & 0xFFFFu;
 	}
+	banks[bank].count = n;
 	if (hal_tpu_commit_late(TPU_COUNTER, TPU_OVERFLOW, corrected_ticks))
 		late_commit++;
 	TPU_EAPT = first + n * EVENT_WORDS;
@@ -156,6 +168,12 @@ void hal_tpu_slot(unsigned int bank, unsigned int slot, uint32_t telegram, unsig
 
 	if (bank >= HAL_TPU_BANKS || slot >= HAL_TPU_RF_SLOTS || bytes < 1 || bytes > 3)
 		return;
+	/* Valid keys are nonzero, including a telegram of all zero bytes. */
+	uint32_t key = bytes << 24 | (telegram & 0xFFFFFFu);
+
+	if (telegrams[bank][slot] == key)
+		return;
+	telegrams[bank][slot] = key;
 	/* Control: bits 5:4 = bytes - 1, strobe 0, bit 9 MSB first (fact 7). */
 	TPU_RAM(w) = 0x0300u | (bytes - 1u) << 4;
 	for (unsigned int i = 0; i < 3; i++)
