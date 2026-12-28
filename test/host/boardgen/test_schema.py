@@ -328,8 +328,6 @@ class Overlay(Base):
                      ('wake_external = true', 'wake_external = 1'))
         self.refused('unknown key "usb.clk48m"', 'c81', ('clk48m_div2 = true', 'clk48m = true'))
         self.refused('"radio.tx" must be one of s75', 'c81', (r'^tx = "s75"', 'tx = "s68"'))
-        self.refused('"radio.afc_save" must be true or false', 'c81',
-                     ('afc_save = false', 'afc_save = 0'))
         self.refused('"light.interlock" = "none", but bsp board siemens-c81 has a W2182', 'c81',
                      (r'^interlock = .*\n', ''))
         self.refused('must rise in mV and fall in used capacity', 'el71',

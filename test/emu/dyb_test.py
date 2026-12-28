@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
-"""Boot the installed S75 image with stock volumes and every Spansion sector protected, then
+"""Boot the image on an S75's or C81's flash with the stock volumes and every Spansion sector protected, then
 uninstall and install a package: each sector of the apps area and of EXIT, the crash log, is
 unprotected only around its own write, and the kept regions are never written."""
 import argparse
@@ -12,7 +12,7 @@ import sys
 
 import data_image
 from board_detect_test import log_of, wait
-from ramboot_test import DYB_WRITE, s75_dyb_sectors
+from ramboot_test import DYB_WRITE, amd_sector, dyb_sectors
 from uidemo import EMU, ROOT, emu_ok, run
 
 
@@ -28,7 +28,7 @@ def check_trace(lines, fm, expected, apps_end):
     kept = [regions[r['name']] for r in fm['flash']['region'] if r['kind'] == 'kept']
     apps = next(regions[r['name']] for r in fm['flash']['region'] if r['kind'] == 'apps')
     apps = range(apps.start, apps_end - base)
-    guarded = {'apps': (apps, 0x20000), 'EXIT': (regions['EXIT'], 0x8000)}
+    guarded = {'apps': apps, 'EXIT': regions['EXIT']}
     actual, writes, opened = [], dict.fromkeys(guarded, 0), None
     for line in lines:
         if '[FLASH' not in line:
@@ -36,7 +36,9 @@ def check_trace(lines, fm, expected, apps_end):
         m = DYB_WRITE.search(line.rstrip())
         if m:
             sector, clear = int(m[3], 16), m[4] == 'unprotected'
-            area = next((n for n, (r, size) in guarded.items() if sector in r[::size]), None)
+            area = next((n for n, r in guarded.items() if sector in r), None)
+            if sector != amd_sector(sector):
+                sys.exit(f'FAIL: {line.strip()}: no sector starts there')
             if area:
                 if opened != (None if clear else sector):
                     sys.exit(f'FAIL: {line.strip()} with {opened} open')
@@ -52,8 +54,8 @@ def check_trace(lines, fm, expected, apps_end):
             at = int(m[1], 16)
             if any(at in r for r in kept):
                 sys.exit(f'FAIL: {line.strip()} in a kept region')
-            for r, size in guarded.values():
-                if at in r and at // size * size != opened:
+            for r in guarded.values():
+                if at in r and amd_sector(at) != opened:
                     sys.exit(f'FAIL: {line.strip()} with {opened} open')
     if set(actual) != expected or len(actual) != len(expected):
         sys.exit(f'FAIL: {len(actual)} DYB clears, unexpected {set(actual) - expected}, '
@@ -65,30 +67,31 @@ def check_trace(lines, fm, expected, apps_end):
 
 def main():
     p = argparse.ArgumentParser(description=__doc__)
-    p.add_argument('--board', choices=['s75'], required=True)
-    p.add_argument('--name', default='s75-dyb')
+    p.add_argument('--board', choices=['s75', 'c81'], required=True)
+    p.add_argument('--name')
     p.add_argument('--no-build', action='store_true')
     a = p.parse_args()
+    a.name = a.name or f'dyb-{a.board}'
     if not a.no_build:
-        run([sys.executable, str(ROOT / 'tools/fw89.py'), 'build', '--board', 's75', '--debug'])
-    out = ROOT / 'build/s75-debug'
+        run([sys.executable, str(ROOT / 'tools/fw89.py'), 'build', '--board', a.board, '--debug'])
+    out = ROOT / f'build/{a.board}-debug'
     fm = json.loads((out / 'gen/flashmap.json').read_text())
     ffs = [(v['name'], v['start'] - fm['flash']['base'], v['size']) for v in fm['stock_ffs']]
-    expected = set(s75_dyb_sectors(ffs))
+    expected = set(dyb_sectors(ffs))
     # The installed image starts at 0008. Preserve the stock FFS instead of formatting it.
     flash = out / f'{a.name}-stock.bin'
-    image = (out / 'fw89-s75.img').read_bytes()
-    data = bytearray(Path(os.environ['FW89_FULLFLASH_S75']).read_bytes())
+    image = (out / f'fw89-{a.board}.img').read_bytes()
+    data = bytearray(Path(os.environ[f'FW89_FULLFLASH_{a.board.upper()}']).read_bytes())
     data[0x80000:0x80000 + len(image)] = image
     flash.write_bytes(data)
-    data_image.install_default_packages('s75', flash, out / 'gen/flashmap.json')
-    run(EMU + ['start', a.name, '--device', 'siemens-s75+spansion-dyb', '--flash', flash,
+    data_image.install_default_packages(a.board, flash, out / 'gen/flashmap.json')
+    run(EMU + ['start', a.name, '--device', f'siemens-{a.board}+spansion-dyb', '--flash', flash,
                '--serial', '--trace', 'FLASH*'])
     try:
         if not wait(a.name, re.compile(rb'fw89_main: ui 0'), 100):
-            sys.exit('FAIL: S75 did not reach the UI')
+            sys.exit('FAIL: the UI did not start')
         for command, pattern in [('fw89 logs flush', r'logs: flush 0'),
-                                 ('cat /data/fw89var/logs/dmesg.log', r'FW89 \S+ board=s75'),
+                                 ('cat /data/fw89var/logs/dmesg.log', rf'FW89 \S+ board={a.board}'),
                                  ('cp /app/bin/calculator.elf /data/calculator.elf; echo rc=$?',
                                   r'rc=0'),
                                  ('fw89 terminal mirror', r'terminal: OK'),

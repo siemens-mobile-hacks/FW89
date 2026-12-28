@@ -91,6 +91,10 @@ DYB_GUARD = 'cfi_amd_dyb_allowed'
 APPS_DYB = 'hal_cfi_apps_dyb'
 APPS_DYB_SCOPE = 'cfi_amd_apps_sector'
 APPS_OPENED = 'cfi_apps_opened'
+# The storage's (flash images only): a sector of the region FW89's own disk has.
+DISK_DYB = 'hal_cfi_disk_dyb'
+DISK_DYB_SCOPE = 'cfi_amd_disk_sector'
+DISK_OPENED = 'cfi_disk_opened'
 # The crash writer's (flash images only, CRASH_WRITER): a sector of EXIT.
 EXIT_DYB = 'cfi_exit_dyb'
 AMD_PREFIX = 'cfi_amd_'
@@ -369,6 +373,8 @@ def check_amd(funcs, addresses, stock=STOCK_FFS):
     senders = [(DYB_CLEAR, DYB_SCOPE, stock)]
     if APPS_DYB in funcs:
         senders.append((APPS_DYB, APPS_DYB_SCOPE, APPS_OPENED))
+    if DISK_DYB in funcs:
+        senders.append((DISK_DYB, DISK_DYB_SCOPE, DISK_OPENED))
     calls = [(AMD_GUARD, DYB_GUARD)]
     for sender, scope, region in senders:
         calls += [(sender, scope), (scope, region), (scope, GUARD[1]),
@@ -383,7 +389,7 @@ def check_amd(funcs, addresses, stock=STOCK_FFS):
         if checks and writes and checks[0] > writes[0]:
             errors.append(f'{sender}: sends commands before {scope}')
     for name in sorted(n for n in funcs
-                       if n.startswith(AMD_PREFIX) or n in (DYB_CLEAR, APPS_DYB)):
+                       if n.startswith(AMD_PREFIX) or n in (DYB_CLEAR, APPS_DYB, DISK_DYB)):
         lines = funcs[name]
         for i in halfword_stores(lines):
             errors.append(f'{name}: stores a halfword ({lines[i].strip()}); only {GUARD[0]} may')
@@ -461,6 +467,7 @@ def check(elf, *, sgold_flash=False, s66_full=False, s66_ram=False):
         bounds = S66_FFS if s66_full or s66_ram else STOCK_FFS
         addresses = addresses_of(elf, GUARD + (bounds, AMD_GUARD, DYB_SCOPE, DYB_GUARD,
                                                  APPS_DYB_SCOPE, APPS_OPENED,
+                                                 DISK_DYB_SCOPE, DISK_OPENED,
                                                  'cfi_amd_protected', '_sramfunc', '_eramfunc'))
         errors += check_guard(funcs, {k: addresses.get(k, -1) for k in GUARD})
         if AMD_GUARD in names:

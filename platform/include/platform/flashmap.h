@@ -151,10 +151,13 @@ const char *flashmap_shares_partition(uint32_t addr, uint32_t len);
  * unprotected: the driver unlocks each for its operation. After flashmap_init().
  */
 unsigned flashmap_protected(uint32_t addr, uint32_t len);
+/* Those of them that stay protected as far as is known: not the ones whose volatile DYB FW89 may
+ * clear and hasn't tried to (flashmap_prepare_disk()). */
+unsigned flashmap_held(uint32_t addr, uint32_t len);
 /*
  * The lowest block, at LOWEST or above it, from which on to the data region's end no block is
- * protected; the region's end if its last one is. Asking an AMD chip takes stores to the sector, and
- * the apps area is mapped read-only: OPEN maps a block of it for them (0, or it counts as
+ * held (flashmap_held()); the region's end if its last one is. Asking an AMD chip takes stores to
+ * the sector, and the apps area is mapped read-only: OPEN maps a block of it for them (0, or it counts as
  * protected), CLOSE maps it back (platform/memprot.h). The caller keeps programs and erases out
  * meanwhile (the chip takes no autoselect during one in another bank). After flashmap_init().
  */
@@ -176,8 +179,14 @@ int platform_volume_pack(const char *mount, uint32_t blocks, uint32_t *live);
 int platform_volume_extents(int fd, uint32_t (*piece)[2], uint32_t max, uint32_t *count,
         uint8_t *tail, uint32_t tail_max, uint32_t *tail_len);
 
-/* At stock mount only. Return sectors still protected after verified S75 DYB clears. */
+/* At stock mount only. Return sectors still protected after verified DYB clears (S75, C81). */
 unsigned flashmap_prepare_stock(uint32_t addr, uint32_t len, unsigned *cleared);
+/* Flash images: the same for FW89's own disk, at its mount and before anything of it is erased. With
+ * a sector still protected, those it cleared are protected again. */
+unsigned flashmap_prepare_disk(uint32_t addr, uint32_t len, unsigned *cleared);
+/* Protects again what the two above cleared in a part the data region is about to lose: how many
+ * sectors it couldn't. */
+unsigned flashmap_protect_again(uint32_t addr, uint32_t len);
 
 /*
  * The write-refusal test (fw89 flash-refuse): asks the NOR driver to program 0xFFFF words, which

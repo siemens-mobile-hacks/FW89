@@ -158,7 +158,7 @@ emu_tests() {
 	# E71: a sub-range move saved into EEFULL 5436 and taken at the next start (D130 amended
 	# 2026-12-18). S75 (SG layout) and EL71: a learning sample saved into EEFULL 5439 (D132 and
 	# D137 amended 2026-12-19).
-	emu_test eefull "e71 s75 el71" '^(e71:|s75:|el71:|FAIL|PASS)' test/emu/eefull_test.py --no-build
+	emu_test eefull "e71 s75 el71 c81" '^(e71:|s75:|el71:|c81:|FAIL|PASS)' test/emu/eefull_test.py --no-build
 	# One start of each phone, its main functions checked; the default level is this test alone.
 	emu_test phone-smoke "$MAIN_BOARDS $SGOLD_BOARDS" '^(smoke|skipped|PASS|FAIL)' \
 		test/emu/phone_smoke.py --no-build
@@ -498,12 +498,12 @@ emu_tests() {
 	# /data/fw89var after a restart, and a panic stops the phone with no restart
 	emu_test logs 'el71 s75 s68 c81' '^(logs|FAIL|PASS)' test/emu/logs_test.py --no-build
 	emu_test crash-now 'el71 s75 c81' '^(crash-now|FAIL|PASS)' test/emu/crash_now_test.py --no-build
-	emu_test logs-spansion s75 '^(logs|FAIL|PASS)' test/emu/logs_test.py --no-build --spansion
+	emu_test logs-spansion 's75 c81' '^(logs|FAIL|PASS)' test/emu/logs_test.py --no-build --spansion
 	# A wired headset takes AC_TX and AC_RX from the console's UART and gives them back
 	emu_test headset-uart 'el71 s75 c81' '^(headset|console|FAIL|PASS)' test/emu/headset_uart_test.py --no-build
 	# Every kind of hang and of a crash inside the crash path leaves its report in EXIT
 	emu_test --parts 'hang panic flash sleep off' hang 'el71 s75 c81' '^(hang|FAIL|PASS)' test/emu/hang_test.py --no-build
-	emu_test --parts 'hang panic flash sleep off' hang-spansion s75 '^(hang|FAIL|PASS)' test/emu/hang_test.py --no-build --spansion
+	emu_test --parts 'hang panic flash sleep off' hang-spansion 's75 c81' '^(hang|FAIL|PASS)' test/emu/hang_test.py --no-build --spansion
 	# D127: /data filled by a thread at 100 (the console's fill; the S66's OBEX push into obexd)
 	# without a "wdt:" missed or late line, and powerd's longest heartbeat gap under 2.5 s
 	emu_test disk-fill 'el71 s66' '^(fill|big|push|wdt|off|FAIL|PASS)' test/emu/disk_fill_test.py --no-build
@@ -638,7 +638,7 @@ emu_tests() {
 	# emulator), and updates that are refused. The S68 has no card slot.
 	emu_test update-card 'el71 e71 s75 c81' '^(ok|FAIL|PASS)' test/emu/update_test.py --no-build --case card
 	emu_test update-data 'el71 e71 s75 s68 c81' '^(ok|FAIL|PASS)' test/emu/update_test.py --no-build --case data
-	emu_test update-dyb s75 '^(ok|FAIL|PASS)' test/emu/update_test.py --no-build --case dyb
+	emu_test update-dyb 's75 c81' '^(ok|FAIL|PASS)' test/emu/update_test.py --no-build --case dyb
 	emu_test update-refused 'el71 e71 s75 s68 c81' '^(ok|FAIL|PASS)' \
 		test/emu/update_test.py --no-build --case refused
 	emu_test update-ram-card 'el71 e71' '^(ok|FAIL|PASS)' test/emu/update_test.py --no-build --case ram-card
@@ -957,7 +957,7 @@ emu_tests() {
 	# pauses in the phone's time)
 	emu_test --parts 'erase resize stock' erase-drives 'el71 s75 s68 c81' '^(stock|packages|cancel|erase|again|resize|sizes|FAIL|PASS)' \
 		test/emu/erase_drives_test.py --no-build
-	emu_test --parts stock erase-drives-spansion s75 '^(stock|sizes|FAIL|PASS)' \
+	emu_test --parts 'erase resize stock' erase-drives-spansion 's75 c81' '^(stock|packages|cancel|erase|again|resize|sizes|protection|FAIL|PASS)' \
 		test/emu/erase_drives_test.py --no-build --spansion
 	emu_test --parts 'erase resize stock' erase-drives-pair s68 '^(stock|packages|cancel|erase|again|resize|sizes|FAIL|PASS)' \
 		test/emu/erase_drives_test.py --no-build --intel-pair
@@ -973,7 +973,7 @@ emu_tests() {
 	emu_test imei 'el71 s75 s68 c81' '^(otp|spansion|eeprom|FAIL|PASS)' test/emu/imei_test.py --no-build
 	# D84: the S75 and S68 image finds its phone at start (the S75 with both its flash models),
 	# and stops on the EL71, which isn't in it
-	emu_test s75-dyb 's75' '^(FAIL|PASS)' test/emu/s75_dyb_test.py --no-build
+	emu_test dyb 's75 c81' '^(FAIL|PASS)' test/emu/dyb_test.py --no-build
 	emu_test board-detect 's75 s68 c81' '^(image|s75|s68|c81|el71|FAIL|PASS)' \
 		test/emu/board_detect_test.py --no-build
 	# A keyless cable loader reaches a phone with FW89 installed: the service hook's header

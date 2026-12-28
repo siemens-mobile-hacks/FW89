@@ -87,7 +87,7 @@ writable.
 - One erase block at a time: take the flash writers' lock (`fw89_data_hold`, on SGOLD the storage's
   bus lock), map the block uncached and writable (`memprot_flash_open`), open the NOR driver's
   window for that block alone (`hal_cfi_apps_open`), write, then close everything again.
-- On a Spansion S75 the sector's volatile protection bit (DYB) is cleared around the write and set
+- On a Spansion S75 or C81 the sector's volatile protection bit (DYB) is cleared around the write and set
   again after it. The non-volatile bits are never touched
   ([hw/s75-flash-boot.md](hw/s75-flash-boot.md)).
 - The area is mapped cached and read-only, like the core. `memprot_flash_cache()` does this for the

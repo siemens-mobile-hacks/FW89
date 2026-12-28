@@ -181,7 +181,6 @@ clk48m_div2 = true
 
 [radio]                    # doc/hw/board-c81.md facts 25-29
 tx = "s75"
-afc_save = false           # D8 approves the EEFULL save on named phones, not on this one
 
 # Charging (doc/hw/charging.md, D98): enabled once this phone's stock charging is decoded;
 # how its stock writes CHARGE_CONTROL for a current code: "clear_set", a read-modify-write that

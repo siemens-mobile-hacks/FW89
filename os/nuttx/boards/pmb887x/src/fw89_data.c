@@ -411,6 +411,35 @@ static bool g_mounted;
 /* /dev/data exists: also with an unknown layout, which only an erase may write. */
 static bool g_registered;
 
+/* A sector of FW89's disk that the flash keeps protected: the disk takes no writes. */
+static bool g_held;
+
+/* Before FW89's disk in [addr, addr + size) is written: its protected sectors are unprotected, all
+ * or none. */
+static int unprotect(uint32_t addr, uint32_t size) {
+	unsigned cleared;
+	fw89_data_hold(true);
+	const unsigned held = flashmap_prepare_disk(addr, size, &cleared);
+	fw89_data_hold(false);
+	if (held)
+		syslog(LOG_ERR, "data: the flash protects %u sectors of the disk at 0x%08lx\n", held,
+		        (unsigned long)addr);
+	else if (cleared)
+		syslog(LOG_INFO, "data: disk at 0x%08lx cleared and verified %u DYBs\n",
+		        (unsigned long)addr, cleared);
+	return held ? -EACCES : 0;
+}
+
+/* What the disk loses to the apps area, before the border moves. */
+static void protect_again(uint32_t addr, uint32_t size) {
+	fw89_data_hold(true);
+	const unsigned left = flashmap_protect_again(addr, size);
+	fw89_data_hold(false);
+	if (left)
+		syslog(LOG_ERR, "data: %u sectors at 0x%08lx left unprotected\n", left,
+		        (unsigned long)addr);
+}
+
 /* trust_blank: every block was just erased to completion here, or found so by the chip's blank
  * check (reset()), so the format need not erase them again; never for a region found erased at
  * boot, which a cut erase may have left (there the chip's blank check alone may spare an erase,
@@ -418,16 +447,25 @@ static bool g_registered;
 static int mount_single(const char *point, bool format, bool trust_blank) {
 	static char base[40];
 	char options[64];
-	snprintf(base, sizeof(base), "layout=%s,name=%s",
+	snprintf(base, sizeof(base), "layout=%s,name=%s%s",
 	        fw89_board_is(FW89_PHONE_S75) ? "sgold2" : "elka",
-	        g_layout == FLASHMAP_LEGACY_FFS ? "FFS" : "FFS_0");
+	        g_layout == FLASHMAP_LEGACY_FFS ? "FFS" : "FFS_0", g_held ? ",ro" : "");
 	snprintf(options, sizeof(options), "%s%s%s", base, format ? ",format" : "",
 	        trust_blank ? ",trustblank" : "");
 	int ret = nx_mount(DATA_DEV, point, "sieffs", 0, options);
 	/* An FW89 drive that was not erased whole when found, whose format a cut stopped (D125). */
 	if (ret == 0 && !format && !strcmp(point, "/data"))
-		storage_cut_check(DATA_DEV, point, base, !g_readonly);
+		storage_cut_check(DATA_DEV, point, base, !g_readonly && !g_held);
 	return ret;
+}
+
+static int mount_disk(void) {
+	const struct flashmap_data *map = flashmap_data();
+	g_held = unprotect(map->start, map->size) < 0;
+	/* An erased region would be formatted. */
+	if (g_held && g_layout == FLASHMAP_ERASED)
+		return -EACCES;
+	return mount_single("/data", g_layout == FLASHMAP_ERASED, false);
 }
 
 enum fw89_storage_state fw89_storage_state(void) {
@@ -467,7 +505,7 @@ static bool drive_erasable(void) {
 	if (flashmap_shares_partition(map->start, map->size))
 		return false;
 	fw89_data_hold(true);
-	const bool ok = !flashmap_protected(map->start, map->size);
+	const bool ok = !flashmap_held(map->start, map->size);
 	fw89_data_hold(false);
 	return ok;
 }
@@ -507,14 +545,42 @@ static bool may_move(uint32_t border) {
 	return false;
 }
 
-/* The data region from the lower one of the two borders on, for the erase: with a smaller apps
- * area its former end, evacuated by now, goes with the old disk. */
-static int take_apps(uint32_t border) {
-	uint32_t was = flashmap_data()->start;
-	if (border >= was)
+/* The data region from the lower one of the two borders on, every sector of it unprotected, for the
+ * erase: with a smaller apps area its former end, evacuated by now, goes with the old disk. When it
+ * fails, the border is where it was. */
+static int take_disk(uint32_t border) {
+	const struct flashmap_data *map = flashmap_data();
+	const uint32_t was = map->start;
+	if (border < was) {
+		int ret = memprot_flash_uncache(border, was - border);
+		if (!ret && flashmap_move_border(border))
+			ret = -EIO;
+		if (ret)
+			return ret;
+	}
+	int ret = unprotect(map->start, map->size);
+	if (ret && border < was && (flashmap_move_border(was) || memprot_flash_cache(border, was - border)))
+		syslog(LOG_ERR, "data: the border is not back at 0x%08lx\n", (unsigned long)was);
+	return ret;
+}
+
+/* The end of a change of the border: the new apps area is as protected as it was. */
+static int set_border(uint32_t border) {
+	const uint32_t was = flashmap_data()->start;
+	if (border == was)
 		return 0;
-	int ret = memprot_flash_uncache(border, was - border);
-	return ret ? ret : to_errno(flashmap_move_border(border));
+	if (border > was)
+		protect_again(was, border - was);
+	return to_errno(flashmap_move_border(border));
+}
+
+/* The first COUNT volumes back, after nothing was changed. */
+static void mount_back(unsigned count) {
+	g_mounted = true;
+	for (unsigned i = 0; i < count; i++)
+		if ((g_layout == FLASHMAP_STOCK ? mount_one(&fw89_board()->stock_ffs[i], NULL)
+		                                : mount_disk()) < 0)
+			g_mounted = false;
 }
 
 /* Settings > Storage > Erase drives (ui/port/sgold_format.c): the whole data region becomes one
@@ -535,7 +601,7 @@ static int reset(uint32_t border) {
 		return -EINVAL;
 	if (!drive_erasable()) {
 		syslog(LOG_ERR, "data: erase: the region shares or protects blocks, nothing erased\n");
-		return -EIO;
+		return -EACCES;
 	}
 	if (initial != FW89_STORAGE_DAMAGED) {
 		for (unsigned i = 0; i < count; i++) {
@@ -543,24 +609,23 @@ static int reset(uint32_t border) {
 			int ret = nx_umount2(point, 0);
 			if (ret < 0 && ret != -EINVAL && ret != -ENOENT) {
 				syslog(LOG_ERR, "data: erase: %s busy %d, nothing erased\n", point, ret);
-				while (i--) {
-					if ((g_layout == FLASHMAP_STOCK ? mount_one(&b->stock_ffs[i], NULL)
-					                                : mount_single("/data", false, false)) < 0)
-						g_mounted = false;
-				}
+				mount_back(i);
 				return ret;
 			}
 		}
 	}
 	g_mounted = false;
-	/* From here the whole region is FW89's single volume (writable()). */
-	g_layout = FLASHMAP_ERASED;
-	int ret = take_apps(border);
+	int ret = take_disk(border);
 	if (ret < 0) {
 		syslog(LOG_ERR, "data: erase: border 0x%08lx %d, nothing erased\n", (unsigned long)border,
 		        ret);
-		return -EIO;
+		if (ret == -EACCES && initial != FW89_STORAGE_DAMAGED)
+			mount_back(count);
+		return ret == -EACCES ? ret : -EIO;
 	}
+	/* From here the whole region is FW89's single volume (writable()). */
+	g_layout = FLASHMAP_ERASED;
+	g_held = false;
 	syslog(LOG_WARNING, "data: erasing %lu blocks at 0x%08lx\n", (unsigned long)map->blocks,
 	        (unsigned long)map->start);
 	storage_progress_begin(map->blocks, map->block >> 10);
@@ -572,8 +637,8 @@ static int reset(uint32_t border) {
 		if (ret >= 0)
 			storage_progress_block(started, erase);
 	}
-	if (ret >= 0 && border != map->start)
-		ret = to_errno(flashmap_move_border(border));
+	if (ret >= 0)
+		ret = set_border(border);
 	if (ret < 0)
 		goto fail;
 	storage_progress_phase(FW89_STORAGE_PHASE_FORMAT);
@@ -632,7 +697,7 @@ static int resize(uint32_t border) {
 	if (!may_resize(border))
 		return -EINVAL;
 	if (!drive_erasable())
-		return -EINVAL;
+		return -EACCES;
 	int ret = nx_umount2("/data", 0);
 	if (ret < 0) {
 		syslog(LOG_ERR, "data: resize: /data busy %d, nothing changed\n", ret);
@@ -647,14 +712,18 @@ static int resize(uint32_t border) {
 			return ret;
 		}
 	} else {
-		ret = take_apps(border);
+		ret = take_disk(border);
+		if (ret == -EACCES) {
+			mount_back(1);
+			return ret;
+		}
 		if (!ret) {
 			struct disk_resize d = blocks_between(border, was);
 			ret = disk_grow(&d);
 		}
 	}
-	if (!ret && border != map->start)
-		ret = to_errno(flashmap_move_border(border));
+	if (!ret)
+		ret = set_border(border);
 	storage_progress_phase(FW89_STORAGE_PHASE_CHECK);
 	if (!ret)
 		ret = mount_single(FORMAT_POINT, false, false);
@@ -693,16 +762,22 @@ int fw89_storage_resize(uint32_t border) {
 /* Before the apps area is made read-only code. */
 static void finish_release(void) {
 	uint32_t border = flashmap_data()->start, low = FW89_FLASH_APPS_MIN;
-	bool labels = false;
 	if (border == low || flashmap_move_border(low))
 		return;
 	struct disk_resize d = blocks_between(low, border);
-	for (unsigned i = 0; i < d.n; i++)
-		labels |= disk_released((const uint8_t *)(uintptr_t)(low + i * d.block), d.header);
-	if (labels && !flashmap_protected(low, border - low)) {
+	const unsigned blocks = d.n;
+	/* The partitions with a mark alone: the others are the apps area's, and stay protected. */
+	for (d.first = 0, d.n = d.per; d.first < blocks; d.first += d.per) {
+		const uint32_t at = low + d.first * d.block, size = d.per * d.block;
+		bool marked = false;
+		for (uint32_t a = at; a < at + size; a += d.block)
+			marked |= disk_released((const uint8_t *)(uintptr_t)a, d.header);
+		if (!marked || unprotect(at, size))
+			continue;
 		g_layout = FLASHMAP_ERASED; /* writable() */
 		disk_finish_release(&d);
 		g_layout = FLASHMAP_UNKNOWN;
+		protect_again(at, size);
 	}
 	if (flashmap_move_border(border))
 		syslog(LOG_ERR, "data: the border is not back at 0x%08lx\n", (unsigned long)border);
@@ -762,7 +837,7 @@ static int data_mount(void) {
 		return ret;
 	}
 	const struct flashmap_data *map = flashmap_data();
-	ret = mount_single("/data", g_layout == FLASHMAP_ERASED, false);
+	ret = mount_disk();
 	if (ret < 0) {
 		syslog(LOG_ERR, "data: FAIL mount sieffs %d\n", ret);
 		return ret;

@@ -2,13 +2,13 @@
 # SPDX-License-Identifier: MIT
 """The IMEI from the flash's OTP, and *#06# (doc/hw/imei.md; doc/ui/README.md, "About").
 
-FW89's debug image on the board's fullflash (the S75's twice), each time with the IMEI and ESN the
+FW89's debug image on the board's fullflash (the S75's and C81's twice), each time with the IMEI and ESN the
 emulator builds the OTP from given explicitly (never the phone's own: the sidecar is ignored):
   1. A test IMEI (001010123456780, test TAC 00101): the boot's "imei: <digits> (otp <pr1|secsi>,
      cfi <set>)" line has exactly it; *#06# typed in the dialler (no Call press) opens About,
      whose screenshot is test/emu/<board>/goldens/imei-about.png; Back leads to the idle screen
      and the dialler starts empty again.
-  2. S75 only: the same on siemens-s75+spansion (the AMD die), through the Secured Silicon read
+  2. S75 and C81: the same on siemens-<board>+spansion (the AMD die), through the Secured Silicon read
      ("otp secsi, cfi 0002"), and the boot goes on (the die back in read-array mode).
   3. A blank OTP (all 0xFF): the IMEI from the EEPROM (doc/hw/imei.md facts 15-20), "imei: <the
      fullflash's own EELITE 76, decrypted here by tools/imei_cipher.py> (eeprom 76; otp blank;
@@ -176,16 +176,16 @@ def check(a, base):
         data_image.args(a.board, out / 'gen/flashmap.json'))
     name = a.name or f'imei-{a.board}'
     one_run(a, flash, name, f'siemens-{a.board}', 'otp', failures)
-    if a.board == 's75':
+    if a.board in ('s75', 'c81'):
         # The Spansion S29WS256N the stock also supports (doc/hw/imei.md fact 5): the AMD read.
-        one_run(a, flash, f'{name}-amd', 'siemens-s75+spansion', 'spansion', failures)
+        one_run(a, flash, f'{name}-amd', f'siemens-{a.board}+spansion', 'spansion', failures)
     eeprom_run(a, flash, base, f'{name}-eeprom', failures)
     return failures
 
 
 def main():
     p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    p.add_argument('--board', required=True, choices=['el71', 's75', 'c81', 's68', 'c81'])
+    p.add_argument('--board', required=True, choices=['el71', 's75', 's68', 'c81'])
     p.add_argument('--base', help='fullflash (default: $FW89_FULLFLASH_<BOARD>)')
     p.add_argument('--name', help='emulator instance (default: imei-<board>)')
     p.add_argument('--no-build', action='store_true', help='use the existing image')

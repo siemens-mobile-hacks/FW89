@@ -100,7 +100,7 @@ is the one thing that stops it.
    cable then writes the firmware ([install.md](install.md), "When FW89 doesn't start").
 
 The NOR driver's guard holds in the updater too: `hal_cfi_writable()` allows only the block that is
-open, and `hal_cfi_apps_open()` only blocks of the `fw` and apps regions. On the S75's Spansion the
+open, and `hal_cfi_apps_open()` only blocks of the `fw` and apps regions. On the S75's and C81's Spansion the
 sector's volatile DYB is cleared for its write and set again (D38).
 
 ## In a RAM boot
@@ -184,7 +184,7 @@ FW89 on them has been tried on a phone either ([sgold-port.md](sgold-port.md)).
 - `lib.test_upd89` (host): zip, manifest, places, header, damaged files, and what a block needs.
 - `tools.test_upd89` (host): the packer, and the updater's link check.
 - `test/emu/update_test.py`: an update from the card, larger than the updater's memory, and from
-  `/data`; on the S75's Spansion with every DYB set; from RAM boots over the stock; and refused ones. Not tried on a phone yet.
+  `/data`; on the S75's and C81's Spansion with every DYB set; from RAM boots over the stock; and refused ones. Not tried on a phone yet.
 - `flashmap.updater_sgold` (host): the ranges of every SGOLD layout, and files in a volume of parts.
 - `test/emu/sgold_update.py` (update_test.py's `s66`, `s65` and `--phone c75`, `cx75`, `cf75`, `sk65`): compares the whole flash
   byte by byte with what it was when the updater took over, and the blocks the chip saw unlocked with
