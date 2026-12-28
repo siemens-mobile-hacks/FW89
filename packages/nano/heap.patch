@@ -15,6 +15,9 @@
 +    nj_field   *fld_memo[NJ_FIELD_CACHE_SLOTS + 2];
      nj_u8       find_hits;
      nj_u8       find_misses;
+@@ -1297,1 +1299,2 @@
++nj_ref    nj_try_instance(nj_vm *vm, nj_class *cls);
+ void     *nj_alloc(nj_vm *vm, nj_size bytes);         /* raw, zeroed */
 --- nj_heap.c
 +++ nj_heap.c
 @@ -270,6 +270,7 @@
@@ -72,7 +75,39 @@
          }
          tail = last;
      } else {
-@@ -893,6 +892,7 @@
+@@ -471,7 +470,7 @@
+     return 1;
+ }
+
+-void *nj_alloc(nj_vm *vm, nj_size bytes)
++static void *alloc_block(nj_vm *vm, nj_size bytes, int collect)
+ {
+     nj_block *b;
+     nj_size total;
+@@ -541,6 +540,10 @@
+          * where the JVM contract says OutOfMemoryError.  The caller turns the
+          * NULL into that exception, which is what a game is written to catch.
+          */
++        if (!collect) {
++            vm->heap.allocs_since_gc--;
++            return NULL;
++        }
+         if (!collected) {
+             collected = 1;
+             vm->gc_requested = 1u;
+@@ -554,6 +557,11 @@
+         }
+         return NULL;
+     }
++}
++
++void *nj_alloc(nj_vm *vm, nj_size bytes)
++{
++    return alloc_block(vm, bytes, 1);
+ }
+
+ /* ------------------------------------------------------------------ */
+@@ -893,6 +901,7 @@
          vm->heap.bins[i].head = NULL;
          vm->heap.bins[i].count = 0u;
      }
@@ -80,6 +115,41 @@
      vm->heap.big_free = NULL;
 
      while (p < end) {
+@@ -1060,14 +1069,14 @@
+ /* ------------------------------------------------------------------ */
+ /* Object construction                                                 */
+ /* ------------------------------------------------------------------ */
+-nj_ref nj_new_instance(nj_vm *vm, nj_class *cls)
++static nj_ref new_instance(nj_vm *vm, nj_class *cls, int collect)
+ {
+     nj_object *o;
+
+     if (!vm || !cls) {
+         return NULL;
+     }
+-    o = (nj_object *)nj_alloc(vm, cls->instance_size);
++    o = (nj_object *)alloc_block(vm, cls->instance_size, collect);
+     if (!o) {
+         return NULL;
+     }
+@@ -1079,6 +1088,17 @@
+     o->mark = 0u;
+     vm->total_objects++;
+     return o;
++}
++
++nj_ref nj_new_instance(nj_vm *vm, nj_class *cls)
++{
++    return new_instance(vm, cls, 1);
++}
++
++/* A decoded loop must return to the interpreter before a safepoint. */
++nj_ref nj_try_instance(nj_vm *vm, nj_class *cls)
++{
++    return new_instance(vm, cls, 0);
+ }
+
+ nj_ref nj_new_array(nj_vm *vm, nj_class *array_cls, nj_u4 length, int elem_kind)
 --- nj_class.c
 +++ nj_class.c
 @@ -2179,7 +2179,7 @@

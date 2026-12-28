@@ -110,12 +110,6 @@ static unsigned loop_select(nj_vm *vm, nj_thread *th, const nj_method *m, const 
 
 /* Simple constructors can omit both Java and native frame setup. Validate the
  * Object() call and all stores before changing the receiver. */
-struct nano_init {
-	const nj_method *method;
-	const nj_field *fields[3];
-	unsigned slots[3], count, room;
-};
-
 static int nano_init_decode(nj_vm *vm, nj_method *m, unsigned total, struct nano_init *site) {
 	const nj_u1 *c = m->code;
 	unsigned n = m->code_len;
@@ -181,7 +175,7 @@ static unsigned nano_constructor(nj_vm *vm, nj_thread *th, nj_method *m, nj_valu
 /* Only resolve read-only native operations on an exact String receiver.
  * Reject loops that change its local in the decoder's second pass. */
 static unsigned loop_string(nj_vm *vm, nj_thread *th, const nj_method *caller,
-        const nj_value *locals, const nj_u1 *slots, unsigned depth, unsigned index) {
+        const nj_value *locals, const nj_u1 *slots, unsigned depth, unsigned index, unsigned slot) {
 	const nj_cpentry *e = nj_bc_cp_peek(vm, caller->owner, index);
 	if (!e || e->kind != NJ_LINK_METHOD_INST || !e->target || !vm->cls_string)
 		return 0;
@@ -191,10 +185,12 @@ static unsigned loop_string(nj_vm *vm, nj_thread *th, const nj_method *caller,
 	        th->nframes >= NJ_MAX_FRAMES)
 		return 0;
 	unsigned base = depth - m->arg_slots - 1;
-	if (slots[base] >= caller->max_locals ||
+	if (slots)
+		slot = slots[base];
+	if (slot >= caller->max_locals ||
 	        th->stack_end - (locals + caller->max_locals + base) < m->max_locals + m->max_stack + 4)
 		return 0;
-	nj_ref s = locals[slots[base]].r;
+	nj_ref s = locals[slot].r;
 	if (!s || !nj_heap_owns_object_fast(vm, s) || s->kind != NJ_OBJ_STRING ||
 	        s->cls != vm->cls_string || (s->length && !nj_string_chars(s)))
 		return 0;

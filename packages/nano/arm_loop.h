@@ -10,8 +10,9 @@ struct arm_loop {
 	nj_u1 bytes[LOOP_BYTES + 3];
 	nj_u4 branches[40];
 	struct {
-		nj_u1 slot, kind;
-	} arrays[20];
+		nj_u1 slot, kind, depth;
+		nj_u2 index;
+	} receivers[20];
 	nj_u4 code[8 + 1 + 20 * 12 + 2 + 8 + 3];
 };
 
@@ -164,16 +165,31 @@ static int arm_emit(
 				*out++ = 0xe00c0090 | b << 8 | a; // ARMv5 requires Rd != Rm
 				*out++ = 0xe1a0000c | d << 12;
 				break;
+			case LOOP_STRLEN:
+			case LOOP_CHARAT:
+				/* Record the call site, never the receiver or method pointer. */
+				block->receivers[block->guards].slot = u->a;
+				block->receivers[block->guards].kind = u->op;
+				block->receivers[block->guards].depth = u->value >> 16;
+				block->receivers[block->guards++].index = (nj_u2)u->value;
+				if (u->op == LOOP_STRLEN) {
+					*out++ = 0xe5900000 | a << 16 | d << 12 | offsetof(nj_object, length);
+					break;
+				}
+				goto bounds;
 			case LOOP_BOOL:
 			case LOOP_IALOAD:
 			case LOOP_IASTORE:
 			case LOOP_BASTORE:
-				if ((!plan->flow && committed) || u->value || u->a >= locals)
+				if (u->value || u->a >= locals)
 					return 0;
-				block->arrays[block->guards].slot = u->a;
-				block->arrays[block->guards++].kind = u->op == LOOP_BOOL      ? NJ_ARRAY_T_BOOLEAN
-				                                      : u->op == LOOP_BASTORE ? NJ_ARRAY_T_BYTE
-				                                                              : NJ_ARRAY_T_INT;
+				block->receivers[block->guards].slot = u->a;
+				block->receivers[block->guards++].kind = u->op == LOOP_BOOL ? NJ_ARRAY_T_BOOLEAN
+				                                         : u->op == LOOP_BASTORE ? NJ_ARRAY_T_BYTE
+				                                                                 : NJ_ARRAY_T_INT;
+			bounds:
+				if (!plan->flow && committed)
+					return 0;
 				*out++ = 0xe5902000 | a << 16 | offsetof(nj_object, length);
 				*out++ = 0xe1500002 | b << 16;
 				if (plan->flow) {
@@ -183,6 +199,11 @@ static int arm_emit(
 				exits[exit_count++] = out - block->code;
 				*out++ = 0x2a000000; // bhs (unsigned, includes negative indices)
 				*out++ = 0xe5902000 | a << 16 | offsetof(nj_object, u);
+				if (u->op == LOOP_CHARAT) {
+					*out++ = 0xe0822080 | b;       // add r2,r2,b,lsl #1
+					*out++ = 0xe1d200b0 | d << 12; // ldrh d,[r2]
+					break;
+				}
 				if (u->op == LOOP_BOOL) {
 					*out++ = 0xe7d20000 | d << 12 | b; // ldrb
 					*out++ = 0xe3500000 | d << 16;     // cmp #0
@@ -263,7 +284,8 @@ static int arm_enter(struct arm_loop *block, const nj_frame *fr, nj_u4 *pc, unsi
 	return done;
 }
 
-static int arm_cached(nj_vm *vm, const nj_frame *fr, nj_u4 *pc, unsigned end, unsigned budget) {
+static int arm_cached(
+        nj_vm *vm, nj_thread *th, const nj_frame *fr, nj_u4 *pc, unsigned end, unsigned budget) {
 	unsigned first = *pc;
 	struct game *g = vm->port->ud;
 	if (!g || !g->blocks)
@@ -274,8 +296,15 @@ static int arm_cached(nj_vm *vm, const nj_frame *fr, nj_u4 *pc, unsigned end, un
 	        memcmp(block->bytes, fr->m->code + first, block->length))
 		return -1;
 	for (unsigned i = 0; i < block->guards; i++) {
-		nj_ref obj = fr->locals[block->arrays[i].slot].r;
-		unsigned kind = block->arrays[i].kind;
+		nj_ref obj = fr->locals[block->receivers[i].slot].r;
+		unsigned kind = block->receivers[i].kind;
+		if (kind == LOOP_STRLEN || kind == LOOP_CHARAT) {
+			if (loop_string(vm, th, fr->m, fr->locals, NULL, block->receivers[i].depth,
+			            block->receivers[i].index, block->receivers[i].slot) != kind ||
+			        (obj->aflags & NJ_STR_WRAPPED))
+				return -1;
+			continue;
+		}
 		if (!obj || !nj_heap_owns_object_fast(vm, obj) || obj->kind != NJ_OBJ_ARRAY ||
 		        (obj->aflags != kind &&
 		                !(kind == NJ_ARRAY_T_BYTE && obj->aflags == NJ_ARRAY_T_BOOLEAN)))

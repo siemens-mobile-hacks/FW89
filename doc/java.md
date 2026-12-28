@@ -98,8 +98,10 @@ the current expression. Earlier writes remain visible and execute only once.
 The loop compiler can inline simple integer arithmetic helpers and select between two
 constant values or read-only integer getters. It checks the resolved virtual targets and
 rejects receivers whose locals can change. These blocks run for one scheduling slice.
-The next slice reads the fields again. The decoder also handles string length and indexed
-UTF-16 reads, returning to the interpreter to raise an exception for an invalid index.
+The next slice reads the fields again. ARM code can also read the length and UTF-16
+characters of a string with direct storage. Each cache hit checks the resolved methods,
+receiver and storage layout. Wrapped strings use the C decoder. An invalid index
+returns to the interpreter to raise the Java exception.
 
 The C loop decoder also handles common long, float and double arithmetic, including
 the built-in `Math.sqrt(double)`. It tracks two-slot operands and clears their unused
@@ -117,6 +119,12 @@ stack limits are checked on each invocation. A per-heap bitmap tracks nonempty s
 free lists so the allocator can find the smallest eligible size class without scanning
 each list.
 
+The C loop decoder can combine one allocation, a simple constructor and a local store
+when the class is initialized and the constructor is resolved. It evaluates only
+arguments that cannot throw or change Java state. If allocation would require garbage
+collection, execution resumes at the original `new` instruction. This keeps collection
+and out-of-memory exceptions on the normal interpreter path.
+
 Nano caches the two `StringBuffer` fields per VM and clears them on snapshot restore.
 `toString()` copies UTF-16 characters directly into a new string while the buffer
 keeps its backing array live.
@@ -129,19 +137,19 @@ short tests such as Calls give only a rough indication of speed.
 
 | Test | Prior Nano Adaptive | Nano at 30 FPS | Nano Adaptive | phoneME |
 |---|---:|---:|---:|---:|
-| Sieve | 360 | 90 | 90 | 110 |
+| Sieve | 90 | 90 | 90 | 110 |
 | Calls | 10 | 10 | 10 | 50 |
-| Objects | 190 | 190 | 190 | 40 |
-| Arrays | 60 | 60 | 60 | 60 |
-| Longs | 60 | 60 | 50 | 20 |
-| Floats | 110 | 120 | 120 | 50 |
-| Strings | 210 | 170 | 180 | 70 |
-| Lines | 40 | 40 | 40 | 60 |
-| Image alpha | 80 | 80 | 80 | 40 |
-| Image blend | 50 | 50 | 50 | 40 |
+| Objects | 190 | 70 | 70 | 40 |
+| Arrays | 60 | 50 | 50 | 60 |
+| Longs | 50 | 60 | 60 | 20 |
+| Floats | 120 | 120 | 120 | 50 |
+| Strings | 180 | 110 | 110 | 70 |
+| Lines | 40 | 50 | 40 | 40 |
+| Image alpha | 80 | 70 | 80 | 40 |
+| Image blend | 50 | 60 | 50 | 40 |
 | Region | 50 | 50 | 50 | 30 |
-| Frames | 280 | 1630 | 280 | 300 |
-| Total including other tests | 1780 | 2830 | 1480 | 1100 |
+| Frames | 280 | 1610 | 270 | 300 |
+| Total including other tests | 1480 | 2630 | 1280 | 1080 |
 
 Both VMs passed the PNG check. The final scene checksums differed (Nano
 `7d54ffdd`, phoneME `440da0d0`). These emulated phone-clock times cannot predict hardware

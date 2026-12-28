@@ -57,7 +57,41 @@ public final class LoopCheck extends MIDlet {
 		return tail == first && first.next == second && second.next == null;
 	}
 
+	/* Drop the previous chain often enough to keep the live set small
+	 * while allocating across collection and scheduling boundaries. */
+	private static boolean allocations() {
+		Entry tail = null;
+		int sum = 0;
+		for (int i = 0; i < 180000; i++) {
+			tail = new Entry(i * 3 - 7, (i & 31) == 0 ? null : tail);
+			sum += tail.amount;
+		}
+		if (sum != 1353829744)
+			return false;
+		for (int i = 179999; i >= (179999 & ~31); i--) {
+			if (tail == null || tail.amount != i * 3 - 7)
+				return false;
+			tail = tail.next;
+		}
+		return tail == null;
+	}
+
+	private static int charSum(String text) {
+		int sum = 0;
+		for (int i = 0; i < text.length(); i++)
+			sum += text.charAt(i);
+		return sum;
+	}
+
 	private static boolean characters() {
+		char[] chars = { 'a', 'b', 'c', 'd', '\uffff' };
+		String fromChars = new String(chars);
+		chars[0] = 'z';
+		for (int i = 0; i < 100; i++) {
+			if (charSum("0123456789") != 525 || charSum(fromChars) != 65929 ||
+					charSum("0123") != 198 || charSum("") != 0)
+				return false;
+		}
 		StringBuffer b = new StringBuffer(1);
 		if (b.toString().length() != 0)
 			return false;
@@ -143,7 +177,7 @@ public final class LoopCheck extends MIDlet {
 	}
 
 	private boolean check() {
-		if (!calls() || !characters() || !wide() || !floating() || !nested())
+		if (!calls() || !allocations() || !characters() || !wide() || !floating() || !nested())
 			return false;
 		StringBuffer digits = new StringBuffer();
 		digits.append(-2147483648).append(0).append(2147483647);
