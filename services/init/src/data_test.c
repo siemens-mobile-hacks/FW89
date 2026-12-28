@@ -710,12 +710,33 @@ static int program_cmd(void) {
 }
 
 /*
+ * GPTU0 delivers the OS ticks due at each interrupt. Starting just before delivery can count
+ * an overdue tick as well as a partial tick in the window. Start on a fresh tick instead.
+ * Bound the wait with STM so a stopped tick fails the test before we force any busy time.
+ */
+static int rww_start(struct flashmap_stats *stats, clock_t *tick, long hz) {
+	struct tms tms;
+	clock_t first = times(&tms);
+	flashmap_get_stats(stats);
+	uint64_t start = stats->now_us;
+	do {
+		sched_yield();
+		*tick = times(&tms);
+		flashmap_get_stats(stats);
+		if (*tick != first)
+			return 0;
+	} while ((stats->now_us - start) * hz < 2000000u);
+	errno = ETIMEDOUT;
+	return -1;
+}
+
+/*
  * Rewrites a 16 KiB file in /data for SECONDS while every program and erase holds its data
  * partition in status mode for at least HOLD_US (default 15 ms) with IRQ enabled. Meanwhile the
  * system tick interrupts; its handler and everything it calls run from flash, from the fw
  * partitions. With HOLD_US longer than a tick period every one of the ops busy windows contains
  * at least one tick. The proof passes when nothing faulted, at least one op ran, and the ticks
- * counted match the time passed (STM) within one: no tick was lost.
+ * counted match the time passed (STM) within one tick.
  */
 int rww_cmd(int argc, char *argv[]) {
 	if (argc > 1 && !strcmp(argv[1], "program"))
@@ -727,13 +748,14 @@ int rww_cmd(int argc, char *argv[]) {
 	long hz = sysconf(_SC_CLK_TCK);
 	struct flashmap_stats s0, s1;
 	struct tms tms;
+	clock_t t0;
 	uint32_t seed = 1;
 
 	safefile_mkdirs(FW89_VAR_TEST);
-	flashmap_set_min_busy(hold);
 	flashmap_reset_stats();
-	flashmap_get_stats(&s0);
-	clock_t t0 = times(&tms);
+	if (hz <= 0 || rww_start(&s0, &t0, hz) < 0)
+		return fail("rww tick");
+	flashmap_set_min_busy(hold);
 	do {
 		if (write_file(FW89_VAR_TEST "/rww.bin", NULL, 0, 16384, seed++) < 0) {
 			flashmap_set_min_busy(0);
