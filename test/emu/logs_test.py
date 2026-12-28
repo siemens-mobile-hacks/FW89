@@ -657,7 +657,10 @@ def check(a, base, name):
             return failures + [f'no "{READY}" after filling EXIT']
         if not phone.send('fw89 logs flush', r'logs: flush 0'):
             failures.append('"fw89 logs flush" after the compaction')
-        dmesg = phone.output_with('cat /data/fw89var/logs/dmesg.log', r'logs: EXIT [^\n]*, compacted,')
+        wanted = r'logs: EXIT [^\n]*, compacted,'
+        dmesg = phone.output_with('cat /data/fw89var/logs/dmesg.log', wanted)
+        if 'logs: EXIT ' not in dmesg:  # as in after_crash(): in the file before
+            dmesg = phone.output_with('cat /data/fw89var/logs/dmesg.old.log', wanted)
         line = [ln for ln in dmesg.split('\n') if 'logs: EXIT ' in ln]
         if not line or ', compacted,' not in line[-1]:
             failures.append(f'compaction: {line[-1] if line else "no logs: EXIT line"}')
