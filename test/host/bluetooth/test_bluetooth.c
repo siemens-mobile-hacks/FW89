@@ -1161,12 +1161,13 @@ static void congested(unsigned packets, unsigned ms, unsigned waited, unsigned p
 	const int16_t pcm[1536] = {0};
 	uint8_t out[672];
 	unsigned start = packet_ms;
+	unsigned span = ms < 500 ? ms : 500;
 	for (unsigned i = 0; i < packets; i++) {
 		assert(avdtp_packet(out, sizeof(out)) > 15 && out[15] == pool);
 		assert(!bt_audio_write(pcm, out[12] * 256));
-		packet_ms = start + (i + 1) * 500 / packets;
+		packet_ms = start + (i + 1) * span / packets;
 	}
-	packet_ms = start + ms; /* no packet available between 500 ms and the decision */
+	packet_ms = start + ms; /* no more packets after the first 500 ms */
 	avdtp_starved(waited * 1000);
 }
 
@@ -1262,6 +1263,25 @@ static void test_rate_recovery(void) {
 
 static void test_controller_capacity(void) {
 	uint8_t out[672];
+	/* Two late returns on restart accounted for 282 of 300 ms. Nine packets
+	 * carried only 78 ms, yet the following packets caught up at full rate. */
+	start_sbc_clock(2);
+	fill_queue();
+	congested(6, 140, 130, 47);
+	congested(3, 160, 152, 47);
+	assert(avdtp_packet(out, sizeof(out)) > 15 && out[15] == 47);
+	assert(flowing(700, 50) == 47);
+	avdtp_reset();
+
+	/* The same shortfall spread across many waits needs an early downshift. */
+	start_sbc_clock(2);
+	fill_queue();
+	congested(9, 300, 0, 47);
+	for (unsigned i = 0; i < 6; i++)
+		avdtp_starved(47000);
+	assert(avdtp_packet(out, sizeof(out)) > 15 && out[15] == 20);
+	avdtp_reset();
+
 	/* Same 217 ms of sound in 510 ms, but one late completion only costs one step. */
 	start_sbc_clock(2);
 	fill_queue();

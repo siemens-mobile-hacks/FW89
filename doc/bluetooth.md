@@ -329,7 +329,8 @@ routes.
   Repeated waits can force a decision after 160 ms to protect the playback lead when more
   than 70 ms of sound is missing, or more than 15 ms during a trial increase. If the measured
   packet rate would still carry less than 90% of real time, the sender can skip an intermediate
-  step. A single late completion cannot trigger either shortcut.
+  step. Both shortcuts require waiting for controller buffers for a third of the observation
+  window even after excluding the two longest waits.
 - **Early recovery** needs a drained queue and sustained delivery of at least 95% of real time.
   With all controller buffers returned often enough to cover the extra packets and a small
   margin, a step up can take 600 ms. Batched completions can hide that spare capacity.

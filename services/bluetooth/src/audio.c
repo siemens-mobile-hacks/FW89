@@ -63,7 +63,8 @@ struct stream {
 	bool behind, confirm_slow, clear, faster_tried;
 	uint32_t pool_since;
 	uint32_t starved, idle; /* us with no credits and with all credits */
-	uint32_t since, start_starved, start_idle, start_timestamp, longest;
+	uint32_t since, start_starved, start_idle, start_timestamp;
+	uint32_t longest, second_longest; /* individual waits in this window, us */
 	uint32_t waited, carried, watched; /* ms of the last window without credits, of music, and all */
 	unsigned stalls;
 	bool fed;
@@ -598,10 +599,14 @@ static bool partial(const struct stream *s, unsigned available, size_t mtu) {
 }
 
 void avdtp_starved(unsigned us) {
-	if (stream) {
-		stream->starved += us;
-		if (us > stream->longest)
-			stream->longest = us;
+	if (!stream)
+		return;
+	stream->starved += us;
+	if (us > stream->longest) {
+		stream->second_longest = stream->longest;
+		stream->longest = us;
+	} else if (us > stream->second_longest) {
+		stream->second_longest = us;
 	}
 }
 
@@ -836,7 +841,7 @@ static void watch(struct stream *s, uint32_t t) {
 	s->start_starved = s->starved;
 	s->start_idle = s->idle;
 	s->start_timestamp = s->timestamp;
-	s->longest = 0;
+	s->longest = s->second_longest = 0;
 }
 
 static void measure(struct stream *s, uint32_t t) {
@@ -905,9 +910,10 @@ static bool adapt(struct stream *s, unsigned queued, size_t mtu) {
 		if (t - s->since < URGENT_MS)
 			return false;
 		measure(s, t);
-		/* Ignore the longest wait when looking for repeated pressure.
-		 * Protect the playback lead against a severe drop or a failed trial. */
-		repeated = s->carried >= SHORTFALL_MS && s->waited >= s->longest / 1000 + s->watched / 3;
+		/* Two late completions at a restart can fill an entire short window.
+		 * Require pressure beyond them before reacting early or skipping a rate. */
+		unsigned pauses = (s->longest + s->second_longest) / 1000;
+		repeated = s->carried >= SHORTFALL_MS && s->waited >= pauses + s->watched / 3;
 		unsigned loss = probe ? PROBE_SHORTFALL_MS : SHORTFALL_MS;
 		unsigned busy = probe ? s->watched / 2 : s->watched * 3 / 4;
 		if (s->watched < BEHIND_MS && (!repeated || s->waited < busy || s->carried + loss >= s->watched))
