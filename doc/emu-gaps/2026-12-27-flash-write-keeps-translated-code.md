@@ -1,6 +1,6 @@
 # Code that ran from flash still runs after the flash is erased and programmed
 
-- Phones: all; seen on the S75 and S66
+- Phones: all; seen on the S75, S66 and E71
 - Status: open, reproduced on 4338c1f979 (qemu 0a9c588e71)
 
 ## What happens
@@ -41,6 +41,21 @@ CHECK_TESTS="bluetooth-package sgold-bluetooth-package" CHECK_BOARDS="s75 s66" s
 
 with FW89 9f6f167b5: the S75 aborts at the server's start after the second install, the S66 when the third
 install stops the server.
+
+## E71 core update
+
+Boot an E71 debug flash built at `07e51e560` and install the debug core from `c5d95d623`
+through Files, with the firmware image as the only member at flash offset 0x80000.
+The updater reports success. On automatic restart the early PMIC log reaches
+`platform_console_begin` and the CPU reports a data abort at A0318B58 with R3 and
+FAR both E121F001.
+
+The old instructions at A0318B54 and A0318B58 load a pointer from A0318B78 and read
+a byte through it. In the new image A0318B78 holds instruction E121F001 and
+A0318B58 branches to `platform_console_muted`. Executing the old translation with
+the new literal explains both the PC and the fault address. The flash matches the
+new image byte for byte. Starting a fresh emulator process with the same flash
+reaches the UI.
 
 ## Effect on FW89
 
