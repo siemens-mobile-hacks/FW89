@@ -57,7 +57,8 @@ def build_loop_check():
                      'Manifest-Version: 1.0\r\nMIDlet-1: LoopCheck,,LoopCheck\r\n'
                      'MIDlet-Name: LoopCheck\r\nMIDlet-Version: 1.0\r\nMIDlet-Vendor: FW89\r\n'
                      'MicroEdition-Configuration: CLDC-1.1\r\nMicroEdition-Profile: MIDP-2.0\r\n\r\n')
-        jar.write(classes / 'LoopCheck.class', 'LoopCheck.class')
+        for name in ('LoopCheck', 'LoopCheck$Entry', 'LoopCheck$Offset'):
+            jar.write(classes / (name + '.class'), name + '.class')
 
 
 def main():

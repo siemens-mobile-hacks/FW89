@@ -16,7 +16,7 @@
              }                                                             \
          }                                                                 \
      }
-@@ -1516,13 +1508,13 @@
+@@ -1516,13 +1508,18 @@
  }
  #endif
 
@@ -29,10 +29,15 @@
  {
 -#if !NJ_THREADED_DISPATCH && !NJ_ENABLE_SUPERINSTR
 +#if NJ_FW89_LOOPS
++    /* Class metadata stays valid until this interpreter invocation returns. */
++    struct nano_init init_site = {0};
++    const nj_class *new_owner = NULL;
++    nj_class *new_class = NULL;
++    nj_u2 new_index = 0;
      const nj_method *loop_method = NULL;
      nj_u4 loop_pc = 0, visits = 0;
  #endif
-@@ -2677,7 +2669,7 @@
+@@ -2677,7 +2674,7 @@
              sp++; DISPATCH(); }
 
          /* ================= branches ================= */
@@ -41,7 +46,7 @@
  #define NJ_INT_JUMP(o) do {                                            \
          JMP(o);                                                        \
          if ((o) < 0 && pc == op_pc + (nj_u4)(nj_s4)(o)) goto L_loop_edge; \
-@@ -2722,10 +2714,11 @@
+@@ -2722,10 +2719,11 @@
          L_0xa7: case 0xa7: {                                    /* goto */
              nj_s2 o = S2();
              JMP(o);
@@ -55,11 +60,11 @@
  #if NJ_ENABLE_ENGINE
                  !vm->engine &&
  #endif
-@@ -2734,12 +2727,18 @@
+@@ -2734,13 +2732,19 @@
                  && !vm->trace
  #endif
              ) {
-+                int cached = arm_cached(vm, fr, pc, op_pc, quantum - 1u);
++                int cached = arm_cached(vm, fr, &pc, op_pc, quantum - 1u);
 +                if (cached >= 0) {
 +                    quantum -= (nj_u4)cached;
 +                    insns_ += (nj_u4)cached;
@@ -71,16 +76,29 @@
                      visits = 0u;
                  }
 -                if ((++visits & 63u) == 4u) {
+-                    nj_u4 ran = nj_run_loop(vm, fr, op_pc, &pc, quantum - 1u);
 +                if ((++visits & 63u) == 2u) {
-                     nj_u4 ran = nj_run_loop(vm, fr, op_pc, &pc, quantum - 1u);
++                    nj_u4 ran = nj_run_loop(vm, th, fr, op_pc, &pc, quantum - 1u);
                      quantum -= ran;
                      insns_ += ran;
-@@ -3242,6 +3241,14 @@
+                 }
+@@ -3242,6 +3246,25 @@
 
              total = (nj_u2)(target->arg_slots +
                              ((target->flags & NJ_ACC_STATIC) ? 0u : 1u));
++            if (NJ_FUSION_ALLOWED && op == 0xb7 && quantum > 12 &&
++                total && sp - stack >= total && e->kind == NJ_LINK_METHOD_INST) {
++                unsigned cost = nano_constructor(vm, th, target, sp - total, total, &init_site);
++                if (cost) {
++                    quantum -= cost;
++                    insns_ += cost;
++                    sp -= total;
++                    DISPATCH();
++                }
++            }
 +            if (NJ_FUSION_ALLOWED && total && sp - stack >= total &&
-+                quantum > 6 && nano_leaf(vm, th, target, sp - total, total)) {
++                quantum > 6 && nano_leaf(vm, th, target, sp - total, total,
++                                           th->stack_end - (sp - total))) {
 +                unsigned cost = target->code_len == 5 ? 3 : target->code_len == 7 ? 5 : 4;
 +                quantum -= cost;
 +                insns_ += cost;
@@ -90,6 +108,29 @@
              /*
               * Publish pc/sp into the frame BEFORE pushing the callee: if the
               * callee is Java, interp_invoke makes its frame current and the
+@@ -3276,12 +3299,17 @@
+         /* ================= object creation ================= */
+         L_0xbb: case 0xbb: {                                       /* new */
+             nj_u2 idx = U2();
+-            const char *cn = nj_cp_class_name(m->owner, idx);
+-            nj_class *c;
++            nj_class *c = new_class;
+             nj_ref o;
+-            if (!cn) THROW("java/lang/NoClassDefFoundError", NULL);
+-            c = nj_class_lookup(vm, cn);
+-            if (!c) THROW("java/lang/NoClassDefFoundError", cn);
++            if (!c || new_owner != m->owner || new_index != idx) {
++                const char *cn = nj_cp_class_name(m->owner, idx);
++                if (!cn) THROW("java/lang/NoClassDefFoundError", NULL);
++                c = nj_class_lookup(vm, cn);
++                if (!c) THROW("java/lang/NoClassDefFoundError", cn);
++                new_owner = m->owner;
++                new_index = idx;
++                new_class = c;
++            }
+             /* SAVE FIRST - see the note in the dispatch path above.  This is
+              * the site that was found by a corpus title: `new DoorKey` ran
+              * DoorKey.<clinit>, whose frame landed on top of the live operand
 --- nj_interp_loop.h
 +++ nj_interp_loop.h
 @@ -26,7 +26,7 @@
@@ -97,20 +138,28 @@
      LOOP_EQZ, LOOP_NEZ, LOOP_LTZ, LOOP_GEZ, LOOP_GTZ, LOOP_LEZ, LOOP_JUMP,
      LOOP_ADD_K, LOOP_MUL_K, LOOP_AND_K, LOOP_SHL_K, LOOP_USHR_K,
 -    LOOP_FIXED_GET, LOOP_FIXED_PUT
-+    LOOP_FIXED_GET, LOOP_FIXED_PUT, LOOP_BOOL
++    LOOP_FIXED_GET, LOOP_FIXED_PUT, LOOP_BOOL, LOOP_SELECT, LOOP_STRLEN, LOOP_CHARAT
  };
 
  typedef struct {
-@@ -36,7 +36,7 @@
+@@ -36,22 +36,28 @@
  typedef struct {
      nj_loop_op ops[LOOP_LIMIT];
      nj_loop_origin origin[LOOP_LIMIT];
 -    unsigned count;
-+    unsigned count, cacheable;
++    unsigned count, cacheable, condition, extra, receivers[2];
++    nj_u4 values[2];
  } nj_loop_plan;
 
++#include "loop_calls.h"
++
  /* Return the bytecode count before the back edge, or zero on rejection.
-@@ -48,10 +48,12 @@
+  * The compact operands index the contiguous locals and stack of this frame. */
+-static unsigned nj_loop_decode(nj_vm *vm, const nj_method *m, nj_u4 first,
++static unsigned nj_loop_decode(nj_vm *vm, nj_thread *th, const nj_method *m, nj_u4 first,
+                                nj_u4 end, const nj_value *locals, nj_loop_plan *plan)
+ {
+     const nj_u1 *code = m->code;
      nj_u4 changed[8] = {0};
      nj_u1 slots[LOOP_LIMIT], targets[LOOP_BYTES];
      nj_loop_origin start = {0, 0};
@@ -119,11 +168,12 @@
      nj_u4 pc = first;
      int conditional = code[end] != 0xa7;
      if (m->max_locals + m->max_stack > 256u) return 0;
++    plan->extra = plan->condition = 0;
 +    plan->cacheable = 1;
      memset(targets, 0xff, sizeof(targets));
      while (pc < end || (conditional && pc == end)) {
          unsigned byte, pop = 0, push = 0, index, local = 0;
-@@ -78,6 +80,7 @@
+@@ -78,6 +84,7 @@
              if (end - pc < byte - 0x11u) return 0;
              index = code[pc++];
              if (byte == 0x13) index = (index << 8) | code[pc++];
@@ -131,18 +181,48 @@
              if (!nj_bc_numeric_constant(m, index, &x.value)) return 0;
              x.op = LOOP_CONST;
              push = 1;
-@@ -110,6 +113,7 @@
+@@ -109,7 +116,26 @@
+             x.op = LOOP_INC;
              local = code[pc++];
              x.value = (nj_u4)(nj_s4)(nj_s1)code[pc++];
++        } else if (byte == 0xb6) {
++            if (end - pc < 2u) return 0;
++            index = ((unsigned)code[pc] << 8) | code[pc + 1u];
++            pc += 2u;
++            x.op = loop_string(vm, th, m, locals, slots, depth, index);
++            if (!x.op) return 0;
++            plan->cacheable = 0;
++            pop = x.op == LOOP_CHARAT ? 2 : 1;
++            push = 1;
++        } else if (byte == 0xb8) {
++            if (depth < 2 || end - pc < 2u) return 0;
++            index = ((unsigned)code[pc] << 8) | code[pc + 1u];
++            pc += 2u;
++            x.op = loop_helper(vm, th, m, index, locals + m->max_locals + depth - 2);
++            if (!x.op) return 0;
++            plan->extra += 4;
++            pop = 2;
++            push = 1;
          } else if (byte >= 0xb2 && byte <= 0xb5) {
 +            plan->cacheable = 0;
              const nj_field *f;
              if (end - pc < 2u) return 0;
              index = ((unsigned)code[pc] << 8) | code[pc + 1u];
-@@ -152,6 +156,13 @@
+@@ -151,7 +177,23 @@
+             x.value = pc - 1u - first + (unsigned)rel;
              pc += 2u;
              pop = byte == 0xa7 ? 0 : byte < 0x9f ? 1 : 2;
-             if (depth != pop) return 0;
+-            if (depth != pop) return 0;
++            unsigned join = 0;
++            if (byte != 0xa7 && depth >= pop && x.value < end - first)
++                join = loop_select(vm, th, m, locals, depth - pop, pc,
++                                   first + x.value, end, plan);
++            if (join) {
++                plan->condition = x.op;
++                x.op = LOOP_SELECT;
++                pc = join;
++                push = 1;
++            } else if (depth != pop) return 0;
 +            /* Trace the fallthrough of tests and follow forward gotos. A
 +             * taken test leaves the trace at an empty-stack boundary. */
 +            if (byte == 0xa7 && x.value >= pc - first && x.value < end - first) {
@@ -153,7 +233,24 @@
          } else {
              pop = 2;
              push = 1;
-@@ -255,12 +266,16 @@
+@@ -240,8 +282,16 @@
+         plan->ops[count++] = x;
+     }
+     if (depth || !count) return 0;
++    if (plan->condition) {
++        for (unsigned k = 0; k < 2; ++k) {
++            unsigned slot = plan->receivers[k];
++            if (slot < m->max_locals && (changed[slot >> 5] & (1u << (slot & 31u)))) return 0;
++        }
++    }
+     for (unsigned i = 0; i < count; ++i) {
+         nj_loop_op *u = &plan->ops[i];
++        if ((u->op == LOOP_STRLEN || u->op == LOOP_CHARAT) &&
++            (changed[u->a >> 5] & (1u << (u->a & 31u)))) return 0;
+         /* An unmodified local has the same receiver throughout this slice.
+          * There are no safepoints in the loop. Check the object once, but
+          * keep the index check on every array access. A bad speculative
+@@ -255,13 +305,20 @@
                  if (obj->size < u->value + sizeof(nj_s4)) return 0;
                  u->op = u->op == LOOP_GET ? LOOP_FIXED_GET : LOOP_FIXED_PUT;
              } else {
@@ -168,11 +265,16 @@
          }
          if (u->op < LOOP_EQ || u->op > LOOP_JUMP) continue;
 -        if (u->value >= end - first) {
+-            u->dst = 0; /* a taken exit resumes at the expression start */
 +        if (trace || u->value >= end - first) {
-             u->dst = 0; /* a taken exit resumes at the expression start */
++            /* Keep the instruction count with the relative branch target.
++             * The portable interpreter still replays the expression. */
++            u->value |= (nj_u4)u->dst << 16;
++            u->dst = 0;
          } else {
              unsigned j = targets[u->value];
-@@ -273,6 +288,8 @@
+             if (j <= i || j >= count || plan->ops[j].op == LOOP_JUMP) return 0;
+@@ -273,10 +330,12 @@
      return n - (unsigned)conditional;
  }
 
@@ -181,16 +283,40 @@
  #if defined(__GNUC__) || defined(__clang__)
  __attribute__((noinline))
  #endif
-@@ -287,6 +304,8 @@
+-static nj_u4 nj_run_loop(nj_vm *vm, const nj_frame *fr, nj_u4 end, nj_u4 *pc,
++static nj_u4 nj_run_loop(nj_vm *vm, nj_thread *th, const nj_frame *fr, nj_u4 end, nj_u4 *pc,
+                          nj_u4 budget)
+ {
+     nj_loop_plan plan;
+@@ -285,8 +344,11 @@
+     unsigned n;
+     const nj_loop_op *u, *limit;
      if (fr->stack != r + fr->m->max_locals) return 0;
-     n = nj_loop_decode(vm, fr->m, first, end, r, &plan);
+-    n = nj_loop_decode(vm, fr->m, first, end, r, &plan);
++    n = nj_loop_decode(vm, th, fr->m, first, end, r, &plan);
      if (!n) return 0;
-+    int ran = arm_compile(vm, fr, &plan, first, end, n + 1u, budget);
++    int ran = arm_compile(vm, fr, &plan, pc, end, n + 1u + plan.extra, budget);
 +    if (ran >= 0) return (nj_u4)ran;
++    if (plan.extra) return 0; /* ARM-only expressions */
      limit = plan.ops + plan.count;
      /* Reserve a whole iteration including its back edge. The caller still
       * charges the goto that brought us here. No calls or GC inside a slice. */
-@@ -369,7 +388,7 @@
+@@ -296,6 +358,14 @@
+             switch (u->op) {
+             case LOOP_DUP: r[u->dst] = r[u->a]; break;
+             case LOOP_ASTORE: r[u->dst].r = r[u->a].r; break;
++            case LOOP_STRLEN: r[u->dst].bits = r[u->a].r->length; break;
++            case LOOP_CHARAT: {
++                nj_ref s = r[u->a].r;
++                nj_u4 index = r[u->b].bits;
++                if (index >= s->length) goto resume;
++                r[u->dst].bits = nj_string_chars(s)[index];
++                break;
++            }
+             case LOOP_LENGTH: {
+                 nj_ref a = r[u->a].r;
+                 if (!a || !nj_heap_owns_object_fast(vm, a) || a->kind != NJ_OBJ_ARRAY)
+@@ -369,7 +439,7 @@
                  else *field = r[u->b].i;
                  break;
              }
@@ -199,7 +325,7 @@
              case LOOP_CALOAD: case LOOP_SALOAD: case LOOP_IASTORE:
              case LOOP_BASTORE: case LOOP_CASTORE: case LOOP_SASTORE: {
                  nj_ref array = r[u->a].r;
-@@ -378,6 +397,7 @@
+@@ -378,6 +448,7 @@
                      array->kind != NJ_OBJ_ARRAY || array->aflags != u->value)) goto resume;
                  if (i >= array->length) goto resume;
                  switch (u->op) {

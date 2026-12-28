@@ -91,23 +91,39 @@ integer arithmetic, comparisons, and selected primitive array loads and stores. 
 up to 16 blocks per game, keyed by bytecode and frame layout. The cache holds no Java
 references. Each entry checks array receivers again and each access checks its index.
 A failed guard returns to the interpreter before the current iteration changes Java state.
+A completed comparison can resume directly at its Java branch target.
+
+The loop compiler can inline simple integer arithmetic helpers and select between two
+constant values or read-only integer getters. It checks the resolved virtual targets and
+rejects receivers whose locals can change. These blocks run for one scheduling slice.
+The next slice reads the fields again. The decoder also handles string length and indexed
+UTF-16 reads, returning to the interpreter to raise an exception for an invalid index.
+
+Within one interpreter invocation, Nano remembers the last class used by `new` and the
+field layout for a simple constructor. The constructor must call the built-in `Object()`
+and assign arguments to at most three integer or reference fields. The receiver and
+stack limits are checked on each invocation.
 Unsupported loops use Nano's decoded operations or ordinary bytecode dispatch.
 Execution is limited to the thread's remaining scheduling budget.
 
 On the EL71 debug emulator, `test/java/bench.jar` reported these times in milliseconds.
-Each column is a single run. The previous build used threaded dispatch and a 30 FPS cap.
-The fixed and Adaptive runs used the same VM code. The frame test measures 50 synchronous
-repaints. The total excludes the three byte encoding tests.
+Each column is a single run. The two current Nano runs used the same VM code with
+different frame settings. The frame test measures 50 synchronous repaints. The total
+excludes the three byte encoding tests. The emulated clock advances in 10 ms steps, so
+short tests such as Calls give only a rough indication of speed.
 
-| Test | Previous Nano | ARM Nano at 30 FPS | ARM Nano Adaptive | phoneME |
+| Test | Prior Nano Adaptive | Nano at 30 FPS | Nano Adaptive | phoneME |
 |---|---:|---:|---:|---:|
-| Sieve | 2800 | 420 | 420 | 100 |
-| Calls | 590 | 500 | 500 | 50 |
-| Objects | 380 | 380 | 370 | 50 |
-| Arrays | 810 | 50 | 50 | 50 |
-| Strings | 440 | 370 | 370 | 60 |
-| Frames | 1600 | 1630 | 280 | 310 |
-| Total including other tests | 7790 | 4330 | 2970 | 1090 |
+| Sieve | 420 | 360 | 360 | 100 |
+| Calls | 500 | 10 | 10 | 50 |
+| Objects | 370 | 220 | 210 | 40 |
+| Arrays | 50 | 50 | 60 | 60 |
+| Longs | 130 | 120 | 120 | 20 |
+| Floats | 150 | 160 | 160 | 50 |
+| Strings | 370 | 210 | 210 | 70 |
+| Lines | 140 | 150 | 150 | 30 |
+| Frames | 280 | 1610 | 270 | 300 |
+| Total including other tests | 2970 | 3450 | 2100 | 1090 |
 
 Both VMs passed the PNG check. The final scene checksums differed (Nano
 `7d54ffdd`, phoneME `440da0d0`). These emulated phone-clock times cannot predict hardware
@@ -128,7 +144,8 @@ backend. JARs above 8 MiB are rejected and smaller games can still exceed availa
 Run the opt-in emulator test with `CHECK_BOARDS=el71 CHECK_TESTS=nano scripts/check.sh emu`.
 The standalone command after building is `.venv/bin/python packages/nano/test.py --bench`.
 The test uses `javac` to build LoopCheck for Nano. It exercises integer overflow,
-branch exits, array guards, getters, UTF-16 reads and decimal conversion. It also runs the
+branch exits, array guards, virtual calls with changing receivers, constructor stores,
+UTF-16 reads and decimal conversion. It also runs the
 same unmodified benchmark JAR on both VMs. Screenshots and the serial log go to
 `build/check/nano/`.
 

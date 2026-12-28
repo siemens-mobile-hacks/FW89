@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 /* Included after Nano's loop decoder. ARM state, ARMv5TE. A block takes
- * (locals, iterations) and returns the number of iterations left. No calls,
+ * (locals, iterations) and returns a branch ID and the iterations left. No calls,
  * safepoints, embedded heap addresses or branches to Java-supplied addresses. */
 #include "port.h"
 #include <platform/cache.h>
@@ -8,6 +8,7 @@
 struct arm_loop {
 	unsigned length, locals, stack, cost, guards;
 	nj_u1 bytes[LOOP_BYTES + 3];
+	nj_u4 branches[20];
 	struct {
 		nj_u1 slot, kind;
 	} arrays[20];
@@ -52,16 +53,30 @@ static int arm_emit(struct arm_loop *block, const nj_loop_plan *plan, unsigned l
 			return 0;
 		/* On any side exit replay from the loop header. Reject guards after
 		 * the first local or array write so replay is always side-effect free. */
+		static const unsigned cond[] = {0, 1, 11, 10, 12, 13};
 		if (test) {
-			static const unsigned cond[] = {0, 1, 11, 10, 12, 13};
 			if (committed || u->dst)
 				return 0;
 			*out++ = (u->op >= LOOP_EQZ ? 0xe3500000 : (0xe1500000 | b)) | a << 16; // cmp
+			unsigned cc = cond[(u->op - LOOP_EQ) % 6] << 28;
+			/* ORRcc r1,r1,#id<<24. Bounds checks never set an ID. */
+			block->branches[exit_count] = u->value;
+			*out++ = cc | 0x03811400 | (exit_count + 1);
 			exits[exit_count++] = out - block->code;
-			*out++ = cond[(u->op - LOOP_EQ) % 6] << 28 | 0x0a000000;
+			*out++ = cc | 0x0a000000;
 			continue;
 		}
 		switch (u->op) {
+			case LOOP_SELECT: {
+				unsigned op = plan->condition;
+				*out++ = (op >= LOOP_EQZ ? 0xe3500000 : (0xe1500000 | b)) | a << 16;
+				*out++ = 0xe59f0004 | d << 12; // ldr d,[pc,#4]
+				*out++ = cond[(op - LOOP_EQ) % 6] << 28 | 0x059f0004 | d << 12;
+				*out++ = 0xea000001; // skip both literal words
+				*out++ = plan->values[0];
+				*out++ = plan->values[1];
+				break;
+			}
 			case LOOP_LENGTH: {
 				/* Require a matching invariant receiver validated by the decoder
 				 * on this invocation, even when reusing generated code. */
@@ -78,12 +93,21 @@ static int arm_emit(struct arm_loop *block, const nj_loop_plan *plan, unsigned l
 				break;
 			}
 			case LOOP_CONST:
-				if (u->value > 255)
-					return 0;
-				*out++ = 0xe3a00000 | d << 12 | u->value;
+				if (u->value <= 255) {
+					*out++ = 0xe3a00000 | d << 12 | u->value;
+				} else {
+					*out++ = 0xe59f0000 | d << 12; // ldr d,[pc]
+					*out++ = 0xea000000;           // skip literal
+					*out++ = u->value;
+				}
 				break;
 			case LOOP_STORE:
 				*out++ = 0xe1a00000 | d << 12 | a;
+				break;
+			case LOOP_AND_K:
+				if (u->value > 255)
+					return 0;
+				*out++ = 0xe2000000 | a << 16 | d << 12 | u->value;
 				break;
 			case LOOP_INC:
 			case LOOP_ADD_K:
@@ -180,16 +204,28 @@ static unsigned arm_index(unsigned first, unsigned end) {
 	return (first ^ (end >> 1)) & 15;
 }
 
-static int arm_enter(struct arm_loop *block, nj_value *slots, unsigned budget) {
+static int arm_enter(struct arm_loop *block, const nj_frame *fr, nj_u4 *pc, unsigned budget) {
 	unsigned iterations = budget / block->cost;
-	if (!iterations)
+	if (!iterations || iterations > 0xffffff)
 		return 0;
-	unsigned left = ((unsigned (*)(nj_value *, unsigned))block->code)(slots, iterations);
-	return (iterations - left) * block->cost;
+	unsigned result = ((unsigned (*)(nj_value *, unsigned))block->code)(fr->locals, iterations);
+	unsigned done = (iterations - (result & 0xffffff)) * block->cost;
+	unsigned id = result >> 24;
+	if (id) {
+		/* Only the comparison exits are at empty-stack boundaries. Check
+		 * the destination in this method, even on a bytecode cache hit. */
+		unsigned branch = block->branches[id - 1];
+		unsigned offset = branch & 0xffff;
+		if (offset < fr->m->code_len - *pc) {
+			*pc += offset;
+			done += branch >> 16;
+		}
+	}
+	return done;
 }
 
-static int arm_cached(
-        nj_vm *vm, const nj_frame *fr, unsigned first, unsigned end, unsigned budget) {
+static int arm_cached(nj_vm *vm, const nj_frame *fr, nj_u4 *pc, unsigned end, unsigned budget) {
+	unsigned first = *pc;
 	struct game *g = vm->port->ud;
 	if (!g || !g->blocks)
 		return -1;
@@ -206,11 +242,12 @@ static int arm_cached(
 		                !(kind == NJ_ARRAY_T_BYTE && obj->aflags == NJ_ARRAY_T_BOOLEAN)))
 			return -1;
 	}
-	return arm_enter(block, fr->locals, budget);
+	return arm_enter(block, fr, pc, budget);
 }
 
-static int arm_compile(nj_vm *vm, const nj_frame *fr, const nj_loop_plan *plan, unsigned first,
+static int arm_compile(nj_vm *vm, const nj_frame *fr, const nj_loop_plan *plan, nj_u4 *pc,
         unsigned end, unsigned cost, unsigned budget) {
+	unsigned first = *pc;
 	struct game *g = vm->port->ud;
 	if (!g || plan->count > 20 || !plan->cacheable)
 		return -1;
@@ -225,20 +262,23 @@ static int arm_compile(nj_vm *vm, const nj_frame *fr, const nj_loop_plan *plan, 
 	block->locals = fr->m->max_locals;
 	block->stack = fr->m->max_stack;
 	block->cost = cost;
+	/* Folded calls depend on the current receivers and class links. */
+	if (plan->extra)
+		return arm_enter(block, fr, pc, budget);
 	block->length = end - first + 3;
 	memcpy(block->bytes, fr->m->code + first, block->length);
-	return arm_enter(block, fr->locals, budget);
+	return arm_enter(block, fr, pc, budget);
 }
 
 /* Called after dispatch, class initialization and receiver validation. Only
  * inline leaf methods that cannot throw, allocate, or enter a monitor. */
 static inline int nano_leaf(
-        nj_vm *vm, nj_thread *th, nj_method *m, nj_value *args, unsigned total) {
+        nj_vm *vm, nj_thread *th, nj_method *m, nj_value *args, unsigned total, unsigned room) {
 	const nj_u1 *c = m->code;
 	unsigned n = m->code_len;
 	if (!c || n < 4 || n > 7 || c[n - 1] != 0xac || m->ret_ptype != NJ_PT_INT ||
 	        (m->flags & NJ_ACC_SYNCHRONIZED) || th->nframes >= NJ_MAX_FRAMES ||
-	        m->max_locals < total || th->stack_end - args < m->max_locals + m->max_stack + 4)
+	        m->max_locals < total || room < m->max_locals + m->max_stack + 4)
 		return 0;
 	nj_u4 a, b;
 	if (total == 1 && !(m->flags & NJ_ACC_STATIC) && (n == 5 || n == 7) && c[0] == 0x2a &&
