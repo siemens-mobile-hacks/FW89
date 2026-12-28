@@ -83,7 +83,7 @@ static void test_layouts(void) {
 
 	build();
 	sources(src);
-	CHECK_INT(l1_agc_parse(src, &cal), 0);
+	CHECK_INT(l1_agc_parse(L1HW_RF_TX_EL71, src, &cal), 0);
 	CHECK(cal.ok);
 	CHECK_INT(cal.monitor_ref, 10);
 	CHECK_INT(cal.gain_x8[10], 160 - 3);
@@ -121,7 +121,7 @@ static void test_scan_settled(void) {
 
 	build();
 	sources(src);
-	CHECK_INT(l1_agc_parse(src, &cal), 0);
+	CHECK_INT(l1_agc_parse(L1HW_RF_TX_EL71, src, &cal), 0);
 	int16_t ref = cal.monitor_ref;
 
 	CHECK(l1_agc_settled(&cal, (int16_t)(ref + 47), true) && !l1_agc_settled(&cal, (int16_t)(ref + 48), true));
@@ -148,7 +148,7 @@ static void test_scan_settled(void) {
 	}
 	/* The nominal calibration has no reference to compare with. */
 	src[L1_AGC_B285].found = false;
-	CHECK(l1_agc_parse(src, &cal) != 0);
+	CHECK(l1_agc_parse(L1HW_RF_TX_EL71, src, &cal) != 0);
 	CHECK(l1_agc_settled(&cal, 1500, true));
 }
 
@@ -158,7 +158,7 @@ static void test_bad_blocks(void) {
 	build();
 	sources(src);
 	src[1].version = 15;
-	CHECK_INT(l1_agc_parse(src, &cal), -EINVAL);
+	CHECK_INT(l1_agc_parse(L1HW_RF_TX_EL71, src, &cal), -EINVAL);
 	CHECK(!cal.ok);
 	CHECK_INT(l1_agc_block_id[cal.bad_block], 56);
 	CHECK_INT(cal.gain_x8[45], 720);
@@ -169,19 +169,19 @@ static void test_bad_blocks(void) {
 
 	sources(src);
 	src[3].found = false;
-	CHECK_INT(l1_agc_parse(src, &cal), -ENOENT);
+	CHECK_INT(l1_agc_parse(L1HW_RF_TX_EL71, src, &cal), -ENOENT);
 	CHECK_INT(l1_agc_block_id[cal.bad_block], 285);
 
 	build();
 	sources(src);
 	record(1, 2, 513, 885, 0, 0); /* not from the band's first channel */
-	CHECK_INT(l1_agc_parse(src, &cal), -EINVAL);
+	CHECK_INT(l1_agc_parse(L1HW_RF_TX_EL71, src, &cal), -EINVAL);
 	CHECK_INT(l1_agc_block_id[cal.bad_block], 56);
 
 	build();
 	sources(src);
 	put16(b285 + 10, 799);
-	CHECK_INT(l1_agc_parse(src, &cal), -EINVAL);
+	CHECK_INT(l1_agc_parse(L1HW_RF_TX_EL71, src, &cal), -EINVAL);
 }
 
 static uint8_t apc[3][0x334], pcl[0x200], ramp[32 * 4], chan[0x798], thresh[12], amloop[28];
@@ -204,34 +204,76 @@ static void test_tx_check(void) {
 
 	memset(pcl, 0, sizeof(pcl));
 	tx_sources(src);
-	CHECK_INT(l1_tx_cal_check(src, &bad), 0);
+	CHECK_INT(l1_tx_cal_check(L1HW_RF_TX_EL71, src, &bad), 0);
 
 	/* a profile beyond block 6 for DCS (band 1, PCL 5): refused; for GSM 850 (band 3): not used */
 	put16(pcl + 2 * (32 + 5), 4);
-	CHECK_INT(l1_tx_cal_check(src, &bad), -EINVAL);
+	CHECK_INT(l1_tx_cal_check(L1HW_RF_TX_EL71, src, &bad), -EINVAL);
 	CHECK_INT(l1_tx_block_id[bad], 5);
 	put16(pcl + 2 * (32 + 5), 3);
 	put16(pcl + 2 * (96 + 5), 0x7FF);
-	CHECK_INT(l1_tx_cal_check(src, &bad), 0);
+	CHECK_INT(l1_tx_cal_check(L1HW_RF_TX_EL71, src, &bad), 0);
 
 	tx_sources(src);
 	src[1].found = false;
-	CHECK_INT(l1_tx_cal_check(src, &bad), -ENOENT);
+	CHECK_INT(l1_tx_cal_check(L1HW_RF_TX_EL71, src, &bad), -ENOENT);
 	CHECK_INT(l1_tx_block_id[bad], 2);
 	tx_sources(src);
 	src[8].version = 'K';
-	CHECK_INT(l1_tx_cal_check(src, &bad), -EINVAL);
+	CHECK_INT(l1_tx_cal_check(L1HW_RF_TX_EL71, src, &bad), -EINVAL);
 	CHECK_INT(l1_tx_block_id[bad], 27);
 	tx_sources(src);
 	src[0].size = 0x19A; /* GMSK only, as the S68's: the stock takes it */
-	CHECK_INT(l1_tx_cal_check(src, &bad), 0);
+	CHECK_INT(l1_tx_cal_check(L1HW_RF_TX_EL71, src, &bad), 0);
 	src[0].size = 0x200;
-	CHECK_INT(l1_tx_cal_check(src, &bad), -EINVAL);
+	CHECK_INT(l1_tx_cal_check(L1HW_RF_TX_EL71, src, &bad), -EINVAL);
 	CHECK_INT(l1_tx_block_id[bad], 1);
 	tx_sources(src);
 	src[6].size = 0x700;
-	CHECK_INT(l1_tx_cal_check(src, &bad), -EINVAL);
+	CHECK_INT(l1_tx_cal_check(L1HW_RF_TX_EL71, src, &bad), -EINVAL);
 	CHECK_INT(l1_tx_block_id[bad], 7);
+}
+
+static void test_s68_check(void) {
+	struct l1_agc_src src[L1_TX_BLOCKS];
+	unsigned int bad;
+
+	tx_sources(src);
+	src[8].found = false;
+	src[8].data = NULL;
+	put16(thresh + 2, 10);
+	put16(thresh + 8, 10);
+	CHECK_INT(l1_tx_cal_check(L1HW_RF_TX_EL71, src, &bad), -ENOENT);
+	CHECK_INT(l1_tx_block_id[bad], 27);
+	CHECK_INT(l1_tx_cal_check(L1HW_RF_TX_S68, src, &bad), 0);
+	for (unsigned i = 0; i < 8; i++) {
+		if (i == 3)
+			continue;
+		struct l1_agc_src good = src[i];
+		src[i].found = false;
+		CHECK_INT(l1_tx_cal_check(L1HW_RF_TX_S68, src, &bad), -ENOENT);
+		CHECK_INT(bad, i);
+		src[i] = good;
+		src[i].version++;
+		CHECK_INT(l1_tx_cal_check(L1HW_RF_TX_S68, src, &bad), -EINVAL);
+		CHECK_INT(bad, i);
+		src[i] = good;
+		src[i].size--;
+		CHECK_INT(l1_tx_cal_check(L1HW_RF_TX_S68, src, &bad), -EINVAL);
+		CHECK_INT(bad, i);
+		src[i] = good;
+	}
+	put16(pcl + 10, 0xC001);
+	CHECK_INT(l1_tx_cal_check(L1HW_RF_TX_S68, src, &bad), -EINVAL);
+	CHECK_INT(l1_tx_block_id[bad], 5);
+	put16(pcl + 10, 1);
+	ramp[32] = 255;
+	CHECK_INT(l1_tx_cal_check(L1HW_RF_TX_S68, src, &bad), -EINVAL);
+	CHECK_INT(l1_tx_block_id[bad], 6);
+	ramp[32] = 0;
+	memset(thresh, 0, sizeof(thresh));
+	CHECK_INT(l1_tx_cal_check(L1HW_RF_TX_S68, src, &bad), -EINVAL);
+	CHECK_INT(l1_tx_block_id[bad], 15);
 }
 
 /* The transmit power's rules on made-up calibration (l1_txpwr.h). */
@@ -294,7 +336,7 @@ static void test_txpwr(void) {
 	put16(pcl + 2 * (0 + 9), 0xC000u);     /* GSM900 PCL 9: 3 battery + temperature */
 	put16(pcl + 2 * (64 + 2), 0x1000u | 2); /* PCS PCL 2: profile 2, the channel's correction */
 	tx_sources(src);
-	CHECK_INT(l1_txpwr_parse(src, &tc, &bad), 0);
+	CHECK_INT(l1_txpwr_parse(L1HW_RF_TX_EL71, src, &tc, &bad), 0);
 	CHECK(!tc.two_sets);
 	CHECK_INT(tc.thresh[4], 3900);
 	CHECK_INT(tc.am_loop[0][0], 0x1F);
@@ -340,10 +382,10 @@ static void test_txpwr(void) {
 	put16(pcl2 + 0x200 + 2 * (32 + 5), 3);
 	tx_sources(src);
 	src[4] = (struct l1_agc_src){pcl2, sizeof(pcl2), 'K', true};
-	CHECK_INT(l1_txpwr_parse(src, &tc, &bad), 0);
+	CHECK_INT(l1_txpwr_parse(L1HW_RF_TX_EL71, src, &tc, &bad), 0);
 	CHECK(!tc.two_sets); /* block 7 of one set: set 0 only, as the stock */
 	src[6] = (struct l1_agc_src){chan2, sizeof(chan2), 'K', true};
-	CHECK_INT(l1_txpwr_parse(src, &tc, &bad), 0);
+	CHECK_INT(l1_txpwr_parse(L1HW_RF_TX_EL71, src, &tc, &bad), 0);
 	CHECK(tc.two_sets);
 	c = (struct l1_txpwr_cond){1, 0, 0, false, l1_txpwr_channel(L1HW_RF_DCS1800, 512)};
 	CHECK_INT(l1_txpwr_ramp(&tc, L1HW_RF_DCS1800, 5, &c, &r), 0);
@@ -355,7 +397,7 @@ static void test_txpwr(void) {
 	src[9] = (struct l1_agc_src){fixed, sizeof(fixed), 0, true};
 	c.set = 0;
 	c.ant_det = true;
-	CHECK_INT(l1_txpwr_parse(src, &tc, &bad), 0);
+	CHECK_INT(l1_txpwr_parse(L1HW_RF_TX_EL71, src, &tc, &bad), 0);
 	CHECK_INT(l1_txpwr_ramp(&tc, L1HW_RF_DCS1800, 5, &c, &r), 0);
 	CHECK_INT(r.profile, 3);
 	put16(pcl2 + 0x200 + 2 * (32 + 5), 0x1000u | 2);
@@ -364,19 +406,19 @@ static void test_txpwr(void) {
 	CHECK_INT(r.up[15], 0x100 + 17 - 3);
 	fixed[0] = 1;
 	c.ant_det = false;
-	CHECK_INT(l1_txpwr_parse(src, &tc, &bad), 0);
+	CHECK_INT(l1_txpwr_parse(L1HW_RF_TX_EL71, src, &tc, &bad), 0);
 	CHECK_INT(l1_txpwr_ramp(&tc, L1HW_RF_DCS1800, 5, &c, &r), 0);
 	CHECK_INT(r.up[15], 0x100 + 17 + 3);
 	fixed[1] = 2; /* no such set */
-	CHECK_INT(l1_txpwr_parse(src, &tc, &bad), 0);
+	CHECK_INT(l1_txpwr_parse(L1HW_RF_TX_EL71, src, &tc, &bad), 0);
 	CHECK_INT(l1_txpwr_ramp(&tc, L1HW_RF_DCS1800, 5, &c, &r), -EINVAL);
 	src[9].size = 1;
-	CHECK_INT(l1_txpwr_parse(src, &tc, &bad), -EINVAL);
+	CHECK_INT(l1_txpwr_parse(L1HW_RF_TX_EL71, src, &tc, &bad), -EINVAL);
 	CHECK_INT(l1_tx_block_id[bad], 28);
 	src[9].found = false;
 	c.set = 1;
 	put16(pcl2 + 0x200 + 2 * (32 + 5), 3);
-	CHECK_INT(l1_txpwr_parse(src, &tc, &bad), 0);
+	CHECK_INT(l1_txpwr_parse(L1HW_RF_TX_EL71, src, &tc, &bad), 0);
 
 	c.channel = l1_txpwr_channel(L1HW_RF_DCS1800, 511);
 	CHECK_INT(l1_txpwr_ramp(&tc, L1HW_RF_DCS1800, 5, &c, &r), -EINVAL);
@@ -407,7 +449,7 @@ static void test_txpwr(void) {
  * preceding sample. Sweep in both directions without resetting the hysteresis. */
 static void sweep(const struct l1_txpwr_cal *tc, uint8_t band, uint16_t arfcn, unsigned index) {
 	const struct l1_agc_band *b = &cal.band[band];
-	uint16_t gain = L1HW_RF_GAIN(1, 15);
+	uint16_t gain = cal.hd165 ? L1HW_RF_GAIN(2, 22) : L1HW_RF_GAIN(1, 15);
 	uint8_t current_pcl = band ? 15 : 19;
 	unsigned raw = 0, states = 0, ranges = 0;
 	struct l1_txpwr_cond c = {.channel = l1_txpwr_channel(band, arfcn), .battery = 1};
@@ -425,6 +467,8 @@ static void sweep(const struct l1_txpwr_cal *tc, uint8_t band, uint16_t arfcn, u
 			return;
 		}
 		ranges |= 1u << r;
+		if (cal.hd165)
+			r >>= 1;
 		int offset = b->band_offset + b->range_offset[r] + cal.corr[r][index] + cal.gain_x8[step];
 		int16_t level = cal.monitor_ref + (offset + dbm * 8) / 2;
 		int power = l1_agc_power_x8(&cal, band, index, gain, level);
@@ -447,6 +491,8 @@ static void sweep(const struct l1_txpwr_cal *tc, uint8_t band, uint16_t arfcn, u
 
 static void test_fullflash(void) {
 	const char *path = getenv(FULLFLASH_VAR);
+	enum l1hw_rf_tx_layout layout = fw89_board()->phone == FW89_PHONE_S68 ?
+	        L1HW_RF_TX_S68 : L1HW_RF_TX_EL71;
 
 	if (!path || !*path) {
 		printf("test_l1_agc: %s not set, the phone's own blocks skipped\n", FULLFLASH_VAR);
@@ -474,7 +520,16 @@ static void test_fullflash(void) {
 			if (eelite_find(region, r->size, l1_agc_block_id[b], &e) == 0)
 				src[b] = (struct l1_agc_src){e.data, e.size, e.version, true};
 		}
-		CHECK_INT(l1_agc_parse(src, &cal), 0);
+		CHECK_INT(l1_agc_parse(layout, src, &cal), 0);
+		if (cal.hd165) {
+			CHECK_INT(cal.row, 0);
+			l1_agc_temperature_dk(&cal, 3800);
+			CHECK_INT(cal.row, 10);
+			l1_agc_temperature_dk(&cal, 2525);
+			CHECK_INT(cal.row, 0);
+			l1_agc_temperature_dk(&cal, 2950);
+			CHECK_INT(cal.row, 4);
+		}
 
 		struct l1_agc_src tx[L1_TX_BLOCKS];
 		static uint8_t inl[L1_TX_BLOCKS][L1HW_CAL_INLINE_MAX];
@@ -493,13 +548,13 @@ static void test_fullflash(void) {
 			}
 			tx[b] = (struct l1_agc_src){d, e.size, e.version, true};
 		}
-		CHECK_INT(l1_tx_cal_check(tx, &bad), 0);
+		CHECK_INT(l1_tx_cal_check(layout, tx, &bad), 0);
 
 		/* every level of every band with a table gives a ramp in every state and set (values
 		 * read here only, never kept: they are the phone's) */
 		struct l1_txpwr_cal tc;
 
-		CHECK_INT(l1_txpwr_parse(tx, &tc, &bad), 0);
+		CHECK_INT(l1_txpwr_parse(layout, tx, &tc, &bad), 0);
 		sweep(&tc, L1HW_RF_GSM900, 30, 30);
 		sweep(&tc, L1HW_RF_DCS1800, 512, 174);
 		sweep(&tc, L1HW_RF_PCS1900, 512, 548);
@@ -516,7 +571,7 @@ static void test_fullflash(void) {
 
 		/* an empty channel (level 0) from the start-up gain: the highest gain within four
 		 * readings, as the stock's scan reaches R2 0x2D */
-		uint16_t s = L1HW_RF_GAIN(1, 15);
+		uint16_t s = cal.hd165 ? L1HW_RF_GAIN(2, 22) : L1HW_RF_GAIN(1, 15);
 		for (int n = 0; n < 4; n++)
 			s = l1_agc_next(&cal, L1HW_RF_DCS1800, 174 + 100, s, 0);
 		CHECK_INT(L1HW_RF_GAIN_RANGE(s), 2);
@@ -532,6 +587,7 @@ int main(void) {
 	test_scan_settled();
 	test_bad_blocks();
 	test_tx_check();
+	test_s68_check();
 	test_txpwr();
 	test_fullflash();
 	return check_result("test_l1_agc");

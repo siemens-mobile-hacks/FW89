@@ -193,7 +193,7 @@ for a phone's calibration on the transmit side: without it the phone only receiv
 | AFC | The start value comes from the VCXO temperature and EEFULL 5439, 5437 and EELITE 306; the stock's tracking loop runs in the search, the idle camp, the access, and on SDCCH, traffic and packet channels ([RF facts 27–55](hw/gsm-l1-rf.md)) |
 | EEPROM writes | Two only: EEFULL 5436 +0x12 (E71's AFC sub-range, D130) and 5439 +0x34 (AFC learning, D137; not on the C81), written as D132 says ([decisions.md](decisions.md)) |
 | Modulator | The band's I/Q pair from EELITE 65; without the block layer 1 does not start ([calibration facts 40–43](hw/gsm-l1-calibration.md)) |
-| Transmit power | One timeslot, GMSK: band class limits, ramps from EELITE 1–7 and 15, AM loop from 27, channel correction. Power orders step at the reporting boundaries. The packet channel has a level of its own ([below](#packet-service)). The S68 has no usable set and stays receive-only |
+| Transmit power | One timeslot, GMSK: band class limits, ramps from EELITE 1–7 and 15, AM loop from 27 on HD155153NP and Bright, channel correction. Power orders step at the reporting boundaries. The packet channel has a level of its own ([below](#packet-service)). The [S68](hw/board-s68.md) has a separate PA gate and no AM loop |
 | Timing advance | From the assignment and the SACCH ([stock rule](hw/gsm-l1.md#timing-advance-at-dedicated-assignment)); on the packet channel from the assignment and the PACCH ([below](#packet-service)). Only zero has been seen live |
 | Frame deadlines | `fw89 radio` prints late frame, INT1 and window commit counters from `hal/src/tpu/tpu.c` ([DSP fact 49](hw/gsm-l1-dsp.md)) |
 
@@ -370,7 +370,7 @@ without a valid area. 6F52 and 6F53 are written only on a card where they could 
 ### Receive-only registration
 
 When the phone may not transmit (`telephony: transmit …`: the debug build's
-[`fw89 radio tx off`](debug-console.md), no IMEI, or no usable transmit calibration, as on the S68),
+[`fw89 radio tx off`](debug-console.md), no IMEI, or no usable transmit calibration),
 location updating is off. The stack then clears the pending update, stops T3212 and enters limited service
 directly, without touching the forbidden list, and no packet attach is tried. It still finds cells
 and reads system information and the SIM. Host test: `osmocom.mm_disabled`.
@@ -860,7 +860,7 @@ the network itself and must run alone, because the network's ports are fixed. Al
 |---|---|
 | `sim_code_test.py` (`test/emu`) | The dialler's PIN codes against the simulated card's counters |
 | `sim_fixed_test.py` (`test/emu`) | A card with fixed dialling on: registers, and refuses calls and codes off its list |
-| `telephony.py --board B` | Built-in cell: registration, PIN, the phone's number, attach, PDP context, a page over GPRS, a dialled call (rejected by the cell), the page again. S68: camped, receive only |
+| `telephony.py --board B` | Built-in cell: registration, PIN, the phone's number, attach, PDP context, a page over GPRS, a dialled call (rejected by the cell), the page again |
 | `telephony_oom.py` | An attach with the heap empty |
 | `gsm-sync/run.py`, `gsm-l1/run.py --board B` | Layer 1 alone, without NuttX |
 | `gsmnet_call.py --board el71\|e71` | One phone calls 1001 on a local MNCC v8 endpoint; needs `libgsm.so.1`. Requires MSC assignment completion, CONNECT ACK, cause 16 and a fresh registration. Signalling only |
@@ -894,7 +894,7 @@ logs for a clock shutdown *before* the first missing block; a later one doesn't 
 - The packet channel's downlink power control (P0, PR_MODE) is not read. LB_MS_TXPWR_MAX_CCH and
   GPRS_MS_TXPWR_MAX_CCH aren't either: the stock doesn't use the first and takes the second only from
   a PBCCH, which FW89 doesn't support.
-- No GSM 850: neither the calibration masks nor the configuration allow it; no transmit on the S68; no telephony on SGOLD.
+- No GSM 850: neither the calibration masks nor the configuration allow it; no telephony on SGOLD.
 - **Transmitting on PCS 1900 is not blocked.** That is decided; keep it in mind when testing with a
   real radio.
 - No emergency calls while the SIM waits for its PIN or is blocked, or with GSM off.

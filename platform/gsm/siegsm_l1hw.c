@@ -460,7 +460,7 @@ int l1hw_cal_eefull_write(uint32_t id, uint32_t offset, const uint8_t *data, uin
 /* ---- Board ---- */
 
 bool l1hw_agc_enabled(void) {
-	return !fw89_board_is(FW89_PHONE_S68);
+	return true;
 }
 
 bool l1hw_antenna_detect(void) {

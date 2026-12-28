@@ -191,6 +191,13 @@ static void on_frame(int irq, void *arg) {
 	(void)arg;
 	TPU_SRC(0) = TPU_SRC(0) | SRC0_ACK;
 	tx_now = tx_next;
+	if (tx_now && hal_rf_tx_layout() == HAL_RF_TX_S68) {
+		/* Only the next frame is affected (gsm-l1.md fact 6). Let this burst
+		 * finish, including TXONPA low. A stalled mid-frame handler must
+		 * not repeat the same burst. Each new uplink reopens its own groups. */
+		TPU_TGER = HAL_TPU_GROUP(31) | HAL_TPU_GROUP(0);
+		tx_next = 0;
+	}
 	if (frame_handler)
 		frame_handler(irq, frame_arg);
 	if (hal_tpu_frame_late(TPU_COUNTER))

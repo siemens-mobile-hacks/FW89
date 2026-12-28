@@ -13,7 +13,7 @@ import zlib
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from tx_power_test import (Burst, RAMP_FIRST, RAMP_LAST, ROOT, TEMP_LINE, board_file, compare,
+from tx_power_test import (Burst, RAMP_FIRST, RAMP_LAST, ROOT, STROBE_US, TEMP_LINE, board_file, compare,
                            emu, emu_driver, thermistor_c)
 
 sys.path.insert(0, str(ROOT / "third_party/siegsm/tools/gsmnet"))
@@ -56,7 +56,7 @@ def event_of(packet):
 	return ("UL" if up else "DL", payload.hex())
 
 
-def capture(name, flash, device, arfcn, path, timeout):
+def capture(name, flash, device, arfcn, path, timeout, cell):
 	log = ROOT / "build/run" / name / "trace.log"
 	log.unlink(missing_ok=True)
 	h = zlib.crc32(name.encode())
@@ -67,7 +67,7 @@ def capture(name, flash, device, arfcn, path, timeout):
 		out.write(gsmtap.pcap_header())
 		r = emu("start", name, "--device", device, "--flash", flash, "--accessory", "data-cable",
 		        "--serial", "--gsm-arfcn", arfcn, "--gsm-gsmtap", host,
-		        "--trace-io", "TPU,RF", "--trace-time")
+		        "--trace-io", "TPU,RF", "--trace-time", *cell)
 		if r.returncode:
 			raise RuntimeError(r.stdout[-500:])
 		try:
@@ -259,7 +259,7 @@ def bursts(log, messages, blocks, access, external=False):
 				# GSMTAP reports the first frame of DISC. Shutdown can lag into GPRS.
 				if not external and frame_offset(tx, b) >= blocks[-1] + 3:
 					break
-				b = Burst()
+				b = Burst(b.events)
 				b.init_done = True
 				b.ram = tx[-1].ram.copy()
 	offsets = [frame_offset(tx, burst) for burst in tx]
@@ -373,6 +373,10 @@ def check(stock, fw):
 	        "access", "assignment", "UL", "DL", "DL", "UL", "DL", "UL", "UL"]
 	if actual != expected or not valid:
 		errors.append(f"registration differs: {expected} vs {actual}")
+	if observed and observed[0].widths == [3, 1, 1] and observed[0].burst[1][1] == 3:
+		guards = observed[-1].events.guards
+		if guards != len(observed):
+			errors.append(f"{len(observed)} uplink bursts but {guards} frame guards")
 	for i, burst in enumerate(observed):
 		# Dedicated SDCCH blocks can include different numbers of idle UI frames.
 		pattern = reference[0 if i < fw.accesses else stock.accesses]
@@ -416,19 +420,78 @@ def live_cycle(name, flash, board, timeout, external=False):
 		emu_driver.stop(name)
 
 
+def service_programs(log, timings, guard):
+	"""S68 service captures may have different slot assignments, TA, levels and payloads.
+	Compare relative edges, including both PA edges, and the actual RF bus strobes.
+	Registration tests separately check the frame schedule and ramp contents.
+	"""
+	b = Burst()
+	programs = collections.Counter()
+	with log.open(errors="replace") as lines:
+		for line in lines:
+			if "WRITE[" not in line:
+				continue
+			b.line(line)
+			if not b.done():
+				continue
+			events = [(op, tick, tr) for op, _, tick, tr in b.tx_events if op != 3]
+			if not events or [op for op, _, tr in events if tr == 1 << 16] != [1, 2]:
+				raise RuntimeError(f"{log}: missing or invalid TXONPA sequence at {b.burst[0][0]}")
+			base = events[0][1]
+			# Stock can select a later pair of ramp runs in packet mode (board-s68.md).
+			edges = tuple((op, t - base, tr - 6 if tr in (54, 55) else tr) for op, t, tr in events)
+			bus = tuple((r, v) for _, r, v in b.burst)
+			key = bus, tuple(b.widths), edges
+			# Timestamps include serialisation. Compare the same telegram lengths.
+			start = b.burst[0][0]
+			strobes = tuple((t - start) * 1e6 for t, _, _ in b.burst[1:])
+			if not guard:
+				timings.setdefault(key, strobes)
+			if key not in timings:
+				raise RuntimeError(f"{log}: no stock program for burst at {start}")
+			if any(abs(x - y) > STROBE_US for x, y in zip(strobes, timings[key])):
+				raise RuntimeError(f"{log}: RF strobe differs at {start}, {strobes} vs {timings[key]}")
+			programs[key] += 1
+			b = Burst(b.events)
+			b.init_done = True
+	total = sum(programs.values())
+	if not total or len(b.events.pending) > 1:
+		raise RuntimeError(f"{log}: {total} bursts, {len(b.events.pending)} unmatched programs")
+	if guard and not total <= b.events.guards <= total + 1:
+		raise RuntimeError(f"{log}: {total} bursts but {b.events.guards} frame guards")
+	print(log.parent.name, total, "bursts,", len(programs), "programs,", b.events.guards, "frame guards")
+	return programs
+
+
 def main():
 	parser = argparse.ArgumentParser(description=__doc__)
-	parser.add_argument("--board", default="el71", choices=["el71", "s75", "c81"])
+	parser.add_argument("--board", default="el71", choices=["el71", "s75", "c81", "s68"])
 	parser.add_argument("--name", default="gsm-rf")
 	parser.add_argument("--no-build", action="store_true")
+	parser.add_argument("--service-traces", type=Path, nargs=2, metavar=("STOCK", "FW89"),
+	                    help="compare S68 service traces from --trace-rf on the same carrier")
 	parser.add_argument("--replay", action="store_true", help="check retained PCAPs and traces without booting")
 	parser.add_argument("--live", action="store_true", help="also cycle the running FW89 sensor via QOM")
 	parser.add_argument("--osmocom", type=Path, help="live Ethernet GSMTAP PCAP of a single OsmoBTS via trxmux")
 	parser.add_argument("--pcl", type=int, help="require this power control level in SI3 and on SACCH")
 	parser.add_argument("--arfcn", type=int, default=512)
+	parser.add_argument("--pcs1900", action="store_true", help="use PCS for the built-in cell")
+	parser.add_argument("--battery", type=int, help="built-in cell battery input in mV")
 	parser.add_argument("--ohm", action="append", type=int)
 	parser.add_argument("--timeout", type=float, default=180)
 	a = parser.parse_args()
+	if a.service_traces:
+		stock, fw = a.service_traces
+		timings = {}
+		service_programs(stock, timings, False)
+		service_programs(fw, timings, True)
+		print("PASS service RF telegrams and relative transmit edges")
+		return 0
+	if a.osmocom and (a.pcs1900 or a.battery is not None):
+		parser.error("--pcs1900 and --battery require the built-in cell")
+	cell = ["--gsm-pcs1900"] if a.pcs1900 else []
+	if a.battery is not None:
+		cell += ["--battery", a.battery]
 	if a.pcl is not None and not a.osmocom:
 		parser.error("--pcl requires --osmocom")
 	if a.live and a.replay:
@@ -465,7 +528,7 @@ def main():
 			elif a.osmocom:
 				pair.append(external_capture(name, image, device, a.arfcn, path, a.timeout, a.osmocom))
 			else:
-				pair.append(capture(name, image, device, a.arfcn, path, a.timeout))
+				pair.append(capture(name, image, device, a.arfcn, path, a.timeout, cell))
 		errors = check(*pair)
 		if a.pcl is not None and pair[0].messages[0] != ("PCL", a.pcl):
 			errors.append(f"expected PCL {a.pcl}, saw {pair[0].messages[0]}")

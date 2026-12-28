@@ -22,6 +22,7 @@
 
 /* RF_STR0, ALT0 = TPU RFSTR0 (bsp lib/data/pmb8876.cfg; both phones). */
 #define RF_STR0_PIN 56u
+#define S68_TXONPA_PIN 47u /* T_OUT4, board-s68.md fact 61 */
 
 /* R1: bits 1:0 band (0 GSM850, 1 GSM900, 2 DCS1800, 3 PCS1900: fact 5), bits 15:2 divider, bit
  * 16 RECEIVE, bit 18 TX_OFFSET, bits 20:19 MODE. A telegram is the register's value in bits
@@ -188,16 +189,16 @@ static bool tx_offset(uint8_t band, uint16_t arfcn) {
 uint32_t hal_rf_receive(uint8_t band, uint16_t arfcn, unsigned int mode) {
 	if (BRIGHT)
 		return rf_bright_receive(band, arfcn); /* no MODE: the stock's monitors are receives */
-	if (divider(band, arfcn) == 0)
+	if ((S68 && band == HAL_RF_GSM850) || divider(band, arfcn) == 0)
 		return 0;
 	return R1 | R1_DIVIDER(divider(band, arfcn)) | R1_BAND(BAND_CODE[band]) | R1_RECEIVE |
-	        (tx_offset(band, arfcn) ? R1_TX_OFFSET : 0) | R1_MODE(mode & 3u);
+	        (tx_offset(band, arfcn) ? R1_TX_OFFSET : 0) | R1_MODE(S68 ? 0u : mode & 3u);
 }
 
 uint32_t hal_rf_transmit(uint8_t band, uint16_t arfcn) {
 	if (BRIGHT)
 		return rf_bright_transmit(band, arfcn);
-	if (divider(band, arfcn) == 0)
+	if ((S68 && band == HAL_RF_GSM850) || divider(band, arfcn) == 0)
 		return 0;
 	/* The synthesiser at the uplink frequency + 80 MHz, or + 82 MHz with TX_OFFSET: the offset
 	 * in the divider's units (DCS 512: 9026 - 75 = 0x22F7; DCS 700: 9214 - 65 = 0x23BD; GSM900
@@ -242,6 +243,8 @@ uint32_t hal_rf_gain(uint16_t gain) {
 	if (BRIGHT)
 		return rf_bright_gain(HAL_RF_GAIN_RANGE(gain), HAL_RF_GAIN_STEP(gain));
 
+	if (S68)
+		return R2 | R2_FRONT_END((gain & 0x80u) ? 0u : 2u) | R2_PGA(HAL_RF_GAIN_STEP(gain));
 	return R2 | R2_FRONT_END(FRONT_END[HAL_RF_GAIN_RANGE(gain) % 3u]) | R2_PGA(HAL_RF_GAIN_STEP(gain));
 }
 
@@ -307,6 +310,8 @@ int hal_rf_board_init(void) {
 	hal_gpio_config(FW89_GPIO_RF_FE_CTR_DCS, HAL_GPIO_OUT_ALT(0));
 	hal_gpio_config(FW89_GPIO_RF_BAND_SW, HAL_GPIO_OUT_ALT(0));
 	hal_gpio_config(RF_STR0_PIN, HAL_GPIO_OUT_ALT(0));
+	if (S68)
+		hal_gpio_config(S68_TXONPA_PIN, HAL_GPIO_OUT_ALT(0));
 	hal_gpio_config(FW89_GPIO_PM_RF2_EN, HAL_GPIO_MANUAL | HAL_GPIO_OUTPUT | HAL_GPIO_HIGH);
 
 	/* The stock's whole values per PMIC type (fact 3, doc/hw/pmic.md fact 28). */
@@ -320,6 +325,8 @@ int hal_rf_board_init(void) {
 }
 
 void hal_rf_board_stop(void) {
+	if (S68)
+		hal_gpio_config(S68_TXONPA_PIN, HAL_GPIO_MANUAL | HAL_GPIO_OUTPUT);
 	if (!BRIGHT)
 		hal_gpio_write(FW89_GPIO_PM_RF2_EN, false);
 }

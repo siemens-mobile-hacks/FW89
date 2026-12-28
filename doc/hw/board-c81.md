@@ -84,7 +84,7 @@ Confidence levels as in [README.md](README.md); *schematic* as in [board-el71.md
 | 20 | **Card slot** as on the S75: MMC_CD is low with a card, powered or not. | c81 | same function as S75v52; bsp `SD_SLOT` | from stock code |
 | 21 | **Accessories:** the nano connector's codes, the EL71's and S68's ([accessory.md](accessory.md)). All accessory functions are S68v52's. | c81 | function comparison; bsp mixin `accessory-nano` | from stock code |
 | 22 | **USB driver:** all functions are S68v52's: the UART's pins aren't parked and DCD isn't driven, which only the S75 needs. | c81 | function comparison | from stock code |
-| 23 | **USB clock:** phase 4 stays at 96 MHz and CLK48M is halved. The function is the same in the C81, S75 and S68. | c81, s75, s68 | v51 A0234040, S75v52 A0234D5C, S68v52 A01FF710 | from stock code |
+| 23 | **USB clock:** phase 4 stays at 96 MHz and CLK48M is halved. The function is the same in the C81, S75 and S68. | c81, s75, s68 | v51 A0234040, S75v52 A0234D5C, S68v52 A01FF8B8 | from stock code |
 | 24 | **Bluetooth:** a BRF6150 on the S75's pins with the S75's start-up ([bluetooth-stock.md](bluetooth-stock.md)). | c81 | p26; function comparison; T-IO | from stock code |
 
 ### Radio
@@ -102,7 +102,7 @@ same emulated cell. The S68's column shows that the comparison does tell phones 
 | Register 3 | 3F81, 3 bytes | 3F81, 3 bytes | differs |
 | TPU functions (burst timing, ramp, transmit window) | same functions as S75v52, constants included | — | differ |
 | Layer 1 constants around the transmit templates | 147 KB the same but for addresses (A0D19608; S75 A0CF129C) | — | differ |
-| PM_RF2_EN (GPIO 50) | switched per receive window | the same | not used |
+| PM_RF2_EN (GPIO 50) | switched per receive window | the same | held high (board-s68.md) |
 | Calibration blocks | same ids, versions and sizes | — | no block 27 |
 
 | # | Fact | Phones | Source | Confidence |

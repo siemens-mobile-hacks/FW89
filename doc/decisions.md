@@ -354,6 +354,12 @@ These limits hold for every image and every hardware test:
   OTP nor the EEPROM gives the phone's own IMEI, or its calibration is incomplete. The IMEI is never
   changed.
 
+**S68 decision, 2026-12-27.** Use the [HD155165BP window and calibration](hw/board-s68.md#hd155165bp-and-pf08143b-v52)
+for the S68. Its stock AM loop callbacks do nothing, so requiring block 27 would reject a complete
+S68 calibration. Keep that requirement on HD155153NP and Bright. Limit the S68 to one GMSK uplink
+slot on GSM 900, DCS or PCS, checking the ramp choices before allowing access. Drive TXONPA from
+the TPU and force it low when the radio stops.
+
 Details: [ramboot.md](ramboot.md), [install.md](install.md), [hw/pmic.md](hw/pmic.md) facts 24–36,
 [hw/s75-flash-boot.md](hw/s75-flash-boot.md), [hw/imei.md](hw/imei.md), [gsm.md](gsm.md).
 

@@ -243,3 +243,6 @@ start = 0xA1C00000
 blocks = 23
 ids = 0x1800
 chunk = 4096
+
+[usb]
+clk48m_div2 = true

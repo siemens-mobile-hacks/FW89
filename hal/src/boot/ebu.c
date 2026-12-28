@@ -172,9 +172,11 @@ const struct hal_boot_ebu *hal_boot_ebu_select(const struct fw89_board *board,
 }
 
 #if !defined(FW89_UPDATER)
-/* The C81's stock has the S75's dies but resets with the EL71's value (board-c81.md fact 36). */
+/* C81 and S68 use the same restart timing even with two dies (board-c81.md fact 36). */
 static uint32_t reset_busap(const struct hal_boot_ebu *ebu) {
-	return fw89_board_is(FW89_PHONE_C81) ? RESET_BUSAP_SLOWEST : ebu->reset_busap;
+	if (fw89_board_is(FW89_PHONE_C81) || fw89_board_is(FW89_PHONE_S68))
+		return RESET_BUSAP_SLOWEST;
+	return ebu->reset_busap;
 }
 #endif
 
