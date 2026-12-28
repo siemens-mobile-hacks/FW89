@@ -3,7 +3,7 @@
  * (locals, iterations) and returns a branch ID and the iterations left. No calls,
  * safepoints, embedded heap addresses or branches to Java-supplied addresses. */
 #include "port.h"
-#include <fw89/program.h>
+#include <fw89/runtime.h>
 
 struct arm_loop {
 	unsigned length, locals, stack, cost, guards;

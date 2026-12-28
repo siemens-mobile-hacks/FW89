@@ -5,7 +5,7 @@
 #include <stddef.h>
 
 #include <platform/paths.h>
-#include <fw89/program.h>
+#include <fw89/runtime.h>
 #ifdef __NuttX__
 #include <platform/cache.h>
 #endif

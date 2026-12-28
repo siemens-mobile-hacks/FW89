@@ -84,6 +84,8 @@ int audiod_feed_put(
 size_t audiod_feed_room(struct audiod_feed *f);
 /* Bytes written and not yet read. */
 size_t audiod_feed_queued(struct audiod_feed *f);
+/* Unread bytes past a leading header, or -EPIPE if playback was aborted. */
+int audiod_feed_pending(struct audiod_feed *f, size_t header, size_t *bytes);
 /* No more data: the reader gets the end once it has read the rest. */
 void audiod_feed_end(struct audiod_feed *f);
 /* Fails the reader's waiting and future reads (before a stop or seek of the track it plays,

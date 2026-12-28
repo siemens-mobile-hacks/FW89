@@ -118,6 +118,11 @@ and one or two channels. Feed signed 16-bit samples to `fw89_pcm_write` in frame
 A stereo frame is a left and right pair. Advance by the returned frame count,
 retry later on zero, and close the stream on an error. `fw89_pcm_room` estimates
 the next write capacity. `fw89_pcm_queued` counts unread frames once playback starts.
+It excludes audio already read by the decoder, so it cannot tell you when the
+last sample reaches the speaker. Starting playback replaces the current track.
+If another track interrupts the stream, a write returns `-EPIPE`. Close the
+handle even after a failed write. Each close consumes the handle, including
+when it returns an error.
 
 Every successful open needs a matching `fw89_pcm_close(stream, drain)`. Choose
 `true` to finish a clip, including one too short to start automatically, or
@@ -127,7 +132,9 @@ For a single tone, `fw89_audio_tone(hz, ms, level)` queues it without waiting.
 
 ## Publishing generated code
 
-SDK 0.103 also adds `fw89_code_sync(address, bytes)` in `fw89/program.h`.
+SDK 0.103 also adds `fw89_code_sync(address, bytes)` in `fw89/runtime.h`.
+Declare `FW89_REQUIRES("core", "0.103");`. The caller supplies executable storage.
+On systems with coherent instruction caches the call may do nothing.
 After writing instructions into memory owned by the app, synchronize the modified
 range before calling it or sharing the entry point. Coordinate with other threads
 so none execute code that is being changed.

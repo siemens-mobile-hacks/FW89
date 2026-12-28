@@ -108,23 +108,26 @@ int fw89_audio_capture_stop(fw89_capture *c);
 #define FW89_IMA_SAMPLES 505
 void fw89_ima_encode(int *state, const int16_t *pcm, uint8_t *out);
 
-/* Streaming playback (SDK 0.103). One writer per stream. The samples are
+/* Streaming playback (SDK 0.103). Serialize all calls per stream. The samples are
  * signed 16-bit, mono or interleaved stereo. A frame has one sample per
  * channel. Opening buffers audio locally. Playback replaces the current
  * track once buffered, or on a draining close for shorter sounds.
- * Open, a write that starts playback and draining close can block while
+ * A write that starts playback and a draining close can block while
  * audiod accepts the track. Errors are negative errno values. */
 typedef struct fw89_pcm fw89_pcm;
 int fw89_pcm_open(unsigned rate, unsigned channels, fw89_pcm **out);
 /* Frames accepted, possibly fewer than requested. Zero when full.
- * On a playback error close the stream before opening another. */
+ * Samples are copied before return. An interrupted feed returns -EPIPE.
+ * A zero-frame write with NULL samples checks for errors without queuing
+ * data. Close the handle after a playback error. */
 int fw89_pcm_write(fw89_pcm *stream, const int16_t *samples, size_t frames);
-/* Writable frames and unread frames on the playing track, respectively.
- * Queued is zero during initial buffering. */
+/* Snapshots of writable frames and unread frames, respectively.
+ * Queued excludes decoded audio and is zero during initial buffering. */
 size_t fw89_pcm_room(fw89_pcm *stream);
 size_t fw89_pcm_queued(fw89_pcm *stream);
-/* Release the handle even on error. Drain lets queued audio finish
- * asynchronously. Otherwise discard it. */
+/* Close exactly once per successful open. The handle is invalid even on
+ * error. Drain lets queued audio finish asynchronously. Otherwise discard
+ * unread samples. Audio already sent to the device may still play. */
 int fw89_pcm_close(fw89_pcm *stream, bool drain);
 
 /* Request a sine tone, replacing the current beep or tone, without waiting

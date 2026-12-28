@@ -30,7 +30,12 @@ static int room(void *arg) {
 	 * reopens the stream and returns the number actually accepted. */
 	if (!g->feed)
 		return g->rate ? 4096 : 0;
-	return (int)fw89_pcm_room(g->feed);
+	int frames = (int)fw89_pcm_room(g->feed);
+	/* Nano retries a full queue forever. On interruption let the next
+	 * write report the failure to the player. */
+	if (!frames && fw89_pcm_write(g->feed, NULL, 0) < 0)
+		return 1;
+	return frames;
 }
 
 static int write_pcm(void *arg, const nj_s2 *samples, int frames) {

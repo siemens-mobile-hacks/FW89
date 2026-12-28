@@ -20,6 +20,7 @@
 #include <fw89/canvas.h>
 #include <fw89/fs.h>
 #include <fw89/media.h>
+#include <fw89/runtime.h>
 #include <fw89/ui.h>
 #include <fw89/settings.h>
 #include <fw89/sms.h>
@@ -489,8 +490,25 @@ static void test_pcm(struct bus *b) {
 	CHECK_INT(pthread_join(thread, &feed), 0);
 	CHECK_INT(fw89_pcm_room(stream), 0);
 	CHECK_INT(fw89_pcm_write(stream, samples, 1), 0);
-	CHECK_INT(fw89_pcm_close(stream, false), 0);
 	CHECK(feed != NULL);
+	if (feed) {
+		struct dec_reader reader;
+		uint8_t bytes[44];
+		audiod_feed_reader(feed, &reader);
+		CHECK_INT(fw89_pcm_queued(stream), room);
+		CHECK_INT(reader.read(reader.ctx, bytes, 4), 4);
+		CHECK_INT(fw89_pcm_queued(stream), room);
+		CHECK_INT(reader.read(reader.ctx, bytes, 44), 44);
+		CHECK_INT(fw89_pcm_queued(stream), room - 1);
+		CHECK_INT(fw89_pcm_write(stream, samples, 12), 12);
+		CHECK_INT(fw89_pcm_room(stream), 0);
+		audiod_feed_abort(feed);
+		CHECK_INT(fw89_pcm_room(stream), 0);
+		CHECK_INT(fw89_pcm_write(stream, NULL, 0), -EPIPE);
+		CHECK_INT(fw89_pcm_write(stream, samples, 1), -EPIPE);
+		CHECK_INT(fw89_pcm_queued(stream), 0);
+	}
+	CHECK_INT(fw89_pcm_close(stream, false), 0);
 	if (feed)
 		audiod_feed_unref(feed);
 }
@@ -649,6 +667,9 @@ int main(int argc, char *argv[]) {
 		fprintf(stderr, "usage: test_sdk WORKDIR\n");
 		return 2;
 	}
+	fw89_code_sync(NULL, 0);
+	uint32_t code = 0;
+	fw89_code_sync(&code, sizeof(code));
 	rm_tree(argv[1]);
 	mkdir(argv[1], 0755);
 	snprintf(settings_dir, sizeof(settings_dir), "%s/settings", argv[1]);

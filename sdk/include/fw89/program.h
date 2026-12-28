@@ -36,7 +36,5 @@ int fw89_program_stop(int pid);
  * WHY. */
 int fw89_app_start_file(const char *path, const char *arg, char *why, size_t len);
 
-/* Synchronize instruction and data caches after writing native code (SDK
- * 0.103). Pass the modified byte range before executing or publishing it.
- * The caller owns the storage and must synchronize access between threads. */
-void fw89_code_sync(const void *address, size_t bytes);
+/* Compatibility with the first SDK 0.103 headers. */
+#include <fw89/runtime.h>

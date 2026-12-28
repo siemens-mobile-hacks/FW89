@@ -56,24 +56,35 @@ int fw89_pcm_open(unsigned rate, unsigned channels, fw89_pcm **out) {
 	return 0;
 }
 
+static int writable(fw89_pcm *s) {
+	if (s->error)
+		return s->error;
+	size_t used;
+	int rc = audiod_feed_pending(s->feed, 0, &used);
+	if (rc)
+		return rc;
+	return used < QUEUE_BYTES ? (int)((QUEUE_BYTES - used) / s->frame_size) : 0;
+}
+
 size_t fw89_pcm_room(fw89_pcm *s) {
-	if (!s || s->error)
-		return 0;
-	size_t used = audiod_feed_queued(s->feed);
-	return used < QUEUE_BYTES ? (QUEUE_BYTES - used) / s->frame_size : 0;
+	int frames = s ? writable(s) : 0;
+	return frames > 0 ? (size_t)frames : 0;
 }
 
 size_t fw89_pcm_queued(fw89_pcm *s) {
-	return s && s->playing ? audiod_feed_queued(s->feed) / s->frame_size : 0;
+	size_t bytes;
+	if (!s || !s->playing || audiod_feed_pending(s->feed, HEADER_BYTES, &bytes))
+		return 0;
+	return bytes / s->frame_size;
 }
 
 int fw89_pcm_write(fw89_pcm *s, const int16_t *samples, size_t frames) {
 	if (!s || (!samples && frames))
 		return -EINVAL;
-	if (s->error)
-		return s->error;
-	size_t available = fw89_pcm_room(s);
-	if (frames > available)
+	int available = writable(s);
+	if (available < 0)
+		return available;
+	if (frames > (size_t)available)
 		frames = available;
 	if (!frames)
 		return 0;
