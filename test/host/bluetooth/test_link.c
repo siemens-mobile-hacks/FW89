@@ -801,6 +801,25 @@ static void test_speaker_opens(void) {
 	remote_closed();
 }
 
+/* Joined bands carry (L+R)/2 and (L-R)/2. Inspect the actual scale-factor
+ * nibbles, independently of the decoder and of the bit allocation. */
+static void test_joint_levels(void) {
+	const struct sbc_frame f = {.freq = SBC_FREQ_44K1, .mode = SBC_MODE_JOINT_STEREO,
+	        .bam = SBC_BAM_LOUDNESS, .nblocks = 16, .nsubbands = 8, .bitpool = 20};
+	int16_t bands[256] = {
+	        [0] = 16384, [128] = 16384,  /* 16384, 0 */
+	        [1] = 6144, [129] = 4096,    /* 5120, 1024 */
+	        [2] = -10000, [130] = 10000, /* 0, -10000 */
+	        [3] = -32768, [131] = -32768, /* -32768, 0 */
+	        [7] = 4096, [135] = 4096, /* the last band always stays separate */
+	};
+	uint8_t data[53];
+	assert(!bt_sbc_pack(bands, &f, data, sizeof(data)));
+	assert(data[4] == 0xf0);
+	assert(data[5] == 0xec && data[6] == 0x0e && data[8] == 0x0c);
+	assert(data[9] == 0x0a && data[10] == 0xd0 && data[12] == 0x0c);
+}
+
 static unsigned sender_changes;
 static uint32_t feed;
 /* What a phone hears whose output is mono at 16 kHz: the lower half of the bands, mixed, against
@@ -1237,6 +1256,7 @@ int main(void) {
 	test_speaker_plain();
 	test_speaker_opens();
 	test_speaker_records();
+	test_joint_levels();
 	test_half_rate();
 	test_sender();
 	test_sender_song();
