@@ -500,6 +500,62 @@ static int play_half(unsigned rate, unsigned channels, const int16_t *pcm, size_
 	return 0;
 }
 
+/* The E71 controller splits a speaker packet across ACL frames. A missing
+ * frame must cost at most that packet, even when the next one is split too. */
+static void speaker_fragments(struct link *l, const uint8_t *packet, unsigned len) {
+	uint8_t p[512 + 4];
+	uint16_t start = 0x2000 | l->handle, more = 0x1000 | l->handle;
+	unsigned before = samples, stopped = ends;
+	assert(len >= 64 && len <= sizeof(p) - 4);
+	put(p, len);
+	put(p + 2, CID + 2);
+	memcpy(p + 4, packet, len);
+
+	/* Continuations after a missing first frame have no channel header. */
+	assert(!fragment(l, more, p + 32, 32));
+	assert(!fragment(l, more, p + 64, len + 4 - 64));
+	assert(!l->got && samples == before);
+
+	/* The final frame goes missing. The next start replaces the partial packet. */
+	assert(!fragment(l, start, p, 32));
+	assert(!fragment(l, start, p, 64));
+	assert(!fragment(l, more, p + 64, len + 4 - 64));
+	assert(!l->got && samples > before && ends == stopped && l->streaming);
+
+	/* An overlong continuation cannot be appended or delivered. */
+	before = samples;
+	assert(!fragment(l, start, p, 32));
+	assert(!fragment(l, more, p + 31, len + 4 - 31));
+	assert(!l->got && samples == before);
+	assert(!fragment(l, start, p, len + 4));
+	assert(samples > before && ends == stopped && l->streaming);
+
+	/* A control packet can follow an abandoned media packet too. */
+	assert(!fragment(l, start, p, 32));
+	uint8_t discover[] = {2, 0, CID + 1, 0, 0x40, 1};
+	assert(!fragment(l, start, discover, sizeof(discover)));
+	assert(l->control_size == 4 && !l->got && ends == stopped && l->streaming);
+	flush(l);
+
+	/* Keep strict reassembly on a known signalling channel. */
+	struct link control = *l;
+	put(p + 2, CID + 1);
+	assert(!fragment(&control, start, p, 32));
+	assert(fragment(&control, start, p, 32) == -EPROTO);
+	assert(fragment(&control, more, p + 31, len + 4 - 31) == -EPROTO);
+	control = *l;
+	struct bt_request unencrypted = *l->request;
+	unencrypted.encrypted = false;
+	control.request = &unencrypted;
+	assert(fragment(&control, more, p, 32) == -EPROTO);
+	control = *l;
+	control.sink_ready = false;
+	assert(fragment(&control, more, p, 32) == -EPROTO);
+	assert(fragment(l, start, p, 3) == -EPROTO);
+	put(p, MTU + 1);
+	assert(fragment(l, start, p, 4) == -EPROTO);
+}
+
 static void test_speaker(void) {
 	struct link *l = online(BT_SPEAKER);
 	bt_speaker_handler(play, false);
@@ -550,6 +606,7 @@ static void test_speaker(void) {
 	assert(!channel_data(l, CID + 1, start, 3));
 	flush(l);
 	assert(!channel_data(l, CID + 2, packet, len) && samples > before);
+	speaker_fragments(l, packet, len);
 	/* The sender pauses and reconfigures the same transport for joint stereo. */
 	assert(!channel_data(l, CID + 1, (uint8_t[]){0x50, 9, 4}, 3));
 	flush(l);

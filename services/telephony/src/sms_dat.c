@@ -66,7 +66,11 @@ static int address(const uint8_t *src, struct telephony_sms *out) {
 		return 0; /* the network withheld it */
 	if (ton == 5) {
 		/* Alphanumeric TP addresses count useful semi-octets. */
-		int rc = siegsm_sms_decode(0, digits * 4 / 7, src + 2, (digits + 1) / 2, out->text);
+		unsigned septets = digits * 4 / 7, bytes = (digits + 1) / 2;
+		/* A stored address can count a CR in the seven spare bits after the name. */
+		if (septets && septets % 8 == 0 && (src[1 + bytes] >> 1) == '\r')
+			septets--;
+		int rc = siegsm_sms_decode(0, septets, src + 2, bytes, out->text);
 		if (rc || strlen(out->text) >= sizeof(out->number))
 			return -EINVAL;
 		strcpy(out->number, out->text);

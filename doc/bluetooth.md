@@ -179,6 +179,12 @@ frames and writes a stereo PCM [feed](audiod.md#feeds). Invalid or fragmented SB
 discarded. A full feed drops frames so it cannot hold up the radio. Suspend, Close, Abort and
 link loss end the feed.
 
+If an ACL continuation arrives without a first fragment on an encrypted speaker link,
+the phone discards it and waits for a new L2CAP header. A new start can also replace
+an unfinished media packet. An overlong media fragment discards that packet. The first
+loss per link is logged as `bluetooth: speaker dropped ACL fragment`. A partial packet
+known to belong to a control or file channel still follows the usual protocol checks.
+
 #### The speaker's volume
 
 A sender that knows AVRCP's absolute volume (Android, BlueZ) sends its sound at full scale, and its
@@ -304,8 +310,13 @@ routes.
   lead, since its pictures go by the sound's clock. A pause is heard that much later over Bluetooth.
 - **A slow link**: SBC goes to 4, then 5, then 6 frames a packet at a lower bitpool (from 47: 33, 25,
   20), which needs 25 to 50 % less time on the air, when for 500 ms the queue stayed long, less than
-  the time's music went out and the controller had no free buffer for at least half of it. After 15 s
-  without that the next higher rate gets a try, later each time it fails soon. The log has
+  the time's music went out and the controller had no free buffer for at least half of it. When the
+  shortfall is smaller than half the queue (46 ms at 44.1 kHz, 42 ms at 48 kHz), the next interval
+  must also be slow. Draining the queue or suspending the stream clears that observation.
+  A queue that has drained and three seconds with at least 95% of real-time audio delivered
+  and at most 5% of the time waiting for buffers let SBC try the next higher rate. Otherwise
+  it waits 15 seconds. If an increase fails within 10 seconds, the retry delay doubles up
+  to four minutes for that step alone. The log has
   `bluetooth: SBC bitpool N, step N, queued N, sent N and waited N of N ms`. A link that stands still
   for the time of a full queue drops that sound; the player pauses only after ten in a row. The AAC
   encoder stays loaded meanwhile, and the sound is whole again about a second after the link is back.

@@ -73,8 +73,14 @@ static atomic_int policies[2]; /* everything allowed; only the role switch */
 static atomic_int stray;
 
 int __real_clock_gettime(clockid_t clock, struct timespec *t);
+static _Thread_local unsigned packet_ms;
 
 int __wrap_clock_gettime(clockid_t clock, struct timespec *t) {
+	if (packet_ms && clock == CLOCK_MONOTONIC) {
+		t->tv_sec = packet_ms / 1000;
+		t->tv_nsec = (packet_ms % 1000) * 1000000;
+		return 0;
+	}
 	int rc = __real_clock_gettime(clock, t);
 	if (!rc && clock == CLOCK_MONOTONIC)
 		t->tv_sec += elapsed;
@@ -1132,6 +1138,101 @@ static unsigned good_link(unsigned seconds) {
 	return last;
 }
 
+static void start_sbc_clock(void) {
+	const uint8_t config[] = {0,3,4,8,1,0,7,6,0,0,0x21,0x15,2,53};
+	uint8_t out[672];
+	packet_ms = 10000;
+	assert(avdtp_command(config, sizeof(config), out, false) == 2);
+	assert(avdtp_command((uint8_t[]){0,6,4}, 3, out, false) == 2);
+	assert(avdtp_command((uint8_t[]){0,7,4}, 3, out, true) == 2);
+}
+
+static void fill_queue(void) {
+	const int16_t pcm[768] = {0};
+	uint8_t out[672];
+	while (avdtp_packet(out, sizeof(out)) > 0)
+		;
+	for (unsigned i = 0; i < 6; i++)
+		assert(!bt_audio_write(pcm, 768));
+}
+
+/* Keep 2304 stereo samples queued while the controller delivers PACKETS. */
+static void congested(unsigned packets, unsigned ms, unsigned waited, unsigned pool) {
+	const int16_t pcm[1536] = {0};
+	uint8_t out[672];
+	unsigned start = packet_ms;
+	for (unsigned i = 0; i < packets; i++) {
+		assert(avdtp_packet(out, sizeof(out)) > 15 && out[15] == pool);
+		assert(!bt_audio_write(pcm, out[12] * 256));
+		packet_ms = start + (i + 1) * 500 / packets;
+	}
+	packet_ms = start + ms; /* no packet available between 500 ms and the decision */
+	avdtp_starved(waited * 1000);
+}
+
+/* At 44.1 kHz, 56 three-frame packets carry 487 ms of sound. */
+static void test_brief_delay(void) {
+	uint8_t out[672];
+	start_sbc_clock();
+	fill_queue();
+	congested(56, 500, 260, 47);
+	assert(avdtp_packet(out, sizeof(out)) > 15 && out[15] == 47 && bitrate() == 295);
+	assert(avdtp_command((uint8_t[]){0,9,4}, 3, out, true) == 2);
+	packet_ms += 500;
+	assert(avdtp_command((uint8_t[]){0,7,4}, 3, out, true) == 2);
+	fill_queue();
+	congested(56, 500, 260, 47);
+	assert(avdtp_packet(out, sizeof(out)) > 15 && out[15] == 47);
+	/* Draining the queue also cancels the first observation. */
+	fill_queue();
+	congested(56, 500, 260, 47);
+	congested(56, 500, 260, 47);
+	assert(avdtp_packet(out, sizeof(out)) > 15 && out[15] == 33 && bitrate() == 218);
+	avdtp_reset();
+	packet_ms = 0;
+}
+
+/* A packet at a time, at the rate of the sound. */
+static unsigned flowing(unsigned ms) {
+	uint8_t out[672] = {0};
+	const int16_t pcm[1536] = {0};
+	unsigned start = packet_ms, frames = 0;
+	while (avdtp_packet(out, sizeof(out)) > 0)
+		;
+	assert(!bt_audio_write(pcm, 1536));
+	while (packet_ms - start < ms) {
+		assert(avdtp_packet(out, sizeof(out)) > 15);
+		frames += out[12];
+		assert(!bt_audio_write(pcm, out[12] * 256));
+		packet_ms = start + frames * 128 * 1000 / 44100;
+	}
+	return out[15];
+}
+
+static void test_rate_recovery(void) {
+	uint8_t out[672];
+	start_sbc_clock();
+	fill_queue();
+	/* The last two intervals reproduce the 44.1 kHz headset trace. */
+	congested(44, 500, 423, 47);
+	congested(33, 500, 423, 33);
+	congested(33, 560, 489, 25);
+	assert(avdtp_packet(out, sizeof(out)) > 15 && out[15] == 20);
+	assert(flowing(9910) == 47 && bitrate() == 295);
+
+	/* The top rate fails soon after a probe. Keep its backoff, but let
+	 * the stronger link return from 25 to 33 without that penalty. */
+	fill_queue();
+	congested(44, 500, 423, 47);
+	congested(33, 500, 423, 33);
+	assert(avdtp_packet(out, sizeof(out)) > 15 && out[15] == 25);
+	assert(flowing(9900) == 33);
+	assert(flowing(19000) == 33);
+	assert(flowing(5000) == 47);
+	avdtp_reset();
+	packet_ms = 0;
+}
+
 static void test_slow_link(void) {
 	const uint8_t config[] = {0,3,4,8,1,0,7,6,0,0,0x21,0x15,2,53};
 	const int16_t pcm[768] = {0};
@@ -1156,9 +1257,10 @@ static void test_slow_link(void) {
 	assert(!bt_audio_write(pcm, 768) && !avdtp_packet(out, sizeof(out)) && avdtp_wait() > 1);
 	elapsed++;
 	assert(avdtp_wait() == 1 && avdtp_packet(out, sizeof(out)) > 0 && out[12] == 3);
-	/* The last try of the higher rate failed soon: the next one waits twice as long. */
+	/* Sparse sound cannot prove the link can carry a higher rate. Wait
+	 * 15 seconds per step from the last congestion at the minimum. */
 	assert(good_link(8) == 20 && good_link(8) == 25);
-	assert(good_link(31) == 33 && good_link(31) == 47);
+	assert(good_link(15) == 33 && good_link(15) == 47);
 	avdtp_reset();
 }
 
@@ -2032,6 +2134,8 @@ int main(void) {
 	test_sbc_packets();
 	test_player_status();
 	test_song();
+	test_brief_delay();
+	test_rate_recovery();
 	test_slow_link();
 	test_audio_turn();
 	setbuf(stdout, NULL);
