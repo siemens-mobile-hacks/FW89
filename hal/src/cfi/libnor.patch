@@ -1,0 +1,49 @@
+SPDX-License-Identifier: MIT
+
+FW89 checks every bus access and polls lock status. A buffer can contain just one
+word. Keep the stock AMD confirm address and leave a failed buffer setup alone
+until reset (doc/hw/nor-flash.md, facts 33 and 39, doc/hw/sgold-flash.md).
+
+--- a/nor.h
++++ b/nor.h
+@@ -128,0 +129,2 @@
++	bool buffered;
++	uint32_t data_words;
+--- a/nor-driver.h
++++ b/nor-driver.h
+@@ -57 +57,2 @@
+-	return *(volatile uint16_t *) (die->base + offset);
++	(void) die;
++	return cfi_get(offset);
+@@ -61 +62,2 @@
+-	*(volatile uint16_t *) (die->base + offset) = value;
++	(void) die;
++	hal_cfi_put(offset, value);
+@@ -64,0 +67,2 @@
++	if (program->data_words && index >= program->data_words)
++		return 0xFFFF;
+--- a/nor-amd.c
++++ b/nor-amd.c
+@@ -17 +17 @@
+-#define AMD_COMMAND_RANGE					0x1000
++#define AMD_COMMAND_RANGE 0x4000
+@@ -257 +257 @@
+-	if (program->word_count == 1) {
++	if (program->word_count == 1 && !program->buffered) {
+@@ -268 +268 @@
+-	nor_write_word(die, program->offset, AMD_WRITE_BUFFER_CONFIRM);
++	nor_write_word(die, base, AMD_WRITE_BUFFER_CONFIRM);
+--- a/nor-intel.c
++++ b/nor-intel.c
+@@ -207 +207 @@
+-	nor_write_word(die, block->offset, INTEL_READ_ARRAY);
++	nor_write_word(die, block->offset, INTEL_READ_STATUS);
+@@ -292 +292 @@
+-	if (program->word_count == 1) {
++	if (program->word_count == 1 && !program->buffered) {
+@@ -302,2 +302 @@
+-	if (!intel_wait_buffer(die, program->offset)) {
+-		intel_reset(die, program->offset);
++	if (!intel_wait_buffer(die, program->offset))
+@@ -305 +303,0 @@
+-	}

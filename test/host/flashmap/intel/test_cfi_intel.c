@@ -469,8 +469,8 @@ static void test_crash(void) {
 	static const char text[] = "crash!";
 	struct hal_cfi_crash out;
 
-	for (int i = 0; i < 4; i++) {
-		const bool late = i & 1, beside = i & 2; /* in EXIT's partition */
+	for (int i = 0; i < 8; i++) {
+		const bool late = i & 1, beside = i & 2, buffered = i & 4;
 		start();
 		uint32_t at = beside ? flashmap_data()->start + flashmap_data()->size - CHIP_BLOCK : flashmap_data()->start;
 		uint32_t exit = fw89_board()->exit_start;
@@ -481,7 +481,12 @@ static void test_crash(void) {
 		CHECK(hal_cfi_suspend(c, at) == (late ? HAL_CFI_ERR_TIMEOUT : 1), "suspend");
 		CHECK(hal_cfi_crash_ready(c, 5000000, false, &out) == HAL_CFI_ERR_BUSY,
 		        "refused without a panic");
-		int err = hal_cfi_crash_program(c, exit, text, 6, true, 5000000, true, &out);
+		int err = hal_cfi_crash_program(c, exit, text, 6, !buffered, 5000000, true, &out);
+		if (buffered) {
+			CHECK(intel_buffer_words == 512, "complete 1 KiB EXIT buffer");
+			for (unsigned j = 6; j < 1024; j++)
+				CHECK(intel_mem(exit)[j] == 0xFF, "erased padding at %u", j);
+		}
 		CHECK(!err, "crash write: %s, step %u", hal_cfi_strerror(err), out.step);
 		CHECK(!memcmp(intel_mem(exit), text, 6) && !intel_busy() && *intel_mem(at) == 0xFF,
 		        "the erase ended and EXIT is written");

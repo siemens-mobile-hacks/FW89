@@ -214,6 +214,10 @@ static void test_erase_program(void) {
 	                cycle(3, s + 0x400, 0x1234) && amd_nlog == 4,
 	        "word program cycles");
 	CHECK(amd_mem(s + 0x400)[0] == 0x34 && amd_mem(s + 0x400)[1] == 0x12, "word programmed");
+	amd_log_clear();
+	CHECK(!hal_cfi_program(c, s + 0x7040, buf, 64), "buffer away from sector start");
+	CHECK(cycle(0, s + 0x4000 + UNLOCK1, 0xAA) && cycle(36, s + 0x4000, 0x29),
+	        "unlock and confirm use the same command base");
 	CHECK(amd_bad == 0, "the model refused: %s", amd_bad_what);
 }
 

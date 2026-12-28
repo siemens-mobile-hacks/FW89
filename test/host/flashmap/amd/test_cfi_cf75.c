@@ -121,6 +121,12 @@ static void test_volumes(const struct hal_cfi_chip *c) {
 	CHECK(amd_nlog == 37 && amd_log[36].addr == s && amd_log[36].value == 0x29);
 	CHECK(!memcmp(amd_mem(s + 64), data, sizeof(data)));
 
+	/* A0095214 clears 14 low bits, including bits 12 and 13. */
+	amd_log_clear();
+	CHECK(!hal_cfi_program(c, s + 0x7040, data, sizeof(data)));
+	CHECK(amd_nlog == 37 && amd_log[0].addr == s + 0x4AAA &&
+	        amd_log[36].addr == s + 0x4000 && amd_log[36].value == 0x29);
+
 	amd_set_ppb(s + SECTOR);
 	CHECK(hal_cfi_clear_stock_dyb(c, s + SECTOR) == HAL_CFI_ERR_LOCKED);
 

@@ -16,7 +16,7 @@ uint32_t intel_ebu_buscon[8];
 uint64_t intel_now;
 uint32_t intel_erase_us, intel_program_us, intel_suspend_us;
 bool intel_stuck_next, intel_no_buffer;
-unsigned intel_bad, intel_erases, intel_programs, intel_suspends, intel_resumes, intel_commands;
+unsigned intel_buffer_words, intel_bad, intel_erases, intel_programs, intel_suspends, intel_resumes, intel_commands;
 char intel_bad_what[160];
 
 static uint8_t *mem;
@@ -65,7 +65,7 @@ void intel_init(void) {
 	intel_program_us = 500;
 	intel_suspend_us = 20;
 	intel_stuck_next = intel_no_buffer = false;
-	intel_bad = intel_erases = intel_programs = intel_suspends = intel_resumes = intel_commands = 0;
+	intel_buffer_words = intel_bad = intel_erases = intel_programs = intel_suspends = intel_resumes = intel_commands = 0;
 	intel_bad_what[0] = 0;
 }
 
@@ -250,7 +250,7 @@ static void second_cycle(uint32_t off, uint32_t p, uint16_t value) {
 			if (!counting) {
 				counting = true;
 				words = 0;
-				words_left = value + 1u;
+				intel_buffer_words = words_left = value + 1u;
 				setup = 0xE9;
 				return;
 			}

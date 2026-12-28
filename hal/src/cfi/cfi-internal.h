@@ -1,11 +1,8 @@
 /* SPDX-License-Identifier: MIT */
 /*
- * The NOR driver's parts (hal/cfi.h). cfi_bus.c is the only one that touches the bus's write side:
- * hal_cfi_put() is the driver's only store to the flash, and the file is the only one of the three
- * that names an EBU window register (tools/ramboot/check_flash_writes.py). cfi.c (probe, geometry,
- * Intel/ST command sets) and cfi_amd.c (the AMD command set) send every command through
- * hal_cfi_put() and read through cfi_get(); they build on the host, where test/host/flashmap runs
- * them against a model of the chip.
+ * cfi_bus.c owns the only flash store, hal_cfi_put(). The libnor drivers included by
+ * cfi.c and the protection and recovery paths in cfi_amd.c and cfi_crash.c all use that
+ * guard. The host tests substitute chip models below it.
  */
 #pragma once
 
@@ -73,6 +70,14 @@ HAL_CFI_FN bool cfi_disk_opened(uint32_t addr, uint32_t len);
 /* cfi.c: the block of an erase that is suspended or was told to suspend, or 0. */
 HAL_CFI_FN uint32_t cfi_suspended(void);
 
+/* Intel lock change inside an already checked block, IRQ masked. */
+HAL_CFI_FN void cfi_lock_start(uint32_t addr, bool locked);
+/* The caller has checked the range and polls for completion. EXIT pads with erased
+ * words to the end of the buffer, with no temporary copy on the panic stack. */
+enum cfi_program_mode { CFI_WORD, CFI_BUFFER, CFI_EXIT_BUFFER };
+HAL_CFI_FN int cfi_program_start(const struct hal_cfi_chip *chip, uint32_t addr,
+        const uint8_t *src, uint32_t len, enum cfi_program_mode mode);
+
 /* cfi_amd.c */
 /* A Spansion part whose volatile DYBs FW89 writes: the S75's and C81's, and on SGOLD the CF75's. */
 static HAL_ALWAYS_INLINE bool cfi_amd_known(const struct hal_cfi_chip *c) {
@@ -90,11 +95,6 @@ HAL_CFI_FN bool cfi_amd_allowed(unsigned window, uint32_t addr, uint16_t value);
 HAL_CFI_FN uint64_t cfi_amd_id(uint32_t q);
 /* Autoselect sector protection of the sector at sector: 1 protected (DYB or PPB), 0 not. */
 HAL_CFI_FN int cfi_amd_protected(uint32_t sector);
-HAL_CFI_FN void cfi_amd_program_word_start(uint32_t sector, uint32_t addr, uint16_t value);
-/* One write-buffer program of words words from src at addr, inside sector's write buffer page. */
-HAL_CFI_FN void cfi_amd_program_buffer_start(
-        uint32_t sector, uint32_t addr, const uint8_t *src, uint32_t words);
-HAL_CFI_FN void cfi_amd_erase_start(uint32_t sector);
 /*
  * Waits with IRQ enabled until the operation at addr (an address in its bank) ends and min_busy_us
  * has passed since start: 0, HAL_CFI_ERR_PROGRAM or HAL_CFI_ERR_ERASE (DQ5, erase true),

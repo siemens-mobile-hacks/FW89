@@ -1,12 +1,9 @@
 /* SPDX-License-Identifier: MIT */
 /*
- * NOR driver (hal/cfi.h): the probe, the geometry and the Intel/ST command sets; the AMD command
- * set is cfi_amd.c's, every store hal_cfi_put()'s (cfi_bus.c). Command codes, status bits and the
- * CFI/PRI layout are in doc/hw/nor-flash.md, as is the stock firmware's way of writing: every
- * command group goes through the asynchronous alias CS4 with its write protection lifted for the
- * moment (facts 9-11), and buffered programs never cross a write-buffer boundary (fact 12).
+ * NOR geometry, write policy and completion (hal/cfi.h). libnor supplies command
+ * sequences through cfi-libnor.h. See doc/hw/nor-flash.md for the stock command traces.
  *
- * The file is .ramfunc, but for three functions, and is built with -mlong-calls, so the waits can
+ * The command paths use .ramfunc and -mlong-calls, so the waits can
  * call the timer and the OS in flash: those calls happen between command sequences, when the
  * partition being programmed is busy but code fetches from other partitions work
  * (read-while-write). For the same reason the erase's poll, suspend and resume, which only
@@ -21,29 +18,18 @@
 #include <hal/stm.h>
 
 #include "cfi-internal.h"
+#include "cfi-libnor.h"
 
-#define CMD_LOCK_CONFIRM 0x01
-#define CMD_ERASE        0x20
-#define CMD_WORD_EXT     0x40
-#define CMD_WORD_PERF    0x41
 #define CMD_CLEAR_STATUS 0x50
-#define CMD_LOCK_SETUP   0x60
 #define CMD_READ_STATUS  0x70
 #define CMD_READ_ID      0x90
 #define CMD_QUERY        0x98
-#define CMD_SUSPEND      0xB0
-#define CMD_BLANK_CHECK  0xBC
 #define CMD_CONFIRM      0xD0
-#define CMD_BUFFER_EXT   0xE8
-#define CMD_BUFFER_PERF  0xE9
 #define CMD_READ_ARRAY   0xFF
 #define CMD_AMD_RESET    0xF0
 
 #define QUERY_ADDR 0x555 /* word address of the CFI query command, as the stock's (fact 23) */
 #define ID_LOCK    2    /* identifier word: block lock state */
-
-/* Polls within a command sequence (write buffer available); each is one bus read. */
-#define SEQ_POLLS 100000u
 
 /* Floors for the timeouts, in case a CFI table gives zero. */
 #define MIN_PROGRAM_TIMEOUT_US 10000u
@@ -780,8 +766,21 @@ HAL_RAMFUNC int hal_cfi_lock_state(const struct hal_cfi_chip *chip, uint32_t add
 	return state;
 }
 
+/* Only the command set is consulted for an array program. These descriptors must be
+ * readable even during panic recovery, when flash reads can return status. */
+static nor_die_t g_m18 = {.command_set = NOR_COMMAND_SET_INTEL_M18};
+static nor_die_t g_extended = {.command_set = NOR_COMMAND_SET_INTEL_EXTENDED};
+
+HAL_RAMFUNC void cfi_lock_start(uint32_t addr, bool locked) {
+	nor_block_t block;
+	block.offset = addr;
+	block.is_efa = false;
+	put(addr, CMD_CLEAR_STATUS);
+	intel_set_lock(&g_extended, &block, locked);
+}
+
 HAL_RAMFUNC static int lock_command(
-        const struct hal_cfi_chip *chip, uint32_t addr, uint16_t confirm) {
+        const struct hal_cfi_chip *chip, uint32_t addr, bool locked) {
 	uint32_t start, size;
 
 	if (hal_cfi_block(chip, addr, &start, &size))
@@ -795,23 +794,20 @@ HAL_RAMFUNC static int lock_command(
 	if (hal_cfi_settle())
 		return HAL_CFI_ERR_BUSY;
 	if (amd(chip))
-		return confirm == CMD_CONFIRM && cfi_amd_protected(start) ? HAL_CFI_ERR_LOCKED : 0;
+		return !locked && cfi_amd_protected(start) ? HAL_CFI_ERR_LOCKED : 0;
 	busy_begin();
 	uint32_t s = irq_mask();
-	put(start, CMD_CLEAR_STATUS);
-	put(start, CMD_LOCK_SETUP);
-	put(start, confirm);
-	put(start, CMD_READ_STATUS);
+	cfi_lock_start(start, locked);
 	irq_restore(s);
 	return finish(start, wait_ready(start, hal_stm_us(), MIN_PROGRAM_TIMEOUT_US, false));
 }
 
 HAL_RAMFUNC int hal_cfi_unlock(const struct hal_cfi_chip *chip, uint32_t addr) {
-	return lock_command(chip, addr, CMD_CONFIRM);
+	return lock_command(chip, addr, false);
 }
 
 HAL_RAMFUNC int hal_cfi_lock(const struct hal_cfi_chip *chip, uint32_t addr) {
-	return lock_command(chip, addr, CMD_LOCK_CONFIRM);
+	return lock_command(chip, addr, true);
 }
 
 HAL_RAMFUNC static uint32_t program_timeout(const struct hal_cfi_chip *chip) {
@@ -847,35 +843,12 @@ HAL_RAMFUNC static int amd_finish(const struct hal_cfi_chip *chip, uint32_t sect
 	return err;
 }
 
-HAL_RAMFUNC int hal_cfi_program_word(
-        const struct hal_cfi_chip *chip, uint32_t addr, uint16_t value) {
-	uint32_t start, size;
+HAL_RAMFUNC static void await_status(void) {
+	uint32_t start = hal_stm_us();
 
-	if ((addr & 1) || !in_chip(chip, addr, 2) || hal_cfi_block(chip, addr, &start, &size))
-		return HAL_CFI_ERR_PARAM;
-	if (!hal_cfi_writable(addr, 2))
-		return HAL_CFI_ERR_REFUSED;
-	if (hal_cfi_settle())
-		return HAL_CFI_ERR_BUSY;
-	int err;
-	busy_begin();
-	if (amd(chip)) {
-		cfi_amd_program_word_start(start, addr, value);
-		err = amd_finish(chip, start, addr, false);
-	} else {
-		uint16_t cmd = chip->cmdset == HAL_CFI_CMDSET_INTEL_PERF ? CMD_WORD_PERF : CMD_WORD_EXT;
-		uint32_t s = irq_mask();
-		put(addr, CMD_CLEAR_STATUS);
-		put(addr, cmd);
-		put(addr, value);
-		irq_restore(s);
-		uint32_t t0 = hal_stm_us();
-		g_last_phase = HAL_CFI_PHASE_WORD;
-		err = finish(addr, wait_ready(addr, t0, program_timeout(chip), false));
-	}
-	if (err == 0 && (get(addr) & value) != get(addr))
-		err = HAL_CFI_ERR_VERIFY;
-	return err;
+	/* Stock Spansion delay after a buffer confirm or sector erase (fact 33). */
+	while (hal_stm_us() - start < 4u)
+		;
 }
 
 HAL_RAMFUNC static int verify(uint32_t addr, const uint8_t *src, uint32_t words) {
@@ -886,30 +859,8 @@ HAL_RAMFUNC static int verify(uint32_t addr, const uint8_t *src, uint32_t words)
 	return 0;
 }
 
-/* The buffered program's command, once the chip has a buffer free. */
-HAL_RAMFUNC static bool load_begin(const struct hal_cfi_chip *chip, uint32_t addr, uint32_t words) {
-	uint16_t cmd = chip->cmdset == HAL_CFI_CMDSET_INTEL_PERF ? CMD_BUFFER_PERF : CMD_BUFFER_EXT;
-	uint16_t sr = 0;
-
-	put(addr, CMD_CLEAR_STATUS);
-	put(addr, cmd);
-	g_last_phase = HAL_CFI_PHASE_BUFFER_SETUP;
-	for (uint32_t n = 0; n < SEQ_POLLS; n++) {
-		sr = get(addr);
-		if (sr & HAL_CFI_SR_READY)
-			break;
-	}
-	g_last_sr = sr;
-	g_last_us = 0;
-	if (sr & HAL_CFI_SR_READY)
-		put(addr, (uint16_t)(words - 1));
-	return sr & HAL_CFI_SR_READY;
-}
-
-/* How often a load looks for a waiting interrupt, and how few words left are finished first: the
- * stock's numbers (doc/hw/nor-flash.md fact 39). FW89's own: after so many restarts it goes on. */
-#define LOAD_LOOK     32u
-#define LOAD_FINISH   8u
+/* Finish short tails without a restart and bound starvation under continuous IRQs. */
+#define LOAD_FINISH 8u
 #define LOAD_RESTARTS 8u
 
 static uint32_t g_load_us, g_load_restarts;
@@ -946,41 +897,84 @@ HAL_RAMFUNC static uint32_t abort_address(uint32_t addr) {
 #endif
 }
 
-/*
- * Loads and confirms one buffered program with IRQ masked. An interrupt that waits ends the load
- * as the stock ends it: a write to another block, which the chip takes as an abort without
- * programming anything; then the load starts again. False when the chip gives no buffer.
- */
-HAL_RAMFUNC static bool load_buffer(
-        const struct hal_cfi_chip *chip, uint32_t addr, const uint8_t *src, uint32_t words) {
-	uint32_t other = abort_address(addr), restarts = 0;
+HAL_RAMFUNC int cfi_program_start(const struct hal_cfi_chip *chip, uint32_t addr,
+        const uint8_t *src, uint32_t len, enum cfi_program_mode mode) {
+	const nor_die_t *die = chip->cmdset == HAL_CFI_CMDSET_INTEL_PERF ? &g_m18 : &g_extended;
+	/* Aligned complete words only. Avoid a structure clear that calls memset in flash
+	 * from the panic writer. libnor sets filled_count when it starts the command. */
+	nor_program_t program;
+	program.offset = addr;
+	program.data = src;
+	program.data_words = len / 2;
+	program.word_count = mode == CFI_EXIT_BUFFER ? chip->buffer_size / 2 : len / 2;
+	program.buffered = mode != CFI_WORD;
+	program.first_word = (uint16_t)(src[0] | src[1] << 8);
+	program.last_word = (uint16_t)(src[len - 2] | src[len - 1] << 8);
+	uint32_t other = mode == CFI_BUFFER ? abort_address(addr) : 0;
 	uint32_t s = irq_mask(), since = cfi_time_us();
+	nor_status_t result;
 
-	bool ready = load_begin(chip, addr, words);
-	for (uint32_t i = 0; ready && i < words;) {
-		put(addr + i * 2, (uint16_t)(src[2 * i] | (src[2 * i + 1] << 8)));
-		i++;
-		if (!other || i % LOAD_LOOK || i + LOAD_FINISH > words || restarts >= LOAD_RESTARTS ||
-		        !cfi_irq_waiting(s))
-			continue;
-		put(other, CMD_READ_ARRAY);
-		put(addr, CMD_CLEAR_STATUS);
-		put(addr, CMD_READ_ARRAY);
-		load_unmask(s, since);
-		restarts++;
-		g_load_restarts++;
-		s = irq_mask();
-		since = cfi_time_us();
-		ready = load_begin(chip, addr, words);
-		i = 0;
-	}
-	if (ready) {
-		put(addr, CMD_CONFIRM);
+	if (amd(chip)) {
+		result = amd_program_start(die, NOR_SPACE_ARRAY, &program);
 	} else {
-		g_stuck.state = STUCK_RESET;
+		result = intel_program_start(die, NOR_SPACE_ARRAY, &program);
+		unsigned restarts = 0;
+		while (result == NOR_STATUS_DONE && program.filled_count < program.word_count) {
+			if (other && program.filled_count + LOAD_FINISH <= program.word_count &&
+			        restarts < LOAD_RESTARTS && cfi_irq_waiting(s)) {
+				intel_program_abort(die, &program);
+				load_unmask(s, since);
+				restarts++;
+				g_load_restarts++;
+				s = irq_mask();
+				since = cfi_time_us();
+				result = intel_program_start(die, NOR_SPACE_ARRAY, &program);
+			} else {
+				intel_program_fill(die, &program);
+			}
+		}
 	}
 	load_unmask(s, since);
-	return ready;
+	return result == NOR_STATUS_DONE ? 0 : HAL_CFI_ERR_TIMEOUT;
+}
+
+HAL_RAMFUNC static int program_one(const struct hal_cfi_chip *chip, uint32_t addr,
+        const uint8_t *src, uint32_t len, bool buffered) {
+	busy_begin();
+	g_last_phase = buffered ? HAL_CFI_PHASE_BUFFER_SETUP : HAL_CFI_PHASE_WORD;
+	if (cfi_program_start(chip, addr, src, len, buffered ? CFI_BUFFER : CFI_WORD)) {
+		g_last_sr = 0;
+		g_last_us = 0;
+		g_stuck.state = STUCK_RESET;
+		return HAL_CFI_ERR_TIMEOUT;
+	}
+	if (amd(chip)) {
+		uint32_t start, size;
+		hal_cfi_block(chip, addr, &start, &size);
+		if (buffered)
+			await_status();
+		return amd_finish(chip, start, addr + len - 2, false);
+	}
+	if (buffered)
+		g_last_phase = HAL_CFI_PHASE_BUFFER;
+	return finish(addr, wait_ready(addr, hal_stm_us(), program_timeout(chip), false));
+}
+
+HAL_RAMFUNC int hal_cfi_program_word(
+        const struct hal_cfi_chip *chip, uint32_t addr, uint16_t value) {
+	uint32_t start, size;
+	uint8_t data[] = {(uint8_t)value, (uint8_t)(value >> 8)};
+
+	if ((addr & 1) || !in_chip(chip, addr, 2) || hal_cfi_block(chip, addr, &start, &size))
+		return HAL_CFI_ERR_PARAM;
+	if (!hal_cfi_writable(addr, 2))
+		return HAL_CFI_ERR_REFUSED;
+	if (hal_cfi_settle())
+		return HAL_CFI_ERR_BUSY;
+	int err = program_one(chip, addr, data, 2, false);
+	if (!err && (get(addr) & value) != get(addr))
+		err = HAL_CFI_ERR_VERIFY;
+	return err;
 }
 
 /* One buffered program; [addr, addr + len) lies in one write buffer. */
@@ -993,19 +987,7 @@ HAL_RAMFUNC static int program_chunk(
 	if (!verify(addr, src, words))
 		return 0;
 
-	busy_begin();
-	if (amd(chip)) {
-		uint32_t start, size;
-		hal_cfi_block(chip, addr, &start, &size);
-		cfi_amd_program_buffer_start(start, addr, src, words);
-		int err = amd_finish(chip, start, addr + len - 2, false);
-		return err ? err : verify(addr, src, words);
-	}
-	if (!load_buffer(chip, addr, src, words))
-		return HAL_CFI_ERR_TIMEOUT;
-
-	g_last_phase = HAL_CFI_PHASE_BUFFER;
-	int err = finish(addr, wait_ready(addr, hal_stm_us(), program_timeout(chip), false));
+	int err = program_one(chip, addr, src, len, true);
 	return err ? err : verify(addr, src, words);
 }
 
@@ -1072,16 +1054,15 @@ HAL_RAMFUNC int hal_cfi_erase_start(const struct hal_cfi_chip *chip, uint32_t ad
 	busy_begin();
 	g_erase.ran = 0;
 	g_erase.suspended = 0;
-	if (amd(chip)) {
-		cfi_amd_erase_start(start);
-		g_erase.since = hal_stm_us();
-		return 0;
-	}
+	nor_block_t block = {.offset = start, .size = size};
 	uint32_t s = irq_mask();
-	put(start, CMD_CLEAR_STATUS);
-	put(start, CMD_ERASE);
-	put(start, CMD_CONFIRM);
+	if (amd(chip))
+		amd_erase_start(&g_extended, &block);
+	else
+		intel_erase_start(&g_extended, &block);
 	irq_restore(s);
+	if (amd(chip))
+		await_status();
 	g_erase.since = hal_stm_us();
 	return 0;
 }
@@ -1154,9 +1135,8 @@ HAL_RAMFUNC int hal_cfi_blank_check(const struct hal_cfi_chip *chip, uint32_t ad
 		return HAL_CFI_ERR_BUSY;
 	busy_begin();
 	uint32_t s = irq_mask();
-	put(start, CMD_CLEAR_STATUS);
-	put(start, CMD_BLANK_CHECK);
-	put(start, CMD_CONFIRM);
+	nor_block_t block = {.offset = start, .size = size};
+	intel_blank_check_start(&g_m18, &block);
 	irq_restore(s);
 	int err = finish(start, wait_ready(start, hal_stm_us(), BLANK_CHECK_TIMEOUT_US, false));
 	if (err == HAL_CFI_ERR_ERASE)
@@ -1176,8 +1156,9 @@ int hal_cfi_suspend(const struct hal_cfi_chip *chip, uint32_t addr) {
 	uint16_t sr;
 	uint32_t s = irq_mask();
 	g_erase.suspended = start;
-	put(start, CMD_SUSPEND);
-	put(start, CMD_READ_STATUS);
+	nor_operation_t op;
+	op.status_offset = start;
+	intel_suspend(&g_extended, &op);
 	irq_restore(s);
 	do {
 		elapsed = hal_stm_us() - t0;

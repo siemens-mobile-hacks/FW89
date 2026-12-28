@@ -4,6 +4,15 @@
 # board's board.h and board.c into the build directory.
 enable_language(C)
 
+set(nor_prepare "${FW89_ROOT}/tools/prepare_libnor.py")
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${nor_prepare}"
+	"${FW89_ROOT}/hal/src/cfi/libnor.patch")
+file(GLOB nor_sources CONFIGURE_DEPENDS "${FW89_ROOT}/third_party/libnor/src/*")
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${nor_sources})
+execute_process(COMMAND "${FW89_PYTHON}" "${nor_prepare}" "${CMAKE_CURRENT_BINARY_DIR}"
+	COMMAND_ERROR_IS_FATAL ANY)
+include_directories("${CMAKE_CURRENT_BINARY_DIR}")
+
 set(FW89_FLASHMAP_SANITIZE -fsanitize=address,undefined -fno-sanitize-recover=all
 	-fno-omit-frame-pointer)
 

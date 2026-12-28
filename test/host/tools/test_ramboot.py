@@ -341,11 +341,11 @@ class FlashWrites(unittest.TestCase):
         unchecked = [l for l in self.AMD_PUT if not l.startswith('a0000300:')]
         self.assertIn('cfi_amd_allowed: does not call hal_cfi_writable',
                       ' '.join(self.amd(unchecked)))
-        store = self.AMD_PUT + ['a0000500 <cfi_amd_erase_start>:',
+        store = self.AMD_PUT + ['a0000500 <amd_erase_start>:',
                                 'a0000500:\tstrh\tr1, [r0, #170]']
-        errors = self.amd(store, [n for n in check.AMD_SENDERS if n != 'cfi_amd_erase_start'])
-        self.assertIn('cfi_amd_erase_start: stores a halfword', ' '.join(errors))
-        self.assertIn('cfi_amd_erase_start: sends commands without', ' '.join(errors))
+        errors = self.amd(store, [n for n in check.AMD_SENDERS if n != 'amd_erase_start'])
+        self.assertIn('amd_erase_start: stores a halfword', ' '.join(errors))
+        self.assertIn('amd_erase_start: sends commands without', ' '.join(errors))
         missing = self.amd(self.AMD_PUT, check.AMD_SENDERS[1:])
         self.assertIn('missing', ' '.join(missing))
 

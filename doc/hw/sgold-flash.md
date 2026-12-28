@@ -399,7 +399,6 @@ power-off, as the DYBs are. FW89 differs on purpose:
 
 - the lock register and the PPB lock bit (step 2) are left alone: nothing permanent is ever written,
   and no PPB command is sent;
-- the unlock cycles go to the sector's start + AAA and + 554, where the stock clears the address' low 14 bits;
 - only DQ6, DQ5 and DQ1 decide the status, not DQ7 and DQ2, and every wait has a limit;
 - an error is reported and the drive stays up, where the stock stops the phone;
 - an erase is never suspended: a read in its bank waits.

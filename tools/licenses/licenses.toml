@@ -85,6 +85,12 @@ license = "MIT"
 files = ["third_party/siegsm/LICENSE"]
 
 [[component]]
+row = "libnor"
+name = "libnor"
+license = "MIT"
+files = ["third_party/libnor/LICENSE"]
+
+[[component]]
 row = "sieffs"
 name = "sieffs"
 license = "MIT"

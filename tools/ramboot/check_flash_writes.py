@@ -28,7 +28,7 @@ check proves:
   the boot's EBU set-up (EBU_USERS) names an EBU window register (ADDRSEL, BUSCON, BUSAP), so
   nothing else can lift a write protection. The compiler forms those addresses arithmetically,
   so this is checked in the sources FW89 builds from, not in the disassembly.
-With the AMD command set (hal/src/cfi/cfi_amd.c, the functions cfi_amd_*), also:
+With the AMD command set (cfi_amd_* and libnor), also:
 - hal_cfi_put calls cfi_amd_allowed, the check of each AMD cycle against the program, erase,
   reset and identification sequences, before its store, and cfi_amd_allowed calls
   hal_cfi_writable;
@@ -98,8 +98,11 @@ DISK_OPENED = 'cfi_disk_opened'
 # The crash writer's (flash images only, CRASH_WRITER): a sector of EXIT.
 EXIT_DYB = 'cfi_exit_dyb'
 AMD_PREFIX = 'cfi_amd_'
-AMD_SENDERS = ('cfi_amd_id', 'cfi_amd_protected', 'cfi_amd_program_word_start',
-               'cfi_amd_program_buffer_start', 'cfi_amd_erase_start', 'cfi_amd_fail')
+AMD_SENDERS = ('cfi_amd_id', 'cfi_amd_protected', 'amd_program_start',
+               'amd_erase_start', 'cfi_amd_fail')
+LIBNOR_SENDERS = ('intel_program_start', 'intel_program_fill', 'intel_program_abort',
+                  'intel_set_lock', 'intel_erase_start', 'intel_blank_check_start')
+SENDERS = AMD_SENDERS + LIBNOR_SENDERS
 # What hal_cfi_writable allows in a RAM boot: the board file's [[stock_ffs]] (tools/boardgen), in
 # the descriptor fw89_board() returns.
 STOCK_FFS = 'fw89_board'
@@ -389,11 +392,12 @@ def check_amd(funcs, addresses, stock=STOCK_FFS):
         if checks and writes and checks[0] > writes[0]:
             errors.append(f'{sender}: sends commands before {scope}')
     for name in sorted(n for n in funcs
-                       if n.startswith(AMD_PREFIX) or n in (DYB_CLEAR, APPS_DYB, DISK_DYB)):
+                       if n.startswith(AMD_PREFIX) or n in SENDERS
+                       or n in (DYB_CLEAR, APPS_DYB, DISK_DYB)):
         lines = funcs[name]
         for i in halfword_stores(lines):
             errors.append(f'{name}: stores a halfword ({lines[i].strip()}); only {GUARD[0]} may')
-        if name in AMD_SENDERS and not references(lines, (GUARD[0], addresses.get(GUARD[0], -1))):
+        if name in SENDERS and not references(lines, (GUARD[0], addresses.get(GUARD[0], -1))):
             errors.append(f'{name}: sends commands without {GUARD[0]}')
     missing = [n for n in AMD_SENDERS if n not in funcs]
     if missing:
