@@ -24,7 +24,7 @@ static const struct {
         {"176x208", 176, 208}, {"176x220", 176, 220}, {"240x320", 240, 320}, {"320x240", 320, 240}};
 static const int heaps[] = {512, 1024, 2048, 4096};
 static const int speeds[] = {50, 100, 150, 200};
-static const int rates[] = {15, 25, 30, 60};
+static const int rates[] = {0, 15, 25, 30, 60};
 
 static void tick(void *arg) {
 	struct launcher *l = arg;
@@ -224,7 +224,7 @@ static void row(fw89_screen *s, unsigned i, struct fw89_row *r) {
 			break;
 		case 4:
 			snprintf(value, sizeof(value), "%d fps", rates[l->fps]);
-			r->sub = value;
+			r->sub = rates[l->fps] ? value : "Adaptive";
 			break;
 		case 5:
 			snprintf(value, sizeof(value), "%d%%", speeds[l->speed]);
@@ -277,7 +277,7 @@ static void activate(fw89_screen *s, unsigned i) {
 			l->heap = (l->heap + 1) % 4;
 			break;
 		case 4:
-			l->fps = (l->fps + 1) % 4;
+			l->fps = (l->fps + 1) % (sizeof(rates) / sizeof(*rates));
 			break;
 		case 5:
 			l->speed = (l->speed + 1) % 4;
@@ -315,7 +315,6 @@ static int create(fw89_app *app) {
 		return -1;
 	fw89_app_set_data(app, l);
 	l->heap = 1;
-	l->fps = 2;
 	l->speed = 1;
 	return fw89_screen_push(app, &menu, l) && fw89_timer_start(app, 33, true, tick, l) ? 0 : -1;
 }

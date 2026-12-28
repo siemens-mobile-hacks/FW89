@@ -1,0 +1,304 @@
+# SPDX-License-Identifier: MIT
+--- nj_interp.c
++++ nj_interp.c
+@@ -942,14 +942,6 @@
+             } else if ((nj_u1)(njil_nx_ - 0x1au) <= 3u) {                 \
+                 pc++;                                                     \
+                 NJ_IINC_LOAD_BODY(locals[njil_nx_ - 0x1au].i);             \
+-            } else if (njil_nx_ == 0xa7u && pc + 3u <= code_len) {        \
+-                nj_u4 njig_at_ = pc;                                      \
+-                nj_s2 njig_off_;                                          \
+-                pc++;                                                     \
+-                njig_off_ = S2();                                         \
+-                pc = (nj_u4)(nj_s4)((nj_s4)njig_at_ + njig_off_);         \
+-                JUMP_THREAD();                                            \
+-                DISPATCH();                                               \
+             }                                                             \
+         }                                                                 \
+     }
+@@ -1516,13 +1508,13 @@
+ }
+ #endif
+
+-#if !NJ_THREADED_DISPATCH && !NJ_ENABLE_SUPERINSTR
++#if NJ_FW89_LOOPS
+ #include "nj_interp_loop.h"
+ #endif
+
+ nj_status nj_interp_run(nj_vm *vm, nj_thread *th, int stop_depth)
+ {
+-#if !NJ_THREADED_DISPATCH && !NJ_ENABLE_SUPERINSTR
++#if NJ_FW89_LOOPS
+     const nj_method *loop_method = NULL;
+     nj_u4 loop_pc = 0, visits = 0;
+ #endif
+@@ -2677,7 +2669,7 @@
+             sp++; DISPATCH(); }
+
+         /* ================= branches ================= */
+-#if !NJ_THREADED_DISPATCH && !NJ_ENABLE_SUPERINSTR
++#if NJ_FW89_LOOPS
+ #define NJ_INT_JUMP(o) do {                                            \
+         JMP(o);                                                        \
+         if ((o) < 0 && pc == op_pc + (nj_u4)(nj_s4)(o)) goto L_loop_edge; \
+@@ -2722,10 +2714,11 @@
+         L_0xa7: case 0xa7: {                                    /* goto */
+             nj_s2 o = S2();
+             JMP(o);
+-#if !NJ_THREADED_DISPATCH && !NJ_ENABLE_SUPERINSTR
++#if NJ_FW89_LOOPS
+             if (pc != op_pc + (nj_u4)(nj_s4)o) DISPATCH();
+ L_loop_edge:
+-            if (sp == stack && pc < op_pc && op_pc - pc <= LOOP_BYTES &&
++            if (sp == stack && fr->stack == locals + m->max_locals &&
++                code_len - op_pc >= 3u && pc < op_pc && op_pc - pc <= LOOP_BYTES &&
+ #if NJ_ENABLE_ENGINE
+                 !vm->engine &&
+ #endif
+@@ -2734,12 +2727,18 @@
+                 && !vm->trace
+ #endif
+             ) {
++                int cached = arm_cached(vm, fr, pc, op_pc, quantum - 1u);
++                if (cached >= 0) {
++                    quantum -= (nj_u4)cached;
++                    insns_ += (nj_u4)cached;
++                    DISPATCH();
++                }
+                 if (loop_method != m || loop_pc != pc) {
+                     loop_method = m;
+                     loop_pc = pc;
+                     visits = 0u;
+                 }
+-                if ((++visits & 63u) == 4u) {
++                if ((++visits & 63u) == 2u) {
+                     nj_u4 ran = nj_run_loop(vm, fr, op_pc, &pc, quantum - 1u);
+                     quantum -= ran;
+                     insns_ += ran;
+@@ -3242,6 +3241,14 @@
+
+             total = (nj_u2)(target->arg_slots +
+                             ((target->flags & NJ_ACC_STATIC) ? 0u : 1u));
++            if (NJ_FUSION_ALLOWED && total && sp - stack >= total &&
++                quantum > 6 && nano_leaf(vm, th, target, sp - total, total)) {
++                unsigned cost = target->code_len == 5 ? 3 : target->code_len == 7 ? 5 : 4;
++                quantum -= cost;
++                insns_ += cost;
++                sp -= total - 1;
++                DISPATCH();
++            }
+             /*
+              * Publish pc/sp into the frame BEFORE pushing the callee: if the
+              * callee is Java, interp_invoke makes its frame current and the
+--- nj_interp_loop.h
++++ nj_interp_loop.h
+@@ -26,7 +26,7 @@
+     LOOP_EQ, LOOP_NE, LOOP_LT, LOOP_GE, LOOP_GT, LOOP_LE,
+     LOOP_EQZ, LOOP_NEZ, LOOP_LTZ, LOOP_GEZ, LOOP_GTZ, LOOP_LEZ, LOOP_JUMP,
+     LOOP_ADD_K, LOOP_MUL_K, LOOP_AND_K, LOOP_SHL_K, LOOP_USHR_K,
+-    LOOP_FIXED_GET, LOOP_FIXED_PUT
++    LOOP_FIXED_GET, LOOP_FIXED_PUT, LOOP_BOOL
+ };
+
+ typedef struct {
+@@ -36,7 +36,7 @@
+ typedef struct {
+     nj_loop_op ops[LOOP_LIMIT];
+     nj_loop_origin origin[LOOP_LIMIT];
+-    unsigned count;
++    unsigned count, cacheable;
+ } nj_loop_plan;
+
+ /* Return the bytecode count before the back edge, or zero on rejection.
+@@ -48,10 +48,12 @@
+     nj_u4 changed[8] = {0};
+     nj_u1 slots[LOOP_LIMIT], targets[LOOP_BYTES];
+     nj_loop_origin start = {0, 0};
++    int trace = 0;
+     unsigned n = 0, count = 0, depth = 0;
+     nj_u4 pc = first;
+     int conditional = code[end] != 0xa7;
+     if (m->max_locals + m->max_stack > 256u) return 0;
++    plan->cacheable = 1;
+     memset(targets, 0xff, sizeof(targets));
+     while (pc < end || (conditional && pc == end)) {
+         unsigned byte, pop = 0, push = 0, index, local = 0;
+@@ -78,6 +80,7 @@
+             if (end - pc < byte - 0x11u) return 0;
+             index = code[pc++];
+             if (byte == 0x13) index = (index << 8) | code[pc++];
++            plan->cacheable = 0;
+             if (!nj_bc_numeric_constant(m, index, &x.value)) return 0;
+             x.op = LOOP_CONST;
+             push = 1;
+@@ -110,6 +113,7 @@
+             local = code[pc++];
+             x.value = (nj_u4)(nj_s4)(nj_s1)code[pc++];
+         } else if (byte >= 0xb2 && byte <= 0xb5) {
++            plan->cacheable = 0;
+             const nj_field *f;
+             if (end - pc < 2u) return 0;
+             index = ((unsigned)code[pc] << 8) | code[pc + 1u];
+@@ -152,6 +156,13 @@
+             pc += 2u;
+             pop = byte == 0xa7 ? 0 : byte < 0x9f ? 1 : 2;
+             if (depth != pop) return 0;
++            /* Trace the fallthrough of tests and follow forward gotos. A
++             * taken test leaves the trace at an empty-stack boundary. */
++            if (byte == 0xa7 && x.value >= pc - first && x.value < end - first) {
++                pc = first + x.value;
++                trace = 1;
++                continue;
++            }
+         } else {
+             pop = 2;
+             push = 1;
+@@ -255,12 +266,16 @@
+                 if (obj->size < u->value + sizeof(nj_s4)) return 0;
+                 u->op = u->op == LOOP_GET ? LOOP_FIXED_GET : LOOP_FIXED_PUT;
+             } else {
+-                if (obj->kind != NJ_OBJ_ARRAY || obj->aflags != u->value) return 0;
++                if (obj->kind != NJ_OBJ_ARRAY) return 0;
++                if (obj->aflags == NJ_ARRAY_T_BOOLEAN && u->op == LOOP_BALOAD)
++                    u->op = LOOP_BOOL;
++                else if (obj->aflags != u->value &&
++                         !(u->op == LOOP_BASTORE && obj->aflags == NJ_ARRAY_T_BOOLEAN)) return 0;
+                 u->value = 0; /* no dynamic kind guard required */
+             }
+         }
+         if (u->op < LOOP_EQ || u->op > LOOP_JUMP) continue;
+-        if (u->value >= end - first) {
++        if (trace || u->value >= end - first) {
+             u->dst = 0; /* a taken exit resumes at the expression start */
+         } else {
+             unsigned j = targets[u->value];
+@@ -273,6 +288,8 @@
+     return n - (unsigned)conditional;
+ }
+
++#include "arm_loop.h"
++
+ #if defined(__GNUC__) || defined(__clang__)
+ __attribute__((noinline))
+ #endif
+@@ -287,6 +304,8 @@
+     if (fr->stack != r + fr->m->max_locals) return 0;
+     n = nj_loop_decode(vm, fr->m, first, end, r, &plan);
+     if (!n) return 0;
++    int ran = arm_compile(vm, fr, &plan, first, end, n + 1u, budget);
++    if (ran >= 0) return (nj_u4)ran;
+     limit = plan.ops + plan.count;
+     /* Reserve a whole iteration including its back edge. The caller still
+      * charges the goto that brought us here. No calls or GC inside a slice. */
+@@ -369,7 +388,7 @@
+                 else *field = r[u->b].i;
+                 break;
+             }
+-            case LOOP_IALOAD: case LOOP_BALOAD: case LOOP_AALOAD:
++            case LOOP_BOOL: case LOOP_IALOAD: case LOOP_BALOAD: case LOOP_AALOAD:
+             case LOOP_CALOAD: case LOOP_SALOAD: case LOOP_IASTORE:
+             case LOOP_BASTORE: case LOOP_CASTORE: case LOOP_SASTORE: {
+                 nj_ref array = r[u->a].r;
+@@ -378,6 +397,7 @@
+                     array->kind != NJ_OBJ_ARRAY || array->aflags != u->value)) goto resume;
+                 if (i >= array->length) goto resume;
+                 switch (u->op) {
++                case LOOP_BOOL: r[u->dst].i = !!((nj_u1 *)array->u.bytes)[i]; break;
+                 case LOOP_IALOAD: r[u->dst].i = ((nj_s4 *)array->u.bytes)[i]; break;
+                 case LOOP_BALOAD: r[u->dst].i = ((nj_s1 *)array->u.bytes)[i]; break;
+                 case LOOP_AALOAD: r[u->dst].r = array->u.refs[i]; break;
+--- nj_lib_midlet.c
++++ nj_lib_midlet.c
+@@ -13,6 +13,7 @@
+  * that returns immediately must still get its Canvas painted.
+  */
+ #include "nj_midp.h"
++#include "port.h"
+ #include "nj2me/nj_app.h"
+
+ #if NJ_USE_LIBC
+@@ -253,6 +254,14 @@
+  * Sleep only when nothing can run; with a scheduler thread present the gap is
+  * spent executing it and the frame period stays the same.
+  */
++/* A synchronous paint can finish early in FW89 adaptive mode. Keep the
++ * ordinary 30 Hz schedule for background work and media playback. */
++static int adaptive_paint(nj_vm *vm)
++{
++    const struct game *g = vm->port ? vm->port->ud : NULL;
++    return g && !g->fps && vm->npace_waiters;
++}
++
+ static void frame_pace_wait(nj_vm *vm, nj_s8 wait)
+ {
+     nj_s8 deadline;
+@@ -273,6 +282,10 @@
+         if (vm->port && vm->port->state_request_pending) {
+             break;              /* serve the queued request, do not pace */
+         }
++        if (adaptive_paint(vm)) {
++            vm->frame_due_us = 0;
++            break;
++        }
+         if (nj_scheduler_has_threads(vm)) {
+             /*
+              * Even a thread that is asleep needs the scheduler: its deadline
+@@ -317,6 +330,10 @@
+     nj_s8 budget_ms;
+     nj_s8 elapsed;
+
++    if (adaptive_paint(vm)) {
++        vm->frame_due_us = 0;
++        return;
++    }
+     if (cap <= 0) {
+         /* Uncapped: no sleep at all, but still give the RTOS a chance to run
+          * so a busy-wait does not starve everything else on the device. */
+--- nj_lib_string.c
++++ nj_lib_string.c
+@@ -1355,10 +1355,11 @@
+         return NJ_OK;
+     }
+     cnt = nj_field_read_int(vm, sb, fc);
+-    if (sb_ensure(vm, sb, (nj_u4)cnt + n) != NJ_OK) {
+-        return NJ_ERR;
+-    }
+     arr = nj_field_read_ref(vm, sb, fv);
++    if (!arr || arr->length < (nj_u4)cnt + n) {
++        if (sb_ensure(vm, sb, (nj_u4)cnt + n) != NJ_OK) return NJ_ERR;
++        arr = nj_field_read_ref(vm, sb, fv);
++    }
+     memcpy((nj_u2 *)arr->u.bytes + cnt, s, (nj_size)n * sizeof(nj_u2));
+     nj_field_write_int(vm, sb, fc, cnt + (nj_s4)n);
+     return NJ_OK;
+@@ -1561,18 +1562,19 @@
+
+ NJFN(sb_append_int)
+ {
+-    nj_u4 mark = nj_root_mark(vm);
+-    nj_ref s = nj_string_new_from_int(vm, NJ_ARG_INT(args, 0));
++    /* Decimal digits plus the sign of Integer.MIN_VALUE. Use unsigned
++     * negation to handle that value without overflowing a signed int. */
++    nj_u2 chars[11];
++    nj_s4 value = NJ_ARG_INT(args, 0);
++    nj_u4 magnitude = value < 0 ? 0u - (nj_u4)value : (nj_u4)value;
++    unsigned at = 11;
+     nj_status st;
+-
+-    if (!s) {
+-        nj_root_release(vm, mark);
+-        return nj_throw_oom(vm);
+-    }
+-    /* sb_append_chars() may allocate; keep the decimal String alive. */
+-    s = nj_root(vm, s);
+-    st = sb_append_chars(vm, NJ_THIS(args), nj_string_chars(s), nj_string_len(s));
+-    nj_root_release(vm, mark);
++    do {
++        chars[--at] = (nj_u2)('0' + magnitude % 10u);
++        magnitude /= 10u;
++    } while (magnitude);
++    if (value < 0) chars[--at] = '-';
++    st = sb_append_chars(vm, NJ_THIS(args), chars + at, 11u - at);
+     if (st == NJ_OK) {
+         ret->r = NJ_THIS(args);
+     }

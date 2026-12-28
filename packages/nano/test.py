@@ -6,6 +6,7 @@ import shutil
 import subprocess
 import sys
 from pathlib import Path
+from zipfile import ZipFile
 
 from PIL import Image
 
@@ -45,8 +46,23 @@ def shot(title):
         return image.convert('RGB').getpixel((120, 160))
 
 
+def build_loop_check():
+    classes = out / 'classes'
+    classes.mkdir(exist_ok=True)
+    subprocess.run(['javac', '-source', '8', '-target', '8', '-Xlint:-options',
+                    '-d', classes, '-sourcepath', 'test/java/stubs',
+                    'packages/nano/LoopCheck.java'], cwd=ROOT, check=True)
+    with ZipFile(data / 'loop.jar', 'w') as jar:
+        jar.writestr('META-INF/MANIFEST.MF',
+                     'Manifest-Version: 1.0\r\nMIDlet-1: LoopCheck,,LoopCheck\r\n'
+                     'MIDlet-Name: LoopCheck\r\nMIDlet-Version: 1.0\r\nMIDlet-Vendor: FW89\r\n'
+                     'MicroEdition-Configuration: CLDC-1.1\r\nMicroEdition-Profile: MIDP-2.0\r\n\r\n')
+        jar.write(classes / 'LoopCheck.class', 'LoopCheck.class')
+
+
 def main():
     data.mkdir(parents=True, exist_ok=True)
+    build_loop_check()
     shutil.copy(ROOT / 'build/nano/nano.pkg89', data)
     for jar in ('hello.jar', 'rms.jar', 'bench.jar'):
         shutil.copy(ROOT / 'test/java' / jar, data)
@@ -94,6 +110,9 @@ def main():
                 box = (0, y, 240, y + 14)
                 return one.crop(box).tobytes() == two.crop(box).tobytes()
             assert same(74) and not same(38) and not same(110), 'RMS did not persist'
+        emu('key', 'f4:1100')
+        phone_sleep(name, 2)
+        send('fw89 terminal type open nano /data/loop.jar', 'LoopCheck passed', 30)
         if args.bench:
             emu('key', 'f4:1100')
             phone_sleep(name, 2)
@@ -109,7 +128,7 @@ def main():
         assert not any(bad in log for bad in (b'PANIC', b'unclaimed fault', b'Bench: failed'))
         if args.bench:
             assert log.count(b'Bench: total ') == 2
-        print('PASS Nano installation, launcher, Canvas, input, save/load, RMS, removal and phoneME')
+        print('PASS Nano installation, launcher, Canvas, input, save/load, RMS, loop guards, removal and phoneME')
     finally:
         emu('stop')
         shutil.copy(ROOT / 'build/run' / name / 'serial.log', out)

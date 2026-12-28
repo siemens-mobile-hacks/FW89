@@ -41,7 +41,7 @@ make -C packages/nano -j4
 
 Copy `build/nano/nano.pkg89` to the phone or card and open it in Files to install it.
 For a different image pass `FW89_SDK=/absolute/path/to/image/sdk` to make. Use a package
-built for the same core. The PCM and tone adapter uses FW89's internal audio service interface
+built for the same core. The audio adapter and ARM compiler use firmware-only audio and code cache interfaces
 ([firmware-only imports](apps-store.md)). Nano uses the always resident Java
 service's bus handle for sound, without opening the phoneME VM.
 
@@ -53,7 +53,11 @@ firmware address space. It has no separate process sandbox.
 
 - Centre cycles the device profile, Java heap (512 KiB to 4 MiB), frame cap, speed, MIDlet
   number and screen size. Native uses the panel size. Other sizes fit the panel with black
-  borders. Select **Font** to pick a TTF, then select it again to return to the bitmap faces.
+  borders. The default **Adaptive** setting lets a thread waiting in `serviceRepaints()`
+  resume as soon as the frame is ready. Background work keeps its 30 FPS pacing. Games that
+  use a repaint as a timer can run faster in this mode. Choose a fixed 15, 25, 30 or 60 FPS
+  limit to control their speed. The launcher still refreshes the screen every 33 ms.
+  Select **Font** to pick a TTF, then select it again to return to the bitmap faces.
 - The joystick, softkeys, numbers, star and hash go to the game. Hold End to leave.
   Press Send for **Nano tools**. Save and load happen between frames. **Restore state**
   in the launcher starts from the same slot. Use the same heap and geometry when restoring.
@@ -74,16 +78,38 @@ firmware address space. It has no separate process sandbox.
 
 | Area | Nano 0.6.4 | FW89 phoneME |
 |---|---|---|
-| Execution | C interpreter on ARM926, worker thread per run | CLDC HotSpot, ARM compilation and FW89's Java service |
+| Execution | Threaded C interpreter with an ARM926 compiler for small integer loops | CLDC HotSpot, ARM compilation and FW89's Java service |
 | Class library | Upstream C implementations of CLDC, MIDP, M3G, Mascot, M2G, vendor APIs and codecs | ROMized CLDC and FW89's Java MIDP with native methods |
 | Launch | Separate picker, JAR argument and optional sibling JAD | Java library and Files, also standalone CLDC programs |
 | Display | RGB565, full panel or scaled virtual handset, 33 ms UI refresh | Integrated Java frame path described below |
 | State | RMS, files, VM snapshots and debug searches | FW89 record stores and file support |
 | EL71 debug, HelloMIDlet | 240×320, 889408 bytes reported free with 1 MiB heap, weak-reference check fails | 240×320, about 5.6 million bytes reported free, weak-reference check passes |
 
-In one EL71 debug emulator run of `test/java/bench.jar` with the default settings, Nano
-took 7790 ms total and phoneME 1070 ms. The sieve took 2800 vs 100 ms and the frame test
-1600 vs 280 ms. Both passed the PNG check. The final scene checksums differed (Nano
+The FW89 package patches build copies of the pinned Nano sources. It enables Nano's
+loop decoder alongside threaded dispatch. The ARMv5TE compiler handles short loops with
+integer arithmetic, comparisons, and selected primitive array loads and stores. It caches
+up to 16 blocks per game, keyed by bytecode and frame layout. The cache holds no Java
+references. Each entry checks array receivers again and each access checks its index.
+A failed guard returns to the interpreter before the current iteration changes Java state.
+Unsupported loops use Nano's decoded operations or ordinary bytecode dispatch.
+Execution is limited to the thread's remaining scheduling budget.
+
+On the EL71 debug emulator, `test/java/bench.jar` reported these times in milliseconds.
+Each column is a single run. The previous build used threaded dispatch and a 30 FPS cap.
+The fixed and Adaptive runs used the same VM code. The frame test measures 50 synchronous
+repaints. The total excludes the three byte encoding tests.
+
+| Test | Previous Nano | ARM Nano at 30 FPS | ARM Nano Adaptive | phoneME |
+|---|---:|---:|---:|---:|
+| Sieve | 2800 | 420 | 420 | 100 |
+| Calls | 590 | 500 | 500 | 50 |
+| Objects | 380 | 380 | 370 | 50 |
+| Arrays | 810 | 50 | 50 | 50 |
+| Strings | 440 | 370 | 370 | 60 |
+| Frames | 1600 | 1630 | 280 | 310 |
+| Total including other tests | 7790 | 4330 | 2970 | 1090 |
+
+Both VMs passed the PNG check. The final scene checksums differed (Nano
 `7d54ffdd`, phoneME `440da0d0`). These emulated phone-clock times cannot predict hardware
 performance for individual games.
 
@@ -92,8 +118,8 @@ The weak-reference fixture requests collection immediately after returning from 
 Nano conservatively scans unused operand slots as well as live ones. This test does not
 establish how long the referent survives.
 
-The port uses software rendering and monochrome CJK glyphs. ARM926 has no upstream Nano JIT
-backend. HTTP uses HTTP/1.0 with up to 1 MiB per response and rejects transfer encodings.
+The port uses software rendering and monochrome CJK glyphs. HTTP uses HTTP/1.0 with up to
+1 MiB per response and rejects transfer encodings.
 The package API lacks the UDP operations used by Nano and generic Bluetooth data channels.
 Bluetooth discovery does not expose service lookup or multiplayer connections. The sensor
 adapter reports battery voltage when available. There is no touch input or hardware graphics
@@ -101,7 +127,9 @@ backend. JARs above 8 MiB are rejected and smaller games can still exceed availa
 
 Run the opt-in emulator test with `CHECK_BOARDS=el71 CHECK_TESTS=nano scripts/check.sh emu`.
 The standalone command after building is `.venv/bin/python packages/nano/test.py --bench`.
-It also runs the same benchmark JAR on both VMs. Screenshots and the serial log go to
+The test uses `javac` to build LoopCheck for Nano. It exercises integer overflow,
+branch exits, array guards, getters, UTF-16 reads and decimal conversion. It also runs the
+same unmodified benchmark JAR on both VMs. Screenshots and the serial log go to
 `build/check/nano/`.
 
 ## Licence

@@ -198,7 +198,7 @@ static const char *run(struct game *g) {
 	nj_vm_set_device(vm, nj_device_at(g->device));
 	nj_vm_set_frame_hook(vm, pump, g);
 	nj_vm_set_speed(vm, g->speed);
-	nj_vm_set_frame_cap(vm, g->fps);
+	nj_vm_set_frame_cap(vm, g->fps ? g->fps : 30);
 	if (*g->font && !nj_vm_use_font_file(vm, g->font)) {
 		error = "Cannot load font";
 		goto out;
@@ -289,6 +289,7 @@ void nano_release(struct game *g) {
 	pthread_mutex_destroy(&g->mutex);
 	free(g->baseline);
 	free(g->frame);
+	free(g->blocks);
 	free(g->pixels);
 	free(g);
 }

@@ -11,6 +11,7 @@ enum action {
 	LOAD
 };
 struct game {
+	struct arm_loop *blocks;
 	bool tools;
 	nj_vm *parked;
 	nj_u4 offsets[1024], count, index, length;

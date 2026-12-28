@@ -29,8 +29,24 @@ $(OUT)/nano.pkg89: $(OUT)/nano.elf $(OUT)/LICENSES.txt
 $(OUT)/nano.elf: $(OBJ)
 	$(PKG) elf --firmware --sdk $(FW89_SDK) -o $@ $^
 
-# Optimize the hot bytecode loop without growing the entire runtime.
-$(OUT)/src/core/nj_interp.o: FLAGS += -O2 -DNJ_THREADED_DISPATCH=1
+# Patch only build copies. Keep the pinned source tree clean for other SDKs.
+PATCHED := $(OUT)/patched
+INPUTS := $(addprefix $(NANO)/src/,core/nj_interp.c core/nj_interp_loop.h core/nj_lib_string.c midp/nj_lib_midlet.c)
+$(addprefix $(PATCHED)/,$(notdir $(INPUTS))) &: $(INPUTS) interp.patch Makefile
+	@mkdir -p $(PATCHED)
+	cp $(INPUTS) $(PATCHED)/
+	patch --batch -s -d $(PATCHED) -p0 < interp.patch
+
+$(OUT)/src/core/nj_interp.o: $(PATCHED)/nj_interp.c arm_loop.h
+$(OUT)/src/core/nj_interp.o: FLAGS += -I$(ROOT)/platform/include -O2 -DNJ_THREADED_DISPATCH=1 -DNJ_FW89_LOOPS=1
+$(OUT)/src/core/nj_lib_string.o: $(PATCHED)/nj_lib_string.c
+$(OUT)/src/midp/nj_lib_midlet.o: $(PATCHED)/nj_lib_midlet.c
+$(OUT)/src/core/nj_interp.o $(OUT)/src/core/nj_lib_string.o $(OUT)/src/midp/nj_lib_midlet.o:
+	@mkdir -p $(@D)
+	arm-none-eabi-gcc $(FLAGS) -I. -I$(NANO)/src/midp -MMD -c $< -o $@
+
+$(OUT)/src/gfx/%.o: FLAGS += -O3
+$(addprefix $(OUT)/src/core/,nj_heap.o nj_string.o nj_lib_string.o nj_thread.o nj_vm.o nj_class.o): FLAGS += -O2
 $(OUT)/audio.o: FLAGS += -I$(ROOT)/services/audiod/include -I$(ROOT)/services/audiod/decoder/include -I$(ROOT)/lib/bus/include -I$(ROOT)/lib/tags/include
 $(OUT)/src/midp/nj_lib_datagram.o: FLAGS += -DNJ_USE_LIBC=0
 $(OUT)/src/%.o: $(NANO)/src/%.c Makefile
