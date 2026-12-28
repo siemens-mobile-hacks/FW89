@@ -33,17 +33,13 @@
 .rodata - obj/archives/archives.o .rodata.str1 0xfd1c 40
 .rodata end 0xffc0 0
 .rodata libfw89_archive.a reader.c.obj .rodata.box 0x6c4 100
-.rodata libfw89_archive.a reader.c.obj .rodata.extract.str1 0x690 12
 .rodata libfw89_archive.a reader.c.obj .rodata.input_read.str1 0x66c 24
 .rodata libfw89_archive.a reader.c.obj .rodata.input_seek.str1 0x660 12
 .rodata libfw89_archive.a reader.c.obj .rodata.last 0x728 36
-.rodata libfw89_archive.a reader.c.obj .rodata.process.str1 0x69c 16
-.rodata libfw89_archive.a reader.c.obj .rodata.read_archive.str1 0x6bc 8
+.rodata libfw89_archive.a reader.c.obj .rodata.read_archive.str1 0xfe08 32
 .rodata libfw89_archive.a reader.c.obj .rodata.remove_tree.str1 0x6ac 16
-.rodata libfw89_archive.a reader.c.obj .rodata.safe.str1 0x684 12
 .rodata libfw89_archive.a writer.c.obj .rodata.archive_pack.str1 0xfdd8 48
 .rodata libfw89_archive.a writer.c.obj .rodata.pack.str1 0x74c 16
-.rodata libfw89_archive.a writer.c.obj .rodata.pack_lines.str1 0xfdd0 8
 .rodata libfw89_readers.a archive_acl.c.obj .rodata.append_entry.str1 0x50f8 76
 .rodata libfw89_readers.a archive_acl.c.obj .rodata.archive_acl_from_text_nl 0x5164 88
 .rodata libfw89_readers.a archive_acl.c.obj .rodata.archive_acl_from_text_nl.str1 0x5144 32
@@ -338,22 +334,14 @@
 .text - obj/archives/archives.o .text.start 0x49d34 476
 .text end 0x4d640 0
 .text libfw89_archive.a reader.c.obj .text.archive_process 0x5f44 156
-.text libfw89_archive.a reader.c.obj .text.extract 0x52b8 996
-.text libfw89_archive.a reader.c.obj .text.from_cp866 0x4efc 232
 .text libfw89_archive.a reader.c.obj .text.input_read 0x5138 172
 .text libfw89_archive.a reader.c.obj .text.input_seek 0x50dc 92
 .text libfw89_archive.a reader.c.obj .text.input_skip 0x5038 164
-.text libfw89_archive.a reader.c.obj .text.open_input 0x4fe4 84
-.text libfw89_archive.a reader.c.obj .text.process 0x56e0 1216
-.text libfw89_archive.a reader.c.obj .text.read_archive 0x5ce8 604
+.text libfw89_archive.a reader.c.obj .text.read_archive 0x4b4fc 3116
 .text libfw89_archive.a reader.c.obj .text.remove_tree 0x5ba0 328
-.text libfw89_archive.a reader.c.obj .text.safe 0x51e4 212
-.text libfw89_archive.a reader.c.obj .text.utf8 0x4de8 276
 .text libfw89_archive.a reader.c.obj .text.verify 0x569c 68
-.text libfw89_archive.a writer.c.obj .text.archive_pack 0x4b5c8 640
-.text libfw89_archive.a writer.c.obj .text.pack 0x60a8 668
-.text libfw89_archive.a writer.c.obj .text.pack_file 0x5fe0 200
-.text libfw89_archive.a writer.c.obj .text.pack_lines 0x4b4fc 204
+.text libfw89_archive.a writer.c.obj .text.archive_pack 0x4c41c 768
+.text libfw89_archive.a writer.c.obj .text.pack 0x4c128 756
 .text libfw89_readers.a adler32.c.obj .text.adler32 0x458b4 8
 .text libfw89_readers.a adler32.c.obj .text.adler32_z 0x45550 868
 .text libfw89_readers.a archive_acl.c.obj .text.acl_new_entry 0x23110 428

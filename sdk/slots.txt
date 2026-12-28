@@ -3,7 +3,7 @@
 # The fixed places of the functions packages link to (tools/sdk/slots.py, doc/apps-store.md
 # "Fixed slots"): name, area, offset in the area, size, instruction set. Written by "slots.py
 # assign" only. A line changes only when its function outgrew it, and stays when it is gone.
-# checksum 4914596e
+# checksum d2dc5cbf
 __aeabi_d2f flash 0x0 256 arm
 __aeabi_d2iz flash 0x100 160 arm
 __aeabi_d2lz flash 0x1a0 128 arm
@@ -228,7 +228,6 @@ fw89_el_box flash 0x7740 96 thumb
 fw89_el_icon flash 0x77a0 96 thumb
 fw89_el_image flash 0x7800 96 thumb
 fw89_el_refresh flash 0x7860 64 thumb
-fw89_el_refresh_area flash 0x78a0 352 thumb
 fw89_el_set_color flash 0x7a00 224 thumb
 fw89_el_set_hidden flash 0x7ae0 128 thumb
 fw89_el_set_icon flash 0x7b60 96 thumb
@@ -440,7 +439,6 @@ fw89_title_pill flash 0xe520 128 thumb
 fw89_tls_close flash 0xe5a0 96 thumb
 fw89_tls_error flash 0xe600 64 thumb
 fw89_tls_error_text flash 0xe640 448 thumb
-fw89_tls_open flash 0xe800 288 thumb
 fw89_tls_random flash 0xe920 128 thumb
 fw89_tls_read flash 0xe9a0 192 thumb
 fw89_tls_received flash 0xea60 64 thumb
@@ -868,3 +866,5 @@ getnameinfo flash 0x1d8a0 8 arm
 lib_realpath flash 0x1d8a8 8 arm
 longjmp flash 0x1d8b0 8 arm
 select flash 0x1d8b8 8 arm
+fw89_el_refresh_area flash 0x1d8c0 544 thumb
+fw89_tls_open flash 0x1dae0 608 thumb

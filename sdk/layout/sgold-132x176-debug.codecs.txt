@@ -6,7 +6,7 @@
 .bss end 0x40 0
 .data end 0x40 0
 .rodata end 0x119c0 0
-.rodata libfw89_audiod_codecs.a dec_amr.c.obj .rodata.amr_open_common.str1 0x54 24
+.rodata libfw89_audiod_codecs.a dec_amr.c.obj .rodata.amr_wb_open.str1 0x113f8 16
 .rodata libfw89_audiod_codecs.a dec_amr.c.obj .rodata.dec_backend_amr_wb 0x80 52
 .rodata libfw89_audiod_codecs.a dec_amr.c.obj .rodata.nb_size 0xc8 20
 .rodata libfw89_audiod_codecs.a dec_amr.c.obj .rodata.str1 0x6c 20
@@ -102,16 +102,12 @@
 .rodata libfw89_codec_tremor.a mdct.c.obj .rodata.sincos_lookup0 0xb838 4168
 .rodata libfw89_codec_tremor.a mdct.c.obj .rodata.sincos_lookup1 0xa78c 4268
 .text end 0xa280 0
-.text libfw89_audiod_codecs.a dec_amr.c.obj .text.amr_close 0x6e8 16
-.text libfw89_audiod_codecs.a dec_amr.c.obj .text.amr_decode 0xb88 112
-.text libfw89_audiod_codecs.a dec_amr.c.obj .text.amr_free 0x6b0 56
+.text libfw89_audiod_codecs.a dec_amr.c.obj .text.amr_close 0xa34 52
+.text libfw89_audiod_codecs.a dec_amr.c.obj .text.amr_decode 0xa68 372
 .text libfw89_audiod_codecs.a dec_amr.c.obj .text.amr_info 0x9d0 100
-.text libfw89_audiod_codecs.a dec_amr.c.obj .text.amr_init 0x758 32
-.text libfw89_audiod_codecs.a dec_amr.c.obj .text.amr_open_common 0xbf8 336
 .text libfw89_audiod_codecs.a dec_amr.c.obj .text.amr_seek 0x778 600
-.text libfw89_audiod_codecs.a dec_amr.c.obj .text.amr_wb_open 0xd48 20
+.text libfw89_audiod_codecs.a dec_amr.c.obj .text.amr_wb_open 0xbdc 264
 .text libfw89_audiod_codecs.a dec_amr.c.obj .text.frame_size 0x6f8 96
-.text libfw89_audiod_codecs.a dec_amr.c.obj .text.next_frame 0xa34 340
 .text libfw89_audiod_codecs.a dec_vorbis.c.obj .text.cb_close 0x8c 12
 .text libfw89_audiod_codecs.a dec_vorbis.c.obj .text.cb_read 0x5ec 196
 .text libfw89_audiod_codecs.a dec_vorbis.c.obj .text.cb_seek 0x0 140
