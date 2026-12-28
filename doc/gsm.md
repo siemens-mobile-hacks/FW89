@@ -379,9 +379,12 @@ and reads system information and the SIM. Host test: `osmocom.mm_disabled`.
 
 ### Registration during a call
 
-While MM is busy with a call the phone keeps reporting the registration it had, if the last idle
-substate was normal service, the SIM is updated and its location is valid. That lets the SMS service
-ask for a second MM connection during speech.
+During call setup, speech, SMS and channel release, MM clears its idle substate.
+FW89 uses the last confirmed normal service and the SIM's registered location until
+the cell is selected again. This keeps the network name and registration visible
+and lets SMS ask for a second MM connection during speech. A pending or failed
+location update, limited service, shutdown or an invalid SIM location cannot grant
+registration this way. A new network search reports its own state.
 
 ## Calls and ciphering
 

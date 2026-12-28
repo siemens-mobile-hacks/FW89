@@ -43,9 +43,16 @@ class Session:
     def step(self, what):
         print(f'{self.phone} {what}', flush=True)
 
+    def stayed_registered(self, at):
+        # Waiting for normal service alone also passes if the UI loses its
+        # operator and reports "registering" for the life of the channel.
+        lost = re.search(r'^telephony: (?:unregistered|searching|off|gsm off|pin required) .*? signal [0-9]',
+                         self.con.text()[at:], re.M)
+        require(not lost, f'service changed during a connection: {lost[0] if lost else ""}')
+
     def registered_again(self, at):
         end = time.monotonic() + 90
-        while not gsmnet_call.returned_to_idle(self.con.text()[at:]):
+        while not gsmnet_call.returned_to_idle(self.con.text(), at):
             require(time.monotonic() < end, 'not registered again after the call')
             time.sleep(.2)
 
@@ -60,7 +67,8 @@ class Session:
         require(self.endpoint.released.wait(60), f'{what}: not released')
         wait(self.con, r'telephony: call ended \(cause 16\)', at, 30)
         self.registered_again(at)
-        self.step(f'{what}: {frames} speech frames in {TALK_S} s, cause 16, registered again')
+        self.stayed_registered(at)
+        self.step(f'{what}: {frames} speech frames in {TALK_S} s, cause 16, stayed registered')
 
     def call_out(self):
         at = len(self.con.text())
@@ -86,7 +94,11 @@ class Session:
         gsmnet_sms.verify(self.me, self.me, 'Привет', 2, 1)  # the one sent
         gsmnet_sms.acknowledged(after, self.me.number, self.me.number, 1)
         gsmnet_sms.named_exchange(self.me, 'Hello')
-        self.step('messages: out, back and one from a name')
+        last = self.con.text().rfind('telephony: dm est chan ', at)
+        require(last >= at, 'no dedicated channel for SMS')
+        wait(self.con, r'-> MM IDLE, normal service', last, 60)
+        self.stayed_registered(at)
+        self.step('messages: out, back and one from a name, stayed registered')
 
     def off(self, what, act, pattern):
         """The phone leaves the network before its radio goes."""
