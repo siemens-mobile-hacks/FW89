@@ -201,6 +201,12 @@ static void port_write(void *ctx, const uint8_t *p, size_t n) {
 		put(p, n);
 		return;
 	}
+	/* With a USB plug the UART hears its own terminal echo. The session
+	 * takes its own mute before an AT reply and must still send it. */
+	if (!g.session.muted && platform_console_muted()) {
+		g.held_cr = false;
+		return;
+	}
 	/* ONLCR turns LF into CR LF: a CR in front of an LF is left out, also across writes. */
 	if (n > 0 && g.held_cr) {
 		g.held_cr = 0;

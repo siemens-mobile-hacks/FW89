@@ -153,7 +153,8 @@ emu_tests() {
 	emu_test usb "el71 e71 s75 s68 c81 s66 s65" '^(usb:|FAIL|PASS)' test/emu/usb_test.py --no-build
 	emu_test usb-serial "s75 s66" '^(usb:|FAIL|PASS)' test/emu/usb_test.py --no-build --serial-usb
 	emu_test usb-idle "el71 s75 s66" '^(usb:|FAIL|PASS)' test/emu/usb_test.py --no-build --no-host
-	emu_test --alone usb-uart "el71 s75" '^(usb:|FAIL|PASS)' test/emu/usb_test.py --no-build --uart-swap
+	emu_test --alone usb-loopback e71 '^(usb:|FAIL|PASS)' test/emu/usb_test.py --no-build --uart-loopback
+	emu_test --alone usb-uart "el71 e71 s75" '^(usb:|FAIL|PASS)' test/emu/usb_test.py --no-build --uart-swap
 	emu_test e71 e71 '^(e71:|FAIL|PASS)' test/emu/e71_test.py --no-build
 	# E71: a sub-range move saved into EEFULL 5436 and taken at the next start (D130 amended
 	# 2026-12-18). S75 (SG layout) and EL71: a learning sample saved into EEFULL 5439 (D132 and
@@ -1142,6 +1143,8 @@ emu_tests() {
 	# One phone's time, calls and messages both ways, GSM off and on, switch-off
 	gsmnet_test gsmnet-phone 'el71 e71 s75 c81 s68' '^(PASS|FAIL|SKIP|(el71|e71|s75|c81|s68) |skipped)' \
 		test/emu/gsmnet_phone.py --no-build
+	# A cell with a separate SDCCH/8 on TN1, as in the E71 field log.
+	gsmnet_test gsmnet-sdcch8 'e71' '^(PASS|FAIL|SKIP|e71 |skipped)' test/emu/gsmnet_phone.py --no-build --sdcch8
 	# The cell monitor (apps/cellmon, doc/gsm-cell-monitor.md): the Osmocom network with two cells; the
 	# console's "fw89 cellmon" must name the serving cell (ARFCN 512, BSIC, PLMN, LAC, CI, a receive
 	# level) and the second cell as a neighbour. The network's ports are fixed: alone.

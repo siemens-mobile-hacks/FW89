@@ -12,7 +12,10 @@
    0, or -ENOSYS on an image without the gate (CONFIG_PMB887X_CONSOLE_GATE). */
 int platform_console_mute(int on);
 
-/* 1 while muted. */
+/* A separate gate for the USB worker. Releasing it leaves OBEX's mute intact. */
+void platform_console_usb_probe(int on);
+
+/* 1 while either gate is closed. */
 int platform_console_muted(void);
 
 /* Around a write to /dev/ttyS0 that honours the mute: 0 while muted (then no end). */

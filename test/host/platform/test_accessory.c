@@ -199,7 +199,7 @@ static void check_receiving(const char *idle, const char *low, const char *none,
 
 static void check_usb(const char *code, bool tx, enum accessory_usb_path want, const char *what) {
 	set(code, tx);
-	enum accessory_usb_path got = accessory_usb_sample();
+	enum accessory_usb_path got = accessory_usb_sample(accessory_lines());
 	if (got != want) {
 		fprintf(stderr, "%s (%s, TX %d): USB %d, expected %d\n", what, code, tx, got, want);
 		failures++;
@@ -264,10 +264,10 @@ static void check_pins(const char *none, const char *up, const char *held, int w
 		expect(accessory_detect() == ACCESSORY_HEADSET && accessory_headset() == IN, up, "not in");
 		expect((int)accessory_headset_type() == want, up, "wrong type");
 		expect(!connected && tx_config == HAL_GPIO_MANUAL, up, "pins changed by the type's question");
-		expect(accessory_usb_sample() != ACCESSORY_USB_CANDIDATE, up, "a USB cable");
+		expect(accessory_usb_sample(accessory_lines()) != ACCESSORY_USB_CANDIDATE, up, "a USB cable");
 		plug(held, false, 0);
 		expect(accessory_headset() == PRESSED && accessory_detect() == ACCESSORY_HEADSET, held, "not pressed");
-		expect(accessory_usb_sample() != ACCESSORY_USB_CANDIDATE, held, "a USB cable");
+		expect(accessory_usb_sample(accessory_lines()) != ACCESSORY_USB_CANDIDATE, held, "a USB cable");
 		expect(!accessory_uart_peer() && !connected, held, "a UART peer");
 		set(held, false); /* AC_TX is let go: nothing holds it high */
 		expect(!accessory_vibra_locked(), held, "the motor locked");
@@ -341,7 +341,7 @@ int main(void) {
 		pins[FW89_GPIO_AC_DCD] = levels & ACCESSORY_DCD;
 		pins[FW89_GPIO_AC_TX] = levels & ACCESSORY_TX;
 		enum accessory_usb_path want = (levels & ~ACCESSORY_TX) ? ACCESSORY_USB_WAIT : ACCESSORY_USB_CANDIDATE;
-		if (accessory_usb_sample() != want) {
+		if (accessory_usb_sample(accessory_lines()) != want) {
 			fprintf(stderr, "S75 USB detection failed for levels %x\n", levels);
 			failures++;
 		}
