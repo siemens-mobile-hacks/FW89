@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: MIT */
-/* S75 camera, doc/hw/s75-camera.md. The caller owns the idle display bus. */
+/* The camera behind the W2182, doc/hw/s75-camera.md. The caller owns the idle display bus. */
 #include <board.h>
-#if FW89_IMAGE_HAS_S75
+#if FW89_IMAGE_HAS_W2182
 #include <errno.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -148,6 +148,16 @@ static int calibrate(void) {
 	return -ERANGE;
 }
 
+/* How the chip answers reads: the stock sets this once, before the clocks (doc/hw/w2182.md fact 20). */
+static int host_interface(void) {
+	static const enum hal_w2182_stage stages[] = {HAL_W2182_STAGE_CLK28, HAL_W2182_STAGE_CLK18,
+	        HAL_W2182_STAGE_CLK24, HAL_W2182_STAGE_IDX5};
+	int ret = 0;
+	for (unsigned i = 0; i < sizeof(stages) / sizeof(*stages) && !ret; i++)
+		ret = hal_w2182_stage(stages[i]);
+	return ret;
+}
+
 static int clocks(void) {
 	wr(0x8c, 0x08040040);
 	wr(0xb4, 0x5100016d);
@@ -186,15 +196,15 @@ static void check_memory(const char *when, bool write) {
 }
 
 static void log_registers(void) {
-	static const uint16_t regs[] = {0x84, 0x88, 0x8c, 0x98, 0x9c, 0x180, 0x18c, 0x190, 0x194, 0x198,
-	        0x19c, 0x1a0, 0x1b8, 0x1c4, 0x1cc, 0x1f4};
+	static const uint16_t regs[] = {0x18, 0x24, 0x28, 0x84, 0x88, 0x8c, 0x98, 0x9c, 0x180, 0x18c,
+	        0x190, 0x194, 0x198, 0x19c, 0x1a0, 0x1b8, 0x1c4, 0x1cc, 0x1f4};
 	hal_log(HAL_LOG_INFO, "camera: W2182 PLL %lx, counts %u and %u", (unsigned long)trim_result.pll,
 	        trim_result.high, trim_result.low);
 	/* A log line holds about 150 characters. */
 	for (unsigned i = 0; i < sizeof(regs) / sizeof(*regs); i += 8) {
 		char line[8 * 13 + 1];
 		size_t n = 0;
-		for (unsigned k = i; k < i + 8; k++)
+		for (unsigned k = i; k < i + 8 && k < sizeof(regs) / sizeof(*regs); k++)
 			n += (size_t)snprintf(
 			        line + n, sizeof(line) - n, " %x=%lx", regs[k], (unsigned long)rd(regs[k]));
 		hal_log(HAL_LOG_INFO, "camera: W2182%s", line);
@@ -218,8 +228,9 @@ static void power(bool on, bool micron) {
 }
 
 static bool viewing;       /* a viewfinder picture is under way or waits in memory */
+static bool view_set;      /* the path stands as the last viewfinder picture left it */
 static uint64_t viewed_at; /* its start */
-static bool first_view;
+static unsigned views; /* since the camera opened */
 static enum {
 	SENSOR_VIEW,
 	SENSOR_CHANGING,
@@ -235,6 +246,7 @@ static void view_stop(void) {
 	if (ret)
 		hal_log(HAL_LOG_WARN, "camera: W2182 does not stop %d", ret);
 	viewing = false;
+	view_set = false;
 }
 
 void hal_camera_bridge_close(void) {
@@ -260,7 +272,9 @@ int hal_camera_bridge_open(struct siecamera *c) {
 		hal_clk32_release();
 		return ret;
 	}
-	ret = clocks();
+	ret = host_interface();
+	if (!ret)
+		ret = clocks();
 	log_registers();
 	if (!ret) {
 		check_memory("at start", true);
@@ -273,7 +287,7 @@ int hal_camera_bridge_open(struct siecamera *c) {
 		ret = program(c, 0, c->script->table_count - 1);
 		c->exposure = 0;
 		sensor = SENSOR_VIEW;
-		first_view = true;
+		views = 0;
 		wr(0x83c, 0xa310);
 	}
 	if (ret)
@@ -371,7 +385,10 @@ static int copy_frame(uint32_t base, unsigned w, unsigned h, uint8_t *frame, vol
 #define VIEW_OLD_US 500000u
 
 static void view_next(void) {
-	w2182_view_start(bus);
+	if (view_set)
+		w2182_view_again(bus);
+	else
+		w2182_view_start(bus);
 	viewed_at = hal_time_us();
 	viewing = true;
 }
@@ -391,6 +408,28 @@ static void check_view(const struct w2182_still *r, uint64_t copied, uint64_t st
 	        W2182_CHECK_WORDS);
 }
 
+/* The exposure has settled by then. */
+#define INSPECTED_VIEW 10u
+
+static void inspect_view(void) {
+	uint32_t *work = malloc(W2182_CHECK_WORDS * 4);
+	if (!work)
+		return;
+	struct w2182_view_check c;
+	w2182_view_check(bus, work, &c);
+	free(work);
+	char places[16 * 6 + 1];
+	size_t n = 0;
+	for (unsigned i = 0; i < 16; i++)
+		n += (size_t)snprintf(places + n, sizeof(places) - n, " %lu", (unsigned long)c.places[i]);
+	hal_log(HAL_LOG_INFO,
+	        "camera: W2182 viewfinder: %lu words changed when read again, lone bytes Y %lu Cb %lu "
+	        "Cr %lu",
+	        (unsigned long)c.changed, (unsigned long)c.lone[0], (unsigned long)c.lone[1],
+	        (unsigned long)c.lone[2]);
+	hal_log(HAL_LOG_INFO, "camera: W2182 viewfinder: lone bytes by place%s", places);
+}
+
 /* The memory is read only while the capture stands still, as for a photo; the next picture is
  * taken while this one is drawn. The stock never reads one during a capture. */
 static int view_frame(uint8_t *frame, volatile bool *abort) {
@@ -403,6 +442,7 @@ static int view_frame(uint8_t *frame, volatile bool *abort) {
 			view_next();
 		ret = w2182_view_wait(bus, abort, &r);
 		viewing = false;
+		view_set = !ret;
 		if (ret == -ETIMEDOUT)
 			hal_log(HAL_LOG_ERR, "camera: W2182 no viewfinder frame, lines %lx output %lx errors %lx",
 			        (unsigned long)r.vip, (unsigned long)r.out, (unsigned long)r.vip_errors);
@@ -411,12 +451,14 @@ static int view_frame(uint8_t *frame, volatile bool *abort) {
 		return ret;
 	uint64_t start = hal_time_us();
 	ret = copy_frame(W2182_VIEW_BASE, 320, 240, frame, abort);
-	if (!ret && first_view) {
-		first_view = false;
-		check_view(&r, hal_time_us(), start);
-	}
-	if (!ret)
+	if (!ret) {
+		views++;
+		if (views == 1)
+			check_view(&r, hal_time_us(), start);
+		else if (views == INSPECTED_VIEW)
+			inspect_view();
 		view_next();
+	}
 	return ret;
 }
 
@@ -496,10 +538,11 @@ static int still_mode(struct siecamera *c, const volatile bool *abort) {
 		ret = program(c, count - 1, count);
 	if (!ret && omni)
 		ret = carry_exposure(c);
-	for (unsigned left = W2182_FRAMES_MS(omni ? 120 : 28); !ret && left;) {
-		unsigned ms = left < 20 ? left : 20;
-		hal_msleep(ms);
-		left -= ms;
+	/* By the clock: each sleep takes up to a tick longer than asked. */
+	uint64_t from = hal_time_us();
+	uint32_t wait = W2182_FRAMES_MS(omni ? 120 : 28) * 1000u;
+	while (!ret && hal_time_us() - from < wait) {
+		hal_msleep(10);
 		if (*abort)
 			ret = -ECANCELED;
 	}
@@ -553,6 +596,34 @@ int hal_camera_bridge_capture(struct siecamera *c, const struct siecamera_geomet
 	return ret;
 }
 
+/* n bytes of the stream into buf, through the cache as copy_frame does. Returns how many words
+ * differ from what buf held. */
+static int read_stream(uint8_t *buf, uint32_t n, uint32_t *differ) {
+	uint32_t *part = malloc(4096);
+	if (!part)
+		return -ENOMEM;
+	*differ = 0;
+	w2182_burst(bus, true);
+	for (uint32_t at = 0; at < n; at += 4096) {
+		uint32_t size = n - at < 4096 ? n - at : 4096;
+		w2182_memory_read(bus, W2182_JPEG_BASE + at, part, size / 4);
+		const uint32_t *before = (const uint32_t *)(const void *)(buf + at);
+		for (uint32_t i = 0; i < size / 4; i++)
+			*differ += part[i] != before[i];
+		memcpy(buf + at, part, size);
+	}
+	w2182_burst(bus, false);
+	free(part);
+	return 0;
+}
+
+static void log_bytes(const char *what, const uint8_t *p) {
+	char line[16 * 2 + 1];
+	for (unsigned i = 0; i < 16; i++)
+		snprintf(line + i * 2, 3, "%02x", p[i]);
+	hal_log(HAL_LOG_ERR, "camera: W2182 JPEG %s %s", what, line);
+}
+
 static int encode(const struct siecamera_geometry *g, const uint8_t reciprocals[128],
         uint8_t **data, size_t *size, volatile bool *abort) {
 	struct w2182_jpeg r;
@@ -563,27 +634,55 @@ static int encode(const struct siecamera_geometry *g, const uint8_t reciprocals[
 	        (unsigned long)r.out, ret);
 	if (ret)
 		return ret == -ECANCELED ? ret : -ENOTSUP;
-	uint8_t *buf = hal_dma_alloc(r.bytes);
+	uint32_t n = r.bytes + W2182_JPEG_MARGIN;
+	uint8_t *buf = hal_dma_alloc(n + 2);
 	if (!buf)
 		return -ENOMEM;
-	uint64_t start = hal_time_us();
-	w2182_burst(bus, true);
-	for (uint32_t at = 0; at < r.bytes; at += 4096) {
-		uint32_t n = r.bytes - at < 4096 ? r.bytes - at : 4096;
-		w2182_memory_read(bus, W2182_JPEG_BASE + at, (uint32_t *)(void *)(buf + at), n / 4);
+	struct w2182_jpeg_check c;
+	/* The data are still in the bridge: a second look costs far less than a second still. */
+	for (unsigned look = 0; look < 2; look++) {
+		uint64_t start = hal_time_us();
+		uint32_t differ;
+		ret = read_stream(buf, n, &differ);
+		if (ret)
+			break;
+		uint64_t copied = hal_time_us();
+		ret = w2182_jpeg_check(buf, n, g->width, g->height, &c);
+		if (ret == -ENOMEM)
+			break;
+		hal_log(ret ? HAL_LOG_ERR : HAL_LOG_INFO,
+		        "camera: W2182 JPEG read-out %lu ms, check %lu ms, %s: %lu of %lu blocks to byte %lu",
+		        (unsigned long)((copied - start) / 1000),
+		        (unsigned long)((hal_time_us() - copied) / 1000), ret ? "damaged" : "whole",
+		        (unsigned long)c.blocks, (unsigned long)c.wanted, (unsigned long)c.end);
+		if (look)
+			hal_log(HAL_LOG_WARN, "camera: W2182 JPEG read again, %lu words differ",
+			        (unsigned long)differ);
+		if (!ret)
+			break;
+		hal_log(HAL_LOG_ERR,
+		        "camera: W2182 JPEG: %lu markers, first ff%02x at %lu, %lu ff00, count now %lu",
+		        (unsigned long)c.markers, c.marker, (unsigned long)c.marker_at,
+		        (unsigned long)c.stuffed, (unsigned long)(rd(0xc20) & 0xfffff) * 4);
+		log_bytes("begins", buf);
+		log_bytes("ends", buf + (r.bytes > 16 ? r.bytes - 16 : 0));
+		if (*abort) {
+			ret = -ECANCELED;
+			break;
+		}
 	}
-	w2182_burst(bus, false);
-	uint32_t us = (uint32_t)(hal_time_us() - start);
-	bool good = w2182_jpeg_plausible(buf, r.bytes);
-	hal_log(good ? HAL_LOG_INFO : HAL_LOG_ERR, "camera: W2182 JPEG read-out %lu ms, %s",
-	        (unsigned long)(us / 1000), good ? "whole" : "damaged");
-	if (!good) {
+	if (ret && ret != -EBADMSG) {
 		hal_dma_free(buf);
-		return -ENOTSUP;
+		return ret;
+	}
+	if (!ret) {
+		buf[c.end] = 0xff;
+		buf[c.end + 1] = 0xd9;
+		n = c.end + 2;
 	}
 	*data = buf;
-	*size = r.bytes;
-	return 0;
+	*size = n;
+	return ret;
 }
 
 int hal_camera_bridge_jpeg(struct siecamera *c, const struct siecamera_geometry *g,

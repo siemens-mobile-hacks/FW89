@@ -8,7 +8,7 @@ On a copy of the board's fullflash with FW89 installed, three boots of the same 
      104 MHz this boot", then the cap at 104 MHz; the held * is no key press until released;
   3. no key: the saved 208 MHz again.
 
-  test/emu/cpu_star_test.py --board s66|s65|el71|s75|s68 --name N [--base FULLFLASH] [--no-build]
+  test/emu/cpu_star_test.py --board s66|s65|el71|s75|s68|c81 --name N [--base FULLFLASH] [--no-build]
 """
 import argparse
 import os
@@ -59,7 +59,7 @@ def boot(name, board, flash, star=False):
 
 def main():
     p = argparse.ArgumentParser(description=__doc__)
-    p.add_argument('--board', choices=[*SGOLD, 'el71', 's75', 's68'], required=True)
+    p.add_argument('--board', choices=[*SGOLD, 'el71', 's75', 's68', 'c81'], required=True)
     p.add_argument('--name', required=True)
     p.add_argument('--base', type=Path, help='fullflash (default: $FW89_FULLFLASH_<BOARD>)')
     p.add_argument('--no-build', action='store_true')
@@ -80,12 +80,12 @@ def main():
         try:
             con = boot(a.name, a.board, flash)
             if sgold:
-                # Home → launcher → Settings (#) → Processor (row 9) → 208 MHz.
+                # Home → launcher → Settings (#) → Processor (row 7) → 208 MHz.
                 wait(con, 'input: END released')
                 cap_line(con, 104)
                 emu.phone_sleep(a.name, 3)  # the boot picture gone (the S65 ends END's hold before "ui 0")
                 before = len(con.text())
-                keys = ['kp_enter', 'kp_divide'] + ['down'] * 8
+                keys = ['kp_enter', 'kp_divide'] + ['down'] * 6
                 keys += ['kp_enter', 'up', 'kp_enter', 'f4']
                 for key in keys:
                     mark = len(con.text())

@@ -222,7 +222,8 @@ the image twice.
   `MEDIAD_PE_FAILED` and skipped, and playback stops after a whole lap of failures without a song
   that played.
 - **Persisted:**
-  - `queue.m3u8` holds the paths, so it survives a new index. Without an index that opens (damaged,
+  - `queue.m3u8` holds the paths, so it survives a new index. Its second line names the folder if
+    files of one are in it ("A folder as the queue", below). Without an index that opens (damaged,
     or of another version) it is loaded after the first scan, as it is after a read error. Until then
     nothing is saved over it, unless the user makes or clears a queue.
   - `queue.state` and `queue.state2` hold the play order, position, current path, shuffle and repeat.
@@ -243,13 +244,54 @@ the image twice.
   written the same way but not recovered: they are on the card. `test/host/media/test_mediad.c` cuts
   every step of each of these updates.
 
+### A folder as the queue
+
+`mediad_play_file(path)` plays a file at once, and the sound files beside it become the queue:
+what Files, the terminal and every app do with `fw89_media_play_file`. The library has no part in
+it: files it doesn't have, or hasn't scanned yet, play too, and MIDI files and `.srt` tones, which
+it leaves out. The folder and a library view replace each other as the queue. Everything above
+(order, shuffle, repeat, gapless, skipping, saving) is the same code for both, and keys, headsets and
+the terminal reach it by the same requests.
+
+- **What is in it** (`src/folder.c`): the names in the folder that `tags_sound_name` takes, which
+  `fw89_file_kind` asks too. `.srt`, MP4 and 3GP files are opened to tell a tone from subtitles and
+  sound from a video (`tags_sound_only`). Folders inside it aren't entered, names with a dot
+  first are left out, and the order is that of Files (`tx_collate`). Past `queue_max` the files around the
+  opened one stay. The list is the folder as it was when the file was opened.
+- **Ids:** a file has an id with `MEDIAD_FILE` set. It counts up with each folder, so an old
+  one names nothing. The index's ids can be in the same queue ("Play next" of a library song), and a
+  scan leaves the files' ids alone.
+- **Reading:** in steps of 10 ms on mediad's thread, between requests and before a scan's steps
+  (`mediad_step`). Each name goes to its place in the sorted list as it is read. Until the end the
+  queue is the opened file alone and its place is unknown (`pos` is `MDX_NONE`). Next, Previous, the
+  song's end or its failure count as steps then, and are taken from the opened file once the
+  list is there. What changes the queue reads the rest first. 2,000 files on an MMC card take
+  about 0.6 s in the emulator (EL71 and S75, at host speed).
+- **Tags and covers:** for the current song mediad takes the library's entry, else the file's tags
+  (`lib/tags`), then its picture or the folder's (as the scan does, `src/cover.c`), decoded 500 ms
+  after the start at the earliest. `MEDIAD_EVT_NOW` is sent again after each. The next song's are
+  read ahead. A cover that isn't in the pack stays in RAM and is never written there.
+- **Readers:** names, tags and that cover are in memory behind a mutex that is never held during
+  file access. `mediad/folder.h` reads them from any thread, as `index.h` and `thumbs.h` read the
+  index. `mediad_song_now` answers for both kinds of queue: Bluetooth's AVRCP shows it on a headset's
+  or a car's display.
+- **Damage and loss:** a file that can't be opened is passed over. If its folder is gone too, the
+  queue stops there. When the card goes out while the folder is read, the reading starts again once it is back.
+- **After a restart** the queue comes back from `queue.m3u8` with all files, also without a card
+  or an index, and without reading the folder again (`#FW89-FOLDER:`). If the phone went off during the reading, it is
+  read then (`#FW89-UNREAD:`).
+- **Memory** (host, `test_folder`): 98 KB for 2,000 files with names of 40 characters, 107 KB while
+  they are read: 12 bytes a file and its name. 41 KB more for a cover outside the pack (9 KB at the
+  compact sizes).
+
 ## Bus API
 
 Messages are `struct mediad_msg` (msg.h). Each is at most 56 bytes, which leaves 8 for lib/bus's
 header in a 64-byte message (static_assert).
-- **Ids only:** messages carry ids. Names, paths, years and covers are read from the index and
-  the pack with the read-only readers in `index.h` and `thumbs.h`, which any process can open.
-- **Strings:** no message carries a name, so there is no string length limit on the bus.
+- **Ids:** messages carry ids. Names, paths, years and covers are read from the index and
+  the pack with the read-only readers in `index.h` and `thumbs.h`, and those of a folder's files
+  from `folder.h`.
+- **A path** goes to mediad in parts of 44 bytes (`PATH`).
 - **Generation:** the index's generation changes with every scan. A client that sees
   `MEDIAD_EVT_LIBRARY` reopens the index.
 
@@ -259,6 +301,8 @@ header in a 64-byte message (static_assert).
 | `RESCAN` | start a scan; while one runs, the service queues another after it (the core alone answers `EBUSY`) |
 | `COUNT`, `PAGE` | view, parent, offset, n → total and up to 9 ids |
 | `QUEUE_SET` | a view (with parent) becomes the queue; play from offset |
+| `PATH` | a part of a path and its offset |
+| `PLAY_FILE` | the path's `mdx_path_hash`, so that two clients' parts don't mix (`EBUSY`) → as `NOW` |
 | `QUEUE_ADD` | track id; at the end, or after the current track (`flag`, "Play next") |
 | `QUEUE_REMOVE`, `QUEUE_JUMP` | position in play order |
 | `QUEUE_CLEAR`, `NEXT`, `PREV` | – |
@@ -270,8 +314,8 @@ header in a 64-byte message (static_assert).
 
 Views are the ten `enum mdx_view` values. In addition, `MEDIAD_V_QUEUE` (32) lists the queue in
 play order, and `MEDIAD_V_PLAYLIST_TRACKS` (33, with the playlist id as parent) lists a playlist.
-Events: `MEDIAD_EVT_LIBRARY` (new generation) and `MEDIAD_EVT_NOW` (track, queue or mode
-changed). The type numbers are in lib/bus's registry (`bus/types.h`).
+Events: `MEDIAD_EVT_LIBRARY` (new generation) and `MEDIAD_EVT_NOW` (track, what is known of it, queue or
+mode changed). The type numbers are in lib/bus's registry (`bus/types.h`).
 
 ## Memory and speed (host)
 
@@ -295,7 +339,7 @@ both decoders. Stacks and static data are not included.
   `tx_fold`. The Files app (`folder` screen: "sorted by name with numbers in order") uses the
   same `tx_collate`.
 - **Paths:** `md_path_normalize` is `path_normalize` from `lib/path` for absolute paths.
-- **Bus:** the message types are `MEDIAD_REQ_*` (0x0301–0x0312) and `MEDIAD_EVT_*` (0x0340, 0x0341)
+- **Bus:** the message types are `MEDIAD_REQ_*` (0x0301–0x0314) and `MEDIAD_EVT_*` (0x0340, 0x0341)
   in lib/bus's registry (`bus/types.h`). `struct mediad_msg` is the payload of a bus message (at
   most `BUS_PAYLOAD_MAX`, 56 bytes); its `type` repeats the bus header's. Events go to
   `BUS_TOPIC_MEDIA`.
@@ -341,7 +385,8 @@ after audiod, at priority 90 (below the UI's 100), with a 16 KiB stack.
     not, the queue stops and keeps the track and the last position reported.
   - When audiod ends without a preloaded track (after a skip, for example), the glue resumes
     the next track itself.
-  - An open that fails is reported as `MEDIAD_PE_FAILED` after the request returns.
+  - An open that fails is reported as `MEDIAD_PE_FAILED` after the request returns, one file
+    between two messages: mediad answers during a run of damaged ones.
   - Play/pause from the UI goes to audiod directly; mediad follows audiod's events.
   - `MEDIAD_REQ_PLAY` resumes the queue's current track where it stopped. Up on the idle screen
     and the media key use it.

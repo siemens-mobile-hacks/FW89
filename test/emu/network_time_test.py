@@ -82,7 +82,7 @@ def exercise(phone):
     phone.await_line('ui: shown menu keys', timeout=15)
     phone.press('kp_divide:180')
     phone.await_line('ui: shown settings/settings keys', timeout=15)
-    phone.press('3:180')
+    phone.press('9:180')
     phone.await_line('ui: shown settings/date-time keys', timeout=15)
     phone.press('kp_enter:180')
     serial(phone, 'sys', r'sys: OK')
@@ -102,7 +102,7 @@ def exercise(phone):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--board', required=True, choices=['el71', 's75'])
+    parser.add_argument('--board', required=True, choices=['el71', 's75', 'c81'])
     parser.add_argument('--name', default='network-time')
     source = parser.add_mutually_exclusive_group(required=True)
     source.add_argument('--flash', type=Path)

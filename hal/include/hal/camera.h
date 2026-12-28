@@ -20,7 +20,8 @@ int hal_camera_bridge_capture(struct siecamera *camera, const struct siecamera_g
 /* A still as the bridge's own encoder makes it: the entropy-coded data of a baseline JPEG, 4:2:0,
  * up to its EOI marker, in a buffer for hal_dma_free. All components use the standard's Huffman
  * tables for luma; reciprocals are 256 / the divisors in zigzag order, for luma and chroma.
- * -ENOTSUP when the encoder failed: hal_camera_bridge_capture can still take the picture. */
+ * -ENOTSUP when the encoder failed: hal_camera_bridge_capture can still take the picture.
+ * -EBADMSG likewise when its data are damaged: they are then in the buffer as they came. */
 int hal_camera_bridge_jpeg(struct siecamera *camera, const struct siecamera_geometry *g,
         const uint8_t reciprocals[128], uint8_t **data, size_t *size, volatile bool *abort);
 int hal_camera_bridge_exposure(struct siecamera *camera, int level);

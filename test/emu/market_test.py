@@ -40,7 +40,7 @@ def walk(name, board):
 
 def main():
     p = argparse.ArgumentParser()
-    p.add_argument('--board', choices=['el71', 's75'], required=True)
+    p.add_argument('--board', choices=['el71', 's75', 'c81'], required=True)
     p.add_argument('--name')
     p.add_argument('--no-build', action='store_true')
     a = p.parse_args()

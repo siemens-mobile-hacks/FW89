@@ -2,12 +2,12 @@
 /*
  * The crash writer's flash side (hal/cfi.h hal_cfi_crash_*, doc/decisions.md D101): programs and
  * erases in the board's EXIT region (fw89_board()->exit_start, exit_size; doc/hw/exit-crashlog.md)
- * and nowhere else; on SGOLD (CFI_S66) in the crash log sector the storage armed at run time
- * (hal_cfi_exit_region(), doc/hw/sgold-flash.md). Flash images only:
+ * and nowhere else; on SGOLD (CFI_S66) in the EXIT the storage armed at run time
+ * (hal_cfi_exit_region()). Flash images only:
  * tools/ramboot/check_flash_writes.py refuses these in a RAM-boot image, and the build leaves this
  * file out of RAM boots.
  *
- * EXIT shares its read-while-write partition with EEFULL and the end of /data, not with code
+ * EXIT shares its read-while-write partition with EEFULL and a part of /data, not with code
  * (doc/hw/nor-flash.md fact 7). Each call still runs entirely from SRAM, with no switch tables or
  * library calls, IRQ and FIQ masked, the MMU and the D-cache off (everything is mapped one to one)
  * and the PMIC watchdog served by hal_pmic_wdt_poll_sram(): at a panic nothing else is certain.

@@ -66,7 +66,7 @@ def check_card(img, manifest, work):
 
 def main():
     p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    p.add_argument('--board', choices=['el71', 's75'], required=True)
+    p.add_argument('--board', choices=['el71', 's75', 'c81'], required=True)
     p.add_argument('--name')
     p.add_argument('--no-build', action='store_true', help='use the existing image')
     p.add_argument('--update-goldens', action='store_true')

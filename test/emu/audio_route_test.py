@@ -19,7 +19,7 @@ requests (the ASP rule's last result, JTAB counters 6 and 7) carries over as on 
 Without a fullflash (FW89_FULLFLASH_<BOARD>) it prints SKIP and exits 0. Nothing it reads or
 prints from the fullflash may be committed; the trace stays in build/run/<name>/.
 
-  test/emu/audio_route_test.py --board el71|s75|s68 [--name N] [--no-build] [--only tones|midi|headset]
+  test/emu/audio_route_test.py --board el71|s75|s68|c81 [--name N] [--no-build] [--only tones|midi|headset]
 """
 import argparse
 import copy
@@ -56,7 +56,7 @@ FREQ = 1000  # inside every loudspeaker graph's passband
 # (rate, channels, step, step halfway or 0)
 TONES = [(32000, 1, 10, 0), (32000, 2, 10, 0), (44100, 1, 10, 0), (44100, 2, 2, 16),
          (48000, 1, 16, 1), (48000, 2, 10, 5)]
-MIDI_CHANNELS = {"el71": 2, "s75": 1, "s68": 1}  # platform/dsp/personality.c, dsp-midi.md fact 6
+MIDI_CHANNELS = {"el71": 2, "s75": 1, "s68": 1, "c81": 1}  # platform/dsp/personality.c, dsp-midi.md fact 6
 ACTION, WIRED, HSET_MONO, HSET_ST, FORMAT_PCM0, FORMAT_SSE160 = 2, 5, 7, 8, 10, 4
 SM_VOICE = {32000: 6, 44100: 7, 48000: 8}
 # The PCM player's stop starts with its own DCONF_PCMA on pipe 2 (doc/hw/dsp-audio-el71.md
@@ -251,7 +251,7 @@ def headset(board, flash, base_name, kind, oracle, check):
 
 def main():
     p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    p.add_argument('--board', required=True, choices=('el71', 's75', 's68'))
+    p.add_argument('--board', required=True, choices=('el71', 's75', 'c81', 's68', 'c81'))
     p.add_argument('--name', help='emulator instance (default: route-<board>)')
     p.add_argument('--no-build', action='store_true', help='use the existing image')
     p.add_argument('--only', choices=('tones', 'midi', 'headset'))

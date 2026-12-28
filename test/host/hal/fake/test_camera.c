@@ -529,8 +529,10 @@ static int lend_video_320(
 
 int main(void) {
 	board.phone = FW89_PHONE_S75;
+	board.w2182 = true;
 	assert(camera_open() == -ENODEV && !con3);
 	board.phone = FW89_PHONE_E71;
+	board.w2182 = false;
 	assert(camera_open() == -ENODEV && !transfers && strstr(logs, "unexpected CIF ID"));
 	CIF_ID = SIECAMERA_CIF_ID;
 	missing = true;

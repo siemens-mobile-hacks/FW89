@@ -9,7 +9,7 @@ rebuilding images or running acceptance tests. RAM89=0 selects the original load
 Card updates require --sdcard. The outputs are:
   - RAM boot: <b>/fw89-<b>-debug.bin, a debug payload (S68: also fw89-s68-cs2.bin; S66: the
     release application payload <b>/fw89-s66-app.bin, beside its own diagnostic files); none for
-    the E71, which is only flashed;
+    the E71 and C81, which are only flashed;
   - card boot: sdcard/<b>/fw89.img, the same payload; the image it replaces is kept as
     fw89-previous.img. Only the EL71 and S75 have the stock patch that boots it (vkp/);
   - flash, debug by default (release for S66 or with --release), unzipped, in flasher/<image>/:
@@ -55,13 +55,13 @@ from sgold import audio as sgold_audio  # noqa: E402
 from sgold import routes as sgold_routes  # noqa: E402
 from sgold import universal as sgold_universal  # noqa: E402
 from sgold import update as sgold_update  # noqa: E402
-BOARDS = ('el71', 'e71', 's75', 's68', 's66')
+BOARDS = ('el71', 'e71', 's75', 's68', 'c81', 's66')
 CARD_BOARDS = ('el71', 's75')
-# E71 is flash-only. S66 has a RAM payload but uses its own launcher.
+# E71 and C81 are flash-only. S66 has a RAM payload but uses its own launcher.
 RAM89_BOARDS = ('el71', 's75', 's68')
 RAM_BOARDS = (*RAM89_BOARDS, 's66')
 # The flash installs: each image, its phones (the first one's base is --base, the rest --also).
-FLASH_IMAGES = {'sgold2-240x320': ('e71', 'el71'), 'sgold2-132x176': ('s75', 's68'),
+FLASH_IMAGES = {'sgold2-240x320': ('e71', 'el71'), 'sgold2-132x176': ('s75', 's68', 'c81'),
                 'sgold-132x176': ('s66',)}
 CARD_VKP = {'el71': 'EL71v45-fw89-sdboot.vkp', 's75': 'S75v47-fw89-sdboot.vkp'}
 TEST_TIMEOUT = 1200
@@ -182,11 +182,12 @@ def build_flash(image, phones, out, logs, env, debug):
     if image == 'sgold-132x176':
         # The apps file with the default packages, as on the other phones; the flash is not kept.
         flash = out / f'{image}-apps-flash.bin'
-        apps = out / f'{image}-apps.bin'
+        apps, apps_b = out / f'{image}-apps.bin', out / f'{image}-apps-b.bin'
         apps_log = log.with_name(f'apps-{image}.log')
         flash.unlink(missing_ok=True)  # an interrupted run's: full.py only makes a new file
         failed = run([sys.executable, 'tools/fw89.py', 'flash', '--board', 's66', '--base',
-                      str(base(env, 's66')), '--out', str(flash), '--apps-out', str(apps)], apps_log, env)
+                      str(base(env, 's66')), '--out', str(flash), '--apps-out', str(apps),
+                      '--apps-b-out', str(apps_b)], apps_log, env)
         flash.unlink(missing_ok=True)
         if failed:
             raise KitError(f'{image}: the apps-area file failed, see {apps_log}')
@@ -197,16 +198,19 @@ def build_flash(image, phones, out, logs, env, debug):
                 say(f'{image}: {warning}')
         # The same files for every SGOLD phone; the way back is the phone's own full backup.
         for name, (_, data) in sgold_universal.files(
-                img, f'FW89-{env["FW89_KIT_REV"]}_SGOLD', apps.read_bytes()).items():
+                img, f'FW89-{env["FW89_KIT_REV"]}_SGOLD', apps.read_bytes(),
+                apps_b.read_bytes()).items():
             (stage / name).write_bytes(data)
-        # Java apart, so that it can be left out; a running S66 has no memory to install FFmpeg.
-        for name, only, without in (('Apps', (), ('j2me', 'ffmpeg')), ('Java', ('j2me',), ())):
+        # Java apart, so that it can be left out; a running S66 has no memory to install FFmpeg or Agave.
+        for name, only, without in (('Apps', (), ('j2me', 'ffmpeg', 'agave')), ('Java', ('j2me',), ())):
             packages_file(stage / f'FW89-{env["FW89_KIT_REV"]}_SGOLD_{name}.pkg89',
                           ROOT / f'build/{image}/packages', env, log.with_name(f'update-{image}.log'),
                           only, without)
         # Not preinstalled: the 8 MiB apps area has no room beside the others.
-        shutil.copyfile(ROOT / f'build/{image}/packages/archives.pkg89',
-                        stage / f'FW89-{env["FW89_KIT_REV"]}_SGOLD_Archives.pkg89')
+        shutil.copyfile(ROOT / f'build/{image}/packages/cjkfont.so',
+                        stage / f'FW89-{env["FW89_KIT_REV"]}_SGOLD_CJK_font.so')
+        shutil.copyfile(ROOT / f'build/{image}/packages/ffmpeg-extra.pkg89',
+                        stage / f'FW89-{env["FW89_KIT_REV"]}_SGOLD_Extra_video_codecs.pkg89')
         update = f'FW89-{env["FW89_KIT_REV"]}_SGOLD.upd89'
         try:
             sgold_update.pack(stage / update, img, env['FW89_KIT_REV'])

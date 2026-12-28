@@ -4,7 +4,9 @@ static const FFCodecParser * const parser_list[] = {
     &ff_flac_parser,
     &ff_h263_parser,
     &ff_h264_parser,
+#if !FW89_LAVC_SPLIT
     &ff_hevc_parser,
+#endif
     &ff_mjpeg_parser,
     &ff_mpeg4video_parser,
     &ff_mpegaudio_parser,

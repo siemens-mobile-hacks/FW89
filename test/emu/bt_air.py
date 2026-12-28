@@ -273,7 +273,7 @@ def connect(phone, headset, check_screen):
         for k in seq:
             if err := phone.key(k):
                 raise RuntimeError(err)
-    keys('center', 'hash', 'up', 'center', 'center')
+    keys('center', 'hash', 'center', 'center')
     assert phone.wait(re.compile(rb'controller ready '), 0, 60)
     check_screen(phone, 'on')
     headset.start()

@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: MIT
-# The colour schemes: Settings, Display, Theme (apps/settings/themes.c; doc/ui/themes.md), on the
+# The colour schemes: Settings, Appearance, Color scheme (apps/settings/themes.c; doc/ui/themes.md), on the
 # host (ctest ui.themes.<board>, goldens themes-*): a built-in scheme and its light variant on the
 # screens, installing test/ui/themes/terra.7cscheme with its trial, and its removal.
 cfg noanim=1 hold=1 clock=14:41 date=2026-12-06 lang=en theme=dark build=fixed free=fixed
@@ -10,9 +10,7 @@ expect menu
 key hash
 expect settings/settings
 key 2
-expect settings/display
-key down
-key down
+expect settings/appearance
 key center
 expect settings/theme
 shot list
@@ -40,16 +38,20 @@ expect settings/theme
 shot mint-light
 key center                   # and back
 key soft_right
+expect settings/appearance
+key soft_right
+key 3
 expect settings/display
 shot mint-display
 key soft_right
-key 9                        # Processor, then Reset settings below it
-key soft_right
-key down
+key up
+key up
+key up
 key center
 expect settings/settings+dialog
 shot mint-dialog
 key soft_right
+key up
 key up
 key up
 key up
@@ -111,8 +113,7 @@ expect settings/theme-keep
 wait 16000
 expect settings/settings
 key 2
-key down
-key down
+expect settings/appearance
 key center
 expect settings/theme
 shot terra

@@ -97,12 +97,12 @@ def package(board: str, base: bytes, image: bytes, out: Path, verify: bool = Fal
         for start, stop in CHANGED_RANGES:
             expected[start:stop] = actual[start:stop]
     elif after_run:
-        # FW89's crash log sector (D117) holds its header and firmware info after a run, the
-        # apps area (D111) what the user installed.
+        # The stock's EXIT has FW89's records too after a run (D101), the apps area (D111) what the
+        # user installed.
         name = stock_volumes.map_name(board, stock_map(base))
-        apps = stock_volumes._boardgen().SGOLD_APPS[name] if name else []
-        system = ([stock_volumes.crashlog(name)] if name else []) + apps
-        for start, stop in ffs + system:
+        boardgen = stock_volumes._boardgen()
+        apps = boardgen.SGOLD_APPS[name] if name else []
+        for start, stop in ffs + apps + ([boardgen.SGOLD_EXIT[name]] if name else []):
             expected[start:stop] = actual[start:stop]
     if actual != expected:
         raise ValueError('package differs from the expected overlay or preserved stock data')
@@ -110,8 +110,8 @@ def package(board: str, base: bytes, image: bytes, out: Path, verify: bool = Fal
         actual[START:BOOT_END] = base[START:BOOT_END]
         actual[BODY:end] = base[BODY:end]
         if after_run:
-            # Stock OS sectors that packages and the crash log replaced.
-            for start, stop in system:
+            # Stock OS sectors that packages replaced.
+            for start, stop in apps:
                 actual[start:stop] = base[start:stop]
         if not after_run and actual != base:
             raise ValueError('restored flash differs from the stock control')

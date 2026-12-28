@@ -1033,54 +1033,45 @@ int fw89_storage_resize(uint32_t to) {
 #endif
 
 #if defined(STOCK_WRITE) && !defined(CONFIG_FW89_RAMBOOT)
-/*
- * The crash log (D101, D117; doc/hw/sgold-flash.md "Crash log"): one 128 KiB sector outside every
- * stock volume, BCORE, EELITE, EEFULL and FW89's windows, in a 2 MiB partition FW89 runs no code
- * from. Layout A: the last sector below the upper FFS; layouts B: the last below FW89's body.
- */
-#define CRASHLOG_A 0xa17e0000u
-#define CRASHLOG_B 0xa07e0000u
-#define EXIT_HEADER 0xf8010001u /* siesexit's block header, 01 00 01 F8 */
-
-/* Whether any entry of the stock's table has a block in [addr, addr + len). */
-static bool table_uses(uint32_t addr, uint32_t len) {
+/* Whether the stock's table lists EXIT as the one sector the map says. */
+static bool table_lists_exit(const struct fw89_sgold_map *map) {
 	uint32_t table = find_table(), count, pairs;
 	char name[17];
+	bool found = false;
 	if (!table)
-		return true;
-	for (uint32_t e = table; table_entry(e, name, &count, &pairs); e += TABLE_ENTRY)
-		for (unsigned i = 0; i < count; i++) {
-			uint32_t at = word_at(pairs + 8 * i), n = word_at(pairs + 8 * i + 4);
-			if (at < addr + len && addr < at + n)
-				return true;
-		}
-	return false;
+		return false;
+	for (uint32_t e = table; table_entry(e, name, &count, &pairs); e += TABLE_ENTRY) {
+		if (strcmp(name, "EXIT"))
+			continue;
+		if (found || count != 1 || word_at(pairs) != map->exit.start || word_at(pairs + 4) != SECTOR)
+			return false;
+		found = true;
+	}
+	return found && map->exit.end - map->exit.start == SECTOR;
 }
 
+/* The crash log goes into the stock's EXIT (D101, doc/hw/exit-crashlog.md): a sector that no disk has,
+ * in a partition FW89 runs no code from. */
 static void crashlog_arm(const struct fw89_sgold_map *map) {
-	uint32_t at = strcmp(map->name, "a") ? CRASHLOG_B : CRASHLOG_A;
+	const uint32_t at = map->exit.start;
 	uint32_t base, len, bank, size;
 	const struct hal_cfi_chip *chip = &chips[0];
 	const char *why = NULL;
 
 	hal_cfi_exit_region(NULL, 0, 0);
-	if (table_uses(at, SECTOR))
-		why = "the stock's table has the sector";
+	if (!table_lists_exit(map))
+		why = "the stock's table has another EXIT";
 	else if (hal_cfi_block(chip, at, &base, &len) || base != at || len != SECTOR ||
 	         hal_cfi_partition(chip, at, &bank, &size) || in_fw89_window(bank, size))
 		why = "the sector is not one block outside FW89's partitions";
 	else if (hal_cfi_lock_state(chip, at) < 0 || (hal_cfi_lock_state(chip, at) & 2))
 		why = "the sector is locked down";
-	/* Stock bytes there (code or patches of the stock OS) stay until an install erases them,
-	   so that an undo can put them back (tools/sgold/flasher.py). */
-	else if (word_at(at) != EXIT_HEADER && !blank(at, SECTOR))
-		why = "the sector holds stock data";
 	if (why) {
 		syslog(LOG_WARNING, "sgold: no crash log at %08" PRIx32 ": %s\n", at, why);
 		return;
 	}
 	hal_cfi_exit_region(chip, at, SECTOR);
-	syslog(LOG_INFO, "sgold: crash log at %08" PRIx32 "\n", at);
+	syslog(LOG_INFO, "sgold: crash log in EXIT at %08" PRIx32 "\n", at);
 }
 
 void fw89_sgold_storage_hold(bool on) {
@@ -1244,6 +1235,9 @@ static int stock_mount(void) {
 		syslog(LOG_WARNING, "sgold: flash not writable by FW89 here, stock volumes read-only\n");
 	own_disk = !read_only;
 #ifndef CONFIG_FW89_RAMBOOT
+	/* Also when no volume can be mounted. */
+	if (!read_only)
+		crashlog_arm(map);
 	if (found == FW89_STORAGE_POOLED)
 		finish_release();
 	/* Also when the disk is damaged: the setup's erase expects it so. */
@@ -1286,10 +1280,6 @@ static int stock_mount(void) {
 	mounts_ready = !read_only;
 	if (pooled)
 		syslog(LOG_INFO, "sgold: FW89 disk %u sectors\n", pool.count);
-#ifndef CONFIG_FW89_RAMBOOT
-	if (!read_only)
-		crashlog_arm(map);
-#endif
 #else
 	for (unsigned i = 0; i < STOCK_COUNT; i++) {
 		if (!register_volume(&volumes[i]))
@@ -1348,14 +1338,14 @@ uint32_t flashmap_data_address(uint32_t off) {
 /* The parts no layout's volumes or disk have, and around both ends of each run that is open. */
 unsigned flashmap_refusals(struct flashmap_refusal *out, unsigned max) {
 	static const uint32_t kept[] = {0xa0000000, 0xa0080000, 0xa0840000};
-	static const uint32_t kept_a[] = {0xa0220000, 0xa0240000, 0xa0820000, 0xa0fe0000};
-	static const uint32_t kept_b[] = {0xa0020000, 0xa0200000, 0xa1fc0000, 0xa1fe0000};
+	static const uint32_t kept_a[] = {0xa0200000, 0xa0220000, 0xa0240000, 0xa0820000, 0xa0fe0000};
+	static const uint32_t kept_b[] = {0xa0020000, 0xa0200000, 0xa1fa0000, 0xa1fc0000, 0xa1fe0000};
 	const bool a = stock_map && !strcmp(stock_map->name, "a");
 	const struct stock *drives = pooled ? &pool : volumes;
 	unsigned n = 0;
 	for (unsigned i = 0; i < 3; i++)
 		n = flash_refusal(chip_at(kept[i]), out, n, max, kept[i], 2);
-	for (unsigned i = 0; i < 4; i++) {
+	for (unsigned i = 0; i < 5; i++) {
 		uint32_t at = a ? kept_a[i] : kept_b[i];
 		n = flash_refusal(chip_at(at), out, n, max, at, 2);
 	}

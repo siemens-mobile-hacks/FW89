@@ -153,9 +153,9 @@ def check(phone, failures):
     press('hash', '5', rb'ui: shown home\+lock ')
     press('hash: unlock', 'hash', rb'ui: shown home\+toast', 1000)
 
-    # Settings, Keypad lock: the list opens on "Never" of the automatic lock, and up from there wraps
+    # Settings, Keyboard, Keypad lock: the list opens on "Never" of the automatic lock, and up from there wraps
     # to the sounds.
-    setting(['down'] * 4 + ['center', 'up', 'up', 'center'])
+    setting(['down'] * 6 + ['center', 'center', 'up', 'up', 'center'])
     if slider_lock() != '2':
         failures.append(f'always: slider_lock={slider_lock()}')
     app()

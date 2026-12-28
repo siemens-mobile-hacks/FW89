@@ -163,7 +163,9 @@ def board_h(image, root, *, diagnostic=False):
         ' * one phone only is left out of the others\' images */',
         _enum('fw89_phone', [(f'FW89_PHONE_{n.upper()}', v) for n, v in image.phones.items()]),
         _defines([(f'FW89_IMAGE_HAS_{n.upper()}', str(int(n in [b.name for b in image.boards])))
-                  for n in image.phones]),
+                  for n in image.phones]
+                 + [('FW89_IMAGE_HAS_W2182', str(int(any(getattr(b, 'w2182', False) for b in image.boards))),
+                     'the display and camera bridge')]),
         '',
         '/* Panel drivers */',
         _enum('fw89_panel', [(f'FW89_PANEL_{n.upper()}', v) for n, v in PANELS.items()]),
@@ -387,6 +389,17 @@ def board_h(image, root, *, diagnostic=False):
         '\tbool pmic_vrf3_pin;      /* VRF3 at 2.7 V, switched by its pin, as in the stock */',
         '\tbool pmic_simb_on;       /* SUPPLY_ENABLE_1 bit 5 stays on, as in the stock */',
         '',
+        '\t/* The panel and the camera are behind a W2182 (doc/hw/w2182.md) */',
+        '\tbool w2182;',
+        '\t/* The sleep also ends at the external wake-up line (doc/hw/clocks.md fact 34) */',
+        '\tbool wake_external;',
+        '\t/* USB leaves phase 4 at 96 MHz and halves only CLK48M (doc/hw/usb.md) */',
+        '\tbool usb_clk48m_div2;',
+        '\t/* The S75\'s transmitter and receiver supply (doc/hw/gsm-l1.md, hal/src/rf/rf.c) */',
+        '\tbool radio_s75;',
+        '\t/* The AFC fields of EEFULL may be saved (D8 names the phones) */',
+        '\tbool afc_save;',
+        '',
         '\t/* DSP: mask ROM, personality, the stock stream\'s address (read in place by RAM boot;',
         '\t * 0: none) and its accepted SHA-256 values */',
         '\tuint16_t dsp_rom;',
@@ -482,10 +495,11 @@ def board_h(image, root, *, diagnostic=False):
         '\tuint8_t stock_ffs_count;',
         '\tconst struct fw89_board_stock_ffs *stock_ffs;',
         '\t/* The stock\'s EXIT region, the crash log (siesexit; size 0: none), its stream in the',
-        '\t * A halves (EL71 family) or contiguous */',
+        '\t * A halves (EL71 family) or contiguous. The SGOLD\'s place: fw89_sgold_maps */',
         '\tuint32_t exit_start;',
         '\tuint32_t exit_size;',
         '\tbool exit_ahalf;',
+        '\tuint8_t exit_version; /* of the stock\'s exit records */',
         '\t/* The stock\'s PMIC values per type, the unknown identification\'s last */',
         '\tuint8_t pmic_stock_count;',
         '\tconst struct fw89_board_pmic_stock *pmic_stock;',
@@ -551,7 +565,7 @@ def r65_descriptor(board, card=False):
         f'     .audio_scale = {_words(board.audio_scale)},',
         f'     .dsp_stream_hashes = {len(board.dsp["sha256"])}, .dsp_stream_sha256 = {n}_dsp_sha256,',
         f'     .gpio = {_gpio_words(board)},',
-        f'     .eelite = {board.eelite:#010x}u, .eefull = {board.eefull:#010x}u,',
+        f'     .eelite = {board.eelite:#010x}u, .eefull = {board.eefull:#010x}u, .exit_version = 3,',
         f'     .rf_hd155165 = {str(board.rf_hd155165).lower()},',
         f'     .rf_dummy_by_driver = {str(board.rf_dummy_by_driver).lower()},',
         f'     .pmic_vrf3_pin = {str(board.pmic_vrf3_pin).lower()},',
@@ -620,7 +634,8 @@ def sgold_header(maps, versions):
         '\t} run[FW89_SGOLD_MAP_RUNS];',
         '};',
         '/* apps: the apps area (D111), in address order; a start of 0 is the erase block after',
-        ' * the image\'s end. disk: FW89\'s own disk (D116), in address order. */',
+        ' * the image\'s end. disk: FW89\'s own disk (D116), in address order. exit: the stock\'s EXIT',
+        ' * region, the crash log (D101). */',
         'struct fw89_sgold_run {',
         '\tuint32_t start, end;',
         '};',
@@ -633,6 +648,7 @@ def sgold_header(maps, versions):
         '\t} apps[FW89_SGOLD_MAP_APPS];',
         '\tuint8_t disk_runs;',
         '\tstruct fw89_sgold_run disk[FW89_SGOLD_MAP_DISK];',
+        '\tstruct fw89_sgold_run exit;',
         '};',
         'extern const struct fw89_sgold_map fw89_sgold_maps[FW89_SGOLD_MAPS];',
         '/* The board a phone that matches none starts from, when no board has its model or type */',
@@ -642,9 +658,9 @@ def sgold_header(maps, versions):
     ])
 
 
-def sgold_maps(maps, base, chunks, apps, disk):
+def sgold_maps(maps, base, chunks, apps, disk, exits):
     """The volume maps' table: FFS, FFS_B, FFS_C of each, with their piece sizes (default 1024),
-    the map's apps area and FW89's own disk."""
+    the map's apps area, FW89's own disk and the stock's EXIT."""
     lines = ['const struct fw89_sgold_map fw89_sgold_maps[FW89_SGOLD_MAPS] = {']
     for name, m in maps.items():
         lines.append(f'    {{"{name}", {{')
@@ -663,7 +679,9 @@ def sgold_maps(maps, base, chunks, apps, disk):
         if len(runs) > 5:
             raise ValueError(f'map {name}: more than 5 disk runs')
         own = ', '.join(f'{{{base + a:#010x}u, {base + e:#010x}u}}' for a, e in runs)
-        lines.append(f'    }}, {len(spans)}, {{{text}}}, {len(runs)}, {{{own}}}}},')
+        start, end = exits[name]
+        lines.append(f'    }}, {len(spans)}, {{{text}}}, {len(runs)}, {{{own}}}, '
+                     f'{{{base + start:#010x}u, {base + end:#010x}u}}}},')
     lines += ['};', '']
     return lines
 
@@ -802,6 +820,11 @@ def _descriptor(image, board, p):
         ('light_interlock', f'FW89_LIGHT_INTERLOCK_{board.light["interlock"].upper()}'),
         ('light_rest_lows', str(len(board.light['rest_low']))),
         ('light_rest_low', f'{p}_light_rest_low' if board.light['rest_low'] else 'NULL'),
+        ('w2182', 'true' if board.w2182 else 'false'),
+        ('wake_external', 'true' if board.wake_external else 'false'),
+        ('usb_clk48m_div2', 'true' if board.usb_div2 else 'false'),
+        ('radio_s75', 'true' if board.radio_s75 else 'false'),
+        ('afc_save', 'true' if board.afc_save else 'false'),
         ('dsp_rom', f'0x{dsp["mask"]:04X}'),
         ('dsp_personality', f'"{dsp["personality"]}"'),
         ('dsp_stream_addr', f'0x{dsp["stream"] or 0:08X}u'),
@@ -855,6 +878,7 @@ def _descriptor(image, board, p):
         ('exit_start', f'0x{board.exit.get("start", 0):08X}u'),
         ('exit_size', f'0x{board.exit.get("size", 0):08X}u'),
         ('exit_ahalf', 'true' if board.exit.get('layout') == 'a-half' else 'false'),
+        ('exit_version', '4'),
         ('pmic_stock_count', str(len(board.pmic_stock))),
         ('pmic_stock', f'{p}_pmic_stock'),
     ]

@@ -94,6 +94,12 @@ void fw89_screen_pop(fw89_screen *s) {
 	free(s);
 }
 
+fw89_screen *fw89_screen_first(fw89_app *a, const struct fw89_screen_def *def, void *ctx) {
+	while (a->top)
+		fw89_screen_pop(a->top);
+	return fw89_screen_push(a, def, ctx);
+}
+
 void fw89_list(fw89_screen *s, unsigned count, int kind, fw89_row_fn row, unsigned focus) {
 	(void)kind;
 	(void)focus;
@@ -140,8 +146,9 @@ void fw89_error(const char *text) {
 	snprintf(last_error, sizeof(last_error), "%s", text);
 }
 
+static __attribute__((unused)) char last_toast[64];
 void fw89_toast(const char *text, uint16_t icon) {
-	(void)text;
+	snprintf(last_toast, sizeof(last_toast), "%s", text);
 	(void)icon;
 }
 

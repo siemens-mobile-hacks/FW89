@@ -34,7 +34,7 @@ VIDTOOL = os.environ.get('VIDTOOL', '')
 AMRTOOL = os.environ.get('AMRTOOL', '')
 WORK = Path(os.environ.get('FW89_VIDEO_WORK', '/tmp')) / 'video'
 FFMPEG = shutil.which('ffmpeg')
-EFBIG, ENOTSUP, EINVAL = 27, 95, 22
+EFBIG, ENOTSUP, EINVAL, ELIBACC, ELIBBAD = 27, 95, 22, 79, 80
 ASAN_EXIT, UBSAN_EXIT = 99, 98
 
 # name: (extension, video codec options, audio codec options, size)
@@ -153,9 +153,9 @@ def make_amr_clip(seconds=3, flashes=True):
     return path
 
 
-def run(*args, timeout=300):
+def run(*args, timeout=300, env=None):
     r = subprocess.run([VIDTOOL, *map(str, args)], capture_output=True, text=True,
-                       timeout=timeout)
+                       timeout=timeout, env={**os.environ, **(env or {})})
     kv = {}
     for line in r.stdout.splitlines():
         if line.startswith('video summary: '):
@@ -226,9 +226,9 @@ class Engine(unittest.TestCase):
         self.assertNotIn(r.returncode, (ASAN_EXIT, UBSAN_EXIT), r.stderr[-3000:])
         self.assertGreaterEqual(r.returncode, 0, f'signal {-r.returncode}: {r.stderr[-3000:]}')
 
-    def frames(self, path, *view):
+    def frames(self, path, *view, env=None):
         out = WORK / (path.stem + '.raw')
-        r, kv = run('frames', path, out, *view)
+        r, kv = run('frames', path, out, *view, env=env)
         self.assert_clean(r)
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr[-2000:])
         w, h = (int(x) for x in kv['view'].split('x'))
@@ -252,6 +252,51 @@ class Engine(unittest.TestCase):
                 # differences add a little.
                 self.assertLess(d.mean(), 2.5, name)
                 self.assertLess(np.percentile(d, 99.9), 24, name)
+
+    def test_two_packages(self):
+        """The codecs of the ffmpeg-extra package: missing, made for another FFmpeg, there."""
+        # Both copies of FFmpeg, the tool's own and the library, have the same variables.
+        base = {'FW89_FFMPEG_LIB': os.environ['FFMAIN'],
+                'ASAN_OPTIONS': os.environ.get('ASAN_OPTIONS', '') + ':detect_odr_violation=0'}
+        extra = {'': ELIBACC, os.environ['FFEXTRA_OLD']: ELIBBAD, os.environ['FFEXTRA']: 0}
+        vp6 = WORK / 'vp6.flv'
+        tag = b'\x14' + b'\x00' * 40
+        body = b''.join(
+            bytes([9]) + len(tag).to_bytes(3, 'big') + (i * 40).to_bytes(3, 'big') + bytes(4) + tag +
+            (len(tag) + 11).to_bytes(4, 'big') for i in range(20))
+        vp6.write_bytes(b'FLV\x01\x01' + (9).to_bytes(4, 'big') + bytes(4) + body)
+        ts = WORK / 'hevc.ts'
+        ffmpeg('-i', str(make_clip('mp4-hevc-aac')), '-c', 'copy', str(ts))
+        for lib, err in extra.items():
+            env = {**base, 'FW89_FFMPEG_EXTRA_LIB': lib}
+            for name in PAIRS:
+                path = make_clip(name)
+                with self.subTest(name, lib=lib):
+                    vcodec, acodec = name.split('-')[1:3]
+                    if vcodec in ('hevc', 'theora') and err:
+                        r, _ = run('info', path, env=env)
+                        self.assert_clean(r)
+                        self.assertEqual(r.returncode, err)
+                        continue
+                    kv, got = self.frames(path, env=env)
+                    own, want = self.frames(path)
+                    self.assertTrue(np.array_equal(got, want))
+                    uses = vcodec in ('hevc', 'theora') or 'ac3' in acodec
+                    self.assertEqual(kv['opened'], 'ffmpeg-extra' if uses and not err else 'ffmpeg')
+                    lost = err if 'ac3' in acodec else 0
+                    self.assertEqual(int(kv['sound_error']), -lost)
+                    self.assertEqual(kv['sound'], '0' if lost else own['sound'])
+            for path in (ts,):
+                with self.subTest(path.name, lib=lib):
+                    if err:
+                        self.assertEqual(run('info', path, env=env)[0].returncode, err)
+                    else:
+                        self.assertTrue(np.array_equal(self.frames(path, env=env)[1],
+                                                       self.frames(path)[1]))
+            with self.subTest('vp6', lib=lib):
+                r, kv = run('info', vp6, env=env)
+                self.assert_clean(r)
+                self.assertEqual(r.returncode == err, bool(err), r.stdout)
 
     def pictures(self, name, mode, **save):
         """A Motion JPEG AVI of 20 pictures, their levels rising from left to right."""

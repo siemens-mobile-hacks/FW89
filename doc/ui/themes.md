@@ -7,7 +7,7 @@ made for 7cmOS installs in FW89 and resolves to the same colours. Icons are a ch
 
 ## Using them
 
-Settings > Display > Theme lists the built-in schemes and the installed ones, and a toggle for the
+Settings > Appearance > Color scheme lists the built-in schemes and the installed ones, and a toggle for the
 light variant. Options installs a file, and shows, exports or deletes an installed scheme. Centre
 on a `.7cscheme` file in Files opens the same installer.
 

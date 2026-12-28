@@ -20,7 +20,7 @@ PMIC trace and the audio captured as WAV:
      the start; after another restart still so.
 The instance is always stopped. Screenshots: build/run/<name>/settings-*.png.
 
-  test/emu/settings_test.py --board el71|s75|s68 [--name N] [--no-build] [--update-goldens]
+  test/emu/settings_test.py --board el71|s75|s68|c81 [--name N] [--no-build] [--update-goldens]
 """
 import argparse
 import os
@@ -35,7 +35,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import data_image  # noqa: E402
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'tools/emu'))
 import audio  # noqa: E402
-from uidemo import (EMU, FW89IMG, ROOT, Phone, boot_screen_gone, emu_ok, run,  # noqa: E402
+from uidemo import (EMU, FW89IMG, ROOT, Phone, boot_screen_gone, emu_golden, emu_ok, run,  # noqa: E402
                     wait_registered, walk)
 import emu  # noqa: E402
 
@@ -65,7 +65,7 @@ OPEN_SETTINGS = ['center', 'hash']
 # From the home screen to every change of CHANGED, through the screens (rows as in
 # apps/settings; Up and Down skip section rows). Settings comes back on the screen the walk left it
 # on (D20 amended 2026-12-11). The main menu keeps Settings selected.
-SCRIPT_OPEN_SOUND = ['center', 'center', '1']  # Menu remembers Settings, 1 selects Sound.
+SCRIPT_OPEN_SOUND = ['center', 'hash', '4']  # Settings, Sound.
 SCRIPT_SOUND = ['down'] * 5 + [  # past Profile, the tones and their vibration
                 'left', 'left', 'left', 'left', 'left',  # Media 9 -> 4
                 'down', 'right', 'right',  # Tones 8 -> 10
@@ -73,19 +73,20 @@ SCRIPT_SOUND = ['down'] * 5 + [  # past Profile, the tones and their vibration
                 'down', 'center', 'down', 'center', 'soft_right',  # Equalizer: Bass
                 'down', 'center',  # Pause on unplug off
                 'soft_right']
-SCRIPT_DISPLAY = ['down', 'center', 'left', 'left', 'down', 'center', 'down', 'down', 'center',
-                  'soft_right'] + ['down'] * 6 + \
-    ['center',  # Free RAM
-     'down', 'center', 'up', 'center', 'soft_right',  # Battery %: beside the icon
-     'down', 'center', 'soft_right']  # 3×3 menu
-TOGGLE_RAM = ['down', 'center'] + ['down'] * 7 + ['center', 'soft_right', 'up']
-SCRIPT_TIME = ['down', 'center', 'down', 'down', 'down', 'center', 'down'] + \
-    ['right'] * 6 + ['soft_right']
-SCRIPT_KEYPAD = ['down', 'down', 'center', 'down', 'down', 'down', 'center']  # Never -> 2 min
+SCRIPT_DISPLAY = ['3', 'left', 'left', 'down', 'center', 'down', 'down', 'center',
+                  'soft_right', 'soft_right', '2',  # Appearance
+                  'down', 'down', 'down', 'down', 'center',  # Status bar
+                  'down', 'center',  # Free RAM
+                  'down', 'center', 'up', 'center', 'soft_right',  # Battery %: beside the icon
+                  'soft_right', 'down', 'down', 'center', 'soft_right']  # 3×3 menu
+TOGGLE_RAM = ['2', 'down', 'down', 'down', 'down', 'center', 'down', 'center',
+              'soft_right', 'soft_right', 'up']
+SCRIPT_TIME = ['9', 'down', 'down', 'down', 'center', 'down'] + ['right'] * 6 + ['soft_right']
+SCRIPT_KEYPAD = ['7', '1', 'down', 'down', 'down', 'center']  # Never -> 2 min
 SCRIPT_SLIDER = ['down'] * 4 + ['center', 'down', 'center']  # Always lock, the sounds on
-SCRIPT_CPU = ['soft_right', 'down', 'down', 'down', 'down', 'center', 'down', 'center']  # 208 -> 104 MHz
+SCRIPT_CPU = ['soft_right', 'soft_right', '8', 'down', 'center']  # 208 -> 104 MHz
 # Language last, from Processor: Windows-1251, then Русский (every screen is built again).
-SCRIPT_LANGUAGE = ['soft_right', 'up', 'up', 'up', 'up', 'up', 'center', 'down', 'down', 'down',
+SCRIPT_LANGUAGE = ['soft_right', 'down', 'down', 'center', 'down', 'down', 'down',
                    'center', 'down', 'center', 'down', 'center',  # T9 on, learning off
                    'up', 'up', 'up', 'up', 'center', 'soft_right', 'soft_right']
 
@@ -221,7 +222,7 @@ def restart(phone, failures, label):
 
 def shot(phone, a, rundir, name, failures):
     out = rundir / f'settings-{name}.png'
-    golden = ROOT / 'test/emu' / a.board / 'goldens' / out.name
+    golden = emu_golden(a.board, out.name, a.update_goldens)
     if err := wait_registered(phone.name):
         failures.append(f'{out.name}: {err}')
     elif a.update_goldens:
@@ -248,7 +249,7 @@ def check(a, base):
     rundir = ROOT / 'build/run' / name
     slider = a.board == 'el71'
     # doc/emu-gaps/2026-12-07-s75-loudspeaker-gain-not-captured.md
-    levels_judged = a.board not in ('s75', 's68')
+    levels_judged = a.board not in ('s75', 's68', 'c81')
     # About shows the IMEI: the emulator's default test identity, never a sidecar's.
     run(EMU + ['start', name, '--device', f'siemens-{a.board}', '--flash', flash, '--serial',
                '--wav', '--trace-io', 'PMIC', '--trace-time',
@@ -331,7 +332,7 @@ def check(a, base):
 
 def main():
     p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    p.add_argument('--board', required=True, choices=['el71', 's75', 's68'])
+    p.add_argument('--board', required=True, choices=['el71', 's75', 'c81', 's68', 'c81'])
     p.add_argument('--base', help='fullflash (default: $FW89_FULLFLASH_<BOARD>)')
     p.add_argument('--name', help='emulator instance (default: settings-<board>)')
     p.add_argument('--no-build', action='store_true', help='use the existing image')

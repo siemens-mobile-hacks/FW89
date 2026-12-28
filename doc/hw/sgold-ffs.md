@@ -142,7 +142,7 @@ lists exactly the map's blocks for FFS, FFS_B and FFS_C, and none in FW89's wind
 extended FFS, a table without a volume, no map) nothing of the flash is mounted, the NOR guard stays
 closed, the reason is logged and /data, /cache and /config are RAM file systems: the UI starts and
 nothing persists. FW89 writes only the mounted volumes' sectors (and, apart from these volumes, its
-own disk, the apps area and the crash log: [sgold-flash.md](sgold-flash.md)): hal_cfi_writable()
+own disk, the apps area and EXIT: [sgold-flash.md](sgold-flash.md)): hal_cfi_writable()
 takes the S66's fixed layout A ranges once the storage found map a, and a layout B map's runs minus
 BCORE, both EELITE and EEFULL positions and FW89's windows otherwise. On any flash but one 0089:880D
 die of 32 MiB (the CF75's Spansion part, the SK65's two dies) the volumes mount read-only.

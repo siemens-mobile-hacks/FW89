@@ -117,6 +117,9 @@ for every second one, `—` for none.
   POWER write; EL71 06 = 0D, the tune, 14 = 3A, 0E = 14, then 44, 46, 42 as on the S75
   ([pmic.md](pmic.md) facts 13-14).
 
+- **C81:** its start and idle writes are the S75's ([board-c81.md](board-c81.md) fact 11), and its
+  audio script gives the S75's values (fact 31), so FW89's RAM-boot list for it is the S75's.
+
 Confidence: verified (emulated), traces S-S75 and S-EL71 (2026-12-06), S-S68 and S-RF (2026-12-10),
 every value seen written.
 

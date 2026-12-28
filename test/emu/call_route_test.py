@@ -8,7 +8,7 @@ Each step's PMIC audio writes and DSP commands are compared with tools/audio_scr
 simulation of the stock's own requests on the base fullflash's script, one simulation for the
 whole session (as test/emu/audio_route_test.py). No speech: the emulator has no network here.
 
-  test/emu/call_route_test.py --board el71|s75|s68 [--name N] [--no-build]
+  test/emu/call_route_test.py --board el71|s75|s68|c81 [--name N] [--no-build]
 """
 import argparse
 import os
@@ -62,7 +62,7 @@ class Call:
 
 def main():
     p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    p.add_argument('--board', required=True, choices=('el71', 's75', 's68'))
+    p.add_argument('--board', required=True, choices=('el71', 's75', 'c81', 's68', 'c81'))
     p.add_argument('--name')
     p.add_argument('--no-build', action='store_true')
     a = p.parse_args()

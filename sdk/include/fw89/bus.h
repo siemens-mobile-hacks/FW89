@@ -35,6 +35,7 @@ enum fw89_event_type {
 	FW89_EV_SMS,       /* the record u.sms.id changed, refresh the list; 0: something beside it */
 	FW89_EV_PUK,       /* the SIM's answer to fw89_telephony_unblock(), in u.pin (SDK 0.73) */
 	FW89_EV_SIM_CODE,  /* the SIM's answer to fw89_telephony_sim_code() (SDK 0.79) */
+	FW89_EV_SENDER,    /* fw89_sender_get() has something new (SDK 0.102) */
 };
 
 #define FW89_EV_MASK(type) (1u << (type))

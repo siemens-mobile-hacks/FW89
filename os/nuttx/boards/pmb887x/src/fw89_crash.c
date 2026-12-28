@@ -438,6 +438,7 @@ static void open_exit(void) {
 	}
 	fw89_crash_info(info);
 	exitlog_fault(&g_record, &f);
+	exitlog_as_stock(&g_record, fw89_board()->exit_version);
 #ifdef CONFIG_DEBUG_FEATURES
 	if (fw89_crash_no_exit) {
 		fw89_crash_no_exit = false;

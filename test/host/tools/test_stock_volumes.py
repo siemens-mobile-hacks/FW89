@@ -48,7 +48,7 @@ def flash(volumes, model=b'C75'):
 
 
 def board_map(name):
-    return {n: list(r) for n, r in boardgen.SGOLD_MAPS[name].items()}
+    return {**{n: list(r) for n, r in boardgen.SGOLD_MAPS[name].items()}, 'EXIT': [boardgen.SGOLD_EXIT[name]]}
 
 
 class StockVolumes(unittest.TestCase):
@@ -70,25 +70,28 @@ class StockVolumes(unittest.TestCase):
         self.assertEqual(stock_volumes.check(result), [])
         # The apps area (D111) leaves out the table's sector; the body's end to the volumes is
         # FW89's disk (D114 amendment 2026-12-18).
-        self.assertEqual(result['apps'], [['A0000', '200000'], ['220000', '7E0000']])
+        self.assertEqual(result['apps'], [['A0000', '200000'], ['220000', '800000'], ['E00000', '1200000']])
 
     def test_check_refuses_another_map(self):
         result = self.scan(flash(board_map('a')))
         self.assertIn('does not accept', stock_volumes.check(result)[0])
 
-    def test_crash_log_sector(self):
-        # D117: any table entry with a block in the map's crash log sector fails the check.
-        for name, model, sector in (('b88', b'C75', 0x7E0000), ('a', b'S65', 0x17E0000)):
-            with self.subTest(map=name):
-                self.assertEqual(stock_volumes.check(self.scan(flash(board_map(name), model))), [])
-                volumes = {**board_map(name), 'EXIT_X': [(sector, sector + BLOCK)]}
-                problems = stock_volumes.check(self.scan(flash(volumes, model)))
-                self.assertTrue(problems and 'crash log' in problems[0], problems)
+    def test_exit(self):
+        """The stock's EXIT, where the crash log goes, is where boardgen has it."""
+        for name, model in (('b88', b'C75'), ('a', b'S65')):
+            start, end = boardgen.SGOLD_EXIT[name]
+            for runs in ([(start - BLOCK, start)], [(start, end + BLOCK)], None):
+                with self.subTest(map=name, runs=runs):
+                    volumes = {**board_map(name), 'EXIT': runs}
+                    if runs is None:
+                        del volumes['EXIT']
+                    problems = stock_volumes.check(self.scan(flash(volumes, model)))
+                    self.assertTrue(problems and 'EXIT' in problems[0], problems)
 
     def test_disk(self):
         """FW89's disk (D116) of every map holds the stock's volumes and misses the kept regions,
-        the table's sector, the crash log, FW89's windows and the apps area; its sizes."""
-        sizes = {'a': 139, 'b88': 144, 'b72': 144, 'b56': 144, 'sk65': 399}
+        the table's sector, EXIT, FW89's windows and the apps area; its sizes."""
+        sizes = {'a': 138, 'b88': 111, 'b72': 111, 'b56': 111, 'sk65': 366}
         for name, model in (('a', b'S65'), ('b88', b'C75'), ('b72', b'CX75'), ('b56', b'CF75')):
             with self.subTest(map=name):
                 self.assertEqual(stock_volumes.check(self.scan(flash(board_map(name), model))), [])
@@ -97,17 +100,18 @@ class StockVolumes(unittest.TestCase):
         entries = stock_volumes.raw_entries(self.scan(flash(board_map('b88'))))
         saved = boardgen.SGOLD_DISK['b88']
         try:
-            boardgen.SGOLD_DISK['b88'] = [(0x40000, 0x80000), (0xE00000, 0x1F00000)]
+            boardgen.SGOLD_DISK['b88'] = [(0x40000, 0x80000), (0x1200000, 0x1F00000)]
             self.assertIn('FFS_B 1F00000-1F80000 outside the disk',
                           stock_volumes.disk_problems(entries, 'b88'))
-            boardgen.SGOLD_DISK['b88'] = [(0x20000, 0x80000), (0xE00000, 0x1FC0000)]
+            boardgen.SGOLD_DISK['b88'] = [(0x20000, 0x80000), (0x1200000, 0x1FC0000)]
             self.assertIn('the disk covers EELITE 20000-40000',
                           stock_volumes.disk_problems(entries, 'b88'))
             boardgen.SGOLD_DISK['b88'] = [(0x40000, 0x80000), (0x1E0000, 0x240000),
-                                          (0xE00000, 0x1FC0000)]
+                                          (0x1200000, 0x1FC0000)]
             problems = stock_volumes.disk_problems(entries, 'b88')
             self.assertIn('the disk covers the table 200000-220000', problems)
             self.assertIn('the disk covers apps A0000-200000', problems)
+            self.assertIn('the disk covers EXIT 1FA0000-1FC0000', problems)
         finally:
             boardgen.SGOLD_DISK['b88'] = saved
 

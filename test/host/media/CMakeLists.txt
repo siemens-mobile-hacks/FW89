@@ -34,13 +34,15 @@ target_link_libraries(pictool PRIVATE fw89_picture)
 fw89_media_tool(test_png_write test_png_write.c)
 target_link_libraries(test_png_write PRIVATE fw89_picture)
 add_test(NAME media.png_write COMMAND test_png_write)
-# These two use mediad's internal interfaces as well as its public ones.
+# These use mediad's internal interfaces as well as its public ones.
 fw89_media_tool(mediatool mediatool.c)
 fw89_media_tool(test_mediad test_mediad.c)
-foreach(t mediatool test_mediad)
+fw89_media_tool(test_folder test_folder.c)
+foreach(t mediatool test_mediad test_folder)
 	target_link_libraries(${t} PRIVATE fw89_mediad)
 	target_include_directories(${t} PRIVATE "${FW89_ROOT}/services/mediad/src")
 endforeach()
+target_link_options(test_folder PRIVATE -Wl,--wrap=md_alloc,--wrap=md_realloc)
 # Power cuts at every step of mediad's file updates (../lib/cut.h).
 target_sources(test_mediad PRIVATE ../lib/cut.c)
 target_include_directories(test_mediad PRIVATE ../lib)
@@ -79,6 +81,9 @@ file(MAKE_DIRECTORY "${CMAKE_BINARY_DIR}/media-work")
 add_test(NAME media.mediad.unit
 	COMMAND test_mediad "${CMAKE_BINARY_DIR}/media-work/mediad-unit")
 set_tests_properties(media.mediad.unit PROPERTIES ENVIRONMENT "${FW89_MEDIA_ENV}")
+add_test(NAME media.mediad.folder
+	COMMAND test_folder "${CMAKE_BINARY_DIR}/media-work/mediad-folder")
+set_tests_properties(media.mediad.folder PROPERTIES ENVIRONMENT "${FW89_MEDIA_ENV}")
 add_test(NAME media.mediad.daemon
 	COMMAND test_daemon "${CMAKE_BINARY_DIR}/media-work/mediad-daemon")
 set_tests_properties(media.mediad.daemon PROPERTIES ENVIRONMENT "${FW89_MEDIA_ENV}" TIMEOUT 120)

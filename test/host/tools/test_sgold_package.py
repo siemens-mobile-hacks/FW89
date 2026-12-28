@@ -184,7 +184,7 @@ class Full(unittest.TestCase):
                 full.validate('s66', base, self.image)
 
     def test_universal(self):
-        """The same files on any stock: the firmware, the apps area with a blank crash log, and the
+        """The same files on any stock: the firmware, the apps area, and the
         Start, whose name and bytes don't change with the build."""
         apps = b'a' * (layout_plan.APPS[1] - layout_plan.APPS[0])
         made = universal.files(self.image, 'FW89-1a2b_SGOLD', apps)
@@ -203,13 +203,30 @@ class Full(unittest.TestCase):
         end = 0x80000 + len(self.image)
         self.assertEqual(flash[0x80000:0xA0000], self.image[:0x20000])
         self.assertEqual(flash[0x840000:end], self.image[0x7C0000:])
-        self.assertEqual(flash[0x1000000:0x1800000], apps + b'\xff' * 0x20000)
+        self.assertEqual(flash[0x1000000:0x1800000], apps)
         for at, stop in ((0, 0x80000), (0xA0000, 0x840000), (0x860000, 0x1000000), (0x1800000, 0x2000000)):
             self.assertEqual(flash[at:stop], self.base[at:stop], hex(at))
         self.assertEqual(list(universal.files(self.image, 'FW89')),
                          ['FW89_Firmware_From_0084.bin', 'FW89_SGOLD_Start-1_From_0008.bin'])
         with self.assertRaises(ValueError):
             universal.files(self.image, 'FW89', apps[1:])
+
+    def test_universal_layouts_b(self):
+        """The other phones' file: in a part of the apps area of each, and in no volume of a stock."""
+        name = f'FW89_Agave-FFmpeg-only_{universal.APPS_B_PHONES}_From_00E0.bin'
+        size = universal.APPS_B[1] - universal.APPS_B[0]
+        self.assertEqual(universal.files(self.image, 'FW89', None, b'b' * size)[name],
+                         (0xE00000, b'b' * size))
+        phones = {b for b, maps in boardgen.R65_MAPS.items() if 'a' not in maps}
+        self.assertEqual({p.lower() for p in universal.APPS_B_PHONES.split('-')}, phones)
+        for name in {m for p in phones for m in boardgen.R65_MAPS[p]}:
+            self.assertIn(universal.APPS_B, boardgen.SGOLD_APPS[name])
+            for region, runs in boardgen.SGOLD_MAPS[name].items():
+                self.assertFalse([r for r in runs if r[0] < universal.APPS_B[1] and universal.APPS_B[0] < r[1]],
+                                 (name, region))
+        for bad in (b'', b'b' * 100, b'b' * (size + 0x20000)):
+            with self.assertRaises(ValueError):
+                universal.files(self.image, 'FW89', None, bad)
 
     def test_universal_check(self):
         with mock.patch.object(universal, 'bootcore_hook') as hook, \
@@ -245,15 +262,15 @@ class Full(unittest.TestCase):
             full.package(*args, restore=restored)
             self.assertEqual(restored.read_bytes(), self.base)
             restored.unlink()
-            # After a run: files stay, packages and the crash log give way to the stock OS.
+            # After a run: files and the crash log stay, packages give way to the stock OS.
             used = bytearray(data)
-            for at in (0x260000, 0x1000000, 0x17C0000, 0x17E0000, 0x1800000):
+            for at in (0x200000, 0x260000, 0x1000000, 0x17E0000, 0x1800000):
                 used[at] ^= 1
             out.write_bytes(used)
             with (mock.patch.object(full, 'stock_map'),
                   mock.patch.object(full.stock_volumes, 'map_name', return_value='a')):
                 full.package(*args, restore=restored, after_run=True)
-            for at in (0x1000000, 0x17C0000, 0x17E0000):
+            for at in (0x1000000, 0x17E0000):
                 used[at] ^= 1
             used[0x80000:0xA0000] = self.base[0x80000:0xA0000]
             used[0x840000:0x842010] = self.base[0x840000:0x842010]
@@ -276,26 +293,23 @@ class Full(unittest.TestCase):
         start, stop = layout_plan.APPS
         base = bytearray(self.base)
         base[start:stop] = b'OS' * ((stop - start) // 2)
-        for crashlog in (False, True):
-            if crashlog:
-                base[flasher.CRASHLOG[0]] = 0
-            with (self.subTest(crashlog=crashlog), tempfile.TemporaryDirectory() as directory,
-                  mock.patch.object(flasher, 'bootcore_hook'),
-                  mock.patch.object(flasher, 'resources')):
-                out = Path(directory) / 'kit'
-                flasher.prepare(bytes(base), self.image, out)
-                flash = bytearray(base)
-                for action in ('install', 'undo-os-only'):
-                    parts = sorted((out / action).iterdir())
-                    for part in parts:
-                        at = int(part.stem.split('_From_')[1], 16) << 16
-                        data = part.read_bytes()
-                        flash[at:at + len(data)] = data
-                    if action == 'install':
-                        self.assertEqual(flash[start:stop], base[start:stop])
-                        flash[start:stop] = b'\xff' * (stop - start)
-                self.assertEqual(flash, base)
-                self.assertIn(f'undo-os-only/{parts[-1].name}', flasher.APPS_PARTS)
+        with (tempfile.TemporaryDirectory() as directory,
+              mock.patch.object(flasher, 'bootcore_hook'),
+              mock.patch.object(flasher, 'resources')):
+            out = Path(directory) / 'kit'
+            flasher.prepare(bytes(base), self.image, out)
+            flash = bytearray(base)
+            for action in ('install', 'undo-os-only'):
+                parts = sorted((out / action).iterdir())
+                for part in parts:
+                    at = int(part.stem.split('_From_')[1], 16) << 16
+                    data = part.read_bytes()
+                    flash[at:at + len(data)] = data
+                if action == 'install':
+                    self.assertEqual(flash[start:stop], base[start:stop])
+                    flash[start:stop] = b'\xff' * (stop - start)
+            self.assertEqual(flash, base)
+            self.assertIn(f'undo-os-only/{parts[-1].name}', flasher.APPS_PARTS)
 
     def test_install_with_apps(self):
         """The apps file is the install's last part, the undo and --verify know it."""
@@ -557,19 +571,3 @@ class Boards(unittest.TestCase):
             flasher.prepare(base, image, None, bytes(installed), board='sl65')
             with self.assertRaises(ValueError):
                 flasher.prepare(base, image, None, bytes(installed[:-1]) + b'x', board='sl65')
-
-    @unittest.skipUnless(os.environ.get('FW89_FULLFLASH_SL65'), 'no private SL65 stock backup')
-    def test_crashlog_sector(self):
-        # Stock bytes in the crash log sector (a patched stock): the install erases it, the undo
-        # puts them back; a blank sector adds no part.
-        base = bytearray(Path(os.environ['FW89_FULLFLASH_SL65']).read_bytes())
-        start, stop = flasher.CRASHLOG
-        self.assertEqual(base[start:stop], b'\xff' * (stop - start))
-        base[start + 0x100:start + 0x104] = b'\x12\x34\x56\x78'
-        with tempfile.TemporaryDirectory() as directory:
-            out = Path(directory) / 'kit'
-            flasher.prepare(bytes(base), full_image(), out, board='sl65')
-            install, undo = (out / name for name in flasher.CRASHLOG_PARTS)
-            self.assertEqual(install.read_bytes(), b'\xff' * (stop - start))
-            self.assertEqual(undo.read_bytes(), bytes(base[start:stop]))
-            self.assertIn(flasher.CRASHLOG_PARTS[0], (out / 'SHA256SUMS').read_text())

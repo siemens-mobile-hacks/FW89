@@ -13,6 +13,7 @@ Everything is under `/data/fw89var/logs` (`PLATFORM_LOG_DIR`, `platform/logs.h`)
 | `crash-<n>.log` | one report of a crash or a hang, 10 to 30 KiB | the last 4 |
 | `exit.sav`, `exit-old.sav` | EXIT's records while it is rewritten; those a cut kept from going back (below) | – |
 | `powerd-charge.log`, `powerd-charge.old.log` | the charging log | 2 × 64 KiB |
+| `camera-jpeg.bin` | the last JPEG data of the S75's display chip that FW89 refused ([camera.md](camera.md#checking-an-s75)); only while logging is on | the last one |
 | `sim-<date>-<time>.txt` | Developer → SIM card, saved by the user; the card's numbers whole only if chosen | until deleted |
 | `off` | the switch: while it exists, the system and charging logs aren't written | – |
 
@@ -155,8 +156,7 @@ is set).
 
 | Phones | Place |
 |---|---|
-| EL71, E71, S68, S75 | the stock's own EXIT region, in the stock's format ([hw/exit-crashlog.md](hw/exit-crashlog.md)) |
-| SGOLD phones | a crash log sector of FW89's, not the stock's EXIT ([hw/sgold-flash.md](hw/sgold-flash.md#crash-log)) |
+| all | the stock's own EXIT region, in that stock's format ([hw/exit-crashlog.md](hw/exit-crashlog.md)) |
 
 The format is read and written by **siesexit** (`third_party/siesexit`), the policy is in
 `platform/logs/exitlog.c`, the flash side in `exitflash.c` and `hal/src/cfi/cfi_crash.c`. Rules:
@@ -168,11 +168,11 @@ The format is read and written by **siesexit** (`third_party/siesexit`), the pol
   there and its last line says how many bytes were cut. A part that was damaged is named, the others
   are read.
 - **The panic-time writer never erases.** It uses no malloc and no lock, runs its program steps from
-  SRAM with interrupts masked, and refuses any address outside the region. EEFULL, which shares the
-  S75's last bank, is never touched. If the panic interrupted a flash operation, it waits up to 1 s
+  SRAM with interrupts masked, and refuses any address outside the region. EEFULL, which shares
+  EXIT's bank, is never touched. If the panic interrupted a flash operation, it waits up to 1 s
   (2 s on a Spansion flash, whose erase takes one). A crash inside one of the flash driver's command
   sequences is no obstacle: the writer first ends the sequence without changing a cell.
-- **A Spansion S75:** the writer clears the volatile protection bit of the 32 KiB sector around each
+- **A Spansion S75 or CF75:** the writer clears the volatile protection bit of the sector around each
   write and sets it again ([D38](decisions.md)). A flash it doesn't know gets no crash log, and each
   start says `logs: EXIT: no crash log on this flash`.
 - **At the next start** the `logs` thread copies each unread crash to `crash-<n>.log` and marks it
@@ -242,7 +242,7 @@ sound without a crash. RAM boots skip it.
    start's time. RAM boots don't have the page's data.
 6. For a phone that can't start, read EXIT from a flash dump:
    `third_party/siesexit/build/siesexit-dump <flash.bin> <EXIT address> a|c --kind 0x89`
-   (`a` for the EL71, E71 and S68, `c` for the S75).
+   (`a` for the EL71, E71, S68 and C81, `c` for the S75).
 
 Lines that look bad and aren't: `sim: no ATR` without a SIM, and a clock at 1970 or 00:00 after the
 battery was out.

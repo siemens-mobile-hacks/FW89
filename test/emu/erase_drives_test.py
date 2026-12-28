@@ -37,7 +37,7 @@ Part stock, on a phone as it came, with the stock's volumes:
            reaches from its usual place up to the stock's volumes, and packages lie there.
 The instance is always stopped.
 
-  test/emu/erase_drives_test.py --board el71|e71|s75|s68 [--part erase|resize|stock] [--spansion]
+  test/emu/erase_drives_test.py --board el71|e71|s75|s68|c81 [--part erase|resize|stock] [--spansion]
                                 [--intel-pair] [--name N] [--no-build]
 """
 import argparse
@@ -111,15 +111,15 @@ def booted(phone, start, label):
 
 
 
-def full_path(board):
+def full_path():
     """Storage's last row: Up from the first, as the list wraps (ui/widgets/list.c), whatever rows
     come before it (a card slot or not, D69; Screenshots, 97aac2fd). Erase drives is the last row
     unless a cut format adds Finish format after it (apps/settings/settings.c, storage_rows)."""
-    return ['center', 'hash', '8', 'up', 'center']
+    return ['center', 'hash', '6', 'up', 'center']
 
 
 def open_erase(phone, keys):
-    """full_path(): Home > Menu > Settings (the last item) > 8 Storage > the last row, Erase drives.
+    """full_path(): Home > Menu > Settings (the last item) > Storage > the last row, Erase drives.
     Settings comes back where it was left (D20): after a cancel, Erase drives is still selected."""
     start = len(phone.log())
     for key in keys:
@@ -164,7 +164,7 @@ def check_store(phone, at, label):
 
 
 def cancel(phone):
-    start = open_erase(phone, full_path(phone.board))
+    start = open_erase(phone, full_path())
     choose(phone, start, 'right')
     press(phone, 'center')
     press(phone, 'soft_right')
@@ -280,7 +280,7 @@ def resize(phone, label, key, times=1, reset_at=0):
     """Settings > Storage > Drive sizes, the row above Erase drives. With RESET_AT, a reset once that
     many blocks were moved."""
     start = len(phone.log())
-    for k in ['center', 'hash', '8', 'up', 'up', 'center']:
+    for k in ['center', 'hash', '6', 'up', 'up', 'center']:
         press(phone, k)
     last = need(phone, SIZES, start, f'{label}: Drive sizes did not show the sizes', 20)
     for _ in range(times):
@@ -314,7 +314,7 @@ def resize(phone, label, key, times=1, reset_at=0):
 
 def stock_sizes(phone):
     # Cancel leaves the row selected.
-    keys = ['center', 'hash', '8', 'up', 'up']
+    keys = ['center', 'hash', '6', 'up', 'up']
     for up, question in ((None, rb'resize_none'), ('down', rb'drive_replace')) * 2:
         start = len(phone.log())
         for key in keys + ([up] if up else []) + ['center']:
@@ -383,7 +383,7 @@ def install(board, base, out):
 
 def main():
     p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    p.add_argument('--board', required=True, choices=['el71', 'e71', 's75', 's68'])
+    p.add_argument('--board', required=True, choices=['el71', 'e71', 's75', 'c81', 's68', 'c81'])
     p.add_argument('--base', help='fullflash (default: $FW89_FULLFLASH_<BOARD>)')
     p.add_argument('--name', help='emulator instance name (default: erase-drives-<board>)')
     p.add_argument('--part', choices=['erase', 'resize', 'stock'],
@@ -422,9 +422,9 @@ def main():
             elif a.part != 'resize':
                 cancel(phone)
                 erase(phone, 'erase', ['center'], 'right', 20)
-                cut(phone, full_path(a.board))
+                cut(phone, full_path())
             if a.part != 'stock':
-                erase(phone, 'resize-erase' if a.part == 'resize' else 'again', full_path(a.board), 'left', 20)
+                erase(phone, 'resize-erase' if a.part == 'resize' else 'again', full_path(), 'left', 20)
             if a.part not in ('erase', 'stock'):
                 smallest = phone.border
                 files(phone, 'write', 'resize')

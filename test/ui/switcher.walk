@@ -34,7 +34,7 @@ key end
 key center
 key 5
 expect settings/settings
-key center
+key 4
 expect settings/sound
 look cards
 key app_switcher

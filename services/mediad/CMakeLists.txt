@@ -44,6 +44,8 @@ target_compile_options(fw89_picture PRIVATE ${FW89_CODEC_FLAGS})
 set_source_files_properties(src/picture/stb.c src/picture/webp.c PROPERTIES COMPILE_OPTIONS -fwrapv)
 
 add_library(fw89_mediad STATIC
+	src/cover.c
+	src/folder.c
 	src/index_build.c
 	src/index_read.c
 	src/mem.c

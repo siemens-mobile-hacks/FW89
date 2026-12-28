@@ -19,6 +19,7 @@ MAPS = {
     'el71': '7cc89947d9db04049407bfb19193781e0d01cc3617cf098996f9cb30a2b22f5e',
     's75': '78a0f2f0c764badce077ccf198873631251fe5e6c06d107001fbadde036ec438',
     's68': '6951ae73f88f67f79badcb104ef7400f433600d812bf6089e0979b3200d89760',
+    'c81': '00c2313a875705cddf0275643fc737a77c956ba82d054b5663a08dc5a07d2096',
 }
 REGION_ID = {'BCORE': 1, 'EELITE': 2, 'EEFULL': 3, 'fw': 16, 'data': 19, 'spare': 20, 'apps': 21}
 MIDI = '970e27689d1e70b62a21d001fcfc1fd3a45f4d87796e0bb7d42302a7edfc7532'
@@ -38,7 +39,7 @@ def require(ok, reason):
 
 # The shared image each phone's installed map names (boards/images.toml); a RAM payload's map,
 # built per phone, names none and is otherwise the same.
-IMAGE = {'e71': '240x320', 'el71': '240x320', 's75': '132x176', 's68': '132x176'}
+IMAGE = {'e71': '240x320', 'el71': '240x320', 's75': '132x176', 's68': '132x176', 'c81': '132x176'}
 
 
 def check_map(board, m):

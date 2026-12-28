@@ -1454,7 +1454,7 @@
 .rodata - phoneme/lib/ROMImage.o .rodata._rom_text_klass_table_size 0x2840 8
 .rodata - phoneme/lib/ROMImage.o .rodata.romgen_check_oopmaps.str1 0x1648 144
 .rodata - phoneme/lib/ROMImage.o .rodata.str1 0x240c 532
-.rodata end 0x41100 0
+.rodata end 0x41140 0
 .rodata libfw89_javavm.a gfx.c.obj .rodata.CSWTCH 0x3a6fc 24
 .rodata libfw89_javavm.a gfx.c.obj .rodata.gfx_png_pass 0x3a6ec 16
 .rodata libfw89_javavm.a gfx_kni.c.obj .rodata.CSWTCH 0x3250c 32
@@ -1475,7 +1475,7 @@
 .rodata libfw89_javavm.a m3g.c.obj .rodata.plane_dist 0x3a714 12
 .rodata libfw89_javavm.a m3g.c.obj .rodata.put.isra 0x3a72c 8
 .rodata libfw89_javavm.a m3g.c.obj .rodata.tex_apply 0x3a720 12
-.rodata libfw89_javavm.a m3g_kni.c.obj .rodata.Java_fw89_m3g_Render_inflate.str1 0x325ac 20
+.rodata libfw89_javavm.a m3g_kni.c.obj .rodata.attr 0x410f0 24
 .rodata libfw89_javavm.a m3g_kni.c.obj .rodata.str1 0x325c0 212
 .rodata libfw89_javavm.a m3g_kni.c.obj .rodata.table 0x32694 60
 .rodata libfw89_javavm.a midp.c.obj .rodata.Java_fw89_midp_Native_keyScan.str1 0x276fc 32
@@ -3527,7 +3527,6 @@
 .text libjvm.a _MergedSrc003.o .text.Java_jobject_unimplemented 0x23f6c 144
 .text libjvm.a _MergedSrc003.o .text.Java_jshort_unimplemented 0x23db8 144
 .text libjvm.a _MergedSrc003.o .text.Java_void_unimplemented 0x24128 140
-.text libjvm.a _MergedSrc003.o .text.KNI_FindClass 0x278c8 504
 .text libjvm.a _MergedSrc003.o .text.KNI_GetArrayLength 0x232d4 24
 .text libjvm.a _MergedSrc003.o .text.KNI_GetParameterAsBoolean 0x23308 24
 .text libjvm.a _MergedSrc003.o .text.KNI_GetParameterAsInt 0x23320 24
@@ -3535,7 +3534,6 @@
 .text libjvm.a _MergedSrc003.o .text.KNI_GetParameterAsObject 0x23358 28
 .text libjvm.a _MergedSrc003.o .text.KNI_GetStringLength 0x2323c 24
 .text libjvm.a _MergedSrc003.o .text.KNI_GetStringRegion 0x23254 56
-.text libjvm.a _MergedSrc003.o .text.KNI_IsInstanceOf 0x231c8 88
 .text libjvm.a _MergedSrc003.o .text.KNI_IsSameObject 0x23220 28
 .text libjvm.a _MergedSrc003.o .text.KNI_NewStringUTF 0x2328c 72
 .text libjvm.a _MergedSrc003.o .text.KNI_SetObjectArrayElement 0x232ec 28

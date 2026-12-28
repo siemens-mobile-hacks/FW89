@@ -9,10 +9,12 @@ expect home
 key center
 key hash
 expect settings/settings
+key 9
+key soft_right
 text 06.12.2026 · 14:41
 minute 14:42
 text 06.12.2026 · 14:42
-key 3
+key 9
 expect settings/date-time
 key down
 key down
@@ -20,7 +22,7 @@ shot time
 minute 15:07
 shot time-later
 key soft_right
-key 8
+key 6
 expect settings/storage
 key down
 key down

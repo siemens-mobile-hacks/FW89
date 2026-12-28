@@ -145,7 +145,7 @@ int fw89_camera_size(unsigned index, unsigned *width, unsigned *height) {
 	(void)index;
 	(void)width;
 	(void)height;
-	return -ENODEV;
+	return -ENOSYS; /* not -ENODEV: that is a phone without a camera */
 #endif
 }
 

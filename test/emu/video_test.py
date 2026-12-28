@@ -333,7 +333,7 @@ class Video:
             return
         if not mode(' smooth on', 1, 0, 1):
             return
-        if self.a.board == 's75':
+        if self.a.board in ('s75', 'c81'):
             if not mode(' direct on', 1, 1, 1) or not settled(1):
                 return
             if not self.run.cmd('gfx-proto', r'gfx-proto: [^\n]*\byuv=off\b', 10):
@@ -348,7 +348,7 @@ class Video:
         print(f'mode: {summary}', flush=True)
         if not re.search(r'\bvuy=[1-9]', summary):
             return self.fail('mode: no direct VUY transfer')
-        if self.a.board == 's75':
+        if self.a.board in ('s75', 'c81'):
             mode(' direct off', 1, 0, 1)
         if not mode(' smooth off', 0, 0, 0):
             return
@@ -368,7 +368,7 @@ class Video:
             if not self.run.cmd('video mode full off', r'video mode: .*full=0', 30):
                 return self.fail('mode: could not restore normal startup')
             return
-        if self.a.board != 's75':
+        if self.a.board not in ('s75', 'c81'):
             return
 
         # The clock covers some compact frames at first. Once it hides, use
@@ -1025,7 +1025,7 @@ class Video:
         holes = int(np.sum(span <= thr))
         print(f'audio: heavy tone {span.size * 20} ms, {holes} windows of 20 ms without it',
               flush=True)
-        least = TONE_MIN_MS - (S75_FADE_MS if self.a.board == 's75' else 0)
+        least = TONE_MIN_MS - (S75_FADE_MS if self.a.board in ('s75', 'c81') else 0)
         if span.size * 20 < least or holes:
             return self.fail(f'audio: the tone lasts {span.size * 20} ms with {holes} holes')
         return True
@@ -1055,7 +1055,7 @@ def start(name, board, flash, card, extra=()):
 
 def main():
     p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    p.add_argument('--board', required=True, choices=['el71', 's75'])
+    p.add_argument('--board', required=True, choices=['el71', 's75', 'c81'])
     p.add_argument('--base', help='fullflash (default: $FW89_FULLFLASH_<BOARD>)')
     p.add_argument('--name', help='emulator instance (default: video-<board>)')
     p.add_argument('--no-build', action='store_true', help='use the existing image')

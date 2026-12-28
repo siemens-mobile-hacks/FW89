@@ -65,8 +65,7 @@ python3 -m tools.sgold.rehearse_volume "$FW89_FULLFLASH_S66"
 
 ## A. Replace the OS while keeping the stock volumes
 
-The default package changes the startup sector and the firmware body, and erases the crash log
-sector (17E0000) if the stock has bytes there. The Flasher tool copies untouched bytes into the last
+The default package changes the startup sector and the firmware body. The Flasher tool copies untouched bytes into the last
 partial sector. Validate the stock table at 83A458–83A9BF, both runs of the 89-block Data volume,
 cache, config, bootcore and both EEPROM areas byte for byte before the first boot.
 
@@ -94,8 +93,8 @@ creates a fresh FW89 filesystem on the internal chip. It leaves the removable
 card alone. See [startup and confirmation](s66-flasher.md#what-happens-on-startup)
 for the user interface.
 
-The disk uses **139 × 128 KiB = 17.375 MiB raw** ([D116](decisions.md)). This includes the 109
-original filesystem sectors and 30 more sectors (3.75 MiB) of obsolete stock code. The spare block,
+The disk uses **138 × 128 KiB = 17.25 MiB raw** ([D116](decisions.md)). This includes the 109
+original filesystem sectors and 29 more sectors (3.625 MiB) of obsolete stock code. The spare block,
 record tables, configuration and cache reduce usable file space. The runs appear in order in
 `maximum_runs` from `layout_plan.py`; every layout A phone (S65, S66, SP65, CX65, CX70, M65, C65,
 C6V, C72, SL65) gets the same disk (boardgen's `SGOLD_DISK`).
@@ -103,7 +102,7 @@ C6V, C72, SL65) gets the same disk (boardgen's `SGOLD_DISK`).
 | Raw offset range | Logical sectors | Previous use |
 |---|---:|---|
 | 020000–080000 | 3 | Before the startup sector |
-| 0A0000–220000 | 12 | Between startup and EEFULL, EXIT included |
+| 0A0000–200000 | 11 | Between startup and EXIT |
 | 260000–800000 | 45 | Cache, Config and the first 25 Data sectors |
 | E00000–FE0000 | 15 | Beyond the last FW89 code bank |
 | 1800000–2000000 | 64 | The final 64 Data sectors |
@@ -121,13 +120,13 @@ volume signature. An interrupted format can leave the layout incomplete.
   the tables and any space at the end of the body share banks with running
   code. All 48 sectors are reserved. The linker and image tools enforce the
   exclusive E00000 limit.
-* 1000000–17E0000 (62 sectors, 7.875 MiB) is the apps area (D111), on the stock layout and with the
+* 200000–220000 is the stock's EXIT, its crash log and FW89's (D101).
+* 1000000–1800000 (64 sectors, 8 MiB) is the apps area (D111), on the stock layout and with the
   disk alike. It includes the two sectors 1180000–11C0000 that hold the stock's [DSP routing table
   and boot stream](hw/sgold-s66-dsp.md) (119D838–11A04DE, 11A8886–11AAC6E). Every SGOLD image and
   RAM payload carries both, taken from the donor fullflash at build time, so nothing on the phone
   reads these sectors. The apps area holds most apps and FFmpeg as packages (D131), which the
   install's last file writes.
-* 17E0000–1800000 is FW89's crash log (D117).
 
 The firmware saves the [EELITE battery calibration](hw/sgold-s66-power.md)
 before mounting. If that check fails, the firmware blocks storage and drive
@@ -137,7 +136,7 @@ reset.
 
 Use `full.py --verify --after-run --pooled` to check an emulator image
 after starting the reset. This allows changes in the disk's runs, the apps area
-and the crash log only (`CHANGED_RANGES`). It
+and EXIT only (`CHANGED_RANGES`). It
 checks the firmware and all other reserved bytes against their expected
 contents. Verify the filesystem separately by saving files, rebooting,
 reopening them and comparing their contents.
@@ -156,4 +155,4 @@ three original volumes (`proposed_single_volume` in the JSON). It copies every
 Data, Cache and Config file, checks paths and hashes and restores the original
 image. It omits proprietary metadata,
 timestamps, attributes and record IDs. Its output is unsuitable for the
-139-sector disk. Physical power-loss recovery remains untested.
+138-sector disk. Physical power-loss recovery remains untested.

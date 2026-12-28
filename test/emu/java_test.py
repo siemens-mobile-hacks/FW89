@@ -72,7 +72,7 @@ PY = sys.executable
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from key_log import QEMU_KEYS, qemu_keys  # noqa: E402
-from uidemo import boot_screen_gone, wait_registered  # noqa: E402
+from uidemo import boot_screen_gone, emu_golden, wait_registered  # noqa: E402
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'tools/emu'))
 import emu  # noqa: E402
 
@@ -80,11 +80,11 @@ GOLDENS = ROOT / 'test/emu'
 LONG_JAR = 'a-program-whose-name-is-too-long-for-java'  # 45 bytes with ".jar"
 # find_place (apps/files/jarinst.c) only reserves a numbered suffix on a collision.
 INSTALLED_BASE = 39 - 4
-SIZES = {'el71': (240, 320), 's75': (132, 176), 's68': (132, 176)}
+SIZES = {'el71': (240, 320), 's75': (132, 176), 's68': (132, 176), 'c81': (132, 176)}
 NO_CARD = ('s68',)
 # microedition.platform with the "Phone name" option on Siemens, and com.siemens.OSVersion
 # (services/java/src/stock_version.h).
-SIEMENS_PLATFORM = {'el71': 'SIE-EL71/45', 's75': 'SIE-S75/52', 's68': 'SIE-S68/52'}
+SIEMENS_PLATFORM = {'el71': 'SIE-EL71/45', 's75': 'SIE-S75/52', 's68': 'SIE-S68/52', 'c81': 'SIE-C81/51'}
 ANSI = re.compile(r'\x1b\[[0-9;]*m')
 CLDC_LINES = ['HelloCLDC: start', 'HelloCLDC: configuration CLDC-1.1', 'HelloCLDC: platform '
               'FW89 (phoneME CLDC HotSpot)', 'HelloCLDC: sqrt 2 = 1.4142135623730951',
@@ -410,13 +410,13 @@ def main():
                 shutil.copyfile(actual, golden_dir / 'java-hello.png')
                 print(f'wrote {golden_dir / "java-hello.png"}')
             check(run([PY, 'tools/emu/emu.py', 'compare', actual,
-                       golden_dir / 'java-hello.png']).returncode == 0,
+                       emu_golden(board, 'java-hello.png')]).returncode == 0,
                   'java: the MIDlet screen is golden/java-hello.png')
             run([PY, 'tools/emu/emu.py', 'key', name, '5'])
             emu.phone_sleep(name, 1)
             check(shot(tmp / 'hello-key.png'), 'java: screenshot after the key')
             check(run([PY, 'tools/emu/emu.py', 'compare', tmp / 'hello-key.png',
-                       golden_dir / 'java-hello.png']).returncode != 0,
+                       emu_golden(board, 'java-hello.png')]).returncode != 0,
                   'java: the key changed the screen')
             # A stop returns once the MIDlet has ended, not after javad's whole wait
             # (JAVA_MIDLET_STOP_MS, 2 s).

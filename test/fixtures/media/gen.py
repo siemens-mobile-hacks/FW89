@@ -567,6 +567,9 @@ def gen_tags(root):
     o.add("speech.amr", amr_file(50), {"format": "AMR", "duration_ms": 1000, "sample_rate": 8000})
     # MIDI: the first track's name and the length of its notes
     o.add("tune.mid", midi_file("Tune", 4), {"format": "MIDI", "title": "Tune", "duration_ms": 2000})
+    words = struct.pack("<8H", 0xFFFA, 0, 440, 500, 0xFFFF, 500, 0xFFF9, 3)
+    o.add("ring.srt", struct.pack("<4sHH", b"SRTF", 0, len(words)) + words,
+          {"format": "SRT", "duration_ms": 2988})  # 6 x 108 ticks of 60/13 ms
 
     # MP4
     items = [(b"\xa9nam", mp4_text("MP4 title")), (b"\xa9ART", mp4_text("MP4 artist")),

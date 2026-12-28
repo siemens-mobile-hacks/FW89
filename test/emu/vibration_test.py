@@ -132,7 +132,7 @@ def fits(got, want):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--board', required=True, choices=['el71', 'e71', 's75', 's68', 's66'])
+    parser.add_argument('--board', required=True, choices=['el71', 'e71', 's75', 'c81', 's68', 'c81', 's66'])
     parser.add_argument('--name', required=True)
     parser.add_argument('--no-build', action='store_true')
     args = parser.parse_args()
@@ -189,7 +189,7 @@ def main():
             phone.release_end(0)
             emu.phone_sleep(phone.name, 2)
             # Settings > Sound > Call vibration: the next row's pattern plays once.
-            for key in ('center', 'hash', 'center', 'down', 'down', 'down'):
+            for key in ('center', 'hash', *['down'] * (2 if sgold else 3), 'center', 'down', 'down', 'down'):
                 emu_ok('key', phone.name, 'kp_divide') if key == 'hash' else phone.key(key, 120)
                 emu.phone_sleep(phone.name, 0.4)
             emu.shot(phone.name, phone.dir / 'vibration-sound.png')

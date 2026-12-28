@@ -228,9 +228,9 @@ uint32_t hal_mmci_set_clock(uint32_t hz) {
  * CLKOUT2's divider is a power of two: /2 and /8 become /1 and /4. */
 uint32_t hal_mmci_usb_clock(bool on, uint32_t hz) {
 	static uint32_t saved_phase, saved_clock, saved_div;
-	/* Both S75 stocks keep phase 4 at 96 MHz and divide only CLK48M.
+	/* The S75's and C81's stocks keep phase 4 at 96 MHz and divide only CLK48M.
 	 * Leave MMCI and the camera's CLKOUT2 running at their existing rates. */
-	bool div2 = fw89_board_is(FW89_PHONE_S75);
+	bool div2 = fw89_board()->usb_clk48m_div2;
 	if (!div2 && powered) {
 		MCI_CLOCK &= ~MCI_CLOCK_ENABLE;
 		write_gap();

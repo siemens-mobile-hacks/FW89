@@ -64,6 +64,7 @@ Events on `BUS_TOPIC_PLAYBACK`:
 | `AUDIOD_EVT_END` | 0x0443 | end of a track |
 | `AUDIOD_EVT_CALL` | 0x0446 | the call's loudspeaker and mute, when either changed |
 | `AUDIOD_EVT_VOLUME` | 0x0444 | the level a Bluetooth headset's own keys set (`remote` in `AUDIOD_REQ_VOLUME`); the UI shows it as it does for the phone's keys |
+| `AUDIOD_EVT_SENDER` | 0x0447 | from the Bluetooth worker: the player of the phone that uses this one as its speaker plays (1), doesn't (0), or no longer gets the keys (-1); sent again when its song or position changes. See [bluetooth.md](bluetooth.md#the-senders-player) |
 
 **Errors.** The UI gets every error as an event, but only a file opened for current playback shows
 the file warning. A failed preload leaves the current song playing, and mediad can retry the next
@@ -379,7 +380,7 @@ does and the emulator doesn't.
 
 Every minute (every 10 s when something was wrong) and at the end of a stretch the log has
 
-`audiod: local ms=N played=N <queue|live|direct> gaps=N gap_ms=N short=N low=N ring=N read=N cpu=N%`
+`audiod: local ms=N played=N <queue|live|direct> gaps=N gap_ms=N short=N low=N ring=N read=N cpu=N% out=<speaker|headset> vol=N peak=N`
 
 `gaps` counts blocks of silence the interrupt had to put in, `short` those the player did because the
 ring was empty, `gap_ms` both together. `low` is the least that lay ready for the interrupt, `ring` the
@@ -695,7 +696,9 @@ path.
   (`AUDIOD_REQ_MIDI_LEVEL`) is the synth's master volume, under the media volume. An output
   error pauses the track and is reported `AUDIOD_AT_OUTPUT`.
 - **Tags and the library**: `lib/tags` reads a MIDI file's title (the first track's name) and
-  duration; mediad lists MIDI files with the music, and Files opens them in the player.
+  duration. The music library leaves MIDI files and `.srt` tones out: they are ringtones. Files
+  opens them in the player, and in a folder's queue they play among the other files
+  ([mediad.md](mediad.md#a-folder-as-the-queue)).
 - **Tests**: `test/host/lib/test_midi.c` (the SMF reader, the encoder's records against the
   stock's traced ones, the scheduler, tone sequences), `test_audiod`'s MIDI track over the fake
   output, and `test/emu/midi_test.py` in the emulator (a MIDI file in the player and

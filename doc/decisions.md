@@ -895,7 +895,7 @@ restarts FW89 behind powerd's back, raw memory access, formatting, network clien
 
 What the serial console shows goes through a RAM ring to `/data/fw89var/logs/dmesg.log`, without
 blocking a thread or an interrupt, in debug and release images. A crash writes a record in the
-stock's format to the EXIT region (SGOLD: a sector of its own), stops the phone, and becomes
+stock's format to the EXIT region, stops the phone, and becomes
 `crash-<n>.log` at the next start. FW89's records are ones the stock accepts, and a panic never
 erases flash. The log is for faults: a turn-off as asked, an empty battery and one taken out get no
 record, though the stock writes one for each. Restarting after a crash was rejected. SGOLD2 plays the
@@ -1033,7 +1033,7 @@ See [apps-store.md](apps-store.md#the-record-format).
   apps area. Files, the terminal and Settings do it, as a job with a progress dialog
   ([apps-store.md](apps-store.md#installing-updating-uninstalling)).
 - On SGOLD, Erase drives formats FW89's own disk (`SGOLD_DISK` in boardgen) and leaves BCORE, the
-  startup sector, EELITE, EEFULL, FW89's body, the stock partition tables and the crash log sector
+  startup sector, EELITE, EEFULL, FW89's body, the stock partition tables and EXIT
   alone ([storage.md](storage.md#flash-maps-of-the-sgold-phones)).
 
 ## D117. SGOLD and SGOLD2 images are the same wherever the hardware allows
@@ -1182,7 +1182,7 @@ says "Not installed" when it is missing. RAM boots have no apps area and keep th
 Codecs that few files need are libraries of the `codecs` package, so their code is in RAM only while
 one plays; the owner accepted that the phones' HE-AAC ringtones are silent without the package and
 while the store writes (2026-12-25). SGOLD keeps them in the image, because its packages have only
-6 MiB. See [apps-store.md](apps-store.md#what-the-image-ships-as-packages).
+8 MiB. See [apps-store.md](apps-store.md#what-the-image-ships-as-packages).
 
 ## D132. The stock EEPROM through the sieeeprom library
 
@@ -1516,6 +1516,11 @@ area and of the drive that fit the phone, on the NewSGold and SGOLD phones alike
   stamp in every record tells which copy of a package belongs to the file that was flashed last.
 - **The steps are the chip's partitions,** 8 MiB on the EL71, E71 and S68 and 2 MiB on the S75 and SGOLD:
   a border inside one would stop code while `/data` is written.
+- **The SGOLD layouts B have 11.375 MiB at least** (owner, 2026-12-27), so that the default packages fit
+  with Agave and FFmpeg. FW89's disk is 13.875 MiB there, more than the C75's stock volumes. A phone of these can't
+  install those two itself, so they come in a file for the cable, for the part of the area behind the firmware.
+  Its records get numbers from the clock, above any the phone gave: the file covers a part of the area
+  only, and an older copy elsewhere must lose.
 
 Details: [storage.md](storage.md#the-border-between-the-apps-area-and-data),
 [apps-store.md](apps-store.md#the-apps-area).
@@ -2065,3 +2070,38 @@ larger picture is scaled by FW89: the sizes are what the chip's whole-number div
 little larger than its name when zoomed. Videos are the same MP4 and AVI files as on SGOLD2, from the viewfinder's
 pictures, although the stocks' bridges code them faster: those paths need another file writer for each chip and
 can't be tried without a phone. [camera.md](camera.md#sgold)
+
+## D215. FFmpeg is two packages
+
+`ffmpeg` keeps the demuxers, H.264, MPEG-4 Part 2, H.263, VP8, MPEG-1/2 and the small codecs. `ffmpeg-extra`
+holds HEVC, Theora, VP6 and AC-3, links to exactly one build of `ffmpeg`, and is opened only for a file that
+needs it. EL71, E71, S75 and S68 have both preinstalled; SGOLD phones get the second as a file beside the
+install files. The apps area needs the room more than most owners need those formats.
+
+## D216. The phone as a Bluetooth speaker: its own volume wins on connecting, and Music is the sender's player
+
+When a sender connects, the phone keeps its level and tells it to the sender, which would otherwise push
+the one it remembers; after that either side sets both.
+
+While a phone uses FW89 as its speaker, Music is that phone's player. It shows the sender's song and
+device name, and the media keys go to the sender from the moment it connects. A song of the phone's own
+that plays pauses the sender and takes the keys and the screen until the sender plays again. "This
+phone's music" in the options opens the library. SGOLD phones decode to mono at half the rate and offer
+a bitpool of at most 35: their UART can't carry Android's usual 53 without gaps.
+
+## D217. A folder played from Files is mediad's queue
+
+`fw89_media_play_file` plays the file at once and makes the sound files beside it the queue, read from the
+folder itself in Files' order. MIDI files, tones and files that aren't indexed are in it; the library
+decides nothing about it and only lends its tags and covers. A folder and a library view replace each other
+and share order, shuffle, repeat, gapless, skipping and saving. mediad keeps the names in RAM under ids of
+their own (`MEDIAD_FILE`), and a tag or cover read for such a file is never written to the index or the
+thumbnail pack.
+
+## D218. The C81 is the third phone of the image sgold2-132x176
+
+The C81 has the S68's flash map and mostly the S75's hardware, so it shares their image and install files
+and is recognised at start. Its board file states what no C81 has shown yet
+([board-c81.md](hw/board-c81.md)). Two things stay off there until a decision names it: the learned crystal
+correction isn't written to EEFULL, and a Spansion chip's protected sectors aren't unprotected, which leaves
+the disk of such a phone read-only.

@@ -1,7 +1,7 @@
 # SGOLD flash layouts, stock identity and emulator copies
 
 Where the SGOLD stocks keep their bootcore, EEPROM, tables and volumes, what FW89 takes for its
-image, apps area, disk and crash log, and how to make emulator copies. The maps in one table:
+image, apps area and disk, and how to make emulator copies. The maps in one table:
 [../storage.md](../storage.md#flash-maps-of-the-sgold-phones).
 
 All offsets below are hexadecimal **file offsets**, with exclusive ends. Add A0000000
@@ -100,37 +100,36 @@ path. After emulation repeat with `--verify` and the actual emulator copy as
 
    | Layout (map) | Spans |
    |---|---|
-   | A (`a`) | 1000000–17E0000 (7.875 MiB) |
-   | B (`b88`, `b72`, `b56`, `sk65`) | A0000–200000, 220000–7E0000 (7.25 MiB) |
+   | A (`a`) | 1000000–1800000 (8 MiB) |
+   | B (`b88`, `b72`, `b56`, `sk65`) | A0000–200000, 220000–800000, E00000–1200000 (11.375 MiB) |
 
-   The SGOLD crash log holds 17E0000–1800000 on layout A and 7E0000–800000 on layouts B; on B
-   800000–840000 stays out with it (it shares FW89's body's partition). On layout A the S66's two
+   On layouts B 800000–840000 stays out: it shares FW89's body's partition. On layout A the S66's two
    audio sectors 1180000–11C0000 are apps area: every SGOLD image carries both resources and nothing
    reads the flash there. The apps area runs from cached pages once the storage knows the layout
    (`memprot_flash_cache()`); the installer maps one block uncached and writable for each program or
-   erase, as on the NewSGold, and the crash log and the disk stay uncached. Layout A's 200000–220000
+   erase, as on the NewSGold, and EXIT and the disk stay uncached. Layout A's 200000–220000
    (EXIT) and E00000–FE0000 (the partition with EELITE) are not in the apps area. The partitions
    below are 2 MiB, as on the S66's 0089:880D and the CF75's S29WS256N
    ([SK65: two dies](#sk65-two-dies), [CF75: Spansion](#cf75-spansion)). On
-   layout B the first span shares partition 0 with FW89's boot window and EELITE. 220000–7E0000
-   shares partitions 1 and 3 with the table's sector and the crash log. No span shares a partition
+   layout B the first span shares partition 0 with FW89's boot window and EELITE. 220000–800000
+   shares partition 1 with the table's sector, so the phone can write 400000–800000. No span shares a partition
    with a stock volume. Every map's FFS starts on a 2 MiB boundary. Layout A's volumes end at 800000
    and start again at 1800000.
 
 9. FW89's own disk (made by Erase drives) is every sector outside the kept regions (BCORE,
-   EELITE, EEFULL, FW89's startup 80000–A0000 and body 840000–E00000, the partition tables, the
-   crash log) and outside the apps area, in address order (boardgen's `SGOLD_DISK`):
+   EELITE, EEFULL, FW89's startup 80000–A0000 and body 840000–E00000, the partition tables,
+   EXIT) and outside the apps area, in address order (boardgen's `SGOLD_DISK`):
 
    | Layout (map) | Runs | Sectors | Raw size |
    |---|---|---:|---:|
-   | A (`a`) | 20000–80000, A0000–220000, 260000–800000, E00000–FE0000, 1800000–2000000 | 139 | 17.375 MiB |
-   | B (`b88`, `b72`, `b56`) | 40000–80000, E00000–1FC0000 | 144 | 18 MiB |
-   | B (`sk65`) | 40000–80000, E00000–1FC0000, 2020000–4000000 | 399 | 49.875 MiB |
+   | A (`a`) | 20000–80000, A0000–200000, 260000–800000, E00000–FE0000, 1800000–2000000 | 138 | 17.25 MiB |
+   | B (`b88`, `b72`, `b56`) | 40000–80000, 1200000–1FA0000 | 111 | 13.875 MiB |
+   | B (`sk65`) | 40000–80000, 1200000–1FA0000, 2020000–4000000 | 366 | 45.75 MiB |
 
-   It holds every block of the stock's FFS volumes and, on A, the stock's EXIT (200000–220000),
-   on B the stock's EXIT (1FA0000–1FC0000) and the unlisted 1F80000–1FA0000. On layouts B the
-   stock leaves E00000 up to its first FFS block (1200000, 1400000 or 1600000) unused; with the
-   stock's volumes FW89 gives it to the apps area. The user can give the apps area part of the disk's last
+   It holds every block of the stock's FFS volumes and, on B, the unlisted 1F80000–1FA0000. The
+   stock's EXIT stays out: the crash log is there ([exit-crashlog.md](exit-crashlog.md)). On layouts B the
+   stock leaves E00000 up to its first FFS block (1200000, 1400000 or 1600000) unused: up to 1200000 it is
+   apps area on all of them, and with the stock's volumes the rest is too. The user can give the apps area part of the disk's last
    run on any layout ([D154](../decisions.md)). 40000–80000 on B is stock code between EELITE
    and the startup sector, as 20000–80000 is on A. The SK65's second die's first block
    2000000–2020000 is erased in the dumps but in no table entry: it stays out.
@@ -170,44 +169,19 @@ before applying the overlay.
 Use strict verification before first boot. For a writable emulator copy,
 `tools/sgold/full.py` accepts `--after-run` with `--verify` or `--restore`.
 This permits differences only in the stock filesystem blocks
-[260000, 800000) and [1800000, 2000000), the crash log and the apps area
-([1000000, 17E0000) on layout A). It still checks firmware,
+[260000, 800000) and [1800000, 2000000), EXIT and the apps area
+([1000000, 1800000) on layout A). It still checks firmware,
 descriptors, bootcore, EEPROM and every other kept byte. Restoring in this
-mode preserves the filesystem changes and puts the stock's bytes back in the
-apps area and the crash log. It does not check the content of
+mode preserves the filesystem changes and EXIT, and puts the stock's bytes back in the
+apps area. It does not check the content of
 the filesystems or guarantee they mount in stock firmware. Keep the
 original fullflash separately.
 
-After a drive reset, use `--verify --after-run --pooled` instead. The [139-sector
+After a drive reset, use `--verify --after-run --pooled` instead. The [138-sector
 disk](../s66-installation.md#b-opt-in-to-one-shared-disk) occupies parts of the old OS. Verification
-permits changes within its runs, the apps area and the crash log (`layout_plan.CHANGED_RANGES`) and
+permits changes within its runs, the apps area and EXIT (`layout_plan.CHANGED_RANGES`) and
 still checks reserved data. OS-only restore is disabled in this mode. Use the [Flasher recovery
 procedure](../s66-flasher.md#return-to-stock) for the original disk and firmware together.
-
-## Crash log
-
-FW89's crash writer ([exit-crashlog.md](exit-crashlog.md)) writes the
-stock EXIT format on SGOLD too, into one 128 KiB sector that is not the stock's own EXIT (layout A
-200000–220000, layouts B 1FA0000–1FC0000: the stock firmware's, which FW89 leaves alone):
-
-| Map | Sector | 2 MiB partition | What the stock has there |
-|-----|--------|-----------------|--------------------------|
-| a (S66, S65, SP65, CX65, CX70, M65, C65, C6V, C72, SL65) | 17E0000–1800000 | 1600000–17FFFFF, stock OS | erased in 97 of 104 dumps; 7 patched C72/S65 dumps have bytes |
-| b88, b72, b56, sk65 (C75, CF75, ME75, CX75, M75, SK65) | 7E0000–800000 | 600000–7FFFFF, stock OS | stock code |
-
-Facts from `tools/re/stock_volumes.py` over the 176 distinct SGOLD dumps of every fullflash
-source (`--check` fails a map whose table touches its sector; none does): no entry of any name in
-a stock's partition table has a block in its map's sector; the sector is outside BCORE, EELITE,
-EEFULL, the FFS volumes and FW89's windows [80000, A0000) and [840000, E00000); its partition holds
-no FW89 code, so its erase runs with IRQs on (as on NewSGold). On layouts B the sector can't be at
-820000: that partition (800000–9FFFFF) holds FW89's body, and an erase there would stop its code.
-
-The storage (`fw89_sgold_storage.c`, `crashlog_arm`) arms the sector once the stock's map and table
-agree and the flash is writable, and only when the sector is blank or already an EXIT log (block
-header 01 00 01 F8): the stock bytes of a patched layout-A dump or a layout-B stock stay until an
-install erases them. `tools/sgold/flasher.py` does that for a non-blank sector (install
-`3-crashlog_From_017E.bin`, all FF) and puts the stock bytes back with the undo. Never armed: a RAM
-boot, a flash FW89 can't write (unknown geometry).
 
 ## SK65: two dies
 
@@ -413,7 +387,7 @@ v00 accepts the SK65's combinations, not the 00EC parts.
 and whether real CF75 parts power up with their DYBs set (the ordering option, nor-flash.md fact 32).
 
 **FW89** uses the S75's Spansion code (`hal/src/cfi/cfi_amd.c`). At a volume's mount it clears the DYBs
-of the volume's sectors, as the stock does at step 4. The apps area and the crash log are opened only
+of the volume's sectors, as the stock does at step 4. The apps area and EXIT are opened only
 around each write and protected again after it. The configuration register is set at the start to the
 1FC0 of v22 and v23 (`hal/src/boot/sgold_flash.h`), also over an older stock that uses 17C0; it is lost at
 power-off, as the DYBs are. FW89 differs on purpose:

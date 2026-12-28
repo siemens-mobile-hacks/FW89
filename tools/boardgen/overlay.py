@@ -74,7 +74,8 @@ PMIC_END_OUT = 'ON_OFF_OUT'
 KP_GND = 'GND'
 
 TOP_KEYS = {'bsp', 'hardware_id', 'flash', 'bootcore', 'detect', 'dsp', 'audio', 'panel', 'adc',
-            'keys', 'key_names', 'slider', 'card', 'battery', 'charging', 'stock_ffs', 'pmic', 'exit', 'light'}
+            'keys', 'key_names', 'slider', 'card', 'battery', 'charging', 'stock_ffs', 'pmic', 'exit', 'light',
+            'sleep', 'usb', 'radio'}
 # The stock firmware's PMIC types (doc/hw/pmic.md fact 16): 0-5; the overlay says which this
 # board's stock knows and the values it writes for each.
 PMIC_TYPES = range(6)
@@ -96,6 +97,11 @@ CHARGE_WRITES = ('clear_set', 'value')
 # The stock's EXIT region (doc/hw/exit-crashlog.md): a spare region of this name, its layout.
 EXIT_NAME = 'EXIT'
 EXIT_LAYOUTS = ('contiguous', 'a-half')
+# Whose transmitter and receiver supply the radio has (doc/hw/gsm-l1.md); without [radio] the
+# phone's own case in hal/src/rf/rf.c.
+RADIO_TX = ('s75',)
+# The display and camera bridge behind which the panel is (doc/hw/w2182.md), the bsp's GPU type.
+W2182_GPU = 'w218x'
 # The level of MMC_CD with a card in the slot (doc/hw/mmci.md fact 13).
 CARD_DETECT = ('high', 'low')
 
@@ -154,6 +160,11 @@ class Board:
     exit: dict = field(default_factory=dict)
     # The backlight path: {'boost', 'interlock', 'rest_low': [(board name, CPU pin)]}.
     light: dict = field(default_factory=dict)
+    w2182: bool = False             # the bsp board's GPU is the W2182
+    wake_external: bool = False
+    usb_div2: bool = False
+    radio_s75: bool = False
+    afc_save: bool = True
 
 
 def _hex(value):
@@ -225,9 +236,10 @@ def _check_flash(c, doc, chips):
         c.fail(f'[flash] size {flash["size"]:#x} isn\'t the size of the bsp\'s flash chips '
                f'({chip_size:#x})')
     erase_block = max(block for _, regions in chips for _, block in regions)
-    if flash['block'] != erase_block:
-        c.fail(f'[flash] block {flash["block"]:#x} isn\'t the flash chips\' erase block '
-               f'({erase_block:#x})')
+    # A stock may use larger blocks than its chips have (the C81's, doc/hw/board-c81.md fact 1).
+    if flash['block'] % erase_block:
+        c.fail(f'[flash] block {flash["block"]:#x} isn\'t a multiple of the flash chips\' erase '
+               f'block ({erase_block:#x})')
 
     entries = flash_table.get('region')
     if not isinstance(entries, list) or not entries:
@@ -551,6 +563,30 @@ def _light(c, overlay, resolve):
             'rest_low': [(n, resolve(n)) for n in names]}
 
 
+def _flag(c, overlay, section, key):
+    """The optional true or false of [section] key; false without it."""
+    table = c.table(overlay, section, '', required=False)
+    if table is None:
+        return False
+    c.only(table, {key}, f'{section}.')
+    if not isinstance(table.get(key), bool):
+        c.fail(f'"{section}.{key}" must be true or false')
+    return table[key]
+
+
+def _radio(c, overlay):
+    table = c.table(overlay, 'radio', '', required=False)
+    if table is None:
+        return {}
+    c.only(table, {'tx', 'afc_save'}, 'radio.')
+    if c.str(table, 'tx', 'radio.') not in RADIO_TX:
+        c.fail(f'"radio.tx" must be one of {", ".join(RADIO_TX)}')
+    save = table.get('afc_save', True)
+    if not isinstance(save, bool):
+        c.fail('"radio.afc_save" must be true or false')
+    return {'radio_s75': True, 'afc_save': save}
+
+
 def _exit(c, overlay, regions):
     """[exit]: the stock's crash and turn-off log, which FW89 writes as the stock (siesexit). It is
     the spare region named EXIT."""
@@ -858,6 +894,10 @@ def load(name, boards_dir, data_dir):
     pmic_stock = _pmic_stock(c, overlay)
     exit_region = _exit(c, overlay, regions)
     light = _light(c, overlay, resolve)
+    w2182 = peripherals.get('GPU', {}).get('type') == W2182_GPU
+    if (light['interlock'] == 'w2182_flash') != w2182:
+        c.fail(f'"light.interlock" = "{light["interlock"]}", but bsp board {bsp_name} has '
+               f'{"a" if w2182 else "no"} W2182')
     return Board(
         name=name, overlay=path, bsp_name=bsp_name, bsp_files=bsp_files, cpu=cpu,
         hardware_id=hardware_id or 0, ram_size=ram_size, flash=flash, regions=regions,
@@ -865,4 +905,6 @@ def load(name, boards_dir, data_dir):
         gpios=gpios, kp_out=kp_out, kp_in=kp_in, keys=keys, end=end, roles=roles,
         key_names=_key_names(c, overlay, roles),
         adc=adc, adc_battery=battery, slider=slider, slider_debounce_ms=debounce, card=card, battery=battery_profile, charging=charging,
-        stock_ffs=stock_ffs, dies=dies, pmic_stock=pmic_stock, exit=exit_region, light=light)
+        stock_ffs=stock_ffs, dies=dies, pmic_stock=pmic_stock, exit=exit_region, light=light,
+        w2182=w2182, wake_external=_flag(c, overlay, 'sleep', 'wake_external'),
+        usb_div2=_flag(c, overlay, 'usb', 'clk48m_div2'), **_radio(c, overlay))

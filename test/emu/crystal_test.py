@@ -6,7 +6,7 @@ The phone boots with GSM off in its settings. The AFC output must be on (AFCVAL 
 powerd worked out from the phone's calibration, before layer 1 ever ran. Then layer 1 starts
 ("fw89 radio on") and has to come to nearly the same value on its own.
 
-  test/emu/crystal_test.py --board el71|s75|s68 [--name N]
+  test/emu/crystal_test.py --board el71|s75|s68|c81 [--name N]
 """
 import argparse
 import re
@@ -69,7 +69,7 @@ def check(name, board, folder):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument('--board', required=True, choices=('el71', 's75', 's68'))
+    ap.add_argument('--board', required=True, choices=('el71', 's75', 'c81', 's68', 'c81'))
     ap.add_argument('--name')
     a = ap.parse_args()
     name = a.name or f'crystal-{a.board}'

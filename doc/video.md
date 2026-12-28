@@ -10,7 +10,7 @@ engine in `services/video`, which runs FFmpeg 9.1's demuxers and video decoders
 [PROVENANCE](../third_party/ffmpeg/PROVENANCE)). Files opens videos in it. FFmpeg can be in the
 image or a library package ([apps-store.md](apps-store.md)); without either an open returns
 `-ENOPKG`, and Video says whether FFmpeg is missing, not for this FW89, short of memory or held by an
-installation.
+installation. A few formats need a second package ([below](#two-packages)).
 
 **Reading the numbers here.** Unless a line says *handset*, a measurement is from the emulator with
 `PMB887X_MEMORY_TIMING=1`. The emulator's ARM is faster than the phone's: the working estimate is
@@ -31,10 +31,35 @@ overloaded on a phone.
   picture: playback ends there with the same message (`VIDEO_FAILED`); a picture over 2048 × 2048 pixels or too large for the memory (*Video
   too large*, see [Memory](#memory)).
 - **Played silently**, on the system clock, with the toast *No sound: <codec>*: MP2, E-AC-3, DTS,
-  TrueHD, WMA, ALAC, and AAC with more than two channels.
+  TrueHD, WMA, ALAC, and AAC with more than two channels. AC-3 too when its package is missing.
 - **Tracks:** the first video stream with a decoder (never a cover or attached picture), and the
   sound track the player can decode, preferring mono or stereo to more channels, then the file's
   default track.
+
+## Two packages
+
+| Package | Holds | On the phone |
+|---|---|---|
+| `ffmpeg` | the demuxers, H.264, MPEG-4 Part 2, H.263 and Sorenson, MS-MPEG-4, MPEG-1/2, VP8, MJPEG, Video 1; FLAC, PCM and ADPCM; every parser but HEVC's | preinstalled |
+| `ffmpeg-extra`, *Extra video codecs* | HEVC, Theora, VP6 and AC-3 with its transforms | preinstalled on EL71, E71, S75 and S68. The SGOLD phones get it as a file beside the install files, `…_SGOLD_Extra_video_codecs.pkg89` |
+
+- **When it is opened:** the engine opens `ffmpeg-extra` when the picture or the sound to play is in
+  one of its codecs, and closes it after the last video (`ff_hold_extra()` in `services/video/src/ff.c`). A
+  file that had to be probed (FLV, TS) is then opened again, because the probe uses the decoders.
+- **Without it** such a picture isn't opened: Video says *This video needs the Extra video codecs
+  package*. A picture that does play with AC-3 sound plays silently, with a toast that names the package.
+  Everything else plays as always.
+- **It belongs to one build of `ffmpeg`.** It uses about 135 of FFmpeg's internal functions and
+  tables, listed in `third_party/ffmpeg/package/exports_extra.h`, and their structures. So `ffmpeg` exports a name
+  made from a hash of FFmpeg's sources and build rules (`tools/video/ffmpeg_build.py`), which
+  `ffmpeg-extra` imports. The store refuses to install one for another build, and an update of `ffmpeg`
+  alone leaves the old one *needing a rebuild*; Video then asks for the file of this version. An FW89
+  update that doesn't touch FFmpeg keeps the pair.
+- **Order:** installed first, `ffmpeg-extra` waits for `ffmpeg`. Uninstalling `ffmpeg-extra` changes nothing
+  else. Uninstalling `ffmpeg` lists it among the users.
+- **Moving a codec** between the two: `EXTRA` and `EXTRA_SOURCES` in `tools/video/vendor_ffmpeg.py` with a new
+  run of it, `package/extra.c`, and `extra_codec()` in `services/video/src/engine.c`. The link of
+  `ffmpeg-extra` names what `exports_extra.h` still lacks.
 
 ## How it works
 
@@ -70,8 +95,8 @@ overloaded on a phone.
 - **Leaving the player** for another app closes the file; coming back opens it again, paused at the
   same position. A call and unplugging the headset pause the video, and it stays paused.
   An alarm or a message's tone pauses it too, but it goes on after that, as music does.
-- **The FFmpeg package** is opened with the first video and closed after the last. Meanwhile the
-  store can't write to it.
+- **The FFmpeg packages** are opened with the first video that needs them and closed after the last.
+  Meanwhile the store can't write to them.
 - **Profiles and levels** in Info come from `services/video/src/profile.c`, because FFmpeg's
   `CONFIG_SMALL` leaves its own names out. HE-AAC signalled implicitly shows as LC, and AAC in a
   transport stream shows no profile.
@@ -210,7 +235,7 @@ and its measurements: [display-path.md](display-path.md).
 | Phone | Default |
 |---|---|
 | EL71, E71 | Video-level pictures as VUY words, converted to RGB565 by the display interface's colour matrix, in debug and release images. MJPEG, Microsoft Video 1 and other full-range pictures go directly as RGB565 |
-| S75, S68 | RGB565 through LVGL. Compact view sends an uncovered RGB565 picture directly |
+| S75, S68, C81 | RGB565 through LVGL. Compact view sends an uncovered RGB565 picture directly |
 
 - **Direct LCD (test)** on the S75 turns the colour matrix on until the player closes; **Normal
   display** turns it off. It hasn't been checked on an S75's panel.
@@ -371,8 +396,9 @@ headset and radio on. It prints the summary, the ARM's busy time and the `gfx-st
 
 ## Sizes
 
-In the EL71 debug image: FFmpeg about 1.8 MB of flash and 0.8 MB of static RAM (its VLC tables),
-libopus 106 KB, `services/video` 31 KB, the app and SDK part 7 KB. The larger decoders inside
+In the EL71 debug image: `ffmpeg` 1.4 MB of flash and 740 KB of static RAM (its VLC tables), held while
+a video is open; `ffmpeg-extra` 0.4 MB and 22 KB more, held only while a video needs it;
+libopus 106 KB, `services/video` 31 KB, the app and SDK part 7 KB. The larger parts of
 FFmpeg:
 
 | Part | Flash |
@@ -435,7 +461,8 @@ For files made otherwise: MPEG-4 Part 2 without B-frames at 320 × 240 or less, 
 
 - **Host:** `ctest -R 'video\.'`: `video.engine` (containers and codecs against the system's ffmpeg,
   A/V sync within 100 ms, drops, pacing, seek, damaged files; `FW89_VIDEO_FUZZ=300` for a longer
-  fuzz), `video.memory`, `video.vuy`, `video.opus_silk`, and the assembly against C under qemu-arm
+  fuzz; `test_two_packages`: FFmpeg split as on the phone, the second part there, missing or from
+  another build), `video.memory`, `video.vuy`, `video.opus_silk`, and the assembly against C under qemu-arm
   (`video.arm_blocks`, `arm_simple_idct`, `arm_xvid_idct`, `arm_h264`, `arm_hpel_avg`,
   `arm_vscale`). `ctest ui.video.<board>` checks the screens.
 - **Emulator:** `test/emu/video_test.py --board el71|s75`; `--only` takes `codecs`, `large`,

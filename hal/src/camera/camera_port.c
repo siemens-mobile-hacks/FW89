@@ -39,9 +39,9 @@ static const struct {
 static uint32_t saved[sizeof(cam_pins) / sizeof(cam_pins[0])];
 
 static const struct siecamera_script *candidates(void) {
-#ifdef CAMERA_S75
-	if (fw89_board_is(FW89_PHONE_S75))
-		return CAMERA_S75;
+#ifdef CAMERA_W2182
+	if (fw89_board()->w2182)
+		return CAMERA_W2182;
 #endif
 #ifdef CAMERA_EL71
 	if (fw89_board_is(FW89_PHONE_EL71))
@@ -185,8 +185,8 @@ struct siecamera *hal_camera(void) {
 	if (!list)
 		return NULL;
 	if (!camera.port) {
-#ifdef CAMERA_S75
-		if (list == CAMERA_S75) {
+#ifdef CAMERA_W2182
+		if (list == CAMERA_W2182) {
 			port.i2c = hal_camera_bridge_i2c;
 			camera.port = &port;
 			camera.candidates = list;

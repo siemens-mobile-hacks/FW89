@@ -124,7 +124,7 @@ def make_fixtures(board, data, src):
     """The fixtures in DATA (loaded into /data) from the sources in SRC; returns their table."""
     rng = np.random.default_rng(89)
     fx = {}
-    if board in ('s75', 's68'):  # the S68 runs the S75's DSP stream (D69)
+    if board in ('s75', 's68', 'c81'):  # the S68 and C81 run the S75's DSP stream (D69)
         write_wav(data / 'pipe_s75.wav', 44100, noise(rng, 44100, 8, 2, 800, 1800, 0.5))
         fx['pipeline'] = [('wav', 'pipe_s75.wav')]
         return fx
@@ -583,7 +583,7 @@ def s75_main(a, flash, ref_dir, fx, failures):
 
 def main():
     p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    p.add_argument('--board', required=True, choices=['el71', 's75', 's68'])
+    p.add_argument('--board', required=True, choices=['el71', 's75', 'c81', 's68', 'c81'])
     p.add_argument('--base', help='fullflash (default: $FW89_FULLFLASH_<BOARD>)')
     p.add_argument('--name', help='emulator instance prefix (default: audiod-test-<board>)')
     p.add_argument('--no-build', action='store_true',

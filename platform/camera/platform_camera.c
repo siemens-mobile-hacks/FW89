@@ -1,13 +1,16 @@
 /* SPDX-License-Identifier: MIT */
 /* The camera session over third_party/siecamera (D138): preview, stills, raw dumps. */
 #include <errno.h>
+#include <fcntl.h>
 #include <stdlib.h>
 #include <string.h>
+#include <unistd.h>
 #include <siecamera.h>
 #include <platform/camera.h>
 #include <platform/cpu.h>
 #include <board.h>
 #include <platform/display.h>
+#include <platform/logs.h>
 #include <hal/camera.h>
 #include <hal/os.h>
 
@@ -93,8 +96,8 @@ static void enter(void) {
 }
 
 static bool bridge(void) {
-#if FW89_IMAGE_HAS_S75
-	return fw89_board_is(FW89_PHONE_S75);
+#if FW89_IMAGE_HAS_W2182
+	return fw89_board()->w2182;
 #else
 	return false;
 #endif
@@ -162,7 +165,7 @@ static struct siecamera_area area_in(const struct field *f, const struct siecame
 	        (uint16_t)h, (uint16_t)width, (uint16_t)height};
 }
 
-#if FW89_IMAGE_HAS_S75
+#if FW89_IMAGE_HAS_W2182
 /* The display's bus for the bridge, which shares it, once the screen is drawn whole. */
 static int bridge_bus(void) {
 	for (unsigned ms = 0; display_drawing() && !aborted && ms < DRAWN_WAIT_MS; ms += 2)
@@ -176,8 +179,8 @@ static int session_up(void) {
 	if (!camera)
 		return -ENODEV;
 	int ret;
-#if FW89_IMAGE_HAS_S75
-	if (fw89_board_is(FW89_PHONE_S75)) {
+#if FW89_IMAGE_HAS_W2182
+	if (fw89_board()->w2182) {
 		aborted = false;
 		ret = bridge_bus();
 		if (ret)
@@ -202,8 +205,8 @@ static int session_up(void) {
 
 static int session_down(void) {
 	int ret = 0;
-#if FW89_IMAGE_HAS_S75
-	if (fw89_board_is(FW89_PHONE_S75)) {
+#if FW89_IMAGE_HAS_W2182
+	if (fw89_board()->w2182) {
 		ret = display_bus_acquire();
 		if (ret)
 			return ret;
@@ -267,8 +270,8 @@ static int capture(const struct siecamera_geometry *g, uint8_t **frame, bool ski
 			hal_dma_free(buf);
 		return -ENOMEM;
 	}
-#if FW89_IMAGE_HAS_S75
-	if (fw89_board_is(FW89_PHONE_S75)) {
+#if FW89_IMAGE_HAS_W2182
+	if (fw89_board()->w2182) {
 		*frame = buf;
 		int rc = bridge_bus();
 		if (rc)
@@ -293,8 +296,8 @@ static int capture(const struct siecamera_geometry *g, uint8_t **frame, bool ski
 /* Stills and dumps at the stock's sensor timing (siecamera_video_timing): 1 when it changed, so
    the next frame, partly in the old timing, is skipped. */
 static int still_timing(void) {
-#if FW89_IMAGE_HAS_S75
-	if (fw89_board_is(FW89_PHONE_S75))
+#if FW89_IMAGE_HAS_W2182
+	if (fw89_board()->w2182)
 		return 0;
 #endif
 	int ret = siecamera_capture_cancel(camera);
@@ -381,8 +384,8 @@ static int show(const struct siecamera_area *a, uint16_t *rgb) {
    old one are skipped. */
 static int preview_capture(
         struct siecamera_geometry *g, bool recording, uint8_t **frame, uint64_t *ended) {
-#if FW89_IMAGE_HAS_S75
-	if (fw89_board_is(FW89_PHONE_S75)) {
+#if FW89_IMAGE_HAS_W2182
+	if (fw89_board()->w2182) {
 		*frame = preview;
 		int rc = capture(g, frame, false);
 		*ended = hal_time_us();
@@ -582,7 +585,7 @@ int camera_exposure(int level) {
 	int ret = -EINVAL;
 	if (users && !bridge()) {
 		ret = siecamera_exposure(camera, level);
-#if FW89_IMAGE_HAS_S75
+#if FW89_IMAGE_HAS_W2182
 	} else if (users) {
 		ret = display_bus_acquire();
 		if (!ret) {
@@ -687,13 +690,30 @@ int camera_picture(
 	return ret;
 }
 
+#if FW89_IMAGE_HAS_W2182
+/* For whoever reads the log: the last data refused, as the bridge gave them. */
+static void keep_refused(const uint8_t *data, size_t n) {
+	if (!platform_log_enabled() || platform_log_dir())
+		return;
+	int fd = open(PLATFORM_LOG_DIR "/camera-jpeg.bin", O_WRONLY | O_CREAT | O_TRUNC, 0644);
+	if (fd < 0)
+		return;
+	ssize_t done = 1;
+	for (size_t at = 0; at < n && done > 0; at += (size_t)done)
+		done = write(fd, data + at, n - at);
+	close(fd);
+	hal_log(HAL_LOG_INFO, "camera: refused JPEG kept in the logs%s", done > 0 ? "" : ", not whole");
+}
+#endif
+
 int camera_jpeg(unsigned size, unsigned zoom, enum camera_flash flash,
         const uint8_t reciprocals[128], camera_jpeg_fn fn, void *ctx) {
-#if FW89_IMAGE_HAS_S75
-	/* Once is enough to know that a phone's encoder doesn't do. */
-	static bool useless;
+#if FW89_IMAGE_HAS_W2182
+	/* A photo costs seconds more when the encoder fails: after two in a row it is left alone until
+	 * the next start. */
+	static unsigned failures;
 	/* The bridge encodes whole sensor frames only. */
-	if (!bridge() || size || zoom || useless)
+	if (!bridge() || size || zoom || failures >= 2)
 		return -ENOTSUP;
 	const struct camera_size *s = &camera_sizes[size];
 	enter();
@@ -713,8 +733,15 @@ int camera_jpeg(unsigned size, unsigned zoom, enum camera_flash flash,
 		uint64_t captured = hal_time_us();
 		if (lit)
 			light_out();
-		useless = ret == -ENOTSUP;
+		if (ret == -EBADMSG) {
+			keep_refused(data, n);
+			hal_dma_free(data);
+			ret = -ENOTSUP;
+		}
+		if (ret == -ENOTSUP)
+			failures++;
 		if (!ret) {
+			failures = 0;
 			ret = fn(ctx, s->width, s->height, data, n);
 			hal_dma_free(data);
 			hal_log(HAL_LOG_INFO, "camera: picture %ux%u: capture %lu ms, use %lu ms (%d)",
@@ -745,8 +772,8 @@ int camera_jpeg_file(unsigned size, unsigned zoom, unsigned quality, camera_file
 }
 
 int camera_dump(unsigned size, camera_write_fn write, void *ctx) {
-#if FW89_IMAGE_HAS_S75
-	if (fw89_board_is(FW89_PHONE_S75))
+#if FW89_IMAGE_HAS_W2182
+	if (fw89_board()->w2182)
 		return -ENOTSUP;
 #endif
 	if (size > CAMERA_SIZES || !write)

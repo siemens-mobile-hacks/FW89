@@ -3,6 +3,7 @@
  * SDK calls behind it. */
 #include <stdio.h>
 #include <string.h>
+#include <unistd.h>
 
 #include "../../../ui/sdk/open_file.c"
 
@@ -29,6 +30,7 @@ bool fw89_store_handler(const char *ext, char *name, size_t len) {
 
 static char started[600];
 static int plays_as; /* fw89_media_play_file's answer */
+#define MUSIC "music opened:7"
 static const char *looks_like = "";
 
 int fw89_app_start(const char *id, const char *arg) {
@@ -43,9 +45,15 @@ int fw89_app_start_file(const char *module, const char *arg, char *why, size_t l
 	return fw89_app_start("reader", arg);
 }
 
+static char played[600];
 int fw89_media_play_file(const char *path) {
-	(void)path;
+	snprintf(played, sizeof(played), "%s", path);
 	return plays_as;
+}
+
+int fw89_audio_state_cached(struct fw89_playback *out) {
+	*out = (struct fw89_playback){.track = 7};
+	return 0;
 }
 
 bool fw89_video_name(const char *name) {
@@ -111,17 +119,16 @@ static void test_sound_only(void) {
 	const struct {
 		const char *data;
 		size_t n;
-		const char *app;
-	} cases[] = {{sound, sizeof(sound) - 1, "music now-playing:"},
-	        {subtitled, sizeof(subtitled) - 1, "music now-playing:"},
+		const char *app; /* NULL: Music */
+	} cases[] = {{sound, sizeof(sound) - 1, NULL}, {subtitled, sizeof(subtitled) - 1, NULL},
 	        {both, sizeof(both) - 1, "video "}, {none, sizeof(none) - 1, "video "},
 	        /* Damaged: Video says so. */
 	        {sound, sizeof(sound) - 9, "video "}, {sound, 40, "video "}, {"", 0, "video "},
 	        {"\0\0\0\0\0\0\0\0\0\0\0\0", 12, "video "}, {"RIFF\1\2\3\4AVI ", 12, "video "}};
-	plays_as = 1;
 	for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
 		const char *path = file("open-file.mp4", cases[i].data, cases[i].n);
-		snprintf(want, sizeof(want), "%s%s", cases[i].app, path);
+		snprintf(want, sizeof(want), "%s%s", cases[i].app ? cases[i].app : MUSIC,
+		        cases[i].app ? path : "");
 		OPENS(path, want);
 	}
 	remove(file("open-file.mp4", "", 0));
@@ -134,12 +141,11 @@ static void test_srt(void) {
 
 	CHECK_INT(fw89_file_kind("open-file.srt"), FW89_FILE_OTHER);
 	CHECK_INT(fw89_file_kind(path), FW89_FILE_AUDIO);
-	plays_as = 1;
-	snprintf(want, sizeof(want), "music now-playing:%s", path);
-	OPENS(path, want);
+	OPENS(path, MUSIC);
+	CHECK_INT(strcmp(played, path), 0);
 	path = file("open-file.srt", "SRTF\372\377\1\0\270\1\144\0\371\377\2\0", 16);
 	CHECK_INT(fw89_file_kind(path), FW89_FILE_AUDIO);
-	OPENS(path, want);
+	OPENS(path, MUSIC);
 	path = file("open-file.srt", "1\n00:00:01,000 --> 00:00:02,000\nSRTF\n", 38);
 	CHECK_INT(fw89_file_kind(path), FW89_FILE_OTHER);
 	snprintf(want, sizeof(want), "viewer %s", path);
@@ -163,11 +169,11 @@ int main(void) {
 	CHECK_INT(fw89_file_kind("mp3"), FW89_FILE_OTHER);
 	CHECK_INT(fw89_file_kind(""), FW89_FILE_OTHER);
 
-	OPENS("/card/a.mp3", "music now-song:/card/a.mp3");
-	plays_as = 1; /* not in the library */
-	OPENS("/card/a.mp3", "music now-playing:/card/a.mp3");
+	CHECK_INT(fw89_file_kind("book.m4b"), FW89_FILE_AUDIO);
+	OPENS("/card/a.mp3", MUSIC);
 	plays_as = -EIO;
 	REFUSES("/card/a.mp3", -EIO);
+	plays_as = 0;
 	OPENS("/card/a.PDF", "pdfviewer /card/a.PDF");
 	OPENS("/card/a.pdf.zip", "archives /card/a.pdf.zip");
 	OPENS("/data/a.TAR.GZ", "archives /data/a.TAR.GZ");

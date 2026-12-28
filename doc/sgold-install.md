@@ -9,19 +9,24 @@ CX75, M75, SK65). They hold nothing of a phone's own, so nobody has to make them
 `tools/kit.py --board s66` writes them to `flasher/sgold-132x176/`; by hand:
 
 ```sh
-python3 tools/sgold/universal.py --image build/sgold-132x176/fw89-sgold-132x176.img --apps apps.bin --out DIR
+python3 tools/sgold/universal.py --image build/sgold-132x176/fw89-sgold-132x176.img \
+    --apps apps.bin --apps-b apps-b.bin --out DIR
 ```
 
 | Order | File | From Address | When | Phones |
 |---|---|---|---|---|
 | 1 | `FW89-<rev>_SGOLD_Firmware_From_0084.bin` | 0x00840000 | every version | all |
 | 2 | `FW89-<rev>_SGOLD_Apps-only_S66-…-SL65_From_0100.bin` | 0x01000000 | every version | **only** those in its name: S66, S65, SP65, CX65, CX70, M65, C65, C6V, C72, SL65 |
+| 2 | `FW89-<rev>_SGOLD_Agave-FFmpeg-only_C75-…-SK65_From_00E0.bin` | 0x00E00000 | every version | **only** those in its name: C75, ME75, CF75, CX75, M75, SK65 |
 | 3 | `FW89_SGOLD_Start-1_From_0008.bin` | 0x00080000 | once per phone, at the first install | all |
 
-The apps file holds Music, Java, Video and the other apps and ends with the crash log's blank sector. On the other phones
-(C75, ME75, CF75, CX75, M75, SK65) this place holds the user's files: **never write the apps file there.** They get the
-apps from `…_SGOLD_Apps.pkg89` and `…_SGOLD_Java.pkg89`, opened in Files. **Copy these to the phone while it still runs the stock:**
-FW89 has no Bluetooth, USB drive or card there yet to bring them in later.
+Each phone gets one of the two files numbered 2. The apps file holds Music, Java, Video and the other apps. On the other phones
+(C75, ME75, CF75, CX75, M75, SK65) this place holds the user's files: **never write the apps file there.** Their own file
+has Agave and FFmpeg (MP4, Xvid and more), which the phone has no memory to install itself. It covers only
+program code of their stocks, no user files or calibration, and erases apps FW89 has put there. **On a phone of the first group it would erase calibration data: never
+write it there.** They get the other apps from `…_SGOLD_Apps.pkg89` and `…_SGOLD_Java.pkg89`, opened in Files. **Copy these to the phone while it still runs the stock:**
+FW89's own USB drive, memory card and, where the phone has it, Bluetooth should bring them in later too, but on these phones
+they have only run in the emulator.
 
 The Start is the small piece the phone starts FW89 with ([sgold-start.md](sgold-start.md)). It has a number instead of a
 version because it is the same in every build. At the first install it goes last: until then the phone has the stock's own
@@ -47,7 +52,7 @@ Never write the `.img` or an emulator's flash: they have a hole over the phone's
 ## A new version
 
 Easiest is `FW89-<rev>_SGOLD.upd89`, opened in Files on the phone ([updates.md](updates.md#sgold)). By cable write the new
-**Firmware** file, and on the phones of its name the Apps file of the same build. The Start stays.
+**Firmware** file and the apps file of the same build that has the phone in its name. The Start stays.
 
 This is safe to repeat: if the write is cut off, the Start sees that the firmware isn't whole and switches the phone off
 instead of running it. Then **the phone seems dead**: the power key does nothing visible. Connect the cable and write the
@@ -77,6 +82,7 @@ As long as the drives weren't erased, write these ranges of the backup, the one 
 | 0x01000000 | 0x00800000 | those of the apps file |
 | 0x000A0000 | 0x00160000 | C75, ME75, CF75, CX75, M75, SK65 |
 | 0x00220000 | 0x005E0000 | C75, ME75, CF75, CX75, M75, SK65 |
+| 0x00E00000 | 0x00400000 | C75, ME75, CF75, CX75, M75, SK65 |
 | 0x00080000 | 0x00020000 | all |
 
 After **Erase drives** the stock's volumes are gone too: [s66-flasher.md](s66-flasher.md#return-to-stock) has the way back

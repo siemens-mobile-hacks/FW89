@@ -1,7 +1,7 @@
 # What SGOLD phones don't have yet
 
 The gaps between FW89 on the SGOLD phones (PMB8875, image `sgold-132x176`) and on the SGOLD2 phones
-(EL71, E71, S75, S68). The rule is [D117](decisions.md): SGOLD images get everything their hardware
+(EL71, E71, S75, S68, C81). The rule is [D117](decisions.md): SGOLD images get everything their hardware
 and stock allow, new work lands on both families together, and an exception names its reason here.
 What isn't listed is the same on both. A gap that closes is removed from this list; its number isn't
 reused.
@@ -31,8 +31,8 @@ Started by its charger alone, a phone FW89 knows only charges
 | Sound path | stereo PCM, speaker and headset, DSP decoders | mono at 16 kHz, speaker and headset, over the DSP's IMA transport; MP3 and AAC decoded by the ARM; MIDI on the DSP | |
 | Low and empty battery alerts, automatic switch-off | yes | yes, at voltages of FW89's own; not on a phone no board knows ([above](#battery-protection)) | a real battery running out |
 | Charge-only start | yes | yes; emulator only | a phone: a start by the charger, and a switch-off with it in |
-| Web browser | Agave, preinstalled ([browser.md](browser.md)) | over GPRS, and over Bluetooth on the phones that have it, from an apps file made on the PC: on the phone itself its installation runs out of memory ([browser.md](browser.md)) | room in the apps area; an installation that needs less memory |
-| Archives app | preinstalled | to be installed from its file, after another app is removed if there is no room | room in the apps area |
+| Web browser | Agave, preinstalled ([browser.md](browser.md)) | over GPRS, and over Bluetooth on the phones that have it; in the apps file of each layout; a running phone can't install it | memory for its install |
+| Chinese, Japanese and Korean text | the font preinstalled | boxes until the font is installed from its file, after an app is removed if there is no room | room in the apps area |
 | Card paging | RAM images | no | |
 | FW89 started from the memory card under the stock ([ramboot.md](ramboot.md#from-the-memory-card-s75-v47-el71-v45)) | EL71 v45, S75 v47 | no | a patch for each stock version |
 | Debug RAM image | yes | no: 8 MiB must hold everything | |

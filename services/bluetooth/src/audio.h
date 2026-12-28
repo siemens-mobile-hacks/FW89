@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: MIT */
 #pragma once
-#include <bluetooth/audio.h>
+#include "avrcp.h"
 #include <stdbool.h>
 
 int avdtp_command(const uint8_t *in, size_t n, uint8_t out[20], bool media);
@@ -43,7 +43,8 @@ int avdtp_response(struct avdtp_client *client, const uint8_t *p, size_t n, uint
 /* Of the stream that plays; leaves them alone without one. kbps: what goes out now, 0 unknown. */
 void avdtp_format(unsigned *rate, bool *aac, unsigned *kbps);
 
-enum { AVRCP_REPLY = 70 }; /* seven attributes without a value (attributes()) */
+/* The largest packet the sink takes, before its first command. */
+void avrcp_room(size_t mtu);
 /* What the phone has to say to the sink, up to AVRCP_REPLY bytes. */
 int avrcp_poll(uint8_t *out);
 void avrcp_closed(void);

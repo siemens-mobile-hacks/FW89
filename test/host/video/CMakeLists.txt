@@ -29,10 +29,47 @@ target_link_options(vidtool PRIVATE ${FW89_SANITIZE}
 	-Wl,--wrap=avcodec_flush_buffers -Wl,--wrap=fsync)
 target_include_directories(vidtool PRIVATE "${FW89_ROOT}/test/host/audio"
 	"${FW89_ROOT}/services/audiod/src" "${FW89_ROOT}/services/video/src")
-target_link_libraries(vidtool PRIVATE fw89_video fw89_ffmpeg fw89_audiod fw89_bus m)
+target_link_libraries(vidtool PRIVATE fw89_video fw89_ffmpeg fw89_audiod fw89_bus m ${CMAKE_DL_LIBS})
+
+# FFmpeg as the phone's two packages (third_party/ffmpeg/package): libraries that vidtool opens with
+# FW89_FFMPEG_LIB and FW89_FFMPEG_EXTRA_LIB. ffextra_old was made for other sources than ffmain.
+set(_ff "${FW89_ROOT}/third_party/ffmpeg")
+include("${_ff}/sources.cmake")
+set_target_properties(fw89_ffmpeg PROPERTIES POSITION_INDEPENDENT_CODE ON)
+# libavutil/attributes_internal.h then hides no name from the other library.
+target_compile_options(fw89_ffmpeg PRIVATE -U__ELF__)
+set(_objects "$<TARGET_OBJECTS:fw89_ffmpeg>")
+list(TRANSFORM FFMPEG_EXTRA_SOURCES_HOST REPLACE "\\." "[.]" OUTPUT_VARIABLE _extra)
+list(JOIN _extra "|" _extra)
+set(_shared "src/libavcodec/aom_film_grain[.]c")
+set(_lists "src/libavcodec/(allcodecs|parsers)[.]c")
+file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/ffbuild.c"
+	"#include \"ffmpeg_build.h\"\nconst char FW89_FFMPEG_BUILD[] = \"\";\n")
+add_library(ffmain MODULE "${CMAKE_CURRENT_BINARY_DIR}/ffbuild.c" "${_ff}/src/libavcodec/allcodecs.c"
+	"${_ff}/src/libavcodec/parsers.c"
+	"$<FILTER:${_objects},EXCLUDE,${_extra}|${_lists}>"
+	"$<FILTER:${_objects},INCLUDE,${_shared}>")
+foreach(_lib ffextra ffextra_old)
+	add_library(${_lib} MODULE "${_ff}/package/extra.c" "$<FILTER:${_objects},INCLUDE,${_extra}>")
+endforeach()
+target_compile_definitions(ffextra_old PRIVATE FW89_FFMPEG_BUILD=fw89_ffmpeg_build_other)
+foreach(_lib ffmain ffextra ffextra_old)
+	add_dependencies(${_lib} fw89_ffmpeg_build)
+	set_target_properties(${_lib} PROPERTIES C_STANDARD 17 C_EXTENSIONS ON PREFIX "")
+	target_include_directories(${_lib} PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/ffmpeg"
+		$<TARGET_PROPERTY:fw89_ffmpeg,INCLUDE_DIRECTORIES>)
+	target_compile_definitions(${_lib} PRIVATE $<TARGET_PROPERTY:fw89_ffmpeg,COMPILE_DEFINITIONS>
+		FW89_LAVC_SPLIT=1)
+	target_compile_options(${_lib} PRIVATE -g -w ${FW89_ASAN})
+	target_link_options(${_lib} PRIVATE ${FW89_ASAN} -Wl,-Bsymbolic)
+	target_link_libraries(${_lib} PRIVATE m)
+endforeach()
 
 set(FW89_VIDEO_ENV
 	"VIDTOOL=$<TARGET_FILE:vidtool>"
+	"FFMAIN=$<TARGET_FILE:ffmain>"
+	"FFEXTRA=$<TARGET_FILE:ffextra>"
+	"FFEXTRA_OLD=$<TARGET_FILE:ffextra_old>"
 	"FW89_VIDEO_WORK=${CMAKE_BINARY_DIR}/video-work"
 	"FW89_ROOT=${FW89_ROOT}"
 	"ASAN_OPTIONS=detect_leaks=1:exitcode=99"

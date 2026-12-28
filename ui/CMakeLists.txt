@@ -34,7 +34,7 @@ if(FW89_SGOLD_SHELL)
 	foreach(service audiod mediad powerd telephony storaged)
 		target_include_directories(fw89_ui PRIVATE "${FW89_ROOT}/services/${service}/include")
 	endforeach()
-	foreach(lib bus settings safefile)
+	foreach(lib bus settings safefile tags)
 		target_include_directories(fw89_ui PRIVATE "${FW89_ROOT}/lib/${lib}/include")
 	endforeach()
 	target_link_libraries(fw89_ui PUBLIC fw89_sdk PRIVATE fw89_sdk_impl fw89_bus fw89_ui_assets fw89_lvgl
@@ -59,7 +59,7 @@ if(FW89_TELEPHONY)
 endif()
 if(NOT FW89_SGOLD_SHELL AND NOT (FW89_SGOLD_FULL AND FW89_RAMBOOT))
 	# The updater (os/updater, doc/updates.md), which tools/fw89.py builds before the image.
-	set(updater "${FW89_OUT}/updater/updater.bin")
+	set(updater "${FW89_OUT}/updater/updater.z")
 	set(updater_asm "${CMAKE_CURRENT_BINARY_DIR}/updater_data.S")
 	file(CONFIGURE OUTPUT "${updater_asm}" @ONLY CONTENT [[
 	.section .rodata.updater_program, "a"

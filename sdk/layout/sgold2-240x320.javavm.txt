@@ -1466,7 +1466,7 @@
 .rodata libfw89_javavm.a m3g.c.obj .rodata.plane_dist 0x3a4e8 12
 .rodata libfw89_javavm.a m3g.c.obj .rodata.put.isra 0x3a500 8
 .rodata libfw89_javavm.a m3g.c.obj .rodata.tex_apply 0x3a4f4 12
-.rodata libfw89_javavm.a m3g_kni.c.obj .rodata.Java_fw89_m3g_Render_inflate.str1 0x323f4 20
+.rodata libfw89_javavm.a m3g_kni.c.obj .rodata.attr 0x40d58 24
 .rodata libfw89_javavm.a m3g_kni.c.obj .rodata.str1 0x32408 212
 .rodata libfw89_javavm.a m3g_kni.c.obj .rodata.table 0x324dc 60
 .rodata libfw89_javavm.a midp.c.obj .rodata.Java_fw89_midp_Native_keyScan.str1 0x27668 32
@@ -3489,7 +3489,6 @@
 .text libjvm.a _MergedSrc003.o .text.Java_jobject_unimplemented 0x23f6c 144
 .text libjvm.a _MergedSrc003.o .text.Java_jshort_unimplemented 0x23db8 144
 .text libjvm.a _MergedSrc003.o .text.Java_void_unimplemented 0x24128 140
-.text libjvm.a _MergedSrc003.o .text.KNI_FindClass 0x278c8 504
 .text libjvm.a _MergedSrc003.o .text.KNI_GetArrayLength 0x232d4 24
 .text libjvm.a _MergedSrc003.o .text.KNI_GetParameterAsBoolean 0x23308 24
 .text libjvm.a _MergedSrc003.o .text.KNI_GetParameterAsInt 0x23320 24
@@ -3497,7 +3496,6 @@
 .text libjvm.a _MergedSrc003.o .text.KNI_GetParameterAsObject 0x23358 28
 .text libjvm.a _MergedSrc003.o .text.KNI_GetStringLength 0x2323c 24
 .text libjvm.a _MergedSrc003.o .text.KNI_GetStringRegion 0x23254 56
-.text libjvm.a _MergedSrc003.o .text.KNI_IsInstanceOf 0x231c8 88
 .text libjvm.a _MergedSrc003.o .text.KNI_IsSameObject 0x23220 28
 .text libjvm.a _MergedSrc003.o .text.KNI_NewStringUTF 0x2328c 72
 .text libjvm.a _MergedSrc003.o .text.KNI_SetObjectArrayElement 0x232ec 28

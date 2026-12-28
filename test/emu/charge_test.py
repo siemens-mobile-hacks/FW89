@@ -33,7 +33,7 @@ Every phone (EL71, S75, S68; their stocks' charging is decoded, charging.md fact
 The EL71's stock clears, then sets (two writes); the S75's and S68's writes its shadow's value
 once (charging.md fact 66). Both end with the same bits and the same GPIO 44 sequence.
 
-  test/emu/charge_test.py --board el71|e71|s75|s68 [--name PREFIX] [--no-build] [--shots DIR]
+  test/emu/charge_test.py --board el71|e71|s75|s68|c81 [--name PREFIX] [--no-build] [--shots DIR]
 """
 import argparse
 import os
@@ -156,7 +156,7 @@ def press(phone, *keys):
 
 
 def check_charge(phone, failures):
-    steps = 1 if phone.board in ('s75', 's68') else 2
+    steps = 1 if phone.board in ('s75', 's68', 'c81') else 2
     if not phone.command('test-cfg trace=1', rb'test-cfg: (OK|FAIL)[^\r\n]*' + NL):
         failures.append('test-cfg: no answer')
     # 1. pulsed, code 5
@@ -168,8 +168,8 @@ def check_charge(phone, failures):
         emu.phone_sleep(phone.name, 3)
         w = control_writes(phone, t0)
         print(f'pulsed: CHARGE_CONTROL writes {[hex(v) for v in w]}', flush=True)
-        # The EL71: the clear and the empty set, two read-modify-writes; the S75 and S68: their
-        # shadow's value once (charging.md fact 66)
+        # The EL71: the clear and the empty set, two read-modify-writes; the S75, S68 and C81:
+        # their shadow's value once (charging.md fact 66)
         if len(w) != steps or any(v & 0x90 for v in w):
             failures.append(f'pulsed: CHARGE_CONTROL {w}, expected {steps} write(s) '
                             'with bits 7 and 4 clear (code 5)')
@@ -407,7 +407,7 @@ def boot(phone, flash, failures):
 
 def main():
     p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    p.add_argument('--board', required=True, choices=['el71', 'e71', 's75', 's68'])
+    p.add_argument('--board', required=True, choices=['el71', 'e71', 's75', 'c81', 's68', 'c81'])
     p.add_argument('--base', help='fullflash (default: $FW89_FULLFLASH_<BOARD>)')
     p.add_argument('--name', help='instance name (default: charge-test-<board>)')
     p.add_argument('--no-build', action='store_true', help='use the existing image')

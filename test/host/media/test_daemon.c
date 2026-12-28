@@ -19,6 +19,7 @@
 #include "audiod/audiod.h"
 #include "bus/bus.h"
 #include "mediad/daemon.h"
+#include "mediad/folder.h"
 #include "mediad/index.h"
 #include "storaged/storaged.h"
 
@@ -71,6 +72,7 @@ int fsync(int fd) {
 
 static struct bus *ab;
 static pthread_mutex_t mu = PTHREAD_MUTEX_INITIALIZER;
+static char paths[2][512]; /* of the slots */
 static uint32_t ids = UINT32_MAX - 2, cur; /* the numbers wrap during the test */
 static atomic_bool quit, card_used, refuse;
 static atomic_uint stops, preloads, at_ms, started_at;
@@ -116,8 +118,18 @@ static void *audiod_main(void *arg) {
 		struct audiod_msg q;
 		struct audiod_status st = {0};
 		memcpy(&q, m.data, sizeof(q));
+		if (m.h.type == AUDIOD_REQ_PATH && q.u.part.slot < 2 &&
+		        q.u.part.offset + (size_t)q.u.part.len < sizeof(paths[0])) {
+			pthread_mutex_lock(&mu);
+			char *to = paths[q.u.part.slot] + q.u.part.offset;
+			memcpy(to, q.u.part.data, q.u.part.len);
+			to[q.u.part.len] = 0;
+			pthread_mutex_unlock(&mu);
+		}
 		/* As with a MIDI file that can't be read: the song before plays on. */
-		if (m.h.type == AUDIOD_REQ_OPEN && refuse) {
+		if (m.h.type == AUDIOD_REQ_OPEN &&
+		        (refuse || (q.u.open.slot < 2 && strstr(paths[q.u.open.slot], "bad")))) {
+			sleep_ms(refuse ? 0 : 20);
 			bus_reply(ab, &m, -EIO, NULL, 0);
 			continue;
 		}
@@ -601,6 +613,111 @@ static void test_card_pulled(void) {
 	CHECK(n.u.now.len == CARD && n.u.now.pos == 2 && n.u.now.state == MEDIAD_PLAYING);
 }
 
+static struct mediad_msg play_file(const char *path) {
+	size_t n = strlen(path);
+	for (size_t at = 0; at < n; at += MEDIAD_PART_MAX) {
+		struct mediad_msg q = {.u.part.offset = (uint32_t)at};
+		memcpy(q.u.part.text, path + at, n - at < MEDIAD_PART_MAX ? n - at : MEDIAD_PART_MAX);
+		CHECK(call(MEDIAD_REQ_PATH, q).status == 0);
+	}
+	return call(MEDIAD_REQ_PLAY_FILE, (struct mediad_msg){.u.item.id = mdx_path_hash(path, MDX_HASH_INIT)});
+}
+
+static bool opened(const char *name) {
+	for (int i = 0; i < 100; i++) {
+		pthread_mutex_lock(&mu);
+		const char *slash = strrchr(paths[0], '/');
+		bool there = slash && !strcmp(slash + 1, name) && cur;
+		pthread_mutex_unlock(&mu);
+		if (there)
+			return true;
+		sleep_ms(50);
+	}
+	return false;
+}
+
+static void put_file(const char *dir, const char *name) {
+	char path[600];
+	snprintf(path, sizeof(path), "%s/%s", dir, name);
+	FILE *f = fopen(path, "w");
+	CHECK(f != NULL);
+	if (f)
+		fclose(f);
+}
+
+#define BAD 60
+
+/* A folder outside the library: files that can't be opened are passed over, and mediad answers
+ * meanwhile. */
+static void test_folder(const char *work) {
+	char dir[300], path[600], name[32];
+	snprintf(dir, sizeof(dir), "%s/folder", work);
+	mkdir(dir, 0755);
+	put_file(dir, "a.mp3");
+	put_file(dir, "b.mid");
+	put_file(dir, "z.mp3");
+	put_file(dir, "z.txt");
+	for (int i = 0; i < BAD; i++) {
+		snprintf(name, sizeof(name), "c-bad%02d.mp3", i);
+		put_file(dir, name);
+	}
+	at_ms = 0;
+	snprintf(path, sizeof(path), "%s/a.mp3", dir);
+	struct mediad_msg r = play_file(path);
+	CHECK(r.status == 0 && mediad_is_file(r.u.now.track));
+	/* Asked before the folder can be read. */
+	ask(MEDIAD_REQ_NEXT);
+	CHECK(opened("b.mid"));
+	CHECK(reaches(MEDIAD_PLAYING, 1));
+	CHECK(ask(MEDIAD_REQ_NOW).u.now.len == BAD + 3);
+	sleep_ms(300);
+	ask(MEDIAD_REQ_NEXT);
+	long long worst = 0, from = real_ms();
+	while (real_ms() - from < 600) {
+		long long t = real_ms();
+		ask(MEDIAD_REQ_STATUS);
+		if (real_ms() - t > worst)
+			worst = real_ms() - t;
+	}
+	CHECK(worst < 500); /* all of them take 1200 ms */
+	CHECK(opened("z.mp3"));
+	CHECK(reaches(MEDIAD_PLAYING, BAD + 2));
+	/* Parts of another path than the one asked for. */
+	CHECK(call(MEDIAD_REQ_PLAY_FILE, (struct mediad_msg){.u.item.id = 1}).status != 0);
+	CHECK(ask(MEDIAD_REQ_NOW).u.now.len == BAD + 3);
+	/* A library view takes the folder's place. */
+	play_from(2);
+	CHECK(ask(MEDIAD_REQ_NOW).u.now.len == SONGS);
+}
+
+/* The card's folder is the queue when the card is pulled. */
+static void test_folder_pulled(void) {
+	char away[sizeof(MEDIAD_ROOT_CARD) + 8], path[300], name[16];
+	snprintf(away, sizeof(away), "%s-away", MEDIAD_ROOT_CARD);
+	snprintf(name, sizeof(name), "s%02u.mp3", CARD + 1);
+	snprintf(path, sizeof(path), "%s/%s", MEDIAD_ROOT_CARD, name);
+	CHECK(play_file(path).status == 0);
+	CHECK(opened(name) && reaches(MEDIAD_PLAYING, 1));
+	sleep_ms(300);
+	state_event(AUDIOD_PLAYING, now_open(), at_ms = 12000);
+	sleep_ms(200);
+	CHECK(rename(MEDIAD_ROOT_CARD, away) == 0);
+	refuse = true;
+	read_fails();
+	storage_event(STORAGED_EVT_REMOVED, STORAGED_NONE);
+	CHECK(reaches(MEDIAD_STOPPED, 1));
+	skew += 20000;
+	CHECK(tracks(CARD));
+	struct mediad_msg n = ask(MEDIAD_REQ_NOW);
+	CHECK(n.u.now.len == SONGS - CARD && n.u.now.pos == 1 && n.u.now.position_ms == 12000);
+	refuse = false;
+	CHECK(rename(away, MEDIAD_ROOT_CARD) == 0);
+	storage_event(STORAGED_EVT_MOUNTED, STORAGED_MOUNTED);
+	CHECK(tracks(SONGS));
+	CHECK(plays_on(1, 12000));
+	CHECK(ask(MEDIAD_REQ_NOW).u.now.len == SONGS - CARD);
+}
+
 int main(int argc, char **argv) {
 	pthread_t thread;
 	char path[300], prefix[24];
@@ -659,6 +776,8 @@ int main(int argc, char **argv) {
 		test_open_fails();
 		test_card_drops();
 		test_card_pulled();
+		test_folder(argv[1]);
+		test_folder_pulled();
 	}
 	mediad_stop();
 	quit = true;

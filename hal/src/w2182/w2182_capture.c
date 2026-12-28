@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: MIT */
 #include <errno.h>
 #include <stddef.h>
-#include <string.h>
+#include <stdlib.h>
 #include "w2182-capture.h"
 
 #define STEP_US          100u
@@ -197,6 +197,34 @@ unsigned int w2182_memory_differs(const struct w2182_io *io, uint32_t address, u
 	return differs;
 }
 
+static bool lone(const uint8_t *p) {
+	int before = p[-1], after = p[1], middle = (before + after) / 2;
+	return abs(before - after) <= 16 && abs(p[0] - middle) > 40;
+}
+
+void w2182_view_check(const struct w2182_io *io, uint32_t *work, struct w2182_view_check *out) {
+	uint32_t *again = work + W2182_CHECK_WORDS / 2, address = W2182_VIEW_BASE;
+	const uint8_t *row = (const uint8_t *)work;
+	*out = (struct w2182_view_check){0};
+	w2182_burst(io, true);
+	for (unsigned int plane = 0; plane < 3; plane++) {
+		unsigned int width = plane ? 160 : 320, rows = plane ? 120 : 240;
+		for (unsigned int y = 0; y < rows; y++, address += width) {
+			w2182_memory_read(io, address, work, width / 4);
+			w2182_memory_read(io, address, again, width / 4);
+			for (unsigned int i = 0; i < width / 4; i++)
+				out->changed += work[i] != again[i];
+			for (unsigned int x = 1; x < width - 1; x++) {
+				if (lone(row + x)) {
+					out->lone[plane]++;
+					out->places[(address + x) % 16]++;
+				}
+			}
+		}
+	}
+	w2182_burst(io, false);
+}
+
 /* --- Capture -------------------------------------------------------------------------------- */
 
 static void acknowledge(const struct w2182_io *io) {
@@ -256,6 +284,18 @@ static void output_bank(
 	wr(io, 0x1360 + n * 12, base ? base + w * h * 5 / 4 : 0);
 }
 
+#define ZOOM_1_1    0x110u
+#define VIEW_HALVED 0x100u
+
+static void run(const struct w2182_io *io, unsigned int width, uint32_t control) {
+	wr(io, 0xc24, 0);
+	wr(io, 0xc10, control);
+	wr(io, 0xc10, control | 4);
+	acknowledge(io);
+	wr(io, 0x80c, width << 17);
+	wr(io, 0x820, 1);
+}
+
 /* width x height from the sensor to w x h in SDRAM: the same, or half of it. */
 static void configure(const struct w2182_io *io, unsigned int width, unsigned int height,
         unsigned int w, unsigned int h, bool view) {
@@ -295,9 +335,8 @@ static void configure(const struct w2182_io *io, unsigned int width, unsigned in
 	wr(io, 0x13dc, 0xf000f);
 	wr(io, 0x13e0, 8);
 	wr(io, 0x13e4, 0);
-	/* The zoom stage, at 1:1, only in the viewfinder: a whole line of 1280 never goes through it.
-	 */
-	wr(io, 0xc28, view ? 0x110 : 0);
+	/* The zoom stage only in the viewfinder: a whole line of 1280 never goes through it. */
+	wr(io, 0xc28, view ? ZOOM_1_1 : 0);
 	wr(io, 0x13ec, view ? 0x56 : 0);
 	wr(io, 0x1354, 0x60060);
 	output_bank(io, 0, view ? W2182_VIEW_BASE : W2182_STILL_BASE, w, h);
@@ -308,17 +347,17 @@ static void configure(const struct w2182_io *io, unsigned int width, unsigned in
 	wr(io, 0x138c, ((h - 1) << 16) | (w - 1));
 	wr(io, 0x1390, view ? 0x70007 : 0xf000f);
 	wr(io, 0x1394, 8);
-	wr(io, 0xc24, 0);
-	uint32_t control = 0x886050 | (view ? 0x100 : 0);
-	wr(io, 0xc10, control);
-	wr(io, 0xc10, control | 4);
-	acknowledge(io);
-	wr(io, 0x80c, width << 17);
-	wr(io, 0x820, 1);
+	run(io, width, 0x886050 | (view ? VIEW_HALVED : 0));
 }
 
 void w2182_view_start(const struct w2182_io *io) {
 	configure(io, 640, 480, 320, 240, true);
+}
+
+void w2182_view_again(const struct w2182_io *io) {
+	/* w2182_capture_stop took the zoom stage and the scaler's mode out. */
+	wr(io, 0xc28, ZOOM_1_1);
+	run(io, 640, 0x886050 | VIEW_HALVED);
 }
 
 /* Until the one frame is in memory and the capture has stopped. */
@@ -428,17 +467,12 @@ int w2182_jpeg_encode(const struct w2182_io *io, unsigned int w, unsigned int h,
         const uint8_t reciprocals[128], const volatile bool *abort, struct w2182_jpeg *out) {
 	const uint32_t done = W2182_BANK_DONE(0) | W2182_STATUS_IDLE | W2182_BANK_ANY;
 	*out = (struct w2182_jpeg){0};
-	wr(io, SOFT_RESET, SOFT_RESET_JPEG);
-	io->sleep_ms(RESET_MS);
-	wr(io, SOFT_RESET, 0);
-	io->sleep_ms(SETTLE_MS);
-	wr(io, 0xc28, 0);
+	reset(io);
 	/* Bit 14 of 0xC10 selects the table that 0xC14 fills. */
 	wr(io, 0xc10, 0);
 	divisors(io, reciprocals);
 	wr(io, 0xc10, 0x4000);
 	divisors(io, reciprocals + 64);
-	wr(io, 0xc2c, 0x2a15);
 	wr(io, 0xc10, 0x6000);
 	wr(io, 0xc10, 0x86000);
 	wr(io, 0xc10, 0x886000);
@@ -500,19 +534,4 @@ int w2182_jpeg_encode(const struct w2182_io *io, unsigned int w, unsigned int h,
 	if (!ret && (out->bytes < 4 || out->bytes > w * h))
 		ret = -EIO;
 	return ret;
-}
-
-bool w2182_jpeg_plausible(const uint8_t *data, uint32_t n) {
-	if (n < 4 || data[n - 2] != 0xff || data[n - 1] != 0xd9)
-		return false;
-	const uint8_t *end = data + n - 2, *p = data;
-	/* The stream is filled up to whole words with FF before the marker. */
-	while (end > data && end[-1] == 0xff)
-		end--;
-	while ((p = memchr(p, 0xff, (size_t)(end - p)))) {
-		if (p + 1 == end || p[1])
-			return false;
-		p += 2;
-	}
-	return true;
 }

@@ -56,7 +56,7 @@ def check_screen(phone, state, label=None):
         emu.phone_sleep(phone.name, 1)
         assert emu_ok('shot', phone.name, out)
         with Image.open(out) as screen:
-            assert screen.size == ((240, 320) if phone.board == 'el71' else (132, 176))
+            assert screen.size == ((240, 320) if phone.board in ('el71', 'e71') else (132, 176))
         return
     # The connected screen now shows the peer name and two addresses.
     # Keep Disconnect pixel-exact, excluding the scrollbar.
@@ -188,8 +188,8 @@ def walk(phone, path, addr):
         if expected and phone.path != expected:
             raise RuntimeError(f'expected {expected}, saw {phone.path}')
 
-    # Settings is last in the debug menu, Bluetooth is last in Settings.
-    keys('center', 'hash', 'up', 'center')
+    # Settings is last in the debug menu, Bluetooth is first in Settings.
+    keys('center', 'hash', 'center')
     check_screen(phone, 'off')
     only_peer = {(addr, 'FW89-peer')}
     both = only_peer | {('00:aa:01:01:00:42', f'FW89 {phone.board.upper()}')}
@@ -276,7 +276,7 @@ def walk(phone, path, addr):
 def main():
     global UPDATE
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--board', choices=['el71', 's75', 's66'], default='el71')
+    parser.add_argument('--board', choices=['el71', 's75', 'c81', 's66'], default='el71')
     parser.add_argument('--name', default='bluetooth-el71')
     parser.add_argument('--no-build', action='store_true')
     parser.add_argument('--flash', type=Path, help='prebuilt debug emulator flash')

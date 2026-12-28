@@ -19,7 +19,7 @@ the phone has registered on the emulator's cell (layer 1 holds 52 MHz until then
   - after "fw89 java stop" the request is gone.
 The instance is always stopped; the serial log is build/run/<name>/serial.log.
 
-  test/emu/java_hidden_test.py --board el71|s75|s68 [--name NAME] [--no-build]
+  test/emu/java_hidden_test.py --board el71|s75|s68|c81 [--name NAME] [--no-build]
 """
 
 import argparse
@@ -50,7 +50,7 @@ TICKS = re.compile(r'TickMIDlet: ticks \d+ in (\d+) ms')
 
 def main():
     p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    p.add_argument('--board', required=True, choices=('el71', 's75', 's68'))
+    p.add_argument('--board', required=True, choices=('el71', 's75', 'c81', 's68', 'c81'))
     p.add_argument('--name', help='emulator instance (default: java-hidden-<board>)')
     p.add_argument('--no-build', action='store_true', help='use the existing image')
     a = p.parse_args()

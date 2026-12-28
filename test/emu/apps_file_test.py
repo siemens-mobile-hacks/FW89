@@ -6,7 +6,7 @@ A phone without packages, telephony on, installs one .pkg89 of all default ones 
 FW89-<rev>_<PHONES>_Apps.pkg89) from /data, and again over itself. Every package must be installed
 and no step may lack memory: the largest package decides what the job needs.
 
-    test/emu/apps_file_test.py --board el71|s75|s68 [--no-build] [--name N]
+    test/emu/apps_file_test.py --board el71|s75|s68|c81 [--no-build] [--name N]
 
 Needs FW89_FULLFLASH_<BOARD> and the image's default packages.
 """
@@ -23,7 +23,7 @@ import image_files  # noqa: E402
 from uidemo import Phone, boot_screen_gone, emu_ok, run  # noqa: E402
 
 EMU = [sys.executable, str(ROOT / 'tools/emu/emu.py')]
-IMAGES = {'el71': 'sgold2-240x320', 's75': 'sgold2-132x176', 's68': 'sgold2-132x176'}
+IMAGES = {'el71': 'sgold2-240x320', 's75': 'sgold2-132x176', 's68': 'sgold2-132x176', 'c81': 'sgold2-132x176'}
 INSTALL_S = 900  # of the phone's clock
 
 

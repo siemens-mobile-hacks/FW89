@@ -1,7 +1,7 @@
 # FW89 UI design
 
 What the UI looks like and how it behaves: conventions, every screen with its keys, the status bar,
-theme, icons and fonts. The S75, S68 and SGOLD phones use the `compact` density at their panel size,
+theme, icons and fonts. The S75, S68, C81 and SGOLD phones use the `compact` density at their panel size,
 the 240 × 320 ones (EL71, E71) the `regular` one; "S75" and "EL71" below stand for the two unless a
 sentence is about that phone alone.
 
@@ -71,7 +71,7 @@ cover its text. None of these phones has a card slot. The host tests `ui.square.
   options); the centre key does the main action, shown as an icon in the middle of the softkey
   bar; right is *Back* or *Cancel*. In text input the right softkey is *Clear* while there is
   text (see the editor below).
-- **END (D20, D213)** does what [Settings → Keys](#keys) says, by default:
+- **END (D20, D213)** does what [Settings → Keyboard → Keys](#keys) says, by default:
   - Short press: the idle screen, from any app or screen. Nothing is closed or backed out: every
     running app stays on the screen it was on, and the main menu and the dialler (its number
     dropped) close. With a dialog, options sheet or progress open, it is cancelled first (a copy
@@ -87,7 +87,7 @@ cover its text. None of these phones has a card slot. The host tests `ui.square.
 - **No `C` key:** Siemens phones have none, so nothing in the UI depends on one.
 - **Running apps (D20):** see [Running apps and the switcher](#running-apps-and-the-switcher).
 - **The other keys that work on every screen** (the switcher's, music, play/pause, camera and volume keys)
-  do what [Settings → Keys](#keys) says. Which of them a phone has, and their names, are in
+  do what [Settings → Keyboard → Keys](#keys) says. Which of them a phone has, and their names, are in
   `boards/<board>.toml` and boardgen's SGOLD tables ([hw/keypad.md](../hw/keypad.md#the-keys-names)).
 - **The wired headset's button** plays and pauses, also while the keypad is locked; held it is the next
   track. In a call either answers or ends it, and answers a second one that waits. **Send** opens the
@@ -135,7 +135,7 @@ cover its text. None of these phones has a card slot. The host tests `ui.square.
 **Locking.** Hold `#` on the idle screen. The automatic lock comes after the set time (off by default);
 it locks only on the idle screen, under a notice too, never in an app, a call, an alarm or a dialog with a
 question, but then once the idle screen is back without a key. On the EL71 and the SL65 closing the slider
-locks as *Settings, Keypad lock, When closing the slider* says:
+locks as *Settings, Keyboard, Keypad lock, When closing the slider* says:
 
 | Setting | Closing the slider |
 |---|---|
@@ -162,7 +162,7 @@ dark the first press only lights the screen; END also acts. These pass:
 | the volume keys | a call rings or goes on |
 
 All keys pass one check before they can do anything (`lock_key()` in `ui/appmgr/appmgr.c`; the rules
-are in `ui/appmgr/lock.c`). What [Settings → Keys](#keys) sets comes after it: on a locked phone none of it
+are in `ui/appmgr/lock.c`). What [Settings → Keyboard → Keys](#keys) sets comes after it: on a locked phone none of it
 runs.
 
 **Unlocking,** as the stock ([hw/keypad.md](../hw/keypad.md) facts 21, 22, 24):
@@ -196,8 +196,7 @@ The idle screen and the main menu are not apps.
   Bringing the opened app to the front from the menu or the switcher ends that.
 - **The switcher** (`switcher`): a full screen titled "Running apps" with a position counter, with the
   running apps and the idle screen ("Idle screen", the clock icon; with the main menu and the dialler),
-  most recent first (the one in front first). Its look is a setting (Settings → Display → Running
-  apps):
+  most recent first (the one in front first). Its look is a setting (Settings → Appearance → Task Switcher):
   - **Cards,** the default on the 240 × 320 screens: each is a thumbnail of the app's screen, or of the
     idle screen as it was last shown, with the neighbours peeking in at the sides. Below the card in
     focus are the app's icon and name and, on the large screens, where it is ("Now playing · <title>", a
@@ -231,7 +230,7 @@ The idle screen and the main menu are not apps.
 
 ### Keys
 
-Settings → Keys (`apps/settings/keys.c`; `ui/appmgr/keys.c`, D213) has what each key that works on every
+Settings → Keyboard → Keys (`apps/settings/keys.c`; `ui/appmgr/keys.c`, D213) has what each key that works on every
 screen does when it is pressed and when it is held.
 
 | Id | Screen | Keys |
@@ -308,7 +307,7 @@ screen adds to the conventions above.
 | `idle-paused` | Paused and charging (status bar shows both) | as idle |
 | `idle-empty` | Nothing queued, no card: the widget shows "Nothing playing", the card line "No memory card" | as idle |
 
-**Settings → Display → Idle widgets** sets the top and bottom widgets. Choose Clock
+**Settings → Appearance → Idle widgets** sets the top and bottom widgets. Choose Clock
 (time and date), Player, Next alarm, Next reminder, Pinned note, Missed events or None.
 Choosing the other slot's widget swaps them. Both slots can be empty. The status bar
 always shows the time, even when Clock is selected. A locked keypad hides a pinned note.
@@ -316,31 +315,32 @@ Missed events counts calls and organizer alerts waiting for acknowledgement.
 
 ### Main menu
 
-Settings → Display → **3×3 menu** shows three rows at a time. This is the default on square
-phones (C65, C6V, C72 and SL65). Selecting the fourth row scrolls the grid up one row;
-on a square screen a bar at the right edge shows which rows are in view.
-The shortcuts `*`, `0` and `#` work even when that row is out of view. Turning the setting off
-shows all four rows. Switching layouts keeps the same places and assignments.
+Settings → Appearance → **3×3 menu** shows a fixed grid, the default on square phones
+(C65, C6V, C72 and SL65). The first two rows stay in place. The bottom row shows the
+tiles for `*`, `0` and `#`. Keys `7`, `8` and `9` also open those tiles, respectively.
+Apps from the hidden row are available in Other. Turning off 3×3 restores the hidden
+row with its assignments intact.
 
 The title names the selected tile, or says *Empty*. Use the arrows and Centre, or press the key of
 the tile. Every place but `*` can be changed; these are the defaults:
 
 | Left | Middle | Right |
 |---|---|---|
-| 1 Contacts | 2 Developer | 3 Agave, the web browser (not on the SGOLD phones) |
-| 4 Camera (where available) | 5 Messages | 6 App store (not on the SGOLD phones) |
+| 1 Contacts | 2 Developer | 3 Agave, the web browser |
+| 4 Camera (where available) | 5 Messages | 6 App store |
 | 7 Apps | 8 Mediaplayer | 9 — |
 | * Other | 0 File Explorer | # Settings |
 
-A place whose app the phone's image doesn't have (Camera on the S68, Agave and the App store on
-the SGOLD phones) is empty.
+A place whose app the phone doesn't have (Camera on the S68, Agave on the SGOLD phones without
+Bluetooth, Messages on every SGOLD phone) is empty. The App store is there on every phone, also
+in the 3×3 menu; on an SGOLD phone without Bluetooth it can't reach its server.
 
 - **Changing it:** *Options* (left softkey) on a tile: *Change* (*Assign* on an empty place) opens
   the picker of [targets](#targets), *Move*, *Remove*, and *Reset menu*, which asks first. While a
   tile is moved it follows the cursor, the title says so, and Centre or a key makes the two places
   change their targets; Cancel leaves everything as it was. On an empty place the key only selects
   it, and Centre opens the picker. `*` is always Other: nothing can be put there. The same list of
-  places is in Settings → [Shortcuts](#shortcuts) → Main menu, with *Change*, *Remove* and *Reset
+  places is in Settings → Keyboard → [Shortcuts](#shortcuts) → Main menu, with *Change*, *Remove* and *Reset
   menu*.
 - **Folder shortcuts** follow the keypad in both user folders and Other. Keys `1` to `9`
   open the first nine items. Press `*` for the tenth, `0` for the eleventh or `#` for the
@@ -411,8 +411,8 @@ folder chosen in the [folder picker](#folder-picker), which can make one. Photos
 the same folder. A chosen folder that is missing: the default, and *Folder missing* after the
 photo or the recording.
 
-On the S75, Camera opens from key 4 or the camera key.
-The S68 has no camera and leaves this position empty. On the S75, EL71 and E71 a JPEG photo
+On the S75, Camera opens from key 4 or the camera key, on the C81 from key 4.
+The S68 has no camera and leaves this position empty. On the S75, C81, EL71 and E71 a JPEG photo
 records in its Exif the phone ("Siemens EL71"), FW89's version and when it was taken, in the
 phone's time zone; a BMP records nothing.
 
@@ -447,7 +447,7 @@ What a place of the main menu, a softkey of the idle screen or a speed dial key 
   Java icon is there. A jar without an icon keeps that one. While the card is out, its programs keep
   their icons.
 - **Settings pages** are all of its menus' pages. Not there: rows that do something at once (Reset
-  settings, Erase drives, Drive sizes, Rescan music, Theme wallpaper) and the Bluetooth pages of
+  settings, Erase drives, Drive sizes, Rescan music, Wallpaper) and the Bluetooth pages of
   one device. Back from a page opened this way leaves Settings.
 - **One that is gone** (its package uninstalled, its jar deleted, the card out) stays, dimmed, under
   the name it had; opening it says what is wrong. It works again when the app or the card is back,
@@ -468,7 +468,7 @@ The sheet of END on the idle screen (`power-menu`) is a target too, **App → Ph
 
 ### Shortcuts
 
-Settings → Shortcuts (`apps/shortcuts`) has what the keys open. The list row shows the softkeys' names.
+Settings → Keyboard → Shortcuts (`apps/shortcuts`) has what the keys open. The list row shows the softkeys' names.
 
 | Id | Screen | Keys |
 |---|---|---|
@@ -496,7 +496,7 @@ opens the picker if it has none.
 A digit of an app or a page stays typed there, as the dialler is for numbers, and a toast says
 where it works. A long press after another digit leaves the typed number alone.
 
-Settings → [Shortcuts](#shortcuts) → Speed dial lists the keys with icon and name. Press a digit or choose its row: *Edit* for a
+Settings → Keyboard → [Shortcuts](#shortcuts) → Speed dial lists the keys with icon and name. Press a digit or choose its row: *Edit* for a
 number, *Change* (the picker) and *Clear*, which asks first. Numbers are digits with an optional
 leading +, up to 32 characters, and show their contact's name. Each key has its own checked file,
 `/data/fw89var/apps/speeddial.N`; a number is stored in a form older firmware reads too, any other
@@ -767,7 +767,7 @@ and output stay with the screen while another app is in front.
 
 | Id | Screen | Keys |
 |---|---|---|
-| `now-playing` | Cover (56/128 px; a placeholder note when there is no art), queue position, format and bitrate, shuffle and repeat icons (accent when on), EQ preset; title (scrolls), artist, album; progress bar, elapsed and total time. A file outside the library (one Files plays): its name for the title, its place in its folder (`2 of 3`) and its type (`WAV`); at its end the next audio file of the folder plays, in Files' order, and the player stops after the last; Shuffle and Repeat work on the folder as on the queue (`apps/music/folder.c`: the folder is read again at each step, at most 2000 files, the first time on a thread of its own; `test/emu/player-folder.walk`). Opened from Files, it shows at once and fills in what comes later ("Opening a song", below) | Centre: play/pause. Left/Right: previous (restart after 3 s) / next, at the release (for a file outside the library: in its folder); held, they rewind / fast-forward: the time and bar move while held (2 s per repeat, 5 s after 3 s held, 10 s after 6 s; forward stops 1 s short of the end) and one seek happens at the release. Up/Down: volume. Left softkey: options. 1: Library. 2: Queue |
+| `now-playing` | Cover (56/128 px; a placeholder note when there is no art), queue position, format and bitrate, shuffle and repeat icons (accent when on), EQ preset; title (scrolls), artist, album; progress bar, elapsed and total time. A file that has no tags shows its name. The place in a folder that Files plays is blank until the folder is read. Opened from Files, it shows at once and fills in what comes later ("Opening a song", below) | Centre: play/pause. Left/Right: previous (restart after 3 s) / next, at the release; held, they rewind / fast-forward: the time and bar move while held (2 s per repeat, 5 s after 3 s held, 10 s after 6 s; forward stops 1 s short of the end) and one seek happens at the release. Up/Down: volume. Left softkey: options. 1: Library. 2: Queue |
 | `now-playing-volume` | Volume overlay (15 steps), and a song without cover art | – |
 | `player-options` | Options sheet: Library, Queue, Shuffle (On/Off), Repeat (Off/All/One), Equalizer, Go to album, Song info. Shuffle and Repeat change in place | Up/Down, centre or left softkey chooses, 1–9 |
 | `equalizer` | Curve of the focused preset over 60 Hz–14 kHz; radio list Flat, Bass, Treble, Vocal, Rock, Pop, Jazz, Classical | Moving previews; centre keeps; Back restores |
@@ -777,6 +777,22 @@ and output stay with the screen while another app is in front.
 | `queue` | Numbered queue, the current song marked with a play icon in the accent colour | Centre plays the song. Left softkey: Remove from queue, Clear queue |
 | `library-empty` | Empty state: "No music yet. Copy songs to the Music folder on the phone or the memory card" | – |
 
+#### The player of a phone that plays here
+
+While a phone or computer uses FW89 as its [Bluetooth speaker](../bluetooth.md#the-senders-player), Music is its
+player: `sender` is the first screen, also in an open Music, and the library comes back when the link ends.
+
+| Id | Screen | Keys |
+|---|---|---|
+| `sender` | As `now-playing`, without a cover, shuffle and repeat: the place in its list, playing or paused, the EQ preset; a Bluetooth icon with the device's name, always; title (scrolls; without one *Playing* or *Paused*), artist, album or else the genre; progress and times if the device tells them | As `now-playing`: Centre, Left/Right, held to seek, Up/Down. Left softkey: Equalizer, This phone's music. Every phone has these keys |
+
+- **This phone's music** opens the library, with Now playing on top when something is queued. Back leads to
+  `sender`.
+- **A song of the phone that plays**, such as a file opened in Files, has its Now playing over `sender` and pauses
+  the device. When the device plays again, `sender` is alone in front again.
+- **The idle screen's widget** has the title, the artist and the device's name in three lines. Without an artist
+  the name is the second line, without a title the first, over *Playing* or *Paused*.
+
 #### Opening a song
 
 Now playing shows right after the key, with what the UI knows. Its tags, cover, queue place and
@@ -785,11 +801,10 @@ state follow as mediad's and audiod's events arrive.
   `fw89_audio_state_cached`, as the last events left them. It never waits for mediad or audiod
   to build a screen, since mediad may be opening a track; the library's Queue row takes its count
   from there too.
-- **Files says how the song plays:** `fw89_media_play_file` returns 0 for the library's queue
-  and 1 for a file alone. Files passes `now-song:PATH` or `now-playing:PATH`. For a library
-  song, Music shows the song from the index at once, with a blank queue place until mediad's
-  NOW event fills it in place. For a file alone, Music shows the file's name, and the folder
-  is read on a thread below the UI's priority: "2 of 300" follows with one rebuild.
+- **mediad answers before it opens the file:** its answer to `fw89_media_play_file` has the new
+  song, so Music shows its name at once (its tags too if the library has it), with a blank queue place.
+  mediad then reads the file's tags and the folder ([../mediad.md](../mediad.md#a-folder-as-the-queue)): the texts and "2 of 300"
+  change in place, and a cover that the library doesn't have comes with one rebuild.
 - **One thumbnail:** the thumbnail of the app left behind is rendered once, as its screen is
   replaced. Music's library is still built under Now playing (about 60 ms): apps rely on
   `fw89_screen_push` building the screen at once (Pictures sizes its view there), so
@@ -804,31 +819,28 @@ state follow as mediad's and audiod's events arrive.
   start each time (11 s for 300 files).
 
 From the key to Now playing on the panel, in the emulator at host speed (hardware is slower), with
-an MMC card holding 300 MP3s with ID3 tags and 500 px covers in one folder (`test/emu/player_test.py
---only open`, which bounds it at 500 ms; a library song must also be on the panel before audiod
-reports it playing):
+an MMC card holding MP3s with ID3 tags and 500 px covers, 200 in one folder of the library's and 100 in
+one it doesn't have (`test/emu/player_test.py --only open`, which bounds it at 500 ms and wants the
+song on the panel before audiod reports it playing). Whether the library has the song makes no
+difference:
 
-| Board | Library song | File alone |
+| Board | Now playing on the panel | Song playing |
 |---|---|---|
-| S75 | 169 ms | 257–277 ms |
-| EL71 | 223 ms | 310–340 ms |
-
-Known limits: a file alone is opened by audiod before Music starts, so its open (about 100 ms here)
-comes before the screen. Each step of the folder queue (its end, Left/Right) reads the folder and
-opens the file on the UI thread: about 280 ms for 300 files.
+| S75 | 129–133 ms | 225–252 ms |
+| EL71 | 141–144 ms | 259–287 ms |
 
 ### File manager
 
 | Id | Screen | Keys |
 |---|---|---|
 | `files` | The [drives](#drives): Phone and Memory card with free space and a usage bar; "Not inserted" when the card is out. While the phone's own FFS is mounted (installed over the stock layout, or a RAM boot) also Cache (`/cache`) and Config (`/config`, gear icon), the same way; a volume mounted read-only says "Read-only" in place of its free space and offers no Move, Delete, Rename, Create ZIP or New folder. Apps (`/app`, read-only) shows how much of the apps area is used, with the same bar ("Read-only" without an area, as in a RAM boot, and while an install runs), and opens the list of the installed packages: each is one entry with its friendly name, icon, version and total size, whatever it is made of (its folder is `/app/packages`; centre opens the app or program, or the Info of a package of libraries; Copy takes the package to the phone or the card as a `.pkg89` that installs again, on this phone or another; Uninstall in the options). `/app`'s other folders, `bin`, `lib` and `share`, have the parts one by one for the terminal, the SDK and OBEX. Centre on an `.upd89` file asks whether to install that firmware update, with its name, version, size and description ([updates.md](../updates.md)). The copy-to picker keeps to Phone and Memory card | Centre opens |
-| `folder` | Folders first (accent folder icon, item count), then files (type icon: Play for videos; size), sorted by name with numbers in order. Shows Latin, Cyrillic and CJK names | Centre: open folder; play audio (the folder becomes the queue, Now playing opens in Music and Back returns here; a file the library hasn't indexed plays alone, its folder following it); run a `.jar` in Java (Back returns here); play a video in Video, by its extension or its first bytes (Back returns here); show a picture in Pictures, by its extension or its first bytes (Back returns here); open PDFs in [PDF Viewer](#documents) and archives in [Archive Manager](#documents); other files open in the [Viewer](#viewer), as text or as hex rows (Back returns here). Left softkey: options. `#`: marks the entry ([below](#selecting-several-entries)). Back: up one level |
+| `folder` | Folders first (accent folder icon, item count), then files (type icon: Play for videos; size), sorted by name with numbers in order. Shows Latin, Cyrillic and CJK names | Centre: open folder; play audio (the folder's sound files become the queue, tones and MIDI too, whether the library has them or not; Now playing opens in Music and Back returns here); run a `.jar` in Java (Back returns here); play a video in Video, by its extension or its first bytes (Back returns here); show a picture in Pictures, by its extension or its first bytes (Back returns here); open PDFs in [PDF Viewer](#documents) and archives in [Archive Manager](#documents); other files open in the [Viewer](#viewer), as text or as hex rows (Back returns here). Left softkey: options. `#`: marks the entry ([below](#selecting-several-entries)). Back: up one level |
 | `file-options` | Play/Open, Install (a package, or a Java program: [below](#installing-java-programs)), Open as text and Open as hex (files only, known types too: the [Viewer](#viewer)), Copy, Move, Delete, Rename, Create ZIP, Info, New folder (only New folder in an empty folder), Send via Bluetooth (files), Select and Select all ([below](#selecting-several-entries)) | as options sheets |
 | `copy-to` | Destination picker: path line, "Up one level", sub-folders only; at the top level the two drives | Centre/Right: open folder. Left: up. Left softkey: Copy here / Move here, which asks when the name is taken there ([below](#copying-onto-something-that-is-there)). Right softkey: Cancel |
 | `progress` | Progress dialog: file being copied, bar, "2 of 3", percent, bytes done/total | Right softkey: Cancel. Ends with a toast ("3 files copied", and "1 file skipped"), or a dialog when anything of it wasn't done. While a copy, move, deletion or extraction uses the card, a PC gets the card read-only. A move to the other drive deletes only what it copied: files that came to the folder or changed during the copy stay in it, and a dialog says so |
 | `delete` | Delete confirmation: name, size (and file count for folders), "This can't be undone."; before it, that the file is write-protected or the folder holds such files | Left softkey: Delete. Right softkey: Cancel |
 | `rename`, `rename-latin`, `rename-empty`, `new-folder` | Multi-tap editor, see below (`rename-empty`: the field erased, so the right softkey reads Back) | see below |
-| `symbols` | Symbol table over the editor, laid out as the stock's (nine columns, on the S75 and S68 eight) | Joystick, centre/left softkey inserts, Back or `*` closes. In a prose editor, with an emoji library installed (SDK `emoji.h`), `#` turns to a page of emoji |
+| `symbols` | Symbol table over the editor, laid out as the stock's (nine columns, on the S75, S68 and C81 eight) | Joystick, centre/left softkey inserts, Back or `*` closes. In a prose editor, with an emoji library installed (SDK `emoji.h`), `#` turns to a page of emoji |
 | `file-info` | Name, the package's friendly name for an `.elf`, a `.pkg89` or a folder of `/app/share`, type, size (with bytes), length for audio, file count for folders, modified, location | scroll |
 | `folder-empty`, `no-card` | Empty states: "Folder is empty / Options → New folder"; "No memory card / Insert a card to see its files" | – |
 | `toast` | Toast above the softkey bar; errors are dialogs ([Conventions](#conventions)) | – |
@@ -1224,14 +1236,18 @@ is left alone: its defaults apply and changes to it are refused until the next s
 
 | Id | Screen | Keys |
 |---|---|---|
-| `settings-list` | Sound, Display, Date and time, Language, Keypad lock, [Shortcuts](#shortcuts), Storage, Processor, Reset settings, About, Apps (the installed packages), SIM and network (not in the SGOLD RAM image) and, on phones where FW89 supports it, Bluetooth | centre or 1–9 for the first nine rows |
-| `bluetooth` | The radio's switch, Add device (the search), My device and the known devices. While a link is up: the device and the service, *Disconnect*, the IP addresses and, on a network link, the SSH server ([../bluetooth.md](../bluetooth.md#pair-and-select-a-service)) | Up from Sound selects Bluetooth in the Settings list. Centre on the switch turns the radio on or off; on *Cancel*, *Disconnect* or a failed link it cancels, disconnects or retries. In the search, the left softkey stops it or searches again |
+| `settings-list` | Bluetooth (where supported), Appearance, Display, Sound, Apps, Storage, Keyboard, Processor, Date and time, Language, SIM and network (not in the SGOLD RAM image), Reset settings | Centre or 1–9 for the first nine visible rows |
+| `keyboard` | [Keypad lock](#keypad-lock), [Shortcuts](#shortcuts), [Keys](#keys) | Centre or a digit opens a page |
+| `bluetooth` | The radio's switch, Add device (the search), My device and the known devices. While a link is up: the device and the service, *Disconnect*, the IP addresses and, on a network link, the SSH server ([../bluetooth.md](../bluetooth.md#pair-and-select-a-service)) | Bluetooth is first on supported phones. Centre on the switch turns the radio on or off; on *Cancel*, *Disconnect* or a failed link it cancels, disconnects or retries. In the search, the left softkey stops it or searches again |
 | `bt-device`, `bt-ssh`, `bt-pad` | One device's modes and options, after *Mode* the headset's *Audio codec*, which shows the codec, sample rate and bitrate while connected; the SSH server's access; the phone as a gamepad | as lists; the gamepad: joystick and 1–8 |
 | `bt-incoming`, `bt-paired` | A device's request to connect or pair, with the PIN (1–16 digits, shown as typed), and the result; over whatever is on screen | centre confirms, Clear erases a digit, END rejects |
 | `phone` | *SIM and network* (`apps/settings/phone.c`, `network.c`): Network ›, Access point ›, Answer automatically (toggle, off by default: a wired headset answers after 11 s of ringing), SIM codes ›, Fixed dialling ›; [below](#sim-and-network) | centre opens or toggles; 1–5 |
 | `settings-scrolled` | The same list scrolled to the end (scroll bar and counter) | – |
 | `sound` | Profile ›, Ringtone › and Message tone › ([Sound profiles](#sound-profiles)), Media volume and Tones (15-step bars), Key clicks (toggle), Equalizer › (the presets, as in Music), Pause on unplug (toggle). The volume keys change Media from anywhere | Up/Down choose, Left/Right change, centre toggles |
-| `display` | Brightness (5 steps, applied at once), Backlight → timeout list, Theme › ([themes.md](themes.md)), Icons › ([icon-packs.md](icon-packs.md)), Fonts ›, Theme wallpaper (back from a user picture, `fw89_wallpaper_set(NULL)`; a toast confirms), CPU in status bar, Free RAM, Battery % › (`battery-percent`: Off, Beside the icon, In the icon; [status bar](#status-bar)), 3×3 menu, Running apps → *Cards* or *List*, and Idle widgets ([the switcher's look](#running-apps-and-the-switcher)) | Left/Right brightness, centre on Backlight, Theme, Icons, Theme wallpaper, Battery %, Running apps or a toggle |
+| `display` | Brightness and Backlight | Left/Right adjusts brightness. Centre opens Backlight |
+| `appearance` | [Color scheme](themes.md), [Icons](icon-packs.md), Fonts, Wallpaper, Status bar, Idle widgets, 3×3 menu and Task Switcher | Centre opens a page, restores the scheme's wallpaper or toggles 3×3 |
+| `status-bar` | CPU Freq and %, Free RAM and Battery % ([status bar](#status-bar)) | Centre toggles a reading or opens Battery % |
+| `settings/switcher` | Task Switcher in Appearance sets the [switcher's look](#running-apps-and-the-switcher) | Centre selects Cards or List |
 | `fonts` | System font, Bold font, Clock font, Install TTF, Restore defaults and Remove font | Centre opens the selected action |
 | `font-preview` | A sample of the selected file at UI and clock sizes | Install starts conversion. Cancel leaves the previous selection intact |
 | `theme` | Light variant (toggle) and the colour schemes; Options: Install from file, and for an installed scheme Information, Export, Delete | centre applies; an installed scheme goes through `theme-keep` |
@@ -1247,9 +1263,9 @@ is left alone: its defaults apply and changes to it are refused until the next s
 | `language` | Interface: English, Русский (switches at once). Tags without encoding: Latin-1 or Windows-1251 (mediad's legacy-encoding setting). Text input: T9 prediction and learning (toggles), My dictionary ([above](#predictive-text-t9)) | centre chooses |
 | `keypad-lock` | Lock automatically: Never, after 30 s, 1, 2 or 5 min; EL71 and SL65: *When closing the slider*: Do nothing, Lock on the idle screen, Always lock ([Keypad lock](#keypad-lock)); the slider's "Sounds" (a tone at each end, at the key tones' level, off by default) | centre chooses |
 | `storage` | Phone memory and Memory card (phones with a slot): free space with a usage bar; Rescan music (mediad); Screenshots: where screenshots go, *Default* or the folder, chosen in the [folder picker](#folder-picker) (*Default* there: Screenshots on the card or the phone); Format card on phones with a slot: a question, then *Formatting the card* with the percentage, which goes on behind Hide, and a toast or the reason it failed ([storage.md](../storage.md#formatting-a-card)); Drive sizes on installed images: the sizes of the application area and the drive, ←→ changes them, Next, then # moves the border and keeps the files (D155), with the same progress as Erase drives and *Moving 3 of 12 blocks*; a size the files or the applications don't fit brings the choice back with the reason; Erase drives on installed images: a full-screen question, Next, then # erases. While it erases, formats and checks: *Erasing storage. Keep power connected.*, a progress bar, *Erasing 12 of 157 blocks* and, once three blocks have been timed, the time left from their average (*About 3 min left*, *Less than a minute left*), then *Formatting…* and *Checking…*, updated every 250 ms (`ui/port/sgold_format.c`, `erase_eta.c`); the screen stays lit at the normal level meanwhile (powerd's inhibit), and the done or failed screen times out as usual. The S66's setup at start uses the same screens. While a drive's last format was interrupted, a *Finish format* row asks about it again: the same full-screen question the UI shows once a boot when it is up, *The last format of drive /cache was interrupted, e.g. by a power loss. It is read-only for now. Formatting makes it usable but erases whatever it holds.*, Format or Not now; Format shows *Formatting…*, then *Drive /cache is formatted and ready to use.* (or that it could not) and OK | centre on Rescan, Screenshots, Format card, Erase drives or Finish format |
-| `processor` | Top speed: 208 MHz "Fastest (default)", 104 MHz "Saves battery" or 52 MHz "Saves the most" (the running clock's cap, `FW89_SYS_CPU_MAX_MHZ`; applied at once and at every start); the list row shows "Up to N MHz". SGOLD phones (flash and RAM boot) list 208 "Fastest", 104 "Default", 52 "Saves battery" and 26 MHz "Saves the most", 104 being the default; 208 is an entry like the others, with no warning. On S66 RAM, Processor is row 6 and the choice lasts until power-off. Holding `*` while switching on starts that one boot at 104 MHz on every phone (`cpu: * held at power-on, 104 MHz this boot`); the saved choice stays and applies again at the next start, and the held `*` is no key press until released | centre chooses |
+| `processor` | Top speed: 208 MHz "Fastest (default)", 104 MHz "Saves battery" or 52 MHz "Saves the most" (the running clock's cap, `FW89_SYS_CPU_MAX_MHZ`; applied at once and at every start); the list row shows "Up to N MHz". SGOLD phones (flash and RAM boot) list 208 "Fastest", 104 "Default", 52 "Saves battery" and 26 MHz "Saves the most", 104 being the default; 208 is an entry like the others, with no warning. On S66 RAM, Processor is row 4 and the choice lasts until power-off. Holding `*` while switching on starts that one boot at 104 MHz on every phone (`cpu: * held at power-on, 104 MHz this boot`); the saved choice stays and applies again at the next start, and the held `*` is no key press until released | centre chooses |
 | `reset` | Settings' dialog: every setting back to its default, the sound profiles too; files, music, alarms, the time and its zone stay. A toast confirms | left softkey resets |
-| `about` | Logo, version; device (the phone and its chip), IMEI, hardware ID, build (date and commit), the SIM's phone number or what is in place of it, free space on the phone's drive and, with a slot, the card, Battery › (voltage and level), Licenses ›. An app of its own (`apps/about`), opened from Settings | scroll |
+| `about` | Logo, version; device (the phone and its chip), IMEI, hardware ID, build (date and commit), the SIM's phone number or what is in place of it, free space on the phone's drive and, with a slot, the card, Battery › (voltage and level), Licenses ›. An app of its own (`apps/about`), opened from Other | scroll |
 | `battery-history` | Battery level over the last 1, 6 or 24 hours. Green marks external power. Each point represents five minutes and the rightmost point shows the latest reading. The graph and usage counters survive a reboot. | Left/Right change the time range, centre or Details opens statistics |
 | `power-statistics` | Estimated time left, CPU idle and active time, and estimated shares of observed battery drain by activity | Up/Down scroll, Refresh updates the values |
 | `licenses` | Every component and its license, plus the DSP startup code | centre opens the text |
@@ -1301,7 +1317,7 @@ From left to right:
   calls only), *Transmit off* when the session may not transmit (D38). The stock firmware does
   the same: its operator line reads *Network search* on a camp it may not register on, never the
   cell's name (stock EL71 v45 in the emulator, a forbidden network);
-- the CPU and free RAM readings enabled under Settings › Display (below);
+- the CPU and free RAM readings enabled under Settings › Appearance › Status bar (below);
 - the Bluetooth symbol while Bluetooth is on, in the accent colour while a device is connected;
 - the USB symbol while a PC uses the phone as a drive, until everything is saved (below);
 - play or pause while something is queued;
@@ -1315,7 +1331,7 @@ From left to right:
 - a lock while the keypad is locked;
 - the memory card while one is inserted;
 - the battery, drawn on the pixel grid (`ui/chrome/chrome.c`), red at 20 % and below, green with a bolt beside
-  it while charging. Settings → Display → *Battery %* (`FW89_SYS_BATTERY_PERCENT`) puts the percentage
+  it while charging. Settings → Appearance → Status bar → *Battery %* (`FW89_SYS_BATTERY_PERCENT`) puts the percentage
   - *in the icon* (the default on every phone): 23 × 13 px on 240 × 320 and 13 × 9 on 132 × 176, with FW89's
     own digits (6 × 9 and 3 × 5 px, drawn from tables there, not a font). The fill, in proportion to the
     charge, is soft and the digits solid over both parts: inverted digits can't be read where the fill's edge
@@ -1340,7 +1356,7 @@ and how deep it idles; with the governor off every wait is at the running clock,
 running clock. **Space:** the clock (or the network's name) and the icons come first; when the
 widest text (every digit as the widest) doesn't fit in what they leave, the MHz go (`34%`), and
 when that doesn't fit either, the widget. With Free RAM off, the EL71 fits the CPU widget with
-every icon and a 12-hour clock. On the S75 and S68 the MHz go with the 12-hour clock, play,
+every icon and a 12-hour clock. On the S75, S68 and C81 the MHz go with the 12-hour clock, play,
 the lock and the card.
 **Cost:** no thread or timer of its own: the UI loop's tick (the one that checks the clock's
 minute) takes a snapshot of the counters at most once a second, only while it is on and the
@@ -1607,7 +1623,7 @@ Two screens, both system screens without a header, so the number gets the whole 
   each a built-in tone, one of the stock's own ("Phone tone 1" to 42, on phones whose image has them)
   or any sound file the player plays.
 - **Vibration patterns** are the stock's own: one for calls and one for SMS in *Settings → Sound*, one for
-  alarms and reminders in the alarm's settings (`ui/sdk/vibration_pick.c`). The EL71, E71, S75 and S68 have
+  alarms and reminders in the alarm's settings (`ui/sdk/vibration_pick.c`). The EL71, E71, S75, S68 and C81 have
   six; an SGOLD phone has the one its stock rings with, and others only if they are no harder on the motor
   ([hw/vibra.md](../hw/vibra.md#choosing-in-fw89)). The pattern under the focus plays once, 0.3 s after the
   focus stops, and once more when it is chosen. Leaving the list, moving on and a call end it. With a charger
@@ -1868,7 +1884,7 @@ card.
 
 ## Installing TrueType fonts
 
-Open a `.ttf` file in Files or choose **Settings → Display → Fonts → Install TTF**.
+Open a `.ttf` file in Files or choose **Settings → Appearance → Fonts → Install TTF**.
 Review the sample and press **Install**. The phone converts the font once. You can then
 delete the original or remove the card. Under **Fonts**, choose **System font** to set
 normal and bold text together. **Bold font** overrides the strong styles and **Clock font**

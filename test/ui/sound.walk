@@ -111,7 +111,7 @@ key end
 # Settings: Normal for two hours, then Meeting again.
 key center
 key hash
-key center
+key 4
 expect settings/sound
 shot settings
 key center

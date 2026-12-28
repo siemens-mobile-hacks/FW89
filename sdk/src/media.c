@@ -13,6 +13,7 @@
 #include <audiod/audiod.h>
 #include <bus/bus.h>
 #include <mediad/daemon.h>
+#include <mediad/folder.h>
 #include <mediad/index.h>
 #include <mediad/msg.h>
 #include <mediad/thumbs.h>
@@ -219,8 +220,48 @@ static void name_of(enum mdx_table t, uint32_t id, char *buf, size_t cap) {
 		str(g.name, buf, cap);
 }
 
+/* A file of the folder that is the queue: the library's entry if it has one, else what mediad
+ * knows of it. */
+static int file_song(uint32_t id, struct fw89_song *out) {
+	static struct mediad_song s; /* off the UI thread's stack */
+	static char path[MDX_PATH_MAX];
+	if (!mediad_file_song(id, &s) || mediad_file_path(id, path, sizeof(path)) < 0)
+		return -ENOENT;
+	uint32_t track = fw89_media_song_at(path);
+	if (track != FW89_MEDIA_NONE && fw89_media_song(track, out) == 0) {
+		out->id = id;
+		return 0;
+	}
+	memset(out, 0, sizeof(*out));
+	out->id = id;
+	out->artist_id = out->album_id = out->genre_id = out->folder_id = FW89_MEDIA_NONE;
+	out->cover = s.cover;
+	out->duration_ms = s.duration_ms;
+	out->size = s.size;
+	out->year = s.year;
+	out->track_no = s.track_no;
+	out->bitrate_kbps = s.bitrate_kbps;
+	out->disc_no = s.disc_no;
+	out->format = s.format;
+	out->cover_source = !s.cover                            ? FW89_COVER_NONE
+	                    : (s.flags & MDX_TF_COVER_EMBEDDED) ? FW89_COVER_EMBEDDED
+	                                                        : FW89_COVER_FOLDER;
+	out->title_from_name = s.flags & MDX_TF_TITLE_FROM_NAME;
+	out->damaged = s.flags & MDX_TF_DAMAGED;
+	out->tag_types = s.tag_types;
+	tx_utf8_copy(out->title, sizeof(out->title), s.title);
+	tx_utf8_copy(out->artist, sizeof(out->artist), s.artist);
+	tx_utf8_copy(out->album, sizeof(out->album), s.album);
+	tx_utf8_copy(out->genre, sizeof(out->genre), s.genre);
+	if (LAG_MARKED(LAG_NOW_IN))
+		LAG_MARK(LAG_SONG);
+	return 0;
+}
+
 int fw89_media_song(uint32_t id, struct fw89_song *out) {
 	struct mdx_track t;
+	if (mediad_is_file(id))
+		return file_song(id, out);
 	memset(out, 0, sizeof(*out));
 	if (!open_index())
 		return -ENOSYS;
@@ -317,6 +358,10 @@ int fw89_media_group(int view, uint32_t id, struct fw89_media_group *out) {
 }
 
 int fw89_media_path(uint32_t id, char *buf, size_t len) {
+	if (mediad_is_file(id)) {
+		int got = mediad_file_path(id, buf, len);
+		return got < 0 ? -ENOENT : got;
+	}
 	if (!open_index())
 		return -ENOSYS;
 	int n = mdx_track_path(&idx, id, buf, len);
@@ -342,6 +387,9 @@ int fw89_media_cover(uint32_t cover, int size, uint16_t *px, size_t cap_px) {
 	                                                 : MDT_PLAYER;
 	if (!cover)
 		return 0;
+	int here = mediad_file_cover(cover, want, px, cap_px);
+	if (here)
+		return here;
 	if (!open_index())
 		return -ENOSYS;
 	uint32_t mask = mdt_mask(&thumbs, cover);
@@ -389,20 +437,23 @@ int fw89_media_play(int view, uint32_t parent, uint32_t index) {
 }
 
 int fw89_media_play_file(const char *path) {
+	struct mediad_msg m, r;
+	size_t n = strlen(path);
+	int err = n && n < MDX_PATH_MAX ? 0 : -ENAMETOOLONG;
 	LAG_START(LAG_FILE);
-	uint32_t id = fw89_media_song_at(path);
-	struct fw89_song s;
-	int err = 1;
-	if (id != FW89_MEDIA_NONE && fw89_media_song(id, &s) == 0) {
-		uint32_t at = fw89_media_find(FW89_MV_FOLDER_SONGS, s.folder_id, id);
-		if (at != FW89_MEDIA_NONE && fw89_media_play(FW89_MV_FOLDER_SONGS, s.folder_id, at) == 0)
-			err = 0;
+	for (size_t at = 0; !err && at < n; at += MEDIAD_PART_MAX) {
+		memset(&m, 0, sizeof(m));
+		m.u.part.offset = (uint32_t)at;
+		memcpy(m.u.part.text, path + at, n - at < MEDIAD_PART_MAX ? n - at : MEDIAD_PART_MAX);
+		err = sdk_media_call(MEDIAD_REQ_PATH, &m, NULL);
 	}
-	if (err) {
-		err = fw89_audio_open(path, 0, true);
-		if (!err)
-			err = 1;
+	if (!err) {
+		memset(&m, 0, sizeof(m));
+		m.u.item.id = mdx_path_hash(path, MDX_HASH_INIT);
+		err = sdk_media_call(MEDIAD_REQ_PLAY_FILE, &m, &r);
 	}
+	if (!err)
+		sdk_media_now_heard(&r);
 	LAG_MARK(LAG_REPLY);
 	return err;
 }

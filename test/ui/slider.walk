@@ -118,7 +118,7 @@ expect menu
 slider open
 expect menu
 key hash
-key center
+key 3
 expect settings/sound
 slider closed
 expect settings/sound
@@ -176,10 +176,8 @@ key hash
 expect settings/sound
 key soft_right
 expect settings/settings
-key down
-key down
-key down
-key down
+key 6
+expect settings/keyboard
 key center
 expect settings/keypad-lock
 key up                        # wraps to the sounds

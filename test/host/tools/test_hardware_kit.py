@@ -141,14 +141,15 @@ class HardwareKit(unittest.TestCase):
             packages.mkdir(parents=True)
             names = ['clock.elf', 'ffmpeg.pkg89', 'j2me.pkg89']
             (packages / 'packages.txt').write_text('\n'.join(names) + '\n')
-            for name in [*names, 'archives.pkg89']:
+            for name in [*names, 'cjkfont.so', 'ffmpeg-extra.pkg89']:
                 (packages / name).touch()
             image = root / 'build/sgold-132x176/fw89-sgold-132x176.img'
             image.write_bytes(b'image')
             (root / 'sgold-132x176-apps.bin').write_bytes(b'apps')
+            (root / 'sgold-132x176-apps-b.bin').write_bytes(b'apps b')
 
-            def install(data, stem, apps):
-                self.assertEqual((data, apps), (b'image', b'apps'))
+            def install(data, stem, apps, apps_b):
+                self.assertEqual((data, apps, apps_b), (b'image', b'apps', b'apps b'))
                 return {f'{stem}_Firmware_From_0084.bin': (0x840000, b'body'),
                         'FW89_SGOLD_Start-1_From_0008.bin': (0x80000, b'start')}
 
@@ -164,7 +165,8 @@ class HardwareKit(unittest.TestCase):
             self.assertFalse(left.exists())
             self.assertEqual(list(files), [f'flasher/sgold-132x176/FW89{n}'
                                            for n in ('-1234567_SGOLD.upd89', '-1234567_SGOLD_Apps.pkg89',
-                                                     '-1234567_SGOLD_Archives.pkg89',
+                                                     '-1234567_SGOLD_CJK_font.so',
+                                                     '-1234567_SGOLD_Extra_video_codecs.pkg89',
                                                      '-1234567_SGOLD_Firmware_From_0084.bin',
                                                      '-1234567_SGOLD_Java.pkg89',
                                                      '_SGOLD_Start-1_From_0008.bin')])
@@ -242,7 +244,7 @@ class HardwareKit(unittest.TestCase):
         self.assertTrue(self.loader_built)
         self.assertEqual(self.debug_flash, {'sgold2-240x320': True, 'sgold2-132x176': True,
                                             'sgold-132x176': False})
-        self.assertEqual(len(self.commands), 10)  # two shared builds, four RAM (no E71), four emulator
+        self.assertEqual(len(self.commands), 11)  # two shared builds, four RAM (no E71 or C81), five emulator
         self.assertIn(['build', '--board', 'sgold-132x176', '--ram'], self.commands)
         self.assertFalse(any(p.startswith('sdcard/') for p in self.files))
 

@@ -17,26 +17,26 @@ How far each driver has been tried on a physical phone is in [driver-status.md](
 
 ## Phones with an FW89 image: SGOLD2 (PMB8876)
 
-| Class | EL71 | E71 | S75 | S68 |
-|---|---|---|---|---|
-| Panels the stock can select ([display.md](display.md), [s75-s68-panels.md](s75-s68-panels.md)) | yes (JBT6K71); PD161971A: emulator can't show it | yes, as the EL71 | yes (SSD1286, LR38826A, PCF8882) | yes (L2F50333T; the L2F50126T its stock names is never selected) |
-| Display light ([backlight.md](backlight.md)) | yes | yes | yes | yes |
-| Keypad light | yes | yes | yes | yes |
-| Keys, side keys ([keypad.md](keypad.md)) | yes | yes | yes | yes |
-| Slider | yes, and on the SL65 ([sl65-slider.md](sl65-slider.md)) | – | – | – |
-| Flash dies ([flash-chips.md](flash-chips.md)) | yes | yes | yes | yes |
-| PMIC types ([pmic.md](pmic.md)) | yes | yes | yes | yes |
-| Battery level, temperature ([battery.md](battery.md)) | yes | yes | yes | yes |
-| Charging ([charging.md](charging.md)) | part: [overvoltage](charging-overvoltage.md) open | part, as the EL71 | yes | part, as the EL71 |
-| Vibrator ([vibra.md](vibra.md)) | yes | yes | yes | yes |
-| Speaker, earpiece, microphone, headset ([dsp-audio-el71.md](dsp-audio-el71.md)) | yes | yes | yes | yes |
-| Memory card ([mmci.md](mmci.md)) | yes | yes | yes | – |
-| Camera ([../camera.md](../camera.md)) | yes | yes | yes, through the W2182 | – |
-| Bluetooth ([bluetooth.md](bluetooth.md)) | yes | yes | yes | yes |
-| Infrared ([irda.md](irda.md)) | – | – | no | – |
-| FM radio | – | no | – | – |
-| USB, accessory lines ([usb.md](usb.md), [accessory.md](accessory.md)) | yes | yes | yes | yes |
-| Clock and alarm, SIM ([rtc.md](rtc.md), [sim.md](sim.md)) | yes | yes | yes | yes |
+| Class | EL71 | E71 | S75 | S68 | C81 |
+|---|---|---|---|---|---|
+| Panels the stock can select ([display.md](display.md), [s75-s68-panels.md](s75-s68-panels.md)) | yes (JBT6K71); PD161971A: emulator can't show it | yes, as the EL71 | yes (SSD1286, LR38826A, PCF8882) | yes (L2F50333T; the L2F50126T its stock names is never selected) | yes, the S75's three: emulator can't show the LR38826A and SSD1286 |
+| Display light ([backlight.md](backlight.md)) | yes | yes | yes | yes | yes |
+| Keypad light | yes | yes | yes | yes | yes |
+| Keys, side keys ([keypad.md](keypad.md)) | yes | yes | yes | yes | yes |
+| Slider | yes, and on the SL65 ([sl65-slider.md](sl65-slider.md)) | – | – | – | – |
+| Flash dies ([flash-chips.md](flash-chips.md)) | yes | yes | yes | yes | yes; protected Spansion sectors stay read-only |
+| PMIC types ([pmic.md](pmic.md)) | yes | yes | yes | yes | yes |
+| Battery level, temperature ([battery.md](battery.md)) | yes | yes | yes | yes | yes |
+| Charging ([charging.md](charging.md)) | part: [overvoltage](charging-overvoltage.md) open | part, as the EL71 | yes | part, as the EL71 | yes, the S75's; never on a phone |
+| Vibrator ([vibra.md](vibra.md)) | yes | yes | yes | yes | yes |
+| Speaker, earpiece, microphone, headset ([dsp-audio-el71.md](dsp-audio-el71.md)) | yes | yes | yes | yes | yes |
+| Memory card ([mmci.md](mmci.md)) | yes | yes | yes | – | yes |
+| Camera ([../camera.md](../camera.md)) | yes | yes | yes, through the W2182 | – | yes, through the W2182 |
+| Bluetooth ([bluetooth.md](bluetooth.md)) | yes | yes | yes | yes | yes |
+| Infrared ([irda.md](irda.md)) | – | – | no | – | – |
+| FM radio | – | no | – | – | – |
+| USB, accessory lines ([usb.md](usb.md), [accessory.md](accessory.md)) | yes | yes | yes | yes | yes, the S68's sequence |
+| Clock and alarm, SIM ([rtc.md](rtc.md), [sim.md](sim.md)) | yes | yes | yes | yes | yes |
 
 ## Phones with an FW89 image: SGOLD (PMB8875)
 

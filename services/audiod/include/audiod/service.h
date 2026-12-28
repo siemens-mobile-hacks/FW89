@@ -38,6 +38,11 @@ struct audiod_config {
 	 * once it has gone, whether the user asked for that and it comes back. Playback waits for it
 	 * then instead of pausing. NULL: never. Called from the output thread with its lock held. */
 	bool (*sink_returns)(bool started);
+	/* The media volume's level (0 .. AUDIOD_VOLUME_MAX), at the start and each time it is set. NULL:
+	 * nobody. Called from audiod's thread. */
+	void (*volume)(unsigned int level);
+	/* As the first AUDIOD_EVT_STATE of a new state. NULL: nobody. From the player's thread. */
+	void (*state)(uint32_t track, uint8_t state);
 	int16_t step_db10[2][AUDIOD_STEPS + 1]; /* per output, as struct player_config */
 	unsigned int ring_ms;                   /* 0: 2000 */
 	bool priorities;

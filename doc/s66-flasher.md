@@ -79,9 +79,7 @@ body sector includes any remaining original bytes from the backup.
 | 1 | 1-body_From_0084.bin | 0x00840000 | Entire file as listed in README | 0x00000000 |
 | 2 | 2-startup_From_0008.bin | 0x00080000 | 0x00020000 | 0x00000000 |
 
-If the backup has stock bytes in FW89's crash log sector, the kit adds
-`3-crashlog_From_017E.bin` (one erased sector at 0x017E0000). The apps file comes last:
-`3-apps_From_0100.bin`, or `4-` with a crash log file, 0x007E0000 bytes at 0x01000000. The README
+The apps file comes last: `3-apps_From_0100.bin`, 0x00800000 bytes at 0x01000000. The README
 lists what this build has.
 
 Do not add A0000000 to the address. Do not include the gaps between the
@@ -108,8 +106,8 @@ protection. These checks cannot guarantee sustained voltage during an erase.
 
 To deliberately start over, use **Settings → Storage → Erase drives** or the boot prompt. Continue
 to the warning, then press **#** to erase. Cancel before # to keep the files. Wait for completion,
-switch off and restart. The single disk uses 139 sectors of 128 KiB each, including space formerly
-occupied by stock code, beside the 7.875 MiB apps area. Filesystem overhead reduces the 17.375 MiB
+switch off and restart. The single disk uses 138 sectors of 128 KiB each, including space formerly
+occupied by stock code, beside the 8 MiB apps area. Filesystem overhead reduces the 17.25 MiB
 raw capacity. This erases all internal files and settings. It does not migrate files or erase a
 removable card. The cable RAM image has no such command.
 

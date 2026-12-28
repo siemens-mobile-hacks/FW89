@@ -34,7 +34,7 @@ qemu-arm and in the firmware. The API is `include/audiod/decoder.h`.
 
 **Which decoder plays what:**
 
-| Format | EL71, E71 | S75, S68 | Then, in order |
+| Format | EL71, E71 | S75, S68, C81 | Then, in order |
 |---|---|---|---|
 | MP3 | `mp3-dsp` ([mp3-dsp.md](mp3-dsp.md)) | the same | `helix-mp3`, `pvmp3`* (MPEG-2.5, which Helix can't sync to) |
 | AAC-LC (ADTS, MP4) | `aac-dsp`, `m4a-dsp` ([aac-dsp.md](aac-dsp.md)) | the same | `helix-aac`, `helix-m4a`, `pvaac`* |
@@ -100,7 +100,7 @@ not in the image. Each is opened by itself, so a FLAC file doesn't load the AAC 
 | `mp3dec` | pvmp3 | SGOLD2 |
 | `aacenc` | the AAC encoder (`services/audiod/encoder/src/library.c`): camera sound, Bluetooth | SGOLD2; part of the image on SGOLD |
 
-The SGOLD images link the last four, because their packages have only 6 MiB.
+The SGOLD images link the last four, because their packages have only 8 MiB.
 
 - `dec_library.c` registers stand-ins for Vorbis, AMR-WB and dr_flac under the real backends' names;
   each stream opens the library from the apps store and forwards to its backend. The PV decoders are
@@ -304,7 +304,7 @@ dr_flac).
 ## FLAC on the DSP
 
 `flac-dsp` (`src/dec_flac_dsp.c`) decodes FLAC on the TeakLite, bit-exact with dr_flac. It runs on
-the EL71 and E71. The S75 and S68 keep dr_flac: the frame window and predictor history need XRAM
+the EL71 and E71. The S75, S68 and C81 keep dr_flac: the frame window and predictor history need XRAM
 whose availability during modem activity is unverified there.
 
 **What runs where.** The backend, on the ARM:

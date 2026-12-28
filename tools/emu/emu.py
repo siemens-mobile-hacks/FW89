@@ -921,7 +921,7 @@ def add_start_options(p):
                    'phone records (EL71, E71, S68)')
     p.add_argument('--camera', metavar='image:PNG|video:FILE|webcam',
                    help="what the camera sees (dark without it): the EL71 and the "
-                        "E71 and S75")
+                        "E71, S75 and C81")
     p.add_argument('--sdcard', metavar='DIR|IMG', help='memory card (an image is copied first)')
     p.add_argument('--sdcard-type', metavar='TYPE',
                    help='sd (default) or mmc, the kind by the size; or sdsc, sdhc, mmc3, mmc4')

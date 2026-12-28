@@ -2487,6 +2487,18 @@ static void sink_ringing(void *ctx, bool on) {
 	__atomic_store_n(&ringing, on, __ATOMIC_SEQ_CST);
 }
 
+static atomic_uint heard_volume, volume_calls, heard_track, heard_state;
+
+static void volume_heard(unsigned int level) {
+	atomic_store(&heard_volume, level);
+	atomic_fetch_add(&volume_calls, 1);
+}
+
+static void state_heard(uint32_t track, uint8_t state) {
+	atomic_store(&heard_track, track);
+	atomic_store(&heard_state, state);
+}
+
 static bool sink_returns(bool started) {
 	return !started && __atomic_load_n(&sink_back, __ATOMIC_SEQ_CST);
 }
@@ -2521,12 +2533,16 @@ static void start_service(struct fakeout *fo, const char *dir) {
 	cfg.out = &service_ops;
 	cfg.out_ctx = fo;
 	cfg.sink_returns = sink_returns;
+	cfg.volume = volume_heard;
+	cfg.state = state_heard;
 	steps(cfg.step_db10[0]);
 	steps(cfg.step_db10[1]);
 	cfg.accessory = accessory;
 	cfg.accessory_poll_ms = 50;
 	cfg.headset = headset;
+	unsigned int calls = atomic_load(&volume_calls);
 	CHECK_INT(audiod_start(&cfg), 0);
+	CHECK(atomic_load(&volume_calls) == calls + 1);
 }
 
 /* In a connected call at the start and at the end. */
@@ -2861,7 +2877,7 @@ static void test_service(void) {
 	CHECK(status(ui).volume == 0);
 	m.u.volume.delta = 3;
 	CHECK_INT(call(ui, AUDIOD_REQ_VOLUME, &m, sizeof(m.u.volume), NULL), 0);
-	CHECK(status(ui).volume == 3);
+	CHECK(status(ui).volume == 3 && atomic_load(&heard_volume) == 3);
 	/* Only a headset's own keys are announced: the phone shows its own at once. */
 	struct bus_msg heard;
 	while (bus_recv(ui, &heard, 50) >= 0)
@@ -3266,6 +3282,8 @@ static void test_ring(void) {
 	CHECK_INT(audiod_client_ring(ui, wpath("ring.wav"), 0, 10, -1, 0, CALL_MS), 0);
 	was = status(ui);
 	CHECK(was.state == AUDIOD_PAUSED && was.has_next);
+	WAIT_UNTIL(atomic_load(&heard_state) == AUDIOD_PAUSED);
+	CHECK(atomic_load(&heard_state) == AUDIOD_PAUSED && atomic_load(&heard_track) == was.track);
 	WAIT_UNTIL(fo.starts >= starts + 3); /* it repeats */
 	CHECK(fo.starts >= starts + 3);
 	CHECK_INT(call(ui, AUDIOD_REQ_PLAY, NULL, 0, NULL), -EBUSY);
@@ -3277,6 +3295,8 @@ static void test_ring(void) {
 	ring_off(ui, AUDIOD_RING_RESUME);
 	st = status(ui);
 	CHECK(st.state == AUDIOD_PLAYING && st.has_next && st.track == was.track);
+	WAIT_UNTIL(atomic_load(&heard_state) == AUDIOD_PLAYING);
+	CHECK(atomic_load(&heard_state) == AUDIOD_PLAYING);
 	CHECK(st.position_ms >= was.position_ms && st.position_ms < was.position_ms + 5000);
 	while (bus_recv(ui, &ev, 0) >= 0)
 		CHECK(ev.h.type != AUDIOD_EVT_TRACK && ev.h.type != AUDIOD_EVT_END &&

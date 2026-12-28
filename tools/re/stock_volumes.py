@@ -4,8 +4,8 @@
 only: doc/hw/sgold-ffs.md, doc/hw/sgold-flash.md).
 
     tools/re/stock_volumes.py FULLFLASH...           one JSON object per file
-    tools/re/stock_volumes.py --check FULLFLASH...   also compare with boardgen's SGOLD maps
-                                                     and apps areas
+    tools/re/stock_volumes.py --check FULLFLASH...   also compare with boardgen's SGOLD maps,
+                                                     EXIT and apps areas
 
 Finds the stock's partition table (2C-byte entries: +00 the name's address, +14 the block count,
 +18 the address of the block list, pairs of NOR address and length; the entry of "BCORE" anchors
@@ -14,11 +14,11 @@ blocks (FFS, FFS_B, FFS_C) and the kept ones (BCORE, EELITE, EEFULL) make the ph
 --check fails when a dump's map is neither one of boardgen's SGOLD_MAPS that its board accepts nor
 a map FW89 can't be installed beside (a volume or kept region inside FW89's image windows, a
 user's extended FFS): FW89 must mount wherever the stock does (D84 amendment 2026-12-16).
-It also fails when any entry of the stock's table (not only the FFS and kept ones) has a block in
-the crash log sector of the dump's map (CRASHLOG, D117), which FW89 erases, and when the apps
+It also fails when the stock's table has EXIT, where FW89's crash log goes too (D101), elsewhere than
+boardgen's SGOLD_EXIT, and when the apps
 area (D111) boardgen's SGOLD_APPS gives the map differs from the one apps_spans() reads from the
 dump, and when FW89's disk (SGOLD_DISK, D116) misses a block of the stock's FFS volumes or covers a
-kept region, the table's sectors, the crash log, FW89's windows or the apps area.
+kept region, the table's sectors, EXIT, FW89's windows or the apps area.
 """
 import argparse
 import json
@@ -37,19 +37,10 @@ MODEL_AT = 0x210
 SECTOR = 0x20000
 # The apps area's windows (D111; one run, D114) per layout, flash offsets, end excluded: on layout A
 # (EELITE at FE0000) the space above the flash partitions holding FW89's code, below the FFS; on
-# layouts B the stock code around FW89's boot window, up to the crash log. Layout B's space from
-# FW89's body's end to the stock's volumes is FW89's disk (SGOLD_DISK), not apps area.
-APPS_WINDOWS = {'a': ((0x1000000, 0x1800000),), 'b': ((0xA0000, 0x840000),)}
-# Kept out: the SGOLD crash log (D117), 0x17E0000 on layout A and 0x7E0000 on layouts B; on B the
-# rest of that window, 0x800000-0x840000, shares a partition with FW89's body (flasher only) and is
-# left out with it. The S66's audio sectors (1180000-11C0000) are apps area: nothing reads them.
-APPS_RESERVED = {'a': ((0x17E0000, 0x1800000),),
-                 'b': ((0x7E0000, 0x840000),)}
-BODY = WINDOWS[1][0]
-# FW89's crash log sector per SGOLD map (doc/hw/sgold-flash.md "Crash log",
-# fw89_sgold_storage.c crashlog_arm): layout A below the upper FFS, layouts B below FW89's body.
-CRASHLOG = {'a': (0x17E0000, 0x1800000)}
-CRASHLOG_B = (0x7E0000, 0x800000)
+# layouts B the stock code around FW89's boot window, up to the partition of FW89's body (0x800000),
+# and from the body's end to the lowest FFS block of any of them (0x1200000). The S66's audio sectors
+# (1180000-11C0000) are apps area: nothing reads them.
+APPS_WINDOWS = {'a': ((0x1000000, 0x1800000),), 'b': ((0xA0000, 0x800000), (0xE00000, 0x1200000))}
 
 
 def _name(data, ptr):
@@ -172,15 +163,15 @@ def table_sectors(entries):
 def disk_problems(entries, name):
     """Why boardgen's SGOLD_DISK for the map is wrong for a stock with this table, [] if it isn't:
     FW89's disk (D116) holds every block of the stock's FFS volumes and misses the kept regions,
-    the table's sectors, the crash log, FW89's windows and the apps area."""
+    the table's sectors, EXIT, FW89's windows and the apps area."""
     disk = _boardgen().SGOLD_DISK[name]
     inside = lambda a, b: any(s <= a and b <= e for s, e in disk)
     hits = lambda a, b: any(a < e and s < b for s, e in disk)
     problems = [f'{e["name"]} {a:X}-{a + n:X} outside the disk' for e in entries
                 if e['name'] in VOLUMES for a, n in e['blocks'] if not inside(a, a + n)]
-    off = [(f'{e["name"]}', a, a + n) for e in entries if e['name'] in KEPT for a, n in e['blocks']]
+    off = [(f'{e["name"]}', a, a + n) for e in entries if e['name'] in (*KEPT, 'EXIT') for a, n in e['blocks']]
     off += [('the table', a, b) for a, b in table_sectors(entries)]
-    off += [('the crash log', *crashlog(name)), *[('FW89', a, b) for a, b in WINDOWS]]
+    off += [('FW89', a, b) for a, b in WINDOWS]
     off += [('apps', a, b) for a, b in _boardgen().SGOLD_APPS[name]]
     problems += [f'the disk covers {what} {a:X}-{b:X}' for what, a, b in off if hits(a, b)]
     return problems
@@ -189,12 +180,11 @@ def disk_problems(entries, name):
 def apps_spans(entries):
     """The apps area (D111) of a stock with this table: [(start, end)], flash offsets, the windows
     of its layout less every block its table lists (EXIT too), the sectors of the table itself
-    (entries, block lists, names: FW89 reads them at mount) and the reserved sectors."""
+    (entries, block lists, names: FW89 reads them at mount)."""
     lay = layout(entries)
     if lay is None:
         return None
     used = [(a, a + n) for e in entries for a, n in e['blocks']] + table_sectors(entries)
-    used += APPS_RESERVED[lay]
     spans = []
     for start, end in APPS_WINDOWS[lay]:
         pieces = [(start, end)]
@@ -225,11 +215,10 @@ def check(result):
     if name is None:
         want = {n: [tuple(r) for r in v] for n, v in smap.items() if n in VOLUMES + KEPT}
         return [f'{result["model"]}: board {board} does not accept its stock\'s map {want}']
-    a, b = crashlog(name)
-    hits = [e['name'] for e in result['tables'][0]['entries']
-            for s, t in e['runs'] if int(s, 16) < b and a < int(t, 16)]
-    if hits:
-        return [f'{result["model"]}: map {name}\'s crash log {a:X}-{b:X} is in {hits}']
+    exits = [(int(s, 16), int(t, 16)) for e in result['tables'][0]['entries'] if e['name'] == 'EXIT'
+             for s, t in e['runs']]
+    if exits != [_boardgen().SGOLD_EXIT[name]]:
+        return [f'{result["model"]}: map {name}: EXIT {_boardgen().SGOLD_EXIT[name]}, the stock has {exits}']
     spans = [(int(a, 16), int(b, 16)) for a, b in result['apps'] or []]
     if spans != _boardgen().SGOLD_APPS[name]:
         return [f'{result["model"]}: map {name}: apps area {_boardgen().SGOLD_APPS[name]}, '
@@ -242,8 +231,8 @@ def _boardgen():
     module = sys.modules.get('boardgen')
     if module is not None and hasattr(module, 'R65_MAPS'):
         return module
-    sys.path.insert(0, str(ROOT / 'tools'))
-    from boardgen import boardgen
+    sys.path.insert(0, str(ROOT))
+    from tools.boardgen import boardgen
     return boardgen
 
 
@@ -255,11 +244,6 @@ def map_name(board, smap):
              if {n: [tuple(r) for r in boardgen.SGOLD_MAPS[m][n]] for n in boardgen.SGOLD_MAPS[m]}
              == want]
     return names[0] if names else None
-
-
-def crashlog(name):
-    """The (start, end) of the crash log sector FW89 arms on a map (D117)."""
-    return CRASHLOG.get(name, CRASHLOG_B)
 
 
 def main():

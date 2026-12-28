@@ -6,6 +6,8 @@
 .bss end 0x2fc0 0
 .bss libfw89_video.a engine.c.obj .bss.bench 0x0 44
 .bss libfw89_video.a ff.c.obj .bss.current 0x3c 28
+.bss libfw89_video.a ff.c.obj .bss.extra_handle 0x2e78 8
+.bss libfw89_video.a ff.c.obj .bss.extra_use 0x2e80 8
 .bss libfw89_video.a ff.c.obj .bss.for_videos 0x2c 8
 .bss libfw89_video.a ff.c.obj .bss.from_package 0x68 168
 .bss libfw89_video.a ff.c.obj .bss.g_ff 0x110 8
@@ -186,8 +188,10 @@
 .rodata libfw89_video.a engine.c.obj .rodata.str1 0x61c 104
 .rodata libfw89_video.a engine.c.obj .rodata.video_open.str1 0x604 12
 .rodata libfw89_video.a ff.c.obj .rodata.ff_hold.str1 0x750 12
+.rodata libfw89_video.a ff.c.obj .rodata.ff_hold_extra.str1 0x11ac8 20
+.rodata libfw89_video.a ff.c.obj .rodata.name 0x11e68 8
 .rodata libfw89_video.a ff.c.obj .rodata.names 0xab8 168
-.rodata libfw89_video.a ff.c.obj .rodata.str1 0x75c 860
+.rodata libfw89_video.a ff.c.obj .rodata.str1 0x11adc 908
 .rodata libfw89_video.a memest.c.obj .rodata.dpb 0xba4 144
 .rodata libfw89_video.a memest.c.obj .rodata.high 0xc38 20
 .rodata libfw89_video.a memest.c.obj .rodata.t 0xb60 68

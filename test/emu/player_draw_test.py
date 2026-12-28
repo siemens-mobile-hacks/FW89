@@ -4,7 +4,7 @@
 that scrolls it goes on moving, with the screen dark nothing is drawn and the song goes on, the key
 that lights the screen has it drawn again, and in front of another app the player draws nothing.
 
-  test/emu/player_draw_test.py --board s75|el71|s68 [--name N] [--no-build]
+  test/emu/player_draw_test.py --board s75|el71|s68|c81 [--name N] [--no-build]
 """
 import argparse
 import os
@@ -48,7 +48,7 @@ def position(phone):
 def main():
     ap = argparse.ArgumentParser(description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument('--board', default='s75', choices=('el71', 's75', 's68'))
+    ap.add_argument('--board', default='s75', choices=('el71', 's75', 'c81', 's68', 'c81'))
     ap.add_argument('--name', default='player-draw')
     ap.add_argument('--no-build', action='store_true')
     a = ap.parse_args()

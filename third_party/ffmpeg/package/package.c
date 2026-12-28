@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: MIT */
 /* FFmpeg as a library package (D111): the functions FW89's video engine calls
- * (services/video/src/ff.h lists the same names). The engine finds them by name in the apps
+ * (services/video/src/ff.h lists the same names), then what the "ffmpeg-extra" package takes. The engine finds them by name in the apps
  * store; built in, it calls them directly. tools/sdk/ffmpeg_package.py builds it; the benchmark's
  * copy with its hot code in SDRAM is named "ffmpeg-hot". */
 #include <fw89/package.h>
@@ -52,3 +52,9 @@ FW89_EXPORT(avformat_open_input);
 FW89_EXPORT(avformat_seek_file);
 FW89_EXPORT(avio_alloc_context);
 FW89_EXPORT(avio_context_free);
+
+/* Only a build of ffmpeg-extra from the same sources imports this name (extra.c). */
+#define EXPORT_BUILD(name) FW89_EXPORT(name)
+const char FW89_FFMPEG_BUILD[] = FW89_STR(FW89_FFMPEG_BUILD);
+EXPORT_BUILD(FW89_FFMPEG_BUILD);
+#include "exports_extra.h"

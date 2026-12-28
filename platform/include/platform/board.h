@@ -6,7 +6,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
-/* The board's name: "el71", "e71", "s75", "s68". */
+/* The board's name: "el71", "e71", "s75", "s68", "c81". */
 const char *platform_board_name(void);
 
 /* The image's name: "sgold2-240x320", "sgold2-132x176". */

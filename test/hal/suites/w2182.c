@@ -16,7 +16,7 @@
 
 #include "../tap.h"
 
-#if FW89_IMAGE_HAS_S75
+#if FW89_IMAGE_HAS_W2182
 /* An input's DATA bit reads the pin level (hal/gpio.h), so inputs are compared without it. */
 #define LEVEL HAL_GPIO_HIGH
 
@@ -64,7 +64,7 @@ static bool pins_are(const uint8_t *pins, unsigned int n, uint32_t config, unsig
 HALTEST_SUITE(w2182) {
 	uint32_t id = 0, lo = 0, hi = 0;
 
-#if !FW89_IMAGE_HAS_S75
+#if !FW89_IMAGE_HAS_W2182
 	const uint32_t before = GPIO_PIN(GPIO_CLKOUT2);
 	tap_eq_u32("no W2182: power-up", (uint32_t)-ENODEV, (uint32_t)hal_w2182_power_up(&id));
 	tap_eq_u32("no W2182: GPIO set-up", (uint32_t)-ENODEV, (uint32_t)hal_w2182_gpio_safe(&lo, &hi));

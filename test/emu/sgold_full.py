@@ -21,7 +21,7 @@ import stock_light  # noqa: E402  (on the path through sgold_shell)
 sys.path.insert(0, str(ROOT))
 from tools.sgold import audio, contract  # noqa: E402
 from tools.sgold.flasher import prepare  # noqa: E402
-from tools.sgold.layout_plan import MAX_RANGES, PARTS, SECTOR, blocks  # noqa: E402
+from tools.sgold.layout_plan import EXIT, MAX_RANGES, PARTS, SECTOR, blocks  # noqa: E402
 from tools.fw89 import build_mksieffs  # noqa: E402
 from tools.sgold.full import package, validate  # noqa: E402
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'tools/emu'))
@@ -30,13 +30,13 @@ import emu  # noqa: E402
 # Hashes only. Never publish the control or images of its contents.
 SCREENS = {
     'home': '1751ce1e3121be999d756279454e642f7408d7ac1aa9a7c30c0851dd4cb109a5',
-    'menu': '682f813b6955c46a1029bbd88c73fc0bd34df04a3f0506b982cf87a157bd29c3',
-    'music': '6d2c7ea1e9338be54a1ce40d8a3c976edb029258e7418110fc70d099c8ade2a9',
-    'files': '18dd36120811ff94dd91fcb05da7c7771eafa4288ffbeefa0e1436d1adab568f',
-    'apps': '9b589c7f31d04c561ea0bb3222254b0144ff61ae09595d62935dc19d534e0240',
+    'menu': 'e11af974ba05394795e23afafd72b6fea6661f41cc9eb06524e486a5744fc6a3',
+    'music': '402ef06d347977ee7210230416a3a97535f9613d33fa632fd33ccd0bbeebcea6',
+    'files': '2c54fd4e39983ff6584efea8ee6b400dfa6cbcfa1ba71f4a4b005441e84a77a9',
+    'apps': '22ae78e29851f90df14d426ee5eccdae3c25f5fe032a112f6136c1fc8827c363',
     'terminal': '2cc231ceaba0499829164752b06df2609df36eec404aea06c4a6400eca58f80a',
-    'settings': '1132cb123b775d8728a55de017011fe839e6bf49e5f9f8b2f5ea3802e40468cd',
-    'stock': '5645e0a84488ee4a32acd1f9c14996a71d2b65f9779187f6e8682c3e7fedc61d',
+    'settings': '4dff55eb65f0fd9529f46ddc63099a4463777b8a7d99889e8953473848bd4401',
+    'stock': '9ed7f80a62ffc1cf5ccb0ec3db2f68185cded1d6a02228f1af05d48b4b302620',
     'picture': '327d7d47fdb7d70d0f792b0c92d7765a5a79e3b317c5f79b76d7937dea0bd16f',
     'fullscreen': '3778d133921e98927fbcc6b721d13f209e90614e68b293a2319cc26838d8cd54',
     'options': '147e3e2dde727cc0e0deeeab1beddc373cbc76e410dcf24bfdf2f29cb06beb1d',
@@ -47,13 +47,14 @@ SCREENS = {
     'players': '7ef2969f27986b17fb884e876e4eb96c38ec1e76b032cfcf39a69eb517c3e4ab',
 }
 RAM_SCREENS = {
+    'options': '2867a43c54e78b231966149366bb634e47940537bfbec9a30179ec89759923d2',
     'files': '7611cc60f5c41ab69f36a1e7914eb0c25bfda56832d6fb83d9763e656ea6ec2d',  # no Apps drive
-    'music': 'e77e16a293c8e265e252a7536e0d10b1b2681244168ebe1d5fd9f053132ba988',
+    'music': '402ef06d347977ee7210230416a3a97535f9613d33fa632fd33ccd0bbeebcea6',
     'fast': '36892dbbb587bc8d9757bb0d24322a3a80c3746422d45ff0b33ddaed788bc4a9',
     'power': '74cce5cb6d97c7f97b770f66429c1ddbe451821303b14050372fc2c179818fc6',
     'home': 'd2bc7567973609e6492bffb21c11f3c3794f81fdaea7380a41f266cdf68b75a2',
-    'menu': '88383422d6168d7aa7635c34cab4964424ee76665222f8d02dbeeec5c95b9554',
-    'settings': '07f8515a10c7a496be891f425160d4956f858de26ba9f17590cbad433323adda',
+    'menu': '4115cbaeb93e862f75cf7d3e70d8885aafca0171e85e85f03e3ddfd4532bb00a',
+    'settings': '1f9d8222f1b92c3f37ab97991f8efa99af32daabc229aca29dc0e57304cd7901',
 }
 # The launcher's slots (ui/appmgr/appmgr.c grid, menu_key): 7 Apps, 8 Music, 0 Files, # Settings.
 KEYS = {'terminal': 'kp_multiply up up up kp_enter', 'apps': '7', 'music': '8', 'files': '0',
@@ -63,6 +64,12 @@ KEYS = {'terminal': 'kp_multiply up up up kp_enter', 'apps': '7', 'music': '8', 
 RECORD = False
 REGIONS = {'home': (0, 94, 132, 176), 'terminal': (0, 0, 132, 15), 'settings': (0, 16, 132, 110),
            'files': (0, 64, 132, 176), 'end-menu': (0, 100, 132, 176)}
+
+
+def but_exit(flash):
+    """The flash without the stock's EXIT, where every start may add records (D101)."""
+    start, end = EXIT
+    return flash[:start] + flash[end:]
 
 
 def check_ram_clock(log, trace):
@@ -263,7 +270,7 @@ def exercise(name, flash, ram=None):
             screen('menu')
             press('kp_divide')  # # opens the grid's last slot, Settings
             screen('settings')
-            press('down', 6)  # Processor
+            press('down', 3)  # Processor
             press('kp_enter')
             press('up')
             press('kp_enter')  # 208 MHz, no confirmation; saved, so Files shows less free
@@ -288,7 +295,7 @@ def exercise(name, flash, ram=None):
             if app == 'files':
                 files()
             if app == 'apps':
-                press('down', 12)  # OceanBattle
+                press('down', 13)  # OceanBattle
                 press('kp_enter')
                 screen('midlet')
                 press('kp_enter')
@@ -449,6 +456,7 @@ def check_restored_data(base, image, used, tmp):
     package('s66', base, image, used, restore=restored, after_run=True)
     actual = used.read_bytes()
     expected = bytearray(base)
+    expected[0x200000:0x220000] = actual[0x200000:0x220000]  # the stock's EXIT, the crash log
     expected[0x260000:0x800000] = actual[0x260000:0x800000]
     expected[0x1800000:] = actual[0x1800000:]
     require(expected != base, 'no persistent edits')
@@ -483,7 +491,7 @@ def check_flasher(base, image, flash, tmp):
     prepare(base, image, kit)
     installed = apply(base, kit / 'install')
     require(installed == flash.read_bytes(), 'Flasher offsets do not reproduce emulator image')
-    installed[0x1000000:0x17E0000] = b'P' * 0x7E0000  # installed packages
+    installed[0x1000000:0x1800000] = b'P' * 0x800000  # installed packages
     require(apply(installed, kit / 'undo-os-only') == base, 'OS rollback mismatch')
     for lo, hi in MAX_RANGES:
         installed[lo:hi] = b'X' * (hi - lo)

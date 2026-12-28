@@ -15,7 +15,7 @@ in /data, a MIDI file made here and test/java/midi.jar. On the debug image:
     timeout, and at least 8 s of sound in the capture while it ran.
 The instance is always stopped; the serial log is build/run/<name>/serial.log.
 
-  test/emu/midi_test.py --board el71|s75|s68 [--name N] [--no-build] [--gsm MODE]
+  test/emu/midi_test.py --board el71|s75|s68|c81 [--name N] [--no-build] [--gsm MODE]
 """
 import argparse
 import re
@@ -171,7 +171,7 @@ def check_java(ph, check):
 
 def main():
     p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    p.add_argument('--board', required=True, choices=('el71', 's75', 's68'))
+    p.add_argument('--board', required=True, choices=('el71', 's75', 'c81', 's68', 'c81'))
     p.add_argument('--name', help='emulator instance (default: midi-<board>)')
     p.add_argument('--no-build', action='store_true', help='use the existing image')
     p.add_argument('--gsm', help="emu.py start's --gsm (default: its built-in cell)")

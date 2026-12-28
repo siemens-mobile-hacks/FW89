@@ -29,7 +29,7 @@ prints it and fails if less than 2 KiB stays free. The menu's restart must switc
 doesn't model the physical PMIC window (doc/emu-gaps/2026-12-11-restart-hides-pmic-window.md). Every
 instance is stopped. On EL71 check the final VBOOST shutdown and readback before the reset.
 
-  test/emu/restart_test.py --board el71|s75|s68 [--mode ram|flash] [--name N] [--no-build]
+  test/emu/restart_test.py --board el71|s75|s68|c81 [--mode ram|flash] [--name N] [--no-build]
 """
 import argparse
 import os
@@ -57,7 +57,7 @@ RF_CLK = 0xF430010C
 RF_CLK_SEQ = [0x100, 0x500, 0x2100, 0x100]
 EBU_BUSCON0, EBU_BUSCON2, EBU_BUSAP0, EBU_BUSAP2 = 0xF00000C0, 0xF00000D0, 0xF0000100, 0xF0000110
 RESET_BUSCON = 0x80520600
-RESET_BUSAP = {'el71': 0xFFFFFFFF, 's68': 0xFFFFFFFF, 's75': 0x88F21000}
+RESET_BUSAP = {'el71': 0xFFFFFFFF, 's68': 0xFFFFFFFF, 'c81': 0xFFFFFFFF, 's75': 0x88F21000}
 CGU_CON = (0xF45000A8, 0xF45000AC, 0xF45000B4)
 SCU_RST_CON, SCU_BOOT_FLAG = 0xF4400014, 0xF4400078
 WADOG_MIN = 0.45
@@ -355,7 +355,7 @@ def flash(a, base, failures):
 
 def main():
     p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    p.add_argument('--board', required=True, choices=['el71', 's75', 's68'])
+    p.add_argument('--board', required=True, choices=['el71', 's75', 'c81', 's68', 'c81'])
     p.add_argument('--sdcard', help='card directory or image for the cable RAM boot and reset')
     p.add_argument('--mode', choices=['ram', 'flash'], action='append')
     p.add_argument('--base', help='fullflash (default: $FW89_FULLFLASH_<BOARD>)')

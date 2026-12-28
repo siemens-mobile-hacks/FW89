@@ -98,6 +98,8 @@
 	X(MEDIAD_REQ_PLAY,         0x0310) /* resume the queue's track where it stopped */ \
 	X(MEDIAD_REQ_LEGACY,       0x0311) /* the legacy encoding setting (mediad/daemon.h) */ \
 	X(MEDIAD_REQ_STOP,         0x0312) /* stop where it is; MEDIAD_REQ_PLAY resumes there */ \
+	X(MEDIAD_REQ_PATH,         0x0313) /* a part of the path for the next one */ \
+	X(MEDIAD_REQ_PLAY_FILE,    0x0314) \
 	X(MEDIAD_EVT_LIBRARY,      0x0340) \
 	X(MEDIAD_EVT_NOW,          0x0341) \
 	X(AUDIOD_REQ_PATH,         0x0401) /* payloads: struct audiod_msg (audiod/audiod.h) */ \
@@ -129,6 +131,7 @@
 	X(AUDIOD_EVT_VOLUME,       0x0444) /* u.value: the level a headset's own keys set */ \
 	X(AUDIOD_EVT_BUTTON,       0x0445) /* u.value: the wired headset's button, enum audiod_button */ \
 	X(AUDIOD_EVT_CALL,         0x0446) /* u.call: the call's loudspeaker or microphone switched */ \
+	X(AUDIOD_EVT_SENDER,       0x0447) /* u.value: bt_sender_state(), from the Bluetooth worker */ \
 	X(STORAGED_REQ_STATUS,     0x0601) /* payloads: struct storaged_card (storaged/storaged.h) */ \
 	X(STORAGED_REQ_USB,        0x0602) /* reply: struct storaged_usb_status */ \
 	X(STORAGED_REQ_USB_ACTION, 0x0603) /* uint8_t, enum storaged_usb_action; reply status 0 or -errno */ \

@@ -36,7 +36,7 @@ CHECK_JOBS=1 scripts/check.sh  # one job at a time, in table order (for debuggin
 | Level | What runs | On |
 |---|---|---|
 | `scripts/check.sh` | one start of every phone (`test/emu/phone_smoke.py`, a minute for all twenty once the images are built): the right board and panel, the idle screen, every key and side key, the light's levels, the battery's level, the vibrator, a sound, the menu, an application opened and closed, `/data`, no watchdog gap and the switch-off | every phone |
-| `CHECK_FULL=1 scripts/check.sh` | that and every test of the four main phones: **the full check, before a release and before a merge** | el71, e71, s75, s68 |
+| `CHECK_FULL=1 scripts/check.sh` | that and every test of the five main phones: **the full check, before a release and before a merge** | el71, e71, s75, s68, c81 |
 | `CHECK_FULL=all scripts/check.sh` | that and the `sgold-*` tests, the other tests that otherwise only run when named, and every phone. A test written for other phones doesn't run on a phone; the summary counts these per phone | every phone |
 
 The tests of the virtual Bluetooth radio need BlueZ's `btvirt`; the full levels find or build it
@@ -52,7 +52,7 @@ anyway.
 | Variable | Meaning | Default |
 |---|---|---|
 | `CHECK_FULL` | the emulator tier's level: unset, `1` or `all` (above) | unset |
-| `CHECK_BOARDS` | the phones of the build and emulator tiers: el71 e71 s75 s68 and the SGOLD image's s66 s65 sp65 cx65 cx70 m65 c65 c6v c72 sl65 c75 me75 cf75 cx75 m75 sk65 | the level's; with `CHECK_TESTS` the four main phones |
+| `CHECK_BOARDS` | the phones of the build and emulator tiers: el71 e71 s75 s68 c81 and the SGOLD image's s66 s65 sp65 cx65 cx70 m65 c65 c6v c72 sl65 c75 me75 cf75 cx75 m75 sk65 | the level's; with `CHECK_TESTS` the five main phones |
 | `CHECK_TESTS` | only these emulator tests (space or comma separated); the build tier and `emu_prepare` then make only what they need (`NEEDED_BY` in check.sh: most need only the debug image) | all |
 | `CHECK_JOBS` | builds, host tests and emulator tests at once | half the cores |
 | `CHECK_EMU_JOBS` | emulator tests at once | `CHECK_JOBS` if set, else three quarters of the cores |
@@ -85,6 +85,7 @@ compare the stock's own values. The tests were last run with:
 | `FW89_FULLFLASH_E71` | v45 | 39a9e1edf510b1f8 |
 | `FW89_FULLFLASH_S75` | v40 lg1 | ac28e7b1744c4413 |
 | `FW89_FULLFLASH_S68` | v52 | e4294886869d6e9e |
+| `FW89_FULLFLASH_C81` | v51 | 569a5ed81a084cad |
 | `FW89_FULLFLASH_S66` | any | |
 | `FW89_FULLFLASH_S65` | v58 | 1b472c2922276824 |
 | `FW89_FULLFLASH_SP65` | any | afbbdd0c2c444787 |
@@ -556,7 +557,7 @@ value that changes with FW89, as the size of the installed packages in Files' dr
   image, waits for `input: END released`, sends the walk with `trace=1` and waits for each key's
   `ui: shown … keys <n>`; screenshots go to `build/run/<name>/` and are compared with
   `test/emu/<board>/goldens/<walk>-NAME.png`. It ends with `ui-bench`. A walk of `test/ui` also
-  passes with the host's golden, status bar aside (the S68 with the S75's): where the screens are
+  passes with the host's golden, status bar aside (the S68 and C81 with the S75's): where the screens are
   equal, `--update-goldens` keeps no copy for the emulator and a changed screen is accepted once, on
   the host.
 - **Live pictures:** the emulator's camera sees a picture or a clip (`--camera
@@ -591,7 +592,7 @@ These have more to know about:
 | `nor_data.py [--runs N] [--seed S] [--only STEPS]` | `/data` ([hw/nor-flash.md](hw/nor-flash.md)): a directory pre-loaded with `mkdata` mounts and checks; files survive restarts and removals stick; the file-system overhead (`overhead:` lines); the read-while-write proof; `--runs` power cuts (default 20; check.sh uses 5): the VM is stopped at a random moment during `fs stress` and the next boot runs `fs verify`; then `fw89img verify` on the last flash. It prints the seed of the cut times; `--seed` repeats a run. `--only rate [--rate-seconds S]` measures the update rate instead |
 | `card_test.py [--only nocard,dir,image,mmc,mmchc,stack]` | without a card `/card` is absent and nothing waits; a directory card lists with the host's names and sizes, files match the manifest's CRC-32, read throughput through FAT and raw, and hot plug unmounts and remounts `/card`; on an image card a 5 MiB and a Cyrillic-named file survive a reboot, then `fsck.vfat -n` and an mtools copy check the image on the host; the same on an MMC card, byte and sector addressed; the [stack checks](debug-console.md#stacks). Work files go to `build/card-test-<board>/` |
 | `dsp_test.py [--only tone\|headset\|corrupted]` | `tone 440 3` in the WAV capture (440 Hz ±1 %, 3 s ±50 ms, no dropout over 5 ms), on the EL71 also two tones at steps 8 and 10 (6 dB apart ±1 dB), the loudspeaker and headset routes in the PMIC trace, and a flash whose DSP stream has one changed byte: refused, console still answering |
-| `keys_test.py` | Settings → Keys and the switcher's keys by real key presses, on the SGOLD phones too: the locked keypad, END twice, the switcher's key held, a Java program's soft keys with and without a hold (`test/java/tick.jar`), END held on the idle screen switches off |
+| `keys_test.py` | Settings → Keyboard → Keys and the switcher's keys by real key presses, on the SGOLD phones too: the locked keypad, END twice, the switcher's key held, a Java program's soft keys with and without a hold (`test/java/tick.jar`), END held on the idle screen switches off |
 | `key_log.py [--update]` | the key log in the ONLINE startup scenario (END held for 5 s), then every key of the board's table, END for 1.5 s and NAV_DOWN for 0.9 s; the log, times masked, must equal `goldens/key-log.txt`, and the long-press and repeat times are checked |
 | `contacts_test.py` | a contact typed in and one from a `.vcf` opened in Files are there after a restart and named on an incoming call; then an 8 MB file with photos, with the longest gap of the UI's watchdog, 1000 contacts, with the time of the first and the next name, and an export (`test/emu/contacts.walk`) |
 | `slider_test.py` | EL71: the slider moved over QOM through the three settings, with the PMIC trace: what closing does on the idle screen and in an app, the keypad's light out at once and the screen's 3 s later; the closed phone unlocked with END and OK, by opening the slider, and with a held `#` once open |

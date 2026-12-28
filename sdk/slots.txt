@@ -3,7 +3,7 @@
 # The fixed places of the functions packages link to (tools/sdk/slots.py, doc/apps-store.md
 # "Fixed slots"): name, area, offset in the area, size, instruction set. Written by "slots.py
 # assign" only. A line changes only when its function outgrew it, and stays when it is gone.
-# checksum 0c453333
+# checksum 8b9b6a69
 __aeabi_d2f flash 0x0 256 arm
 __aeabi_d2iz flash 0x100 160 arm
 __aeabi_d2lz flash 0x1a0 128 arm
@@ -293,7 +293,6 @@ fw89_media_now flash 0x9ae0 128 thumb
 fw89_media_now_cached flash 0x9b60 64 thumb
 fw89_media_path flash 0x9ba0 96 thumb
 fw89_media_play flash 0x9c00 160 thumb
-fw89_media_play_file flash 0x9ca0 160 thumb
 fw89_media_play_pause flash 0x9d40 160 thumb
 fw89_media_prev flash 0x9de0 96 thumb
 fw89_media_rescan flash 0x9e40 64 thumb
@@ -785,3 +784,5 @@ fw89_camera_record_view flash 0x19f40 8 arm
 fw89_vibration_name flash 0x19f60 64 thumb
 fw89_vibration_pick flash 0x19fa0 128 thumb
 fw89_countdown flash 0x1a020 288 thumb
+fw89_video_sound_error flash 0x1a140 64 thumb
+fw89_media_play_file flash 0x1a180 288 thumb

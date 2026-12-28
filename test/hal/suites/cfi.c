@@ -76,7 +76,9 @@ static void test_probe(void) {
 
 	uint32_t start, size;
 	hal_cfi_block(&chip, fw89_board()->data_start, &start, &size);
-	tap_eq_u32("erase block at the data region", fw89_board()->flash_block, size);
+	/* The C81's 256 KiB data blocks are two erase blocks of its chips each. */
+	tap_eq_u32("erase block at the data region",
+	        FW89_IMAGE_HAS_C81 ? 0x20000 : fw89_board()->flash_block, size);
 	hal_cfi_partition(&chip, fw89_board()->data_start, &start, &size);
 	tap_eq_u32("data region starts a partition", fw89_board()->data_start, start);
 	static const uint32_t apps[FW89_FLASH_APPS_COUNT][2] = FW89_FLASH_APPS_SPANS;
@@ -257,7 +259,7 @@ static void test_cleanup(uint32_t blk) {
 	tap_eq_u32("block is locked again", 1, (uint32_t)hal_cfi_lock_state(&chip, blk));
 }
 
-#if FW89_IMAGE_HAS_S75
+#if FW89_IMAGE_HAS_S75 || FW89_IMAGE_HAS_C81
 static void test_second_chip(void) {
 	struct hal_cfi_chip c2;
 	tap_eq_u32("probe of the second chip", 0, (uint32_t)hal_cfi_probe(0xA2000000u, &c2));
@@ -300,7 +302,7 @@ HALTEST_SUITE(cfi) {
 	test_suspend(blk, fw89_board()->flash_block);
 	test_cleanup(blk);
 	tap_eq_u32("the block below is unchanged", before, *(volatile uint32_t *)(blk - 4));
-#if FW89_IMAGE_HAS_S75
+#if FW89_IMAGE_HAS_S75 || FW89_IMAGE_HAS_C81
 	test_second_chip();
 #endif
 }

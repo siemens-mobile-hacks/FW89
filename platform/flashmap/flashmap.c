@@ -386,6 +386,9 @@ unsigned flashmap_prepare_stock(uint32_t addr, uint32_t len, unsigned *cleared) 
 
 static unsigned refusal(struct flashmap_refusal *out, unsigned n, unsigned max, uint32_t addr,
         uint32_t len) {
+	/* Across two dies the driver answers HAL_CFI_ERR_PARAM before it looks at the writable range. */
+	if (chip_at(addr) != chip_at(addr + len - 1))
+		return n;
 	return flash_refusal(chip_at(addr), out, n, max, addr, len);
 }
 

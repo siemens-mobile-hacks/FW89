@@ -194,7 +194,8 @@ uint32_t hal_reset_record(void) {
 #ifdef FW89_RAMBOOT
 	if (fw89_board_is(FW89_PHONE_S68))
 		return RECORD_SRAM;
-	if (fw89_board_is(FW89_PHONE_EL71) || fw89_board_is(FW89_PHONE_E71))
+	if (fw89_board_is(FW89_PHONE_EL71) || fw89_board_is(FW89_PHONE_E71) ||
+	        fw89_board_is(FW89_PHONE_C81))
 		return RECORD_SRAM_NEW;
 #endif
 	return 0;

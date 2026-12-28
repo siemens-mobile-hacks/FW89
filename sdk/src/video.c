@@ -83,7 +83,7 @@ int fw89_video_open_ex(const char *path, unsigned flags, fw89_video **out) {
 	if (flags & FW89_VIDEO_DIRECT) {
 		struct fw89_device dev;
 		fw89_device_info(&dev);
-		w->direct = cfg.direct = !strcmp(dev.model, "S75");
+		w->direct = cfg.direct = !strcmp(dev.model, "S75") || !strcmp(dev.model, "C81");
 	}
 	cfg.screen_w = fw89_ui_size(FW89_SIZE_SCREEN_W);
 	cfg.screen_h = fw89_ui_size(FW89_SIZE_SCREEN_H);
@@ -114,6 +114,10 @@ void fw89_video_close(fw89_video *w) {
 	video_close(w->v);
 	free(w);
 	open_one = false;
+}
+
+int fw89_video_sound_error(fw89_video *w) {
+	return video_sound_error(w->v);
 }
 
 void fw89_video_info(fw89_video *w, struct fw89_video_info *out) {

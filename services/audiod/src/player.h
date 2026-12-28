@@ -32,6 +32,9 @@ struct player_levels {
 	uint32_t shorts;    /* blocks the decoder was too late for */
 	uint32_t short_ms;  /* the silence in them */
 	uint32_t read_ms;   /* the longest read of a block of the file */
+	uint16_t peak;      /* of the PCM before the volume, by samples; 0 with direct output */
+	uint8_t volume;     /* 0 .. AUDIOD_VOLUME_MAX */
+	uint8_t output;     /* AUDIOD_OUT_* */
 	bool direct;
 };
 

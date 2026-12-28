@@ -50,7 +50,7 @@ static const struct reg ebu_regs[] = {
         REG(EBU_BFCON, 0x00004D03),
         REG(EBU_ADDRSEL(0), 0xA0000011),
         REG(EBU_BUSAP(0), 0x8CE11222),
-#elif FW89_IMAGE_HAS_S75
+#elif FW89_IMAGE_HAS_S75 || FW89_IMAGE_HAS_C81
         REG(EBU_BFCON, 0x00004F43),
         REG(EBU_ADDRSEL(0), 0xA0000021),
         REG(EBU_BUSAP(0), 0x89221222),

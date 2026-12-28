@@ -418,7 +418,7 @@ def live_cycle(name, flash, board, timeout, external=False):
 
 def main():
 	parser = argparse.ArgumentParser(description=__doc__)
-	parser.add_argument("--board", default="el71", choices=["el71", "s75"])
+	parser.add_argument("--board", default="el71", choices=["el71", "s75", "c81"])
 	parser.add_argument("--name", default="gsm-rf")
 	parser.add_argument("--no-build", action="store_true")
 	parser.add_argument("--replay", action="store_true", help="check retained PCAPs and traces without booting")

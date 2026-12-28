@@ -79,7 +79,7 @@ Times are emulated seconds, and the trace is not committed. Ghidra names are as 
 
 ### The keys' names
 
-Settings → Keys ([ui/README.md](../ui/README.md#keys)) calls the keys by these names. They are the usual
+Settings → Keyboard → Keys ([ui/README.md](../ui/README.md#keys)) calls the keys by these names. They are the usual
 ones of the role (`KEY_LABELS` in `tools/boardgen/overlay.py`), or a board's own (`[key_names]` in
 `boards/<board>.toml`, `R65_SIDE_KEYS` in boardgen for the SGOLD phones).
 

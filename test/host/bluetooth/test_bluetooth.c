@@ -162,6 +162,8 @@ void platform_bt_kick(void) {
    a request must end it by its kick. */
 void platform_bt_wait(size_t count, unsigned ms) {
 	assert(count);
+	if (end - at >= count)
+		return;
 	if (ms > longest_wait)
 		longest_wait = ms;
 	if (ms > 20)
@@ -977,10 +979,63 @@ static void test_attributes(void) {
 	p[21] = 9;
 	for (unsigned i = 0; i < 9; i++)
 		p[25 + 4 * i] = 1 + i % 7;
-	assert(avrcp_command(p, sizeof(p), out) == AVRCP_REPLY && out[13] == 7);
+	assert(avrcp_command(p, sizeof(p), out) == 13 + 1 + 7 * 8 && out[13] == 7);
 	assert(avrcp_command(p, 28, out) == 13 + 1 + 8);
 	p[21] = 0;
-	assert(avrcp_command(p, 22, out) == AVRCP_REPLY && out[13] == 7 && out[14 + 6 * 8 + 3] == 7);
+	assert(avrcp_command(p, 22, out) == 13 + 1 + 7 * 8 && out[13] == 7 && out[14 + 6 * 8 + 3] == 7);
+}
+
+static unsigned song_count;
+static struct bt_song playing;
+static unsigned songs_count(void) {
+	return song_count;
+}
+static bool songs_now(struct bt_song *out) {
+	*out = playing;
+	return playing.title != NULL;
+}
+
+/* A sink's display: the song's texts, cut to one packet, and a word at each change. */
+static void test_song(void) {
+	static const struct bt_songs source = {songs_count, songs_now};
+	uint8_t ask[22] = {0x70, 0x11, 0x0e, 1, 0x48, 0, 0, 0x19, 0x58, 0x20, 0, 0, 9};
+	uint8_t out[AVRCP_REPLY];
+	char text[200];
+
+	bt_song_handler(&source);
+	assert(avrcp_command(ask, sizeof(ask), out) == 13 + 1 + 7 * 8);
+	assert(question(3, 0x31, 2, out) == 22 && out[3] == 15 && !avrcp_poll(out));
+	song_count++; /* a new song, not read yet */
+	assert(!avrcp_poll(out));
+	playing = (struct bt_song){.title = "Песня", .artist = "A", .album = "", .genre = "Rock",
+	        .duration_ms = 61000, .place = 2, .songs = 15};
+	song_count++;
+	assert(avrcp_poll(out) == 22 && out[0] == 0x72 && out[3] == 13 && out[9] == 0x31 && out[13] == 2);
+	song_count++;
+	assert(!avrcp_poll(out)); /* one answer for each registration */
+	int n = avrcp_command(ask, sizeof(ask), out);
+	assert(n == 13 + 1 + 7 * 8 + 10 + 1 + 0 + 1 + 2 + 4 + 5 && out[12] == n - 13 && !out[11]);
+	const uint8_t want[] = "\0\0\0\1\0\152\0\12Песня\0\0\0\2\0\152\0\1A\0\0\0\3\0\152\0\0"
+	                       "\0\0\0\4\0\152\0\1" "2\0\0\0\5\0\152\0\2" "15\0\0\0\6\0\152\0\4Rock"
+	                       "\0\0\0\7\0\152\0\5" "61000";
+	assert(!memcmp(out + 14, want, sizeof(want) - 1));
+
+	/* Long ones end with a whole character and leave the packet its size. */
+	for (unsigned i = 0; i < 198; i += 2)
+		memcpy(text + i, "я", 2);
+	text[198] = 0;
+	playing.title = playing.artist = playing.album = playing.genre = text;
+	n = avrcp_command(ask, sizeof(ask), out);
+	assert(n > 255 && n <= AVRCP_REPLY && (out[11] << 8 | out[12]) == n - 13);
+	assert(out[14 + 7] == 80 && (out[14 + 8 + 79] & 0xC0) == 0x80);
+	avrcp_room(101);
+	n = avrcp_command(ask, sizeof(ask), out);
+	assert(n == 101 && out[14 + 7] == 30); /* and the place */
+	avrcp_room(48);
+	assert(avrcp_command(ask, sizeof(ask), out) == 13 + 1 + 7 * 8);
+	avrcp_room(672);
+	bt_song_handler(NULL);
+	avrcp_closed();
 }
 
 /* A headset that muted itself asks how the player stands and waits for a change. */
@@ -1972,6 +2027,7 @@ int main(void) {
 	test_passthrough();
 	test_sbc_packets();
 	test_player_status();
+	test_song();
 	test_slow_link();
 	test_audio_turn();
 	setbuf(stdout, NULL);

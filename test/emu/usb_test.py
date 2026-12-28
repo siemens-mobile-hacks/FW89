@@ -536,7 +536,7 @@ def run(a, flash, card):
             return
         emu.monitor(a.name, connector + 'usb-cable')
         pos = phone.wait(0, 'usb: pull-up requested').end()
-        phase = '1120080b' if a.board == 's75' else '22000012' if a.board in SGOLD else '2220080b'
+        phase = '1120080b' if a.board in ('s75', 'c81') else '22000012' if a.board in SGOLD else '2220080b'
         cfg = 1 if a.board in SGOLD else 3
         assert re.search(rf'usb: clock .* con0={phase} .* clc=100 ctrl=1 cfg={cfg}', phone.serial()[:pos])
         if a.board == 's75':

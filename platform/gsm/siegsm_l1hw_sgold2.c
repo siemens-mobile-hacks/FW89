@@ -202,6 +202,8 @@ int l1hw_cal_eefull_write(uint32_t id, uint32_t offset, const uint8_t *data, uin
 
 	if (!subrange && !learning)
 		return -EINVAL;
+	if (!fw89_board()->afc_save)
+		return -EACCES;
 	uint32_t start, size;
 	if (!eeprom_region(false, &start, &size))
 		return -ENOENT;

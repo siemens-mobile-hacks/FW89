@@ -68,7 +68,7 @@ the instance is stopped the copy differs from the original only inside those vol
 (FFS_0's) blocks did change (D38 amended 2026-12-11). The fw89 payload's "flash id:" line names
 the emulated chips (FLASH0 on CS0, FLASH1 on CS2) with their sizes. Every instance is stopped.
 
-  test/emu/ramboot_test.py --board el71|s75|s68 [--payload bare|fw89] [--card dir|mmc] [--name N]
+  test/emu/ramboot_test.py --board el71|s75|s68|c81 [--payload bare|fw89] [--card dir|mmc] [--name N]
                            [--stock-data] [--ballast KIB] [--device D] [--part P] [--no-build]
 
 --part runs one part on a boot of its own, as scripts/check.sh does to run them at the same time:
@@ -115,7 +115,7 @@ POWER = 0x0E
 LIGHT_CONTROL, LIGHT_CONTROL_LED2 = 0x14, 0x04
 FLASH_PIN_HIGH = re.compile(r'^\[\s*([0-9.]+)\]\s+\[GPIO\] WRITE\[4\] [0-9A-F]+: [0-9A-F]+ '
                             r'\(GPIO_PIN(\d+)_\w*\):.*DATA\(HIGH\).*DIR\(OUT\)')
-FLASH_PINS = {'el71': ('63', '112'), 's75': ('63',), 's68': ('63', '112')}
+FLASH_PINS = {'el71': ('63', '112'), 's75': ('63',), 's68': ('63', '112'), 'c81': ('63',)}
 MMICIF_BUS = re.compile(r'^\[\s*([0-9.]+)\]\s+\[MMICIF\]\s+(READ|WRITE)\[(\d)\] (FA[0-9A-F]{6}): '
                         r'([0-9A-F]+)')
 # doc/hw/w2182.md facts 8, 13, 14: the stock's GPIO block, register 0x41C's GPIO3 bits.
@@ -143,7 +143,7 @@ BANNER = {'bare': r'FW89 [0-9a-f]{8}(-dirty)? board=BOARD hwid=\d+ cpu=208 .*ram
 # 1625000: the PMB887x's exact rate (the owner's FT232R cable can't make it; 921600 on hardware),
 # 35 s less a RAM boot than 921600 in the emulator (owner, 2026-12-20).
 SPEED = {'bare': 115200, 'fw89': 1625000}
-KEYS = {b: [('up', 'NAV_UP'), ('2', 'NUM2')] for b in ('el71', 's75', 's68')}
+KEYS = {b: [('up', 'NAV_UP'), ('2', 'NUM2')] for b in ('el71', 's75', 's68', 'c81')}
 TONE_HZ = 440
 CARD_FILE, CARD_TEXT = 'ramboot.txt', b'FW89 RAM-boot card test\n' * 40
 MP3_FILE, MP3_HZ, MP3_SECONDS = 'ramboot.mp3', 1000, 2
@@ -205,7 +205,7 @@ def sha256(path):
 
 def stock_writes(board):
     """{register: set of values} the stock firmware writes on board, from the fact table."""
-    column = {'s75': 2, 'el71': 3, 's68': 4}[board]
+    column = {'s75': 2, 'el71': 3, 's68': 4, 'c81': 2}[board]
     allowed = {}
     for line in STOCK_WRITES.read_text().splitlines():
         cells = [c.strip() for c in line.strip().strip('|').split('|')]
@@ -1023,7 +1023,8 @@ def check_data(name, failures):
 
 
 def check_display(name, board, rundir, serial, failures):
-    golden = ROOT / 'test/emu' / board / 'goldens/display-test.png'
+    from uidemo import emu_golden
+    golden = emu_golden(board, 'display-test.png')
     if expect(name, 'fw89 display-test', r'display-test: (patterns drawn|FAIL[^\r\n]*)\r?\n',
               failures):
         shot(name, rundir, 'windows', golden, failures)
@@ -1587,7 +1588,7 @@ def check_flash_changes(base, copy, payload_kind, ffs, before, failures):
 
 def main():
     p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    p.add_argument('--board', required=True, choices=('el71', 's75', 's68'))
+    p.add_argument('--board', required=True, choices=('el71', 's75', 's68', 'c81'))
     p.add_argument('--payload', choices=('bare', 'fw89'), action='append',
                    help='repeatable (default: both)')
     p.add_argument('--base', help='fullflash (default: $FW89_FULLFLASH_<BOARD>)')

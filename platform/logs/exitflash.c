@@ -113,7 +113,7 @@ static int x_erase(siesexit_flash *f) {
 
 int exitflash_open(struct exitflash *x, bool panic) {
 #ifdef EXITFLASH_SGOLD
-	/* The crash log sector the SGOLD storage armed (hal_cfi_exit_region()). */
+	/* The storage armed it (hal_cfi_exit_region()). */
 	uint32_t start, size;
 	const struct hal_cfi_chip *c = hal_cfi_exit_chip(&start, &size);
 	const bool ahalf = false;

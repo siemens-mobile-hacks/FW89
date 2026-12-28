@@ -18,7 +18,8 @@ add_test(NAME hal.test_w2182 COMMAND test_w2182)
 
 # The camera path of the same chip (hal/src/w2182/w2182_capture.c, doc/hw/s75-camera.md).
 add_executable(test_w2182_capture test_w2182_capture.c
-	"${FW89_ROOT}/hal/src/w2182/w2182_seq.c" "${FW89_ROOT}/hal/src/w2182/w2182_capture.c")
+	"${FW89_ROOT}/hal/src/w2182/w2182_seq.c" "${FW89_ROOT}/hal/src/w2182/w2182_capture.c"
+	"${FW89_ROOT}/hal/src/w2182/w2182_jpeg.c")
 set_target_properties(test_w2182_capture PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
 target_include_directories(test_w2182_capture PRIVATE "${FW89_ROOT}/hal/include"
 	"${FW89_ROOT}/hal/src/w2182")
@@ -55,7 +56,7 @@ foreach(image sgold2-240x320 sgold2-132x176)
 		--image ${image} --out "${gen}" COMMAND_ERROR_IS_FATAL ANY OUTPUT_QUIET)
 	set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
 		"${FW89_ROOT}/boards/images.toml" "${FW89_ROOT}/boards/el71.toml" "${FW89_ROOT}/boards/e71.toml"
-		"${FW89_ROOT}/boards/s75.toml" "${FW89_ROOT}/boards/s68.toml")
+		"${FW89_ROOT}/boards/s75.toml" "${FW89_ROOT}/boards/s68.toml" "${FW89_ROOT}/boards/c81.toml")
 	set(name test_board_match_${image})
 	add_executable(${name} test_board_match.c "${FW89_ROOT}/hal/src/board/board_match.c"
 		"${gen}/board.c")
@@ -73,7 +74,7 @@ endforeach()
 # hal/light (hal/src/light/light.c) on a fake PMIC whose writes fail: every "on" lights the
 # backlight with the stock's sequence (doc/hw/display.md facts 33-35), once per board. fake/ holds
 # a pmb887x.h that puts the register macros on the test's own register file.
-foreach(board el71 e71 s75 s68)
+foreach(board el71 e71 s75 s68 c81)
 	set(gen "${CMAKE_CURRENT_BINARY_DIR}/gen-${board}")
 	get_property(before DIRECTORY PROPERTY BUILDSYSTEM_TARGETS)
 	execute_process(COMMAND "${FW89_PYTHON}" "${FW89_ROOT}/tools/boardgen/boardgen.py"
@@ -97,7 +98,7 @@ endforeach()
 
 # hal/pmic on a fake PMIC for every identification: the stock's PMIC types, each type's writes and
 # the RAM-boot allow-list for it (doc/hw/pmic.md facts 16, 24-36), per board.
-foreach(board el71 e71 s75 s68)
+foreach(board el71 e71 s75 s68 c81)
 	set(gen "${CMAKE_CURRENT_BINARY_DIR}/gen-${board}")
 	execute_process(COMMAND "${FW89_PYTHON}" "${FW89_ROOT}/tools/boardgen/boardgen.py"
 		--board ${board} --out "${gen}" COMMAND_ERROR_IS_FATAL ANY OUTPUT_QUIET)

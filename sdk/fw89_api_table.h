@@ -10,7 +10,7 @@
 
 #include <fw89/fw89.h>
 
-#define FW89_API_COUNT 381
+#define FW89_API_COUNT 385
 
 struct fw89_api {
 	unsigned version; /* FW89_API_VERSION */
@@ -396,6 +396,10 @@ struct fw89_api {
 	const char *(*fw89_vibration_name)(int use);
 	fw89_screen *(*fw89_vibration_pick)(fw89_app *app, int use);
 	unsigned (*fw89_countdown)(unsigned seconds, int command, unsigned *duration, bool *running);
+	int (*fw89_video_sound_error)(fw89_video *v);
+	fw89_screen *(*fw89_screen_first)(fw89_app *app, const struct fw89_screen_def *def, void *ctx);
+	int (*fw89_sender_get)(struct fw89_sender *out);
+	int (*fw89_sender_key)(int key);
 };
 
 /* The firmware's table (sdk/src/api_table.c). */
@@ -784,4 +788,8 @@ struct fw89_api {
 		fw89_vibration_name, \
 		fw89_vibration_pick, \
 		fw89_countdown, \
+		fw89_video_sound_error, \
+		fw89_screen_first, \
+		fw89_sender_get, \
+		fw89_sender_key, \
 	}

@@ -570,7 +570,7 @@ SGOLD) and `power_charge_supported()`; elsewhere the supply shows as paused, "un
 |---|---|---|
 | EL71, S68 | enabled | **tests on hold** ([overvoltage](hw/charging-overvoltage.md)) |
 | E71 | enabled (its stock is the EL71's code and tables) | charged; the PMIC once switched it off on overvoltage with the radio on |
-| S75 | enabled | not recorded |
+| S75, C81 | enabled | not recorded |
 | the 16 SGOLD phones | enabled (D120); FW89 decides as each one's own code ([hw/sgold-s66-charging.md](hw/sgold-s66-charging.md#the-phones)) | not recorded with a wall charger |
 
 RAM-boot images never charge. Only a wall charger (class 1, IRQ_STATUS_1 bit 0) charges: USB needs
@@ -591,7 +591,7 @@ the charger's 397 ms.
 **The machine** is the stock EL71v45's (facts 28–51), in `src/charge.c`, on the stock's AMC cycle
 (`src/amc.c`). powerd asks `power_charge_request()` for the current in mA; platform/power turns it
 into the stock's code and register writes. The EL71's and E71's stocks clear, then set
-CHARGE_CONTROL's bits; the S75's, S68's and the SGOLD's write its value once.
+CHARGE_CONTROL's bits; the S75's, S68's, C81's and the SGOLD's write its value once.
 
 **The charging tick and the AMC cycle** (D107; facts 54, 55, 69–75). While a charger is in, GPTU1
 interrupts every 60/13 ms, the stock's OS tick (`hal/charge_tick.h`; its clock measured against the
@@ -662,7 +662,7 @@ for the stock's own:
 | on/off | busy, or channel with L < 4100 | 0xFFFF (code 5) | L < 4100: the ceiling; L > 4200: 0 | I = 0 |
 | steady (FW89's own, SGOLD2) | another path complete or H > 4280; a start with L ≥ 3900 | 400 mA (code 4) | L > 4200 or H > 4280: I − 100, or 0 when I ≤ 200, and that is the new ceiling; L < 4100: I + 100 | I = 0 |
 
-**The steady path** (D208; `regulate_steady()`). The end of a charge on the EL71, E71, S75 and S68.
+**The steady path** (D208; `regulate_steady()`). The end of a charge on the EL71, E71, S75, S68 and C81.
 The PMIC's own current lifts the voltage in a pulse by 320 to 480 mV over the resting one at any duty
 ([hw/charging.md](hw/charging.md) fact 81), so pulses meet the in-pulse limit at 3.7 to 3.95 V at
 rest. When another path is complete or H passes 4280 mV, the charge goes on with a programmed current
@@ -1069,7 +1069,7 @@ Debug builds only:
     clearing and setting.
 - Input parity with the stock (`test_power`, `test_temperature` with `FW89_FULLFLASH_EL71`): block
   67's 3004/6447 and GetAkku(0)'s formula, and the NTC table at the stock's own A01DDDCC.
-- `test/emu/charge_test.py` (EL71, E71, S75 and S68, in `scripts/check.sh`): faked supply,
+- `test/emu/charge_test.py` (EL71, E71, S75, S68 and C81, in `scripts/check.sh`): faked supply,
   temperature and events, with the CHARGE_CONTROL writes and GPIO 44 read from the emulator's PMIC
   and GPIO traces and compared with the stock's documented ones:
   - pulsed (code 5, GPIO 44 pulsing) and stepped (code 4, 0x83, GPIO 44 steady);
@@ -1123,7 +1123,7 @@ reason, charge regulation, band and full detection on a rising voltage, and a ch
 
 ## Battery history
 
-Settings → About → Battery reads a RAM log owned by the UI. It follows powerd
+Other → About → Battery reads a RAM log owned by the UI. It follows powerd
 events and existing UI ticks without polling the ADC. A ring
 holds 289 bytes of levels, each with an external power flag, covering up to
 24 hours at five-minute intervals including the live endpoint. Missing readings

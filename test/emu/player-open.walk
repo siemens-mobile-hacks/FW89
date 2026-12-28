@@ -2,8 +2,8 @@
 #
 # Opening a song from Files (doc/ui/README.md, "Opening a song"), run by test/emu/player_test.py
 # --only open (which does the "@" lines) on an MMC card made by the test: /Music/Open holds
-# OPEN_SONGS MP3s with ID3 tags and cover art (the library's), /.open OPEN_LOOSE more (outside it:
-# mediad skips dot folders). "@lag" reads the "lag: file" line of the last key and checks it.
+# OPEN_SONGS MP3s with ID3 tags and cover art, /.open OPEN_OTHER more, which the library doesn't have
+# (its scan skips dot folders). "@lag" reads the "lag: file" line of the last key and checks it.
 cfg noanim=1 hold=1 clock=14:41 date=2026-12-06 lang=en theme=dark
 status batt=100 charging=0
 expect home
@@ -12,30 +12,30 @@ key 0
 expect files/drives
 key up                          # the card is the last drive
 key center                      # the card: .open, Music
-key center                      # .open: outside the library
+key center                      # .open
 key down
-key center                      # the second: it plays alone, its folder read on a thread
+key center                      # the second
 expect music/now-playing
-@lag alone
+@lag other
 key soft_right                  # back to Files
 expect files/folder
 key down
 key center                      # the third, Music in the background
 expect music/now-playing
-@lag alone
+@lag other
 key soft_right
 key soft_right                  # the card
 key down
 key center                      # Music: Open
-key center                      # Open: the library's songs
+key center                      # Open
 key down
 key down
-key center                      # the third: the library's queue plays the folder
+key center                      # the third
 expect music/now-playing
-@lag queued
+@lag library
 key soft_right
 expect files/folder
 key down
 key center                      # the fourth
 expect music/now-playing
-@lag queued
+@lag library

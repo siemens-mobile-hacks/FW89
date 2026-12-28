@@ -15,7 +15,7 @@ twice: into the app's image and into the draw buffer.
 | Path | What it does | When it runs |
 |---|---|---|
 | ARGB frame | A MIDlet's ARGB8888 rows go to the panel; the DIF's bit map makes RGB565 of them (fact 51) | always, for an uncovered MIDlet ([java-display.md](java-display.md)) |
-| Video as VUY | The engine's picture goes out as words `0x00YYUUVV`; the DIF's colour matrix makes RGB565 of them (facts 52, 53, 67) | on by default on the EL71 and E71, debug and release; off on the S75 and S68 |
+| Video as VUY | The engine's picture goes out as words `0x00YYUUVV`; the DIF's colour matrix makes RGB565 of them (facts 52, 53, 67) | on by default on the EL71 and E71, debug and release; off on the S75, S68 and C81 |
 | Video as RGB565 | An uncovered RGB565 picture goes straight out | full-range pictures where VUY is on; Compact view on the S75 |
 | *direct* | Any uncovered, unscaled RGB565 image goes straight out | debug switch, off |
 | *area* | An RGB565 image redraws only its changed rectangle | debug switch, off |

@@ -102,6 +102,9 @@ int32_t sdk_audio_error_at(uint32_t track);
    (queue: mediad's enum fw89_play_state) or fw89_audio_open()'s, else FW89_PLAY_STOPPED: a MIDlet's
    sound is not the user's music. */
 uint8_t sdk_audio_player_state(const struct fw89_playback *p, uint8_t queue);
+/* The player of the phone that uses this one as its Bluetooth speaker: 1 it plays, 0 it doesn't, -1 the
+   phone's own player is the one that keys go to. p and queue as for sdk_audio_player_state(). */
+int sdk_sender_state(const struct fw89_playback *p, uint8_t queue);
 /* audiod's volume level (0-20) as an SDK step. */
 unsigned sdk_audio_volume_from(unsigned level);
 /* And back. */
@@ -135,3 +138,5 @@ void sdk_audio_slider(bool closed);
 /* A request to mediad: 0, a negative errno, or -ENOSYS without mediad. */
 struct mediad_msg;
 int sdk_media_call(uint16_t type, const struct mediad_msg *req, struct mediad_msg *reply);
+/* What fw89_media_now_cached() answers, from an event or a reply with u.now (sdk_ui.c). */
+void sdk_media_now_heard(const struct mediad_msg *m);

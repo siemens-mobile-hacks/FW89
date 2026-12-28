@@ -98,8 +98,8 @@ may be written in hex (`0xA0000000`). `flashmap.json` has the same keys, with de
 plus `"format": 1` and `"board"`, the board name, and `"image"`, the id of the image it shares
 with other boards, if it does.
 
-**Shared images.** A board listed with others in an image of `boards/images.toml` (the S75
-and S68 share `132x176`, EL71 and E71 share `240x320`) detects the phone at startup.
+**Shared images.** A board listed with others in an image of `boards/images.toml` (the S75,
+S68 and C81 share `132x176`, EL71 and E71 share `240x320`) detects the phone at startup.
 `--board` reads that file next
 to the board files; `--flashmap` the `"image"` key. Such an image's header has the image's id as
 board id, hardware ID 0, and the regions the image places (fw and apps; the same on each of its
@@ -177,7 +177,7 @@ A flash map entry: `u8 id, u8 flags (bit 0: kept), u16 0, u32 start, u32 size`. 
 BCORE 0x01, EELITE 0x02, EEFULL 0x03 (kept regions by name); fw 0x10, data 0x13, spare 0x14,
 apps 0x15 (FW89's regions by kind; both apps regions have id 0x15). 0x11 and 0x12 belonged to older
 maps and are not reused. Every image lists its fw and apps regions:
-three entries on the EL71/E71 map, two on the S75/S68 map.
+three entries on the EL71/E71 map, two on the S75/S68/C81 maps.
 
 ## Stock data index
 
@@ -207,7 +207,7 @@ An entry:
 
 The NTC table (`ntc-table`, [doc/hw/battery.md](../../doc/hw/battery.md) fact 33) is the stock's
 board temperature curve, 110 falling 16-bit values (found by shape and hash; the same bytes in
-every EL71, S75 and S68 firmware checked).
+every EL71, S75, S68 and C81 firmware checked).
 
 The audio script (`audio-script`, [doc/hw/audio-scripts.md](../../doc/hw/audio-scripts.md), D85)
 is the stock's audio-routing script, copied whole; FW89's interpreter (platform/audio) runs it

@@ -131,7 +131,7 @@ static void test_fullflash(void) {
 	CHECK_INT(l1_modu_check(&src), 0);
 	uint16_t params[L1_MODU_WORDS];
 
-	bool s75 = fw89_board_is(FW89_PHONE_S75);
+	bool s75 = fw89_board()->radio_s75;
 	l1_modu_params(e.data, 0u, true, s75 ? L1HW_RF_TX_S75 : L1HW_RF_TX_EL71, params);
 	CHECK_INT(params[5], 21);
 	CHECK_INT(params[8], s75 ? 10 : 8);

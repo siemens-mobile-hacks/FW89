@@ -30,6 +30,7 @@
 #define FILL_MS       300  /* below this much PCM in the ring the decoder stays above the UI */
 #define SINK_WAIT_MS  20000 /* for a wireless sink that comes back: paging and setup took 2 s */
 #define SINK_POLL_MS  50
+#define PEAK_STEP     15   /* odd: both channels */
 #define FEED_FILL_MS  600  /* the video thread can be decoding a picture before it feeds us */
 #define SLOT_NONE     0xFFu
 #define MIDI_RATE     32000u /* the DSP synth's output rate */
@@ -1292,6 +1293,8 @@ static void report(struct player *p, unsigned int min_ms) {
 
 	lv.ms = ms;
 	lv.direct = p->run_direct;
+	lv.volume = (uint8_t)p->level;
+	lv.output = (uint8_t)p->run_output;
 	pthread_mutex_unlock(&p->mu);
 	lv.read_ms = acache_slowest_ms(p->cache);
 	p->cfg.out->report(p->cfg.out_ctx, &lv);
@@ -2189,6 +2192,11 @@ static void *output_main(void *arg) {
 				continue;
 			}
 			ring_get(p, p->blk, got);
+			for (size_t i = 0; i < got * 2; i += PEAK_STEP) {
+				unsigned int a = (unsigned int)abs(p->blk[i]);
+				if (a > p->lv.peak)
+					p->lv.peak = (uint16_t)a;
+			}
 			level(p, rate);
 			dec_fill_check(p, rate);
 			pthread_cond_broadcast(&p->dec_cv);

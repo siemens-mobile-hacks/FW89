@@ -211,9 +211,9 @@ static void test_failed_off(void) {
 	}
 }
 
-#if FW89_IMAGE_HAS_S75
+#if FW89_IMAGE_HAS_W2182
 /* D46: no boost without the W2182 holding the flash LED off; lit once it does. */
-static void test_s75_refused(void) {
+static void test_w2182_refused(void) {
 	CHECK_INT(hal_light_display(0), 0);
 	held_off = false;
 	CHECK_INT(hal_light_display(8), -EPERM);
@@ -224,7 +224,7 @@ static void test_s75_refused(void) {
 }
 
 /* The S75 checks that the light came on. A level that reads back lower is lit, none is not. */
-static void test_s75_wake_check(void) {
+static void test_w2182_wake_check(void) {
 	CHECK_INT(hal_light_display(0), 0);
 	stuck_low = 0x08;
 	CHECK_INT(hal_light_display(0x28), 0);
@@ -425,9 +425,9 @@ int main(void) {
 	test_failed_off();
 	test_keypad();
 	test_boost_off();
-#if FW89_IMAGE_HAS_S75
-	test_s75_refused();
-	test_s75_wake_check();
+#if FW89_IMAGE_HAS_W2182
+	test_w2182_refused();
+	test_w2182_wake_check();
 #endif
 	test_rest_low();
 	test_other_path();

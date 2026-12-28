@@ -63,6 +63,10 @@ const char *title(void) { return "a title"; }
 const char *name(int i) { return i ? "%(string)s" : "another"; }
 int one(int x) { calls++; buffer[x] = 7; count += buffer[x]; return hidden(fast(x)); }
 '''
+WRAP = '''
+int __real_plain_fast(int);
+int __wrap_plain_fast(int x) { return __real_plain_fast(x + 1) - 3; }
+'''
 MAIN = '''
 int one(int); int two(int); int plain_fast(int); extern int count;
 const char *title(void); const char *name(int);
@@ -94,7 +98,7 @@ class Layout(unittest.TestCase):
         self.file = self.tmp / 'layout.txt'
         self.count = 0
 
-    def link(self, hidden=0, string='one', new=False, filler=40, slotted=(), sdram=0, values=0, ok=True):
+    def link(self, hidden=0, string='one', new=False, filler=40, slotted=(), sdram=0, values=0, wrap=False, ok=True):
         """Links the image as an update of the last recorded one; {symbol: address}."""
         self.count += 1
         d = self.tmp / f'{self.count}'
@@ -123,7 +127,7 @@ class Layout(unittest.TestCase):
         objects = [compile_('boot', 'int booted(int x) { return x + 1002; }'),
                    compile_('fast', FAST + (f'int slow(int x) {{ {grow(sdram)} return x; }}\n' if sdram else '') +
                             (f'int table[{values}] = {{1}};\n' if values else ''), '-marm'),
-                   compile_('one', ONE % {'hidden': grow(hidden), 'string': string}),
+                   compile_('one', ONE % {'hidden': grow(hidden), 'string': string} + (WRAP if wrap else '')),
                    compile_('two', two),
                    compile_('standins', '\n'.join(f'void {n}(void) {{}}' for n in slots.STANDINS))]
         if new:
@@ -140,6 +144,7 @@ class Layout(unittest.TestCase):
                 '--block', '0x1000', '--out', d / 'out', '--ldscript', d / 'image.ld', '--names',
                 d / 'names.txt', '--', CC, '-nostdlib', '-mcpu=arm926ej-s',
                 f'-T{d / "image.ld"}', '-Wl,--gc-sections', f'-Wl,-Map={d / "image.map"}',
+                *(['-Wl,--wrap=plain_fast'] if wrap else []),
                 compile_('main', main).rename(d / 'image/src/main.o'), '-o', elf, lib)]), contextlib.redirect_stderr(self.err):
             status = slots.main()
         self.assertEqual(status == 0, ok, self.err.getvalue())
@@ -236,6 +241,18 @@ class Layout(unittest.TestCase):
         second = self.link(new=True, filler=60)
         self.assertEqual({n: second[n] for n in far}, {n: first[n] for n in far})
 
+    def test_places_that_do_not_fit_the_flash(self):
+        first = self.link(filler=300)
+        with mock.patch.dict(globals(), SCRIPT=SCRIPT.replace('LENGTH = 1M', 'LENGTH = 96K', 1)):
+            second = self.link(filler=1)
+        self.assertLess(second['_start'], 0x10000 + (96 << 10))
+        self.assertGreater(first['_start'], second['_start'])
+
+    def test_a_wrapped_function_out_of_reach(self):
+        syms = self.link(wrap=True)
+        self.assertIn('__far_text____real_plain_fast', syms)
+        self.assertEqual([n for n in syms if n.endswith(('_from_thumb', '_veneer'))], [])
+
     def test_a_larger_table_moves_only_what_was_behind_it(self):
         with mock.patch.dict(layout.FAR_SIZE, {'.text': 8}):
             self.link(filler=350, ok=False)
@@ -318,6 +335,15 @@ class Module(unittest.TestCase):
         first, _ = self.link()
         second, _ = self.link(files=13)
         self.assertEqual({n: second[n] for n in first}, first)
+
+    def test_a_closed_gap_keeps_the_cache_lines(self):
+        old = {'.text a': (0, 100), '.text gone': (100, 20000), '.text b': (20100, 40),
+               '.text c': (20200, 8), '.text end': (0x5000, 0), '.bss d': (0, 4), '.bss end': (64, 0)}
+        new = layout.close_gaps(old, set(old) - {'.text gone'})
+        self.assertEqual(new, {'.text a': (0, 100), '.text b': (20100 - 0x4000, 40),
+                               '.text c': (20200 - 0x4000, 8), '.text end': (0x1000, 0),
+                               '.bss d': (0, 4), '.bss end': (64, 0)})
+        self.assertEqual(layout.close_gaps(new, new), new)
 
 
 class Order(unittest.TestCase):

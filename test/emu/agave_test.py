@@ -13,13 +13,15 @@ Boots the debug image with its default packages (--rw: the phone's writes stay) 
   - Settings → Apps uninstalls it, the menu then says that it isn't installed
     (goldens/agave-missing.png), Files installs it again from its .pkg89, and it opens;
   - no assertion, unclaimed fault or watchdog line in the log.
+On the S66 the checks are: the loopback, the menu's key 3, the page, the redirect, the 404, and at
+least 4 MiB of memory free with a page shown.
 --gprs instead loads https://example.com/ over the telephony app's TUN (its built-in cell and the
 emulator's slirp network, DNS 10.0.2.3); 77 (SKIP) when the TUN gets no address.
 
 A page counts as painted when Agave says so and the screenshot's page area has dark text on a light
 ground. The page's screenshots are kept in build/check/agave-<board>/.
 
-  test/emu/agave_test.py --board el71|s75 [--name N] [--no-build] [--update-goldens] [--gprs]
+  test/emu/agave_test.py --board el71|s75|s66 [--name N] [--no-build] [--update-goldens] [--gprs]
 """
 import argparse
 import math
@@ -39,7 +41,7 @@ from PIL import Image
 ROOT = Path(__file__).resolve().parents[2]
 EMU = [sys.executable, str(ROOT / 'tools/emu/emu.py')]
 FW89 = [sys.executable, str(ROOT / 'tools/fw89.py')]
-GEN = {'el71': 'sgold2-240x320', 's75': 'sgold2-132x176'}
+GEN = {'el71': 'sgold2-240x320', 's75': 'sgold2-132x176', 's66': 'sgold-132x176'}
 TLS_PORT = 4443
 SKIP = 77
 BAD = re.compile(r'assert|unclaimed|PANIC|wdt: .*(missed|late|ran out)', re.I)
@@ -47,8 +49,13 @@ BAD = re.compile(r'assert|unclaimed|PANIC|wdt: .*(missed|late|ran out)', re.I)
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from packages_test import golden_ok  # noqa: E402
 from uidemo import Phone, boot_screen_gone, emu_ok, run  # noqa: E402
-sys.path.insert(0, str(ROOT / 'tools/emu'))
+sys.path[:0] = [str(ROOT), str(ROOT / 'tools'), str(ROOT / 'tools/emu'), str(ROOT / 'tools/appstore'),
+                str(ROOT / 'tools/boardgen')]
+import appstore  # noqa: E402
+import boardgen  # noqa: E402
 import emu  # noqa: E402
+import image_files  # noqa: E402
+from tools.sgold import full  # noqa: E402
 
 # Agave's own start page answers with status 0.
 RESPONSE = re.compile(rb'agave: (response ([1-9]\d*) bytes=(\d+)|failed [^\r\n]*)\r?\n')
@@ -113,7 +120,7 @@ def background_music(t):
     return False
 
 
-def pages(t):
+def first_pages(t):
     phone = t.phone
     t.check(t.console('net status', r'net: if lo 127\.0\.0\.1/8 RUNNING mtu \d+'),
             'the loopback device is up')
@@ -130,6 +137,11 @@ def pages(t):
     m = open_page(phone, 'http://127.0.0.1/none')
     t.check(bool(m) and m.group(2) == b'404', 'a missing page answers 404')
 
+
+
+def pages(t):
+    first_pages(t)
+    phone = t.phone
     t.check(background_music(t), 'music plays in the background')
     t.page('http://127.0.0.1/index.html', 'music', 'the page is painted while music plays', 4)
     start = phone.size()
@@ -223,9 +235,36 @@ def tone(path):
     path.unlink()
 
 
+def sgold2_flash(board, base, pkg, out):
+    with tempfile.TemporaryDirectory(prefix='agave-data-') as data:
+        data = Path(data)
+        (data / 'pkg').mkdir()
+        shutil.copyfile(pkg, data / 'pkg/agave.pkg89')
+        (data / 'music').mkdir()
+        tone(data / 'music/tone.wav')
+        run(FW89 + ['flash', '--board', board, '--debug', '--base', base, '--data-dir', str(data),
+                    '--no-samples', '--out', str(out)])
+
+
+def s66_flash(base, out):
+    """The debug image with its default packages on a copy of the fullflash."""
+    build = ROOT / 'build/sgold-132x176-debug'
+    full.package('s66', Path(base).read_bytes(), (build / 'fw89-sgold-132x176.img').read_bytes(), out)
+    data = bytearray(out.read_bytes())
+    start, end = boardgen.SGOLD_APPS['a'][0]
+    major, minor = (re.search(rf'FW89_API_VERSION_{n} (\d+)', (ROOT / 'sdk/include/fw89/version.h').read_text())[1]
+                    for n in ('MAJOR', 'MINOR'))
+    area = bytearray(b'\xff' * (end - start))
+    print(appstore.install(area, 0xA0000000 + start, [(0xA0000000 + start, end - start, 0x20000, False)],
+                           appstore.core_description(build / 'fw89-sgold-132x176.elf', f'{major}.{minor}'),
+                           image_files.default_packages(build / 'packages')))
+    data[start:end] = area
+    out.write_bytes(data)
+
+
 def main():
     p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    p.add_argument('--board', required=True, choices=['el71', 's75'])
+    p.add_argument('--board', required=True, choices=['el71', 's75', 'c81', 's66'])
     p.add_argument('--base', help='fullflash (default: $FW89_FULLFLASH_<BOARD>)')
     p.add_argument('--name', help='emulator instance (default: agave-<board>)')
     p.add_argument('--no-build', action='store_true', help='use the existing image')
@@ -244,17 +283,11 @@ def main():
     out = ROOT / 'build/check' / name
     out.mkdir(parents=True, exist_ok=True)
     pkg = ROOT / f'build/{GEN[a.board]}-debug/packages/agave.pkg89'
-    with tempfile.TemporaryDirectory(prefix='agave-data-') as data:
-        data = Path(data)
-        (data / 'pkg').mkdir()
-        shutil.copyfile(pkg, data / 'pkg/agave.pkg89')
-        (data / 'music').mkdir()
-        tone(data / 'music/tone.wav')
-        if subprocess.run(FW89 + ['flash', '--board', a.board, '--debug', '--base', base, '--data-dir',
-                                  str(data), '--no-samples', '--out', str(out / 'flash.bin')],
-                          cwd=ROOT).returncode:
-            print(f'FAIL {a.board}: agave: the flash failed')
-            return 1
+    (out / 'flash.bin').unlink(missing_ok=True)
+    if a.board == 's66':
+        s66_flash(base, out / 'flash.bin')
+    else:
+        sgold2_flash(a.board, base, pkg, out / 'flash.bin')
     run(EMU + ['start', name, '--device', f'siemens-{a.board}', '--flash', str(out / 'flash.bin'),
                '--serial', '--rw'])
     phone = Phone(name, a.board)
@@ -267,6 +300,12 @@ def main():
                     print(f'SKIP {a.board}: agave: the TUN has no address')
                     return SKIP
                 gprs(t)
+            elif a.board == 's66':
+                first_pages(t)
+                start = phone.size()
+                t.console('heap', r'fw89: heap used=\d+ free=\d+ largest=\d+')
+                m = phone.wait(re.compile(rb'heap used=\d+ free=(\d+)'), start)
+                t.check(bool(m) and int(m[1]) >= 4 << 20, f'memory is left ({m and int(m[1]) >> 10} KiB)')
             else:
                 pages(t)
                 tls_pages(t)

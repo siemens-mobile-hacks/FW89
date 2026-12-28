@@ -20,7 +20,7 @@ within its window. Every time is the phone's, from the trace: its STM stands sti
 host an answer comes long after what it answers. "fw89 time" before a command reads the RTC, which stamps
 the command in the trace; the clock set and the next alarm armed, as soon as one rings, are the RTC's writes.
 
-  test/emu/sccu_nocell_events_test.py --board el71|e71|s75|s68 [--name N] [--no-build] [--only EVENT ...]
+  test/emu/sccu_nocell_events_test.py --board el71|e71|s75|s68|c81 [--name N] [--no-build] [--only EVENT ...]
 """
 import argparse
 import math
@@ -402,7 +402,7 @@ def check(a):
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument('--board', required=True, choices=['el71', 'e71', 's75', 's68'])
+    parser.add_argument('--board', required=True, choices=['el71', 'e71', 's75', 'c81', 's68', 'c81'])
     parser.add_argument('--name')
     parser.add_argument('--no-build', action='store_true')
     parser.add_argument('--only', nargs='+', choices=[e.__name__ for e in EVENTS])

@@ -9,11 +9,12 @@ when it is done.
 | Item | Where it stands |
 |---|---|
 | EDGE (EGPRS) | FW89 announces GPRS only. Needs the DSP's EDGE support and the emulator's silent EGPRS uplink fixed ([gsm.md](gsm.md)). Changes that assume GPRS only, such as `rlcmac-gprs-sns.patch`, must stay easy to undo |
-| SGOLD parity | the x65/x75 phones' image lacks telephony, Bluetooth, battery protection and more: [sgold-parity.md](sgold-parity.md) lists each difference with its plan, [sgold-port.md](sgold-port.md) the phones |
+| SGOLD parity | the x65/x75 phones' image lacks telephony and more: [sgold-parity.md](sgold-parity.md) lists each difference with its plan, [sgold-port.md](sgold-port.md) the phones |
 | FW89's own audio routing | the stock's audio routing script runs in FW89's interpreter (D85). A description of FW89's own would replace it, and the script would stay only as a test's reference ([hw/audio-scripts.md](hw/audio-scripts.md)) |
 | Bluetooth hands-free | calls over a Bluetooth headset or a car kit (HFP and HSP), as the stock has them; not its serial, dial-up, SIM and sync services ([bluetooth.md](bluetooth.md)) |
 | Camera flash | the stock uses it for pictures and as a torch. First the stock's battery limits have to be copied: at a low charge the flash pulls the voltage down |
 | Apps from the internet | packages install from files only; an internet store needs a signed index ([apps-store.md](apps-store.md#open)) |
+| Internet over the USB cable | the phone as a disk and a network card at once, online through the PC. Planned for later, after the SGOLD phones' calls and data: [below](#internet-over-the-usb-cable) |
 | SSH and SFTP over the serial cable | worked out, not scheduled: [below](#ssh-and-sftp-over-the-serial-cable) |
 
 ## Known limits
@@ -70,3 +71,42 @@ Worked out far enough to start, waiting for the owner to schedule it.
   and file managers, over the cable and over PAN alike.
 - **Costs.** About 30–50 KB of image. The console is unavailable while a session holds the port,
   as in OBEX mode today.
+
+### Internet over the USB cable
+
+Planned for later (owner, 2026-12-27), not started. With the cable in, the phone would be the disks of
+[usb.md](usb.md) and a network card in one USB device, and go online through the PC. It helps the SGOLD phones
+without a Bluetooth controller most (CX65, CX70, M65, C65, C6V, C72, SL65, C75, ME75, CF75): besides GPRS it
+is their only way online. It is meant for every phone with FW89's USB disk.
+
+- **What gets online:** the App store with updates and Upload logs, Internet time, and Agave where it is
+  installed. Apps need no change: they use the IPv4 stack.
+- **What is there already:** Bluetooth PAN's *PC as gateway* does the same over the radio.
+  `platform/pan_net.h` takes Ethernet frames of up to 1514 bytes and an address lease. The DHCP client is
+  inside `services/bluetooth/src/pan.c`, tied to the Bluetooth link, and has to become a part that both use.
+- **The USB device:** a composite one, mass storage plus one network function. Today `hal/src/usb/usb.c` has
+  one bulk endpoint each way and the BSP's descriptors for one function. The controller has registers for
+  endpoints 0 to 10; a network function needs two bulk endpoints and one interrupt endpoint more. **To verify first:** that
+  the FIFO memory holds them on the PMB8875 as on the PMB8876, and what the interrupt handler and the
+  suspend and resume paths assume about a single function.
+- **Which network class:** CDC-ECM works with Linux and macOS, CDC-NCM and RNDIS are the candidates for Windows.
+  Check what each Windows version loads without a driver before choosing. The composite device needs a USB
+  identity of its own, as Windows remembers a device by it.
+- **The PC's side:** it has to share its connection: *Shared to other computers* in NetworkManager, *Internet
+  Connection Sharing* on Windows, *Internet Sharing* on macOS. An Android phone as the USB host doesn't
+  normally do that.
+- **On the phone:** the disk goes on as D145 has it; ejecting it must not end the network, and the network must not
+  keep a disk from being given back. While the card is the PC's, a download goes to the phone's own
+  memory. Open: whether the network is always offered or by a setting, whether it goes before GPRS and
+  Bluetooth, and what the USB screen says about it. Agave and the App store have to count USB as a network where they ask
+  for Bluetooth today (`lacks_network()`, `ui/appmgr/appmgr.c`).
+- **Speed:** USB 1.1 full speed, under 1 MB/s at the very best. Measure it.
+- **Risk:** USB has run on a real S75 and E71, never on a real SGOLD phone.
+
+Order of work:
+
+1. The disk alone is confirmed on a real SGOLD phone ([usb.md](usb.md#to-test-on-a-phone)).
+2. The composite device in the emulator on the S75, with Linux over USB/IP: both functions at once, ejecting,
+   unplugging, sleep of the PC. The disk's tests stay as they are and pass.
+3. The shared DHCP client and the network on the phone; the App store and Agave load through it.
+4. The same on an SGOLD image, then Windows and macOS, then the phones: S75 first, as its disk is known to work.

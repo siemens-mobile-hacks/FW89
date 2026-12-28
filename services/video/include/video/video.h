@@ -90,7 +90,8 @@ struct video_config {
  * for the memory or the decoder: "Video too large"), -ENOTSUP (no video stream FW89 decodes),
  * -EINVAL (damaged or not a video), -ENOMEM; when FFmpeg isn't in the image: -ENOPKG (its library
  * package isn't installed), -ENOEXEC (it is, but not for this image) or -EAGAIN (the store is
- * writing). Paused at the start until video_play().
+ * writing); when the picture needs the "ffmpeg-extra" package: -ELIBACC (it isn't installed) or
+ * -ELIBBAD (it is, but for another FFmpeg). Paused at the start until video_play().
  */
 /* FFmpeg as a library package (D111): the apps store's lookup, which sdk/src/store.c registers.
    open maps library NAME's variables and hot code (counted) and resolves N names into ADDRS: 0,
@@ -109,6 +110,9 @@ int video_ffmpeg_use(const char *package);
 int video_open(const char *path, const struct video_config *cfg, struct video **out);
 void video_close(struct video *v);
 void video_get_info(struct video *v, struct video_info *out);
+/* Why the sound doesn't play when it needs the "ffmpeg-extra" package: -ELIBACC or -ELIBBAD as from
+   video_open(). 0: it plays, or there is another reason. */
+int video_sound_error(struct video *v);
 /* The box the picture fits into, and turns (0, or 1: a quarter clockwise). *w and *h get the
    picture's size, which frames come in from then on. */
 void video_set_view(struct video *v, int box_w, int box_h, int turns, int *w, int *h);

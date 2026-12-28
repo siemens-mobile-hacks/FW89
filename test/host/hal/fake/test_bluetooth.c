@@ -351,7 +351,8 @@ static void stopped(void) {
 /* The phones with a BRF6150 on USART1 (hal/src/usart/bt_uart.c). */
 static bool has_brf(void) {
 	enum fw89_phone p = fw89_board()->phone;
-	return p == FW89_PHONE_EL71 || p == FW89_PHONE_E71 || p == FW89_PHONE_S75 || p == FW89_PHONE_S68;
+	return p == FW89_PHONE_EL71 || p == FW89_PHONE_E71 || p == FW89_PHONE_S75 ||
+	        p == FW89_PHONE_S68 || p == FW89_PHONE_C81;
 }
 
 int main(void) {

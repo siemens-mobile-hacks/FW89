@@ -8,7 +8,7 @@ hardware do is in [hw/camera-stock.md](hw/camera-stock.md), the sensors' timing 
 | Phone | Camera |
 |---|---|
 | EL71, E71 | works through the SGOLD2's camera interface (CIF) |
-| S75 | W2182 VIP and scaler, with the stock's sensor tables |
+| S75, C81 | W2182 VIP and scaler, with the stock's sensor tables |
 | S66, S65, CX75, M75 | behind the S1D13732, with the stock's sensor tables; JPEG by the bridge |
 | CX65, CX70, M65, SL65, C65, C6V, C72, C75, ME75, CF75 | behind the S1D13716, the same way |
 | S68, SP65, SK65 | have no camera; the app is hidden |
@@ -32,7 +32,7 @@ The CIF writes 4:2:0 in its own row-pair layout ([hw/camera-stock.md](hw/camera-
 CIF writes"), read as full-range BT.601. The MT9M111 and OV9650 send Cb first. The OV9655 is set up
 to send Cr first, from the stock's tables; that needs one dump from a phone to confirm.
 
-## S75
+## S75 and C81
 
 The [W2182](hw/s75-camera.md) shares its host pins with the panel. The camera takes the
 display lock, waits for the pending transfer and switches out of bypass. A separate CLK32
@@ -52,8 +52,9 @@ paths. The raw CIF dump is unavailable on S75.
 
 A JPEG of the whole 1280 × 1024 comes from the bridge's own encoder, as the stock's: FW89 writes the
 headers around its data, so neither the picture's 1.9 MB nor its encoding is the phone's work. Every other size, zoomed
-pictures and BMP are read out and encoded by FW89. If the encoder fails, FW89 makes the photo itself,
-from a new still, and leaves the encoder alone until the next start.
+pictures and BMP are read out and encoded by FW89. If the
+encoder fails or its data don't decode to the whole picture, FW89 makes the photo itself, which takes
+some 2.5 s longer; after two such photos in a row it does so until the next start.
 
 A still counts only when the bridge reported it done and wrote over all eight marks that FW89 puts
 into the SDRAM before, at the ends of lines down the picture. Otherwise it is taken once more, and
@@ -139,7 +140,7 @@ Each session's sensor start-up goes back to 0, so the app sets it again.
 
 **Flash** is the steady LED of the flashlight ([hw/torch-control.md](hw/torch-control.md)): on, 400 ms of
 frames for the exposure control to settle, the picture, off before the encoding. The high-current
-flash, whose trigger is GPIO 112 on the EL71 and the W2182's GPIO 17 and 18 on the S75, is never
+flash, whose trigger is GPIO 112 on the EL71 and the W2182's GPIO 17 and 18 on the S75 and C81, is never
 used. *On* fires every time; *Auto* only when the last viewfinder frame's mean luma is below 40 of
 255, which the exposure control lets happen only once it has run out of light. The LED stays off at a
 battery of 10 % or less while not charging, as the flashlight does, and stays on when the flashlight
@@ -186,7 +187,7 @@ the camera key and *Stop* do anything. Up or Down held steps on until the last z
 ## The app
 
 - The worker's priority is 90, below the UI's 100, so keys stay quick. The viewfinder shows every
-  picture of the sensor while the phone keeps up (up to 15 a second) and stops while Settings is
+  picture of the sensor while the phone keeps up (up to 15 a second; the S75 every second one) and stops while Settings is
   open. When it closes, `camera: viewfinder … pictures/s` in the log says how many it showed.
 - Rows of pixels are made in small buffers that stay in the CPU's cache and copied out whole,
   because a single store to a picture costs more than four words at once
@@ -249,7 +250,7 @@ Log the serial output or copy the log from the card afterwards; every line below
 1. Open the Camera. Its screen must appear whole, then the picture. The viewfinder must show no
    single wrong pixels. The log has:
    - `W2182 PLL …, counts H and L`: the chip's clock, tuned to 160 between the two counts.
-   - two lines of registers, among them `198=1700031`, `194=2c002a4a`, `1a0=80100`, `1b8=30001`,
+   - three lines of registers, among them `18=3d882000`, `24=8038220`, `28=32002083`, `198=1700031`, `194=2c002a4a`, `1a0=80100`, `1b8=30001`,
      `1cc=3826a3c`, `1f4=1faf1`. Other values there mean that the chip didn't take them.
    - `W2182 memory at start: wrong 0 single 0 burst 0 SRAM`: words of 1024 that came back changed. Only
      SDRAM: its timing. SDRAM in the burst and SRAM too, but not single: the host bus reads too fast.
@@ -257,6 +258,11 @@ Log the serial output or copy the log from the card afterwards; every line below
      ready bit.
    - `W2182 viewfinder: frame N ms … read-out N ms, 0 of 1024 words differ`, once. Words that differ:
      the host bus reads too fast. `no viewfinder frame`: the bridge never reported one.
+   - after ten pictures `W2182 viewfinder: N words changed when read again, lone bytes Y N Cb N Cr N`
+     and `lone bytes by place` with 16 numbers. A lone byte stands out from both its neighbours. Words
+     that changed: the host bus. None, but some of the 16 numbers far above the others: the bridge's
+     memory or its writing to it. All about the same: noise of the sensor. Hold the phone on an
+     even, well-lit wall for this; fine detail has lone bytes of its own.
 2. Take one JPEG at 1280 × 1024, one BMP at 1280 × 1024 and one JPEG at 640 × 480, of something
    with fine detail and even areas. The log has for each:
    - `exposure N rows gain …, still N gain …` (OV9650).
@@ -264,12 +270,16 @@ Log the serial output or copy the log from the card afterwards; every line below
      left, errors other than 0, or a second such line: the bridge delivered no whole picture.
    - `W2182 memory after still`, as at the start.
    - only the JPEG at 1280 × 1024: `W2182 JPEG: N bytes in N ms, input 303 output … (0)` and `W2182
-     JPEG read-out N ms, whole`. `damaged` or an error there: FW89 took the photo a second time and
-     encoded it itself.
+     JPEG read-out N ms, check N ms, whole: 30720 of 30720 blocks to byte N`. `damaged` there: the
+     lines after it have the markers found, the length counted now, and the first and last 16 bytes;
+     `read again, 0 words differ` with `damaged` a second time means that the bridge's data are bad,
+     `whole` then that the first reading was. If both are damaged, FW89 takes the photo a second time
+     and encodes it itself, and the data are in the log folder as `camera-jpeg.bin`.
    - otherwise `W2182 read-out N ms`, and always `picture WxH: capture N ms, use N ms (0)`: where the
      time goes.
 3. One photo in the dark with the flash On, one in daylight: about as bright as the viewfinder was.
-4. Leave the Camera, open it again and take another JPEG. On leaving, `viewfinder N pictures/s`.
+4. Leave the Camera, open it again and take another JPEG. On leaving, `viewfinder N pictures/s`:
+   about 7.5 with the OV9650, every second frame of the sensor.
 
 The photos and the log together are enough. See [hardware bring-up](hardware-bringup.md) for flash
 LED safety.

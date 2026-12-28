@@ -37,10 +37,10 @@ firmware into the app, which is all an FW89 app is.
 
 | Phones | Starts at | Default, and the smallest offered | Largest |
 |---|---|---|---|
-| EL71, E71, S68 | A0800000 | 16 MiB | 24 MiB |
+| EL71, E71, S68, C81 | A0800000 | 16 MiB | 24 MiB |
 | S75 | A0800000 | 16 MiB | 22 MiB |
-| SGOLD layout A (S66, S65, …) | flash offset 1000000–17E0000, then from 1800000 | 7.875 MiB | 13.875 MiB |
-| SGOLD layouts B (C75, CX75, …) | A0000–200000 and 220000–7E0000, then from E00000 | 7.25 MiB | 17.25 MiB |
+| SGOLD layout A (S66, S65, …) | flash offset 1000000–1800000 and on | 8 MiB | 14 MiB |
+| SGOLD layouts B (C75, CX75, …) | A0000–200000, 220000–800000 and E00000–1200000 and on | 11.375 MiB | 17.375 MiB |
 
 - It ends where `/data` starts. The user chooses that in Settings → Storage → Erase drives, and with
   the stock's volumes it has all they leave unused
@@ -70,15 +70,13 @@ each piece (`apps: piece <start>-<end> writable|flasher only`):
 | something FW89 reads while it runs: the core, the image's tail, EELITE | "flasher only": the store runs records there but never writes them |
 | something another writer changes: `/data`, a stock volume | left out |
 
-EL71, E71 and S68: writable while the image fits the fw region. With the image's tail in partition
+EL71, E71, S68 and C81: writable while the image fits the fw region. With the image's tail in partition
 1, the EL71 and E71 can still write from A1000000 on; sizes that would leave them nothing to write
 aren't offered. S75: all writable with a release image. A
 debug image that reaches into partition 4 makes that partition flasher only.
 
-Layout A (S66): A1000000–A15FFFFF is writable, and the PC tools place packages only there. The piece from A1600000 shares its partition with the
-crash log sector. It is left out while the crash log is armed, and flasher only when it isn't
-([hw/sgold-flash.md](hw/sgold-flash.md)). Layouts B: the BCORE, stock-table and crash log partitions
-overlap the area, so only 400000–600000 is writable. The part from 1800000 (A) or E00000 (B) is all
+SGOLD layout A: all writable. Layouts B: BCORE, FW89's Start and the stock's table are in the partitions
+0–400000, so 400000–800000 is writable ([hw/sgold-flash.md](hw/sgold-flash.md#apps-area)). The part from 1800000 (A) or E00000 (B) is all
 writable.
 
 ### Writing safely
@@ -282,6 +280,7 @@ name; a public structure needs a new version.
 | Package | Opened by | While |
 |---|---|---|
 | videoengine, ffmpeg | `services/video/src/shim.c`, `ff.c` | a video is open; without them `video_open` returns `-ENOPKG`, with a package for another image `-ENOEXEC`; Video names each cause |
+| ffmpeg-extra | `services/video/src/ff.c` | the same, if the video needs it ([video.md](video.md#two-packages)) |
 | codecs (Ogg Vorbis, AMR-WB), flacdec, aacdec, mp3dec | audiod's decoders (`services/audiod/decoder/src/dec_library.c`) | a stream that needs it plays ([audiod-decoders.md](audiod-decoders.md)) |
 | aacenc | `services/audiod/encoder/src/library.c` | the camera records MP4 sound; Bluetooth encodes AAC, and 0.5 s longer |
 | javavm | `services/java/src/vm_library.c` | a MIDlet runs; it stays open after a VM fault |
@@ -468,9 +467,8 @@ made, and so what `flash` and the kit take):
 
 - **Apps:** music, agave, j2me, pictures, video, viewer, pdfviewer, archives, camera,
   calculator, calendar, notes, converter, date_calc, stopwatch, countdown, alarm, gallery, world_time,
-  recorder, disk_usage. On SGOLD agave is built but not preinstalled: with it the S66's
-  apps area has no room for Java's files and a dictionary.
-- **Libraries:** ffmpeg, videoengine (in video), javavm (in j2me), codecs (with flacdec, aacdec, mp3dec and aacenc on SGOLD2), cjkfont, t9en, t9ru, icons (the icon packs as its files).
+  recorder, disk_usage.
+- **Libraries:** ffmpeg, ffmpeg-extra (not preinstalled on SGOLD), videoengine (in video), javavm (in j2me), codecs (with flacdec, aacdec, mp3dec and aacenc on SGOLD2), cjkfont, t9en, t9ru, icons (the icon packs as its files).
 
 RAM boots and the S66 shell have no apps area and keep what they include built in, except that RAM
 boots leave out Java and FFmpeg, which would take 2.5 MB of the SDRAM, and Agave, which is never code
@@ -505,7 +503,7 @@ Records of the modules in an EL71 debug image's default packages, without the `s
 | Module | Record | Module | Record |
 |---|---|---|---|
 | agave | 2276 KiB | disk_usage, music, pictures, video | 28 KiB each |
-| ffmpeg | 1768 KiB | camera, j2me, recorder, world_time | 20 KiB each |
+| ffmpeg | 1428 KiB | camera, j2me, recorder, world_time | 20 KiB each |
 | javavm | 1012 KiB | calculator, calendar, gallery, viewer | 16 KiB each |
 | t9ru | 512 KiB | alarm, converter, countdown | 12 KiB each |
 | archives | 368 KiB | date_calc, icons, notes, stopwatch | 8 KiB each |
@@ -513,10 +511,11 @@ Records of the modules in an EL71 debug image's default packages, without the `s
 | videoengine | 264 KiB | aacdec | 152 KiB |
 | t9en | 224 KiB | aacenc | 92 KiB |
 | pdfviewer | 36 KiB | flacdec, mp3dec | 60 and 48 KiB |
+| ffmpeg-extra | 400 KiB | | |
 
-With Java's classes, the icon packs and the other `share/` records, all 41 take 8,784 KiB on the S75 and
-S68 and leave 7,600 of 16,384 KiB; on the EL71 9,000 KiB, leaving 7,384. The S66 has the least
-room: its 35 take 6,016 KiB of the 6,144 the PC tools may fill (debug image: 6,024). Its build fails
+With Java's classes, the icon packs and the other `share/` records, all 42 take about 8,860 KiB on the S75 and
+S68 and leave 7,520 of 16,384 KiB; on the EL71 9,080 KiB, leaving 7,300. The S66 has the least
+room: its 35 take about 5,680 KiB of the 6,144 the PC tools may fill. Its build fails
 when they don't fit.
 
 ## Writing the area from the PC

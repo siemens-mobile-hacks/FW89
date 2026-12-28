@@ -14,7 +14,7 @@ log camera: viewfinder ready
 shot-settled viewfinder
 key center
 log camera: W2182 still 1280x1024: .* errors 0 .* marks left 0 \(0\)
-log camera: W2182 JPEG read-out \d+ ms, whole
+log camera: W2182 JPEG read-out \d+ ms, check \d+ ms, whole: 30720 of 30720
 log camera: saved /data/Pictures/IMG_0001\.jpg
 exists /data/Pictures IMG_0001\.jpg
 shot-settled saved

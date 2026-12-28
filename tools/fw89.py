@@ -3,7 +3,7 @@
 """FW89's build front end (doc/development.md, "Building FW89").
 
   tools/fw89.py build release|debug|ram|bringup|all [--board B ...] [--parallel N] [--fresh]
-  tools/fw89.py build --board el71|e71|sgold2-240x320|s75|s68|sgold2-132x176|s66|sgold-132x176 [--debug] [--config fw89|nsh|bare]
+  tools/fw89.py build --board el71|e71|sgold2-240x320|s75|s68|c81|sgold2-132x176|s66|sgold-132x176 [--debug] [--config fw89|nsh|bare]
                       [--fresh] [-v] [--ram]
   tools/fw89.py flash --board B [--debug] [--config C] [--base FULLFLASH] [--data-dir DIR | --blank-data] [--out FILE]
                       [--also BOARD=FULLFLASH ...] [--install-out FILE] [--apps-out PATTERN]
@@ -34,9 +34,9 @@ flash and run give /data an empty volume, what FW89's own format writes
 (build/data-empty/, made by mksieffs once and reused), or the files of --data-dir; with
 --blank-data the data region stays erased and the phone formats it on first boot.
 OUT is build/<board> (release) or build/<board>-debug (--debug, NuttX config fw89-debug).
-One flash image serves the phones of an image of boards/images.toml (D84): the S75 and the S68
-share sgold2-132x176, which finds the phone at start. Building it (--board sgold2-132x176, or
---board s75 or s68) makes build/sgold2-132x176[-debug]/fw89-sgold2-132x176.img; each of its phones
+One flash image serves the phones of an image of boards/images.toml (D84): the S75, the S68
+and the C81 share sgold2-132x176, which finds the phone at start. Building it (--board sgold2-132x176, or
+--board s75, s68 or c81) makes build/sgold2-132x176[-debug]/fw89-sgold2-132x176.img; each of its phones
 then gets in build/<board>[-debug]/ the image as fw89-<board>.img and .elf (hard links) and in
 gen/ its own flashmap.json, with the image's board.h and board.c, for flash, run and the tests.
 The EL71 and E71 share sgold2-240x320 in the same way. Every fw89 image and RAM payload carries
@@ -110,12 +110,12 @@ else:
     sys.path.insert(0, str(ROOT / 'tools'))
     import apps_image  # noqa: E402
 
-BOARDS = ('el71', 'e71', 's75', 's68')
+BOARDS = ('el71', 'e71', 's75', 's68', 'c81')
 # boards/images.toml: the images several phones share, by name (D84).
 SHARED_IMAGES = {name: image['boards'] for name, image in board_images.images()[1].items()
                  if len(image['boards']) > 1}
 # The phone's FFS layout (sieffs): ELKA or SGOLD2.
-DATA_LAYOUT = {'el71': 'elka', 'e71': 'elka', 's75': 'sgold2', 's68': 'elka'}
+DATA_LAYOUT = {'el71': 'elka', 'e71': 'elka', 's75': 'sgold2', 's68': 'elka', 'c81': 'elka'}
 CONFIGS = ('fw89', 'nsh', 'bare')
 CROSS = 'arm-none-eabi-'
 FW89IMG = ROOT / 'tools/fw89img/fw89img'
@@ -1280,23 +1280,42 @@ SGOLD_APPS_START = 0xA1000000
 
 
 def sgold_apps(image, packages):
-    """The apps area of layout A (S66, D114: 1000000-17E0000) with PACKAGES preinstalled for the
+    """The apps area of layout A (S66, D114: 1000000-1800000) with PACKAGES preinstalled for the
     image's core, as bytes."""
     sys.path.insert(0, str(ROOT / 'tools/appstore'))
     import appstore
-    start, size, block = SGOLD_APPS_START, 0x7E0000, 0x20000
-    # The phone leaves out the partition it shares with its crash log (A1600000 on,
-    # fw89_apps_flash.c): a package there would not be found.
-    usable = 0x600000
+    start, size, block = SGOLD_APPS_START, 0x800000, 0x20000
     elf = image.with_suffix('.elf')
     version = re.search(r'FW89_API_VERSION_MAJOR (\d+).*?FW89_API_VERSION_MINOR (\d+)',
                         (ROOT / 'sdk/include/fw89/version.h').read_text(), re.S)
     core = appstore.core_description(elf, f'{version[1]}.{version[2]}')
     data = bytearray(b'\xff' * size)
     if packages:
-        print(appstore.install(data, start, [(start, usable, block, False)], core,
+        print(appstore.install(data, start, [(start, size, block, False)], core,
                                [Path(p).resolve() for p in packages]), end='')
     return bytes(data)
+
+
+# What a running SGOLD phone has no memory to install (doc/apps-store.md).
+SGOLD_APPS_B_PACKAGES = ('agave', 'ffmpeg')
+
+
+def sgold_apps_b(image, packages, first):
+    """The part of layouts B's apps area behind the firmware (E00000-1200000) with PACKAGES, up to
+    the last sector in use. FIRST is above any number a phone gave its own records, so that these
+    packages win over older copies in the other parts, which the file doesn't write."""
+    sys.path.insert(0, str(ROOT / 'tools/appstore'))
+    import appstore
+    lo, hi = board_images.SGOLD_APPS['b88'][-1]
+    block, start = 0x20000, 0xA0000000 + lo
+    version = re.search(r'FW89_API_VERSION_MAJOR (\d+).*?FW89_API_VERSION_MINOR (\d+)',
+                        (ROOT / 'sdk/include/fw89/version.h').read_text(), re.S)
+    core = appstore.core_description(image.with_suffix('.elf'), f'{version[1]}.{version[2]}')
+    data = bytearray(b'\xff' * (hi - lo))
+    print(appstore.install(data, start, [(start, hi - lo, block, False)], core,
+                           [Path(p).resolve() for p in packages], first=first), end='')
+    used = len(data.rstrip(b'\xff'))
+    return bytes(data[:-(-used // block) * block])
 
 
 def write_sgold_apps(image, flash_path, pattern, packages):
@@ -1372,6 +1391,12 @@ def cmd_flash(a):
             log(f'{target}')
             if a.apps_out or packages:
                 write_sgold_apps(image, target, a.apps_out, packages)
+            if a.apps_b_out:
+                names = SGOLD_APPS_B_PACKAGES
+                chosen = [p for p in packages if Path(p).stem in names]
+                if len(chosen) != len(names):
+                    raise BuildError(f'--apps-b-out needs the packages {", ".join(names)}')
+                a.apps_b_out.write_bytes(sgold_apps_b(image, chosen, int(time.time()) // 60))
             continue
         packages = [*(a.package or ()),
                     *([] if a.no_default_packages or a.config != 'fw89'
@@ -1510,6 +1535,9 @@ def main():
                     help='install this .elf, .so or .pkg89 into the apps area (D111), as the kit can')
     sp.add_argument('--no-default-packages', action='store_true',
                     help="leave out the image's default packages (OUT/packages, D131)")
+    sp.add_argument('--apps-b-out', type=Path, metavar='FILE',
+                    help="s66: also write the apps file of the SGOLD phones with a layout B, Agave and "
+                         'FFmpeg behind the firmware (doc/sgold-install.md)')
     sp.add_argument('--package-shift', type=lambda v: int(v, 0), default=0, help=argparse.SUPPRESS)
     sp.add_argument('--out', type=Path, metavar='FILE',
                     help='the flash (default OUT/flash.bin); its data image and staging '

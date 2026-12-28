@@ -93,10 +93,19 @@ extern const FFCodecParser ff_xwd_parser;
 
 #include "libavcodec/parser_list.c"
 
+/* FW89: parsers of another library, after parser_list. */
+static const FFCodecParser *const *extra_parsers;
+
+void ff_set_extra_parsers(const FFCodecParser *const *list)
+{
+    extra_parsers = list;
+}
+
 const AVCodecParser *av_parser_iterate(void **opaque)
 {
+    const uintptr_t own = FF_ARRAY_ELEMS(parser_list) - 1;
     uintptr_t i = (uintptr_t)*opaque;
-    const FFCodecParser *p = parser_list[i];
+    const FFCodecParser *p = i < own ? parser_list[i] : extra_parsers ? extra_parsers[i - own] : NULL;
 
     if (p) {
         *opaque = (void*)(i + 1);

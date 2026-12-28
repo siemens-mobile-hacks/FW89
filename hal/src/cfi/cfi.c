@@ -193,7 +193,7 @@ static HAL_ALWAYS_INLINE bool overlaps(uint32_t addr, uint32_t len, uint32_t lo,
 	return addr < hi && (addr >= lo || lo - addr < len);
 }
 
-/* Never in BCORE or FW89's own windows, nor in the bootcore, EEPROM or partition table of the
+/* Never in BCORE or FW89's own windows, nor in the bootcore, EEPROM, EXIT or partition table of the
  * phone's layout (of either while the storage hasn't found it), whatever a map says. */
 static HAL_ALWAYS_INLINE bool kept(uint32_t addr, uint32_t len) {
 	const bool b = sgold_volumes.n != 0;
@@ -201,12 +201,12 @@ static HAL_ALWAYS_INLINE bool kept(uint32_t addr, uint32_t len) {
 	    overlaps(addr, len, 0xa0080000u, 0xa00a0000u) ||
 	    overlaps(addr, len, 0xa0800000u, 0xa0e00000u))
 		return true;
-	if (!b && (overlaps(addr, len, 0xa0220000u, 0xa0260000u) ||
+	if (!b && (overlaps(addr, len, 0xa0200000u, 0xa0260000u) ||
 	           overlaps(addr, len, 0xa0fe0000u, 0xa1000000u)))
 		return true;
 	return !layout_a && (overlaps(addr, len, 0xa0020000u, 0xa0040000u) ||
 	                     overlaps(addr, len, 0xa0200000u, 0xa0220000u) ||
-	                     overlaps(addr, len, 0xa1fc0000u, 0xa2000000u));
+	                     overlaps(addr, len, 0xa1fa0000u, 0xa2000000u));
 }
 
 HAL_RAMFUNC void hal_cfi_sgold_layout_a(bool found) {
@@ -282,9 +282,9 @@ bool hal_cfi_sgold_die(const struct hal_cfi_chip *c) {
 /* All an update may ever write on each layout (doc/hw/sgold-flash.md): FW89's windows and the apps
  * area. On purpose not taken from the board data, which os/updater checks every place against. */
 static const uint32_t update_a[][2] = {
-        {0xa0080000u, 0xa00a0000u}, {0xa0840000u, 0xa0e00000u}, {0xa1000000u, 0xa17e0000u}};
+        {0xa0080000u, 0xa00a0000u}, {0xa0840000u, 0xa0e00000u}, {0xa1000000u, 0xa1800000u}};
 static const uint32_t update_b[][2] = {
-        {0xa0080000u, 0xa0200000u}, {0xa0220000u, 0xa07e0000u}, {0xa0840000u, 0xa0e00000u}};
+        {0xa0080000u, 0xa0200000u}, {0xa0220000u, 0xa0800000u}, {0xa0840000u, 0xa1200000u}};
 static struct sgold_runs sgold_update;
 
 void hal_cfi_sgold_update(bool a) {

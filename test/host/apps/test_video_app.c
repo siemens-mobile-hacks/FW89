@@ -20,7 +20,8 @@ struct fw89_video {
 };
 
 static const char *failed_fmt; /* playback failed, with pictures of this format */
-static int open_err;
+static int open_err, sound_err;
+static const char *audio = "";
 static uint32_t length_ms = 60000;
 
 static char opened[8][PATH_LEN * 2];
@@ -52,6 +53,11 @@ void fw89_video_info(fw89_video *v, struct fw89_video_info *out) {
 	out->h = 16;
 	out->duration_ms = length_ms;
 	snprintf(out->pix_fmt, sizeof(out->pix_fmt), "%s", failed_fmt ? failed_fmt : "");
+	snprintf(out->audio, sizeof(out->audio), "%s", audio);
+}
+int fw89_video_sound_error(fw89_video *v) {
+	(void)v;
+	return sound_err;
 }
 void fw89_video_stats(fw89_video *v, struct fw89_video_stats *out) {
 	(void)v;
@@ -240,6 +246,25 @@ static void test_play_again(struct player *p) {
 	open_err = 0;
 }
 
+static void test_extra_codecs(void) {
+	CHECK(!strcmp(error_key(-ELIBACC), "video.err_extra"));
+	CHECK(!strcmp(error_key(-ELIBBAD), "video.err_extra_old"));
+	static const struct {
+		int err;
+		const char *text;
+	} sound[] = {{-ELIBACC, "video.no_sound_extra"}, {-ELIBBAD, "video.no_sound_extra_old"},
+	        {0, "video.no_sound"}};
+	audio = "AC-3";
+	for (size_t i = 0; i < sizeof(sound) / sizeof(sound[0]); i++) {
+		sound_err = sound[i].err;
+		fw89_app_video.open(&the_app, file("a.mp4"));
+		CHECK(open_now == 1 && !strncmp(last_toast, sound[i].text, strlen(sound[i].text)));
+		CHECK(sound[i].err || !strstr(last_toast, "extra"));
+	}
+	audio = "";
+	sound_err = 0;
+}
+
 static bool fits_as(const char *name, int width, const char *want) {
 	char out[100];
 	name_fit(out, sizeof(out), name, width);
@@ -324,6 +349,7 @@ int main(int argc, char **argv) {
 	}
 	failed_fmt = NULL;
 	test_play_again(p);
+	test_extra_codecs();
 	key(FW89_ROLE_SOFT_LEFT);
 	CHECK(!strcmp(sheet_title, "ui.options"));
 

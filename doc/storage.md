@@ -101,8 +101,13 @@ warning. The apps area then starts at the erase block after the image's end.
 | EEFULL | A3F40000–A3FBFFFF | kept |
 | EXIT | A3FC0000–A3FFFFFF | crash and turn-off log |
 
-On the S75 and S68 a release image over 7.5 MiB fails the build. Debug images may run into the apps
+On the S75, S68 and C81 a release image over 7.5 MiB fails the build. Debug images may run into the apps
 area (`boardgen.py --image-into-apps`).
+
+### C81
+
+The S68's regions on the S75's two 32 MiB Intel dies: partitions of 2 MiB, two 128 KiB erase blocks to
+each 256 KiB block of `/data` ([hw/board-c81.md](hw/board-c81.md) facts 1–4).
 
 ### The border between the apps area and /data
 
@@ -113,6 +118,7 @@ range, `[flash] apps_min` and `apps_max`, and the default, the data region's sta
 |---|---|---|---|---|
 | EL71, E71 | A1000000 | A1800000 | A2000000 | 8 MiB |
 | S68 | A1000000 | A1800000 | A2000000 | 8 MiB; 2 MiB with two Intel dies |
+| C81 | A1000000 | A1800000 | A2000000 | 2 MiB |
 | S75 | A1000000 | A1800000 | A1E00000 | 2 MiB |
 
 - A border is the start of a read-while-write partition, so code in the apps area runs while `/data`
@@ -121,7 +127,7 @@ range, `[flash] apps_min` and `apps_max`, and the default, the data region's sta
   holds:
   1. With all of the stock's volumes there, it is the highest one that isn't above the lowest volume.
      The apps area so has what the stock leaves unused: up to A1C00000 on the S75, A1800000 on the
-     S68 (A1C00000 with two Intel dies) and A2000000 on the EL71 and E71.
+     S68 (A1C00000 with two Intel dies) and A2000000 on the EL71, E71 and C81.
   2. Otherwise it is the highest one that isn't above the lowest block with a volume's label.
   3. Without any label (an erase that a cut of power stopped, a blank phone) it is the first one, from
      the default up, above which everything reads erased. What is installed is then never taken.
@@ -173,7 +179,7 @@ and 0x12 belonged to regions that no longer exist and are not reused.
 ## Flash maps of the SGOLD phones
 
 An SGOLD image picks its map at start from the stock's partition table. The maps are
-`SGOLD_MAPS`, `SGOLD_APPS` and `SGOLD_DISK` in `tools/boardgen/boardgen.py`, checked against every
+`SGOLD_MAPS`, `SGOLD_APPS`, `SGOLD_EXIT` and `SGOLD_DISK` in `tools/boardgen/boardgen.py`, checked against every
 local dump by `tools/re/stock_volumes.py --check`. Offsets are from the start of flash, end
 excluded; sectors are 128 KiB. The evidence is in [hw/sgold-flash.md](hw/sgold-flash.md) facts 8
 and 9 and [hw/sgold-ffs.md](hw/sgold-ffs.md).
@@ -186,10 +192,10 @@ and 9 and [hw/sgold-ffs.md](hw/sgold-ffs.md).
 | Kept: EEFULL | 220000–260000 | 1FC0000–2000000 |
 | Kept: stock partition table | 800000–840000 | 200000–220000, 800000–840000 |
 | FW89's windows | 80000–A0000 (the [Start](sgold-start.md), once per phone), 840000–E00000 | the same |
-| Apps area, at least | 1000000–17E0000 (7.875 MiB) | A0000–200000 and 220000–7E0000 (7.25 MiB) |
-| Apps area, more of it | from 1800000 up to 1E00000 | from E00000 up to 1800000 |
-| Crash log sector | 17E0000–1800000 | 7E0000–800000 |
-| FW89's own disk | 20000–80000, A0000–220000, 260000–800000, E00000–FE0000, 1800000–2000000: 139 sectors, 17.375 MiB | 40000–80000, E00000–1FC0000: 144 sectors, 18 MiB; the SK65 also 2020000–4000000 (399 sectors, 49.875 MiB) |
+| Apps area, at least | 1000000–1800000 (8 MiB) | A0000–200000, 220000–800000 and E00000–1200000 (11.375 MiB) |
+| Apps area, more of it | from 1800000 up to 1E00000 | from 1200000 up to 1800000 |
+| The stock's EXIT, the [crash log](logs.md#where-a-panic-writes) | 200000–220000 | 1FA0000–1FC0000 |
+| FW89's own disk | 20000–80000, A0000–200000, 260000–800000, E00000–FE0000, 1800000–2000000: 138 sectors, 17.25 MiB | 40000–80000, 1200000–1FA0000: 111 sectors, 13.875 MiB; the SK65 also 2020000–4000000 (366 sectors, 45.75 MiB) |
 
 - A0FE0000 is EELITE on layout A and a sector of the apps area or the disk on layouts B, so the page
   tables map it writable at start and the storage makes it read-only unless it finds a layout B. The
@@ -202,7 +208,7 @@ and 9 and [hw/sgold-ffs.md](hw/sgold-ffs.md).
 - **The border** ([D154](decisions.md)) lies in the disk's last run on the first die, in steps of 2 MiB.
   What is below it in the run is apps area, and the disk is smaller by as much. `find_border()` finds
   it at every start: below the run's lowest sector with FW89's label; without one, below the stock's
-  first volume (nothing on layout A, E00000 up to 1200000, 1400000 or 1600000 on layouts B); with
+  first volume (nothing more on layout A and map `b88`, 1200000 up to 1400000 or 1600000 on the others); with
   neither, above everything that isn't erased. A flash FW89 can't write has no such part.
 - FW89's disk is recognised by the stock's table (which stays in flash) together with a last sector
   that carries FW89's label. Once it is there, the NOR guard allows its runs only, no longer the
@@ -252,7 +258,7 @@ block mounts read-only, so nothing overwrites what is left.
 ## sieffs: the phones' own file system
 
 `third_party/sieffs` is a C library without operating-system dependencies that reads and writes the
-Siemens FFS in the stock's layouts (ELKA on the EL71, E71 and S68; SGOLD2 on the S75; SGOLD on the
+Siemens FFS in the stock's layouts (ELKA on the EL71, E71, S68 and C81; SGOLD2 on the S75; SGOLD on the
 SGOLD phones) and in the stock's order of flash operations. Its facts are in
 `third_party/sieffs/doc/stock-ffs.md`, its differences from the firmware in
 `third_party/sieffs/doc/differences.md`. NuttX's binding is patch `0005-sieffs.patch`.
@@ -267,7 +273,7 @@ block.
 
 | Option | Value |
 |---|---|
-| `ids=` | ids the volume's index holds in the phone's drive table: EL71 and E71 `0xC400`, `0x3000`, `0x2000`; S75 and S68 `0xFFFA`, `0xC00`, `0x1800` (FFS_0, FFS_1, FFS_2). The stock firmware stops at boot on a record past it |
+| `ids=` | ids the volume's index holds in the phone's drive table: EL71, E71 and C81 `0xC400`, `0x3000`, `0x2000`; S75 and S68 `0xFFFA`, `0xC00`, `0x1800` (FFS_0, FFS_1, FFS_2). The stock firmware stops at boot on a record past it |
 | `chunk=` | piece size; 2048 by default, 1024 for SGOLD volumes (2048 for the SK65's `FFS`). The phones' `FFS_2` has 4096-byte pieces. A volume with larger pieces than `chunk=` doesn't mount (`sieffs: <name> has larger pieces than chunk=<n>`) |
 | `records=` | records per erase block the index has room for. Without it, what the volume holds when it is full of whole pieces: two for each `chunk=`, or for each 2048 bytes if pieces are larger |
 | `first=` | the block the scan starts at: 32 for the S75's stock FFS_0, as in the phone's block table |
@@ -363,9 +369,9 @@ of the index's slots may be used, their number is a power of two, and a slot is 
 
 | Drive | Records of a full drive of large files | Index | Room for |
 |---|---|---|---|
-| EL71, E71, S68: 157 blocks of 256 KiB | 38,100 | 65,536 slots, 512 KiB | 49,152 records |
+| EL71, E71, S68, C81: 157 blocks of 256 KiB | 38,100 | 65,536 slots, 512 KiB | 49,152 records |
 | S75: 317 blocks of 128 KiB | 39,800 | 512 KiB | 49,152 |
-| S66: 139 or 144 blocks of 128 KiB, 1 KiB pieces | about 36,000 | 512 KiB | 49,152 |
+| S66: 138 or 143 blocks of 128 KiB, 1 KiB pieces | about 36,000 | 512 KiB | 49,152 |
 
 Files of a few hundred bytes use up the index before the flash, after about 24,000 of them. The free
 space `statfs()` gives counts the index and the ids as well as the flash, so the phone, USB and

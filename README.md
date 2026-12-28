@@ -11,8 +11,8 @@ and the Osmocom GSM stack.
 | Phones | Image | State |
 | --- | --- | --- |
 | EL71, E71 | `sgold2-240x320` | the full feature set; both have run on real phones |
-| S75, S68 | `sgold2-132x176` | the full feature set but for taking pictures on the S75 (the S68 has no camera); both have run on real phones |
-| S66, S65, CX70 and other phones with the PMB8875 ([list](doc/sgold-port.md#phones)) | `sgold-132x176` | no Bluetooth or USB drive, among [other gaps](doc/sgold-parity.md); the S66 and CX70 have started on real phones, the others only in the emulator |
+| S75, S68, C81 | `sgold2-132x176` | the full feature set but for taking pictures on the S75 and C81 (the S68 has no camera); the S75 and S68 have run on real phones, the C81 only in the emulator |
+| S66, S65, CX70 and other phones with the PMB8875 ([list](doc/sgold-port.md#phones)) | `sgold-132x176` | telephony, Bluetooth, USB and the camera included, with [some gaps](doc/sgold-parity.md); the S66 and CX70 have started on real phones, the others only in the emulator |
 
 One image serves every phone in its row: FW89 detects the phone at startup.
 
@@ -45,8 +45,8 @@ To build install files with Docker, see [the Docker kit command](doc/development
 4. Start `build/el71/flash.bin` with the emulator's `siemens-el71` device, directly or with
    [tools/emu/emu.py](doc/testing.md#emulator-driver).
 
-The E71, S75 and S68 work the same way: `--board e71`, `s75` or `s68`; the last two share an image
-and need both `FW89_FULLFLASH_S75` and `FW89_FULLFLASH_S68`. The S66 is described in
+The E71, S75, S68 and C81 work the same way: `--board e71`, `s75`, `s68` or `c81`; the last three share
+an image and need `FW89_FULLFLASH_S75`, `FW89_FULLFLASH_S68` and `FW89_FULLFLASH_C81`. The S66 is described in
 [doc/sgold-port.md](doc/sgold-port.md#working-in-the-emulator). Keep the flash file private and use
 it only in the emulator: it contains data from your phone's backup.
 

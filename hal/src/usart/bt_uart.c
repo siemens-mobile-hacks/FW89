@@ -49,6 +49,7 @@
 #define PIN_CALL   GPIO_KP_IN6 /* the BlueMoon's, CAPCOM1's channel 4; its rising edge wakes the phone */
 #define PIN_IRDA   GPIO_RF_STR1 /* the infrared module on the same wires; high switches it off */
 #define TX_TRIGGER 1u
+#define RX_BATCH   3u /* RTS stops the controller here */
 #else
 /* The ordinary TXD pin is LIGHT_PWM3. BT_TX is IRDA_TX ALT2. */
 #define PIN_RX     FW89_GPIO_BT_RX
@@ -295,6 +296,23 @@ static void drain(void) {
 	}
 }
 
+#if BT_SGOLD
+/* A byte an interrupt is more than the ARM can do beside a stream's decoder. While a reader waits
+ * for a packet's rest, which is on its way, they come three at a time, and the last ones singly
+ * again. In the IRQ or with IRQs masked. */
+static void batch(void) {
+	size_t have = RX_END - tail;
+	uint32_t level = wanted > have && wanted - have >= RX_BATCH ? RX_BATCH : 1;
+	uint32_t con = USART_RXFCON(USART1);
+	if ((con & USART_RXFCON_RXFITL) >> USART_RXFCON_RXFITL_SHIFT == level)
+		return;
+	USART_RXFCON(USART1) = USART_RXFCON_RXFEN | (level << USART_RXFCON_RXFITL_SHIFT);
+	/* What came under the higher level raises no interrupt under the lower one. */
+	if (level == 1)
+		drain();
+}
+#endif
+
 static void refill(void) {
 	unsigned used = tx_level();
 	while (used++ < FIFO_SIZE && tx_left) {
@@ -490,6 +508,9 @@ static void receive_irq(int irq, void *arg) {
 	(void)arg;
 	USART_ICR(USART1) = USART_ICR_RX;
 	drain();
+#if BT_SGOLD
+	batch();
+#endif
 	if (wanted && (fault || RX_END - tail >= wanted)) {
 		wanted = 0;
 		hal_sem_post(&wake);
@@ -508,8 +529,12 @@ static void wait_for(size_t count, unsigned timeout_ms, bool rest) {
 	if (count > RX_SIZE)
 		count = RX_SIZE;
 	bool wait = !fault && !kicked && RX_END - tail < count;
-	if (wait)
+	if (wait) {
 		wanted = count;
+#if BT_SGOLD
+		batch();
+#endif
+	}
 	kicked = false;
 	hal_irq_restore(flags);
 	if (wait) {
@@ -517,6 +542,9 @@ static void wait_for(size_t count, unsigned timeout_ms, bool rest) {
 		flags = hal_irq_save();
 		wanted = 0;
 		kicked = false;
+#if BT_SGOLD
+		batch();
+#endif
 		hal_irq_restore(flags);
 	}
 #if BT_SGOLD

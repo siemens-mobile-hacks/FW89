@@ -69,7 +69,7 @@ coverage](hw/coverage.md)). On a phone no board knows, the battery can't be read
 | Part | Document |
 |---|---|
 | Start, straps, SDRAM, clocks | [hw/sgold-startup.md](hw/sgold-startup.md), [hw/sgold-s66-clocks.md](hw/sgold-s66-clocks.md), [hw/boot-handover.md](hw/boot-handover.md) |
-| Flash map, volumes, crash log sector | [storage.md](storage.md#flash-maps-of-the-sgold-phones), [hw/sgold-flash.md](hw/sgold-flash.md), [hw/sgold-ffs.md](hw/sgold-ffs.md) |
+| Flash map, volumes, EXIT | [storage.md](storage.md#flash-maps-of-the-sgold-phones), [hw/sgold-flash.md](hw/sgold-flash.md), [hw/sgold-ffs.md](hw/sgold-ffs.md) |
 | Display, keys, light | [hw/sgold-s66-peripherals.md](hw/sgold-s66-peripherals.md), [hw/sgold-r65-peripherals.md](hw/sgold-r65-peripherals.md), [hw/sgold-sirius.md](hw/sgold-sirius.md), [hw/sgold-sk65.md](hw/sgold-sk65.md) |
 | Board data read from every stock | [hw/sgold-board-facts.md](hw/sgold-board-facts.md), [hw/sgold-stock.md](hw/sgold-stock.md) |
 | Battery, charging | [hw/sgold-s66-power.md](hw/sgold-s66-power.md), [hw/sgold-s66-charging.md](hw/sgold-s66-charging.md) |

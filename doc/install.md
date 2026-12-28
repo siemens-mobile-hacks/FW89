@@ -7,7 +7,7 @@ in [ramboot.md](ramboot.md); a first run on hardware follows the checklist in
 
 | Phone | Way in | Install |
 |---|---|---|
-| EL71, E71, S75, S68 (SGOLD2) | RAM boot over the cable (the kit has none for the E71), or from the card on the EL71 v45 and S75 v47 | [one file, or a core and an apps file](#install-sgold2) |
+| EL71, E71, S75, S68, C81 (SGOLD2) | RAM boot over the cable (the kit has none for the E71 and C81), or from the card on the EL71 v45 and S75 v47 | [one file, or a core and an apps file](#install-sgold2) |
 | S66, S65 (SGOLD) | RAM boot over the cable | [the same files for every SGOLD phone](sgold-install.md) |
 | SL65 (SGOLD) | RAM boot over the cable, which doesn't write the flash | the same |
 | Other SGOLD phones | none | the same; tested in the emulator only |
@@ -53,7 +53,7 @@ Kept regions, as offset and size in the flash:
 
 | Phone | BCORE | EELITE | EEFULL |
 |---|---|---|---|
-| EL71, E71, S68 | 0x0000000, 0x40000 | 0x0040000, 0x40000 | 0x3F40000, 0x80000 |
+| EL71, E71, S68, C81 | 0x0000000, 0x40000 | 0x0040000, 0x40000 | 0x3F40000, 0x80000 |
 | S75 | 0x0000000, 0x40000 | 0x0040000, 0x20000 | 0x3FA0000, 0x40000 |
 | S66 and layout A | 0x0000000, 0x20000 | 0x0FE0000, 0x20000 | 0x0220000, 0x40000 |
 
@@ -72,13 +72,13 @@ firmware sees those changes.
 
 <a id="install-sgold2"></a>
 
-## 3. Install (EL71, E71, S75, S68)
+## 3. Install (EL71, E71, S75, S68, C81)
 
 ### The files
 
 Set `FW89_FULLFLASH_<PHONE>` to that model's original 64 MiB backup before building: the image
 carries stock data taken from it (`FW89_AUDIO_<PHONE>` can name another dump of the same model). One
-image serves the EL71 and E71, another the S75 and S68, and finds the phone at start.
+image serves the EL71 and E71, another the S75, S68 and C81, and finds the phone at start.
 
 | Model | Release build | Core file |
 |---|---|---|
@@ -86,6 +86,11 @@ image serves the EL71 and E71, another the S75 and S68, and finds the phone at s
 | E71 | `python3 tools/fw89.py build --board e71` | `build/e71/FW89_E71_From_0008.bin` |
 | S75 | `python3 tools/fw89.py build --board s75` | `build/s75/FW89_S75_From_0008.bin` |
 | S68 | `python3 tools/fw89.py build --board s68` | `build/s68/FW89_S68_From_0008.bin` |
+| C81 | `python3 tools/fw89.py build --board c81` | `build/c81/FW89_C81_From_0008.bin` |
+
+The S75's, S68's and C81's files are the same image, and so are the kit's `S75_S68_C81` files below: one
+set installs on all three. No C81 has run FW89 yet; [hw/board-c81.md](hw/board-c81.md#not-proven-on-a-c81)
+lists what only a phone can show.
 
 **The core file** starts at raw flash offset `0x00080000` (CPU address `0xA0080000`) and holds the
 startup block and the body in address order. Only the final erase block is padded with erased bytes.
@@ -102,11 +107,11 @@ file on also offers that source. Its `LICENSES.txt` (About lists it) says where 
 
 | Phones | Apps area (raw offsets) |
 |---|---|
-| EL71, E71, S75, S68 | `0x800000`–`0x1800000` |
+| EL71, E71, S75, S68, C81 | `0x800000`–`0x1800000` |
 
 On the EL71 and E71 the image may be larger than its 7.5 MiB region (`image_into_apps` in the board
 files); the apps area then starts at the erase block after the image's end, and the build says how
-far over it is. The S75 and S68 image must fit. Make the file with
+far over it is. The S75, S68 and C81 image must fit. Make the file with
 `python3 tools/fw89.py flash --board el71 --also e71=E71.bin --apps-out 'Apps{n}_From_{from}.bin'`;
 the log names its range. `--no-default-packages` leaves the area empty, and the file then ends at `0x1000000`.
 
@@ -185,7 +190,7 @@ If a speed chosen in Settings → Processor keeps an S66 from starting, hold `*`
 
 1. Save the files you want to keep from the phone.
 2. From the phone's own backup, write back 0x80000 up to where the stock's file system starts:
-   0x2040000 on the EL71 and E71, 0x1C00000 on the S75 and S68. That is what the install wrote and what
+   0x2040000 on the EL71 and E71, 0x2000000 on the C81, 0x1C00000 on the S75 and S68. That is what the install wrote and what
    packages may have been installed in since. **Write the first erase block (0x80000) last:** the
    stock's service hook needs the stock's body.
 3. If Erase drives was used, or the data region was formatted, write the backup's data region back

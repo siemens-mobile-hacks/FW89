@@ -72,16 +72,11 @@ struct stream {
 static pthread_mutex_t mu = PTHREAD_MUTEX_INITIALIZER;
 static struct stream *stream;
 static unsigned source_rate, source_bitrate;
-static int (*volume_send)(unsigned);
 
 static uint32_t now_ms(void) {
 	struct timespec t;
 	clock_gettime(CLOCK_MONOTONIC, &t);
 	return (uint32_t)t.tv_sec * 1000u + t.tv_nsec / 1000000u;
-}
-
-void bt_volume_handler(int (*send)(unsigned)) {
-	volume_send = send;
 }
 
 void bt_aac_source(unsigned rate, unsigned bitrate) {
@@ -200,17 +195,19 @@ unsigned bt_aac_limit(void) {
 	return limit;
 }
 
-enum {
-	CAPABILITIES = 0x10, ATTRIBUTES = 0x20, PLAY_STATUS = 0x30, REGISTER = 0x31,
-	STATUS_CHANGED = 1, TRACK_CHANGED = 2, PLAYING = 1, PAUSED = 2,
-	CONTROL = 0, INQUIRE = 1, NOTIFY = 3,
-	REJECTED = 10, STABLE = 12, CHANGED = 13, INTERIM = 15,
-};
 /* The sink's registration for the play status. It gets one CHANGED for each. */
 static struct {
 	bool armed;
 	uint8_t label, told;
 } watcher;
+/* And for the song. */
+static struct {
+	bool armed;
+	uint8_t label;
+	unsigned told;
+} song_watcher;
+static const struct bt_songs *songs;
+static size_t room = AVRCP_REPLY;
 static unsigned asked_said; /* the sink's questions in the log, for one link */
 
 /* A sink that muted itself (speech, taken off) goes by this to come back. */
@@ -221,37 +218,75 @@ static unsigned play_status(void) {
 
 static int metadata(uint8_t *out, unsigned label, unsigned type, unsigned pdu, const uint8_t *params,
         size_t n) {
-	memcpy(out, (uint8_t[]){label | 2, 0x11, 0x0e, type, 0x48, 0, 0, 0x19, 0x58, pdu, 0, 0, n}, 13);
-	memcpy(out + 13, params, n);
-	return 13 + n;
+	return avrcp_metadata(out, label | 2, type, pdu, params, n);
 }
 
-/* Each attribute that the sink asked for, without a value: one that gets another answer than it asked
- * for may ask again, or give up. */
+void bt_song_handler(const struct bt_songs *s) {
+	songs = s;
+}
+
+void avrcp_room(size_t mtu) {
+	room = mtu < AVRCP_REPLY ? mtu : AVRCP_REPLY;
+}
+
+/* No more than n bytes of text, whole characters. */
+static size_t cut(const char *text, size_t n) {
+	size_t len = strlen(text);
+	if (len <= n)
+		return len;
+	while (n && ((uint8_t)text[n] & 0xC0) == 0x80)
+		n--;
+	return n;
+}
+
+/* Each attribute that the sink asked for, one that isn't known without a value: a sink that gets
+ * another answer than it asked for may ask again, or give up. All in one packet: some don't put
+ * parts together. */
 static int attributes(const uint8_t *p, size_t n, uint8_t *out) {
-	uint8_t list[1 + 7 * 8] = {0};
-	unsigned count = n > 21 ? p[21] : 0;
+	enum { TEXT_MAX = 80 };
+	unsigned count = n > 21 ? p[21] : 0, asked = 0;
+	uint8_t ids[7];
+	struct bt_song song, none = {.title = "", .artist = "", .album = "", .genre = ""};
+	char place[12] = "", total[12] = "", length[12] = "";
 
-	for (unsigned i = 0; i < (count ? count : 7u) && list[0] < 7; i++) {
+	for (unsigned i = 0; i < (count ? count : 7u) && asked < 7; i++) {
 		const uint8_t *id = p + 22 + 4 * i;
-		uint8_t which = i + 1;
-
 		if (count) {
 			if (22 + 4 * (i + 1) > n)
 				break;
 			if (id[0] || id[1] || id[2] || !id[3] || id[3] > 7)
 				continue;
-			which = id[3];
 		}
-		uint8_t *entry = list + 1 + 8 * list[0]++;
-		entry[3] = which;
-		entry[5] = 106; /* UTF-8 */
+		ids[asked++] = count ? id[3] : i + 1;
 	}
-	return metadata(out, p[0] & 0xf0, STABLE, ATTRIBUTES, list, 1 + 8 * list[0]);
+	if (!songs || !songs->now(&song)) {
+		song = none;
+	} else {
+		if (song.place) {
+			snprintf(place, sizeof(place), "%u", (unsigned)song.place);
+			snprintf(total, sizeof(total), "%u", (unsigned)song.songs);
+		}
+		if (song.duration_ms)
+			snprintf(length, sizeof(length), "%u", (unsigned)song.duration_ms);
+	}
+	const char *const text[] = {
+	        song.title, song.artist, song.album, place, total, song.genre, length};
+	uint8_t *list = out + 13, *to = list;
+	size_t left = 13 + 1 + 8 * asked;
+	left = room > left ? room - left : 0;
+	*to++ = asked;
+	for (unsigned i = 0; i < asked; i++) {
+		const char *t = text[ids[i] - 1];
+		size_t len = cut(t, left < TEXT_MAX ? left : TEXT_MAX);
+		memcpy(to, (uint8_t[]){0, 0, 0, ids[i], 0, 106 /* UTF-8 */, 0, len}, 8);
+		memcpy(to + 8, t, len);
+		to += 8 + len;
+		left -= len;
+	}
+	return metadata(out, p[0] & 0xf0, STABLE, ATTRIBUTES, list, to - list);
 }
 
-/* What AVRCP 1.3 asks of a player: capabilities, play status and its changes. The track's names and
- * times are not known here. */
+/* What AVRCP 1.3 asks of a player: capabilities, the song, the play status and their changes. */
 static int player_command(const uint8_t *p, size_t n, uint8_t *out) {
 	static const uint8_t company[] = {2, 1, 0, 0x19, 0x58};
 	static const uint8_t events[] = {3, 2, STATUS_CHANGED, TRACK_CHANGED};
@@ -276,6 +311,11 @@ static int player_command(const uint8_t *p, size_t n, uint8_t *out) {
 		watcher.armed = true;
 		watcher.label = label;
 		watcher.told = status;
+	}
+	if (pdu == REGISTER && p[3] == NOTIFY && what == TRACK_CHANGED) {
+		song_watcher.armed = true;
+		song_watcher.label = label;
+		song_watcher.told = songs ? songs->count() : 0;
 	}
 	pthread_mutex_unlock(&mu);
 	if (pdu == PLAY_STATUS && p[3] == INQUIRE) {
@@ -304,7 +344,15 @@ int avrcp_poll(uint8_t *out) {
 	struct stream *s = stream;
 	unsigned status = play_status();
 	int n = 0;
-	if (watcher.armed && status != watcher.told) {
+	bool changed = false;
+	if (song_watcher.armed && songs && songs->count() != song_watcher.told) {
+		song_watcher.told = songs->count();
+		changed = songs->now(&(struct bt_song){0});
+	}
+	if (changed) {
+		song_watcher.armed = false;
+		n = metadata(out, song_watcher.label, CHANGED, REGISTER, (uint8_t[9]){TRACK_CHANGED}, 9);
+	} else if (watcher.armed && status != watcher.told) {
 		watcher.armed = false;
 		n = metadata(out, watcher.label, CHANGED, REGISTER, (uint8_t[]){STATUS_CHANGED, status}, 2);
 	} else if (s && s->playing && s->volume_state == VOL_SEND) {
@@ -316,7 +364,7 @@ int avrcp_poll(uint8_t *out) {
 		n = sizeof(cmd);
 		s->volume_state = VOL_WAIT;
 		s->volume_asked = now_ms();
-	} else if (s && s->playing && volume_send && s->notify == NOTIFY_NEW) {
+	} else if (s && s->playing && avrcp_has_levels() && s->notify == NOTIFY_NEW) {
 		/* AVRCP RegisterNotification, EVENT_VOLUME_CHANGED, interval 0.
 		 * The label remains reserved until CHANGED or rejection. */
 		s->notify_label = (++transaction & 15) << 4;
@@ -331,7 +379,7 @@ int avrcp_poll(uint8_t *out) {
 
 void avrcp_closed(void) {
 	pthread_mutex_lock(&mu);
-	watcher.armed = false;
+	watcher.armed = song_watcher.armed = false;
 	asked_said = 0;
 	if (stream) {
 		stream->volume_state = VOL_UNKNOWN;
@@ -341,10 +389,6 @@ void avrcp_closed(void) {
 		stream->pending_bytes = 0;
 	}
 	pthread_mutex_unlock(&mu);
-}
-
-static unsigned player_level(unsigned volume) {
-	return (volume * 20 + 63) / 127;
 }
 
 /* A sink answers with the level it could set, rounded to its own steps. */
@@ -377,7 +421,7 @@ static void volume_reply(const uint8_t *p, size_t n) {
 			} else if (p[3] == 13 && s->notify == NOTIFY_ARMED) {
 				s->notify = NOTIFY_NEW;
 				changed = p[14];
-				if (s->playing && volume_send && !volume_send(player_level(p[14]))) {
+				if (s->playing && !avrcp_set_level(player_level(p[14]))) {
 					s->volume = p[14];
 					s->remote_until = now_ms() + 500;
 					s->remote_pending = true;
@@ -401,10 +445,6 @@ static void volume_reply(const uint8_t *p, size_t n) {
 	if (asked >= 0)
 		printf("bluetooth: headset volume set to %d, answer %02x %d\n", asked, n > 3 ? p[3] : 0,
 		       n == 14 ? p[13] : -1);
-}
-
-static unsigned absolute_level(unsigned level) {
-	return (level * 127 + 10) / 20;
 }
 
 /* A sink's limit is a peak measured over a second (A2DP 4.5.2.5): single larger frames are fine. */
@@ -1082,50 +1122,20 @@ void avdtp_format(unsigned *rate, bool *aac, unsigned *kbps) {
 	pthread_mutex_unlock(&mu);
 }
 
-static int (*media_send)(enum bt_media_key);
-
-void bt_media_handler(int (*send)(enum bt_media_key)) {
-	media_send = send;
+static bool player_key(unsigned key) {
+	switch (key) {
+	case BT_VOLUME_UP: case BT_VOLUME_DOWN: case BT_PLAY: case BT_STOP:
+	case BT_PAUSE: case BT_NEXT: case BT_PREVIOUS:
+		return true;
+	default:
+		return false;
+	}
 }
 
-/* AVCTP single command to the player. Echo the transaction label and
- * operation, including the release bit. Never send a release to the player. */
 int avrcp_command(const uint8_t *p, size_t n, uint8_t out[AVRCP_REPLY]) {
 	if (n >= 3 && (p[0] & 15) == 2) {
 		volume_reply(p, n);
 		return 0;
 	}
-	if (n < 3 || (p[0] & 15))
-		return 0;
-	memcpy(out, p, n < 11 ? n : 11);
-	out[0] |= 2;
-	if (p[1] != 0x11 || p[2] != 0x0e) {
-		out[0] |= 1;
-		return 3;
-	}
-	if (n < 6)
-		return 0;
-	if (n >= 13 && !memcmp(p + 4, (uint8_t[]){0x48, 0, 0, 0x19, 0x58}, 5)) {
-		int len = player_command(p, n, out);
-		if (len)
-			return len;
-	}
-	out[3] = 8; /* NOT IMPLEMENTED */
-	if (n == 11 && p[3] == 1 && p[4] == 0xff && (p[5] == 0x30 || p[5] == 0x31)) {
-		out[3] = 12; /* stable, one panel subunit */
-		memset(out + 6, 0xff, 5);
-		out[6] = 7;
-		out[7] = 0x48;
-	} else if (n == 8 && !p[3] && p[4] == 0x48 && p[5] == 0x7c && !p[7]) {
-		unsigned key = p[6] & 127;
-		switch (key) {
-		case BT_VOLUME_UP: case BT_VOLUME_DOWN: case BT_PLAY: case BT_STOP:
-		case BT_PAUSE: case BT_NEXT: case BT_PREVIOUS:
-			if (!(p[6] & 128))
-				printf("bluetooth: headset key %02x\n", key);
-			out[3] = (p[6] & 128) || (media_send && !media_send(key)) ? 9 : 10;
-			break;
-		}
-	}
-	return n < 11 ? n : 11;
+	return avrcp_target(p, n, out, player_command, player_key);
 }
