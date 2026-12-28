@@ -921,7 +921,7 @@ emu_tests() {
 	# delete, a full disk, a power cut mid-write), the stock firmware finds over OBEX
 	# (node-sie-ffs's harness; 77 is its skip without it). --ballast: room for the files and
 	# about 400 KiB more for the full disk.
-	emu_test ramboot-stock 'el71 s75 s68' '^(full|power cut|after the cut|stock|SKIP|FAIL|PASS)' \
+	emu_test ramboot-stock "$MAIN_BOARDS" '^(full|power cut|after the cut|stock|SKIP|FAIL|PASS)' \
 		test/emu/ramboot_stock_test.py --no-build --ballast 2048
 	emu_test vibration 'el71 e71 s75 s68 c81 s66' '^(vibra:|PASS|FAIL)' test/emu/vibration_test.py --no-build
 	# powerd: the gauge for the emulated voltage, backlight timeout and keypad lock on the PMIC

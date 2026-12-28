@@ -154,16 +154,9 @@ REGISTERED = r'telephony: registered 001-01 signal [1-4]'
 CAMPED = r'telephony: unregistered 001-01 signal [1-4]'
 TRANSMIT = re.compile(r'telephony: transmit (on|off|refused \([^)\r\n]*\))\r?\n')
 GSMTAP_UPLINK = 0x4000
-# The phone's FFS_0 in its fullflash (os/nuttx/boards/pmb887x/src/fw89_data.c's table): offset,
-# block size, blocks, layout, name, ids, the block its table lists first; then the fill
-# (test/emu/sieffs_fill.c): records and KiB left free. The S75's is about the owner's (45,281
-# records, D68); the EL71's FFS_0 has a third of the room. The S68 is left as it is but for
-# --ballast (doc/ramboot.md "Ballast").
-FFS0 = {'s75': ('0x1C00000', '0x20000', '222', 'SGOLD2', 'FFS_0', '0xFFFA', '32', '45200', '300'),
-        'el71': ('0x2840000', '0x40000', '71', 'ELKA', 'FFS_0', '0xC400', '0', '20000', '300')}
-# --ballast's volumes: FFS0's, and the S68's (boards/s68.toml [[stock_ffs]]).
-BALLAST_FFS0 = {**{b: v[:7] for b, v in FFS0.items()},
-                's68': ('0x21C0000', '0x40000', '107', 'ELKA', 'FFS_0', '0xFFFA', '0')}
+# The S75's fill is about the owner's (45,281 records, D68). The EL71's FFS_0 has a third
+# of the room. Other volumes keep their contents except for --ballast (doc/ramboot.md).
+FILL_RECORDS = {'s75': 45200, 'el71': 20000}
 FILL_SEED = 7
 # A MIDlet suite the stock firmware ships on /data (skipped when the fullflash has none).
 # The S75 has no UI here (no display), and j2me.pkg89 is opened with Files.
@@ -960,6 +953,17 @@ def check_big(name, serial, size, failures):
         failures.append(f'full: the refused file left {stray(start, end)} KiB used')
 
 
+def fill_args(board, ballast):
+    """The same stock FFS_0 geometry as the RAM image, including the S75's block order."""
+    desc = tomllib.loads((ROOT / f'boards/{board}.toml').read_text())
+    flash = desc['flash']
+    volume = next(v for v in desc['stock_ffs'] if v['name'] == 'FFS_0')
+    records, free = (FILL_RECORDS[board], 300) if ballast is None else (0, ballast)
+    return [hex(volume['start'] - flash['base']), hex(flash['block']), str(volume['blocks']),
+            volume['layout'].upper(), volume['name'], hex(volume['ids']), str(volume.get('first', 0)),
+            str(records), str(free), str(FILL_SEED)]
+
+
 def fill_ffs(a, name, ballast=None):
     """A copy of the fullflash whose FFS_0 is nearly full (test/emu/sieffs_fill.c), in the
     test's own directory; the original is not touched. With BALLAST (KiB) the phone's own files
@@ -973,8 +977,7 @@ def fill_ffs(a, name, ballast=None):
          '-I', ROOT / 'third_party/sieffs/src', ROOT / 'test/emu/sieffs_fill.c',
          *sorted((ROOT / 'third_party/sieffs/src').glob('*.c')), '-o', tool])
     shutil.copyfile(a.base, copy)
-    fill = FFS0[a.board] if ballast is None else (*BALLAST_FFS0[a.board], '0', str(ballast))
-    run([tool, copy, *fill, str(FILL_SEED)])
+    run([tool, copy, *fill_args(a.board, ballast)])
     return str(copy)
 
 
@@ -1458,7 +1461,7 @@ def run_payload(a, payload_kind, failures):
             card_args = ['--wav']
     channels = 'PMIC,GPIO,MMICIF' if a.board == 's75' else 'PMIC,GPIO'
     base = a.base
-    if payload_kind == 'fw89' and a.board in FFS0 and not a.stock_data:
+    if payload_kind == 'fw89' and a.board in FILL_RECORDS and not a.stock_data:
         base = fill_ffs(a, name)
     elif payload_kind == 'fw89' and a.ballast is not None and a.part != 'main':
         base = fill_ffs(a, name, a.ballast)

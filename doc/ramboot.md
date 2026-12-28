@@ -472,16 +472,17 @@ layout` before anything is changed.
 |---|---|
 | `test/emu/ramboot_test.py --board el71\|s75\|s68` | loads both payloads through `boot.sh` on a copy of the fullflash: display, keys, sound, card, clock, radio, OBEX, a full `/data`; every PMIC write is a stock one, the flash LED stays off, `flash-refuse` refuses; every erase, program and unlock lies in the FFS volumes and the flash differs only there |
 | `… --card mmc` | the same with an MMC card |
-| `test/emu/ramboot_stock_test.py --board …` | the stock firmware finds, over OBEX, what a RAM boot wrote, also after a power cut in mid-write (skipped without node-sie-ffs) |
-| `test/emu/sgold_storage.py --ram --board s66\|s65\|c75\|cx75\|cf75\|sk65` | the SGOLD payload over a stock copy: a file written to each of the stock's three volumes, still there after the next start and removed; the flash differs only inside those volumes |
+| `test/emu/ramboot_stock_test.py --board el71\|e71\|s75\|s68\|c81` | stock firmware finds the RAM boot's files over OBEX after a full disk and a power cut in mid-write (skipped without node-sie-ffs) |
+| `test/emu/sgold_storage.py --ram --board PHONE` | on any SGOLD phone, write a file to each stock volume, read and delete it after a restart, then restart again to verify removal. The flash differs only inside those volumes. |
 | `test/emu/imgcheck_test.py`, `test/emu/sdboot_test.py` | above |
-| `test/host/tools/test_ramboot.py` | payload layout, CRC table, PMIC list, the link-time check |
+| `test/host/tools/test_ramboot.py` | payload layout, CRC table, PMIC list, stock volume geometry and the link-time check |
 
 They load at 1,625,000 baud (the S66's at 921600). `boot.sh -d build/run/<name>/serial.pty` loads an
 instance started with `emu.py start … --rw --serial --wait-serial`.
 
 ### Ballast
 
+The test gets the location and block order of `FFS_0` from the board's `[[stock_ffs]]` entry.
 Filling `/data` through the phone costs host time by the megabyte. `--ballast KIB` (both `ramboot`
 tests) fills the volume on the host first (`test/emu/sieffs_fill.c`, 64 KiB files under
 `/fw89-fill`) until KIB are free, leaving the phone's files alone; the test then writes the rest and

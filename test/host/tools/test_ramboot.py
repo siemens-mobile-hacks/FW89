@@ -561,6 +561,23 @@ def held_off(t=1.0, gpio_0_15=0x02080000):
     return lines + w2182_read(t, 0x41C, gpio_0_15) + w2182_read(t, 0x420, 0x00060000)
 
 
+class StockVolumeFill(unittest.TestCase):
+    def test_ballast(self):
+        for board, start, block, count in (
+                ('el71', 0x2840000, 0x40000, 71), ('e71', 0x2840000, 0x40000, 71),
+                ('c81', 0x2800000, 0x40000, 71), ('s68', 0x21c0000, 0x40000, 107),
+                ('s75', 0x1c00000, 0x20000, 222)):
+            with self.subTest(board=board):
+                args = ramboot_test.fill_args(board, 2048)
+                self.assertEqual([int(x, 0) for x in args[:3]], [start, block, count])
+                self.assertEqual(args[3:5], ['SGOLD2' if board == 's75' else 'ELKA', 'FFS_0'])
+                self.assertEqual(args[6:9], ['32' if board == 's75' else '0', '0', '2048'])
+
+    def test_fill(self):
+        self.assertEqual(ramboot_test.fill_args('el71', None)[5:9], ['0xc400', '0', '20000', '300'])
+        self.assertEqual(ramboot_test.fill_args('s75', None)[5:9], ['0xfffa', '32', '45200', '300'])
+
+
 class PoweroffTrace(unittest.TestCase):
     POWER = '[ 123.45] [PMIC] WRITE[1] 0E: 14 (PMIC_POWER)\n'
 
