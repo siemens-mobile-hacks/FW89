@@ -47,6 +47,7 @@ SCREENS = {
     'players': '7ef2969f27986b17fb884e876e4eb96c38ec1e76b032cfcf39a69eb517c3e4ab',
 }
 RAM_SCREENS = {
+    'stock': '9ed7f80a62ffc1cf5ccb0ec3db2f68185cded1d6a02228f1af05d48b4b302620',  # fw89var's item count
     'options': '2867a43c54e78b231966149366bb634e47940537bfbec9a30179ec89759923d2',
     'files': '7611cc60f5c41ab69f36a1e7914eb0c25bfda56832d6fb83d9763e656ea6ec2d',  # no Apps drive
     'music': '402ef06d347977ee7210230416a3a97535f9613d33fa632fd33ccd0bbeebcea6',
