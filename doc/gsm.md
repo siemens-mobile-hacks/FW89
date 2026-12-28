@@ -723,8 +723,7 @@ or has a connection, ends with a call, and is refused during one, with GSM off a
 Before the PIN is given it reads only what every card tells without: ICCID, DIR, Phase, LP, AD and
 SPN.
 
-The RAM image of the SGOLD phones has no telephony, and there the page says that the card isn't used. The
-Developer app is in the SGOLD phones' debug images.
+The RAM image of the SGOLD phones has no telephony, and there the page says that the card isn't used.
 
 **The card's numbers.** The ICCID and the IMSI are on the screen and in a file saved with numbers,
 nowhere else: the stack's own log lines leave them out too (`mobile-number-log*.patch`).

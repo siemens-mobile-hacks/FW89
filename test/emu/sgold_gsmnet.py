@@ -18,7 +18,7 @@ import gsmnet_pair  # noqa: E402
 from stock_accessory import device_of  # noqa: E402
 from tools.sgold.full import package  # noqa: E402
 
-SGOLD2 = ('el71', 'e71', 's75', 's68')
+SGOLD2 = ('el71', 'e71', 's75', 's68', 'c81')
 
 
 def options(doc):

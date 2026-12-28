@@ -1,6 +1,6 @@
 # The emulator aborts on a branch into the last bytes of a page it runs as MMIO
 
-- Phones: all; seen on the S68 and, with an earlier emulator, on the EL71
+- Phones: all; seen on the S68, on the S65 (`sgold-sleep`, `sgold-gsmnet-bluetooth-s65`) and, with an earlier emulator, on the EL71
 - Status: open, seen with 4338c1f979 and its successors (qemu 6d94729644 mends another case of the
   same assertion)
 
@@ -39,4 +39,6 @@ goes with where the linker puts code.
 
 ## Effect on FW89
 
-None on a phone. The `logs` test can fail with "Connection refused".
+None on a phone. The `logs` test can fail with "Connection refused". Other tests wait for an answer of the
+console that doesn't come: `build/run/<name>/emu.log` has the assertion then. With one image a phone may hit
+it at every start, as the S65 did, and with the next at none.
