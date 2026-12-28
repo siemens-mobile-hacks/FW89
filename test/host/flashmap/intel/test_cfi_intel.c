@@ -168,6 +168,11 @@ static void test_basic(void) {
 	CHECK(c && c->cmdset == HAL_CFI_CMDSET_INTEL_PERF && c->part[0].size == CHIP_PART &&
 	                c->part[0].count == 8 && c->region[0].size == CHIP_BLOCK,
 	        "geometry");
+	/* A replacement S29WS256N can suspend on EL71. D38 still forbids changing its DYBs. */
+	const struct hal_cfi_chip replacement = {.cmdset = HAL_CFI_CMDSET_AMD, .vendor = 1,
+	        .device = 0x227E, .device2 = 0x2230, .features = HAL_CFI_FEAT_PROGRAM_SUSPEND};
+	CHECK(!hal_cfi_has_dyb(&replacement) && !hal_cfi_exit_known(&replacement),
+	        "EL71 replacement remains outside the DYB and crash writers");
 	for (unsigned i = 0; i < sizeof(buf); i++)
 		buf[i] = (uint8_t)(i * 7 + 1);
 	CHECK(flashmap_program(0x1000, buf, sizeof(buf)) == 0, "program");

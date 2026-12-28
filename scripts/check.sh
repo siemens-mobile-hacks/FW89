@@ -165,7 +165,7 @@ emu_tests() {
 		test/emu/phone_smoke.py --no-build
 	emu_test nor-program "$MAIN_BOARDS $SGOLD_BOARDS" '^(rww|cpu-info: flash|flash-refuse: OK|skipped|PASS|FAIL)' \
 		test/emu/nor_program.py --no-build
-	emu_test nor-program-spansion 's75 c81 s66 sk65' '^(rww|cpu-info: flash|flash-refuse: OK|skipped|PASS|FAIL)' \
+	emu_test nor-program-spansion "$MAIN_BOARDS s66 sk65" '^(rww|cpu-info: flash|flash-refuse: OK|skipped|PASS|FAIL)' \
 		test/emu/nor_program.py --no-build --spansion
 	emu_test nor-program-intel-pair s68 '^(rww|cpu-info: flash|flash-refuse: OK|skipped|PASS|FAIL)' \
 		test/emu/nor_program.py --no-build --intel-pair

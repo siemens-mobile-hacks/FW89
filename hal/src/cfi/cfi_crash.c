@@ -191,7 +191,7 @@ HAL_RAMFUNC bool hal_cfi_exit_known(const struct hal_cfi_chip *c) {
 		return false;
 	if (c->cmdset == HAL_CFI_CMDSET_INTEL_EXT || c->cmdset == HAL_CFI_CMDSET_INTEL_PERF)
 		return true;
-	return amd(c) && cfi_amd_known(c);
+	return amd(c) && cfi_amd_dyb_known(c);
 }
 
 /*

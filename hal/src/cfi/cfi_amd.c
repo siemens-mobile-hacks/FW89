@@ -202,8 +202,8 @@ static HAL_ALWAYS_INLINE void unlock(uint32_t base) {
 /* A whole writable sector of a Spansion part FW89 writes; its size, or 0. */
 static HAL_ALWAYS_INLINE uint32_t dyb_sector(const struct hal_cfi_chip *chip, uint32_t sector) {
 	uint32_t start, size;
-	if (!cfi_amd_known(chip) || hal_cfi_block(chip, sector, &start, &size) || start != sector || size <= ADDR_UNLOCK1 ||
-	        !hal_cfi_writable(start, size))
+	if (!cfi_amd_dyb_known(chip) || hal_cfi_block(chip, sector, &start, &size) ||
+	        start != sector || size <= ADDR_UNLOCK1 || !hal_cfi_writable(start, size))
 		return 0;
 	return size;
 }
@@ -254,7 +254,7 @@ HAL_RAMFUNC int hal_cfi_clear_stock_dyb(const struct hal_cfi_chip *chip, uint32_
 #endif
 
 bool hal_cfi_has_dyb(const struct hal_cfi_chip *chip) {
-	return cfi_amd_known(chip);
+	return cfi_amd_dyb_known(chip);
 }
 
 #if HAL_CFI_DYB && !defined(FW89_RAMBOOT) && !defined(FW89_UPDATER) && !defined(CFI_S66)

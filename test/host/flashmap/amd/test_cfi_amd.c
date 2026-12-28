@@ -403,6 +403,22 @@ static void test_program_suspend(void) {
 		;
 	CHECK(!err && !hal_cfi_program_next() && amd_nlog == 2 && cycle(1, at, 0x30) &&
 	                !memcmp(amd_mem(at), data, sizeof(data)), "late suspend recovered");
+	/* Both positive identification and the PRI capability are required. */
+	for (unsigned i = 0; i < 2; i++) {
+		struct hal_cfi_chip unsupported = c;
+		if (i)
+			unsupported.device2 = 0x2218;
+		else
+			unsupported.features &= ~HAL_CFI_FEAT_PROGRAM_SUSPEND;
+		at += AMD_PAGE;
+		CHECK(hal_cfi_program_start(&unsupported, at, data, sizeof(data)) == 1, "program");
+		amd_log_clear();
+		CHECK(hal_cfi_program_access(other, 2, true) == HAL_CFI_WAIT && !amd_nlog,
+		        "no B0 without both ID and PRI");
+		while ((err = hal_cfi_program_poll()) == 1)
+			;
+		CHECK(!err && !hal_cfi_program_next(), "completed without suspend");
+	}
 	amd_clock_us = NULL;
 	CHECK(!amd_bad && !amd_early, "suspend: %s", amd_bad_what);
 }

@@ -448,7 +448,9 @@ The scheduler uses libnor's `nor_program_start_in_parts()`, `nor_poll()` and
 `nor_get_read_access()`. Each command describes the current partition and excludes the
 whole physical block, including bytes outside the buffer. A read in another partition
 or on another die needs no command. The same-partition path requires the CFI program
-suspend bit. On Spansion it also requires the known S29WS256N command set. See the
+suspend bit. On Spansion it also requires the S29WS256N ID, including word 0x0E.
+An unprotected replacement die can suspend on any phone. The rules for changing
+the sector's volatile protection (D38) still apply independently. See the
 [command sequences](hw/nor-flash.md#reading-beside-a-program).
 
 The reader asks libnor to suspend, copies up to 2 KiB and resumes before letting another

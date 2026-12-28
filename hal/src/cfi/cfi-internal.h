@@ -81,14 +81,18 @@ HAL_CFI_FN int cfi_program_start(const struct hal_cfi_chip *chip, uint32_t addr,
         const uint8_t *src, uint32_t len, enum cfi_program_mode mode);
 
 /* cfi_amd.c */
-/* A Spansion part whose volatile DYBs FW89 writes: the S75's and C81's, and on SGOLD the CF75's. */
-static HAL_ALWAYS_INLINE bool cfi_amd_known(const struct hal_cfi_chip *c) {
+/* Suspend follows the die. Permission to change a volatile DYB also depends on the phone. */
+static HAL_ALWAYS_INLINE bool cfi_s29ws256n(const struct hal_cfi_chip *c) {
+	return c->cmdset == HAL_CFI_CMDSET_AMD && c->vendor == 1 && c->device == 0x227E &&
+	       c->device2 == 0x2230;
+}
+
+static HAL_ALWAYS_INLINE bool cfi_amd_dyb_known(const struct hal_cfi_chip *c) {
 #ifndef CFI_S66
 	if (!fw89_board_is(FW89_PHONE_S75) && !fw89_board_is(FW89_PHONE_C81))
 		return false;
 #endif
-	return c->cmdset == HAL_CFI_CMDSET_AMD && c->vendor == 1 && c->device == 0x227E &&
-	       c->device2 == 0x2230;
+	return cfi_s29ws256n(c);
 }
 /* Whether hal_cfi_put() may send value to addr on an AMD chip, by the command sequence the cycle
  * belongs to; window keeps the two chip selects' sequences apart. */

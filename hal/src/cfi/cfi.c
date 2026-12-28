@@ -1205,7 +1205,7 @@ int hal_cfi_program_next(void) {
 	op->is_timed = true;
 	op->run_start_us = hal_stm_us();
 	disk.die.can_suspend_program = (p->chip->features & HAL_CFI_FEAT_PROGRAM_SUSPEND) &&
-	        (!amd(p->chip) || cfi_amd_known(p->chip));
+	        (!amd(p->chip) || cfi_s29ws256n(p->chip));
 	return 1;
 }
 

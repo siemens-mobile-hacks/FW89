@@ -15,6 +15,8 @@ from nuttx_nsh import Console, EMU, ROOT
 from phone_smoke import SGOLD, SGOLD2, boardgen, emu, full, install, make_disk
 from sgold_shell import FAULT, require, run, wait
 
+SPANSION_PAIR = '+flash-0001.227e-0001.227e'
+
 
 def command(con, line, result, timeout=180):
     offset = len(con.text())
@@ -29,13 +31,16 @@ def command(con, line, result, timeout=180):
 
 def variant(board, spansion, intel_pair):
     if spansion or board == 'cf75':
+        if board in ('el71', 'e71', 's68'):
+            # The stock board has one 64 MiB die. Replace it with two unprotected 32 MiB dies.
+            return SPANSION_PAIR
         return '+spansion-dyb' if board in SGOLD else '+spansion'
     return '+intel-pair' if intel_pair else ''
 
 
 def check_phone(con, board, chips):
     require(re.search(rf'^board: {board} ', con.text(), re.M), f'expected {board}')
-    if chips.startswith('+spansion'):
+    if chips.startswith('+spansion') or chips == SPANSION_PAIR:
         second = '0001:227e 32M' if board in SGOLD2 or board == 'sk65' else 'none'
         require(f'cs0 0001:227e 32M cs2 {second}' in con.text(), 'wrong Spansion dies')
     elif chips == '+intel-pair':
@@ -140,11 +145,9 @@ def main():
     parser.add_argument('--no-build', action='store_true')
     parser.add_argument('--call', action='store_true', help='program during a local GSM voice call')
     parts = parser.add_mutually_exclusive_group()
-    parts.add_argument('--spansion', action='store_true', help='S75, C81 or SGOLD with S29WS256N')
+    parts.add_argument('--spansion', action='store_true', help='replace NOR with S29WS256N dies')
     parts.add_argument('--intel-pair', action='store_true', help='S68 with Intel 880D and 881C')
     args = parser.parse_args()
-    if args.spansion and args.board not in ('s75', 'c81', *SGOLD):
-        parser.error('--spansion needs --board s75, c81 or an SGOLD model')
     if args.intel_pair and args.board != 's68':
         parser.error('--intel-pair needs --board s68')
     var = f'FW89_FULLFLASH_{args.board.upper()}'
