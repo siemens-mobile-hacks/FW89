@@ -49,23 +49,37 @@ class Session:
             require(time.monotonic() < end, 'not registered again after the call')
             time.sleep(.2)
 
-    def talk(self, at, hang_up, what):
+    def talk(self, at, hang_up, what, during=None):
         require(self.endpoint.connected.wait(90), f'{what}: not connected: {self.endpoint.failure}')
         emu.phone_sleep(self.name, 2)
         before = len(self.endpoint.heard)
-        emu.phone_sleep(self.name, TALK_S)
+        span = TALK_S
+        if during:
+            clock = emu.PhoneClock(self.name)
+            during()
+            busy = clock.elapsed()
+            active = len(self.endpoint.heard) - before
+            self.step(f'{active} speech frames in {busy:.3f} s during {what}')
+            # Allow two frames at the boundaries of the measurement.
+            require(active > max(1, 40 * busy - 2), f'{what}: only {active} speech frames')
+            if busy < TALK_S:
+                emu.phone_sleep(self.name, TALK_S - busy)
+            span = clock.elapsed()
+        else:
+            emu.phone_sleep(self.name, TALK_S)
         frames = len(self.endpoint.heard) - before
-        require(frames > 40 * TALK_S, f'{what}: {frames} speech frames in {TALK_S} s')
+        require(frames > 40 * span, f'{what}: {frames} speech frames in {span:g} s')
+        require(not self.endpoint.released.is_set(), f'{what}: released before hang-up')
         hang_up()
         require(self.endpoint.released.wait(60), f'{what}: not released')
         wait(self.con, r'telephony: call ended \(cause 16\)', at, 30)
         self.registered_again(at)
-        self.step(f'{what}: {frames} speech frames in {TALK_S} s, cause 16, registered again')
+        self.step(f'{what}: {frames} speech frames in {span:g} s, cause 16, registered again')
 
-    def call_out(self):
+    def call_out(self, during=None, what='a call out'):
         at = len(self.con.text())
         self.ask('call dial 1001', r'telephony: call outgoing dialing 1001')
-        self.talk(at, lambda: self.ask('call hangup', r'call'), 'a call out')
+        self.talk(at, lambda: self.ask('call hangup', r'call'), what, during)
         self.endpoint.new_call()
 
     def call_in(self):
