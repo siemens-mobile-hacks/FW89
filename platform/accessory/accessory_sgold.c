@@ -295,8 +295,13 @@ enum accessory_headset accessory_headset(void) {
 /* The stocks' code 77: every line low while AC_TX is high (CX75v25 A0BA6064, S66v34 A0C8A0CC). They
  * decide by it alone, as the S75's does. While the detector has AC_TX it can be low, and a stereo
  * headset whose button is held then reads the same. */
-enum accessory_usb_path accessory_usb_sample(void) {
-	return taken || reading() != LINES ? ACCESSORY_USB_WAIT : ACCESSORY_USB_CANDIDATE;
+enum accessory_usb_path accessory_usb_sample(uint32_t lines) {
+	uint32_t high = lines & (ACCESSORY_RX | ACCESSORY_CTS | ACCESSORY_RTS | ACCESSORY_DCD);
+	return taken || high ? ACCESSORY_USB_WAIT : ACCESSORY_USB_CANDIDATE;
+}
+
+bool accessory_usb_loopback(void) {
+	return false;
 }
 
 bool accessory_usb_confirm(void) {

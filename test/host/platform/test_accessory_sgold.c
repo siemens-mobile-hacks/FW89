@@ -245,19 +245,19 @@ static void usb(void) {
 	/* A stereo headset with its button held reads as the cable while AC_TX is low. */
 	set("T00T");
 	while (timer_ms) {
-		CHECK(accessory_usb_sample() == ACCESSORY_USB_WAIT, "a headset taken for USB");
+		CHECK(accessory_usb_sample(accessory_lines()) == ACCESSORY_USB_WAIT, "a headset taken for USB");
 		run(timer_ms);
 	}
 	none();
 	set("1000");
-	CHECK(accessory_usb_sample() == ACCESSORY_USB_WAIT, "a data cable taken for USB");
+	CHECK(accessory_usb_sample(accessory_lines()) == ACCESSORY_USB_WAIT, "a data cable taken for USB");
 	none();
 
 	set("0000");
-	CHECK(accessory_usb_sample() == ACCESSORY_USB_CANDIDATE, "USB at once");
+	CHECK(accessory_usb_sample(accessory_lines()) == ACCESSORY_USB_CANDIDATE, "USB at once");
 	run(1000);
 	tx_lows = 0;
-	CHECK(uart && accessory_usb_sample() == ACCESSORY_USB_CANDIDATE && accessory_usb_confirm(), "USB");
+	CHECK(uart && accessory_usb_sample(accessory_lines()) == ACCESSORY_USB_CANDIDATE && accessory_usb_confirm(), "USB");
 	accessory_usb_session(true);
 	check_no_edges("USB");
 	memcpy(before, config + FW89_GPIO_AC_RX, sizeof(before));

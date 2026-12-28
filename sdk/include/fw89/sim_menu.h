@@ -1,9 +1,11 @@
 /* SPDX-License-Identifier: MIT */
 #pragma once
 
-/* One SIM Toolkit menu on the UI thread. Open returns the number of
+/* One SIM Toolkit menu. Open returns the number of
  * items or a negative errno. Label 0 is the title, items start at 1.
- * Labels last until close. The display text lasts until done. */
+ * Labels last until close. The display text lasts until done. Select, done
+ * and close may run on a worker, one at a time. Only the immutable labels
+ * may be read meanwhile. Select can return -ENODATA for success without text. */
 struct fw89_sim_menu;
 int fw89_sim_menu_open(struct fw89_sim_menu **out);
 const char *fw89_sim_menu_label(struct fw89_sim_menu *menu, unsigned index);

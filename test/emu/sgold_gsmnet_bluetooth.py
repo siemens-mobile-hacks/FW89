@@ -100,7 +100,7 @@ def a_call(phone, chip, endpoint, me):
     require(wav.stat().st_size > 44, 'no sound')
     press(me.name, 'END')
     require(endpoint.released.wait(60), 'the call was not released')
-    until('not registered again', lambda: gsmnet_call.returned_to_idle(con.text()[start:]), 90)
+    until('not registered again', lambda: gsmnet_call.returned_to_idle(con.text(), start), 90)
     print(f'{me.name} call: answered, {frames} frames in {TALK_S} s', flush=True)
 
 

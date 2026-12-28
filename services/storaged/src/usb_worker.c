@@ -11,6 +11,7 @@
 #include <obexd/obexd.h>
 #include <platform/accessory.h>
 #include <platform/board.h>
+#include <platform/console.h>
 #include <platform/cpu.h>
 #include <platform/logs.h>
 #include <platform/paths.h>
@@ -308,9 +309,28 @@ static bool wait_for_usb(unsigned id) {
 	unsigned reads = obexd_serial_reads(), stable = 0, gone = 0, waited = 0;
 	enum accessory_usb_path last = ACCESSORY_USB_WAIT;
 	bool serial = false; /* asked once for each cable: the question disturbs the line */
+	/* On the new connector a USB plug returns our own UART output to RX.
+	 * Pause the writers, never the reader. A live PC still resets stable. */
+	uint32_t since = now_ms();
+	bool paused = false;
 	while (connected(id) && !wish()) {
-		enum accessory_usb_path path = accessory_usb_sample();
+		uint32_t lines = accessory_lines();
+		enum accessory_usb_path path = accessory_usb_sample(lines);
 		unsigned now = obexd_serial_reads();
+		uint32_t elapsed = now_ms() - since;
+
+		if (paused && (elapsed >= 750 || obexd_session())) {
+			platform_console_usb_probe(0);
+			paused = false;
+			since = now_ms();
+		} else if (!paused && !serial && !obexd_session() && now != reads &&
+		           path == ACCESSORY_USB_CANDIDATE && elapsed >= 400 &&
+		           accessory_usb_loopback()) {
+			platform_console_usb_probe(1);
+			paused = true;
+			since = now_ms();
+			platform_console_drain(200);
+		}
 		/* A character on the line can read as no cable. */
 		gone = serial && now == reads && accessory_detect() == ACCESSORY_NONE ? gone + 1 : 0;
 		if (gone == GONE_POLLS)
@@ -320,11 +340,11 @@ static bool wait_for_usb(unsigned id) {
 			last = path;
 			stable = 0;
 			if (path == ACCESSORY_USB_WAIT && ++waited == UNKNOWN_MS / 100)
-				printf("usb: a PC's power, lines=%02x: no USB cable\n", (unsigned)accessory_lines());
+				printf("usb: a PC's power, lines=%02x: no USB cable\n", (unsigned)lines);
 		} else if (path == ACCESSORY_USB_UNKNOWN) {
 			/* No known cable, but a PC's power. */
 			if (++stable > UNKNOWN_MS / SAMPLE_MS)
-				printf("usb: unknown cable, lines=%02x\n", (unsigned)accessory_lines());
+				printf("usb: unknown cable, lines=%02x\n", (unsigned)lines);
 		} else {
 			++stable;
 		}
@@ -333,7 +353,16 @@ static bool wait_for_usb(unsigned id) {
 		                                               : SILENT_MS;
 		if (stable > quiet / SAMPLE_MS) {
 			tcdrain(STDOUT_FILENO);
-			if (accessory_usb_confirm())
+			if (reads != obexd_serial_reads() || !connected(id) || wish()) {
+				stable = 0;
+				continue;
+			}
+			bool confirmed = accessory_usb_confirm();
+			if (paused) {
+				platform_console_usb_probe(0);
+				paused = false;
+			}
+			if (confirmed)
 				return true;
 			printf("usb: a serial cable with power, not taken\n");
 			serial = true;
@@ -342,6 +371,8 @@ static bool wait_for_usb(unsigned id) {
 		if (nanosleep(stable ? &sample : &poll, NULL) < 0)
 			stable = 0;
 	}
+	if (paused)
+		platform_console_usb_probe(0);
 	return false;
 }
 

@@ -150,6 +150,7 @@ def main():
                                   stopping=endpoint.close, device='+mic' if microphone else '',
                                   emu_options=['--wav', '--mic', mic, *trace]) as con:
                 wav, serial = con.log.parent / 'audio.wav', con.log.parent / 'serial.log'
+                call_at = len(con.text())
                 offset, msc_at = serial.stat().st_size, (logs / 'msc.log').stat().st_size
                 # '#' does nothing on the idle screen; a dark screen's first key only lights it.
                 for key in ('HASH', 'NUM1', 'NUM0', 'NUM0', 'NUM1', 'SEND'):
@@ -164,7 +165,7 @@ def main():
                 emu.serial_send(a.name, b'fw89 call hangup\r')
                 end = time.monotonic() + 90
                 while not (endpoint.released.is_set() and
-                           gsmnet_call.returned_to_idle(gsmnet_call.read(serial, offset))):
+                           gsmnet_call.returned_to_idle(con.text(), call_at)):
                     require(time.monotonic() < end, 'not released or not registered again')
                     time.sleep(.2)
                 text = gsmnet_call.read(serial, offset)

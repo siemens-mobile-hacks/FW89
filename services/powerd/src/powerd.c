@@ -1345,7 +1345,13 @@ int powerd_start(void) {
 			power_off();
 		offline = true;
 	}
-	bool restarted = unlink(POWERD_RESTART_MARK) == 0;
+	bool requested = unlink(POWERD_RESTART_MARK) == 0;
+	uint32_t reset_status;
+	bool restarted = power_was_reset(&reset_status);
+
+	if (requested || restarted)
+		say("restart %s, reset status %08x", restarted ? "worked" : "requested but no warm reset",
+		        (unsigned)reset_status);
 	P.start = (uint8_t)policy_start_reason(reason, offline, restarted);
 	if (restarted)
 		say("restarted, not started by %s", power_start_name(reason));

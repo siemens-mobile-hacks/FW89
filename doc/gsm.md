@@ -379,9 +379,12 @@ and reads system information and the SIM. Host test: `osmocom.mm_disabled`.
 
 ### Registration during a call
 
-While MM is busy with a call the phone keeps reporting the registration it had, if the last idle
-substate was normal service, the SIM is updated and its location is valid. That lets the SMS service
-ask for a second MM connection during speech.
+During call setup, speech, SMS and channel release, MM clears its idle substate.
+FW89 uses the last confirmed normal service and the SIM's registered location until
+the cell is selected again. This keeps the network name and registration visible
+and lets SMS ask for a second MM connection during speech. A pending or failed
+location update, limited service, shutdown or an invalid SIM location cannot grant
+registration this way. A new network search reports its own state.
 
 ## Calls and ciphering
 
@@ -397,6 +400,10 @@ ask for a second MM connection during speech.
 - **Lost signalling frames.** On a traffic channel LAPDm repeats a frame after the
   [stock's time](hw/gsm-layer3.md#the-signalling-link) plus 60 ms, because its timer starts when the
   frame is queued: 220 ms on FACCH/F, 260 ms on FACCH/H. On an SDCCH it stays 1 s.
+  After the last unanswered poll, LAPDm reports T200 expiry and stops its timer. If the
+  link is still in timer recovery, RR releases it locally. Otherwise a disconnect could
+  wait indefinitely even while SACCH reports continue. A failed SMS link releases only
+  SAPI 3. Setup and disconnect have their own release messages (test `osmocom.rr`).
 - **FACCH.** A queued block waits for the [stock's preparation
   frames](hw/gsm-l1.md#uplink-facch-timing-on-el71); the idle buffer is primed and restored
   ([facts](hw/gsm-l1.md#idle-facch-buffer-on-el71)); speech-only opportunities are acknowledged
@@ -736,6 +743,13 @@ Tests: `platform.test_sim_info`, `osmocom.sim_files` and `osmocom.detach` (the r
 `apps.sim_decode` (ATR, services, status words, the judgement), `ui.developer.*`, and `sim-info` in the emulator
 (`test/emu/sim_info_test.py`).
 
+### Packet system information and attach errors
+
+On a cell without PBCCH, Packet SI 13 on PACCH updates the same cell options, T3168,
+T3192 and power parameters as SI 13 on BCCH. After five unanswered attach attempts the
+local failure is reported as network failure (17). A received ATTACH REJECT keeps the
+network's cause.
+
 ## SIM Toolkit
 
 `third_party/siegsm/src/stk.c` talks to the card as the [stock](hw/stock-sim.md#6-sim-toolkit) does;
@@ -743,6 +757,9 @@ Tests: `platform.test_sim_info`, `osmocom.sim_files` and `osmocom.detach` (the r
 work for seconds (host tests `platform.test_stk`, `osmocom.sms_rp`, `telephony.toolkit`; emulator test
 `sim-menu`).
 
+- **Menu:** a worker selects an item or acknowledges a displayed text. Only one request
+  per menu can be in flight. A successful selection with no proactive command (90 00)
+  shows *Done*. The worker retains the menu until the exchange ends if the user leaves.
 - **Profile:** a phase 2+ card gets TERMINAL PROFILE once after each start, also after a reset that
   [repaired a lost answer](hw/sim.md). It names only what is done: the menu, texts, polls and messages
   for the card, and REFRESH. No call control.
@@ -870,7 +887,7 @@ the network itself and must run alone, because the network's ports are fixed. Al
 | `test/emu/sgold_gsmnet_tones.py --board s66 [--phone c75] [--traces DIR]` | The ringing and the busy tone of an SGOLD phone against its stock's: the notes' length, distance and level in the DSP's commands ([hw/srt.md](hw/srt.md#call-tones)). |
 | `test/emu/sgold_gsmnet_time.py --board s66 [--phone c75]` | The network's time and zone set an SGOLD phone's clock, which was two hours behind. |
 | `test/emu/sgold_gsmnet_bluetooth.py --board s66 [--phone cx75]` | An SGOLD phone with a BlueMoon and Bluetooth on: it sleeps between the paging blocks while the played controller sleeps, the controller's call wakes it, a message and a call reach it asleep, the call has speech while the controller calls again. |
-| `test/emu/gsmnet_phone.py --board el71\|e71\|s75\|c81\|s68\|s66 [--phone c75]` | One phone: the network's time, a call out and one in with speech frames and cause 16, messages both ways, GSM off and on and the switch-off, each with one IMSI detach at the MSC; GSM off and on in a call whose base station is gone. |
+| `test/emu/gsmnet_phone.py --board el71\|e71\|s75\|c81\|s68\|s66 [--phone c75] [--sdcch8]` | One phone: the network's time, a call out and one in with speech frames and cause 16, messages both ways, GSM off and on and the switch-off, each with one IMSI detach at the MSC; GSM off and on in a call whose base station is gone. |
 | `test/emu/sgold_gprs.py --board s66` | Built-in cell: an S66 gets its address, Agave loads two pages of a server on the host, every byte of them, and the app store looks up its server over the link. |
 | `gsmnet_pair.py [--dtmf reject] [--codecs hr [--hr-subslot 1]] [--microphones]` | Two phones call each other from the keypad, both directions, with zero bad FACCH blocks |
 | `gsmnet_cipher.py [--packet] [--calls --codecs efr,fr]` | A5/1 authentication, ciphered location update and TMSI. The SGOLD2 check pairs EL71, E71, C81 and S68 in turn with S75. It requires a running PDP interface and checks the TPU deadlines after activation and again after both EFR calls. |

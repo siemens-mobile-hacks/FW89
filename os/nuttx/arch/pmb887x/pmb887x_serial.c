@@ -280,7 +280,7 @@ void arm_earlyserialinit(void) {
 }
 
 #ifdef CONFIG_PMB887X_CONSOLE_GATE
-static volatile bool g_console_muted;
+static volatile bool g_console_muted, g_usb_probe;
 static volatile unsigned int g_writers;
 
 static int gate_open(FAR struct file *filep) {
@@ -356,7 +356,7 @@ void arm_serialinit(void) {
 
 int platform_console_muted(void) {
 #if defined(USE_SERIALDRIVER) && defined(CONFIG_PMB887X_CONSOLE_GATE)
-	return g_console_muted;
+	return g_console_muted || g_usb_probe;
 #else
 	return 0;
 #endif
@@ -365,7 +365,7 @@ int platform_console_muted(void) {
 int platform_console_begin(void) {
 #if defined(USE_SERIALDRIVER) && defined(CONFIG_PMB887X_CONSOLE_GATE)
 	irqstate_t flags = up_irq_save();
-	bool open = !g_console_muted;
+	bool open = !platform_console_muted();
 
 	if (open)
 		g_writers++;
@@ -425,6 +425,14 @@ void platform_console_stats(struct platform_console_stats *out) {
 	up_irq_restore(flags);
 #else
 	*out = (struct platform_console_stats){0};
+#endif
+}
+
+void platform_console_usb_probe(int on) {
+#if defined(USE_SERIALDRIVER) && defined(CONFIG_PMB887X_CONSOLE_GATE)
+	g_usb_probe = on != 0;
+#else
+	UNUSED(on);
 #endif
 }
 

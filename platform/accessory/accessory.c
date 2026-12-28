@@ -149,8 +149,8 @@ static bool uart_code(uint32_t l, bool unknown) {
 	return unknown && !known && (l & ACCESSORY_RX);
 }
 
-enum accessory_usb_path accessory_usb_sample(void) {
-	uint32_t handshake = ACCESSORY_CTS | ACCESSORY_RTS | ACCESSORY_DCD, l = accessory_lines();
+enum accessory_usb_path accessory_usb_sample(uint32_t l) {
+	uint32_t handshake = ACCESSORY_CTS | ACCESSORY_RTS | ACCESSORY_DCD;
 
 	/* With AC_TX released a headset's lines can read as a USB cable's. */
 	if (state == HEADSET_IN)
@@ -178,8 +178,12 @@ static bool line_with_tx(unsigned int line, bool high) {
 	return l;
 }
 
+bool accessory_usb_loopback(void) {
+	return !fw89_board_is(FW89_PHONE_S75);
+}
+
 bool accessory_usb_confirm(void) {
-	return fw89_board_is(FW89_PHONE_S75) || !line_with_tx(FW89_GPIO_AC_RX, false);
+	return !accessory_usb_loopback() || !line_with_tx(FW89_GPIO_AC_RX, false);
 }
 
 /* accessory_detect() only reads the lines. */

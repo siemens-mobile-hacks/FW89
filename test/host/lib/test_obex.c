@@ -1927,12 +1927,16 @@ static const char *text_of(const char *dir, const char *name) {
 
 static int entries(const char *dir) {
 	DIR *d = opendir(dir);
+	struct dirent *entry;
 	int n = 0;
-	while (d && readdir(d))
-		n++;
-	if (d)
-		closedir(d);
-	return n - 2;
+
+	if (!d)
+		return -1;
+	while ((entry = readdir(d)) != NULL)
+		if (strcmp(entry->d_name, ".") && strcmp(entry->d_name, ".."))
+			n++;
+	closedir(d);
+	return n;
 }
 
 static uint8_t open_put(struct obex_server *s, const char *name, const char *text, uint32_t length) {

@@ -67,7 +67,10 @@ Facts 1–12 are the EL71's; fact 13 shows the S75 and S68 run the same sequence
    stock's for the ATR's TA1 (fact 24, SieGSM's `platform/sim/pps.c`), with its PPS counter over the
    start's activations and its extra activation; then `hal_sim_rate()` writes BRF, TXSPC and RXSPC
    (fact 23: rate 0 0x5D/3/0x28, rate 1 0x10/2/0xFF, rate 2 0x08/2/0xFF), on every activation,
-   including the resets of step 8.
+   including the resets of step 8. FW89 gives both SIM interrupts priority 7, ahead of bulk
+   transfers and below the TPU (8). If the receiver overruns at the negotiated rate, recovery
+   goes straight to the default PPS (372 clocks per ETU). A timeout alone leaves the PPS
+   sequence unchanged. A new card start gets the full sequence.
 7. T=0 in software (`card.c`). The byte the card answers (the fifth header byte, the last
    data byte of a chunk, each byte after a ~INS procedure byte, the PPS's PCK) is sent with IRQ
    masked at fast rates (12 + TXSPC ETU, 138 µs at 32 clocks/ETU with TXSPC 2), and its OK is taken and cleared
