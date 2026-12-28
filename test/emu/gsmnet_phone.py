@@ -8,13 +8,15 @@
 The phone calls 1001 and hangs up, is called and the network hangs up; both calls carry speech frames. It sends
 itself a message and gets one from a sender with a name. GSM is switched off and on again, where the network's
 time reaches the clock, and at last the phone, while registered: the network must see one IMSI detach each time.
+In a last call the base station goes away; GSM off and on must find the network again.
 Its ports are fixed: alone, with gsmnet stopped."""
 import re
+import subprocess
 import sys
 import time
 from types import SimpleNamespace
 
-from sgold_shell import FAULT, ROOT, require, wait
+from sgold_shell import FAULT, ROOT, command, require, wait
 from sgold_gsmnet import options, phone_on_network, steady
 from sgold_gsmnet_call import Caller
 from sgold_gsmnet_sms import empty_store
@@ -36,9 +38,7 @@ class Session:
                                   log=ROOT / 'build/run' / a.name / 'serial.log')
 
     def ask(self, line, pattern, timeout=45):
-        at = len(self.con.text())
-        emu.serial_send(self.name, f'fw89 {line}\r'.encode())
-        return wait(self.con, pattern, at, timeout)
+        return command(self.con, line, pattern, timeout)
 
     def step(self, what):
         print(f'{self.phone} {what}', flush=True)
@@ -97,6 +97,19 @@ class Session:
         require(got == 1, f'{what}: the network saw {got} detaches')
         self.step(f'{what}: the network saw the detach')
 
+    def without_station(self):
+        """GSM off in a call whose base station has gone, which releases nothing any more, and on again."""
+        self.ask('call dial 1001', r'telephony: call outgoing dialing 1001')
+        require(self.endpoint.connected.wait(90), f'without a base station: not connected: {self.endpoint.failure}')
+        subprocess.run(['pkill', '-KILL', '-f', f'osmo-bts-trx -c {ROOT}/build/gsmnet/'], check=True)
+        self.ask('radio off', r'radio: off 0')
+        at = len(self.con.text())
+        self.ask('radio on', r'radio: on 0')
+        wait(self.con, r'telephony: registered [^\r\n]* signal [1-9]', at, 300)
+        self.endpoint.released.wait(60)
+        self.endpoint.new_call()
+        self.step('registered again after GSM was off in a call without a base station')
+
     def switch_off(self):
         """END until the idle screen shows (through the switcher on the E71 and SK65), then END held."""
         self.ask('test-cfg trace=1', r'test-cfg: OK')
@@ -135,9 +148,10 @@ def main():
         wait(con, NETWORK_TIME, at, 60)
         wait(con, r'clock: (?:set|zone \d+) by the network', 0, 20)
         s.step('registered again, with the network\'s time')
+        steady(con, s.without_station, endpoint)
         s.off('switch-off', s.switch_off, r'powerd: radio off 0 in')
         require(not re.search(FAULT, con.text()), 'a crash in the log')
-    print(f'PASS {a.phone}: time, calls, messages, GSM off and on, switch-off')
+    print(f'PASS {a.phone}: time, calls, messages, GSM off and on, a lost base station, switch-off')
 
 
 if __name__ == '__main__':

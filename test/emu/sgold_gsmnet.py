@@ -32,7 +32,7 @@ def options(doc):
 
 def shutdowns():
     """How often osmo-bts-trx gave up because the emulated air was late."""
-    return sum(log.read_text(errors='replace').count('clock skew too high')
+    return sum(log.read_text(errors='replace').count('Shutting down BTS, exit')
                for log in (ROOT / 'build/gsmnet/logs').glob('bts*.log'))
 
 

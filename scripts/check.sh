@@ -1114,7 +1114,7 @@ emu_tests() {
 	gsmnet_test gsmnet-call 'el71 e71' '^(PASS|FAIL|SKIP|el71: |e71: |gsmnet: |skipped)' \
 		third_party/siegsm/test/emu/gsmnet_call.py --no-build
 	# One phone's time, calls and messages both ways, GSM off and on, switch-off
-	gsmnet_test gsmnet-phone 'el71 e71 s75' '^(PASS|FAIL|SKIP|(el71|e71|s75) |skipped)' \
+	gsmnet_test gsmnet-phone 'el71 e71 s75 c81' '^(PASS|FAIL|SKIP|(el71|e71|s75|c81) |skipped)' \
 		test/emu/gsmnet_phone.py --no-build
 	# The cell monitor (apps/cellmon, doc/gsm-cell-monitor.md): the Osmocom network with two cells; the
 	# console's "fw89 cellmon" must name the serving cell (ARFCN 512, BSIC, PLMN, LAC, CI, a receive
