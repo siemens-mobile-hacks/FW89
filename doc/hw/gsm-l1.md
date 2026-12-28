@@ -775,12 +775,11 @@ across the channel. It leaves the preparation flag alone and tracks the command 
 
 **FW89** (`l1_neighbour.c`) uses the same frames, windows and limits. Its own choices:
 
-- On SGOLD2 a traffic or packet channel starts preparing the next ordinary window at tick
-  8576, after the monitor ends at 8398. The two shifted frames retain their own INT1 times.
-  A frame start already past the stock's 2166-tick limit skips the search. The serving
-  channel keeps its full frame. The TPU driver reuses unchanged event words and RF slots
-  independently in the two banks, invalidated when it clears RAM. A transmit ramp is reused
-  only for identical band, power level, channel correction index, antenna, set, battery and
+- A frame start already past the stock's 2166-tick limit skips the search. The serving
+  channel keeps its full frame. The usual INT1 remains at 0x2300 outside shifted frames.
+  Moving it to 0x2180 and skipping unchanged TPU writes did not prevent missed blocks
+  on the E71 and S75. The driver publishes both event lists and telegrams in full.
+  The transmit ramp is reused only for identical band, power level, channel correction index, antenna, set, battery and
   temperature inputs under the same calibration.
 - At release `telephony: sacch missing=... crc_bad=...` distinguishes absent DSP results
   from decoded blocks the DSP marked bad. Both count towards radio link failure.

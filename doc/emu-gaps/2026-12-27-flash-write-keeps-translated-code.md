@@ -57,6 +57,12 @@ the new literal explains both the PC and the fault address. The flash matches th
 new image byte for byte. Starting a fresh emulator process with the same flash
 reaches the UI.
 
+The E71 update from `c663977c` to `6be960a1` also reproduced this on automatic restart.
+PC A0122BAC faulted with FAR and R3 both EB02F16D. The old image has an ARM byte
+load through R3 there (E5D33000). The replacement has Thumb code at that address.
+All 6,728,448 installed bytes match. Starting another process on the installed flash
+reached `fw89_main: ui 0`.
+
 ## Effect on FW89
 
 None on a phone. In the emulator a package that was replaced or moved since the start can crash or misbehave, and

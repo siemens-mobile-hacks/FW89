@@ -400,6 +400,10 @@ registration this way. A new network search reports its own state.
 - **Lost signalling frames.** On a traffic channel LAPDm repeats a frame after the
   [stock's time](hw/gsm-layer3.md#the-signalling-link) plus 60 ms, because its timer starts when the
   frame is queued: 220 ms on FACCH/F, 260 ms on FACCH/H. On an SDCCH it stays 1 s.
+  After the last unanswered poll, LAPDm reports T200 expiry and stops its timer. If the
+  link is still in timer recovery, RR releases it locally. Otherwise a disconnect could
+  wait indefinitely even while SACCH reports continue. A failed SMS link releases only
+  SAPI 3. Setup and disconnect have their own release messages (test `osmocom.rr`).
 - **FACCH.** A queued block waits for the [stock's preparation
   frames](hw/gsm-l1.md#uplink-facch-timing-on-el71); the idle buffer is primed and restored
   ([facts](hw/gsm-l1.md#idle-facch-buffer-on-el71)); speech-only opportunities are acknowledged
