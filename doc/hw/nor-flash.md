@@ -125,9 +125,12 @@ python3 test/emu/nor_data.py --board el71 --runs 20       # likewise s75
 ```
 
 The CFI suite programs 27 buffers on each of the synchronous and stepped paths. A timer
-requests an interrupt 5 to 395 µs into each write. The suite reports the total write time,
-interrupts delivered and longest delay beyond the requested time. The longest interval
-with interrupts masked is a separate measure. It includes loads with no interrupt pending.
+requests an interrupt 5 to 395 µs into each write. The suite requires all 27 interrupts
+on each path and reports the total write time and longest delay past the requested time.
+It also suspends a program, reads 512 bytes in another block of the same partition and
+checks that a timer interrupt runs before resume. It verifies both the read and the
+resumed write. The longest interval with interrupts masked is a separate measure.
+It includes loads with no interrupt pending.
 The bare suite has no task switches. The installed test exercises the scheduler, the reader
 and the system tick. Times come from the emulator's phone clock.
 
