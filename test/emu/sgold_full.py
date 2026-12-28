@@ -30,12 +30,12 @@ import emu  # noqa: E402
 # Hashes only. Never publish the control or images of its contents.
 SCREENS = {
     'home': '1751ce1e3121be999d756279454e642f7408d7ac1aa9a7c30c0851dd4cb109a5',
-    'menu': 'e6685de271c4f9b16d354888be52acfc0ca5dbf7e2cae2cb561e08073657270b',
+    'menu': 'a0a80b73d25fc7e92031f9c98cd48595abc319647053b9c38d4afa5bfc3e45b9',
     'music': '402ef06d347977ee7210230416a3a97535f9613d33fa632fd33ccd0bbeebcea6',
-    'files': 'c560ef64c87ad338ddb0759ea21ec7b1cefcc37208298079c5d852c18de5aee5',
-    'apps': '9b589c7f31d04c561ea0bb3222254b0144ff61ae09595d62935dc19d534e0240',
+    'files': '2c54fd4e39983ff6584efea8ee6b400dfa6cbcfa1ba71f4a4b005441e84a77a9',
+    'apps': '22ae78e29851f90df14d426ee5eccdae3c25f5fe032a112f6136c1fc8827c363',
     'terminal': '2cc231ceaba0499829164752b06df2609df36eec404aea06c4a6400eca58f80a',
-    'settings': '6019ae6e80a9dc7ac414fd2513eb2cbff8ed5df0ad0cf06ea34c36a7657e00a3',
+    'settings': '4dff55eb65f0fd9529f46ddc63099a4463777b8a7d99889e8953473848bd4401',
     'stock': '9ed7f80a62ffc1cf5ccb0ec3db2f68185cded1d6a02228f1af05d48b4b302620',
     'picture': '327d7d47fdb7d70d0f792b0c92d7765a5a79e3b317c5f79b76d7937dea0bd16f',
     'fullscreen': '3778d133921e98927fbcc6b721d13f209e90614e68b293a2319cc26838d8cd54',
@@ -54,7 +54,7 @@ RAM_SCREENS = {
     'power': '74cce5cb6d97c7f97b770f66429c1ddbe451821303b14050372fc2c179818fc6',
     'home': 'd2bc7567973609e6492bffb21c11f3c3794f81fdaea7380a41f266cdf68b75a2',
     'menu': '88383422d6168d7aa7635c34cab4964424ee76665222f8d02dbeeec5c95b9554',
-    'settings': '769570cae85ff62943779fe9a2adcae349772107ec88c2d4def66bccdf79ea1a',
+    'settings': '1f9d8222f1b92c3f37ab97991f8efa99af32daabc229aca29dc0e57304cd7901',
 }
 # The launcher's slots (ui/appmgr/appmgr.c grid, menu_key): 7 Apps, 8 Music, 0 Files, # Settings.
 KEYS = {'terminal': 'kp_multiply up up up kp_enter', 'apps': '7', 'music': '8', 'files': '0',
@@ -295,7 +295,7 @@ def exercise(name, flash, ram=None):
             if app == 'files':
                 files()
             if app == 'apps':
-                press('down', 12)  # OceanBattle
+                press('down', 13)  # OceanBattle
                 press('kp_enter')
                 screen('midlet')
                 press('kp_enter')
