@@ -162,6 +162,8 @@ void platform_bt_kick(void) {
    a request must end it by its kick. */
 void platform_bt_wait(size_t count, unsigned ms) {
 	assert(count);
+	if (end - at >= count)
+		return;
 	if (ms > longest_wait)
 		longest_wait = ms;
 	if (ms > 20)

@@ -56,7 +56,7 @@ def check_screen(phone, state, label=None):
         emu.phone_sleep(phone.name, 1)
         assert emu_ok('shot', phone.name, out)
         with Image.open(out) as screen:
-            assert screen.size == ((240, 320) if phone.board == 'el71' else (132, 176))
+            assert screen.size == ((240, 320) if phone.board in ('el71', 'e71') else (132, 176))
         return
     # The connected screen now shows the peer name and two addresses.
     # Keep Disconnect pixel-exact, excluding the scrollbar.

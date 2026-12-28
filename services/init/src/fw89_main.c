@@ -210,7 +210,7 @@ static struct bus *media_bus(void) {
 
 /* A live feed owns only its own track. Ending it lets audiod drain the last
  * packet and cannot stop another app that has already replaced the feed. */
-static int speaker_write(unsigned rate, const int16_t *pcm, size_t frames) {
+static int speaker_write(unsigned rate, unsigned channels, const int16_t *pcm, size_t frames) {
 	static struct audiod_feed *feed;
 	if (!rate) {
 		if (feed) {
@@ -221,18 +221,19 @@ static int speaker_write(unsigned rate, const int16_t *pcm, size_t frames) {
 		return 0;
 	}
 	if (feed)
-		return audiod_feed_put(feed, NULL, 0, pcm, frames * 4);
+		return audiod_feed_put(feed, NULL, 0, pcm, frames * channels * 2);
 
 	struct bus *bus = media_bus();
 	if (!bus)
 		return -ENODEV;
-	struct audiod_feed_info info = {.format = TAGS_FMT_WAV, .channels = 2, .sample_rate = rate};
+	struct audiod_feed_info info = {
+	        .format = TAGS_FMT_WAV, .channels = (uint8_t)channels, .sample_rate = rate};
 	feed = audiod_feed_create(AUDIOD_FEED_BACK + 32768, &info);
 	if (!feed)
 		return -ENOMEM;
 	uint8_t header[44];
-	audiod_feed_pcm_header(header, rate, 2);
-	audiod_feed_put(feed, header, sizeof(header), pcm, frames * 4);
+	audiod_feed_pcm_header(header, rate, channels);
+	audiod_feed_put(feed, header, sizeof(header), pcm, frames * channels * 2);
 	struct audiod_msg m = {.u.feed = {.feed = (uintptr_t)feed, .play = 1}};
 	struct audiod_status st;
 	int rc = audiod_client_call(bus, AUDIOD_REQ_FEED, &m, sizeof(m.u.feed), &st, 1000);
@@ -244,7 +245,7 @@ static int speaker_write(unsigned rate, const int16_t *pcm, size_t frames) {
 		return -EPIPE;
 	}
 	bt_sender_took(st.track);
-	printf("bluetooth: speaker SBC rate=%u\n", rate);
+	printf("bluetooth: speaker SBC rate=%u channels=%u\n", rate, channels);
 	return 0;
 }
 
@@ -323,7 +324,11 @@ static void start_rest(void) {
 	bt_media_handler(media_button);
 	bt_volume_handler(media_volume);
 	bt_song_handler(&media_songs);
-	bt_speaker_handler(speaker_write);
+#ifdef FW89_SGOLD_FULL
+	bt_speaker_handler(speaker_write, true);
+#else
+	bt_speaker_handler(speaker_write, false);
+#endif
 	bt_sender_handler(sender_changed);
 	bluetooth_restore();
 #endif

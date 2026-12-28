@@ -64,7 +64,7 @@ Events on `BUS_TOPIC_PLAYBACK`:
 | `AUDIOD_EVT_END` | 0x0443 | end of a track |
 | `AUDIOD_EVT_CALL` | 0x0446 | the call's loudspeaker and mute, when either changed |
 | `AUDIOD_EVT_VOLUME` | 0x0444 | the level a Bluetooth headset's own keys set (`remote` in `AUDIOD_REQ_VOLUME`); the UI shows it as it does for the phone's keys |
-| `AUDIOD_EVT_SENDER` | 0x0447 | from the Bluetooth worker: the player of the phone that uses this one as its speaker plays (1), doesn't (0), or no longer gets the keys (-1). See [bluetooth.md](bluetooth.md#the-senders-player) |
+| `AUDIOD_EVT_SENDER` | 0x0447 | from the Bluetooth worker: the player of the phone that uses this one as its speaker plays (1), doesn't (0), or no longer gets the keys (-1); sent again when its song or position changes. See [bluetooth.md](bluetooth.md#the-senders-player) |
 
 **Errors.** The UI gets every error as an event, but only a file opened for current playback shows
 the file warning. A failed preload leaves the current song playing, and mediad can retry the next

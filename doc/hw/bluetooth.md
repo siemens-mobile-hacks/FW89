@@ -99,7 +99,11 @@ pin reconfiguration follow that same cleanup path.
 
 The RX interrupt drains bytes into a 1 KiB ring. If the ring fills, the
 driver masks RX interrupts and lets hardware stop the sender at three of
-eight FIFO slots. A subsequent read makes room and unmasks RX. A framing
+eight FIFO slots. A subsequent read makes room and unmasks RX. The service waits
+for the whole rest of a packet, not for each piece of it: polling for the pieces
+kept the SGOLD phones from decoding a stream in time. On SGOLD the interrupt also
+comes only every third byte while such a wait has three or more to go, and for
+each byte again at the packet's end or after the wait's 20 ms. A framing
 error or overrun fails the stream. The service must close and reopen on
 failure. A stuck transmit FIFO fails after 250 ms without progress, and fails the stream too.
 

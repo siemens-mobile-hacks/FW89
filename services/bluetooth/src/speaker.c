@@ -3,9 +3,9 @@
 #include "speaker.h"
 #include "link.h"
 #include "remote.h"
+#include "sbc_encoder.h"
 #include <bluetooth/audio.h>
 #include <errno.h>
-#include <sbc.h>
 #include <stdatomic.h>
 #include <string.h>
 
@@ -17,7 +17,10 @@ enum {
 };
 enum {
 	SEID = 1 << 2,
-	MAX_POOL = 53
+	MAX_POOL = 53,
+	/* A2DP's middle quality. A joint stereo stream of 53 is nearly all that the SGOLD phones' UART
+	 * carries, and broke off; the bands it is finer in aren't heard at 16 kHz. */
+	MONO_POOL = 35
 };
 static const uint8_t caps[] = {1, 0, 7, 6, 0, 0, 0x3f, 0xff, 2, MAX_POOL};
 static struct {
@@ -27,10 +30,16 @@ static struct {
 	sbc_t decoder;
 } sink;
 static atomic_uint rate;
-static int (*output)(unsigned, const int16_t *, size_t);
+static int (*output)(unsigned, unsigned, const int16_t *, size_t);
+static bool mono_output;
 
-void bt_speaker_handler(int (*write)(unsigned, const int16_t *, size_t)) {
+static uint8_t max_pool(void) {
+	return mono_output ? MONO_POOL : MAX_POOL;
+}
+
+void bt_speaker_handler(int (*write)(unsigned, unsigned, const int16_t *, size_t), bool mono) {
 	output = write;
+	mono_output = mono;
 }
 
 unsigned speaker_rate(void) {
@@ -49,7 +58,7 @@ bool speaker_streaming(void) {
  * audiod while idle, leaving the transport ready for the next packet. */
 void speaker_idle(void) {
 	if (speaker_streaming()) {
-		output(0, NULL, 0);
+		output(0, 0, NULL, 0);
 		sbc_reset(&sink.decoder);
 		remote_stream(false);
 	}
@@ -89,7 +98,7 @@ static bool one(unsigned bits) {
 static bool configure(const uint8_t *cfg) {
 	if (!one(cfg[0] & 0xf0) || (cfg[0] & 0xc0) || !one(cfg[0] & 15) || !one(cfg[1] & 0xf0) ||
 	        !one(cfg[1] & 12) || !one(cfg[1] & 3) || cfg[2] < 2 || cfg[2] > cfg[3] ||
-	        cfg[3] > MAX_POOL)
+	        cfg[3] > max_pool())
 		return false;
 	memcpy(sink.config, cfg, 4);
 	atomic_store(&rate, cfg[0] & 0x10 ? 48000 : 44100);
@@ -111,6 +120,7 @@ int speaker_command(const uint8_t *p, size_t n, uint8_t out[20], bool media) {
 		error = 0x12;
 	else if ((p[1] == 2 || p[1] == 12 || (p[1] == 4 && sink.state != IDLE)) && n == 3) {
 		memcpy(out + 2, caps, sizeof(caps));
+		out[1 + sizeof(caps)] = max_pool();
 		if (p[1] == 4)
 			memcpy(out + 8, sink.config, 4);
 		return 2 + sizeof(caps);
@@ -202,14 +212,17 @@ void speaker_packet(const uint8_t *p, size_t n) {
 	for (unsigned i = 0; i < count; i++) {
 		struct sbc_frame f;
 		int16_t pcm[2 * SBC_MAX_SAMPLES];
-		if (sbc_decode(&sink.decoder, p + pos, sizes[i], &f, pcm, 2, pcm + 1, 2))
+		bool half = mono_output && sink.config[1] & 4;
+		if (half ? bt_sbc_decode_half(&sink.decoder, p + pos, sizes[i], &f, pcm)
+		         : sbc_decode(&sink.decoder, p + pos, sizes[i], &f, pcm, 2, pcm + 1, 2))
 			return;
 		pos += sizes[i];
 		unsigned frames = f.nblocks * f.nsubbands;
-		if (f.mode == SBC_MODE_MONO)
+		if (!half && f.mode == SBC_MODE_MONO)
 			for (unsigned j = 0; j < frames; j++)
 				pcm[2 * j + 1] = pcm[2 * j];
-		int rc = output(speaker_rate(), pcm, frames);
+		int rc = half ? output(speaker_rate() / 2, 1, pcm, frames / 2)
+		              : output(speaker_rate(), 2, pcm, frames);
 		if (rc && rc != -EAGAIN) {
 			/* A call or another player has taken the output. Wait for a new Start, or until
 			 * the sender's player goes on. */

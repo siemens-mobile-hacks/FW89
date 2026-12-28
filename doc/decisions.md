@@ -2078,11 +2078,16 @@ holds HEVC, Theora, VP6 and AC-3, links to exactly one build of `ffmpeg`, and is
 needs it. EL71, E71, S75 and S68 have both preinstalled; SGOLD phones get the second as a file beside the
 install files. The apps area needs the room more than most owners need those formats.
 
-## D216. The phone as a Bluetooth speaker: its own volume wins on connecting, and the last player gets the keys
+## D216. The phone as a Bluetooth speaker: its own volume wins on connecting, and Music is the sender's player
 
 When a sender connects, the phone keeps its level and tells it to the sender, which would otherwise push
-the one it remembers; after that either side sets both. The play, next and previous keys go to whichever
-player sounded last: the sender from its first sound on, Music once a song is opened there.
+the one it remembers; after that either side sets both.
+
+While a phone uses FW89 as its speaker, Music is that phone's player. It shows the sender's song and
+device name, and the media keys go to the sender from the moment it connects. A song of the phone's own
+that plays pauses the sender and takes the keys and the screen until the sender plays again. "This
+phone's music" in the options opens the library. SGOLD phones decode to mono at half the rate and offer
+a bitpool of at most 35: their UART can't carry Android's usual 53 without gaps.
 
 ## D217. A folder played from Files is mediad's queue
 

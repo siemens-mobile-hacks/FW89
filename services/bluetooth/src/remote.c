@@ -8,6 +8,7 @@
 #include <stdatomic.h>
 #include <stdio.h>
 #include <string.h>
+#include <text/text.h>
 #include <time.h>
 
 enum {
@@ -15,6 +16,8 @@ enum {
 	/* Android sends the level it remembers for this speaker as soon as it has registered. The
 	 * phone's own is to stay: until then a level is answered with the phone's. */
 	KEEP_MS = 2000,
+	SEEK_MS = 2000, /* a held key counts as let go after this, as AVRCP has it */
+	POSITION_S = 10,
 };
 
 static atomic_uint player; /* the player's level, told by its thread */
@@ -29,22 +32,59 @@ static struct {
 	uint32_t keep_until, set_until;
 } volume;
 
-/* The sender's player. The worker's, but for the atomics and the keys. */
+/* What the phone asks the sender. A notification is asked for again after each change. */
+enum {
+	STATUS,
+	TRACK,
+	POSITION,
+	SONG,
+	TIMES,
+	QUESTIONS
+};
+static const uint8_t events[] = {
+        [STATUS] = STATUS_CHANGED, [TRACK] = TRACK_CHANGED, [POSITION] = POSITION_CHANGED};
+struct question {
+	enum {
+		ASK,
+		ASKED,
+		ANSWERED,
+		REFUSED
+	} state;
+	uint8_t label;
+};
+
+/* The sender's player. The worker's, but for the atomics and what the lock guards. */
 static struct {
-	enum { ASK, ASKED, UNTOLD } watch; /* UNTOLD: the sender doesn't tell its state */
+	struct question ask[QUESTIONS];
 	bool known, plays; /* as it told */
 	bool streams;
 	bool held;         /* paused because audiod paused */
-	uint8_t label, watch_label;
+	bool more;         /* the next part of its answer about the song */
+	bool news;
+	uint8_t label;
 	uint8_t release;   /* the key whose press has gone out */
+	uint8_t seeking;
+	uint32_t seek_until;
+	unsigned turned_away; /* questions in a row that its change of players ended */
 	int shown;
 } sender = {.shown = -1};
+/* An answer about the song, in up to several parts that end anywhere. */
+static struct {
+	uint8_t head[8], attributes;
+	unsigned filled, left, kept;
+	bool counted;
+	char value[BT_SENDER_TEXT];
+	struct bt_sender song;
+} parse;
+static struct bt_sender song = {.seeks = true}; /* under the lock */
+static uint32_t position_at;
 static atomic_bool reachable, in_charge;
-static atomic_uint feed_track;
+static atomic_uint feed_track, output_track;
+static atomic_int output_state;
 static atomic_bool playing;
 static atomic_int output_event = -1; /* the last of audiod's that the worker hasn't seen */
 static void (*sender_changed)(void);
-static pthread_mutex_t key_lock = PTHREAD_MUTEX_INITIALIZER;
+static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
 static uint8_t keys[4];
 static unsigned key_count;
 
@@ -91,23 +131,24 @@ void bt_sender_handler(void (*changed)(void)) {
 static void announce(void) {
 	atomic_store(&playing, sender.known ? sender.plays : sender.streams);
 	int now = bt_sender_state();
-	if (now == sender.shown)
+	if (now == sender.shown && !sender.news)
 		return;
 	sender.shown = now;
+	sender.news = false;
 	if (sender_changed)
 		sender_changed();
 }
 
 int bt_sender_key(enum bt_media_key key) {
 	int err = 0;
-	pthread_mutex_lock(&key_lock);
+	pthread_mutex_lock(&lock);
 	if (!atomic_load(&reachable))
 		err = -ENOTCONN;
 	else if (key_count == sizeof(keys))
 		err = -EAGAIN;
 	else
 		keys[key_count++] = key;
-	pthread_mutex_unlock(&key_lock);
+	pthread_mutex_unlock(&lock);
 	if (!err)
 		platform_bt_kick();
 	return err;
@@ -118,6 +159,18 @@ void bt_sender_took(uint32_t track) {
 	atomic_store(&output_event, -1);
 	atomic_store(&in_charge, true);
 	sender.held = false;
+	sender.news = true;
+}
+
+/* A song that waits here takes the keys only when it plays, under the number that it has. */
+void remote_started(void) {
+	pthread_mutex_lock(&lock);
+	song.connected = true;
+	pthread_mutex_unlock(&lock);
+	atomic_store(&feed_track, atomic_load(&output_track) - 1);
+	atomic_store(&in_charge, atomic_load(&output_state) != BT_OUTPUT_PLAYING);
+	sender.news = true;
+	announce();
 }
 
 void bt_sender_lost(uint32_t track) {
@@ -126,6 +179,8 @@ void bt_sender_lost(uint32_t track) {
 }
 
 void bt_sender_output(uint32_t track, enum bt_output state) {
+	atomic_store(&output_track, track);
+	atomic_store(&output_state, state);
 	if (track != atomic_load(&feed_track))
 		return;
 	/* The rest of a held feed that goes on can end at once. */
@@ -161,65 +216,313 @@ static void follow_output(void) {
 	}
 }
 
+/* Not one that waits for an answer: a notification can wait for hours. */
+static uint8_t new_label(void) {
+	for (;;) {
+		uint8_t label = sender.label++ & 15;
+		bool used = false;
+		for (unsigned i = 0; i < QUESTIONS; i++)
+			used |= sender.ask[i].state == ASKED && sender.ask[i].label == label;
+		if (!used)
+			return label;
+	}
+}
+
+static unsigned next_key(void) {
+	unsigned key = 0;
+	if (sender.seeking && !before(sender.seek_until))
+		return BT_SEEK_END;
+	pthread_mutex_lock(&lock);
+	if (key_count) {
+		key = keys[0];
+		memmove(keys, keys + 1, --key_count);
+	}
+	pthread_mutex_unlock(&lock);
+	return key;
+}
+
 static int send_key(uint8_t *out) {
 	unsigned key = sender.release;
-	if (key) {
-		sender.release = 0;
-	} else {
-		pthread_mutex_lock(&key_lock);
-		if (key_count) {
-			key = keys[0];
-			memmove(keys, keys + 1, --key_count);
-		}
-		pthread_mutex_unlock(&key_lock);
-		if (!key)
+	sender.release = 0;
+	if (!key) {
+		key = next_key();
+		if (!key || (key == BT_SEEK_END && !sender.seeking))
 			return 0;
-		sender.release = key | 128;
-		printf("bluetooth: key %02x to the sender\n", key);
+		if (key != sender.seeking)
+			printf("bluetooth: key %02x to the sender\n",
+			        key == BT_SEEK_END ? sender.seeking | 128 : key);
+		if (key == BT_SEEK_END) {
+			key = sender.seeking | 128;
+			sender.seeking = 0;
+			sender.ask[TIMES].state = ASK;
+		} else if (key == BT_FORWARD || key == BT_REWIND) {
+			sender.seeking = key;
+			sender.seek_until = now_ms() + SEEK_MS;
+		} else {
+			sender.release = key | 128;
+		}
 		/* Its stream stays open for some seconds after a pause: no new Start then. */
 		if (key == BT_PLAY)
 			speaker_resume();
 	}
-	memcpy(out, (uint8_t[]){sender.label++ << 4, 0x11, 0x0e, CONTROL, 0x48, 0x7c, key, 0}, 8);
+	memcpy(out, (uint8_t[]){new_label() << 4, 0x11, 0x0e, CONTROL, 0x48, 0x7c, key, 0}, 8);
 	return 8;
 }
 
-static int watch(uint8_t *out) {
-	if (sender.watch != ASK)
-		return 0;
-	sender.watch = ASKED;
-	sender.watch_label = sender.label++ << 4;
-	return avrcp_metadata(out, sender.watch_label, NOTIFY, REGISTER, (uint8_t[]){STATUS_CHANGED, 0, 0, 0, 0}, 5);
+static int ask(uint8_t *out) {
+	/* All but the cover: title, artist, album, number, count, genre, length. */
+	static const uint8_t wanted[] = {0, 0, 0, 0, 0, 0, 0, 0, 7, 0, 0, 0, 1, 0, 0, 0, 2, 0, 0, 0, 3,
+	        0, 0, 0, 4, 0, 0, 0, 5, 0, 0, 0, 6, 0, 0, 0, 7};
+	for (unsigned i = 0; i < QUESTIONS; i++) {
+		struct question *q = &sender.ask[i];
+		if (q->state != ASK)
+			continue;
+		q->label = new_label();
+		q->state = ASKED;
+		unsigned label = q->label << 4;
+		if (i < sizeof(events))
+			return avrcp_metadata(out, label, NOTIFY, REGISTER,
+			        (uint8_t[]){events[i], 0, 0, 0, i == POSITION ? POSITION_S : 0}, 5);
+		if (i == TIMES)
+			return avrcp_metadata(out, label, INQUIRE, PLAY_STATUS, wanted, 0);
+		if (sender.more) {
+			sender.more = false;
+			return avrcp_metadata(out, label, CONTROL, CONTINUE, (uint8_t[]){ATTRIBUTES}, 1);
+		}
+		memset(&parse, 0, sizeof(parse));
+		return avrcp_metadata(out, label, INQUIRE, ATTRIBUTES, wanted, sizeof(wanted));
+	}
+	return 0;
+}
+
+static uint32_t position(void) {
+	uint32_t at = song.position;
+	if (song.plays && song.timed)
+		at += now_ms() - position_at;
+	return song.duration && at > song.duration ? song.duration : at;
+}
+
+void bt_sender_get(struct bt_sender *out) {
+	pthread_mutex_lock(&lock);
+	*out = song;
+	out->position = position();
+	pthread_mutex_unlock(&lock);
+	out->plays = atomic_load(&playing);
+	out->reachable = atomic_load(&reachable);
+}
+
+/* All ones: it doesn't know. */
+static void sender_at(uint32_t ms) {
+	enum {
+		JUMP_MS = 1500
+	}; /* less is only the clocks' drift */
+	pthread_mutex_lock(&lock);
+	bool timed = ms != UINT32_MAX;
+	uint32_t shown = position();
+	if (timed != song.timed || (timed && ms - shown + JUMP_MS > 2 * JUMP_MS))
+		sender.news = true;
+	song.timed = timed;
+	song.position = timed ? ms : 0;
+	position_at = now_ms();
+	pthread_mutex_unlock(&lock);
 }
 
 static void sender_plays(unsigned status) {
 	enum { FORWARD_SEEK = 3, REVERSE_SEEK };
 	bool plays = status == PLAYING || status == FORWARD_SEEK || status == REVERSE_SEEK;
-	if (!sender.known || plays != sender.plays)
+	if (!sender.known || plays != sender.plays) {
 		printf("bluetooth: the sender %s\n", plays ? "plays" : "has paused");
+		pthread_mutex_lock(&lock);
+		song.position = position();
+		position_at = now_ms();
+		song.plays = plays;
+		pthread_mutex_unlock(&lock);
+		sender.ask[TIMES].state = ASK;
+	}
 	if (plays && sender.known && !sender.plays)
 		speaker_resume();
 	sender.known = true;
 	sender.plays = plays;
-	announce();
+}
+
+static uint32_t word(const uint8_t *p) {
+	return (uint32_t)p[0] << 24 | p[1] << 16 | p[2] << 8 | p[3];
+}
+
+static uint32_t number(void) {
+	uint32_t n = 0;
+	for (const char *p = parse.value; *p >= '0' && *p <= '9' && n < UINT32_MAX / 10 - 1; p++)
+		n = n * 10 + (uint32_t)(*p - '0');
+	return n;
+}
+
+static void attribute_done(void) {
+	enum {
+		ASCII = 3,
+		UTF8 = 106
+	};
+	unsigned id = word(parse.head), charset = parse.head[4] << 8 | parse.head[5];
+	struct bt_sender *to = &parse.song;
+	char *texts[] = {to->title, to->artist, to->album, NULL, NULL, to->genre};
+	parse.value[parse.kept] = 0;
+	if (id >= 1 && id <= 6 && texts[id - 1]) {
+		/* What Android says for a player that tells nothing. */
+		if (!strcmp(parse.value, "Not Provided"))
+			return;
+		texts[id - 1][0] = 0;
+		bool utf8 = charset == UTF8 || charset == ASCII;
+		tx_append_utf8(utf8 ? TX_UTF8 : TX_LATIN1, (const uint8_t *)parse.value,
+		        utf8 ? tx_utf8_truncate(parse.value, parse.kept, parse.kept) : parse.kept,
+		        texts[id - 1], BT_SENDER_TEXT);
+	} else if (id == 4) {
+		to->number = number();
+	} else if (id == 5) {
+		to->count = number();
+	} else if (id == 7) {
+		to->duration = number();
+	}
+}
+
+static void song_part(const uint8_t *p, size_t n) {
+	size_t i = 0;
+	if (n && !parse.counted) {
+		parse.attributes = p[i++];
+		parse.counted = true;
+	}
+	while (i < n && parse.attributes) {
+		if (parse.filled < sizeof(parse.head)) {
+			parse.head[parse.filled++] = p[i++];
+			if (parse.filled < sizeof(parse.head))
+				continue;
+			parse.left = parse.head[6] << 8 | parse.head[7];
+			parse.kept = 0;
+		} else {
+			if (parse.kept < sizeof(parse.value) - 1)
+				parse.value[parse.kept++] = p[i];
+			i++;
+			parse.left--;
+		}
+		if (!parse.left) {
+			attribute_done();
+			parse.filled = 0;
+			parse.attributes--;
+		}
+	}
+}
+
+static void song_done(void) {
+	const struct bt_sender *got = &parse.song;
+	pthread_mutex_lock(&lock);
+	memcpy(song.title, got->title, sizeof(song.title));
+	memcpy(song.artist, got->artist, sizeof(song.artist));
+	memcpy(song.album, got->album, sizeof(song.album));
+	memcpy(song.genre, got->genre, sizeof(song.genre));
+	song.number = got->number;
+	song.count = got->count;
+	if (got->duration)
+		song.duration = got->duration;
+	pthread_mutex_unlock(&lock);
+	sender.news = true;
+}
+
+/* A new song: the old one's text stays until the new one's is there, its times don't. */
+static void song_changed(void) {
+	pthread_mutex_lock(&lock);
+	song.duration = 0;
+	song.timed = false;
+	pthread_mutex_unlock(&lock);
+	sender.more = false;
+	sender.ask[SONG].state = sender.ask[TIMES].state = ASK;
+}
+
+static void told(unsigned which, bool interim, const uint8_t *p, size_t n) {
+	sender.turned_away = 0;
+	if (!interim)
+		sender.ask[which].state = ASK;
+	if (which == TRACK && !interim)
+		song_changed();
+	else if (which == STATUS && n >= 1)
+		sender_plays(p[0]);
+	else if (which == POSITION && n >= 4)
+		sender_at(word(p));
+}
+
+static void refuses(unsigned which, const uint8_t *p, size_t n) {
+	enum {
+		PLAYER_CHANGED = 0x16
+	};
+	bool again = which < sizeof(events) && n > AVRCP_HEADER && p[3] == REJECTED &&
+	             p[13] == PLAYER_CHANGED && sender.turned_away++ < 2 * sizeof(events);
+	sender.ask[which].state = again ? ASK : REFUSED;
+	if (again)
+		song_changed();
+	else if (which == STATUS) {
+		printf("bluetooth: the sender doesn't tell whether it plays\n");
+		sender.known = false;
+	}
+}
+
+static void key_answered(const uint8_t *p) {
+	unsigned key = p[6] & 127;
+	if (p[3] == ACCEPTED || (p[6] & 128))
+		return;
+	printf("bluetooth: the sender doesn't take key %02x\n", key);
+	if (key == BT_FORWARD || key == BT_REWIND) {
+		sender.seeking = 0;
+		pthread_mutex_lock(&lock);
+		song.seeks = false;
+		pthread_mutex_unlock(&lock);
+		sender.news = true;
+	}
 }
 
 static void response(const uint8_t *p, size_t n) {
-	if (n >= 8 && p[5] == 0x7c && p[3] != ACCEPTED && !(p[6] & 128))
-		printf("bluetooth: the sender doesn't take key %02x\n", p[6]);
-	if (sender.watch != ASKED || (p[0] & 0xf0) != sender.watch_label)
-		return;
-	if (n >= AVRCP_HEADER + 2 && p[9] == REGISTER && p[13] == STATUS_CHANGED &&
-	        (p[3] == INTERIM || p[3] == CHANGED)) {
-		if (p[3] == CHANGED)
-			sender.watch = ASK;
-		sender_plays(p[14]);
-	} else if ((p[0] & 1) || (n > 3 && (p[3] == UNKNOWN || p[3] == REJECTED))) {
-		printf("bluetooth: the sender doesn't tell whether it plays\n");
-		sender.watch = UNTOLD;
-		sender.known = false;
+	if (n >= 8 && p[5] == 0x7c) {
+		key_answered(p);
 		announce();
+		return;
 	}
+	unsigned i = 0;
+	while (i < QUESTIONS && (sender.ask[i].state != ASKED || sender.ask[i].label != p[0] >> 4))
+		i++;
+	if (i == QUESTIONS)
+		return;
+	const uint8_t *param = p + AVRCP_HEADER;
+	size_t size = n > AVRCP_HEADER ? n - AVRCP_HEADER : 0;
+	if ((p[0] & 1) || n < AVRCP_HEADER || p[3] == UNKNOWN || p[3] == REJECTED) {
+		refuses(i, p, n);
+	} else if ((size_t)(p[11] << 8 | p[12]) > size) {
+		sender.ask[i].state = REFUSED;
+	} else if (i < sizeof(events)) {
+		if (p[9] == REGISTER && size && param[0] == events[i] &&
+		        (p[3] == INTERIM || p[3] == CHANGED))
+			told(i, p[3] == INTERIM, param + 1, size - 1);
+	} else if (i == TIMES) {
+		sender.ask[i].state = ANSWERED;
+		if (p[9] == PLAY_STATUS && size >= 9) {
+			uint32_t length = word(param);
+			pthread_mutex_lock(&lock);
+			if (length != UINT32_MAX && length != song.duration) {
+				song.duration = length;
+				sender.news = true;
+			}
+			pthread_mutex_unlock(&lock);
+			sender_at(word(param + 4));
+		}
+	} else if (p[9] == ATTRIBUTES) {
+		enum {
+			WHOLE,
+			START,
+			MIDDLE,
+			END
+		};
+		song_part(param, p[11] << 8 | p[12]);
+		sender.more = (p[10] & 3) == START || (p[10] & 3) == MIDDLE;
+		sender.ask[i].state = sender.more ? ASK : ANSWERED;
+		if (!sender.more)
+			song_done();
+	}
+	announce();
 }
 
 static int reject(uint8_t *out, unsigned label, unsigned pdu, uint8_t why) {
@@ -304,32 +607,46 @@ int remote_poll(uint8_t *out) {
 	int len = send_key(out);
 	if (!len)
 		len = tell_volume(out);
-	return len ? len : watch(out);
+	return len ? len : ask(out);
 }
 
 unsigned remote_wait(void) {
-	if (!volume.setting)
-		return UINT_MAX;
-	int32_t left = (int32_t)(volume.set_until - now_ms());
-	return left > 0 ? left : 1;
+	unsigned wait = UINT_MAX;
+	const struct {
+		bool on;
+		uint32_t until;
+	} ends[] = {{volume.setting, volume.set_until}, {sender.seeking, sender.seek_until}};
+	for (unsigned i = 0; i < 2; i++) {
+		int32_t left = (int32_t)(ends[i].until - now_ms());
+		if (ends[i].on && (left <= 0 || (unsigned)left < wait))
+			wait = left > 0 ? left : 1;
+	}
+	return wait;
 }
 
 void remote_closed(void) {
 	memset(&volume, 0, sizeof(volume));
 	atomic_store(&linked, false);
-	pthread_mutex_lock(&key_lock);
+	pthread_mutex_lock(&lock);
 	atomic_store(&reachable, false);
 	key_count = 0;
-	pthread_mutex_unlock(&key_lock);
-	sender.watch = ASK;
-	sender.known = sender.plays = sender.held = false;
-	sender.release = 0;
+	song = (struct bt_sender){.connected = song.connected, .seeks = true};
+	pthread_mutex_unlock(&lock);
+	memset(sender.ask, 0, sizeof(sender.ask));
+	sender.known = sender.plays = sender.held = sender.more = false;
+	sender.release = sender.seeking = 0;
+	sender.turned_away = 0;
+	sender.news = song.connected;
 	announce();
 }
 
 void remote_ended(void) {
 	remote_closed();
 	sender.streams = false;
+	pthread_mutex_lock(&lock);
+	sender.news = song.connected;
+	song.connected = false;
+	pthread_mutex_unlock(&lock);
 	atomic_store(&in_charge, false);
 	announce();
 }

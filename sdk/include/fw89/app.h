@@ -126,6 +126,9 @@ bool fw89_app_running(const char *id);
 fw89_screen *fw89_screen_push(fw89_app *app, const struct fw89_screen_def *def, void *ctx);
 /* Back one screen: pops s (which must be the app's top screen). */
 void fw89_screen_pop(fw89_screen *s);
+/* A screen in place of all of the app's, as its first one (SDK 0.102). Not from a callback of one
+   of them. */
+fw89_screen *fw89_screen_first(fw89_app *app, const struct fw89_screen_def *def, void *ctx);
 /* Builds the screen again from its def (after the app's state changed). */
 void fw89_screen_rebuild(fw89_screen *s);
 void *fw89_screen_ctx(fw89_screen *s);
