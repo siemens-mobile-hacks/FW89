@@ -281,8 +281,16 @@ trace, from code only:** suspend, resume, lock, every error path.
 also give CS2 burst timings, though the 881C is asynchronous. No caller was found, and neither trace
 shows it.
 
-**FW89** writes the second die with the driver of the first (`hal/src/cfi`, its table in `cfi.c`) and
-finds it by its IDs at its base, as the stock does. During a disk program a reader on the
+**FW89** queries each die separately (`hal/src/cfi`, its table in `cfi.c`). As at A0094AA0,
+an absent QRY signature ends the probe without another command. The command set selects
+each die's driver. On a replacement pair the first must still be a 32 MiB 0089:880D or
+S29WS256N, with 2 MiB partitions. The second may be either of these or a 32 MiB
+0089:881C or 0089:8819 ([flash-chips.md](flash-chips.md) fact 4). Its data has no
+executable code, so it may also be a single partition. Only the stock 880D + 881C
+gets the SK65's CS2 timing ([sgold-startup.md](sgold-startup.md) fact 10). The same
+volume, erase block and protection checks apply on both dies.
+
+During a disk program a reader on the
 other die can proceed. A reader in the same partition can suspend the program once, outside
 the block being written, if the PRI table advertises program suspend. See
 [Reading beside a program](nor-flash.md#reading-beside-a-program).
@@ -293,7 +301,7 @@ the block being written, if the PRI table advertises program suspend. See
 - an error is reported and the drive stays up, where the stock stops the phone;
 - an erase is suspended for a read only with the setting `erase_suspend`.
 
-Not proven on an SK65: any write to its second die, and the time an erase takes there.
+Writes to the second die and its erase timing still need confirmation on a physical SK65.
 
 ## CF75: Spansion
 

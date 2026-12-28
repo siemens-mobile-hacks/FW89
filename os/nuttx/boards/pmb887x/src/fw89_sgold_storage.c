@@ -356,12 +356,12 @@ static bool valid_blocks(const struct stock *s) {
 		while (addr < end) {
 			uint32_t base, len, bank, size;
 			const struct hal_cfi_chip *c = chip_at(addr);
-			/* The second die is one partition, without code. */
-			const uint32_t partition = c && c->base != FW89_FLASH_BASE ? c->size : PARTITION;
+			/* Only the second die, without code, may be a single partition. */
 			if (!c || hal_cfi_block(c, addr, &base, &len) || base != addr ||
 			    !len || len > end - addr || !hal_cfi_writable(addr, len) ||
 			    hal_cfi_partition(c, addr, &bank, &size) ||
-			    size != partition || bank != (addr & ~(partition - 1)) ||
+			    (size != PARTITION && (c->base == FW89_FLASH_BASE || size != c->size)) ||
+			    bank != (addr & ~(size - 1)) ||
 			    (bank >= 0xa0800000 && bank < 0xa0e00000) || !unlockable(c, addr))
 				return false;
 			addr += len;

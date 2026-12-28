@@ -36,8 +36,11 @@ extern unsigned amd_bad;       /* cycles the model refused or that came with the
 extern char amd_bad_what[160]; /* the first of them */
 extern unsigned amd_word_programs, amd_buffer_programs, amd_erases;
 
-/* The next operation started fails: DQ5 (exceeded timing), a write-buffer abort, or never ends. */
-enum amd_inject { AMD_OK, AMD_DQ5, AMD_ABORT, AMD_STUCK, AMD_FINISH_ON_SUSPEND, AMD_LATE_SUSPEND };
+/* Force an error or race in the next operation, or a missing or unsupported query reply. */
+enum amd_inject {
+	AMD_OK, AMD_DQ5, AMD_ABORT, AMD_STUCK, AMD_FINISH_ON_SUSPEND, AMD_LATE_SUSPEND,
+	AMD_NO_QUERY, AMD_UNKNOWN_CMDSET
+};
 extern enum amd_inject amd_inject_next;
 
 /* The cycle after this many is a data abort (longjmp 2 to amd_panic_jmp), before it reaches the chip

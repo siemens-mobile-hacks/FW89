@@ -192,8 +192,8 @@ HAL_CFI_FN int hal_cfi_resume(const struct hal_cfi_chip *chip, uint32_t addr);
  * stock's volumes are not writable. Writable except where the phone's layout keeps its bootcore, EEPROM, partition table or FW89's windows. A RAM
  * boot ignores it (the disk's sectors hold the running stock firmware). */
 HAL_CFI_FN void hal_cfi_sgold_disk(const uint32_t (*runs)[2], unsigned n);
-/* Whether *chip is a die of an SGOLD phone FW89 writes (doc/hw/sgold-flash.md): the 0089:880D or the
- * Spansion S29WS256N at 0xA0000000, or the SK65's second die, 0089:881C at 0xA2000000. */
+/* A 32 MiB SGOLD die FW89 writes (doc/hw/sgold-flash.md): 0089:880D or S29WS256N on
+ * either chip select, 0089:881C or 0089:8819 only as the second die at 0xA2000000. */
 bool hal_cfi_sgold_die(const struct hal_cfi_chip *chip);
 /* Whether the storage found layout A's volumes (the S66's map), writable from then on. */
 HAL_CFI_FN void hal_cfi_sgold_layout_a(bool found);

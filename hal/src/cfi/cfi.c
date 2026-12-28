@@ -264,7 +264,10 @@ bool hal_cfi_sgold_die(const struct hal_cfi_chip *c) {
 	} dies[] = {
 	        {0xa0000000u, 0x0089, 0x880D, 0, HAL_CFI_CMDSET_INTEL_EXT},
 	        {0xa0000000u, 0x0001, 0x227E, 0x2230, HAL_CFI_CMDSET_AMD},
+	        {0xa2000000u, 0x0089, 0x880D, 0, HAL_CFI_CMDSET_INTEL_EXT},
 	        {0xa2000000u, 0x0089, 0x881C, 0, HAL_CFI_CMDSET_INTEL_EXT},
+	        {0xa2000000u, 0x0089, 0x8819, 0, HAL_CFI_CMDSET_INTEL_EXT},
+	        {0xa2000000u, 0x0001, 0x227E, 0x2230, HAL_CFI_CMDSET_AMD},
 	};
 
 	for (unsigned i = 0; i < sizeof(dies) / sizeof(dies[0]); i++)
@@ -646,8 +649,6 @@ HAL_RAMFUNC static int whole_chip_unless_covered(struct hal_cfi_chip *chip) {
 }
 
 HAL_RAMFUNC static int read_query(uint32_t q, struct hal_cfi_chip *chip) {
-	if (query_byte(q, 0x10) != 'Q' || query_byte(q, 0x11) != 'R' || query_byte(q, 0x12) != 'Y')
-		return HAL_CFI_ERR_NOCHIP;
 	chip->cmdset = (uint16_t)query_le(q, 0x13, 2);
 	if (chip->cmdset != HAL_CFI_CMDSET_INTEL_EXT && chip->cmdset != HAL_CFI_CMDSET_INTEL_PERF &&
 	        chip->cmdset != HAL_CFI_CMDSET_AMD)
@@ -717,8 +718,19 @@ HAL_RAMFUNC int hal_cfi_probe(uint32_t query, struct hal_cfi_chip *chip) {
 	 * takes no Read Array (0xFF) outside a query or autoselect. */
 	uint32_t s = irq_mask();
 	put(query + QUERY_ADDR * 2, CMD_QUERY);
+	/* No further command without an answer (SK65 A0094AA0). */
+	if (query_byte(query, 0x10) != 'Q' || query_byte(query, 0x11) != 'R' ||
+	        query_byte(query, 0x12) != 'Y') {
+		irq_restore(s);
+		return HAL_CFI_ERR_NOCHIP;
+	}
 	int ret = read_query(query, chip);
-	if (ret == 0 && amd(chip)) {
+	if (ret) {
+		put(query, CMD_READ_ARRAY);
+		irq_restore(s);
+		return ret;
+	}
+	if (amd(chip)) {
 		cfi_set_amd(query);
 		put(query, CMD_AMD_RESET);
 		irq_restore(s);
@@ -734,9 +746,8 @@ HAL_RAMFUNC int hal_cfi_probe(uint32_t query, struct hal_cfi_chip *chip) {
 		irq_restore(s);
 	}
 
-	if (ret == 0)
-		chip->base = query & ~(chip->size - 1);
-	return ret;
+	chip->base = query & ~(chip->size - 1);
+	return 0;
 }
 
 HAL_RAMFUNC static int find(const struct hal_cfi_region *r, unsigned n, uint32_t base,

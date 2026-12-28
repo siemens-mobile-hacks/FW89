@@ -269,6 +269,10 @@ uint16_t amd_chip_read(uint32_t addr) {
 	}
 	if (d->mode == CFI) {
 		uint32_t index = (off / 2) & 0xFF;
+		if (index == 0x13 && amd_inject_next == AMD_UNKNOWN_CMDSET) {
+			amd_inject_next = AMD_OK;
+			return 0xFE;
+		}
 		for (size_t i = 0; i < sizeof(CFI_TABLE) / sizeof(CFI_TABLE[0]); i++) {
 			if (CFI_TABLE[i][0] == index)
 				return CFI_TABLE[i][1];
@@ -446,7 +450,10 @@ static void write_cycle(uint32_t addr, uint16_t value) {
 		return;
 	}
 	if (value == 0x98 && (low == UNLOCK1 || low == 0xAA) && d->seq == IDLE) {
-		d->mode = CFI;
+		if (amd_inject_next == AMD_NO_QUERY)
+			amd_inject_next = AMD_OK;
+		else
+			d->mode = CFI;
 		return;
 	}
 	switch (d->seq) {

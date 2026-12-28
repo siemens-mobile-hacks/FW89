@@ -36,7 +36,7 @@ checks the board data against it.
 |---|---|---|---|
 | 0089:880D (32M) | all | 0001 | yes, alone or as CS0 of a pair; SGOLD2: burst with 881C, 8819 or 880D on CS2; SGOLD: burst as the stocks, CS2 per sgold-startup.md fact 10 |
 | 0089:881C (32M) | all | 0001 | yes on CS2 (the Intel pair; SGOLD after 880D with the stocks' asynchronous timing); elsewhere the slow alias |
-| 0089:8819 (32M) | SGOLD2 | 0001 | yes on CS2 after 880D (Intel pair); elsewhere asynchronous; on CS0 the phone starts without `/data` (no partitions beside the code, fact 11) |
+| 0089:8819 (32M) | SGOLD2 | 0001 | yes on CS2, with Intel pair timing on SGOLD2 after 880D, slow asynchronous on SGOLD (sgold-startup.md fact 10). On CS0 the phone starts without `/data` (no partitions beside the code, fact 11) |
 | 0089:887E, 0020:8819 (64M) | SGOLD2 | 0200 | yes, burst (EL71/E71/S68 values) |
 | 0001:227E:2230 (32M) | all | 0002 | yes, the S75's burst pair; SGOLD alone in burst (configuration 17C0 layout A, 1FC0 layout B); otherwise asynchronous |
 | 0089:8862, 8864, 8866 (W18) | SGOLD layout A | 0003 (8862) | no: command set 0003 isn't driven; sizes 4-16 MiB fit no layout |

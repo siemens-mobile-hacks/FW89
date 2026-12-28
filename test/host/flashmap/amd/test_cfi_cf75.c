@@ -197,19 +197,51 @@ static void test_crash_log(const struct hal_cfi_chip *c) {
 	hal_cfi_exit_region(NULL, 0, 0);
 }
 
+static void test_probe_errors(void) {
+	struct hal_cfi_chip c;
+
+	amd_log_clear();
+	amd_inject_next = AMD_NO_QUERY;
+	CHECK(hal_cfi_probe(FFS, &c) == HAL_CFI_ERR_NOCHIP);
+	CHECK(amd_nlog == 1 && amd_log[0].value == 0x98);
+	CHECK(!cfi_in_sequence() && !hal_cfi_sgold_die(&c));
+	amd_log_clear();
+	amd_inject_next = AMD_UNKNOWN_CMDSET;
+	CHECK(hal_cfi_probe(FFS, &c) == HAL_CFI_ERR_NOCHIP);
+	CHECK(amd_nlog == 2 && amd_log[0].value == 0x98 && amd_log[1].value == 0xFF);
+	CHECK(!cfi_in_sequence() && !hal_cfi_sgold_die(&c));
+}
+
 int main(void) {
 	struct hal_cfi_chip c;
 
 	amd_init(true);
 	amd_ebu_addrsel[2] = amd_ebu_addrsel[6] = 0; /* one die */
+	test_probe_errors();
 	CHECK(!hal_cfi_probe(FFS, &c) && hal_cfi_sgold_die(&c));
 	struct hal_cfi_chip other = c;
+	other.base = 0xA2000000u;
+	CHECK(hal_cfi_sgold_die(&other));
 	other.device2 = 0x2218;
+	CHECK(!hal_cfi_sgold_die(&other));
+	other.base = c.base;
 	CHECK(!hal_cfi_sgold_die(&other) && hal_cfi_clear_stock_dyb(&other, FFS) == HAL_CFI_ERR_REFUSED);
 	other = (struct hal_cfi_chip){.base = 0xA2000000u, .size = 0x2000000, .vendor = 0x89,
 	        .device = 0x881C, .cmdset = HAL_CFI_CMDSET_INTEL_EXT};
 	CHECK(hal_cfi_sgold_die(&other));
+	other.device = 0x880D;
+	CHECK(hal_cfi_sgold_die(&other));
+	other.device = 0x8819;
+	CHECK(hal_cfi_sgold_die(&other));
+	other.vendor = 0x20;
+	CHECK(!hal_cfi_sgold_die(&other));
+	other.vendor = 0x89;
 	other.base = 0xA0000000u;
+	CHECK(!hal_cfi_sgold_die(&other));
+	other.device = 0x881C;
+	CHECK(!hal_cfi_sgold_die(&other));
+	other.base = 0xA2000000u;
+	other.size /= 2;
 	CHECK(!hal_cfi_sgold_die(&other));
 	test_volumes(&c);
 	test_apps(&c);

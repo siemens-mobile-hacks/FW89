@@ -44,10 +44,6 @@
 /* CS0 as the bootcore leaves it: 0xA0000000, 64 MiB (boot-handover.md fact 18), disabled. */
 #define BOOT_WINDOW 0xA0000010u
 
-/* Slowest asynchronous timing, write-protected (fact 11). */
-#define SLOW_BUSCON 0x80520637u
-#define SLOW_BUSAP  0xFFFFFFFFu
-
 /* The stock's restart (doc/hw/watchdog.md fact 29, its SRAM routine 0x8AA88). */
 #define RESET_BUSAP_SLOWEST 0xFFFFFFFFu
 
@@ -736,7 +732,7 @@ HAL_RAMFUNC void hal_boot_ebu_restart(uint32_t busap) {
 #endif
 
 #ifdef FW89_DIAG_132
-/* The stock's asynchronous driver (S66 A11E8B58): writable, its alias off. */
+/* S66 A11E8B58: alias off. A replacement pair keeps WP on between commands. */
 static HAL_ALWAYS_INLINE void sgold_async(const struct sgold_cs *c, unsigned cs) {
 	EBU_ADDRSEL(cs) = c->window;
 	EBU_BUSCON(cs) = c->async_buscon;
@@ -752,8 +748,8 @@ static inline struct sgold_found found_of(const struct hal_boot_flash_id *d) {
 #endif
 
 #if defined(FW89_SGOLD_ONLY) && defined(FW89_RAMBOOT)
-/* A second die the stocks drive asynchronously (the SK65's), as an installed image sets it up; the
- * loader maps CS0 only. For the 104 MHz bus, so a slower one is safe too. */
+/* Match an installed image on the SK65. The loader maps CS0 only. The timings are for the
+ * 104 MHz bus, so a slower one is safe too. */
 void hal_sgold_second_die(const struct hal_board_facts *f) {
 	struct sgold_found cs0 = found_of(&f->die[0]), cs2 = found_of(&f->die[1]);
 	struct sgold_flash flash;
