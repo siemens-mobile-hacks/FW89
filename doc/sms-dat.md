@@ -58,7 +58,8 @@ TP-PID or coding. Only the display is lossy:
 - 8-bit data and compressed text (WAP push, port-addressed messages) show their ASCII characters and
   a dot for any other octet.
 - The sender's semi-octets 10–14 show as * # a b c. A withheld sender and an empty text are shown as
-  such.
+  such. An alphanumeric sender can count a padding CR in the seven spare bits after its name, as
+  seen in an E71 v37 mailbox. The display omits that CR and the record retains its original bytes.
 
 Only a TPDU that ends inside a mandatory element is refused, with RP cause 111. Everything else is stored as
 far as it goes, as in the stock: a text shorter than its length says, an address of more than 20 digits, a
