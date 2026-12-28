@@ -227,10 +227,10 @@ def check(result):
 
 
 def _boardgen():
-    """tools/boardgen/boardgen.py, also when a caller (tools/fw89.py) imported it as 'boardgen'."""
-    module = sys.modules.get('boardgen')
-    if module is not None and hasattr(module, 'R65_MAPS'):
-        return module
+    """tools/boardgen/boardgen.py, the caller's copy if it has one: its import has one of three names."""
+    for name in ('boardgen', 'boardgen.boardgen', 'tools.boardgen.boardgen'):
+        if hasattr(sys.modules.get(name), 'R65_MAPS'):
+            return sys.modules[name]
     sys.path.insert(0, str(ROOT))
     from tools.boardgen import boardgen
     return boardgen
