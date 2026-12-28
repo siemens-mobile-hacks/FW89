@@ -1,6 +1,6 @@
 # osmo-bts-trx shuts a cell down for TRX clock skew
 
-- Phones: el71, s75, one or two at a time, stock firmware included
+- Phones: el71, s75 (including stock), m65, c6v, c72
 - Status: open, seen again in a network run on 631b8405c5: the emulated phone's clock stalls, and why
   isn't known. The measurements below are from dd0ab6e4fe with external Osmocom (OsmoBTS-TRX 1.12),
   unless they say otherwise
@@ -20,6 +20,17 @@ for that time. It happens with one phone or two, with packet capture on or off, 
 call set-up, speech and release, from none to 18 times per cell in a run.
 [clock-events.txt](2026-12-16-gsm-trx-clock-skew.assets/clock-events.txt) has excerpts of the BTS
 and phone logs (each log grouped separately; frame numbers belong to their own cell).
+
+**A cell can disappear completely.** With SGOLD on a single cell the
+supervisor can exhaust all 20 restarts of `bts0` before the phone finishes
+its first power scan. On M65 the first late clock indication was at frame
+1448, about 399 ms behind. On C6V successive indications at frames 2023
+and 2039 were about 268 and 466 ms behind. C72 also exhausted the limit.
+Check `build/gsmnet/logs/supervisor.log` for `bts0 exited with 0, giving up`
+and check for a running `osmo-bts-trx`. The PCU and the network supervisor
+may both still be running. With the BTS gone the phone keeps searching
+and receives no signal. A zero-signal scan in that state cannot establish
+whether the handset's receiver works.
 
 **The stock firmware shows it too**, without FW89 on either phone (EL71v45 and S75v40,
 [stock-calls.txt](2026-12-16-gsm-trx-clock-skew.assets/stock-calls.txt)): both registered; one call

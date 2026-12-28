@@ -169,7 +169,8 @@ Memory-timing mode (`PMB887X_MEMORY_TIMING=1`):
 | [builtin-cell-lu-always-accepted](2026-12-19-builtin-cell-lu-always-accepted.md) | all | The built-in cell never fails a location update |
 | [no-power-control-orders](2026-12-11-no-power-control-orders.md) | all | The built-in cell orders one fixed power level |
 | [gsm-neighbour-downlink](2026-12-16-gsm-neighbour-downlink.md) | all | On the two-cell network each phone hears only its own cell |
-| [gsm-trx-clock-skew](2026-12-16-gsm-trx-clock-skew.md) | el71, s75 | osmo-bts-trx shuts cells down for late clock indications |
+| [gsm-trx-clock-skew](2026-12-16-gsm-trx-clock-skew.md) | el71, s75, m65, c6v, c72 | osmo-bts-trx shuts cells down for late clock indications |
+| [gsm-pmb6270-rach](2026-12-28-gsm-pmb6270-rach.md) | cx70, c72 | OsmoBTS rejects early access bursts from stock and FW89 |
 | [amr-call-radio-link-timeout](2026-12-06-amr-call-radio-link-timeout.md) | el71, s75 | AMR calls drop right after assignment |
 | [s75-tch-measurements-invalid](2026-12-06-s75-tch-measurements-invalid.md) | s75 | Unciphered calls give invalid measurements and uplink RXQUAL 7 |
 | [egprs-uplink-tbf-silent](2026-12-06-egprs-uplink-tbf-silent.md) | el71 | The phone never sends on an EGPRS uplink assignment |
