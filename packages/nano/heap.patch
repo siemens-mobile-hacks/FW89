@@ -1,0 +1,76 @@
+# SPDX-License-Identifier: MIT
+--- nj_internal.h
++++ nj_internal.h
+@@ -349,6 +349,7 @@
+      */
+     nj_u4   allocs_since_gc;
+     nj_gcbin bins[NJ_GC_BINS];
++    nj_u4 free_bins; /* bitmap of non-empty small free lists */
+     void   *big_free;       /* free list for allocations > bin range */
+     nj_u1   external;       /* base came from the port: never free it */
+ } nj_heap;
+--- nj_heap.c
++++ nj_heap.c
+@@ -270,6 +270,7 @@
+         bins[i].head = NULL;
+         bins[i].count = 0u;
+     }
++    vm->heap.free_bins = 0;
+     vm->heap.big_free = NULL;
+     vm->heap.used = 0u;
+     vm->heap.bump = 0u;
+@@ -348,6 +349,7 @@
+         NJ_BLOCK_LINK(b) = vm->heap.bins[bin].head;
+         vm->heap.bins[bin].head = b;
+         vm->heap.bins[bin].count++;
++        vm->heap.free_bins |= 1u << bin;
+     }
+ }
+
+@@ -359,6 +361,7 @@
+         vm->heap.bins[bin].head = NJ_BLOCK_LINK(b);
+         if (vm->heap.bins[bin].count > 0u) {
+             vm->heap.bins[bin].count--;
++            if (!vm->heap.bins[bin].head) vm->heap.free_bins &= ~(1u << bin);
+         }
+     }
+     return b;
+@@ -372,18 +375,13 @@
+ static nj_block *nj_free_find(nj_vm *vm, nj_size total)
+ {
+     int bin = nj_bin_for(total);
+-    int i;
+     nj_block **pp;
+
++    /* The lowest eligible bit gives the same first fit as scanning bins. */
++    _Static_assert(NJ_GC_BINS <= 32, "free list bitmap capacity");
+     if (bin >= 0) {
+-        if (vm->heap.bins[bin].head) {
+-            return nj_free_pop_bin(vm, bin);
+-        }
+-        for (i = bin + 1; i < NJ_GC_BINS; i++) {
+-            if (vm->heap.bins[i].head) {
+-                return nj_free_pop_bin(vm, i);
+-            }
+-        }
++        nj_u4 available = vm->heap.free_bins & (~0u << bin);
++        if (available) return nj_free_pop_bin(vm, __builtin_ctz(available));
+     }
+     /* Big list: first fit. */
+     pp = (nj_block **)&vm->heap.big_free;
+@@ -455,6 +453,7 @@
+         *pp = (nj_block *)NJ_BLOCK_LINK(last);
+         if (bin >= 0) {
+             vm->heap.bins[bin].count--;
++            if (!vm->heap.bins[bin].head) vm->heap.free_bins &= ~(1u << bin);
+         }
+         tail = last;
+     } else {
+@@ -893,6 +892,7 @@
+         vm->heap.bins[i].head = NULL;
+         vm->heap.bins[i].count = 0u;
+     }
++    vm->heap.free_bins = 0;
+     vm->heap.big_free = NULL;
+
+     while (p < end) {

@@ -129,6 +129,8 @@ def main():
         assert not any(bad in log for bad in (b'PANIC', b'unclaimed fault', b'Bench: failed'))
         if args.bench:
             assert log.count(b'Bench: total ') == 2
+            assert log.count(b'Bench: png-check ok') == 2
+            assert b'nano: Bench: scene 7d54ffdd ' in log, 'Nano rendering changed'
         print('PASS Nano installation, launcher, Canvas, input, save/load, RMS, loop guards, removal and phoneME')
     finally:
         emu('stop')

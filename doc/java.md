@@ -99,12 +99,21 @@ rejects receivers whose locals can change. These blocks run for one scheduling s
 The next slice reads the fields again. The decoder also handles string length and indexed
 UTF-16 reads, returning to the interpreter to raise an exception for an invalid index.
 
+The C loop decoder also handles common long, float and double arithmetic, including
+the built-in `Math.sqrt(double)`. It tracks two-slot operands and clears their unused
+upper slots for the garbage collector. Unsupported instructions fall back to the
+ordinary interpreter. Execution is limited to the thread's remaining scheduling budget.
+
+Opaque solid lines use the clipped endpoints and a single color conversion. Aligned,
+disjoint ARGB sprites can be composited directly, including mirrored and rotated regions.
+Other cases keep Nano's general rendering path.
+
 Within one interpreter invocation, Nano remembers the last class used by `new` and the
 field layout for a simple constructor. The constructor must call the built-in `Object()`
 and assign arguments to at most three integer or reference fields. The receiver and
-stack limits are checked on each invocation.
-Unsupported loops use Nano's decoded operations or ordinary bytecode dispatch.
-Execution is limited to the thread's remaining scheduling budget.
+stack limits are checked on each invocation. A per-heap bitmap tracks nonempty small
+free lists so the allocator can find the smallest eligible size class without scanning
+each list.
 
 On the EL71 debug emulator, `test/java/bench.jar` reported these times in milliseconds.
 Each column is a single run. The two current Nano runs used the same VM code with
@@ -114,16 +123,19 @@ short tests such as Calls give only a rough indication of speed.
 
 | Test | Prior Nano Adaptive | Nano at 30 FPS | Nano Adaptive | phoneME |
 |---|---:|---:|---:|---:|
-| Sieve | 420 | 360 | 360 | 100 |
-| Calls | 500 | 10 | 10 | 50 |
-| Objects | 370 | 220 | 210 | 40 |
-| Arrays | 50 | 50 | 60 | 60 |
-| Longs | 130 | 120 | 120 | 20 |
-| Floats | 150 | 160 | 160 | 50 |
-| Strings | 370 | 210 | 210 | 70 |
-| Lines | 140 | 150 | 150 | 30 |
-| Frames | 280 | 1610 | 270 | 300 |
-| Total including other tests | 2970 | 3450 | 2100 | 1090 |
+| Sieve | 360 | 360 | 360 | 100 |
+| Calls | 10 | 10 | 10 | 50 |
+| Objects | 210 | 190 | 190 | 40 |
+| Arrays | 60 | 60 | 60 | 60 |
+| Longs | 120 | 60 | 60 | 20 |
+| Floats | 160 | 120 | 110 | 50 |
+| Strings | 210 | 210 | 210 | 70 |
+| Lines | 150 | 50 | 40 | 40 |
+| Image alpha | 110 | 80 | 80 | 50 |
+| Image blend | 90 | 50 | 50 | 40 |
+| Region | 70 | 50 | 50 | 40 |
+| Frames | 270 | 1630 | 280 | 280 |
+| Total including other tests | 2100 | 3140 | 1780 | 1050 |
 
 Both VMs passed the PNG check. The final scene checksums differed (Nano
 `7d54ffdd`, phoneME `440da0d0`). These emulated phone-clock times cannot predict hardware
@@ -145,7 +157,7 @@ Run the opt-in emulator test with `CHECK_BOARDS=el71 CHECK_TESTS=nano scripts/ch
 The standalone command after building is `.venv/bin/python packages/nano/test.py --bench`.
 The test uses `javac` to build LoopCheck for Nano. It exercises integer overflow,
 branch exits, array guards, virtual calls with changing receivers, constructor stores,
-UTF-16 reads and decimal conversion. It also runs the
+UTF-16 reads, wide arithmetic, floating-point results and decimal conversion. It also runs the
 same unmodified benchmark JAR on both VMs. Screenshots and the serial log go to
 `build/check/nano/`.
 

@@ -68,8 +68,39 @@ public final class LoopCheck extends MIDlet {
 		}
 	}
 
+	/* Results checked on the host JVM. Exercise both slots of a long across
+	 * scheduling slices, including wrapped products and masked shift counts. */
+	private static boolean wide() {
+		long x = -0x4fedcba987654321L;
+		for (int i = -7000; i < 7000; i++)
+			x = (x * 1099511628211L + i) ^ (x >> 13) ^ (x >>> i);
+		if (x != 5374349535618600241L)
+			return false;
+		long bits = 0;
+		int small = 0;
+		for (long i = -512; i < 512; i++) {
+			bits = (bits << 7) | (i & 127L);
+			small = small * 17 - (int)(bits >>> 32);
+		}
+		return bits == 8642944073719578495L && small == -1886123324;
+	}
+
+	private static boolean floating() {
+		float single = 0;
+		double twice = 0;
+		for (int i = 1; i <= 4096; i++) {
+			single += i / 4.0f;
+			twice += Math.sqrt(i * i) * 0.5;
+		}
+		if (single != 2097664.0f || twice != 4195328.0)
+			return false;
+		for (int i = 10; i >= -1; i--)
+			twice = Math.sqrt(i);
+		return twice != twice;
+	}
+
 	private boolean check() {
-		if (!calls() || !characters())
+		if (!calls() || !characters() || !wide() || !floating())
 			return false;
 		StringBuffer digits = new StringBuffer();
 		digits.append(-2147483648).append(0).append(2147483647);

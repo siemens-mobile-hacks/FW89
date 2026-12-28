@@ -11,9 +11,14 @@ static unsigned loop_helper(
 		return 0;
 	const nj_method *m = e->target;
 	if (!m->owner || m->owner->state != NJ_CLASS_READY || !(m->flags & NJ_ACC_STATIC) ||
-	        (m->flags & NJ_ACC_SYNCHRONIZED) || m->arg_slots != 2 || m->ret_ptype != NJ_PT_INT ||
-	        m->max_locals < 2 || m->max_stack < 2 || th->nframes >= NJ_MAX_FRAMES ||
-	        th->stack_end - base < m->max_locals + m->max_stack + 4 || !m->code ||
+	        (m->flags & NJ_ACC_SYNCHRONIZED) || m->arg_slots != 2 || th->nframes >= NJ_MAX_FRAMES ||
+	        th->stack_end - base < m->max_locals + m->max_stack + 4)
+		return 0;
+	if (!m->code && m->native && m->ret_ptype == NJ_PT_DOUBLE &&
+	        !strcmp(m->owner->name, "java/lang/Math") && !strcmp(m->name, "sqrt") &&
+	        !strcmp(m->desc, "(D)D"))
+		return LOOP_SQRT;
+	if (m->ret_ptype != NJ_PT_INT || m->max_locals < 2 || m->max_stack < 2 || !m->code ||
 	        m->code_len != 4 || m->code[0] != 0x1a || m->code[1] != 0x1b || m->code[3] != 0xac)
 		return 0;
 	switch (m->code[2]) {
@@ -198,4 +203,10 @@ static unsigned loop_string(nj_vm *vm, nj_thread *th, const nj_method *caller,
 	if (m->arg_slots == 1 && !strcmp(m->name, "charAt") && !strcmp(m->desc, "(I)C"))
 		return LOOP_CHARAT;
 	return 0;
+}
+
+/* The collector scans all slots, including the unused half of a wide value. */
+static inline void loop_put_wide(nj_value *dst, nj_s8 bits) {
+	dst[0].j = bits;
+	dst[1].bits = 0;
 }
