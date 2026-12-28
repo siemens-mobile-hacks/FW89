@@ -1,0 +1,119 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: MIT
+"""Exercise the separately built Nano package on an EL71 debug image."""
+import argparse
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+from PIL import Image
+
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / 'tools/emu'))
+from emu import phone_sleep  # noqa: E402
+
+parser = argparse.ArgumentParser(description=__doc__)
+parser.add_argument('--board', choices=['el71'], default='el71')
+parser.add_argument('--name', default=ROOT.name + '-nano')
+parser.add_argument('--no-build', action='store_true')
+parser.add_argument('--bench', action='store_true')
+args = parser.parse_args()
+name = args.name
+out = ROOT / 'build/check/nano'
+data = out / 'data'
+flash = out / 'flash.bin'
+
+
+def run(*args):
+    subprocess.run([sys.executable, *args], cwd=ROOT, check=True)
+
+
+def emu(action, *args):
+    run('tools/emu/emu.py', action, name, *args)
+
+
+def send(line, expect, timeout=15):
+    emu('serial', '--send', line + r'\n', '--expect', expect, '--timeout', str(timeout))
+
+
+def shot(title):
+    phone_sleep(name, 2)
+    path = out / (title + '.png')
+    emu('shot', path)
+    with Image.open(path) as image:
+        return image.convert('RGB').getpixel((120, 160))
+
+
+def main():
+    data.mkdir(parents=True, exist_ok=True)
+    shutil.copy(ROOT / 'build/nano/nano.pkg89', data)
+    for jar in ('hello.jar', 'rms.jar', 'bench.jar'):
+        shutil.copy(ROOT / 'test/java' / jar, data)
+    run('tools/fw89.py', 'flash', '--board', 'el71', '--debug', '--data-dir', data,
+        '--no-samples', '--out', flash)
+    try:
+        emu('start', '--device', 'siemens-el71', '--flash', flash, '--serial', '--rw')
+        emu('serial', '--expect', 'input: END released', '--timeout', '150')
+        phone_sleep(name, 3)
+        send('fw89 terminal mirror', 'terminal: OK')
+        send('fw89 terminal type install /data/nano.pkg89', r'terminal[|] nano installed', 90)
+        send('fw89 terminal type nano', 'terminal: OK')
+        send('fw89 ui-state', 'ui-state: nano/main')
+        shot('launcher')
+        emu('key', 'f2')
+        phone_sleep(name, 1)
+        send('fw89 terminal type nano /data/hello.jar', 'nano: started HelloMIDlet', 30)
+        send('fw89 ui-state', 'ui-state: nano/game')
+        before = shot('hello')
+        emu('key', 'f3')
+        phone_sleep(name, 1)
+        send('fw89 ui-state', 'ui-state: nano/tools')
+        emu('key', 'kp_enter')
+        phone_sleep(name, 3)
+        emu('key', '5')
+        after = shot('key')
+        emu('key', 'f3')
+        phone_sleep(name, 1)
+        emu('key', 'down')
+        phone_sleep(name, 1)
+        emu('key', 'kp_enter')
+        phone_sleep(name, 2)
+        restored = shot('restored')
+        assert restored == before, (restored, before)
+        assert before[2] > before[0] and after[0] > after[2], (before, after)
+        for n in (1, 2):
+            emu('key', 'f4:1100')
+            phone_sleep(name, 2)
+            send('fw89 ui-state', 'ui-state: terminal/console')
+            send('fw89 terminal type open nano /data/rms.jar', 'nano: started RmsMIDlet', 30)
+            shot(f'rms-{n}')
+        # The first record and timestamp stay the same. The count and last record change.
+        with Image.open(out / 'rms-1.png') as one, Image.open(out / 'rms-2.png') as two:
+            def same(y):
+                box = (0, y, 240, y + 14)
+                return one.crop(box).tobytes() == two.crop(box).tobytes()
+            assert same(74) and not same(38) and not same(110), 'RMS did not persist'
+        if args.bench:
+            emu('key', 'f4:1100')
+            phone_sleep(name, 2)
+            send('fw89 terminal type open nano /data/bench.jar', 'Bench: (total|failed)', 90)
+        send('fw89 terminal type uninstall nano', r'terminal[|] nano uninstalled', 60)
+        if args.bench:
+            send('fw89 j2me open /data/bench.jar', 'Bench: (total|failed)', 90)
+            phone_sleep(name, 2)
+        send('fw89 j2me open /data/hello.jar', 'HelloMIDlet: canvas', 30)
+        shot('phoneme')
+        log = (ROOT / 'build/run' / name / 'serial.log').read_bytes()
+        assert b'nano: state save 0' in log and b'nano: state load 0' in log
+        assert not any(bad in log for bad in (b'PANIC', b'unclaimed fault', b'Bench: failed'))
+        if args.bench:
+            assert log.count(b'Bench: total ') == 2
+        print('PASS Nano installation, launcher, Canvas, input, save/load, RMS, removal and phoneME')
+    finally:
+        emu('stop')
+        shutil.copy(ROOT / 'build/run' / name / 'serial.log', out)
+
+
+if __name__ == '__main__':
+    main()

@@ -27,6 +27,7 @@ These rules come from [doc/decisions.md](doc/decisions.md) D6.
 
 | Component | License | Where | Use | Status |
 |---|---|---|---|---|
+| nano_j2me | MIT, Apache-2.0 (AMR data), OFL-1.1 (fonts) | [upstream](https://github.com/lucinhu/nano_j2me), fetched by `packages/nano/Makefile` | Optional standalone Nano J2ME launcher and VM | 199065c67357f2b935192447be0297776bcfe1e6 |
 | FreeType | FTL | `third_party/freetype` | TrueType font installation | 2.14.1 |
 | Apache NuttX | Apache-2.0 | `third_party/nuttx` (submodule) | Kernel, VFS, vfat glue, MTD, pthreads, mqueues; the network stack (IPv4, TCP, UDP, loopback, DNS client) and its TUN driver (`drivers/net/tun.c`, BSD-3-Clause) | submodule, `nuttx-13.1.1` |
 | Dropbear | MIT and BSD-style, public domain (see upstream LICENSE) | NuttX apps netutils/dropbear, fetched and SHA-256 checked by tools/fw89.py | Interactive SSH on Bluetooth PAN, in the `ssh` package | 54ef47adf8c99b422be6a8f694f2866e62f88b9e |

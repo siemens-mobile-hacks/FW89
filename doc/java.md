@@ -24,6 +24,86 @@ Unless a figure says otherwise it comes from the emulator. "Memory timing" is it
 (`PMB887X_MEMORY_TIMING=1`, `--timing memory`), the mode closest to a phone. Emulator figures
 compare FW89 builds with each other; none is a phone's speed.
 
+## Nano J2ME package
+
+[Nano J2ME](https://github.com/lucinhu/nano_j2me) is a second VM with its own Apps entry.
+It runs independently of `j2me.pkg89`. Installing it leaves Files, the Java library and their
+JAR associations with phoneME. The normal image and kit builds do not download or install Nano.
+
+From the repository root, with the hardware kit environment loaded, build the matching SDK
+and package. The first make fetches the pinned upstream revision into `build/nano/upstream`.
+An existing checkout at that revision can be supplied with `NANO=/absolute/path`.
+
+```sh
+python3 tools/fw89.py build --board el71 --debug
+make -C packages/nano -j4
+```
+
+Copy `build/nano/nano.pkg89` to the phone or card and open it in Files to install it.
+For a different image pass `FW89_SDK=/absolute/path/to/image/sdk` to make. Use a package
+built for the same core. The PCM and tone adapter uses FW89's internal audio service interface
+([firmware-only imports](apps-store.md)). Nano uses the always resident Java
+service's bus handle for sound, without opening the phoneME VM.
+
+In **Nano J2ME**, select **Choose JAR**, pick a file and press **Start**. From the terminal use
+`nano /data/Java/game.jar` for a new launch or `open nano /data/Java/game.jar` when the
+launcher is already running. A sibling with the same stem and a `.jad` suffix
+supplies additional properties. Only launch trusted JARs. The package runs native code in the
+firmware address space. It has no separate process sandbox.
+
+- Centre cycles the device profile, Java heap (512 KiB to 4 MiB), frame cap, speed, MIDlet
+  number and screen size. Native uses the panel size. Other sizes fit the panel with black
+  borders. Select **Font** to pick a TTF, then select it again to return to the bitmap faces.
+- The joystick, softkeys, numbers, star and hash go to the game. Hold End to leave.
+  Press Send for **Nano tools**. Save and load happen between frames. **Restore state**
+  in the launcher starts from the same slot. Use the same heap and geometry when restoring.
+- Each JAR gets `/data/nano/<eight hex digits>/`, keyed by the FNV-1a 32-bit hash of its
+  bytes. The debug log names the directory on the `nano: started` line. It holds record
+  stores, a `files/` root for FileConnection and the snapshot `state`. Replacing the JAR
+  with a different build changes this directory. Nano and phoneME keep separate saves.
+- **Cheats** enables the upstream `cheats.txt` format in that directory and adds debugging
+  tools to Send. Search for a signed 32-bit integer, play, then narrow by value. Or record
+  a baseline and compare changed, equal, increased or decreased values. Cycle through the
+  first 1024 matches and write once or freeze a value. Hex codes take an arena offset,
+  a colon and up to 16 bytes. Wrong values can corrupt the game. Interactive codes last for
+  the session. **Clear codes** stops applying them.
+- **Mobile data** enables TCP and HTTP/HTTPS for the session. Network charges may apply.
+  **Bluetooth** allows discovery on an already enabled adapter. Both default to off.
+
+### How Nano compares with phoneME
+
+| Area | Nano 0.6.4 | FW89 phoneME |
+|---|---|---|
+| Execution | C interpreter on ARM926, worker thread per run | CLDC HotSpot, ARM compilation and FW89's Java service |
+| Class library | Upstream C implementations of CLDC, MIDP, M3G, Mascot, M2G, vendor APIs and codecs | ROMized CLDC and FW89's Java MIDP with native methods |
+| Launch | Separate picker, JAR argument and optional sibling JAD | Java library and Files, also standalone CLDC programs |
+| Display | RGB565, full panel or scaled virtual handset, 33 ms UI refresh | Integrated Java frame path described below |
+| State | RMS, files, VM snapshots and debug searches | FW89 record stores and file support |
+| EL71 debug, HelloMIDlet | 240×320, 889408 bytes reported free with 1 MiB heap, weak-reference check fails | 240×320, about 5.6 million bytes reported free, weak-reference check passes |
+
+In one EL71 debug emulator run of `test/java/bench.jar` with the default settings, Nano
+took 12610 ms total and phoneME 1030 ms. The sieve took 5660 vs 110 ms and the frame test
+1640 vs 280 ms. Both passed the PNG check. The final scene checksums differed (Nano
+`7d54ffdd`, phoneME `440da0d0`). These emulated phone-clock times cannot predict hardware
+performance for individual games.
+
+The heap figures are from different heap settings and do not measure total RAM cost.
+The weak-reference fixture requests collection immediately after returning from a helper.
+Nano conservatively scans unused operand slots as well as live ones. This test does not
+establish how long the referent survives.
+
+The port uses software rendering and monochrome CJK glyphs. ARM926 has no upstream Nano JIT
+backend. HTTP uses HTTP/1.0 with up to 1 MiB per response and rejects transfer encodings.
+The package API lacks the UDP operations used by Nano and generic Bluetooth data channels.
+Bluetooth discovery does not expose service lookup or multiplayer connections. The sensor
+adapter reports battery voltage when available. There is no touch input or hardware graphics
+backend. JARs above 8 MiB are rejected and smaller games can still exceed available memory.
+
+Run the opt-in emulator test with `CHECK_BOARDS=el71 CHECK_TESTS=nano scripts/check.sh emu`.
+The standalone command after building is `.venv/bin/python packages/nano/test.py --bench`.
+It also runs the same benchmark JAR on both VMs. Screenshots and the serial log go to
+`build/check/nano/`.
+
 ## Licence
 
 - The VM's source is `third_party/phoneme`: [magicus/phoneME](https://github.com/magicus/phoneME), a
