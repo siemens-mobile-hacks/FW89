@@ -1,0 +1,11 @@
+# SPDX-License-Identifier: MIT
+#
+# Icons drawn at the hero size that tools/ui/large_icons.py can't read from the sources, because the
+# icon is chosen while FW89 runs: "file: the argument" = ["name", "name fill"], every one it can be
+# (doc/ui/README.md, "Adding an icon"). All other uses are found by themselves.
+[use]
+
+# These pass on what their callers draw, and the callers are read.
+"ui/appmgr/screen.c: s->empty_icon" = []
+"ui/widgets/panel.c: e->icon" = []
+"ui/widgets/text.c: icon" = []

@@ -13,6 +13,7 @@ First, with the SDK's examples in /data/pkg (--rw, so what the phone writes stay
   - the terminal installs all.pkg89, a collection of shout, hot and spin (fw89pkg.py collect), twice
     (the second time writes nothing),
     as those three packages;
+  - an app shows a large icon that only the icons package has, at the menu's size without it;
   - a new version of a 1.2 MB library is written over the installed one, two erase blocks of it, and
     the program that uses it isn't written (test/arm/appstore/modules/big.c);
   - /app/bin lists the programs (shout.elf, hot.elf), /app/lib textutil.so, /app/packages a
@@ -64,7 +65,7 @@ import tomllib
 import wave
 from pathlib import Path
 
-from PIL import Image
+from PIL import Image, ImageChops
 
 ROOT = Path(__file__).resolve().parents[2]
 PY = sys.executable
@@ -101,6 +102,16 @@ def golden_ok(emu, name, shot, golden, update):
     if shot_ok and update:
         shutil.copyfile(shot, golden)
     return shot_ok and same_below_status(shot, golden)
+
+
+def icon_height(shot):
+    """The rows with ink in the middle of the screen, first to last."""
+    with Image.open(shot) as im:
+        w, h = im.size
+        box = im.convert('RGB').crop((w // 8, h // 5, w * 7 // 8, h * 4 // 5))
+        back = Image.new('RGB', box.size, box.getpixel((0, 0)))
+        ink = ImageChops.difference(box, back).getbbox()
+        return ink[3] - ink[1] if ink else 0
 
 
 def main():
@@ -266,6 +277,14 @@ def main():
                     run([PY, 'tools/sdk/fw89pkg.py', 'pkg', '--name', what.split('-')[0], '--version',
                          '1.0', '-o', data / f'big/{what}.pkg89', data / f'{what}.elf']).returncode:
                 sys.exit(f'FAIL {board}: packages: {what} does not build')
+        # An app with a large icon that only the icons package has.
+        if run([PY, 'tools/sdk/fw89pkg.py', 'cc', '--sdk', sdk, '-Wall', '-Wextra', '-Werror', '-c',
+                'test/emu/packages/large.c', '-o', data / 'large.o']).returncode or \
+                run([PY, 'tools/sdk/fw89pkg.py', 'elf', '--sdk', sdk, '-o', data / 'big/large.elf',
+                     data / 'large.o']).returncode:
+            sys.exit(f'FAIL {board}: packages: large.elf does not build')
+        shutil.copyfile(ROOT / f'build/{GEN[board]}-debug/packages/icons.pkg89',
+                        data / 'big/icons.pkg89')
         for f in data.glob('big-*.*'):
             f.unlink()
         (data / 'pkg').mkdir()
@@ -328,6 +347,29 @@ def main():
             key('soft_right', 1)
             check(term('uninstall archives', r'terminal\| archives uninstalled'),
                   'and it uninstalls')
+
+            def large_icon(what):
+                shot = out / f'large-icon-{what}.png'
+                shown = send('fw89 files open /app/bin/large.elf', r'files: OK', 5) and \
+                    send('fw89 ui-state', r'ui-state: large/main', 5)
+                no_toast()
+                height = icon_height(shot) if shown and emu('shot', name, shot) else 0
+                begin = mark()
+                key('soft_right', 1)
+                wait(r'program: large unloaded', begin, 10)
+                return height
+
+            menu, hero = (26, 56) if board == 'el71' else (18, 32)
+            check(term('install /data/big/large.elf', r'terminal\| large installed'),
+                  'an app with a large icon of the icons package installs')
+            height = large_icon('without')
+            check(0 < height <= menu, f'without that package it has the menu\'s size: {height} pixels')
+            check(term('install /data/big/icons.pkg89', r'terminal\| icons installed', 60),
+                  'the icons package installs')
+            height = large_icon('with')
+            check(menu < height <= hero, f'and the icon is large: {height} pixels')
+            check(term('uninstall icons', r'terminal\| icons uninstalled'), 'the package uninstalls')
+            check(term('uninstall large', r'terminal\| large uninstalled'), 'the app uninstalls')
             start = mark()
             check(term('install /data/pkg/all.pkg89', r'terminal\| all installed', 60) and
                   all(wait(rf'store: package {n} \(0\)', start, 1) for n in ('shout', 'hot', 'spin')),

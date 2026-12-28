@@ -191,6 +191,41 @@ static int in_image(const char *id) {
 	return ret || strcmp(info.id, id) ? bad("copy", (unsigned)-ret, 0) : 0;
 }
 
+/* Large icons that FW89 doesn't draw itself, as an app from elsewhere may: from the package, or the
+   menu's in the middle without it. */
+static const uint16_t large_icons[] = {FW89_ICON_BELL, FW89_ICON_BELL | FW89_ICON_FILL,
+        FW89_ICON_CALCULATOR, FW89_ICON_KEY_HOLD | FW89_ICON_FILL};
+
+static int large(const char *how) {
+	static lv_obj_t *box;
+	if (box)
+		lv_obj_delete(box);
+	box = NULL;
+	if (!strcmp(how, "gone"))
+		return 0;
+	bool there = !strcmp(how, "package");
+	if (!there && rename(ICONS_ROM_DIR "/large.icons", ICONS_ROM_DIR "/large.away"))
+		return bad("rename", (unsigned)errno, 0);
+	box = ui_box(lv_layer_top());
+	lv_obj_set_size(box, UI_SCREEN_W, UI_SCREEN_H);
+	ui_set_bg(box, UI_C_BG, LV_OPA_COVER);
+	lv_obj_set_flex_flow(box, LV_FLEX_FLOW_ROW_WRAP);
+	int wrong = 0;
+	for (unsigned i = 0; i < sizeof(large_icons) / sizeof(large_icons[0]); i++) {
+		/* As fw89_el_set_icon changes one: from the image's, and back. */
+		lv_obj_t *l = ui_icon(box, FW89_ICON_USER, UI_IS_HERO, UI_C_ACCENT);
+		ui_icon_set(l, large_icons[i]);
+		wrong += !ui_icon_lost[0];
+		wrong += (lv_obj_get_style_text_font(l, 0) == ui_icon_font(UI_IS_HERO)) != there;
+	}
+	lv_obj_t *own = ui_icon(box, large_icons[0], UI_IS_HERO, UI_C_ACCENT);
+	ui_icon_set(own, FW89_ICON_USER);
+	ui_icon_lost[0] = '\0';
+	if (!there && rename(ICONS_ROM_DIR "/large.away", ICONS_ROM_DIR "/large.icons"))
+		return bad("rename", (unsigned)errno, 0);
+	return wrong ? bad("large icons", (unsigned)wrong, 0) : 0;
+}
+
 static int command(fw89_app *app, int argc, char *argv[]) {
 	const char *step = argv[0], *arg = argc > 1 ? argv[1] : "";
 	unsigned n = argc > 2 ? (unsigned)atoi(argv[2]) : 0;
@@ -216,6 +251,8 @@ static int command(fw89_app *app, int argc, char *argv[]) {
 		decoded = 0;
 		return 0;
 	}
+	if (!strcmp(step, "large"))
+		return large(arg);
 	if (!strcmp(step, "still"))
 		return still(arg, n);
 	if (!strcmp(step, "in-image"))

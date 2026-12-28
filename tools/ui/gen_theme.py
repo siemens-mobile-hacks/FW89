@@ -22,10 +22,10 @@ import json
 import re
 from pathlib import Path
 
+from icon_names import icon_names
 from theme_model import ALPHA, CHECKS, MODES, PLAIN, ROOT_TOKENS, luminance, schemes, tokens
 
 ROOT = Path(__file__).resolve().parents[2]
-ICONS = ROOT / 'assets/icons/phosphor/ICONS'
 
 
 def macro(*parts):
@@ -140,8 +140,7 @@ def main():
         out.append(f'#define {macro("motion", k)} {v}')
     out.append('')
 
-    names = [n for n in (line.strip() for line in ICONS.read_text().splitlines())
-             if n and not n.startswith('#')]
+    names = icon_names()
     out += ['#ifdef UI_ICON_NAMES /* by enum fw89_icon */',
             f'static const char *const icon_names[{len(names)}] = {{',
             *(f'\t"{n}",' for n in names), '};', '#endif', '']

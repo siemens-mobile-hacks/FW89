@@ -8,7 +8,7 @@ sentence is about that phone alone.
 | What | Where |
 |---|---|
 | Design tokens (the LVGL theme is generated from them) | [tokens.json](tokens.json) |
-| Icons | regular: [assets/icons/phosphor/](../../assets/icons/phosphor/); compact: [assets/icons/pixel/](../../assets/icons/pixel/) |
+| Icons | regular: [assets/icons/phosphor/](../../assets/icons/phosphor/); compact: [assets/icons/pixel/](../../assets/icons/pixel/); [adding one](#adding-an-icon) |
 | Fonts | regular: [assets/fonts/](../../assets/fonts/) (Noto); compact: [assets/fonts/pixel/](../../assets/fonts/pixel/) |
 | Boot image | [assets/images/boot/](../../assets/images/boot/) |
 | The screens as they are | the goldens in `test/host/ui/goldens/<board>/` and `test/emu/<board>/goldens/` |
@@ -49,13 +49,45 @@ rebuilt from `assets/fonts/pixel` and `assets/icons/pixel` on every run. After e
 
 ```sh
 python3 tools/ui/mockup_assets.py                       # icons, tokens, boot image
-python3 tools/ui/mockup_assets.py --phosphor DIR \      # also re-copy icons from the package
-    --noto 'NotoSans[wdth,wght].ttf' --noto-jp 'NotoSansJP[wght].ttf'   # and re-subset fonts
+python3 tools/ui/mockup_assets.py \                     # also re-subset the fonts
+    --noto 'NotoSans[wdth,wght].ttf' --noto-jp 'NotoSansJP[wght].ttf'
 ```
 
 It needs fontTools and brotli (`tools/requirements.txt`). The CJK subset holds only the characters
 the page uses, so re-run with the fonts after adding CJK sample text, or after changing a `cjkSize`
 in the tokens (the scaled CJK caption face is generated from it).
+
+## Adding an icon
+
+```sh
+tools/ui/add_icon.py heart          # any number of names, as https://phosphoricons.com has them
+```
+
+It appends the name to [ICONS](../../assets/icons/phosphor/ICONS), fetches the bold and the filled
+drawing from the pinned Phosphor package, writes `FW89_ICON_HEART` into `fw89/icons.h`, and appends a
+draft of the pixel drawing at every size to `assets/icons/pixel/*.txt`, for the phones of 132 pixels.
+**Look at the drafts** and edit the ones that aren't clear: `#` is ink. Commit all it changed, with the
+SDK's next minor version ([sdk/README.md](../../sdk/README.md#versions)), as `icons.h` is a header. A name
+added to `ICONS` by hand works too: run the command without names.
+
+- **An icon that Phosphor lacks:** draw `NAME-bold.svg` and `NAME-fill.svg` (256 × 256, filled paths)
+  into `assets/icons/phosphor/bold/` and `fill/` first, and list it in `PROVENANCE` there.
+- **The order never changes:** an icon's line in `ICONS` is its number in built apps. The build refuses
+  another order. There is room for 256 icons.
+- **Large icons need nothing.** At the hero size (56 pixels, 32 on 132 × 176) the image has only the
+  icons that `ui/` and `apps/` draw so: an empty screen, a panel's `FW89_ICONSIZE_HERO`, the lock.
+  `tools/ui/large_icons.py` finds them in the sources (`--list` shows them), and the build follows. Only
+  an icon that is chosen while FW89 runs, such as `fw89_empty(s, file->icon, …)`, can't be read from the
+  source: the build stops and gives the line to add to
+  [assets/icons/large.toml](../../assets/icons/large.toml). The host walks fail when a screen draws a
+  large icon that the image lacks.
+- **All others at the hero size** are in the package `icons`, for apps from elsewhere. Without the
+  package, or while the store writes, the menu's size is drawn in the middle of the same space; the
+  large one follows when the package can be read again. A RAM boot has no package.
+- **An icon pack** shows FW89's own icon until it has a picture for it
+  ([icon-packs.md](icon-packs.md#making-fw89s-packs)).
+
+What is missing somewhere stops the build with the file's name and the command to run.
 
 ## Conventions
 

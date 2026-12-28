@@ -16,6 +16,8 @@
 #         pixel (compact, S75, D35): tools/fonts/build_pixel_fonts.py converts the bitmap fonts
 #                       of tools/fonts/pixel.toml (assets/fonts/pixel), tools/ui/gen_pixel_icons.py
 #                       the pixel-art icons of assets/icons/pixel, both at 1 bpp
+#       large_icons.txt tools/ui/large_icons.py: the icons that ui/ and apps/ draw at the hero
+#                       size, the only ones in ui_font_icon_hero.c
 #       ui_strings.[ch] tools/i18n/gen_strings.py, from assets/strings
 #       ui_images.[ch]  tools/ui/gen_images.py: wallpaper and boot image, from doc/ui/tokens.json
 #                       and assets/images/boot
@@ -23,6 +25,7 @@
 #                       target fw89_build_info_<board>, which runs on every build (the git commit)
 #     and sets FW89_UI_ASSETS (the fonts, strings and images, C files compiled without warnings)
 #     in the caller.
+#   fw89_ui_large_icons(<file> <dir> <board>)  the other icons at the hero size, for the package.
 #   fw89_icon_packs()       the icon packs the image carries (ui/icon_packs.cmake).
 #   fw89_ui_lvgl(<target>)  LVGL as a static library with ui/port/lv_conf.h.
 #   FW89_UI_SOURCES         ui/'s portable sources (not the port).
@@ -136,10 +139,17 @@ function(fw89_ui_generate dir board)
 	endif()
 	fw89_board_density(density ${board})
 	file(GLOB strings CONFIGURE_DEPENDS "${root}/assets/strings/*.toml")
+	# Ninja leaves what depends on the file alone when it stays the same.
+	fw89_large_icon_sources(large_sources)
+	add_custom_command(OUTPUT "${dir}/large_icons.txt"
+		COMMAND "${py}" "${root}/tools/ui/large_icons.py" --out "${dir}/large_icons.txt"
+		DEPENDS ${large_sources}
+		COMMENT "UI hero icons (${board})" VERBATIM)
 	add_custom_command(OUTPUT "${dir}/ui_tokens.h"
 		COMMAND "${py}" "${root}/tools/ui/gen_theme.py" --density ${density} --out "${dir}"
 		DEPENDS "${root}/tools/ui/gen_theme.py" "${root}/tools/ui/theme_model.py"
-			"${root}/doc/ui/tokens.json" "${root}/assets/icons/phosphor/ICONS"
+			"${root}/doc/ui/tokens.json" "${root}/tools/ui/icon_names.py"
+			"${root}/assets/icons/phosphor/ICONS"
 			"${root}/doc/ui/themes/tokens.json"
 			"${root}/doc/ui/themes/palettes.json" "${root}/doc/ui/themes/mint.json"
 		COMMENT "UI theme (${board})" VERBATIM)
@@ -172,7 +182,8 @@ function(fw89_ui_generate dir board)
 			COMMENT "UI pixel fonts (${density})" VERBATIM)
 		add_custom_command(OUTPUT ${icon_files}
 			COMMAND "${py}" "${root}/tools/ui/gen_pixel_icons.py" --out "${dir}"
-			DEPENDS ${grids} "${root}/tools/ui/gen_pixel_icons.py" "${root}/tools/fonts/bdf.py"
+				--large "${dir}/large_icons.txt"
+			DEPENDS ${grids} "${dir}/large_icons.txt" "${root}/tools/ui/gen_pixel_icons.py" "${root}/tools/fonts/bdf.py"
 				"${root}/tools/fonts/lvgl_bitmap_font.py" "${root}/assets/icons/phosphor/ICONS"
 				"${root}/doc/ui/tokens.json"
 			COMMENT "UI pixel icons (${density})" VERBATIM)
@@ -182,7 +193,8 @@ function(fw89_ui_generate dir board)
 		file(GLOB ttfs CONFIGURE_DEPENDS "${root}/assets/fonts/*.ttf")
 		add_custom_command(OUTPUT "${dir}/icons.ttf"
 			COMMAND "${py}" "${root}/tools/ui/gen_icons.py" --out "${dir}"
-			DEPENDS "${root}/tools/ui/gen_icons.py" "${root}/assets/icons/phosphor/ICONS" ${svgs}
+			DEPENDS "${root}/tools/ui/gen_icons.py" "${root}/tools/ui/icon_names.py"
+				"${root}/assets/icons/phosphor/ICONS" ${svgs}
 			COMMENT "UI icon font" VERBATIM)
 		execute_process(COMMAND "${py}" "${root}/tools/fonts/build_fonts.py" --density ${density} --list
 			OUTPUT_VARIABLE font_files OUTPUT_STRIP_TRAILING_WHITESPACE COMMAND_ERROR_IS_FATAL ANY)
@@ -190,9 +202,10 @@ function(fw89_ui_generate dir board)
 		fw89_ui_cjk_outputs(cjk_extra)
 		add_custom_command(OUTPUT ${font_files} "${dir}/ui_fonts.h" ${cjk_extra}
 			COMMAND "${py}" "${root}/tools/fonts/build_fonts.py" --density ${density}
-				--icons "${dir}/icons.ttf" --out "${dir}" ${ram_boot} ${cjk_base}
+				--icons "${dir}/icons.ttf" --large "${dir}/large_icons.txt" --out "${dir}"
+				${ram_boot} ${cjk_base}
 			${cjk_proxy}
-			DEPENDS "${dir}/icons.ttf" ${ttfs} "${root}/tools/fonts/build_fonts.py"
+			DEPENDS "${dir}/icons.ttf" "${dir}/large_icons.txt" ${ttfs} "${root}/tools/fonts/build_fonts.py"
 				"${root}/tools/fonts/cjk_proxy.py"
 				"${root}/tools/fonts/fontcfg.py" "${root}/tools/fonts/fonts.toml"
 				"${root}/tools/fonts/sources.toml" "${root}/doc/ui/tokens.json"
@@ -247,6 +260,27 @@ function(fw89_t9_generate dir lang)
 		DEPENDS "${t9}/build.py" "${t9}/${lang}.txt" "${t9}/chat.txt" "${t9}/next.txt"
 			"${t9}/${lang}.pairs" ${forms}
 		COMMENT "T9 dictionary (${lang})" VERBATIM)
+endfunction()
+
+# The icons package's file of the hero icons that the image lacks, made into <file>, after
+# fw89_ui_generate(<dir> <board>) in the same directory.
+function(fw89_ui_large_icons file dir board)
+	set(root "${FW89_UI_ROOT}")
+	fw89_board_density(density ${board})
+	set(icons)
+	if(density STREQUAL "regular")
+		set(icons "${dir}/icons.ttf")
+		set(icons_arg --icons "${icons}")
+	endif()
+	file(GLOB grids CONFIGURE_DEPENDS "${root}/assets/icons/pixel/*.txt")
+	add_custom_command(OUTPUT "${file}"
+		COMMAND "${FW89_UI_PYTHON}" "${root}/tools/ui/gen_large_icons.py" --density ${density}
+			--large "${dir}/large_icons.txt" ${icons_arg} --out "${file}"
+		DEPENDS "${dir}/large_icons.txt" ${icons} ${grids} "${root}/tools/ui/gen_large_icons.py"
+			"${root}/tools/ui/large_icons.py" "${root}/tools/ui/icon_names.py"
+			"${root}/tools/ui/gen_pixel_icons.py" "${root}/tools/fonts/build_fonts.py"
+			"${root}/assets/icons/phosphor/ICONS" "${root}/doc/ui/tokens.json"
+		COMMENT "Hero icons for the icons package (${density})" VERBATIM)
 endfunction()
 
 # Inside fw89_ui_generate: the base fonts and the proxy file CJK_PACKAGE adds (none without it),

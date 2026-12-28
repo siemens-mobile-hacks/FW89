@@ -25,34 +25,20 @@ from fontTools.pens.transformPen import TransformPen
 from fontTools.pens.ttGlyphPen import TTGlyphPen
 from fontTools.svgLib.path import parse_path
 
-ROOT = Path(__file__).resolve().parents[2]
-ICONS = ROOT / 'assets/icons/phosphor'
+from icon_names import FIRST, ROOT, WEIGHTS, constant, icon_names, svg
+
 SDK_HEADER = ROOT / 'sdk/include/fw89/icons.h'
 EM = 256
-BOLD, FILL = 0xE000, 0xE100
 
 
-def icon_names():
-    names = []
-    for line in (ICONS / 'ICONS').read_text().splitlines():
-        line = line.strip()
-        if line and not line.startswith('#'):
-            names.append(line)
-    return names
-
-
-def glyph(svg):
+def glyph(path):
     pen = TTGlyphPen(None)
     flip = TransformPen(Cu2QuPen(pen, 0.5, reverse_direction=True), (1, 0, 0, -1, 0, EM))
-    root = ET.parse(svg).getroot()
+    root = ET.parse(path).getroot()
     for el in root.iter():
         if el.tag.endswith('path'):
             parse_path(el.get('d'), flip)
     return pen.glyph()
-
-
-def c_name(name):
-    return 'FW89_ICON_' + re.sub(r'[^A-Z0-9]', '_', name.upper())
 
 
 def main():
@@ -62,15 +48,16 @@ def main():
     p.add_argument('--check', action='store_true')
     a = p.parse_args()
     names = icon_names()
+    keep_numbers(names)
     order, glyphs, cmap, metrics = ['.notdef'], {'.notdef': TTGlyphPen(None).glyph()}, {}, {}
     metrics['.notdef'] = (EM, 0)
     for n, name in enumerate(names):
-        for weight, base in (('bold', BOLD), ('fill', FILL)):
+        for weight in WEIGHTS:
             g = f'{name}-{weight}'
             order.append(g)
-            glyphs[g] = glyph(ICONS / weight / f'{name}-{weight}.svg')
+            glyphs[g] = glyph(svg(name, weight))
             glyphs[g].recalcBounds(None)
-            cmap[base + n] = g
+            cmap[FIRST[weight] + n] = g
             metrics[g] = (EM, glyphs[g].xMin)
     fb = FontBuilder(EM, isTTF=True)
     fb.setupGlyphOrder(order)
@@ -88,9 +75,19 @@ def main():
     if a.check:
         if SDK_HEADER.read_text() != text:
             raise SystemExit(f'gen_icons: {SDK_HEADER.relative_to(ROOT)} is out of date; run '
-                             'tools/ui/gen_icons.py --sdk-header')
+                             'tools/ui/add_icon.py')
     if a.sdk_header:
         SDK_HEADER.write_text(text)
+
+
+def keep_numbers(names):
+    """Apps are built with the numbers of the committed header."""
+    now = {constant(name): n for n, name in enumerate(names)}
+    for name, n in re.findall(r'^\t(FW89_ICON_\w+) = (\d+),', SDK_HEADER.read_text(), re.M):
+        if name != 'FW89_ICON_COUNT' and now.get(name) != int(n):
+            raise SystemExit(f'gen_icons: {name} is {n} in built apps, and '
+                             f'{now.get(name, "gone")} by assets/icons/phosphor/ICONS: keep the '
+                             'lines that are there and add new icons at the end')
 
 
 def sdk_header(names):
@@ -100,7 +97,7 @@ def sdk_header(names):
              ' * with FW89_ICON_FILL for the fill weight (the default is bold). The values follow ICONS; new',
              ' * icons go at its end.',
              ' */', '#pragma once', '', 'enum fw89_icon {']
-    lines += [f'\t{c_name(name)} = {n},' for n, name in enumerate(names)]
+    lines += [f'\t{constant(name)} = {n},' for n, name in enumerate(names)]
     lines += [f'\tFW89_ICON_COUNT = {len(names)},', '\tFW89_ICON_NONE = 0x3FF,', '};', '',
               '#define FW89_ICON_FILL 0x400', '']
     return '\n'.join(lines)
