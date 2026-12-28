@@ -60,7 +60,7 @@
  #if NJ_ENABLE_ENGINE
                  !vm->engine &&
  #endif
-@@ -2734,13 +2732,19 @@
+@@ -2734,15 +2732,23 @@
                  && !vm->trace
  #endif
              ) {
@@ -78,11 +78,15 @@
 -                if ((++visits & 63u) == 4u) {
 -                    nj_u4 ran = nj_run_loop(vm, fr, op_pc, &pc, quantum - 1u);
 +                if ((++visits & 63u) == 2u) {
-+                    nj_u4 ran = nj_run_loop(vm, th, fr, op_pc, &pc, quantum - 1u);
++                    int failed = 0;
++                    nj_u4 ran = nj_run_loop(vm, th, fr, op_pc, &pc, quantum - 1u, &failed);
                      quantum -= ran;
                      insns_ += ran;
++                    if (failed) goto do_unwind;
                  }
-@@ -3242,6 +3246,25 @@
+             }
+ #endif
+@@ -3242,6 +3248,25 @@
 
              total = (nj_u2)(target->arg_slots +
                              ((target->flags & NJ_ACC_STATIC) ? 0u : 1u));
@@ -108,7 +112,7 @@
              /*
               * Publish pc/sp into the frame BEFORE pushing the callee: if the
               * callee is Java, interp_invoke makes its frame current and the
-@@ -3276,12 +3299,17 @@
+@@ -3276,12 +3301,17 @@
          /* ================= object creation ================= */
          L_0xbb: case 0xbb: {                                       /* new */
              nj_u2 idx = U2();
@@ -133,13 +137,14 @@
               * DoorKey.<clinit>, whose frame landed on top of the live operand
 --- core/nj_interp_loop.h
 +++ core/nj_interp_loop.h
-@@ -26,32 +26,56 @@
+@@ -26,32 +26,64 @@
      LOOP_EQ, LOOP_NE, LOOP_LT, LOOP_GE, LOOP_GT, LOOP_LE,
      LOOP_EQZ, LOOP_NEZ, LOOP_LTZ, LOOP_GEZ, LOOP_GTZ, LOOP_LEZ, LOOP_JUMP,
      LOOP_ADD_K, LOOP_MUL_K, LOOP_AND_K, LOOP_SHL_K, LOOP_USHR_K,
 -    LOOP_FIXED_GET, LOOP_FIXED_PUT
 +    LOOP_FIXED_GET, LOOP_FIXED_PUT, LOOP_BOOL, LOOP_SELECT, LOOP_STRLEN, LOOP_CHARAT,
-+    LOOP_NEW, LOOP_NULL_IF,
++    LOOP_DRAW, LOOP_NEW, LOOP_NULL_IF, LOOP_DIV_K, LOOP_REM_K,
++    LOOP_LMUL_K, LOOP_LSHL_K, LOOP_LSHR_K, LOOP_LUSHR_K,
 +    LOOP_FADD, LOOP_FSUB, LOOP_FMUL, LOOP_FDIV, LOOP_I2F,
 +    LOOP_LCONST, LOOP_LLOAD, LOOP_LSTORE, LOOP_I2L, LOOP_L2I, LOOP_LADD,
 +    LOOP_LSUB, LOOP_LMUL, LOOP_LAND, LOOP_LOR, LOOP_LXOR, LOOP_LSHL,
@@ -151,6 +156,8 @@
      nj_u1 at, insns;
  } nj_loop_origin;
 
++#include "loop_draw.h"
++
 +struct nano_init {
 +	const nj_method *method;
 +	const nj_field *fields[3];
@@ -159,16 +166,20 @@
 +
  typedef struct {
 +    struct nano_init init;
++    struct loop_draw draw[2];
++    unsigned draws;
      nj_loop_op ops[LOOP_LIMIT];
      nj_loop_origin origin[LOOP_LIMIT];
 -    unsigned count;
 +    unsigned count, cacheable, condition, extra, receivers[2];
 +    nj_u4 values[2];
 +    nj_s8 wide_bits[4];
++    struct { nj_u4 divisor, reciprocal; } divisors[3];
 +    unsigned nwide, flow, back_targets;
  } nj_loop_plan;
 
 +#include "loop_calls.h"
++#include "sqrt.h"
 +
  /* Return the bytecode count before the back edge, or zero on rejection.
   * The compact operands index the contiguous locals and stack of this frame. */
@@ -192,10 +203,11 @@
      if (m->max_locals + m->max_stack > 256u) return 0;
 +    plan->nwide = plan->extra = plan->condition = 0;
 +    plan->cacheable = 1;
++    plan->draws = 0;
      memset(targets, 0xff, sizeof(targets));
      while (pc < end || (conditional && pc == end)) {
          unsigned byte, pop = 0, push = 0, index, local = 0;
-@@ -64,10 +88,101 @@
+@@ -64,10 +96,101 @@
          }
          ++n;
          byte = code[pc++];
@@ -298,7 +310,7 @@
          } else if (byte == 0x10 || byte == 0x11) {
              if (end - pc < byte - 0x0fu) return 0;
              x.op = LOOP_CONST;
-@@ -78,6 +193,7 @@
+@@ -78,6 +201,7 @@
              if (end - pc < byte - 0x11u) return 0;
              index = code[pc++];
              if (byte == 0x13) index = (index << 8) | code[pc++];
@@ -306,7 +318,7 @@
              if (!nj_bc_numeric_constant(m, index, &x.value)) return 0;
              x.op = LOOP_CONST;
              push = 1;
-@@ -109,7 +225,28 @@
+@@ -109,7 +233,39 @@
              x.op = LOOP_INC;
              local = code[pc++];
              x.value = (nj_u4)(nj_s4)(nj_s1)code[pc++];
@@ -315,12 +327,23 @@
 +            index = ((unsigned)code[pc] << 8) | code[pc + 1u];
 +            pc += 2u;
 +            x.op = loop_string(vm, th, m, locals, slots, depth, index, 0);
-+            if (!x.op) return 0;
-+            pop = x.op == LOOP_CHARAT ? 2 : 1;
-+            if (locals[slots[depth - pop]].r->aflags & NJ_STR_WRAPPED)
++            if (x.op) {
++                pop = x.op == LOOP_CHARAT ? 2 : 1;
++                if (locals[slots[depth - pop]].r->aflags & NJ_STR_WRAPPED)
++                    plan->cacheable = 0;
++                x.value = index | (depth << 16);
++                push = 1;
++            } else {
++                if (plan->draws == 2) return 0;
++                struct loop_draw *draw = plan->draw + plan->draws;
++                if (!loop_draw_decode(vm, m, index, depth, slots, draw)) return 0;
++                draw->next = pc - first;
++                draw->insns = n;
++                x.op = LOOP_DRAW;
++                x.value = plan->draws++;
 +                plan->cacheable = 0;
-+            x.value = index | (depth << 16);
-+            push = 1;
++                pop = depth;
++            }
 +        } else if (byte == 0xb8) {
 +            if (depth < 2 || end - pc < 2u) return 0;
 +            index = ((unsigned)code[pc] << 8) | code[pc + 1u];
@@ -335,7 +358,7 @@
              const nj_field *f;
              if (end - pc < 2u) return 0;
              index = ((unsigned)code[pc] << 8) | code[pc + 1u];
-@@ -144,18 +281,58 @@
+@@ -144,18 +300,58 @@
              } else {
                  if (end - pc < 2u) return 0;
                  rel = (nj_s2)(((unsigned)code[pc] << 8) | code[pc + 1u]);
@@ -396,7 +419,7 @@
              case 0x59: x.op = LOOP_DUP; pop = 1; push = 2; break;
              case 0xbe: x.op = LOOP_LENGTH; pop = 1; break;
              case 0x60: x.op = LOOP_ADD; break;
-@@ -185,13 +362,30 @@
+@@ -185,13 +381,30 @@
              default: return 0;
              }
          }
@@ -428,7 +451,7 @@
          if (x.op == LOOP_LOAD || x.op == LOOP_REF) {
              slots[depth++] = (nj_u1)local;
              continue;
-@@ -206,6 +400,11 @@
+@@ -206,6 +419,15 @@
          if (push) {
              x.dst = (nj_u1)(m->max_locals + depth);
              slots[depth++] = x.dst;
@@ -437,10 +460,14 @@
 +            x.dst = (nj_u1)local;
 +            for (unsigned k = local; k <= local + 1; ++k)
 +                changed[k >> 5] |= 1u << (k & 31u);
++            if (x.a >= m->max_locals && count && plan->ops[count - 1].dst == x.a) {
++                plan->ops[count - 1].dst = x.dst;
++                continue;
++            }
          } else if (pop == 3) {
              x.dst = slots[depth + 2u]; /* value for an array store */
          } else if (x.op == LOOP_INC || x.op == LOOP_STORE || x.op == LOOP_ASTORE) {
-@@ -216,7 +415,7 @@
+@@ -216,7 +438,7 @@
              if (pop && x.a >= m->max_locals && count &&
                  plan->ops[count - 1u].dst == x.a) {
                  nj_loop_op *prev = &plan->ops[count - 1u];
@@ -449,7 +476,46 @@
                  if (ref != (x.op == LOOP_ASTORE)) return 0;
                  prev->dst = x.dst;
                  continue;
-@@ -240,8 +439,17 @@
+@@ -224,24 +446,74 @@
+         } else if (x.op >= LOOP_EQ && x.op <= LOOP_JUMP) {
+             x.dst = (nj_u1)n; /* replaced by the target after decoding */
+         }
+-        if (pop == 2 && push && count && x.b >= m->max_locals &&
+-            plan->ops[count - 1u].op == LOOP_CONST && plan->ops[count - 1u].dst == x.b) {
+-            switch (x.op) {
+-            case LOOP_ADD: x.op = LOOP_ADD_K; break;
+-            case LOOP_MUL: x.op = LOOP_MUL_K; break;
+-            case LOOP_AND: x.op = LOOP_AND_K; break;
+-            case LOOP_SHL: x.op = LOOP_SHL_K; break;
+-            case LOOP_USHR: x.op = LOOP_USHR_K; break;
+-            default: break;
++        if (pop >= 2 && push && count && x.b >= m->max_locals &&
++            plan->ops[count - 1].dst == x.b) {
++            const nj_loop_op *rhs = plan->ops + count - 1;
++            if (rhs->op == LOOP_LCONST && x.op == LOOP_LMUL) {
++                x.op = LOOP_LMUL_K;
++                x.value = rhs->value;
++                --count;
++            } else if (rhs->op == LOOP_CONST) {
++                unsigned op = x.op;
++                switch (x.op) {
++                case LOOP_ADD: x.op = LOOP_ADD_K; break;
++                case LOOP_MUL: x.op = LOOP_MUL_K; break;
++                case LOOP_AND: x.op = LOOP_AND_K; break;
++                case LOOP_SHL: x.op = LOOP_SHL_K; break;
++                case LOOP_USHR: x.op = LOOP_USHR_K; break;
++                case LOOP_LSHL: x.op = LOOP_LSHL_K; break;
++                case LOOP_LSHR: x.op = LOOP_LSHR_K; break;
++                case LOOP_LUSHR: x.op = LOOP_LUSHR_K; break;
++                case LOOP_DIV: if ((nj_s4)rhs->value > 1) x.op = LOOP_DIV_K; break;
++                case LOOP_REM: if ((nj_s4)rhs->value > 1) x.op = LOOP_REM_K; break;
++                default: break;
++                }
++                if (op != x.op) x.value = plan->ops[--count].value;
+             }
+-            if (x.op >= LOOP_ADD_K && x.op <= LOOP_USHR_K) x.value = plan->ops[--count].value;
+         }
+         plan->origin[count] = start;
          plan->ops[count++] = x;
      }
      if (depth || !count) return 0;
@@ -460,14 +526,42 @@
 +            if (slot < m->max_locals && (changed[slot >> 5] & (1u << (slot & 31u)))) return 0;
 +        }
 +    }
++    unsigned ndiv = 0;
      for (unsigned i = 0; i < count; ++i) {
          nj_loop_op *u = &plan->ops[i];
++        /* A positive divisor can be shared for the whole slice, even
++         * when loaded from a local such as a surface width or height. */
++        if (u->op == LOOP_DIV || u->op == LOOP_REM ||
++            u->op == LOOP_DIV_K || u->op == LOOP_REM_K) {
++            int literal = u->op == LOOP_DIV_K || u->op == LOOP_REM_K;
++            if (!literal && (u->b >= m->max_locals ||
++                (changed[u->b >> 5] & (1u << (u->b & 31u))))) continue;
++            nj_u4 d = literal ? u->value : locals[u->b].bits;
++            if ((nj_s4)d <= 1) {
++                if (literal) return 0;
++                continue;
++            }
++            unsigned j = 0;
++            while (j < ndiv && plan->divisors[j].divisor != d) ++j;
++            if (j == ndiv) {
++                if (ndiv == 3) {
++                    if (literal) return 0;
++                    continue;
++                }
++                plan->divisors[j].divisor = d;
++                plan->divisors[j].reciprocal = (nj_u4)(((nj_u8)1 << 32) / d);
++                ++ndiv;
++            }
++            if (!literal) u->op = u->op == LOOP_DIV ? LOOP_DIV_K : LOOP_REM_K;
++            u->value = j;
++            continue;
++        }
 +        if ((u->op == LOOP_STRLEN || u->op == LOOP_CHARAT) &&
 +            (changed[u->a >> 5] & (1u << (u->a & 31u)))) return 0;
          /* An unmodified local has the same receiver throughout this slice.
           * There are no safepoints in the loop. Check the object once, but
           * keep the index check on every array access. A bad speculative
-@@ -255,13 +463,28 @@
+@@ -255,13 +527,28 @@
                  if (obj->size < u->value + sizeof(nj_s4)) return 0;
                  u->op = u->op == LOOP_GET ? LOOP_FIXED_GET : LOOP_FIXED_PUT;
              } else {
@@ -499,7 +593,7 @@
          } else {
              unsigned j = targets[u->value];
              if (j <= i || j >= count || plan->ops[j].op == LOOP_JUMP) return 0;
-@@ -273,10 +496,12 @@
+@@ -273,11 +560,13 @@
      return n - (unsigned)conditional;
  }
 
@@ -509,11 +603,13 @@
  __attribute__((noinline))
  #endif
 -static nj_u4 nj_run_loop(nj_vm *vm, const nj_frame *fr, nj_u4 end, nj_u4 *pc,
-+static nj_u4 nj_run_loop(nj_vm *vm, nj_thread *th, const nj_frame *fr, nj_u4 end, nj_u4 *pc,
-                          nj_u4 budget)
+-                         nj_u4 budget)
++static nj_u4 nj_run_loop(nj_vm *vm, nj_thread *th, nj_frame *fr, nj_u4 end, nj_u4 *pc,
++                         nj_u4 budget, int *failed)
  {
      nj_loop_plan plan;
-@@ -285,17 +510,90 @@
+     nj_u4 first = *pc, done = 0, skipped = 0;
+@@ -285,17 +574,122 @@
      unsigned n;
      const nj_loop_op *u, *limit;
      if (fr->stack != r + fr->m->max_locals) return 0;
@@ -535,12 +631,35 @@
 +    if (plan.extra) return 0; /* ARM-only expressions */
      limit = plan.ops + plan.count;
      /* Reserve a whole iteration including its back edge. The caller still
-      * charges the goto that brought us here. No calls or GC inside a slice. */
+-     * charges the goto that brought us here. No calls or GC inside a slice. */
++     * charges the goto that brought us here. Only LCDUI draws may enter native frames. */
      while (budget - done > n) {
 +        unsigned arg_skips = 0;
          skipped = 0;
          for (u = plan.ops; u < limit; ++u) {
              switch (u->op) {
++            case LOOP_DRAW: {
++                const struct loop_draw *draw = plan.draw + u->value;
++                nj_ref self = r[draw->slots[0]].r;
++                if (!self || !nj_heap_owns_object_fast(vm, self) ||
++                    self->cls != draw->method->owner) goto resume;
++                /* Sources are either locals or their own stack slots.
++                 * Publish the original argument window before native entry. */
++                unsigned total = draw->method->arg_slots + 1;
++                for (unsigned i = 0; i < total; ++i)
++                    fr->stack[i] = r[draw->slots[i]];
++                fr->pc = first + draw->next;
++                fr->sp = fr->stack + total;
++                nj_value ret[2];
++                nj_status st = nj_invoke_native(vm, th, draw->method, fr->stack, total, ret);
++                fr->sp = fr->stack;
++                if (st != NJ_OK) {
++                    *failed = 1;
++                    *pc = first + draw->next;
++                    return done + draw->insns - skipped;
++                }
++                break;
++            }
 +            case LOOP_NULL_IF: {
 +                int take = (r[u->a].i != 0) == u->b;
 +                r[u->dst].r = take ? r[u->value].r : NULL;
@@ -573,17 +692,27 @@
 +            case LOOP_DSUB: loop_put_wide(r + u->dst, nj_d2j(r[u->a].d - r[u->b].d)); break;
 +            case LOOP_DMUL: loop_put_wide(r + u->dst, nj_d2j(r[u->a].d * r[u->b].d)); break;
 +            case LOOP_DDIV: loop_put_wide(r + u->dst, nj_d2j(r[u->a].d / r[u->b].d)); break;
-+            case LOOP_SQRT: {
-+                double x = r[u->a].d;
-+                loop_put_wide(r + u->dst, nj_d2j(x < 0.0 ? 0.0 / 0.0 : sqrt(x)));
++            case LOOP_SQRT:
++                loop_put_wide(r + u->dst, (nj_s8)nano_sqrt_bits((nj_u8)r[u->a].j));
 +                break;
-+            }
 +            case LOOP_LCONST: loop_put_wide(r + u->dst, plan.wide_bits[u->value]); break;
 +            case LOOP_LSTORE: loop_put_wide(r + u->dst, r[u->a].j); break;
 +            case LOOP_I2L: loop_put_wide(r + u->dst, r[u->a].i); break;
 +            case LOOP_L2I: r[u->dst].bits = (nj_u4)r[u->a].j; break;
 +            case LOOP_LADD: loop_put_wide(r + u->dst, (nj_s8)((nj_u8)r[u->a].j + (nj_u8)r[u->b].j)); break;
 +            case LOOP_LSUB: loop_put_wide(r + u->dst, (nj_s8)((nj_u8)r[u->a].j - (nj_u8)r[u->b].j)); break;
++            case LOOP_LMUL_K:
++                loop_put_wide(r + u->dst, (nj_s8)((nj_u8)r[u->a].j * (nj_u8)plan.wide_bits[u->value]));
++                break;
++            case LOOP_LSHL_K:
++                loop_put_wide(r + u->dst, (nj_s8)((nj_u8)r[u->a].j << (u->value & 63)));
++                break;
++            case LOOP_LSHR_K:
++                loop_put_wide(r + u->dst, r[u->a].j >> (u->value & 63));
++                break;
++            case LOOP_LUSHR_K:
++                loop_put_wide(r + u->dst, (nj_s8)((nj_u8)r[u->a].j >> (u->value & 63)));
++                break;
 +            case LOOP_LMUL: loop_put_wide(r + u->dst, (nj_s8)((nj_u8)r[u->a].j * (nj_u8)r[u->b].j)); break;
 +            case LOOP_LAND: loop_put_wide(r + u->dst, r[u->a].j & r[u->b].j); break;
 +            case LOOP_LOR: loop_put_wide(r + u->dst, r[u->a].j | r[u->b].j); break;
@@ -605,7 +734,27 @@
              case LOOP_LENGTH: {
                  nj_ref a = r[u->a].r;
                  if (!a || !nj_heap_owns_object_fast(vm, a) || a->kind != NJ_OBJ_ARRAY)
-@@ -369,7 +667,7 @@
+@@ -324,6 +718,19 @@
+             case LOOP_CHAR: r[u->dst].bits = (nj_u2)r[u->a].bits; break;
+             case LOOP_SHORT: r[u->dst].i = (nj_s2)r[u->a].i; break;
+             case LOOP_NEG: r[u->dst].bits = 0u - r[u->a].bits; break;
++            case LOOP_DIV_K: case LOOP_REM_K: {
++                /* A rounded-down reciprocal underestimates by at most one.
++                 * Use unsigned magnitudes so MIN_VALUE is representable. */
++                nj_u4 sign = 0u - (r[u->a].bits >> 31);
++                nj_u4 mag = (r[u->a].bits ^ sign) - sign;
++                nj_u4 divisor = plan.divisors[u->value].divisor;
++                nj_u4 q = ((nj_u8)mag * plan.divisors[u->value].reciprocal) >> 32;
++                nj_u4 rem = mag - q * divisor;
++                if (rem >= divisor) { ++q; rem -= divisor; }
++                nj_u4 result = u->op == LOOP_DIV_K ? q : rem;
++                r[u->dst].bits = (result ^ sign) - sign;
++                break;
++            }
+             case LOOP_DIV: case LOOP_REM: {
+                 nj_s4 a = r[u->a].i, b = r[u->b].i;
+                 if (!b) goto resume;
+@@ -369,7 +776,7 @@
                  else *field = r[u->b].i;
                  break;
              }
@@ -614,7 +763,7 @@
              case LOOP_CALOAD: case LOOP_SALOAD: case LOOP_IASTORE:
              case LOOP_BASTORE: case LOOP_CASTORE: case LOOP_SASTORE: {
                  nj_ref array = r[u->a].r;
-@@ -378,6 +676,7 @@
+@@ -378,6 +785,7 @@
                      array->kind != NJ_OBJ_ARRAY || array->aflags != u->value)) goto resume;
                  if (i >= array->length) goto resume;
                  switch (u->op) {
@@ -690,24 +839,46 @@
  }
 
  static nj_status sb_ensure(nj_vm *vm, nj_ref sb, nj_u4 need)
-@@ -1355,10 +1359,11 @@
+@@ -1354,13 +1358,15 @@
+     if (n == 0u) {
          return NJ_OK;
      }
-     cnt = nj_field_read_int(vm, sb, fc);
+-    cnt = nj_field_read_int(vm, sb, fc);
 -    if (sb_ensure(vm, sb, (nj_u4)cnt + n) != NJ_OK) {
 -        return NJ_ERR;
--    }
-     arr = nj_field_read_ref(vm, sb, fv);
++    if (!fv || !fc) return nj_throw(vm, "java/lang/InternalError", "StringBuffer layout");
++    cnt = nj_field_read_int_fast(vm, sb, fc);
++    arr = nj_field_read_ref_fast(vm, sb, fv);
 +    if (!arr || arr->length < (nj_u4)cnt + n) {
 +        if (sb_ensure(vm, sb, (nj_u4)cnt + n) != NJ_OK) return NJ_ERR;
-+        arr = nj_field_read_ref(vm, sb, fv);
-+    }
++        arr = nj_field_read_ref_fast(vm, sb, fv);
+     }
+-    arr = nj_field_read_ref(vm, sb, fv);
      memcpy((nj_u2 *)arr->u.bytes + cnt, s, (nj_size)n * sizeof(nj_u2));
-     nj_field_write_int(vm, sb, fc, cnt + (nj_s4)n);
+-    nj_field_write_int(vm, sb, fc, cnt + (nj_s4)n);
++    nj_field_write_int_fast(vm, sb, fc, cnt + (nj_s4)n);
      return NJ_OK;
-@@ -1456,16 +1461,9 @@
-     arr = nj_field_read_ref(vm, sb, fv);
-     cnt = nj_field_read_int(vm, sb, fc);
+ }
+
+@@ -1409,8 +1415,8 @@
+     if (!arr) {
+         return nj_throw_oom(vm);
+     }
+-    nj_field_write_ref(vm, sb, fv, arr);
+-    nj_field_write_int(vm, sb, fc, 0);
++    nj_field_write_ref_fast(vm, sb, fv, arr);
++    nj_field_write_int_fast(vm, sb, fc, 0);
+     return NJ_OK;
+ }
+
+@@ -1453,19 +1459,12 @@
+     if (!fv || !fc) {
+         return nj_throw(vm, "java/lang/InternalError", "StringBuffer layout");
+     }
+-    arr = nj_field_read_ref(vm, sb, fv);
+-    cnt = nj_field_read_int(vm, sb, fc);
++    arr = nj_field_read_ref_fast(vm, sb, fv);
++    cnt = nj_field_read_int_fast(vm, sb, fc);
      {
 -        nj_u2 *tmp = (nj_u2 *)nj_host_alloc(vm, ((nj_size)cnt + 1u) * sizeof(nj_u2));
 -        nj_ref out;
@@ -725,7 +896,7 @@
          if (!out) {
              return nj_throw_oom(vm);
          }
-@@ -1561,18 +1559,19 @@
+@@ -1561,18 +1560,19 @@
 
  NJFN(sb_append_int)
  {
@@ -756,3 +927,21 @@
      if (st == NJ_OK) {
          ret->r = NJ_THIS(args);
      }
+--- core/nj_lib_math.c
++++ core/nj_lib_math.c
+@@ -116,8 +116,13 @@
+  * lives with the interpreter.
+  */
+ #if NJ_ENABLE_FLOAT
+-NJFN(math_sqrt)  { double x = NJ_ARG_DOUBLE(args,0);
+-                   ret->d = (x < 0.0) ? (0.0/0.0) : sqrt(x); return NJ_OK; }
++#include "sqrt.h"
++NJFN(math_sqrt) {
++    nj_value x;
++    x.d = NJ_ARG_DOUBLE(args, 0);
++    ret->j = (nj_s8)nano_sqrt_bits((nj_u8)x.j);
++    return NJ_OK;
++}
+ NJFN(math_cbrt)  { ret->d = cbrt(NJ_ARG_DOUBLE(args,0)); return NJ_OK; }
+ NJFN(math_sin)   { ret->d = sin(NJ_ARG_DOUBLE(args,0)); return NJ_OK; }
+ NJFN(math_cos)   { ret->d = cos(NJ_ARG_DOUBLE(args,0)); return NJ_OK; }

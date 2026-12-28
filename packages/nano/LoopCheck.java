@@ -1,4 +1,6 @@
 /* SPDX-License-Identifier: MIT */
+import javax.microedition.lcdui.Graphics;
+import javax.microedition.lcdui.Image;
 import javax.microedition.midlet.MIDlet;
 
 public final class LoopCheck extends MIDlet {
@@ -133,6 +135,60 @@ public final class LoopCheck extends MIDlet {
 		return bits == 8642944073719578495L && small == -1886123324;
 	}
 
+	private static boolean wideCarry(int limit) {
+		long value = -1234;
+		for (int i = -20000; i < limit; i++)
+			value = value * 1099511628211L + i / 7 - (value >> 13) + (value >>> 17);
+		return value == -9141379058013273337L;
+	}
+
+	private static boolean arithmetic() {
+		int x = 0x80000000;
+		int sum = 0;
+		long bits = -3;
+		for (int i = 0; i < 20000; i++) {
+			sum = sum * 31 + x / 7 + x % 7;
+			bits = (bits * 31 + x / 7) ^ (bits >> 7) ^ (bits >>> 37);
+			x += 1000003;
+		}
+		return sum == 509149396 && bits == 4753039353921719876L;
+	}
+
+	private static boolean divisors(int w, int h) {
+		int x = 0x80000000;
+		int sum = 0;
+		for (int i = 0; i < 4096; i++) {
+			sum += x % w + x / h;
+			x += 819301;
+		}
+		if (sum != -1720719386)
+			return false;
+		int d = 256;
+		try {
+			while (d >= 0) {
+				sum += 512 / d;
+				d--;
+			}
+			return false;
+		} catch (ArithmeticException expected) {
+			return d == 0 && sum == -1720716362;
+		}
+	}
+
+	private static boolean roots() {
+		long[] inputs = { 0, 0x8000000000000000L, 1, 0xfffffffffffffL, 0x10000000000000L,
+			0x4000000000000000L, 0x400fffffffffffffL, 0x7fefffffffffffffL, 0x7ff0000000000000L };
+		long[] expected = { 0, 0x8000000000000000L, 0x1e60000000000000L, 0x1fffffffffffffffL,
+			0x2000000000000000L, 0x3ff6a09e667f3bcdL, 0x3fffffffffffffffL,
+			0x5fefffffffffffffL, 0x7ff0000000000000L };
+		for (int i = 0; i < inputs.length; i++) {
+			double value = Double.longBitsToDouble(inputs[i]);
+			if (Double.doubleToLongBits(Math.sqrt(value)) != expected[i])
+				return false;
+		}
+		return true;
+	}
+
 	private static boolean floating() {
 		float single = 0;
 		double twice = 0;
@@ -177,7 +233,8 @@ public final class LoopCheck extends MIDlet {
 	}
 
 	private boolean check() {
-		if (!calls() || !allocations() || !characters() || !wide() || !floating() || !nested())
+		if (!calls() || !allocations() || !characters() || !wide() || !wideCarry(20000) ||
+				!arithmetic() || !divisors(240, 320) || !roots() || !floating() || !nested())
 			return false;
 		StringBuffer digits = new StringBuffer();
 		digits.append(-2147483648).append(0).append(2147483647);
@@ -241,8 +298,34 @@ public final class LoopCheck extends MIDlet {
 		}
 	}
 
+	private static boolean drawing() {
+		Image src = Image.createImage(16, 1);
+		Graphics paint = src.getGraphics();
+		for (int i = 0; i < 16; i++) {
+			paint.setColor(i * 0x10101);
+			paint.fillRect(i, 0, 1, 1);
+		}
+		Image dst = Image.createImage(16, 1);
+		Graphics g = dst.getGraphics();
+		int i = 0;
+		try {
+			for (; i < 32; i++)
+				g.drawRegion(src, i, 0, 1, 1, 0, i, 0, Graphics.TOP | Graphics.LEFT);
+			return false;
+		} catch (IllegalArgumentException expected) {
+			if (i != 16)
+				return false;
+		}
+		int[] pixels = new int[16];
+		dst.getRGB(pixels, 0, 16, 0, 0, 16, 1);
+		for (i = 0; i < 16; i++)
+			if ((pixels[i] & 0xffffff) != i * 0x10101)
+				return false;
+		return true;
+	}
+
 	protected void startApp() {
-		System.out.println(check() ? "LoopCheck passed" : "LoopCheck failed");
+		System.out.println(check() && drawing() ? "LoopCheck passed" : "LoopCheck failed");
 	}
 	protected void pauseApp() {}
 	protected void destroyApp(boolean unconditional) {}

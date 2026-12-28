@@ -313,11 +313,14 @@ static int arm_cached(
 	return arm_enter(block, fr, pc, budget);
 }
 
+#include "arm_wide.h"
+
 static int arm_compile(nj_vm *vm, const nj_frame *fr, const nj_loop_plan *plan, nj_u4 *pc,
         unsigned end, unsigned cost, unsigned budget) {
 	unsigned first = *pc;
 	struct game *g = vm->port->ud;
-	if (!g || plan->count > 20 || !plan->cacheable)
+	int wide = plan->nwide && !plan->extra && !plan->flow;
+	if (!g || plan->count > 20 || (!plan->cacheable && !wide))
 		return -1;
 	if (!g->blocks)
 		g->blocks = calloc(16, sizeof(*g->blocks));
@@ -325,13 +328,13 @@ static int arm_compile(nj_vm *vm, const nj_frame *fr, const nj_loop_plan *plan, 
 		return -1;
 	struct arm_loop *block = g->blocks + arm_index(first, end);
 	block->length = block->guards = 0;
-	if (!arm_emit(block, plan, fr->m->max_locals, cost))
+	if (wide ? !arm_wide(block, plan) : !arm_emit(block, plan, fr->m->max_locals, cost))
 		return -1;
 	block->locals = fr->m->max_locals;
 	block->stack = fr->m->max_stack;
 	block->cost = plan->flow ? 1 : cost;
-	/* Folded calls depend on the current receivers and class links. */
-	if (plan->extra)
+	/* Wide constants and folded calls depend on the current slice. */
+	if (wide || plan->extra)
 		return arm_enter(block, fr, pc, budget);
 	block->length = end - first + 3;
 	memcpy(block->bytes, fr->m->code + first, block->length);

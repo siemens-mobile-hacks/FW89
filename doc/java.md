@@ -83,7 +83,7 @@ firmware address space. It has no separate process sandbox.
 | Launch | Separate picker, JAR argument and optional sibling JAD | Java library and Files, also standalone CLDC programs |
 | Display | RGB565, full panel or scaled virtual handset, 33 ms UI refresh | Integrated Java frame path described below |
 | State | RMS, files, VM snapshots and debug searches | FW89 record stores and file support |
-| EL71 debug, HelloMIDlet | 240×320, 889408 bytes reported free with 1 MiB heap, weak-reference check fails | 240×320, about 5.6 million bytes reported free, weak-reference check passes |
+| EL71 debug, HelloMIDlet | 240×320, 889504 bytes reported free with 1 MiB heap, weak-reference check fails | 240×320, about 5.6 million bytes reported free, weak-reference check passes |
 
 The FW89 package patches build copies of the pinned Nano sources. It enables Nano's
 loop decoder alongside threaded dispatch. The ARMv5TE compiler handles short loops with
@@ -103,14 +103,26 @@ characters of a string with direct storage. Each cache hit checks the resolved m
 receiver and storage layout. Wrapped strings use the C decoder. An invalid index
 returns to the interpreter to raise the Java exception.
 
-The C loop decoder also handles common long, float and double arithmetic, including
-the built-in `Math.sqrt(double)`. It tracks two-slot operands and clears their unused
-upper slots for the garbage collector. Unsupported instructions fall back to the
-ordinary interpreter. Execution is limited to the thread's remaining scheduling budget.
+The C loop decoder handles long, float and double arithmetic. It tracks two-slot
+operands and clears unused upper slots for the garbage collector. Short loops with a
+single initial comparison can use ARM register pairs for long addition, subtraction,
+constant multiplication and right shifts. These blocks run for one scheduling slice
+because they can embed constants from the current class or locals. Unsupported
+operations fall back to the decoder or ordinary interpreter.
+
+For repeated division by a fixed positive integer, Nano multiplies by a reciprocal
+and corrects the quotient using the remainder. Both native and decoded
+`Math.sqrt(double)` use the same integer calculation. A fixed-point estimate supplies
+the initial digits and the exact remainder determines rounding.
+
+The decoder can issue up to two resolved LCDUI drawing calls per loop body. It checks
+the receiver on every call and publishes the original argument stack before entering
+the native frame. Exceptions resume Java exception handling at the drawing call.
 
 Opaque solid lines use the clipped endpoints and a single color conversion. Aligned,
 disjoint ARGB sprites can be composited directly, including mirrored and rotated regions.
-Other cases keep Nano's general rendering path.
+For untransformed sprites, groups of four pixels with binary alpha use conditional
+stores. A translucent group switches the rest of the row to per-pixel blending.
 
 Within one interpreter invocation, Nano remembers the last class used by `new` and the
 field layout for a simple constructor. The constructor must call the built-in `Object()`
@@ -130,8 +142,10 @@ Nano caches the two `StringBuffer` fields per VM and clears them on snapshot res
 keeps its backing array live.
 
 On the EL71 debug emulator, `test/java/bench.jar` reported these times in milliseconds.
-Each column is a single run. The two current Nano runs used the same VM code with
-different frame settings. The frame test measures 50 synchronous repaints. The total
+The last two columns show medians of three paired runs, two with Nano preinstalled
+and one with Nano installed from the terminal. The prior build and the 30 FPS control
+each ran once. The control uses the current VM with a fixed frame rate. The frame
+test measures 50 synchronous repaints. The total
 excludes the three byte encoding tests. The emulated clock advances in 10 ms steps, so
 short tests such as Calls give only a rough indication of speed.
 
@@ -139,17 +153,17 @@ short tests such as Calls give only a rough indication of speed.
 |---|---:|---:|---:|---:|
 | Sieve | 90 | 90 | 90 | 110 |
 | Calls | 10 | 10 | 10 | 50 |
-| Objects | 190 | 70 | 70 | 40 |
-| Arrays | 60 | 50 | 50 | 60 |
-| Longs | 50 | 60 | 60 | 20 |
-| Floats | 120 | 120 | 120 | 50 |
-| Strings | 180 | 110 | 110 | 70 |
-| Lines | 40 | 50 | 40 | 40 |
-| Image alpha | 80 | 70 | 80 | 40 |
-| Image blend | 50 | 60 | 50 | 40 |
-| Region | 50 | 50 | 50 | 30 |
-| Frames | 280 | 1610 | 270 | 300 |
-| Total including other tests | 1480 | 2630 | 1280 | 1080 |
+| Objects | 70 | 70 | 70 | 40 |
+| Arrays | 50 | 50 | 50 | 60 |
+| Longs | 60 | 10 | 10 | 20 |
+| Floats | 120 | 30 | 30 | 50 |
+| Strings | 110 | 100 | 90 | 70 |
+| Lines | 40 | 30 | 30 | 40 |
+| Image alpha | 80 | 60 | 50 | 50 |
+| Image blend | 50 | 50 | 50 | 40 |
+| Region | 50 | 40 | 50 | 40 |
+| Frames | 270 | 1610 | 270 | 300 |
+| Total including other tests | 1280 | 2390 | 1050 | 1100 |
 
 Both VMs passed the PNG check. The final scene checksums differed (Nano
 `7d54ffdd`, phoneME `440da0d0`). These emulated phone-clock times cannot predict hardware

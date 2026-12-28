@@ -40,7 +40,10 @@ $(PATCHED)/.ready: $(NANO)/CMakeLists.txt Makefile interp.patch gfx.patch heap.p
 	patch --batch -s -d $(PATCHED)/core -p0 < heap.patch
 	touch $@
 
-$(OUT)/src/core/nj_interp.o: FLAGS += -I. -I$(ROOT)/platform/include -O2 -DNJ_THREADED_DISPATCH=1 -DNJ_FW89_LOOPS=1
+$(OUT)/src/core/nj_lib_math.o: FLAGS += -I. -O2
+# Keep the threaded dispatch sites separate on ARM926.
+$(OUT)/src/core/nj_interp.o: FLAGS += -I. -I$(ROOT)/platform/include -O3 -fno-gcse -fno-crossjumping -DNJ_THREADED_DISPATCH=1 -DNJ_FW89_LOOPS=1
+$(OUT)/src/midp/nj_lib_lcdui.o: FLAGS += -O2
 $(OUT)/src/midp/nj_lib_midlet.o: FLAGS += -I.
 $(OUT)/src/gfx/%.o: FLAGS += -O3
 $(addprefix $(OUT)/src/core/,nj_heap.o nj_string.o nj_lib_string.o nj_thread.o nj_vm.o nj_class.o): FLAGS += -O2
