@@ -26,12 +26,28 @@ fall in a page. The stock VM is affected too (its handlers end in `bxj r12`,
 [../hw/stock-java.md](../hw/stock-java.md) fact 1) but with another layout, so the two firmwares'
 memory-timing figures can't be compared fairly.
 
+Ordinary C code pays too, through its calls. `bl` doesn't end a span, and the code after each `bl` is a
+block of its own whose span runs to the same next `b`. In a cold function with several calls every return
+charges the rest of the function again, with lines that the entry has just paid for. FW89 on the EL71, 40 s of
+an MP3 sent to an AAC headset, one build against one of the day before (million cycles; "true misses" from a
+16 KiB 4-way cache with 32-byte lines put into a private copy of the emulator):
+
+| | By the model | By true misses |
+|---|---:|---:|
+| `output_main` | +26 | +1.8 |
+| The whole phone | +148 (1.9 %) | about +32 (0.4 %) |
+
+The number of instructions was the same. The decoder has the lowest priority, so its elapsed time grew by 10 %
+in the model and not at all with the cache.
+
 ## What should happen
 
 The ARM926EJ-S fetches at most a couple of words past a branch (ARM926EJ-S TRM, DDI 0198, "Caches
 and write buffer"). The span should end at any instruction that writes PC unconditionally: in ARM
 state `ldr pc`, `ldm … {pc}` with any base, data processing with Rd = 15, `bl`/`blx`, `bx`/`bxj`; in
 Thumb state `pop {pc}`, `bx`, `blx`, `b`, `bl` pairs, `mov pc`/`add pc`.
+
+A line that the calling block has just paid for shouldn't be charged again after the return.
 
 ## Minimal reproducer
 
@@ -45,5 +61,6 @@ Thumb state `pop {pc}`, `bx`, `blx`, `b`, `bl` pairs, `mov pc`/`add pc`.
 ## Effect on FW89
 
 Java speed is judged in the default mode; memory-timing figures are read as "I-cache pressure,
-overstated". Code isn't reordered to suit the model. The stock's memory-timing JBenchmark score
+overstated". Code isn't reordered to suit the model. `playback-aac` can run dry under its
+`hold` load (a thread of higher priority keeps the CPU) for this reason. The stock's memory-timing JBenchmark score
 (2223, stock-java.md fact 11) carries the same error for its own layout.

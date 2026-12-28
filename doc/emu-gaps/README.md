@@ -84,7 +84,7 @@ Memory-timing mode (`PMB887X_MEMORY_TIMING=1`):
 | [memory-timing-uncached-nor-copies](2026-12-06-memory-timing-uncached-nor-copies.md) | Copies from uncached NOR cost as much as cached SDRAM |
 | [memory-timing-uncached-code-fetch](2026-12-06-memory-timing-uncached-code-fetch.md) | Code in uncached NOR costs as much as cached code |
 | [nor-wait-states-not-modelled](2026-12-17-nor-wait-states-not-modelled.md) | A flash line fill ignores wait states and burst mode |
-| [fetch-span-indirect-jumps](2026-12-11-fetch-span-indirect-jumps.md) | Code after an indirect jump counts as fetched, so interpreters are overcharged |
+| [fetch-span-indirect-jumps](2026-12-11-fetch-span-indirect-jumps.md) | Code after an indirect jump counts as fetched, so interpreters are overcharged, and cold code with many calls |
 
 ### Power, clocks and keypad
 
