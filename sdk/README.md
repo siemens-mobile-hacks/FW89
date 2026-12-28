@@ -103,7 +103,7 @@ few functions `sdk/exports-firmware.txt` lists.
 | `package.h`, `abi.h` | The manifest macros of a loadable module, including `FW89_FILE_EXTENSION` ([guide.md](guide.md)), and the structure versions they record (generated) |
 | `program.h` | Running `.elf` files: a console program with its stdin and stdout on pipes, a UI app, what kind a file is |
 | `t9.h` | The personal T9 dictionary: read, add and delete words |
-| `icons.h` | The icon set (Phosphor), `FW89_ICON_FILL` for the filled weight |
+| `icons.h` | The icon set (Phosphor), `FW89_ICON_FILL` for the filled weight. At `FW89_ICONSIZE_HERO` and in `fw89_empty` most come from the default package `icons`; without it the menu's size is drawn in the same space |
 | `canvas.h` | RGB565 surfaces (`fw89_surface_new`, fill, blit, line), `fw89_rgb`, theme colours as RGB565; a surface is shown with `fw89_el_image` and `fw89_el_refresh` |
 | `theme.h` | The colour schemes: list, the one in use, apply, a colour by its token ([../doc/ui/themes.md](../doc/ui/themes.md)) |
 | `contacts.h` | The phone's contacts: list, search, read, save, delete, birthdays, whose number, .vcf import and export, and a list to choose a number from. |

@@ -196,7 +196,8 @@ foreach(board el71 s75)
 	set(schemes "${CMAKE_CURRENT_BINARY_DIR}/schemes-${board}")
 	set(icon_rom "${CMAKE_CURRENT_BINARY_DIR}/icon-rom-${board}")
 	fw89_icon_packs(rom_packs "${icon_rom}" ${board})
-	add_custom_target(ui_icon_packs_${board} DEPENDS ${rom_packs})
+	fw89_ui_large_icons("${icon_rom}/large.icons" "${gen}" ${board})
+	add_custom_target(ui_icon_packs_${board} DEPENDS ${rom_packs} "${icon_rom}/large.icons")
 	add_dependencies(${sname} ui_icon_packs_${board})
 	target_compile_definitions(${sname} PRIVATE _POSIX_C_SOURCE=200809L _DEFAULT_SOURCE
 		SCHEMES_DIR="${schemes}" ICONS_DIR="${schemes}/icons" ICONS_ROM_DIR="${icon_rom}")
@@ -321,7 +322,8 @@ foreach(board el71 s75)
 		${ui_link})
 	add_test(NAME ui.icon_art_clean.${board} COMMAND "${CMAKE_COMMAND}" -E rm -rf "${iart}")
 	add_test(NAME ui.icon_art.${board} COMMAND ${iname} --walk "${FW89_ROOT}/test/ui/icon-art.walk"
-		--root "${FW89_ROOT}" --out "${CMAKE_CURRENT_BINARY_DIR}/shots-${board}")
+		--root "${FW89_ROOT}" --out "${CMAKE_CURRENT_BINARY_DIR}/shots-${board}" --prefix icon-art-
+		--goldens "${CMAKE_CURRENT_SOURCE_DIR}/goldens/${board}")
 	set_tests_properties(ui.icon_art_clean.${board} PROPERTIES FIXTURES_SETUP icon_art_${board})
 	set_tests_properties(ui.icon_art.${board} PROPERTIES FIXTURES_REQUIRED icon_art_${board}
 		ENVIRONMENT "ASAN_OPTIONS=detect_leaks=0:exitcode=99;UBSAN_OPTIONS=print_stacktrace=1:halt_on_error=1:exitcode=98")
@@ -1038,6 +1040,8 @@ set_tests_properties(ui.test_storage_question ui.test_storage_question_sgold ui.
 add_test(NAME ui.strings_check COMMAND "${FW89_PYTHON}" "${FW89_ROOT}/tools/i18n/gen_strings.py" --check)
 add_test(NAME ui.string_buffers_check COMMAND "${FW89_PYTHON}" "${FW89_ROOT}/tools/i18n/check_buffers.py")
 add_test(NAME ui.icons_check COMMAND "${FW89_PYTHON}" "${FW89_ROOT}/tools/ui/gen_icons.py" --check)
+add_test(NAME ui.large_icons_check COMMAND "${FW89_PYTHON}" "${FW89_ROOT}/tools/ui/large_icons.py" --check)
+add_test(NAME ui.test_large_icons COMMAND "${FW89_PYTHON}" "${CMAKE_CURRENT_SOURCE_DIR}/test_large_icons.py")
 add_test(NAME ui.pixel_icons_check COMMAND "${FW89_PYTHON}" "${FW89_ROOT}/tools/ui/gen_pixel_icons.py" --check)
 add_test(NAME ui.icon_packs_check COMMAND "${FW89_PYTHON}" "${FW89_ROOT}/tools/ui/icon_packs.py" --check)
 add_test(NAME ui.glyphs_check COMMAND "${FW89_PYTHON}" "${FW89_ROOT}/tools/fonts/check_glyphs.py")

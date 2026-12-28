@@ -1085,6 +1085,19 @@ static void fail(const char *walk, int lineno, const char *what) {
 	failures++;
 }
 
+static void check_large_icons(const char *walk, int lineno) {
+	char what[400];
+	if (!ui_icon_lost[0])
+		return;
+	snprintf(what, sizeof(what),
+	        "FW89 drew the icon \"%s\" at the hero size, which the image lacks: "
+	        "tools/ui/large_icons.py didn't find the use. Name it in [use] of "
+	        "assets/icons/large.toml: \"FILE.c: THE ICON'S ARGUMENT\" = [\"%s\"]",
+	        ui_icon_lost, ui_icon_lost);
+	fail(walk, lineno, what);
+	ui_icon_lost[0] = '\0';
+}
+
 static bool glyph_metrics(void) {
 	struct fw89_glyph g;
 	for (int style = FW89_TEXT_CAPTION; style <= FW89_TEXT_BODY_STRONG; ++style) {
@@ -1174,6 +1187,7 @@ int main(int argc, char *argv[]) {
 	int lineno = 0, shots = 0;
 	while (fgets(line, sizeof(line), f)) {
 		char *av[16], msg[1200];
+		check_large_icons(walk, lineno);
 		lineno++;
 		char *hash = strstr(line, " #");
 		if (line[0] == '#')
@@ -1672,6 +1686,7 @@ int main(int argc, char *argv[]) {
 			fail(walk, lineno, "bad line");
 		}
 	}
+	check_large_icons(walk, lineno);
 	fclose(f);
 	lv_mem_monitor_t mon;
 	lv_mem_monitor(&mon);

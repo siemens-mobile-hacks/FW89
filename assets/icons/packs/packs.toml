@@ -10,7 +10,8 @@
 
 # The sets' batteries have at most three bars: one up to 50 %, two up to 80 %, three above.
 
-# Pixels a side, by the places they are drawn at (doc/ui/icon-packs.md, "Icons and sizes").
+# Pixels a side, by the places they are drawn at (doc/ui/icon-packs.md, "Icons and sizes"). The hero
+# size is of the system icons that FW89 draws large, as tools/ui/large_icons.py finds them.
 [sizes.regular]
 apps = [16, 20, 40]
 system = [16, 20]
@@ -22,12 +23,6 @@ apps = [12, 14, 24]
 system = [12, 14]
 status = [12]
 hero = 32
-
-# System icons that are also drawn large: empty lists, progress, the USB screen, the lock.
-[hero]
-icons = ["battery-medium", "calendar-blank", "cards", "file", "file-image", "file-text",
-	"folder-open", "globe", "hourglass", "images", "info", "lock-simple", "music-note",
-	"music-notes", "play", "queue", "sim-card", "squares-four", "trash", "usb", "user", "warning", "x"]
 
 [set.tango]
 name = "Tango"
