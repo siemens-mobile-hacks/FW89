@@ -65,41 +65,14 @@ INFO = re.compile(r'power-info: sleep order=(\S+) sleeps=(\d+) early=(\d+) frame
                   r'(\d+) failed=(\d+) late=(\d+) worst=(\d+) us stopped=([^\r\n]*)\r?\n')
 
 
-class Phone:
-    def __init__(self, name, case, flash, work, *extra):
-        self.name, (phone, rf, self.order) = name, CASES[case]
-        board = work / f'{name}.toml'
-        base, inputs = emu.DERIVED.get(f'siemens-{phone}', (f'siemens-{phone}', {}))
-        # The emulator's SK65 has a data cable for good, with which no phone sleeps.
-        base = device_of(phone, work) if phone == 'sk65' else emu.emulator_boards() / f'{base}.toml'
-        base = os.path.relpath(base, work)
-        inputs = {**inputs, **({} if rf is None else {'HW_DET_RF_TYPE': rf})}
-        pins = ''.join(['\n[gpio.inputs]\n'] + [f'{k} = {v}\n' for k, v in inputs.items()]) if inputs else ''
-        board.write_text(f'[board]\nextends = "{base}"\n{pins}')
-        self.con = Console(name)
-        run(*EMU, 'start', name, '--device', str(board), '--flash', flash, '--rw', '--serial', '--sim', 'none',
-            '--battery', '4000', *extra)
+class Watched:
+    """A running phone, read by its console and its trace (--trace-io SCCU,CGU,GPIO,PMIC --trace-time)."""
 
-    def ready(self, start=0):
-        wait(self.con, r'fw89_main: ui 0', start, 240)
-        self.radio_off()
-        self.ask('powerd set backlight 5', r'powerd: set 0')
-
-    def radio_off(self):
-        """The cases are the sleep's own: test/emu/sgold_rf_test.py has it between paging blocks."""
-        self.ask('radio off', r'radio: off 0')
+    def __init__(self, name):
+        self.name, self.con = name, Console(name)
 
     def ask(self, line, answer, timeout=30):
         return command(self.con, line, answer, timeout)
-
-    def info(self):
-        m = self.ask('power-info', INFO.pattern)
-        return {'order': m[1], 'stopped': m[11],
-                **{k: int(m[i]) for k, i in (('sleeps', 2), ('early', 3), ('failed', 8), ('late', 9), ('worst', 10))}}
-
-    def clocks(self):
-        m = self.ask('time', r'time: now=(\d+) rtc=(\d+) state')
-        return int(m[1]), int(m[2])
 
     def trace(self, since=0.0):
         """([(asked, asleep at, awake at, slept)], CGU_CON1's values, PM_WADOG's edges), and the last time."""
@@ -136,6 +109,47 @@ class Phone:
         with open(self.con.log.parent / 'trace.log', 'rb') as f:
             levels = [(float(m[1]), int(m[2], 16)) for m in filter(None, map(KEYPAD.match, f))]
         return [(a, b) for (a, level), (b, _) in zip(levels, levels[1:]) if level and a >= since]
+
+    def asleep(self, seconds):
+        """(how much of the next SECONDS the phone sleeps in %, its sleeps)."""
+        self.rest(5)
+        since = self.now()
+        self.rest(seconds)
+        sleeps, _, _, last = self.trace(since)
+        return 100 * sum(s[2] - s[1] for s in sleeps) / (last - since), sleeps
+
+class Phone(Watched):
+    def __init__(self, name, case, flash, work, *extra):
+        super().__init__(name)
+        phone, rf, self.order = CASES[case]
+        board = work / f'{name}.toml'
+        base, inputs = emu.DERIVED.get(f'siemens-{phone}', (f'siemens-{phone}', {}))
+        # The emulator's SK65 has a data cable for good, with which no phone sleeps.
+        base = device_of(phone, work) if phone == 'sk65' else emu.emulator_boards() / f'{base}.toml'
+        base = os.path.relpath(base, work)
+        inputs = {**inputs, **({} if rf is None else {'HW_DET_RF_TYPE': rf})}
+        pins = ''.join(['\n[gpio.inputs]\n'] + [f'{k} = {v}\n' for k, v in inputs.items()]) if inputs else ''
+        board.write_text(f'[board]\nextends = "{base}"\n{pins}')
+        run(*EMU, 'start', name, '--device', str(board), '--flash', flash, '--rw', '--serial', '--sim', 'none',
+            '--battery', '4000', *extra)
+
+    def ready(self, start=0):
+        wait(self.con, r'fw89_main: ui 0', start, 240)
+        self.radio_off()
+        self.ask('powerd set backlight 5', r'powerd: set 0')
+
+    def radio_off(self):
+        """The cases are the sleep's own: test/emu/sgold_rf_test.py has it between paging blocks."""
+        self.ask('radio off', r'radio: off 0')
+
+    def info(self):
+        m = self.ask('power-info', INFO.pattern)
+        return {'order': m[1], 'stopped': m[11],
+                **{k: int(m[i]) for k, i in (('sleeps', 2), ('early', 3), ('failed', 8), ('late', 9), ('worst', 10))}}
+
+    def clocks(self):
+        m = self.ask('time', r'time: now=(\d+) rtc=(\d+) state')
+        return int(m[1]), int(m[2])
 
     def stop(self):
         subprocess.run([*EMU, 'stop', self.name], cwd=ROOT, stdout=subprocess.DEVNULL)
@@ -257,11 +271,7 @@ def bluetooth(name, case, flash, work):
             while not (chip.asleep and chip.sleeps >= times):
                 require(time.monotonic() < end, f'the controller slept {chip.sleeps} times, not {times}')
                 time.sleep(.2)
-            phone.rest(5)
-            since = phone.now()
-            phone.rest(20)
-            sleeps, _, _, last = phone.trace(since)
-            share = 100 * sum(s[2] - s[1] for s in sleeps) / (last - since)
+            share, _ = phone.asleep(20)
             require(share >= ASLEEP_PCT, f'{share:.1f} % asleep with Bluetooth on')
             return share
         try:

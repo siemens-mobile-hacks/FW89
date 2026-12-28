@@ -18,7 +18,6 @@ import struct
 import subprocess
 import sys
 import threading
-import time
 
 from sgold_shell import EMU, ROOT, require, run, wait
 from sgold_gsmnet import options, phone_on_network

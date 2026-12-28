@@ -5,7 +5,6 @@
 The first start changes the PIN and PIN2, blocks PIN2 and unblocks it with PUK2, and spends the
 PIN's tries until the PUK is asked for. The second finds the PIN off: the card gives no code a try.
 What is wrong in form costs nothing, and the console shows none of the codes."""
-import argparse
 import json
 import re
 import sys
@@ -13,8 +12,7 @@ import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(ROOT / 'third_party/siegsm/test/emu'))
-from gsmnet_pair import Phone, Failure, check, emu, flash_for  # noqa: E402
+from sim_phone import Phone, Failure, check, emu, device, flash_for, options, parse
 
 PIN, NEW_PIN, WRONG = '7391', '64825', '9173'
 PIN2, NEW_PIN2, LAST_PIN2 = '2846', '395174', '58203'
@@ -24,7 +22,7 @@ KEYS = {'*': 'kp_multiply', '#': 'kp_divide'}
 
 def start(args, label, flash, storage):
     phone = Phone(f'{args.name}-{label}', args.board, '1000', flash)
-    check(emu, 'start', phone.name, '--device', 'siemens-' + args.board, '--flash', flash,
+    check(emu, 'start', phone.name, '--device', device(args), '--flash', flash,
           '--serial', '--sim', 'virtual', '--sim-storage', str(storage), '--gsm', 'cell')
     return phone
 
@@ -124,13 +122,8 @@ def exercise(args, flash, storage):
 
 
 def main():
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--board', required=True, choices=['el71', 'e71', 's75', 's68'])
-    parser.add_argument('--name', default='sim-code')
-    source = parser.add_mutually_exclusive_group(required=True)
-    source.add_argument('--flash', type=Path)
-    source.add_argument('--no-build', action='store_true')
-    args = parser.parse_args()
+    parser = options(__doc__, 'sim-code')
+    args = parse(parser)
     storage = ROOT / 'build' / f'{args.name}-{args.board}-sim.json'
     storage.parent.mkdir(exist_ok=True)
     try:

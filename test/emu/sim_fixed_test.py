@@ -2,15 +2,13 @@
 # SPDX-License-Identifier: MIT
 """A SIM with fixed dialling on: the simulated card invalidates its IMSI and location at the start.
 The phone registers all the same, calls what the card's list allows, and refuses the rest."""
-import argparse
 import json
 import sys
 import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(ROOT / 'third_party/siegsm/test/emu'))
-from gsmnet_pair import Phone, Failure, check, emu, flash_for  # noqa: E402
+from sim_phone import Phone, Failure, check, emu, device, flash_for, options, parse
 
 KEYS = {'*': 'kp_multiply', '#': 'kp_divide'}
 
@@ -36,7 +34,7 @@ def exercise(args, flash, storage):
                '3F00/7F10/6F3B': dict(records=records)})))
     phone = Phone(args.name, args.board, '1000', flash)
     try:
-        check(emu, 'start', phone.name, '--device', 'siemens-' + args.board, '--flash', flash,
+        check(emu, 'start', phone.name, '--device', device(args), '--flash', flash,
               '--serial', '--sim', 'virtual', '--sim-storage', str(storage), '--gsm', 'cell')
         phone.wake()
         phone.await_line('telephony: fixed dialling: 1 numbers', timeout=120)
@@ -60,13 +58,8 @@ def exercise(args, flash, storage):
 
 
 def main():
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--board', required=True, choices=['el71', 'e71', 's75', 's68'])
-    parser.add_argument('--name', default='sim-fixed')
-    source = parser.add_mutually_exclusive_group(required=True)
-    source.add_argument('--flash', type=Path)
-    source.add_argument('--no-build', action='store_true')
-    args = parser.parse_args()
+    parser = options(__doc__, 'sim-fixed')
+    args = parse(parser)
     storage = ROOT / 'build' / f'{args.name}-{args.board}-sim.json'
     storage.parent.mkdir(exist_ok=True)
     try:

@@ -14,6 +14,7 @@ tools/re/sgold_l1_trace.py and sgold_call_trace.py; on a loaded host it slows th
 base station gives up (doc/emu-gaps/2026-12-16-gsm-trx-clock-skew.md)."""
 from pathlib import Path
 import re
+import struct
 import subprocess
 import sys
 import tempfile
@@ -29,6 +30,7 @@ from gsmnet_audio import RATE, amplitude, left_channel
 
 UP, DOWN = 1000, (697, 1209)  # Hz, the microphone's and the network's
 TALK_S = 8
+CALLER = b'1002'
 START_S = 2  # until both directions are open
 
 
@@ -46,6 +48,54 @@ class Talker(gsmnet_mncc.AnsweringEndpoint):
             with self.lock:
                 self.heard.append(packet[12:])
             sock.send(packet[:12] + self.encoder.frame(ord('1')))
+
+
+class Caller(Talker):
+    """Also calls the phone."""
+
+    calling = False
+
+    def call(self, number):
+        data = bytearray(gsmnet_mncc.HELLO[2])
+        struct.pack_into('=I', data, 8, 0x07)  # bearer capability, called and calling number
+        # Speech, full rate only: transfer, mode, coding, radio, CTM, versions.
+        struct.pack_into('=13i', data, 12, 0, 0, 0, 1, 0, 0, *[-1] * 7)
+        for i, digits in enumerate((number.encode(), CALLER)):
+            struct.pack_into('=4i33s', data, gsmnet_mncc.HELLO[4] + 52 * i, 0, 1, 0, 0, digits)
+        self.new_call()
+        self.calling, self.ref = True, self.remote
+        self.send(gsmnet_mncc.SETUP_REQ, self.ref, data)
+
+    def new_call(self):
+        self.calling, self.ref = False, None
+        self.connected.clear()
+        self.released.clear()
+        with self.lock:
+            self.heard.clear()
+
+    def hang_up(self):
+        data = bytearray(gsmnet_mncc.HELLO[2])
+        struct.pack_into('=I', data, 8, 0x20)  # MNCC_F_CAUSE
+        struct.pack_into('=5i', data, gsmnet_mncc.HELLO[4] + 4 * 52, 0, 3, 0, 0, 16)  # coding GSM, normal clearing
+        self.send(gsmnet_mncc.DISC_REQ, self.ref, data)
+
+    def message(self, packet):
+        if not self.calling:
+            super().message(packet)
+            return
+        kind, ref = struct.unpack_from('=II', packet)
+        if ref != self.ref:
+            return
+        if kind == gsmnet_mncc.RTP_CREATE and not self.media:
+            self.attach(ref, packet)
+        elif kind == gsmnet_mncc.SETUP_CNF:
+            self.send(gsmnet_mncc.COMPLETE_REQ, ref)
+            self.connected.set()
+        elif kind == gsmnet_mncc.DISC_IND:
+            self.send(gsmnet_mncc.REL_REQ, ref, packet)
+        elif kind in (gsmnet_mncc.REL_IND, gsmnet_mncc.REL_CNF, gsmnet_mncc.REJ_IND):
+            self.disconnect()
+            self.released.set()
 
 
 def tone(samples, rate, frequency):

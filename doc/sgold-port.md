@@ -48,6 +48,18 @@ Every one of the 16 phones has a USB device and lends its disk, and the card, to
 | S65 | – | start, card, charging, sound, MIDI |
 | The others | – | start, screen, keys, light, battery level, vibrator, sound and switch-off (`test/emu/phone_smoke.py`) |
 
+### Telephony in the emulator
+
+From `scripts/check.sh` ([gsm.md](gsm.md)); the third row by hand (`test/emu/sim_puk_test.py --board s66 --phone
+cx70`, `sim_menu_test.py`). None of the phones has been on a live network.
+
+| Phones | Proven |
+|---|---|
+| S66 | registration with a PIN and without, calls both ways, messages both ways, the network's time, GSM off and on, switch-off with a detach, pages over GPRS, the PUK, the card's menu, its data and messages, fixed dialling, the camera while registered |
+| S66, S65, SP65, CX75, M75, SK65 | with Bluetooth on: sleep between the paging blocks, a message, a call with sound, and the controller's calls in between |
+| CX70, C75, CX75, SK65 | the PIN, the PUK and the card's menu |
+| C75, S65, CX70 | registration with the stock's radio programs; the C75 a call with sound |
+
 The battery's level, charging, the vibrator and sound work on all of them ([hardware
 coverage](hw/coverage.md)). On a phone no board knows, the battery can't be read (powerd answers
 `-19`), and there is no sound.

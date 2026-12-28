@@ -10,9 +10,12 @@ copy of each phone's stock:
          gives a picture: no hang and no crash in the view, a photo and leaving
   sp65   no camera: the menu's Camera key does nothing
 
+--gsm: the same while registered on the emulator's own cell. The phone must stay registered, layer 1 must miss
+no frame, and the free memory with the Camera open is printed.
+
 Pictures are tested on the host (test_sgold_camera) and by tools/re/sgold_camera_compare.py.
 
-  test/emu/sgold_camera.py --board s66 --name N [--no-build] [--only s66,cx65]
+  test/emu/sgold_camera.py --board s66 --name N [--no-build] [--only s66,cx65] [--gsm]
 """
 import argparse
 from concurrent.futures import ThreadPoolExecutor
@@ -33,11 +36,13 @@ VIDEOS = [('0', 'mp4', 176, 144), ('1', 'mp4', 128, 96), ('0', 'avi', 176, 144)]
 
 
 class Phone:
-    def __init__(self, name, phone, flash):
+    def __init__(self, name, phone, flash, gsm):
         self.name, self.con = name, Console(name)
         run(*EMU, 'start', name, '--device', f'siemens-{phone}', '--flash', flash, '--rw', '--serial',
-            '--sim', 'none', '--gsm', 'off')
+            *([] if gsm else ['--sim', 'none', '--gsm', 'off']))
         wait(self.con, r'input: END released', timeout=100)
+        if gsm:
+            wait(self.con, r'telephony: registered \d+-\d+ signal [1-9]', timeout=300)
         self.command('test-cfg trace=1 noanim=1', 'test-cfg: OK')
 
     def command(self, line, answer, timeout=30):
@@ -61,13 +66,24 @@ class Phone:
         raise ValueError('no menu')
 
 
-def videos(phone, work):
+def stayed(phone):
+    m = phone.command('telephony report', r'telephony: timing late_frame=(\d+) late_mid=(\d+) late_commit=(\d+)')
+    text = phone.con.text()
+    require(m[1] == '0', m[0])
+    require(re.findall(r'telephony: (registered|searching|limited|no service|off)\b', text)[-1] == 'registered',
+            'no longer registered')
+    print(f'camera {phone.name}: {m[0]}', flush=True)
+
+
+def videos(phone, work, gsm):
     out = []
     for size, kind, w, h in VIDEOS:
         m = phone.command(f'camera-record 3 {size} test 1 {kind}',
                           r'camera-record: (/data/\S+) (\d+) pictures[\s\S]*?camera-record: (PASS|FAIL) \S+', 120)
         require(m[3] == 'PASS' and int(m[2]) > 1, m[0])
         out.append((m[1], w, h))
+    if gsm:
+        stayed(phone)
     run(*EMU, 'stop', phone.name)
     for path, w, h in out:
         (work / 'file').unlink(missing_ok=True)
@@ -81,14 +97,14 @@ def videos(phone, work):
     return f'{len(out)} videos decode'
 
 
-def exercise(name, case, base, image, tmp):
+def exercise(name, case, base, image, tmp, gsm):
     work = tmp / case
     work.mkdir()
     flash = work / 'flash.bin'
     package(case, base.read_bytes(), image, flash)
     default_apps(flash)
     try:
-        phone = Phone(name, case, flash)
+        phone = Phone(name, case, flash, gsm)
         con = phone.con
         phone.menu()
         start = len(con.text())
@@ -101,13 +117,18 @@ def exercise(name, case, base, image, tmp):
             phone.key('4', r'ui: shown camera/\S*')
             wait(con, r'camera: none of the 2 sensors of this phone answers', start, 60)
             phone.key('f2', r'ui: shown menu', 60)
-            result = 'no sensor: said so and closed, ' + videos(phone, work)
+            result = 'no sensor: said so and closed, ' + videos(phone, work, gsm)
         else:
             phone.key('4', r'camera: viewfinder ready', 60)
+            if gsm:
+                emu.phone_sleep(name, 10)
+                print(f'camera {case} open: ' + phone.command('heap', r'heap used=[^\r\n]*')[0], flush=True)
             phone.key('kp_enter', r'camera: saving failed', 60)
             phone.key('f2', r'ui: shown menu', 60)
             wait(con, r'camera: off, ', start, 30)
             result = 'no pictures: photo refused, closed'
+            if gsm:
+                stayed(phone)
         require(not re.search(FAULT, con.text()), 'fault')
     finally:
         subprocess.run([*EMU, 'stop', name], cwd=ROOT, stdout=subprocess.DEVNULL)
@@ -120,6 +141,7 @@ def main():
     p.add_argument('--board', choices=['s66'], required=True)
     p.add_argument('--name', required=True)
     p.add_argument('--no-build', action='store_true')
+    p.add_argument('--gsm', action='store_true')
     p.add_argument('--only', help='comma-separated phones')
     a = p.parse_args()
     if not a.no_build:
@@ -134,7 +156,7 @@ def main():
     with tempfile.TemporaryDirectory(dir=ROOT / 'build') as tmp, ThreadPoolExecutor() as pool:
         def one(case):
             try:
-                return exercise(f'{a.name}-{case}', case, dumps[case], image, Path(tmp))
+                return exercise(f'{a.name}-{case}', case, dumps[case], image, Path(tmp), a.gsm)
             except (OSError, ValueError, subprocess.CalledProcessError) as exc:
                 failures.append(case)
                 return f'camera {case} FAILED {exc}'
