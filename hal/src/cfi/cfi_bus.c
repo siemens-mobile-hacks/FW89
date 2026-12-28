@@ -37,7 +37,8 @@ static volatile uint32_t g_last_put;
 static volatile bool g_recovering;
 #endif
 
-HAL_RAMFUNC uint32_t cfi_irq_mask(void) {
+/* Inlining saves two calls per halfword while the buffer load holds IRQs masked. */
+static HAL_ALWAYS_INLINE uint32_t mask_interrupts(void) {
 	uint32_t cpsr = 0;
 
 #ifdef __arm__
@@ -48,13 +49,21 @@ HAL_RAMFUNC uint32_t cfi_irq_mask(void) {
 	return cpsr;
 }
 
-HAL_RAMFUNC void cfi_irq_restore(uint32_t cpsr) {
+static HAL_ALWAYS_INLINE void restore_interrupts(uint32_t cpsr) {
 	g_sequence--;
 #ifdef __arm__
 	__asm__ volatile("msr cpsr_c, %0" : : "r"(cpsr) : "memory");
 #else
 	(void)cpsr;
 #endif
+}
+
+HAL_RAMFUNC uint32_t cfi_irq_mask(void) {
+	return mask_interrupts();
+}
+
+HAL_RAMFUNC void cfi_irq_restore(uint32_t cpsr) {
+	restore_interrupts(cpsr);
 }
 
 HAL_RAMFUNC bool cfi_irq_waiting(uint32_t cpsr) {
@@ -142,12 +151,12 @@ HAL_RAMFUNC __attribute__((noinline)) void hal_cfi_put(uint32_t addr, uint16_t v
 	if (!ok && !recovers(value))
 		hal_panic("cfi: 0x%04x to 0x%08lx refused: outside the writable flash", value,
 		        (unsigned long)addr);
-	uint32_t s = cfi_irq_mask();
+	uint32_t s = mask_interrupts();
 	uint32_t buscon = EBU_BUSCON(cs);
 
 	g_last_put = addr;
 	EBU_BUSCON(cs) = buscon & ~EBU_BUSCON_WRITE;
 	CFI_STORE16(addr, value);
 	EBU_BUSCON(cs) = buscon;
-	cfi_irq_restore(s);
+	restore_interrupts(s);
 }
