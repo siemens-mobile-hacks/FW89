@@ -388,7 +388,7 @@ static int preview_capture(
 	if (fw89_board()->w2182) {
 		*frame = preview;
 		int rc = capture(g, frame, false);
-		*ended = hal_time_us();
+		*ended = rc ? hal_time_us() : hal_camera_bridge_view_time();
 		return rc;
 	}
 #endif

@@ -17,6 +17,8 @@ int hal_camera_bridge_open(struct siecamera *camera);
 void hal_camera_bridge_close(void);
 int hal_camera_bridge_capture(struct siecamera *camera, const struct siecamera_geometry *g,
         uint8_t *frame, volatile bool *abort);
+/* When the sensor gave the middle of the last viewfinder picture (hal_time_us). */
+uint64_t hal_camera_bridge_view_time(void);
 /* A still as the bridge's own encoder makes it: the entropy-coded data of a baseline JPEG, 4:2:0,
  * up to its EOI marker, in a buffer for hal_dma_free. All components use the standard's Huffman
  * tables for luma; reciprocals are 256 / the divisors in zigzag order, for luma and chroma.

@@ -230,6 +230,7 @@ static void power(bool on, bool micron) {
 static bool viewing;       /* a viewfinder picture is under way or waits in memory */
 static bool view_set;      /* the path stands as the last viewfinder picture left it */
 static uint64_t viewed_at; /* its start */
+static uint64_t view_middle;
 static unsigned views; /* since the camera opened */
 static enum {
 	SENSOR_VIEW,
@@ -383,6 +384,8 @@ static int copy_frame(uint32_t base, unsigned w, unsigned h, uint8_t *frame, vol
 
 /* A picture left from before a pause would show the past. */
 #define VIEW_OLD_US 500000u
+/* The sensor's frame, 15 a second (doc/hw/s75-camera.md). */
+#define VIEW_PERIOD_US 66400u
 
 static void view_next(void) {
 	if (view_set)
@@ -450,6 +453,10 @@ static int view_frame(uint8_t *frame, volatile bool *abort) {
 	if (ret)
 		return ret;
 	uint64_t start = hal_time_us();
+	/* The picture may have waited here since soon after its start, while the last one was drawn or
+	 * written to the card. It is the next whole frame, half a period away on average. */
+	uint64_t latest = start - VIEW_PERIOD_US / 2, middle = viewed_at + VIEW_PERIOD_US;
+	view_middle = r.us > 2000 || middle > latest ? latest : middle;
 	ret = copy_frame(W2182_VIEW_BASE, 320, 240, frame, abort);
 	if (!ret) {
 		views++;
@@ -569,6 +576,10 @@ static int still_frame(struct siecamera *c, unsigned w, unsigned h, volatile boo
 	}
 	check_memory("after still", false);
 	return ret;
+}
+
+uint64_t hal_camera_bridge_view_time(void) {
+	return view_middle;
 }
 
 int hal_camera_bridge_capture(struct siecamera *c, const struct siecamera_geometry *g,
