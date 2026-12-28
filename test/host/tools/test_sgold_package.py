@@ -211,6 +211,23 @@ class Full(unittest.TestCase):
         with self.assertRaises(ValueError):
             universal.files(self.image, 'FW89', apps[1:])
 
+    def test_universal_layouts_b(self):
+        """The other phones' file: in a part of the apps area of each, and in no volume of a stock."""
+        name = f'FW89_Agave-FFmpeg-only_{universal.APPS_B_PHONES}_From_00E0.bin'
+        size = universal.APPS_B[1] - universal.APPS_B[0]
+        self.assertEqual(universal.files(self.image, 'FW89', None, b'b' * size)[name],
+                         (0xE00000, b'b' * size))
+        phones = {b for b, maps in boardgen.R65_MAPS.items() if 'a' not in maps}
+        self.assertEqual({p.lower() for p in universal.APPS_B_PHONES.split('-')}, phones)
+        for name in {m for p in phones for m in boardgen.R65_MAPS[p]}:
+            self.assertIn(universal.APPS_B, boardgen.SGOLD_APPS[name])
+            for region, runs in boardgen.SGOLD_MAPS[name].items():
+                self.assertFalse([r for r in runs if r[0] < universal.APPS_B[1] and universal.APPS_B[0] < r[1]],
+                                 (name, region))
+        for bad in (b'', b'b' * 100, b'b' * (size + 0x20000)):
+            with self.assertRaises(ValueError):
+                universal.files(self.image, 'FW89', None, bad)
+
     def test_universal_check(self):
         with mock.patch.object(universal, 'bootcore_hook') as hook, \
                 mock.patch.object(universal, 'stock_map', return_value={}) as smap, \

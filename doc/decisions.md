@@ -1516,6 +1516,11 @@ area and of the drive that fit the phone, on the NewSGold and SGOLD phones alike
   stamp in every record tells which copy of a package belongs to the file that was flashed last.
 - **The steps are the chip's partitions,** 8 MiB on the EL71, E71 and S68 and 2 MiB on the S75 and SGOLD:
   a border inside one would stop code while `/data` is written.
+- **The SGOLD layouts B have 11.375 MiB at least** (owner, 2026-12-27), so that the default packages fit
+  with Agave and FFmpeg. FW89's disk is 13.875 MiB there, more than the C75's stock volumes. A phone of these can't
+  install those two itself, so they come in a file for the cable, for the part of the area behind the firmware.
+  Its records get numbers from the clock, above any the phone gave: the file covers a part of the area
+  only, and an older copy elsewhere must lose.
 
 Details: [storage.md](storage.md#the-border-between-the-apps-area-and-data),
 [apps-store.md](apps-store.md#the-apps-area).

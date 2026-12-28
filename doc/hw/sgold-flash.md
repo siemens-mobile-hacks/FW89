@@ -101,7 +101,7 @@ path. After emulation repeat with `--verify` and the actual emulator copy as
    | Layout (map) | Spans |
    |---|---|
    | A (`a`) | 1000000–1800000 (8 MiB) |
-   | B (`b88`, `b72`, `b56`, `sk65`) | A0000–200000, 220000–800000 (7.375 MiB) |
+   | B (`b88`, `b72`, `b56`, `sk65`) | A0000–200000, 220000–800000, E00000–1200000 (11.375 MiB) |
 
    On layouts B 800000–840000 stays out: it shares FW89's body's partition. On layout A the S66's two
    audio sectors 1180000–11C0000 are apps area: every SGOLD image carries both resources and nothing
@@ -123,13 +123,13 @@ path. After emulation repeat with `--verify` and the actual emulator copy as
    | Layout (map) | Runs | Sectors | Raw size |
    |---|---|---:|---:|
    | A (`a`) | 20000–80000, A0000–200000, 260000–800000, E00000–FE0000, 1800000–2000000 | 138 | 17.25 MiB |
-   | B (`b88`, `b72`, `b56`) | 40000–80000, E00000–1FA0000 | 143 | 17.875 MiB |
-   | B (`sk65`) | 40000–80000, E00000–1FA0000, 2020000–4000000 | 398 | 49.75 MiB |
+   | B (`b88`, `b72`, `b56`) | 40000–80000, 1200000–1FA0000 | 111 | 13.875 MiB |
+   | B (`sk65`) | 40000–80000, 1200000–1FA0000, 2020000–4000000 | 366 | 45.75 MiB |
 
    It holds every block of the stock's FFS volumes and, on B, the unlisted 1F80000–1FA0000. The
    stock's EXIT stays out: the crash log is there ([exit-crashlog.md](exit-crashlog.md)). On layouts B the
-   stock leaves E00000 up to its first FFS block (1200000, 1400000 or 1600000) unused; with the
-   stock's volumes FW89 gives it to the apps area. The user can give the apps area part of the disk's last
+   stock leaves E00000 up to its first FFS block (1200000, 1400000 or 1600000) unused: up to 1200000 it is
+   apps area on all of them, and with the stock's volumes the rest is too. The user can give the apps area part of the disk's last
    run on any layout ([D154](../decisions.md)). 40000–80000 on B is stock code between EELITE
    and the startup sector, as 20000–80000 is on A. The SK65's second die's first block
    2000000–2020000 is erased in the dumps but in no table entry: it stays out.

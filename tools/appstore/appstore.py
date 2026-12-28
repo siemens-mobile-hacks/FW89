@@ -135,10 +135,11 @@ def items_in(data):
     return out
 
 
-def install(image, base, spans, core_text, packages, shift=0, extra=()):
+def install(image, base, spans, core_text, packages, shift=0, extra=(), first=0):
     """Installs PACKAGES (.elf, .so or .pkg89 paths) into IMAGE (a bytearray of the flash from BASE)
     in its SPANS ([(start, size, block, readonly)]); returns storetool's output. The records get a
-    stamp of the core and the packages: the phone prefers them to copies another file left above it."""
+    stamp of the core and the packages: the phone prefers them to copies another file left above it. FIRST: the
+    first record's number, for a file that covers only a part of the area."""
     tool = storetool()
     with tempfile.TemporaryDirectory(prefix='appstore-') as tmp:
         tmp = Path(tmp)
@@ -175,7 +176,7 @@ def install(image, base, spans, core_text, packages, shift=0, extra=()):
         stamp = zlib.crc32(core_text.encode())
         for pkg in packages:
             stamp = zlib.crc32(Path(pkg).read_bytes(), stamp)
-        args += ['--stamp', hex(stamp or 1)]
+        args += ['--stamp', hex(stamp or 1), '--first', str(first)]
         p = subprocess.run(args + (cmds or ['list']), capture_output=True, text=True)
         if p.returncode:
             raise RuntimeError(f'storetool failed:\n{p.stdout}{p.stderr}')

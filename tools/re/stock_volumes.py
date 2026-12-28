@@ -37,10 +37,10 @@ MODEL_AT = 0x210
 SECTOR = 0x20000
 # The apps area's windows (D111; one run, D114) per layout, flash offsets, end excluded: on layout A
 # (EELITE at FE0000) the space above the flash partitions holding FW89's code, below the FFS; on
-# layouts B the stock code around FW89's boot window, up to the partition of FW89's body (0x800000).
-# Layout B's space from FW89's body's end to the stock's volumes is FW89's disk (SGOLD_DISK), not apps
-# area. The S66's audio sectors (1180000-11C0000) are apps area: nothing reads them.
-APPS_WINDOWS = {'a': ((0x1000000, 0x1800000),), 'b': ((0xA0000, 0x800000),)}
+# layouts B the stock code around FW89's boot window, up to the partition of FW89's body (0x800000),
+# and from the body's end to the lowest FFS block of any of them (0x1200000). The S66's audio sectors
+# (1180000-11C0000) are apps area: nothing reads them.
+APPS_WINDOWS = {'a': ((0x1000000, 0x1800000),), 'b': ((0xA0000, 0x800000), (0xE00000, 0x1200000))}
 
 
 def _name(data, ptr):

@@ -146,9 +146,10 @@ class HardwareKit(unittest.TestCase):
             image = root / 'build/sgold-132x176/fw89-sgold-132x176.img'
             image.write_bytes(b'image')
             (root / 'sgold-132x176-apps.bin').write_bytes(b'apps')
+            (root / 'sgold-132x176-apps-b.bin').write_bytes(b'apps b')
 
-            def install(data, stem, apps):
-                self.assertEqual((data, apps), (b'image', b'apps'))
+            def install(data, stem, apps, apps_b):
+                self.assertEqual((data, apps, apps_b), (b'image', b'apps', b'apps b'))
                 return {f'{stem}_Firmware_From_0084.bin': (0x840000, b'body'),
                         'FW89_SGOLD_Start-1_From_0008.bin': (0x80000, b'start')}
 

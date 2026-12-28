@@ -40,7 +40,7 @@ firmware into the app, which is all an FW89 app is.
 | EL71, E71, S68, C81 | A0800000 | 16 MiB | 24 MiB |
 | S75 | A0800000 | 16 MiB | 22 MiB |
 | SGOLD layout A (S66, S65, …) | flash offset 1000000–1800000 and on | 8 MiB | 14 MiB |
-| SGOLD layouts B (C75, CX75, …) | A0000–200000 and 220000–800000, then from E00000 | 7.375 MiB | 17.375 MiB |
+| SGOLD layouts B (C75, CX75, …) | A0000–200000, 220000–800000 and E00000–1200000 and on | 11.375 MiB | 17.375 MiB |
 
 - It ends where `/data` starts. The user chooses that in Settings → Storage → Erase drives, and with
   the stock's volumes it has all they leave unused

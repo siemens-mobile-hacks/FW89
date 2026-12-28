@@ -192,10 +192,10 @@ and 9 and [hw/sgold-ffs.md](hw/sgold-ffs.md).
 | Kept: EEFULL | 220000–260000 | 1FC0000–2000000 |
 | Kept: stock partition table | 800000–840000 | 200000–220000, 800000–840000 |
 | FW89's windows | 80000–A0000 (the [Start](sgold-start.md), once per phone), 840000–E00000 | the same |
-| Apps area, at least | 1000000–1800000 (8 MiB) | A0000–200000 and 220000–800000 (7.375 MiB) |
-| Apps area, more of it | from 1800000 up to 1E00000 | from E00000 up to 1800000 |
+| Apps area, at least | 1000000–1800000 (8 MiB) | A0000–200000, 220000–800000 and E00000–1200000 (11.375 MiB) |
+| Apps area, more of it | from 1800000 up to 1E00000 | from 1200000 up to 1800000 |
 | The stock's EXIT, the [crash log](logs.md#where-a-panic-writes) | 200000–220000 | 1FA0000–1FC0000 |
-| FW89's own disk | 20000–80000, A0000–200000, 260000–800000, E00000–FE0000, 1800000–2000000: 138 sectors, 17.25 MiB | 40000–80000, E00000–1FA0000: 143 sectors, 17.875 MiB; the SK65 also 2020000–4000000 (398 sectors, 49.75 MiB) |
+| FW89's own disk | 20000–80000, A0000–200000, 260000–800000, E00000–FE0000, 1800000–2000000: 138 sectors, 17.25 MiB | 40000–80000, 1200000–1FA0000: 111 sectors, 13.875 MiB; the SK65 also 2020000–4000000 (366 sectors, 45.75 MiB) |
 
 - A0FE0000 is EELITE on layout A and a sector of the apps area or the disk on layouts B, so the page
   tables map it writable at start and the storage makes it read-only unless it finds a layout B. The
@@ -208,7 +208,7 @@ and 9 and [hw/sgold-ffs.md](hw/sgold-ffs.md).
 - **The border** ([D154](decisions.md)) lies in the disk's last run on the first die, in steps of 2 MiB.
   What is below it in the run is apps area, and the disk is smaller by as much. `find_border()` finds
   it at every start: below the run's lowest sector with FW89's label; without one, below the stock's
-  first volume (nothing on layout A, E00000 up to 1200000, 1400000 or 1600000 on layouts B); with
+  first volume (nothing more on layout A and map `b88`, 1200000 up to 1400000 or 1600000 on the others); with
   neither, above everything that isn't erased. A flash FW89 can't write has no such part.
 - FW89's disk is recognised by the stock's table (which stays in flash) together with a last sector
   that carries FW89's label. Once it is there, the NOR guard allows its runs only, no longer the
