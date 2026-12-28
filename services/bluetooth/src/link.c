@@ -105,6 +105,7 @@ struct link {
 	int radio[RADIO];
 	unsigned peer_asked, events_said, modes_said, refusals_said;
 	bool rx_ready, tx_ready, pan, active, closing, sink_ready;
+	bool speaker_loss_said;
 	uint8_t rx[MTU + 4], tx[MTU + 4];
 	size_t got, needed, sent, total;
 	struct asked sdp_asked[8], psm_asked[4];
@@ -987,19 +988,36 @@ static int channel_data(struct link *l, uint16_t cid, const uint8_t *p, size_t n
 	return 0;
 }
 
+/* A continuation has no L2CAP header. Once an ACL fragment is lost, only
+ * a new start can identify the channel and establish a packet boundary. */
+static bool drop_speaker_packet(struct link *l, const uint8_t *header, size_t n) {
+	if (!is_speaker(l) || !l->sink_ready || l->phase != ONLINE || !l->request->encrypted ||
+	    (header && get(header + 2) != CID + 2))
+		return false;
+	if (!l->speaker_loss_said) {
+		printf("bluetooth: speaker dropped ACL fragment, bytes=%zu buffered=%zu expected=%zu\n",
+		       n, l->got, header ? l->needed : 0);
+		l->speaker_loss_said = true;
+	}
+	l->got = 0;
+	return true;
+}
+
 static int fragment(struct link *l, uint16_t flags, const uint8_t *p, size_t n) {
 	if ((flags & 0xfff) != l->handle)
 		return 0;
 	traffic(l);
 	if ((flags & 0x3000) != 0x1000) {
-		if (n < 4 || get(p) > MTU || l->got)
+		if (n < 4 || get(p) > MTU)
+			return protocol_error(__LINE__);
+		if (l->got && !drop_speaker_packet(l, l->rx, n))
 			return protocol_error(__LINE__);
 		l->needed = get(p) + 4;
 	} else if (!l->got) {
-		return protocol_error(__LINE__);
+		return drop_speaker_packet(l, NULL, n) ? 0 : protocol_error(__LINE__);
 	}
 	if (n > l->needed - l->got)
-		return protocol_error(__LINE__);
+		return drop_speaker_packet(l, l->got ? l->rx : p, n) ? 0 : protocol_error(__LINE__);
 	memcpy(l->rx + l->got, p, n);
 	l->got += n;
 	if (l->got != l->needed)

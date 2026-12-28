@@ -179,6 +179,12 @@ frames and writes a stereo PCM [feed](audiod.md#feeds). Invalid or fragmented SB
 discarded. A full feed drops frames so it cannot hold up the radio. Suspend, Close, Abort and
 link loss end the feed.
 
+If an ACL continuation arrives without a first fragment on an encrypted speaker link,
+the phone discards it and waits for a new L2CAP header. A new start can also replace
+an unfinished media packet. An overlong media fragment discards that packet. The first
+loss per link is logged as `bluetooth: speaker dropped ACL fragment`. A partial packet
+known to belong to a control or file channel still follows the usual protocol checks.
+
 #### The speaker's volume
 
 A sender that knows AVRCP's absolute volume (Android, BlueZ) sends its sound at full scale, and its
