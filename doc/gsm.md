@@ -863,9 +863,9 @@ the network itself and must run alone, because the network's ports are fixed. Al
 | `telephony.py --board B` | Built-in cell: registration, PIN, the phone's number, attach, PDP context, a page over GPRS, a dialled call (rejected by the cell), the page again |
 | `telephony_oom.py` | An attach with the heap empty |
 | `gsm-sync/run.py`, `gsm-l1/run.py --board B` | Layer 1 alone, without NuttX |
-| `gsmnet_call.py --board el71\|e71` | One phone calls 1001 on a local MNCC v8 endpoint; needs `libgsm.so.1`. Requires MSC assignment completion, CONNECT ACK, cause 16 and a fresh registration. Signalling only |
+| `gsmnet_call.py --board el71\|e71\|s68` | One phone calls 1001 on a local MNCC v8 endpoint; needs `libgsm.so.1`. Requires MSC assignment completion, CONNECT ACK, cause 16 and a fresh registration. Signalling only |
 | `gsmnet_pair.py [--dtmf reject] [--codecs hr [--hr-subslot 1]] [--microphones]` | Two phones call each other from the keypad, both directions, with zero bad FACCH blocks |
-| `gsmnet_cipher.py [--packet] [--calls --codecs efr,fr]` | A5/1: authentication, ciphered location update, TMSI; optionally GPRS contexts and calls |
+| `gsmnet_cipher.py [--packet] [--calls --codecs efr,fr]` | A5/1 authentication, ciphered location update and TMSI. The SGOLD2 check pairs EL71, E71, C81 and S68 in turn with S75. It requires a running PDP interface and checks the TPU deadlines after activation and again after both EFR calls. |
 | `gsmnet_release.py`, `gsmnet_detach.py`, `gsmnet_reassign.py` | Reject, cancel, answer and hang up; IMSI detach at the MSC; a timeslot change during a call |
 | `gsmnet_services.py [--waiting\|--conference] [--first el71\|s75] [--a5 1]` | Hold, DTMF, call waiting, joined calls, with recorded audio |
 | `gsmnet_sms.py [--named\|--multipart\|--report\|--in-call]` | SMS both ways and after a reboot, checked against new acknowledged rows in the MSC's database |
