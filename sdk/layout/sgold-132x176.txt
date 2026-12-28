@@ -16113,7 +16113,7 @@
 .text libfw89_telephony.a sms_dat.c.obj .rodata.days 0x46185c 52
 .text libfw89_telephony.a sms_dat.c.obj .rodata.lengths 0x461890 8
 .text libfw89_telephony.a sms_dat.c.obj .rodata.status_report.str1 0x316184 28
-.text libfw89_telephony.a sms_dat.c.obj .text.address 0x31602c 196
+.text libfw89_telephony.a sms_dat.c.obj .text.address 0x490814 216
 .text libfw89_telephony.a sms_dat.c.obj .text.decimal 0x315e94 32
 .text libfw89_telephony.a sms_dat.c.obj .text.fill 0x3161f4 60
 .text libfw89_telephony.a sms_dat.c.obj .text.sms_dat_append 0x316230 208

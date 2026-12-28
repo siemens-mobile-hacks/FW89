@@ -18374,7 +18374,7 @@
 .text libfw89_telephony.a sms_dat.c.obj .rodata.days 0x3921a4 52
 .text libfw89_telephony.a sms_dat.c.obj .rodata.lengths 0x3921d8 8
 .text libfw89_telephony.a sms_dat.c.obj .rodata.status_report.str1 0x38a4bc 28
-.text libfw89_telephony.a sms_dat.c.obj .text.address 0x38a354 192
+.text libfw89_telephony.a sms_dat.c.obj .text.address 0xa77ac 212
 .text libfw89_telephony.a sms_dat.c.obj .text.body 0x38a4d8 592
 .text libfw89_telephony.a sms_dat.c.obj .text.decimal 0x38a134 48
 .text libfw89_telephony.a sms_dat.c.obj .text.fill 0x38a780 68

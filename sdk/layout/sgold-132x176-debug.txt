@@ -17101,7 +17101,7 @@
 .text libfw89_telephony.a sms_dat.c.obj .rodata.days 0x49e274 52
 .text libfw89_telephony.a sms_dat.c.obj .rodata.lengths 0x49e2a8 8
 .text libfw89_telephony.a sms_dat.c.obj .rodata.status_report.str1 0x242454 28
-.text libfw89_telephony.a sms_dat.c.obj .text.address 0x244240 196
+.text libfw89_telephony.a sms_dat.c.obj .text.address 0x4cd74c 216
 .text libfw89_telephony.a sms_dat.c.obj .text.decimal 0x2418dc 32
 .text libfw89_telephony.a sms_dat.c.obj .text.fill 0x242de0 60
 .text libfw89_telephony.a sms_dat.c.obj .text.sms_dat_append 0x246974 208

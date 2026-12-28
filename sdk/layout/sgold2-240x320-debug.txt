@@ -18712,7 +18712,7 @@
 .text libfw89_telephony.a sms_dat.c.obj .rodata.days 0x45da10 52
 .text libfw89_telephony.a sms_dat.c.obj .rodata.lengths 0x45da44 8
 .text libfw89_telephony.a sms_dat.c.obj .rodata.status_report.str1 0x456720 28
-.text libfw89_telephony.a sms_dat.c.obj .text.address 0x4565b8 192
+.text libfw89_telephony.a sms_dat.c.obj .text.address 0x2e3d28 212
 .text libfw89_telephony.a sms_dat.c.obj .text.body 0x45673c 592
 .text libfw89_telephony.a sms_dat.c.obj .text.decimal 0x456398 48
 .text libfw89_telephony.a sms_dat.c.obj .text.fill 0x4569e4 68
