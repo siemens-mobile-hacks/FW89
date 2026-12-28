@@ -68,7 +68,8 @@ from key_log import QEMU_KEYS  # noqa: E402
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'tools/emu'))
 import emu  # noqa: E402
 sys.path.insert(0, str(ROOT / 'tools'))
-from boardgen import boardgen  # noqa: E402
+sys.path.insert(0, str(ROOT / 'tools/boardgen'))
+import boardgen  # noqa: E402
 
 EMU = [sys.executable, str(ROOT / 'tools/emu/emu.py')]
 FW89 = [sys.executable, str(ROOT / 'tools/fw89.py')]

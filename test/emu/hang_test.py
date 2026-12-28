@@ -86,9 +86,9 @@ def saved(phone, n):
     if m:
         start, block, count = int(m[3], 16), int(m[2]) * 1024, int(m[1])
     else:  # the stock's volumes
-        ffs = next(v for v in tomllib.loads((ROOT / f'boards/{phone.board}.toml').read_text())['stock_ffs']
-                   if v['name'] == 'FFS_0')
-        start, block = ffs['start'], 0x20000
+        board = tomllib.loads((ROOT / f'boards/{phone.board}.toml').read_text())
+        ffs = next(v for v in board['stock_ffs'] if v['name'] == 'FFS_0')
+        start, block = ffs['start'], board['flash']['block']
         count = ffs['blocks']
     out = ROOT / 'build/run' / phone.name / 'crash.log'
     out.unlink(missing_ok=True)
