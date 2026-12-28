@@ -377,7 +377,10 @@ reference and fails for silence put in, sound left out or played twice, whatever
 A gap that a busy host made in the simulated headset's radio is told apart and printed as such.
 With `--loads program`, each run of `fw89 rww program` must also confirm live NOR program
 suspension and correct reads. `--source data` puts the tracks on that same drive, also on the
-S68 which has no card slot. The `data` load uses an artificially slow flash.
+S68 which has no card slot. On SGOLD the check starts a fresh phone for each format
+(`--part mp3-128` and `--part wav`). Both play from internal flash with GSM on. The SGOLD
+speakers and the S75 use noise in the 800–1800 Hz band so the reference survives the speaker
+filter. The `data` load uses an artificially slow flash.
 `fw89 cpu-hold MS EVERY_MS COUNT` keeps the CPU at priority 205, above audiod, to stand for what a phone
 does and the emulator doesn't.
 
@@ -870,7 +873,7 @@ interpolation phases.
 | 3-minute VBR MP3 at 44.1 kHz, 199 UI key presses | 0 underruns (audiod and DSP) | |
 
 - **Emulator, under load** (`test/emu/playback_test.py`, "Playback under load"): check.sh's `playback`,
-  `playback-nor`, `playback-radio`, `playback-controls`, `playback-sbc`, `playback-aac`,
+  `playback-nor`, `sgold-playback-nor`, `playback-radio`, `playback-controls`, `playback-sbc`, `playback-aac`,
   `playback-stop` and `playback-handover`.
 - **Emulator, CPU** (`test/emu/bt_cpu_bench.py`): the threads' share for each codec, wired, over SBC
   and AAC, and with `--profile` the functions.

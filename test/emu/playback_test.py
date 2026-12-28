@@ -33,6 +33,9 @@ The loads:
   usb       the cable is plugged and pulled
   mix       all of them by turns, for a long run
 
+--part KIND runs a single format. The SGOLD NOR checks boot once per format with --part mp3-128
+and --part wav, playing from internal flash (--source data).
+
 --controls N instead plays a queue of the KINDS while the menu is walked and does N things to it:
 pause, seek, next, previous, a song's end, a headset's plug. After each, the song and the place that are
 heard must be the ones the phone reports, within 2 s.
@@ -67,6 +70,7 @@ import emu  # noqa: E402
 import uidemo  # noqa: E402
 from audiod_test import EMU, NL, Phone, run  # noqa: E402
 from bluetooth_test import check_screen  # noqa: E402
+from phone_smoke import SGOLD, install, make_disk  # noqa: E402
 
 KINDS = {
     'mp3': ('mp3', 44100, ['-c:a', 'libmp3lame', '-b:a', '320k']),
@@ -85,8 +89,8 @@ KINDS = {
                                '320k', '-c:v', 'copy', '-id3v2_version', '3', '-disposition:v',
                                'attached_pic']),
 }
-# The S75's loudspeaker graph passes little outside this (doc/audiod.md, "Tests").
-BANDS = {'s75': (800, 1800)}
+# Keep the reference in the loudspeaker's passband (doc/audiod.md, "Tests").
+BANDS = {board: (800, 1800) for board in ('s75', *SGOLD)}
 LOADS = ('hold', 'quiet', 'keys', 'apps', 'data', 'erase', 'card', 'scan', 'volume')
 MIX = ('keys', 'hold', 'data', 'apps', 'card', 'screen', 'picture', 'scan', 'volume', 'java', 'erase', 'radio',
        'usb')
@@ -484,7 +488,7 @@ def session(a, name, tmp, files, failures, path=None, sock=None):
     run(EMU + ['start', name, '--device', f'siemens-{a.board}', '--flash', tmp / 'flash.bin', '--serial',
                '--wav', '--sdcard', tmp / 'card', *extra])
     try:
-        ph = Phone(name, a.board)
+        ph = Phone(name, a.board, uidemo.SGOLD_KEYS if a.board in SGOLD else None)
         # An empty one when the cable is pulled: a wired headset stays.
         ph.rest = 'headset-stereo' if a.output == 'headset' else 'none'
         ph.loads = [x for x in MIX if not (x == 'usb' and a.output == 'headset')]
@@ -559,7 +563,7 @@ def main():
     ap.add_argument('--name')
     ap.add_argument('--output', choices=('speaker', 'headset', *WIRELESS), default='speaker')
     ap.add_argument('--source', choices=('card', 'data'), help='where to play the test tracks from')
-    ap.add_argument('--kinds', default='mp3,aac,flac,wav')
+    ap.add_argument('--kinds', '--part', default='mp3,aac,flac,wav')
     ap.add_argument('--loads', default=','.join(LOADS))
     ap.add_argument('--seconds', type=int, default=40)
     ap.add_argument('--gsm', choices=('off', 'on'), default='off')
@@ -577,22 +581,30 @@ def main():
     if a.handover and a.output != 'sbc':
         ap.error('--handover needs --output sbc')
     name = a.name or f'{ROOT.name}-playback-{a.board}'
+    var = f'FW89_FULLFLASH_{a.board.upper()}'
+    if not os.environ.get(var):
+        print(f'skipped {a.board}: {var} not set')
+        return 77
+    target = 'sgold-132x176' if a.board in SGOLD else a.board
     if not a.no_memory_timing:
         os.environ['PMB887X_MEMORY_TIMING'] = '1'
     fw89 = [sys.executable, ROOT / 'tools/fw89.py']
     if not a.no_build:
-        run(fw89 + ['build', '--board', a.board, '--debug'])
+        run(fw89 + ['build', '--board', target, '--debug'])
     failures = []
     with tempfile.TemporaryDirectory(prefix='fw89-play-', dir=ROOT / 'build') as tmp:
         tmp = Path(tmp)
         for d in ('data', 'card'):
             (tmp / d).mkdir()
         (tmp / 'card/fw89-test.cfg').write_text(a.cfg.replace(';', '\n') + '\n')
-        source = a.source or ('data' if a.board == 's68' else 'card')
+        source = a.source or ('data' if a.board == 's68' or a.board in SGOLD else 'card')
         files = fixtures(a.board, a.kinds.split(','), a.seconds, tmp, a.handover, source)
-        run(fw89 + ['flash', '--board', a.board, '--debug', '--base',
-                    os.environ[f'FW89_FULLFLASH_{a.board.upper()}'], '--out', tmp / 'flash.bin',
-                    '--data-dir', tmp / 'data'])
+        if a.board in SGOLD:
+            install(a.board, Path(os.environ[var]), ROOT / 'build' / f'{target}-debug', tmp / 'flash.bin')
+            make_disk(a.board, tmp / 'flash.bin', tmp / 'data')
+        else:
+            run(fw89 + ['flash', '--board', a.board, '--debug', '--base', os.environ[var],
+                        '--out', tmp / 'flash.bin', '--data-dir', tmp / 'data'])
         if a.output not in WIRELESS:
             session(a, name, tmp, files, failures)
         else:
