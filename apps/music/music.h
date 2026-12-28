@@ -1,8 +1,9 @@
 /* SPDX-License-Identifier: MIT */
 /*
  * The Music app (doc/ui/README.md, "Player"): Now playing, the library and its lists, the queue,
- * the options, the equalizer and song info. It only uses the SDK: the library and the queue are
- * mediad's (fw89/media.h), playback and volume audiod's (fw89/audio.h).
+ * the options, the equalizer, song info, and the player of a phone that uses this one as its
+ * speaker. It only uses the SDK: the library and the queue are mediad's (fw89/media.h), playback
+ * and volume audiod's (fw89/audio.h).
  */
 #pragma once
 
@@ -20,6 +21,7 @@ enum music_kind {
 	MK_QUEUE,
 	MK_EQ,
 	MK_INFO,
+	MK_SENDER,
 };
 
 struct music {
@@ -50,6 +52,9 @@ struct music {
 	bool scrubbing;
 	uint32_t scrub_ms, scrub_track;
 	struct music_view *views; /* the open lists' */
+	struct fw89_sender sender;
+	bool connected; /* sender is one, and its screen the app's first */
+	bool seeking;   /* it was asked to */
 };
 
 /* A list screen's context: a view of the library. */

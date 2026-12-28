@@ -34,6 +34,10 @@ def be(value):
     return struct.pack('>H', value)
 
 
+def be32(value):
+    return value.to_bytes(4, 'big')
+
+
 def frame(addr, kind, data=b''):
     length = bytes([len(data)*2+1]) if len(data) < 128 else words(len(data)*2)
     header = bytes([addr, kind]) + length
@@ -52,6 +56,18 @@ class PC(Nap):
     defer_pin = False
     pin_request = None
     early = ()
+    remote = None
+    bitpool = 53  # the highest that the phone offers as a speaker
+
+    def serve(self, clock, until):
+        """Answers the phone; what it sends else waits for whoever expects it."""
+        while True:
+            while select.select([self.sock], [], [], 0)[0]:
+                if packet := self.pump():
+                    self.early.append(packet)
+            if clock.elapsed() >= until:
+                return
+            time.sleep(.01)
 
     def event(self, code, data):
         if code in (3, 5, 6, 8, 15, 22, 23):
@@ -90,6 +106,8 @@ class PC(Nap):
                 if len(self.buffer) == 4 + length:
                     payload = bytes(self.buffer[4:])
                     self.buffer.clear()
+                    if cid == 67 and self.remote and self.remote.asks(payload):
+                        return None
                     return cid, payload
         else:
             raise RuntimeError(f'unknown H4 type {kind}')
@@ -244,8 +262,8 @@ class PC(Nap):
                 self.pump()
             self.accept_channel(25, 65)
             self.av = 65
-            for ask, answer in (('0001', '02010408'), ('100c04', '120c0100070600003fff0235'),
-                                ('2003040c01000706000022150235', '2203')):
+            for ask, answer in (('0001', '02010408'), ('100c04', f'120c0100070600003fff02{self.bitpool:02x}'),
+                                (f'2003040c010007060000221502{self.bitpool:02x}', '2203')):
                 self.send(self.av, bytes.fromhex(ask))
                 assert self.recv(65) == bytes.fromhex(answer)
             return
@@ -870,16 +888,16 @@ def incoming_pair(phone, keys, pc, address, connect):
     print('PASS switch from pairing to read-only files without another PIN')
 
 
-def joint_stereo(hz):
-    """What Android sends: joint stereo at bitpool 53. FFmpeg's encoder can't."""
+def joint_stereo(hz, pool, seconds):
+    """What Android sends: joint stereo at the highest bitpool offered. FFmpeg's encoder can't."""
     sbc = ROOT / 'third_party/libsbc'
     with tempfile.TemporaryDirectory(prefix='bt-sbc-') as tmp:
         tool, wav = Path(tmp) / 'esbc', Path(tmp) / 'tone.wav'
         subprocess.run(['cc', '-w', '-O2', '-I', sbc / 'include', '-o', tool, sbc / 'tools/esbc.c',
                         sbc / 'tools/wave.c', sbc / 'src/sbc.c', sbc / 'src/bits.c', '-lm'], check=True)
         subprocess.run(['ffmpeg', '-v', 'error', '-f', 'lavfi', '-i',
-                        f'sine=frequency={hz}:sample_rate=44100:duration=2', '-ac', '2', '-bitexact', wav], check=True)
-        return subprocess.check_output([tool, '-j', '-b', '53', wav], stderr=subprocess.DEVNULL)
+                        f'sine=frequency={hz}:sample_rate=44100:duration={seconds}', '-ac', '2', '-bitexact', wav], check=True)
+        return subprocess.check_output([tool, '-j', '-b', str(pool), wav], stderr=subprocess.DEVNULL)
 
 
 class Remote:
@@ -888,7 +906,10 @@ class Remote:
 
     def __init__(self, phone, pc):
         self.phone, self.pc, self.label = phone, pc, 0
-        self.plays, self.asked = False, None
+        self.plays, self.asked = False, {}
+        self.at, self.length = 61000, 245000
+        self.song = {1: 'Песня с довольно длинным названием', 2: 'Some Artist', 3: 'The Album', 4: '3', 5: '12',
+                     6: 'Electronic', 7: '245000'}
         sdp = pc.channel(1, 64)
         pc.send(sdp, bytes.fromhex('0600010013 350319110e 0200 3509090001 090009 090311 00'))
         records = pc.recv(64)
@@ -898,6 +919,7 @@ class Remote:
         pc.signal(6, 3, words(sdp, 64))
         assert pc.recv(1)[0] == 7
         self.remote = pc.channel(0x17, 67)
+        pc.remote = self
         assert self.ask(1, 0x10, b'\x03') == (12, b'\x03\x01\x0d')
 
     def send(self, ctype, pdu, params):
@@ -907,32 +929,58 @@ class Remote:
         return self.label
 
     def asks(self, got):
-        """The phone asks whether the player plays, and to be told of changes."""
-        if got[0] & 15 or got[3] != 3 or got[9:14] != bytes([0x31, 0, 0, 5, 1]):
+        """Answers what the phone asks the player: the song, its times, and to be told of changes."""
+        if got[0] & 15 or got[5] == 0x7c:
             return False
-        self.asked = got[0]
-        self.tell(15)
+        pdu, params = got[9], got[13:]
+        if got[3] == 3 and pdu == 0x31 and params[0] in (1, 2, 5):
+            self.asked[params[0]] = got[0]
+            self.tell(params[0], 15)
+        elif got[3] == 1 and pdu == 0x30:
+            self.answer(got[0], 12, pdu, struct.pack('>IIB', self.length, self.at, 1 if self.plays else 2))
+        elif got[3] == 1 and pdu == 0x20:
+            assert params == bytes(8) + bytes([7]) + b''.join(map(be32, range(1, 8))), got.hex()
+            texts = [(number, text.encode()) for number, text in self.song.items()]
+            self.answer(got[0], 12, pdu, bytes([len(texts)]) + b''.join(
+                struct.pack('>IHH', number, 106, len(text)) + text for number, text in texts))
+        else:
+            raise AssertionError(got.hex())
         return True
 
-    def tell(self, ctype):
-        self.pc.send(self.remote, bytes([self.asked | 2, 0x11, 0x0e, ctype, 0x48, 0, 0, 0x19, 0x58, 0x31, 0, 0, 2, 1,
-                                         1 if self.plays else 2]))
+    def answer(self, label, ctype, pdu, params):
+        self.pc.send(self.remote, bytes([label | 2, 0x11, 0x0e, ctype, 0x48, 0, 0, 0x19, 0x58, pdu, 0]) +
+                     be(len(params)) + params)
+
+    def tell(self, event, ctype=13):
+        value = {1: bytes([1 if self.plays else 2]), 2: bytes(8), 5: be32(self.at)}[event]
+        while event not in self.asked:
+            self.pc.pump()
+        label = self.asked.pop(event) if ctype == 13 else self.asked[event]
+        self.answer(label, ctype, 0x31, bytes([event]) + value)
+        if ctype == 13:
+            self.pc.serve(emu.PhoneClock(self.phone.name), .7)
 
     def turn(self, plays):
         self.plays = plays
-        self.tell(13)
-        assert self.asks(got := self.pc.recv(67)), got.hex()
+        self.tell(1)
+
+    def track(self, title, artist, album, number, count, length):
+        self.song = {1: title, 2: artist, 3: album, 4: str(number), 5: str(count), 6: '', 7: str(length)}
+        self.at, self.length = 0, length
+        self.tell(2)
+
+    def key_event(self, key):
+        """A press (False) or the release (True) of a key from the phone."""
+        got = self.pc.recv(67)
+        assert not got[0] & 15 and got[1:6] == bytes([0x11, 0x0e, 0, 0x48, 0x7c]) and got[6] & 127 == key, got.hex()
+        self.pc.send(self.remote, bytes([got[0] | 2, 0x11, 0x0e, 9]) + got[4:])
+        return bool(got[6] & 128)
 
     def key(self, key):
-        """A press and its release from the phone."""
-        for up in (0, 128):
-            got = self.pc.recv(67)
-            assert not got[0] & 15 and got[1:] == bytes([0x11, 0x0e, 0, 0x48, 0x7c, key | up, 0]), got.hex()
-            self.pc.send(self.remote, bytes([got[0] | 2, 0x11, 0x0e, 9]) + got[4:])
+        assert [self.key_event(key), self.key_event(key)] == [False, True]
 
     def recv(self, label, pdu):
-        while self.asks(got := self.pc.recv(67)):
-            pass
+        got = self.pc.recv(67)
         assert got[0] == label << 4 | 2 and got[9] == pdu and got[12] == len(got) - 13, got.hex()
         return got[3], got[13:]
 
@@ -992,87 +1040,159 @@ class Remote:
             print('PASS', key, 'reaches the sender', value)
 
 
-def check_player(phone, remote, serial, signal, stream):
-    """Play and pause between the phone's keys, its own Music and the sender's player."""
-    play, pause, following = 0x44, 0x46, 0x4b
+def check_player(phone, remote, serial, signal, stream, accessory):
+    """The sender's player: in Music and on the idle screen, by the phone's keys, and beside the phone's
+    own songs. A phone without a play key has them all in Music."""
+    play, pause, following, forward, rewind = 0x44, 0x46, 0x4b, 0x49, 0x48
+    shots = phone.log.parent
 
-    def press(key):
-        if err := phone.key(key):
-            raise RuntimeError(err)
+    def press(*keys):
+        for key in keys:
+            if err := phone.key(key):
+                raise RuntimeError(err)
 
-    def shown(state, icon, start):
+    def shot(name):
+        emu.phone_sleep(phone.name, .3)
+        assert emu_ok('shot', phone.name, shots / f'{name}.png')
+
+    def icon(state, icon, start):
         assert phone.wait(re.compile(rb'ui: sender %d, play icon %d' % (state, icon)), start), (state, icon)
 
-    def start_sender():
-        start = phone.size()
-        remote.turn(True)
-        signal('100704')
-        stream(.5)
-        shown(1, 1, start)
+    def front(path, start):
+        assert (err := phone.await_path(path, start)) is None, err
 
-    accessory = ('mon', phone.name, 'qom-set', '/machine/peripheral/IO_CONNECTOR', 'accessory')
-    assert emu_ok(*accessory, 'none')
-    emu.phone_sleep(phone.name, .7)
+    def toggle():
+        press('play_pause' if 'play_pause' in phone.keys else 'center')
+
+    def turn(plays):
+        start = phone.size()
+        remote.turn(plays)
+        icon(plays, plays, start)
+
+    def hold(key, sent):
+        """Presses of the sender's key while the phone's is held, and one release."""
+        emu.monitor(phone.name, f'sendkey {phone.keys[key]} 2500')
+        phone.releases += 1
+        presses = 0
+        while not (up := remote.key_event(sent)):
+            presses += 1
+        assert up and presses >= 2, presses
+
+    accessory('none')
     press('end')
-    start = phone.size()
-    remote.turn(True)
-    shown(1, 1, start)
-    start = phone.size()
-    remote.turn(False)
-    shown(0, 0, start)
-    press('play_pause')
-    remote.key(play)
-    start_sender()
-    assert emu_ok('shot', phone.name, phone.log.parent / 'sender-plays.png')
-    press('play_pause')
-    remote.key(pause)
-    start = phone.size()
-    remote.turn(False)
-    shown(0, 0, start)
-    assert emu_ok('shot', phone.name, phone.log.parent / 'sender-paused.png')
-    print('PASS the play key pauses and starts the sender')
-    # Its stream is still open: it goes on without a new Start.
-    press('play_pause')
-    remote.key(play)
-    remote.turn(True)
-    stream(.5)
-    serial('audio status', 'audio: status state=playing')
+    if phone.path == 'switcher':  # the E71's END
+        press('end')
+    turn(True)
+    serial('bt sender', r'title=.Песня с довольно длинным названием. artist=.Some Artist. album=.The Album.')
+    shot('idle-sender')
     press('right')
     remote.key(following)
-    print('PASS next reaches the sender')
+    remote.track('Second Song', 'Other Artist', 'Next Album', 4, 12, 200000)
+    serial('bt sender', r'song=4/12 at=\d+ of=200000 timed=1')
+    shot('idle-sender-next')
+    print('PASS the idle screen has the song, and next')
 
-    assert emu_ok(*accessory, 'headset-stereo')
-    stream(1)
-    serial('audio status', 'audio: status state=playing .*output=headset')
-    assert emu_ok(*accessory, 'none')
-    emu.phone_sleep(phone.name, .7)
+    press('soft_left')
+    assert phone.path == 'music/sender', phone.path
+    shot('sender-plays')
+    before = time.monotonic()
+    remote.at = 90000
+    remote.tell(5)
+    emu.phone_sleep(phone.name, 2)
+    start = phone.size()
+    serial('bt sender', r'bt: title')
+    at = int(re.search(rb'song=4/12 at=(\d+)', phone.log.read_bytes()[start:])[1])
+    # The STM stands still while the phone sleeps: the host's time is the other limit.
+    assert 92000 <= at <= 90100 + (time.monotonic() - before) * 1000, at
+    shot('sender-later')
+    print('PASS Music shows the sender, its position goes on', at)
+    press('center')
     remote.key(pause)
-    remote.turn(False)
-    press('play_pause')
+    remote.at = at
+    turn(False)
+    shot('sender-paused')
+    press('center')
     remote.key(play)
-    remote.turn(True)
+    turn(True)
+    press('left')
+    remote.key(following + 1)
+    remote.track('Не указан исполнитель', '', '', 1, 1, 0)
+    serial('bt sender', r'song=1/1 at=\d+ of=0 timed=1')
+    shot('sender-title-only')
+    remote.at, remote.length = 0xffffffff, 0
+    remote.song = {1: 'Not Provided', 2: '', 3: '', 4: '1', 5: '1'}
+    remote.tell(2)
+    serial('bt sender', r'timed=0')
+    serial('bt sender', r'bt: title=\[\] artist')
+    shot('sender-no-song')
+    remote.at = 0
+    remote.track('Песня с довольно длинным названием', 'Some Artist', 'The Album', 3, 12, 245000)
+    print('PASS play, pause, previous and the songs in Music')
+    hold('right', forward)
+    hold('left', rewind)
+    print('PASS a held key seeks')
+    start = phone.size()
+    press('soft_left')
+    shot('sender-options')
+    press('down', 'center')
+    assert phone.path in ('music/library', 'music/now-playing'), phone.path
+    press('soft_right')
+    assert phone.path == 'music/sender', phone.path
+    print("PASS the phone's own music is in the options")
+
+    toggle()
+    remote.key(pause)
+    turn(False)
+    toggle()
+    remote.key(play)
+    signal('100704')
+    stream(.5)
+    turn(True)
+    serial('audio status', 'audio: status state=playing')
+    print('PASS the sender starts by the play key')
+
+    accessory('headset-stereo')
+    stream(1)
+    if phone.board not in SGOLD:
+        serial('audio status', 'audio: status state=playing .*output=headset')
+    accessory('none')
+    remote.key(pause)
+    turn(False)
+    toggle()
+    remote.key(play)
+    turn(True)
     stream(.5)
     serial('audio status', 'audio: status state=playing .*output=speaker')
     print('PASS unplugging the headset pauses the sender')
 
     start = phone.size()
-    serial('media all 0', 'media: all 0')
-    stream(.3)
+    serial('files open /data/music/tone.wav', 'files: OK opened')
+    for _ in range(20):  # it is paused by its next sound after the file has the output
+        stream(.3)
+        if b'bluetooth: key 46 ' in phone.log.read_bytes()[start:]:
+            break
     remote.key(pause)
-    shown(-1, 1, start)
+    icon(-1, 1, start)
     remote.turn(False)
     signal('200904')
-    press('play_pause')
+    front('music/now-playing', start)
+    shot('local-song')
+    toggle()
     emu.phone_sleep(phone.name, .5)
     serial('audio status', 'audio: status state=paused')
-    press('play_pause')
+    toggle()
     emu.phone_sleep(phone.name, .5)
     serial('audio status', 'audio: status state=playing')
-    print('PASS a song of the phone pauses the sender and takes the keys')
-    start_sender()
-    press('play_pause')
+    print('PASS a file of the phone pauses the sender and takes the keys')
+    start = phone.size()
+    remote.turn(True)
+    signal('100704')
+    stream(.5)
+    icon(1, 1, start)
+    front('music/sender', start)
+    toggle()
     remote.key(pause)
-    remote.turn(False)
+    turn(False)
     signal('200904')
     print('PASS the sender takes them back')
 
@@ -1088,7 +1208,8 @@ def play_to_phone(phone, pc):
 
     signal('000604')
     media = pc.channel(25, 66)
-    serial('audio keep-uart', 'audio: keep-uart')
+    if phone.board not in SGOLD:  # there the console isn't on the headset's lines
+        serial('audio keep-uart', 'audio: keep-uart')
     volume = Remote(phone, pc)
     volume.check(serial)
     level = volume.level()
@@ -1103,12 +1224,7 @@ def play_to_phone(phone, pc):
         clock = emu.PhoneClock(phone.name)
         frames = min(int(seconds * 44100 / 128), len(raw) // size - 4)
         for i in range(0, frames, 5):
-            while (delay := i * 128 / 44100 - clock.elapsed()) > 0:
-                time.sleep(delay)
-            # Drain HCI completion events. The remote control's frames wait for whoever expects them.
-            while select.select([pc.sock], [], [], 0)[0]:
-                if packet := pc.pump():
-                    pc.early.append(packet)
+            pc.serve(clock, i * 128 / 44100)
             hdr = struct.pack('>BBHIIB', 0x80, 96, seq, seq * 640, 1, 5)
             pc.send(media, hdr + raw[i * size:(i + 5) * size])
             seq += 1
@@ -1116,42 +1232,57 @@ def play_to_phone(phone, pc):
                 halfway()
                 halfway = None
 
-    wired = 'music-set' if phone.board == 's75' else 'music-cable'
+    def accessory(what):
+        """An SGOLD phone's console is on the headset's lines, and answers again on the cable."""
+        for part in [what] + ['data-cable'] * (phone.board in SGOLD and what == 'none'):
+            assert emu_ok('mon', phone.name, 'qom-set', '/machine/peripheral/IO_CONNECTOR', 'accessory', part)
+            emu.phone_sleep(phone.name, .7 if phone.board not in SGOLD else 1.5)
+
+    wired = None if phone.board in SGOLD else 'music-set' if phone.board == 's75' else 'music-cable'
     for plug, hz in [(None, 750), ('headset-stereo', 1000), (wired, 1250)]:
+        console = not plug or phone.board not in SGOLD
         if plug:
-            assert emu_ok('mon', phone.name, 'qom-set', '/machine/peripheral/IO_CONNECTOR',
-                          'accessory', plug)
-            emu.phone_sleep(phone.name, .7)
-            emu_ok('serial', phone.name, '--send', r'\r', '--expect', r'\n', '--timeout', 3)
+            accessory(plug)
+            if console:
+                emu_ok('serial', phone.name, '--send', r'\r', '--expect', r'\n', '--timeout', 3)
         if hz == 1250:
-            signal('400504 0706000021150235')
-            raw = joint_stereo(hz)
-            size = 119
-            assert raw[:3] == b'\x9c\xbd\x35' and len(raw) % size == 0
+            signal(f'400504 07060000211502{pc.bitpool:02x}')
+            raw = joint_stereo(hz, pc.bitpool, 5)
+            size = 13 + 2 * pc.bitpool
+            assert raw[:3] == bytes([0x9c, 0xbd, pc.bitpool]) and len(raw) % size == 0
         else:
             raw = subprocess.check_output(['ffmpeg', '-v', 'error', '-f', 'lavfi', '-i',
                                            f'sine=frequency={hz}:sample_rate=44100:duration=2',
-                                           '-ac', '2', '-b:a', '300k', '-f', 'sbc', '-'])
+                                           '-ac', '2', '-b:a', '300k' if pc.bitpool == 53 else '200k', '-f', 'sbc', '-'])
             size = 12 + 2 * raw[2]
-            assert raw[:2] == b'\x9c\xb9' and 2 <= raw[2] <= 53 and len(raw) % size == 0
+            assert raw[:2] == b'\x9c\xb9' and 2 <= raw[2] <= pc.bitpool and len(raw) % size == 0
         signal('100704')
         route = 'headset' if plug else 'speaker'
         # Query playback mid-stream without interrupting the sender.
+        start = phone.size()
         with ThreadPoolExecutor(max_workers=1) as pool:
-            stream(2, lambda: jobs.append(pool.submit(
+            stream(4.5 if hz == 1250 else 2, lambda: console and jobs.append(pool.submit(
                 serial, 'audio status', f'audio: status state=playing .*output={route} volume={level} ')))
-            jobs.pop().result()
+            if jobs:
+                jobs.pop().result()
         signal('200904')
         emu.phone_sleep(phone.name, .8)
-        serial('audio status', 'audio: status state=stopped')
-        print('PASS speaker route', plug or 'loudspeaker', hz)
         if plug == 'headset-stereo':
-            assert emu_ok('mon', phone.name, 'qom-set', '/machine/peripheral/IO_CONNECTOR',
-                          'accessory', 'none')
-            emu.phone_sleep(phone.name, .7)
-    check_player(phone, volume, serial, signal, stream)
+            accessory('none')
+        serial('audio status', 'audio: status state=stopped')
+        assert phone.wait(re.compile(rb'audiod: local ms=[^\n]* live [^\n]* out=%s ' % route.encode()), start)
+        gap = re.search(rb'audiod: local ms=[^\n]* live gaps=\d+ gap_ms=(\d+)', phone.log.read_bytes()[start:])
+        assert int(gap[1]) < 100, gap[0]
+        print('PASS speaker route', plug or 'loudspeaker', hz)
+    check_player(phone, volume, serial, signal, stream, accessory)
+    start = phone.size()
     signal('300804')
+    pc.remote = None
     pc.drop_link()
+    assert (err := phone.await_path('music/now-playing', start)) is None, err
+    assert phone.key('soft_right') is None and phone.path == 'music/library', phone.path
+    assert emu_ok('shot', phone.name, phone.log.parent / 'library-again.png')
+    print('PASS Music is the phone\'s own again after the sender')
 
 
 def check_speaker_wav(name):
@@ -1217,6 +1348,8 @@ def exercise(phone, sock, network, identity, reconnect, gamepad, audio, baud, re
         keys('soft_right', 'up', 'up')
         print('PASS session UART trial', trial)
     pc = PC(sock, bytes.fromhex('42000001aa00'), '1234')
+    if phone.board in SGOLD:
+        pc.bitpool = 35
     if incoming:
         incoming_pair(phone, keys, pc, address,
                       incoming)
@@ -1732,7 +1865,7 @@ def main():
             (folder / 'authorized_keys').write_bytes(identity.with_suffix('.pub').read_bytes())
         make_flash(args.board, os.environ['FW89_FULLFLASH_' + args.board.upper()], flash,
                    data if data.exists() else None, apps=(['agave.pkg89'] if args.network else []) +
-                   (['music.elf', 'codecs.pkg89'] if args.music_card else []),
+                   (['music.elf', 'codecs.pkg89'] if args.music_card or args.audio == 'speaker' else []),
                    disk=args.board in SGOLD and bool(args.audio))
         if args.restart:
             return restart(args, flash, data)

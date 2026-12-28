@@ -967,6 +967,7 @@ static int channel_data(struct link *l, uint16_t cid, const uint8_t *p, size_t n
 		l->sink_ready = true;
 		l->remote_tries = 0;
 		l->remote_at = (tick() + REMOTE_MS) | 1;
+		remote_started();
 		bt_link_update(BT_CONNECTED, NULL);
 	}
 	if (!l->pad_ready && l->request->mode == BT_GAMEPAD && l->channels[1].tx &&

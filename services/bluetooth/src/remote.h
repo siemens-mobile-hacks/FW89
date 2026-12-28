@@ -12,6 +12,8 @@ int remote_poll(uint8_t *out);
 /* The time in ms until remote_poll() may have something without a kick, or UINT_MAX. */
 unsigned remote_wait(void);
 void remote_closed(void);
+/* The sender can send its sound: it gets the player's keys. */
+void remote_started(void);
 /* The link has ended, not only its remote control. */
 void remote_ended(void);
 /* The sender's sound comes in, or has paused. */

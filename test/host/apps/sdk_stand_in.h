@@ -94,6 +94,12 @@ void fw89_screen_pop(fw89_screen *s) {
 	free(s);
 }
 
+fw89_screen *fw89_screen_first(fw89_app *a, const struct fw89_screen_def *def, void *ctx) {
+	while (a->top)
+		fw89_screen_pop(a->top);
+	return fw89_screen_push(a, def, ctx);
+}
+
 void fw89_list(fw89_screen *s, unsigned count, int kind, fw89_row_fn row, unsigned focus) {
 	(void)kind;
 	(void)focus;

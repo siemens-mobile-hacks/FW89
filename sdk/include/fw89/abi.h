@@ -12,6 +12,7 @@
  *   fw89_bt_device 1 86e6d3381726
  *   fw89_bluetooth_status 1 b5cb9d4ae5a8
  *   fw89_bluetooth_details 3 f2fb77810778
+ *   fw89_sender 1 41e9e318131c
  *   fw89_status 1 87b16b43416a
  *   fw89_call 1 23d2795ccb44
  *   fw89_event 2 36084841293d
@@ -60,7 +61,7 @@
 #define FW89_STR_(x) #x
 #define FW89_STR(x)  FW89_STR_(x)
 
-#define FW89_ABI_COUNT 48
+#define FW89_ABI_COUNT 49
 #define FW89_ABI_STRUCTS \
 	"fw89_alarm:" FW89_STR(FW89_STRUCT_V_ALARM) "," \
 	"fw89_alarm_options:" FW89_STR(FW89_STRUCT_V_ALARM_OPTIONS) "," \
@@ -70,6 +71,7 @@
 	"fw89_bt_device:" FW89_STR(FW89_STRUCT_V_BT_DEVICE) "," \
 	"fw89_bluetooth_status:" FW89_STR(FW89_STRUCT_V_BLUETOOTH_STATUS) "," \
 	"fw89_bluetooth_details:" FW89_STR(FW89_STRUCT_V_BLUETOOTH_DETAILS) "," \
+	"fw89_sender:" FW89_STR(FW89_STRUCT_V_SENDER) "," \
 	"fw89_status:" FW89_STR(FW89_STRUCT_V_STATUS) "," \
 	"fw89_call:" FW89_STR(FW89_STRUCT_V_CALL) "," \
 	"fw89_event:" FW89_STR(FW89_STRUCT_V_EVENT) "," \

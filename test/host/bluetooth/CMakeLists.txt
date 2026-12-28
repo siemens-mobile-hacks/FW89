@@ -20,7 +20,7 @@ target_include_directories(test_bluetooth PRIVATE "${CMAKE_CURRENT_BINARY_DIR}" 
 target_compile_definitions(test_bluetooth PRIVATE _POSIX_C_SOURCE=200809L _DEFAULT_SOURCE FW89_SDK_BLUETOOTH PAN_FILE="test-pan.bin"
 	SSH_KEY_MODE="test-pan.bin.ssh" INBOX_CARD="test-card" INBOX_PHONE="test-phone")
 target_compile_options(test_bluetooth PRIVATE -Wall -Wextra -Werror -UNDEBUG)
-target_link_libraries(test_bluetooth PRIVATE pthread fw89_aacenc fw89_safefile fw89_obex)
+target_link_libraries(test_bluetooth PRIVATE pthread fw89_aacenc fw89_safefile fw89_obex fw89_text)
 target_link_options(test_bluetooth PRIVATE -fsanitize=address,undefined -Wl,--wrap=clock_gettime)
 add_test(NAME bluetooth.controller COMMAND test_bluetooth)
 
@@ -39,7 +39,7 @@ target_compile_definitions(test_bluetooth_link PRIVATE _POSIX_C_SOURCE=200809L _
 	INBOX_CARD="link-card" INBOX_PHONE="link-phone")
 target_compile_options(test_bluetooth_link PRIVATE -Wall -Wextra -Werror -UNDEBUG
 	-fsanitize=address,undefined -fno-sanitize-recover=all)
-target_link_libraries(test_bluetooth_link PRIVATE pthread fw89_aacenc fw89_safefile fw89_obex)
+target_link_libraries(test_bluetooth_link PRIVATE m pthread fw89_aacenc fw89_safefile fw89_obex fw89_text)
 target_link_options(test_bluetooth_link PRIVATE -fsanitize=address,undefined)
 add_test(NAME bluetooth.link COMMAND test_bluetooth_link)
 

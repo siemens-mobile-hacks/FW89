@@ -951,14 +951,16 @@ int fw89_media_now_cached(struct fw89_now *out) {
 	return 0;
 }
 
+static int sender_shown = -1; /* ui_sender_state() at the last update_playing() */
+
 /* The status bar's play icon: playing, paused (something queued), or nothing. */
 static bool update_playing(void) {
 	uint8_t state = sdk_audio_player_state(&play_now, media_now.state);
 	bool queued = media_now.song != FW89_MEDIA_NONE || state != FW89_PLAY_STOPPED;
 	int8_t playing = state == FW89_PLAY_PLAYING ? 1 : queued ? 0 : -1;
-	int sender = ui_sender_state();
-	if (sender >= 0)
-		playing = (int8_t)sender;
+	sender_shown = ui_sender_state();
+	if (sender_shown >= 0)
+		playing = (int8_t)sender_shown;
 	if (playing == ui_status.playing)
 		return false;
 	ui_status.playing = playing;
@@ -993,8 +995,12 @@ static bool playback_in(const struct bus_msg *m) {
 				LAG_MARK(LAG_PLAYING);
 			sdk_audio_volume_heard(play_now.volume);
 			ev.u.playback = play_now;
+			int sender = sender_shown;
 			if (update_playing() || was != play_now.state)
 				ui_status_changed();
+			/* A song of the phone's took the keys: nothing else tells the apps. */
+			if (sender != sender_shown)
+				deliver(&(struct fw89_event){.type = FW89_EV_SENDER});
 			break;
 		}
 		case AUDIOD_EVT_VOLUME:
@@ -1008,7 +1014,8 @@ static bool playback_in(const struct bus_msg *m) {
 			if (ui_test.trace)
 				printf("ui: sender %d, play icon %d\n", ui_sender_state(), ui_status.playing);
 			ui_status_changed();
-			return true;
+			ev.type = FW89_EV_SENDER;
+			break;
 		case AUDIOD_EVT_CALL:
 			ui_call_audio(a->u.call.speaker, a->u.call.muted);
 			return true;

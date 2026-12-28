@@ -105,9 +105,6 @@ uint8_t sdk_audio_player_state(const struct fw89_playback *p, uint8_t queue);
 /* The player of the phone that uses this one as its Bluetooth speaker: 1 it plays, 0 it doesn't, -1 the
    phone's own player is the one that keys go to. p and queue as for sdk_audio_player_state(). */
 int sdk_sender_state(const struct fw89_playback *p, uint8_t queue);
-enum sdk_sender_key { SDK_SENDER_PLAY, SDK_SENDER_PAUSE, SDK_SENDER_NEXT, SDK_SENDER_PREV };
-/* 0, or a negative errno: it takes no keys. */
-int sdk_sender_key(enum sdk_sender_key key);
 /* audiod's volume level (0-20) as an SDK step. */
 unsigned sdk_audio_volume_from(unsigned level);
 /* And back. */

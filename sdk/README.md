@@ -1,5 +1,5 @@
 <!-- SPDX-License-Identifier: MIT -->
-# FW89 SDK v0.101
+# FW89 SDK v0.102
 
 The SDK is everything an app in `apps/` may use: the headers in `sdk/include/fw89` and POSIX.
 The build rejects any other include from an app (`tools/check_includes.py`, layer `apps`), so an
@@ -97,7 +97,7 @@ few functions `sdk/exports-firmware.txt` lists.
 | `input.h` | Key events (press, release, repeat, long; roles and digits), `fw89_key_digit`, game actions `fw89_key_game` (Up/Down/Left/Right/Fire, A–D on 1/3/7/9) |
 | `ui.h` | Screen chrome (title, data title, pill, softkeys, wallpaper, no clock); bodies: lists (single and double rows, digits, focus, a path line), text view, empty state, and the **panel** (boxes, text, icons, images, bars with in-place setters); editor (plain, prose, for a password), folder and file picker, sheets, dialogs, progress, toasts, errors, the volume HUD; theme colours, gaps and sizes (`fw89_ui_size`); the idle wallpaper (`fw89_wallpaper_set`: a JPEG or PNG, fitted and kept in `/data`) |
 | `archive.h` | On a worker thread: list and extract an archive (`fw89_archive_read`), pack a file or folder into a ZIP (`fw89_archive_zip`) |
-| `bluetooth.h` | Bluetooth: state, search, saved devices, profiles, sending files and their progress, preferences, the device's own name and visibility |
+| `bluetooth.h` | Bluetooth: state, search, saved devices, profiles, sending files and their progress, preferences, the device's own name and visibility; the player of a phone that uses this one as its speaker |
 | `cell.h` | The cell monitor's data and lines, from the GSM stack ([../doc/gsm-cell-monitor.md](../doc/gsm-cell-monitor.md)); `-ENOSYS` without telephony |
 | `emoji.h` | The library with the pictures of emoji that an app may bring for the UI's text |
 | `package.h`, `abi.h` | The manifest macros of a loadable module, including `FW89_FILE_EXTENSION` ([guide.md](guide.md)), and the structure versions they record (generated) |
@@ -261,6 +261,7 @@ version added, for choosing that oldest version.
 | 0.99 | `FW89_ROW_KEY`, `FW89_ROW_NOTE`, `FW89_ROW_DIM2`, `FW89_ROW_DIM3`; `FW89_ICON_KEY_PRESS`, `FW89_ICON_KEY_HOLD`; `FW89_SYS_SWITCHER_LIST`; `<fw89/system/keys.h>`: what the phone's keys do |
 | 0.100 | `fw89_video_open` returns -ELIBACC or -ELIBBAD for a picture that needs the "ffmpeg-extra" package (HEVC, Theora, VP6); `fw89_video_sound_error`: the same for AC-3 sound, without which the picture plays |
 | 0.101 | **Behaviour change:** `fw89_media_play_file` returns 0 or an error; the file's folder is always the queue, whether the library has its files or not, and `fw89_now.pos` is `FW89_MEDIA_NONE` until it is read. `fw89_media_song`, `fw89_media_path` and `fw89_media_cover` take such a queue's ids. `FW89_FMT_SRT` |
+| 0.102 | `fw89_sender_get`, `fw89_sender_key`, `FW89_EV_SENDER`: the song and the player of the phone that uses this one as its Bluetooth speaker; `fw89_screen_first`: one screen in place of all of an app's |
 
 ## The function table and the exports
 

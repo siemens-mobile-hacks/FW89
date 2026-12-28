@@ -776,6 +776,22 @@ and output stay with the screen while another app is in front.
 | `queue` | Numbered queue, the current song marked with a play icon in the accent colour | Centre plays the song. Left softkey: Remove from queue, Clear queue |
 | `library-empty` | Empty state: "No music yet. Copy songs to the Music folder on the phone or the memory card" | – |
 
+#### The player of a phone that plays here
+
+While a phone or computer uses FW89 as its [Bluetooth speaker](../bluetooth.md#the-senders-player), Music is its
+player: `sender` is the first screen, also in an open Music, and the library comes back when the link ends.
+
+| Id | Screen | Keys |
+|---|---|---|
+| `sender` | As `now-playing`, without a cover, shuffle and repeat: the place in its list, playing or paused, the EQ preset; a Bluetooth icon with the device's name, always; title (scrolls; without one *Playing* or *Paused*), artist, album or else the genre; progress and times if the device tells them | As `now-playing`: Centre, Left/Right, held to seek, Up/Down. Left softkey: Equalizer, This phone's music. Every phone has these keys |
+
+- **This phone's music** opens the library, with Now playing on top when something is queued. Back leads to
+  `sender`.
+- **A song of the phone that plays**, such as a file opened in Files, has its Now playing over `sender` and pauses
+  the device. When the device plays again, `sender` is alone in front again.
+- **The idle screen's widget** has the title, the artist and the device's name in three lines. Without an artist
+  the name is the second line, without a title the first, over *Playing* or *Paused*.
+
 #### Opening a song
 
 Now playing shows right after the key, with what the UI knows. Its tags, cover, queue place and
