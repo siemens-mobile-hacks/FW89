@@ -30,7 +30,11 @@ compare FW89 builds with each other; none is a phone's speed.
 It runs independently of `j2me.pkg89`. Installing it leaves Files, the Java library and their
 JAR associations with phoneME. The normal image and kit builds do not download or install Nano.
 
-From the repository root, with the hardware kit environment loaded, build the matching SDK
+Nano requires a core with SDK 0.103 or newer. Upgrade older firmware once before
+installing this package. Later compatible cores can run the same package if they
+retain its imports and accept its structure versions.
+
+From the repository root, with the hardware kit environment loaded, build the SDK
 and package. The first make fetches the pinned upstream revision into `build/nano/upstream`.
 An existing checkout at that revision can be supplied with `NANO=/absolute/path`.
 
@@ -40,10 +44,10 @@ make -C packages/nano -j4
 ```
 
 Copy `build/nano/nano.pkg89` to the phone or card and open it in Files to install it.
-For a different image pass `FW89_SDK=/absolute/path/to/image/sdk` to make. Use a package
-built for the same core. The audio adapter and ARM compiler use firmware-only audio and code cache interfaces
-([firmware-only imports](apps-store.md)). Nano uses the always resident Java
-service's bus handle for sound, without opening the phoneME VM.
+With an existing SDK, skip the firmware build and pass
+`FW89_SDK=/absolute/path/to/image/sdk` to make. Nano uses only public package imports.
+It streams sound with `fw89_pcm_*` and `fw89_audio_tone` and publishes generated ARM
+code with `fw89_code_sync`. The SDK handles the audio service connection.
 
 In **Nano J2ME**, select **Choose JAR**, pick a file and press **Start**. From the terminal use
 `nano /data/Java/game.jar` for a new launch or `open nano /data/Java/game.jar` when the

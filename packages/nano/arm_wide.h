@@ -107,6 +107,6 @@ static int arm_wide(struct arm_loop *block, const nj_loop_plan *plan) {
 	*out++ = 0xe1a00001;
 	*out++ = 0xe8bd00f0;
 	*out++ = 0xe12fff1e;
-	cache_code_sync(block->code, (out - block->code) * sizeof(*out));
+	fw89_code_sync(block->code, (out - block->code) * sizeof(*out));
 	return 1;
 }

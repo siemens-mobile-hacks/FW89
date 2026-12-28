@@ -5,6 +5,10 @@
 #include <stddef.h>
 
 #include <platform/paths.h>
+#include <fw89/program.h>
+#ifdef __NuttX__
+#include <platform/cache.h>
+#endif
 
 #include <fw89/fs.h>
 #include <fw89/version.h>
@@ -38,4 +42,14 @@ const char *sdk_port_apps_dir(void) {
 
 unsigned fw89_api_version(void) {
 	return FW89_API_VERSION;
+}
+
+void fw89_code_sync(const void *address, size_t bytes) {
+	if (!bytes)
+		return;
+#ifdef __NuttX__
+	cache_code_sync(address, bytes);
+#else
+	__builtin___clear_cache((char *)address, (char *)address + bytes);
+#endif
 }

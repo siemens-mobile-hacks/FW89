@@ -1,85 +1,44 @@
 /* SPDX-License-Identifier: MIT */
 #include "port.h"
-#include <audiod/audiod.h>
-#include <audiod/feed.h>
-#include <errno.h>
 #include <stdlib.h>
-
-struct bus *javad_bus(void);
-#define QUEUE_BYTES 32768
-
-static int begin(struct game *g) {
-	if (g->playing)
-		return 0;
-	struct audiod_msg msg = {0};
-	msg.u.feed.feed = (uintptr_t)g->feed;
-	msg.u.feed.play = 1;
-	int err =
-	        audiod_client_call(javad_bus(), AUDIOD_REQ_FEED, &msg, sizeof(msg.u.feed), NULL, 2000);
-	g->playing = !err;
-	return err;
-}
 
 static void close_pcm(void *arg) {
 	struct game *g = arg;
-	if (!g->feed)
-		return;
-	audiod_feed_end(g->feed);
-	if (!g->playing && audiod_feed_queued(g->feed) > 44)
-		begin(g);
-	audiod_feed_unref(g->feed);
+	if (g->feed)
+		fw89_pcm_close(g->feed, true);
 	g->feed = NULL;
-	g->playing = false;
 }
 
 static int open_pcm(void *arg, int rate, int channels) {
 	struct game *g = arg;
 	close_pcm(g);
-	if (!javad_bus() || rate <= 0 || channels < 1 || channels > 2)
+	if (rate <= 0 || fw89_pcm_open(rate, channels, &g->feed))
 		return -1;
-	struct audiod_feed_info info = {
-	        .format = TAGS_FMT_WAV, .channels = channels, .sample_rate = rate};
-	g->feed = audiod_feed_create(AUDIOD_FEED_BACK + QUEUE_BYTES, &info);
-	if (!g->feed)
-		return -1;
-	g->frame_size = channels * 2;
+	g->channels = channels;
 	g->rate = rate;
-	uint8_t header[44];
-	audiod_feed_pcm_header(header, rate, channels);
-	return audiod_feed_put(g->feed, header, sizeof(header), NULL, 0);
+	return 0;
 }
 
 static int queued(void *arg) {
 	struct game *g = arg;
-	if (!g->feed || !g->playing)
-		return 0;
-	size_t bytes = audiod_feed_queued(g->feed);
-	return bytes / g->frame_size;
+	return g->feed ? (int)fw89_pcm_queued(g->feed) : 0;
 }
 
 static int room(void *arg) {
 	struct game *g = arg;
-	if (!g->rate)
-		return 0;
-	size_t bytes = g->feed ? audiod_feed_queued(g->feed) : 0;
-	return (QUEUE_BYTES - bytes) / g->frame_size;
+	/* Nano can resume after close. Advertise a first chunk until write
+	 * reopens the stream and returns the number actually accepted. */
+	if (!g->feed)
+		return g->rate ? 4096 : 0;
+	return (int)fw89_pcm_room(g->feed);
 }
 
 static int write_pcm(void *arg, const nj_s2 *samples, int frames) {
 	struct game *g = arg;
-	if (!g->feed && g->rate && open_pcm(g, g->rate, g->frame_size / 2))
+	if (frames < 0 || (!g->feed && open_pcm(g, g->rate, g->channels)))
 		return -1;
-	if (!g->feed || frames < 0)
-		return -1;
-	int available = room(g);
-	if (frames > available)
-		frames = available;
-	int rc = audiod_feed_put(g->feed, NULL, 0, samples, frames * g->frame_size);
-	if (rc)
-		return rc == -EAGAIN ? 0 : -1;
-	if (audiod_feed_queued(g->feed) >= AUDIOD_FEED_LOOKAHEAD && begin(g))
-		return -1;
-	return frames;
+	int written = fw89_pcm_write(g->feed, samples, frames);
+	return written < 0 ? -1 : written;
 }
 
 static void stop_tones(void *arg) {
@@ -95,18 +54,16 @@ void nano_audio_tick(struct game *g, nj_u4 now) {
 		g->tone_count--;
 		g->next_tone += t.duration_ms;
 		if (t.freq_hz && t.duration_ms && t.volume) {
-			struct audiod_msg msg = {0};
 			unsigned hz = t.freq_hz > 16000 ? 16000 : t.freq_hz;
 			unsigned ms = t.duration_ms > 4095 ? 4095 : t.duration_ms;
-			msg.u.value = AUDIOD_TONE(hz, ms, 1 + t.volume * (AUDIOD_BEEP_LEVELS - 1) / 100);
-			bus_send(javad_bus(), BUS_EP_AUDIOD, AUDIOD_REQ_TONE, &msg, sizeof(msg.u.value));
+			fw89_audio_tone(hz, ms, 1 + t.volume * (FW89_VOLUME_MAX - 1) / 100);
 		}
 	}
 }
 static int tones(void *arg, const nj_audio_tone *seq, int count) {
 	struct game *g = arg;
 	stop_tones(g);
-	if (!javad_bus() || count <= 0 || count > 4096)
+	if (count <= 0 || count > 4096)
 		return -1;
 	g->tones = malloc(count * sizeof(*seq));
 	if (!g->tones)
@@ -122,10 +79,8 @@ static int tones(void *arg, const nj_audio_tone *seq, int count) {
 void nano_audio_end(struct game *g) {
 	stop_tones(g);
 	if (g->feed) {
-		audiod_feed_abort(g->feed);
-		audiod_feed_unref(g->feed);
+		fw89_pcm_close(g->feed, false);
 		g->feed = NULL;
-		g->playing = false;
 	}
 }
 void nano_audio(nj_port *port) {

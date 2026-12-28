@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: MIT */
 #pragma once
+#include <fw89/audio.h>
 #include <nj2me/nj.h>
 #include <pthread.h>
 #include <stdbool.h>
@@ -23,9 +24,8 @@ struct game {
 	unsigned mv;
 	bool scan, bluetooth;
 	nj_u4 last_scan, last_update;
-	struct audiod_feed *feed;
-	bool playing;
-	int rate, frame_size, tone_idx, tone_count;
+	fw89_pcm *feed;
+	int rate, channels, tone_idx, tone_count;
 	nj_u4 next_tone;
 	nj_audio_tone *tones;
 	bool network;

@@ -107,3 +107,26 @@ int fw89_audio_capture_stop(fw89_capture *c);
 #define FW89_IMA_BLOCK   256
 #define FW89_IMA_SAMPLES 505
 void fw89_ima_encode(int *state, const int16_t *pcm, uint8_t *out);
+
+/* Streaming playback (SDK 0.103). One writer per stream. The samples are
+ * signed 16-bit, mono or interleaved stereo. A frame has one sample per
+ * channel. Opening buffers audio locally. Playback replaces the current
+ * track once buffered, or on a draining close for shorter sounds.
+ * Open, a write that starts playback and draining close can block while
+ * audiod accepts the track. Errors are negative errno values. */
+typedef struct fw89_pcm fw89_pcm;
+int fw89_pcm_open(unsigned rate, unsigned channels, fw89_pcm **out);
+/* Frames accepted, possibly fewer than requested. Zero when full.
+ * On a playback error close the stream before opening another. */
+int fw89_pcm_write(fw89_pcm *stream, const int16_t *samples, size_t frames);
+/* Writable frames and unread frames on the playing track, respectively.
+ * Queued is zero during initial buffering. */
+size_t fw89_pcm_room(fw89_pcm *stream);
+size_t fw89_pcm_queued(fw89_pcm *stream);
+/* Release the handle even on error. Drain lets queued audio finish
+ * asynchronously. Otherwise discard it. */
+int fw89_pcm_close(fw89_pcm *stream, bool drain);
+
+/* Request a sine tone, replacing the current beep or tone, without waiting
+ * for playback. Hz 1..16383, duration 1..4095 ms, level 1..FW89_VOLUME_MAX. */
+int fw89_audio_tone(unsigned hz, unsigned ms, unsigned level);

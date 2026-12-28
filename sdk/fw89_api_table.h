@@ -10,7 +10,7 @@
 
 #include <fw89/fw89.h>
 
-#define FW89_API_COUNT 385
+#define FW89_API_COUNT 392
 
 struct fw89_api {
 	unsigned version; /* FW89_API_VERSION */
@@ -400,6 +400,13 @@ struct fw89_api {
 	fw89_screen *(*fw89_screen_first)(fw89_app *app, const struct fw89_screen_def *def, void *ctx);
 	int (*fw89_sender_get)(struct fw89_sender *out);
 	int (*fw89_sender_key)(int key);
+	int (*fw89_pcm_open)(unsigned rate, unsigned channels, fw89_pcm **out);
+	int (*fw89_pcm_write)(fw89_pcm *stream, const int16_t *samples, size_t frames);
+	size_t (*fw89_pcm_room)(fw89_pcm *stream);
+	size_t (*fw89_pcm_queued)(fw89_pcm *stream);
+	int (*fw89_pcm_close)(fw89_pcm *stream, bool drain);
+	int (*fw89_audio_tone)(unsigned hz, unsigned ms, unsigned level);
+	void (*fw89_code_sync)(const void *address, size_t bytes);
 };
 
 /* The firmware's table (sdk/src/api_table.c). */
@@ -792,4 +799,11 @@ struct fw89_api {
 		fw89_screen_first, \
 		fw89_sender_get, \
 		fw89_sender_key, \
+		fw89_pcm_open, \
+		fw89_pcm_write, \
+		fw89_pcm_room, \
+		fw89_pcm_queued, \
+		fw89_pcm_close, \
+		fw89_audio_tone, \
+		fw89_code_sync, \
 	}

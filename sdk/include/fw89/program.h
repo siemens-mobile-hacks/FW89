@@ -35,3 +35,8 @@ int fw89_program_stop(int pid);
  * (-EBUSY) and is back once this one closes. 0 or a negative errno with a line for the user in
  * WHY. */
 int fw89_app_start_file(const char *path, const char *arg, char *why, size_t len);
+
+/* Synchronize instruction and data caches after writing native code (SDK
+ * 0.103). Pass the modified byte range before executing or publishing it.
+ * The caller owns the storage and must synchronize access between threads. */
+void fw89_code_sync(const void *address, size_t bytes);

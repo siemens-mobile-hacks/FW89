@@ -3,7 +3,7 @@
  * (locals, iterations) and returns a branch ID and the iterations left. No calls,
  * safepoints, embedded heap addresses or branches to Java-supplied addresses. */
 #include "port.h"
-#include <platform/cache.h>
+#include <fw89/program.h>
 
 struct arm_loop {
 	unsigned length, locals, stack, cost, guards;
@@ -253,7 +253,7 @@ static int arm_emit(
 	*out++ = 0xe1a00001;
 	*out++ = 0xe8bd0df0;
 	*out++ = 0xe12fff1e;
-	cache_code_sync(block->code, (out - block->code) * sizeof(*out));
+	fw89_code_sync(block->code, (out - block->code) * sizeof(*out));
 	return 1;
 }
 
