@@ -627,8 +627,7 @@ emu_tests() {
 	emu_test power-menu el71 '^(menu|gsm|restart|reset|off|FAIL|PASS)' \
 		test/emu/power_menu_test.py --no-build
 	# The bench's "fw89 radio tx off|on" (D38, debug images): each kept and read at the next
-	# start ("telephony: transmit off", "on"); the S68's start refuses it (no calibration block
-	# 27), as it does the "on"
+	# start ("telephony: transmit off", "on").
 	emu_test transmit 'el71 s75 s68 c81' '^(start|setting|restart|FAIL|PASS)' \
 		test/emu/transmit_test.py --no-build
 	# The crystal behind the Bluetooth radio is tuned with GSM off too (doc/hw/bluetooth.md)
@@ -1062,16 +1061,16 @@ emu_tests() {
 	emu_test gsm-sync 'el71 e71 s75 s68' '^(PASS|FAIL|[a-z0-9]+: BSIC)' third_party/siegsm/test/emu/gsm-sync/run.py
 	# GSM layer 1 (third_party/siegsm/platform/gsm-l1): the cell, BCCH/CCCH, RACH and the assignment, the SDCCH/4
 	# with SABM and UA; a HAL-test suite that builds its own image, named after the instance
-	emu_test gsm-l1 'el71 e71 s75' '^(PASS|FAIL|(el71|e71|s75): (FBSB|RACH|SDCCH))' third_party/siegsm/test/emu/gsm-l1/run.py
+	emu_test gsm-l1 'el71 e71 s75 s68' '^(PASS|FAIL|(el71|e71|s75|s68): (FBSB|RACH|SDCCH))' third_party/siegsm/test/emu/gsm-l1/run.py
 	# Paired GSMTAP and RF captures at cold, nominal and hot board temperatures through DISC.
-	emu_test gsm-rf 'el71' '^(PASS|FAIL|DIFF|el71: skipped)' test/emu/gsm_rf_test.py --no-build
-	emu_test gsm-rf-900 's75 c81' '^(PASS|FAIL|DIFF|(s75|c81): skipped)' test/emu/gsm_rf_test.py --no-build --arfcn 30
+	emu_test gsm-rf 'el71 s68' '^(PASS|FAIL|DIFF|(el71|s68): skipped)' test/emu/gsm_rf_test.py --no-build
+	emu_test gsm-rf-900 's75 c81 s68' '^(PASS|FAIL|DIFF|(s75|c81|s68): skipped)' test/emu/gsm_rf_test.py --no-build --arfcn 30
 	# G6 transmit power: the stock (the base flash) and the debug image to their first uplink
 	# burst on the built-in cell, DCS 512 and GSM 900 30: the RF init telegrams, the burst's R1, R3
 	# and R4 with their times, and the ramp RAM must be the stock's (all read from both traces), with
 	# the board temperature's input at the emulator's 9300 Ohm (about 22 C); then the
 	# debug image alone at about 22 and 63 C: the report's temperature and state 1 and 2
-	emu_test tx-power 'el71 e71 s75 c81' '^(PASS|FAIL|(el71|e71|s75|c81): skipped)' test/emu/tx_power_test.py --no-build \
+	emu_test tx-power 'el71 e71 s75 c81 s68' '^(PASS|FAIL|(el71|e71|s75|c81|s68): skipped)' test/emu/tx_power_test.py --no-build \
 		--arfcn 512 --arfcn 30
 	# The AFC start value (doc/hw/gsm-l1-rf.md facts 27-34): the stock and the debug image with
 	# the temperature sensor's input at 9300, 3000 and 20000 Ohm; FW89's first AFCVAL with ENAFC
@@ -1093,10 +1092,10 @@ emu_tests() {
 	# with the location update and the SIM's number, the GPRS attach and PDP context (the packet
 	# channel, third_party/siegsm/platform/gsm-l1 l1_pdch.c), a page by address over GPRS, a call dialled to its
 	# dedicated channel, the page again, About. Its host server listens on 18099 (EL71), 18098 (S75),
-	# 18097 (S68) and 18096 (E71).
-	# A boot whose start refuses to transmit (the S68, D38) is checked receive only: camped, the
+	# 18097 (S68), 18096 (E71) and 18095 (C81).
+	# A boot whose start refuses to transmit (D38) is checked receive only: camped, the
 	# SIM read, the refusal once, no uplink burst, no registration, About.
-	emu_test telephony 'el71 e71 s75 s68' '^(PASS|FAIL|SKIP|(el71|e71|s75|s68): |skipped)' third_party/siegsm/test/emu/telephony.py --no-build
+	emu_test telephony 'el71 e71 s75 s68 c81' '^(PASS|FAIL|SKIP|(el71|e71|s75|s68|c81): |skipped)' third_party/siegsm/test/emu/telephony.py --no-build
 	# The heap used up during the GPRS attach: the stack lives on its reserve and attaches once
 	# memory is back (doc/gsm.md, "When memory runs out").
 	emu_test telephony-oom 'el71' '^(PASS|FAIL|SKIP|el71: |skipped)' third_party/siegsm/test/emu/telephony_oom.py --no-build
@@ -1115,10 +1114,10 @@ emu_tests() {
 	# The traffic channel (third_party/siegsm/platform/gsm-l1 l1_tch.c): the Osmocom network assigns a TCH/F and the
 	# image establishes it (ASSIGNMENT COMPLETE on FACCH, the SACCH both ways) and is released. The
 	# network's ports are fixed: alone, after the others.
-	gsmnet_test gsmnet-call 'el71 e71' '^(PASS|FAIL|SKIP|el71: |e71: |gsmnet: |skipped)' \
+	gsmnet_test gsmnet-call 'el71 e71 s68' '^(PASS|FAIL|SKIP|el71: |e71: |s68: |gsmnet: |skipped)' \
 		third_party/siegsm/test/emu/gsmnet_call.py --no-build
 	# One phone's time, calls and messages both ways, GSM off and on, switch-off
-	gsmnet_test gsmnet-phone 'el71 e71 s75 c81' '^(PASS|FAIL|SKIP|(el71|e71|s75|c81) |skipped)' \
+	gsmnet_test gsmnet-phone 'el71 e71 s75 c81 s68' '^(PASS|FAIL|SKIP|(el71|e71|s75|c81|s68) |skipped)' \
 		test/emu/gsmnet_phone.py --no-build
 	# The cell monitor (apps/cellmon, doc/gsm-cell-monitor.md): the Osmocom network with two cells; the
 	# console's "fw89 cellmon" must name the serving cell (ARFCN 512, BSIC, PLMN, LAC, CI, a receive
@@ -1128,9 +1127,9 @@ emu_tests() {
 	# Native web fork and local relay, enabled with FW89_GSM_RELAY (doc/testing.md).
 	gsmnet_test gsm-relay 'el71 s75' '^(PASS|FAIL|SKIP|el71|s75|skipped)' \
 		test/emu/gsm_relay_test.py --no-build
-	# Both roles on both devices, once. EL71 is the label of the paired run.
+	# The board named first in each run pairs with the S75. Both take both roles.
 	if [[ " $EMU_BOARDS " == *" s75 "* ]]; then
-		gsmnet_test gsmnet-pair 'el71' '^(PASS|FAIL|SKIP|el71|s75|gsmnet: |skipped)' \
+		gsmnet_test gsmnet-pair 'el71 s68' '^(PASS|FAIL|SKIP|el71|s68|s75|gsmnet: |skipped)' \
 			third_party/siegsm/test/emu/gsmnet_pair.py --no-build --dtmf reject
 		gsmnet_test gsmnet-services 'el71' '^(PASS|FAIL|SKIP|el71|s75|gsmnet: |skipped)' \
 			third_party/siegsm/test/emu/gsmnet_services.py --no-build
@@ -1142,7 +1141,7 @@ emu_tests() {
 			third_party/siegsm/test/emu/gsmnet_release.py --no-build
 		gsmnet_test gsmnet-detach 'el71' '^(PASS|FAIL|SKIP|el71|s75|gsmnet: |skipped)' \
 			third_party/siegsm/test/emu/gsmnet_detach.py --no-build
-		gsmnet_test gsmnet-sms 'el71' '^(PASS|FAIL|SKIP|el71|s75|gsmnet: |skipped)' \
+		gsmnet_test gsmnet-sms 'el71 s68' '^(PASS|FAIL|SKIP|el71|s68|s75|gsmnet: |skipped)' \
 			third_party/siegsm/test/emu/gsmnet_sms.py --no-build
 		gsmnet_test gsmnet-cbch-loaded-tn1 'el71' '^(PASS|FAIL|SKIP|el71|s75|gsmnet: |skipped)' \
 			third_party/siegsm/test/emu/gsmnet_cbch.py --no-build --sdcch8 1 --loaded
@@ -1164,7 +1163,7 @@ emu_tests() {
 			third_party/siegsm/test/emu/gsmnet_cbch.py --no-build --sdcch8
 		gsmnet_test gsmnet-cbch8-tn3 'el71' '^(PASS|FAIL|SKIP|el71|s75|gsmnet: |skipped)' \
 			third_party/siegsm/test/emu/gsmnet_cbch.py --no-build --sdcch8 3
-		gsmnet_test gsmnet-reassign 'el71' '^(PASS|FAIL|SKIP|el71|s75|gsmnet: |skipped)' \
+		gsmnet_test gsmnet-reassign 'el71 s68' '^(PASS|FAIL|SKIP|el71|s68|s75|gsmnet: |skipped)' \
 			third_party/siegsm/test/emu/gsmnet_reassign.py --no-build
 		gsmnet_test gsmnet-hr 'el71' '^(PASS|FAIL|SKIP|el71|s75|gsmnet: |skipped)' \
 			third_party/siegsm/test/emu/gsmnet_pair.py --no-build --codecs hr --trace-meas
@@ -1188,9 +1187,9 @@ emu_tests() {
 			third_party/siegsm/test/emu/gsmnet_sms.py --no-build --multipart
 		# Authentication and ciphering (third_party/siegsm/src/l1.c L1CTL_CRYPTO_REQ, the CIPH_KEY
 		# command): on an A5/1 network both phones authenticate, register and attach to GPRS.
-		# Exercise both EFR call directions. Add --packet to check IP allocation on a host with TUN.
-		gsmnet_test gsmnet-cipher 'el71' '^(PASS|FAIL|SKIP|el71|s75|gsmnet: |skipped)' \
-			third_party/siegsm/test/emu/gsmnet_cipher.py --no-build --calls --codecs efr,fr
+		# Check PDP activation, EFR calls in both directions and the TPU deadlines on each board.
+		gsmnet_test gsmnet-cipher 'el71 e71 c81 s68' '^(PASS|FAIL|SKIP|el71|e71|c81|s68|s75|gsmnet: |skipped)' \
+			third_party/siegsm/test/emu/gsmnet_cipher.py --no-build --packet --calls --codecs efr,fr
 	fi
 }
 

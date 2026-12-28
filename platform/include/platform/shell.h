@@ -8,6 +8,11 @@
 #ifndef FW89_PLATFORM_SHELL_H
 #define FW89_PLATFORM_SHELL_H
 
+#include <stddef.h>
+
+/* The calling thread's stack and high-water mark, or -ENOSYS without stack colouring. */
+int platform_shell_stack(size_t *size, size_t *used, void **base);
+
 /* Runs one command line (changed in place). 0 when the command succeeded, 1 when it failed, or
    -ENOSYS on an image without NSH. */
 int platform_shell_run(char *line);

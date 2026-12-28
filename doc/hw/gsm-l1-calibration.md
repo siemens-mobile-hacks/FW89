@@ -74,7 +74,7 @@ values stored at command offsets +12 and +18 respectively.
 | S68 v52 | 21 at A0B58E22 | 10 at A0B58E32 |
 
 Select both values with the transmitter layout at startup and on
-rearm. S68 uses EL71 window events but its own ninth parameter.
+rearm. The [S68](board-s68.md#tpu-windows) has its own window events and ninth parameter.
 The eighth parameter remains the last word of EELITE 65.
 
 ### E71 access timing comparison
@@ -182,7 +182,7 @@ fixed values.
 |---|---|---|---|---|
 | 27 | **The level.** `L1CTL_PARAM_REQ` (after its `l1ctl_info_ul` header) gives the ordered PCL. An access burst takes the level layer23 requests, MS_TXPWR_MAX_CCH (fact 31). The packet channel has a level of its own ([below](#packet-uplink-power)). A dedicated channel starts at the last ordered level. During dedicated operation the [EL71 SACCH schedules](gsm-l1.md#sacch-power-and-timing-orders-on-el71) determine when to accept a new target, take a power step and capture the level for the uplink report. The [built-in cell](../emu-gaps/2026-12-11-no-power-control-orders.md) never orders a change. The band's limits are the stock's table (fact 31). `fw89 telephony report` prints the level the bursts take (`power=`). | el71, s75 | SieGSM `src/l1.c`; `platform/gsm-l1/l1_txpower.c`, `l1_txpwr.c` | from FW89 code; verified (emulator, access burst) |
 | 28 | **The ramp.** For every transmitting frame layer 1 computes the stock's ramp from the phone's blocks 1–7 and 15 (facts 30–35: profile by level, set, temperature and battery state, the channel's correction of the top) and writes it to TPU RAM 0x380 at the frame's start, as the stock's slot 0 (fact 36; `hal_tpu_ramp()`). The set: slider state 1 (pins 99 high, 39 low) and RF_ANT_DET low. The battery state: the stock's monitor (fact 33) on `power_battery_read()` every 10 s, from state 0. **The temperature state**: the stock's monitor on the board temperature in 0.1 K, read every 30 s (the stock's AMC cycle) from AMC channel 3's sensor with the phone's EELITE 67 type 3 entry and the stock's NTC table ([battery.md](battery.md) facts 28–36, `power_temperature_read()`), from state 0. It is held at 0, and `fw89 telephony report` says why (`telephony: l1 tx temperature=… state=0 <why>`), when block 67 has no usable type 3 entry, no NTC table with the accepted hash is found (stock region; in a RAM boot the stock firmware), block 15's temperature thresholds are refused as the stock's registration refuses them (high ≤ low, or high − low ≤ 2 × step), or the first conversion fails. A band without an APC table (GSM 850 on all three phones) gets no transmit window. R3 stays 0x3F81 (gsm-l1-rf.md fact 26), and R6 sub-registers 4–7 carry the block 27 pairs (gsm-l1-rf.md fact 25). Only GMSK, one timeslot: blocks 8–14 (multislot) are not used. | el71, s75 | `platform/gsm-l1/l1_txpower.c`, `l1_txpwr.c`; `hal/src/tpu/tpu.c`, `hal/src/rf/rf.c`; `test/emu/tx_power_test.py` | verified (emulator: ramp RAM, R1, R3, R4 and their times equal the stock's, EL71 and S75 on DCS 512 and GSM 900 30) |
-| 29 | **The check** (`l1_tx_cal_check()`, the switch's condition): blocks 1–3 (0x334 or 0x19A), 4 optional, 5, 6, 7 version 'K' with the stock's sizes (fact 30), every band-0–2 map entry's profile within block 6, 15 (0x0C), and 27 version 1 (0x1C). The S68 fails it (no block 27; its HD155165BP's power control is not known), so it stays receive-only: FW89 has no facts for its ramp. FW89 also reads EELITE 55, 56, 58 and 285 for its AGC and 67 for the battery and the board temperature (types 0 and 3). | el71, s75, s68 | `platform/gsm-l1/l1_txpwr.c`; `test/host/platform/test_l1_agc.c` | from FW89 code |
+| 29 | **The check** (`l1_tx_cal_check()`, the switch's condition): blocks 1–3 (0x334 or 0x19A), 4 optional, 5, 6, 7 version 'K' with the stock's sizes (fact 30), every band-0–2 map entry's profile within block 6, 15 (0x0C), and 27 version 1 (0x1C) on the HD155153NP and Bright. The [S68](board-s68.md#power-and-gain) skips 27 and 28, allows one calibration set and checks the sensor thresholds and each reachable profile and DAC index before enabling transmit. Its HD155165BP has no AM loop callbacks that send telegrams. FW89 also reads EELITE 55, 56, 58 and 285 for its AGC and 67 for the battery and the board temperature (types 0 and 3). | el71, s75, s68 | `platform/gsm-l1/l1_txpwr.c`; `test/host/platform/test_l1_agc.c` | from FW89 code |
 
 ### AFC measurement path on EL71
 
@@ -270,7 +270,7 @@ FW89 differs from the stock here:
 
 - A hopping channel's second gain uses the correction of the carrier just received, not the hopping
   list's average. The gain is the same within the spread of the channel corrections.
-- The S68 keeps its fixed gains and uncalibrated levels.
+- The S68 uses its two calibrated ranges and stepped gain rule ([board-s68.md](board-s68.md#power-and-gain)).
 
 ## Packet uplink power
 

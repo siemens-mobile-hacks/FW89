@@ -62,16 +62,6 @@ foreach(board el71 s75 c81)
 	target_link_options(${name} PRIVATE ${FW89_PLATFORM_SANITIZE} -Wl,--wrap=dsp_stream_accepted)
 	add_test(NAME platform.${name} COMMAND ${name})
 
-	set(name test_rf_power_${board})
-	add_executable(${name} test_rf_power.c "${FW89_ROOT}/hal/src/rf/rf.c"
-		"${FW89_ROOT}/hal/src/rf/rf_bright.c" "${FW89_ROOT}/hal/src/rf/rf_channels.c")
-	set_target_properties(${name} PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
-	target_include_directories(${name} PRIVATE "${gen}" "${FW89_ROOT}/hal/include")
-	target_compile_options(${name} PRIVATE -g -O1 -Wall -Wextra -Wpedantic -Wshadow -Werror
-		${FW89_PLATFORM_SANITIZE})
-	target_link_options(${name} PRIVATE ${FW89_PLATFORM_SANITIZE})
-	add_test(NAME platform.${name} COMMAND ${name})
-
 	set(name test_accessory_${board})
 	add_executable(${name} test_accessory.c "${FW89_ROOT}/platform/accessory/accessory.c")
 	set_target_properties(${name} PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
@@ -252,6 +242,29 @@ foreach(board el71 s75 c81)
 		"${SIEGSM}/platform/gsm-l1/sgold2"
 		"${SIEGSM}/include" "${FW89_ROOT}/test/host/lib")
 	target_compile_definitions(${name} PRIVATE FULLFLASH_VAR="FW89_FULLFLASH_${BOARD}")
+	target_compile_options(${name} PRIVATE -g -O1 -Wall -Wextra -Wpedantic -Wshadow -Werror
+		${FW89_PLATFORM_SANITIZE})
+	target_link_options(${name} PRIVATE ${FW89_PLATFORM_SANITIZE})
+	add_test(NAME platform.${name} COMMAND ${name})
+
+	fw89_host_board_sources("${gen}" "${before}")
+endforeach()
+
+foreach(board el71 s75 c81 s68 e71)
+	set(gen "${CMAKE_CURRENT_BINARY_DIR}/gen-${board}")
+	get_property(before DIRECTORY PROPERTY BUILDSYSTEM_TARGETS)
+	if(board STREQUAL "s68" OR board STREQUAL "e71")
+		execute_process(COMMAND "${FW89_PYTHON}" "${FW89_ROOT}/tools/boardgen/boardgen.py"
+			--board ${board} --out "${gen}" COMMAND_ERROR_IS_FATAL ANY OUTPUT_QUIET)
+		set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
+			"${FW89_ROOT}/boards/${board}.toml")
+	endif()
+	string(TOUPPER "${board}" BOARD)
+	set(name test_rf_power_${board})
+	add_executable(${name} test_rf_power.c "${FW89_ROOT}/hal/src/rf/rf.c"
+		"${FW89_ROOT}/hal/src/rf/rf_bright.c" "${FW89_ROOT}/hal/src/rf/rf_channels.c")
+	set_target_properties(${name} PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
+	target_include_directories(${name} PRIVATE "${gen}" "${FW89_ROOT}/hal/include")
 	target_compile_options(${name} PRIVATE -g -O1 -Wall -Wextra -Wpedantic -Wshadow -Werror
 		${FW89_PLATFORM_SANITIZE})
 	target_link_options(${name} PRIVATE ${FW89_PLATFORM_SANITIZE})

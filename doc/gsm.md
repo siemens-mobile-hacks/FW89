@@ -194,7 +194,7 @@ for a phone's calibration on the transmit side: without it the phone only receiv
 | AFC | The start value comes from the VCXO temperature and EEFULL 5439, 5437 and EELITE 306; the stock's tracking loop runs in the search, the idle camp, the access, and on SDCCH, traffic and packet channels ([RF facts 27–55](hw/gsm-l1-rf.md)) |
 | EEPROM writes | Two only: EEFULL 5436 +0x12 (E71's AFC sub-range, D130) and 5439 +0x34 (AFC learning, D137; not on the C81), written as D132 says ([decisions.md](decisions.md)) |
 | Modulator | The band's I/Q pair from EELITE 65; without the block layer 1 does not start ([calibration facts 40–43](hw/gsm-l1-calibration.md)) |
-| Transmit power | One timeslot, GMSK: band class limits, ramps from EELITE 1–7 and 15, AM loop from 27, channel correction. Power orders step at the reporting boundaries. The packet channel has a level of its own ([below](#packet-service)). The S68 has no usable set and stays receive-only |
+| Transmit power | One timeslot, GMSK: band class limits, ramps from EELITE 1–7 and 15, AM loop from 27 on HD155153NP and Bright, channel correction. Power orders step at the reporting boundaries. The packet channel has a level of its own ([below](#packet-service)). The [S68](hw/board-s68.md) has a separate PA gate and no AM loop |
 | Timing advance | From the assignment and the SACCH ([stock rule](hw/gsm-l1.md#timing-advance-at-dedicated-assignment)); on the packet channel from the assignment and the PACCH ([below](#packet-service)). Only zero has been seen live |
 | Frame deadlines | `fw89 radio` prints late frame, INT1 and window commit counters from `hal/src/tpu/tpu.c` ([DSP fact 49](hw/gsm-l1-dsp.md)) |
 
@@ -372,7 +372,7 @@ without a valid area. 6F52 and 6F53 are written only on a card where they could 
 ### Receive-only registration
 
 When the phone may not transmit (`telephony: transmit …`: the debug build's
-[`fw89 radio tx off`](debug-console.md), no IMEI, or no usable transmit calibration, as on the S68),
+[`fw89 radio tx off`](debug-console.md), no IMEI, or no usable transmit calibration),
 location updating is off. The stack then clears the pending update, stops T3212 and enters limited service
 directly, without touching the forbidden list, and no packet attach is tried. It still finds cells
 and reads system information and the SIM. Host test: `osmocom.mm_disabled`.
@@ -860,20 +860,20 @@ the network itself and must run alone, because the network's ports are fixed. Al
 |---|---|
 | `sim_code_test.py` (`test/emu`) | The dialler's PIN codes against the simulated card's counters. This and the other `sim_*_test.py` take `--board s66 [--phone c75]` for an SGOLD phone |
 | `sim_fixed_test.py` (`test/emu`) | A card with fixed dialling on: registers, and refuses calls and codes off its list |
-| `telephony.py --board B` | Built-in cell: registration, PIN, the phone's number, attach, PDP context, a page over GPRS, a dialled call (rejected by the cell), the page again. S68: camped, receive only |
+| `telephony.py --board B` | Built-in cell: registration, PIN, the phone's number, attach, PDP context, a page over GPRS, a dialled call (rejected by the cell), the page again |
 | `telephony_oom.py` | An attach with the heap empty |
 | `gsm-sync/run.py`, `gsm-l1/run.py --board B` | Layer 1 alone, without NuttX |
-| `gsmnet_call.py --board el71\|e71` | One phone calls 1001 on a local MNCC v8 endpoint; needs `libgsm.so.1`. Requires MSC assignment completion, CONNECT ACK, cause 16 and a fresh registration. Signalling only |
+| `gsmnet_call.py --board el71\|e71\|s68` | One phone calls 1001 on a local MNCC v8 endpoint; needs `libgsm.so.1`. Requires MSC assignment completion, CONNECT ACK, cause 16 and a fresh registration. Signalling only |
 | `test/emu/sgold_gsmnet_call.py --board s66 [--phone c75]` | The same from an SGOLD phone, which FW89's package is made for, with a tone each way: the microphone's must be in the full-rate frames the network gets, the network's in the phone's earpiece and loudspeaker |
 | `test/emu/sgold_gsmnet_rf.py --board s66 [--phone c75] [--traces DIR]` | The radio of an SGOLD phone in a call against its own stock's ([hw/gsm-l1-sgold.md](hw/gsm-l1-sgold.md#fw89-against-the-stocks)). The traces hold the stock's DSP stream: they are deleted, and `DIR` must not be in the repository |
 | `test/emu/sgold_gsmnet_sms.py --board s66 [--phone c75]` | An SGOLD phone sends its own number a GSM-7 and a Cyrillic text, gets both back by paging and one more from a sender with a name; the store and the network's database must have each. |
 | `test/emu/sgold_gsmnet_tones.py --board s66 [--phone c75] [--traces DIR]` | The ringing and the busy tone of an SGOLD phone against its stock's: the notes' length, distance and level in the DSP's commands ([hw/srt.md](hw/srt.md#call-tones)). |
 | `test/emu/sgold_gsmnet_time.py --board s66 [--phone c75]` | The network's time and zone set an SGOLD phone's clock, which was two hours behind. |
 | `test/emu/sgold_gsmnet_bluetooth.py --board s66 [--phone cx75]` | An SGOLD phone with a BlueMoon and Bluetooth on: it sleeps between the paging blocks while the played controller sleeps, the controller's call wakes it, a message and a call reach it asleep, the call has speech while the controller calls again. |
-| `test/emu/gsmnet_phone.py --board el71\|e71\|s75\|c81\|s66 [--phone c75]` | One phone: the network's time, a call out and one in with speech frames and cause 16, messages both ways, GSM off and on and the switch-off, each with one IMSI detach at the MSC; GSM off and on in a call whose base station is gone. The S68 doesn't transmit. |
+| `test/emu/gsmnet_phone.py --board el71\|e71\|s75\|c81\|s68\|s66 [--phone c75]` | One phone: the network's time, a call out and one in with speech frames and cause 16, messages both ways, GSM off and on and the switch-off, each with one IMSI detach at the MSC; GSM off and on in a call whose base station is gone. |
 | `test/emu/sgold_gprs.py --board s66` | Built-in cell: an S66 gets its address, Agave loads two pages of a server on the host, every byte of them, and the app store looks up its server over the link. |
 | `gsmnet_pair.py [--dtmf reject] [--codecs hr [--hr-subslot 1]] [--microphones]` | Two phones call each other from the keypad, both directions, with zero bad FACCH blocks |
-| `gsmnet_cipher.py [--packet] [--calls --codecs efr,fr]` | A5/1: authentication, ciphered location update, TMSI; optionally GPRS contexts and calls |
+| `gsmnet_cipher.py [--packet] [--calls --codecs efr,fr]` | A5/1 authentication, ciphered location update and TMSI. The SGOLD2 check pairs EL71, E71, C81 and S68 in turn with S75. It requires a running PDP interface and checks the TPU deadlines after activation and again after both EFR calls. |
 | `gsmnet_release.py`, `gsmnet_detach.py`, `gsmnet_reassign.py` | Reject, cancel, answer and hang up; IMSI detach at the MSC; a timeslot change during a call |
 | `gsmnet_services.py [--waiting\|--conference] [--first el71\|s75] [--a5 1]` | Hold, DTMF, call waiting, joined calls, with recorded audio |
 | `gsmnet_sms.py [--named\|--multipart\|--report\|--in-call]` | SMS both ways and after a reboot, checked against new acknowledged rows in the MSC's database |
@@ -902,7 +902,7 @@ logs for a clock shutdown *before* the first missing block; a later one doesn't 
 - The packet channel's downlink power control (P0, PR_MODE) is not read. LB_MS_TXPWR_MAX_CCH and
   GPRS_MS_TXPWR_MAX_CCH aren't either: the stock doesn't use the first and takes the second only from
   a PBCCH, which FW89 doesn't support.
-- No transmit on the S68.
+- No GSM 850 on the SGOLD2: neither the calibration masks nor the configuration allow it.
 - **Transmitting on PCS 1900 is not blocked.** That is decided; keep it in mind when testing with a
   real radio.
 - No emergency calls while the SIM waits for its PIN or is blocked, or with GSM off.

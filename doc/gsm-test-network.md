@@ -227,6 +227,17 @@ python3 test/emu/gsm_rf_test.py --board el71 --name gold71 --replay
 `--live` also steps the running sensor; `--replay` rechecks kept captures without booting. Captures
 stay local.
 
+For the S68, `--pcs1900` selects the PCS interpretation of the built-in cell's ARFCN
+and `--battery MV` sets its battery input. The S68 registration test checks the enabled
+transmit events at their programmed ticks, including TXONPA, and the separate TGER write
+at the start of every transmitting frame that closes the next frame until rearmed.
+Use `--trace-rf` on `stock_check.py` and `gsmnet_pair.py --board s68 --no-build` on the
+same carrier. Compare the two first-phone trace logs with
+`test/emu/gsm_rf_test.py --service-traces STOCK FW89`. This checks the transmitted
+telegrams, strobe times and edges relative to R1. Traffic volume, slot assignments and
+power orders can differ between calls. Only the matched registration test compares the
+frame schedule and ramp RAM. See [S68 packet timing](hw/board-s68.md#packet-and-traffic-windows-on-the-test-network).
+
 For power orders other than level 5 use one Osmocom cell with private templates:
 
 1. Copy the emulator's `bts/config` into `tmp/rf-bts/`, link `trxmux` beside it and set

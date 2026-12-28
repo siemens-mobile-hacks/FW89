@@ -351,3 +351,181 @@ start reason still selected the charge-only mode at 850 ms. Its first charger sa
 write. The previous session of that phone had ended without an orderly shutdown while charging, and
 the PMIC's last turn-off reason was `0x01`, VBATT overvoltage; the logs don't cover the moment
 itself ([charging-overvoltage.md](charging-overvoltage.md)).
+
+## HD155165BP and PF08143B (v52)
+
+The driver table at A0D78190 selects A0BC0E00 (`hd155165bp_select`). The callbacks
+at +BC and +C0 (A0BC0EB8–C0, literals A0BC1038/C) installed for the AM loop
+return immediately at A0BC1122 and A0BC1124. Neither the driver nor the power loader
+needs the AM loop pairs in 27. A0BC0CF6 fills the init slots (fact 74). The R3 at
+the start of a burst is one byte, value zero.
+
+### TPU windows
+
+From the event banks written by A0B24850 (call site A0B564AE), selected at A0B57B90
+(access) and A0B57FF0 (dedicated), and the TGER writes at A0B56612. The transmit masks
+at A0DD1EAC are 80100007 for GSM and 8010000B for DCS and PCS. Group 20 is on,
+group 21 off. The latter's additional R3 and decoder 21 do not run. These are the
+enabled events in the v52 registration trace, in hexadecimal ticks before timing advance.
+The second end column is also used for normal bursts carrying idle frames.
+
+| Access | Normal | Action |
+|---|---|---|
+| F02 | F02 | R1 uplink |
+| | F2E | set T_OUT12 |
+| F8C | F8C | set T_OUT0 |
+| | FEC | ADC |
+| FFC | FFC | CODON |
+| 1000 | 1000 | TXON |
+| 1008 | 1008 | R3 |
+| 1012 | 1012 | set trigger 25 |
+| 1030 | 1030 | clear decoder 22 |
+| 1046 / 1048 | 1046 / 1048 | clear T_OUT8 on GSM / set it on DCS or PCS |
+| 105A | 105A | set T_OUT4 (TXONPA) |
+| 107A | 107A | ramp up |
+| 10A0 / 10A2 | 10A0 / 10A2 | set T_OUT2 on GSM / T_OUT3 on DCS or PCS |
+| | 132A, 1334, 13F2 | ADC, clear T_OUT12, decoder 10 |
+| 1370 | 1550 | ramp down |
+| 13B8 | 1598 | clear T_OUT4 |
+| 13BA | 159A | R4 |
+| 13BC | 159C | clear T_OUT2 and 3 |
+| 13C4 | 15A4 | TXOFF |
+| 13C6 | 15A6 | CODON off |
+| 13C8 | 15A8 | clear decoder 22 and trigger 25 |
+| 13CA | 15AA | clear T_OUT8 |
+| 13CE | 15AE | clear T_OUT0 |
+
+Receive R1/R2 at 84/16A, monitor R1/R2 at 1D20/1E06. RXON is respectively
+1BE and 1E26. The v52 RF trace at DCS 512 uses R1 058D0A (MODE zero)
+for both serving and monitor windows, including the SDCCH. The receive table
+at A0DD1FDE is shared. The remaining receive events match the EL71. A0B57A48 and A0B57AC2
+select packet windows. A0B244BA accepts four slot records, with levels below 32
+selecting a ramp. The single-slot radio uses one such record. A0C42B56 computes
+packet levels and A0BC15E8 feeds the packet slot count into AFC tracking (A0C45504).
+
+### Power and gain
+
+* A0B5A880 (`tx_power_load_calibration`), IDs A0D7832C, reads APC 1–4 (19A or 334
+  bytes), 5 (100 or 200), 6 (32 bytes per profile), 8–11 (C0 or 180), 12–14,
+  7 (3CC or 798) and 15, version K. Sizes here are hexadecimal. No second set
+  or block 28 override. The last band has no APC. The multislot remap and
+  transition weights in 8–14 are separate from the single-slot path (A0B5B04A).
+  A0BBECE2 limits levels through A0DBCAA6, identical to EL71's class table.
+  A0B5A872 and A0B5A864 saturate temperature and battery states at 2.
+  A0B5AFB8 indexes the GMSK map by band and level, adds the selected states
+  (three times battery plus temperature when both enabled) and selects the
+  32-byte profile. A0B5B472 adjusts its top through the signed nibble chosen
+  by A0B584B6. See [calibration](gsm-l1-calibration.md) facts 31–34 and the
+  band offsets and constants for MODU_INIT at A0B58DA8–A0B58E32.
+* A0B5C772, A0D784E8 and A0BC3760 select algorithm 1. A0BC0E86 supplies
+  reference 900 / 4 = 225, step 2 dB, 46 steps. Initial state 96 hex.
+  Blocks 55, 56 and 285 describe **two** ranges (A0B5B8B0, A0B5BA24,
+  A0B5BBD6). In 56 only the first two records per supported band are used.
+  A0BC3CEA adds signed block 58 corrections to 16 times the step. A0BC0C18
+  maps state bit 7 clear to 0400 in the telegram, set to zero (A0DC295C).
+* A0BC34B4 and A0BC3390 use the C75 stepped rule. In eighths of a dB, gain
+  is step plus range and channel offsets. Loss is gain plus band offset minus
+  twice the difference from reference, clipped to 0–1000 (A0BC3620, A0BC3BA0).
+  For a move, scale the doubled difference by 2, 4 or 8 at magnitudes 36
+  and 48 (whole mean uses 8). Subtract it from the signed residual. Select the
+  high range if eight times gain plus that remainder exceeds eight times
+  the block 285 threshold for the current range plus the high range's channel
+  correction. Compensate for the range change before rounding to steps of 128,
+  limiting the step to 0–45 and remainder to ±127. A0BC3B0E tests scan
+  convergence against A0DC2AC8 and corrects readings at maximum gain.
+
+### USB and restart
+
+A01FF8B8 selects phase 4 in CGU_CON2 and DIV2 for CLK48M in CGU_CON3.
+A01FF710 disables the EBU clock bypass. The reset copy at A107CD78
+(`reset_flash_bus`) writes 80520600/FFFFFFFF to BUSCON/BUSAP on CS0 and
+conditionally on CS2 (A107CD94–B0), including paired Intel dies.
+
+At A018DF34 the v52 GPIO trace sets GPIO 47 to 0010 (ALT0, T_OUT4)
+and GPIO 50 to 0500 (manual low). A018E248 from A0B585C3 then sets GPIO 50
+to 0700 (high). It stays high across paging blocks.
+
+### Comparing the power tables
+
+A0BC1174 installs the receive and transmit tables at A0DD1FDE and A0DD2B42.
+A0BC0EEE copies the three transmit bytes at three times the channel index to
+work slot 4. A0B5AEFC selects the APC from A8E23488 + 4 × band. The GMSK
+map, profile and correction pointers are at A8E23480, A8E23484 and A8E234B4.
+A0B5B04A takes the band and four (level, modulation) byte pairs, with FF for
+unused slots. Slot zero's 32 DAC halfwords start at A8E234B8. A0B5B472
+writes the corrected top separately at A8E23618 when A8E23628 is nonzero.
+The temperature and battery indices are at A8E2345C and A8E23460.
+
+### Comparing gain updates
+
+A0BC34B4 (`agc2_update_channel_gain`) takes channel index, band, reading, gain
+state and update mode. It returns the loss and updates A8E4BB1E + 2 × index
+if the state still matches. Mode 0 uses the variable shift, mode 3 the
+single shift. The maximum step and reference are at A8E4B9A2 and A8E4B9A4.
+The step table starts at A8E4B9B8. The offsets are at A8E4BA84 + 8 × band
+and correction pointers at A8E4BAB0 and A8E4BAB4. A0BC3760 sets A8E4B9A8
+and A8E4B9B0 (halfwords indexed by band) to the high and low range thresholds
+respectively, relative to the high range offset, scaled by eight.
+
+### Packet and traffic windows on the test network
+
+V52 with `stock_check.py --trace-rf` on two Osmocom cells, TPU_TGER at
+A0B56612. Of 3,494 uplink bursts, four used the access program and 3,266
+the normal program above. During packet service 224 normal bursts used
+a base 2,500 ticks later (two slots). 36 used ADVANCE 763C (−2,500),
+with ramp triggers 48 and 49. The other 188 used 54 and 55. This agrees
+with the 54-word spacing of ramp runs ([TPU fact 25](gsm-l1.md)).
+The second ADC event was in group 10. Relative to TXON, the PA, front end,
+ramp and telegram edges remained at the normal ticks. FW89 advertises
+GPRS class 1. It shifts the TPU frame to the assigned slot and uses
+the first pair of ramp runs. Multiple simultaneous uplink slots and
+their inter-slot transitions are outside this configuration.
+
+### Gain versus board temperature
+
+A0B5C882–8E first calls `agc_update_temperature` (A0B5C728) with zero, then
+registers the curve at A0D78508 on AMC channel 3, column 3, through A01C7478.
+Its state is A8E23688. The base, width and hysteresis in tenths of a kelvin
+are 2525, 10 and 2 ([monitor arithmetic](gsm-l1-calibration.md) fact 33).
+A0B5C73A–762 caps the state at 100 and rounds it to the nearest ten
+(A0FC0B90 divides by ten after adding five). The result selects row 0–10
+of block 58, each 64 signed bytes, for the gain steps at A0BC3CEA.
+
+### Verification and limits
+
+* `tools/re/s68_radio.py` takes the owner's v52 flash after configuring
+  `test/host` in `build/host`. It uses Unicorn on the host and links the
+  production RF, gain and power routines. The stock ramp routine runs with
+  logging suppressed and the antenna input supplied. Equal correction bytes
+  share a reference calculation. All 847 uplink R1 values and 487,872 GMSK
+  ramp comparisons matched (32 power orders, nine sensor states and both
+  antenna inputs). At the first correction point of each band, 133,584 gain
+  updates and losses matched across all 11 rows. These are routine comparisons.
+* On the built-in cell, `test/emu/gsm_rf_test.py --board s68 --no-build`
+  compares registration on disposable stock and FW89 copies. Use `--arfcn 30`
+  for GSM 900, `--arfcn 552 --pcs1900` for PCS. V52 checks covered 0–6, 30,
+  975–1023, DCS 512, 700 and 885, and PCS 512, 551–552, 570–571, 651–652,
+  670–671, 751–752, 770–771 and 810. The carrier and uplink program match.
+  The order and number of receive gain updates can differ. The test allows
+  one PGA step at the edge of the stock range.
+* Against the 3,494-burst DCS 512 v52 capture above, 10,982 FW89 bursts
+  matched the RF bytes, strobe offsets and relative event timing of the
+  two stock programs. There was one frame guard per burst. The successful
+  [local network](../gsm-test-network.md) runs with the S75 covered calls
+  in both directions (3,998 bursts), reassignment from TN2 to TN3 (5,660)
+  and GSM-7 and UCS-2 SMS (541). The built-in cell supplied another 783
+  bursts during registration, a GPRS page load, a call attempt and a second
+  page load. These comparisons check each programmed window against the
+  corresponding stock access or normal window. The networks can schedule
+  different frames, slots and power orders.
+* The S68 frame interrupt closes the **next** frame's transmit groups before
+  scheduling. The active frame finishes its PA-off edge. A subsequent burst
+  needs a fresh publication. A crash also disables the groups and requests
+  fade-out. Radio stop parks GPIO 47 low. A CPU stalled before the frame
+  interrupt can run still needs hardware validation.
+* The emulator cannot establish conducted power, actual PA gate levels,
+  analog ramp shape, burst spectrum or oscillator correction. See
+  [transmit decoders](../emu-gaps/2026-12-06-tpu-tx-decoders.md) and
+  [AFC](../emu-gaps/2026-12-06-afc-no-effect.md). A real S68 and RF test
+  equipment are needed for those checks. Inter-cell handover has host
+  coverage only, since [each emulated phone hears one cell](../emu-gaps/2026-12-16-gsm-neighbour-downlink.md).

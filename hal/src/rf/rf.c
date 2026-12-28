@@ -20,6 +20,7 @@
 
 /* RF_STR0, ALT0 = TPU RFSTR0 (bsp lib/data/pmb8876.cfg; both phones). */
 #define RF_STR0_PIN 56u
+#define S68_TXONPA_PIN 47u /* T_OUT4, board-s68.md fact 61 */
 
 /* A telegram is the register's value in bits 23:3 and its address in bits 2:0. */
 #define R1 1u
@@ -65,10 +66,15 @@ int16_t hal_rf_level_ref(void) {
 uint32_t hal_rf_receive(uint8_t band, uint16_t arfcn, unsigned int mode) {
 	if (BRIGHT)
 		return rf_bright_receive(band, arfcn); /* no MODE: the stock's monitors are receives */
-	return rf_hitachi_receive(band, arfcn, mode, S68);
+	/* The S68 has no GSM 850, and MODE 0 in every window (board-s68.md, "TPU windows"). */
+	if (S68 && band == HAL_RF_GSM850)
+		return 0;
+	return rf_hitachi_receive(band, arfcn, S68 ? 0u : mode, S68);
 }
 
 uint32_t hal_rf_transmit(uint8_t band, uint16_t arfcn) {
+	if (S68 && band == HAL_RF_GSM850)
+		return 0;
 	return BRIGHT ? rf_bright_transmit(band, arfcn) : rf_hitachi_transmit(band, arfcn, S68);
 }
 
@@ -108,6 +114,8 @@ uint32_t hal_rf_gain(uint16_t gain) {
 	if (BRIGHT)
 		return rf_bright_gain(HAL_RF_GAIN_RANGE(gain), HAL_RF_GAIN_STEP(gain));
 
+	if (S68)
+		return R2 | R2_FRONT_END((gain & 0x80u) ? 0u : 2u) | R2_PGA(HAL_RF_GAIN_STEP(gain));
 	return R2 | R2_FRONT_END(FRONT_END[HAL_RF_GAIN_RANGE(gain) % 3u]) | R2_PGA(HAL_RF_GAIN_STEP(gain));
 }
 
@@ -173,6 +181,8 @@ int hal_rf_board_init(void) {
 	hal_gpio_config(FW89_GPIO_RF_FE_CTR_DCS, HAL_GPIO_OUT_ALT(0));
 	hal_gpio_config(FW89_GPIO_RF_BAND_SW, HAL_GPIO_OUT_ALT(0));
 	hal_gpio_config(RF_STR0_PIN, HAL_GPIO_OUT_ALT(0));
+	if (S68)
+		hal_gpio_config(S68_TXONPA_PIN, HAL_GPIO_OUT_ALT(0));
 	hal_gpio_config(FW89_GPIO_PM_RF2_EN, HAL_GPIO_MANUAL | HAL_GPIO_OUTPUT | HAL_GPIO_HIGH);
 
 	/* The stock's whole values per PMIC type (fact 3, doc/hw/pmic.md fact 28). */
@@ -186,6 +196,8 @@ int hal_rf_board_init(void) {
 }
 
 void hal_rf_board_stop(void) {
+	if (S68)
+		hal_gpio_config(S68_TXONPA_PIN, HAL_GPIO_MANUAL | HAL_GPIO_OUTPUT);
 	if (!BRIGHT)
 		hal_gpio_write(FW89_GPIO_PM_RF2_EN, false);
 }

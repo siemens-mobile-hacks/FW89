@@ -10,6 +10,8 @@ taken from the two traces at run time (no committed values: they are the phone's
     (doc/hw/gsm-l1-rf-bright6pla.md facts 8-10);
   - the burst's telegrams: the transmit R1, R3 (the PA telegram) and the R4 after it (the
     Bright's R6), and their times from the R1 (the strobes, within 2 us);
+  - on the S68, the enabled transmit events including PA gating and the one-byte R3
+    (board-s68.md, TPU windows). The S68 has no AM loop,
   - the power ramp in the TPU's ramp RAM (TPU RAM 0x380-0x40C) when the R1 goes out
     (doc/hw/gsm-l1-calibration.md fact 36).
 Both run at the emulator's board temperature input (analog M_0, 9300 Ohm, about 22 C, state 1).
@@ -18,7 +20,7 @@ temperature read and the ramp's state: 9300 Ohm (state 1) and 3 kOhm (about 63 C
 (doc/hw/battery.md facts 28-36). M_0 is the emulator's thermistor with its shunt: a board file
 sets the temperature that presents each resistance.
 
-  test/emu/tx_power_test.py [--board el71|e71|s75|c81 ...] [--arfcn N ...] [--name PREFIX] [--no-build]
+  test/emu/tx_power_test.py [--board el71|e71|s75|c81|s68 ...] [--arfcn N ...] [--name PREFIX] [--no-build]
 
 --arfcn picks the built-in cell's channel (512, DCS 1800, by default; 1-124 GSM 900); several
 run one after another. Needs FW89_FULLFLASH_<BOARD>; exits 77 ("skip") without any. The traces
@@ -26,6 +28,7 @@ are build/run/<name>-<board>-<arfcn>-{stock,fw89}/trace.log, the temperature run
 build/run/<name>-<board>-temp-<ohm>/serial.log; the instances are stopped.
 """
 import argparse
+from collections import deque
 import math
 import os
 import re
@@ -56,10 +59,67 @@ def emu(*args):
 	                      stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors="replace")
 
 
+class TxEvents:
+	"""Recover the enabled S68 transmit events from the two TPU RAM banks.
+
+	TGER selects the next frame. Compare telegram triggers by their function
+	(R1, R3, R4), since work-table slot numbers depend on the bank and driver.
+	"""
+
+	def __init__(self):
+		self.words = {}
+		self.first = self.end = 0
+		self.pending = deque()
+		self.guards = 0
+		self.published = False
+
+	def write(self, addr, value):
+		if 0xF6401800 <= addr < 0xF6402000:
+			self.words[(addr - 0xF6401800) // 4] = value
+		elif addr == 0xF640003C:
+			self.end = value
+		elif addr == 0xF6400040:
+			self.first = value
+			self.published = True
+		elif addr == 0xF6400044:
+			if not self.published and value == 0x80000001:
+				self.guards += 1
+			self.published = False
+			if not value & 2:
+				return
+			# Each enabled TX program has one R3. Stock may publish the next
+			# frame before this R3, while FW89 publishes it after the burst.
+			events = tuple(self.events(value))
+			if any(group == 1 and (trigger >> 6 & 31) == 8 for _, group, _, trigger in events):
+				self.pending.append(events)
+
+	def events(self, mask):
+		for i in range(self.first, self.end, 3):
+			control, tick, lo = (self.words.get(j, 0) for j in range(i, i + 3))
+			group = control >> 9 & 31
+			# Stock packet windows put the second ADC trigger in group 10.
+			if group == 10 and lo == 1 << 11 and mask & (1 << 10):
+				group = 1
+			if group not in (1, 2, 3, 15, 20, 21) or not mask & (1 << group):
+				continue
+			op = control >> 14
+			if op == 3 and not tick:
+				continue
+			trigger = lo | (control & 511) << 16 | (tick >> 15) << 25
+			if 8 <= (lo & 63) < 48:
+				# The actual register, payload and width are checked on the RF bus.
+				trigger &= ~63
+				trigger |= 4 if op == 2 else 3 if group == 20 else 1
+			yield (op, group, tick & 0x7FFF, trigger)
+
+
 class Burst:
 	"""Reads a trace as it grows, up to the first burst's R4."""
 
-	def __init__(self):
+	def __init__(self, events=None):
+		self.events = events or TxEvents()
+		self.tx_events = ()
+		self.widths = []
 		self.init = []      # RF telegrams up to the first R7
 		self.init_done = False
 		self.last_t = 0.0
@@ -77,10 +137,13 @@ class Burst:
 			return
 		t, unit, where, value = float(m.group(1)), m.group(2), m.group(3), int(m.group(4), 16)
 		if unit == "TPU":
-			off = int(where, 16) - 0xF6401000
+			addr = int(where, 16)
+			self.events.write(addr, value)
+			off = addr - 0xF6401000
 			if RAMP_FIRST <= off <= RAMP_LAST:
 				self.ram[off] = value
 			return
+		width = int(text.split("WRITE[", 1)[1][0])
 		reg = int(where.rstrip(":"), 16)
 		if not self.init_done:
 			if self.init and self.init[0][0] == 4 and t - self.last_t > INIT_GAP:
@@ -93,10 +156,14 @@ class Burst:
 		if self.burst:
 			if len(self.burst) < 3:
 				self.burst.append((t, reg, value))
+				self.widths.append(width)
 			return
 		if reg == 1:
 			self.last_r1 = (t, reg, value)
+			self.widths = [width]
 		elif reg == 3 and self.last_r1:
+			self.widths.append(width)
+			self.tx_events = self.events.pending.popleft() if self.events.pending else ()
 			self.burst = [self.last_r1, (t, reg, value)]
 			self.ramp = dict(self.ram)
 
@@ -191,6 +258,17 @@ def fw89_temperature(inst, flash, device, state, dk_range, timeout):
 
 def compare(stock, fw, *, check_init=True):
 	failures = []
+	if stock.widths != fw.widths:
+		failures.append(f"RF byte counts {fw.widths}, stock {stock.widths}")
+	if stock.widths == [3, 1, 1] and stock.burst[1][1] == 3:
+		if not stock.tx_events or not any(e[3] == 1 << 16 for e in stock.tx_events):
+			failures.append("no PA event in stock transmit window")
+		elif stock.tx_events != fw.tx_events:
+			failures.append(f"TPU events differ, expected {len(stock.tx_events)}, got {len(fw.tx_events)}")
+			for i, (want, got) in enumerate(zip(stock.tx_events, fw.tx_events)):
+				if want != got:
+					failures.append(f"event {i} stock {want}, FW89 {got}")
+					break
 	if check_init and stock.init != fw.init:
 		failures.append("RF init telegrams differ: stock " +
 		                " ".join(f"R{r}={v:06X}" for r, v in stock.init) + "; FW89 " +
@@ -215,7 +293,7 @@ def compare(stock, fw, *, check_init=True):
 
 def main():
 	parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-	parser.add_argument("--board", action="append", choices=["el71", "e71", "s75", "c81"])
+	parser.add_argument("--board", action="append", choices=["el71", "e71", "s75", "c81", "s68"])
 	parser.add_argument("--arfcn", action="append", type=int)
 	parser.add_argument("--name", default="tx-power")
 	parser.add_argument("--timeout", type=float, default=900,

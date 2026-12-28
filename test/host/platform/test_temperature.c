@@ -20,6 +20,10 @@
 #define BLOCK_67 67u
 #define BLOCK_15 15u
 
+enum l1hw_rf_tx_layout l1hw_rf_tx_layout(void) {
+	return L1HW_RF_TX_EL71;
+}
+
 static void put16(uint8_t *p, unsigned int v) {
 	p[0] = (uint8_t)v;
 	p[1] = (uint8_t)(v >> 8);

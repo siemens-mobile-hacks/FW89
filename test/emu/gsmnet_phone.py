@@ -128,7 +128,7 @@ class Session:
 
 def main():
     parser = options(__doc__)
-    next(x for x in parser._actions if x.dest == 'board').choices = ['el71', 'e71', 's75', 'c81', 's66']  # the S68 doesn't transmit
+    next(x for x in parser._actions if x.dest == 'board').choices = ['el71', 'e71', 's75', 'c81', 's68', 's66']
     a = parser.parse_args()
     if a.board != 's66':
         a.phone = a.board

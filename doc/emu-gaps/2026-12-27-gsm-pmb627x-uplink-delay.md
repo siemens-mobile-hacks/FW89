@@ -12,6 +12,12 @@ emulator puts both through the same delay (`GSM_UPLINK_DELAY_QUARTER_SYMBOLS` in
 the PMB6270's burst reaches the base station 4¼ bits early, with a negative time of arrival, and osmo-bts-trx
 drops it. The emulator's own cell takes it at any place in the slot.
 
+Measured with OsmoBTS-TRX 1.12.0's debug log on DCS 512: every access burst of the CX70v56's and the C72v22's
+stock and of FW89 on both is refused with `ToA(-960) exceeds the allowed range (-512..16128)`, in 1/256 of a
+bit: 3¾ bits early. The S65v58's arrives at +128 and registers at once; the 1088 between them are the 4¼ bits.
+No run had a [clock shutdown](2026-12-16-gsm-trx-clock-skew.md), which must be checked before the arrival times
+are read.
+
 ## What should happen
 
 The chip's own delay from the modulator to the antenna, 4¼ bits longer than the Hitachi chips', so that the

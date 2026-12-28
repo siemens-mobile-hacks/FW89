@@ -143,8 +143,10 @@ static inline bool hal_tpu_mid_late(uint32_t tick, uint32_t scheduled) {
 	return tick < scheduled || tick > scheduled + 900u;
 }
 
-static inline bool hal_tpu_commit_late(uint32_t tick, uint32_t overflow) {
-	return tick + 100u > overflow;
+static inline bool hal_tpu_commit_late(uint32_t tick, uint32_t overflow, uint32_t corrected_ticks) {
+	uint32_t end = corrected_ticks ? corrected_ticks - 1u : overflow;
+
+	return tick + 100u > end;
 }
 
 void hal_tpu_late_counts(uint32_t *frame, uint32_t *mid, uint32_t *commit);

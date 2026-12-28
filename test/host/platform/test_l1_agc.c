@@ -22,6 +22,12 @@
 
 static uint8_t b55[56], b56[648], b58[720], b285[88];
 
+static enum l1hw_rf_tx_layout layout;
+
+enum l1hw_rf_tx_layout l1hw_rf_tx_layout(void) {
+	return layout;
+}
+
 static void put16(uint8_t *p, int v) {
 	p[0] = (uint8_t)v;
 	p[1] = (uint8_t)((unsigned)v >> 8);
@@ -234,6 +240,50 @@ static void test_tx_check(void) {
 	CHECK_INT(l1_tx_block_id[bad], 7);
 }
 
+static void test_s68_check(void) {
+	struct l1_agc_src src[L1_TX_BLOCKS];
+	unsigned int bad;
+
+	tx_sources(src);
+	src[8].found = false;
+	src[8].data = NULL;
+	put16(thresh + 2, 10);
+	put16(thresh + 8, 10);
+	CHECK_INT(l1_tx_cal_check(src, &bad), -ENOENT);
+	CHECK_INT(l1_tx_block_id[bad], 27);
+	layout = L1HW_RF_TX_S68;
+	CHECK_INT(l1_tx_cal_check(src, &bad), 0);
+	for (unsigned i = 0; i < 8; i++) {
+		if (i == 3)
+			continue;
+		struct l1_agc_src good = src[i];
+		src[i].found = false;
+		CHECK_INT(l1_tx_cal_check(src, &bad), -ENOENT);
+		CHECK_INT(bad, i);
+		src[i] = good;
+		src[i].version++;
+		CHECK_INT(l1_tx_cal_check(src, &bad), -EINVAL);
+		CHECK_INT(bad, i);
+		src[i] = good;
+		src[i].size--;
+		CHECK_INT(l1_tx_cal_check(src, &bad), -EINVAL);
+		CHECK_INT(bad, i);
+		src[i] = good;
+	}
+	put16(pcl + 10, 0xC001);
+	CHECK_INT(l1_tx_cal_check(src, &bad), -EINVAL);
+	CHECK_INT(l1_tx_block_id[bad], 5);
+	put16(pcl + 10, 1);
+	ramp[32] = 255;
+	CHECK_INT(l1_tx_cal_check(src, &bad), -EINVAL);
+	CHECK_INT(l1_tx_block_id[bad], 6);
+	ramp[32] = 0;
+	memset(thresh, 0, sizeof(thresh));
+	CHECK_INT(l1_tx_cal_check(src, &bad), -EINVAL);
+	CHECK_INT(l1_tx_block_id[bad], 15);
+	layout = L1HW_RF_TX_EL71;
+}
+
 /* The transmit power's rules on made-up calibration (l1_txpwr.h). */
 static void test_txpwr(void) {
 	struct l1_agc_src src[L1_TX_BLOCKS];
@@ -407,7 +457,7 @@ static void test_txpwr(void) {
  * preceding sample. Sweep in both directions without resetting the hysteresis. */
 static void sweep(const struct l1_txpwr_cal *tc, uint8_t band, uint16_t arfcn, unsigned index) {
 	const struct l1_agc_band *b = &cal.band[band];
-	uint16_t gain = L1HW_RF_GAIN(1, 15);
+	uint16_t gain = cal.hd165 ? L1HW_RF_GAIN(2, 22) : L1HW_RF_GAIN(1, 15);
 	uint8_t current_pcl = band ? 15 : 19;
 	unsigned raw = 0, states = 0, ranges = 0;
 	struct l1_txpwr_cond c = {.channel = l1_txpwr_channel(band, arfcn), .battery = 1};
@@ -425,6 +475,8 @@ static void sweep(const struct l1_txpwr_cal *tc, uint8_t band, uint16_t arfcn, u
 			return;
 		}
 		ranges |= 1u << r;
+		if (cal.hd165)
+			r >>= 1;
 		int offset = b->band_offset + b->range_offset[r] + cal.corr[r][index] + cal.gain_x8[step];
 		int16_t level = cal.monitor_ref + (offset + dbm * 8) / 2;
 		int power = l1_agc_power_x8(&cal, band, index, gain, level);
@@ -447,6 +499,8 @@ static void sweep(const struct l1_txpwr_cal *tc, uint8_t band, uint16_t arfcn, u
 
 static void test_fullflash(void) {
 	const char *path = getenv(FULLFLASH_VAR);
+	layout = fw89_board()->phone == FW89_PHONE_S68 ?
+	        L1HW_RF_TX_S68 : L1HW_RF_TX_EL71;
 
 	if (!path || !*path) {
 		printf("test_l1_agc: %s not set, the phone's own blocks skipped\n", FULLFLASH_VAR);
@@ -475,6 +529,15 @@ static void test_fullflash(void) {
 				src[b] = (struct l1_agc_src){e.data, e.size, e.version, true};
 		}
 		CHECK_INT(l1_agc_parse(src, &cal), 0);
+		if (cal.hd165) {
+			CHECK_INT(cal.row, 0);
+			l1_agc_temperature_dk(&cal, 3800);
+			CHECK_INT(cal.row, 10);
+			l1_agc_temperature_dk(&cal, 2525);
+			CHECK_INT(cal.row, 0);
+			l1_agc_temperature_dk(&cal, 2950);
+			CHECK_INT(cal.row, 4);
+		}
 
 		struct l1_agc_src tx[L1_TX_BLOCKS];
 		static uint8_t inl[L1_TX_BLOCKS][L1HW_CAL_INLINE_MAX];
@@ -516,7 +579,7 @@ static void test_fullflash(void) {
 
 		/* an empty channel (level 0) from the start-up gain: the highest gain within four
 		 * readings, as the stock's scan reaches R2 0x2D */
-		uint16_t s = L1HW_RF_GAIN(1, 15);
+		uint16_t s = cal.hd165 ? L1HW_RF_GAIN(2, 22) : L1HW_RF_GAIN(1, 15);
 		for (int n = 0; n < 4; n++)
 			s = l1_agc_next(&cal, L1HW_RF_DCS1800, 174 + 100, s, 0);
 		CHECK_INT(L1HW_RF_GAIN_RANGE(s), 2);
@@ -532,6 +595,7 @@ int main(void) {
 	test_scan_settled();
 	test_bad_blocks();
 	test_tx_check();
+	test_s68_check();
 	test_txpwr();
 	test_fullflash();
 	return check_result("test_l1_agc");

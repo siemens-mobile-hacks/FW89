@@ -90,6 +90,10 @@ void hal_log(enum hal_log_level l, const char *f, ...) {
 uint32_t hal_rf_end(void) {
 	return 0;
 }
+enum hal_rf_tx_layout hal_rf_tx_layout(void) {
+	return HAL_RF_TX_EL71;
+}
+
 unsigned int hal_rf_end_bytes(void) {
 	return 1;
 }

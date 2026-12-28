@@ -15,6 +15,7 @@
 #include <hal/charge_tick.h>
 #include <hal/crash.h>
 #include <hal/os.h>
+#include <hal/rf.h>
 #include <hal/pmic.h>
 #include <hal/sim.h>
 #include <hal/stm.h>
@@ -144,6 +145,10 @@ int hal_pmic_inhibit_sim(void) {
 uint32_t hal_rf_end(void) {
 	return calls++, 0;
 }
+enum hal_rf_tx_layout hal_rf_tx_layout(void) {
+	return HAL_RF_TX_EL71;
+}
+
 unsigned int hal_rf_end_bytes(void) {
 	return 1;
 }

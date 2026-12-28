@@ -171,7 +171,9 @@ IRQ that the IRQ stack's margin is untouched.
 
 - `stack` prints the command thread's high-water mark (`fw89: stack <used> of <size>`; `fw89: stack
   unknown` without stack colouring); `stack fill LEFT` first uses the stack down to about LEFT bytes
-  above its bottom.
+  above its bottom. The console scans its own stack with interrupts enabled. Reading
+  `/proc/self/stack` after each command would mask interrupts during the scan and can delay
+  the GSM mid-frame interrupt beyond its 900-tick limit.
 - `stack all` prints every thread's from procfs: `fw89: stack <pid> <name> <used> of <size>`, with
   ` NEAR` when less than 1 KiB of a stack more than half used stays unused, then `fw89: stack all
   done <threads> near <n>`.

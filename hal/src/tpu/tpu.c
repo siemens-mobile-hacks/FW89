@@ -31,6 +31,8 @@ static bool clocked;
 
 static volatile uint32_t late_frame, late_mid, late_commit;
 static volatile uint32_t first_late_mid;
+/* CORRECTION applies to just this frame. Its readback can outlive it (gsm-l1.md fact 8). */
+static volatile uint32_t corrected_ticks;
 
 void hal_tpu_first_late_mid(uint16_t *tick, uint16_t *scheduled) {
 	uint32_t sample = first_late_mid;
@@ -46,6 +48,7 @@ void hal_tpu_late_counts(uint32_t *frame, uint32_t *mid, uint32_t *commit) {
 
 void hal_tpu_init(uint32_t ticks) {
 	late_frame = late_mid = late_commit = first_late_mid = 0;
+	corrected_ticks = 0;
 	tx_next = tx_now = 0;
 	TPU_CLC = 1u << MOD_CLC_RMC_SHIFT;
 	TPU_RFCON1 = TPU_RFCON1_STBSEL_ACTIVE_HIGH;
@@ -140,7 +143,7 @@ void hal_tpu_publish(unsigned int bank, const struct hal_tpu_event *events, size
 		TPU_RAM(w + 1) = events[i].tick | (uint32_t)((trig >> 25) & 1u) << 15;
 		TPU_RAM(w + 2) = trig & 0xFFFFu;
 	}
-	if (hal_tpu_commit_late(TPU_COUNTER, TPU_OVERFLOW))
+	if (hal_tpu_commit_late(TPU_COUNTER, TPU_OVERFLOW, corrected_ticks))
 		late_commit++;
 	TPU_EAPT = first + n * EVENT_WORDS;
 	TPU_EAPB = first;
@@ -176,8 +179,10 @@ void hal_tpu_ramp(const uint16_t up[HAL_TPU_RAMP_STEPS], const uint16_t down[HAL
 }
 
 void hal_tpu_frame_ticks(uint32_t ticks) {
-	if (ticks >= 1u && ticks <= 0x7FFFu)
+	if (ticks >= 1u && ticks <= 0x7FFFu) {
 		TPU_CORRECTION = ticks - 1u;
+		corrected_ticks = ticks;
+	}
 }
 
 uint16_t hal_tpu_counter(void) {
@@ -191,7 +196,15 @@ static void on_frame(int irq, void *arg) {
 	(void)irq;
 	(void)arg;
 	TPU_SRC(0) = TPU_SRC(0) | SRC0_ACK;
+	corrected_ticks = 0;
 	tx_now = tx_next;
+	if (tx_now && hal_rf_tx_layout() == HAL_RF_TX_S68) {
+		/* Only the next frame is affected (gsm-l1.md fact 6). Let this burst
+		 * finish, including TXONPA low. A stalled mid-frame handler must
+		 * not repeat the same burst. Each new uplink reopens its own groups. */
+		TPU_TGER = HAL_TPU_GROUP(31) | HAL_TPU_GROUP(0);
+		tx_next = 0;
+	}
 	if (frame_handler)
 		frame_handler(irq, frame_arg);
 	if (hal_tpu_frame_late(TPU_COUNTER))

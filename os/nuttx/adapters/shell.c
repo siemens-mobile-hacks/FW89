@@ -10,7 +10,28 @@
 #include <errno.h>
 #include <pthread.h>
 
+#include <nuttx/arch.h>
+#include <nuttx/sched.h>
+
 #include <platform/shell.h>
+
+/* procfs holds a critical section over the whole stack scan. The caller's own stack
+ * stays live across preemption, so let the radio interrupts run during the scan. */
+int platform_shell_stack(size_t *size, size_t *used, void **base) {
+#ifdef CONFIG_STACK_COLORATION
+	struct tcb_s *self = nxsched_self();
+
+	*base = self->stack_base_ptr;
+	*size = self->adj_stack_size;
+	*used = up_check_tcbstack(self, *size);
+	return 0;
+#else
+	(void)size;
+	(void)used;
+	(void)base;
+	return -ENOSYS;
+#endif
+}
 
 #ifdef CONFIG_NSH_LIBRARY
 #include "nsh.h"
