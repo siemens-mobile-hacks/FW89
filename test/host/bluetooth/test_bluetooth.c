@@ -73,8 +73,14 @@ static atomic_int policies[2]; /* everything allowed; only the role switch */
 static atomic_int stray;
 
 int __real_clock_gettime(clockid_t clock, struct timespec *t);
+static _Thread_local unsigned packet_ms;
 
 int __wrap_clock_gettime(clockid_t clock, struct timespec *t) {
+	if (packet_ms && clock == CLOCK_MONOTONIC) {
+		t->tv_sec = packet_ms / 1000;
+		t->tv_nsec = (packet_ms % 1000) * 1000000;
+		return 0;
+	}
 	int rc = __real_clock_gettime(clock, t);
 	if (!rc && clock == CLOCK_MONOTONIC)
 		t->tv_sec += elapsed;
@@ -1132,6 +1138,45 @@ static unsigned good_link(unsigned seconds) {
 	return last;
 }
 
+/* At 44.1 kHz, 56 three-frame packets carry 487 ms of sound. Keep the
+ * queue full and spend 260 ms of each half second waiting for credits. */
+static unsigned slight_delay(unsigned intervals) {
+	const int16_t pcm[768] = {0};
+	uint8_t out[672];
+	while (avdtp_packet(out, sizeof(out)) > 0)
+		;
+	for (unsigned i = 0; i < 6; i++)
+		assert(!bt_audio_write(pcm, 768));
+	unsigned start = packet_ms;
+	for (unsigned i = 0; i < intervals * 56; i++) {
+		assert(avdtp_packet(out, sizeof(out)) > 15 && out[15] == 47);
+		assert(!bt_audio_write(pcm, 768));
+		packet_ms = start + (i + 1) * 500 / 56;
+		if (i % 56 == 55)
+			avdtp_starved(260000);
+	}
+	assert(avdtp_packet(out, sizeof(out)) > 15);
+	return out[15];
+}
+
+static void test_brief_delay(void) {
+	const uint8_t config[] = {0,3,4,8,1,0,7,6,0,0,0x21,0x15,2,53};
+	uint8_t out[672];
+	packet_ms = 10000;
+	assert(avdtp_command(config, sizeof(config), out, false) == 2);
+	assert(avdtp_command((uint8_t[]){0,6,4}, 3, out, false) == 2);
+	assert(avdtp_command((uint8_t[]){0,7,4}, 3, out, true) == 2);
+	assert(slight_delay(1) == 47 && bitrate() == 295);
+	assert(avdtp_command((uint8_t[]){0,9,4}, 3, out, true) == 2);
+	packet_ms += 500;
+	assert(avdtp_command((uint8_t[]){0,7,4}, 3, out, true) == 2);
+	assert(slight_delay(1) == 47);
+	/* Draining the queue also cancels the first observation. */
+	assert(slight_delay(2) == 33 && bitrate() == 218);
+	avdtp_reset();
+	packet_ms = 0;
+}
+
 static void test_slow_link(void) {
 	const uint8_t config[] = {0,3,4,8,1,0,7,6,0,0,0x21,0x15,2,53};
 	const int16_t pcm[768] = {0};
@@ -2032,6 +2077,7 @@ int main(void) {
 	test_sbc_packets();
 	test_player_status();
 	test_song();
+	test_brief_delay();
 	test_slow_link();
 	test_audio_turn();
 	setbuf(stdout, NULL);

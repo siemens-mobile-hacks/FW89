@@ -57,7 +57,7 @@ struct stream {
 	/* A link too slow for the rate gets fewer, fuller packets of a lower bitpool (adapt()). */
 	unsigned slower, faster_ms;
 	uint8_t pool, pool_min;
-	bool behind;
+	bool behind, confirm_slow;
 	uint32_t behind_since, pool_since;
 	uint32_t starved; /* us without credits */
 	uint32_t behind_starved, behind_timestamp; /* as they were at behind_since */
@@ -694,6 +694,7 @@ static void set_playing(bool playing) {
 	stream->volume_state = VOL_UNKNOWN;
 	stream->volume_taken = false;
 	stream->head = stream->tail = stream->offset = stream->length = 0;
+	stream->behind = stream->confirm_slow = false;
 	pthread_mutex_unlock(&mu);
 	if (playing)
 		printf("bluetooth: A2DP started codec=%s rate=%u\n", stream->aac ? "AAC" : "SBC", stream->rate);
@@ -842,6 +843,13 @@ static bool adapt(struct stream *s, unsigned queued, size_t mtu) {
 	s->behind_since = t;
 	s->behind_starved = s->starved;
 	s->behind_timestamp = s->timestamp;
+	/* One late packet can otherwise cost 15 seconds at the lower rate.
+	 * Confirm a shortfall smaller than half the queue in the next window. */
+	if (slow && !s->confirm_slow && behind - s->carried < LONG_QUEUE * 1000 / s->rate) {
+		s->confirm_slow = true;
+		return false;
+	}
+	s->confirm_slow = false;
 	unsigned slower = s->slower;
 	if (slow) {
 		if (slower == SLOWEST)
