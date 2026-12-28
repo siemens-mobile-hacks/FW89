@@ -8,11 +8,11 @@
 struct arm_loop {
 	unsigned length, locals, stack, cost, guards;
 	nj_u1 bytes[LOOP_BYTES + 3];
-	nj_u4 branches[20];
+	nj_u4 branches[40];
 	struct {
 		nj_u1 slot, kind;
 	} arrays[20];
-	nj_u4 code[8 + 1 + 20 * 7 + 2 + 8 + 3];
+	nj_u4 code[8 + 1 + 20 * 12 + 2 + 8 + 3];
 };
 
 struct arm_regs {
@@ -33,10 +33,16 @@ static unsigned arm_slot(struct arm_regs *regs, unsigned slot) {
 	return numbers[i];
 }
 
-static int arm_emit(struct arm_loop *block, const nj_loop_plan *plan, unsigned locals) {
+/* Internal branches use a bytecode budget in r1. Check it at the top and
+ * at each backward destination. Between checks a path can traverse at most
+ * the linear instruction count. Charge only completed statements so a
+ * failed bounds check can replay the current expression. */
+static int arm_emit(
+        struct arm_loop *block, const nj_loop_plan *plan, unsigned locals, unsigned cost) {
 	struct arm_regs regs = {0};
 	nj_u4 *out = block->code;
-	unsigned written = 0, exits[20], exit_count = 0;
+	unsigned written = 0, exit_count = 0;
+	nj_u2 exits[40], labels[20], jumps[20] = {0};
 	/* Reserve one load per register. Unused words become NOPs. */
 	*out++ = 0xe92d0df0; // push {r4-r8,r10,r11}
 	nj_u4 *loads = out;
@@ -46,23 +52,44 @@ static int arm_emit(struct arm_loop *block, const nj_loop_plan *plan, unsigned l
 	for (unsigned i = 0; i < plan->count; i++) {
 		const nj_loop_op *u = plan->ops + i;
 		int test = u->op >= LOOP_EQ && u->op <= LOOP_LEZ;
+		int jump = u->op == LOOP_JUMP;
 		int store = u->op == LOOP_IASTORE || u->op == LOOP_BASTORE;
-		unsigned d = test ? 0 : arm_slot(&regs, u->dst);
+		unsigned d = test || jump ? 0 : arm_slot(&regs, u->dst);
 		unsigned a = arm_slot(&regs, u->a), b = arm_slot(&regs, u->b);
-		if (!a || !b || (!test && !d))
+		if (!a || !b || (!test && !jump && !d))
 			return 0;
-		/* On any side exit replay from the loop header. Reject guards after
-		 * the first local or array write so replay is always side-effect free. */
 		static const unsigned cond[] = {0, 1, 11, 10, 12, 13};
-		if (test) {
-			if (committed || u->dst)
+		unsigned charge = 0;
+		labels[i] = out - block->code;
+		if (plan->flow) {
+			nj_loop_origin origin = plan->origin[i];
+			unsigned next = i + 1 < plan->count ? plan->origin[i + 1].insns : cost - 1;
+			charge = next - origin.insns;
+			if (!i || (plan->back_targets & (1u << i))) {
+				*out++ = 0xe3510000 | cost; // cmp r1,#cost
+				block->branches[exit_count] = origin.at;
+				*out++ = 0x33811400 | (exit_count + 1); // orrlo
+				exits[exit_count++] = out - block->code;
+				*out++ = 0x3a000000; // blo
+			}
+		}
+		if (test || jump) {
+			if (!plan->flow && (committed || u->dst || jump))
 				return 0;
-			*out++ = (u->op >= LOOP_EQZ ? 0xe3500000 : (0xe1500000 | b)) | a << 16; // cmp
-			unsigned cc = cond[(u->op - LOOP_EQ) % 6] << 28;
-			/* ORRcc r1,r1,#id<<24. Bounds checks never set an ID. */
-			block->branches[exit_count] = u->value;
-			*out++ = cc | 0x03811400 | (exit_count + 1);
-			exits[exit_count++] = out - block->code;
+			if (charge)
+				*out++ = 0xe2411000 | charge; // sub r1,r1,#charge
+			unsigned cc = 0xe0000000;
+			if (test) {
+				*out++ = (u->op >= LOOP_EQZ ? 0xe3500000 : (0xe1500000 | b)) | a << 16;
+				cc = cond[(u->op - LOOP_EQ) % 6] << 28;
+			}
+			if (u->dst) {
+				jumps[i] = out - block->code;
+			} else {
+				block->branches[exit_count] = u->value;
+				*out++ = cc | 0x03811400 | (exit_count + 1);
+				exits[exit_count++] = out - block->code;
+			}
 			*out++ = cc | 0x0a000000;
 			continue;
 		}
@@ -141,7 +168,7 @@ static int arm_emit(struct arm_loop *block, const nj_loop_plan *plan, unsigned l
 			case LOOP_IALOAD:
 			case LOOP_IASTORE:
 			case LOOP_BASTORE:
-				if (committed || u->value || u->a >= locals)
+				if ((!plan->flow && committed) || u->value || u->a >= locals)
 					return 0;
 				block->arrays[block->guards].slot = u->a;
 				block->arrays[block->guards++].kind = u->op == LOOP_BOOL      ? NJ_ARRAY_T_BOOLEAN
@@ -149,6 +176,10 @@ static int arm_emit(struct arm_loop *block, const nj_loop_plan *plan, unsigned l
 				                                                              : NJ_ARRAY_T_INT;
 				*out++ = 0xe5902000 | a << 16 | offsetof(nj_object, length);
 				*out++ = 0xe1500002 | b << 16;
+				if (plan->flow) {
+					block->branches[exit_count] = plan->origin[i].at;
+					*out++ = 0x23811400 | (exit_count + 1); // orrhs
+				}
 				exits[exit_count++] = out - block->code;
 				*out++ = 0x2a000000; // bhs (unsigned, includes negative indices)
 				*out++ = 0xe5902000 | a << 16 | offsetof(nj_object, u);
@@ -166,6 +197,8 @@ static int arm_emit(struct arm_loop *block, const nj_loop_plan *plan, unsigned l
 			default:
 				return 0;
 		}
+		if (charge)
+			*out++ = 0xe2411000 | charge;
 		if (store)
 			committed = 1;
 		else if (u->dst < locals) {
@@ -173,9 +206,15 @@ static int arm_emit(struct arm_loop *block, const nj_loop_plan *plan, unsigned l
 			written |= 1u << d;
 		}
 	}
-	*out++ = 0xe2511001; // subs r1,r1,#1
-	*out = 0x1a000000 | ((top - out - 2) & 0xffffff);
+	*out++ = 0xe2511001; // subs r1,r1,#1 (outer goto or iteration)
+	*out = (plan->flow ? 0xea000000 : 0x1a000000) | ((top - out - 2) & 0xffffff);
 	++out;
+	for (unsigned i = 0; i < plan->count; i++) {
+		if (jumps[i]) {
+			int offset = (int)labels[plan->ops[i].dst - 1] - jumps[i] - 2;
+			block->code[jumps[i]] |= (unsigned)offset & 0xffffff;
+		}
+	}
 	for (unsigned i = 0; i < exit_count; i++) {
 		nj_u4 *branch = block->code + exits[i];
 		*branch |= out - branch - 2;
@@ -212,7 +251,7 @@ static int arm_enter(struct arm_loop *block, const nj_frame *fr, nj_u4 *pc, unsi
 	unsigned done = (iterations - (result & 0xffffff)) * block->cost;
 	unsigned id = result >> 24;
 	if (id) {
-		/* Only the comparison exits are at empty-stack boundaries. Check
+		/* All tagged exits resume at empty-stack boundaries. Check
 		 * the destination in this method, even on a bytecode cache hit. */
 		unsigned branch = block->branches[id - 1];
 		unsigned offset = branch & 0xffff;
@@ -257,11 +296,11 @@ static int arm_compile(nj_vm *vm, const nj_frame *fr, const nj_loop_plan *plan, 
 		return -1;
 	struct arm_loop *block = g->blocks + arm_index(first, end);
 	block->length = block->guards = 0;
-	if (!arm_emit(block, plan, fr->m->max_locals))
+	if (!arm_emit(block, plan, fr->m->max_locals, cost))
 		return -1;
 	block->locals = fr->m->max_locals;
 	block->stack = fr->m->max_stack;
-	block->cost = cost;
+	block->cost = plan->flow ? 1 : cost;
 	/* Folded calls depend on the current receivers and class links. */
 	if (plan->extra)
 		return arm_enter(block, fr, pc, budget);

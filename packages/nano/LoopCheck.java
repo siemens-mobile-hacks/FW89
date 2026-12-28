@@ -40,6 +40,12 @@ public final class LoopCheck extends MIDlet {
 		second.amount = 13;
 		if (reduce(second, first, 12000) != 2649000)
 			return false;
+		for (int i = 0; i < 100; i++) {
+			Entry e = new Entry(i, second);
+			Offset offset = new Offset(-i);
+			if (e.next != second || e.read() != i || offset.read() != 4 - i)
+				return false;
+		}
 		Entry tail = first;
 		for (int i = 0; i < 500; i++)
 			tail = new Entry(i, tail);
@@ -52,6 +58,14 @@ public final class LoopCheck extends MIDlet {
 	}
 
 	private static boolean characters() {
+		StringBuffer b = new StringBuffer(1);
+		if (b.toString().length() != 0)
+			return false;
+		b.append('a').append(123).append('\u03a9');
+		String copy = b.toString();
+		b.setCharAt(0, 'z');
+		if (!copy.equals("a123\u03a9") || !b.toString().equals("z123\u03a9"))
+			return false;
 		String s = "0123456789\u03a9";
 		int sum = 0;
 		for (int i = 0; i < s.length(); i++)
@@ -99,8 +113,37 @@ public final class LoopCheck extends MIDlet {
 		return twice != twice;
 	}
 
+	/* Multiple scheduling slices, including a continue in the outer loop. */
+	private static boolean nested() {
+		int sum = 0;
+		for (int row = 0; row < 512; row++) {
+			if ((row & 1) == 0)
+				continue;
+			for (int col = 0; col < row; col++)
+				sum += row - col;
+		}
+		if (sum != 11217536)
+			return false;
+
+		int[] data = new int[5003];
+		int at = 0;
+		int writes = 0;
+		try {
+			for (int row = 0; row < 200; row++) {
+				for (int col = 0; col < 35; col++) {
+					writes++;
+					data[at] = row;
+					at++;
+				}
+			}
+			return false;
+		} catch (ArrayIndexOutOfBoundsException expected) {
+			return at == 5003 && writes == 5004 && data[5002] == 142 && data[34] == 0 && data[35] == 1;
+		}
+	}
+
 	private boolean check() {
-		if (!calls() || !characters() || !wide() || !floating())
+		if (!calls() || !characters() || !wide() || !floating() || !nested())
 			return false;
 		StringBuffer digits = new StringBuffer();
 		digits.append(-2147483648).append(0).append(2147483647);

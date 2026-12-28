@@ -147,7 +147,7 @@
  };
 
  typedef struct {
-@@ -36,22 +41,30 @@
+@@ -36,22 +41,31 @@
  typedef struct {
      nj_loop_op ops[LOOP_LIMIT];
      nj_loop_origin origin[LOOP_LIMIT];
@@ -155,7 +155,7 @@
 +    unsigned count, cacheable, condition, extra, receivers[2];
 +    nj_u4 values[2];
 +    nj_s8 wide_bits[4];
-+    unsigned nwide;
++    unsigned nwide, flow, back_targets;
  } nj_loop_plan;
 
 +#include "loop_calls.h"
@@ -163,8 +163,9 @@
  /* Return the bytecode count before the back edge, or zero on rejection.
   * The compact operands index the contiguous locals and stack of this frame. */
 -static unsigned nj_loop_decode(nj_vm *vm, const nj_method *m, nj_u4 first,
+-                               nj_u4 end, const nj_value *locals, nj_loop_plan *plan)
 +static unsigned nj_loop_decode(nj_vm *vm, nj_thread *th, const nj_method *m, nj_u4 first,
-                                nj_u4 end, const nj_value *locals, nj_loop_plan *plan)
++                               nj_u4 end, const nj_value *locals, nj_loop_plan *plan, int allow_flow)
  {
      const nj_u1 *code = m->code;
      nj_u4 changed[8] = {0};
@@ -175,13 +176,14 @@
      unsigned n = 0, count = 0, depth = 0;
      nj_u4 pc = first;
      int conditional = code[end] != 0xa7;
++    plan->flow = plan->back_targets = 0;
      if (m->max_locals + m->max_stack > 256u) return 0;
 +    plan->nwide = plan->extra = plan->condition = 0;
 +    plan->cacheable = 1;
      memset(targets, 0xff, sizeof(targets));
      while (pc < end || (conditional && pc == end)) {
          unsigned byte, pop = 0, push = 0, index, local = 0;
-@@ -64,10 +77,38 @@
+@@ -64,10 +78,38 @@
          }
          ++n;
          byte = code[pc++];
@@ -220,7 +222,7 @@
          } else if (byte == 0x10 || byte == 0x11) {
              if (end - pc < byte - 0x0fu) return 0;
              x.op = LOOP_CONST;
-@@ -78,6 +119,7 @@
+@@ -78,6 +120,7 @@
              if (end - pc < byte - 0x11u) return 0;
              index = code[pc++];
              if (byte == 0x13) index = (index << 8) | code[pc++];
@@ -228,7 +230,7 @@
              if (!nj_bc_numeric_constant(m, index, &x.value)) return 0;
              x.op = LOOP_CONST;
              push = 1;
-@@ -109,7 +151,26 @@
+@@ -109,7 +152,26 @@
              x.op = LOOP_INC;
              local = code[pc++];
              x.value = (nj_u4)(nj_s4)(nj_s1)code[pc++];
@@ -255,7 +257,16 @@
              const nj_field *f;
              if (end - pc < 2u) return 0;
              index = ((unsigned)code[pc] << 8) | code[pc + 1u];
-@@ -151,11 +212,49 @@
+@@ -144,18 +206,58 @@
+             } else {
+                 if (end - pc < 2u) return 0;
+                 rel = (nj_s2)(((unsigned)code[pc] << 8) | code[pc + 1u]);
+-                if (rel <= 0) return 0;
++                if (!rel || (rel < 0 && (!allow_flow || (nj_u4)-rel > pc - 1u - first)))
++                    return 0;
+             }
+             x.op = byte == 0xa7 ? LOOP_JUMP : byte < 0x9f ?
+                     (nj_u1)(LOOP_EQZ + byte - 0x99u) : (nj_u1)(LOOP_EQ + byte - 0x9fu);
              x.value = pc - 1u - first + (unsigned)rel;
              pc += 2u;
              pop = byte == 0xa7 ? 0 : byte < 0x9f ? 1 : 2;
@@ -272,7 +283,8 @@
 +            } else if (depth != pop) return 0;
 +            /* Trace the fallthrough of tests and follow forward gotos. A
 +             * taken test leaves the trace at an empty-stack boundary. */
-+            if (byte == 0xa7 && x.value >= pc - first && x.value < end - first) {
++            if (!join && allow_flow && x.value < end - first) plan->flow = 1;
++            if (!allow_flow && byte == 0xa7 && x.value >= pc - first && x.value < end - first) {
 +                pc = first + x.value;
 +                trace = 1;
 +                continue;
@@ -306,7 +318,7 @@
              case 0x59: x.op = LOOP_DUP; pop = 1; push = 2; break;
              case 0xbe: x.op = LOOP_LENGTH; pop = 1; break;
              case 0x60: x.op = LOOP_ADD; break;
-@@ -187,11 +286,27 @@
+@@ -187,11 +289,27 @@
          }
          if (depth < pop || depth - pop + push > m->max_stack) return 0;
          depth -= pop;
@@ -335,7 +347,7 @@
          if (x.op == LOOP_LOAD || x.op == LOOP_REF) {
              slots[depth++] = (nj_u1)local;
              continue;
-@@ -206,6 +321,11 @@
+@@ -206,6 +324,11 @@
          if (push) {
              x.dst = (nj_u1)(m->max_locals + depth);
              slots[depth++] = x.dst;
@@ -347,10 +359,11 @@
          } else if (pop == 3) {
              x.dst = slots[depth + 2u]; /* value for an array store */
          } else if (x.op == LOOP_INC || x.op == LOOP_STORE || x.op == LOOP_ASTORE) {
-@@ -240,8 +360,16 @@
+@@ -240,8 +363,17 @@
          plan->ops[count++] = x;
      }
      if (depth || !count) return 0;
++    if (plan->flow && (count > 20 || !plan->cacheable || plan->extra)) return 0;
 +    if (plan->condition) {
 +        for (unsigned k = 0; k < 2; ++k) {
 +            unsigned slot = plan->receivers[k];
@@ -364,7 +377,7 @@
          /* An unmodified local has the same receiver throughout this slice.
           * There are no safepoints in the loop. Check the object once, but
           * keep the index check on every array access. A bad speculative
-@@ -255,13 +383,20 @@
+@@ -255,13 +387,28 @@
                  if (obj->size < u->value + sizeof(nj_s4)) return 0;
                  u->op = u->op == LOOP_GET ? LOOP_FIXED_GET : LOOP_FIXED_PUT;
              } else {
@@ -380,7 +393,15 @@
          if (u->op < LOOP_EQ || u->op > LOOP_JUMP) continue;
 -        if (u->value >= end - first) {
 -            u->dst = 0; /* a taken exit resumes at the expression start */
-+        if (trace || u->value >= end - first) {
++        if (plan->flow) {
++            u->dst = 0;
++            if (u->value < end - first) {
++                unsigned j = targets[u->value];
++                if (j >= count || plan->origin[j].at != u->value) return 0;
++                u->dst = (nj_u1)(j + 1);
++                if (j <= i) plan->back_targets |= 1u << j;
++            }
++        } else if (trace || u->value >= end - first) {
 +            /* Keep the instruction count with the relative branch target.
 +             * The portable interpreter still replays the expression. */
 +            u->value |= (nj_u4)u->dst << 16;
@@ -388,7 +409,7 @@
          } else {
              unsigned j = targets[u->value];
              if (j <= i || j >= count || plan->ops[j].op == LOOP_JUMP) return 0;
-@@ -273,10 +408,12 @@
+@@ -273,10 +420,12 @@
      return n - (unsigned)conditional;
  }
 
@@ -402,20 +423,30 @@
                           nj_u4 budget)
  {
      nj_loop_plan plan;
-@@ -285,8 +422,11 @@
+@@ -285,8 +434,21 @@
      unsigned n;
      const nj_loop_op *u, *limit;
      if (fr->stack != r + fr->m->max_locals) return 0;
 -    n = nj_loop_decode(vm, fr->m, first, end, r, &plan);
-+    n = nj_loop_decode(vm, th, fr->m, first, end, r, &plan);
++    int allow_flow = fr->m->code[end] == 0xa7;
++retry:
++    n = nj_loop_decode(vm, th, fr->m, first, end, r, &plan, allow_flow);
++    if (allow_flow && plan.flow && !n) {
++        allow_flow = 0;
++        goto retry;
++    }
      if (!n) return 0;
 +    int ran = arm_compile(vm, fr, &plan, pc, end, n + 1u + plan.extra, budget);
 +    if (ran >= 0) return (nj_u4)ran;
++    if (plan.flow) {
++        allow_flow = 0;
++        goto retry;
++    }
 +    if (plan.extra) return 0; /* ARM-only expressions */
      limit = plan.ops + plan.count;
      /* Reserve a whole iteration including its back edge. The caller still
       * charges the goto that brought us here. No calls or GC inside a slice. */
-@@ -296,6 +436,45 @@
+@@ -296,6 +458,45 @@
              switch (u->op) {
              case LOOP_DUP: r[u->dst] = r[u->a]; break;
              case LOOP_ASTORE: r[u->dst].r = r[u->a].r; break;
@@ -461,7 +492,7 @@
              case LOOP_LENGTH: {
                  nj_ref a = r[u->a].r;
                  if (!a || !nj_heap_owns_object_fast(vm, a) || a->kind != NJ_OBJ_ARRAY)
-@@ -369,7 +548,7 @@
+@@ -369,7 +570,7 @@
                  else *field = r[u->b].i;
                  break;
              }
@@ -470,7 +501,7 @@
              case LOOP_CALOAD: case LOOP_SALOAD: case LOOP_IASTORE:
              case LOOP_BASTORE: case LOOP_CASTORE: case LOOP_SASTORE: {
                  nj_ref array = r[u->a].r;
-@@ -378,6 +557,7 @@
+@@ -378,6 +579,7 @@
                      array->kind != NJ_OBJ_ARRAY || array->aflags != u->value)) goto resume;
                  if (i >= array->length) goto resume;
                  switch (u->op) {
@@ -527,7 +558,26 @@
           * so a busy-wait does not starve everything else on the device. */
 --- core/nj_lib_string.c
 +++ core/nj_lib_string.c
-@@ -1355,10 +1355,11 @@
+@@ -1299,12 +1299,16 @@
+ /* ------------------------------------------------------------------ */
+ static nj_field *sb_value(nj_vm *vm)
+ {
+-    return nj_field_lookup(vm, "java/lang/StringBuffer", "value", "[C", 0);
++    nj_field **slot = &vm->fld_memo[NJ_FIELD_CACHE_SLOTS + 0];
++    if (!*slot) *slot = nj_field_lookup(vm, "java/lang/StringBuffer", "value", "[C", 0);
++    return *slot;
+ }
+
+ static nj_field *sb_count(nj_vm *vm)
+ {
+-    return nj_field_lookup(vm, "java/lang/StringBuffer", "count", "I", 0);
++    nj_field **slot = &vm->fld_memo[NJ_FIELD_CACHE_SLOTS + 1];
++    if (!*slot) *slot = nj_field_lookup(vm, "java/lang/StringBuffer", "count", "I", 0);
++    return *slot;
+ }
+
+ static nj_status sb_ensure(nj_vm *vm, nj_ref sb, nj_u4 need)
+@@ -1355,10 +1359,11 @@
          return NJ_OK;
      }
      cnt = nj_field_read_int(vm, sb, fc);
@@ -542,7 +592,27 @@
      memcpy((nj_u2 *)arr->u.bytes + cnt, s, (nj_size)n * sizeof(nj_u2));
      nj_field_write_int(vm, sb, fc, cnt + (nj_s4)n);
      return NJ_OK;
-@@ -1561,18 +1562,19 @@
+@@ -1456,16 +1461,9 @@
+     arr = nj_field_read_ref(vm, sb, fv);
+     cnt = nj_field_read_int(vm, sb, fc);
+     {
+-        nj_u2 *tmp = (nj_u2 *)nj_host_alloc(vm, ((nj_size)cnt + 1u) * sizeof(nj_u2));
+-        nj_ref out;
+-        if (!tmp) {
+-            return nj_throw_oom(vm);
+-        }
+-        if (cnt > 0 && arr) {
+-            memcpy(tmp, arr->u.bytes, (nj_size)cnt * sizeof(nj_u2));
+-        }
+-        out = nj_new_string_utf16(vm, tmp, cnt);
+-        nj_host_free(vm, tmp);
++        /* The native receiver roots the backing array through allocation.
++         * Nano's collector is non-moving and the new String takes a copy. */
++        nj_ref out = nj_new_string_utf16(vm, arr ? (const nj_u2 *)arr->u.bytes : NULL, cnt);
+         if (!out) {
+             return nj_throw_oom(vm);
+         }
+@@ -1561,18 +1559,19 @@
 
  NJFN(sb_append_int)
  {

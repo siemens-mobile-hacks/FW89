@@ -9,6 +9,12 @@
      void   *big_free;       /* free list for allocations > bin range */
      nj_u1   external;       /* base came from the port: never free it */
  } nj_heap;
+@@ -559,3 +560,4 @@
+-    nj_field   *fld_memo[NJ_FIELD_CACHE_SLOTS];
++    /* The two StringBuffer slots share the snapshot invalidation path. */
++    nj_field   *fld_memo[NJ_FIELD_CACHE_SLOTS + 2];
+     nj_u8       find_hits;
+     nj_u8       find_misses;
 --- nj_heap.c
 +++ nj_heap.c
 @@ -270,6 +270,7 @@
@@ -74,3 +80,25 @@
      vm->heap.big_free = NULL;
 
      while (p < end) {
+--- nj_class.c
++++ nj_class.c
+@@ -2179,7 +2179,7 @@
+     }
+     vm->find_hits = 0u;
+     vm->find_misses = 0u;
+-    for (i = 0u; i < (nj_u2)NJ_FIELD_CACHE_SLOTS; i++) {
++    for (i = 0u; i < sizeof(vm->fld_memo) / sizeof(vm->fld_memo[0]); i++) {
+         vm->fld_memo[i] = NULL;
+     }
+     for (i = 0u; i < (nj_u2)NJ_CLASS_CACHE_SLOTS; i++) {
+--- nj_save.c
++++ nj_save.c
+@@ -1797,7 +1797,7 @@
+ #ifdef NJ_FIELD_CACHE_SLOTS
+     vm->find_hits = 0u;
+     vm->find_misses = 0u;
+-    for (i = 0u; i < (nj_u4)NJ_FIELD_CACHE_SLOTS; i++) {
++    for (i = 0u; i < sizeof(vm->fld_memo) / sizeof(vm->fld_memo[0]); i++) {
+         vm->fld_memo[i] = NULL;
+     }
+     for (i = 0u; i < (nj_u4)NJ_CLASS_CACHE_SLOTS; i++) {
