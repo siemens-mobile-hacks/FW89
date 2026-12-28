@@ -19,7 +19,7 @@ enum { ACL_PAYLOAD = 339, MEDIA_HEADERS = 17 }; /* L2CAP 4, RTP 12, SBC's frame 
 enum {
 	SLOWEST = 3, POOL_MIN = 19,
 	LONG_QUEUE = QUEUE / 4, SHORT_QUEUE = QUEUE / 8, /* stereo samples: half and a quarter full */
-	BEHIND_MS = 500, FASTER_MS = 15000, RELAPSE_MS = 10000, FASTER_MAX_MS = 240000,
+	BEHIND_MS = 500, CLEAR_MS = 3000, FASTER_MS = 15000, RELAPSE_MS = 10000, FASTER_MAX_MS = 240000,
 	PARTIAL_MS = 30, /* a packet waits this long for its last frames */
 	PACKET_MS = 10, /* three frames */
 	STALLS = 10, /* full queues dropped in a row before the player hears of it */
@@ -55,7 +55,9 @@ struct stream {
 	size_t pending_bytes;
 	unsigned passed;
 	/* A link too slow for the rate gets fewer, fuller packets of a lower bitpool (adapt()). */
-	unsigned slower, faster_ms;
+	unsigned slower, retry_ms[SLOWEST]; /* backoff for each failed step up */
+	bool clear;
+	uint32_t clear_since, clear_starved, clear_timestamp;
 	uint8_t pool, pool_min;
 	bool behind, confirm_slow;
 	uint32_t behind_since, pool_since;
@@ -657,7 +659,6 @@ static bool configure(unsigned id, const uint8_t *cfg, size_t n, unsigned prefer
 			s->frame.bitpool = cfg[8] > target ? cfg[8] : target;
 		s->pool = s->frame.bitpool;
 		s->pool_min = cfg[8] > POOL_MIN ? cfg[8] : POOL_MIN;
-		s->faster_ms = FASTER_MS;
 		sbc_reset(&s->sbc.arm);
 	} else {
 		unsigned bitrate = ((cfg[9] & 127) << 16) | (cfg[10] << 8) | cfg[11];
@@ -694,7 +695,7 @@ static void set_playing(bool playing) {
 	stream->volume_state = VOL_UNKNOWN;
 	stream->volume_taken = false;
 	stream->head = stream->tail = stream->offset = stream->length = 0;
-	stream->behind = stream->confirm_slow = false;
+	stream->behind = stream->confirm_slow = stream->clear = false;
 	pthread_mutex_unlock(&mu);
 	if (playing)
 		printf("bluetooth: A2DP started codec=%s rate=%u\n", stream->aac ? "AAC" : "SBC", stream->rate);
@@ -817,6 +818,26 @@ static unsigned slower_pool(const struct stream *s, unsigned slower, size_t mtu)
 	return frame.bitpool;
 }
 
+/* Probe sooner only while music is actually moving, with controller buffers
+ * available at least 95% of the time. Silence and a backed-up queue don't count. */
+static bool clear_link(struct stream *s, uint32_t t) {
+	if (!s->clear) {
+		s->clear = true;
+		s->clear_since = t;
+		s->clear_starved = s->starved;
+		s->clear_timestamp = s->timestamp;
+		return false;
+	}
+	uint32_t span = t - s->clear_since;
+	if (span < CLEAR_MS)
+		return false;
+	s->clear = false;
+	s->watched = span;
+	s->waited = (s->starved - s->clear_starved) / 1000;
+	s->carried = (uint64_t)(s->timestamp - s->clear_timestamp) * 1000 / s->rate;
+	return s->waited <= span / 20 && s->carried >= span - span / 20;
+}
+
 /* The queue stays long and the credits stay away when the link carries less than the music needs,
  * for the air time that repeated packets take. Fewer, fuller packets of a lower bitpool then keep the music whole. After a
  * good while the next higher rate gets a try, later each time it fails. Returns whether the bitpool
@@ -832,6 +853,8 @@ static bool adapt(struct stream *s, unsigned queued, size_t mtu) {
 		s->behind_timestamp = s->timestamp;
 	}
 	uint32_t behind = s->behind ? t - s->behind_since : 0;
+	if (s->behind)
+		s->clear = false;
 	if (s->behind && behind < BEHIND_MS)
 		return false;
 	/* With credits left the queue is long because this thread didn't get to run, or by the
@@ -852,20 +875,34 @@ static bool adapt(struct stream *s, unsigned queued, size_t mtu) {
 	s->confirm_slow = false;
 	unsigned slower = s->slower;
 	if (slow) {
-		if (slower == SLOWEST)
+		if (slower == SLOWEST) {
+			s->pool_since = t; /* Time still congested doesn't count toward recovery. */
 			return false;
+		}
 		slower++;
 	} else {
-		if (!slower || t - s->pool_since < s->faster_ms)
+		if (!slower)
 			return false;
 		slower--;
+		unsigned retry = s->retry_ms[slower];
+		if (t - s->pool_since < (retry ? retry : FASTER_MS) &&
+		    (retry || s->behind || !clear_link(s, t)))
+			return false;
 	}
 	unsigned pool = slower_pool(s, slower, mtu);
 	if (!pool)
 		return false;
-	if (slower > s->slower && s->pool_since && t - s->pool_since < RELAPSE_MS &&
-	        s->faster_ms < FASTER_MAX_MS && s->faster_tried)
-		s->faster_ms *= 2;
+	/* A failed probe at 47 must not keep a recovered link at 20. */
+	if (s->faster_tried) {
+		unsigned *retry = &s->retry_ms[s->slower];
+		if (slower > s->slower && t - s->pool_since < RELAPSE_MS) {
+			if (*retry < FASTER_MAX_MS)
+				*retry = 2 * (*retry ? *retry : FASTER_MS);
+		} else {
+			*retry = 0;
+		}
+	}
+	s->clear = false;
 	s->faster_tried = slower < s->slower;
 	s->slower = slower;
 	s->frame.bitpool = pool;
@@ -908,6 +945,9 @@ int avdtp_packet(uint8_t *out, size_t mtu) {
 			bytes = sbc_get_frame_size(&s->frame);
 			unsigned most = packet_frames(&s->frame, mtu) * 128;
 			frames = available < most ? available / 128 * 128 : most;
+			/* The producer can refill the queue before the next call. */
+			if (available - frames < SHORT_QUEUE)
+				s->behind = s->confirm_slow = false;
 		}
 		unsigned index = s->tail % QUEUE;
 		size_t first = contiguous(index, frames * 2);

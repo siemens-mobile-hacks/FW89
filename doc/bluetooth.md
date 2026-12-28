@@ -313,7 +313,10 @@ routes.
   the time's music went out and the controller had no free buffer for at least half of it. When the
   shortfall is smaller than half the queue (46 ms at 44.1 kHz, 42 ms at 48 kHz), the next interval
   must also be slow. Draining the queue or suspending the stream clears that observation.
-  After 15 s the next higher rate gets a try, later each time it fails soon. The log has
+  A queue that has drained and three seconds with at least 95% of real-time audio delivered
+  and at most 5% of the time waiting for buffers let SBC try the next higher rate. Otherwise
+  it waits 15 seconds. If an increase fails within 10 seconds, the retry delay doubles up
+  to four minutes for that step alone. The log has
   `bluetooth: SBC bitpool N, step N, queued N, sent N and waited N of N ms`. A link that stands still
   for the time of a full queue drops that sound; the player pauses only after ten in a row. The AAC
   encoder stays loaded meanwhile, and the sound is whole again about a second after the link is back.
