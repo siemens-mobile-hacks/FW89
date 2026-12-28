@@ -775,6 +775,9 @@ emu_tests() {
 	# that is paused, sought and skipped, with the place heard against the place shown.
 	emu_test playback 'el71 s75' '^(mp3|wav|FAIL|playback)' \
 		test/emu/playback_test.py --no-build --kinds mp3,wav --loads hold,keys,data --seconds 25
+	# Live NOR suspend and resume with a competing reader, the speaker and GSM on.
+	emu_test playback-nor "$MAIN_BOARDS" '^(mp3|wav|  NOR:|FAIL|playback)' \
+		test/emu/playback_test.py --no-build --source data --kinds mp3,wav --loads program --gsm on --seconds 25
 	# The radio switched on and off, also in a packet uplink, which shares the DSP.
 	emu_test playback-radio 'el71 s75' '^(mp3|FAIL|playback)' \
 		test/emu/playback_test.py --no-build --kinds mp3 --loads radio --gsm on --seconds 60

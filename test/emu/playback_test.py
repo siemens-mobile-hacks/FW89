@@ -6,7 +6,7 @@
                             [--kinds mp3,aac,flac,wav,amr,awb]
                             [--loads quiet,keys,...] [--seconds 40] [--gsm off|on] [--no-build]
                             [--no-memory-timing] [--allow N] [--keep-wav] [--air STALL_MS,EVERY_S]
-                            [--controls N]
+                            [--controls N] [--source card|data]
 
 Plays noise that never repeats and follows the captured sound through it (tools/emu/continuity.py):
 silence put in, sound left out or played twice fails, whatever the phone counts. The phone's own
@@ -22,6 +22,7 @@ The loads:
   apps      programs are opened and closed
   data      /data is written, every program and erase of the flash held for HOLD_US
   erase     the same with the holds of a slow erase
+  program   a reader suspends live NOR programs on /data and verifies the returned bytes
   card      a file on the card is written and read
   scan      the media library is scanned again and again
   radio     GSM is switched on and off
@@ -132,6 +133,8 @@ class Load:
             emu.phone_sleep(ph.name, 0.4)
         elif name in ('data', 'erase'):
             self.say(f'rww 4 {15000 if name == "data" else 100000}', 'rww: ops', 100)
+        elif name == 'program':
+            self.say('rww program', r'(?:rww: program|fs: FAIL)', 180)
         elif name == 'hold':
             # A thread above audiod keeps the CPU: as long as a slow handler might.
             self.say('cpu-hold 60 500 4' if n % 2 == 0 else 'cpu-hold 120 700 3', 'cpu-hold: ')
@@ -171,7 +174,7 @@ class Load:
         self.thread.join(200)
 
 
-def fixtures(board, kinds, seconds, tmp, tone=False):
+def fixtures(board, kinds, seconds, tmp, tone=False, source='card'):
     made = {}
     for i, size in enumerate(('2048x1536', '1600x1200')):
         subprocess.run(['ffmpeg', '-v', 'error', '-y', '-f', 'lavfi', '-i', f'nullsrc=s={size},geq=random(1)*255:128:128',
@@ -180,7 +183,7 @@ def fixtures(board, kinds, seconds, tmp, tone=False):
     shutil.copy(ROOT / 'test/java/busy.jar', tmp / 'card/Java')
     for seed, kind in enumerate(kinds, 1):
         ext, rate, options = KINDS[kind]
-        src, out, ref = tmp / f'{kind}.src.wav', tmp / 'card' / f'{kind}.{ext}', tmp / f'{kind}.ref.wav'
+        src, out, ref = tmp / f'{kind}.src.wav', tmp / source / f'{kind}.{ext}', tmp / f'{kind}.ref.wav'
         sound = continuity.noise(seconds, rate, BANDS.get(board, (300, 6000)), seed, 0.2)
         if tone:
             sound = 0.5 * np.sin(2 * np.pi * TONE_HZ / rate * np.arange(seconds * rate))
@@ -196,7 +199,7 @@ def fixtures(board, kinds, seconds, tmp, tone=False):
         else:
             subprocess.run([*ffmpeg, src, *options, out], check=True)
         subprocess.run([*ffmpeg, out, '-c:a', 'pcm_s16le', ref], check=True)
-        made[kind] = (f'/card/{out.name}', ref)
+        made[kind] = (f'/{source}/{out.name}', ref)
     return made
 
 
@@ -291,6 +294,11 @@ def scenario(ph, kind, load, fixture, a, wav, sound=None):
     print(f'{kind} {load} ({work.steps} steps): {report}')
     print(f'  phone: {text.strip()}')
     text = (ph.dir / 'serial.log').read_bytes()[log:].decode(errors='replace')
+    if load == 'program':
+        suspends = re.findall(r'rww: program [^\r\n]*? ([1-9]\d*) suspends, longest \d+ us, right OK', text)
+        if not suspends or len(suspends) != work.steps:
+            bad.append(f'{len(suspends)} verified program runs for {work.steps} steps')
+        print(f'  NOR: {sum(map(int, suspends))} program suspends')
     if 'telephony: radio on -' in text or 'dsp: hung' in text:
         bad.append('the DSP failed')
     short = a.seconds - 1.0 - report.played
@@ -550,6 +558,7 @@ def main():
     ap.add_argument('--board', default='el71')
     ap.add_argument('--name')
     ap.add_argument('--output', choices=('speaker', 'headset', *WIRELESS), default='speaker')
+    ap.add_argument('--source', choices=('card', 'data'), help='where to play the test tracks from')
     ap.add_argument('--kinds', default='mp3,aac,flac,wav')
     ap.add_argument('--loads', default=','.join(LOADS))
     ap.add_argument('--seconds', type=int, default=40)
@@ -579,7 +588,8 @@ def main():
         for d in ('data', 'card'):
             (tmp / d).mkdir()
         (tmp / 'card/fw89-test.cfg').write_text(a.cfg.replace(';', '\n') + '\n')
-        files = fixtures(a.board, a.kinds.split(','), a.seconds, tmp, a.handover)
+        source = a.source or ('data' if a.board == 's68' else 'card')
+        files = fixtures(a.board, a.kinds.split(','), a.seconds, tmp, a.handover, source)
         run(fw89 + ['flash', '--board', a.board, '--debug', '--base',
                     os.environ[f'FW89_FULLFLASH_{a.board.upper()}'], '--out', tmp / 'flash.bin',
                     '--data-dir', tmp / 'data'])
