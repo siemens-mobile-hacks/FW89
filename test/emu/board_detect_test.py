@@ -4,8 +4,8 @@
 
 The debug image of sgold2-132x176, the same file in build/<board>-debug of its phones, with
 the phone's own stock data put in by fw89img build-flash (FW89_FULLFLASH_<BOARD>):
-  1. --board s75 on siemens-s75 and siemens-s75+spansion (the S75's AMD dies), --board s68 on
-     siemens-s68 and siemens-s68+intel-pair, --board c81 on siemens-c81: the banner's "board=<b> hwid=<n>", the start's "board: <b>
+  1. --board s75 on siemens-s75 and siemens-s75+spansion (AMD dies), --board c81 on siemens-c81 and
+     siemens-c81+spansion, --board s68 on siemens-s68 and siemens-s68+intel-pair: the banner's "board=<b> hwid=<n>", the start's "board: <b>
      image=sgold2-132x176, <facts>" with the chip, the dies on CS0/CS2/CS3, the hardware ID and
      the bootcore the emulated phone has, and "fw89 board" saying the same (not on the AMD dies);
      The other dies of the stocks' tables FW89 drives (doc/hw/flash-chips.md), fitted to the phone
@@ -40,6 +40,8 @@ FACTS = {
            'hwid 400, bootcore BC75 0202',
     's75+spansion': 'chip 1b00 rev [0-9a-f]{2}, flash cs0 0001:227e 32M cs2 0001:227e 32M '
                     'cs3 none, hwid 400, bootcore BC75 0202',
+    'c81+spansion': 'chip 1b00 rev [0-9a-f]{2}, flash cs0 0001:227e 32M cs2 0001:227e 32M '
+                    'cs3 none, hwid 412, bootcore BC85 0300',
     's68+intel-pair': 'chip 1b00 rev [0-9a-f]{2}, flash cs0 0089:880d 32M cs2 0089:881c 32M '
                       'cs3 none, hwid 404, bootcore BC85 0300',
     's68': 'chip 1b00 rev [0-9a-f]{2}, flash cs0 0020:8819 64M cs2 none cs3 none, hwid 404, '
@@ -69,7 +71,7 @@ DEVICES = {'s75': ('s75', 's75+spansion', 's75+flash-0089.880d-0089.880d',
                    's75+flash-0089.8819-0089.881c'),
            's68': ('s68', 's68+intel-pair', 's68+flash-0089.880d-0089.880d', 's68+flash-0089.887e',
                    'el71'),
-           'c81': ('c81',)}
+           'c81': ('c81', 'c81+spansion')}
 
 
 def log_of(name):
@@ -91,7 +93,7 @@ def check_flash_boot(device, path, failures):
     """The emulator can fetch code even when the die ignored its read configuration."""
     with path.open('rb') as stream:
         boot = stream.read(512 * 1024).decode(errors='replace')
-    if device == 's75+spansion':
+    if device.endswith('+spansion'):
         if 'at 00004186 ignored' in boot:
             failures.append(f'{device}: Intel command on Spansion flash')
         expected = []
@@ -147,7 +149,7 @@ def good(name, flash, device, board, failures):
             failures.append(f'{label}: "{text}", expected board {board}, image {IMAGE}, '
                             f'{FACTS[device]}')
         check_flash_boot(device, log_of(name).with_name('trace.log'), failures)
-        if device == 's75+spansion':
+        if device.endswith('+spansion'):
             return
         if not wait(name, re.compile(rb'fw89_main: start board=%s ' % board.encode()), 90):
             failures.append(f'{label}: no "fw89_main: start board={board}"')

@@ -480,6 +480,7 @@ void ui_format_run(int fd, int wdt, struct bus *bus) {
 			finished = true;
 			bool untouched = ret == -EBUSY || (keep && (ret == -ENOSPC || ret == -EINVAL));
 			show(panel, fd, untouched ? "settings.drive_busy" :
+			                ret == -EACCES ? "settings.drive_protected" :
 			                !ret ? (keep ? "settings.resize_done" : "settings.drive_done") :
 			                keep ? "settings.resize_failed" : "settings.drive_failed",
 			        NULL, "settings.drive_off");

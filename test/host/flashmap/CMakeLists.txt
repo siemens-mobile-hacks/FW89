@@ -47,9 +47,14 @@ add_test(NAME flashmap.s68_pair COMMAND test_flashmap_s68_pair)
 
 # The NOR driver's AMD command set (hal/src/cfi, cfi_bus.c's hal_cfi_put included) with flashmap
 # against a bus-level model of the owner's S75 flash, two Spansion S29WS256N dies, under the S75's
-# RAM and installed rules (amd/test_cfi_amd.c). amd/pmb887x.h stands in for the EBU registers.
-set(gen "${CMAKE_CURRENT_BINARY_DIR}/gen-s75")
-foreach(name cfi_amd cfi_amd_installed)
+# and the C81's RAM and installed rules (amd/test_cfi_amd.c). amd/pmb887x.h stands in for the EBU
+# registers.
+foreach(name cfi_amd cfi_amd_installed cfi_amd_c81 cfi_amd_c81_installed)
+	set(board s75)
+	if(name MATCHES c81)
+		set(board c81)
+	endif()
+	set(gen "${CMAKE_CURRENT_BINARY_DIR}/gen-${board}")
 	add_executable(test_${name} amd/test_cfi_amd.c amd/amd_chip.c
 		"${FW89_ROOT}/hal/src/cfi/cfi.c" "${FW89_ROOT}/hal/src/cfi/cfi_amd.c"
 		"${FW89_ROOT}/hal/src/cfi/cfi_bus.c" "${FW89_ROOT}/platform/flashmap/flashmap.c" "${FW89_ROOT}/platform/flashmap/flash_ops.c"
@@ -57,14 +62,18 @@ foreach(name cfi_amd cfi_amd_installed)
 	set_target_properties(test_${name} PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
 	target_include_directories(test_${name} PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/amd" "${gen}"
 		"${FW89_ROOT}/hal/include" "${FW89_ROOT}/platform/include")
-	target_compile_definitions(test_${name} PRIVATE "FW89_BOARD_NAME_STR=\"s75\"")
+	target_compile_definitions(test_${name} PRIVATE "FW89_BOARD_NAME_STR=\"${board}\"")
+	if(name MATCHES installed)
+		target_sources(test_${name} PRIVATE "${FW89_ROOT}/hal/src/cfi/cfi_crash.c")
+	else()
+		target_compile_definitions(test_${name} PRIVATE FW89_RAMBOOT)
+	endif()
 	target_compile_options(test_${name} PRIVATE -g -O1 -Wall -Wextra -Werror
 		-include "${CMAKE_CURRENT_SOURCE_DIR}/amd/amd_flashmap.h" ${FW89_FLASHMAP_SANITIZE})
 	target_link_options(test_${name} PRIVATE ${FW89_FLASHMAP_SANITIZE})
 	add_test(NAME flashmap.${name} COMMAND test_${name})
 endforeach()
-target_compile_definitions(test_cfi_amd PRIVATE FW89_RAMBOOT)
-target_sources(test_cfi_amd_installed PRIVATE "${FW89_ROOT}/hal/src/cfi/cfi_crash.c")
+set(gen "${CMAKE_CURRENT_BINARY_DIR}/gen-s75")
 
 find_package(Threads REQUIRED)
 # The same for the Intel/ST command set, the EL71's M58PR512LE (intel/intel_chip.h).

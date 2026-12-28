@@ -399,5 +399,20 @@ power-off, as the DYBs are. FW89 differs on purpose:
 - an error is reported and the drive stays up, where the stock stops the phone;
 - an erase is never suspended: a read in its bank waits.
 
+On a CF75 whose chip starts fully protected, read from the code only: Erase drives and Drive sizes work,
+as the storage unprotects every sector of the new disk before the first erase and refuses if one stays
+protected. But three things are looser than on the S75 and C81
+([../storage.md](../storage.md#a-chip-that-starts-protected)):
+
+- sectors that the apps area gets by a move of the border, or has in the place of the stock's volumes, stay
+  unprotected until the next power-off, as the start unprotects all of the stock's volumes first;
+- finishing an interrupted change of the sizes unprotects the apps area's whole part of the disk's run, not
+  only the partitions concerned;
+- a refusal leaves the drives unmounted until a restart, and reads as a failed setup.
+
+None of them writes a wrong sector, as the driver's guard follows the border. A fix needs a call that
+sets the DYBs again under the SGOLD guard, used in `reset()`, `resize()` and `finish_release()` of
+`fw89_sgold_storage.c`.
+
 Not proven on a CF75 with this part: any write, and the DYBs' state at power-up. Both states work in the
 emulator.

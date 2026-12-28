@@ -12,7 +12,7 @@
  * library calls, IRQ and FIQ masked, the MMU and the D-cache off (everything is mapped one to one)
  * and the PMIC watchdog served by hal_pmic_wdt_poll_sram(): at a panic nothing else is certain.
  * Every store goes through hal_cfi_put(), which accepts EXIT only while cfi_exit_open() is set,
- * and only after this file's own check of the address. On a Spansion die (S75, CF75) the sector's
+ * and only after this file's own check of the address. On a Spansion die (S75, C81, CF75) the sector's
  * volatile DYB takes the place of the block lock.
  */
 #include <stdbool.h>

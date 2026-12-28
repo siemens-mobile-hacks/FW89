@@ -29,7 +29,7 @@ These rules come from [doc/decisions.md](doc/decisions.md) D6.
 |---|---|---|---|---|
 | FreeType | FTL | `third_party/freetype` | TrueType font installation | 2.14.1 |
 | Apache NuttX | Apache-2.0 | `third_party/nuttx` (submodule) | Kernel, VFS, vfat glue, MTD, pthreads, mqueues; the network stack (IPv4, TCP, UDP, loopback, DNS client) and its TUN driver (`drivers/net/tun.c`, BSD-3-Clause) | submodule, `nuttx-13.1.1` |
-| Dropbear | MIT and BSD-style, public domain (see upstream LICENSE) | NuttX apps netutils/dropbear, fetched and SHA-256 checked by tools/fw89.py | Interactive SSH on Bluetooth PAN | 54ef47adf8c99b422be6a8f694f2866e62f88b9e |
+| Dropbear | MIT and BSD-style, public domain (see upstream LICENSE) | NuttX apps netutils/dropbear, fetched and SHA-256 checked by tools/fw89.py | Interactive SSH on Bluetooth PAN, in the `ssh` package | 54ef47adf8c99b422be6a8f694f2866e62f88b9e |
 | Google libsbc | Apache-2.0 | `third_party/libsbc` (submodule) | Bluetooth A2DP SBC encoder and decoder (signed DCT shifts replaced in the build by `services/bluetooth/sbc.cmake`) | 6e505650145c9973d08a0bdd5e5f5e1914305e40 |
 | NuttX apps | Apache-2.0 | `third_party/nuttx-apps` (submodule) | NSH and `ostest` for bring-up; `nshlib` (the shell's commands, D100) in the debug images' console | submodule, `nuttx-13.1.1` |
 | FatFs (ChaN) | permissive, one condition in `source/ff.c` | `third_party/fatfs` (submodule) | FAT16 views of internal storage over USB, including long names | R0.16 patch 2, commit `ab992fc` |

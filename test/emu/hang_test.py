@@ -10,7 +10,7 @@ EXIT may be lost on the way. At the end Developer > Exit log has to show the new
 sleep that doesn't end ("sleep") can write nothing: there the next start tells where the phone was. A
 switch-off that hangs in its last steps ("off") writes nothing either: the PMIC ends it.
 
-  test/emu/hang_test.py --board el71|s75 --part hang|panic|flash|sleep|off [--name N] [--no-build]
+  test/emu/hang_test.py --board el71|s75|c81 --part hang|panic|flash|sleep|off [--name N] [--no-build]
       [--spansion] [--ways "loop ..."]
 """
 import argparse
@@ -86,9 +86,9 @@ def saved(phone, n):
     if m:
         start, block, count = int(m[3], 16), int(m[2]) * 1024, int(m[1])
     else:  # the stock's volumes
-        ffs = next(v for v in tomllib.loads((ROOT / f'boards/{phone.board}.toml').read_text())['stock_ffs']
-                   if v['name'] == 'FFS_0')
-        start, block = ffs['start'], 0x20000
+        board = tomllib.loads((ROOT / f'boards/{phone.board}.toml').read_text())
+        ffs = next(v for v in board['stock_ffs'] if v['name'] == 'FFS_0')
+        start, block = ffs['start'], board['flash']['block']
         count = ffs['blocks']
     out = ROOT / 'build/run' / phone.name / 'crash.log'
     out.unlink(missing_ok=True)
@@ -347,7 +347,7 @@ def main():
     p.add_argument('--base', help='fullflash (default: $FW89_FULLFLASH_<BOARD>)')
     p.add_argument('--name', help='emulator instance name (default: hang-test-<board>)')
     p.add_argument('--no-build', action='store_true', help='use the existing image')
-    p.add_argument('--spansion', action='store_true', help='S75: a Spansion flash')
+    p.add_argument('--spansion', action='store_true', help='S75, C81: a Spansion flash')
     p.add_argument('--part', choices=PARTS, help='which ways (default: all)')
     p.add_argument('--ways', help='only these ways')
     a = p.parse_args()

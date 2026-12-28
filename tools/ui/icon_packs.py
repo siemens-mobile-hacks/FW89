@@ -11,8 +11,8 @@
   icon_packs.py --density regular|compact --list
   icon_packs.py --density regular|compact --out DIR    the density's fw89.SET.GROUP.7cicons
 
-A sheet has the set's pictures of one size in rows of COLUMNS, sorted by name: RGBA for style
-"colour", else the mask in grey. Needs Pillow and numpy.
+A sheet has the set's pictures of one size in rows of COLUMNS, sorted by name (its text "names"):
+RGBA for style "colour", else the mask in grey. Needs Pillow and numpy.
 """
 import argparse
 import io
@@ -29,10 +29,13 @@ from zipfile import ZIP_DEFLATED, ZIP_STORED, ZipFile, ZipInfo
 
 import numpy as np
 from PIL import Image
+from PIL.PngImagePlugin import PngInfo
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / 'tools'))
 import image_files  # noqa: E402
+import large_icons  # noqa: E402
+from icon_names import icon_names  # noqa: E402
 
 PACKS = ROOT / 'assets/icons/packs'
 CONFIG = PACKS / 'packs.toml'
@@ -55,9 +58,9 @@ def groups(spec):
 
 
 def sizes(cfg, density, group, icon):
+    """A sheet's pictures of the icon; a pack leaves out the hero ones that FW89 doesn't draw."""
     dims = cfg['sizes'][density]
-    hero = group == 'system' and icon in cfg['hero']['icons']
-    return dims[group] + ([dims['hero']] if hero else [])
+    return dims[group] + ([dims['hero']] if group == 'system' else [])
 
 
 def sheets(cfg, spec):
@@ -187,7 +190,9 @@ def render(cfg, ident):
         img = Image.fromarray((sheet * 255).round().astype(np.uint8))
         if spec['style'] != 'colour':
             img = img.getchannel('A')
-        img.save(PACKS / ident / f'{px}.png', optimize=True)
+        info = PngInfo()
+        info.add_text('names', ' '.join(names))
+        img.save(PACKS / ident / f'{px}.png', optimize=True, pnginfo=info)
         print(f'{ident}: {len(names)} pictures of {px} pixels')
 
 
@@ -198,11 +203,13 @@ def cut(cfg, ident):
     out = {}
     for px, names in sheets(cfg, cfg['set'][ident]).items():
         with Image.open(PACKS / ident / f'{px}.png') as f:
-            sheet = f.copy()
+            sheet, drawn = f.copy(), f.info.get('names')
         want = 'RGBA' if cfg['set'][ident]['style'] == 'colour' else 'L'
         rows = -(-len(names) // COLUMNS)
-        if sheet.mode != want or sheet.size != (COLUMNS * px, rows * px):
-            sys.exit(f'icon_packs: {ident}/{px}.png is not of these pictures: run --render {ident}')
+        if drawn != ' '.join(names) or sheet.mode != want or \
+                sheet.size != (COLUMNS * px, rows * px):
+            sys.exit(f'assets/icons/packs/{ident}/{px}.png has other pictures than packs.toml asks '
+                     f'for: run tools/ui/icon_packs.py --render {ident}')
         for i, name in enumerate(names):
             x, y = i % COLUMNS * px, i // COLUMNS * px
             out[name, px] = np.asarray(sheet.crop((x, y, x + px, y + px)))
@@ -241,11 +248,14 @@ def encode(picture):
     return palette_png(index.reshape(picture.shape[:2]).astype(np.uint8), palette)
 
 
-def pack(cfg, ident, group, density, pictures):
+def pack(cfg, ident, group, density, pictures, large):
     spec = cfg['set'][ident]
+    hero = cfg['sizes'][density]['hero']
     files, paths, resources = {}, {}, {}
     for icon, name in sorted(spec[group].items()):
         for px in sizes(cfg, density, group, icon):
+            if group == 'system' and px == hero and icon not in large:
+                continue
             data = encode(pictures[name, px])
             if data not in paths:
                 paths[data] = f'icons/{len(paths):x}.png'
@@ -278,12 +288,13 @@ def build(cfg, density, out):
         image_files.check_outputs(outputs, [PACKS])
     except ValueError as e:
         sys.exit(f'icon_packs: {e}')
+    large = {name for name, _ in large_icons.used_or_exit()}
     out.mkdir(parents=True, exist_ok=True)
     for ident, spec in cfg['set'].items():
         pictures = cut(cfg, ident)
         for group in groups(spec):
             (out / f'fw89.{ident}.{group}.7cicons').write_bytes(
-                pack(cfg, ident, group, density, pictures))
+                pack(cfg, ident, group, density, pictures, large))
 
 
 # --- The sources -----------------------------------------------------------------------------
@@ -304,15 +315,15 @@ def vendor(cfg, ident, package):
 
 
 def check(cfg):
-    icons = {line for line in (ROOT / 'assets/icons/phosphor/ICONS').read_text().split('\n')
-             if line and not line.startswith('#')}
-    bad = [f'[hero] {i}: not an icon of FW89' for i in cfg['hero']['icons'] if i not in icons]
+    icons, bad = set(icon_names()), []
     for ident, spec in cfg['set'].items():
         for group in groups(spec):
-            bad += [f'{ident}.{group}: {i}: not an icon of FW89' for i in spec[group]
-                    if group != 'apps' and i not in icons]
+            bad += [f'packs.toml [set.{ident}.{group}] {i}: not in assets/icons/phosphor/ICONS'
+                    for i in spec[group] if group != 'apps' and i not in icons]
         have = {p.stem for p in (PACKS / ident / 'svg').glob('*.svg')}
-        bad += [f'{ident}/svg/{n}.svg: missing' for n in sorted(used(cfg, ident) - have)]
+        bad += [f'{ident}/svg/{n}.svg: missing: run tools/ui/icon_packs.py '
+                f'--vendor {ident} DIR, then --render {ident}'
+                for n in sorted(used(cfg, ident) - have)]
         bad += [f'{ident}/svg/{n}.svg: no icon uses it' for n in sorted(have - used(cfg, ident))]
         have = {p.name for p in (PACKS / ident).glob('*.png')}
         bad += [f'{ident}/{n}: not a size of packs.toml'

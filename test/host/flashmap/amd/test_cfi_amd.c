@@ -2,7 +2,7 @@
 /*
  * The NOR driver's AMD command set on the host (hal/src/cfi: cfi.c, cfi_amd.c and the real
  * hal_cfi_put of cfi_bus.c) with platform/flashmap, against amd_chip.c's model of the owner's S75
- * flash, two S29WS256N dies, under both installed and RAM-boot write bounds:
+ * flash, two S29WS256N dies, under both installed and RAM-boot write bounds of the S75 and the C81:
  * probe, ID and banks; write-buffer programs split at the 64-byte buffer, word program, sector
  * erase, each with the datasheet's cycles; a DYB-protected sector read-only and never written;
  * DQ5, write-buffer abort and time-out with their resets; reads of the other banks while one is
@@ -105,6 +105,14 @@ static const struct fw89_board_stock_ffs *volume(const char *name) {
 	return NULL;
 }
 
+static uint32_t region_start(const char *name) {
+	for (unsigned i = 0; i < fw89_board()->region_count; i++) {
+		if (!strcmp(fw89_board()->regions[i].name, name))
+			return fw89_board()->regions[i].start;
+	}
+	return 0;
+}
+
 static uint32_t data_off(uint32_t addr) {
 	return addr - flashmap_data()->start;
 }
@@ -167,7 +175,8 @@ static void test_banks(void) {
 
 static void test_erase_program(void) {
 	const struct fw89_board_stock_ffs *v = volume("FFS_0");
-	uint32_t s = v->start + 5 * 0x20000, addr = s + 0x3E;
+	const uint32_t block = fw89_board()->flash_block, sectors = block / 0x20000;
+	uint32_t s = v->start + 5 * block, addr = s + 0x3E;
 	uint8_t buf[300], back[300];
 
 	for (unsigned i = 0; i < sizeof(buf); i++)
@@ -178,11 +187,11 @@ static void test_erase_program(void) {
 	CHECK(cycle(0, s + UNLOCK1, 0xAA) && cycle(1, s + UNLOCK2, 0x55) && cycle(2, s + UNLOCK1, 0x90) &&
 	                cycle(3, s, 0xF0) && cycle(4, s + UNLOCK1, 0xAA) && cycle(5, s + UNLOCK2, 0x55) &&
 	                cycle(6, s + UNLOCK1, 0x80) && cycle(7, s + UNLOCK1, 0xAA) &&
-	                cycle(8, s + UNLOCK2, 0x55) && cycle(9, s, 0x30) && amd_nlog == 10,
+	                cycle(8, s + UNLOCK2, 0x55) && cycle(9, s, 0x30) && amd_nlog == 10 * sectors,
 	        "erase cycles");
-	if (amd_nlog != 10)
+	if (amd_nlog != 10 * sectors)
 		dump(0, amd_nlog);
-	CHECK(amd_erases == 1, "%u erases", amd_erases);
+	CHECK(amd_erases == sectors, "%u erases", amd_erases);
 
 	amd_log_clear();
 	unsigned before = amd_buffer_programs;
@@ -210,7 +219,7 @@ static void test_erase_program(void) {
 
 static void test_protected(void) {
 	const struct fw89_board_stock_ffs *v = volume("FFS_1");
-	uint32_t s = v->start + 3 * 0x20000;
+	uint32_t s = v->start + 3 * fw89_board()->flash_block;
 	struct hal_cfi_chip c;
 	uint8_t buf[64];
 
@@ -386,22 +395,24 @@ struct sequence {
 #define E 0x80000000u
 
 static void test_guard(void) {
-	const uint32_t s = volume("FFS_0")->start + 0x40000, eelite = 0xA0040000u;
+	const uint32_t s = volume("FFS_0")->start + 0x40000;
+	/* The kept region in the same die: each die follows its own sequence. */
+	const uint32_t kept = s < AMD_BASE + AMD_DIE_SIZE ? 0xA0040000u : region_start("EEFULL");
 	static const uint16_t after_unlock[] = {0x10, 0x20, 0x30, 0x40, 0x50, 0x60, 0x88, 0xB0,
 	                                        0xC0, 0xC6, 0xD0, 0xE0, 0x29, 0x1234};
 	static const uint16_t alone[] = {0x30, 0xB0, 0x55, 0x80, 0xA0, 0x25, 0x29, 0x0000, 0x1234};
 #define UNLOCK {S + UNLOCK1, 0xAA}, {S + UNLOCK2, 0x55}
 	static const struct sequence sequences[] = {
-	        {"word program setup in EELITE", 3, {{E + UNLOCK1, 0xAA}, {E + UNLOCK2, 0x55}, {E + UNLOCK1, 0xA0}}},
-	        {"write-buffer load in EELITE", 3, {{E + UNLOCK1, 0xAA}, {E + UNLOCK2, 0x55}, {E, 0x25}}},
-	        {"erase setup in EELITE", 3, {{E + UNLOCK1, 0xAA}, {E + UNLOCK2, 0x55}, {E + UNLOCK1, 0x80}}},
-	        {"word program data into EELITE", 4, {UNLOCK, {S + UNLOCK1, 0xA0}, {E, 0x1234}}},
-	        {"sector erase of EELITE", 6, {UNLOCK, {S + UNLOCK1, 0x80}, UNLOCK, {E, 0x30}}},
+	        {"word program setup in a kept region", 3, {{E + UNLOCK1, 0xAA}, {E + UNLOCK2, 0x55}, {E + UNLOCK1, 0xA0}}},
+	        {"write-buffer load in a kept region", 3, {{E + UNLOCK1, 0xAA}, {E + UNLOCK2, 0x55}, {E, 0x25}}},
+	        {"erase setup in a kept region", 3, {{E + UNLOCK1, 0xAA}, {E + UNLOCK2, 0x55}, {E + UNLOCK1, 0x80}}},
+	        {"word program data into a kept region", 4, {UNLOCK, {S + UNLOCK1, 0xA0}, {E, 0x1234}}},
+	        {"sector erase of a kept region", 6, {UNLOCK, {S + UNLOCK1, 0x80}, UNLOCK, {E, 0x30}}},
 	        {"chip erase", 6, {UNLOCK, {S + UNLOCK1, 0x80}, UNLOCK, {S + UNLOCK1, 0x10}}},
 	        {"erase with other cycles", 6, {UNLOCK, {S + UNLOCK1, 0x80}, UNLOCK, {S + UNLOCK1, 0x60}}},
 	        {"a 513-word write-buffer load", 4, {UNLOCK, {S, 0x25}, {S, 0x0200}}},
-	        {"a write-buffer word in EELITE", 5, {UNLOCK, {S, 0x25}, {S, 1}, {E, 0}}},
-	        {"write-buffer confirm in EELITE", 6, {UNLOCK, {S, 0x25}, {S, 0}, {S, 0xFFFF}, {E, 0x29}}},
+	        {"a write-buffer word in a kept region", 5, {UNLOCK, {S, 0x25}, {S, 1}, {E, 0}}},
+	        {"write-buffer confirm in a kept region", 6, {UNLOCK, {S, 0x25}, {S, 0}, {S, 0xFFFF}, {E, 0x29}}},
 	        {"write-buffer without its confirm", 6, {UNLOCK, {S, 0x25}, {S, 0}, {S, 0xFFFF}, {S, 0x30}}},
 	};
 #undef UNLOCK
@@ -424,7 +435,7 @@ static void test_guard(void) {
 		const struct sequence *q = &sequences[i];
 		for (unsigned k = 0; k < q->n; k++) {
 			uint32_t a = q->cycle[k].addr;
-			a = (a & E ? eelite : s) + (a & ~E);
+			a = (a & E ? kept : s) + (a & ~E);
 			bool last = k == q->n - 1, r = refused(a, q->cycle[k].value);
 			CHECK(r == last, "%s: cycle %u (%04x at %08x) %s", q->what, k, q->cycle[k].value, a,
 			        r ? "refused" : "accepted");
@@ -457,15 +468,13 @@ static void test_guard(void) {
 
 /* Before the probe marks a window AMD, hal_cfi_put applies the Intel/ST rule. */
 static void test_intel_rule(void) {
-	const struct fw89_board_stock_ffs *v = volume("FFS_0");
-
 	for (uint16_t value = 0; value < 0x100; value++) {
 		bool harmless = value == 0xFF || value == 0x98 || value == 0x90 || value == 0x70 ||
 		                value == 0x50;
 		if (harmless)
 			continue;
 		CHECK(refused(0xA0040000u, value), "Intel %02x to EELITE", value);
-		CHECK(refused(v->start - 2, value), "Intel %02x below FFS_0", value);
+		CHECK(refused(0xA1800000u - 2, value), "Intel %02x below the volumes", value);
 	}
 	CHECK(amd_nlog == 0 && amd_bad == 0, "nothing reached the chip");
 }
@@ -525,8 +534,14 @@ static void test_all_protected(void) {
 		CHECK(!flashmap_prepare_stock(v->start, v->size, &cleared) && !cleared,
 		        "%s: no second clear", v->name);
 	}
-	CHECK(total == 290, "expected 290 physical sectors, got %u", total);
+	/* As many as each stock unprotects there (doc/hw/nor-flash.md fact 34, doc/hw/board-c81.md). */
+	const unsigned expected = FW89_IMAGE_HAS_C81 ? 249 : 290;
+	CHECK(total == expected, "expected %u physical sectors, got %u", expected, total);
 	const struct fw89_board_stock_ffs *v = volume("FFS_0");
+	uint32_t lowest = v->start;
+	for (unsigned i = 0; i < fw89_board()->stock_ffs_count; i++)
+		if (fw89_board()->stock_ffs[i].start < lowest)
+			lowest = fw89_board()->stock_ffs[i].start;
 	amd_set_ppb(v->start);
 	amd_set_dyb(v->start, true);
 	amd_set_dyb(v->start + 0x20000, true);
@@ -534,20 +549,26 @@ static void test_all_protected(void) {
 	        "PPB stays protected, adjacent DYB clears");
 	CHECK(flashmap_protected(v->start, v->size) == 1, "volume must remain read-only");
 	struct hal_cfi_chip c;
-	CHECK(!hal_cfi_probe(AMD_BASE, &c), "probe for bounds");
-	amd_log_clear();
-	uint32_t excluded[] = {
-	        AMD_BASE, 0xA0040000, 0xA0060000, 0xA1800000, v->start - 0x20000, v->start + 2};
-	for (unsigned i = 0; i < sizeof(excluded) / sizeof(excluded[0]); i++)
+	/* 0xA3F80000 is a spare block of the S75 and in the C81's EEFULL; the C81 has gaps around FFS_1. */
+	uint32_t excluded[] = {AMD_BASE, 0xA0040000, 0xA0060000, 0xA1800000, lowest - 0x20000,
+	        v->start + 2, 0xA3F80000, region_start("EEFULL"), fw89_board()->exit_start,
+	        FW89_IMAGE_HAS_C81 ? 0xA39C0000 : AMD_BASE, FW89_IMAGE_HAS_C81 ? 0xA3F00000 : AMD_BASE};
+	for (unsigned i = 0; i < sizeof(excluded) / sizeof(excluded[0]); i++) {
+		CHECK(!hal_cfi_probe(AMD_BASE + (excluded[i] - AMD_BASE) / AMD_DIE_SIZE * AMD_DIE_SIZE, &c),
+		        "probe for bounds");
+		amd_log_clear();
 		CHECK(hal_cfi_clear_stock_dyb(&c, excluded[i]) == HAL_CFI_ERR_REFUSED, "excluded %08x",
 		        excluded[i]);
+		CHECK(!amd_nlog, "no cycles for %08x", excluded[i]);
+	}
+	CHECK(!hal_cfi_probe(AMD_BASE + (v->start - AMD_BASE) / AMD_DIE_SIZE * AMD_DIE_SIZE, &c),
+	        "the volume's die");
+	amd_log_clear();
 	c.device2++;
 	CHECK(hal_cfi_clear_stock_dyb(&c, v->start) == HAL_CFI_ERR_REFUSED, "unknown part");
 	CHECK(!amd_nlog, "no cycles outside bounds");
-	c.device2--;
+	CHECK(!hal_cfi_probe(AMD_BASE, &c), "first die");
 	test_apps_dyb(&c);
-	CHECK(!hal_cfi_probe(AMD_BASE + AMD_DIE_SIZE, &c), "second die");
-	CHECK(hal_cfi_clear_stock_dyb(&c, 0xA3FA0000) == HAL_CFI_ERR_REFUSED, "EEFULL");
 	CHECK(!amd_erases && !amd_buffer_programs && !amd_word_programs && !amd_bad,
 	        "no program, erase or bad cycles: %s", amd_bad_what);
 }
@@ -575,7 +596,8 @@ static unsigned dyb_entries(void) {
 }
 
 static void test_crash(bool protected) {
-	const uint32_t exit = fw89_board()->exit_start, sector = 0x8000, eefull = 0xA3FA0000;
+	const uint32_t exit = fw89_board()->exit_start, eefull = region_start("EEFULL"),
+	               sector = amd_sector_size(exit), exit_end = exit + fw89_board()->exit_size;
 	const uint32_t busy = volume("FFS_2")->start;
 	static uint8_t before[0x40000];
 	const uint8_t buf[16] = "crash report 01";
@@ -596,7 +618,7 @@ static void test_crash(bool protected) {
 	        "program: step %u", h.step);
 	CHECK(!memcmp(amd_mem(exit + 0x20), buf, 16) && amd_mem(exit + 0x30)[0] == 0xFF, "written");
 	CHECK(dyb_entries() == (protected ? 2 : 0), "%u DYB entries", dyb_entries());
-	for (uint32_t a = exit; a < exit + 4 * sector; a += sector)
+	for (uint32_t a = exit; a < exit_end; a += amd_sector_size(a))
 		CHECK(hal_cfi_lock_state(&c, a) == protected, "%08x as it was", a);
 
 	/* Only bits that go to zero, in one sector, in EXIT; nothing sent otherwise. */
@@ -611,7 +633,7 @@ static void test_crash(bool protected) {
 	        "bits can't be set");
 	const struct {
 		uint32_t addr, len;
-	} outside[] = {{exit - 16, 16}, {exit - 8, 16}, {eefull, 16}, {exit + 4 * sector - 8, 16},
+	} outside[] = {{exit - 16, 16}, {exit - 8, 16}, {eefull, 16}, {exit_end - 8, 16},
 	        {exit + sector - 8, 16}, {busy, 16}, {0xA0040000, 16}, {0xA0080000, 16}};
 	for (unsigned i = 0; i < sizeof(outside) / sizeof(outside[0]); i++) {
 		amd_log_clear();
@@ -667,8 +689,8 @@ static void test_crash(bool protected) {
 
 	CHECK(!memcmp(before, amd_mem(eefull), sizeof(before)), "EEFULL as it was");
 	CHECK(!hal_cfi_exit_erase(&c), "erase");
-	for (uint32_t a = exit; a < exit + 4 * sector; a += sector)
-		CHECK(amd_mem(a)[0] == 0xFF && amd_mem(a + sector - 1)[0] == 0xFF &&
+	for (uint32_t a = exit; a < exit_end; a += amd_sector_size(a))
+		CHECK(amd_mem(a)[0] == 0xFF && amd_mem(a + amd_sector_size(a) - 1)[0] == 0xFF &&
 		                hal_cfi_lock_state(&c, a) == protected,
 		        "%08x blank, as protected as before", a);
 	CHECK(!memcmp(before, amd_mem(eefull), sizeof(before)), "EEFULL after the erase");
@@ -688,7 +710,8 @@ static void test_crash(bool protected) {
 static void test_crash_in_sequence(void) {
 	enum { PROTECTED, ID, DYB, WORD, BUFFER, SECTOR, OPS };
 	static const char *const names[] = {"query", "id", "dyb", "word", "buffer", "erase"};
-	const uint32_t exit = fw89_board()->exit_start, at = volume("FFS_2")->start;
+	const uint32_t exit = fw89_board()->exit_start, at = volume("FFS_2")->start,
+	               span = amd_sector_size(at);
 	static uint8_t data[64], erased[0x20000];
 	struct hal_cfi_chip c, probed;
 	struct hal_cfi_crash h;
@@ -703,7 +726,7 @@ static void test_crash_in_sequence(void) {
 				amd_init(false);
 				CHECK(flashmap_init() == 0 && !hal_cfi_probe(AMD_BASE + AMD_DIE_SIZE, &c), "probe");
 				if (op == SECTOR)
-					memset(amd_mem(at), 0x5A, sizeof(erased));
+					memset(amd_mem(at), 0x5A, span);
 				amd_any_cycle = false;
 				amd_fault_in = n;
 				amd_fault_after = after;
@@ -728,11 +751,11 @@ static void test_crash_in_sequence(void) {
 				        amd_bad_what);
 				const uint8_t *m = amd_mem(at);
 				const unsigned len = op == WORD ? 2 : sizeof(data);
-				bool same = op == SECTOR ? m[0] == 0x5A && !memcmp(m, m + 1, sizeof(erased) - 1)
-				                         : !memcmp(m, erased, sizeof(erased));
-				bool done = op == SECTOR ? !memcmp(m, erased, sizeof(erased))
+				bool same = op == SECTOR ? m[0] == 0x5A && !memcmp(m, m + 1, span - 1)
+				                         : !memcmp(m, erased, span);
+				bool done = op == SECTOR ? !memcmp(m, erased, span)
 				                         : !memcmp(m, data, len) &&
-				                                   !memcmp(m + len, erased, sizeof(erased) - len);
+				                                   !memcmp(m + len, erased, span - len);
 				CHECK(same || (done && op >= WORD), "%s, cycle %u%s: a cell changed", names[op], n,
 				        after ? " done" : "");
 				amd_any_cycle = false;
@@ -749,7 +772,7 @@ static void test_crash_in_sequence(void) {
 
 /* The driver's own guard follows the border flashmap finds (D154). */
 static void test_border(void) {
-	const uint32_t block = 0x20000, end = fw89_board()->data_start + fw89_board()->data_size;
+	const uint32_t block = fw89_board()->flash_block, end = fw89_board()->data_start + fw89_board()->data_size;
 	static const uint32_t borders[] = {0xA1000000, 0xA1400000, 0xA1E00000};
 
 	CHECK(!hal_cfi_writable(fw89_board()->data_start, 2), "closed at the start");
@@ -758,7 +781,8 @@ static void test_border(void) {
 		const uint32_t at = borders[i];
 		amd_init(false);
 		for (uint32_t a = at; a < end; a += block)
-			memcpy(amd_mem(a), "FFS_0\0\0\0\1\0\0\0\xf0\xff\xff\xff", 16);
+			memcpy(amd_mem(a + (fw89_board_is(FW89_PHONE_S75) ? 0 : block - 32)),
+			        "FFS_0\0\0\0\1\0\0\0\xf0\xff\xff\xff", 16);
 		CHECK(flashmap_init() == 0 && flashmap_data()->start == at, "border %08x", at);
 		CHECK(hal_cfi_writable(at, block) && !hal_cfi_writable(at - 2, 2) &&
 		              !hal_cfi_writable(at - 2, 4) && hal_cfi_writable(end - 2, 2) &&
@@ -811,19 +835,107 @@ static void test_unprotected_from(void) {
 
 	amd_init(false);
 	CHECK(flashmap_init() == 0, "flashmap_init");
-	const uint32_t start = flashmap_data()->start, end = start + flashmap_data()->size;
+	const uint32_t start = flashmap_data()->start;
 	g_opened = 0;
 	CHECK(flashmap_unprotected_from(lowest, open_block, close_block) == lowest, "none protected");
 	CHECK(g_opened == (start - lowest) / block, "%u blocks opened", g_opened);
 	CHECK(flashmap_unprotected_from(lowest, refuse_block, close_block) == start, "no mapping");
 	amd_set_dyb(lowest + 5 * block, true);
-	CHECK(flashmap_unprotected_from(lowest, open_block, close_block) == lowest + 6 * block,
-	        "from above a protected one");
-	amd_set_dyb(end - block, true);
-	g_opened = 0;
-	CHECK(flashmap_unprotected_from(lowest, open_block, close_block) == end && !g_opened,
-	        "the last one protected");
+	CHECK(flashmap_unprotected_from(lowest, open_block, close_block) == lowest, "a DYB can go");
+	CHECK(hal_cfi_lock_state(flashmap_chip(lowest), lowest + 5 * block) == 1, "the question clears none");
 	CHECK(amd_bad == 0, "the model refused: %s", amd_bad_what);
+	amd_init(false);
+}
+
+static bool protected_at(uint32_t a) {
+	return hal_cfi_lock_state(flashmap_chip(a), a) == 1;
+}
+
+/* Every sector is protected but those of [start, end), and those are not. */
+static void only_open(uint32_t start, uint32_t end, const char *what) {
+	unsigned wrong = 0;
+	uint32_t first = 0;
+	for (uint32_t a = AMD_BASE + 0x1000000; a < AMD_BASE + 2 * AMD_DIE_SIZE; a += amd_sector_size(a))
+		if (protected_at(a) == (a >= start && a < end)) {
+			wrong++;
+			first = first ? first : a;
+		}
+	CHECK(!wrong, "%s: %u sectors, the first %08x", what, wrong, first);
+}
+
+/* FW89's own disk on a part that starts with every sector protected: all of the data region is
+ * unprotected, also what no stock volume had, and nothing beside it, wherever the border goes. */
+static void test_own_disk(void) {
+	const struct fw89_board *b = fw89_board();
+	const uint32_t block = b->flash_block, end = b->data_start + b->data_size;
+	struct hal_cfi_chip c;
+	unsigned cleared;
+
+	amd_init(true);
+	amd_ebu_addrsel[6] = amd_ebu_addrsel[2];
+	CHECK(flashmap_init() == 0, "flashmap_init");
+	const uint32_t start = flashmap_data()->start, low = 0xA1000000, high = 0xA1E00000;
+	CHECK(flashmap_held(start, end - start) == 0, "no sector is known to stay protected");
+	only_open(0, 0, "at the start");
+	CHECK(!flashmap_prepare_disk(start, end - start, &cleared) && cleared, "the disk");
+	only_open(start, end, "the disk");
+
+	/* A larger apps area, then a smaller one. */
+	CHECK(!flashmap_protect_again(start, high - start) && !flashmap_move_border(high), "up");
+	only_open(high, end, "a larger apps area");
+	CHECK(!hal_cfi_probe(AMD_BASE, &c), "probe");
+	amd_log_clear();
+	CHECK(hal_cfi_disk_dyb(&c, high - 0x20000, false) == HAL_CFI_ERR_REFUSED && !amd_nlog,
+	        "the apps area's sector");
+	CHECK(!flashmap_move_border(low) && !flashmap_prepare_disk(low, end - low, &cleared), "down");
+	only_open(low, end, "a smaller apps area");
+
+	const uint32_t excluded[] = {AMD_BASE, 0xA0040000, 0xA0080000, low - 0x20000, low + 2,
+	        region_start("EEFULL"), b->exit_start};
+	for (unsigned i = 0; i < sizeof(excluded) / sizeof(excluded[0]); i++) {
+		CHECK(!hal_cfi_probe(excluded[i] < AMD_BASE + AMD_DIE_SIZE ? AMD_BASE : AMD_BASE + AMD_DIE_SIZE,
+		              &c), "probe");
+		amd_log_clear();
+		CHECK(hal_cfi_disk_dyb(&c, excluded[i], false) == HAL_CFI_ERR_REFUSED &&
+		              hal_cfi_disk_dyb(&c, excluded[i], true) == HAL_CFI_ERR_REFUSED && !amd_nlog,
+		        "excluded %08x", excluded[i]);
+	}
+
+	/* A PPB: all or none, and the borders below it are no longer offered. */
+	CHECK(!flashmap_protect_again(low, end - low), "closed");
+	only_open(0, 0, "closed");
+	const uint32_t held = low + 5 * block;
+	amd_set_ppb(held);
+	CHECK(flashmap_held(low, end - low) == 0, "not known yet");
+	CHECK(flashmap_prepare_disk(low, end - low, &cleared) == 1, "one stays protected");
+	only_open(0, 0, "refused");
+	CHECK(flashmap_held(low, end - low) == 1, "known now");
+	CHECK(!flashmap_move_border(high) && !flashmap_held(high, end - high), "above it");
+	CHECK(flashmap_unprotected_from(low, open_block, close_block) == held + block, "from above it");
+	CHECK(!amd_erases && !amd_buffer_programs && !amd_word_programs && !amd_bad,
+	        "no program, erase or bad cycles: %s", amd_bad_what);
+
+	/* The stock's volumes first, then Erase drives for the whole region. */
+	amd_init(true);
+	amd_ebu_addrsel[6] = amd_ebu_addrsel[2];
+	CHECK(flashmap_init() == 0, "flashmap_init");
+	unsigned volumes = 0, sectors = 0;
+	for (unsigned i = 0; i < b->stock_ffs_count; i++) {
+		CHECK(!flashmap_prepare_stock(b->stock_ffs[i].start, b->stock_ffs[i].size, &cleared), "stock");
+		volumes += cleared;
+	}
+	for (uint32_t a = start; a < end; a += amd_sector_size(a))
+		sectors++;
+	CHECK(!flashmap_prepare_disk(start, end - start, &cleared) && cleared == sectors - volumes,
+	        "%u more, not %u", cleared, sectors - volumes);
+	only_open(start, end, "after the stock's");
+
+	/* A part that starts unprotected isn't protected by a change of the border. */
+	amd_init(false);
+	CHECK(flashmap_init() == 0, "flashmap_init");
+	CHECK(!flashmap_prepare_disk(start, end - start, &cleared) && !cleared, "nothing to clear");
+	amd_log_clear();
+	CHECK(!flashmap_protect_again(start, high - start) && !amd_nlog, "nothing to set");
 	amd_init(false);
 }
 #endif
@@ -834,6 +946,7 @@ int main(void) {
 #ifndef FW89_RAMBOOT
 	test_border();
 	test_unprotected_from();
+	test_own_disk();
 #endif
 	CHECK(flashmap_init() == 0, "flashmap_init");
 	test_probe();

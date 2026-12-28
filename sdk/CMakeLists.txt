@@ -482,6 +482,31 @@ if(TARGET fw89_audiod_codecs)
 	add_dependencies(fw89_packages fw89_package_codecs)
 endif()
 
+# The SSH server as the "ssh" library package (D219, doc/pan-ssh.md): Dropbear and NSH from NuttX's
+# libapps.a, opened by services/bluetooth while the server runs.
+if(TARGET fw89_bluetooth)
+	set(dir "${FW89_OUT}/packages")
+	set(elf "${dir}/obj/ssh/ssh.so")
+	set(libapps "${NUTTX_EXPORT}/libs/libapps.a")
+	fw89_package_title(ssh title "SSH server")
+	fw89_module_layout(ssh places places_dep)
+	add_custom_command(OUTPUT "${elf}"
+		COMMAND "${CMAKE_COMMAND}" -E make_directory "${dir}/obj/ssh"
+		COMMAND ${fw89pkg} cc --sdk "${sdk_out}" -Wall -Werror -I "${FW89_ROOT}/platform/include"
+			-c "${FW89_ROOT}/os/nuttx/adapters/ssh.c" -o "${dir}/obj/ssh/ssh.o"
+		COMMAND ${fw89pkg} elf --sdk "${sdk_out}" --firmware ${title} ${places} -o "${elf}"
+			"${dir}/obj/ssh/ssh.o" "${libapps}"
+		DEPENDS "${libapps}" ${places_dep} "${FW89_ROOT}/os/nuttx/adapters/ssh.c"
+			"${FW89_ROOT}/platform/include/platform/ssh.h" "${sdk_out}/include.stamp"
+			"${sdk_out}/exports.txt" "${sdk_out}/exports-firmware.txt"
+			"${FW89_ROOT}/tools/sdk/fw89pkg.py" "${FW89_ROOT}/sdk/elf/module.ld"
+		COMMENT "Package ssh.so" VERBATIM)
+	fw89_package_finish(ssh "${elf}" 1.0 final)
+	add_custom_target(fw89_package_ssh DEPENDS "${final}")
+	add_dependencies(fw89_package_ssh fw89_sdk_dir)
+	add_dependencies(fw89_packages fw89_package_ssh)
+endif()
+
 fw89_tls_roots(FW89_TLS_ROOTS_C)
 add_library(fw89_sdk_impl STATIC
 	"${exports_c}"

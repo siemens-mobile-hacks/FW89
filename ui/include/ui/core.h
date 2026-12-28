@@ -125,6 +125,12 @@ void ui_icon_art_add(lv_obj_t *label, enum ui_icon_size size);
 /* The most pixels an icon takes: a pack's can be larger than the status bar's own. */
 int32_t ui_icon_art_px(enum ui_icon_size size);
 bool ui_icon_art_set(lv_obj_t *label, unsigned icon);
+/* Shows a hero-size icon that the image lacks, from the icons package. False when it isn't there or
+   can't be read now. */
+bool ui_icon_large_set(lv_obj_t *label, unsigned icon);
+#ifdef FW89_HOST
+extern char ui_icon_lost[64]; /* the last such icon that was drawn, "" for none */
+#endif
 /* Whether ui_icon() would draw a pack's picture for it. */
 bool ui_icon_in_pack(unsigned icon, enum ui_icon_size size);
 /* An app's picture from the pack, up to max pixels in a box of max a side, or NULL without one: the

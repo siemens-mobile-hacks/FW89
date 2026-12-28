@@ -121,7 +121,6 @@ clk48m_div2 = true         #   USB leaves phase 4 at 96 MHz and halves only CLK4
 
 [radio]                    # optional, without it the phone's own case in hal/src/rf/rf.c
 tx = "s75"                 #   the S75's transmitter telegrams and receiver supply (doc/hw/gsm-l1.md)
-afc_save = false           # optional, default true: whether the AFC fields of EEFULL may be saved (D8)
 
 [charging]                 # required: charging as the stock does (doc/hw/charging.md)
 enabled = true

@@ -103,7 +103,7 @@ of all of FW89, whose own paths are absolute. The phone's Terminal app takes FW8
 | `cellmon` | the cell monitor ([gsm-cell-monitor.md](gsm-cell-monitor.md)): brings the app to the front and prints its lines, `cellmon: <label>: <value>` (`State`, `Cell`, `BSIC`, `PLMN`, `LAC`, `CI`, `RXLEV`, …, `NB 1` …) |
 | `net status` | the network devices of `/proc/net/<name>` and the routes of `/proc/net/route/ipv4`: `net: if NAME ADDRESS/BITS STATE mtu N` per device (`lo`, GPRS's `fw89tun0`), `net: route ...` per route, `net: routes N`, `net: dns ADDRESS` (the DNS client's servers, `-` when none), `net: OK` |
 | `httpd [start [--tls] [PORT]]\|stop\|status` | the test HTTP server on the loopback address with one built-in page (`httpd_page.h`), with `--tls` over the test CA's certificate: `httpd: listening 127.0.0.1:<port>` (PORT default 80), `httpd: running 127.0.0.1:<port> served <n>`, `httpd: stopped (<n> served)`, `httpd: FAIL ...` |
-| `bt [status\|on\|off\|dump\|bench BAUD]` | Bluetooth ([bluetooth.md](bluetooth.md)) |
+| `bt [status\|on\|off\|dump\|ssh\|bench BAUD]` | Bluetooth ([bluetooth.md](bluetooth.md)); `ssh` prints the SSH server's password |
 
 ### UI and apps
 

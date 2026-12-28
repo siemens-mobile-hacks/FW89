@@ -18,7 +18,7 @@ tests; **stock** means the values come from that phone's stock code, bytes or tr
 | Keypad backlight | LIGHT_PWM2 follows the display's level | same | same | same | same |
 | Keys ([keypad.md](keypad.md)) | matrix, END through the PMIC, slider | matrix, END | matrix, END | matrix, END | matrix, END |
 | Memory card ([mmci.md](mmci.md)) | TransFlash, detect high while powered | as the EL71; polarity not checked on a phone | RS-MMC, detect low. Phone | no slot | detect low, as the S75. Stock, emulator |
-| Flash ([nor-flash.md](nor-flash.md), [flash-chips.md](flash-chips.md)) | one 64 MiB die | one 64 MiB die | two 32 MiB dies, Intel or Spansion | one 64 MiB die or two of 32 MiB; two seen on a phone | two 32 MiB Intel dies on every known phone |
+| Flash ([nor-flash.md](nor-flash.md), [flash-chips.md](flash-chips.md)) | one 64 MiB die | one 64 MiB die | two 32 MiB dies, Intel or Spansion | one 64 MiB die or two of 32 MiB; two seen on a phone | two 32 MiB dies, Intel or Spansion; Intel on every known phone |
 | PMIC start-up values ([pmic.md](pmic.md) facts 25–36) | stock, per PMIC type | stock, per type and for an unknown type ([board-e71.md](board-e71.md) facts 11, 12), except RF_ENABLE | stock, one image for every type | as the S75 | stock, one image for every type |
 | Charging ([charging.md](charging.md)) | the stock's machine and tables; CHARGE_CONTROL cleared, then set | as the EL71 | the EL71's machine; CHARGE_CONTROL written once as a whole value | as the S75 | as the S75. Emulator |
 | Bluetooth ([bluetooth.md](bluetooth.md)) | BRF6150 on USART1. Phone | same. Emulator | same. Phone | same. Emulator | same. Emulator |

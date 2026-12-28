@@ -24,6 +24,11 @@ static unsigned g_nchips;
 static struct flashmap_data g_data;
 static hal_mutex_t g_op_lock;
 static bool g_op_lock_ready, g_frozen;
+/* The sectors whose DYB FW89 cleared, by the 32 KiB of the least sector, and the highest one that
+ * stayed protected all the same (a PPB). */
+#define SECTOR_LOG2 15u
+static uint32_t g_unprotected[(FW89_FLASH_SIZE >> SECTOR_LOG2) / 32];
+static uint32_t g_held;
 
 static const struct fw89_board_region *region_at(uint32_t addr) {
 	for (unsigned i = 0; i < fw89_board()->region_count; i++) {
@@ -243,6 +248,8 @@ int flashmap_init(void) {
 		g_op_lock_ready = true;
 	}
 	g_nchips = 0;
+	memset(g_unprotected, 0, sizeof(g_unprotected));
+	g_held = 0;
 	flash_ops_init();
 #ifndef FW89_RAMBOOT
 	hal_cfi_data_open(0);
@@ -334,7 +341,31 @@ const char *flashmap_shares_partition(uint32_t addr, uint32_t len) {
 	return NULL;
 }
 
-static unsigned protection(uint32_t addr, uint32_t len, unsigned *cleared) {
+static int unprotect(const struct hal_cfi_chip *c, uint32_t sector) {
+	const uint32_t i = (sector - FW89_FLASH_BASE) >> SECTOR_LOG2;
+	int err = hal_cfi_clear_stock_dyb(c, sector);
+#if HAL_CFI_DYB && !defined(FW89_RAMBOOT)
+	if (err == HAL_CFI_ERR_REFUSED)
+		err = hal_cfi_disk_dyb(c, sector, false);
+#endif
+	if (!err)
+		g_unprotected[i / 32] |= 1u << (i % 32);
+	else if (err == HAL_CFI_ERR_LOCKED && sector > g_held)
+		g_held = sector;
+	return err;
+}
+
+/* Whether a protected sector is known to stay so: a part whose DYBs FW89 doesn't write, or the
+ * highest one unprotect() failed on. */
+static bool held(const struct hal_cfi_chip *c, uint32_t sector) {
+	return !hal_cfi_has_dyb(c) || sector == g_held;
+}
+
+enum sectors { ALL_PROTECTED, HELD_ONLY, UNPROTECT };
+
+/* The sectors of [addr, addr + len) that are protected; HELD_ONLY: and known to stay so; UNPROTECT:
+ * after an attempt on each, with those it cleared added to *cleared. */
+static unsigned protection(uint32_t addr, uint32_t len, enum sectors what, unsigned *cleared) {
 	unsigned n = 0;
 
 	for (uint32_t a = addr; a - addr < len;) {
@@ -344,10 +375,10 @@ static unsigned protection(uint32_t addr, uint32_t len, unsigned *cleared) {
 			return n + 1;
 		if (c->cmdset == HAL_CFI_CMDSET_AMD) {
 			int state = hal_cfi_lock_state(c, start);
-			if (state == 1 && cleared && start == a && size <= len - (a - addr) &&
-			        hal_cfi_clear_stock_dyb(c, start) == 0)
+			if (state == 1 && what == UNPROTECT && start == a && size <= len - (a - addr) &&
+			        unprotect(c, start) == 0)
 				(*cleared)++;
-			else if (state != 0)
+			else if (state != 0 && (state < 0 || what != HELD_ONLY || held(c, start)))
 				n++;
 		}
 		a = start + size;
@@ -356,7 +387,11 @@ static unsigned protection(uint32_t addr, uint32_t len, unsigned *cleared) {
 }
 
 unsigned flashmap_protected(uint32_t addr, uint32_t len) {
-	return protection(addr, len, NULL);
+	return protection(addr, len, ALL_PROTECTED, NULL);
+}
+
+unsigned flashmap_held(uint32_t addr, uint32_t len) {
+	return protection(addr, len, HELD_ONLY, NULL);
 }
 
 uint32_t flashmap_unprotected_from(uint32_t lowest, int (*open)(uint32_t block, size_t size),
@@ -369,7 +404,7 @@ uint32_t flashmap_unprotected_from(uint32_t lowest, int (*open)(uint32_t block, 
 		const bool code = block < g_data.start && c && c->cmdset == HAL_CFI_CMDSET_AMD;
 		if (code && open(block, g_data.block))
 			break;
-		const unsigned n = flashmap_protected(block, g_data.block);
+		const unsigned n = flashmap_held(block, g_data.block);
 		if (code)
 			close(block, g_data.block);
 		if (n)
@@ -381,8 +416,43 @@ uint32_t flashmap_unprotected_from(uint32_t lowest, int (*open)(uint32_t block, 
 
 unsigned flashmap_prepare_stock(uint32_t addr, uint32_t len, unsigned *cleared) {
 	*cleared = 0;
-	return protection(addr, len, cleared);
+	return protection(addr, len, UNPROTECT, cleared);
 }
+
+#ifndef FW89_RAMBOOT
+unsigned flashmap_protect_again(uint32_t addr, uint32_t len) {
+	unsigned n = 0;
+
+#if HAL_CFI_DYB
+	for (uint32_t a = addr; a - addr < len;) {
+		const struct hal_cfi_chip *c = chip_at(a);
+		uint32_t start, size;
+		if (!c || hal_cfi_block(c, a, &start, &size))
+			return n + 1;
+		const uint32_t i = (start - FW89_FLASH_BASE) >> SECTOR_LOG2, bit = 1u << (i % 32);
+		if (g_unprotected[i / 32] & bit) {
+			if (hal_cfi_disk_dyb(c, start, true))
+				n++;
+			else
+				g_unprotected[i / 32] &= ~bit;
+		}
+		a = start + size;
+	}
+#else
+	(void)addr;
+	(void)len;
+#endif
+	return n;
+}
+
+unsigned flashmap_prepare_disk(uint32_t addr, uint32_t len, unsigned *cleared) {
+	*cleared = 0;
+	unsigned n = protection(addr, len, UNPROTECT, cleared);
+	if (n)
+		flashmap_protect_again(addr, len);
+	return n;
+}
+#endif
 
 static unsigned refusal(struct flashmap_refusal *out, unsigned n, unsigned max, uint32_t addr,
         uint32_t len) {

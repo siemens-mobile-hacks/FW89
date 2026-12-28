@@ -4,10 +4,12 @@
  * installed pack is its .7cicons file, as it came, in ICONS_DIR under its id; the image's own are
  * the same files in ICONS_ROM_DIR: on /rom in a RAM boot, else the icons package's
  * (FW89_ICONS_PACKAGE), which can't be read while the store writes and may be missing. The packs of
- * a group are the chosen one and those it falls back on; their pictures are decoded when first drawn
- * and kept while an object shows them, and after that until others need the room.
+ * a group are the chosen one and those it falls back on; their pictures are decoded when first
+ * drawn and kept while an object shows them, and after that until others need the room. So are the
+ * package's hero-size icons that the image lacks (LARGE_FILE, tools/ui/gen_large_icons.py).
  */
 #include <errno.h>
+#include <fcntl.h>
 #include <stdatomic.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -31,7 +33,8 @@
 #ifndef ICONS_ROM_DIR
 #define ICONS_ROM_DIR "/rom"
 #endif
-#define SUFFIX ".7cicons"
+#define SUFFIX     ".7cicons"
+#define LARGE_FILE ICONS_ROM_DIR "/large.icons"
 #define DIR_LEN \
 	(sizeof(ICONS_DIR) > sizeof(ICONS_ROM_DIR) ? sizeof(ICONS_DIR) : sizeof(ICONS_ROM_DIR))
 #define PATH_LEN    (DIR_LEN + FW89_ICON_PACK_ID_MAX + sizeof(SUFFIX) + sizeof(".tmp"))
@@ -47,6 +50,7 @@ struct ui_image {
 	struct ui_image *next;
 	const struct ui_pack *pack; /* NULL once the pack isn't in use, or never from one */
 	const struct ui_pack_item *item;
+	unsigned large; /* of LARGE_FILE: the icon's codepoint; else 0 */
 	unsigned refs;
 	uint32_t used; /* order of the last use */
 	bool mono;
@@ -227,17 +231,21 @@ static size_t image_bytes(const struct ui_image *im) {
 	return sizeof(*im) + im->dsc.data_size;
 }
 
+static bool cached(const struct ui_image *im) {
+	return im->pack || im->large;
+}
+
 /* Frees what nothing shows: all of dropped packs, and the longest unused over the limit. */
 static void trim(void) {
 	for (;;) {
 		struct ui_image **drop = NULL;
 		for (struct ui_image **at = &images; *at; at = &(*at)->next) {
 			struct ui_image *im = *at;
-			if (im->refs || (im->pack && idle_bytes <= CACHE_MAX))
+			if (im->refs || (cached(im) && idle_bytes <= CACHE_MAX))
 				continue;
-			if (!im->pack || !drop || im->used < (*drop)->used)
+			if (!cached(im) || !drop || im->used < (*drop)->used)
 				drop = at;
-			if (!im->pack)
+			if (!cached(im))
 				break;
 		}
 		if (!drop)
@@ -294,6 +302,87 @@ static struct ui_image *hold(const struct ui_pack *p, const struct ui_pack_item 
 	}
 	im->pack = p;
 	im->item = it;
+	im->next = images;
+	images = im;
+	return im;
+}
+
+static int read_at(int fd, void *buf, size_t len, uint32_t at) {
+	ssize_t n = pread(fd, buf, len, (off_t)at);
+	return n == (ssize_t)len ? 0 : n < 0 ? -errno : -EBADMSG;
+}
+
+/* The file's picture of an icon as UI_ICON_HERO rows of opacity. */
+static int large_pixels(int fd, unsigned icon, uint8_t *out) {
+	enum {
+		PIXELS = UI_ICON_HERO * UI_ICON_HERO
+	};
+	struct {
+		char magic[4];
+		uint8_t px, bpp;
+		uint16_t count;
+	} h;
+	uint32_t ends[2];
+	unsigned n = icon & 0x3FFu;
+	int ret = read_at(fd, &h, sizeof(h), 0);
+	if (ret)
+		return ret;
+	if (memcmp(h.magic, "FWLI", 4) || h.px != UI_ICON_HERO || (h.bpp != 1 && h.bpp != 4))
+		return -EBADMSG;
+	if (n >= h.count)
+		return -ENOENT;
+	if (icon & FW89_ICON_FILL)
+		n += h.count;
+	ends[0] = (uint32_t)(sizeof(h) + 2u * h.count * sizeof(ends[0]));
+	ret = n ? read_at(fd, ends, sizeof(ends), (uint32_t)(sizeof(h) + (n - 1) * sizeof(ends[0])))
+	        : read_at(fd, &ends[1], sizeof(ends[1]), sizeof(h));
+	if (ret)
+		return ret;
+	size_t raw = (PIXELS * h.bpp + 7u) / 8, len = ends[1] - ends[0];
+	if (!len)
+		return -ENOENT;
+	if (ends[1] < ends[0] || len > raw)
+		return -EBADMSG;
+	uint8_t *buf = malloc(2 * raw);
+	if (!buf)
+		return -ENOMEM;
+	uint8_t *bits = buf;
+	ret = read_at(fd, buf, len, ends[0]);
+	if (!ret && len < raw) {
+		bits = buf + raw;
+		ret = fw89_inflate(bits, raw, buf, len) == (long)raw ? 0 : -EBADMSG;
+	}
+	unsigned max = (1u << h.bpp) - 1;
+	for (unsigned i = 0; !ret && i < PIXELS; i++) {
+		unsigned bit = i * h.bpp;
+		out[i] = (uint8_t)((bits[bit / 8] >> (8 - h.bpp - bit % 8) & max) * 255 / max);
+	}
+	free(buf);
+	return ret;
+}
+
+static struct ui_image *hold_large(unsigned icon) {
+	unsigned key = (icon & FW89_ICON_FILL ? 0xE100u : 0xE000u) + (icon & 0x3FFu);
+	struct ui_image *im;
+	for (im = images; im; im = im->next)
+		if (im->large == key) {
+			ui_image_hold(im);
+			im->used = ++use_count;
+			return im;
+		}
+	int fd = open(LARGE_FILE, O_RDONLY | O_CLOEXEC);
+	int ret = fd < 0 ? -errno : 0;
+	im = fd < 0 ? NULL : new_image(UI_ICON_HERO * UI_ICON_HERO, UI_ICON_HERO, UI_ICON_HERO, true);
+	if (fd >= 0)
+		ret = im ? large_pixels(fd, icon, im->px) : -ENOMEM;
+	if (fd >= 0)
+		close(fd);
+	if (ret) {
+		missed = true;
+		free(im);
+		return NULL;
+	}
+	im->large = key;
 	im->next = images;
 	images = im;
 	return im;
@@ -416,7 +505,14 @@ static bool store_busy(void) {
 		if (wanted[g][0] && access(path, R_OK) && errno == EBUSY)
 			return true;
 	}
-	return false;
+	return access(LARGE_FILE, R_OK) && errno == EBUSY;
+}
+
+/* Another package may draw them differently. */
+static void forget_large(void) {
+	for (struct ui_image *im = images; im; im = im->next)
+		im->large = 0;
+	trim();
 }
 
 void ui_icons_follow(void) {
@@ -428,6 +524,7 @@ void ui_icons_follow(void) {
 	}
 	bool again = missed;
 	missed = false;
+	forget_large();
 	relist();
 	for (unsigned g = 0; g < FW89_ICON_GROUPS; g++) {
 		again |= wanted[g][0] && !G[g].c.n;
@@ -763,6 +860,31 @@ bool ui_icon_art_set(lv_obj_t *label, unsigned icon) {
 		lv_obj_invalidate(label);
 	ui_image_release(old);
 	return a->im != NULL;
+}
+
+#ifdef FW89_HOST
+char ui_icon_lost[64];
+#endif
+
+bool ui_icon_large_set(lv_obj_t *label, unsigned icon) {
+#ifdef FW89_HOST
+	snprintf(ui_icon_lost, sizeof(ui_icon_lost), "%s%s", icon_names[icon & 0x3FFu],
+	        icon & FW89_ICON_FILL ? " fill" : "");
+#endif
+	struct ui_image *im = hold_large(icon);
+	if (!im)
+		return false;
+	struct art *a = art_of(label);
+	if (!a)
+		a = add_art(label, UI_ICON_HERO);
+	if (!a) {
+		ui_image_release(im);
+		return false;
+	}
+	ui_image_release(a->im);
+	a->im = im;
+	lv_obj_invalidate(label);
+	return true;
 }
 
 /* An app's keys: its id as 7cmOS writes it, and the app of 7cmOS that does the same or "". A

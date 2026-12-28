@@ -338,14 +338,15 @@ DYB_CLEAR = re.compile(r'\[FLASH(\d+)\]: <(\d+)> DYB ([0-9A-F]{8}): unprotected$
 DYB_WRITE = re.compile(r'\[FLASH(\d+)\]: <(\d+)> DYB ([0-9A-F]{8}): (unprotected|protected)$')
 
 
-def s75_dyb_sectors(ffs):
-    """The two S29WS256N dies each have four 32 KiB sectors at either end."""
-    for die in (0, 0x2000000):
-        for lo, hi, size in ((0, 0x20000, 0x8000), (0x20000, 0x1fe0000, 0x20000),
-                             (0x1fe0000, 0x2000000, 0x8000)):
-            for addr in range(die + lo, die + hi, size):
-                if any(start <= addr and addr + size <= start + n for _, start, n in ffs):
-                    yield addr
+def amd_sector(addr):
+    """The start of the sector at a flash offset: the two S29WS256N dies each have four 32 KiB sectors
+    at either end."""
+    off = addr % 0x2000000
+    return addr - addr % (0x20000 if 0x20000 <= off < 0x1fe0000 else 0x8000)
+
+
+def dyb_sectors(ffs):
+    return sorted({amd_sector(at) for _, start, n in ffs for at in range(start, start + n, 0x8000)})
 
 
 AMD_FORBIDDEN_MODES = {'SecSi sector', 'configuration register', 'DYB', 'PPB', 'PPB lock',
@@ -368,14 +369,14 @@ def check_flash_ids(rundir, payload_kind, text, ffs, failures):
     """The flash commands. bare (D38 amended 2026-12-10): the only ones in the whole run are one
     CFI Query and one Read Identifier per modelled chip (each followed by Read Array, which the
     emulator logs as "back to read array mode"). fw89 (D38 amended 2026-12-11): the ID probe's for
-    every chip, and every unlock, lock, erase, program and S75 DYB clear inside a stock FFS
+    every chip, and every unlock, lock, erase, program and DYB clear inside a stock FFS
     volume. The fw89 payload's "flash id:" line names the emulator's
     chips with their sizes."""
     commands, outside, forbidden, writes = [], [], set(), 0
     models = {'cs0': 'none', 'cs2': 'none'}
     chips = set()
     dyb = None
-    allowed = set(s75_dyb_sectors(ffs)) if payload_kind == 'fw89' else set()
+    allowed = set(dyb_sectors(ffs)) if payload_kind == 'fw89' else set()
     inside = (0, 0)
     with open(rundir / 'trace.log', errors='replace') as f:
         for line in f:

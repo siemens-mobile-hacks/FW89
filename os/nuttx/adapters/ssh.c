@@ -1,18 +1,30 @@
 /* SPDX-License-Identifier: MIT */
+/*
+ * The SSH server as the "ssh" library package (doc/pan-ssh.md): Dropbear and NSH from the NuttX
+ * tree's libapps.a, and this adapter, whose functions services/bluetooth/src/ssh_library.c calls.
+ */
 #include <nuttx/config.h>
+#include <fw89/package.h>
 #include <platform/paths.h>
 #include <platform/ssh.h>
 #include <errno.h>
+#include <fcntl.h>
+#include <pty.h>
 #include <string.h>
 #include <stdlib.h>
 #include <sched.h>
 #include <signal.h>
 #include <nuttx/sched.h>
 #include <stdio.h>
+#include <sys/ioctl.h>
 #include <sys/stat.h>
 #include <sys/wait.h>
 #include <unistd.h>
-#include <fsutils/passwd.h>
+
+FW89_LIBRARY("ssh", "1.0");
+FW89_EXPORT(platform_ssh_start);
+FW89_EXPORT(platform_ssh_stop);
+FW89_EXPORT(platform_ssh_running);
 
 extern int dropbear_main(int argc, char **argv);
 
@@ -21,16 +33,47 @@ extern int dropbear_main(int argc, char **argv);
 static pid_t server = -1;
 static char *keys;
 static size_t key_bytes;
+static char password[32];
 
 /* Only the server reads the snapshot. No path is reopened during login. */
 FILE *fw89_ssh_authorized_keys(void) {
 	return keys ? fmemopen(keys, key_bytes, "r") : NULL;
 }
 
-static void clear_keys(void) {
+/* What a login's password must be, NULL without password login. */
+const char *fw89_ssh_password(void) {
+	return password[0] ? password : NULL;
+}
+
+static void clear_access(void) {
 	free(keys);
 	keys = NULL;
 	key_bytes = 0;
+	explicit_bzero(password, sizeof(password));
+}
+
+/* Dropbear's: not one of the core's exports, as images without a network have no pseudo-terminals. */
+int openpty(int *master, int *slave, char *name, const struct termios *term, const struct winsize *win) {
+	int number;
+	char path[24];
+	*master = open("/dev/ptmx", O_RDWR);
+	if (*master < 0)
+		return -1;
+	if (ioctl(*master, TIOCSPTLCK, 0) >= 0 && ioctl(*master, TIOCGPTN, &number) >= 0) {
+		snprintf(path, sizeof(path), "/dev/pts/%d", number);
+		*slave = open(path, O_RDWR | O_NOCTTY);
+		if (*slave >= 0) {
+			if (win)
+				ioctl(*slave, TIOCSWINSZ, win);
+			(void)name;
+			(void)term;
+			return 0;
+		}
+	}
+	int err = errno;
+	close(*master);
+	errno = err;
+	return -1;
 }
 
 static int load_keys(void) {
@@ -56,15 +99,14 @@ static int load_keys(void) {
 	}
 	fclose(f);
 	if (rc)
-		clear_keys();
+		clear_access();
 	return rc;
 }
 
 bool platform_ssh_running(void) {
 	if (server > 0 && waitpid(server, NULL, WNOHANG) == server) {
 		server = -1;
-		clear_keys();
-		unlink(CONFIG_FSUTILS_PASSWD_PATH);
+		clear_access();
 	}
 	return server > 0;
 }
@@ -94,36 +136,32 @@ void platform_ssh_stop(void) {
 		}
 		usleep(20000);
 	}
-	clear_keys();
-	unlink(CONFIG_FSUTILS_PASSWD_PATH);
+	clear_access();
 }
 
-int platform_ssh_start(const char *ip, const char *password) {
+int platform_ssh_start(const char *ip, const char *login_password) {
 	if (platform_ssh_running())
 		return -EBUSY;
 	mkdir(FW89_VAR, 0755);
 	mkdir(FW89_VAR_SETTINGS, 0755);
-	if (unlink(CONFIG_FSUTILS_PASSWD_PATH) && errno != ENOENT)
-		return -errno;
 	int rc = load_keys();
-	if (!password && !keys)
+	if (!login_password && !keys)
 		return rc ? rc : -ENOENT;
-	if (password) {
-		rc = passwd_adduser("fw89", password);
-		if (rc < 0) {
-			clear_keys();
-			return rc;
-		}
+	if (login_password && (!login_password[0] || strlen(login_password) >= sizeof(password))) {
+		clear_access();
+		return -EINVAL;
 	}
+	if (login_password)
+		strcpy(password, login_password);
 	char endpoint[24];
 	snprintf(endpoint, sizeof(endpoint), "%s:2222", ip);
-	char *args[] = {endpoint, password ? NULL : "-s", NULL};
+	char *args[] = {endpoint, login_password ? NULL : "-s", NULL};
 	server = task_create("dropbear", CONFIG_NETUTILS_DROPBEAR_PRIORITY,
 	        CONFIG_NETUTILS_DROPBEAR_STACKSIZE, dropbear_main, args);
 	if (server < 0) {
-		clear_keys();
 		rc = -errno;
-		unlink(CONFIG_FSUTILS_PASSWD_PATH);
+		clear_access();
+		return rc;
 	}
-	return rc;
+	return 0;
 }

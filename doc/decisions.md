@@ -69,7 +69,7 @@ resource areas don't define FW89's regions. BCORE (the bootcore) and the EEPROM 
 EEFULL are kept regions: never written, because the calibration and identity in them can't be
 recreated. Only the owner allows an exception. There are two, both in EEFULL and saved the stock's
 way at run time ([hw/eefull-write.md](hw/eefull-write.md)): the E71's AFC sub-range, 5436 +0x12
-(D130), and the AFC learning's sums, 5439 +0x34, 16 bytes (D137), on the EL71, E71, S68 and S75
+(D130), and the AFC learning's sums, 5439 +0x34, 16 bytes (D137), on the EL71, E71, S68, C81 and S75
 (D132), never on the S66. FW89 reads its calibration from the kept regions.
 `/data` is the phones' own file system, `/card` is FAT with long names, and paths are POSIX. Maps
 and rules: [storage.md](storage.md).
@@ -343,10 +343,15 @@ These limits hold for every image and every hardware test:
   update the user installs ends the RAM boot and writes more (D147).
 - **A RAM boot writes the PMIC only with values the stock writes for that PMIC identification,** and
   never charges. Every identification is accepted; values that differ by type come from one table.
-- **Protection bits:** on the Spansion dies of the S75 and the CF75 FW89 may clear a sector's volatile
-  DYB, for the stock's volumes and FW89's disk at mount and for an apps sector, a sector of the crash log (EXIT, D101) or a
-  sector an update writes (D147), only around each write to it (then set again).
-  PPBs, lock registers, the password and the OTP are never written.
+- **Protection bits:** on the Spansion dies of the S75, the C81 and the CF75 FW89 may clear a sector's
+  volatile DYB, and no other:
+  - of the stock's volumes and of FW89's own disk at mount, and of the disk that Erase drives or Drive
+    sizes is about to make, also outside the stock's volumes;
+  - of an apps sector, a sector of the crash log (EXIT, D101) or a sector an update writes (D147), only
+    around each write to it (then set again).
+
+  Never one of BCORE, EELITE or EEFULL. PPBs, lock registers, the password and the OTP are never
+  written: with a sector that stays protected nothing is erased.
 - **A step whose worst case is worse than "take the battery out and the phone is as before"** is
   done only when the owner asks for it knowing the risk. The FFS, the card and transmitting are
   allowed.
@@ -2102,6 +2107,16 @@ thumbnail pack.
 
 The C81 has the S68's flash map and mostly the S75's hardware, so it shares their image and install files
 and is recognised at start. Its board file states what no C81 has shown yet
-([board-c81.md](hw/board-c81.md)). Two things stay off there until a decision names it: the learned crystal
-correction isn't written to EEFULL, and a Spansion chip's protected sectors aren't unprotected, which leaves
-the disk of such a phone read-only.
+([board-c81.md](hw/board-c81.md)). On the owner's word it has both exceptions the S75 has, by the same code
+and with the same limits: the learned crystal correction is saved in EEFULL (D137), and a Spansion chip's
+protected sectors are unprotected by their volatile bit alone (D38). On both phones that includes all of
+FW89's own disk, whose border decides which sectors these are, so that Erase drives and Drive sizes work
+on a chip that starts fully protected.
+
+## D219. The SSH server is a package
+
+Dropbear, NSH and the ciphers took about 260 KB of every release image for something few owners use. They are
+the `ssh` package: preinstalled on the SGOLD2 phones, a file beside the install files on SGOLD, whose core has
+the least room. Dropbear uses its own ChaCha20-Poly1305 and HMAC instead of NuttX's `/dev/crypto`, which a
+package can't carry, and compares the password in RAM instead of through a password file. A store job stops the
+server, as it stops music. Debug images keep NSH for the console (D100). [pan-ssh.md](pan-ssh.md#the-package)

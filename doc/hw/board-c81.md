@@ -53,6 +53,7 @@ Confidence levels as in [README.md](README.md); *schematic* as in [board-el71.md
 | 5 | **Hardware ID 412** (the stock's value 0x2C): HW_DET_MOB_TYPE3 and TYPE4 high. v00 and v51 refuse to start on any other. | c81 | `stock_hwid.py --check`; bsp `[gpio.inputs]` | verified (emulator) |
 | 6 | **EBU:** the stock's first 170 EBU writes are the S75's, in order and value ([ebu-sdram.md](ebu-sdram.md)). | c81 | T-IO | from stock code (trace) |
 | 7 | **Restart record** ([watchdog.md](watchdog.md) fact 31): v51 chooses between SRAM 0x80000 and 0x81000 by the chip revision, as EL71v45 does; v00 knows 0x80000 only. FW89 clears both and, from a RAM boot, writes the EL71's. | c81 | v51 A022F950, bootcore A000A5A4; v00 A022EA48 | from stock code |
+| 37 | **Spansion flash:** the stock knows the S75's 16 chips, the S29WS256N (0001:227E:2230) among them (table A1393A00), and its flash library is the S75's word for word but for fact 36 (108 KB from A1390A00). On two such dies v51 starts to its idle screen, with the S75's first 240 EBU writes. It protects all 524 sectors by their DYB, as the S75's does ([nor-flash.md](nor-flash.md) fact 34), then unprotects 260: A0040000–A007FFFF, A2000000–A39BFFFF, A3A00000–A3EFFFFF and A3F40000–A3FFFFFF. The gaps between its volumes stay protected; FW89 unprotects them once its own disk has them ([storage.md](../storage.md#a-chip-that-starts-protected)). No dump tells whether a C81 was sold with such a chip. | c81 | `stock_flash.py`; code comparison with S75v52; `--trace 'FLASH*'` and `--trace-io EBU` on `siemens-c81+spansion-dyb` | verified (emulator) |
 | 36 | **Restart:** the stock sets BUSCON0 = 80520600 and BUSAP0 = FFFFFFFF, and the same for CS2 when there is a second die, as the EL71 and S68. The S75's stock, with the same dies, writes BUSAP 88F21000. v51 A139366C, S75v52 A13A80D4, S68v52 A107CD78. v00 has the same routine. | c81, s75, s68 | the restart routine of each | from stock code |
 
 ### Pins, clocks and sleep
@@ -111,6 +112,7 @@ same emulated cell. The S68's column shows that the comparison does tell phones 
 | 26 | Gain control: the S75's start gain and gain set; the AGC and AFC functions are the S75's. | c81 | T-RF; function comparison | from stock code (trace) |
 | 27 | Transmit timing, ramps and power control are the S75's functions with the S75's constants. | c81 | function comparison; T-RF | from stock code |
 | 28 | **Calibration:** EELITE 27 (version 1, 28 bytes), 52 (0, 290), 55 (16, 56), 56 (16, 648), 58 (16, 720), 65 (6, 24), 66, 67 (1, 500), 71, 76, 285 (16, 88), 306; EEFULL 5005 (1, 68), 5093 (0, 76), 5121 (0, 56), 5122 (0, 6), 5437 (1, 200), 5438 (1, 128), 5439 (1, 92). The S75's set, in every C81 dump and version. The contents are the phone's own and are read, never assumed. | c81 | dumps | verified (dumps) |
+| 38 | **The AFC learning** and its save are the S75's: 2,816 bytes of model and learning code around A0B917F4 (S75v52 A0B6D0A8) are the same but for addresses, and A0B91A2A saves block 5439 +0x34, 16 bytes, through the same function (A0B06766). In all 12 raw dumps 5439 is version 1 of 92 bytes with the S75's model constants, and +0x34 holds 2 to 8 samples. | c81 | code comparison; `tools/eeprom.py` on the dumps | from stock code; verified (dumps) |
 | 29 | PM_RF2_EN switches the receiver's second supply as on the S75. | c81 | T-IO | from stock code (trace) |
 
 FW89 against the running stock (v51), each registering on the emulated cell: the start telegrams, the
@@ -145,8 +147,8 @@ No C81 has run FW89. These come from another phone or from the stock's code alon
 | What | Value FW89 uses | From |
 |---|---|---|
 | Flash of one 64 MiB chip | the EL71's burst timing | the S75's rule for a chip its stock doesn't know |
-| Spansion flash with protected sectors | not unprotected: the disk stays read-only | the owner's approval names only the S75 and CF75 |
-| The AFC learning's sums (EEFULL 5439 +0x34) | not saved, one log line for each sample; they never change the start value | the owner's approval (D8) names the EL71, E71, S68 and S75 |
+| Spansion flash | the S75's timing and its handling of protected sectors | fact 37; no C81 with such a chip is known |
+| When the AFC learning takes a sample | the stock's conditions, as on the S75 | fact 38; the emulator models no AFC |
 | Phone volume of a first call | step 3 | the EL71 and S68 (the S75: 4) |
 | OBEX packet size | 0x200B | the EL71; the S75's is 0x2010 |
 | The W2182 and the panel behind it | the S75's sequence | facts 33–34; seen only on the emulator's W2182 |

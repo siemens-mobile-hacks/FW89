@@ -98,6 +98,7 @@ A picture is never scaled. The largest one that fits is drawn, centred:
 | Lists, *Other*, *Apps* | 20 | 14 |
 | Softkeys, the switcher | 16 | 12 |
 | Status bar | 14 | 12 |
+| Empty screens, the lock | 56 | 32 |
 
 - **Applications:** `app.org.7cmos.ID` or `app.ID` with FW89's id of the app, `_` written as `-`;
   `app.` and the package's name for one whose name has a dot (the name alone, with `-` for `_`, is
@@ -128,6 +129,9 @@ An icon that no pack in the chain has is FW89's own.
 - **The package can't be read while the store writes,** and may be installed or removed at any time. The
   UI pins its library (`ui/theme/icons_package.c`) to learn when it is there again, and then loads the
   packs in use anew if they changed or a picture couldn't be read. Until then FW89's own icons are shown.
+- **The package has another file, `large.icons`:** FW89's own icons at the hero size that the image
+  lacks ([Adding an icon](README.md#adding-an-icon); the format is in `tools/ui/gen_large_icons.py`).
+  They are read and kept in memory like a pack's pictures, but aren't a pack: no list shows them.
 - Installed files are `/data/fw89var/settings/icons/ID.7cicons`, as they came. The choices are the
   settings `icons_apps`, `icons_system` and `icons_status` in the namespace `system`.
 - **Installing decodes every picture first,** so a broken one is found before the pack is used. That
@@ -165,6 +169,9 @@ The sheets are committed and the build cuts the packs from them. So it needs no 
 - **`pixel`:** only at 1/2, 1 and 1 1/2 times its 24 pixels, where every line has one width; centred in
   the size's square.
 
+The sheets have every system icon at the hero size too; a pack gets it for the icons that FW89 draws
+so large ([Adding an icon](README.md#adding-an-icon)).
+
 To add an icon or a set: name it in `packs.toml`, then `--vendor` and `--render`. A new set also needs
 its rows in `THIRD_PARTY.md` and `tools/licenses/licenses.toml`. A picture that says something else than
 FW89's icon is worse than FW89's own.
@@ -172,6 +179,6 @@ FW89's icon is worse than FW89's own.
 Tests: `ui.icon_pack` reads valid, broken and randomly damaged files, and every picture of the image's
 packs; `ui.icon_packs_check` compares `packs.toml` with the SVGs and sheets; `ui.icons` walks the
 screens with the image's packs and those of `test/ui/icons` (drawn by `make.py` there); `ui.icon_art`
-checks when an animation's frames are decoded and drawn, packages' keys, what the image's packs refuse
-and what Reset settings leaves; `test/emu/themes_test.py --icons` installs from the card, chooses packs
+checks when an animation's frames are decoded and drawn, packages' keys, what the image's packs refuse,
+the package's large icons, and what Reset settings leaves; `test/emu/themes_test.py --icons` installs from the card, chooses packs
 of the image, and restarts.

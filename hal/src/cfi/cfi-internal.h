@@ -67,15 +67,17 @@ HAL_CFI_FN bool hal_cfi_s66_ffs(uint32_t addr, uint32_t len);
 HAL_CFI_FN bool cfi_exit_opened(uint32_t addr, uint32_t len);
 /* cfi.c, flash images: [addr, addr + len) lies in the block hal_cfi_apps_open() has open. */
 HAL_CFI_FN bool cfi_apps_opened(uint32_t addr, uint32_t len);
+/* cfi.c, flash images but the SGOLD's: [addr, addr + len) lies in the open data region. */
+HAL_CFI_FN bool cfi_disk_opened(uint32_t addr, uint32_t len);
 
 /* cfi.c: the block of an erase that is suspended or was told to suspend, or 0. */
 HAL_CFI_FN uint32_t cfi_suspended(void);
 
 /* cfi_amd.c */
-/* A Spansion part whose volatile DYBs FW89 writes: the S75's, and on SGOLD the CF75's. */
+/* A Spansion part whose volatile DYBs FW89 writes: the S75's and C81's, and on SGOLD the CF75's. */
 static HAL_ALWAYS_INLINE bool cfi_amd_known(const struct hal_cfi_chip *c) {
 #ifndef CFI_S66
-	if (!fw89_board_is(FW89_PHONE_S75))
+	if (!fw89_board_is(FW89_PHONE_S75) && !fw89_board_is(FW89_PHONE_C81))
 		return false;
 #endif
 	return c->cmdset == HAL_CFI_CMDSET_AMD && c->vendor == 1 && c->device == 0x227E &&

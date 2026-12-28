@@ -143,6 +143,16 @@ int hal_cfi_clear_stock_dyb(const struct hal_cfi_chip *chip, uint32_t sector) {
 	abort(); /* Intel/ST must never receive a DYB command. */
 }
 
+int hal_cfi_disk_dyb(const struct hal_cfi_chip *chip, uint32_t sector, bool protect) {
+	(void)protect;
+	return hal_cfi_clear_stock_dyb(chip, sector);
+}
+
+bool hal_cfi_has_dyb(const struct hal_cfi_chip *chip) {
+	(void)chip;
+	return false;
+}
+
 int hal_cfi_lock_state(const struct hal_cfi_chip *chip, uint32_t addr) {
 	uint32_t start, size;
 	if (hal_cfi_block(chip, addr, &start, &size))
