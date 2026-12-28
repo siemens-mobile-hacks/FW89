@@ -3818,7 +3818,7 @@
 .sdram_text libfw89_bluetooth.a audio.c.obj .text.avdtp_discover 0x49f14 112
 .sdram_text libfw89_bluetooth.a audio.c.obj .text.avdtp_format 0x1d658 188
 .sdram_text libfw89_bluetooth.a audio.c.obj .text.avdtp_open 0x281f8 40
-.sdram_text libfw89_bluetooth.a audio.c.obj .text.avdtp_packet 0x26c3c 2428
+.sdram_text libfw89_bluetooth.a audio.c.obj .text.avdtp_packet 0x3bf30 2872
 .sdram_text libfw89_bluetooth.a audio.c.obj .text.avdtp_refuse 0x49eb8 92
 .sdram_text libfw89_bluetooth.a audio.c.obj .text.avdtp_reset 0x49bac 140
 .sdram_text libfw89_bluetooth.a audio.c.obj .text.avdtp_response 0x263e4 1328
@@ -3847,7 +3847,7 @@
 .sdram_text libfw89_bluetooth.a audio.c.obj .text.next_sink 0x48c08 564
 .sdram_text libfw89_bluetooth.a audio.c.obj .text.player_command 0x28220 1960
 .sdram_text libfw89_bluetooth.a audio.c.obj .text.player_key 0x5595c 36
-.sdram_text libfw89_bluetooth.a audio.c.obj .text.set_playing 0x26b90 172
+.sdram_text libfw89_bluetooth.a audio.c.obj .text.set_playing 0x1dd3c 188
 .sdram_text libfw89_bluetooth.a bits.c.obj .text.__sbc_get_bits 0x5503c 308
 .sdram_text libfw89_bluetooth.a bits.c.obj .text.__sbc_put_bits 0x8ab0 348
 .sdram_text libfw89_bluetooth.a bits.c.obj .text.load_accu_slow 0x54fa0 156
@@ -3857,6 +3857,7 @@
 .sdram_text libfw89_bluetooth.a link.c.obj .text.accept_channel 0x269d4 352
 .sdram_text libfw89_bluetooth.a link.c.obj .text.authorize 0x27ad8 256
 .sdram_text libfw89_bluetooth.a link.c.obj .text.bt_link_run 0x49ffc 6184
+.sdram_text libfw89_bluetooth.a link.c.obj .text.drop_speaker_packet 0x1ddf8 200
 .sdram_text libfw89_bluetooth.a link.c.obj .text.event 0x3d4c8 5232
 .sdram_text libfw89_bluetooth.a link.c.obj .text.incoming 0x3e938 3476
 .sdram_text libfw89_bluetooth.a link.c.obj .text.link_wait 0x22c74 904
@@ -12316,6 +12317,7 @@
 .text libfw89_bluetooth.a inbox.c.obj .text.why 0x54f1a0 56
 .text libfw89_bluetooth.a link.c.obj .rodata 0x4e2e10 20
 .text libfw89_bluetooth.a link.c.obj .rodata.bt_link_run.str1 0x59b420 188
+.text libfw89_bluetooth.a link.c.obj .rodata.drop_speaker_packet.str1 0x2e3cd4 84
 .text libfw89_bluetooth.a link.c.obj .rodata.event 0x4e2da4 92
 .text libfw89_bluetooth.a link.c.obj .rodata.event.str1 0x4a9334 520
 .text libfw89_bluetooth.a link.c.obj .rodata.incoming.str1 0x59b194 88
