@@ -2,7 +2,7 @@
 /* The "codecs" package's library "aacenc" (D131), which src/library.c opens. */
 #include <fw89/package.h>
 
-FW89_LIBRARY("aacenc", "1.0");
+FW89_LIBRARY("aacenc", "1.1");
 
 FW89_EXPORT(aacenc_open);
 FW89_EXPORT(aacenc_close);

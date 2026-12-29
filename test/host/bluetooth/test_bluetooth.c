@@ -950,8 +950,8 @@ static unsigned bitrate(void) {
 }
 
 static void test_aac_endpoints(void) {
-	/* A 128 kbit/s MPEG-4 endpoint and a 256 kbit/s MPEG-2 endpoint. */
-	const uint8_t low[] = {0x22,2, 1,0,7,8,0,2,0x40,1,4,0x81,0xf4,0};
+	/* A 160 kbit/s MPEG-4 endpoint and a 256 kbit/s MPEG-2 endpoint. */
+	const uint8_t low[] = {0x22,2, 1,0,7,8,0,2,0x40,1,4,0x82,0x71,0};
 	const uint8_t high[] = {0x32,2, 1,0,7,8,0,2,0x80,1,4,0x83,0xe8,0};
 	const uint8_t endpoints[] = {0x12,1,12,8,16,8};
 	for (unsigned count = 1; count <= 2; count++) {
@@ -968,11 +968,11 @@ static void test_aac_endpoints(void) {
 			}
 			assert(n == 16);
 			if (direct)
-				assert(out[2] == 12 && out[13] == 0x81);
+				assert(out[2] == 12 && out[13] == 0x82 && out[14] == 0x71 && !out[15]);
 			else if (count == 2)
 				assert(out[2] == 16 && out[13] == 0x83);
 			else
-				assert(out[2] == 12 && out[13] == 1);
+				assert(out[2] == 12 && out[13] == 1 && out[14] == 0xf4 && !out[15]);
 			avdtp_reset();
 		}
 	}

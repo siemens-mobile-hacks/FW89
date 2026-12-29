@@ -289,8 +289,9 @@ routes.
   falls back to SBC without the encoder, which is in the `codecs` package
   ([audiod-decoders.md](audiod-decoders.md)).
   With several AAC endpoints, a match for the current track takes priority, followed by
-  the highest supported rate. For live encoding on a receiver limited to 128 kbit/s, the
-  phone requests a fixed rate so that hard frames can borrow bits from easy ones.
+  the highest supported rate. When the receiver advertises less than 192 kbit/s and the
+  track cannot pass through, the phone requests 128 kbit/s at a fixed rate. This lets
+  difficult frames borrow bits from easier ones.
 - **Codec and bitrate in use:** while the headset is connected the same row shows them with the sample
   rate (`SBC · 44.1 kHz`, `295 kbit/s`) instead of *Audio codec*, and follows them: SBC's bitrate falls on a slow link, AAC that is
   passed on has the track's. For variable-rate encoding the phone measures the raw AAC bytes
@@ -309,12 +310,13 @@ routes.
   672-byte media packet and two 339-byte controller buffers including L2CAP. Sustained congestion
   reduces the peak to 315 bytes, which fits one buffer. The same queue and credit measurements
   as for SBC decide when to lower and retry the rate. The log reports `peak_bytes` at startup
-  and `bluetooth: AAC peak` on changes. A zero at startup means fixed-rate encoding.
+  and `bluetooth: AAC peak` on changes. A zero peak means fixed-rate encoding at `fixed_bps`.
 - **Fixed-rate AAC** uses up to 224 kbit/s on receivers advertising at least 192 kbit/s.
   At 224 kbit/s a frame takes at most 651 raw bytes at 44.1 kHz or 598 at 48 kHz.
   If the headset rejects the higher rate, the phone retries at 128 kbit/s. That is also
   the default for an unknown fixed bitrate or an older `codecs.pkg89` without the optional
-  `aacenc_limit` export. A lower rate configured by the receiver still applies.
+  `aacenc_limit` export. Install **Audio codecs 1.3** or later for the new encoder controls.
+  A lower rate configured by the receiver still applies.
 - **A headset that goes away** pauses the music, as an unplugged one does, whether the link was
   lost or disconnected in Settings, and the music stays paused when it comes back. The next Play uses
   the output there is then, the phone's own without a headset.

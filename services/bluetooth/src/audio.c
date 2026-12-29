@@ -20,7 +20,7 @@ enum { ACL_PAYLOAD = 339, MEDIA_HEADERS = 17 }; /* L2CAP 4, RTP 12, SBC's frame 
  * L2CAP 4. The two-buffer case also fits a 672-byte media MTU. */
 enum { AAC_SINGLE = ACL_PAYLOAD - 24, AAC_DOUBLE = 672 - 21 };
 /* 224 kbit/s takes at most 651 bytes at 44.1 kHz, 598 at 48 kHz. */
-enum { AAC_DEFAULT = 128000, AAC_FIXED_MAX = 224000 };
+enum { AAC_DEFAULT = 128000, AAC_HIGH_MIN = 192000, AAC_FIXED_MAX = 224000 };
 enum {
 	SLOWEST = 3, POOL_MIN = 19,
 	LONG_QUEUE = QUEUE / 4, SHORT_QUEUE = QUEUE / 8, /* stereo samples: half and a quarter full */
@@ -735,7 +735,7 @@ static bool configure(unsigned id, const uint8_t *cfg, size_t n, unsigned prefer
 				s->aac_peak = AAC_DOUBLE;
 		}
 		s->aac_bitrate = bitrate && bitrate < AAC_DEFAULT ? bitrate : AAC_DEFAULT;
-		if (!s->aac_peak && bitrate >= 192000 && bitrate <= AAC_FIXED_MAX)
+		if (!s->aac_peak && bitrate >= AAC_HIGH_MIN && bitrate <= AAC_FIXED_MAX)
 			s->aac_bitrate = bitrate;
 		/* Without an encoder only a track the sink can take as it is would be heard. */
 		if (!open_encoder(s))
@@ -770,8 +770,9 @@ static void set_playing(bool playing) {
 		       stream->rate, stream->frame.mode == SBC_MODE_JOINT_STEREO ? "joint" : "stereo",
 		       stream->frame.bitpool, stream->pool);
 	else if (playing)
-		printf("bluetooth: A2DP started codec=AAC rate=%u peak_bytes=%u\n",
-		       stream->rate, stream->vbr ? aac_budget(stream) : 0);
+		printf("bluetooth: A2DP started codec=AAC rate=%u peak_bytes=%u fixed_bps=%u\n",
+		       stream->rate, stream->vbr ? aac_budget(stream) : 0,
+		       stream->vbr ? 0 : stream->aac_bitrate);
 	bt_link_update(playing ? BT_CONNECTED : BT_CONFIGURING, NULL);
 }
 
@@ -1194,10 +1195,10 @@ static int next_sink(struct avdtp_client *c, uint8_t *out) {
 	if (c->aac_id && (!sbc || !c->sbc_id)) {
 		c->remote = c->aac_id;
 		c->aac_id = 0;
-		/* At 128 kbit/s a fixed stream can borrow bits between frames.
-		 * A VBR peak of the same size leaves less room for difficult audio. */
-		if (!compatible && aac_rate_limit(c->aac) == AAC_DEFAULT)
-			c->aac[9] &= 127;
+		/* For a low peak, the normal 128 kbit/s reservoir gives difficult
+		 * frames more room. Keep VBR when the track can pass through. */
+		if (!compatible && aac_rate_limit(c->aac) < AAC_HIGH_MIN)
+			aac_set_rate(c->aac, AAC_DEFAULT, false);
 		int ret = select_codec(c, out, AAC, c->aac);
 		if (ret > 0 && !(c->aac[9] & 128)) {
 			/* Configure the actual rate, including with an older encoder.
@@ -1248,7 +1249,7 @@ static int capabilities(struct avdtp_client *c, const uint8_t *p, size_t n, uint
 				cfg[6] = 0x40;
 			if (p[7] & 128)
 				aac_set_rate(cfg, max && max < 327680 ? max : 327680, true);
-			else if (max >= 192000)
+			else if (max >= AAC_HIGH_MIN)
 				aac_set_rate(cfg, max < AAC_FIXED_MAX ? max : AAC_FIXED_MAX, false);
 			else
 				aac_set_rate(cfg, AAC_DEFAULT, false);
