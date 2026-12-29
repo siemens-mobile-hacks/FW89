@@ -31,12 +31,6 @@ license = "MIT"
 files = ["LICENSE"]
 
 [[component]]
-row = "Stock firmware resources"
-name = "Stock firmware resources"
-license = "Proprietary"
-files = ["third_party/stock-resources/NOTICE"]
-
-[[component]]
 row = "Apache NuttX"
 name = "Apache NuttX"
 license = "Apache-2.0"
@@ -50,6 +44,12 @@ license = "Apache-2.0"
 files = ["third_party/nuttx-apps/NOTICE", "third_party/nuttx-apps/LICENSE"]
 nuttx = true
 lib = "libapps.a"
+
+[[component]]
+row = "Stock firmware resources"
+name = "Stock firmware resources"
+license = "Proprietary"
+files = ["third_party/stock-resources/NOTICE"]
 
 [[component]]
 row = "FatFs (ChaN)"
