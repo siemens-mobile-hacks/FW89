@@ -447,9 +447,9 @@ def check_local_aac(ref, source, units, data, rate, seconds, buttons):
     def close(a, b):
         return len(a) == len(b) and sum(x != y for x, y in zip(a, b)) <= 4
 
-    start = next(i for i in (0, 1) if all(close(a, b) for a, b in zip(source[i:i+3], units)))
-    assert len(source) >= start + len(units)
-    assert all(close(a, b) for a, b in zip(source[start:], units))
+    start = next((i for i in (0, 1) if len(source) >= i + len(units) and
+                  all(close(a, b) for a, b in zip(source[i:], units))), None)
+    assert start is not None and units
 
     def decode(raw, fmt):
         out = subprocess.run(['ffmpeg', '-nostdin', '-v', 'error', '-xerror', '-f', fmt, '-i', '-',
@@ -457,7 +457,10 @@ def check_local_aac(ref, source, units, data, rate, seconds, buttons):
                              stdout=subprocess.PIPE, check=True)
         return np.frombuffer(out.stdout, '<f4').reshape(-1, 2)
 
-    x = decode(ref, 'aac')[start * 1024:]
+    # Start both decoders on the same access unit. Decoding even a discarded
+    # priming frame advances the generator for perceptual noise substitution.
+    offset = sum(7 + len(au) for au in source[:start])
+    x = decode(ref[offset:], 'aac')
     y = decode(data, 'loas')
     # Q15 levels 12, 11 and 12 again, rounded to quarter octaves.
     for sec, steps in [(2, 11), (8, 12 if buttons else 11), (11, 11)]:
@@ -605,8 +608,7 @@ def listen(phone, pc, codec, seconds, rate=44100, music=False, camera=False, mid
             assert b'audiod: AAC local volume' in log
             check_local_aac(ref, source, units, data, rate, seconds, 'volume_down' in phone.keys)
         else:
-            start = source.index(units[0])
-            assert start <= 1 and units == source[start:start + len(units)]
+            assert units and any(units == source[i:i+len(units)] for i in (0, 1))
             if seconds >= 12:
                 assert levels == [76, 70, 76]
             print('PASS bit-exact AAC passthrough', len(units))
