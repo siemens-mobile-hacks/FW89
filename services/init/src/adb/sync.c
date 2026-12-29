@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: MIT
 #include "adb.h"
+#include <platform/logring.h>
 #include <platform/lz4_frame.h>
+#include <storaged/storaged.h>
 #include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
@@ -9,6 +11,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
+#include <syslog.h>
 #include <unistd.h>
 
 static bool receive(void *data, size_t n) {
@@ -84,6 +87,8 @@ struct request {
 struct transfer {
 	int fd;
 	unsigned remaining;
+	bool card;
+	uint32_t generation, bytes, crc;
 };
 static int read_file(void *ctx, void *buf, size_t size) {
 	struct transfer *t = ctx;
@@ -95,7 +100,12 @@ static int read_file(void *ctx, void *buf, size_t size) {
 }
 static bool write_file(void *ctx, const void *buf, size_t size) {
 	struct transfer *t = ctx;
-	return send_all(t->fd, buf, size);
+	if (size > UINT32_MAX - t->bytes || !send_all(t->fd, buf, size))
+		return false;
+	t->bytes += size;
+	if (t->card)
+		t->crc = logring_crc32(t->crc, buf, size);
+	return true;
 }
 static int read_data(void *ctx, void *buf, size_t size) {
 	struct transfer *t = ctx;
@@ -141,14 +151,42 @@ static bool pull(const char *path, bool compressed) {
 }
 enum { UPLOAD_TEMP_SIZE = 1056 };
 
+static bool same_card(const struct transfer *t) {
+	if (!t->card)
+		return true;
+	struct storaged_card card;
+	storaged_get(&card);
+	return card.state == STORAGED_MOUNTED && card.generation == t->generation;
+}
+
+/* Check the name the host requested after close and rename. For removable
+ * media also read it back through a new handle before acknowledging DONE. */
+static bool installed(const struct transfer *t, const char *path) {
+	struct stat st;
+	if (stat(path, &st) || !S_ISREG(st.st_mode) || st.st_size != (off_t)t->bytes)
+		return false;
+	if (!t->card)
+		return true;
+	struct transfer in = {.fd = open(path, O_RDONLY)};
+	if (in.fd < 0)
+		return false;
+	uint8_t buf[2048];
+	int n;
+	while ((n = read_file(&in, buf, sizeof buf)) > 0) {
+		in.bytes += n;
+		in.crc = logring_crc32(in.crc, buf, n);
+	}
+	return !close(in.fd) && !n && in.bytes == t->bytes && in.crc == t->crc && same_card(t);
+}
+
 /* sieffs refuses rename over an existing file. Keep the original until the
  * complete upload is in place, as Files does when replacing a file. */
-static const char *install_upload(const char *temp, const char *path) {
+static const char *install_upload(const struct transfer *t, const char *temp, const char *path) {
 	struct stat st;
 	if (!stat(path, &st) && (!S_ISREG(st.st_mode) || !(st.st_mode & 0222)))
 		return "destination is not a writable file";
 	if (!rename(temp, path))
-		return NULL;
+		return installed(t, path) ? NULL : "upload verification failed";
 	if (errno != EEXIST || stat(path, &st) || !S_ISREG(st.st_mode) || !(st.st_mode & 0222))
 		return "cannot install upload";
 	char backup[UPLOAD_TEMP_SIZE + sizeof ".old" - 1];
@@ -158,13 +196,33 @@ static const char *install_upload(const char *temp, const char *path) {
 	if (rename(temp, path))
 		return rename(backup, path) ? "restore failed, previous file kept in .adb-*.old" :
 		        "cannot replace file";
+	if (!installed(t, path)) {
+		if (!same_card(t) || rename(path, temp) || rename(backup, path))
+			return "verification failed, previous file kept in .adb-*.old";
+		return "upload verification failed";
+	}
 	if (unlink(backup))
 		return "upload installed, previous file kept in .adb-*.old";
 	return NULL;
 }
 
 static bool push(char *path, bool compressed) {
-	for (char *p = path + 1; *p; p++)
+	struct transfer t = {0};
+	char *start = path + 1;
+	if (!strcmp(path, STORAGED_MOUNTPOINT))
+		return fail("specify a file on the card");
+	if (!strncmp(path, STORAGED_MOUNTPOINT "/", sizeof STORAGED_MOUNTPOINT)) {
+		struct storaged_card card;
+		storaged_get(&card);
+		if (card.state == STORAGED_USB)
+			return fail("turn off Disk sharing before pushing to /card");
+		if (card.state != STORAGED_MOUNTED)
+			return fail("memory card is not mounted");
+		t.card = true;
+		t.generation = card.generation;
+		start = path + sizeof STORAGED_MOUNTPOINT;
+	}
+	for (char *p = start; *p; p++)
 		if (*p == '/') {
 			*p = 0;
 			int rc = mkdir(path, 0777);
@@ -177,16 +235,27 @@ static bool push(char *path, bool compressed) {
 	snprintf(temp, sizeof temp, "%.*s.adb-%d", parent, path, (int)getpid());
 	if (!strcmp(temp, path))
 		return fail("upload name collision");
-	int fd = open(temp, O_WRONLY | O_CREAT | O_EXCL, 0666);
-	if (fd < 0)
+	t.fd = open(temp, O_WRONLY | O_CREAT | O_EXCL, 0666);
+	if (t.fd < 0)
 		return fail("create failed");
-	struct transfer t = {.fd = fd};
 	struct lz4_io io = {&t, read_data, write_file};
 	bool done = compressed ? lz4_frame_decode(io) : copy_plain(io);
-	const char *error = close(fd) || !done ? "upload interrupted" : install_upload(temp, path);
-	if (!error)
+	if (done && t.card)
+		done = fsync(t.fd) == 0;
+	if (close(t.fd))
+		done = false;
+	if (!same_card(&t))
+		return fail("memory card changed during upload");
+	const char *error = done ? install_upload(&t, temp, path) : "upload interrupted";
+	if (t.card)
+		syslog(error ? LOG_WARNING : LOG_INFO, "adb: card push %s %lu bytes CRC %08lx: %s\n",
+		        path, (unsigned long)t.bytes, (unsigned long)t.crc, error ? error : "verified");
+	if (!error) {
+		adb_files_changed();
 		return reply("OKAY", 0);
-	unlink(temp);
+	}
+	if (same_card(&t))
+		unlink(temp);
 	return fail(error);
 }
 /* Resolve a phone-root path before checking the device namespace. Keep

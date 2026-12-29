@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 #include "adb.h"
+#include <storaged/storaged.h>
 #include <arpa/inet.h>
 #include <errno.h>
 #include <fcntl.h>
@@ -15,9 +16,16 @@
 const char *adb_model(void) {
 	return "EL71";
 }
+void storaged_get(struct storaged_card *card) {
+	*card = (struct storaged_card){.state = getenv("FW89_TEST_USB_CARD") ? STORAGED_USB : STORAGED_NONE};
+}
+void adb_files_changed(void) {}
+
 /* Emulate sieffs and a failing second rename without changing the host filesystem. */
 int adb_test_rename(const char *from, const char *to) {
 	const char *fault = getenv("FW89_TEST_RENAME");
+	if (fault && !strcmp(fault, "lost"))
+		return 0; /* No directory entry despite a successful return. */
 	if (fault && access(to, F_OK) == 0) {
 		errno = EEXIST;
 		return -1;

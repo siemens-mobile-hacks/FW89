@@ -152,8 +152,10 @@ def sync_checks(root):
     def packet(tag, data):
         return struct.pack('<4sI', tag, len(data)) + data
 
-    def sync(data, error=False, rename=None):
+    def sync(data, error=False, rename=None, usb_card=False):
         env = dict(os.environ)
+        if usb_card:
+            env['FW89_TEST_USB_CARD'] = '1'
         if rename:
             env['FW89_TEST_RENAME'] = rename
         result = subprocess.run([SERVER, '--sync'], input=data + b'QUIT' + bytes(4), env=env,
@@ -167,10 +169,15 @@ def sync_checks(root):
     assert sync(packet(b'RECV', b'/dev/null')) == done
     assert sync(packet(b'STAT', b'missing/' + b'x' * 600)) == b'STAT' + bytes(12)
     assert sync(packet(b'LIST', b'missing/no-such-directory')) == b'DONE' + bytes(16)
+    card = packet(b'SEND', b'card//FW89-test.upd89,33188')
+    assert sync(card, error=True).endswith(b'memory card is not mounted')
+    assert b'turn off Disk sharing' in sync(card, error=True, usb_card=True)
     for invalid in (b'', b'/', b'..', b'/dev/null', b'dev/null', b'./dev/null', b'//dev/null',
                     name + b'/..', name + b'/../other', name + b'/', name + b'/.'):
         assert sync(packet(b'SEND', invalid + b',33188'), error=True).endswith(b'invalid upload path')
     legacy = packet(b'SEND', name.lstrip(b'/') + b',33188') + packet(b'DATA', b'old') + done
+    assert sync(legacy, error=True, rename='lost').endswith(b'upload verification failed')
+    assert not path.exists() and not list(root.glob('.adb-*'))
     assert sync(legacy + packet(b'RECV', name)) == b'OKAY' + bytes(4) + packet(b'DATA', b'old') + done
 
     replacement = packet(b'SEND', name + b',33188') + packet(b'DATA', b'new bytes')

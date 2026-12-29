@@ -388,9 +388,14 @@ Retries require the original BFCON 4B43, BUSCON0 A2520E00 and BUSAP0
 trial fills each of four NOR lines starting at all eight word offsets
 and repeats the SDRAM checks. The switch back restores BUSAP0 and
 BFCON and checks them and BUSCON0. The emulator exercises the retry
-and rollback sequence but has no EBU timing model. The phone must
-confirm whether a profile is stable. Other dies keep the extended
-CS0 read cycles as the last profile.
+and rollback sequence but has no EBU timing model. Other dies keep the
+extended CS0 read cycles as the last profile.
+
+On the same S66, build 67b82880c at 01:44:29 reported
+`profile 3 tried 00040404` with BFCON 4BC3. Profiles 0 through 2
+failed the flash read check. Profile 3 passed it, ran the camera and
+reached `208 MHz ran 30 s, kept`. This confirms the switch on this
+handset. The checks and rollback remain active on every switch.
 
 **A stop within 30 s is not repeated.** A check can't catch a core that fails at
 208 MHz later, or a bus that hangs. 208 MHz is applied as a trial: the system settings' key

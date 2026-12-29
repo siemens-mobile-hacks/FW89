@@ -15,7 +15,8 @@ add_executable(adb_test_peer server.c ${ADB}/protocol.c ${ADB}/service.c ${ADB}/
 	${ADB}/serial.c ${ADB}/signature.c ${FW89_ROOT}/platform/logs/logring.c)
 target_compile_definitions(adb_test_peer PRIVATE _GNU_SOURCE rename=adb_test_rename)
 target_compile_options(adb_test_peer PRIVATE -Wall -Wextra -Werror)
-target_include_directories(adb_test_peer PRIVATE ${ADB} ${FW89_ROOT}/platform/include)
+target_include_directories(adb_test_peer PRIVATE ${ADB} ${FW89_ROOT}/platform/include
+	${FW89_ROOT}/services/storaged/include ${FW89_ROOT}/lib/bus/include)
 target_link_libraries(adb_test_peer PRIVATE fw89_mbedtls fw89_lz4)
 find_program(ADB_TOOL adb)
 if(ADB_TOOL)

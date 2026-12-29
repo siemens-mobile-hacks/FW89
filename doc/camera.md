@@ -9,7 +9,7 @@ hardware do is in [hw/camera-stock.md](hw/camera-stock.md), the sensors' timing 
 |---|---|
 | EL71, E71 | works through the SGOLD2's camera interface (CIF) |
 | S75, C81 | W2182 VIP and scaler, with the stock's sensor tables |
-| S66, S65, CX75, M75 | behind the S1D13732, with the stock's sensor tables; JPEG by the bridge |
+| S66, S65, CX75, M75 | behind the S1D13732 with the stock's sensor tables. JPEG by the bridge or in software on the S66 |
 | CX65, CX70, M65, SL65, C65, C6V, C72, C75, ME75, CF75 | behind the S1D13716, the same way |
 | S68, SP65, SK65 | have no camera; the app is hidden |
 
@@ -86,7 +86,7 @@ of the owner's fullflash at build time. siecamera's `siecamera_epson` holds the 
   On the wide bridge FW89 masks the card event and enables the JPEG event during capture.
   If completion times out, FW89 checks the start and end markers within this capture's
   FIFO bytes, allowing up to 15 padding bytes. A missing end marker invalidates the file.
-  The [S66 fallback](#checking-an-sgold-phone) takes another exposure and encodes it in software.
+  The [S66 with a silent frame line](#checking-an-sgold-phone) takes a fresh exposure and encodes it in software.
 - **RAM image.** `--ram` has no camera.
 
 | Sensor | Stills | Zoom |
@@ -296,19 +296,22 @@ edges. The first picture was clear and subsequent ones noisy even with a complet
 single capture. FW89 now reads YUYV from the scaler and converts the picture on the
 CPU. Check the colours over several frames, also after taking a photo.
 
-The 1280×960 JPEG stopped after 584 FIFO bytes. Look for `camera: single` and
-`camera: JPEG` in the log. If the encoder still times out, `camera: software JPEG`
-reports the size of a new exposure encoded by the CPU, at most 320×240. Check
-the saved file's dimensions to tell the two paths apart. A log entry of
-`camera: incomplete YUYV frame` means the bridge left the start or end
-of the buffer untouched. FW89 skips that picture.
+The 1280×960 JPEG stopped after 584 FIFO bytes. On this sensor with no
+frame interrupt, FW89 now stays in preview mode and skips the bridge's
+JPEG encoder. Look for `camera: single` and `camera: software JPEG`.
+The latter reports the actual size, at most 320×240. After an incomplete
+or noisy shot the driver tries a fresh smaller exposure (128×96 at 1×).
+Leave the preview open for at least ten seconds and check it again
+after taking a photo. The previous failure followed a light check
+about three seconds after starting the preview.
 
 1. Open the Camera. The picture must appear within 2 s, upright, in the right colours. The log has
    `the bridge's memory reads back, … by DMA`. `by the CPU` means that DMA didn't work, `DOESN'T READ BACK` that no way did.
    Then `camera: sensor N, WxH, bridge ID`; `none of the N sensors … answers` means none was found. `no edge on GPIO39`
    means the frame interrupt was silent. On S66 the driver then polls the bridge for each picture.
-2. One photo at each size, one at each zoom step, one of each quality. For each, `camera: still …` has the window, the length and
-   `ffd8..ffd9`; a reason behind the error number says what the chip did.
+2. Take one photo at each size, zoom step and quality. Check `camera: software JPEG`
+   for a CPU-encoded shot. For bridge JPEGs, `camera: still …` has the window,
+   length and `ffd8..ffd9`. A reason after the error number says what the chip did.
 3. Exposure −3, 0 and +3 against a steady scene.
 4. A video of 20 s at each size, with speech, to the card if the phone takes one. `record: per picture … ms` says where the time goes.
 5. While the Camera is open, take the memory card out and put it in again, then take a photo.

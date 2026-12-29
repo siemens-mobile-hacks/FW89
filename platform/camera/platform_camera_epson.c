@@ -273,14 +273,18 @@ static int view_next(const struct cut *cut, bool video) {
 	bool raw = hal_sgold_camera_raw_view();
 	unsigned bytes = cut->width * cut->height * 2;
 	if (!ret && raw) {
-		if (!hal_sgold_camera_yuyv(&cut->window, view_picture, bytes))
+		if (!hal_sgold_camera_yuyv(&cut->window, view_picture, bytes) &&
+		        (aborted || view_start(cut, video) ||
+		                !hal_sgold_camera_yuyv(&cut->window, view_picture, bytes)))
 			ret = -EIO;
 	} else if (!ret && (!hal_sgold_camera_prepare_frame() ||
 	                           siecamera_epson_picture(camera, view_picture, bytes))) {
 		ret = -EIO;
 	}
 	frame_at = hal_time_us();
-	if (!ret && !video)
+	/* On a polled OV9640, switching to the dark script can leave the
+	 * very next single frame unwritten. Keep the sensor in preview. */
+	if (!ret && !video && !raw)
 		look_at_light();
 	hal_sgold_camera_end();
 	if (ret) {
@@ -548,6 +552,12 @@ int camera_jpeg_file(
 		hal_mutex_unlock(&lock);
 		return -EINVAL;
 	}
+	/* With no frame edge the S66 JPEG engine stalls at its header, and
+	 * even the next raw exposure can be noise after switching back. */
+	if (hal_sgold_camera_raw_view()) {
+		hal_mutex_unlock(&lock);
+		return -ENOTSUP;
+	}
 	uint8_t *data = still_buffer(&room);
 	if (!data) {
 		hal_mutex_unlock(&lock);
@@ -570,7 +580,7 @@ int camera_jpeg_file(
 	if (got == SIECAMERA_STILL_OK)
 		ret = fn(ctx, data, length);
 	else if (got == SIECAMERA_STILL_TIMEOUT && !aborted && hal_sgold_camera_raw_view())
-		ret = -ENOTSUP; /* No bytes delivered. Let the SDK encode a fresh frame. */
+		ret = -ENOTSUP; /* Lost the frame line during the shot. */
 	else
 		ret = failed(got == SIECAMERA_STILL_TIMEOUT ? -ETIMEDOUT : -EIO);
 	hal_log(ret ? HAL_LOG_WARN : HAL_LOG_INFO,
@@ -606,9 +616,30 @@ static void raw_pair(void *ctx, unsigned p, uint8_t *y0, uint8_t *y1, uint8_t *c
 	}
 }
 
-/* The S66 codec can stop just after writing the JPEG headers. The SDK has
- * a software encoder. Give it a new exposure in the same crop, at the
- * resolution that fits in bridge memory, never a scaled-up preview. */
+/* Unwritten bridge RAM can pass both end markers. Check for uncorrelated
+ * noise in BOTH luma and chroma before committing a still. Independent
+ * random bytes differ by 85 on average, even between consecutive rows. */
+static bool raw_exposure(const struct cut *cut, uint16_t *pixels) {
+	unsigned w = cut->width, n = w * cut->height;
+	if (!hal_sgold_camera_yuyv(&cut->window, pixels, n * 2))
+		return false;
+	unsigned y = 0, c = 0;
+	for (unsigned i = w; i < n; i++) {
+		int a = pixels[i], b = pixels[i - w];
+		y += abs((a >> 8) - (b >> 8));
+		c += abs((a & 255) - (b & 255));
+	}
+	/* Even after JPEG chroma subsampling the noisy S66 shot measured
+	 * 85/17. Preserve sharp monochrome detail and smooth colour fields. */
+	if (y < 60 * (n - w) || c < 12 * (n - w))
+		return true;
+	hal_log(HAL_LOG_WARN, "camera: noisy %ux%u YUYV, row differences %u/%u",
+	        w, cut->height, y / (n - w), c / (n - w));
+	return false;
+}
+
+/* Stay in preview mode. Each shot programs its own window and the next
+ * viewfinder exposure restores the view's window. */
 int camera_picture(
         unsigned size, unsigned zoom, enum camera_flash flash, camera_picture_fn fn, void *ctx) {
 	(void)flash;
@@ -623,14 +654,15 @@ int camera_picture(
 		uint16_t *pixels = hal_dma_alloc(bytes);
 		ret = pixels ? -EIO : -ENOMEM;
 		if (pixels && hal_sgold_camera_begin()) {
-			/* The codec leaves JPEG routing selected even after a timeout.
-			 * Restore the normal view path within its buffer limit before
-			 * moving the write pointer to the larger single-shot buffer. */
-			struct cut prime = cut_for(640, 480, zoom, w, h, VIEW_PIXELS, true);
-			bool ok = !view_start(&prime, false) &&
-			        hal_sgold_camera_yuyv(&cut.window, pixels, bytes);
-			view_drop();
-			siecamera_epson_view_stop(camera);
+			struct cut small = cut_for(640, 480, zoom, w, h, 128 * 96, true);
+			bool live = camera->viewing && viewed.width && camera->mode == SIECAMERA_MODE_PREVIEW;
+			bool ok = (live || !view_start(&small, false)) && raw_exposure(&cut, pixels);
+			if (!ok && !aborted) {
+				cut = small;
+				ok = !view_start(&cut, false) && raw_exposure(&cut, pixels);
+			}
+			if (!ok)
+				view_drop();
 			hal_sgold_camera_end();
 			if (ok) {
 				struct raw_still frame = {pixels, cut.width};

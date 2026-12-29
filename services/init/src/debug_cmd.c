@@ -920,6 +920,7 @@ static const struct {
         {"dmesg", dmesg_cmd, false},
 #ifdef FW89_DIAGNOSTICS
         {"adb", adb_control, false},
+        {"install", ui_adb_command, false},
 #endif
         {"powerd", powerd_cmd, false},
         {"svc-test", svc_test, false},
@@ -979,8 +980,23 @@ static const struct {
 static int split(char *line, char *argv[]) {
 	int argc = 0;
 
-	for (char *tok = strtok(line, " \t\r\n"); tok && argc < MAX_ARGS; tok = strtok(NULL, " \t\r\n"))
+	for (char *tok = strtok(line, " \t\r\n"); tok && argc < MAX_ARGS; tok = strtok(NULL, " \t\r\n")) {
 		argv[argc++] = tok;
+		/* install has a single path argument. Preserve spaces in it. */
+		if ((argc == 1 || (argc == 2 && !strcmp(argv[0], "fw89"))) && !strcmp(tok, "install")) {
+			char *path = strtok(NULL, "\r\n");
+			if (path) {
+				path += strspn(path, " \t");
+				size_t n = strlen(path);
+				if (n >= 2 && (*path == '\'' || *path == '"') && path[n - 1] == *path) {
+					path[n - 1] = 0;
+					path++;
+				}
+				argv[argc++] = path;
+			}
+			break;
+		}
+	}
 	return argc;
 }
 

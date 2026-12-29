@@ -622,6 +622,8 @@ name, and `#` there doesn't close it while it works. Goldens `usb-*` (`test/ui/u
 
 - **ADB** and **Disk sharing** stay available while *Preparing files* shows the count and progress
   below them. Turning off **Disk sharing** stops the scan and keeps the ADB setting.
+  Both switches keep their values across reconnects and restarts. Ejecting disks on the PC
+  pauses sharing for the current connection only.
 - When connected, **Sync now** and the transfer statistics replace the progress row.
 - *Waiting for the PC to finish writing*: after either, until the PC has not written for 1.5 s.
 - *Saving files*, with progress: after a switch change, Sync now, an eject on the PC and pulling the

@@ -17,6 +17,7 @@
 #include <platform/paths.h>
 #include <platform/sd.h>
 #include <platform/usb.h>
+#include <settings/settings.h>
 #include "storaged/storaged.h"
 #include "usb_disk.h"
 
@@ -28,10 +29,19 @@
 #define EJECTED_MS   1000 /* the PC still asks about a disk it ejected */
 #define RECONNECT_MS 500  /* for the PC to notice */
 
+/* Keep both switches in one atomic update. Host eject only changes status.disks. */
+enum { DISKS = 1, ADB = 2, BOTH = DISKS | ADB };
+enum { KEY_FUNCTIONS = 1 };
+static const struct settings_key keys[] = {
+        SETTINGS_KEY_INT(KEY_FUNCTIONS, "functions", BOTH, 0, BOTH)};
+static const struct settings_ns usb_ns = {.name = "usb", .id = SETTINGS_NS_USB,
+        .version = 1, .keys = keys, .n_keys = sizeof(keys) / sizeof(keys[0])};
+static struct settings *preferences;
+static unsigned preferred = BOTH;
+static bool dirty;
+
 static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
 static bool running, present, started;
-/* Host eject lasts one attachment. A user choice lasts until reboot. */
-static bool share_disks = true;
 static unsigned generation;
 static struct storaged_usb_status status = {.disks = true};
 static enum storaged_usb_action wanted; /* 0 for none */
@@ -229,7 +239,8 @@ static void open_disks(const char *const *mounts) {
 void storaged_usb_debug(bool (*handler)(bool active)) {
 	pthread_mutex_lock(&lock);
 	debug_usb = handler;
-	status.has_adb = status.adb = handler != NULL;
+	status.has_adb = handler != NULL;
+	status.adb = status.has_adb && (preferred & ADB);
 	pthread_mutex_unlock(&lock);
 }
 #endif
@@ -441,11 +452,30 @@ static void try_usb(unsigned id) {
 #endif
 }
 
+/* Called with lock held, before probing or after releasing the host's disks.
+ * Keep filesystem work off the request thread and let further toggles queue. */
+static void save_preferences(void) {
+	while (dirty) {
+		unsigned mode = preferred;
+		dirty = false;
+		pthread_mutex_unlock(&lock);
+		if (!preferences)
+			preferences = settings_open(&usb_ns, FW89_VAR_SETTINGS, NULL);
+		int ret = preferences ? settings_set_int(preferences, KEY_FUNCTIONS, mode) : -errno;
+		if (ret < 0)
+			printf("usb: saving settings failed %d\n", ret);
+		pthread_mutex_lock(&lock);
+	}
+}
+
 static void *worker(void *arg) {
 	(void)arg;
 	unsigned seen = 0;
 	pthread_mutex_lock(&lock);
-	while (present) {
+	for (;;) {
+		save_preferences();
+		if (!present || !started)
+			break;
 		unsigned id = generation;
 		if (id != seen)
 			usb_work.read = usb_work.written = 0;
@@ -453,6 +483,7 @@ static void *worker(void *arg) {
 		pthread_mutex_unlock(&lock);
 		try_usb(id);
 		pthread_mutex_lock(&lock);
+		save_preferences();
 		enum storaged_usb_action action = wanted;
 		if (started)
 			wanted = 0;
@@ -485,7 +516,7 @@ static void *worker(void *arg) {
 
 /* lock held. */
 static void start_worker(void) {
-	if (!present || !started || running)
+	if ((!present && !dirty) || !started || running)
 		return;
 	pthread_attr_t attr;
 	pthread_t thread;
@@ -510,7 +541,7 @@ void storaged_usb(bool attached) {
 		generation++;
 		present = attached;
 		if (attached)
-			status.disks = share_disks;
+			status.disks = (preferred & DISKS) != 0;
 		if (!running)
 			set_phase(STORAGED_USB_OFF);
 		start_worker();
@@ -519,7 +550,12 @@ void storaged_usb(bool attached) {
 }
 
 void storaged_usb_start(void) {
+	preferences = settings_open(&usb_ns, FW89_VAR_SETTINGS, NULL);
 	pthread_mutex_lock(&lock);
+	if (preferences)
+		preferred = settings_get_int(preferences, KEY_FUNCTIONS);
+	status.disks = (preferred & DISKS) != 0;
+	status.adb = status.has_adb && (preferred & ADB);
 	started = true;
 	start_worker();
 	pthread_mutex_unlock(&lock);
@@ -541,10 +577,13 @@ int storaged_usb_action(enum storaged_usb_action action) {
 		ret = -ENOTSUP;
 	} else if (started && (change_adb || change_disks) &&
 	        status.phase != STORAGED_USB_FINISHING && status.phase != STORAGED_USB_SAVING) {
-		if (change_disks)
-			share_disks = on;
+		unsigned bit = change_adb ? ADB : DISKS;
+		unsigned mode = on ? preferred | bit : preferred & ~bit;
+		bool changed = preferred != mode;
+		preferred = mode;
+		dirty |= changed;
 		bool *enabled = change_adb ? &status.adb : &status.disks;
-		if (*enabled != on) {
+		if (*enabled != on || changed) {
 			*enabled = on;
 			if (running)
 				wanted = action;

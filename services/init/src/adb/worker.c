@@ -8,6 +8,7 @@
 #include <platform/logs.h>
 #include <platform/logring.h>
 #include <platform/shell.h>
+#include <storaged/storaged.h>
 #include <stdio.h>
 #include <sys/wait.h>
 #include <unistd.h>
@@ -21,7 +22,7 @@ static pthread_mutex_t submit = PTHREAD_MUTEX_INITIALIZER;
 static struct {
 	pthread_mutex_t lock;
 	pthread_cond_t changed;
-	bool ready, pending;
+	bool ready, pending, files_changed;
 	int argc, status;
 	char **argv;
 	char reply[128];
@@ -31,8 +32,14 @@ static void *listener_control(void *arg) {
 	(void)arg;
 	pthread_mutex_lock(&request.lock);
 	for (;;) {
-		while (!request.pending)
+		while (!request.pending && !request.files_changed)
 			pthread_cond_wait(&request.changed, &request.lock);
+		if (request.files_changed) {
+			request.files_changed = false;
+			storaged_files_changed();
+			if (!request.pending)
+				continue;
+		}
 		char **args = request.argv;
 		if (!strcmp(args[0], "httpd")) {
 			unsigned port = 0, served = 0;
@@ -66,6 +73,15 @@ static void init_control(void) {
 	pthread_t task;
 	request.ready = pthread_create(&task, &attr, listener_control, NULL) == 0;
 	pthread_attr_destroy(&attr);
+}
+
+/* The storage bus caches message queue descriptors in init's group.
+ * Opening them in a sync task would leave stale descriptors on exit. */
+void adb_files_changed(void) {
+	pthread_mutex_lock(&request.lock);
+	request.files_changed = true;
+	pthread_cond_broadcast(&request.changed);
+	pthread_mutex_unlock(&request.lock);
 }
 
 int adb_listener_command(int argc, char **argv) {

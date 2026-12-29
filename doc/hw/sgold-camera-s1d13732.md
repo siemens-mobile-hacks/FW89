@@ -382,21 +382,37 @@ byte in Y produced the green preview on the S66. The software JPEG
 encoder takes the same high bytes for Y and averages each low byte
 vertically for 4:2:0.
 
-For the hardware JPEG the same sensor runs from 13 MHz during the shot
-(0100 = 3), returning to 26 MHz afterwards. The shared PLL stays at 52 MHz.
-The capture scaler uses the BSP's immediate update and bypasses reduction
-at native size. This tests the short-line problem described above. After
-a timeout without an end marker, the SDK can instead encode a fresh YUYV
+In the hardware JPEG trial the same sensor ran from 13 MHz during the shot
+(0100 = 3), returning to 26 MHz afterwards. The shared PLL stayed at 52 MHz.
+The capture scaler used the BSP's immediate update and bypassed reduction
+at native size to test the short-line problem described above. After
+a timeout without an end marker, the SDK encoded a fresh YUYV
 exposure from the view scaler. A 320×240 frame starting at 2000 ends before
 the FIFO at 30000. The smaller crop for zoom or portrait keeps its own
 dimensions.
 
 The S66's header-only timeout left JPEG control 0980 at 0080. The
 saved 320×240 picture contained old 128×96 view buffers at 2000 and
-B580. FW89 restarts the normal view sequence, including 0980 = 0,
-before programming the larger raw window. It writes markers to the
+B580. Build 67b82880c restarted the normal view sequence, including
+0980 = 0, before programming the larger raw window. FW89 writes markers to the
 first and last four words while the converter is in reset and rejects
 a capture if either is still present after reading the frame.
+
+Build 67b82880c gave a working preview. At 37.050 and 53.740 seconds
+of uptime a light check changed the sensor mode. The following exposure
+left a marker intact in each case. The JPEG engine still stopped after
+584 bytes. IMG_0004.jpg had noise across all 320×240 pixels despite
+both markers being overwritten.
+
+The S66 with sensor 7 and no GPIO39 edges now stays in preview mode.
+It skips the light scripts, retries a lost view once and goes directly
+to a fresh YUYV exposure for the software encoder. A shot with large
+differences between adjacent rows in both luma and chroma is suspect.
+The decoded IMG_0004.jpg has mean absolute differences of 85.6 and
+17.5 respectively. The current heuristic checks for at least 60 and
+12 in the raw frame, before JPEG compression and subsampling.
+For this or an incomplete exposure, FW89 retries once with the smaller
+viewfinder window. The log reports the actual size encoded.
 
 ## Video
 

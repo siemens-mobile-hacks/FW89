@@ -26,6 +26,7 @@ bool adb_spawn(struct adb_job *, const char *service);
 void adb_stop(struct adb_job *);
 int adb_service(const char *service);
 int adb_sync(void);
+void adb_files_changed(void);
 int adb_command(char *line);
 int adb_logs(bool follow);
 bool adb_token(uint8_t token[20]);

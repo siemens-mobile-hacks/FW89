@@ -63,7 +63,7 @@ The **USB** screen has separate **ADB** and **Disk sharing** switches. Both can 
 both off for charging. Changing either function makes the PC enumerate the phone again.
 Reopen any shell after the change. Eject mounted disks on the PC first to flush its cache.
 The phone saves received writes before switching. Turning off disk sharing returns the card
-to the phone. Both switches retain their settings until reboot. Ejecting all disks on
+to the phone. Both switches keep their settings across reconnects and restarts. Ejecting all disks on
 the PC pauses sharing until the cable is reinserted or the switch is turned on again. The Terminal commands `fw89 adb usb on` and `fw89 adb usb off` control the same switch.
 
 With both functions on, interface 0 is mass storage (OUT 2, IN 1) and interface 1 is ADB
@@ -91,6 +91,27 @@ The USB controller uses the BSP's development VID and PID (1209:0001). The host 
 access to the interface. A PC that cached a disk driver may require driver selection or a
 WinUSB association on Windows. USB/IP emulator tests exercise the descriptors and packets
 directly. Physical host driver installation is separate.
+
+## Installing packages and firmware
+
+Turn off **Disk sharing** before using the card. Use an absolute path on
+the phone. The command takes the rest of the line as the file name.
+
+```sh
+adb push example.pkg89 /data/
+adb shell fw89 install /data/example.pkg89
+adb push update.upd89 /card/
+adb shell fw89 install /card/update.upd89
+```
+
+These commands start installation without a confirmation on the phone.
+A package uses the normal store job, which can close running installed
+apps. The shell waits for the result and returns a nonzero status on failure.
+Firmware goes through the same image, layout, storage and battery checks
+as Files. A successful request starts the updater and disconnects ADB.
+Follow the phone's progress screen through restart. The shell can only
+report whether the updater started. Use Files to install the first build
+that supports this command.
 
 ## Bluetooth PAN
 
@@ -131,6 +152,10 @@ an unbounded stream. Use `adb shell ls` for a human-readable directory listing.
 
 `adb push update.upd89 card/` and `adb push update.upd89 /card/` both write to
 the root of the mounted card. Turn off disk sharing first so the phone owns the card.
+FW89 rejects uploads to an unmounted or shared card. Before replying to the host it
+flushes the file, checks the final name and size and reads back the file to compare its
+CRC-32 with the received bytes. Look for `adb: card push` in the phone log. The Files
+app refreshes open folders when the media scan finishes.
 Older builds require the leading slash. Destinations under `/dev` and paths with
 `..` components are refused. FW89 finishes receiving the file before
 replacing an existing writable file. On sieffs, it moves the old file aside in the same
@@ -188,5 +213,6 @@ ctest --test-dir build/adb-host --output-on-failure
 ```
 
 The `adb` emulator test covers serial and USB, including repeated uploads and byte-for-byte
-readback on the phone filesystem. The EL71 and S66 Bluetooth local network test also opens an
+readback on the phone filesystem, a mounted FAT card on the S75, and the saved USB switches
+across restarts on the S66. The EL71 and S66 Bluetooth local network test also opens an
 authenticated shell through the emulated PAN. See [testing.md](testing.md).

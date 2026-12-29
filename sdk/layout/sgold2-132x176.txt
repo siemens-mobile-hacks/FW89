@@ -1175,9 +1175,11 @@
 .bss libfw89_storaged.a usb_files.c.obj .bss.usb_work 0x7db08 52
 .bss libfw89_storaged.a usb_files.c.obj .bss.work 0x7b030 4268
 .bss libfw89_storaged.a usb_worker.c.obj .bss.debug_usb 0xdd580 8
+.bss libfw89_storaged.a usb_worker.c.obj .bss.dirty 0xdfe84 8
 .bss libfw89_storaged.a usb_worker.c.obj .bss.generation 0x799c0 8
 .bss libfw89_storaged.a usb_worker.c.obj .bss.host 0x798d0 192
 .bss libfw89_storaged.a usb_worker.c.obj .bss.known 0x798b4 8
+.bss libfw89_storaged.a usb_worker.c.obj .bss.preferences 0xdfe8c 8
 .bss libfw89_storaged.a usb_worker.c.obj .bss.present 0x799d0 8
 .bss libfw89_storaged.a usb_worker.c.obj .bss.reported 0x79990 8
 .bss libfw89_storaged.a usb_worker.c.obj .bss.running 0x799d8 8
@@ -1457,6 +1459,7 @@
 .bss libfw89_ui.a port_nuttx.c.obj .bss.round_ms 0x4d74 8
 .bss libfw89_ui.a port_nuttx.c.obj .bss.start 0x4d7c 24
 .bss libfw89_ui.a port_nuttx.c.obj .bss.started_pending 0x4e08 8
+.bss libfw89_ui.a port_nuttx.c.obj .bss.updating 0xdfe94 8
 .bss libfw89_ui.a port_nuttx.c.obj .bss.wake_pending 0x4e10 8
 .bss libfw89_ui.a reminder.c.obj .bss.choice 0x2c9c 8
 .bss libfw89_ui.a reminder.c.obj .bss.d 0x2878 1016
@@ -2331,7 +2334,7 @@
 .data libfw89_storaged.a storaged.c.obj .data.g_paging 0x37e4 28
 .data libfw89_storaged.a usb_files.c.obj .data.reader 0x3838 8
 .data libfw89_storaged.a usb_worker.c.obj .data.lock 0x381c 28
-.data libfw89_storaged.a usb_worker.c.obj .data.share_disks 0xf05c 8
+.data libfw89_storaged.a usb_worker.c.obj .data.preferred 0xf09c 8
 .data libfw89_storaged.a usb_worker.c.obj .data.status 0xf03c 32
 .data libfw89_telephony.a channels.c.obj .data.lock 0x4b38 28
 .data libfw89_telephony.a sms.c.obj .data.lock 0x4ac8 28
@@ -2371,7 +2374,7 @@
 .data libfw89_ui.a panel.c.obj .data.said 0xec58 12
 .data libfw89_ui.a panel.c.obj .data.said#2 0xec64 8
 .data libfw89_ui.a port_nuttx.c.obj .data.adb_lock 0xec88 28
-.data libfw89_ui.a port_nuttx.c.obj .data.cmd 0x136c 68
+.data libfw89_ui.a port_nuttx.c.obj .data.cmd 0xf0a4 76
 .data libfw89_ui.a port_nuttx.c.obj .data.keys_fd 0x13bc 8
 .data libfw89_ui.a port_nuttx.c.obj .data.submit_lock 0xec6c 28
 .data libfw89_ui.a port_nuttx.c.obj .data.wake_fd 0x13b0 12
@@ -4278,6 +4281,7 @@
 .text - fw89_init.dir/src/debug_cmd.c.obj .rodata.sleep_cmd.str1 0x9b670 400
 .text - fw89_init.dir/src/debug_cmd.c.obj .rodata.sleep_l1.str1 0x9b32c 272
 .text - fw89_init.dir/src/debug_cmd.c.obj .rodata.sms_cmd.str1 0x9b014 204
+.text - fw89_init.dir/src/debug_cmd.c.obj .rodata.split.str1 0x4f8dc 12
 .text - fw89_init.dir/src/debug_cmd.c.obj .rodata.stack_all.str1 0x9bde8 152
 .text - fw89_init.dir/src/debug_cmd.c.obj .rodata.stack_check.str1 0x9bbdc 36
 .text - fw89_init.dir/src/debug_cmd.c.obj .rodata.stack_cmd.str1 0x9bff0 52
@@ -4316,7 +4320,7 @@
 .text - fw89_init.dir/src/debug_cmd.c.obj .text.sleep_cmd 0x9b43c 564
 .text - fw89_init.dir/src/debug_cmd.c.obj .text.sleep_l1 0x9b26c 192
 .text - fw89_init.dir/src/debug_cmd.c.obj .text.sms_cmd 0x9ae38 476
-.text - fw89_init.dir/src/debug_cmd.c.obj .text.split 0x9c8d8 64
+.text - fw89_init.dir/src/debug_cmd.c.obj .text.split 0x4f808 212
 .text - fw89_init.dir/src/debug_cmd.c.obj .text.stack_all 0x9bcb4 308
 .text - fw89_init.dir/src/debug_cmd.c.obj .text.stack_check 0x9bb94 72
 .text - fw89_init.dir/src/debug_cmd.c.obj .text.stack_cmd 0x9bf3c 180
@@ -4636,10 +4640,10 @@
 .text - src/adb/sync.c.obj .rodata.adb_sync.str1 0xeabb8 128
 .text - src/adb/sync.c.obj .rodata.fail.str1 0xe8064 12
 .text - src/adb/sync.c.obj .rodata.info.str1 0xe7004 20
-.text - src/adb/sync.c.obj .rodata.install_upload.str1 0x58b1a4 228
+.text - src/adb/sync.c.obj .rodata.install_upload.str1 0x58fd14 316
 .text - src/adb/sync.c.obj .rodata.list.str1 0xe80b8 52
 .text - src/adb/sync.c.obj .rodata.pull.str1 0xe9b94 36
-.text - src/adb/sync.c.obj .rodata.push.str1 0xea068 108
+.text - src/adb/sync.c.obj .rodata.push.str1 0x58fe50 320
 .text - src/adb/sync.c.obj .rodata.transfer.str1 0x579698 104
 .text - src/adb/sync.c.obj .rodata.upload_path.str1 0x58f310 24
 .text - src/adb/sync.c.obj .rodata.write_data.str1 0x579554 12
@@ -4647,19 +4651,21 @@
 .text - src/adb/sync.c.obj .text.copy_plain 0x5794d0 64
 .text - src/adb/sync.c.obj .text.fail 0xe7e60 48
 .text - src/adb/sync.c.obj .text.info 0xe9ae8 172
-.text - src/adb/sync.c.obj .text.install_upload 0x58b088 284
+.text - src/adb/sync.c.obj .text.install_upload 0x58fb9c 376
+.text - src/adb/sync.c.obj .text.installed 0x58fa84 280
 .text - src/adb/sync.c.obj .text.list 0x582178 252
 .text - src/adb/sync.c.obj .text.pull 0xe8b94 152
-.text - src/adb/sync.c.obj .text.push 0xef8ec 392
+.text - src/adb/sync.c.obj .text.push 0x4f228 576
 .text - src/adb/sync.c.obj .text.read_data 0x579700 140
 .text - src/adb/sync.c.obj .text.read_file 0x579560 40
 .text - src/adb/sync.c.obj .text.receive 0xe85b4 60
 .text - src/adb/sync.c.obj .text.reply 0xe7370 52
+.text - src/adb/sync.c.obj .text.same_card 0x58fa0c 56
 .text - src/adb/sync.c.obj .text.send_all 0xe6ea8 60
 .text - src/adb/sync.c.obj .text.transfer 0x579588 272
 .text - src/adb/sync.c.obj .text.upload_path 0x58f248 200
 .text - src/adb/sync.c.obj .text.write_data 0x579520 52
-.text - src/adb/sync.c.obj .text.write_file 0x579510 16
+.text - src/adb/sync.c.obj .text.write_file 0x58fa44 64
 .text - src/adb/transport.c.obj .rodata.adb_control.str1 0xf2a0c 148
 .text - src/adb/transport.c.obj .rodata.adb_verify.str1 0xf28dc 8
 .text - src/adb/transport.c.obj .rodata.pan_output.str1 0xf2418 12
@@ -4681,12 +4687,13 @@
 .text - src/adb/worker.c.obj .rodata.adb_logs.str1 0xf104c 24
 .text - src/adb/worker.c.obj .rodata.listener_control.str1 0xf0028 164
 .text - src/adb/worker.c.obj .text.adb_exit_code 0xf00cc 100
+.text - src/adb/worker.c.obj .text.adb_files_changed 0x4fde8 40
 .text - src/adb/worker.c.obj .text.adb_listener_command 0xf0bc8 140
 .text - src/adb/worker.c.obj .text.adb_logs 0xf18b0 316
 .text - src/adb/worker.c.obj .text.adb_spawn 0x58f514 220
 .text - src/adb/worker.c.obj .text.adb_stop 0xf1000 76
 .text - src/adb/worker.c.obj .text.init_control 0xed894 76
-.text - src/adb/worker.c.obj .text.listener_control 0xf1788 296
+.text - src/adb/worker.c.obj .text.listener_control 0x4fc90 344
 .text - src/adb/worker.c.obj .text.release_worker 0xec7c8 72
 .text - src/adb/worker.c.obj .text.reserve_worker 0xefbac 120
 .text - src/adb/worker.c.obj .text.worker 0xed834 96
@@ -5309,6 +5316,7 @@
 .text far call safefile_commit 0x200bd0 8
 .text far call safefile_mkdirs 0x200bb0 8
 .text far call safefile_recover 0x200bd8 8
+.text far call same_card - src/adb/sync.c.obj 0x201458 8
 .text far call sbc_decode 0x200b18 8
 .text far call sbc_get_frame_size 0x200978 8
 .text far call sbc_probe 0x200798 8
@@ -5341,11 +5349,13 @@
 .text far call start_mediad - fw89_init.dir/src/fw89_main.c.obj 0x200210 8
 .text far call start_rest - fw89_init.dir/src/fw89_main.c.obj 0x2000a8 8
 .text far call start_sound - fw89_init.dir/src/fw89_main.c.obj 0x200028 8
+.text far call start_worker libfw89_storaged.a usb_worker.c.obj 0x201738 8
 .text far call stat 0x2009b8 8
 .text far call statfs 0x2014e8 8
 .text far call stats_get libfw89_sdk_impl.a screenrec.c.obj 0x201688 8
 .text far call step - src/adb/protocol.c.obj 0x201488 8
-.text far call storaged_usb_action 0x2014b8 8
+.text far call storaged_files_changed 0x2014a8 8
+.text far call storaged_usb_debug 0x2014b8 8
 .text far call strcasecmp 0x200b48 8
 .text far call strcat 0x201240 8
 .text far call strchr 0x200998 8
@@ -10074,7 +10084,7 @@
 .text libfw89_app_files.a files.c.obj .text.files_screen_gone 0x3ea480 28
 .text libfw89_app_files.a files.c.obj .text.files_space 0x19eadc 56
 .text libfw89_app_files.a files.c.obj .text.files_subst 0x1a1578 120
-.text libfw89_app_files.a files.c.obj .text.on_event 0x3ea400 32
+.text libfw89_app_files.a files.c.obj .text.on_event 0x58ff90 64
 .text libfw89_app_files.a files.c.obj .text.rescan 0x19d0ec 72
 .text libfw89_app_files.a folder.c.obj .rodata.count_items.str1 0x1a1774 12
 .text libfw89_app_files.a folder.c.obj .rodata.files_folder_def 0x3e647c 28
@@ -18309,12 +18319,15 @@
 .text libfw89_storaged.a usb_files.c.obj .text.unchanged 0x21791c 140
 .text libfw89_storaged.a usb_files.c.obj .text.usb_files_open 0x36228c 1020
 .text libfw89_storaged.a usb_files.c.obj .text.write_to 0x217c20 100
+.text libfw89_storaged.a usb_worker.c.obj .rodata.keys 0x4f7e8 32
 .text libfw89_storaged.a usb_worker.c.obj .rodata.open_disks.str1 0x216dac 68
 .text libfw89_storaged.a usb_worker.c.obj .rodata.paths 0x4969b8 24
 .text libfw89_storaged.a usb_worker.c.obj .rodata.save.str1 0x344e4c 44
+.text libfw89_storaged.a usb_worker.c.obj .rodata.save_preferences.str1 0x4f598 60
 .text libfw89_storaged.a usb_worker.c.obj .rodata.session.str1 0x217138 124
 .text libfw89_storaged.a usb_worker.c.obj .rodata.start_worker.str1 0x344d64 28
-.text libfw89_storaged.a usb_worker.c.obj .rodata.str1 0x34db6c 28
+.text libfw89_storaged.a usb_worker.c.obj .rodata.str1 0x58ffd0 44
+.text libfw89_storaged.a usb_worker.c.obj .rodata.usb_ns 0x4f7d0 24
 .text libfw89_storaged.a usb_worker.c.obj .rodata.wait_for_usb.str1 0x21694c 128
 .text libfw89_storaged.a usb_worker.c.obj .text.all_ejected 0x21662c 72
 .text libfw89_storaged.a usb_worker.c.obj .text.connected 0x216674 64
@@ -18325,17 +18338,18 @@
 .text libfw89_storaged.a usb_worker.c.obj .text.release 0x344a88 56
 .text libfw89_storaged.a usb_worker.c.obj .text.report 0x216b68 312
 .text libfw89_storaged.a usb_worker.c.obj .text.save 0x2169cc 228
+.text libfw89_storaged.a usb_worker.c.obj .text.save_preferences 0x4f510 136
 .text libfw89_storaged.a usb_worker.c.obj .text.save_step 0x344c40 72
 .text libfw89_storaged.a usb_worker.c.obj .text.serve 0x58e9b8 132
 .text libfw89_storaged.a usb_worker.c.obj .text.session 0x58ea3c 948
 .text libfw89_storaged.a usb_worker.c.obj .text.set_phase 0x344c88 36
-.text libfw89_storaged.a usb_worker.c.obj .text.start_worker 0x344cd0 148
+.text libfw89_storaged.a usb_worker.c.obj .text.start_worker 0x4f468 168
 .text libfw89_storaged.a usb_worker.c.obj .text.storaged_usb 0x5828dc 100
-.text libfw89_storaged.a usb_worker.c.obj .text.storaged_usb_action 0x582cbc 252
-.text libfw89_storaged.a usb_worker.c.obj .text.storaged_usb_debug 0x5828a8 52
+.text libfw89_storaged.a usb_worker.c.obj .text.storaged_usb_action 0x4f6a4 300
+.text libfw89_storaged.a usb_worker.c.obj .text.storaged_usb_debug 0x4f5d4 80
 .text libfw89_storaged.a usb_worker.c.obj .text.storaged_usb_finish 0x345698 60
 .text libfw89_storaged.a usb_worker.c.obj .text.storaged_usb_get 0x34560c 48
-.text libfw89_storaged.a usb_worker.c.obj .text.storaged_usb_start 0x3455e4 40
+.text libfw89_storaged.a usb_worker.c.obj .text.storaged_usb_start 0x4f624 128
 .text libfw89_storaged.a usb_worker.c.obj .text.try_usb 0x2171b4 68
 .text libfw89_storaged.a usb_worker.c.obj .text.usb_card_busy 0x345570 40
 .text libfw89_storaged.a usb_worker.c.obj .text.wait_for_usb 0x2166b4 664
@@ -20228,8 +20242,10 @@
 .text libfw89_ui.a panel.c.obj .text.ui_panel_unbuilt 0x3d5eac 36
 .text libfw89_ui.a panel.c.obj .text.ui_sdk_color 0x3d5e44 24
 .text libfw89_ui.a port_nuttx.c.obj .rodata.at 0x445340 8
+.text libfw89_ui.a port_nuttx.c.obj .rodata.command_in.str1 0x4fc84 12
 .text libfw89_ui.a port_nuttx.c.obj .rodata.digits 0x58c968 44
 .text libfw89_ui.a port_nuttx.c.obj .rodata.dpad 0x5583b4 24
+.text libfw89_ui.a port_nuttx.c.obj .rodata.install_command.str1 0x4fabc 240
 .text libfw89_ui.a port_nuttx.c.obj .rodata.key_in.str1 0x1536cc 48
 .text libfw89_ui.a port_nuttx.c.obj .rodata.ks_refresh.str1 0x58e5e0 164
 .text libfw89_ui.a port_nuttx.c.obj .rodata.setup.str1 0x153ae8 64
@@ -20244,7 +20260,7 @@
 .text libfw89_ui.a port_nuttx.c.obj .rodata.wdt_source 0x422738 16
 .text libfw89_ui.a port_nuttx.c.obj .text.adb_event 0x1562ac 184
 .text libfw89_ui.a port_nuttx.c.obj .text.adb_submit 0x153780 84
-.text libfw89_ui.a port_nuttx.c.obj .text.command_in 0x1547ac 156
+.text libfw89_ui.a port_nuttx.c.obj .text.command_in 0x4fbac 216
 .text libfw89_ui.a port_nuttx.c.obj .text.display_event 0x58e684 116
 .text libfw89_ui.a port_nuttx.c.obj .text.draw_badge 0x58b668 516
 .text libfw89_ui.a port_nuttx.c.obj .text.flush_cb 0x58b86c 296
@@ -20253,6 +20269,7 @@
 .text libfw89_ui.a port_nuttx.c.obj .text.flush_wait_cb 0x151670 96
 .text libfw89_ui.a port_nuttx.c.obj .text.frame_copy 0x155c0c 204
 .text libfw89_ui.a port_nuttx.c.obj .text.frame_stale 0x15171c 80
+.text libfw89_ui.a port_nuttx.c.obj .text.install_command 0x4f8e8 468
 .text libfw89_ui.a port_nuttx.c.obj .text.key_in 0x15604c 208
 .text libfw89_ui.a port_nuttx.c.obj .text.ks_key 0x58e320 120
 .text libfw89_ui.a port_nuttx.c.obj .text.ks_refresh 0x58e398 584

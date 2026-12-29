@@ -13,7 +13,7 @@
  * STORAGED_EVT_USB on the same topic has the USB drive's struct storaged_usb_status: at every
  * change of the phase, and a few times a second while its numbers change. STORAGED_REQ_USB answers
  * with it, for a receiver that lost an event. STORAGED_REQ_USB_ACTION asks for a storaged_usb_action.
- * STORAGED_EVT_FILES follows a Bluetooth write or the return of a disk the PC wrote to.
+ * STORAGED_EVT_FILES follows an ADB or Bluetooth write or the return of a disk the PC wrote to.
  *
  * Console lines (test/emu/card_test.py):
  *   storaged: no card answered (cd <high|low>)

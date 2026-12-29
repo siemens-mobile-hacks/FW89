@@ -19,6 +19,10 @@
 #include <unistd.h>
 
 #include <bus/bus.h>
+#ifdef FW89_DIAGNOSTICS
+#include <fw89/system/store.h>
+#include <fw89/system/update.h>
+#endif
 #include <platform/cpu.h>
 #include <platform/display.h>
 #include <platform/gfxstats.h>
@@ -121,6 +125,7 @@ static struct {
 	char **argv;
 #ifdef FW89_DIAGNOSTICS
 	char *reply;
+	bool installing;
 #endif
 } cmd = {.mx = PTHREAD_MUTEX_INITIALIZER, .cv = PTHREAD_COND_INITIALIZER};
 static bool started_pending; /* ui_started() waits on cmd.cv until the UI thread took it */
@@ -577,6 +582,52 @@ void ui_port_bus_in(bool services) {
 
 #ifdef FW89_DIAGNOSTICS
 #include <strings.h>
+#define REPLY_SIZE 8192
+
+/* Store jobs use the UI thread to close running modules. Poll while the
+ * regular UI loop runs and keep the shell waiting for the final result. */
+static int install_command(void) {
+	static bool updating;
+	const char *path = cmd.argc == 2 ? cmd.argv[1] : "";
+	const char *ext = strrchr(path, '.');
+	char name[48], why[160] = "";
+	unsigned percent;
+	const char *step;
+	int ret;
+	if (!cmd.installing) {
+		if (!ext || (strcmp(ext, ".pkg89") && strcasecmp(ext, ".upd89")) ||
+		        (strncmp(path, "/data/", 6) && strncmp(path, "/card/", 6)) || strstr(path, "/../")) {
+			snprintf(cmd.reply, REPLY_SIZE, "install: FAIL use /data/ or /card/ FILE.pkg89 or FILE.upd89\n");
+			return 2;
+		}
+		if (updating || fw89_store_job_get(name, sizeof(name), &percent, &step) == 1) {
+			snprintf(cmd.reply, REPLY_SIZE, "install: FAIL busy\n");
+			return 1;
+		}
+		if (!strcasecmp(ext, ".upd89")) {
+			const char *reason;
+			ret = fw89_update_install(path, &reason);
+			updating = !ret;
+			snprintf(cmd.reply, REPLY_SIZE, "install: %s%s\n", ret ? "FAIL " : "",
+			        ret ? reason : "update starting");
+			return ret ? 1 : 0;
+		}
+		ret = fw89_store_job_start(FW89_STORE_JOB_INSTALL, path);
+		if (ret) {
+			snprintf(cmd.reply, REPLY_SIZE, "install: FAIL cannot start (%d)\n", ret);
+			return 1;
+		}
+		cmd.installing = true;
+	}
+	if (fw89_store_job_get(name, sizeof(name), &percent, &step) == 1)
+		return 0;
+	cmd.installing = false;
+	if (fw89_store_job_end(&ret, why, sizeof(why)))
+		ret = -EIO;
+	snprintf(cmd.reply, REPLY_SIZE, "install: %s %s\n", ret ? "FAIL" : "OK", why);
+	return ret ? 1 : 0;
+}
+
 static struct {
 	bool pending;
 	uint16_t *frame;
@@ -672,14 +723,19 @@ static void command_in(void) {
 	}
 	if (cmd.pending) {
 #ifdef FW89_DIAGNOSTICS
-		if (cmd.reply)
-			ui_console_capture(cmd.reply, 8192);
-#endif
-		cmd.ret = ui_core_command(cmd.argc, cmd.argv);
-#ifdef FW89_DIAGNOSTICS
-		if (cmd.reply)
+		if (cmd.reply && !strcmp(cmd.argv[0], "install")) {
+			cmd.ret = install_command();
+			if (cmd.installing) {
+				pthread_mutex_unlock(&cmd.mx);
+				return;
+			}
+		} else if (cmd.reply) {
+			ui_console_capture(cmd.reply, REPLY_SIZE);
+			cmd.ret = ui_core_command(cmd.argc, cmd.argv);
 			ui_console_capture(NULL, 0);
+		} else
 #endif
+			cmd.ret = ui_core_command(cmd.argc, cmd.argv);
 		fflush(stdout);
 		cmd.pending = false;
 		pthread_cond_broadcast(&cmd.cv);
@@ -874,6 +930,10 @@ static void *ui_thread(void *arg) {
 		                        {.fd = bus ? bus_fd(bus) : -1, .events = POLLIN},
 		                        {.fd = wake_fd[0], .events = POLLIN}};
 		uint32_t until = ui_tick_min(next == LV_NO_TIMER_READY ? UI_TICK_NONE : next, tick);
+#ifdef FW89_DIAGNOSTICS
+		if (cmd.installing)
+			until = ui_tick_min(until, 100);
+#endif
 		if (redraw_all)
 			until = 0;
 		/* Without the pipe a command can't wake the thread: it looks every 50 ms, as it did. */
@@ -950,7 +1010,7 @@ int ui_command(int argc, char *argv[]) {
 }
 #ifdef FW89_DIAGNOSTICS
 int ui_adb_command(int argc, char *argv[]) {
-	char *reply = calloc(8192, 1);
+	char *reply = calloc(REPLY_SIZE, 1);
 	if (!reply)
 		return -ENOMEM;
 	int rc = submit_command(argc, argv, reply);

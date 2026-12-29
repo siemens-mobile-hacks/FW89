@@ -267,6 +267,10 @@ void files_media_changed(struct files *f, const char *path) {
 
 static void on_event(const struct fw89_event *ev, void *ctx) {
 	struct files *f = ctx;
+	/* An external write (including an ADB push) triggers a library scan
+	 * without a card change. Refresh a folder already open in Files. */
+	if (ev->type == FW89_EV_MEDIA && ev->u.media.library && !files_busy(f))
+		files_refresh(f);
 	if (ev->type != FW89_EV_CARD || ev->u.card.state == f->card)
 		return;
 	f->card = ev->u.card.state;
@@ -282,7 +286,7 @@ static int files_create(fw89_app *app) {
 	f->app = app;
 	f->card = st.card;
 	fw89_app_set_data(app, f);
-	f->sub = fw89_subscribe(app, FW89_EV_MASK(FW89_EV_CARD), on_event, f);
+	f->sub = fw89_subscribe(app, FW89_EV_MASK(FW89_EV_CARD) | FW89_EV_MASK(FW89_EV_MEDIA), on_event, f);
 	if (!fw89_screen_push(app, &files_drives_def, NULL))
 		return -ENOMEM;
 	return 0;

@@ -5,6 +5,7 @@ import argparse
 import io
 import os
 from pathlib import Path
+import shutil
 import struct
 import subprocess
 import sys
@@ -13,7 +14,7 @@ import zlib
 
 from PIL import Image
 from keys_test import role_keys
-from usb_test import (FW89, FW89IMG, Host, Phone, ROOT, data_image, emu, obex_test,
+from usb_test import (FW89, FW89IMG, Host, Phone, ROOT, console, data_image, emu, obex_test,
                       SGOLD, make_flash, stock_accessory, usb_ip_port)
 
 sys.path.insert(0, str(ROOT / 'tools'))
@@ -91,7 +92,7 @@ def connect(port):
     assert op == b'CNXN' and b'FW89' in data, data
 
 
-def check(port, screen=False):
+def check(port, screen=False, card=False, install=False):
     connect(port)
 
     def command(index, cmd):
@@ -121,6 +122,14 @@ def check(port, screen=False):
 
     assert b'Firmware:' in command(1, b'shell:fw89 help')
     assert b'ui-state:' in command(6, b'shell:fw89 ui-state')
+    if install:
+        invalid = [(b'bad.upd89', 1), (b'bad.pkg89', 1), (b'bad.bin', 2)]
+        for index, (name, code) in enumerate(invalid, 40):
+            failure = command(index, b'shell,v2,raw:fw89 install /data/test folder/' + name)
+            assert b'install: FAIL' in failure and failure.endswith(b'\x03\x01\0\0\0' + bytes([code])), failure
+        success = command(43, b"shell,v2,raw:fw89 install '/data/test folder/ssh.pkg89'")
+        assert b'install: OK' in success and success.endswith(b'\x03\x01\0\0\0\0'), success
+        print('adb: installed package and refused bad package and firmware', flush=True)
     # A stalled log consumer must not block another shell.
     send(port, b'OPEN', 2, 0, b'shell:fw89 dmesg -w\0')
     op, logs, _, _ = read(port)
@@ -188,6 +197,15 @@ def check(port, screen=False):
             content.extend(data)
 
     assert b'fw89_main:' in receive(b'data/fw89var/logs/dmesg.log')
+    if card:
+        path = b'/card/FW89-123456789_SGOLD.upd89'
+        # Fit a SYNC message in a single UART frame (1024 bytes).
+        data = bytes(range(256)) * 2 + b'end'
+        request(b'SEND', path + b',33188', struct.pack('<4sI', b'DATA', len(data)) +
+                data + b'DONE' + bytes(4))
+        assert take(8) == b'OKAY' + bytes(4)
+        assert receive(path) == data
+        print('adb: verified upload to the mounted FAT card passed', flush=True)
     # sieffs rejects rename over an existing file, unlike the host filesystem.
     path = b'data/adb test.bin'
     # Exercise back-to-back full USB messages and a final short packet.
@@ -204,6 +222,39 @@ def check(port, screen=False):
     assert b'alive' in command(32, b'shell:echo alive')
     if screen:
         assert command(5, b'shell,v2,raw:input keyevent UP') == b'\x03\x01\0\0\0\0'
+
+
+def check_saved_switches(phone, device, connector, keys):
+    """Boot the same flash with disk sharing off, then with both functions off."""
+    name = phone.name
+    for adb in (True, False):
+        emu.stop(name, quiet=True)
+        shutil.copyfile(phone.run_dir / 'flash.bin', phone.flash)
+        emu.start(name, device, phone.flash, serial=True, accessory='data-cable',
+                  usb_ip='127.0.0.1:0', rw=True, sim=emu.sim_args('none'))
+        phone.wait(0, 'fw89_main: ui 0')
+        console(phone, 'fw89 adb status')
+        phone.wait(0, f'adb: usb={int(adb)}', 10)
+        console(phone, 'fw89 test-cfg trace=1')
+        phone.wait(0, 'test-cfg: OK', 10)
+        emu.monitor(name, connector + 'usb-cable')
+        phone.wait(0, 'ui: shown usb/usb', 20)
+        emu.phone_sleep(name, 1)
+        if not adb:
+            assert 'usb: pull-up requested' not in phone.serial()
+            emu.key(name, keys['center'])  # re-enable ADB from charge only
+        phone.wait(0, 'usb: ADB attached', 10)
+        usb = USB(usb_ip_port(name), disks=False)
+        try:
+            usb.adb_in, usb.adb_out = usb.in_ep, usb.out_ep
+            connect(usb)
+            if adb:
+                emu.key(name, keys['center'])
+                phone.wait(0, 'usb: detached', 10)
+                emu.phone_sleep(name, 2)
+        finally:
+            usb.sock.close()
+    print('adb: ADB only and charge only survived restart, switches still usable', flush=True)
 
 
 def main():
@@ -224,6 +275,11 @@ def main():
         if a.board in SGOLD:
             tree = Path(work) / 'data'
             tree.mkdir()
+            folder = tree / 'test folder'
+            folder.mkdir()
+            for suffix in ('upd89', 'pkg89', 'bin'):
+                (folder / f'bad.{suffix}').write_bytes(b'bad')
+            shutil.copy(ROOT / 'build/sgold/packages/ssh.pkg89', folder)
             for folder in range(8):
                 path = tree / str(folder)
                 path.mkdir()
@@ -236,8 +292,14 @@ def main():
                             *data_image.args(a.board, fmap)], check=True)
             data_image.install_default_packages(a.board, flash, fmap)
         phone = Phone(a, flash)
+        card = None
+        if a.board == 's75':
+            card = Path(work) / 'card.img'
+            subprocess.run(['mkfs.fat', '-F', '16', '-C', card, '16384'], check=True)
         try:
-            emu.start(a.name, device, flash, serial=True, accessory='data-cable', usb_ip='127.0.0.1:0')
+            emu.start(a.name, device, flash, serial=True, accessory='data-cable',
+                      usb_ip='127.0.0.1:0', rw=a.board in SGOLD, sdcard=card,
+                      sim=emu.sim_args('none') if a.board in SGOLD else ())
             phone.wait(0, 'fw89_main: ui 0')
             if a.board in SGOLD:
                 with adb_bridge.serial.Serial(str(phone.run_dir / 'serial.pty'), 115200, timeout=.02) as port:
@@ -250,7 +312,7 @@ def main():
                 print('adb: UART v2 negotiation and heartbeat passed', flush=True)
             serial = Serial(phone)
             try:
-                check(serial)
+                check(serial, card=card is not None)
                 print('adb: UART shell and log passed', flush=True)
                 serial.port.write(b'\xff' * 8)
                 emu.phone_sleep(a.name, 0.3)
@@ -282,11 +344,14 @@ def main():
                 emu.monitor(a.name, connector + 'data-cable')
                 phone.wait(pos, 'usb: detached')
                 emu.phone_sleep(a.name, 2)
+                console(phone, 'fw89 test-cfg trace=1')
+                phone.wait(pos, 'test-cfg: OK', 10)
+                pos = len(phone.serial())
                 emu.monitor(a.name, connector + 'usb-cable')
                 phone.wait(pos, 'usb: ADB attached')
                 usb = USB(usb_ip_port(a.name), adb=True)
                 try:
-                    emu.phone_sleep(a.name, .15)
+                    phone.wait(pos, 'ui: shown usb/usb', 10)
                     # emu.key normally waits an extra half-second after release.
                     # Press Centre before this short emulated scan can finish.
                     keys = role_keys(a.board)
@@ -303,10 +368,11 @@ def main():
                 usb = USB(usb_ip_port(a.name), disks=False)
                 try:
                     usb.adb_in, usb.adb_out = usb.in_ep, usb.out_ep
-                    check(usb, screen=True)
+                    check(usb, screen=True, install=True)
                 finally:
                     usb.sock.close()
                 print('adb: stopped listing and reconnected with ADB only', flush=True)
+                check_saved_switches(phone, device, connector, keys)
         finally:
             emu.stop(a.name, quiet=True)
     print('PASS ADB serial, USB, shell, logs, screen and key')

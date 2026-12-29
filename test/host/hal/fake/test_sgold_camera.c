@@ -32,6 +32,7 @@ static uint64_t now;
 static int locked, clock_on;
 static bool dma_fails, no_line, frozen, too_large, endless, missing, deaf_memory;
 static bool missed_end, truncated, red_patch, lost_tail;
+static bool skip_frame, noisy_large;
 static uint64_t picture_due;
 static unsigned vsync_reads;
 static bool scaler_reset, converter_reset;
@@ -88,6 +89,10 @@ static void make_view(void) {
 	CHECK(right < 640 && bottom < 480);
 	bool raw = big() && reg[0x240] == 0x8100;
 	if (raw) {
+		if (skip_frame) {
+			skip_frame = false;
+			return;
+		}
 		CHECK_INT(reg[0x980], 0);
 		CHECK_INT(reg[0x930], 0);
 		CHECK_INT(reg[0x940], 0x85);
@@ -98,6 +103,8 @@ static void make_view(void) {
 			if (raw && lost_tail && y + n > bottom)
 				return;
 			uint16_t p = raw ? (((x + y) & 255) << 8) | 0x80 : scene(x, y);
+			if (raw && noisy_large && n == 2)
+				p = (y / n) & 1 ? 0x1234 : 0xfedc;
 			if (raw && red_patch && y == top && x < left + 2 * n)
 				p = x == left ? 0x4c55 : 0x4cff;
 			CHECK(at + 1 < MEMORY_BYTES);
@@ -596,6 +603,20 @@ static int take_raw(void *ctx, unsigned width, unsigned height, camera_pair_fn p
 	return 0;
 }
 
+static int take_small(void *ctx, unsigned width, unsigned height, camera_pair_fn pair, void *pair_ctx) {
+	uint8_t y0[128], y1[128], cb[64], cr[64];
+	CHECK_INT(width, 128);
+	CHECK_INT(height, 96);
+	if (width != 128)
+		return -EINVAL;
+	pair(pair_ctx, 0, y0, y1, cb, cr);
+	CHECK_INT(y0[2], 10);
+	CHECK_INT(y1[2], 15);
+	CHECK_INT(cb[1], 128);
+	*(bool *)ctx = true;
+	return 0;
+}
+
 static unsigned pairs;
 static int take_picture(void *ctx, unsigned width, unsigned height, camera_pair_fn pair, void *pair_ctx) {
 	uint8_t y0[176], y1[176], cb[88], cr[88];
@@ -731,7 +752,8 @@ int main(void) {
 	troubles("s65");
 	troubles("cx65");
 
-	/* S66: no sensor edge, two fresh single frames, then a lost JPEG end event. */
+	/* S66: no sensor edge. Keep the live single-frame path across the
+	 * normal light checks, a lost frame and consecutive photographs. */
 	CHECK(phone_is("s66"));
 	no_line = true;
 	CHECK_INT(camera_open(), 0);
@@ -742,6 +764,14 @@ int main(void) {
 	memset(memory, 0, sizeof(memory));
 	check_view(0);
 	CHECK(!picture_due);
+	for (unsigned i = 0; i < 48; i++) {
+		sensor[0] = i & 1 ? 0xff : 0;
+		check_view(0);
+		CHECK_INT(hal_sgold_camera()->mode, SIECAMERA_MODE_PREVIEW);
+	}
+	skip_frame = true;
+	check_view(0);
+	CHECK(!skip_frame);
 	red_patch = true;
 	static uint16_t preview[132 * 99];
 	CHECK_INT(camera_view(preview, 132, 99), 0);
@@ -754,20 +784,18 @@ int main(void) {
 	check_view(0);
 	CHECK_INT(stills, 0);
 	reg[0xa02] = 0x80;
-	missed_end = true;
-	vsync_reads = 0;
-	CHECK_INT(camera_jpeg_file(0, 0, 80, take_file, &got), 0);
-	CHECK_INT(vsync_reads, 3);
-	CHECK(got.same && got.n == sizeof(file));
-	CHECK_INT(reg[0xa02], 0x80);
-	truncated = true;
 	got.n = 0;
 	CHECK_INT(camera_jpeg_file(0, 0, 80, take_file, &got), -ENOTSUP);
-	CHECK_INT(hal_sgold_camera_fifo_bytes(), 584);
+	CHECK_INT(stills, 0);
 	CHECK_INT(got.n, 0);
 	CHECK_INT(reg[0xa02], 0x80);
 	CHECK_INT(reg[0x100], 1);
 	bool encoded = false;
+	noisy_large = true;
+	CHECK_INT(camera_picture(0, 0, CAMERA_FLASH_OFF, take_small, &encoded), 0);
+	CHECK(encoded);
+	noisy_large = encoded = false;
+	check_view(0);
 	lost_tail = true;
 	CHECK_INT(camera_picture(0, 0, CAMERA_FLASH_OFF, take_raw, &encoded), -EIO);
 	CHECK(!encoded);
@@ -777,6 +805,15 @@ int main(void) {
 	CHECK(encoded);
 	red_patch = false;
 	check_view(0);
+	closed_cleanly();
+
+	/* A missed encoder end event still permits a complete file. */
+	CHECK(phone_is("s65"));
+	CHECK_INT(camera_open(), 0);
+	check_view(0);
+	missed_end = true;
+	CHECK_INT(camera_jpeg_file(0, 0, 80, take_file, &got), 0);
+	CHECK(got.same && got.n == sizeof(file));
 	closed_cleanly();
 
 	/* A chip that reports 16 MB: no photo, and nothing past the buffer is read for the log. */
