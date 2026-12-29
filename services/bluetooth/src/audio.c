@@ -964,9 +964,12 @@ static unsigned slower_step(const struct stream *s, size_t mtu, bool repeated) {
 /* Judge a shortfall only with a long queue and a busy controller. */
 static bool adapt(struct stream *s, unsigned queued, size_t mtu) {
 	uint32_t t = now_ms();
-	if (queued < SHORT_QUEUE)
+	/* At one buffer per AAC frame there is no lower step. Keep
+	 * measuring delivery through bursts of two queued frames, common
+	 * at 48 kHz even when the controller is idle between packets. */
+	if (queued < SHORT_QUEUE || (s->aac && s->slower))
 		s->behind = false;
-	if (queued >= LONG_QUEUE && !s->behind) {
+	else if (queued >= LONG_QUEUE && !s->behind) {
 		s->behind = true;
 		s->clear = false;
 		watch(s, t);

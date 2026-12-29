@@ -1072,7 +1072,12 @@ static void test_aac_packets(unsigned rate, unsigned limit) {
 		avdtp_wait();
 		bool raised = false;
 		for (unsigned i = 0; i < 45; i++) {
-			assert(!bt_audio_write(pcm, 2048));
+			/* At 48 kHz the producer sometimes delivers a pair of frames
+			 * together. The link still drains one per packet on time. */
+			if (rate != 48000 || i % 4 != 3)
+				assert(!bt_audio_write(pcm, 2048));
+			if (rate == 48000 && i % 4 == 2)
+				assert(!bt_audio_write(pcm, 2048));
 			unsigned n = aac_packet(count++);
 			assert(i >= 20 || n <= 315);
 			raised |= n > 315;
