@@ -173,7 +173,7 @@ endif()
 
 # Registry order for the SDK and Other. Keypad positions live in ui/appmgr/appmgr.c.
 set(FW89_APP_ORDER music files apps agave j2me terminal messages simmenu developer settings about pictures video viewer
-	calculator calendar notes converter date_calc stopwatch countdown alarm calls recorder disk_usage gallery world_time contacts shortcuts)
+	calculator calendar notes converter date_calc stopwatch countdown alarm calls recorder screenrec disk_usage gallery world_time contacts shortcuts)
 set_property(GLOBAL PROPERTY FW89_APPS)
 if(FW89_BOARD MATCHES "^(sgold2-240x320|el71|e71)$")
 	set(FW89_DIRECT_CAMERA ON)
@@ -227,7 +227,7 @@ if(FW89_PACKAGED_APPS STREQUAL "default")
 	if(FW89_RAMBOOT AND NOT FW89_SGOLD_SHELL)
 		set(FW89_PACKAGED j2me)
 	elseif(NOT FW89_SGOLD_SHELL)
-		set(FW89_PACKAGED music j2me pictures video viewer pdfviewer archives camera calculator calendar notes converter date_calc stopwatch countdown alarm gallery world_time recorder disk_usage)
+		set(FW89_PACKAGED music j2me pictures video viewer pdfviewer archives camera calculator calendar notes converter date_calc stopwatch countdown alarm gallery world_time recorder screenrec disk_usage)
 	else()
 		set(FW89_PACKAGED)
 	endif()
@@ -367,7 +367,7 @@ endif()
 if(FW89_SGOLD_FULL AND FW89_RAMBOOT)
 	# Keep room for Music on the 8 MiB cable target. Java's package loads there, but leaves too
 	# little memory for a MIDlet's heap (doc/java.md, "MIDlet heap on the S66").
-	list(REMOVE_ITEM found usb j2me terminal video calculator calendar notes converter date_calc stopwatch countdown alarm gallery world_time recorder disk_usage)
+	list(REMOVE_ITEM found usb j2me terminal video calculator calendar notes converter date_calc stopwatch countdown alarm gallery world_time recorder screenrec disk_usage)
 endif()
 if(NOT TARGET fw89_bluetooth)
 	list(REMOVE_ITEM found btreceive)

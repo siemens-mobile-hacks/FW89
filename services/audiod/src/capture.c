@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: MIT */
 #include <errno.h>
+#include <stdatomic.h>
 #include <pthread.h>
 #include <stdbool.h>
 #include <stddef.h>
@@ -213,5 +214,75 @@ uint32_t audiod_capture_dropped(struct audiod_capture *c) {
 	pthread_mutex_lock(&c->mu);
 	uint32_t n = c->dropped;
 	pthread_mutex_unlock(&c->mu);
+	return n;
+}
+
+#define MONITOR_SIZE 32000
+static struct {
+	pthread_mutex_t lock;
+	atomic_int mode;
+	int16_t *ring;
+	unsigned phase, rd, used;
+} monitor = {.lock = PTHREAD_MUTEX_INITIALIZER};
+
+int audiod_monitor_start(bool mix) {
+	pthread_mutex_lock(&monitor.lock);
+	int err = 0;
+	if (monitor.mode)
+		err = -EBUSY;
+	else {
+		if (!mix)
+			monitor.ring = malloc(MONITOR_SIZE * sizeof(int16_t));
+		if (!mix && !monitor.ring)
+			err = -ENOMEM;
+		else {
+			monitor.phase = monitor.rd = monitor.used = 0;
+			monitor.mode = mix ? 2 : 1;
+		}
+	}
+	pthread_mutex_unlock(&monitor.lock);
+	return err;
+}
+void audiod_monitor_stop(void) {
+	pthread_mutex_lock(&monitor.lock);
+	monitor.mode = 0;
+	free(monitor.ring);
+	monitor.ring = NULL;
+	monitor.used = 0;
+	pthread_mutex_unlock(&monitor.lock);
+}
+bool audiod_monitor_active(void) {
+	return monitor.mode != 0;
+}
+bool audiod_monitor_mix(void) {
+	return monitor.mode == 2;
+}
+
+void audiod_monitor_put(const int16_t *pcm, size_t frames, unsigned rate) {
+	if (monitor.mode != 1 || !rate)
+		return;
+	pthread_mutex_lock(&monitor.lock);
+	for (size_t i = 0; monitor.ring && i < frames; i++) {
+		monitor.phase += 16000;
+		while (monitor.phase >= rate) {
+			monitor.phase -= rate;
+			if (monitor.used < MONITOR_SIZE) {
+				monitor.ring[(monitor.rd + monitor.used++) % MONITOR_SIZE] =
+				        (int16_t)(((int)pcm[2 * i] + pcm[2 * i + 1]) / 2);
+			}
+		}
+	}
+	pthread_mutex_unlock(&monitor.lock);
+}
+size_t audiod_monitor_get(int16_t *pcm, size_t n) {
+	pthread_mutex_lock(&monitor.lock);
+	if (n > monitor.used)
+		n = monitor.used;
+	for (size_t i = 0; i < n; i++) {
+		pcm[i] = monitor.ring[monitor.rd];
+		monitor.rd = (monitor.rd + 1) % MONITOR_SIZE;
+	}
+	monitor.used -= n;
+	pthread_mutex_unlock(&monitor.lock);
 	return n;
 }

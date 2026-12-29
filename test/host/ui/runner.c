@@ -749,6 +749,13 @@ uint32_t ui_port_us(void) {
 	return now_ms * 1000u;
 }
 
+bool ui_port_record(bool active, unsigned indicator, bool paused, unsigned seconds) {
+	(void)active;
+	(void)indicator;
+	(void)paused;
+	(void)seconds;
+	return true;
+}
 const uint16_t *ui_port_frame(uint32_t *frames) {
 	*frames = 0;
 	return NULL;

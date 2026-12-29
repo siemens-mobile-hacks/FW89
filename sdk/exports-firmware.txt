@@ -190,3 +190,10 @@ unsetenv
 vdprintf
 waitpid
 zalloc
+
+# Screen recorder (fw89/system/screenrec.h).
+fw89_screenrec_start
+fw89_screenrec_stop
+fw89_screenrec_poll
+fw89_screenrec_hide
+fw89_screenrec_shortcut

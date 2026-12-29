@@ -723,6 +723,7 @@ bool ui_editor_insert(fw89_screen *s, const char *sym);
 const struct mt *ui_editor_mt(fw89_screen *s);
 const struct mt *ui_term_mt(fw89_screen *s);
 void ui_symbols_open(fw89_screen *s);
+bool ui_editor_secret(fw89_screen *s);
 /* Whether s is a prose editor. */
 bool ui_editor_prose(fw89_screen *s);
 /* The terminal body (ui/widgets/terminal.c). */
@@ -852,6 +853,7 @@ void ui_pin_required(bool required);
 bool ui_pin_key(const struct fw89_key *k);
 void ui_pin_result(uint8_t result, uint8_t tries);
 uint32_t ui_layer_tick(void);
+void ui_toast_dismiss(void);
 void ui_layer_close_transient(void);
 bool ui_layer_transient(void);
 void ui_layer_rebuild(void);

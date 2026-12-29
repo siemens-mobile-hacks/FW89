@@ -493,7 +493,7 @@ static bool direct_eq_supported(const struct player *p) {
 }
 
 static bool direct_wanted(const struct player *p) {
-	return p->cfg.out->direct_granule && !p->no_direct &&
+	return !audiod_monitor_active() && p->cfg.out->direct_granule && !p->no_direct &&
 	       (eq_flat(p) || direct_eq_supported(p)) && p->beep_req < 0 &&
 	       !audiod_beep_active(&p->beep) &&
 	       (!p->cfg.out->direct_ready || p->cfg.out->direct_ready(p->cfg.out_ctx));
@@ -1568,6 +1568,7 @@ static void midi_wireless_step(struct player *p, unsigned rate) {
 		uint16_t gain = output_gain(p);
 
 		pthread_mutex_unlock(&p->mu);
+		audiod_monitor_put(p->blk, words / 2, rate);
 		audiod_gain(p->blk, words, gain);
 		for (size_t i = 0; i < words && !err;) {
 			size_t n = out->block(p->cfg.out_ctx);
@@ -1766,6 +1767,41 @@ static void capture_move(struct player *p) {
 		capture_end(p, err);
 }
 
+/* Capture owns the DSP. Advance decoded PCM from the microphone clock
+ * without starting a second hardware route. Called with mu held. */
+static void capture_mix(struct player *p, int16_t *pcm, unsigned n) {
+	if (p->state != AUDIOD_PLAYING || p->midi || p->at_end || p->drop)
+		return;
+	pass_marks(p);
+	if (p->pi.direct) {
+		leave_direct(p, false);
+		return;
+	}
+	unsigned rate = p->pi.out_rate;
+	if (!rate)
+		return;
+	unsigned hz = audiod_capture_rate(p->cap_on);
+	unsigned frames = (rate * n + hz / 2) / hz;
+	if (!frames)
+		return;
+	size_t got = playable(p, frames);
+	size_t at = (size_t)(p->rd % p->ring_frames);
+	for (unsigned i = 0; i < n; i++) {
+		unsigned j = i * frames / n;
+		if (j >= got)
+			break;
+		size_t k = 2 * ((at + j) % p->ring_frames);
+		pcm[i] = (int16_t)((2 * (int)pcm[i] + p->ring[k] + p->ring[k + 1]) / 4);
+	}
+	p->rd += got;
+	p->back = p->rd;
+	dec_fill_check(p, rate);
+	pthread_cond_broadcast(&p->dec_cv);
+	if (p->eos && p->rd >= p->eos_at)
+		end_of_track(p);
+	deliver(p);
+}
+
 static void capture_block(struct player *p) {
 	int16_t pcm[AUDIOD_CAPTURE_BLOCK_MAX];
 	uint64_t t_us = 0;
@@ -1773,6 +1809,11 @@ static void capture_block(struct player *p) {
 
 	pthread_mutex_unlock(&p->mu);
 	int n = p->cfg.out->capture_read(p->cfg.out_ctx, pcm, audiod_capture_block(c), &t_us, 100);
+	if (n > 0 && audiod_monitor_mix()) {
+		pthread_mutex_lock(&p->mu);
+		capture_mix(p, pcm, (unsigned)n);
+		pthread_mutex_unlock(&p->mu);
+	}
 	if (n > 0)
 		audiod_capture_put(c, pcm, (size_t)n, t_us);
 	pthread_mutex_lock(&p->mu);
@@ -2077,7 +2118,8 @@ static void *output_main(void *arg) {
 		}
 		bool live = !play || (p->cur && p->cur->feed);
 
-		if (direct && p->eq.active && !direct_eq_supported(p) && leave_direct(p, false))
+		if (direct && (audiod_monitor_active() || (p->eq.active && !direct_eq_supported(p))) &&
+		        leave_direct(p, false))
 			continue;
 
 		/* Leaving direct output seeks the decoder and empties the PCM
@@ -2226,6 +2268,7 @@ static void *output_main(void *arg) {
 		audiod_eq_process(&p->eq, p->blk, got);
 		if (audiod_beep_active(&p->beep))
 			audiod_beep_mix(&p->beep, p->blk, frames);
+		audiod_monitor_put(p->blk, frames, rate);
 		audiod_gain(p->blk, frames * 2, gain);
 		uint32_t t1 = audiod_now_us();
 		int err = p->cfg.out->write(p->cfg.out_ctx, p->blk, frames * 2);

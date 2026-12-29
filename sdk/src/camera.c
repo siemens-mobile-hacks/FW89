@@ -8,6 +8,7 @@
 #include <fw89/settings.h>
 #include <fw89/system/camera.h>
 #include <platform/camera.h>
+#include "recording.h"
 #include <platform/fastmem.h>
 #ifdef FW89_HAS_CAMERA
 #include <stdio.h>
@@ -400,6 +401,7 @@ static void record_free(void) {
 	aacenc_close(rec.aac);
 	free(rec.work);
 	fastmem_release(rec.fast);
+	recording_release();
 	memset(&rec, 0, sizeof(rec));
 }
 
@@ -425,9 +427,13 @@ int fw89_camera_record_start(unsigned size, int fd, unsigned flags) {
 	        .pwrite = rec_pwrite,
 	        .ctx = &rec.fd};
 	size_t work_size = enc_rec_work(&c, FRAGMENT);
+	if (!recording_claim())
+		return -EBUSY;
 	rec.work = malloc(work_size);
-	if (!rec.work)
+	if (!rec.work) {
+		recording_release();
 		return -ENOMEM;
+	}
 	/* Sound first, so the first picture finds the sound from before it. */
 	rec.sound = fw89_audio_capture_start(SOUND_RATE, SOUND_MS, &rec.mic);
 	if (rec.sound) {

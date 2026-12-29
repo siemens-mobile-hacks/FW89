@@ -25,6 +25,7 @@
 #include <fw89/program.h>
 #include <fw89/sim_menu.h>
 #include <fw89/system/camera.h>
+#include <fw89/system/screenrec.h>
 #include <fw89/system/idle.h>
 #include <fw89/system/store.h>
 #include <fw89/system/target.h>
@@ -1985,7 +1986,48 @@ static void release_pressed(void) {
 	}
 }
 
+static bool zero_down, zero_long, screenrec_command;
+
+bool fw89_screenrec_shortcut(void) {
+	return screenrec_command;
+}
+
+#ifndef FW89_SGOLD_SHELL
+static struct fw89_key last_key;
+static uint32_t key_at;
+static bool collecting, first_sample = true;
+int fw89_screenrec_poll(
+        bool paused, unsigned indicator, bool keys, struct fw89_screenrec_stats *stats) {
+	fw89_screen *s = ui_front();
+	bool blocked = ui_status.locked || ui_dial_shown || ui_sysmodal_get() == UI_SYS_PIN ||
+	               ui_editor_secret(s);
+	if (ui_sysmodal_get() == UI_SYS_SHUTDOWN || ui_call_live() || ui_ring_on())
+		return -EINTR;
+	if (first_sample) {
+		first_sample = false;
+		ui_toast_dismiss();
+	}
+	paused |= blocked;
+	collecting = keys && !paused;
+	if (!collecting || sw_open)
+		last_key.type = 0;
+	uint32_t count;
+	const uint16_t *px = paused || sw_open ? NULL : ui_port_frame(&count);
+	int err = fw89_screenrec_update(
+	        px, paused, stats, last_key.type && ui_ms() - key_at < 550 ? &last_key : NULL);
+	if (!ui_port_record(true, indicator, paused, stats->ms / 1000))
+		return -ENOMEM;
+	return err;
+}
+void fw89_screenrec_hide(void) {
+	collecting = false;
+	first_sample = true;
+	last_key.type = 0;
+	ui_port_record(false, 0, false, 0);
+}
+#endif
 static void sw_open_now(void) {
+	zero_down = false;
 	release_pressed();
 	struct fw89_app *run[APP_MAX + 1];
 	unsigned n = running(run);
@@ -2052,6 +2094,33 @@ static void sw_key(const struct fw89_key *k) {
 	bool press = k->type == FW89_KEY_PRESS;
 	if (sw_s->ov != UI_OV_NONE) {
 		ui_screen_key(sw_s, k);
+		return;
+	}
+	if (!UI_SHELL_ONLY && k->code == FW89_KC_NUM0) {
+		/* Keep all repeats and the release away from the foreground app. */
+		if (press) {
+			zero_down = true;
+			zero_long = false;
+		} else if (k->type == FW89_KEY_LONG)
+			zero_long = true;
+		if (!zero_down || k->type != FW89_KEY_RELEASE)
+			return;
+		zero_down = false;
+		bool pause = zero_long;
+		sw_open = false;
+		show_front();
+		if (pause && !fw89_app_running("screenrec"))
+			return;
+		if (ui_app_background("screenrec")) {
+			ui_error_show(ui_tr("ui.unavailable"));
+			return;
+		}
+		struct fw89_app *a = ui_app_running("screenrec");
+		if (a && a->def->open) {
+			screenrec_command = true;
+			a->def->open(a, pause ? "pause" : "toggle");
+			screenrec_command = false;
+		}
 		return;
 	}
 	if (k->type == FW89_KEY_LONG && k->code == FW89_KC_HASH) {
@@ -2747,6 +2816,7 @@ unsigned ui_appmgr_presses(void) {
 
 void ui_appmgr_keys_lost(void) {
 	presses++;
+	zero_down = false;
 	held_hash.down = held_star.down = false;
 	for (int role = 0; role < FW89_ROLE_COUNT; role++)
 		held_role[role].down = false;
@@ -2775,6 +2845,15 @@ static bool at_once(const struct held *h, const struct fw89_key *k) {
 void ui_appmgr_key(const struct fw89_key *raw) {
 	unload_closed(); /* the keys of one loop round come without a tick between them */
 	struct fw89_key k = *raw;
+#ifndef FW89_SGOLD_SHELL
+	if (collecting && !sw_open && !ui_status.locked && ui_sysmodal_get() == UI_SYS_NONE &&
+	        !ui_dial_shown && !ui_editor_secret(ui_front()) &&
+	        raw->role != FW89_ROLE_APP_SWITCHER &&
+	        (raw->type == FW89_KEY_PRESS || raw->type == FW89_KEY_LONG)) {
+		last_key = *raw;
+		key_at = ui_ms();
+	}
+#endif
 	struct held *h = held_key(raw);
 	bool held = false;
 	if (unlocked_by && raw->code == unlocked_by) {

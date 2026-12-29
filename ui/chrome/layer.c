@@ -1481,6 +1481,9 @@ enum ui_sysmodal ui_sysmodal_get(void) {
 }
 
 void ui_shutdown_show(bool restart, int step) {
+	fw89_app *recorder = ui_app_running("screenrec");
+	if (recorder)
+		fw89_app_close(recorder);
 	if (L.modal != UI_SYS_SHUTDOWN) {
 		ui_app_pause_front();
 		ui_editor_keep_words(ui_front());
@@ -1603,15 +1606,19 @@ uint32_t ui_layer_tick(void) {
 	return next;
 }
 
-/* With hold=1 nothing times out; the next key closes what would have. */
-void ui_layer_close_transient(void) {
-	if (!ui_test.hold)
-		return;
+void ui_toast_dismiss(void) {
 	if (L.toast_shown) {
 		L.toast_shown = false;
 		drop(&L.toast_obj);
 		ui_changed();
 	}
+}
+
+/* With hold=1 nothing times out; the next key closes what would have. */
+void ui_layer_close_transient(void) {
+	if (!ui_test.hold)
+		return;
+	ui_toast_dismiss();
 	if (L.hud_shown) {
 		L.hud_shown = false;
 		drop(&L.hud_obj);

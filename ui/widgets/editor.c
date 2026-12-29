@@ -361,6 +361,10 @@ const struct mt *ui_editor_mt(fw89_screen *s) {
 	return e ? &e->m : NULL;
 }
 
+bool ui_editor_secret(fw89_screen *s) {
+	return s && s->editor && s->editor->secret;
+}
+
 bool ui_editor_prose(fw89_screen *s) {
 	struct ui_editor *e = ed_of(s);
 	return e && e->prose;

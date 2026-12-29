@@ -23,6 +23,15 @@ extern "C" {
 
 struct audiod_capture;
 
+/* Screen recording: stereo output to a bounded mono 16 kHz ring, or
+ * decoded media mixed on the microphone clock for a duplex recording. */
+int audiod_monitor_start(bool mix);
+void audiod_monitor_stop(void);
+bool audiod_monitor_active(void);
+bool audiod_monitor_mix(void);
+void audiod_monitor_put(const int16_t *pcm, size_t frames, unsigned rate);
+size_t audiod_monitor_get(int16_t *pcm, size_t n);
+
 /* A capture at rate Hz (at most 16000) holding up to blocks blocks; NULL without memory. The
    caller holds its one reference. */
 struct audiod_capture *audiod_capture_create(unsigned int rate, unsigned int blocks);

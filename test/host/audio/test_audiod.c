@@ -3137,6 +3137,26 @@ static void test_capture_timeout(void) {
 	CHECK(mic_starts == 1);
 	audiod_capture_unref(c);
 
+	/* A silent microphone plus decoded media must deliver non-silent PCM. */
+	make_wav("screen.wav", 3.0, 48000, 2);
+	CHECK_INT(audiod_monitor_start(true), 0);
+	c = audiod_capture_create(8000, 8);
+	m.u.capture.capture = (uintptr_t)c;
+	CHECK_INT(call(ui, AUDIOD_REQ_CAPTURE, &m, sizeof(m.u.capture), NULL), 0);
+	CHECK_INT(audiod_client_open(ui, wpath("screen.wav"), 0, 0, 1, CALL_MS), 0);
+	bool heard = false;
+	for (unsigned i = 0; i < 100 && !heard; i++) {
+		long count = audiod_capture_read(c, pcm, AUDIOD_CAPTURE_BLOCK_MAX, &t, WAIT_MS);
+		CHECK(count > 0);
+		for (long j = 0; j < count; j++)
+			heard |= pcm[j] != 0;
+	}
+	CHECK(heard);
+	CHECK_INT(call(ui, AUDIOD_REQ_CAPTURE_STOP, NULL, 0, NULL), 0);
+	audiod_monitor_stop();
+	audiod_capture_unref(c);
+	CHECK_INT(call(ui, AUDIOD_REQ_STOP, NULL, 0, NULL), 0);
+
 	/* An ordinary STOP leaves a recording alone; the switch-off's ends it and waits for the save. */
 	c = audiod_capture_create(8000, 4);
 	m.u.capture.capture = (uintptr_t)c;

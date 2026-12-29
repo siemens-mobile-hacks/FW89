@@ -686,6 +686,36 @@ grid available. A diagonal mark indicates an unreadable image. Scanning
 and decoding run on a worker below the UI priority. The index and current
 page live in memory only.
 
+### Screen recorder
+
+Other → Screen recorder is a removable app. Start recording returns to the previous screen.
+The default delay is three seconds. In Running apps, release `0` to start immediately or stop
+and save. Hold `0` to pause or resume. Back and END keep a recording running. Closing the
+recorder saves it. The recording screen shows duration, file size and free space.
+
+Recordings lists clips from both drives with the newest first. Centre opens Video. Options →
+Show in Files selects the clip in File Explorer for sending, renaming, details and deletion.
+The folder is `Videos/Screen recordings`. Automatic storage chooses the card when mounted,
+otherwise the phone. A chosen drive never silently redirects a recording to another drive.
+
+The defaults are MP4, normal quality, original size, sound off, key display off and a red dot.
+AVI, half size, microphone, internal sound and mixed sound are available. The encoder drops
+work when busy and skips duplicate frames for up to a second. Smaller pictures are padded
+to the next 16-pixel boundary. Key display adds pressed keys to the clip only. The dot or
+timer is drawn on the panel after the clean screen copy. A direct hardware surface can cover
+the indicator. Hardware-converted video and camera layers can leave the last recorded image
+on screen until RGB drawing resumes.
+
+The switcher is omitted. Keypad lock, the system SIM PIN prompt, the dialler and native
+secret editors suspend capture. Applications that draw their own fields must be treated
+as visible. A call, shutdown, low battery, removal of the recording drive or less than
+1 MiB free ends recording. A removed card can lose the unfinished fragment.
+
+Internal sound follows audiod's decoded PCM path. DSP-only tones and synthesizers bypass
+that path. In mixed mode the microphone owns the DSP and clocks the media mix. Decoded
+media goes into the file with the microphone while the speaker is silent.
+`test/emu/screenrec_test.py` exercises the switcher, saved clip and player.
+
 ### Voice recorder
 
 Other → Voice recorder (`apps/recorder/`) is a preinstalled, removable package. It records the

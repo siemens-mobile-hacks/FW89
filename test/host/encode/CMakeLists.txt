@@ -49,3 +49,12 @@ target_link_libraries(encode_recmux PRIVATE fw89_aacenc m)
 add_test(NAME encode.rec COMMAND "${FW89_PYTHON}" -I "${CMAKE_CURRENT_SOURCE_DIR}/check_rec.py"
 	$<TARGET_FILE:encode_recmux> "${CMAKE_CURRENT_BINARY_DIR}/rec")
 set_tests_properties(encode.rec PROPERTIES SKIP_RETURN_CODE 77)
+
+fw89_encode_tool(test_screenrec screenrec.c "${FW89_ROOT}/sdk/src/screenrec.c"
+	"${FW89_ROOT}/services/audiod/src/capture.c")
+target_include_directories(test_screenrec PRIVATE "${FW89_ROOT}/sdk/include"
+	"${FW89_ROOT}/services/audiod/include")
+target_link_libraries(test_screenrec PRIVATE fw89_aacenc m pthread)
+add_test(NAME encode.screenrec COMMAND "${FW89_PYTHON}" -I "${CMAKE_CURRENT_SOURCE_DIR}/check_screenrec.py"
+	$<TARGET_FILE:test_screenrec> "${CMAKE_CURRENT_BINARY_DIR}")
+set_tests_properties(encode.screenrec PROPERTIES SKIP_RETURN_CODE 77)

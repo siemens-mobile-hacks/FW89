@@ -693,6 +693,7 @@ emu_tests() {
 	emu_test disk-usage 'el71 s75' '^(FAIL|PASS)' test/emu/disk_usage_test.py --no-build
 	# The voice recorder: pause, background, play, rename, delete, a call, the card pulled, the power
 	# cut; every file on the card decodes, on the EL71 with the tone the microphone heard
+	emu_test screenrec 'el71 s75 c81' '^(screenrec|FAIL|PASS)' test/emu/screenrec_test.py --no-build
 	emu_test recorder 'el71 s75 c81' '^(recorder_test|FAIL|PASS)' test/emu/recorder_test.py --no-build
 	emu_test terminal 'el71 s75 s68 c81' '^(ui-bench|FAIL|PASS)' \
 		test/emu/uidemo.py --no-build --walk test/ui/terminal.walk

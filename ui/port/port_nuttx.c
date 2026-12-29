@@ -233,6 +233,70 @@ const uint16_t *ui_port_frame(uint32_t *frames) {
 	return fc.px && !fc.stale_rows ? fc.px : NULL;
 }
 
+/* Apply only to the panel transfer, after saving the unmarked RGB pixels. */
+static struct {
+	unsigned mode, seconds;
+	bool paused, owned;
+} badge;
+
+bool ui_port_record(bool active, unsigned indicator, bool paused, unsigned seconds) {
+	if (active && !fc.px) {
+		fc.px = malloc((size_t)UI_SCREEN_W * UI_SCREEN_H * 2);
+		if (!fc.px)
+			return false;
+		badge.owned = true;
+		frame_stale();
+		lv_obj_invalidate(lv_screen_active());
+	} else if (!active && badge.owned) {
+		free(fc.px);
+		fc.px = NULL;
+		badge.owned = false;
+	}
+	unsigned mode = active && indicator < 2 ? indicator + 1 : 0;
+	if (mode != badge.mode || paused != badge.paused || (mode == 2 && badge.seconds != seconds)) {
+		badge.mode = mode;
+		badge.seconds = seconds;
+		badge.paused = paused;
+		lv_area_t area = {UI_SCREEN_W / 2 - 16, 0, UI_SCREEN_W / 2 + 16, 10};
+		lv_obj_invalidate_area(lv_screen_active(), &area);
+	}
+	return true;
+}
+
+static void draw_badge(const lv_area_t *a, uint16_t *px) {
+	static const unsigned digits[] = {
+	        0x7b6f, 0x2492, 0x73e7, 0x73cf, 0x5bc9, 0x79cf, 0x79ef, 0x7249, 0x7bef, 0x7bcf};
+	unsigned sec = badge.seconds;
+	unsigned num[] = {sec / 600 % 10, sec / 60 % 10, sec / 10 % 6, sec % 10};
+	int left = UI_SCREEN_W / 2 - (badge.mode == 2 ? 14 : 4);
+	for (int y = 0; y < 9; y++) {
+		if (y + 1 < a->y1 || y + 1 > a->y2)
+			continue;
+		for (int x = 0; x < (badge.mode == 2 ? 28 : 9); x++) {
+			if (left + x < a->x1 || left + x > a->x2)
+				continue;
+			uint16_t color = 0;
+			if (x < 9) {
+				bool ink = badge.paused ? (x == 2 || x == 3 || x == 5 || x == 6) && y > 0 && y < 8
+				                        : (x - 4) * (x - 4) + (y - 4) * (y - 4) <= 10;
+				if (ink)
+					color = badge.paused ? 0xffe0 : 0xf800;
+			} else if (y >= 2 && y <= 6) {
+				int z = x - 9;
+				if (z == 8 || z == 9)
+					color = z == 8 && (y == 3 || y == 5) ? 0xffff : 0;
+				else {
+					if (z > 9)
+						z -= 2;
+					if (z < 16 && z % 4 < 3 &&
+					        (digits[num[z / 4]] & (1u << (14 - (y - 2) * 3 - z % 4))))
+						color = 0xffff;
+				}
+			}
+			px[(y + 1 - a->y1) * (a->x2 - a->x1 + 1) + left + x - a->x1] = color;
+		}
+	}
+}
 static void flush_done(int status, void *arg) {
 	(void)status;
 	flushing = false;
@@ -343,9 +407,14 @@ static void flush_cb(lv_display_t *disp, const lv_area_t *a, uint8_t *px) {
 			LAG_COUNT_FRAME();
 	}
 	uint32_t t0 = gfx_now();
+	if (badge.mode && a->y1 <= 9) {
+		frame_copy(a->x1, a->y1, a->x2, a->y2, (const uint16_t *)px);
+		draw_badge(a, (uint16_t *)px);
+	}
 	if (display_flush_async(a->x1, a->y1, a->x2, a->y2, (const uint16_t *)px, flush_done, disp) < 0)
 		flush_done(-1, disp);
-	frame_copy(a->x1, a->y1, a->x2, a->y2, (const uint16_t *)px);
+	if (!badge.mode || a->y1 > 9)
+		frame_copy(a->x1, a->y1, a->x2, a->y2, (const uint16_t *)px);
 	if (flush_last)
 		fc.frames++;
 	if (ks.drawing) {

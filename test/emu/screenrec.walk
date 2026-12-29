@@ -1,0 +1,39 @@
+# SPDX-License-Identifier: MIT
+status-bar aside
+cfg noanim=1 hold=1 clock=14:41 date=2026-12-07 lang=en theme=dark
+status batt=100 charging=0
+ui app-open screenrec
+expect screenrec/screenrec
+key down
+key down
+key center
+expect screenrec/screenrec+sheet
+key soft_right
+key up
+key up
+key end
+expect home
+key app_switcher
+expect switcher
+key 0
+expect home
+sleep 3
+key center
+sleep 2
+key app_switcher
+key 0:long
+sleep 2
+key app_switcher
+key 0:long
+sleep 2
+key app_switcher
+key 0
+sleep 2
+ui app-open screenrec
+expect screenrec/screenrec+toast
+key down
+key center
+expect screenrec/screenclips
+key center
+expect video/video
+sleep 2

@@ -510,7 +510,9 @@ static int handle(struct service *s, const struct bus_msg *req, size_t size,
 		return -EINVAL;
 	if (req->h.type == AUDIOD_REQ_BEEP && (m->u.value & 0xFF) == AUDIOD_BEEP_CALL_ALARM)
 		return call_alarm(s);
-	if (s->in_call || player_capturing(s->pl)) {
+	bool media = req->h.type == AUDIOD_REQ_PATH || req->h.type == AUDIOD_REQ_OPEN ||
+	             req->h.type == AUDIOD_REQ_PLAY || req->h.type == AUDIOD_REQ_FEED;
+	if (s->in_call || (player_capturing(s->pl) && !(media && audiod_monitor_mix()))) {
 		switch (req->h.type) {
 			case AUDIOD_REQ_CAPTURE:
 			case AUDIOD_REQ_PATH:
@@ -707,7 +709,8 @@ static int handle(struct service *s, const struct bus_msg *req, size_t size,
 			struct audiod_capture *c = audiod_claim_capture(m->u.capture.capture);
 			if (!c)
 				return -ECANCELED;
-			player_stop(s->pl);
+			if (!audiod_monitor_mix())
+				player_stop(s->pl);
 			err = player_capture(s->pl, c);
 			audiod_capture_unref(c);
 			return err;
