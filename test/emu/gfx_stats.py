@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
-"""Per-frame graphics cost by stage ("fw89 gfx-stats", debug image) in the emulator, for the
-display-path spike (doc/display-path.md). Boots the debug image with game.jar (a
+"""Per-frame graphics cost by stage ("fw89 gfx-stats", image) in the emulator, for the
+display-path spike (doc/display-path.md). Boots the image with game.jar (a
 GameCanvas redrawing the whole screen every 50 ms) and a card with view.mp4 (240 x 180, 15
 frames/s), then for each prototype setting ("fw89 gfx-proto"):
   - idle: the idle screen for IDLE_S (the clock's tick and the status bar);
@@ -92,8 +92,7 @@ def main():
     if not base:
         sys.exit(f'gfx_stats: set FW89_FULLFLASH_{a.board.upper()} or --base')
     if not a.no_build:
-        uidemo.run([sys.executable, ROOT / 'tools/fw89.py', 'build', '--board', a.board,
-                    '--debug'])
+        uidemo.run([sys.executable, ROOT / 'tools/fw89.py', 'build', '--board', a.board])
     out = ROOT / 'build/check' / f'gfx-stats-{a.board}'
     shutil.rmtree(out, ignore_errors=True)
     (out / 'clips').mkdir(parents=True)
@@ -116,7 +115,7 @@ def main():
     card = out / 'card.img'
     video_test.make_card(card, out / 'clips')
     flash = out / 'flash.bin'
-    uidemo.run([sys.executable, ROOT / 'tools/fw89.py', 'flash', '--board', a.board, '--debug',
+    uidemo.run([sys.executable, ROOT / 'tools/fw89.py', 'flash', '--board', a.board,
                 '--base', Path(base).resolve(), '--data-dir', out / 'data', '--no-samples',
                 '--out', flash])
     import tomllib

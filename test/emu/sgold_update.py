@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: MIT
-"""update_test.py's cases for the SGOLD phones (doc/updates.md "SGOLD"): the debug image over a copy
+"""update_test.py's cases for the SGOLD phones (doc/updates.md "SGOLD"): the image over a copy
 of the phone's stock, the update made by tools/sgold/update.py, and the stock's restart at the end
 (tools/re/stock_restart.py's steps), after which the phone starts from the flash as it was left.
 
@@ -71,7 +71,7 @@ def sgold_test(base_class, failed, old, new):
             super().__init__(a)
             # The user's keys on the emulated S66 and S65: the left and right soft key, down.
             self.left, self.right, self.down = 'f1', 'f2', 'down'
-            self.image = (ROOT / 'build/sgold-132x176-debug/fw89-sgold-132x176.img').read_bytes()
+            self.image = (ROOT / 'build/sgold-132x176/fw89-sgold-132x176.img').read_bytes()
 
         def new_image(self, name=None, needs=contract.NEEDS_START, extra=4096, small=False):
             """Changed as another build is: a string, more bytes at the end, a new header. SMALL: mostly

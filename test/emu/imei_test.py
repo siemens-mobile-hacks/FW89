@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: MIT
 """The IMEI from the flash's OTP, and *#06# (doc/hw/imei.md; doc/ui/README.md, "About").
 
-FW89's debug image on the board's fullflash (the S75's and C81's twice), each time with the IMEI and ESN the
+FW89's image on the board's fullflash (the S75's and C81's twice), each time with the IMEI and ESN the
 emulator builds the OTP from given explicitly (never the phone's own: the sidecar is ignored):
   1. A test IMEI (001010123456780, test TAC 00101): the boot's "imei: <digits> (otp <pr1|secsi>,
      cfi <set>)" line has exactly it; *#06# typed in the dialler (no Call press) opens About,
@@ -118,7 +118,7 @@ def one_run(a, flash, name, device, label, failures):
 def eeprom_imei(board, base):
     """The fullflash's own IMEI from its EELITE 76, as FW89 must find it (never printed)."""
     data = Path(base).read_bytes()
-    gen = ROOT / 'build' / f'{board}-debug' / 'gen'
+    gen = ROOT / 'build' / board / 'gen'
     hi, lo, keys = imei_cipher.check(board, data, gen)
     regions = imei_cipher._regions(board, gen)
     at, size = regions['EELITE']
@@ -160,9 +160,9 @@ def eeprom_run(a, flash, base, name, failures):
 
 def check(a, base):
     failures = []
-    out = ROOT / 'build' / f'{a.board}-debug'
+    out = ROOT / 'build' / a.board
     if not a.no_build:
-        run([sys.executable, str(ROOT / 'tools/fw89.py'), 'build', '--board', a.board, '--debug'])
+        run([sys.executable, str(ROOT / 'tools/fw89.py'), 'build', '--board', a.board])
     flash = out / 'flash-test-imei.bin'
     run([FW89IMG, 'build-flash', '--flashmap', out / 'gen/flashmap.json', '--base', base,
          '--image', out / f'fw89-{a.board}.img', '--out', flash] +

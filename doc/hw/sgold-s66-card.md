@@ -545,7 +545,7 @@ numbers, counts and rates are decimal. "Tick" is the stock OS tick of
 
 ## Seen on the owner's S66
 
-Readings of FW89's RAM-boot and release builds on one phone. The names of the bits are in facts 43
+Readings of FW89's RAM-boot and builds on one phone. The names of the bits are in facts 43
 and 44.
 
 | Condition | Readings |

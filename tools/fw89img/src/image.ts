@@ -3,7 +3,7 @@
 // binary` would make it, but with gaps filled with 0xFF), with the header filled in.
 import { execFileSync } from 'node:child_process';
 import { type Board, REPO_ROOT, imageRoom, imageRoomText, regionOf } from './board.ts';
-import { type HeaderFields, FLAG_DEBUG, FLAG_DIRTY, HEADER_END, checkImage, versionNumber, writeHeader } from './header.ts';
+import { type HeaderFields, FLAG_DIRTY, HEADER_END, checkImage, versionNumber, writeHeader } from './header.ts';
 import { fail, hex, view } from './util.ts';
 
 const PT_LOAD = 1;
@@ -91,7 +91,7 @@ export function makeImage(board: Board, elf: Elf, fields: HeaderFields): Uint8Ar
 	return image;
 }
 
-export function headerFields(options: { version?: string; gitId?: string; dirty?: boolean; debug?: boolean }): HeaderFields {
+export function headerFields(options: { version?: string; gitId?: string; dirty?: boolean }): HeaderFields {
 	let { gitId, dirty } = gitState();
 	if (options.gitId !== undefined) {
 		if (!/^[0-9a-fA-F]{1,8}$/.test(options.gitId))
@@ -104,6 +104,6 @@ export function headerFields(options: { version?: string; gitId?: string; dirty?
 	return {
 		fwVersion: versionNumber(options.version ?? '0.0.0'),
 		gitId,
-		flags: (dirty ? FLAG_DIRTY : 0) | (options.debug ? FLAG_DEBUG : 0),
+		flags: dirty ? FLAG_DIRTY : 0,
 	};
 }

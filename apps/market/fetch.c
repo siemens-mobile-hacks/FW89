@@ -36,12 +36,12 @@ struct fetch {
 	struct url url;
 	fw89_tls *tls;     /* from the handshake to the end of the fetch */
 	uint32_t received; /* fw89_tls_received() when last looked at */
-#ifdef FW89_DEBUG
+#ifdef FW89_DIAGNOSTICS
 	uint32_t t0, t_dns, t_connect, t_tls, t_request, t_answer; /* the timeline's milestones */
 #endif
 };
 
-#ifdef FW89_DEBUG
+#ifdef FW89_DIAGNOSTICS
 #define MILESTONE(f, m) ((f)->m = now_ms())
 #else
 #define MILESTONE(f, m) ((void)0)
@@ -617,7 +617,7 @@ static void *run(void *arg) {
 				err = 0;
 				break;
 			}
-#ifdef FW89_DEBUG
+#ifdef FW89_DIAGNOSTICS
 			if (!f->t_answer)
 				MILESTONE(f, t_answer);
 #endif
@@ -721,7 +721,7 @@ out:
 	}
 	if (fd >= 0)
 		close(fd);
-#ifdef FW89_DEBUG
+#ifdef FW89_DIAGNOSTICS
 	{
 		uint32_t end = now_ms();
 #define SINCE(m) (f->m ? (int)(f->m - f->t0) : -1)

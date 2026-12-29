@@ -423,7 +423,7 @@ static void sample(uint32_t now) {
 #endif
 }
 
-#ifdef FW89_DEBUG
+#ifdef FW89_DIAGNOSTICS
 /* A faked value: start the gauge again from the next reading. */
 static void resample(uint32_t now) {
 	gauge_reset(&P.gauge);
@@ -980,7 +980,7 @@ static int set_setting(int id, int32_t value, uint32_t now) {
 }
 
 static int fake(int id, int32_t value, uint32_t now) {
-#ifdef FW89_DEBUG
+#ifdef FW89_DIAGNOSTICS
 	if (id == POWERD_FAKE_EVENTS) {
 		struct power_charger_event ev = {(uint32_t)value, charger_now()};
 		publish(POWERD_EVT_CHARGER, &ev, sizeof(ev));
@@ -1319,7 +1319,7 @@ int powerd_start(void) {
 		bus_subscribe(P.bus, BUS_TOPIC_TELEPHONY);
 	}
 	powerd_io_start(P.bus);
-#ifdef FW89_DEBUG
+#ifdef FW89_DIAGNOSTICS
 	if (fakes_cfg(&P.fake))
 		reason = POWER_START_CHARGER;
 #endif
@@ -1423,7 +1423,7 @@ void powerd_wait_normal(void) {
 	pthread_mutex_unlock(&P.lock);
 }
 
-#ifdef FW89_DEBUG
+#ifdef FW89_DIAGNOSTICS
 /* The thread's stack high-water mark (NuttX's /proc/self/stack), after the deepest steps of a
    switch-off or restart; restart_test.py checks it. */
 static void stack_report(bool restart) {
@@ -1506,7 +1506,7 @@ static void wind_down(const char *reason, bool restart) {
 	watchdog_beat(P.wdt);
 	sync();
 	watchdog_beat(P.wdt);
-#ifdef FW89_DEBUG
+#ifdef FW89_DIAGNOSTICS
 	stack_report(restart);
 #endif
 }

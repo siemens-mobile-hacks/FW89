@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: MIT
 """Packages run from the card without installing them (doc/apps-store.md, "Without installing").
 
-Boots build/<board>-debug/ with an empty apps area, or with --ram the RAM-boot image (which leaves
+Boots build/<board>/ with an empty apps area, or with --ram the RAM-boot image (which leaves
 Java and FFmpeg out), and a card with packages:
   - Files opens j2me.pkg89: the choice of Run and Install (installed images only:
     build/check/memory-<case>/open.png), Run loads it; a MIDlet then runs on it;
@@ -112,10 +112,10 @@ def main():
 
     roles = tomllib.loads((ROOT / f'boards/{a.board}.toml').read_text())['keys']
     keys = {r: QEMU_KEYS[roles[r]] for r in ('center', 'soft_left', 'soft_right', 'down')}
-    if not a.no_build and not run(PY, 'tools/fw89.py', 'build', '--board', a.board, '--debug',
+    if not a.no_build and not run(PY, 'tools/fw89.py', 'build', '--board', a.board,
                                   *(['--ram'] if a.ram else [])):
         sys.exit(f'FAIL {case}: memory-packages: the build failed')
-    build = ROOT / (f'build/{a.board}-ram-debug' if a.ram else f'build/{GEN[a.board]}-debug')
+    build = ROOT / (f'build/{a.board}-ram' if a.ram else f'build/{GEN[a.board]}')
     work = Path(tempfile.mkdtemp(prefix='memory-packages-'))
     try:
         card = work / 'card'
@@ -124,7 +124,7 @@ def main():
             shutil.copy(build / f'packages/{f}.pkg89', card)
         shutil.copy(ROOT / 'test/java/hello.jar', card)
         # The installed image's: the RAM-boot image has this app built in.
-        calculator = ROOT / f'build/{GEN[a.board]}-debug/packages/calculator.elf'
+        calculator = ROOT / f'build/{GEN[a.board]}/packages/calculator.elf'
         calculator = a.ram and calculator.exists() and calculator
         ex = build / 'sdk/examples'
         shutil.copy(ex / 'counter.elf', card)
@@ -147,7 +147,7 @@ def main():
             flash = Path(os.environ[f'FW89_FULLFLASH_{a.board.upper()}'])
         else:
             flash = work / 'flash.bin'
-            if not run(PY, 'tools/fw89.py', 'flash', '--board', a.board, '--debug',
+            if not run(PY, 'tools/fw89.py', 'flash', '--board', a.board,
                        '--no-samples', '--no-default-packages', '--out', flash):
                 sys.exit(f'FAIL {case}: memory-packages: the flash failed')
         try:

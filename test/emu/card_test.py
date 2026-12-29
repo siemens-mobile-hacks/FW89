@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: MIT
 """Acceptance runs of the memory card (doc/hw/mmci.md) in the emulator, for one board.
 
-Builds FW89's debug image (unless --no-build) and the card fixtures (test/fixtures/card/gen.py),
+Builds FW89's image (unless --no-build) and the card fixtures (test/fixtures/card/gen.py),
 then runs, each on a fresh boot:
   nocard   no --sdcard: "storaged: no card" before "fw89_main: bus OK", /card absent,
            "fw89 card info" says none, no FAIL or error line;
@@ -35,7 +35,7 @@ then runs, each on a fresh boot:
            again, the other files are whole and a new one can be written;
   cut      the phone's power cut during writes and format: every start afterwards mounts the
            card, the files that were there before and those a finished write left are whole;
-  stack    the debug build's stack checks (services/init/src/debug_cmd.h): "fw89 stack fill 4096"
+  stack    the build's stack checks (services/init/src/debug_cmd.h): "fw89 stack fill 4096"
            prints the high-water warning and the phone goes on; "fw89 stack fill 128" reaches
            into the CONFIG_STACKCHECK_MARGIN bytes and the margin check stops the phone
            ("PANIC stack overflow: <thread> ...", NuttX patch 0008).
@@ -609,7 +609,7 @@ def main():
     p.add_argument('--board', required=True, choices=['el71', 's75', 'c81', *SGOLD])
     p.add_argument('--base', help='fullflash (default: $FW89_FULLFLASH_<BOARD>)')
     p.add_argument('--name', help='emulator instance (default: card-<board>)')
-    p.add_argument('--no-build', action='store_true', help='use the existing debug image')
+    p.add_argument('--no-build', action='store_true', help='use the existing image')
     p.add_argument('--only', help=f'comma-separated steps of {",".join(STEPS)}')
     a = p.parse_args()
     base = a.base or os.environ.get(f'FW89_FULLFLASH_{a.board.upper()}')
@@ -625,14 +625,14 @@ def main():
             sys.exit(f'card_test: unknown step {s}')
 
     if not a.no_build:
-        run(FW89 + ['build', '--board', 'sgold-132x176' if sgold else a.board, '--debug'])
-    out = ROOT / 'build' / f'{a.board}-debug'
+        run(FW89 + ['build', '--board', 'sgold-132x176' if sgold else a.board])
+    out = ROOT / 'build' / a.board
     work = ROOT / 'build' / f'card-test-{a.board}'
     shutil.rmtree(work, ignore_errors=True)
     work.mkdir(parents=True)
     flash = work / 'flash.bin'
     if sgold:
-        image = ROOT / 'build/sgold-132x176-debug/fw89-sgold-132x176.img'
+        image = ROOT / 'build/sgold-132x176/fw89-sgold-132x176.img'
         package(a.board, Path(base).read_bytes(), image.read_bytes(), flash)
     else:
         run([FW89IMG, 'build-flash', '--flashmap', out / 'gen/flashmap.json', '--base',

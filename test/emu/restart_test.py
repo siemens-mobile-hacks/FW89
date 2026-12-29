@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: MIT
 """Restart in the emulator, on one board (doc/hw/watchdog.md facts 24-34, D20).
 
-  ram:   the RAM-boot debug payload loaded over the cable (FW89_RAM_LOADER). Restart
+  ram:   the RAM-boot payload loaded over the cable (FW89_RAM_LOADER). Restart
          from the idle screen's Phone menu (EL71, S68; the S75's RAM boot has no display, so
          `fw89 restart` there). Afterwards the stock firmware starts from the flash: the boot ROM
          runs again (SCU_BOOT_FLAG = 1) and the stock takes PM_WADOG over (0x0D00, 0x0F00).
@@ -10,7 +10,7 @@
          seconds. Reject a PMIC switch-off request, rapid shutdown loop or second reset.
          The S75 check ends at takeover. --sdcard keeps the card attached across reset.
          Watchdog activity alone cannot prove that the SD hook or the UI ran.
-  flash: the debug flash image; `fw89 restart`, then FW89 starts again ("fw89_main: start") and doesn't
+  flash: the flash image; `fw89 restart`, then FW89 starts again ("fw89_main: start") and doesn't
          record the turn-off before the restart a second time (watchdog.md fact 35).
 
 Both modes wait for an active virtual SIM and check the SIM deactivation and rail
@@ -280,7 +280,7 @@ def restart_console(phone):
 
 def ram(a, base, failures):
     name = f'{a.name}-ram'
-    payload = ROOT / f'build/{a.board}-ram-debug/fw89-{a.board}.bin'
+    payload = ROOT / f'build/{a.board}-ram/fw89-{a.board}.bin'
     if not payload.exists():
         raise Failed(f'{payload.relative_to(ROOT)} does not exist (build it, or drop --no-build)')
     phone = Phone(name, a.board)
@@ -324,9 +324,9 @@ def ram(a, base, failures):
 
 def flash(a, base, failures):
     name = f'{a.name}-flash'
-    out = ROOT / 'build' / f'{a.board}-debug'
+    out = ROOT / 'build' / a.board
     image = out / f'flash-{name}.bin'
-    run([sys.executable, str(ROOT / 'tools/fw89.py'), 'flash', '--board', a.board, '--debug',
+    run([sys.executable, str(ROOT / 'tools/fw89.py'), 'flash', '--board', a.board,
          '--base', str(Path(base).resolve()), '--out', image])
     phone = Phone(name, a.board)
     run(EMU + ['start', name, '--device', f'siemens-{a.board}', '--flash', image, '--serial',
@@ -371,9 +371,9 @@ def main():
     modes = a.mode or ['ram', 'flash']
     if not a.no_build:
         if 'ram' in modes:
-            run([sys.executable, 'tools/fw89.py', 'build', '--board', a.board, '--ram', '--debug'])
+            run([sys.executable, 'tools/fw89.py', 'build', '--board', a.board, '--ram'])
         if 'flash' in modes:
-            run([sys.executable, 'tools/fw89.py', 'build', '--board', a.board, '--debug'])
+            run([sys.executable, 'tools/fw89.py', 'build', '--board', a.board])
     result = 0
     for mode in modes:
         failures = []

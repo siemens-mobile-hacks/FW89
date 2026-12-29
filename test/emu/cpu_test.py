@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: MIT
 """The CPU clock governor in the emulator (D70, doc/hw/clocks.md "Idle"), for one board.
 
-FW89's debug flash with the sample music, booted with the serial console:
+FW89's flash with the sample music, booted with the serial console:
   1. idle: once the phone has registered on the emulator's cell, "fw89 cpu-info reset", then
      IDLE_MS of the phone's own time on the home screen. cpu-info must show at least
      IDLE_PCT % of that time waiting at 6.5 MHz, switches, and no switch slower than
@@ -99,14 +99,14 @@ def show(tag, i):
 
 def check(a, base):
     failures = []
-    flash = ROOT / 'build' / f'{a.board}-debug' / 'flash-test-cpu.bin'
+    flash = ROOT / 'build' / a.board / 'flash-test-cpu.bin'
     if not a.no_build:
-        run(FW89 + ['build', '--board', a.board, '--debug'])
+        run(FW89 + ['build', '--board', a.board])
     audio_dir = flash.parent / 'cpu-data'
     tracks = audio_dir / 'music/samples'
     run([sys.executable, ROOT / 'tools/samples/gen.py', '--out', tracks])
     (tracks / 'PROVENANCE').unlink()
-    run(FW89 + ['flash', '--board', a.board, '--debug', '--base', base, '--data-dir', audio_dir, '--out', flash])
+    run(FW89 + ['flash', '--board', a.board, '--base', base, '--data-dir', audio_dir, '--out', flash])
     name = a.name or f'cpu-test-{a.board}'
     run(EMU + ['start', name, '--device', f'siemens-{a.board}', '--flash', flash, '--serial'])
     c = Console(name)

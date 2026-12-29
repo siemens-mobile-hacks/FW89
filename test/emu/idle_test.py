@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
 """Acceptance run of the idle screen, the main menu and the keypad lock
-(doc/ui/README.md) on the phone as built: the debug image with the generated fixtures in
+(doc/ui/README.md) on the phone as built: the image with the generated fixtures in
 /data/music/samples (tools/fw89.py flash) and a directory card holding two pictures made here.
 
 One instance, in this order:
@@ -260,17 +260,17 @@ def wallpaper_check(walker, a, rundir, failures):
 
 def check(a, base):
     failures = []
-    out = ROOT / 'build' / f'{a.board}-debug'
+    out = ROOT / 'build' / a.board
     work = out / 'idle-test'
     if not a.no_build:
-        pt.run([sys.executable, ROOT / 'tools/fw89.py', 'build', '--board', a.board, '--debug'])
+        pt.run([sys.executable, ROOT / 'tools/fw89.py', 'build', '--board', a.board])
     work.mkdir(parents=True, exist_ok=True)
     flash = work / 'flash.bin'
     audio_dir = work / 'data'
     tracks = audio_dir / 'music/samples'
     pt.run([sys.executable, ROOT / 'tools/samples/gen.py', '--out', tracks])
     (tracks / 'PROVENANCE').unlink()
-    pt.run([sys.executable, ROOT / 'tools/fw89.py', 'flash', '--board', a.board, '--debug',
+    pt.run([sys.executable, ROOT / 'tools/fw89.py', 'flash', '--board', a.board,
             '--base', base, '--data-dir', audio_dir, '--out', flash])
     card = work / 'card'
     shutil.rmtree(card, ignore_errors=True)

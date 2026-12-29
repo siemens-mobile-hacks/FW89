@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
-"""What the player's screen draws while a song plays ("fw89 gfx-stats", debug image): with a title
+"""What the player's screen draws while a song plays ("fw89 gfx-stats", image): with a title
 that scrolls it goes on moving, with the screen dark nothing is drawn and the song goes on, the key
 that lights the screen has it drawn again, and in front of another app the player draws nothing.
 
@@ -54,7 +54,7 @@ def main():
     a = ap.parse_args()
     fw89 = [sys.executable, ROOT / 'tools/fw89.py']
     if not a.no_build:
-        run([*fw89, 'build', '--board', a.board, '--debug'])
+        run([*fw89, 'build', '--board', a.board])
     failures = []
 
     def check(ok, what):
@@ -70,7 +70,7 @@ def main():
                         'sine=440:duration=600:sample_rate=22050', '-ac', '1', '-b:a', '32k',
                         '-metadata', f'title={TITLE}', '-metadata', 'artist=Artist',
                         str(tmp / 'card/song.mp3')], check=True)
-        run([*fw89, 'flash', '--board', a.board, '--debug', '--base',
+        run([*fw89, 'flash', '--board', a.board, '--base',
              os.environ[f'FW89_FULLFLASH_{a.board.upper()}'], '--out', tmp / 'flash.bin',
              '--data-dir', tmp / 'data'])
         run(EMU + ['start', a.name, '--device', f'siemens-{a.board}', '--flash',

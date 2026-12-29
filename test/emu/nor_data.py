@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: MIT
 """Acceptance runs of /data (sieffs, D67, D68) in the emulator, for one board.
 
-Builds FW89's debug image (unless --no-build) and runs, each from the flash the previous one left:
+Builds FW89's image (unless --no-build) and runs, each from the flash the previous one left:
   preload    a directory made here, written into the data region (tools/fw89.py flash
              --data-dir); the firmware must mount it without formatting and "fw89 fs check"
              every file;
@@ -89,7 +89,7 @@ class Board:
     def __init__(self, a, base):
         self.a = a
         self.base = base
-        self.out = ROOT / 'build' / f'{a.board}-debug'
+        self.out = ROOT / 'build' / a.board
         self.name = a.name or f'nor-data-{a.board}'
         self.run_dir = ROOT / 'build/run' / self.name
         self.work = ROOT / 'build/run' / f'{self.name}-work'
@@ -159,7 +159,7 @@ class Board:
         /data (tools/fw89.py's default)."""
         self.work.mkdir(parents=True, exist_ok=True)
         out = self.work / ('flash-blank.bin' if blank else 'flash-built.bin')
-        run(FW89 + ['flash', '--board', self.a.board, '--debug', '--base', self.base,
+        run(FW89 + ['flash', '--board', self.a.board, '--base', self.base,
                     '--no-samples', '--out', out] + (['--data-dir', data_dir] if data_dir else []) +
             (['--blank-data'] if blank else []))
         return out
@@ -361,7 +361,7 @@ def main():
     p.add_argument('--name', help='emulator instance (default: nor-data-<board>)')
     p.add_argument('--runs', type=int, default=20, help='power cuts (default 20)')
     p.add_argument('--seed', type=int, help='seed for the cut times (default: random, printed)')
-    p.add_argument('--no-build', action='store_true', help='use the existing debug image')
+    p.add_argument('--no-build', action='store_true', help='use the existing image')
     p.add_argument('--only', help=f'comma-separated steps of {",".join(STEPS + EXTRA_STEPS)}')
     p.add_argument('--rate-seconds', type=int, default=60,
                    help='phone seconds of the rate step (default 60)')
@@ -378,7 +378,7 @@ def main():
     print(f'nor_data: {a.board} steps {",".join(steps)} seed {a.seed}', flush=True)
 
     if not a.no_build:
-        run(FW89 + ['build', '--board', a.board, '--debug'])
+        run(FW89 + ['build', '--board', a.board])
     b = Board(a, str(Path(base).resolve()))
     flash = None
     try:

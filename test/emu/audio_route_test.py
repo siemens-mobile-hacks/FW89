@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: MIT
 """Audio routing acceptance (D85): FW89's script requests against the stock's script.
 
-FW89's debug image runs in the emulator with `--trace-io DSP,PMIC --trace-time` and plays:
+FW89's image runs in the emulator with `--trace-io DSP,PMIC --trace-time` and plays:
   - tones through the PCM player ("fw89 tone"), on the loudspeaker: every rate family (32, 44.1
     and 48 kHz) in mono and stereo, and volume changes halfway (up, down, to the mute step);
   - a MIDI file through audiod and the synth (the stock switch-on melody's request: Format
@@ -240,7 +240,7 @@ def headset(board, flash, base_name, kind, oracle, check):
         t0 = ses.mark()
         subprocess.run(EMU + ['key', name, play_pause_key(board) + ':1000'], cwd=ROOT)
         emu.phone_sleep(name, 8)
-        # The debug build's headset tone: 440 Hz, 3 s, 44.1 kHz mono at the start step.
+        # The build's headset tone: 440 Hz, 3 s, 44.1 kHz mono at the start step.
         step = 10
         sel = oracle.sel(FORMAT_PCM0, 44100, 1, step, HSET_MONO if kind == 'mono' else True)
         compare(f'{kind} headset tone', oracle.play(sel, 1, 0, PCM_STOP), trace_events(ses.trace, t0, ses.mark()),
@@ -268,15 +268,14 @@ def main():
         if not ok:
             failures.append(what)
 
-    if not a.no_build and run([PY, 'tools/fw89.py', 'build', '--board', board,
-                               '--debug']).returncode != 0:
+    if not a.no_build and run([PY, 'tools/fw89.py', 'build', '--board', board]).returncode != 0:
         sys.exit(f'FAIL {board}: audio-route: the build failed')
     flash = ROOT / 'build/check' / name / 'flash.bin'
     flash.parent.mkdir(parents=True, exist_ok=True)
     data = Path(tempfile.mkdtemp(prefix='route-data-'))
     try:
         (data / 'route_test.mid').write_bytes(test_mid())
-        if run([PY, 'tools/fw89.py', 'flash', '--board', board, '--debug', '--data-dir', data,
+        if run([PY, 'tools/fw89.py', 'flash', '--board', board, '--data-dir', data,
                 '--no-samples', '--out', flash]).returncode != 0:
             sys.exit(f'FAIL {board}: audio-route: the flash failed')
     finally:

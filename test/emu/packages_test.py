@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: MIT
 """Installed packages (D111 step 4): the store, the installer and their UI in the emulator.
 
-Builds build/<board>-debug/ and boots it twice.
+Builds build/<board>/ and boots it twice.
 
 First, with the SDK's examples in /data/pkg (--rw, so what the phone writes stays):
   - the store mounts an empty apps area, cut into writable and flasher-only pieces;
@@ -205,9 +205,9 @@ def main():
         check(not bad, f'{what}: no assertion or unclaimed fault' + (f' ({bad[0]})' if bad else ''))
 
     if not a.no_build:
-        if run([PY, 'tools/fw89.py', 'build', '--board', board, '--debug']).returncode != 0:
+        if run([PY, 'tools/fw89.py', 'build', '--board', board]).returncode != 0:
             sys.exit(f'FAIL {board}: packages: the build failed')
-    examples = ROOT / f'build/{GEN[board]}-debug/sdk/examples'
+    examples = ROOT / f'build/{GEN[board]}/sdk/examples'
     roles = tomllib.loads((ROOT / f'boards/{board}.toml').read_text())['keys']
     keys = {role: QEMU_KEYS[roles[role]] for role in ('center', 'soft_left', 'soft_right')}
     pkgs = {n: examples / n for n in ('shout.pkg89', 'hot.elf', 'counter.elf', 'spin.elf')}
@@ -218,7 +218,7 @@ def main():
     try:
         # The archives app, built outside the firmware with the SDK as a developer would, with
         # an id of its own (test/emu/packages/docs.c): the built-in one holds "archives".
-        sdk = ROOT / f'build/{GEN[board]}-debug/sdk'
+        sdk = ROOT / f'build/{GEN[board]}/sdk'
         objs = []
         for src in ['test/emu/packages/docs.c',
                     *sorted(str(f.relative_to(ROOT)) for f in (ROOT / 'apps/archives').glob('*.c'))]:
@@ -231,9 +231,9 @@ def main():
                 *objs]).returncode:
             sys.exit(f'FAIL {board}: packages: the archives module does not link')
         # The image's own archives package carries its components' licence texts (D131).
-        pkgs['archives.pkg89'] = ROOT / f'build/{GEN[board]}-debug/packages/archives.pkg89'
+        pkgs['archives.pkg89'] = ROOT / f'build/{GEN[board]}/packages/archives.pkg89'
         # The codecs package (Vorbis) and a minute of Ogg for mediad: playback that holds it.
-        pkgs['codecs.pkg89'] = ROOT / f'build/{GEN[board]}-debug/packages/codecs.pkg89'
+        pkgs['codecs.pkg89'] = ROOT / f'build/{GEN[board]}/packages/codecs.pkg89'
         (data / 'music').mkdir()
         tone = data / 'tone.wav'
         with wave.open(str(tone), 'wb') as w:
@@ -283,7 +283,7 @@ def main():
                 run([PY, 'tools/sdk/fw89pkg.py', 'elf', '--sdk', sdk, '-o', data / 'big/large.elf',
                      data / 'large.o']).returncode:
             sys.exit(f'FAIL {board}: packages: large.elf does not build')
-        shutil.copyfile(ROOT / f'build/{GEN[board]}-debug/packages/icons.pkg89',
+        shutil.copyfile(ROOT / f'build/{GEN[board]}/packages/icons.pkg89',
                         data / 'big/icons.pkg89')
         for f in data.glob('big-*.*'):
             f.unlink()
@@ -291,7 +291,7 @@ def main():
         for n, f in pkgs.items():
             shutil.copyfile(f, data / 'pkg' / n)
         flash = out / 'flash.bin'
-        if run([PY, 'tools/fw89.py', 'flash', '--board', board, '--debug', '--data-dir', data,
+        if run([PY, 'tools/fw89.py', 'flash', '--board', board, '--data-dir', data,
                 '--no-samples', '--no-default-packages', '--out', flash]).returncode != 0:
             sys.exit(f'FAIL {board}: packages: the flash failed (is FW89_FULLFLASH_'
                      f'{board.upper()} set?)')
@@ -598,7 +598,7 @@ def main():
             stop('cut')
 
         # --- A new core: the kit's packages linked against another core --------------------
-        if run([PY, 'tools/fw89.py', 'flash', '--board', board, '--debug', '--data-dir', data,
+        if run([PY, 'tools/fw89.py', 'flash', '--board', board, '--data-dir', data,
                 '--no-samples', '--no-default-packages', '--out', flash,
                 '--package', pkgs['counter.elf'],
                 '--package', pkgs['shout.pkg89'], '--package', pkgs['hot.elf'],
@@ -647,7 +647,7 @@ def main():
             stop('new-core')
 
         # --- The kit's packages for this core: uninstalled from flash the phone doesn't write ---
-        if run([PY, 'tools/fw89.py', 'flash', '--board', board, '--debug', '--data-dir', data,
+        if run([PY, 'tools/fw89.py', 'flash', '--board', board, '--data-dir', data,
                 '--no-samples', '--no-default-packages', '--out', flash,
                 '--package', pkgs['counter.elf'],
                 '--package', pkgs['shout.pkg89']]).returncode != 0:

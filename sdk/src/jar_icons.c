@@ -356,7 +356,7 @@ static void save(void) {
 		pthread_mutex_unlock(&g.lock);
 	}
 	clock_gettime(CLOCK_MONOTONIC, &to);
-#if FW89_DEBUG
+#if FW89_DIAGNOSTICS
 	printf("jars: icons kept: %u, %lu bytes, %ld ms (%d)\n", n, (unsigned long)bytes,
 	        (long)(to.tv_sec - from.tv_sec) * 1000 + (to.tv_nsec - from.tv_nsec) / 1000000, err);
 #endif

@@ -57,7 +57,7 @@ A counter like it, built outside the firmware as a package, is the SDK's `ui-app
 (`sdk/templates/ui-app/counter.c`, sdk/guide.md). The firmware's own apps are fuller examples;
 `apps/notes` is a small one.
 
-An app may also have a console command of its own for debug builds, `command` in
+An app may also have a console command of its own for builds, `command` in
 `struct fw89_app_def`: "fw89 <id> ARGS..." reaches it on the UI thread with the running app
 (started first if need be) and ARGS after the id; it prints `<id>: ...` lines and ends with
 `<id>: OK` or `<id>: FAIL ...`, which the console tests wait for.
@@ -192,7 +192,7 @@ version added, for choosing that oldest version.
 | 0.28 | `imei` in `struct fw89_device`, "" when unknown |
 | 0.29 | `FW89_TEXT_MONO`, `fw89_text_width`, `fw89_text_line`, `fw89_panel_area`; `fw89_title_pill` works outside build |
 | 0.30 | The terminal body, scrollback and command line in `ui.h` |
-| 0.31 | Terminal commands from the serial console in debug builds |
+| 0.31 | Terminal commands from the serial console in builds |
 | 0.32 | `crop` and `flags` in `struct fw89_picture_opts` (`FW89_PICTURE_OPEN_PREVIEW`, `FW89_PICTURE_OPEN_NATIVE`); the magnifying glass icons |
 | 0.33 | `profile`, `level`, `pix_fmt`, `audio_profile` in `struct fw89_video_info`; the picture's may come only with its first frame, so call `fw89_video_info` again |
 | 0.34 | `fw89_el_refresh_area`: an image's changed rectangle |

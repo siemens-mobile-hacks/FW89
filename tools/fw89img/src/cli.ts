@@ -13,7 +13,7 @@ export const USAGE = `usage:
   fw89img inspect FULLFLASH [--board B] [--json]
   fw89img build-flash --board B --base FULLFLASH --image IMG [--out OUT] [--data-image LFS.bin]
                      [--also BOARD=FULLFLASH ...] [--install-out FILE]
-  fw89img mkimage --board B --elf ELF --out IMG [--version X.Y.Z] [--git-id HEX] [--dirty] [--debug]
+  fw89img mkimage --board B --elf ELF --out IMG [--version X.Y.Z] [--git-id HEX] [--dirty]
   fw89img verify --board B --base FULLFLASH --flash FLASH
 
 Every command takes --boards DIR (default: the repository's boards/), or
@@ -47,7 +47,6 @@ const OPTIONS = {
 	version: { type: 'string' },
 	'git-id': { type: 'string' },
 	dirty: { type: 'boolean' },
-	debug: { type: 'boolean' },
 	json: { type: 'boolean' },
 	help: { type: 'boolean', short: 'h' },
 } as const;
@@ -57,7 +56,7 @@ type Values = ReturnType<typeof parseArgs<{ options: typeof OPTIONS; allowPositi
 const ALLOWED: Record<string, (keyof Values)[]> = {
 	'inspect': ['board', 'boards', 'flashmap', 'json'],
 	'build-flash': ['board', 'boards', 'flashmap', 'base', 'image', 'out', 'data-image', 'also', 'install-out'],
-	'mkimage': ['board', 'boards', 'flashmap', 'elf', 'out', 'version', 'git-id', 'dirty', 'debug'],
+	'mkimage': ['board', 'boards', 'flashmap', 'elf', 'out', 'version', 'git-id', 'dirty'],
 	'verify': ['board', 'boards', 'flashmap', 'base', 'flash'],
 };
 
@@ -213,7 +212,7 @@ function cmdMkimage(values: Values, io: Io, board: Board): void {
 	const elfPath = need(values, 'elf');
 	const out = need(values, 'out');
 	guardOut(out, { ELF: elfPath });
-	const fields = headerFields({ version: values.version, gitId: values['git-id'], dirty: values.dirty, debug: values.debug });
+	const fields = headerFields({ version: values.version, gitId: values['git-id'], dirty: values.dirty });
 	const image = makeImage(board, readElf(read(elfPath, 'ELF'), elfPath), fields);
 	writeOut(out, image);
 	const header = readHeader(image)!;

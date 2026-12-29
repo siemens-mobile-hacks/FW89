@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: MIT
 """Programs and apps from .elf files run from RAM (D111 step 3, fw89/program.h).
 
-Flashes build/<board>-debug/ with the SDK's examples and test/emu/programs/ in /data/bin, boots
+Flashes build/<board>/ with the SDK's examples and test/emu/programs/ in /data/bin, boots
 it and, through the terminal (its debug command mirrors its output to the console) and Files:
   - hello with arguments greets each, echoes a typed line, and Ctrl-C ends it;
   - spin, which loops without calling anything, is forced out by Ctrl-C within a second;
@@ -116,11 +116,11 @@ def main():
         return int(found[-1].group(1)) if found else 0
 
     if not a.no_build:
-        if run([PY, 'tools/fw89.py', 'build', '--board', board, '--debug']).returncode != 0:
+        if run([PY, 'tools/fw89.py', 'build', '--board', board]).returncode != 0:
             sys.exit(f'FAIL {board}: programs: the build failed')
     gen = {'el71': 'sgold2-240x320', 's75': 'sgold2-132x176', 's68': 'sgold2-132x176',
            'c81': 'sgold2-132x176'}[board]
-    examples = ROOT / f'build/{gen}-debug/sdk/examples'
+    examples = ROOT / f'build/{gen}/sdk/examples'
     roles = tomllib.loads((ROOT / f'boards/{board}.toml').read_text())['keys']
     keys = {role: QEMU_KEYS[roles[role]] for role in ('center', 'soft_right')}
     data = Path(tempfile.mkdtemp(prefix='programs-data-'))
@@ -132,7 +132,7 @@ def main():
                 sys.exit(f'FAIL {board}: programs: no {src}')
             shutil.copyfile(src, data / 'bin' / f'{prog}.elf')
         flash = out / 'flash.bin'
-        if run([PY, 'tools/fw89.py', 'flash', '--board', board, '--debug', '--data-dir', data,
+        if run([PY, 'tools/fw89.py', 'flash', '--board', board, '--data-dir', data,
                 '--no-samples', '--out', flash]).returncode != 0:
             sys.exit(f'FAIL {board}: programs: the flash failed (is FW89_FULLFLASH_'
                      f'{board.upper()} set?)')

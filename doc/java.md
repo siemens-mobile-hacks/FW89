@@ -39,7 +39,7 @@ and package. The first make fetches the pinned upstream revision into `build/nan
 An existing checkout at that revision can be supplied with `NANO=/absolute/path`.
 
 ```sh
-python3 tools/fw89.py build --board el71 --debug
+python3 tools/fw89.py build --board el71
 make -C packages/nano -j4
 ```
 
@@ -622,7 +622,7 @@ owner's archives, and lists, results and screenshots stay in `tmp/java-corpus/`.
 excluded from the corpus and from API gap reports; the indexer skips it.
 
 **Method** (`test/emu/java_corpus.py`): each jar goes onto a card image, `fw89 j2me open` starts it
-on a debug image, and screenshots are taken at 3, 3.7, 10 and 20 s with keys pressed between them. A
+on an image, and screenshots are taken at 3, 3.7, 10 and 20 s with keys pressed between them. A
 run is **draws+animates**, **draws+responds**, **draws only**, **black** or **exception**; the first
 two count as working. This says nothing about sound, speed or whether a game can be played to its
 end.
@@ -658,14 +658,14 @@ The scripts include playable tutorials and practice modes. No game files are inc
 IDs 79 and 80 drive Siemens 3D Rally 1.6.3LG3 and 1.6.5LG4 on the Training stage.
 Keep the matching `.jad` with 1.6.5LG4.
 
-After building the S75 debug firmware, use a new output directory for each run.
+After building the S75 firmware, use a new output directory for each run.
 
 ```sh
 .venv/bin/python test/emu/java_play.py --list
 .venv/bin/python test/emu/java_play.py "$ARCHIVE" --games 1 2 23 --out tmp/play-a --jobs 3
 ```
 
-Omit `--games` for the full set. Supply `--flash FILE` to reuse an S75 debug flash and
+Omit `--games` for the full set. Supply `--flash FILE` to reuse an S75 flash and
 `--memory` for emulator memory timing. Use `--routes FILE` to try edited scripts. Every jar gets
 a fresh boot and card. The runner looks for a sibling `.jad`. With no matching jars it skips
 (exit 77). A missing member of a partial set, a failed run or an early exit gives status 1.
@@ -830,7 +830,7 @@ phoneME's compiler turns often-run methods into ARM code inside the Java heap, i
 (`CompilerAreaPercentage`). `/data/fw89var/java/nojit` turns it off for the runs that follow
 ([D80](decisions.md)).
 
-| Debug images | S75, interpreter | S75, compiler | S75 memory timing, interpreter | S75 memory timing, compiler |
+| Images | S75, interpreter | S75, compiler | S75 memory timing, interpreter | S75 memory timing, compiler |
 |---|---:|---:|---:|---:|
 | CPU microbenchmark (ms) | 8210 | 2110 | 21680 | 2900 |
 | JBenchmark 1.0.3 | 10596 | 14098 | | 3044 |
@@ -899,7 +899,7 @@ stock's software path in memory timing (2223) is close to its phone's 2500.
    configuration survives thread switches; if not, +0x410 answers. A run starts with JOSCR = 0 and
    ends with JMCR = 0.
 5. **The switch:** a run uses it when `/data/fw89var/java/jazelle` exists, `nojazelle` beside it
-   doesn't, and the CPU has Jazelle (a debug image also without, to exercise the code). The run
+   doesn't, and the CPU has Jazelle (an image also without, to exercise the code). The run
    prints `javad: Jazelle on` and at its end the counts of preempts, configurations, spills, null
    and bounds.
 
@@ -911,7 +911,7 @@ while bytecodes run and at the top at every call into the VM. Code that mixes th
 frame's stack bottom pointer, as `newarray`'s slow case did (patch 0017). It shows only where
 collections hit interpreted frames, which is why `check.sh` also runs the Java test with `nojit`.
 
-**On the console** (debug images, not the SGOLD ones; the code is `hal/src/jazelle`,
+**On the console** (images, not the SGOLD ones; the code is `hal/src/jazelle`,
 `platform/cpu/jazelle_*.c` and `services/init/src/java_cmd.c`):
 
 | `fw89 java jazelle …` | |
@@ -1042,11 +1042,11 @@ What the build needs (JDK 8, the 32-bit host compilers), `FW89_PHONEME_PREBUILT`
 generators are 32-bit host programs and must be built with `-O0`.
 
 ```sh
-python3 tools/fw89.py build --board el71 --debug
+python3 tools/fw89.py build --board el71
 python3 tools/java/build_midlets.py                       # test/java/*.jar, only after a change
 mkdir -p tmp/data-java/java && cp test/java/*.jar test/java/*.jad tmp/data-java/java/
-python3 tools/fw89.py flash --board el71 --debug --data-dir tmp/data-java
-python3 tools/emu/emu.py start java --device siemens-el71 --flash build/el71-debug/flash.bin --serial
+python3 tools/fw89.py flash --board el71 --data-dir tmp/data-java
+python3 tools/emu/emu.py start java --device siemens-el71 --flash build/el71/flash.bin --serial
 fw89 java run hello-cldc.jar HelloCLDC          # on the console; then fw89 java status, output
 fw89 j2me run hello                             # the Java app comes to the front with the MIDlet
 ```
@@ -1072,9 +1072,9 @@ there, or a jar right in it; at most 512 on the phone and as many on the card.
   |---|---|
   | `nojit` | the interpreter alone |
   | `jazelle`, `nojazelle` | the Jazelle back end on; off whatever else |
-  | `trace` | debug builds: the VM prints the classes and jars it loads |
-  | `fatal` | debug builds: the next run ends in a fatal VM error. Used up |
-  | `hang` | debug builds: the next run takes its stop too late. Used up |
+  | `trace` | builds: the VM prints the classes and jars it loads |
+  | `fatal` | builds: the next run ends in a fatal VM error. Used up |
+  | `hang` | builds: the next run takes its stop too late. Used up |
 
 - **The stock layout.** All 31 EL71 and E71 dumps checked keep their suites in
   `/Applications/<Name>/<Name>.jar` and `/Games/<Name>/<Name>.jar` at the root of FFS_0, beside
@@ -1129,7 +1129,7 @@ changed: a PC's changes over USB (`STORAGED_EVT_FILES`), `path_changed()` (`path
 the OBEX servers (cable and Bluetooth) and the debug console, `jars_changed()` from Files, and
 `fw89_media_rescan()`, which the packaged apps call. `JAVA_EVT_PROGRAMS` then tells the UI of another
 list, and Apps moves its rows around the one in focus. What a running program writes itself is seen
-the next time Apps comes to the front. The debug image prints each check ("jars: /data 14 programs,
+the next time Apps comes to the front. The image prints each check ("jars: /data 14 programs,
 0 read, 12 ms") and each build of Apps' list.
 
 A program's options and record stores are kept under its jar's file name, so two jars of one name
@@ -1192,7 +1192,7 @@ the main menu, Speed dial and Settings (`ui/theme/java_icons.c`).
   cache's memory only from their decoding to their writing. The writer holds a stack of 16 KB and a
   buffer of 12 KB until it is done.
 
-The debug image prints "apps: 8 icons read from their jars", "ui: 1 Java icons read" and, after a
+The image prints "apps: 8 icons read from their jars", "ui: 1 Java icons read" and, after a
 write, "jars: icons kept: 9, 24512 bytes, 60 ms (0)": how many, the file's size, the time and the
 error.
 

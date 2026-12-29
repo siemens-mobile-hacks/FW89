@@ -10,7 +10,7 @@ user's fullflash, boots it with the serial console and a GPIO trace, and checks
   - nsh: the NSH prompt; then, as asked,
       --uptime S  /proc/uptime advances within 1% of wall-clock time over S seconds;
       --ostest    ostest runs to "user_main: Exiting" with exit status 0 and no ERROR or FAIL;
-  - fw89 (FW89's image, release or --debug): "fw89_main: start board=<b> build=<type>" within
+  - fw89 (FW89's image): "fw89_main: start board=<b>" within
     --main-timeout seconds of the banner, then "fw89_main: bus OK" and "fw89_main: ui 0";
   - --idle S: S more seconds with nothing printed but what the commands asked for; nsh must still
     answer afterwards;
@@ -20,7 +20,7 @@ user's fullflash, boots it with the serial console and a GPIO trace, and checks
 The instance is always stopped; the serial log is build/run/<name>/serial.log, copied to --log if
 given. Exit status 0 means every check passed.
 
-  test/emu/nuttx_nsh.py --board el71 [--config nsh|fw89] [--debug] [--uptime 60] [--ostest]
+  test/emu/nuttx_nsh.py --board el71 [--config nsh|fw89] [--uptime 60] [--ostest]
                         [--idle 600]
 """
 
@@ -147,10 +147,9 @@ def check_nsh(con, a, failures):
 
 
 def check_fw89(con, a, failures):
-    build = 'debug' if a.debug else 'release'
-    start = rf'fw89_main: start board={a.board} build={build}\r?\n'
+    start = rf'fw89_main: start board={a.board}\r?\n'
     if not emu_ok('wait', con.name, '--serial', start, '--timeout', a.main_timeout):
-        failures.append(f'no "fw89_main: start board={a.board} build={build}" within '
+        failures.append(f'no "fw89_main: start board={a.board}" within '
                         f'{a.main_timeout} s')
         return
     if not emu_ok('wait', con.name, '--serial', r'fw89_main: bus (OK|FAIL[^\r\n]*)\r?\n',
@@ -184,12 +183,12 @@ def check_fw89(con, a, failures):
 def check(a, base):
     failures = []
     board, config = a.board, a.config
-    out = ROOT / 'build' / (f'{board}-debug' if a.debug else board)
+    out = ROOT / 'build' / board
     if config == 'nsh':
         out = out.with_name(out.name + '-nsh')
     if not a.no_build:
         run([sys.executable, str(ROOT / 'tools/fw89.py'), 'build', '--board', board,
-             '--config', config] + (['--debug'] if a.debug else []))
+             '--config', config])
     flashmap = out / 'gen/flashmap.json'
     hwid = json.loads(flashmap.read_text()).get('hardware_id', 0)
     image = out / (f'fw89-{board}.img' if config == 'fw89' else f'nuttx-{config}.img')
@@ -242,7 +241,6 @@ def main():
     p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     p.add_argument('--board', required=True, choices=['el71', 'e71', 's75', 'c81', 's68', 'c81'])
     p.add_argument('--config', default='nsh', choices=['nsh', 'fw89'])
-    p.add_argument('--debug', action='store_true', help='the debug build (fw89)')
     p.add_argument('--uptime', type=float, default=0, metavar='S',
                    help='compare /proc/uptime with wall clock over S seconds (nsh)')
     p.add_argument('--ostest', action='store_true', help='run ostest (nsh)')
@@ -262,7 +260,7 @@ def main():
     failures = check(a, str(Path(base).resolve()))
     for f in failures:
         print(f'FAIL {a.board}: {f}')
-    what = f'fw89 {"debug" if a.debug else "release"}' if a.config == 'fw89' else 'nuttx nsh'
+    what = 'fw89' if a.config == 'fw89' else 'nuttx nsh'
     print(f'{"PASS" if not failures else "FAIL"} {a.board}: {what}')
     sys.exit(1 if failures else 0)
 

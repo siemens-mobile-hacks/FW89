@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: MIT
 """OBEX speed negotiation (doc/obex.md "Speed", D128, D129) in the emulator, for one board.
 
-Boots FW89 (el71: the debug image; s66: the SGOLD image packaged into the stock flash) and talks
+Boots FW89 (el71: the image; s66: the SGOLD image packaged into the stock flash) and talks
 to the serial port through the bridge's serial-io.sock, a socket that, unlike the pty, takes DTR,
 so sieobex negotiates as on a cable:
   at        AT+IPR=? lists the speeds (the stock NewSGold list and D129's faster ones), AT+IPR?
@@ -269,8 +269,8 @@ def flash_image(a, work, base):
         package('s66', Path(base).read_bytes(), image, flash)
         return flash
     if not a.no_build:
-        run(FW89 + ['build', '--board', a.board, '--debug'])
-    out = ROOT / 'build' / f'{a.board}-debug'
+        run(FW89 + ['build', '--board', a.board])
+    out = ROOT / 'build' / a.board
     run([FW89IMG, 'build-flash', '--flashmap', out / 'gen/flashmap.json', '--base',
          Path(base).resolve(), '--image', out / f'fw89-{a.board}.img', '--out', flash,
          *data_image.args(a.board, out / 'gen/flashmap.json')], stdout=subprocess.DEVNULL)

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
-"""Developer → Crash now in the emulator, on the debug flash image.
+"""Developer → Crash now in the emulator, on the flash image.
 
 1. Cancel leaves the phone running.
 2. Crash: the transmitter, the SIM and the charge gate are stopped, the report goes to the exit log,
@@ -114,10 +114,10 @@ def main():
     a = p.parse_args()
     a.name = a.name or f'crash-now-{a.board}'
     if not a.no_build:
-        run(FW89 + ['build', '--board', a.board, '--debug'])
-    flash = ROOT / f'build/{a.board}-debug/flash-{a.name}.bin'
+        run(FW89 + ['build', '--board', a.board])
+    flash = ROOT / f'build/{a.board}/flash-{a.name}.bin'
     flash.parent.mkdir(parents=True, exist_ok=True)
-    run(FW89 + ['flash', '--board', a.board, '--debug', '--base',
+    run(FW89 + ['flash', '--board', a.board, '--base',
                os.environ[f'FW89_FULLFLASH_{a.board.upper()}'], '--out', flash])
     out = ROOT / f'build/check/crash-now-{a.board}'
     out.mkdir(parents=True, exist_ok=True)

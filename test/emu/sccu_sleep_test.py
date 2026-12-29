@@ -6,7 +6,7 @@ against the stock firmware in the same run. No data cable (--accessory none) in 
   1. stock: the board's stock fullflash (a copy) with the SCCU and GPIO traced, STOCK_S of the
      phone's time after its first sleep: sleeps, the frames they asked and slept, the share of the
      time with the oscillator off, the PMIC watchdog's longest gap.
-  2. soak: FW89's debug flash, the GPIO traced. Once camped (registered; the S68 only receives),
+  2. soak: FW89's flash, the GPIO traced. Once camped (registered; the S68 only receives),
      and in DRX, two soaks, each from "fw89 cpu-info reset" over the phone's own time (the trace's,
      with the console quiet: its input ends sleeps): "on", the screen on (powerd's backlight
      timeout at 600 s) for ON_MS (at most --soak-ms), then "off", the screen off, for SOAK_MS.
@@ -300,10 +300,10 @@ def check(a, base):
     if not st['sleeps']:
         failures.append('stock: no SCCU sleep')
 
-    flash = ROOT / 'build' / f'{a.board}-debug' / 'flash-test-sccu.bin'
+    flash = ROOT / 'build' / a.board / 'flash-test-sccu.bin'
     if not a.no_build:
-        run(FW89 + ['build', '--board', a.board, '--debug'])
-    run(FW89 + ['flash', '--board', a.board, '--debug', '--base', base, '--no-samples', '--out', flash])
+        run(FW89 + ['build', '--board', a.board])
+    run(FW89 + ['flash', '--board', a.board, '--base', base, '--no-samples', '--out', flash])
     run(EMU + ['start', name, '--device', f'siemens-{a.board}', '--flash', flash, '--serial',
                '--accessory', 'none', '--trace-io', 'GPIO', '--trace-time'])
     c = Console(name)

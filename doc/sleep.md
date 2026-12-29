@@ -43,7 +43,7 @@ the waits only:
 - **`CPU_CLIENT_RADIO`:** as long as a dedicated or packet channel is open. The scan and the camp
   stay at the cap.
 
-**What a cap costs** (emulator, EL71 debug image; the share of a sample's length that `fw89 decode
+**What a cap costs** (emulator, EL71 image; the share of a sample's length that `fw89 decode
 FILE --time` takes for assets/samples):
 
 | Decoder (sample) | 208 MHz | 104 MHz | 52 MHz |
@@ -168,7 +168,7 @@ the frames slept plus that frame. The one-time set-up is the stock's per phone (
   (gsm-l1-dsp.md fact 61).
 - The paging plan also holds with AGCH-reserved blocks (BS_AG_BLKS_RES ≠ 0) and in limited service.
 
-Not built into RAM-booted debug images (`CPU_SCCU_SLEEP`): the EL71's SRAM has no room for the
+Not built into RAM-booted images (`CPU_SCCU_SLEEP`): the EL71's SRAM has no room for the
 routine, and a RAM boot comes over a cable or the boot box, with which there is no sleep anyway.
 
 ### Without a cell
@@ -219,7 +219,7 @@ frame interrupt (facts 29, 33). RF set-up reserves the TPU before it initialises
   frame its status word still says busy. The cause is in FW89's receive path (gsm-l1.md fact 27) and
   isn't known; the DSP in IDLE before the block and CCH_RX sent a frame earlier, as the stock does,
   don't change it in the emulator.
-- The watchdog's lease, above, and the debug images' CPU-load count (`CONFIG_SCHED_CPULOAD_EXTCLK`,
+- The watchdog's lease, above, and the images' CPU-load count (`CONFIG_SCHED_CPULOAD_EXTCLK`,
   fed from the tick interrupt), which counts a sleep as idle time.
 - The E71 is built like the EL71 (D-cache steps, HWWAKEUP), but its stock was not traced.
 
@@ -271,7 +271,7 @@ that it comes back after a night: the log then has no `sd: the card is gone` lin
   (`powerd: no deep sleep with this build: it hung in 2 runs`), kept where `/data` can be written.
 
 `fw89 power-info` has the sleeps, the frames, the failed and the late ones, the longest time awake in one and
-whether FW89 stopped sleeping. The release image has no such command: there the power summary has the same
+whether FW89 stopped sleeping. The image has no such command: there the power summary has the same
 counts.
 
 Between paging blocks layer 1 gives its frames through `cpu_sleep_client()`, as on the SGOLD2. The DSP's clock
@@ -403,7 +403,7 @@ needs the console, so set it before unplugging.
 
 Settles fact 44; FW89's time is right either way.
 
-1. Debug image, SIM in, on the network, data cable plugged: `fw89 cpu-info reset`, then `fw89 time`
+1. Image, SIM in, on the network, data cable plugged: `fw89 cpu-info reset`, then `fw89 time`
    (note `now` and `rtc`).
 2. Unplug the cable, let the screen go off, wait 10 minutes.
 3. Plug the cable; at once `fw89 time` and `fw89 sleep`.

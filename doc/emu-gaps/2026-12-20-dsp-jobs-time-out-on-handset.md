@@ -5,7 +5,7 @@
 
 ## What happens
 
-On the owner's EL71 (debug images, GSM switched off, charger connected) the first command of FW89's
+On the owner's EL71 (images, GSM switched off, charger connected) the first command of FW89's
 own DSP code can time out: MP3 or AAC synthesis as DSP jobs, or the FIR interpolation
 ([../video-audio-dsp.md](../video-audio-dsp.md)). The log shows
 
@@ -34,7 +34,7 @@ emulator provides.
 
 ## Minimal reproducer
 
-1. On the phone, boot an EL71 debug image with the default DSP decoders (`audiod: dsp decoders`
+1. On the phone, boot an EL71 image with the default DSP decoders (`audiod: dsp decoders`
    lists `aac-dsp`).
 2. Capture `fw89 dsp-info`, play MS Video 1 or H.263 with 32 kHz mono AAC for at least 30 s, capture
    `fw89 dsp-info` again, and compare synthesis errors, command timeouts and restarts with the

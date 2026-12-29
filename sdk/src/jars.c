@@ -485,7 +485,7 @@ static bool check(unsigned which, bool folder) {
 	clock_gettime(CLOCK_MONOTONIC, &to);
 	if (err && err != -ECANCELED)
 		printf("jars: %s not read (%d)\n", root, err);
-#if FW89_DEBUG
+#if FW89_DIAGNOSTICS
 	printf("jars: %s %u programs, %u read, %ld ms%s\n", root, r.n, r.described,
 	        (long)(to.tv_sec - from.tv_sec) * 1000 + (to.tv_nsec - from.tv_nsec) / 1000000,
 	        changed ? ", changed" : "");

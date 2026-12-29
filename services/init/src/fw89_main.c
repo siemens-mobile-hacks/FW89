@@ -2,8 +2,8 @@
 /*
  * FW89's init task (CONFIG_INIT_ENTRYPOINT). It prints its banner, checks lib/bus on the target's
  * message queues with a call between two threads, and starts the services and the UI
- * (doc/architecture.md section 5, step 8). Then it idles; debug builds read debug commands from the
- * console instead (debug_cmd.h).
+ * (doc/architecture.md section 5, step 8). It serves commands from the
+ * console (debug_cmd.h).
  *
  * It also boots the DSP (platform/dsp.h); a refused stream is logged and the rest goes on. Before
  * the bus check it starts storaged, which mounts the memory card at /card and logs
@@ -15,7 +15,7 @@
  * /data/music, the play queue); then ui_started() closes the boot screen.
  *
  * Serial lines, matched by test/emu/nuttx_nsh.py and test/emu/dsp_test.py:
- *   fw89_main: start board=<board> build=<release|debug>
+ *   fw89_main: start board=<board>
  *   fw89_main: bus OK
  *   fw89_main: bus FAIL <step> <errno>
  *   fw89_main: midp <k> KiB in /rom | midp FAIL <-errno>   (builds with Java: the image's MIDP
@@ -73,11 +73,6 @@
 #include <telephony/telephony.h>
 #endif
 
-#ifdef FW89_DEBUG
-#define BUILD_TYPE "debug"
-#else
-#define BUILD_TYPE "release"
-#endif
 
 int fw89_main(int argc, char *argv[]);
 
@@ -132,7 +127,7 @@ out:
 	return ret;
 }
 
-#if defined(FW89_TELEPHONY) && defined(FW89_DEBUG)
+#if defined(FW89_TELEPHONY) && defined(FW89_DIAGNOSTICS)
 static bool debug_call_active(void) {
 	return debug_audio_call() || telephony_call_active();
 }
@@ -150,7 +145,7 @@ static void start_audiod(void) {
 	int err = audiod_platform_config(&cfg);
 
 #ifdef FW89_TELEPHONY
-#ifdef FW89_DEBUG
+#ifdef FW89_DIAGNOSTICS
 	cfg.call_active = debug_call_active;
 #else
 	cfg.call_active = telephony_call_active;
@@ -352,7 +347,7 @@ int fw89_main(int argc, char *argv[]) {
 	(void)argc;
 	(void)argv;
 
-	printf("fw89_main: start board=%s build=%s\n", platform_board_name(), BUILD_TYPE);
+	printf("fw89_main: start board=%s\n", platform_board_name());
 	fflush(stdout);
 #ifndef FW89_SGOLD_FULL
 	storaged_start();
@@ -428,7 +423,7 @@ int fw89_main(int argc, char *argv[]) {
 	int obex = obexd_init(platform_board_name());
 	if (obex < 0)
 		printf("fw89_main: obexd %d\n", obex);
-#ifdef FW89_DEBUG
+#ifdef FW89_DIAGNOSTICS
 #ifndef FW89_SGOLD_FULL
 	tone_keys_start();
 #endif

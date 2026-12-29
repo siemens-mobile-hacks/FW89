@@ -1,11 +1,5 @@
-#
 # SPDX-License-Identifier: MIT
-#
-# FW89 release build (tools/fw89.py build). boardgen.defconfig is the phone's fragment, which
-# fw89.py puts into configs/common of the build tree. Stacks are colored, and a switch away from
-# a thread whose bottom STACKCHECK_MARGIN bytes were touched stops the phone with the thread's
-# name (NuttX patch 0008, D83); debug builds check 256 bytes.
-#
+# FW89 with assertions, diagnostics and stack guards.
 #include "base.defconfig"
 #include "boardgen.defconfig"
 #include "data.defconfig"
@@ -14,6 +8,10 @@
 #include "net.defconfig"
 #include "pan.defconfig"
 #include "shell.defconfig"
-CONFIG_NDEBUG=y
-CONFIG_STACKCHECK_MARGIN=64
+CONFIG_DEBUG_ASSERTIONS=y
+CONFIG_DEBUG_ERROR=y
+CONFIG_DEBUG_FEATURES=y
+CONFIG_DEBUG_WARN=y
+CONFIG_SCHED_CPULOAD_EXTCLK=y
+CONFIG_STACKCHECK_MARGIN=256
 CONFIG_STACK_COLORATION=y

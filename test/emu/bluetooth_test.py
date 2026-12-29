@@ -291,7 +291,7 @@ def main():
             if not base:
                 parser.error(f'set FW89_FULLFLASH_{args.board.upper()} or pass --flash')
             if not args.no_build:
-                run([sys.executable, ROOT / 'tools/fw89.py', 'build', '--board', args.board, '--debug'])
+                run([sys.executable, ROOT / 'tools/fw89.py', 'build', '--board', args.board])
             flash = Path(tmp) / 'flash.bin'
             make_flash(args.board, base, flash, apps=['agave.pkg89', 'ssh.pkg89'])
         with peer(Path(tmp) / 'network', nap_pin='1234') as (path, addr):

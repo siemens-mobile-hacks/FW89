@@ -57,8 +57,8 @@ passing. If your task shows that one is wrong, say so in your report with the ev
 
 | What | Name |
 |---|---|
-| Image | `python3 tools/fw89.py build --board BOARD [--debug]` → `build/BOARD/fw89-BOARD.img` and `.elf` (`-debug` folder for `--debug`) |
-| Emulator flash | `python3 tools/fw89.py flash --board BOARD [--debug]` → `flash.bin` beside the image |
+| Image | `python3 tools/fw89.py build --board BOARD` → `build/BOARD/fw89-BOARD.img` and `.elf` |
+| Emulator flash | `python3 tools/fw89.py flash --board BOARD` → `flash.bin` beside the image |
 | Emulator devices | `siemens-<phone>`, for example `siemens-el71` |
 | Serial lines a test matches | start with a fixed tag and are documented in [doc/debug-console.md](doc/debug-console.md) or the document of their subject |
 | Host tests | `test/host/`, run by ctest |

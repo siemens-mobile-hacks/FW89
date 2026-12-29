@@ -26,7 +26,7 @@ its PHY reports J, and SE1 at the unplug says only that both inputs read high.
 ## Minimal reproducer
 
 ```sh
-python tools/fw89.py build --board s75 --debug
+python tools/fw89.py build --board s75
 python test/emu/usb_test.py --board s75 --no-build --name s75-serial --serial-usb   # reaches configuration
 python test/emu/usb_test.py --board s75 --no-build --name s75-storage               # USB/IP, disk I/O
 python test/emu/usb_test.py --board s75 --no-build --name s75-idle --no-host        # J, no reset, address 0

@@ -103,7 +103,7 @@ class AppsImage(unittest.TestCase):
                 self.assertEqual(path.read_bytes(), data)
 
     def test_no_file_covers_another_region(self):
-        """On every NewSGold board, release and debug: the apps files cover apps regions only."""
+        """On every NewSGold board, with and without an image extending into the apps area: the apps files cover apps regions only."""
         boards = {}
         for board in ('el71', 'e71', 's75', 's68', 'c81'):
             image = boardgen.image_of(board)
@@ -153,7 +153,7 @@ class Pieces(unittest.TestCase):
         # S75: partitions 4-7 of 2 MiB, all apps area.
         self.assertEqual(apps_image.apps_pieces([(0xA0800000, 0x800000)], 0x200000),
                          [(0xA0800000, 0x800000, True)])
-        # A debug S75 image whose tail reaches A083FFFF: partition 4 is flasher only.
+        # An S75 image whose tail reaches A083FFFF: partition 4 is flasher only.
         self.assertEqual(apps_image.apps_pieces([(0xA0840000, 0x7C0000)], 0x200000),
                          [(0xA0840000, 0x1C0000, False), (0xA0A00000, 0x600000, True)])
         # EL71/E71/S68: 8 MiB partitions; with the image in fw, partitions 1 and 2 are writable.

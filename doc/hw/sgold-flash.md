@@ -165,7 +165,7 @@ with the control before running either in the emulator. This operation
 targets disposable files only. Keep the original and both private copies
 out of version control.
 
-For the standard release build, `python3 tools/fw89.py flash --board s66 --out tmp/s66.bin`
+For the standard build, `python3 tools/fw89.py flash --board s66 --out tmp/s66.bin`
 uses `FW89_FULLFLASH_S66` and `build/sgold-132x176/fw89-sgold-132x176.img`.
 It creates a private emulator image and refuses an existing output path.
 The packager checks every stock FFS, FFS_B and FFS_C block descriptor

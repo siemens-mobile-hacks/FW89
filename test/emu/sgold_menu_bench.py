@@ -5,7 +5,7 @@
   test/emu/sgold_menu_bench.py --board s66|s65 --name N [--no-build] [--mhz 104,26] [--moves 8]
                                [--profile] [--interval S] [--top N] [--no-memory-timing]
 
-Boots the release image on a copy of the board's fullflash with PMB887X_MEMORY_TIMING=1, caps the
+Boots the image on a copy of the board's fullflash with PMB887X_MEMORY_TIMING=1, caps the
 CPU in Settings > Processor at each --mhz (a fresh copy and boot each), opens the main menu and moves its cursor right --moves
 times. Every move prints the image's own "ui-stats:" line (ui/port/port_nuttx.c), and a summary
 line per clock:

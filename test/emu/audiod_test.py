@@ -594,15 +594,15 @@ def main():
     base = a.base or os.environ.get(f'FW89_FULLFLASH_{a.board.upper()}')
     if not base:
         sys.exit(f'audiod_test: set FW89_FULLFLASH_{a.board.upper()} or --base')
-    out = ROOT / 'build' / f'{a.board}-debug'
+    out = ROOT / 'build' / a.board
     if not a.no_build:
-        run([sys.executable, ROOT / 'tools/fw89.py', 'build', '--board', a.board, '--debug'])
+        run([sys.executable, ROOT / 'tools/fw89.py', 'build', '--board', a.board])
         build_host_tools(['audiod_render', 'amrtool'])
     elif not RENDER.exists():
         sys.exit(f'audiod_test: --no-build, but {RENDER.relative_to(ROOT)} does not exist')
     data, ref_dir, fx = fixtures(a.board, out)
     flash = out / 'audiod-test' / 'flash.bin'
-    run([sys.executable, ROOT / 'tools/fw89.py', 'flash', '--board', a.board, '--debug',
+    run([sys.executable, ROOT / 'tools/fw89.py', 'flash', '--board', a.board,
          '--base', Path(base).resolve(), '--data-dir', data, '--no-samples', '--out', flash])
     failures = []
     if a.board == 'el71':

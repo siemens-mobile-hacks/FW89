@@ -75,7 +75,7 @@ def main():
     shutil.copy(package, data)
     for jar in ('hello.jar', 'rms.jar', 'bench.jar'):
         shutil.copy(ROOT / 'test/java' / jar, data)
-    run('tools/fw89.py', 'flash', '--board', 'el71', '--debug', '--data-dir', data,
+    run('tools/fw89.py', 'flash', '--board', 'el71', '--data-dir', data,
         '--no-samples', '--out', flash)
     try:
         emu('start', '--device', 'siemens-el71', '--flash', flash, '--serial', '--rw')

@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: MIT
 """A MIDlet killed from the switcher ends, and the next one starts fresh (doc/java.md).
 
-Flashes build/<board>-debug/ with test/java's hello.jar and spin.jar (a MIDlet whose thread and
+Flashes build/<board>/ with test/java's hello.jar and spin.jar (a MIDlet whose thread and
 destroyApp() compute without end), boots it and checks:
   - once the phone has registered on the emulator's cell, six times: spin.jar runs (the first
     time 4 s, longer than the watchdog's lease), the
@@ -116,7 +116,7 @@ def main():
         check(ok, f'java-kill: {what}: the screen is hello\'s (goldens/java-hello.png)')
 
     if not a.no_build:
-        if run([PY, 'tools/fw89.py', 'build', '--board', board, '--debug']).returncode != 0:
+        if run([PY, 'tools/fw89.py', 'build', '--board', board]).returncode != 0:
             sys.exit(f'FAIL {board}: java-kill: the build failed')
     roles = tomllib.loads((ROOT / f'boards/{board}.toml').read_text())['keys']
     keys = qemu_keys(board, roles)
@@ -132,7 +132,7 @@ def main():
         shutil.copyfile(ROOT / 'test/java/spin.jar', data / 'Java/zz.jar')
         (data / 'Java/zz.jad').write_text('MIDlet-Name: zz\nMIDlet-1: zz, , SpinMIDlet\n')
         flash = out / 'flash.bin'
-        if run([PY, 'tools/fw89.py', 'flash', '--board', board, '--debug', '--data-dir', data,
+        if run([PY, 'tools/fw89.py', 'flash', '--board', board, '--data-dir', data,
                 '--no-samples', '--out', flash]).returncode != 0:
             sys.exit(f'FAIL {board}: java-kill: the flash failed (is FW89_FULLFLASH_'
                      f'{board.upper()} set?)')

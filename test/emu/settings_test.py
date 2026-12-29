@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: MIT
 """Settings and About in the emulator (doc/ui/README.md, "Settings").
 
-One instance per board, FW89's debug image on the user's fullflash, with the serial console, the
+One instance per board, FW89's image on the user's fullflash, with the serial console, the
 PMIC trace and the audio captured as WAV:
   1. `fw89 sys` gives every phone setting at its default.
   2. test/ui/settings.walk: every Settings and About screen against
@@ -231,9 +231,9 @@ def shot(phone, a, rundir, name, failures):
 
 def check(a, base):
     failures = []
-    out = ROOT / 'build' / f'{a.board}-debug'
+    out = ROOT / 'build' / a.board
     if not a.no_build:
-        run([sys.executable, str(ROOT / 'tools/fw89.py'), 'build', '--board', a.board, '--debug'])
+        run([sys.executable, str(ROOT / 'tools/fw89.py'), 'build', '--board', a.board])
     flash = out / 'flash-test-settings.bin'
     run([FW89IMG, 'build-flash', '--flashmap', out / 'gen/flashmap.json', '--base', base,
          '--image', out / f'fw89-{a.board}.img', '--out', flash] +

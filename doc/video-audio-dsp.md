@@ -27,7 +27,7 @@ A phone's log shows filter commands timing out
   SBC analysis shares command 57 and the coefficient memory, so changing between them loads the code
   again. A transport error turns the filter off until the DSP restarts.
 
-A debug image reads `audio.dsp_decoders` in `/data/fw89var/fw89-test.cfg`, then
+an image reads `audio.dsp_decoders` in `/data/fw89var/fw89-test.cfg`, then
 `/card/fw89-test.cfg`, at start:
 
 | Value | Decoders and filter |

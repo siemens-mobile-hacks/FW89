@@ -19,19 +19,17 @@ SHARED = {'el71': 'sgold2-240x320', 'e71': 'sgold2-240x320', 's75': 'sgold2-132x
 # what: its name in check.sh's output; need: the row of check.sh's NEEDED_BY; output: what it
 # makes, the same for two phones of one image; sets: the words of "fw89.py build" that include it.
 Target = namedtuple('Target', 'phone what need output args sets')
-SETS = ('release', 'debug', 'ram', 'bringup')
+SETS = ('firmware', 'ram', 'bringup')
 
 _MAIN = (
-    ('ram-debug', ('--ram', '--debug'), 'ram'),
+    ('ram', ('--ram',), 'ram'),
     ('bare', ('--config', 'bare'), 'bringup'),
     ('nsh', ('--config', 'nsh'), 'bringup'),
-    ('release', (), 'release'),
-    ('debug', ('--debug',), 'debug'),
+    ('firmware', (), 'firmware'),
     ('ram-bare', ('--config', 'bare', '--ram'), 'bringup'),
 )
 _SGOLD = (
-    ('full', 'sgold-full', SGOLD_IMAGE, (), 'release'),
-    ('full-debug', 'sgold-full-debug', SGOLD_IMAGE, ('--debug',), 'debug'),
+    ('full', 'sgold-full', SGOLD_IMAGE, (), 'firmware'),
     ('full-ram', 'sgold-full-ram', SGOLD_IMAGE, ('--ram',), 'ram'),
     ('shell', 'sgold-shell', 's66', (), 'bringup'),
     ('shell-ram', 'sgold-shell', 's66', ('--ram',), 'bringup'),
@@ -48,7 +46,7 @@ def targets(phones=MAIN + ('s66',)):
     for phone in phones:
         if phone in MAIN:
             for what, args, group in _MAIN:
-                shared = what in ('release', 'debug')
+                shared = what == 'firmware'
                 result.append(Target(phone, what, what, (SHARED[phone] if shared else phone, what),
                                      ('--board', phone, *args), (group,)))
         elif phone in SGOLD:

@@ -185,7 +185,7 @@ slower:
 
 ## Tests and console commands
 
-Debug images (on the S75 only the first):
+Images (on the S75 only the first):
 
 - `fw89 camera-record SECONDS [SIZE] [test|camera] [PREVIEW] [mp4|avi] [ZOOMS]` records from the
   camera or from a test pattern; PREVIEW is the number of pictures between two previews (0, the

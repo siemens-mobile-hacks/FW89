@@ -3,7 +3,7 @@
 """MIDI through the DSP's synth in the emulator (doc/audiod.md "MIDI", doc/java.md "Sound").
 
 The image carries the stock MIDI bank (bundled from FW89_FULLFLASH_<BOARD>, D124) and the flash,
-in /data, a MIDI file made here and test/java/midi.jar. On the debug image:
+in /data, a MIDI file made here and test/java/midi.jar. On the image:
   - bank: the image's own bank was found ("dsp: MIDI bank at ... (stock) ... in N ms"),
     once, after the first MIDI play and not at start; no wave download failed;
   - player: "fw89 audio play /data/midi_test.mid" (audiod, the Music player's engine): the
@@ -185,8 +185,7 @@ def main():
         if not ok:
             failures.append(what)
 
-    if not a.no_build and run([PY, 'tools/fw89.py', 'build', '--board', board,
-                               '--debug']).returncode != 0:
+    if not a.no_build and run([PY, 'tools/fw89.py', 'build', '--board', board]).returncode != 0:
         sys.exit(f'FAIL {board}: midi: the build failed')
     data = Path(tempfile.mkdtemp(prefix='midi-data-'))
     try:
@@ -195,7 +194,7 @@ def main():
         for f in ('midi.jar', 'midi.jad'):
             shutil.copyfile(ROOT / 'test/java' / f, data / 'Java' / f)
         flash_bin.parent.mkdir(parents=True, exist_ok=True)
-        if run([PY, 'tools/fw89.py', 'flash', '--board', board, '--debug', '--data-dir', data,
+        if run([PY, 'tools/fw89.py', 'flash', '--board', board, '--data-dir', data,
                 '--no-samples', '--out', flash_bin]).returncode != 0:
             sys.exit(f'FAIL {board}: midi: the flash failed (is FW89_FULLFLASH_{board.upper()} set?)')
     finally:

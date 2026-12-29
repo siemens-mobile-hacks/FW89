@@ -41,7 +41,7 @@ stops while a DMA request is pending and the FIFO is full, and goes on after the
 On a host with more runnable threads than cores:
 
 ```sh
-python3 tools/fw89.py build --board el71 --debug
+python3 tools/fw89.py build --board el71
 python3 test/emu/disk_usage_test.py --board el71 --no-build --name overrun
 grep 'sd: read' build/run/overrun/serial.log
 ```

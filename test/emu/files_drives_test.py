@@ -37,7 +37,7 @@ def install_flash(board, base, work, damage_config=False):
     """A copy of base with FW89 installed as a user installs it: the data region untouched, or
     with FFS_2's third block's record index (at the block's end) partly zeroed: damage away from
     the root, which a zeroed first block's index takes with it."""
-    out = ROOT / 'build' / f'{board}-debug'
+    out = ROOT / 'build' / board
     flashmap = out / 'gen/flashmap.json'
     install = work / 'install.bin'
     uidemo.run([FW89IMG, 'build-flash', '--flashmap', flashmap, '--base', base,
@@ -102,9 +102,8 @@ def main():
     if not base:
         sys.exit(f'files_drives_test: set FW89_FULLFLASH_{a.board.upper()} or --base')
     if not a.no_build:
-        uidemo.run([sys.executable, ROOT / 'tools/fw89.py', 'build', '--board', a.board,
-                    '--debug'])
-    work = ROOT / 'build' / f'{a.board}-debug' / name
+        uidemo.run([sys.executable, ROOT / 'tools/fw89.py', 'build', '--board', a.board])
+    work = ROOT / 'build' / a.board / name
     work.mkdir(parents=True, exist_ok=True)
     failures = []
     for walk, damaged in ((HERE / 'files-drives.walk', False),

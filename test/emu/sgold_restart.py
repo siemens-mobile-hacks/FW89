@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
 """An SGOLD phone's restart in the emulator (doc/hw/sgold-s66-power.md "Restart"): FW89's counterpart
-of tools/re/stock_restart.py, whose steps it is checked against. The debug image on a disposable copy
+of tools/re/stock_restart.py, whose steps it is checked against. The image on a disposable copy
 of the phone's stock (FW89_FULLFLASH_<PHONE>):
 
   1. Restart in the Phone menu. Before the reset: PM_WADOG low for at least 600 ms after its last edge,
@@ -152,12 +152,12 @@ def main():
     parser.add_argument('--no-build', action='store_true')
     args = parser.parse_args()
     if not args.no_build:
-        run(sys.executable, 'tools/fw89.py', 'build', '--board', 'sgold-132x176', '--debug')
+        run(sys.executable, 'tools/fw89.py', 'build', '--board', 'sgold-132x176')
     if not os.environ.get('FW89_FULLFLASH_' + args.phone.upper()):
         print(f'skipped: FW89_FULLFLASH_{args.phone.upper()} not set')
         sys.exit(77)
     base = Path(os.environ['FW89_FULLFLASH_' + args.phone.upper()]).read_bytes()
-    image = (ROOT / 'build/sgold-132x176-debug/fw89-sgold-132x176.img').read_bytes()
+    image = (ROOT / 'build/sgold-132x176/fw89-sgold-132x176.img').read_bytes()
     with tempfile.TemporaryDirectory(dir=ROOT / 'build') as tmp:
         flash = Path(tmp) / 'test.bin'
         package(args.phone, base, image, flash)

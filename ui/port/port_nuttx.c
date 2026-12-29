@@ -2,7 +2,7 @@
 /*
  * LVGL on the phones (doc/architecture.md section 6, "UI" and "Display"): the UI thread, the
  * display driver (partial rendering into two SRAM buffers, sent by display_flush_async()), the
- * tick, /dev/keys, the bus endpoint and the console commands of debug builds.
+ * tick, /dev/keys, the bus endpoint and the console commands of application builds.
  */
 #include <errno.h>
 #include <fcntl.h>
@@ -93,6 +93,9 @@ static struct {
 	bool pending, started;
 	int argc, ret;
 	char **argv;
+#ifdef FW89_DIAGNOSTICS
+	char *reply;
+#endif
 } cmd = {.mx = PTHREAD_MUTEX_INITIALIZER, .cv = PTHREAD_COND_INITIALIZER};
 static bool started_pending; /* ui_started() waits on cmd.cv until the UI thread took it */
 
@@ -465,7 +468,95 @@ void ui_port_bus_in(bool services) {
 	}
 }
 
+#ifdef FW89_DIAGNOSTICS
+#include <strings.h>
+static struct {
+	bool pending;
+	uint16_t *frame;
+	unsigned key;
+} adb_request;
+static pthread_mutex_t adb_lock = PTHREAD_MUTEX_INITIALIZER;
+
+static void adb_event(void) {
+	if (!adb_request.pending)
+		return;
+	if (adb_request.key) {
+		struct input_event ev = {.key = adb_request.key,
+		        .role = input_core_role(adb_request.key),
+		        .type = INPUT_PRESS};
+		key_in(&ev);
+		ev.type = INPUT_RELEASE;
+		key_in(&ev);
+	} else {
+		// Borrow the frame cache pointer only on the UI thread. Smaller phones create it on demand.
+		uint16_t *old = fc.px;
+		if (!old || fc.stale_rows) {
+			fc.px = adb_request.frame;
+			frame_stale();
+			lv_obj_invalidate(lv_screen_active());
+			lv_refr_now(NULL);
+			fc.px = old;
+			if (old)
+				frame_stale();
+		} else
+			memcpy(adb_request.frame, old, 2u * UI_SCREEN_W * UI_SCREEN_H);
+	}
+	adb_request.pending = false;
+	pthread_cond_broadcast(&cmd.cv);
+}
+static void adb_submit(unsigned key, uint16_t *frame) {
+	pthread_mutex_lock(&adb_lock);
+	pthread_mutex_lock(&cmd.mx);
+	adb_request.key = key;
+	adb_request.frame = frame;
+	adb_request.pending = true;
+	ui_port_wake();
+	while (adb_request.pending)
+		pthread_cond_wait(&cmd.cv, &cmd.mx);
+	pthread_mutex_unlock(&cmd.mx);
+	pthread_mutex_unlock(&adb_lock);
+}
+int ui_adb_key(const char *name) {
+	if (!cmd.started)
+		return 1;
+	if (!strncmp(name, "KEYCODE_", 8))
+		name += 8;
+	if (!strncmp(name, "DPAD_", 5))
+		name += 5;
+	static const char *const dpad[] = {"UP", "DOWN", "LEFT", "RIGHT", "CENTER"};
+	unsigned code = (unsigned)atoi(name);
+	if (code >= 19 && code <= 23)
+		name = dpad[code - 19];
+	if (!strcmp(name, "BACK") || !strcmp(name, "4"))
+		name = "SOFT_RIGHT";
+	for (unsigned i = 1; i < 30; i++) {
+		unsigned role = input_core_role(i);
+		if (!strcasecmp(input_key_name(i), name) ||
+		        (role && !strcasecmp(input_role_name(role), name))) {
+			adb_submit(i, NULL);
+			return 0;
+		}
+	}
+	return 2;
+}
+uint16_t *ui_adb_frame(unsigned *w, unsigned *h) {
+	if (!cmd.started)
+		return NULL;
+	*w = UI_SCREEN_W;
+	*h = UI_SCREEN_H;
+	uint16_t *px = calloc(*w * *h, sizeof *px);
+	if (px)
+		adb_submit(0, px);
+	return px;
+}
+#endif
+
 static void command_in(void) {
+#ifdef FW89_DIAGNOSTICS
+	pthread_mutex_lock(&cmd.mx);
+	adb_event();
+	pthread_mutex_unlock(&cmd.mx);
+#endif
 	pthread_mutex_lock(&cmd.mx);
 	if (started_pending) {
 		ui_core_started();
@@ -473,7 +564,15 @@ static void command_in(void) {
 		pthread_cond_broadcast(&cmd.cv);
 	}
 	if (cmd.pending) {
+#ifdef FW89_DIAGNOSTICS
+		if (cmd.reply)
+			ui_console_capture(cmd.reply, 8192);
+#endif
 		cmd.ret = ui_core_command(cmd.argc, cmd.argv);
+#ifdef FW89_DIAGNOSTICS
+		if (cmd.reply)
+			ui_console_capture(NULL, 0);
+#endif
 		fflush(stdout);
 		cmd.pending = false;
 		pthread_cond_broadcast(&cmd.cv);
@@ -538,7 +637,7 @@ static int setup(void) {
 	}
 	ui_sdk_start(bus);
 	ui_power.starting = true;
-#ifdef FW89_DEBUG
+#ifdef FW89_DIAGNOSTICS
 	ui_core_read_cfg(CFG_DATA);
 	ui_core_read_cfg(CFG_CARD);
 #endif
@@ -718,12 +817,19 @@ void ui_started(void) {
 	pthread_mutex_unlock(&cmd.mx);
 }
 
-int ui_command(int argc, char *argv[]) {
+static pthread_mutex_t submit_lock = PTHREAD_MUTEX_INITIALIZER;
+static int submit_command(int argc, char *argv[], char *reply) {
 	if (!cmd.started) {
 		printf("%s: FAIL the UI is not running\n", argv[0]);
 		return -1;
 	}
+	pthread_mutex_lock(&submit_lock);
 	pthread_mutex_lock(&cmd.mx);
+#ifdef FW89_DIAGNOSTICS
+	cmd.reply = reply;
+#else
+	(void)reply;
+#endif
 	cmd.argc = argc;
 	cmd.argv = argv;
 	cmd.pending = true;
@@ -732,8 +838,23 @@ int ui_command(int argc, char *argv[]) {
 		pthread_cond_wait(&cmd.cv, &cmd.mx);
 	int ret = cmd.ret;
 	pthread_mutex_unlock(&cmd.mx);
+	pthread_mutex_unlock(&submit_lock);
 	return ret;
 }
+int ui_command(int argc, char *argv[]) {
+	return submit_command(argc, argv, NULL);
+}
+#ifdef FW89_DIAGNOSTICS
+int ui_adb_command(int argc, char *argv[]) {
+	char *reply = calloc(8192, 1);
+	if (!reply)
+		return -ENOMEM;
+	int rc = submit_command(argc, argv, reply);
+	fputs(reply, stdout);
+	free(reply);
+	return rc;
+}
+#endif
 
 void ui_pause(void) {
 	char a0[] = "ui-pause", a1[] = "quiet";

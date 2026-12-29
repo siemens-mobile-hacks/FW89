@@ -26,7 +26,7 @@ Second instance, /data/fw89var/fw89-test.cfg with `audio.dsp_decoders = 0`:
 
   test/emu/flac_dsp_test.py [--board el71|e71] [--base FULLFLASH] [--name N] [--no-build]
 
-Exits 77 (skipped) without a fullflash. Report: build/<board>-debug/flac-dsp-test/report.json.
+Exits 77 (skipped) without a fullflash. Report: build/<board>/flac-dsp-test/report.json.
 """
 import argparse
 import hashlib
@@ -134,7 +134,7 @@ def flac_bps(path):
 def flash(a, data):
     """The image with DATA in /data, next to DATA; emu.py copies it when an instance starts."""
     out = data.with_name(f'{data.name}-flash.bin')
-    run([sys.executable, ROOT / 'tools/fw89.py', 'flash', '--board', a.board, '--debug',
+    run([sys.executable, ROOT / 'tools/fw89.py', 'flash', '--board', a.board,
          '--base', Path(a.base).resolve(), '--data-dir', data, '--no-samples', '--out', out])
     return out
 
@@ -373,13 +373,13 @@ def main():
         print(f'flac_dsp_test: skipped: set {key} or --base')
         sys.exit(77)
     if not a.no_build:
-        run([sys.executable, ROOT / 'tools/fw89.py', 'build', '--board', a.board, '--debug'])
+        run([sys.executable, ROOT / 'tools/fw89.py', 'build', '--board', a.board])
         if not (HOST / 'CMakeCache.txt').exists():
             run(['cmake', '-S', ROOT / 'test/host', '-B', HOST], stdout=subprocess.DEVNULL)
         run(['cmake', '--build', HOST, '--target', 'pcmdec'], stdout=subprocess.DEVNULL)
     elif not PCMDEC.exists():
         sys.exit(f'flac_dsp_test: {PCMDEC.relative_to(ROOT)} is missing (--no-build)')
-    work = ROOT / f'build/{a.board}-debug/flac-dsp-test'
+    work = ROOT / f'build/{a.board}/flac-dsp-test'
     ref = fixtures(work)
     off = work / 'data-off'
     shutil.rmtree(off, ignore_errors=True)

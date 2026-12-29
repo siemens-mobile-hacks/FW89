@@ -19,7 +19,7 @@ hand over.
 
 ## Minimal reproducer
 
-With one EL71 and one S75 debug build and the network stopped:
+With one EL71 and one S75 build and the network stopped:
 
 ```sh
 python3 third_party/siegsm/test/emu/gsmnet_pair.py --no-build --trace-meas --name neighbour-pair

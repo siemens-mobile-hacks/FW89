@@ -268,7 +268,7 @@ read-modify-write.
 The requests that lift the clock through the cap, and what the cap costs, are in
 [../sleep.md](../sleep.md#the-running-clock-and-its-cap).
 
-**Verified in the emulator** (debug images, the built-in cell):
+**Verified in the emulator** (images, the built-in cell):
 
 | Check | EL71 | S75 | S68 |
 |---|---|---|---|

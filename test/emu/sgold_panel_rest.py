@@ -4,7 +4,7 @@
 the stock's words (tools/re/stock_panel_rest.py WORDS) once the light has been off for the phone's
 time on the idle screen, none in the menu, and the stock's words back at the key that lights the
 screen, after the light's switch. And the registers the stock sends again and again ("The periodic
-register list"; REFRESH there): its list at its period, in both modes. The debug image on a disposable copy of the phone's stock
+register list"; REFRESH there): its list at its period, in both modes. The image on a disposable copy of the phone's stock
 (FW89_FULLFLASH_<PHONE>), the DIF and the PMIC traced.
 
 Serial lines (check.sh): "panel <case> ..." for each, then PASS or FAIL.
@@ -174,8 +174,8 @@ def main():
     parser.add_argument('--only', help='comma-separated cases')
     args = parser.parse_args()
     if not args.no_build:
-        run(sys.executable, 'tools/fw89.py', 'build', '--board', 'sgold-132x176', '--debug')
-    image = (ROOT / 'build/sgold-132x176-debug/fw89-sgold-132x176.img').read_bytes()
+        run(sys.executable, 'tools/fw89.py', 'build', '--board', 'sgold-132x176')
+    image = (ROOT / 'build/sgold-132x176/fw89-sgold-132x176.img').read_bytes()
     dumps = {c: fullflash(CASES[c][0]) for c in (args.only.split(',') if args.only else CASES)}
     cases = [c for c, dump in dumps.items() if dump]
     if not cases:

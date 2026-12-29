@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: MIT
 """Keypad acceptance run (doc/hw/keypad.md) in the emulator.
 
-Builds FW89's debug image (tools/fw89.py build --debug: the debug commands, services/init) and a
+Builds FW89's image (tools/fw89.py build: the debug commands, services/init) and a
 flash from the user's fullflash, and boots it in the emulator's ONLINE startup scenario (END held
 for the first 5 s, as a phone switched on with END). As early as the console answers, it turns on
 `fw89 key-log`, waits --settle seconds for the hold to end, then presses every key of the board's
@@ -208,9 +208,9 @@ def check_end_at_start(lines, failures):
 def check(a, base):
     failures = []
     board = a.board
-    out = ROOT / 'build' / f'{board}-debug'
+    out = ROOT / 'build' / board
     if not a.no_build:
-        run([sys.executable, str(ROOT / 'tools/fw89.py'), 'build', '--board', board, '--debug'])
+        run([sys.executable, str(ROOT / 'tools/fw89.py'), 'build', '--board', board])
     flashmap = out / 'gen/flashmap.json'
     flash = out / 'flash-test-keylog.bin'
     run([FW89IMG, 'build-flash', '--flashmap', flashmap, '--base', base,

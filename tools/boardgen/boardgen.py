@@ -70,7 +70,7 @@ def image_of(board, boards=DEFAULT_BOARDS):
 
 
 def into_apps(board):
-    """BOARD with its image allowed to run into the apps region after fw (debug builds, D114)."""
+    """BOARD with its image allowed to run into the apps region after fw (application builds, D114)."""
     fw = next((r for r in board.regions if r.kind == 'fw'), None)
     if fw and any(r.kind == 'apps' and r.start == fw.start + fw.size for r in board.regions):
         board.flash['image_into_apps'] = True
@@ -80,7 +80,7 @@ def into_apps(board):
 def generate(board_name=None, out=None, boards=DEFAULT_BOARDS, hwdb=DEFAULT_HWDB,
              image_name=None, image_into_apps=False):
     """Checks the boards and, with OUT, writes their files there (unchanged files are left alone).
-    IMAGE_INTO_APPS lets every board's image run into its apps area (debug builds). Returns the
+    IMAGE_INTO_APPS lets every board's image run into its apps area (application builds). Returns the
     emit.Image."""
     load = overlay.load
     if image_into_apps:
@@ -412,7 +412,7 @@ def main(argv=None):
     parser.add_argument('--hwdb', type=Path, default=DEFAULT_HWDB,
                         help='the hwdb directory with the bsp boards (default: the submodule)')
     parser.add_argument('--image-into-apps', action='store_true',
-                        help='let the image run into the apps area on every board (debug builds)')
+                        help='let the image run into the apps area on every board (application builds)')
     args = parser.parse_args(argv)
     if not args.board and not args.image:
         parser.error('give --board, --image or both')

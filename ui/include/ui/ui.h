@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: MIT */
 /*
  * The UI's entry points for the init task (services/init): starting the UI thread, and, in
- * debug builds, the UI's console commands (D26).
+ * application builds, the UI's console commands (D26).
  */
 #pragma once
 
@@ -18,7 +18,7 @@ int ui_start(void);
 void ui_started(void);
 
 /*
- * Runs a UI console command on the UI thread and waits for it (debug builds; fw89 <command>):
+ * Runs a UI console command on the UI thread and waits for it (application builds; fw89 <command>):
  *   ui-state                    current app, screen and overlay
  *   test-cfg KEY=VALUE...       test settings (fixed clock, no animations, ...; ui/README.md)
  *   ui-status KEY=VALUE...      status bar inputs until the services publish them
@@ -33,7 +33,7 @@ int ui_command(int argc, char *argv[]);
 int ui_is_command(const char *name);
 void ui_command_help(void);
 const char *ui_command_at(unsigned index);
-#ifdef FW89_DEBUG
+#ifdef FW89_DIAGNOSTICS
 /* Single consumer on the debug command thread. */
 void ui_console_register(const char *(*at)(unsigned), void (*wake)(void));
 int ui_console_take(char *line, size_t size);
@@ -57,3 +57,10 @@ struct ui_clock_moved {
 /* The theme's cover sizes (thumb, widget, player; doc/ui/tokens.json "cover") and the colour
    under transparent cover pixels (0xRRGGBB), for mediad's thumbnails. */
 void ui_cover_sizes(uint16_t sizes[3], uint32_t *bg);
+
+#ifdef FW89_DIAGNOSTICS
+int ui_adb_command(int argc, char *argv[]);
+void ui_console_capture(char *out, size_t size);
+int ui_adb_key(const char *key);
+uint16_t *ui_adb_frame(unsigned *width, unsigned *height);
+#endif

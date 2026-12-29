@@ -56,7 +56,7 @@ partial first and last lines by the CPU. A mistake there shows as broken pixels.
 
 ## Measuring
 
-Debug images count each stage's time and pixels (`platform/include/platform/gfxstats.h`):
+Images count each stage's time and pixels (`platform/include/platform/gfxstats.h`):
 
 - `fw89 gfx-stats reset`, then `fw89 gfx-stats`: one line per stage since the reset: refresh,
   render, waits, DIF time, image copies, `video_conv` (scaling and conversion), `video_copy`,

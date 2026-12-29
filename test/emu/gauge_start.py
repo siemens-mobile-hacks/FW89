@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: MIT
 """The battery level after a start with a bad first reading, and the supply's settle time
 (doc/powerd.md, "The start's readings"; doc/hw/charging.md fact 76). One EL71 (or E71) start
-of FW89's debug image on a copy of the fullflash, the emulator's battery and charger driven
+of FW89's image on a copy of the fullflash, the emulator's battery and charger driven
 through QOM:
 
   1. The battery reads 2900 mV at the start (the owner's EL71 read 2729, 3211 and 3600 mV at
@@ -115,9 +115,9 @@ def main():
     base = a.base or os.environ.get(f'FW89_FULLFLASH_{a.board.upper()}')
     if not base:
         sys.exit(f'gauge_start: set FW89_FULLFLASH_{a.board.upper()} or --base')
-    out = ROOT / 'build' / f'{a.board}-debug'
+    out = ROOT / 'build' / a.board
     if not a.no_build:
-        run([sys.executable, str(ROOT / 'tools/fw89.py'), 'build', '--board', a.board, '--debug'])
+        run([sys.executable, str(ROOT / 'tools/fw89.py'), 'build', '--board', a.board])
     name = a.name or f'gauge-start-{a.board}'
     work = out / name
     work.mkdir(exist_ok=True)

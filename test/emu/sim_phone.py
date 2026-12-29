@@ -46,7 +46,7 @@ def device(args):
 
 
 def flash_for(board, name):
-    """A disposable flash with the debug image, the S66's without the messages its dump may hold."""
+    """A disposable flash with the image, the S66's without the messages its dump may hold."""
     if board in SGOLD2:
         return gsmnet_pair.flash_for(board, name)
     from tools.sgold.full import package
@@ -54,7 +54,7 @@ def flash_for(board, name):
     out.parent.mkdir(parents=True, exist_ok=True)
     out.unlink(missing_ok=True)
     package(board, Path(os.environ['FW89_FULLFLASH_' + board.upper()]).read_bytes(),
-            (ROOT / 'build/sgold-132x176-debug/fw89-sgold-132x176.img').read_bytes(), out)
+            (ROOT / 'build/sgold-132x176/fw89-sgold-132x176.img').read_bytes(), out)
     if board == 's66':
         from sgold_gsmnet_sms import empty_store
         empty_store(out)

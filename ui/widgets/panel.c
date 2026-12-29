@@ -700,7 +700,7 @@ static bool frame_direct(fw89_screen *s, struct ui_el *e, int y, int h) {
 			why = "flush";
 		e->src->release();
 	}
-#if FW89_DEBUG
+#if FW89_DIAGNOSTICS
 	/* Each change between the direct path and LVGL's, once, for the tests and the owner. */
 	static const char *said = "";
 	if (why != said)
@@ -757,7 +757,7 @@ int sdk_ui_frame_refresh(fw89_screen *s, fw89_el el, int x, int y, int w, int h)
 	return 0;
 }
 
-#if defined(__NuttX__) && FW89_DEBUG
+#if defined(__NuttX__) && FW89_DIAGNOSTICS
 static bool direct(fw89_screen *s, struct ui_el *e, int y, int h) {
 	static const char *said;
 	if (!GFX_PROTO(GFX_P_DIRECT))
@@ -794,7 +794,7 @@ static int direct_video(
 		if (r < 0)
 			why = "flush";
 	}
-#if FW89_DEBUG
+#if FW89_DIAGNOSTICS
 	static const char *said[2] = {"unreported", "unreported"};
 	int rgb = path == SDK_VIDEO_RGB;
 	if (why != said[rgb] && (why || px))
@@ -839,7 +839,7 @@ void fw89_el_refresh_area(fw89_screen *s, fw89_el el, int x, int y, int w, int h
 	}
 	if (x < 0 || y < 0 || x + w > e->w || y + h > e->h)
 		return;
-#if defined(__NuttX__) && FW89_DEBUG
+#if defined(__NuttX__) && FW89_DIAGNOSTICS
 	if (direct(s, e, y, h))
 		return;
 #endif

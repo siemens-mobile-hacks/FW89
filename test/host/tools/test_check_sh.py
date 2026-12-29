@@ -182,7 +182,7 @@ EOF
 		self.build_tools()
 		status, out, commands = self.run_emu('el71', 'idle', tiers=('build', 'emu'), STUB_BUILD='1')
 		self.assertEqual((status, self.results(out)), (1, [['build', 'FAIL'], ['emu', 'FAIL']]), out)
-		self.assertIn('el71 debug image: not built in this run', out)
+		self.assertIn('el71 firmware image: not built in this run', out)
 		self.assertTrue(any(c.startswith('test/emu/idle_test.py') for c in commands), commands)
 
 	def test_changed_sources(self):
@@ -219,10 +219,9 @@ EOF
 	def test_sgold_images(self):
 		"""Each test alone gets the image it runs built."""
 		full, ram = '--board sgold-132x176 -j', '--board sgold-132x176 --ram'
-		debug = '--board sgold-132x176 --debug'
 		for boards, tests, image in (
-				('s66', 'sgold-storage-ram', ram), ('s66', 'sgold-logs', full), ('s66', 'vibration', debug),
-				('s66', 'sgold-reemit', full), ('s66', 'obex-speed', full),
+				('s66', 'sgold-storage-ram', ram), ('s66', 'sgold-logs', full), ('s66', 'vibration', full),
+				('s66', 'adb', full), ('s66', 'sgold-reemit', full), ('s66', 'obex-speed', full),
 				('s65', 'sgold-logs', full), ('s65', 'sgold-click-off', full),
 				('s65', 'sgold-java-midi', full), ('s65', 'sgold-cpu-star', full),
 				('s65', 'sgold-s65-card-ram', ram)):
