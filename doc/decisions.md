@@ -497,6 +497,10 @@ in the emulator only. [audiod-decoders.md](audiod-decoders.md#flac-on-the-dsp)
   include for `apps/`, and a service for one user would be the larger change.
 - The network options are in `common/net.defconfig`, included by FW89's images and not by `nsh` or
   `bare`.
+- [Internet over ADB](adb.md#share-the-pcs-internet-connection) carries Ethernet frames over one
+  raw shell stream. The phone uses its normal network stack and the PC runs libslirp as the
+  current user. This keeps the PC's interfaces and forwarding settings unchanged. ADB and
+  Bluetooth share the code that temporarily takes over the default route and DNS.
 - An app can have a debug console command (`command` in `struct fw89_app_def`) for its tests.
 
 See [browser.md](browser.md).

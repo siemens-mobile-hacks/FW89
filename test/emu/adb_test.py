@@ -92,6 +92,52 @@ def connect(port):
     assert op == b'CNXN' and b'FW89' in data, data
 
 
+def internet(port, command):
+    before = command(50, b'shell:fw89 net status')
+    send(port, b'OPEN', 51, 0, b'shell,v2,raw:fw89 adb internet\0')
+    op, peer, target, _ = read(port)
+    assert op == b'OKAY' and target == 51
+
+    def write(data):
+        send(port, b'WRTE', 51, peer, struct.pack('<BI', 0, len(data)) + data)
+        assert read(port)[:3] == (b'OKAY', peer, 51)
+
+    buf = bytearray()
+
+    def take(size):
+        while len(buf) < size:
+            op, source, target, data = read(port)
+            assert (op, source, target) == (b'WRTE', peer, 51)
+            assert struct.unpack_from('<BI', data) == (1, len(data) - 5), data
+            buf.extend(data[5:])
+            send(port, b'OKAY', 51, peer)
+        result = bytes(buf[:size])
+        del buf[:size]
+        return result
+
+    hello = b'FW89-INTERNET/1\n'
+    write(hello[:4])
+    write(hello[4:])
+    assert take(len(hello)) == hello
+    status = command(52, b'shell:fw89 net status')
+    for line in (b'10.89.0.15/24 RUNNING', b'0.0.0.0/1 via 10.89.0.2',
+                 b'128.0.0.0/1 via 10.89.0.2', b'dns 10.89.0.3'):
+        assert line in status, status
+    # Idle heartbeat, then a split length and a real ARP request from the gateway.
+    arp = bytes.fromhex('ffffffffffff 52550a590002 0806 0001 0800 0604 0001 '
+                        '52550a590002 0a590002 000000000000 0a59000f')
+    write(b'\0\0\0')
+    write(bytes([len(arp)]) + arp)
+    reply = take(int.from_bytes(take(2), 'big'))
+    assert reply[:42] == bytes.fromhex('52550a590002 02890000000f 0806 0001 0800 0604 0002 '
+                                      '02890000000f 0a59000f 52550a590002 0a590002'), reply
+    send(port, b'CLSE', 51, peer)
+    assert read(port)[0] == b'CLSE'
+    after = command(53, b'shell:fw89 net status')
+    assert after == before, (before, after)
+    print('adb: Internet gateway, ARP and network restoration passed', flush=True)
+
+
 def check(port, screen=False, card=False, install=False):
     connect(port)
 
@@ -111,6 +157,7 @@ def check(port, screen=False, card=False, install=False):
             send(port, b'OKAY', index, peer)
 
     if screen:
+        internet(port, command)
         for index, cmd in [(4, b'exec:screencap'), (8, b'exec:screencap -p')]:
             png = command(index, cmd)
             assert png.endswith(b'\0\0\0\0IEND\xaeB\x60\x82'), len(png)
