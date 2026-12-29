@@ -5,7 +5,7 @@
 # "layout.py save" when a branch is merged into main.
 .bss - phoneme/lib/ROMImage.o .bss._rom_data_block 0xc4c 2628
 .bss - phoneme/lib/ROMImage.o .bss._rom_method_variable_parts 0x0 3148
-.bss end 0x5cc0 0
+.bss end 0x5d00 0
 .bss libfw89_javavm.a javacall.c.obj .bss.timer 0x51f4 24
 .bss libfw89_javavm.a keyscan.c.obj .bss.own 0x4618 16
 .bss libfw89_javavm.a m3g.c.obj .bss.exp2_tab 0x5214 1072
@@ -20,16 +20,24 @@
 .bss libfw89_javavm.a midp.c.obj .bss.exit_requested 0x1854 8
 .bss libfw89_javavm.a midp.c.obj .bss.files 0x17a4 136
 .bss libfw89_javavm.a midp.c.obj .bss.files_count 0x179c 8
+.bss libfw89_javavm.a midp.c.obj .bss.first_flush 0x5cb4 8
+.bss libfw89_javavm.a midp.c.obj .bss.launch 0x5ce0 12
 .bss libfw89_javavm.a midp.c.obj .bss.midi_played 0x178c 8
 .bss libfw89_javavm.a midp.c.obj .bss.midi_refused 0x1784 8
 .bss libfw89_javavm.a midp.c.obj .bss.midi_track 0x1794 8
 .bss libfw89_javavm.a midp.c.obj .bss.next 0x1778 12
+.bss libfw89_javavm.a midp.c.obj .bss.scan_end 0x5cc0 12
+.bss libfw89_javavm.a midp.c.obj .bss.scan_start 0x5cd0 12
 .bss libfw89_javavm.a midp.c.obj .bss.suite 0x1c98 44
 .bss libfw89_javavm.a midp.c.obj .bss.suite_dir 0x5bd0 68
 .bss libfw89_javavm.a midp.c.obj .bss.suite_jar 0x5a7c 268
 .bss libfw89_javavm.a midp.c.obj .bss.suite_options 0x5b88 72
+.bss libfw89_javavm.a vm.c.obj .bss.console_len 0x5c14 8
+.bss libfw89_javavm.a vm.c.obj .bss.console_line 0x5c1c 136
+.bss libfw89_javavm.a vm.c.obj .bss.fatal_test 0x5cac 8
 .bss libfw89_javavm.a vm.c.obj .bss.floor_hidden 0x16d0 8
 .bss libfw89_javavm.a vm.c.obj .bss.floor_run 0x16d8 8
+.bss libfw89_javavm.a vm.c.obj .bss.hang_test 0x5ca4 8
 .bss libfw89_javavm.a vm.c.obj .bss.imei 0x1698 20
 .bss libfw89_javavm.a vm.c.obj .bss.jazelle_ready 0x1690 8
 .bss libfw89_javavm.a vm.c.obj .bss.native_low 0x173c 8
@@ -178,6 +186,7 @@
 .bss libjvm.a _MergedSrc003.o .bss.TraceBytecodesStart 0x1dfc 8
 .bss libjvm.a _MergedSrc003.o .bss.TraceBytecodesVerbose 0x1df4 8
 .bss libjvm.a _MergedSrc003.o .bss.TraceClassInitialization 0x1e5c 8
+.bss libjvm.a _MergedSrc003.o .bss.TraceClassLoading 0x5cec 8
 .bss libjvm.a _MergedSrc003.o .bss.TraceCompiledMethodCache 0x1ea4 8
 .bss libjvm.a _MergedSrc003.o .bss.TraceCompilerGC 0x1e3c 8
 .bss libjvm.a _MergedSrc003.o .bss.TraceExceptions 0x1e54 8
@@ -1445,7 +1454,7 @@
 .rodata - phoneme/lib/ROMImage.o .rodata._rom_text_klass_table_size 0x2840 8
 .rodata - phoneme/lib/ROMImage.o .rodata.romgen_check_oopmaps.str1 0x1648 144
 .rodata - phoneme/lib/ROMImage.o .rodata.str1 0x240c 532
-.rodata end 0x40dc0 0
+.rodata end 0x40ec0 0
 .rodata libfw89_javavm.a gfx.c.obj .rodata.CSWTCH 0x3a430 24
 .rodata libfw89_javavm.a gfx.c.obj .rodata.gfx_png_pass 0x3a420 16
 .rodata libfw89_javavm.a gfx_kni.c.obj .rodata.CSWTCH 0x322d4 32
@@ -1477,8 +1486,10 @@
 .rodata libfw89_javavm.a midp.c.obj .rodata.midp_set_suite.str1 0x26e38 52
 .rodata libfw89_javavm.a midp.c.obj .rodata.param_file.str1 0x26e30 8
 .rodata libfw89_javavm.a midp.c.obj .rodata.path_reserved.str1 0x3c8a8 20
+.rodata libfw89_javavm.a midp.c.obj .rodata.startup_report.part.str1 0x26f80 52
 .rodata libfw89_javavm.a midp.c.obj .rodata.str1 0x27630 1428
 .rodata libfw89_javavm.a midp.c.obj .rodata.table 0x27bc4 384
+.rodata libfw89_javavm.a vm.c.obj .rodata.JVMSPI_CheckEvents.str1 0x40d94 40
 .rodata libfw89_javavm.a vm.c.obj .rodata.JVMSPI_DisplayUsage.str1 0x26da0 8
 .rodata libfw89_javavm.a vm.c.obj .rodata.JVMSPI_GetSystemProperty.str1 0x2705c 296
 .rodata libfw89_javavm.a vm.c.obj .rodata.JVMSPI_HandleOutOfMemory.str1 0x26f44 60
@@ -1492,7 +1503,7 @@
 .rodata libfw89_javavm.a vm.c.obj .rodata.message 0x27024 56
 .rodata libfw89_javavm.a vm.c.obj .rodata.str1 0x3c47c 1068
 .rodata libfw89_javavm.a vm.c.obj .rodata.values 0x26da8 136
-.rodata libfw89_javavm.a vm.c.obj .rodata.vm_run.str1 0x26f80 164
+.rodata libfw89_javavm.a vm.c.obj .rodata.vm_run.str1 0x40dbc 240
 .rodata libfw89_jpeg.a jaricom.c.obj .rodata.jpeg_aritab 0x3af78 476
 .rodata libfw89_jpeg.a jdapimin.c.obj .rodata.jpeg_consume_input 0x3a6d4 16
 .rodata libfw89_jpeg.a jdatasrc.c.obj .rodata.mybuffer 0x3a6e4 8

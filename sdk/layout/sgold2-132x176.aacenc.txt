@@ -65,6 +65,7 @@
 .rodata libfw89_codec_voaacenc.a oper_32b.c.obj .rodata.pow2Table 0x55dc 1068
 .rodata libfw89_codec_voaacenc.a psy_configuration.c.obj .rodata.BARC_THR_QUIET 0x54c4 56
 .rodata libfw89_codec_voaacenc.a psy_main.c.obj .rodata.blockType2windowShape 0x5440 12
+.rodata libfw89_codec_voaacenc.a tns.c.obj .rodata.CalcTnsFilter.isra.str1 0x5a08 52
 .rodata libfw89_codec_voaacenc.a tns.c.obj .rodata.tnsMaxBandsLongMainLow 0x5518 28
 .rodata libfw89_codec_voaacenc.a tns.c.obj .rodata.tnsMaxBandsShortMainLow 0x54fc 28
 .rodata libfw89_codec_voaacenc.a tns.c.obj .rodata.tnsMinBandNumberLong 0x5550 28
@@ -72,6 +73,6 @@
 .rodata libfw89_codec_voaacenc.a transform.c.obj .rodata.Transform_Real 0x556c 12
 .text end 0xf300 0
 .text libfw89_aacenc_lib.a aacenc.c.obj .text.aacenc_close 0x0 40
-.text libfw89_aacenc_lib.a aacenc.c.obj .text.aacenc_config 0x174 48
-.text libfw89_aacenc_lib.a aacenc.c.obj .text.aacenc_frame 0x1a4 172
-.text libfw89_aacenc_lib.a aacenc.c.obj .text.aacenc_open 0x28 332
+.text libfw89_aacenc_lib.a aacenc.c.obj .text.aacenc_config 0x1a0 60
+.text libfw89_aacenc_lib.a aacenc.c.obj .text.aacenc_frame 0x1dc 200
+.text libfw89_aacenc_lib.a aacenc.c.obj .text.aacenc_open 0x28 376
