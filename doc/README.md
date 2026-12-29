@@ -27,6 +27,8 @@ line here; one about the hardware gets it in [hw/README.md](hw/README.md).
 | [adb.md](adb.md) | Android Debug Bridge clients over serial, native USB and Bluetooth PAN |
 | [debug-console.md](debug-console.md) | serial output, the debug commands, FW89's own files on the phone |
 | [emu-gaps/README.md](emu-gaps/README.md) | what the emulator doesn't model or gets wrong, one file per problem |
+| [Headset timing](emu-gaps/2026-12-29-brf6150-acl-clock.md), [radio status](emu-gaps/2026-12-29-brf6150-radio-queries.md), [link policy](emu-gaps/2026-12-29-btvirt-link-policy.md) | interpreting Bluetooth playback tests with btvirt |
+| [ARM926 multiply operands](emu-gaps/2026-12-29-armv5-multiply.md) | checking assembly that passes emulated playback |
 | [../tools/fw89img/README.md](../tools/fw89img/README.md) | the image tool: image layout, kept regions, emulator flashes |
 | [../tools/boardgen/README.md](../tools/boardgen/README.md) | the generator of board data from `boards/*.toml` |
 | [../tools/licenses/README.md](../tools/licenses/README.md) | the license texts About shows |
@@ -110,6 +112,7 @@ line here; one about the hardware gets it in [hw/README.md](hw/README.md).
 | [gsm-test-network.md](gsm-test-network.md) | the emulator's cell and a local Osmocom network |
 | [sms-dat.md](sms-dat.md) | the stock's message store, SIM messages |
 | [bluetooth.md](bluetooth.md) | Bluetooth for the user, and testing it |
+| [Bluetooth audio handoff](../BLUETOOTH-AUDIO-HANDOFF.md) | E71 SBC and AAC verification, test builds and remaining checks |
 | [pan-ssh.md](pan-ssh.md) | SSH over Bluetooth |
 | [usb.md](usb.md) | the phone as a disk on USB |
 | [obex.md](obex.md) | file access over the data cable |

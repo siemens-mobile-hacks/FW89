@@ -17,3 +17,10 @@ struct helix_stats helix_stats_read(void);
 bool helix_is_fast(const void *ptr);
 bool helix_fast_free(void);
 void helix_frame(bool ok);
+
+/* Lower the gain of a stereo AAC-LC access unit without re-encoding it. Returns
+ * the new length and points data at the result, valid until the next call, or
+ * zero if PCM is needed. Start with a NULL context and free() it at the end. */
+struct aac_gain;
+size_t aac_gain_apply(struct aac_gain **ctx, unsigned rate, uint16_t gain,
+        const uint8_t **data, size_t bytes);

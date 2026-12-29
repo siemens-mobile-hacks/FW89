@@ -58,7 +58,9 @@ static Word16 calcMaxValueInSfb(Word16 sfbCnt,
 * description: estimate the frame length according the bitrates
 *
 *****************************************************************************/
-static Word16 calcFrameLen(Word32 bitRate,
+/* FW89: the remainder can be as large as 47999. A negative remainder
+ * makes paddingRest grow without bound instead of adding a byte. */
+static Word32 calcFrameLen(Word32 bitRate,
                            Word32 sampleRate,
                            FRAME_LEN_RESULT_MODE mode)
 {
@@ -92,7 +94,7 @@ static Word16 framePadding(Word32 bitRate,
                            Word32 *paddingRest)
 {
   Word16 paddingOn;
-  Word16 difference;
+  Word32 difference;
 
   paddingOn = 0;
 

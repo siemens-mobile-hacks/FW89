@@ -292,6 +292,25 @@ class Sequences(unittest.TestCase):
         self.assertNotIn('to PCM', r.text)
         self.assertEqual(r.direct, len(r.x))
 
+    def test_passthrough_metadata(self):
+        """M4A artwork and unused space don't go over the air."""
+        if 'm4a' not in FORMATS:
+            self.skipTest('no ffmpeg')
+        source = bytearray((WORK / 'a.m4a').read_bytes())
+        padded = WORK / 'padded.m4a'
+        for declared in (True, False):
+            if not declared:
+                start = source.index(b'esds')
+                avg = source.index(b'\x40\x15', start, start + 128) + 9
+                source[avg:avg + 4] = bytes(4)
+            padded.write_bytes(source + (32768 + 8).to_bytes(4, 'big') + b'free' + bytes(32768))
+            for limit, direct in ((320000, True), (64000, False)):
+                with self.subTest(declared=declared, limit=limit):
+                    r = play(f'passthrough={limit}', f'open={padded}', 'play', 'idle')
+                    self.assertEqual((r.last('idle'), r.last('state')), (0, STOPPED), r.text)
+                    self.assertGreater(len(r.x), RATE // 2)
+                    self.assertEqual(r.direct, len(r.x) if direct else 0, r.text)
+
     def test_sink_comes(self):
         """The music that plays moves to a wireless output that connects, a track of its own codec
         as the file has it. So does paused music whose sink came back with another codec."""

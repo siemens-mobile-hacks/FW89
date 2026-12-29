@@ -571,8 +571,14 @@ static int m4a_open(void *state, const struct dec_reader *rd, const struct dec_p
 	}
 	uint64_t len = s->total ? s->total : frames;
 	s->duration_ms = (uint32_t)(len * 1000 / s->rate);
-	if (s->duration_ms)
-		s->bitrate = (uint32_t)(p->size * 8000 / s->duration_ms);
+	/* Cover art and other tracks don't take up any of an AAC sink's bitrate. */
+	s->bitrate = s->trk.avg_bitrate;
+	if (s->duration_ms) {
+		uint64_t bytes = !s->bitrate && s->trk.media_bytes ? s->trk.media_bytes : p->size;
+		uint64_t file_rate = bytes * 8000 / s->duration_ms;
+		if (!s->bitrate || s->bitrate > file_rate)
+			s->bitrate = (uint32_t)file_rate;
+	}
 	if (s->start_skip / s->spf > AAC_START_AUS) {
 		s->au = s->start_skip / s->spf - preroll(s);
 		if (!mp4_seek_sample(rd, &s->trk, &s->cur, (uint32_t)s->au)) {

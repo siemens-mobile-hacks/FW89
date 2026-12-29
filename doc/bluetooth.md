@@ -288,15 +288,42 @@ routes.
   that played on it goes on there by itself. A rejected codec falls back to the other one, and AAC
   falls back to SBC without the encoder, which is in the `codecs` package
   ([audiod-decoders.md](audiod-decoders.md)).
+  With several AAC endpoints, a match for the current track takes priority, followed by
+  the highest supported rate. When the receiver advertises less than 192 kbit/s and the
+  track cannot pass through, the phone requests 128 kbit/s at a fixed rate. This lets
+  difficult frames borrow bits from easier ones.
 - **Codec and bitrate in use:** while the headset is connected the same row shows them with the sample
   rate (`SBC · 44.1 kHz`, `295 kbit/s`) instead of *Audio codec*, and follows them: SBC's bitrate falls on a slow link, AAC that is
-  passed on has the file's.
+  passed on has the track's. For variable-rate encoding the phone measures the raw AAC bytes
+  over about one second of audio.
 - **AAC passthrough** sends the file's own AAC-LC frames when the endpoint accepts MPEG-4 LC with
-  variable bitrate and confirms absolute volume over AVRCP. Select **AAC** before playing and keep
-  the EQ flat. The log prints `bluetooth: AAC passthrough` at the first original frame. Otherwise,
-  for example with an EQ or after a seek into a frame, the phone encodes AAC from decoded audio; the
-  tracks after that one can pass through again. The last frame goes out whole, so up to 23 ms of the
-  encoder's padding plays between two tracks.
+  variable bitrate. Select **AAC** before playing and keep the EQ flat. A headset that confirms
+  absolute volume over AVRCP gets identical frames. If it declines or fails to answer, the
+  phone adjusts the gain in both channels of each outgoing frame. Mute sends silence.
+  The log prints `bluetooth: AAC passthrough` on the first frame and `audiod: AAC local volume`
+  when adjusting gain. If the gain cannot be changed safely, the EQ is active or a seek
+  lands inside a frame, the phone encodes AAC from decoded audio. The next track can pass
+  through again. The last frame goes out whole, so up to 23 ms of the encoder's padding
+  plays between two tracks.
+- **AAC encoding** on an MPEG-2 or MPEG-4 variable-rate link limits each 1024-sample frame to
+  the receiver's advertised peak and at most 651 raw bytes. With LATM and RTP this fits a
+  672-byte media packet and two 339-byte controller buffers including L2CAP. Sustained congestion
+  reduces the peak to 315 bytes, which fits one buffer. AAC encoding takes much of the frame
+  time, so even a congested link may spend less than half that time waiting for credits.
+  The phone requires a long queue, more than one frame of lost ground and repeated waits
+  covering at least a fifth of the interval after excluding the two longest waits.
+  With a single buffer per frame the phone checks delivery every 1.25 seconds. Even
+  when the encoder is busy enough to delay reading completed packets it retries the
+  higher rate if it loses at most one frame in that interval and spends no more than
+  half the time waiting. Each failed attempt doubles the interval between attempts
+  up to five seconds. The log reports `peak_bytes` at startup and `bluetooth: AAC peak`
+  on changes. A zero peak means fixed-rate encoding at `fixed_bps`.
+- **Fixed-rate AAC** uses up to 224 kbit/s on receivers advertising at least 192 kbit/s.
+  At 224 kbit/s a frame takes at most 651 raw bytes at 44.1 kHz or 598 at 48 kHz.
+  If the headset rejects the higher rate, the phone retries at 128 kbit/s. That is also
+  the default for an unknown fixed bitrate or an older `codecs.pkg89` without the optional
+  `aacenc_limit` export. Install **Audio codecs 1.3** or later for the new encoder controls.
+  A lower rate configured by the receiver still applies.
 - **A headset that goes away** pauses the music, as an unplugged one does, whether the link was
   lost or disconnected in Settings, and the music stays paused when it comes back. The next Play uses
   the output there is then, the phone's own without a headset.
@@ -452,6 +479,11 @@ interoperability with real clients nor radio behaviour.
 It needs BlueZ's `btvirt` with private socket support (`-s[path]`), on `PATH` or in `BTVIRT`;
 `tools/emu/btvirt.sh` finds it, or builds it, for the full levels of
 [check.sh](testing.md#checks).
+
+During headset tests a [late host](emu-gaps/2026-12-29-brf6150-acl-clock.md) can
+delay Bluetooth credits long enough to drain the receiver even when no packets are lost.
+Check the reported host delays alongside the phone's log. Some [radio queries](emu-gaps/2026-12-29-brf6150-radio-queries.md)
+and [link policy commands](emu-gaps/2026-12-29-btvirt-link-policy.md) are unavailable here.
 
 ```sh
 export PMB887X_EMU=/path/to/pmb887x-emu/build/pmb887x-emu

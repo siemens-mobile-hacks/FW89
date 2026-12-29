@@ -169,7 +169,7 @@ add_executable(aacenc_tool aacenc_tool.c memcount.c)
 set_target_properties(aacenc_tool PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
 target_compile_options(aacenc_tool PRIVATE -g -O1 ${FW89_AUDIO_WARNINGS} ${FW89_SANITIZE})
 target_link_options(aacenc_tool PRIVATE ${FW89_SANITIZE} ${FW89_MEMCOUNT_WRAP})
-target_link_libraries(aacenc_tool PRIVATE fw89_aacenc)
+target_link_libraries(aacenc_tool PRIVATE fw89_aacenc fw89_audiod_decoder)
 add_test(NAME audio.aacenc COMMAND "${FW89_PYTHON}" -B "${CMAKE_CURRENT_SOURCE_DIR}/test_aacenc.py"
 	$<TARGET_FILE:aacenc_tool> "${CMAKE_BINARY_DIR}/aacenc-work")
 set_tests_properties(audio.aacenc PROPERTIES SKIP_RETURN_CODE 77 ENVIRONMENT "${FW89_AUDIO_ENV}")

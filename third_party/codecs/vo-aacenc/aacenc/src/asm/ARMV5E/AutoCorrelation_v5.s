@@ -133,7 +133,7 @@ L1312:
   ldrsh   r1, [r9, #8]
   mul     r14, r11, r14
   add     r7, r7, r10, asr #9
-  mul     r1, r1, r8
+  mul     r1, r8, r1
   add     r14, r7, r14, asr #9
 	cmp     r3, r12
   add     r14, r14, r1, asr #9
@@ -148,7 +148,7 @@ L1315:
   ldrsh   r12, [r5, r12]
   add     r3, r3, #1
   cmp     r3, r4
-  mul     r12, r12, r9
+  mul     r12, r9, r12
   add     r14, r14, r12, asr #9
   blt     L1315
 L1316:

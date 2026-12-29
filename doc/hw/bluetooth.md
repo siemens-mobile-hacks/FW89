@@ -277,6 +277,14 @@ read of the file, in ms. The end of every link logs `bluetooth: the link was up 
 had them. A build adds `audiod: threads name=percent …`, the busiest threads of that time
 (NuttX patch 0030).
 
+The E71 log of 28 December 2026 with the Edifier W800BT Plus at 3,250,000 baud
+shows six ACL buffers. In the first 10,010 ms report the UART writes took 739 ms
+in total. All credits were spent for a total of 2,711 ms, including a single wait
+of 139,322 µs. All three radio reports read
+`quality=255 rssi=0 role=1 power=3 failed=0 afh=20`. These samples alone cannot
+explain the waits. The [virtual controller](../emu-gaps/2026-12-29-brf6150-radio-queries.md)
+and [btvirt](../emu-gaps/2026-12-29-btvirt-link-policy.md) only answer some of the queries.
+
 Not known: whether the real controller sleeps between sniff intervals, and whether it sleeps on an
 open link without sniff mode. The emulator's controller sleeps on any quiet link, and btvirt refuses
 the sniff commands, so there only the host test covers an accepted sniff mode.
@@ -425,9 +433,9 @@ The DSP does no synthesis for those units.
 
 The MPEG-4 LC variable bitrate limit is the smaller of 327680 bit/s and
 the endpoint's nonzero maximum. The 44.1 kHz stereo concert M4A averages
-129923 bit/s with access units up to 894 bytes. Check each access unit
-against the limit for 1024 samples. PCM transcoding stays at 128 kbit/s or
-the lower configured bitrate. MPEG-2 is never passed through.
+129923 bit/s with access units up to 894 bytes. The sender allows a short
+burst on passthrough. For PCM the [AAC encoder](../bluetooth.md) bounds
+each variable-rate frame for 1024 samples. MPEG-2 is never passed through.
 
 The controller sends SetAbsoluteVolume on the encrypted AVRCP channel.
 A headset that accepts the registration for volume changes leaves the volume
@@ -436,16 +444,21 @@ follows its first (INTERIM) answer on every kind of track. The log shows the
 reported level, the one set and the answer.
 It requires a matching transaction label, accepted response, Bluetooth SIG
 company ID, PDU and a level within 8 of the one asked (headsets round to their
-own steps) before releasing compressed data. Missing,
-rejected and mismatched replies fall back to PCM. The volume script applies
-digital attenuation when the sink has no confirmed level. A confirmed
-level continues to control volume when EQ or a new file needs PCM.
+own steps) before sending the track at full gain. On a missing, rejected
+or mismatched reply the phone takes the volume script's digital attenuation.
+For a stereo LC channel pair it uses Helix's bitstream reader to find both
+`global_gain` fields and reduces them equally in the outgoing copy. A step
+scales amplitude by 2 to the power of one quarter. The nearest step is
+within 0.76 dB of the script. Mute sends a channel pair with no bands.
+Unsupported elements, a scale factor that would underflow or lack of memory
+return the track to PCM at the same position. A confirmed level continues
+to control volume when EQ or a new file needs PCM.
 
 To test, use `test/emu/bluetooth_files_test.py --audio headphones-aac`
 with `--music-card` pointing to a card containing one file, `--passthrough`
 pointing to that same file on the host and `--play-seconds 25`. The peer
 unpacks each LATM payload, compares it to the source and checks volume
-changes. Add `--reject-volume` for the fallback test.
+changes. Add `--reject-volume` to check local attenuation against the decoded source.
 
 Joint-stereo presets at 44.1 kHz, 16 blocks and 8 subbands target
 bitpools 47 and 53 (about 295 and 328 kbit/s). Respect the

@@ -87,7 +87,10 @@ unsigned bt_sbc_rate(void);
 unsigned bt_aac_limit(void);
 void bt_aac_source(unsigned rate, unsigned bitrate);
 uint16_t bt_audio_gain(unsigned level, uint16_t digital);
-int bt_audio_write_aac(const uint8_t *data, size_t bytes, unsigned level);
+/* When the sink cannot set the level, apply it locally or decline the frame.
+ * The callback runs on the caller's thread with no Bluetooth lock held. */
+typedef size_t bt_aac_gain_fn(const uint8_t **data, size_t bytes);
+int bt_audio_write_aac(const uint8_t *data, size_t bytes, unsigned level, bt_aac_gain_fn *gain);
 /* Each group of 256 words holds both subband planes of one SBC frame. */
 int bt_audio_write_bands(const int16_t *bands, size_t words);
 /* The SBC analysis reaches this many frames back. Before PCM that goes on with a song whose sound

@@ -309,6 +309,8 @@ When `arm-none-eabi-gcc` and `qemu-arm` are installed, the host project also bui
 `test/arm/audio` for the ARM926 (`build/host/audio-arm/`) and runs the same accuracy checks under
 qemu-arm. `.venv/bin/python test/arm/audio/bench.py` measures code size, heap, stack and
 instruction counts at -O2 and -Os.
+For handwritten assembly, check [ARM926 multiply register restrictions](emu-gaps/2026-12-29-armv5-multiply.md)
+separately. A decoded sample comparison can pass with invalid operands.
 
 ```sh
 build/host/audio/pcmdec -o out.raw -s 1500 -p 44100 FILE   # JSON info; s16 PCM to out.raw

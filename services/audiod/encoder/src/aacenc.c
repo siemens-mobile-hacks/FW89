@@ -48,6 +48,11 @@ struct aacenc *aacenc_open(unsigned rate, unsigned channels, unsigned bitrate) {
 	return e;
 }
 
+bool aacenc_limit(struct aacenc *e, unsigned peak, unsigned fixed_bps) {
+	VO_AAC_FRAME_LIMIT limit = {peak, fixed_bps};
+	return e->api.SetParam(e->handle, VO_PID_AAC_FRAME_LIMIT, &limit) == VO_ERR_NONE;
+}
+
 void aacenc_close(struct aacenc *e) {
 	if (!e)
 		return;

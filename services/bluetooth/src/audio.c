@@ -16,6 +16,11 @@
 
 enum { SBC = 1, AAC = 2, QUEUE = 8192, WRITE_MAX = 1152 /* a granule of MP3 */, VOLUME_STEP = 8, VOLUME_ANSWER_MS = 1000 };
 enum { ACL_PAYLOAD = 339, MEDIA_HEADERS = 17 }; /* L2CAP 4, RTP 12, SBC's frame count 1 */
+/* Raw AAC bytes in one ACL buffer or two. LATM adds 8 or 9 bytes, RTP 12,
+ * L2CAP 4. The two-buffer case also fits a 672-byte media MTU. */
+enum { AAC_SINGLE = ACL_PAYLOAD - 24, AAC_DOUBLE = 672 - 21 };
+/* 224 kbit/s takes at most 651 bytes at 44.1 kHz, 598 at 48 kHz. */
+enum { AAC_DEFAULT = 128000, AAC_HIGH_MIN = 192000, AAC_FIXED_MAX = 224000 };
 enum {
 	SLOWEST = 3, POOL_MIN = 19,
 	LONG_QUEUE = QUEUE / 4, SHORT_QUEUE = QUEUE / 8, /* stereo samples: half and a quarter full */
@@ -42,7 +47,9 @@ struct stream {
 	bool aac;
 	struct aacenc *enc; /* while there is something to encode: a library of a package (D131) */
 	uint32_t encoded_at;
-	unsigned aac_bitrate; /* the encoder's */
+	unsigned aac_bitrate, aac_peak; /* fixed rate and negotiated peak in bytes */
+	bool vbr; /* negotiated and supported by the loaded package */
+	unsigned aac_bytes, aac_frames, aac_measured;
 	unsigned excess; /* bits the track's AAC is ahead of the sink's limit */
 	bool passing; /* the last packet was the track's own AAC */
 	unsigned limit, volume, label;
@@ -56,7 +63,7 @@ struct stream {
 	uint8_t pending[1536];
 	size_t pending_bytes;
 	unsigned passed;
-	/* A link too slow for the rate gets fewer, fuller packets of a lower bitpool (adapt()). */
+	/* A slow link gets more SBC frames per packet or one ACL buffer per AAC frame. */
 	unsigned slower;
 	uint8_t failures[SLOWEST]; /* backoff for each failed step up */
 	uint8_t pool, pool_min;
@@ -192,8 +199,7 @@ void bt_audio_history(const int16_t *pcm) {
 
 unsigned bt_aac_limit(void) {
 	pthread_mutex_lock(&mu);
-	unsigned limit = stream && stream->playing && stream->volume_state != VOL_FAILED ?
-	                 stream->limit : 0;
+	unsigned limit = stream && stream->playing ? stream->limit : 0;
 	pthread_mutex_unlock(&mu);
 	return limit;
 }
@@ -450,7 +456,7 @@ static void volume_reply(const uint8_t *p, size_t n) {
 		       n == 14 ? p[13] : -1);
 }
 
-/* A sink's limit is a peak measured over a second (A2DP 4.5.2.5): single larger frames are fine. */
+/* For passthrough tolerate a short burst above the advertised peak. */
 static bool within_limit(struct stream *s, size_t bytes) {
 	unsigned bits = s->excess + bytes * 8, share = (uint64_t)s->limit * 1024 / s->rate;
 	unsigned excess = bits > share ? bits - share : 0;
@@ -500,27 +506,42 @@ uint16_t bt_audio_gain(unsigned level, uint16_t digital) {
 	return digital;
 }
 
-int bt_audio_write_aac(const uint8_t *data, size_t bytes, unsigned level) {
+int bt_audio_write_aac(const uint8_t *data, size_t bytes, unsigned level, bt_aac_gain_fn *gain) {
 	if (!data || !bytes || bytes > 1536 || level > 20)
 		return -ENOTSUP;
 	unsigned target = absolute_level(level);
+	bool local = false;
 	for (unsigned i = 0;; i++) {
 		pthread_mutex_lock(&mu);
 		struct stream *s = stream;
-		bool fits = s && s->playing && s->limit && (i || within_limit(s, bytes));
-		if (!fits || s->volume_state == VOL_FAILED) {
-			bool said = s && s->playing;
-			unsigned limit = s ? s->limit : 0;
+		if (!s || !s->playing || !s->limit) {
 			pthread_mutex_unlock(&mu);
-			if (said)
-				printf("bluetooth: AAC passthrough refused, %s, %u bytes, limit %u\n",
-				       fits ? "volume" : "bitrate", (unsigned)bytes, limit);
 			return -ENOTSUP;
+		}
+		if (!i && !within_limit(s, bytes)) {
+			unsigned limit = s->limit;
+			pthread_mutex_unlock(&mu);
+			printf("bluetooth: AAC passthrough refused, bitrate, %u bytes, limit %u\n",
+			       (unsigned)bytes, limit);
+			return -ENOTSUP;
+		}
+		bool ready = local || s->volume_state == VOL_READY || s->volume_taken;
+		bool timeout = (!ready && i == 150) || (s->volume_state == VOL_WAIT &&
+		        s->volume_taken && now_ms() - s->volume_asked >= VOLUME_ANSWER_MS);
+		if (!local && (timeout || s->volume_state == VOL_FAILED)) {
+			s->volume_state = VOL_FAILED;
+			s->volume_taken = false;
+			pthread_mutex_unlock(&mu);
+			if (!gain || !(bytes = gain(&data, bytes)) || !data || bytes > 1536)
+				return timeout ? -ETIMEDOUT : -ENOTSUP;
+			local = true;
+			i = 0; /* Wait for room without charging the same frame again. */
+			continue;
 		}
 		s->fed = true;
 		s->fed_at = now_ms();
-		if (s->volume_state == VOL_UNKNOWN ||
-		        (s->volume_state == VOL_READY && !sink_level(s, level))) {
+		if (!local && (s->volume_state == VOL_UNKNOWN ||
+		        (s->volume_state == VOL_READY && !sink_level(s, level)))) {
 			s->volume = target;
 			s->volume_held = s->volume_state == VOL_READY;
 			s->volume_state = VOL_SEND;
@@ -531,16 +552,9 @@ int bt_audio_write_aac(const uint8_t *data, size_t bytes, unsigned level) {
 			for (unsigned j = 0; j < 1024; j++)
 				s->queue[s->head++ % QUEUE] = 0;
 		}
-		if (s->volume_state == VOL_WAIT && s->volume_taken &&
-		        now_ms() - s->volume_asked >= VOLUME_ANSWER_MS) {
-			s->volume_state = VOL_FAILED;
-			pthread_mutex_unlock(&mu);
-			return -ETIMEDOUT;
-		}
 		/* The first level must be set before anything is heard. A later one changes the volume
 		 * while the music goes on. */
-		if ((s->volume_state == VOL_READY || s->volume_taken) && !s->pending_bytes &&
-		        s->head == s->tail) {
+		if (ready && !s->pending_bytes && s->head == s->tail) {
 			memcpy(s->pending, data, bytes);
 			s->pending_bytes = bytes;
 			pthread_mutex_unlock(&mu);
@@ -549,7 +563,7 @@ int bt_audio_write_aac(const uint8_t *data, size_t bytes, unsigned level) {
 		}
 		if (i == 150) {
 			/* No room for a frame is the link's fault, not the volume's: drop this one. */
-			if ((s->volume_state == VOL_READY || s->volume_taken) && ++s->stalls < STALLS) {
+			if (ready && ++s->stalls < STALLS) {
 				pthread_mutex_unlock(&mu);
 				puts("bluetooth: AAC passthrough stalled, a frame dropped");
 				return 0;
@@ -647,6 +661,39 @@ bool avdtp_open(void) {
 	return stream && stream->open;
 }
 
+static unsigned aac_rate_limit(const uint8_t *cfg) {
+	return ((cfg[9] & 127) << 16) | (cfg[10] << 8) | cfg[11];
+}
+
+static void aac_set_rate(uint8_t *cfg, unsigned bps, bool vbr) {
+	cfg[9] = (vbr ? 128 : 0) | (bps >> 16);
+	cfg[10] = bps >> 8;
+	cfg[11] = bps;
+}
+
+static unsigned aac_budget(const struct stream *s) {
+	return s->slower && s->aac_peak > AAC_SINGLE ? AAC_SINGLE : s->aac_peak;
+}
+
+static bool open_encoder(struct stream *s) {
+	unsigned base = s->aac_bitrate < AAC_DEFAULT ? s->aac_bitrate : AAC_DEFAULT;
+	s->enc = aacenc_open(s->rate, 2, base);
+	if (!s->enc)
+		return false;
+	s->encoded_at = now_ms();
+	/* An older package still supplies the fixed-rate encoder. Recheck on
+	 * every open: a package can be replaced while playback is idle. */
+	s->vbr = s->aac_peak && aacenc_limit(s->enc, aac_budget(s), 0);
+	if (s->aac_bitrate > base && !aacenc_limit(s->enc, AAC_DOUBLE, s->aac_bitrate)) {
+		pthread_mutex_lock(&mu);
+		s->aac_bitrate = base;
+		pthread_mutex_unlock(&mu);
+	}
+	if (!s->vbr)
+		s->slower = 0;
+	return true;
+}
+
 static bool configure(unsigned id, const uint8_t *cfg, size_t n, unsigned preferred) {
 	if (n != (id == SBC ? 10u : 12u) || memcmp(cfg, caps[id], 6))
 		return false;
@@ -674,19 +721,25 @@ static bool configure(unsigned id, const uint8_t *cfg, size_t n, unsigned prefer
 		s->pool_min = cfg[8] > POOL_MIN ? cfg[8] : POOL_MIN;
 		sbc_reset(&s->sbc.arm);
 	} else {
-		unsigned bitrate = ((cfg[9] & 127) << 16) | (cfg[10] << 8) | cfg[11];
+		unsigned bitrate = aac_rate_limit(cfg);
 		if ((cfg[6] != 0x80 && cfg[6] != 0x40) || !((cfg[7] == 1 && cfg[8] == 4) ||
 		    (!cfg[7] && cfg[8] == 0x84)) || (bitrate && (bitrate < 64000 || bitrate > 327680)))
 			goto fail;
 		s->rate = cfg[7] ? 44100 : 48000;
-		if (cfg[6] == 0x40 && (cfg[9] & 128))
-			s->limit = bitrate ? bitrate : 327680;
-		s->aac_bitrate = bitrate && bitrate < 128000 ? bitrate : 128000;
+		if (cfg[9] & 128) {
+			unsigned peak = bitrate ? bitrate : 327680;
+			if (cfg[6] == 0x40)
+				s->limit = peak;
+			s->aac_peak = peak * (AACENC_FRAME / 8) / s->rate;
+			if (s->aac_peak > AAC_DOUBLE)
+				s->aac_peak = AAC_DOUBLE;
+		}
+		s->aac_bitrate = bitrate && bitrate < AAC_DEFAULT ? bitrate : AAC_DEFAULT;
+		if (!s->aac_peak && bitrate >= AAC_HIGH_MIN && bitrate <= AAC_FIXED_MAX)
+			s->aac_bitrate = bitrate;
 		/* Without an encoder only a track the sink can take as it is would be heard. */
-		s->enc = aacenc_open(s->rate, 2, s->aac_bitrate);
-		if (!s->enc)
+		if (!open_encoder(s))
 			goto fail;
-		s->encoded_at = now_ms();
 		s->aac = true;
 		printf("bluetooth: AAC config %02x %02x %02x %02x %02x %02x\n", cfg[6], cfg[7], cfg[8],
 		       cfg[9], cfg[10], cfg[11]);
@@ -708,6 +761,8 @@ static void set_playing(bool playing) {
 	stream->volume_state = VOL_UNKNOWN;
 	stream->volume_taken = false;
 	stream->head = stream->tail = stream->offset = stream->length = 0;
+	stream->aac_measured = stream->aac_bytes = stream->aac_frames = 0;
+	stream->passing = false;
 	stream->behind = stream->confirm_slow = stream->clear = stream->faster_tried = false;
 	pthread_mutex_unlock(&mu);
 	if (playing && !stream->aac)
@@ -715,7 +770,9 @@ static void set_playing(bool playing) {
 		       stream->rate, stream->frame.mode == SBC_MODE_JOINT_STEREO ? "joint" : "stereo",
 		       stream->frame.bitpool, stream->pool);
 	else if (playing)
-		printf("bluetooth: A2DP started codec=AAC rate=%u\n", stream->rate);
+		printf("bluetooth: A2DP started codec=AAC rate=%u peak_bytes=%u fixed_bps=%u\n",
+		       stream->rate, stream->vbr ? aac_budget(stream) : 0,
+		       stream->vbr ? 0 : stream->aac_bitrate);
 	bt_link_update(playing ? BT_CONNECTED : BT_CONFIGURING, NULL);
 }
 
@@ -791,10 +848,19 @@ static void bits(uint8_t *buf, unsigned *pos, unsigned v, unsigned count) {
 
 static int latm(struct stream *s, long n) {
 	if (!n) {
-		if (!s->enc && !(s->enc = aacenc_open(s->rate, 2, s->aac_bitrate)))
+		if (!s->enc && !open_encoder(s))
 			return 0;
 		s->encoded_at = now_ms();
 		n = aacenc_frame(s->enc, s->pcm, s->raw, sizeof(s->raw));
+		if (n > 0 && s->vbr) {
+			s->aac_bytes += n;
+			if (++s->aac_frames * AACENC_FRAME >= s->rate) {
+				pthread_mutex_lock(&mu);
+				s->aac_measured = s->aac_bytes * s->rate / (s->aac_frames * (AACENC_FRAME / 8));
+				pthread_mutex_unlock(&mu);
+				s->aac_bytes = s->aac_frames = 0;
+			}
+		}
 	}
 	if (n <= 0)
 		return n;
@@ -856,6 +922,10 @@ static void measure(struct stream *s, uint32_t t) {
  * real-time delivery, later after a failure at that particular rate. */
 static bool can_raise(struct stream *s, uint32_t t, size_t mtu) {
 	unsigned retry = 1u << s->failures[s->slower - 1];
+	/* AAC has just one lower step. Don't leave it at one buffer
+	 * for 20 seconds on a link that has recovered. */
+	if (s->aac && retry > 4)
+		retry = 4;
 	bool due = t - s->pool_since >= FASTER_MS * retry;
 	if (s->behind)
 		return due;
@@ -871,8 +941,18 @@ static bool can_raise(struct stream *s, uint32_t t, size_t mtu) {
 		return true;
 	bool paced = s->carried >= span - span / 20;
 	unsigned idle = (s->idle - s->start_idle) / 1000;
-	if (paced && s->waited <= span / 20 && idle >= span / packet_frames(&s->frame, mtu) + span / 20)
+	unsigned divisor = s->aac ? 2 : packet_frames(&s->frame, mtu);
+	if (paced && s->waited <= span / 20 && idle >= span / divisor + span / 20)
 		return true;
+	/* Encoding at 48 kHz can leave completions unread until all
+	 * credits are used. Allow those waits if we lost at most one
+	 * frame in the last interval. Back off the trials, not the
+	 * measurements, so that early delays don't hide recovery. */
+	if (s->aac && span >= CLEAR_MS) {
+		s->clear = false;
+		return t - s->pool_since >= CLEAR_MS * retry &&
+		       s->carried + AACENC_FRAME * 1000 / s->rate >= span && s->waited <= span / 2;
+	}
 	if (span < CLEAR_MS * retry)
 		return false;
 	s->clear = false;
@@ -897,9 +977,12 @@ static unsigned slower_step(const struct stream *s, size_t mtu, bool repeated) {
 /* Judge a shortfall only with a long queue and a busy controller. */
 static bool adapt(struct stream *s, unsigned queued, size_t mtu) {
 	uint32_t t = now_ms();
-	if (queued < SHORT_QUEUE)
+	/* At one buffer per AAC frame there is no lower step. Keep
+	 * measuring delivery through bursts of two queued frames, common
+	 * at 48 kHz even when the controller is idle between packets. */
+	if (queued < SHORT_QUEUE || (s->aac && s->slower))
 		s->behind = false;
-	if (queued >= LONG_QUEUE && !s->behind) {
+	else if (queued >= LONG_QUEUE && !s->behind) {
 		s->behind = true;
 		s->clear = false;
 		watch(s, t);
@@ -913,12 +996,29 @@ static bool adapt(struct stream *s, unsigned queued, size_t mtu) {
 		/* Two late completions at a restart can fill an entire short window.
 		 * Require pressure beyond them before reacting early or skipping a rate. */
 		unsigned pauses = (s->longest + s->second_longest) / 1000;
-		repeated = s->carried >= SHORTFALL_MS && s->waited >= pauses + s->watched / 3;
-		unsigned loss = probe ? PROBE_SHORTFALL_MS : SHORTFALL_MS;
-		unsigned busy = probe ? s->watched / 2 : s->watched * 3 / 4;
-		if (s->watched < BEHIND_MS && (!repeated || s->waited < busy || s->carried + loss >= s->watched))
-			return false;
-		slow = s->waited * 2 >= s->watched && s->carried + PACKET_MS < s->watched;
+		/* Producing an AAC packet takes much of its 21-23 ms of audio.
+		 * Even a saturated controller can spend less than half the
+		 * time out of credits. Require repeated waits beyond the two
+		 * longest and at least a full frame of lost ground. */
+		unsigned sustained = s->watched / (s->aac ? 5 : 3);
+		repeated = s->carried >= SHORTFALL_MS && s->waited >= pauses + sustained;
+		if (s->aac) {
+			/* A small deficit can take several windows to add up to
+			 * a frame. Don't restart the measurement just short of it. */
+			unsigned frame = AACENC_FRAME * 1000 / s->rate;
+			unsigned loss = probe || s->watched >= BEHIND_MS ? frame : SHORTFALL_MS;
+			slow = repeated && s->carried + loss < s->watched;
+			if (!slow && (s->watched < BEHIND_MS || (repeated &&
+			    s->carried < s->watched && s->watched < RELAPSE_MS)))
+				return false;
+		} else {
+			unsigned loss = probe ? PROBE_SHORTFALL_MS : SHORTFALL_MS;
+			unsigned busy = probe ? s->watched / 2 : s->watched * 3 / 4;
+			if (s->watched < BEHIND_MS &&
+			    (!repeated || s->waited < busy || s->carried + loss >= s->watched))
+				return false;
+			slow = s->waited * 2 >= s->watched && s->carried + PACKET_MS < s->watched;
+		}
 		watch(s, t);
 		/* Confirm a shortfall smaller than half the queue in the next window. */
 		if (slow && !(probe && repeated) && !s->confirm_slow &&
@@ -930,7 +1030,7 @@ static bool adapt(struct stream *s, unsigned queued, size_t mtu) {
 	s->confirm_slow = false;
 	unsigned slower;
 	if (slow) {
-		slower = slower_step(s, mtu, repeated);
+		slower = s->aac ? 1 : slower_step(s, mtu, repeated);
 		if (slower == s->slower) {
 			s->pool_since = t; /* Time still congested doesn't count toward recovery. */
 			s->faster_tried = false;
@@ -941,9 +1041,12 @@ static bool adapt(struct stream *s, unsigned queued, size_t mtu) {
 			return false;
 		slower = s->slower - 1;
 	}
-	unsigned pool = slower_pool(s, slower, mtu);
-	if (!pool)
-		return false;
+	if (!s->aac) {
+		unsigned pool = slower_pool(s, slower, mtu);
+		if (!pool)
+			return false;
+		s->frame.bitpool = pool;
+	}
 	/* A failed probe at 47 must not keep a recovered link at 20. */
 	if (s->faster_tried) {
 		uint8_t *failures = &s->failures[s->slower];
@@ -957,7 +1060,6 @@ static bool adapt(struct stream *s, unsigned queued, size_t mtu) {
 	s->clear = false;
 	s->faster_tried = slower < s->slower;
 	s->slower = slower;
-	s->frame.bitpool = pool;
 	s->pool_since = t;
 	return true;
 }
@@ -978,6 +1080,7 @@ int avdtp_packet(uint8_t *out, size_t mtu) {
 			size_t n = s->pending_bytes;
 			s->pending_bytes = 0;
 			s->passing = true;
+			s->behind = s->confirm_slow = s->clear = false;
 			memcpy(s->raw, s->pending, n);
 			pthread_mutex_unlock(&mu);
 			if (!s->passed++)
@@ -991,22 +1094,24 @@ int avdtp_packet(uint8_t *out, size_t mtu) {
 			pthread_mutex_unlock(&mu);
 			return 0;
 		}
-		bool adapted = false;
+		bool variable = !s->aac || (s->vbr && s->aac_peak > AAC_SINGLE);
+		bool adapted = variable && adapt(s, available, mtu);
 		if (!s->aac) {
-			adapted = adapt(s, available, mtu);
 			bytes = sbc_get_frame_size(&s->frame);
 			unsigned most = packet_frames(&s->frame, mtu) * 128;
 			frames = available < most ? available / 128 * 128 : most;
-			/* The producer can refill the queue before the next call. */
-			if (available - frames < SHORT_QUEUE)
-				s->behind = s->confirm_slow = false;
 		}
+		/* The producer can refill the queue before the next call. */
+		if (available - frames < SHORT_QUEUE)
+			s->behind = s->confirm_slow = false;
 		unsigned index = s->tail % QUEUE;
 		size_t first = contiguous(index, frames * 2);
 		memcpy(s->pcm, s->queue + index, first * sizeof(*s->pcm));
 		if (first < frames * 2)
 			memcpy(s->pcm + first, s->queue, (frames * 2 - first) * sizeof(*s->pcm));
 		s->tail += frames * 2;
+		if (s->aac && (s->passing || !s->enc))
+			s->aac_measured = s->aac_bytes = s->aac_frames = 0;
 		s->passing = false;
 		if (s->packed && !bands) {
 			/* dsp: the ARM's filter builds its state from the history too. */
@@ -1015,7 +1120,14 @@ int avdtp_packet(uint8_t *out, size_t mtu) {
 			memcpy(s->sbc.history, s->before, sizeof(s->sbc.history));
 		}
 		pthread_mutex_unlock(&mu);
-		if (adapted)
+		if (adapted && s->aac) {
+			if (s->enc && !aacenc_limit(s->enc, aac_budget(s), 0))
+				return -EIO;
+			s->aac_bytes = s->aac_frames = 0;
+			printf("bluetooth: AAC peak %u bytes, queued %u, sent %lu and waited %lu of %lu ms\n",
+			       aac_budget(s), available, (unsigned long)s->carried,
+			       (unsigned long)s->waited, (unsigned long)s->watched);
+		} else if (adapted)
 			printf("bluetooth: SBC bitpool %u, step %u, queued %u, sent %lu and waited %lu of %lu ms\n",
 			       s->frame.bitpool, s->slower, available, (unsigned long)s->carried,
 			       (unsigned long)s->waited, (unsigned long)s->watched);
@@ -1058,7 +1170,7 @@ packet:
 }
 
 /* Prefer SBC so the ARM need not encode AAC while decoding the song.
- * Keep the first compatible AAC sink in case SBC is unavailable or rejected. */
+ * Keep an AAC sink in case SBC is unavailable or rejected. */
 static int command(struct avdtp_client *c, uint8_t *out, unsigned signal) {
 	c->expected = signal;
 	c->transaction += 16;
@@ -1090,20 +1202,46 @@ static int select_codec(struct avdtp_client *c, uint8_t *out, unsigned id, const
 	return 4 + bytes;
 }
 
+static bool can_pass(const struct avdtp_client *c, const uint8_t *cfg) {
+	return cfg[6] == 0x40 && (cfg[9] & 128) && c->source_rate == (cfg[7] ? 44100u : 48000u) &&
+	       c->source_bitrate && c->source_bitrate <= aac_rate_limit(cfg);
+}
+
+/* A headset may advertise several AAC endpoints. Prefer one that takes the
+ * track unchanged, then the one allowing the most bits. Keep ties stable. */
+static bool prefer_aac(const struct avdtp_client *c, const uint8_t *cfg) {
+	if (!c->aac_id)
+		return true;
+	bool direct = can_pass(c, cfg);
+	if (direct != can_pass(c, c->aac))
+		return direct;
+	return aac_rate_limit(cfg) > aac_rate_limit(c->aac);
+}
+
 static int next_sink(struct avdtp_client *c, uint8_t *out) {
 	if (c->next < c->count) {
 		c->remote = c->seid[c->next++];
 		return command(c, out, 2);
 	}
-	unsigned rate = c->aac[7] ? 44100 : 48000;
-	unsigned limit = ((c->aac[9] & 127) << 16) | (c->aac[10] << 8) | c->aac[11];
-	bool compatible = c->aac[6] == 0x40 && (c->aac[9] & 128) && c->source_rate == rate &&
-	                  c->source_bitrate && c->source_bitrate <= limit;
+	bool compatible = can_pass(c, c->aac);
 	bool sbc = c->preferred != 2 && (c->preferred || !compatible);
 	if (c->aac_id && (!sbc || !c->sbc_id)) {
 		c->remote = c->aac_id;
 		c->aac_id = 0;
+		/* For a low peak, the normal 128 kbit/s reservoir gives difficult
+		 * frames more room. Keep VBR when the track can pass through. */
+		if (!compatible && aac_rate_limit(c->aac) < AAC_HIGH_MIN)
+			aac_set_rate(c->aac, AAC_DEFAULT, false);
 		int ret = select_codec(c, out, AAC, c->aac);
+		if (ret > 0 && !(c->aac[9] & 128)) {
+			/* Configure the actual rate, including with an older encoder.
+			 * A sink rejecting a higher rate gets one try at the default. */
+			aac_set_rate(out + 4, stream->aac_bitrate, false);
+			if (stream->aac_bitrate > AAC_DEFAULT) {
+				c->aac_id = c->remote;
+				aac_set_rate(c->aac, AAC_DEFAULT, false);
+			}
+		}
 		if (ret != -ENOTSUP || !c->sbc_id)
 			return ret;
 		puts("bluetooth: no AAC encoder, SBC instead");
@@ -1136,24 +1274,23 @@ static int capabilities(struct avdtp_client *c, const uint8_t *p, size_t n, uint
 					c->supported |= SINK_SBC_HIGH;
 			}
 		}
-		if (p[0] == 7 && len == 10 && !p[2] && p[3] == 2 && !c->aac_id && (p[4] & 0xc0) &&
+		if (p[0] == 7 && len == 10 && !p[2] && p[3] == 2 && (p[4] & 0xc0) &&
 		    (p[6] & 4) && ((p[5] & 1) || (p[6] & 0x80))) {
 			unsigned max = ((p[7] & 127) << 16) | (p[8] << 8) | p[9];
-			uint8_t cfg[] = {1,0,7,8,0,2,0x80,1,4,1,0xf4,0};
-			if (p[4] & 0x40) {
+			uint8_t cfg[12] = {1,0,7,8,0,2,0x80,1,4};
+			if (p[4] & 0x40)
 				cfg[6] = 0x40;
-				if (p[7] & 128) {
-					unsigned limit = max && max < 327680 ? max : 327680;
-					cfg[9] = 128 | (limit >> 16);
-					cfg[10] = limit >> 8;
-					cfg[11] = limit;
-				}
-			}
+			if (p[7] & 128)
+				aac_set_rate(cfg, max && max < 327680 ? max : 327680, true);
+			else if (max >= AAC_HIGH_MIN)
+				aac_set_rate(cfg, max < AAC_FIXED_MAX ? max : AAC_FIXED_MAX, false);
+			else
+				aac_set_rate(cfg, AAC_DEFAULT, false);
 			if (!(p[5] & 1) || (c->source_rate == 48000 && (p[6] & 0x80))) {
 				cfg[7] = 0;
 				cfg[8] = 0x84;
 			}
-			if (!max || max >= 128000) {
+			if ((!max || max >= AAC_DEFAULT) && prefer_aac(c, cfg)) {
 				memcpy(c->aac, cfg, sizeof(cfg));
 				c->aac_id = c->remote;
 				c->supported |= SINK_AAC;
@@ -1215,9 +1352,12 @@ void avdtp_format(unsigned *rate, bool *aac, unsigned *kbps) {
 	if (stream && stream->playing) {
 		*rate = stream->rate;
 		*aac = stream->aac;
-		*kbps = ((!stream->aac   ? sbc_get_frame_bitrate(&stream->frame)
-		          : stream->passing ? source_bitrate
-		                            : stream->aac_bitrate) + 500) / 1000;
+		unsigned bps = stream->aac_measured ? stream->aac_measured : stream->aac_bitrate;
+		if (!stream->aac)
+			bps = sbc_get_frame_bitrate(&stream->frame);
+		else if (stream->passing)
+			bps = source_bitrate;
+		*kbps = (bps + 500) / 1000;
 	}
 	pthread_mutex_unlock(&mu);
 }

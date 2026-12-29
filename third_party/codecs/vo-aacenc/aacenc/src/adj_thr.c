@@ -739,7 +739,8 @@ static void adaptThresholdsToPe(PSY_OUT_CHANNEL     psyOutChannel[MAX_CHANNELS],
                                 const Word16        nChannels,
                                 const Word16        desiredPe,
                                 AH_PARAM           *ahParam,
-                                MINSNR_ADAPT_PARAM *msaParam)
+                                MINSNR_ADAPT_PARAM *msaParam,
+                                const Word16        bounded)
 {
   Word16 noRedPe, redPe, redPeNoAH;
   Word16 constPart, constPartNoAH;
@@ -802,6 +803,11 @@ static void adaptThresholdsToPe(PSY_OUT_CHANNEL     psyOutChannel[MAX_CHANNELS],
 
   } while ((20 * abs_s(redPe - desiredPe) > desiredPe) && (iter < 2));
 
+  /* FW89: there is no reservoir to balance. Forcing the last few
+   * bits out here can discard audible bands on attacks even when the
+   * quantized spectrum fits. QCMain enforces the actual frame limit. */
+  if (bounded)
+    return;
 
   if ((100 * redPe < 115 * desiredPe)) {
     correctThresh(psyOutChannel, peData->ahFlag, peData, peData->thrExp, redVal,
@@ -1168,10 +1174,17 @@ void AdjustThresholds(ADJ_THR_STATE   *adjThrState,
 
 
   /* bit factor */
-  bitFactor = bitresCalcBitFac(bitresBits, maxBitresBits, noRedPe+5*sideInfoBits,
-                               curWindowSequence, avgBits, maxBitFac,
-                               adjThrState,
-                               AdjThrStateElement);
+  if (!maxBitresBits) {
+    /* FW89: aim for at most 576 bytes of coefficients. The margin
+     * in a 651-byte frame keeps peaks from forcing requantization. */
+    avgBits = min(avgBits, 576 * 8);
+    bitFactor = 100;
+  } else {
+    bitFactor = bitresCalcBitFac(bitresBits, maxBitresBits, noRedPe+5*sideInfoBits,
+                                 curWindowSequence, avgBits, maxBitFac,
+                                 adjThrState,
+                                 AdjThrStateElement);
+  }
 
   /* desired pe */
   grantedPe = ((bitFactor * bits2pe(avgBits)) / 100);
@@ -1193,7 +1206,8 @@ void AdjustThresholds(ADJ_THR_STATE   *adjThrState,
                         nChannels,
                         grantedPeCorr,
                         &AdjThrStateElement->ahParam,
-                        &AdjThrStateElement->minSnrAdaptParam);
+                        &AdjThrStateElement->minSnrAdaptParam,
+                        !maxBitresBits);
   }
 
   /* calculate relative distribution */

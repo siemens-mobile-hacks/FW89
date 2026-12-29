@@ -733,7 +733,9 @@ static void test_headphone_codecs(void) {
 	assert(client.supported == 7 && out[2] == 12 && out[3] == 4 && out[10] == 0x21);
 	assert(avdtp_response(&client, (uint8_t[]){0x43,3,7,0x29}, 4, out) == 16);
 	assert(out[2] == 16 && out[3] == 8 && !out[11] && out[12] == 0x84);
-	assert(avdtp_response(&client, (uint8_t[]){0x53,3,7,0x29}, 4, out) == -ENOTSUP);
+	assert(avdtp_response(&client, (uint8_t[]){0x53,3,7,0x29}, 4, out) == 16);
+	assert(out[2] == 16 && out[13] == 1 && out[14] == 0xf4 && !out[15]);
+	assert(avdtp_response(&client, (uint8_t[]){0x63,3,7,0x29}, 4, out) == -ENOTSUP);
 	avdtp_reset();
 
 	client = (struct avdtp_client){.preferred = 2};
@@ -742,19 +744,23 @@ static void test_headphone_codecs(void) {
 	assert(avdtp_response(&client, caps, sizeof(caps), out) == 3);
 	assert(avdtp_response(&client, aac, sizeof(aac), out) == 16);
 	assert(client.supported == 7 && out[2] == 16 && out[3] == 8);
+	assert(out[13] == 3 && out[14] == 0x6b && !out[15]); /* 224000 fixed */
 	avdtp_reset();
 
 	client = (struct avdtp_client){0};
 	assert(avdtp_discover(&client, out) == 2);
 	assert(avdtp_response(&client, (uint8_t[]){0x12,1,16,8}, 4, out) == 3);
 	aac[0] = 0x22;
+	aac[11] |= 128; /* MPEG-2 LC, VBR, 256000 bits/s */
 	assert(avdtp_response(&client, aac, sizeof(aac), out) == 16);
 	assert(out[2] == 16 && out[3] == 8);
+	assert(out[10] == 0x80 && out[13] == 0x83 && out[14] == 0xe8 && !out[15]);
 	assert(avdtp_response(&client, (uint8_t[]){0x32,3}, 2, out) == 3);
 	assert(!avdtp_response(&client, (uint8_t[]){0x42,6}, 2, out));
 	assert(avdtp_start(&client, out) == 3);
 	assert(!avdtp_response(&client, (uint8_t[]){0x52,7}, 2, out));
 	assert(bt_audio_rate() && !bt_sbc_rate());
+	assert(!bt_aac_limit()); /* no MPEG-4 passthrough */
 	assert(bt_audio_write_bands((int16_t[256]){0}, 256) == -ENOTCONN);
 	avdtp_reset();
 }
@@ -796,19 +802,19 @@ static void test_volume_change(uint8_t *packet) {
 	uint8_t cmd[AVRCP_REPLY], out[AVRCP_REPLY];
 	pthread_t remote;
 	assert(!pthread_create(&remote, NULL, first_volume, cmd));
-	assert(!bt_audio_write_aac((uint8_t[]){1}, 1, 12));
+	assert(!bt_audio_write_aac((uint8_t[]){1}, 1, 12, NULL));
 	assert(!pthread_join(remote, NULL) && cmd[13] == 76);
 	assert(avdtp_packet(packet, 672) > 12);
 	/* Larger frames than the limit pass one by one, not for a second on end. */
 	unsigned large = 0;
-	while (!bt_audio_write_aac((uint8_t[1536]){0}, 1536, 12)) {
+	while (!bt_audio_write_aac((uint8_t[1536]){0}, 1536, 12, NULL)) {
 		while (avdtp_packet(packet, 672) > 0)
 			;
 		large++;
 	}
 	assert(large > 5 && large < 47 && !avdtp_packet(packet, 672));
 	for (unsigned i = 0; i < 3; i++) {
-		assert(!bt_audio_write_aac((uint8_t[]){1}, 1, 13 + i));
+		assert(!bt_audio_write_aac((uint8_t[]){1}, 1, 13 + i, NULL));
 		assert(avdtp_packet(packet, 672) > 12);
 		assert(avrcp_poll(cmd) == (i ? 0 : 14));
 	}
@@ -816,12 +822,32 @@ static void test_volume_change(uint8_t *packet) {
 	cmd[3] = 9;
 	assert(!avrcp_command(cmd, 14, out));
 	/* The last level follows the answer to the first. */
-	assert(!bt_audio_write_aac((uint8_t[]){1}, 1, 15));
+	assert(!bt_audio_write_aac((uint8_t[]){1}, 1, 15, NULL));
 	assert(avdtp_packet(packet, 672) > 12);
 	assert(avrcp_poll(cmd) == 14 && cmd[13] == 95);
-	/* A sink that stops answering ends the passthrough. */
+	/* A sink that stops answering cannot receive an unadjusted frame. */
 	nanosleep(&(struct timespec){.tv_sec = 1, .tv_nsec = 50000000}, NULL);
-	assert(bt_audio_write_aac((uint8_t[]){1}, 1, 15) == -ETIMEDOUT && !bt_aac_limit());
+	assert(bt_audio_write_aac((uint8_t[]){1}, 1, 15, NULL) == -ETIMEDOUT);
+	assert(!avdtp_packet(packet, 672));
+}
+
+static size_t local_gain(const uint8_t **data, size_t bytes) {
+	static const uint8_t quiet[] = {0x51, 0x12};
+	assert(bt_aac_limit() == 327680); /* can take the Bluetooth lock */
+	if (bytes != 2 || (*data)[0] != 0xff)
+		return 0;
+	*data = quiet;
+	return sizeof(quiet);
+}
+
+static void test_local_gain(uint8_t *out) {
+	assert(bt_audio_write_aac((uint8_t[]){1}, 1, 12, local_gain) == -ENOTSUP);
+	assert(!avdtp_packet(out, 672));
+	assert(!bt_audio_write_aac((uint8_t[]){0xff, 0xff}, 2, 12, local_gain));
+	assert(avdtp_packet(out, 672) == 21);
+	/* The 45-bit LATM header and length octet precede the adjusted data. */
+	assert(((out[18] * 256 + out[19]) >> 3 & 255) == 0x51);
+	assert(((out[19] * 256 + out[20]) >> 3 & 255) == 0x12);
 }
 
 static unsigned remote_level;
@@ -923,6 +949,189 @@ static unsigned bitrate(void) {
 	return rate ? kbps : 0;
 }
 
+static void test_aac_endpoints(void) {
+	/* A 160 kbit/s MPEG-4 endpoint and a 256 kbit/s MPEG-2 endpoint. */
+	const uint8_t low[] = {0x22,2, 1,0,7,8,0,2,0x40,1,4,0x82,0x71,0};
+	const uint8_t high[] = {0x32,2, 1,0,7,8,0,2,0x80,1,4,0x83,0xe8,0};
+	const uint8_t endpoints[] = {0x12,1,12,8,16,8};
+	for (unsigned count = 1; count <= 2; count++) {
+		for (unsigned direct = 0; direct <= 1; direct++) {
+			struct avdtp_client client = {.preferred = 2};
+			uint8_t out[20];
+			bt_aac_source(direct ? 44100 : 0, direct ? 96000 : 0);
+			assert(avdtp_discover(&client, out) == 2);
+			assert(avdtp_response(&client, endpoints, 2 + 2 * count, out) == 3);
+			int n = avdtp_response(&client, low, sizeof(low), out);
+			if (count == 2) {
+				assert(n == 3);
+				n = avdtp_response(&client, high, sizeof(high), out);
+			}
+			assert(n == 16);
+			if (direct)
+				assert(out[2] == 12 && out[13] == 0x82 && out[14] == 0x71 && !out[15]);
+			else if (count == 2)
+				assert(out[2] == 16 && out[13] == 0x83);
+			else
+				assert(out[2] == 12 && out[13] == 1 && out[14] == 0xf4 && !out[15]);
+			avdtp_reset();
+		}
+	}
+	bt_aac_source(0, 0);
+}
+
+/* One complete LATM unit per RTP packet. The 45-bit header is followed by
+ * one length byte plus another for each full 255 bytes of the access unit. */
+static unsigned aac_packet(unsigned index) {
+	uint8_t out[672];
+	int n = avdtp_packet(out, sizeof(out));
+	assert(n > 19 && n <= 672 && out[1] == 0xe0);
+	assert(out[2] * 256u + out[3] == index);
+	unsigned timestamp = ((unsigned)out[4] << 24) | (out[5] << 16) | (out[6] << 8) | out[7];
+	assert(timestamp == index * 1024);
+	return n - 19 - (n - 19) / 256;
+}
+
+static void test_aac_fixed(void) {
+	/* A 192000-bit/s sink takes exactly 512 raw bytes per frame at 48 kHz. */
+	uint8_t out[672];
+	struct avdtp_client client = {.preferred = 2};
+	const uint8_t caps[] = {0x22,2, 1,0,7,8,0,2,0x80,0,0x84,2,0xee,0};
+	assert(avdtp_discover(&client, out) == 2);
+	assert(avdtp_response(&client, (uint8_t[]){0x12,1,16,8}, 4, out) == 3);
+	assert(avdtp_response(&client, caps, sizeof(caps), out) == 16);
+	assert(out[13] == 2 && out[14] == 0xee && !out[15]);
+	assert(avdtp_response(&client, (uint8_t[]){0x32,3}, 2, out) == 3);
+	assert(!avdtp_response(&client, (uint8_t[]){0x42,6}, 2, out));
+	assert(avdtp_start(&client, out) == 3);
+	assert(!avdtp_response(&client, (uint8_t[]){0x52,7}, 2, out));
+	for (unsigned i = 0; i < 3; i++) {
+		assert(!bt_audio_write((int16_t[2048]){0}, 2048));
+		assert(aac_packet(i) == 512);
+		assert(bitrate() == 192);
+	}
+	avdtp_reset();
+}
+
+static void test_aac_packets(unsigned rate, unsigned limit) {
+	const uint8_t config[] = {0,3,8,8, 1,0,7,8,0,2,0x40,rate == 44100,rate == 44100 ? 4 : 0x84,
+	                          128 | (limit >> 16),limit >> 8,limit};
+	uint8_t out[672];
+	packet_ms = 10000;
+	assert(avdtp_command(config, sizeof(config), out, false) == 2);
+	assert(avdtp_command((uint8_t[]){0,6,8}, 3, out, false) == 2);
+	assert(avdtp_command((uint8_t[]){0,7,8}, 3, out, true) == 2);
+	int16_t pcm[2048];
+	unsigned state = 42, count = 0, bytes = 0;
+	while (count * 1024 < rate) {
+		for (unsigned i = 0; i < 2048; i++) {
+			state = state * 1664525u + 1013904223u;
+			pcm[i] = state >> 16;
+		}
+		assert(!bt_audio_write(pcm, 2048));
+		unsigned n = aac_packet(count++);
+		assert(n <= 651 && n * rate <= limit * 128);
+		bytes += n;
+		packet_ms += 1024000 / rate;
+	}
+	assert(bitrate() == (bytes * rate / (count * 128) + 500) / 1000);
+	if (limit == 327680) {
+		assert(bitrate() > 140);
+		/* A long queue alone is not evidence of a slow controller.
+		 * Keep full quality under CPU load, with two isolated pauses
+		 * and when frequent waits do not cost us any audio time. */
+		assert(!bt_audio_write(pcm, 2048));
+		assert(!bt_audio_write(pcm, 2048));
+		for (unsigned i = 0; i < 72; i++) {
+			assert(!bt_audio_write(pcm, 2048));
+			assert(aac_packet(count++) > 315);
+			packet_ms += i < 24 ? 29 : 1024000 / rate;
+			if (i == 26 || i == 30) {
+				packet_ms += 150;
+				avdtp_starved(150000);
+			} else if (i >= 48) {
+				avdtp_starved(13000);
+			}
+		}
+		assert(aac_packet(count++) > 315);
+		assert(aac_packet(count++) > 315);
+		/* Two buffers per packet at 70 ACL/s take 29 ms, including
+		 * only 11 ms without credits. Also exercise a much slower link.
+		 * The smaller budget must survive an idle encoder close. */
+		assert(!bt_audio_write(pcm, 2048));
+		assert(!bt_audio_write(pcm, 2048));
+		for (unsigned i = 0; i < 24; i++) {
+			assert(!bt_audio_write(pcm, 2048));
+			unsigned n = aac_packet(count++);
+			assert(i < (rate == 44100 ? 18u : 6u) || n <= 315);
+			packet_ms += rate == 44100 ? 29 : 40;
+			avdtp_starved(rate == 44100 ? 11000 : 37000);
+		}
+		assert(aac_packet(count++) <= 315);
+		assert(aac_packet(count++) <= 315);
+		packet_ms += 600;
+		avdtp_wait();
+		bool raised = false;
+		for (unsigned i = 0; i < 45; i++) {
+			/* At 48 kHz the producer sometimes delivers a pair of frames
+			 * together. The link still drains one per packet on time. */
+			if (rate != 48000 || i % 4 != 3)
+				assert(!bt_audio_write(pcm, 2048));
+			if (rate == 48000 && i % 4 == 2)
+				assert(!bt_audio_write(pcm, 2048));
+			unsigned n = aac_packet(count++);
+			assert(i >= 20 || n <= 315);
+			raised |= n > 315;
+			packet_ms += 1024000 / rate;
+			avdtp_idle(15000);
+		}
+		assert(raised);
+		/* At 44.1 kHz the probe loses 20 ms in seven packets. At
+		 * 48 kHz the deficit is below a frame even after 500 ms. */
+		assert(!bt_audio_write(pcm, 2048));
+		assert(!bt_audio_write(pcm, 2048));
+		unsigned deadline = rate == 44100 ? 12 : 40;
+		for (unsigned i = 0; i < deadline + 4; i++) {
+			assert(!bt_audio_write(pcm, 2048));
+			unsigned n = aac_packet(count++);
+			assert(i < deadline || n <= 315);
+			packet_ms += rate == 44100 ? 26 : 22;
+			avdtp_starved(10000);
+		}
+		/* With the 48 kHz encoder busy even a healthy link can spend
+		 * 30% of each frame waiting for credits. Try again within five
+		 * seconds of real-time delivery even after repeated failures. */
+		for (unsigned attempt = 0; attempt < 4; attempt++) {
+			raised = false;
+			for (unsigned i = 0; i * 1024000 < rate * 5300; i++) {
+				assert(!bt_audio_write(pcm, 2048));
+				packet_ms += 1024000 / rate;
+				avdtp_starved(7000);
+				if (aac_packet(count++) > 315) {
+					raised = true;
+					break;
+				}
+			}
+			assert(raised);
+			for (unsigned i = 0; i < 16; i++) {
+				assert(!bt_audio_write(pcm, 2048));
+				packet_ms += 35;
+				avdtp_starved(24000);
+				unsigned n = aac_packet(count++);
+				assert(i < 10 || n <= 315);
+			}
+		}
+		/* When one buffer per packet cannot keep up, stay there. */
+		for (unsigned i = 0; i < 200; i++) {
+			assert(!bt_audio_write(pcm, 2048));
+			packet_ms += 30;
+			avdtp_starved(10000);
+			assert(aac_packet(count++) <= 315);
+		}
+	}
+	avdtp_reset();
+	packet_ms = 0;
+}
+
 static void test_passthrough(void) {
 	const uint8_t caps[] = {0x22,2, 1,0,7,6,0,0,0xff,0xff,2,53};
 	const uint8_t aac[] = {0x32,2, 1,0,7,8,0,2,0x40,1,0x84,0x85,0,0};
@@ -956,15 +1165,18 @@ static void test_passthrough(void) {
 	assert(!avdtp_packet(out, sizeof(out)));
 	pthread_t remote;
 	assert(!pthread_create(&remote, NULL, mismatched_volume, NULL));
-	assert(bt_audio_write_aac((uint8_t[]){1}, 1, 12) == -ENOTSUP);
+	assert(bt_audio_write_aac((uint8_t[]){1}, 1, 12, NULL) == -ENOTSUP);
 	assert(!pthread_join(remote, NULL));
-	assert(!bt_aac_limit() && !avdtp_packet(out, sizeof(out)));
+	assert(!avdtp_packet(out, sizeof(out)));
+	test_local_gain(out);
 	avrcp_closed();
 	test_volume_change(out);
+	test_local_gain(out);
 	avrcp_closed();
 	/* With no controller channel the first raw frame must never escape. */
-	assert(bt_audio_write_aac((uint8_t[]){1}, 1, 12) == -ETIMEDOUT);
-	assert(!bt_aac_limit() && !avdtp_packet(out, sizeof(out)));
+	assert(bt_audio_write_aac((uint8_t[]){1}, 1, 12, NULL) == -ETIMEDOUT);
+	assert(!avdtp_packet(out, sizeof(out)));
+	test_local_gain(out);
 	avdtp_reset();
 }
 
@@ -2206,7 +2418,13 @@ int main(void) {
 	test_refusal();
 	test_sbc_choices();
 	test_headphone_codecs();
+	test_aac_endpoints();
+	test_aac_fixed();
 	test_passthrough();
+	test_aac_packets(44100, 327680);
+	test_aac_packets(48000, 327680);
+	test_aac_packets(44100, 160000);
+	test_aac_packets(48000, 64000);
 	test_sbc_packets();
 	test_player_status();
 	test_song();
