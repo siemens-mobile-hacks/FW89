@@ -112,7 +112,6 @@ line here; one about the hardware gets it in [hw/README.md](hw/README.md).
 | [gsm-test-network.md](gsm-test-network.md) | the emulator's cell and a local Osmocom network |
 | [sms-dat.md](sms-dat.md) | the stock's message store, SIM messages |
 | [bluetooth.md](bluetooth.md) | Bluetooth for the user, and testing it |
-| [Bluetooth audio handoff](../BLUETOOTH-AUDIO-HANDOFF.md) | E71 SBC and AAC verification, test builds and remaining checks |
 | [pan-ssh.md](pan-ssh.md) | SSH over Bluetooth |
 | [usb.md](usb.md) | the phone as a disk on USB |
 | [obex.md](obex.md) | file access over the data cable |
