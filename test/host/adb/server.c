@@ -15,6 +15,21 @@
 const char *adb_model(void) {
 	return "EL71";
 }
+/* Emulate sieffs and a failing second rename without changing the host filesystem. */
+int adb_test_rename(const char *from, const char *to) {
+	const char *fault = getenv("FW89_TEST_RENAME");
+	if (fault && access(to, F_OK) == 0) {
+		errno = EEXIST;
+		return -1;
+	}
+	if (fault && strstr(from, "/.adb-") &&
+	        (!strcmp(fault, "restore") || (!strcmp(fault, "rollback") && !strstr(from, ".old")))) {
+		errno = EIO;
+		return -1;
+	}
+	return renameat(AT_FDCWD, from, AT_FDCWD, to);
+}
+
 static uint8_t key[256];
 bool adb_verify(uint8_t token[20], const uint8_t sig[256]) {
 	return adb_signature(key, token, sig);

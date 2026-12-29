@@ -120,53 +120,64 @@ def check(port, screen=False):
         assert b'stopped' in command(9, b'shell:fw89 httpd stop')
         for index in range(10, 30):
             assert b'alive' in command(index, b'shell:echo alive')
-    if screen:
-        # Exercise nested directory reads and a file transfer on the composite device.
-        send(port, b'OPEN', 31, 0, b'sync:\0')
-        op, sync, target, _ = read(port)
-        assert op == b'OKAY' and target == 31
-        response = bytearray()
 
-        def take(n):
-            while len(response) < n:
-                op, source, target, body = read(port)
-                assert (op, source, target) == (b'WRTE', sync, 31)
-                response.extend(body)
-                send(port, b'OKAY', 31, sync)
-            result = bytes(response[:n])
-            del response[:n]
-            return result
+    send(port, b'OPEN', 31, 0, b'sync:\0')
+    op, sync, target, _ = read(port)
+    assert op == b'OKAY' and target == 31
+    response = bytearray()
 
-        def request(tag, path):
-            send(port, b'WRTE', 31, sync, struct.pack('<4sI', tag, len(path)) + path)
-            assert read(port)[:3] == (b'OKAY', sync, 31)
+    def take(n):
+        while len(response) < n:
+            op, source, target, body = read(port)
+            assert (op, source, target) == (b'WRTE', sync, 31)
+            response.extend(body)
+            send(port, b'OKAY', 31, sync)
+        result = bytes(response[:n])
+        del response[:n]
+        return result
 
-        for path in (b'data/fw89var', b'/data/fw89var'):
-            request(b'STAT', path)
-            tag, mode, _, _ = struct.unpack('<4sIII', take(16))
-            assert tag == b'STAT' and mode & 0o40000, (tag, mode)
-            request(b'LIST', path)
-            names = []
-            while True:
-                tag, _, _, _, size = struct.unpack('<4sIIII', take(20))
-                if tag == b'DONE':
-                    break
-                assert tag == b'DENT'
-                names.append(take(size))
-            assert b'logs' in names, names
-        request(b'RECV', b'data/fw89var/logs/dmesg.log')
-        log = bytearray()
+    def request(tag, path, tail=b''):
+        send(port, b'WRTE', 31, sync, struct.pack('<4sI', tag, len(path)) + path + tail)
+        assert read(port)[:3] == (b'OKAY', sync, 31)
+
+    for path in (b'data/fw89var', b'/data/fw89var'):
+        request(b'STAT', path)
+        tag, mode, _, _ = struct.unpack('<4sIII', take(16))
+        assert tag == b'STAT' and mode & 0o40000, (tag, mode)
+        request(b'LIST', path)
+        names = []
+        while True:
+            tag, _, _, _, size = struct.unpack('<4sIIII', take(20))
+            if tag == b'DONE':
+                break
+            assert tag == b'DENT'
+            names.append(take(size))
+        assert b'logs' in names, names
+
+    def receive(path):
+        request(b'RECV', path)
+        content = bytearray()
         while True:
             tag, size = struct.unpack('<4sI', take(8))
             if tag == b'DONE':
-                break
+                return content
             data = take(size)
             assert tag == b'DATA', data
-            log.extend(data)
-        assert b'fw89_main:' in log
-        send(port, b'CLSE', 31, sync)
-        assert read(port)[0] == b'CLSE'
-        assert b'alive' in command(32, b'shell:echo alive')
+            content.extend(data)
+
+    assert b'fw89_main:' in receive(b'data/fw89var/logs/dmesg.log')
+    # sieffs rejects rename over an existing file, unlike the host filesystem.
+    path = b'data/adb test.bin'
+    for data in (b'original', bytes(range(256)), b'', b'replaced'):
+        body = struct.pack('<4sI', b'DATA', len(data)) + data if data else b''
+        request(b'SEND', b'/' + path + b',33188', body + b'DONE' + bytes(4))
+        tag, size = struct.unpack('<4sI', take(8))
+        assert (tag, size) == (b'OKAY', 0), (tag, take(size))
+        assert receive(path) == data
+    send(port, b'CLSE', 31, sync)
+    assert read(port)[0] == b'CLSE'
+    assert b'alive' in command(32, b'shell:echo alive')
+    if screen:
         image = Image.open(io.BytesIO(command(4, b'exec:screencap -p')))
         image.load()
         assert image.width and image.height and image.getbbox(), image.size

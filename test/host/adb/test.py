@@ -150,8 +150,11 @@ def sync_checks(root):
     def packet(tag, data):
         return struct.pack('<4sI', tag, len(data)) + data
 
-    def sync(data, error=False):
-        result = subprocess.run([SERVER, '--sync'], input=data + b'QUIT' + bytes(4),
+    def sync(data, error=False, rename=None):
+        env = dict(os.environ)
+        if rename:
+            env['FW89_TEST_RENAME'] = rename
+        result = subprocess.run([SERVER, '--sync'], input=data + b'QUIT' + bytes(4), env=env,
                                 capture_output=True, timeout=5)
         assert result.returncode == int(error), result.stderr
         if error:
@@ -167,6 +170,22 @@ def sync_checks(root):
     legacy = packet(b'SEND', name + b',33188') + packet(b'DATA', b'old') + done
     assert sync(legacy + packet(b'RECV', name)) == b'OKAY' + bytes(4) + packet(b'DATA', b'old') + done
 
+    replacement = packet(b'SEND', name + b',33188') + packet(b'DATA', b'new bytes')
+    sync(replacement, error=True)
+    assert path.read_bytes() == b'old' and not list(root.glob('.adb-*'))
+    sync(replacement + done, error=True, rename='restore')
+    backup, = root.glob('.adb-*')
+    assert backup.suffix == '.old' and backup.read_bytes() == b'old' and not path.exists()
+    backup.rename(path)
+    sync(replacement + done, error=True, rename='rollback')
+    assert path.read_bytes() == b'old' and not list(root.glob('.adb-*'))
+    path.chmod(0o444)
+    sync(replacement + done, error=True)
+    assert path.read_bytes() == b'old' and not list(root.glob('.adb-*'))
+    path.chmod(0o644)
+    assert sync(replacement + done, rename='sieffs') == b'OKAY' + bytes(4)
+    assert path.read_bytes() == b'new bytes' and not list(root.glob('.adb-*'))
+    assert sync(legacy, rename='sieffs') == b'OKAY' + bytes(4)
     send = packet(b'SND2', name) + struct.pack('<4sII', b'SND2', 0o100644, 2)
     recv = packet(b'RCV2', name) + b'RCV2'
     header = bytes.fromhex('04224d184040c0')
@@ -176,7 +195,7 @@ def sync_checks(root):
     for invalid in (b'bad', frame[:-1], frame + b'x', header + match + bytes(4),
                     header + struct.pack('<I', 65537), header + raw + match[:5] + bytes(12)):
         sync(send + packet(b'DATA', invalid) + done, error=True)
-        assert path.read_bytes() == b'old' and not list(root.glob('*.adb-*'))
+        assert path.read_bytes() == b'old' and not list(root.glob('.adb-*'))
     sync(recv + struct.pack('<I', 4), error=True)
     split = b''.join(packet(b'DATA', bytes([byte])) for byte in frame)
     assert sync(send + split + done) == b'OKAY' + bytes(4)
