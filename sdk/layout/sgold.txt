@@ -4483,14 +4483,14 @@
 .text - src/adb/transport.c.obj .text.server 0xda280 220
 .text - src/adb/transport.c.obj .text.start 0xda024 352
 .text - src/adb/transport.c.obj .text.usb_client 0x4cf4bc 108
-.text - src/adb/transport.c.obj .text.usb_input 0xd9d30 100
+.text - src/adb/transport.c.obj .text.usb_input 0x4e2608 132
 .text - src/adb/transport.c.obj .text.usb_output 0x4dddf0 68
 .text - src/adb/worker.c.obj .rodata.adb_logs.str1 0xd86cc 24
 .text - src/adb/worker.c.obj .rodata.listener_control.str1 0xd8638 148
 .text - src/adb/worker.c.obj .text.adb_exit_code 0xd7c90 88
 .text - src/adb/worker.c.obj .text.adb_listener_command 0xd8ef0 144
 .text - src/adb/worker.c.obj .text.adb_logs 0xd950c 264
-.text - src/adb/worker.c.obj .text.adb_spawn 0xd93f4 280
+.text - src/adb/worker.c.obj .text.adb_spawn 0x4e24dc 300
 .text - src/adb/worker.c.obj .text.adb_stop 0xd84ac 68
 .text - src/adb/worker.c.obj .text.init_control 0xd7ae0 68
 .text - src/adb/worker.c.obj .text.listener_control 0xd8390 284
@@ -4545,7 +4545,6 @@
 .text far call abort 0x12b790 8
 .text far call accept 0x12ba80 8
 .text far call adb_exit_code 0x12bbf0 8
-.text far call adb_spawn 0x12bc30 8
 .text far call adb_token 0x12bc08 8
 .text far call adb_usb_init 0x12ba78 8
 .text far call adb_verify 0x12bc18 8
@@ -4823,6 +4822,7 @@
 .text far call open 0x12b778 8
 .text far call opendir 0x12b958 8
 .text far call packet - src/adb/protocol.c.obj 0x12bbf8 8
+.text far call pipe 0x12be30 8
 .text far call platform_board_device 0x12bab0 8
 .text far call pmb887x_fiq_handler 0x12b228 8
 .text far call pmb887x_fiq_init 0x12b250 8
@@ -4869,6 +4869,7 @@
 .text far call recording_claim 0x12bb60 8
 .text far call recording_release 0x12bb68 8
 .text far call release libfw89_sdk_impl.a screenrec.c.obj 0x12bbb8 8
+.text far call release_worker - src/adb/worker.c.obj 0x12be38 8
 .text far call remote_stream 0x12b600 8
 .text far call reply - src/adb/sync.c.obj 0x12bdf8 8
 .text far call reverse_request - src/adb/protocol.c.obj 0x12bc20 8
@@ -4946,6 +4947,7 @@
 .text far call usleep 0x12b8d8 8
 .text far call vfprintf 0x12b740 8
 .text far call vsnprintf 0x12b728 8
+.text far call waitpid 0x12bc30 8
 .text far call wd_cancel 0x12b478 8
 .text far call wd_start_abstick 0x12b468 8
 .text far call wd_timer 0x12b498 8
@@ -6454,6 +6456,7 @@
 .text libarch.a platform_camera_epson.o .rodata.str1 0x399738 56
 .text libarch.a platform_camera_epson.o .rodata.vga 0x3997b8 20
 .text libarch.a platform_camera_epson.o .rodata.view_next.str1 0x38a3b8 92
+.text libarch.a platform_camera_epson.o .rodata.view_start.str1 0x4e2b54 60
 .text libarch.a platform_camera_epson.o .rodata.why 0x399770 24
 .text libarch.a platform_camera_epson.o .text.camera_abort 0x38aab0 24
 .text libarch.a platform_camera_epson.o .text.camera_aim 0x38ac00 372
@@ -6468,7 +6471,7 @@
 .text libarch.a platform_camera_epson.o .text.camera_jpeg_file 0x4dfe70 1844
 .text libarch.a platform_camera_epson.o .text.camera_lends_pictures 0x38b7ec 12
 .text libarch.a platform_camera_epson.o .text.camera_open 0x38a8b0 328
-.text libarch.a platform_camera_epson.o .text.camera_picture 0x4e1ba0 652
+.text libarch.a platform_camera_epson.o .text.camera_picture 0x4e2b90 744
 .text libarch.a platform_camera_epson.o .text.camera_still_size 0x38a718 200
 .text libarch.a platform_camera_epson.o .text.camera_video_frame 0x38af4c 588
 .text libarch.a platform_camera_epson.o .text.camera_video_size 0x38a7e0 88
@@ -6482,6 +6485,7 @@
 .text libarch.a platform_camera_epson.o .text.show 0x389c4c 232
 .text libarch.a platform_camera_epson.o .text.view_cut 0x38a658 192
 .text libarch.a platform_camera_epson.o .text.view_next 0x4e16b0 1264
+.text libarch.a platform_camera_epson.o .text.view_start 0x4e2a04 336
 .text libarch.a pmb887x_cache.o .text.pmb887x_code_sync 0xc96cc 44
 .text libarch.a pmb887x_cache.o .text.pmb887x_dcache_clean 0x1d4a58 24
 .text libarch.a pmb887x_idle.o .text.up_idle 0xfade4 32
@@ -6929,6 +6933,8 @@
 .text libarch.a sgold_camera.o .rodata.fw89_sgold_camera_sensors 0x399ce4 1008
 .text libarch.a sgold_camera.o .rodata.hal_sgold_camera_close.str1 0x390d14 44
 .text libarch.a sgold_camera.o .rodata.hal_sgold_camera_open.str1 0x390b84 284
+.text libarch.a sgold_camera.o .rodata.hal_sgold_camera_yuyv.str1 0x4e3188 48
+.text libarch.a sgold_camera.o .rodata.marker 0x4e31b8 12
 .text libarch.a sgold_camera.o .rodata.receive.str1 0x38fd54 52
 .text libarch.a sgold_camera.o .rodata.s66_picture_ready.str1 0x4e1fa8 60
 .text libarch.a sgold_camera.o .rodata.s66_single.str1 0x4e0c84 44
@@ -6950,7 +6956,7 @@
 .text libarch.a sgold_camera.o .text.hal_sgold_camera_raw_view 0x4e2144 104
 .text libarch.a sgold_camera.o .text.hal_sgold_camera_size 0x390578 88
 .text libarch.a sgold_camera.o .text.hal_sgold_camera_still_edge 0x4e2384 344
-.text libarch.a sgold_camera.o .text.hal_sgold_camera_yuyv 0x4e21ac 472
+.text libarch.a sgold_camera.o .text.hal_sgold_camera_yuyv 0x4e2f28 608
 .text libarch.a sgold_camera.o .text.lend 0x38fd88 44
 .text libarch.a sgold_camera.o .text.narrow_index 0x38ff2c 80
 .text libarch.a sgold_camera.o .text.on_frame 0x38fdb4 132
@@ -6972,6 +6978,7 @@
 .text libarch.a sgold_camera.o .text.write_reg 0x390390 116
 .text libarch.a sgold_camera.o .text.write_reg.constprop 0x4e0704 28
 .text libarch.a sgold_camera.o .text.write_reg.part 0x4e05a4 292
+.text libarch.a sgold_camera.o .text.write_wide_memory 0x4e2e78 176
 .text libarch.a sgold_display.o .rodata 0x35825c 172
 .text libarch.a sgold_display.o .rodata.black 0x1d69a8 276
 .text libarch.a sgold_display.o .rodata.board_code 0x29e0e0 12
@@ -19832,6 +19839,7 @@
 .text libfw89_usb.a usb.c.obj .rodata.usb_start.str1 0x4d08e4 164
 .text libfw89_usb.a usb.c.obj .rodata.usb_stop.str1 0x29e064 56
 .text libfw89_usb.a usb.c.obj .text.bulk_send 0x4d04e4 228
+.text libfw89_usb.a usb.c.obj .text.bus_active 0x4e268c 40
 .text libfw89_usb.a usb.c.obj .text.control_irq 0x29d928 24
 .text libfw89_usb.a usb.c.obj .text.current 0x29df60 40
 .text libfw89_usb.a usb.c.obj .text.drain 0x4d00c8 80
@@ -19862,7 +19870,7 @@
 .text libfw89_usb.a usb.c.obj .text.usb_set_configuration 0x29d940 216
 .text libfw89_usb.a usb.c.obj .text.usb_slot_get_count 0x4d0064 40
 .text libfw89_usb.a usb.c.obj .text.usb_stall 0x29f140 52
-.text libfw89_usb.a usb.c.obj .text.usb_start 0x4d05c8 796
+.text libfw89_usb.a usb.c.obj .text.usb_start 0x4e26b4 848
 .text libfw89_usb.a usb.c.obj .text.usb_stop 0x2a1008 200
 .text libfw89_usb.a usb.c.obj .text.usb_wait 0x29df88 32
 .text libfw89_usb_fat.a ff.c.obj .rodata.ExCvt 0x35535c 136

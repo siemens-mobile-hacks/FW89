@@ -345,7 +345,8 @@ a measurement. The C75/CX75 patches don't change BFCON; their phones' flash and 
 compared.
 
 **NOR profiles.** The switch tries the patches' setup first (profile 0); if only the NOR check
-fails it goes back to the PLL, checks again and tries profile 1: BFCON's EXTCLOCK one step slower
+fails it goes back to the PLL and checks again. Except on the S66 with Intel 880D below,
+profile 1 slows BFCON's EXTCLOCK one step
 (LMB/2 → LMB/4; LMB → LMB/2) and, where clock feedback's DTALTNCY is the field's 2 × (EXTCLOCK + 1),
 that latency with it (4B43 → 8BC3). A burst flash clock that doubles with the AHB is then 52 MHz
 again; one that doesn't runs at 26 MHz, slower but in spec. SDRAM keeps its clocks in both: slowed,
@@ -363,23 +364,33 @@ BURSTC and RDRECOVC moved the mismatch earlier to A0AEF628, where the CPU
 got 60004FF8 instead of zero. Clearing early burst signalling made no difference.
 The checks passed again on returning to 104 MHz.
 
-Profiles 2 and 3 now use different reads on this part. They require the original
-BFCON 4B43, BUSCON0 A2520E00 and BUSAP0 89321220. A flash-only failure and a
-clean rollback are required before advancing.
+On the same handset build 385ab380d read 676E676E for 7500676E at
+A0D25380 with BFCON 8BC3. The first halfword was repeated. EXTCLOCK
+had changed from /2 to /4 while BUSAP0.BURSTC stayed at 2. Setting
+DBA0 or using CS4's asynchronous timings on CS0 also failed.
 
-- Profile 2 keeps the clock and strobes and sets BFCON.DBA0 (bit 10, hwdb
-  EBU.cfg), giving 4F43. This tests linear addressing across the burst boundary.
-- Profile 3 uses the protected asynchronous alias timing on CS0. It checks
-  BUSCON4 80520600 and BUSAP4 89725220 against the stock setup
-  ([sgold-startup.md](sgold-startup.md), fact 10), then applies those values
-  to CS0 from SRAM. CS4, the die configuration and write protection stay intact.
-  Asynchronous reads may cost more per cache miss even with the faster CPU.
+The S66 retries use the synchronous Intel L18 settings in the PMB887x
+BSP's `examples/flash_bench/main.c` (PROFILES_L18) and `tune.c`
+(timings_to_settings). Each BURSTC matches the divider. DTALTNCY stays
+at four. The CPU runs the switch in SRAM and checks both registers
+before selecting phase 2. These are controller settings only. FW89 leaves
+the die's RCR, CS4, BUSCON0 and write protection alone.
 
-Both hypotheses need a handset test. Each S66 880D trial fills each of four
-NOR lines starting at all eight word offsets and repeats the SDRAM checks.
-The switch back restores and checks BUSCON0, BUSAP0 and BFCON. A forced
-profile 3 passed the three-boot emulator test. The emulator has no EBU timing
-model. Other dies keep the extended CS0 read cycles as the last profile.
+| Profile | BUSAP0 | BFCON | External clock |
+| --- | --- | --- | --- |
+| 0 (stock) | 89321220 | 4B43 | LMB / 2 |
+| 1 | 80821222 | 4B43 | LMB / 2 |
+| 2 | 80831222 | 4B83 | LMB / 3 |
+| 3 | 80841222 | 4BC3 | LMB / 4 |
+
+Retries require the original BFCON 4B43, BUSCON0 A2520E00 and BUSAP0
+89321220, a flash-only failure and a clean rollback. Each S66 880D
+trial fills each of four NOR lines starting at all eight word offsets
+and repeats the SDRAM checks. The switch back restores BUSAP0 and
+BFCON and checks them and BUSCON0. The emulator exercises the retry
+and rollback sequence but has no EBU timing model. The phone must
+confirm whether a profile is stable. Other dies keep the extended
+CS0 read cycles as the last profile.
 
 **A stop within 30 s is not repeated.** A check can't catch a core that fails at
 208 MHz later, or a bus that hangs. 208 MHz is applied as a trial: the system settings' key

@@ -248,13 +248,14 @@ static unsigned clamp8(int value) {
 	return value < 0 ? 0 : value > 255 ? 255 : (unsigned)value;
 }
 
-/* Full-range BT.601, two luma samples sharing Cb and Cr. */
+/* S1D13732 YUYV bypass delivers 0xYYUU, 0xYYVV on the 16-bit DIF.
+ * Full-range BT.601, two luma samples sharing Cb and Cr. */
 static void yuyv_to_rgb(uint16_t *p, unsigned pixels) {
 	for (unsigned i = 0; i < pixels; i += 2) {
-		int u = (p[i] >> 8) - 128, v = (p[i + 1] >> 8) - 128;
+		int u = (p[i] & 255) - 128, v = (p[i + 1] & 255) - 128;
 		int r = (359 * v) >> 8, g = (-88 * u - 183 * v) >> 8, b = (454 * u) >> 8;
 		for (unsigned k = i; k < i + 2; k++) {
-			int y = p[k] & 255;
+			int y = p[k] >> 8;
 			p[k] = (uint16_t)((clamp8(y + r) >> 3) << 11 | (clamp8(y + g) >> 2) << 5 |
 			        (clamp8(y + b) >> 3));
 		}
@@ -598,10 +599,10 @@ static void raw_pair(void *ctx, unsigned p, uint8_t *y0, uint8_t *y1, uint8_t *c
 	const struct raw_still *s = ctx;
 	const uint16_t *a = s->words + 2 * p * s->width, *b = a + s->width;
 	for (unsigned x = 0; x < s->width; x++) {
-		y0[x] = (uint8_t)a[x];
-		y1[x] = (uint8_t)b[x];
+		y0[x] = a[x] >> 8;
+		y1[x] = b[x] >> 8;
 		uint8_t *chroma_row = x & 1 ? cr : cb;
-		chroma_row[x / 2] = (uint8_t)(((a[x] >> 8) + (b[x] >> 8) + 1) / 2);
+		chroma_row[x / 2] = (uint8_t)(((a[x] & 255) + (b[x] & 255) + 1) / 2);
 	}
 }
 
@@ -622,10 +623,14 @@ int camera_picture(
 		uint16_t *pixels = hal_dma_alloc(bytes);
 		ret = pixels ? -EIO : -ENOMEM;
 		if (pixels && hal_sgold_camera_begin()) {
+			/* The codec leaves JPEG routing selected even after a timeout.
+			 * Restore the normal view path within its buffer limit before
+			 * moving the write pointer to the larger single-shot buffer. */
+			struct cut prime = cut_for(640, 480, zoom, w, h, VIEW_PIXELS, true);
+			bool ok = !view_start(&prime, false) &&
+			        hal_sgold_camera_yuyv(&cut.window, pixels, bytes);
 			view_drop();
 			siecamera_epson_view_stop(camera);
-			bool ok = camera->mode == SIECAMERA_MODE_PREVIEW &&
-			        hal_sgold_camera_yuyv(&cut.window, pixels, bytes);
 			hal_sgold_camera_end();
 			if (ok) {
 				struct raw_still frame = {pixels, cut.width};

@@ -183,21 +183,31 @@ uint32_t hal_sgold_camera_fifo_bytes(void) {
 	return port.fifo_bytes;
 }
 
-static void write_pattern(const uint8_t *data) {
-	for (unsigned reg = 0x20; !wide() && reg < 0x23; reg++)
-		write_reg(NULL, (uint16_t)reg, 0);
-	if (wide()) {
-		write_reg(NULL, 0x22, 0);
-		write_reg(NULL, 0x24, 0);
-		put(false, 0);
-		put(true, MEMORY);
-	} else {
-		narrow_index(MEMORY);
-		put(false, 0x80);
-	}
+static bool write_wide_memory(uint32_t address, const uint8_t *data, unsigned bytes) {
+	write_reg(NULL, 0x22, (uint16_t)address);
+	write_reg(NULL, 0x24, (uint16_t)(address >> 16));
+	if (!put(false, 0) || !put(true, MEMORY))
+		return false;
 	sgold_bridge_select(true);
-	for (unsigned i = 0; i < PATTERN * 2; i += wide() ? 2 : 1)
-		sgold_bridge_exchange(wide() ? (uint16_t)(data[i] | data[i + 1] << 8) : data[i], NULL);
+	bool ok = true;
+	for (unsigned i = 0; ok && i < bytes; i += 2)
+		ok = sgold_bridge_exchange((uint16_t)(data[i] | data[i + 1] << 8), NULL);
+	sgold_bridge_release();
+	return ok;
+}
+
+static void write_pattern(const uint8_t *data) {
+	if (wide()) {
+		write_wide_memory(0, data, PATTERN * 2);
+		return;
+	}
+	for (unsigned reg = 0x20; reg < 0x23; reg++)
+		write_reg(NULL, (uint16_t)reg, 0);
+	narrow_index(MEMORY);
+	put(false, 0x80);
+	sgold_bridge_select(true);
+	for (unsigned i = 0; i < PATTERN * 2; i++)
+		sgold_bridge_exchange(data[i], NULL);
 	sgold_bridge_release();
 }
 
@@ -386,12 +396,20 @@ bool hal_sgold_camera_raw_view(void) {
  * is reset. Bypass conversion and reprogram the write pointer for each shot.
  * 2000 + 320*240*2 stays below the JPEG FIFO at 30000. */
 bool hal_sgold_camera_yuyv(const struct siecamera_epson_window *w, uint16_t *pixels, uint32_t bytes) {
+	static const uint8_t marker[] = {0x00, 0xff, 0xff, 0x00, 0x55, 0xaa, 0xaa, 0x55};
 	if (!port.held || !hal_sgold_camera_raw_view() || !w->reduce ||
+	        bytes < 2 * sizeof(marker) ||
 	        w->width % w->reduce || w->height % w->reduce || bytes > 320u * 240u * 2 ||
 	        bytes != 2u * (w->width / w->reduce) * (w->height / w->reduce) ||
 	        aborted() || !s66_single())
 		return false;
 	write_reg(NULL, 0x240, 0xc100);
+	/* A capture-complete event can arrive without a write to the view
+	 * buffer after JPEG mode. Check both ends of the requested frame. */
+	uint32_t tail = bytes - sizeof(marker);
+	if (!write_wide_memory(0x2000, marker, sizeof(marker)) ||
+	        !write_wide_memory(0x2000 + tail, marker, sizeof(marker)))
+		return false;
 	write_reg(NULL, 0x930, 0);
 	write_reg(NULL, 0x940, 5);
 	write_reg(NULL, 0x944, w->left);
@@ -405,7 +423,14 @@ bool hal_sgold_camera_yuyv(const struct siecamera_epson_window *w, uint16_t *pix
 	write_reg(NULL, 0x240, 0x8100);
 	write_reg(NULL, 0x940, 0x85);
 	single_start();
-	return s66_picture_ready() && read_memory(NULL, 0x2000, pixels, bytes);
+	if (!s66_picture_ready() || !read_memory(NULL, 0x2000, pixels, bytes))
+		return false;
+	if (!memcmp(pixels, marker, sizeof(marker)) ||
+	        !memcmp((uint8_t *)pixels + tail, marker, sizeof(marker))) {
+		hal_log(HAL_LOG_WARN, "camera: incomplete YUYV frame (%lu bytes)", (unsigned long)bytes);
+		return false;
+	}
+	return true;
 }
 
 static bool wait_frame(void *ctx) {

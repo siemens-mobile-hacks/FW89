@@ -81,11 +81,12 @@ of the owner's fullflash at build time. siecamera's `siecamera_epson` holds the 
   gives it back is used. When the frame line stays silent for 1 s on the wide bridge, FW89
   triggers one frame at a time so the sensor cannot overwrite the buffer during a read.
   It polls the frame latch for up to 150 ms and lends the bus between polls.
-- **Still.** The chip's own encoder makes every JPEG, as the stock's does, and FW89 puts Exif in. The three qualities
-  are the stock's tables. If the file is too large for the chip, the photo is taken again a quality lower.
+- **Still.** The bridge normally encodes the JPEG and FW89 adds Exif. The three qualities
+  use the stock tables. If the file is too large for the chip, FW89 retries one quality lower.
   On the wide bridge FW89 masks the card event and enables the JPEG event during capture.
   If completion times out, FW89 checks the start and end markers within this capture's
-  FIFO bytes, allowing up to 15 padding bytes. A missing end marker still fails the shot.
+  FIFO bytes, allowing up to 15 padding bytes. A missing end marker invalidates the file.
+  The [S66 fallback](#checking-an-sgold-phone) takes another exposure and encodes it in software.
 - **RAM image.** `--ram` has no camera.
 
 | Sensor | Stills | Zoom |
@@ -298,7 +299,9 @@ CPU. Check the colours over several frames, also after taking a photo.
 The 1280×960 JPEG stopped after 584 FIFO bytes. Look for `camera: single` and
 `camera: JPEG` in the log. If the encoder still times out, `camera: software JPEG`
 reports the size of a new exposure encoded by the CPU, at most 320×240. Check
-the saved file's dimensions to tell the two paths apart.
+the saved file's dimensions to tell the two paths apart. A log entry of
+`camera: incomplete YUYV frame` means the bridge left the start or end
+of the buffer untouched. FW89 skips that picture.
 
 1. Open the Camera. The picture must appear within 2 s, upright, in the right colours. The log has
    `the bridge's memory reads back, … by DMA`. `by the CPU` means that DMA didn't work, `DOESN'T READ BACK` that no way did.

@@ -632,8 +632,8 @@ static HAL_RAMFUNC uint32_t nor_slow(void) {
  * The AHB to phase shifter 2 or back to the PLL, in the patches' order: the EBU's clock handshake
  * once (SCU_EBUCLC2, as the SGOLD2 stock before its 208 MHz), EBU_CON's SDCMSEL cleared under the
  * EBUCLC1 handshake and SDRMOD's burst length 1 (all three PMB8875 patches), phase 2 set to 208 MHz
- * and powered, the CPU undivided, then the AHB selector; profile 1 also slows the burst flash
- * clock (nor_slow). Back: the AHB on the PLL, BFCON, phase 2 off, SDRMOD and SDCMSEL as they were.
+ * and powered, the CPU undivided, then the AHB selector; the retries adjust the burst flash timing.
+ * Back: the AHB on the PLL, BFCON and BUSAP0 restored, phase 2 off, SDRMOD and SDCMSEL as they were.
  */
 static HAL_RAMFUNC uint32_t ahb_select_phase2(bool on, unsigned profile) {
 	drain();
@@ -644,10 +644,8 @@ static HAL_RAMFUNC uint32_t ahb_select_phase2(bool on, unsigned profile) {
 			return HAL_CLOCK_FAULT_CGU;
 		if (profile)
 			EBU_BFCON = sw.bfcon;
-		if (profile >= 2)
+		if (profile >= 2 || (profile && sw.s66_intel))
 			EBU_BUSAP(0) = sw.busap0;
-		if (profile == 3)
-			EBU_BUSCON(0) = sw.buscon0;
 		if (EBU_BUSCON(0) != sw.buscon0 || EBU_BUSAP(0) != sw.busap0 || EBU_BFCON != sw.bfcon)
 			fault |= HAL_CLOCK_FAULT_EBU;
 		CGU_OSC &= ~OSC_PHASE2;
@@ -683,21 +681,18 @@ static HAL_RAMFUNC uint32_t ahb_select_phase2(bool on, unsigned profile) {
 	for (unsigned n = 0; n < 2; n++)
 		if (!sdram_mode(n, (sw.sdrmod[n] & ~EBU_SDRMOD_BURSTL) | EBU_SDRMOD_BURSTL_1))
 			return HAL_CLOCK_FAULT_EBU;
-	if (sw.s66_intel && profile >= 2) {
-		/* On the S66, extending the read strobes shifted the first bad word
-		 * earlier. First try linear bursts at the original latency. If the
-		 * second burst still fails, use the protected CS4 read timing on
-		 * CS0. No write to the die or change to the command window. */
-		if (profile == 2) {
-			EBU_BFCON = sw.bfcon | EBU_BFCON_DBA0;
-		} else {
-			if (EBU_BUSCON(4) != 0x80520600 || EBU_BUSAP(4) != 0x89725220)
-				return HAL_CLOCK_FAULT_EBU;
-			EBU_BUSAP(0) = 0x89725220;
-			EBU_BUSCON(0) = 0x80520600;
-			if (EBU_BUSCON(0) != 0x80520600 || EBU_BUSAP(0) != 0x89725220)
-				return HAL_CLOCK_FAULT_EBU;
-		}
+	if (sw.s66_intel && profile) {
+		/* BSP flash_bench L18 profiles for RCR 20CF. Match the burst
+		 * period to the external clock divider, keeping feedback at four.
+		 * Compute these here while NOR reads are unsafe. */
+		if (sw.bfcon != 0x4b43 || sw.busap0 != 0x89321220 || sw.buscon0 != 0xa2520e00)
+			return HAL_CLOCK_FAULT_EBU;
+		uint32_t ap = 0x80801222u | ((profile + 1) << EBU_BUSAP_BURSTC_SHIFT);
+		uint32_t bf = (sw.bfcon & ~EBU_BFCON_EXTCLOCK) | (profile << EBU_BFCON_EXTCLOCK_SHIFT);
+		EBU_BUSAP(0) = ap;
+		EBU_BFCON = bf;
+		if (EBU_BUSAP(0) != ap || EBU_BFCON != bf)
+			return HAL_CLOCK_FAULT_EBU;
 	} else if (profile) {
 		uint32_t fault = nor_slow();
 		if (fault)
@@ -775,7 +770,8 @@ static HAL_RAMFUNC uint32_t switch_phase2(uint32_t on) {
 			break;
 		if (p == 2 && !sw.s66_intel)
 			break;
-		if (p >= 1 && (sw.bfcon != 0x4b43 || sw.busap0 != 0x89321220 || EBU_BUSCON(0) != 0xa2520e00))
+		if (!sw.s66_intel && p >= 1 && (sw.bfcon != 0x4b43 || sw.busap0 != 0x89321220 ||
+		                 sw.buscon0 != 0xa2520e00))
 			break;
 	}
 	sw.bus.tried = tried;

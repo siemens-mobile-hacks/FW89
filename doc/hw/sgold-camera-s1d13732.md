@@ -375,6 +375,13 @@ input), resets the converter, reloads the window, sets the write pointer to
 limit and checks 0A06 for overflow before reading the stopped frame. The
 CPU converts the YUYV pairs to RGB565. Other sensors keep their RGB path.
 
+In the BSP's `unit/s1d/s1d13732/yuv/yuv.c`, read_output_pair and
+test_output_formats give 5A12 5A34 for YUYV with Y = 5A, fixed U = 12
+and V = 34. Each 16-bit word has Y in its high byte. Putting the low
+byte in Y produced the green preview on the S66. The software JPEG
+encoder takes the same high bytes for Y and averages each low byte
+vertically for 4:2:0.
+
 For the hardware JPEG the same sensor runs from 13 MHz during the shot
 (0100 = 3), returning to 26 MHz afterwards. The shared PLL stays at 52 MHz.
 The capture scaler uses the BSP's immediate update and bypasses reduction
@@ -382,7 +389,14 @@ at native size. This tests the short-line problem described above. After
 a timeout without an end marker, the SDK can instead encode a fresh YUYV
 exposure from the view scaler. A 320×240 frame starting at 2000 ends before
 the FIFO at 30000. The smaller crop for zoom or portrait keeps its own
-dimensions. Both paths still need testing on a handset.
+dimensions.
+
+The S66's header-only timeout left JPEG control 0980 at 0080. The
+saved 320×240 picture contained old 128×96 view buffers at 2000 and
+B580. FW89 restarts the normal view sequence, including 0980 = 0,
+before programming the larger raw window. It writes markers to the
+first and last four words while the converter is in reset and rejects
+a capture if either is still present after reading the frame.
 
 ## Video
 

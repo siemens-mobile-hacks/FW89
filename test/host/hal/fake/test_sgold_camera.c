@@ -31,7 +31,7 @@ static uint8_t memory[MEMORY_BYTES], sensor[256], file[3000];
 static uint64_t now;
 static int locked, clock_on;
 static bool dma_fails, no_line, frozen, too_large, endless, missing, deaf_memory;
-static bool missed_end, truncated;
+static bool missed_end, truncated, red_patch, lost_tail;
 static uint64_t picture_due;
 static unsigned vsync_reads;
 static bool scaler_reset, converter_reset;
@@ -88,13 +88,18 @@ static void make_view(void) {
 	CHECK(right < 640 && bottom < 480);
 	bool raw = big() && reg[0x240] == 0x8100;
 	if (raw) {
+		CHECK_INT(reg[0x980], 0);
 		CHECK_INT(reg[0x930], 0);
 		CHECK_INT(reg[0x940], 0x85);
 		CHECK_INT(at, 0x2000);
 	}
 	for (unsigned y = top; n && y <= bottom; y += n)
 		for (unsigned x = left; x <= right; x += n, at += 2) {
-			uint16_t p = raw ? 0x8000 | ((x + y) & 255) : scene(x, y);
+			if (raw && lost_tail && y + n > bottom)
+				return;
+			uint16_t p = raw ? (((x + y) & 255) << 8) | 0x80 : scene(x, y);
+			if (raw && red_patch && y == top && x < left + 2 * n)
+				p = x == left ? 0x4c55 : 0x4cff;
 			CHECK(at + 1 < MEMORY_BYTES);
 			memory[at] = (uint8_t)(big() ? p & 0xff : p >> 8);
 			memory[at + 1] = (uint8_t)(big() ? p >> 8 : p & 0xff);
@@ -497,7 +502,7 @@ static bool phone_is(const char *name) {
 		memset(&port, 0, sizeof(port));
 		memset(&bus, 0, sizeof(bus));
 		dma_fails = no_line = frozen = too_large = endless = missing = deaf_memory = false;
-		missed_end = truncated = false;
+		missed_end = truncated = red_patch = lost_tail = false;
 		dma_words = stills = warnings = posts = 0;
 		bridge_there = fw89_board()->bridge != FW89_BRIDGE_NONE;
 		bridge_up = bridge_there && fw89_board()->card_bridge;
@@ -574,6 +579,13 @@ static int take_raw(void *ctx, unsigned width, unsigned height, camera_pair_fn p
 	for (unsigned p = 0; p < 120; p++) {
 		pair(pair_ctx, p, y0, y1, cb, cr);
 		for (unsigned x = 0; x < 320; x++) {
+			if (p == 0 && x < 2) {
+				CHECK_INT(y0[x], 76);
+				CHECK_INT(y1[x], 2 * x + 2);
+				CHECK_INT(cb[0], 107);
+				CHECK_INT(cr[0], 192);
+				continue;
+			}
 			CHECK_INT(y0[x], (2 * x + 4 * p) & 255);
 			CHECK_INT(y1[x], (2 * x + 4 * p + 2) & 255);
 			CHECK_INT(cb[x / 2], 128);
@@ -730,6 +742,12 @@ int main(void) {
 	memset(memory, 0, sizeof(memory));
 	check_view(0);
 	CHECK(!picture_due);
+	red_patch = true;
+	static uint16_t preview[132 * 99];
+	CHECK_INT(camera_view(preview, 132, 99), 0);
+	CHECK_INT(preview[0], 0xf800);
+	CHECK_INT(preview[1], 0xf800);
+	red_patch = false;
 	frozen = true;
 	CHECK_INT(camera_view((uint16_t[132 * 99]){0}, 132, 99), -EIO);
 	frozen = false;
@@ -750,8 +768,14 @@ int main(void) {
 	CHECK_INT(reg[0xa02], 0x80);
 	CHECK_INT(reg[0x100], 1);
 	bool encoded = false;
+	lost_tail = true;
+	CHECK_INT(camera_picture(0, 0, CAMERA_FLASH_OFF, take_raw, &encoded), -EIO);
+	CHECK(!encoded);
+	lost_tail = false;
+	red_patch = true;
 	CHECK_INT(camera_picture(0, 0, CAMERA_FLASH_OFF, take_raw, &encoded), 0);
 	CHECK(encoded);
+	red_patch = false;
 	check_view(0);
 	closed_cleanly();
 

@@ -253,6 +253,10 @@ int main(void) {
 	CHECK(usb_config.configuration.wTotalLength == 55);
 	CHECK(usb_config.adb.bInterfaceNumber == 1 && usb_config.adb.bInterfaceSubClass == 0x42);
 	CHECK(USB_EP_ENABLE_LOW == 0x1f);
+	CHECK(USB_EP_READY_INT_ENABLE_LOW == BIT(4));
+	CHECK(USB_EP_DONE_INT_ENABLE_LOW == BIT(4));
+	CHECK(USB_GLOBAL_INT_ENABLE & USB_GLOBAL_INT_ENABLE_EP_READY_LOW);
+	CHECK(USB_EVENT_INT_ENABLE & USB_EVENT_INT_ENABLE_EP_DONE_LOW);
 	uint32_t generation = usb.generation;
 
 	/* The PC sleeps and wakes: the same session, and commands go on. */
@@ -266,6 +270,7 @@ int main(void) {
 		CHECK(bus(suspend, idle) && !cfg_accesses);
 		CHECK(bus(resume, 0) && !suspended);
 		CHECK(USB_EVENT_INT_ENABLE & suspend);
+		CHECK(USB_EVENT_INT_ENABLE & USB_EVENT_INT_ENABLE_EP_DONE_LOW);
 	}
 	/* Awake again before the worker looked. */
 	CHECK(bus(suspend, 0) && !suspended);
@@ -275,6 +280,7 @@ int main(void) {
 	CHECK(bus(suspend, idle));
 	CHECK(!bus(reset, 0) && !suspended && !usb_deconfigured());
 	CHECK(set_configuration(1) && usb.generation != generation);
+	CHECK(USB_EVENT_INT_ENABLE & USB_EVENT_INT_ENABLE_EP_DONE_LOW);
 
 	/* "Safely remove" still ends the session. */
 	CHECK(!set_configuration(0) && usb_deconfigured());

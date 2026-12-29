@@ -157,8 +157,10 @@ def check(port, screen=False):
         return result
 
     def request(tag, path, tail=b''):
-        send(port, b'WRTE', 31, sync, struct.pack('<4sI', tag, len(path)) + path + tail)
-        assert read(port)[:3] == (b'OKAY', sync, 31)
+        message = struct.pack('<4sI', tag, len(path)) + path + tail
+        for offset in range(0, len(message), 4096):
+            send(port, b'WRTE', 31, sync, message[offset:offset + 4096])
+            assert read(port)[:3] == (b'OKAY', sync, 31)
 
     for path in (b'data/fw89var', b'/data/fw89var'):
         request(b'STAT', path)
@@ -188,7 +190,9 @@ def check(port, screen=False):
     assert b'fw89_main:' in receive(b'data/fw89var/logs/dmesg.log')
     # sieffs rejects rename over an existing file, unlike the host filesystem.
     path = b'data/adb test.bin'
-    for data in (b'original', bytes(range(256)), b'', b'replaced'):
+    # Exercise back-to-back full USB messages and a final short packet.
+    payload = bytes(range(256)) * (32 if screen else 1)
+    for data in (b'original', payload, b'', b'replaced'):
         body = struct.pack('<4sI', b'DATA', len(data)) + data if data else b''
         dest = path if data == b'replaced' else b'/' + path
         request(b'SEND', dest + b',33188', body + b'DONE' + bytes(4))

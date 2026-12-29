@@ -38,6 +38,15 @@ The example and its USB library sources match FW89's BSP at 8c288420.
   host IN can change its data toggle immediately. FW89 uses programmed I/O
   because channel 2, used for USB DMA in recovery89, serves the display.
 
+* ADB OUT wakes the USB worker on both packet sizes. The BSP's
+  `unit/usb/irq.c` shows that a full 64-byte packet sets READY, which
+  reaches GLOBAL_INT_STATUS bit 6. A short packet, including a 24-byte
+  ADB acknowledgment, sets DONE, which reaches EVENT_INT_STATUS bit 6
+  and the global event bit. Enable these only on endpoint 2 for ADB
+  alone or 4 for the composite device. The worker clears the summary
+  bits in poll_device and the endpoint bits when draining the FIFO.
+  The 10 ms timeout still covers local pipe activity and cable changes.
+
 ## Suspend and resume
 
 A bus idle for 3 ms is suspended: a PC goes to sleep, or lets a port rest. The EL71's stock
@@ -51,7 +60,7 @@ A bus idle for 3 ms is suspended: a PC goes to sleep, or lets a port rest. The E
 3. On resume the mask is C9, then EA again, and the upper layers go back to "configured".
 
 FW89 does this in `poll_device()` (`hal/src/usb/usb.c`), which replaces the bsp's `usb_cdc_poll()`, with
-SETUP left on and without the transfer events, which it polls. The transceiver off for 2.5 µs or more
+SETUP left on and ADB OUT interrupts restored on resume. The transceiver off for 2.5 µs or more
 would read as a bus reset (the emulator's model of the controller), so the two pulses run with
 interrupts off. In the emulator a bus only suspends without a host; the sequence is checked on
 simulated registers (`hal.test_usb_bus_<board>`).
@@ -251,7 +260,7 @@ FW89 differs on purpose:
 
 - It waits 5 ms between the steps with the pins and 200 ms with the code unchanged before them, as on
   the S75: a character on the serial line can look like the cable.
-- The endpoints are a disk's, not the stock's modem; events 28 and global interrupts 26 are what it handles.
+- With disks alone, the initial event and global masks are 28 and 26. ADB adds bit 6 to each.
 - Before attaching it writes USBHS1 off once more, and it detaches in the opposite order: the pull-up
   first, then the controller, the clock and the pins, so nothing drives D+ while a PC looks.
 - The controller isn't left waiting for a cable. The PMIC's interrupt reports the next one.

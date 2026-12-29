@@ -82,6 +82,11 @@ that fills the last 64-byte packet needs no extra empty packet. Linux's native
 ADB client would read that as an empty header and drop the device. The reverse
 direction still accepts a zero-length packet from the host.
 
+The USB worker wakes on incoming data and acknowledgments. It reads consecutive
+64-byte packets directly into the current ADB message until the FIFO is empty.
+The shell and sync workers request 4096-byte input and output pipes so each can
+hold a full ADB message. Smaller pipes still work if memory is tight.
+
 The USB controller uses the BSP's development VID and PID (1209:0001). The host must allow
 access to the interface. A PC that cached a disk driver may require driver selection or a
 WinUSB association on Windows. USB/IP emulator tests exercise the descriptors and packets

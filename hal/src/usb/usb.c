@@ -285,6 +285,15 @@ bool usb_start(unsigned units, bool adb, const char *serial) {
 	reset_ms = setup_ms = -1;
 	configured = selected = let_go = suspended = false;
 	if (usb_msc_start(units ? units - 1 : 0)) {
+		/* Wake usb_wait for both full OUT packets (READY) and short
+		 * ones (DONE), including the host's 24-byte ADB acknowledgments. */
+		unsigned rx = adb ? BIT(composite ? ADB_OUT : CDC_DATA_OUT_EP) : 0;
+		USB_EP_READY_INT_ENABLE_LOW = rx;
+		USB_EP_DONE_INT_ENABLE_LOW = rx;
+		if (adb) {
+			USB_GLOBAL_INT_ENABLE |= USB_GLOBAL_INT_ENABLE_EP_READY_LOW;
+			USB_EVENT_INT_ENABLE |= USB_EVENT_INT_ENABLE_EP_DONE_LOW;
+		}
 		/* A full-speed control packet can carry the entire two-interface descriptor. */
 		if (composite) {
 			usb.device.bMaxPacketSize0 = 64;
@@ -339,7 +348,8 @@ static void bus_suspend(void) {
 
 static void bus_active(void) {
 	suspended = false;
-	USB_EVENT_INT_ENABLE = USB_EVENT_INT_ENABLE_RESET | USB_EVENT_INT_ENABLE_SETUP | USB_EVENT_INT_ENABLE_SUSPEND;
+	USB_EVENT_INT_ENABLE = USB_EVENT_INT_ENABLE_RESET | USB_EVENT_INT_ENABLE_SETUP |
+	        USB_EVENT_INT_ENABLE_SUSPEND | (adb_mode ? USB_EVENT_INT_ENABLE_EP_DONE_LOW : 0);
 }
 
 /* The BSP's usb_cdc_poll() with suspend and resume. That one acknowledges every event it reads and
@@ -403,6 +413,9 @@ static struct usb_cdc_status poll_device(void) {
 	uint32_t status = USB_GLOBAL_INT_STATUS;
 	bool reset = false, was_suspended = suspended;
 
+	/* The endpoint latch and FIFO stay intact until drain(). */
+	if (status & USB_GLOBAL_INT_STATUS_EP_READY_LOW)
+		USB_GLOBAL_INT_STATUS = USB_GLOBAL_INT_STATUS_EP_READY_LOW;
 	if (status & USB_GLOBAL_INT_STATUS_EP0_OUT) {
 		USB_GLOBAL_INT_STATUS = USB_GLOBAL_INT_STATUS_EP0_OUT;
 		USB_EVENT_INT_STATUS = USB_EVENT_INT_STATUS_SETUP;

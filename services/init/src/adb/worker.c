@@ -148,6 +148,12 @@ bool adb_spawn(struct adb_job *j, const char *name) {
 	for (; count < 3; count++) {
 		if (pipe(p[count]))
 			break;
+#ifdef F_SETPIPE_SZ
+		/* Allow a whole WRTE on stdin/stdout. The default 1 KiB pipe
+		 * otherwise forces four handoffs per message. Resizing is optional. */
+		if (count < 2)
+			(void)fcntl(p[count][0], F_SETPIPE_SZ, ADB_MAX);
+#endif
 		child[count] = p[count][!!count];
 	}
 	if (count == 3)

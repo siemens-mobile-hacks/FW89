@@ -23,6 +23,21 @@ struct usb_buffer {
 static int usb_input(void *ctx, void *buf, size_t n, int timeout) {
 	struct usb_buffer *u = ctx;
 	(void)timeout;
+	/* Drain consecutive full packets straight into the ADB payload.
+	 * Return on an empty FIFO so disk traffic and workers get a turn. */
+	if (!u->len && n >= sizeof u->bytes) {
+		size_t have = 0;
+		while (n - have >= sizeof u->bytes) {
+			int k = usb_adb_read((uint8_t *)buf + have, sizeof u->bytes);
+			if (k < 0)
+				return -1;
+			have += k;
+			if (k != sizeof u->bytes)
+				break;
+		}
+		u->busy |= have != 0;
+		return (int)have;
+	}
 	if (!u->len) {
 		int k = usb_adb_read(u->bytes, sizeof u->bytes);
 		if (k < 0)
