@@ -73,6 +73,7 @@ target_include_directories(fw89_sdk INTERFACE "${FW89_ROOT}/sdk/include")
 
 # platform/'s public headers. platform/ itself is compiled into NuttX's chip library
 # (os/nuttx/arch/pmb887x/Make.defs), which the image links.
+add_subdirectory(platform/lz4)
 add_library(fw89_platform INTERFACE)
 target_include_directories(fw89_platform INTERFACE "${FW89_ROOT}/platform/include"
 	"${FW89_ROOT}/third_party/siegsm/include")

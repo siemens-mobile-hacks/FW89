@@ -90,6 +90,8 @@ static bool put(void *ctx, const void *p, size_t n) {
 	return write(*(int *)ctx, p, n) == (ssize_t)n;
 }
 int main(int argc, char **argv) {
+	if (argc == 2 && !strcmp(argv[1], "--sync"))
+		return adb_sync();
 	if (argc == 3 && !strcmp(argv[1], "serial")) {
 		int fd = atoi(argv[2]);
 		char line[128] = {0};
