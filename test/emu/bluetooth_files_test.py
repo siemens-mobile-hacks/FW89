@@ -466,7 +466,14 @@ def listen(phone, pc, codec, seconds, rate=44100, music=False, camera=False, mid
     if music:
         # Exercise the foreground player's progress updates too. The test card
         # has just one visible music file at its root.
-        for key in ('end', 'center', '0', 'up', 'center'):
+        if err := phone.key('end'):
+            raise RuntimeError(err)
+        if phone.path == 'switcher':  # the E71's END
+            if err := phone.key('end'):
+                raise RuntimeError(err)
+        for key in ('center', '0', 'up', 'center'):
+            if key == '0':
+                assert phone.path == 'menu', phone.path
             if err := phone.key(key):
                 raise RuntimeError(err)
         assert phone.path == 'files/folder', phone.path
