@@ -141,6 +141,8 @@ struct dec_library_ops {
 	int (*open)(const char *name, const char *const *names, unsigned n, void **addrs,
 	        const void **handle);
 	void (*close)(const void *handle);
+	/* Optional exports on a held library. NULL when an older package lacks the feature. */
+	void *(*lookup)(const void *handle, const char *name);
 };
 void dec_set_library_ops(const struct dec_library_ops *ops);
 /* Debug comparisons (audio.dsp_decoders = 2): FLAC feeds of video go to flac-dsp, which costs more

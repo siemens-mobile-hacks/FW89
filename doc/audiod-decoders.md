@@ -74,6 +74,13 @@ the remaining terms, computes the preceding lags and handles the transform, quan
 bitstream. This bounds the wait for synchronous commands on the Bluetooth controller thread.
 The same encoder serves recordings. Compatible AAC passthrough skips encoding.
 
+For Bluetooth stereo at 44.1 and 48 kHz the optional `aacenc_vbr` export sets the maximum
+number of raw AAC bytes per 1024 samples. Each frame has its own budget. It borrows no bits
+from earlier frames and needs no fill on quiet passages. The masking model aims for at most
+576 bytes of coefficients and leaves the final size check to the quantizer. That avoids dropping
+audible bands on sharp attacks just to match a rate estimate. Changing the limit preserves the
+transform overlap. Recordings and fixed-rate links keep the normal bit reservoir.
+
 The [driver](../platform/dsp/fir.c) shares the filter overlay with FIR, EQ and SBC. Replacing SBC
 invalidates its history cookie. Contention, a radio claim or an unsuccessful command leaves the
 original input for the ARM routine. The package loader binds optional callbacks for AMR-WB and
@@ -142,8 +149,10 @@ that starts more than 16 access units in (a file cut without encoding it again) 
 sample tables as a seek is: only the pre-roll before it is decoded, so opening such a file takes no
 longer than another. An edit that starts past the media refuses the file.
 The decoder uses the audio track's `esds` average bitrate when deciding whether AAC can pass
-through to a Bluetooth receiver. Artwork, padding and other tracks then have no effect. If that
-field is absent, zero or higher than the whole file's rate, it uses file size and duration.
+through to a Bluetooth receiver. Artwork, padding and other tracks then have no effect. Without
+a declared bitrate it divides the size of the `mdat` payloads by the duration. That estimate
+includes any other media tracks. The whole file's rate is the upper bound and the fallback
+when media size is unknown.
 
 **ADIF** is the container of the phones' own `.aac` files ([hw/dsp-aac-el71.md](hw/dsp-aac-el71.md)
 fact 1): an `ADIF` header with a program config element, then raw data blocks with no framing.

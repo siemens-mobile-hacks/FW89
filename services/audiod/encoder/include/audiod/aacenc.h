@@ -7,6 +7,7 @@
 #ifndef FW89_AUDIOD_AACENC_H
 #define FW89_AUDIOD_AACENC_H
 
+#include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
 
@@ -25,6 +26,10 @@ struct aacenc;
    images also without the "codecs" package or while the store writes (errno ENOPKG, EBUSY). */
 struct aacenc *aacenc_open(unsigned rate, unsigned channels, unsigned bitrate);
 void aacenc_close(struct aacenc *e);
+
+/* Bluetooth only. Set a peak in bytes per raw stereo frame at 44.1 or 48 kHz.
+ * The encoder keeps its history. False leaves it unchanged (also with older packages). */
+bool aacenc_vbr(struct aacenc *e, unsigned peak);
 /* Flash images: how the library is opened (audiod/decoder.h). */
 struct dec_library_ops;
 void aacenc_set_library_ops(const struct dec_library_ops *ops);

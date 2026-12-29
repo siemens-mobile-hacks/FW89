@@ -1387,6 +1387,14 @@ static int audio_library_open(const char *name, const char *const *names, unsign
 	return core_library_open(HOLD_AUDIO, name, names, n, addrs, handle);
 }
 
+static void *audio_library_lookup(const void *handle, const char *name) {
+	uint32_t addr;
+	lock();
+	int ret = appstore_export(store_of(handle), handle, name, &addr);
+	unlock();
+	return ret ? NULL : (void *)(uintptr_t)addr;
+}
+
 static int video_library_open(const char *name, const char *const *names, unsigned n,
         void **addrs, const void **handle) {
 	return core_library_open(HOLD_VIDEO, name, names, n, addrs, handle);
@@ -1406,7 +1414,8 @@ static int ssh_library_open(const char *name, const char *const *names, unsigned
 static const struct bluetooth_library_ops g_ssh_libs = {ssh_library_open, core_library_close};
 #endif
 static const struct video_library_ops g_video_libs = {video_library_open, core_library_close};
-static const struct dec_library_ops g_dec_libs = {audio_library_open, core_library_close};
+static const struct dec_library_ops g_dec_libs = {
+        audio_library_open, core_library_close, audio_library_lookup};
 static const struct java_library_ops g_java_libs = {java_library_open, core_library_close};
 
 int fw89_store_start(void) {
