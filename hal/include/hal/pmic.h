@@ -65,6 +65,22 @@ int hal_pmic_turnoff_reason(uint8_t *reason);
 /* IRQ_STATUS_1 and IRQ_STATUS_2 (latched events). */
 int hal_pmic_irq_status(uint8_t status[2]);
 /*
+ * What the PMIC held at the first contact, before the start values were written; makes that contact
+ * if there was none. type is the stock's, HAL_PMIC_TYPE_UNKNOWN for a part this phone's doesn't
+ * know. A negative errno when the PMIC doesn't answer.
+ */
+struct hal_pmic_first {
+	uint8_t id, type, turnoff;
+	bool turnoff_read;
+};
+int hal_pmic_first_contact(struct hal_pmic_first *first);
+/*
+ * The start's status read, whose events are from before it and count for nothing (doc/hw/charging.md
+ * fact 27). SGOLD writes the masks before it, as its stocks do, and leaves an unknown part alone
+ * (-ENODEV); on SGOLD2 the charger writes them later.
+ */
+int hal_pmic_start_status(uint8_t status[2]);
+/*
  * The stock power-off request: POWER (0x0E) |= POWEROFF (doc/hw/pmic.md fact 9). On success the
  * PMIC may cut the supplies; the caller stops everything and waits.
  */
@@ -79,10 +95,11 @@ int hal_pmic_inhibit_sim(void);
 /*
  * What the stock writes for the PMIC's type right after identifying it (doc/hw/pmic.md facts 25, 36;
  * the descriptor's start[]): the supplies with the SIM's off, their voltages, the light block with its
- * boost off. before[i] gets start[i]'s register as it read first. 0 or a negative errno.
+ * boost off. *regs gets the {register, value} pairs and before[i] what register i read first. How many
+ * there are or a negative errno; 0 on SGOLD, whose first contact has written them.
  */
 #define HAL_PMIC_START_MAX (sizeof(((struct fw89_board_pmic_stock *)0)->start) / 2u)
-int hal_pmic_start_values(uint8_t *before);
+int hal_pmic_start_values(const uint8_t (**regs)[2], uint8_t *before);
 /* S75 only, once at boot before SIM, audio and cable detection (doc/hw/usb.md). */
 int hal_pmic_usb_boot(void);
 /*

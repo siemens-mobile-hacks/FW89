@@ -50,7 +50,9 @@ HALTEST_SUITE(pmic) {
 	hal_pmic_read(D1094XX_SUPPLY_ENABLE_3, &v);
 	tap_eq_u32("RF_ENABLE VRF1 and VRF2", 0x03, v);
 	uint8_t before[HAL_PMIC_START_MAX];
-	tap_eq_u32("start values as the stock", 0, (uint32_t)hal_pmic_start_values(before));
+	const uint8_t(*start)[2];
+	tap_eq_u32("start values as the stock", stock->start_count,
+	        (uint32_t)hal_pmic_start_values(&start, before));
 	bool same = true;
 	for (unsigned int i = 0; i < stock->start_count; i++)
 		same = same && hal_pmic_read(stock->start[i][0], &v) == 0 && v == stock->start[i][1];

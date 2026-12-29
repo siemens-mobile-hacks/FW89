@@ -75,7 +75,7 @@ foreach(board el71 s75 c81)
 	# hal/pmic and the charger on simulated PMIC registers and a hand-stepped charge tick
 	# (doc/hw/charging.md).
 	set(name test_charger_${board})
-	add_executable(${name} test_charger.c fake_charge_tick.c "${FW89_ROOT}/hal/src/pmic/pmic.c"
+	add_executable(${name} test_charger.c fake_charge_tick.c "${FW89_ROOT}/hal/src/pmic/pmic.c" "${FW89_ROOT}/hal/src/pmic/pmic_common.c"
 		"${FW89_ROOT}/hal/src/pmic/pmic_type.c"
 		"${FW89_ROOT}/platform/power/charger.c" "${FW89_ROOT}/platform/power/charger_eval.c")
 	set_target_properties(${name} PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
@@ -144,11 +144,13 @@ foreach(board el71 s75 c81)
 
 	if(board STREQUAL "el71")
 		add_executable(test_pmic_info_sgold test_pmic_info_sgold.c
-			"${FW89_ROOT}/platform/pmic/pmic_info_sgold.c" "${FW89_ROOT}/platform/pmic/turnoff.c"
-			"${FW89_ROOT}/platform/power/charger_eval.c")
+			"${FW89_ROOT}/platform/pmic/pmic_info.c" "${FW89_ROOT}/platform/pmic/turnoff.c"
+			"${FW89_ROOT}/hal/src/pmic/sgold_pmic.c" "${FW89_ROOT}/hal/src/pmic/pmic_common.c"
+			"${FW89_ROOT}/platform/power/charger_eval.c" "${gen}/board.c")
 		set_target_properties(test_pmic_info_sgold PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
 		target_include_directories(test_pmic_info_sgold PRIVATE "${gen}" "${FW89_ROOT}/hal/include"
-			"${FW89_ROOT}/platform/include")
+			"${FW89_ROOT}/platform/include" "${FW89_ROOT}/third_party/bsp/lib/gen"
+			"${FW89_ROOT}/third_party/bsp/lib")
 		target_compile_options(test_pmic_info_sgold PRIVATE -g -O1 -Wall -Wextra -Wpedantic -Wshadow
 			-Werror ${FW89_PLATFORM_SANITIZE})
 		target_link_options(test_pmic_info_sgold PRIVATE ${FW89_PLATFORM_SANITIZE})

@@ -1,12 +1,13 @@
 /* SPDX-License-Identifier: MIT */
 /*
- * The D1094's charger registers on the SGOLD phones that charge (board charge_enabled), for
- * platform/power/charger.c: hal/pmic.h's charger calls over the S66's polled transfer
- * (hal_sgold_pmic_charger), since the generic I2C read fails there (doc/hw/pmic-stock-writes.md).
+ * The D1094's registers on the SGOLD phones, for hal/src/pmic/pmic_common.c, platform/pmic and
+ * platform/power/charger.c, over the S66's polled transfer, since the generic I2C read fails there
+ * (doc/hw/pmic-stock-writes.md). Writes are limited to the charger's (hal_sgold_pmic_charger).
  * PM_CHARGE_UC and the interrupt are hal/src/pmic/pmic_charger.c's. doc/hw/sgold-s66-charging.md.
  */
 #include <errno.h>
 #include <stdbool.h>
+#include <stddef.h>
 #include <stdint.h>
 
 #include <board.h>
@@ -14,10 +15,6 @@
 #include <hal/sgold.h>
 
 #define IDENTIFICATION 0x00
-#define IRQ_STATUS_1   0x01
-#define IRQ_STATUS_2   0x02
-#define IRQ_MASK_1     0x03
-#define IRQ_MASK_2     0x04
 #define CHARGE_CONTROL 0x10
 #define CHARGE_EN      0x08
 #define CHARGE_BITS    0x93u
@@ -57,22 +54,38 @@ int hal_pmic_read(uint8_t reg, uint8_t *value) {
 	return hal_sgold_pmic_read(reg, value) ? 0 : -EIO;
 }
 
-/* Once in a run, as the stock's: pmic_init() and the charger both ask. */
-int hal_pmic_irq_masks_init(void) {
-	static bool written;
+int hal_pmic_write_seq(const uint8_t (*regs)[2], size_t n) {
+	int ret = 0;
 
-	if (written)
-		return 0;
-	int ret = reg_write(IRQ_MASK_1, 0x0a);
-	if (ret == 0)
-		ret = reg_write(IRQ_MASK_2, 0x40);
-	written = ret == 0;
+	for (size_t i = 0; i < n && ret == 0; i++)
+		ret = reg_write(regs[i][0], regs[i][1]);
 	return ret;
 }
 
-int hal_pmic_irq_status(uint8_t status[2]) {
-	int ret = reg_read(IRQ_STATUS_1, &status[0]);
-	return ret < 0 ? ret : reg_read(IRQ_STATUS_2, &status[1]);
+static bool known;
+
+int hal_pmic_first_contact(struct hal_pmic_first *first) {
+	known = hal_sgold_pmic_start(&first->id, &first->turnoff, &first->turnoff_read);
+	/* Type 0 is the only one any SGOLD stock was seen with (doc/hw/pmic.md fact 16). */
+	first->type = known ? 0 : HAL_PMIC_TYPE_UNKNOWN;
+	return first->id || first->turnoff_read ? 0 : -EIO;
+}
+
+int hal_pmic_start_status(uint8_t status[2]) {
+	if (!known)
+		return -ENODEV;
+	int ret = hal_pmic_irq_masks_init();
+	return ret < 0 ? ret : hal_pmic_irq_status(status);
+}
+
+int hal_pmic_start_values(const uint8_t (**regs)[2], uint8_t *before) {
+	(void)regs;
+	(void)before;
+	return 0;
+}
+
+int hal_pmic_usb_boot(void) {
+	return -ENOTSUP;
 }
 
 /* The stock writes its shadow without bit 3 (PASIC_SetChargeEnabled, A10078FC); FW89 reads the

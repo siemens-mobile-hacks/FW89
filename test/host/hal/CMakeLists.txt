@@ -105,7 +105,7 @@ foreach(board el71 e71 s75 s68 c81)
 	set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
 		"${FW89_ROOT}/boards/${board}.toml")
 	set(name test_pmic_types_${board})
-	add_executable(${name} test_pmic_types.c "${FW89_ROOT}/hal/src/pmic/pmic.c"
+	add_executable(${name} test_pmic_types.c "${FW89_ROOT}/hal/src/pmic/pmic.c" "${FW89_ROOT}/hal/src/pmic/pmic_common.c"
 		"${FW89_ROOT}/hal/src/pmic/pmic_type.c" "${FW89_ROOT}/hal/src/pmic/pmic_audio.c"
 		"${FW89_ROOT}/hal/src/pmic/pmic_allow.c" "${gen}/board.c")
 	set_target_properties(${name} PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)

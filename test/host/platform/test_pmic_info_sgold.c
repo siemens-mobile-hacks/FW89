@@ -9,6 +9,8 @@
 #include <stdint.h>
 #include <stdio.h>
 #include <string.h>
+#include <sys/wait.h>
+#include <unistd.h>
 
 #include <hal/os.h>
 #include <hal/pmic.h>
@@ -20,41 +22,38 @@
 
 static uint8_t start_id, latched[2];
 static bool bus_fails;
-static char order[8]; /* i: identification, m: masks, s: status */
+static char order[64]; /* the accesses: i first contact, r read, w write, each with its register */
 static char logs[512];
 
-static void step(char c) {
+static void step(const char *fmt, unsigned a, unsigned b) {
 	size_t n = strlen(order);
 
-	CHECK(n + 1 < sizeof(order));
-	if (n + 1 < sizeof(order))
-		order[n] = c;
+	snprintf(order + n, sizeof(order) - n, fmt, a, b);
 }
 
 bool hal_sgold_pmic_start(uint8_t *id, uint8_t *turnoff, bool *turnoff_read) {
-	step('i');
+	step("i", 0, 0);
 	*id = start_id;
 	*turnoff = 0x08;
-	*turnoff_read = true;
+	*turnoff_read = start_id != 0;
 	return start_id == 0xFC;
 }
 
 bool hal_sgold_pmic_read(uint8_t reg, uint8_t *value) {
-	(void)reg;
+	step(" r%02x", reg, 0);
 	*value = 0;
+	if (reg == 1 || reg == 2) {
+		*value = latched[reg - 1];
+		latched[reg - 1] = 0;
+	}
 	return true;
 }
 
-int hal_pmic_irq_masks_init(void) {
-	step('m');
-	return bus_fails ? -EIO : 0;
-}
-
-int hal_pmic_irq_status(uint8_t status[2]) {
-	step('s');
-	memcpy(status, latched, 2);
-	memset(latched, 0, 2);
-	return 0;
+bool hal_sgold_pmic_charger(uint8_t reg, uint8_t *value, bool read) {
+	if (read)
+		return hal_sgold_pmic_read(reg, value);
+	step(" w%02x:%02x", reg, *value);
+	return !bus_fails;
 }
 
 bool power_charger_known(void) {
@@ -75,40 +74,72 @@ void hal_log(enum hal_log_level level, const char *fmt, ...) {
 	va_end(ap);
 }
 
-static void start(uint8_t id, uint8_t s1) {
-	start_id = id;
-	latched[0] = s1;
-	latched[1] = 0;
-	memset(order, 0, sizeof(order));
-	memset(logs, 0, sizeof(logs));
-	CHECK_INT(pmic_init(), 0);
+/* pmic_init() and the masks' write run once in a process. */
+static void start(uint8_t id, uint8_t s1, bool fails, void (*check)(void)) {
+	pid_t pid = fork();
+
+	if (pid == 0) {
+		start_id = id;
+		latched[0] = s1;
+		bus_fails = fails;
+		check();
+		_exit(check_result("pmic_info_sgold child"));
+	}
+	int status = 0;
+	waitpid(pid, &status, 0);
+	CHECK(WIFEXITED(status) && WEXITSTATUS(status) == 0);
 }
 
-int main(void) {
+static void silent(void) {
+	CHECK_INT(pmic_init(), -EIO);
+	CHECK_STR(order, "i");
+	CHECK_INT(pmic_boot_info()->turnoff, 0xFF);
+}
+
+/* neither written nor read */
+static void unknown(void) {
+	CHECK_INT(pmic_init(), 0);
+	CHECK_STR(order, "i");
+	CHECK(!pmic_boot_info()->known);
+	CHECK_INT(pmic_boot_info()->irq[0], 0xFF);
+	CHECK(strstr(logs, "not read") == NULL);
+}
+
+static void failing(void) {
+	CHECK_INT(pmic_init(), 0);
+	CHECK_STR(order, "i w03:0a");
+	CHECK_INT(pmic_boot_info()->irq[0], 0xFF);
+	CHECK(strstr(logs, "status not read") != NULL);
+}
+
+/* overtemperature from before the start: recorded, and gone when the charger looks */
+static void overtemperature(void) {
 	enum power_charger state = POWER_CHARGER_NONE;
 	uint8_t status[2];
 
-	/* an unknown part: neither written nor read */
-	start(0x00, 0x04);
-	CHECK_STR(order, "i");
-	CHECK_INT(pmic_boot_info()->irq[0], 0xFF);
-
-	bus_fails = true;
-	start(0xFC, 0x04);
-	CHECK_STR(order, "im");
-	CHECK_INT(pmic_boot_info()->irq[0], 0xFF);
-	CHECK(strstr(logs, "not read") != NULL);
-	bus_fails = false;
-
-	/* overtemperature from before the start: recorded, and gone when the charger looks */
-	start(0xFC, 0x04);
-	CHECK_STR(order, "ims");
+	CHECK_INT(pmic_init(), 0);
+	CHECK_STR(order, "i w03:0a w04:40 r01 r02");
+	CHECK(pmic_boot_info()->known);
+	CHECK_INT(pmic_boot_info()->type, 0);
 	CHECK_INT(pmic_boot_info()->irq[0], 0x04);
 	CHECK(strstr(logs, "status at start 0x04 0x00") != NULL);
+	/* the charger: no second write of the masks */
+	CHECK_INT(hal_pmic_irq_masks_init(), 0);
 	CHECK_INT(hal_pmic_irq_status(status), 0);
+	CHECK_STR(order, "i w03:0a w04:40 r01 r02 r01 r02");
 	CHECK_INT(power_charger_eval(&state, status[0], status[1]), 0);
+}
 
-	start(0xFC, 0);
+static void quiet(void) {
+	CHECK_INT(pmic_init(), 0);
 	CHECK(strstr(logs, "status at start") == NULL);
+}
+
+int main(void) {
+	start(0x00, 0x04, false, silent);
+	start(0x25, 0x04, false, unknown);
+	start(0xFC, 0x04, true, failing);
+	start(0xFC, 0x04, false, overtemperature);
+	start(0xFC, 0, false, quiet);
 	return check_result("pmic_info_sgold");
 }

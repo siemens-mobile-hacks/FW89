@@ -22,7 +22,8 @@ All phones have a Dialog D1094 power-management chip ("PASIC" in the stock firmw
 bus at 0x31. It switches the supplies, drives the backlight, the audio amplifiers and the window
 watchdog ([watchdog.md](watchdog.md)), records why it last switched the phone off, and charges.
 
-FW89 has **one owner of the PMIC's registers**: `hal/src/pmic/pmic.c` (`hal/pmic.h`). Every user
+FW89 has **one owner of the PMIC's registers** (`hal/pmic.h`): `hal/src/pmic/pmic.c` on SGOLD2,
+`sgold_pmic.c` over `hal/src/i2c/sgold_light.c` on SGOLD, with `pmic_common.c` on top of either. Every user
 (`hal/light`, `hal/pmic_audio`, `platform/pmic`) reads and writes through it, under one lock that
 also covers read-modify-write and register sequences; `hal/i2c` underneath serialises single
 transfers only. It also derives the stock's PMIC type from the identification and holds the
@@ -32,9 +33,11 @@ is accepted, as the stock accepts it. `platform/pmic` (`pmic_init()` at board st
 the turn-off reason and the interrupt status once, before anything else can change them, and logs
 them ("pmic: id 0x85 (Dialog model 5 revision 0, type 2), last turn-off 0x.. <reason>", the reason
 decoded from the register's bits as the stock does, fact 20; an unknown part logs "type 15
-unknown, as the stock"). `fw89 power-info` shows the same. On SGOLD (`pmic_info_sgold.c`) the first
-access to the PMIC reads 0x00 and 0x05 before it writes the start values; the interrupt status isn't
-read there, so `power-info` has `irq=0xff,0xff`.
+unknown, as the stock"). `fw89 power-info` shows the same. `pmic_info.c` is the same file on both
+chips. What differs is in the drivers: on SGOLD the first access to the PMIC reads 0x00 and 0x05 and
+writes the start values at once, and the IRQ masks are written before the status is read, as its stocks
+do; an unknown part's status isn't read there (`irq=0xff,0xff`). Charge-current writes and the light's
+and audio's supplies stay apart too, because the stocks write them differently.
 
 ## Facts
 

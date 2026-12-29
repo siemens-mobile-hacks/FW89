@@ -206,7 +206,9 @@ static void run(uint8_t id) {
 	        type);
 	EXPECT(hal_pmic_type_of(id) == type, "hal_pmic_type_of");
 
-	EXPECT(hal_pmic_start_values(before) == 0, "start values");
+	const uint8_t(*start)[2] = NULL;
+	int count = hal_pmic_start_values(&start, before);
+	EXPECT(count == (int)hal_pmic_stock()->start_count && start == hal_pmic_stock()->start, "start values");
 	char wrote[64] = "";
 	for (unsigned int i = 0, n = 0; i < nlog; i++) {
 		n += (unsigned int)snprintf(wrote + n, sizeof(wrote) - n, "%s%02x:%02x", i ? " " : "",

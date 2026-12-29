@@ -6,50 +6,53 @@
 #include <stdint.h>
 #include <stdio.h>
 
-#include <board.h>
 #include <hal/os.h>
 #include <hal/pmic.h>
 #include <platform/pmic.h>
 
-static struct pmic_boot boot;
+static struct pmic_boot boot = {.turnoff = 0xFF, .irq = {0xFF, 0xFF}};
 static bool done;
 
 /* The registers as the last firmware or the reset left them, then the stock's values. */
 static void set_start_values(void) {
-	const struct fw89_board_pmic_stock *stock = hal_pmic_stock();
+	const uint8_t(*regs)[2] = NULL;
 	uint8_t before[HAL_PMIC_START_MAX] = {0};
 	char line[10 * HAL_PMIC_START_MAX + 1] = "";
 
-	if (stock->start_count == 0)
+	int count = hal_pmic_start_values(&regs, before);
+	if (count < 0)
+		hal_log(HAL_LOG_ERR, "pmic: start values not set: %d", count);
+	if (count <= 0)
 		return;
-	int ret = hal_pmic_start_values(before);
-	if (ret < 0) {
-		hal_log(HAL_LOG_ERR, "pmic: start values not set: %d", ret);
-		return;
-	}
-	for (unsigned int i = 0, n = 0; i < stock->start_count; i++)
-		n += (unsigned int)snprintf(line + n, sizeof(line) - n, " %02x:%02x>%02x",
-		        stock->start[i][0], before[i], stock->start[i][1]);
+	for (unsigned int i = 0, n = 0; i < (unsigned int)count; i++)
+		n += (unsigned int)snprintf(
+		        line + n, sizeof(line) - n, " %02x:%02x>%02x", regs[i][0], before[i], regs[i][1]);
 	hal_log(HAL_LOG_INFO, "pmic: start values%s", line);
 }
 
 int pmic_init(void) {
+	struct hal_pmic_first first = {0};
+	uint8_t irq[2];
+
 	if (done)
 		return 0;
 
-	int ret = hal_pmic_init();
+	int ret = hal_pmic_first_contact(&first);
 	if (ret < 0) {
 		hal_log(HAL_LOG_ERR, "pmic: no answer: %d", ret);
 		return ret;
 	}
-	boot.id = hal_pmic_id();
-	boot.type = hal_pmic_type_of(boot.id);
+	boot.id = first.id;
+	boot.type = first.type;
 	boot.known = boot.type != HAL_PMIC_TYPE_UNKNOWN;
-	boot.turnoff_read = hal_pmic_turnoff_reason(&boot.turnoff) == 0;
-	if (!boot.turnoff_read)
-		boot.turnoff = 0xFF;
-	if (hal_pmic_irq_status(boot.irq) < 0)
-		boot.irq[0] = boot.irq[1] = 0xFF;
+	boot.turnoff_read = first.turnoff_read;
+	if (boot.turnoff_read)
+		boot.turnoff = first.turnoff;
+	ret = hal_pmic_start_status(irq);
+	if (ret == 0) {
+		boot.irq[0] = irq[0];
+		boot.irq[1] = irq[1];
+	}
 	done = true;
 
 	unsigned int model, revision;
@@ -62,6 +65,10 @@ int pmic_init(void) {
 	        "pmic: id 0x%02x (%s model %u revision %u, type %u%s), last turn-off 0x%02x %s",
 	        boot.id, dialog ? "Dialog" : "ST", model, revision, boot.type,
 	        boot.known ? "" : " unknown, as the stock", boot.turnoff, why ? why : "unknown");
+	if (ret < 0 && ret != -ENODEV)
+		hal_log(HAL_LOG_WARN, "pmic: start status not read: %d", ret);
+	else if (ret == 0 && (irq[0] || irq[1]))
+		hal_log(HAL_LOG_INFO, "pmic: status at start 0x%02x 0x%02x", irq[0], irq[1]);
 
 	ret = hal_pmic_usb_boot();
 	if (ret != 0 && ret != -ENOTSUP)
@@ -76,16 +83,4 @@ const struct pmic_boot *pmic_boot_info(void) {
 
 int pmic_turnoff_read(uint8_t *raw) {
 	return hal_pmic_turnoff_reason(raw);
-}
-
-int pmic_stock_boot_rest(uint8_t before[3]) {
-	return hal_pmic_stock_boot_rest(before);
-}
-
-int pmic_power_off(void) {
-	return hal_pmic_power_off();
-}
-
-int pmic_crash_beep(void) {
-	return hal_pmic_crash_beep(false);
 }

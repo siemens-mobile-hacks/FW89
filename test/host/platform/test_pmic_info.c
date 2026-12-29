@@ -24,49 +24,33 @@ static char logs[4][200];
 static unsigned int log_count;
 static unsigned int usb_boots;
 
-int hal_pmic_init(void) {
-	return 0;
-}
-
-uint8_t hal_pmic_id(void) {
-	return pmic_id_value;
-}
-
 int hal_pmic_turnoff_reason(uint8_t *reason) {
 	*reason = 0x4A;
 	return turnoff_ret;
 }
 
-int hal_pmic_irq_status(uint8_t status[2]) {
+int hal_pmic_first_contact(struct hal_pmic_first *first) {
+	first->id = pmic_id_value;
+	first->type = hal_pmic_type_of(pmic_id_value);
+	first->turnoff_read = hal_pmic_turnoff_reason(&first->turnoff) == 0;
+	return 0;
+}
+
+int hal_pmic_start_status(uint8_t status[2]) {
 	status[0] = status[1] = 0;
 	return 0;
 }
 
-int hal_pmic_crash_beep(bool panic) {
-	(void)panic;
-	return 0;
-}
+int hal_pmic_start_values(const uint8_t (**regs)[2], uint8_t *before) {
+	const struct fw89_board_pmic_stock *stock = hal_pmic_stock_for(hal_pmic_type_of(pmic_id_value));
 
-int hal_pmic_power_off(void) {
-	return 0;
-}
-
-const struct fw89_board_pmic_stock *hal_pmic_stock(void) {
-	return hal_pmic_stock_for(hal_pmic_type_of(pmic_id_value));
-}
-
-int hal_pmic_start_values(uint8_t *before) {
+	*regs = stock->start;
 	before[0] = 0x2F;
-	return 0;
+	return (int)stock->start_count;
 }
 
 int hal_pmic_usb_boot(void) {
 	usb_boots++;
-	return 0;
-}
-
-int hal_pmic_stock_boot_rest(uint8_t before[3]) {
-	before[0] = before[1] = before[2] = 0;
 	return 0;
 }
 
