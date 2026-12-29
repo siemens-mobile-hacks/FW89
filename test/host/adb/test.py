@@ -4,6 +4,7 @@ import os
 from pathlib import Path
 import pty
 import socket
+import struct
 import subprocess
 import sys
 import tempfile
@@ -43,6 +44,7 @@ def exercise(adb, device, root):
 
     run('connect', device)
     assert b'EL71' in run('devices', '-l')
+    assert b'sendrecv_v2_lz4' in run('features')
     assert b'task list' in run('shell', 'ps')
     run('shell', 'invalid', status=7)
     assert b'test log' in run('logcat', '-d')
@@ -55,9 +57,15 @@ def exercise(adb, device, root):
         src = root / 'data'
         src.write_bytes(os.urandom(78901))
         dest = root / 'onphone' / 'file.bin'
-        run('push', str(src), str(dest))
-        run('pull', str(dest), str(root / 'back'))
+        run('push', '-z', 'lz4', str(src), str(dest))
+        run('pull', '-z', 'lz4', str(dest), str(root / 'back'))
         assert (root / 'back').read_bytes() == src.read_bytes()
+        for opts, data in [(['-z', 'lz4'], b''), (['-Z'], os.urandom(65537)),
+                           (['-z', 'lz4'], (b'linked-blocks' * 13000) + b'!')]:
+            src.write_bytes(data)
+            run('push', *opts, str(src), str(dest))
+            run('pull', *opts, str(dest), str(root / 'back'))
+            assert (root / 'back').read_bytes() == data
         src.write_bytes(b'replacement' * 2000)
         run('push', str(src), str(dest))
         folder = root / ('dir-' + device.split(':')[1])
@@ -93,6 +101,7 @@ def serial_checks():
             if data.startswith(b'\x03'):
                 self.received.extend(b'FW89-ADB/2 115200 460800 921600 3250000\n')
             elif len(data) == 5:
+                assert data[4] == 0
                 rate = int.from_bytes(data[:4], 'little')
                 self.requested.append(rate)
                 probe = bytes(((i * 73) ^ (i >> 2)) & 255 for i in range(512))
@@ -111,20 +120,61 @@ def serial_checks():
 
     adapter = Adapter()
     with patch.object(bridge.time, 'sleep'):
-        bridge.negotiate(adapter, None, 921600, True)
+        bridge.negotiate(adapter, None, 921600)
         assert adapter.requested == [921600, 460800] and adapter.baudrate == 460800
-        bridge.negotiate(adapter, None, 460800, False)
+        bridge.negotiate(adapter, None, 460800)
         assert adapter.requested[-1] == 0
     for block in (bytes(range(256)), b'a' * 1024, b'abc' * 300, os.urandom(1024)):
-        assert bridge.unpack(bridge.pack(block)) == block
-        assert len(bridge.frame(0, block, True)) <= len(block) + 8
-    assert len(bridge.frame(0, b'a' * 1024, True)) < 64
-    for invalid in (b'\x80', b'\x80\0\0', b'\x03a', b'\0a' + b'\xff\1\0' * 8):
-        try:
-            bridge.unpack(invalid)
-        except OSError:
-            continue
-        raise AssertionError('invalid compressed data accepted')
+        packet = bridge.frame(0, block)
+        assert int.from_bytes(packet[:2], 'little') == len(block)
+        assert packet[8:] == block
+
+
+def sync_checks(root):
+    path = root / 'raw,file'
+    name = os.fsencode(path)
+    done = b'DONE' + bytes(4)
+
+    def packet(tag, data):
+        return struct.pack('<4sI', tag, len(data)) + data
+
+    def sync(data, error=False):
+        result = subprocess.run([SERVER, '--sync'], input=data + b'QUIT' + bytes(4),
+                                capture_output=True, timeout=5)
+        assert result.returncode == int(error), result.stderr
+        if error:
+            assert result.stdout.startswith(b'FAIL')
+        return result.stdout
+
+    legacy = packet(b'SEND', name + b',33188') + packet(b'DATA', b'old') + done
+    assert sync(legacy + packet(b'RECV', name)) == b'OKAY' + bytes(4) + packet(b'DATA', b'old') + done
+
+    send = packet(b'SND2', name) + struct.pack('<4sII', b'SND2', 0o100644, 2)
+    recv = packet(b'RCV2', name) + b'RCV2'
+    header = bytes.fromhex('04224d184040c0')
+    raw = struct.pack('<I', 0x80000008) + b'abcdefgh'
+    match = struct.pack('<I', 9) + bytes([4, 8, 0, 0x50]) + b'12345'
+    frame = header + raw + match + bytes(4)
+    for invalid in (b'bad', frame[:-1], frame + b'x', header + match + bytes(4),
+                    header + struct.pack('<I', 65537), header + raw + match[:5] + bytes(12)):
+        sync(send + packet(b'DATA', invalid) + done, error=True)
+        assert path.read_bytes() == b'old' and not list(root.glob('*.adb-*'))
+    sync(recv + struct.pack('<I', 4), error=True)
+    split = b''.join(packet(b'DATA', bytes([byte])) for byte in frame)
+    assert sync(send + split + done) == b'OKAY' + bytes(4)
+    expected = b'abcdefghabcdefgh12345'
+    assert sync(recv + bytes(4)) == packet(b'DATA', expected) + done
+    # A full raw block after a short one wraps the dictionary. The match
+    # reaches back across that boundary and the DATA split bisects a block.
+    full = os.urandom(65536)
+    wrapped = header + raw + struct.pack('<I', 0x80010000) + full + match + bytes(4)
+    chunks = packet(b'DATA', wrapped[:65536]) + packet(b'DATA', wrapped[65536:])
+    assert sync(send + chunks + done) == b'OKAY' + bytes(4)
+    assert path.read_bytes() == b'abcdefgh' + full + full[-8:] + b'12345'
+    path.write_bytes(expected * 5000)
+    wire = sync(recv + struct.pack('<I', 2))
+    assert wire.startswith(packet(b'DATA', bytes.fromhex('04224d18604082')))
+    assert wire.endswith(done) and len(wire) < path.stat().st_size // 4
 
 
 def main():
@@ -132,6 +182,7 @@ def main():
     adb = [ADB, '-P', str(port())]
     with tempfile.TemporaryDirectory(dir=Path.cwd()) as d:
         root = Path(d).resolve()
+        sync_checks(root)
         os.environ['HOME'] = str(root)
         os.environ.pop('ADB_VENDOR_KEYS', None)
         try:

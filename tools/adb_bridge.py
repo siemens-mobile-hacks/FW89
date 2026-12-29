@@ -17,60 +17,8 @@ class LinkError(OSError):
     """A negotiated UART link lost data."""
 
 
-def pack(data):
-    result = bytearray()
-    seen = {}
-    pos = literals = 0
-    while pos < len(data):
-        word = data[pos:pos + 4]
-        prev = seen.get(word)
-        seen[word] = pos
-        if prev is not None and len(word) == 4:
-            length = 4
-            while length < 131 and pos + length < len(data) and data[prev + length] == data[pos + length]:
-                length += 1
-            result.extend(struct.pack('<BH', 128 + length - 4, pos - prev))
-            pos += length
-            literals = 0
-        else:
-            if not literals:
-                result.append(0)
-            result[-1 - literals] = literals
-            result.append(data[pos])
-            literals = (literals + 1) % 128
-            pos += 1
-    return result
-
-
-def unpack(data):
-    result = bytearray()
-    i = 0
-    while i < len(data):
-        tag = data[i]
-        i += 1
-        length = tag + 1 if tag < 128 else tag - 128 + 4
-        if len(result) + length > 1024 or i + (length if tag < 128 else 2) > len(data):
-            raise LinkError('invalid compressed block')
-        if tag < 128:
-            result.extend(data[i:i + length])
-            i += length
-        else:
-            distance, = struct.unpack_from('<H', data, i)
-            i += 2
-            if not 0 < distance <= len(result):
-                raise LinkError('invalid compressed distance')
-            for _ in range(length):
-                result.append(result[-distance])
-    return result
-
-
-def frame(seq, payload, compress=False):
-    size = len(payload)
-    if compress and size >= 16:
-        shorter = pack(payload)
-        if len(shorter) < size:
-            size, payload = 0x8000 | len(shorter), shorter
-    header = struct.pack('<HH', size, seq & 65535)
+def frame(seq, payload):
+    header = struct.pack('<HH', len(payload), seq & 65535)
     return header + struct.pack('<I', zlib.crc32(header + payload)) + payload
 
 
@@ -82,7 +30,7 @@ def exact(port, n, timeout):
     return data
 
 
-def negotiate(port, boot, ceiling, compress):
+def negotiate(port, boot, ceiling):
     base = port.baudrate
     tried = set()
     deadline = time.monotonic() + 40
@@ -106,7 +54,7 @@ def negotiate(port, boot, ceiling, compress):
                       and base < int(r) <= ceiling and int(r) not in tried]
         rate = max(candidates, default=0)
         tried.add(rate)
-        port.write(struct.pack('<IB', rate, compress))
+        port.write(struct.pack('<IB', rate, 0))
         try:
             if exact(port, 3, 0.5) != b'GO\n':
                 raise OSError('no switch confirmation')
@@ -117,7 +65,7 @@ def negotiate(port, boot, ceiling, compress):
             port.write(probe)
             if exact(port, 3, 0.6) != b'OK\n':
                 raise OSError('no probe acknowledgement')
-            print(f'FW89 UART {rate or base} baud, compression {"on" if compress else "off"}',
+            print(f'FW89 UART {rate or base} baud',
                   file=sys.stderr, flush=True)
             return
         except (ValueError, OSError) as exc:
@@ -129,9 +77,9 @@ def negotiate(port, boot, ceiling, compress):
     raise TimeoutError('no working FW89 ADB link')
 
 
-def bridge(port, client, boot, ceiling, compress):
+def bridge(port, client, boot, ceiling):
     client.settimeout(0.01)
-    negotiate(port, boot, ceiling, compress)
+    negotiate(port, boot, ceiling)
     tx = rx = 0
     buf = bytearray()
     last = time.monotonic()
@@ -141,7 +89,7 @@ def bridge(port, client, boot, ceiling, compress):
             data = client.recv(1024)
             if not data:
                 return
-            port.write(frame(tx, data, compress))
+            port.write(frame(tx, data))
             tx += 1
         except socket.timeout:
             pass
@@ -155,9 +103,7 @@ def bridge(port, client, boot, ceiling, compress):
         buf.extend(port.read(min(8192, port.in_waiting)))
         while len(buf) >= 8:
             size, seq, crc = struct.unpack_from('<HHI', buf)
-            packed = size & 0x8000
-            size &= 0x7fff
-            if (packed and not compress) or size > 1024 or seq != (rx & 65535):
+            if size > 1024 or seq != (rx & 65535):
                 if boot:
                     boot.write(buf)
                 raise LinkError('UART framing lost')
@@ -171,7 +117,7 @@ def bridge(port, client, boot, ceiling, compress):
             last = time.monotonic()
             if payload:
                 client.settimeout(4)
-                client.sendall(unpack(payload) if packed else payload)
+                client.sendall(payload)
                 client.settimeout(0.01)
 
 
@@ -180,7 +126,6 @@ def main():
     parser.add_argument('--port', required=True, help='COM5 or /dev/ttyUSB0')
     parser.add_argument('--baud', default=115200, type=int, help='current phone baud rate')
     parser.add_argument('--max-baud', type=int, default=3250000, help='cap negotiated speed (use --baud value for fixed speed)')
-    parser.add_argument('--no-compress', action='store_true', help='disable per-frame compression')
     parser.add_argument('--listen', type=int, default=5555)
     parser.add_argument('--boot-log', help='append raw serial output while outside ADB mode')
     parser.add_argument('--auto-connect', action='store_true', help='run adb connect after each disconnect')
@@ -208,7 +153,7 @@ def main():
                         client, _ = listener.accept()
                         with client:
                             try:
-                                bridge(port, client, boot, ceiling, not args.no_compress)
+                                bridge(port, client, boot, ceiling)
                                 ceiling = args.max_baud
                             except LinkError as exc:
                                 ceiling = max(args.baud, port.baudrate - 1)

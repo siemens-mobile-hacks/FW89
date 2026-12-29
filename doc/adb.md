@@ -30,9 +30,9 @@ rate when available. A clean disconnect resets the speed cap. The first boot mes
 
 The `fw89 adb serial auto` command enters raw mode and returns `FW89-ADB/2`, a space-separated
 rate list and LF. The request is a little-endian 32-bit baud rate (zero keeps the current rate)
-and a compression byte (0 or 1). The phone writes `GO` and LF before switching and `OK` and LF
+and a reserved byte set to zero. The phone writes `GO` and LF before switching and `OK` and LF
 after a successful echo. The original `fw89 adb serial` command starts version 1 at the current
-speed without compression or a probe.
+speed without a probe.
 
 Both directions send blocks of at most 1024 bytes. The header holds little-endian 16-bit size
 and sequence fields followed by CRC32 of those four bytes and the transmitted payload. Sequence
@@ -40,10 +40,8 @@ numbers start at zero. Empty frames are heartbeats. A checksum error, missed seq
 six seconds without input ends the session. Reconnection starts fresh streams and never
 replays a command or resumes a transfer.
 
-Version 2 compresses blocks independently when doing so saves bytes. Set `--no-compress` to
-disable it. Bit 15 of the size marks a compressed block. Tags 0–127 introduce 1–128 literal
-bytes. Tags 128–255 copy 4–131 bytes from the indicated little-endian 16-bit distance back in
-the same block. Overlapping copies are allowed. Decoding stops at the end of the frame.
+The bridge passes ADB bytes unchanged. Update the bridge and firmware together.
+An older bridge must send zero for the reserved byte.
 
 The boot log records raw bytes received outside the binary session. Use a separate terminal
 running `adb logcat` for the system log during a session. A cable misidentified as a headset can
@@ -94,6 +92,20 @@ using Mbed TLS and the provisioned key. The server never enrolls a key supplied 
 network. Classic ADB authenticates the host and carries plaintext over the paired link.
 Use a trusted, private PAN. Android wireless debugging pairing and TLS are outside this subset.
 
+## File transfers
+
+FW89 advertises `sendrecv_v2` and `sendrecv_v2_lz4` over serial, USB and Bluetooth PAN.
+The ADB client can select LZ4 for file contents. To request it explicitly, run
+
+```sh
+adb push -z lz4 report.txt /data/report.txt
+adb pull -z lz4 /data/report.txt ./copy.txt
+```
+
+Use `-Z` in place of `-z lz4` to disable compression. Legacy SYNC transfers stay
+uncompressed. Shell output, logs, screenshots via `exec-out`, and forwarded traffic
+never pass through the file compressor.
+
 ## Services
 
 Select a device with `adb -s SERIAL` when several are present.
@@ -107,7 +119,7 @@ Select a device with `adb -s SERIAL` when several are present.
 | `adb logcat`, `adb logcat -d` | Follow or dump the same text. No Android buffer selection or tag filtering |
 | `adb exec-out screencap -p > screen.png` | PNG of the RGB565 UI. Hardware-converted video surfaces can be missing |
 | `adb shell input keyevent UP` | Inject one press and release by FW89 key or role. DPAD directions and center also accept Android codes 19–23 |
-| `adb push report.txt /data/report.txt`, `adb pull /data/fw89var/logs/` | Legacy SYNC with absolute phone paths and uncompressed file data. Uploads use a sibling temporary file and rename on completion |
+| `adb push report.txt /data/report.txt`, `adb pull /data/fw89var/logs/` | SYNC v1 and v2 with absolute phone paths. Uploads use a sibling temporary file and rename on completion |
 | `adb forward tcp:8080 tcp:80` | Connect PC port 8080 to the phone's loopback port 80 |
 | `adb reverse tcp:8080 tcp:80` | Listen on the phone's loopback port 8080 for connections to PC port 80. Use --list, --remove or --remove-all to manage reverse listeners |
 | `adb reboot` | Run FW89's restart command on boards supporting it |

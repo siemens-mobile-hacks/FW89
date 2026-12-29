@@ -225,7 +225,7 @@ static void connected(struct connection *c) {
 	char b[192];
 	int n = snprintf(b, sizeof b,
 	        "device::ro.product.name=FW89;ro.product.model=%s;ro.product.device=%s;features=shell_"
-	        "v2;",
+	        "v2,sendrecv_v2,sendrecv_v2_lz4;",
 	        c->io.model, c->io.model);
 	send_packet(c, CNXN, 0x01000000, c->max, b, n);
 	c->ready = true;

@@ -54,6 +54,7 @@ target_compile_definitions(fw89_init PRIVATE _POSIX_C_SOURCE=200809L)
 # Application images include the TLS test server: Mbed TLS and
 # the SDK's TLS client it shares its random source and the test CA's trust with.
 if(FW89_DIAGNOSTICS)
+	target_link_libraries(fw89_init PRIVATE fw89_lz4)
 	target_sources(fw89_init PRIVATE
 		src/adb/protocol.c src/adb/service.c src/adb/sync.c src/adb/serial.c
 		src/adb/worker.c src/adb/screenshot.c src/adb/transport.c)

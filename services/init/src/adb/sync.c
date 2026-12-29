@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 #include "adb.h"
+#include <platform/lz4_frame.h>
 #include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
@@ -76,32 +77,69 @@ static bool list(const char *path) {
 	uint32_t end[4] = {0};
 	return ok && send_all(1, "DONE", 4) && send_all(1, end, 16);
 }
-static bool pull(const char *path) {
-	int fd = open(path, O_RDONLY);
-	if (fd < 0)
-		return fail("open failed");
-	char buf[2048];
-	int n;
-	bool ok = true;
-	while ((n = read(fd, buf, sizeof buf)) > 0)
-		if (!reply("DATA", n) || !send_all(1, buf, n)) {
-			ok = false;
-			break;
-		}
-	close(fd);
-	if (n < 0)
-		return fail("read failed");
-	return ok && reply("DONE", 0);
-}
 struct request {
 	char id[4];
 	uint32_t n;
 };
-static bool push(char *path) {
-	char *sep = strrchr(path, ',');
-	if (!sep)
-		return fail("missing mode");
-	*sep = 0;
+struct transfer {
+	int fd;
+	unsigned remaining;
+};
+static int read_file(void *ctx, void *buf, size_t size) {
+	struct transfer *t = ctx;
+	int n;
+	do {
+		n = read(t->fd, buf, size);
+	} while (n < 0 && errno == EINTR);
+	return n;
+}
+static bool write_file(void *ctx, const void *buf, size_t size) {
+	struct transfer *t = ctx;
+	return send_all(t->fd, buf, size);
+}
+static int read_data(void *ctx, void *buf, size_t size) {
+	struct transfer *t = ctx;
+	while (!t->remaining) {
+		struct request r;
+		if (!receive(&r, sizeof r))
+			return -1;
+		if (!memcmp(r.id, "DONE", 4))
+			return 0;
+		if (memcmp(r.id, "DATA", 4) || r.n > 65536)
+			return -1;
+		t->remaining = r.n;
+	}
+	if (size > t->remaining)
+		size = t->remaining;
+	if (!receive(buf, size))
+		return -1;
+	t->remaining -= size;
+	return size;
+}
+static bool write_data(void *ctx, const void *buf, size_t size) {
+	(void)ctx;
+	return reply("DATA", size) && send_all(1, buf, size);
+}
+static bool copy_plain(struct lz4_io io) {
+	uint8_t buf[2048];
+	for (;;) {
+		int n = io.read(io.ctx, buf, sizeof buf);
+		if (n <= 0)
+			return n == 0;
+		if (!io.write(io.ctx, buf, n))
+			return false;
+	}
+}
+static bool pull(const char *path, bool compressed) {
+	struct transfer t = {.fd = open(path, O_RDONLY)};
+	if (t.fd < 0)
+		return fail("open failed");
+	struct lz4_io io = {&t, read_file, write_data};
+	bool ok = compressed ? lz4_frame_encode(io) : copy_plain(io);
+	close(t.fd);
+	return ok ? reply("DONE", 0) : fail("download failed");
+}
+static bool push(char *path, bool compressed) {
 	for (char *p = path + 1; *p; p++)
 		if (*p == '/') {
 			*p = 0;
@@ -115,28 +153,34 @@ static bool push(char *path) {
 	int fd = open(temp, O_WRONLY | O_CREAT | O_EXCL, 0666);
 	if (fd < 0)
 		return fail("create failed");
-	struct request r;
-	bool done = false;
-	while (receive(&r, sizeof r)) {
-		if (!memcmp(r.id, "DONE", 4)) {
-			done = true;
-			break;
-		}
-		if (memcmp(r.id, "DATA", 4) || r.n > 65536)
-			break;
-		while (r.n) {
-			char buf[2048];
-			unsigned n = r.n > sizeof buf ? sizeof buf : r.n;
-			if (!receive(buf, n) || !send_all(fd, buf, n))
-				goto finish;
-			r.n -= n;
-		}
-	}
-finish:
+	struct transfer t = {.fd = fd};
+	struct lz4_io io = {&t, read_data, write_file};
+	bool done = compressed ? lz4_frame_decode(io) : copy_plain(io);
 	if (close(fd) == 0 && done && !rename(temp, path))
 		return reply("OKAY", 0);
 	unlink(temp);
 	return fail("upload interrupted or rename failed");
+}
+// SND2 and RCV2 repeat the request ID after the path. Only SND2 includes mode.
+static bool transfer(struct request r, char *path, bool upload, bool v2) {
+	uint32_t flags = 0;
+	if (v2) {
+		char id[4];
+		uint32_t mode;
+		if (!receive(id, 4) || memcmp(id, r.id, 4) || (upload && !receive(&mode, 4)) ||
+		        !receive(&flags, 4))
+			return fail("invalid SYNC setup");
+		if (flags != 0 && flags != 2)
+			return fail("unsupported SYNC flags");
+	} else if (upload) {
+		char *sep = strrchr(path, ',');
+		if (!sep)
+			return fail("missing mode");
+		*sep = 0;
+	}
+	if (!path[1] || !strcmp(path, "/..") || strstr(path, "/../") || !strncmp(path, "/dev/", 5))
+		return fail("invalid file path");
+	return upload ? push(path, flags == 2) : pull(path, flags == 2);
 }
 int adb_sync(void) {
 	struct request r;
@@ -159,10 +203,10 @@ int adb_sync(void) {
 			ok = info(path, NULL);
 		else if (!memcmp(r.id, "LIST", 4))
 			ok = list(path);
-		else if (!memcmp(r.id, "RECV", 4))
-			ok = pull(path);
-		else if (!memcmp(r.id, "SEND", 4))
-			ok = push(path);
+		else if (!memcmp(r.id, "RECV", 4) || !memcmp(r.id, "RCV2", 4))
+			ok = transfer(r, path, false, r.id[3] == '2');
+		else if (!memcmp(r.id, "SEND", 4) || !memcmp(r.id, "SND2", 4))
+			ok = transfer(r, path, true, r.id[3] == '2');
 		else
 			ok = fail("unsupported SYNC request");
 		if (!ok)
