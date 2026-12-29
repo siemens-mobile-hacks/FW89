@@ -48,7 +48,16 @@ static const unsigned serial_pins[] = {
 static uint32_t saved_serial[ARRAY_SIZE(serial_pins)];
 static uint32_t session;
 static bool halted, adb_mode;
-static struct msc_configuration adb_config;
+enum { ADB_IN = 3, ADB_OUT = 4 };
+static bool composite;
+static struct {
+	struct usb_configuration_descriptor configuration;
+	struct usb_interface_descriptor disk;
+	struct usb_endpoint_descriptor out, in;
+	struct usb_interface_descriptor adb;
+	struct usb_endpoint_descriptor adb_out, adb_in;
+} __attribute__((packed)) usb_config;
+_Static_assert(sizeof(usb_config) == 55, "USB composite descriptor");
 static uint32_t idle_since, initial_generation;
 static unsigned checks;
 static uint32_t started;
@@ -232,16 +241,33 @@ void usb_stop(void) {
 	hal_gpio_config(FW89_GPIO_SERIAL_EN, saved_pin);
 }
 
-bool usb_start(unsigned units, const char *serial) {
+bool usb_start(unsigned units, bool adb, const char *serial) {
 	static struct usb_identity identity = {.manufacturer = "FW89", .product = "FW89 Storage"};
 	identity.serial = serial;
-	adb_mode = units == 0;
-	identity.product = adb_mode ? "FW89 ADB" : "FW89 Storage";
-	if (adb_mode) {
-		adb_config = STORAGE;
-		adb_config.interface.bInterfaceClass = 0xff;
-		adb_config.interface.bInterfaceSubClass = 0x42;
-		adb_config.interface.bInterfaceProtocol = 1;
+	adb_mode = adb;
+	composite = adb && units;
+	identity.product = composite ? "FW89 Storage + ADB" : adb ? "FW89 ADB" : "FW89 Storage";
+	if (adb) {
+		usb_config.configuration = STORAGE.configuration;
+		usb_config.disk = STORAGE.interface;
+		usb_config.out = STORAGE.out;
+		usb_config.in = STORAGE.in;
+		struct usb_interface_descriptor debug = STORAGE.interface;
+		debug.bInterfaceClass = 0xff;
+		debug.bInterfaceSubClass = 0x42;
+		debug.bInterfaceProtocol = 1;
+		if (composite) {
+			usb_config.configuration.wTotalLength = sizeof usb_config;
+			usb_config.configuration.bNumInterfaces = 2;
+			debug.bInterfaceNumber = 1;
+			usb_config.adb = debug;
+			usb_config.adb_out = STORAGE.out;
+			usb_config.adb_in = STORAGE.in;
+			usb_config.adb_out.bEndpointAddress = ADB_OUT;
+			usb_config.adb_in.bEndpointAddress = USB_ENDPOINT_IN | ADB_IN;
+		} else {
+			usb_config.disk = debug;
+		}
 	}
 	/* Ensure the external pull-up is off for the BSP's disconnect interval. */
 	if (hal_pmic_usb(false) < 0)
@@ -258,7 +284,12 @@ bool usb_start(unsigned units, const char *serial) {
 	first_setup = 0xffff;
 	reset_ms = setup_ms = -1;
 	configured = selected = let_go = suspended = false;
-	if (usb_msc_start(adb_mode ? 0 : units - 1)) {
+	if (usb_msc_start(units ? units - 1 : 0)) {
+		/* A full-speed control packet can carry the entire two-interface descriptor. */
+		if (composite) {
+			usb.device.bMaxPacketSize0 = 64;
+			usb_endpoint_set_fifo(0, EP0_FIFO_START, 2, 64);
+		}
 		idle_since = hal_stm_us();
 		tracing = true;
 		hal_log(HAL_LOG_INFO, "usb: clock osc=%x con0=%x con2=%x con3=%x clc=%x ctrl=%x cfg=%x",
@@ -313,13 +344,16 @@ static void bus_active(void) {
 /* The BSP's usb_cdc_poll() with suspend and resume. That one acknowledges every event it reads and
  * keeps only the reset, so the others can't be looked at beside it. */
 static void control_out(void) {
-	// Keep the BSP's two bulk endpoints and standard requests. Override the configuration
-	// descriptor and reject storage class requests while the phone owns the disks.
+	/* The BSP owns interface zero and the standard bulk pair. */
 	if (adb_mode && (USB_EP_CONFIG(EP0_OUT_SLOT) & USB_EP_CONFIG_SETUP)) {
 		uint8_t type = USB_SETUP_PACKET(0);
 		bool config = type == 0x80 && USB_SETUP_PACKET(1) == 6 &&
 		              USB_SETUP_PACKET(3) == USB_DT_CONFIGURATION;
-		if (config || (type & USB_TYPE_MASK) == USB_TYPE_CLASS) {
+		uint8_t request = USB_SETUP_PACKET(1), index = USB_SETUP_PACKET(4);
+		bool extra = composite && (index == (USB_ENDPOINT_IN | ADB_IN) || index == ADB_OUT) &&
+		        ((type == 0x82 && request == USB_REQ_GET_STATUS) ||
+		                (type == 2 && (request == USB_REQ_CLEAR_FEATURE || request == USB_REQ_SET_FEATURE)));
+		if (config || extra || ((type & USB_TYPE_MASK) == USB_TYPE_CLASS && !composite)) {
 			unsigned requested = USB_SETUP_PACKET(6) | (USB_SETUP_PACKET(7) << 8);
 			USB_EP_CONTROL(EP0_OUT_SLOT) |= USB_EP_CONTROL_FLUSH;
 			USB_EP_CONFIG(EP0_OUT_SLOT) &= ~(USB_EP_CONFIG_NAK | USB_EP_CONFIG_STALL);
@@ -327,14 +361,41 @@ static void control_out(void) {
 			USB_EP_CONFIG(EP0_IN_SLOT) &= ~(USB_EP_CONFIG_ZLP | USB_EP_CONFIG_STALL);
 			usb.ep0_tx_active = false;
 			usb.line_coding_pending = false;
-			if (config)
-				usb_ep0_send(&adb_config, sizeof adb_config, requested);
-			else
+			if (config) {
+				usb_ep0_send(&usb_config, usb_config.configuration.wTotalLength, requested);
+			} else if (extra && !USB_SETUP_PACKET(2) && !USB_SETUP_PACKET(3)) {
+				unsigned slot = (index & 15) + 1;
+				if (request == USB_REQ_GET_STATUS) {
+					static const uint8_t flags[2][2] = {{0, 0}, {1, 0}};
+					usb_ep0_send(flags[!!(USB_EP_CONFIG(slot) & USB_EP_CONFIG_STALL)], 2, requested);
+				} else {
+					if (request == USB_REQ_SET_FEATURE) {
+						USB_EP_CONFIG(slot) |= USB_EP_CONFIG_STALL;
+					} else {
+						USB_EP_CONFIG(slot) = USB_EP_CONFIG_NAK |
+						        (index == ADB_OUT ? USB_EP_CONFIG_TOGGLE : 0);
+						USB_EP_CONTROL(slot) &= ~USB_EP_CONTROL_COMMIT;
+						USB_EP_CONTROL(slot) |= USB_EP_CONTROL_FLUSH | USB_EP_CONTROL_ARM;
+					}
+					usb_ep0_ack();
+				}
+			} else {
 				usb_ep0_stall();
+			}
 			return;
 		}
 	}
+	bool configure = composite && (USB_EP_CONFIG(EP0_OUT_SLOT) & USB_EP_CONFIG_SETUP) &&
+	        !USB_SETUP_PACKET(0) && USB_SETUP_PACKET(1) == USB_REQ_SET_CONFIGURATION &&
+	        USB_SETUP_PACKET(2) == 1;
 	usb_handle_ep0_out();
+	if (configure && usb.configured) {
+		USB_EP_ENABLE_LOW |= BIT(ADB_IN) | BIT(ADB_OUT);
+		usb_endpoint_set_fifo(ADB_IN, 0x10, CDC_FIFO_SIZE_CODE, CDC_DATA_SIZE);
+		usb_endpoint_set_fifo(ADB_OUT, 0x18, CDC_FIFO_SIZE_CODE, CDC_DATA_SIZE);
+		usb_configure_in_endpoint(ADB_IN);
+		usb_configure_out_endpoint(ADB_OUT);
+	}
 }
 
 static struct usb_cdc_status poll_device(void) {
@@ -419,6 +480,10 @@ bool usb_configured(void) {
 	return state.configured;
 }
 
+unsigned usb_session_id(void) {
+	return session;
+}
+
 bool usb_deconfigured(void) {
 	struct usb_cdc_status state = poll_device();
 	return !state.configured && let_go;
@@ -441,31 +506,37 @@ static unsigned available(void) {
 	return usb_slot_get_count(OUT_SLOT);
 }
 
-static void drain(uint8_t *p, unsigned size) {
+static void drain(unsigned ep, uint8_t *p, unsigned size) {
 	while (size--)
-		*p++ = USB_EP_DATA(OUT_SLOT);
-	USB_EP_DONE_INT_STATUS_LOW = BIT(CDC_DATA_OUT_EP);
-	USB_EP_READY_INT_STATUS_LOW = BIT(CDC_DATA_OUT_EP);
-	USB_EP_CONFIG(OUT_SLOT) &= ~(USB_EP_CONFIG_ZLP | USB_EP_CONFIG_NAK);
-	USB_EP_CONTROL(OUT_SLOT) |= USB_EP_CONTROL_ARM;
+		*p++ = USB_EP_DATA((ep + 1));
+	USB_EP_DONE_INT_STATUS_LOW = BIT(ep);
+	USB_EP_READY_INT_STATUS_LOW = BIT(ep);
+	USB_EP_CONFIG((ep + 1)) &= ~(USB_EP_CONFIG_ZLP | USB_EP_CONFIG_NAK);
+	USB_EP_CONTROL((ep + 1)) |= USB_EP_CONTROL_ARM;
 }
 
-int usb_command(void *data, unsigned capacity) {
-	if (adb_mode && !current())
-		return -1;
-	if (halted || !current())
+static int command(unsigned ep, bool debug, void *data, unsigned capacity) {
+	if ((!debug && halted) || !current())
+		return debug ? -1 : 0;
+	unsigned n = usb_slot_get_count(ep + 1);
+	if (!n && !(USB_EP_CONFIG((ep + 1)) & USB_EP_CONFIG_ZLP))
 		return 0;
-	unsigned n = available();
-	if (!n && !(USB_EP_CONFIG(OUT_SLOT) & USB_EP_CONFIG_ZLP))
-		return 0;
-	if (!n && adb_mode) {
-		drain(data, 0);
+	if (!n && debug) {
+		drain(ep, data, 0);
 		return 0;
 	}
 	if (!n || n > capacity)
 		return -1;
-	drain(data, n);
+	drain(ep, data, n);
 	return (int)n;
+}
+
+int usb_command(void *data, unsigned capacity) {
+	return command(CDC_DATA_OUT_EP, false, data, capacity);
+}
+
+int usb_adb_read(void *data, unsigned capacity) {
+	return command(composite ? ADB_OUT : CDC_DATA_OUT_EP, true, data, capacity);
 }
 
 bool usb_receive(void *data, unsigned size) {
@@ -480,20 +551,20 @@ bool usb_receive(void *data, unsigned size) {
 		} while (!n);
 		if (n > size)
 			return false;
-		drain(p, n);
+		drain(CDC_DATA_OUT_EP, p, n);
 		p += n;
 		size -= n;
 	}
 	return true;
 }
 
-static bool sent(bool short_packet) {
+static bool sent(unsigned ep, bool short_packet) {
 	if (short_packet)
-		return USB_EP_DONE_INT_STATUS_LOW & BIT(CDC_DATA_IN_EP);
-	return usb_slot_get_count(IN_SLOT) == CDC_DATA_SIZE;
+		return USB_EP_DONE_INT_STATUS_LOW & BIT(ep);
+	return usb_slot_get_count((ep + 1)) == CDC_DATA_SIZE;
 }
 
-bool usb_send(const void *data, unsigned size) {
+static bool bulk_send(unsigned ep, const void *data, unsigned size) {
 	const uint8_t *p = data;
 	do {
 		if (!current())
@@ -501,23 +572,31 @@ bool usb_send(const void *data, unsigned size) {
 		unsigned n = MIN(size, CDC_DATA_SIZE);
 		/* A full FIFO can transmit immediately. Finish any read-modify-write
 		 * of CONFIG before that can change the hardware data toggle. */
-		USB_EP_CONTROL(IN_SLOT) &= ~USB_EP_CONTROL_COMMIT;
-		uint32_t cfg = USB_EP_CONFIG(IN_SLOT) & ~(USB_EP_CONFIG_ZLP | USB_EP_CONFIG_NAK);
-		USB_EP_CONFIG(IN_SLOT) = n ? cfg : cfg | USB_EP_CONFIG_ZLP;
-		USB_EP_DONE_INT_STATUS_LOW = BIT(CDC_DATA_IN_EP);
-		USB_EP_READY_INT_STATUS_LOW = BIT(CDC_DATA_IN_EP);
+		USB_EP_CONTROL((ep + 1)) &= ~USB_EP_CONTROL_COMMIT;
+		uint32_t cfg = USB_EP_CONFIG((ep + 1)) & ~(USB_EP_CONFIG_ZLP | USB_EP_CONFIG_NAK);
+		USB_EP_CONFIG((ep + 1)) = n ? cfg : cfg | USB_EP_CONFIG_ZLP;
+		USB_EP_DONE_INT_STATUS_LOW = BIT(ep);
+		USB_EP_READY_INT_STATUS_LOW = BIT(ep);
 		for (unsigned i = 0; i < n; ++i)
-			USB_EP_DATA(IN_SLOT) = *p++;
+			USB_EP_DATA((ep + 1)) = *p++;
 		/* COMMIT terminates a short packet. At 64 bytes it would queue
 		 * an extra ZLP, ending a multi-packet read after its first packet. */
 		if (n < CDC_DATA_SIZE)
-			USB_EP_CONTROL(IN_SLOT) |= USB_EP_CONTROL_COMMIT;
+			USB_EP_CONTROL((ep + 1)) |= USB_EP_CONTROL_COMMIT;
 		uint32_t start = hal_stm_us();
-		while (!sent(n < CDC_DATA_SIZE)) {
+		while (!sent(ep, n < CDC_DATA_SIZE)) {
 			if (!current() || hal_stm_us() - start > 2000000)
 				return false;
 		}
 		size -= n;
 	} while (size);
 	return true;
+}
+
+bool usb_send(const void *data, unsigned size) {
+	return bulk_send(CDC_DATA_IN_EP, data, size);
+}
+
+bool usb_adb_send(const void *data, unsigned size) {
+	return bulk_send(composite ? ADB_IN : CDC_DATA_IN_EP, data, size);
 }

@@ -229,7 +229,7 @@ int main(void) {
 	note_changes();
 	logged = 0;
 #endif
-	CHECK(usb_start(2, "0123456789AB"));
+	CHECK(usb_start(2, true, "0123456789AB"));
 #ifdef FW89_BOARD_CPU_PMB8875
 	stock_order();
 #endif
@@ -248,6 +248,11 @@ int main(void) {
 
 	CHECK(!bus(reset, 0));
 	CHECK(set_configuration(1));
+	CHECK(usb.device.bMaxPacketSize0 == 64);
+	CHECK(usb_config.configuration.bNumInterfaces == 2);
+	CHECK(usb_config.configuration.wTotalLength == 55);
+	CHECK(usb_config.adb.bInterfaceNumber == 1 && usb_config.adb.bInterfaceSubClass == 0x42);
+	CHECK(USB_EP_ENABLE_LOW == 0x1f);
 	uint32_t generation = usb.generation;
 
 	/* The PC sleeps and wakes: the same session, and commands go on. */

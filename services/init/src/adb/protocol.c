@@ -25,7 +25,7 @@ struct header {
 _Static_assert(sizeof(struct header) == 24, "ADB header");
 struct stream {
 	uint32_t id, peer;
-	bool waiting, closing, shell2, reverse;
+	bool waiting, closing, shell2, reverse, pty, cr[2];
 	struct adb_job job;
 	uint8_t hdr[5];
 	unsigned used;
@@ -38,6 +38,8 @@ struct listener {
 	unsigned port, to;
 };
 struct connection {
+	struct header packet;
+	unsigned pos;
 	struct adb_io io;
 	unsigned next, max;
 	bool ready, challenge, failed;
@@ -209,6 +211,9 @@ static void open_service(struct connection *c, unsigned peer, char *name) {
 		attach(s, fd);
 	} else {
 		s->shell2 = !strncmp(name, "shell,v2", 8);
+		const char *colon = strchr(name, ':');
+		s->pty = !strcmp(name, "shell:") ||
+		        (s->shell2 && colon && colon - name >= 4 && !memcmp(colon - 4, ",pty", 4));
 		if (!(s->shell2 || !strncmp(name, "shell:", 6) || !strncmp(name, "exec:", 5) ||
 		            !strcmp(name, "sync:") || !strcmp(name, "reboot:")) ||
 		        !strchr(name, ':') || !adb_spawn(&s->job, name))
@@ -348,7 +353,14 @@ static void pump(struct connection *c, struct stream *s) {
 		int fd = k ? j->error : j->output;
 		if (fd < 0)
 			continue;
-		int n = read(fd, c->out + skip, c->max - skip);
+		/* A pipe has no terminal output processing. Reserve space for CR before each LF. */
+		unsigned room = c->max - skip;
+		uint8_t *src = c->out + skip;
+		if (s->pty) {
+			room /= 2;
+			src += room;
+		}
+		int n = read(fd, src, room);
 		if (n < 0 && (errno == EAGAIN || errno == EINTR))
 			continue;
 		if (n <= 0) {
@@ -360,6 +372,17 @@ static void pump(struct connection *c, struct stream *s) {
 			else
 				j->output = -1;
 			continue;
+		}
+		if (s->pty) {
+			uint8_t *dst = c->out + skip;
+			for (int i = 0; i < n; i++) {
+				uint8_t ch = src[i];
+				if (ch == '\n' && !s->cr[k])
+					*dst++ = '\r';
+				*dst++ = ch;
+				s->cr[k] = ch == '\r';
+			}
+			n = dst - (c->out + skip);
 		}
 		if (skip) {
 			c->out[0] = k + 1;
@@ -381,43 +404,48 @@ static void pump(struct connection *c, struct stream *s) {
 			close_stream(c, s);
 	}
 }
-int adb_run(struct adb_io io) {
+static struct connection *create(struct adb_io io) {
 	struct connection *c = calloc(1, sizeof *c);
 	if (!c)
-		return -1;
+		return NULL;
 	c->io = io;
 	c->max = ADB_MAX;
 	for (int i = 0; i < 3; i++)
 		c->listeners[i].fd = -1;
-	struct header h;
-	unsigned pos = 0;
-	while (!c->failed) {
-		if (c->ready) {
-			accept_reverse(c);
-			for (int i = 0; i < ADB_STREAMS; i++)
-				if (c->streams[i].id)
-					pump(c, &c->streams[i]);
-		}
-		bool header = pos < sizeof h;
-		unsigned want = header ? sizeof h - pos : sizeof h + h.len - pos;
-		void *buf = header ? (uint8_t *)&h + pos : c->in + (pos - sizeof h);
-		int n = io.read(io.ctx, buf, want, 10);
-		if (n < 0)
-			break;
-		if (!n)
-			continue;
-		pos += n;
-		if (pos < sizeof h)
-			continue;
-		if (h.magic != ~h.cmd || h.len > c->max)
-			break;
-		if (pos < sizeof h + h.len)
-			continue;
-		if (h.cmd != CNXN && h.sum != sum(c->in, h.len))
-			break;
-		handle(c, &h);
-		pos = 0;
+	return c;
+}
+
+static bool step(struct connection *c) {
+	struct header *h = &c->packet;
+	if (c->ready) {
+		accept_reverse(c);
+		for (int i = 0; i < ADB_STREAMS; i++)
+			if (c->streams[i].id)
+				pump(c, &c->streams[i]);
 	}
+	bool header = c->pos < sizeof *h;
+	unsigned want = header ? sizeof *h - c->pos : sizeof *h + h->len - c->pos;
+	void *buf = header ? (uint8_t *)h + c->pos : c->in + (c->pos - sizeof *h);
+	int n = c->io.read(c->io.ctx, buf, want, 10);
+	if (n < 0)
+		return false;
+	if (!n)
+		return true;
+	c->pos += n;
+	if (c->pos < sizeof *h)
+		return true;
+	if (h->magic != ~h->cmd || h->len > c->max)
+		return false;
+	if (c->pos < sizeof *h + h->len)
+		return true;
+	if (h->cmd != CNXN && h->sum != sum(c->in, h->len))
+		return false;
+	handle(c, h);
+	c->pos = 0;
+	return !c->failed;
+}
+
+static void destroy(struct connection *c) {
 	c->failed = true;
 	for (int i = 0; i < ADB_STREAMS; i++)
 		if (c->streams[i].id)
@@ -426,5 +454,25 @@ int adb_run(struct adb_io io) {
 		if (c->listeners[i].fd >= 0)
 			close(c->listeners[i].fd);
 	free(c);
+}
+
+int adb_run(struct adb_io io) {
+	struct connection *c = create(io);
+	if (!c)
+		return -1;
+	while (step(c)) {
+	}
+	destroy(c);
 	return 0;
+}
+
+/* The USB worker interleaves one protocol step with servicing the disks. */
+void adb_usb_poll(const struct adb_io *io) {
+	static struct connection *c;
+	if (io && !c)
+		c = create(*io);
+	if (c && (!io || !step(c))) {
+		destroy(c);
+		c = NULL;
+	}
 }

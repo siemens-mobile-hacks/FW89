@@ -4,6 +4,7 @@
 #include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
+#include <limits.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -59,21 +60,20 @@ static bool info(const char *path, const char *entry) {
 }
 static bool list(const char *path) {
 	DIR *d = opendir(path);
-	if (!d)
-		return fail("directory unavailable");
 	struct dirent *e;
 	bool ok = true;
-	while ((e = readdir(d))) {
+	while (d && (e = readdir(d))) {
 		if (!strcmp(e->d_name, ".") || !strcmp(e->d_name, ".."))
 			continue;
-		char sub[1024];
-		if (snprintf(sub, sizeof sub, "%s/%s", path, e->d_name) >= (int)sizeof sub ||
-		        !info(sub, e->d_name)) {
+		char sub[1026 + NAME_MAX];
+		if (snprintf(sub, sizeof sub, "%s%s%s", path, path[strlen(path) - 1] == '/' ? "" : "/",
+		            e->d_name) >= (int)sizeof sub || !info(sub, e->d_name)) {
 			ok = false;
 			break;
 		}
 	}
-	closedir(d);
+	if (d)
+		closedir(d);
 	uint32_t end[4] = {0};
 	return ok && send_all(1, "DONE", 4) && send_all(1, end, 16);
 }
@@ -148,7 +148,7 @@ static bool push(char *path, bool compressed) {
 			if (rc && errno != EEXIST)
 				return fail("mkdir failed");
 		}
-	char temp[544];
+	char temp[1056];
 	snprintf(temp, sizeof temp, "%s.adb-%d", path, (int)getpid());
 	int fd = open(temp, O_WRONLY | O_CREAT | O_EXCL, 0666);
 	if (fd < 0)
@@ -178,26 +178,29 @@ static bool transfer(struct request r, char *path, bool upload, bool v2) {
 			return fail("missing mode");
 		*sep = 0;
 	}
-	if (!path[1] || !strcmp(path, "/..") || strstr(path, "/../") || !strncmp(path, "/dev/", 5))
-		return fail("invalid file path");
-	return upload ? push(path, flags == 2) : pull(path, flags == 2);
+	if (!upload)
+		return pull(path, flags == 2);
+	if (path[0] != '/' || !path[1] || !strcmp(path, "/..") || strstr(path, "/../") ||
+	        !strncmp(path, "/dev/", 5))
+		return fail("invalid upload path");
+	return push(path, flags == 2);
 }
 int adb_sync(void) {
 	struct request r;
 	while (receive(&r, sizeof r)) {
-		char path[513];
+		/* SYNC paths are at most 1024 bytes. Read paths are relative to the phone root. */
+		char storage[1026];
+		char *path = storage + 1;
 		if (!memcmp(r.id, "QUIT", 4))
 			return 0;
-		if (!r.n || r.n >= sizeof path || !receive(path, r.n) || memchr(path, 0, r.n)) {
+		if (r.n > sizeof storage - 2 || !receive(path, r.n) || memchr(path, 0, r.n)) {
 			fail("invalid path");
 			return 1;
 		}
 		path[r.n] = 0;
-		if (path[0] != '/' || strstr(path, "/../") || !strcmp(path, "/..") ||
-		        !strncmp(path, "/dev/", 5)) {
-			fail("use an absolute file path");
-			return 1;
-		}
+		bool upload = !memcmp(r.id, "SEND", 4) || !memcmp(r.id, "SND2", 4);
+		if (!upload && path[0] != '/')
+			*--path = '/';
 		bool ok;
 		if (!memcmp(r.id, "STAT", 4))
 			ok = info(path, NULL);
@@ -205,7 +208,7 @@ int adb_sync(void) {
 			ok = list(path);
 		else if (!memcmp(r.id, "RECV", 4) || !memcmp(r.id, "RCV2", 4))
 			ok = transfer(r, path, false, r.id[3] == '2');
-		else if (!memcmp(r.id, "SEND", 4) || !memcmp(r.id, "SND2", 4))
+		else if (upload)
 			ok = transfer(r, path, true, r.id[3] == '2');
 		else
 			ok = fail("unsupported SYNC request");

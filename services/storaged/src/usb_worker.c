@@ -30,8 +30,10 @@
 
 static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
 static bool running, present, started;
+/* Host eject lasts one attachment. A user choice lasts until reboot. */
+static bool share_disks = true;
 static unsigned generation;
-static struct storaged_usb_status status;
+static struct storaged_usb_status status = {.disks = true};
 static enum storaged_usb_action wanted; /* 0 for none */
 static uint32_t reported;
 
@@ -216,19 +218,23 @@ static void open_disks(const char *const *mounts) {
 		        (unsigned long)host.disks[i].sectors, host.disks[i].writable ? "rw" : "ro");
 }
 
+static bool (*debug_usb)(bool active);
 #ifdef FW89_DIAGNOSTICS
-#include <stdatomic.h>
-typedef void (*debug_handler)(bool (*attached)(void));
-static _Atomic(debug_handler) debug_usb;
-void storaged_usb_debug(debug_handler handler) {
-	atomic_store(&debug_usb, handler);
-}
-static bool debug_attached(void) {
-	return connected(host.id) && !wish() && atomic_load(&debug_usb) != NULL;
+void storaged_usb_debug(bool (*handler)(bool active)) {
+	pthread_mutex_lock(&lock);
+	debug_usb = handler;
+	status.has_adb = status.adb = handler != NULL;
+	pthread_mutex_unlock(&lock);
 }
 #endif
 
 static void session(unsigned id) {
+	struct storaged_usb_status mode;
+	storaged_usb_get(&mode);
+	if (!mode.disks && !mode.adb) {
+		enter(STORAGED_USB_DISCONNECTED);
+		return;
+	}
 	/* A PC lists the disks by their numbers. */
 	static const char *const paths[PLATFORM_DRIVES] = {[PLATFORM_DRIVE_DATA] = "/data",
 	        [PLATFORM_DRIVE_CACHE] = "/cache", [PLATFORM_DRIVE_CONFIG] = "/config"};
@@ -239,7 +245,7 @@ static void session(unsigned id) {
 	host.id = id;
 	host.card = -1;
 	unsigned n = 0;
-	for (unsigned i = 0; i < PLATFORM_DRIVES; ++i) {
+	for (unsigned i = 0; mode.disks && i < PLATFORM_DRIVES; ++i) {
 		struct statfs st;
 		if (i == PLATFORM_DRIVE_CARD && dev.has_card) {
 			host.card = (int)n;
@@ -252,28 +258,16 @@ static void session(unsigned id) {
 	}
 	host.count = n;
 	static char serial[PLATFORM_USB_SERIAL_SIZE];
-#ifdef FW89_DIAGNOSTICS
-	debug_handler handler = atomic_load(&debug_usb);
-	if (handler) {
-		if (!usb_start(0, platform_usb_serial(serial) ? serial : NULL))
-			return;
-		obexd_serial_detached();
-		printf("usb: ADB attached\n");
-		while (debug_attached()) {
-			if (usb_configured())
-				handler(debug_attached);
-			usb_wait();
-		}
-		usb_stop();
-		return;
-	}
-#endif
-	if (!n || !usb_start(n, platform_usb_serial(serial) ? serial : NULL)) {
+	if ((!n && mode.disks) || !usb_start(n, mode.adb, platform_usb_serial(serial) ? serial : NULL)) {
 		printf("usb: start failed (%u disks)\n", n);
 		return;
 	}
 	host.attached = true;
 	obexd_serial_detached();
+	if (mode.adb)
+		printf("usb: ADB attached\n");
+	if (!mode.disks)
+		enter(STORAGED_USB_ADB);
 	printf("usb: pull-up requested, waiting for host\n");
 	bool opened = false;
 	uint32_t written = usb_work.written, last_write = now_ms() - QUIET_MS, gone_at = 0;
@@ -283,13 +277,15 @@ static void session(unsigned id) {
 				break;
 			enter(STORAGED_USB_FINISHING);
 		}
-		if (!all_ejected() && !(opened && usb_deconfigured()))
+		if ((!mode.disks || !all_ejected()) && !(opened && usb_deconfigured()))
 			gone_at = 0;
 		else if (!gone_at)
 			gone_at = now_ms() | 1;
 		else if (now_ms() - gone_at >= EJECTED_MS)
 			break;
-		if (usb_configured()) {
+		bool ready = usb_configured();
+		bool busy = mode.adb && debug_usb(ready);
+		if (ready && mode.disks) {
 			if (!opened) {
 				open_disks(mounts);
 				if (wish() || !connected(id))
@@ -302,7 +298,7 @@ static void session(unsigned id) {
 				host.disks[host.card] = (struct usb_disk){.label = "SDCARD", .sense = 0x062800};
 				usb_card_open(&host.disks[host.card]);
 			}
-			bool busy = usb_msc_poll(host.disks, n);
+			busy |= usb_msc_poll(host.disks, n);
 			if (flush())
 				platform_log_flush();
 			if (usb_work.written != written) {
@@ -310,12 +306,13 @@ static void session(unsigned id) {
 				last_write = now_ms();
 			}
 			report();
-			if (busy)
-				continue;
 		}
-		usb_wait();
+		if (!busy)
+			usb_wait();
 	}
 	host.attached = false;
+	if (mode.adb)
+		debug_usb(false);
 	usb_stop();
 	for (unsigned i = n; i-- > 0;) {
 		save(&host.disks[i]);
@@ -450,14 +447,22 @@ static void *worker(void *arg) {
 			break;
 		if (generation != id) {
 			set_phase(STORAGED_USB_OFF);
-		} else if (action == STORAGED_USB_SYNC) {
-			set_phase(STORAGED_USB_RECONNECTING);
-			pthread_mutex_unlock(&lock);
-			nanosleep(&(struct timespec){.tv_nsec = RECONNECT_MS * 1000000L}, NULL);
-			pthread_mutex_lock(&lock);
-		} else {
-			break;
+			continue;
 		}
+		if (!present)
+			break;
+		if (!action) {
+			/* Host eject. The PC relinquished every disk. */
+			if (!status.disks || (status.phase != STORAGED_USB_CONNECTED && status.phase != STORAGED_USB_SAVING))
+				break;
+			status.disks = false;
+		}
+		if (!status.disks && !status.adb)
+			break;
+		set_phase(STORAGED_USB_RECONNECTING);
+		pthread_mutex_unlock(&lock);
+		nanosleep(&(struct timespec){.tv_nsec = RECONNECT_MS * 1000000L}, NULL);
+		pthread_mutex_lock(&lock);
 	}
 	running = false;
 	set_phase(present && status.phase != STORAGED_USB_OFF ? STORAGED_USB_DISCONNECTED : STORAGED_USB_OFF);
@@ -491,6 +496,8 @@ void storaged_usb(bool attached) {
 	if (present != attached) {
 		generation++;
 		present = attached;
+		if (attached)
+			status.disks = share_disks;
 		if (!running)
 			set_phase(STORAGED_USB_OFF);
 		start_worker();
@@ -514,11 +521,27 @@ void storaged_usb_get(struct storaged_usb_status *out) {
 int storaged_usb_action(enum storaged_usb_action action) {
 	int ret = -EAGAIN;
 	pthread_mutex_lock(&lock);
-	if (action != STORAGED_USB_DISCONNECT && action != STORAGED_USB_SYNC)
-		ret = -EINVAL;
-	else if (started && (status.phase == STORAGED_USB_CONNECTED ||
-	        (action == STORAGED_USB_DISCONNECT &&
-	                (status.phase == STORAGED_USB_LISTING || status.phase == STORAGED_USB_RECONNECTING)))) {
+	bool change_adb = action == STORAGED_USB_ADB_ON || action == STORAGED_USB_ADB_OFF;
+	bool change_disks = action == STORAGED_USB_DISCONNECT || action == STORAGED_USB_DISKS_ON;
+	bool on = action == STORAGED_USB_ADB_ON || action == STORAGED_USB_DISKS_ON;
+	if (change_adb && !status.has_adb) {
+		ret = -ENOTSUP;
+	} else if (started && (change_adb || change_disks) &&
+	        status.phase != STORAGED_USB_FINISHING && status.phase != STORAGED_USB_SAVING) {
+		if (change_disks)
+			share_disks = on;
+		bool *enabled = change_adb ? &status.adb : &status.disks;
+		if (*enabled != on) {
+			*enabled = on;
+			if (running)
+				wanted = action;
+			else
+				start_worker();
+			usb_publish(&status);
+		}
+		ret = 0;
+	} else if (started && action == STORAGED_USB_SYNC && status.phase == STORAGED_USB_CONNECTED &&
+	        !wanted) {
 		wanted = action;
 		ret = 0;
 	}

@@ -11,10 +11,13 @@
 bool platform_usb_serial(char serial[PLATFORM_USB_SERIAL_SIZE]);
 
 /* Single USB worker. A reset invalidates all transfers of the current command. serial may be NULL
- * and must stay valid until usb_stop(). Zero units selects the debug bridge instead of disks. */
-bool usb_start(unsigned units, const char *serial);
+ * and must stay valid until usb_stop(). Zero units omits the disk interface. */
+bool usb_start(unsigned units, bool adb, const char *serial);
+int usb_adb_read(void *data, unsigned capacity);
+bool usb_adb_send(const void *data, unsigned size);
 void usb_stop(void);
 bool usb_configured(void);
+unsigned usb_session_id(void);
 /* The host gave the phone up with the cable in: SET_CONFIGURATION 0, as Linux's "Safely remove". */
 bool usb_deconfigured(void);
 /* Wait for a control interrupt or the next bulk/cable poll. */

@@ -14,43 +14,54 @@ const char *adb_model(void) {
 	platform_board_device(&dev);
 	return dev.model;
 }
-static atomic_bool usb_enabled;
 #ifdef FW89_ADB_USB
 struct usb_buffer {
-	bool (*attached)(void);
 	unsigned pos, len;
+	bool busy;
 	uint8_t bytes[64];
 };
 static int usb_input(void *ctx, void *buf, size_t n, int timeout) {
 	struct usb_buffer *u = ctx;
 	(void)timeout;
-	if (!u->attached())
-		return -1;
 	if (!u->len) {
-		int k = usb_command(u->bytes, sizeof u->bytes);
+		int k = usb_adb_read(u->bytes, sizeof u->bytes);
 		if (k < 0)
 			return -1;
-		if (!k) {
-			usb_wait();
+		if (!k)
 			return 0;
-		}
 		u->pos = 0;
 		u->len = k;
 	}
 	if (n > u->len)
 		n = u->len;
+	u->busy = true;
 	memcpy(buf, u->bytes + u->pos, n);
 	u->pos += n;
 	u->len -= n;
 	return n;
 }
 static bool usb_output(void *ctx, const void *p, size_t n) {
-	(void)ctx;
-	return usb_send(p, n) && (n % 64 || usb_send(p, 0));
+	struct usb_buffer *u = ctx;
+	u->busy = true;
+	return usb_adb_send(p, n) && (n % 64 || usb_adb_send(p, 0));
 }
-static void usb_client(bool (*attached)(void)) {
-	struct usb_buffer u = {.attached = attached};
-	adb_run((struct adb_io){&u, usb_input, usb_output, false, adb_model()});
+static bool usb_client(bool active) {
+	static struct usb_buffer u;
+	static unsigned generation;
+	if (!active || generation != usb_session_id()) {
+		adb_usb_poll(NULL);
+		u.pos = u.len = 0;
+		if (!active)
+			return false;
+		generation = usb_session_id();
+	}
+	u.busy = false;
+	adb_usb_poll(&(struct adb_io){&u, usb_input, usb_output, false, adb_model()});
+	return u.busy;
+}
+
+void adb_usb_init(void) {
+	storaged_usb_debug(usb_client);
 }
 #endif
 #ifdef FW89_ADB_PAN
@@ -207,6 +218,12 @@ bool adb_verify(uint8_t token[20], const uint8_t sig[256]) {
 #endif
 int adb_control(int argc, char **argv) {
 	if (argc == 1 || (argc == 2 && !strcmp(argv[1], "status"))) {
+		bool usb_enabled = false;
+#ifdef FW89_ADB_USB
+		struct storaged_usb_status status;
+		storaged_usb_get(&status);
+		usb_enabled = status.adb;
+#endif
 		printf("adb: usb=%d pan=%d\n", (int)usb_enabled,
 #ifdef FW89_ADB_PAN
 		        (int)enabled
@@ -220,9 +237,11 @@ int adb_control(int argc, char **argv) {
 #ifdef FW89_ADB_USB
 		if (!strcmp(argv[1], "usb")) {
 			bool on = !strcmp(argv[2], "on");
-			usb_enabled = on;
-			storaged_usb_debug(on ? usb_client : NULL);
-			printf("adb: USB %s (next attach)\n", argv[2]);
+			if (storaged_usb_action(on ? STORAGED_USB_ADB_ON : STORAGED_USB_ADB_OFF) < 0) {
+				printf("adb: USB busy\n");
+				return 1;
+			}
+			printf("adb: USB %s\n", argv[2]);
 			return 0;
 		}
 #endif

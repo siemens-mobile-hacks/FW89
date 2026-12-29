@@ -28,7 +28,7 @@ OLD_CONNECTOR = ('s75', *SGOLD)  # the stocks release the serial lines and signa
 
 
 class Host:
-    def __init__(self, port, adb=False):
+    def __init__(self, port, adb=False, disks=True):
         self.seq = 0
         deadline = time.monotonic() + 60
         while True:
@@ -46,14 +46,22 @@ class Host:
         dev = self.read(312)
         bus, num = struct.unpack_from('!II', dev, 288)
         self.device = (bus << 16) | num
-        config = self.transfer(0, 32, struct.pack('<BBHHH', 0x80, 6, 0x0200, 0, 32))
-        assert config[14:17] == bytes((0xff, 0x42, 1) if adb else (8, 6, 0x50)), config
+        length = 55 if adb else 32
+        config = self.transfer(0, length, struct.pack('<BBHHH', 0x80, 6, 0x0200, 0, length))
+        assert config[14:17] == bytes((8, 6, 0x50) if disks else (0xff, 0x42, 1)), config
+        self.interfaces = config[4]
         self.out_ep, in_addr = config[20], config[27]
         assert (self.out_ep, in_addr) == (2, 0x81)
         self.in_ep = in_addr & 0x0f
         self.transfer(0, b'', struct.pack('<BBHHH', 0, 9, 1, 0, 0))
-        if adb:
+        if not disks:
+            assert config[4] == 1
             return
+        if adb:
+            assert config[2:5] == bytes((55, 0, 2)), config
+            assert config[34:40] == bytes((1, 0, 2, 0xff, 0x42, 1)), config
+            self.adb_out, self.adb_in = config[43], config[50] & 15
+            assert (self.adb_out, self.adb_in) == (4, 3)
         self.max_lun = self.transfer(0, 1, struct.pack('<BBHHH', 0xa1, 0xfe, 0, 0, 1))[0]
 
     def read(self, n):
@@ -416,7 +424,7 @@ def check_attach(trace, board):
 
 
 def check_app(phone, port, connector):
-    """The phone's USB screen: Sync now connects again, Disconnect lasts until the cable is out."""
+    """The phone's USB screen: Sync now connects again, disk sharing can stop independently."""
     keys = role_keys(phone.a.board)
     pos = len(phone.serial())
     subprocess.run([sys.executable, ROOT / 'tools/emu/emu.py', 'serial', phone.name, '--send',
@@ -434,6 +442,7 @@ def check_app(phone, port, connector):
     emu.key(phone.name, keys['center'])
     phone.wait(pos, 'ui: shown usb/usb')
     emu.key(phone.name, keys['down'])
+    emu.key(phone.name, keys['down'])
     emu.key(phone.name, keys['center'])
     pos += phone.wait(pos, 'usb: data saved').end()
     pos += phone.wait(pos, 'usb: detached').end()
@@ -445,21 +454,46 @@ def check_app(phone, port, connector):
         emu.phone_sleep(phone.name, 1)
         pos = len(phone.serial())
         emu.key(phone.name, keys['up'])
+        emu.key(phone.name, keys['up'])
         emu.key(phone.name, keys['center'])
         phone.wait(pos, 'usb: detached')
     finally:
         host.sock.close()
     emu.phone_sleep(phone.name, 4)
-    assert 'usb: pull-up requested' not in phone.serial()[pos:], 'connected again by itself'
+    phone.wait(pos, 'usb: ADB attached')
     assert {k.lower() for k in phone.ls('/data')} >= {'synced.txt', 'usbtest.txt'}
     pos = len(phone.serial())
     emu.monitor(phone.name, connector + 'data-cable')
     emu.phone_sleep(phone.name, 2)
     emu.monitor(phone.name, connector + 'usb-cable')
-    phone.wait(pos, 'usb: pull-up requested')
-    emu.monitor(phone.name, connector + 'data-cable')
-    phone.wait(pos, 'usb: detached')
-    print('usb: Sync now and Disconnect on the phone passed')
+    phone.wait(pos, 'usb: ADB attached')
+    host = Host(port, disks=False)
+    try:
+        phone.wait(pos, 'ui: shown usb/usb')
+        emu.phone_sleep(phone.name, 1)
+        pos = len(phone.serial())
+        emu.key(phone.name, keys['center'])
+        phone.wait(pos, 'usb: detached')
+    finally:
+        host.sock.close()
+    # Change ADB with the phone keys. The storage disk must return in both configurations.
+    for step, interfaces in enumerate((2, 1, 2)):
+        host = Host(port, adb=interfaces == 2)
+        try:
+            assert host.interfaces == interfaces
+            host.ready(DATA)
+            emu.phone_sleep(phone.name, 1)
+            pos = len(phone.serial())
+            if step == 2:
+                emu.monitor(phone.name, connector + 'data-cable')
+            else:
+                if step == 0:  # The list keeps focus on ADB after reconnecting.
+                    emu.key(phone.name, keys['down'])
+                emu.key(phone.name, keys['center'])
+            phone.wait(pos, 'usb: detached')
+        finally:
+            host.sock.close()
+    print('usb: Sync now, ADB alone and sharing again on the phone passed')
 
 
 def lend_card(phone, port, connector, name, safely=False):
@@ -608,10 +642,10 @@ def run(a, flash, card):
             return
         port = usb_ip_port(a.name)
         check_disks(phone, port, card)
-        # Every disk ejected ends the connection, and it stays ended with the cable in.
+        # Eject ends sharing while ADB reconnects on its own.
         ended = phone.wait(0, 'usb: detached').end()
         emu.phone_sleep(a.name, 3)
-        assert 'usb: pull-up requested' not in phone.serial()[ended:]
+        phone.wait(ended, 'usb: ADB attached')
         emu.monitor(a.name, connector + 'data-cable')
         emu.phone_sleep(a.name, 1)
         for path in (('/card', '/data') if card else ('/data',)):

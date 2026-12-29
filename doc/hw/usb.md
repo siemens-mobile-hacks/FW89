@@ -28,7 +28,11 @@ The example and its USB library sources match FW89's BSP at 8c288420.
   and the S75 [connector](board-s75.md). All phones restore the saved connector settings on detach.
 * Use the BSP's `usb_msc_start` for the mass storage descriptors and the
   shared control path in `lib/usb-cdc-acm.c`. The default bulk endpoints
-  are IN 1 and OUT 2 (slots 2 and 3). Read each slot's byte count and
+  are IN 1 and OUT 2 (slots 2 and 3). With both functions enabled, FW89 uses
+  IN 3 and OUT 4 for ADB, with 64-byte FIFOs at offsets 0x10 and 0x18 in the
+  controller's FIFO units. EP0 uses a 64-byte FIFO and advertises a 64-byte
+  packet so the composite configuration fits in one reply. See [ADB](../adb.md#usb).
+  Read each slot's byte count and
   commit only short packets. A full IN packet drains when the slot has
   64 bytes free again. Finish CONFIG writes before filling the FIFO, as a
   host IN can change its data toggle immediately. FW89 uses programmed I/O

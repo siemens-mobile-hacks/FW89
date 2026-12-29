@@ -45,12 +45,13 @@ def exercise(adb, device, root):
     run('connect', device)
     assert b'EL71' in run('devices', '-l')
     assert b'sendrecv_v2_lz4' in run('features')
-    assert b'task list' in run('shell', 'ps')
+    assert run('shell', 'ps') == b'task list\n'
     run('shell', 'invalid', status=7)
     assert b'test log' in run('logcat', '-d')
     shell = subprocess.run([*adb, '-s', device, 'shell', '-tt'], input=b'ps\rexit\r',
                            capture_output=True, timeout=4)
-    assert b'task list' in shell.stdout, shell
+    assert shell.stdout == b'fw89$ ps\r\ntask list\r\nfw89$ exit\r\n', shell
+    assert run('exec-out', 'ps') == b'task list\n'
     with child(*adb, '-s', device, 'shell', 'fw89 dmesg -w') as logs:
         assert b'test log' in logs.stdout.readline()
         assert b'task list' in run('exec-out', 'ps')
@@ -71,6 +72,17 @@ def exercise(adb, device, root):
         folder = root / ('dir-' + device.split(':')[1])
         run('pull', str(dest.parent), str(folder))
         assert (folder / dest.name).read_bytes() == src.read_bytes()
+        nested = dest.parent / 'fw89var' / 'logs'
+        nested.mkdir(parents=True, exist_ok=True)
+        (nested / 'boot.txt').write_bytes(b'boot\n')
+        relative = str(dest.parent).lstrip('/') + '/fw89var'
+        assert b'logs' in run('ls', relative)
+        assert b'boot.txt' in run('ls', relative + '/logs/../logs')
+        tree = root / ('relative-' + device.split(':')[1])
+        run('pull', relative, str(tree))
+        assert (tree / 'logs' / 'boot.txt').read_bytes() == b'boot\n'
+        run('pull', relative + '/missing', str(tree), status=1)
+        assert b'task list' in run('shell', 'ps')
     for mode in ('forward', 'reverse'):
         with socket.socket() as s:
             s.bind(('127.0.0.1', 0))
@@ -146,6 +158,12 @@ def sync_checks(root):
             assert result.stdout.startswith(b'FAIL')
         return result.stdout
 
+    assert sync(packet(b'STAT', b'dev/null'))[:4] == b'STAT'
+    assert sync(packet(b'RECV', b'/dev/null')) == done
+    assert sync(packet(b'STAT', b'missing/' + b'x' * 600)) == b'STAT' + bytes(12)
+    assert sync(packet(b'LIST', b'missing/no-such-directory')) == b'DONE' + bytes(16)
+    sync(packet(b'SEND', b'relative,33188'), error=True)
+    sync(packet(b'SEND', b'/dev/null,33188'), error=True)
     legacy = packet(b'SEND', name + b',33188') + packet(b'DATA', b'old') + done
     assert sync(legacy + packet(b'RECV', name)) == b'OKAY' + bytes(4) + packet(b'DATA', b'old') + done
 

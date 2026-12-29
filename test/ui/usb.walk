@@ -37,6 +37,7 @@ wait 2500
 expect usb/usb
 shot connected
 key down
+key down
 key center
 saw usb sync
 usb finishing
@@ -47,9 +48,23 @@ usb reconnecting
 shot reconnecting
 usb connected unsaved=0
 key up
+key up
 key center
 saw usb disconnect
+usb adb
+shot adb
+key down
+key center
+saw usb adb-off
 usb disconnected
+key center
+saw usb adb-on
+usb adb
+key up
+key center
+saw usb share
+usb connected adb=0
+shot disks
 usb off
 expect home
 # The cable pulled with the app hidden: only a save with something to write shows it.
