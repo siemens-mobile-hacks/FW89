@@ -48,7 +48,7 @@ Name the evidence: a datasheet page, a bsp test validated on hardware, or stock-
 on real hardware.
 
 ## Minimal reproducer
-The exact commands. Prefer a bsp-style bare-metal test or a short FW89 debug build. Attach logs
+The exact commands. Prefer a bsp-style bare-metal test or a short FW89 build. Attach logs
 and screenshots under this folder (`<file>.assets/`).
 
 ## Effect on FW89

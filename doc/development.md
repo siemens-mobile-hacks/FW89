@@ -89,12 +89,12 @@ tools/fw89img/fw89img build-flash --board el71 --base "$FW89_FULLFLASH_EL71" \
 ## Building FW89
 
 ```sh
-python3 tools/fw89.py build --board el71             # release: build/el71/fw89-el71.img, .elf, .map
-python3 tools/fw89.py build --board sgold2-132x176 --debug  # the S75, S68, C81 image:
-                                                     # build/sgold2-132x176-debug/fw89-sgold2-132x176.img
-python3 tools/fw89.py build --board s75 --debug      # the same image, by one of its phones
-python3 tools/fw89.py build                          # every release image (--board is repeatable)
-python3 tools/fw89.py build release debug            # sets of images, several at once: release, debug, ram, bringup, all
+python3 tools/fw89.py build --board el71             # build/el71/fw89-el71.img, .elf, .map
+python3 tools/fw89.py build --board sgold2-132x176  # the S75, S68, C81 image:
+                                                     # build/sgold2-132x176/fw89-sgold2-132x176.img
+python3 tools/fw89.py build --board s75      # the same image, by one of its phones
+python3 tools/fw89.py build                          # every image (--board is repeatable)
+python3 tools/fw89.py build firmware            # sets of images, several at once: firmware, ram, bringup, all
 python3 tools/fw89.py build --board el71 --config nsh   # NuttX's NSH image: build/el71/nuttx-nsh.img
 python3 tools/fw89.py flash --board el71             # build/el71/flash.bin from $FW89_FULLFLASH_EL71
 python3 tools/fw89.py run --board el71 --seconds 20  # build, flash, boot, print the serial console
@@ -102,7 +102,7 @@ python3 tools/fw89.py run --board s75 --sdcard tmp/card/card  # with a memory ca
 python3 tools/fw89.py run --board el71 --data-dir tmp/data  # /data pre-loaded with the files in tmp/data
 python3 tools/fw89.py mkdata --board s75 --dir tmp/data --out tmp/data.img  # just the sieffs image of /data
 python3 tools/fw89.py flash --board el71 --blank-data  # /data erased: the first boot formats it
-python3 tools/fw89.py clean [--board el71] [--debug|--release]
+python3 tools/fw89.py clean [--board el71]
 ```
 
 - `build` prints only its steps, the `size` line and a summary (image bytes and share of the fw
@@ -128,7 +128,7 @@ python3 tools/fw89.py clean [--board el71] [--debug|--release]
   after `--` to QEMU, stops the instance at Ctrl-C or after `--seconds` (`--keep` leaves it
   running), and takes `--no-build`. The emulator keeps nothing the phone writes unless the instance
   is started with `emu.py start --rw`.
-- `flash` and `run` take `--base FILE` instead of the environment variable, and `--debug` and
+- `flash` and `run` take `--base FILE` instead of the environment variable, and
   `--config` like `build`. `flash` also takes `--package FILE` (an app package to preinstall) and
   `--no-default-packages`: installed images keep most apps and some libraries as packages in the
   apps area (`FW89_PACKAGED_APPS` in `CMakeLists.txt`, `OUT/packages/`), which `flash` preinstalls
@@ -163,13 +163,13 @@ near phone's, and the build and the phone's log say so ([hw/sgold-s66-dsp.md](hw
 and `sgold2-132x176` (S75, S68 and C81), both from `boards/images.toml`, and `sgold-132x176` (the S66's
 application). Each finds its phone at start ([architecture.md](architecture.md#3-boards)). Building by a phone's name
 builds the shared image, once, and then gives each of its phones its view of it in
-`build/<phone>[-debug]/`: `fw89-<phone>.img` and `.elf` (hard links to the image's),
+`build/<phone>/`: `fw89-<phone>.img` and `.elf` (hard links to the image's),
 `gen/flashmap.json` (the phone's own map, naming the image), the image's `gen/board.h` and
 `board.c`, and a file `image` with the image's name. `flash`, `run` and the emulator tests work on
-those. Two builds of one image wait for each other (`build/<image>[-debug].lock`). `flash` checks
+those. Two builds of one image wait for each other (`build/<image>.lock`). `flash` checks
 the phone's kept regions, per phone. NuttX's NSH image, the bare-metal image and the RAM-boot
 payloads are built per phone, each with board data of its own (`build/<phone>-nsh/gen/`,
-`build/<phone>/gen-bare/`, `build/<phone>-ram[-debug]/gen/`), so building them never changes a
+`build/<phone>/gen-bare/`, `build/<phone>-ram/gen/`), so building them never changes a
 phone's view. `--board s66` is the diagnostic shell, not the application.
 
 ### What `build` does
@@ -201,8 +201,7 @@ phone's view. `--board s66` is the diagnostic shell, not the application.
    in the export's `libs/`; `-T ld.script --entry=__start --gc-sections`, map in
    `OUT/fw89-<board>.map`.
 5. **Image:** `fw89img mkimage --flashmap OUT/gen/flashmap.json` flattens the ELF (what
-   `objcopy -O binary` would do) and fills in the header at 0x00–0xFF, with the debug flag for
-   `--debug`. The build fails if the image is larger than the fw region of `flashmap.json`. A shared
+   `objcopy -O binary` would do) and fills in the header at 0x00–0xFF, with the firmware metadata. The build checks the flash map. A shared
    image is made with its first phone's map; its header names the image, has hardware ID 0 and
    lists only the regions it places (fw and apps; header version 2), the same on each phone, so
    `build-flash` takes it with either phone's map.
@@ -245,7 +244,7 @@ header saying what it changes and why, and must be rebased when the NuttX pin mo
 | `0005-sieffs.patch` | `fs/sieffs/`: NuttX's binding of the sieffs driver (`CONFIG_FS_SIEFFS`, with the block layout, the volume's name, the piece size and the record index's size; `stat()` on a read-only volume reports no write permission, which the Files app reads), compiled from the copy of `third_party/sieffs`; `fs/Kconfig`, `fs/Makefile`, `fs/mount/fs_mount.c` | the phones' own file system on `/data`; the driver has no NuttX dependency and stays in its own repository |
 | `0006-arm-dataabort-fsr.patch` | `arch/arm`: the data abort handler of builds without `CONFIG_LEGACY_PAGING` prints FAR and FSR | it printed the PC alone, so a crash on the phone didn't say which address faulted or why |
 | `0007-rename-no-replace.patch` | `fs/vfs/fs_rename.c`: a mount point's `rename()` no longer removes a taken target before the file system's rename, which refuses it (`EEXIST`, `EISDIR`, `ENOTDIR`); a directory is never moved into its own subdirectory. `fs/fat`: a new name that finds the old entry itself (another case of the same name) renames it | the phones' firmware refuses a taken name and Files asks for another one; the removal also lost a file renamed to another case of its own name, on sieffs and FAT |
-| `0008-stack-overflow-report.patch` | `sched/sched/nxsched_checkstackoverflow.c`: a stack whose bottom `CONFIG_STACKCHECK_MARGIN` bytes were touched calls `up_stack_overflow()` instead of `DEBUGASSERT`; `STACKCHECK_MARGIN` may be set with `STACK_COLORATION` alone | release builds check too, and the panic names the thread |
+| `0008-stack-overflow-report.patch` | `sched/sched/nxsched_checkstackoverflow.c`: a stack whose bottom `CONFIG_STACKCHECK_MARGIN` bytes were touched calls `up_stack_overflow()` instead of `DEBUGASSERT`; `STACKCHECK_MARGIN` may be set with `STACK_COLORATION` alone | the panic names the thread |
 | `0009-fat-extents-pin.patch` | FAT `FIOC_FATEXTENTS` returns an open file's physical sector runs and pins its clusters against writes and truncation | RAM-boot paging reads `fw89.img` directly from sectors, so the pager can run while another thread owns the FAT lock ([ramboot.md](ramboot.md#demand-paging)) |
 | `0010-sgold-ffs.patch` | `fs/sieffs`: the SGOLD phones' layout (`layout=sgold`), writable only with `CONFIG_PMB887X_SGOLD_FULL`; `-EROFS` when the mount repairs fail | the S66's `/data` |
 | `0011-tun-release-pending.patch` | frees the packets still queued when a TUN device closes | Bluetooth PAN and GPRS open and close theirs |
@@ -271,7 +270,7 @@ header saying what it changes and why, and must be rebased when the NuttX pin mo
 | `0030-fat-listing-last-entry.patch` | `fs/fat`: `readdir()` gives the last entry of a folder without a free one behind it; a long name over 255 bytes of UTF-8 is listed by its short name, and removing or renaming by the short name takes the long one's entries along | a folder of 62 short names in a cluster of 2 KB listed 61 of them, and a copy left the last out; no file with 128 or more Cyrillic letters could be opened, copied or deleted |
 | `0031-sieffs-lock-priority.patch` | `fs/sieffs`: who holds a volume while a thread of higher priority waits runs at that one's priority | the log's or the music's writer, reclaiming a block of a full volume, held up the UI for as long as decoders and scans kept it from the CPU |
 | `0032-sieffs-write-by-piece.patch` | `fs/sieffs`: a write gives the volume free after each piece of the file; a seek to a place takes no lock | one 4 KB write on a full `/data` reclaimed blocks for 20 s, with the UI waiting for a read: its watchdog switched the phone off |
-| `0033-thread-run-time.patch` | debug builds report each context switch to the architecture (`up_thread_ran()`) | the CPU load sampled at the tick misses threads that wake at a tick and are done before the next |
+| `0033-thread-run-time.patch` | builds report each context switch to the architecture (`up_thread_ran()`) | the CPU load sampled at the tick misses threads that wake at a tick and are done before the next |
 | `0036-sieffs-write-protected.patch` | `fs/sieffs`: a write-protected file isn't opened for writing (`EACCES`); `chmod()` sets and clears the protection | the stock refuses it, and FAT does on the card; `chmod()` reported a change it didn't make |
 | `0037-fat-remove-write-protected.patch` | `fs/fat`: `unlink()` and `rmdir()` take a read-only entry | what a PC marked read-only stayed on the card, and every folder with it |
 | `0038-fat-keep-attributes.patch` | `fs/fat`: a file that is emptied or shortened keeps "hidden" and "system" | a PC showed the file |
@@ -302,34 +301,27 @@ and update the commit in [THIRD_PARTY.md](../THIRD_PARTY.md).
 
 | Path | What |
 |---|---|
-| `build/<image>/`, `-debug/` | a shared image's build (`sgold2-240x320`, `sgold2-132x176`, `sgold-132x176`): `fw89-<image>.elf`, `.img`, `.map`, `gen/`, `boardgen.log` |
-| `build/<phone>/`, `-debug/` | the phone's view of its image (`fw89-<phone>.img`, `.elf`, `gen/`, `image`) and its `flash.bin`; the bare-metal images (`fw89-bare`, `haltest`, …) with their own `gen-bare/` |
-| `build/<image>/nuttx-fw89/` | NuttX tree of the release build: `nuttx/`, `apps/`, `fw89/`, `export/`, `head.o`, `ld.script`, `tree.json` (what the tree was made from); `nuttx-fw89-debug/` in the debug folder |
+| `build/<image>/` | a shared image's build (`sgold2-240x320`, `sgold2-132x176`, `sgold-132x176`): `fw89-<image>.elf`, `.img`, `.map`, `gen/`, `boardgen.log` |
+| `build/<phone>/` | the phone's view of its image (`fw89-<phone>.img`, `.elf`, `gen/`, `image`) and its `flash.bin`; the bare-metal images (`fw89-bare`, `haltest`, …) with their own `gen-bare/` |
+| `build/<image>/nuttx-fw89/` | NuttX tree of the build: `nuttx/`, `apps/`, `fw89/`, `export/`, `head.o`, `ld.script`, `tree.json` (what the tree was made from); `nuttx-fw89/` in the debug folder |
 | `build/<image>/nuttx-fw89.log` | NuttX's configure and Make output |
 | `build/<image>/cmake/` | CMake build directory of the userland |
 | `build/<image>/phoneme/` | the Java VM |
 | `build/<phone>/nuttx-nsh/`, `nuttx-nsh.{elf,img,log}` | the NSH image (`--config nsh`) |
-| `build/<phone>-ram/`, `build/<phone>-ram-debug/` | RAM-boot builds (`--ram`, [ramboot.md](ramboot.md)): `fw89-<phone>.bin` (the `boot.sh` payload), `.elf`, `.map`; trees `nuttx-fw89-ram[-debug]/`; `fw89-bare.bin` from `--config bare --ram` |
+| `build/<phone>-ram/` | RAM-boot builds (`--ram`, [ramboot.md](ramboot.md)): `fw89-<phone>.bin` (the `boot.sh` payload), `.elf`, `.map`; trees `nuttx-fw89-ram/`; `fw89-bare.bin` from `--config bare --ram` |
 
-### Release and debug
+### Firmware configuration
 
-| | release | debug (`--debug`) |
-|---|---|---|
-| NuttX config | `configs/fw89` (`CONFIG_NDEBUG`; the stack margin check, 64 bytes) | `configs/fw89-debug`: assertions, error and warning output, the stack checks with a 256-byte margin ([debug-console.md](debug-console.md#stacks)) |
-| userland | `-Os -g -DNDEBUG` | `-Og -g -DFW89_DEBUG=1`; the SGOLD image `-Os`, to fit its 5.75 MiB of flash |
-| serial console | AT and OBEX only | the debug commands and NSH |
-| image header | | debug flag (bit 1) |
+Each screen and chip combination has one application image. The installed image includes the
+[console](debug-console.md), [ADB](adb.md), NSH, AT, OBEX and all services supported by the
+hardware. Treat physical access to the console as administrative access. USB ADB and the
+authenticated Bluetooth PAN listener require explicit activation.
 
-Both include `configs/common/base.defconfig` (every FW89 NuttX config), the boardgen fragment and
-`configs/common/fw89.defconfig`: init task `fw89_main`, message queues for lib/bus
-(`CONFIG_MQ_MAXMSGSIZE=64`, 64 preallocated messages; more come from the heap), procfs,
-`CONFIG_DEBUG_OPT_UNUSED_SECTIONS` so `--gc-sections` drops unused NuttX code. NuttX is `-Os`
-in both. Every config uses NuttX's own libm (`CONFIG_LIBM`), so `<math.h>` is in the export:
-the default would link newlib's libm, whose header the userland can't see.
-
-Telephony, Java, Bluetooth and the rest are not build options: every image of a chip family has all
-the family supports. The SGOLD image has no Bluetooth or USB drive
-([sgold-parity.md](sgold-parity.md)).
+NuttX uses `-Os`, assertions, warnings, error output, stack colouring and a 256-byte stack
+margin. Userland uses `-Og -g` on SGOLD2 and `-Os -g` on SGOLD to fit its code region.
+`FW89_DIAGNOSTICS` enables console services on application targets. The 8 MiB SGOLD cable
+targets retain their separate resource limits. See [RAM boot](ramboot.md) and
+[SGOLD support](sgold-parity.md).
 
 ### Compiler flags and layers
 
@@ -371,7 +363,7 @@ the family supports. The SGOLD image has no Bluetooth or USB drive
   code, add the target to `FW89_ARM_CODE`. It also needs a row in
   [../THIRD_PARTY.md](../THIRD_PARTY.md).
 - **Codecs:** `third_party/codecs/` is added before the layers and all its targets are compiled as
-  ARM, at `-O2 -fwrapv` in release and debug (`FW89_CODEC_FLAGS`). Those in C++ are built with
+  ARM, at `-O2 -fwrapv` in firmware (`FW89_CODEC_FLAGS`). Those in C++ are built with
   `-std=gnu++17 -fno-exceptions -fno-rtti -fno-threadsafe-statics` and the same `-nostdinc`
   headers; they use no C++ runtime and the image still links as C
   ([audiod-decoders.md](audiod-decoders.md#in-the-firmware-build)).
@@ -396,7 +388,7 @@ The build needs the Osmocom sources and stops with a hint without them:
 
 ```sh
 python3 tools/telephony/fetch_osmocom.py                      # sources into build/osmocom-src/
-python3 tools/fw89.py run --board el71 --debug --seconds 45   # registers on the emulator's cell
+python3 tools/fw89.py run --board el71 --seconds 45   # registers on the emulator's cell
 ```
 
 The script takes libosmocore, libosmo-gprs and osmocom-bb shallowly at the commits pinned in it and in
@@ -486,7 +478,7 @@ don't have.
 
 ## RAM boot
 
-`tools/fw89.py build --ram [--debug]` and `--config bare --ram` build payloads that are loaded over the
+`tools/fw89.py build --ram` and `--config bare --ram` build payloads that are loaded over the
 serial cable into SDRAM and run without flashing FW89. Build options, the guarantees, what they
 write, the command lines and the hardware steps are in [ramboot.md](ramboot.md); the boot ROM and
 preloader facts in [hw/uart-boot.md](hw/uart-boot.md); the staged procedure for real phones in
@@ -495,12 +487,11 @@ preloader facts in [hw/uart-boot.md](hw/uart-boot.md); the staged procedure for 
 ### Flash installs
 
 SGOLD2 builds publish one compact `FW89_<PHONE>_From_0008.bin` under each phone's build directory
-(debug builds: `build/<phone>-debug/`). See [SGOLD2 flash installs](install.md) for setup,
+(builds: `build/<phone>/`). See [SGOLD2 flash installs](install.md) for setup,
 filenames, offsets and readback. The two phones sharing an image can have different erase block
 sizes. RAM and diagnostic builds do not publish these files.
 
-For the S66 application, use `--board sgold-132x176` and the [separate S66 kit](s66-flasher.md); with
-`--debug` it has the debug console, without the commands for chips only SGOLD2 has.
+For the S66 application, use `--board sgold-132x176` and the [separate S66 kit](s66-flasher.md). It has the debug console, without the commands for chips only SGOLD2 has.
 
 ### Docker kit builds
 
@@ -540,14 +531,13 @@ tests, or run the native workflow below for those tests.
 `tools/kit.py` rebuilds every image the owner uses in one go, from a committed tree, into the kit
 folder (default `../FW89-hw`). The default run updates RAM, flash and emulator files for all
 supported phones.
-- **RAM boot:** `<board>/fw89-<board>-debug.bin` (S68: also `fw89-s68-cs2.bin`; S66: the release
+- **RAM boot:** `<board>/fw89-<board>.bin` (S68: also `fw89-s68-cs2.bin`; S66: the
   application payload `s66/fw89-s66-app.bin`). None for the E71 and the C81: they are only flashed, the E71 with
   `e71.sh` in the kit (both 64 MiB chips, 0020:8819 and 0089:887E).
 - **Memory card** (only with `--sdcard`): `sdcard/<board>/fw89.img`, the same payload, keeping the
   image it replaces as `fw89-previous.img`. Only the EL71 and S75 have the stock patch that boots it
   (`vkp/`).
-- **Flash** files go in `flasher/<image>/`: debug images unless `--release` is given; the S66 always
-  uses release. A shared image's install is two files, always written together
+- **Flash** files go in `flasher/<image>/`. A shared image's install is two files, always written together
   ([install.md](install.md#the-apps-area-file-d111)): the core, the image itself,
   `FW89-<revision>_<PHONES>_From_0008.bin`, written at 0x80000; and the apps area,
   `FW89-<revision>_<PHONES>_Apps1_From_<addr>.bin`, the preinstalled packages and otherwise erased,
@@ -573,7 +563,7 @@ Git hash at the start of the run, and `-dirty` for local edits (`--allow-dirty`)
 
 Up to 16 targets build at once (`--jobs N`), each with a share of the CPUs. Fresh trees reuse
 Git archives under `build/nuttx-archives/` keyed by submodule commit. The kit builds each shared
-debug image once. The emulator tests then cover RAM boot on the EL71, S75 and S68, card boot on the
+image once. The emulator tests then cover RAM boot on the EL71, S75 and S68, card boot on the
 EL71 and S75 with `--sdcard`, and the S66 full image; a failure is retried once alone. The kit
 installs passing boards, publishes flash files only if all selected boards passed, updates the
 checksums and writes `BUILD.txt`. Logs are in `build/kit/logs/`.

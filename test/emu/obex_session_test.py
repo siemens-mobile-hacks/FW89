@@ -272,7 +272,7 @@ def reopen(phone, model):
 
 
 def check(a):
-    build = ROOT / 'build' / f'{a.board}-debug'
+    build = ROOT / 'build' / a.board
     name = a.name or f'obex-session-{a.board}'
     flash = build / f'{name}.flash.bin'
     work = ROOT / 'build' / f'{name}-work'
@@ -280,7 +280,7 @@ def check(a):
     base = os.environ[f'FW89_FULLFLASH_{a.board.upper()}']
     flashmap = build / 'gen/flashmap.json'
     if not a.no_build:
-        run(FW89 + ['build', '--board', a.board, '--debug'])
+        run(FW89 + ['build', '--board', a.board])
     run([FW89IMG, 'build-flash', '--flashmap', flashmap, '--base', base, '--image',
          build / f'fw89-{a.board}.img', '--out', flash, *data_image.args(a.board, flashmap)])
     a.name = name

@@ -48,7 +48,7 @@ def install_default_packages(board, flash, flashmap):
     image = flashmap.parent.parent / f'fw89-{board}.img'
     whole = bytearray(flash.read_bytes())
     files = fw89.write_apps_image(fmap, image, str(flash.with_name(f'{flash.stem}-apps{{n}}.bin')),
-                                  bytes(whole), fw89.default_packages(board, True))
+                                  bytes(whole), fw89.default_packages(board))
     for start, data, path in files:
         at = start - fmap['flash']['base']
         whole[at:at + len(data)] = data

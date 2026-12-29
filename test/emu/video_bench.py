@@ -8,7 +8,7 @@
                           [--no-memory-timing] [--dsp-decoders N] [--list]
 
 Makes the benchmark clips with the host's ffmpeg (synthetic sources only, cached in
-build/video-bench/clips), puts them on a FAT32 card, boots the debug image with
+build/video-bench/clips), puts them on a FAT32 card, boots the image with
 PMB887X_MEMORY_TIMING=1 and plays each clip to its end. For each clip it prints one line:
 
   bench: CLIP ui=<pictures> decoded=<n> dropped=<n> skipped=<n> ms=<active> ui_fps=<f>
@@ -448,10 +448,10 @@ def main():
     if not a.no_memory_timing:
         os.environ['PMB887X_MEMORY_TIMING'] = '1'
     if not a.no_build:
-        uidemo.run([sys.executable, ROOT / 'tools/fw89.py', 'build', '--board', a.board, '--debug'])
+        uidemo.run([sys.executable, ROOT / 'tools/fw89.py', 'build', '--board', a.board])
     if not own:
         make_clips(names)
-    work = ROOT / 'build' / f'{a.board}-debug' / f'video-bench-{name}'
+    work = ROOT / 'build' / a.board / f'video-bench-{name}'
     (work / 'clips').mkdir(parents=True, exist_ok=True)
     for f in (work / 'clips').iterdir():
         f.unlink()
@@ -472,11 +472,11 @@ def main():
         (work / 'data' / 'fw89var' / 'fw89-test.cfg').write_text(
             f'audio.dsp_decoders = {a.dsp_decoders}\n')
         data = ['--data-dir', work / 'data', '--no-samples']
-    uidemo.run([sys.executable, ROOT / 'tools/fw89.py', 'flash', '--board', a.board, '--debug',
+    uidemo.run([sys.executable, ROOT / 'tools/fw89.py', 'flash', '--board', a.board,
                 '--base', Path(base).resolve(), *data, '--out', flash])
     card = work / 'card.img'
     video_test.make_card(card, work / 'clips')
-    elf = ROOT / f'build/{a.board}-debug/fw89-{a.board}.elf'
+    elf = ROOT / f'build/{a.board}/fw89-{a.board}.elf'
     syms = symbols(elf) if a.profile else None
     yuv, a.yuv = a.yuv, False
     v = video_test.Video(a, name)

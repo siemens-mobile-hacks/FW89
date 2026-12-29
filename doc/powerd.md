@@ -988,7 +988,7 @@ What kept the phone awake, the routine, the sleeps that ended late or were given
 
 ## Debug
 
-Debug builds only:
+Builds only:
 - `fw89 powerd status | fake-mv MV|off | fake-charger none|charger|usb|off |
   fake-temp DK|fail|off | fake-events BITS | set brightness|backlight|autolock|erase-suspend N | load |
   charge-log | vibrate STRENGTH MS` (`services/init/src/power_cmd.c`). A faked voltage restarts the

@@ -574,7 +574,7 @@ def main():
         os.environ['PMB887X_MEMORY_TIMING'] = '1'
     fw89 = [sys.executable, ROOT / 'tools/fw89.py']
     if not a.no_build:
-        run(fw89 + ['build', '--board', a.board, '--debug'])
+        run(fw89 + ['build', '--board', a.board])
     failures = []
     with tempfile.TemporaryDirectory(prefix='fw89-play-', dir=ROOT / 'build') as tmp:
         tmp = Path(tmp)
@@ -582,7 +582,7 @@ def main():
             (tmp / d).mkdir()
         (tmp / 'card/fw89-test.cfg').write_text(a.cfg.replace(';', '\n') + '\n')
         files = fixtures(a.board, a.kinds.split(','), a.seconds, tmp, a.handover)
-        run(fw89 + ['flash', '--board', a.board, '--debug', '--base',
+        run(fw89 + ['flash', '--board', a.board, '--base',
                     os.environ[f'FW89_FULLFLASH_{a.board.upper()}'], '--out', tmp / 'flash.bin',
                     '--data-dir', tmp / 'data'])
         if a.output not in WIRELESS:

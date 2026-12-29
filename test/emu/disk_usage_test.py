@@ -75,13 +75,13 @@ def main():
     base = os.environ.get(f'FW89_FULLFLASH_{a.board.upper()}')
     if not base:
         sys.exit(f'disk_usage_test: set FW89_FULLFLASH_{a.board.upper()}')
-    work = ROOT / f'build/{a.board}-debug/disk-usage-test'
+    work = ROOT / f'build/{a.board}/disk-usage-test'
     if not a.no_build:
-        uidemo.run([sys.executable, ROOT / 'tools/fw89.py', 'build', '--board', a.board, '--debug'])
+        uidemo.run([sys.executable, ROOT / 'tools/fw89.py', 'build', '--board', a.board])
     shutil.rmtree(work, ignore_errors=True)
     work.mkdir(parents=True)
     flash = work / 'flash.bin'
-    uidemo.run([sys.executable, ROOT / 'tools/fw89.py', 'flash', '--board', a.board, '--debug',
+    uidemo.run([sys.executable, ROOT / 'tools/fw89.py', 'flash', '--board', a.board,
                 '--base', Path(base).resolve(), '--out', flash])
     manifest = files_test.make_card(work / 'card.img')
     run = Run(a, name, manifest)

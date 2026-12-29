@@ -274,7 +274,7 @@ the encoder is in `decoder`. `ring` is the least decoded sound that was ready an
 read of the file, in ms. The end of every link logs `bluetooth: the link was up for N ms, opened by the
 <peer|phone>; the peer looked for 110b- 1106+ channels 01+ 19-`: the services it asked for over SDP
 (four hexadecimal digits, `0100` for all of L2CAP) and the L2CAP channels it tried to open, `+` if FW89
-had them. A debug build adds `audiod: threads name=percent …`, the busiest threads of that time
+had them. A build adds `audiod: threads name=percent …`, the busiest threads of that time
 (NuttX patch 0030).
 
 Not known: whether the real controller sleeps between sniff intervals, and whether it sleeps on an
@@ -292,7 +292,7 @@ pins' prior settings, then the time to CTS. Any transport failure (no CTS,
 PMIC write, transmit stall, framing or overrun) logs `bt: dump` lines with
 the byte counters, USART1 registers, pin registers and OUTPORT. The
 service logs each setup step, any HCI status code or non-H4 bytes, and the
-final error. Every start ends with one line, in the release image's
+final error. Every start ends with one line, in the image's
 `dmesg.log` too: `bluetooth: controller ready board=<b> address=<factory|controller>
 hci=<v> rev=<r> lmp=<v> sub=<s> mfr=<m> baud=<rate> sleep=<on|refused|failed>` (HCI Read Local
 Version; `unknown` if the controller refuses it; mfr 13 is Texas Instruments) or `bluetooth:
@@ -300,7 +300,7 @@ start failed board=<b>
 step=<transport|hci-reset|baud|benchmark|service-pack|factory-address|read-buffers|read-address|write-name|write-class|inquiry-activity|page-timeout|write-scan|sleep-mode>
 error=<-errno>`, after the transport's own `bt:` lines (`bt: no CTS …` and
 the `bt: dump` registers). `fw89 bt on|off|status|dump` drives the same
-service from the debug console (debug images only).
+service from the debug console (images only).
 
 ## Stock EL71 v45 start, traced in the emulator
 
@@ -468,7 +468,7 @@ After the vendor command completes, FW89 changes the divider with the FIFO
 empty and verifies communication by reading the controller address. If normal
 startup fails, it resets the controller and retries at 921600, then at 115200. At FPI1 = 52 MHz
 the divider input is 3.25 MHz. BG = 0 and FDV = 0 (unity) reach that ceiling.
-Use `fw89 bt bench BAUD` with Bluetooth off in a debug build. Turn it off
+Use `fw89 bt bench BAUD` with Bluetooth off in a build. Turn it off
 between rates. The benchmark writes and reads back 32 full 248-byte local
 names and restores the board name. Guest elapsed milliseconds for 15,872
 verified payload bytes in the emulator were as follows.

@@ -333,6 +333,7 @@
 .rodata - src/libavcodec/h264_cavlc.c.obj .rodata.total_zeros_bits 0xe550 268
 .rodata - src/libavcodec/h264_cavlc.c.obj .rodata.total_zeros_len 0xe65c 268
 .rodata - src/libavcodec/h264_cavlc.c.obj .rodata.zeromv 0xe3b0 8
+.rodata - src/libavcodec/h264_direct.c.obj .rodata.ff_h264_pred_direct_motion.str1 0x47520 52
 .rodata - src/libavcodec/h264_direct.c.obj .rodata.scan8 0xea80 56
 .rodata - src/libavcodec/h264_loopfilter.c.obj .rodata.alpha_table 0xee38 164
 .rodata - src/libavcodec/h264_loopfilter.c.obj .rodata.bS3 0xeafc 12
@@ -357,6 +358,7 @@
 .rodata - src/libavcodec/h264_ps.c.obj .rodata.ff_h264_decode_seq_parameter_set.str1 0xefd4 36
 .rodata - src/libavcodec/h264_ps.c.obj .rodata.level_max_dpb_mbs 0xeff8 136
 .rodata - src/libavcodec/h264_refs.c.obj .rodata.ff_h264_execute_ref_pic_marking 0xf12c 12
+.rodata - src/libavcodec/h264_refs.c.obj .rodata.remove_short_at_index.str1 0x47554 52
 .rodata - src/libavcodec/h264_sei.c.obj .rodata.ff_h264_sei_stereo_mode 0xf1f0 12
 .rodata - src/libavcodec/h264_sei.c.obj .rodata.ff_h264_sei_stereo_mode.str1 0xf138 184
 .rodata - src/libavcodec/h264_sei.c.obj .rodata.sei_num_clock_ts_table 0xf1fc 16
@@ -367,7 +369,7 @@
 .rodata - src/libavcodec/h264_slice.c.obj .rodata.field_scan8x8 0xf314 72
 .rodata - src/libavcodec/h264_slice.c.obj .rodata.field_scan8x8_cavlc 0xf2cc 72
 .rodata - src/libavcodec/h264_slice.c.obj .rodata.get_pixel_format.isra 0xf24c 12
-.rodata - src/libavcodec/h264_slice.c.obj .rodata.h264_frame_start.str1 0xf20c 64
+.rodata - src/libavcodec/h264_slice.c.obj .rodata.h264_frame_start.str1 0x47588 108
 .rodata - src/libavcodec/h264_slice.c.obj .rodata.scan8 0xf374 56
 .rodata - src/libavcodec/h264_slice.c.obj .rodata.zigzag_scan8x8_cavlc 0xf284 72
 .rodata - src/libavcodec/h264data.c.obj .rodata.ff_h264_b_mb_type_info 0xf774 96
@@ -1460,7 +1462,7 @@
 .text - src/libavcodec/h264_cavlc.c.obj .text.unlikely.ff_h264_decode_init_vlc 0x28298 1096
 .text - src/libavcodec/h264_direct.c.obj .text.ff_h264_direct_dist_scale_factor 0x2ce00 300
 .text - src/libavcodec/h264_direct.c.obj .text.ff_h264_direct_ref_list_init 0x2cf2c 748
-.text - src/libavcodec/h264_direct.c.obj .text.ff_h264_pred_direct_motion 0x2d218 5216
+.text - src/libavcodec/h264_direct.c.obj .text.ff_h264_pred_direct_motion 0x3b04 5408
 .text - src/libavcodec/h264_direct.c.obj .text.fill_colmap 0x2cc50 432
 .text - src/libavcodec/h264_direct.c.obj .text.get_scale_factor 0x2cb8c 196
 .text - src/libavcodec/h264_loopfilter.c.obj .text.check_mv 0x2e678 504
@@ -1524,16 +1526,16 @@
 .text - src/libavcodec/h264_refs.c.obj .text.ff_h264_decode_ref_pic_list_reordering 0x43614 236
 .text - src/libavcodec/h264_refs.c.obj .text.ff_h264_decode_ref_pic_marking 0x43ec0 392
 .text - src/libavcodec/h264_refs.c.obj .text.ff_h264_execute_ref_pic_marking 0x437c0 1792
-.text - src/libavcodec/h264_refs.c.obj .text.ff_h264_remove_all_refs 0x43700 192
+.text - src/libavcodec/h264_refs.c.obj .text.ff_h264_remove_all_refs 0x1051d8 220
 .text - src/libavcodec/h264_refs.c.obj .text.get_bits 0x42570 108
 .text - src/libavcodec/h264_refs.c.obj .text.get_bits1 0x425dc 56
 .text - src/libavcodec/h264_refs.c.obj .text.get_ue_golomb_31 0x42614 128
 .text - src/libavcodec/h264_refs.c.obj .text.get_ue_golomb_long 0x42910 172
 .text - src/libavcodec/h264_refs.c.obj .text.mismatches_ref.isra 0x42860 68
 .text - src/libavcodec/h264_refs.c.obj .text.pic_as_field 0x42694 88
-.text - src/libavcodec/h264_refs.c.obj .text.remove_long.isra 0x42814 76
+.text - src/libavcodec/h264_refs.c.obj .text.remove_long.isra 0x105168 112
 .text - src/libavcodec/h264_refs.c.obj .text.remove_short 0x428a4 108
-.text - src/libavcodec/h264_refs.c.obj .text.remove_short_at_index 0x42778 80
+.text - src/libavcodec/h264_refs.c.obj .text.remove_short_at_index 0x1050e4 132
 .text - src/libavcodec/h264_refs.c.obj .text.split_field_copy.isra 0x429bc 136
 .text - src/libavcodec/h264_refs.c.obj .text.unreference_pic 0x427c8 76
 .text - src/libavcodec/h264_sei.c.obj .text.ff_h264_sei_decode 0x443f8 1448

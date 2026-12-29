@@ -20,7 +20,7 @@ that misses can write a changed line of SDRAM back at that moment. The emulator 
 
 ## Minimal reproducer
 
-In a debug image, read SDRAM between SELFREN and SELFREX, for example by moving the STM reads of
+In an image, read SDRAM between SELFREN and SELFREX, for example by moving the STM reads of
 `wait_6m5()` in `hal/src/boot/clock.c` to a variable in SDRAM, then run
 `tools/emu/haltest.py --board el71 --suite boot --suite clock`. The emulator runs on.
 

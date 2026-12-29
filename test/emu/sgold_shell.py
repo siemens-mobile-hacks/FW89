@@ -108,7 +108,7 @@ def default_apps(flash, swap=None):
     package, the optional one that takes its room)."""
     sys.path.insert(0, str(ROOT))
     import tools.fw89 as fw89
-    packages = [Path(p) for p in fw89.default_packages('sgold-132x176', False)]
+    packages = [Path(p) for p in fw89.default_packages('sgold-132x176')]
     if swap:
         packages = [p.with_name(f'{swap[1]}.pkg89') if p.stem == swap[0] else p for p in packages]
     fw89.write_sgold_apps(ROOT / 'build/sgold-132x176/fw89-sgold-132x176.img', Path(flash), None, packages)

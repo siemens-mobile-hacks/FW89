@@ -6,7 +6,7 @@
   test/emu/java_play.py ROOT --startup-only --out tmp/startup --jobs 2
   test/emu/java_play.py ROOT --games 1 2 --out tmp/play-test --jobs 2
 
-Build the S75 debug image first, or supply --flash. Each game gets a fresh phone
+Build the S75 image first, or supply --flash. Each game gets a fresh phone
 and card. Compare sheet.png with the action described in the route. A completed
 run only means the inputs were sent. Animated menus also produce graphics stats.
 See doc/java.md for the route syntax and measurements.
@@ -289,7 +289,7 @@ def main():
         args.flash = args.flash.resolve(strict=True)
     else:
         args.flash = args.out / 'flash.bin'
-        subprocess.run([sys.executable, 'tools/fw89.py', 'flash', '--board', 's75', '--debug',
+        subprocess.run([sys.executable, 'tools/fw89.py', 'flash', '--board', 's75',
                         '--no-samples', '--out', args.flash], cwd=ROOT, check=True)
     if args.memory:
         os.environ['PMB887X_MEMORY_TIMING'] = '1'

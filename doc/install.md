@@ -80,7 +80,7 @@ Set `FW89_FULLFLASH_<PHONE>` to that model's original 64 MiB backup before build
 carries stock data taken from it (`FW89_AUDIO_<PHONE>` can name another dump of the same model). One
 image serves the EL71 and E71, another the S75, S68 and C81, and finds the phone at start.
 
-| Model | Release build | Core file |
+| Model | Firmware build | Core file |
 |---|---|---|
 | EL71 | `python3 tools/fw89.py build --board el71` | `build/el71/FW89_EL71_From_0008.bin` |
 | E71 | `python3 tools/fw89.py build --board e71` | `build/e71/FW89_E71_From_0008.bin` |

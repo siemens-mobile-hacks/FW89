@@ -28,13 +28,13 @@ def main():
     base = os.getenv('FW89_FULLFLASH_EL71')
     if not base:
         return 77
-    work = ROOT / 'build/el71-debug' / Path(a.name).name
+    work = ROOT / 'build/el71' / Path(a.name).name
     flash, card = work / 'flash.bin', work / 'card.img'
     if not a.no_build:
-        run([sys.executable, ROOT / 'tools/fw89.py', 'build', '--board', 'el71', '--debug'])
+        run([sys.executable, ROOT / 'tools/fw89.py', 'build', '--board', 'el71'])
     (work / 'empty').mkdir(parents=True, exist_ok=True)
     v.make_card(card, work / 'empty')
-    run([sys.executable, ROOT / 'tools/fw89.py', 'flash', '--debug', '--board', 'el71',
+    run([sys.executable, ROOT / 'tools/fw89.py', 'flash', '--board', 'el71',
          '--base', Path(base).resolve(), '--out', flash])
     log = ROOT / 'build/run' / a.name / 'serial.log'
     try:

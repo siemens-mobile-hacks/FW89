@@ -206,7 +206,7 @@ def main():
         os.environ['PMB887X_MEMORY_TIMING'] = '1'
     fw89 = [sys.executable, ROOT / 'tools/fw89.py']
     if not args.no_build:
-        run(fw89 + ['build', '--board', args.board, '--debug'])
+        run(fw89 + ['build', '--board', args.board])
     with tempfile.TemporaryDirectory(prefix='fw89-bt-', dir=ROOT / 'build') as tmp:
         tmp = Path(tmp)
         for d in ('data', 'card'):
@@ -216,10 +216,10 @@ def main():
             name, options = KINDS[kind]
             subprocess.run(['ffmpeg', '-v', 'error', '-t', '60', '-i', args.music, '-map', '0:a', '-ac', '2',
                             '-map_metadata', '-1', *options, tmp / 'card' / name], check=True)
-        run(fw89 + ['flash', '--board', args.board, '--debug', '--base',
+        run(fw89 + ['flash', '--board', args.board, '--base',
                     os.environ[f'FW89_FULLFLASH_{args.board.upper()}'], '--out', tmp / 'flash.bin',
                     '--data-dir', tmp / 'data'])
-        symbols = Symbols(next(p for p in (ROOT / 'build').glob('*-debug')
+        symbols = Symbols(next(p for p in (ROOT / 'build').glob('*')
                                if (p / 'fw89-el71.elf').exists() or list(p.glob('fw89-*.elf'))))
         with peer(tmp / 'net', expose_socket=True) as (path, sock):
             command(sock, 0x0c24, bytes.fromhex('180404'))

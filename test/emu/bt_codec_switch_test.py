@@ -125,13 +125,13 @@ def main():
     args = ap.parse_args()
     fw89 = [sys.executable, ROOT / 'tools/fw89.py']
     if not args.no_build:
-        run(fw89 + ['build', '--board', args.board, '--debug'])
+        run(fw89 + ['build', '--board', args.board])
     with tempfile.TemporaryDirectory(prefix='fw89-bt-', dir=ROOT / 'build') as tmp:
         tmp = Path(tmp)
         for d in ('data', 'card'):
             (tmp / d).mkdir()
         tone(tmp / 'card/tone.wav', 240)
-        run(fw89 + ['flash', '--board', args.board, '--debug', '--base',
+        run(fw89 + ['flash', '--board', args.board, '--base',
                     os.environ[f'FW89_FULLFLASH_{args.board.upper()}'], '--out', tmp / 'flash.bin',
                     '--data-dir', tmp / 'data'])
         with peer(tmp / 'net', expose_socket=True) as (path, sock):

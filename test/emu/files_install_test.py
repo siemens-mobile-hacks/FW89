@@ -111,12 +111,12 @@ def main():
     if not base:
         sys.exit(f'files_install_test: set FW89_FULLFLASH_{a.board.upper()} or --base')
     if not a.no_build:
-        uidemo.run([sys.executable, ROOT / 'tools/fw89.py', 'build', '--board', a.board, '--debug'])
-    work = ROOT / 'build' / f'{a.board}-debug' / name
+        uidemo.run([sys.executable, ROOT / 'tools/fw89.py', 'build', '--board', a.board])
+    work = ROOT / 'build' / a.board / name
     shutil.rmtree(work, ignore_errors=True)
     work.mkdir(parents=True)
     flash, card = work / 'flash.bin', work / 'card.img'
-    uidemo.run([sys.executable, ROOT / 'tools/fw89.py', 'flash', '--board', a.board, '--debug',
+    uidemo.run([sys.executable, ROOT / 'tools/fw89.py', 'flash', '--board', a.board,
                 '--base', Path(base).resolve(), '--out', flash])
     files_test.write_tree = write_tree
     manifest = files_test.make_card(card)

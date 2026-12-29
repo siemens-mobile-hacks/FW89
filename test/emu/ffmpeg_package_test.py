@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: MIT
 """FFmpeg as a library package (D111) in the emulator: the benchmark kit's first run.
 
-Builds the debug image unless --no-build, then tools/sdk/ffmpeg_package.py's ffmpeg.elf and
+Builds the image unless --no-build, then tools/sdk/ffmpeg_package.py's ffmpeg.elf and
 ffmpeg-hot.elf from it, and a 4 s H.264 clip (the host's ffmpeg, a synthetic source). Boots with
 them in /data/pkg, installs both from the terminal and runs "fw89 ffbench" on the clip: every
 variant (built in, the package in apps flash, its hot code in SDRAM) decodes the same frames,
@@ -72,20 +72,20 @@ def main():
             time.sleep(0.5)
         return False
 
-    if not a.no_build and not run([PY, 'tools/fw89.py', 'build', '--board', board, '--debug']):
+    if not a.no_build and not run([PY, 'tools/fw89.py', 'build', '--board', board]):
         sys.exit(f'FAIL {board}: ffmpeg-package: the build failed')
     data = Path(tempfile.mkdtemp(prefix='ffmpeg-package-'))
     try:
         pkg = data / 'pkg'
         pkg.mkdir()
-        if not run([PY, 'tools/sdk/ffmpeg_package.py', ROOT / f'build/{GEN[board]}-debug', pkg]):
+        if not run([PY, 'tools/sdk/ffmpeg_package.py', ROOT / f'build/{GEN[board]}', pkg]):
             sys.exit(f'FAIL {board}: ffmpeg-package: the packages do not build')
         if not run(['ffmpeg', '-v', 'error', '-f', 'lavfi', '-i',
                     'testsrc2=size=320x240:rate=15:duration=4', '-c:v', 'libx264', '-profile:v',
                     'baseline', '-pix_fmt', 'yuv420p', pkg / 'clip.mp4']):
             sys.exit(f'FAIL {board}: ffmpeg-package: no clip (is ffmpeg with libx264 installed?)')
         flash = out / 'flash.bin'
-        if not run([PY, 'tools/fw89.py', 'flash', '--board', board, '--debug', '--data-dir', data,
+        if not run([PY, 'tools/fw89.py', 'flash', '--board', board, '--data-dir', data,
                     '--no-samples', '--out', flash]):
             sys.exit(f'FAIL {board}: ffmpeg-package: the flash failed')
         try:

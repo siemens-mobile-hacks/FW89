@@ -41,7 +41,7 @@ def installed(board, base, out):
         run([sys.executable, str(ROOT / 'tools/sgold/full.py'), '--board', 's66', '--base', base,
              '--image', image, '--out', out])
     else:
-        build = ROOT / 'build' / f'{board}-debug'
+        build = ROOT / 'build' / board
         run([FW89IMG, 'build-flash', '--flashmap', build / 'gen/flashmap.json', '--base', base,
              '--image', build / f'fw89-{board}.img', '--out', out] +
             data_image.args(board, build / 'gen/flashmap.json'))
@@ -145,7 +145,7 @@ def main():
     if not a.no_build:
         board = 'sgold-132x176' if a.board == 's66' else a.board
         run([sys.executable, str(ROOT / 'tools/fw89.py'), 'build', '--board', board,
-             *([] if a.board == 's66' else ['--debug'])])
+             ])
     name = a.name or f'bootsvc-{a.board}'
     rundir = ROOT / 'build/run'
     rundir.mkdir(parents=True, exist_ok=True)

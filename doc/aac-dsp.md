@@ -162,7 +162,7 @@ The ranges are in [dsp-memory-map.md](hw/dsp-memory-map.md) fact 39.
 
 ## Measurements
 
-ARM load while playing a 20 s stereo stream through audiod (EL71 emulator, debug image, GSM off;
+ARM load while playing a 20 s stereo stream through audiod (EL71 emulator, image, GSM off;
 `cpu-info` running time over 12 s, one run each, about ±1 point). The emulator's ARM takes 2–3 times
 the phone's time, so only the ratios carry over:
 

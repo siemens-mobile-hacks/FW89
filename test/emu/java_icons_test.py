@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
 """Apps shows each MIDlet suite's own icon (apps/apps/icon.c, doc/java.md "The programs on the phone"):
-the debug image with test/java's jars in /data/Java and ten game-sized jars made here (400
+the image with test/java's jars in /data/Java and ten game-sized jars made here (400
 classes of random bytes, then a 64x64 icon named by MIDlet-1; no .jad).
 
 First the icons are kept (sdk/src/jar_icons.c): ten more programs at the top of the list and one on
@@ -197,10 +197,9 @@ def main():
     base = a.base or os.environ.get(f'FW89_FULLFLASH_{a.board.upper()}')
     if not base:
         sys.exit(f'java_icons_test: set FW89_FULLFLASH_{a.board.upper()} or --base')
-    work = ROOT / 'build' / f'{a.board}-debug' / f'{name}-work'
+    work = ROOT / 'build' / a.board / f'{name}-work'
     if not a.no_build:
-        uidemo.run([sys.executable, ROOT / 'tools/fw89.py', 'build', '--board', a.board,
-                    '--debug'])
+        uidemo.run([sys.executable, ROOT / 'tools/fw89.py', 'build', '--board', a.board])
     shutil.rmtree(work, ignore_errors=True)
     data = work / 'data' / 'Java'
     data.mkdir(parents=True)
@@ -216,7 +215,7 @@ def main():
     small_jar(work / 'data/other.jar', 'Kept 1', build_midlets.icon_png('tile', 32, 32))
     menu_layout(work / 'data/fw89var/apps/mainmenu.layout', 3, f'java:{JAVA}/icon-jad.jar', 'Icon')
     flash = work / 'flash.bin'
-    uidemo.run([sys.executable, ROOT / 'tools/fw89.py', 'flash', '--board', a.board, '--debug',
+    uidemo.run([sys.executable, ROOT / 'tools/fw89.py', 'flash', '--board', a.board,
                 '--data-dir', work / 'data', '--no-samples', '--base', Path(base).resolve(),
                 '--out', flash])
     run = Run(a, name, {})

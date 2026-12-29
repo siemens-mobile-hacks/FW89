@@ -344,7 +344,7 @@ def check(a):
     name = a.name or f'sccu-events-{a.board}'
     base = os.environ[f'FW89_FULLFLASH_{a.board.upper()}']
     if not a.no_build:
-        run(FW89 + ['build', '--board', a.board, '--debug'])
+        run(FW89 + ['build', '--board', a.board])
     with tempfile.TemporaryDirectory(prefix='nocell-') as tmp:
         data = Path(tmp) / 'data'
         data.mkdir()
@@ -353,7 +353,7 @@ def check(a):
             w.writeframes(b''.join(struct.pack('<h', int(12000 * math.sin(2 * math.pi * TONE_HZ * i / TONE_RATE)))
                                    for i in range(TONE_S * TONE_RATE)))
         flash = Path(tmp) / 'flash.bin'
-        run(FW89 + ['flash', '--board', a.board, '--debug', '--base', base, '--data-dir', data, '--out', flash])
+        run(FW89 + ['flash', '--board', a.board, '--base', base, '--data-dir', data, '--out', flash])
         with peer(Path(tmp) / 'net') as (path, _):
             run(EMU + ['start', name, '--device', f'siemens-{a.board}', '--flash', flash, '--serial',
                        '--accessory', 'none', '--gsm', 'off', '--bt-socket', path, '--wav',

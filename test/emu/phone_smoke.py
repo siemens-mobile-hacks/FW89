@@ -5,7 +5,7 @@
   test/emu/phone_smoke.py --board PHONE [--own-disk] [--name N] [--no-build] [--update]
 
 PHONE is any phone FW89 has an image and the emulator a board for: el71, e71, s75, s68, c81 and every
-phone of the SGOLD image (tools/boardgen R65). FW89's debug image is installed on a copy of the
+phone of the SGOLD image (tools/boardgen R65). FW89's image is installed on a copy of the
 phone's own fullflash ($FW89_FULLFLASH_<PHONE>; without it the test is skipped) as the flasher does,
 and in that one start:
   - the board detected is the phone's, /data is mounted, the apps area is mapped as the phone's
@@ -306,8 +306,8 @@ def main():
         return 77
     target = 'sgold-132x176' if args.board in SGOLD else args.board
     if not args.no_build:
-        run(sys.executable, 'tools/fw89.py', 'build', '--board', target, '--debug')
-    out = ROOT / 'build' / f'{target}-debug'
+        run(sys.executable, 'tools/fw89.py', 'build', '--board', target)
+    out = ROOT / 'build' / target
     smoke = Smoke(args.board, args.name or f'{ROOT.name}-smoke-{args.board}', args.update)
     with tempfile.TemporaryDirectory(dir=ROOT / 'build', prefix='smoke-') as tmp:
         flash = Path(tmp) / 'flash.bin'

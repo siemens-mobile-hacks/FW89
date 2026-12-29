@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
-"""The S66 FFmpeg benchmark kit in the emulator (D111): the release image with ffmpeg.elf,
+"""The S66 FFmpeg benchmark kit in the emulator (D111): the image with ffmpeg.elf,
 ffmpeg-hot.elf, ffbench.elf and Video (its engine) preinstalled in the apps area (fw89.py flash
 --package). A 2 s QCIF clip goes into /data/Videos/ffbench in the flash copy
 (sieffsimg; the emulated S66 has no card); the main menu's Apps opens the installed ffbench app, which decodes the clip

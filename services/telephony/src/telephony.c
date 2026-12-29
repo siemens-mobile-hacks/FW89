@@ -132,7 +132,7 @@ static const char *config_path = config_kept;
  * The GPRS side: a PDP context for the internet APN on the stack's TUN device, attached once the
  * SIM is read.
  *
- * Every image may transmit unless a debug build's bench switch is off (telephony_transmit_user(),
+ * Every image may transmit unless a application build's bench switch is off (telephony_transmit_user(),
  * D38 as amended 2026-12-21) or the start refused it (no IMEI, no transmit calibration). Without it
  * the location-updating line keeps the stack to receiving: it finds the cell, reads its system
  * information and the SIM, and asks for no channel. */
@@ -247,7 +247,7 @@ static uint8_t stack[STACK_SIZE] __attribute__((aligned(8)));
 
 static pthread_t stack_tid;
 static pid_t stack_pid;
-#ifndef FW89_DEBUG
+#ifndef FW89_DIAGNOSTICS
 static uintptr_t stack_sp; /* the stack thread's sp at its start, for the report */
 #endif
 
@@ -274,7 +274,7 @@ static void *stack_thread(void *arg) {
 
 	(void)arg;
 	argv[argc++] = "-d";
-#ifdef FW89_DEBUG
+#ifdef FW89_DIAGNOSTICS
 	/* The debug console follows the stack at the pace the console drains (a line per packet
 	 * costs the stack its block pace, traced: every uplink block then came too late), so the
 	 * per-block lines of the packet layer stay off. The mask is category,level pairs separated
@@ -290,7 +290,7 @@ static void *stack_thread(void *arg) {
 	argv[argc] = NULL;
 	stack_tid = pthread_self(); /* before the app can exit on its configuration */
 	stack_pid = getpid();
-#ifdef FW89_DEBUG
+#ifdef FW89_DIAGNOSTICS
 	{
 		int policy;
 		struct sched_param sp;
@@ -300,7 +300,7 @@ static void *stack_thread(void *arg) {
 		       policy == SCHED_FIFO ? "fifo" : policy == SCHED_RR ? "rr" : "other");
 	}
 #endif
-#ifndef FW89_DEBUG
+#ifndef FW89_DIAGNOSTICS
 	stack_sp = (uintptr_t)&arg;
 #endif
 	osmo_both_main(argc, argv);
@@ -312,7 +312,7 @@ static void *stack_thread(void *arg) {
 }
 
 /* The OS keeps per-thread data at the low end of the stack, so the fill starts above it. */
-__attribute__((unused)) /* a debug build repaints the stack: nothing to measure */
+__attribute__((unused)) /* a application build repaints the stack: nothing to measure */
 static size_t stack_used(size_t *reserved) {
 	size_t i = 0, free = 0;
 
@@ -498,7 +498,7 @@ static void report_locked(void) {
 	       (unsigned long)mi.mxordblk);
 	l1_report();
 	l1_report_timing();
-#ifndef FW89_DEBUG /* NuttX's debug build repaints new stacks with its own pattern */
+#ifndef FW89_DIAGNOSTICS /* NuttX's application build repaints new stacks with its own pattern */
 	size_t reserved, used = stack_used(&reserved);
 
 	printf("telephony: stack used=%lu of %u (%lu reserved by the OS)\n", (unsigned long)used,
@@ -561,7 +561,7 @@ static void summary(unsigned at) {
 	printf("telephony: summary %u heap used=%lu grown=%+ld free=%lu largest=%lu %s", at,
 	       (unsigned long)mi.uordblks, heap_grown(&mi), (unsigned long)mi.fordblks,
 	       (unsigned long)mi.mxordblk, l1);
-#ifndef FW89_DEBUG
+#ifndef FW89_DIAGNOSTICS
 	if (at == 30) {
 		size_t reserved;
 
@@ -569,7 +569,7 @@ static void summary(unsigned at) {
 	}
 #endif
 	printf("\n");
-#ifndef FW89_DEBUG
+#ifndef FW89_DIAGNOSTICS
 	if (at == 30 && (stack_sp < (uintptr_t)stack || stack_sp > (uintptr_t)stack + STACK_SIZE))
 		printf("telephony: the app runs on another stack (sp %08lx, not %p..%p)\n",
 		       (unsigned long)stack_sp, stack, stack + STACK_SIZE);
@@ -763,9 +763,9 @@ static const char *transmit_refusal(unsigned int *block, int *err,
 	return *err < 0 ? "calibration" : NULL;
 }
 
-/* Always, but for a debug build's bench switch (fw89 radio tx off). */
+/* Always, but for a application build's bench switch (fw89 radio tx off). */
 static bool transmit_setting(void) {
-#ifdef FW89_DEBUG
+#ifdef FW89_DIAGNOSTICS
 	pthread_mutex_lock(&set_lock);
 	bool want = settings(false) ? !settings_get_bool(set, KEY_RECEIVE_ONLY) : true;
 	pthread_mutex_unlock(&set_lock);

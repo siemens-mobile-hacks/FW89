@@ -6,7 +6,7 @@ cut in the middle of a write.
 
 For one board, on a copy of the user's fullflash ($FW89_FULLFLASH_<BOARD>; the original is not
 written):
-  1. FW89's RAM-boot debug payload (build/<board>-ram-debug, as test/emu/ramboot_test.py loads
+  1. FW89's RAM-boot payload (build/<board>-ram, as test/emu/ramboot_test.py loads
      it) writes /data/fw89-stock: files of 1,000, 60,000 and 1,500,000 bytes, a directory of three
      files, a file renamed and one deleted; then fills /data/fw89-stock-full with 64 KiB files until
      ENOSPC and removes it (/data's used space comes back); then starts a 2,000,000-byte file and
@@ -290,8 +290,8 @@ def main():
         print(f'SKIP: no node-sie-ffs at {NSF} (NODE_SIE_FFS) or emulator at {STOCK_EMU}')
         sys.exit(77)
     if not a.no_build:
-        rt.run([sys.executable, 'tools/fw89.py', 'build', '--board', a.board, '--ram', '--debug'])
-    payload = ROOT / f'build/{a.board}-ram-debug/fw89-{a.board}.bin'
+        rt.run([sys.executable, 'tools/fw89.py', 'build', '--board', a.board, '--ram'])
+    payload = ROOT / f'build/{a.board}-ram/fw89-{a.board}.bin'
 
     # The stock's idle screen, captured once per fullflash, while the RAM boots run.
     ready = {}

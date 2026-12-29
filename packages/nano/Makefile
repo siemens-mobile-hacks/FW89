@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: MIT
 ROOT := ../..
-FW89_SDK ?= $(ROOT)/build/sgold2-240x320-debug/sdk
+FW89_SDK ?= $(ROOT)/build/sgold2-240x320/sdk
 OUT := $(ROOT)/build/nano
 NANO ?= $(OUT)/upstream
 PATCHED := $(OUT)/patched/src

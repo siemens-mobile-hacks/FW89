@@ -66,7 +66,7 @@ layout at start. **A** is the ten phones of flash layout a.
 | Accessory lines | no | no | no | no | no |
 | Clock and alarm | yes | yes | yes | yes | yes |
 | SIM | yes, started only | yes, started only | yes, started only | yes, started only | yes, started only |
-| Radio | no: receive only, in the debug image ([gsm-l1-sgold.md](gsm-l1-sgold.md)) | no | no | no | no |
+| Radio | no: receive only, in the image ([gsm-l1-sgold.md](gsm-l1-sgold.md)) | no | no | no | no |
 
 What stays missing is on the list of [../sgold-parity.md](../sgold-parity.md). A phone none of the
 sixteen boards matches starts on a generic board ([sgold-generic.md](sgold-generic.md)): screen, keys and

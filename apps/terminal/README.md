@@ -24,10 +24,10 @@ While the keys give anything but small Latin letters, their mode stands before t
 For a quick test press 7, 9, hold * to complete `pw` to `pwd`, then press Centre.
 
 - `help` lists the commands, `help cd` just one.
-- In debug firmware `fw89 help` shows the serial console's commands. Hold * after a prefix such as
+- In firmware `fw89 help` shows the serial console's commands. Hold * after a prefix such as
   `fw89 pow` to see matches. They run the same handlers with the same arguments and effects as on
   serial: `fw89 poweroff` shuts down immediately. Commands that take over the display or wait for
-  serial input may need a serial connection to finish. The host preview and release builds have no
+  serial input may need a serial connection to finish. The host preview has no
   debug console.
 
 ## Commands

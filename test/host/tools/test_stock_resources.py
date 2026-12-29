@@ -127,10 +127,10 @@ class Resources(unittest.TestCase):
             img = image()
             (out / f'fw89-{board}.img').write_bytes(img)
             with patch.object(fw89, 'out_dir', return_value=out):
-                fw89.publish_install(board, False)
+                fw89.publish_install(board)
                 self.assertFalse(list(out.glob('*.bin')))
                 with patch.object(f, 'embedded', return_value=True):
-                    fw89.publish_install(board, False)
+                    fw89.publish_install(board)
                 path, = out.glob('*.bin')
                 self.assertEqual(path.name, f'FW89_{board.upper()}_From_0008.bin')
                 self.assertEqual(path.read_bytes(), img.ljust(0x80000, b'\xff'))

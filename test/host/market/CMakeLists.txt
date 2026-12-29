@@ -39,7 +39,7 @@ set_target_properties(test_fetch PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON
 target_include_directories(test_fetch PRIVATE "${FW89_ROOT}/services/init/src" "${FW89_ROOT}/sdk/include" "${FW89_ROOT}/platform/include"
 	"${CMAKE_CURRENT_BINARY_DIR}" "${FW89_ROOT}/sdk/src")
 target_compile_definitions(test_fetch PRIVATE _POSIX_C_SOURCE=200809L _DEFAULT_SOURCE
-	MARKET_LOG_PARENT="./" FETCH_TIMEOUT_MS=1500 FW89_DEBUG=1 PYTHON="${FW89_PYTHON}" TLS_SERVER="${CMAKE_CURRENT_SOURCE_DIR}/tls_server.py"
+	MARKET_LOG_PARENT="./" FETCH_TIMEOUT_MS=1500 FW89_DIAGNOSTICS=1 PYTHON="${FW89_PYTHON}" TLS_SERVER="${CMAKE_CURRENT_SOURCE_DIR}/tls_server.py"
 	TLS_FIXTURES="${TLS_FIXTURES}")
 target_compile_options(test_fetch PRIVATE -g -O1 -Wall -Wextra -Wpedantic -Wshadow -Werror
 	${MARKET_SANITIZE})

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
 """The Camera on SGOLD phones as far as the emulator goes, which models neither the bridges' camera side
-nor a sensor (doc/emu-gaps/2026-12-27-sgold-bridges-without-camera.md). The debug image on a disposable
+nor a sensor (doc/emu-gaps/2026-12-27-sgold-bridges-without-camera.md). The image on a disposable
 copy of each phone's stock:
 
   s66    a phone whose sensors don't answer: the app says so and closes, the bridge serves the screen
@@ -145,8 +145,8 @@ def main():
     p.add_argument('--only', help='comma-separated phones')
     a = p.parse_args()
     if not a.no_build:
-        run(sys.executable, 'tools/fw89.py', 'build', '--board', 'sgold-132x176', '--debug')
-    image = (ROOT / 'build/sgold-132x176-debug/fw89-sgold-132x176.img').read_bytes()
+        run(sys.executable, 'tools/fw89.py', 'build', '--board', 'sgold-132x176')
+    image = (ROOT / 'build/sgold-132x176/fw89-sgold-132x176.img').read_bytes()
     dumps = {c: fullflash(c) for c in (a.only.split(',') if a.only else cases)}
     cases = [c for c, dump in dumps.items() if dump]
     if not cases:

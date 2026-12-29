@@ -5,7 +5,7 @@
 
   test/emu/sgold_frames.py [--phone s66] [--base FULLFLASH] [--image IMG] --name N [--no-build]
 
-Boots the debug image, scrolls the menu while the clock's cap goes up to 208 MHz and back until one
+Boots the image, scrolls the menu while the clock's cap goes up to 208 MHz and back until one
 change has fallen into a frame, and runs "fw89 ui-bench". Then every area must have gone by DMA channel 1
 with the stock's writes in the stock's order, a full one in the stock's time, nothing may touch the DIF or
 the controller while it runs, and the idle wait may not divide the clock by 4 under it.
@@ -86,7 +86,7 @@ def main():
     p.add_argument('--board', choices=['s66'], default='s66')
     p.add_argument('--phone', default='s66')
     p.add_argument('--base', type=Path)
-    p.add_argument('--image', type=Path, default=ROOT / 'build/sgold-132x176-debug/fw89-sgold-132x176.img')
+    p.add_argument('--image', type=Path, default=ROOT / 'build/sgold-132x176/fw89-sgold-132x176.img')
     p.add_argument('--name', required=True)
     p.add_argument('--no-build', action='store_true')
     p.add_argument('--bench-only', action='store_true', help='print ui-bench\'s figures, check nothing')
@@ -96,7 +96,7 @@ def main():
         print(f'skipped: FW89_FULLFLASH_{a.phone.upper()} not set')
         sys.exit(77)
     if not a.no_build:
-        run(sys.executable, 'tools/fw89.py', 'build', '--board', 'sgold-132x176', '--debug')
+        run(sys.executable, 'tools/fw89.py', 'build', '--board', 'sgold-132x176')
     con = Console(a.name)
 
     def ask(text, answer, timeout=60):

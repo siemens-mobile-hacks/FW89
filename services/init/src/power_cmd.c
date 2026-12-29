@@ -16,7 +16,7 @@
  *            | fake-temp DK|fail|off | fake-events BITS
  *            | set brightness|backlight|autolock N | load | charge-log: powerd's state, faked
  *            battery readings and charger (powerd/powerd.h), its settings, the CPU load
- *            (/proc/cpuload, debug builds) and the charging log (the .old file first).
+ *            (/proc/cpuload, application builds) and the charging log (the .old file first).
  *
  * Serial lines, matched by test/emu/power_test.py:
  *   power-info: pmic id=0x<id> known=<0|1> turnoff=0x<code> <name> irq=0x<s1>,0x<s2>
@@ -253,8 +253,8 @@ int time_cmd(int argc, char *argv[]) {
    <ret>"); "logs crash" stores to an unmapped address, a data abort: the panic, the crash report
    and the stop; "logs align" the same by an unaligned load; "logs assert" fails an assertion in a task of its own while the log is held with
    more than a batch pending, so that only the report itself wakes the writer, and ends the hold
-   with "logs: assert <ret>" (debug images only). */
-#ifdef FW89_DEBUG
+   with "logs: assert <ret>" (application images only). */
+#ifdef FW89_DIAGNOSTICS
 static int asserting(int argc, char *argv[]) {
 	(void)argc;
 	(void)argv;
@@ -273,7 +273,7 @@ int logs_cmd(int argc, char *argv[]) {
 		printf("logs: flush %d\n", platform_log_flush());
 		return 0;
 	}
-#ifdef FW89_DEBUG
+#ifdef FW89_DIAGNOSTICS
 	if (!strcmp(what, "crash")) {
 		printf("logs: crash\n");
 		fflush(stdout);

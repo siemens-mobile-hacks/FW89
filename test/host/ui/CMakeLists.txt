@@ -393,7 +393,7 @@ foreach(board el71 s75)
 	add_dependencies(${dname} fw89_build_info_${board})
 	set_target_properties(${dname} PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
 	target_include_directories(${dname} PRIVATE ${dirs})
-	target_compile_definitions(${dname} PRIVATE _POSIX_C_SOURCE=200809L _DEFAULT_SOURCE FW89_DEBUG
+	target_compile_definitions(${dname} PRIVATE _POSIX_C_SOURCE=200809L _DEFAULT_SOURCE FW89_DIAGNOSTICS
 		FOP_STACK_SIZE=262144 DISK_MODEL_DIR="${CMAKE_CURRENT_BINARY_DIR}/disk-${board}")
 	target_compile_options(${dname} PRIVATE -g -O1 ${UI_WARNINGS} ${UI_SANITIZE})
 	target_link_options(${dname} PRIVATE ${UI_SANITIZE}
@@ -645,7 +645,7 @@ foreach(board el71 s75)
 	add_dependencies(${jname} fw89_build_info_${board})
 	set_target_properties(${jname} PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
 	target_include_directories(${jname} PRIVATE ${dirs})
-	target_compile_definitions(${jname} PRIVATE _POSIX_C_SOURCE=200809L _DEFAULT_SOURCE FW89_DEBUG
+	target_compile_definitions(${jname} PRIVATE _POSIX_C_SOURCE=200809L _DEFAULT_SOURCE FW89_DIAGNOSTICS
 		APPS_MODEL_DIR="${CMAKE_CURRENT_BINARY_DIR}/java-${board}")
 	target_compile_options(${jname} PRIVATE -g -O1 ${UI_WARNINGS} ${UI_SANITIZE})
 	target_link_options(${jname} PRIVATE ${UI_SANITIZE}

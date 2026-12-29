@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: MIT
 """One image, the phone found at start (D84; hal/src/board/board_detect.c).
 
-The debug image of sgold2-132x176, the same file in build/<board>-debug of its phones, with
+The image of sgold2-132x176, the same file in build/<board> of its phones, with
 the phone's own stock data put in by fw89img build-flash (FW89_FULLFLASH_<BOARD>):
   1. --board s75 on siemens-s75 and siemens-s75+spansion (AMD dies), --board c81 on siemens-c81 and
      siemens-c81+spansion, --board s68 on siemens-s68 and siemens-s68+intel-pair: the banner's "board=<b> hwid=<n>", the start's "board: <b>
@@ -151,7 +151,7 @@ def good(name, flash, device, board, failures):
         check_flash_boot(device, log_of(name).with_name('trace.log'), failures)
         if device.endswith('+spansion'):
             return
-        if not wait(name, re.compile(rb'fw89_main: start board=%s ' % board.encode()), 90):
+        if not wait(name, re.compile(rb'fw89_main: start board=%s\r?\n' % board.encode()), 90):
             failures.append(f'{label}: no "fw89_main: start board={board}"')
             return
         # The flash carries an empty /data (test/emu/data_image.py): the boot mounts it.
@@ -200,15 +200,15 @@ def main():
     if not base:
         sys.exit(f'board_detect_test: set FW89_FULLFLASH_{a.board.upper()} or --base')
     if not a.no_build:
-        run([sys.executable, str(ROOT / 'tools/fw89.py'), 'build', '--board', IMAGE, '--debug'])
+        run([sys.executable, str(ROOT / 'tools/fw89.py'), 'build', '--board', IMAGE])
     failures = []
-    images = [ROOT / 'build' / f'{b}-debug' / f'fw89-{b}.img' for b in PHONES]
+    images = [ROOT / 'build' / f'{b}' / f'fw89-{b}.img' for b in PHONES]
     if images[0].read_bytes() != images[1].read_bytes():
         failures.append(f'{images[0].relative_to(ROOT)} and {images[1].relative_to(ROOT)} differ')
     else:
         print(f'image: {images[0].stat().st_size} bytes, the same for {" and ".join(PHONES)}',
               flush=True)
-    out = ROOT / 'build' / f'{a.board}-debug'
+    out = ROOT / 'build' / a.board
     flash = out / 'flash-test-detect.bin'
     run([FW89IMG, 'build-flash', '--flashmap', out / 'gen/flashmap.json', '--base',
          str(Path(base).resolve()), '--image', out / f'fw89-{a.board}.img', '--out', flash] +

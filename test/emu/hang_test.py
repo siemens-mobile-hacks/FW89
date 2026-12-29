@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
 """Every hang and every crash leaves its report (doc/logs.md "Crash reports"), in the emulator, on
-the debug flash image. For each way "fw89 hang" knows: the phone hangs or crashes, the PMIC switches
+the flash image. For each way "fw89 hang" knows: the phone hangs or crashes, the PMIC switches
 it off, and the next start has crash-<n>.log. Its content is checked: the kind, the thread, the
 registers, calls that lead to the function that was made to fail (by the image's symbols), the table
 of all threads, the log's last line, written less than 30 s before and in no dmesg.log, and a size
@@ -100,7 +100,7 @@ def saved(phone, n):
 
 
 def image(board):
-    return next((ROOT / 'build' / f'{board}-debug').glob('*.elf'))
+    return next((ROOT / 'build' / board).glob('*.elf'))
 
 
 def calls(board, text):
@@ -178,14 +178,14 @@ def make_flash(a, base, flash):
     if a.spansion:
         logs.installed(a, base, flash)
     else:
-        logs.run(logs.FW89 + ['flash', '--board', a.board, '--debug', '--base', base, '--out', flash])
+        logs.run(logs.FW89 + ['flash', '--board', a.board, '--base', base, '--out', flash])
 
 
 def check(a, base, name, ways):
-    out = ROOT / 'build' / f'{a.board}-debug'
+    out = ROOT / 'build' / a.board
     flash = out / f'flash-{name}.bin'
     if not a.no_build:
-        logs.run(logs.FW89 + ['build', '--board', a.board, '--debug'])
+        logs.run(logs.FW89 + ['build', '--board', a.board])
     make_flash(a, base, flash)
     phone, failures, last, n, before = logs.Phone(name), [], None, 0, []
     phone.board = a.board
@@ -255,7 +255,7 @@ def check_sleep(a, base, name):
     """A deep sleep that never ends writes no report: the RTC's mark says where it stopped, and the
     next start logs it. The emulator's RTC keeps its registers over a reset only, so the stuck phone is
     reset before its PMIC switches it off: no watchdog turn-off, whose record would have the mark."""
-    flash = ROOT / 'build' / f'{a.board}-debug' / f'flash-{name}.bin'
+    flash = ROOT / 'build' / a.board / f'flash-{name}.bin'
     make_flash(a, base, flash)
     device = f'siemens-{a.board}' + ('+spansion-dyb' if a.spansion else '')
     words = r'in deep sleep \d+ of \d+ frames, GSM off: the PLL did not lock'
@@ -291,7 +291,7 @@ def check_sleep(a, base, name):
 def check_off(a, base, name):
     """A switch-off whose PMIC lock never comes back: no request reaches the PMIC, its watchdog switches
     the phone off, and the mark of a switch-off as asked isn't set (doc/hw/pmic.md)."""
-    flash = ROOT / 'build' / f'{a.board}-debug' / f'flash-{name}.bin'
+    flash = ROOT / 'build' / a.board / f'flash-{name}.bin'
     make_flash(a, base, flash)
     device = f'siemens-{a.board}' + ('+spansion-dyb' if a.spansion else '')
     phone, trace = logs.Phone(name), ROOT / 'build/run' / name / 'trace.log'

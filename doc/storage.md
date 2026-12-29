@@ -101,7 +101,7 @@ warning. The apps area then starts at the erase block after the image's end.
 | EEFULL | A3F40000–A3FBFFFF | kept |
 | EXIT | A3FC0000–A3FFFFFF | crash and turn-off log |
 
-On the S75, S68 and C81 a release image over 7.5 MiB fails the build. Debug images may run into the apps
+On the S75, S68 and C81 a firmware image over 7.5 MiB may extend into the apps
 area (`boardgen.py --image-into-apps`).
 
 ### C81
@@ -500,8 +500,8 @@ waits like one that can't go beside. A read that waits for the MTD's lock looks 
   suspend, copy and resume the erase run from SRAM or from the partitions of the code.
 
 **The switch.** Erase suspend is off unless powerd's setting `erase_suspend` is 1, because no phone
-has proven it. `fw89 powerd set erase-suspend 1` on a debug image turns it on at once and for later
-starts, those of a release image too, and `0` turns it off. Reads of other partitions don't depend on
+has proven it. `fw89 powerd set erase-suspend 1` on an image turns it on at once and for later
+starts, those of an image too, and `0` turns it off. Reads of other partitions don't depend on
 it.
 
 To test on a phone (EL71 or an S75 with Intel chips): fill `/data` to about 90 % with music, play a
@@ -674,7 +674,7 @@ to tell).
 
 | Test | What it covers |
 |---|---|
-| `test/emu/nor_data.py` | `/data` on the debug image: preloaded volume, persistence, overhead, read-while-write proof, power cuts, `fw89img verify`; `--only rate` prints updates per second |
+| `test/emu/nor_data.py` | `/data` on the image: preloaded volume, persistence, overhead, read-while-write proof, power cuts, `fw89img verify`; `--only rate` prints updates per second |
 | `test/emu/ramboot_test.py` | a RAM boot's three stock volumes, a nearly full FFS_0, filling to `ENOSPC` |
 | `test/emu/erase_drives_test.py` | Erase drives with the largest and the smallest application area, and Drive sizes both ways, each with a reset during it; packages, and with Drive sizes files, survive; `--spansion`: the same on a chip that starts protected, with the sectors unprotected at each start |
 | `test/emu/sgold_format.py` | the same on the S66, and its setup at start |

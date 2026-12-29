@@ -118,8 +118,8 @@ void cpu_clocks(struct cpu_clocks *out);
  * paused. It runs only while layer 1 is its client and gives frames, no client asks for more than
  * the lowest level, no veto holds, the 32 kHz reference was measured, and the OS's next timer
  * and the PMIC watchdog leave at least HAL_SCCU_MIN_FRAMES. The screen may be on.
- * Not in the SGOLD's RAM image, which has no governor, nor in RAM-booted debug images (FW89_RAMBOOT with
- * FW89_DEBUG in CMake's layers, FW89_RAMBOOT_DEBUG in NuttX's): their SRAM has no room
+ * Not in the SGOLD's RAM image, which has no governor, nor in RAM-booted application images (FW89_RAMBOOT with
+ * FW89_DIAGNOSTICS in CMake's layers, FW89_RAMBOOT_DEBUG in NuttX's): their SRAM has no room
  * for the sleep routine (the EL71's is full), and a RAM boot comes over the boot box or a cable,
  * with which the stock doesn't sleep either (doc/hw/clocks.md fact 48).
  */
@@ -128,7 +128,7 @@ void cpu_clocks(struct cpu_clocks *out);
 #define CPU_SCCU_SLEEP 1
 #endif
 #elif !defined(FW89_S66_RAM_104) && !defined(FW89_SGOLD_ONLY) && \
-        !(defined(FW89_RAMBOOT) && defined(FW89_DEBUG)) && !defined(FW89_RAMBOOT_DEBUG)
+        !(defined(FW89_RAMBOOT) && defined(FW89_DIAGNOSTICS)) && !defined(FW89_RAMBOOT_DEBUG)
 #define CPU_SCCU_SLEEP 1
 #endif
 

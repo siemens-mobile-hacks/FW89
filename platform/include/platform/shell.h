@@ -17,4 +17,8 @@ int platform_shell_stack(size_t *size, size_t *used, void **base);
    -ENOSYS on an image without NSH. */
 int platform_shell_run(char *line);
 
+/* An independent NSH parser using the current task's stdio and working directory. */
+int platform_shell_local(char *line);
+int platform_shell_spawn(int (*entry)(int, char **), const char *name, int fd[3]);
+
 #endif

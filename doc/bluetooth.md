@@ -483,12 +483,12 @@ It needs BlueZ's `btvirt` with private socket support (`-s[path]`), on `PATH` or
 ```sh
 export PMB887X_EMU=/path/to/pmb887x-emu/build/pmb887x-emu
 export FW89_FULLFLASH_EL71=/path/to/EL71v45.bin
-python3 tools/fw89.py build --board el71 --debug
-python3 tools/fw89.py flash --board el71 --debug
+python3 tools/fw89.py build --board el71
+python3 tools/fw89.py flash --board el71
 python3 tools/emu/bt_peer.py --dir /tmp/fw89-private-pan --nap-pin 1234    # a new directory
 # in a second shell
 python3 tools/emu/emu.py start el71-pan --device siemens-el71 \
-    --flash build/el71-debug/flash.bin --serial --gsm off \
+    --flash build/el71/flash.bin --serial --gsm off \
     --bt-socket /tmp/fw89-private-pan/bt-server-bredr
 ```
 
@@ -524,7 +524,7 @@ desktop's own Bluetooth connections drop: use a wired keyboard.
 
 ```sh
 # in the container; prints the relay's PID, logs to tmp/bt-radio-guest.log
-python3 -I tools/emu/bt_radio.py guest --background --flash build/el71-debug/flash.bin --name el71-radio
+python3 -I tools/emu/bt_radio.py guest --background --flash build/el71/flash.bin --name el71-radio
 # on the desktop, same worktree, as the regular user (uses sudo for BlueZ)
 python3 -I tools/emu/bt_radio.py host [--hours 12]
 ```

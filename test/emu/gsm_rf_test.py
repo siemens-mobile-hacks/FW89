@@ -504,7 +504,7 @@ def main():
 	out.mkdir(parents=True, exist_ok=True)
 	flash = out / "flash.bin"
 	tool = [sys.executable, str(ROOT / "tools/fw89.py")]
-	opts = ["--board", a.board, "--debug"]
+	opts = ["--board", a.board]
 	if not a.no_build and not a.replay:
 		subprocess.run(tool + ["build", *opts], cwd=ROOT, check=True)
 	if not a.replay:

@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: MIT */
 /*
- * The graphics path's cost by stage (debug builds on the phones; doc/display-path.md):
+ * The graphics path's cost by stage (application builds on the phones; doc/display-path.md):
  * each stage adds its STM time and pixels to a counter, and "fw89 gfx-stats" prints the counters
  * since the last reset, one line per stage that ran:
  *
@@ -53,7 +53,7 @@ bool gfx_proto_on(enum gfx_proto p);
 int gfx_proto_set(const char *name, bool on);
 void gfx_proto_print(void);
 
-#if defined(__NuttX__) && defined(FW89_DEBUG)
+#if defined(__NuttX__) && defined(FW89_DIAGNOSTICS)
 #define GFX_NOW()                   gfx_now()
 #define GFX_ADD(stage, t0, pixels)  gfx_stat_add(stage, gfx_now() - (t0), pixels)
 #define GFX_ADD_US(stage, us, px)   gfx_stat_add(stage, us, px)

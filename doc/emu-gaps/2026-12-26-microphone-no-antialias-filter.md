@@ -19,7 +19,7 @@ At 16 kHz the filter reaches up to 8 kHz.
 
 ```sh
 python3 test/emu/mic_test.py --no-build --name mic-alias
-ffmpeg -i build/el71-debug/mic-alias/after/narrow.wav -lavfi showspectrumpic narrow.png
+ffmpeg -i build/el71/mic-alias/after/narrow.wav -lavfi showspectrumpic narrow.png
 ```
 
 It has a second tone at 2 kHz, as strong as the one at 1 kHz.

@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: MIT
 """PC file access over the data cable (doc/obex.md) in the emulator, for one board.
 
-Builds FW89's debug image (unless --no-build), boots it with a generated memory card and drives
+Builds FW89's image (unless --no-build), boots it with a generated memory card and drives
 the serial port as a PC tool does:
   at       AT, AT+CGMI, AT+CGMM, AT^SQWE=? answered and echoed as on the stock firmware;
   info     raw OBEX: AT^SQWE=3, CONNECT to the FlexMem target, the capacity and free-space
@@ -381,7 +381,7 @@ def main():
     p.add_argument('--board', required=True, choices=['el71', 's75', 'c81'])
     p.add_argument('--base', help='fullflash (default: $FW89_FULLFLASH_<BOARD>)')
     p.add_argument('--name', help='emulator instance (default: obex-<board>)')
-    p.add_argument('--no-build', action='store_true', help='use the existing debug image')
+    p.add_argument('--no-build', action='store_true', help='use the existing image')
     p.add_argument('--stock', action='store_true', help='the sieobex step on the stock firmware')
     a = p.parse_args()
     base = a.base or os.environ.get(f'FW89_FULLFLASH_{a.board.upper()}')
@@ -394,8 +394,8 @@ def main():
         flash = Path(base).resolve()
     else:
         if not a.no_build:
-            run(FW89 + ['build', '--board', a.board, '--debug'])
-        out = ROOT / 'build' / f'{a.board}-debug'
+            run(FW89 + ['build', '--board', a.board])
+        out = ROOT / 'build' / a.board
         flash = work / 'flash.bin'
         run([FW89IMG, 'build-flash', '--flashmap', out / 'gen/flashmap.json', '--base',
              Path(base).resolve(), '--image', out / f'fw89-{a.board}.img', '--out', flash,

@@ -3,11 +3,11 @@
 """A busy thread filling /data does not starve powerd's heartbeat (D127), in the emulator.
 
 On a copy of the user's fullflash, with its stock FFS kept (nearly full on the owner's phones):
-  SGOLD2 (el71, s75, s68): the debug image installed; from the console, at the UI's priority
+  SGOLD2 (el71, s75, s68): the image installed; from the console, at the UI's priority
            ("fw89 fs -p 100"), "fw89 fs fill" until /data refuses a file, then a file larger
            than /data takes, then that one removed; "fw89 wdt" gives each watchdog client's
            longest gap between heartbeats, and powerd's must stay under POWERD_GAP_MS.
-  s66:     the release image packaged in (tools/sgold/full.py); an OBEX push larger than /data
+  s66:     the image packaged in (tools/sgold/full.py); an OBEX push larger than /data
            over the cable, which obexd (priority 100) writes until /data refuses it; then a key
            still answers.
   --own:   (SGOLD2) the same on FW89's own drive (Erase drives makes it) instead of the stock's
@@ -110,7 +110,7 @@ def own_drive(board, flash, tmp):
     """Replaces FLASH's data region with one volume that has OWN_FREE left."""
     sys.path.insert(0, str(ROOT / 'tools'))
     import fw89
-    m = json.loads((ROOT / f'build/{board}-debug/gen/flashmap.json').read_text())['flash']
+    m = json.loads((ROOT / f'build/{board}/gen/flashmap.json').read_text())['flash']
     data = next(r for r in m['region'] if r['kind'] == 'data')
     src = tmp / 'files'
     src.mkdir()
@@ -273,7 +273,7 @@ def main():
         sys.exit(f'FAIL {a.board}: set FW89_FULLFLASH_{a.board.upper()} or --base')
     if not a.no_build:
         cmd = ['build', '--board', 'sgold-132x176'] if a.board == 's66' else \
-              ['build', '--board', a.board, '--debug']
+              ['build', '--board', a.board]
         subprocess.run([sys.executable, str(ROOT / 'tools/fw89.py'), *cmd], cwd=ROOT, check=True)
     name = a.name or f'disk-fill-{a.board}'
     failures = []

@@ -134,7 +134,7 @@ and the file is read once.
   of the frame time or more; Microsoft Video 1 at 25 fps with 32 kHz sound reads 100 ms ahead after
   its start. Why 24 kHz stays at 150 ms, and the DSP's share of the resampling:
   [video-audio-dsp.md](video-audio-dsp.md).
-- **Native FLAC:** with `audio.dsp_decoders = 2` in a debug image's test configuration, FLAC of one
+- **Native FLAC:** with `audio.dsp_decoders = 2` in an image's test configuration, FLAC of one
   or two channels, 4 to 16 bits, blocks up to 4,608 samples and frames up to 20,464 bytes goes to
   audiod undecoded.
 
@@ -234,7 +234,7 @@ and its measurements: [display-path.md](display-path.md).
 
 | Phone | Default |
 |---|---|
-| EL71, E71 | Video-level pictures as VUY words, converted to RGB565 by the display interface's colour matrix, in debug and release images. MJPEG, Microsoft Video 1 and other full-range pictures go directly as RGB565 |
+| EL71, E71 | Video-level pictures as VUY words, converted to RGB565 by the display interface's colour matrix, in firmware images. MJPEG, Microsoft Video 1 and other full-range pictures go directly as RGB565 |
 | S75, S68, C81 | RGB565 through LVGL. Compact view sends an uncovered RGB565 picture directly |
 
 - **Direct LCD (test)** on the S75 turns the colour matrix on until the player closes; **Normal
@@ -356,7 +356,7 @@ wake-ups a second in the engine. NuttX patch 0012 takes a timed-out waiter off t
 
 ### Measuring on a phone
 
-Play in full screen without the overlay. At the end, on an error or when leaving, a debug image
+Play in full screen without the overlay. At the end, on an error or when leaving, an image
 prints two lines without the file's name: `video timing` and
 
     video summary: end H.264 160x90@25.00 ms=6960 segments=1 decoded=174 shown=174 dropped=0 skipped=0 ui=174 copied=0 direct=174 vuy=174 rgb=0 shown_fps=25.00 ui_fps=25.00 direct_fps=25.00
@@ -376,7 +376,7 @@ prints two lines without the file's name: `video timing` and
 ### Benchmark set
 
 `python3 test/emu/video_bench.py --board el71` plays ten-second clips made with the host's FFmpeg
-from synthetic sources (cached in `build/video-bench/clips`) on the debug image, with memory timing,
+from synthetic sources (cached in `build/video-bench/clips`) on the image, with memory timing,
 headset and radio on. It prints the summary, the ARM's busy time and the `gfx-stats` averages.
 
 - `--list` prints the recipes, `--clips A,B` picks clips, `--full` plays in full screen, `--json`
@@ -396,7 +396,7 @@ headset and radio on. It prints the summary, the ARM's busy time and the `gfx-st
 
 ## Sizes
 
-In the EL71 debug image: `ffmpeg` 1.4 MB of flash and 740 KB of static RAM (its VLC tables), held while
+In the EL71 image: `ffmpeg` 1.4 MB of flash and 740 KB of static RAM (its VLC tables), held while
 a video is open; `ffmpeg-extra` 0.4 MB and 22 KB more, held only while a video needs it;
 libopus 106 KB, `services/video` 31 KB, the app and SDK part 7 KB. The larger parts of
 FFmpeg:

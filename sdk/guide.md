@@ -261,7 +261,7 @@ measurements say. Without marks, the choice comes from a benchmark:
 
 ```sh
 test/emu/java_bench.py --board el71 --profile 4000 --samples-out samples.txt
-tools/sdk/fw89pkg.py hot --samples samples.txt --elf build/sgold2-240x320-debug/fw89-sgold2-240x320.elf \
+tools/sdk/fw89pkg.py hot --samples samples.txt --elf build/sgold2-240x320/fw89-sgold2-240x320.elf \
 	--module mymodule.o --budget 16384 -o hot.txt
 tools/sdk/fw89pkg.py elf --sdk $SDK --hot hot.txt -o mymodule.elf mymodule.o
 ```

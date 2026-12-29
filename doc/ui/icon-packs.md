@@ -135,7 +135,7 @@ An icon that no pack in the chain has is FW89's own.
 - Installed files are `/data/fw89var/settings/icons/ID.7cicons`, as they came. The choices are the
   settings `icons_apps`, `icons_system` and `icons_status` in the namespace `system`.
 - **Installing decodes every picture first,** so a broken one is found before the pack is used. That
-  takes about 11–14 s for 250 pictures in the emulator with a debug build, in steps with a progress
+  takes about 11–14 s for 250 pictures in the emulator with a build, in steps with a progress
   dialog that can be cancelled.
 - **Pictures are decoded when first drawn.** They stay in memory while something shows them; up to
   96 KB (32 KB on 132x176) of others are kept for the next screen. The file is open only while one

@@ -4,7 +4,7 @@
 
   test/emu/keys_test.py --board PHONE [--name N] [--no-build]
 
-PHONE is one of phone_smoke.py's. In one start of FW89's debug image, on a copy of the phone's own
+PHONE is one of phone_smoke.py's. In one start of FW89's image, on a copy of the phone's own
 fullflash ($FW89_FULLFLASH_<PHONE>; without it the test is skipped), with test/java's tick.jar on a
 memory card, or on the phone's own disk where the emulator has no card slot (S66):
   - the locked keypad: END, held or not, and the volume keys do nothing, and the phone stays on;
@@ -192,7 +192,7 @@ def role_keys(board):
     """{role: QEMU key} of the phone: its board table's, or the SGOLD image's (gen/board.c)."""
     if board in SGOLD2:
         return qemu_keys(board, tomllib.loads((ROOT / f'boards/{board}.toml').read_text())['keys'])
-    text = (ROOT / 'build/sgold-132x176-debug/gen/board.c').read_text()
+    text = (ROOT / 'build/sgold-132x176/gen/board.c').read_text()
     text = text[text.index(f'.name = "{board}"'):]
     roles = re.findall(r'\[FW89_ROLE_(\w+)\] = FW89_KEY_(\w+)', text[:text.index('.key_name')])
     return {role.lower(): SGOLD_KEYS[key] for role, key in roles}
@@ -210,14 +210,14 @@ def main():
         return 77
     target = 'sgold-132x176' if a.board in SGOLD else a.board
     if not a.no_build:
-        run(sys.executable, 'tools/fw89.py', 'build', '--board', target, '--debug')
+        run(sys.executable, 'tools/fw89.py', 'build', '--board', target)
     keys = Keys(a.board, a.name or f'keys-{a.board}')
     with tempfile.TemporaryDirectory(dir=ROOT / 'build', prefix='keys-') as tmp:
         flash, card = Path(tmp) / 'flash.bin', Path(tmp) / 'card'
         (card / 'Java').mkdir(parents=True)
         for f in ('tick.jar', 'tick.jad'):
             shutil.copyfile(ROOT / 'test/java' / f, card / 'Java' / f)
-        out = ROOT / 'build' / f'{target}-debug'
+        out = ROOT / 'build' / target
         if not emu.sd_slot(f'siemens-{a.board}'):
             own = Path(tmp) / 'base.bin'
             own.write_bytes(with_files(Path(tmp), Path(base).read_bytes(), card))
@@ -225,7 +225,7 @@ def main():
         install(a.board, Path(base), out, flash)
         if a.board in SGOLD:
             fw89.write_sgold_apps(out / f'fw89-{target}.img', flash, None,
-                                  fw89.default_packages(target, True))
+                                  fw89.default_packages(target))
         try:
             keys.start(flash, card)
             keys.locked()

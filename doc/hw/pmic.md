@@ -122,7 +122,7 @@ off, and CHARGE_CONTROL (0x10) belongs to the charger ([charging.md](charging.md
 Every PMIC regulator and power pin at idle (screen on, radio on, no call): the stock from its
 traces ([pmic-stock-writes.md](pmic-stock-writes.md) S-EL71 and S-RF, [board-el71.md](board-el71.md)
 fact 63, [gsm-l1-rf.md](gsm-l1-rf.md) facts 2–3, [clocks.md](clocks.md) fact 18), FW89 from
-`fw89 power audit` on the flashed debug image in the emulator (built-in cell, no SIM, radio on,
+`fw89 power audit` on the flashed image in the emulator (built-in cell, no SIM, radio on,
 backlight timed out) and, for RAM boot, from the code (`hal/pmic_audio`). Loads from
 the schematic ([board-el71.md](board-el71.md)).
 
@@ -220,7 +220,7 @@ added to the routing read back (fact 42). audiod makes it from its output thread
 `AUDIOD_REQ_BEEP` with id `AUDIOD_BEEP_KEY` (`out_dsp.c` through `audio_route_key_click()`, over
 anything that plays, without starting the DSP; the other beeps stay the software's). Host-tested on
 a fake bus (`test/host/hal/test_pmic_crash_beep.c`) and with a fake output
-(`test/host/audio/test_audiod.c`). In the emulator (pmb887x-emu 9c9b5764b5, EL71 debug image,
+(`test/host/audio/test_audiod.c`). In the emulator (pmb887x-emu 9c9b5764b5, EL71 image,
 `test/emu/key_click_test.py`, check.sh tier 4) three key presses with key clicks on put
 `44 = 62, 46 = 67, 42 = 08` on the bus three times. Not yet heard on hardware.
 

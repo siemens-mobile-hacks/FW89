@@ -107,10 +107,10 @@ def main():
     if not a.base:
         parser.error('set FW89_FULLFLASH_E71 or --base')
     if not a.no_build:
-        run([sys.executable, ROOT / 'tools/fw89.py', 'build', '--board', 'e71', '--debug'])
+        run([sys.executable, ROOT / 'tools/fw89.py', 'build', '--board', 'e71'])
     with tempfile.TemporaryDirectory(prefix='e71-', dir=ROOT / 'build') as tmp:
         dest = Path(tmp) / 'flash.bin'
-        clean = prepare(a.base.resolve(), ROOT / 'build/e71-debug', dest)
+        clean = prepare(a.base.resolve(), ROOT / 'build/e71', dest)
         run(EMU + ['start', a.name, '--device', 'siemens-e71', '--flash', dest, '--serial'])
         try:
             check(Phone(a.name, 'e71'), clean)

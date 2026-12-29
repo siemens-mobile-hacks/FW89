@@ -284,7 +284,7 @@ files; `--container FILE` also writes all records for the Teakra test.
   longest answer) and `direct_gain=`, and mp3 `readback=` and `direct=` (jobs). `fw89 audio
   status` ends with `direct=1` while direct output plays, and `fw89 audio stats` with `direct=`
   (frames).
-- On a debug image `fw89 decode FILE --backend mp3-dsp --time` gives `dsp_frames` (jobs),
+- On an image `fw89 decode FILE --backend mp3-dsp --time` gives `dsp_frames` (jobs),
   `dsp_refused`, `dsp_us` (time in the driver), `dsp_run_us` (time waiting for jobs, the ARM idle)
   and `max_slice_us` (the longest job). `fw89 dsp-info` shows the counters since the last reset.
 

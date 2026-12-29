@@ -137,7 +137,7 @@ never take this lock: after a paging block they send IDLE only when layer 1 has 
 
 **Tests.** `test/host/platform/test_dsp.c` runs the manager, PCM and the codecs over a fake DSP: the
 hang detections, the idling and wake-up cases, no false hang with answers in between, the restart,
-the latches, a boot that fails, and PCM order across IDLE. `fw89 dsp-hang` (debug images) stops the
+the latches, a boot that fails, and PCM order across IDLE. `fw89 dsp-hang` (images) stops the
 DSP by writing `dint; brr` over the idle loop (boot fact 27): `test/emu/dsp_hang_test.py` plays a
 WAV, hangs the DSP and checks the restart, the rest of the track, layer 1 back on the cell and the
 log lines. For SGOLD they are `test/host/platform/test_sgold_hang.c` and `test/emu/sgold_hang.py`, one phone for each

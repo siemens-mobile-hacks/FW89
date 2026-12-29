@@ -152,6 +152,7 @@
 .rodata libapps.a dbmalloc.c.apps.netutils.dropbear.o .rodata.m_calloc.str1 0x4c4 20
 .rodata libapps.a dbmalloc.c.apps.netutils.dropbear.o .rodata.m_malloc.str1 0x4b0 20
 .rodata libapps.a dbmalloc.c.apps.netutils.dropbear.o .rodata.m_realloc.str1 0x4d8 24
+.rodata libapps.a dbmalloc.c.apps.netutils.dropbear.o .rodata.put_alloc.str1 0x6a80 28
 .rodata libapps.a dbrandom.c.apps.netutils.dropbear.o .rodata.genrandom.str1 0x504 24
 .rodata libapps.a dbrandom.c.apps.netutils.dropbear.o .rodata.process_file.constprop.str1 0x4f0 20
 .rodata libapps.a dbrandom.c.apps.netutils.dropbear.o .rodata.seedrandom.str1 0x51c 92
@@ -173,6 +174,7 @@
 .rodata libapps.a dropbear_nshsession.c.apps.netutils.dropbear.o .rodata.svrchansess 0x369c 28
 .rodata libapps.a ecc.c.apps.netutils.dropbear.o .rodata.buf_get_ecc_raw_pubkey.str1 0x2d30 52
 .rodata libapps.a ecc.c.apps.netutils.dropbear.o .rodata.buf_put_ecc_raw_pubkey_string.str1 0x2d20 16
+.rodata libapps.a ecc.c.apps.netutils.dropbear.o .rodata.curve_for_dp.str1 0x6a9c 24
 .rodata libapps.a ecc.c.apps.netutils.dropbear.o .rodata.dropbear_ecc_fill_dp.str1 0x2d04 28
 .rodata libapps.a ecc.c.apps.netutils.dropbear.o .rodata.ltc_ecc_sets 0x3d24 60
 .rodata libapps.a ecc.c.apps.netutils.dropbear.o .rodata.str1 0x2d64 16
@@ -208,6 +210,9 @@
 .rodata libapps.a netio.c.apps.netutils.dropbear.o .rodata.getaddrstring.str1 0x7b4 24
 .rodata libapps.a netio.c.apps.netutils.dropbear.o .rodata.packet_queue_to_iovec.str1 0x6a4 36
 .rodata libapps.a netio.c.apps.netutils.dropbear.o .rodata.set_connect_fds.str1 0x6c8 136
+.rodata libapps.a netlib_delarp.c.apps.netutils.netlib.o .rodata.netlib_del_arpmapping.str1 0x6ccc 20
+.rodata libapps.a netlib_getarp.c.apps.netutils.netlib.o .rodata.netlib_get_arpmapping.str1 0x6ce0 20
+.rodata libapps.a netlib_setarp.c.apps.netutils.netlib.o .rodata.netlib_set_arpmapping.str1 0x36b8 20
 .rodata libapps.a nsh_alias.c.apps.nshlib.o .rodata.cmd_alias.str1 0x52d8 52
 .rodata libapps.a nsh_alias.c.apps.nshlib.o .rodata.cmd_unalias.str1 0x530c 16
 .rodata libapps.a nsh_alias.c.apps.nshlib.o .rodata.g_aliasfmt 0x531c 20
@@ -219,6 +224,8 @@
 .rodata libapps.a nsh_command.c.apps.nshlib.o .rodata.help_cmd.isra.str1 0x53c0 16
 .rodata libapps.a nsh_command.c.apps.nshlib.o .rodata.help_showcmd.str1 0x53ac 20
 .rodata libapps.a nsh_command.c.apps.nshlib.o .rodata.str1 0x549c 1656
+.rodata libapps.a nsh_console.c.apps.nshlib.o .rodata.__FUNCTION__ 0x6b00 20
+.rodata libapps.a nsh_console.c.apps.nshlib.o .rodata.nsh_consoleread.str1 0x6ad0 48
 .rodata libapps.a nsh_dbgcmds.c.apps.nshlib.o .rodata.cmd_hexdump.str1 0x600c 56
 .rodata libapps.a nsh_dbgcmds.c.apps.nshlib.o .rodata.cmd_xd.str1 0x5ffc 16
 .rodata libapps.a nsh_dbgcmds.c.apps.nshlib.o .rodata.nsh_dumpbuffer.str1 0x5fd8 36
@@ -259,6 +266,7 @@
 .rodata libapps.a nsh_fsutils.c.apps.nshlib.o .rodata.nsh_foreach_direntry.str1 0x62ac 12
 .rodata libapps.a nsh_fsutils.c.apps.nshlib.o .rodata.nsh_getdirpath.str1 0x62b8 16
 .rodata libapps.a nsh_fsutils.c.apps.nshlib.o .rodata.nsh_getpid.str1 0x62c8 12
+.rodata libapps.a nsh_fsutils.c.apps.nshlib.o .rodata.nsh_readfile.str1 0x6c90 20
 .rodata libapps.a nsh_mmcmds.c.apps.nshlib.o .rodata.cmd_free.str1 0x62d4 20
 .rodata libapps.a nsh_mntcmds.c.apps.nshlib.o .rodata.cmd_df.str1 0x62e8 40
 .rodata libapps.a nsh_mntcmds.c.apps.nshlib.o .rodata.cmd_mount.str1 0x6310 32
@@ -268,7 +276,7 @@
 .rodata libapps.a nsh_netcmds.c.apps.nshlib.o .rodata.cmd_ifdown.str1 0x63e8 28
 .rodata libapps.a nsh_netcmds.c.apps.nshlib.o .rodata.cmd_ifup.str1 0x63b0 56
 .rodata libapps.a nsh_netcmds.c.apps.nshlib.o .rodata.cmd_nslookup.str1 0x6458 48
-.rodata libapps.a nsh_netcmds.c.apps.nshlib.o .rodata.ifconfig_callback.str1 0x6340 28
+.rodata libapps.a nsh_netcmds.c.apps.nshlib.o .rodata.ifconfig_callback.str1 0x6ca4 40
 .rodata libapps.a nsh_netcmds.c.apps.nshlib.o .rodata.nsh_foreach_netdev.constprop.str1 0x635c 84
 .rodata libapps.a nsh_parse.c.apps.nshlib.o .rodata 0x4954 76
 .rodata libapps.a nsh_parse.c.apps.nshlib.o .rodata.g_arg_separator 0x4930 8
@@ -321,14 +329,14 @@
 .rodata libapps.a nsh_proccmds.c.apps.nshlib.o .rodata.g_stackused 0x6770 16
 .rodata libapps.a nsh_proccmds.c.apps.nshlib.o .rodata.g_state 0x67d8 12
 .rodata libapps.a nsh_proccmds.c.apps.nshlib.o .rodata.g_type 0x67f0 12
-.rodata libapps.a nsh_proccmds.c.apps.nshlib.o .rodata.ps_callback.str1 0x64fc 116
+.rodata libapps.a nsh_proccmds.c.apps.nshlib.o .rodata.ps_callback.str1 0x455c 128
 .rodata libapps.a nsh_proccmds.c.apps.nshlib.o .rodata.ps_readprocfs.str1 0x64e0 28
 .rodata libapps.a nsh_prompt.c.apps.nshlib.o .rodata.nsh_update_prompt.str1 0x49a0 20
 .rodata libapps.a nsh_routecmds.c.apps.nshlib.o .rodata.cmd_addroute.str1 0x67fc 28
 .rodata libapps.a nsh_routecmds.c.apps.nshlib.o .rodata.cmd_delroute.str1 0x6818 16
 .rodata libapps.a nsh_routecmds.c.apps.nshlib.o .rodata.cmd_route.str1 0x6828 32
 .rodata libapps.a nsh_script.c.apps.nshlib.o .rodata.nsh_script.str1 0x49b4 24
-.rodata libapps.a nsh_session.c.apps.nshlib.o .rodata.nsh_session.str1 0x36b8 72
+.rodata libapps.a nsh_session.c.apps.nshlib.o .rodata.nsh_session.str1 0x6b14 88
 .rodata libapps.a nsh_syscmds.c.apps.nshlib.o .rodata.cmd_uname 0x6864 36
 .rodata libapps.a nsh_syscmds.c.apps.nshlib.o .rodata.cmd_uname.str1 0x6848 28
 .rodata libapps.a nsh_syscmds.c.apps.nshlib.o .rodata.g_unknown 0x6888 12
@@ -357,6 +365,8 @@
 .rodata libapps.a readline_common.c.apps.system.readline.o .rodata.g_curright 0x465c 8
 .rodata libapps.a readline_common.c.apps.system.readline.o .rodata.g_erasetoeol 0x466c 8
 .rodata libapps.a readline_common.c.apps.system.readline.o .rodata.readline_common 0x4634 40
+.rodata libapps.a readline_common.c.apps.system.readline.o .rodata.readline_common.str1 0x6c64 24
+.rodata libapps.a readline_fd.c.apps.system.readline.o .rodata.readline_write.str1 0x6c7c 20
 .rodata libapps.a sha256.c.apps.netutils.dropbear.o .rodata.K 0x23a4 268
 .rodata libapps.a sha256.c.apps.netutils.dropbear.o .rodata.sha256_desc 0x24bc 108
 .rodata libapps.a sha256.c.apps.netutils.dropbear.o .rodata.sha256_done.str1 0x2384 16
@@ -369,12 +379,13 @@
 .rodata libapps.a signkey.c.apps.netutils.dropbear.o .rodata.sign_key_sha256_fingerprint.str1 0x2fe0 28
 .rodata libapps.a signkey.c.apps.netutils.dropbear.o .rodata.signkey_name_from_type.str1 0x2ffc 20
 .rodata libapps.a signkey.c.apps.netutils.dropbear.o .rodata.signkey_names 0x30bc 16
+.rodata libapps.a signkey.c.apps.netutils.dropbear.o .rodata.signkey_type_from_signature.part.str1 0x6ab4 28
 .rodata libapps.a signkey.c.apps.netutils.dropbear.o .rodata.str1 0x307c 64
 .rodata libapps.a svr-auth.c.apps.netutils.dropbear.o .rodata.recv_msg_userauth_request.str1 0x311c 328
 .rodata libapps.a svr-auth.c.apps.netutils.dropbear.o .rodata.send_msg_userauth_banner.str1 0x30cc 8
 .rodata libapps.a svr-auth.c.apps.netutils.dropbear.o .rodata.send_msg_userauth_failure.str1 0x30d4 72
 .rodata libapps.a svr-authpasswd.c.apps.netutils.dropbear.o .rodata.svr_auth_password.str1 0x449c 192
-.rodata libapps.a svr-authpubkey.c.apps.netutils.dropbear.o .rodata.svr_auth_pubkey.str1 0x455c 216
+.rodata libapps.a svr-authpubkey.c.apps.netutils.dropbear.o .rodata.svr_auth_pubkey.str1 0x6b6c 248
 .rodata libapps.a svr-kex.c.apps.netutils.dropbear.o .rodata.recv_msg_kexdh_init.str1 0x3264 196
 .rodata libapps.a svr-runopts.c.apps.netutils.dropbear.o .rodata.load_all_hostkeys.str1 0xf98 76
 .rodata libapps.a svr-runopts.c.apps.netutils.dropbear.o .rodata.loadhostkey.str1 0xd58 64
@@ -395,7 +406,7 @@
 .text - obj/ssh/ssh.o .text.platform_ssh_running 0x1a4 84
 .text - obj/ssh/ssh.o .text.platform_ssh_start 0x2a0 616
 .text - obj/ssh/ssh.o .text.platform_ssh_stop 0x1f8 168
-.text end 0x23980 0
+.text end 0x23c40 0
 .text libapps.a aes.c.apps.netutils.dropbear.o .text.rijndael_done 0x46d0 8
 .text libapps.a aes.c.apps.netutils.dropbear.o .text.rijndael_ecb_decrypt 0x4eb0 1004
 .text libapps.a aes.c.apps.netutils.dropbear.o .text.rijndael_ecb_encrypt 0x4acc 996
@@ -653,7 +664,7 @@
 .text libapps.a dbmalloc.c.apps.netutils.dropbear.o .text.m_realloc 0x1e8c 76
 .text libapps.a dbmalloc.c.apps.netutils.dropbear.o .text.m_realloc_ltm 0x1ef8 12
 .text libapps.a dbmalloc.c.apps.netutils.dropbear.o .text.m_strdup 0x1e58 52
-.text libapps.a dbmalloc.c.apps.netutils.dropbear.o .text.put_alloc 0x1cf4 36
+.text libapps.a dbmalloc.c.apps.netutils.dropbear.o .text.put_alloc 0x22e14 88
 .text libapps.a dbmalloc.c.apps.netutils.dropbear.o .text.remove_alloc 0x1d18 76
 .text libapps.a dbrandom.c.apps.netutils.dropbear.o .text.addrandom 0x1fac 84
 .text libapps.a dbrandom.c.apps.netutils.dropbear.o .text.genrandom 0x2000 212
@@ -695,7 +706,7 @@
 .text libapps.a dropbear_utils.c.apps.netutils.dropbear.o .text.dropbear_getgroups 0xd114 28
 .text libapps.a ecc.c.apps.netutils.dropbear.o .text.buf_get_ecc_raw_pubkey 0x98e4 812
 .text libapps.a ecc.c.apps.netutils.dropbear.o .text.buf_put_ecc_raw_pubkey_string 0x9878 108
-.text libapps.a ecc.c.apps.netutils.dropbear.o .text.curve_for_dp 0x9810 44
+.text libapps.a ecc.c.apps.netutils.dropbear.o .text.curve_for_dp 0x22e6c 64
 .text libapps.a ecc.c.apps.netutils.dropbear.o .text.dropbear_ecc_fill_dp 0x97a8 104
 .text libapps.a ecc.c.apps.netutils.dropbear.o .text.new_ecc_key 0x983c 60
 .text libapps.a ecc_ansi_x963_export.c.apps.netutils.dropbear.o .text.ecc_ansi_x963_export 0xe360 420
@@ -801,11 +812,11 @@
 .text libapps.a netio.c.apps.netutils.dropbear.o .text.set_connect_fds 0x2f3c 796
 .text libapps.a netio.c.apps.netutils.dropbear.o .text.set_sock_nodelay 0x2e88 48
 .text libapps.a netio.c.apps.netutils.dropbear.o .text.set_sock_priority 0x2eb8 132
-.text libapps.a netlib_delarp.c.apps.netutils.netlib.o .text.netlib_del_arpmapping 0x22258 184
+.text libapps.a netlib_delarp.c.apps.netutils.netlib.o .text.netlib_del_arpmapping 0xd3a4 212
 .text libapps.a netlib_ethaddrconv.c.apps.netutils.netlib.o .text.netlib_ethaddrconv 0x22310 192
-.text libapps.a netlib_getarp.c.apps.netutils.netlib.o .text.netlib_get_arpmapping 0x223d0 204
+.text libapps.a netlib_getarp.c.apps.netutils.netlib.o .text.netlib_get_arpmapping 0x1e604 256
 .text libapps.a netlib_getifstatus.c.apps.netutils.netlib.o .text.netlib_getifstatus 0x2249c 148
-.text libapps.a netlib_setarp.c.apps.netutils.netlib.o .text.netlib_set_arpmapping 0x22530 212
+.text libapps.a netlib_setarp.c.apps.netutils.netlib.o .text.netlib_set_arpmapping 0x1f9f0 244
 .text libapps.a netlib_setdripv4addr.c.apps.netutils.netlib.o .text.netlib_set_dripv4addr 0x22604 280
 .text libapps.a netlib_setifstatus.c.apps.netutils.netlib.o .text.netlib_ifarp 0x2287c 176
 .text libapps.a netlib_setifstatus.c.apps.netutils.netlib.o .text.netlib_ifdown 0x227cc 176
@@ -842,7 +853,7 @@
 .text libapps.a nsh_console.c.apps.nshlib.o .text.nsh_consoleioctl 0xd28c 12
 .text libapps.a nsh_console.c.apps.nshlib.o .text.nsh_consolelinebuffer 0xd130 16
 .text libapps.a nsh_console.c.apps.nshlib.o .text.nsh_consoleoutput 0xd25c 48
-.text libapps.a nsh_console.c.apps.nshlib.o .text.nsh_consoleread 0xd298 12
+.text libapps.a nsh_console.c.apps.nshlib.o .text.nsh_consoleread 0x22f78 84
 .text libapps.a nsh_console.c.apps.nshlib.o .text.nsh_consoleredirect 0xd140 60
 .text libapps.a nsh_console.c.apps.nshlib.o .text.nsh_consolerelease 0xd2b0 28
 .text libapps.a nsh_console.c.apps.nshlib.o .text.nsh_consoleundirect 0xd1fc 48
@@ -892,7 +903,7 @@
 .text libapps.a nsh_fsutils.c.apps.nshlib.o .text.nsh_foreach_direntry 0x1e70c 228
 .text libapps.a nsh_fsutils.c.apps.nshlib.o .text.nsh_getdirpath 0x1e89c 132
 .text libapps.a nsh_fsutils.c.apps.nshlib.o .text.nsh_getpid 0x1e920 92
-.text libapps.a nsh_fsutils.c.apps.nshlib.o .text.nsh_readfile 0x1e604 264
+.text libapps.a nsh_fsutils.c.apps.nshlib.o .text.nsh_readfile 0x232b0 316
 .text libapps.a nsh_fsutils.c.apps.nshlib.o .text.nsh_trimdir 0x1e7f0 60
 .text libapps.a nsh_fsutils.c.apps.nshlib.o .text.nsh_trimspaces 0x1e82c 112
 .text libapps.a nsh_mmcmds.c.apps.nshlib.o .text.cmd_free 0x1e97c 24
@@ -903,8 +914,8 @@
 .text libapps.a nsh_netcmds.c.apps.nshlib.o .text.cmd_ifconfig 0x1ef34 1280
 .text libapps.a nsh_netcmds.c.apps.nshlib.o .text.cmd_ifdown 0x1eeb4 128
 .text libapps.a nsh_netcmds.c.apps.nshlib.o .text.cmd_ifup 0x1ee34 128
-.text libapps.a nsh_netcmds.c.apps.nshlib.o .text.cmd_nslookup 0x1f434 240
-.text libapps.a nsh_netcmds.c.apps.nshlib.o .text.ifconfig_callback 0x1ed18 76
+.text libapps.a nsh_netcmds.c.apps.nshlib.o .text.cmd_nslookup 0x23460 272
+.text libapps.a nsh_netcmds.c.apps.nshlib.o .text.ifconfig_callback 0x233ec 116
 .text libapps.a nsh_netcmds.c.apps.nshlib.o .text.nsh_foreach_netdev.constprop 0x1ed64 208
 .text libapps.a nsh_parse.c.apps.nshlib.o .text.cmd_break 0x159f0 60
 .text libapps.a nsh_parse.c.apps.nshlib.o .text.nsh_alist_free 0x14350 108
@@ -927,7 +938,7 @@
 .text libapps.a nsh_proccmds.c.apps.nshlib.o .text.cmd_sleep 0x204ec 116
 .text libapps.a nsh_proccmds.c.apps.nshlib.o .text.cmd_uptime 0x205d4 940
 .text libapps.a nsh_proccmds.c.apps.nshlib.o .text.cmd_usleep 0x20560 116
-.text libapps.a nsh_proccmds.c.apps.nshlib.o .text.ps_callback 0x1f9f0 1612
+.text libapps.a nsh_proccmds.c.apps.nshlib.o .text.ps_callback 0x23570 1688
 .text libapps.a nsh_proccmds.c.apps.nshlib.o .text.ps_readprocfs 0x1f90c 228
 .text libapps.a nsh_prompt.c.apps.nshlib.o .text.nsh_prompt 0x15a8c 16
 .text libapps.a nsh_prompt.c.apps.nshlib.o .text.nsh_update_prompt 0x15a2c 96
@@ -936,7 +947,7 @@
 .text libapps.a nsh_routecmds.c.apps.nshlib.o .text.cmd_route 0x20e94 104
 .text libapps.a nsh_routecmds.c.apps.nshlib.o .text.slash_notation 0x20980 76
 .text libapps.a nsh_script.c.apps.nshlib.o .text.nsh_script 0x15a9c 396
-.text libapps.a nsh_session.c.apps.nshlib.o .text.nsh_session 0xd3a4 432
+.text libapps.a nsh_session.c.apps.nshlib.o .text.nsh_session 0x22fcc 456
 .text libapps.a nsh_syscmds.c.apps.nshlib.o .text.cmd_uname 0x20efc 592
 .text libapps.a nsh_test.c.apps.nshlib.o .text.cmd_lbracket 0x2161c 100
 .text libapps.a nsh_test.c.apps.nshlib.o .text.cmd_test 0x2160c 16
@@ -975,9 +986,9 @@
 .text libapps.a readline_common.c.apps.system.readline.o .text.redraw_tail 0x1378c 112
 .text libapps.a readline_fd.c.apps.system.readline.o .text.readline_fd 0x13eb0 28
 .text libapps.a readline_fd.c.apps.system.readline.o .text.readline_fd_ex 0x13d98 280
-.text libapps.a readline_fd.c.apps.system.readline.o .text.readline_getc 0x13d20 92
-.text libapps.a readline_fd.c.apps.system.readline.o .text.readline_putc 0x13cd0 80
-.text libapps.a readline_fd.c.apps.system.readline.o .text.readline_write 0x13d7c 28
+.text libapps.a readline_fd.c.apps.system.readline.o .text.readline_getc 0x2323c 116
+.text libapps.a readline_fd.c.apps.system.readline.o .text.readline_putc 0x231d4 104
+.text libapps.a readline_fd.c.apps.system.readline.o .text.readline_write 0x23194 64
 .text libapps.a sha256.c.apps.netutils.dropbear.o .text.sha256_compress.isra 0x53ac 448
 .text libapps.a sha256.c.apps.netutils.dropbear.o .text.sha256_done 0x556c 340
 .text libapps.a sha256.c.apps.netutils.dropbear.o .text.sha256_init 0x5308 164
@@ -987,7 +998,7 @@
 .text libapps.a signkey.c.apps.netutils.dropbear.o .text.buf_get_pub_key 0xb8ec 200
 .text libapps.a signkey.c.apps.netutils.dropbear.o .text.buf_put_priv_key 0xbb04 88
 .text libapps.a signkey.c.apps.netutils.dropbear.o .text.buf_put_pub_key 0xba7c 136
-.text libapps.a signkey.c.apps.netutils.dropbear.o .text.buf_put_sign 0xbbac 144
+.text libapps.a signkey.c.apps.netutils.dropbear.o .text.buf_put_sign 0x22edc 156
 .text libapps.a signkey.c.apps.netutils.dropbear.o .text.buf_verify 0xbc3c 160
 .text libapps.a signkey.c.apps.netutils.dropbear.o .text.cmp_base64_key 0xbcdc 300
 .text libapps.a signkey.c.apps.netutils.dropbear.o .text.new_sign_key 0xb7f0 32
@@ -998,7 +1009,8 @@
 .text libapps.a signkey.c.apps.netutils.dropbear.o .text.signkey_key_ptr 0xb8d8 20
 .text libapps.a signkey.c.apps.netutils.dropbear.o .text.signkey_name_from_type 0xb810 76
 .text libapps.a signkey.c.apps.netutils.dropbear.o .text.signkey_type_from_name 0xb85c 108
-.text libapps.a signkey.c.apps.netutils.dropbear.o .text.signkey_type_from_signature 0xb8d0 8
+.text libapps.a signkey.c.apps.netutils.dropbear.o .text.signkey_type_from_signature 0x22ec8 20
+.text libapps.a signkey.c.apps.netutils.dropbear.o .text.signkey_type_from_signature.part 0x22eac 28
 .text libapps.a svr-auth.c.apps.netutils.dropbear.o .text.recv_msg_userauth_request 0xc0d4 912
 .text libapps.a svr-auth.c.apps.netutils.dropbear.o .text.send_msg_userauth_banner 0xbe4c 72
 .text libapps.a svr-auth.c.apps.netutils.dropbear.o .text.send_msg_userauth_failure 0xbe94 504

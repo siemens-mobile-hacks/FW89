@@ -1673,7 +1673,7 @@ static const char *const option_keys[OPT_COUNT] = {NULL, "files.install_package"
 	        "files.rename", "documents.zip", "files.info", "files.new_folder", "files.send_bt",
         "ui.select", "files.select_all", "files.select_none"};
 
-#ifdef FW89_DEBUG
+#ifdef FW89_DIAGNOSTICS
 int files_option(fw89_screen *s, const char *key) {
 	struct files_folder *d = folder_of(s);
 	struct files_entry *e = focused(s);

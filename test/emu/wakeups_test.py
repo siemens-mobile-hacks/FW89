@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: MIT
 """The idle phone's wake-ups in the emulator (doc/power-wakeups.md), for one board.
 
-FW89's debug flash, booted with the serial console; once registered on the emulator's cell and
+FW89's flash, booted with the serial console; once registered on the emulator's cell and
 SETTLE_MS later:
   1. on: the screen on and static (powerd's backlight timeout at its longest), "fw89 wakeups
      reset", then SOAK_MS of the phone's own time: the OS timers that expired, by owner, and the
@@ -166,11 +166,11 @@ def phase(tag, c, syms, soak_ms, max_rate, strict):
 
 def check(a, base):
     failures = []
-    flash = ROOT / 'build' / f'{a.board}-debug' / f'flash-test-wakeups.bin'
+    flash = ROOT / 'build' / a.board / f'flash-test-wakeups.bin'
     if not a.no_build:
-        run(FW89 + ['build', '--board', a.board, '--debug'])
-    run(FW89 + ['flash', '--board', a.board, '--debug', '--base', base, '--out', flash])
-    syms = symbols(ROOT / 'build' / f'{a.board}-debug' / f'fw89-{a.board}.elf')
+        run(FW89 + ['build', '--board', a.board])
+    run(FW89 + ['flash', '--board', a.board, '--base', base, '--out', flash])
+    syms = symbols(ROOT / 'build' / a.board / f'fw89-{a.board}.elf')
     name = a.name or f'wakeups-test-{a.board}'
     run(EMU + ['start', name, '--device', f'siemens-{a.board}', '--flash', flash, '--serial'])
     c = Console(name)

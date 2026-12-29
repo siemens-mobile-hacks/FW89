@@ -150,7 +150,7 @@ words after it.
 
 ### To test on a phone
 
-The emulator can't show the real converter's bandwidth, noise or limiter. On a debug image, with the
+The emulator can't show the real converter's bandwidth, noise or limiter. On an image, with the
 phone's microphone 20 cm from a loudspeaker in a quiet room:
 
 1. Play a sine sweep from 100 Hz to 10 kHz over 20 s, and run `fw89 mic 22 16000 /card/wide.wav`, then

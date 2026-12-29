@@ -11,10 +11,10 @@ cd "$(git -C "$(dirname "$0")" rev-parse --show-toplevel)"
 python=.venv/bin/python
 images=(sgold2-240x320 sgold2-132x176 sgold-132x176)
 builds=()
-for image in "${images[@]}"; do builds+=("build/$image" "build/$image-debug"); done
+for image in "${images[@]}"; do builds+=("build/$image"); done
 
 build_all() {
-	"$python" tools/fw89.py build release debug --parallel "${SAVE_BUILDS:-2}"
+	"$python" tools/fw89.py build firmware --parallel "${SAVE_BUILDS:-2}"
 }
 
 build_all

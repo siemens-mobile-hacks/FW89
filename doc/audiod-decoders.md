@@ -48,7 +48,7 @@ qemu-arm and in the firmware. The API is `include/audiod/decoder.h`.
 SGOLD phones have no DSP backends: Helix first, then PacketVideo. The SGOLD RAM image has no Helix,
 and host builds use PacketVideo.
 
-- `audio.dsp_decoders` in a debug build's `/data/fw89var/fw89-test.cfg` or `/card/fw89-test.cfg`
+- `audio.dsp_decoders` in a build's `/data/fw89var/fw89-test.cfg` or `/card/fw89-test.cfg`
   changes the choice: 0 no DSP decoders (and no FIR interpolation), 1 the default (apart from AMR pitch prediction the ARM decodes for
   the phone's own outputs, the DSP plays MP3 and AAC directly into a Bluetooth SBC headset's encoder), 2 the DSP
   decoders everywhere, FLAC video soundtracks too (for comparisons), 3 as 2 without direct output,
@@ -303,7 +303,7 @@ What follows from the tables:
 ## In the firmware build
 
 The firmware ([development.md](development.md), "Compiler flags and layers") compiles the codecs as
-ARM, not Thumb, at `-O2 -fwrapv`, in debug images too, and the registry and backends as FW89 code
+ARM, not Thumb, at `-O2 -fwrapv`, in images too, and the registry and backends as FW89 code
 (`-Werror`, layer `services`). `-fwrapv` is needed because the codecs' fixed-point code relies on
 signed overflow wrapping.
 

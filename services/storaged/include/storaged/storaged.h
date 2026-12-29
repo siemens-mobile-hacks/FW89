@@ -141,4 +141,8 @@ int storaged_usb_action(enum storaged_usb_action action);
 /* Before a switch-off: disconnects for good. True once everything is saved; call it until then. */
 bool storaged_usb_finish(void);
 
+#ifdef FW89_DIAGNOSTICS
+void storaged_usb_debug(void (*handler)(bool (*attached)(void)));
+#endif
+
 #endif

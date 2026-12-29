@@ -38,7 +38,7 @@ os/updater/  writes a firmware update after FW89 ends (updates.md)    -> os/bare
 | `os/nuttx/` | NuttX (`<nuttx/*>`, `<arch/*>`), `hal/`, `platform/` |
 | `lib/` | POSIX and other `lib/` only (lint rule `layering-lib`) |
 | `services/` | POSIX, `platform/include/`, `lib/`, service headers, `third_party/` (codecs, for example); `services/java` also the build's copy of phoneME's headers (`FW89_PHONEME/include`, outside the tree's sources) |
-| `services/init` | as services, plus `ui/include/` (it starts the UI and passes it the UI's debug commands) and `sdk/include/fw89/` (the debug builds' TLS test server shares the SDK's TLS client: its random source, and the trust it gives the test CA) |
+| `services/init` | as services, plus `ui/include/` (it starts the UI and passes it the UI's debug commands) and `sdk/include/fw89/` (the builds' TLS test server shares the SDK's TLS client: its random source, and the trust it gives the test CA) |
 | `ui/` | as services, plus `ui/` and `sdk/` (ui/ implements the SDK's UI calls; `sdk/src/sdk_port.h`) |
 | `sdk/src` | POSIX, `lib/`, service headers (`services/*/include`), `platform/include/` (the RTC's state, for the TLS client's dates), `sdk/` (no UI), Mbed TLS and miniz (`fw89_inflate`) |
 | `apps/` | `sdk/include/fw89/*.h`, POSIX and the app's own directory |
@@ -196,7 +196,7 @@ the emulator).
 | BCORE, EELITE | A0000000–A005FFFF | kept; EELITE readable for calibration |
 | spare | A0060000–A007FFFF | FW89's (stock UNUSED, empty). It shares the first bank with the code, so it suits only rarely written records; FW89 leaves it erased |
 | fw | A0080000–A07FFFFF | FW89's image, partitions 0–3 (7.5 MiB) |
-| apps | A0800000–A0FFFFFF | apps_low: the apps area; partitions 4–7 are writable at run time with a release image |
+| apps | A0800000–A0FFFFFF | apps_low: the apps area; partitions 4–7 are writable at run time with an image |
 | apps | A1000000–A17FFFFF | apps: partitions 8–11, the rest of the apps area |
 | data | A1800000–A3F9FFFF | `/data`: the phone's own file system, sieffs: everything up to EEFULL (old firmware tail, the FFS regions, the empty unnamed region). The stock FFS volumes in it are mounted in place, read-write; the apps area takes what lies below them |
 | EEFULL | A3FA0000–A3FDFFFF | kept; readable for calibration |
@@ -499,7 +499,7 @@ PMIC traces.
 - **Agave** ([browser.md](browser.md)) and the app store (`apps/market`, [market.md](market.md)) use it
   for `http` and `https`.
   `services/init` has the console's `net status` and the loopback test server (`httpd`,
-  with `--tls` in debug builds) the tests load a page from.
+  with `--tls` in builds) the tests load a page from.
 - **TLS** is the SDK's (`fw89_tls_*` in `sdk/src/tls.c`) on Mbed TLS, built from
   `third_party/tls` with FW89's configuration (D59): a client that verifies a
   server's chain against the root bundle of `assets/tls/cacert.pem` (compiled in as DER by
@@ -568,7 +568,7 @@ The idle-screen widget, the side keys and the headset button send commands over 
   the headers, and the build checks that it is complete.
 - **`lib/elfload`** handles ARM ELF relocations (ABS32, REL32, TARGET1, PC24, CALL,
   JUMP24, THM_CALL, V4BX) with an I-cache sync.
-- **An app's console command** (`struct fw89_app_def.command`): in debug builds
+- **An app's console command** (`struct fw89_app_def.command`): in builds
   `fw89 <id> ARGS...` reaches the app on the UI thread, started if need be.
 
 ### Telephony, Java and Bluetooth
@@ -596,6 +596,6 @@ and `fw89 heap` show what a phone really has ([debug-console.md](debug-console.m
 against golden decodes, UI screens rendered by LVGL off-screen) and the emulator tests (boot,
 scripted key flows with screenshot comparison, WAV capture checks). A tier is skipped, and reported
 as skipped, when its prerequisites are missing; the emulator tier and the builds need the user's own
-fullflashes. HAL drivers have bare-metal tests of their own. Debug builds read test settings (a
+fullflashes. HAL drivers have bare-metal tests of their own. Builds read test settings (a
 fixed clock, no animations) and report the current screen on the serial console, so screenshots and
 assertions are repeatable. All of it is described in [testing.md](testing.md).

@@ -31,8 +31,8 @@ enum {
 	F_SET_VUY,
 	F_VIEW_SIZE,
 	F_FRAME_DIRECT,
-#ifdef FW89_DEBUG
-	F_BENCH_READ, /* debug images only */
+#ifdef FW89_DIAGNOSTICS
+	F_BENCH_READ, /* application images only */
 #endif
 	/* A package made before one of these has all that come before it. */
 	F_OVER,
@@ -44,7 +44,7 @@ static const char *const names[F_COUNT] = {"video_set_library_ops", "video_ffmpe
         "video_open", "video_close", "video_get_info", "video_set_view", "video_play",
         "video_pause", "video_seek", "video_state", "video_position", "video_frame",
         "video_get_stats", "video_set_vuy", "video_view_size", "video_frame_direct",
-#ifdef FW89_DEBUG
+#ifdef FW89_DIAGNOSTICS
         "video_bench_read",
 #endif
         "video_over", "video_sound_error",
@@ -73,7 +73,7 @@ int video_ffmpeg_use(const char *package) {
 	return ret;
 }
 
-#ifdef FW89_DEBUG
+#ifdef FW89_DIAGNOSTICS
 /* The engine's last record, its seq counted on across loads: a new load starts the library's at 0. */
 static struct video_bench bench_last;
 static unsigned bench_base;
@@ -122,7 +122,7 @@ static int hold(void) {
 static void release(void) {
 	pthread_mutex_lock(&lock);
 	if (users && !--users) {
-#ifdef FW89_DEBUG
+#ifdef FW89_DIAGNOSTICS
 		bench_update();
 		bench_base = bench_last.seq;
 #endif

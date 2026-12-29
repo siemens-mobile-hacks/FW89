@@ -26,10 +26,10 @@ def sleeping(name):
 def check(a):
     name = a.name or f'sccu-off-{a.board}'
     base = os.environ[f'FW89_FULLFLASH_{a.board.upper()}']
-    flash = ROOT / 'build' / f'{a.board}-debug' / f'{name}.bin'
+    flash = ROOT / 'build' / a.board / f'{name}.bin'
     if not a.no_build:
-        run(FW89 + ['build', '--board', a.board, '--debug'])
-    run(FW89 + ['flash', '--board', a.board, '--debug', '--base', base, '--no-samples', '--out', flash])
+        run(FW89 + ['build', '--board', a.board])
+    run(FW89 + ['flash', '--board', a.board, '--base', base, '--no-samples', '--out', flash])
     run(EMU + ['start', name, '--device', f'siemens-{a.board}', '--flash', flash, '--serial',
                '--accessory', 'none', '--trace-io', 'SCCU,TPU,GPIO', '--trace-time'])
     c = Console(name)

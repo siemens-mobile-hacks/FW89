@@ -162,7 +162,7 @@ inserted card can raise the line.
 
 ## Measured in the emulator
 
-Both phones, FW89 debug image, `test/emu/card_test.py` and the HAL suite `mmci`:
+Both phones, FW89 image, `test/emu/card_test.py` and the HAL suite `mmci`:
 
 - MCLK: 20000 card clocks of the data timer at CLKDIV 0x3B take 100.0 ms, so MCLK is 24 MHz
   (fact 3).

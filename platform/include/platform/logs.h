@@ -83,4 +83,7 @@ int platform_exit_newest(uint32_t *ids, unsigned max);
 int platform_exit_read(uint32_t id, uint32_t *time, char *name, size_t name_size, char *text,
         size_t text_size);
 
+/* Independent reader. A null buffer sets the cursor to the oldest available record. */
+size_t platform_log_read(uint32_t *cursor, uint8_t *buf, size_t size, uint32_t *lost);
+
 #endif

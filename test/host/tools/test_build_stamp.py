@@ -120,7 +120,7 @@ class Stamp(unittest.TestCase):
     def test_builds(self):
         """fw89.py: a failed build, --fresh and an edit during the build leave nothing to reuse."""
         def build(fresh=False, during=lambda: None):
-            with fw89.made('image', False, fresh) as needed:
+            with fw89.made('image', fresh) as needed:
                 if needed:
                     during()
             return needed
@@ -146,7 +146,7 @@ class Targets(unittest.TestCase):
         everything = targets.chosen(['all'])
         self.assertEqual(len({t.output for t in everything}), len(everything))
         self.assertEqual({t.output for t in everything}, {t.output for t in targets.targets()})
-        self.assertEqual([t.output[0] for t in targets.chosen(['release'])],
+        self.assertEqual([t.output[0] for t in targets.chosen(['firmware'])],
                          ['sgold2-240x320', 'sgold2-132x176', 'sgold-132x176'])
         self.assertEqual(sum(len(targets.chosen([s])) for s in targets.SETS), len(everything))
         with self.assertRaises(ValueError):

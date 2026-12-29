@@ -704,10 +704,10 @@ def main():
     base = a.base or os.environ.get(f'FW89_FULLFLASH_{a.board.upper()}')
     if not base:
         sys.exit(f'player_test: set FW89_FULLFLASH_{a.board.upper()} or --base')
-    out = ROOT / 'build' / f'{a.board}-debug'
+    out = ROOT / 'build' / a.board
     work = out / 'player-test'
     if not a.no_build:
-        run([sys.executable, ROOT / 'tools/fw89.py', 'build', '--board', a.board, '--debug'])
+        run([sys.executable, ROOT / 'tools/fw89.py', 'build', '--board', a.board])
         at.build_host_tools(['audiod_render'])
     elif not RENDER.exists():
         sys.exit(f'player_test: --no-build, but {RENDER.relative_to(ROOT)} does not exist')
@@ -727,7 +727,7 @@ def main():
     refs = references(samples, work / 'ref')
     card_refs = references([card / 'Music' / CARD_TONE], work / 'ref')
     flash = work / 'flash.bin'
-    run([sys.executable, ROOT / 'tools/fw89.py', 'flash', '--board', a.board, '--debug',
+    run([sys.executable, ROOT / 'tools/fw89.py', 'flash', '--board', a.board,
          '--base', Path(base).resolve(), '--data-dir', audio_dir, '--out', flash])
     failures = []
     if a.only in (None, 'play'):

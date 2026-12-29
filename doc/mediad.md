@@ -414,7 +414,7 @@ after audiod, at priority 90 (below the UI's 100), with a 16 KiB stack.
 - **Events:** `MEDIAD_EVT_LIBRARY` after a scan writes a new index, and `MEDIAD_EVT_NOW`. The UI
   turns them into `FW89_EV_MEDIA`, and the SDK reopens the index.
 - **Quiet:** the service prints only failed scans (`mediad: scan …`). The emulator tests fail on
-  asynchronous lines, so `fw89 media status|now|rescan|all N|next|prev|resume|stop` (debug builds)
+  asynchronous lines, so `fw89 media status|now|rescan|all N|next|prev|resume|stop` (builds)
   asks over the bus.
 
 ### Emulator results (`test/emu/player_test.py`)

@@ -1026,7 +1026,7 @@ static bool playback_in(const struct bus_msg *m) {
 			ev.u.playback.error = a->u.error.error;
 			if (a->u.error.source == AUDIOD_ERROR_FILE || a->u.error.source == AUDIOD_ERROR_OUTPUT)
 				sdk_audio_error_heard(a->u.error.track, a->u.error.error);
-#if FW89_DEBUG
+#if FW89_DIAGNOSTICS
 			printf("audio: error %ld source=%u where=%u track=%lu\n", (long)a->u.error.error,
 			        (unsigned)a->u.error.source, (unsigned)a->u.error.where,
 			        (unsigned long)a->u.error.track);
@@ -2131,7 +2131,7 @@ void ui_sdk_start(struct bus *bus) {
 		checkpoint_ms = ui_ms();
 		history_enabled = true;
 		if (battery_restore(&history, HISTORY_FILE, time(NULL), checkpoint_ms)) {
-#if FW89_DEBUG
+#if FW89_DIAGNOSTICS
 			printf("ui: battery history restored %u samples\n", history.data.count);
 #endif
 		}

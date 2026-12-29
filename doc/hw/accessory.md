@@ -52,7 +52,7 @@ accessory changes nothing. While a headset is in, AC_TX is low, so nothing but t
 is asked: the lines of the S75's mono headset would read as a USB cable. Differences from the stock:
 AC_TX isn't driven for the detection itself, only for `accessory_headset_type()`; the button is polled
 by audiod and has no interrupt; and the console and OBEX have no line while a headset is in, as in the
-stock. `fw89 audio keep-uart` (debug images) leaves the console its lines until the next start; the
+stock. `fw89 audio keep-uart` (images) leaves the console its lines until the next start; the
 emulator tests that type with a headset in need it.
 
 The same lines answer two more questions: `accessory_uart_peer()` (a data cable, USB cable, boot box or
@@ -112,7 +112,7 @@ wiring, unverified on hardware.
 
 ## To test on a phone
 
-With the debug image: plug a headset in and out while the phone is idle, then the data cable: the console
+With the image: plug a headset in and out while the phone is idle, then the data cable: the console
 must answer, and the log must have no commands nobody typed.
 
 1. Play music on a wired headset and press its button: the music must not move to the loudspeaker.

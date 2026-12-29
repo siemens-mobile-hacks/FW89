@@ -181,7 +181,7 @@ memos. Each file was played from the stock Media player.
 | T-EL71-HS | el71 | `DSP,CGU,PMIC,SCU,VIC` | 44.1 kHz mono WAV (440 Hz, amplitude 0.5) from the Media player, volume keys, then a headset hot plug (`mon qom-set /machine/peripheral/IO_CONNECTOR accessory headset-stereo`) during playback and volume keys again |
 | T-EL71-GPIO, T-S75-GPIO | el71, s75 | `GPIO` | the same WAV, for the I2S pin set-up |
 | T-S75-WAV2 | s75 | `DSP,CGU,PMIC,SCU` | the 44.1 kHz mono WAV, start and stop |
-| F-EL71, F-S75 | el71, s75 | `PMIC` | FW89 debug image, `test/emu/dsp_test.py` |
+| F-EL71, F-S75 | el71, s75 | `PMIC` | FW89 image, `test/emu/dsp_test.py` |
 | T-EL71-ST | el71 | `DSP,PMIC` | 4 s WAVs from the card in one folder, played in turn: 32, 44.1, 48 kHz stereo (440 Hz left, 880 Hz right), 32 and 48 kHz mono 440 Hz; amplitude 0.5, step 10 |
 | T-EL71-ST2 | el71 | `DSP,PMIC` | 44.1 kHz mono WAV, 44.1 kHz stereo MP3, 44.1 kHz mono MP3, 32 kHz stereo MP3, 48 kHz mono WAV (1 kHz) |
 | T-EL71-ST-HS | el71 | `DSP,PMIC` | the T-EL71-ST files with a `headset-stereo` hot plug 2 s into the first one |

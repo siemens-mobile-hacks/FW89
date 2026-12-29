@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: MIT */
 /*
- * Key-to-screen latency trace (debug builds on the phones): the STM times of the steps between a
+ * Key-to-screen latency trace (application builds on the phones): the STM times of the steps between a
  * press of next or previous in Music (or the gapless change to the next track, "auto", timed from
  * mediad's receipt of audiod's END event; or a song opened in Files, "file", whose update is the
  * first screen change after fw89_media_play_file returned) and the frame that shows the new song,
@@ -54,7 +54,7 @@ void lag_count_rebuild(void);
 void lag_count_frame(void);
 void lag_report(void);
 
-#if defined(__NuttX__) && defined(FW89_DEBUG)
+#if defined(__NuttX__) && defined(FW89_DIAGNOSTICS)
 #define LAG_KEY_IN()        lag_key()
 #define LAG_START(kind)     lag_start(kind)
 #define LAG_MARK(step)      lag_mark(step)
