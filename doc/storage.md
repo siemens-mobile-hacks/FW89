@@ -443,8 +443,9 @@ buffer confirm or the single-word write. The writer gives a ready thread at its 
 and polls with interrupts enabled. A normal program takes less than the OS tick (10 ms).
 The writer sleeps between polls only if a command takes over 4 ms. It withdraws the command
 before verifying or loading another. The caller keeps the write lock, the source buffer and
-the block until the last readback and relock. EXIT, the updater, the apps installer and the
-EEPROM windows use the synchronous path.
+the block until the last readback and relock. The updater, apps installer and EEPROM
+windows use libnor’s synchronous program and erase wrappers. The panic writer has a
+separate SRAM-only path so it can interrupt either scheduler without reusing its state.
 
 The scheduler uses libnor's `nor_program_start_in_parts()`, `nor_poll()` and
 `nor_get_read_access()`. Each command describes the current partition and excludes the
@@ -493,14 +494,41 @@ goes one of three ways (`flashmap_read_beside()`):
 | the partition being erased, erase suspend on | suspends the erase (`0xB0`), copies, and leaves it suspended for the reads that follow |
 | the partition being erased, erase suspend off or not supported | waits for the end of the erase |
 
-The thread that erases resumes it (`0xD0`): 1 ms after the last read, or after 8 ms in any case. It
-then runs for at least 4 ms before the next read may suspend it, so an erase always ends, in at most
-three times its own length. Erases on Spansion chips always run to completion.
+The erase owner resumes after 1 ms without a read and stops accepting work 8 ms
+after suspension. Each resume gives the erase at least 4 ms of running time before the
+next suspension. Intel resumes with D0 and Spansion with 30. A write admitted during
+the interval can extend it through the write’s own completion and relock.
 
-What counts is where every byte a call needs is, not only the file's. Opening a file reads the
+### Programming during an erase
+
+With `erase_suspend` on, a disk writer may borrow the pause or request one itself.
+The PRI table must also allow programming during erase suspend. The write must fit in
+one buffer, in another physical and logical block of the same partition. A writer
+arriving too early, a larger write or a different partition takes the ordinary lock.
+This applies to the SGOLD stock and pooled disks and the SGOLD2 data disk. A volume's
+own change lock still serializes writes within that volume.
+
+The erase owner keeps its locks and the storage sequence stays odd. The second writer
+reserves the bus with preemption held, then releases preemption for the write. It
+verifies the bytes, restores the Intel block lock and immediately resumes the erase.
+Spansion uses the protection checked at mount, with no DYB changes during a pause.
+No other writer can join. On a nested timeout with unresolved chip state, further
+commands are blocked until reset.
+
+Readers always exclude both target blocks. During an Intel program a reader in a
+third block can suspend the program once if supported, copy its data and resume the
+program. A Spansion reader in that bank waits because a `0x30` after a program completion
+race could restart the erase. Other partitions remain readable during a confirmed
+program. A panic drains the inner program before resuming the outer erase and writing
+EXIT. See [NOR commands](hw/nor-flash.md#reading-beside-a-program).
+
+### Locking and recovery
+
+Opening a file reads the
 records of its directory, which every change in the directory writes anew somewhere else.
 
-**Locks,** in this order; none is taken while holding a later one:
+The lock order is the same for both paths. An admitted nested writer uses the erase
+owner’s reservation and never acquires the MTD or flash locks a second time.
 
 | Lock | Held by | For |
 |---|---|---|
@@ -518,7 +546,8 @@ waits like one that can't go beside. A read that waits for the MTD's lock looks 
 
 - *Power fails in the erase, suspended or not.* The flash holds what a cut reclaim always left: the
   records are in their new places and the block's state is 0, so the next mount formats it. Readers
-  write nothing.
+  write nothing. A simultaneous write on a second volume can also be interrupted.
+  Recovery of that volume follows its own record state.
 - *The chip doesn't confirm a suspend within 10 ms.* The read waits for the end of the erase like one
   without suspend, and suspend stays off until the next start (`data: erase suspend failed`). If the
   chip suspends late, the thread that erases sees that in the status register and resumes it.

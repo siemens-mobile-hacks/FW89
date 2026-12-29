@@ -299,7 +299,8 @@ the block being written, if the PRI table advertises program suspend. See
 - FW89 sends 50 and 70 before E8 and polls SR.7 after it;
 - SR.5 is checked, so an erase that fails with it alone is an error, and every wait has a limit;
 - an error is reported and the drive stays up, where the stock stops the phone;
-- an erase is suspended for a read only with the setting `erase_suspend`.
+- the `erase_suspend` setting allows a pause for a read or, with PRI support, a short
+  [write to another block](../storage.md#programming-during-an-erase).
 
 Writes to the second die and its erase timing still need confirmation on a physical SK65.
 
@@ -408,13 +409,14 @@ around each write and protected again after it. The configuration register is se
 1FC0 of v22 and v23 (`hal/src/boot/sgold_flash.h`), also over an older stock that uses 17C0; it is lost at
 power-off, as the DYBs are. FW89 uses the stock program address for B0 and 30 and waits
 at least 20 µs after B0. Only a read in the same bank and outside the target sector can
-trigger this sequence. The following limits apply.
+trigger program suspend. A nested program runs to completion. The following limits apply.
 
 - the lock register and the PPB lock bit (step 2) are left alone: nothing permanent is ever written,
   and no PPB command is sent;
-- only DQ6, DQ5 and DQ1 decide the status, not DQ7 and DQ2, and every wait has a limit;
+- DQ6, DQ5 and DQ1 report progress and errors. DQ2 distinguishes an erase pause from completion.
 - an error is reported and the drive stays up, where the stock stops the phone;
-- an erase is never suspended: a read in its bank waits.
+- erase suspension requires `erase_suspend` and PRI support. A write to another sector
+  also requires the program-during-suspend bit.
 
 On a CF75 whose chip starts fully protected, read from the code only: Erase drives and Drive sizes work,
 as the storage unprotects every sector of the new disk before the first erase and refuses if one stays

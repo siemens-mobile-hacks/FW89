@@ -1683,9 +1683,10 @@ Details: [java.md](java.md).
   partition can copy straight away. In the same partition the chip must support program suspend
   and the whole target block stays excluded. One bounded copy per command keeps the writer moving.
   The write call owns the block until readback and relock, including while the CPU runs other tasks.
-- **Erase suspend is a switch, off by default** (`erase_suspend`): the stock's trace shows suspended programs
-  but no suspended erase, and no phone has tried it. Reads from other partitions go on beside an erase
-  without it.
+- **Erase suspend stays off by default** pending hardware validation. With `erase_suspend`
+  enabled and PRI support, a different block in the same partition can be read or programmed
+  during a pause. Only Intel permits a second pause for a read during that program.
+  Reads from other partitions need no erase suspend.
 - Write-protected files are refused for writing, and deleted only after a dialog that says so.
 - Below 256 KiB of room a notice appears, once until there are 512 KiB again.
 
