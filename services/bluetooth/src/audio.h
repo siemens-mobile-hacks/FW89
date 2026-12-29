@@ -12,6 +12,8 @@ int avdtp_packet(uint8_t *out, size_t mtu);
 unsigned avdtp_wait(void);
 /* The controller had no buffer for a packet during this time. */
 void avdtp_starved(unsigned us);
+/* All controller buffers were available until the next media packet. */
+void avdtp_idle(unsigned us);
 void avdtp_reset(void);
 
 /* What the sink takes, in supported. High only where it differs from plain SBC. */
