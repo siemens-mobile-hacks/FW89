@@ -43,7 +43,9 @@ static int usb_input(void *ctx, void *buf, size_t n, int timeout) {
 static bool usb_output(void *ctx, const void *p, size_t n) {
 	struct usb_buffer *u = ctx;
 	u->busy = true;
-	bool ok = usb_adb_send(p, n) && (n % 64 || usb_adb_send(p, 0));
+	/* The host reads the size from the ADB header. On an exact multiple
+	 * of 64, an extra ZLP would become the next header read. */
+	bool ok = usb_adb_send(p, n);
 	if (!ok)
 		printf("adb: USB send failed (%u bytes)\n", (unsigned)n);
 	return ok;

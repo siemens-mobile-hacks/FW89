@@ -189,6 +189,32 @@ static bool push(char *path, bool compressed) {
 	unlink(temp);
 	return fail(error);
 }
+/* Resolve a phone-root path before checking the device namespace. Keep
+ * parent traversal out of both the temporary name and the final rename. */
+static bool upload_path(char *path) {
+	const char *last = strrchr(path, '/');
+	if (!last || !last[1] || !strcmp(last, "/."))
+		return false;
+	char *out = path;
+	for (const char *p = path; *p;) {
+		if (*p == '/') {
+			p++;
+			continue;
+		}
+		size_t n = strcspn(p, "/");
+		if (n == 2 && !memcmp(p, "..", 2))
+			return false;
+		if (n != 1 || *p != '.') {
+			*out++ = '/';
+			memmove(out, p, n);
+			out += n;
+		}
+		p += n;
+	}
+	*out = 0;
+	return out != path && strcmp(path, "/dev") && strncmp(path, "/dev/", 5);
+}
+
 // SND2 and RCV2 repeat the request ID after the path. Only SND2 includes mode.
 static bool transfer(struct request r, char *path, bool upload, bool v2) {
 	uint32_t flags = 0;
@@ -208,15 +234,14 @@ static bool transfer(struct request r, char *path, bool upload, bool v2) {
 	}
 	if (!upload)
 		return pull(path, flags == 2);
-	if (path[0] != '/' || !path[1] || !strcmp(path, "/..") || strstr(path, "/../") ||
-	        !strncmp(path, "/dev/", 5))
+	if (!upload_path(path))
 		return fail("invalid upload path");
 	return push(path, flags == 2);
 }
 int adb_sync(void) {
 	struct request r;
 	while (receive(&r, sizeof r)) {
-		/* SYNC paths are at most 1024 bytes. Read paths are relative to the phone root. */
+		/* Reserve a leading slash for root-relative SYNC paths of up to 1024 bytes. */
 		char storage[1026];
 		char *path = storage + 1;
 		if (!memcmp(r.id, "QUIT", 4))
@@ -227,7 +252,7 @@ int adb_sync(void) {
 		}
 		path[r.n] = 0;
 		bool upload = !memcmp(r.id, "SEND", 4) || !memcmp(r.id, "SND2", 4);
-		if (!upload && path[0] != '/')
+		if (path[0] != '/')
 			*--path = '/';
 		bool ok;
 		if (!memcmp(r.id, "STAT", 4))

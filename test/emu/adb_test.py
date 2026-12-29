@@ -63,10 +63,9 @@ class USB(Host):
         self.transfer(self.adb_out, data)
 
     def receive(self, n):
-        data = self.transfer(self.adb_in, n)
-        if not n % 64:
-            self.transfer(self.adb_in, 0)
-        return data
+        # The native Linux client reads exactly the advertised payload on
+        # a packet boundary. Its next IN request is for the next header.
+        return self.transfer(self.adb_in, n)
 
 
 def send(port, op, a, b, body=b''):
@@ -110,6 +109,16 @@ def check(port, screen=False):
             output.extend(data)
             send(port, b'OKAY', index, peer)
 
+    if screen:
+        for index, cmd in [(4, b'exec:screencap'), (8, b'exec:screencap -p')]:
+            png = command(index, cmd)
+            assert png.endswith(b'\0\0\0\0IEND\xaeB\x60\x82'), len(png)
+            image = Image.open(io.BytesIO(png))
+            image.load()
+            assert image.width and image.height and image.getbbox(), image.size
+        assert b'still-connected' in command(9, b'exec:echo still-connected')
+        print('adb: both screencap forms and following command passed', flush=True)
+
     assert b'Firmware:' in command(1, b'shell:fw89 help')
     assert b'ui-state:' in command(6, b'shell:fw89 ui-state')
     # A stalled log consumer must not block another shell.
@@ -118,7 +127,7 @@ def check(port, screen=False):
     assert op == b'OKAY'
     op, _, _, data = read(port)
     assert op == b'WRTE' and data
-    if screen:
+    if screen and port.interfaces == 2:
         port.ready(0)
         assert len(port.command(0, bytes.fromhex('28000000000000000100'), 512)) == 512
     result = command(3, b'shell:echo adb-ready')
@@ -181,7 +190,8 @@ def check(port, screen=False):
     path = b'data/adb test.bin'
     for data in (b'original', bytes(range(256)), b'', b'replaced'):
         body = struct.pack('<4sI', b'DATA', len(data)) + data if data else b''
-        request(b'SEND', b'/' + path + b',33188', body + b'DONE' + bytes(4))
+        dest = path if data == b'replaced' else b'/' + path
+        request(b'SEND', dest + b',33188', body + b'DONE' + bytes(4))
         tag, size = struct.unpack('<4sI', take(8))
         assert (tag, size) == (b'OKAY', 0), (tag, take(size))
         assert receive(path) == data
@@ -189,9 +199,6 @@ def check(port, screen=False):
     assert read(port)[0] == b'CLSE'
     assert b'alive' in command(32, b'shell:echo alive')
     if screen:
-        image = Image.open(io.BytesIO(command(4, b'exec:screencap -p')))
-        image.load()
-        assert image.width and image.height and image.getbbox(), image.size
         assert command(5, b'shell,v2,raw:input keyevent UP') == b'\x03\x01\0\0\0\0'
 
 
@@ -287,7 +294,7 @@ def main():
                 usb = USB(usb_ip_port(a.name), disks=False)
                 try:
                     usb.adb_in, usb.adb_out = usb.in_ep, usb.out_ep
-                    connect(usb)
+                    check(usb, screen=True)
                 finally:
                     usb.sock.close()
                 print('adb: stopped listing and reconnected with ADB only', flush=True)

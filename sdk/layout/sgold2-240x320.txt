@@ -4652,6 +4652,7 @@
 .text - src/adb/sync.c.obj .rodata.pull.str1 0x18fbe4 36
 .text - src/adb/sync.c.obj .rodata.push.str1 0x190a74 108
 .text - src/adb/sync.c.obj .rodata.transfer.str1 0x60be5c 104
+.text - src/adb/sync.c.obj .rodata.upload_path.str1 0x621e20 24
 .text - src/adb/sync.c.obj .rodata.write_data.str1 0x60bd18 12
 .text - src/adb/sync.c.obj .text.adb_sync 0x60bf50 388
 .text - src/adb/sync.c.obj .text.copy_plain 0x60bc94 64
@@ -4667,6 +4668,7 @@
 .text - src/adb/sync.c.obj .text.reply 0x18ebb8 52
 .text - src/adb/sync.c.obj .text.send_all 0x18eb68 60
 .text - src/adb/sync.c.obj .text.transfer 0x60bd4c 272
+.text - src/adb/sync.c.obj .text.upload_path 0x621d58 200
 .text - src/adb/sync.c.obj .text.write_data 0x60bce4 52
 .text - src/adb/sync.c.obj .text.write_file 0x60bcd4 16
 .text - src/adb/transport.c.obj .rodata.adb_control.str1 0x1ac208 148

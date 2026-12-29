@@ -4452,7 +4452,7 @@
 .text - src/adb/sync.c.obj .rodata.info.str1 0xd4888 16
 .text - src/adb/sync.c.obj .rodata.push.str1 0x4d4088 308
 .text - src/adb/sync.c.obj .rodata.read_data.str1 0x4c2a94 12
-.text - src/adb/sync.c.obj .rodata.transfer.str1 0x4c2d34 120
+.text - src/adb/sync.c.obj .rodata.transfer.str1 0x4e1114 128
 .text - src/adb/sync.c.obj .rodata.write_data.str1 0x4c29e8 12
 .text - src/adb/sync.c.obj .text.adb_sync 0xd87fc 852
 .text - src/adb/sync.c.obj .text.copy_plain 0x4c296c 68
@@ -4464,7 +4464,7 @@
 .text - src/adb/sync.c.obj .text.receive 0xd5074 52
 .text - src/adb/sync.c.obj .text.reply 0xd48fc 36
 .text - src/adb/sync.c.obj .text.send_all 0xd484c 60
-.text - src/adb/sync.c.obj .text.transfer 0x4c2bd8 348
+.text - src/adb/sync.c.obj .text.transfer 0x4e0f40 468
 .text - src/adb/sync.c.obj .text.write_data 0x4c29c0 40
 .text - src/adb/sync.c.obj .text.write_file 0x4c29b0 16
 .text - src/adb/transport.c.obj .rodata.adb_control.str1 0xda4e4 140
@@ -4619,6 +4619,7 @@
 .text far call dsp_mic_get_stats 0x12b4e0 8
 .text far call dsp_mic_request 0x12b4d0 8
 .text far call dup 0x12b780 8
+.text far call fail.isra.0 - src/adb/sync.c.obj 0x12bdf0 8
 .text far call fclose 0x12b768 8
 .text far call fcntl 0x12b760 8
 .text far call feed - src/adb/protocol.c.obj 0x12bbe8 8
@@ -4859,10 +4860,12 @@
 .text far call raac_SetBitstreamPointer 0x12b1c0 8
 .text far call read 0x12b7c0 8
 .text far call readdir 0x12b960 8
+.text far call receive - src/adb/sync.c.obj 0x12ba60 8
 .text far call recording_claim 0x12bb60 8
 .text far call recording_release 0x12bb68 8
 .text far call release libfw89_sdk_impl.a screenrec.c.obj 0x12bbb8 8
 .text far call remote_stream 0x12b600 8
+.text far call reply - src/adb/sync.c.obj 0x12bdf8 8
 .text far call reverse_request - src/adb/protocol.c.obj 0x12bc20 8
 .text far call rmdir 0x12b9a0 8
 .text far call sbc_decode 0x12b5f0 8
@@ -4905,7 +4908,6 @@
 .text far call strnlen 0x12b738 8
 .text far call strrchr 0x12b6e0 8
 .text far call strspn 0x12b950 8
-.text far call strstr 0x12ba60 8
 .text far call strtol 0x12b8d0 8
 .text far call strtoll 0x12b7e0 8
 .text far call strtoul 0x12b828 8
@@ -4916,6 +4918,7 @@
 .text far call time 0x12b730 8
 .text far call tls_get_info 0x12b2b0 8
 .text far call tolower 0x12b7d8 8
+.text far call transfer - src/adb/sync.c.obj 0x12be00 8
 .text far call ui_console_printf 0x12bc48 8
 .text far call ui_editor_secret 0x12bb08 8
 .text far call ui_port_record 0x12bb20 8

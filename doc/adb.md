@@ -77,6 +77,11 @@ For a connection timeout, check the phone log for `usb: host configured`,
 and response sent). A restarted host can send another CNXN on the same interface.
 This closes streams and reverse listeners from the previous session.
 
+USB ADB sends the 24-byte header and exactly the advertised payload. A payload
+that fills the last 64-byte packet needs no extra empty packet. Linux's native
+ADB client would read that as an empty header and drop the device. The reverse
+direction still accepts a zero-length packet from the host.
+
 The USB controller uses the BSP's development VID and PID (1209:0001). The host must allow
 access to the interface. A PC that cached a disk driver may require driver selection or a
 WinUSB association on Windows. USB/IP emulator tests exercise the descriptors and packets
@@ -119,7 +124,10 @@ Use a trusted, private PAN. Android wireless debugging pairing and TLS are outsi
 The filesystem determines which entries can be opened. Device nodes can block or produce
 an unbounded stream. Use `adb shell ls` for a human-readable directory listing.
 
-Use an absolute destination for `adb push`. FW89 finishes receiving the file before
+`adb push update.upd89 card/` and `adb push update.upd89 /card/` both write to
+the root of the mounted card. Turn off disk sharing first so the phone owns the card.
+Older builds require the leading slash. Destinations under `/dev` and paths with
+`..` components are refused. FW89 finishes receiving the file before
 replacing an existing writable file. On sieffs, it moves the old file aside in the same
 directory during replacement. If installation fails, FW89 tries to restore the original.
 If that also fails, look for `.adb-*.old` in the destination directory. The two renames
@@ -150,7 +158,7 @@ Select a device with `adb -s SERIAL` when several are present.
 | `adb logcat`, `adb logcat -d` | Follow or dump the same text. No Android buffer selection or tag filtering |
 | `adb exec-out screencap -p > screen.png` | PNG of the RGB565 UI. Hardware-converted video surfaces can be missing |
 | `adb shell input keyevent UP` | Inject one press and release by FW89 key or role. DPAD directions and center also accept Android codes 19–23 |
-| `adb push report.txt /data/report.txt`, `adb pull /data/fw89var/logs/` | SYNC v1 and v2. Reads accept absolute or root-relative paths. Uploads require absolute paths and use a sibling temporary file and rename on completion |
+| `adb push report.txt /data/report.txt`, `adb pull /data/fw89var/logs/` | SYNC v1 and v2. Both accept absolute or root-relative paths. Uploads use a sibling temporary file and rename on completion |
 | `adb forward tcp:8080 tcp:80` | Connect PC port 8080 to the phone's loopback port 80 |
 | `adb reverse tcp:8080 tcp:80` | Listen on the phone's loopback port 8080 for connections to PC port 80. Use --list, --remove or --remove-all to manage reverse listeners |
 | `adb reboot` | Run FW89's restart command on boards supporting it |

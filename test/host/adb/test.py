@@ -76,6 +76,8 @@ def exercise(adb, device, root):
         nested.mkdir(parents=True, exist_ok=True)
         (nested / 'boot.txt').write_bytes(b'boot\n')
         relative = str(dest.parent).lstrip('/') + '/fw89var'
+        run('push', str(src), relative + '/')
+        assert (nested.parent / src.name).read_bytes() == src.read_bytes()
         assert b'logs' in run('ls', relative)
         assert b'boot.txt' in run('ls', relative + '/logs/../logs')
         tree = root / ('relative-' + device.split(':')[1])
@@ -165,9 +167,10 @@ def sync_checks(root):
     assert sync(packet(b'RECV', b'/dev/null')) == done
     assert sync(packet(b'STAT', b'missing/' + b'x' * 600)) == b'STAT' + bytes(12)
     assert sync(packet(b'LIST', b'missing/no-such-directory')) == b'DONE' + bytes(16)
-    sync(packet(b'SEND', b'relative,33188'), error=True)
-    sync(packet(b'SEND', b'/dev/null,33188'), error=True)
-    legacy = packet(b'SEND', name + b',33188') + packet(b'DATA', b'old') + done
+    for invalid in (b'', b'/', b'..', b'/dev/null', b'dev/null', b'./dev/null', b'//dev/null',
+                    name + b'/..', name + b'/../other', name + b'/', name + b'/.'):
+        assert sync(packet(b'SEND', invalid + b',33188'), error=True).endswith(b'invalid upload path')
+    legacy = packet(b'SEND', name.lstrip(b'/') + b',33188') + packet(b'DATA', b'old') + done
     assert sync(legacy + packet(b'RECV', name)) == b'OKAY' + bytes(4) + packet(b'DATA', b'old') + done
 
     replacement = packet(b'SEND', name + b',33188') + packet(b'DATA', b'new bytes')
@@ -186,7 +189,7 @@ def sync_checks(root):
     assert sync(replacement + done, rename='sieffs') == b'OKAY' + bytes(4)
     assert path.read_bytes() == b'new bytes' and not list(root.glob('.adb-*'))
     assert sync(legacy, rename='sieffs') == b'OKAY' + bytes(4)
-    send = packet(b'SND2', name) + struct.pack('<4sII', b'SND2', 0o100644, 2)
+    send = packet(b'SND2', name.lstrip(b'/')) + struct.pack('<4sII', b'SND2', 0o100644, 2)
     recv = packet(b'RCV2', name) + b'RCV2'
     header = bytes.fromhex('04224d184040c0')
     raw = struct.pack('<I', 0x80000008) + b'abcdefgh'
