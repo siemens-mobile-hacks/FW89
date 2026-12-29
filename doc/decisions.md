@@ -1006,6 +1006,10 @@ permission prompt: a package runs with full rights. Every install, update or uni
 runs from the area first, since a write may move any module. The core and its packages are flashed
 together, from one build. See [apps-store.md](apps-store.md) and [../sdk/guide.md](../sdk/guide.md).
 
+A package carries optional App store fields in its format 1 manifest. Repeating
+`description=` for each line keeps the key=value syntax and preserves paragraph breaks.
+Listing text follows the member list so the phone can still preview the first KiB.
+
 ## D112. The GSM/GPRS stack survives a full heap through a reserve allocator, not per-site patches
 
 Osmocom asserts on, or doesn't check, about 500 allocation sites; patching each is not maintainable. So

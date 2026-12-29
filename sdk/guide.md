@@ -203,6 +203,37 @@ else its first module): `pkg --title` writes it there and into the package's `ma
 `title=` line; without `--title`, `pkg` copies the main module's. A module or package without one
 shows its id.
 
+## App store metadata
+
+Both `fw89pkg.py pkg` and `collect` write optional listing fields directly into the
+format 1 package manifest. For example, in Bash:
+
+```sh
+tools/sdk/fw89pkg.py pkg -o shout.pkg89 --name shout --version 1.0 \
+  --description $'Read text aloud.\n\nWorks offline.' --icon 62 \
+  --platforms sgold2-240x320,sgold2-132x176 shout.elf
+```
+
+Each description line gets its own record, including blank lines:
+
+```ini
+description=Read text aloud.
+description=
+description=Works offline.
+icon=62
+platforms=sgold2-240x320,sgold2-132x176
+```
+
+The store joins the records with newlines. The entire UTF-8 manifest must fit in 8192
+bytes. Use `fw89pkg.py info` to inspect the result. A collection has its own listing.
+Omit `--icon` to use the module icon, or give an ID from 0 to 99. Omit `--platforms`
+for an unrestricted package unless a module specifies platforms.
+
+For existing build scripts, `--catalog listing.json` supplies defaults for the same fields
+(`description`, `icon`, an array of `platforms`, `sdk_min`, `sdk_max`). Explicit flags win.
+A null SDK limit writes an empty limit to clear the inferred bound. The JSON input stays
+on the build machine. Older packages with a separate `catalog.json` still work.
+
 ## SDK versions in the App store
 
 The [App store](../doc/market.md) keeps several versions of an app and offers a phone the newest one

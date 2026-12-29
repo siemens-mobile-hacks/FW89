@@ -946,6 +946,45 @@ class AppStore(unittest.TestCase):
     def fw89pkg(self, *args, check=True):
         return run(sys.executable, FW89PKG, *args, check=check)
 
+    def test_package_catalog(self):
+        catalog = self.tmp / 'listing.json'
+        catalog.write_text('{"description":"Bücher","icon":12,"sdk_min":"0.90"}', encoding='utf-8')
+        pkg = self.tmp / 'app.pkg89'
+        both = self.tmp / 'all.pkg89'
+        elf = self.relocs()
+        for cmd, out, src in [('pkg', pkg, elf), ('collect', both, pkg)]:
+            self.fw89pkg(cmd, '-o', out, '--name', 'demo', '--version', '1',
+                         '--catalog', catalog, src)
+            with zipfile.ZipFile(out) as z:
+                self.assertEqual(z.namelist()[0], 'manifest')
+                self.assertNotIn('catalog.json', z.namelist())
+                manifest = z.read('manifest').decode().splitlines()
+                self.assertIn('description=Bücher', manifest)
+                self.assertIn('icon=12', manifest)
+                self.assertIn('sdk-min=0.90', manifest)
+            self.assertIn('Bücher', self.fw89pkg('info', out).stdout)
+        for bad in ['{', '[]', '{"icon":true}', '{"platforms":["unknown"]}', '{"sdk_min":1}',
+                    '{"name":"other"}', '{"sdk_min":"0.100","sdk_max":"0.90"}']:
+            catalog.write_text(bad)
+            r = self.fw89pkg('pkg', '-o', pkg, '--name', 'app', '--version', '1',
+                             '--catalog', catalog, elf, check=False)
+            self.assertNotEqual(r.returncode, 0)
+            self.assertNotIn('Traceback', r.stderr)
+
+    def test_multiline_listing(self):
+        out = self.tmp / 'demo.pkg89'
+        args = ['pkg', '-o', out, '--name', 'demo', '--version', '1', self.relocs()]
+        text = 'One\r\n\r\nname=Two\n'
+        self.fw89pkg(*args, '--description', text, '--icon', '0', '--platforms', 'sgold2-240x320')
+        with zipfile.ZipFile(out) as z:
+            manifest = z.read('manifest').decode()
+            self.assertIn('description=One\ndescription=\ndescription=name=Two\ndescription=\n', manifest)
+            self.assertLess(manifest.index('elf='), manifest.index('description='))
+            self.assertIn('icon=0\nplatforms=sgold2-240x320\n', manifest)
+        self.assertIn('description: One\n\nname=Two\n\n', self.fw89pkg('info', out).stdout)
+        r = self.fw89pkg(*args, '--description', 'ü' * 4096, check=False)
+        self.assertIn('8192', r.stderr)
+
     def test_package_names(self):
         """The packer refuses a resource name that the phone's installer would."""
         textlib = self.build('textlib', 'textlib.c')

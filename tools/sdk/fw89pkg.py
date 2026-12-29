@@ -9,9 +9,9 @@
                  --firmware --title TEXT --hidden --extension EXT] INPUTS...
                                              a relocatable module (ld -r) from objects and
                                              archives, with its manifest and imports
-  fw89pkg.py pkg -o OUT.pkg89 --name N --version V [--res NAME=FILE] [--title TEXT] MODULE...
+  fw89pkg.py pkg -o OUT.pkg89 --name N --version V [--res NAME=FILE] [--title TEXT] [--description TEXT] [--icon ID] [--platforms IDS] [--catalog FILE] MODULE...
                                              a package: a zip of modules and resources
-  fw89pkg.py collect -o OUT.pkg89 --name N --version V [--title TEXT] FILE...
+  fw89pkg.py collect -o OUT.pkg89 --name N --version V [--title TEXT] [--description TEXT] [--icon ID] [--platforms IDS] [--catalog FILE] FILE...
                                              many packages in one file: installing it installs
                                              each of them (a lone module as its own package)
   fw89pkg.py info FILE                       a module's or package's manifest, imports, exports
@@ -148,7 +148,8 @@ def extension(man):
 def sdk_limits(low, high):
     """The package manifest's lines for the App store's SDK limits."""
     for version in (low, high):
-        if version and not re.fullmatch(r'\d{1,5}\.\d{1,5}', version):
+        if version is not None and (not isinstance(version, str) or
+                                    not re.fullmatch(r'[0-9]{1,5}\.[0-9]{1,5}', version)):
             raise Error(f'SDK version "{version}" is not N.N')
     if low and high and parse_version(low) > parse_version(high):
         raise Error(f'--sdk-min {low} is newer than --sdk-max {high}')
@@ -462,7 +463,9 @@ def package_manifest(data):
         key, sep, value = line.partition('=')
         if not sep:
             raise Error(f'package manifest line "{line}" is not key=value')
-        if key in out and isinstance(out[key], list):
+        if key == 'description' and key in out:
+            out[key] += '\n' + value
+        elif key in out and isinstance(out[key], list):
             out[key].append(value)
         else:
             out[key] = value
@@ -499,6 +502,57 @@ def retitle(data, titles):
     return out
 
 
+def catalog_fields(args):
+    obj = {}
+    if args.catalog is not None:
+        try:
+            obj = json.loads(args.catalog.read_text(encoding='utf-8'))
+        except (ValueError, RecursionError) as exc:
+            raise Error(f'{args.catalog}: invalid catalog JSON: {exc}') from exc
+    keys = {'description', 'icon', 'platforms', 'sdk_min', 'sdk_max'}
+    if not isinstance(obj, dict) or obj.keys() - keys:
+        raise Error('expected description, icon, platforms, sdk_min or sdk_max')
+    for key in keys:
+        value = getattr(args, key)
+        if value is not None:
+            obj[key] = value
+    lines = []
+    if 'description' in obj:
+        text = obj['description']
+        if not isinstance(text, str) or '\0' in text:
+            raise Error('expected a description string without NUL')
+        # Preserve blank lines, including a final newline. Never emit a bare manifest key.
+        text = re.sub(r'\r\n|[\r\v\f\x1c-\x1e\x85\u2028\u2029]', '\n', text)
+        lines.extend('description=' + part for part in text.split('\n'))
+    if 'icon' in obj:
+        if type(obj['icon']) is not int or not 0 <= obj['icon'] < 100:
+            raise Error('expected icon 0-99')
+        lines.append(f'icon={obj["icon"]}')
+    if 'platforms' in obj:
+        platforms = obj['platforms']
+        if not isinstance(platforms, list) or any(
+                p not in ('sgold2-240x320', 'sgold2-132x176') for p in platforms):
+            raise Error('expected a list of supported platforms')
+        lines.append('platforms=' + ','.join(platforms))
+    low, high = obj.get('sdk_min'), obj.get('sdk_max')
+    limits = sdk_limits(low, high)
+    for key in ('sdk_min', 'sdk_max'):
+        if key in obj and obj[key] is None:
+            limits.append(key.replace('_', '-') + '=')
+    return limits, lines
+
+
+def write_manifest(z, lines, listing):
+    # Phone previews scan just the first KiB for title, size and elf entries.
+    try:
+        data = ('\n'.join(lines + listing) + '\n').encode()
+    except UnicodeEncodeError as exc:
+        raise Error('invalid Unicode in package manifest') from exc
+    if len(data) > 8192:
+        raise Error('package manifest exceeds 8192 bytes')
+    z.writestr('manifest', data, zipfile.ZIP_STORED)
+
+
 def build_pkg(args, quiet=False):
     if not NAME.match(args.name):
         raise Error(f'package name "{args.name}" must be 1-31 of a-z 0-9 . _ -')
@@ -519,7 +573,8 @@ def build_pkg(args, quiet=False):
         main[1] = retitle(main[1], titles)
     elif main:
         titles = titles_of(main[0])
-    lines += [f'{k}={v}' for k, v in titles] + sdk_limits(args.sdk_min, args.sdk_max)
+    limits, listing = catalog_fields(args)
+    lines += [f'{k}={v}' for k, v in titles] + limits
     size_at = len(lines)
     size = 0
     members = []
@@ -546,9 +601,11 @@ def build_pkg(args, quiet=False):
     lines.insert(size_at, f'size={size}')
     buf = io.BytesIO()
     with zipfile.ZipFile(buf, 'w', zipfile.ZIP_DEFLATED) as z:
-        z.writestr('manifest', '\n'.join(lines) + '\n', zipfile.ZIP_STORED)
+        write_manifest(z, lines, listing)
         for name, data in members:
             z.writestr(name, data)
+    if len(buf.getvalue()) > PACKAGE_MAX:
+        raise Error(f'{len(buf.getvalue())} bytes, over the {PACKAGE_MAX} the phone installs')
     Path(args.output).write_bytes(buf.getvalue())
     if not quiet:
         print(f'{args.output}: {args.name} {args.version}, {len(members)} files')
@@ -562,7 +619,8 @@ def build_collection(args):
     parse_version(args.version)
     lines = [f'fw89-package={PACKAGE_FORMAT}', f'name={args.name}', f'version={args.version}']
     lines += [f'{k}={v}' for k, v in title_records(args.title, 'package')]
-    lines += sdk_limits(args.sdk_min, args.sdk_max)
+    limits, listing = catalog_fields(args)
+    lines += limits
     members, libraries, sizes = {}, [], []
     with tempfile.TemporaryDirectory() as t:
         for path in args.files:
@@ -572,7 +630,8 @@ def build_collection(args):
                 single = Path(t) / 'single.pkg89'
                 build_pkg(argparse.Namespace(output=single, name=man['name'], version=man['version'],
                                              title=None, res=[], elfs=[path],
-                                             sdk_min=None, sdk_max=None), quiet=True)
+                                             sdk_min=None, sdk_max=None, catalog=None,
+                                             description=None, icon=None, platforms=None), quiet=True)
                 data = single.read_bytes()
             with zipfile.ZipFile(io.BytesIO(data)) as z:
                 man = package_manifest(z.read('manifest'))
@@ -592,7 +651,7 @@ def build_collection(args):
     lines += [f'pkg={name}.pkg89' for name in members]
     buf = io.BytesIO()
     with zipfile.ZipFile(buf, 'w', zipfile.ZIP_STORED) as z:
-        z.writestr('manifest', '\n'.join(lines) + '\n')
+        write_manifest(z, lines, listing)
         for name, data in members.items():
             z.writestr(f'{name}.pkg89', data)
     if len(buf.getvalue()) > PACKAGE_MAX:
@@ -615,9 +674,11 @@ def show_package(data, indent):
         print(f'{indent}package {man["name"]} {man["version"]}')
         for key, value in titles_of(man):
             print(f'{indent}  {key}: {value}')
-        for key in ('sdk-min', 'sdk-max'):
+        for key in ('sdk-min', 'sdk-max', 'icon', 'platforms', 'description'):
             if key in man:
                 print(f'{indent}  {key}: {man[key]}')
+        if 'catalog.json' in z.namelist():
+            print(f'{indent}  catalog.json: {z.read("catalog.json").decode("utf-8", "replace")}')
         if 'size' in man:
             print(f'{indent}  installed: about {int(man["size"]) // 1024} KiB')
         for member in man['elf']:
@@ -777,6 +838,12 @@ def main(argv=None):
     sp.add_argument('--title')
     sp.add_argument('files', nargs='+')
     for sp in (sub.choices['pkg'], sp):
+        sp.add_argument('--catalog', type=Path, metavar='FILE',
+                        help='read manifest defaults from a JSON file')
+        sp.add_argument('--description', help='App store text, including line breaks')
+        sp.add_argument('--icon', type=int, help='FW89 icon ID (0-99)')
+        sp.add_argument('--platforms', type=lambda s: [p.strip() for p in s.split(',')] if s else [],
+                        help='comma-separated platform IDs')
         sp.add_argument('--sdk-min', help='the oldest SDK the App store offers it to '
                         '(otherwise from its modules)')
         sp.add_argument('--sdk-max', help='the newest SDK the App store offers it to')
