@@ -23,7 +23,7 @@ flash. Charging in particular has an
 [open issue](doc/hw/charging-overvoltage.md).
 
 Build all shared install and update files without a phone backup using
-`tools/docker-kit.py --kit ../my-kit` or, with the native toolchain,
+`tools/docker-kit.sh --kit ../my-kit` or, with the native toolchain,
 `tools/kit.py --kit ../my-kit --flasher-only`. Add `--board el71` to build only the EL71/E71 image.
 See [Docker kit builds](doc/development.md#docker-kit-builds).
 

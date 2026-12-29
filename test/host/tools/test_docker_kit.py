@@ -3,7 +3,6 @@
 import os
 from pathlib import Path
 import subprocess
-import sys
 import tempfile
 import unittest
 
@@ -22,7 +21,7 @@ class DockerKit(unittest.TestCase):
 
     def launch(self, *args, **env):
         return subprocess.run(
-            [sys.executable, ROOT / 'tools/docker-kit.py', '--kit', 'kit', *args],
+            [ROOT / 'tools/docker-kit.sh', '--kit', 'kit', *args],
             cwd=self.cwd, env=dict(env, PATH=f'{self.cwd}:{os.environ["PATH"]}'),
             text=True, capture_output=True)
 
@@ -62,26 +61,22 @@ class DockerKit(unittest.TestCase):
     def test_single_dump(self):
         (self.cwd / 'kit').mkdir()
         (self.cwd / 'kit/kit.env').write_text('FW89_FULLFLASH_E71=missing\n')
-        for board in ('el71', 'e71', 's75', 's68', 'c81', 's66'):
-            with self.subTest(board=board):
-                path = self.cwd / 'my phone.bin'
-                with path.open('wb') as stream:
-                    stream.seek(0x210 if board == 's66' else 0x8fc70)
-                    stream.write(board.upper().encode())
-                    stream.truncate((32 if board == 's66' else 64) << 20)
-                result = self.launch('--fullflash', path.name, FW89_AUDIO_EL71='missing')
-                self.assertEqual(result.returncode, 0, result.stderr)
-                args = result.stdout.splitlines()
-                self.assertEqual(args[-3:], ['--flasher-only', '--board', board])
-                self.assertEqual(sum(':/dumps/' in a for a in args), 1)
-                self.assertIn(f'{path}:/dumps/FW89_FULLFLASH_{board.upper()}.bin:ro', args)
+        path = self.cwd / 'my phone.bin'
+        path.touch()
+        result = self.launch('--fullflash', path.name, FW89_AUDIO_EL71='missing')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        args = result.stdout.splitlines()
+        self.assertEqual(args[-3:], ['--flasher-only', '--fullflash', '/dumps/backup.bin'])
+        self.assertEqual(sum(':/dumps/' in a for a in args), 1)
+        self.assertIn(f'{path}:/dumps/backup.bin:ro', args)
 
     def test_explicit_board_and_mode(self):
         (self.cwd / 'file').touch()
         result = self.launch('--board', 'S75', '--emu-only', '--fullflash', 'file')
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertNotIn('--flasher-only', result.stdout)
-        self.assertIn('FW89_FULLFLASH_S75=', result.stdout)
+        self.assertEqual(result.stdout.splitlines()[-5:],
+                         ['--board', 'S75', '--emu-only', '--fullflash', '/dumps/backup.bin'])
 
     def test_same_file_mounted_once(self):
         (self.cwd / 'file').touch()
@@ -91,9 +86,33 @@ class DockerKit(unittest.TestCase):
         self.assertEqual(result.stdout.count(':/dumps/'), 1)
         self.assertEqual(result.stdout.count('=/dumps/'), 3)
 
-    def test_unknown_dump(self):
-        (self.cwd / 'file').touch()
-        result = self.launch('--fullflash', 'file')
-        self.assertEqual(result.returncode, 2)
-        self.assertIn('stock fullflash', result.stderr)
-        self.assertFalse(result.stdout)
+    def test_multiple_backups(self):
+        for name in ('one', 'two'):
+            (self.cwd / name).touch()
+        result = self.launch('--fullflash=el71=one', '--fullflash', 'S75=two', '--flasher-only')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        args = result.stdout.splitlines()
+        self.assertEqual(args.count('--board'), 2)
+        for board, name in [('EL71', 'one'), ('S75', 'two')]:
+            self.assertIn(board, args)
+            self.assertIn(f'{self.cwd}/{name}:/dumps/FW89_FULLFLASH_{board}.bin:ro', args)
+
+    def test_forward_options(self):
+        result = self.launch('--kit=path with spaces', '--board=el71', '-j', '3', '--allow-dirty')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn(f'{self.cwd.resolve()}/path with spaces:/kit', result.stdout)
+        self.assertEqual(result.stdout.splitlines()[-5:],
+                         ['--board=el71', '-j', '3', '--allow-dirty', '--flasher-only'])
+
+    def test_help(self):
+        for flag in ('--help', '--kit-help'):
+            result = self.launch(flag)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual(result.stdout.splitlines()[-1], '--help')
+            self.assertFalse((self.cwd / 'kit').exists())
+
+    def test_failed_build_stops_before_run(self):
+        (self.cwd / 'docker').write_text('#!/bin/sh\necho "$1"\nexit 9\n')
+        result = self.launch()
+        self.assertEqual(result.returncode, 9)
+        self.assertEqual(result.stdout, 'build\n')

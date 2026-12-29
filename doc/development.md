@@ -493,11 +493,11 @@ For the S66 application, use `--board sgold-132x176` and the [separate S66 kit](
 ### Docker kit builds
 
 Use a dedicated checkout with its submodules initialized (`git submodule update --init`),
-Python 3 and Docker on Linux amd64 with 32-bit x86 support. The image runs
+Bash and Docker on Linux amd64 with 32-bit x86 support. The image runs
 `scripts/setup-toolchain.sh` for you. Build all three shared installs with
 
 ```sh
-tools/docker-kit.py --kit ../my-kit
+tools/docker-kit.sh --kit ../my-kit
 ```
 
 Add `--board el71` for EL71/E71, `--board s75` for S75/S68/C81 or `--board s66`
@@ -514,7 +514,7 @@ Docker mounts the backup read-only once. Docker also accepts repeated
 supply a backup for each selected emulator phone. A separate emulator base
 is optional. Keep the backups and emulator output private.
 
-Use `tools/docker-kit.py --kit-help` for the options of `tools/kit.py`. For modes other than
+Use `tools/docker-kit.sh --help` for the options of `tools/kit.py`. For modes other than
 `--flasher-only`, point `--kit` at an existing hardware kit (default `../FW89-hw`). The image
 does not include the external emulator. Use `--quick` for a kit rebuild without acceptance
 tests, or run the native workflow below for those tests.
