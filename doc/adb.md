@@ -50,12 +50,19 @@ still lose the first command while the UART clock is off. See [sleep.md](sleep.m
 
 ## USB
 
-From the on-phone Terminal or a debug console, run `fw89 adb usb on` before inserting a USB
-cable. Reconnect the cable if already attached. Run `adb devices -l` on the PC. The phone uses
-one vendor interface (class FF, subclass 42, protocol 01) with the existing two bulk endpoints.
-The phone keeps its disks mounted. USB mass storage is the default again after
-`fw89 adb usb off` and reconnect, or after reboot. Serial and native USB share the physical
-connector. Use the correct cable for each.
+Connect a native USB data cable and run `adb devices -l`. ADB starts enabled alongside
+disk sharing. Wired ADB grants shell and file access without a key prompt. Use a trusted PC.
+Serial cables use the bridge above.
+
+The **USB** screen has separate **ADB** and **Disk sharing** switches. Both can be on, or
+both off for charging. Changing either function makes the PC enumerate the phone again.
+Reopen any shell after the change. Eject mounted disks on the PC first to flush its cache.
+The phone saves received writes before switching. Turning off disk sharing returns the card
+to the phone. Both switches retain their settings until reboot. Ejecting all disks on
+the PC pauses sharing until the cable is reinserted or the switch is turned on again. The Terminal commands `fw89 adb usb on` and `fw89 adb usb off` control the same switch.
+
+With both functions on, interface 0 is mass storage (OUT 2, IN 1) and interface 1 is ADB
+(class FF, subclass 42, protocol 01, OUT 4, IN 3). Either function alone uses OUT 2 and IN 1.
 
 The USB controller uses the BSP's development VID and PID (1209:0001). The host must allow
 access to the interface. A PC that cached a disk driver may require driver selection or a
@@ -94,6 +101,11 @@ Use a trusted, private PAN. Android wireless debugging pairing and TLS are outsi
 
 ## File transfers
 
+`adb ls data/fw89var` and `adb pull data/fw89var ./` start at the phone root, just like
+`/data/fw89var`. Use `adb ls /` for the root itself. The desktop client requires an argument.
+The filesystem determines which entries can be opened. Device nodes can block or produce
+an unbounded stream. Use `adb shell ls` for a human-readable directory listing.
+
 FW89 advertises `sendrecv_v2` and `sendrecv_v2_lz4` over serial, USB and Bluetooth PAN.
 The ADB client can select LZ4 for file contents. To request it explicitly, run
 
@@ -119,7 +131,7 @@ Select a device with `adb -s SERIAL` when several are present.
 | `adb logcat`, `adb logcat -d` | Follow or dump the same text. No Android buffer selection or tag filtering |
 | `adb exec-out screencap -p > screen.png` | PNG of the RGB565 UI. Hardware-converted video surfaces can be missing |
 | `adb shell input keyevent UP` | Inject one press and release by FW89 key or role. DPAD directions and center also accept Android codes 19–23 |
-| `adb push report.txt /data/report.txt`, `adb pull /data/fw89var/logs/` | SYNC v1 and v2 with absolute phone paths. Uploads use a sibling temporary file and rename on completion |
+| `adb push report.txt /data/report.txt`, `adb pull /data/fw89var/logs/` | SYNC v1 and v2. Reads accept absolute or root-relative paths. Uploads require absolute paths and use a sibling temporary file and rename on completion |
 | `adb forward tcp:8080 tcp:80` | Connect PC port 8080 to the phone's loopback port 80 |
 | `adb reverse tcp:8080 tcp:80` | Listen on the phone's loopback port 8080 for connections to PC port 80. Use --list, --remove or --remove-all to manage reverse listeners |
 | `adb reboot` | Run FW89's restart command on boards supporting it |

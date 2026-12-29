@@ -15,10 +15,12 @@ enum fw89_usb_phase {
 	FW89_USB_FINISHING,    /* told to disconnect: the PC is still writing */
 	FW89_USB_SAVING,       /* what the PC wrote goes into the phone's files */
 	FW89_USB_RECONNECTING, /* synced: waiting for the PC to see the disks again */
-	FW89_USB_DISCONNECTED, /* until the cable is out and in again */
+	FW89_USB_DISCONNECTED, /* cable present, both functions off */
+	FW89_USB_ADB, /* ADB only */
 };
 
 struct fw89_usb {
+	bool has_adb, adb, disks;
 	uint8_t phase;   /* enum fw89_usb_phase */
 	uint8_t percent; /* LISTING, SAVING */
 	uint32_t files;  /* listed */
@@ -26,8 +28,9 @@ struct fw89_usb {
 };
 
 void fw89_usb_get(struct fw89_usb *out);
-/* Saves what the PC wrote and disconnects until the cable is out and in again; also stops the
-   listing. 0 or a negative errno. */
+int fw89_usb_adb(bool on);
+int fw89_usb_share(void);
+/* Stop sharing disks after saving writes. */
 int fw89_usb_disconnect(void);
 /* Saves and connects again: the PC sees the files as they are now. */
 int fw89_usb_sync(void);

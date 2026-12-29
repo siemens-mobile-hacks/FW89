@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: MIT */
 /*
  * The USB drive while a PC uses it (doc/ui/README.md, "USB drive"): the listing's and the save's
- * progress, the transfer's numbers, Disconnect and Sync now. ui/sdk/usb.c starts it, keeps it from
+ * progress, the transfer's numbers and the USB switches. ui/sdk/usb.c starts it, keeps it from
  * being closed and ends it with the connection.
  */
 #include <errno.h>
@@ -14,7 +14,8 @@
 #define UPDATE_MS 250u
 
 enum {
-	ROW_DISCONNECT,
+	ROW_DISKS,
+	ROW_ADB,
 	ROW_SYNC,
 	ROW_SECTION,
 	ROW_READ,
@@ -57,11 +58,15 @@ static void progress(fw89_screen *s, const char *text, const char *hint) {
 static void row(fw89_screen *s, unsigned i, struct fw89_row *r) {
 	static char value[24];
 	(void)s;
+	if (!usb.has_adb && i >= ROW_ADB)
+		i++;
 	r->kind = i == ROW_SECTION ? FW89_ROW_SECTION : FW89_ROW_SINGLE;
 	switch (i) {
-		case ROW_DISCONNECT:
-			r->label = fw89_tr("usb.disconnect");
-			r->icon = FW89_ICON_PLUG;
+		case ROW_DISKS:
+		case ROW_ADB:
+			r->label = fw89_tr(i == ROW_ADB ? "usb.adb" : "usb.disks");
+			r->tail = FW89_TAIL_TOGGLE;
+			r->on = i == ROW_ADB ? usb.adb : usb.disks;
 			return;
 		case ROW_SYNC:
 			r->label = fw89_tr("usb.sync");
@@ -84,8 +89,11 @@ static void build(fw89_screen *s) {
 	uint16_t centre = FW89_ICON_NONE;
 	fw89_title(s, fw89_tr("usb.name"));
 	switch (usb.phase) {
+		case FW89_USB_ADB:
+		case FW89_USB_DISCONNECTED:
 		case FW89_USB_CONNECTED:
-			fw89_list(s, ROW_COUNT, -1, row, 0);
+			fw89_list(s, (usb.phase == FW89_USB_CONNECTED ? ROW_COUNT : ROW_SYNC) - !usb.has_adb,
+			        -1, row, 0);
 			centre = FW89_ICON_CHECK;
 			break;
 		case FW89_USB_LISTING:
@@ -94,7 +102,8 @@ static void build(fw89_screen *s) {
 			break;
 		case FW89_USB_RECONNECTING:
 			progress(s, "usb.reconnecting", NULL);
-			left = "ui.cancel";
+			if (usb.disks)
+				left = "ui.cancel";
 			break;
 		case FW89_USB_FINISHING:
 			progress(s, "usb.finishing", NULL);
@@ -103,10 +112,10 @@ static void build(fw89_screen *s) {
 			progress(s, "usb.saving", "usb.battery");
 			break;
 		default:
-			fw89_empty(s, FW89_ICON_USB, fw89_tr("usb.off"), fw89_tr("usb.off_hint"));
+			fw89_empty(s, FW89_ICON_USB, fw89_tr("usb.off"), NULL);
 			break;
 	}
-	bool closes = usb.phase == FW89_USB_OFF || usb.phase == FW89_USB_DISCONNECTED;
+	bool closes = usb.phase == FW89_USB_OFF;
 	fw89_softkeys(s, left ? fw89_tr(left) : NULL, centre, fw89_tr(closes ? "ui.back" : "usb.hide"));
 }
 
@@ -118,7 +127,8 @@ static void update(void *ctx) {
 		fw89_screen_rebuild(screen);
 	} else if (memcmp(&old, &usb, sizeof(usb)) == 0) {
 		return;
-	} else if (usb.phase == FW89_USB_CONNECTED) {
+	} else if (usb.phase == FW89_USB_CONNECTED || usb.phase == FW89_USB_ADB ||
+	        usb.phase == FW89_USB_DISCONNECTED) {
 		fw89_list_refresh(screen);
 	} else if (usb.phase == FW89_USB_LISTING || usb.phase == FW89_USB_SAVING) {
 		char buf[32];
@@ -144,15 +154,22 @@ static bool key(fw89_screen *s, const struct fw89_key *k) {
 
 static void activate(fw89_screen *s, unsigned i) {
 	(void)s;
-	if (i == ROW_DISCONNECT)
-		disconnect();
+	if (!usb.has_adb && i >= ROW_ADB)
+		i++;
+	if (i == ROW_DISKS) {
+		if (usb.disks)
+			disconnect();
+		else
+			(void)fw89_usb_share();
+	} else if (i == ROW_ADB)
+		(void)fw89_usb_adb(!usb.adb);
 	else if (i == ROW_SYNC)
 		(void)fw89_usb_sync();
 }
 
 static const char *where(fw89_screen *s) {
 	static const char *const keys[] = {"usb.off", "usb.listing", "usb.connected", "usb.finishing",
-	        "usb.saving", "usb.reconnecting", "usb.off"};
+	        "usb.saving", "usb.reconnecting", "usb.off", "usb.adb"};
 	(void)s;
 	return fw89_tr(keys[usb.phase]);
 }

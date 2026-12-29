@@ -55,12 +55,12 @@ class Serial:
 
 class USB(Host):
     def send(self, data):
-        self.transfer(self.out_ep, data)
+        self.transfer(self.adb_out, data)
 
     def receive(self, n):
-        data = self.transfer(self.in_ep, n)
+        data = self.transfer(self.adb_in, n)
         if not n % 64:
-            self.transfer(self.in_ep, 0)
+            self.transfer(self.adb_in, 0)
         return data
 
 
@@ -107,6 +107,9 @@ def check(port, screen=False):
     assert op == b'OKAY'
     op, _, _, data = read(port)
     assert op == b'WRTE' and data
+    if screen:
+        port.ready(0)
+        assert len(port.command(0, bytes.fromhex('28000000000000000100'), 512)) == 512
     result = command(3, b'shell:echo adb-ready')
     assert b'adb-ready' in result, result
     send(port, b'CLSE', 2, logs)
@@ -118,6 +121,52 @@ def check(port, screen=False):
         for index in range(10, 30):
             assert b'alive' in command(index, b'shell:echo alive')
     if screen:
+        # Exercise nested directory reads and a file transfer on the composite device.
+        send(port, b'OPEN', 31, 0, b'sync:\0')
+        op, sync, target, _ = read(port)
+        assert op == b'OKAY' and target == 31
+        response = bytearray()
+
+        def take(n):
+            while len(response) < n:
+                op, source, target, body = read(port)
+                assert (op, source, target) == (b'WRTE', sync, 31)
+                response.extend(body)
+                send(port, b'OKAY', 31, sync)
+            result = bytes(response[:n])
+            del response[:n]
+            return result
+
+        def request(tag, path):
+            send(port, b'WRTE', 31, sync, struct.pack('<4sI', tag, len(path)) + path)
+            assert read(port)[:3] == (b'OKAY', sync, 31)
+
+        for path in (b'data/fw89var', b'/data/fw89var'):
+            request(b'STAT', path)
+            tag, mode, _, _ = struct.unpack('<4sIII', take(16))
+            assert tag == b'STAT' and mode & 0o40000, (tag, mode)
+            request(b'LIST', path)
+            names = []
+            while True:
+                tag, _, _, _, size = struct.unpack('<4sIIII', take(20))
+                if tag == b'DONE':
+                    break
+                assert tag == b'DENT'
+                names.append(take(size))
+            assert b'logs' in names, names
+        request(b'RECV', b'data/fw89var/logs/dmesg.log')
+        log = bytearray()
+        while True:
+            tag, size = struct.unpack('<4sI', take(8))
+            if tag == b'DONE':
+                break
+            data = take(size)
+            assert tag == b'DATA', data
+            log.extend(data)
+        assert b'fw89_main:' in log
+        send(port, b'CLSE', 31, sync)
+        assert read(port)[0] == b'CLSE'
+        assert b'alive' in command(32, b'shell:echo alive')
         image = Image.open(io.BytesIO(command(4, b'exec:screencap -p')))
         image.load()
         assert image.width and image.height and image.getbbox(), image.size
@@ -156,8 +205,8 @@ def main():
                 print('adb: UART shell and log passed', flush=True)
                 serial.port.write(b'\xff' * 8)
                 emu.phone_sleep(a.name, 0.3)
-                serial.port.write(b'fw89 adb usb on\r')
-                phone.wait(0, 'adb: USB on')
+                serial.port.write(b'fw89 adb status\r')
+                phone.wait(0, 'adb: usb=1')
             finally:
                 serial.port.close()
             emu.monitor(a.name, 'qom-set /machine/peripheral/IO_CONNECTOR accessory usb-cable')

@@ -48,6 +48,9 @@
 #include <obexd/obexd.h>
 #include <powerd/powerd.h>
 #include <storaged/storaged.h>
+#ifdef FW89_ADB_USB
+#include "adb/adb.h"
+#endif
 #ifdef FW89_JAVA
 #include <java/java.h>
 #endif
@@ -418,6 +421,9 @@ int fw89_main(int argc, char *argv[]) {
 #endif
 	}
 #ifndef FW89_RAMBOOT
+#ifdef FW89_ADB_USB
+	adb_usb_init();
+#endif
 	storaged_usb_start();
 #endif
 	int obex = obexd_init(platform_board_name());

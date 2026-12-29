@@ -86,10 +86,12 @@ enum storaged_usb_phase {
 	STORAGED_USB_FINISHING,    /* told to disconnect: the PC is still writing */
 	STORAGED_USB_SAVING,       /* what the PC wrote goes into the phone's files */
 	STORAGED_USB_RECONNECTING, /* synced: waiting for the PC to see the disks again */
-	STORAGED_USB_DISCONNECTED, /* until the cable is out and in again */
+	STORAGED_USB_DISCONNECTED, /* cable present, both functions off */
+	STORAGED_USB_ADB, /* ADB only */
 };
 
 struct storaged_usb_status {
+	bool has_adb, adb, disks;
 	uint8_t phase;     /* enum storaged_usb_phase */
 	uint8_t percent;   /* LISTING, SAVING */
 	bool writes;       /* SAVING: there are files to write */
@@ -105,6 +107,7 @@ static_assert(sizeof(struct storaged_usb_status) <= BUS_PAYLOAD_MAX, "storaged U
 
 enum storaged_usb_action {
 	STORAGED_USB_DISCONNECT = 1, /* also stops the listing */
+	STORAGED_USB_ADB_ON, STORAGED_USB_ADB_OFF, STORAGED_USB_DISKS_ON,
 	STORAGED_USB_SYNC,           /* saves and connects again: the PC sees the files as they are now */
 };
 
@@ -142,7 +145,7 @@ int storaged_usb_action(enum storaged_usb_action action);
 bool storaged_usb_finish(void);
 
 #ifdef FW89_DIAGNOSTICS
-void storaged_usb_debug(void (*handler)(bool (*attached)(void)));
+void storaged_usb_debug(bool (*handler)(bool active));
 #endif
 
 #endif

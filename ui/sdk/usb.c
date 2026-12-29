@@ -45,7 +45,9 @@ static void take(const struct bus_msg *m) {
 		ui_notice_show(ui_tr("usb.twice_title"), ui_tr("usb.twice"));
 	if (usb.busy != old.busy)
 		ui_notice_show(ui_tr("usb.busy_title"), ui_tr("usb.busy"));
-	bool began = usb.phase == STORAGED_USB_LISTING && old.phase != usb.phase;
+	bool began = (usb.phase == STORAGED_USB_LISTING && old.phase != usb.phase) ||
+	        (old.phase == STORAGED_USB_OFF &&
+	                (usb.phase == STORAGED_USB_ADB || usb.phase == STORAGED_USB_DISCONNECTED));
 	/* A save of nothing but the PC's own bookkeeping is over at once. */
 	bool saves = usb.phase == STORAGED_USB_SAVING && usb.writes && !(old.phase == usb.phase && old.writes);
 	show = (show || began || saves) && usb.phase != STORAGED_USB_OFF;
@@ -54,7 +56,7 @@ static void take(const struct bus_msg *m) {
 	ui_status.usb = working(usb.phase);
 	fw89_app *app = ui_app_running(APP);
 	if (app)
-		ui_app_pin(app, working(usb.phase));
+		ui_app_pin(app, usb.phase != STORAGED_USB_OFF);
 	if (usb.phase == STORAGED_USB_OFF) {
 		if (app)
 			ui_app_end(app);
@@ -76,7 +78,7 @@ uint32_t ui_usb_tick(void) {
 	if (show && !store_busy()) {
 		show = false;
 		if (fw89_app_start(APP, NULL) == 0)
-			ui_app_pin(ui_app_running(APP), working(usb.phase));
+			ui_app_pin(ui_app_running(APP), usb.phase != STORAGED_USB_OFF);
 	}
 	if (usb.phase == STORAGED_USB_OFF || !sdk_port_bus())
 		return UI_TICK_NONE;
@@ -92,7 +94,8 @@ uint32_t ui_usb_tick(void) {
 }
 
 void fw89_usb_get(struct fw89_usb *out) {
-	*out = (struct fw89_usb){.phase = usb.phase, .percent = usb.percent, .files = usb.files,
+	*out = (struct fw89_usb){.has_adb = usb.has_adb, .adb = usb.adb, .disks = usb.disks,
+	        .phase = usb.phase, .percent = usb.percent, .files = usb.files,
 	        .read = usb.read_kib * 1024ull, .written = usb.written_kib * 1024ull,
 	        .unsaved = usb.unsaved_kib * 1024ull};
 }
@@ -103,6 +106,14 @@ static int ask(uint8_t action) {
 		return -ENODEV;
 	int ret = bus_call(sdk_port_bus(), BUS_EP_STORAGED, STORAGED_REQ_USB_ACTION, &action, 1, &reply, 1000);
 	return ret < 0 ? ret : reply.h.status;
+}
+
+int fw89_usb_adb(bool on) {
+	return ask(on ? STORAGED_USB_ADB_ON : STORAGED_USB_ADB_OFF);
+}
+
+int fw89_usb_share(void) {
+	return ask(STORAGED_USB_DISKS_ON);
 }
 
 int fw89_usb_disconnect(void) {

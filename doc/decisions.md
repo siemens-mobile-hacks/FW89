@@ -1370,8 +1370,9 @@ unplugging.
 - A write that a volume refuses costs the files it belongs to, not the session.
 - An eject is answered at once and the phone saves afterwards, because a PC gives up on a command after
   30 to 60 s and saving can take longer. What such a save loses is shown on the phone.
-- Disconnect on the phone, Cancel during the listing and an eject of every disk end the connection
-  until the cable is out and in again.
+- The USB worker polls ADB and mass storage on separate bulk pairs. Both start enabled.
+  The phone can turn either off independently until reboot. Ejecting all disks on the PC
+  pauses sharing until the next attachment or until the user turns it on again.
 - The connector follows each stock's order. A powered serial adapter keeps the port. During a session
   nothing looks for a headset or another accessory on its lines.
 

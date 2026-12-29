@@ -557,7 +557,10 @@ static void storaged_serve(void) {
 		} else if (m.h.type == STORAGED_REQ_USB_ACTION) {
 			if (tel_n < sizeof(tel_ops) / sizeof(tel_ops[0]))
 				snprintf(tel_ops[tel_n++], sizeof(tel_ops[0]), "usb %s",
-				        m.data[0] == STORAGED_USB_SYNC ? "sync" : "disconnect");
+				        m.data[0] == STORAGED_USB_SYNC ? "sync" :
+				        m.data[0] == STORAGED_USB_ADB_ON ? "adb-on" :
+				        m.data[0] == STORAGED_USB_ADB_OFF ? "adb-off" :
+				        m.data[0] == STORAGED_USB_DISKS_ON ? "share" : "disconnect");
 			bus_reply(storaged_bus, &m, 0, NULL, 0);
 		} else if (m.h.type == STORAGED_REQ_FORMAT) {
 			if (tel_n < sizeof(tel_ops) / sizeof(tel_ops[0]))
@@ -577,7 +580,7 @@ static void storaged_serve(void) {
    key: the event doesn't arrive. */
 static bool usb_event(int ac, char *av[]) {
 	static const char *const phases[] = {"off", "listing", "connected", "finishing", "saving",
-	                                     "reconnecting", "disconnected"};
+	                                     "reconnecting", "disconnected", "adb"};
 	struct bus_msg m = {.h = {.sender = BUS_EP_STORAGED, .kind = BUS_K_EVENT, .type = STORAGED_EVT_USB}};
 	bool ok = false, lost = false;
 
@@ -587,6 +590,9 @@ static bool usb_event(int ac, char *av[]) {
 			if (usb.phase != i)
 				usb.percent = usb.writes = 0;
 			usb.phase = i;
+			usb.has_adb = true;
+			usb.disks = i != STORAGED_USB_ADB && i != STORAGED_USB_DISCONNECTED;
+			usb.adb = i != STORAGED_USB_DISCONNECTED;
 			ok = true;
 		}
 	}
@@ -595,6 +601,8 @@ static bool usb_event(int ac, char *av[]) {
 		uint32_t n = eq ? (uint32_t)strtoul(eq + 1, NULL, 10) : 0;
 		if (!strcmp(av[i], "lost"))
 			lost = true;
+		else if (!strncmp(av[i], "adb=", 4))
+			usb.adb = n;
 		else if (!strncmp(av[i], "percent=", 8))
 			usb.percent = (uint8_t)n;
 		else if (!strncmp(av[i], "writes=", 7))
