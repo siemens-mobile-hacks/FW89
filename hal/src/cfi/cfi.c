@@ -653,7 +653,12 @@ HAL_RAMFUNC static int whole_chip_unless_covered(struct hal_cfi_chip *chip) {
 	return 0;
 }
 
-HAL_RAMFUNC static int read_query(uint32_t q, struct hal_cfi_chip *chip) {
+struct erase_times {
+	uint32_t typical_us, timeout_us;
+};
+
+HAL_RAMFUNC static int read_query(
+        uint32_t q, struct hal_cfi_chip *chip, struct erase_times *erase) {
 	chip->cmdset = (uint16_t)query_le(q, 0x13, 2);
 	if (chip->cmdset != HAL_CFI_CMDSET_INTEL_EXT && chip->cmdset != HAL_CFI_CMDSET_INTEL_PERF &&
 	        chip->cmdset != HAL_CFI_CMDSET_AMD)
@@ -681,14 +686,14 @@ HAL_RAMFUNC static int read_query(uint32_t q, struct hal_cfi_chip *chip) {
 	/* Keep the raw maxima for FW89's separate word, buffer and erase timeout floors. */
 	chip->word_us = probe.word_program_typical_us;
 	chip->buffer_us = probe.program_typical_us;
-	chip->erase_ms = probe.erase_typical_us / NOR_US_PER_MS;
+	erase->typical_us = probe.erase_typical_us;
 	unsigned word_factor = query_byte(q, 0x23);
 	if (word_factor > NOR_MAX_PROGRAM_EXPONENT ||
 	        chip->word_us > (1u << NOR_MAX_PROGRAM_EXPONENT) >> word_factor)
 		return HAL_CFI_ERR_NOCHIP;
 	chip->word_max_us = chip->word_us << word_factor;
 	chip->buffer_max_us = probe.program_timeout_us / NOR_TIMEOUT_MARGIN - NOR_US_PER_MS;
-	chip->erase_max_ms = probe.erase_timeout_us / (NOR_TIMEOUT_MARGIN * NOR_US_PER_MS);
+	erase->timeout_us = probe.erase_timeout_us;
 
 	if (query_byte(q, pri) != 'P' || query_byte(q, pri + 1) != 'R' || query_byte(q, pri + 2) != 'I')
 		return HAL_CFI_ERR_NOCHIP;
@@ -739,7 +744,8 @@ HAL_RAMFUNC int hal_cfi_probe(uint32_t query, struct hal_cfi_chip *chip) {
 		irq_restore(s);
 		return HAL_CFI_ERR_NOCHIP;
 	}
-	int ret = read_query(query, chip);
+	struct erase_times erase;
+	int ret = read_query(query, chip, &erase);
 	if (ret) {
 		put(query, CMD_READ_ARRAY);
 		irq_restore(s);
@@ -765,6 +771,9 @@ HAL_RAMFUNC int hal_cfi_probe(uint32_t query, struct hal_cfi_chip *chip) {
 		irq_restore(s);
 	}
 
+	/* Division can call __udivsi3 in flash. Wait until the die is back in read mode. */
+	chip->erase_ms = erase.typical_us / NOR_US_PER_MS;
+	chip->erase_max_ms = erase.timeout_us / (NOR_TIMEOUT_MARGIN * NOR_US_PER_MS);
 	chip->base = query & ~(chip->size - 1);
 	return 0;
 }
