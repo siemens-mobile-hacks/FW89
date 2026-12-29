@@ -61,6 +61,8 @@ void ui_cover_sizes(uint16_t sizes[3], uint32_t *bg);
 #ifdef FW89_DIAGNOSTICS
 int ui_adb_command(int argc, char *argv[]);
 void ui_console_capture(char *out, size_t size);
-int ui_adb_key(const char *key);
+struct input_event;
+int ui_adb_wake_fd(void);
+int ui_adb_event(const struct input_event *event);
 uint16_t *ui_adb_frame(unsigned *width, unsigned *height);
 #endif

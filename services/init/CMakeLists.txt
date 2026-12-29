@@ -57,7 +57,7 @@ if(FW89_DIAGNOSTICS)
 	target_link_libraries(fw89_init PRIVATE fw89_lz4)
 	target_sources(fw89_init PRIVATE
 		src/adb/protocol.c src/adb/service.c src/adb/sync.c src/adb/serial.c
-		src/adb/worker.c src/adb/screenshot.c src/adb/transport.c)
+		src/adb/worker.c src/adb/screenshot.c src/adb/control.c src/adb/transport.c)
 	if(TARGET fw89_usb)
 		target_compile_definitions(fw89_init PRIVATE FW89_ADB_USB=1)
 	endif()

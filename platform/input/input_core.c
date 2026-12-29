@@ -4,7 +4,8 @@
 
 #include <board.h>
 
-#include "input_core.h"
+#include <hal/keypad.h>
+#include <platform/input_core.h>
 
 #define MS(x) ((uint64_t)(x) * 1000u)
 

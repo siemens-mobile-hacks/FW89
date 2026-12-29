@@ -92,6 +92,42 @@ access to the interface. A PC that cached a disk driver may require driver selec
 WinUSB association on Windows. USB/IP emulator tests exercise the descriptors and packets
 directly. Physical host driver installation is separate.
 
+## Control a phone from the desktop
+
+In the desktop version of pmb887x-emu-web, choose **Control phone via ADB** and select
+the phone by model and serial. The desktop needs Android Platform Tools on PATH.
+**Disconnect** ends control and releases held keys. A first press with the display off
+can wake the phone, just like its own keypad.
+
+For individual commands, use the physical key names printed by the first command.
+Use `NUM4` for the digit 4 because the Android code `4` means Back.
+
+```sh
+adb shell input keyevent --list
+adb shell input keyevent NAV_CENTER
+adb shell input keyevent NUM4
+adb shell input keyevent --longpress HASH
+```
+
+The list includes the standard 29 key names and the SK65's extra `QWERTY_*` names
+on that model. A key without a function on this phone may have no visible effect.
+
+### Live desktop protocol
+
+`adb shell -T fw89 adb control` starts a raw shell v2 stream. The first stdout line
+is `FW89-CONTROL/1` followed by space-separated key names and LF. Send one command
+per line, terminated by LF. Only `frame` produces output.
+
+- `down NAME` and `up NAME` change a contact. The phone generates repeats and long
+  presses with the same timing as the keypad. `release` releases all contacts.
+- `frame` returns four little-endian 16-bit integers (width, height, first changed
+  row, number of rows) followed by those whole rows of little-endian RGB565. The
+  first response covers the whole screen. An unchanged image has zero rows.
+  Read a whole response before requesting another. Key commands can arrive at any time.
+
+Closing the stream or going 15 seconds without a command releases all contacts.
+The normal PNG screencap and single-key commands are independent of this stream.
+
 ## Installing packages and firmware
 
 Turn off **Disk sharing** before using the card. Use an absolute path on

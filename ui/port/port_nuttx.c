@@ -631,20 +631,15 @@ static int install_command(void) {
 static struct {
 	bool pending;
 	uint16_t *frame;
-	unsigned key;
+	const struct input_event *event;
 } adb_request;
 static pthread_mutex_t adb_lock = PTHREAD_MUTEX_INITIALIZER;
 
 static void adb_event(void) {
 	if (!adb_request.pending)
 		return;
-	if (adb_request.key) {
-		struct input_event ev = {.key = adb_request.key,
-		        .role = input_core_role(adb_request.key),
-		        .type = INPUT_PRESS};
-		key_in(&ev);
-		ev.type = INPUT_RELEASE;
-		key_in(&ev);
+	if (adb_request.event) {
+		key_in(adb_request.event);
 	} else {
 		// Borrow the frame cache pointer only on the UI thread. Smaller phones create it on demand.
 		uint16_t *old = fc.px;
@@ -662,10 +657,10 @@ static void adb_event(void) {
 	adb_request.pending = false;
 	pthread_cond_broadcast(&cmd.cv);
 }
-static void adb_submit(unsigned key, uint16_t *frame) {
+static void adb_submit(const struct input_event *event, uint16_t *frame) {
 	pthread_mutex_lock(&adb_lock);
 	pthread_mutex_lock(&cmd.mx);
-	adb_request.key = key;
+	adb_request.event = event;
 	adb_request.frame = frame;
 	adb_request.pending = true;
 	ui_port_wake();
@@ -674,28 +669,14 @@ static void adb_submit(unsigned key, uint16_t *frame) {
 	pthread_mutex_unlock(&cmd.mx);
 	pthread_mutex_unlock(&adb_lock);
 }
-int ui_adb_key(const char *name) {
+int ui_adb_wake_fd(void) {
+	return wake_fd[1];
+}
+int ui_adb_event(const struct input_event *event) {
 	if (!cmd.started)
 		return 1;
-	if (!strncmp(name, "KEYCODE_", 8))
-		name += 8;
-	if (!strncmp(name, "DPAD_", 5))
-		name += 5;
-	static const char *const dpad[] = {"UP", "DOWN", "LEFT", "RIGHT", "CENTER"};
-	unsigned code = (unsigned)atoi(name);
-	if (code >= 19 && code <= 23)
-		name = dpad[code - 19];
-	if (!strcmp(name, "BACK") || !strcmp(name, "4"))
-		name = "SOFT_RIGHT";
-	for (unsigned i = 1; i < 30; i++) {
-		unsigned role = input_core_role(i);
-		if (!strcasecmp(input_key_name(i), name) ||
-		        (role && !strcasecmp(input_role_name(role), name))) {
-			adb_submit(i, NULL);
-			return 0;
-		}
-	}
-	return 2;
+	adb_submit(event, NULL);
+	return 0;
 }
 uint16_t *ui_adb_frame(unsigned *w, unsigned *h) {
 	if (!cmd.started)
@@ -704,7 +685,7 @@ uint16_t *ui_adb_frame(unsigned *w, unsigned *h) {
 	*h = UI_SCREEN_H;
 	uint16_t *px = calloc(*w * *h, sizeof *px);
 	if (px)
-		adb_submit(0, px);
+		adb_submit(NULL, px);
 	return px;
 }
 #endif

@@ -9,6 +9,7 @@
 #include <platform/logring.h>
 #include <platform/shell.h>
 #include <storaged/storaged.h>
+#include <ui/ui.h>
 #include <stdio.h>
 #include <sys/wait.h>
 #include <unistd.h>
@@ -105,9 +106,12 @@ int adb_listener_command(int argc, char **argv) {
 }
 
 static int worker(int argc, char **argv) {
-	// No stream can keep a sibling's pipe open.
+	// Keep the UI wake writer at its inherited number. Without it a key
+	// or a frame request would wait for the next unrelated UI event.
+	int wake = ui_adb_wake_fd();
 	for (int i = 3; i < sysconf(_SC_OPEN_MAX); i++)
-		close(i);
+		if (i != wake)
+			close(i);
 	if (argc != 2)
 		return 1;
 	setvbuf(stdout, NULL, _IOLBF, 0);
