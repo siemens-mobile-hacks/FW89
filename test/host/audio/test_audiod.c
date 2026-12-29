@@ -695,9 +695,10 @@ static void test_cache_runs(void) {
 	CHECK(reads <= size / bs / 4 + 6);
 	acache_destroy(c);
 
-	/* A read that fails for a moment is no end of the song. */
+	/* A read that fails for a moment is no end of the song. Use the inactive
+	 * slot so read-ahead can't cache the first block before the truncate. */
 	c = acache_create(bs, 32, 0);
-	CHECK_INT(acache_open(c, 0, wpath("runs.bin"), &f), 0);
+	CHECK_INT(acache_open(c, 1, wpath("runs.bin"), &f), 0);
 	CHECK_INT(truncate(wpath("runs.bin"), 0), 0);
 	pthread_t back;
 	pthread_create(&back, NULL, restore_file, &(struct restore){wpath("runs.bin"), data, size, 250});
