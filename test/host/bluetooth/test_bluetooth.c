@@ -802,19 +802,19 @@ static void test_volume_change(uint8_t *packet) {
 	uint8_t cmd[AVRCP_REPLY], out[AVRCP_REPLY];
 	pthread_t remote;
 	assert(!pthread_create(&remote, NULL, first_volume, cmd));
-	assert(!bt_audio_write_aac((uint8_t[]){1}, 1, 12));
+	assert(!bt_audio_write_aac((uint8_t[]){1}, 1, 12, NULL));
 	assert(!pthread_join(remote, NULL) && cmd[13] == 76);
 	assert(avdtp_packet(packet, 672) > 12);
 	/* Larger frames than the limit pass one by one, not for a second on end. */
 	unsigned large = 0;
-	while (!bt_audio_write_aac((uint8_t[1536]){0}, 1536, 12)) {
+	while (!bt_audio_write_aac((uint8_t[1536]){0}, 1536, 12, NULL)) {
 		while (avdtp_packet(packet, 672) > 0)
 			;
 		large++;
 	}
 	assert(large > 5 && large < 47 && !avdtp_packet(packet, 672));
 	for (unsigned i = 0; i < 3; i++) {
-		assert(!bt_audio_write_aac((uint8_t[]){1}, 1, 13 + i));
+		assert(!bt_audio_write_aac((uint8_t[]){1}, 1, 13 + i, NULL));
 		assert(avdtp_packet(packet, 672) > 12);
 		assert(avrcp_poll(cmd) == (i ? 0 : 14));
 	}
@@ -822,12 +822,32 @@ static void test_volume_change(uint8_t *packet) {
 	cmd[3] = 9;
 	assert(!avrcp_command(cmd, 14, out));
 	/* The last level follows the answer to the first. */
-	assert(!bt_audio_write_aac((uint8_t[]){1}, 1, 15));
+	assert(!bt_audio_write_aac((uint8_t[]){1}, 1, 15, NULL));
 	assert(avdtp_packet(packet, 672) > 12);
 	assert(avrcp_poll(cmd) == 14 && cmd[13] == 95);
-	/* A sink that stops answering ends the passthrough. */
+	/* A sink that stops answering cannot receive an unadjusted frame. */
 	nanosleep(&(struct timespec){.tv_sec = 1, .tv_nsec = 50000000}, NULL);
-	assert(bt_audio_write_aac((uint8_t[]){1}, 1, 15) == -ETIMEDOUT && !bt_aac_limit());
+	assert(bt_audio_write_aac((uint8_t[]){1}, 1, 15, NULL) == -ETIMEDOUT);
+	assert(!avdtp_packet(packet, 672));
+}
+
+static size_t local_gain(const uint8_t **data, size_t bytes) {
+	static const uint8_t quiet[] = {0x51, 0x12};
+	assert(bt_aac_limit() == 327680); /* can take the Bluetooth lock */
+	if (bytes != 2 || (*data)[0] != 0xff)
+		return 0;
+	*data = quiet;
+	return sizeof(quiet);
+}
+
+static void test_local_gain(uint8_t *out) {
+	assert(bt_audio_write_aac((uint8_t[]){1}, 1, 12, local_gain) == -ENOTSUP);
+	assert(!avdtp_packet(out, 672));
+	assert(!bt_audio_write_aac((uint8_t[]){0xff, 0xff}, 2, 12, local_gain));
+	assert(avdtp_packet(out, 672) == 21);
+	/* The 45-bit LATM header and length octet precede the adjusted data. */
+	assert(((out[18] * 256 + out[19]) >> 3 & 255) == 0x51);
+	assert(((out[19] * 256 + out[20]) >> 3 & 255) == 0x12);
 }
 
 static unsigned remote_level;
@@ -1079,15 +1099,18 @@ static void test_passthrough(void) {
 	assert(!avdtp_packet(out, sizeof(out)));
 	pthread_t remote;
 	assert(!pthread_create(&remote, NULL, mismatched_volume, NULL));
-	assert(bt_audio_write_aac((uint8_t[]){1}, 1, 12) == -ENOTSUP);
+	assert(bt_audio_write_aac((uint8_t[]){1}, 1, 12, NULL) == -ENOTSUP);
 	assert(!pthread_join(remote, NULL));
-	assert(!bt_aac_limit() && !avdtp_packet(out, sizeof(out)));
+	assert(!avdtp_packet(out, sizeof(out)));
+	test_local_gain(out);
 	avrcp_closed();
 	test_volume_change(out);
+	test_local_gain(out);
 	avrcp_closed();
 	/* With no controller channel the first raw frame must never escape. */
-	assert(bt_audio_write_aac((uint8_t[]){1}, 1, 12) == -ETIMEDOUT);
-	assert(!bt_aac_limit() && !avdtp_packet(out, sizeof(out)));
+	assert(bt_audio_write_aac((uint8_t[]){1}, 1, 12, NULL) == -ETIMEDOUT);
+	assert(!avdtp_packet(out, sizeof(out)));
+	test_local_gain(out);
 	avdtp_reset();
 }
 

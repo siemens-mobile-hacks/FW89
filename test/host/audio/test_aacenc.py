@@ -80,6 +80,23 @@ def bluetooth(tool, folder, rate):
         snr = 10 * np.log10(np.sum(ref ** 2) / np.sum((ref - y) ** 2))
         assert snr > 35, (rate, bps, snr)
 
+    def decode():
+        return np.frombuffer(run('ffmpeg', '-nostdin', '-v', 'error', '-xerror', '-i', aac,
+                                 '-f', 'f32le', '-'), '<f4')
+
+    run(tool, raw, rate, 2, 128000, aac)
+    original = aac.read_bytes()
+    full = decode()
+    for gain, factor in ((32768, 1), (5194, 2**(-11/4)), (412, 2**(-25/4)), (0, 0)):
+        run(tool, raw, rate, 2, 128000, aac, '--gain', gain)
+        if gain == 32768:
+            assert aac.read_bytes() == original
+        scaled = decode()
+        assert len(scaled) == len(full)
+        assert np.max(np.abs(scaled - full * factor)) < 1e-5, (rate, gain)
+        if gain == 0:
+            assert not np.any(scaled)
+
 
 def main():
     if not shutil.which('ffmpeg'):

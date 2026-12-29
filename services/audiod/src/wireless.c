@@ -2,6 +2,7 @@
 #include <errno.h>
 #include <stdatomic.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <time.h>
 
@@ -9,6 +10,7 @@
 #include <platform/audio_route.h>
 #include <platform/cpu.h>
 
+#include "audiod/helix.h"
 #include "lead.h"
 #include "report.h"
 #include "wireless.h"
@@ -19,7 +21,9 @@ static struct lead lead;
 static atomic_uint sent_until; /* in ms, for the decoder's thread: what was sent is heard until then */
 static bool goes_on;
 static bool raw_aac;
+static struct aac_gain *aac_gain;
 static unsigned level_now;
+static uint16_t digital_gain;
 
 /* What the others leave of the output thread's time is waiting for the decoder. */
 static struct {
@@ -49,15 +53,14 @@ unsigned wireless_aac_limit(void) {
 
 uint16_t wireless_gain(unsigned level, uint16_t trim) {
 	static unsigned saved = ~0u;
-	static uint16_t gain;
 	if (!wireless_rate())
 		return trim;
 	level_now = level;
 	if (saved != level) {
-		gain = audio_wireless_gain(level);
+		digital_gain = audio_wireless_gain(level);
 		saved = level;
 	}
-	return bt_audio_gain(level, gain);
+	return bt_audio_gain(level, digital_gain);
 }
 
 uint16_t wireless_gain_now(void) {
@@ -99,7 +102,7 @@ int wireless_start_only(void *ctx, unsigned rate) {
 
 void wireless_stop(void) {
 	rate_on = 0;
-	raw_aac = false;
+	wireless_aac_end();
 }
 
 unsigned wireless_on(void) {
@@ -184,13 +187,25 @@ bool wireless_aac(void) {
 	return raw_aac;
 }
 
+#ifdef FW89_HELIX
+static size_t local_volume(const uint8_t **data, size_t bytes) {
+	bool first = !aac_gain;
+	size_t n = aac_gain_apply(&aac_gain, rate_on, digital_gain, data, bytes);
+	if (first && aac_gain && n)
+		puts("audiod: AAC local volume");
+	return n;
+}
+#else
+#define local_volume NULL
+#endif
+
 int wireless_write_aac(const struct dec_direct_granule *g) {
 	if (g->codec != DEC_DIRECT_RAW_AAC || !raw_aac || g->head > 2 * g->words)
 		return -ENOTSUP;
 	if (rate_on != bt_audio_rate())
 		return -ENOTCONN;
 	uint64_t start = wireless_now();
-	int rc = bt_audio_write_aac((const uint8_t *)g->job, g->head, level_now);
+	int rc = bt_audio_write_aac((const uint8_t *)g->job, g->head, level_now, local_volume);
 	queue_since(start);
 	if (!rc)
 		pace(2048);
@@ -199,6 +214,8 @@ int wireless_write_aac(const struct dec_direct_granule *g) {
 
 void wireless_aac_end(void) {
 	raw_aac = false;
+	free(aac_gain);
+	aac_gain = NULL;
 }
 
 void wireless_dsp_time(uint64_t ns) {

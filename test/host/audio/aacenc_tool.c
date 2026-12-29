@@ -1,13 +1,16 @@
 /* SPDX-License-Identifier: MIT */
 /* services/audiod/encoder on the host: raw signed 16-bit PCM in, ADTS out (for FFmpeg), with the
    heap peak.
-     aacenc_tool IN.raw RATE CHANNELS BITRATE OUT.aac [PEAK_BYTES_PER_FRAME ... | --fixed BPS]
+     aacenc_tool IN.raw RATE CHANNELS BITRATE OUT.aac [PEAK ... | --fixed BPS | --gain Q15]
    Each optional peak holds for one second, the last until the end. */
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
 #include "audiod/aacenc.h"
+#ifdef FW89_HELIX
+#include "audiod/helix.h"
+#endif
 #include "memcount.h"
 
 static void adts(uint8_t *h, const uint8_t asc[2], size_t len) {
@@ -24,7 +27,8 @@ static void adts(uint8_t *h, const uint8_t asc[2], size_t len) {
 
 int main(int argc, char **argv) {
 	if (argc < 6) {
-		fprintf(stderr, "usage: aacenc_tool IN.raw RATE CHANNELS BPS OUT.aac [PEAK ... | --fixed BPS]\n");
+		fprintf(stderr, "usage: aacenc_tool IN.raw RATE CHANNELS BPS OUT.aac "
+		        "[PEAK ... | --fixed BPS | --gain Q15]\n");
 		return 2;
 	}
 	unsigned rate = (unsigned)atoi(argv[2]), channels = (unsigned)atoi(argv[3]);
@@ -43,6 +47,13 @@ int main(int argc, char **argv) {
 	unsigned frames = 0;
 	unsigned frame_limit = 0;
 	bool fixed = argc == 8 && !strcmp(argv[6], "--fixed");
+	bool adjust = argc == 8 && !strcmp(argv[6], "--gain");
+#ifdef FW89_HELIX
+	struct aac_gain *volume = NULL;
+#else
+	if (adjust)
+		return 2;
+#endif
 	if (fixed) {
 		frame_limit = 651;
 		if (!aacenc_limit(e, frame_limit, (unsigned)atoi(argv[7]))) {
@@ -58,7 +69,7 @@ int main(int argc, char **argv) {
 		for (size_t i = got * channels; i < AACENC_FRAME * channels; i++)
 			pcm[i] = 0;
 		unsigned arg = 6 + frames * AACENC_FRAME / rate;
-		if (!fixed && arg < (unsigned)argc && (unsigned)atoi(argv[arg]) != frame_limit) {
+		if (!fixed && !adjust && arg < (unsigned)argc && (unsigned)atoi(argv[arg]) != frame_limit) {
 			frame_limit = (unsigned)atoi(argv[arg]);
 			if (!aacenc_limit(e, frame_limit, 0)) {
 				fprintf(stderr, "aacenc_tool: unsupported frame size %u\n", frame_limit);
@@ -73,6 +84,16 @@ int main(int argc, char **argv) {
 			return 1;
 		}
 		if (n) {
+#ifdef FW89_HELIX
+			if (adjust) {
+				const uint8_t *payload = au + 7;
+				n = aac_gain_apply(&volume, rate, (uint16_t)atoi(argv[7]), &payload, n);
+				if (!n)
+					return 1;
+				if (payload != au + 7)
+					memcpy(au + 7, payload, n);
+			}
+#endif
 			adts(au, asc, (size_t)n);
 			fwrite(au, 1, (size_t)n + 7, out);
 			bytes += (size_t)n;
@@ -80,6 +101,9 @@ int main(int argc, char **argv) {
 		frames++;
 	}
 	size_t peak = memcount_peak();
+#ifdef FW89_HELIX
+	free(volume);
+#endif
 	aacenc_close(e);
 	fclose(in);
 	fclose(out);

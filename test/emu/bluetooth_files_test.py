@@ -233,7 +233,7 @@ class PC(Nap):
         if not preferred:
             answer('03 0c 04 01000706000021150235', '0729' if fallback else '', fallback)
         if fallback or preferred:
-            answer('03 10 08 010007080002400104850000' if raw else '03 10 08 01000708000280010401f400')
+            answer('03 10 08 010007080002400104850000' if raw else '03 10 08 010007080002800104036b00')
         endpoint = '10' if fallback or preferred else '0c'
         answer('06' + endpoint)
         self.accept_channel(25, 66)
@@ -440,6 +440,36 @@ def name(value):
     return hdr(1, (value + '\0').encode('utf-16-be'))
 
 
+def check_local_aac(ref, source, units, data, rate, seconds, buttons):
+    import numpy as np
+
+    # Each unaligned 8-bit gain field can affect at most two bytes per channel.
+    def close(a, b):
+        return len(a) == len(b) and sum(x != y for x, y in zip(a, b)) <= 4
+
+    start = next(i for i in (0, 1) if all(close(a, b) for a, b in zip(source[i:i+3], units)))
+    assert len(source) >= start + len(units)
+    assert all(close(a, b) for a, b in zip(source[start:], units))
+
+    def decode(raw, fmt):
+        out = subprocess.run(['ffmpeg', '-nostdin', '-v', 'error', '-xerror', '-f', fmt, '-i', '-',
+                              '-t', str(seconds + 1), '-f', 'f32le', '-'], input=raw,
+                             stdout=subprocess.PIPE, check=True)
+        return np.frombuffer(out.stdout, '<f4').reshape(-1, 2)
+
+    x = decode(ref, 'aac')[start * 1024:]
+    y = decode(data, 'loas')
+    # Q15 levels 12, 11 and 12 again, rounded to quarter octaves.
+    for sec, steps in [(2, 11), (8, 12 if buttons else 11), (11, 11)]:
+        if sec + 1 > seconds:
+            continue
+        part = slice(sec * rate, (sec + 1) * rate)
+        correct = x[part] * 2 ** (-steps / 4)
+        err = np.sum((correct - y[part]) ** 2)
+        assert err < 1e-4 * np.sum(correct ** 2), (sec, steps, err)
+    print('PASS rejected volume uses local AAC gain', len(units))
+
+
 def listen(phone, pc, codec, seconds, rate=44100, music=False, camera=False, midi=False):
     assert b'bt: tx irq' not in phone.log.read_bytes()
     remote = pc.channel(23, 67)
@@ -561,20 +591,20 @@ def listen(phone, pc, codec, seconds, rate=44100, music=False, camera=False, mid
     print('PASS headset volume set')
     if getattr(pc, 'raw', None):
         log = phone.log.read_bytes()[offset:]
+        assert b'bluetooth: AAC passthrough rate=' in log and b'direct=1' in log
+        ref = subprocess.check_output(['ffmpeg', '-v', 'error', '-i', pc.raw,
+                                       '-c:a', 'copy', '-f', 'adts', '-'])
+        source = []
+        pos = 0
+        while pos < len(ref):
+            size = (int.from_bytes(ref[pos + 3:pos + 6], 'big') >> 5) & 8191
+            assert 7 < size <= len(ref) - pos
+            source.append(ref[pos + 7:pos + size])
+            pos += size
         if pc.reject:
-            assert b'bluetooth: AAC passthrough rate=' not in log
-            assert b'output=bluetooth' in log and b'direct=0' in log
-            print('PASS rejected volume uses transcoding')
+            assert b'audiod: AAC local volume' in log
+            check_local_aac(ref, source, units, data, rate, seconds, 'volume_down' in phone.keys)
         else:
-            assert b'bluetooth: AAC passthrough rate=' in log and b'direct=1' in log
-            ref = subprocess.check_output(['ffmpeg', '-v', 'error', '-i', pc.raw,
-                                           '-c:a', 'copy', '-f', 'adts', '-'])
-            source = []
-            while ref:
-                size = (int.from_bytes(ref[3:6], 'big') >> 5) & 8191
-                assert 7 < size <= len(ref)
-                source.append(ref[7:size])
-                ref = ref[size:]
             start = source.index(units[0])
             assert start <= 1 and units == source[start:start + len(units)]
             if seconds >= 12:

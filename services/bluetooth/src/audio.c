@@ -199,8 +199,7 @@ void bt_audio_history(const int16_t *pcm) {
 
 unsigned bt_aac_limit(void) {
 	pthread_mutex_lock(&mu);
-	unsigned limit = stream && stream->playing && stream->volume_state != VOL_FAILED ?
-	                 stream->limit : 0;
+	unsigned limit = stream && stream->playing ? stream->limit : 0;
 	pthread_mutex_unlock(&mu);
 	return limit;
 }
@@ -507,27 +506,42 @@ uint16_t bt_audio_gain(unsigned level, uint16_t digital) {
 	return digital;
 }
 
-int bt_audio_write_aac(const uint8_t *data, size_t bytes, unsigned level) {
+int bt_audio_write_aac(const uint8_t *data, size_t bytes, unsigned level, bt_aac_gain_fn *gain) {
 	if (!data || !bytes || bytes > 1536 || level > 20)
 		return -ENOTSUP;
 	unsigned target = absolute_level(level);
+	bool local = false;
 	for (unsigned i = 0;; i++) {
 		pthread_mutex_lock(&mu);
 		struct stream *s = stream;
-		bool fits = s && s->playing && s->limit && (i || within_limit(s, bytes));
-		if (!fits || s->volume_state == VOL_FAILED) {
-			bool said = s && s->playing;
-			unsigned limit = s ? s->limit : 0;
+		if (!s || !s->playing || !s->limit) {
 			pthread_mutex_unlock(&mu);
-			if (said)
-				printf("bluetooth: AAC passthrough refused, %s, %u bytes, limit %u\n",
-				       fits ? "volume" : "bitrate", (unsigned)bytes, limit);
 			return -ENOTSUP;
+		}
+		if (!i && !within_limit(s, bytes)) {
+			unsigned limit = s->limit;
+			pthread_mutex_unlock(&mu);
+			printf("bluetooth: AAC passthrough refused, bitrate, %u bytes, limit %u\n",
+			       (unsigned)bytes, limit);
+			return -ENOTSUP;
+		}
+		bool ready = local || s->volume_state == VOL_READY || s->volume_taken;
+		bool timeout = (!ready && i == 150) || (s->volume_state == VOL_WAIT &&
+		        s->volume_taken && now_ms() - s->volume_asked >= VOLUME_ANSWER_MS);
+		if (!local && (timeout || s->volume_state == VOL_FAILED)) {
+			s->volume_state = VOL_FAILED;
+			s->volume_taken = false;
+			pthread_mutex_unlock(&mu);
+			if (!gain || !(bytes = gain(&data, bytes)) || !data || bytes > 1536)
+				return timeout ? -ETIMEDOUT : -ENOTSUP;
+			local = true;
+			i = 0; /* Wait for room without charging the same frame again. */
+			continue;
 		}
 		s->fed = true;
 		s->fed_at = now_ms();
-		if (s->volume_state == VOL_UNKNOWN ||
-		        (s->volume_state == VOL_READY && !sink_level(s, level))) {
+		if (!local && (s->volume_state == VOL_UNKNOWN ||
+		        (s->volume_state == VOL_READY && !sink_level(s, level)))) {
 			s->volume = target;
 			s->volume_held = s->volume_state == VOL_READY;
 			s->volume_state = VOL_SEND;
@@ -538,16 +552,9 @@ int bt_audio_write_aac(const uint8_t *data, size_t bytes, unsigned level) {
 			for (unsigned j = 0; j < 1024; j++)
 				s->queue[s->head++ % QUEUE] = 0;
 		}
-		if (s->volume_state == VOL_WAIT && s->volume_taken &&
-		        now_ms() - s->volume_asked >= VOLUME_ANSWER_MS) {
-			s->volume_state = VOL_FAILED;
-			pthread_mutex_unlock(&mu);
-			return -ETIMEDOUT;
-		}
 		/* The first level must be set before anything is heard. A later one changes the volume
 		 * while the music goes on. */
-		if ((s->volume_state == VOL_READY || s->volume_taken) && !s->pending_bytes &&
-		        s->head == s->tail) {
+		if (ready && !s->pending_bytes && s->head == s->tail) {
 			memcpy(s->pending, data, bytes);
 			s->pending_bytes = bytes;
 			pthread_mutex_unlock(&mu);
@@ -556,7 +563,7 @@ int bt_audio_write_aac(const uint8_t *data, size_t bytes, unsigned level) {
 		}
 		if (i == 150) {
 			/* No room for a frame is the link's fault, not the volume's: drop this one. */
-			if ((s->volume_state == VOL_READY || s->volume_taken) && ++s->stalls < STALLS) {
+			if (ready && ++s->stalls < STALLS) {
 				pthread_mutex_unlock(&mu);
 				puts("bluetooth: AAC passthrough stalled, a frame dropped");
 				return 0;

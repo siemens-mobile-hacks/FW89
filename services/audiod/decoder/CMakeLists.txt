@@ -157,6 +157,6 @@ if(FW89_DEC_HELIX AND FW89_DEC_AAC AND FW89_DEC_MP3)
 		target_compile_definitions(fw89_audiod_decoder PRIVATE DEC_HELIX_EXPLICIT)
 	endif()
 	target_sources(fw89_audiod_decoder PRIVATE src/helix.c src/mp3_helix_dsp.c
-		src/aac_helix_dsp.c src/aac_synth.c)
+		src/aac_helix_dsp.c src/aac_synth.c src/aac_gain.c)
 	target_link_libraries(fw89_audiod_decoder PRIVATE fw89_helix)
 endif()

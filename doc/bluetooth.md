@@ -296,11 +296,14 @@ routes.
   passed on has the track's. For variable-rate encoding the phone measures the raw AAC bytes
   over about one second of audio.
 - **AAC passthrough** sends the file's own AAC-LC frames when the endpoint accepts MPEG-4 LC with
-  variable bitrate and confirms absolute volume over AVRCP. Select **AAC** before playing and keep
-  the EQ flat. The log prints `bluetooth: AAC passthrough` at the first original frame. Otherwise,
-  for example with an EQ or after a seek into a frame, the phone encodes AAC from decoded audio; the
-  tracks after that one can pass through again. The last frame goes out whole, so up to 23 ms of the
-  encoder's padding plays between two tracks.
+  variable bitrate. Select **AAC** before playing and keep the EQ flat. A headset that confirms
+  absolute volume over AVRCP gets identical frames. If it declines or fails to answer, the
+  phone adjusts the gain in both channels of each outgoing frame. Mute sends silence.
+  The log prints `bluetooth: AAC passthrough` on the first frame and `audiod: AAC local volume`
+  when adjusting gain. If the gain cannot be changed safely, the EQ is active or a seek
+  lands inside a frame, the phone encodes AAC from decoded audio. The next track can pass
+  through again. The last frame goes out whole, so up to 23 ms of the encoder's padding
+  plays between two tracks.
 - **AAC encoding** on an MPEG-2 or MPEG-4 variable-rate link limits each 1024-sample frame to
   the receiver's advertised peak and at most 651 raw bytes. With LATM and RTP this fits a
   672-byte media packet and two 339-byte controller buffers including L2CAP. Sustained congestion

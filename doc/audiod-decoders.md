@@ -77,8 +77,8 @@ The same encoder serves recordings. Compatible AAC passthrough skips encoding.
 For Bluetooth stereo at 44.1 and 48 kHz the optional `aacenc_limit` export sets the maximum
 number of raw AAC bytes per 1024 samples. Each bounded frame has its own budget. It borrows
 no bits from earlier frames. Only fixed-rate links need fill on quiet passages.
-The masking model aims for at most
-576 bytes of coefficients and leaves the final size check to the quantizer. That avoids dropping
+The masking model aims for at most 576 bytes of coefficients and leaves the final size check
+to the quantizer. That avoids dropping
 audible bands on sharp attacks just to match a rate estimate. Changing the limit preserves the
 transform overlap. Recordings and the 128 kbit/s fallback keep the normal bit reservoir.
 
