@@ -740,7 +740,7 @@ static void adaptThresholdsToPe(PSY_OUT_CHANNEL     psyOutChannel[MAX_CHANNELS],
                                 const Word16        desiredPe,
                                 AH_PARAM           *ahParam,
                                 MINSNR_ADAPT_PARAM *msaParam,
-                                const Word16        vbr)
+                                const Word16        bounded)
 {
   Word16 noRedPe, redPe, redPeNoAH;
   Word16 constPart, constPartNoAH;
@@ -803,10 +803,10 @@ static void adaptThresholdsToPe(PSY_OUT_CHANNEL     psyOutChannel[MAX_CHANNELS],
 
   } while ((20 * abs_s(redPe - desiredPe) > desiredPe) && (iter < 2));
 
-  /* FW89 VBR: there is no reservoir to balance. Forcing the last few
+  /* FW89: there is no reservoir to balance. Forcing the last few
    * bits out here can discard audible bands on attacks even when the
    * quantized spectrum fits. QCMain enforces the actual frame limit. */
-  if (vbr)
+  if (bounded)
     return;
 
   if ((100 * redPe < 115 * desiredPe)) {
@@ -1175,7 +1175,7 @@ void AdjustThresholds(ADJ_THR_STATE   *adjThrState,
 
   /* bit factor */
   if (!maxBitresBits) {
-    /* FW89 VBR: aim for at most 576 bytes of coefficients. The margin
+    /* FW89: aim for at most 576 bytes of coefficients. The margin
      * in a 651-byte frame keeps peaks from forcing requantization. */
     avgBits = min(avgBits, 576 * 8);
     bitFactor = 100;

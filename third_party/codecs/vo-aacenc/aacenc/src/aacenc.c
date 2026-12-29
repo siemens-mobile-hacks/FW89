@@ -249,8 +249,7 @@ VO_U32 VO_API voAACEncGetOutputData(VO_HANDLE hCodec, VO_CODECBUFFER * pOutput, 
 	 if(NULL == pOutput || NULL == pOutput->Buffer || pOutput->Length < (6144/8)*hAacEnc->config.nChannelsOut/(sizeof(Word32)))
 		 return VO_ERR_OUTPUT_BUFFER_SMALL;
 
-	 /* FW89 VBR: an access unit cannot borrow from the preceding one.
-	  * Keep maxBitResBits intact so unused bits need no padding. */
+	 /* FW89: a bounded access unit cannot borrow from the preceding one. */
 	 ELEMENT_BITS *bits = &hAacEnc->qcKernel.elementBits;
 	 if (!bits->maxBits)
 		 bits->bitResLevel = 0;
@@ -338,13 +337,24 @@ VO_U32 VO_API voAACEncSetParam(VO_HANDLE hCodec, VO_S32 uParamID, VO_PTR pData)
 	{
 		/* FW89: AdjustBitrate sets QCMain's per-frame budget. With no
 		 * reservoir this is a ceiling, including alignment and side data. */
-		unsigned peak = pData ? *(const unsigned *)pData : 0;
-		int rate = hAacEnc->config.sampleRate;
+		const VO_AAC_FRAME_LIMIT *limit = pData;
+		unsigned peak = limit ? limit->peakBytes : 0;
+		unsigned rate = hAacEnc->config.sampleRate;
+		ELEMENT_BITS *bits = &hAacEnc->qcKernel.elementBits;
 		if (peak < 170 || peak > 651 || hAacEnc->config.nChannelsOut != 2 ||
-		    hAacEnc->config.adtsUsed || (rate != 44100 && rate != 48000))
+		    hAacEnc->config.adtsUsed || (rate != 44100 && rate != 48000) ||
+		    !bits->maxBitResBits)
 			return VO_ERR_INVALID_ARG;
-		hAacEnc->config.bitRate = peak * rate / (AACENC_BLOCKSIZE / 8);
-		hAacEnc->qcKernel.elementBits.maxBits = 0;
+		unsigned budget = peak * rate / (AACENC_BLOCKSIZE / 8);
+		if (limit->fixedBitRate) {
+			if (limit->fixedBitRate < 128000 || limit->fixedBitRate > budget)
+				return VO_ERR_INVALID_ARG;
+			budget = limit->fixedBitRate;
+			/* Only a fixed-rate stream must pad all unused bits. */
+			bits->maxBitResBits = 0;
+		}
+		hAacEnc->config.bitRate = budget;
+		bits->maxBits = 0;
 		return VO_ERR_NONE;
 	}
 	case VO_PID_AAC_ENCPARAM:  /* init aac encoder parameter*/

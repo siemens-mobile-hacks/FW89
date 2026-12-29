@@ -306,9 +306,12 @@ routes.
   672-byte media packet and two 339-byte controller buffers including L2CAP. Sustained congestion
   reduces the peak to 315 bytes, which fits one buffer. The same queue and credit measurements
   as for SBC decide when to lower and retry the rate. The log reports `peak_bytes` at startup
-  and `bluetooth: AAC peak` on changes. A zero at startup means fixed-rate encoding, used with
-  fixed-rate receivers or an older `codecs.pkg89` without the optional `aacenc_vbr` export.
-  That path encodes at 128 kbit/s or the lower rate in the configuration.
+  and `bluetooth: AAC peak` on changes. A zero at startup means fixed-rate encoding.
+- **Fixed-rate AAC** uses up to 224 kbit/s on receivers advertising at least 192 kbit/s.
+  At 224 kbit/s a frame takes at most 651 raw bytes at 44.1 kHz or 598 at 48 kHz.
+  If the headset rejects the higher rate, the phone retries at 128 kbit/s. That is also
+  the default for an unknown fixed bitrate or an older `codecs.pkg89` without the optional
+  `aacenc_limit` export. A lower rate configured by the receiver still applies.
 - **A headset that goes away** pauses the music, as an unplugged one does, whether the link was
   lost or disconnected in Settings, and the music stays paused when it comes back. The next Play uses
   the output there is then, the phone's own without a headset.

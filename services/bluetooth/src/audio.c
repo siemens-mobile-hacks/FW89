@@ -19,6 +19,8 @@ enum { ACL_PAYLOAD = 339, MEDIA_HEADERS = 17 }; /* L2CAP 4, RTP 12, SBC's frame 
 /* Raw AAC bytes in one ACL buffer or two. LATM adds 8 or 9 bytes, RTP 12,
  * L2CAP 4. The two-buffer case also fits a 672-byte media MTU. */
 enum { AAC_SINGLE = ACL_PAYLOAD - 24, AAC_DOUBLE = 672 - 21 };
+/* 224 kbit/s takes at most 651 bytes at 44.1 kHz, 598 at 48 kHz. */
+enum { AAC_DEFAULT = 128000, AAC_FIXED_MAX = 224000 };
 enum {
 	SLOWEST = 3, POOL_MIN = 19,
 	LONG_QUEUE = QUEUE / 4, SHORT_QUEUE = QUEUE / 8, /* stereo samples: half and a quarter full */
@@ -656,18 +658,30 @@ static unsigned aac_rate_limit(const uint8_t *cfg) {
 	return ((cfg[9] & 127) << 16) | (cfg[10] << 8) | cfg[11];
 }
 
+static void aac_set_rate(uint8_t *cfg, unsigned bps, bool vbr) {
+	cfg[9] = (vbr ? 128 : 0) | (bps >> 16);
+	cfg[10] = bps >> 8;
+	cfg[11] = bps;
+}
+
 static unsigned aac_budget(const struct stream *s) {
 	return s->slower && s->aac_peak > AAC_SINGLE ? AAC_SINGLE : s->aac_peak;
 }
 
 static bool open_encoder(struct stream *s) {
-	s->enc = aacenc_open(s->rate, 2, s->aac_bitrate);
+	unsigned base = s->aac_bitrate < AAC_DEFAULT ? s->aac_bitrate : AAC_DEFAULT;
+	s->enc = aacenc_open(s->rate, 2, base);
 	if (!s->enc)
 		return false;
 	s->encoded_at = now_ms();
 	/* An older package still supplies the fixed-rate encoder. Recheck on
 	 * every open: a package can be replaced while playback is idle. */
-	s->vbr = s->aac_peak && aacenc_vbr(s->enc, aac_budget(s));
+	s->vbr = s->aac_peak && aacenc_limit(s->enc, aac_budget(s), 0);
+	if (s->aac_bitrate > base && !aacenc_limit(s->enc, AAC_DOUBLE, s->aac_bitrate)) {
+		pthread_mutex_lock(&mu);
+		s->aac_bitrate = base;
+		pthread_mutex_unlock(&mu);
+	}
 	if (!s->vbr)
 		s->slower = 0;
 	return true;
@@ -713,7 +727,9 @@ static bool configure(unsigned id, const uint8_t *cfg, size_t n, unsigned prefer
 			if (s->aac_peak > AAC_DOUBLE)
 				s->aac_peak = AAC_DOUBLE;
 		}
-		s->aac_bitrate = bitrate && bitrate < 128000 ? bitrate : 128000;
+		s->aac_bitrate = bitrate && bitrate < AAC_DEFAULT ? bitrate : AAC_DEFAULT;
+		if (!s->aac_peak && bitrate >= 192000 && bitrate <= AAC_FIXED_MAX)
+			s->aac_bitrate = bitrate;
 		/* Without an encoder only a track the sink can take as it is would be heard. */
 		if (!open_encoder(s))
 			goto fail;
@@ -1064,7 +1080,7 @@ int avdtp_packet(uint8_t *out, size_t mtu) {
 		}
 		pthread_mutex_unlock(&mu);
 		if (adapted && s->aac) {
-			if (s->enc && !aacenc_vbr(s->enc, aac_budget(s)))
+			if (s->enc && !aacenc_limit(s->enc, aac_budget(s), 0))
 				return -EIO;
 			s->aac_bytes = s->aac_frames = 0;
 			printf("bluetooth: AAC peak %u bytes, queued %u, sent %lu and waited %lu of %lu ms\n",
@@ -1173,9 +1189,18 @@ static int next_sink(struct avdtp_client *c, uint8_t *out) {
 		c->aac_id = 0;
 		/* At 128 kbit/s a fixed stream can borrow bits between frames.
 		 * A VBR peak of the same size leaves less room for difficult audio. */
-		if (!compatible && aac_rate_limit(c->aac) == 128000)
+		if (!compatible && aac_rate_limit(c->aac) == AAC_DEFAULT)
 			c->aac[9] &= 127;
 		int ret = select_codec(c, out, AAC, c->aac);
+		if (ret > 0 && !(c->aac[9] & 128)) {
+			/* Configure the actual rate, including with an older encoder.
+			 * A sink rejecting a higher rate gets one try at the default. */
+			aac_set_rate(out + 4, stream->aac_bitrate, false);
+			if (stream->aac_bitrate > AAC_DEFAULT) {
+				c->aac_id = c->remote;
+				aac_set_rate(c->aac, AAC_DEFAULT, false);
+			}
+		}
 		if (ret != -ENOTSUP || !c->sbc_id)
 			return ret;
 		puts("bluetooth: no AAC encoder, SBC instead");
@@ -1211,20 +1236,20 @@ static int capabilities(struct avdtp_client *c, const uint8_t *p, size_t n, uint
 		if (p[0] == 7 && len == 10 && !p[2] && p[3] == 2 && (p[4] & 0xc0) &&
 		    (p[6] & 4) && ((p[5] & 1) || (p[6] & 0x80))) {
 			unsigned max = ((p[7] & 127) << 16) | (p[8] << 8) | p[9];
-			uint8_t cfg[] = {1,0,7,8,0,2,0x80,1,4,1,0xf4,0};
+			uint8_t cfg[12] = {1,0,7,8,0,2,0x80,1,4};
 			if (p[4] & 0x40)
 				cfg[6] = 0x40;
-			if (p[7] & 128) {
-				unsigned limit = max && max < 327680 ? max : 327680;
-				cfg[9] = 128 | (limit >> 16);
-				cfg[10] = limit >> 8;
-				cfg[11] = limit;
-			}
+			if (p[7] & 128)
+				aac_set_rate(cfg, max && max < 327680 ? max : 327680, true);
+			else if (max >= 192000)
+				aac_set_rate(cfg, max < AAC_FIXED_MAX ? max : AAC_FIXED_MAX, false);
+			else
+				aac_set_rate(cfg, AAC_DEFAULT, false);
 			if (!(p[5] & 1) || (c->source_rate == 48000 && (p[6] & 0x80))) {
 				cfg[7] = 0;
 				cfg[8] = 0x84;
 			}
-			if ((!max || max >= 128000) && prefer_aac(c, cfg)) {
+			if ((!max || max >= AAC_DEFAULT) && prefer_aac(c, cfg)) {
 				memcpy(c->aac, cfg, sizeof(cfg));
 				c->aac_id = c->remote;
 				c->supported |= SINK_AAC;

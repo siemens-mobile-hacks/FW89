@@ -74,12 +74,13 @@ the remaining terms, computes the preceding lags and handles the transform, quan
 bitstream. This bounds the wait for synchronous commands on the Bluetooth controller thread.
 The same encoder serves recordings. Compatible AAC passthrough skips encoding.
 
-For Bluetooth stereo at 44.1 and 48 kHz the optional `aacenc_vbr` export sets the maximum
-number of raw AAC bytes per 1024 samples. Each frame has its own budget. It borrows no bits
-from earlier frames and needs no fill on quiet passages. The masking model aims for at most
+For Bluetooth stereo at 44.1 and 48 kHz the optional `aacenc_limit` export sets the maximum
+number of raw AAC bytes per 1024 samples. Each bounded frame has its own budget. It borrows
+no bits from earlier frames. Only fixed-rate links need fill on quiet passages.
+The masking model aims for at most
 576 bytes of coefficients and leaves the final size check to the quantizer. That avoids dropping
 audible bands on sharp attacks just to match a rate estimate. Changing the limit preserves the
-transform overlap. Recordings and fixed-rate links keep the normal bit reservoir.
+transform overlap. Recordings and the 128 kbit/s fallback keep the normal bit reservoir.
 
 The [driver](../platform/dsp/fir.c) shares the filter overlay with FIR, EQ and SBC. Replacing SBC
 invalidates its history cookie. Contention, a radio claim or an unsuccessful command leaves the

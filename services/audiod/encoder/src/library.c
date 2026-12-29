@@ -22,7 +22,7 @@ static struct aacenc *(*lib_open)(unsigned, unsigned, unsigned);
 static void (*lib_close)(struct aacenc *);
 static size_t (*lib_config)(const struct aacenc *, uint8_t[2]);
 static long (*lib_frame)(struct aacenc *, const int16_t *, uint8_t *, size_t);
-static bool (*lib_vbr)(struct aacenc *, unsigned);
+static bool (*lib_limit)(struct aacenc *, unsigned, unsigned);
 
 void aacenc_set_library_ops(const struct dec_library_ops *o) {
 	ops = o;
@@ -41,8 +41,8 @@ static int hold(void) {
 			lib_config = (size_t (*)(const struct aacenc *, uint8_t[2]))(uintptr_t)a[CONFIG];
 			lib_frame = (long (*)(struct aacenc *, const int16_t *, uint8_t *, size_t))(
 			        uintptr_t)a[FRAME];
-			void *vbr = ops->lookup ? ops->lookup(handle, "aacenc_vbr") : NULL;
-			lib_vbr = (bool (*)(struct aacenc *, unsigned))(uintptr_t)vbr;
+			void *fn = ops->lookup ? ops->lookup(handle, "aacenc_limit") : NULL;
+			lib_limit = (bool (*)(struct aacenc *, unsigned, unsigned))(uintptr_t)fn;
 		}
 	}
 	users += !ret;
@@ -71,8 +71,8 @@ struct aacenc *aacenc_open(unsigned rate, unsigned channels, unsigned bitrate) {
 	return e;
 }
 
-bool aacenc_vbr(struct aacenc *e, unsigned peak) {
-	return lib_vbr && lib_vbr(e, peak);
+bool aacenc_limit(struct aacenc *e, unsigned peak, unsigned fixed_bps) {
+	return lib_limit && lib_limit(e, peak, fixed_bps);
 }
 
 void aacenc_close(struct aacenc *e) {

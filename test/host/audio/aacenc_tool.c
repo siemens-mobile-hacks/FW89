@@ -1,10 +1,11 @@
 /* SPDX-License-Identifier: MIT */
 /* services/audiod/encoder on the host: raw signed 16-bit PCM in, ADTS out (for FFmpeg), with the
    heap peak.
-     aacenc_tool IN.raw RATE CHANNELS BITRATE OUT.aac [PEAK_BYTES_PER_FRAME ...]
+     aacenc_tool IN.raw RATE CHANNELS BITRATE OUT.aac [PEAK_BYTES_PER_FRAME ... | --fixed BPS]
    Each optional peak holds for one second, the last until the end. */
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 
 #include "audiod/aacenc.h"
 #include "memcount.h"
@@ -23,7 +24,7 @@ static void adts(uint8_t *h, const uint8_t asc[2], size_t len) {
 
 int main(int argc, char **argv) {
 	if (argc < 6) {
-		fprintf(stderr, "usage: aacenc_tool IN.raw RATE CHANNELS BITRATE OUT.aac [PEAK ...]\n");
+		fprintf(stderr, "usage: aacenc_tool IN.raw RATE CHANNELS BPS OUT.aac [PEAK ... | --fixed BPS]\n");
 		return 2;
 	}
 	unsigned rate = (unsigned)atoi(argv[2]), channels = (unsigned)atoi(argv[3]);
@@ -41,6 +42,14 @@ int main(int argc, char **argv) {
 	int16_t pcm[2 * AACENC_FRAME];
 	unsigned frames = 0;
 	unsigned frame_limit = 0;
+	bool fixed = argc == 8 && !strcmp(argv[6], "--fixed");
+	if (fixed) {
+		frame_limit = 651;
+		if (!aacenc_limit(e, frame_limit, (unsigned)atoi(argv[7]))) {
+			aacenc_close(e);
+			return 1;
+		}
+	}
 	size_t bytes = 0;
 	for (;;) {
 		size_t got = fread(pcm, 2 * channels, AACENC_FRAME, in);
@@ -49,9 +58,9 @@ int main(int argc, char **argv) {
 		for (size_t i = got * channels; i < AACENC_FRAME * channels; i++)
 			pcm[i] = 0;
 		unsigned arg = 6 + frames * AACENC_FRAME / rate;
-		if (arg < (unsigned)argc && (unsigned)atoi(argv[arg]) != frame_limit) {
+		if (!fixed && arg < (unsigned)argc && (unsigned)atoi(argv[arg]) != frame_limit) {
 			frame_limit = (unsigned)atoi(argv[arg]);
-			if (!aacenc_vbr(e, frame_limit)) {
+			if (!aacenc_limit(e, frame_limit, 0)) {
 				fprintf(stderr, "aacenc_tool: unsupported frame size %u\n", frame_limit);
 				aacenc_close(e);
 				return 1;

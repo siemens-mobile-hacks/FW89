@@ -16,6 +16,18 @@ def run(*args):
     return subprocess.run([str(a) for a in args], check=True, capture_output=True).stdout
 
 
+def frame_sizes(path):
+    data = path.read_bytes()
+    pos = 0
+    while pos < len(data):
+        assert data[pos:pos + 2] == b'\xff\xf1'
+        n = (int.from_bytes(data[pos + 3:pos + 6], 'big') >> 5) & 8191
+        assert 7 < n <= 7 + 651, (pos, n)
+        yield n - 7
+        pos += n
+    assert pos == len(data)
+
+
 def bluetooth(tool, folder, rate):
     """Changes to the frame ceiling must keep the MDCT overlap and sample clock."""
     rng = np.random.default_rng(832)
@@ -29,18 +41,13 @@ def bluetooth(tool, folder, rate):
     peaks = [651, 315, 651, 651, 651, 651]
     np.concatenate([x, x, x, np.zeros_like(x), sweep]).tofile(raw)
     run(tool, raw, rate, 2, 128000, aac, *peaks)
-    data = aac.read_bytes()
     sizes = [[] for _ in peaks]
-    pos = frames = 0
-    while pos < len(data):
-        assert data[pos:pos + 2] == b'\xff\xf1'
-        n = (int.from_bytes(data[pos + 3:pos + 6], 'big') >> 5) & 8191
+    frames = 0
+    for n in frame_sizes(aac):
         second = frames * 1024 // rate
-        assert 7 < n <= 7 + peaks[second], (rate, frames, n)
-        sizes[second].append(n - 7)
-        pos += n
+        assert n <= peaks[second], (rate, frames, n)
+        sizes[second].append(n)
         frames += 1
-    assert pos == len(data)
     assert min(np.mean(sizes[i]) for i in (0, 2)) > 400, list(map(np.mean, sizes))
     assert max(sizes[3][3:-1]) < 32, sizes[3]  # no fill on silence
     pcm = run('ffmpeg', '-nostdin', '-v', 'error', '-xerror', '-i', aac, '-f', 's16le', '-')
@@ -59,6 +66,19 @@ def bluetooth(tool, folder, rate):
     assert snr > 35, (rate, snr)
     print(f'Bluetooth AAC {rate} Hz, frame maxima {list(map(max, sizes))}, '
           f'SNR {np.round(levels, 1)}, sweep {snr:.1f} dB')
+
+    # 216 kbit/s at 44.1 kHz needs a remainder that exceeds signed 16 bits.
+    for bps in (192000, 216000, 224000):
+        run(tool, raw, rate, 2, 128000, aac, '--fixed', bps)
+        lengths = list(frame_sizes(aac))
+        assert len(lengths) == frames and max(lengths) - min(lengths) <= 1
+        assert abs(sum(lengths) - frames * 128 * bps / rate) < 1, (rate, bps)
+        pcm = run('ffmpeg', '-nostdin', '-v', 'error', '-xerror', '-i', aac, '-f', 's16le', '-')
+        out = np.frombuffer(pcm, '<i2').reshape(-1, 2)
+        assert len(out) == frames * 1024
+        y = out[1600 + 4 * rate + start:1600 + 4 * rate + end]
+        snr = 10 * np.log10(np.sum(ref ** 2) / np.sum((ref - y) ** 2))
+        assert snr > 35, (rate, bps, snr)
 
 
 def main():

@@ -53,7 +53,11 @@ typedef  struct {
 #define VO_PID_AAC_ENCPARAM				VO_PID_AAC_Mdoule | 0x0040  /*!< get/set AAC encoder parameter, the parameter is a pointer to AACENC_PARAM */
 
 /* FW89: bound the next raw stereo frames without resetting the transform. */
-#define VO_PID_AAC_FRAME_LIMIT (VO_PID_AAC_Mdoule | 0x0041) /* unsigned, bytes */
+typedef struct {
+    unsigned peakBytes;
+    unsigned fixedBitRate; /* zero for VBR */
+} VO_AAC_FRAME_LIMIT;
+#define VO_PID_AAC_FRAME_LIMIT (VO_PID_AAC_Mdoule | 0x0041)
 
 /* AAC decoder error ID */
 #define VO_ERR_AAC_Mdoule				0x82210000

@@ -10,8 +10,9 @@ Left out:  aacenc/src/asm/ARMV7/ (NEON), the aac-enc example and its WAV reader,
            files, common/Android.mk and Config.mk.
 Changes:   aacenc/src/tns.c optionally calls the FW89 DSP for autocorrelation.
            psy_main.c shares MDCT and psychoacoustic analysis for matching channels and history.
-           voAAC.h, aacenc.c and adj_thr.c support a per-frame limit without padding
-           or borrowing bits between frames for Bluetooth VBR streams.
+           voAAC.h, aacenc.c and adj_thr.c bound Bluetooth frames without borrowing
+           bits between frames. Only fixed-rate streams pad the unused space.
+           qc_main.c uses a 32-bit padding remainder at 44.1 and 48 kHz.
 
 Build:     third_party/codecs/CMakeLists.txt (fw89_codec_voaacenc), upstream's Makefile.am file
            list; on ARM with ARMV5E ARM_INASM ARMV5_INASM and the ARMv5E assembly.

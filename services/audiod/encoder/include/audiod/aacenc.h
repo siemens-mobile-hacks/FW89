@@ -27,9 +27,10 @@ struct aacenc;
 struct aacenc *aacenc_open(unsigned rate, unsigned channels, unsigned bitrate);
 void aacenc_close(struct aacenc *e);
 
-/* Bluetooth only. Set a peak in bytes per raw stereo frame at 44.1 or 48 kHz.
- * The encoder keeps its history. False leaves it unchanged (also with older packages). */
-bool aacenc_vbr(struct aacenc *e, unsigned peak);
+/* Bluetooth only. Limit raw stereo frames at 44.1 or 48 kHz to peak bytes.
+ * Zero fixed_bps allows VBR (the peak may change without resetting the transform).
+ * A nonzero rate sets fixed-size frames once, at open. False leaves the encoder unchanged. */
+bool aacenc_limit(struct aacenc *e, unsigned peak, unsigned fixed_bps);
 /* Flash images: how the library is opened (audiod/decoder.h). */
 struct dec_library_ops;
 void aacenc_set_library_ops(const struct dec_library_ops *ops);

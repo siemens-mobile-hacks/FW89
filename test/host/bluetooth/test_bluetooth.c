@@ -733,7 +733,9 @@ static void test_headphone_codecs(void) {
 	assert(client.supported == 7 && out[2] == 12 && out[3] == 4 && out[10] == 0x21);
 	assert(avdtp_response(&client, (uint8_t[]){0x43,3,7,0x29}, 4, out) == 16);
 	assert(out[2] == 16 && out[3] == 8 && !out[11] && out[12] == 0x84);
-	assert(avdtp_response(&client, (uint8_t[]){0x53,3,7,0x29}, 4, out) == -ENOTSUP);
+	assert(avdtp_response(&client, (uint8_t[]){0x53,3,7,0x29}, 4, out) == 16);
+	assert(out[2] == 16 && out[13] == 1 && out[14] == 0xf4 && !out[15]);
+	assert(avdtp_response(&client, (uint8_t[]){0x63,3,7,0x29}, 4, out) == -ENOTSUP);
 	avdtp_reset();
 
 	client = (struct avdtp_client){.preferred = 2};
@@ -742,7 +744,7 @@ static void test_headphone_codecs(void) {
 	assert(avdtp_response(&client, caps, sizeof(caps), out) == 3);
 	assert(avdtp_response(&client, aac, sizeof(aac), out) == 16);
 	assert(client.supported == 7 && out[2] == 16 && out[3] == 8);
-	assert(out[13] == 1 && out[14] == 0xf4 && out[15] == 0); /* fixed rate */
+	assert(out[13] == 3 && out[14] == 0x6b && !out[15]); /* 224000 fixed */
 	avdtp_reset();
 
 	client = (struct avdtp_client){0};
@@ -967,6 +969,27 @@ static unsigned aac_packet(unsigned index) {
 	unsigned timestamp = ((unsigned)out[4] << 24) | (out[5] << 16) | (out[6] << 8) | out[7];
 	assert(timestamp == index * 1024);
 	return n - 19 - (n - 19) / 256;
+}
+
+static void test_aac_fixed(void) {
+	/* A 192000-bit/s sink takes exactly 512 raw bytes per frame at 48 kHz. */
+	uint8_t out[672];
+	struct avdtp_client client = {.preferred = 2};
+	const uint8_t caps[] = {0x22,2, 1,0,7,8,0,2,0x80,0,0x84,2,0xee,0};
+	assert(avdtp_discover(&client, out) == 2);
+	assert(avdtp_response(&client, (uint8_t[]){0x12,1,16,8}, 4, out) == 3);
+	assert(avdtp_response(&client, caps, sizeof(caps), out) == 16);
+	assert(out[13] == 2 && out[14] == 0xee && !out[15]);
+	assert(avdtp_response(&client, (uint8_t[]){0x32,3}, 2, out) == 3);
+	assert(!avdtp_response(&client, (uint8_t[]){0x42,6}, 2, out));
+	assert(avdtp_start(&client, out) == 3);
+	assert(!avdtp_response(&client, (uint8_t[]){0x52,7}, 2, out));
+	for (unsigned i = 0; i < 3; i++) {
+		assert(!bt_audio_write((int16_t[2048]){0}, 2048));
+		assert(aac_packet(i) == 512);
+		assert(bitrate() == 192);
+	}
+	avdtp_reset();
 }
 
 static void test_aac_packets(unsigned rate, unsigned limit) {
@@ -2307,6 +2330,7 @@ int main(void) {
 	test_sbc_choices();
 	test_headphone_codecs();
 	test_aac_endpoints();
+	test_aac_fixed();
 	test_passthrough();
 	test_aac_packets(44100, 327680);
 	test_aac_packets(48000, 327680);
