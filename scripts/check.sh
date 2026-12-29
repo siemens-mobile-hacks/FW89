@@ -1260,7 +1260,7 @@ emu_prepare() {
 import fw89, appstore, eeprom
 fw89.build_mksieffs(); appstore.storetool(); eeprom.tool()
 for board in sys.argv[1:]:
-    fw89.log(str(fw89.empty_data_image(board, True)))' $(for board in $EMU_BOARDS; do
+    fw89.log(str(fw89.empty_data_image(board)))' $(for board in $EMU_BOARDS; do
 		sgold_board "$board" || echo "$board"; done)
 	# boot.sh installs the bsp's node_modules on its first run.
 	needed bsp-boot && prepare bsp-boot third_party/bsp/boot.sh --help
