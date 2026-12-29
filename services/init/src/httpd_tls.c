@@ -3,7 +3,7 @@
  * TLS for the test HTTP server (httpd.h, "fw89 httpd start --tls PORT"): Mbed TLS as a server
  * with the test certificate of httpd_tls.h (test/fixtures/tls/phone, made by
  * test/fixtures/tls/gen.py --embedded), for https:// to the phone itself
- * (doc/browser.md). Debug images and the host tests have it; release images get the stubs
+ * (doc/browser.md). Application images and the host tests have it; release images get the stubs
  * below, so --tls fails there and the linker drops Mbed TLS's server side and the key.
  *
  * The key is in the repository on purpose: it is test material, and nothing trusts that CA
@@ -21,7 +21,7 @@
 
 #include "httpd.h"
 
-#ifndef FW89_DEBUG
+#ifndef FW89_DIAGNOSTICS
 
 void httpd_tls_trust(void) {}
 
@@ -48,7 +48,7 @@ void httpd_tls_close(struct httpd_tls *t) {
 	(void)t;
 }
 
-#else /* FW89_DEBUG */
+#else /* FW89_DIAGNOSTICS */
 
 #include <mbedtls/entropy.h>
 #include <mbedtls/net_sockets.h> /* the socket callbacks' error codes, not its sockets */
@@ -200,4 +200,4 @@ void httpd_tls_close(struct httpd_tls *t) {
 	free(t);
 }
 
-#endif /* FW89_DEBUG */
+#endif /* FW89_DIAGNOSTICS */

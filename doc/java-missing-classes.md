@@ -44,7 +44,7 @@ root = Path('tmp/api-el71')
 stock = {p.relative_to(root).as_posix() for p in root.rglob('*.class')}
 built = set()
 for path in ('build/midp20/midp20.jar',
-             'build/sgold2-240x320-debug/phoneme/src/cldc/build/classes.zip'):
+             'build/sgold2-240x320/phoneme/src/cldc/build/classes.zip'):
     with ZipFile(path) as z:
         built.update(n for n in z.namelist() if n.endswith('.class'))
 missing = sorted(n for n in stock - built if not n.startswith('unknown/'))

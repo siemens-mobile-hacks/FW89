@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
-"""The system log without /data (D113's amendment), in the emulator, on the debug image.
+"""The system log without /data (D113's amendment), in the emulator, on the image.
 
 The fullflash's FFS_0 gets one block of another label, so /data's layout is unknown and nothing
 mounts there and the UI says so until OK; a memory card is inserted (an empty folder).
@@ -115,13 +115,13 @@ def main():
     p.add_argument('--board', required=True, choices=['el71', 's75', 'c81', 's68', 'c81'])
     p.add_argument('--base', help='fullflash (default: $FW89_FULLFLASH_<BOARD>)')
     p.add_argument('--name', help='emulator instance name (default: logs-card-<board>)')
-    p.add_argument('--no-build', action='store_true', help='use the existing debug image')
+    p.add_argument('--no-build', action='store_true', help='use the existing image')
     a = p.parse_args()
     base = a.base or os.environ.get(f'FW89_FULLFLASH_{a.board.upper()}')
     if not base:
         sys.exit(f'logs_card_test: set FW89_FULLFLASH_{a.board.upper()} or --base')
     if not a.no_build:
-        run([sys.executable, str(ROOT / 'tools/fw89.py'), 'build', '--board', a.board, '--debug'])
+        run([sys.executable, str(ROOT / 'tools/fw89.py'), 'build', '--board', a.board])
     name = a.name or f'logs-card-{a.board}'
     failures = []
     with tempfile.TemporaryDirectory(dir=ROOT / 'build') as tmp:

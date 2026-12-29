@@ -7,12 +7,12 @@
 The serial loader is installed in ram89/. --loader-only updates it and the launchers without
 rebuilding images or running acceptance tests. RAM89=0 selects the original loader at boot.
 Card updates require --sdcard. The outputs are:
-  - RAM boot: <b>/fw89-<b>-debug.bin, a debug payload (S68: also fw89-s68-cs2.bin; S66: the
-    release application payload <b>/fw89-s66-app.bin, beside its own diagnostic files); none for
+  - RAM boot: <b>/fw89-<b>.bin, a RAM payload (S68: also fw89-s68-cs2.bin; S66: the
+    application payload <b>/fw89-s66-app.bin, beside its own diagnostic files); none for
     the E71 and C81, which are only flashed;
   - card boot: sdcard/<b>/fw89.img, the same payload; the image it replaces is kept as
     fw89-previous.img. Only the EL71 and S75 have the stock patch that boots it (vkp/);
-  - flash, debug by default (release for S66 or with --release), unzipped, in flasher/<image>/:
+  - flash, unzipped, in flasher/<image>/:
     the install files for every phone of a shared image, the core (FW89-<rev>_<PHONES>_From_<addr>.bin,
     the image, written at the fw region) and the apps area, one file per contiguous run
     (FW89-<rev>_<PHONES>_Apps<n>_From_<addr>.bin, D111, written where it says, covering nothing
@@ -122,11 +122,11 @@ def commit():
     return rev
 
 
-def build_debug(image, logs, env):
-    say(f'{image}: build debug flash')
-    log = logs / f'build-{image}-debug.log'
-    if run([sys.executable, 'tools/fw89.py', 'build', '--board', image, '--debug'], log, env):
-        raise KitError(f'{image}: debug build failed, see {log}')
+def build_firmware(image, logs, env):
+    say(f'{image}: build firmware')
+    log = logs / f'build-{image}.log'
+    if run([sys.executable, 'tools/fw89.py', 'build', '--board', image], log, env):
+        raise KitError(f'{image}: build failed, see {log}')
 
 
 def build_ram(board, logs, env, sdcard):
@@ -134,16 +134,14 @@ def build_ram(board, logs, env, sdcard):
     log = logs / f'build-{board}-ram.log'
     target = 'sgold-132x176' if board == 's66' else board
     cmd = [sys.executable, 'tools/fw89.py', 'build', '--board', target, '--ram']
-    if board != 's66':
-        cmd.append('--debug')
     if run(cmd, log, env):
         raise KitError(f'{board}: build ram failed, see {log}')
     if board == 's66':
         ram = ROOT / 'build/sgold-132x176-ram/fw89-s66.bin'
         files = {'s66/fw89-s66-app.bin': ram}
     else:
-        ram = ROOT / f'build/{board}-ram-debug/fw89-{board}.bin'
-        files = {f'{board}/fw89-{board}-debug.bin': ram}
+        ram = ROOT / f'build/{board}-ram/fw89-{board}.bin'
+        files = {f'{board}/fw89-{board}.bin': ram}
     if sdcard:
         files[f'sdcard/{board}/fw89.img'] = ram
     if board == 's68':
@@ -151,31 +149,23 @@ def build_ram(board, logs, env, sdcard):
     return files
 
 
-def build_emu(board, out, logs, env, debug):
-    debug.result()
+def build_emu(board, out, logs, env, firmware):
+    firmware.result()
     say(f'{board}: build emu')
     log = logs / f'build-{board}-emu.log'
     dest = out / f'fw89-{board}-emu.bin'
-    cmd = [sys.executable, 'tools/fw89.py', 'flash', '--board', board, '--debug',
+    cmd = [sys.executable, 'tools/fw89.py', 'flash', '--board', board,
            '--base', str(base(env, board, emu=True)), '--out', dest]
     if run(cmd, log, env):
         raise KitError(f'{board}: build emu failed, see {log}')
     return {f'emu/{dest.name}': dest}
 
 
-def build_flash(image, phones, out, logs, env, debug):
+def build_flash(image, phones, out, logs, env):
     """The install files of one image; returns {kit path: built file}."""
     fw = [sys.executable, 'tools/fw89.py']
     log = logs / f'build-{image}-flash.log'
-    if debug is not None:
-        debug.result()
-        suffix = '-debug'
-    else:
-        say(f'{image}: build release flash ({" ".join(phones)})')
-        if run(fw + ['build', '--board', image], log, env):
-            raise KitError(f'{image}: release build failed, see {log}')
-        suffix = ''
-    check_layout(image, suffix, logs, env)
+    check_layout(image, logs, env)
     stage = out / 'flash' / image
     shutil.rmtree(stage, ignore_errors=True)
     stage.mkdir(parents=True)
@@ -221,13 +211,13 @@ def build_flash(image, phones, out, logs, env, debug):
         return {f'flasher/{image}/{p.relative_to(stage)}': p for p in sorted(stage.rglob('*')) if p.is_file()}
     # The image embeds each phone's stock resources (tools/embedded_audio.py, from kit.env's
     # FW89_FULLFLASH_<B>), so it is the core install: written at the fw region, below the apps area.
-    gen = (ROOT / f'build/{image}{suffix}/gen/fw89_embedded.h').read_text()
+    gen = (ROOT / f'build/{image}/gen/fw89_embedded.h').read_text()
     missing = [p for p in phones if f'resources_{p}[]' not in gen]
     if missing:
         raise KitError(f'{image}: the image lacks the stock resources of {" ".join(missing)}')
-    fwmap = json.loads((ROOT / f'build/{phones[0]}{suffix}/gen/flashmap.json').read_text())
+    fwmap = json.loads((ROOT / f'build/{phones[0]}/gen/flashmap.json').read_text())
     start = next(r for r in fwmap['flash']['region'] if r['kind'] == 'fw')['start'] - fwmap['flash']['base']
-    img = ROOT / f'build/{image}{suffix}/fw89-{image}.img'
+    img = ROOT / f'build/{image}/fw89-{image}.img'
     phone_names = '_'.join(p.upper() for p in phones)
     name = f'FW89-{env["FW89_KIT_REV"]}_{phone_names}_From_{start >> 16:04X}.bin'
     shutil.copyfile(img, stage / name)
@@ -240,7 +230,6 @@ def build_flash(image, phones, out, logs, env, debug):
     flash = out / f'{image}-apps-flash.bin'
     cmd = [sys.executable, 'tools/fw89.py', 'flash', '--board', phones[0], '--base', str(base(env, phones[0])),
            '--out', str(flash), '--apps-out', str(stage / apps_pattern)]
-    cmd += ['--debug'] if suffix else []
     for p in phones[1:]:
         cmd += ['--also', f'{p}={base(env, p)}']
     apps_log = log.with_name(f'apps-{image}.log')
@@ -253,16 +242,16 @@ def build_flash(image, phones, out, logs, env, debug):
     full_install(stage / full, img, start + fwmap['flash']['base'],
                  [(s, stage / n) for (s, _), n in zip(runs, apps_names)])
     update = phone_update(stage, f'FW89-{env["FW89_KIT_REV"]}_{phone_names}', img, start,
-                          ROOT / f'build/{image}{suffix}/packages', env, log.with_name(f'update-{image}.log'))
+                          ROOT / f'build/{image}/packages', env, log.with_name(f'update-{image}.log'))
     return {f'flasher/{image}/{n}': stage / n for n in (name, *apps_names, full, *update)}
 
 
-def check_layout(image, suffix, logs, env):
+def check_layout(image, logs, env):
     """A phone's next update writes little only if the places in this image were saved (D204)."""
     if env.get('FW89_UNSAVED_LAYOUT'):
         return
     log = logs / f'layout-{image}.log'
-    if run([sys.executable, 'tools/sdk/layout.py', 'check', f'build/{image}{suffix}'], log, env):
+    if run([sys.executable, 'tools/sdk/layout.py', 'check', f'build/{image}'], log, env):
         raise KitError(f'{image}: its layout is not saved: run scripts/save-layout.sh on main and commit '
                        f'what it changes, or pass --unsaved-layout for a branch (see {log})')
 
@@ -327,7 +316,7 @@ def tests(board, kit, out, env, sdcard=True):
             if r.returncode != 0:
                 raise KitError(f'{board}: applying {vkp.name} failed: {r.stdout}{r.stderr}')
         t.append((f'{board}-card', [py, 'test/emu/sdboot_test.py', '--board', board, '--flash', str(flash),
-                                    '--payload', str(ROOT / f'build/{board}-ram-debug/fw89-{board}.bin'),
+                                    '--payload', str(ROOT / f'build/{board}-ram/fw89-{board}.bin'),
                                     '--name', f'kit-{board}-card']))
     return t
 
@@ -495,8 +484,7 @@ def flash_report(a, rev, images, flashed):
     """BUILD.txt's lines on the install files of FLASHED ({image: paths})."""
     report = []
     for image, paths in flashed.items():
-        kind = 'release' if a.release or 's66' in images[image] else 'debug'
-        report.append(f'{image}: {kind} flash install, FW89 {rev}' +
+        report.append(f'{image}: flash install, FW89 {rev}' +
                       (', layout not saved' if a.unsaved_layout else ''))
         report += [f'  {p}' for p in paths]
     return report
@@ -528,8 +516,6 @@ def main():
     mode.add_argument('--ram-only', action='store_true', help='quick RAM payload and loader update only')
     mode.add_argument('--emu-only', action='store_true', help='quick emulator image update only (except S66)')
     ap.add_argument('--sdcard', action='store_true', help='also update SD card copies')
-    ap.add_argument('--release', action='store_true',
-                    help='use release flasher images (S66 always uses release)')
     mode.add_argument('--loader-only', action='store_true',
                     help='update only the serial RAM loader and board launchers')
     ap.add_argument('--quick', action='store_true', help='no emulator tests: install what builds')
@@ -599,21 +585,17 @@ def main():
     env['FW89_BUILD_JOBS'] = str(max(1, CPUS // workers))
     if quick and loader:
         install_loader(kit, loader, boards)
-    # Stage a shared flash directly when its debug build finishes, even with a full RAM queue.
+    # Stage a shared flash directly when its build finishes, even with a full RAM queue.
     with concurrent.futures.ThreadPoolExecutor(workers) as pool:
-        debug = {}
-        flashes = {}
+        firmware = {}
         shared = {}
         payloads = {}
         for image, phones in images.items():
             emulated = [b for b in phones if b in emu_boards]
-            debug_flash = not focused and not a.release and 's66' not in phones
-            if emulated or debug_flash:
-                debug[image] = pool.submit(build_debug, image, logs, env)
-            if debug_flash:
-                shared[debug[image]] = image
-            elif not focused:
-                flashes[pool.submit(build_flash, image, phones, out, logs, env, None)] = image
+            if emulated or not focused:
+                firmware[image] = pool.submit(build_firmware, image, logs, env)
+            if not focused:
+                shared[firmware[image]] = image
         if not (a.emu_only or a.flasher_only):
             for b in boards:
                 if b in RAM_BOARDS:
@@ -621,9 +603,9 @@ def main():
         for image, phones in images.items():
             for b in phones:
                 if b in emu_boards:
-                    payloads[pool.submit(build_emu, b, out / b, logs, env, debug[image])] = b
+                    payloads[pool.submit(build_emu, b, out / b, logs, env, firmware[image])] = b
         errors = []
-        for job in concurrent.futures.as_completed([*shared, *flashes, *payloads]):
+        for job in concurrent.futures.as_completed([*shared, *payloads]):
             try:
                 if job in payloads:
                     b = payloads[job]
@@ -634,12 +616,9 @@ def main():
                         for p in paths:
                             say(f'published {kit / p}')
                     continue
-                if job in shared:
-                    image = shared[job]
-                    paths = build_flash(image, images[image], out, logs, env, job)
-                else:
-                    image = flashes[job]
-                    paths = job.result()
+                image = shared[job]
+                job.result()
+                paths = build_flash(image, images[image], out, logs, env)
                 built[image] = paths
                 if early:
                     install_flash(kit, image, paths)
@@ -688,7 +667,7 @@ def main():
     readme = kit / 'emu/README.txt'
     if readme.exists() and set(emu_boards) & set(installed):
         text = readme.read_text().split('\n', 1)
-        text[0] = f'FW89 in the emulator (pmb887x-emu), built {datetime.date.today()} from FW89 {rev}, debug builds.'
+        text[0] = f'FW89 in the emulator (pmb887x-emu), built {datetime.date.today()} from FW89 {rev}.'
         readme.write_text('\n'.join(text))
     say('\n'.join(report))
     return 0 if all(passed[b] is not False for b in boards) else 1

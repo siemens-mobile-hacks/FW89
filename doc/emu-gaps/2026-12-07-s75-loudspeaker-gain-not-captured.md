@@ -37,7 +37,7 @@ FW89_FULLFLASH_S75=<S75v40 fullflash> python3 test/emu/settings_test.py --board 
 ```
 
 Its log prints `confirm beep … dBFS` per measurement; the instance's `trace.log`
-(`build/run/settings-s75/`) has the 0x50 writes. By hand on a debug image: `fw89 audio vol 18`,
+(`build/run/settings-s75/`) has the 0x50 writes. By hand on an image: `fw89 audio vol 18`,
 `fw89 audio beep 1`, then `fw89 audio vol 2`, `fw89 audio beep 1`, and compare the two beeps in the
 WAV.
 

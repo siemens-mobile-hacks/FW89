@@ -511,9 +511,9 @@ int fop_remove_tree(const char *path) {
 
 /* --- The thread ----------------------------------------------------------------------------- */
 
-#ifdef FW89_DEBUG
+#ifdef FW89_DIAGNOSTICS
 /*
- * Test hook of debug builds (test/emu/files_test.py): while the file below exists, a copy stops
+ * Test hook of application builds (test/emu/files_test.py): while the file below exists, a copy stops
  * once it has copied at least as many bytes as the file is long, so a screenshot of the progress
  * dialog is always the same and the card can be pulled in the middle of a file.
  */

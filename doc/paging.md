@@ -107,7 +107,7 @@ only with the card inserted.
 
 ## Measurements
 
-Emulator only, RAM debug builds, the card at 12 MHz with one data line (4 KiB alone needs 2.73 ms).
+Emulator only, RAM builds, the card at 12 MHz with one data line (4 KiB alone needs 2.73 ms).
 Physical cards may differ widely.
 
 | Measurement | EL71 | S75 |
@@ -126,5 +126,5 @@ H.264/AAC clip 207 fills (626 ms) with 88 evictions, all frames shown.
 
 ## Test
 
-`test/emu/paging_test.py --board el71 --no-build`, after a RAM debug build. `--resident` runs the
+`test/emu/paging_test.py --board el71 --no-build`, after a RAM build. `--resident` runs the
 comparison, `--jar PATH` a MIDlet, and `--workloads` the audio, radio and display checks.

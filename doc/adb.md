@@ -1,7 +1,7 @@
-# ADB on FW89 debug images
+# ADB on FW89
 
 Use Android SDK Platform Tools on the PC. The phone runs the device end in
-`services/init/src/adb`. Only debug firmware accepts these commands. A session grants access to
+`services/init/src/adb`. A session grants access to
 the debug shell and the phone's files. Keep the cable and the PC under your control. For remote
 use, SSH into the PC and run adb there. Keep its server and the bridge on loopback.
 
@@ -19,14 +19,31 @@ terminal. The port defaults to 115200 baud. `--baud` must match the phone's curr
 Use `--listen` to change the loopback port. Only one program should open the UART. All adb clients
 share the connection. Stop the bridge before using the port with a flasher or an OBEX tool.
 
-The bridge sends `fw89 adb serial` and waits for `FW89-ADB/1` followed by LF. The console reader
-then switches to raw data, keeps the UART awake, and mutes serial log output as for OBEX.
-Both directions frame the byte stream in blocks of at most 1024 bytes. Each block has a
-little-endian 16-bit size, 16-bit sequence starting at zero, and CRC32 of those four bytes
-followed by the payload. The payload follows the checksum. An empty block is a heartbeat,
-answered by the phone. An invalid frame or six seconds without a valid incoming block ends
-the phone session. The bridge retries the initial console command and can reopen a missing
-port. A reconnect starts new streams. It never retries a shell command or resumes a file transfer.
+The bridge starts at 115200 by default. The phone offers rates its UART clock can generate
+within 1%. The PC tries them from highest to lowest up to 3,250,000 baud. Each attempt must
+pass a 512-byte pattern in both directions. If a probe fails, both ends return to the starting
+rate and the bridge tries a lower rate. The selected rate is printed on stderr. An adapter may
+accept a setting that is unreliable under load. Use `--max-baud 921600` to cap it, or
+`--baud 115200 --max-baud 115200` to keep the starting rate. Disconnecting restores the
+console rate. After a framing, checksum or heartbeat failure the next connection tries a lower
+rate when available. A clean disconnect resets the speed cap. The first boot messages after a reset may arrive before the PC switches back.
+
+The `fw89 adb serial auto` command enters raw mode and returns `FW89-ADB/2`, a space-separated
+rate list and LF. The request is a little-endian 32-bit baud rate (zero keeps the current rate)
+and a compression byte (0 or 1). The phone writes `GO` and LF before switching and `OK` and LF
+after a successful echo. The original `fw89 adb serial` command starts version 1 at the current
+speed without compression or a probe.
+
+Both directions send blocks of at most 1024 bytes. The header holds little-endian 16-bit size
+and sequence fields followed by CRC32 of those four bytes and the transmitted payload. Sequence
+numbers start at zero. Empty frames are heartbeats. A checksum error, missed sequence or
+six seconds without input ends the session. Reconnection starts fresh streams and never
+replays a command or resumes a transfer.
+
+Version 2 compresses blocks independently when doing so saves bytes. Set `--no-compress` to
+disable it. Bit 15 of the size marks a compressed block. Tags 0–127 introduce 1–128 literal
+bytes. Tags 128–255 copy 4–131 bytes from the indicated little-endian 16-bit distance back in
+the same block. Overlapping copies are allowed. Decoding stops at the end of the frame.
 
 The boot log records raw bytes received outside the binary session. Use a separate terminal
 running `adb logcat` for the system log during a session. A cable misidentified as a headset can
@@ -114,5 +131,5 @@ cmake --build build/adb-host
 ctest --test-dir build/adb-host --output-on-failure
 ```
 
-The `adb` emulator test covers serial and USB. The EL71 `bluetooth-local` test also opens an
+The `adb` emulator test covers serial and USB. The EL71 and S66 Bluetooth local network test also opens an
 authenticated shell through the emulated PAN. See [testing.md](testing.md).

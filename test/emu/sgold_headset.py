@@ -5,7 +5,7 @@ routing script (doc/hw/sgold-board-facts.md "The headset").
 
   test/emu/sgold_headset.py --board s66 [--phone cx75] [--headset mono] --name N [--no-build]
 
-Installs the debug image on a copy of the phone's fullflash ($FW89_FULLFLASH_<PHONE>). A song at 16 kHz and
+Installs the image on a copy of the phone's fullflash ($FW89_FULLFLASH_<PHONE>). A song at 16 kHz and
 a MIDI one start on the loudspeaker; the headset goes in while they play, the side keys change the volume,
 and the headset comes out. Then the same with a recording at 8 and at 16 kHz. In each part the DSP
 commands and PMIC writes must be one "on" of the script for what plays or records, with a volume change per
@@ -195,8 +195,8 @@ def main():
         print(f'skipped: FW89_FULLFLASH_{a.phone.upper()} not set')
         sys.exit(77)
     if not a.no_build:
-        run(sys.executable, 'tools/fw89.py', 'build', '--board', 'sgold-132x176', '--debug')
-    image = (ROOT / 'build/sgold-132x176-debug/fw89-sgold-132x176.img').read_bytes()
+        run(sys.executable, 'tools/fw89.py', 'build', '--board', 'sgold-132x176')
+    image = (ROOT / 'build/sgold-132x176/fw89-sgold-132x176.img').read_bytes()
     with tempfile.TemporaryDirectory(dir=ROOT / 'build') as directory:
         tmp = Path(directory)
         stock = Path(base).read_bytes()

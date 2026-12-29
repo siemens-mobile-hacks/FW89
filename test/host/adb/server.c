@@ -98,8 +98,8 @@ int main(int argc, char **argv) {
 			n++;
 		if (!strstr(line, "fw89 adb serial"))
 			return 2;
-		write(fd, "FW89-ADB/1\n", 11);
-		adb_serial(fd);
+		const uint32_t rates[] = {115200};
+		adb_serial(fd, strstr(line, " auto") ? rates : NULL, 1);
 		return 0;
 	}
 	if (argc == 2) {

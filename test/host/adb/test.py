@@ -58,7 +58,7 @@ def exercise(adb, device, root):
         run('push', str(src), str(dest))
         run('pull', str(dest), str(root / 'back'))
         assert (root / 'back').read_bytes() == src.read_bytes()
-        src.write_bytes(b'replacement')
+        src.write_bytes(b'replacement' * 2000)
         run('push', str(src), str(dest))
         folder = root / ('dir-' + device.split(':')[1])
         run('pull', str(dest.parent), str(folder))
@@ -80,7 +80,55 @@ def exercise(adb, device, root):
     run('disconnect', device)
 
 
+def serial_checks():
+    import adb_bridge as bridge
+    from unittest.mock import patch
+
+    class Adapter:
+        baudrate = 115200
+        received = bytearray()
+        requested = []
+
+        def write(self, data):
+            if data.startswith(b'\x03'):
+                self.received.extend(b'FW89-ADB/2 115200 460800 921600 3250000\n')
+            elif len(data) == 5:
+                rate = int.from_bytes(data[:4], 'little')
+                self.requested.append(rate)
+                probe = bytes(((i * 73) ^ (i >> 2)) & 255 for i in range(512))
+                self.received.extend(b'GO\n' + (bytes(512) if rate == 921600 else probe))
+            else:
+                assert len(data) == 512
+                self.received.extend(b'OK\n')
+
+        def read(self, n):
+            data = self.received[:n]
+            del self.received[:n]
+            return data
+
+        def reset_input_buffer(self):
+            self.received.clear()
+
+    adapter = Adapter()
+    with patch.object(bridge.time, 'sleep'):
+        bridge.negotiate(adapter, None, 921600, True)
+        assert adapter.requested == [921600, 460800] and adapter.baudrate == 460800
+        bridge.negotiate(adapter, None, 460800, False)
+        assert adapter.requested[-1] == 0
+    for block in (bytes(range(256)), b'a' * 1024, b'abc' * 300, os.urandom(1024)):
+        assert bridge.unpack(bridge.pack(block)) == block
+        assert len(bridge.frame(0, block, True)) <= len(block) + 8
+    assert len(bridge.frame(0, b'a' * 1024, True)) < 64
+    for invalid in (b'\x80', b'\x80\0\0', b'\x03a', b'\0a' + b'\xff\1\0' * 8):
+        try:
+            bridge.unpack(invalid)
+        except OSError:
+            continue
+        raise AssertionError('invalid compressed data accepted')
+
+
 def main():
+    serial_checks()
     adb = [ADB, '-P', str(port())]
     with tempfile.TemporaryDirectory(dir=Path.cwd()) as d:
         root = Path(d).resolve()

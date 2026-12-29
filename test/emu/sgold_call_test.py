@@ -49,8 +49,8 @@ def main():
         sys.exit(77)
     base, records = Path(base), a.phone == 's66'
     if not a.no_build:
-        run(sys.executable, 'tools/fw89.py', 'build', '--board', 'sgold-132x176', '--debug')
-    image = ROOT / 'build/sgold-132x176-debug/fw89-sgold-132x176.img'
+        run(sys.executable, 'tools/fw89.py', 'build', '--board', 'sgold-132x176')
+    image = ROOT / 'build/sgold-132x176/fw89-sgold-132x176.img'
     with tempfile.TemporaryDirectory(dir=ROOT / 'build') as directory:
         flash = Path(directory) / 'flash.bin'
         start = base.read_bytes()

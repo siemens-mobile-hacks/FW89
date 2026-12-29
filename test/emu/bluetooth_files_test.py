@@ -1840,7 +1840,7 @@ def main():
         seconds = 45
     fw = [sys.executable, ROOT / 'tools/fw89.py']
     if not args.no_build:
-        run(fw + ['build', '--board', args.board, '--debug'])
+        run(fw + ['build', '--board', args.board])
     with tempfile.TemporaryDirectory(prefix='bt-ftp-') as tmp:
         flash = Path(tmp) / 'flash.bin'
         identity = Path(tmp) / 'test_key'
@@ -1878,7 +1878,7 @@ def main():
             sys.path.insert(0, str(ROOT / 'tools'))
             from fw89 import image_for
             image = 'sgold-132x176' if args.board in SGOLD else image_for(args.board)
-            packages = ROOT / f'build/{image}-debug/packages'
+            packages = ROOT / f'build/{image}/packages'
             shutil.copy(packages / 'ssh.pkg89', data / 'ssh.pkg89')
         make_flash(args.board, os.environ['FW89_FULLFLASH_' + args.board.upper()], flash,
                    data if data.exists() else None,

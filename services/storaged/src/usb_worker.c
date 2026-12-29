@@ -216,7 +216,7 @@ static void open_disks(const char *const *mounts) {
 		        (unsigned long)host.disks[i].sectors, host.disks[i].writable ? "rw" : "ro");
 }
 
-#ifdef FW89_DEBUG
+#ifdef FW89_DIAGNOSTICS
 #include <stdatomic.h>
 typedef void (*debug_handler)(bool (*attached)(void));
 static _Atomic(debug_handler) debug_usb;
@@ -252,7 +252,7 @@ static void session(unsigned id) {
 	}
 	host.count = n;
 	static char serial[PLATFORM_USB_SERIAL_SIZE];
-#ifdef FW89_DEBUG
+#ifdef FW89_DIAGNOSTICS
 	debug_handler handler = atomic_load(&debug_usb);
 	if (handler) {
 		if (!usb_start(0, platform_usb_serial(serial) ? serial : NULL))
@@ -342,7 +342,7 @@ static bool wait_for_usb(unsigned id) {
 	uint32_t since = now_ms();
 	bool paused = false;
 	while (connected(id) && !wish()) {
-#ifdef FW89_DEBUG
+#ifdef FW89_DIAGNOSTICS
 		/* A binary session owns the UART until its own heartbeat expires. */
 		if (obexd_binary_active()) {
 			if (paused)

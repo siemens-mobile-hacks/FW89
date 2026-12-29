@@ -19,7 +19,7 @@ A reservation follows the class once it is known.
 
 ## Minimal reproducer
 
-With EL71 and S75 debug images and the test network stopped:
+With EL71 and S75 images and the test network stopped:
 
 ```sh
 python3 third_party/siegsm/test/emu/gsmnet_access.py --no-build --one-phase --packet

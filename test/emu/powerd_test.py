@@ -753,9 +753,9 @@ def main():
     if not base:
         sys.exit(f'powerd_test: set FW89_FULLFLASH_{a.board.upper()} or --base')
     base = Path(base).resolve()
-    out = ROOT / 'build' / f'{a.board}-debug'
+    out = ROOT / 'build' / a.board
     if not a.no_build:
-        run([sys.executable, str(ROOT / 'tools/fw89.py'), 'build', '--board', a.board, '--debug'])
+        run([sys.executable, str(ROOT / 'tools/fw89.py'), 'build', '--board', a.board])
     work = out / 'powerd-test'
     work.mkdir(exist_ok=True)
     flash = work / 'flash.bin'
@@ -769,12 +769,12 @@ def main():
     (data / 'fw89var' / 'powerd-test.cfg').write_text('start=charger\n')
     (data / 'fw89var' / 'fw89-test.cfg').write_text('trace=1\n')
     charge = work / 'flash-charge.bin'
-    run([sys.executable, str(ROOT / 'tools/fw89.py'), 'flash', '--board', a.board, '--debug',
+    run([sys.executable, str(ROOT / 'tools/fw89.py'), 'flash', '--board', a.board,
          '--base', base, '--data-dir', data, '--out', charge])
 
     (data / 'fw89var' / 'powerd-test.cfg').write_text('start=charger-removed\nmv=3789\n')
     unplugged = work / 'flash-unplugged.bin'
-    run([sys.executable, str(ROOT / 'tools/fw89.py'), 'flash', '--board', a.board, '--debug',
+    run([sys.executable, str(ROOT / 'tools/fw89.py'), 'flash', '--board', a.board,
          '--base', base, '--data-dir', data, '--out', unplugged])
 
     gauge = Gauge(a.board)

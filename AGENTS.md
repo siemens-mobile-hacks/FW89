@@ -67,8 +67,7 @@ registers. `apps/` sees only `sdk/include/fw89` and POSIX. The full table is in
 
 - Testing is done in pmb887x-emu, on a copy of the user's fullflash. The original files are
   never written.
-- One image per screen size and build type, with every feature: no build variants (D66, D84). A
-  test runs on the debug image unless it is about the release one.
+- One firmware image per screen and chip family, with all supported features (D66, D84, D220).
 - **One emulator for everything:** `/workspace/pmb887x-emu-latest/build` (upstream master,
   whose boards come from hwdb; the coordinator updates it from git), the default of
   `tools/emu/emu.py`. Don't set `PMB887X_EMU` to another build to make a test pass. A difference

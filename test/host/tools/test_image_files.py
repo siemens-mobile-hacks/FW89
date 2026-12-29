@@ -51,7 +51,7 @@ class Files(unittest.TestCase):
     def test_mkdata(self):
         for out, source, env in ((self.dump, None, {'FW89_FULLFLASH_EL71': str(self.dump)}),
                                  (self.dir / 'data.img', self.dir, {})):
-            a = argparse.Namespace(empty=False, out=str(out), dir=source, board='el71', debug=False)
+            a = argparse.Namespace(empty=False, out=str(out), dir=source, board='el71')
             with patch.dict(os.environ, env), patch.object(fw89, 'make_data_image') as make:
                 with self.assertRaisesRegex(fw89.BuildError, 'refusing'):
                     fw89.cmd_mkdata(a)
@@ -69,7 +69,7 @@ class Files(unittest.TestCase):
                             make_data_image=unittest.mock.Mock(side_effect=ran)), \
                 patch.object(fw89.apps_image, 'apps_spans', return_value=[(0xA0800000, 0x100000)]):
             args = {'flash': self.dir / 'flash.bin', 'blank_data': True, **kw}
-            fw89.make_flash('el71', False, 'fw89', self.dump, **args)
+            fw89.make_flash('el71', 'fw89', self.dump, **args)
 
     def test_flash(self):
         package = self.dir / 'app.elf'
@@ -94,7 +94,7 @@ class Files(unittest.TestCase):
         out = self.dir / 'out'
         out.mkdir()
         (out / 'fw89-sgold-132x176.img').touch()
-        a = argparse.Namespace(board=['s66'], debug=False, config='fw89', data_dir=None, blank_data=False,
+        a = argparse.Namespace(board=['s66'], config='fw89', data_dir=None, blank_data=False,
                                out=self.dir / 'new/flash.bin', also=None, install_out=None, base=self.dump,
                                apps_out=str(self.dump), package=None, no_default_packages=True)
         with patch.multiple(fw89, out_dir=lambda *a: out, run=unittest.mock.DEFAULT) as mocks, \
@@ -119,15 +119,15 @@ class Files(unittest.TestCase):
             (packages / name).touch()
         with patch.object(fw89, 'out_dir', return_value=self.dir):
             with self.assertRaisesRegex(fw89.BuildError, r'no packages.txt.*build it again'):
-                fw89.default_packages('el71', False)
+                fw89.default_packages('el71')
             (packages / 'packages.txt').write_text('video.pkg89\nmusic.elf\ncodecs.so\n')
-            self.assertEqual([p.name for p in fw89.default_packages('el71', False)],
+            self.assertEqual([p.name for p in fw89.default_packages('el71')],
                              ['codecs.so', 'music.elf', 'video.pkg89'])
             (packages / 'music.elf').unlink()
             with self.assertRaisesRegex(fw89.BuildError, 'music.elf missing'):
-                fw89.default_packages('el71', False)
+                fw89.default_packages('el71')
             (packages / 'packages.txt').write_text('\n')
-            self.assertEqual(fw89.default_packages('el71', False), [])
+            self.assertEqual(fw89.default_packages('el71'), [])
 
 
 if __name__ == '__main__':

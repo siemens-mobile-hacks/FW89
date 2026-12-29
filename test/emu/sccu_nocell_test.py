@@ -115,7 +115,7 @@ def until(trace, seconds, done, step=2):
 def band_code(board):
     """The address of the receiver's band codes in the image."""
     table = 'RX_BAND' if board == 'e71' else 'BAND_CODE'
-    elf = ROOT / 'build' / f'{board}-debug' / f'fw89-{board}.elf'
+    elf = ROOT / 'build' / board / f'fw89-{board}.elf'
     out = subprocess.run(['arm-none-eabi-nm', elf], capture_output=True, text=True, check=True).stdout
     found = re.findall(rf'^([0-9a-f]{{8}}) \w {table}$', out, re.M)
     return int(found[0], 16) if len(found) == 1 else None
@@ -150,13 +150,13 @@ def pauses(records, searches=True):
 def check(a):
     name = a.name or f'sccu-nocell-{a.board}'
     base = os.environ[f'FW89_FULLFLASH_{a.board.upper()}']
-    flash = ROOT / 'build' / f'{a.board}-debug' / f'{name}.bin'
+    flash = ROOT / 'build' / a.board / f'{name}.bin'
     if not a.no_build:
-        run(FW89 + ['build', '--board', a.board, '--debug'])
+        run(FW89 + ['build', '--board', a.board])
     code = band_code(a.board)
     if code is None:
         return 'the band codes are not in the image'
-    run(FW89 + ['flash', '--board', a.board, '--debug', '--base', base, '--no-samples', '--out', flash])
+    run(FW89 + ['flash', '--board', a.board, '--base', base, '--no-samples', '--out', flash])
     run(EMU + ['start', name, '--device', f'siemens-{a.board}', '--flash', flash, '--serial',
                '--accessory', 'none', *SIM[a.sim], '--trace-io', 'SCCU,GPIO', '--trace-time'])
     c = Console(name)

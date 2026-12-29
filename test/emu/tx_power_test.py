@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
 """Transmit power against the stock (G6, D38): the stock firmware of the base flash and the FW89
-debug image each boot on the emulator's built-in cell with the TPU and RF traced, up to their first
+image each boot on the emulator's built-in cell with the TPU and RF traced, up to their first
 uplink burst (the access burst at MS_TXPWR_MAX_CCH, PCL 5 on the built-in cell). Compared, each
 taken from the two traces at run time (no committed values: they are the phone's calibration):
   - the RF init telegrams up to R7, the R6 sub-registers 4-7 with the AM loop's calibration
@@ -309,14 +309,14 @@ def main():
 			continue
 		ran += 1
 		if not args.no_build and subprocess.run(
-		        [sys.executable, str(ROOT / "tools/fw89.py"), "build", "--board", board, "--debug"],
+		        [sys.executable, str(ROOT / "tools/fw89.py"), "build", "--board", board],
 		        cwd=ROOT, stdout=subprocess.DEVNULL, stderr=subprocess.STDOUT).returncode != 0:
 			print(f"FAIL {board}: the build failed")
 			ok = False
 			continue
 		flash = ROOT / "tmp" / f"{args.name}-{board}-flash" / "flash.bin"
 		flash.parent.mkdir(parents=True, exist_ok=True)
-		if subprocess.run([sys.executable, str(ROOT / "tools/fw89.py"), "flash", "--board", board, "--debug",
+		if subprocess.run([sys.executable, str(ROOT / "tools/fw89.py"), "flash", "--board", board,
 		                   "--no-samples", "--out", str(flash)], cwd=ROOT, stdout=subprocess.DEVNULL,
 		                  stderr=subprocess.STDOUT).returncode != 0:
 			print(f"FAIL {board}: flash failed")

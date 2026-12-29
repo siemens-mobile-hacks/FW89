@@ -73,7 +73,7 @@ cp -r build/gsmnet/logs tmp/stock1/
 python3 "$net/gsmnet.py" stop
 ```
 
-FW89, with both debug images built:
+FW89, with both images built:
 
 ```sh
 python3 third_party/siegsm/test/emu/gsmnet_pair.py --no-build --name skew-pair --dtmf reject

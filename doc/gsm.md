@@ -39,7 +39,7 @@ SieGSM knows nothing of FW89 or NuttX. It asks the firmware for a port, resolved
 - The `platform/gsm` files have prefixed names because the chip library compiles by file name
   (`VPATH`). Compile-time asserts check that the port's constants and structures match the drivers'.
 - FW89 compiles SieGSM's layer 1 and SIM sources itself (chip library and `os/bare`).
-- `SIEGSM_DEBUG` follows `FW89_DEBUG`. `SIEGSM_RECEIVE_ONLY` exists, but no image sets it.
+- `SIEGSM_DEBUG` follows `FW89_DIAGNOSTICS`. `SIEGSM_RECEIVE_ONLY` exists, but no image sets it.
 - NuttX options: `telephony.defconfig` in `os/nuttx/boards/pmb887x/configs/` (eventfd, timerfd,
   constructors, a fallback DNS server, an initial TCP retransmission time of 10 s). The DNS servers
   of a PDP context come from the network's PCO (`port/inproc/l23_pdp.c`). libosmocore registers its
@@ -371,7 +371,7 @@ without a valid area. 6F52 and 6F53 are written only on a card where they could 
 
 ### Receive-only registration
 
-When the phone may not transmit (`telephony: transmit …`: the debug build's
+When the phone may not transmit (`telephony: transmit …`: the build's
 [`fw89 radio tx off`](debug-console.md), no IMEI, or no usable transmit calibration),
 location updating is off. The stack then clears the pending update, stops T3212 and enters limited service
 directly, without touching the forbidden list, and no packet attach is tried. It still finds cells
@@ -576,7 +576,7 @@ up only while the context is active.
   poll, layer23 has 7 frames (32 ms) to hand over the answer. In that time it also carries the LLC
   frame of the block up to GMM and SM, with their log lines, and a full transmit buffer makes it wait
   for the UART, which runs at 115200 baud with or without a cable. The lines of the GPRS attach alone
-  are 636 bytes in a debug image, 33 ms with a buffer of 256; hence `CONFIG_UART0_TXBUFSIZE=2048`.
+  are 636 bytes in an image, 33 ms with a buffer of 256; hence `CONFIG_UART0_TXBUFSIZE=2048`.
 - <a id="packet-reassignment"></a>**The network changes a transfer** with an assignment or PACKET TIMESLOT
   RECONFIGURE: other carriers, another timeslot, USF, TFI or coding, for one direction or both
   ([as the stock](hw/gsm-layer3.md#messages-that-change-or-end-a-transfer)). The change comes in the message's
@@ -867,7 +867,7 @@ still use the reserve up; a small request then fails as without it. Tests:
 
 ## How the checks are run
 
-Build the debug images, set `FW89_FULLFLASH_<BOARD>`, and for `gsmnet_*` prepare the
+Build the images, set `FW89_FULLFLASH_<BOARD>`, and for `gsmnet_*` prepare the
 [Osmocom network](gsm-test-network.md) with `scripts/setup-gsmnet.sh`. Each `gsmnet_*` script starts
 the network itself and must run alone, because the network's ports are fixed. All take `--no-build`;
 `--trace-meas` records the measurement and SACCH blocks. The scripts are in
@@ -1050,7 +1050,7 @@ logs for a clock shutdown *before* the first missing block; a later one doesn't 
   appears once per search in the log (cell selection messages on), and the battery lasts longer than
   before.
 - **Lost signalling frames in a call.** On a weak signal, answering, hanging up and a change of channel
-  take less time than before. On a good signal `telephony: tch ul facch` in a debug image's log must
+  take less time than before. On a good signal `telephony: tch ul facch` in an image's log must
   not show the same frame twice 220 ms apart.
 - **A second number.** Hold a call and dial another: the first party hears the network's hold, the second
   one rings and is heard. Swap, join and end each once, and try a busy number: the held call goes on

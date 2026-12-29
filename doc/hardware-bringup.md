@@ -93,7 +93,7 @@ Nothing after `cut here` means it didn't start, and the phone goes off within se
 
 ## D. Full FW89, feature by feature
 
-Risk *none*: a RAM-boot debug build, stock PMIC values only, low backlight and volume. One feature
+Risk *none*: a RAM-boot build, stock PMIC values only, low backlight and volume. One feature
 per session where possible.
 
 ### D1. Start

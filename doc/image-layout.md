@@ -88,7 +88,7 @@ the image's file and run the script.
 The next update then rewrites the whole image.
 
 **After removing much code from a large package,** its module stays as large as it was. Build every image
-(`tools/fw89.py build release debug`), run `tools/sdk/layout.py close MODULE`, for example `ffmpeg`, and then
+(`tools/fw89.py build firmware`), run `tools/sdk/layout.py close MODULE`, for example `ffmpeg`, and then
 the script. It moves what follows each gap by whole 8 KiB, the size of a cache way, so that the same
 functions share cache lines as before. FFmpeg laid out anew decodes H.264 2 to 3 % slower in the emulator.
 
@@ -98,14 +98,14 @@ functions share cache lines as before. FFmpeg laid out anew decodes H.264 2 to 3
 tools/sdk/layout.py diff OLD.img NEW.img [--block 0x40000]
 ```
 
-Release images of 2026-12-25. Without fixed places every update writes every block.
+Images of 2026-12-25. Without fixed places every update writes every block.
 
 | Changed | S75, 128 KiB blocks | EL71's 256 KiB blocks |
 |---|---|---|
 | a few fixes, 57 lines in 7 files | 5 of 36 | 5 of 18 |
 | 20 commits, 1895 lines in 67 files | 19 of 36 | 12 of 18 |
 
-With debug images of 2026-12-26: a menu change, the updater and the store (5 commits) change 12 of the
+With images of 2026-12-26: a menu change, the updater and the store (5 commits) change 12 of the
 S75's 42 blocks, 7 of them by less than 4 KiB. Two days of work with 226 new functions change 33 of 42, 18
 of them by less than 4 KiB.
 

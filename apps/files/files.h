@@ -157,7 +157,7 @@ void files_open_package(fw89_screen *s, const char *path);
 void files_run_package(fw89_screen *s, const char *path);
 /* Asks whether to install the firmware update at path. */
 void files_ask_update(fw89_screen *s, const char *path);
-#ifdef FW89_DEBUG
+#ifdef FW89_DIAGNOSTICS
 /* Chooses the option with string KEY on the focused entry, as the sheet would. */
 int files_option(fw89_screen *s, const char *key);
 #endif

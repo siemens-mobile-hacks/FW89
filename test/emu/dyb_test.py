@@ -73,8 +73,8 @@ def main():
     a = p.parse_args()
     a.name = a.name or f'dyb-{a.board}'
     if not a.no_build:
-        run([sys.executable, str(ROOT / 'tools/fw89.py'), 'build', '--board', a.board, '--debug'])
-    out = ROOT / f'build/{a.board}-debug'
+        run([sys.executable, str(ROOT / 'tools/fw89.py'), 'build', '--board', a.board])
+    out = ROOT / f'build/{a.board}'
     fm = json.loads((out / 'gen/flashmap.json').read_text())
     ffs = [(v['name'], v['start'] - fm['flash']['base'], v['size']) for v in fm['stock_ffs']]
     expected = set(dyb_sectors(ffs))

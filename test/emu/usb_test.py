@@ -663,14 +663,14 @@ def main():
     host.add_argument('--uart-swap', action='store_true', help='exercise OBEX on a powered serial cable and across a USB swap')
     a = parser.parse_args()
     if not a.no_build:
-        subprocess.run(FW89 + ['build', '--board', 'sgold-132x176' if a.board in SGOLD else a.board, '--debug'],
+        subprocess.run(FW89 + ['build', '--board', 'sgold-132x176' if a.board in SGOLD else a.board],
                        check=True)
     if a.phone:
         a.board = a.phone
         if not os.environ.get('FW89_FULLFLASH_' + a.board.upper()):
             print(f'skipped: FW89_FULLFLASH_{a.board.upper()} not set')
             sys.exit(77)
-    out = ROOT / 'build' / f'{a.board}-debug'
+    out = ROOT / 'build' / a.board
     fmap = out / 'gen/flashmap.json'
     with tempfile.TemporaryDirectory(prefix=a.name, dir=ROOT / 'build') as work:
         flash = Path(work) / 'flash.bin'

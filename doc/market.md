@@ -120,7 +120,7 @@ allowed include there):
 `content_type`, `content_length`, `chunked`, `truncated`, `err`, `tls_error`, `tls_text`,
 `body`). The thread's result body is the caller's to free.
 
-Debug images print `fetch: timeline dns <ms> connect <ms> tls <ms> request <ms> answer <ms> end <ms>
+Images print `fetch: timeline dns <ms> connect <ms> tls <ms> request <ms> answer <ms> end <ms>
 (err <n>)` for each (from the fetch's start, -1 when not reached).
 
 ## Testing

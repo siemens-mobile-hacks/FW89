@@ -81,7 +81,7 @@ coverage](hw/coverage.md)). On a phone no board knows, the battery can't be read
 ## Working in the emulator
 
 ```sh
-python3 tools/fw89.py build --board sgold-132x176            # installed image; --debug adds the console
+python3 tools/fw89.py build --board sgold-132x176            # installed image; adds the console
 python3 tools/fw89.py build --board sgold-132x176 --ram      # cable image
 python3 tools/fw89.py flash --board s66 --out tmp/s66-full.bin
 python3 tools/emu/emu.py start s66-full --device siemens-s66 --flash tmp/s66-full.bin --rw --serial --sim none

@@ -4,7 +4,7 @@
 writes anything (check a, at the loader's 26 MHz) and again after the clock switch and the DMA
 stop (check b), and on a mismatch reports and stops before its banner.
 
-Cable (default): the debug payload through the bsp's boot.sh in serial-boot mode, as
+Cable (default): the payload through the bsp's boot.sh in serial-boot mode, as
 ramboot_test.py loads it, once per case:
 
 - good: the payload as built; "imgcheck: a ok" and "imgcheck: b ok" with their times, then the
@@ -335,10 +335,10 @@ def main():
     p.add_argument('--no-build', action='store_true')
     a = p.parse_args()
     a.name = a.name or f'ck-{a.board}-ic'
-    payload = ROOT / f'build/{a.board}-ram-debug/fw89-{a.board}.bin'
+    payload = ROOT / f'build/{a.board}-ram/fw89-{a.board}.bin'
     elf = payload.with_suffix('.elf')
     if not a.no_build:
-        run([sys.executable, 'tools/fw89.py', 'build', '--board', a.board, '--ram', '--debug'])
+        run([sys.executable, 'tools/fw89.py', 'build', '--board', a.board, '--ram'])
     if not payload.exists():
         sys.exit(f'{payload.relative_to(ROOT)} does not exist (build it, or drop --no-build)')
     failures = []

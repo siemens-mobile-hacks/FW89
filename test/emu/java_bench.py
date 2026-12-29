@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
-"""Java speed in the emulator (doc/java.md, "Speed"), on the debug image.
+"""Java speed in the emulator (doc/java.md, "Speed"), on the image.
 
   test/emu/java_bench.py --board B [--name N] [--no-build] [--timing default|memory]
                          [--jar PATH --shot-after S] [--profile N] [--profile-after S] [--flag-file NAME]
@@ -138,7 +138,7 @@ def main():
         print('+', ' '.join(str(c) for c in cmd), flush=True)
         return subprocess.run([str(c) for c in cmd], cwd=ROOT, **kw)
 
-    if not a.no_build and run([PY, 'tools/fw89.py', 'build', '--board', board, '--debug']).returncode:
+    if not a.no_build and run([PY, 'tools/fw89.py', 'build', '--board', board]).returncode:
         sys.exit(f'FAIL {board}: java-bench: the build failed')
     flash_bin = ROOT / 'build/check' / name / 'flash.bin'
     flash_bin.parent.mkdir(parents=True, exist_ok=True)
@@ -153,7 +153,7 @@ def main():
             shutil.copyfile(f, data / 'Java' / f.name)
         for flag in a.flag_file:
             (data / 'fw89var' / 'java' / flag).write_bytes(b'')
-        if run([PY, 'tools/fw89.py', 'flash', '--board', board, '--debug', '--data-dir', data,
+        if run([PY, 'tools/fw89.py', 'flash', '--board', board, '--data-dir', data,
                 '--no-samples', '--out', flash_bin]).returncode:
             sys.exit(f'FAIL {board}: java-bench: the flash failed')
     finally:
@@ -225,7 +225,7 @@ def main():
     if samples and a.pcs:
         a.pcs.write_text(''.join(f'{pc:08x} {c}\n' for pc, c in sorted(samples.items())))
     if samples:
-        elf = ROOT / f'build/{board}-debug/fw89-{board}.elf'
+        elf = ROOT / f'build/{board}/fw89-{board}.elf'
         addrs, names = symbols(elf)
         by = collections.Counter()
         for pc, c in samples.items():

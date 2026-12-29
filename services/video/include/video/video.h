@@ -29,7 +29,7 @@ enum video_state {
 	VIDEO_FAILED = 3, /* a read or decode error, or pictures of a format not shown, stopped it */
 };
 
-#ifdef FW89_DEBUG
+#ifdef FW89_DIAGNOSTICS
 /* The latest completed UI playback, collected after the last picture. */
 struct video_bench {
 	unsigned seq, ms, decoded, shown, ui, dropped, skipped, late, max_late_ms;

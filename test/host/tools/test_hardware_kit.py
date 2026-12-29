@@ -50,7 +50,7 @@ class HardwareKit(unittest.TestCase):
             old_update.touch()
             old_apps.touch()
             new = folder / 'FW89-1234567-dirty_E71_EL71_From_0008.bin'
-            gen = root / 'build' / (image + '-debug') / 'gen'
+            gen = root / 'build' / (image) / 'gen'
             gen.mkdir(parents=True)
             core = b'debug'.ljust(0x3c, b'\0') + b'CJKTFW89'.ljust(0x18, b'\0') + b'240x320\0'
             (gen.parent / f'fw89-{image}.img').write_bytes(core)
@@ -60,7 +60,7 @@ class HardwareKit(unittest.TestCase):
             (gen.parent / 'packages/packages.txt').write_text('clock.elf\ncodecs.so\nvideo.pkg89\n')
             (gen.parent / 'packages/dropped.elf').touch()  # an earlier build's
             (gen / 'fw89_embedded.h').write_text('resources_e71[] resources_el71[]')
-            board = root / 'build/e71-debug/gen'
+            board = root / 'build/e71/gen'
             board.mkdir(parents=True)
             (board / 'flashmap.json').write_text(
                 '{"flash":{"base":0,"block":262144,"apps_min":16777216,'
@@ -161,7 +161,7 @@ class HardwareKit(unittest.TestCase):
             with patch.multiple(kit, ROOT=root, run=run, say=lambda msg: None, base=lambda *a, **kw: root), \
                     patch.object(kit.sgold_update, 'pack', pack), \
                     patch.object(kit.sgold_universal, 'files', install):
-                files = kit.build_flash('sgold-132x176', ['s66'], root, root, {'FW89_KIT_REV': '1234567'}, None)
+                files = kit.build_flash('sgold-132x176', ['s66'], root, root, {'FW89_KIT_REV': '1234567'})
             self.assertFalse(left.exists())
             self.assertEqual(list(files), [f'flasher/sgold-132x176/FW89{n}'
                                            for n in ('-1234567_SGOLD.upd89', '-1234567_SGOLD_Apps.pkg89',
@@ -177,10 +177,10 @@ class HardwareKit(unittest.TestCase):
         """No install files from an image whose places aren't saved, except when asked for."""
         with patch.object(kit, 'run', return_value=1) as run:
             with self.assertRaisesRegex(kit.KitError, 'save-layout'):
-                kit.check_layout('sgold2-132x176', '-debug', Path('/logs'), {})
-            self.assertEqual(run.call_args[0][0][-2:], ['check', 'build/sgold2-132x176-debug'])
+                kit.check_layout('sgold2-132x176', Path('/logs'), {})
+            self.assertEqual(run.call_args[0][0][-2:], ['check', 'build/sgold2-132x176'])
             run.reset_mock()
-            kit.check_layout('sgold2-132x176', '-debug', Path('/logs'), {'FW89_UNSAVED_LAYOUT': '1'})
+            kit.check_layout('sgold2-132x176', Path('/logs'), {'FW89_UNSAVED_LAYOUT': '1'})
             run.assert_not_called()
 
     def test_report(self):
@@ -189,15 +189,15 @@ class HardwareKit(unittest.TestCase):
             root = Path(temp)
             report = root / 'BUILD.txt'
             report.write_text('FW89 old, built 2026-01-01 00:00 by tools/kit.py.\n\n'
-                              's75: FW89 old, emulator tests PASS\n  s75/fw89-s75-debug.bin\n'
-                              'sgold2-132x176: debug flash install, FW89 old\n  flasher/old.bin\n'
-                              'sgold2-240x320: debug flash install, FW89 old\n  flasher/other.bin\n')
+                              's75: FW89 old, emulator tests PASS\n  s75/fw89-s75.bin\n'
+                              'sgold2-132x176: flash install, FW89 old\n  flasher/old.bin\n'
+                              'sgold2-240x320: flash install, FW89 old\n  flasher/other.bin\n')
 
             def main(flash, status):
-                argv = ['kit.py', '--kit', temp, '--board', 's75', '--flasher-only', '--release']
+                argv = ['kit.py', '--kit', temp, '--board', 's75', '--flasher-only']
                 with patch.object(sys, 'argv', argv), patch.multiple(
                         kit, ROOT=root, commit=lambda: 'new', say=lambda msg: None,
-                        base=lambda *a, **kw: root, install_flash=lambda *a: None, build_flash=flash):
+                        base=lambda *a, **kw: root, install_flash=lambda *a: None, build_firmware=lambda *a: None, build_flash=flash):
                     if status:
                         with self.assertRaises(kit.KitError):
                             kit.main()
@@ -213,9 +213,9 @@ class HardwareKit(unittest.TestCase):
             main(lambda *a: {'flasher/new.bin': root}, 0)
             head, rest = report.read_text().split('\n\n', 1)
             self.assertRegex(head, '^FW89 new, built ')
-            self.assertEqual(rest, 'sgold2-132x176: release flash install, FW89 new\n  flasher/new.bin\n'
-                             's75: FW89 old, emulator tests PASS\n  s75/fw89-s75-debug.bin\n'
-                             'sgold2-240x320: debug flash install, FW89 old\n  flasher/other.bin\n')
+            self.assertEqual(rest, 'sgold2-132x176: flash install, FW89 new\n  flasher/new.bin\n'
+                             's75: FW89 old, emulator tests PASS\n  s75/fw89-s75.bin\n'
+                             'sgold2-240x320: flash install, FW89 old\n  flasher/other.bin\n')
 
     def plan(self, *args):
         temp = tempfile.TemporaryDirectory()
@@ -237,15 +237,15 @@ class HardwareKit(unittest.TestCase):
             self.assertEqual(kit.main(), 0)
         self.loader_built = loader.called
         self.commands = [call.args[0][2:] for call in run.call_args_list]
-        self.debug_flash = {c.args[0]: c.args[-1] is not None for c in flash.call_args_list}
+        self.shared_flash = {c.args[0] for c in flash.call_args_list}
         self.files = {p for call in install.call_args_list for p in call.args[1]}
 
     def test_default(self):
         self.plan()
         self.assertTrue(self.loader_built)
-        self.assertEqual(self.debug_flash, {'sgold2-240x320': True, 'sgold2-132x176': True,
-                                            'sgold-132x176': False})
-        self.assertEqual(len(self.commands), 11)  # two shared builds, four RAM (no E71 or C81), five emulator
+        self.assertEqual(self.shared_flash, {'sgold2-240x320', 'sgold2-132x176',
+                                            'sgold-132x176'})
+        self.assertEqual(len(self.commands), 12)  # three shared builds, four RAM (no E71 or C81), five emulator
         self.assertIn(['build', '--board', 'sgold-132x176', '--ram'], self.commands)
         self.assertFalse(any(p.startswith('sdcard/') for p in self.files))
 
@@ -253,12 +253,12 @@ class HardwareKit(unittest.TestCase):
         self.plan('--board', 'e71')
         self.assertFalse(self.loader_built)
         self.assertEqual(self.files, {'emu/fw89-e71-emu.bin'})
-        self.assertEqual(self.debug_flash, {'sgold2-240x320': True})
+        self.assertEqual(self.shared_flash, {'sgold2-240x320'})
 
     def test_ram_card(self):
         self.plan('--board', 's68', '--ram-only', '--sdcard')
-        self.assertEqual(self.commands, [['build', '--board', 's68', '--ram', '--debug']])
-        self.assertFalse(self.debug_flash)
+        self.assertEqual(self.commands, [['build', '--board', 's68', '--ram']])
+        self.assertFalse(self.shared_flash)
         self.assertIn('sdcard/s68/fw89.img', self.files)
         self.assertEqual(self.readme.read_text(), 'old\nrest\n')
 
@@ -266,11 +266,11 @@ class HardwareKit(unittest.TestCase):
         self.plan('--board', 'e71', '--emu-only')
         self.assertEqual([cmd[0] for cmd in self.commands], ['build', 'flash'])
         self.assertRegex(self.readme.read_text(),
-                         r'^FW89 in the emulator \(pmb887x-emu\), built \d{4}-\d\d-\d\d from FW89 test, [^\n]*\nrest\n$')
-        self.assertFalse(self.debug_flash)
+                         r'^FW89 in the emulator \(pmb887x-emu\), built \d{4}-\d\d-\d\d from FW89 test\.\nrest\n$')
+        self.assertFalse(self.shared_flash)
         self.assertEqual(self.files, {'emu/fw89-e71-emu.bin'})
 
-    def test_release_flasher(self):
-        self.plan('--board', 's75', '--flasher-only', '--release')
-        self.assertEqual(self.debug_flash, {'sgold2-132x176': False})
-        self.assertFalse(self.commands)
+    def test_flasher_only(self):
+        self.plan('--board', 's75', '--flasher-only')
+        self.assertEqual(self.shared_flash, {'sgold2-132x176'})
+        self.assertEqual(self.commands, [['build', '--board', 'sgold2-132x176']])

@@ -4,7 +4,7 @@
 
   test/emu/sgold_mic.py --board s66 [--phone cx65] [--base FULLFLASH] --name N [--no-build]
 
-Installs the debug image on a copy of the phone's fullflash ($FW89_FULLFLASH_<PHONE> or --base), feeds
+Installs the image on a copy of the phone's fullflash ($FW89_FULLFLASH_<PHONE> or --base), feeds
 the microphone a tone and records with "fw89 mic": 45 s at 16 kHz, in which the light goes out and a key
 brings it back, 5 s at 8 kHz, and 5 s in which FW89's PCM recorder is mute, so that the mask ROM's AMR
 recorder takes over. Every DSP command and PMIC write that FW89 made for them must be the one that the
@@ -214,8 +214,8 @@ def main():
     base = Path(base)
     device = f'siemens-{boardgen.R65_BSP.get(a.phone, a.phone)}' + ('' if a.phone in ('cx75', 'm75') else '+mic')
     if not a.no_build:
-        run(sys.executable, 'tools/fw89.py', 'build', '--board', 'sgold-132x176', '--debug')
-    image = ROOT / 'build/sgold-132x176-debug/fw89-sgold-132x176.img'
+        run(sys.executable, 'tools/fw89.py', 'build', '--board', 'sgold-132x176')
+    image = ROOT / 'build/sgold-132x176/fw89-sgold-132x176.img'
     with tempfile.TemporaryDirectory(dir=ROOT / 'build') as directory:
         flash, mic = Path(directory) / 'flash.bin', Path(directory) / 'mic.wav'
         package(a.phone, base.read_bytes(), image.read_bytes(), flash)

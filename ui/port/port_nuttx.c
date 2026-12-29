@@ -2,7 +2,7 @@
 /*
  * LVGL on the phones (doc/architecture.md section 6, "UI" and "Display"): the UI thread, the
  * display driver (partial rendering into two SRAM buffers, sent by display_flush_async()), the
- * tick, /dev/keys, the bus endpoint and the console commands of debug builds.
+ * tick, /dev/keys, the bus endpoint and the console commands of application builds.
  */
 #include <errno.h>
 #include <fcntl.h>
@@ -93,7 +93,7 @@ static struct {
 	bool pending, started;
 	int argc, ret;
 	char **argv;
-#ifdef FW89_DEBUG
+#ifdef FW89_DIAGNOSTICS
 	char *reply;
 #endif
 } cmd = {.mx = PTHREAD_MUTEX_INITIALIZER, .cv = PTHREAD_COND_INITIALIZER};
@@ -468,7 +468,7 @@ void ui_port_bus_in(bool services) {
 	}
 }
 
-#ifdef FW89_DEBUG
+#ifdef FW89_DIAGNOSTICS
 #include <strings.h>
 static struct {
 	bool pending;
@@ -552,7 +552,7 @@ uint16_t *ui_adb_frame(unsigned *w, unsigned *h) {
 #endif
 
 static void command_in(void) {
-#ifdef FW89_DEBUG
+#ifdef FW89_DIAGNOSTICS
 	pthread_mutex_lock(&cmd.mx);
 	adb_event();
 	pthread_mutex_unlock(&cmd.mx);
@@ -564,12 +564,12 @@ static void command_in(void) {
 		pthread_cond_broadcast(&cmd.cv);
 	}
 	if (cmd.pending) {
-#ifdef FW89_DEBUG
+#ifdef FW89_DIAGNOSTICS
 		if (cmd.reply)
 			ui_console_capture(cmd.reply, 8192);
 #endif
 		cmd.ret = ui_core_command(cmd.argc, cmd.argv);
-#ifdef FW89_DEBUG
+#ifdef FW89_DIAGNOSTICS
 		if (cmd.reply)
 			ui_console_capture(NULL, 0);
 #endif
@@ -637,7 +637,7 @@ static int setup(void) {
 	}
 	ui_sdk_start(bus);
 	ui_power.starting = true;
-#ifdef FW89_DEBUG
+#ifdef FW89_DIAGNOSTICS
 	ui_core_read_cfg(CFG_DATA);
 	ui_core_read_cfg(CFG_CARD);
 #endif
@@ -825,7 +825,7 @@ static int submit_command(int argc, char *argv[], char *reply) {
 	}
 	pthread_mutex_lock(&submit_lock);
 	pthread_mutex_lock(&cmd.mx);
-#ifdef FW89_DEBUG
+#ifdef FW89_DIAGNOSTICS
 	cmd.reply = reply;
 #else
 	(void)reply;
@@ -844,7 +844,7 @@ static int submit_command(int argc, char *argv[], char *reply) {
 int ui_command(int argc, char *argv[]) {
 	return submit_command(argc, argv, NULL);
 }
-#ifdef FW89_DEBUG
+#ifdef FW89_DIAGNOSTICS
 int ui_adb_command(int argc, char *argv[]) {
 	char *reply = calloc(8192, 1);
 	if (!reply)

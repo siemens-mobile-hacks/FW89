@@ -72,8 +72,8 @@ each piece (`apps: piece <start>-<end> writable|flasher only`):
 
 EL71, E71, S68 and C81: writable while the image fits the fw region. With the image's tail in partition
 1, the EL71 and E71 can still write from A1000000 on; sizes that would leave them nothing to write
-aren't offered. S75: all writable with a release image. A
-debug image that reaches into partition 4 makes that partition flasher only.
+aren't offered. S75: all writable with an image. A
+image that reaches into partition 4 makes that partition flasher only.
 
 SGOLD layout A: all writable. Layouts B: BCORE, FW89's Start and the stock's table are in the partitions
 0–400000, so 400000–800000 is writable ([hw/sgold-flash.md](hw/sgold-flash.md#apps-area)). The part from 1800000 (A) or E00000 (B) is all
@@ -484,7 +484,7 @@ in an image ([browser.md](browser.md#agave)).
   place of their own in the main menu. Their manifests say `hidden=1` (`HIDDEN` in `fw89_app()`)
   and the Apps menu leaves them out. The store also hides these apps and the legacy `documents` package by name.
   Settings → Apps lists them.
-- **Packages are built for one image,** with its build conditions (`FW89_DEBUG`, `FW89_SGOLD_FULL`).
+- **Packages are built for one image,** with its build conditions (`FW89_DIAGNOSTICS`, `FW89_SGOLD_FULL`).
 - **Libraries an app carries** (`PACKAGE_LIBS`) are left out of the image. The archive readers are
   in `archives.pkg89`, so `fw89_archive_*` in the image answers `-ENOSYS`.
 - **Licences.** About lists the image's notices. A package with third-party code is a `.pkg89` with
@@ -499,7 +499,7 @@ own copy. Moving it needs a "tls" library behind a shim, as the video engine has
 
 ### Sizes
 
-Records of the modules in an EL71 debug image's default packages, without the `share/` records:
+Records of the modules in an EL71 image's default packages, without the `share/` records:
 
 | Module | Record | Module | Record |
 |---|---|---|---|

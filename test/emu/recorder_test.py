@@ -161,13 +161,13 @@ def main():
     base = os.environ.get(f'FW89_FULLFLASH_{a.board.upper()}')
     if not base:
         sys.exit(f'recorder_test: set FW89_FULLFLASH_{a.board.upper()}')
-    work = ROOT / f'build/{a.board}-debug/recorder-test'
+    work = ROOT / f'build/{a.board}/recorder-test'
     if not a.no_build:
-        uidemo.run([sys.executable, ROOT / 'tools/fw89.py', 'build', '--board', a.board, '--debug'])
+        uidemo.run([sys.executable, ROOT / 'tools/fw89.py', 'build', '--board', a.board])
     shutil.rmtree(work, ignore_errors=True)
     work.mkdir(parents=True)
     flash, card, mic = work / 'flash.bin', work / 'card.img', work / 'mic.wav'
-    uidemo.run([sys.executable, ROOT / 'tools/fw89.py', 'flash', '--board', a.board, '--debug',
+    uidemo.run([sys.executable, ROOT / 'tools/fw89.py', 'flash', '--board', a.board,
                 '--base', Path(base).resolve(), '--out', flash])
     files_test.make_card(card)
     run = Run(a, name, {})

@@ -69,10 +69,10 @@ def check(a):
     name = a.name or f'bt-sleep-{a.board}'
     base = os.environ[f'FW89_FULLFLASH_{a.board.upper()}']
     if not a.no_build:
-        run(FW89 + ['build', '--board', a.board, '--debug'])
+        run(FW89 + ['build', '--board', a.board])
     with tempfile.TemporaryDirectory(prefix='bt-sleep-') as tmp:
         flash = Path(tmp) / 'flash.bin'
-        run(FW89 + ['flash', '--board', a.board, '--debug', '--base', base, '--no-samples', '--out', flash])
+        run(FW89 + ['flash', '--board', a.board, '--base', base, '--no-samples', '--out', flash])
         with peer(Path(tmp) / 'net') as (path, _):
             run(EMU + ['start', name, '--device', f'siemens-{a.board}', '--flash', flash, '--serial',
                        '--accessory', 'none', '--bt-socket', path])

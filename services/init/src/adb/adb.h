@@ -32,6 +32,6 @@ int adb_exit_code(struct adb_job *);
 int adb_screenshot(void);
 int adb_control(int argc, char **argv);
 const char *adb_model(void);
-void adb_serial(int fd);
+void adb_serial(int fd, const uint32_t *rates, size_t count);
 bool adb_signature(const uint8_t modulus[256], const uint8_t token[20], const uint8_t sig[256]);
 int adb_listener_command(int argc, char **argv);

@@ -54,8 +54,14 @@ add_compile_options("-fmacro-prefix-map=${from_out}/=build/${image}/" "-fmacro-p
 	"-fmacro-prefix-map=${from_build}/osmocom-src/=" "-fmacro-prefix-map=${from_root}/="
 	"-fdebug-prefix-map=${FW89_ROOT}=.")
 
-set(CMAKE_C_FLAGS_RELEASE "-Os -g -DNDEBUG")
-set(CMAKE_C_FLAGS_DEBUG "-Og -g -DFW89_DEBUG=1 -DSIEGSM_DEBUG=1")
+# All application images include the console. The small S66 cable targets have
+# their own diagnostics and fit in 8 MiB of RAM.
+set(CMAKE_BUILD_TYPE Firmware)
+set(CMAKE_C_FLAGS_FIRMWARE "-Os -g")
+if(NOT FW89_BOARD STREQUAL "s66" AND NOT (FW89_BOARD STREQUAL "sgold-132x176" AND FW89_RAMBOOT))
+	set(FW89_DIAGNOSTICS ON)
+	set(CMAKE_C_FLAGS_FIRMWARE "-Og -g -DFW89_DIAGNOSTICS=1 -DSIEGSM_DEBUG=1")
+endif()
 
 # Targets compiled as ARM instead of Thumb: everything defined under third_party/codecs/,
 # plus the targets named here.
@@ -131,7 +137,7 @@ if(FW89_BOARD STREQUAL "sgold-132x176")
 	add_compile_definitions(FW89_SGOLD_FULL=1)
 	set(FW89_SGOLD_FULL ON)
 	# With -Og it is larger than the SGOLD phones' 5.75 MiB for code (os/nuttx/boards/pmb887x/scripts/ld.script).
-	string(REPLACE "-Og" "-Os" CMAKE_C_FLAGS_DEBUG "${CMAKE_C_FLAGS_DEBUG}")
+	string(REPLACE "-Og" "-Os" CMAKE_C_FLAGS_FIRMWARE "${CMAKE_C_FLAGS_FIRMWARE}")
 endif()
 
 # Bluetooth, decided at run time by the board's data; the 8 MiB cable image has no room for it.
@@ -156,9 +162,8 @@ else()
 # pvmp3 and PV aacdec are C++ (no exceptions, RTTI or C++ runtime); the image still links as C.
 if(EXISTS "${FW89_ROOT}/third_party/codecs/CMakeLists.txt")
 	enable_language(CXX)
-	set(CMAKE_CXX_FLAGS_RELEASE "${CMAKE_C_FLAGS_RELEASE}")
-	set(CMAKE_CXX_FLAGS_DEBUG "${CMAKE_C_FLAGS_DEBUG}")
-	# Speed matters more than size for the decoders, in debug images too.
+	set(CMAKE_CXX_FLAGS_FIRMWARE "${CMAKE_C_FLAGS_FIRMWARE}")
+	# Speed matters more than size for the decoders, in application images too.
 	set(FW89_CODEC_FLAGS -O2)
 	add_subdirectory(third_party/codecs)
 	fw89_targets_in("${FW89_ROOT}/third_party/codecs" codec_targets)
@@ -400,9 +405,6 @@ set(slots_deps)
 if(FW89_SLOTS)
 	# Everything else keeps its place too, from one version to the next (doc/image-layout.md).
 	set(layout "${FW89_ROOT}/sdk/layout/${FW89_BOARD}.txt")
-	if(CMAKE_BUILD_TYPE STREQUAL "Debug")
-		set(layout "${FW89_ROOT}/sdk/layout/${FW89_BOARD}-debug.txt")
-	endif()
 	set(erase_block 0x20000)
 	if(FW89_BOARD STREQUAL "sgold2-240x320")
 		set(erase_block 0x40000)
@@ -423,10 +425,10 @@ target_link_libraries(fw89_image PRIVATE fw89_init)
 
 # Route debug handler output from firmware, UI and app commands to the calling console.
 foreach(target fw89_init fw89_ui)
-	target_compile_definitions(${target} PRIVATE $<$<CONFIG:Debug>:printf=ui_console_printf>)
+	target_compile_definitions(${target} PRIVATE $<$<BOOL:${FW89_DIAGNOSTICS}>:printf=ui_console_printf>)
 endforeach()
 foreach(app IN LISTS apps)
-	target_compile_definitions(fw89_app_${app} PRIVATE $<$<CONFIG:Debug>:printf=ui_console_printf>)
+	target_compile_definitions(fw89_app_${app} PRIVATE $<$<BOOL:${FW89_DIAGNOSTICS}>:printf=ui_console_printf>)
 endforeach()
 set_target_properties(fw89_image PROPERTIES
 	OUTPUT_NAME ${image}

@@ -302,7 +302,7 @@ Nothing of the SGOLD camera was tried on a phone yet. Copy the log from the card
 ## Checking a phone (EL71, E71)
 
 1. [Back up the fullflash](ramboot.md) before the first write-enabled RAM boot; a RAM boot can write
-   to the phone's storage. Use the debug image for the right model. Check the stock inputs with
+   to the phone's storage. Use the image for the right model. Check the stock inputs with
    `python3 tools/re/stock_camera.py --check`, with both fullflash variables set.
 2. Capture the serial output from launch and open the Camera. The log shows `camera: sensor N NAME,
    M MHz` (9 or 10 on the EL71; 8, 9 or 10 on the E71), the tables applied and the CIF's crop. A

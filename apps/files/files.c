@@ -329,7 +329,7 @@ static void files_destroy(fw89_app *app) {
 	free(f);
 }
 
-#ifdef FW89_DEBUG
+#ifdef FW89_DIAGNOSTICS
 /* "fw89 files open PATH": opens PATH's folder and the file in it, as Centre on it would.
    "fw89 files option PATH KEY": in PATH's folder, the option KEY (a string key) on PATH. */
 static int files_command(fw89_app *app, int argc, char *argv[]) {
@@ -386,7 +386,7 @@ const struct fw89_app_def fw89_app_files = {
         .resume = files_resume,
         .open = files_open,
         .destroy = files_destroy,
-#ifdef FW89_DEBUG
+#ifdef FW89_DIAGNOSTICS
         .command = files_command,
 #endif
 };

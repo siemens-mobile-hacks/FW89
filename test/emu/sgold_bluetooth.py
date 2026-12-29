@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
 """FW89 starts the SGOLD phones' Bluetooth controller as their stocks do (doc/hw/bluetooth-stock.md,
-"BlueMoon start"), on a copy of the S66 fullflash with the debug image in it.
+"BlueMoon start"), on a copy of the S66 fullflash with the image in it.
 
 The emulator has no BlueMoon: tools/emu/bluemoon_peer.py plays it, with btvirt as its radio. The test
 switches Bluetooth on and off on the console and compares the writes to USART1, its pins, CLK32 and the
@@ -107,13 +107,13 @@ def main():
     parser.add_argument('--no-build', action='store_true')
     args = parser.parse_args()
     if not args.no_build:
-        run(sys.executable, 'tools/fw89.py', 'build', '--board', 'sgold-132x176', '--debug')
+        run(sys.executable, 'tools/fw89.py', 'build', '--board', 'sgold-132x176')
     fullflash = os.environ.get('FW89_FULLFLASH_' + args.phone.upper())
     if not fullflash:
         print(f'skipped: FW89_FULLFLASH_{args.phone.upper()} not set')
         sys.exit(77)
     base = Path(fullflash).read_bytes()
-    image = (ROOT / 'build/sgold-132x176-debug/fw89-sgold-132x176.img').read_bytes()
+    image = (ROOT / 'build/sgold-132x176/fw89-sgold-132x176.img').read_bytes()
     with tempfile.TemporaryDirectory(dir=ROOT / 'build') as tmp:
         flash = Path(tmp) / 'test.bin'
         package(args.phone, base, image, flash)

@@ -380,7 +380,7 @@ static unsigned rate100(uint32_t frames, int64_t ms) {
 	return ms > 0 ? (unsigned)(((int64_t)frames * 100000 + ms / 2) / ms) : 0;
 }
 
-#ifdef FW89_DEBUG
+#ifdef FW89_DIAGNOSTICS
 static pthread_mutex_t bench_lock = PTHREAD_MUTEX_INITIALIZER;
 static struct video_bench bench;
 
@@ -402,7 +402,7 @@ static void measure_finish(struct video *v) {
 	unsigned shown_fps = rate100(m->total.shown, m->ms), ui_fps = rate100(ui, m->ms);
 	unsigned direct_fps = rate100(direct, m->ms), fps = v->info.fps_x100;
 	const char *end = v->state == VIDEO_ENDED ? "end" : v->state == VIDEO_FAILED ? "error" : "stop";
-#ifdef FW89_DEBUG
+#ifdef FW89_DIAGNOSTICS
 	pthread_mutex_lock(&bench_lock);
 	bench = (struct video_bench){.seq = bench.seq + 1, .ms = m->ms,
 			.decoded = m->total.decoded, .shown = m->total.shown, .ui = ui,

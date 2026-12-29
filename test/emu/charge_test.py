@@ -416,9 +416,9 @@ def main():
     base = a.base or os.environ.get(f'FW89_FULLFLASH_{a.board.upper()}')
     if not base:
         sys.exit(f'charge_test: set FW89_FULLFLASH_{a.board.upper()} or --base')
-    out = ROOT / 'build' / f'{a.board}-debug'
+    out = ROOT / 'build' / a.board
     if not a.no_build:
-        run([sys.executable, str(ROOT / 'tools/fw89.py'), 'build', '--board', a.board, '--debug'])
+        run([sys.executable, str(ROOT / 'tools/fw89.py'), 'build', '--board', a.board])
     name = a.name or f'charge-test-{a.board}'
     work = out / name
     work.mkdir(exist_ok=True)
@@ -435,13 +435,13 @@ def main():
         (data / 'fw89var' / 'powerd-test.cfg').write_text('start=charger\n')
         (data / 'fw89var' / 'fw89-test.cfg').write_text('trace=1\n')
         charge = work / 'flash-charge.bin'
-        run([sys.executable, str(ROOT / 'tools/fw89.py'), 'flash', '--board', a.board, '--debug',
+        run([sys.executable, str(ROOT / 'tools/fw89.py'), 'flash', '--board', a.board,
              '--base', Path(base).resolve(), '--data-dir', data, '--out', charge])
         runs.append(('charge', charge, check_charge_mode))
         # Keep the simulated charger attached across reset without forcing a boot mode.
         (data / 'fw89var' / 'powerd-test.cfg').write_text('charger=charger\nmv=3900\n')
         offline = work / 'flash-offline.bin'
-        run([sys.executable, str(ROOT / 'tools/fw89.py'), 'flash', '--board', a.board, '--debug',
+        run([sys.executable, str(ROOT / 'tools/fw89.py'), 'flash', '--board', a.board,
              '--base', Path(base).resolve(), '--data-dir', data, '--out', offline])
         runs.append(('offline', offline, check_shutdown_charging))
 

@@ -280,7 +280,7 @@ def check_level(wav, seconds, codec):
 
 def check(a, base):
     folder = f'{a.handover or "aac"}-dsp-{"gprs" if a.gprs else "handover" if a.handover else "test"}'
-    work = ROOT / 'build' / (a.board + '-debug') / folder
+    work = ROOT / 'build' / (a.board) / folder
     data = work / 'data'
     (data / 'fw89var').mkdir(parents=True, exist_ok=True)
     # The DSP decodes and plays directly on the phone's own outputs only when told to.
@@ -289,7 +289,7 @@ def check(a, base):
     seconds = HANDOVER_S if a.handover else 20 if a.gprs or a.eq else 3
     streams = fixtures(data, seconds)
     flash = work / 'test.bin'
-    run(FW + ['flash', '--board', a.board, '--debug', '--base', Path(base).resolve(),
+    run(FW + ['flash', '--board', a.board, '--base', Path(base).resolve(),
               '--data-dir', data, '--no-samples', '--out', flash])
     ph = Phone(a.name)
     try:
@@ -340,7 +340,7 @@ def main():
         return 77
     if not a.no_build:
         prepare()
-        run(FW + ['build', '--board', a.board, '--debug'])
+        run(FW + ['build', '--board', a.board])
     failure = check(a, base)
     if failure and failure.endswith('(SKIP)'):
         print(f'SKIP {a.board} {failure}')

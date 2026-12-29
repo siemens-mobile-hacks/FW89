@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: MIT
 """The CJK font as the cjkfont package (D131), in the emulator.
 
-Boots build/<board>-debug/ with its default packages (cjkfont among them) and a kanji, Hangul
+Boots build/<board>/ with its default packages (cjkfont among them) and a kanji, Hangul
 and arrow label on the top layer (fw89 ui-cjk show), then checks:
   font:      the store keeps the package open: "ui-cjk: font", a kanji as wide as the font has it;
   write:     with the emulator's NOR times (the chip's), the terminal uninstalls and installs
@@ -92,9 +92,9 @@ def main():
         emu('serial', name, '--send', f'fw89 terminal type {line}' + r'\n', '--timeout', '3')
         return wait(expect, start, timeout)
 
-    if not a.no_build and not run([PY, 'tools/fw89.py', 'build', '--board', board, '--debug']):
+    if not a.no_build and not run([PY, 'tools/fw89.py', 'build', '--board', board]):
         sys.exit(f'FAIL {board}: cjk-font: the build failed')
-    packages = ROOT / f'build/{GEN[board]}-debug/packages'
+    packages = ROOT / f'build/{GEN[board]}/packages'
     data = Path(tempfile.mkdtemp(prefix='cjk-data-', dir=ROOT / 'tmp'))
     (data / 'pkg').mkdir()
     for f in ('cjkfont.so', 'archives.pkg89'):
@@ -103,7 +103,7 @@ def main():
     keys = {role: QEMU_KEYS[roles[role]] for role in ('center', 'soft_right')}
     flash = out / 'flash.bin'
     try:
-        if not run([PY, 'tools/fw89.py', 'flash', '--board', board, '--debug', '--data-dir', data,
+        if not run([PY, 'tools/fw89.py', 'flash', '--board', board, '--data-dir', data,
                     '--no-samples', '--out', flash]):
             sys.exit(f'FAIL {board}: cjk-font: the flash failed')
         emu('start', name, '--device', f'siemens-{board}', '--flash', flash, '--serial', '--rw',

@@ -132,8 +132,8 @@ def main():
     a = parser.parse_args()
     if not a.no_build:
         target = 'sgold-132x176' if a.board in SGOLD else a.board
-        subprocess.run(FW89 + ['build', '--board', target, '--debug'], check=True)
-    out = ROOT / 'build' / f'{a.board}-debug'
+        subprocess.run(FW89 + ['build', '--board', target], check=True)
+    out = ROOT / 'build' / a.board
     fmap = out / 'gen/flashmap.json'
     with tempfile.TemporaryDirectory(prefix=a.name, dir=ROOT / 'build') as work:
         flash = Path(work) / 'flash.bin'

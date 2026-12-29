@@ -102,16 +102,15 @@ def main():
     base = a.base or os.environ.get(f'FW89_FULLFLASH_{a.board.upper()}')
     if not base:
         sys.exit(f'themes_test: set FW89_FULLFLASH_{a.board.upper()} or --base')
-    work = ROOT / 'build' / f'{a.board}-debug' / f'{name}-test'
+    work = ROOT / 'build' / a.board / f'{name}-test'
     if not a.no_build:
-        uidemo.run([sys.executable, ROOT / 'tools/fw89.py', 'build', '--board', a.board,
-                    '--debug'])
+        uidemo.run([sys.executable, ROOT / 'tools/fw89.py', 'build', '--board', a.board])
     shutil.rmtree(work, ignore_errors=True)
     work.mkdir(parents=True)
     flash = work / 'flash.bin'
     data = work / 'data'
     data.mkdir()
-    uidemo.run([sys.executable, ROOT / 'tools/fw89.py', 'flash', '--board', a.board, '--debug',
+    uidemo.run([sys.executable, ROOT / 'tools/fw89.py', 'flash', '--board', a.board,
                 '--base', Path(base).resolve(), '--data-dir', data, '--out', flash])
     card = work / 'card.img'
     if a.fonts:

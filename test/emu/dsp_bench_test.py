@@ -76,20 +76,20 @@ def main():
     a = p.parse_args()
     os.environ['PMB887X_MEMORY_TIMING'] = '1'
     name = a.name or 'dsp-bench-' + a.board
-    work = ROOT / 'build' / (a.board + '-debug') / Path(name).name
+    work = ROOT / 'build' / (a.board) / Path(name).name
     flash, card = work / 'flash.bin', work / 'card.img'
     folder = ROOT / 'build/run' / name
     base = os.getenv('FW89_FULLFLASH_' + a.board.upper())
     if not base:
         return 77
     if not a.no_build:
-        run([sys.executable, ROOT / 'tools/fw89.py', 'build', '--board', a.board, '--debug'])
+        run([sys.executable, ROOT / 'tools/fw89.py', 'build', '--board', a.board])
     (work / 'empty').mkdir(parents=True, exist_ok=True)
     media.generate(work / 'media', True)
     v.make_card(card, work / 'empty')
     for src, dst in [('Audio', '::'), ('Videos/dsp', '::/Videos/')]:
         v.files_test.mtools(['mcopy', '-s', '-i', v.gen.part_spec(card), str(work / 'media' / src), dst])
-    run([sys.executable, ROOT / 'tools/fw89.py', 'flash', '--debug', '--board', a.board,
+    run([sys.executable, ROOT / 'tools/fw89.py', 'flash', '--board', a.board,
          '--base', Path(base).resolve(), '--out', flash])
     try:
         if not v.start(name, a.board, flash, card, ('--gsm', 'off')):

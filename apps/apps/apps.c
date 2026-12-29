@@ -368,7 +368,7 @@ static void list_build(fw89_screen *s) {
 	}
 	fw89_softkeys(s, g.n ? fw89_tr("ui.options") : NULL, g.n ? FW89_ICON_CHECK : FW89_ICON_NONE,
 	        fw89_tr("ui.back"));
-#if FW89_DEBUG
+#if FW89_DIAGNOSTICS
 	printf("apps: built %u rows, %u Java%s\n", g.n, g.jars.n, reading ? ", reading" : "");
 #endif
 }
@@ -526,7 +526,7 @@ static void apps_destroy(fw89_app *app) {
 	memset(&g, 0, sizeof(g));
 }
 
-#ifdef FW89_DEBUG
+#ifdef FW89_DIAGNOSTICS
 /* Each program's icon decoded again, with the time it took. */
 static void time_icons(void) {
 	struct jars l = {0};
@@ -616,7 +616,7 @@ const struct fw89_app_def fw89_app_apps = {
         .create = apps_create,
         .open = apps_open,
         .destroy = apps_destroy,
-#ifdef FW89_DEBUG
+#ifdef FW89_DIAGNOSTICS
         .command = apps_command,
 #endif
 };

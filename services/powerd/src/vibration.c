@@ -383,7 +383,7 @@ int vibration_request(unsigned sender, int id, int ms, bool available, bool lock
 		ret = begin(sender, kind, kind == PATTERN ? what : 0, kind == PATTERN ? 100 : what, ms,
 		        locked);
 	}
-#ifdef FW89_DEBUG /* the release image logs every level, and a game vibrates often */
+#ifdef FW89_DIAGNOSTICS /* the release image logs every level, and a game vibrates often */
 	static const char *const names[] = {"", "Java ", "pattern "};
 	syslog(LOG_DEBUG, "vibra: %s%d for %d ms: %d\n", names[kind], what, ms, ret);
 #endif

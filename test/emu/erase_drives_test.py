@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: MIT
 """Settings > Storage > Erase drives and Drive sizes on an installed SGOLD2 phone, in the emulator.
 
-Installs the debug image (for fw89 erase-delay) on a copy of the user's fullflash at the firmware
+Installs the image (for fw89 erase-delay) on a copy of the user's fullflash at the firmware
 offset, keeping the stock FFS. Boots it with the serial console and checks (every wait and pause in
 the phone's time, its STM read through the monitor, so that a loaded host doesn't hurry the keys):
   stock:   /data /cache /config are the phone's FFS;
@@ -353,7 +353,7 @@ def put_above(flash, folder, elf, start, size, block):
 
 
 def usual_border(board):
-    m = json.loads((ROOT / 'build' / f'{board}-debug/gen/flashmap.json').read_bytes())
+    m = json.loads((ROOT / 'build' / f'{board}/gen/flashmap.json').read_bytes())
     return next(r['start'] for r in m['flash']['region'] if r['kind'] == 'data')
 
 
@@ -361,7 +361,7 @@ def install(board, base, out):
     """Overlay just the installed firmware and preserve the stock filesystems."""
     sys.path.insert(0, str(ROOT / 'tools'))
     import stock_resources as stock
-    folder = ROOT / 'build' / f'{board}-debug'
+    folder = ROOT / 'build' / board
     m = json.loads((folder / 'gen/flashmap.json').read_bytes())
     flash = bytearray(Path(base).read_bytes())
     img = (folder / f'fw89-{board}.img').read_bytes()
@@ -373,13 +373,13 @@ def install(board, base, out):
     flash[stock.ENTRY:stock.ENTRY + len(data)] = data
     # The apps area with the default packages, as the flasher writes it.
     import fw89
-    packages = [p for p in fw89.default_packages(board, True) if Path(p).name not in ABOVE]
+    packages = [p for p in fw89.default_packages(board) if Path(p).name not in ABOVE]
     files = fw89.write_apps_image(m, folder / f'fw89-{board}.img', str(out / 'apps{n}.bin'),
                                   bytes(flash), packages)
     for start, apps, _ in files:
         at = start - m['flash']['base']
         flash[at:at + len(apps)] = apps
-    put_above(flash, fw89.out_dir(fw89.image_for(board), True), folder / f'fw89-{board}.elf',
+    put_above(flash, fw89.out_dir(fw89.image_for(board)), folder / f'fw89-{board}.elf',
               usual_border(board), 0x200000, m['flash']['block'])
     path = out / 'flash.bin'
     path.write_bytes(flash)
@@ -392,7 +392,7 @@ FLASH_REFUSED = re.compile(r'PPB|lock register|password|invalid DYB| ignored')
 
 def check_protection(phone, base):
     """The flash's trace, start by start, against the borders the phone named."""
-    m = json.loads((ROOT / 'build' / f'{phone.board}-debug/gen/flashmap.json').read_bytes())
+    m = json.loads((ROOT / 'build' / f'{phone.board}/gen/flashmap.json').read_bytes())
     at = m['flash']['base']
     regions = {r['name']: range(r['start'] - at, r['start'] - at + r['size'])
                for r in m['flash']['region']}
@@ -457,14 +457,14 @@ def main():
                    help='only this part (default: erase and resize)')
     p.add_argument('--spansion', action='store_true', help='AMD flash, every sector protected (S75, C81)')
     p.add_argument('--intel-pair', action='store_true', help='two Intel dies (S68)')
-    p.add_argument('--no-build', action='store_true', help='use the existing debug image')
+    p.add_argument('--no-build', action='store_true', help='use the existing image')
     p.add_argument('--shots', default=str(ROOT / 'tmp/erase-drives-shots'), help='screenshots')
     a = p.parse_args()
     base = a.base or os.environ.get(f'FW89_FULLFLASH_{a.board.upper()}')
     if not base:
         sys.exit(f'erase_drives_test: set FW89_FULLFLASH_{a.board.upper()} or --base')
     if not a.no_build:
-        run([sys.executable, str(ROOT / 'tools/fw89.py'), 'build', '--board', a.board, '--debug'])
+        run([sys.executable, str(ROOT / 'tools/fw89.py'), 'build', '--board', a.board])
     name = a.name or f'erase-drives-{a.board}'
     failures = []
     with tempfile.TemporaryDirectory(dir=ROOT / 'build') as tmp:

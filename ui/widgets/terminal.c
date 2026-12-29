@@ -7,7 +7,7 @@
  * only the objects of the screen in front exist.
  */
 #include <errno.h>
-#ifdef FW89_DEBUG
+#ifdef FW89_DIAGNOSTICS
 #include <pthread.h>
 #include <stdarg.h>
 #endif
@@ -327,7 +327,7 @@ bool ui_term_key(fw89_screen *s, const struct fw89_key *k) {
 	return true;
 }
 
-#ifdef FW89_DEBUG
+#ifdef FW89_DIAGNOSTICS
 /* Only the UI thread touches owner. Commands may close the originating screen while running.
    The command thread waits for UI handlers, so the two writers never overlap. */
 static struct {
@@ -420,7 +420,7 @@ int ui_console_printf(const char *fmt, ...) {
 #endif
 
 const char *fw89_console_at(unsigned index) {
-#ifdef FW89_DEBUG
+#ifdef FW89_DIAGNOSTICS
 	pthread_mutex_lock(&console.lock);
 	const char *name = console.at ? console.at(index) : NULL;
 	pthread_mutex_unlock(&console.lock);
@@ -432,7 +432,7 @@ const char *fw89_console_at(unsigned index) {
 }
 
 int fw89_term_command(fw89_screen *s, const char *line) {
-#ifdef FW89_DEBUG
+#ifdef FW89_DIAGNOSTICS
 	if (!s->term || !line || strlen(line) >= sizeof(console.line))
 		return -EINVAL;
 	pthread_mutex_lock(&console.lock);
@@ -462,7 +462,7 @@ int fw89_term_command(fw89_screen *s, const char *line) {
 }
 
 void ui_term_tick(fw89_screen *s) {
-#ifdef FW89_DEBUG
+#ifdef FW89_DIAGNOSTICS
 	if (console.owner == s->term) {
 		pthread_mutex_lock(&console.lock);
 		bool ready = console.state == READY;
@@ -525,7 +525,7 @@ void ui_term_free(fw89_screen *s) {
 	struct ui_term *t = s->term;
 	if (!t)
 		return;
-#ifdef FW89_DEBUG
+#ifdef FW89_DIAGNOSTICS
 	if (console.owner == t)
 		console.owner = NULL;
 #endif

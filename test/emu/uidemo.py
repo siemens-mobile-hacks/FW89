@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: MIT
 """UI walks (test/ui/*.walk) in the emulator, with screenshot goldens.
 
-Builds FW89's debug image, makes a flash from the user's fullflash, boots it with the serial
+Builds FW89's image, makes a flash from the user's fullflash, boots it with the serial
 console and runs the walks one after the other (default test/ui/shell.walk): "cfg", "status"
 and "alert" become the console commands fw89 test-cfg / ui-status / ui-alert (the first cfg also turns on trace=1); "key" lines
 press keys through the board's role table (boards/<board>.toml [keys]); after each key the test
@@ -17,7 +17,7 @@ After "status-bar aside" the walk's shots are compared below the status bar.
 A walk of test/ui passes too with the host tests' golden, status bar aside: a change of such a
 screen is accepted there once, and --update-goldens keeps no copy here. "log REGEX" waits up to
 60 s for REGEX in the serial log after the last key. "max-pixels KEY N"
-checks the last press against the debug image's ui-stats pixel count. Other steps are
+checks the last press against the image's ui-stats pixel count. Other steps are
 emulator-only (test/emu/player.walk, test/emu/idle-apps.walk): "fw89 CMD SUB [ARGS]" runs an
 audio or media console command and wants "CMD: SUB 0" back, "ui CMD [ARGS]" a UI command
 (ui/appmgr/core.c) that answers "CMD: OK", and "sleep S" waits S seconds. "saw screen off"
@@ -437,9 +437,9 @@ def walk(phone, a, rundir, failures, path):
 
 def check(a, base, trace_io=None):
     failures = []
-    out = ROOT / 'build' / f'{a.board}-debug'
+    out = ROOT / 'build' / a.board
     if not a.no_build:
-        run([sys.executable, str(ROOT / 'tools/fw89.py'), 'build', '--board', a.board, '--debug'])
+        run([sys.executable, str(ROOT / 'tools/fw89.py'), 'build', '--board', a.board])
     name = a.name or f'ui-uidemo-{a.board}'
     flash = out / f'flash-test-{Path(name).name}.bin'
     run([FW89IMG, 'build-flash', '--flashmap', out / 'gen/flashmap.json', '--base', base,

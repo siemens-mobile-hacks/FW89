@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: MIT
 """The stack overflow check (D83, NuttX patch 0008) in the emulator, for one board.
 
-FW89's debug flash, booted with the serial console, then "fw89 stack overflow": a thread named
+FW89's flash, booted with the serial console, then "fw89 stack overflow": a thread named
 "stack-ovf" with a 2 KiB stack writes 64 bytes past its bottom and sleeps. The switch away from
 it must stop the phone with
   PANIC stack overflow: stack-ovf pid <n> stack <bottom>-<top> sp <sp>
@@ -37,10 +37,10 @@ def emu_ok(*args):
 
 
 def check(a, base, name):
-    flash = ROOT / 'build' / f'{a.board}-debug' / f'flash-{name}.bin'
+    flash = ROOT / 'build' / a.board / f'flash-{name}.bin'
     if not a.no_build:
-        run(FW89 + ['build', '--board', a.board, '--debug'])
-    run(FW89 + ['flash', '--board', a.board, '--debug', '--base', base, '--out', flash])
+        run(FW89 + ['build', '--board', a.board])
+    run(FW89 + ['flash', '--board', a.board, '--base', base, '--out', flash])
     run(EMU + ['start', name, '--device', f'siemens-{a.board}', '--flash', flash, '--serial'])
     log = ROOT / 'build/run' / name / 'serial.log'
     try:

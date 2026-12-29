@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: MIT
 """Agave, the web browser among the default packages (doc/browser.md), in the emulator.
 
-Boots the debug image with its default packages (--rw: the phone's writes stay) and checks:
+Boots the image with its default packages (--rw: the phone's writes stay) and checks:
   - the network stack's loopback is up (fw89 net status);
   - the menu's key 3 opens Agave;
   - it loads and paints the page of the phone's test HTTP server (fw89 httpd), follows a redirect,
@@ -242,13 +242,13 @@ def sgold2_flash(board, base, pkg, out):
         shutil.copyfile(pkg, data / 'pkg/agave.pkg89')
         (data / 'music').mkdir()
         tone(data / 'music/tone.wav')
-        run(FW89 + ['flash', '--board', board, '--debug', '--base', base, '--data-dir', str(data),
+        run(FW89 + ['flash', '--board', board, '--base', base, '--data-dir', str(data),
                     '--no-samples', '--out', str(out)])
 
 
 def s66_flash(base, out):
-    """The debug image with its default packages on a copy of the fullflash."""
-    build = ROOT / 'build/sgold-132x176-debug'
+    """The image with its default packages on a copy of the fullflash."""
+    build = ROOT / 'build/sgold-132x176'
     full.package('s66', Path(base).read_bytes(), (build / 'fw89-sgold-132x176.img').read_bytes(), out)
     data = bytearray(out.read_bytes())
     start, end = boardgen.SGOLD_APPS['a'][0]
@@ -278,11 +278,11 @@ def main():
         print(f'skipped (FW89_FULLFLASH_{a.board.upper()} not set)')
         return SKIP
     if not a.no_build:
-        run(FW89 + ['build', '--board', a.board, '--debug'])
+        run(FW89 + ['build', '--board', a.board])
     name = a.name or f'agave-{a.board}'
     out = ROOT / 'build/check' / name
     out.mkdir(parents=True, exist_ok=True)
-    pkg = ROOT / f'build/{GEN[a.board]}-debug/packages/agave.pkg89'
+    pkg = ROOT / f'build/{GEN[a.board]}/packages/agave.pkg89'
     (out / 'flash.bin').unlink(missing_ok=True)
     if a.board == 's66':
         s66_flash(base, out / 'flash.bin')

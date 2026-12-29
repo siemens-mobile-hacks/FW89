@@ -57,17 +57,17 @@ SGOLD = ('s66', 's65', 'sp65', 'cx75', 'm75', 'sk65')
 
 
 def make_flash(board, fullflash, out, data=None, apps=(), disk=False):
-    """A flash with board's debug image on its fullflash. data: a folder for the SGOLD2 phones' /data; an
+    """A flash with board's image on its fullflash. data: a folder for the SGOLD2 phones' /data; an
     SGOLD phone keeps its stock's volumes and gets the files once it runs (put_files()), or with disk has
     FW89's own disk with them. apps: names of packages for an S66's apps area; an SGOLD2 phone has all
     its default ones."""
     if board in ('el71', 'e71', 's75', 's68', 'c81'):
-        subprocess.run([sys.executable, ROOT / 'tools/fw89.py', 'flash', '--board', board, '--debug', '--base', fullflash,
+        subprocess.run([sys.executable, ROOT / 'tools/fw89.py', 'flash', '--board', board, '--base', fullflash,
                         '--out', out, *(['--data-dir', data] if data else [])], check=True)
         return
     sys.path.insert(0, str(ROOT))
     from tools.sgold.full import package
-    image = ROOT / 'build/sgold-132x176-debug/fw89-sgold-132x176.img'
+    image = ROOT / 'build/sgold-132x176/fw89-sgold-132x176.img'
     package(board, Path(fullflash).read_bytes(), image.read_bytes(), Path(out))
     if apps:
         sys.path.insert(0, str(ROOT / 'tools'))

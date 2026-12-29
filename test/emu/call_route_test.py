@@ -78,12 +78,11 @@ def main():
         if not ok:
             failures.append(what)
 
-    if not a.no_build and run([PY, 'tools/fw89.py', 'build', '--board', board,
-                               '--debug']).returncode != 0:
+    if not a.no_build and run([PY, 'tools/fw89.py', 'build', '--board', board]).returncode != 0:
         sys.exit(f'FAIL {board}: call-route: the build failed')
     flash = ROOT / 'build/check' / name / 'flash.bin'
     flash.parent.mkdir(parents=True, exist_ok=True)
-    if run([PY, 'tools/fw89.py', 'flash', '--board', board, '--debug', '--no-samples',
+    if run([PY, 'tools/fw89.py', 'flash', '--board', board, '--no-samples',
             '--out', flash]).returncode != 0:
         sys.exit(f'FAIL {board}: call-route: the flash failed')
     ses = Session(name)
