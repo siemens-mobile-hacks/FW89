@@ -42,7 +42,7 @@ full, an early, a late and an abandoned sleep: all 17 agree. `--elf` does the sa
 
 - The EBU runs from the PLL at the start ([sgold-s66-clocks.md](sgold-s66-clocks.md)); the first sleep puts
   it on the AHB as in fact 16, and 208 MHz puts it back on the PLL.
-- No sleep at 208 MHz, so fact 11's branch for it is missing: FW89's idle phone is at 104 MHz.
+- No sleep at 208 MHz, so fact 11's branch for it is missing: FW89 goes back to 104 MHz when the screen goes dark.
 - FW89 also stays awake with the motor on, the keypad lit, a flash or card operation running, USB on, and
   while the Bluetooth controller is awake ([bluetooth-stock.md](bluetooth-stock.md#bluemoon-sleep)).
 - Fact 3's "TDMOUT + 1" is counted by `platform/cpu`, not returned by the routine.

@@ -2,6 +2,7 @@
 /* The UI has stopped drawing and synced the filesystems. See doc/hw/pmic-stock-writes.md. */
 #include <errno.h>
 
+#include <hal/clock.h>
 #include <hal/os.h>
 #include <hal/pmic.h>
 #include <hal/rtc.h>
@@ -82,6 +83,8 @@ void power_restart(void) {
 	/* The radio is off by now. If that failed, its last window would go on in every frame until the reset. */
 	hal_irq_save();
 	hal_tpu_crash_stop();
+	/* The stocks reset from 104 MHz: the memory bus back from its 208 MHz setup too. */
+	hal_clock_run(HAL_CLOCK_104M);
 	hal_rtc_mark_set(HAL_RTC_MARK(HAL_RTC_MARK_OFF, 0, 0));
 	hal_scu_reset();
 }

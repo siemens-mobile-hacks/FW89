@@ -14,7 +14,7 @@ between paging blocks. The hardware and the stock's sequences are in
 | Idle at 6.5 MHz | AHB and EBU on the 26 MHz oscillator, SDRAM in self-refresh | the idle thread waits, no request, no DMA |
 | SCCU sleep | oscillator and PLL off, CPU and GSM timer stopped | as above, and the next event is more than 8 TDMA frames away |
 
-The SGOLD boards have the CPU divider only (26, 52, 104 MHz, and 208 MHz as an option,
+The SGOLD boards have the CPU divider only (26, 52, 104 MHz, and 208 MHz with the screen lit,
 [hw/sgold-s66-clocks.md](hw/sgold-s66-clocks.md)) and a deep sleep of their own way in and out,
 [below](#the-sgold-phones).
 
@@ -28,7 +28,9 @@ depends on the running clock, and time follows the STM (D47). The stock S75 and 
 
 The user can cap it: Settings > Processor offers 208 MHz (default), 104 MHz and "52 MHz (best
 effort)", kept as `cpu_max_mhz` in the UI's "system" settings (`FW89_SYS_CPU_MAX_MHZ`) and applied
-when the UI starts. On the SGOLD phones the default is 104 MHz and 26 MHz is offered too.
+when the UI starts. The SGOLD phones have the same default and offer 26 MHz too;
+while their screen is dark a 208 MHz cap runs at 104, because they can't sleep deeply at 208
+([below](#the-sgold-phones)). Only a playing video keeps 208. Their RAM boot starts at 104 MHz.
 `fw89 cpu max [208|104|52|26]` (26 on SGOLD only) sets it until the next start. The switches
 themselves are in [hw/clocks.md](hw/clocks.md#the-running-clocks-cap).
 
@@ -238,7 +240,7 @@ FW89 sleeps from 16 frames on, as the stocks. It stays awake while one of these 
 |---|---|---|
 | `dsp` | the DSP's clock is on: sound, a recording, layer 1 | sleep fact 4, read from CGU_CON2 |
 | `charge` | GPTU1 runs: the charging tick | sleep fact 4 |
-| `208mhz` | the bus runs on the PLL's second output | sleep fact 4 |
+| `208mhz` | the bus runs on the PLL's second output: the screen is lit and the cap 208 MHz | sleep fact 4 |
 | `flash`, `card` | an operation of the flash or the card runs | FW89 |
 | `motor`, `keys` | the motor turns, the keypad is lit | FW89 |
 

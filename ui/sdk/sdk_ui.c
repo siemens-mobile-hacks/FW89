@@ -11,6 +11,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/statfs.h>
 #include <sys/statvfs.h>
 #include <time.h>
 #include <unistd.h>
@@ -547,6 +548,8 @@ static bool history_wait(void) {
 	return idle;
 }
 
+static void trial_leave(void);
+
 static void history_checkpoint(bool shutdown) {
 	if (!history_enabled || !history.data.count)
 		return;
@@ -732,6 +735,7 @@ static bool powerd_in(const struct bus_msg *m) {
 		case POWERD_EVT_SHUTDOWN: {
 			struct powerd_shutdown sd;
 			memcpy(&sd, m->data, sizeof(sd));
+			trial_leave();
 			history_checkpoint(true);
 			ui_power_shutdown_shown(sd.restart != 0);
 			return true;
@@ -877,6 +881,7 @@ static void music_save(void) {
 bool ui_power_off(void) {
 	if (!sdk_port_bus())
 		return false;
+	trial_leave();
 	music_save();
 	history_checkpoint(true);
 	return bus_send(sdk_port_bus(), BUS_EP_POWERD, POWERD_REQ_POWEROFF, NULL, 0) >= 0;
@@ -885,6 +890,7 @@ bool ui_power_off(void) {
 bool ui_power_restart(void) {
 	if (!sdk_port_bus())
 		return false;
+	trial_leave();
 	music_save();
 	history_checkpoint(true);
 	return bus_send(sdk_port_bus(), BUS_EP_POWERD, POWERD_REQ_RESTART, NULL, 0) >= 0;
@@ -1444,8 +1450,10 @@ static const struct settings_key sys_keys[] = {
         SETTINGS_KEY_INT(SYS_SLIDER_LOCK, "slider_lock", FW89_SLIDER_LOCK_IDLE,
                 FW89_SLIDER_LOCK_NEVER, FW89_SLIDER_LOCK_ALWAYS),
         SETTINGS_KEY_BOOL(SYS_CPU_WIDGET, "cpu_widget", 0),
-#if defined(FW89_SGOLD_FULL)
+#if defined(FW89_SGOLD_FULL) && defined(FW89_RAMBOOT)
         SETTINGS_KEY_INT(SYS_CPU_MAX, "cpu_max_mhz", 104, 26, 208),
+#elif defined(FW89_SGOLD_FULL)
+        SETTINGS_KEY_INT(SYS_CPU_MAX, "cpu_max_mhz", 208, 26, 208),
 #else
         SETTINGS_KEY_INT(SYS_CPU_MAX, "cpu_max_mhz", 208, 52, 208),
 #endif
@@ -1593,6 +1601,28 @@ static void trial_done(lv_timer_t *t) {
 		printf("cpu: 208 MHz ran %d s, kept\n", TRIAL_MS / 1000);
 }
 
+/* A switch-off or a restart that was asked for is no crash at 208 MHz. */
+static void trial_leave(void) {
+	if (!trial_timer)
+		return;
+	lv_timer_delete(trial_timer);
+	trial_timer = NULL;
+	sys_store(SYS_CPU_TRIAL, 0);
+}
+
+/* 208 MHz at a start needs a mark that outlives a crash, or a phone that can't run it would stop
+   at every start. */
+static bool trial_kept(void) {
+#ifndef FW89_RAMBOOT
+	if (fw89_storage_state() == FW89_STORAGE_RAM)
+		return false;
+#endif
+	/* lib/settings reports a value it couldn't write to a read-only /data as stored. */
+	struct statfs st;
+	return sys_store(SYS_CPU_TRIAL, 1) == 0 && statfs(FW89_VAR_SETTINGS, &st) == 0 &&
+	       st.f_fsid.val[1] != 1;
+}
+
 static int cpu_apply(enum cpu_level cap) {
 	if (trial_timer) {
 		lv_timer_delete(trial_timer);
@@ -1614,6 +1644,7 @@ static int cpu_apply(enum cpu_level cap) {
 }
 #else
 #define cpu_apply cpu_max_set
+static void trial_leave(void) {}
 #endif
 
 /* The running clock's cap (D65) in MHz, as Settings offers it: CPU_LEVELS for another value. */
@@ -2215,6 +2246,10 @@ void ui_sdk_start(struct bus *bus) {
 		cap = CPU_LEVEL_104M;
 		sys_store(SYS_CPU_MAX, 104);
 		sys_store(SYS_CPU_TRIAL, 0);
+	}
+	if (cap == CPU_LEVEL_208M && !trial_kept()) {
+		printf("cpu: no lasting settings, 104 MHz\n");
+		cap = CPU_LEVEL_104M;
 	}
 #endif
 	if (cap != CPU_LEVELS)

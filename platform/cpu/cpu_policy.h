@@ -7,6 +7,7 @@
 struct cpu_policy {
 	volatile uint8_t request[CPU_CLIENTS];
 	volatile bool on;
+	volatile bool dark;     /* the screen is off: cpu_policy_set_dark() */
 	volatile uint8_t max;   /* the cap (enum cpu_level) */
 	volatile uint8_t run;   /* the running clock: the cap, or the SIM's request above it */
 	volatile uint8_t level; /* the next wait's, kept by every change: the idle path only reads it */
@@ -20,6 +21,9 @@ bool cpu_policy_request(struct cpu_policy *p, enum cpu_client client, enum cpu_l
 void cpu_policy_set_on(struct cpu_policy *p, bool on);
 /* The cap; returns false for a level that isn't a running clock (6.5 MHz or out of range). */
 bool cpu_policy_set_max(struct cpu_policy *p, enum cpu_level max);
+/* SGOLD: with the screen dark the running clock is 104 MHz at most, unless a client asks for more:
+   there is no deep sleep at 208 (doc/sleep.md "The SGOLD phones"). No effect on SGOLD2. */
+void cpu_policy_set_dark(struct cpu_policy *p, bool dark);
 /* The level of the next wait: the highest request, at most the running clock; the running clock
    while the governor is off. */
 enum cpu_level cpu_policy_level(const struct cpu_policy *p);

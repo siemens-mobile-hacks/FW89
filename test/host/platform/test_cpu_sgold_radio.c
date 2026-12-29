@@ -19,6 +19,19 @@ int main(void) {
 	CHECK(cpu_policy_set_max(&p, CPU_LEVEL_208M));
 	CHECK_INT(cpu_policy_run(&p), CPU_LEVEL_208M);
 	CHECK_INT(cpu_policy_level(&p), CPU_LEVEL_26M);
+	/* A dark screen: 104 MHz, but not under a playing video; lit, the cap again. */
+	cpu_policy_set_dark(&p, true);
+	CHECK_INT(cpu_policy_run(&p), CPU_LEVEL_104M);
+	cpu_policy_request(&p, CPU_CLIENT_VIDEO, CPU_LEVEL_208M);
+	CHECK_INT(cpu_policy_run(&p), CPU_LEVEL_208M);
+	cpu_policy_request(&p, CPU_CLIENT_VIDEO, CPU_LEVEL_26M);
+	CHECK(cpu_policy_set_max(&p, CPU_LEVEL_52M));
+	cpu_policy_request(&p, CPU_CLIENT_RADIO, CPU_LEVEL_26M);
+	CHECK_INT(cpu_policy_run(&p), CPU_LEVEL_52M);
+	cpu_policy_request(&p, CPU_CLIENT_RADIO, CPU_LEVEL_104M);
+	CHECK(cpu_policy_set_max(&p, CPU_LEVEL_208M));
+	cpu_policy_set_dark(&p, false);
+	CHECK_INT(cpu_policy_run(&p), CPU_LEVEL_208M);
 	/* Radio off: the user's cap again. */
 	CHECK(cpu_policy_set_max(&p, CPU_LEVEL_26M));
 	cpu_policy_request(&p, CPU_CLIENT_RADIO, CPU_LEVEL_26M);

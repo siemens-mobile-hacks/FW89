@@ -4528,6 +4528,7 @@
 .text far call __aeabi_idiv 0x12b620 8
 .text far call __aeabi_idivmod 0x12b630 8
 .text far call __aeabi_l2d 0x12b430 8
+.text far call __aeabi_ldivmod 0x12bf38 8
 .text far call __aeabi_llsl 0x12b6a0 8
 .text far call __aeabi_llsr 0x12b698 8
 .text far call __aeabi_lmul 0x12b6a8 8
@@ -4637,6 +4638,7 @@
 .text far call feed - src/adb/protocol.c.obj 0x12bbe8 8
 .text far call fflush 0x12b750 8
 .text far call fgets 0x12b928 8
+.text far call file_zone_set 0x12bf40 8
 .text far call fileno 0x12b758 8
 .text far call fopen 0x12b770 8
 .text far call fprintf 0x12b6f0 8
@@ -4808,6 +4810,7 @@
 .text far call lv_text_get_size 0x12bd08 8
 .text far call lv_tick_get 0x12bed0 8
 .text far call lv_tick_set_cb 0x12be98 8
+.text far call lv_timer_delete 0x12bf30 8
 .text far call lv_timer_handler 0x12bee8 8
 .text far call mallinfo 0x12b7e8 8
 .text far call malloc 0x12b678 8
@@ -4854,6 +4857,7 @@
 .text far call pmb887x_fiq_selftest 0x12b258 8
 .text far call pmb887x_masked_hang 0x12b230 8
 .text far call poll 0x12b7a0 8
+.text far call power_restart 0x12bf48 8
 .text far call printf 0x12b7f0 8
 .text far call pthread_attr_destroy 0x12b890 8
 .text far call pthread_attr_init 0x12b870 8
@@ -5656,6 +5660,7 @@
 .text libarch.a cpu.o .rodata.cpu_governor_set.str1 0xef7dc 32
 .text libarch.a cpu.o .rodata.cpu_idle.str1 0x2ac8a8 340
 .text libarch.a cpu.o .rodata.cpu_max_set.str1 0x216364 52
+.text libarch.a cpu.o .rodata.cpu_screen_dark.str1 0x4e6bd8 16
 .text libarch.a cpu.o .rodata.cpu_sleep_busy_name.str1 0x2abfe4 8
 .text libarch.a cpu.o .rodata.log_bus.str1 0x215cf8 84
 .text libarch.a cpu.o .rodata.log_change.str1 0x21612c 208
@@ -5672,6 +5677,7 @@
 .text libarch.a cpu.o .text.cpu_level_hz 0xefcfc 8
 .text libarch.a cpu.o .text.cpu_max 0x215e04 44
 .text libarch.a cpu.o .text.cpu_max_set 0x2161fc 360
+.text libarch.a cpu.o .text.cpu_screen_dark 0x4e6b6c 108
 .text libarch.a cpu.o .text.cpu_sleep_busy_name 0x2abfc4 32
 .text libarch.a cpu.o .text.cpu_sleep_client 0x445884 52
 .text libarch.a cpu.o .text.cpu_sleep_forbid 0x2abff4 24
@@ -5705,9 +5711,10 @@
 .text libarch.a cpu_policy.o .text.cpu_policy_request 0x1ed084 44
 .text libarch.a cpu_policy.o .text.cpu_policy_reset 0x1ed160 48
 .text libarch.a cpu_policy.o .text.cpu_policy_run 0x1ed0e4 12
+.text libarch.a cpu_policy.o .text.cpu_policy_set_dark 0x4e6b60 12
 .text libarch.a cpu_policy.o .text.cpu_policy_set_max 0x1ed0b0 40
 .text libarch.a cpu_policy.o .text.cpu_policy_set_on 0xef6c4 12
-.text libarch.a cpu_policy.o .text.update 0x1ecff4 144
+.text libarch.a cpu_policy.o .text.update 0x4e6a98 200
 .text libarch.a crash.o .text.hal_crash_stop 0x22bec8 52
 .text libarch.a device_ecc.o .rodata.platform_board_ecc.str1 0x44612c 12
 .text libarch.a device_ecc.o .text.platform_board_ecc 0x446068 196
@@ -7378,7 +7385,7 @@
 .text libarch.a sgold_power.o .text.dark 0x1d6220 52
 .text libarch.a sgold_power.o .text.pmic_crash_beep 0xefe1c 12
 .text libarch.a sgold_power.o .text.power_off 0x1d246c 180
-.text libarch.a sgold_power.o .text.power_restart 0x1dab84 136
+.text libarch.a sgold_power.o .text.power_restart 0x4e6be8 148
 .text libarch.a sgold_power.o .text.power_was_reset 0x1dab60 36
 .text libarch.a sgold_pps.o .text.sim_pps_echo_len 0x15b9ec 44
 .text libarch.a sgold_pps.o .text.sim_pps_plan 0x15b988 100
@@ -19078,7 +19085,7 @@
 .text libfw89_ui.a sdk_ui.c.obj .rodata.ui_power_key.str1 0x25ac24 28
 .text libfw89_ui.a sdk_ui.c.obj .rodata.ui_power_screen_off.str1 0x25ad7c 20
 .text libfw89_ui.a sdk_ui.c.obj .rodata.ui_sdk_bus_in.str1 0xddf34 316
-.text libfw89_ui.a sdk_ui.c.obj .rodata.ui_sdk_start.str1 0xde554 252
+.text libfw89_ui.a sdk_ui.c.obj .rodata.ui_sdk_start.str1 0x4e6978 288
 .text libfw89_ui.a sdk_ui.c.obj .rodata.ui_sys_command.str1 0x25bb8c 92
 .text libfw89_ui.a sdk_ui.c.obj .rodata.ui_zone_network.str1 0x25ba7c 56
 .text libfw89_ui.a sdk_ui.c.obj .text.activity 0x259f30 60
@@ -19112,6 +19119,7 @@
 .text libfw89_ui.a sdk_ui.c.obj .text.telephony_in 0x25a2f4 532
 .text libfw89_ui.a sdk_ui.c.obj .text.timer_cb 0x25a2a0 32
 .text libfw89_ui.a sdk_ui.c.obj .text.trial_done 0x25a0b4 44
+.text libfw89_ui.a sdk_ui.c.obj .text.trial_leave 0x4e65d4 36
 .text libfw89_ui.a sdk_ui.c.obj .text.ui_call_event 0x25a2c0 52
 .text libfw89_ui.a sdk_ui.c.obj .text.ui_card_free 0x25a8bc 40
 .text libfw89_ui.a sdk_ui.c.obj .text.ui_cover_sizes 0x25bfdc 40
@@ -19138,7 +19146,7 @@
 .text libfw89_ui.a sdk_ui.c.obj .text.ui_sdk_app_closed 0x25ac54 116
 .text libfw89_ui.a sdk_ui.c.obj .text.ui_sdk_bus_in 0x1c4cbc 2064
 .text libfw89_ui.a sdk_ui.c.obj .text.ui_sdk_forget_code 0x25a5a4 84
-.text libfw89_ui.a sdk_ui.c.obj .text.ui_sdk_start 0x2c72e8 828
+.text libfw89_ui.a sdk_ui.c.obj .text.ui_sdk_start 0x4e65f8 896
 .text libfw89_ui.a sdk_ui.c.obj .text.ui_sdk_started 0x25bfcc 16
 .text libfw89_ui.a sdk_ui.c.obj .text.ui_sdk_status_events 0x25a5f8 404
 .text libfw89_ui.a sdk_ui.c.obj .text.ui_sender_state 0x39deac 28
