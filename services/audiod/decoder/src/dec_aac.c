@@ -574,7 +574,8 @@ static int m4a_open(void *state, const struct dec_reader *rd, const struct dec_p
 	/* Cover art and other tracks don't take up any of an AAC sink's bitrate. */
 	s->bitrate = s->trk.avg_bitrate;
 	if (s->duration_ms) {
-		uint64_t file_rate = p->size * 8000 / s->duration_ms;
+		uint64_t bytes = !s->bitrate && s->trk.media_bytes ? s->trk.media_bytes : p->size;
+		uint64_t file_rate = bytes * 8000 / s->duration_ms;
 		if (!s->bitrate || s->bitrate > file_rate)
 			s->bitrate = (uint32_t)file_rate;
 	}

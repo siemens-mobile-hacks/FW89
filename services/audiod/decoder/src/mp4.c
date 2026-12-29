@@ -8,7 +8,7 @@
 
 struct walk {
 	const struct dec_reader *rd;
-	uint64_t size;
+	uint64_t media_bytes;
 	struct mp4_track *out;
 	struct mp4_track cur;
 	bool found;
@@ -197,9 +197,19 @@ static void walk(struct walk *w, uint64_t pos, uint64_t end, int depth) {
 
 	if (depth >= MP4_MAX_DEPTH)
 		return;
-	while (pos < end && !w->found) {
+	while (pos < end) {
+		/* With no declared rate, finish just the top-level headers to
+		 * count media data, also when moov precedes mdat. */
+		if (w->found && (depth || w->out->avg_bitrate))
+			return;
 		if (++w->atoms > MP4_MAX_ATOMS || !box(w, pos, end, type, &body, &next))
 			return;
+		if (!depth && is(type, "mdat"))
+			w->media_bytes += next - body;
+		if (w->found) {
+			pos = next;
+			continue;
+		}
 		if (is(type, "moov") || is(type, "mdia") || is(type, "minf") || is(type, "stbl") ||
 		        is(type, "edts") || is(type, "wave")) {
 			walk(w, body, next, depth + 1);
@@ -255,6 +265,8 @@ static void walk(struct walk *w, uint64_t pos, uint64_t end, int depth) {
 		}
 		pos = next;
 	}
+	if (!depth && w->found)
+		w->out->media_bytes = w->media_bytes;
 }
 
 int mp4_open_track(const struct dec_reader *rd, uint64_t size, struct mp4_track *t) {
@@ -262,7 +274,6 @@ int mp4_open_track(const struct dec_reader *rd, uint64_t size, struct mp4_track 
 
 	memset(&w, 0, sizeof(w));
 	w.rd = rd;
-	w.size = size;
 	w.out = t;
 	walk(&w, 0, size, 0);
 	if (!w.found)
