@@ -25,6 +25,7 @@ int adb_run(struct adb_io io);
 bool adb_spawn(struct adb_job *, const char *service);
 void adb_stop(struct adb_job *);
 int adb_service(const char *service);
+int adb_internet(void);
 int adb_sync(void);
 void adb_files_changed(void);
 int adb_command(char *line);
