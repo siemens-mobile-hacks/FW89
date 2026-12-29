@@ -44,7 +44,12 @@
 
 
 /* Long abs,              3  */
+#if ARMV5TE_L_SUB
+/* FW89: QSUB also saturates -MIN_32, with no special-case branch. */
+#define L_abs(x) ((x) >= 0 ? (x) : L_sub(0, (x)))
+#else
 #define L_abs(x) (((x) != MIN_32) ? (((x) >= 0) ? (x) : (-(x))) : MAX_32)
+#endif
 
 
 /* Short negate,        1   */

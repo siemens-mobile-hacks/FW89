@@ -29,7 +29,8 @@ CalcBandEnergy:
 	stmdb   sp!, {r4 - r11, lr}
 
   mov     r2, r2, lsl #16
-	ldr     r12, [r13, #36]
+	@ FW89: keep r12 free for the low half. ARMv5 SMULL cannot
+	@ overwrite its first source register.
 	mov			r9, #0
   mov     r5, r2, asr #16
 	mov			r4, #0
@@ -49,16 +50,16 @@ L23:
 	ldr     r11, [r0, +r10, lsl #2]
   add     r10, r10, #1
 	ldr     r6, [r0, +r10, lsl #2]
-	smull   r11, r7, r11, r11
+	smull   r12, r7, r11, r11
 	add     r10, r10, #1
-	smull	  r6, r8, r6, r6
+	smull	  r12, r8, r6, r6
 	ldr     r11, [r0, +r10, lsl #2]
 	qadd	  r14, r14, r7
 	add     r10, r10, #1
-	smull	  r11, r7, r11, r11
+	smull	  r12, r7, r11, r11
 	ldr     r6, [r0, +r10, lsl #2]
 	qadd	  r14, r14, r8
-	smull	  r6, r8, r6, r6
+	smull	  r12, r8, r6, r6
   add     r10, r10, #1
 	qadd	  r14, r14, r7
 	cmp     r10, r2
@@ -75,6 +76,7 @@ L28:
   blt     L22
 
 L212:
+	ldr     r12, [r13, #36]
 	str     r9, [r12, #0]
 	ldmia   sp!, {r4 - r11, pc}
 
@@ -110,6 +112,7 @@ L32:
 	str		  r14, [r13, #16]
 
 L33:
+	@ FW89: r9 is free after the sum and difference.
 	ldr     r8, [r0, +r10, lsl #2]
 	ldr     r9, [r1, +r10, lsl #2]
 	mov		  r8, r8, asr #1
@@ -121,9 +124,9 @@ L33:
 	ldr     r14, [r1, +r10, lsl #2]
 	sub		  r8, r8, r9
 
-	smull   r5, r3, r5, r5
+	smull   r9, r3, r5, r5
 	mov		  r12, r12, asr #1
-	smull   r8, r4, r8, r8
+	smull   r9, r4, r8, r8
 	mov		  r14, r14, asr #1
 
 	qadd	  r6, r6, r3
@@ -131,9 +134,9 @@ L33:
 	qadd	  r7, r7, r4
 	sub		  r8, r12, r14
 
-	smull   r5, r3, r5, r5
+	smull   r9, r3, r5, r5
 	add		  r10, r10, #1
-	smull   r8, r4, r8, r8
+	smull   r9, r4, r8, r8
 
 	qadd	  r6, r6, r3
 	qadd	  r7, r7, r4
@@ -149,9 +152,9 @@ L33:
 	ldr     r14, [r1, +r10, lsl #2]
 	sub		  r8, r8, r9
 
-	smull   r5, r3, r5, r5
+	smull   r9, r3, r5, r5
 	mov		  r12, r12, asr #1
-	smull   r8, r4, r8, r8
+	smull   r9, r4, r8, r8
 	mov		  r14, r14, asr #1
 
 	qadd	  r6, r6, r3
@@ -159,9 +162,9 @@ L33:
 	qadd	  r7, r7, r4
 	sub		  r8, r12, r14
 
-	smull   r5, r3, r5, r5
+	smull   r9, r3, r5, r5
 	add		  r10, r10, #1
-	smull   r8, r4, r8, r8
+	smull   r9, r4, r8, r8
 
 	qadd	  r6, r6, r3
 	qadd	  r7, r7, r4

@@ -184,7 +184,22 @@ Word32 Div_32 (Word32 L_num, Word32 denom)
     Word32 L_32;
     /* First approximation: 1 / L_denom = 1/denom_hi */
 
-    approx = div_s ((Word16) 0x3fff, denom >> 16);
+    /* FW89: div_s(0x3fff, d) without the 15-step division on ARM.
+     * For x = d / 16384 in [1, 2), (3 - x) * 15/16 approximates
+     * 1/x within 1/16. Refine twice using q / 2^29 as 1/d.
+     * For every normalized high word the result is exact or one
+     * short, so one comparison gives the original integer quotient. */
+    Word32 d = denom >> 16;
+    if (d < 0x4000) {
+        approx = MAX_16;
+    } else {
+        Word32 n = 0x3fff << 15;
+        Word32 q = 3 * 16384 - d;
+        q -= q >> 4;
+        for (int i = 0; i < 2; i++)
+            q += ((Word64)(n - q * d) * q) >> 29;
+        approx = q + (n - q * d >= d);
+    }
 
     /* 1/L_denom = approx * (2.0 - L_denom * approx) */
 
