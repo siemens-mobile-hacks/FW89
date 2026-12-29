@@ -742,19 +742,23 @@ static void test_headphone_codecs(void) {
 	assert(avdtp_response(&client, caps, sizeof(caps), out) == 3);
 	assert(avdtp_response(&client, aac, sizeof(aac), out) == 16);
 	assert(client.supported == 7 && out[2] == 16 && out[3] == 8);
+	assert(out[13] == 1 && out[14] == 0xf4 && out[15] == 0); /* fixed rate */
 	avdtp_reset();
 
 	client = (struct avdtp_client){0};
 	assert(avdtp_discover(&client, out) == 2);
 	assert(avdtp_response(&client, (uint8_t[]){0x12,1,16,8}, 4, out) == 3);
 	aac[0] = 0x22;
+	aac[11] |= 128; /* MPEG-2 LC, VBR, 256000 bits/s */
 	assert(avdtp_response(&client, aac, sizeof(aac), out) == 16);
 	assert(out[2] == 16 && out[3] == 8);
+	assert(out[10] == 0x80 && out[13] == 0x83 && out[14] == 0xe8 && !out[15]);
 	assert(avdtp_response(&client, (uint8_t[]){0x32,3}, 2, out) == 3);
 	assert(!avdtp_response(&client, (uint8_t[]){0x42,6}, 2, out));
 	assert(avdtp_start(&client, out) == 3);
 	assert(!avdtp_response(&client, (uint8_t[]){0x52,7}, 2, out));
 	assert(bt_audio_rate() && !bt_sbc_rate());
+	assert(!bt_aac_limit()); /* no MPEG-4 passthrough */
 	assert(bt_audio_write_bands((int16_t[256]){0}, 256) == -ENOTCONN);
 	avdtp_reset();
 }
@@ -921,6 +925,102 @@ static unsigned bitrate(void) {
 	bool aac;
 	avdtp_format(&rate, &aac, &kbps);
 	return rate ? kbps : 0;
+}
+
+static void test_aac_endpoints(void) {
+	/* A 128 kbit/s MPEG-4 endpoint and a 256 kbit/s MPEG-2 endpoint. */
+	const uint8_t low[] = {0x22,2, 1,0,7,8,0,2,0x40,1,4,0x81,0xf4,0};
+	const uint8_t high[] = {0x32,2, 1,0,7,8,0,2,0x80,1,4,0x83,0xe8,0};
+	const uint8_t endpoints[] = {0x12,1,12,8,16,8};
+	for (unsigned count = 1; count <= 2; count++) {
+		for (unsigned direct = 0; direct <= 1; direct++) {
+			struct avdtp_client client = {.preferred = 2};
+			uint8_t out[20];
+			bt_aac_source(direct ? 44100 : 0, direct ? 96000 : 0);
+			assert(avdtp_discover(&client, out) == 2);
+			assert(avdtp_response(&client, endpoints, 2 + 2 * count, out) == 3);
+			int n = avdtp_response(&client, low, sizeof(low), out);
+			if (count == 2) {
+				assert(n == 3);
+				n = avdtp_response(&client, high, sizeof(high), out);
+			}
+			assert(n == 16);
+			if (direct)
+				assert(out[2] == 12 && out[13] == 0x81);
+			else if (count == 2)
+				assert(out[2] == 16 && out[13] == 0x83);
+			else
+				assert(out[2] == 12 && out[13] == 1);
+			avdtp_reset();
+		}
+	}
+	bt_aac_source(0, 0);
+}
+
+/* One complete LATM unit per RTP packet. The 45-bit header is followed by
+ * one length byte plus another for each full 255 bytes of the access unit. */
+static unsigned aac_packet(unsigned index) {
+	uint8_t out[672];
+	int n = avdtp_packet(out, sizeof(out));
+	assert(n > 19 && n <= 672 && out[1] == 0xe0);
+	assert(out[2] * 256u + out[3] == index);
+	unsigned timestamp = ((unsigned)out[4] << 24) | (out[5] << 16) | (out[6] << 8) | out[7];
+	assert(timestamp == index * 1024);
+	return n - 19 - (n - 19) / 256;
+}
+
+static void test_aac_packets(unsigned rate, unsigned limit) {
+	const uint8_t config[] = {0,3,8,8, 1,0,7,8,0,2,0x40,rate == 44100,rate == 44100 ? 4 : 0x84,
+	                          128 | (limit >> 16),limit >> 8,limit};
+	uint8_t out[672];
+	packet_ms = 10000;
+	assert(avdtp_command(config, sizeof(config), out, false) == 2);
+	assert(avdtp_command((uint8_t[]){0,6,8}, 3, out, false) == 2);
+	assert(avdtp_command((uint8_t[]){0,7,8}, 3, out, true) == 2);
+	int16_t pcm[2048];
+	unsigned state = 42, count = 0, bytes = 0;
+	while (count * 1024 < rate) {
+		for (unsigned i = 0; i < 2048; i++) {
+			state = state * 1664525u + 1013904223u;
+			pcm[i] = state >> 16;
+		}
+		assert(!bt_audio_write(pcm, 2048));
+		unsigned n = aac_packet(count++);
+		assert(n <= 651 && n * rate <= limit * 128);
+		bytes += n;
+		packet_ms += 1024000 / rate;
+	}
+	assert(bitrate() == (bytes * rate / (count * 128) + 500) / 1000);
+	if (limit == 327680) {
+		assert(bitrate() > 140);
+		/* A busy link carrying far less than real time should switch
+		 * to one ACL buffer, even across an idle encoder close. */
+		assert(!bt_audio_write(pcm, 2048));
+		assert(!bt_audio_write(pcm, 2048));
+		for (unsigned i = 0; i < 12; i++) {
+			assert(!bt_audio_write(pcm, 2048));
+			unsigned n = aac_packet(count++);
+			assert(i < 6 || n <= 315);
+			packet_ms += 40;
+			avdtp_starved(37000);
+		}
+		assert(aac_packet(count++) <= 315);
+		assert(aac_packet(count++) <= 315);
+		packet_ms += 600;
+		avdtp_wait();
+		bool raised = false;
+		for (unsigned i = 0; i < 45; i++) {
+			assert(!bt_audio_write(pcm, 2048));
+			unsigned n = aac_packet(count++);
+			assert(i >= 20 || n <= 315);
+			raised |= n > 315;
+			packet_ms += 1024000 / rate;
+			avdtp_idle(15000);
+		}
+		assert(raised);
+	}
+	avdtp_reset();
+	packet_ms = 0;
 }
 
 static void test_passthrough(void) {
@@ -2206,7 +2306,12 @@ int main(void) {
 	test_refusal();
 	test_sbc_choices();
 	test_headphone_codecs();
+	test_aac_endpoints();
 	test_passthrough();
+	test_aac_packets(44100, 327680);
+	test_aac_packets(48000, 327680);
+	test_aac_packets(44100, 160000);
+	test_aac_packets(48000, 64000);
 	test_sbc_packets();
 	test_player_status();
 	test_song();

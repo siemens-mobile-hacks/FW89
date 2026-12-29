@@ -288,15 +288,27 @@ routes.
   that played on it goes on there by itself. A rejected codec falls back to the other one, and AAC
   falls back to SBC without the encoder, which is in the `codecs` package
   ([audiod-decoders.md](audiod-decoders.md)).
+  With several AAC endpoints, a match for the current track takes priority, followed by
+  the highest supported rate. For live encoding on a receiver limited to 128 kbit/s, the
+  phone requests a fixed rate so that hard frames can borrow bits from easy ones.
 - **Codec and bitrate in use:** while the headset is connected the same row shows them with the sample
   rate (`SBC · 44.1 kHz`, `295 kbit/s`) instead of *Audio codec*, and follows them: SBC's bitrate falls on a slow link, AAC that is
-  passed on has the file's.
+  passed on has the track's. For variable-rate encoding the phone measures the raw AAC bytes
+  over about one second of audio.
 - **AAC passthrough** sends the file's own AAC-LC frames when the endpoint accepts MPEG-4 LC with
   variable bitrate and confirms absolute volume over AVRCP. Select **AAC** before playing and keep
   the EQ flat. The log prints `bluetooth: AAC passthrough` at the first original frame. Otherwise,
   for example with an EQ or after a seek into a frame, the phone encodes AAC from decoded audio; the
   tracks after that one can pass through again. The last frame goes out whole, so up to 23 ms of the
   encoder's padding plays between two tracks.
+- **AAC encoding** on an MPEG-2 or MPEG-4 variable-rate link limits each 1024-sample frame to
+  the receiver's advertised peak and at most 651 raw bytes. With LATM and RTP this fits a
+  672-byte media packet and two 339-byte controller buffers including L2CAP. Sustained congestion
+  reduces the peak to 315 bytes, which fits one buffer. The same queue and credit measurements
+  as for SBC decide when to lower and retry the rate. The log reports `peak_bytes` at startup
+  and `bluetooth: AAC peak` on changes. A zero at startup means fixed-rate encoding, used with
+  fixed-rate receivers or an older `codecs.pkg89` without the optional `aacenc_vbr` export.
+  That path encodes at 128 kbit/s or the lower rate in the configuration.
 - **A headset that goes away** pauses the music, as an unplugged one does, whether the link was
   lost or disconnected in Settings, and the music stays paused when it comes back. The next Play uses
   the output there is then, the phone's own without a headset.
