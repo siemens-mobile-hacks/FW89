@@ -1,8 +1,7 @@
 # SPDX-License-Identifier: MIT
 """Emit only allowlisted, hash-verified resources into the FW89 image: the phone's DSP stream,
 temperature table, audio script, MIDI bank and SRT tones, from FW89_AUDIO_<PHONE> or
-FW89_FULLFLASH_<PHONE>. The image reads them from here, never from the phone's flash; a build
-requires one matching dump. Other phones use verified vendor indexes."""
+FW89_FULLFLASH_<PHONE>. Use the verified vendor index for each phone without a supplied dump."""
 import json
 import os
 import struct
@@ -20,8 +19,6 @@ def generate(phones, gen):
     fallback = {}
     sources = {p: os.getenv('FW89_AUDIO_' + p.upper()) or os.getenv('FW89_FULLFLASH_' + p.upper())
                for p in phones}
-    if not any(sources.values()):
-        raise ValueError('set one of ' + ', '.join(f'FW89_FULLFLASH_{p.upper()}' for p in phones))
     for phone in phones:
         path = sources[phone]
         name = 'flashmap.json' if len(phones) == 1 else f'flashmap-{phone}.json'

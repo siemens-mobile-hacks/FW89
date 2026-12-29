@@ -53,9 +53,9 @@ lacks fontTools.
 
 Fetching uses https only; the development container has no ssh.
 
-**The stock data.** Set `FW89_FULLFLASH_<PHONE>` to one original backup for each image
-you build. Use S66 for SGOLD. An optional `FW89_AUDIO_<PHONE>` selects another resource
-dump of that model. Keep the backups private.
+**The stock data.** Firmware, RAM payloads and generic install and update files
+build without a backup. To make an emulator image, set `FW89_FULLFLASH_<PHONE>`
+to the original backup of that phone. Keep backups private.
 
 ## Third-party pins
 
@@ -153,8 +153,8 @@ mounts the phone's own FFS partitions ([ramboot.md](ramboot.md)).
 **Stock data in the image.** The build validates each supplied dump. Other phones
 in the shared image use [verified vendor resources](../third_party/stock-resources).
 These include audio routes, DSP streams, Bluetooth commands and camera tables.
-The SGOLD image takes the base resources from S66. Other SGOLD dumps can override the
-bundled routes and sensor tables through `FW89_FULLFLASH_<PHONE>` or `FW89_SGOLD_DUMPS`.
+Set `FW89_AUDIO_<PHONE>` to override the resource source for that model.
+SGOLD also accepts stock dumps in `FW89_SGOLD_DUMPS`.
 
 **Images and phones.** Phones of one screen size share a flash image: `sgold2-240x320` (EL71 and E71)
 and `sgold2-132x176` (S75, S68 and C81), both from `boards/images.toml`, and `sgold-132x176` (the S66's
@@ -494,30 +494,25 @@ For the S66 application, use `--board sgold-132x176` and the [separate S66 kit](
 
 Use a dedicated checkout with its submodules initialized (`git submodule update --init`),
 Python 3 and Docker on Linux amd64 with 32-bit x86 support. The image runs
-`scripts/setup-toolchain.sh` for you. Build from one stock backup with
+`scripts/setup-toolchain.sh` for you. Build all three shared installs with
 
 ```sh
-tools/docker-kit.py --fullflash "/path/to/my phone.bin" --kit ../my-kit
+tools/docker-kit.py --kit ../my-kit
 ```
 
-The launcher reads the model from the backup and defaults to `--flasher-only`.
-An EL71 or E71 backup builds the shared EL71/E71 install. S75, S68 or C81 builds
-the S75/S68/C81 install. Use an S66 backup for the SGOLD install.
-Find the files in `../my-kit/flasher/` and logs in `build/kit/logs/`.
-The launcher builds `fw89-kit` using Docker's cache and runs as your user.
-Keep this checkout's `build/` separate from native builds because CMake records
-absolute paths. Keep the output private.
+Add `--board el71` for EL71/E71, `--board s75` for S75/S68/C81 or `--board s66`
+for SGOLD. Find the files in `../my-kit/flasher/` and logs in `build/kit/logs/`.
+The default Docker run uses `--flasher-only` and mounts no dumps. It ignores
+backup paths in the environment and `kit.env`. The launcher builds `fw89-kit`
+using Docker's cache and runs as your user. Keep this checkout's `build/`
+separate from native builds because CMake records absolute paths.
 
-A plain `--fullflash PATH` ignores dump variables and kit.env. Use `--board el71`
-to specify the model explicitly. Paths are relative to the current directory
-and each dump is mounted read-only once. For repeated builds you can instead put
-`FW89_FULLFLASH_EL71="/path/to/my phone.bin"` in `../my-kit/kit.env` and run
-`tools/docker-kit.py --flasher-only --board el71 --kit ../my-kit`.
-
-The repeatable `--fullflash MODEL=PATH` form also supports multiple dumps.
-It overrides exported paths, which override `kit.env`. A separate emulator
-backup is optional. RAM, emulator and acceptance runs use each selected phone's
-own backup.
+Both launchers accept `--fullflash "/path/to/my phone.bin"` to detect a model
+and use its verified stock resources. This selects the matching shared install.
+Docker mounts the backup read-only once. Docker also accepts repeated
+`--fullflash MODEL=PATH` arguments for multiple phones. For emulator runs
+supply a backup for each selected emulator phone. A separate emulator base
+is optional. Keep the backups and emulator output private.
 
 Use `tools/docker-kit.py --kit-help` for the options of `tools/kit.py`. For modes other than
 `--flasher-only`, point `--kit` at an existing hardware kit (default `../FW89-hw`). The image
@@ -526,9 +521,13 @@ tests, or run the native workflow below for those tests.
 
 ### The hardware kit
 
-`tools/kit.py` rebuilds every image the owner uses in one go, from a committed tree, into the kit
-folder (default `../FW89-hw`). The default run updates RAM, flash and emulator files for all
-supported phones.
+With the native toolchain, `tools/kit.py --kit ../my-kit --flasher-only` builds
+the same generic files. This mode is automatic for a new directory. Explicitly
+exported resource paths still apply, while backup paths from `kit.env` are ignored.
+For an existing hardware kit with `vkp/build.py` (default `../FW89-hw`),
+`tools/kit.py` without options updates RAM, flash and emulator files for all
+supported phones from a committed tree.
+
 - **RAM boot:** `<board>/fw89-<board>.bin` (S68: also `fw89-s68-cs2.bin`; S66: the
   application payload `s66/fw89-s66-app.bin`). None for the E71 and the C81: they are only flashed, the E71 with
   `e71.sh` in the kit (both 64 MiB chips, 0020:8819 and 0089:887E).

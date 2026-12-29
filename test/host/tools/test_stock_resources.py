@@ -165,14 +165,20 @@ class Resources(unittest.TestCase):
                     embedded_audio.generate(group, gen)
 
     def test_no_donor(self):
-        with tempfile.TemporaryDirectory() as directory:
+        with tempfile.TemporaryDirectory() as directory, patch.dict('os.environ', {}, clear=True):
             root = Path(directory)
+            phones = ['s75', 's68', 'c81']
+            for phone in phones:
+                (root / f'flashmap-{phone}.json').write_text(json.dumps(self.maps[phone]))
+            fallback = embedded_audio.generate(phones, root)
+            self.assertEqual(set(fallback), set(phones))
             header = root / 'fw89_embedded.h'
-            header.write_bytes(b'stale private bytes')
-            with patch.dict('os.environ', {}, clear=True):
-                with self.assertRaisesRegex(ValueError, 'FW89_FULLFLASH_S75'):
-                    embedded_audio.generate(['s75', 's68', 'c81'], root)
-            self.assertEqual(header.read_bytes(), b'stale private bytes')
+            for phone in phones:
+                self.assertIn(f'resources_{phone}[]', header.read_text())
+            saved = header.read_bytes()
+            with patch.object(f, 'vendor', return_value=b'corrupt'), self.assertRaises(ValueError):
+                embedded_audio.generate(phones, root)
+            self.assertEqual(header.read_bytes(), saved)
 
     def test_reject_damaged_index(self):
         for tail in (b'', b'F89S', bytes(4096), f.marker('s75')):

@@ -17,13 +17,10 @@ contains FW89 (`fw89-s66.img`), its apps (`fw89-s66-apps.bin`), the offline tool
 instructions. Extract it into a fresh directory and run `sha256sum -c SHA256SUMS` there. The commands
 below work there as in the source tree, with those two names for `image` and `apps`.
 
-Set `FW89_FULLFLASH_S66` to the verified stock backup before building. The
-firmware then embeds the validated S66 DSP stream and audio routing data.
-Use `FW89_AUDIO_S66` to choose a separate S66 stock backup for those resources.
-The build fails without either variable: no image reads the stock's audio sectors
-(1180000–11C0000), which belong to the apps area.
-The installer checks the resource hashes in whichever source the build uses.
-The DSP streams of the other SGOLD phones come from further dumps ([sgold-port.md](sgold-port.md)).
+The portable ZIP builds without a backup. FW89 embeds the checked S66 DSP stream
+and audio data from [vendor resources](../third_party/stock-resources) or
+a supplied backup. Use `FW89_AUDIO_S66` for a separate audio source. The phone's
+former audio sectors (1180000–11C0000) belong to the apps area.
 
 Setting `FW89_FULLFLASH_S66` also generates `private/install`,
 `private/undo-os-only` and `private/README.txt` beside the ZIP. The backup and

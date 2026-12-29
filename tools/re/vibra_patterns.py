@@ -138,9 +138,9 @@ def generate(phones, gen, log, sgold=False, fallback=False):
             source = os.getenv(var + phone.upper())
             if source and len(found) < len(table):
                 found = {**read(Path(source).read_bytes(), sgold), **found}
-    if fallback and not sgold and len(found) < len(table):
+    if fallback and len(found) < len(table):
         from stock_resources import vendor
-        defaults = json.loads(vendor('vibra.json'))
+        defaults = json.loads(vendor('sgold-vibra.json' if sgold else 'vibra.json'))
         found = {int(n): steps for n, steps in defaults.items()} | found
     missing = [name for n, (name, _, _) in table.items() if n not in found]
     if missing:

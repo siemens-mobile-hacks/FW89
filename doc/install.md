@@ -76,8 +76,9 @@ firmware sees those changes.
 
 ### The files
 
-Set `FW89_FULLFLASH_<PHONE>` to that model's original 64 MiB backup before building: the image
-carries stock data taken from it (`FW89_AUDIO_<PHONE>` can name another dump of the same model). One
+The generic image builds from [verified vendor resources](../third_party/stock-resources).
+It cannot check your phone's stock firmware or bootcore without a backup.
+Keep an original 64 MiB backup before installing. One
 image serves the EL71 and E71, another the S75, S68 and C81, and finds the phone at start.
 
 | Model | Firmware build | Core file |

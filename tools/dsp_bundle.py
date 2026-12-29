@@ -7,8 +7,8 @@ FW89_FULLFLASH_<PHONE>, as tools/embedded_audio.py), checked against the board's
 into gen/fw89_dsp_stream.h, which platform/dsp/manager.c boots the DSP from. The phone's flash is
 never searched at run time. The header is private data: it lives in build/ only.
 
-An image without a fullflash fails the build (D124); only os/bare's build goes on, with a warning,
-and its image runs without the DSP. A fullflash without an accepted stream fails either.
+Application builds use a verified vendor stream for phones without backups. Bare bring-up
+builds may run without the DSP. A supplied fullflash must contain an accepted stream.
 """
 import hashlib
 import json

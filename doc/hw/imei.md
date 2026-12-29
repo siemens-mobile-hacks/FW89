@@ -31,9 +31,9 @@ written to the OTP or a protection register.
 When the OTP gives no IMEI (blank, not read, not BCD, a wrong check digit), FW89 takes the
 stock's own copy from the EEPROM: **EELITE 76, else EEFULL 5009**, both
 10 bytes, encrypted with an 8-round cipher whose two 16-entry nibble tables and 8 one-byte keys
-are in every stock (facts 15–21). The tables and keys are stock data: the build finds them in the
-board's fullflash by pattern (`tools/imei_cipher.py`, as D124 bundles stock data) and checks them
-by decrypting that fullflash's own 76 and 5009 into valid IMEIs; nothing of them is committed.
+are in every stock (facts 15–21). The build uses the common vendor constants in
+`third_party/stock-resources/imei.tables`. With a backup, `tools/imei_cipher.py` checks the
+constants against the expected hash and verifies that backup's own EEPROM copies.
 
 ## Facts
 
@@ -82,8 +82,7 @@ by decrypting that fullflash's own 76 and 5009 into valid IMEIs; nothing of them
 
 Then, when the OTP gave none, the EEPROM (facts 15–19, `platform_imei_eeprom_decode()`): EELITE
 76, else EEFULL 5009, each with its reason when it fails (`no block`, `bad block` (not 10 bytes
-of version 0), `checksum`, `not bcd`, `check digit wrong`, `no cipher` when the build had no
-fullflash to take the cipher from). The result and its source are kept for the whole run
+of version 0), `checksum`, `not bcd`, `check digit wrong`, `no cipher` if cipher support is absent). The result and its source are kept for the whole run
 (`platform_imei_from()`): the IMEI unlocks transmit as the OTP's does, About shows it with
 its source (`… (eeprom 76)`), and services/telephony prints `telephony: imei <digits> (eeprom
 76)` when it doesn't come from the OTP.

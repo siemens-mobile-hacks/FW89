@@ -87,13 +87,11 @@ python3 tools/fw89.py flash --board s66 --out tmp/s66-full.bin
 python3 tools/emu/emu.py start s66-full --device siemens-s66 --flash tmp/s66-full.bin --rw --serial --sim none
 ```
 
-`FW89_FULLFLASH_S66` must name the untouched stock dump. For an image that other phones get too, also name
-a stock dump of one phone of each other group, for example `FW89_FULLFLASH_C65`, `FW89_FULLFLASH_CX75` and
-`FW89_FULLFLASH_C6V`: the DSP's patch streams come from them, and the build warns about each group without one
-([hw/sgold-s66-dsp.md](hw/sgold-s66-dsp.md), "The streams of the stocks"). A call's sound needs a dump of
-**every** phone, by those variables or in the folders of `FW89_SGOLD_DUMPS`: each has its own routing script
-([hw/audio-scripts.md](hw/audio-scripts.md#a-call-on-sgold)), and one without a dump gets its nearest
-relative's, with a warning of the build and in the phone's log.
+The [vendor resources](../third_party/stock-resources) supply S66 audio, all
+[DSP streams](hw/sgold-s66-dsp.md) and each phone's [routing script](hw/audio-scripts.md#a-call-on-sgold).
+Set `FW89_FULLFLASH_<PHONE>` or `FW89_SGOLD_DUMPS` for stock overrides.
+Use an untouched S66 backup for private install and undo files.
+
 `tools/sgold/full.py --base … --image … --out … --restore …` packs and unpacks a disposable copy and
 checks it. **Never write the flat `.img` or an emulator file to a phone:** both have a hole over the
 stock's volume table and data that the flasher would fill.

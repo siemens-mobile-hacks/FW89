@@ -414,12 +414,11 @@ class Full(unittest.TestCase):
             with self.assertRaises(ValueError):
                 kit.clear(out)
 
-    def test_audio_needs_backup(self):
+    def test_audio_without_backup(self):
         with tempfile.TemporaryDirectory() as directory:
             gen = Path(directory) / 'gen'
-            with self.assertRaisesRegex(ValueError, 'FW89_FULLFLASH_S66'):
-                audio.generate(None, gen)
-            self.assertFalse((gen / 'fw89_audio.h').exists())
+            audio.generate(None, gen)
+            self.assertIn('fw89_s66_audio', (gen / 'fw89_audio.h').read_text())
             self.assertFalse(audio.embedded(self.image))
             with self.assertRaises(ValueError):
                 audio.embedded(self.image + audio.MARKER + bytes(200))
@@ -479,9 +478,9 @@ class Full(unittest.TestCase):
                 damaged[at] ^= 1
                 with self.assertRaises(ValueError):
                     flasher.prepare(control, seal_body(bytes(damaged)), out / 'bad')
-            with self.assertRaises(ValueError):
-                audio.generate(None, out)
-            self.assertIn('fw89_s66_audio', header.read_text())
+            expected = header.read_bytes()
+            audio.generate(None, out)
+            self.assertEqual(header.read_bytes(), expected)
 
     @unittest.skipUnless(os.environ.get('FW89_FULLFLASH_S66'), 'no private S66 stock backup')
     def test_private_buffers_stay_out_of_archive(self):

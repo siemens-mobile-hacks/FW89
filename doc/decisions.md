@@ -1060,8 +1060,8 @@ reason in [sgold-parity.md](sgold-parity.md).
 ## D118. The S65 and S66 play MIDI on the 0602 DSP's synth; the bank is required at build time
 
 `platform/dsp/sgold_midi.c` follows the stock's sequences with the stock's bank, as on SGOLD2 (D75).
-An SGOLD build without the owner's fullflash fails instead of making an image without the bank, and
-no audio data is read from the phone's flash at run time. There is no software synth: an output
+The bundled S66 resources supply the bank when no backup is configured.
+FW89 reads no audio data from the phone's flash at run time. There is no software synth: an output
 without MIDI support refuses MIDI. Open: not measured on a phone, the stock's ringtone volume path
 isn't traced, and MIDI during a call isn't handled specially. [audiod.md](audiod.md#sgold-s65s66),
 [hw/sgold-s66-dsp.md](hw/sgold-s66-dsp.md)
@@ -1126,8 +1126,9 @@ Emulator-tested; not seen recovering on hardware. [dsp-manager.md](dsp-manager.m
 ## D124. The stock's data is bundled at build time; FW89 doesn't read the phone's firmware
 
 Every image and RAM payload carries the stock data it needs (DSP stream, NTC table, audio routing
-script, MIDI bank, SRT tones), checked by hash at build time. One matching fullflash per image is required.
-The other phones use the vendor assets listed in D1. Still read at run time: the EEPROM
+script, MIDI bank, SRT tones), checked by hash at build time. Every model defaults
+to the vendor assets listed in D1. Supplied backups are checked before use.
+Still read at run time: the EEPROM
 regions (calibration, the boot key), the stock FFS volumes, the SGOLD bootcore's model string at
 A0000210, the flash samples of the bus timing check (contents unused), and the SGOLD partition table
 that D110 checks. Format of the bundled index:
@@ -1217,8 +1218,8 @@ service hook. `platform/power/eefull_write.c` is the write policy:
   block. Without room a save fails with `-ENOSPC` until the stock reclaims at its next boot. Supporting
   the clean-up later needs its own decision.
 
-The IMEI cipher (EELITE 76, EEFULL 5009) stays in FW89: its tables are Siemens data taken from the
-fullflash at build time, not part of the EEPROM format ([hw/imei.md](hw/imei.md)).
+The IMEI cipher (EELITE 76, EEFULL 5009) stays in FW89: its shared Siemens
+constants come from verified vendor resources or a supplied stock dump ([hw/imei.md](hw/imei.md)).
 
 ## D133. The store keeps relocations as compact streams, and `/app` gives packages back
 

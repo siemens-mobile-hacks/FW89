@@ -22,8 +22,9 @@ phones. Read [doc/install.md](doc/install.md) before trying it on one, and keep 
 flash. Charging in particular has an
 [open issue](doc/hw/charging-overvoltage.md).
 
-Build the shared install files from one stock backup with
-`tools/docker-kit.py --fullflash /path/to/phone.bin --kit ../my-kit`.
+Build all shared install and update files without a phone backup using
+`tools/docker-kit.py --kit ../my-kit` or, with the native toolchain,
+`tools/kit.py --kit ../my-kit --flasher-only`. Add `--board el71` to build only the EL71/E71 image.
 See [Docker kit builds](doc/development.md#docker-kit-builds).
 
 ## Build it and try it in the emulator

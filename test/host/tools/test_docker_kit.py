@@ -49,6 +49,16 @@ class DockerKit(unittest.TestCase):
         self.assertIn('FW89_FULLFLASH_EL71: no such file', result.stderr)
         self.assertEqual(result.stdout, '')
 
+    def test_no_dump(self):
+        (self.cwd / 'kit').mkdir()
+        (self.cwd / 'kit/kit.env').write_text('FW89_FULLFLASH_EL71=missing\n')
+        for args in ((), ('--board', 's66'), ('--flasher-only', '--board', 'el71')):
+            result = self.launch(*args, FW89_AUDIO_S68='missing')
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertNotIn('/dumps/', result.stdout)
+            self.assertEqual(result.stdout.splitlines().count('--flasher-only'), 1)
+            self.assertIn('FW89_DOCKER_KIT=1', result.stdout)
+
     def test_single_dump(self):
         (self.cwd / 'kit').mkdir()
         (self.cwd / 'kit/kit.env').write_text('FW89_FULLFLASH_E71=missing\n')

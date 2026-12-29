@@ -77,8 +77,8 @@ class HardwareKit(unittest.TestCase):
 
             def run(cmd, *args):
                 if '--apps-out' in cmd:
-                    self.assertEqual(cmd[cmd.index('--board') + 1], 'el71')
-                    self.assertNotIn('--also', cmd)
+                    self.assertEqual(cmd[2:5], ['apps', '--board', 'e71'])
+                    self.assertNotIn('--base', cmd)
                     pattern = cmd[cmd.index('--apps-out') + 1]
                     Path(pattern.format(n=1, **{'from': '0080'})).write_bytes(b'apps1')
                 if 'collect' in cmd:
@@ -124,17 +124,15 @@ class HardwareKit(unittest.TestCase):
             with self.assertRaisesRegex(kit.KitError, 'overlaps the core'):
                 kit.full_install(out, img, 0x80000, [(0x800ff, apps)])
 
-    def test_leftover_s66_flash(self):
-        """An interrupted run's flash doesn't stop the next one: sgold/full.py only makes new files."""
+    def test_generic_s66_install(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
-            left = root / 'sgold-132x176-apps-flash.bin'
-            left.touch()
-
             def run(cmd, *args):
-                if str(left) in cmd:
-                    self.assertFalse(left.exists())
-                    left.touch()
+                if '--apps-out' in cmd:
+                    self.assertEqual(cmd[2:5], ['apps', '--board', 's66'])
+                    self.assertNotIn('--base', cmd)
+                    Path(cmd[cmd.index('--apps-out') + 1]).write_bytes(b'apps')
+                    Path(cmd[cmd.index('--apps-b-out') + 1]).write_bytes(b'apps b')
                 if 'collect' in cmd:
                     collected.append([Path(p).name for p in cmd[cmd.index('--title') + 2:]])
                     Path(cmd[cmd.index('-o') + 1]).write_bytes(b'all apps')
@@ -148,8 +146,6 @@ class HardwareKit(unittest.TestCase):
                 (packages / name).touch()
             image = root / 'build/sgold-132x176/fw89-sgold-132x176.img'
             image.write_bytes(b'image')
-            (root / 'sgold-132x176-apps.bin').write_bytes(b'apps')
-            (root / 'sgold-132x176-apps-b.bin').write_bytes(b'apps b')
 
             def install(data, stem, apps, apps_b):
                 self.assertEqual((data, apps, apps_b), (b'image', b'apps', b'apps b'))
@@ -165,7 +161,6 @@ class HardwareKit(unittest.TestCase):
                     patch.object(kit.sgold_update, 'pack', pack), \
                     patch.object(kit.sgold_universal, 'files', install):
                 files = kit.build_flash('sgold-132x176', ['s66'], root, root, {'FW89_KIT_REV': '1234567'})
-            self.assertFalse(left.exists())
             self.assertEqual(list(files), [f'flasher/sgold-132x176/FW89{n}'
                                            for n in ('-1234567_SGOLD.upd89', '-1234567_SGOLD_Apps.pkg89',
                                                      '-1234567_SGOLD_CJK_font.so',
@@ -242,6 +237,31 @@ class HardwareKit(unittest.TestCase):
         self.commands = [call.args[0][2:] for call in run.call_args_list]
         self.shared_flash = {c.args[0] for c in flash.call_args_list}
         self.files = {p for call in install.call_args_list for p in call.args[1]}
+
+    def test_new_kit_without_backups(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            (root / 'kit.env').write_text('FW89_FULLFLASH_EL71=missing\n')
+            argv = ['kit.py', '--kit', temp, '--board', 'el71']
+            with patch.dict('os.environ', {'PATH': '/bin'}, clear=True), patch.object(sys, 'argv', argv), \
+                    patch.multiple(kit, ROOT=root, commit=lambda: 'test', say=lambda text: None), \
+                    patch.object(kit, 'build_firmware') as build, patch.object(kit, 'build_flash', return_value={}), \
+                    patch.object(kit, 'install_flash'), patch.object(kit, 'base', side_effect=AssertionError):
+                self.assertEqual(kit.main(), 0)
+                self.assertNotIn('FW89_FULLFLASH_EL71', build.call_args.args[-1])
+                backup = root / 'phone.bin'
+                with backup.open('wb') as stream:
+                    stream.seek(0x8fc70)
+                    stream.write(b'S75')
+                    stream.truncate(64 << 20)
+                argv[-2:] = ['--fullflash', str(backup)]
+                self.assertEqual(kit.main(), 0)
+                self.assertEqual(build.call_args.args[0], 'sgold2-132x176')
+                self.assertEqual(build.call_args.args[-1]['FW89_FULLFLASH_S75'], str(backup))
+
+    def test_emulator_needs_backup(self):
+        with self.assertRaisesRegex(kit.KitError, 'FW89_FULLFLASH_EL71'):
+            kit.base({}, 'el71', emu=True)
 
     def test_default(self):
         self.plan()

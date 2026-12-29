@@ -5,6 +5,7 @@
   tools/fw89.py build firmware|ram|bringup|all [--board B ...] [--parallel N] [--fresh]
   tools/fw89.py build --board el71|e71|sgold2-240x320|s75|s68|c81|sgold2-132x176|s66|sgold-132x176 [--config fw89|nsh|bare]
                       [--fresh] [-v] [--ram]
+  tools/fw89.py apps --board B --apps-out PATTERN [--apps-b-out FILE]
   tools/fw89.py flash --board B [--config C] [--base FULLFLASH] [--data-dir DIR | --blank-data] [--out FILE]
                       [--also BOARD=FULLFLASH ...] [--install-out FILE] [--apps-out PATTERN]
   tools/fw89.py run   --board B [--config C] [--name NAME] [--seconds S]
@@ -44,8 +45,8 @@ the DSP startup stream of FW89_AUDIO_<PHONE> or FW89_FULLFLASH_<PHONE>, checked 
 board's hashes (tools/dsp_bundle.py, D12), and the phone's other stock data (temperature
 table, audio script, MIDI bank, SRT tones: tools/embedded_audio.py; Bluetooth start commands:
 tools/bt_script.py): FW89 never reads them from
-the phone's flash (D124). A fullflash without accepted data, or no fullflash for the image,
-fails the build. Other phones use verified resources from third_party/stock-resources. nsh, bare
+the phone's flash (D124). The build checks supplied backups and otherwise uses
+verified resources from third_party/stock-resources. nsh, bare
 and the RAM payloads are built per phone, with board data of their own (build/<board>-nsh/gen,
 build/<board>/gen-bare, build/<board>-ram/gen), never in a phone's view.
 --config nsh builds NuttX's own image with NSH for bring-up: build/<board>-nsh/nuttx-nsh.elf and .img.
@@ -54,13 +55,11 @@ keypad and serial diagnostic with no NOR driver (D90). S66's default graphical d
 build/s66/fw89-s66.img for tools/sgold/package.py on disposable emulator copies only. With --ram
 the cable image is build/s66-ram/fw89-s66.bin. The separate --board sgold-132x176 builds the
 S66 application image under build/sgold-132x176 and a portable FW89-s66-Flasher.zip
-in flasher/s66 beneath it. It needs FW89_FULLFLASH_S66 (or FW89_AUDIO_S66): the image bundles
-that fullflash's audio route, DSP stream and MIDI bank and fails to build without it (D118);
-the private install and undo files go next to the archive (doc/s66-flasher.md). Use flash --board s66 to overlay
+in flasher/s66 beneath it. With FW89_FULLFLASH_S66, private install and undo files go
+next to the archive (doc/s66-flasher.md). Use flash --board s66 to overlay
 it on a stock S66 emulator copy. This preserves the existing filesystems and requires a
 new output path (doc/sgold-port.md). With --ram it makes the S66 application cable image in
-build/sgold-132x176-ram/fw89-s66.bin, which bundles the same resources and needs the same
-fullflash: neither reads audio data from the phone's flash.
+build/sgold-132x176-ram/fw89-s66.bin, which bundles the same resources. Neither reads audio data from the phone's flash.
 It has phoneME's CLDC 1.1 VM with javad (services/java), FW89's host of it (D61):
 tools/java/build_phoneme.py builds the VM into OUT/phoneme first (it needs JDK 8, a 32-bit host
 gcc and the arm-none-eabi toolchain); FW89_PHONEME_PREBUILT=DIR takes a finished VM output of
@@ -664,7 +663,7 @@ def build_fw89(board, fresh, jobs):
             vibra = runpy.run_path(str(Path(__file__).parent / 're' / 'vibra.py'))
             vibra['generate'](['s66'] if full else phones_of(board), gen, log)
             patterns = runpy.run_path(str(Path(__file__).parent / 're' / 'vibra_patterns.py'))
-            patterns['generate'](['s66'] if full else phones_of(board), gen, log, sgold=full, fallback=not full)
+            patterns['generate'](['s66'] if full else phones_of(board), gen, log, sgold=full, fallback=True)
             if full:
                 if __package__:
                     from .sgold.audio import generate
@@ -694,7 +693,7 @@ def build_fw89(board, fresh, jobs):
                     import embedded_audio
                 fallback = embedded_audio.generate(phones_of(board), gen)
                 # The stock's IMEI cipher for the EEPROM fallback (doc/hw/imei.md).
-                imei_cipher().generate([p for p in phones_of(board) if p not in fallback], gen)
+                imei_cipher().generate(phones_of(board), gen)
         except (OSError, ValueError) as exc:
             raise BuildError(f'{board} embedded resources: {exc}') from exc
     if not shell and not full:
@@ -1344,6 +1343,54 @@ def write_apps_image(flashmap, img, pattern, flash, packages=(), shift=0):
     return files
 
 
+def default_apps_b(image, packages):
+    chosen = [p for p in packages if Path(p).stem in SGOLD_APPS_B_PACKAGES]
+    if len(chosen) != len(SGOLD_APPS_B_PACKAGES):
+        raise BuildError(f'--apps-b-out needs the packages {", ".join(SGOLD_APPS_B_PACKAGES)}')
+    return sgold_apps_b(image, chosen, int(time.time()) // 60)
+
+
+def cmd_apps(a):
+    """Package the installed image's apps without constructing an emulator flash."""
+    board = a.board
+    image = 'sgold-132x176' if board == 's66' else image_for(board)
+    img = image_path(image, 'fw89')
+    packages = default_packages(image)
+    try:
+        data = img.read_bytes()
+        inputs = [img, img.with_suffix('.elf'), *packages]
+        if board == 's66':
+            from sgold.full import validate_image
+            validate_image(data)
+            target = Path(apps_image.file_name(a.apps_out, 1, SGOLD_APPS_START))
+            check_outputs([target, a.apps_b_out], inputs)
+            check_outputs([a.apps_b_out], [target])
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_bytes(sgold_apps(img, packages))
+            if a.apps_b_out:
+                a.apps_b_out.parent.mkdir(parents=True, exist_ok=True)
+                a.apps_b_out.write_bytes(default_apps_b(img, packages))
+            return
+        if a.apps_b_out:
+            raise BuildError('--apps-b-out is for SGOLD only')
+        import stock_resources as stock
+        maps = {}
+        for phone in phones_of(image):
+            path = out_dir(phone) / 'gen/flashmap.json'
+            inputs.append(path)
+            m = json.loads(path.read_bytes())
+            stock.check_map(phone, m)
+            stock.check_image(data, m)
+            if not stock.embedded(data, phone, m):
+                raise BuildError(f'{image}: missing embedded resources for {phone}')
+            maps[phone] = m
+        fmap = maps[board]
+        check_outputs(apps_files(fmap, img, a.apps_out), inputs)
+        write_apps_image(fmap, img, a.apps_out, None, packages)
+    except (OSError, ValueError) as exc:
+        raise BuildError(f'{image}: {exc}') from exc
+
+
 def cmd_flash(a):
     if (a.out or a.also or a.install_out or a.apps_out) and len(a.board) != 1:
         raise BuildError('--out, --also, --install-out and --apps-out take one --board')
@@ -1368,11 +1415,7 @@ def cmd_flash(a):
             if a.apps_out or packages:
                 write_sgold_apps(image, target, a.apps_out, packages)
             if a.apps_b_out:
-                names = SGOLD_APPS_B_PACKAGES
-                chosen = [p for p in packages if Path(p).stem in names]
-                if len(chosen) != len(names):
-                    raise BuildError(f'--apps-b-out needs the packages {", ".join(names)}')
-                a.apps_b_out.write_bytes(sgold_apps_b(image, chosen, int(time.time()) // 60))
+                a.apps_b_out.write_bytes(default_apps_b(image, packages))
             continue
         packages = [*(a.package or ()),
                     *([] if a.no_default_packages or a.config != 'fw89'
@@ -1491,6 +1534,12 @@ def main():
     sp.add_argument('--ram', action='store_true',
                     help='RAM-boot payload for the bsp\'s boot.sh (doc/ramboot.md)')
     sp.set_defaults(func=cmd_build)
+
+    sp = sub.add_parser('apps', help='package the default apps without a fullflash')
+    sp.add_argument('--board', required=True, choices=BOARDS + ('s66',))
+    sp.add_argument('--apps-out', required=True, metavar='PATTERN')
+    sp.add_argument('--apps-b-out', type=Path, metavar='FILE')
+    sp.set_defaults(func=cmd_apps)
 
     sp = sub.add_parser('flash', help='make an emulator flash from FW89_FULLFLASH_<BOARD>')
     common(sp, extra_boards=('s66',))

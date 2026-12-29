@@ -10,12 +10,13 @@ import sys
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import bt_script
 import kit
+import imei_cipher
 import stock_resources as stock
 import stock_camera
 import stock_sgold_camera as camera
 import vibra
 import vibra_patterns
-from sgold import routes, audio
+from sgold import routes, audio, ntc
 
 
 def extract(out):
@@ -54,6 +55,21 @@ def extract(out):
     missing = sorted(routes.TYPES.keys() - dumps.keys())
     if missing:
         raise ValueError(f'missing SGOLD dumps: {", ".join(missing)}')
+    s66 = dumps['s66'].read_bytes()
+    audio.plan(s66)
+    save('s66.audio', audio.resources(s66))
+    if audio.tones(s66) != stock.srt_tones((out / 'e71.f89s').read_bytes())[-1]:
+        raise ValueError('S66 tones differ from the shared table')
+    table = ntc.find(s66)
+    if table is None:
+        raise ValueError('missing S66 temperature table')
+    save('s66.ntc', table)
+    steps = vibra_patterns.read(s66, True)
+    if steps.keys() != vibra_patterns.TUNES.keys():
+        raise ValueError('missing SGOLD vibration patterns')
+    save('sgold-vibra.json', json.dumps(steps, sort_keys=True).encode())
+    # Only the shared, hash-pinned firmware constants. No EEPROM bytes.
+    save('imei.tables', b''.join(imei_cipher.check('s66', s66, kit.ROOT / 'build/sgold-132x176/gen')))
     tables = {}
     models = {}
     for phone, sensors in camera.SENSORS.items():

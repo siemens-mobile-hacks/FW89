@@ -4,6 +4,9 @@
 
   tools/kit.py [--kit DIR] [--board B ...] [--quick] [--loader-only] [--allow-dirty]
 
+Use --flasher-only to build install and update files without backups (the default for a new kit).
+An optional --fullflash PATH selects one phone and supplies its stock data.
+
 The serial loader is installed in ram89/. --loader-only updates it and the launchers without
 rebuilding images or running acceptance tests. RAM89=0 selects the original loader at boot.
 Card updates require --sdcard. The outputs are:
@@ -60,7 +63,7 @@ CARD_BOARDS = ('el71', 's75')
 # E71 and C81 are flash-only. S66 has a RAM payload but uses its own launcher.
 RAM89_BOARDS = ('el71', 's75', 's68')
 RAM_BOARDS = (*RAM89_BOARDS, 's66')
-# The flash installs: each image, its phones (one matching base per shared install).
+# The first phone supplies the shared apps layout.
 FLASH_IMAGES = {'sgold2-240x320': ('e71', 'el71'), 'sgold2-132x176': ('s75', 's68', 'c81'),
                 'sgold-132x176': ('s66',)}
 CARD_VKP = {'el71': 'EL71v45-fw89-sdboot.vkp', 's75': 'S75v47-fw89-sdboot.vkp'}
@@ -88,6 +91,20 @@ def run(cmd, log, env, timeout=None):
         except subprocess.TimeoutExpired:
             f.write(f'\nkit: timed out after {timeout} s\n')
             return 124
+
+
+def detect_board(path, parser):
+    try:
+        with Path(path).expanduser().open('rb') as dump:
+            size = os.fstat(dump.fileno()).st_size
+            dump.seek(0x210 if size == 32 << 20 else 0x8fc70)
+            tag = dump.read(8)
+    except OSError as exc:
+        parser.error(str(exc))
+    for board in BOARDS:
+        if size == (32 if board == 's66' else 64) << 20 and tag == board.upper().encode().ljust(8, b'\0'):
+            return board
+    parser.error(f'{path}: expected a supported 32 or 64 MiB stock fullflash')
 
 
 def load_env(kit):
@@ -170,15 +187,10 @@ def build_flash(image, phones, out, logs, env):
     shutil.rmtree(stage, ignore_errors=True)
     stage.mkdir(parents=True)
     if image == 'sgold-132x176':
-        # The apps file with the default packages, as on the other phones; the flash is not kept.
-        flash = out / f'{image}-apps-flash.bin'
         apps, apps_b = out / f'{image}-apps.bin', out / f'{image}-apps-b.bin'
         apps_log = log.with_name(f'apps-{image}.log')
-        flash.unlink(missing_ok=True)  # an interrupted run's: full.py only makes a new file
-        failed = run([sys.executable, 'tools/fw89.py', 'flash', '--board', 's66', '--base',
-                      str(base(env, 's66')), '--out', str(flash), '--apps-out', str(apps),
+        failed = run([*fw, 'apps', '--board', 's66', '--apps-out', str(apps),
                       '--apps-b-out', str(apps_b)], apps_log, env)
-        flash.unlink(missing_ok=True)
         if failed:
             raise KitError(f'{image}: the apps-area file failed, see {apps_log}')
         img = (ROOT / f'build/{image}/fw89-{image}.img').read_bytes()
@@ -209,11 +221,7 @@ def build_flash(image, phones, out, logs, env):
         except (upd89.UpdateError, ValueError) as exc:
             raise KitError(f'{update}: {exc}') from exc
         return {f'flasher/{image}/{p.relative_to(stage)}': p for p in sorted(stage.rglob('*')) if p.is_file()}
-    # The core must contain every sibling's resources even with a single supplied dump.
-    gen = (ROOT / f'build/{image}/gen/fw89_embedded.h').read_text()
-    missing = [p for p in phones if f'resources_{p}[]' not in gen]
-    if missing:
-        raise KitError(f'{image}: the image lacks the stock resources of {" ".join(missing)}')
+    # fw89.py apps validates the compiled image against every sibling's map.
     fwmap = json.loads((ROOT / f'build/{phones[0]}/gen/flashmap.json').read_text())
     start = next(r for r in fwmap['flash']['region'] if r['kind'] == 'fw')['start'] - fwmap['flash']['base']
     img = ROOT / f'build/{image}/fw89-{image}.img'
@@ -226,18 +234,9 @@ def build_flash(image, phones, out, logs, env):
     apps_pattern = f'FW89-{env["FW89_KIT_REV"]}_{phone_names}_Apps{{n}}_From_{{from}}.bin'
     apps_names = [apps_image.file_name(apps_pattern, n, s, fwmap['flash']['base'])
                   for n, (s, _) in enumerate(apps_image.apps_runs(spans), 1)]
-    flash = out / f'{image}-apps-flash.bin'
-    supplied = [p for p in phones if env.get(f'FW89_FULLFLASH_{p.upper()}')]
-    if not supplied:
-        raise KitError(f'{image}: supply one fullflash for {", ".join(phones)}')
-    first = supplied[0]
-    cmd = [sys.executable, 'tools/fw89.py', 'flash', '--board', first, '--base', str(base(env, first)),
-           '--out', str(flash), '--apps-out', str(stage / apps_pattern)]
-    for p in supplied[1:]:
-        cmd += ['--also', f'{p}={base(env, p)}']
     apps_log = log.with_name(f'apps-{image}.log')
-    failed = run(cmd, apps_log, env)
-    flash.unlink(missing_ok=True)
+    failed = run([*fw, 'apps', '--board', phones[0], '--apps-out', str(stage / apps_pattern)],
+                 apps_log, env)
     if failed:
         raise KitError(f'{image}: the apps-area file failed, see {apps_log}')
     full = f'FW89-{env["FW89_KIT_REV"]}_{phone_names}_Full_From_{start >> 16:04X}.bin'
@@ -512,10 +511,12 @@ def write_report(kit, rev, report, done):
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split('\n')[0])
     ap.add_argument('--kit', type=Path, default=ROOT.parent / 'FW89-hw')
-    ap.add_argument('--board', action='append', choices=BOARDS)
+    ap.add_argument('--board', action='append', choices=BOARDS, type=str.lower)
+    ap.add_argument('--fullflash', type=Path, metavar='PATH',
+                    help='optional backup for one phone (detect model unless --board is given)')
     mode = ap.add_mutually_exclusive_group()
     mode.add_argument('--flasher-only', action='store_true',
-                      help='build only the flash install files, without RAM, card or emulator builds')
+                      help='build generic install files and updates without a backup (default for a new kit)')
     mode.add_argument('--ram-only', action='store_true', help='quick RAM payload and loader update only')
     mode.add_argument('--emu-only', action='store_true', help='quick emulator image update only (except S66)')
     ap.add_argument('--sdcard', action='store_true', help='also update SD card copies')
@@ -530,6 +531,14 @@ def main():
     ap.add_argument('--jobs', '-j', type=int, default=BUILD_JOBS,
                     help='concurrent target builds (default %(default)s)')
     a = ap.parse_args()
+    if a.fullflash:
+        if a.board and len(a.board) > 1:
+            ap.error('--fullflash takes one phone')
+        a.fullflash = a.fullflash.expanduser().resolve()
+        if not a.fullflash.is_file():
+            ap.error(f'{a.fullflash}: no such file')
+        if not a.board:
+            a.board = [detect_board(a.fullflash, ap)]
     if a.jobs < 1:
         ap.error('--jobs must be positive')
     if a.emu_only and 's66' in (a.board or []):
@@ -541,12 +550,23 @@ def main():
     sdcard = a.sdcard
     boards = list(dict.fromkeys(a.board or [b for b in BOARDS if not a.emu_only or b != 's66']))
     kit = a.kit.resolve()
-    if not a.flasher_only and not (kit / 'vkp/build.py').is_file():
+    hardware = (kit / 'vkp/build.py').is_file()
+    if (a.fullflash or not hardware) and not (quick or a.loader_only or a.sdcard):
+        a.flasher_only = True
+    if not a.flasher_only and not hardware:
         raise KitError(f'{kit} is not the kit (no vkp/build.py)')
     rev = commit()
     if rev.endswith('-dirty') and not a.allow_dirty:
         raise KitError('the tree has uncommitted changes: commit them, or pass --allow-dirty')
     env = load_env(kit)
+    if a.fullflash or a.flasher_only or a.ram_only:
+        # Hardware kit paths are local to its owner. Only explicit resource overrides apply.
+        for key in list(env):
+            if key.startswith(image_files.DUMPS) or key == 'FW89_SGOLD_DUMPS':
+                if a.fullflash or key not in os.environ:
+                    del env[key]
+    if a.fullflash:
+        env[f'FW89_FULLFLASH_{boards[0].upper()}'] = str(a.fullflash)
     env['FW89_KIT_REV'] = rev
     if a.unsaved_layout:
         env['FW89_UNSAVED_LAYOUT'] = '1'
@@ -557,7 +577,7 @@ def main():
     say(f'FW89 {rev}, boards {" ".join(boards)}, kit {kit}')
 
     images = {i: p for i, p in FLASH_IMAGES.items() if set(p) & set(boards)}
-    if not a.loader_only:
+    if not (a.loader_only or a.flasher_only or quick):
         for b in boards:
             base(env, b)
 

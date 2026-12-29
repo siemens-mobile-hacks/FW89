@@ -137,15 +137,21 @@ def _array(name, data):
 
 
 def generate(base, out, log=lambda line: None):
-    """Write OUT/fw89_audio.h with the resources of the owner's backup BASE, without which there is no
-    MIDI bank (D118), route or DSP stream, and the other phones' streams that collect() finds."""
-    if base is None:
-        raise ValueError('the S65/S66 image needs the route, DSP stream and MIDI bank of a stock '
-                         'S66 fullflash: set FW89_FULLFLASH_S66 (or FW89_AUDIO_S66) to it')
+    """Bundle the checked S66 resources from a supplied backup or the vendor assets."""
+    if __package__ == 'tools.sgold':
+        from ..stock_resources import srt_tones, vendor
+    else:
+        from stock_resources import srt_tones, vendor
     header = Path(out) / 'fw89_audio.h'
-    data = Path(base).read_bytes()
-    plan(data)
-    payload = MARKER + resources(data)
+    if base is None:
+        payload = MARKER + resources(vendor('s66.audio'), 0)
+        # The E71 index already contains the identical, hash-checked table (S2, G9).
+        srt = srt_tones(vendor('e71.f89s'))[-1]
+    else:
+        data = Path(base).read_bytes()
+        plan(data)
+        payload = MARKER + resources(data)
+        srt = tones(data)
     lines = ['/* SPDX-License-Identifier: MIT */', '#pragma once', '#include <stdint.h>',
              'extern const uint8_t fw89_s66_audio[];']
     offset = len(MARKER)
@@ -154,10 +160,6 @@ def generate(base, out, log=lambda line: None):
                   f'#define FW89_AUDIO_{name.upper()}_SIZE {end - start}']
         offset += end - start
     found = collect()
-    if __package__ == 'tools.sgold':
-        from ..stock_resources import vendor
-    else:
-        from stock_resources import vendor
     for phone in ('s65', 'cx75', 'c6v'):
         digest = R65_DSP_STREAM[phone]
         if digest not in found:
@@ -169,7 +171,6 @@ def generate(base, out, log=lambda line: None):
         log(text)
     others = STREAMS_MARKER + struct.pack('<H', len(found)) + b''.join(found[sha] for sha in sorted(found))
     head = len(STREAMS_MARKER) + 2
-    srt = tones(data)
     lines += ['extern const uint8_t fw89_dsp_streams[];',
               f'#define FW89_DSP_STREAMS (fw89_dsp_streams + {head})',
               f'#define FW89_DSP_STREAMS_SIZE {len(others) - head}',
