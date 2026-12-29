@@ -122,7 +122,7 @@ FW89/
   | `sgold2-240x320` | `240x320` | EL71, E71 |
   | `sgold2-132x176` | `132x176` | S75, S68, C81 |
 
-  The SGOLD phones (S66, S65 and their relatives) have an image of their own, `sgold-132x176`, which
+  The SGOLD phones (S66, S65 and their relatives) have an image of their own, `sgold`, which
   `tools/fw89.py` builds ([sgold-port.md](sgold-port.md)).
 - **boardgen** (`tools/boardgen`, Python):
   - resolves `extends` and merges the bsp TOML with the overlay;

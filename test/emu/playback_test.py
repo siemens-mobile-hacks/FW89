@@ -591,7 +591,7 @@ def main():
     if not os.environ.get(var):
         print(f'skipped {a.board}: {var} not set')
         return 77
-    target = 'sgold-132x176' if a.board in SGOLD else a.board
+    target = 'sgold' if a.board in SGOLD else a.board
     if not a.no_memory_timing:
         os.environ['PMB887X_MEMORY_TIMING'] = '1'
     fw89 = [sys.executable, ROOT / 'tools/fw89.py']

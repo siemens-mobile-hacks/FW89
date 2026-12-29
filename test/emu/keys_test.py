@@ -192,7 +192,7 @@ def role_keys(board):
     """{role: QEMU key} of the phone: its board table's, or the SGOLD image's (gen/board.c)."""
     if board in SGOLD2:
         return qemu_keys(board, tomllib.loads((ROOT / f'boards/{board}.toml').read_text())['keys'])
-    text = (ROOT / 'build/sgold-132x176/gen/board.c').read_text()
+    text = (ROOT / 'build/sgold/gen/board.c').read_text()
     text = text[text.index(f'.name = "{board}"'):]
     roles = re.findall(r'\[FW89_ROLE_(\w+)\] = FW89_KEY_(\w+)', text[:text.index('.key_name')])
     return {role.lower(): SGOLD_KEYS[key] for role, key in roles}
@@ -208,7 +208,7 @@ def main():
     if not base:
         print(f'skipped {a.board}: FW89_FULLFLASH_{a.board.upper()} not set')
         return 77
-    target = 'sgold-132x176' if a.board in SGOLD else a.board
+    target = 'sgold' if a.board in SGOLD else a.board
     if not a.no_build:
         run(sys.executable, 'tools/fw89.py', 'build', '--board', target)
     keys = Keys(a.board, a.name or f'keys-{a.board}')

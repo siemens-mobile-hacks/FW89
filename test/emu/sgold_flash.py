@@ -23,7 +23,7 @@ sys.path[:0] = [str(ROOT), str(ROOT / 'tools'), str(ROOT / 'test/emu')]
 from phone_smoke import make_disk  # noqa: E402
 from tools.sgold.full import package  # noqa: E402
 
-IMAGE = ROOT / 'build/sgold-132x176/fw89-sgold-132x176.img'
+IMAGE = ROOT / 'build/sgold/fw89-sgold.img'
 DEVICES = {'cf75': 'siemens-cf75+spansion-dyb'}
 COMMANDS = (('flash-refuse', r'flash-refuse: (OK|FAIL)[^\n]*\n', 60),
             ('rww 5', r'(rww: ops [^\n]*(OK|FAIL)|fs: FAIL[^\n]*)\r?\n', 300),
@@ -47,7 +47,7 @@ def main():
         print(f'skipped {a.board}: FW89_FULLFLASH_{a.board.upper()} not set')
         return 0
     if not a.no_build:
-        subprocess.run([sys.executable, 'tools/fw89.py', 'build', '--board', 'sgold-132x176'],
+        subprocess.run([sys.executable, 'tools/fw89.py', 'build', '--board', 'sgold'],
                        cwd=ROOT, check=True)
     name = a.name or f'sgold-flash-{a.board}'
     work = ROOT / 'build/check' / name

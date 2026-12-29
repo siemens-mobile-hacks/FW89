@@ -147,7 +147,7 @@ class Targets(unittest.TestCase):
         self.assertEqual(len({t.output for t in everything}), len(everything))
         self.assertEqual({t.output for t in everything}, {t.output for t in targets.targets()})
         self.assertEqual([t.output[0] for t in targets.chosen(['firmware'])],
-                         ['sgold2-240x320', 'sgold2-132x176', 'sgold-132x176'])
+                         ['sgold2-240x320', 'sgold2-132x176', 'sgold'])
         self.assertEqual(sum(len(targets.chosen([s])) for s in targets.SETS), len(everything))
         with self.assertRaises(ValueError):
             targets.chosen(['nope'])

@@ -212,7 +212,7 @@ def main():
         sys.exit(f'cut_format_test: set FW89_FULLFLASH_{a.board.upper()} or --base')
     if not a.no_build:
         if a.board == 's66':
-            run([sys.executable, str(ROOT / 'tools/fw89.py'), 'build', '--board', 'sgold-132x176'])
+            run([sys.executable, str(ROOT / 'tools/fw89.py'), 'build', '--board', 'sgold'])
         else:
             run([sys.executable, str(ROOT / 'tools/fw89.py'), 'build', '--board', a.board])
     name = a.name or f'cut-format-{a.board}'
@@ -230,7 +230,7 @@ def main():
             sys.path.insert(0, str(ROOT))
             from tools.sgold.full import package
             flash = Path(tmp) / 'flash.bin'
-            image = (ROOT / 'build/sgold-132x176/fw89-sgold-132x176.img').read_bytes()
+            image = (ROOT / 'build/sgold/fw89-sgold.img').read_bytes()
             package('s66', Path(base).read_bytes(), image, flash)
             cut_s66(flash)
             args = ['--rw', '--sim', 'none']

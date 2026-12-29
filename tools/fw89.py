@@ -3,7 +3,7 @@
 """FW89's build front end (doc/development.md, "Building FW89").
 
   tools/fw89.py build firmware|ram|bringup|all [--board B ...] [--parallel N] [--fresh]
-  tools/fw89.py build --board el71|e71|sgold2-240x320|s75|s68|c81|sgold2-132x176|s66|sgold-132x176 [--config fw89|nsh|bare]
+  tools/fw89.py build --board el71|e71|sgold2-240x320|s75|s68|c81|sgold2-132x176|s66|sgold [--config fw89|nsh|bare]
                       [--fresh] [-v] [--ram]
   tools/fw89.py apps --board B --apps-out PATTERN [--apps-b-out FILE]
   tools/fw89.py flash --board B [--config C] [--base FULLFLASH] [--data-dir DIR | --blank-data] [--out FILE]
@@ -30,7 +30,7 @@ build (config fw89, the default), following doc/development.md:
      warning that says how far over it is and where the apps area then starts.
   6. SGOLD2 builds with embedded audio publish one FW89_<PHONE>_From_0008.bin
      under each matching phone's OUT. Keep these local files private.
-     A default firmware build includes the full S66 (sgold-132x176).
+     A default firmware build includes the full S66 (sgold).
 flash and run give /data an empty volume, what FW89's own format writes
 (build/data-empty/, made by mksieffs once and reused), or the files of --data-dir; with
 --blank-data the data region stays erased and the phone formats it on first boot.
@@ -53,13 +53,13 @@ build/<board>/gen-bare, build/<board>-ram/gen), never in a phone's view.
 On S66, --config nsh requires --ram and produces build/s66-ram-nsh/nuttx-nsh.bin, a display,
 keypad and serial diagnostic with no NOR driver (D90). S66's default graphical diagnostic produces
 build/s66/fw89-s66.img for tools/sgold/package.py on disposable emulator copies only. With --ram
-the cable image is build/s66-ram/fw89-s66.bin. The separate --board sgold-132x176 builds the
-S66 application image under build/sgold-132x176 and a portable FW89-s66-Flasher.zip
+the cable image is build/s66-ram/fw89-s66.bin. The separate --board sgold builds the
+S66 application image under build/sgold and a portable FW89-s66-Flasher.zip
 in flasher/s66 beneath it. With FW89_FULLFLASH_S66, private install and undo files go
 next to the archive (doc/s66-flasher.md). Use flash --board s66 to overlay
 it on a stock S66 emulator copy. This preserves the existing filesystems and requires a
 new output path (doc/sgold-port.md). With --ram it makes the S66 application cable image in
-build/sgold-132x176-ram/fw89-s66.bin, which bundles the same resources. Neither reads audio data from the phone's flash.
+build/sgold-ram/fw89-s66.bin, which bundles the same resources. Neither reads audio data from the phone's flash.
 It has phoneME's CLDC 1.1 VM with javad (services/java), FW89's host of it (D61):
 tools/java/build_phoneme.py builds the VM into OUT/phoneme first (it needs JDK 8, a 32-bit host
 gcc and the arm-none-eabi toolchain); FW89_PHONEME_PREBUILT=DIR takes a finished VM output of
@@ -617,7 +617,7 @@ def build_export(out, board, cfg, gen, fresh, jobs, logfile, incremental):
     if not head.exists() or not filecmp.cmp(nuttx / 'arch/arm/src/head.o', head, shallow=False):
         shutil.copyfile(nuttx / 'arch/arm/src/head.o', head)
     # Images with an apps area; the S66's boot code in .text is smaller.
-    slots = None if RAM or board == 's66' else 0x4000 if board == 'sgold-132x176' else 0x10000
+    slots = None if RAM or board == 's66' else 0x4000 if board == 'sgold' else 0x10000
     ldscript = preprocess_ldscript(export, tree / 'ld.script', slots)
 
     if incremental:
@@ -627,7 +627,7 @@ def build_export(out, board, cfg, gen, fresh, jobs, logfile, incremental):
 
 def build_fw89(board, fresh, jobs):
     shell = board == 's66'
-    full = board == 'sgold-132x176'
+    full = board == 'sgold'
     if not shell and not (full and RAM) and TELEPHONY and not (OSMOCOM_SRC / 'libosmocore/src/core/msgb.c').exists():
         raise BuildError('no Osmocom sources: run tools/telephony/fetch_osmocom.py first')
     out = out_dir(board)
@@ -1077,8 +1077,8 @@ def cmd_build(a):
     done = set()
     for board in a.board:
         t0 = time.monotonic()
-        if board == 'sgold-132x176' and a.config != 'fw89':
-            raise BuildError('sgold-132x176 requires the fw89 configuration')
+        if board == 'sgold' and a.config != 'fw89':
+            raise BuildError('sgold requires the fw89 configuration')
         if board == 's66' and a.config == 'nsh' and not RAM:
             raise BuildError('S66: use --config bare or --ram')
         if board in SHARED_IMAGES and (a.config != 'fw89' or RAM):
@@ -1092,7 +1092,7 @@ def cmd_build(a):
                     build_nsh(board, a.fresh, a.jobs)
         elif a.config == 'bare':
             build_bare(board)
-        elif RAM or board in ('s66', 'sgold-132x176'):
+        elif RAM or board in ('s66', 'sgold'):
             with made(board, a.fresh) as needed:
                 if needed:
                     build_fw89(board, a.fresh, a.jobs)
@@ -1356,7 +1356,7 @@ def default_apps_b(image, packages):
 def cmd_apps(a):
     """Package the installed image's apps without constructing an emulator flash."""
     board = a.board
-    image = 'sgold-132x176' if board == 's66' else image_for(board)
+    image = 'sgold' if board == 's66' else image_for(board)
     img = image_path(image, 'fw89')
     packages = default_packages(image)
     try:
@@ -1401,14 +1401,14 @@ def cmd_flash(a):
         raise BuildError('S66 fullflash requires fw89 and preserves stock data')
     for board in a.board:
         if board == 's66':
-            out = out_dir('sgold-132x176')
-            image = out / 'fw89-sgold-132x176.img'
+            out = out_dir('sgold')
+            image = out / 'fw89-sgold.img'
             if not image.is_file():
-                raise BuildError('S66: run fw89.py build --board sgold-132x176 first')
+                raise BuildError('S66: run fw89.py build --board sgold first')
             target = (a.out or out / 'flash.bin').resolve()
             base = base_for(board, a.base)
             packages = [*(a.package or ()),
-                        *([] if a.no_default_packages else default_packages('sgold-132x176'))]
+                        *([] if a.no_default_packages else default_packages('sgold'))]
             apps = apps_image.file_name(a.apps_out, 1, SGOLD_APPS_START) if a.apps_out else None
             check_outputs([target, apps], [base, image, *packages])
             target.parent.mkdir(parents=True, exist_ok=True)
@@ -1513,7 +1513,7 @@ def main():
 
     def common(sp, multi_board=True, config=True, images=False, extra_boards=()):
         if multi_board:
-            choices = BOARDS + (tuple(SHARED_IMAGES) + ('s66', 'sgold-132x176') if images else extra_boards)
+            choices = BOARDS + (tuple(SHARED_IMAGES) + ('s66', 'sgold') if images else extra_boards)
             sp.add_argument('--board', choices=choices, action='append',
                             help=', '.join(choices) + ' (repeatable; default: ' + ', '.join(BOARDS) + ')')
         else:
@@ -1616,7 +1616,7 @@ def main():
     if a.cmd != 'run' and not a.board and not getattr(a, 'sets', None):
         a.board = list(BOARDS)
         if a.cmd == 'build' and CONFIG == 'fw89' and not RAM:
-            a.board.append('sgold-132x176')
+            a.board.append('sgold')
     # scripts/check.sh builds what its emulator tests share before they run in parallel.
     if os.environ.get('FW89_CHECK_PARALLEL') and (
             a.cmd in ('build', 'clean') or (a.cmd == 'run' and not a.no_build) or

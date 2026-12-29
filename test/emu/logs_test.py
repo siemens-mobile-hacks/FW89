@@ -38,7 +38,7 @@ make the stock erase or compact it).
 --spansion (S75, C81): the same on the phone with a Spansion flash, every sector protected at power-up,
 with the stock's volumes and EXIT log as installing leaves them.
 
-SGOLD (--board s66|s65|c75|sk65, D117): the release sgold-132x176 image on the board's stock. It has no
+SGOLD (--board s66|s65|c75|sk65, D117): the release sgold image on the board's stock. It has no
 console, so the faults come in through the emulator's gdb server at a key press (a data abort on
 the UI thread; every watchdog client's timeout cut to 1 ms), and EXIT is read from the flash file: the
 first start's firmware info and turn-off behind the stock's own records, two crashes
@@ -688,8 +688,8 @@ def check(a, base, name):
 # --- SGOLD (D117): the image has no console; faults come in through the emulator's gdb
 # server, and EXIT is read from the flash file. ---------------------------------------------------
 
-SG_OUT = ROOT / 'build/sgold-132x176'
-SG_ELF = SG_OUT / 'fw89-sgold-132x176.elf'
+SG_OUT = ROOT / 'build/sgold'
+SG_ELF = SG_OUT / 'fw89-sgold.elf'
 GDB_PORT = 1234
 # A press of a role key draws through input_role_name() on the UI thread (port_nuttx.c ks_key).
 GDB_BREAK = 'input_role_name'
@@ -788,7 +788,7 @@ def check_sgold(a, base, name):
     sys.path.insert(0, str(ROOT))
     from tools.sgold.full import package
     if not a.no_build:
-        run(FW89 + ['build', '--board', 'sgold-132x176'])
+        run(FW89 + ['build', '--board', 'sgold'])
     flash = SG_OUT / f'flash-{name}.bin'
     flash.unlink(missing_ok=True)
     package(a.board, Path(base).read_bytes(), SG_ELF.with_suffix('.img').read_bytes(), flash)

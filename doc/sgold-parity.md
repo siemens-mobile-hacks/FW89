@@ -1,6 +1,6 @@
 # What SGOLD phones don't have yet
 
-The gaps between FW89 on the SGOLD phones (PMB8875, image `sgold-132x176`) and on the SGOLD2 phones
+The gaps between FW89 on the SGOLD phones (PMB8875, image `sgold`) and on the SGOLD2 phones
 (EL71, E71, S75, S68, C81). The rule is [D117](decisions.md): SGOLD images get everything their hardware
 and stock allow, new work lands on both families together, and an exception names its reason here.
 What isn't listed is the same on both. A gap that closes is removed from this list; its number isn't
@@ -100,4 +100,4 @@ SIM start. The DSP starts with the first sound, which keeps the cable's clock un
 | `fw89` commands for SGOLD2's own chips | the chips aren't there |
 
 The debug console and the NSH shell exist on the installed image
-(`tools/fw89.py build --board sgold-132x176`).
+(`tools/fw89.py build --board sgold`).

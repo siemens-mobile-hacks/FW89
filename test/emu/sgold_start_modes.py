@@ -234,7 +234,7 @@ def alarm_on_data(flash, phone):
     flash.write_bytes(data)
     tree, blocks, out = (flash.with_name(n) for n in ('tree', 'blocks', 'volume.bin'))
     tree.mkdir()
-    shutil.copy(ROOT / 'build/sgold-132x176/packages/alarm.elf', tree)
+    shutil.copy(ROOT / 'build/sgold/packages/alarm.elf', tree)
     blocks.write_text(''.join(f'{at:x}\n' for at in offsets))
     env = {k: v for k, v in os.environ.items() if not k.startswith('SIEFFSIMG_')}
     env.update(SIEFFSIMG_MAP=str(blocks), SIEFFSIMG_SGOLD_OUT=str(out))
@@ -277,12 +277,12 @@ def main():
     parser.add_argument('--shots', type=Path, help='folder for the charging and alarm screens')
     args = parser.parse_args()
     if not args.no_build:
-        run(sys.executable, 'tools/fw89.py', 'build', '--board', 'sgold-132x176')
+        run(sys.executable, 'tools/fw89.py', 'build', '--board', 'sgold')
     if not os.environ.get('FW89_FULLFLASH_' + args.phone.upper()):
         print(f'skipped: FW89_FULLFLASH_{args.phone.upper()} not set')
         sys.exit(77)
     base = Path(os.environ['FW89_FULLFLASH_' + args.phone.upper()]).read_bytes()
-    image = (ROOT / 'build/sgold-132x176/fw89-sgold-132x176.img').read_bytes()
+    image = (ROOT / 'build/sgold/fw89-sgold.img').read_bytes()
     with tempfile.TemporaryDirectory(dir=ROOT / 'build') as tmp:
         flash = Path(tmp) / 'test.bin'
         package(args.phone, base, image, flash)

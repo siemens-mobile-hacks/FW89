@@ -447,8 +447,8 @@ The calibration is described in [gsm.md](gsm.md#radio-and-calibration).
 
 ## SGOLD phones
 
-`python3 tools/fw89.py build --board sgold-132x176 --ram` makes
-`build/sgold-132x176-ram/fw89-s66.bin` (`s66/fw89-s66-app.bin` in the kit), a RAM payload with
+`python3 tools/fw89.py build --board sgold --ram` makes
+`build/sgold-ram/fw89-s66.bin` (`s66/fw89-s66-app.bin` in the kit), a RAM payload with
 the reduced set of apps and services listed in [sgold-parity.md](sgold-parity.md).
 It starts on every SGOLD phone FW89 has a board for, and stops on others. The loader measures the
 SDRAM: with 8 MiB it leaves CS1 = A8000041 and SDRMCON = 0087CFFF plus the column width, with 16 MiB

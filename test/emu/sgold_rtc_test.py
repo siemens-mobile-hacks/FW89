@@ -93,16 +93,16 @@ def main():
     parser.add_argument('--ram', action='store_true')
     args = parser.parse_args()
     if not args.no_build:
-        run(sys.executable, 'tools/fw89.py', 'build', '--board', 'sgold-132x176',
+        run(sys.executable, 'tools/fw89.py', 'build', '--board', 'sgold',
             *(['--ram'] if args.ram else []))
     base = Path(os.environ['FW89_FULLFLASH_S66'])
     with tempfile.TemporaryDirectory(dir=ROOT / 'build') as tmp:
         flash = Path(tmp) / f'{args.name}.bin'
         if args.ram:
             shutil.copyfile(base, flash)
-            exercise(args.name, flash, ROOT / 'build/sgold-132x176-ram/fw89-s66.bin')
+            exercise(args.name, flash, ROOT / 'build/sgold-ram/fw89-s66.bin')
         else:
-            image = (ROOT / 'build/sgold-132x176/fw89-sgold-132x176.img').read_bytes()
+            image = (ROOT / 'build/sgold/fw89-sgold.img').read_bytes()
             package('s66', base.read_bytes(), image, flash)
             exercise(args.name, flash)
     print(f'PASS S66 {"RAM boot " if args.ram else ""}time set in Settings survives a reset')

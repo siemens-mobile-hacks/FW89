@@ -310,7 +310,7 @@ def main():
     if args.board != 's66' and args.ram:
         parser.error('--ram is for the S66')
     if not args.no_build:
-        run(sys.executable, 'tools/fw89.py', 'build', '--board', 'sgold-132x176',
+        run(sys.executable, 'tools/fw89.py', 'build', '--board', 'sgold',
             *(['--ram'] if args.ram else []))
     base = args.base or os.environ.get(f'FW89_FULLFLASH_{args.board.upper()}')
     if not base:
@@ -318,12 +318,12 @@ def main():
         sys.exit(77)
     control = Path(base).read_bytes()
     if args.unknown:
-        image = (ROOT / 'build/sgold-132x176/fw89-sgold-132x176.img').read_bytes()
+        image = (ROOT / 'build/sgold/fw89-sgold.img').read_bytes()
         with tempfile.TemporaryDirectory(dir=ROOT / 'build') as directory:
             unknown(args.name, Path(directory), tones(Path(directory), control), image)
         return
-    ram = ROOT / 'build/sgold-132x176-ram/fw89-s66.bin' if args.ram else None
-    image = None if ram else (ROOT / 'build/sgold-132x176/fw89-sgold-132x176.img').read_bytes()
+    ram = ROOT / 'build/sgold-ram/fw89-s66.bin' if args.ram else None
+    image = None if ram else (ROOT / 'build/sgold/fw89-sgold.img').read_bytes()
     # The bank, route and stream are the image's or payload's own: erased in the control, they
     # must not be missed.
     if not audio.embedded(ram.read_bytes() if ram else image):

@@ -99,9 +99,9 @@ def main():
     parser.add_argument('--record', action='store_true')
     args = parser.parse_args()
     if not args.no_build:
-        run(sys.executable, 'tools/fw89.py', 'build', '--board', 'sgold-132x176')
+        run(sys.executable, 'tools/fw89.py', 'build', '--board', 'sgold')
     base = Path(os.environ['FW89_FULLFLASH_S66']).read_bytes()
-    image = (ROOT / 'build/sgold-132x176/fw89-sgold-132x176.img').read_bytes()
+    image = (ROOT / 'build/sgold/fw89-sgold.img').read_bytes()
     with tempfile.TemporaryDirectory(dir=ROOT / 'build') as tmp:
         flash = Path(tmp) / 'test.bin'
         package('s66', base, image, flash)

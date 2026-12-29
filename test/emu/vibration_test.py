@@ -43,9 +43,9 @@ class SgoldPhone(Phone):
 def sgold_flash(board, work, data, flash):
     """The image and its packages on the phone's fullflash, with DATA on its disk."""
     base = Path(os.environ[f'FW89_FULLFLASH_{board.upper()}']).read_bytes()
-    image = ROOT / 'build/sgold-132x176/fw89-sgold-132x176.img'
+    image = ROOT / 'build/sgold/fw89-sgold.img'
     package(board, with_files(work, base, data), image.read_bytes(), flash)
-    fw89.write_sgold_apps(image, flash, None, fw89.default_packages('sgold-132x176'))
+    fw89.write_sgold_apps(image, flash, None, fw89.default_packages('sgold'))
 
 
 def pulses(writes):
@@ -138,7 +138,7 @@ def main():
     args = parser.parse_args()
     sgold = args.board == 's66'
     fw = [sys.executable, str(ROOT / 'tools/fw89.py')]
-    opts = ['--board', 'sgold-132x176' if sgold else args.board]
+    opts = ['--board', 'sgold' if sgold else args.board]
     if not args.no_build:
         run(fw + ['build'] + opts)
     phone = SgoldPhone(args.name, args.board) if sgold else Phone(args.name, args.board, None)

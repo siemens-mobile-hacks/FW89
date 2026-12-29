@@ -66,10 +66,7 @@ RAM89_BOARDS = ('el71', 's75', 's68')
 RAM_BOARDS = (*RAM89_BOARDS, 's66')
 # The first phone supplies the shared apps layout.
 FLASH_IMAGES = {'sgold2-240x320': ('e71', 'el71'), 'sgold2-132x176': ('s75', 's68', 'c81'),
-                'sgold-132x176': ('s66',)}
-# SGOLD spans several panel sizes. Keep the existing build and install paths.
-IMAGE_NAMES = {i: 'sgold' if i == 'sgold-132x176' else i for i in FLASH_IMAGES}
-IMAGE_TARGETS = {IMAGE_NAMES[i]: phones for i, phones in FLASH_IMAGES.items()}
+                'sgold': ('s66',)}
 CARD_VKP = {'el71': 'EL71v45-fw89-sdboot.vkp', 's75': 'S75v47-fw89-sdboot.vkp'}
 TEST_TIMEOUT = 1200
 # The combined RAM walk fills the volume three times. Its phone-time deadlines
@@ -162,22 +159,21 @@ def commit():
 
 
 def build_firmware(image, logs, env):
-    name = IMAGE_NAMES[image]
-    say(f'{name}: building firmware')
+    say(f'{image}: building firmware')
     log = logs / f'build-{image}.log'
-    if run([sys.executable, 'tools/fw89.py', 'build', '--board', image], log, env, progress=name):
+    if run([sys.executable, 'tools/fw89.py', 'build', '--board', image], log, env, progress=image):
         raise KitError(f'{image}: build failed, see {log}')
 
 
 def build_ram(board, logs, env, sdcard):
     say(f'{board}: build ram')
     log = logs / f'build-{board}-ram.log'
-    target = 'sgold-132x176' if board == 's66' else board
+    target = 'sgold' if board == 's66' else board
     cmd = [sys.executable, 'tools/fw89.py', 'build', '--board', target, '--ram']
     if run(cmd, log, env, progress=f'{board} RAM'):
         raise KitError(f'{board}: build ram failed, see {log}')
     if board == 's66':
-        ram = ROOT / 'build/sgold-132x176-ram/fw89-s66.bin'
+        ram = ROOT / 'build/sgold-ram/fw89-s66.bin'
         files = {'s66/fw89-s66-app.bin': ram}
     else:
         ram = ROOT / f'build/{board}-ram/fw89-{board}.bin'
@@ -209,7 +205,7 @@ def build_flash(image, phones, out, logs, env):
     stage = out / 'flash' / image
     shutil.rmtree(stage, ignore_errors=True)
     stage.mkdir(parents=True)
-    if image == 'sgold-132x176':
+    if image == 'sgold':
         apps, apps_b = out / f'{image}-apps.bin', out / f'{image}-apps-b.bin'
         apps_log = log.with_name(f'apps-{image}.log')
         failed = run([*fw, 'apps', '--board', 's66', '--apps-out', str(apps),
@@ -491,7 +487,7 @@ def install_flash(kit, image, files):
     """Replace flasher/<image>'s install files (the drivers and INSTALL.md there stay)."""
     folder = kit / 'flasher' / image
     folder.mkdir(parents=True, exist_ok=True)
-    if image == 'sgold-132x176':
+    if image == 'sgold':
         shutil.rmtree(folder / 's66', ignore_errors=True)
     install(kit, files)
     for pattern in ('FW89_*_From_*.bin', 'FW89-*_From_*.bin', 'FW89-*.upd89', 'FW89-*.pkg89'):
@@ -534,9 +530,9 @@ def write_report(kit, rev, report, done):
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split('\n')[0])
     ap.add_argument('--kit', type=Path, default=ROOT.parent / 'FW89-hw')
-    ap.add_argument('--image', action='append', choices=IMAGE_TARGETS, type=str.lower, dest='targets',
+    ap.add_argument('--image', action='append', choices=FLASH_IMAGES, type=str.lower, dest='targets',
                     help='select a firmware image (repeat for more, default all). sgold covers every SGOLD display size')
-    ap.add_argument('--board', action='append', choices=(*BOARDS, *IMAGE_TARGETS), type=str.lower,
+    ap.add_argument('--board', action='append', choices=(*BOARDS, *FLASH_IMAGES), type=str.lower,
                     dest='targets', metavar='PHONE', help='limit hardware kit outputs to a specific phone')
     ap.add_argument('--fullflash', type=Path, metavar='PATH',
                     help='optional backup for one phone (detect model unless --board is given)')
@@ -555,14 +551,14 @@ def main():
     ap.add_argument('--jobs', '-j', type=int, default=BUILD_JOBS,
                     help='concurrent target builds (default %(default)s)')
     a = ap.parse_args()
-    boards = [b for target in a.targets or [] for b in IMAGE_TARGETS.get(target, (target,))]
+    boards = [b for target in a.targets or [] for b in FLASH_IMAGES.get(target, (target,))]
     if a.fullflash:
         if len(a.targets or []) > 1:
             ap.error('--fullflash takes one phone')
         a.fullflash = a.fullflash.expanduser().resolve()
         if not a.fullflash.is_file():
             ap.error(f'{a.fullflash}: no such file')
-        if not boards or a.targets[0] in IMAGE_TARGETS:
+        if not boards or a.targets[0] in FLASH_IMAGES:
             phone = detect_board(a.fullflash, ap)
             if boards and phone not in boards:
                 ap.error(f'{phone} does not use {a.targets[0]}')
@@ -588,7 +584,7 @@ def main():
     say(f'Output directory: {output}')
     if not (a.loader_only or focused):
         for image in images:
-            say(f'{IMAGE_NAMES[image]} install files: {output / "flasher" / image}')
+            say(f'{image} install files: {output / "flasher" / image}')
     rev = commit()
     env = load_env(kit)
     if a.fullflash or a.flasher_only or a.ram_only:
@@ -606,7 +602,7 @@ def main():
     logs = out / 'logs'
     shutil.rmtree(logs, ignore_errors=True)
     logs.mkdir(parents=True)
-    say(f'FW89 {rev}, images {", ".join(IMAGE_NAMES[i] for i in images)}')
+    say(f'FW89 {rev}, images {", ".join(images)}')
     if not (a.loader_only or a.flasher_only or quick):
         for b in boards:
             base(env, b)
@@ -674,7 +670,7 @@ def main():
                     continue
                 image = shared[job]
                 job.result()
-                say(f'{IMAGE_NAMES[image]}: packaging install and update files')
+                say(f'{image}: packaging install and update files')
                 paths = build_flash(image, images[image], out, logs, env)
                 built[image] = paths
                 if early:

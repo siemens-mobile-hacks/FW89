@@ -23,6 +23,7 @@ int main(void) {
 	struct catalog c;
 	char apps[] = "{\"schema\":1,\"total\":12,\"apps\":[{" FILE_FIELDS(
 	        ".pkg89") ",\"icon\":87,\"title\":\"Demo\",\"description\":\"hello\\nworld\","
+	                  "\"screens\":[\"240x320\"],"
 	                  "\"screenshots\":[\"/files/" HASH ".png\"]}]}";
 	assert(!fw89_catalog_read(&c, apps, strlen(apps), "sgold2-240x320", "EL71", false));
 	assert(c.count == 1 && c.total == 12 && c.items[0].file.size == 3027118);

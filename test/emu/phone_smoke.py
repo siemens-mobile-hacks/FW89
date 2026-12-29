@@ -264,7 +264,7 @@ class Smoke:
 def install(board, base, out, flash):
     """FW89 on a copy of BASE, as the kit's flasher writes it."""
     if board in SGOLD:
-        full.package(board, base.read_bytes(), (out / 'fw89-sgold-132x176.img').read_bytes(), flash)
+        full.package(board, base.read_bytes(), (out / 'fw89-sgold.img').read_bytes(), flash)
         return
     flashmap = out / 'gen/flashmap.json'
     run(FW89IMG, 'build-flash', '--flashmap', flashmap, '--base', base, '--image',
@@ -304,7 +304,7 @@ def main():
     if not base:
         print(f'skipped {args.board}: FW89_FULLFLASH_{args.board.upper()} not set')
         return 77
-    target = 'sgold-132x176' if args.board in SGOLD else args.board
+    target = 'sgold' if args.board in SGOLD else args.board
     if not args.no_build:
         run(sys.executable, 'tools/fw89.py', 'build', '--board', target)
     out = ROOT / 'build' / target

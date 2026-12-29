@@ -11,8 +11,8 @@ backup on a second device. Do not use another handset's backup.
 
 ## Build outputs
 
-`python3 tools/fw89.py build --board sgold-132x176` publishes
-`build/sgold-132x176/flasher/s66/FW89-s66-Flasher.zip`. The archive
+`python3 tools/fw89.py build --board sgold` publishes
+`build/sgold/flasher/s66/FW89-s66-Flasher.zip`. The archive
 contains FW89 (`fw89-s66.img`), its apps (`fw89-s66-apps.bin`), the offline tools, checksums and
 instructions. Extract it into a fresh directory and run `sha256sum -c SHA256SUMS` there. The commands
 below work there as in the source tree, with those two names for `image` and `apps`.
@@ -44,8 +44,8 @@ the undo files contain part of the original firmware.
 
 ```sh
 stock=/path/to/original-32MiB.bin
-image=build/sgold-132x176/fw89-sgold-132x176.img      # the archive's fw89-s66.img
-apps=build/sgold-132x176/apps.bin                     # the archive's fw89-s66-apps.bin
+image=build/sgold/fw89-sgold.img      # the archive's fw89-s66.img
+apps=build/sgold/apps.bin                     # the archive's fw89-s66-apps.bin
 python3 tools/fw89.py flash --board s66 --base "$stock" --apps-out "$apps"  # source tree only
 cmp "$stock" /path/to/second-read.bin
 python3 tools/sgold/flasher.py --base "$stock" --image "$image" --apps "$apps" --out private

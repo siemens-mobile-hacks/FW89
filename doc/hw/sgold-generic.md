@@ -1,6 +1,6 @@
 # SGOLD phones without a board (detected-generic)
 
-FW89's SGOLD image (`sgold-132x176`, header id `s66`) carries a
+FW89's SGOLD image (`sgold`, header id `s66`) carries a
 board for every SGOLD model seen in the owner's dumps (boards/images.toml
 "phones", tools/boardgen R65). A PMB8875 phone that matches none of them still
 starts; hal/src/boot/sgold.c builds its board at the first instruction that

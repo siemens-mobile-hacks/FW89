@@ -15,7 +15,7 @@ sys.path.insert(0, str(ROOT / 'tools/re'))
 import stock_restart as sr  # noqa: E402
 
 DUMPS = os.environ.get('FW89_STOCK_DUMPS')
-ELF = ROOT / 'build/sgold-132x176/updater/updater.elf'
+ELF = ROOT / 'build/sgold/updater/updater.elf'
 
 
 @unittest.skipUnless(importlib.util.find_spec('unicorn'),

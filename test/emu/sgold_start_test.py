@@ -31,7 +31,7 @@ from ramboot_test import FLASH_WRITE  # noqa: E402
 from sgold import contract, full, universal  # noqa: E402
 from sgold_shell import EMU, FAULT, require, run  # noqa: E402
 
-IMAGE = ROOT / 'build/sgold-132x176/fw89-sgold-132x176.img'
+IMAGE = ROOT / 'build/sgold/fw89-sgold.img'
 CASES = ('install', 'refused', 'alone', 'newer')
 HALF = 0x240000  # where the cut is: inside a sector of the body
 
@@ -190,7 +190,7 @@ def main():
         print(f'skipped: FW89_FULLFLASH_{args.board.upper()} not set')
         sys.exit(77)
     if not args.no_build:
-        run(sys.executable, 'tools/fw89.py', 'build', '--board', 'sgold-132x176')
+        run(sys.executable, 'tools/fw89.py', 'build', '--board', 'sgold')
     image, base = IMAGE.read_bytes(), Path(stock).read_bytes()
     full.validate_image(image)
     phone = Phone(args.board, args.name or f'sgold-start-{args.board}')

@@ -9,7 +9,7 @@ set -euo pipefail
 cd "$(git -C "$(dirname "$0")" rev-parse --show-toplevel)"
 
 python=.venv/bin/python
-images=(sgold2-240x320 sgold2-132x176 sgold-132x176)
+images=(sgold2-240x320 sgold2-132x176 sgold)
 builds=()
 for image in "${images[@]}"; do builds+=("build/$image"); done
 

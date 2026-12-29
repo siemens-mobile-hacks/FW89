@@ -10345,7 +10345,7 @@
 .text libfw89_app_market.a fetch.c.obj .text.trim 0x20f200 72
 .text libfw89_app_market.a market.c.obj .rodata 0x312a2c 36
 .text libfw89_app_market.a market.c.obj .rodata.bases 0x55c8ac 12
-.text libfw89_app_market.a market.c.obj .rodata.browse.str1 0x454c2c 80
+.text libfw89_app_market.a market.c.obj .rodata.browse.str1 0x581b8c 92
 .text libfw89_app_market.a market.c.obj .rodata.channel_build.str1 0x2f6674 20
 .text libfw89_app_market.a market.c.obj .rodata.channel_row.str1 0x2f591c 20
 .text libfw89_app_market.a market.c.obj .rodata.channels 0x312a14 24
@@ -10379,7 +10379,7 @@
 .text libfw89_app_market.a market.c.obj .rodata.transfer.str1 0x2f60fc 236
 .text libfw89_app_market.a market.c.obj .rodata.updates 0x3129a8 28
 .text libfw89_app_market.a market.c.obj .rodata.upload_confirmed.str1 0x2f6c20 16
-.text libfw89_app_market.a market.c.obj .text.browse 0x454b74 184
+.text libfw89_app_market.a market.c.obj .text.browse 0x581ab0 220
 .text libfw89_app_market.a market.c.obj .text.cancel 0x2f64c8 16
 .text libfw89_app_market.a market.c.obj .text.channel_build 0x2f6608 108
 .text libfw89_app_market.a market.c.obj .text.channel_row 0x20861c 80

@@ -22,7 +22,7 @@ def main():
     parser.add_argument('--no-build', action='store_true')
     args = parser.parse_args()
     if not args.no_build:
-        run(sys.executable, 'tools/fw89.py', 'build', '--board', 'sgold-132x176', '--ram')
+        run(sys.executable, 'tools/fw89.py', 'build', '--board', 'sgold', '--ram')
     work = ROOT / 'build/run' / f'{args.name}-input'
     work.mkdir(parents=True, exist_ok=True)
     flash = work / 'flash.bin'
@@ -32,7 +32,7 @@ def main():
     try:
         con = Console(args.name)
         errors = []
-        boot(args.name, ROOT / 'build/sgold-132x176-ram/fw89-s66.bin', 921600,
+        boot(args.name, ROOT / 'build/sgold-ram/fw89-s66.bin', 921600,
              'fw89_main: ui 0|PANIC|Assertion failed', 180, errors)
         require(not errors, str(errors))
         emu.phone_sleep(args.name, 3)

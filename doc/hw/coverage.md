@@ -40,7 +40,7 @@ How far each driver has been tried on a physical phone is in [driver-status.md](
 
 ## Phones with an FW89 image: SGOLD (PMB8875)
 
-One image, `sgold-132x176`, drives all sixteen; it finds the board, the bridge, the panel and the flash
+One image, `sgold`, drives all sixteen; it finds the board, the bridge, the panel and the flash
 layout at start. **A** is the ten phones of flash layout a.
 
 | Class | A: S66 S65 SP65 CX65 CX70 M65 C65 C6V C72 SL65 | C75, ME75 | CF75 | CX75, M75 | SK65 |

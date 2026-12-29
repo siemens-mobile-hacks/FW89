@@ -142,7 +142,7 @@ def main():
     parser.add_argument('--no-build', action='store_true')
     parser.add_argument('--only', help='comma-separated cases')
     args = parser.parse_args()
-    image = (ROOT / 'build/sgold-132x176/fw89-sgold-132x176.img').read_bytes()
+    image = (ROOT / 'build/sgold/fw89-sgold.img').read_bytes()
     dumps = {phone: fullflash(phone) for phone in sorted({c[0] for c in CASES.values()})}
     cases = [n for n in (args.only.split(',') if args.only else CASES) if dumps[CASES[n][0]]]
     if not cases:

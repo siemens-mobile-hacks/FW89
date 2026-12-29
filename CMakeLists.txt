@@ -58,7 +58,7 @@ add_compile_options("-fmacro-prefix-map=${from_out}/=build/${image}/" "-fmacro-p
 # their own diagnostics and fit in 8 MiB of RAM.
 set(CMAKE_BUILD_TYPE Firmware)
 set(CMAKE_C_FLAGS_FIRMWARE "-Os -g")
-if(NOT FW89_BOARD STREQUAL "s66" AND NOT (FW89_BOARD STREQUAL "sgold-132x176" AND FW89_RAMBOOT))
+if(NOT FW89_BOARD STREQUAL "s66" AND NOT (FW89_BOARD STREQUAL "sgold" AND FW89_RAMBOOT))
 	set(FW89_DIAGNOSTICS ON)
 	set(CMAKE_C_FLAGS_FIRMWARE "-Og -g -DFW89_DIAGNOSTICS=1 -DSIEGSM_DEBUG=1")
 endif()
@@ -119,7 +119,7 @@ function(fw89_add_layer dir layer)
 endfunction()
 set(FW89_ROOT_THIRD_PARTY "${FW89_ROOT}/third_party")
 
-if(FW89_BOARD MATCHES "^sgold2-" OR (FW89_BOARD STREQUAL "sgold-132x176" AND NOT FW89_RAMBOOT))
+if(FW89_BOARD MATCHES "^sgold2-" OR (FW89_BOARD STREQUAL "sgold" AND NOT FW89_RAMBOOT))
 	add_library(fw89_usb STATIC hal/src/usb/usb.c)
 	target_include_directories(fw89_usb PRIVATE hal/include hal/regs "${FW89_OUT}/gen"
 		third_party/bsp third_party/bsp/lib/gen platform/include)
@@ -134,7 +134,7 @@ function(fw89_add_layer_dirs pattern layer)
 	endforeach()
 endfunction()
 
-if(FW89_BOARD STREQUAL "sgold-132x176")
+if(FW89_BOARD STREQUAL "sgold")
 	add_compile_definitions(FW89_SGOLD_FULL=1)
 	set(FW89_SGOLD_FULL ON)
 	# With -Og it is larger than the SGOLD phones' 5.75 MiB for code (os/nuttx/boards/pmb887x/scripts/ld.script).

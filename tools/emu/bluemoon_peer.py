@@ -67,7 +67,7 @@ def make_flash(board, fullflash, out, data=None, apps=(), disk=False):
         return
     sys.path.insert(0, str(ROOT))
     from tools.sgold.full import package
-    image = ROOT / 'build/sgold-132x176/fw89-sgold-132x176.img'
+    image = ROOT / 'build/sgold/fw89-sgold.img'
     package(board, Path(fullflash).read_bytes(), image.read_bytes(), Path(out))
     if apps:
         sys.path.insert(0, str(ROOT / 'tools'))

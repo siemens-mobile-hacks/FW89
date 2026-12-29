@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: MIT */
-/* The SGOLD phones (S66, S65 and the others of the sgold-132x176 image): what the flash layout FW89
+/* The SGOLD phones (S66, S65 and the others of the sgold image): what the flash layout FW89
  * found leaves to an update, and their restart. */
 #include <string.h>
 

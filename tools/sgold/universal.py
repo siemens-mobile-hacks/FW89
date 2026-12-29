@@ -64,7 +64,7 @@ def check(base):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--image', type=Path, help='FW89 sgold-132x176 .img')
+    parser.add_argument('--image', type=Path, help='FW89 sgold .img')
     parser.add_argument('--apps', type=Path, help="layout A's apps file (fw89.py flash --apps-out)")
     parser.add_argument('--apps-b', type=Path, help="layouts B's apps file (fw89.py flash --apps-b-out)")
     parser.add_argument('--out', type=Path, help='folder for the files')

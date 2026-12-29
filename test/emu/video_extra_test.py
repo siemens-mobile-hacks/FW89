@@ -30,7 +30,7 @@ from emu import PhoneDeadline, phone_sleep  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[2]
 PY = sys.executable
-GEN = {'el71': 'sgold2-240x320', 's75': 'sgold2-132x176', 's66': 'sgold-132x176'}
+GEN = {'el71': 'sgold2-240x320', 's75': 'sgold2-132x176', 's66': 'sgold'}
 ANSI = re.compile(r'\x1b\[[0-9;]*m')
 BAD = re.compile(r'assert|unclaimed|PANIC|up_assert|wdt: .*(missed|late|ran out)')
 STATE = r'video: (\S+) (\w+) pos \d+ .* err (-?\d+) decoded (\d+) sound (\d)'
@@ -145,10 +145,10 @@ def main():
             from sgold_audio import with_files
             from tools import fw89
             from tools.sgold.full import package
-            image = build / 'fw89-sgold-132x176.img'
+            image = build / 'fw89-sgold.img'
             package('s66', bytes(with_files(tmp, Path(os.environ['FW89_FULLFLASH_S66']).read_bytes(), data)),
                     image.read_bytes(), flash)
-            fw89.write_sgold_apps(image, flash, None, [p for p in fw89.default_packages('sgold-132x176')
+            fw89.write_sgold_apps(image, flash, None, [p for p in fw89.default_packages('sgold')
                                                        if Path(p).stem != 'agave'])
         elif not run([PY, 'tools/fw89.py', 'flash', '--board', board, '--data-dir', data,
                       '--no-samples', '--out', flash]):

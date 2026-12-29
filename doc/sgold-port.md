@@ -4,7 +4,7 @@ FW89 on the phones with the PMB8875 (SGOLD): which models the image knows, what 
 each part is described. What these phones lack compared with the SGOLD2 phones is in
 [sgold-parity.md](sgold-parity.md); installing is in [sgold-install.md](sgold-install.md).
 
-One image, `sgold-132x176`, serves every model below and finds the phone at start from the
+One image, `sgold`, serves every model below and finds the phone at start from the
 bootcore's model text, the hardware straps and the flash chip
 ([hw/sgold-hwid.md](hw/sgold-hwid.md)). Another PMB8875 phone starts as "detected-generic" on a
 template ([hw/sgold-generic.md](hw/sgold-generic.md)). There is no common executable for PMB8875 and
@@ -81,8 +81,8 @@ coverage](hw/coverage.md)). On a phone no board knows, the battery can't be read
 ## Working in the emulator
 
 ```sh
-python3 tools/fw89.py build --board sgold-132x176            # installed image; adds the console
-python3 tools/fw89.py build --board sgold-132x176 --ram      # cable image
+python3 tools/fw89.py build --board sgold            # installed image; adds the console
+python3 tools/fw89.py build --board sgold --ram      # cable image
 python3 tools/fw89.py flash --board s66 --out tmp/s66-full.bin
 python3 tools/emu/emu.py start s66-full --device siemens-s66 --flash tmp/s66-full.bin --rw --serial --sim none
 ```

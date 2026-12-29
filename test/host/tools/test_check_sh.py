@@ -218,7 +218,7 @@ EOF
 
 	def test_sgold_images(self):
 		"""Each test alone gets the image it runs built."""
-		full, ram = '--board sgold-132x176 -j', '--board sgold-132x176 --ram'
+		full, ram = '--board sgold -j', '--board sgold --ram'
 		for boards, tests, image in (
 				('s66', 'sgold-storage-ram', ram), ('s66', 'sgold-logs', full), ('s66', 'vibration', full),
 				('s66', 'adb', full), ('s66', 'sgold-reemit', full), ('s66', 'obex-speed', full),

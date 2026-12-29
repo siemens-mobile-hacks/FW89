@@ -12,7 +12,7 @@ from collections import namedtuple
 MAIN = ('el71', 'e71', 's75', 's68', 'c81')
 SGOLD = ('s66', 's65', 'sp65', 'cx65', 'cx70', 'm65', 'c65', 'c6v', 'c72', 'sl65', 'c75', 'me75', 'cf75', 'cx75',
          'm75', 'sk65')
-SGOLD_IMAGE = 'sgold-132x176'
+SGOLD_IMAGE = 'sgold'
 SHARED = {'el71': 'sgold2-240x320', 'e71': 'sgold2-240x320', 's75': 'sgold2-132x176', 's68': 'sgold2-132x176',
           'c81': 'sgold2-132x176'}
 

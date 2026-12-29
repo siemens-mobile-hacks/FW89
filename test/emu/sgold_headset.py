@@ -195,8 +195,8 @@ def main():
         print(f'skipped: FW89_FULLFLASH_{a.phone.upper()} not set')
         sys.exit(77)
     if not a.no_build:
-        run(sys.executable, 'tools/fw89.py', 'build', '--board', 'sgold-132x176')
-    image = (ROOT / 'build/sgold-132x176/fw89-sgold-132x176.img').read_bytes()
+        run(sys.executable, 'tools/fw89.py', 'build', '--board', 'sgold')
+    image = (ROOT / 'build/sgold/fw89-sgold.img').read_bytes()
     with tempfile.TemporaryDirectory(dir=ROOT / 'build') as directory:
         tmp = Path(directory)
         stock = Path(base).read_bytes()

@@ -171,8 +171,8 @@ def main():
         print(f'skipped: FW89_FULLFLASH_{a.phone.upper()} not set')
         sys.exit(77)
     if not a.no_build:
-        run(sys.executable, 'tools/fw89.py', 'build', '--board', 'sgold-132x176')
-    image = (ROOT / 'build/sgold-132x176/fw89-sgold-132x176.img').read_bytes()
+        run(sys.executable, 'tools/fw89.py', 'build', '--board', 'sgold')
+    image = (ROOT / 'build/sgold/fw89-sgold.img').read_bytes()
     files = a.phone in LAYOUT_A
     device = f'siemens-{boardgen.R65_BSP.get(a.phone, a.phone)}' + ('' if a.phone in ('cx75', 'm75') else '+mic')
     phone = Phone(a.name)

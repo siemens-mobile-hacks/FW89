@@ -125,7 +125,7 @@ def main():
         print(f'skipped {args.board}: FW89_FULLFLASH_{args.board.upper()} not set')
         return 77
     if not args.no_build:
-        run(sys.executable, 'tools/fw89.py', 'build', '--board', 'sgold-132x176',
+        run(sys.executable, 'tools/fw89.py', 'build', '--board', 'sgold',
             *(['--ram'] if args.ram else []))
     base = Path(base).read_bytes()
     with tempfile.TemporaryDirectory(dir=ROOT / 'tmp') as tmp:
@@ -133,10 +133,10 @@ def main():
         flash = directory / 'test.bin'
         payload = None
         if args.ram:
-            payload = ROOT / 'build/sgold-132x176-ram/fw89-s66.bin'
+            payload = ROOT / 'build/sgold-ram/fw89-s66.bin'
             flash.write_bytes(base)
         else:
-            image = (ROOT / 'build/sgold-132x176/fw89-sgold-132x176.img').read_bytes()
+            image = (ROOT / 'build/sgold/fw89-sgold.img').read_bytes()
             package(args.board, base, image, flash)
         for phase in ('write', 'check', 'removed'):
             exercise(args.name, flash, directory, phase, ram=payload, board=args.board)

@@ -41,7 +41,7 @@ from PIL import Image
 ROOT = Path(__file__).resolve().parents[2]
 EMU = [sys.executable, str(ROOT / 'tools/emu/emu.py')]
 FW89 = [sys.executable, str(ROOT / 'tools/fw89.py')]
-GEN = {'el71': 'sgold2-240x320', 's75': 'sgold2-132x176', 's66': 'sgold-132x176'}
+GEN = {'el71': 'sgold2-240x320', 's75': 'sgold2-132x176', 's66': 'sgold'}
 TLS_PORT = 4443
 SKIP = 77
 BAD = re.compile(r'assert|unclaimed|PANIC|wdt: .*(missed|late|ran out)', re.I)
@@ -248,15 +248,15 @@ def sgold2_flash(board, base, pkg, out):
 
 def s66_flash(base, out):
     """The image with its default packages on a copy of the fullflash."""
-    build = ROOT / 'build/sgold-132x176'
-    full.package('s66', Path(base).read_bytes(), (build / 'fw89-sgold-132x176.img').read_bytes(), out)
+    build = ROOT / 'build/sgold'
+    full.package('s66', Path(base).read_bytes(), (build / 'fw89-sgold.img').read_bytes(), out)
     data = bytearray(out.read_bytes())
     start, end = boardgen.SGOLD_APPS['a'][0]
     major, minor = (re.search(rf'FW89_API_VERSION_{n} (\d+)', (ROOT / 'sdk/include/fw89/version.h').read_text())[1]
                     for n in ('MAJOR', 'MINOR'))
     area = bytearray(b'\xff' * (end - start))
     print(appstore.install(area, 0xA0000000 + start, [(0xA0000000 + start, end - start, 0x20000, False)],
-                           appstore.core_description(build / 'fw89-sgold-132x176.elf', f'{major}.{minor}'),
+                           appstore.core_description(build / 'fw89-sgold.elf', f'{major}.{minor}'),
                            image_files.default_packages(build / 'packages')))
     data[start:end] = area
     out.write_bytes(data)

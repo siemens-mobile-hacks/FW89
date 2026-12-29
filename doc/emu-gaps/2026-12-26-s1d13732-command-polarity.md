@@ -25,7 +25,7 @@ from the stock's use of the bit; no S1D13732 manual is at hand.
 into a private copy of the emulator's board files:
 
 ```
-# FW89_FULLFLASH_CX75 set, the image built (tools/fw89.py build --board sgold-132x176)
+# FW89_FULLFLASH_CX75 set, the image built (tools/fw89.py build --board sgold)
 python3 test/emu/sgold_panels.py --board s66 --name gap --no-build --only cx75-e0
 ```
 

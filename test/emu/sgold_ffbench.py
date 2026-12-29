@@ -53,13 +53,13 @@ def main():
     p.add_argument('--no-build', action='store_true')
     a = p.parse_args()
     if not a.no_build:
-        run(sys.executable, 'tools/fw89.py', 'build', '--board', 'sgold-132x176')
+        run(sys.executable, 'tools/fw89.py', 'build', '--board', 'sgold')
     out = ROOT / 'build/check/sgold-ffbench'
     out.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=ROOT / 'tmp') as tmp:
         tmp = Path(tmp)
         pkgs = tmp / 'pkg'
-        run(sys.executable, 'tools/sdk/ffmpeg_package.py', 'build/sgold-132x176', pkgs)
+        run(sys.executable, 'tools/sdk/ffmpeg_package.py', 'build/sgold', pkgs)
         clips = tmp / 'Videos'
         (clips / 'ffbench').mkdir(parents=True)
         run('ffmpeg', '-v', 'error', '-f', 'lavfi', '-i', 'testsrc2=size=176x144:rate=15:duration=2',
@@ -67,7 +67,7 @@ def main():
         flash = tmp / 'flash.bin'
         run(sys.executable, 'tools/fw89.py', 'flash', '--board', 's66', '--out', flash, '--no-default-packages',
             *[a for n in ('ffmpeg', 'ffmpeg-hot', 'ffbench') for a in ('--package', pkgs / f'{n}.elf')],
-            '--package', ROOT / 'build/sgold-132x176/packages/video.pkg89')
+            '--package', ROOT / 'build/sgold/packages/video.pkg89')
         put(flash, tmp, clips / 'ffbench/qcif.mp4')
         con = Console(a.name)
         run(*EMU, 'start', a.name, '--device', 'siemens-s66', '--flash', flash, '--rw', '--serial',

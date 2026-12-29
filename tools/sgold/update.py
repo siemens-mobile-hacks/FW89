@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: MIT
 """The firmware update of the SGOLD phones (doc/updates.md "SGOLD"): one .upd89 for all of them.
 
-  update.py --image fw89-sgold-132x176.img --version V [--name FW89] [--description TEXT] -o OUT.upd89
+  update.py --image fw89-sgold.img --version V [--name FW89] [--description TEXT] -o OUT.upd89
 
 The Start piece and the firmware lie at the same offsets on every flash layout and hold the same bytes,
 so the file names every layout and has no part of any layout's apps area; the packages come in a

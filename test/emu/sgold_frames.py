@@ -86,7 +86,7 @@ def main():
     p.add_argument('--board', choices=['s66'], default='s66')
     p.add_argument('--phone', default='s66')
     p.add_argument('--base', type=Path)
-    p.add_argument('--image', type=Path, default=ROOT / 'build/sgold-132x176/fw89-sgold-132x176.img')
+    p.add_argument('--image', type=Path, default=ROOT / 'build/sgold/fw89-sgold.img')
     p.add_argument('--name', required=True)
     p.add_argument('--no-build', action='store_true')
     p.add_argument('--bench-only', action='store_true', help='print ui-bench\'s figures, check nothing')
@@ -96,7 +96,7 @@ def main():
         print(f'skipped: FW89_FULLFLASH_{a.phone.upper()} not set')
         sys.exit(77)
     if not a.no_build:
-        run(sys.executable, 'tools/fw89.py', 'build', '--board', 'sgold-132x176')
+        run(sys.executable, 'tools/fw89.py', 'build', '--board', 'sgold')
     con = Console(a.name)
 
     def ask(text, answer, timeout=60):

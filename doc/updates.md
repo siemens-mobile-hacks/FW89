@@ -115,11 +115,11 @@ stock's volumes stay as they are.
 
 ## SGOLD
 
-One file updates every SGOLD phone: they share the image `sgold-132x176`, and its parts lie at the
+One file updates every SGOLD phone: they share the image `sgold`, and its parts lie at the
 same offsets on every flash layout. `tools/kit.py` writes it as `FW89-<rev>_SGOLD.upd89`; by hand:
 
 ```
-tools/sgold/update.py --image build/sgold-132x176/fw89-sgold-132x176.img --version 0.6.0 -o fw89.upd89
+tools/sgold/update.py --image build/sgold/fw89-sgold.img --version 0.6.0 -o fw89.upd89
 ```
 
 It has two `File` lines, 0x80000 (the [Start](sgold-start.md), one sector) and 0x840000 (the firmware's body), and names

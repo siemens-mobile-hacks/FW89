@@ -663,7 +663,7 @@ def main():
     host.add_argument('--uart-swap', action='store_true', help='exercise OBEX on a powered serial cable and across a USB swap')
     a = parser.parse_args()
     if not a.no_build:
-        subprocess.run(FW89 + ['build', '--board', 'sgold-132x176' if a.board in SGOLD else a.board],
+        subprocess.run(FW89 + ['build', '--board', 'sgold' if a.board in SGOLD else a.board],
                        check=True)
     if a.phone:
         a.board = a.phone

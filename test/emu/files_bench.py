@@ -224,13 +224,13 @@ def main():
         p.error('SGOLD2 caps the CPU at 52 MHz at the lowest (apps/settings cpu_caps)')
     if not a.no_memory_timing:
         os.environ['PMB887X_MEMORY_TIMING'] = '1'
-    target = 'sgold-132x176' if a.board == 's66' else a.board
+    target = 'sgold' if a.board == 's66' else a.board
     if not a.no_build:
         run(sys.executable, 'tools/fw89.py', 'build', '--board', target)
     with tempfile.TemporaryDirectory(dir=ROOT / 'build') as directory:
         tmp = Path(directory)
         if a.board == 's66':
-            flash = s66_flash(Path(base), ROOT / 'build/sgold-132x176/fw89-sgold-132x176.img', tmp)
+            flash = s66_flash(Path(base), ROOT / 'build/sgold/fw89-sgold.img', tmp)
             card = None
         else:
             flash = sgold2_flash(a.board, Path(base).resolve(), tmp)

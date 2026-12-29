@@ -46,7 +46,7 @@ from bluemoon_peer import BlueMoon, event, phone_wire  # noqa: E402
 from stock_accessory import device_of  # noqa: E402
 from tools.sgold.full import package  # noqa: E402
 
-IMAGE = ROOT / 'build/sgold-132x176/fw89-sgold-132x176'
+IMAGE = ROOT / 'build/sgold/fw89-sgold'
 # case: (phone, the pin of the straps' bit 5, the routine)
 CASES = {'s66': ('s66', None, 'A'), 's65': ('s65', 0, 'B'), 'c75': ('c75', 0, 'C'), 'c75-rf': ('c75', 1, 'C2'),
          'sk65': ('sk65', None, 'A')}
@@ -355,7 +355,7 @@ def main():
     parser.add_argument('--only', help='comma-separated cases')
     args = parser.parse_args()
     if not args.no_build:
-        run(sys.executable, 'tools/fw89.py', 'build', '--board', 'sgold-132x176')
+        run(sys.executable, 'tools/fw89.py', 'build', '--board', 'sgold')
     run(sys.executable, 'tools/re/stock_sgold_sleep.py', '--elf', f'{IMAGE}.elf')
     ways = {**{c: (bluetooth if c.startswith('bt-') else run_case, c) for c in CASES}, 'cable': (cable, 's66'), 'stuck': (stuck, 's66')}
     dumps = {w: fullflash(CASES[case][0]) for w, (_, case) in ways.items()

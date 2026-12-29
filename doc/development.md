@@ -156,9 +156,10 @@ These include audio routes, DSP streams, Bluetooth commands and camera tables.
 Set `FW89_AUDIO_<PHONE>` to override the resource source for that model.
 SGOLD also accepts stock dumps in `FW89_SGOLD_DUMPS`.
 
-**Images and phones.** Phones of one screen size share a flash image: `sgold2-240x320` (EL71 and E71)
-and `sgold2-132x176` (S75, S68 and C81), both from `boards/images.toml`, and `sgold-132x176` (the S66's
-application). Each finds its phone at start ([architecture.md](architecture.md#3-boards)). Building by a phone's name
+**Images and phones.** SGOLD2 phones share an image by screen size. `boards/images.toml` defines
+`sgold2-240x320` (EL71 and E71) and `sgold2-132x176` (S75, S68 and C81). All SGOLD phones use
+`sgold` across 132×176, 130×130 and 128×160 panels. Each image detects the phone at startup
+([architecture.md](architecture.md#3-boards)). Building by an SGOLD2 phone's name
 builds the shared image, once, and then gives each of its phones its view of it in
 `build/<phone>/`: `fw89-<phone>.img` and `.elf` (hard links to the image's),
 `gen/flashmap.json` (the phone's own map, naming the image), the image's `gen/board.h` and
@@ -298,7 +299,7 @@ and update the commit in [THIRD_PARTY.md](../THIRD_PARTY.md).
 
 | Path | What |
 |---|---|
-| `build/<image>/` | a shared image's build (`sgold2-240x320`, `sgold2-132x176`, `sgold-132x176`): `fw89-<image>.elf`, `.img`, `.map`, `gen/`, `boardgen.log` |
+| `build/<image>/` | a shared image's build (`sgold2-240x320`, `sgold2-132x176`, `sgold`): `fw89-<image>.elf`, `.img`, `.map`, `gen/`, `boardgen.log` |
 | `build/<phone>/` | the phone's view of its image (`fw89-<phone>.img`, `.elf`, `gen/`, `image`) and its `flash.bin`; the bare-metal images (`fw89-bare`, `haltest`, …) with their own `gen-bare/` |
 | `build/<image>/nuttx-fw89/` | NuttX tree of the build: `nuttx/`, `apps/`, `fw89/`, `export/`, `head.o`, `ld.script`, `tree.json` (what the tree was made from); `nuttx-fw89/` in the debug folder |
 | `build/<image>/nuttx-fw89.log` | NuttX's configure and Make output |
@@ -488,7 +489,7 @@ SGOLD2 builds publish one compact `FW89_<PHONE>_From_0008.bin` under each phone'
 filenames, offsets and readback. The two phones sharing an image can have different erase block
 sizes. RAM and diagnostic builds do not publish these files.
 
-For the S66 application, use `--board sgold-132x176` and the [separate S66 kit](s66-flasher.md). It has the debug console, without the commands for chips only SGOLD2 has.
+For the S66 application, use `--board sgold` and the [separate S66 kit](s66-flasher.md). It has the debug console, without the commands for chips only SGOLD2 has.
 
 ### Docker kit builds
 
@@ -509,11 +510,10 @@ checkout root in another terminal. For example, to watch the SGOLD firmware buil
 its NuttX compiler output together, run
 
 ```sh
-tail -f build/docker/kit/logs/build-sgold-132x176.log build/docker/sgold-132x176/nuttx-sgold-full.log
+tail -f build/docker/kit/logs/build-sgold.log build/docker/sgold/nuttx-sgold-full.log
 ```
 
-Native builds use `build/` in place of `build/docker/`. The SGOLD build paths retain
-`sgold-132x176` for compatibility across all supported display sizes.
+Native builds use `build/` in place of `build/docker/`.
 
 The default Docker run uses `--flasher-only` and mounts no dumps. It ignores
 backup paths in the environment and `kit.env`. The launcher builds `fw89-kit`

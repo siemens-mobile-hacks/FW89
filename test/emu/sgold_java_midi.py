@@ -61,9 +61,9 @@ def main():
     p.add_argument('--no-build', action='store_true')
     a = p.parse_args()
     if not a.no_build:
-        run(sys.executable, 'tools/fw89.py', 'build', '--board', 'sgold-132x176', '-j', '16')
+        run(sys.executable, 'tools/fw89.py', 'build', '--board', 'sgold', '-j', '16')
     base = (a.base or Path(os.environ[f'FW89_FULLFLASH_{a.board.upper()}'])).read_bytes()
-    image = (ROOT / 'build/sgold-132x176/fw89-sgold-132x176.img').read_bytes()
+    image = (ROOT / 'build/sgold/fw89-sgold.img').read_bytes()
     with tempfile.TemporaryDirectory(dir=ROOT / 'build') as directory:
         tmp = Path(directory)
         games = tmp / 'files' / 'Java' / 'jam' / 'Games'

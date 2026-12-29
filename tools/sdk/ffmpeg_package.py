@@ -4,7 +4,7 @@
 
   ffmpeg_package.py BUILD OUT_DIR
 
-BUILD is a firmware build directory (build/sgold2-240x320, build/sgold-132x176 ...).
+BUILD is a firmware build directory (build/sgold2-240x320, build/sgold ...).
 OUT_DIR gets ffmpeg.elf, the code in apps flash, and ffmpeg-hot.elf, the benchmark's copy with
 the objects the image itself runs from SDRAM (D83, the SDRAM_TEXT list of ld.script) in hot
 code. Both export the functions services/video calls (services/video/src/ff.h). Also

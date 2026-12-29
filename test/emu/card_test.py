@@ -625,14 +625,14 @@ def main():
             sys.exit(f'card_test: unknown step {s}')
 
     if not a.no_build:
-        run(FW89 + ['build', '--board', 'sgold-132x176' if sgold else a.board])
+        run(FW89 + ['build', '--board', 'sgold' if sgold else a.board])
     out = ROOT / 'build' / a.board
     work = ROOT / 'build' / f'card-test-{a.board}'
     shutil.rmtree(work, ignore_errors=True)
     work.mkdir(parents=True)
     flash = work / 'flash.bin'
     if sgold:
-        image = ROOT / 'build/sgold-132x176/fw89-sgold-132x176.img'
+        image = ROOT / 'build/sgold/fw89-sgold.img'
         package(a.board, Path(base).read_bytes(), image.read_bytes(), flash)
     else:
         run([FW89IMG, 'build-flash', '--flashmap', out / 'gen/flashmap.json', '--base',

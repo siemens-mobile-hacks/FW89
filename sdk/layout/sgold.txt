@@ -4586,6 +4586,7 @@
 .text far call fread 0x12ba20 8
 .text far call free 0x12b680 8
 .text far call fstat 0x12ba00 8
+.text far call fw89_api_version 0x12ba68 8
 .text far call fw89_app_set_data 0x12b838 8
 .text far call fw89_error 0x12b8c0 8
 .text far call fw89_screen_app 0x12b860 8
@@ -4599,6 +4600,7 @@
 .text far call fw89_timer_stop 0x12b898 8
 .text far call fw89_toast 0x12b8b8 8
 .text far call fw89_tr 0x12b8b0 8
+.text far call fw89_ui_size 0x12ba70 8
 .text far call fwrite 0x12ba10 8
 .text far call getenv 0x12b788 8
 .text far call getoptargp 0x12b800 8
@@ -10036,7 +10038,7 @@
 .text libfw89_app_market.a fetch.c.obj .text.set_bytes 0x2f9bb0 48
 .text libfw89_app_market.a fetch.c.obj .text.set_state 0x2f9b74 32
 .text libfw89_app_market.a market.c.obj .rodata 0x34ed44 36
-.text libfw89_app_market.a market.c.obj .rodata.browse.str1 0x2f91f4 80
+.text libfw89_app_market.a market.c.obj .rodata.browse.str1 0x4cecf0 92
 .text libfw89_app_market.a market.c.obj .rodata.channel_build.str1 0x2f94b0 20
 .text libfw89_app_market.a market.c.obj .rodata.channel_row.str1 0x2f8770 20
 .text libfw89_app_market.a market.c.obj .rodata.channels 0x34ed2c 24
@@ -10066,7 +10068,7 @@
 .text libfw89_app_market.a market.c.obj .rodata.transfer.str1 0x2f8f50 236
 .text libfw89_app_market.a market.c.obj .rodata.updates 0x34ecc0 28
 .text libfw89_app_market.a market.c.obj .rodata.upload_confirmed.str1 0x367e64 16
-.text libfw89_app_market.a market.c.obj .text.browse 0x2f913c 184
+.text libfw89_app_market.a market.c.obj .text.browse 0x4cec20 208
 .text libfw89_app_market.a market.c.obj .text.cancel 0x2f933c 16
 .text libfw89_app_market.a market.c.obj .text.channel_build 0x2f9444 108
 .text libfw89_app_market.a market.c.obj .text.channel_row 0x2f8728 72

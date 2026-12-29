@@ -171,14 +171,14 @@ def main():
     if not a.no_memory_timing:
         os.environ['PMB887X_MEMORY_TIMING'] = '1'
     if not a.no_build:
-        run(sys.executable, 'tools/fw89.py', 'build', '--board', 'sgold-132x176')
-    out = ROOT / 'build/sgold-132x176'
-    syms = symbols(out / 'fw89-sgold-132x176.elf') if a.profile else None
+        run(sys.executable, 'tools/fw89.py', 'build', '--board', 'sgold')
+    out = ROOT / 'build/sgold'
+    syms = symbols(out / 'fw89-sgold.elf') if a.profile else None
     for mhz in map(int, a.mhz.split(',')):
         with tempfile.TemporaryDirectory(dir=ROOT / 'build') as directory:
             flash = Path(directory) / 'guest.bin'
             package(a.board, Path(base).read_bytes(),
-                    (out / 'fw89-sgold-132x176.img').read_bytes(), flash)
+                    (out / 'fw89-sgold.img').read_bytes(), flash)
             default_apps(flash)
             subprocess.run([*EMU, 'stop', a.name], cwd=ROOT, check=False)
             run(*EMU, 'start', a.name, '--device', f'siemens-{a.board}', '--flash', flash, '--rw',

@@ -48,7 +48,7 @@ import image_files  # noqa: E402
 from test_appstore import AppStore  # noqa: E402
 
 ANSI = re.compile(r'\x1b\[[0-9;]*m')
-GEN = {'el71': 'sgold2-240x320', 's75': 'sgold2-132x176', 's66': 'sgold-132x176'}
+GEN = {'el71': 'sgold2-240x320', 's75': 'sgold2-132x176', 's66': 'sgold'}
 BAD = re.compile(r'assert|unclaimed|PANIC|up_assert|wdt: .*(missed|late|ran out)')
 SIEOBEX = Path(os.environ.get('FW89_SIEOBEX', '/workspace/sieobex')) / 'dist/index.js'
 

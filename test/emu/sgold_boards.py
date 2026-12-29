@@ -136,8 +136,8 @@ def main():
         print('skipped: FW89_SGOLD_DUMPS not set')
         sys.exit(77)
     if not args.no_build:
-        run(sys.executable, 'tools/fw89.py', 'build', '--board', 'sgold-132x176')
-    image = (ROOT / 'build/sgold-132x176/fw89-sgold-132x176.img').read_bytes()
+        run(sys.executable, 'tools/fw89.py', 'build', '--board', 'sgold')
+    image = (ROOT / 'build/sgold/fw89-sgold.img').read_bytes()
     found = dumps(dirs)
     cases = [(m, device_of(m), found[m].read_bytes(), boardgen.sgold_board_of_model(m))
              for m in sorted(found)]

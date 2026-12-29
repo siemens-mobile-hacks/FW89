@@ -214,8 +214,8 @@ def main():
     base = Path(base)
     device = f'siemens-{boardgen.R65_BSP.get(a.phone, a.phone)}' + ('' if a.phone in ('cx75', 'm75') else '+mic')
     if not a.no_build:
-        run(sys.executable, 'tools/fw89.py', 'build', '--board', 'sgold-132x176')
-    image = ROOT / 'build/sgold-132x176/fw89-sgold-132x176.img'
+        run(sys.executable, 'tools/fw89.py', 'build', '--board', 'sgold')
+    image = ROOT / 'build/sgold/fw89-sgold.img'
     with tempfile.TemporaryDirectory(dir=ROOT / 'build') as directory:
         flash, mic = Path(directory) / 'flash.bin', Path(directory) / 'mic.wav'
         package(a.phone, base.read_bytes(), image.read_bytes(), flash)

@@ -1916,7 +1916,7 @@ def main():
         if args.network == 'package':
             sys.path.insert(0, str(ROOT / 'tools'))
             from fw89 import image_for
-            image = 'sgold-132x176' if args.board in SGOLD else image_for(args.board)
+            image = 'sgold' if args.board in SGOLD else image_for(args.board)
             packages = ROOT / f'build/{image}/packages'
             shutil.copy(packages / 'ssh.pkg89', data / 'ssh.pkg89')
         make_flash(args.board, os.environ['FW89_FULLFLASH_' + args.board.upper()], flash,

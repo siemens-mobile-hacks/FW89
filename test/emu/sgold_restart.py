@@ -152,12 +152,12 @@ def main():
     parser.add_argument('--no-build', action='store_true')
     args = parser.parse_args()
     if not args.no_build:
-        run(sys.executable, 'tools/fw89.py', 'build', '--board', 'sgold-132x176')
+        run(sys.executable, 'tools/fw89.py', 'build', '--board', 'sgold')
     if not os.environ.get('FW89_FULLFLASH_' + args.phone.upper()):
         print(f'skipped: FW89_FULLFLASH_{args.phone.upper()} not set')
         sys.exit(77)
     base = Path(os.environ['FW89_FULLFLASH_' + args.phone.upper()]).read_bytes()
-    image = (ROOT / 'build/sgold-132x176/fw89-sgold-132x176.img').read_bytes()
+    image = (ROOT / 'build/sgold/fw89-sgold.img').read_bytes()
     with tempfile.TemporaryDirectory(dir=ROOT / 'build') as tmp:
         flash = Path(tmp) / 'test.bin'
         package(args.phone, base, image, flash)

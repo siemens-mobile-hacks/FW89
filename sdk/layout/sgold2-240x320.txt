@@ -4786,6 +4786,7 @@
 .text far call bluetooth_stop_search 0x200828 8
 .text far call bluetooth_supported 0x200800 8
 .text far call bluetooth_transfer 0x200898 8
+.text far call browse libfw89_app_market.a market.c.obj 0x201710 8
 .text far call bt_audio_rate 0x200a08 8
 .text far call bt_link_run 0x201240 8
 .text far call bt_media_handler 0x200048 8
@@ -4924,7 +4925,6 @@
 .text far call fstat 0x2009e0 8
 .text far call fsync 0x200d40 8
 .text far call fw89_alarm_ring 0x201860 8
-.text far call fw89_api_version 0x201710 8
 .text far call fw89_app_at 0x200288 8
 .text far call fw89_app_close 0x200230 8
 .text far call fw89_app_count 0x200dd8 8
@@ -10434,7 +10434,7 @@
 .text libfw89_app_market.a fetch.c.obj .text.trim 0x2ada4c 72
 .text libfw89_app_market.a market.c.obj .rodata 0x3d00bc 36
 .text libfw89_app_market.a market.c.obj .rodata.bases 0x5f0db0 12
-.text libfw89_app_market.a market.c.obj .rodata.browse.str1 0x51ba90 80
+.text libfw89_app_market.a market.c.obj .rodata.browse.str1 0x61431c 92
 .text libfw89_app_market.a market.c.obj .rodata.channel_build.str1 0x3b3d04 20
 .text libfw89_app_market.a market.c.obj .rodata.channel_row.str1 0x3b2fac 20
 .text libfw89_app_market.a market.c.obj .rodata.channels 0x3d00a4 24
@@ -10468,7 +10468,7 @@
 .text libfw89_app_market.a market.c.obj .rodata.transfer.str1 0x3b378c 236
 .text libfw89_app_market.a market.c.obj .rodata.updates 0x3d0038 28
 .text libfw89_app_market.a market.c.obj .rodata.upload_confirmed.str1 0x14720c 16
-.text libfw89_app_market.a market.c.obj .text.browse 0x51b9d8 184
+.text libfw89_app_market.a market.c.obj .text.browse 0x614240 220
 .text libfw89_app_market.a market.c.obj .text.cancel 0x3b3b58 16
 .text libfw89_app_market.a market.c.obj .text.channel_build 0x3b3c98 108
 .text libfw89_app_market.a market.c.obj .text.channel_row 0x2a7728 80

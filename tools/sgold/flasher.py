@@ -132,7 +132,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--board', choices=BOARDS, default='s66')
     parser.add_argument('--base', required=True, type=Path, help='original 32 MiB stock read')
-    parser.add_argument('--image', required=True, type=Path, help='FW89 sgold-132x176 .img')
+    parser.add_argument('--image', required=True, type=Path, help='FW89 sgold .img')
     group = parser.add_mutually_exclusive_group(required=True)
     group.add_argument('--out', type=Path, help='new directory for private install and undo files')
     group.add_argument('--verify', type=Path, help='complete flash read after install before boot')

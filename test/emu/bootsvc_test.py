@@ -37,7 +37,7 @@ PLATFORM = 'siemens'
 def installed(board, base, out):
     """A copy of the fullflash with FW89 installed the way the flasher kit leaves it."""
     if board == 's66':
-        image = ROOT / 'build/sgold-132x176/fw89-sgold-132x176.img'
+        image = ROOT / 'build/sgold/fw89-sgold.img'
         run([sys.executable, str(ROOT / 'tools/sgold/full.py'), '--board', 's66', '--base', base,
              '--image', image, '--out', out])
     else:
@@ -143,7 +143,7 @@ def main():
     if not base:
         sys.exit(f'bootsvc_test: set FW89_FULLFLASH_{a.board.upper()} or --base')
     if not a.no_build:
-        board = 'sgold-132x176' if a.board == 's66' else a.board
+        board = 'sgold' if a.board == 's66' else a.board
         run([sys.executable, str(ROOT / 'tools/fw89.py'), 'build', '--board', board,
              ])
     name = a.name or f'bootsvc-{a.board}'

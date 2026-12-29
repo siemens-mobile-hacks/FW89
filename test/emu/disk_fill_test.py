@@ -231,7 +231,7 @@ def sgold(a, base, name, failures):
     sys.path.insert(0, str(ROOT))
     from tools.sgold.full import package
 
-    image = (ROOT / 'build/sgold-132x176/fw89-sgold-132x176.img').read_bytes()
+    image = (ROOT / 'build/sgold/fw89-sgold.img').read_bytes()
     with tempfile.TemporaryDirectory(dir=ROOT / 'build') as tmp:
         flash = Path(tmp) / 'test.bin'
         package('s66', Path(base).read_bytes(), image, flash)
@@ -272,7 +272,7 @@ def main():
     if not base:
         sys.exit(f'FAIL {a.board}: set FW89_FULLFLASH_{a.board.upper()} or --base')
     if not a.no_build:
-        cmd = ['build', '--board', 'sgold-132x176'] if a.board == 's66' else \
+        cmd = ['build', '--board', 'sgold'] if a.board == 's66' else \
               ['build', '--board', a.board]
         subprocess.run([sys.executable, str(ROOT / 'tools/fw89.py'), *cmd], cwd=ROOT, check=True)
     name = a.name or f'disk-fill-{a.board}'

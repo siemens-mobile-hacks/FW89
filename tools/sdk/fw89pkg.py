@@ -9,9 +9,9 @@
                  --firmware --title TEXT --hidden --extension EXT] INPUTS...
                                              a relocatable module (ld -r) from objects and
                                              archives, with its manifest and imports
-  fw89pkg.py pkg -o OUT.pkg89 --name N --version V [--res NAME=FILE] [--title TEXT] [--description TEXT] [--icon ID] [--platforms IDS] [--catalog FILE] MODULE...
+  fw89pkg.py pkg -o OUT.pkg89 --name N --version V [--res NAME=FILE] [--title TEXT] [--description TEXT] [--icon ID] [--platforms IDS] [--screens SIZES] [--catalog FILE] MODULE...
                                              a package: a zip of modules and resources
-  fw89pkg.py collect -o OUT.pkg89 --name N --version V [--title TEXT] [--description TEXT] [--icon ID] [--platforms IDS] [--catalog FILE] FILE...
+  fw89pkg.py collect -o OUT.pkg89 --name N --version V [--title TEXT] [--description TEXT] [--icon ID] [--platforms IDS] [--screens SIZES] [--catalog FILE] FILE...
                                              many packages in one file: installing it installs
                                              each of them (a lone module as its own package)
   fw89pkg.py info FILE                       a module's or package's manifest, imports, exports
@@ -509,9 +509,9 @@ def catalog_fields(args):
             obj = json.loads(args.catalog.read_text(encoding='utf-8'))
         except (ValueError, RecursionError) as exc:
             raise Error(f'{args.catalog}: invalid catalog JSON: {exc}') from exc
-    keys = {'description', 'icon', 'platforms', 'sdk_min', 'sdk_max'}
+    keys = {'description', 'icon', 'platforms', 'screens', 'sdk_min', 'sdk_max'}
     if not isinstance(obj, dict) or obj.keys() - keys:
-        raise Error('expected description, icon, platforms, sdk_min or sdk_max')
+        raise Error('expected description, icon, platforms, screens, sdk_min or sdk_max')
     for key in keys:
         value = getattr(args, key)
         if value is not None:
@@ -528,12 +528,13 @@ def catalog_fields(args):
         if type(obj['icon']) is not int or not 0 <= obj['icon'] < 100:
             raise Error('expected icon 0-99')
         lines.append(f'icon={obj["icon"]}')
-    if 'platforms' in obj:
-        platforms = obj['platforms']
-        if not isinstance(platforms, list) or any(
-                p not in ('sgold2-240x320', 'sgold2-132x176') for p in platforms):
-            raise Error('expected a list of supported platforms')
-        lines.append('platforms=' + ','.join(platforms))
+    for key, allowed in (('platforms', ('sgold2-240x320', 'sgold2-132x176', 'sgold')),
+                         ('screens', ('240x320', '132x176', '130x130', '128x160'))):
+        if key in obj:
+            values = obj[key]
+            if not isinstance(values, list) or any(v not in allowed for v in values):
+                raise Error(f'expected a list of supported {key}')
+            lines.append(key + '=' + ','.join(values))
     low, high = obj.get('sdk_min'), obj.get('sdk_max')
     limits = sdk_limits(low, high)
     for key in ('sdk_min', 'sdk_max'):
@@ -631,7 +632,7 @@ def build_collection(args):
                 build_pkg(argparse.Namespace(output=single, name=man['name'], version=man['version'],
                                              title=None, res=[], elfs=[path],
                                              sdk_min=None, sdk_max=None, catalog=None,
-                                             description=None, icon=None, platforms=None), quiet=True)
+                                             description=None, icon=None, platforms=None, screens=None), quiet=True)
                 data = single.read_bytes()
             with zipfile.ZipFile(io.BytesIO(data)) as z:
                 man = package_manifest(z.read('manifest'))
@@ -674,7 +675,7 @@ def show_package(data, indent):
         print(f'{indent}package {man["name"]} {man["version"]}')
         for key, value in titles_of(man):
             print(f'{indent}  {key}: {value}')
-        for key in ('sdk-min', 'sdk-max', 'icon', 'platforms', 'description'):
+        for key in ('sdk-min', 'sdk-max', 'icon', 'platforms', 'screens', 'description'):
             if key in man:
                 print(f'{indent}  {key}: {man[key]}')
         if 'catalog.json' in z.namelist():
@@ -844,6 +845,8 @@ def main(argv=None):
         sp.add_argument('--icon', type=int, help='FW89 icon ID (0-99)')
         sp.add_argument('--platforms', type=lambda s: [p.strip() for p in s.split(',')] if s else [],
                         help='comma-separated platform IDs')
+        sp.add_argument('--screens', type=lambda s: [v.strip() for v in s.split(',')] if s else [],
+                        help='comma-separated display sizes, e.g. 132x176,130x130')
         sp.add_argument('--sdk-min', help='the oldest SDK the App store offers it to '
                         '(otherwise from its modules)')
         sp.add_argument('--sdk-max', help='the newest SDK the App store offers it to')

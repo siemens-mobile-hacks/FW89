@@ -174,8 +174,8 @@ def main():
     parser.add_argument('--only', help='comma-separated cases')
     args = parser.parse_args()
     if not args.no_build:
-        run(sys.executable, 'tools/fw89.py', 'build', '--board', 'sgold-132x176')
-    image = (ROOT / 'build/sgold-132x176/fw89-sgold-132x176.img').read_bytes()
+        run(sys.executable, 'tools/fw89.py', 'build', '--board', 'sgold')
+    image = (ROOT / 'build/sgold/fw89-sgold.img').read_bytes()
     dumps = {c: fullflash(CASES[c][0]) for c in (args.only.split(',') if args.only else CASES)}
     cases = [c for c, dump in dumps.items() if dump]
     if not cases:

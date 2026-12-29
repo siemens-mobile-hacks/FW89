@@ -93,7 +93,7 @@ class Files(unittest.TestCase):
     def test_s66_flash(self):
         out = self.dir / 'out'
         out.mkdir()
-        (out / 'fw89-sgold-132x176.img').touch()
+        (out / 'fw89-sgold.img').touch()
         a = argparse.Namespace(board=['s66'], config='fw89', data_dir=None, blank_data=False,
                                out=self.dir / 'new/flash.bin', also=None, install_out=None, base=self.dump,
                                apps_out=str(self.dump), package=None, no_default_packages=True)

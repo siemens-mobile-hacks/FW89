@@ -65,7 +65,7 @@ fi
 TESTS=${CHECK_TESTS:-}
 readonly TESTS=${TESTS//,/ }
 readonly MAIN_BOARDS="el71 e71 s75 s68 c81"
-# The phones of the image sgold-132x176 (tools/boardgen R65), which finds out at start which it is on.
+# The phones of the image sgold (tools/boardgen R65), which finds out at start which it is on.
 readonly SGOLD_BOARDS="s66 s65 sp65 cx65 cx70 m65 c65 c6v c72 sl65 c75 me75 cf75 cx75 m75 sk65"
 # LEVEL: smoke, main (CHECK_FULL=1) or all.
 case ${CHECK_FULL:-0} in
@@ -1569,7 +1569,7 @@ check_layouts() {
 		case $what in
 			build\ e[l7]1\ firmware) image=sgold2-240x320 ;;
 			build\ s[76][58]\ firmware) image=sgold2-132x176 ;;
-			build\ s6[56]\ full) image=sgold-132x176 ;;
+			build\ s6[56]\ full) image=sgold ;;
 			*) continue ;;
 		esac
 		made[build/$image]=1

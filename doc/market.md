@@ -55,19 +55,23 @@ pulled during a transfer.
 
 The built-in app in apps/market uses its own HTTP client (below) with the
 SDK's TLS client ([browser.md](browser.md#https-the-sdks-tls-client-sdksrctlsc-fw89tlsh)). It contacts https://fw89-store.siepatch.dev only. The
-server project is fw89-swouta. The service uses schema 1.
+server project is fw89-store-backend. The service uses schema 1.
 
 - POST `/v1/logs` sends the ZIP as the request body with `Content-Type: application/zip`
   and a fixed Content-Length. Entries start with `logs/`. The server returns HTTP 200
   after storing the archive privately. The client does not follow redirects or retry.
-- GET `/v1/apps?platform=PLATFORM&sdk=0.90&page=1&limit=10&q=TEXT` returns apps
-  and the total number of matches. `sdk` is the phone's `FW89_API_VERSION`. The
+- GET `/v1/apps?platform=PLATFORM&screen=WIDTHxHEIGHT&sdk=0.90&page=1&limit=10&q=TEXT` returns apps
+  and the total number of matches. `screen` gives the active panel size in pixels.
+  The shared `sgold` platform can have a 132×176, 130×130 or 128×160 panel.
+  An app can list supported sizes in its optional `screens` field. Firmware feeds
+  use the image name alone. `sdk` is the phone's `FW89_API_VERSION`. The
   server answers with the newest version of each app that runs on it, and leaves out
   apps with none ([limits](../sdk/guide.md#sdk-versions-in-the-app-store)).
 - GET `/v1/PLATFORM/{stable,testing}/{latest,history}.json` and
   `/v1/PLATFORM/one-offs.json` return updates. PLATFORM is sgold2-240x320
-  for E71 and EL71, sgold2-132x176 for S75, S68 and C81, sgold-132x176 for the SGOLD
-  phones that have Bluetooth, their way to a network. The store checks both
+  for E71 and EL71, sgold2-132x176 for S75, S68 and C81, and sgold for SGOLD.
+  The backend currently publishes firmware feeds for SGOLD2 only. Its app catalog
+  supports all three platforms. The store checks both
   the build and the model list. The updater also checks the actual image.
 - JSON responses must fit the client's 64 KiB buffer. The client
   reads up to eight screenshot links per entry. Archive and image requests

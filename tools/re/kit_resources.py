@@ -69,7 +69,7 @@ def extract(out):
         raise ValueError('missing SGOLD vibration patterns')
     save('sgold-vibra.json', json.dumps(steps, sort_keys=True).encode())
     # Only the shared, hash-pinned firmware constants. No EEPROM bytes.
-    save('imei.tables', b''.join(imei_cipher.check('s66', s66, kit.ROOT / 'build/sgold-132x176/gen')))
+    save('imei.tables', b''.join(imei_cipher.check('s66', s66, kit.ROOT / 'build/sgold/gen')))
     tables = {}
     models = {}
     for phone, sensors in camera.SENSORS.items():

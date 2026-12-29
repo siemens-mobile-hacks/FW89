@@ -264,8 +264,8 @@ def flash_image(a, work, base):
     if a.board == 's66':
         from tools.sgold.full import package
         if not a.no_build:
-            run(FW89 + ['build', '--board', 'sgold-132x176'])
-        image = (ROOT / 'build/sgold-132x176/fw89-sgold-132x176.img').read_bytes()
+            run(FW89 + ['build', '--board', 'sgold'])
+        image = (ROOT / 'build/sgold/fw89-sgold.img').read_bytes()
         package('s66', Path(base).read_bytes(), image, flash)
         return flash
     if not a.no_build:

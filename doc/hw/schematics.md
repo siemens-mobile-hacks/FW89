@@ -25,7 +25,7 @@ taken from them are in the board documents ([README.md](README.md)); the phone f
 
 Family: **SG2** = S-GOLD2 PMB8876; **SG** = S-GOLD / S-GOLD-lite PMB8875 or PMB8870; **EG** = E-GOLD
 family (PMB7860 E-GOLD lite, PMB6850 E-GOLD+), out of scope (D2); **other** = not Infineon. FW89
-column: the board document, "SGOLD" for the phones of the `sgold-132x176` image, "no" for a phone in
+column: the board document, "SGOLD" for the phones of the `sgold` image, "no" for a phone in
 FW89's range without a port, – for out of scope. Date is the board's first drawing date or, failing
 that, the latest revision found.
 

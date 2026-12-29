@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
-"""The debug console of the SGOLD image (tools/fw89.py build --board sgold-132x176).
+"""The debug console of the SGOLD image (tools/fw89.py build --board sgold).
 
   test/emu/sgold_console.py --board s66|cx70 --name N [--no-build]
 
@@ -49,8 +49,8 @@ def main():
         print(f'skipped: FW89_FULLFLASH_{a.phone.upper()} not set')
         sys.exit(77)
     if not a.no_build:
-        run(sys.executable, 'tools/fw89.py', 'build', '--board', 'sgold-132x176')
-    image = ROOT / 'build/sgold-132x176/fw89-sgold-132x176.img'
+        run(sys.executable, 'tools/fw89.py', 'build', '--board', 'sgold')
+    image = ROOT / 'build/sgold/fw89-sgold.img'
     with tempfile.TemporaryDirectory(dir=ROOT / 'build') as directory:
         flash = Path(directory) / 'flash.bin'
         package(a.phone, Path(base).read_bytes(), image.read_bytes(), flash)

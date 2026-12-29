@@ -227,7 +227,7 @@ calibration.
 
 ## SGOLD boards
 
-The 16 PMB8875 boards of the `sgold-132x176` image come from tables in the code instead of
+The 16 PMB8875 boards of the `sgold` image come from tables in the code instead of
 overlays. `tools/fw89.py` calls `r65_files(out, shell=, full=)` in `boardgen.py` for them; the
 command line doesn't offer it. `shell` takes all 16 boards, without it only the S66; `full` adds the
 card. It writes `board.h`, `board.c` and `defconfig.fragment`, no `flashmap.json`.

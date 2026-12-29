@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: MIT
-# What every sgold-132x176 image has. The network's second TUN slot, SSH and the crypto API come from
+# What every sgold image has. The network's second TUN slot, SSH and the crypto API come from
 # pan.defconfig in the flash images; the cable image has no Bluetooth.
 #include "base.defconfig"
 #include "boardgen.defconfig"

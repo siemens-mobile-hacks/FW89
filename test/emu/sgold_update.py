@@ -71,7 +71,7 @@ def sgold_test(base_class, failed, old, new):
             super().__init__(a)
             # The user's keys on the emulated S66 and S65: the left and right soft key, down.
             self.left, self.right, self.down = 'f1', 'f2', 'down'
-            self.image = (ROOT / 'build/sgold-132x176/fw89-sgold-132x176.img').read_bytes()
+            self.image = (ROOT / 'build/sgold/fw89-sgold.img').read_bytes()
 
         def new_image(self, name=None, needs=contract.NEEDS_START, extra=4096, small=False):
             """Changed as another build is: a string, more bytes at the end, a new header. SMALL: mostly

@@ -364,7 +364,7 @@ def main():
     if not a.no_build:
         for ram in ([], ['--ram'])[:2 if a.case.startswith('ram') else 1]:
             subprocess.run([PY, 'tools/fw89.py', 'build', '--board',
-                            'sgold-132x176' if sgold else a.board, *ram],
+                            'sgold' if sgold else a.board, *ram],
                            cwd=ROOT, check=True)
     if sgold:
         from sgold_update import sgold_test

@@ -54,7 +54,7 @@ def main():
     args = parser.parse_args()
     gsm = args.gsm.split()
     if not args.no_build:
-        run(sys.executable, 'tools/fw89.py', 'build', '--board', 'sgold-132x176')
+        run(sys.executable, 'tools/fw89.py', 'build', '--board', 'sgold')
     stock = os.environ.get('FW89_FULLFLASH_' + args.phone.upper())
     if not stock:
         print(f'skipped: FW89_FULLFLASH_{args.phone.upper()} not set')
@@ -69,7 +69,7 @@ def main():
 
     with tempfile.TemporaryDirectory(dir=ROOT / 'build') as tmp:
         flash = Path(tmp) / 'test.bin'
-        image = (ROOT / 'build/sgold-132x176/fw89-sgold-132x176.img').read_bytes()
+        image = (ROOT / 'build/sgold/fw89-sgold.img').read_bytes()
         package(args.phone, Path(stock).read_bytes(), image, flash)
         ours = traced(args.name, args.phone, flash, gsm, online)
     name = args.name + '-stock'

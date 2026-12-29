@@ -8,7 +8,7 @@ set(FW89_ICON_PACKS_ROOT "${CMAKE_CURRENT_LIST_DIR}/..")
 
 function(fw89_board_density out board)
 	# The 132x176 phones and their shared images (boards/images.toml, D84) are compact.
-	if(board MATCHES "^(s66|s75|s68|c81|sgold-132x176|sgold2-132x176)$")
+	if(board MATCHES "^(s66|s75|s68|c81|sgold|sgold2-132x176)$")
 		set(${out} compact PARENT_SCOPE)
 	else()
 		set(${out} regular PARENT_SCOPE)

@@ -16,7 +16,7 @@ Three things keep a cursor move short:
    ([sgold-small-panels.md](sgold-small-panels.md)) still wait for BSY.
 
 Medians of 6 moves right in the main menu, in the emulator (`test/emu/sgold_menu_bench.py`,
-pmb887x-emu 2f6ddc8e2e, `PMB887X_MEMORY_TIMING=1`, S66v34, image `sgold-132x176`), in ms:
+pmb887x-emu 2f6ddc8e2e, `PMB887X_MEMORY_TIMING=1`, S66v34, image `sgold`), in ms:
 
 | Version | MHz | handle | wait | render | flush | total | pixels sent |
 |---|---|---|---|---|---|---|---|

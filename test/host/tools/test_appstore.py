@@ -963,13 +963,21 @@ class AppStore(unittest.TestCase):
                 self.assertIn('icon=12', manifest)
                 self.assertIn('sdk-min=0.90', manifest)
             self.assertIn('Bücher', self.fw89pkg('info', out).stdout)
-        for bad in ['{', '[]', '{"icon":true}', '{"platforms":["unknown"]}', '{"sdk_min":1}',
+        for bad in ['{', '[]', '{"screens":["1x2"]}', '{"icon":true}', '{"platforms":["unknown"]}', '{"sdk_min":1}',
                     '{"name":"other"}', '{"sdk_min":"0.100","sdk_max":"0.90"}']:
             catalog.write_text(bad)
             r = self.fw89pkg('pkg', '-o', pkg, '--name', 'app', '--version', '1',
                              '--catalog', catalog, elf, check=False)
             self.assertNotEqual(r.returncode, 0)
             self.assertNotIn('Traceback', r.stderr)
+
+    def test_sgold_screen_sizes(self):
+        pkg = self.tmp / 'small.pkg89'
+        self.fw89pkg('pkg', '-o', pkg, '--name', 'small', '--version', '1', self.relocs(),
+                     '--platforms', 'sgold', '--screens', '130x130,128x160')
+        with zipfile.ZipFile(pkg) as z:
+            self.assertIn(b'platforms=sgold\nscreens=130x130,128x160\n', z.read('manifest'))
+        self.assertIn('screens: 130x130,128x160', self.fw89pkg('info', pkg).stdout)
 
     def test_multiline_listing(self):
         out = self.tmp / 'demo.pkg89'

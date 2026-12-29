@@ -268,7 +268,7 @@ foreach(image sgold2-240x320 sgold2-132x176)
 endforeach()
 
 # The SGOLD phones' BlueMoon transport: the stocks' writes in their order.
-set(sgold_gen "${CMAKE_CURRENT_BINARY_DIR}/gen-image-sgold-132x176")
+set(sgold_gen "${CMAKE_CURRENT_BINARY_DIR}/gen-image-sgold")
 execute_process(COMMAND "${FW89_PYTHON}" -c
 	"import sys, pathlib; sys.path.insert(0, '${FW89_ROOT}/tools/boardgen'); import boardgen; boardgen.r65_files(pathlib.Path('${sgold_gen}'), shell=True, full=True)"
 	COMMAND_ERROR_IS_FATAL ANY OUTPUT_QUIET)

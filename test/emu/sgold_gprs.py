@@ -25,7 +25,7 @@ from tools.sgold.full import package  # noqa: E402
 
 HOST = '10.0.2.2'  # this machine, for the emulator's network
 PAGE = 24000
-IMAGE = ROOT / 'build/sgold-132x176/fw89-sgold-132x176.img'
+IMAGE = ROOT / 'build/sgold/fw89-sgold.img'
 LIMIT_S = 300
 
 
@@ -55,7 +55,7 @@ def main():
         sys.exit(77)
     require(a.phone == 's66', 'write_sgold_apps() knows only the area of the S66')
     if not a.no_build:
-        run(sys.executable, 'tools/fw89.py', 'build', '--board', 'sgold-132x176')
+        run(sys.executable, 'tools/fw89.py', 'build', '--board', 'sgold')
     server = http.server.ThreadingHTTPServer(('127.0.0.1', 0), Pages)
     threading.Thread(target=server.serve_forever, daemon=True).start()
     con = Console(a.name)

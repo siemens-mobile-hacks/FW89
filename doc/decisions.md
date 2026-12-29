@@ -750,7 +750,7 @@ the heap. **A crash never restarts a phone**, it stops it: [logs.md](logs.md).
 ## D84. One image per screen size; the phone is detected at start
 
 There are three images: `sgold2-132x176` (S75, S68) and `sgold2-240x320` (EL71, E71), listed in
-`boards/images.toml`, and `sgold-132x176` (the PMB8875 phones), defined in `tools/fw89.py`. Each has every feature and the drivers of all its phones.
+`boards/images.toml`, and `sgold` (the PMB8875 phones), defined in `tools/fw89.py`. Each has every feature and the drivers of all its phones.
 
 - **Detection is read-only and comes before any board-specific write:** chip ID, flash dies, straps,
   bootcore. No match, or several, prints "Invalid HW" and switches the phone off.
@@ -833,7 +833,7 @@ for headsets, the loudspeaker or the S68, and speech on hardware is unverified.
 ## D92. The PMB8875 and PMB8876 phones have separate executables
 
 The SGOLD phones have 8 MiB of RAM, another start-up, DSP and flash layout. They use
-`sgold-132x176`, the S75 and S68 `sgold2-132x176`. One executable for both chips was tried and
+`sgold`, the S75 and S68 `sgold2-132x176`. One executable for both chips was tried and
 dropped. [sgold-port.md](sgold-port.md)
 
 ## D93. Install files are made per phone and carry its vendor data

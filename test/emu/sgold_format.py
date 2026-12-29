@@ -179,9 +179,9 @@ def main():
     parser.add_argument('--unread', action='store_true')
     args = parser.parse_args()
     if not args.no_build:
-        run(sys.executable, 'tools/fw89.py', 'build', '--board', 'sgold-132x176')
+        run(sys.executable, 'tools/fw89.py', 'build', '--board', 'sgold')
     base = Path(os.environ['FW89_FULLFLASH_S66']).read_bytes()
-    image = (ROOT / 'build/sgold-132x176/fw89-sgold-132x176.img').read_bytes()
+    image = (ROOT / 'build/sgold/fw89-sgold.img').read_bytes()
     with tempfile.TemporaryDirectory(dir=ROOT / 'build') as tmp:
         directory = Path(tmp)
         if args.unread:
@@ -234,8 +234,8 @@ def main():
         package('s66', base, image, flash, verify=True, after_run=True, pooled=True)
         # Two packages in the part the apps area gained, as if installed there.
         data = bytearray(flash.read_bytes())
-        folder = ROOT / 'build/sgold-132x176'
-        put_above(data, folder, folder / 'fw89-sgold-132x176.elf', 0xA1800000, 0x200000, 0x20000)
+        folder = ROOT / 'build/sgold'
+        put_above(data, folder, folder / 'fw89-sgold.elf', 0xA1800000, 0x200000, 0x20000)
         flash.write_bytes(data)
         for phase in ('write', 'check', 'removed'):
             exercise(args.name, flash, directory, phase, pooled=smaller)

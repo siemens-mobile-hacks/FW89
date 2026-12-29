@@ -154,7 +154,7 @@ def main():
     if not os.environ.get(var):
         print(f'skipped {args.board}: {var} not set')
         return 77
-    target = 'sgold-132x176' if args.board in SGOLD else args.board
+    target = 'sgold' if args.board in SGOLD else args.board
     if not args.no_build:
         run(sys.executable, 'tools/fw89.py', 'build', '--board', target)
     out = ROOT / 'build' / target

@@ -290,7 +290,7 @@ endforeach()
 
 # platform/sd on the display bridge's card host (hal/src/mmci/s1d13716_mmc.c, hal/src/dif/sgold_bridge.c)
 # and a fake bridge with a card, for each phone with a slot.
-set(sgold_gen "${CMAKE_CURRENT_BINARY_DIR}/gen-image-sgold-132x176")
+set(sgold_gen "${CMAKE_CURRENT_BINARY_DIR}/gen-image-sgold")
 execute_process(COMMAND "${FW89_PYTHON}" -c
 	"import sys, pathlib; sys.path.insert(0, '${FW89_ROOT}/tools/boardgen'); import boardgen; boardgen.r65_files(pathlib.Path('${sgold_gen}'), shell=True, full=True)"
 	COMMAND_ERROR_IS_FATAL ANY OUTPUT_QUIET)

@@ -320,8 +320,9 @@ static void browse(struct market *m, fw89_screen *s, unsigned page, const char *
 	else {
 		unsigned sdk = fw89_api_version();
 		int n = snprintf(path, sizeof(path),
-		        "/v1/apps?platform=%s&sdk=%u.%u&page=%u&limit=%u&q=", m->platform, sdk >> 8,
-		        sdk & 0xff, page, PAGE);
+		        "/v1/apps?platform=%s&screen=%dx%d&sdk=%u.%u&page=%u&limit=%u&q=",
+		        m->platform, fw89_ui_size(FW89_SIZE_SCREEN_W), fw89_ui_size(FW89_SIZE_SCREEN_H),
+		        sdk >> 8, sdk & 0xff, page, PAGE);
 		for (const unsigned char *q = (const unsigned char *)m->requested; *q && n + 3 < URL_MAX;
 		        q++)
 			n += snprintf(path + n, sizeof(path) - n, "%%%02X", *q);
@@ -638,7 +639,7 @@ static int create(fw89_app *app) {
 	m->front = true;
 	fw89_device_info(&m->device);
 #ifdef FW89_SGOLD_FULL
-	m->platform = "sgold-132x176";
+	m->platform = "sgold";
 #else
 	m->platform = !strcmp(m->device.model, "E71") || !strcmp(m->device.model, "EL71")
 	                      ? "sgold2-240x320"

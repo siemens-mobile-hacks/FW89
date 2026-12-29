@@ -227,10 +227,17 @@ platforms=sgold2-240x320,sgold2-132x176
 The store joins the records with newlines. The entire UTF-8 manifest must fit in 8192
 bytes. Use `fw89pkg.py info` to inspect the result. A collection has its own listing.
 Omit `--icon` to use the module icon, or give an ID from 0 to 99. Omit `--platforms`
-for an unrestricted package unless a module specifies platforms.
+to allow all firmware images unless a module specifies platforms.
+
+Use `--platforms sgold` for the shared SGOLD firmware. To restrict a listing to specific
+panels, add `--screens` with the supported widths and heights in pixels. For example,
+`--platforms sgold --screens 132x176,128x160` excludes the 130×130 panels. Omit
+`--screens` for an app that adapts to every display. The store uses the active panel
+size, which can differ from the original phone specification. These fields describe
+store compatibility and do not block manual installation.
 
 For existing build scripts, `--catalog listing.json` supplies defaults for the same fields
-(`description`, `icon`, an array of `platforms`, `sdk_min`, `sdk_max`). Explicit flags win.
+(`description`, `icon`, arrays of `platforms` and `screens`, `sdk_min`, `sdk_max`). Explicit flags win.
 A null SDK limit writes an empty limit to clear the inferred bound. The JSON input stays
 on the build machine. Older packages with a separate `catalog.json` still work.
 

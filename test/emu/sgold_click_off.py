@@ -111,12 +111,12 @@ def main():
         print(f'skipped {a.board}: FW89_FULLFLASH_{a.board.upper()} is not set')
         return 0
     if not a.no_build:
-        run(sys.executable, 'tools/fw89.py', 'build', '--board', 'sgold-132x176')
-    out = ROOT / 'build/sgold-132x176'
+        run(sys.executable, 'tools/fw89.py', 'build', '--board', 'sgold')
+    out = ROOT / 'build/sgold'
     trace = ROOT / 'build/run' / a.name / 'trace.log'
     with tempfile.TemporaryDirectory(dir=ROOT / 'build') as directory:
         flash = Path(directory) / 'guest.bin'
-        package(a.board, Path(base).read_bytes(), (out / 'fw89-sgold-132x176.img').read_bytes(),
+        package(a.board, Path(base).read_bytes(), (out / 'fw89-sgold.img').read_bytes(),
                 flash)
         subprocess.run([*EMU, 'stop', a.name], cwd=ROOT, check=False)
         run(*EMU, 'start', a.name, '--device', f'siemens-{a.board}', '--flash', flash, '--rw',

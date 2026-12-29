@@ -152,13 +152,13 @@ class HardwareKit(unittest.TestCase):
                     Path(cmd[cmd.index('-o') + 1]).write_bytes(b'all apps')
                 return 0
 
-            packages = root / 'build/sgold-132x176/packages'
+            packages = root / 'build/sgold/packages'
             packages.mkdir(parents=True)
             names = ['clock.elf', 'ffmpeg.pkg89', 'j2me.pkg89']
             (packages / 'packages.txt').write_text('\n'.join(names) + '\n')
             for name in [*names, 'cjkfont.so', 'ffmpeg-extra.pkg89', 'ssh.pkg89']:
                 (packages / name).touch()
-            image = root / 'build/sgold-132x176/fw89-sgold-132x176.img'
+            image = root / 'build/sgold/fw89-sgold.img'
             image.write_bytes(b'image')
 
             def install(data, stem, apps, apps_b):
@@ -174,8 +174,8 @@ class HardwareKit(unittest.TestCase):
             with patch.multiple(kit, ROOT=root, run=run, say=lambda msg: None, base=lambda *a, **kw: root), \
                     patch.object(kit.sgold_update, 'pack', pack), \
                     patch.object(kit.sgold_universal, 'files', install):
-                files = kit.build_flash('sgold-132x176', ['s66'], root, root, {'FW89_KIT_REV': '1234567'})
-            self.assertEqual(list(files), [f'flasher/sgold-132x176/FW89{n}'
+                files = kit.build_flash('sgold', ['s66'], root, root, {'FW89_KIT_REV': '1234567'})
+            self.assertEqual(list(files), [f'flasher/sgold/FW89{n}'
                                            for n in ('-1234567_SGOLD.upd89', '-1234567_SGOLD_Apps.pkg89',
                                                      '-1234567_SGOLD_CJK_font.so',
                                                      '-1234567_SGOLD_Extra_video_codecs.pkg89',
@@ -295,9 +295,9 @@ class HardwareKit(unittest.TestCase):
         self.plan()
         self.assertTrue(self.loader_built)
         self.assertEqual(self.shared_flash, {'sgold2-240x320', 'sgold2-132x176',
-                                            'sgold-132x176'})
+                                            'sgold'})
         self.assertEqual(len(self.commands), 12)  # three shared builds, four RAM (no E71 or C81), five emulator
-        self.assertIn(['build', '--board', 'sgold-132x176', '--ram'], self.commands)
+        self.assertIn(['build', '--board', 'sgold', '--ram'], self.commands)
         self.assertFalse(any(p.startswith('sdcard/') for p in self.files))
 
     def test_e71_skips_loader(self):
@@ -325,11 +325,11 @@ class HardwareKit(unittest.TestCase):
         with patch.dict('os.environ', {'DOCKER_KIT_OUTPUT': '/host/my kit'}):
             self.plan('--image', 'sgold', '--flasher-only')
         self.assertEqual(self.messages[:2], ['Output directory: /host/my kit',
-                                       'sgold install files: /host/my kit/flasher/sgold-132x176'])
+                                       'sgold install files: /host/my kit/flasher/sgold'])
 
     def test_image_selection(self):
         self.plan('--image', 'sgold', '--image=sgold2-240x320', '--image', 'sgold', '--flasher-only')
-        self.assertEqual(self.shared_flash, {'sgold-132x176', 'sgold2-240x320'})
+        self.assertEqual(self.shared_flash, {'sgold', 'sgold2-240x320'})
         self.assertCountEqual(self.commands, [['build', '--board', name] for name in self.shared_flash])
 
     def test_image_hardware_targets(self):
