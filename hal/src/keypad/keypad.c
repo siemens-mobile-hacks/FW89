@@ -52,7 +52,7 @@ static uint8_t column_bits(const struct hal_keypad_scan *scan, unsigned int colu
 
 hal_keypad_keys_t hal_keypad_decode(const struct hal_keypad_scan *scan) {
 	/* Fact 6: a key to ground pulls its input low in every column; column 8 has nothing else. */
-	uint8_t gnd = (uint8_t)~column_bits(scan, GND_COLUMN);
+	uint8_t gnd = (uint8_t)~column_bits(scan, GND_COLUMN), hidden = gnd | scan->ground;
 	hal_keypad_keys_t keys = 0;
 
 	for (size_t i = 0; i < fw89_board()->key_count; i++) {
@@ -66,7 +66,7 @@ hal_keypad_keys_t hal_keypad_decode(const struct hal_keypad_scan *scan) {
 		} else {
 			unsigned int alt;
 			uint8_t bits = (uint8_t)~column_bits(scan, pin_column(col_pin, &alt));
-			pressed = (bits & ~gnd) & (1u << row);
+			pressed = (bits & ~hidden) & (1u << row);
 		}
 		if (pressed)
 			keys |= HAL_KEYPAD_KEY(k->key);
@@ -76,9 +76,26 @@ hal_keypad_keys_t hal_keypad_decode(const struct hal_keypad_scan *scan) {
 	return keys;
 }
 
+uint8_t hal_keypad_ground_rows(const struct hal_keypad_scan *scan, uint8_t before) {
+	uint8_t low = 0;
+
+	for (size_t i = 0; i < fw89_board()->kp_ins; i++) {
+		uint8_t pin = fw89_board()->kp_in[i];
+		unsigned int alt;
+		if (pin != FW89_KP_PIN_NONE && pin != FW89_KP_PIN_GND)
+			low |= (uint8_t)~column_bits(scan, pin_column(pin, &alt));
+	}
+	return (uint8_t)((before & low) | (uint8_t)~column_bits(scan, GND_COLUMN));
+}
+
 void hal_keypad_read(struct hal_keypad_scan *scan) {
+	static uint8_t ground;
+
+	hal_irqstate_t state = hal_irq_save();
 	for (unsigned int i = 0; i < HAL_KEYPAD_PORTS; i++)
 		scan->port[i] = KEYPAD_PORT(i);
+	ground = scan->ground = hal_keypad_ground_rows(scan, ground);
+	hal_irq_restore(state);
 }
 
 #ifdef FW89_S66_RAM_104

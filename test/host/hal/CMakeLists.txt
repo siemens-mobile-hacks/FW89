@@ -403,6 +403,14 @@ target_compile_options(test_slider_lines PRIVATE -g -O1 -Wall -Wextra -Wshadow -
 	${FW89_HAL_SANITIZE})
 target_link_options(test_slider_lines PRIVATE ${FW89_HAL_SANITIZE})
 add_test(NAME hal.test_slider_lines COMMAND test_slider_lines)
+add_executable(test_keypad_ground fake/test_keypad_ground.c "${gen}/board.c" "${FW89_ROOT}/hal/src/keypad/keypad.c")
+set_target_properties(test_keypad_ground PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
+target_include_directories(test_keypad_ground PRIVATE "${gen}" "${CMAKE_CURRENT_SOURCE_DIR}/fake"
+	"${FW89_ROOT}/hal/include" "${FW89_ROOT}/third_party/bsp/lib/gen")
+target_compile_options(test_keypad_ground PRIVATE -g -O1 -Wall -Wextra -Wshadow -Werror
+	${FW89_HAL_SANITIZE})
+target_link_options(test_keypad_ground PRIVATE ${FW89_HAL_SANITIZE})
+add_test(NAME hal.test_keypad_ground COMMAND test_keypad_ground)
 add_test(NAME hal.test_slider_lines_sk65 COMMAND test_slider_lines sk65)
 foreach(kind installed ram)
 	set(name test_sgold_light_${kind})

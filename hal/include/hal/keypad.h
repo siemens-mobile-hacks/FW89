@@ -16,6 +16,7 @@
 
 struct hal_keypad_scan {
 	uint32_t port[HAL_KEYPAD_PORTS];
+	uint8_t ground; /* rows whose matrix keys don't count: hal_keypad_ground_rows() */
 };
 
 /* A set of keys, bit n = enum fw89_key n. */
@@ -43,6 +44,12 @@ void hal_s66_keypad_trace(const char *stage);
 void hal_keypad_shutdown(void);
 /* The ports as the controller last scanned them. */
 void hal_keypad_read(struct hal_keypad_scan *scan);
+/*
+ * The rows on which a scan shows only a key to ground: those column 8 shows low, and those of BEFORE
+ * (the last scan's) that haven't read idle in every column since. A scan during the release can have
+ * column 8 idle and others still low, which would be keys nobody pressed (doc/hw/keypad.md fact 28).
+ */
+uint8_t hal_keypad_ground_rows(const struct hal_keypad_scan *scan, uint8_t before);
 /* The board's keys a scan shows pressed (END included). */
 hal_keypad_keys_t hal_keypad_decode(const struct hal_keypad_scan *scan);
 /*
