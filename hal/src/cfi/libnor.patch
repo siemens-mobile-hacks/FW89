@@ -20,8 +20,13 @@ only after an error (doc/hw/nor-flash.md, doc/hw/sgold-flash.md).
 -	*(volatile uint16_t *) (die->base + offset) = value;
 +	(void) die;
 +	hal_cfi_put(offset, value);
-@@ -64,0 +67,2 @@
-+	if (program->data_words && index >= program->data_words)
+@@ -64 +66,6 @@
+-__nor_xip static inline uint16_t nor_get_program_word(const nor_program_t *program, uint32_t index) {
++static HAL_ALWAYS_INLINE uint16_t nor_get_program_word(const nor_program_t *program, uint32_t index) {
++	/* FW89 supplies whole words. Only EXIT pads the end of a short buffer. */
++	if (index < program->data_words)
++		return program->data[index * 2] | (program->data[index * 2 + 1] << 8);
++	if (program->data_words)
 +		return 0xFFFF;
 --- a/nor-amd.c
 +++ b/nor-amd.c

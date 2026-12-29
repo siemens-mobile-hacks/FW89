@@ -934,7 +934,7 @@ HAL_RAMFUNC static void prepare_words(
         nor_program_t *p, uint32_t addr, const uint8_t *src, uint32_t len) {
 	p->offset = addr;
 	p->data = src;
-	p->word_count = p->data_words = len / 2;
+	p->word_count = len / 2;
 	p->first_word = (uint16_t)(src[0] | src[1] << 8);
 	p->last_word = (uint16_t)(src[len - 2] | src[len - 1] << 8);
 }
@@ -944,6 +944,8 @@ HAL_RAMFUNC static int load_program(
 	const nor_die_t *die = chip->cmdset == HAL_CFI_CMDSET_INTEL_PERF ? &g_m18 : &g_extended;
 	uint32_t other = mode == CFI_BUFFER ? abort_address(p->offset) : 0;
 	p->buffered = mode != CFI_WORD;
+	/* Both the synchronous and scheduled paths supply complete words. */
+	p->data_words = p->word_count;
 	if (mode == CFI_EXIT_BUFFER)
 		p->word_count = chip->buffer_size / 2;
 	uint32_t s = irq_mask(), since = cfi_time_us();
