@@ -13,7 +13,7 @@ add_subdirectory("${FW89_ROOT}/platform/lz4" lz4)
 set(ADB "${FW89_ROOT}/services/init/src/adb")
 add_executable(adb_test_peer server.c ${ADB}/protocol.c ${ADB}/service.c ${ADB}/sync.c
 	${ADB}/serial.c ${ADB}/signature.c ${FW89_ROOT}/platform/logs/logring.c)
-target_compile_definitions(adb_test_peer PRIVATE _GNU_SOURCE)
+target_compile_definitions(adb_test_peer PRIVATE _GNU_SOURCE rename=adb_test_rename)
 target_compile_options(adb_test_peer PRIVATE -Wall -Wextra -Werror)
 target_include_directories(adb_test_peer PRIVATE ${ADB} ${FW89_ROOT}/platform/include)
 target_link_libraries(adb_test_peer PRIVATE fw89_mbedtls fw89_lz4)

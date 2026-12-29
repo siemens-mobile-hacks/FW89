@@ -139,6 +139,28 @@ static bool pull(const char *path, bool compressed) {
 	close(t.fd);
 	return ok ? reply("DONE", 0) : fail("download failed");
 }
+/* sieffs refuses rename over an existing file. Keep the original until the
+ * complete upload is in place, as Files does when replacing a file. */
+static const char *install_upload(const char *temp, const char *path) {
+	struct stat st;
+	if (!stat(path, &st) && (!S_ISREG(st.st_mode) || !(st.st_mode & 0222)))
+		return "destination is not a writable file";
+	if (!rename(temp, path))
+		return NULL;
+	if (errno != EEXIST || stat(path, &st) || !S_ISREG(st.st_mode) || !(st.st_mode & 0222))
+		return "cannot install upload";
+	char backup[1056];
+	snprintf(backup, sizeof backup, "%s.old", temp);
+	if (!stat(backup, &st) || errno != ENOENT || rename(path, backup))
+		return "cannot save previous file";
+	if (rename(temp, path))
+		return rename(backup, path) ? "restore failed, previous file kept in .adb-*.old" :
+		        "cannot replace file";
+	if (unlink(backup))
+		return "upload installed, previous file kept in .adb-*.old";
+	return NULL;
+}
+
 static bool push(char *path, bool compressed) {
 	for (char *p = path + 1; *p; p++)
 		if (*p == '/') {
@@ -149,17 +171,21 @@ static bool push(char *path, bool compressed) {
 				return fail("mkdir failed");
 		}
 	char temp[1056];
-	snprintf(temp, sizeof temp, "%s.adb-%d", path, (int)getpid());
+	int parent = (int)(strrchr(path, '/') - path + 1);
+	snprintf(temp, sizeof temp, "%.*s.adb-%d", parent, path, (int)getpid());
+	if (!strcmp(temp, path))
+		return fail("upload name collision");
 	int fd = open(temp, O_WRONLY | O_CREAT | O_EXCL, 0666);
 	if (fd < 0)
 		return fail("create failed");
 	struct transfer t = {.fd = fd};
 	struct lz4_io io = {&t, read_data, write_file};
 	bool done = compressed ? lz4_frame_decode(io) : copy_plain(io);
-	if (close(fd) == 0 && done && !rename(temp, path))
+	const char *error = close(fd) || !done ? "upload interrupted" : install_upload(temp, path);
+	if (!error)
 		return reply("OKAY", 0);
 	unlink(temp);
-	return fail("upload interrupted or rename failed");
+	return fail(error);
 }
 // SND2 and RCV2 repeat the request ID after the path. Only SND2 includes mode.
 static bool transfer(struct request r, char *path, bool upload, bool v2) {

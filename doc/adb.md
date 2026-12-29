@@ -106,6 +106,12 @@ Use a trusted, private PAN. Android wireless debugging pairing and TLS are outsi
 The filesystem determines which entries can be opened. Device nodes can block or produce
 an unbounded stream. Use `adb shell ls` for a human-readable directory listing.
 
+Use an absolute destination for `adb push`. FW89 finishes receiving the file before
+replacing an existing writable file. On sieffs, it moves the old file aside in the same
+directory during replacement. If installation fails, FW89 tries to restore the original.
+If that also fails, look for `.adb-*.old` in the destination directory. The two renames
+are separate operations, so a power loss between them can also leave a backup.
+
 FW89 advertises `sendrecv_v2` and `sendrecv_v2_lz4` over serial, USB and Bluetooth PAN.
 The ADB client can select LZ4 for file contents. To request it explicitly, run
 
@@ -155,5 +161,6 @@ cmake --build build/adb-host
 ctest --test-dir build/adb-host --output-on-failure
 ```
 
-The `adb` emulator test covers serial and USB. The EL71 and S66 Bluetooth local network test also opens an
+The `adb` emulator test covers serial and USB, including repeated uploads and byte-for-byte
+readback on the phone filesystem. The EL71 and S66 Bluetooth local network test also opens an
 authenticated shell through the emulated PAN. See [testing.md](testing.md).
