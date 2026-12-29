@@ -99,6 +99,11 @@ expect home
 cfg lang=ru
 usb listing files=522
 shot listing-ru
+key center
+saw usb disconnect
+usb adb
+expect usb/usb
+usb listing files=522
 usb connected
 shot connected-ru
 usb saving writes=1 percent=37

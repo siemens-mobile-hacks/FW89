@@ -503,14 +503,14 @@ static HAL_RAMFUNC bool sdram_clock_mode(bool sdcmsel) {
 /* The NOR at 208 MHz: profile 0 as the CF75/C75 patches leave it; profile 1 with BFCON's EXTCLOCK
  * one divider step slower, for a burst flash clock that follows the AHB (doc/hw/sgold-s66-clocks.md
  * "208 MHz"). SDRAM keeps its clocks: slower, its refresh would be too. */
-#define EBU_PROFILES 3
+#define EBU_PROFILES 4
 
 static struct {
 	const volatile uint32_t *flash[FLASH_LINES];
 	uint32_t want[FLASH_LINES][8];
 	uint32_t sdrmod[2];
 	uint32_t bfcon, busap0;
-	bool sdcmsel;
+	bool sdcmsel, s66;
 	uint8_t profile, first;
 	struct hal_clock_bus bus;
 } sw HAL_SRAM_NOINIT;
@@ -565,10 +565,10 @@ static HAL_ALWAYS_INLINE uint32_t check(uint32_t seed) {
 			uint32_t got = sw.flash[l][i];
 			if (got == sw.want[l][i])
 				continue;
-			if (!(fault & HAL_CLOCK_FAULT_FLASH) && !sw.bus.nor_addr) {
-				sw.bus.nor_addr = (uint32_t)(uintptr_t)&sw.flash[l][i];
-				sw.bus.nor_want = sw.want[l][i];
-				sw.bus.nor_got = got;
+			if (!(fault & HAL_CLOCK_FAULT_FLASH) && !sw.bus.nor[sw.bus.profile].addr) {
+				sw.bus.nor[sw.bus.profile].addr = (uint32_t)(uintptr_t)&sw.flash[l][i];
+				sw.bus.nor[sw.bus.profile].want = sw.want[l][i];
+				sw.bus.nor[sw.bus.profile].got = got;
 			}
 			fault |= HAL_CLOCK_FAULT_FLASH;
 		}
@@ -615,7 +615,7 @@ static HAL_RAMFUNC bool sdram_mode(unsigned n, uint32_t mode) {
 
 /* Profile 1's burst flash clock, before the AHB doubles: LMB/2 -> LMB/4 (LMB -> LMB/2), and the
    clock feedback's read latency with it where it is the field's 2 * (EXTCLOCK + 1). */
-static HAL_RAMFUNC uint32_t nor_slow(void) {
+static HAL_RAMFUNC uint32_t nor_slow(unsigned profile) {
 	uint32_t v = sw.bfcon;
 	unsigned ext = (v & EBU_BFCON_EXTCLOCK) >> EBU_BFCON_EXTCLOCK_SHIFT, slow = ext ? 3u : 1u;
 	if (ext == 3)
@@ -623,6 +623,10 @@ static HAL_RAMFUNC uint32_t nor_slow(void) {
 	v = (v & ~EBU_BFCON_EXTCLOCK) | slow << EBU_BFCON_EXTCLOCK_SHIFT;
 	if ((sw.bfcon & EBU_BFCON_DTALTNCY) >> EBU_BFCON_DTALTNCY_SHIFT == 2 * (ext + 1))
 		v = (v & ~EBU_BFCON_DTALTNCY) | 2 * (slow + 1) << EBU_BFCON_DTALTNCY_SHIFT;
+	/* With the S66's eight-halfword bursts the first bad word was 16 bytes
+	 * into a cache line. Try normal burst signalling at the second address. */
+	if (profile == 3)
+		v &= ~EBU_BFCON_EBSE0;
 	EBU_BFCON = v;
 	return 0;
 }
@@ -643,7 +647,7 @@ static HAL_RAMFUNC uint32_t ahb_select_phase2(bool on, unsigned profile) {
 			return HAL_CLOCK_FAULT_CGU;
 		if (profile)
 			EBU_BFCON = sw.bfcon;
-		if (profile == 2)
+		if (profile >= 2)
 			EBU_BUSAP(0) = sw.busap0;
 		CGU_OSC &= ~OSC_PHASE2;
 		for (unsigned n = 0; n < 2; n++)
@@ -678,13 +682,13 @@ static HAL_RAMFUNC uint32_t ahb_select_phase2(bool on, unsigned profile) {
 		if (!sdram_mode(n, (sw.sdrmod[n] & ~EBU_SDRMOD_BURSTL) | EBU_SDRMOD_BURSTL_1))
 			return HAL_CLOCK_FAULT_EBU;
 	if (profile) {
-		uint32_t fault = nor_slow();
+		uint32_t fault = nor_slow(profile);
 		if (fault)
 			return fault;
 		/* The S66's burst bank still has 104 MHz bus cycles after
 		 * slowing EXTCLOCK. Give CS0 longer address, read and recovery
 		 * times too. Leave its write timings and the flash itself alone. */
-		if (profile == 2)
+		if (profile >= 2)
 			EBU_BUSAP(0) = sw.busap0 | EBU_BUSAP_ADDRC | EBU_BUSAP_AHOLDC |
 			                EBU_BUSAP_WAITRDC | EBU_BUSAP_BURSTC | EBU_BUSAP_RDRECOVC;
 	}
@@ -723,7 +727,10 @@ static HAL_RAMFUNC uint32_t switch_phase2(uint32_t on) {
 		for (unsigned i = 0; i < 8; i++)
 			sw.want[l][i] = sw.flash[l][i];
 	}
-	sw.bus.nor_addr = sw.bus.nor_want = sw.bus.nor_got = 0;
+	sw.bus.profile = 0;
+	sw.bus.tried = 0;
+	for (unsigned i = 0; i < EBU_PROFILES; i++)
+		sw.bus.nor[i].addr = sw.bus.nor[i].want = sw.bus.nor[i].got = 0;
 	fault = check(0x10400000u);
 	if (fault) {
 		bus_read(&sw.bus);
@@ -748,7 +755,9 @@ static HAL_RAMFUNC uint32_t switch_phase2(uint32_t on) {
 			return fault | HAL_CLOCK_FAULT_BACK;
 		if (fault != HAL_CLOCK_FAULT_FLASH)
 			break;
-		if (p == 1 && (sw.bfcon != 0x4b43 || sw.busap0 != 0x89321220 || EBU_BUSCON(0) != 0xa2520e00))
+		if (p == 2 && !sw.s66)
+			break;
+		if (p >= 1 && (sw.bfcon != 0x4b43 || sw.busap0 != 0x89321220 || EBU_BUSCON(0) != 0xa2520e00))
 			break;
 	}
 	sw.bus.tried = tried;
@@ -775,6 +784,7 @@ static uint32_t run_phase2(bool on) {
 		sw.flash[3] = (const volatile uint32_t *)((uintptr_t)hal_clock_cpu_hz & ~31u);
 		for (unsigned i = 0; i < 32; i++)
 			probe[i] = GUARD;
+		sw.s66 = fw89_board()->phone == FW89_PHONE_S66;
 		if (!switched)
 			sw.first = sw.profile = 0;
 	}

@@ -12,6 +12,7 @@ import tempfile
 import zlib
 
 from PIL import Image
+from keys_test import role_keys
 from usb_test import (FW89, FW89IMG, Host, Phone, ROOT, data_image, emu, obex_test,
                       SGOLD, make_flash, stock_accessory, usb_ip_port)
 
@@ -83,10 +84,16 @@ def read(port):
     return op, a, b, data
 
 
-def check(port, screen=False):
-    send(port, b'CNXN', 0x1000000, 4096, b'host::features=shell_v2;')
+def connect(port):
+    # A native client writes a separate header and a multi-packet banner.
+    send(port, b'CNXN', 0x1000001, 1024 * 1024,
+         b'host::features=shell_v2,cmd,stat_v2,ls_v2,fixed_push_mkdir,sendrecv_v2;')
     op, _, _, data = read(port)
     assert op == b'CNXN' and b'FW89' in data, data
+
+
+def check(port, screen=False):
+    connect(port)
 
     def command(index, cmd):
         send(port, b'OPEN', index, 0, cmd + b'\0')
@@ -204,7 +211,14 @@ def main():
         device = stock_accessory.device_of(a.board, work)
         base = os.environ['FW89_FULLFLASH_' + a.board.upper()]
         if a.board in SGOLD:
-            make_flash(a.board, base, flash, disk=True)
+            tree = Path(work) / 'data'
+            tree.mkdir()
+            for folder in range(8):
+                path = tree / str(folder)
+                path.mkdir()
+                for i in range(250):
+                    (path / f'item-{i}.txt').write_text('USB listing test\n')
+            make_flash(a.board, base, flash, data=tree, disk=True)
         else:
             subprocess.run([FW89IMG, 'build-flash', '--flashmap', fmap, '--base', base,
                             '--image', out / f'fw89-{a.board}.img', '--out', flash,
@@ -237,9 +251,46 @@ def main():
             phone.wait(0, 'usb: ADB attached')
             usb = USB(usb_ip_port(a.name), adb=True)
             try:
+                if a.board in SGOLD:
+                    # SET_CONFIGURATION and GET_MAX_LUN already completed. The
+                    # serial wait polls at 200 ms and can miss the entire scan.
+                    connect(usb)
+                    phone.wait(0, 'adb: USB replied to CNXN')
+                    log = phone.serial().split('adb: USB replied to CNXN', 1)[0]
+                    assert 'usb: host configured' in log, 'disk listing never started'
+                    assert 'usb: data ' not in log, 'ADB waited for disk listing'
+                    print('adb: composite handshake during disk listing passed', flush=True)
+                # A new server can connect without unplugging the cable.
                 check(usb, screen=True)
             finally:
                 usb.sock.close()
+            if a.board in SGOLD:
+                # Start another long listing, then stop sharing from its progress screen.
+                connector = 'qom-set /machine/peripheral/IO_CONNECTOR accessory '
+                pos = len(phone.serial())
+                emu.monitor(a.name, connector + 'data-cable')
+                phone.wait(pos, 'usb: detached')
+                emu.phone_sleep(a.name, 2)
+                emu.monitor(a.name, connector + 'usb-cable')
+                phone.wait(pos, 'usb: ADB attached')
+                usb = USB(usb_ip_port(a.name), adb=True)
+                try:
+                    emu.phone_sleep(a.name, .15)
+                    emu.key(a.name, role_keys(a.board)['center'])
+                    phone.wait(pos, 'usb: detached')
+                    # Stop can arrive during the pre-scan log flush or while
+                    # walking /data. In both cases it never becomes a disk.
+                    listing = phone.serial()[pos:]
+                    assert 'usb: host configured' in listing and 'usb: data 0 sectors ro' in listing
+                finally:
+                    usb.sock.close()
+                usb = USB(usb_ip_port(a.name), disks=False)
+                try:
+                    usb.adb_in, usb.adb_out = usb.in_ep, usb.out_ep
+                    connect(usb)
+                finally:
+                    usb.sock.close()
+                print('adb: stopped listing and reconnected with ADB only', flush=True)
         finally:
             emu.stop(a.name, quiet=True)
     print('PASS ADB serial, USB, shell, logs, screen and key')

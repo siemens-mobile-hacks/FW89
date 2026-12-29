@@ -62,7 +62,7 @@ ifeq ($(CONFIG_PMB887X_SGOLD_DIAG),y)
 # Read-only probe, console and S66 peripherals. No storage or governor.
 HAL_CSRCS = boot.c board_detect.c board_match.c wdt.c clock.c ebu.c stm.c usart.c
 CHIP_CSRCS_S66 = platform_board.c display_sgold.c drawing.c ssd1286.c input.c input_core.c names.c
-HAL_CSRCS += sgold_display.c sgold_bridge.c clk32.c sgold_pixels.c dma.c sgold_light.c
+HAL_CSRCS += sgold_display.c sgold_bridge.c clk32.c sgold_pixels.c dma.c sgold_light.c pmic_ringin.c pmic_crash_melody.c
 HAL_CSRCS += gpio.c capcom_edge.c keypad.c sgold.c imgcheck.c imgcheck_core.c rtc.c
 CHIP_CSRCS = pmb887x_start.c pmb887x_mmu.c pmb887x_irq.c pmb887x_timer.c pmb887x_serial.c
 CHIP_CSRCS += pmb887x_idle.c wakeups.c pmb887x_cache.c pmb887x_stack.c hal_os.c board.c $(HAL_CSRCS) $(CHIP_CSRCS_S66)
@@ -166,7 +166,7 @@ CHIP_CSRCS += pan_net.c
 endif
 HAL_CSRCS += dsp.c pmic_audio.c mmci.c pmic.c pmic_charger.c rtc.c adc.c adc_burst.c w2182_chip.c w2182_seq.c
 HAL_CSRCS += tpu.c sccu.c rf_channels.c rf.c rf_bright.c afc.c sim.c jazelle.c jazelle_vm.c jazelle_selftest.c
-HAL_CSRCS += pmic_type.c pmic_crash_beep.c pmic_ringin.c pmic_charge_tick.c crash.c dma.c
+HAL_CSRCS += pmic_type.c pmic_crash_beep.c pmic_ringin.c pmic_crash_melody.c pmic_charge_tick.c crash.c dma.c
 CHIP_CSRCS += $(HAL_CSRCS)
 # The SIM card's protocol on hal/sim's line (platform/sim), and SieGSM's port for it and for
 # layer 1 (platform/gsm, doc/gsm.md).

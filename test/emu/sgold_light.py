@@ -12,7 +12,7 @@ import tempfile
 import time
 
 from sgold_full import switched_off
-from sgold_shell import Console, EMU, FAULT, ROOT, monitor, require, run, wait
+from sgold_shell import Console, EMU, FAULT, ROOT, command, monitor, require, run, wait
 
 sys.path.insert(0, str(ROOT))
 from tools.sgold.full import package  # noqa: E402
@@ -57,6 +57,9 @@ def exercise(name, flash, phone):
         wait(con, 'light: read 07=0d 12=40 13=40 14=20', timeout=60)
         emu.phone_sleep(name, 4)
         require('powerd: screen on level=5' in con.text(), 'not lit at the default level')
+        if phone == 's66':
+            ringer_start = len(pmic(path))
+            command(con, 'crash-beep', r'crash-beep: 0')
         # Menu, Settings (the grid's last cell), Display (row 3); the brightness slider has the focus.
         press('kp_enter')
         press('kp_divide')
@@ -91,6 +94,11 @@ def exercise(name, flash, phone):
         press('f4')  # End at home: the power dialog.
         press('kp_enter')
         switched_off(name)
+        if phone == 's66':
+            # The last write can still be buffered when the command returns.
+            sound = [(r, v) for _, r, v in pmic(path)[ringer_start:] if r in (0x40, 0x42, 0x46)]
+            require(sound[:5] == [(0x40, 0x39), (0x42, 4), (0x40, 0x2a), (0x42, 0), (0x40, 0x39)],
+                    f'crash ringer route and restore: {sound[:5]}')
         writes = pmic(path)[mark:]
         require([(r, v) for _, r, v in writes if r == 0x0E] == [(0x0E, 0x14)] and
                 writes[-1][1:] == (0x0E, 0x14), f'power-off writes {writes[-6:]}')

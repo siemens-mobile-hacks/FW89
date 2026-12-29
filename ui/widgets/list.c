@@ -20,6 +20,7 @@ struct list_w {
 	unsigned count;  /* the rows measured */
 	unsigned first, end; /* previous visible range for fixed-height lists */
 	unsigned focus;  /* the focused row they were made with */
+	int32_t scroll;  /* last drawn offset */
 };
 
 /* The rows' area: the body less the path line and the icon packs' preview. */
@@ -213,6 +214,14 @@ static void counter(fw89_screen *s, const struct list_w *w) {
 
 static void draw(fw89_screen *s, struct list_w *w) {
 	int32_t vh = view_h(s), sc = s->list.scroll, total = w->tops[s->list.count];
+	/* Scrolling changes the whole viewport. Lay out the new rows together,
+	   leaving ordinary cursor moves as partial updates. */
+	lv_display_t *d = lv_obj_get_display(w->area);
+	bool scrolling = sc != w->scroll && lv_display_is_invalidation_enabled(d);
+	if (scrolling) {
+		lv_obj_update_layout(w->area);
+		lv_display_enable_invalidation(d, false);
+	}
 	unsigned focus = s->list.focus;
 	unsigned first = 0, end = s->list.count;
 	if (end && s->list.kind >= 0 && !ui_static_launcher(s)) {
@@ -268,7 +277,7 @@ static void draw(fw89_screen *s, struct list_w *w) {
 			w->rows[i] = ui_row_create_at(w->rows_parent, &r, i == focus && focusable(w, i), false,
 			        0, w->tops[i] - sc);
 			w->sums[i] = row_sum(&r);
-		} else {
+		} else if (sc != w->scroll) {
 			lv_obj_set_pos(w->rows[i], 0, w->tops[i] - sc);
 		}
 	}
@@ -289,6 +298,25 @@ static void draw(fw89_screen *s, struct list_w *w) {
 			ui_set_bg(w->thumb, UI_C_SCROLLBAR_THUMB, LV_OPA_COVER);
 		}
 		lv_obj_set_pos(w->thumb, 0, ((vh - th) * sc + (total - vh) / 2) / (total - vh));
+	}
+	w->scroll = sc;
+	if (scrolling) {
+		lv_obj_update_layout(w->area);
+		lv_display_enable_invalidation(d, true);
+#if defined(FW89_SGOLD_FULL) && !defined(FW89_RAMBOOT)
+		/* The S66 takes about 20 ms to send the rows. Start DMA on the
+		 * upper half while LVGL draws the lower half into its other buffer. */
+		lv_area_t area;
+		lv_obj_get_coords(w->area, &area);
+		int32_t bottom = area.y2;
+		area.y2 = (area.y1 + bottom) / 2;
+		lv_obj_invalidate_area(w->area, &area);
+		area.y1 = area.y2 + 1;
+		area.y2 = bottom;
+		lv_obj_invalidate_area(w->area, &area);
+#else
+		lv_obj_invalidate(w->area);
+#endif
 	}
 	counter(s, w);
 	ui_icon_preview_follow(s);

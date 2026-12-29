@@ -48,10 +48,10 @@ void hal_sgold_camera_close(void);
 bool hal_sgold_camera_begin(void);
 void hal_sgold_camera_end(void);
 /* Arm a single preview frame when the bridge has no usable frame line. */
-void hal_sgold_camera_prepare_frame(void);
+bool hal_sgold_camera_prepare_frame(void);
 /* Bytes actually transferred by the most recent wide still, even on timeout. */
 uint32_t hal_sgold_camera_fifo_bytes(void);
 /* The stock waits for a still's frame at the line's other edge on the S1D13732. */
-void hal_sgold_camera_still_edge(bool still);
+bool hal_sgold_camera_still_edge(bool still);
 /* The shortest time between two of the sensor's frames since the open, 0 before two. */
 uint32_t hal_sgold_camera_frame_us(void);

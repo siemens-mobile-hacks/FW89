@@ -34,6 +34,43 @@ The stock S66 sends partial updates too (15 rows in 2.4 ms by DMA, the same file
 invalidate 13–17 k pixels in 4–6 areas a move; measured without the FIFO change: render 42–57 ms,
 flush 19–25 ms at 104 MHz.
 
+## S66 and S75 comparison
+
+The S66 on the bench reported 103.9 MHz, 723–724 ns per flash line and 676 ns per
+SDRAM line. SGOLD2 flash images now run the same timed reads before the heap starts
+(`pmb887x_start.c`). Compare the `cpu: … MHz measured … line fill flash … sdram`
+lines from both phones. S66 uses CAS 2 and S75 CAS 3. Both set an eight-word SDRAM
+burst and divide the external burst flash clock by two. The controllers, flash read
+settings and running clocks differ ([S66](sgold-startup.md), [S75](ebu-sdram.md)).
+The emulator's 45/44 ns on S75 at 208 MHz cannot substitute for a handset measurement.
+
+`test/emu/files_bench.py` with memory timing enabled, 200 files, 132 × 176,
+three cursor moves then 21 scrolling steps. Medians in ms, independently rounded.
+The S66 folder is in internal storage and the S75 folder on the card. The timing
+starts with the folder already open.
+
+| Phone | MHz | Move | Scroll | Scroll handler | Render | Flush |
+|---|---:|---:|---:|---:|---:|---:|
+| S75 | 208 | 20.5 | 56.3 | 24.9 | 27.9 | 2.7 |
+| S75 | 104 | 30.0 | 75.7 | 33.8 | 39.0 | 2.0 |
+| S66, viewport in one transfer | 104 | 29.5 | 78.0 | 30.9 | 27.8 | 18.5 |
+| S66, two transfers | 104 | 29.5 | 72.0 | 31.6 | 31.4 | 8.9 |
+
+On SGOLD flash builds LVGL draws the lower half while DMA sends the upper half.
+Both cases send the same median 17,508 pixels. Ordinary moves still redraw only
+the affected rows. The RGB565 frame copy saves a second render for thumbnails
+and costs 45.4 KiB on S66 when allocated. RAM boots retain the smaller allocation.
+
+`test/emu/sgold_menu_bench.py --board s66 --name menu --mhz 104 --navigation`
+also prints screen transitions. In three navigation runs with default packages,
+batching layout and reducing Settings package queries took median menu opening
+from 177.8 to 152.2 ms and return to Settings from 250.2 to 207.1 ms.
+Moving between menu tiles stayed near 16.5 ms. The S66 handset log included
+camera exits with 1.4–1.6 s in the handler and about 52 ms rendering. The
+slow-key log selects long delays and cannot give a typical key time.
+
+## Reading the timings
+
 **On a phone** the image prints one line on the serial console per frame drawn after a key
 (in the phone's log only when queued, handle, render and flush add up to 300 ms or more):
 
@@ -44,7 +81,8 @@ flush 19–25 ms at 104 MHz.
 | handle | the key's handler |
 | wait | from the handler to the refresh |
 | render | LVGL drawing |
-| flush | the DIF transfer, synchronous on the SGOLD |
-| total | from the key's arrival to the end of the flush |
+| flush | transfer submission, frame copy and time spent waiting for previous transfers |
+| total | from the key's arrival to refresh completion, excluding outstanding DMA |
 | cpu | the running clock (`cpu_clocks()`); 0 in the RAM boot |
 | queued | before `total`: from the key's scan to its arrival on the UI thread |
+| screen | front screen path, included for slow keys |

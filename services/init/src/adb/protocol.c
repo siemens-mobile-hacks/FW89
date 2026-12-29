@@ -415,7 +415,19 @@ static struct connection *create(struct adb_io io) {
 	return c;
 }
 
-static bool step(struct connection *c) {
+static void close_all(struct connection *c) {
+	c->failed = true;
+	for (int i = 0; i < ADB_STREAMS; i++)
+		if (c->streams[i].id)
+			close_stream(c, &c->streams[i]);
+	for (int i = 0; i < 3; i++) {
+		if (c->listeners[i].fd >= 0)
+			close(c->listeners[i].fd);
+		c->listeners[i].fd = -1;
+	}
+}
+
+static bool step(struct connection *c, bool usb) {
 	struct header *h = &c->packet;
 	if (c->ready) {
 		accept_reverse(c);
@@ -434,6 +446,16 @@ static bool step(struct connection *c) {
 	c->pos += n;
 	if (c->pos < sizeof *h)
 		return true;
+	/* A restarted adb server may reopen the same interface without a
+	   USB reset. Its CNXN starts a new session with a new payload limit. */
+	if (usb && header && h->cmd == CNXN && h->magic == ~h->cmd) {
+		printf("adb: USB received CNXN (%u bytes)\n", (unsigned)h->len);
+		c->max = ADB_MAX;
+		if (c->ready) {
+			close_all(c);
+			c->ready = c->failed = false;
+		}
+	}
 	if (h->magic != ~h->cmd || h->len > c->max)
 		return false;
 	if (c->pos < sizeof *h + h->len)
@@ -441,18 +463,14 @@ static bool step(struct connection *c) {
 	if (h->cmd != CNXN && h->sum != sum(c->in, h->len))
 		return false;
 	handle(c, h);
+	if (usb && h->cmd == CNXN && !c->failed)
+		printf("adb: USB replied to CNXN\n");
 	c->pos = 0;
 	return !c->failed;
 }
 
 static void destroy(struct connection *c) {
-	c->failed = true;
-	for (int i = 0; i < ADB_STREAMS; i++)
-		if (c->streams[i].id)
-			close_stream(c, &c->streams[i]);
-	for (int i = 0; i < 3; i++)
-		if (c->listeners[i].fd >= 0)
-			close(c->listeners[i].fd);
+	close_all(c);
 	free(c);
 }
 
@@ -460,7 +478,7 @@ int adb_run(struct adb_io io) {
 	struct connection *c = create(io);
 	if (!c)
 		return -1;
-	while (step(c)) {
+	while (step(c, false)) {
 	}
 	destroy(c);
 	return 0;
@@ -471,7 +489,7 @@ void adb_usb_poll(const struct adb_io *io) {
 	static struct connection *c;
 	if (io && !c)
 		c = create(*io);
-	if (c && (!io || !step(c))) {
+	if (c && (!io || !step(c, true))) {
 		destroy(c);
 		c = NULL;
 	}

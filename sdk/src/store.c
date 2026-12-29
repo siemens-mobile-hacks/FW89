@@ -1472,8 +1472,13 @@ int fw89_store_count(void) {
 	if (!enter())
 		return 0;
 	int n = 0;
-	while (any() && any_at((unsigned)n))
-		n++;
+	if (any()) {
+		if (g_ram)
+			n = (int)appstore_count(g_ram);
+		for (unsigned i = 0; g_ok && i < g_s.n; i++)
+			if (g_s.live[i] && !shadowed(&g_s.rec[i]))
+				n++;
+	}
 	unlock();
 	return n;
 }

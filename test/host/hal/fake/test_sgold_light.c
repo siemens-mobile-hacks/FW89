@@ -12,6 +12,7 @@
 #include <pmb887x.h>
 #include <hal/os.h>
 #include <hal/pmic.h>
+#include <hal/ringin.h>
 #include <hal/sgold.h>
 #include <hal/stm.h>
 #include <hal/vibra.h>
@@ -100,8 +101,21 @@ volatile uint32_t *fake_mmio32(uint32_t addr) {
 
 const struct fw89_board *fw89_board(void) { return &phone; }
 uint32_t hal_stm_us(void) { static uint32_t t; return t += 100; }
-void hal_msleep(uint32_t ms) { (void)ms; }
-void hal_udelay(uint32_t us) { (void)us; }
+static bool held;
+static unsigned notes, polls;
+static uint64_t clock_us;
+uint64_t hal_time_us(void) { return clock_us; }
+void hal_msleep(uint32_t ms) { clock_us += 1000u * ms; }
+void hal_udelay(uint32_t us) { clock_us += us; }
+bool hal_pmic_wdt_poll(void) { polls++; return true; }
+int hal_ringin_hold(void) { held = true; return 0; }
+bool hal_ringin_held(void) { return held; }
+void hal_ringin_release(void) { held = false; }
+void hal_ringin_note(unsigned hz) { assert(held && !hz); }
+void hal_ringin_precise_note(unsigned hz) {
+	assert(held && hz && reg[0x42] == 4 && reg[0x40] == HAL_RINGIN_CRASH_GAIN);
+	notes++;
+}
 hal_irqstate_t hal_irq_save(void) { return 0; }
 void hal_irq_restore(hal_irqstate_t s) { (void)s; }
 void hal_mutex_init(hal_mutex_t *m) { (void)m; }
@@ -236,6 +250,20 @@ int main(void) {
 	assert(hal_pmic_crash_beep(true) == 0 && reg[0x44] == 0x24 && reg[0x46] == 0x5f && reg[0x42] == 0x08);
 	refuse[0x46] = -1;
 	assert(hal_pmic_crash_beep(true) == -EIO);
+
+	phone.phone = FW89_PHONE_S66;
+	reg[0x40] = 0x37;
+	reg[0x42] = 2;
+	assert(hal_pmic_crash_beep(false) == -EBUSY && !held && !notes);
+	reg[0x42] = 8;
+	assert(!hal_pmic_crash_beep(false) && !held && notes == 9 && !polls);
+	assert(reg[0x40] == 0x37 && reg[0x42] == 8);
+	refuse[0x42] = 2;
+	assert(!hal_pmic_crash_beep(true) && !held && notes == 18 && polls == 160);
+	assert(reg[0x40] == 0x39 && !reg[0x42]);
+	refuse[0x42] = -1;
+	assert(hal_pmic_crash_beep(true) == -EIO && !held && notes == 18);
+	refuse[0x42] = 0;
 
 	uint8_t id, turnoff, now = 0xAA;
 	bool turnoff_read;

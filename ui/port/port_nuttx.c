@@ -215,9 +215,9 @@ static uint32_t tick_ms(void) {
 
 /* The panel's picture as the port last sent it, RGB565 (ui_port_frame()): what the switcher's
  * thumbnails are shrunk from, instead of rendering the screen left once more inside a key's
- * handling. SGOLD's full image keeps its RAM. A frame the DIF converted (YUV, ARGB) isn't copied:
+ * handling. Keep the SGOLD RAM boot's memory budget. A frame the DIF converted (YUV, ARGB) isn't copied:
  * the copy is stale until full-width areas have covered every row again. */
-#ifdef FW89_SGOLD_FULL
+#if defined(FW89_SGOLD_FULL) && defined(FW89_RAMBOOT)
 #define FRAME_COPY 0
 #else
 #define FRAME_COPY 1
@@ -353,11 +353,13 @@ static struct {
 } ks;
 
 static void ks_key(const struct input_event *ev, uint32_t in) {
-	if (ev->type != INPUT_PRESS && ev->type != INPUT_REPEAT)
+	/* Some shortcuts (including Settings and End) act only on release. */
+	if (ev->type != INPUT_PRESS && ev->type != INPUT_REPEAT &&
+	        !lv_display_get_default()->inv_p)
 		return;
 	if (!ks.pending) {
 		ks.in = in;
-		ks.queued = in - (uint32_t)ev->time_us;
+		ks.queued = ev->time_us ? in - (uint32_t)ev->time_us : 0;
 		ks.key = ev->role ? input_role_name(ev->role) : input_key_name(ev->key);
 	}
 	ks.handled = gfx_now();
@@ -389,36 +391,46 @@ static void ks_refresh(bool start) {
 	unsigned long mhz = (unsigned long)((c.cpu_hz + 500000) / 1000000);
 #endif
 #define MS(us) (unsigned long)((us) / 1000), (unsigned long)((us) / 100 % 10)
-	char line[256];
+	bool slow = ks.queued + handle + draw >= KEY_LAG_US;
+	char path[96] = {0}, line[320];
+	if (slow)
+		ui_front_path(path, sizeof(path));
 	int n = snprintf(line, sizeof(line), "ui-stats: key %s handle %lu.%lu wait %lu.%lu render %lu.%lu flush %lu.%lu "
-	       "total %lu.%lu ms px %lu areas %u cpu %lu MHz queued %lu.%lu ms\n",
+	       "total %lu.%lu ms px %lu areas %u cpu %lu MHz queued %lu.%lu ms%s%s\n",
 	        ks.key, MS(handle), MS(wait), MS(render), MS(ks.flush), MS(end - ks.in),
-	        (unsigned long)ks.px, ks.areas, mhz, MS(ks.queued));
+	        (unsigned long)ks.px, ks.areas, mhz, MS(ks.queued), slow ? " screen=" : "", path);
 	/* Without the wait: a key that changed nothing has the next redraw's line, however late. */
-	if (ks.queued + handle + draw >= KEY_LAG_US)
+	if (slow)
 		fputs(line, stdout);
 	else
 		platform_log_console(line, (size_t)n < sizeof(line) ? (size_t)n : sizeof(line) - 1);
 #undef MS
 }
 
-static void refr_event(lv_event_t *e) {
-	ks_refresh(lv_event_get_code(e) == LV_EVENT_REFR_START);
-	if (lv_event_get_code(e) == LV_EVENT_REFR_START) {
+/* LVGL walks every display callback twice per layout request, even when
+   filtered out. Keep a single entry for drawing and timing. */
+static void display_event(lv_event_t *e) {
+	lv_event_code_t code = lv_event_get_code(e);
+	if (code == LV_EVENT_INVALIDATE_AREA) {
+		display_set_drawing(true);
+		return;
+	}
+	if (code == LV_EVENT_REFR_START) {
+		ks_refresh(true);
 		refr.t0 = GFX_NOW();
 		refr.wait = refr.px = 0;
 		refr.areas = 0;
 		return;
 	}
+	if (code != LV_EVENT_REFR_READY)
+		return;
+	ks_refresh(false);
+	display_set_drawing(false);
 	if (!refr.areas)
 		return;
 	uint32_t total = GFX_NOW() - refr.t0;
 	GFX_ADD_US(GFX_REFRESH, total, refr.px);
 	GFX_ADD_US(GFX_RENDER, total - refr.wait, refr.px);
-}
-
-static void drawing_event(lv_event_t *e) {
-	display_set_drawing(lv_event_get_code(e) == LV_EVENT_INVALIDATE_AREA);
 }
 
 static void flush_cb(lv_display_t *disp, const lv_area_t *a, uint8_t *px) {
@@ -693,10 +705,7 @@ static int setup(void) {
 	lv_display_set_buffers(disp, buf1, buf2, sizeof(buf1), LV_DISPLAY_RENDER_MODE_PARTIAL);
 	lv_display_set_flush_cb(disp, flush_cb);
 	lv_display_set_flush_wait_cb(disp, flush_wait_cb);
-	lv_display_add_event_cb(disp, refr_event, LV_EVENT_REFR_START, NULL);
-	lv_display_add_event_cb(disp, refr_event, LV_EVENT_REFR_READY, NULL);
-	lv_display_add_event_cb(disp, drawing_event, LV_EVENT_INVALIDATE_AREA, NULL);
-	lv_display_add_event_cb(disp, drawing_event, LV_EVENT_REFR_READY, NULL);
+	lv_display_add_event_cb(disp, display_event, LV_EVENT_ALL, NULL);
 	if (FRAME_COPY) {
 		fc.px = malloc((size_t)UI_SCREEN_W * UI_SCREEN_H * 2);
 		frame_stale();

@@ -32,6 +32,9 @@ static uint64_t now;
 static int locked, clock_on;
 static bool dma_fails, no_line, frozen, too_large, endless, missing, deaf_memory;
 static bool missed_end, truncated;
+static uint64_t picture_due;
+static unsigned vsync_reads;
+static bool scaler_reset, converter_reset;
 static unsigned dma_words, stills, cpu_level;
 static unsigned file_left;
 static hal_exti_handler_t frame_fn;
@@ -123,6 +126,16 @@ static void make_file(void) {
 }
 
 static uint16_t reg_read(uint16_t r) {
+	if (r == 0x116 && fw89_board_is(FW89_PHONE_S66) && (reg[0xa02] & 4) && !reg[0x98a]) {
+		CHECK(locked);
+		return ++vsync_reads == 3 ? 0x40 : 0;
+	}
+	if (r == 0x116 && picture_due) {
+		if (now < picture_due || frozen)
+			return now + FRAME_US > picture_due ? 8 : 4;
+		picture_due = 0;
+		make_view();
+	}
 	if (r == 0x9a8)
 		return (uint16_t)((file_left + 3) / 4);
 	return reg[r];
@@ -139,10 +152,27 @@ static void reg_write(uint16_t r, uint16_t v) {
 	reg[r] = v;
 	if (r == bus + 2)
 		sensor_bus(bus, v);
+	if (fw89_board_is(FW89_PHONE_S66)) {
+		if (r == 0x112 && v == 0x40 && !reg[0x98a])
+			CHECK(!(reg[0x110] & 1));
+		if (r == 0x240 && (v & 0x4000))
+			converter_reset = true;
+		if (r == 0x940 && (v & 0x80))
+			scaler_reset = true;
+		if (r == 0x114 && v == 8)
+			picture_due = 0;
+	}
 	if (big() && r == 0x114 && v == 8)
 		reg[0xa06] |= 8;
 	if (big() && r == 0x114 && v == 4 && (reg[0x112] & 0x40) && !reg[0x98a]) {
-		make_view();
+		/* An early debug event must not let the host read an unfinished frame. */
+		if (fw89_board_is(FW89_PHONE_S66)) {
+			CHECK(scaler_reset && converter_reset);
+			scaler_reset = converter_reset = false;
+			picture_due = now + 2 * FRAME_US;
+		} else {
+			make_view();
+		}
 		reg[0xa06] |= reg[0xa08] & 8;
 		return;
 	}
@@ -665,10 +695,17 @@ int main(void) {
 	CHECK_INT(reg[0x100], 1);
 	memset(memory, 0, sizeof(memory));
 	check_view(0);
+	CHECK(!picture_due);
+	frozen = true;
+	CHECK_INT(camera_view((uint16_t[132 * 99]){0}, 132, 99), -EIO);
+	frozen = false;
+	check_view(0);
 	CHECK_INT(stills, 0);
 	reg[0xa02] = 0x80;
 	missed_end = true;
+	vsync_reads = 0;
 	CHECK_INT(camera_jpeg_file(0, 0, 80, take_file, &got), 0);
+	CHECK_INT(vsync_reads, 3);
 	CHECK(got.same && got.n == sizeof(file));
 	CHECK_INT(reg[0xa02], 0x80);
 	truncated = true;

@@ -5,6 +5,12 @@
  * compare, so the line stays low.
  */
 #include <board.h>
+#ifdef FW89_BOARD_CPU_PMB8875
+#define FW89_REGS_PMB8875
+#define RINGIN_PIN GPIO_CC_VZ /* S66 PM_RINGIN, GPIO 30 */
+#else
+#define RINGIN_PIN FW89_GPIO_PM_RINGIN
+#endif
 #include <hal/gpio.h>
 #include <hal/os.h>
 #include <hal/ringin.h>
@@ -81,11 +87,11 @@ void hal_ringin_precise_note(unsigned int hz) {
 int hal_ringin_hold(void) {
 	if (held)
 		return 0;
-	pin_config = hal_gpio_get_config(FW89_GPIO_PM_RINGIN);
+	pin_config = hal_gpio_get_config(RINGIN_PIN);
 	module_on();
 	hal_ringin_note(0);
 	pwm(HOLD_HZ, 0);
-	hal_gpio_config(FW89_GPIO_PM_RINGIN, HAL_GPIO_OUT_ALT(2));
+	hal_gpio_config(RINGIN_PIN, HAL_GPIO_OUT_ALT(2));
 	held = true;
 	return 0;
 }
@@ -94,7 +100,7 @@ void hal_ringin_release(void) {
 	if (!held)
 		return;
 	held = false;
-	hal_gpio_config(FW89_GPIO_PM_RINGIN, pin_config);
+	hal_gpio_config(RINGIN_PIN, pin_config);
 	hal_irqstate_t s = hal_irq_save();
 
 	if (!(CAPCOM_CLC(CAPCOM1_BASE) & MOD_CLC_DISS)) {

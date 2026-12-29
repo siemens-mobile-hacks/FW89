@@ -365,6 +365,17 @@ configuration and the SDRAM refresh are unchanged. A build forced to profile 2 p
 `test/emu/cpu_star_test.py`. The emulator has no EBU timing model. The handset check
 and automatic return to 104 MHz remain necessary.
 
+The S66 also reported `profile 2 tried 00040404`. The recorded first mismatch
+at A0AEF630 falls 16 bytes into a 32-byte line, at the boundary of two
+eight-halfword bursts. That build retained only the first mismatch across all
+attempts. FW89 now reports each failed profile's first mismatch separately.
+After a clean rollback from a flash-only failure on profile 2, the S66 can try
+profile 3. It keeps the longer read timings and clears BFCON.EBSE0 (bit 9,
+early burst signal, BSP EBU.cfg), giving BFCON 89C3. This tests whether the
+next burst starts too early. It uses the same memory checks and restores both
+registers on exit. A forced profile 3 passed the three-boot emulator test.
+Only hardware can verify the timing hypothesis.
+
 **A stop within 30 s is not repeated.** A check can't catch a core that fails at
 208 MHz later, or a bus that hangs. 208 MHz is applied as a trial: the system settings' key
 `cpu_208_trial` is set before the switch and cleared 30 s later (`cpu: 208 MHz ran 30 s, kept`).

@@ -245,7 +245,8 @@ KEY_CLICK_EN, under the light's bus lock, when Settings > Sound > Key clicks is 
 key presses. Not yet heard on hardware.
 
 **What FW89 plays** (`hal/src/pmic/pmic_crash_beep.c`, D101). After sealing a fatal crash
-report, SGOLD2 flash builds play the opening nine notes of *Farewell to the Homeland* once.
+report, S66 and SGOLD2 flash builds play the same opening nine notes of *Farewell to the
+Homeland* once. Both use `hal/src/pmic/pmic_crash_melody.c`.
 The pitches and lengths follow the [Moscow Metro turnstile](https://www.youtube.com/watch?v=or9xXPfx6dc&t=33s)
 at 33.71 s, an octave higher. A 50 ms rest separates the two 4028 Hz notes. Playback lasts 1.6 s. The PMIC routes
 PM_RINGIN to the speaker at gain code 42, 14 codes (21 dB) below the one a rising ring tone starts at
@@ -258,13 +259,13 @@ skip the sound. `fw89 crash-beep` previews it with ordinary I2C and sleeps, rest
 route and gain and prints `crash-beep: <0|-errno>`. An occupied ringer returns `-EBUSY` on preview.
 The emulator exposes the timer and routing writes. Speaker output still needs a hardware check.
 
-**On SGOLD** a fatal crash makes the stock's own sound instead, the one long click of fact 45
-(`hal_pmic_crash_beep()` in `hal/src/i2c/sgold_light.c`), by polled I2C without the bus lock. Differences
-from the stock: a write that isn't acknowledged is tried three times, and nothing is written where the
-board has no speaker. `fw89 crash-beep` makes the same click and leaves the route of what plays on. How
-long and how loud it is on a phone isn't known; the melody would need PM_RINGIN's PWM on GPIO 30
-(CAPCOM1 CC5, as on SGOLD2) and each phone's ringer route and gain, which no SGOLD stock was seen using
-for a crash.
+**On S66**, PM_RINGIN is GPIO 30 (CC_VZ, CAPCOM1 CC5 on ALT2 in hwdb
+`soc/pmb887x/pmb8875.cfg` and the BSP's `board_siemens_s66.h`).
+`hal/src/i2c/sgold_light.c` routes the PWM on the SGOLD bus. Preview refuses an active
+mono route and releases the bus while playing. The emulator trace shows register 40
+at mute, register 42 at 04, 40 at 2A and the old route and level restored after 1.6 s.
+Other SGOLD models with speakers keep the long click of fact 45. Each write gets up
+to three tries.
 
 ## Open questions
 

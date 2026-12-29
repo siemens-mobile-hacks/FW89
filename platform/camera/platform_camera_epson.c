@@ -252,10 +252,10 @@ static int view_next(const struct cut *cut, bool video) {
 	if (!hal_sgold_camera_begin())
 		return -EIO;
 	ret = view_runs(cut, video) ? 0 : view_start(cut, video);
-	if (!ret) {
-		hal_sgold_camera_prepare_frame();
+	if (!ret && !hal_sgold_camera_prepare_frame())
+		ret = -EIO;
+	if (!ret)
 		ret = siecamera_epson_picture(camera, view_picture, cut->width * cut->height * 2) ? -EIO : 0;
-	}
 	frame_at = hal_time_us();
 	if (!ret && !video)
 		look_at_light();
@@ -473,8 +473,8 @@ static enum siecamera_epson_still take(const struct cut *cut, enum siecamera_eps
 	if (mode < 0)
 		return siecamera_epson_still(camera, &cut->window, quality, data, size, length);
 	siecamera_epson_view_stop(camera);
-	if (!siecamera_epson_mode(camera, (enum siecamera_sensor_mode)mode)) {
-		hal_sgold_camera_still_edge(true);
+	if (!siecamera_epson_mode(camera, (enum siecamera_sensor_mode)mode) &&
+	        hal_sgold_camera_still_edge(true)) {
 		ret = siecamera_epson_still(camera, &cut->window, quality, data, size, length);
 		hal_sgold_camera_still_edge(false);
 		if (ret == SIECAMERA_STILL_TIMEOUT && !aborted && fw89_board()->bridge_wide) {

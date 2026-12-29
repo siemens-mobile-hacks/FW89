@@ -132,10 +132,14 @@ void ui_set_bg(lv_obj_t *obj, enum ui_color c, lv_opa_t opa) {
 
 lv_obj_t *ui_label(lv_obj_t *parent, enum ui_type t, enum ui_color c, const char *text) {
 	lv_obj_t *l = lv_label_create(parent);
+	/* New objects already need layout. Set the initial styles together so LVGL
+	   doesn't remeasure the empty label for every property. */
+	lv_obj_enable_style_refresh(false);
 	lv_obj_set_style_text_font(l, ui_font(t), 0);
 	lv_obj_set_style_text_color(l, ui_color(c), 0);
-	lv_label_set_long_mode(l, LV_LABEL_LONG_MODE_DOTS);
 	lv_obj_set_height(l, ui_line(t));
+	lv_obj_enable_style_refresh(true);
+	lv_label_set_long_mode(l, LV_LABEL_LONG_MODE_DOTS);
 	lv_label_set_text(l, text ? text : "");
 	return l;
 }
@@ -180,10 +184,12 @@ void ui_icon_set(lv_obj_t *label, uint16_t icon) {
 
 static lv_obj_t *icon_label(lv_obj_t *parent, enum ui_icon_size size, enum ui_color c) {
 	lv_obj_t *l = lv_label_create(parent);
+	lv_obj_enable_style_refresh(false);
 	lv_obj_set_style_text_font(l, icon_fonts[size], 0);
 	lv_obj_set_style_text_color(l, ui_color(c), 0);
-	lv_obj_set_size(l, icon_px[size], icon_px[size]);
 	lv_obj_set_style_text_align(l, LV_TEXT_ALIGN_CENTER, 0);
+	lv_obj_set_size(l, icon_px[size], icon_px[size]);
+	lv_obj_enable_style_refresh(true);
 	return l;
 }
 
@@ -202,11 +208,13 @@ lv_obj_t *ui_icon_own(lv_obj_t *parent, uint16_t icon, enum ui_icon_size size, e
 
 static lv_obj_t *flex(lv_obj_t *parent, lv_flex_flow_t flow, int32_t gap) {
 	lv_obj_t *o = ui_box(parent);
+	lv_obj_enable_style_refresh(false);
 	lv_obj_set_flex_flow(o, flow);
 	lv_obj_set_flex_align(o, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
 	lv_obj_set_style_pad_column(o, gap, 0);
 	lv_obj_set_style_pad_row(o, gap, 0);
 	lv_obj_set_size(o, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
+	lv_obj_enable_style_refresh(true);
 	return o;
 }
 

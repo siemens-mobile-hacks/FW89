@@ -291,13 +291,15 @@ LED safety.
 ## Checking an SGOLD phone
 
 The S66 reported bridge 706a and sensor 7, a successful DMA memory test and no GPIO39 edges.
-It showed noise after the first picture and timed out on a 1280×960 still. The single-frame
-path and the JPEG completion changes need a handset retest.
+It showed noise after the first picture and timed out on a 1280×960 still after just 584
+FIFO bytes starting with `ffd8`. The bridge status checks and converter reset need a
+handset retest. Look for `camera: single` with the capture time, and `camera: JPEG`
+with the camera status, encoder flags, length and FIFO count before reset.
 
 1. Open the Camera. The picture must appear within 2 s, upright, in the right colours. The log has
    `the bridge's memory reads back, … by DMA`. `by the CPU` means that DMA didn't work, `DOESN'T READ BACK` that no way did.
    Then `camera: sensor N, WxH, bridge ID`; `none of the N sensors … answers` means none was found. `no edge on GPIO39`
-   means that the frame signal isn't where the stock has it: pictures come, but slower and maybe torn.
+   means the frame interrupt was silent. On S66 the driver then polls the bridge for each picture.
 2. One photo at each size, one at each zoom step, one of each quality. For each, `camera: still …` has the window, the length and
    `ffd8..ffd9`; a reason behind the error number says what the chip did.
 3. Exposure −3, 0 and +3 against a steady scene.

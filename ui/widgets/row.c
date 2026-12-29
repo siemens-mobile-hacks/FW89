@@ -359,9 +359,15 @@ static lv_obj_t *make_row(lv_obj_t *parent, const struct fw89_row *r, bool f, bo
 
 	/* Text */
 	bool address = narrow_address(r, r->label) || narrow_address(r, r->sub);
-	lv_obj_t *tx = ui_col(row, 0);
-	lv_obj_set_flex_grow(tx, 1);
-	lv_obj_set_style_flex_cross_place(tx, LV_FLEX_ALIGN_START, 0);
+	/* A single line can take the remaining width directly. The launcher
+	   keeps its text column for ui_menu_recolor(). */
+	lv_obj_t *tx = row;
+	if (menu || r->icon == FW89_ICON_NONE || r->sub || r->usage >= 0 ||
+	        r->kind == FW89_ROW_SLIDER || r->kind == FW89_ROW_KEY) {
+		tx = ui_col(row, 0);
+		lv_obj_set_flex_grow(tx, 1);
+		lv_obj_set_style_flex_cross_place(tx, LV_FLEX_ALIGN_START, 0);
+	}
 	if (r->kind == FW89_ROW_SLIDER) {
 		lv_obj_t *line = ui_row(tx, UI_SPACE_S);
 		lv_obj_set_width(line, LV_PCT(100));
@@ -392,7 +398,10 @@ static lv_obj_t *make_row(lv_obj_t *parent, const struct fw89_row *r, bool f, bo
 		if (narrow_address(r, r->label))
 			lt = UI_T_SMALL;
 		lv_obj_t *l = ui_label(tx, lt, UI_C_TEXT, r->label);
-		lv_obj_set_width(l, LV_PCT(100));
+		if (tx == row)
+			lv_obj_set_flex_grow(l, 1);
+		else
+			lv_obj_set_width(l, LV_PCT(100));
 		tint(l, f,
 		        kv     ? UI_C_LIST_SECONDARY_FOREGROUND
 		        : menu ? UI_C_MENU_LABEL
@@ -460,6 +469,12 @@ static lv_obj_t *make_row(lv_obj_t *parent, const struct fw89_row *r, bool f, bo
 lv_obj_t *ui_row_create_at(lv_obj_t *parent, const struct fw89_row *r, bool focused, bool sheet,
         int32_t x, int32_t y) {
 	lv_display_t *d = lv_obj_get_display(parent);
+	/* A screen build already lays out and invalidates the finished tree once. */
+	if (!lv_display_is_invalidation_enabled(d)) {
+		lv_obj_t *o = ui_row_create(parent, r, focused, sheet);
+		lv_obj_set_pos(o, x, y);
+		return o;
+	}
 	/* What was already pending redraws as it should; then the row, placed by its own layout. */
 	lv_obj_update_layout(parent);
 	lv_display_enable_invalidation(d, false);

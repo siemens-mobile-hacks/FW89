@@ -100,8 +100,8 @@ int hal_pmic_rf_supplies_on(void);
 
 /*
  * Crash melody on PM_RINGIN (D101). A panic uses polled I2C and busy waits with the watchdog
- * served. The console preview sleeps and restores the route. RAM boots return -EPERM. On SGOLD it is the
- * stocks' own sound, one long click (doc/hw/pmic.md fact 45).
+ * served. The console preview sleeps and restores the route. RAM boots return -EPERM.
+ * SGOLD phones other than the S66 keep the long click (doc/hw/pmic.md fact 45).
  */
 int hal_pmic_crash_beep(bool panic);
 /*

@@ -445,8 +445,13 @@ static void log_bus(const char *what, const struct hal_clock_bus *b) {
    word that read back different, if one did. */
 static void log_profile(const struct hal_clock_bus *b) {
 	hal_log(HAL_LOG_INFO, "cpu: 208 MHz ebu profile %u tried %08lx nor %08lx want %08lx got %08lx",
-	        b->profile, (unsigned long)b->tried, (unsigned long)b->nor_addr,
-	        (unsigned long)b->nor_want, (unsigned long)b->nor_got);
+	        b->profile, (unsigned long)b->tried, (unsigned long)b->nor[b->profile].addr,
+	        (unsigned long)b->nor[b->profile].want, (unsigned long)b->nor[b->profile].got);
+	for (unsigned p = 0; p < b->profile; p++)
+		if (b->nor[p].addr)
+			hal_log(HAL_LOG_INFO, "cpu: profile %u nor %08lx want %08lx got %08lx", p,
+			        (unsigned long)b->nor[p].addr, (unsigned long)b->nor[p].want,
+			        (unsigned long)b->nor[p].got);
 }
 
 /* The faults by name, as hal/clock.h lists them. */

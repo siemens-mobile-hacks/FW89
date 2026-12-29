@@ -98,7 +98,8 @@ static void build(fw89_screen *s) {
 			break;
 		case FW89_USB_LISTING:
 			progress(s, "usb.listing", NULL);
-			left = "ui.cancel";
+			left = "usb.stop";
+			centre = FW89_ICON_X;
 			break;
 		case FW89_USB_RECONNECTING:
 			progress(s, "usb.reconnecting", NULL);
@@ -145,7 +146,13 @@ static void disconnect(void) {
 
 static bool key(fw89_screen *s, const struct fw89_key *k) {
 	(void)s;
-	if (k->type != FW89_KEY_PRESS || k->role != FW89_ROLE_SOFT_LEFT)
+	if (k->type != FW89_KEY_PRESS)
+		return false;
+	if (usb.phase == FW89_USB_LISTING && k->role == FW89_ROLE_CENTER) {
+		disconnect();
+		return true;
+	}
+	if (k->role != FW89_ROLE_SOFT_LEFT)
 		return false;
 	if (usb.phase == FW89_USB_LISTING || usb.phase == FW89_USB_RECONNECTING)
 		disconnect();

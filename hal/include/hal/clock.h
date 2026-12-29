@@ -75,9 +75,12 @@ struct hal_clock_bus {
 	uint32_t ebu_con, bfcon, buscon0, sdrmod[2], sdrmcon[2];
 	uint32_t con0, con1, con2, osc, ebuclc1, ebuclc2;
 	/* The switch's: its EBU profile, the faults of the profiles tried before it (a byte each),
-	   and the first NOR word that read back different. */
+	   and the first NOR mismatch for each profile. */
 	uint8_t profile;
-	uint32_t tried, nor_addr, nor_want, nor_got;
+	uint32_t tried;
+	struct {
+		uint32_t addr, want, got;
+	} nor[4];
 };
 /* now: as they are; at_switch: right after the last switch to or from 208 MHz, before its check
    (zeros on SGOLD2 and before any). Either may be NULL. */

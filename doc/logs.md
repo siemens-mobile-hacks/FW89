@@ -223,7 +223,7 @@ logs: EXIT not compacted: <error> (flash: …)
 `<way>` is `compacted` (with `exit.sav`), `compacted from RAM`, `not compacted without its file yet` (the
 longest report still fits), `not compacted` (no need) or `compaction failed` (the flash).
 
-**Crash sound.** After a fatal panic an SGOLD2 flash image plays the nine-note Moscow Metro
+**Crash sound.** After a fatal panic the S66 and SGOLD2 flash images play the nine-note Moscow Metro
 turnstile melody on the [PMIC ringer](hw/pmic.md#crash-sound). `fw89 crash-beep` previews the
 sound without a crash. RAM boots skip it.
 

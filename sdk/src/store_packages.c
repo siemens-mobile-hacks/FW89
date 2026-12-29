@@ -83,32 +83,40 @@ static void add_part(struct fw89_store_package *p, const struct fw89_store_item 
 	p->parts++;
 }
 
-static void group(struct model *m, struct fw89_store_package *p, int *count) {
+/* A shared library in an app's bundle gets its own .so target. Settings only
+   needs the count, so group by target without building the package details. */
+static int group(struct model *m, struct fw89_store_package *p) {
 	int n = 0;
 	for (int i = 0; i < m->n; i++) {
 		const struct fw89_store_item *it = &m->it[i];
 		const char *bundle = bundle_of(it);
 		const bool alone = m->shared[i] && has_app(m, bundle);
 		const char *name = alone ? it->name : bundle;
-		char target[sizeof(p->target)];
-		snprintf(target, sizeof(target), "%s%s", name, alone ? ".so" : ".pkg89");
-		int k = 0;
-		while (k < n && strcmp(p[k].target, target))
-			k++;
-		if (k == n) {
+		m->shared[i] = alone;
+		int k = n;
+		for (int j = 0; j < i; j++)
+			if (alone == m->shared[j] &&
+			        !strcmp(name, alone ? m->it[j].name : bundle_of(&m->it[j]))) {
+				k = m->of[j];
+				break;
+			}
+		m->of[i] = (uint8_t)k;
+		if (k == n)
 			n++;
+		if (!p)
+			continue;
+		if (!p[k].target[0]) {
 			snprintf(p[k].name, sizeof(p[k].name), "%s", name);
-			snprintf(p[k].target, sizeof(p[k].target), "%s", target);
+			snprintf(p[k].target, sizeof(p[k].target), "%s%s", name, alone ? ".so" : ".pkg89");
 			p[k].icon = FW89_ICON_NONE;
 		}
-		m->of[i] = (uint8_t)k;
 		bool main = true;
 		for (int j = 0; j < i; j++)
 			if (m->of[j] == k && !stands_before(it, &m->it[j]))
 				main = false;
 		add_part(&p[k], it, i, main);
 	}
-	*count = n;
+	return n;
 }
 
 /* Marks the libraries that other packages use, or with P adds the titles of those packages. */
@@ -154,8 +162,9 @@ int fw89_store_packages(struct fw89_store_package **out) {
 		m.n = UINT8_MAX;
 	m.it = calloc((size_t)m.n, sizeof(*m.it));
 	m.shared = calloc((size_t)m.n, 2);
-	p = calloc((size_t)m.n, sizeof(*p));
-	if (!m.it || !m.shared || !p) {
+	if (out)
+		p = calloc((size_t)m.n, sizeof(*p));
+	if (!m.it || !m.shared || (out && !p)) {
 		count = -ENOMEM;
 	} else {
 		m.of = m.shared + m.n;
@@ -164,9 +173,11 @@ int fw89_store_packages(struct fw89_store_package **out) {
 			n++;
 		m.n = n; /* 0: a job has just started */
 		find_users(&m, NULL);
-		group(&m, p, &count);
-		find_users(&m, p);
-		qsort(p, (size_t)count, sizeof(*p), by_title);
+		count = group(&m, p);
+		if (p) {
+			find_users(&m, p);
+			qsort(p, (size_t)count, sizeof(*p), by_title);
+		}
 	}
 	free(m.it);
 	free(m.shared);

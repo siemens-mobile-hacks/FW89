@@ -118,7 +118,7 @@ uint32_t pmb887x_console_baud(void) {
 	return baud ? baud : CONFIG_UART0_BAUD;
 }
 
-#ifdef CONFIG_PMB887X_SGOLD_DIAG
+#if defined(CONFIG_PMB887X_SGOLD_DIAG) || !defined(CONFIG_FW89_RAMBOOT)
 /* "cpu: <MHz> MHz measured (<MHz> configured), line fill flash <ns> ns, sdram <ns> ns": the
  * banner's cpu= is decoded from the CGU; this line is timed by the STM (doc/hw/sgold-startup.md). */
 static void measured_speed(void) {
@@ -186,6 +186,10 @@ static void banner(uint32_t boot_flags) {
 		pmb887x_lowputs(generic);
 		pmb887x_lowputs("\n");
 	}
+#endif
+#if defined(CONFIG_PMB887X_SGOLD_DIAG) || !defined(CONFIG_FW89_RAMBOOT)
+	/* Compare direct flash and unused SDRAM before the heap starts. The
+	 * SGOLD2 RAM loader maps the image through demand paging instead. */
 	measured_speed();
 #endif
 #if defined(CONFIG_FW89_RAMBOOT) && !defined(CONFIG_PMB887X_SGOLD_DIAG)

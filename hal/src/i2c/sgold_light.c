@@ -7,6 +7,7 @@
 #include <hal/sgold.h>
 #include <hal/os.h>
 #include <hal/pmic.h>
+#include <hal/ringin.h>
 #include <hal/vibra.h>
 #include <hal/stm.h>
 
@@ -991,6 +992,12 @@ bool hal_sgold_key_click(void) {
 	if (!hal_sgold_has_speaker())
 		return false;
 	acquire();
+#ifndef FW89_RAMBOOT
+	if (fw89_board()->phone == FW89_PHONE_S66 && hal_ringin_held()) {
+		release();
+		return false;
+	}
+#endif
 #ifdef FW89_S66_RAM_LIGHT
 	if (shutting_down) {
 		release();
@@ -1006,8 +1013,39 @@ bool hal_sgold_key_click(void) {
 	return ok;
 }
 
-/* The sound of the stocks' fatal exit (doc/hw/pmic.md fact 45): one click of the longest duration. In
- * a panic whoever has the bus is stopped for good, perhaps within a transfer. */
+#ifndef FW89_RAMBOOT
+/* Called with the bus. A preview gives it back during playback so power
+ * management can keep using the PMIC. A panic owns it until power-off. */
+static int s66_crash_sound(bool panic) {
+	uint8_t gain = 0x39, mono = 0;
+	if (!panic) {
+		if (hal_ringin_held())
+			return -EBUSY;
+		if (!s66_transfer(0x40, &gain, true) || !s66_transfer(0x42, &mono, true))
+			return -EIO;
+		if (mono & ~0x08u)
+			return -EBUSY;
+	}
+	int ret = hal_ringin_hold();
+	if (ret)
+		return ret;
+	bool ok = persist(0x40, 0x39) && persist(0x42, 4) && persist(0x40, HAL_RINGIN_CRASH_GAIN);
+	if (ok) {
+		if (!panic)
+			release();
+		hal_ringin_crash(panic);
+		if (!panic)
+			acquire();
+	}
+	hal_ringin_note(0);
+	bool route = persist(0x42, mono);
+	bool level = persist(0x40, gain);
+	hal_ringin_release();
+	return ok && route && level ? 0 : -EIO;
+}
+#endif
+
+/* In a panic whoever has the bus is stopped for good, perhaps within a transfer. */
 int hal_pmic_crash_beep(bool panic) {
 #ifdef FW89_RAMBOOT
 	(void)panic;
@@ -1031,12 +1069,17 @@ int hal_pmic_crash_beep(bool panic) {
 		(void)finish(false);
 		I2C_SYSCON = I2C_SYSCON_MOD_MASTER;
 	}
-	bool ok = true;
-	for (unsigned i = 0; ok && i < sizeof(click) / sizeof(click[0]); i++)
-		ok = persist(click[i][0], click[i][1]);
+	int ret = 0;
+	if (fw89_board()->phone == FW89_PHONE_S66) {
+		ret = s66_crash_sound(panic);
+	} else {
+		for (unsigned i = 0; !ret && i < sizeof(click) / sizeof(click[0]); i++)
+			if (!persist(click[i][0], click[i][1]))
+				ret = -EIO;
+	}
 	if (!panic)
 		release();
-	return ok ? 0 : -EIO;
+	return ret;
 #endif
 }
 

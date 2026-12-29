@@ -36,13 +36,14 @@ static unsigned generation;
 static struct storaged_usb_status status = {.disks = true};
 static enum storaged_usb_action wanted; /* 0 for none */
 static uint32_t reported;
+static bool (*debug_usb)(bool active);
 
 static struct {
 	unsigned id, count;
 	int card; /* its number among the disks, or -1 */
 	struct usb_disk disks[4];
 	uint64_t bytes; /* on the volumes, for the listing's progress */
-	bool attached;
+	bool attached, adb;
 } host;
 
 static uint32_t now_ms(void) {
@@ -115,15 +116,21 @@ static void enter(enum storaged_usb_phase phase) {
 	pthread_mutex_unlock(&lock);
 }
 
-/* The PC must get answers while the files are listed: Linux gives up on a disk after about 20 s. */
+/* Poll both interfaces between files. ADB must be able to finish CNXN
+ * before the host times out, even while Linux is probing every disk.
+ * Bound the burst so continuous traffic leaves time to build the list. */
 static bool serve(void *arg) {
 	(void)arg;
 	report();
-	while (connected(host.id) && !wish()) {
-		if (!usb_configured() || !usb_msc_poll(host.disks, host.count))
-			return true;
+	for (unsigned i = 0; i < 8; ++i) {
+		if (!connected(host.id) || wish())
+			return false;
+		bool ready = usb_configured();
+		bool busy = host.adb && debug_usb(ready);
+		if (!ready || (!usb_msc_poll(host.disks, host.count) && !busy))
+			break;
 	}
-	return false;
+	return true;
 }
 
 static void save_step(void) {
@@ -218,7 +225,6 @@ static void open_disks(const char *const *mounts) {
 		        (unsigned long)host.disks[i].sectors, host.disks[i].writable ? "rw" : "ro");
 }
 
-static bool (*debug_usb)(bool active);
 #ifdef FW89_DIAGNOSTICS
 void storaged_usb_debug(bool (*handler)(bool active)) {
 	pthread_mutex_lock(&lock);
@@ -243,6 +249,7 @@ static void session(unsigned id) {
 	platform_board_device(&dev);
 	memset(&host, 0, sizeof(host));
 	host.id = id;
+	host.adb = mode.adb;
 	host.card = -1;
 	unsigned n = 0;
 	for (unsigned i = 0; mode.disks && i < PLATFORM_DRIVES; ++i) {
@@ -288,9 +295,15 @@ static void session(unsigned id) {
 		if (ready && mode.disks) {
 			if (!opened) {
 				open_disks(mounts);
-				if (wish() || !connected(id))
-					break;
 				opened = true;
+				/* The card can already have accepted writes while listing.
+				   Retain the normal quiet interval before a mode switch. */
+				if (usb_work.written != written) {
+					written = usb_work.written;
+					last_write = now_ms();
+				}
+				if (wish() || !connected(id))
+					continue;
 				report();
 				enter(STORAGED_USB_CONNECTED);
 			}

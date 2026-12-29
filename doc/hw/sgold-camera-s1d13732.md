@@ -361,6 +361,15 @@ The bsp's test `s1d13732-camera`, made for the CX75, shows another way that a dr
 through 0028. A comment there says that the chip loses pixels when a 1280-pixel line takes 61 µs and
 doesn't at 123 µs.
 
+On an S66 with no GPIO39 interrupts, FW89 stops capture before changing 0112 with
+0110 bit 0 gated. It resets the converter (0240 bit 14) and scaler (0940 bit 7)
+before each RGB exposure. The bridge stays selected through the exposure. The
+driver polls 0116 bits 2 and 3 for start and busy to clear, with a 400 ms deadline.
+If it missed both phases, it requires a write-complete event and two frame periods.
+Overflow or timeout rejects the frame. For a still it watches 0116 bit 6 for a
+VSYNC transition for up to 150 ms while keeping the codec selected. Sources are
+the BSP's `unit/s1d/s1d13732/camera/camera.c` and `S1D13732.h` camera status fields.
+
 ## Video
 
 Job 5: sensor mode 7, 003C bit 0 = 0, 30 ticks, encoder start (A0ABD48C, S66 A15EE9B0), 0A02 = 31.

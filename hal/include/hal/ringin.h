@@ -25,3 +25,7 @@ void hal_ringin_note(unsigned int hz);
 /* The crash melody needs finer steps than the SRT player. Held, 1000 to 6000 Hz. */
 void hal_ringin_precise_note(unsigned int hz);
 bool hal_ringin_held(void);
+
+/* Play once with the ringer held and routed. Panic never sleeps or takes locks. */
+#define HAL_RINGIN_CRASH_GAIN 0x2Au /* 21 dB below the code a rising ring tone starts at (srt.md fact 15) */
+void hal_ringin_crash(bool panic);
