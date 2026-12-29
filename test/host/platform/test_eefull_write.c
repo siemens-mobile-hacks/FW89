@@ -427,6 +427,33 @@ static void test_fullflash(void) {
 }
 
 
+/* SG entries grow down in 16-byte steps. The lowest entry gives the end of the data.
+ * Check the fullest partition that can still fit an entry and the 93 stored bytes. */
+static uint32_t sg_field(const uint8_t *p) {
+	return p[0] | (uint32_t)p[1] << 8 | (uint32_t)p[2] << 16 | (uint32_t)p[3] << 24;
+}
+
+static void check_sg_append(void) {
+	uint32_t best = UINT32_MAX, entry = 0, data = 0;
+	for (uint32_t base = 0; base < region; base += 0x20000) {
+		uint32_t next = 0x20000, end = 16;
+		while (next >= 16 && before[base + next - 16] != 0xFF) {
+			next -= 16;
+			const uint8_t *r = before + base + next;
+			end = sg_field(r + 12) + sg_field(r + 8);
+		}
+		if (next >= 16 + 93 && end <= next - 16 - 93 && next - end < best) {
+			best = next - end;
+			entry = base + next - 16;
+			data = end;
+		}
+	}
+	CHECK(best != UINT32_MAX);
+	CHECK_INT(win[1].off, entry);
+	CHECK_INT(win[0].off, (entry & ~0x1FFFFu) + (data & ~1u));
+	CHECK_INT(sg_field(flash + win[1].off + 12), data);
+}
+
 /* The AFC learning's write (D137, gsm-l1-rf.md fact 49): EEFULL 5439's 16 bytes at +0x34 on each
  * phone's own region (ELKA, or SG on the S75), the rest of the block as stored. The S75's
  * record goes where the stock S75 writes its next one (eefull-write.md fact 15): partition 1, the
@@ -467,13 +494,9 @@ static void test_fullflash_learning(const char *var, uint32_t at, uint32_t size)
 	CHECK(memcmp(now + 0x44, old + 0x44, sizeof(old) - 0x44) == 0);
 	check_untouched();
 	if (sg) {
-		/* The stock S75's order (fact 15): FC, the entry, F0, the data's 64-byte pieces, C0, 00;
-		 * the S75v40's partition 1: entry under the lowest (0x1EE30 then), data at its end. */
+		/* The stock S75's order (fact 17): FC, entry, F0, data in 64-byte pieces, C0, 00. */
 		CHECK(strncmp(order, "ADW", 3) == 0 && strcmp(order + strlen(order) - 2, "VO") == 0);
-		CHECK_INT(win[1].off, 0x20000 + 0x1EE30);
-		CHECK_INT(win[0].off, 0x20000 + 0x1E7FC);
-		CHECK_INT(flash[win[1].off + 12] | flash[win[1].off + 13] << 8 | flash[win[1].off + 14] << 16,
-		        0x1E7FD);
+		check_sg_append();
 		/* Again: the next copy goes right below it, its data right after. */
 		uint32_t entry = win[1].off, data_end = win[0].off + win[0].len;
 		for (unsigned i = 0; i < sizeof(sums); i++)

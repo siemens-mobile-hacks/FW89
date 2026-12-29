@@ -333,12 +333,16 @@ def check_uart_swap(phone, connector, card):
         pos = len(phone.serial())
         port.write(b'fw89 powerd fake-charger usb\r')
         phone.wait(pos, 'powerd: fake-charger 0')
+        phone.wait(pos, 'charger=usb')
+        probe = 'usb: a serial cable with power, not taken'
+        if not old:
+            phone.wait(pos, probe)
         emu.phone_sleep(phone.name, 2)
-        assert 'charger=usb' in phone.serial()[pos:]
         assert 'usb: pull-up requested' not in phone.serial()
         # The old connector's phones know their cables by levels alone. The others ask once, while the line is quiet.
-        asked = phone.serial().count('usb: a serial cable with power, not taken')
+        asked = phone.serial().count(probe)
         assert asked == (0 if old else 1), asked
+        pos = len(phone.serial())
         # A low RX alone can mean the data cable has just been removed.
         emu.monitor(phone.name, connector + 'none')
         emu.phone_sleep(phone.name, 1)
@@ -352,10 +356,12 @@ def check_uart_swap(phone, connector, card):
             port.write(b'\r')
             emu.phone_sleep(phone.name, 0.04)
         emu.monitor(phone.name, connector + 'data-cable')
+        if not old:
+            phone.wait(pos, probe)
         emu.phone_sleep(phone.name, 2)
         assert 'usb: pull-up requested' not in phone.serial()
         # Another cable, another question.
-        asked = phone.serial().count('usb: a serial cable with power, not taken')
+        asked = phone.serial().count(probe)
         assert asked == (0 if old else 2), asked
         connect_obex(port)
         # Keep VBUS asserted across the swap. Only the connector lines change.

@@ -100,7 +100,7 @@ def saved(phone, n):
 
 
 def image(board):
-    return next((ROOT / 'build' / board).glob('*.elf'))
+    return ROOT / 'build' / board / f'fw89-{board}.elf'
 
 
 def calls(board, text):

@@ -5,6 +5,7 @@
    empty folder. */
 #include <errno.h>
 #include <fcntl.h>
+#include <pthread.h>
 #include <stdatomic.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -27,6 +28,7 @@
 #define MOST   96
 
 static char root[200];
+static pthread_mutex_t save_gate = PTHREAD_MUTEX_INITIALIZER;
 static unsigned decoded;
 static int decoder_fails;
 static uint64_t room = 1 << 30;
@@ -39,7 +41,9 @@ struct bus *sdk_port_bus(void) {
 }
 
 void fw89_usb_get(struct fw89_usb *out) {
+	pthread_mutex_lock(&save_gate);
 	*out = (struct fw89_usb){.phase = usb_phase};
+	pthread_mutex_unlock(&save_gate);
 }
 
 bool fw89_fs_space(const char *dir, uint64_t *avail, uint64_t *total, uint64_t *unit) {
@@ -352,7 +356,10 @@ static void test_no_room(void) {
 			usb_phase = FW89_USB_CONNECTED;
 		if (k >= 2)
 			writes_left = k == 2 ? 0 : 2; /* read-only; full at the third write */
+		/* Inspect the pending icon before a failed save can discard it. */
+		pthread_mutex_lock(&save_gate);
 		CHECK(!icon_read("data/Java/d.jar", BOX) && kept("data/Java/d.jar") == 1);
+		pthread_mutex_unlock(&save_gate);
 		CHECK(jar_icons_wait(10000) && kept("data/Java/d.jar") == -1);
 		CHECK(kept("data/Java/a.jar") == 1);
 		uint8_t *now = whole(&size_now);
