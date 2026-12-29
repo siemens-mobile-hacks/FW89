@@ -49,6 +49,11 @@ bool hal_sgold_camera_begin(void);
 void hal_sgold_camera_end(void);
 /* Arm a single preview frame when the bridge has no usable frame line. */
 bool hal_sgold_camera_prepare_frame(void);
+/* S66 without a frame interrupt: one stopped frame from the view scaler,
+ * two YUYV pixels per pair of words. Caller holds the bridge. */
+struct siecamera_epson_window;
+bool hal_sgold_camera_raw_view(void);
+bool hal_sgold_camera_yuyv(const struct siecamera_epson_window *window, uint16_t *pixels, uint32_t bytes);
 /* Bytes actually transferred by the most recent wide still, even on timeout. */
 uint32_t hal_sgold_camera_fifo_bytes(void);
 /* The stock waits for a still's frame at the line's other edge on the S1D13732. */

@@ -36,7 +36,7 @@ static uint64_t picture_due;
 static unsigned vsync_reads;
 static bool scaler_reset, converter_reset;
 static unsigned dma_words, stills, cpu_level;
-static unsigned file_left;
+static unsigned file_left, file_size;
 static hal_exti_handler_t frame_fn;
 static bool line_enabled;
 static enum hal_exti_edge line_edge, still_edge;
@@ -86,9 +86,15 @@ static void make_view(void) {
 
 	CHECK(n && (right + 1 - left) % n == 0 && (bottom + 1 - top) % n == 0);
 	CHECK(right < 640 && bottom < 480);
+	bool raw = big() && reg[0x240] == 0x8100;
+	if (raw) {
+		CHECK_INT(reg[0x930], 0);
+		CHECK_INT(reg[0x940], 0x85);
+		CHECK_INT(at, 0x2000);
+	}
 	for (unsigned y = top; n && y <= bottom; y += n)
 		for (unsigned x = left; x <= right; x += n, at += 2) {
-			uint16_t p = scene(x, y);
+			uint16_t p = raw ? 0x8000 | ((x + y) & 255) : scene(x, y);
 			CHECK(at + 1 < MEMORY_BYTES);
 			memory[at] = (uint8_t)(big() ? p & 0xff : p >> 8);
 			memory[at + 1] = (uint8_t)(big() ? p >> 8 : p & 0xff);
@@ -116,13 +122,19 @@ static void make_file(void) {
 	}
 	still_edge = line_edge;
 	CHECK_INT(reg[0xa02] & 0x84, 4);
-	file_left = sizeof(file);
+	if (fw89_board_is(FW89_PHONE_S66) && no_line) {
+		CHECK_INT(reg[0x100], 3);
+		CHECK_INT(reg[0x930], 0);
+		CHECK_INT(reg[0x960], 0x85);
+		CHECK_INT(reg[0x96e], reg[0x96c] != 0x101);
+	}
+	file_left = file_size = truncated ? 584 : sizeof(file);
 	reg[0x982] = too_large && reg[0xf04] != 0x8f ? 0x200 : 2;
 	if (missed_end)
 		reg[0x982] = 0;
 	if (truncated)
-		file[sizeof(file) - 1] = 0;
-	reg[0x9b4] = sizeof(file);
+		reg[0x982] = 0xc000;
+	reg[0x9b4] = truncated ? 592 : sizeof(file);
 }
 
 static uint16_t reg_read(uint16_t r) {
@@ -203,7 +215,7 @@ static uint16_t next_data(void) {
 	if (bus.index == 0x9a6 && big()) {
 		uint16_t v = 0;
 		for (unsigned i = 0; i < 2 && file_left; i++, file_left--)
-			v |= (uint16_t)(file[sizeof(file) - file_left] << 8 * i);
+			v |= (uint16_t)(file[file_size - file_left] << 8 * i);
 		return v;
 	}
 	if (bus.index != 0x28)
@@ -532,8 +544,11 @@ static void check_view(unsigned zoom) {
 	for (unsigned y = 0; y < height; y += 7)
 		for (unsigned x = 0; x < 132; x += 5) {
 			unsigned sx = left + (2 * x + 1) * w / 264 * n, sy = top + (2 * y + 1) * h / (2 * height) * n;
-			if (rgb[y * 132 + x] != scene(sx, sy)) {
-				CHECK_INT(rgb[y * 132 + x], scene(sx, sy));
+			unsigned luma = (sx + sy) & 255;
+			unsigned expected = big() && reg[0x240] == 0x8100 ?
+			        (luma >> 3) << 11 | (luma >> 2) << 5 | (luma >> 3) : scene(sx, sy);
+			if (rgb[y * 132 + x] != expected) {
+				CHECK_INT(rgb[y * 132 + x], expected);
 				return;
 			}
 		}
@@ -548,6 +563,24 @@ static int take_file(void *ctx, const uint8_t *data, size_t n) {
 	struct got *g = ctx;
 	g->n = n;
 	g->same = n >= sizeof(file) && !memcmp(data, file, sizeof(file));
+	return 0;
+}
+
+static int take_raw(void *ctx, unsigned width, unsigned height, camera_pair_fn pair, void *pair_ctx) {
+	uint8_t y0[320], y1[320], cb[160], cr[160];
+	CHECK_INT(width, 320);
+	CHECK_INT(height, 240);
+	CHECK_INT(locked, 0);
+	for (unsigned p = 0; p < 120; p++) {
+		pair(pair_ctx, p, y0, y1, cb, cr);
+		for (unsigned x = 0; x < 320; x++) {
+			CHECK_INT(y0[x], (2 * x + 4 * p) & 255);
+			CHECK_INT(y1[x], (2 * x + 4 * p + 2) & 255);
+			CHECK_INT(cb[x / 2], 128);
+			CHECK_INT(cr[x / 2], 128);
+		}
+	}
+	*(bool *)ctx = true;
 	return 0;
 }
 
@@ -692,6 +725,7 @@ int main(void) {
 	CHECK_INT(camera_open(), 0);
 	check_view(0);
 	CHECK(reg[0x112] & 0x40);
+	CHECK_INT(reg[0x240], 0x8100);
 	CHECK_INT(reg[0x100], 1);
 	memset(memory, 0, sizeof(memory));
 	check_view(0);
@@ -710,9 +744,15 @@ int main(void) {
 	CHECK_INT(reg[0xa02], 0x80);
 	truncated = true;
 	got.n = 0;
-	CHECK_INT(camera_jpeg_file(0, 0, 80, take_file, &got), -ETIMEDOUT);
+	CHECK_INT(camera_jpeg_file(0, 0, 80, take_file, &got), -ENOTSUP);
+	CHECK_INT(hal_sgold_camera_fifo_bytes(), 584);
 	CHECK_INT(got.n, 0);
 	CHECK_INT(reg[0xa02], 0x80);
+	CHECK_INT(reg[0x100], 1);
+	bool encoded = false;
+	CHECK_INT(camera_picture(0, 0, CAMERA_FLASH_OFF, take_raw, &encoded), 0);
+	CHECK(encoded);
+	check_view(0);
 	closed_cleanly();
 
 	/* A chip that reports 16 MB: no photo, and nothing past the buffer is read for the log. */

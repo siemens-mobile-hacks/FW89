@@ -361,14 +361,28 @@ The bsp's test `s1d13732-camera`, made for the CX75, shows another way that a dr
 through 0028. A comment there says that the chip loses pixels when a 1280-pixel line takes 61 µs and
 doesn't at 123 µs.
 
-On an S66 with no GPIO39 interrupts, FW89 stops capture before changing 0112 with
-0110 bit 0 gated. It resets the converter (0240 bit 14) and scaler (0940 bit 7)
-before each RGB exposure. The bridge stays selected through the exposure. The
-driver polls 0116 bits 2 and 3 for start and busy to clear, with a 400 ms deadline.
-If it missed both phases, it requires a write-complete event and two frame periods.
-Overflow or timeout rejects the frame. For a still it watches 0116 bit 6 for a
-VSYNC transition for up to 150 ms while keeping the codec selected. Sources are
-the BSP's `unit/s1d/s1d13732/camera/camera.c` and `S1D13732.h` camera status fields.
+The 308PM S66 test with sensor 7 (OV9640) saw no GPIO39 edges. A single
+exposure completed in 158081 µs, 0116 = 0040 and 0A06 = 0008, yet the view
+still showed noise. The encoder stalled at 0982 = C000 with length 592 and
+584 bytes read. This is too early for a whole picture.
+
+For this combination FW89 uses the BSP camera test's `frame_configure` and
+`test_view` sequence (unit/s1d/s1d13732/camera/camera.c). The clock is gated
+only when changing 0112 to single mode. Each exposure sets 0930 = 0 (camera
+input), resets the converter, reloads the window, sets the write pointer to
+2000 and selects YUYV bypass (0240 = 8100). The scaler updates immediately
+(0940 = 0005, then 0085). The driver polls 0116 bits 2 and 3 with a 400 ms
+limit and checks 0A06 for overflow before reading the stopped frame. The
+CPU converts the YUYV pairs to RGB565. Other sensors keep their RGB path.
+
+For the hardware JPEG the same sensor runs from 13 MHz during the shot
+(0100 = 3), returning to 26 MHz afterwards. The shared PLL stays at 52 MHz.
+The capture scaler uses the BSP's immediate update and bypasses reduction
+at native size. This tests the short-line problem described above. After
+a timeout without an end marker, the SDK can instead encode a fresh YUYV
+exposure from the view scaler. A 320×240 frame starting at 2000 ends before
+the FIFO at 30000. The smaller crop for zoom or portrait keeps its own
+dimensions. Both paths still need testing on a handset.
 
 ## Video
 

@@ -290,11 +290,15 @@ LED safety.
 
 ## Checking an SGOLD phone
 
-The S66 reported bridge 706a and sensor 7, a successful DMA memory test and no GPIO39 edges.
-It showed noise after the first picture and timed out on a 1280×960 still after just 584
-FIFO bytes starting with `ffd8`. The bridge status checks and converter reset need a
-handset retest. Look for `camera: single` with the capture time, and `camera: JPEG`
-with the camera status, encoder flags, length and FIFO count before reset.
+The S66 reported bridge 706a, sensor 7, a successful DMA memory test and no GPIO39
+edges. The first picture was clear and subsequent ones noisy even with a completed
+single capture. FW89 now reads YUYV from the scaler and converts the picture on the
+CPU. Check the colours over several frames, also after taking a photo.
+
+The 1280×960 JPEG stopped after 584 FIFO bytes. Look for `camera: single` and
+`camera: JPEG` in the log. If the encoder still times out, `camera: software JPEG`
+reports the size of a new exposure encoded by the CPU, at most 320×240. Check
+the saved file's dimensions to tell the two paths apart.
 
 1. Open the Camera. The picture must appear within 2 s, upright, in the right colours. The log has
    `the bridge's memory reads back, … by DMA`. `by the CPU` means that DMA didn't work, `DOESN'T READ BACK` that no way did.

@@ -123,7 +123,7 @@ end ([logs.md](logs.md)).
 - **Eject on the PC** is answered at once. The phone saves afterwards, with progress on its screen.
   While one disk is saved the others go on, except that a synchronize has to wait.
 - **Disk sharing** turns the drives on or off independently of **ADB**. Both start enabled.
-  **Disks off** or Centre stops the listing and turns disk sharing off until enabled again
+  The same switch stops the listing and turns disk sharing off until enabled again
   or the phone restarts. Ejecting every disk pauses sharing. The screen stays in the
   switcher so either function can be turned back on. See [USB ADB](adb.md#usb).
 - **Sync now** detaches, saves and attaches again: a FAT host has no other way to learn of changes.

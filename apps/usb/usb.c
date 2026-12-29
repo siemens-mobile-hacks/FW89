@@ -14,8 +14,8 @@
 #define UPDATE_MS 250u
 
 enum {
-	ROW_DISKS,
 	ROW_ADB,
+	ROW_DISKS,
 	ROW_SYNC,
 	ROW_SECTION,
 	ROW_READ,
@@ -29,18 +29,8 @@ static fw89_screen *screen;
 static fw89_timer *timer;
 static fw89_el bar, detail;
 
-static void detail_text(char *buf, size_t len) {
-	if (usb.phase == FW89_USB_LISTING)
-		fw89_trn("usb.files_n", usb.files, buf, len);
-	else if (usb.phase == FW89_USB_SAVING)
-		snprintf(buf, len, "%u%%", usb.percent);
-	else
-		buf[0] = 0;
-}
-
 static void progress(fw89_screen *s, const char *text, const char *hint) {
 	char buf[32];
-	bool shows_bar = usb.phase == FW89_USB_LISTING || usb.phase == FW89_USB_SAVING;
 	bool square = fw89_ui_square();
 	fw89_panel(s, FW89_GAP_M);
 	fw89_el box = fw89_el_box(s, FW89_EL_ROOT, FW89_EL_FILL | FW89_EL_GROW | FW89_EL_CENTER,
@@ -48,17 +38,19 @@ static void progress(fw89_screen *s, const char *text, const char *hint) {
 	fw89_el_icon(s, box, 0, FW89_ICON_USB | FW89_ICON_FILL,
 	        square ? FW89_ICONSIZE_MENU : FW89_ICONSIZE_HERO, FW89_C_ACCENT);
 	fw89_el_text(s, box, FW89_EL_WRAP | FW89_EL_CENTER, FW89_TEXT_BODY_STRONG, FW89_C_TEXT, fw89_tr(text));
-	bar = fw89_el_bar(s, box, FW89_EL_FILL | (shows_bar ? 0 : FW89_EL_HIDDEN), 0, usb.percent, 100);
-	detail_text(buf, sizeof(buf));
-	detail = fw89_el_text(s, box, FW89_EL_CENTER, FW89_TEXT_CAPTION, FW89_C_TEXT2, buf);
+	if (usb.phase == FW89_USB_SAVING) {
+		bar = fw89_el_bar(s, box, FW89_EL_FILL, 0, usb.percent, 100);
+		snprintf(buf, sizeof(buf), "%u%%", usb.percent);
+		detail = fw89_el_text(s, box, FW89_EL_CENTER, FW89_TEXT_CAPTION, FW89_C_TEXT2, buf);
+	}
 	if (hint)
 		fw89_el_text(s, box, FW89_EL_WRAP | FW89_EL_CENTER, FW89_TEXT_CAPTION, FW89_C_TEXT2, fw89_tr(hint));
 }
 
 static void row(fw89_screen *s, unsigned i, struct fw89_row *r) {
-	static char value[24];
+	static char value[32];
 	(void)s;
-	if (!usb.has_adb && i >= ROW_ADB)
+	if (!usb.has_adb)
 		i++;
 	r->kind = i == ROW_SECTION ? FW89_ROW_SECTION : FW89_ROW_SINGLE;
 	switch (i) {
@@ -69,6 +61,14 @@ static void row(fw89_screen *s, unsigned i, struct fw89_row *r) {
 			r->on = i == ROW_ADB ? usb.adb : usb.disks;
 			return;
 		case ROW_SYNC:
+			if (usb.phase == FW89_USB_LISTING) {
+				r->kind = FW89_ROW_DOUBLE;
+				r->label = fw89_tr("usb.listing");
+				fw89_trn("usb.files_n", usb.files, value, sizeof(value));
+				r->sub = value;
+				r->usage = usb.percent * 10;
+				return;
+			}
 			r->label = fw89_tr("usb.sync");
 			r->icon = FW89_ICON_ARROWS_CLOCKWISE;
 			return;
@@ -92,15 +92,13 @@ static void build(fw89_screen *s) {
 		case FW89_USB_ADB:
 		case FW89_USB_DISCONNECTED:
 		case FW89_USB_CONNECTED:
-			fw89_list(s, (usb.phase == FW89_USB_CONNECTED ? ROW_COUNT : ROW_SYNC) - !usb.has_adb,
-			        -1, row, 0);
+		case FW89_USB_LISTING: {
+			unsigned count = usb.phase == FW89_USB_CONNECTED ? ROW_COUNT :
+			        usb.phase == FW89_USB_LISTING ? ROW_SYNC + 1 : ROW_SYNC;
+			fw89_list(s, count - !usb.has_adb, -1, row, 0);
 			centre = FW89_ICON_CHECK;
 			break;
-		case FW89_USB_LISTING:
-			progress(s, "usb.listing", NULL);
-			left = "usb.stop";
-			centre = FW89_ICON_X;
-			break;
+		}
 		case FW89_USB_RECONNECTING:
 			progress(s, "usb.reconnecting", NULL);
 			if (usb.disks)
@@ -129,11 +127,11 @@ static void update(void *ctx) {
 	} else if (memcmp(&old, &usb, sizeof(usb)) == 0) {
 		return;
 	} else if (usb.phase == FW89_USB_CONNECTED || usb.phase == FW89_USB_ADB ||
-	        usb.phase == FW89_USB_DISCONNECTED) {
+	        usb.phase == FW89_USB_DISCONNECTED || usb.phase == FW89_USB_LISTING) {
 		fw89_list_refresh(screen);
-	} else if (usb.phase == FW89_USB_LISTING || usb.phase == FW89_USB_SAVING) {
+	} else if (usb.phase == FW89_USB_SAVING) {
 		char buf[32];
-		detail_text(buf, sizeof(buf));
+		snprintf(buf, sizeof(buf), "%u%%", usb.percent);
 		fw89_el_set_text(screen, detail, buf);
 		fw89_el_set_value(screen, bar, usb.percent);
 	}
@@ -146,22 +144,16 @@ static void disconnect(void) {
 
 static bool key(fw89_screen *s, const struct fw89_key *k) {
 	(void)s;
-	if (k->type != FW89_KEY_PRESS)
+	if (k->type != FW89_KEY_PRESS || k->role != FW89_ROLE_SOFT_LEFT ||
+	        usb.phase != FW89_USB_RECONNECTING)
 		return false;
-	if (usb.phase == FW89_USB_LISTING && k->role == FW89_ROLE_CENTER) {
-		disconnect();
-		return true;
-	}
-	if (k->role != FW89_ROLE_SOFT_LEFT)
-		return false;
-	if (usb.phase == FW89_USB_LISTING || usb.phase == FW89_USB_RECONNECTING)
-		disconnect();
+	disconnect();
 	return true;
 }
 
 static void activate(fw89_screen *s, unsigned i) {
 	(void)s;
-	if (!usb.has_adb && i >= ROW_ADB)
+	if (!usb.has_adb)
 		i++;
 	if (i == ROW_DISKS) {
 		if (usb.disks)
@@ -170,7 +162,7 @@ static void activate(fw89_screen *s, unsigned i) {
 			(void)fw89_usb_share();
 	} else if (i == ROW_ADB)
 		(void)fw89_usb_adb(!usb.adb);
-	else if (i == ROW_SYNC)
+	else if (i == ROW_SYNC && usb.phase == FW89_USB_CONNECTED)
 		(void)fw89_usb_sync();
 }
 

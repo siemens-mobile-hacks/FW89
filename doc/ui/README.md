@@ -620,9 +620,9 @@ does. On hold the tones wait; when the call ends the rest is dropped.
 there are files to save. *Hide* (or END) leaves it, the switcher has it with its state under the
 name, and `#` there doesn't close it while it works. Goldens `usb-*` (`test/ui/usb.walk`).
 
-- *Preparing files for the PC* shows progress. Press *Disks off* or Centre to stop listing
-  and turn off disk sharing. The ADB switch keeps its setting.
-- Connected: **Disk sharing**, **ADB**, **Sync now**, and what the PC read, wrote and has not saved yet.
+- **ADB** and **Disk sharing** stay available while *Preparing files* shows the count and progress
+  below them. Turning off **Disk sharing** stops the scan and keeps the ADB setting.
+- When connected, **Sync now** and the transfer statistics replace the progress row.
 - *Waiting for the PC to finish writing*: after either, until the PC has not written for 1.5 s.
 - *Saving files*, with progress: after a switch change, Sync now, an eject on the PC and pulling the
   cable alike. The phone and its files can be used meanwhile.

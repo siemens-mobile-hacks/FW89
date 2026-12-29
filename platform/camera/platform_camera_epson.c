@@ -244,6 +244,23 @@ static void look_at_light(void) {
 		        changed);
 }
 
+static unsigned clamp8(int value) {
+	return value < 0 ? 0 : value > 255 ? 255 : (unsigned)value;
+}
+
+/* Full-range BT.601, two luma samples sharing Cb and Cr. */
+static void yuyv_to_rgb(uint16_t *p, unsigned pixels) {
+	for (unsigned i = 0; i < pixels; i += 2) {
+		int u = (p[i] >> 8) - 128, v = (p[i + 1] >> 8) - 128;
+		int r = (359 * v) >> 8, g = (-88 * u - 183 * v) >> 8, b = (454 * u) >> 8;
+		for (unsigned k = i; k < i + 2; k++) {
+			int y = p[k] & 255;
+			p[k] = (uint16_t)((clamp8(y + r) >> 3) << 11 | (clamp8(y + g) >> 2) << 5 |
+			        (clamp8(y + b) >> 3));
+		}
+	}
+}
+
 /* The next picture of the aim in view_picture, words in the CPU's order. */
 static int view_next(const struct cut *cut, bool video) {
 	uint64_t start = hal_time_us();
@@ -252,10 +269,15 @@ static int view_next(const struct cut *cut, bool video) {
 	if (!hal_sgold_camera_begin())
 		return -EIO;
 	ret = view_runs(cut, video) ? 0 : view_start(cut, video);
-	if (!ret && !hal_sgold_camera_prepare_frame())
+	bool raw = hal_sgold_camera_raw_view();
+	unsigned bytes = cut->width * cut->height * 2;
+	if (!ret && raw) {
+		if (!hal_sgold_camera_yuyv(&cut->window, view_picture, bytes))
+			ret = -EIO;
+	} else if (!ret && (!hal_sgold_camera_prepare_frame() ||
+	                           siecamera_epson_picture(camera, view_picture, bytes))) {
 		ret = -EIO;
-	if (!ret)
-		ret = siecamera_epson_picture(camera, view_picture, cut->width * cut->height * 2) ? -EIO : 0;
+	}
 	frame_at = hal_time_us();
 	if (!ret && !video)
 		look_at_light();
@@ -264,7 +286,9 @@ static int view_next(const struct cut *cut, bool video) {
 		view_drop();
 		return failed(ret);
 	}
-	if (!fw89_board()->bridge_wide)
+	if (raw)
+		yuyv_to_rgb(view_picture, cut->width * cut->height);
+	else if (!fw89_board()->bridge_wide)
 		for (unsigned i = 0; i < cut->width * cut->height; i++)
 			view_picture[i] = (uint16_t)(view_picture[i] << 8 | view_picture[i] >> 8);
 	uint32_t period = hal_sgold_camera_frame_us();
@@ -544,6 +568,8 @@ int camera_jpeg_file(
 	uint32_t end = length < room ? length : room;
 	if (got == SIECAMERA_STILL_OK)
 		ret = fn(ctx, data, length);
+	else if (got == SIECAMERA_STILL_TIMEOUT && !aborted && hal_sgold_camera_raw_view())
+		ret = -ENOTSUP; /* No bytes delivered. Let the SDK encode a fresh frame. */
 	else
 		ret = failed(got == SIECAMERA_STILL_TIMEOUT ? -ETIMEDOUT : -EIO);
 	hal_log(ret ? HAL_LOG_WARN : HAL_LOG_INFO,
@@ -563,14 +589,57 @@ bool camera_lends_pictures(void) {
 	return false;
 }
 
+struct raw_still {
+	const uint16_t *words;
+	unsigned width;
+};
+
+static void raw_pair(void *ctx, unsigned p, uint8_t *y0, uint8_t *y1, uint8_t *cb, uint8_t *cr) {
+	const struct raw_still *s = ctx;
+	const uint16_t *a = s->words + 2 * p * s->width, *b = a + s->width;
+	for (unsigned x = 0; x < s->width; x++) {
+		y0[x] = (uint8_t)a[x];
+		y1[x] = (uint8_t)b[x];
+		uint8_t *chroma_row = x & 1 ? cr : cb;
+		chroma_row[x / 2] = (uint8_t)(((a[x] >> 8) + (b[x] >> 8) + 1) / 2);
+	}
+}
+
+/* The S66 codec can stop just after writing the JPEG headers. The SDK has
+ * a software encoder. Give it a new exposure in the same crop, at the
+ * resolution that fits in bridge memory, never a scaled-up preview. */
 int camera_picture(
         unsigned size, unsigned zoom, enum camera_flash flash, camera_picture_fn fn, void *ctx) {
-	(void)size;
-	(void)zoom;
 	(void)flash;
-	(void)fn;
-	(void)ctx;
-	return -ENOTSUP;
+	unsigned w, h;
+	if (!fn || zoom >= zoom_steps() || camera_still_size(size, &w, &h))
+		return -EINVAL;
+	enter();
+	int ret = -ENOTSUP;
+	if (users && !aborted && hal_sgold_camera_raw_view()) {
+		struct cut cut = cut_for(640, 480, zoom, w, h, 320 * 240, true);
+		unsigned bytes = cut.width * cut.height * 2;
+		uint16_t *pixels = hal_dma_alloc(bytes);
+		ret = pixels ? -EIO : -ENOMEM;
+		if (pixels && hal_sgold_camera_begin()) {
+			view_drop();
+			siecamera_epson_view_stop(camera);
+			bool ok = camera->mode == SIECAMERA_MODE_PREVIEW &&
+			        hal_sgold_camera_yuyv(&cut.window, pixels, bytes);
+			hal_sgold_camera_end();
+			if (ok) {
+				struct raw_still frame = {pixels, cut.width};
+				hal_log(HAL_LOG_INFO, "camera: software JPEG %ux%u", cut.width, cut.height);
+				ret = fn(ctx, cut.width, cut.height, raw_pair, &frame);
+			}
+		}
+		if (pixels)
+			hal_dma_free(pixels);
+	}
+	if (aborted && ret)
+		ret = -ECANCELED;
+	hal_mutex_unlock(&lock);
+	return ret;
 }
 
 int camera_jpeg(unsigned size, unsigned zoom, enum camera_flash flash,

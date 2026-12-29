@@ -304,13 +304,24 @@ static bool s66_single(void) {
 		}
 		hal_msleep(2);
 	}
-	uint16_t mode = read_reg(NULL, 0x110);
-	write_reg(NULL, 0x110, mode & ~1u);
-	write_reg(NULL, 0x112, 0x40);
-	write_reg(NULL, 0x110, mode | 1);
+	/* Once in single mode, keep the sensor's master clock running between
+	 * pictures. Only a change of frame mode needs a clock gate. */
+	if (read_reg(NULL, 0x112) != 0x40) {
+		uint16_t mode = read_reg(NULL, 0x110);
+		write_reg(NULL, 0x110, mode & ~1u);
+		write_reg(NULL, 0x112, 0x40);
+		write_reg(NULL, 0x110, mode | 1);
+	}
 	write_reg(NULL, 0x114, 2);
 	write_reg(NULL, 0x114, 8);
 	return true;
+}
+
+static void single_start(void) {
+	port.capture_events = read_reg(NULL, 0xa08);
+	write_reg(NULL, 0xa08, port.capture_events | 8);
+	write_reg(NULL, 0xa06, 9); /* clear both write-complete and overflow */
+	write_reg(NULL, 0x114, 4);
 }
 
 /* With no edge to time the read, continuous capture can overwrite the
@@ -332,10 +343,7 @@ bool hal_sgold_camera_prepare_frame(void) {
 		write_reg(NULL, 0x114, 8);
 		write_reg(NULL, 0x112, read_reg(NULL, 0x112) | 0x40);
 	}
-	port.capture_events = read_reg(NULL, 0xa08);
-	write_reg(NULL, 0xa08, port.capture_events | 8);
-	write_reg(NULL, 0xa06, 9); /* clear both write-complete and overflow */
-	write_reg(NULL, 0x114, 4);
+	single_start();
 	port.single = true;
 	return true;
 }
@@ -367,6 +375,39 @@ static bool s66_picture_ready(void) {
 	return ok && !aborted();
 }
 
+bool hal_sgold_camera_raw_view(void) {
+	if (!port.blind || fw89_board()->phone != FW89_PHONE_S66)
+		return false;
+	const struct siecamera_epson *c = hal_sgold_camera();
+	return c && c->sensor && c->sensor->id == 7;
+}
+
+/* BSP camera test, test_view: an immediate scaler update while the converter
+ * is reset. Bypass conversion and reprogram the write pointer for each shot.
+ * 2000 + 320*240*2 stays below the JPEG FIFO at 30000. */
+bool hal_sgold_camera_yuyv(const struct siecamera_epson_window *w, uint16_t *pixels, uint32_t bytes) {
+	if (!port.held || !hal_sgold_camera_raw_view() || !w->reduce ||
+	        w->width % w->reduce || w->height % w->reduce || bytes > 320u * 240u * 2 ||
+	        bytes != 2u * (w->width / w->reduce) * (w->height / w->reduce) ||
+	        aborted() || !s66_single())
+		return false;
+	write_reg(NULL, 0x240, 0xc100);
+	write_reg(NULL, 0x930, 0);
+	write_reg(NULL, 0x940, 5);
+	write_reg(NULL, 0x944, w->left);
+	write_reg(NULL, 0x946, w->top);
+	write_reg(NULL, 0x948, w->left + w->width - 1);
+	write_reg(NULL, 0x94a, w->top + w->height - 1);
+	write_reg(NULL, 0x94c, w->reduce * 0x101);
+	write_reg(NULL, 0x94e, w->reduce > 1);
+	write_reg(NULL, 0x242, 0x2000);
+	write_reg(NULL, 0x244, 0);
+	write_reg(NULL, 0x240, 0x8100);
+	write_reg(NULL, 0x940, 0x85);
+	single_start();
+	return s66_picture_ready() && read_memory(NULL, 0x2000, pixels, bytes);
+}
+
 static bool wait_frame(void *ctx) {
 	bool ok = true;
 
@@ -388,6 +429,14 @@ static bool wait_frame(void *ctx) {
 		return !aborted() && port.held;
 	}
 	if (port.still && port.blind && fw89_board()->phone == FW89_PHONE_S66) {
+		if (hal_sgold_camera_raw_view()) {
+			/* Codec setup has finished. Route the sensor to the capture
+			 * scaler immediately, with no reduction at native size. */
+			write_reg(NULL, 0x930, 0);
+			write_reg(NULL, 0x960, 5);
+			write_reg(NULL, 0x96e, read_reg(NULL, 0x96c) != 0x101);
+			write_reg(NULL, 0x960, 0x85);
+		}
 		/* The bridge sees VSYNC even if GPIO39 is silent. Keep it selected
 		 * from codec setup through START. A narrow pulse can fall between
 		 * polls, so retain the two-period fallback. */
@@ -531,10 +580,16 @@ bool hal_sgold_camera_still_edge(bool still) {
 			port.still = false;
 			return false;
 		}
+		/* The BSP observed lost pixels with short full-width lines.
+		 * Slow the OV9640 for the still only, leaving the shared PLL alone. */
+		if (hal_sgold_camera_raw_view())
+			write_reg(NULL, 0x100, 3);
 		write_reg(NULL, 0xa02, port.events & ~0x80u);
 		write_reg(NULL, 0xa04, read_reg(NULL, 0xa04) & ~0x84u);
 		write_reg(NULL, 0xa02, (port.events & ~0x80u) | 4);
 	} else {
+		if (hal_sgold_camera_raw_view())
+			write_reg(NULL, 0x100, 1);
 		write_reg(NULL, 0xa02, port.events);
 	}
 	if (port.blind)

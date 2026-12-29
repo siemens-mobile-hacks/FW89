@@ -283,7 +283,12 @@ def main():
                 usb = USB(usb_ip_port(a.name), adb=True)
                 try:
                     emu.phone_sleep(a.name, .15)
-                    emu.key(a.name, role_keys(a.board)['center'])
+                    # emu.key normally waits an extra half-second after release.
+                    # Press Centre before this short emulated scan can finish.
+                    keys = role_keys(a.board)
+                    emu.monitor(a.name, f"sendkey {keys['down']} 70")
+                    emu.phone_sleep(a.name, .12)
+                    emu.key(a.name, keys['center'])
                     phone.wait(pos, 'usb: detached')
                     # Stop can arrive during the pre-scan log flush or while
                     # walking /data. In both cases it never becomes a disk.

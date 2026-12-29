@@ -2112,7 +2112,7 @@ switcher_hint = "Screenshot"
 
 [usb]
 name = "USB"
-listing = "Preparing files for the PC"
+listing = "Preparing files"
 connected = "Connected"
 files_n = { one = "{n} file", other = "{n} files" }
 reconnecting = "Connecting again"
@@ -2120,7 +2120,6 @@ finishing = "Waiting for the PC to finish writing"
 saving = "Saving files"
 battery = "Leave the battery in."
 disks = "Disk sharing"
-stop = "Disks off"
 adb = "ADB"
 sync = "Sync now"
 transferred = "Transferred"

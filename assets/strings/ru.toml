@@ -2119,7 +2119,7 @@ switcher_hint = "Снимок"
 
 [usb]
 name = "USB"
-listing = "Подготовка файлов для ПК"
+listing = "Подготовка файлов"
 connected = "Подключено"
 files_n = { one = "{n} файл", few = "{n} файла", many = "{n} файлов" }
 reconnecting = "Повторное подключение"
@@ -2127,7 +2127,6 @@ finishing = "ПК заканчивает запись"
 saving = "Сохранение файлов"
 battery = "Не вынимайте аккумулятор."
 disks = "Обмен дисками"
-stop = "Без дисков"
 adb = "ADB"
 sync = "Синхронизировать"
 transferred = "Передано"

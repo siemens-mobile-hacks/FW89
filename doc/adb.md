@@ -69,7 +69,7 @@ the PC pauses sharing until the cable is reinserted or the switch is turned on a
 With both functions on, interface 0 is mass storage (OUT 2, IN 1) and interface 1 is ADB
 (class FF, subclass 42, protocol 01, OUT 4, IN 3). Either function alone uses OUT 2 and IN 1.
 The phone services both interfaces between files while it prepares the disks. ADB can
-connect during the scan. **Disks off** or Centre stops the scan and leaves ADB enabled
+connect during the scan. Turning off **Disk sharing** stops the scan and leaves ADB enabled
 if it was on. The PC will see a new device after the change.
 
 For a connection timeout, check the phone log for `usb: host configured`,

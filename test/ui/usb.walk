@@ -12,6 +12,11 @@ key music
 expect music/probe
 usb listing files=0
 expect usb/usb
+key center
+saw usb adb-off
+usb listing adb=0 files=20
+key center
+saw usb adb-on
 usb listing percent=42 files=520
 shot listing
 # Hide goes back to what was open; the switcher brings it back, and # doesn't close it.
@@ -23,7 +28,8 @@ shot switcher
 key hash
 key center
 expect usb/usb
-key soft_left
+key down
+key center
 saw usb disconnect
 usb disconnected
 shot disconnected
@@ -48,19 +54,18 @@ usb reconnecting
 shot reconnecting
 usb connected unsaved=0
 key up
-key up
 key center
 saw usb disconnect
 usb adb
 shot adb
-key down
+key up
 key center
 saw usb adb-off
 usb disconnected
 key center
 saw usb adb-on
 usb adb
-key up
+key down
 key center
 saw usb share
 usb connected adb=0
@@ -99,6 +104,7 @@ expect home
 cfg lang=ru
 usb listing files=522
 shot listing-ru
+key down
 key center
 saw usb disconnect
 usb adb

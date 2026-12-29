@@ -355,26 +355,31 @@ next time. After each attempt the governor logs
 before it (a byte each) and the first NOR word that read back different, so a failure on the phone
 says whether the NOR returns shifted data (latency) or garbage.
 
-The S66 handset log at 18:57:23 shows BFCON 8BC3, faults 00000404. Both profiles failed
-the flash check. The first mismatch at A0AEF630 was A8280000 for E92D47F0. After a clean
-return to 104 MHz, profile 2 tries the slower divider with longer CS0 read cycles. It only
-applies to BFCON 4B43, BUSCON0 A2520E00, BUSAP0 89321220. It extends ADDRC, AHOLDC,
-WAITRDC, BURSTC and RDRECOVC at F0000100 (hwdb EBU.cfg), restoring BUSAP0 on exit.
-This tests whether the other bus timings also need to allow for a faster LMB. The flash's
-configuration and the SDRAM refresh are unchanged. A build forced to profile 2 passed
-`test/emu/cpu_star_test.py`. The emulator has no EBU timing model. The handset check
-and automatic return to 104 MHz remain necessary.
+**S66 with Intel 0089:880D.** The handset log at 00:56:18 (308PM, build 7750c82eb)
+reported `profile 3 tried 04040404`. With the original BFCON 4B43 and the slower
+8BC3, the first mismatch was 16 bytes into a 32-byte line (A0AEF630). This is
+the boundary of two eight-halfword bursts. Extending ADDRC, AHOLDC, WAITRDC,
+BURSTC and RDRECOVC moved the mismatch earlier to A0AEF628, where the CPU
+got 60004FF8 instead of zero. Clearing early burst signalling made no difference.
+The checks passed again on returning to 104 MHz.
 
-The S66 also reported `profile 2 tried 00040404`. The recorded first mismatch
-at A0AEF630 falls 16 bytes into a 32-byte line, at the boundary of two
-eight-halfword bursts. That build retained only the first mismatch across all
-attempts. FW89 now reports each failed profile's first mismatch separately.
-After a clean rollback from a flash-only failure on profile 2, the S66 can try
-profile 3. It keeps the longer read timings and clears BFCON.EBSE0 (bit 9,
-early burst signal, BSP EBU.cfg), giving BFCON 89C3. This tests whether the
-next burst starts too early. It uses the same memory checks and restores both
-registers on exit. A forced profile 3 passed the three-boot emulator test.
-Only hardware can verify the timing hypothesis.
+Profiles 2 and 3 now use different reads on this part. They require the original
+BFCON 4B43, BUSCON0 A2520E00 and BUSAP0 89321220. A flash-only failure and a
+clean rollback are required before advancing.
+
+- Profile 2 keeps the clock and strobes and sets BFCON.DBA0 (bit 10, hwdb
+  EBU.cfg), giving 4F43. This tests linear addressing across the burst boundary.
+- Profile 3 uses the protected asynchronous alias timing on CS0. It checks
+  BUSCON4 80520600 and BUSAP4 89725220 against the stock setup
+  ([sgold-startup.md](sgold-startup.md), fact 10), then applies those values
+  to CS0 from SRAM. CS4, the die configuration and write protection stay intact.
+  Asynchronous reads may cost more per cache miss even with the faster CPU.
+
+Both hypotheses need a handset test. Each S66 880D trial fills each of four
+NOR lines starting at all eight word offsets and repeats the SDRAM checks.
+The switch back restores and checks BUSCON0, BUSAP0 and BFCON. A forced
+profile 3 passed the three-boot emulator test. The emulator has no EBU timing
+model. Other dies keep the extended CS0 read cycles as the last profile.
 
 **A stop within 30 s is not repeated.** A check can't catch a core that fails at
 208 MHz later, or a bus that hangs. 208 MHz is applied as a trial: the system settings' key

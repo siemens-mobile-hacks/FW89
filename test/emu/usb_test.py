@@ -462,7 +462,6 @@ def check_app(phone, port, connector):
         emu.phone_sleep(phone.name, 1)
         pos = len(phone.serial())
         emu.key(phone.name, keys['up'])
-        emu.key(phone.name, keys['up'])
         emu.key(phone.name, keys['center'])
         phone.wait(pos, 'usb: detached')
     finally:
@@ -480,6 +479,7 @@ def check_app(phone, port, connector):
         phone.wait(pos, 'ui: shown usb/usb')
         emu.phone_sleep(phone.name, 1)
         pos = len(phone.serial())
+        emu.key(phone.name, keys['down'])
         emu.key(phone.name, keys['center'])
         phone.wait(pos, 'usb: detached')
     finally:
@@ -496,7 +496,7 @@ def check_app(phone, port, connector):
                 emu.monitor(phone.name, connector + 'data-cable')
             else:
                 if step == 0:  # The list keeps focus on ADB after reconnecting.
-                    emu.key(phone.name, keys['down'])
+                    emu.key(phone.name, keys['up'])
                 emu.key(phone.name, keys['center'])
             phone.wait(pos, 'usb: detached')
         finally:
