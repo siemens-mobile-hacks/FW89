@@ -500,8 +500,21 @@ Bash and Docker on Linux amd64 with 32-bit x86 support. The image runs
 tools/docker-kit.sh --kit ../my-kit
 ```
 
-Add `--board el71` for EL71/E71, `--board s75` for S75/S68/C81 or `--board s66`
-for SGOLD. Find the files in `../my-kit/flasher/` and logs in `build/docker/kit/logs/`.
+Select one firmware image with `--image sgold2-240x320` for EL71/E71,
+`--image sgold2-132x176` for S75/S68/C81 or `--image sgold` for
+[all supported SGOLD phones](sgold-port.md#phones). Repeat `--image` to build a subset.
+Find the files in `../my-kit/flasher/` and logs in `build/docker/kit/logs/`.
+The kit prints build stages and `tail -f` commands for each image. Run them from the
+checkout root in another terminal. For example, to watch the SGOLD firmware build and
+its NuttX compiler output together, run
+
+```sh
+tail -f build/docker/kit/logs/build-sgold-132x176.log build/docker/sgold-132x176/nuttx-sgold-full.log
+```
+
+Native builds use `build/` in place of `build/docker/`. The SGOLD build paths retain
+`sgold-132x176` for compatibility across all supported display sizes.
+
 The default Docker run uses `--flasher-only` and mounts no dumps. It ignores
 backup paths in the environment and `kit.env`. The launcher builds `fw89-kit`
 using Docker's cache and runs as your user. Docker keeps its build files in `build/docker/`
@@ -570,6 +583,8 @@ checksums and writes `BUILD.txt`. Logs are in `build/kit/logs/`.
   are up to date are only packed, as in every build. A changed one reuses its NuttX export if the
   export's own inputs and files match, a phoneME VM that passes `--check-prebuilt` and the shared
   MIDP jar.
+- `--image sgold2-240x320` selects the shared firmware and both EL71 and E71 kit targets.
+  The `sgold` image uses S66 for hardware kit tests and produces the universal SGOLD install.
 - `--board el71` limits a run to one phone and its shared flash image. Repeat for more phones.
 - `--ram-only`, `--emu-only` and `--flasher-only` are quick updates of one kind of output.
   `--ram-only` includes the loader and accepts `--sdcard`.

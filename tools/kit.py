@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: MIT
 """Rebuild the owner's hardware kit in one go (doc/development.md, "The hardware kit").
 
-  tools/kit.py [--kit DIR] [--board B ...] [--quick] [--loader-only]
+  tools/kit.py [--kit DIR] [--image IMAGE ...] [--quick] [--loader-only]
 
 Use --flasher-only to build install and update files without backups (the default for a new kit).
 An optional --fullflash PATH selects one phone and supplies its stock data.
@@ -43,6 +43,7 @@ import datetime
 import hashlib
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -66,6 +67,9 @@ RAM_BOARDS = (*RAM89_BOARDS, 's66')
 # The first phone supplies the shared apps layout.
 FLASH_IMAGES = {'sgold2-240x320': ('e71', 'el71'), 'sgold2-132x176': ('s75', 's68', 'c81'),
                 'sgold-132x176': ('s66',)}
+# SGOLD spans several panel sizes. Keep the existing build and install paths.
+IMAGE_NAMES = {i: 'sgold' if i == 'sgold-132x176' else i for i in FLASH_IMAGES}
+IMAGE_TARGETS = {IMAGE_NAMES[i]: phones for i, phones in FLASH_IMAGES.items()}
 CARD_VKP = {'el71': 'EL71v45-fw89-sdboot.vkp', 's75': 'S75v47-fw89-sdboot.vkp'}
 TEST_TIMEOUT = 1200
 # The combined RAM walk fills the volume three times. Its phone-time deadlines
@@ -83,7 +87,25 @@ def say(msg):
     print(f'kit: {msg}', flush=True)
 
 
-def run(cmd, log, env, timeout=None):
+def run(cmd, log, env, timeout=None, *, progress=None):
+    if progress:
+        folder = 'build/docker' if env.get('FW89_DOCKER_KIT') else 'build'
+        with log.open('wb') as f, subprocess.Popen(cmd, cwd=ROOT, env=env, stdout=subprocess.PIPE,
+                                                   stderr=subprocess.STDOUT) as proc:
+            say(f'{progress}: tail -f {folder}/kit/logs/{log.name}')
+            last = -1
+            for line in proc.stdout:
+                f.write(line)
+                f.flush()
+                if line.startswith(b'fw89: ') and not line.startswith(b'fw89: NuttX patch '):
+                    say(f'{progress}: {line[6:].decode(errors="replace").strip()}')
+                elif match := re.match(rb'\[(\d+)/(\d+)\]', line):
+                    done, total = map(int, match.groups())
+                    if done and total and (step := done * 10 // total) > last:
+                        say(f'{progress}: {done}/{total} build steps')
+                        last = step
+            return proc.wait()
+
     with open(log, 'w') as f:
         try:
             return subprocess.run(cmd, cwd=ROOT, env=env, stdout=f, stderr=subprocess.STDOUT,
@@ -140,9 +162,10 @@ def commit():
 
 
 def build_firmware(image, logs, env):
-    say(f'{image}: build firmware')
+    name = IMAGE_NAMES[image]
+    say(f'{name}: building firmware')
     log = logs / f'build-{image}.log'
-    if run([sys.executable, 'tools/fw89.py', 'build', '--board', image], log, env):
+    if run([sys.executable, 'tools/fw89.py', 'build', '--board', image], log, env, progress=name):
         raise KitError(f'{image}: build failed, see {log}')
 
 
@@ -151,7 +174,7 @@ def build_ram(board, logs, env, sdcard):
     log = logs / f'build-{board}-ram.log'
     target = 'sgold-132x176' if board == 's66' else board
     cmd = [sys.executable, 'tools/fw89.py', 'build', '--board', target, '--ram']
-    if run(cmd, log, env):
+    if run(cmd, log, env, progress=f'{board} RAM'):
         raise KitError(f'{board}: build ram failed, see {log}')
     if board == 's66':
         ram = ROOT / 'build/sgold-132x176-ram/fw89-s66.bin'
@@ -511,7 +534,10 @@ def write_report(kit, rev, report, done):
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split('\n')[0])
     ap.add_argument('--kit', type=Path, default=ROOT.parent / 'FW89-hw')
-    ap.add_argument('--board', action='append', choices=BOARDS, type=str.lower)
+    ap.add_argument('--image', action='append', choices=IMAGE_TARGETS, type=str.lower, dest='targets',
+                    help='select a firmware image (repeat for more, default all). sgold covers every SGOLD display size')
+    ap.add_argument('--board', action='append', choices=(*BOARDS, *IMAGE_TARGETS), type=str.lower,
+                    dest='targets', metavar='PHONE', help='limit hardware kit outputs to a specific phone')
     ap.add_argument('--fullflash', type=Path, metavar='PATH',
                     help='optional backup for one phone (detect model unless --board is given)')
     mode = ap.add_mutually_exclusive_group()
@@ -529,30 +555,40 @@ def main():
     ap.add_argument('--jobs', '-j', type=int, default=BUILD_JOBS,
                     help='concurrent target builds (default %(default)s)')
     a = ap.parse_args()
+    boards = [b for target in a.targets or [] for b in IMAGE_TARGETS.get(target, (target,))]
     if a.fullflash:
-        if a.board and len(a.board) > 1:
+        if len(a.targets or []) > 1:
             ap.error('--fullflash takes one phone')
         a.fullflash = a.fullflash.expanduser().resolve()
         if not a.fullflash.is_file():
             ap.error(f'{a.fullflash}: no such file')
-        if not a.board:
-            a.board = [detect_board(a.fullflash, ap)]
+        if not boards or a.targets[0] in IMAGE_TARGETS:
+            phone = detect_board(a.fullflash, ap)
+            if boards and phone not in boards:
+                ap.error(f'{phone} does not use {a.targets[0]}')
+            boards = [phone]
     if a.jobs < 1:
         ap.error('--jobs must be positive')
-    if a.emu_only and 's66' in (a.board or []):
-        ap.error('S66 has no kit emulator image')
+    if a.emu_only and 's66' in boards:
+        ap.error('SGOLD has no kit emulator image')
     if a.sdcard and (a.emu_only or a.flasher_only or a.loader_only):
         ap.error('--sdcard needs a RAM build')
     focused = a.ram_only or a.emu_only
     quick = a.quick or focused
     sdcard = a.sdcard
-    boards = list(dict.fromkeys(a.board or [b for b in BOARDS if not a.emu_only or b != 's66']))
+    boards = list(dict.fromkeys(boards or [b for b in BOARDS if not a.emu_only or b != 's66']))
     kit = a.kit.resolve()
     hardware = (kit / 'vkp/build.py').is_file()
     if (a.fullflash or not hardware) and not (quick or a.loader_only or a.sdcard):
         a.flasher_only = True
     if not a.flasher_only and not hardware:
         raise KitError(f'{kit} is not the kit (no vkp/build.py)')
+    images = {i: p for i, p in FLASH_IMAGES.items() if set(p) & set(boards)}
+    output = Path(os.environ.get('DOCKER_KIT_OUTPUT', kit))
+    say(f'Output directory: {output}')
+    if not (a.loader_only or focused):
+        for image in images:
+            say(f'{IMAGE_NAMES[image]} install files: {output / "flasher" / image}')
     rev = commit()
     env = load_env(kit)
     if a.fullflash or a.flasher_only or a.ram_only:
@@ -570,9 +606,7 @@ def main():
     logs = out / 'logs'
     shutil.rmtree(logs, ignore_errors=True)
     logs.mkdir(parents=True)
-    say(f'FW89 {rev}, boards {" ".join(boards)}, kit {kit}')
-
-    images = {i: p for i, p in FLASH_IMAGES.items() if set(p) & set(boards)}
+    say(f'FW89 {rev}, images {", ".join(IMAGE_NAMES[i] for i in images)}')
     if not (a.loader_only or a.flasher_only or quick):
         for b in boards:
             base(env, b)
@@ -604,6 +638,7 @@ def main():
     if quick and loader:
         install_loader(kit, loader, boards)
     if env.get('FW89_DOCKER_KIT') and not (ROOT / 'build/osmocom-src/libosmocore/src/core/msgb.c').is_file():
+        say('fetching Osmocom sources')
         if run([sys.executable, 'tools/telephony/fetch_osmocom.py'], logs / 'osmocom.log', env):
             raise KitError(f'could not fetch Osmocom sources, see {logs / "osmocom.log"}')
     # Stage a shared flash directly when its build finishes, even with a full RAM queue.
@@ -639,6 +674,7 @@ def main():
                     continue
                 image = shared[job]
                 job.result()
+                say(f'{IMAGE_NAMES[image]}: packaging install and update files')
                 paths = build_flash(image, images[image], out, logs, env)
                 built[image] = paths
                 if early:

@@ -6,7 +6,7 @@ CX75, M75, SK65). They hold nothing of a phone's own, so nobody has to make them
 
 ## The files
 
-`tools/kit.py --board s66` writes them to `flasher/sgold-132x176/`; by hand:
+`tools/kit.py --flasher-only --image sgold` writes them to `flasher/sgold-132x176/`; by hand:
 
 ```sh
 python3 tools/sgold/universal.py --image build/sgold-132x176/fw89-sgold-132x176.img \

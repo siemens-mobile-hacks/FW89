@@ -8,11 +8,11 @@ and the Osmocom GSM stack.
 
 ## Phones
 
-| Phones | Image | State |
+| Phones | Kit image | State |
 | --- | --- | --- |
 | EL71, E71 | `sgold2-240x320` | the full feature set; both have run on real phones |
 | S75, S68, C81 | `sgold2-132x176` | the full feature set but for taking pictures on the S75 and C81 (the S68 has no camera); the S75 and S68 have run on real phones, the C81 only in the emulator |
-| S66, S65, CX70 and other phones with the PMB8875 ([list](doc/sgold-port.md#phones)) | `sgold-132x176` | telephony, Bluetooth, USB and the camera included, with [some gaps](doc/sgold-parity.md); the S66 and CX70 have started on real phones, the others only in the emulator |
+| S66, S65, CX70 and other phones with the PMB8875 ([list](doc/sgold-port.md#phones)) | `sgold` | telephony, Bluetooth, USB and the camera included, with [some gaps](doc/sgold-parity.md); the S66 and CX70 have started on real phones, the others only in the emulator |
 
 One image serves every phone in its row: FW89 detects the phone at startup.
 
@@ -24,7 +24,7 @@ flash. Charging in particular has an
 
 Build all shared install and update files without a phone backup using
 `tools/docker-kit.sh --kit ../my-kit` or, with the native toolchain,
-`tools/kit.py --kit ../my-kit --flasher-only`. Add `--board el71` to build only the EL71/E71 image.
+`tools/kit.py --kit ../my-kit --flasher-only`. Add `--image sgold2-240x320` to build only the EL71/E71 image.
 See [Docker kit builds](doc/development.md#docker-kit-builds).
 
 ## Build it and try it in the emulator

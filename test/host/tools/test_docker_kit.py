@@ -102,10 +102,18 @@ class DockerKit(unittest.TestCase):
             self.assertIn(board, args)
             self.assertIn(f'{self.cwd}/{name}:/dumps/FW89_FULLFLASH_{board}.bin:ro', args)
 
+    def test_image_with_named_backup(self):
+        (self.cwd / 'phone').touch()
+        for args in (('--image', 'sgold'), ('--image=sgold',)):
+            result = self.launch(*args, '--fullflash', 's66=phone')
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual(result.stdout.splitlines()[-len(args)-1:], [*args, '--flasher-only'])
+
     def test_forward_options(self):
         result = self.launch('--kit=path with spaces', '--board=el71', '-j', '3')
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn(f'{self.cwd.resolve()}/path with spaces:/kit', result.stdout)
+        self.assertIn(f'DOCKER_KIT_OUTPUT={self.cwd.resolve()}/path with spaces', result.stdout.splitlines())
         self.assertEqual(result.stdout.splitlines()[-4:],
                          ['--board=el71', '-j', '3', '--flasher-only'])
 

@@ -653,6 +653,9 @@ def build_fw89(board, fresh, jobs):
         cfg = 'sgold-shell-ram' if RAM else 'sgold-shell'
     logfile = out / f'nuttx-{cfg}.log'
     logfile.write_text('')
+    if os.environ.get('FW89_KIT_REV'):
+        folder = 'build/docker' if os.environ.get('FW89_DOCKER_KIT') else 'build'
+        log(f'tail -f {folder}/{logfile.relative_to(ROOT / "build")}')
     if shell or full:
         gen = out / 'gen'
         board_images.r65_files(gen, shell=True, full=full)

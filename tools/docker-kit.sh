@@ -16,7 +16,7 @@ launch() {
 
 args=()
 declare -A dumps=() mounted=()
-single='' mode='' board=0
+single='' mode='' selection=''
 while (($#)); do
     case $1 in
         --kit|--fullflash)
@@ -33,7 +33,7 @@ while (($#)); do
                 single=$file
             fi ;;
         --help|-h|--kit-help) launch --help ;;
-        --board|--board=*) board=1; args+=("$1") ;;
+        --image|--image=*|--board|--board=*) selection=${1%%=*}; args+=("$1") ;;
         --quick|--sdcard|--emu-only) mode=${mode:-hardware}; args+=("$1") ;;
         --flasher-only|--loader-only|--ram-only) mode=generic; args+=("$1") ;;
         *) args+=("$1") ;;
@@ -43,11 +43,15 @@ done
 
 [[ $kit ]] || die '--kit needs a directory'
 [[ ! $single || ${#dumps[@]} == 0 ]] || die 'use MODEL=PATH for multiple phones'
-if (( ! board )); then
+if [[ ! $selection ]]; then
     for key in "${!dumps[@]}"; do args+=(--board "${key##*_}"); done
 fi
 # Named backups with an explicit board or multiple phones select the hardware kit.
-if [[ ! $mode ]] && (( ${#dumps[@]} + board < 2 )); then
+if [[ ! $mode && $selection != --image && ${#dumps[@]} != 0 ]] &&
+   [[ $selection == --board || ${#dumps[@]} -gt 1 ]]; then
+    mode=hardware
+fi
+if [[ ! $mode ]]; then
     args+=(--flasher-only)
     mode=generic
 fi
@@ -85,7 +89,8 @@ for key in "${!dumps[@]}"; do
 done
 # NuttX and CMake cache absolute paths. Share only downloaded sources.
 mkdir -p -- "$kit" "$root/build/docker"
-run+=(-v "$(realpath -- "$kit"):/kit" -v "$root/build/docker:/fw89/build")
+kit=$(realpath -- "$kit")
+run+=(-v "$kit:/kit" -e "DOCKER_KIT_OUTPUT=$kit" -v "$root/build/docker:/fw89/build")
 if [[ -f $root/build/osmocom-src/libosmocore/src/core/msgb.c ]]; then
     run+=(-v "$(realpath "$root/build/osmocom-src"):/fw89/build/osmocom-src:ro")
 fi

@@ -13,6 +13,20 @@ import kit  # noqa: E402
 
 
 class HardwareKit(unittest.TestCase):
+    def test_live_build_log(self):
+        data = b'fw89: NuttX make export\n[0/2] setup\n[1/100] a\n[2/100] b\n[100/100] c\nwarning\n'
+        with tempfile.TemporaryDirectory() as temp, patch.object(kit, 'say') as say:
+            log = Path(temp) / 'build-example.log'
+            cmd = [sys.executable, '-c', f'import sys; sys.stdout.buffer.write({data!r}); sys.exit(3)']
+            for folder, env in [('build', {}), ('build/docker', {'FW89_DOCKER_KIT': '1'})]:
+                say.reset_mock()
+                self.assertEqual(kit.run(cmd, log, env, progress='example'), 3)
+                self.assertEqual(log.read_bytes(), data)
+                self.assertEqual([c.args[0] for c in say.call_args_list], [
+                    f'example: tail -f {folder}/kit/logs/build-example.log',
+                    'example: NuttX make export', 'example: 1/100 build steps',
+                    'example: 100/100 build steps'])
+
     def test_ram_timeout_stops_payload_before_retry(self):
         with patch.object(kit, 'run', side_effect=[124, 0]) as run, patch.object(kit, 'stop') as stop:
             result = kit.run_tests([('s68-ram', ['test'])], Path('.'), {})
@@ -75,7 +89,7 @@ class HardwareKit(unittest.TestCase):
                 self.assertIn(new.name, (folder / 'SHA256SUMS').read_text())
                 return {}
 
-            def run(cmd, *args):
+            def run(cmd, *args, **kwargs):
                 if '--apps-out' in cmd:
                     self.assertEqual(cmd[2:5], ['apps', '--board', 'e71'])
                     self.assertNotIn('--base', cmd)
@@ -127,7 +141,7 @@ class HardwareKit(unittest.TestCase):
     def test_generic_s66_install(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
-            def run(cmd, *args):
+            def run(cmd, *args, **kwargs):
                 if '--apps-out' in cmd:
                     self.assertEqual(cmd[2:5], ['apps', '--board', 's66'])
                     self.assertNotIn('--base', cmd)
@@ -224,8 +238,9 @@ class HardwareKit(unittest.TestCase):
         self.readme = root / 'emu/README.txt'
         self.readme.parent.mkdir()
         self.readme.write_text('old\nrest\n')
+        self.messages = []
         with patch.object(sys, 'argv', ['kit.py', '--kit', str(root), '--quick', *args]), \
-                patch.multiple(kit, ROOT=root, commit=lambda: 'test', say=lambda msg: None,
+                patch.multiple(kit, ROOT=root, commit=lambda: 'test', say=self.messages.append,
                                base=lambda *args, **kwargs: root,
                                install_flash=lambda *args: None), \
                 patch.object(kit, 'build_loader', return_value=None) as loader, \
@@ -264,6 +279,13 @@ class HardwareKit(unittest.TestCase):
                 self.assertEqual(kit.main(), 0)
                 self.assertEqual(build.call_args.args[0], 'sgold2-132x176')
                 self.assertEqual(build.call_args.args[-1]['FW89_FULLFLASH_S75'], str(backup))
+                argv.extend(['--image', 'sgold2-132x176'])
+                self.assertEqual(kit.main(), 0)
+                self.assertEqual(build.call_args.args[-1]['FW89_FULLFLASH_S75'], str(backup))
+                argv[-1] = 'sgold'
+                with patch('sys.stderr'), self.assertRaises(SystemExit) as error:
+                    kit.main()
+                self.assertEqual(error.exception.code, 2)
 
     def test_emulator_needs_backup(self):
         with self.assertRaisesRegex(kit.KitError, 'FW89_FULLFLASH_EL71'):
@@ -298,6 +320,21 @@ class HardwareKit(unittest.TestCase):
                          r'^FW89 in the emulator \(pmb887x-emu\), built \d{4}-\d\d-\d\d from FW89 test\.\nrest\n$')
         self.assertFalse(self.shared_flash)
         self.assertEqual(self.files, {'emu/fw89-e71-emu.bin'})
+
+    def test_host_output_before_build(self):
+        with patch.dict('os.environ', {'DOCKER_KIT_OUTPUT': '/host/my kit'}):
+            self.plan('--image', 'sgold', '--flasher-only')
+        self.assertEqual(self.messages[:2], ['Output directory: /host/my kit',
+                                       'sgold install files: /host/my kit/flasher/sgold-132x176'])
+
+    def test_image_selection(self):
+        self.plan('--image', 'sgold', '--image=sgold2-240x320', '--image', 'sgold', '--flasher-only')
+        self.assertEqual(self.shared_flash, {'sgold-132x176', 'sgold2-240x320'})
+        self.assertCountEqual(self.commands, [['build', '--board', name] for name in self.shared_flash])
+
+    def test_image_hardware_targets(self):
+        self.plan('--image', 'sgold2-132x176', '--emu-only')
+        self.assertEqual(self.files, {f'emu/fw89-{b}-emu.bin' for b in ('s75', 's68', 'c81')})
 
     def test_flasher_only(self):
         self.plan('--board', 's75', '--flasher-only')
