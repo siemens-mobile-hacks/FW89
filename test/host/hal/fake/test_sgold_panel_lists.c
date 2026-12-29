@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: MIT */
 /* What hal/src/dif/sgold_display.c sends each panel for the stocks' reduced mode and their periodic
- * register list, a line each: "CODE reduced|full|refresh|refresh-reduced RESULT WORD...", for
+ * register list, a line each: "CODE reduced|full|refresh|refresh-reduced|off RESULT WORD...", for
  * test/host/tools/test_sgold_panel_lists.py, which compares them with the stocks' (tools/re/
  * stock_panel_rest.py). The words that hold the contrast are 0 there and here. */
 #include <stdarg.h>
@@ -87,8 +87,8 @@ bool sgold_dif_idle(void) {
 	return true;
 }
 
-enum { REDUCED, FULL, REFRESH, REFRESH_REDUCED, CASES };
-static const char *const cases[] = {"reduced", "full", "refresh", "refresh-reduced"};
+enum { REDUCED, FULL, REFRESH, REFRESH_REDUCED, OFF, CASES };
+static const char *const cases[] = {"reduced", "full", "refresh", "refresh-reduced", "off"};
 
 static int run(uint8_t code, int which) {
 	board.bridge = code >= 0x30 && code <= 0x32 ? FW89_BRIDGE_S1D13732 : FW89_BRIDGE_S1D13716;
@@ -97,7 +97,11 @@ static int run(uint8_t code, int which) {
 	reduced_now = which == REFRESH_REDUCED;
 	GPIO_PIN(LCD_CS) = GPIO_PIN(DISP_CS_18) = GPIO_PIN(BRIDGE_CS) = HIGH;
 	words = 0;
-	int ret = which >= REFRESH ? hal_sgold_display_refresh()
+	bool ls020 = is(0x2c) || is(0x26) || is(0x2d);
+	int ret = which == OFF ? !hal_sgold_display_can_off() || ls020 ? -ENOTSUP
+	                         : small_off()                         ? 0
+	                                                               : -EIO
+	          : which >= REFRESH ? hal_sgold_display_refresh()
 	          : !hal_sgold_display_can_reduce() ? -ENOTSUP
 	          : hal_sgold_display_reduced(which == REDUCED) ? 0
 	                                                        : -EIO;
@@ -138,5 +142,15 @@ int main(void) {
 	CHECK_INT(hal_sgold_display_refresh(), -EAGAIN);
 	CHECK(!hal_sgold_display_reduced(true));
 	CHECK_INT(words, 0);
-	return 0;
+
+	/* The SL65's whole switch-off, once. */
+	board.bridge = FW89_BRIDGE_S1D13716;
+	set_panel(0x2a);
+	panel_off = false;
+	CHECK(hal_sgold_display_off());
+	CHECK(words > 2 && sent[words - 2] == 0x28 && sent[words - 1] == 0x10);
+	words = 0;
+	CHECK(!hal_sgold_display_off());
+	CHECK_INT(words, 0);
+	return failures != 0;
 }

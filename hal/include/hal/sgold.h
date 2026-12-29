@@ -39,8 +39,9 @@ int hal_sgold_display_write_async(unsigned x, unsigned y, unsigned w, unsigned h
         const uint16_t *pixels, hal_dif_done_fn done, void *arg);
 /* Stops a transfer that doesn't end, without done; false: there was none. */
 bool hal_sgold_display_cancel(void);
-/* LR38826 boards: a black frame, the panel's switch-off, the panel left in reset; writes fail
- * afterwards. False on other panels or a DIF timeout. */
+/* A black frame and the stock's switch-off of the panel, the 132x176 ones left in reset; writes
+ * fail afterwards. False: a DIF timeout, or a panel without one (the CX75's and M75's). */
+bool hal_sgold_display_can_off(void);
 bool hal_sgold_display_off(void);
 /* The panel's reduced mode, which keeps the picture and takes frames, with the bridge locked;
  * sleeps. False: a DIF timeout, or a panel without one. */

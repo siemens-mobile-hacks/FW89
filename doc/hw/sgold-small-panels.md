@@ -207,6 +207,29 @@ answers 0, 0 (code 26) and shows FW89 correctly; 2D was never seen on hardware.
 Code 3C on the C75 is the PCF8882 with its own init list (C75 A090641C); 3D is the SSD1286. The CX75's
 and M75's panels behind the S1D13732 are in [sgold-sirius.md](sgold-sirius.md).
 
+## Switch-off
+
+The fifth word of a type table's record (+0x10) is the panel's off function, called at a switch-off
+(`display_call_controller_off` SL65 A127B160). Read from the code of 7 stocks (S66v34, SL65v53, C65v56,
+C72v22, C75v24, CF75v23, CX70v56) with the tracer of `tools/re/stock_panel_rest.py`; each code has the
+same words in all of them.
+
+| Code | Words |
+|---|---|
+| 2A, 2F | 28, 12 ticks, 10 (SL65 `lcd_type4_display_off` A129BBBC) |
+| 28 | 1501 1B03 |
+| 29 | 2D00 2600 0200 |
+| 36 | 28 10 |
+| 37 | AE 95 D3 |
+| 39 | 20 01, 20 00, 22 03, 26 00, 50, 2D with 1 tick between each two, as mode 1 below |
+| 3C | 28, C8 00 00, 72 ticks, 10, 3 ticks |
+| 3D | 07 0000, 10 1F93 |
+| 26, 2D | AE00; the start-byte words of the 132x176 panels |
+
+FW89 sent these only to 2C, 26 and 2D until 2026-12-29: an owner's SL65 kept its last picture after a
+switch-off, with the light off. Now `hal_sgold_display_off()` sends a black frame and these words on every
+panel but the CX75's and M75's (30, 31, 32). Not yet seen on a phone.
+
 ## The panel's reduced mode
 
 With the light off, the stocks leave the panel on and keep drawing, but on the main screen they put

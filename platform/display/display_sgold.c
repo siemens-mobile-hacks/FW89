@@ -173,8 +173,7 @@ unsigned int display_refresh_ms(void) {
 int display_off(void) {
 	if (!initialized)
 		return -ENODEV;
-	uint8_t code = hal_sgold_panel()->code;
-	if (code != 0x2c && code != 0x26 && code != 0x2d)
+	if (!hal_sgold_display_can_off())
 		return -ENOTSUP;
 	hal_s66_bridge_lock();
 	bool ok = hal_sgold_display_off();

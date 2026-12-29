@@ -86,10 +86,12 @@ class PanelRestTest(unittest.TestCase):
 
     def test_check(self):
         good = {'file': 'x', 'phone': 'sl65', 'ticks': 0, 'refresh_ticks': 650,
-                'panels': {0x2A: list(rest.WORDS[0x2A])}, 'refresh': {0x2A: list(rest.REFRESH[0x2A])}}
+                'panels': {0x2A: list(rest.WORDS[0x2A])}, 'refresh': {0x2A: list(rest.REFRESH[0x2A])},
+                'off': {0x2A: list(rest.OFF[0x2A])}}
         self.assertEqual(rest.check(good), [])
         self.assertTrue(rest.check({**good, 'ticks': 6500}))
         self.assertTrue(rest.check({**good, 'refresh_ticks': 866}))
+        self.assertTrue(rest.check({**good, 'off': {0x2A: [0x10]}}))
         self.assertTrue(rest.check({**good, 'refresh': {0x2A: [[0x10], []]}}))
         self.assertTrue(rest.check({**good, 'panels': {0x2A: [[0x26, 1], [0x13, 0x38, 0x26, 1]]}}))
 

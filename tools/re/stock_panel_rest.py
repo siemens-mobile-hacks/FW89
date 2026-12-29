@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: MIT
 """The reduced mode of the SGOLD stocks' panels while the light is off, and the registers the stocks
 send again every few seconds (doc/hw/sgold-small-panels.md, "The panel's reduced mode" and "The
-periodic register list"): when they come, and what is sent.
+periodic register list"): when they come, and what is sent. And the words of a switch-off.
 
     tools/re/stock_panel_rest.py [--check] FULLFLASH...           from the stock's code
     tools/re/stock_panel_rest.py --run [--keys 20:end] FULLFLASH...  from its run
@@ -89,10 +89,16 @@ REFRESH = {
     0x3D: (_CODE3D, _CODE3D),
 }
 
+# The switch-off. The 132x176 panels' words are in test/emu/sgold_click_off.py and the driver only.
+OFF = {
+    0x28: [0x1501, 0x1B03], 0x29: [0x2D00, 0x2600, 0x0200], 0x2A: [0x28, 0x10], 0x2F: [0x28, 0x10],
+    0x36: [0x28, 0x10], 0x37: [0xAE, 0x95, 0xD3], 0x39: WORDS[0x39][0], 0x3C: [0x28, 0xC8, 0, 0, 0x10],
+    0x3D: [7, 0, 0, 0x10, 0x1F, 0x93],
+}
 
 BASE = 0xA0000000
 # A record of the type table: the panel's start, its refresh and its mode function.
-RECORD, SLOTS = 56, (2, 3, 9)
+RECORD, SLOTS, OFF_SLOT = 56, (2, 3, 9), 4
 # The CX75's and M75's table: number, code, then the functions.
 SIRIUS_RECORD, SIRIUS_CODES = 60, (0x30, 0x31, 0x32)
 # The event handler of the timer's module: event 0x101 (the light is off) or 0x100.
@@ -252,22 +258,26 @@ class Tracer:
         raise ValueError('no end')
 
 
-def panel_words(data, start, refresh, mode):
+def panel_words(data, start, refresh, mode, off=None):
     """What a panel is sent, from its start on, a list of words each: for mode 1, for mode 0 after
     it, by the refresh in mode 0 and by the refresh in mode 1. Words are the arguments of the
     functions called with many different ones: one sends all, or one commands and one parameters. A
-    code 32's refresh starts the panel again (the words after its start count)."""
+    code 32's refresh starts the panel again (the words after its start count). With off, the switch-off's
+    too."""
     tracer = Tracer(data, (refresh,))
     tracer.trace(start, 0)
     again, reduced, again_reduced, full = (
         tracer.trace(function, arg) for function, arg in ((refresh, 0), (mode, 1), (refresh, 0), (mode, 0)))
+    last = tracer.trace(off, 0) if off else []
     args = {}
-    for target, arg in again + again_reduced + reduced + full:
+    for target, arg in again + again_reduced + reduced + full + last:
         args.setdefault(target, set()).add(arg & 0xFFFF)
     most = max(args, key=lambda t: len(args[t]), default=None)
     sends = {t for t in args if len(args[t]) >= (3 if t == most else 6)}
+    if last and last[-1][1] & 0xFFFF:
+        sends.add(last[-1][0])  # the last command of 37 and 39 has a function of its own
     return [[arg & 0xFFFF for target, arg in run if target in sends]
-            for run in (reduced, full, again, again_reduced)]
+            for run in (reduced, full, again, again_reduced, last)[:5 if off else 4]]
 
 
 def refresh_ticks(data):
@@ -316,16 +326,20 @@ def panel_table(data):
 
 def scan(path):
     data = Path(path).read_bytes()
-    panels, refresh = {}, {}
+    panels, refresh, off = {}, {}, {}
     for code, width, at in panel_table(data):
         # The first stocks (S66, S65, SP65) have another panel by the numbers 27 to 2A, on the 2C's driver.
         if code in panels or (width != 130 and 0x27 <= code <= 0x2A):
             continue
         start, again, mode = (struct.unpack_from('<I', data, at + 4 * k)[0] for k in SLOTS)
-        reduced, full, *refresh[code] = panel_words(data, start, again, mode)
+        if code in SIRIUS_CODES:
+            reduced, full, *refresh[code] = panel_words(data, start, again, mode)
+        else:
+            reduced, full, *refresh[code], off[code] = panel_words(
+                data, start, again, mode, struct.unpack_from('<I', data, at + 4 * OFF_SLOT)[0])
         panels[code] = [reduced, full]
     return {'file': Path(path).name, 'phone': stock_light.phone_of(path), 'ticks': wait_ticks(data),
-            'refresh_ticks': refresh_ticks(data), 'panels': panels, 'refresh': refresh}
+            'refresh_ticks': refresh_ticks(data), 'panels': panels, 'refresh': refresh, 'off': off}
 
 
 def check(result):
@@ -341,6 +355,9 @@ def check(result):
             problems.append(f'{result["file"]}: panel {code:02X} sends other words')
         if code != 0x32 and tuple(result['refresh'][code]) != REFRESH.get(code, ([], [])):
             problems.append(f'{result["file"]}: panel {code:02X} gets another list')
+    for code, words in result['off'].items():
+        if code in OFF and words != OFF[code]:
+            problems.append(f'{result["file"]}: panel {code:02X} is switched off with {words}')
     return problems
 
 
@@ -399,7 +416,8 @@ def run(path, phone, keys, seconds):
 def shown(result):
     """scan()'s result with the words in hexadecimal."""
     return {**result, **{key: {f'{code:02X}': [' '.join(f'{w:X}' for w in words) for words in lists]
-                               for code, lists in result[key].items()} for key in ('panels', 'refresh')}}
+                               for code, lists in result[key].items()} for key in ('panels', 'refresh')},
+            'off': {f'{code:02X}': ' '.join(f'{w:X}' for w in words) for code, words in result['off'].items()}}
 
 
 def main():

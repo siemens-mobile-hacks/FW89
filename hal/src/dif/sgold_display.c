@@ -1318,14 +1318,66 @@ int hal_sgold_display_refresh(void) {
 	return ok ? 0 : -EIO;
 }
 
+/* The stocks' off words of the small panels and of the C75's (doc/hw/sgold-small-panels.md
+ * "Switch-off"). */
+static bool small_off(void) {
+	static const uint8_t sleep_in[] = {0, 0x28, WAIT, 12, 0, 0x10}, off_36[] = {0, 0x28, 0, 0x10},
+	                     off_37[] = {0, 0xae, 0, 0x95, 0, 0xd3};
+	static const uint16_t off_28[] = {0x1501, 0x1b03}, off_29[] = {0x2d00, 0x2600, 0x0200};
+	static const uint8_t off_3d[][3] = {{0x07, 0, 0}, {0x10, 0x1f, 0x93}}, off_3c[][3] = {{0xc8, 0, 0}};
+	const struct small_panel *p = small_panel();
+	bool ok;
+
+	if (is(0x3c) || is(0x3d)) {
+		if (is(0x3d)) {
+			ok = byte_registers(off_3d, 2, 2);
+		} else {
+			ok = panel_byte(false, 0x28) && byte_registers(off_3c, 1, 2);
+			delay_us(TICKS(72));
+			ok = ok && panel_byte(false, 0x10);
+			delay_us(TICKS(3));
+		}
+		GPIO_PIN(LCD_CS) = HIGH;
+		return ok;
+	}
+	lcd_select(true);
+	if (is(0x28)) {
+		GPIO_PIN(RS) = HIGH;
+		ok = small_words(off_28, 2);
+	} else if (is(0x29)) {
+		dif_mode(true, 3);
+		GPIO_PIN(RS) = LOW;
+		ok = small_words(off_29, 3);
+		dif_mode(false, 3);
+	} else {
+		ok = is(0x36)   ? SCRIPT(p, off_36)
+		     : is(0x37) ? SCRIPT(p, off_37)
+		     : is(0x39) ? SCRIPT(p, reduced_39)
+		                : SCRIPT(p, sleep_in);
+	}
+	lcd_select(false);
+	return ok;
+}
+
+bool hal_sgold_display_can_off(void) {
+	return fw89_board()->bridge != FW89_BRIDGE_NONE &&
+	       (is(0x2c) || is(0x26) || is(0x2d) || is(0x28) || is(0x3c) || is(0x3d) || small_panel());
+}
+
 /* The S66 and S65 stocks' LR38826 switch-off before the PMIC's POWER write
  * (doc/hw/sgold-s66-peripherals.md "Switch-off"), after a black frame: the panel's off words with
  * their waits, then the panel held in reset. */
 bool hal_sgold_display_off(void) {
-	if (panel_off || !(is(0x2c) || is(0x26) || is(0x2d)) ||
-	        fw89_board()->bridge == FW89_BRIDGE_NONE)
+	if (panel_off || !hal_sgold_display_can_off())
 		return false;
 	static const uint16_t black[WIDTH];
+	if (!(is(0x2c) || is(0x26) || is(0x2d))) {
+		bool done = hal_sgold_display_write(
+		                    0, 0, hal_sgold_panel()->width, hal_sgold_panel()->height, black, 0) &&
+		            small_off();
+		panel_off = true;
+		return done;
+	}
 	if (!is(0x2c)) {
 		bool done = hal_sgold_display_write(0, 0, WIDTH, HEIGHT, black, 0) && code26_2d_off();
 		GPIO_PIN(PANEL_RESET) = LOW;

@@ -26,14 +26,15 @@ class PanelListsTest(unittest.TestCase):
             code, case, result, *words = line.split()
             code, result, words = int(code, 16), int(result), [int(w, 16) for w in words]
             tables = rest.WORDS if case in ('reduced', 'full') else rest.REFRESH
-            want = tables.get(code, ([], []))[case in ('full', 'refresh-reduced')]
+            want = (rest.OFF.get(code, []) if case == 'off'
+                    else tables.get(code, ([], []))[case in ('full', 'refresh-reduced')])
             seen.add(code)
             with self.subTest(code=f'{code:02X}', case=case):
                 if code == 0x32 and 'refresh' in case:
                     want = [0x26, 4, 0x3A, 5]  # not the stock's: it starts the panel again
                 self.assertEqual(words, want)
                 self.assertIn(result, (0,) if want else NOTHING)
-        self.assertGreaterEqual(seen, set(rest.WORDS) | set(rest.REFRESH))
+        self.assertGreaterEqual(seen, set(rest.WORDS) | set(rest.REFRESH) | set(rest.OFF))
 
 
 if __name__ == '__main__':
