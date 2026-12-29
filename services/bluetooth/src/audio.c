@@ -980,12 +980,21 @@ static bool adapt(struct stream *s, unsigned queued, size_t mtu) {
 		/* Two late completions at a restart can fill an entire short window.
 		 * Require pressure beyond them before reacting early or skipping a rate. */
 		unsigned pauses = (s->longest + s->second_longest) / 1000;
-		repeated = s->carried >= SHORTFALL_MS && s->waited >= pauses + s->watched / 3;
+		/* Producing an AAC packet takes much of its 21-23 ms of audio.
+		 * Even a saturated controller can spend less than half the
+		 * time out of credits. Require repeated waits beyond the two
+		 * longest and at least a full frame of lost ground. */
+		unsigned sustained = s->watched / (s->aac ? 5 : 3);
+		repeated = s->carried >= SHORTFALL_MS && s->waited >= pauses + sustained;
 		unsigned loss = probe ? PROBE_SHORTFALL_MS : SHORTFALL_MS;
 		unsigned busy = probe ? s->watched / 2 : s->watched * 3 / 4;
-		if (s->watched < BEHIND_MS && (!repeated || s->waited < busy || s->carried + loss >= s->watched))
+		if (s->watched < BEHIND_MS &&
+		    (!repeated || (!s->aac && s->waited < busy) || s->carried + loss >= s->watched))
 			return false;
-		slow = s->waited * 2 >= s->watched && s->carried + PACKET_MS < s->watched;
+		if (s->aac)
+			slow = repeated && s->carried + AACENC_FRAME * 1000 / s->rate < s->watched;
+		else
+			slow = s->waited * 2 >= s->watched && s->carried + PACKET_MS < s->watched;
 		watch(s, t);
 		/* Confirm a shortfall smaller than half the queue in the next window. */
 		if (slow && !(probe && repeated) && !s->confirm_slow &&

@@ -1036,16 +1036,35 @@ static void test_aac_packets(unsigned rate, unsigned limit) {
 	assert(bitrate() == (bytes * rate / (count * 128) + 500) / 1000);
 	if (limit == 327680) {
 		assert(bitrate() > 140);
-		/* A busy link carrying far less than real time should switch
-		 * to one ACL buffer, even across an idle encoder close. */
+		/* A long queue alone is not evidence of a slow controller.
+		 * Keep full quality under CPU load, with two isolated pauses
+		 * and when frequent waits do not cost us any audio time. */
 		assert(!bt_audio_write(pcm, 2048));
 		assert(!bt_audio_write(pcm, 2048));
-		for (unsigned i = 0; i < 12; i++) {
+		for (unsigned i = 0; i < 72; i++) {
+			assert(!bt_audio_write(pcm, 2048));
+			assert(aac_packet(count++) > 315);
+			packet_ms += i < 24 ? 29 : 1024000 / rate;
+			if (i == 26 || i == 30) {
+				packet_ms += 150;
+				avdtp_starved(150000);
+			} else if (i >= 48) {
+				avdtp_starved(13000);
+			}
+		}
+		assert(aac_packet(count++) > 315);
+		assert(aac_packet(count++) > 315);
+		/* Two buffers per packet at 70 ACL/s take 29 ms, including
+		 * only 11 ms without credits. Also exercise a much slower link.
+		 * The smaller budget must survive an idle encoder close. */
+		assert(!bt_audio_write(pcm, 2048));
+		assert(!bt_audio_write(pcm, 2048));
+		for (unsigned i = 0; i < 24; i++) {
 			assert(!bt_audio_write(pcm, 2048));
 			unsigned n = aac_packet(count++);
-			assert(i < 6 || n <= 315);
-			packet_ms += 40;
-			avdtp_starved(37000);
+			assert(i < (rate == 44100 ? 18u : 6u) || n <= 315);
+			packet_ms += rate == 44100 ? 29 : 40;
+			avdtp_starved(rate == 44100 ? 11000 : 37000);
 		}
 		assert(aac_packet(count++) <= 315);
 		assert(aac_packet(count++) <= 315);

@@ -308,8 +308,11 @@ routes.
 - **AAC encoding** on an MPEG-2 or MPEG-4 variable-rate link limits each 1024-sample frame to
   the receiver's advertised peak and at most 651 raw bytes. With LATM and RTP this fits a
   672-byte media packet and two 339-byte controller buffers including L2CAP. Sustained congestion
-  reduces the peak to 315 bytes, which fits one buffer. The same queue and credit measurements
-  as for SBC decide when to lower and retry the rate. The log reports `peak_bytes` at startup
+  reduces the peak to 315 bytes, which fits one buffer. AAC encoding takes much of the frame
+  time, so even a congested link may spend less than half that time waiting for credits.
+  The phone requires a long queue, more than one frame of lost ground and repeated waits
+  covering at least a fifth of the interval after excluding the two longest waits.
+  It retries the higher rate as for SBC. The log reports `peak_bytes` at startup
   and `bluetooth: AAC peak` on changes. A zero peak means fixed-rate encoding at `fixed_bps`.
 - **Fixed-rate AAC** uses up to 224 kbit/s on receivers advertising at least 192 kbit/s.
   At 224 kbit/s a frame takes at most 651 raw bytes at 44.1 kHz or 598 at 48 kHz.
