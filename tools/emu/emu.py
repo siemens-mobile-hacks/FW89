@@ -105,6 +105,8 @@ FLASH1_PINS = ('pins = { CE = "EBU_CS2", OE = "EBU_RD", WE = "EBU_WR", '
 # emulator's chip table (parts.c) start (doc/hw/flash-chips.md).
 FLASH_SWAP_RE = re.compile(r'flash-([0-9a-f]{4})\.([0-9a-f]{4})(?:-([0-9a-f]{4})\.([0-9a-f]{4}))?')
 EMU_FLASH_PIDS = {(0x0001, 0x227E): '0x227E, pid2 = 0x2230, pid3 = 0x2200'}
+# A 32 MiB x16 die takes A0..23. PID 8819 alone is ambiguous (doc/hw/flash-chips.md, fact 4).
+FLASH_32M = {('0089', '880d'), ('0089', '881c'), ('0089', '8819'), ('0001', '227e')}
 
 
 def flash_part(vid, pid):
@@ -183,7 +185,8 @@ def board_file(device, d, battery=0, bt_wake=False):
     if not base_file.exists():
         raise EmuError(f'no emulator board {base_file}')
     d.mkdir(parents=True, exist_ok=True)
-    if (intel_pair or swap and swap.group(2) == '880d') and base_file.parent == emulator_boards():
+    narrow = intel_pair or (swap and swap.group(1, 2) in FLASH_32M)
+    if narrow and base_file.parent == emulator_boards():
         base_file = narrow_flash0(d / 'boards') / base_file.name
     lines = ['[board]', f'extends = "{os.path.relpath(base_file, d)}"']
     if battery and 'BATTERY' in peripherals(base_file):

@@ -15,8 +15,9 @@ enum op { NONE, PROGRAM, ERASE, LOCK };
 uint32_t intel_ebu_buscon[8];
 uint64_t intel_now;
 uint32_t intel_erase_us, intel_program_us, intel_suspend_us;
+uint32_t intel_irq_after_busy_us;
 bool intel_stuck_next, intel_no_buffer;
-unsigned intel_bad, intel_erases, intel_programs, intel_suspends, intel_resumes, intel_commands;
+unsigned intel_buffer_words, intel_bad, intel_erases, intel_programs, intel_suspends, intel_resumes, intel_commands;
 char intel_bad_what[160];
 
 static uint8_t *mem;
@@ -64,8 +65,9 @@ void intel_init(void) {
 	intel_erase_us = 900000;
 	intel_program_us = 500;
 	intel_suspend_us = 20;
+	intel_irq_after_busy_us = 0;
 	intel_stuck_next = intel_no_buffer = false;
-	intel_bad = intel_erases = intel_programs = intel_suspends = intel_resumes = intel_commands = 0;
+	intel_buffer_words = intel_bad = intel_erases = intel_programs = intel_suspends = intel_resumes = intel_commands = 0;
 	intel_bad_what[0] = 0;
 }
 
@@ -95,7 +97,7 @@ static void tick(void) {
 		busy.suspending = false;
 		busy.suspended = true;
 		busy.left = busy.end - intel_now;
-		sr |= 0xC0;
+		sr |= busy.op == ERASE ? 0xC0 : 0x84;
 	}
 }
 
@@ -125,7 +127,7 @@ static uint8_t cfi_byte(uint32_t i) {
 	        {0x10, 'Q'}, {0x11, 'R'}, {0x12, 'Y'}, {0x14, 0x02}, {0x15, 0x40}, {0x1F, 6}, {0x20, 9},
 	        {0x21, 10}, {0x23, 1}, {0x24, 1}, {0x25, 2}, {0x27, 26}, {0x2A, 10}, {0x2C, 1},
 	        {0x2D, 0xFF}, {0x30, 0x04}, {0x40, 'P'}, {0x41, 'R'}, {0x42, 'I'}, {0x43, '1'},
-	        {0x44, '3'}, {0x45, 0x02}, {0x46, 0x02}, {0x50, 1}, {0x51, PARTS}, {0x56, 1},
+	        {0x44, '3'}, {0x45, 0x06}, {0x46, 0x02}, {0x50, 1}, {0x51, PARTS}, {0x56, 1},
 	        {0x57, CHIP_PART / CHIP_BLOCK - 1}, {0x5A, CHIP_BLOCK >> 16},
 	};
 	for (unsigned k = 0; k < sizeof(t) / sizeof(t[0]); k++)
@@ -148,6 +150,11 @@ uint16_t intel_read(uint32_t addr) {
 	if (mode[p] == STATUS || (running() && p == busy.part)) {
 		if (mode[p] == ARRAY)
 			bad("data read at %08x of a busy partition", addr);
+		if (busy.suspending && intel_irq_after_busy_us) {
+			/* The CPU services an interrupt between reading busy and checking the time. */
+			intel_now += intel_irq_after_busy_us;
+			intel_irq_after_busy_us = 0;
+		}
 		return sr;
 	}
 	if (mode[p] == ID)
@@ -250,7 +257,7 @@ static void second_cycle(uint32_t off, uint32_t p, uint16_t value) {
 			if (!counting) {
 				counting = true;
 				words = 0;
-				words_left = value + 1u;
+				intel_buffer_words = words_left = value + 1u;
 				setup = 0xE9;
 				return;
 			}
@@ -291,8 +298,6 @@ void intel_write(uint32_t addr, uint16_t value) {
 		return;
 	}
 	if (busy.op != NONE && p == busy.part && value == 0xB0) {
-		if (busy.op != ERASE)
-			bad("suspend of a program");
 		if (!busy.suspended && !busy.suspending) {
 			intel_suspends++;
 			busy.suspending = true;
@@ -306,7 +311,7 @@ void intel_write(uint32_t addr, uint16_t value) {
 		busy.suspended = false;
 		busy.end = intel_now + busy.left;
 		mode[p] = STATUS;
-		sr &= ~0xC0;
+		sr &= ~0xC4;
 		return;
 	}
 	switch (value) {
@@ -321,7 +326,7 @@ void intel_write(uint32_t addr, uint16_t value) {
 		case 0x50:
 			if (running())
 				bad("clear status while busy");
-			sr = busy.suspended ? 0xC0 : 0x80;
+			sr = !busy.suspended ? 0x80 : busy.op == ERASE ? 0xC0 : 0x84;
 			return;
 		case 0x90:
 			mode[p] = ID;

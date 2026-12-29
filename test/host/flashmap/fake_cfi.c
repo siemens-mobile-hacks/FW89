@@ -14,6 +14,7 @@
 #include <hal/os.h>
 
 #include "fake_cfi.h"
+#include "instant_program.h"
 
 uint8_t *fake_flash;
 unsigned fake_erases, fake_programs, fake_unlocked_now, fake_blank_checks;

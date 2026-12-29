@@ -14,6 +14,10 @@
 #include <stdint.h>
 #include <string.h>
 
+/* The ID probe's slowest asynchronous timing, write-protected (ebu-sdram.md fact 11). */
+#define SLOW_BUSCON 0x80520637u
+#define SLOW_BUSAP  0xFFFFFFFFu
+
 enum sgold_kind {
 	SGOLD_NONE,  /* no driver in the stocks: the stock stops, FW89 stays on the slow alias */
 	SGOLD_BURST, /* driver kind 1 */
@@ -87,8 +91,8 @@ enum sgold_config {
 	SGOLD_CONFIG_AMD_C0, /* other AMD dies: AA 55, C0 at the value | 0x555 (A0094B9C) */
 };
 
-/* One chip select as the stock leaves it. kind SGOLD_NONE: not set up. async_buscon without WP,
- * the burst steps with it, in the stock's order; bfcon_* the whole register after each write. */
+/* One chip select. kind SGOLD_NONE: not set up. Stock async_buscon without WP, the burst
+ * steps with it, in the stock's order; bfcon_* the whole register after each write. */
 struct sgold_cs {
 	uint8_t kind, config_cmd;
 	uint32_t window; /* ADDRSEL, disabled */
@@ -177,10 +181,9 @@ static inline struct sgold_cs sgold_cs_of(const struct sgold_die *d, const struc
 }
 
 /*
- * What the stock of a phone with this ID table layout writes for the dies found on CS0 and CS2.
- * CS0 takes a burst die (a kind 2 die there stops every SGOLD stock, flash-chips.md fact 9),
- * in a window of the die's size; CS2 only a die the stock pairs with CS0's. Returns whether CS0
- * is set up.
+ * CS0 takes a burst die (a kind 2 die there stops every SGOLD stock, flash-chips.md fact 9)
+ * in a window of the die's size. CS2 uses the stock's timing for a known pair, otherwise
+ * the probe's timing for a 32 + 32 MiB replacement pair (D84). Returns whether CS0 is set up.
  */
 static inline bool sgold_flash_of(const struct sgold_found *cs0, const struct sgold_found *cs2,
                                   unsigned layout, struct sgold_flash *out) {
@@ -201,6 +204,11 @@ static inline bool sgold_flash_of(const struct sgold_found *cs0, const struct sg
 			out->cs[1] = sgold_cs_of(b, cs2, window, out->cs[0].bfcon);
 			break;
 		}
+	}
+	if (out->cs[1].kind == SGOLD_NONE && cs0->size_log2 == 25 && cs2->size_log2 == 25) {
+		out->cs[1] = (struct sgold_cs){
+		        .kind = SGOLD_ASYNC, .window = sgold_window(0xA2000000u, 25),
+		        .async_buscon = SLOW_BUSCON, .async_busap = SLOW_BUSAP};
 	}
 	return true;
 }

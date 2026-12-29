@@ -107,6 +107,7 @@ cflags=(-mcpu=arm926ej-s -marm -mfloat-abi=soft -std=c17 -O2 -g -ffreestanding -
 # and for the HAL tests in test/hal/, which check register state.
 # boardgen's directory comes before the bsp's gen/, which has a board.h of its own.
 gsm=third_party/siegsm
+python3 tools/prepare_libnor.py "$gen"
 hal_inc=(-Ihal/include -I"$gen" -Ihal/regs -Ithird_party/bsp/lib/gen)
 os_inc=(-Ihal/include -I"$gen")
 test_inc=("${hal_inc[@]}" -Ios/bare -Iplatform/include -I"$gsm/include" -Iplatform/gsm

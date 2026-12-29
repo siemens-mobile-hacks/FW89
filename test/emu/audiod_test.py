@@ -188,10 +188,11 @@ def fixtures(board, out):
 # --- The phone --------------------------------------------------------------------------------
 
 class Phone:
-    def __init__(self, name, board):
+    def __init__(self, name, board, roles=None):
         self.name = name
         self.dir = ROOT / 'build/run' / name
-        roles = tomllib.loads((ROOT / f'boards/{board}.toml').read_text())['keys']
+        if roles is None:
+            roles = tomllib.loads((ROOT / f'boards/{board}.toml').read_text())['keys']
         self.keys = {role: QEMU_KEYS[key] for role, key in roles.items()}
 
     def cmd(self, line, expect, timeout=30):

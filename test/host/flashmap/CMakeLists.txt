@@ -4,6 +4,15 @@
 # board's board.h and board.c into the build directory.
 enable_language(C)
 
+set(nor_prepare "${FW89_ROOT}/tools/prepare_libnor.py")
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${nor_prepare}"
+	"${FW89_ROOT}/hal/src/cfi/libnor.patch")
+file(GLOB nor_sources CONFIGURE_DEPENDS "${FW89_ROOT}/third_party/libnor/src/*")
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${nor_sources})
+execute_process(COMMAND "${FW89_PYTHON}" "${nor_prepare}" "${CMAKE_CURRENT_BINARY_DIR}"
+	COMMAND_ERROR_IS_FATAL ANY)
+include_directories("${CMAKE_CURRENT_BINARY_DIR}")
+
 set(FW89_FLASHMAP_SANITIZE -fsanitize=address,undefined -fno-sanitize-recover=all
 	-fno-omit-frame-pointer)
 
@@ -91,6 +100,9 @@ target_compile_options(test_cfi_intel PRIVATE -g -O1 -Wall -Wextra -Werror
 target_link_options(test_cfi_intel PRIVATE ${FW89_FLASHMAP_SANITIZE})
 target_link_libraries(test_cfi_intel PRIVATE Threads::Threads)
 add_test(NAME flashmap.cfi_intel COMMAND test_cfi_intel)
+# A panic ends the process with the interrupted writer still on its stack.
+add_test(NAME flashmap.program_panic COMMAND test_cfi_intel panic 0)
+add_test(NAME flashmap.program_panic_pending COMMAND test_cfi_intel panic 1)
 
 # S66 uses fixed Intel NOR bounds rather than board-generated data regions.
 add_executable(test_cfi_s66 test_cfi_s66.c "${gen}/board.h"

@@ -46,3 +46,6 @@
 [submodule "third_party/fw89-agave"]
 	path = third_party/fw89-agave
 	url = ../fw89-agave
+[submodule "third_party/libnor"]
+	path = third_party/libnor
+	url = https://github.com/siemens-mobile-hacks/libnor.git

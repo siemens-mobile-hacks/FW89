@@ -15,6 +15,7 @@
 #include <sys/wait.h>
 
 #include "fw89_sgold_storage.c"
+#include "../flashmap/instant_program.h"
 
 #include <sieffs.h>
 
@@ -76,21 +77,21 @@ int hal_cfi_probe(uint32_t query, struct hal_cfi_chip *c) {
 }
 
 bool hal_cfi_sgold_die(const struct hal_cfi_chip *c) {
-	return c->device == (c->base == NOR_BASE ? spansion ? 0x227e : 0x880d : 0x881c);
+	return c->device == (spansion ? 0x227e : c->base == NOR_BASE ? 0x880d : 0x881c);
 }
 
 int hal_cfi_block(const struct hal_cfi_chip *c, uint32_t addr, uint32_t *start, uint32_t *size) {
 	if (c ? addr < c->base || addr - c->base >= c->size : addr < NOR_BASE || addr >= NOR_BASE + nor_size)
 		return HAL_CFI_ERR_PARAM;
 	bool small = (addr >= NOR_BASE + DIE_SIZE - SECTOR && addr < NOR_BASE + DIE_SIZE + SECTOR) ||
-	             (spansion && addr < NOR_BASE + SECTOR);
+	             (spansion && (addr < NOR_BASE + SECTOR || addr >= NOR_BASE + nor_size - SECTOR));
 	*size = small ? 0x8000 : SECTOR;
 	*start = addr & ~(*size - 1);
 	return 0;
 }
 
 int hal_cfi_partition(const struct hal_cfi_chip *c, uint32_t addr, uint32_t *start, uint32_t *size) {
-	*size = c->base == NOR_BASE ? 0x200000 : DIE_SIZE;
+	*size = c->base == NOR_BASE || spansion ? 0x200000 : DIE_SIZE;
 	*start = addr & ~(*size - 1);
 	return 0;
 }
@@ -1317,6 +1318,25 @@ static void two_dies(void) {
 	erase_to("sk65", 0xa1800000, 0xa1200000);
 	change_size("sk65", 0xa1400000, 0xa1200000);
 	CHECK(!memcmp(nor(die1), pristine + DIE_SIZE, SECTOR));
+
+	make_phone("sk65");
+	snprintf(what, sizeof(what), "replacement Spansion pair");
+	START({
+		spansion = true;
+		CHECK(fw89_sgold_storage() == 0 && fw89_storage_state() == FW89_STORAGE_STOCK);
+		CHECK(fw89_sgold_update_map() == map);
+		const struct stock *s = &volumes[0];
+		unsigned j = 0;
+		while (j < s->count && sector(s, j) < die1)
+			j++;
+		CHECK(j < s->count && sector(s, j) == die1 + SECTOR);
+		CHECK(!*lock_of(die1) && *lock_of(die1 + SECTOR));
+		uint8_t zeros[UNIT] = {0};
+		CHECK(!stock_change(s, j * SECTOR, SECTOR, NULL));
+		CHECK(!stock_change(s, j * SECTOR, UNIT, zeros));
+		CHECK(!memcmp(nor(die1 + SECTOR), zeros, UNIT));
+	});
+	CHECK(same_but(die1 + SECTOR, die1 + 2 * SECTOR));
 }
 
 /* The CF75 with a Spansion part that starts with every sector protected. */

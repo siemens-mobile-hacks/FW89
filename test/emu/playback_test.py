@@ -6,7 +6,7 @@
                             [--kinds mp3,aac,flac,wav,amr,awb]
                             [--loads quiet,keys,...] [--seconds 40] [--gsm off|on] [--no-build]
                             [--no-memory-timing] [--allow N] [--keep-wav] [--air STALL_MS,EVERY_S]
-                            [--controls N]
+                            [--controls N] [--source card|data] [--spansion]
 
 Plays noise that never repeats and follows the captured sound through it (tools/emu/continuity.py):
 silence put in, sound left out or played twice fails, whatever the phone counts. The phone's own
@@ -22,6 +22,7 @@ The loads:
   apps      programs are opened and closed
   data      /data is written, every program and erase of the flash held for HOLD_US
   erase     the same with the holds of a slow erase
+  program   a reader suspends live NOR programs on /data and verifies the returned bytes
   card      a file on the card is written and read
   scan      the media library is scanned again and again
   radio     GSM is switched on and off
@@ -31,6 +32,9 @@ The loads:
   java      a MIDlet that never rests is started and stopped
   usb       the cable is plugged and pulled
   mix       all of them by turns, for a long run
+
+--part KIND runs a single format. The SGOLD NOR checks boot once per format with --part mp3-128
+and --part wav, playing from internal flash (--source data).
 
 --controls N instead plays a queue of the KINDS while the menu is walked and does N things to it:
 pause, seek, next, previous, a song's end, a headset's plug. After each, the song and the place that are
@@ -66,6 +70,7 @@ import emu  # noqa: E402
 import uidemo  # noqa: E402
 from audiod_test import EMU, NL, Phone, run  # noqa: E402
 from bluetooth_test import check_screen  # noqa: E402
+from phone_smoke import SGOLD, install, make_disk  # noqa: E402
 
 KINDS = {
     'mp3': ('mp3', 44100, ['-c:a', 'libmp3lame', '-b:a', '320k']),
@@ -84,8 +89,8 @@ KINDS = {
                                '320k', '-c:v', 'copy', '-id3v2_version', '3', '-disposition:v',
                                'attached_pic']),
 }
-# The S75's loudspeaker graph passes little outside this (doc/audiod.md, "Tests").
-BANDS = {'s75': (800, 1800)}
+# Keep the reference in the loudspeaker's passband (doc/audiod.md, "Tests").
+BANDS = {board: (800, 1800) for board in ('s75', *SGOLD)}
 LOADS = ('hold', 'quiet', 'keys', 'apps', 'data', 'erase', 'card', 'scan', 'volume')
 MIX = ('keys', 'hold', 'data', 'apps', 'card', 'screen', 'picture', 'scan', 'volume', 'java', 'erase', 'radio',
        'usb')
@@ -134,6 +139,8 @@ class Load:
             emu.phone_sleep(ph.name, 0.4)
         elif name in ('data', 'erase'):
             self.say(f'rww 4 {15000 if name == "data" else 100000}', 'rww: ops', 100)
+        elif name == 'program':
+            self.say('rww program', r'(?:rww: program|fs: FAIL)', 180)
         elif name == 'hold':
             # A thread above audiod keeps the CPU: as long as a slow handler might.
             self.say('cpu-hold 60 500 4' if n % 2 == 0 else 'cpu-hold 120 700 3', 'cpu-hold: ')
@@ -173,7 +180,7 @@ class Load:
         self.thread.join(200)
 
 
-def fixtures(board, kinds, seconds, tmp, tone=False):
+def fixtures(board, kinds, seconds, tmp, tone=False, source='card'):
     made = {}
     for i, size in enumerate(('2048x1536', '1600x1200')):
         subprocess.run(['ffmpeg', '-v', 'error', '-y', '-f', 'lavfi', '-i', f'nullsrc=s={size},geq=random(1)*255:128:128',
@@ -182,7 +189,7 @@ def fixtures(board, kinds, seconds, tmp, tone=False):
     shutil.copy(ROOT / 'test/java/busy.jar', tmp / 'card/Java')
     for seed, kind in enumerate(kinds, 1):
         ext, rate, options = KINDS[kind]
-        src, out, ref = tmp / f'{kind}.src.wav', tmp / 'card' / f'{kind}.{ext}', tmp / f'{kind}.ref.wav'
+        src, out, ref = tmp / f'{kind}.src.wav', tmp / source / f'{kind}.{ext}', tmp / f'{kind}.ref.wav'
         sound = continuity.noise(seconds, rate, BANDS.get(board, (300, 6000)), seed, 0.2)
         if tone:
             sound = 0.5 * np.sin(2 * np.pi * TONE_HZ / rate * np.arange(seconds * rate))
@@ -198,7 +205,7 @@ def fixtures(board, kinds, seconds, tmp, tone=False):
         else:
             subprocess.run([*ffmpeg, src, *options, out], check=True)
         subprocess.run([*ffmpeg, out, '-c:a', 'pcm_s16le', ref], check=True)
-        made[kind] = (f'/card/{out.name}', ref)
+        made[kind] = (f'/{source}/{out.name}', ref)
     return made
 
 
@@ -293,6 +300,11 @@ def scenario(ph, kind, load, fixture, a, wav, sound=None):
     print(f'{kind} {load} ({work.steps} steps): {report}')
     print(f'  phone: {text.strip()}')
     text = (ph.dir / 'serial.log').read_bytes()[log:].decode(errors='replace')
+    if load == 'program':
+        suspends = re.findall(r'rww: program [^\r\n]*? ([1-9]\d*) suspends, longest \d+ us, right OK', text)
+        if not suspends or len(suspends) != work.steps:
+            bad.append(f'{len(suspends)} verified program runs for {work.steps} steps')
+        print(f'  NOR: {sum(map(int, suspends))} program suspends')
     if 'telephony: radio on -' in text or 'dsp: hung' in text:
         bad.append('the DSP failed')
     short = a.seconds - 1.0 - report.played
@@ -475,10 +487,11 @@ def session(a, name, tmp, files, failures, path=None, sock=None):
         stall, every = map(float, a.air.split(','))
         radio = bt_air.Radio(tmp / 'air', path, clock, stall, every)
         extra += ['--bt-socket', tmp / 'air']
-    run(EMU + ['start', name, '--device', f'siemens-{a.board}', '--flash', tmp / 'flash.bin', '--serial',
+    device = f'siemens-{a.board}' + ('+spansion' if a.spansion else '')
+    run(EMU + ['start', name, '--device', device, '--flash', tmp / 'flash.bin', '--serial',
                '--wav', '--sdcard', tmp / 'card', *extra])
     try:
-        ph = Phone(name, a.board)
+        ph = Phone(name, a.board, uidemo.SGOLD_KEYS if a.board in SGOLD else None)
         # An empty one when the cable is pulled: a wired headset stays.
         ph.rest = 'headset-stereo' if a.output == 'headset' else 'none'
         ph.loads = [x for x in MIX if not (x == 'usb' and a.output == 'headset')]
@@ -550,9 +563,11 @@ def session(a, name, tmp, files, failures, path=None, sock=None):
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument('--board', default='el71')
+    ap.add_argument('--spansion', action='store_true', help='use the S75 or C81 Spansion flash pair')
     ap.add_argument('--name')
     ap.add_argument('--output', choices=('speaker', 'headset', *WIRELESS), default='speaker')
-    ap.add_argument('--kinds', default='mp3,aac,flac,wav')
+    ap.add_argument('--source', choices=('card', 'data'), help='where to play the test tracks from')
+    ap.add_argument('--kinds', '--part', default='mp3,aac,flac,wav')
     ap.add_argument('--loads', default=','.join(LOADS))
     ap.add_argument('--seconds', type=int, default=40)
     ap.add_argument('--gsm', choices=('off', 'on'), default='off')
@@ -567,24 +582,35 @@ def main():
     ap.add_argument('--air', default='150,5', help='a headset: the air stands still for MS every S seconds; '
                     'after more than 500 ms the sound must be whole again within 1.5 s')
     a = ap.parse_args()
+    if a.spansion and a.board not in ('s75', 'c81'):
+        ap.error('--spansion needs --board s75 or c81')
     if a.handover and a.output != 'sbc':
         ap.error('--handover needs --output sbc')
     name = a.name or f'{ROOT.name}-playback-{a.board}'
+    var = f'FW89_FULLFLASH_{a.board.upper()}'
+    if not os.environ.get(var):
+        print(f'skipped {a.board}: {var} not set')
+        return 77
+    target = 'sgold-132x176' if a.board in SGOLD else a.board
     if not a.no_memory_timing:
         os.environ['PMB887X_MEMORY_TIMING'] = '1'
     fw89 = [sys.executable, ROOT / 'tools/fw89.py']
     if not a.no_build:
-        run(fw89 + ['build', '--board', a.board])
+        run(fw89 + ['build', '--board', target])
     failures = []
     with tempfile.TemporaryDirectory(prefix='fw89-play-', dir=ROOT / 'build') as tmp:
         tmp = Path(tmp)
         for d in ('data', 'card'):
             (tmp / d).mkdir()
         (tmp / 'card/fw89-test.cfg').write_text(a.cfg.replace(';', '\n') + '\n')
-        files = fixtures(a.board, a.kinds.split(','), a.seconds, tmp, a.handover)
-        run(fw89 + ['flash', '--board', a.board, '--base',
-                    os.environ[f'FW89_FULLFLASH_{a.board.upper()}'], '--out', tmp / 'flash.bin',
-                    '--data-dir', tmp / 'data'])
+        source = a.source or ('data' if a.board == 's68' or a.board in SGOLD else 'card')
+        files = fixtures(a.board, a.kinds.split(','), a.seconds, tmp, a.handover, source)
+        if a.board in SGOLD:
+            install(a.board, Path(os.environ[var]), ROOT / 'build' / target, tmp / 'flash.bin')
+            make_disk(a.board, tmp / 'flash.bin', tmp / 'data')
+        else:
+            run(fw89 + ['flash', '--board', a.board, '--base', os.environ[var],
+                        '--out', tmp / 'flash.bin', '--data-dir', tmp / 'data'])
         if a.output not in WIRELESS:
             session(a, name, tmp, files, failures)
         else:

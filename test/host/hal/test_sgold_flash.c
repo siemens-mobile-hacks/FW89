@@ -81,7 +81,7 @@ static void test_amd_c0(void) {
 }
 
 /* The pairs of ebu_init_final: 2218 + 2218 at A1000000, both in burst; 880D + 2218 at
- * A2000000; 880D + 880D is no pair, CS2 stays unmapped. */
+ * A2000000. */
 static void test_pairs(void) {
 	struct sgold_flash f;
 
@@ -91,8 +91,23 @@ static void test_pairs(void) {
 	EXPECT(f.cs[1].bfcon == f.cs[0].bfcon);
 	EXPECT(sgold_flash_of(&i880d, &s2218, SGOLD_LAYOUT_B, &f));
 	EXPECT(f.cs[1].kind == SGOLD_BURST && f.cs[1].window == 0xA2000030u);
-	EXPECT(sgold_flash_of(&i880d, &i880d, SGOLD_LAYOUT_A, &f));
+	EXPECT(sgold_flash_of(&ws256n, &s2218, SGOLD_LAYOUT_A, &f));
 	EXPECT(f.cs[1].kind == SGOLD_NONE);
+}
+
+static void test_replacement_pairs(void) {
+	const struct sgold_found i8819 = {0x0089, 0x8819, 0, 0x0001, 25};
+	const struct sgold_found *pairs[][2] = {
+	        {&i880d, &i880d}, {&i880d, &ws256n}, {&ws256n, &ws256n},
+	        {&ws256n, &i881c}, {&ws256n, &i880d}, {&i880d, &i8819}};
+	for (size_t i = 0; i < sizeof(pairs) / sizeof(pairs[0]); i++) {
+		struct sgold_flash f;
+		EXPECT(sgold_flash_of(pairs[i][0], pairs[i][1], SGOLD_LAYOUT_A, &f));
+		EXPECT(f.cs[0].kind == SGOLD_BURST && f.cs[0].window == 0xA0000020u);
+		EXPECT(f.cs[1].kind == SGOLD_ASYNC && f.cs[1].window == 0xA2000020u);
+		EXPECT(f.cs[1].async_buscon == 0x80520637u && f.cs[1].async_busap == 0xFFFFFFFFu);
+		EXPECT(f.cs[1].config_cmd == SGOLD_CONFIG_NONE);
+	}
 }
 
 /* No burst where no stock bursts: 881C on CS0 (the stocks stop), dies outside the table, a
@@ -121,6 +136,7 @@ int main(void) {
 	test_ws256n();
 	test_amd_c0();
 	test_pairs();
+	test_replacement_pairs();
 	test_async_kept();
 	test_layout();
 	if (failures)

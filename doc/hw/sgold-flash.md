@@ -281,16 +281,27 @@ trace, from code only:** suspend, resume, lock, every error path.
 also give CS2 burst timings, though the 881C is asynchronous. No caller was found, and neither trace
 shows it.
 
-**FW89** writes the second die with the driver of the first (`hal/src/cfi`, its table in `cfi.c`) and
-finds it by its IDs at its base, as the stock does. FW89 differs on purpose:
+**FW89** queries each die separately (`hal/src/cfi`, its table in `cfi.c`). As at A0094AA0,
+an absent QRY signature ends the probe without another command. The command set selects
+each die's driver. On a replacement pair the first must still be a 32 MiB 0089:880D or
+S29WS256N, with 2 MiB partitions. The second may be either of these or a 32 MiB
+0089:881C or 0089:8819 ([flash-chips.md](flash-chips.md) fact 4). Its data has no
+executable code, so it may also be a single partition. Only the stock 880D + 881C
+gets the SK65's CS2 timing ([sgold-startup.md](sgold-startup.md) fact 10). The same
+volume, erase block and protection checks apply on both dies.
+
+During a disk program a reader on the
+other die can proceed. A reader in the same partition can suspend the program once, outside
+the block being written, if the PRI table advertises program suspend. See
+[Reading beside a program](nor-flash.md#reading-beside-a-program).
 
 - each block is unlocked for one operation and locked again after it; the stock leaves its volumes unlocked;
-- 50 comes before E8, and SR.7 is polled after it;
+- FW89 sends 50 and 70 before E8 and polls SR.7 after it;
 - SR.5 is checked, so an erase that fails with it alone is an error, and every wait has a limit;
 - an error is reported and the drive stays up, where the stock stops the phone;
 - an erase is suspended for a read only with the setting `erase_suspend`.
 
-Not proven on an SK65: any write to its second die, and the time an erase takes there.
+Writes to the second die and its erase timing still need confirmation on a physical SK65.
 
 ## CF75: Spansion
 
@@ -395,11 +406,12 @@ and whether real CF75 parts power up with their DYBs set (the ordering option, n
 of the volume's sectors, as the stock does at step 4. The apps area and EXIT are opened only
 around each write and protected again after it. The configuration register is set at the start to the
 1FC0 of v22 and v23 (`hal/src/boot/sgold_flash.h`), also over an older stock that uses 17C0; it is lost at
-power-off, as the DYBs are. FW89 differs on purpose:
+power-off, as the DYBs are. FW89 uses the stock program address for B0 and 30 and waits
+at least 20 µs after B0. Only a read in the same bank and outside the target sector can
+trigger this sequence. The following limits apply.
 
 - the lock register and the PPB lock bit (step 2) are left alone: nothing permanent is ever written,
   and no PPB command is sent;
-- the unlock cycles go to the sector's start + AAA and + 554, where the stock clears the address' low 14 bits;
 - only DQ6, DQ5 and DQ1 decide the status, not DQ7 and DQ2, and every wait has a limit;
 - an error is reported and the drive stays up, where the stock stops the phone;
 - an erase is never suspended: a read in its bank waits.

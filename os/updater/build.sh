@@ -31,6 +31,7 @@ if [ "$chip" = sgold ]; then
 fi
 miniz=(-DMINIZ_NO_STDIO -DMINIZ_NO_ARCHIVE_APIS -DMINIZ_NO_DEFLATE_APIS -DMINIZ_NO_ZLIB_APIS
 	-DMINIZ_NO_TIME -DMINIZ_NO_MALLOC -DNDEBUG)
+python3 tools/prepare_libnor.py "$gen"
 hal_inc=(-Ihal/include -I"$gen" -Ihal/regs -Ithird_party/bsp/lib/gen)
 platform_inc=(-Ihal/include -Iplatform/include -I"$gen")
 

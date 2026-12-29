@@ -1,10 +1,9 @@
 /* SPDX-License-Identifier: MIT */
 /*
  * The AMD command set (CFI 0x0002; the Spansion S29WS256N, 0001:227E:2230, of the owner's S75 and of some CF75s):
- * autoselect, write-buffer and word program, sector erase, the DQ6 toggle and DQ5 time-out wait.
- * Facts and sources: doc/hw/nor-flash.md facts 27-36. Every cycle goes through
- * hal_cfi_put(), and every cycle of a program or erase lands in the sector it works on: the unlock
- * cycles at the sector's start + 0xAAA and + 0x554 (the chip decodes only their low address
+ * autoselect, write guard, DQ6 toggle and DQ5 time-out wait. libnor sends program
+ * and erase commands from cfi.c (doc/hw/nor-flash.md facts 27-36). Unlock cycles use
+ * offsets 0xAAA and 0x554 within the same sector (the chip decodes only their low address
  * bits). The only protection changes are to one sector's volatile DYB on the S75, C81 and CF75:
  * cleared for the FFS and FW89's own disk at mount, and cleared and set again around a write to the
  * apps area or to EXIT, the crash log (doc/hw/s75-flash-boot.md, doc/hw/sgold-flash.md).
@@ -29,6 +28,7 @@
 #define CMD_BUFFER_WRITE 0x29
 #define CMD_ERASE_SETUP  0x80
 #define CMD_SECTOR_ERASE 0x30
+#define CMD_SUSPEND      0xB0
 #define CMD_AUTOSELECT   0x90
 #define CMD_QUERY        0x98
 #define CMD_RESET        0xF0
@@ -44,10 +44,6 @@
 #define AUTOSELECT_DEVICE1      0x01
 #define AUTOSELECT_PROTECTION   0x02
 #define AUTOSELECT_DEVICE2      0x0E
-
-/* From the last cycle of a buffer program or a sector erase to the first look at the status, as the
- * stock waits (doc/hw/nor-flash.md fact 33): one before the chip shows it would pass for the end. */
-#define STATUS_US 4u
 
 /* The longest write-buffer load cfi_amd_allowed() takes (the S29WS256N's is 32 words). */
 #define BUFFER_WORDS_MAX 512u
@@ -119,7 +115,8 @@ HAL_RAMFUNC unsigned cfi_recover_dyb(uint32_t *sector, uint16_t *value) {
  * A program's data, a write-buffer load with its count, words and confirm (29), and the sector
  * erase (30) must lie in hal_cfi_writable(). Outside the separate DYB sequence, DYB entry is
  * refused. PPB, PPB lock, lock register, password, Secured Silicon and configuration-register
- * commands, unlock bypass, chip erase (10) and suspend/resume are refused.
+ * commands, unlock bypass and chip erase (10) are refused. A suspend or resume must name
+ * the exact address the program scheduler has opened for it.
  */
 HAL_RAMFUNC bool cfi_amd_allowed(unsigned window, uint32_t addr, uint16_t value) {
 	struct guard *g = &g_guard[window & 1];
@@ -159,6 +156,10 @@ HAL_RAMFUNC bool cfi_amd_allowed(unsigned window, uint32_t addr, uint16_t value)
 	}
 	switch (g->state) {
 		case IDLE:
+			/* A standalone 30 is a resume only for this program. A sector erase
+			 * still needs its entire unlock sequence, below. */
+			if (value == CMD_SUSPEND || value == CFI_AMD_RESUME)
+				return writable && addr == cfi_suspended();
 			if (value == CMD_UNLOCK1) {
 				g->state = UNLOCK1;
 				return true;
@@ -201,8 +202,8 @@ static HAL_ALWAYS_INLINE void unlock(uint32_t base) {
 /* A whole writable sector of a Spansion part FW89 writes; its size, or 0. */
 static HAL_ALWAYS_INLINE uint32_t dyb_sector(const struct hal_cfi_chip *chip, uint32_t sector) {
 	uint32_t start, size;
-	if (!cfi_amd_known(chip) || hal_cfi_block(chip, sector, &start, &size) || start != sector || size <= ADDR_UNLOCK1 ||
-	        !hal_cfi_writable(start, size))
+	if (!cfi_amd_dyb_known(chip) || hal_cfi_block(chip, sector, &start, &size) ||
+	        start != sector || size <= ADDR_UNLOCK1 || !hal_cfi_writable(start, size))
 		return 0;
 	return size;
 }
@@ -253,7 +254,7 @@ HAL_RAMFUNC int hal_cfi_clear_stock_dyb(const struct hal_cfi_chip *chip, uint32_
 #endif
 
 bool hal_cfi_has_dyb(const struct hal_cfi_chip *chip) {
-	return cfi_amd_known(chip);
+	return cfi_amd_dyb_known(chip);
 }
 
 #if HAL_CFI_DYB && !defined(FW89_RAMBOOT) && !defined(FW89_UPDATER) && !defined(CFI_S66)
@@ -329,47 +330,6 @@ HAL_RAMFUNC int cfi_amd_protected(uint32_t sector) {
 	hal_cfi_put(sector, CMD_RESET);
 	cfi_irq_restore(s);
 	return protected;
-}
-
-HAL_RAMFUNC void cfi_amd_program_word_start(uint32_t sector, uint32_t addr, uint16_t value) {
-	uint32_t s = cfi_irq_mask();
-
-	unlock(sector);
-	hal_cfi_put(sector + ADDR_UNLOCK1, CMD_PROGRAM);
-	hal_cfi_put(addr, value);
-	cfi_irq_restore(s);
-}
-
-HAL_RAMFUNC static void await_status(void) {
-	uint32_t start = hal_stm_us();
-
-	while (hal_stm_us() - start < STATUS_US)
-		;
-}
-
-HAL_RAMFUNC void cfi_amd_program_buffer_start(
-        uint32_t sector, uint32_t addr, const uint8_t *src, uint32_t words) {
-	uint32_t s = cfi_irq_mask();
-
-	unlock(sector);
-	hal_cfi_put(addr, CMD_BUFFER_LOAD);
-	hal_cfi_put(addr, (uint16_t)(words - 1));
-	for (uint32_t i = 0; i < words; i++)
-		hal_cfi_put(addr + i * 2, (uint16_t)(src[2 * i] | (src[2 * i + 1] << 8)));
-	hal_cfi_put(sector, CMD_BUFFER_WRITE);
-	cfi_irq_restore(s);
-	await_status();
-}
-
-HAL_RAMFUNC void cfi_amd_erase_start(uint32_t sector) {
-	uint32_t s = cfi_irq_mask();
-
-	unlock(sector);
-	hal_cfi_put(sector + ADDR_UNLOCK1, CMD_ERASE_SETUP);
-	unlock(sector);
-	hal_cfi_put(sector, CMD_SECTOR_ERASE);
-	cfi_irq_restore(s);
-	await_status();
 }
 
 static HAL_ALWAYS_INLINE bool toggling(uint32_t addr, uint16_t *status) {

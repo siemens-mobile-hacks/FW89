@@ -1679,6 +1679,10 @@ Details: [java.md](java.md).
   start. A drive that small isn't one of its own and has no such limit.
 - **After a time-out no command goes to the flash chip** until it says it is ready: it may still be at work,
   and then status words would be read as data.
+- **A data program admits readers between confirm and verification.** A reader in another
+  partition can copy straight away. In the same partition the chip must support program suspend
+  and the whole target block stays excluded. One bounded copy per command keeps the writer moving.
+  The write call owns the block until readback and relock, including while the CPU runs other tasks.
 - **Erase suspend is a switch, off by default** (`erase_suspend`): the stock's trace shows suspended programs
   but no suspended erase, and no phone has tried it. Reads from other partitions go on beside an erase
   without it.

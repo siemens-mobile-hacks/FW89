@@ -65,6 +65,22 @@ class FlashVariant(unittest.TestCase):
         self.assertIn('[peripheral.FLASH1]\ntype = "cfi-flash"\n' + emu.FLASH1_PINS + '\n'
                       'props = { vid = 0x0001, pid = 0x227E, pid2 = 0x2230, pid3 = 0x2200 }', text)
 
+    def test_first_die_address_lines(self):
+        src = self.boards / 'siemens-el71.toml'
+        wide = '"A[0..24]" = "EBU_A[0..24]"'
+        src.write_text(f'[peripheral.FLASH0]\npins = {{ {wide} }}\n')
+        for chip in ('0001.227e', '0089.880d', '0089.8819', '0089.881c'):
+            with self.subTest(chip=chip):
+                text = self.board(f'siemens-el71+flash-{chip}-0001.227e')
+                self.assertIn('extends = "boards/siemens-el71.toml"', text)
+                board = Path(self.tmp.name) / 'run/boards' / src.name
+                self.assertIn('"A[0..23]" = "EBU_A[0..23]"', board.read_text())
+        for chip in ('0020.8819', '0089.887e'):
+            with self.subTest(chip=chip):
+                text = self.board(f'siemens-el71+flash-{chip}')
+                self.assertIn('extends = "../board/siemens-el71.toml"', text)
+        self.assertIn(wide, src.read_text())
+
     def test_named_variant(self):
         self.assertEqual(emu.flash_peripherals(self.boards / 'siemens-s75.toml'), ['FLASH0', 'FLASH1'])
         text = self.board('siemens-s75+spansion')

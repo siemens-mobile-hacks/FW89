@@ -257,8 +257,13 @@ are hexadecimal. The emulator models the bus and timers but cannot qualify physi
        checked against every stock by `tools/re/sgold_ebu.py --check`, and
        the composition, host test `hal.test_sgold_flash`): CS0 in burst
        when the stocks drive its die with kind 1, CS2 per sub-fact 5 after
-       the second SDRAM pass, in the stocks' order; otherwise NOR stays on
-       the slow alias, as the stocks stop there. A die the emulator lacks
+       the second SDRAM pass, in the stocks' order. Otherwise CS0 stays
+       on the slow alias. For a replacement pair of two 32 MiB dies outside
+       sub-fact 5, with CS0 in burst, FW89 maps CS2 at A2000021 with the
+       probe's slow, write-protected BUSCON 80520637 and BUSAP FFFFFFFF
+       (fact 9, D84). CS6 stays off. This is FW89's choice for installed
+       and cable starts. No burst configuration is sent to the replacement
+       second die. A die the emulator lacks
        (880C, 880F, 8864, 2204, 2218, 22FC) is set up from the table alone.
     7. Emulator traces of FW89's shell image (pmb887x-emu 2f6ddc8e2e) match
        the stocks: S65v58 and S66 (880D) as fact 9 sub-fact 4; SK65v50

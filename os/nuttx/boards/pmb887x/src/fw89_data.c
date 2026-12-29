@@ -150,9 +150,9 @@ static int copy(struct data_mtd *d, uint32_t off, uint8_t *buf, size_t len) {
 			if (g_seq == seq)
 				return err;
 		}
-		if (flashmap_read_beside_erase(off, buf, len))
+		if (flashmap_read_beside(off, buf, len))
 			return 0;
-		/* The holder may be about to erase: then the next look lets the read go beside it. */
+		/* The next look may find a confirmed program or erase. */
 	} while (nxmutex_timedlock(&d->lock, LOOK_MS) < 0);
 	g_seq++;
 	/* Under the lock only an operation that timed out can leave the chip busy. */

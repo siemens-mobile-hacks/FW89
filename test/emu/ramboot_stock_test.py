@@ -21,7 +21,7 @@ written):
 The stock idle screen the boot waits for is captured once per fullflash on a scratch copy
 (build/cache/stock-ready/, never committed: it is the phone's own picture).
 
-  test/emu/ramboot_stock_test.py --board el71|s75|s68|c81 [--device D] [--name N] [--ballast KIB]
+  test/emu/ramboot_stock_test.py --board el71|e71|s75|s68|c81 [--device D] [--name N] [--ballast KIB]
                                  [--no-build]
 
 --device is the emulator board for every phase, the stock's too, for example
@@ -265,7 +265,7 @@ def phase_stock(a, flash, png, failures):
 
 def main():
     p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    p.add_argument('--board', required=True, choices=('el71', 's75', 'c81', 's68', 'c81'))
+    p.add_argument('--board', required=True, choices=('el71', 'e71', 's75', 's68', 'c81'))
     p.add_argument('--base', help='fullflash (default: $FW89_FULLFLASH_<BOARD>)')
     p.add_argument('--name', help='instance name prefix (default: rbstock-<board>)')
     p.add_argument('--device', help='emulator board (default: siemens-<board>)')
@@ -283,7 +283,8 @@ def main():
         STOCK_DEVICE = emu.board_file(a.device, ROOT / 'build/run' / f'{a.name or a.board}-board')
     a.base = a.base or os.environ.get(f'FW89_FULLFLASH_{a.board.upper()}')
     if not a.base:
-        sys.exit(f'set FW89_FULLFLASH_{a.board.upper()} or pass --base')
+        print(f'SKIP: set FW89_FULLFLASH_{a.board.upper()} or pass --base')
+        sys.exit(77)
     a.base = str(Path(a.base).resolve())
     a.name = a.name or f'rbstock-{a.board}'
     if not (NSF / 'node_modules/.bin/tsx').exists() or not Path(STOCK_EMU).exists():

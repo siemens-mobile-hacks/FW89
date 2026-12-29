@@ -542,6 +542,7 @@ def build_nsh(board, fresh, jobs):
         vibra = runpy.run_path(str(Path(__file__).parent / 're' / 'vibra.py'))
         vibra['generate']([board], gen, log)
     tree = out / 'nuttx-nsh'
+    run([sys.executable, ROOT / 'tools/prepare_libnor.py', gen], logfile=logfile)
     prepare_tree(tree, cfg, gen, fresh, logfile)
     log(f'NuttX make ({board} nsh)')
     run(['make', f'-j{jobs}'], cwd=tree / 'nuttx', logfile=logfile, env=nuttx_env())
@@ -719,6 +720,8 @@ def build_fw89(board, fresh, jobs):
             camera['generate'](phones_of(board), gen, log)
         except (OSError, ValueError) as exc:
             raise BuildError(f'{board} camera tables: {exc}') from exc
+    if full and RAM:
+        run([sys.executable, ROOT / 'tools/prepare_libnor.py', gen], logfile=logfile)
     if not shell and not (full and RAM):
         # The program that writes firmware updates is data in the image (doc/updates.md).
         log(f'updater ({board})')

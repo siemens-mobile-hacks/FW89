@@ -226,6 +226,25 @@ class FlashWrites(unittest.TestCase):
     def guard(self, lines):
         return check.check_guard(check.functions('\n'.join(lines)), self.ADDR)
 
+    def test_interworking_literals(self):
+        symbols = (' 1: 0008943d 180 FUNC GLOBAL DEFAULT 5 hal_cfi_writable\n'
+                   ' 2: 0008aec0 368 FUNC GLOBAL DEFAULT 5 hal_cfi_put\n'
+                   ' 3: 00000000 0 NOTYPE GLOBAL DEFAULT UND hal_panic\n')
+        with patch.object(check.subprocess, 'run') as run:
+            run.return_value.stdout = symbols
+            addresses = check.addresses_of('image.elf', check.GUARD)
+        self.assertEqual(addresses, {'hal_cfi_writable': 0x8943d, 'hal_cfi_put': 0x8aec0})
+        for name, line, pool in (
+                ('hal_cfi_writable', '8af78:\tldr\tr3, [pc, #192]\t@ 8b040 <hal_cfi_put+0x180>', '8b040'),
+                ('hal_cfi_put', '88e78:\tldr\tr3, [pc]\t@ 88e80 <amd_suspend+0x14>', '88e80'),
+                ('hal_cfi_put', '89dec:\tldr\tr3, [pc, #32]\t@ (89e10 <intel_program_fill+0x44>)', '89e10')):
+            target = name, addresses[name]
+            code = [line, '89df0:\tblx\tr3']
+            literal = f'{pool}:\t.word\t0x{target[1]:08x}'
+            self.assertEqual(check.references(code + [literal], target), [0])
+            self.assertFalse(check.references(code + [literal], (name, target[1] ^ 1)))
+            self.assertFalse(check.references([literal], target))
+
     def test_guard(self):
         self.assertEqual(self.guard(self.PUT), [])
 
@@ -341,11 +360,11 @@ class FlashWrites(unittest.TestCase):
         unchecked = [l for l in self.AMD_PUT if not l.startswith('a0000300:')]
         self.assertIn('cfi_amd_allowed: does not call hal_cfi_writable',
                       ' '.join(self.amd(unchecked)))
-        store = self.AMD_PUT + ['a0000500 <cfi_amd_erase_start>:',
+        store = self.AMD_PUT + ['a0000500 <amd_erase_start>:',
                                 'a0000500:\tstrh\tr1, [r0, #170]']
-        errors = self.amd(store, [n for n in check.AMD_SENDERS if n != 'cfi_amd_erase_start'])
-        self.assertIn('cfi_amd_erase_start: stores a halfword', ' '.join(errors))
-        self.assertIn('cfi_amd_erase_start: sends commands without', ' '.join(errors))
+        errors = self.amd(store, [n for n in check.AMD_SENDERS if n != 'amd_erase_start'])
+        self.assertIn('amd_erase_start: stores a halfword', ' '.join(errors))
+        self.assertIn('amd_erase_start: sends commands without', ' '.join(errors))
         missing = self.amd(self.AMD_PUT, check.AMD_SENDERS[1:])
         self.assertIn('missing', ' '.join(missing))
 
@@ -540,6 +559,23 @@ def held_off(t=1.0, gpio_0_15=0x02080000):
     for reg, value in SETUP:
         lines += w2182_write(t, reg, value)
     return lines + w2182_read(t, 0x41C, gpio_0_15) + w2182_read(t, 0x420, 0x00060000)
+
+
+class StockVolumeFill(unittest.TestCase):
+    def test_ballast(self):
+        for board, start, block, count in (
+                ('el71', 0x2840000, 0x40000, 71), ('e71', 0x2840000, 0x40000, 71),
+                ('c81', 0x2800000, 0x40000, 71), ('s68', 0x21c0000, 0x40000, 107),
+                ('s75', 0x1c00000, 0x20000, 222)):
+            with self.subTest(board=board):
+                args = ramboot_test.fill_args(board, 2048)
+                self.assertEqual([int(x, 0) for x in args[:3]], [start, block, count])
+                self.assertEqual(args[3:5], ['SGOLD2' if board == 's75' else 'ELKA', 'FFS_0'])
+                self.assertEqual(args[6:9], ['32' if board == 's75' else '0', '0', '2048'])
+
+    def test_fill(self):
+        self.assertEqual(ramboot_test.fill_args('el71', None)[5:9], ['0xc400', '0', '20000', '300'])
+        self.assertEqual(ramboot_test.fill_args('s75', None)[5:9], ['0xfffa', '32', '45200', '300'])
 
 
 class PoweroffTrace(unittest.TestCase):

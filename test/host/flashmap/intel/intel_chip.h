@@ -19,9 +19,10 @@ extern uint32_t intel_ebu_buscon[8];
 /* The time the chip lives by, advanced by the clock and by every read. */
 extern uint64_t intel_now;
 extern uint32_t intel_erase_us, intel_program_us, intel_suspend_us;
+extern uint32_t intel_irq_after_busy_us;
 /* The next operation never ends by itself (intel_release()), or never gives a write buffer. */
 extern bool intel_stuck_next, intel_no_buffer;
-extern unsigned intel_bad, intel_erases, intel_programs, intel_suspends, intel_resumes, intel_commands;
+extern unsigned intel_buffer_words, intel_bad, intel_erases, intel_programs, intel_suspends, intel_resumes, intel_commands;
 extern char intel_bad_what[160];
 
 void intel_init(void);
@@ -29,7 +30,7 @@ uint8_t *intel_mem(uint32_t addr);
 /* A stuck operation ends now. */
 void intel_release(void);
 bool intel_busy(void);
-/* Whether the erase is suspended, and the block it is of. */
+/* Whether the open program or erase is suspended. */
 bool intel_suspended(void);
 /* What a memcpy() of the CPU would get; reads of status or half-erased cells count as bad. */
 const void *intel_ptr(uint32_t addr);

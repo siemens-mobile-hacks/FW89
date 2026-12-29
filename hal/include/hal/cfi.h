@@ -86,7 +86,7 @@ struct hal_cfi_chip {
 	uint16_t device2; /* AMD: autoselect word 0x0E (the S29WS256N's 0x2230); else 0 */
 	uint16_t cmdset;
 	uint16_t buffer_size; /* write buffer, bytes */
-	uint32_t features;    /* Intel/ST PRI feature bits; 0 on AMD chips */
+	uint32_t features;    /* Intel/ST PRI bits, or PROGRAM_SUSPEND from the AMD PRI */
 	uint8_t nregions;
 	struct hal_cfi_region region[HAL_CFI_MAX_REGIONS]; /* erase blocks */
 	uint8_t nparts;
@@ -143,6 +143,24 @@ HAL_CFI_FN int hal_cfi_program(
 /* One word with the single-word program command. */
 HAL_CFI_FN int hal_cfi_program_word(const struct hal_cfi_chip *chip, uint32_t addr, uint16_t value);
 
+/*
+ * Disk program in one erase block. Start and next launch one changed buffer or word (1),
+ * finish the range (0), or fail (<0). Keep src and the writer lock until the range ends.
+ * Between launches poll until it returns 0 (call next to verify and advance) or <0 (stop).
+ * A poll that returns 1 leaves the chip busy. Only one writer, as for the stepped erase.
+ */
+int hal_cfi_program_start(
+        const struct hal_cfi_chip *chip, uint32_t addr, const void *src, size_t len);
+int hal_cfi_program_poll(void);
+int hal_cfi_program_next(void);
+/* Serialize with poll. After SUSPENDED copy once and resume before letting the writer run.
+ * An unconfirmed suspend leaves the writer polling for completion or a late suspend. */
+enum hal_cfi_access {
+	HAL_CFI_WAIT, HAL_CFI_READ, HAL_CFI_SUSPENDED, HAL_CFI_SUSPEND_TIMEOUT
+};
+enum hal_cfi_access hal_cfi_program_access(uint32_t addr, uint32_t len, bool suspend);
+void hal_cfi_program_resume(void);
+
 /* Erases the block containing addr and waits for it; an AMD sector is read back blank. */
 HAL_CFI_FN int hal_cfi_erase(const struct hal_cfi_chip *chip, uint32_t addr);
 
@@ -174,8 +192,8 @@ HAL_CFI_FN int hal_cfi_resume(const struct hal_cfi_chip *chip, uint32_t addr);
  * stock's volumes are not writable. Writable except where the phone's layout keeps its bootcore, EEPROM, partition table or FW89's windows. A RAM
  * boot ignores it (the disk's sectors hold the running stock firmware). */
 HAL_CFI_FN void hal_cfi_sgold_disk(const uint32_t (*runs)[2], unsigned n);
-/* Whether *chip is a die of an SGOLD phone FW89 writes (doc/hw/sgold-flash.md): the 0089:880D or the
- * Spansion S29WS256N at 0xA0000000, or the SK65's second die, 0089:881C at 0xA2000000. */
+/* A 32 MiB SGOLD die FW89 writes (doc/hw/sgold-flash.md): 0089:880D or S29WS256N on
+ * either chip select, 0089:881C or 0089:8819 only as the second die at 0xA2000000. */
 bool hal_cfi_sgold_die(const struct hal_cfi_chip *chip);
 /* Whether the storage found layout A's volumes (the S66's map), writable from then on. */
 HAL_CFI_FN void hal_cfi_sgold_layout_a(bool found);

@@ -618,7 +618,7 @@ bool flashmap_block_erased(uint32_t off) {
 	return !used_word(g_data.start + off);
 }
 
-bool flashmap_read_beside_erase(uint32_t off, void *buf, size_t len) {
+bool flashmap_read_beside(uint32_t off, void *buf, size_t len) {
 	return off <= g_data.size && len <= g_data.size - off &&
 	       flash_read_beside(g_data.start + off, buf, len);
 }
@@ -639,7 +639,7 @@ static int each_block_locked(uint32_t addr, uint32_t len, const uint8_t *src, bo
 		int err = hal_cfi_unlock(c, start);
 		uint64_t t0 = hal_time_us();
 		if (!err)
-			err = erase ? flash_erase_block(c, start, size) : hal_cfi_program(c, addr, src, n);
+			err = erase ? flash_erase_block(c, start, size) : flash_program_range(c, addr, src, n);
 		flash_count(addr, n, t0);
 		int lerr = hal_cfi_lock(c, start);
 		if (err)

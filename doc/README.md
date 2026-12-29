@@ -122,6 +122,7 @@ line here; one about the hardware gets it in [hw/README.md](hw/README.md).
 | [sleep.md](sleep.md) | the CPU clock and deep sleep |
 | [power-wakeups.md](power-wakeups.md) | what wakes an idle phone |
 | [storage.md](storage.md) | flash maps, `/data`, the memory card, safe file updates |
+| [nor-validation.md](nor-validation.md) | NOR scheduling, measured latency, phone coverage and outstanding checks |
 
 ## Hardware and the stock firmware
 

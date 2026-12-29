@@ -1,0 +1,70 @@
+SPDX-License-Identifier: MIT
+
+FW89 checks every bus access and polls lock status. A buffer can contain just one
+word. Keep the stock AMD confirm address and leave a failed buffer setup alone
+until reset. Suspend and resume at the program address, and on Intel clear status
+only after an error (doc/hw/nor-flash.md, doc/hw/sgold-flash.md).
+
+--- a/nor.h
++++ b/nor.h
+@@ -128,0 +129,2 @@
++	bool buffered;
++	uint32_t data_words;
+--- a/nor-driver.h
++++ b/nor-driver.h
+@@ -57 +57,2 @@
+-	return *(volatile uint16_t *) (die->base + offset);
++	(void) die;
++	return cfi_get(offset);
+@@ -61 +62,2 @@
+-	*(volatile uint16_t *) (die->base + offset) = value;
++	(void) die;
++	hal_cfi_put(offset, value);
+@@ -64 +66,6 @@
+-__nor_xip static inline uint16_t nor_get_program_word(const nor_program_t *program, uint32_t index) {
++static HAL_ALWAYS_INLINE uint16_t nor_get_program_word(const nor_program_t *program, uint32_t index) {
++	/* FW89 supplies whole words. Only EXIT pads the end of a short buffer. */
++	if (index < program->data_words)
++		return program->data[index * 2] | (program->data[index * 2 + 1] << 8);
++	if (program->data_words)
++		return 0xFFFF;
+--- a/nor-amd.c
++++ b/nor-amd.c
+@@ -17 +17 @@
+-#define AMD_COMMAND_RANGE					0x1000
++#define AMD_COMMAND_RANGE 0x4000
+@@ -257 +257 @@
+-	if (program->word_count == 1) {
++	if (program->word_count == 1 && !program->buffered) {
+@@ -268 +268 @@
+-	nor_write_word(die, program->offset, AMD_WRITE_BUFFER_CONFIRM);
++	nor_write_word(die, base, AMD_WRITE_BUFFER_CONFIRM);
+@@ -331 +331 @@
+-	nor_write_word(die, amd_get_command_base(operation->status_offset), AMD_SUSPEND);
++	nor_write_word(die, operation->result.offset, AMD_SUSPEND);
+@@ -335 +335 @@
+-	nor_write_word(die, amd_get_command_base(operation->status_offset), AMD_RESUME);
++	nor_write_word(die, operation->result.offset, AMD_RESUME);
+--- a/nor-intel.c
++++ b/nor-intel.c
+@@ -207 +207 @@
+-	nor_write_word(die, block->offset, INTEL_READ_ARRAY);
++	nor_write_word(die, block->offset, INTEL_READ_STATUS);
+@@ -292 +292 @@
+-	if (program->word_count == 1) {
++	if (program->word_count == 1 && !program->buffered) {
+@@ -302,2 +302 @@
+-	if (!intel_wait_buffer(die, program->offset)) {
+-		intel_reset(die, program->offset);
++	if (!intel_wait_buffer(die, program->offset))
+@@ -305 +303,0 @@
+-	}
+@@ -345,2 +343,4 @@
+-	intel_reset(die, operation->status_offset);
+-	nor_status_t result = intel_decode_status(status);
++	nor_status_t result = intel_decode_status(status);
++	if (result != NOR_STATUS_DONE)
++		nor_write_word(die, operation->status_offset, INTEL_CLEAR_STATUS);
++	nor_write_word(die, operation->status_offset, INTEL_READ_ARRAY);
+@@ -356 +355,0 @@
+-	nor_write_word(die, operation->status_offset, INTEL_CLEAR_STATUS);

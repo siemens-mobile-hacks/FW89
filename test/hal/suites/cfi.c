@@ -7,6 +7,7 @@
  */
 #include <stdbool.h>
 #include <stdint.h>
+#include <string.h>
 
 #include <board.h>
 #include <hal/cfi.h>
@@ -36,7 +37,7 @@
 #endif
 
 static struct hal_cfi_chip chip;
-static uint8_t pattern[2048];
+static uint8_t pattern[2 * BUFFER + 10];
 
 static volatile uint16_t *w16(uint32_t addr) {
 	return (volatile uint16_t *)addr;
@@ -71,6 +72,7 @@ static void test_probe(void) {
 	tap_eq_u32("write buffer", BUFFER, chip.buffer_size);
 	tap_eq_u32("partition count", PART_COUNT, chip.part[0].count + chip.part[1].count);
 	tap_eq_u32("partition size", PART_SIZE, chip.part[0].size);
+	tap_ok(chip.features & HAL_CFI_FEAT_PROGRAM_SUSPEND, "program suspend is declared");
 	tap_ok(chip.features & HAL_CFI_FEAT_ERASE_SUSPEND, "erase suspend is declared");
 	tap_ok(chip.features & HAL_CFI_FEAT_PARTITIONS, "read-while-write partitions are declared");
 
@@ -134,9 +136,9 @@ static void test_program(uint32_t blk, uint32_t blk_size) {
 
 	a = blk + 4 * BUFFER - 6;
 	tap_eq_u32("program across buffer boundaries", 0,
-	        (uint32_t)hal_cfi_program(&chip, a, pattern, 2 * BUFFER + 10));
-	tap_ok(equal(a, pattern, 2 * BUFFER + 10), "program across buffer boundaries reads back");
-	tap_ok(*w16(a - 2) == 0xFFFF && *w16(a + 2 * BUFFER + 10) == 0xFFFF,
+	        (uint32_t)hal_cfi_program(&chip, a, pattern, sizeof(pattern)));
+	tap_ok(equal(a, pattern, sizeof(pattern)), "program across buffer boundaries reads back");
+	tap_ok(*w16(a - 2) == 0xFFFF && *w16(a + sizeof(pattern)) == 0xFFFF,
 	        "program leaves its neighbours blank");
 
 	a = blk + 8 * BUFFER;
@@ -174,10 +176,50 @@ static void shot(int irq, void *arg) {
 	GPTU_T012RUN(GPTU0) = GPTU_T012RUN_T2ACLRR;
 }
 
+static uint32_t arm_shot(uint32_t us) {
+	GPTU_T2(GPTU0) = 0u - FPI2_MHZ * us;
+	shot_us = 0;
+	uint32_t start = hal_stm_us();
+	GPTU_T012RUN(GPTU0) = GPTU_T012RUN_T2ASETR;
+	return start;
+}
+
+static int finish_program(int r) {
+	while (r == 1) {
+		do {
+			r = hal_cfi_program_poll();
+		} while (r == 1);
+		if (!r)
+			r = hal_cfi_program_next();
+	}
+	return r;
+}
+
+/* The data region starts a partition. Read from its next block while a write to the
+ * first one is suspended. Capture the interrupt before resuming the program. */
+static void test_interrupted_read(uint32_t blk) {
+	static uint8_t reference[512];
+	uint32_t addr = blk + 80 * BUFFER, other = blk + fw89_board()->flash_block;
+	bool correct = false, served = false;
+	memcpy(reference, (const void *)other, sizeof(reference));
+	int r = hal_cfi_program_start(&chip, addr, pattern, BUFFER);
+	if (r == 1 && hal_cfi_program_access(other, sizeof(reference), true) == HAL_CFI_SUSPENDED) {
+		arm_shot(5);
+		correct = equal(other, reference, sizeof(reference));
+		served = shot_us != 0;
+		hal_cfi_program_resume();
+	}
+	r = finish_program(r);
+	tap_ok(correct, "a suspended program allows a read of another block");
+	tap_ok(served, "the interrupt ran before the reader resumed the program");
+	tap_ok(!r && equal(addr, pattern, BUFFER), "the resumed buffer reads back");
+}
+
 /* An interrupt during a buffer's load is served within it, and the data still arrives whole
  * (nor-flash.md fact 39). Buffers of 32 words are too short to break off. */
-static void test_load_interrupted(uint32_t blk) {
-	uint32_t longest, before, restarts, a = blk + 16 * BUFFER;
+static void test_load_interrupted(uint32_t blk, bool stepped) {
+	uint32_t longest, before, restarts, a = blk + (stepped ? 48 : 16) * BUFFER;
+	uint32_t armed = 0, shots = 0, worst = 0, total = 0;
 
 	GPTU_CLC(GPTU0) = 1 << MOD_CLC_RMC_SHIFT;
 	GPTU_T012RUN(GPTU0) = GPTU_T012RUN_T2ACLRR | GPTU_T012RUN_T2BCLRR;
@@ -189,22 +231,35 @@ static void test_load_interrupted(uint32_t blk) {
 	hal_cfi_load_stats(&longest, &before);
 	/* The verify and the command come first: shots from early to late, one of them in the load. */
 	for (uint32_t us = 5; us <= 400; us += 15) {
-		GPTU_T2(GPTU0) = 0u - FPI2_MHZ * us;
-		GPTU_T012RUN(GPTU0) = GPTU_T012RUN_T2ASETR;
-		int ret = hal_cfi_program(&chip, a, pattern, BUFFER);
+		armed++;
+		uint32_t start = arm_shot(us);
+		int ret = stepped ? finish_program(hal_cfi_program_start(&chip, a, pattern, BUFFER))
+		                  : hal_cfi_program(&chip, a, pattern, BUFFER);
+		total += hal_stm_us() - start;
+		if (shot_us) {
+			uint32_t elapsed = shot_us - start;
+			if (elapsed > us + worst)
+				worst = elapsed - us;
+			shots++;
+		}
 		if (ret || !equal(a, pattern, BUFFER)) {
 			tap_ok(false, "a shot after %lu us: program %d", (unsigned long)us, ret);
 			break;
 		}
 		a += BUFFER;
 	}
+	hal_cfi_load_stats(&longest, &restarts);
+	if (stepped)
+		test_interrupted_read(blk);
 	GPTU_T012RUN(GPTU0) = GPTU_T012RUN_T2ACLRR;
 	hal_irq_disable(SHOT);
 	hal_irq_attach(SHOT, NULL, NULL);
-	hal_cfi_load_stats(&longest, &restarts);
-	tap_ok(shot_us != 0, "interrupts served while programming");
+	tap_eq_u32("timer interrupts served while programming", armed, shots);
 	tap_ok(BUFFER == 64 ? restarts == before : restarts > before,
 	        "a waiting interrupt breaks off the load");
+	tap_diag("emulated %s: %lu us writing, %lu IRQs, longest delay %lu us",
+	        stepped ? "stepped" : "synchronous", (unsigned long)total, (unsigned long)shots,
+	        (unsigned long)worst);
 	tap_diag("emulated: longest load with IRQ off %lu us, %lu broken off", (unsigned long)longest,
 	        (unsigned long)(restarts - before));
 }
@@ -297,7 +352,8 @@ HALTEST_SUITE(cfi) {
 	}
 	test_locks(blk);
 	test_program(blk, fw89_board()->flash_block);
-	test_load_interrupted(blk);
+	test_load_interrupted(blk, false);
+	test_load_interrupted(blk, true);
 	test_errors(blk);
 	test_suspend(blk, fw89_board()->flash_block);
 	test_cleanup(blk);

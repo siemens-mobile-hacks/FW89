@@ -626,15 +626,121 @@ static int beside_cmd(uint32_t hold_ms) {
 	return ok ? 0 : -1;
 }
 
+/* Exercise the same fast read as the MTD without the file system's per-volume lock. The
+ * independent reader knows the bytes at one extent of a file on a fresh test disk. It
+ * never uses the address for a write. Check both files through sieffs after the run. */
+struct program_reader {
+	volatile bool done;
+	bool wrong;
+	unsigned reads;
+	uint32_t off;
+	uint8_t expected[128];
+};
+
+static void *read_program(void *arg) {
+	struct program_reader *reader = arg;
+	uint8_t data[sizeof(reader->expected)];
+	unsigned tries = 0;
+
+	while (!reader->done) {
+		if (flashmap_read_beside(reader->off, data, sizeof(data))) {
+			reader->reads++;
+			if (memcmp(data, reader->expected, sizeof(data))) {
+				reader->wrong = true;
+				break;
+			}
+		}
+		/* Let lower priority jobs run too if the writer is blocked. */
+		if (++tries % 256)
+			sched_yield();
+		else
+			usleep(1000);
+	}
+	return NULL;
+}
+
+static int program_cmd(void) {
+	enum { KEPT = 4096, SIZE = 32768 };
+	struct flashmap_program_stats stats = {0};
+	unsigned reads = 0, written = 0;
+	bool bad = false;
+
+	safefile_mkdirs(FW89_VAR_TEST);
+	flashmap_reset_stats();
+	/* Advance past the file's own block. If it was at a partition boundary, put the
+	 * next file in the new partition. No artificial busy time or forced suspend. */
+	for (unsigned i = 0; i < 2 && !stats.suspends && !bad; i++) {
+		struct program_reader reader = {0};
+		uint32_t pieces[16][2], count, tail;
+		if (write_file(kept, NULL, 0, KEPT, 1) < 0)
+			return beside_failed();
+		int fd = open(kept, O_RDONLY);
+		if (fd < 0)
+			return beside_failed();
+		int err = platform_volume_extents(fd, pieces, 16, &count, NULL, 0, &tail);
+		close(fd);
+		if (err || !count || pieces[0][1] < sizeof(reader.expected))
+			return beside_failed();
+		reader.off = pieces[0][0];
+		uint32_t seed = seed_of(1);
+		rng_fill(&seed, reader.expected, sizeof(reader.expected));
+		pthread_t thread;
+		if (pthread_create(&thread, NULL, read_program, &reader))
+			return beside_failed();
+		for (unsigned n = 0; n < 10 && !bad && !stats.suspends; n++) {
+			bad = write_file(more, NULL, 0, SIZE, n + 2) < 0 ||
+			        compare_file(more, 0, SIZE, n + 2);
+			written += SIZE;
+			flashmap_get_program_stats(&stats);
+		}
+		reader.done = true;
+		pthread_join(thread, NULL);
+		reads += reader.reads;
+		bad |= reader.wrong || compare_file(kept, 0, KEPT, 1);
+	}
+	unlink(kept);
+	unlink(more);
+	bool ok = !bad && reads && stats.suspends && stats.yields && !stats.suspend_failed;
+	printf("rww: program %u bytes, %lu commands, %lu yields, %u reads, %lu other, "
+	       "%lu suspends, longest %lu us, %s %s\n", written, (unsigned long)stats.commands,
+	       (unsigned long)stats.yields, reads, (unsigned long)stats.parallel,
+	       (unsigned long)stats.suspends, (unsigned long)stats.longest_us,
+	       bad ? "wrong" : stats.suspend_failed ? "timeout" : "right", ok ? "OK" : "FAIL");
+	return ok ? 0 : -1;
+}
+
+/*
+ * GPTU0 delivers the OS ticks due at each interrupt. Starting just before delivery can count
+ * an overdue tick as well as a partial tick in the window. Start on a fresh tick instead.
+ * Bound the wait with STM so a stopped tick fails the test before we force any busy time.
+ */
+static int rww_start(struct flashmap_stats *stats, clock_t *tick, long hz) {
+	struct tms tms;
+	clock_t first = times(&tms);
+	flashmap_get_stats(stats);
+	uint64_t start = stats->now_us;
+	do {
+		sched_yield();
+		*tick = times(&tms);
+		flashmap_get_stats(stats);
+		if (*tick != first)
+			return 0;
+	} while ((stats->now_us - start) * hz < 2000000u);
+	errno = ETIMEDOUT;
+	return -1;
+}
+
 /*
  * Rewrites a 16 KiB file in /data for SECONDS while every program and erase holds its data
  * partition in status mode for at least HOLD_US (default 15 ms) with IRQ enabled. Meanwhile the
  * system tick interrupts; its handler and everything it calls run from flash, from the fw
  * partitions. With HOLD_US longer than a tick period every one of the ops busy windows contains
  * at least one tick. The proof passes when nothing faulted, at least one op ran, and the ticks
- * counted match the time passed (STM) within one: no tick was lost.
+ * counted match the time passed (STM) within one tick.
  */
 int rww_cmd(int argc, char *argv[]) {
+	if (argc > 1 && !strcmp(argv[1], "program"))
+		return program_cmd();
 	if (argc > 1 && !strcmp(argv[1], "beside"))
 		return beside_cmd(argc > 2 ? strtoul(argv[2], NULL, 0) : 2000);
 	unsigned seconds = argc > 1 ? strtoul(argv[1], NULL, 0) : 5;
@@ -642,13 +748,14 @@ int rww_cmd(int argc, char *argv[]) {
 	long hz = sysconf(_SC_CLK_TCK);
 	struct flashmap_stats s0, s1;
 	struct tms tms;
+	clock_t t0;
 	uint32_t seed = 1;
 
 	safefile_mkdirs(FW89_VAR_TEST);
-	flashmap_set_min_busy(hold);
 	flashmap_reset_stats();
-	flashmap_get_stats(&s0);
-	clock_t t0 = times(&tms);
+	if (hz <= 0 || rww_start(&s0, &t0, hz) < 0)
+		return fail("rww tick");
+	flashmap_set_min_busy(hold);
 	do {
 		if (write_file(FW89_VAR_TEST "/rww.bin", NULL, 0, 16384, seed++) < 0) {
 			flashmap_set_min_busy(0);

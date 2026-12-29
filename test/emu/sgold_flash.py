@@ -26,8 +26,8 @@ from tools.sgold.full import package  # noqa: E402
 IMAGE = ROOT / 'build/sgold-132x176/fw89-sgold-132x176.img'
 DEVICES = {'cf75': 'siemens-cf75+spansion-dyb'}
 COMMANDS = (('flash-refuse', r'flash-refuse: (OK|FAIL)[^\n]*\n', 60),
-            ('rww 5', r'(rww: ops [^\n]*(OK|FAIL)|fs: FAIL[^\n]*)\n', 300),
-            ('rww beside', r'(rww: beside [^\n]*(OK|FAIL)|fs: FAIL[^\n]*)\n', 300))
+            ('rww 5', r'(rww: ops [^\n]*(OK|FAIL)|fs: FAIL[^\n]*)\r?\n', 300),
+            ('rww beside', r'(rww: beside [^\n]*(OK|FAIL)|fs: FAIL[^\n]*)\r?\n', 300))
 
 
 def emu(*args):

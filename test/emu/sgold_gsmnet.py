@@ -69,9 +69,6 @@ def phone_on_network(a, *net_options, prepare=lambda flash: None, started=lambda
     sgold = a.phone not in SGOLD2
     if not a.no_build:
         run(sys.executable, 'tools/fw89.py', 'build', '--board', 'sgold-132x176' if sgold else a.phone)
-    require(gsmnet_call.net('status').returncode, 'the Osmocom network runs already')
-    r = gsmnet_call.net('start', '--cells', '1', *net_options)
-    require(r.returncode == 0, 'the Osmocom network did not start: ' + r.stdout[-200:])
     up = running = False
     with tempfile.TemporaryDirectory(dir=ROOT / 'build') as directory:
         if sgold:
@@ -81,6 +78,9 @@ def phone_on_network(a, *net_options, prepare=lambda flash: None, started=lambda
         else:
             flash = gsmnet_pair.flash_for(a.phone, a.name)
         prepare(flash)
+        require(gsmnet_call.net('status').returncode, 'the Osmocom network runs already')
+        r = gsmnet_call.net('start', '--cells', '1', *net_options)
+        require(r.returncode == 0, 'the Osmocom network did not start: ' + r.stdout[-200:])
         try:
             started()
             up = True
