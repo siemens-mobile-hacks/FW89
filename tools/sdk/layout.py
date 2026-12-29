@@ -554,6 +554,10 @@ def far_calls(objects, sections, at, bounds, places, old, symbols, wrapped):
                         '\tldr pc, [pc, #-4]', f'\t.word {word}']
             else:
                 asm.append('\t.word 0, 0')
+    # GNU ld attaches its remaining ARM stubs to the last executable input, even
+    # when fixed-address constants follow the last function. Give it an empty
+    # executable input after those constants, in the padding at the end of flash.
+    asm.append('\t.section .fw89.stub_anchor, "ax", %progbits\n\t.balign 4')
     return '\n'.join(asm) + '\n'
 
 
@@ -568,6 +572,8 @@ def scripts(at, sections, areas, bounds, places):
         if area in FAR_SIZE:
             lines.append((base + places[f'{area} far calls'][0], f'KEEP(*(.fw89.far{area}))'))
         out[area] = ''.join(f'. = {a - start:#x};\n{line}\n' for a, line in sorted(lines))
+        if area == '.text':
+            out[area] += 'KEEP(*(.fw89.stub_anchor))\n'
         if area != '.boot':
             out[area] += f'. = {base + size - start:#x};\n'
     return out

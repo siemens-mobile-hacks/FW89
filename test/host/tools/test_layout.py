@@ -241,6 +241,16 @@ class Layout(unittest.TestCase):
         second = self.link(new=True, filler=60)
         self.assertEqual({n: second[n] for n in far}, {n: first[n] for n in far})
 
+    def test_linker_stubs_follow_the_last_constant(self):
+        # Leave the Thumb calls into SDRAM to ld, as for a caller out of reach of
+        # the far table. Its stubs must fit even with constants after the code.
+        with mock.patch.dict(layout.REACH, {layout.THM_CALL: 0x20000000}):
+            syms = self.link()
+        stubs = [a for n, a in syms.items() if n.endswith(('_from_thumb', '_veneer'))
+                 and a < 0x8000000]
+        self.assertTrue(stubs)
+        self.assertGreater(min(stubs), syms['keep'])
+
     def test_places_that_do_not_fit_the_flash(self):
         first = self.link(filler=300)
         with mock.patch.dict(globals(), SCRIPT=SCRIPT.replace('LENGTH = 1M', 'LENGTH = 96K', 1)):

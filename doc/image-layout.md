@@ -54,7 +54,9 @@ those of its table alone.
 A Thumb call reaches 4 MiB, and none reaches from flash to SDRAM. The linker would put detours
 between the sections, in an order that changes with every new file. The tool sends such calls through a table
 in each area instead (`.fw89.far.*`), whose entries keep their places too. Calls from Thumb to ARM code
-switch by themselves (`--use-blx`).
+switch by themselves (`--use-blx`). An empty executable section (`.fw89.stub_anchor`) after the
+last flash constant puts any remaining linker stubs in the final padding. This keeps them clear of
+constants assigned an address immediately after the last function.
 
 A table has room for `FAR_SIZE` / 8 entries (tools/sdk/layout.py; 1536 in `.text`). When it is full the
 build stops; a larger size counts at the next build, and only what lay right behind the table moves.
