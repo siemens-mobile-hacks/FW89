@@ -436,6 +436,8 @@ so it needs no count.
 
 ### Reading while a block is programmed
 
+See [NOR validation](nor-validation.md) for supported phones, timing measurements and test commands.
+
 On both phone families `flash_program_range()` starts a command and publishes it after the
 buffer confirm or the single-word write. The writer gives a ready thread at its priority a turn
 and polls with interrupts enabled. A normal program takes less than the OS tick (10 ms).
