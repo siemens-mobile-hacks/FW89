@@ -391,6 +391,14 @@ exposure from the view scaler. A 320×240 frame starting at 2000 ends before
 the FIFO at 30000. The smaller crop for zoom or portrait keeps its own
 dimensions.
 
+All of this ran without the frame line: GPIO 39 had the wrong input function until 2026-12-29
+(fact 13). With edges the S66 takes the stock's path again: continuous RGB565 view, light scripts,
+hardware JPEG. Its register accesses are the S66v34 stock's (`tools/re/sgold_camera_compare.py --part
+bridge`: 36 the same, 0 different). No byte swap is needed in the view, unlike on the S1D13716: the
+BSP's `yuv.c` reads Y = 5A, U = A8, V = 48 back as the word 0BB4, RGB565 in the CPU's order. If the
+encoder still ends in a timeout, `hal_sgold_camera_poll()` puts the session on the YUYV path above,
+which takes that photo and the rest. None of this has run on an S66 yet.
+
 The S66's header-only timeout left JPEG control 0980 at 0080. The
 saved 320×240 picture contained old 128×96 view buffers at 2000 and
 B580. Build 67b82880c restarted the normal view sequence, including

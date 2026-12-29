@@ -296,6 +296,11 @@ edges. The first picture was clear and subsequent ones noisy even with a complet
 single capture. FW89 now reads YUYV from the scaler and converts the picture on the
 CPU. Check the colours over several frames, also after taking a photo.
 
+That was with GPIO39 on the wrong input function. Since 2026-12-29 the frame interrupt should work and
+the notes below about polling apply only if the log still has `no edge on GPIO39`. Then a photo comes
+from the bridge's encoder at full size; `encoder timeout` followed by `software JPEG` means that it
+still stalls.
+
 The 1280×960 JPEG stopped after 584 FIFO bytes. On this sensor with no
 frame interrupt, FW89 now stays in preview mode and skips the bridge's
 JPEG encoder. Look for `camera: single` and `camera: software JPEG`.

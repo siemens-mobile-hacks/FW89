@@ -392,6 +392,16 @@ bool hal_sgold_camera_raw_view(void) {
 	return c && c->sensor && c->sensor->id == 7;
 }
 
+bool hal_sgold_camera_poll(void) {
+	bool before = port.blind;
+
+	port.blind = true;
+	if (hal_sgold_camera_raw_view())
+		return true;
+	port.blind = before;
+	return false;
+}
+
 /* BSP camera test, test_view: an immediate scaler update while the converter
  * is reset. Bypass conversion and reprogram the write pointer for each shot.
  * 2000 + 320*240*2 stays below the JPEG FIFO at 30000. */

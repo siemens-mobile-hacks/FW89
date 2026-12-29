@@ -746,11 +746,29 @@ int main(void) {
 	unsigned w, h;
 
 	whole_day("s65", 1280, 960);
+	whole_day("s66", 1280, 960);
 	whole_day("cx75", 1280, 1024);
 	whole_day("cx65", 640, 480);
 	whole_day("c65", 352, 288);
 	troubles("s65");
 	troubles("cx65");
+
+	/* S66 with its frame line, but an encoder that stalls: the photo comes from the raw view. */
+	CHECK(phone_is("s66"));
+	CHECK_INT(camera_open(), 0);
+	check_view(0);
+	CHECK(!port.blind);
+	truncated = true;
+	CHECK_INT(camera_jpeg_file(0, 0, 80, take_file, &got), -ENOTSUP);
+	truncated = false;
+	CHECK(port.blind);
+	bool fallback = false;
+	red_patch = true;
+	CHECK_INT(camera_picture(0, 0, CAMERA_FLASH_OFF, take_raw, &fallback), 0);
+	CHECK(fallback);
+	red_patch = false;
+	check_view(0);
+	closed_cleanly();
 
 	/* S66: no sensor edge. Keep the live single-frame path across the
 	 * normal light checks, a lost frame and consecutive photographs. */

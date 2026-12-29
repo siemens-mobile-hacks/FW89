@@ -576,8 +576,8 @@ int camera_jpeg_file(
 	uint32_t end = length < room ? length : room;
 	if (got == SIECAMERA_STILL_OK)
 		ret = fn(ctx, data, length);
-	else if (got == SIECAMERA_STILL_TIMEOUT && !aborted && hal_sgold_camera_raw_view())
-		ret = -ENOTSUP; /* Lost the frame line during the shot. */
+	else if (got == SIECAMERA_STILL_TIMEOUT && !aborted && hal_sgold_camera_poll())
+		ret = -ENOTSUP; /* The S66's encoder has only been seen to stall: the SDK encodes. */
 	else
 		ret = failed(got == SIECAMERA_STILL_TIMEOUT ? -ETIMEDOUT : -EIO);
 	hal_log(ret ? HAL_LOG_WARN : HAL_LOG_INFO,

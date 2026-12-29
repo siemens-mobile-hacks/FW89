@@ -54,6 +54,8 @@ bool hal_sgold_camera_prepare_frame(void);
 struct siecamera_epson_window;
 bool hal_sgold_camera_raw_view(void);
 bool hal_sgold_camera_yuyv(const struct siecamera_epson_window *window, uint16_t *pixels, uint32_t bytes);
+/* From here to the close as without a frame interrupt. False where that has no raw view. */
+bool hal_sgold_camera_poll(void);
 /* Bytes actually transferred by the most recent wide still, even on timeout. */
 uint32_t hal_sgold_camera_fifo_bytes(void);
 /* The stock waits for a still's frame at the line's other edge on the S1D13732. */
