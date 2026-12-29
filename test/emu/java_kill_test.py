@@ -195,9 +195,11 @@ def main():
                     emu('key', name, keys[k])
                     phone_sleep(name, 0.7)
                 ok = ok and send('fw89 ui-state', r'ui-state: apps/apps\+dialog', 5)
-                emu('key', name, keys['soft_left'])
+                # Starting another host process can outlast the VM's stop window.
+                presses = [keys['soft_left']]
                 if cancel:
-                    emu('key', name, keys['soft_right'])
+                    presses.append(keys['soft_right'])
+                emu('key', name, *presses)
                 ok = ok and wait(r'javad: /data/Java/zz\.jar MIDlet +failed', start, 30)
                 phone_sleep(name, 2)
                 at = mark()
