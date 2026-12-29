@@ -218,7 +218,9 @@ the emulator's `siemens-s75` and `siemens-s68` with S75v52 and S68v52.
    PM_CHARGE_UC output low (fact 18); CHARGE_CONTROL bit 3 cleared with a bit operation, as the
    stock's accessory detection does at start without an accessory (facts 11, 12), except in a RAM
    boot, which never writes CHARGE_CONTROL (D38); IRQ_MASK_1 = 0x0A, IRQ_MASK_2 = 0x40 (fact 5); one
-   read of both status bytes, evaluated as the stock's start read (fact 7). `hal_keypad_end_held()`
+   read of both status bytes, evaluated as the stock's read when the accessory layer takes the
+   charger (fact 7). `pmic_init()` has read them once before, unchecked, as the stock's first read
+   (fact 27): an event from before the start, overtemperature included, doesn't count. `hal_keypad_end_held()`
    is latched for the start reason. After an I2C error the charger thread does all this again.
 2. **PMIC interrupt** (fact 5): the handler only wakes the charger thread
    (`pmb887x_power.c`), which reads both status bytes and evaluates them with fact 7 in

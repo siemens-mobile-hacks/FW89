@@ -57,9 +57,17 @@ int hal_pmic_read(uint8_t reg, uint8_t *value) {
 	return hal_sgold_pmic_read(reg, value) ? 0 : -EIO;
 }
 
+/* Once in a run, as the stock's: pmic_init() and the charger both ask. */
 int hal_pmic_irq_masks_init(void) {
+	static bool written;
+
+	if (written)
+		return 0;
 	int ret = reg_write(IRQ_MASK_1, 0x0a);
-	return ret < 0 ? ret : reg_write(IRQ_MASK_2, 0x40);
+	if (ret == 0)
+		ret = reg_write(IRQ_MASK_2, 0x40);
+	written = ret == 0;
+	return ret;
 }
 
 int hal_pmic_irq_status(uint8_t status[2]) {

@@ -96,6 +96,7 @@ Memory-timing mode (`PMB887X_MEMORY_TIMING=1`):
 | [pmic-d1094xx](2026-12-06-pmic-d1094xx.md) | all | No lights, no restart after a switch-off, no start without END |
 | [pmic-parts-types-1-3-5](2026-12-12-pmic-parts-types-1-3-5.md) | el71, s75, s68 | No PMIC part for the stock's types 1, 3 and 5 or an unknown id |
 | [charging-supervision](2026-12-14-charging-supervision.md) | all | No charge current, no battery response, no faults |
+| [pmic-events-before-start](2026-12-29-pmic-events-before-start.md) | all | No PMIC event is latched before the start; no overtemperature |
 | [gauge-start](2026-12-18-gauge-start.md) | el71 | No supply state across a watchdog switch-off; one battery voltage for every load |
 | [restart-hides-pmic-window](2026-12-11-restart-hides-pmic-window.md) | el71, s75, s68 | An SCU reset resets the PMIC's watchdog too |
 | [s66-i2c-generic-read](2026-12-13-s66-i2c-generic-read.md) | s66 | An I²C read the real PMIC bus rejects works |

@@ -142,6 +142,19 @@ foreach(board el71 s75 c81)
 	target_link_options(${name} PRIVATE ${FW89_PLATFORM_SANITIZE})
 	add_test(NAME platform.${name} COMMAND ${name})
 
+	if(board STREQUAL "el71")
+		add_executable(test_pmic_info_sgold test_pmic_info_sgold.c
+			"${FW89_ROOT}/platform/pmic/pmic_info_sgold.c" "${FW89_ROOT}/platform/pmic/turnoff.c"
+			"${FW89_ROOT}/platform/power/charger_eval.c")
+		set_target_properties(test_pmic_info_sgold PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
+		target_include_directories(test_pmic_info_sgold PRIVATE "${gen}" "${FW89_ROOT}/hal/include"
+			"${FW89_ROOT}/platform/include")
+		target_compile_options(test_pmic_info_sgold PRIVATE -g -O1 -Wall -Wextra -Wpedantic -Wshadow
+			-Werror ${FW89_PLATFORM_SANITIZE})
+		target_link_options(test_pmic_info_sgold PRIVATE ${FW89_PLATFORM_SANITIZE})
+		add_test(NAME platform.test_pmic_info_sgold COMMAND test_pmic_info_sgold)
+	endif()
+
 	# platform/sd on a scripted SD or MMC card (fake_card.c).
 	set(name test_sd_card_${board})
 	add_executable(${name} test_sd_card.c fake_card.c "${FW89_ROOT}/platform/sd/sd.c"
