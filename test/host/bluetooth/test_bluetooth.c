@@ -1080,6 +1080,18 @@ static void test_aac_packets(unsigned rate, unsigned limit) {
 			avdtp_idle(15000);
 		}
 		assert(raised);
+		/* At 44.1 kHz the probe loses 20 ms in seven packets. At
+		 * 48 kHz the deficit is below a frame even after 500 ms. */
+		assert(!bt_audio_write(pcm, 2048));
+		assert(!bt_audio_write(pcm, 2048));
+		unsigned deadline = rate == 44100 ? 12 : 40;
+		for (unsigned i = 0; i < deadline + 4; i++) {
+			assert(!bt_audio_write(pcm, 2048));
+			unsigned n = aac_packet(count++);
+			assert(i < deadline || n <= 315);
+			packet_ms += rate == 44100 ? 26 : 22;
+			avdtp_starved(10000);
+		}
 	}
 	avdtp_reset();
 	packet_ms = 0;

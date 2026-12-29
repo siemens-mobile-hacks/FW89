@@ -986,15 +986,23 @@ static bool adapt(struct stream *s, unsigned queued, size_t mtu) {
 		 * longest and at least a full frame of lost ground. */
 		unsigned sustained = s->watched / (s->aac ? 5 : 3);
 		repeated = s->carried >= SHORTFALL_MS && s->waited >= pauses + sustained;
-		unsigned loss = probe ? PROBE_SHORTFALL_MS : SHORTFALL_MS;
-		unsigned busy = probe ? s->watched / 2 : s->watched * 3 / 4;
-		if (s->watched < BEHIND_MS &&
-		    (!repeated || (!s->aac && s->waited < busy) || s->carried + loss >= s->watched))
-			return false;
-		if (s->aac)
-			slow = repeated && s->carried + AACENC_FRAME * 1000 / s->rate < s->watched;
-		else
+		if (s->aac) {
+			/* A small deficit can take several windows to add up to
+			 * a frame. Don't restart the measurement just short of it. */
+			unsigned frame = AACENC_FRAME * 1000 / s->rate;
+			unsigned loss = probe || s->watched >= BEHIND_MS ? frame : SHORTFALL_MS;
+			slow = repeated && s->carried + loss < s->watched;
+			if (!slow && (s->watched < BEHIND_MS || (repeated &&
+			    s->carried < s->watched && s->watched < RELAPSE_MS)))
+				return false;
+		} else {
+			unsigned loss = probe ? PROBE_SHORTFALL_MS : SHORTFALL_MS;
+			unsigned busy = probe ? s->watched / 2 : s->watched * 3 / 4;
+			if (s->watched < BEHIND_MS &&
+			    (!repeated || s->waited < busy || s->carried + loss >= s->watched))
+				return false;
 			slow = s->waited * 2 >= s->watched && s->carried + PACKET_MS < s->watched;
+		}
 		watch(s, t);
 		/* Confirm a shortfall smaller than half the queue in the next window. */
 		if (slow && !(probe && repeated) && !s->confirm_slow &&
