@@ -69,6 +69,7 @@ What can't be tested because of it, and what covers it instead.
 | [s68-flash-second-die](2026-12-10-s68-flash-second-die.md) | s68 | One 64 MiB chip instead of two 32 MiB dies; no repeat above a small chip |
 | [flash-write-keeps-translated-code](2026-12-27-flash-write-keeps-translated-code.md) | all | Code that ran from flash still runs after an erase and a write there |
 | [gptu-chained-timer-overflows](2026-12-26-gptu-chained-timer-overflows.md) | all | A chained GPTU timer costs 100,000 host events a second, so everything that computes is slower |
+| [monitor-io-timestamps](2026-12-29-monitor-io-timestamps.md) | E71, S68 | Consecutive reads in one monitor command can appear with decreasing virtual timestamps |
 | [branch-at-page-end-from-mmio](2026-12-26-branch-at-page-end-from-mmio.md) | all | The emulator aborts on a branch into the last bytes of a page it runs as MMIO |
 | [m18-rewrite-of-programmed-a-half](2026-12-14-m18-rewrite-of-programmed-a-half.md) | e71, el71, s68 | A buffered program over a programmed A half completes; an E71 timed out |
 | [sgold-s29ws256n-autoselect](2026-12-17-sgold-s29ws256n-autoselect.md) | s66 | The stock stops at its AMD autoselect (maybe the stock) |
