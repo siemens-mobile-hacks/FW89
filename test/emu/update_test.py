@@ -45,6 +45,8 @@ PY = sys.executable
 BASE = 0xA0000000
 FW = 0x80000
 SGOLD = ('s66', 's65')
+# Installation needs at least 30%. With the S68's calibration, 3800 mV can read as 15%.
+UPDATE_MV = 4000
 OLD, NEW = b'fw89_main: start board', b'fw89_main: START board'
 BAD = re.compile(r'up_assert|PANIC|Assertion failed|stack overflow|updater: FAIL|panic', re.I)
 
@@ -148,14 +150,14 @@ class Test:
             args += ['--trace', 'FLASH*']
         self.emu('start', self.name, '--device',
                  f'siemens-{self.board}{"+spansion-dyb" if self.case == "dyb" else ""}', '--flash',
-                 flash, '--serial', '--rw', *args)
+                 flash, '--serial', '--rw', '--battery', UPDATE_MV, *args)
         self.wait(r'input: END released', 0, 150, 'the first start')
 
     def start_ram(self, base, card):
         payload = ROOT / f'build/{self.board}-ram/fw89-{self.board}.bin'
         args = ['--sdcard', card] if card else []
         self.emu('start', self.name, '--device', f'siemens-{self.board}', '--flash', base, '--rw',
-                 '--serial', '--wait-serial', *args)
+                 '--serial', '--wait-serial', '--battery', UPDATE_MV, *args)
         os.environ.setdefault('FW89_RAM_LOADER', str(ROOT / 'third_party/bsp/boot.sh'))
         ram_boot(self.name, payload, SPEED['fw89'], UI_UP, 240, self.failures)
         if self.failures:
