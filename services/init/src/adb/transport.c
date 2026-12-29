@@ -15,6 +15,7 @@ const char *adb_model(void) {
 	return dev.model;
 }
 static atomic_bool usb_enabled;
+#ifdef FW89_ADB_USB
 struct usb_buffer {
 	bool (*attached)(void);
 	unsigned pos, len;
@@ -51,6 +52,7 @@ static void usb_client(bool (*attached)(void)) {
 	struct usb_buffer u = {.attached = attached};
 	adb_run((struct adb_io){&u, usb_input, usb_output, false, adb_model()});
 }
+#endif
 #ifdef FW89_ADB_PAN
 #include <arpa/inet.h>
 #include <bluetooth/service.h>
@@ -215,16 +217,18 @@ int adb_control(int argc, char **argv) {
 		return 0;
 	}
 	if (argc == 3 && (!strcmp(argv[2], "on") || !strcmp(argv[2], "off"))) {
-		bool on = !strcmp(argv[2], "on");
+#ifdef FW89_ADB_USB
 		if (!strcmp(argv[1], "usb")) {
+			bool on = !strcmp(argv[2], "on");
 			usb_enabled = on;
 			storaged_usb_debug(on ? usb_client : NULL);
 			printf("adb: USB %s (next attach)\n", argv[2]);
 			return 0;
 		}
+#endif
 #ifdef FW89_ADB_PAN
 		if (!strcmp(argv[1], "pan")) {
-			if (on)
+			if (!strcmp(argv[2], "on"))
 				return start();
 			enabled = false;
 			printf("adb: PAN stopped\n");
@@ -232,6 +236,13 @@ int adb_control(int argc, char **argv) {
 		}
 #endif
 	}
-	printf("adb: status | serial | usb on/off | pan on/off\n");
+	printf("adb: status | serial"
+#ifdef FW89_ADB_USB
+	        " | usb on/off"
+#endif
+#ifdef FW89_ADB_PAN
+	        " | pan on/off"
+#endif
+	        "\n");
 	return 2;
 }

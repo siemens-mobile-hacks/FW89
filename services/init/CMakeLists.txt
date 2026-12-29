@@ -58,6 +58,9 @@ if(FW89_DIAGNOSTICS)
 	target_sources(fw89_init PRIVATE
 		src/adb/protocol.c src/adb/service.c src/adb/sync.c src/adb/serial.c
 		src/adb/worker.c src/adb/screenshot.c src/adb/transport.c)
+	if(TARGET fw89_usb)
+		target_compile_definitions(fw89_init PRIVATE FW89_ADB_USB=1)
+	endif()
 	if(FW89_BLUETOOTH)
 		target_compile_definitions(fw89_init PRIVATE FW89_ADB_PAN=1)
 		target_sources(fw89_init PRIVATE src/adb/signature.c)
