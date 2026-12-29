@@ -675,6 +675,7 @@
 .bss libfw89_aacenc.a library.c.obj .bss.lib_close 0x79850 8
 .bss libfw89_aacenc.a library.c.obj .bss.lib_config 0x79848 8
 .bss libfw89_aacenc.a library.c.obj .bss.lib_frame 0x79840 8
+.bss libfw89_aacenc.a library.c.obj .bss.lib_limit 0xdf920 8
 .bss libfw89_aacenc.a library.c.obj .bss.lib_open 0x79858 8
 .bss libfw89_aacenc.a library.c.obj .bss.ops 0x79870 8
 .bss libfw89_aacenc.a library.c.obj .bss.users 0x79860 8
@@ -857,7 +858,8 @@
 .bss libfw89_audiod_dsp.a out_dsp.c.obj .bss.wired_direct 0x74e20 8
 .bss libfw89_audiod_dsp.a tones.c.obj .bss.srt 0xcd828 160
 .bss libfw89_audiod_dsp.a tones.c.obj .bss.started 0xcd820 8
-.bss libfw89_audiod_dsp.a wireless.c.obj .bss.gain 0xcd8c8 8
+.bss libfw89_audiod_dsp.a wireless.c.obj .bss.aac_gain 0xdf918 8
+.bss libfw89_audiod_dsp.a wireless.c.obj .bss.digital_gain 0xdf910 8
 .bss libfw89_audiod_dsp.a wireless.c.obj .bss.goes_on 0xcd94c 8
 .bss libfw89_audiod_dsp.a wireless.c.obj .bss.lead 0xcd960 36
 .bss libfw89_audiod_dsp.a wireless.c.obj .bss.level_now 0xcd93c 8
@@ -2897,7 +2899,7 @@
 .data libsiegsm_l1.a l1_txpower.c.obj .data.temp_status 0x3928 8
 .data libsiegsm_l1.a sim_info.c.obj .data.failing 0xbe30 8
 .data libsiegsm_l1.a sim_info.c.obj .data.rec 0xbe38 916
-.sdram_text end 0x5a000 0
+.sdram_text end 0x64000 0
 .sdram_text far call __aeabi_d2f 0x2508 8
 .sdram_text far call __aeabi_d2iz 0x2248 8
 .sdram_text far call __aeabi_dcmpge 0x2260 8
@@ -2918,6 +2920,7 @@
 .sdram_text far call __aeabi_uldivmod 0x2018 8
 .sdram_text far call __assert 0x2910 8
 .sdram_text far call __errno 0x21e0 8
+.sdram_text far call aac_gain_apply 0x2ae8 8
 .sdram_text far call aac_synth_big 0x2430 8
 .sdram_text far call aac_synth_intensity 0x2448 8
 .sdram_text far call aac_synth_job_words 0x2450 8
@@ -2927,6 +2930,7 @@
 .sdram_text far call aac_synth_tns 0x2440 8
 .sdram_text far call aacenc_close 0x2568 8
 .sdram_text far call aacenc_frame 0x2550 8
+.sdram_text far call aacenc_limit 0x2af0 8
 .sdram_text far call aacenc_open 0x2548 8
 .sdram_text far call abort 0x2188 8
 .sdram_text far call access 0x26f0 8
@@ -3838,11 +3842,12 @@
 .sdram_text libfw89_audiod_dsp.a tones.c.obj .text.tones_stock 0x4b97c 200
 .sdram_text libfw89_audiod_dsp.a wireless.c.obj .text.lead_again 0x4190 120
 .sdram_text libfw89_audiod_dsp.a wireless.c.obj .text.lead_sent 0x4764 212
+.sdram_text libfw89_audiod_dsp.a wireless.c.obj .text.local_volume 0x5b980 80
 .sdram_text libfw89_audiod_dsp.a wireless.c.obj .text.meter_start 0x4bc40 56
 .sdram_text libfw89_audiod_dsp.a wireless.c.obj .text.pace 0x4bcd4 380
 .sdram_text libfw89_audiod_dsp.a wireless.c.obj .text.queue_since 0x4bca4 48
 .sdram_text libfw89_audiod_dsp.a wireless.c.obj .text.wireless_aac 0x4c1e8 16
-.sdram_text libfw89_audiod_dsp.a wireless.c.obj .text.wireless_aac_end 0x4c268 16
+.sdram_text libfw89_audiod_dsp.a wireless.c.obj .text.wireless_aac_end 0x5b9d0 32
 .sdram_text libfw89_audiod_dsp.a wireless.c.obj .text.wireless_aac_limit 0x4be94 40
 .sdram_text libfw89_audiod_dsp.a wireless.c.obj .text.wireless_aac_start 0x4344 48
 .sdram_text libfw89_audiod_dsp.a wireless.c.obj .text.wireless_ahead_ms 0x4c0e8 48
@@ -3869,10 +3874,10 @@
 .sdram_text libfw89_bluetooth.a audio.c.obj .text.avdtp_format 0x23768 188
 .sdram_text libfw89_bluetooth.a audio.c.obj .text.avdtp_idle 0x58a94 40
 .sdram_text libfw89_bluetooth.a audio.c.obj .text.avdtp_open 0x25e54 28
-.sdram_text libfw89_bluetooth.a audio.c.obj .text.avdtp_packet 0x58abc 3596
+.sdram_text libfw89_bluetooth.a audio.c.obj .text.avdtp_packet 0x59ffc 4640
 .sdram_text libfw89_bluetooth.a audio.c.obj .text.avdtp_refuse 0x44eb0 92
 .sdram_text libfw89_bluetooth.a audio.c.obj .text.avdtp_reset 0x44dfc 140
-.sdram_text libfw89_bluetooth.a audio.c.obj .text.avdtp_response 0x258e0 1328
+.sdram_text libfw89_bluetooth.a audio.c.obj .text.avdtp_response 0x5b21c 1892
 .sdram_text libfw89_bluetooth.a audio.c.obj .text.avdtp_start 0x44f7c 52
 .sdram_text libfw89_bluetooth.a audio.c.obj .text.avdtp_starved 0x58a44 80
 .sdram_text libfw89_bluetooth.a audio.c.obj .text.avdtp_wait 0x2512c 600
@@ -3892,13 +3897,15 @@
 .sdram_text libfw89_bluetooth.a audio.c.obj .text.bt_audio_write_bands 0x449bc 36
 .sdram_text libfw89_bluetooth.a audio.c.obj .text.bt_sbc_rate 0x4493c 96
 .sdram_text libfw89_bluetooth.a audio.c.obj .text.bt_song_handler 0x50e3c 20
+.sdram_text libfw89_bluetooth.a audio.c.obj .text.can_pass 0x1cfd4 160
 .sdram_text libfw89_bluetooth.a audio.c.obj .text.configure 0x44294 800
 .sdram_text libfw89_bluetooth.a audio.c.obj .text.enqueue.part 0x48c2c 856
-.sdram_text libfw89_bluetooth.a audio.c.obj .text.latm 0x43cc4 688
-.sdram_text libfw89_bluetooth.a audio.c.obj .text.next_sink 0x445b4 564
+.sdram_text libfw89_bluetooth.a audio.c.obj .text.latm 0x1f9a4 792
+.sdram_text libfw89_bluetooth.a audio.c.obj .text.next_sink 0x1ef58 680
+.sdram_text libfw89_bluetooth.a audio.c.obj .text.open_encoder 0x1e57c 296
 .sdram_text libfw89_bluetooth.a audio.c.obj .text.player_command 0x2ce60 1960
 .sdram_text libfw89_bluetooth.a audio.c.obj .text.player_key 0x50e18 36
-.sdram_text libfw89_bluetooth.a audio.c.obj .text.set_playing 0x58878 244
+.sdram_text libfw89_bluetooth.a audio.c.obj .text.set_playing 0x1e2f0 316
 .sdram_text libfw89_bluetooth.a audio.c.obj .text.slower_pool 0x5896c 216
 .sdram_text libfw89_bluetooth.a bits.c.obj .text.__sbc_get_bits 0x500d8 308
 .sdram_text libfw89_bluetooth.a bits.c.obj .text.__sbc_put_bits 0x8528 348
@@ -9215,15 +9222,16 @@
 .text libfs.a socket.o .text.sock_file_write 0x1d6e74 16
 .text libfs.a socket.o .text.sockfd_allocate 0x1d6f14 40
 .text libfs.a socket.o .text.sockfd_socket 0x1d6f64 104
-.text libfw89_aacenc.a library.c.obj .rodata.hold.str1 0x25c914 12
+.text libfw89_aacenc.a library.c.obj .rodata.hold.str1 0x57f538 28
 .text libfw89_aacenc.a library.c.obj .rodata.names 0x2e7fb0 20
 .text libfw89_aacenc.a library.c.obj .rodata.str1 0x55dbcc 64
 .text libfw89_aacenc.a library.c.obj .text.aacenc_close 0x2c9764 40
 .text libfw89_aacenc.a library.c.obj .text.aacenc_config 0x25c920 28
 .text libfw89_aacenc.a library.c.obj .text.aacenc_frame 0x2c978c 32
+.text libfw89_aacenc.a library.c.obj .text.aacenc_limit 0x57f554 64
 .text libfw89_aacenc.a library.c.obj .text.aacenc_open 0x2c9618 320
 .text libfw89_aacenc.a library.c.obj .text.aacenc_set_library_ops 0x2c9604 20
-.text libfw89_aacenc.a library.c.obj .text.hold 0x26b290 244
+.text libfw89_aacenc.a library.c.obj .text.hold 0x57f408 304
 .text libfw89_aacenc.a library.c.obj .text.release 0x2c95a8 92
 .text libfw89_app_about.a about.c.obj .rodata.about_build.str1 0x3b2d68 28
 .text libfw89_app_about.a about.c.obj .rodata.about_command.str1 0x1f812c 84
@@ -11720,6 +11728,10 @@
 .text libfw89_audiod.a service.c.obj .rodata.service_main.str1 0x3e6448 28
 .text libfw89_audiod.a service.c.obj .rodata.start_call_tone.str1 0x3e6410 28
 .text libfw89_audiod.a service.c.obj .rodata.str1 0x3e64e4 60
+.text libfw89_audiod_decoder.a aac_gain.c.obj .rodata.mute 0x57ff18 12
+.text libfw89_audiod_decoder.a aac_gain.c.obj .text.aac_gain_apply 0x57fabc 704
+.text libfw89_audiod_decoder.a aac_gain.c.obj .text.attenuation 0x57f880 100
+.text libfw89_audiod_decoder.a aac_gain.c.obj .text.channel 0x57f8e4 472
 .text libfw89_audiod_decoder.a aac_helix_dsp.c.obj .rodata.ops 0x312a50 64
 .text libfw89_audiod_decoder.a aac_helix_dsp.c.obj .rodata.overlap_to_arm 0x47c904 8
 .text libfw89_audiod_decoder.a aac_synth.c.obj .rodata.aac_synth_high 0x312a90 400
@@ -11926,7 +11938,7 @@
 .text libfw89_audiod_decoder.a mp3_synth.c.obj .text.polyphase 0x270d08 640
 .text libfw89_audiod_decoder.a mp3_synth.c.obj .text.wrap 0x2708d0 8
 .text libfw89_audiod_decoder.a mp4.c.obj .rodata.parse_stsd.str1 0x2719d4 12
-.text libfw89_audiod_decoder.a mp4.c.obj .rodata.walk.str1 0x289008 156
+.text libfw89_audiod_decoder.a mp4.c.obj .rodata.walk.str1 0x57f7dc 164
 .text libfw89_audiod_decoder.a mp4.c.obj .text.box 0x28d5dc 396
 .text libfw89_audiod_decoder.a mp4.c.obj .text.chunk_offset 0x289224 112
 .text libfw89_audiod_decoder.a mp4.c.obj .text.dec_be64 0x271654 72
@@ -11939,7 +11951,7 @@
 .text libfw89_audiod_decoder.a mp4.c.obj .text.mp4_read_failed 0x271b64 72
 .text libfw89_audiod_decoder.a mp4.c.obj .text.mp4_seek_sample 0x28dd08 576
 .text libfw89_audiod_decoder.a mp4.c.obj .text.parse_elst 0x28c534 368
-.text libfw89_audiod_decoder.a mp4.c.obj .text.parse_esds 0x28d768 536
+.text libfw89_audiod_decoder.a mp4.c.obj .text.parse_esds 0x57f594 584
 .text libfw89_audiod_decoder.a mp4.c.obj .text.parse_mdhd 0x28bfa8 272
 .text libfw89_audiod_decoder.a mp4.c.obj .text.parse_mvhd 0x2887bc 176
 .text libfw89_audiod_decoder.a mp4.c.obj .text.parse_stsd 0x28d980 500
@@ -11990,6 +12002,7 @@
 .text libfw89_audiod_dsp.a tones.c.obj .rodata.srt_out 0x44bc4c 36
 .text libfw89_audiod_dsp.a tones.c.obj .rodata.steps 0x44ba40 12
 .text libfw89_audiod_dsp.a tones.c.obj .rodata.tones_play.str1 0x4436ac 76
+.text libfw89_audiod_dsp.a wireless.c.obj .rodata.local_volume.str1 0x57fef8 32
 .text libfw89_audiod_dsp.a wireless.c.obj .rodata.wireless_report.str1 0x4436f8 132
 .text libfw89_audiod_headset.a headset.c.obj .rodata.set.str1 0x23c954 12
 .text libfw89_audiod_headset.a headset.c.obj .text.audiod_headset_asked 0x2a94ec 68
@@ -11999,7 +12012,7 @@
 .text libfw89_bluetooth.a audio.c.obj .rodata 0x46eca8 120
 .text libfw89_bluetooth.a audio.c.obj .rodata.avdtp_command 0x46ec8c 16
 .text libfw89_bluetooth.a audio.c.obj .rodata.avdtp_command.str1 0x464690 76
-.text libfw89_bluetooth.a audio.c.obj .rodata.avdtp_packet.str1 0x37b114 132
+.text libfw89_bluetooth.a audio.c.obj .rodata.avdtp_packet.str1 0x57fe20 216
 .text libfw89_bluetooth.a audio.c.obj .rodata.avdtp_reset.str1 0x37b080 80
 .text libfw89_bluetooth.a audio.c.obj .rodata.avdtp_response 0x46ec9c 12
 .text libfw89_bluetooth.a audio.c.obj .rodata.avrcp_command.str1 0x4646dc 276
@@ -12014,7 +12027,7 @@
 .text libfw89_bluetooth.a audio.c.obj .rodata.next_sink.str1 0x37afd0 44
 .text libfw89_bluetooth.a audio.c.obj .rodata.player_command.str1 0x9963c 56
 .text libfw89_bluetooth.a audio.c.obj .rodata.prefix 0x37cd8c 16
-.text libfw89_bluetooth.a audio.c.obj .rodata.set_playing.str1 0x55428c 136
+.text libfw89_bluetooth.a audio.c.obj .rodata.set_playing.str1 0x57fd7c 164
 .text libfw89_bluetooth.a audio.c.obj .rodata.track 0x99794 16
 .text libfw89_bluetooth.a avrcp.c.obj .rodata 0x997b8 12
 .text libfw89_bluetooth.a avrcp.c.obj .rodata.avrcp_target.str1 0x4eec90 36
@@ -17554,6 +17567,7 @@
 .text libfw89_sdk_impl.a store.c.obj .text.any_open 0x235394 112
 .text libfw89_sdk_impl.a store.c.obj .text.any_running 0x237a40 136
 .text libfw89_sdk_impl.a store.c.obj .text.app_register 0x3a9ae0 36
+.text libfw89_sdk_impl.a store.c.obj .text.audio_library_lookup 0x57f3d4 52
 .text libfw89_sdk_impl.a store.c.obj .text.audio_library_open 0x3ac13c 28
 .text libfw89_sdk_impl.a store.c.obj .text.bare_name 0x3a9ca4 80
 .text libfw89_sdk_impl.a store.c.obj .text.bring_libraries 0x23693c 716

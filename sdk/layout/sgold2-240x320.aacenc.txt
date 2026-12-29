@@ -75,4 +75,5 @@
 .text libfw89_aacenc_lib.a aacenc.c.obj .text.aacenc_close 0x0 40
 .text libfw89_aacenc_lib.a aacenc.c.obj .text.aacenc_config 0x1a0 60
 .text libfw89_aacenc_lib.a aacenc.c.obj .text.aacenc_frame 0x1dc 200
+.text libfw89_aacenc_lib.a aacenc.c.obj .text.aacenc_limit 0x2a4 60
 .text libfw89_aacenc_lib.a aacenc.c.obj .text.aacenc_open 0x28 376
