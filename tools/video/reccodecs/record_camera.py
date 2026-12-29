@@ -40,13 +40,13 @@ def main():
         return 77
     os.environ['PMB887X_MEMORY_TIMING'] = '1'
     formats = a.formats.split(',')
-    work = ROOT / 'build/el71-debug' / a.name
+    work = ROOT / 'build/el71' / a.name
     shutil.rmtree(work, ignore_errors=True)
     (work / 'empty').mkdir(parents=True)
     flash, card = work / 'flash.bin', work / 'card.img'
     if not a.no_build:
-        run([sys.executable, ROOT / 'tools/fw89.py', 'build', '--board', 'el71', '--debug'])
-    run([sys.executable, ROOT / 'tools/fw89.py', 'flash', '--debug', '--board', 'el71',
+        run([sys.executable, ROOT / 'tools/fw89.py', 'build', '--board', 'el71'])
+    run([sys.executable, ROOT / 'tools/fw89.py', 'flash', '--board', 'el71',
          '--base', Path(base).resolve(), '--out', flash])
     v.make_card(card, work / 'empty')
     log = ROOT / 'build/run' / a.name / 'serial.log'

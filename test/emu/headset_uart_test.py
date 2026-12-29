@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
 """A wired headset takes AC_TX and AC_RX away from the UART, as in each stock (doc/hw/accessory.md
-facts 14-16), with nothing played, so that nothing polls the connector. The debug image on the phone's
+facts 14-16), with nothing played, so that nothing polls the connector. The image on the phone's
 own fullflash:
 
   headset   stereo, mono and (not on the S75) the music cable, each plugged in and out: AC_RX and AC_TX
@@ -44,11 +44,11 @@ def plug(phone, trace, accessory, seconds=1.5):
 
 
 def check(a, base):
-    name, out = a.name, ROOT / 'build' / f'{a.board}-debug'
+    name, out = a.name, ROOT / 'build' / a.board
     flash, trace = out / f'flash-{name}.bin', ROOT / 'build/run' / name / 'trace.log'
     if not a.no_build:
-        logs.run(logs.FW89 + ['build', '--board', a.board, '--debug'])
-    logs.run(logs.FW89 + ['flash', '--board', a.board, '--debug', '--base', base, '--out', flash])
+        logs.run(logs.FW89 + ['build', '--board', a.board])
+    logs.run(logs.FW89 + ['flash', '--board', a.board, '--base', base, '--out', flash])
     phone, failures = logs.Phone(name), []
     try:
         logs.run(logs.EMU + ['start', name, '--device', f'siemens-{a.board}', '--flash', flash, '--serial',

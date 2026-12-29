@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
-"""M3G (JSR-184) in the emulator (doc/java.md "M3G"), on the debug image.
+"""M3G (JSR-184) in the emulator (doc/java.md "M3G"), on the image.
 
   test/emu/java_m3g.py --board B [--name N] [--no-build] [--shots DIR] [--nojit]
 
@@ -56,7 +56,7 @@ def main():
         print('+', ' '.join(str(c) for c in cmd), flush=True)
         return subprocess.run([str(c) for c in cmd], cwd=ROOT, **kw)
 
-    if not a.no_build and run([PY, 'tools/fw89.py', 'build', '--board', board, '--debug']).returncode:
+    if not a.no_build and run([PY, 'tools/fw89.py', 'build', '--board', board]).returncode:
         sys.exit(f'FAIL {board}: java-m3g: the build failed')
     flash_bin = ROOT / 'build/check' / name / 'flash.bin'
     flash_bin.parent.mkdir(parents=True, exist_ok=True)
@@ -68,7 +68,7 @@ def main():
             shutil.copyfile(ROOT / 'test/java' / f, data / 'Java' / f)
         if a.nojit:
             (data / 'fw89var' / 'java' / 'nojit').touch()
-        if run([PY, 'tools/fw89.py', 'flash', '--board', board, '--debug', '--data-dir', data,
+        if run([PY, 'tools/fw89.py', 'flash', '--board', board, '--data-dir', data,
                 '--no-samples', '--out', flash_bin]).returncode:
             sys.exit(f'FAIL {board}: java-m3g: the flash failed')
     finally:

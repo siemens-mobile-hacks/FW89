@@ -199,7 +199,7 @@ emulator. [dsp-toolchain.md](dsp-toolchain.md)
 
 ## D24. Vendored codecs build as ARM code at -O2 -fwrapv; C++ only for PacketVideo
 
-ARM instead of Thumb and `-O2` instead of `-Os`, in debug images too: `-Os` saves 51 KB of flash but
+ARM instead of Thumb and `-O2` instead of `-Os`, in images too: `-Os` saves 51 KB of flash but
 costs AAC 20 %, AMR-WB 32 % and Vorbis 17–18 % more instructions. `-fwrapv` because the codecs rely
 on signed overflow wrapping. PacketVideo's MP3 and AAC decoders are compiled as C++ without
 exceptions, RTTI or a C++ runtime; this is an exception for vendored code only, FW89's own code
@@ -217,8 +217,8 @@ only while the card has power. [hw/mmci.md](hw/mmci.md)
 `display_flush_async()` in `platform/display.h` sends one flushed area with a completion callback:
 no extra copy, and the API doesn't depend on the OS. `platform/` is compiled inside the NuttX build
 by the chip's `Make.defs`, like `hal/`. The backlight has five levels, 8, 16, 28, 40 and 64 of the
-PMIC's PWM; 64 is the stock's. Debug images read `fw89 <command>` lines from the serial console in
-one command loop that every component adds to; release images have no console commands.
+PMIC's PWM; 64 is the stock's. Images read `fw89 <command>` lines from the serial console in
+one command loop that every component adds to.
 [hw/display.md](hw/display.md), [debug-console.md](debug-console.md)
 
 ## D27. Key events
@@ -444,7 +444,7 @@ the stock's rest state before the boost starts.
 
 ## D48. Debug commands run on their own thread, with stack checks
 
-Debug commands run on a 32 KiB thread. Debug builds colour the stacks, assert when a 256-byte margin is
+Debug commands run on a 32 KiB thread. Builds colour the stacks, assert when a 256-byte margin is
 hit, and report a command that used more than three quarters of its stack. See
 [debug-console.md](debug-console.md#stacks).
 
@@ -513,7 +513,7 @@ See [browser.md](browser.md).
   app can write.
 - Without a random source the handshake fails; there are never fixed keys.
 - The test certificate authority and its private key in `test/fixtures/tls` are test material, trusted
-  only by a debug image whose test server runs.
+  only by an image whose test server runs.
 
 See [browser.md](browser.md#https-the-sdks-tls-client-sdksrctlsc-fw89tlsh).
 
@@ -575,7 +575,7 @@ See [hw/clocks.md](hw/clocks.md) and [sleep.md](sleep.md); the SGOLD's rates:
 
 ## D66. Every image has every feature
 
-- There are no build variants: every image of FW89's userland on the SGOLD2 phones, release, debug and
+- There are no build variants: every image of FW89's userland on the SGOLD2 phones, flash and
   RAM boot, has the Java VM and the telephony stack, and so is AGPL-3.0 as a whole and carries GPL-2.0
   phoneME (D61). One image serves all phones of a screen size (D84). The SGOLD image has no
   telephony, since layer 1 isn't ported to the PMB8875 ([sgold-parity.md](sgold-parity.md)).
@@ -850,7 +850,7 @@ region may be formatted without asking. [install.md](install.md), [s66-flasher.m
 Bluetooth starts off on a new phone; afterwards the user's last choice is restored. One worker owns the
 BRF6150 on USART1, which leaves USART0 to the console. The EL71 and E71 use the same driver without a
 board-specific step ([hw/board-e71.md](hw/board-e71.md#bluetooth)). Each start writes one result line to
-the normal log, so a release image shows it too; the `fw89 bt` commands are debug-only. Session rules:
+the normal log. The console provides `fw89 bt`. Session rules:
 D142. See [bluetooth.md](bluetooth.md).
 
 ## D95. Every flash image answers the bootcore's service hook
@@ -894,7 +894,7 @@ minute while a charger is in ([powerd.md](powerd.md)).
 
 ## D100. The debug console is NuttX's shell beside FW89's commands
 
-Debug images link `nshlib`; release images have no console and no NSH. The command thread (D48) reads
+Application images link `nshlib`. The command thread (D48) reads
 the port, so AT and OBEX keep sharing it (D71). A line that starts with `fw89` or the bare name of an
 FW89 command goes to FW89, everything else to one NSH session that lives for the whole run;
 `nsh LINE` forces NSH. There is no `fw89` builtin in NSH, because builtins run as tasks of their own, off
@@ -905,7 +905,7 @@ restarts FW89 behind powerd's back, raw memory access, formatting, network clien
 ## D101. Logs are files on /data; a crash is written to the stock's EXIT log
 
 What the serial console shows goes through a RAM ring to `/data/fw89var/logs/dmesg.log`, without
-blocking a thread or an interrupt, in debug and release images. A crash writes a record in the
+blocking a thread or an interrupt, in firmware images. A crash writes a record in the
 stock's format to the EXIT region, stops the phone, and becomes
 `crash-<n>.log` at the next start. FW89's records are ones the stock accepts, and a panic never
 erases flash. The log is for faults: a turn-off as asked, an empty battery and one taken out get no
@@ -2125,8 +2125,16 @@ on a chip that starts fully protected.
 
 ## D219. The SSH server is a package
 
-Dropbear, NSH and the ciphers took about 260 KB of every release image for something few owners use. They are
+Dropbear, NSH and the ciphers took about 260 KB of every image for something few owners use. They are
 the `ssh` package: preinstalled on the SGOLD2 phones, a file beside the install files on SGOLD, whose core has
 the least room. Dropbear uses its own ChaCha20-Poly1305 and HMAC instead of NuttX's `/dev/crypto`, which a
 package can't carry, and compares the password in RAM instead of through a password file. A store job stops the
-server, as it stops music. Debug images keep NSH for the console (D100). [pan-ssh.md](pan-ssh.md#the-package)
+server, as it stops music. Images keep NSH for the console (D100). [pan-ssh.md](pan-ssh.md#the-package)
+
+## D220. One application firmware per hardware target
+
+Each shared flash image includes diagnostic commands, NSH, stack guards, ADB and the complete
+application feature set for its hardware. The kit, updater, SDK and emulator use the same image,
+packages and layout. The firmware set builds each shared target once. RAM boot, bare metal and
+bring-up shells remain distinct targets with their own memory and flash safety limits.
+See [development](development.md#firmware-configuration) and [ADB](adb.md).

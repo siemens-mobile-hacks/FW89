@@ -80,17 +80,16 @@ def main():
     base = a.base or os.environ.get(f'FW89_FULLFLASH_{a.board.upper()}')
     if not base:
         sys.exit(f'menu_test: set FW89_FULLFLASH_{a.board.upper()} or --base')
-    work = ROOT / 'build' / f'{a.board}-debug' / f'{name}-test'
+    work = ROOT / 'build' / a.board / f'{name}-test'
     if not a.no_build:
-        uidemo.run([sys.executable, ROOT / 'tools/fw89.py', 'build', '--board', a.board,
-                    '--debug'])
+        uidemo.run([sys.executable, ROOT / 'tools/fw89.py', 'build', '--board', a.board])
     shutil.rmtree(work, ignore_errors=True)
     data = work / 'data' / 'Java'
     data.mkdir(parents=True)
     for ext in ('jar', 'jad'):
         shutil.copyfile(ROOT / f'test/java/icon-midlet.{ext}', data / f'icon-midlet.{ext}')
     flash = work / 'flash.bin'
-    uidemo.run([sys.executable, ROOT / 'tools/fw89.py', 'flash', '--board', a.board, '--debug',
+    uidemo.run([sys.executable, ROOT / 'tools/fw89.py', 'flash', '--board', a.board,
                 '--data-dir', work / 'data', '--no-samples', '--base', Path(base).resolve(),
                 '--out', flash])
     run = Run(a, name, {})

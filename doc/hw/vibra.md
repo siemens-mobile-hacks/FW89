@@ -191,7 +191,7 @@ Apps vibrate with `fw89_app_vibrate()` (sdk/include/fw89/app.h). To try the moto
   the motor;
 - `fw89 powerd vibrate STRENGTH MS` on the console (strength 0-100, or a pattern's number + 512).
 
-A debug build logs each request: strength, length and drive.
+A build logs each request: strength, length and drive.
 
 ### The limit
 

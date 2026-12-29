@@ -1,6 +1,6 @@
 # The debug console
 
-What FW89 prints on the serial console, the commands a debug build takes there, and the files FW89
+What FW89 prints on the serial console, the commands a build takes there, and the files FW89
 keeps for itself on the phone. The system log and crash reports are in [logs.md](logs.md), building
 and running images in [development.md](development.md), the emulator driver that talks to this
 console in [testing.md](testing.md#emulator-driver).
@@ -10,7 +10,7 @@ console in [testing.md](testing.md#emulator-driver).
 | Line | From |
 |---|---|
 | `FW89 <git id>[-dirty] board=<b> hwid=<n> cpu=<MHz> os=nuttx` | the chip, before NuttX starts |
-| `fw89_main: start board=<b> build=<release\|debug>` | `fw89_main`, first thing |
+| `fw89_main: start board=<b>` | `fw89_main`, first thing |
 | `fw89_main: bus OK` | a lib/bus call between two threads over NuttX's message queues worked |
 | `fw89_main: bus FAIL <step> <errno>` | it didn't (`open`, `thread`, `call` or `reply`) |
 | `storaged: no card answered (cd <high\|low>)`, `storaged: card <blocks> blocks <MiB> MiB <sdsc\|sdhc> clock <Hz> cid <mid> <oid> <pnm> (cd …)`, `storaged: mounted /card` | storaged's probe at start, before `bus OK` (on SGOLD after the UI), and after each card-detect edge (`storaged: cd edge, level …`); also `card unusable <errno>`, `mount failed <errno>`, `card still there`, `card stopped answering (cd …)` (platform/sd's `sd: card stopped answering after …` before it), `probe again after the loss (<n>)`, `removed /card (<reason>)` (`services/storaged/include/storaged/storaged.h`); platform/sd's error lines (`sd: … failed …`, `sd: clock … after an error`) are limited to 8 per 10 s, then `sd: <n> more error lines in 10 s not shown` |
@@ -18,23 +18,27 @@ console in [testing.md](testing.md#emulator-driver).
 | `dsp: booted mask 0x<id> stream <bytes> bytes sha256 <8 hex digits> in <us> us` or `dsp: refused: <reason>`, then `fw89_main: dsp <0\|-errno>` | the DSP's start from the image's own copy of the stream; a refused stream leaves the rest running |
 | `input: END held at start, ignored until released`, `input: END released` | END, held since power-on, was let go. While END is down, the keys on its input line (KP_IN0: NAV_UP and SEND) are hidden too ([hw/keypad.md](hw/keypad.md) fact 6), so tests that press keys wait for the second line |
 
-`test/emu/nuttx_nsh.py --board B [--config nsh|fw89] [--debug]` builds with `fw89.py`, makes a
+`test/emu/nuttx_nsh.py --board B [--config nsh|fw89]` builds with `fw89.py`, makes a
 flash, boots it and checks the banner, then the NSH prompt (`nsh`) or the two `fw89_main`
 lines and `fw89_main: ui 0` within `--main-timeout` seconds (`fw89`, default 30), a single boot, the
 PMIC watchdog toggles and `fw89img verify`. `--uptime S`, `--ostest` and `--idle S` add longer checks:
 
 ```sh
 FW89_FULLFLASH_EL71=… python3 test/emu/nuttx_nsh.py --board el71 --uptime 60 --ostest --idle 600
-FW89_FULLFLASH_S75=… python3 test/emu/nuttx_nsh.py --board s75 --config fw89 --debug --idle 5
+FW89_FULLFLASH_S75=… python3 test/emu/nuttx_nsh.py --board s75 --config fw89 --idle 5
 ```
 
 ## Debug commands
 
-Debug builds read commands from the serial console after `fw89_main: bus OK`, one per line: `fw89
+For an independent log reader, file transfer and simultaneous shell sessions see [ADB](adb.md).
+Use `fw89 adb status`, `fw89 adb usb on|off` and `fw89 adb pan on|off`. The UART bridge enters with
+`fw89 adb serial`.
+
+Builds read commands from the serial console after `fw89_main: bus OK`, one per line: `fw89
 <command> [args]` (the `fw89 ` is optional). They print `<command>: …` lines. The table is in
 `services/init/src/debug_cmd.c`, the UI's commands in `ui/appmgr/core.c`, and an app can have one of
-its own (`struct fw89_app_def.command`); `fw89 help` lists them all. The SGOLD debug image has no
-`tone`, `dsp-*`, `w2182-*`, `power*` or `restart`. Release images have
+its own (`struct fw89_app_def.command`); `fw89 help` lists them all. The SGOLD image has no
+`tone`, `dsp-*`, `w2182-*`, `power*` or `restart`. Images have
 no console: obexd only serves AT and OBEX there.
 
 **Shell.** Every other line goes to NuttX's shell, NSH: `ls /data`, `cat
@@ -77,7 +81,7 @@ of all of FW89, whose own paths are absolute. The phone's Terminal app takes FW8
 
 | Command | Does |
 |---|---|
-| `tone FREQ SECONDS [VOLUME [speaker\|headset [RATE [1\|2 [STEP2]]]]]` | plays a sine of FREQ Hz computed on the ARM through platform/dsp, at 44.1 kHz mono unless RATE and the channels say otherwise, at volume step 1–16 (default: the board's starting step) on the loudspeaker or the headset: `tone: start freq=… seconds=… volume=… output=…`, then `tone: done blocks=<n> underruns=<n> silence=<n>` or `tone: FAIL <step> <errno>`. Debug builds also play `tone 440 3` on the headset when the play/pause key is held, for runs without a console |
+| `tone FREQ SECONDS [VOLUME [speaker\|headset [RATE [1\|2 [STEP2]]]]]` | plays a sine of FREQ Hz computed on the ARM through platform/dsp, at 44.1 kHz mono unless RATE and the channels say otherwise, at volume step 1–16 (default: the board's starting step) on the loudspeaker or the headset: `tone: start freq=… seconds=… volume=… output=…`, then `tone: done blocks=<n> underruns=<n> silence=<n>` or `tone: FAIL <step> <errno>`. Builds also play `tone 440 3` on the headset when the play/pause key is held, for runs without a console |
 | `play FILE [--backend NAME]`, `decode FILE [--backend NAME] [--time]`, `audio status\|stats\|lines\|keep-uart\|play\|open\|srt …`, `media status\|now\|rescan\|all N\|next\|prev\|resume\|stop` | audiod's player and decoders ([audiod.md](audiod.md), [audiod-decoders.md](audiod-decoders.md)) and mediad ([mediad.md](mediad.md)) |
 | `mic SECONDS [RATE] [stall] [hang] [/FILE]` | audiod's microphone capture at 16000 (default) or 8000 Hz: its level, pitch and continuity, and the DSP's block statistics; `/FILE` gets a WAV of it; `hang` stops the DSP after 1 s as `dsp-hang` does. A play request meanwhile must be refused (`-EBUSY`) |
 | `dsp-info` | `dsp-info: state=<0\|-errno> mask=0x<id> personality=<name> volume=<step> power=<on\|gated\|pw_down>`, the stream line (bytes, records, words, source address, boot time, SHA-256, accepted), a line per pipe (sent, rejected, timeouts, longest µs) and the PCM counters |
@@ -99,7 +103,7 @@ of all of FW89, whose own paths are absolute. The phone's Terminal app takes FW8
 | `sms`, `cbch` | explicit message operations and the cell broadcast channel, for the two-phone tests ([gsm.md](gsm.md)) |
 | `radio [on\|off]` | GSM on or off, as Settings does: `radio: <on\|off> <0\|-errno>` |
 | `radio tx [on\|off]` | the bench's transmit switch: sets the setting `receive_only` (namespace `telephony`) for the next start: `telephony: transmit setting <on\|off> <0\|-errno> (from the next start)`, or for `on` `telephony: transmit setting refused (<why>, block <id>, <-errno>)` when the phone's IMEI wasn't read or its transmit calibration fails its check. Then `radio: tx <on\|off> now <ret>`: what this session may do. At every start `telephony: transmit <on\|off>` or `telephony: transmit refused (...)`. Test `test/emu/transmit_test.py` |
-| `telephony report [SECONDS\|off]` | services/telephony's report: `telephony: heap <s> used=… grown=… free=… largest=…` (used: heap in use; grown: signed change since telephony started, on the shared heap), `telephony: l1 requests … \| indications …`, in debug images `telephony: cell blocks …` (and the packet channel's lines while it runs), in release images `telephony: stack used=…`, and last `telephony: l1ctl tx=…`. Alone it prints the report once; with SECONDS (1–86400) every SECONDS from now on, `off` or 0 stops that (`telephony: report off <0\|-errno>`; -ENOTCONN when the stack never started). The start-up `telephony: summary` lines at 1, 5 and 30 s, and the report after an event that matters (`telephony: event …` and `telephony: state …` first; each kind at most once every ten minutes), come by themselves |
+| `telephony report [SECONDS\|off]` | services/telephony's report: `telephony: heap <s> used=… grown=… free=… largest=…` (used: heap in use; grown: signed change since telephony started, on the shared heap), `telephony: l1 requests … \| indications …`, in images `telephony: cell blocks …` (and the packet channel's lines while it runs), in images `telephony: stack used=…`, and last `telephony: l1ctl tx=…`. Alone it prints the report once; with SECONDS (1–86400) every SECONDS from now on, `off` or 0 stops that (`telephony: report off <0\|-errno>`; -ENOTCONN when the stack never started). The start-up `telephony: summary` lines at 1, 5 and 30 s, and the report after an event that matters (`telephony: event …` and `telephony: state …` first; each kind at most once every ten minutes), come by themselves |
 | `telephony subrange up\|down`, `telephony afc learn`, `telephony afc OFFSET` | radio bench tests: one step of the E71's AFC sub-range and one sample of the AFC learning, **both saved in EEFULL** (the two fields of [D130 and D137](decisions.md)); a trial offset for the cell searches, 0 ends it ([hw/gsm-l1-rf-bright6pla.md](hw/gsm-l1-rf-bright6pla.md)) |
 | `cellmon` | the cell monitor ([gsm-cell-monitor.md](gsm-cell-monitor.md)): brings the app to the front and prints its lines, `cellmon: <label>: <value>` (`State`, `Cell`, `BSIC`, `PLMN`, `LAC`, `CI`, `RXLEV`, …, `NB 1` …) |
 | `net status` | the network devices of `/proc/net/<name>` and the routes of `/proc/net/route/ipv4`: `net: if NAME ADDRESS/BITS STATE mtu N` per device (`lo`, GPRS's `fw89tun0`), `net: route ...` per route, `net: routes N`, `net: dns ADDRESS` (the DNS client's servers, `-` when none), `net: OK` |
@@ -154,7 +158,7 @@ of all of FW89, whose own paths are absolute. The phone's Terminal app takes FW8
 | `wdt`, `wdt-hang` | the watchdog's state, and a hang that must end in a reset ([hw/watchdog.md](hw/watchdog.md)) |
 | `time`, `poweroff`, `restart` | the clock; switches off; restarts. By themselves come `clock: set by the network\|time server, moved <n> ms: <0\|-errno>`, `clock: zone <minutes> by the network`, `clock: the network's time <utc> refused` and `clock: time server: <-errno>` |
 | `heap`, `heap leave KIB`, `heap release` | the free heap and its largest block; holds memory until about KIB are free; frees it ([testing.md](testing.md#the-heap-block-by-block)) |
-| `free` | the heap: `fw89: free heap <bytes> used <bytes> free <bytes> largest <bytes>` (NuttX's `mallinfo`; largest is the biggest free block), then `fw89: free midlet-heap <bytes>`, estimated MIDlet capacity before the frame and VM thread are allocated (3–6 MiB, then a 2 MiB fallback, zero if none fits). Debug images log the actual capacity as `javad: MIDlet heap <bytes> bytes` on successful startup |
+| `free` | the heap: `fw89: free heap <bytes> used <bytes> free <bytes> largest <bytes>` (NuttX's `mallinfo`; largest is the biggest free block), then `fw89: free midlet-heap <bytes>`, estimated MIDlet capacity before the frame and VM thread are allocated (3–6 MiB, then a 2 MiB fallback, zero if none fits). Images log the actual capacity as `javad: MIDlet heap <bytes> bytes` on successful startup |
 | `paging`, `paging drop` | the RAM boot's demand paging: mode, page and frame counts, heap bytes returned, soft faults, card fills, evictions, retries, total and maximum fill time in microseconds and faults from locked code or with interrupts disabled. `drop` clears the cache for a cold run; use it only with the backing card inserted ([ramboot.md](ramboot.md#demand-paging)) |
 | `stack`, `stack all`, `stack fill LEFT`, `stack overflow` | see [Stacks](#stacks) |
 | `svc-test switch\|foreign` | the cost of a supervisor call round trip, and one that isn't NuttX's |
@@ -164,10 +168,10 @@ of all of FW89, whose own paths are absolute. The phone's Terminal app takes FW8
 The commands run on their own thread with 32 KiB of stack. Every build colours every stack
 (`CONFIG_STACK_COLORATION`): `/proc/<pid>/stack` gives a thread's high-water mark, and at every
 switch away from a thread NuttX checks that the bottom bytes of its stack
-(`CONFIG_STACKCHECK_MARGIN`: 256 in debug builds, 64 in release) were never touched. If they were,
+(`CONFIG_STACKCHECK_MARGIN`: 256 in builds) were never touched. If they were,
 `up_stack_overflow()` (`os/nuttx/arch/pmb887x/pmb887x_stack.c`, NuttX patch 0008) prints
 `PANIC stack overflow: <thread> pid <n> stack <bottom>-<top> sp <sp>` to the UART and stops the
-phone, so an overflow doesn't corrupt the stack or heap below it. Debug builds also assert on every
+phone, so an overflow doesn't corrupt the stack or heap below it. Builds also assert on every
 IRQ that the IRQ stack's margin is untouched.
 
 - `stack` prints the command thread's high-water mark (`fw89: stack <used> of <size>`; `fw89: stack
@@ -192,7 +196,7 @@ after every card-detect edge ([hw/mmci.md](hw/mmci.md)):
 
 ```sh
 .venv/bin/python test/fixtures/card/gen.py dir tmp/card
-python3 tools/fw89.py run --board el71 --debug --sdcard tmp/card/card --seconds 30 --keep
+python3 tools/fw89.py run --board el71 --sdcard tmp/card/card --seconds 30 --keep
 python3 tools/emu/emu.py serial <tree>-run-el71 --send 'fw89 fs ls /card\r' --expect 'fs: ls done'
 python3 tools/emu/emu.py mon <tree>-run-el71 qom-set /machine/peripheral/SD_SLOT inserted false
 python3 tools/emu/emu.py stop <tree>-run-el71
@@ -227,7 +231,7 @@ out why a phone stopped. To read them:
 - `cat /data/fw89var/logs/dmesg.log` on the console, or `fw89 dmesg` for what is still in RAM (also
   without `/data` and a card). NSH's own `dmesg` command is not this log: NuttX's RAM log isn't
   built.
-- On a release image, which has no console: Developer's System log page shows the newest lines; copy
+- On an image, which has no console: Developer's System log page shows the newest lines; copy
   the files from the data drive with Files, USB or wired OBEX. In a Bluetooth Files session the
   top-level `Logs` folder opens the directory; choose read/write mode to change or delete files.
 
@@ -236,7 +240,7 @@ out why a phone stopped. To read them:
 Every `ui-stats: key` line on the console (in `dmesg.log` only from 300 ms) ends with `queued X ms`,
 the key's wait from its scan to the UI reading it.
 
-Debug builds also print one line with the STM times (ms) of each step after Right or Left in Music's
+Builds also print one line with the STM times (ms) of each step after Right or Left in Music's
 Now playing, and after a gapless change to the next track (`platform/lagtrace.h`), from the key's
 arrival at the UI thread (`auto`: from mediad's receipt of audiod's END) to the frame on the panel:
 

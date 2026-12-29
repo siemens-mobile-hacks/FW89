@@ -392,7 +392,7 @@ static int set_setting(int id, int32_t value, uint32_t now) {
 	return 0;
 }
 
-#ifdef FW89_DEBUG
+#ifdef FW89_DIAGNOSTICS
 static int fake(int id, int32_t value) {
 	if (!battery)
 		return -ENODEV;
@@ -531,7 +531,7 @@ static void request(struct bus_msg *msg, int len, uint32_t now) {
 				set_mode(POWERD_MODE_CHARGE);
 			}
 			break;
-#ifdef FW89_DEBUG
+#ifdef FW89_DIAGNOSTICS
 		case POWERD_REQ_FAKE:
 			ret = fake(req.id, req.value);
 			break;
@@ -645,7 +645,7 @@ static int start(bool setup) {
 	enum power_start reason = power_start_reason();
 	battery = ret == 0;
 	shown_init(&disp);
-#ifdef FW89_DEBUG
+#ifdef FW89_DIAGNOSTICS
 	if (fakes_cfg(&fakes))
 		reason = POWER_START_CHARGER;
 #endif

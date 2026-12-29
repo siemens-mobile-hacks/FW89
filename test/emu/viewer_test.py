@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
-"""The text and hex viewer (apps/viewer, D79) in the emulator, opened from Files: the debug image
+"""The text and hex viewer (apps/viewer, D79) in the emulator, opened from Files: the image
 and a 128 MiB FAT32 card with Text/ holding test/ui/viewer's samples (make.py) and big.log, a
 6 MiB UTF-8 log made here, which the viewer opens, pages and jumps to the end of without
 reading it whole.
@@ -123,11 +123,10 @@ def main():
     base = a.base or os.environ.get(f'FW89_FULLFLASH_{a.board.upper()}')
     if not base:
         sys.exit(f'viewer_test: set FW89_FULLFLASH_{a.board.upper()} or --base')
-    out = ROOT / 'build' / f'{a.board}-debug'
+    out = ROOT / 'build' / a.board
     work = out / f'{name}-test'
     if not a.no_build:
-        uidemo.run([sys.executable, ROOT / 'tools/fw89.py', 'build', '--board', a.board,
-                    '--debug'])
+        uidemo.run([sys.executable, ROOT / 'tools/fw89.py', 'build', '--board', a.board])
     shutil.rmtree(work, ignore_errors=True)
     work.mkdir(parents=True)
     flash = work / 'flash.bin'
@@ -135,7 +134,7 @@ def main():
     # (FW89's own java, logs and telephony are listed too until D113).
     data = work / 'data'
     (data / 'documents').mkdir(parents=True)
-    uidemo.run([sys.executable, ROOT / 'tools/fw89.py', 'flash', '--board', a.board, '--debug',
+    uidemo.run([sys.executable, ROOT / 'tools/fw89.py', 'flash', '--board', a.board,
                 '--base', Path(base).resolve(), '--data-dir', data, '--out', flash])
     card = work / 'card.img'
     make_card(card)

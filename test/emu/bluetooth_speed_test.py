@@ -52,10 +52,10 @@ def main():
     board = args.board
     fw = [sys.executable, ROOT / 'tools/fw89.py']
     if not args.no_build:
-        run(fw + ['build', '--board', board, '--debug'])
+        run(fw + ['build', '--board', board])
     with tempfile.TemporaryDirectory(prefix='bt-speed-') as tmp:
         flash = Path(tmp) / 'flash.bin'
-        run(fw + ['flash', '--board', board, '--debug', '--base',
+        run(fw + ['flash', '--board', board, '--base',
                   os.environ['FW89_FULLFLASH_' + board.upper()], '--out', flash])
         with peer(Path(tmp) / 'net') as (path, _):
             run(EMU + ['start', args.name, '--device', 'siemens-' + board, '--flash', flash,

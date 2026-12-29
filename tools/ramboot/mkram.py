@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: MIT
 """Makes a RAM-boot payload for the bsp's boot.sh from a FW89 ELF linked to SDRAM (doc/ramboot.md).
 
-  tools/ramboot/mkram.py --elf ELF --board el71|e71|s75|s68|c81|s66 --out PAYLOAD [--debug] [--git-id HEX]
+  tools/ramboot/mkram.py --elf ELF --board el71|e71|s75|s68|c81|s66 --out PAYLOAD [--git-id HEX]
 
 The payload is the ELF's loadable segments from 0xA8000000, gaps filled with zeros, with:
 
@@ -39,7 +39,6 @@ LOAD_BASE = 0xB0000000
 SDRAM_SIZE = 0x01000000
 ENTRY_OFFSET = 0x100
 FLAG_DIRTY = 1 << 0
-FLAG_DEBUG = 1 << 1
 FLAG_RAM = 1 << 2
 HEADER_VERSION = 2
 BOARDS = {'el71': 'siemens-el71', 'e71': 'siemens-e71', 's75': 'siemens-s75', 's68': 'siemens-s68', 'c81': 'siemens-c81',
@@ -82,7 +81,7 @@ def git_state():
     return int(head[:8], 16), bool(status.strip())
 
 
-def make_payload(elf, board, debug=False, git_id=None):
+def make_payload(elf, board, git_id=None):
     entry, segments = load_segments(elf)
     if entry != LINK_BASE + ENTRY_OFFSET:
         raise MkramError(f'entry {entry:#010x}, expected {LINK_BASE + ENTRY_OFFSET:#010x}: '
@@ -116,7 +115,7 @@ def make_payload(elf, board, debug=False, git_id=None):
     struct.pack_into('<7sBI20s', image, 0x04, chip, 0, LOAD_BASE, BOARDS[board].encode())
     image[0x24:0x40] = b'\xff' * 0x1C
     struct.pack_into('<4sBBHIIHH8sII', image, 0x40, b'FW89', HEADER_VERSION, 0, 0, 0, git_id,
-                     FLAG_RAM | (FLAG_DIRTY if dirty else 0) | (FLAG_DEBUG if debug else 0), 0,
+                     FLAG_RAM | (FLAG_DIRTY if dirty else 0), 0,
                      board.encode(), len(image), 0xFFFFFFFF)
     image[0x84:0x100] = b'\xff' * 0x7C
     image = bytearray(imgcrc.add_table(image))
@@ -132,12 +131,11 @@ def main():
     p.add_argument('--elf', required=True, type=Path)
     p.add_argument('--board', required=True, choices=BOARDS)
     p.add_argument('--out', required=True, type=Path)
-    p.add_argument('--debug', action='store_true')
     p.add_argument('--git-id', type=lambda s: int(s, 16))
     a = p.parse_args()
     try:
         image_files.check_outputs([a.out], [a.elf])
-        payload = make_payload(a.elf.read_bytes(), a.board, a.debug, a.git_id)
+        payload = make_payload(a.elf.read_bytes(), a.board, a.git_id)
     except (MkramError, ValueError) as e:
         sys.exit(f'mkram: {a.elf}: {e}')
     a.out.write_bytes(payload)

@@ -8,7 +8,7 @@ endif()
 # services/init: fw89_main, the init task. Firmware build only. An object library, so the image
 # links fw89_main even though only NuttX's libraries refer to it.
 #
-# It starts the UI (ui/include/ui/ui.h) after the bus check and the DSP. Debug builds read
+# It starts the UI (ui/include/ui/ui.h) after the bus check and the DSP. Application builds read
 # commands from the console (src/debug_cmd.c; power and time in src/power_cmd.c); the display
 # test calls the display and DSP platform APIs (platform/include), which the chip's NuttX library
 # provides. The /data tests (src/data_test.c) write through lib/safefile and lib/settings.
@@ -19,7 +19,7 @@ endif()
 # os/nuttx/boards/pmb887x/src/fw89_rom.c; D68), so that nothing is copied to /data: the icon packs
 # (D149) and, in builds with Java, the MIDP classes.
 add_library(fw89_init OBJECT src/fw89_main.c)
-if(NOT FW89_SGOLD_FULL OR CMAKE_BUILD_TYPE STREQUAL "Debug")
+if(NOT FW89_SGOLD_FULL OR FW89_DIAGNOSTICS)
 	target_sources(fw89_init PRIVATE
 		src/debug_cmd.c
 		src/cpu_cmd.c
@@ -42,7 +42,7 @@ if(NOT FW89_SGOLD_FULL OR CMAKE_BUILD_TYPE STREQUAL "Debug")
 	target_link_libraries(fw89_init PRIVATE ${FW89_VIDEO_CORE})
 endif()
 if(FW89_BLUETOOTH)
-	if(NOT FW89_SGOLD_FULL OR CMAKE_BUILD_TYPE STREQUAL "Debug")
+	if(NOT FW89_SGOLD_FULL OR FW89_DIAGNOSTICS)
 		target_sources(fw89_init PRIVATE src/bt_cmd.c)
 	endif()
 	target_link_libraries(fw89_init PUBLIC fw89_bluetooth fw89_audiod_headset)
@@ -51,9 +51,16 @@ target_link_libraries(fw89_init PUBLIC fw89_bus fw89_platform fw89_safefile fw89
 	fw89_storaged fw89_audiod_dsp fw89_mediad_daemon fw89_powerd fw89_obexd fw89_path)
 target_include_directories(fw89_init PUBLIC src)
 target_compile_definitions(fw89_init PRIVATE _POSIX_C_SOURCE=200809L)
-# Debug builds (CMAKE_C_FLAGS_DEBUG defines FW89_DEBUG) have the TLS test server: Mbed TLS and
+# Application images include the TLS test server: Mbed TLS and
 # the SDK's TLS client it shares its random source and the test CA's trust with.
-if(CMAKE_BUILD_TYPE STREQUAL "Debug")
+if(FW89_DIAGNOSTICS)
+	target_sources(fw89_init PRIVATE
+		src/adb/protocol.c src/adb/service.c src/adb/sync.c src/adb/serial.c
+		src/adb/worker.c src/adb/screenshot.c src/adb/transport.c)
+	if(FW89_BLUETOOTH)
+		target_compile_definitions(fw89_init PRIVATE FW89_ADB_PAN=1)
+		target_sources(fw89_init PRIVATE src/adb/signature.c)
+	endif()
 	if(NOT FW89_SGOLD_FULL)
 		target_sources(fw89_init PRIVATE src/dsp_bench.c)
 		target_link_libraries(fw89_init PRIVATE ${FW89_VIDEO_CORE})
@@ -76,7 +83,7 @@ if(FW89_TELEPHONY)
 	target_compile_definitions(fw89_init PRIVATE FW89_TELEPHONY=1)
 endif()
 if(FW89_JAVA)
-	if(NOT FW89_SGOLD_FULL OR CMAKE_BUILD_TYPE STREQUAL "Debug")
+	if(NOT FW89_SGOLD_FULL OR FW89_DIAGNOSTICS)
 		target_sources(fw89_init PRIVATE src/java_cmd.c)
 	endif()
 	target_link_libraries(fw89_init PUBLIC fw89_javad)

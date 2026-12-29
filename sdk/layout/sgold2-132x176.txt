@@ -3418,6 +3418,7 @@
 .sdram_text libfw89_audiod.a client.c.obj .text.audiod_client_ring 0x24558 196
 .sdram_text libfw89_audiod.a client.c.obj .text.claim 0x24344 156
 .sdram_text libfw89_audiod.a client.c.obj .text.send_path 0x2440c 192
+.sdram_text libfw89_audiod.a feed.c.obj .text.audiod_feed_pending 0x51bbc 108
 .sdram_text libfw89_audiod.a feed.c.obj .text.audiod_feed_probe 0x1e750 96
 .sdram_text libfw89_audiod.a feed.c.obj .text.audiod_feed_read_aborted 0x1e6f0 36
 .sdram_text libfw89_audiod.a feed.c.obj .text.audiod_feed_reader 0x1e720 48
@@ -3962,7 +3963,9 @@
 .text far call audiod_feed_abort 0x2006a0 8
 .text far call audiod_feed_create 0x2005c8 8
 .text far call audiod_feed_end 0x2001a0 8
+.text far call audiod_feed_pending 0x200160 8
 .text far call audiod_feed_put 0x2005c0 8
+.text far call audiod_feed_queued 0x200308 8
 .text far call audiod_feed_unref 0x2002b0 8
 .text far call audiod_platform_config 0x200010 8
 .text far call audiod_start 0x200018 8
@@ -5189,6 +5192,7 @@
 .text libarch.a platform_board.o .rodata.platform_board_device.str1 0x3189b0 12
 .text libarch.a platform_board.o .text.platform_board_key 0x416ae4 76
 .text libarch.a platform_board.o .text.platform_board_name 0x30ecc0 20
+.text libarch.a platform_bt.o .rodata.bt_script_s68 0x2069f4 9452
 .text libarch.a platform_bt.o .rodata.bt_script_s75 0x6c8dc 9876
 .text libarch.a platform_bt.o .text.platform_bt_close 0x3668c4 8
 .text libarch.a platform_bt.o .text.platform_bt_dump 0x3668ec 8
@@ -5196,7 +5200,7 @@
 .text libarch.a platform_bt.o .text.platform_bt_open 0x3668b4 8
 .text libarch.a platform_bt.o .text.platform_bt_present 0x3f2d1c 28
 .text libarch.a platform_bt.o .text.platform_bt_read 0x3668e4 8
-.text libarch.a platform_bt.o .text.platform_bt_script 0x4eff44 96
+.text libarch.a platform_bt.o .text.platform_bt_script 0x208f44 116
 .text libarch.a platform_bt.o .text.platform_bt_set_baud 0x3668bc 8
 .text libarch.a platform_bt.o .text.platform_bt_wait 0x3668f4 8
 .text libarch.a platform_bt.o .text.platform_bt_wait_idle 0x4b29a0 8
@@ -14552,7 +14556,7 @@
 .text libfw89_sdk_impl.a download.c.obj .text.fw89_download_write 0x2da5dc 100
 .text libfw89_sdk_impl.a exports.c.obj .rodata.fw89_abi_structs 0x369694 400
 .text libfw89_sdk_impl.a exports.c.obj .rodata.fw89_abi_structs_count 0x36968c 8
-.text libfw89_sdk_impl.a exports.c.obj .rodata.fw89_exports 0x3534a8 10952
+.text libfw89_sdk_impl.a exports.c.obj .rodata.fw89_exports 0x203e38 11196
 .text libfw89_sdk_impl.a exports.c.obj .rodata.fw89_exports_count 0x369824 8
 .text libfw89_sdk_impl.a exports.c.obj .rodata.fw89_fw_exports 0xa5548 2852
 .text libfw89_sdk_impl.a exports.c.obj .rodata.fw89_fw_exports_count 0x3690c4 8
@@ -14694,6 +14698,9 @@
 .text libfw89_sdk_impl.a media.c.obj .text.sdk_media_close_index 0x37d580 40
 .text libfw89_sdk_impl.a media.c.obj .text.sdk_media_library_changed 0x37d570 16
 .text libfw89_sdk_impl.a media.c.obj .text.str 0x37d54c 36
+.text libfw89_sdk_impl.a pcm.c.obj .rodata.fw89_pcm_open.str1 0x208fb8 16
+.text libfw89_sdk_impl.a pcm.c.obj .text.start 0x208ee0 56
+.text libfw89_sdk_impl.a pcm.c.obj .text.writable.part 0x208f18 44
 .text libfw89_sdk_impl.a picture.c.obj .rodata.ext 0x2dc964 72
 .text libfw89_sdk_impl.a picture.c.obj .rodata.fw89_picture_format_name.str1 0x2dc8bc 8
 .text libfw89_sdk_impl.a picture.c.obj .rodata.names 0x2dc938 44

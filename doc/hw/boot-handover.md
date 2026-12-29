@@ -134,7 +134,7 @@ used. The formula is FW89's numbering, not Siemens': the bsp's comments for othe
 The card-boot patch (FW89-hw `vkp/NOTES.md`) starts a RAM-boot payload at 0xB0000100 from a
 running stock. Captured from EL71v45 with the FW89-hw EL71 card-boot `.vkp` and the
 owner's SDHC patch (Evgr's patch 10541, hosted on patches.kibab.com) applied to a copy; card
-with a copy of the debug payload whose word at 0x100 is `b .` (header hash recomputed); `emu.py
+with a copy of the payload whose word at 0x100 is `b .` (header hash recomputed); `emu.py
 mon NAME xp` over every module at the stop, against the same payload loaded by
 `third_party/bsp/boot.sh` (cable RAM boot). Traces with `--trace-io DMAC,CGU` and `--trace-io
 GPTU0`.
@@ -157,7 +157,7 @@ the card-boot patch's page move misplaces a page, or a stock DMA writes into the
 | # | Fact | Phones | Source | Confidence |
 |---|---|---|---|---|
 | 33 | Check a runs at FW89's entry, at the loader's 26 MHz, before FW89 writes SDRAM or changes a clock; check b after `hal_boot_clocks()` and the DMA stop of fact 28. A bad card read shows as pages of zeros, of 0xFF or of other data in check a; a page-move bug as `a copy of page +X` in check a; a DMA channel resumed behind the gate (fact 28) as check a passing and check b failing, with the 256-byte blocks of the transfer (512 bytes at 0xA825B620 in the emulator test: blocks +600-8ff of page +0025b000). | el71, s75, s68 | `test/emu/imgcheck_test.py` (cable: zeros, copy, dma; card: good, zeros) | verified (emulator) |
-| 34 | Cost of the check, emulated time: EL71 debug image (1472 pages, 6.03 MB) 961 ms at 26 MHz, 120 ms at 208 MHz; S75 (1320 pages) 875 ms and 109 ms. PM_WADOG is served between pages. | el71, s75 | `imgcheck: a ok …` lines, `ramboot_test.py`, `sdboot_test.py` | measured (emulator; not cycle-accurate) |
+| 34 | Cost of the check, emulated time: EL71 image (1472 pages, 6.03 MB) 961 ms at 26 MHz, 120 ms at 208 MHz; S75 (1320 pages) 875 ms and 109 ms. PM_WADOG is served between pages. | el71, s75 | `imgcheck: a ok …` lines, `ramboot_test.py`, `sdboot_test.py` | measured (emulator; not cycle-accurate) |
 | 35 | The card-boot patch's stage2 stops the DMA channels only while the DMA clock runs (CGU_CON3 bit 28 clear), by clearing each channel's enable bit; it leaves DMAC_CONFIG and the status as they are. Behind a gated clock nothing is stopped and nothing moves either (the controller has no clock); the channel can run again only once its clock is on and DMAC_CONFIG enables the controller (the stock writes DMAC_CONFIG = 0 before it gates, fact 28). FW89's `dma_stop()` comes right after its own clock set-up, before any driver enables the controller. | el71, s75 | FW89-hw `vkp/src/fw89boot.S` stage2; fact 28 | from the code |
 
 ### The damaged card loads: Evgr's patch 10541 on an SDHC card

@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: MIT
 """Acceptance run of the display (doc/hw/display.md) in the emulator.
 
-For one board: builds FW89's debug image (tools/fw89.py build --debug), makes a flash from the
+For one board: builds FW89's image (tools/fw89.py build), makes a flash from the
 user's fullflash, boots it with the serial console and a PMIC and GPIO trace, sends
 "fw89 display-test" and checks
   - the screen after the windowed drawing and again after the timed full-screen updates, each
@@ -226,9 +226,9 @@ def shot(name, out, golden, update, failures):
 
 def check(a, base):
     failures = []
-    out = ROOT / 'build' / f'{a.board}-debug'
+    out = ROOT / 'build' / a.board
     if not a.no_build:
-        run([sys.executable, str(ROOT / 'tools/fw89.py'), 'build', '--board', a.board, '--debug'])
+        run([sys.executable, str(ROOT / 'tools/fw89.py'), 'build', '--board', a.board])
     flashmap = out / 'gen/flashmap.json'
     flash = out / 'flash-test-display.bin'
     run([FW89IMG, 'build-flash', '--flashmap', flashmap, '--base', base,

@@ -189,10 +189,9 @@ def main():
     base = a.base or os.environ.get('FW89_FULLFLASH_EL71')
     if not base:
         sys.exit('slider_test: set FW89_FULLFLASH_EL71 or --base')
-    out = ROOT / 'build/el71-debug'
+    out = ROOT / 'build/el71'
     if not a.no_build:
-        subprocess.run([sys.executable, str(ROOT / 'tools/fw89.py'), 'build', '--board', 'el71',
-                        '--debug'], cwd=ROOT, check=True)
+        subprocess.run([sys.executable, str(ROOT / 'tools/fw89.py'), 'build', '--board', 'el71'], cwd=ROOT, check=True)
     work = out / 'slider-test'
     work.mkdir(exist_ok=True)
     flash = work / 'flash.bin'

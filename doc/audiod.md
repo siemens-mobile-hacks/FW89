@@ -124,7 +124,7 @@ registers read back: `audio: call route, earpiece, level 3: 0, PMIC 11 07=… re
 everything off again.
 
 `fw89 audio call on|off` makes audiod take the phone for in a call, `call SPEAKER [MUTED]` and
-`call-vol N` change it (debug builds; test/emu/call_route_test.py, on SGOLD
+`call-vol N` change it (builds; test/emu/call_route_test.py, on SGOLD
 test/emu/sgold_call_test.py).
 
 To test on a phone, in a call: speech both ways on the earpiece; Up (loudspeaker; at level 1 first,
@@ -392,7 +392,7 @@ Every minute (every 10 s when something was wrong) and at the end of a stretch t
 `gaps` counts blocks of silence the interrupt had to put in, `short` those the player did because the
 ring was empty, `gap_ms` both together. `low` is the least that lay ready for the interrupt, `ring` the
 least decoded sound, both in ms, and `read` the slowest read of the file. For a Bluetooth headset see
-[hw/bluetooth.md](hw/bluetooth.md). A debug build adds `audiod: threads name=percent …`.
+[hw/bluetooth.md](hw/bluetooth.md). A build adds `audiod: threads name=percent …`.
 
 To test on a phone: 10 minutes of MP3 and of FLAC or WAV from the card, once through the loudspeaker and
 once through a wired headset, with pages opened, the screen going dark and a call or message if a network

@@ -3,7 +3,7 @@
 """Acceptance run of the RTC, battery ADC, PMIC core, charger set-up, watchdog policy and
 power-off (doc/hw/pmic.md, "Switching off").
 
-For one board: builds FW89's debug image, makes a flash from the user's fullflash and boots it
+For one board: builds FW89's image, makes a flash from the user's fullflash and boots it
 with the serial console and the PMIC, GPIO and RTC I/O traces. One instance, four starts:
   1. "fw89 power-info": the PMIC identification is supported, the start-up record (boot reason)
      is logged, the battery reads emu.py's BATTERY_MV within 2 % with the phone's own
@@ -473,9 +473,9 @@ def main():
     base = a.base or os.environ.get(f'FW89_FULLFLASH_{a.board.upper()}')
     if not base:
         sys.exit(f'power_test: set FW89_FULLFLASH_{a.board.upper()} or --base')
-    out = ROOT / 'build' / f'{a.board}-debug'
+    out = ROOT / 'build' / a.board
     if not a.no_build:
-        run([sys.executable, str(ROOT / 'tools/fw89.py'), 'build', '--board', a.board, '--debug'])
+        run([sys.executable, str(ROOT / 'tools/fw89.py'), 'build', '--board', a.board])
     # The generated fixtures (fw89.py flash's default) and UI traces from the start.
     data = out / 'power-test-data'
     shutil.rmtree(data, ignore_errors=True)
@@ -487,7 +487,7 @@ def main():
     tracks = audio_dir / 'music/samples'
     run([sys.executable, ROOT / 'tools/samples/gen.py', '--out', tracks])
     (tracks / 'PROVENANCE').unlink()
-    run([sys.executable, str(ROOT / 'tools/fw89.py'), 'flash', '--board', a.board, '--debug',
+    run([sys.executable, str(ROOT / 'tools/fw89.py'), 'flash', '--board', a.board,
          '--base', str(Path(base).resolve()), '--data-dir', data, '--out', flash])
     name = a.name or f'power-test-{a.board}'
     phone = Phone(name, a.board, Path(a.shots))

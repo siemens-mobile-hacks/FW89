@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
-"""/data/fw89var/logs (D101, D113) in the emulator, for one board, on the debug flash image.
+"""/data/fw89var/logs (D101, D113) in the emulator, for one board, on the flash image.
 
 1. Boot; "fw89 logs flush"; /data/fw89var/logs/dmesg.log holds the boot's lines (the "FW89 "
    banner, powerd's "start mode=") with the stamp "YYYY-MM-DD HH:MM:SS up=S.mmm ", and none of
@@ -83,7 +83,7 @@ CUT = r'logs: the last run ended without a switch-off, its last line is from up=
 CPU_LINE = re.compile(r'(?<! )cpu: run=[^\n]* cpu_mhz=\d+\n')
 KIND = 0x89
 NOTE = 0xFFFE  # the payload that says what was cut (platform/exitlog.h)
-# SGOLD flash images (D117): the release image, no console.
+# SGOLD flash images (D117): the image, no console.
 SGOLD = ('s66', 's65', 'c75', 'sk65')
 CRASH_CLICK = [('44', '24'), ('46', '5F'), ('42', '08')]
 OK_STATUS = (0xFE, 0xFC, 0xF8, 0xF0, 0xE0, 0xC0, 0x80, 0x00)
@@ -159,7 +159,7 @@ def region(board):
     if board in SGOLD:
         start, end = boardgen.SGOLD_EXIT[boardgen.R65_MAPS[board][0]]
         return start, end - start, 'contiguous'
-    fm = json.loads((ROOT / 'build' / f'{board}-debug' / 'gen' / 'flashmap.json').read_text())
+    fm = json.loads((ROOT / 'build' / board / 'gen' / 'flashmap.json').read_text())
     r = next(r for r in fm['flash']['region'] if r['name'] == 'EXIT')
     layout = tomllib.loads((ROOT / f'boards/{board}.toml').read_text())['exit']['layout']
     return r['start'] - fm['flash']['base'], r['size'], layout
@@ -288,7 +288,7 @@ def kept_as_was(board, before, after, failures):
 def power_cycle(a, name, n):
     """Stops the phone (the power goes) and returns a copy of its flash for the next start."""
     emu_ok('stop', name)
-    kept = ROOT / 'build' / f'{a.board}-debug' / f'flash-{name}-cycle{n}.bin'
+    kept = ROOT / 'build' / a.board / f'flash-{name}-cycle{n}.bin'
     shutil.copyfile(ROOT / 'build/run' / name / 'flash.bin', kept)
     return kept
 
@@ -507,7 +507,7 @@ def no_data(a, phone, name, failures):
     emu_ok('stop', name)
     flash = power_cycle(a, name, 50)
     fill_exit(a.board, flash, 0x1800)
-    m = json.loads((ROOT / 'build' / f'{a.board}-debug' / 'gen/flashmap.json').read_text())['flash']
+    m = json.loads((ROOT / 'build' / a.board / 'gen/flashmap.json').read_text())['flash']
     data = bytearray(Path(flash).read_bytes())
     r = next(r for r in m['region'] if r['name'] == 'data')
     start = r['start'] - m['base']
@@ -542,7 +542,7 @@ def no_data(a, phone, name, failures):
 def installed(a, base, flash):
     """The phone as a user has it: the stock's volumes and its EXIT log stay, for only these
     volumes' sectors are made writable at the mount."""
-    out = ROOT / 'build' / f'{a.board}-debug'
+    out = ROOT / 'build' / a.board
     image = (out / f'fw89-{a.board}.img').read_bytes()
     data = bytearray(Path(base).read_bytes())
     data[0x80000:0x80000 + len(image)] = image
@@ -551,13 +551,13 @@ def installed(a, base, flash):
 
 
 def check(a, base, name):
-    flash = ROOT / 'build' / f'{a.board}-debug' / f'flash-{name}.bin'
+    flash = ROOT / 'build' / a.board / f'flash-{name}.bin'
     if not a.no_build:
-        run(FW89 + ['build', '--board', a.board, '--debug'])
+        run(FW89 + ['build', '--board', a.board])
     if a.spansion:
         installed(a, base, flash)
     else:
-        run(FW89 + ['flash', '--board', a.board, '--debug', '--base', base, '--out', flash])
+        run(FW89 + ['flash', '--board', a.board, '--base', base, '--out', flash])
     phone = Phone(name)
     failures = []
     try:
@@ -678,14 +678,14 @@ def check(a, base, name):
         damaged(a, phone, name, failures)
         # The last run's flash, for a stock boot on top (doc/hw/exit-crashlog.md, "Tests").
         shutil.copyfile(ROOT / 'build/run' / name / 'flash.bin',
-                        ROOT / 'build' / f'{a.board}-debug' / f'flash-{name}-exit.bin')
+                        ROOT / 'build' / a.board / f'flash-{name}-exit.bin')
         no_data(a, phone, name, failures)
     finally:
         emu_ok('stop', name)
     return failures
 
 
-# --- SGOLD (D117): the release image has no console; faults come in through the emulator's gdb
+# --- SGOLD (D117): the image has no console; faults come in through the emulator's gdb
 # server, and EXIT is read from the flash file. ---------------------------------------------------
 
 SG_OUT = ROOT / 'build/sgold-132x176'

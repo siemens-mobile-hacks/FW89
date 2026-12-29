@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: MIT
 """DSP hang recovery in the emulator (D123), on one board.
 
-Builds the debug image (unless --no-build), makes a flash from the user's fullflash with a 30 s
+Builds the image (unless --no-build), makes a flash from the user's fullflash with a 30 s
 1 kHz WAV in /data, boots it with the serial console and the audio captured, and checks, each step
 after the one before:
   camped:   layer 1 started and services/telephony reports the cell ("telephony: registered" or,
@@ -240,16 +240,16 @@ def main():
     base = a.base or os.environ.get(f'FW89_FULLFLASH_{a.board.upper()}')
     if not base:
         sys.exit(f'dsp_hang_test: set FW89_FULLFLASH_{a.board.upper()} or --base')
-    out = ROOT / 'build' / f'{a.board}-debug'
+    out = ROOT / 'build' / a.board
     if not a.no_build:
-        run([sys.executable, ROOT / 'tools/fw89.py', 'build', '--board', a.board, '--debug'])
+        run([sys.executable, ROOT / 'tools/fw89.py', 'build', '--board', a.board])
     name = a.name or f'dsp-hang-{a.board}'
     data = out / f'{name}-data'
     shutil.rmtree(data, ignore_errors=True)
     data.mkdir()
     fixture(data)
     flash = out / f'flash-{name}.bin'
-    run([sys.executable, ROOT / 'tools/fw89.py', 'flash', '--board', a.board, '--debug',
+    run([sys.executable, ROOT / 'tools/fw89.py', 'flash', '--board', a.board,
          '--base', Path(base).resolve(), '--data-dir', data, '--out', flash])
     ph = Phone(name)
     failures = []

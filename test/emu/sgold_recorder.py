@@ -107,8 +107,8 @@ def main():
         print('skipped: FW89_FULLFLASH_S66 not set')
         sys.exit(77)
     if not a.no_build:
-        run(sys.executable, 'tools/fw89.py', 'build', '--board', 'sgold-132x176', '--debug')
-    image = ROOT / 'build/sgold-132x176-debug/fw89-sgold-132x176.img'
+        run(sys.executable, 'tools/fw89.py', 'build', '--board', 'sgold-132x176')
+    image = ROOT / 'build/sgold-132x176/fw89-sgold-132x176.img'
     with tempfile.TemporaryDirectory(dir=ROOT / 'build') as directory:
         tmp = Path(directory)
         (tmp / 'files/Music').mkdir(parents=True)

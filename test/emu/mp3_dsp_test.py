@@ -141,7 +141,7 @@ def volume_steps(x, rate):
 
 
 def check(a, base):
-    work = ROOT / 'build' / (a.board + '-debug') / 'mp3-dsp-test'
+    work = ROOT / 'build' / (a.board) / 'mp3-dsp-test'
     data = work / 'data'
     (data / 'fw89var').mkdir(parents=True, exist_ok=True)
     # The DSP decodes and plays directly on the phone's own outputs only when told to.
@@ -163,7 +163,7 @@ def check(a, base):
     run(['ffmpeg', '-loglevel', 'error', '-y', '-f', 'lavfi', '-i',
          'sine=frequency=500:sample_rate=44100:duration=1', '-ac', '2', data / 'switch.flac'])
     flash = work / 'test.bin'
-    run(FW + ['flash', '--board', a.board, '--debug', '--base', Path(base).resolve(),
+    run(FW + ['flash', '--board', a.board, '--base', Path(base).resolve(),
               '--data-dir', data, '--no-samples', '--out', flash])
     ph = Phone(a.name)
     try:
@@ -312,7 +312,7 @@ def main():
         return 77
     if not a.no_build:
         prepare()
-        run(FW + ['build', '--board', a.board, '--debug'])
+        run(FW + ['build', '--board', a.board])
     failure = check(a, base)
     print(f'FAIL {a.board} {failure}' if failure else f'PASS {a.board} mp3-dsp')
     return int(bool(failure))

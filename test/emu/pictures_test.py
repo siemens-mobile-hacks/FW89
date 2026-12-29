@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
-"""The picture viewer (apps/pictures, D76) in the emulator, opened from Files: the debug image
+"""The picture viewer (apps/pictures, D76) in the emulator, opened from Files: the image
 and a 128 MiB FAT32 card with test/ui/pictures (make.py) in Pictures/, in Other/ a JPEG named
 "photo" (no extension: Files knows it by its first bytes), and in Camera/ photos as phones take
 them (CAMERA, made with test/host/media/test_pictures.py's helpers): a Siemens camera's 1.3 MP
@@ -153,15 +153,14 @@ def main():
     base = a.base or os.environ.get(f'FW89_FULLFLASH_{a.board.upper()}')
     if not base:
         sys.exit(f'pictures_test: set FW89_FULLFLASH_{a.board.upper()} or --base')
-    out = ROOT / 'build' / f'{a.board}-debug'
+    out = ROOT / 'build' / a.board
     work = out / 'pictures-test'
     if not a.no_build:
-        uidemo.run([sys.executable, ROOT / 'tools/fw89.py', 'build', '--board', a.board,
-                    '--debug'])
+        uidemo.run([sys.executable, ROOT / 'tools/fw89.py', 'build', '--board', a.board])
     shutil.rmtree(work, ignore_errors=True)
     work.mkdir(parents=True)
     flash = work / 'flash.bin'
-    uidemo.run([sys.executable, ROOT / 'tools/fw89.py', 'flash', '--board', a.board, '--debug',
+    uidemo.run([sys.executable, ROOT / 'tools/fw89.py', 'flash', '--board', a.board,
                 '--base', Path(base).resolve(), '--out', flash])
     card = work / 'card.img'
     make_card(card)

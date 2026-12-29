@@ -3,7 +3,7 @@
 """Demand paging of a RAM-boot image from fw89.img on the card (D89,
 doc/paging.md), in the emulator's serial-boot mode, for one board.
 
-The debug payload is loaded over the cable by boot.sh (as test/emu/ramboot_test.py does) with a
+The payload is loaded over the cable by boot.sh (as test/emu/ramboot_test.py does) with a
 directory card holding the same payload as fw89.img and short audio files. Checks:
   - the switch: "paging: on: /card/fw89.img in N runs ..." after the card is mounted, and
     `fw89 paging` in state card with its frames, the paged bytes given to the heap and `fw89 free`
@@ -356,8 +356,8 @@ def main():
         raise SystemExit(f'--base or $FW89_FULLFLASH_{a.board.upper()}')
     if not a.no_build:
         subprocess.run([sys.executable, str(ROOT / 'tools/fw89.py'), 'build', '--board', a.board,
-                        '--ram', '--debug'], cwd=ROOT, check=True)
-    payload = ROOT / f'build/{a.board}-ram-debug/fw89-{a.board}.bin'
+                        '--ram'], cwd=ROOT, check=True)
+    payload = ROOT / f'build/{a.board}-ram/fw89-{a.board}.bin'
     resident = a.resident or a.board in NO_CARD
     phone = Phone(a.name or f'paging-{a.board}')
     card = phone.rundir.with_name(phone.name + '-card')

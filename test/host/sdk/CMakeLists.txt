@@ -10,6 +10,7 @@ set(SDK_SANITIZE -fsanitize=address,undefined -fno-sanitize-recover=all -fno-omi
 
 add_executable(test_sdk test_sdk.c
 	"${FW89_ROOT}/sdk/src/audio.c"
+	"${FW89_ROOT}/sdk/src/pcm.c"
 	"${FW89_ROOT}/sdk/src/fs.c"
 	"${FW89_ROOT}/sdk/src/inflate.c"
 	"${FW89_ROOT}/sdk/src/jar.c"
@@ -23,7 +24,7 @@ add_executable(test_sdk test_sdk.c
 set_target_properties(test_sdk PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
 target_include_directories(test_sdk PRIVATE "${FW89_ROOT}/sdk/include" "${FW89_ROOT}/sdk/src"
 	"${FW89_ROOT}/test/host/lib" "${FW89_ROOT}/platform/include" "${FW89_ROOT}/services/telephony/include"
-	"${FW89_ROOT}/services/mediad/src")
+	"${FW89_ROOT}/services/mediad/src" "${FW89_ROOT}/services/audiod/src")
 target_compile_definitions(test_sdk PRIVATE _POSIX_C_SOURCE=200809L _DEFAULT_SOURCE)
 target_compile_options(test_sdk PRIVATE -g -O1 ${SDK_WARNINGS} ${SDK_SANITIZE})
 target_link_options(test_sdk PRIVATE ${SDK_SANITIZE})

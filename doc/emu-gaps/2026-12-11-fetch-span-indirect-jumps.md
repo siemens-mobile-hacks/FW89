@@ -51,7 +51,7 @@ A line that the calling block has just paid for shouldn't be charged again after
 
 ## Minimal reproducer
 
-1. `python3 tools/fw89.py build --board s75 --debug`
+1. `python3 tools/fw89.py build --board s75`
 2. `python3 doc/emu-gaps/2026-12-11-fetch-span-indirect-jumps.assets/spans.py <the build's fw89 ELF> 30`
    prints, per template, the lines the model charges and the lines to the template's own dispatch.
 3. Run a MIDlet whose loop is virtual calls (`a.get()` and `b.get()` on two classes, 300,000 times)

@@ -41,7 +41,7 @@ screenshot is kept as build/run/NAME/fallback.png.
 Usage: sdboot_test.py [--board s75|el71] --flash PATCHED [--payload BIN] [--name NAME]
                       [--card fw89|sdhc|nofile|none]
 (--board defaults to s75; --flash to $FW89_FULLFLASH_S75_SDBOOT or $FW89_FULLFLASH_EL71_SDBOOT; the
-payload to build/BOARD-ram-debug/fw89-BOARD.bin, built by `ramboot_test.py --board BOARD --payload
+payload to build/BOARD-ram/fw89-BOARD.bin, built by `ramboot_test.py --board BOARD --payload
 fw89`.)
 """
 import argparse
@@ -407,7 +407,7 @@ def main():
     a = p.parse_args()
     env = f'FW89_FULLFLASH_{a.board.upper()}_SDBOOT'
     a.flash = a.flash or os.environ.get(env)
-    a.payload = a.payload or str(ROOT / f'build/{a.board}-ram-debug/fw89-{a.board}.bin')
+    a.payload = a.payload or str(ROOT / f'build/{a.board}-ram/fw89-{a.board}.bin')
     a.name = a.name or f'sdboot-{a.board}'
     if not a.flash:
         raise SystemExit(f'--flash (or ${env}): the stock {a.board} fullflash with the card-boot '

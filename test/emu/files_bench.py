@@ -5,7 +5,7 @@
   test/emu/files_bench.py --board s66|el71|s75 --name N [--base FULLFLASH] [--no-build]
                           [--moves 24] [--mhz 104] [--record] [--no-memory-timing]
 
-Boots the release image with PMB887X_MEMORY_TIMING=1 and a folder "000 Bench" of 200 small text
+Boots the image with PMB887X_MEMORY_TIMING=1 and a folder "000 Bench" of 200 small text
 files (folders sort first, so it is the first row): on the S66 in the stock FFS of a copy of
 its fullflash (/data, written on the host by third_party/sieffs's sieffsimg; the emulated S66 has
 no card, doc/emu-gaps/2026-12-13-s66-mmc.md), on SGOLD2 on the card. Opens Files, the drive and

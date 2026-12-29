@@ -40,33 +40,32 @@ class PhoneView(unittest.TestCase):
 
     def publish(self):
         """A fake build of the shared image, then each phone's view of it."""
-        src = self.fw89.out_dir(self.image, False)
+        src = self.fw89.out_dir(self.image)
         src.mkdir(parents=True)
         self.fw89.boardgen(self.image, src)
         for suffix in ('img', 'elf'):
             (src / f'fw89-{self.image}.{suffix}').write_bytes(b'fw89 ' + suffix.encode())
         for board in self.fw89.SHARED_IMAGES[self.image]:
-            self.fw89.publish(self.image, board, False)
+            self.fw89.publish(self.image, board)
 
     def view(self, board):
-        gen = self.fw89.out_dir(board, False) / 'gen'
+        gen = self.fw89.out_dir(board) / 'gen'
         return {p.name: p.read_bytes() for p in sorted(gen.iterdir())}
 
     def test_view_names_the_image(self):
         self.publish()
         for board in self.fw89.SHARED_IMAGES[self.image]:
-            gen = self.fw89.out_dir(board, False) / 'gen'
+            gen = self.fw89.out_dir(board) / 'gen'
             self.assertEqual(sorted(p.name for p in gen.iterdir()), sorted(self.fw89.VIEW_GEN))
-            src = self.fw89.out_dir(self.image, False) / 'gen' / f'flashmap-{board}.json'
+            src = self.fw89.out_dir(self.image) / 'gen' / f'flashmap-{board}.json'
             self.assertEqual((gen / 'flashmap.json').read_bytes(), src.read_bytes())
             self.assertIn('image', json.loads(src.read_text()))
 
     def test_per_phone_builds_have_their_own_out_dir(self):
-        view = self.fw89.out_dir('s75', False)
+        view = self.fw89.out_dir('s75')
         for config, ram in (('nsh', False), ('fw89', True)):
             self.fw89.CONFIG, self.fw89.RAM = config, ram
-            for debug in (False, True) if config == 'fw89' else (False,):
-                self.assertNotEqual(self.fw89.out_dir('s75', debug), view, (config, ram, debug))
+            self.assertNotEqual(self.fw89.out_dir('s75'), view, (config, ram))
 
     @unittest.skipUnless(shutil.which('arm-none-eabi-gcc'), 'no arm-none-eabi-gcc')
     def test_bare_build_after_publish(self):
@@ -79,13 +78,13 @@ class PhoneView(unittest.TestCase):
 
     def test_republish_drops_stale_files(self):
         self.publish()
-        stale = self.fw89.out_dir('s75', False) / 'gen/ui_tokens.h'
+        stale = self.fw89.out_dir('s75') / 'gen/ui_tokens.h'
         stale.write_text('left by an older layout\n')
-        self.fw89.publish(self.image, 's75', False)
+        self.fw89.publish(self.image, 's75')
         self.assertFalse(stale.exists())
 
     def test_data_geometry_before_a_build_writes_the_view_form(self):
-        block, count = self.fw89.data_geometry('s75', False)
+        block, count = self.fw89.data_geometry('s75')
         self.assertGreater(block * count, 0)
         flashmap = json.loads((TMP / 'build/s75/gen/flashmap.json').read_text())
         self.assertIn('image', flashmap)

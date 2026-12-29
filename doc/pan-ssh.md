@@ -35,7 +35,7 @@ screen's **SSH server** row says *Not installed*.
 - **The store writes only while no library is open**, so installing, updating or uninstalling any package stops
   a running server first, and the store says so.
 - **What it consists of:** Dropbear and nshlib as the NuttX tree builds them (`libapps.a`), with
-  `os/nuttx/adapters/ssh.c`, linked in `sdk/CMakeLists.txt`. Release images link neither. Debug images have
+  `os/nuttx/adapters/ssh.c`, linked in `sdk/CMakeLists.txt`. Images link neither. Images have
   NSH for their console besides. `os/nuttx/apps-patches/dropbear.patch` makes Dropbear use its own ciphers and
   check the password against the one in RAM, so the image needs neither NuttX's `/dev/crypto` nor a password file.
 - **What stays in the image:** the pseudo-terminal driver (2.4 KB), and the C library and kernel calls the

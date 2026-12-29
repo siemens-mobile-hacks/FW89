@@ -394,7 +394,7 @@ static void about_open(fw89_app *app, const char *arg) {
 		fw89_screen_push(app, &licenses_def, NULL);
 }
 
-#ifdef FW89_DEBUG
+#ifdef FW89_DIAGNOSTICS
 /* "fw89 about licenses": the licence list, with the installed packages' after the image's. */
 static int about_command(fw89_app *app, int argc, char *argv[]) {
 	if (argc != 1 || strcmp(argv[0], "licenses")) {
@@ -415,7 +415,7 @@ const struct fw89_app_def fw89_app_about = {
         .create = about_create,
         .open = about_open,
         .menu_hidden = true,
-#ifdef FW89_DEBUG
+#ifdef FW89_DIAGNOSTICS
         .command = about_command,
 #endif
 };

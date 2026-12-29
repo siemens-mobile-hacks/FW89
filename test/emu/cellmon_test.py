@@ -3,7 +3,7 @@
 """The cell monitor (apps/cellmon) on the Osmocom network: what the screen shows is the network's.
 
 The Osmocom network of third_party/siegsm/tools/gsmnet/gsmnet.py is started with two cells (DCS
-1800, ARFCN 512 and 517, PLMN 001-01, LAC 1, BSIC 0) and the debug image boots against it with the
+1800, ARFCN 512 and 517, PLMN 001-01, LAC 1, BSIC 0) and the image boots against it with the
 emulator's virtual SIM (IMSI 001010000001000), on cell 512. Once registered, the console's
 `fw89 cellmon` opens the monitor and prints its lines (the same text the screen shows,
 fw89_cell_line): they must name the network's ARFCN, band, BSIC, MCC-MNC, LAC and cell identity,
@@ -70,9 +70,9 @@ def run(board, inst, no_build):
 	flash = ROOT / "build/run" / f"{inst}-flash" / "flash.bin"
 	flash.parent.mkdir(parents=True, exist_ok=True)
 	fw89 = [sys.executable, str(ROOT / "tools/fw89.py")]
-	if not no_build and subprocess.run(fw89 + ["build", "--board", board, "--debug"], cwd=ROOT).returncode:
+	if not no_build and subprocess.run(fw89 + ["build", "--board", board], cwd=ROOT).returncode:
 		return ["the build failed"]
-	if subprocess.run(fw89 + ["flash", "--board", board, "--debug", "--no-samples", "--out", str(flash)],
+	if subprocess.run(fw89 + ["flash", "--board", board, "--no-samples", "--out", str(flash)],
 	                  cwd=ROOT, stdout=subprocess.DEVNULL, stderr=subprocess.STDOUT).returncode:
 		return ["flash failed"]
 	failures = []

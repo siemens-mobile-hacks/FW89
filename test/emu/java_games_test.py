@@ -7,7 +7,7 @@ the tree, and the reference is an earlier run's results.csv (java_corpus.py run)
 tmp/java-corpus/ by default. Without a corpus the test is skipped (exit 77); scripts/check.sh
 does not run it.
 
-Each jar of the list runs from the card of a debug image (java_corpus.py run: screenshots at
+Each jar of the list runs from the card of a image (java_corpus.py run: screenshots at
 3, 10 and 20 s with keys between, closed from the switcher) and is classified again. A jar
 that drew and answered or animated in the reference and now fails, hangs or stops the phone
 is a regression; one that does better is reported. The summary counts every category.

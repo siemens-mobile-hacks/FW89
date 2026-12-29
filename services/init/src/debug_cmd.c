@@ -23,7 +23,7 @@
 #include <platform/gfxstats.h>
 #include <platform/logs.h>
 #include <platform/pmic.h>
-#if defined(FW89_DEBUG) && defined(FW89_ERASE_DRIVES)
+#if defined(FW89_DIAGNOSTICS) && defined(FW89_ERASE_DRIVES)
 #include <platform/sgold_storage.h>
 #endif
 #ifdef FW89_TELEPHONY
@@ -39,6 +39,9 @@
 #include <ui/ui.h>
 
 #include "debug_cmd.h"
+#ifdef FW89_DIAGNOSTICS
+#include "adb/adb.h"
+#endif
 #include "httpd.h"
 
 /* Room for card paths with spaces (card_cmd.c). */
@@ -738,7 +741,7 @@ static int display_standby_test_cmd(int argc, char *argv[]) {
 }
 #endif
 
-#if defined(FW89_DEBUG) && defined(FW89_ERASE_DRIVES)
+#if defined(FW89_DIAGNOSTICS) && defined(FW89_ERASE_DRIVES)
 /* "erase-delay MS": Erase drives sleeps MS after each block (test/emu/erase_drives_test.py). */
 static int erase_delay_cmd(int argc, char *argv[]) {
 	if (argc < 2) {
@@ -752,7 +755,7 @@ static int erase_delay_cmd(int argc, char *argv[]) {
 }
 #endif
 
-#ifdef FW89_DEBUG
+#ifdef FW89_DIAGNOSTICS
 /* "gfx-stats [reset]": the graphics path's counters since the last reset (platform/gfxstats.h). */
 static int gfx_stats_cmd(int argc, char *argv[]) {
 	if (argc > 1 && !strcmp(argv[1], "reset")) {
@@ -854,7 +857,7 @@ static int gfx_proto_cmd(int argc, char *argv[]) {
 }
 #endif
 
-#ifdef FW89_DEBUG
+#ifdef FW89_DIAGNOSTICS
 static int dsp_hang_cmd(int argc, char *argv[]) {
 	(void)argv;
 	if (argc != 1) {
@@ -877,10 +880,10 @@ static const struct {
 } commands[] = {
         {"display-test", display_test, true},
         {"display-info", display_info_cmd, false},
-#if defined(FW89_DEBUG) && defined(FW89_ERASE_DRIVES)
+#if defined(FW89_DIAGNOSTICS) && defined(FW89_ERASE_DRIVES)
         {"erase-delay", erase_delay_cmd, false},
 #endif
-#ifdef FW89_DEBUG
+#ifdef FW89_DIAGNOSTICS
         {"gfx-stats", gfx_stats_cmd, false},
         {"gfx-proto", gfx_proto_cmd, false},
         {"gfx-argb", gfx_argb_cmd, true},
@@ -889,11 +892,11 @@ static const struct {
         {"key-log", key_log, true},
         {"fs", fs_cmd, false},
         {"card", card_cmd, false},
-#if defined(FW89_DEBUG) && defined(FW89_DIRECT_CAMERA)
+#if defined(FW89_DIAGNOSTICS) && defined(FW89_DIRECT_CAMERA)
         {"camera-dump", camera_cmd, false},
         {"camera-bench", camera_cmd, false},
 #endif
-#if defined(FW89_DEBUG) && defined(FW89_HAS_CAMERA)
+#if defined(FW89_DIAGNOSTICS) && defined(FW89_HAS_CAMERA)
         {"camera-record", camera_record_cmd, false},
 #endif
         {"ffbench", ff_bench_cmd, false},
@@ -915,6 +918,9 @@ static const struct {
         {"wdt", wdt_cmd, false},
         {"logs", logs_cmd, false},
         {"dmesg", dmesg_cmd, false},
+#ifdef FW89_DIAGNOSTICS
+        {"adb", adb_control, false},
+#endif
         {"powerd", powerd_cmd, false},
         {"svc-test", svc_test, false},
 #ifdef FW89_JAVA
@@ -961,11 +967,11 @@ static const struct {
         {"dsp-power", dsp_power, false},
         {"dsp-mem", dsp_mem_cmd, false},
         {"tone", tone, false},
-#ifdef FW89_DEBUG
+#ifdef FW89_DIAGNOSTICS
         {"dsp-bench", dsp_bench_cmd, false},
 #endif
 #endif
-#ifdef FW89_DEBUG
+#ifdef FW89_DIAGNOSTICS
         {"dsp-hang", dsp_hang_cmd, false},
 #endif
 };
@@ -978,7 +984,7 @@ static int split(char *line, char *argv[]) {
 	return argc;
 }
 
-#ifdef FW89_DEBUG
+#ifdef FW89_DIAGNOSTICS
 static const char *console_at(unsigned index) {
 	if (!index)
 		return "help";
@@ -998,7 +1004,7 @@ static bool is_fw89_command(const char *name) {
 }
 
 /* A console line for NSH: not "fw89 ...", not a bare FW89 command name, or after "nsh ". */
-static bool shell_line(char *line) {
+static bool shell_line(char *line, bool local, int *result) {
 	size_t skip = strspn(line, " \t");
 	size_t len = strcspn(line + skip, " \t\r\n");
 	char name[32];
@@ -1014,16 +1020,18 @@ static bool shell_line(char *line) {
 			return false;
 	}
 	line[strcspn(line, "\r\n")] = '\0';
-	if (platform_shell_run(line) == -ENOSYS)
+	*result = local ? platform_shell_local(line) : platform_shell_run(line);
+	if (*result == -ENOSYS)
 		return false;
 	fflush(stdout);
 	return true;
 }
 
-static void dispatch(char *line, bool shell) {
+static int dispatch(char *line, bool shell, bool local) {
 	char *argv[MAX_ARGS];
-	if (shell && shell_line(line))
-		return;
+	int rc = 0;
+	if (shell && shell_line(line, local, &rc))
+		return rc;
 	int argc = split(line, argv);
 	char **args = argv;
 
@@ -1032,7 +1040,7 @@ static void dispatch(char *line, bool shell) {
 		argc--;
 	}
 	if (argc == 0)
-		return;
+		return rc;
 	if (!strcmp(args[0], "help")) {
 		printf("fw89 <command> [args]\nFirmware: help");
 		for (size_t i = 0; i < sizeof(commands) / sizeof(commands[0]); i++)
@@ -1040,38 +1048,62 @@ static void dispatch(char *line, bool shell) {
 		printf("\n");
 		ui_command_help();
 		fflush(stdout);
-		return;
+		return rc;
 	}
 	if (ui_is_command(args[0])) {
-		ui_command(argc, args);
+#ifdef FW89_DIAGNOSTICS
+		if (local)
+			rc = ui_adb_command(argc, args);
+		else
+#endif
+			rc = ui_command(argc, args);
 		fflush(stdout);
-		return;
+		return rc;
 	}
 	size_t i = 0;
 	while (i < sizeof(commands) / sizeof(commands[0]) && strcmp(commands[i].name, args[0]))
 		i++;
-	if (i == sizeof(commands) / sizeof(commands[0]))
+	if (i == sizeof(commands) / sizeof(commands[0])) {
 		printf("fw89: unknown command %s\n", args[0]);
-	else {
+		rc = 127;
+	} else {
 		if (commands[i].screen)
 			ui_pause();
-		commands[i].run(argc, args);
+#ifdef FW89_DIAGNOSTICS
+		if (local && (!strcmp(args[0], "httpd") ||
+		                     (!strcmp(args[0], "adb") && argc == 3 && !strcmp(args[1], "pan") &&
+		                             !strcmp(args[2], "on"))))
+			rc = adb_listener_command(argc, args);
+		else
+#endif
+			rc = commands[i].run(argc, args);
 		stack_check(args[0]);
 	}
 	fflush(stdout);
+	return rc;
 }
+#ifdef FW89_DIAGNOSTICS
+int adb_command(char *line) {
+	if (!strcmp(line, "screencap -p") || !strcmp(line, "screencap '-p'") ||
+	        !strcmp(line, "screencap"))
+		return adb_screenshot();
+	if (!strncmp(line, "input keyevent ", 15))
+		return ui_adb_key(line + 15);
+	return dispatch(line, true, true);
+}
+#endif
 
 static void *cmd_thread(void *arg) {
 	char line[384];
 	(void)arg;
 	platform_log_unlogged();
-#ifdef FW89_DEBUG
+#ifdef FW89_DIAGNOSTICS
 	ui_console_register(console_at, obexd_wake);
 #endif
 	for (;;) {
-#ifdef FW89_DEBUG
+#ifdef FW89_DIAGNOSTICS
 		if (ui_console_take(line, sizeof(line))) {
-			dispatch(line, false);
+			dispatch(line, false, false);
 			ui_console_done();
 		}
 #endif
@@ -1079,8 +1111,15 @@ static void *cmd_thread(void *arg) {
 		int rc = obexd_readline(line, sizeof(line), -1);
 		if (rc < 0 && !fgets(line, sizeof(line), stdin))
 			break;
+#ifdef FW89_DIAGNOSTICS
+		bool automatic = rc > 0 && !strcmp(line, "fw89 adb serial auto");
+		if (automatic || (rc > 0 && !strcmp(line, "fw89 adb serial"))) {
+			obexd_binary(adb_serial, automatic);
+			continue;
+		}
+#endif
 		if (rc)
-			dispatch(line, true);
+			dispatch(line, true, false);
 	}
 	return NULL;
 }

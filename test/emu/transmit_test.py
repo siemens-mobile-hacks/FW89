@@ -115,16 +115,16 @@ def main():
     if not base:
         print(f'SKIP {a.board}: set FW89_FULLFLASH_{a.board.upper()} or --base')
         sys.exit(77)
-    out = ROOT / 'build' / f'{a.board}-debug'
+    out = ROOT / 'build' / a.board
     if not a.no_build:
-        run([sys.executable, str(ROOT / 'tools/fw89.py'), 'build', '--board', a.board, '--debug'])
+        run([sys.executable, str(ROOT / 'tools/fw89.py'), 'build', '--board', a.board])
     name = a.name or f'transmit-{a.board}'
     data = out / f'{Path(name).name}-data'
     shutil.rmtree(data, ignore_errors=True)
     (data / 'fw89var').mkdir(parents=True)
     (data / 'fw89var' / 'fw89-test.cfg').write_text(CFG)
     flash = out / f'flash-{Path(name).name}.bin'
-    run([sys.executable, str(ROOT / 'tools/fw89.py'), 'flash', '--board', a.board, '--debug',
+    run([sys.executable, str(ROOT / 'tools/fw89.py'), 'flash', '--board', a.board,
          '--base', str(Path(base).resolve()), '--data-dir', data, '--out', flash])
     rundir = ROOT / 'build/run' / name
     test = Test(Phone(name, a.board))

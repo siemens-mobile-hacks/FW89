@@ -49,10 +49,10 @@ def main():
     if not base:
         print(f'SKIP {a.board}: no fullflash')
         return 77
-    args = ['--board', a.board, '--debug']
+    args = ['--board', a.board]
     if not a.no_build:
         subprocess.run(FW89 + ['build', *args], check=True, cwd=ROOT)
-    flash = ROOT / 'build' / f'{a.board}-debug' / f'{name}-market.bin'
+    flash = ROOT / 'build' / a.board / f'{name}-market.bin'
     subprocess.run(FW89 + ['flash', *args, '--base', base, '--no-samples', '--out', str(flash)],
                    check=True, cwd=ROOT, stdout=subprocess.DEVNULL)
     if not emu_ok('start', name, '--device', f'siemens-{a.board}', '--flash', flash, '--serial'):

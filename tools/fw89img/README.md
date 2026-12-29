@@ -6,7 +6,7 @@ dependencies (`pnpm --dir tools/fw89img install --frozen-lockfile`).
 
 ```sh
 tools/fw89img/fw89img inspect FULLFLASH [--board B] [--json]
-tools/fw89img/fw89img mkimage --board B --elf ELF --out IMG [--version X.Y.Z] [--git-id HEX] [--dirty] [--debug]
+tools/fw89img/fw89img mkimage --board B --elf ELF --out IMG [--version X.Y.Z] [--git-id HEX] [--dirty]
 tools/fw89img/fw89img build-flash --board B --base FULLFLASH --image IMG [--out OUT] [--data-image LFS.bin]
     [--also BOARD=FULLFLASH ...] [--install-out FILE]
 tools/fw89img/fw89img verify --board B --base FULLFLASH --flash FLASH
@@ -159,7 +159,7 @@ All values little-endian.
 | 0x46 | 2 | flash map version (`map_version`) |
 | 0x48 | 4 | firmware version: major << 24, minor << 16, patch |
 | 0x4C | 4 | git id: the first 8 hex digits of the commit |
-| 0x50 | 2 | flags: bit 0 the tree had changes, bit 1 debug build |
+| 0x50 | 2 | flags: bit 0 the tree had changes, bit 1 reserved for legacy images |
 | 0x52 | 2 | expected hardware ID (0 = not set, or a shared image) |
 | 0x54 | 8 | board id (`el71`), or a shared image's id (`132x176`), ASCII, NUL-padded |
 | 0x5C | 4 | image size in bytes |

@@ -124,8 +124,10 @@ class Load:
         if name == 'quiet':
             time.sleep(0.3)
         elif name == 'keys':
+            # Retrace the menu moves and return home once. A second right softkey
+            # invokes the idle shortcut, which can open the E71's power menu.
             walk = ['center', 'down', 'down', 'right', 'center', 'down', 'down', 'soft_right', 'up',
-                    'left', 'soft_right', 'soft_right']
+                    'up', 'left', 'soft_right']
             ph.key(walk[n % len(walk)])
             emu.phone_sleep(ph.name, 0.25)
         elif name == 'apps':
@@ -594,7 +596,7 @@ def main():
         os.environ['PMB887X_MEMORY_TIMING'] = '1'
     fw89 = [sys.executable, ROOT / 'tools/fw89.py']
     if not a.no_build:
-        run(fw89 + ['build', '--board', target, '--debug'])
+        run(fw89 + ['build', '--board', target])
     failures = []
     with tempfile.TemporaryDirectory(prefix='fw89-play-', dir=ROOT / 'build') as tmp:
         tmp = Path(tmp)
@@ -604,10 +606,10 @@ def main():
         source = a.source or ('data' if a.board == 's68' or a.board in SGOLD else 'card')
         files = fixtures(a.board, a.kinds.split(','), a.seconds, tmp, a.handover, source)
         if a.board in SGOLD:
-            install(a.board, Path(os.environ[var]), ROOT / 'build' / f'{target}-debug', tmp / 'flash.bin')
+            install(a.board, Path(os.environ[var]), ROOT / 'build' / target, tmp / 'flash.bin')
             make_disk(a.board, tmp / 'flash.bin', tmp / 'data')
         else:
-            run(fw89 + ['flash', '--board', a.board, '--debug', '--base', os.environ[var],
+            run(fw89 + ['flash', '--board', a.board, '--base', os.environ[var],
                         '--out', tmp / 'flash.bin', '--data-dir', tmp / 'data'])
         if a.output not in WIRELESS:
             session(a, name, tmp, files, failures)

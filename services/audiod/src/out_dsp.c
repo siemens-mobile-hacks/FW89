@@ -2,7 +2,7 @@
 /* audiod's output on the phone: the DSP manager's PCM path (platform/dsp.h), the PMIC's volume
  * steps (platform/audio_route.h) and headset detection (platform/accessory.h). Also the decoders
  * that run on the DSP (doc/audiod-decoders.md "FLAC on the DSP"), registered when the board's
- * DSP takes FW89 code. Debug builds leave them out with this line in /data/fw89var/fw89-test.cfg or
+ * DSP takes FW89 code. Application builds leave them out with this line in /data/fw89var/fw89-test.cfg or
  * /card/fw89-test.cfg:
  *   audio.dsp_decoders = 0
  * 1, the default: the DSP synthesizes MP3 and AAC for a Bluetooth SBC headset, and predicts AMR pitch
@@ -540,7 +540,7 @@ static int aac_frame(uint16_t *job, size_t words, int16_t *pcm, size_t samples, 
 }
 #endif
 
-#ifdef FW89_DEBUG
+#ifdef FW89_DIAGNOSTICS
 /* No sscanf scansets: NuttX is built without CONFIG_LIBC_SCANSET. */
 static void read_test_cfg(const char *path, long *dsp_decoders) {
 	static const char key[] = "audio.dsp_decoders";
@@ -580,7 +580,7 @@ static void register_dsp_decoders(void) {
 	long mode = 1;
 	const char *flac = "", *mp3 = "", *aac = "";
 
-#ifdef FW89_DEBUG
+#ifdef FW89_DIAGNOSTICS
 	read_test_cfg(FW89_VAR "/fw89-test.cfg", &mode);
 	read_test_cfg("/card/fw89-test.cfg", &mode);
 #endif
@@ -627,7 +627,7 @@ static void register_dsp_decoders(void) {
 	        aac);
 }
 
-#ifdef FW89_DEBUG
+#ifdef FW89_DIAGNOSTICS
 void audiod_bench_mode(bool arm_filter, bool force_codec) {
 	dec_set_force_dsp_codecs(force_codec);
 	dsp_jobs = wired_direct = force_codec;

@@ -984,3 +984,14 @@ void fw89_logs_mounts_done(void) {
 	g_mounts_done = true;
 	nxsem_post(&g_wake);
 }
+
+size_t platform_log_read(uint32_t *cursor, uint8_t *buf, size_t size, uint32_t *lost) {
+	irqstate_t flags = up_irq_save();
+	size_t n = 0;
+	if (buf)
+		n = logring_read(&g_ring, cursor, buf, size, lost);
+	else
+		*cursor = logring_tail(&g_ring, RING_SIZE);
+	up_irq_restore(flags);
+	return n;
+}

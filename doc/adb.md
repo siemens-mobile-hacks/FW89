@@ -1,0 +1,135 @@
+# ADB on FW89
+
+Use Android SDK Platform Tools on the PC. The phone runs the device end in
+`services/init/src/adb`. A session grants access to
+the debug shell and the phone's files. Keep the cable and the PC under your control. For remote
+use, SSH into the PC and run adb there. Keep its server and the bridge on loopback.
+
+## Serial cable
+
+Install the dependencies in [tools/requirements.txt](../tools/requirements.txt) on the PC.
+The bridge is Python 3 and pySerial 3.5. Start it before powering up the phone for boot messages.
+
+```sh
+python3 tools/adb_bridge.py --port /dev/ttyUSB0 --boot-log boot.log --auto-connect
+```
+
+Use `--port COM5` on Windows. Without `--auto-connect`, run `adb connect 127.0.0.1:5555` in another
+terminal. The port defaults to 115200 baud. `--baud` must match the phone's current setting.
+Use `--listen` to change the loopback port. Only one program should open the UART. All adb clients
+share the connection. Stop the bridge before using the port with a flasher or an OBEX tool.
+
+The bridge starts at 115200 by default. The phone offers rates its UART clock can generate
+within 1%. The PC tries them from highest to lowest up to 3,250,000 baud. Each attempt must
+pass a 512-byte pattern in both directions. If a probe fails, both ends return to the starting
+rate and the bridge tries a lower rate. The selected rate is printed on stderr. An adapter may
+accept a setting that is unreliable under load. Use `--max-baud 921600` to cap it, or
+`--baud 115200 --max-baud 115200` to keep the starting rate. Disconnecting restores the
+console rate. After a framing, checksum or heartbeat failure the next connection tries a lower
+rate when available. A clean disconnect resets the speed cap. The first boot messages after a reset may arrive before the PC switches back.
+
+The `fw89 adb serial auto` command enters raw mode and returns `FW89-ADB/2`, a space-separated
+rate list and LF. The request is a little-endian 32-bit baud rate (zero keeps the current rate)
+and a compression byte (0 or 1). The phone writes `GO` and LF before switching and `OK` and LF
+after a successful echo. The original `fw89 adb serial` command starts version 1 at the current
+speed without compression or a probe.
+
+Both directions send blocks of at most 1024 bytes. The header holds little-endian 16-bit size
+and sequence fields followed by CRC32 of those four bytes and the transmitted payload. Sequence
+numbers start at zero. Empty frames are heartbeats. A checksum error, missed sequence or
+six seconds without input ends the session. Reconnection starts fresh streams and never
+replays a command or resumes a transfer.
+
+Version 2 compresses blocks independently when doing so saves bytes. Set `--no-compress` to
+disable it. Bit 15 of the size marks a compressed block. Tags 0–127 introduce 1–128 literal
+bytes. Tags 128–255 copy 4–131 bytes from the indicated little-endian 16-bit distance back in
+the same block. Overlapping copies are allowed. Decoding stops at the end of the frame.
+
+The boot log records raw bytes received outside the binary session. Use a separate terminal
+running `adb logcat` for the system log during a session. A cable misidentified as a headset can
+still lose the first command while the UART clock is off. See [sleep.md](sleep.md) and
+[obex.md](obex.md). With the phone awake, check `fw89 audio lines` and `fw89 sleep`.
+
+## USB
+
+From the on-phone Terminal or a debug console, run `fw89 adb usb on` before inserting a USB
+cable. Reconnect the cable if already attached. Run `adb devices -l` on the PC. The phone uses
+one vendor interface (class FF, subclass 42, protocol 01) with the existing two bulk endpoints.
+The phone keeps its disks mounted. USB mass storage is the default again after
+`fw89 adb usb off` and reconnect, or after reboot. Serial and native USB share the physical
+connector. Use the correct cable for each.
+
+The USB controller uses the BSP's development VID and PID (1209:0001). The host must allow
+access to the interface. A PC that cached a disk driver may require driver selection or a
+WinUSB association on Windows. USB/IP emulator tests exercise the descriptors and packets
+directly. Physical host driver installation is separate.
+
+## Bluetooth PAN
+
+Pair the PC and select **Local network** in Settings → Bluetooth as in
+[pan-ssh.md](pan-ssh.md#direct-pc-connection). Provision the host public key once over a
+trusted cable. The following example assumes a single USB device and adb's default key.
+If a key does not exist yet, start the adb server first.
+
+```sh
+adb start-server
+python3 tools/adb_host.py ~/.android/adbkey.pub adb.host
+adb push adb.host /data/fw89var/settings/adb.host
+```
+
+The private key stays on the PC. The phone accepts one host key. Replacing or deleting the
+file changes authorization for subsequent connections. Stop active sessions when revoking access.
+
+Once the PAN has an address, run `fw89 adb pan on` in the on-phone Terminal or debug console.
+Use the address printed by that command. For Local network, run on the PC
+
+```sh
+adb connect 192.168.89.1:5555
+adb -s 192.168.89.1:5555 shell ps
+```
+
+Only the active PAN IPv4 address is bound. Losing that address or running `fw89 adb pan off`
+stops the listener. It accepts one connection at a time. The ADB AUTH challenge is verified
+using Mbed TLS and the provisioned key. The server never enrolls a key supplied over the
+network. Classic ADB authenticates the host and carries plaintext over the paired link.
+Use a trusted, private PAN. Android wireless debugging pairing and TLS are outside this subset.
+
+## Services
+
+Select a device with `adb -s SERIAL` when several are present.
+
+| Command | Behavior |
+|---|---|
+| `adb devices -l` | FW89 and the detected phone model |
+| `adb shell` | Interactive line input, Backspace, Ctrl-C to clear a line, Ctrl-D or exit to leave |
+| `adb shell ps`, `adb shell fw89 help` | NSH and FW89 commands, with separate stderr and status over shell v2 |
+| `adb shell fw89 dmesg -w` | Follow the current RAM log and future lines until disconnect |
+| `adb logcat`, `adb logcat -d` | Follow or dump the same text. No Android buffer selection or tag filtering |
+| `adb exec-out screencap -p > screen.png` | PNG of the RGB565 UI. Hardware-converted video surfaces can be missing |
+| `adb shell input keyevent UP` | Inject one press and release by FW89 key or role. DPAD directions and center also accept Android codes 19–23 |
+| `adb push report.txt /data/report.txt`, `adb pull /data/fw89var/logs/` | Legacy SYNC with absolute phone paths and uncompressed file data. Uploads use a sibling temporary file and rename on completion |
+| `adb forward tcp:8080 tcp:80` | Connect PC port 8080 to the phone's loopback port 80 |
+| `adb reverse tcp:8080 tcp:80` | Listen on the phone's loopback port 8080 for connections to PC port 80. Use --list, --remove or --remove-all to manage reverse listeners |
+| `adb reboot` | Run FW89's restart command on boards supporting it |
+| `adb shell fw89 adb status` | Show USB selection and PAN listener state |
+
+Each connection supports five active streams and three reverse listeners. Each stream waits
+for its own write acknowledgement. Commands run in separate NuttX tasks. A disconnect closes
+their pipes. An already running operation may finish after its client goes away. Interactive
+mode is a line editor, with the [debug console's](debug-console.md) command set. The log
+reader has its own cursor, reports overwritten bytes, and never forces a flash write.
+File metadata, Android apps, package management, Binder and JDWP are outside the protocol subset.
+
+## Tests
+
+The Linux host test uses an isolated adb server and a temporary HOME. Configure with adb on
+PATH and pySerial available to the Python interpreter.
+
+```sh
+cmake -S test/host/adb -B build/adb-host
+cmake --build build/adb-host
+ctest --test-dir build/adb-host --output-on-failure
+```
+
+The `adb` emulator test covers serial and USB. The EL71 and S66 Bluetooth local network test also opens an
+authenticated shell through the emulated PAN. See [testing.md](testing.md).

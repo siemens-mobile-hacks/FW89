@@ -27,7 +27,7 @@ ops = ['fs write /card/a.bin 65536 1', 'fs rm /card/a.bin',
        'fs write /card/d.bin 65536 3', 'fs mv /card/d.bin /card/e.bin',
        'fs ls /card']
 try:
-    rt.boot(name, ROOT / 'build/el71-ram-debug/fw89-el71.bin', 921600, rt.UI_UP['el71'], 240,
+    rt.boot(name, ROOT / 'build/el71-ram/fw89-el71.bin', 921600, rt.UI_UP['el71'], 240,
             failures)
     for op in ops:
         rt.expect(name, f'fw89 {op}', r'fs: (write|mv|rm|ls done|FAIL)[^\r\n]*\r?\n', failures)

@@ -5,7 +5,7 @@ emulator, and how to measure it again.
 
 ## Measurements on the phone
 
-The owner's EL71 (HWID 408, debug image 7bcc2e0d, 208 MHz, GSM off),
+The owner's EL71 (HWID 408, image 7bcc2e0d, 208 MHz, GSM off),
 from the image's own `ui-stats:` lines (one per frame drawn after a key; fields as in
 [sgold-ui-speed.md](sgold-ui-speed.md)). 739 frames: median 68 ms, 90th percentile 155 ms,
 largest 762 ms. Averages by key:
@@ -34,7 +34,7 @@ largest 762 ms. Averages by key:
 
 ## Measurements in the emulator
 
-One replay of the debug image at 208 MHz on the EL71 emulator with the simulated network, the
+One replay of the image at 208 MHz on the EL71 emulator with the simulated network, the
 empty Calendar and the fixed date, theme, status and animation settings at the start of
 [organizer.walk](../../test/emu/organizer.walk). Means of the matching `ui-stats:` frames in
 milliseconds; wait was at most 0.1 ms. The firmware truncates each phase to tenths of a
@@ -51,7 +51,7 @@ millisecond. The emulator is 3–4 times faster than the phone for this code.
 | Next title digits | 4 | 9.2 | 11.1 | 0.6 | 20.9 | 10558 |
 | Settings arrows | 6 | 1.0 | 8.0 | 1.4 | 10.4 | 24336 |
 
-To repeat, use `test/emu/uidemo.py --board el71 --no-build --walk <file>` with a debug build.
+To repeat, use `test/emu/uidemo.py --board el71 --no-build --walk <file>` with a build.
 Copy the initial `cfg` and `status` lines from the organizer walk and add one `key` line per
 key below. Match the serial log's `ui-stats:` lines to the keys and `ui: shown` paths.
 Neither hash nor End produced its own timing line.

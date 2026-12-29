@@ -16,18 +16,16 @@ EEPROM region EEFULL, as the stock firmware saves them ([below](#what-may-be-wri
 ## Building
 
 ```sh
-python3 tools/fw89.py build --board s75 --ram --debug         # with the debug console
-python3 tools/fw89.py build --board s75 --ram                 # release, no console commands
+python3 tools/fw89.py build --board s75 --ram         # with the debug console
 python3 tools/fw89.py build --board s75 --config bare --ram   # bare metal, no flash driver at all
 ```
 
 | Output | What |
 |---|---|
-| `build/<board>-ram-debug/fw89-<board>.bin` | FW89, debug |
-| `build/<board>-ram/fw89-<board>.bin` | FW89, release |
+| `build/<board>-ram/fw89-<board>.bin` | FW89 |
 | `build/<board>-ram/fw89-bare.bin` | `os/bare`: banner, SDRAM test above the image, a heartbeat a second; after 20 it lets the PMIC switch the phone off |
 
-SGOLD phones have a release payload only ([below](#sgold-phones)). A debug payload is 5 to 6 MB.
+SGOLD phones use a smaller payload ([below](#sgold-phones)). A payload is 5 to 6 MB.
 
 The `.bin` has an ARM branch at 0x00, the bsp's `PMB8876` header at 0x04 (load and start address
 0xB0000000, board `siemens-<board>`), FW89's header fields at 0x40 with flags bit 2 (RAM-boot
@@ -43,7 +41,7 @@ Preparation: charger unplugged, battery charged, phone switched off, cable in.
 - **With the bsp's loader**, which needs `third_party/bsp` only:
 
   ```sh
-  third_party/bsp/boot.sh -d /dev/ttyUSB0 --speed 115200 build/s75-ram-debug/fw89-s75.bin
+  third_party/bsp/boot.sh -d /dev/ttyUSB0 --speed 115200 build/s75-ram/fw89-s75.bin
   ```
 
   It prints the phone's output but sends no keys: once FW89 is up, press Ctrl-C and open a terminal
@@ -126,7 +124,7 @@ little-endian 32-bit words except the data bytes.
   on a match acknowledges and starts it at 0xB0000000. A rejection is an empty NAK with sequence
   zero. The host never retries the jump.
 
-An EL71 debug image takes 121 requests and 5.4 MB on the wire, against 1921 and 6.0 MB for
+An EL71 image takes 121 requests and 5.4 MB on the wire, against 1921 and 6.0 MB for
 `boot.sh`.
 
 **Terminal input.** At 1,625,000 baud the phone's eight-byte receive FIFO fills in 49 µs, so the
@@ -424,7 +422,7 @@ Layer 1 and the stack start as in a flash image, with the radio's rails at the s
 transmit without the phone's own IMEI or transmit calibration (`telephony: transmit refused (...)`);
 the phone then camps in limited service and refuses calls.
 
-- For a receive-only session, type `fw89 radio tx off` in a debug build and restart: it counts from
+- For a receive-only session, type `fw89 radio tx off` in a build and restart: it counts from
   the next start.
 - `fw89 radio off` stops layer 1 at once, `fw89 radio on` starts it again; the stack finds the cell
   within about half a minute.
@@ -450,7 +448,7 @@ The calibration is described in [gsm.md](gsm.md#radio-and-calibration).
 ## SGOLD phones
 
 `python3 tools/fw89.py build --board sgold-132x176 --ram` makes
-`build/sgold-132x176-ram/fw89-s66.bin` (`s66/fw89-s66-app.bin` in the kit), a release payload with
+`build/sgold-132x176-ram/fw89-s66.bin` (`s66/fw89-s66-app.bin` in the kit), a RAM payload with
 the reduced set of apps and services listed in [sgold-parity.md](sgold-parity.md).
 It starts on every SGOLD phone FW89 has a board for, and stops on others. The loader measures the
 SDRAM: with 8 MiB it leaves CS1 = A8000041 and SDRMCON = 0087CFFF plus the column width, with 16 MiB

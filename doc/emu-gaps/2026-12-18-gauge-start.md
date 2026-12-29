@@ -23,7 +23,7 @@ mV. To test that start the emulator needs:
 
 ## Minimal reproducer
 
-`fw89 wdt-hang 1000` in a debug image: the emulator exits.
+`fw89 wdt-hang 1000` in an image: the emulator exits.
 
 ## Effect on FW89
 

@@ -24,7 +24,7 @@ uncached burst window is one burst on the bus isn't known; there is no hardware 
 
 ## Minimal reproducer
 
-Time the read of a large file from `/data` in a debug image, with and without
+Time the read of a large file from `/data` in an image, with and without
 `PMB887X_MEMORY_TIMING=1`.
 
 ## Effect on FW89

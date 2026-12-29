@@ -20,6 +20,7 @@
 #include <fw89/canvas.h>
 #include <fw89/fs.h>
 #include <fw89/media.h>
+#include <fw89/runtime.h>
 #include <fw89/ui.h>
 #include <fw89/settings.h>
 #include <fw89/sms.h>
@@ -27,6 +28,8 @@
 #include <fw89/version.h>
 
 #include <audiod/audiod.h>
+#include <audiod/feed.h>
+#include "client_claim.h"
 #include <bus/bus.h>
 #include <platform/paths.h>
 #include <time.h>
@@ -298,8 +301,8 @@ static void test_audio(void) {
 	CHECK_INT(pb.volume, 4);
 	CHECK_INT(fw89_audio_open("/card/a.mp3", 0, true), -ENOSYS);
 	CHECK_INT(fw89_audio_set_eq(FW89_EQ_COUNT), -ERANGE);
-	CHECK_INT(fw89_api_version(), 0x0066);
-	CHECK_INT(FW89_API_VERSION, (0 << 8) | 102);
+	CHECK_INT(fw89_api_version(), 0x0067);
+	CHECK_INT(FW89_API_VERSION, (0 << 8) | 103);
 	fw89_capture *cap = NULL;
 	CHECK_INT(fw89_audio_capture_start(FW89_CAPTURE_RATE, 1000, &cap), -ENOSYS);
 	CHECK_INT(fw89_audio_capture_start(FW89_CAPTURE_RATE_WIDE, 1000, &cap), -ENOSYS);
@@ -430,8 +433,91 @@ static void test_names(void) {
 	CHECK(fw89_same_name("", ""));
 }
 
+/* Claim the service reference before replying, just as audiod does.
+ * The reader can then consume a short sound after the writer has closed. */
+static void *accept_pcm(void *arg) {
+	struct bus *b = arg;
+	struct bus_msg msg;
+	struct audiod_msg request = {0};
+	if (bus_recv(b, &msg, 5000) != (int)sizeof(request.u.feed) || msg.h.type != AUDIOD_REQ_FEED)
+		return NULL;
+	memcpy(&request, msg.data, sizeof(request.u.feed));
+	struct audiod_feed *feed = audiod_claim_feed(request.u.feed.feed);
+	bus_reply(b, &msg, feed ? 0 : -EINVAL, NULL, 0);
+	return feed;
+}
+
+static void test_pcm(struct bus *b) {
+	fw89_pcm *stream = NULL;
+	int16_t samples[16384] = {-32768, 32767, 0, -1};
+	CHECK_INT(fw89_pcm_open(0, 1, &stream), -EINVAL);
+	CHECK_INT(fw89_pcm_open(8000, 3, &stream), -EINVAL);
+	CHECK_INT(fw89_pcm_open(8000, 1, &stream), 0);
+	if (!stream)
+		return;
+	size_t room = fw89_pcm_room(stream);
+	CHECK_INT(fw89_pcm_write(stream, NULL, 1), -EINVAL);
+	CHECK_INT(fw89_pcm_write(stream, samples, 4), 4);
+	CHECK_INT(fw89_pcm_room(stream), room - 4);
+	CHECK_INT(fw89_pcm_queued(stream), 0);
+	pthread_t thread;
+	CHECK_INT(pthread_create(&thread, NULL, accept_pcm, b), 0);
+	CHECK_INT(fw89_pcm_close(stream, true), 0);
+	void *feed = NULL;
+	CHECK_INT(pthread_join(thread, &feed), 0);
+	CHECK(feed != NULL);
+	if (feed) {
+		struct dec_reader reader;
+		uint8_t header[44], expected[44];
+		int16_t received[4];
+		audiod_feed_reader(feed, &reader);
+		audiod_feed_pcm_header(expected, 8000, 1);
+		CHECK_INT(reader.read(reader.ctx, header, sizeof(header)), sizeof(header));
+		CHECK_INT(memcmp(header, expected, sizeof(header)), 0);
+		CHECK_INT(reader.read(reader.ctx, received, sizeof(received)), sizeof(received));
+		CHECK_INT(memcmp(received, samples, sizeof(received)), 0);
+		CHECK_INT(reader.read(reader.ctx, received, sizeof(received)), 0);
+		audiod_feed_unref(feed);
+	}
+
+	CHECK_INT(fw89_pcm_open(44100, 2, &stream), 0);
+	if (!stream)
+		return;
+	room = fw89_pcm_room(stream);
+	CHECK(room > 0 && room <= 8192);
+	CHECK_INT(pthread_create(&thread, NULL, accept_pcm, b), 0);
+	CHECK_INT(fw89_pcm_write(stream, samples, 8192), room);
+	CHECK_INT(pthread_join(thread, &feed), 0);
+	CHECK_INT(fw89_pcm_room(stream), 0);
+	CHECK_INT(fw89_pcm_write(stream, samples, 1), 0);
+	CHECK(feed != NULL);
+	if (feed) {
+		struct dec_reader reader;
+		uint8_t bytes[44];
+		audiod_feed_reader(feed, &reader);
+		CHECK_INT(fw89_pcm_queued(stream), room);
+		CHECK_INT(reader.read(reader.ctx, bytes, 4), 4);
+		CHECK_INT(fw89_pcm_queued(stream), room);
+		CHECK_INT(reader.read(reader.ctx, bytes, 44), 44);
+		CHECK_INT(fw89_pcm_queued(stream), room - 1);
+		CHECK_INT(fw89_pcm_write(stream, samples, 12), 12);
+		CHECK_INT(fw89_pcm_room(stream), 0);
+		audiod_feed_abort(feed);
+		CHECK_INT(fw89_pcm_room(stream), 0);
+		CHECK_INT(fw89_pcm_write(stream, NULL, 0), -EPIPE);
+		CHECK_INT(fw89_pcm_write(stream, samples, 1), -EPIPE);
+		CHECK_INT(fw89_pcm_queued(stream), 0);
+	}
+	CHECK_INT(fw89_pcm_close(stream, false), 0);
+	if (feed)
+		audiod_feed_unref(feed);
+}
+
 /* A beep goes to audiod without waiting for an answer: here audiod never gives one. */
 static void test_beep(void) {
+	fw89_pcm *stream = NULL;
+	CHECK_INT(fw89_pcm_open(44100, 2, &stream), -ENOSYS);
+	CHECK_INT(fw89_audio_tone(440, 100, 4), -ENOSYS);
 	char prefix[24];
 	struct bus_msg msg;
 	struct timespec t0, t1;
@@ -451,6 +537,16 @@ static void test_beep(void) {
 	CHECK_INT(msg.h.type, AUDIOD_REQ_BEEP);
 	CHECK_INT(msg.h.kind, BUS_K_SEND);
 	CHECK_INT(bus_recv(audiod, &msg, 0), -EAGAIN);
+	CHECK_INT(fw89_audio_tone(16384, 100, 4), -ERANGE);
+	CHECK_INT(fw89_audio_tone(440, 100, 4), 0);
+	CHECK_INT(bus_recv(audiod, &msg, 0), (int)sizeof(uint32_t));
+	CHECK_INT(msg.h.type, AUDIOD_REQ_TONE);
+	uint32_t tone;
+	memcpy(&tone, msg.data, sizeof(tone));
+	CHECK_INT(AUDIOD_TONE_FREQ(tone), 440);
+	CHECK_INT(AUDIOD_TONE_MS(tone), 100);
+	CHECK_INT(AUDIOD_TONE_LEVEL(tone), 4);
+	test_pcm(audiod);
 	sdk_port_init(NULL);
 	bus_close(audiod);
 	bus_close(ui);
@@ -571,6 +667,9 @@ int main(int argc, char *argv[]) {
 		fprintf(stderr, "usage: test_sdk WORKDIR\n");
 		return 2;
 	}
+	fw89_code_sync(NULL, 0);
+	uint32_t code = 0;
+	fw89_code_sync(&code, sizeof(code));
 	rm_tree(argv[1]);
 	mkdir(argv[1], 0755);
 	snprintf(settings_dir, sizeof(settings_dir), "%s/settings", argv[1]);

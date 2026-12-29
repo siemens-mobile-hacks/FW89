@@ -34,7 +34,7 @@ with zipfile.ZipFile(root / 'example.zip') as z:
 for i in range(12):
     (root / f'test{i:02d}.txt').write_text('test')
 PY
-python3 tools/fw89.py flash --board el71 --debug --base "$FW89_FULLFLASH_EL71" --out tmp/docfix-test.bin
+python3 tools/fw89.py flash --board el71 --base "$FW89_FULLFLASH_EL71" --out tmp/docfix-test.bin
 python3 tools/emu/emu.py start docfix-card --device siemens-el71 --flash tmp/docfix-test.bin --serial --sdcard tmp/docfix-card
 ```
 

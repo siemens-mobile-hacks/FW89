@@ -206,9 +206,6 @@ endfunction()
 # next, as the image does: the store then writes only the blocks that differ (doc/image-layout.md).
 function(fw89_module_layout module args_out dep_out)
 	set(file "${FW89_ROOT}/sdk/layout/${FW89_BOARD}.${module}.txt")
-	if(CMAKE_BUILD_TYPE STREQUAL "Debug")
-		set(file "${FW89_ROOT}/sdk/layout/${FW89_BOARD}-debug.${module}.txt")
-	endif()
 	set(${args_out} --layout "${file}" --layout-out "${FW89_OUT}/packages/layout/${module}.txt" PARENT_SCOPE)
 	set(dep "${FW89_ROOT}/tools/sdk/layout.py")
 	if(EXISTS "${file}")
@@ -228,12 +225,12 @@ function(fw89_app_package name)
 	set(lib_objs)
 	# The image's build conditions the apps test, as their built-in copies see them: a debug
 	# image's test hooks, the SGOLD phones' folders.
-	set(debug_defs)
-	if(CMAKE_BUILD_TYPE STREQUAL "Debug")
-		list(APPEND debug_defs -DFW89_DEBUG=1)
+	set(app_defs)
+	if(FW89_DIAGNOSTICS)
+		list(APPEND app_defs -DFW89_DIAGNOSTICS=1)
 	endif()
 	if(FW89_SGOLD_FULL)
-		list(APPEND debug_defs -DFW89_SGOLD_FULL=1)
+		list(APPEND app_defs -DFW89_SGOLD_FULL=1)
 	endif()
 	foreach(lib IN LISTS P_LIBS)
 		# Modules are ARM code; the image's own code may be Thumb.
@@ -250,7 +247,7 @@ function(fw89_app_package name)
 		add_custom_command(OUTPUT "${obj}"
 			COMMAND "${CMAKE_COMMAND}" -E make_directory "${dir}/obj/${name}"
 			COMMAND ${FW89_PYTHON} "${FW89_ROOT}/tools/sdk/fw89pkg.py" cc --sdk "${FW89_OUT}/sdk"
-				-Wall -Wextra -Werror ${debug_defs} "-I${CMAKE_CURRENT_BINARY_DIR}" -MD -MF "${obj}.d" -c "${CMAKE_CURRENT_SOURCE_DIR}/${src}"
+				-Wall -Wextra -Werror ${app_defs} "-I${CMAKE_CURRENT_BINARY_DIR}" -MD -MF "${obj}.d" -c "${CMAKE_CURRENT_SOURCE_DIR}/${src}"
 				-o "${obj}"
 			DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/${src}" ${generated} "${FW89_OUT}/sdk/include.stamp"
 				"${FW89_ROOT}/tools/sdk/fw89pkg.py"
@@ -353,8 +350,8 @@ if(FW89_VIDEO_ENGINE_PACKAGE)
 	set(dir "${FW89_OUT}/packages")
 	set(elf "${dir}/obj/video/videoengine.so")
 	set(engine_defs)
-	if(CMAKE_BUILD_TYPE STREQUAL "Debug")
-		set(engine_defs -DFW89_DEBUG=1)
+	if(FW89_DIAGNOSTICS)
+		set(engine_defs -DFW89_DIAGNOSTICS=1)
 	endif()
 	foreach(lib fw89_video fw89_video_names fw89_codec_tremor fw89_codec_opus)
 		target_compile_options(${lib} PRIVATE -marm)
@@ -512,6 +509,7 @@ add_library(fw89_sdk_impl STATIC
 	"${exports_c}"
 	src/api_table.c
 	src/audio.c
+	src/pcm.c
 	src/cell.c
 	src/contacts.c
 	src/bluetooth.c

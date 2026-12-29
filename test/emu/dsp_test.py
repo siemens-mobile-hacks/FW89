@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: MIT
 """Acceptance run of the DSP manager and PCM output (doc/dsp-manager.md).
 
-For one board: builds FW89's debug image, makes a flash from the user's fullflash and runs
+For one board: builds FW89's image, makes a flash from the user's fullflash and runs
   - tone: "fw89 tone 440 3" captured as WAV: 440 Hz +-1 %, 3 s +-50 ms, no dropout over 5 ms
     (tools/emu/audio.py tone_spans); "fw89 dsp-info" shows the accepted stream and no pipe
     errors. EL71 only: two more tones at steps 8 and 10, whose levels must differ by the
@@ -318,9 +318,9 @@ def main():
     base = a.base or os.environ.get(f'FW89_FULLFLASH_{a.board.upper()}')
     if not base:
         sys.exit(f'dsp_test: set FW89_FULLFLASH_{a.board.upper()} or --base')
-    out = ROOT / 'build' / f'{a.board}-debug'
+    out = ROOT / 'build' / a.board
     if not a.no_build:
-        run([sys.executable, str(ROOT / 'tools/fw89.py'), 'build', '--board', a.board, '--debug'])
+        run([sys.executable, str(ROOT / 'tools/fw89.py'), 'build', '--board', a.board])
     flash = out / 'flash-test-dsp.bin'
     run([FW89IMG, 'build-flash', '--flashmap', out / 'gen/flashmap.json',
          '--base', str(Path(base).resolve()), '--image', out / f'fw89-{a.board}.img',

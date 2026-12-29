@@ -2,8 +2,8 @@
 # SPDX-License-Identifier: MIT
 """/app's files are packages again (D111, "Reading /app"), in the emulator.
 
-Builds build/<board>-debug/ (unless --no-build) and boots it with its default packages, a clip
-and a sound in /data. For every default package (build/<gen>-debug/packages), its file in /app is
+Builds build/<board>/ (unless --no-build) and boots it with its default packages, a clip
+and a sound in /data. For every default package (build/<gen>/packages), its file in /app is
 /app/packages/<name>.pkg89 for a .pkg89 as built, /app/bin/<name>.elf or /app/lib/<name>.so
 for a lone module:
   sum:      "fw89 card sum" of it, and /app/packages/<name>.pkg89 is there for every package;
@@ -19,7 +19,7 @@ for a lone module:
             the Java VM runs HelloCLDC to its end; the CJK font opens again.
 No assertion or unclaimed fault. The log is kept as build/check/reemit-<board>/serial.log.
 
-On the S66 (a release image: no debug commands, and the clean S66's /data has under 0.5 MB
+On the S66 (the clean phone’s /data has under 0.5 MB
 free) the Apps folder is read over OBEX only: every package pulled is the build's.
 
   test/emu/reemit_test.py --board el71|s75|s66 [--name NAME] [--no-build]
@@ -48,7 +48,7 @@ import image_files  # noqa: E402
 from test_appstore import AppStore  # noqa: E402
 
 ANSI = re.compile(r'\x1b\[[0-9;]*m')
-GEN = {'el71': 'sgold2-240x320-debug', 's75': 'sgold2-132x176-debug', 's66': 'sgold-132x176'}
+GEN = {'el71': 'sgold2-240x320', 's75': 'sgold2-132x176', 's66': 'sgold-132x176'}
 BAD = re.compile(r'assert|unclaimed|PANIC|up_assert|wdt: .*(missed|late|ran out)')
 SIEOBEX = Path(os.environ.get('FW89_SIEOBEX', '/workspace/sieobex')) / 'dist/index.js'
 
@@ -172,9 +172,9 @@ def main():
         key('soft_right', 1)
         return bool(found)
 
-    # The S66 image is a release build (no debug commands): there the Apps folder is read over
+    # On the S66 the Apps folder is read over
     # OBEX only (Files can't be driven, and the clean S66's /data has under 0.5 MB free).
-    debug = board != 's66'
+    sgold2 = board != 's66'
     obex_span = []
 
     def obex(pkgs, where, sums):
@@ -226,12 +226,11 @@ def main():
         time.sleep(1)
         obex_span.append(mark())
 
-    if not a.no_build and not run([PY, 'tools/fw89.py', 'build', '--board', board] +
-                                  (['--debug'] if debug else [])):
+    if not a.no_build and not run([PY, 'tools/fw89.py', 'build', '--board', board]):
         sys.exit(f'FAIL {board}: reemit: the build failed')
     packages = ROOT / f'build/{GEN[board]}/packages'
     pkgs = image_files.default_packages(packages)
-    roles = tomllib.loads((ROOT / f'boards/{board}.toml').read_text())['keys'] if debug else {}
+    roles = tomllib.loads((ROOT / f'boards/{board}.toml').read_text())['keys'] if sgold2 else {}
     keys = {role: QEMU_KEYS[roles[role]] for role in roles if role in ('center', 'soft_left',
                                                                       'soft_right', 'app_switcher', 'end')}
     keys['hash'] = QEMU_KEYS['HASH']
@@ -248,16 +247,16 @@ def main():
     tc = AppStore('test_reemit')
     try:
         if not run([PY, 'tools/fw89.py', 'flash', '--board', board, '--out', flash] +
-                   (['--debug', '--data-dir', data, '--no-samples'] if debug else [])):
+                   (['--data-dir', data, '--no-samples'] if sgold2 else [])):
             sys.exit(f'FAIL {board}: reemit: the flash failed')
         emu('start', name, '--device', f'siemens-{board}', '--flash', flash, '--serial', '--rw',
             '--sim', 'none')
         try:
-            check(emu('serial', name, '--expect', 'input: END released' if debug
+            check(emu('serial', name, '--expect', 'input: END released' if sgold2
                       else r'store: \d+ modules', '--timeout', '200'), 'boots')
-            time.sleep(3 if debug else 20)
+            time.sleep(3 if sgold2 else 20)
             where, sums = {}, {}
-            if not debug:
+            if not sgold2:
                 for f in pkgs:
                     where[f.name] = home(f)
                     sums[f.name] = None

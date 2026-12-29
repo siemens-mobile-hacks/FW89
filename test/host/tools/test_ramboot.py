@@ -89,7 +89,7 @@ class Mkram(unittest.TestCase):
         code = bytes(0x100) + b'\x01\x02\x03\x04' * 4
         data = b'\xAA' * 8
         p = mkram.make_payload(elf([(0xA8000000, code), (0xA8000200, data)]), 's75',
-                               debug=True, git_id=0x12345678)
+                               git_id=0x12345678)
         self.assertEqual(len(p), 0x208 + imgcrc.COPIES * imgcrc.table_size(0x208))
         self.assertEqual(struct.unpack_from('<I', p, 0)[0], 0xEA00003E)  # b 0x100
         # The bsp host's header (third_party/bsp/host/src/header.ts): offset 4, no CJKT at 0x3C.
@@ -100,7 +100,7 @@ class Mkram(unittest.TestCase):
         self.assertNotEqual(p[0x3C:0x40], b'CJKT')
         self.assertEqual(p[0x40:0x44], b'FW89')
         self.assertEqual(struct.unpack_from('<I', p, 0x4C)[0], 0x12345678)
-        self.assertEqual(struct.unpack_from('<H', p, 0x50)[0], mkram.FLAG_RAM | mkram.FLAG_DEBUG)
+        self.assertEqual(struct.unpack_from('<H', p, 0x50)[0], mkram.FLAG_RAM)
         self.assertEqual(p[0x54:0x5C].rstrip(b'\0'), b's75')
         self.assertEqual(struct.unpack_from('<I', p, 0x5C)[0], len(p))
         zeroed = bytearray(p)

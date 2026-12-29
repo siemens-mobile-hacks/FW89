@@ -37,7 +37,7 @@ struct session {
 /* The terminal screen, for Files' "run:" and the debug command; the sessions whose
    screen went while their program was still stopping. */
 static fw89_screen *term_screen;
-#ifdef FW89_DEBUG
+#ifdef FW89_DIAGNOSTICS
 static bool mirror;
 #endif
 static struct session *orphans;
@@ -58,10 +58,10 @@ static const struct command {
         CMD(now, 0, 0, ""), CMD(vol, 0, 1, "[0-15]"), CMD(clear, 0, 0, ""), CMD(exit, 0, 0, ""),
         CMD(fw89, 0, ARGS - 1, "[command ...]"), {0}};
 
-/* In debug builds, "fw89 terminal mirror" copies the output to the console for the tests. */
+/* In application builds, "fw89 terminal mirror" copies the output to the console for the tests. */
 static void out(fw89_screen *s, const char *text) {
 	fw89_term_print(s, text);
-#ifdef FW89_DEBUG
+#ifdef FW89_DIAGNOSTICS
 	for (const char *line = text; mirror && *line;) {
 		size_t n = strcspn(line, "\n");
 		printf("terminal| %.*s\n", (int)n, line);
@@ -850,7 +850,7 @@ static void open_arg(fw89_app *app, const char *arg) {
 	run_program(term_screen, 1, argv);
 }
 
-#ifdef FW89_DEBUG
+#ifdef FW89_DIAGNOSTICS
 /* "fw89 terminal mirror|type WORDS...|ctrl-c" for the emulator tests (test/emu/programs_test.py). */
 static int command(fw89_app *app, int argc, char *argv[]) {
 	(void)app;
@@ -885,7 +885,7 @@ const struct fw89_app_def fw89_app_terminal = {.id = "terminal",
         .icon = FW89_ICON_CARET_RIGHT,
         .create = create,
         .open = open_arg,
-#ifdef FW89_DEBUG
+#ifdef FW89_DIAGNOSTICS
         .command = command,
 #endif
 };

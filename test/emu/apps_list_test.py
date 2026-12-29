@@ -9,7 +9,7 @@ the phone"): games on /data and on a card, opened right after a start and change
     in place, and the row in focus stays the same program at the same place;
   - the card pulled and put back, without reading its .jad files again;
   - a damaged file of the list is made again, never shown.
-The debug image prints each build of Apps' list ("apps: built R rows, J Java") and each check of
+The image prints each build of Apps' list ("apps: built R rows, J Java") and each check of
 the folders ("jars: /data N programs, R read, T ms").
 
   test/emu/apps_list_test.py --board el71|s75 [--base FLASH] [--name N] [--no-build]
@@ -86,7 +86,7 @@ def make(a, base, work, games, card_games, title='Game', icon=ICON):
         game(data, n, f'{title} {n:03d}', icon)
     (work / 'data' / 'other.jad').write_text('MIDlet-Name: Another name\r\n')
     flash, card = work / 'flash.bin', None
-    uidemo.run([sys.executable, ROOT / 'tools/fw89.py', 'flash', '--board', a.board, '--debug',
+    uidemo.run([sys.executable, ROOT / 'tools/fw89.py', 'flash', '--board', a.board,
                 '--data-dir', work / 'data', '--no-samples', '--base', Path(base).resolve(),
                 '--out', flash])
     if card_games:
@@ -259,8 +259,8 @@ def main():
     if not base:
         sys.exit(f'apps_list_test: set FW89_FULLFLASH_{a.board.upper()} or --base')
     if not a.no_build:
-        uidemo.run([sys.executable, ROOT / 'tools/fw89.py', 'build', '--board', a.board, '--debug'])
-    work = ROOT / 'build' / f'{a.board}-debug' / f'{name}-work'
+        uidemo.run([sys.executable, ROOT / 'tools/fw89.py', 'build', '--board', a.board])
+    work = ROOT / 'build' / a.board / f'{name}-work'
     if a.bench:
         bench(a, base, name, work)
         return

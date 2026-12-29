@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
-"""FFmpeg's second package, ffmpeg-extra (doc/video.md "Two packages"), in the emulator's debug image.
+"""FFmpeg's second package, ffmpeg-extra (doc/video.md "Two packages"), in the emulator's image.
 
   missing:   H.264 with AAC plays, H.264 with AC-3 plays without sound, HEVC doesn't open (-ELIBACC).
   old:       an ffmpeg-extra for another build of ffmpeg isn't installed, and HEVC still doesn't open.
@@ -121,10 +121,9 @@ def main():
         ok = got and (got[1] == err if err else not got[1] and got[2] > 8 and got[3] == sound)
         check(ok, f'{what}: {file} ({got})')
 
-    if not a.no_build and not run([PY, 'tools/fw89.py', 'build', '--board', GEN[board] if sgold else board,
-                                   '--debug']):
+    if not a.no_build and not run([PY, 'tools/fw89.py', 'build', '--board', GEN[board] if sgold else board]):
         sys.exit(f'FAIL {board}: video-extra: the build failed')
-    build = ROOT / f'build/{GEN[board]}-debug'
+    build = ROOT / f'build/{GEN[board]}'
     tmp = Path(tempfile.mkdtemp(prefix='video-extra-', dir=ROOT / 'tmp'))
     data = tmp / 'data'
     (data / 'v').mkdir(parents=True)
@@ -149,9 +148,9 @@ def main():
             image = build / 'fw89-sgold-132x176.img'
             package('s66', bytes(with_files(tmp, Path(os.environ['FW89_FULLFLASH_S66']).read_bytes(), data)),
                     image.read_bytes(), flash)
-            fw89.write_sgold_apps(image, flash, None, [p for p in fw89.default_packages('sgold-132x176', True)
+            fw89.write_sgold_apps(image, flash, None, [p for p in fw89.default_packages('sgold-132x176')
                                                        if Path(p).stem != 'agave'])
-        elif not run([PY, 'tools/fw89.py', 'flash', '--board', board, '--debug', '--data-dir', data,
+        elif not run([PY, 'tools/fw89.py', 'flash', '--board', board, '--data-dir', data,
                       '--no-samples', '--out', flash]):
             sys.exit(f'FAIL {board}: video-extra: the flash failed')
         emu('start', name, '--device', f'siemens-{board}', '--flash', flash, '--serial', '--rw', '--sim', 'none')

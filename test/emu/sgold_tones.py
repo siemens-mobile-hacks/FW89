@@ -5,7 +5,7 @@ on SGOLD").
 
   test/emu/sgold_tones.py --board s66 [--phone cx75] --name N [--no-build]
 
-Installs the debug image on a copy of the phone's fullflash ($FW89_FULLFLASH_<PHONE>) and plays a tone of
+Installs the image on a copy of the phone's fullflash ($FW89_FULLFLASH_<PHONE>) and plays a tone of
 the stock's with the generator at two volumes. The DSP commands and PMIC writes must be the phone's
 own routing script's for a tone on the loudspeaker (tools/re/sgold_call_trace.py), the notes' blocks those of the
 tone's words with the script's level words, and the note must be in the sound output. Then the ringer's targets
@@ -78,8 +78,8 @@ def main():
         print(f'skipped: FW89_FULLFLASH_{a.phone.upper()} not set')
         sys.exit(77)
     if not a.no_build:
-        run(sys.executable, 'tools/fw89.py', 'build', '--board', 'sgold-132x176', '--debug')
-    image = (ROOT / 'build/sgold-132x176-debug/fw89-sgold-132x176.img').read_bytes()
+        run(sys.executable, 'tools/fw89.py', 'build', '--board', 'sgold-132x176')
+    image = (ROOT / 'build/sgold-132x176/fw89-sgold-132x176.img').read_bytes()
     stock = Path(base).read_bytes()
     audio.tones(stock)
     script = audio_scripts.phone_script(audio_scripts.find_sgold_scripts(stock), routes.TYPES[a.phone])

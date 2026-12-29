@@ -63,7 +63,7 @@ def header(name, count, state):
 def cut_newsgold(board, flash):
     """FFS_1 (/cache): three blocks formatted and empty, the fourth's header at FC, the rest
     erased: a format a cut of power stopped on its fifth block's way."""
-    m = json.loads((ROOT / 'build' / f'{board}-debug' / 'gen/flashmap.json').read_bytes())
+    m = json.loads((ROOT / 'build' / board / 'gen/flashmap.json').read_bytes())
     v = next(v for v in m['stock_ffs'] if v['mount'] == '/cache')
     block, start = m['flash']['block'], v['start'] - m['flash']['base']
     elka = board == 'el71'
@@ -214,8 +214,7 @@ def main():
         if a.board == 's66':
             run([sys.executable, str(ROOT / 'tools/fw89.py'), 'build', '--board', 'sgold-132x176'])
         else:
-            run([sys.executable, str(ROOT / 'tools/fw89.py'), 'build', '--board', a.board,
-                 '--debug'])
+            run([sys.executable, str(ROOT / 'tools/fw89.py'), 'build', '--board', a.board])
     name = a.name or f'cut-format-{a.board}'
     out = Path(a.shots)
     out.mkdir(parents=True, exist_ok=True)

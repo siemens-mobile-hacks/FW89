@@ -10,8 +10,8 @@
  * Neither the IMEI nor the Bluetooth address can be worked out from them. False: none. */
 bool platform_usb_serial(char serial[PLATFORM_USB_SERIAL_SIZE]);
 
-/* Single USB worker. A reset invalidates all transfers of the current command. serial may be NULL and
- * must stay valid until usb_stop(). */
+/* Single USB worker. A reset invalidates all transfers of the current command. serial may be NULL
+ * and must stay valid until usb_stop(). Zero units selects the debug bridge instead of disks. */
 bool usb_start(unsigned units, const char *serial);
 void usb_stop(void);
 bool usb_configured(void);

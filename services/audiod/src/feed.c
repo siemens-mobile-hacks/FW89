@@ -125,10 +125,18 @@ size_t audiod_feed_room(struct audiod_feed *f) {
 }
 
 size_t audiod_feed_queued(struct audiod_feed *f) {
+	size_t bytes;
+	audiod_feed_pending(f, 0, &bytes);
+	return bytes;
+}
+
+int audiod_feed_pending(struct audiod_feed *f, size_t header, size_t *bytes) {
 	pthread_mutex_lock(&f->mu);
-	size_t n = f->wr > f->pos ? (size_t)(f->wr - f->pos) : 0;
+	uint64_t pos = f->pos > header ? f->pos : header;
+	*bytes = f->wr > pos ? (size_t)(f->wr - pos) : 0;
+	int rc = f->aborted ? -EPIPE : 0;
 	pthread_mutex_unlock(&f->mu);
-	return n;
+	return rc;
 }
 
 static void set_flag(struct audiod_feed *f, bool *flag) {

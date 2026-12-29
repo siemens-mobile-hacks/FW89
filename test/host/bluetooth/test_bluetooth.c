@@ -1138,8 +1138,8 @@ static unsigned good_link(unsigned seconds) {
 	return last;
 }
 
-static void start_sbc_clock(void) {
-	const uint8_t config[] = {0,3,4,8,1,0,7,6,0,0,0x21,0x15,2,53};
+static void start_sbc_clock(unsigned minimum) {
+	const uint8_t config[] = {0,3,4,8,1,0,7,6,0,0,0x21,0x15,minimum,53};
 	uint8_t out[672];
 	packet_ms = 10000;
 	assert(avdtp_command(config, sizeof(config), out, false) == 2);
@@ -1161,19 +1161,20 @@ static void congested(unsigned packets, unsigned ms, unsigned waited, unsigned p
 	const int16_t pcm[1536] = {0};
 	uint8_t out[672];
 	unsigned start = packet_ms;
+	unsigned span = ms < 500 ? ms : 500;
 	for (unsigned i = 0; i < packets; i++) {
 		assert(avdtp_packet(out, sizeof(out)) > 15 && out[15] == pool);
 		assert(!bt_audio_write(pcm, out[12] * 256));
-		packet_ms = start + (i + 1) * 500 / packets;
+		packet_ms = start + (i + 1) * span / packets;
 	}
-	packet_ms = start + ms; /* no packet available between 500 ms and the decision */
+	packet_ms = start + ms; /* no more packets after the first 500 ms */
 	avdtp_starved(waited * 1000);
 }
 
 /* At 44.1 kHz, 56 three-frame packets carry 487 ms of sound. */
 static void test_brief_delay(void) {
 	uint8_t out[672];
-	start_sbc_clock();
+	start_sbc_clock(2);
 	fill_queue();
 	congested(56, 500, 260, 47);
 	assert(avdtp_packet(out, sizeof(out)) > 15 && out[15] == 47 && bitrate() == 295);
@@ -1193,7 +1194,7 @@ static void test_brief_delay(void) {
 }
 
 /* A packet at a time, at the rate of the sound. */
-static unsigned flowing(unsigned ms) {
+static unsigned flowing(unsigned ms, unsigned idle_percent) {
 	uint8_t out[672] = {0};
 	const int16_t pcm[1536] = {0};
 	unsigned start = packet_ms, frames = 0;
@@ -1204,21 +1205,45 @@ static unsigned flowing(unsigned ms) {
 		assert(avdtp_packet(out, sizeof(out)) > 15);
 		frames += out[12];
 		assert(!bt_audio_write(pcm, out[12] * 256));
-		packet_ms = start + frames * 128 * 1000 / 44100;
+		unsigned next = start + frames * 128 * 1000 / 44100;
+		avdtp_idle((next - packet_ms) * 10 * idle_percent);
+		packet_ms = next;
 	}
 	return out[15];
 }
 
+/* The E71 delivered only 28 five-frame packets in 550 ms after trying 25.
+ * The last 5.36 s then had no wait at all, but stayed at 20. */
+static void test_recovery_after_retry(void) {
+	uint8_t out[672];
+	start_sbc_clock(2);
+	fill_queue();
+	congested(44, 500, 423, 47);
+	congested(33, 500, 423, 33);
+	congested(33, 560, 489, 25);
+	assert(avdtp_packet(out, sizeof(out)) > 15 && out[15] == 20);
+	unsigned pool = 20;
+	for (unsigned i = 0; i < 35 && pool == 20; i++)
+		pool = flowing(100, 0);
+	assert(pool == 25);
+	fill_queue();
+	congested(28, 550, 458, 25);
+	assert(avdtp_packet(out, sizeof(out)) > 15 && out[15] == 20);
+	assert(flowing(5360, 0) == 47 && bitrate() == 295);
+	avdtp_reset();
+	packet_ms = 0;
+}
+
 static void test_rate_recovery(void) {
 	uint8_t out[672];
-	start_sbc_clock();
+	start_sbc_clock(2);
 	fill_queue();
 	/* The last two intervals reproduce the 44.1 kHz headset trace. */
 	congested(44, 500, 423, 47);
 	congested(33, 500, 423, 33);
 	congested(33, 560, 489, 25);
 	assert(avdtp_packet(out, sizeof(out)) > 15 && out[15] == 20);
-	assert(flowing(9910) == 47 && bitrate() == 295);
+	assert(flowing(4000, 0) == 47 && bitrate() == 295);
 
 	/* The top rate fails soon after a probe. Keep its backoff, but let
 	 * the stronger link return from 25 to 33 without that penalty. */
@@ -1226,10 +1251,61 @@ static void test_rate_recovery(void) {
 	congested(44, 500, 423, 47);
 	congested(33, 500, 423, 33);
 	assert(avdtp_packet(out, sizeof(out)) > 15 && out[15] == 25);
-	assert(flowing(9900) == 33);
-	assert(flowing(19000) == 33);
-	assert(flowing(5000) == 47);
+	assert(flowing(1500, 0) == 33);
+	/* A failed probe still gets 30 s of backoff without evidence of recovery. */
+	packet_ms += 29000;
+	assert(flowing(100, 0) == 33);
+	packet_ms += 1000;
+	assert(flowing(100, 0) == 47);
 	avdtp_reset();
+	packet_ms = 0;
+}
+
+static void test_controller_capacity(void) {
+	uint8_t out[672];
+	/* Two late returns on restart accounted for 282 of 300 ms. Nine packets
+	 * carried only 78 ms, yet the following packets caught up at full rate. */
+	start_sbc_clock(2);
+	fill_queue();
+	congested(6, 140, 130, 47);
+	congested(3, 160, 152, 47);
+	assert(avdtp_packet(out, sizeof(out)) > 15 && out[15] == 47);
+	assert(flowing(700, 50) == 47);
+	avdtp_reset();
+
+	/* The same shortfall spread across many waits needs an early downshift. */
+	start_sbc_clock(2);
+	fill_queue();
+	congested(9, 300, 0, 47);
+	for (unsigned i = 0; i < 6; i++)
+		avdtp_starved(47000);
+	assert(avdtp_packet(out, sizeof(out)) > 15 && out[15] == 20);
+	avdtp_reset();
+
+	/* Same 217 ms of sound in 510 ms, but one late completion only costs one step. */
+	start_sbc_clock(2);
+	fill_queue();
+	congested(25, 510, 453, 47);
+	assert(avdtp_packet(out, sizeof(out)) > 15 && out[15] == 33);
+	assert(flowing(700, 10) == 33); /* less than the extra quarter needed */
+	assert(flowing(700, 50) == 47);
+	avdtp_reset();
+
+	/* Repeated waits in the E71 log, longest 139 ms. At 49 packets/s even
+	 * five frames each would fall short. Respect a stricter sink minimum. */
+	static const unsigned cases[][2] = {{2, 20}, {30, 33}};
+	for (unsigned i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+		start_sbc_clock(cases[i][0]);
+		fill_queue();
+		congested(25, 510, 0, 47);
+		avdtp_starved(139000);
+		avdtp_starved(120000);
+		avdtp_starved(100000);
+		avdtp_starved(94000);
+		assert(avdtp_packet(out, sizeof(out)) > 15 && out[15] == cases[i][1]);
+		assert(flowing(2000, 50) == 47);
+		avdtp_reset();
+	}
 	packet_ms = 0;
 }
 
@@ -2135,7 +2211,9 @@ int main(void) {
 	test_player_status();
 	test_song();
 	test_brief_delay();
+	test_recovery_after_retry();
 	test_rate_recovery();
+	test_controller_capacity();
 	test_slow_link();
 	test_audio_turn();
 	setbuf(stdout, NULL);

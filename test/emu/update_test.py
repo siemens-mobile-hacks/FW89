@@ -4,7 +4,7 @@
 image with one string changed, which the next start prints, and bytes in its last erase block's
 padding. Files opens it, the dialog's left key installs it, and FW89 starts again from it.
 
-  --case card      the debug flash image, the update on the memory card, too large for the updater
+  --case card      the flash image, the update on the memory card, too large for the updater
                    to keep in RAM (a stored file in the zip that the manifest doesn't use)
   --case data      the same with an ordinary update in /data
   --case dyb       (S75, C81) as data, on the Spansion flash with every sector's DYB set: each written
@@ -69,7 +69,7 @@ class Test:
         self.left = QEMU_KEYS[roles['soft_left']]
         self.right = QEMU_KEYS[roles['soft_right']]
         self.down = QEMU_KEYS[roles['down']]
-        self.core = next((ROOT / f'build/{a.board}-debug').glob('FW89_*_From_0008.bin')).read_bytes()
+        self.core = next((ROOT / f'build/{a.board}').glob('FW89_*_From_0008.bin')).read_bytes()
 
     def run(self, *cmd):
         print('+', *cmd, flush=True)
@@ -152,7 +152,7 @@ class Test:
         self.wait(r'input: END released', 0, 150, 'the first start')
 
     def start_ram(self, base, card):
-        payload = ROOT / f'build/{self.board}-ram-debug/fw89-{self.board}.bin'
+        payload = ROOT / f'build/{self.board}-ram/fw89-{self.board}.bin'
         args = ['--sdcard', card] if card else []
         self.emu('start', self.name, '--device', f'siemens-{self.board}', '--flash', base, '--rw',
                  '--serial', '--wait-serial', *args)
@@ -245,7 +245,7 @@ class Test:
             other[0x54:0x5C] = b'99x99\0\0\0'
             self.make(folder / 'other.upd89', [(FW, bytes(other))])
         flash = self.out / 'flash.bin'
-        if not self.run(PY, 'tools/fw89.py', 'flash', '--board', self.board, '--debug', '--data-dir',
+        if not self.run(PY, 'tools/fw89.py', 'flash', '--board', self.board, '--data-dir',
                         data, '--no-samples', '--out', flash):
             raise Failed('the flash was not made')
         before = flash.read_bytes()
@@ -364,7 +364,7 @@ def main():
     if not a.no_build:
         for ram in ([], ['--ram'])[:2 if a.case.startswith('ram') else 1]:
             subprocess.run([PY, 'tools/fw89.py', 'build', '--board',
-                            'sgold-132x176' if sgold else a.board, '--debug', *ram],
+                            'sgold-132x176' if sgold else a.board, *ram],
                            cwd=ROOT, check=True)
     if sgold:
         from sgold_update import sgold_test

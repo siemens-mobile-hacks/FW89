@@ -11,7 +11,7 @@ images is in [development.md](development.md), the console the tests talk to in
 changed and run the one or two tests that cover the change, nothing longer than a few minutes:
 
 ```sh
-python3 tools/fw89.py build --board el71 --debug                      # the image (about a minute)
+python3 tools/fw89.py build --board el71                      # the image (about a minute)
 python3 test/emu/settings_test.py --board el71 --no-build             # one test, directly
 CHECK_TESTS="settings idle" CHECK_BOARDS=el71 scripts/check.sh build emu   # or through check.sh
 ```
@@ -53,7 +53,7 @@ anyway.
 |---|---|---|
 | `CHECK_FULL` | the emulator tier's level: unset, `1` or `all` (above) | unset |
 | `CHECK_BOARDS` | the phones of the build and emulator tiers: el71 e71 s75 s68 c81 and the SGOLD image's s66 s65 sp65 cx65 cx70 m65 c65 c6v c72 sl65 c75 me75 cf75 cx75 m75 sk65 | the level's; with `CHECK_TESTS` the five main phones |
-| `CHECK_TESTS` | only these emulator tests (space or comma separated); the build tier and `emu_prepare` then make only what they need (`NEEDED_BY` in check.sh: most need only the debug image) | all |
+| `CHECK_TESTS` | only these emulator tests (space or comma separated); the build tier and `emu_prepare` then make only what they need (`NEEDED_BY` in check.sh: most need only the image) | all |
 | `CHECK_JOBS` | builds, host tests and emulator tests at once | half the cores |
 | `CHECK_EMU_JOBS` | emulator tests at once | `CHECK_JOBS` if set, else three quarters of the cores |
 | `CHECK_ALONE_JOBS` | `--alone` tests at once | an eighth of the cores |
@@ -68,7 +68,7 @@ wall-clock time. The script exits non-zero if any tier fails.
 | Tier | What |
 |---|---|
 | `lint` | `scripts/lint.py` over the repository, then its self-tests |
-| `build` | for each board the bare-metal image, the NSH image, FW89's image in release and debug and the RAM-boot payloads (bare and debug), all at the same time (with `CHECK_TESTS`, those the tests need); logs in `build/check-build-<board>-<what>.log`. Skipped without `arm-none-eabi-gcc` or fw89img's dependencies |
+| `build` | for each board the bare-metal image, the NSH image, FW89's image and the RAM-boot payloads (bare and FW89), all at the same time (with `CHECK_TESTS`, those the tests need); logs in `build/check-build-<board>-<what>.log`. Skipped without `arm-none-eabi-gcc` or fw89img's dependencies |
 | `host` | ctest over `test/host/` (`cmake -S test/host -B build/host`, `cmake --build build/host`, then `ctest -j`); in a run of every tier it runs alongside the build tier (its output, `build/check-host.log`, follows the build's). After ctest, `scripts/coverage.py` reports the line coverage of `lib/` (gcov; target 80 %) |
 | `emu` | on each board whose `FW89_FULLFLASH_<BOARD>` is set, the level's tests of the table `emu_tests` in `scripts/check.sh`, in parallel after a preparation step; logs in `build/check-emu-<board>-<name>.log` |
 

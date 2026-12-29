@@ -41,7 +41,10 @@ int platform_bt_read(uint8_t *data, size_t size) { (void)data, (void)size; retur
 void platform_bt_wait(size_t count, unsigned ms) { (void)count, (void)ms; }
 void platform_bt_wait_idle(size_t count, unsigned ms) { (void)count, (void)ms; }
 void platform_bt_wait_sound(size_t count, unsigned ms) { (void)count, (void)ms; }
+static uint64_t clock_us;
 uint64_t cpu_time_us(void) {
+	if (clock_us)
+		return clock_us;
 	struct timespec t;
 	clock_gettime(CLOCK_MONOTONIC, &t);
 	return (uint64_t)t.tv_sec * 1000000u + t.tv_nsec / 1000u;
@@ -376,6 +379,40 @@ static void test_speaker_calls(void) {
 	flush(l);
 	assert(!channel_data(l, CID + 1, (uint8_t[]){0, 1}, 2) && l->control_size == 4);
 	request.calling = false;
+	free(l);
+}
+
+/* The controller batches two completions. Only the time after it returns
+ * the last buffer counts as spare capacity, even across a timer wrap. */
+static void test_media_credits(void) {
+	struct link *l = online(BT_HEADPHONES);
+	stream_started(l);
+	l->audio_since = tick();
+	l->credits = CREDITS - 3;
+	clock_us = UINT32_MAX - 1000;
+	assert(!event(l, 19, (uint8_t[]){1, 1, 0, 1, 0}, 5));
+	assert(!event(l, 19, (uint8_t[]){1, 2, 0, 2, 0}, 5));
+	assert(l->credits == CREDITS - 2 && !l->empty_at);
+	assert(!event(l, 19, (uint8_t[]){1, 1, 0, 2, 0}, 5));
+	assert(l->credits == CREDITS && l->empty_at == (uint32_t)clock_us);
+	clock_us += 4000;
+	l->media_packet = true;
+	l->total = 100;
+	assert(!transmit(l) && l->empty_us == 4000 && !l->empty_at);
+	assert(!event(l, 19, (uint8_t[]){1, 1, 0, 1, 0}, 5));
+	clock_us += 500000;
+	l->media_packet = true;
+	l->sent = 0;
+	assert(!transmit(l) && l->empty_us == 4000 && !l->empty_at);
+	l->credits = 0;
+	l->starved_at = (uint32_t)clock_us;
+	clock_us += 5000;
+	assert(!event(l, 19, (uint8_t[]){1, 1, 0, 0, 0}, 5));
+	clock_us += 2000;
+	assert(!event(l, 19, (uint8_t[]){1, 1, 0, 1, 0}, 5));
+	assert(l->starved_us == 7000 && l->credits == 1);
+	clock_us = 0;
+	stream_ended(l);
 	free(l);
 }
 
@@ -799,6 +836,25 @@ static void test_speaker_opens(void) {
 	free(l);
 	speaker_reset();
 	remote_closed();
+}
+
+/* Joined bands carry (L+R)/2 and (L-R)/2. Inspect the actual scale-factor
+ * nibbles, independently of the decoder and of the bit allocation. */
+static void test_joint_levels(void) {
+	const struct sbc_frame f = {.freq = SBC_FREQ_44K1, .mode = SBC_MODE_JOINT_STEREO,
+	        .bam = SBC_BAM_LOUDNESS, .nblocks = 16, .nsubbands = 8, .bitpool = 20};
+	int16_t bands[256] = {
+	        [0] = 16384, [128] = 16384,  /* 16384, 0 */
+	        [1] = 6144, [129] = 4096,    /* 5120, 1024 */
+	        [2] = -10000, [130] = 10000, /* 0, -10000 */
+	        [3] = -32768, [131] = -32768, /* -32768, 0 */
+	        [7] = 4096, [135] = 4096, /* the last band always stays separate */
+	};
+	uint8_t data[53];
+	assert(!bt_sbc_pack(bands, &f, data, sizeof(data)));
+	assert(data[4] == 0xf0);
+	assert(data[5] == 0xec && data[6] == 0x0e && data[8] == 0x0c);
+	assert(data[9] == 0x0a && data[10] == 0xd0 && data[12] == 0x0c);
 }
 
 static unsigned sender_changes;
@@ -1237,6 +1293,7 @@ int main(void) {
 	test_speaker_plain();
 	test_speaker_opens();
 	test_speaker_records();
+	test_joint_levels();
 	test_half_rate();
 	test_sender();
 	test_sender_song();
@@ -1248,6 +1305,7 @@ int main(void) {
 	test_sniff_collision();
 	test_search_while_pairing();
 	test_speaker_calls();
+	test_media_credits();
 	test_music_sniff();
 	assert(!system("rm -r -f link-card link-phone"));
 	assert(!mkdir("link-card", 0755) && !mkdir("link-phone", 0755));

@@ -16,8 +16,8 @@ writes goes to tmp/java-corpus/ (git ignores tmp/).
       the missing classes and methods, by the number of jars that name them.
   java_corpus.py run LIST --board B [--name NAME] [--out DIR] [--batch N] [--no-build]
                      [--shard K/N] [--flash FILE]
-      runs each jar of LIST (a file of paths) on build/<board>-debug, which must be built first
-      (tools/fw89.py build --board B --debug): the run packs that image into the flash
+      runs each jar of LIST (a file of paths) on build/<board>, which must be built first
+      (tools/fw89.py build --board B): the run packs that image into the flash
       (tmp/java-corpus/flash-B.bin, or FILE) unless --no-build reuses one. The jars of a batch
       are on the memory card (on a phone without a card slot, the S68: on /data, in a flash
       packed for the batch), the emulator is restarted for each batch and after a run that is
@@ -632,7 +632,7 @@ def cmd_run(a):
     out.mkdir(parents=True, exist_ok=True)
     flash = Path(a.flash) if a.flash else OUT / f'flash-{a.board}.bin'
     if not a.no_build or not flash.exists():
-        if subprocess.run([PY, 'tools/fw89.py', 'flash', '--board', a.board, '--debug',
+        if subprocess.run([PY, 'tools/fw89.py', 'flash', '--board', a.board,
                            '--no-samples', '--out', flash], cwd=ROOT).returncode != 0:
             sys.exit('java_corpus: the flash failed')
     res_path = out / 'results.csv'
@@ -668,7 +668,7 @@ def cmd_run(a):
         if on_data:
             # No card slot: the batch goes onto /data, in a flash of its own.
             run_flash, root = out / f'flash-{name}.bin', '/data'
-            if subprocess.run([PY, 'tools/fw89.py', 'flash', '--board', a.board, '--debug',
+            if subprocess.run([PY, 'tools/fw89.py', 'flash', '--board', a.board,
                                '--no-samples', '--data-dir', card, '--out', run_flash],
                               cwd=ROOT, capture_output=True).returncode != 0:
                 sys.exit('java_corpus: the flash with the batch on /data failed')
@@ -764,7 +764,7 @@ def main():
     q.add_argument('--out', default=str(OUT / 'run'))
     q.add_argument('--batch', type=int, default=20)
     q.add_argument('--shard', help='K/N: every Nth jar from the Kth')
-    q.add_argument('--no-build', action='store_true', help='reuse the flash image instead of packing build/B-debug')
+    q.add_argument('--no-build', action='store_true', help='reuse the flash image instead of packing build/B')
     q.add_argument('--flash', help='the flash image (default tmp/java-corpus/flash-BOARD.bin)')
     q = sub.add_parser('reclassify')
     q.add_argument('results', nargs='+')

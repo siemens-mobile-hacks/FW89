@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
-"""The flash commands of the SGOLD debug image on one phone, over a copy of its stock with
+"""The flash commands of the SGOLD image on one phone, over a copy of its stock with
 FW89's own disk (doc/storage.md), which has the room they need:
 
   flash-refuse   the NOR driver refuses every address outside the volumes (doc/debug-console.md);
@@ -23,7 +23,7 @@ sys.path[:0] = [str(ROOT), str(ROOT / 'tools'), str(ROOT / 'test/emu')]
 from phone_smoke import make_disk  # noqa: E402
 from tools.sgold.full import package  # noqa: E402
 
-IMAGE = ROOT / 'build/sgold-132x176-debug/fw89-sgold-132x176.img'
+IMAGE = ROOT / 'build/sgold-132x176/fw89-sgold-132x176.img'
 DEVICES = {'cf75': 'siemens-cf75+spansion-dyb'}
 COMMANDS = (('flash-refuse', r'flash-refuse: (OK|FAIL)[^\n]*\n', 60),
             ('rww 5', r'(rww: ops [^\n]*(OK|FAIL)|fs: FAIL[^\n]*)\r?\n', 300),
@@ -40,14 +40,14 @@ def main():
     p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     p.add_argument('--board', required=True)
     p.add_argument('--name')
-    p.add_argument('--no-build', action='store_true', help='use the existing debug image')
+    p.add_argument('--no-build', action='store_true', help='use the existing image')
     a = p.parse_args()
     stock = os.environ.get(f'FW89_FULLFLASH_{a.board.upper()}')
     if not stock:
         print(f'skipped {a.board}: FW89_FULLFLASH_{a.board.upper()} not set')
         return 0
     if not a.no_build:
-        subprocess.run([sys.executable, 'tools/fw89.py', 'build', '--board', 'sgold-132x176', '--debug'],
+        subprocess.run([sys.executable, 'tools/fw89.py', 'build', '--board', 'sgold-132x176'],
                        cwd=ROOT, check=True)
     name = a.name or f'sgold-flash-{a.board}'
     work = ROOT / 'build/check' / name

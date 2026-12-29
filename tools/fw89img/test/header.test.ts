@@ -78,7 +78,7 @@ test('an image the S75 and S68 share (D84): its id, no hardware ID, the regions 
 test('header fields: version, git id, flags', () => {
 	assert.equal(versionNumber('1.2.3'), 0x01020003);
 	assert.throws(() => versionNumber('1.2'), /MAJOR.MINOR.PATCH/);
-	assert.deepEqual(headerFields({ version: '2.0.1', gitId: 'deadbeef', debug: true }), { fwVersion: 0x02000001, gitId: 0xDEADBEEF, flags: 2 });
+	assert.deepEqual(headerFields({ version: '2.0.1', gitId: 'deadbeef' }), { fwVersion: 0x02000001, gitId: 0xDEADBEEF, flags: 0 });
 	assert.deepEqual(headerFields({ gitId: '1', dirty: true }).flags, 1);
 	assert.throws(() => headerFields({ gitId: 'xyz' }), /--git-id/);
 });

@@ -5,7 +5,7 @@
 E71 (NSG layout): a sub-range move saved into EEFULL 5436 +0x12 and taken at the next start (D130
 amended 2026-12-18).
 
-Boots the debug image on a copy of the E71's fullflash with the flash writable, waits for the
+Boots the image on a copy of the E71's fullflash with the flash writable, waits for the
 radio start's `telephony: l1 subrange start r7=N`, moves the sub-range one step (`fw89 telephony
 subrange up`, or down at the range's end) as the camp's watch would, and expects
 `telephony: l1 subrange saved eefull 5436 +0x12 = M`. Then, with the emulator stopped, the flash
@@ -210,8 +210,8 @@ def stock_takes(a, written, new, region, run_dir, tmp):
 def main_learn(a):
     b = a.board
     if not a.no_build:
-        run([sys.executable, ROOT / 'tools/fw89.py', 'build', '--board', b, '--debug'])
-    out = ROOT / f'build/{b}-debug'
+        run([sys.executable, ROOT / 'tools/fw89.py', 'build', '--board', b])
+    out = ROOT / f'build/{b}'
     fmap = out / 'gen/flashmap.json'
     regs = regions(out)
     run_dir = ROOT / 'build/run' / a.name
@@ -279,8 +279,8 @@ def main():
     if a.board != 'e71':
         return main_learn(a)
     if not a.no_build:
-        run([sys.executable, ROOT / 'tools/fw89.py', 'build', '--board', 'e71', '--debug'])
-    out = ROOT / 'build/e71-debug'
+        run([sys.executable, ROOT / 'tools/fw89.py', 'build', '--board', 'e71'])
+    out = ROOT / 'build/e71'
     regs = regions(out)
     run_dir = ROOT / 'build/run' / a.name
     with tempfile.TemporaryDirectory(prefix='eefull-', dir=ROOT / 'build') as tmp:

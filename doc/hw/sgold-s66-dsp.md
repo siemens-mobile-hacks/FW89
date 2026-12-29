@@ -183,7 +183,7 @@ The S66 RAM test uses a private Cingular control with five generated
 three-second files (WAV, MP3 and a MIDI file) in the disposable stock
 Sounds volume. The original
 phone data stays untouched. Run `test/emu/sgold_audio.py --board s66
---name s66-music --ram --no-build` after building the release payload.
+--name s66-music --ram --no-build` after building the payload.
 Without `--ram` it tests the flash image, also with `--board s65` or
 `cx70`. Use `--boost` in a separate RAM run to select and confirm 208 MHz.
 For the 26 MHz fallback test payload use `--low-rate` instead.
@@ -351,7 +351,7 @@ So there is no way to the samples without code of FW89's own in the DSP.
 phone's own drive its two length fields stay FFFFFFFF ("to the end of the file"): FW89 rewrites nothing there. So a
 recording that a hang, an empty battery or a pulled battery cuts opens and plays up to the last save, every 3 s.
 
-**Is it really 16 kHz?** The system log ([logs.md](../logs.md), release and debug builds) of one recording with
+**Is it really 16 kHz?** The system log ([logs.md](../logs.md), release and builds) of one recording with
 some "s" sounds tells:
 
 | Line | 16 kHz is real | Still 8 kHz |

@@ -18,7 +18,7 @@ def check(a):
     base = os.getenv('FW89_FULLFLASH_' + a.board.upper())
     if not base:
         return 77
-    work = ROOT / 'build' / (a.board + '-debug') / a.name
+    work = ROOT / 'build' / (a.board) / a.name
     data = work / 'data'
     data.mkdir(parents=True, exist_ok=True)
     (data / 'fw89var').mkdir(exist_ok=True)
@@ -31,7 +31,7 @@ def check(a):
          f'sine=frequency=997:sample_rate={a.rate}:duration=10', '-ac', channels,
          '-c:a', codec, '-b:a', '128k' if channels == 2 else '48k', data / filename])
     flash = work / 'test.bin'
-    run([sys.executable, ROOT / 'tools/fw89.py', 'flash', '--debug', '--board', a.board,
+    run([sys.executable, ROOT / 'tools/fw89.py', 'flash', '--board', a.board,
          '--base', Path(base).resolve(), '--data-dir', data, '--out', flash])
     ph = Phone(a.name)
     path = '/data/' + filename

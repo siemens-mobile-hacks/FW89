@@ -47,7 +47,8 @@ static const unsigned serial_pins[] = {
         FW89_GPIO_AC_CTS, FW89_GPIO_AC_DCD, FW89_GPIO_AC_RTS, FW89_GPIO_AC_RX, FW89_GPIO_AC_TX};
 static uint32_t saved_serial[ARRAY_SIZE(serial_pins)];
 static uint32_t session;
-static bool halted;
+static bool halted, adb_mode;
+static struct msc_configuration adb_config;
 static uint32_t idle_since, initial_generation;
 static unsigned checks;
 static uint32_t started;
@@ -234,6 +235,14 @@ void usb_stop(void) {
 bool usb_start(unsigned units, const char *serial) {
 	static struct usb_identity identity = {.manufacturer = "FW89", .product = "FW89 Storage"};
 	identity.serial = serial;
+	adb_mode = units == 0;
+	identity.product = adb_mode ? "FW89 ADB" : "FW89 Storage";
+	if (adb_mode) {
+		adb_config = STORAGE;
+		adb_config.interface.bInterfaceClass = 0xff;
+		adb_config.interface.bInterfaceSubClass = 0x42;
+		adb_config.interface.bInterfaceProtocol = 1;
+	}
 	/* Ensure the external pull-up is off for the BSP's disconnect interval. */
 	if (hal_pmic_usb(false) < 0)
 		return false;
@@ -249,7 +258,7 @@ bool usb_start(unsigned units, const char *serial) {
 	first_setup = 0xffff;
 	reset_ms = setup_ms = -1;
 	configured = selected = let_go = suspended = false;
-	if (usb_msc_start(units - 1)) {
+	if (usb_msc_start(adb_mode ? 0 : units - 1)) {
 		idle_since = hal_stm_us();
 		tracing = true;
 		hal_log(HAL_LOG_INFO, "usb: clock osc=%x con0=%x con2=%x con3=%x clc=%x ctrl=%x cfg=%x",
@@ -303,6 +312,31 @@ static void bus_active(void) {
 
 /* The BSP's usb_cdc_poll() with suspend and resume. That one acknowledges every event it reads and
  * keeps only the reset, so the others can't be looked at beside it. */
+static void control_out(void) {
+	// Keep the BSP's two bulk endpoints and standard requests. Override the configuration
+	// descriptor and reject storage class requests while the phone owns the disks.
+	if (adb_mode && (USB_EP_CONFIG(EP0_OUT_SLOT) & USB_EP_CONFIG_SETUP)) {
+		uint8_t type = USB_SETUP_PACKET(0);
+		bool config = type == 0x80 && USB_SETUP_PACKET(1) == 6 &&
+		              USB_SETUP_PACKET(3) == USB_DT_CONFIGURATION;
+		if (config || (type & USB_TYPE_MASK) == USB_TYPE_CLASS) {
+			unsigned requested = USB_SETUP_PACKET(6) | (USB_SETUP_PACKET(7) << 8);
+			USB_EP_CONTROL(EP0_OUT_SLOT) |= USB_EP_CONTROL_FLUSH;
+			USB_EP_CONFIG(EP0_OUT_SLOT) &= ~(USB_EP_CONFIG_NAK | USB_EP_CONFIG_STALL);
+			USB_EP_CONTROL(EP0_IN_SLOT) |= USB_EP_CONTROL_FLUSH;
+			USB_EP_CONFIG(EP0_IN_SLOT) &= ~(USB_EP_CONFIG_ZLP | USB_EP_CONFIG_STALL);
+			usb.ep0_tx_active = false;
+			usb.line_coding_pending = false;
+			if (config)
+				usb_ep0_send(&adb_config, sizeof adb_config, requested);
+			else
+				usb_ep0_stall();
+			return;
+		}
+	}
+	usb_handle_ep0_out();
+}
+
 static struct usb_cdc_status poll_device(void) {
 	uint32_t status = USB_GLOBAL_INT_STATUS;
 	bool reset = false, was_suspended = suspended;
@@ -312,7 +346,7 @@ static struct usb_cdc_status poll_device(void) {
 		USB_EVENT_INT_STATUS = USB_EVENT_INT_STATUS_SETUP;
 		if (suspended)
 			bus_active();
-		usb_handle_ep0_out();
+		control_out();
 	}
 	if (status & USB_GLOBAL_INT_STATUS_EP0_IN) {
 		USB_GLOBAL_INT_STATUS = USB_GLOBAL_INT_STATUS_EP0_IN;
@@ -417,11 +451,17 @@ static void drain(uint8_t *p, unsigned size) {
 }
 
 int usb_command(void *data, unsigned capacity) {
+	if (adb_mode && !current())
+		return -1;
 	if (halted || !current())
 		return 0;
 	unsigned n = available();
 	if (!n && !(USB_EP_CONFIG(OUT_SLOT) & USB_EP_CONFIG_ZLP))
 		return 0;
+	if (!n && adb_mode) {
+		drain(data, 0);
+		return 0;
+	}
 	if (!n || n > capacity)
 		return -1;
 	drain(data, n);

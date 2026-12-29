@@ -91,3 +91,5 @@ bool input_held_at_start(unsigned int key);
 const char *input_key_name(unsigned int key);
 const char *input_role_name(unsigned int role);
 const char *input_type_name(unsigned int type);
+
+uint8_t input_core_role(unsigned int key);

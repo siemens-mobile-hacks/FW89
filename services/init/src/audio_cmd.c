@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: MIT */
 /*
- * `fw89 audio ...`: audiod's bus API from the console (debug builds), for the emulator tests
+ * `fw89 audio ...`: audiod's bus API from the console (application builds), for the emulator tests
  * (test/emu/audiod_test.py). Talks to audiod as a client on BUS_EP_TEST2.
  *
  * `fw89 play FILE [--backend NAME]`: plays FILE; with NAME, the decoder registry tries that
@@ -255,7 +255,7 @@ int mic_cmd(int argc, char *argv[]) {
 	for (int i = 2; i < argc; i++) {
 		if (!strcmp(argv[i], "stall"))
 			stall = true;
-#ifdef FW89_DEBUG
+#ifdef FW89_DIAGNOSTICS
 		else if (!strcmp(argv[i], "hang"))
 			hang = true;
 #endif
@@ -327,7 +327,7 @@ int mic_cmd(int argc, char *argv[]) {
 			play = audiod_client_call(b, AUDIOD_REQ_PLAY, NULL, 0, NULL, TIMEOUT_MS);
 		if (stall && blocks == 100)
 			usleep(300000);
-#ifdef FW89_DEBUG
+#ifdef FW89_DIAGNOSTICS
 		if (hang && blocks == AUDIOD_CAPTURE_BLOCKS_S)
 			dsp_debug_hang();
 #endif

@@ -3,7 +3,7 @@
  * stages. UI updates and changes to active are under the engine mutex. */
 #pragma once
 
-#if defined(FW89_DEBUG) || defined(FW89_VIDEO_TEST_TIMING)
+#if defined(FW89_DIAGNOSTICS) || defined(FW89_VIDEO_TEST_TIMING)
 #define VIDEO_TIMING 1
 
 enum play_stage {

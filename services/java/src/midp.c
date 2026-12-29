@@ -79,7 +79,7 @@ static long long now_ms(void) {
 	return (long long)ts.tv_sec * 1000 + ts.tv_nsec / 1000000;
 }
 
-#ifdef FW89_DEBUG
+#ifdef FW89_DIAGNOSTICS
 static long long launch, scan_start, scan_end;
 static bool first_flush;
 
@@ -96,7 +96,7 @@ static inline void startup_report(void) {}
 #endif
 
 void midp_set_suite(const char *name, const char *path) {
-#ifdef FW89_DEBUG
+#ifdef FW89_DIAGNOSTICS
 	launch = scan_start = scan_end = now_ms();
 	first_flush = name[0] != 0;
 #endif
@@ -716,11 +716,11 @@ jobject Java_fw89_midp_Native_rmsDir(void) {
 jint Java_fw89_midp_Native_keyScan(void) {
 	char path[PATH_BYTES];
 	int bad = param_file(1, path, PATH_READ);
-#ifdef FW89_DEBUG
+#ifdef FW89_DIAGNOSTICS
 	scan_start = now_ms();
 #endif
 	int bits = bad ? bad : java_keyscan(path, JAVA_MIDP_JAR);
-#ifdef FW89_DEBUG
+#ifdef FW89_DIAGNOSTICS
 	scan_end = now_ms();
 #endif
 	KNI_ReturnInt(bits);

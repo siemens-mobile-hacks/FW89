@@ -9,7 +9,7 @@ or, for full images, the executable specified by FW89_RAM_LOADER:
   - bare (tools/fw89.py build --config bare --ram) at 115200 baud: the banner with
     "ram-boot (flash read-only)", "SDRAM OK", heartbeats HB 1-3 at the same rate, and after
     HB 20 the line saying PM_WADOG is no longer served (the emulator doesn't switch off);
-  - fw89 (tools/fw89.py build --ram --debug) at 1625000 baud: the banner with "ram-boot (FFS
+  - fw89 (tools/fw89.py build --ram) at 1625000 baud: the banner with "ram-boot (FFS
     read-write)", the phone's own FFS partitions read-write on /data, /cache and /config ("data:
     ... READ-WRITE"; a file written to /data and read back), the NOR driver refusing to program
     outside them ("fw89 flash-refuse", D38 amended 2026-12-11), the DSP booted from the
@@ -354,7 +354,7 @@ FLASH_ID_LINE = re.compile(r'flash id: cs0 ([^,\r\n]+), cs2 ([^\r\n]+?)\r?$', re
 
 def stock_ffs(board):
     """The board's stock FFS volumes as (name, file offset, size) (boardgen's flashmap.json)."""
-    fm = json.loads((ROOT / f'build/{board}-ram-debug/gen/flashmap.json').read_text())
+    fm = json.loads((ROOT / f'build/{board}-ram/gen/flashmap.json').read_text())
     return [(v['name'], v['start'] - fm['flash']['base'], v['size']) for v in fm['stock_ffs']]
 
 
@@ -1427,7 +1427,7 @@ def run_payload(a, payload_kind, failures):
     if payload_kind == 'bare':
         payload = ROOT / f'build/{a.board}-ram/fw89-bare.bin'
     else:
-        payload = ROOT / f'build/{a.board}-ram-debug/fw89-{a.board}.bin'
+        payload = ROOT / f'build/{a.board}-ram/fw89-{a.board}.bin'
     if not payload.exists():
         failures.append(f'{payload.relative_to(ROOT)} does not exist (build it, or drop --no-build)')
         return
@@ -1634,7 +1634,7 @@ def main():
             run([sys.executable, 'tools/fw89.py', 'build', '--board', a.board, '--config', 'bare',
                  '--ram'])
         if 'fw89' in kinds:
-            run([sys.executable, 'tools/fw89.py', 'build', '--board', a.board, '--ram', '--debug'])
+            run([sys.executable, 'tools/fw89.py', 'build', '--board', a.board, '--ram'])
 
     failures = []
     for kind in kinds:

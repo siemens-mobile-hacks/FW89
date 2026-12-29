@@ -98,12 +98,12 @@ def main():
     base = os.getenv(f'FW89_FULLFLASH_{a.board.upper()}')
     if not base:
         return 77
-    work = ROOT / f'build/{a.board}-debug' / Path(a.name).name
+    work = ROOT / f'build/{a.board}' / Path(a.name).name
     work.mkdir(parents=True, exist_ok=True)
     flash = work / 'flash.bin'
     if not a.no_build:
-        run([sys.executable, ROOT / 'tools/fw89.py', 'build', '--board', a.board, '--debug'])
-    run([sys.executable, ROOT / 'tools/fw89.py', 'flash', '--debug', '--board', a.board,
+        run([sys.executable, ROOT / 'tools/fw89.py', 'build', '--board', a.board])
+    run([sys.executable, ROOT / 'tools/fw89.py', 'flash', '--board', a.board,
          '--base', Path(base).resolve(), '--out', flash])
     log = ROOT / 'build/run' / a.name / 'serial.log'
     card = work / 'card.img'

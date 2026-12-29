@@ -67,7 +67,7 @@ extern void interpreter_jazelle_throw_ArrayIndexOutOfBoundsException(void);
    InterpreterSkeleton). Nothing clears it when the slice ends. */
 extern void *_primordial_sp;
 
-#ifdef FW89_DEBUG
+#ifdef FW89_DIAGNOSTICS
 #if !FW89_VM_PRODUCT
 /* The VM's own report of an internal error (phoneME's utilities/Debug.cpp), by its C++ name:
    it prints it and hits its BREAKPOINT. */
@@ -230,7 +230,7 @@ struct vm_body {
 	int code;
 };
 
-#ifdef FW89_DEBUG
+#ifdef FW89_DIAGNOSTICS
 /* The VM prints a character at a time; the console gets whole lines, so that other threads'
    lines (the telephony stack's log) never land inside one. */
 static char console_line[128];
@@ -271,7 +271,7 @@ static void jazelle_fatal(int reason, uint32_t lr) {
 	abort(); /* not under vm_run(): there is nothing to go back to */
 }
 
-/* The run uses Jazelle: the CPU has it (or a debug image, whose emulator runs exercise the
+/* The run uses Jazelle: the CPU has it (or a application image, whose emulator runs exercise the
    switch's way without it), JAVA_JAZELLE_FILE is there and JAVA_NOJAZELLE_FILE is not. */
 static bool jazelle_wanted(void) {
 #ifdef FW89_SGOLD_FULL
@@ -280,7 +280,7 @@ static bool jazelle_wanted(void) {
 #endif
 	if (access(JAVA_JAZELLE_FILE, F_OK) != 0 || access(JAVA_NOJAZELLE_FILE, F_OK) == 0)
 		return false;
-#ifdef FW89_DEBUG
+#ifdef FW89_DIAGNOSTICS
 	return true;
 #else
 	return jazelle_present();
@@ -333,7 +333,7 @@ static int guarded(void *(*fn)(void *), struct vm_body *body, pthread_t *thread)
 	}
 	pthread_join(*thread, NULL);
 	vm_armed = false;
-#ifdef FW89_DEBUG
+#ifdef FW89_DIAGNOSTICS
 	console_flush(); /* a last line without its newline */
 #endif
 	return vm_ended ? body->code : -EIO;
@@ -346,8 +346,8 @@ void vm_stop(void) {
 
 void JVMSPI_PrintRaw(const char *s, int length) {
 	output(s, (size_t)length);
-#ifdef FW89_DEBUG
-	/* Debug images also log what the VM says: its error reports stop the phone, and the
+#ifdef FW89_DIAGNOSTICS
+	/* Application images also log what the VM says: its error reports stop the phone, and the
 	 emulator tests expect a program's lines on the console. */
 	for (int i = 0; i < length; i++) {
 		console_line[console_len++] = s[i];
@@ -463,7 +463,7 @@ static void stop_vm(void) {
 }
 
 static void take_stop(void) {
-#ifdef FW89_DEBUG
+#ifdef FW89_DIAGNOSTICS
 	if (hang_test) {
 		/* As native code that does not return would: javad finds the run stuck, and it ends
 		   afterwards. */
@@ -481,7 +481,7 @@ static void take_stop(void) {
 void JVMSPI_CheckEvents(JVMSPI_BlockedThreadInfo *blocked_threads, int blocked_threads_count,
         jlong timeout) {
 	midp_events_check(blocked_threads, blocked_threads_count);
-#ifdef FW89_DEBUG
+#ifdef FW89_DIAGNOSTICS
 	if (fatal_test) {
 		/* With the VM started, as a damaged one would: the guard ends the run, and the
 		   clean-up is tried afterwards. */
@@ -607,7 +607,7 @@ int vm_run(struct bus *bus, const char *path, const char *main) {
 
 	running.bus = bus;
 	running.live = !midlet;
-#ifdef FW89_DEBUG
+#ifdef FW89_DIAGNOSTICS
 	/* A file named "trace" in JAVA_OWN_DIR switches on the VM's trace of the classes and the
 	   jars it loads; the debug console shows it (JVMSPI_PrintRaw). */
 #if !FW89_VM_PRODUCT

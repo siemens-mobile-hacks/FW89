@@ -131,7 +131,7 @@ So a phone refuses a WebP of a few megapixels with "Not enough memory" instead o
 
 ## Speed
 
-From opening to the screen, the EL71 debug image in the emulator with memory timing, a card with
+From opening to the screen, the EL71 image in the emulator with memory timing, a card with
 32 KB clusters; not measured on a phone. "Before" is the reader with 2 KB reads and byte-wise rows:
 
 | Picture | Before | Now |

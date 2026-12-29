@@ -64,7 +64,7 @@ struct fw89_tls {
 	uint32_t verify; /* the certificate's verification flags */
 	enum fw89_tls_error error;
 	bool opened;
-#ifdef FW89_DEBUG
+#ifdef FW89_DIAGNOSTICS
 	struct {
 		uint32_t start; /* the handshake's first step; 0 before */
 		uint32_t io;    /* ms spent in the socket calls */
@@ -236,9 +236,9 @@ static bool clock_set(void) {
 	return rtc_state() == RTC_STATE_OK && time(NULL) >= (time_t)CLOCK_SET;
 }
 
-/* --- The handshake's timeline (debug images) ------------------------------------------------ */
+/* --- The handshake's timeline (application images) ------------------------------------------------ */
 
-#ifdef FW89_DEBUG
+#ifdef FW89_DIAGNOSTICS
 static uint32_t now_ms(void) {
 	struct timespec ts;
 
@@ -277,7 +277,7 @@ static int send_raw(struct fw89_tls *t, const unsigned char *buf, size_t len) {
 	ssize_t n = send(t->io.fd, buf, len, 0);
 
 	TRACE_IO_END;
-#ifdef FW89_DEBUG
+#ifdef FW89_DIAGNOSTICS
 	if (!t->opened && t->tr.start)
 		printf("tls: send %u B at +%u ms, taken in %u ms\n", (unsigned)len,
 		       (unsigned)(io_t0 - t->tr.start), (unsigned)(now_ms() - io_t0));
@@ -591,7 +591,7 @@ fw89_tls *fw89_tls_new(const char *host) {
 	return t;
 }
 
-#ifdef FW89_DEBUG
+#ifdef FW89_DIAGNOSTICS
 /* mbedtls_ssl_handshake()'s loop, with a line per state done: when (from the first step), the
    time computing in it (the socket's waits left out: other threads' time is in it), and the
    bytes taken from the socket by then. */

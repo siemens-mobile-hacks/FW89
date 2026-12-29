@@ -50,9 +50,9 @@ def main():
     a = ap.parse_args()
     name = a.name or f'apps-file-{a.board}'
     if not a.no_build:
-        subprocess.run([sys.executable, 'tools/fw89.py', 'build', '--board', a.board, '--debug'],
+        subprocess.run([sys.executable, 'tools/fw89.py', 'build', '--board', a.board],
                        cwd=ROOT, check=True)
-    files = image_files.default_packages(ROOT / f'build/{IMAGES[a.board]}-debug/packages')
+    files = image_files.default_packages(ROOT / f'build/{IMAGES[a.board]}/packages')
     packages = [Path(f).stem for f in files]
     problems = []
     with tempfile.TemporaryDirectory(dir=ROOT / 'build') as tmp:
@@ -60,7 +60,7 @@ def main():
         data.mkdir()
         subprocess.run([sys.executable, 'tools/sdk/fw89pkg.py', 'collect', '-o', data / 'apps.pkg89',
                         '--name', 'fw89-apps', '--version', '1.0', *files], cwd=ROOT, check=True)
-        subprocess.run([sys.executable, 'tools/fw89.py', 'flash', '--board', a.board, '--debug',
+        subprocess.run([sys.executable, 'tools/fw89.py', 'flash', '--board', a.board,
                         '--data-dir', data, '--no-samples', '--no-default-packages', '--out', flash],
                        cwd=ROOT, check=True)
         run(EMU + ['start', name, '--device', f'siemens-{a.board}', '--flash', str(flash), '--serial',

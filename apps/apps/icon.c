@@ -146,7 +146,7 @@ static void *run(void *arg) {
 	}
 	bool left = c->quit;
 	pthread_mutex_unlock(&c->lock);
-#if FW89_DEBUG
+#if FW89_DIAGNOSTICS
 	printf("apps: %u icons read from their jars\n", decoded);
 #else
 	(void)decoded;

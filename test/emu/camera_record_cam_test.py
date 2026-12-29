@@ -172,13 +172,13 @@ def main():
     if not base or not shutil.which('ffmpeg'):
         return 77
     os.environ['PMB887X_MEMORY_TIMING'] = '1'
-    work = ROOT / f'build/{a.board}-debug' / Path(a.name).name
+    work = ROOT / f'build/{a.board}' / Path(a.name).name
     shutil.rmtree(work, ignore_errors=True)
     (work / 'empty').mkdir(parents=True)
     flash, card = work / 'flash.bin', work / 'card.img'
     if not a.no_build:
-        run([sys.executable, ROOT / 'tools/fw89.py', 'build', '--board', a.board, '--debug'])
-    run([sys.executable, ROOT / 'tools/fw89.py', 'flash', '--debug', '--board', a.board,
+        run([sys.executable, ROOT / 'tools/fw89.py', 'build', '--board', a.board])
+    run([sys.executable, ROOT / 'tools/fw89.py', 'flash', '--board', a.board,
          '--base', Path(base).resolve(), '--out', flash])
     v.make_card(card, work / 'empty')
     clip = ci.write(work / 'input')['clip']

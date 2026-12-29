@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
-"""A minimized MIDlet lets the phone idle at 6.5 MHz (D70), on the debug image.
+"""A minimized MIDlet lets the phone idle at 6.5 MHz (D70), on the image.
 
-Flashes build/<board>-debug/ with test/java's tick.jar (a MIDlet whose own thread ticks every
+Flashes build/<board>/ with test/java's tick.jar (a MIDlet whose own thread ticks every
 100 ms and prints every 20 ticks how long they took by the phone's clock), boots it and, once
 the phone has registered on the emulator's cell (layer 1 holds 52 MHz until then), checks:
   - shown: "fw89 j2me run tick"; cpu-info shows javad's request java=52 and no wait at 6.5 MHz
@@ -104,7 +104,7 @@ def main():
             run([PY, 'tools/emu/emu.py', 'compare', x, y]).returncode != 0
 
     if not a.no_build:
-        if run([PY, 'tools/fw89.py', 'build', '--board', board, '--debug']).returncode != 0:
+        if run([PY, 'tools/fw89.py', 'build', '--board', board]).returncode != 0:
             sys.exit(f'FAIL {board}: java-hidden: the build failed')
     roles = tomllib.loads((ROOT / f'boards/{board}.toml').read_text())['keys']
     keys = qemu_keys(board, roles)
@@ -114,7 +114,7 @@ def main():
     for f in ('tick.jar', 'tick.jad'):
         shutil.copyfile(ROOT / 'test/java' / f, data / 'Java' / f)
     flash = out / 'flash.bin'
-    if run([PY, 'tools/fw89.py', 'flash', '--board', board, '--debug', '--data-dir', data,
+    if run([PY, 'tools/fw89.py', 'flash', '--board', board, '--data-dir', data,
             '--no-samples', '--out', flash]).returncode != 0:
         sys.exit(f'FAIL {board}: java-hidden: the flash failed (is FW89_FULLFLASH_'
                  f'{board.upper()} set?)')

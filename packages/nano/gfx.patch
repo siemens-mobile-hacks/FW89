@@ -1,0 +1,104 @@
+# SPDX-License-Identifier: MIT
+--- nj_gfx.c
++++ nj_gfx.c
+@@ -1315,6 +1315,30 @@
+
+     sx = dx < 0 ? -1 : 1;
+     sy = dy < 0 ? -1 : 1;
++    /* Bresenham stays in the rectangle between the clipped endpoints.
++     * Keep the original tie rules, but pack a solid colour only once. */
++    if (!dotted && !g->use_xor && (g->color >> 24) == 255u &&
++        adx <= 32767 && ady <= 32767 &&
++        nj_in_clip(g, (int)cx1, (int)cy1) && nj_in_clip(g, (int)cx2, (int)cy2)) {
++        nj_surface *s = g->surf;
++        int bytes = nj_surface_bpp(s);
++        if ((bytes == 2 || bytes == 4) &&
++            (((uintptr_t)s->pixels | (unsigned)s->stride) & (bytes - 1)) == 0) {
++            nj_u4 color = nj_surface_format_color(s->format, g->color);
++            nj_u1 *p = (nj_u1 *)s->pixels + cy1 * s->stride + cx1 * bytes;
++            int ax = (int)adx, ay = (int)ady, e = ax - ay;
++            int across = sx * bytes, down = sy * s->stride;
++            int left = ax > ay ? ax : ay;
++            for (;;) {
++                if (bytes == 4) *(nj_u4 *)p = color;
++                else *(nj_u2 *)p = (nj_u2)color;
++                if (!left--) return;
++                int twice = 2 * e;
++                if (twice >= -ay) { e -= ay; p += across; }
++                if (twice <= ax) { e += ax; p += down; }
++            }
++        }
++    }
+     err = adx - ady;
+
+     for (n = 0;; n++) {
+@@ -3045,6 +3069,9 @@
+         int n = (int)(cx1 - cx0 + 1);
+         nj_u1 *dst = (nj_u1 *)g->surf->pixels;
+
++        int aligned = (((uintptr_t)dst | (uintptr_t)src | (unsigned)src_stride_bytes |
++                        (unsigned)g->surf->stride) & 3u) == 0 &&
++                      nj_blit_disjoint(g->surf, src, src_stride_bytes, image_height);
+         for (Y = cy0; Y <= cy1; Y++) {
+             int j = (int)(Y - Y0);
+             const nj_u1 *sp = src
+@@ -3056,6 +3083,38 @@
+             int left = n;
+             int use_groups = 0;
+
++            /* Avoid scanning and staging sprite rows before painting them. */
++            if (aligned) {
++                const nj_u4 *in = (const nj_u4 *)sp;
++                nj_u4 *out = (nj_u4 *)dp;
++                if (opaque) {
++                    for (int t = 0; t < n; ++t) out[t] = in[t] | 0xff000000u;
++                } else if (n >= 32 && in[0] >= 0xff000000u &&
++                           in[n - 1] >= 0xff000000u && nj_argb_row_opaque(sp, n)) {
++                    nj_copy_bytes_fast(dp, sp, n * 4);
++                } else {
++                    /* Adding one to alpha maps both 0 and 255 into
++                     * {1,0}. A set bit above the low bit requires blending. */
++                    int t = 0;
++                    for (; t + 3 < n; t += 4) {
++                        nj_u4 a = in[t], b = in[t+1], c = in[t+2], d = in[t+3];
++                        const nj_u4 step = 0x01000000u;
++                        if (((a+step) | (b+step) | (c+step) | (d+step)) & 0xfe000000u)
++                            break;
++                        if (a >> 31) out[t] = a;
++                        if (b >> 31) out[t+1] = b;
++                        if (c >> 31) out[t+2] = c;
++                        if (d >> 31) out[t+3] = d;
++                    }
++                    for (; t < n; ++t) {
++                        nj_u4 c = in[t];
++                        if (c >= 0xff000000u) out[t] = c;
++                        else if (c >> 24) out[t] = nj_blend_argb(out[t], c);
++                    }
++                }
++                continue;
++            }
++
+             if (opaque) {
+                 /* drawRGB(processAlpha=false) onto an ARGB render target:
+                  * one read and write per pixel, no staging allocation/copy. */
+@@ -3211,6 +3270,20 @@
+             off = (nj_s8)(sy + v) * src_stride_bytes + (nj_s8)(sx + u) * 4;
+             /* Advance an integer offset so the final backwards step never
+              * constructs a pointer before the source allocation. */
++            if (bpp == 4 && grouped &&
++                (((uintptr_t)src | (uintptr_t)dp | (unsigned)src_stride_bytes) & 3u) == 0) {
++                /* Unsigned indices allow a negative step without forming a
++                 * pointer before the source after the final pixel. */
++                size_t index = (size_t)(off / 4), delta = (size_t)(step / 4);
++                const nj_u4 *in = (const nj_u4 *)src;
++                nj_u4 *out = (nj_u4 *)dp;
++                for (i = 0; i < n; ++i, index += delta) {
++                    nj_u4 c = in[index];
++                    if (c >= 0xff000000u) out[i] = c;
++                    else if (c >> 24) out[i] = nj_blend_argb(out[i], c);
++                }
++                continue;
++            }
+             if (bpp == 4) {
+                 /* Rotated sprites often have runs of opaque colour. Copy four
+                  * sampled texels together when all four replace the target. */

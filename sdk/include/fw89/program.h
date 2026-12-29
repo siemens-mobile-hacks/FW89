@@ -35,3 +35,6 @@ int fw89_program_stop(int pid);
  * (-EBUSY) and is back once this one closes. 0 or a negative errno with a line for the user in
  * WHY. */
 int fw89_app_start_file(const char *path, const char *arg, char *why, size_t len);
+
+/* Compatibility with the first SDK 0.103 headers. */
+#include <fw89/runtime.h>

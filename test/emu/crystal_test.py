@@ -41,7 +41,7 @@ def check(name, board, folder):
     data.mkdir(parents=True)
     (data / 'telephony').write_bytes(gsm_off())
     flash = folder / 'flash.bin'
-    run([sys.executable, 'tools/fw89.py', 'flash', '--board', board, '--debug', '--data-dir',
+    run([sys.executable, 'tools/fw89.py', 'flash', '--board', board, '--data-dir',
          folder / 'data', '--out', flash])
     run([*EMU, 'start', name, '--device', f'siemens-{board}', '--flash', flash, '--serial'])
     log = ROOT / 'build/run' / name / 'serial.log'

@@ -60,7 +60,7 @@ layering of `doc/architecture.md`):
   `tools/tls/gen_roots.py` (the build runs it; `--check` compares the bundle with `PROVENANCE`,
   `assets.tls_roots_check`). It is a certificate bundle in memory: there is no trust store on the
   phone yet, and no way to add a root from the UI. `fw89_tls_trust()` adds one in RAM until the next
-  start (the debug image's test CA).
+  start (the image's test CA).
 - **Verification**: `mbedtls_x509_crt_verify` against the roots with the system clock
   (`MBEDTLS_HAVE_TIME_DATE`), the host name against the subject's CN and the subjectAltName
   (DNS and IP entries), the chain limited to the profile's signatures and key sizes (RSA from
@@ -74,7 +74,7 @@ layering of `doc/architecture.md`):
   certificate with `FW89_TLS_ERR_CLOCK`, as it
   does for a time before 2020. The network sets the clock when it sends its
   time, and the user does in Settings > Date and time, by hand or from a time server
-  ([ui/README.md](ui/README.md#date-and-time)); debug builds have `fw89 time set SECONDS`. The next
+  ([ui/README.md](ui/README.md#date-and-time)); builds have `fw89 time set SECONDS`. The next
   attempt works.
 - **Random numbers**: the TLS keys and nonces come from a CTR_DRBG that the SDK seeds once from
   `/dev/urandom`, NuttX's entropy pool (`CONFIG_CRYPTO_RANDOM_POOL`: BLAKE2Xs over the
@@ -100,13 +100,13 @@ layering of `doc/architecture.md`):
   each becomes a small segment, slow over GPRS. The session keeps the records Mbed TLS writes (512
   bytes, a flight; a larger record goes out alone) and sends them together when Mbed TLS wants to
   read, at the end of the handshake, and after each `fw89_tls_write`, read and close.
-- **The trace** (debug images): a line per handshake state done, `tls: <state> done at +<ms>,
+- **The trace** (images): a line per handshake state done, `tls: <state> done at +<ms>,
   busy <ms>, rx <bytes>` (from the first step; busy is the time in the state's steps without the
   socket's waits, other threads' time included), `tls: send <n> B at +<ms>, taken in <ms>` for
   each segment before the end, and `tls: handshake <version>
   <suite> in <ms>, busy <ms>`.
 - **Speed**: the handshake's curve arithmetic decides how long a page takes.
-  - The library is built in ARM mode and with `-O2` in the debug images too (`FW89_ARM_CODE`, as the
+  - The library is built in ARM mode and with `-O2` in the images too (`FW89_ARM_CODE`, as the
     audio codecs), with `MBEDTLS_ECP_NIST_OPTIM` and `MBEDTLS_HAVE_ASM`.
   - The root certificates are parsed once into a chain the sessions share (a root trusted later
     makes a new chain; the old one goes with its last session).
@@ -124,7 +124,7 @@ layering of `doc/architecture.md`):
 
 - `https://example.com/` loads in the emulator's built-in cell. Its servers close a connection whose
   TLS handshake isn't done 15.2 s after the TCP connect; the phone's Finished reaches them 3.1–4.5 s
-  before that (three runs, EL71 debug image). The largest parts are the server's 3968-byte flight
+  before that (three runs, EL71 image). The largest parts are the server's 3968-byte flight
   and about 1.5 s of computing after it. The ClientHello takes 1.7 s to go out, most of it the wait
   under *Open*.
 - An 8 KiB page over TLS 1.3 from a server on the host loaded in about 57 s, 11 s of them the
@@ -170,12 +170,12 @@ net: routes 0
 net: OK
 ```
 
-## Console (debug builds)
+## Console (builds)
 
 | Command | Lines |
 |---|---|
 | `fw89 net status` | the devices and routes above (`services/init/src/net_cmd.c`) |
-| `fw89 httpd [start [PORT]]`, `httpd start --tls [PORT]`, `httpd stop`, `httpd status` | the test HTTP server on 127.0.0.1 with one built-in page (`httpd_page.h`): `/`, `/index.html` the page, `/redirect` 302 to it, anything else 404; `httpd: listening 127.0.0.1:<port> [tls]`, `httpd: running … [tls ]served <n>`, `httpd: stopped (<n> served)` (`services/init/src/httpd.c`). A TLS record at the plain server (an `https://` to its port) closes the connection at once. With `--tls` (port 4443 unless given) every connection is TLS 1.2/1.3 with the test certificate of `httpd_tls.h` (`test/fixtures/tls/phone`: a test CA "FW89 Test CA" and a server certificate for `localhost` and `127.0.0.1`, valid 2026 to 2096; made by `test/fixtures/tls/gen.py --embedded`, `--check` compares). Debug images only: the image's TLS client trusts that CA (`fw89_tls_trust`) when the server starts, so `https://` to the phone itself works; release images answer `httpd: FAIL … TLS outside debug builds` and don't contain the certificate or the key |
+| `fw89 httpd [start [PORT]]`, `httpd start --tls [PORT]`, `httpd stop`, `httpd status` | the test HTTP server on 127.0.0.1 with one built-in page (`httpd_page.h`): `/`, `/index.html` the page, `/redirect` 302 to it, anything else 404; `httpd: listening 127.0.0.1:<port> [tls]`, `httpd: running … [tls ]served <n>`, `httpd: stopped (<n> served)` (`services/init/src/httpd.c`). A TLS record at the plain server (an `https://` to its port) closes the connection at once. With `--tls` (port 4443 unless given) every connection is TLS 1.2/1.3 with the test certificate of `httpd_tls.h` (`test/fixtures/tls/phone`: a test CA "FW89 Test CA" and a server certificate for `localhost` and `127.0.0.1`, valid 2026 to 2096; made by `test/fixtures/tls/gen.py --embedded`, `--check` compares). Images only: the image's TLS client trusts that CA (`fw89_tls_trust`) when the server starts, so `https://` to the phone itself works; images answer `httpd: FAIL … TLS outside builds` and don't contain the certificate or the key |
 | `fw89 app-open agave URL` | opens URL in Agave, starting it if need be: `app-open: OK`. Agave prints `agave: response <status> bytes=<n>` when the page is there or `agave: failed err=<errno> tls=<enum fw89_tls_error> status=<n>` when it isn't, and `agave: paint <w>x<h> … links=<n> …` when it is on the screen |
 | `fw89 time`, `fw89 time set SECONDS` | the clock and the RTC (`services/init/src/power_cmd.c`): `time: now=<unix> rtc=<unix> state=<ok\|not-set\|reset\|none>`; `https://` needs `state=ok` and a date from 2020 on |
 
@@ -184,7 +184,7 @@ net: OK
 - **Host**, `scripts/check.sh` tier `host`: `apps.test_fetch` checks the TLS client through the app
   store's HTTP client ([market.md](market.md#testing)); `apps.tls_roots_check` and
   `apps.tls_fixtures_check` are the generators' `--check`.
-- **Emulator**, `emu_test agave` (`test/emu/agave_test.py`): the debug image with its default packages.
+- **Emulator**, `emu_test agave` (`test/emu/agave_test.py`): the image with its default packages.
   The menu opens Agave; the test server's page, a redirect, a 404 and a refused connection; the page
   while music plays; TLS refused with the clock before 2020 and loaded with the time set; uninstalled in
   Settings > Apps, missed by the menu (`test/emu/<board>/goldens/agave-missing.png`) and installed again

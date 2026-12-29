@@ -17,7 +17,7 @@ Everything is under `/data/fw89var/logs` (`PLATFORM_LOG_DIR`, `platform/logs.h`)
 | `sim-<date>-<time>.txt` | Developer → SIM card, saved by the user; the card's numbers whole only if chosen | until deleted |
 | `off` | the switch: while it exists, the system and charging logs aren't written | – |
 
-Release and debug images log the same way; a release image prints less, so it logs less. The folder
+Release and images log the same way; an image prints less, so it logs less. The folder
 is made only when `/data` is a mounted sieffs: a `mkdir` on an unmounted `/data` would make a node
 in NuttX's pseudo file system that blocks the next mount.
 
@@ -275,7 +275,7 @@ battery was out.
 
 Developer → Crash now crashes the phone from the menu.
 
-- `fw89 hang loop` and `fw89 hang masked` (debug image, serial console): the phone goes off within
+- `fw89 hang loop` and `fw89 hang masked` (image, serial console): the phone goes off within
   about 15 s; after the next start Developer → Restarts and crashes shows the report with
   `hang-loop` or `hang-masked` as its task. The emulator has the timer and the FIQ behind the second;
   no phone has run them yet.
@@ -294,8 +294,8 @@ side by side): every way `fw89 hang` knows to hang or crash the phone, and a sta
 next start each report must name the kind and the thread, lead to the function that was made to fail,
 hold the log's last line and have a whole report's size; Exit log must show it, and no older record may
 be gone. For a deep sleep that doesn't end it is the mark, and for a switch-off that hangs in its last steps that
-the PMIC ends it with no request and no mark of a switch-off as asked. The command is in debug images only, and
-`tools/fw89.py` refuses a release image that holds it. `test_exitlog` starts a phone 200 times that
+the PMIC ends it with no request and no mark of a switch-off as asked. The command is in images only, and
+`tools/fw89.py` refuses an image that holds it. `test_exitlog` starts a phone 200 times that
 crashes at every start: no erase in the crash, a compaction every seventh start, each report whole.
 With `/data` full, read-only or missing, `exit.sav` unreadable or little memory, a full and a damaged
 region must each take the longest report after the start, and 50 crashes in a row the two newest whole.

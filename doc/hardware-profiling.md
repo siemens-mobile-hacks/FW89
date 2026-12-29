@@ -19,7 +19,7 @@ pictures, `direct_pct` to the pictures the UI took. That the UI took a picture d
 the panel finished drawing it. Don't divide a play's time by its frames to get the decoder's cost:
 reading, audio and waiting are in it.
 
-On a debug image reset and read the counters around the play:
+On an image reset and read the counters around the play:
 
 ```text
 fw89 paging
@@ -33,10 +33,10 @@ then `fw89 gfx-stats`, `fw89 cpu-info`, `fw89 dsp-info`, `fw89 paging`. Capture 
 PC: they aren't in dmesg. The counters include the start of the player. A RAM boot adds card reads
 for paging, so compare installed images with each other.
 
-## H.263 on the EL71 debug image
+## H.263 on the EL71 image
 
-The Video package built for a debug image profiles every H.263 and H.263+ play and logs it at the
-end. Install its `video.pkg89` through Files on a matching debug image; reinstall the release one to
+The Video package built for an image profiles every H.263 and H.263+ play and logs it at the
+end. Install its `video.pkg89` through Files on a matching image; reinstall the release one to
 remove the instrumentation.
 
 Encode the same 30-second source for each case and play each file once to its end, full screen,
@@ -136,7 +136,7 @@ lines. The emulator's memory timing gives other results
 
 ## Open
 
-- **Release images have no stage profile.** It would take a switch in the player for one play,
+- **Images have no stage profile.** It would take a switch in the player for one play,
   counters without allocation or logging during playback, and a report through the log writer.
 - **Nothing samples the program counter.** The tick interrupt
   (`os/nuttx/arch/pmb887x/pmb887x_timer.c`) could record it at 100 Hz for later lookup in the ELF.

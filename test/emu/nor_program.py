@@ -156,8 +156,8 @@ def main():
         return 77
     target = 'sgold-132x176' if args.board in SGOLD else args.board
     if not args.no_build:
-        run(sys.executable, 'tools/fw89.py', 'build', '--board', target, '--debug')
-    out = ROOT / 'build' / f'{target}-debug'
+        run(sys.executable, 'tools/fw89.py', 'build', '--board', target)
+    out = ROOT / 'build' / target
     name = args.name or f'{ROOT.name}-nor-program-{args.board}'
     chips = variant(args.board, args.spansion, args.intel_pair)
     if args.call:

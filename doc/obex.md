@@ -38,8 +38,8 @@ The UART is shared by the debug console, the system's log and a PC tool:
   line itself (printable ASCII echoed, backspace) and decides per line:
   - a line starting with `AT` (after any non-alphanumeric bytes, as obexftp's `FF 00 08 CB ATZ`
     probe sends) is an AT command and answered on the port;
-  - any other line goes to the debug command loop (debug builds, `obexd_readline()` in
-    services/init/src/debug_cmd.c) or is dropped (release builds, obexd's own thread).
+  - any other line goes to the debug command loop (builds, `obexd_readline()` in
+    services/init/src/debug_cmd.c) or is dropped (builds, obexd's own thread).
 - **The log is muted** from the first AT command until 10 s after the last one, and for the whole of
   an OBEX session; a console line unmutes it at once. The mute starts as soon as a line is known to
   be an AT command (`obex_link_at_coming()`), before its echo. If a UART read ends after the initial
@@ -293,7 +293,7 @@ a missing file and for a folder without -r, rm -r, a file to and from the card.
 ```
 cmake -S test/host -B build/host && cmake --build build/host --target test_obex
 ctest --test-dir build/host -R lib.test_obex --output-on-failure
-test/emu/obex_test.py --board el71              # FW89 (builds the debug image)
+test/emu/obex_test.py --board el71              # FW89 (builds the image)
 test/emu/obex_test.py --board el71 --stock      # the sieobex step on the stock firmware
 test/emu/obex_session_test.py --board el71|s75  # whole sessions on a phone in use
 FW89_SIEOBEX=<sieobex with speed negotiation> test/emu/obex_speed_test.py --board el71|s66
@@ -322,7 +322,7 @@ them ([emu-gaps](emu-gaps/2026-12-26-serial-input-waits-for-the-clock.md)), henc
 
 ## On the phone
 
-With a debug or release image on the EL71 or S75, the data cable on a PC, 115200 baud:
+With a debug or image on the EL71 or S75, the data cable on a PC, 115200 baud:
 
 1. `sieobex connect /dev/ttyUSB0`, then `sieobex status`: SIEMENS EL71 (or S75), capacity and
    free space of /data.
@@ -330,7 +330,7 @@ With a debug or release image on the EL71 or S75, the data cable on a PC, 115200
 3. `sieobex push somefolder /Data/obextest`, `sieobex pull /Data/obextest back`, compare,
    `sieobex rm -r /Data/obextest`.
 4. `sieobex disconnect` (the real cable sets DTR, so sieobex sends `+++`), then type `fw89 fs ls
-   /data` in a terminal on the same port (debug image): it answers, and the log is back.
+   /data` in a terminal on the same port (image): it answers, and the log is back.
 5. Speed: `sieobex connect /dev/ttyUSB0` with a sieobex that negotiates; `sieobex status` shows
    `(3250000 baud, negotiated from 115200)`, or a lower speed the adapter takes (3000000 on an
    FT232R). A push and pull of a few MB compare equal. In a terminal at 115200, `AT+IPR=3250000`

@@ -35,7 +35,7 @@ Started by its charger alone, a phone FW89 knows only charges
 | Chinese, Japanese and Korean text | the font preinstalled | boxes until the font is installed from its file, after an app is removed if there is no room | room in the apps area |
 | Card paging | RAM images | no | |
 | FW89 started from the memory card under the stock ([ramboot.md](ramboot.md#from-the-memory-card-s75-v47-el71-v45)) | EL71 v45, S75 v47 | no | a patch for each stock version |
-| Debug RAM image | yes | no: 8 MiB must hold everything | |
+| RAM console commands | yes | no: 8 MiB must hold everything | |
 
 **Sound**
 
@@ -99,5 +99,5 @@ SIM start. The DSP starts with the first sound, which keeps the cable's clock un
 | Key roles | the phones' own keys |
 | `fw89` commands for SGOLD2's own chips | the chips aren't there |
 
-The debug console and the NSH shell exist on the installed debug image
-(`tools/fw89.py build --board sgold-132x176 --debug`).
+The debug console and the NSH shell exist on the installed image
+(`tools/fw89.py build --board sgold-132x176`).

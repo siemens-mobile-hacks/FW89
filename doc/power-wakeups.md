@@ -8,13 +8,13 @@ in [sleep.md](sleep.md).
 
 ## Measuring
 
-`fw89 wakeups [reset]` (debug builds) counts, since the reset, the OS timers that expired by
+`fw89 wakeups [reset]` (builds) counts, since the reset, the OS timers that expired by
 owner and the interrupts by VIC number. The tick interrupt (`pmb887x_timer.c`) names each expired
 wdog before NuttX runs it: the task's name for a task's timed wait, `name:p:<entry>` for a
 pthread's, `w:<worker>` for delayed work, `f:<function>` for any other timer; "instants" counts
 the ticks in which at least one timer expired, the CPU's real timer wake-ups.
 
-`test/emu/wakeups_test.py --board el71|s75|s68` boots the debug image, waits until the phone is
+`test/emu/wakeups_test.py --board el71|s75|s68` boots the image, waits until the phone is
 registered on the built-in cell, then measures 60 s of the phone's time with the screen lit and
 static, and 60 s with it off. It names the pthread entries from the ELF. With `--strict` (the
 `wakeups` emu_test in `scripts/check.sh`) each phase fails when a timer owner outside the list

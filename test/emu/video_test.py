@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
-"""The video player (apps/video, D77) in the emulator: the debug image, a 128 MiB FAT32 card with
+"""The video player (apps/video, D77) in the emulator: the image, a 128 MiB FAT32 card with
 clips made here by the system's ffmpeg in Videos/, the sound recorded as WAV (EL71: on a stereo
 headset; S75: the loudspeaker, D11). The player is driven by its console command ("fw89 video
 open PATH", as Files opens it; "state" prints its position, frames and A/V offset).
@@ -1072,13 +1072,12 @@ def main():
     base = a.base or os.environ.get(f'FW89_FULLFLASH_{a.board.upper()}')
     if not base:
         sys.exit(f'video_test: set FW89_FULLFLASH_{a.board.upper()} or --base')
-    out = ROOT / 'build' / f'{a.board}-debug'
+    out = ROOT / 'build' / a.board
     work = out / ('video-test-yuv' if a.yuv else 'video-test')
     if a.only in ('aac', 'fir', 'opus', 'modes'):
         work = out / f'video-test-{a.only}-{Path(name).name}'
     if not a.no_build:
-        uidemo.run([sys.executable, ROOT / 'tools/fw89.py', 'build', '--board', a.board,
-                    '--debug'])
+        uidemo.run([sys.executable, ROOT / 'tools/fw89.py', 'build', '--board', a.board])
     shutil.rmtree(work, ignore_errors=True)
     (work / 'clips').mkdir(parents=True)
     survey = []
@@ -1125,7 +1124,7 @@ def main():
     else:
         make_clips(work / 'clips')
     flash = work / 'flash.bin'
-    uidemo.run([sys.executable, ROOT / 'tools/fw89.py', 'flash', '--board', a.board, '--debug',
+    uidemo.run([sys.executable, ROOT / 'tools/fw89.py', 'flash', '--board', a.board,
                 '--base', Path(base).resolve(), '--out', flash])
     card = work / 'card.img'
     make_card(card, work / 'clips')

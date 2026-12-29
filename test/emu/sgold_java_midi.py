@@ -8,7 +8,7 @@ starts the MIDlet (launcher → Java → the jar), which goes through streams, a
 sequence, loops, stop, a player taken over by another, Melody, AudioClip and Nokia Sound
 (test/java/midlets/midi). javad must not refuse MIDI, the speaker amplifier must switch on, the
 capture must sound for JAVA_SOUND_S and the MIDlet must end by itself (exit 0) within RUN_S.
-The SGOLD image is a release build, whose javad keeps a MIDlet's output off the console, so the
+The SGOLD image is a build, whose javad keeps a MIDlet's output off the console, so the
 events themselves can't be read here (midi_test.py checks them on SGOLD2 debug images): each
 event the MIDlet misses costs it a timeout of 2-4 s more than the event's natural time, which
 RUN_S (the steps' ~18 s and a margin) catches.
