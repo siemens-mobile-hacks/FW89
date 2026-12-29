@@ -18,6 +18,9 @@ would pack them in order, and one longer function would move all that follow and
 4. The final link puts everything there. The tool compares every address with the plan and deletes the
    ELF if one is wrong.
 
+ARM ld adds branch veneers after the last executable input. The final link places an executable
+marker after the fixed code and constants in `.text` so those veneers have room in the trailing gap.
+
 It takes about 4 s. The build needs no earlier build, only the file in the repository.
 
 **With an empty file or none,** an image is laid out anew: code in flash and in SDRAM is sorted by how often its source
@@ -54,9 +57,7 @@ those of its table alone.
 A Thumb call reaches 4 MiB, and none reaches from flash to SDRAM. The linker would put detours
 between the sections, in an order that changes with every new file. The tool sends such calls through a table
 in each area instead (`.fw89.far.*`), whose entries keep their places too. Calls from Thumb to ARM code
-switch by themselves (`--use-blx`). An empty executable section (`.fw89.stub_anchor`) after the
-last flash constant puts any remaining linker stubs in the final padding. This keeps them clear of
-constants assigned an address immediately after the last function.
+switch by themselves (`--use-blx`).
 
 A table has room for `FAR_SIZE` / 8 entries (tools/sdk/layout.py; 1536 in `.text`). When it is full the
 build stops; a larger size counts at the next build, and only what lay right behind the table moves.
