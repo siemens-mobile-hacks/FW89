@@ -300,26 +300,49 @@ routes.
 - **A headset that goes away** pauses the music, as an unplugged one does, whether the link was
   lost or disconnected in Settings, and the music stays paused when it comes back. The next Play uses
   the output there is then, the phone's own without a headset.
-- SBC packets carry up to three frames, bounded by the media MTU and the PCM queued. The worker
-  yields after each media packet. It sleeps for a tick (10 to 20 ms) only when the queue stayed busy
-  for 50 ms and it waited for the UART or the controller for less than a fifth of that; otherwise the
-  decoder had its time already. Without free controller buffers it waits for the controller's event.
+- The SBC encoder measures joint stereo at the level it transmits. Both the ARM and DSP paths
+  choose between left/right and half-sum/half-difference per band using those scale factors.
+  The media MTU, the controller's 339-byte buffer and the queued audio bound each packet.
+  At 44.1 kHz, joint stereo uses the following full packets when the sink allows them.
+
+  | Bitpool | Frames per packet | Audio rate | Packets per second |
+  |---|---|---|---|
+  | 53 | 2 | 328 kbit/s | 172.3 |
+  | 47 | 3 | 295 kbit/s | 114.8 |
+  | 33 | 4 | 218 kbit/s | 86.1 |
+  | 25 | 5 | 174 kbit/s | 68.9 |
+  | 20 | 6 | 146 kbit/s | 57.4 |
+
+  The worker yields after each media packet. It sleeps for a tick (10 to 20 ms) only when the
+  queue stayed busy for 50 ms and it waited for the UART or the controller for less than a fifth
+  of that time. Otherwise the decoder had its time already. Without free controller buffers the
+  worker waits for the controller's event.
 - **Ahead of the headset**: sound goes out as fast as the link takes it until 250 ms more has been sent
   than played, then in real time (`services/audiod/src/lead.h`). The headset's own buffer then covers a
   stall of the radio or the phone. After a longer stall the lead fills again. A video's sound has no
   lead, since its pictures go by the sound's clock. A pause is heard that much later over Bluetooth.
-- **A slow link**: SBC goes to 4, then 5, then 6 frames a packet at a lower bitpool (from 47: 33, 25,
-  20), which needs 25 to 50 % less time on the air, when for 500 ms the queue stayed long, less than
-  the time's music went out and the controller had no free buffer for at least half of it. When the
-  shortfall is smaller than half the queue (46 ms at 44.1 kHz, 42 ms at 48 kHz), the next interval
-  must also be slow. Draining the queue or suspending the stream clears that observation.
-  A queue that has drained and three seconds with at least 95% of real-time audio delivered
-  and at most 5% of the time waiting for buffers let SBC try the next higher rate. Otherwise
-  it waits 15 seconds. If an increase fails within 10 seconds, the retry delay doubles up
-  to four minutes for that step alone. The log has
-  `bluetooth: SBC bitpool N, step N, queued N, sent N and waited N of N ms`. A link that stands still
-  for the time of a full queue drops that sound; the player pauses only after ten in a row. The AAC
-  encoder stays loaded meanwhile, and the sound is whole again about a second after the link is back.
+- **A slow link** lowers the bitpool to fit one more frame per packet, up to three steps from
+  the target and within the sink's negotiated range. Over 500 ms the queue must stay long, the
+  controller must run out of buffers for at least half that time, and the music sent must fall
+  short by more than 10 ms. A deficit smaller than half the queue normally needs confirmation
+  in the next window. Draining the queue or suspending the stream clears that observation.
+  Repeated waits can force a decision after 160 ms to protect the playback lead when more
+  than 70 ms of sound is missing, or more than 15 ms during a trial increase. If the measured
+  packet rate would still carry less than 90% of real time, the sender can skip an intermediate
+  step. Both shortcuts require waiting for controller buffers for a third of the observation
+  window even after excluding the two longest waits.
+- **Early recovery** needs a drained queue and sustained delivery of at least 95% of real time.
+  With all controller buffers returned often enough to cover the extra packets and a small
+  margin, a step up can take 600 ms. Batched completions can hide that spare capacity.
+  Delivering 1.25 seconds of music at that pace with at most 5% of the time waiting for
+  buffers also earns a trial. A failure within 3 seconds doubles the interval for that rate
+  alone, up to 16 times, and tightens that wait limit to 2%. Measured spare capacity still
+  permits recovery after 1.25 seconds. With sparse audio the ordinary retry takes 15 seconds,
+  also subject to backoff. The log starts with the stereo mode, current bitpool and target.
+  A change logs `bluetooth: SBC bitpool N, step N, queued N, sent N and waited N of N ms`.
+  When a stall lasts as long as a full queue of audio, the sender drops that audio. The player
+  pauses only after ten such drops in a row. The AAC encoder stays loaded meanwhile, and the
+  sound is whole again about a second after the link is back.
 - **On the SGOLD phones** the ARM decodes, resamples and encodes at 104 MHz. With the emulator's memory
   timing on the S66, in % of the CPU:
 
