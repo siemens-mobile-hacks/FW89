@@ -41,6 +41,32 @@
 #include "ui/port.h"
 #include "ui/ui.h"
 #include "ui_assert.h"
+#if defined(FW89_SGOLD_FULL) && !defined(FW89_RAMBOOT)
+#include "ui_images.h"
+
+/* SieFFS can take seconds to mount. Draw from ROM before LVGL and the saved
+ * theme are available. The normal boot screen adds the glow and text. */
+void ui_early_boot(void) {
+	enum { SIZE = UI_IMG_BOOT_SIZE, N = SIZE * SIZE };
+	struct display_info panel;
+	display_get_info(&panel);
+	if (panel.width < SIZE || panel.height < SIZE)
+		return;
+	uint16_t *pixels = malloc(3 * N);
+	if (!pixels)
+		return;
+	if (fw89_inflate(pixels, 3 * N, ui_img_boot_snow, sizeof(ui_img_boot_snow)) == 3 * N) {
+		const uint8_t *alpha = (const uint8_t *)(pixels + N);
+		for (int i = 0; i < N; i++)
+			if (alpha[i] < 128)
+				pixels[i] = 0;
+		int x = (panel.width - SIZE) / 2, y = (panel.height - SIZE) / 2;
+		if (!display_flush(x, y, x + SIZE - 1, y + SIZE - 1, pixels))
+			display_backlight_set(DISPLAY_BACKLIGHT_LEVELS);
+	}
+	free(pixels);
+}
+#endif
 #ifdef FW89_ERASE_DRIVES
 #include "sdk_port.h"
 #include "sgold_format.h"

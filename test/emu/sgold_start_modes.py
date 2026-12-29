@@ -130,6 +130,11 @@ def check_charge(r):
     r.traced()
     monitor(r.name, f'qom-set {CHARGER} charger true')
     wait(r.con, r'powerd: charge state=active', timeout=30)
+    # The S66 stock records PMIC event 7 without changing the regulator (D107).
+    start = len(r.text())
+    r.command('powerd fake-events 64', 'powerd: fake-events 0')
+    wait(r.con, r'powerd: charge pmic events 0x40, charging goes on', start)
+    r.command('powerd status', r'powerd: status [^\r\n]*charge=active reason=ok')
     r.key(phone_menu_key(r.phone), r'home\+sheet')
     start = len(r.text())
     monitor(r.name, 'sendkey kp_enter 100')

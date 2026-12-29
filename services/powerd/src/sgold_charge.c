@@ -227,6 +227,12 @@ int sgold_charge_init(const struct fakes *fakes) {
 	charge_init_form(&S.chg, power_charge_s65() ? CHARGE_FORM_S65 : CHARGE_FORM_S66,
 	        power_charge_pulse_ms());
 	S.supported = power_charge_supported() && power_charge_pulse_ms() != 0;
+	/* The PMIC can queue removal then insertion while SieFFS mounts. Start from
+	 * the current level, without replaying pre-start removals in charge-only mode. */
+	struct power_charger_event ev;
+	uint32_t events = 0;
+	while (power_charger_wait(&ev, 0))
+		events |= ev.events;
 	S.charger = fakes_charger(fakes);
 	charger_settle_init(&S.settle, S.charger);
 	S.charge_ret = power_charge_request(0, NULL);
@@ -249,6 +255,8 @@ int sgold_charge_init(const struct fakes *fakes) {
 		S.next_charge = now_ms() + CHARGE_TICK_MS;
 		output_apply();
 	}
+	if (!fakes->charger)
+		sgold_charge_events(events);
 	return 0;
 }
 

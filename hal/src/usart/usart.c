@@ -60,6 +60,10 @@ void hal_usart0_set_baud(uint32_t baud) {
 static void take_pins(void) {
 	GPIO_PIN(FW89_GPIO_AC_RX) = GPIO_IS_ALT0 | GPIO_PS_ALT | GPIO_DIR_IN;
 	GPIO_PIN(FW89_GPIO_AC_TX) = GPIO_OS_ALT0 | GPIO_PS_ALT | GPIO_DIR_IN;
+#ifdef FW89_BOARD_CPU_PMB8875
+	/* Close the external serial switch too, including after a cold flash boot. */
+	GPIO_PIN(FW89_GPIO_SERIAL_EN) = GPIO_PS_MANUAL | GPIO_DIR_OUT | GPIO_DATA_HIGH;
+#endif
 }
 
 void hal_usart0_connect(bool on) {

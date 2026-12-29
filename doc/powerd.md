@@ -560,8 +560,8 @@ charge-only mode makes it alarm mode (`POWERD_REQ_ALARM` 1).
 
 ## Charging supervision
 
-> **Safety.** Charging on hardware is not bench-checked, and tests on the EL71 and S68 are on hold:
-> see the [open overvoltage issue](hw/charging-overvoltage.md) and "First charge on hardware" below.
+> **Safety.** Charging on hardware is not bench-checked, and tests on the EL71, S68 and S66 are on hold.
+> See the [open overvoltage issue](hw/charging-overvoltage.md) and "First charge on hardware" below.
 
 **Policy** (D98): FW89 charges exactly as the phone's own stock does (requests, register writes,
 thresholds, timers, conditions), with stricter fault handling. A phone is not charged until its
@@ -573,7 +573,7 @@ SGOLD) and `power_charge_supported()`; elsewhere the supply shows as paused, "un
 | EL71, S68 | enabled | **tests on hold** ([overvoltage](hw/charging-overvoltage.md)) |
 | E71 | enabled (its stock is the EL71's code and tables) | charged; the PMIC once switched it off on overvoltage with the radio on |
 | S75, C81 | enabled | not recorded |
-| the 16 SGOLD phones | enabled (D120); FW89 decides as each one's own code ([hw/sgold-s66-charging.md](hw/sgold-s66-charging.md#the-phones)) | not recorded with a wall charger |
+| the 16 SGOLD phones | enabled ([D120](decisions.md), [charging](hw/sgold-s66-charging.md#the-phones)) | S66 reported a previous [overvoltage shutdown](hw/charging-overvoltage.md) |
 
 RAM-boot images never charge. Only a wall charger (class 1, IRQ_STATUS_1 bit 0) charges: USB needs
 the USB stack's negotiation and the car kit (class 4) an accessory identification that FW89 doesn't
@@ -808,13 +808,16 @@ AMC ring (FW89 uses the EL71's slots), charge-only mode and USB.
 On every phone, when the PMIC's interrupt can't be attached or the charger thread doesn't start, FW89
 doesn't charge: nothing would tell it that the charger went (`power_charge_supported()`).
 
-**The PMIC's events** (battery overvoltage, short circuit during supply, unexpected charging)
-change nothing, as in the stock (facts 7, 40; D107): the charger
-thread clears CHARGE_CONTROL bit 3 as the stock does, and powerd logs `powerd: charge pmic events
-0x..., charging goes on` and a `pmic events=` line in the charging log. The protection left is the
-PMIC's own power-off (TURNOFF_REASON 0x01, "Overvoltage_VBATT" in EXIT at the next start). The
-fault reasons `pmic-overvoltage`, `short` and `unexpected` stay in the ABI and are never set. The
-PMIC's overtemperature event does switch the phone off (`platform/power/charger.c`).
+**The PMIC's events** are logged on all phones. As in stock, battery overvoltage, a supply
+short or unexpected charging leave the regulator state unchanged (D107). The charger thread
+clears CHARGE_CONTROL bit 3 for the latter two. PMIC overtemperature switches the phone off.
+TURNOFF_REASON 0x01 records a previous shutdown. The measured voltage guard remains
+independent of these events ([S66 details](hw/sgold-s66-charging.md#s66-overvoltage-handling)).
+
+On SGOLD powerd starts with the present charger state and logs fault bits queued during
+mounting. This prevents an old removal event from ending a new charge-only session.
+The initial gauge uses the measured voltage. Only the reading during a charge cycle gets
+the lift correction.
 
 **A latched fault with the cable in:** `charger` keeps the physical source, `charge` reports `fault`
 and `charging` clears at once, which removes the lightning icon and enables LOW and EMPTY while the

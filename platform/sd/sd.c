@@ -45,6 +45,7 @@
 
 #define R1_OUT_OF_RANGE (1u << 31)
 #define R1_READY        (1u << 8)
+#define R1_COM_CRC_ERROR (1u << 23)
 #define R1_STATE(r)     (((r) >> 9) & 0xFu)
 #define STATE_IDENT 2u
 #define STATE_STBY  3u
@@ -304,6 +305,15 @@ static int r1_in(unsigned int index, uint32_t arg, unsigned int state) {
 
 	if (ret < 0)
 		return ret;
+	/* Some RS-MMCs report a latched CRC error on CMD3 (S66: 00800500).
+	 * Confirm the assignment with a clean standby response at the new RCA. */
+	if (index == 3 && R1_STATE(r[0]) == STATE_IDENT && (r[0] & r1_errors()) == R1_COM_CRC_ERROR) {
+		hal_log(HAL_LOG_INFO, "sd: CMD3 CRC flag, checking RCA with CMD13");
+		ret = hal_mmci_cmd(13, arg, HAL_MMCI_RESP_SHORT, r);
+		if (ret < 0)
+			return ret;
+		state = STATE_STBY;
+	}
 	return (r[0] & r1_errors()) || R1_STATE(r[0]) != state ? -EIO : 0;
 }
 

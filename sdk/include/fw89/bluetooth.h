@@ -137,7 +137,8 @@ int fw89_bluetooth_options(const char *address, int codec);
 int fw89_bluetooth_mode(const char *address, int mode);
 
 /* Zero reads the active controller UART baud (0 while inactive).
- * An idle radio accepts a session-only trial at 115200 or 921600..3250000.
+ * An idle radio accepts a session-only trial at 115200, plus 230400 or
+ * 460800 on BlueMoon or 921600..3250000 on BRF6150.
  * A successful request returns 0. Read back the rate after READY. */
 int fw89_bluetooth_speed(unsigned baud);
 

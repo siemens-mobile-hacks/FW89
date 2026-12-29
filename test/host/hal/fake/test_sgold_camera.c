@@ -31,6 +31,7 @@ static uint8_t memory[MEMORY_BYTES], sensor[256], file[3000];
 static uint64_t now;
 static int locked, clock_on;
 static bool dma_fails, no_line, frozen, too_large, endless, missing, deaf_memory;
+static bool missed_end, truncated;
 static unsigned dma_words, stills, cpu_level;
 static unsigned file_left;
 static hal_exti_handler_t frame_fn;
@@ -111,8 +112,13 @@ static void make_file(void) {
 		return;
 	}
 	still_edge = line_edge;
+	CHECK_INT(reg[0xa02] & 0x84, 4);
 	file_left = sizeof(file);
 	reg[0x982] = too_large && reg[0xf04] != 0x8f ? 0x200 : 2;
+	if (missed_end)
+		reg[0x982] = 0;
+	if (truncated)
+		file[sizeof(file) - 1] = 0;
 	reg[0x9b4] = sizeof(file);
 }
 
@@ -135,6 +141,11 @@ static void reg_write(uint16_t r, uint16_t v) {
 		sensor_bus(bus, v);
 	if (big() && r == 0x114 && v == 8)
 		reg[0xa06] |= 8;
+	if (big() && r == 0x114 && v == 4 && (reg[0x112] & 0x40) && !reg[0x98a]) {
+		make_view();
+		reg[0xa06] |= reg[0xa08] & 8;
+		return;
+	}
 	if (big() ? r == 0x114 && v == 4 && reg[0x112] & 0x40 : r == 0x108 && (v & 0xf) == 2)
 		make_file();
 }
@@ -444,6 +455,7 @@ static bool phone_is(const char *name) {
 		memset(&port, 0, sizeof(port));
 		memset(&bus, 0, sizeof(bus));
 		dma_fails = no_line = frozen = too_large = endless = missing = deaf_memory = false;
+		missed_end = truncated = false;
 		dma_words = stills = warnings = posts = 0;
 		bridge_there = fw89_board()->bridge != FW89_BRIDGE_NONE;
 		bridge_up = bridge_there && fw89_board()->card_bridge;
@@ -643,6 +655,28 @@ int main(void) {
 	whole_day("c65", 352, 288);
 	troubles("s65");
 	troubles("cx65");
+
+	/* S66: no sensor edge, two fresh single frames, then a lost JPEG end event. */
+	CHECK(phone_is("s66"));
+	no_line = true;
+	CHECK_INT(camera_open(), 0);
+	check_view(0);
+	CHECK(reg[0x112] & 0x40);
+	CHECK_INT(reg[0x100], 1);
+	memset(memory, 0, sizeof(memory));
+	check_view(0);
+	CHECK_INT(stills, 0);
+	reg[0xa02] = 0x80;
+	missed_end = true;
+	CHECK_INT(camera_jpeg_file(0, 0, 80, take_file, &got), 0);
+	CHECK(got.same && got.n == sizeof(file));
+	CHECK_INT(reg[0xa02], 0x80);
+	truncated = true;
+	got.n = 0;
+	CHECK_INT(camera_jpeg_file(0, 0, 80, take_file, &got), -ETIMEDOUT);
+	CHECK_INT(got.n, 0);
+	CHECK_INT(reg[0xa02], 0x80);
+	closed_cleanly();
 
 	/* A chip that reports 16 MB: no photo, and nothing past the buffer is read for the log. */
 	CHECK(phone_is("cx65"));

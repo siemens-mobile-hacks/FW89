@@ -42,6 +42,9 @@ target_compile_options(test_bluetooth_link PRIVATE -Wall -Wextra -Werror -UNDEBU
 target_link_libraries(test_bluetooth_link PRIVATE m pthread fw89_aacenc fw89_safefile fw89_obex fw89_text)
 target_link_options(test_bluetooth_link PRIVATE -fsanitize=address,undefined)
 add_test(NAME bluetooth.link COMMAND test_bluetooth_link)
+foreach(t test_bluetooth test_bluetooth_link)
+	target_include_directories(${t} PRIVATE "${FW89_ROOT}/services/storaged/include" "${FW89_ROOT}/lib/bus/include")
+endforeach()
 
 add_executable(test_bluetooth_pan test_pan.c "${FW89_ROOT}/services/bluetooth/src/pan.c")
 target_include_directories(test_bluetooth_pan PRIVATE "${FW89_ROOT}/services/bluetooth/include"

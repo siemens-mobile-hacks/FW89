@@ -24,7 +24,7 @@ enum {
 	ACL_SIZE = 339, CREDITS = 6, NO_HANDLE = 0xffff, STREAM_PRIO = 165,
 	CREATE = 0x405, DISCONNECT = 0x406, CANCEL = 0x408, ACCEPT = 0x409, REJECT = 0x40a,
 	KEY_REPLY = 0x40b, KEY_NEG = 0x40c, PIN = 0x40d, PIN_NEG = 0x40e, AUTH = 0x411, ENCRYPT = 0x413,
-	REMOTE_NAME = 0x419, SNIFF = 0x803, EXIT_SNIFF = 0x804, EXIT_PARK = 0x806, LINK_POLICY = 0x80d,
+	PACKET_TYPE = 0x40f, REMOTE_NAME = 0x419, SNIFF = 0x803, EXIT_SNIFF = 0x804, EXIT_PARK = 0x806, LINK_POLICY = 0x80d,
 	SLEEP_MODE = 0xff0c, LINK_QUALITY = 0x1403, RSSI = 0x1405, ROLE = 0x809,
 	TX_POWER = 0xc2d, FAILED_CONTACTS = 0x1401, AFH_MAP = 0x1406, RADIO = 6,
 	REMOTE_FEATURES = 0x41b, REMOTE_VERSION = 0x41d,
@@ -94,7 +94,7 @@ struct link {
 	uint8_t mode, policy; /* policy: the last one sent, 0 for none */
 	uint8_t sniff_tries;
 	uint32_t linger_at, linger_end;
-	bool traffic, sniff_said, pairing;
+	bool traffic, sniff_said, pairing, packets_requested;
 	bool paused; /* the peer switched encryption off, for a role switch */
 	uint32_t encrypt_by;
 	uint32_t traffic_at, leave_at;
@@ -397,10 +397,14 @@ static int transmit(struct link *l) {
 	if (!l->credits && l->media_packet)
 		l->credit_warning = tick() + 500;
 	l->sent += n;
-	/* Keep the synchronous FIFO loop for RFCOMM request/response traffic.
-	 * Streaming audio needs interrupt refills to leave CPU time for decoding. */
+	/* BlueMoon's stock feeds the eight-byte FIFO from the TX interrupt.
+	 * Keep the measured polling path on the BRF6150. */
 	uint32_t start = micros();
+#ifdef FW89_SGOLD_FULL
+	int rc = platform_bt_write(frame, n + 5);
+#else
 	int rc = l->rf && !l->channels[FILE_SLOT].remote ? platform_bt_write_polled(frame, n + 5) : platform_bt_write(frame, n + 5);
+#endif
 	l->idle_us += spent(&l->write_us, &l->slowest_write, start);
 	l->stream_pieces += l->media_packet;
 	if (!rc && l->media_packet && l->sent == l->total) {
@@ -1137,12 +1141,26 @@ static int save_power(struct link *l) {
 	if (l->handle == NO_HANDLE || command_pending())
 		return 0;
 	put(p, l->handle);
-	uint8_t policy = l->pairing ? POLICY_PAIRING : POLICY_ALL;
+	bool active = l->pairing;
+#ifdef FW89_SGOLD_FULL
+	bool files = l->rf && (l->request->mode == BT_WRITE || l->request->mode == BT_BROWSE);
+	active |= files && tick() - l->traffic_at < SNIFF_AFTER_MS;
+#endif
+	uint8_t policy = active ? POLICY_PAIRING : POLICY_ALL;
 	if (l->policy != policy) {
 		l->policy = policy;
 		put(p + 2, policy);
 		return send_cmd(LINK_POLICY, p, 4);
 	}
+#ifdef FW89_SGOLD_FULL
+	/* Incoming ACLs have no Create Connection packet mask. Allow the same
+	 * multi-slot packets as outgoing links once RFCOMM is up. */
+	if (files && l->phase == ONLINE && !l->packets_requested) {
+		l->packets_requested = true;
+		put(p + 2, 0xcc18);
+		return send_cmd(PACKET_TYPE, p, 4);
+	}
+#endif
 	/* Hold ends by itself. */
 	if (l->sniff == SNIFF_ON && l->traffic && l->mode != HOLD && (int32_t)(tick() - l->leave_at) >= 0) {
 		l->sniff = SNIFF_LEAVING;
@@ -1213,14 +1231,14 @@ static void mode_changed(struct link *l, unsigned mode, unsigned interval) {
 
 /* The answer to one of save_power()'s commands. Only a link's comfort: it never ends the link. */
 static void sniff_answer(struct link *l, unsigned op, uint8_t status) {
-	if (status && op == LINK_POLICY)
-		printf("bluetooth: link policy refused, status=%02x\n", status);
+	if (status && (op == LINK_POLICY || op == PACKET_TYPE))
+		printf("bluetooth: link command %04x refused, status=%02x\n", op, status);
 	else if (status)
 		mode_refused(l, status);
 }
 
 static bool sniff_command(unsigned op) {
-	return op == SNIFF || op == EXIT_SNIFF || op == EXIT_PARK || op == LINK_POLICY;
+	return op == SNIFF || op == EXIT_SNIFF || op == EXIT_PARK || op == LINK_POLICY || op == PACKET_TYPE;
 }
 
 static int accept_page(const uint8_t *remote) {
@@ -1340,9 +1358,9 @@ static int event(struct link *l, uint8_t code, const uint8_t *p, size_t n) {
 		if (l->phase != SECURE && !(l->phase == AUTHENTICATE && l->deferred_auth &&
 		                           (req->incoming || req->paged) && req->bonded))
 			break;
-		/* Incoming and early-selected peers can bypass inquiry name resolution.
-		 * Use the existing ACL and let profile setup continue in parallel. */
-		if (bt_name_missing()) {
+		/* An adapter can answer inquiry with its factory name before the host
+		 * sets its own. Refresh the cached name on the authenticated link. */
+		if (bt_name_missing() || req->mode == BT_BROWSE || req->mode == BT_WRITE) {
 			memcpy(r, req->remote, 6);
 			r[6] = 1;
 			l->naming = !send_cmd(REMOTE_NAME, r, 10);

@@ -78,10 +78,14 @@ of the owner's fullflash at build time. siecamera's `siecamera_epson` holds the 
 - **View.** The chip scales the picture (at most 160 × 120, RGB565) into its own memory. After the frame line's edge
   the CPU sleeps while the DMA controller reads it. When the camera opens, a pattern is written to the chip's memory and
   read back, by DMA first, then word by word, then word by word with the slow command: the first way that
-  gives it back is used. A phone whose frame line stays silent for 1 s takes its pictures by time.
+  gives it back is used. When the frame line stays silent for 1 s on the wide bridge, FW89
+  triggers one frame at a time so the sensor cannot overwrite the buffer during a read.
+  It polls the frame latch for up to 150 ms and lends the bus between polls.
 - **Still.** The chip's own encoder makes every JPEG, as the stock's does, and FW89 puts Exif in. The three qualities
   are the stock's tables. If the file is too large for the chip, the photo is taken again a quality lower.
-  There is no BMP: no picture larger than the view's comes out of these chips unencoded.
+  On the wide bridge FW89 masks the card event and enables the JPEG event during capture.
+  If completion times out, FW89 checks the start and end markers within this capture's
+  FIFO bytes, allowing up to 15 padding bytes. A missing end marker still fails the shot.
 - **RAM image.** `--ram` has no camera.
 
 | Sensor | Stills | Zoom |
@@ -286,7 +290,9 @@ LED safety.
 
 ## Checking an SGOLD phone
 
-Nothing of the SGOLD camera was tried on a phone yet. Copy the log from the card or the phone's storage afterwards.
+The S66 reported bridge 706a and sensor 7, a successful DMA memory test and no GPIO39 edges.
+It showed noise after the first picture and timed out on a 1280×960 still. The single-frame
+path and the JPEG completion changes need a handset retest.
 
 1. Open the Camera. The picture must appear within 2 s, upright, in the right colours. The log has
    `the bridge's memory reads back, … by DMA`. `by the CPU` means that DMA didn't work, `DOESN'T READ BACK` that no way did.

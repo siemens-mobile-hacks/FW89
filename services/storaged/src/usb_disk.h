@@ -36,7 +36,6 @@ extern struct usb_work usb_work;
 
 struct storaged_usb_status;
 void usb_publish(const struct storaged_usb_status *status);
-void usb_files_changed(void);
 void usb_card_open(struct usb_disk *disk);
 void usb_card_busy(void); /* counted for the phone's user */
 bool usb_card_changed(void);

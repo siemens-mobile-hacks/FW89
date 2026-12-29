@@ -5,6 +5,7 @@
 #include <obex/server.h>
 #include <obex/packet.h>
 #include <platform/rtc.h>
+#include <storaged/storaged.h>
 #include <sys/stat.h>
 #include <errno.h>
 #include <stdatomic.h>
@@ -307,6 +308,9 @@ static int dispatch(struct rfcomm *r) {
 	r->total = obex_server_request(&r->obex, r->input, len, r->output, sizeof(r->output));
 	uint32_t now = milliseconds();
 	r->processing += now - before;
+	bool create = r->input[0] == OBEX_OP_SETPATH && len >= 5 && !r->input[3];
+	if (r->output[0] == OBEX_RSP_SUCCESS && !r->obex.cfg.read_only && (op == 2 || create))
+		storaged_files_changed();
 	if (r->input[0] == OBEX_OP_CONNECT || r->input[0] == OBEX_OP_SETPATH) {
 		unsigned depth = 0;
 		if (r->obex.root >= 0) {
@@ -316,9 +320,10 @@ static int dispatch(struct rfcomm *r) {
 				depth += *p == '/';
 		}
 		/* A PC's file manager opens the same folder several times a second. */
-		if (r->input[0] == OBEX_OP_CONNECT || r->output[0] != 0xa0)
-			printf("bluetooth: OBEX %s status=%02x depth=%u\n",
-			       r->input[0] == OBEX_OP_CONNECT ? "CONNECT" : "SETPATH", r->output[0], depth);
+		if (r->input[0] == OBEX_OP_CONNECT || r->output[0] != 0xa0 || create)
+			printf("bluetooth: OBEX %s status=%02x depth=%u writable=%d\n",
+			       r->input[0] == OBEX_OP_CONNECT ? "CONNECT" : "SETPATH", r->output[0], depth,
+			       !r->obex.cfg.read_only);
 	}
 	if (op == 2 || op == 3) {
 		const uint8_t *packet = op == 2 ? r->input : r->output;
@@ -342,6 +347,9 @@ static int dispatch(struct rfcomm *r) {
 		get_percent = 0;
 	}
 	if (r->output[0] != 0x90) {
+		if (op == 2)
+			printf("bluetooth: PUT status=%02x bytes=%u writable=%d\n", r->output[0],
+			       r->body_bytes, !r->obex.cfg.read_only);
 		if (r->output[0] == 0xa0 && (op == 2 || op == 3) && r->body_bytes >= LOGGED_BYTES)
 			printf("bluetooth: OBEX %s requests=%u ms=%u bytes=%u\n", op == 2 ? "PUT" : "GET",
 			       r->packets, (unsigned)(milliseconds() - r->start), r->body_bytes);

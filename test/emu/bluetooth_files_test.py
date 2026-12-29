@@ -1374,8 +1374,9 @@ def exercise(phone, sock, network, identity, reconnect, gamepad, audio, baud, re
         keys('down', 'down', 'center')
         assert emu_ok('shot', phone.name, phone.log.parent / 'uart.png')
         keys('up', 'center')
-        rates = [921600, 1500000, 1625000, 2000000, 3000000, 3250000]
-        steps = ([115200] + rates).index(trial) - 3
+        rates = [115200, 230400, 460800] if phone.board in SGOLD else [
+            115200, 921600, 1500000, 1625000, 2000000, 3000000, 3250000]
+        steps = rates.index(trial) - (2 if phone.board in SGOLD else 3)
         if steps:
             keys(*(['down' if steps > 0 else 'up'] * abs(steps)))
         assert emu_ok('shot', phone.name, phone.log.parent / 'speed.png')
@@ -1632,6 +1633,7 @@ def exercise(phone, sock, network, identity, reconnect, gamepad, audio, baud, re
     listing = hdr(0x42, b'x-obex/folder-listing\0')
     root = pc.get(listing)
     assert b'Data' in root and b'Config' not in root and b'Logs' not in root
+    assert re.search(rb'<folder name="Data" [^>]*user-perm="' + (b'R' if readonly else b'RW') + b'"', root)
     assert emu_ok('serial', phone.name, '--send', r'fw89 logs flush\r', '--expect', 'logs: flush 0')
     assert pc.obex(0x85, b'\x02\0' + name('Logs'))[0] != 0xa0
     assert pc.obex(0x85, b'\x02\0' + name('Data'))[0] == 0xa0
@@ -1823,7 +1825,7 @@ def main():
     parser.add_argument('--inbox', dest='incoming', action='store_const', const='inbox',
                         help='another device sends files to the phone')
     parser.add_argument('--lang', choices=['en', 'ru'], default='en')
-    parser.add_argument('--trial', type=int, choices=[115200, 1500000, 1625000, 2000000, 3000000, 3250000])
+    parser.add_argument('--trial', type=int, choices=[115200, 230400, 460800, 1500000, 1625000, 2000000, 3000000, 3250000])
     parser.add_argument('--readonly', action='store_true')
     parser.add_argument('--baud', type=int)
     parser.add_argument('--board', default='el71')

@@ -344,7 +344,7 @@ refresh then comes twice as often). That fits a NOR-only failure; it is the work
 a measurement. The C75/CX75 patches don't change BFCON; their phones' flash and BFCON were not
 compared.
 
-**Two NOR profiles.** The switch tries the patches' setup first (profile 0); if only the NOR check
+**NOR profiles.** The switch tries the patches' setup first (profile 0); if only the NOR check
 fails it goes back to the PLL, checks again and tries profile 1: BFCON's EXTCLOCK one step slower
 (LMB/2 → LMB/4; LMB → LMB/2) and, where clock feedback's DTALTNCY is the field's 2 × (EXTCLOCK + 1),
 that latency with it (4B43 → 8BC3). A burst flash clock that doubles with the AHB is then 52 MHz
@@ -353,10 +353,17 @@ its refresh would be too. Leaving 208 MHz restores BFCON. The profile that worke
 next time. After each attempt the governor logs
 `cpu: 208 MHz ebu profile P tried F nor A want W got G`: the profile, the faults of the profiles
 before it (a byte each) and the first NOR word that read back different, so a failure on the phone
-says whether the NOR returns shifted data (latency) or garbage. Profile 1 has not run on hardware;
-the emulator models no EBU clock domains, so it checks the sequence only: profile 0 as before, and a
-build forced to start at profile 1 switches with BFCON 8BC3 and passes the checks and
-`test/emu/cpu_star_test.py`.
+says whether the NOR returns shifted data (latency) or garbage.
+
+The S66 handset log at 18:57:23 shows BFCON 8BC3, faults 00000404. Both profiles failed
+the flash check. The first mismatch at A0AEF630 was A8280000 for E92D47F0. After a clean
+return to 104 MHz, profile 2 tries the slower divider with longer CS0 read cycles. It only
+applies to BFCON 4B43, BUSCON0 A2520E00, BUSAP0 89321220. It extends ADDRC, AHOLDC,
+WAITRDC, BURSTC and RDRECOVC at F0000100 (hwdb EBU.cfg), restoring BUSAP0 on exit.
+This tests whether the other bus timings also need to allow for a faster LMB. The flash's
+configuration and the SDRAM refresh are unchanged. A build forced to profile 2 passed
+`test/emu/cpu_star_test.py`. The emulator has no EBU timing model. The handset check
+and automatic return to 104 MHz remain necessary.
 
 **A stop within 30 s is not repeated.** A check can't catch a core that fails at
 208 MHz later, or a bus that hangs. 208 MHz is applied as a trial: the system settings' key

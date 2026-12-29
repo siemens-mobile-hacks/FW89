@@ -29,6 +29,7 @@ from pathlib import Path
 RESET = re.compile(r'\[PMIC\] WRITE\[\d+\] 58: ([0-9A-F]{2})')
 WAKE = re.compile(r'WRITE\[\d\] F43000C4: (\w+)')
 RATE = re.compile(r'WRITE\[\d\] F1800018: (\w+)')
+BG = re.compile(r'WRITE\[\d\] F1800014: (\w+)')
 FIRST_FDV = 0x16b  # USART1's divider at 115200, as after the reset
 RATE_S = .5  # below the 555 ms that the phones wait for the event
 WAKE_S = .003  # how long it takes to wake: the emulator's phone can't tell
@@ -166,6 +167,8 @@ class BlueMoon:
                     self.traced = True
                     if int(m[1], 16) not in (0, FIRST_FDV):
                         self.rate.set()
+                elif (m := BG.search(line)) and int(m[1], 16) == 4:
+                    self.rate.set()  # 230400 shares 115200's FDV
                 elif m := RESET.search(line):
                     run = bool(int(m[1], 16) & 4)
                     if not run:
@@ -221,6 +224,12 @@ class BlueMoon:
             self.queue.clear()
             self.credits = 1
         if air:
+            # close alone keeps a blocked recv alive, leaving a second
+            # discoverable controller after a UART trial resets the chip.
+            try:
+                air.shutdown(socket.SHUT_RDWR)
+            except OSError:
+                pass
             air.close()
 
     def _fly(self):
@@ -332,7 +341,7 @@ class BlueMoon:
             self.send(event(0x0f, 0, *head))
             # Sent at the new rate, which the phone sets once it has read the status. On a loaded host
             # that takes it longer than any fixed pause.
-            if op == 0xfc1e and self.traced:
+            if op == 0xfc1e and self.traced and p[10] != 0x70:
                 self.rate.wait(RATE_S)
             time.sleep(.02)
             if op not in self.quiet:

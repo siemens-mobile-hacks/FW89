@@ -292,8 +292,9 @@ bool usb_start(unsigned units, bool adb, const char *serial) {
 		}
 		idle_since = hal_stm_us();
 		tracing = true;
-		hal_log(HAL_LOG_INFO, "usb: clock osc=%x con0=%x con2=%x con3=%x clc=%x ctrl=%x cfg=%x",
-		        (unsigned)CGU_OSC, (unsigned)CGU_CON0, (unsigned)CGU_CON2, (unsigned)CGU_CON3,
+		/* CGU_CON3 at F45000B4 aborts on PMB8875. */
+		hal_log(HAL_LOG_INFO, "usb: clock osc=%x con0=%x con2=%x clc=%x ctrl=%x cfg=%x",
+		        (unsigned)CGU_OSC, (unsigned)CGU_CON0, (unsigned)CGU_CON2,
 		        (unsigned)USB_CLC, (unsigned)USB_CONTROL, (unsigned)USB_CFG);
 		hal_log(HAL_LOG_INFO, "usb: serial=%x->%x rx=%x tx=%x cts=%x rts=%x dcd=%x",
 		        (unsigned)saved_pin, (unsigned)hal_gpio_get_config(FW89_GPIO_SERIAL_EN),

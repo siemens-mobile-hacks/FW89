@@ -17,7 +17,8 @@ import charge_compare as cc  # noqa: E402
 import stock_card  # noqa: E402
 
 DUMPS = os.environ.get('FW89_STOCK_DUMPS')
-RUNS = ('ramp, taper, full, restart', 'cold board, correction', 'hot, back, restart')
+RUNS = ('ramp, taper, full, restart', 'cold board, correction', 'hot, back, restart',
+        'overvoltage guard reset')
 # Wrong numbers in FW89's sources, and a scenario that must notice each.
 WRONG = (({'CHARGE_S66_PULSE_H_MV': 4300}, 'H 4281'),
          ({'CHARGE_S66_ON_MV': 3960}, 'at 3950 from 4205, a call'),
@@ -58,6 +59,17 @@ class ChargeCompareTest(unittest.TestCase):
             self.assertEqual(cc.never_more(data, self.fw, form), [])
             self.assertEqual(cc.fw_guard(data, self.fw, form), [])
 
+    def test_s66_charge_ramp(self):
+        # The last ten consecutive checks before the S66 reported a previous overvoltage
+        # shutdown (doc/hw/charging-overvoltage.md). H, L and board temperature in dK.
+        path, board = self.dumps['s66']
+        readings = [(3761, 3732, 3006), (3893, 3747, 3006), (3907, 3758, 3006),
+                    (3905, 3756, 3006), (3913, 3767, 3007), (3916, 3767, 3007),
+                    (3919, 3776, 3007), (3922, 3776, 3007), (3922, 3791, 3007),
+                    (3925, 3785, 3009)]
+        self.assertEqual(cc.compare(path.read_bytes(), self.fw, cc.board_form(board),
+                                   [(*r, 0, 100) for r in readings], False), [])
+
     def test_measurement(self):
         for path, board, data, form in self.each():
             self.assertEqual(cc.measure(data, self.fw, board), [])
@@ -69,6 +81,9 @@ class ChargeCompareTest(unittest.TestCase):
             lib = cc.build(self.tmp.name, **cc.NO_PEAK, **change)
             self.assertTrue(cc.compare(data, lib, form, more[run], False), change)
         self.assertTrue(cc.fw_guard(data, cc.build(self.tmp.name, CHARGE_GUARD_MV=4300), form))
+        for count in (9, 11):
+            lib = cc.build(self.tmp.name, CHARGE_GUARD_COUNT=count)
+            self.assertTrue(cc.compare(data, lib, form, cc.SCENARIOS['overvoltage guard reset'], False))
         # The battery's codes as they come from the ADC.
         self.assertTrue(cc.measure(data, cc.build(self.tmp.name, ADC_OFFSET_LIMIT=0), board))
 

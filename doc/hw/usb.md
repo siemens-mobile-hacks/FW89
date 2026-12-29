@@ -190,6 +190,12 @@ model.
 
 ## SGOLD phones
 
+The S66 data abort at A092C776 in the tested FW89 image was a read from F45000B4
+in the clock diagnostic in `usb_start`, just after the host detected the device. Omit
+CGU_CON3 from this diagnostic. USART0 selects the serial path at boot (GPIO53 high,
+0700), so the switch has that state again when USB restores the saved pins. The emulator
+checks the writes. Its virtual serial port can still pass traffic with the switch open.
+
 The PMB8875 has the PMB8876's controller at the same address (F2200000, interrupt 25, clock CLK48M). Its
 USB_CFG has no DRIVE_ENABLE: the bit reads 0 and the device always drives K. The connector is the S75's.
 GPIO 53 (T_OUT10) is the switch, low for USB, D1094 07 bit 1 (USBHS1) is the pull-up, and IRQ_STATUS_2 bit 4 says

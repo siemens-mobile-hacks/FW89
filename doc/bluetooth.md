@@ -11,7 +11,8 @@ the stock firmware's controller set-up, power management and SDP records in
 
 **Test status on phones.** EL71: the controller and PAN with an Android phone work. S75: file
 transfer, Gamepad, PAN in both directions and PC audio were exercised with a PC. Headphone playback
-needs a retest. E71, S68, C81 and the six SGOLD phones are untested. Everything else below was tested in the emulator only.
+needs a retest. An S66 connected and downloaded files at 5–8 KiB/s. Uploads from Nautilus
+still need a handset retest. E71, S68, C81 and the other SGOLD phones are untested.
 
 Each start logs `bluetooth: controller ready …` or `bluetooth: start failed … step=… error=…` in
 `dmesg.log`.
@@ -391,7 +392,12 @@ routes.
 
 ## A faster or slower controller link
 
-The link to the controller starts at 115200 baud and runs at 1625000, with 921600 and then 115200 as
+BlueMoon starts at 115200 baud and switches to the rate from the phone's configuration.
+**Bluetooth → My device → UART speed** offers 115200, 230400 and 460800. A trial changes the
+configuration in RAM for this session. If verification fails, the service restarts with the
+factory configuration. The S66 in the handset test already used 460800.
+
+The BRF6150 link starts at 115200 baud and runs at 1625000, with 921600 and then 115200 as
 fallbacks. With Bluetooth on and idle, **Bluetooth → My device → UART speed** tries another rate and
 verifies it; the choice lasts until Bluetooth or the phone restarts. A controller that stops answering
 is reset and goes on at the next lower rate; after 115200 Bluetooth shows an error. `fw89 bt status`
@@ -604,6 +610,7 @@ sender (`--flash IMAGE` for another image). `scripts/check.sh` has rows `bluetoo
 - To test on a phone, SGOLD: five minutes of Android's sound. `audiod: local … live` must show `gaps=0`;
   its `cpu` was 79 % in the emulator, `audiod: threads` has the shares. Gaps with a high `bluetooth` share mean
   that the UART's interrupt doesn't come every third byte ([hw/bluetooth.md](hw/bluetooth.md)).
-- The BlueMoon has not run on a phone with FW89
-  ([hw/bluetooth.md](hw/bluetooth.md#the-sgold-phones) says what its log must show).
+- BlueMoon file transfers still need a handset speed check and a Nautilus upload test.
+  On the phone select Read and write. On the PC open Data or MMCard before creating a folder.
+  The virtual root contains only the drives. The log records SETPATH and PUT results and permissions.
 - A complete graphical KDE session (Dolphin) and AAC with PipeWire are untested.

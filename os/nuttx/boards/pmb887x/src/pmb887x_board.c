@@ -211,7 +211,12 @@ static void sgold_rtc_32k(void) {
  * in the UI's builds it runs on a thread of its own while the storage mounts, and the boot image
  * follows the mounts at once. Nothing else uses the display before board_late_initialize()
  * returns, which waits for it; the UI's display_init() then finds it up. */
+#if defined(CONFIG_PMB887X_SGOLD_FULL) && !defined(CONFIG_FW89_RAMBOOT)
+extern void ui_early_boot(void);
+#define DISPLAY_STACK 4096
+#else
 #define DISPLAY_STACK 2048
+#endif
 
 static hal_sem_t display_done;
 static int display_ret;
@@ -221,6 +226,10 @@ static int display_thread(int argc, char *argv[]) {
 	(void)argc;
 	(void)argv;
 	display_ret = display_init();
+#if defined(CONFIG_PMB887X_SGOLD_FULL) && !defined(CONFIG_FW89_RAMBOOT)
+	if (!display_ret && power_start_reason() == POWER_START_KEY)
+		ui_early_boot();
+#endif
 	hal_sem_post(&display_done);
 	return 0;
 }

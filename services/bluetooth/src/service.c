@@ -1228,7 +1228,7 @@ static void save_name(const uint8_t *remote, const uint8_t *data, size_t len) {
 		if (!memcmp(detected[j], remote, 6))
 			memcpy(devices[j].name, name, sizeof(name));
 	struct bond *b = find_bond(remote, false);
-	if (b) {
+	if (b && strcmp(prefs[b - bonds].name, name)) {
 		struct preference p = preference(b - bonds);
 		memcpy(p.name, name, sizeof(name));
 		if (store_pref(b - bonds, &p))
@@ -1525,8 +1525,13 @@ static int open_transport(unsigned baud, bool verify) {
 	return setup(baud, verify);
 }
 
-/* The BlueMoon has one rate, the one in its configuration. Its stock tries five times too. */
-static int start_bluemoon(void) {
+/* FC1E changes both ends of the UART. Only edit the RAM copy of block 218. */
+static int start_bluemoon(unsigned trial) {
+	struct platform_bluemoon factory = bluemoon_config;
+	if (trial) {
+		bluemoon_config.baud = trial;
+		bluemoon_config.uart[10] = trial == 460800 ? 0x1b : trial == 230400 ? 0x37 : 0x70;
+	}
 	int rc = -EIO;
 	for (unsigned i = 0; i < BLUEMOON_TRIES && rc && state() != BT_STOPPING; i++) {
 		rc = platform_bt_open();
@@ -1536,9 +1541,14 @@ static int start_bluemoon(void) {
 		}
 		rc = bluemoon_start(&bluemoon_config, stopping, &bluemoon);
 		if (!rc)
-			rc = setup(bluemoon.baud, false);
+			rc = setup(bluemoon.baud, trial != 0);
 		if (rc)
 			platform_bt_close();
+		if (rc && trial && i + 1 >= BLUEMOON_TRIES - 2) {
+			printf("bluetooth: trial baud=%u failed, restoring %u\n", trial, factory.baud);
+			bluemoon_config = factory;
+			trial = 0;
+		}
 	}
 	return rc;
 }
@@ -1547,7 +1557,7 @@ static int start_transport(unsigned trial) {
 	bluemoon.version = 0;
 	int moon = platform_bt_bluemoon(&bluemoon_config);
 	if (!moon)
-		return start_bluemoon();
+		return start_bluemoon(trial);
 	if (moon != -ENODEV) {
 		printf("bluetooth: no usable bluemoon configuration in the EEPROM (%d)\n", moon);
 		return moon;
@@ -1950,14 +1960,13 @@ int bluetooth_enable(bool on) {
 }
 
 int bluetooth_speed(unsigned baud) {
-	if (baud && baud != RESET_BAUD && (baud < SAFE_BAUD || baud > 3250000))
-		return -ERANGE;
 	pthread_mutex_lock(&lock);
 	int rc = 0;
 	if (!baud)
 		rc = snapshot.state == BT_READY || snapshot.state == BT_SCANNING ? active_baud : 0;
-	else if (bluemoon.version)
-		rc = -ENOTSUP;
+	else if (baud != RESET_BAUD && (bluemoon.version ? baud != 230400 && baud != 460800
+	                                                : baud < SAFE_BAUD || baud > 3250000))
+		rc = -ERANGE;
 	else if (!idle() || probing || benchmark_baud || next_service.pending)
 		rc = -EBUSY;
 	else if (baud != active_baud) {

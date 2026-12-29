@@ -3,7 +3,7 @@
 # Where this image has its functions, constants and variables (tools/sdk/layout.py,
 # doc/image-layout.md): area, library, object, section, offset in the area, room. Written by
 # "layout.py save" when a branch is merged into main.
-.boot end 0x19c0 0
+.boot end 0x1a40 0
 .boot libarch.a boot.o .text.hal_boot_console_baud 0x0 20
 .boot libarch.a boot.o .text.hal_boot_early 0x14 168
 .boot libarch.a clock.o .text.hal_clock_ahb_hz 0x734 128
@@ -64,9 +64,9 @@
 .boot libarch.a stm.o .text.hal_stm_us64 0xc58 60
 .boot libarch.a usart.o .text.dividers 0x980 204
 .boot libarch.a usart.o .text.hal_usart0_autobaud_off 0xa4c 36
-.boot libarch.a usart.o .text.hal_usart0_connect 0x1454 64
+.boot libarch.a usart.o .text.hal_usart0_connect 0xabc 72
 .boot libarch.a usart.o .text.hal_usart0_flush 0xb78 48
-.boot libarch.a usart.o .text.hal_usart0_init 0xabc 116
+.boot libarch.a usart.o .text.hal_usart0_init 0x19bc 128
 .boot libarch.a usart.o .text.hal_usart0_putc 0xb30 28
 .boot libarch.a usart.o .text.hal_usart0_puts 0xb4c 44
 .boot libarch.a usart.o .text.hal_usart0_rate 0xa70 28
@@ -527,7 +527,7 @@
 .bss libarch.a sgold_call.o .bss.sgold_route_level 0xb8d4c 16
 .bss libarch.a sgold_call.o .bss.wide 0xb8d3c 8
 .bss libarch.a sgold_camera.o .bss.back 0xba320 136
-.bss libarch.a sgold_camera.o .bss.port 0xba3a8 92
+.bss libarch.a sgold_camera.o .bss.port 0xe2488 100
 .bss libarch.a sgold_display.o .bss.bridge_mutex 0x87c08 52
 .bss libarch.a sgold_display.o .bss.bridge_mutex_ready 0x87bfc 8
 .bss libarch.a sgold_display.o .bss.bridge_there 0xba2d8 8
@@ -3117,7 +3117,6 @@
 .sdram_text far call platform_bt_wait 0x2898 8
 .sdram_text far call platform_bt_wait_idle 0x2988 8
 .sdram_text far call platform_bt_write 0x2850 8
-.sdram_text far call platform_bt_write_polled 0x2918 8
 .sdram_text far call platform_hang_report 0x2550 8
 .sdram_text far call pmb887x_lowputs 0x2540 8
 .sdram_text far call pow 0x2150 8
@@ -4589,6 +4588,7 @@
 .text far call bus_publish 0x12b9e8 8
 .text far call bus_send 0x12b9e0 8
 .text far call calloc 0x12b830 8
+.text far call camera_jpeg_file 0x12bbd0 8
 .text far call ceil 0x12b648 8
 .text far call clock_gettime 0x12b048 8
 .text far call clock_increase_sched_ticks 0x12b490 8
@@ -4629,6 +4629,8 @@
 .text far call fw89_audio_capture_stop 0x12bb80 8
 .text far call fw89_error 0x12b8c0 8
 .text far call fw89_format_size 0x12ba88 8
+.text far call fw89_inflate 0x12ba90 8
+.text far call fw89_path_ext 0x12bbc0 8
 .text far call fw89_screen_app 0x12b860 8
 .text far call fw89_screen_ctx 0x12b858 8
 .text far call fw89_screen_push 0x12b848 8
@@ -4641,6 +4643,7 @@
 .text far call fw89_timer_stop 0x12b898 8
 .text far call fw89_toast 0x12b8b8 8
 .text far call fw89_tr 0x12b8b0 8
+.text far call fw89_trn 0x12bbc8 8
 .text far call fw89_ui_size 0x12ba70 8
 .text far call fwrite 0x12ba10 8
 .text far call getenv 0x12b788 8
@@ -4818,7 +4821,6 @@
 .text far call stat 0x12b998 8
 .text far call statfs 0x12b8e0 8
 .text far call stats_get libfw89_sdk_impl.a screenrec.c.obj 0x12bbb0 8
-.text far call storaged_usb 0x12ba90 8
 .text far call strcasecmp 0x12b6f8 8
 .text far call strchr 0x12b708 8
 .text far call strcmp 0x12b6b0 8
@@ -6363,9 +6365,8 @@
 .text libarch.a platform_bt.o .text.platform_bt_wait_idle 0x38f650 8
 .text libarch.a platform_bt.o .text.platform_bt_wait_sound 0x3b17cc 8
 .text libarch.a platform_bt.o .text.platform_bt_write 0x2fe3b4 12
-.text libarch.a platform_bt.o .text.platform_bt_write_polled 0x2fe3c0 12
 .text libarch.a platform_camera_epson.o .rodata.big 0x399794 20
-.text libarch.a platform_camera_epson.o .rodata.camera_jpeg_file.str1 0x38b76c 128
+.text libarch.a platform_camera_epson.o .rodata.camera_jpeg_file.str1 0x4d7f2c 176
 .text libarch.a platform_camera_epson.o .rodata.cif 0x3997a8 16
 .text libarch.a platform_camera_epson.o .rodata.sizes 0x399788 12
 .text libarch.a platform_camera_epson.o .rodata.str1 0x399738 56
@@ -6382,7 +6383,7 @@
 .text libarch.a platform_camera_epson.o .text.camera_frame_zoom 0x38b224 20
 .text libarch.a platform_camera_epson.o .text.camera_has_flash 0x38a8a4 12
 .text libarch.a platform_camera_epson.o .text.camera_jpeg 0x38b804 12
-.text libarch.a platform_camera_epson.o .text.camera_jpeg_file 0x38b238 1332
+.text libarch.a platform_camera_epson.o .text.camera_jpeg_file 0x4d784c 1760
 .text libarch.a platform_camera_epson.o .text.camera_lends_pictures 0x38b7ec 12
 .text libarch.a platform_camera_epson.o .text.camera_open 0x38a8b0 328
 .text libarch.a platform_camera_epson.o .text.camera_picture 0x38b7f8 12
@@ -6707,6 +6708,7 @@
 .text libarch.a sccu.o .text.wake_irq 0x2ac9fc 28
 .text libarch.a sccu_sgold.o .text.sgold_sleep_routine 0x2c1580 1272
 .text libarch.a sd.o .rodata.identify.str1 0x2fd06c 88
+.text libarch.a sd.o .rodata.r1_in.str1 0x4d781c 48
 .text libarch.a sd.o .rodata.recover_clock.str1 0x216744 44
 .text libarch.a sd.o .rodata.sd_warn.str1 0x2166d0 48
 .text libarch.a sd.o .rodata.transfer.str1 0x21701c 248
@@ -6719,7 +6721,7 @@
 .text libarch.a sd.o .text.identify_stock_mmc 0x2fcbf4 480
 .text libarch.a sd.o .text.mmc_sector_blocks 0x216558 160
 .text libarch.a sd.o .text.r1_errors 0x2fcb74 44
-.text libarch.a sd.o .text.r1_in 0x216408 88
+.text libarch.a sd.o .text.r1_in 0x4d775c 192
 .text libarch.a sd.o .text.recover_clock 0x2fcf30 84
 .text libarch.a sd.o .text.sd_access 0x217114 668
 .text libarch.a sd.o .text.sd_alive 0x2178e8 152
@@ -6845,23 +6847,25 @@
 .text libarch.a sgold_camera.o .text.hal_sgold_camera_begin 0x390658 28
 .text libarch.a sgold_camera.o .text.hal_sgold_camera_close 0x390ca0 116
 .text libarch.a sgold_camera.o .text.hal_sgold_camera_end 0x390674 8
+.text libarch.a sgold_camera.o .text.hal_sgold_camera_fifo_bytes 0x4d8214 20
 .text libarch.a sgold_camera.o .text.hal_sgold_camera_frame_us 0x39067c 20
 .text libarch.a sgold_camera.o .text.hal_sgold_camera_open 0x390690 1268
+.text libarch.a sgold_camera.o .text.hal_sgold_camera_prepare_frame 0x4d8228 232
 .text libarch.a sgold_camera.o .text.hal_sgold_camera_size 0x390578 88
-.text libarch.a sgold_camera.o .text.hal_sgold_camera_still_edge 0x3905d0 136
+.text libarch.a sgold_camera.o .text.hal_sgold_camera_still_edge 0x4d8310 272
 .text libarch.a sgold_camera.o .text.lend 0x38fd88 44
 .text libarch.a sgold_camera.o .text.narrow_index 0x38ff2c 80
 .text libarch.a sgold_camera.o .text.on_frame 0x38fdb4 132
 .text libarch.a sgold_camera.o .text.phone 0x38fc28 72
 .text libarch.a sgold_camera.o .text.put 0x38feec 64
-.text libarch.a sgold_camera.o .text.read_fifo 0x3900d4 36
+.text libarch.a sgold_camera.o .text.read_fifo 0x4d7fdc 72
 .text libarch.a sgold_camera.o .text.read_memory 0x390404 236
 .text libarch.a sgold_camera.o .text.read_reg 0x38ff7c 144
 .text libarch.a sgold_camera.o .text.receive 0x38fc70 228
 .text libarch.a sgold_camera.o .text.sleep_bridge 0x3904f0 48
 .text libarch.a sgold_camera.o .text.sleep_ticks 0x390328 104
 .text libarch.a sgold_camera.o .text.take 0x3900f8 48
-.text libarch.a sgold_camera.o .text.wait_frame 0x390150 356
+.text libarch.a sgold_camera.o .text.wait_frame 0x4d8024 496
 .text libarch.a sgold_camera.o .text.wide 0x38fc14 20
 .text libarch.a sgold_camera.o .text.wide_burst 0x39000c 200
 .text libarch.a sgold_camera.o .text.write_reg 0x390390 116
@@ -7924,7 +7928,7 @@
 .text libboard.a pmb887x_board.o .rodata.g_pmb887x_nmap 0x236c18 8
 .text libboard.a pmb887x_board.o .text.board_init_rngseed 0xca738 140
 .text libboard.a pmb887x_board.o .text.board_late_initialize 0xca7c4 468
-.text libboard.a pmb887x_board.o .text.display_thread 0x236988 44
+.text libboard.a pmb887x_board.o .text.display_thread 0x4d8420 68
 .text libboard.a pmb887x_board.o .text.pmb887x_start_goes_on 0x2369b4 36
 .text libboard.a pmb887x_input.o .rodata.g_keys_fops 0x1f30f8 52
 .text libboard.a pmb887x_input.o .rodata.line 0x1f30e0 24
@@ -9814,7 +9818,7 @@
 .text libfw89_app_files.a folder.c.obj .text.folder_build 0x2d4a9c 1140
 .text libfw89_app_files.a folder.c.obj .text.folder_destroy 0x22d440 76
 .text libfw89_app_files.a folder.c.obj .text.folder_key 0x2d49c8 152
-.text libfw89_app_files.a folder.c.obj .text.folder_row 0x2d4fd0 608
+.text libfw89_app_files.a folder.c.obj .text.folder_row 0x4d6404 668
 .text libfw89_app_files.a folder.c.obj .text.folder_title 0x2d4950 64
 .text libfw89_app_files.a folder.c.obj .text.folder_where 0x22d3fc 16
 .text libfw89_app_files.a folder.c.obj .text.free_entries 0x22d40c 52
@@ -10296,7 +10300,6 @@
 .text libfw89_app_settings.a bluetooth.c.obj .rodata.failure.str1 0x20cd78 280
 .text libfw89_app_settings.a bluetooth.c.obj .rodata.hints 0x3668a0 56
 .text libfw89_app_settings.a bluetooth.c.obj .rodata.icons 0x211a14 48
-.text libfw89_app_settings.a bluetooth.c.obj .rodata.labels 0x211a78 32
 .text libfw89_app_settings.a bluetooth.c.obj .rodata.link_failure.str1 0x20d3b4 136
 .text libfw89_app_settings.a bluetooth.c.obj .rodata.link_text.str1 0x20cf00 164
 .text libfw89_app_settings.a bluetooth.c.obj .rodata.local_labels 0x211b5c 20
@@ -10310,6 +10313,7 @@
 .text libfw89_app_settings.a bluetooth.c.obj .rodata.profiles 0x3668d8 56
 .text libfw89_app_settings.a bluetooth.c.obj .rodata.rename_done.str1 0x20ee40 28
 .text libfw89_app_settings.a bluetooth.c.obj .rodata.saved_row.str1 0x20f4e4 84
+.text libfw89_app_settings.a bluetooth.c.obj .rodata.speed_labels 0x4d8464 16
 .text libfw89_app_settings.a bluetooth.c.obj .rodata.speed_row.str1 0x20d28c 48
 .text libfw89_app_settings.a bluetooth.c.obj .rodata.speeds 0x211b3c 32
 .text libfw89_app_settings.a bluetooth.c.obj .rodata.ssh_activate.str1 0x3afcac 104
@@ -10360,7 +10364,7 @@
 .text libfw89_app_settings.a bluetooth.c.obj .text.retry_link 0x20e8f0 100
 .text libfw89_app_settings.a bluetooth.c.obj .text.row_id 0x20e344 52
 .text libfw89_app_settings.a bluetooth.c.obj .text.saved_row 0x20f3b0 308
-.text libfw89_app_settings.a bluetooth.c.obj .text.speed_focus 0x20cb8c 32
+.text libfw89_app_settings.a bluetooth.c.obj .text.speed_focus 0x4d66a0 44
 .text libfw89_app_settings.a bluetooth.c.obj .text.speed_row 0x20d21c 112
 .text libfw89_app_settings.a bluetooth.c.obj .text.ssh_activate 0x3afbf8 180
 .text libfw89_app_settings.a bluetooth.c.obj .text.ssh_build 0x20d5c4 112
@@ -11630,11 +11634,11 @@
 .text libfw89_bluetooth.a remote.c.obj .text.song_changed 0x3b02c8 52
 .text libfw89_bluetooth.a remote.c.obj .text.word 0x3b027c 28
 .text libfw89_bluetooth.a rfcomm.c.obj .rodata 0x34f2a4 12
-.text libfw89_bluetooth.a rfcomm.c.obj .rodata.dispatch.str1 0x1d2930 188
+.text libfw89_bluetooth.a rfcomm.c.obj .rodata.dispatch.str1 0x4d763c 252
 .text libfw89_bluetooth.a rfcomm.c.obj .rodata.rfcomm_push.str1 0x1d2654 8
 .text libfw89_bluetooth.a rfcomm.c.obj .rodata.roots 0x34f280 36
 .text libfw89_bluetooth.a rfcomm.c.obj .rodata.str1 0x34f25c 36
-.text libfw89_bluetooth.a rfcomm.c.obj .text.dispatch 0x25c928 1320
+.text libfw89_bluetooth.a rfcomm.c.obj .text.dispatch 0x4d70b0 1420
 .text libfw89_bluetooth.a rfcomm.c.obj .text.fcs 0x1c9a68 60
 .text libfw89_bluetooth.a rfcomm.c.obj .text.frame 0x1d1a4c 112
 .text libfw89_bluetooth.a rfcomm.c.obj .text.milliseconds 0x1d0fe4 44
@@ -11694,7 +11698,7 @@
 .text libfw89_bluetooth.a service.c.obj .rodata.select_incoming.str1 0xe422c 44
 .text libfw89_bluetooth.a service.c.obj .rodata.setup.str1 0x1eb5cc 1024
 .text libfw89_bluetooth.a service.c.obj .rodata.speaker_class 0x366930 8
-.text libfw89_bluetooth.a service.c.obj .rodata.start_transport.str1 0x1319a8 324
+.text libfw89_bluetooth.a service.c.obj .rodata.start_transport.str1 0x4d6f38 376
 .text libfw89_bluetooth.a service.c.obj .rodata.store_pref.str1 0xe5174 108
 .text libfw89_bluetooth.a service.c.obj .rodata.worker.str1 0x388a74 364
 .text libfw89_bluetooth.a service.c.obj .text.accept_peer 0x1db4ac 1316
@@ -11772,12 +11776,12 @@
 .text libfw89_bluetooth.a service.c.obj .text.read_bytes 0x11c9a0 228
 .text libfw89_bluetooth.a service.c.obj .text.receive 0x1c158c 852
 .text libfw89_bluetooth.a service.c.obj .text.save_bond 0x11c198 168
-.text libfw89_bluetooth.a service.c.obj .text.save_name 0x11bd14 540
+.text libfw89_bluetooth.a service.c.obj .text.save_name 0x4d68ec 572
 .text libfw89_bluetooth.a service.c.obj .text.select_incoming 0x363ccc 276
 .text libfw89_bluetooth.a service.c.obj .text.setup 0x265adc 3596
 .text libfw89_bluetooth.a service.c.obj .text.silence_peer.constprop 0x11ca84 252
 .text libfw89_bluetooth.a service.c.obj .text.start_next 0x36ac4c 768
-.text libfw89_bluetooth.a service.c.obj .text.start_transport 0x1d0cb0 820
+.text libfw89_bluetooth.a service.c.obj .text.start_transport 0x4d6b28 1040
 .text libfw89_bluetooth.a service.c.obj .text.stopping 0x11c430 56
 .text libfw89_bluetooth.a service.c.obj .text.store_pref 0x11bba0 192
 .text libfw89_bluetooth.a service.c.obj .text.valid_bonds 0x1035dc 52
@@ -16274,8 +16278,8 @@
 .text libfw89_powerd.a sgold_charge.c.obj .text.sgold_charge_call 0x2a3160 16
 .text libfw89_powerd.a sgold_charge.c.obj .text.sgold_charge_charger 0x5454c 16
 .text libfw89_powerd.a sgold_charge.c.obj .text.sgold_charge_display 0x159ad8 112
-.text libfw89_powerd.a sgold_charge.c.obj .text.sgold_charge_events 0x54450 112
-.text libfw89_powerd.a sgold_charge.c.obj .text.sgold_charge_init 0x54310 320
+.text libfw89_powerd.a sgold_charge.c.obj .text.sgold_charge_events 0x4d66cc 164
+.text libfw89_powerd.a sgold_charge.c.obj .text.sgold_charge_init 0x4d6770 380
 .text libfw89_powerd.a sgold_charge.c.obj .text.sgold_charge_low 0x1e0700 72
 .text libfw89_powerd.a sgold_charge.c.obj .text.sgold_charge_poll 0x186d24 712
 .text libfw89_powerd.a sgold_charge.c.obj .text.sgold_charge_status 0x13d978 60
@@ -17046,6 +17050,7 @@
 .text libfw89_storaged.a storaged.c.obj .text.say 0x1fd78c 76
 .text libfw89_storaged.a storaged.c.obj .text.spawn 0x1fd9f0 64
 .text libfw89_storaged.a storaged.c.obj .text.storaged_card_in_use 0x1fe2dc 20
+.text libfw89_storaged.a storaged.c.obj .text.storaged_files_changed 0x4d7738 36
 .text libfw89_storaged.a storaged.c.obj .text.storaged_format 0x25c44c 144
 .text libfw89_storaged.a storaged.c.obj .text.storaged_format_get 0x1fe360 44
 .text libfw89_storaged.a storaged.c.obj .text.storaged_get 0x1fe458 68
@@ -17053,7 +17058,6 @@
 .text libfw89_storaged.a storaged.c.obj .text.tell_paging 0x1fd950 68
 .text libfw89_storaged.a storaged.c.obj .text.usb_card_changed 0x259bf4 64
 .text libfw89_storaged.a storaged.c.obj .text.usb_card_open 0x262ff8 164
-.text libfw89_storaged.a storaged.c.obj .text.usb_files_changed 0x259a20 36
 .text libfw89_storaged.a storaged.c.obj .text.usb_publish 0x24ce8c 40
 .text libfw89_storaged.a usb_files.c.obj .rodata 0x355230 12
 .text libfw89_storaged.a usb_files.c.obj .rodata.append.str1 0x278128 16
@@ -18667,6 +18671,7 @@
 .text libfw89_ui.a port_nuttx.c.obj .text.ui_adb_key 0xdfd94 196
 .text libfw89_ui.a port_nuttx.c.obj .text.ui_assert_failed 0x25c644 32
 .text libfw89_ui.a port_nuttx.c.obj .text.ui_command 0xdf20c 16
+.text libfw89_ui.a port_nuttx.c.obj .text.ui_early_boot 0x4d6364 160
 .text libfw89_ui.a port_nuttx.c.obj .text.ui_heap_free 0x25c62c 24
 .text libfw89_ui.a port_nuttx.c.obj .text.ui_pause 0xdf5a4 72
 .text libfw89_ui.a port_nuttx.c.obj .text.ui_port_alarm 0x25c69c 60

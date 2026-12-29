@@ -207,17 +207,17 @@ static int leave(uint8_t state) {
 	return 0;
 }
 
+void storaged_files_changed(void) {
+	if (g_bus)
+		bus_publish(g_bus, BUS_TOPIC_STORAGE, STORAGED_EVT_FILES, NULL, 0);
+}
+
 #ifdef STORAGED_HAS_USB
 static uint32_t usb_generation;
 
 void usb_publish(const struct storaged_usb_status *status) {
 	if (g_bus)
 		bus_publish(g_bus, BUS_TOPIC_STORAGE, STORAGED_EVT_USB, status, sizeof(*status));
-}
-
-void usb_files_changed(void) {
-	if (g_bus)
-		bus_publish(g_bus, BUS_TOPIC_STORAGE, STORAGED_EVT_FILES, NULL, 0);
 }
 
 bool usb_card_changed(void) {

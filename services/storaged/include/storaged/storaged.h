@@ -13,7 +13,7 @@
  * STORAGED_EVT_USB on the same topic has the USB drive's struct storaged_usb_status: at every
  * change of the phase, and a few times a second while its numbers change. STORAGED_REQ_USB answers
  * with it, for a receiver that lost an event. STORAGED_REQ_USB_ACTION asks for a storaged_usb_action.
- * STORAGED_EVT_FILES follows once a disk of the phone's own files that the PC wrote to is back.
+ * STORAGED_EVT_FILES follows a Bluetooth write or the return of a disk the PC wrote to.
  *
  * Console lines (test/emu/card_test.py):
  *   storaged: no card answered (cd <high|low>)
@@ -130,6 +130,9 @@ int storaged_format(void);
 void storaged_format_get(struct storaged_format *out);
 /* Whether the services or an app have a file on the card open. */
 bool storaged_card_in_use(void);
+
+/* Notify Files and the media index of a change made outside the UI. */
+void storaged_files_changed(void);
 
 /* Called by powerd with the settled USB supply state, also at startup. */
 void storaged_usb(bool attached);

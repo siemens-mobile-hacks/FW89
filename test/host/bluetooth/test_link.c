@@ -2,6 +2,8 @@
 /* A peer that uses one service and sends a file beside it, against link.c's own channels. */
 #include "link.c"
 
+void storaged_files_changed(void) {}
+
 #include "inbox.h"
 #include "sbc_encoder.h"
 #include <assert.h>

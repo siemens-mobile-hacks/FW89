@@ -40,6 +40,7 @@ struct files_entry {
 	uint64_t size;
 	int32_t items; /* folders: the entries in it, -1 until counted */
 	bool more;     /* and others, not counted */
+	uint16_t icon;
 	const struct fw89_store_package *package; /* in FILES_PACKAGES: what is installed */
 };
 

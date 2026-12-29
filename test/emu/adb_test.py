@@ -7,12 +7,16 @@ import os
 from pathlib import Path
 import struct
 import subprocess
+import sys
 import tempfile
 import zlib
 
 from PIL import Image
 from usb_test import (FW89, FW89IMG, Host, Phone, ROOT, data_image, emu, obex_test,
                       SGOLD, make_flash, stock_accessory, usb_ip_port)
+
+sys.path.insert(0, str(ROOT / 'tools'))
+import adb_bridge  # noqa: E402
 
 
 class Serial:
@@ -210,6 +214,15 @@ def main():
         try:
             emu.start(a.name, device, flash, serial=True, accessory='data-cable', usb_ip='127.0.0.1:0')
             phone.wait(0, 'fw89_main: ui 0')
+            if a.board in SGOLD:
+                with adb_bridge.serial.Serial(str(phone.run_dir / 'serial.pty'), 115200, timeout=.02) as port:
+                    adb_bridge.negotiate(port, None, 460800, chunk_size=63)
+                    port.write(adb_bridge.frame(0, b''))
+                    assert adb_bridge.exact(port, 8, 3) == adb_bridge.frame(0, b'')
+                    port.write(b'\xff' * 8)
+                    port.flush()
+                emu.phone_sleep(a.name, 0.3)
+                print('adb: UART v2 negotiation and heartbeat passed', flush=True)
             serial = Serial(phone)
             try:
                 check(serial)

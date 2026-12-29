@@ -503,13 +503,13 @@ static HAL_RAMFUNC bool sdram_clock_mode(bool sdcmsel) {
 /* The NOR at 208 MHz: profile 0 as the CF75/C75 patches leave it; profile 1 with BFCON's EXTCLOCK
  * one divider step slower, for a burst flash clock that follows the AHB (doc/hw/sgold-s66-clocks.md
  * "208 MHz"). SDRAM keeps its clocks: slower, its refresh would be too. */
-#define EBU_PROFILES 2
+#define EBU_PROFILES 3
 
 static struct {
 	const volatile uint32_t *flash[FLASH_LINES];
 	uint32_t want[FLASH_LINES][8];
 	uint32_t sdrmod[2];
-	uint32_t bfcon;
+	uint32_t bfcon, busap0;
 	bool sdcmsel;
 	uint8_t profile, first;
 	struct hal_clock_bus bus;
@@ -643,6 +643,8 @@ static HAL_RAMFUNC uint32_t ahb_select_phase2(bool on, unsigned profile) {
 			return HAL_CLOCK_FAULT_CGU;
 		if (profile)
 			EBU_BFCON = sw.bfcon;
+		if (profile == 2)
+			EBU_BUSAP(0) = sw.busap0;
 		CGU_OSC &= ~OSC_PHASE2;
 		for (unsigned n = 0; n < 2; n++)
 			if (!sdram_mode(n, sw.sdrmod[n]))
@@ -653,6 +655,7 @@ static HAL_RAMFUNC uint32_t ahb_select_phase2(bool on, unsigned profile) {
 	}
 	/* Before anything can fail: the way back after a failure writes them. */
 	sw.bfcon = EBU_BFCON;
+	sw.busap0 = EBU_BUSAP(0);
 	sw.sdcmsel = (EBU_CON & EBU_CON_SDCMSEL) != 0;
 	sw.sdrmod[0] = EBU_SDRMOD(0);
 	sw.sdrmod[1] = EBU_SDRMOD(1);
@@ -678,6 +681,12 @@ static HAL_RAMFUNC uint32_t ahb_select_phase2(bool on, unsigned profile) {
 		uint32_t fault = nor_slow();
 		if (fault)
 			return fault;
+		/* The S66's burst bank still has 104 MHz bus cycles after
+		 * slowing EXTCLOCK. Give CS0 longer address, read and recovery
+		 * times too. Leave its write timings and the flash itself alone. */
+		if (profile == 2)
+			EBU_BUSAP(0) = sw.busap0 | EBU_BUSAP_ADDRC | EBU_BUSAP_AHOLDC |
+			                EBU_BUSAP_WAITRDC | EBU_BUSAP_BURSTC | EBU_BUSAP_RDRECOVC;
 	}
 	uint32_t con0 = (CGU_CON0 & ~CGU_CON0_PHASE2_CONFIG) | PHASE2_208;
 	if ((CGU_OSC & OSC_PHASE2) && CGU_CON0 != con0)
@@ -738,6 +747,8 @@ static HAL_RAMFUNC uint32_t switch_phase2(uint32_t on) {
 		if (back || check(0x10400002u))
 			return fault | HAL_CLOCK_FAULT_BACK;
 		if (fault != HAL_CLOCK_FAULT_FLASH)
+			break;
+		if (p == 1 && (sw.bfcon != 0x4b43 || sw.busap0 != 0x89321220 || EBU_BUSCON(0) != 0xa2520e00))
 			break;
 	}
 	sw.bus.tried = tried;

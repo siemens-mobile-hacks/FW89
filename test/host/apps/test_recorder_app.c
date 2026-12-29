@@ -127,10 +127,16 @@ fw89_el fw89_el_icon(
 	(void)color;
 	return parent;
 }
+static uint32_t now_ms;
+uint32_t fw89_ms(void) {
+	return now_ms;
+}
+static char first_text[64];
 void fw89_el_set_text(fw89_screen *s, fw89_el el, const char *text) {
 	(void)s;
 	(void)el;
-	(void)text;
+	if (!first_text[0])
+		snprintf(first_text, sizeof(first_text), "%s", text);
 }
 
 static int32_t stored_format;
@@ -219,6 +225,10 @@ static void card(bool in) {
 static void make_recording(void) {
 	the_app.top->def->activate(the_app.top, 0);
 	CHECK(g.state == RECORDING);
+	now_ms += 2000;
+	first_text[0] = 0;
+	on_tick(NULL);
+	CHECK(strstr(first_text, ":02") != NULL);
 	for (int i = 0; i < 1000 && atomic_load(&g.ms) < 200; i++)
 		usleep(1000);
 	key(FW89_ROLE_SOFT_LEFT);

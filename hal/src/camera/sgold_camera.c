@@ -38,6 +38,9 @@
 static struct {
 	hal_sem_t frame;
 	bool sem_ready, held, still, tested, dma, slow, blind;
+	bool single;
+	uint16_t events, capture_events;
+	uint32_t fifo_bytes;
 	int line;
 	uint32_t pin;
 	volatile uint32_t edge_us, frames, shortest_us;
@@ -156,7 +159,14 @@ static bool read_memory(void *ctx, uint32_t address, void *data, uint32_t bytes)
 
 static bool read_fifo(void *ctx, void *data, uint32_t bytes) {
 	(void)ctx;
-	return !bytes || wide_burst(FIFO, data, bytes / 2);
+	if (bytes && !wide_burst(FIFO, data, bytes / 2))
+		return false;
+	port.fifo_bytes += bytes;
+	return true;
+}
+
+uint32_t hal_sgold_camera_fifo_bytes(void) {
+	return port.fifo_bytes;
 }
 
 static void write_pattern(const uint8_t *data) {
@@ -268,10 +278,40 @@ static bool edge(void) {
 	return port.frames != before;
 }
 
+/* With no edge to time the read, continuous capture can overwrite the
+ * single RGB buffer while the DIF is still reading it. */
+void hal_sgold_camera_prepare_frame(void) {
+	if (!wide() || !port.blind || !port.held)
+		return;
+	write_reg(NULL, 0x114, 8);
+	port.capture_events = read_reg(NULL, 0xa08);
+	write_reg(NULL, 0xa08, port.capture_events | 8);
+	write_reg(NULL, 0xa06, 8);
+	write_reg(NULL, 0x112, read_reg(NULL, 0x112) | 0x40);
+	write_reg(NULL, 0x114, 4);
+	if (fw89_board()->phone == FW89_PHONE_S66)
+		write_reg(NULL, 0x100, 1);
+	port.single = true;
+}
+
 static bool wait_frame(void *ctx) {
 	bool ok = true;
 
 	(void)ctx;
+	if (port.single) {
+		port.single = false;
+		/* Some revisions also leave the frame latch quiet. In that case
+		 * give the sensor the full two periods before reading. */
+		for (unsigned ms = 0; ms < BLIND_MS && !aborted() && port.held; ms += 5) {
+			lend();
+			hal_msleep(5);
+			take();
+			if (read_reg(NULL, 0xa06) & 8)
+				break;
+		}
+		write_reg(NULL, 0xa08, port.capture_events);
+		return !aborted() && port.held;
+	}
 	lend();
 	for (unsigned tries = 0; ok && tries < 3; tries++) {
 		if (port.blind) {
@@ -389,7 +429,20 @@ static void frame_line_off(void) {
 
 void hal_sgold_camera_still_edge(bool still) {
 	port.still = still && wide();
-	if (!wide() || port.blind)
+	if (!wide())
+		return;
+	/* S66 A12E5C1C: mask the card and route encoder completion even
+	 * when the sensor's GPIO cannot be used. */
+	if (still) {
+		port.fifo_bytes = 0;
+		port.events = read_reg(NULL, 0xa02);
+		write_reg(NULL, 0xa02, port.events & ~0x80u);
+		write_reg(NULL, 0xa04, read_reg(NULL, 0xa04) & ~0x84u);
+		write_reg(NULL, 0xa02, (port.events & ~0x80u) | 4);
+	} else {
+		write_reg(NULL, 0xa02, port.events);
+	}
+	if (port.blind)
 		return;
 	hal_exti_detach((unsigned)port.line);
 	if (line_on(still))

@@ -58,16 +58,18 @@ which (`tools/boardgen/r65_stock.py`, `R65_BLUEMOON`).
   is no HCILL, no CTS wait and no DMA; TXD is the pad USART1_TXD (GPIO 17).
 - `services/bluetooth/src/bluemoon.c` gives the chip the phone's own configuration, five tries in all, and
   sends the stock's tuning after the first HCI Reset. The record is EELITE 218, read by
-  `platform_bt_bluemoon()`; it holds the phone's address and is never logged. The rate is the record's
-  (460800 on every dump at hand), so Settings doesn't offer another.
+  `platform_bt_bluemoon()`; it holds the phone's address and is never logged. The default rate comes
+  from this record (460800 on every dump at hand). A UART speed trial changes only the RAM copy
+  and restores the factory settings for the last two attempts if the first three fail.
 - The start of every phone holds the chip in reset (58=02 in the PMIC's start image,
   [sgold-board-facts.md](sgold-board-facts.md) fact 42) and its wake-up line low
   (`hal_sgold_bluetooth_hold()`), as the stocks do, whether Bluetooth is used or not.
 - From there on the service is the same as on the SGOLD2 phones.
 
 What each stock does, how FW89 was compared with it and the differences on purpose are in
-[BlueMoon transport](bluetooth-stock.md#bluemoon-transport). It has run only against the controller that
-`tools/emu/bluemoon_peer.py` plays ([emu-gaps](../emu-gaps/2026-12-26-bluemoon-controller.md)).
+[BlueMoon transport](bluetooth-stock.md#bluemoon-transport). An S66 with subversion 0750 started
+at 460800 and served an OBEX download. The UART speed trial has been tested with
+`tools/emu/bluemoon_peer.py` ([emu-gaps](../emu-gaps/2026-12-26-bluemoon-controller.md)).
 
 **To test on a phone** (each of the six; no earlier step is needed for the next):
 
@@ -77,8 +79,8 @@ What each stock does, how FW89 was compared with it and the differences on purpo
 3. Off and on again ten times, and switch the phone off with Bluetooth on: the next start works.
 4. With Bluetooth off overnight the battery lasts as long as before (the chip is held in reset).
 
-Not proven on any phone: how the real chip answers. Not proven at all: the eleven tuning commands, sent
-only to a chip of LMP subversion 750, and `FC26`; both come from the stock's code (`A1076BE4`).
+The S66 startup log does not establish the radio effect of the eleven tuning commands for LMP
+subversion 750 or `FC26`. Both come from the stock's code (`A1076BE4`).
 
 ## Operation and limits
 
@@ -196,6 +198,15 @@ pauses. When there is something to send, FW89 ends sniff mode with `0x0804` (par
 by itself) and tries again after 1 s if that is refused. These commands wait until the controller has
 answered the last one.
 
+BlueMoon also requests policy 0001 while the file channel carries traffic. After five
+quiet seconds normal sleep policy returns. Incoming file links request the same ACL
+packet types (CC18) as outgoing ones. Refusing this request leaves the link up.
+The S66 measured 100673 bytes in 21200 ms, of which 50 ms were in the OBEX server.
+In the S66 emulator at 460800, a 128 KiB encrypted round trip without a serial progress
+query during the transfer logged 3690 ms for GET and 10760 ms for PUT. The OBEX timings
+exclude the first inbound and last outbound packet. The peer compared every byte.
+The real radio throughput after the change has yet to be measured.
+
 Encryption can go off for a moment, because the controllers switch it off for a role switch. FW89 then
 sends no packet of any kind, takes signalling, service queries and a headset's commands and answers
 them later, drops network packets, and ends the link when file data comes. The link also ends if
@@ -209,7 +220,7 @@ On a link with a headset the log has:
 |---|---|
 | `bluetooth: link mode=<n> status=<hci> interval=<slots>` | Mode Change: 0 active, 1 hold, 2 sniff, 3 park. A status other than 0 is a refusal. |
 | `bluetooth: role status=<hci> phone=<central\|peripheral>` | Role Change, on every link. At most 32 lines of a link with the ones above. |
-| `bluetooth: link policy refused, status=<hci>` | The controller didn't take the policy. The link goes on. |
+| `bluetooth: link command <opcode> refused, status=<hci>` | The controller declined a link policy or packet type change. The link stays up. |
 | `bluetooth: refused <channel\|AVDTP command\|AVRCP command> <hex>, reason=<n>, phase=<n>` | What the headset asked for in vain: the PSM with L2CAP's result, the AVDTP signal with its error, the AVRCP command (or key) with AVRCP's answer (8 not implemented, 10 rejected). At most 16 of a link. |
 | `bluetooth: disconnect status=… reason=… local=… phase=… credits=… mode=…` | The end. `local=0` with reason 13 (hexadecimal) is the headset's own wish, 08 a lost radio link. |
 
@@ -468,7 +479,8 @@ the analysis filter's work unchanged.
 
 ## UART speed checks
 
-RFCOMM file transfers use polling for ACL writes: over three encrypted 256 KiB EL71 emulator
+BlueMoon feeds ACL writes through the FIFO interrupt as in the S66 stock at A1429FD4.
+BRF6150 RFCOMM file transfers use polling for ACL writes: over three encrypted 256 KiB EL71 emulator
 transfers at 921600 baud the median upload was 62.4 KiB/s with polling and 59.4 with interrupt
 refills (guest time).
 

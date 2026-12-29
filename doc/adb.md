@@ -19,6 +19,11 @@ terminal. The port defaults to 115200 baud. `--baud` must match the phone's curr
 Use `--listen` to change the loopback port. Only one program should open the UART. All adb clients
 share the connection. Stop the bridge before using the port with a flasher or an OBEX tool.
 
+The bridge logs the serial open, TCP client, each banner request and the number of bytes
+received. Use `-v` to see the tail of an unrecognised reply, the offered rates and the probe
+stage. A reply can contain private console output. If the cable drops bytes during the echo,
+`--tx-chunk 63` spaces out writes across USB packet boundaries. Ctrl+C closes the bridge.
+
 The bridge starts at 115200 by default. The phone offers rates its UART clock can generate
 within 1%. The PC tries them from highest to lowest up to 3,250,000 baud. Each attempt must
 pass a 512-byte pattern in both directions. If a probe fails, both ends return to the starting

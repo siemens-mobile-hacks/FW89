@@ -25,8 +25,15 @@
 
 #define FOLDER       "/Recordings"
 #define PATH_MAX_LEN 512
-#define PRIORITY     110 /* just above the UI, whose drawing must not cost sound */
-#define BUFFER_MS    3000 /* past a block erase of the phone's flash */
+#ifdef FW89_SGOLD_FULL
+/* The DSP and audiod keep filling the ring. Let the UI run while the
+ * writer catches up after a slow flash sync. */
+#define PRIORITY     95
+#define BUFFER_MS    6000
+#else
+#define PRIORITY     110
+#define BUFFER_MS    3000
+#endif
 #define TICK_MS      500
 #define SYNC_FIRST_S 1 /* then every SYNC_S: the most a power cut or a pulled card loses */
 #define SYNC_S       3
@@ -72,6 +79,7 @@ static struct {
 	pthread_t thread;
 	atomic_bool stop, done;
 	atomic_uint ms;
+	uint32_t started;
 	int result, ended; /* the thread's error; wav_end()'s, where the thread called it */
 	fw89_timer *tick;
 	fw89_el time_el, room_el;
@@ -240,6 +248,7 @@ static int run(void) {
 	if (err)
 		return err;
 	wav_pause(&g.wav);
+	g.started = fw89_ms() - atomic_load(&g.ms);
 	atomic_store(&g.stop, false);
 	atomic_store(&g.done, false);
 	g.tick = fw89_timer_start(g.app, TICK_MS, true, on_tick, NULL);
@@ -318,7 +327,8 @@ static void finish(const char *why, int err) {
 
 static void show(void) {
 	char text[64];
-	unsigned ms = atomic_load(&g.ms);
+	/* The writer can be several seconds behind the microphone. */
+	unsigned ms = g.state == RECORDING ? fw89_ms() - g.started : atomic_load(&g.ms);
 	stamp(text, sizeof(text), ms);
 	fw89_el_set_text(g.live, g.time_el, text);
 	uint64_t used = wav_ms_bytes(g.wav.format, ms);

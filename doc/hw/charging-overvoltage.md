@@ -1,4 +1,12 @@
-# Open charging issue on EL71 and S68
+# Open charging issue on EL71, S68 and S66
+
+The S66 logged TURNOFF_REASON 01 (overvoltage-vbatt) at startup at 19:06:58 on 29 December.
+This is separate from the undervoltage entries attributed to loss of battery contact.
+Replaying the ten logged checks at uptime 641–686 s from the preceding charge through
+the S66v34 and FW89 regulators gave identical duty (55 to 100%) and the same charge pin
+level at each of 10,830 simulated ticks. The last logged H and L were 3925 and 3785 mV.
+There is no measurement at cutoff. The electrical cause remains open.
+See [S66 overvoltage handling](sgold-s66-charging.md#s66-overvoltage-handling).
 
 Evidence of PMIC battery overvoltage while FW89 charged, its cause as far as known, and what has to
 be checked before charging tests on hardware resume. FW89's charging is described in
@@ -6,7 +14,7 @@ be checked before charging tests on hardware resume. FW89's charging is describe
 
 **Status: the cause is found for the EL71, and the stock's behaviour is implemented (D107, D121) and
 passes in the emulator on the EL71, S75 and S68; it is not bench-checked.** Pause
-FW89 charging tests on the EL71 and S68, including offline charging and benchmarks with a charger
+FW89 charging tests on the EL71, S68 and S66, including offline charging and benchmarks with a charger
 attached. The EL71 reported an overvoltage event during a charge. The S68 reported a previous
 overvoltage shutdown on its next boot. Both sessions ran in normal mode.
 

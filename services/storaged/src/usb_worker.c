@@ -165,7 +165,7 @@ static void release(struct usb_disk *d) {
 	/* A synchronize saves too. */
 	static unsigned known;
 	if (known != usb_work.saves)
-		usb_files_changed();
+		storaged_files_changed();
 	known = usb_work.saves;
 }
 

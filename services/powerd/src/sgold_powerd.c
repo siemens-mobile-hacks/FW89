@@ -137,8 +137,9 @@ static int sample(struct powerd_battery *out, uint32_t now) {
 	*out = (struct powerd_battery){.mv = (uint16_t)mv, .raw_mv = (uint16_t)bat.mv, .fake = fakes_on(&fakes)};
 	sgold_charge_status(out);
 	int volt = sgold_percent(mv);
+	/* At boot the charge path is still off. Only a loaded cycle needs lift compensation. */
 	if (!out->charging || plug_pct < 0)
-		plug_pct = out->charging ? sgold_percent(mv - DISPLAY_LIFT_MV) : volt;
+		plug_pct = volt;
 	int gauge = out->charging ? plug_pct : volt;
 	struct display_in in = {.supplied = out->charging,
 	        .gauge_pct = gauge,

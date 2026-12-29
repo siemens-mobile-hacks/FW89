@@ -177,7 +177,7 @@ static struct {
 	bool present, app, ext_csd;
 	bool silent; /* over 2 GB and not offered sector mode: no answer until its power goes */
 	unsigned int state, busy, multi_lba, write_left;
-	uint32_t rca;
+	uint32_t rca, cmd3_flags, cmd13_flags;
 	struct {
 		uint32_t lba;
 		uint8_t data[512];
@@ -353,7 +353,7 @@ static bool card_command(unsigned int index, uint32_t arg) {
 			if (card.state != IDENT)
 				return false;
 			card.rca = arg >> 16;
-			short_response(3, r1(IDENT));
+			short_response(3, r1(IDENT) | card.cmd3_flags);
 			card.state = STBY;
 			return true;
 		case 9:
@@ -384,7 +384,7 @@ static bool card_command(unsigned int index, uint32_t arg) {
 		case 13:
 			if (arg >> 16 != card.rca || card.state < STBY)
 				return false;
-			short_response(13, r1(card.state));
+			short_response(13, r1(card.state) | card.cmd13_flags);
 			return true;
 		case 8: /* MMC SEND_EXT_CSD */
 			if (card.state != TRAN)
@@ -1194,7 +1194,16 @@ static void test_owner_log(void) {
 
 	card.present = true;
 	br.hw_status = true;
+	card.cmd3_flags = 0x00800000; /* S66 RS-MMC CMD3 reply 00800500 */
+	unsigned before = br.sent[13];
 	CHECK_INT(sd_probe(), 0);
+	CHECK(br.sent[13] >= before + 2); /* extra confirmation before reading the CSD */
+	card.cmd13_flags = card.cmd3_flags;
+	CHECK_INT(sd_probe(), -EIO);
+	card.cmd13_flags = 0;
+	card.cmd3_flags |= 1u << 22;
+	CHECK_INT(sd_probe(), -EIO);
+	card.cmd3_flags = 0;
 	hal_mmci_power_on();
 	hal_mmci_cmd(0, 0, HAL_MMCI_RESP_NONE, NULL);
 	CHECK_INT(hal_mmci_cmd(8, 0x1AA, HAL_MMCI_RESP_SHORT, r), -ETIMEDOUT);

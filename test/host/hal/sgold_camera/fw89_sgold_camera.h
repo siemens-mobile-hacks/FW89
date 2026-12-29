@@ -28,5 +28,6 @@ static const uint16_t fw89_sgold_camera_select[] = {0, 44, 49, 54, 59, 64, 69, 7
 static const struct siecamera_script_sensor fw89_sgold_camera_sensors[] = {
         SENSOR(1280, 1024), SENSOR(1280, 960), SENSOR(640, 480), SENSOR(352, 288)};
 static const struct fw89_sgold_phone fw89_sgold_camera_phones[] = {{"s65", 1, 2, {1, 0}},
+        {"s66", 1, 2, {1, 0}},
         {"cx75", 0, 1, {0}}, {"cx65", 1, 1, {2}}, {"c65", 1, 1, {3}}, {"sp65", 0, 0, {0}}};
 #endif

@@ -252,8 +252,10 @@ static int view_next(const struct cut *cut, bool video) {
 	if (!hal_sgold_camera_begin())
 		return -EIO;
 	ret = view_runs(cut, video) ? 0 : view_start(cut, video);
-	if (!ret)
+	if (!ret) {
+		hal_sgold_camera_prepare_frame();
 		ret = siecamera_epson_picture(camera, view_picture, cut->width * cut->height * 2) ? -EIO : 0;
+	}
 	frame_at = hal_time_us();
 	if (!ret && !video)
 		look_at_light();
@@ -475,6 +477,20 @@ static enum siecamera_epson_still take(const struct cut *cut, enum siecamera_eps
 		hal_sgold_camera_still_edge(true);
 		ret = siecamera_epson_still(camera, &cut->window, quality, data, size, length);
 		hal_sgold_camera_still_edge(false);
+		if (ret == SIECAMERA_STILL_TIMEOUT && !aborted && fw89_board()->bridge_wide) {
+			/* A missed end event leaves length zero. Only accept an entire
+			 * JPEG in this shot's FIFO data, allowing the final padded words. */
+			uint32_t n = hal_sgold_camera_fifo_bytes();
+			hal_log(HAL_LOG_WARN, "camera: encoder timeout after %lu FIFO bytes", (unsigned long)n);
+			if (n <= size && n > 4 && data[0] == 0xff && data[1] == 0xd8) {
+				for (uint32_t i = n; i > 4 && n - i < 16; i--)
+					if (data[i - 2] == 0xff && data[i - 1] == 0xd9) {
+						*length = i;
+						ret = SIECAMERA_STILL_OK;
+						break;
+					}
+			}
+		}
 	}
 	siecamera_epson_mode(camera, SIECAMERA_MODE_PREVIEW);
 	return ret;

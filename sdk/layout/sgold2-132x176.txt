@@ -7136,6 +7136,7 @@
 .text libarch.a sccu.o .text.mid_irq_on 0x32f058 40
 .text libarch.a sccu.o .text.rtc_wake_irq 0x32f040 24
 .text libarch.a sccu.o .text.wake_irq 0x32f024 28
+.text libarch.a sd.o .rodata.r1_in.str1 0x58dc84 48
 .text libarch.a sd.o .rodata.recover_clock.str1 0x3c1ef0 44
 .text libarch.a sd.o .rodata.sd_probe.str1 0x40f3b4 88
 .text libarch.a sd.o .rodata.sd_warn.str1 0x3c1e7c 48
@@ -7148,7 +7149,7 @@
 .text libarch.a sd.o .text.identify_stock_mmc 0x416800 480
 .text libarch.a sd.o .text.mmc_sector_blocks 0x3c1d04 160
 .text libarch.a sd.o .text.r1_errors 0x40ce64 44
-.text libarch.a sd.o .text.r1_in 0x3c1bb4 88
+.text libarch.a sd.o .text.r1_in 0x58dbc4 192
 .text libarch.a sd.o .text.recover_clock 0x40f360 84
 .text libarch.a sd.o .text.sd_access 0x3c2974 656
 .text libarch.a sd.o .text.sd_alive 0x3c3120 140
@@ -10667,7 +10668,6 @@
 .text libfw89_app_settings.a bluetooth.c.obj .rodata.failure.str1 0x1efd94 296
 .text libfw89_app_settings.a bluetooth.c.obj .rodata.hints 0x44f488 56
 .text libfw89_app_settings.a bluetooth.c.obj .rodata.icons 0x3b90cc 48
-.text libfw89_app_settings.a bluetooth.c.obj .rodata.labels 0x3b9130 32
 .text libfw89_app_settings.a bluetooth.c.obj .rodata.link_failure.str1 0x1f047c 144
 .text libfw89_app_settings.a bluetooth.c.obj .rodata.link_text 0x55be5c 36
 .text libfw89_app_settings.a bluetooth.c.obj .rodata.link_text.str1 0x3afe34 164
@@ -10684,6 +10684,7 @@
 .text libfw89_app_settings.a bluetooth.c.obj .rodata.profiles 0x44fe84 56
 .text libfw89_app_settings.a bluetooth.c.obj .rodata.rename_done.str1 0x3b1d74 28
 .text libfw89_app_settings.a bluetooth.c.obj .rodata.saved_row.str1 0x3b2418 84
+.text libfw89_app_settings.a bluetooth.c.obj .rodata.speed_labels 0x58dec0 32
 .text libfw89_app_settings.a bluetooth.c.obj .rodata.speed_row.str1 0x3b01c0 48
 .text libfw89_app_settings.a bluetooth.c.obj .rodata.speeds 0x3b91f4 32
 .text libfw89_app_settings.a bluetooth.c.obj .rodata.ssh_activate.str1 0x1f0ec8 112
@@ -10741,7 +10742,6 @@
 .text libfw89_app_settings.a bluetooth.c.obj .text.retry_link 0x1f1064 108
 .text libfw89_app_settings.a bluetooth.c.obj .text.row_id 0x3b1278 52
 .text libfw89_app_settings.a bluetooth.c.obj .text.saved_row 0x3b22e4 308
-.text libfw89_app_settings.a bluetooth.c.obj .text.speed_fixed 0x1eee78 40
 .text libfw89_app_settings.a bluetooth.c.obj .text.speed_focus 0x3afac0 32
 .text libfw89_app_settings.a bluetooth.c.obj .text.speed_row 0x1f0404 120
 .text libfw89_app_settings.a bluetooth.c.obj .text.ssh_activate 0x1f1910 232
@@ -12227,7 +12227,7 @@
 .text libfw89_bluetooth.a link.c.obj .rodata.bt_link_run.str1 0x3b8bc4 180
 .text libfw89_bluetooth.a link.c.obj .rodata.drop_speaker_packet.str1 0x203d0c 84
 .text libfw89_bluetooth.a link.c.obj .rodata.event 0x46ed2c 48
-.text libfw89_bluetooth.a link.c.obj .rodata.event.str1 0x3b89a8 500
+.text libfw89_bluetooth.a link.c.obj .rodata.event.str1 0x58dcb4 524
 .text libfw89_bluetooth.a link.c.obj .rodata.incoming.str1 0x3b894c 84
 .text libfw89_bluetooth.a link.c.obj .rodata.log_event.str1 0x3b87b8 36
 .text libfw89_bluetooth.a link.c.obj .rodata.mode_refused.str1 0x456298 100
@@ -12315,7 +12315,7 @@
 .text libfw89_bluetooth.a remote.c.obj .text.told 0x23d030 108
 .text libfw89_bluetooth.a remote.c.obj .text.word 0xa2794 28
 .text libfw89_bluetooth.a rfcomm.c.obj .rodata 0x369a68 12
-.text libfw89_bluetooth.a rfcomm.c.obj .rodata.dispatch.str1 0x35dbf0 188
+.text libfw89_bluetooth.a rfcomm.c.obj .rodata.dispatch.str1 0x58d998 264
 .text libfw89_bluetooth.a rfcomm.c.obj .rodata.rfcomm_push.str1 0x35de68 8
 .text libfw89_bluetooth.a rfcomm.c.obj .rodata.roots 0x369a44 36
 .text libfw89_bluetooth.a rfcomm.c.obj .rodata.str1 0x55d970 52
@@ -12388,7 +12388,7 @@
 .text libfw89_bluetooth.a service.c.obj .rodata.select_incoming.str1 0x3ddb50 44
 .text libfw89_bluetooth.a service.c.obj .rodata.setup.str1 0x457a14 1008
 .text libfw89_bluetooth.a service.c.obj .rodata.speaker_class 0x44fedc 8
-.text libfw89_bluetooth.a service.c.obj .rodata.start_transport.str1 0x3dd21c 324
+.text libfw89_bluetooth.a service.c.obj .rodata.start_transport.str1 0x58d820 376
 .text libfw89_bluetooth.a service.c.obj .rodata.store_pref.str1 0x3dda80 104
 .text libfw89_bluetooth.a service.c.obj .rodata.worker.str1 0x3e0770 364
 .text libfw89_bluetooth.a service.c.obj .text.accept_peer 0x456308 1316
@@ -12466,12 +12466,12 @@
 .text libfw89_bluetooth.a service.c.obj .text.read_bytes 0x455d48 228
 .text libfw89_bluetooth.a service.c.obj .text.receive 0x45682c 852
 .text libfw89_bluetooth.a service.c.obj .text.save_bond 0x4559e0 168
-.text libfw89_bluetooth.a service.c.obj .text.save_name 0x45553c 540
+.text libfw89_bluetooth.a service.c.obj .text.save_name 0x58d1d4 572
 .text libfw89_bluetooth.a service.c.obj .text.select_incoming 0x44fbec 276
 .text libfw89_bluetooth.a service.c.obj .text.setup 0x417ba4 3596
 .text libfw89_bluetooth.a service.c.obj .text.silence_peer.constprop 0x455e2c 252
 .text libfw89_bluetooth.a service.c.obj .text.start_next 0x45eecc 768
-.text libfw89_bluetooth.a service.c.obj .text.start_transport 0x410788 820
+.text libfw89_bluetooth.a service.c.obj .text.start_transport 0x58d410 1040
 .text libfw89_bluetooth.a service.c.obj .text.stopping 0x3d8160 56
 .text libfw89_bluetooth.a service.c.obj .text.store_pref 0x4553c8 192
 .text libfw89_bluetooth.a service.c.obj .text.valid_bonds 0x4557ec 52
@@ -16658,7 +16658,7 @@
 .text libfw89_obex.a server.c.obj .text.set_aside 0x241b28 172
 .text libfw89_obex.a server.c.obj .text.set_attributes 0x269838 264
 .text libfw89_obex.a server.c.obj .text.simple 0x3a143c 28
-.text libfw89_obex.a server.c.obj .text.start_listing 0x2422c0 236
+.text libfw89_obex.a server.c.obj .text.start_listing 0x58dac8 252
 .text libfw89_obex.a server.c.obj .text.valid_name 0x241d8c 112
 .text libfw89_obex.a server.c.obj .text.write_all 0x24254c 56
 .text libfw89_obexd.a obexd.c.obj .rodata.errno_name.str1 0x22d0a8 28
@@ -18172,6 +18172,7 @@
 .text libfw89_storaged.a storaged.c.obj .text.spawn 0x39da34 64
 .text libfw89_storaged.a storaged.c.obj .text.still_mounted 0x216170 40
 .text libfw89_storaged.a storaged.c.obj .text.storaged_card_in_use 0x39e210 20
+.text libfw89_storaged.a storaged.c.obj .text.storaged_files_changed 0x58daa0 40
 .text libfw89_storaged.a storaged.c.obj .text.storaged_format 0x39e394 144
 .text libfw89_storaged.a storaged.c.obj .text.storaged_format_get 0x39e424 44
 .text libfw89_storaged.a storaged.c.obj .text.storaged_get 0x39e4f8 68
@@ -18179,7 +18180,6 @@
 .text libfw89_storaged.a storaged.c.obj .text.tell_paging 0x39d8b8 68
 .text libfw89_storaged.a storaged.c.obj .text.usb_card_changed 0x39e270 64
 .text libfw89_storaged.a storaged.c.obj .text.usb_card_open 0x216458 184
-.text libfw89_storaged.a storaged.c.obj .text.usb_files_changed 0x39e24c 36
 .text libfw89_storaged.a storaged.c.obj .text.usb_publish 0x39e224 40
 .text libfw89_storaged.a usb_files.c.obj .rodata 0x369b30 12
 .text libfw89_storaged.a usb_files.c.obj .rodata.append.str1 0x360130 16

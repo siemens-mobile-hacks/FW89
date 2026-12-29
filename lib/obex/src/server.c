@@ -613,7 +613,8 @@ static int start_listing(struct obex_server *s, const char *dir, int root) {
 		for (size_t i = 0; i < s->cfg.nroots; i++)
 			if (root_present(s, i, NULL, NULL))
 				put_entry(&b, 1, s->cfg.roots[i].name, 0, ROOT_MODIFIED,
-				          readonly ? "R" : "W", readonly ? "" : s->cfg.roots[i].group_perm);
+				          readonly ? "R" : s->cfg.file_browsing ? "RW" : "W",
+				          readonly ? "" : s->cfg.roots[i].group_perm);
 	return fill_listing(s, &b);
 }
 

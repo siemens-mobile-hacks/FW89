@@ -236,7 +236,15 @@ static const char *const local_labels[] = {
 	"settings.bt_name", "settings.bt_address", "settings.bt_visible", "settings.bt_speed"
 };
 
+#ifdef FW89_SGOLD_FULL
+static const unsigned speeds[] = {115200, 230400, 460800};
+static const char *const speed_labels[] = {"115200", "230400", "460800"};
+#define RECOMMENDED_BAUD 460800
+#else
 static const unsigned speeds[] = {115200, 921600, 1500000, 1625000, 2000000, 3000000, 3250000};
+static const char *const speed_labels[] = {"115200", "921600", "1500000", "1625000", "2000000", "3000000", "3250000"};
+#define RECOMMENDED_BAUD 1625000
+#endif
 
 static unsigned speed_focus(unsigned baud) {
 	for (unsigned i = 0; i < sizeof(speeds) / sizeof(speeds[0]); i++)
@@ -245,17 +253,11 @@ static unsigned speed_focus(unsigned baud) {
 	return 0;
 }
 
-/* The SGOLD phones' controller runs at one rate, which isn't among these. */
-static bool speed_fixed(unsigned baud) {
-	return baud && speeds[speed_focus(baud)] != baud;
-}
-
 static void speed_row(fw89_screen *s, unsigned i, struct fw89_row *r) {
 	const struct bt_screen *bt = fw89_screen_ctx(s);
-	static const char *const labels[] = {"115200", "921600", "1500000", "1625000", "2000000", "3000000", "3250000"};
-	r->label = labels[i];
+	r->label = speed_labels[i];
 	r->sub = fw89_tr(bt->trial == speeds[i] ? "settings.bt_testing" :
-	                 speeds[i] == 1625000 ? "settings.bt_recommended" : "settings.bt_session");
+	                 speeds[i] == RECOMMENDED_BAUD ? "settings.bt_recommended" : "settings.bt_session");
 	r->tail = FW89_TAIL_RADIO;
 	r->on = bt->baud == speeds[i];
 	if (bt->trial)
@@ -304,7 +306,7 @@ static void device_build(fw89_screen *s) {
 		}
 		bt->visible = fw89_bluetooth_local(bt->local, NULL, -1) == 1;
 		fw89_title(s, fw89_tr("settings.bt_my"));
-		fw89_list(s, sizeof(local_labels) / sizeof(local_labels[0]) - speed_fixed(bt->baud),
+		fw89_list(s, sizeof(local_labels) / sizeof(local_labels[0]),
 		          FW89_ROW_DOUBLE, local_row, 0);
 		fw89_softkeys(s, NULL, FW89_ICON_CHECK, fw89_tr("ui.back"));
 		return;

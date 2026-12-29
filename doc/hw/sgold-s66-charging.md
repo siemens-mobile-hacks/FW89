@@ -51,6 +51,28 @@ the regulator's form (`R65_CHARGE` in `tools/boardgen/r65_stock.py`, checked wit
 | 20 | **Limits.** An offset outside ±30 is limited to that, with an EXIT entry (0xF, the two codes as text) every cycle; an implausible pair isn't told apart. A code below the offset lowers the offset for the rest of the cycle. A cycle without the inverted sample keeps the last one. | sl65 | disassembly A125DC74–A125DD3C | from stock code |
 | 21 | **An older unit of the temperature gains.** Loading block 67 (A125EB4C) multiplies +8 and +12, read as signed, by 10 when below 200. | sl65 | disassembly A125EBC0–A125EBE0 | from stock code |
 
+## S66 overvoltage handling
+
+The PMIC records the **previous shutdown** in register 05. S66v34 reads it through
+`PASIC_ReadTurnoffReason` at A1009084 for the exit log. The decoder at A10BE558 maps
+01 to reason 9, battery overvoltage ([PMIC fact 46](pmic.md)). The startup record
+does not supply a new voltage reading to the battery process.
+
+For a **live interrupt**, `pasic_i2c_completion` at A10BE81C–A10BE83C tests IRQ_STATUS_2
+bit 5 and delivers event 7. The accessory message handler `acc_phy_power_on_message`
+at A1009A58 registers `acc_phy_power_pmic_event` at A1009940 (A1009AFC–A1009B04,
+pointer at A1009EDC). Its event 7 entry at A100999C goes to A1009A2C, which records
+the event in the history without posting a message or changing charger state.
+Bits 1 and 2 separately call `PASIC_SetChargeEnabled(0, owner)` at A10BE7A4 and
+A10BE7F4 to clear CHARGE_CONTROL bit 3. Event 7 makes neither call.
+
+The **measured voltage guard** is independent (fact 10). The `overvoltage guard reset`
+scenario in `tools/re/charge_compare.py` starts full and holds H at 4260 mV.
+Ten checks at L = 4251 mV leave the guard counting. One at 4250 resets it.
+Both S66v34 and FW89 enter fault on the eleventh subsequent check at 4251
+and stay there after the voltage drops. FW89 also applies the guard during charging
+and keeps its additional peak limit (D98, D121).
+
 ## The trace
 
 pmb887x-emu 2f6ddc8e, device `siemens-s66`, the S66v34 dump; the charger toggled with

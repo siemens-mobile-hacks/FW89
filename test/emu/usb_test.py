@@ -403,8 +403,10 @@ def check_attach(trace, board):
     if board in SGOLD:
         # The light's step-up is another bit of the register, written in between.
         writes = [(reg, value & ~4 if reg == 'PMIC_SUPPLY_ENABLE_2' else value) for reg, value in writes]
-        first = writes.index(('GPIO_PIN53_SERIAL_EN', 0x700))
-        assert set(writes[:first]) <= {('PMIC_SUPPLY_ENABLE_2', 9)}, writes
+        # The console selects the serial cable before USB saves the switch.
+        assert writes[0] == ('GPIO_PIN53_SERIAL_EN', 0x700), writes
+        first = writes.index(('USB_CLC', 0x100)) - 1
+        assert set(writes[:first]) <= {('PMIC_SUPPLY_ENABLE_2', 9), ('GPIO_PIN53_SERIAL_EN', 0x700)}, writes
         writes = [w for i, w in enumerate(writes[first:]) if i == 0 or w != writes[first + i - 1]]
     if board not in OLD_CONNECTOR:
         # E71 keeps VBOOST enabled across the pull-up (doc/hw/usb.md).
@@ -421,7 +423,7 @@ def check_attach(trace, board):
         ('USB_CLC', 0x100), ('GPIO_PIN53_SERIAL_EN', 0x500),
         ('USB_CFG', 1 if board in SGOLD else 3), ('USB_CONTROL', 1), ('PMIC_SUPPLY_ENABLE_2', 0x0b),
         ('PMIC_SUPPLY_ENABLE_2', 0x09), ('USB_CFG', 0), ('USB_CONTROL', 0),
-        ('GPIO_PIN53_SERIAL_EN', 0xa300),
+        ('GPIO_PIN53_SERIAL_EN', 0x700 if board in SGOLD else 0xa300),
     ], writes
     # The stock's order: DCD low, high, then the switch. An input again before the UART returns.
     switch = pins.index(('GPIO_PIN53_SERIAL_EN', 0x500))

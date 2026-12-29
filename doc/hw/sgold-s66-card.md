@@ -593,6 +593,10 @@ What a phone's log has to show is under [To test on a phone](#to-test-on-a-phone
 
 Differences from the stock, all deliberate:
 
+* **Confirming CMD3.** On an S66 with an RS-MMC the bridge reports 6008=0060, 6106=0020,
+  response 03 00800500 each time. The card is in IDENT with COM_CRC_ERROR set. When that
+  is the only error, ask the new RCA for status with CMD13 before CMD9. Continue only on
+  a clean STBY response. A model that repeats the error or sets a second error fails the probe.
 * **Polling.** The stock's interrupt handler and job are one loop here: it reads 6008 until all events the
   step waits for are there, then acknowledges as the handler does. FW89 enables no interrupt at the
   PMB8875.

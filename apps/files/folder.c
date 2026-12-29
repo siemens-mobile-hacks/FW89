@@ -112,6 +112,7 @@ static int load(struct files_folder *d) {
 		e->size = e->dir ? 0 : (uint64_t)st.st_size;
 		e->items = -1;
 		e->more = false;
+		e->icon = 0;
 		e->package = NULL;
 		e->marked = false;
 		d->n++;
@@ -184,7 +185,16 @@ static void folder_row(fw89_screen *s, unsigned i, struct fw89_row *r) {
 	static char sub[48];
 	struct files_folder *d = folder_of(s);
 	struct files_entry *e = &d->e[i];
-	r->icon = e->marked ? FW89_ICON_CHECK_CIRCLE | FW89_ICON_FILL : files_icon(e->name, e->dir);
+	if (!e->icon) {
+		/* A Siemens melody and a subtitle can both end in .srt. Probe visible rows once. */
+		char path[FOP_PATH_MAX];
+		const char *name = e->name;
+		if (!e->dir && !strcasecmp(fw89_path_ext(name), "srt") &&
+		        snprintf(path, sizeof(path), "%s/%s", d->path, name) < (int)sizeof(path))
+			name = path;
+		e->icon = files_icon(name, e->dir);
+	}
+	r->icon = e->marked ? FW89_ICON_CHECK_CIRCLE | FW89_ICON_FILL : e->icon;
 	r->label = label(e);
 	r->flags = FW89_ROW_DATA | (e->dir || e->marked ? FW89_ROW_ACCENT : 0);
 	if (e->package) {

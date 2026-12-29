@@ -526,6 +526,10 @@ SCENARIOS = {
     'plugged in hot': room(3, 3700, 3650, 3230) + room(3, 3700, 3650, 3190) + room(8, 3700, 3650, 3150),
     'plugged in warm': room(4, 3700, 3650, 3165) + room(3, 3700, 3650, 3150),
     'plugged in full': room(3, 4170, 4160) + room(2, 4000, 3995) + room(3, 3990, 3980),
+    # Start full so both guards count the same checks. H stays above the threshold.
+    # Ten high L readings must not trip it, equality resets it, the next eleven must trip it.
+    'overvoltage guard reset': room(2, 4170, 4160) + room(10, 4260, 4251) +
+        room(1, 4260, 4250) + room(11, 4260, 4251) + room(2, 3900, 3800),
     'a call': room(3, 3800, 3700) + room(3, 3800, 3700, busy=1) + room(2, 4100, 4000, busy=1) +
         room(4, 4100, 4050) + room(2, 4230, 4210, busy=1),
     'a call, cold': room(2, 3950, 3920, 2900, 1) + room(2, 3900, 3880, 2900, 1),

@@ -18,6 +18,8 @@
 #include <sys/syscall.h>
 #include <time.h>
 #include "audio.h"
+
+void storaged_files_changed(void) {}
 #include "sdp.h"
 #include "rfcomm.h"
 #include "inbox.h"
