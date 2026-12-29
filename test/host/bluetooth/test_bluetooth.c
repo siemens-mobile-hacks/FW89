@@ -1097,6 +1097,36 @@ static void test_aac_packets(unsigned rate, unsigned limit) {
 			packet_ms += rate == 44100 ? 26 : 22;
 			avdtp_starved(10000);
 		}
+		/* With the 48 kHz encoder busy even a healthy link can spend
+		 * 30% of each frame waiting for credits. Try again within five
+		 * seconds of real-time delivery even after repeated failures. */
+		for (unsigned attempt = 0; attempt < 4; attempt++) {
+			raised = false;
+			for (unsigned i = 0; i * 1024000 < rate * 5300; i++) {
+				assert(!bt_audio_write(pcm, 2048));
+				packet_ms += 1024000 / rate;
+				avdtp_starved(7000);
+				if (aac_packet(count++) > 315) {
+					raised = true;
+					break;
+				}
+			}
+			assert(raised);
+			for (unsigned i = 0; i < 16; i++) {
+				assert(!bt_audio_write(pcm, 2048));
+				packet_ms += 35;
+				avdtp_starved(24000);
+				unsigned n = aac_packet(count++);
+				assert(i < 10 || n <= 315);
+			}
+		}
+		/* When one buffer per packet cannot keep up, stay there. */
+		for (unsigned i = 0; i < 200; i++) {
+			assert(!bt_audio_write(pcm, 2048));
+			packet_ms += 30;
+			avdtp_starved(10000);
+			assert(aac_packet(count++) <= 315);
+		}
 	}
 	avdtp_reset();
 	packet_ms = 0;

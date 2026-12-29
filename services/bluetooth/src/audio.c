@@ -922,6 +922,10 @@ static void measure(struct stream *s, uint32_t t) {
  * real-time delivery, later after a failure at that particular rate. */
 static bool can_raise(struct stream *s, uint32_t t, size_t mtu) {
 	unsigned retry = 1u << s->failures[s->slower - 1];
+	/* AAC has just one lower step. Don't leave it at one buffer
+	 * for 20 seconds on a link that has recovered. */
+	if (s->aac && retry > 4)
+		retry = 4;
 	bool due = t - s->pool_since >= FASTER_MS * retry;
 	if (s->behind)
 		return due;
@@ -940,6 +944,15 @@ static bool can_raise(struct stream *s, uint32_t t, size_t mtu) {
 	unsigned divisor = s->aac ? 2 : packet_frames(&s->frame, mtu);
 	if (paced && s->waited <= span / 20 && idle >= span / divisor + span / 20)
 		return true;
+	/* Encoding at 48 kHz can leave completions unread until all
+	 * credits are used. Allow those waits if we lost at most one
+	 * frame in the last interval. Back off the trials, not the
+	 * measurements, so that early delays don't hide recovery. */
+	if (s->aac && span >= CLEAR_MS) {
+		s->clear = false;
+		return t - s->pool_since >= CLEAR_MS * retry &&
+		       s->carried + AACENC_FRAME * 1000 / s->rate >= span && s->waited <= span / 2;
+	}
 	if (span < CLEAR_MS * retry)
 		return false;
 	s->clear = false;

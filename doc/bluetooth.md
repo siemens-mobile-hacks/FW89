@@ -312,8 +312,12 @@ routes.
   time, so even a congested link may spend less than half that time waiting for credits.
   The phone requires a long queue, more than one frame of lost ground and repeated waits
   covering at least a fifth of the interval after excluding the two longest waits.
-  It retries the higher rate as for SBC. The log reports `peak_bytes` at startup
-  and `bluetooth: AAC peak` on changes. A zero peak means fixed-rate encoding at `fixed_bps`.
+  With a single buffer per frame the phone checks delivery every 1.25 seconds. Even
+  when the encoder is busy enough to delay reading completed packets it retries the
+  higher rate if it loses at most one frame in that interval and spends no more than
+  half the time waiting. Each failed attempt doubles the interval between attempts
+  up to five seconds. The log reports `peak_bytes` at startup and `bluetooth: AAC peak`
+  on changes. A zero peak means fixed-rate encoding at `fixed_bps`.
 - **Fixed-rate AAC** uses up to 224 kbit/s on receivers advertising at least 192 kbit/s.
   At 224 kbit/s a frame takes at most 651 raw bytes at 44.1 kHz or 598 at 48 kHz.
   If the headset rejects the higher rate, the phone retries at 128 kbit/s. That is also
