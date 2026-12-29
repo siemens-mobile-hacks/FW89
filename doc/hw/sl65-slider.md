@@ -55,12 +55,14 @@ register reads and the PMIC's writes traced. No phone was at hand.
 
 `test/host/hal/fake/test_slider_lines.c` checks the register writes of facts 2 and 3 and that the
 ringer's channel stays as it was. On the emulated SL65 with a slider, its interrupts raised by hand, the
-image writes the same values, locks on closing with 13 = 00 while 12 = 40, unlocks with END and OK, and
+image writes the same values. `test/emu/slider_test.py --board sl65` moves the slider through the three
+settings as on the EL71, with the same results. By hand before that: it locks on closing with 13 = 00 while 12 = 40, unlocks with END and OK, and
 unlocks on opening.
 
 ## Open questions
 
-- The levels of facts 1 and 7 on a phone, and whether the switches bounce.
+- Whether the switches bounce. The levels are right on an owner's phone (log of 2026-12-29: closed,
+  between and open as moved).
 
 ## To test on a phone
 

@@ -203,7 +203,7 @@ def board_file(device, d, battery=0, bt_wake=False):
                   'props = { "travel-ms" = 1 }']
     if slider:
         lines += ['', '[peripheral.SLIDER]', 'type = "slider-sensor"',
-                  'pins = { OPEN = "HALL_2", CLOSED = "HALL_1" }']
+                  'pins = { OPEN = ["HALL_2", "CAPCOM1:CC4"], CLOSED = ["HALL_1", "SCU:EXTI0"] }']
     if intel_pair:
         # S68 stock v31/v52, doc/hw/board-s68.md. The default S68 has no FLASH1.
         lines += ['', '[peripheral.FLASH0]', 'props = { vid = 0x0089, pid = 0x880D }',

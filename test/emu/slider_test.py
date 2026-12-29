@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
-"""The EL71's slider in the emulator (doc/ui/README.md, "Conventions"; doc/hw/keypad.md facts 15,
+"""The EL71's and the SL65's slider in the emulator (doc/ui/README.md, "Conventions"; doc/hw/keypad.md facts 15,
 21, 24, 25), moved over QOM through the three settings of closing, with the PMIC trace:
 
   idle    "Lock on the idle screen", the default: in an app closing puts out only the keypad's light
@@ -14,9 +14,10 @@
 
 The emulator's slider passes half-way on each move; staying there is test/ui/slider.walk's.
 
-  test/emu/slider_test.py --board el71 [--name N] [--no-build]
+  test/emu/slider_test.py --board el71|sl65 [--name N] [--no-build]
 """
 import argparse
+import contextlib
 import os
 import re
 import subprocess
@@ -29,6 +30,9 @@ sys.path.insert(0, str(ROOT / 'tools/emu'))
 import data_image  # noqa: E402
 import emu  # noqa: E402
 import powerd_test as pt  # noqa: E402
+
+sys.path.insert(0, str(ROOT))
+from tools.sgold.full import package  # noqa: E402
 
 SLIDER = '/machine/peripheral/SLIDER'
 LEVEL = 3
@@ -107,6 +111,7 @@ def check(phone, failures):
     both, display, none = (PWM, PWM), (PWM, 0), (0, 0)
     locked, dark = ('locked', rb'ui: shown home\+toast'), ('dark', rb'powerd: screen off')
     lit = ('lit', rb'powerd: screen on')
+    fully = ('fully open', rb'ui: slider open')  # half-way it stays locked
     phone.command('test-cfg trace=1 noanim=1', rb'test-cfg: (OK|FAIL)[^\r\n]*' + pt.NL)
     phone.command(f'powerd set brightness {LEVEL}', rb'powerd: set -?\d+' + pt.NL)
 
@@ -155,13 +160,14 @@ def check(phone, failures):
 
     # Settings, Keyboard, Keypad lock: the list opens on "Never" of the automatic lock, and up from there wraps
     # to the sounds.
-    setting(['down'] * 6 + ['center', 'center', 'up', 'up', 'center'])
+    # Without Bluetooth the SL65's list has a row less above Keyboard.
+    setting(['down'] * (6 if phone.board == 'el71' else 5) + ['center', 'center', 'up', 'up', 'center'])
     if slider_lock() != '2':
         failures.append(f'always: slider_lock={slider_lock()}')
     app()
     slide('always: close', False, locked, dark)
     expect_light('always: close', none)
-    slide('always: open', True, lit)
+    slide('always: open', True, lit, fully)
     expect_light('always: open', both)
     press('always: unlocked', 'center', rb'ui: shown menu')
     press('always', 'end', rb'ui: shown home keys')
@@ -175,42 +181,69 @@ def check(phone, failures):
     press('never: unlocked', 'center', rb'ui: shown menu')
     press('never', 'end', rb'ui: shown home keys')
     darken('never: dark')
-    slide('never: open', True, lit)
+    slide('never: open', True, lit, fully)
     expect_light('never: open', both)
+
+
+class Slider(pt.Phone):
+    def __init__(self, name, board, shots):
+        super().__init__(name, 'el71', shots)
+        self.board = board
+        if board == 'sl65':  # no music keys
+            self.keys['play_pause'] = pt.QEMU_KEYS['VOLUME_DOWN']
+
+
+def start(phone, flash, failures):
+    if phone.board == 'el71':
+        return pt.boot(phone, flash, failures)
+    pt.run(pt.EMU + ['start', phone.name, '--device', 'siemens-sl65+slider', '--flash', flash, '--rw', '--serial',
+                     '--sim', 'none', '--gsm', 'off', '--trace-io', 'PMIC', '--trace-time'])
+    if not phone.wait(rb'input: END released', 0, 120):
+        failures.append('FW89 did not start')
+        return False
+    return True
 
 
 def main():
     p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    p.add_argument('--board', required=True, choices=['el71'])
-    p.add_argument('--base', help='fullflash (default: $FW89_FULLFLASH_EL71)')
-    p.add_argument('--name', default='slider-test-el71')
+    p.add_argument('--board', required=True, choices=['el71', 'sl65'])
+    p.add_argument('--base', help='fullflash (default: $FW89_FULLFLASH_<BOARD>)')
+    p.add_argument('--name', help='default: slider-test-<board>')
     p.add_argument('--no-build', action='store_true', help='use the existing image')
     a = p.parse_args()
-    base = a.base or os.environ.get('FW89_FULLFLASH_EL71')
+    variable = f'FW89_FULLFLASH_{a.board.upper()}'
+    base = a.base or os.environ.get(variable)
     if not base:
-        sys.exit('slider_test: set FW89_FULLFLASH_EL71 or --base')
-    out = ROOT / 'build/el71'
+        sys.exit(f'slider_test: set {variable} or --base')
+    a.name = a.name or f'slider-test-{a.board}'
+    image = 'el71' if a.board == 'el71' else 'sgold'
+    out = ROOT / 'build' / image
     if not a.no_build:
-        subprocess.run([sys.executable, str(ROOT / 'tools/fw89.py'), 'build', '--board', 'el71'], cwd=ROOT, check=True)
+        subprocess.run([sys.executable, str(ROOT / 'tools/fw89.py'), 'build', '--board', image], cwd=ROOT, check=True)
     work = out / 'slider-test'
     work.mkdir(exist_ok=True)
-    flash = work / 'flash.bin'
-    pt.run([pt.FW89IMG, 'build-flash', '--flashmap', out / 'gen/flashmap.json', '--base',
-            Path(base).resolve(), '--image', out / 'fw89-el71.img', '--out', flash] +
-           data_image.args('el71', out / 'gen/flashmap.json'))
+    flash = work / f'{a.board}.bin'
+    if a.board == 'sl65':
+        with contextlib.suppress(FileNotFoundError):
+            flash.unlink()
+        package('sl65', Path(base).read_bytes(), (out / 'fw89-sgold.img').read_bytes(), flash)
+    else:
+        pt.run([pt.FW89IMG, 'build-flash', '--flashmap', out / 'gen/flashmap.json', '--base',
+                Path(base).resolve(), '--image', out / 'fw89-el71.img', '--out', flash] +
+               data_image.args('el71', out / 'gen/flashmap.json'))
     failures = []
-    phone = pt.Phone(a.name, 'el71', work)
+    phone = Slider(a.name, a.board, work)
     phone.keys.update({'5': pt.QEMU_KEYS['NUM5'], 'hash': pt.QEMU_KEYS['HASH']})
     try:
-        if pt.boot(phone, flash, failures):
+        if start(phone, flash, failures):
             phone.release_end(0)
             check(phone, failures)
     finally:
         pt.emu_ok('stop', phone.name)
         flash.unlink(missing_ok=True)
     for f in failures:
-        print(f'FAIL el71: {f}')
-    print(f'{"PASS" if not failures else "FAIL"} el71: slider-test')
+        print(f'FAIL {a.board}: {f}')
+    print(f'{"PASS" if not failures else "FAIL"} {a.board}: slider-test')
     sys.exit(1 if failures else 0)
 
 
