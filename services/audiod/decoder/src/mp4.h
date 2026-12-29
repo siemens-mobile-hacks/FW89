@@ -44,7 +44,7 @@ struct mp4_track {
 	uint64_t edit_duration;   /* movie units played, 0 if no edit list */
 	uint32_t samples;         /* stsz count */
 	uint32_t fixed_size;      /* stsz sample_size, 0 when each sample has its own */
-	uint32_t max_size;        /* largest sample seen while scanning (0 = not known) */
+	uint32_t avg_bitrate;     /* esds avgBitrate of this track, 0 when unknown */
 	struct mp4_table stts, stsc, stsz, stco;
 };
 

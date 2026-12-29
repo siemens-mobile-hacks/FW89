@@ -141,6 +141,9 @@ like FFmpeg (priming cut, length from the edit). `moov` before or after `mdat` b
 that starts more than 16 access units in (a file cut without encoding it again) is found through the
 sample tables as a seek is: only the pre-roll before it is decoded, so opening such a file takes no
 longer than another. An edit that starts past the media refuses the file.
+The decoder uses the audio track's `esds` average bitrate when deciding whether AAC can pass
+through to a Bluetooth receiver. Artwork, padding and other tracks then have no effect. If that
+field is absent, zero or higher than the whole file's rate, it uses file size and duration.
 
 **ADIF** is the container of the phones' own `.aac` files ([hw/dsp-aac-el71.md](hw/dsp-aac-el71.md)
 fact 1): an `ADIF` header with a program config element, then raw data blocks with no framing.

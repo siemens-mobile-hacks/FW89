@@ -147,6 +147,7 @@ static void parse_esds(struct walk *w, uint64_t body, uint64_t end) {
 	if (p >= n || b[p++] != 0x04 || !desc_len(b, n, &p, &len) || p + 13 > n)
 		return;
 	w->cur.oti = b[p];
+	w->cur.avg_bitrate = dec_be32(b + p + 9);
 	p += 13;
 	if (p < n && b[p] == 0x05) {
 		p++;
