@@ -23,6 +23,7 @@ the command in the trace; the clock set and the next alarm armed, as soon as one
   test/emu/sccu_nocell_events_test.py --board el71|e71|s75|s68|c81 [--name N] [--no-build] [--only EVENT ...]
 """
 import argparse
+from contextlib import nullcontext
 import math
 import os
 import re
@@ -354,9 +355,10 @@ def check(a):
                                    for i in range(TONE_S * TONE_RATE)))
         flash = Path(tmp) / 'flash.bin'
         run(FW89 + ['flash', '--board', a.board, '--base', base, '--data-dir', data, '--out', flash])
-        with peer(Path(tmp) / 'net') as (path, _):
+        use_bt = not a.without_bluetooth and (not a.only or 'bluetooth' in a.only)
+        with (peer(Path(tmp) / 'net') if use_bt else nullcontext((None, None))) as (path, _):
             run(EMU + ['start', name, '--device', f'siemens-{a.board}', '--flash', flash, '--serial',
-                       '--accessory', 'none', '--gsm', 'off', '--bt-socket', path, '--wav',
+                       '--accessory', 'none', '--gsm', 'off', *(['--bt-socket', path] if use_bt else []), '--wav',
                        '--trace-io', 'SCCU,GPIO,RTC,KEYPAD', '--trace-time'])
             r = Rest(name, a.board, path)
             failures = []
@@ -366,6 +368,8 @@ def check(a):
                 r.send('fw89 test-cfg trace=1 noanim=1 lang=en', 'test-cfg: OK')
                 r.backlight(5)
                 for event in EVENTS:
+                    if event is bluetooth and not use_bt:
+                        continue
                     if a.only and event.__name__ not in a.only:
                         continue
                     try:
@@ -405,6 +409,7 @@ if __name__ == '__main__':
     parser.add_argument('--board', required=True, choices=['el71', 'e71', 's75', 'c81', 's68', 'c81'])
     parser.add_argument('--name')
     parser.add_argument('--no-build', action='store_true')
+    parser.add_argument('--without-bluetooth', action='store_true')
     parser.add_argument('--only', nargs='+', choices=[e.__name__ for e in EVENTS])
     args = parser.parse_args()
     problems = check(args)

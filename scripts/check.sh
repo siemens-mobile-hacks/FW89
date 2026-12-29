@@ -869,8 +869,13 @@ emu_tests() {
 		test/emu/sccu_nocell_test.py --no-build --sim pin
 	# what ends that sleep, a few seconds into a rest: charger, USB, SIM, call, manual search, GSM off
 	# and on, the clock set back, a Bluetooth link, a tone that plays on through a search, the alarm
+	local -a events=()
+	if [ -z "${BTVIRT:-}" ] && [ -n "${bt_why:-}" ]; then
+		BT_SKIPPED+=(sccu-nocell-events/bluetooth)
+		events=(--without-bluetooth)
+	fi
 	emu_test sccu-nocell-events 'el71 s75 e71' '^(event|sound|FAIL|PASS)' \
-		test/emu/sccu_nocell_events_test.py --no-build
+		test/emu/sccu_nocell_events_test.py --no-build "${events[@]}"
 	# doc/power-wakeups.md: an idle, camped phone's timer wake-ups per owner over 60 s, screen on
 	# and off; only the stock's periodic work (the watchdog's check, the battery reading)
 	emu_test wakeups 'el71 s75 s68 c81' '^(on|off|FAIL|PASS)' test/emu/wakeups_test.py --no-build --strict
@@ -1874,7 +1879,7 @@ tier_emu() {
 
 	EMU_NAMES=() EMU_BOARDS_OF=() EMU_PATTERN=() EMU_PARTS=() GSMNET_SKIPPED=() BT_SKIPPED=()
 	local bt_why=
-	if [ -z "$TESTS" ] && [ "$LEVEL" != smoke ]; then
+	if { [ -z "$TESTS" ] && [ "$LEVEL" != smoke ]; } || [[ " $TESTS " == *" sccu-nocell-events "* ]]; then
 		bt_why=$({ BTVIRT=$(tools/emu/btvirt.sh) && echo "=$BTVIRT"; } 2>&1)
 		if [[ $bt_why == =* ]]; then
 			export BTVIRT=${bt_why#=}
