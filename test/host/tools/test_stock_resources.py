@@ -136,6 +136,34 @@ class Resources(unittest.TestCase):
                 self.assertEqual(path.read_bytes(), img.ljust(0x80000, b'\xff'))
                 self.assertFalse(list(out.rglob('*.zip')))
 
+    def test_vendor_resources(self):
+        for name in json.loads((f.VENDOR / 'sha256.json').read_bytes()):
+            self.assertTrue(f.vendor(name))
+        for phone, m in self.maps.items():
+            bank = f.vendor(f'{phone}.f89s')
+            self.assertEqual(f.index_size(bank), len(bank))
+            self.assertTrue(f.embedded(f.marker(phone) + bank, phone, m))
+
+    def test_one_dump_for_shared_image(self):
+        with tempfile.TemporaryDirectory() as directory:
+            gen = Path(directory)
+            for phone, m in self.maps.items():
+                (gen / f'flashmap-{phone}.json').write_text(json.dumps(m))
+            for phone in self.maps:
+                group = [p for p in self.maps if f.IMAGE[p] == f.IMAGE[phone]]
+                path = gen / 'dump'
+                path.write_bytes(synthetic(phone))
+                env = {f'FW89_FULLFLASH_{phone.upper()}': str(path)}
+                with patch.dict('os.environ', env, clear=True), patch.object(
+                        f, 'stock_area', return_value=f.vendor(f'{phone}.f89s')) as area:
+                    fallback = embedded_audio.generate(group, gen)
+                    area.assert_called_once()
+                    self.assertEqual(set(fallback), set(group) - {phone})
+                    for sibling, (_, stream) in fallback.items():
+                        self.assertIn(f.sha(stream), self.maps[sibling]['dsp']['stream_sha256'])
+                with patch.dict('os.environ', env, clear=True), self.assertRaises(ValueError):
+                    embedded_audio.generate(group, gen)
+
     def test_no_donor(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

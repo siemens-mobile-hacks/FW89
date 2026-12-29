@@ -534,6 +534,9 @@ def far_calls(objects, sections, at, bounds, places, old, symbols, wrapped):
             o.store(strtab, bytes(more))
 
     asm = ['\t.syntax unified', '\t.arch armv5te', '\t.arm']
+    # ARM ld puts its veneers after the last executable input, even when
+    # constant data follows it at fixed addresses in the same output section.
+    asm += ['\t.section .fw89.text_end, "ax", %progbits', '\t.word 0']
     for area, wanted in tables.items():
         start, size = places[f'{area} far calls']
         known = old if old.get(f'{area} far calls', (None,))[0] == start else {}
@@ -568,6 +571,8 @@ def scripts(at, sections, areas, bounds, places):
         if area in FAR_SIZE:
             lines.append((base + places[f'{area} far calls'][0], f'KEEP(*(.fw89.far{area}))'))
         out[area] = ''.join(f'. = {a - start:#x};\n{line}\n' for a, line in sorted(lines))
+        if area == '.text':
+            out[area] += 'KEEP(*(.fw89.text_end))\n'
         if area != '.boot':
             out[area] += f'. = {base + size - start:#x};\n'
     return out

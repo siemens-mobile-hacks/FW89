@@ -6,8 +6,8 @@ scripts (doc/hw/audio-scripts.md "SGOLD").
 
 A build reads each phone's script from a fullflash of that phone, FW89_FULLFLASH_<PHONE> or any dump
 under the directories of FW89_SGOLD_DUMPS, and keeps the branches that the requests of
-sequences() run. platform/dsp/sgold_call.c interprets them. A phone without a dump gets the script of
-the closest phone that has one (LIKE); the build warns and the phone's log says so. The header is
+sequences() run. platform/dsp/sgold_call.c interprets them. Phones without a dump use their own verified
+reduced scripts in third_party/stock-resources. The header is
 private data: it lives in build/ only."""
 import json
 import os
@@ -18,6 +18,7 @@ import tempfile
 
 TOOLS = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(TOOLS)]
+import stock_resources as stock  # noqa: E402
 import audio_scripts as scripts  # noqa: E402
 
 MARKER = b'FW89-SGOLD-RTES\0'
@@ -259,8 +260,10 @@ def generate(out, log=lambda line: None):
     """Write OUT/fw89_routes.h. The scripts of dumps that didn't change are taken from the last run."""
     found = dumps()
     header, note = Path(out) / 'fw89_routes.h', Path(out) / 'fw89_routes.json'
-    tools = [Path(__file__), TOOLS / 'audio_scripts.py']
+    assets = {p: stock.vendor(f'{p}.sgold') for p in TYPES if p not in found}
+    tools = [Path(__file__), TOOLS / 'audio_scripts.py', stock.VENDOR / 'sha256.json']
     key = {str(p): [p.stat().st_size, p.stat().st_mtime_ns] for p in [*found.values(), *tools]}
+    key['models'] = {p: str(path) for p, path in found.items()}
     try:
         last = json.loads(note.read_text())
     except (OSError, ValueError):
@@ -274,7 +277,10 @@ def generate(out, log=lambda line: None):
                 own[phone] = take(phone, path)
             except (ValueError, scripts.ScriptError) as exc:
                 log(f'WARNING: {phone.upper()}: {exc}')
-        data, source = pack(own)
+        for phone in TYPES.keys() - own.keys():
+            raw = assets.get(phone) or stock.vendor(f'{phone}.sgold')
+            own[phone] = list(struct.unpack(f'<{len(raw) // 2}H', raw))
+        data, source = pack({p: own[p] for p in TYPES})
         header.parent.mkdir(parents=True, exist_ok=True)
         write(header, header_of(data))
         write(note, json.dumps({'key': key, 'source': source}))

@@ -31,6 +31,12 @@ license = "MIT"
 files = ["LICENSE"]
 
 [[component]]
+row = "Stock firmware resources"
+name = "Stock firmware resources"
+license = "Proprietary"
+files = ["third_party/stock-resources/NOTICE"]
+
+[[component]]
 row = "Apache NuttX"
 name = "Apache NuttX"
 license = "Apache-2.0"

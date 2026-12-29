@@ -4,7 +4,9 @@ import hashlib
 import json
 import re
 import struct
+from pathlib import Path
 
+VENDOR = Path(__file__).resolve().parents[1] / 'third_party/stock-resources'
 BASE = 0xa0000000
 SIZE = 0x4000000
 ENTRY = 0x80000
@@ -35,6 +37,16 @@ def sha(data):
 def require(ok, reason):
     if not ok:
         raise ValueError(reason)
+
+
+def vendor(name):
+    manifest = VENDOR / 'sha256.json'
+    if not manifest.is_file():
+        raise ValueError('missing FW89-stock-resources submodule. Run scripts/worktree-setup.sh')
+    digest = json.loads(manifest.read_bytes()).get(name)
+    data = (VENDOR / name).read_bytes()
+    require(sha(data) == digest, f'invalid vendor resource: {name}')
+    return data
 
 
 # The shared image each phone's installed map names (boards/images.toml); a RAM payload's map,

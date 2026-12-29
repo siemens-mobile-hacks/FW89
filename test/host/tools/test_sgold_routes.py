@@ -12,6 +12,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[3]
 sys.path[:0] = [str(ROOT / 'tools'), str(Path(__file__).resolve().parent)]
@@ -121,6 +122,10 @@ class Synthetic(unittest.TestCase):
 
     def test_volume_needs_a_route(self):
         self.assertFalse(c_events(synthetic(True), [('vol', routes.REQUESTS[0])])[1])
+
+    def test_vendor_routes(self):
+        with tempfile.TemporaryDirectory() as folder, patch.dict(os.environ, {}, clear=True):
+            self.assertEqual(routes.generate(folder), {p: p for p in routes.TYPES})
 
     def test_whose(self):
         self.assertEqual(set(routes.LIKE), set(routes.TYPES))

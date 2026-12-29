@@ -16,8 +16,8 @@ These rules come from [doc/decisions.md](doc/decisions.md) D6.
   (D66).
 - **GPL-2.0-only** code is not linked with NuttX (Apache-2.0). One exception, by the owner's decision
   (D61): phoneME, the Java VM, which makes every image GPL-2.0 as a whole.
-- **No Siemens, BenQ or Infineon code or data** is ever committed. The DSP startup stream is read
-  from the user's fullflash at build time.
+- **Proprietary stock resources** are confined to [third_party/stock-resources](third_party/stock-resources).
+  The exception covers the listed files only. Keep all phone dumps private.
 - **Every component is listed here** with its license, its location, and what FW89 uses it for. A
   task that adds a component adds its row in the same commit.
 - **Vendored code** that isn't a git submodule keeps its license file next to it and a
@@ -27,6 +27,7 @@ These rules come from [doc/decisions.md](doc/decisions.md) D6.
 
 | Component | License | Where | Use | Status |
 |---|---|---|---|---|
+| Stock firmware resources | Proprietary | `third_party/stock-resources` | DSP, audio, Bluetooth, camera and vibration | submodule, commit `45b38d0` |
 | nano_j2me | MIT, Apache-2.0 (AMR data), OFL-1.1 (fonts) | [upstream](https://github.com/lucinhu/nano_j2me), fetched by `packages/nano/Makefile` | Optional standalone Nano J2ME launcher and VM | 199065c67357f2b935192447be0297776bcfe1e6 |
 | FreeType | FTL | `third_party/freetype` | TrueType font installation | 2.14.1 |
 | Apache NuttX | Apache-2.0 | `third_party/nuttx` (submodule) | Kernel, VFS, vfat glue, MTD, pthreads, mqueues; the network stack (IPv4, TCP, UDP, loopback, DNS client) and its TUN driver (`drivers/net/tun.c`, BSD-3-Clause) | submodule, `nuttx-13.1.1` |

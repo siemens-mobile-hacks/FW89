@@ -65,6 +65,12 @@ class HeaderTest(unittest.TestCase):
                 subprocess.run(['cc', '-std=c17', '-Wall', '-Werror', '-Wno-unused-const-variable', '-Wno-unused-variable',
                                 f'-I{ROOT}/third_party/siecamera/include', '-fsyntax-only', f'{folder}/a.c'], check=True)
 
+    def test_vendor_tables(self):
+        pool, source = sc.build({}, self.fail, vendor=True)
+        self.assertIsNone(sc.warning(source))
+        for phone, sensors in pool.phones:
+            self.assertEqual(len(sensors), len(sc.SENSORS[phone]))
+
     def test_without_dumps(self):
         pool, source = sc.build({}, self.fail)
         self.assertEqual({len(own) for _, own in pool.phones}, {0})

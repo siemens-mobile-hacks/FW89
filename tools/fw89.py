@@ -44,8 +44,8 @@ the DSP startup stream of FW89_AUDIO_<PHONE> or FW89_FULLFLASH_<PHONE>, checked 
 board's hashes (tools/dsp_bundle.py, D12), and the phone's other stock data (temperature
 table, audio script, MIDI bank, SRT tones: tools/embedded_audio.py; Bluetooth start commands:
 tools/bt_script.py): FW89 never reads them from
-the phone's flash (D124). A fullflash without accepted data, or no fullflash for one of the
-image's phones, fails the build, naming FW89_FULLFLASH_<PHONE>. nsh, bare
+the phone's flash (D124). A fullflash without accepted data, or no fullflash for the image,
+fails the build. Other phones use verified resources from third_party/stock-resources. nsh, bare
 and the RAM payloads are built per phone, with board data of their own (build/<board>-nsh/gen,
 build/<board>/gen-bare, build/<board>-ram/gen), never in a phone's view.
 --config nsh builds NuttX's own image with NSH for bring-up: build/<board>-nsh/nuttx-nsh.elf and .img.
@@ -664,7 +664,7 @@ def build_fw89(board, fresh, jobs):
             vibra = runpy.run_path(str(Path(__file__).parent / 're' / 'vibra.py'))
             vibra['generate'](['s66'] if full else phones_of(board), gen, log)
             patterns = runpy.run_path(str(Path(__file__).parent / 're' / 'vibra_patterns.py'))
-            patterns['generate'](['s66'] if full else phones_of(board), gen, log, sgold=full)
+            patterns['generate'](['s66'] if full else phones_of(board), gen, log, sgold=full, fallback=not full)
             if full:
                 if __package__:
                     from .sgold.audio import generate
@@ -692,9 +692,9 @@ def build_fw89(board, fresh, jobs):
                     from . import embedded_audio
                 else:
                     import embedded_audio
-                embedded_audio.generate(phones_of(board), gen)
+                fallback = embedded_audio.generate(phones_of(board), gen)
                 # The stock's IMEI cipher for the EEPROM fallback (doc/hw/imei.md).
-                imei_cipher().generate(phones_of(board), gen)
+                imei_cipher().generate([p for p in phones_of(board) if p not in fallback], gen)
         except (OSError, ValueError) as exc:
             raise BuildError(f'{board} embedded resources: {exc}') from exc
     if not shell and not full:
@@ -704,7 +704,7 @@ def build_fw89(board, fresh, jobs):
         else:
             import dsp_bundle
         try:
-            dsp_bundle.generate(phones_of(board), gen, log, required=True)
+            dsp_bundle.generate(phones_of(board), gen, log, required=True, fallback=fallback)
         except (OSError, ValueError) as exc:
             raise BuildError(f'{board} DSP stream: {exc}') from exc
         if __package__:
@@ -712,12 +712,12 @@ def build_fw89(board, fresh, jobs):
         else:
             import bt_script
         try:
-            bt_script.generate(phones_of(board), gen, log)
+            bt_script.generate(phones_of(board), gen, log, fallback=fallback)
         except (OSError, ValueError) as exc:
             raise BuildError(f'{board} Bluetooth start commands: {exc}') from exc
         try:
             camera = runpy.run_path(str(Path(__file__).parent / 're' / 'stock_camera.py'))
-            camera['generate'](phones_of(board), gen, log)
+            camera['generate'](phones_of(board), gen, log, fallback=fallback)
         except (OSError, ValueError) as exc:
             raise BuildError(f'{board} camera tables: {exc}') from exc
     if full and RAM:

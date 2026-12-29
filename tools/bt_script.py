@@ -14,8 +14,10 @@ from pathlib import Path
 
 if __package__:
     from .dsp_bundle import source
+    from .stock_resources import vendor
 else:
     from dsp_bundle import source
+    from stock_resources import vendor
 
 HEADER = 'fw89_bt_script.h'
 MAGIC = b'BTSB' + struct.pack('<I', 1)
@@ -103,12 +105,25 @@ def header(scripts):
     return '\n'.join(lines).encode()
 
 
-def generate(phones, gen, log=print):
-    """Writes gen/fw89_bt_script.h for PHONES (one image's). ValueError when a phone has no
-    fullflash or its fullflash no script."""
+def generate(phones, gen, log=print, fallback=()):
+    """Write the vendor commands from the supplied dumps and the verified fallback files."""
     scripts = []
     for phone in phones:
         var, path = source(phone)
+        if phone in fallback:
+            name = 's68.bts' if phone == 's68' else 'common.bts'
+            data = vendor(name)
+            commands = []
+            pos = 0
+            while pos < len(data):
+                if len(data) - pos < 3 or data[pos + 2] > len(data) - pos - 3:
+                    raise ValueError(f'{phone}: truncated vendor commands')
+                op, size = struct.unpack_from('<HB', data, pos)
+                pos += 3
+                commands.append((op, data[pos:pos + size]))
+                pos += size
+            scripts.append((phone, name, vendor_commands(commands)))
+            continue
         if not path:
             raise ValueError(f'the {phone} image needs the Bluetooth start commands of its '
                              f'fullflash: set FW89_FULLFLASH_{phone.upper()} (or '

@@ -30,8 +30,8 @@ def generate(phones, gen, log):
         if source and (payload := extract(Path(source).read_bytes())):
             break
     else:
-        log('WARNING: no verified vibra fallback, EELITE 147 required')
-        payload = bytes(1)
+        from stock_resources import vendor
+        payload = vendor('vibra.curve')
     header = gen / 'fw89_vibra.h'
     content = 'static const uint8_t vibra_fallback[] = {' + ','.join(map(str, payload)) + '};\n'
     if not header.exists() or header.read_text() != content:

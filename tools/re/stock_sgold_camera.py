@@ -45,6 +45,7 @@ values are 16 bits wide in operands whatever the sensor's own width. Each step i
 """
 import argparse
 import hashlib
+import json
 import os
 from pathlib import Path
 import re
@@ -54,6 +55,7 @@ import tempfile
 
 TOOLS = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(TOOLS), str(TOOLS / 'sgold')]
+import stock_resources as stock  # noqa: E402
 import routes  # noqa: E402
 
 BASE = 0xA0000000
@@ -705,7 +707,7 @@ class Pool:
             '#endif', ''])
 
 
-def build(paths, log):
+def build(paths, log, vendor=False):
     """The pool of all phones from {phone: dump}, and {phone: whose dump it is from, or None}."""
     own, pool, source = {}, Pool(), {}
 
@@ -716,8 +718,19 @@ def build(paths, log):
             area = initialised(data) if found else None
             own[phone] = data, found, area
         return own[phone]
+    if vendor:
+        models, tables = json.loads(stock.vendor('sgold-camera.json'))
     for phone, sensors in SENSORS.items():
         result = []
+        if vendor and sensors and phone not in paths:
+            for sensor, bus, config, digest in models[phone]:
+                raw = {name: bytes.fromhex(value) for name, value in tables[digest].items()}
+                if digest not in HASHES[sensor] or _digest(raw.values()) != digest:
+                    raise ValueError(f'{phone}: invalid vendor camera tables')
+                result.append(compiled(sensor, phone, (0, bus, config), raw))
+            source[phone] = phone
+            pool.phone(phone, result)
+            continue
         for other in dict.fromkeys((phone, *LIKE.get(phone, ()), *paths)) if sensors else ():
             if other not in paths:
                 continue
@@ -754,7 +767,7 @@ def generate(phones, gen, log=print):
     """Write gen/fw89_sgold_camera.h, for all SGOLD phones since they share an image; {phone: whose dump}."""
     if not set(phones) & set(SENSORS):
         return {}
-    pool, source = build(routes.dumps(), log)
+    pool, source = build(routes.dumps(), log, vendor=True)
     text, target = pool.header(), Path(gen) / 'fw89_sgold_camera.h'
     if not target.exists() or target.read_text() != text:
         target.parent.mkdir(parents=True, exist_ok=True)

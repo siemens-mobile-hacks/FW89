@@ -9,7 +9,7 @@ number.
 
 FW89 writes its own kernel glue, drivers, services, UI and apps. Binary parts of the stock firmware
 are used only where rewriting them is unrealistic, such as the DSP's startup stream; they are taken
-from the user's own fullflash at build time and never committed
+from the supplied backup or [designated vendor assets](../third_party/stock-resources)
 ([stock-code.md](stock-code.md)). Running the stock core underneath is out: it is one monolithic
 image whose UI reaches the GSM stack through undocumented messages and direct calls, and FW89 has to
 stay easy to maintain.
@@ -97,8 +97,8 @@ own code. Which phone uses what: [audiod-decoders.md](audiod-decoders.md#the-reg
 ## D12. The DSP always runs the stock startup stream, from the image's own copy
 
 The stream sets up the command routes that the audio path and GSM depend on, so FW89 keeps it
-instead of writing a replacement. It is copied from the build's fullflash, checked by SHA-256, never
-committed, and built into every flash image and RAM payload, one per phone. A build without an
+instead of writing a replacement. It is copied from the supplied backup or the model's vendor index, checked by SHA-256
+and built into every flash image and RAM payload, one per phone. A build without an
 accepted stream for each of its phones fails. At run time the DSP boots only from that copy, after a
 check of its records, hash and mask ID; the phone's own flash isn't read, because its contents can
 differ from the owner's dump. A phone whose image carries no stream keeps the DSP off.
@@ -114,8 +114,7 @@ anything to the emulator, bsp or hwdb projects. Rules, template and the open gap
 ## D14. Reverse engineering yields facts, never code
 
 The stock firmware may be studied for hardware facts. Each is written up in `doc/hw/` with its
-addresses, and code is written from the write-ups; decompiled code is never transcribed. FW89 is MIT
-and must not contain Siemens code. The rules: [../AGENTS.md](../AGENTS.md).
+addresses, and code is written from the write-ups; decompiled code is never transcribed. FW89's own code is MIT. D1 identifies the separate vendor assets. The rules: [../AGENTS.md](../AGENTS.md).
 
 ## D15. Work lands on `main`
 
@@ -667,7 +666,7 @@ send to the panel (D88). [java.md](java.md#screen-size)
 
 `lib/midi` turns the MIDI file into the synth's records and `platform/dsp/midi.c` follows the
 stock's start, download, frame and stop sequences. The bank is Siemens data: bundled at build time
-from the owner's fullflash, never committed, and never looked for in the phone's flash. The synth
+from the backup or vendor index and never looked for in the phone's flash. The synth
 and PCM share the DSP's audio path, so only one sounds at a time, and MIDI stands aside while a call
 claims the DSP's XRAM (a call with MIDI was never traced). [audiod.md](audiod.md#midi),
 [hw/dsp-midi.md](hw/dsp-midi.md)
@@ -771,8 +770,8 @@ There are three images: `sgold2-132x176` (S75, S68) and `sgold2-240x320` (EL71, 
 ## D85. Audio routing runs the stock's audio script through FW89's own interpreter
 
 The script holds more scenarios than could be tabulated from traces. It is Siemens data like the DSP
-stream (D12): bundled at build time from the owner's fullflash, accepted only by SHA-256, never
-committed. The interpreter is FW89's own code, written from the facts. All of the script's PMIC
+stream (D12). The build checks the SHA-256 of the script from the supplied backup or
+the model's vendor index. The interpreter is FW89's own code, written from the facts. All of the script's PMIC
 writes go through `hal_pmic_script_write()`, so the PMIC keeps one owner. Open: the owner wants the
 script replaced by FW89's own routing description. It has to give the same PMIC writes and DSP
 commands as `tools/audio_scripts.py` simulates for every scenario FW89 uses; the script then stays
@@ -841,8 +840,7 @@ dropped. [sgold-port.md](sgold-port.md)
 
 An SGOLD2 phone gets one firmware file and the apps file, which carries the default packages (D131),
 the SGOLD phones a kit with separate ranges and no apps file. The files hold the resources taken
-from that phone's fullflash (DSP stream, audio routes, MIDI bank, tables), which are allowed there
-and never in Git. They never hold a backup, calibration or user data. Only an entirely blank data
+from that phone's fullflash or the vendor assets (DSP stream, audio routes, MIDI bank, tables). They never hold a backup, calibration or user data. Only an entirely blank data
 region may be formatted without asking. [install.md](install.md), [s66-flasher.md](s66-flasher.md)
 
 ## D94. Bluetooth is off by default and one worker owns the controller
@@ -1128,8 +1126,8 @@ Emulator-tested; not seen recovering on hardware. [dsp-manager.md](dsp-manager.m
 ## D124. The stock's data is bundled at build time; FW89 doesn't read the phone's firmware
 
 Every image and RAM payload carries the stock data it needs (DSP stream, NTC table, audio routing
-script, MIDI bank, SRT tones), taken from the builder's fullflash and checked by hash at build time.
-A build without the fullflash of each phone of the image fails. Still read at run time: the EEPROM
+script, MIDI bank, SRT tones), checked by hash at build time. One matching fullflash per image is required.
+The other phones use the vendor assets listed in D1. Still read at run time: the EEPROM
 regions (calibration, the boot key), the stock FFS volumes, the SGOLD bootcore's model string at
 A0000210, the flash samples of the bus timing check (contents unused), and the SGOLD partition table
 that D110 checks. Format of the bundled index:

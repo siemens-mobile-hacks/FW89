@@ -657,8 +657,8 @@ owner. A volume step's wait suspends the request instead of blocking the player.
 - The script is found in the build's fullflash at the board's `[audio] script` address or by the
   header's format words, accepted only by SHA-256 over its listed length
   ([hw/firmware-versions.md](hw/firmware-versions.md)), and bundled into the image, one per phone of
-  a shared image (D124). A patch (.vkp) can change bytes inside the script on a phone; the image
-  carries the accepted script of the build's fullflash, not the phone's.
+  a shared image (D124). Siblings without a dump use their own hash-checked vendor index.
+  Changing a script on a phone with a patch (.vkp) leaves the bundled copy unchanged.
 - `test/emu/audio_route_test.py` compares every PMIC write and DSP command with the stock's trace on
   the EL71, S75 and S68. The interpreter is cross-tested against `tools/audio_scripts.py` on
   synthetic scripts and about 600 scenario sequences per phone.
@@ -689,8 +689,8 @@ path.
   doesn't start and a playing track pauses (-EBUSY). The synth's buffer (D:4B6D-506C) is outside
   the areas the stock call code writes, but a call with MIDI was never traced. A ringtone before the
   traffic channel is not affected.
-- **The bank** is Siemens's and is never committed. It is bundled at build time from the owner's
-  fullflash and hash-checked there (`tools/embedded_audio.py`, D124), in flash images and RAM
+- **The bank** is Siemens data. The build takes it from the supplied backup
+  or the model's vendor index and checks its hash (`tools/embedded_audio.py`, D124), in flash images and RAM
   payloads alike; the phone's flash is not read for it. The first MIDI track gets it on a thread of
   its own (`audiod-bank`) and waits for it, silent, as the current track; the request is answered at
   once. The result is kept for the session. In an image without a bank the first track fails with

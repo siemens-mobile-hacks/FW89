@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: MIT
 """The stock's vibration patterns, read from the user's fullflash at build time (doc/hw/vibra.md,
-"Stock patterns"). They are Siemens data: only their hashes are here, and the header they go into,
+"Stock patterns"). They are Siemens data: the generated header,
 gen/fw89_vibra_patterns.h, stays in build/.
 
 SGOLD2 stocks keep six .seff files on the Config volume; the SGOLD ones have iMelody tunes in the
@@ -9,6 +9,7 @@ firmware. Both become steps of (stock ticks of 60/13 ms, strength 0..100).
   vibra_patterns.py --check    report what each configured dump holds and how hard it drives
 """
 import hashlib
+import json
 import os
 import re
 import struct
@@ -128,7 +129,7 @@ def read(data, sgold):
     return {n: seff_steps(raw) for n, raw in find(data, SEFF, b'SEFF').items()}
 
 
-def generate(phones, gen, log, sgold=False):
+def generate(phones, gen, log, sgold=False, fallback=False):
     """The patterns are the same on every phone, so any of the image's dumps may give each."""
     table = TUNES if sgold else SEFF
     found = {}
@@ -137,6 +138,10 @@ def generate(phones, gen, log, sgold=False):
             source = os.getenv(var + phone.upper())
             if source and len(found) < len(table):
                 found = {**read(Path(source).read_bytes(), sgold), **found}
+    if fallback and not sgold and len(found) < len(table):
+        from stock_resources import vendor
+        defaults = json.loads(vendor('vibra.json'))
+        found = {int(n): steps for n, steps in defaults.items()} | found
     missing = [name for n, (name, _, _) in table.items() if n not in found]
     if missing:
         log(f'WARNING: vibration patterns not found in the fullflash of {", ".join(phones)}: '

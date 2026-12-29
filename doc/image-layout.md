@@ -18,6 +18,9 @@ would pack them in order, and one longer function would move all that follow and
 4. The final link puts everything there. The tool compares every address with the plan and deletes the
    ELF if one is wrong.
 
+ARM ld adds branch veneers after the last executable input. The final link places an executable
+marker after the fixed code and constants in `.text` so those veneers have room in the trailing gap.
+
 It takes about 4 s. The build needs no earlier build, only the file in the repository.
 
 **With an empty file or none,** an image is laid out anew: code in flash and in SDRAM is sorted by how often its source

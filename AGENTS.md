@@ -11,9 +11,9 @@ These rules bind everyone who works on FW89, people and agents. Task agents also
   code is used only when nothing permissive exists, and only after the owner agrees. Every
   dependency is listed in [THIRD_PARTY.md](THIRD_PARTY.md) with its license; the same change that
   adds one adds its row.
-- No Siemens, BenQ or Infineon code or data is ever committed. This includes the DSP startup
-  stream, fullflash images, EEPROM contents and the `.inc` DSP streams in bsp/unit/dsp/hle. Such
-  data is read from the user's own fullflash at build time.
+- Keep owner-approved stock resources in the FW89-stock-resources submodule at
+  [third_party/stock-resources](third_party/stock-resources), outside FW89's MIT license.
+  Never commit fullflashes, EEPROM data, device identities, generated headers or other vendor blobs.
 - Reverse engineering is facts only. Studying the stock firmware (Ghidra project /es89/EL71) for
   hardware facts is allowed: init sequences, register values, timing, command formats. Every fact
   is written up in `doc/hw/` with the addresses it came from. Code is written from those

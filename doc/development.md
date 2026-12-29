@@ -11,12 +11,14 @@ git clone <FW89 repository> FW89
 cd FW89
 # For a local SieGSM checkout next to FW89, set its absolute path before setup.
 git config --local submodule.third_party/siegsm.url "$PWD/../siegsm"
+# For a local FW89-stock-resources checkout alongside FW89, use its absolute path too.
+git config --local submodule.third_party/stock-resources.url "$PWD/../FW89-stock-resources"
 scripts/worktree-setup.sh      # in a clone: git submodule update --init, and tmp/
 scripts/setup-toolchain.sh
 ```
 
 Don't clone with `--recurse-submodules`: it also fetches the submodules' own submodules, which
-FW89 doesn't need. FW89's own libraries (siegsm, sieffs, siesexit, sieeeprom, siecamera) and Agave (fw89-agave) have `../`
+FW89 doesn't need. FW89's own libraries (siegsm, sieffs, siesexit, sieeeprom, siecamera), Agave (fw89-agave) and FW89-stock-resources have `../`
 URLs, relative to where FW89 was cloned from; each can be pointed at a local checkout as above.
 The setting is shared by linked worktrees, and the setup script allows file transport for such
 explicit absolute paths only.
@@ -51,10 +53,9 @@ lacks fontTools.
 
 Fetching uses https only; the development container has no ssh.
 
-**The stock data.** A build needs a fullflash of every phone of the image, because the image
-carries that phone's stock data (below). Set `FW89_FULLFLASH_EL71`, `_E71`, `_S75`, `_S68`, `_C81`,
-`_S66` to your own dumps; `FW89_AUDIO_<PHONE>` names another dump to take the stock data from. The
-fullflashes never go into the repository.
+**The stock data.** Set `FW89_FULLFLASH_<PHONE>` to one original backup for each image
+you build. Use S66 for SGOLD. An optional `FW89_AUDIO_<PHONE>` selects another resource
+dump of that model. Keep the backups private.
 
 ## Third-party pins
 
@@ -149,15 +150,11 @@ parallel). `mkdata` images only `--dir`. Both refuse an output that is one of th
 dumps in `FW89_*FULLFLASH_*` and `FW89_AUDIO_*`, or lies in the data directory. A RAM-boot payload (`--ram`) builds no data image: it
 mounts the phone's own FFS partitions ([ramboot.md](ramboot.md)).
 
-**Stock data in the image.** The image carries the stock data it uses (DSP stream, NTC table, audio
-script, MIDI bank, SRT tones, vibration patterns) for each of its phones, bundled at `build` time from
-`FW89_FULLFLASH_<PHONE>` or `FW89_AUDIO_<PHONE>`, and reads nothing of it from the phone. A phone
-without a fullflash, or with one whose data isn't accepted, fails the build, with two exceptions. Missing
-vibration patterns are a warning that names them: the image then vibrates in plain pulses. And the SGOLD image
-needs only the S66's fullflash. For another phone's DSP stream and call routing script the build looks in
-`FW89_FULLFLASH_<PHONE>`, for the script also in the folders of `FW89_SGOLD_DUMPS`; without it that phone gets a
-near phone's, and the build and the phone's log say so ([hw/sgold-s66-dsp.md](hw/sgold-s66-dsp.md),
-[hw/audio-scripts.md](hw/audio-scripts.md#a-call-on-sgold)).
+**Stock data in the image.** The build validates each supplied dump. Other phones
+in the shared image use [verified vendor resources](../third_party/stock-resources).
+These include audio routes, DSP streams, Bluetooth commands and camera tables.
+The SGOLD image takes the base resources from S66. Other SGOLD dumps can override the
+bundled routes and sensor tables through `FW89_FULLFLASH_<PHONE>` or `FW89_SGOLD_DUMPS`.
 
 **Images and phones.** Phones of one screen size share a flash image: `sgold2-240x320` (EL71 and E71)
 and `sgold2-132x176` (S75, S68 and C81), both from `boards/images.toml`, and `sgold-132x176` (the S66's
@@ -497,29 +494,30 @@ For the S66 application, use `--board sgold-132x176` and the [separate S66 kit](
 
 Use a dedicated checkout with its submodules initialized (`git submodule update --init`),
 Python 3 and Docker on Linux amd64 with 32-bit x86 support. The image runs
-`scripts/setup-toolchain.sh` for you. From the checkout, build the shared EL71/E71 install
-files into a new directory with
+`scripts/setup-toolchain.sh` for you. Build from one stock backup with
 
 ```sh
-tools/docker-kit.py --flasher-only --board el71 --kit ../my-kit \
-  --fullflash EL71="/path/to/EL71 backup.bin" --fullflash E71=/path/to/E71v45.bin
+tools/docker-kit.py --fullflash "/path/to/my phone.bin" --kit ../my-kit
 ```
 
-Find the files in `../my-kit/flasher/` and logs in `build/kit/logs/`. The launcher builds
-`fw89-kit` using Docker's cache and runs as your user. Keep this checkout's `build/` separate
-from native builds because CMake records absolute paths. Dumps are mounted read-only at run
-time. Keep the output private.
+The launcher reads the model from the backup and defaults to `--flasher-only`.
+An EL71 or E71 backup builds the shared EL71/E71 install. S75, S68 or C81 builds
+the S75/S68/C81 install. Use an S66 backup for the SGOLD install.
+Find the files in `../my-kit/flasher/` and logs in `build/kit/logs/`.
+The launcher builds `fw89-kit` using Docker's cache and runs as your user.
+Keep this checkout's `build/` separate from native builds because CMake records
+absolute paths. Keep the output private.
 
-For repeat builds, put these lines in `../my-kit/kit.env` and omit both `--fullflash` options.
+A plain `--fullflash PATH` ignores dump variables and kit.env. Use `--board el71`
+to specify the model explicitly. Paths are relative to the current directory
+and each dump is mounted read-only once. For repeated builds you can instead put
+`FW89_FULLFLASH_EL71="/path/to/my phone.bin"` in `../my-kit/kit.env` and run
+`tools/docker-kit.py --flasher-only --board el71 --kit ../my-kit`.
 
-```sh
-FW89_FULLFLASH_EL71="/path/to/EL71 backup.bin"
-FW89_FULLFLASH_E71=/path/to/E71v45.bin
-```
-
-Command-line paths override exported variables, which override `kit.env`. Relative paths start
-at the directory where you run the command. The S75/S68/C81 image needs all three of those dumps.
-The launcher also mounts `FW89_EMU_FULLFLASH_<PHONE>` and `FW89_AUDIO_<PHONE>` files.
+The repeatable `--fullflash MODEL=PATH` form also supports multiple dumps.
+It overrides exported paths, which override `kit.env`. A separate emulator
+backup is optional. RAM, emulator and acceptance runs use each selected phone's
+own backup.
 
 Use `tools/docker-kit.py --kit-help` for the options of `tools/kit.py`. For modes other than
 `--flasher-only`, point `--kit` at an existing hardware kit (default `../FW89-hw`). The image
@@ -581,7 +579,7 @@ checksums and writes `BUILD.txt`. Logs are in `build/kit/logs/`.
 - **Fullflashes** come from `FW89_FULLFLASH_<B>` (the tests' base, the owner's firmware) and
   `FW89_EMU_FULLFLASH_<B>` (the emulator image's base), set in the environment or in the kit's
   `kit.env`. The SGOLD image also takes DSP streams from other SGOLD phones' dumps, if named
-  ([sgold-port.md](sgold-port.md)); the kit warns when some are missing.
+  ([sgold-port.md](sgold-port.md)); the other streams are bundled.
 
 ## Worktrees
 

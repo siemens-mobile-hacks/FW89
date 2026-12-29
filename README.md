@@ -22,17 +22,17 @@ phones. Read [doc/install.md](doc/install.md) before trying it on one, and keep 
 flash. Charging in particular has an
 [open issue](doc/hw/charging-overvoltage.md).
 
-To build install files with Docker, see [the Docker kit command](doc/development.md#docker-kit-builds).
+Build the shared install files from one stock backup with
+`tools/docker-kit.py --fullflash /path/to/phone.bin --kit ../my-kit`.
+See [Docker kit builds](doc/development.md#docker-kit-builds).
 
 ## Build it and try it in the emulator
 
 1. Set up the tools and the submodules: [doc/development.md](doc/development.md#setup).
-2. Point FW89 at your own flash dumps (fullflashes). An image carries stock data of each of its
-   phones, such as the DSP's startup code, so it needs a dump of every one:
+2. Point FW89 at your phone's stock backup. For example, for an EL71 use
 
    ```sh
    export FW89_FULLFLASH_EL71=/path/to/EL71v45.bin
-   export FW89_FULLFLASH_E71=/path/to/E71v45.bin
    ```
 
 3. Build the image, and a flash for the emulator from your dump:
@@ -45,8 +45,8 @@ To build install files with Docker, see [the Docker kit command](doc/development
 4. Start `build/el71/flash.bin` with the emulator's `siemens-el71` device, directly or with
    [tools/emu/emu.py](doc/testing.md#emulator-driver).
 
-The E71, S75, S68 and C81 work the same way: `--board e71`, `s75`, `s68` or `c81`; the last three share
-an image and need `FW89_FULLFLASH_S75`, `FW89_FULLFLASH_S68` and `FW89_FULLFLASH_C81`. The S66 is described in
+For E71, S75, S68 or C81, change the board name and set the corresponding
+`FW89_FULLFLASH_<PHONE>` variable. The S66 is described in
 [doc/sgold-port.md](doc/sgold-port.md#working-in-the-emulator). Keep the flash file private and use
 it only in the emulator: it contains data from your phone's backup.
 
@@ -70,6 +70,6 @@ see [THIRD_PARTY.md](THIRD_PARTY.md). Every image comes with phoneME, the Java V
 **an image is GPL-2.0 as a whole** ([D61](doc/decisions.md), [java.md](doc/java.md)), and all but
 the SGOLD one the Osmocom telephony stack ([D66](doc/decisions.md)), which makes it AGPL-3.0. Agave,
 the web browser among the default packages, has code under the LGPL
-([doc/browser.md](doc/browser.md)); its package's `LICENSES.txt` says where the source is. FW89
-never contains Siemens code: parts that cannot be rewritten, such as the DSP startup stream, are
-taken from the user's own fullflash at build time.
+([doc/browser.md](doc/browser.md)); its package's `LICENSES.txt` says where the source is. The
+[stock firmware resources](third_party/stock-resources) are proprietary and excluded
+from FW89's MIT license. The build also extracts resources from your backup at build time.

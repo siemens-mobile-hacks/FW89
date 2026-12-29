@@ -12,7 +12,7 @@ facts in [hw/](hw/README.md).
 - **Kernel.** NuttX underneath, but replaceable without touching anything above `os/` (D4).
 - **Language and license.** C17; FW89's own code is MIT (D5, D6). The images as a whole are not:
   they come with the GPL-2.0-only Java VM, and the SGOLD2 ones link the AGPL-3.0 telephony stack
-  ([../THIRD_PARTY.md](../THIRD_PARTY.md)). No Siemens code or data in the repository.
+  ([../THIRD_PARTY.md](../THIRD_PARTY.md)). The [vendor assets](../third_party/stock-resources) are proprietary.
 - **Testing.** Developed and accepted in pmb887x-emu, then tried on phones.
 
 ## 2. Layers

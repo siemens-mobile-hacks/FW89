@@ -60,7 +60,7 @@ CARD_BOARDS = ('el71', 's75')
 # E71 and C81 are flash-only. S66 has a RAM payload but uses its own launcher.
 RAM89_BOARDS = ('el71', 's75', 's68')
 RAM_BOARDS = (*RAM89_BOARDS, 's66')
-# The flash installs: each image, its phones (the first one's base is --base, the rest --also).
+# The flash installs: each image, its phones (one matching base per shared install).
 FLASH_IMAGES = {'sgold2-240x320': ('e71', 'el71'), 'sgold2-132x176': ('s75', 's68', 'c81'),
                 'sgold-132x176': ('s66',)}
 CARD_VKP = {'el71': 'EL71v45-fw89-sdboot.vkp', 's75': 'S75v47-fw89-sdboot.vkp'}
@@ -93,7 +93,7 @@ def run(cmd, log, env, timeout=None):
 def load_env(kit):
     env = dict(os.environ)
     path = kit / 'kit.env'
-    if path.exists():
+    if path.exists() and not env.get('FW89_DOCKER_KIT'):
         for line in path.read_text().splitlines():
             line = line.strip()
             if line and not line.startswith('#') and '=' in line:
@@ -209,8 +209,7 @@ def build_flash(image, phones, out, logs, env):
         except (upd89.UpdateError, ValueError) as exc:
             raise KitError(f'{update}: {exc}') from exc
         return {f'flasher/{image}/{p.relative_to(stage)}': p for p in sorted(stage.rglob('*')) if p.is_file()}
-    # The image embeds each phone's stock resources (tools/embedded_audio.py, from kit.env's
-    # FW89_FULLFLASH_<B>), so it is the core install: written at the fw region, below the apps area.
+    # The core must contain every sibling's resources even with a single supplied dump.
     gen = (ROOT / f'build/{image}/gen/fw89_embedded.h').read_text()
     missing = [p for p in phones if f'resources_{p}[]' not in gen]
     if missing:
@@ -228,9 +227,13 @@ def build_flash(image, phones, out, logs, env):
     apps_names = [apps_image.file_name(apps_pattern, n, s, fwmap['flash']['base'])
                   for n, (s, _) in enumerate(apps_image.apps_runs(spans), 1)]
     flash = out / f'{image}-apps-flash.bin'
-    cmd = [sys.executable, 'tools/fw89.py', 'flash', '--board', phones[0], '--base', str(base(env, phones[0])),
+    supplied = [p for p in phones if env.get(f'FW89_FULLFLASH_{p.upper()}')]
+    if not supplied:
+        raise KitError(f'{image}: supply one fullflash for {", ".join(phones)}')
+    first = supplied[0]
+    cmd = [sys.executable, 'tools/fw89.py', 'flash', '--board', first, '--base', str(base(env, first)),
            '--out', str(flash), '--apps-out', str(stage / apps_pattern)]
-    for p in phones[1:]:
+    for p in supplied[1:]:
         cmd += ['--also', f'{p}={base(env, p)}']
     apps_log = log.with_name(f'apps-{image}.log')
     failed = run(cmd, apps_log, env)
@@ -555,8 +558,7 @@ def main():
 
     images = {i: p for i, p in FLASH_IMAGES.items() if set(p) & set(boards)}
     if not a.loader_only:
-        required = boards if a.ram_only else [b for phones in images.values() for b in phones]
-        for b in required:
+        for b in boards:
             base(env, b)
 
     loader = None

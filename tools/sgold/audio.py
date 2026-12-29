@@ -154,6 +154,17 @@ def generate(base, out, log=lambda line: None):
                   f'#define FW89_AUDIO_{name.upper()}_SIZE {end - start}']
         offset += end - start
     found = collect()
+    if __package__ == 'tools.sgold':
+        from ..stock_resources import vendor
+    else:
+        from stock_resources import vendor
+    for phone in ('s65', 'cx75', 'c6v'):
+        digest = R65_DSP_STREAM[phone]
+        if digest not in found:
+            stream = vendor(f'{phone}.dsp')
+            if hashlib.sha256(stream).hexdigest() != digest:
+                raise ValueError(f'{phone}: unapproved vendor DSP stream')
+            found[digest] = stream
     if text := warning(found):
         log(text)
     others = STREAMS_MARKER + struct.pack('<H', len(found)) + b''.join(found[sha] for sha in sorted(found))

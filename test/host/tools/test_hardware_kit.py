@@ -77,6 +77,8 @@ class HardwareKit(unittest.TestCase):
 
             def run(cmd, *args):
                 if '--apps-out' in cmd:
+                    self.assertEqual(cmd[cmd.index('--board') + 1], 'el71')
+                    self.assertNotIn('--also', cmd)
                     pattern = cmd[cmd.index('--apps-out') + 1]
                     Path(pattern.format(n=1, **{'from': '0080'})).write_bytes(b'apps1')
                 if 'collect' in cmd:
@@ -87,6 +89,7 @@ class HardwareKit(unittest.TestCase):
             argv = ['kit.py', '--kit', temp, '--board', 'el71', '--quick', '--allow-dirty', '-j', '1']
             with patch.object(sys, 'argv', argv), patch.multiple(
                     kit, ROOT=root, commit=lambda: '1234567-dirty', base=lambda *a, **kw: root,
+                    load_env=lambda _: {'FW89_FULLFLASH_EL71': 'only.bin'},
                     build_loader=lambda *a: None, build_ram=ram, build_emu=lambda *a: {},
                     run=run, say=lambda msg: ready.set() if str(new) in msg else None):
                 self.assertEqual(kit.main(), 0)

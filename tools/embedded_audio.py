@@ -2,9 +2,10 @@
 """Emit only allowlisted, hash-verified resources into the FW89 image: the phone's DSP stream,
 temperature table, audio script, MIDI bank and SRT tones, from FW89_AUDIO_<PHONE> or
 FW89_FULLFLASH_<PHONE>. The image reads them from here, never from the phone's flash; a build
-without a fullflash for each of its phones fails."""
+requires one matching dump. Other phones use verified vendor indexes."""
 import json
 import os
+import struct
 from pathlib import Path
 
 if __package__:
@@ -16,18 +17,26 @@ else:
 def generate(phones, gen):
     lines = ['/* Generated private resources. Do not commit. */', '#include <board.h>']
     cases = []
+    fallback = {}
+    sources = {p: os.getenv('FW89_AUDIO_' + p.upper()) or os.getenv('FW89_FULLFLASH_' + p.upper())
+               for p in phones}
+    if not any(sources.values()):
+        raise ValueError('set one of ' + ', '.join(f'FW89_FULLFLASH_{p.upper()}' for p in phones))
     for phone in phones:
-        path = os.environ.get('FW89_AUDIO_' + phone.upper()) or os.environ.get(
-            'FW89_FULLFLASH_' + phone.upper())
-        if not path:
-            raise ValueError(f'the {phone} image needs the stock resources of its fullflash: set '
-                             f'FW89_FULLFLASH_{phone.upper()} (or FW89_AUDIO_{phone.upper()}) to it')
+        path = sources[phone]
         name = 'flashmap.json' if len(phones) == 1 else f'flashmap-{phone}.json'
         m = json.loads((gen / name).read_bytes())
         f.check_map(phone, m)
-        base = Path(path).read_bytes()
-        f.check_base(phone, base, m)
-        bank = f.stock_area(base, m, midi=True)
+        if path:
+            base = Path(path).read_bytes()
+            f.check_base(phone, base, m)
+            bank = f.stock_area(base, m, midi=True)
+        else:
+            bank = f.vendor(f'{phone}.f89s')
+            f.embedded(f.marker(phone) + bank, phone, m)
+            # The first verified index entry is the DSP startup stream.
+            start, size, address = struct.unpack_from('<III', bank, 16 + 20)
+            fallback[phone] = (address, bank[start:start + size])
         data = f.marker(phone) + bank[:f.index_size(bank)]
         lines.append(f'static const uint8_t resources_{phone}[] __attribute__((aligned(16))) = {{')
         for at in range(0, len(data), 16):
@@ -42,3 +51,4 @@ def generate(phones, gen):
     data = '\n'.join(lines).encode()
     if not target.exists() or target.read_bytes() != data:
         target.write_bytes(data)
+    return fallback
