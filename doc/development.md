@@ -492,7 +492,7 @@ For the S66 application, use `--board sgold-132x176` and the [separate S66 kit](
 
 ### Docker kit builds
 
-Use a dedicated checkout with its submodules initialized (`git submodule update --init`),
+Use a checkout with its submodules initialized (`git submodule update --init`),
 Bash and Docker on Linux amd64 with 32-bit x86 support. The image runs
 `scripts/setup-toolchain.sh` for you. Build all three shared installs with
 
@@ -501,11 +501,12 @@ tools/docker-kit.sh --kit ../my-kit
 ```
 
 Add `--board el71` for EL71/E71, `--board s75` for S75/S68/C81 or `--board s66`
-for SGOLD. Find the files in `../my-kit/flasher/` and logs in `build/kit/logs/`.
+for SGOLD. Find the files in `../my-kit/flasher/` and logs in `build/docker/kit/logs/`.
 The default Docker run uses `--flasher-only` and mounts no dumps. It ignores
 backup paths in the environment and `kit.env`. The launcher builds `fw89-kit`
-using Docker's cache and runs as your user. Keep this checkout's `build/`
-separate from native builds because CMake records absolute paths.
+using Docker's cache and runs as your user. Docker keeps its build files in `build/docker/`
+because NuttX and CMake record absolute paths. It reuses local Osmocom and Agave downloads
+when available and fetches missing sources on the first build.
 
 Both launchers accept `--fullflash "/path/to/my phone.bin"` to detect a model
 and use its verified stock resources. This selects the matching shared install.
@@ -526,7 +527,7 @@ the same generic files. This mode is automatic for a new directory. Explicitly
 exported resource paths still apply, while backup paths from `kit.env` are ignored.
 For an existing hardware kit with `vkp/build.py` (default `../FW89-hw`),
 `tools/kit.py` without options updates RAM, flash and emulator files for all
-supported phones from a committed tree.
+supported phones from the current checkout.
 
 - **RAM boot:** `<board>/fw89-<board>.bin` (S68: also `fw89-s68-cs2.bin`; S66: the
   application payload `s66/fw89-s66-app.bin`). None for the E71 and the C81: they are only flashed, the E71 with
@@ -556,7 +557,7 @@ supported phones from a committed tree.
 - **Emulator:** the whole flash, `emu/fw89-<board>-emu.bin` (not the S66).
 
 Verify the flash files from their folder with `sha256sum -c SHA256SUMS`. Their names carry the short
-Git hash at the start of the run, and `-dirty` for local edits (`--allow-dirty`).
+Git hash at the start of the run, and `-dirty` for local edits.
 
 Up to 16 targets build at once (`--jobs N`), each with a share of the CPUs. Fresh trees reuse
 Git archives under `build/nuttx-archives/` keyed by submodule commit. The kit builds each shared

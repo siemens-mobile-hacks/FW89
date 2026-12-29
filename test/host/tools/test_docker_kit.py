@@ -48,6 +48,11 @@ class DockerKit(unittest.TestCase):
         self.assertIn('FW89_FULLFLASH_EL71: no such file', result.stderr)
         self.assertEqual(result.stdout, '')
 
+    def test_separate_build_cache(self):
+        result = self.launch()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn(f'{ROOT}/build/docker:/fw89/build', result.stdout.splitlines())
+
     def test_no_dump(self):
         (self.cwd / 'kit').mkdir()
         (self.cwd / 'kit/kit.env').write_text('FW89_FULLFLASH_EL71=missing\n')
@@ -98,11 +103,11 @@ class DockerKit(unittest.TestCase):
             self.assertIn(f'{self.cwd}/{name}:/dumps/FW89_FULLFLASH_{board}.bin:ro', args)
 
     def test_forward_options(self):
-        result = self.launch('--kit=path with spaces', '--board=el71', '-j', '3', '--allow-dirty')
+        result = self.launch('--kit=path with spaces', '--board=el71', '-j', '3')
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn(f'{self.cwd.resolve()}/path with spaces:/kit', result.stdout)
-        self.assertEqual(result.stdout.splitlines()[-5:],
-                         ['--board=el71', '-j', '3', '--allow-dirty', '--flasher-only'])
+        self.assertEqual(result.stdout.splitlines()[-4:],
+                         ['--board=el71', '-j', '3', '--flasher-only'])
 
     def test_help(self):
         for flag in ('--help', '--kit-help'):

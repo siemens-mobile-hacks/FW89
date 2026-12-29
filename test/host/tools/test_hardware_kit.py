@@ -86,7 +86,7 @@ class HardwareKit(unittest.TestCase):
                     Path(cmd[cmd.index('-o') + 1]).write_bytes(b'all apps')
                 return 0
 
-            argv = ['kit.py', '--kit', temp, '--board', 'el71', '--quick', '--allow-dirty', '-j', '1']
+            argv = ['kit.py', '--kit', temp, '--board', 'el71', '--quick', '-j', '1']
             with patch.object(sys, 'argv', argv), patch.multiple(
                     kit, ROOT=root, commit=lambda: '1234567-dirty', base=lambda *a, **kw: root,
                     load_env=lambda _: {'FW89_FULLFLASH_EL71': 'only.bin'},
@@ -234,9 +234,15 @@ class HardwareKit(unittest.TestCase):
                 patch.object(kit, 'install') as install:
             self.assertEqual(kit.main(), 0)
         self.loader_built = loader.called
+        self.scripts = [call.args[0][1] for call in run.call_args_list]
         self.commands = [call.args[0][2:] for call in run.call_args_list]
         self.shared_flash = {c.args[0] for c in flash.call_args_list}
         self.files = {p for call in install.call_args_list for p in call.args[1]}
+
+    def test_docker_fetches_missing_sources_before_build(self):
+        with patch.dict('os.environ', {'FW89_DOCKER_KIT': '1'}):
+            self.plan('--flasher-only', '--board', 'el71')
+        self.assertEqual(self.scripts, ['tools/telephony/fetch_osmocom.py', 'tools/fw89.py'])
 
     def test_new_kit_without_backups(self):
         with tempfile.TemporaryDirectory() as temp:

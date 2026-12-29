@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: MIT
 """Rebuild the owner's hardware kit in one go (doc/development.md, "The hardware kit").
 
-  tools/kit.py [--kit DIR] [--board B ...] [--quick] [--loader-only] [--allow-dirty]
+  tools/kit.py [--kit DIR] [--board B ...] [--quick] [--loader-only]
 
 Use --flasher-only to build install and update files without backups (the default for a new kit).
 An optional --fullflash PATH selects one phone and supplies its stock data.
@@ -523,8 +523,6 @@ def main():
     mode.add_argument('--loader-only', action='store_true',
                     help='update only the serial RAM loader and board launchers')
     ap.add_argument('--quick', action='store_true', help='no emulator tests: install what builds')
-    ap.add_argument('--allow-dirty', action='store_true',
-                    help='build a tree with uncommitted changes (BUILD.txt says so)')
     ap.add_argument('--unsaved-layout', action='store_true',
                     help="build flash files whose layout sdk/layout doesn't have, for a branch: the "
                     'update after them writes more of the flash (BUILD.txt says so)')
@@ -556,8 +554,6 @@ def main():
     if not a.flasher_only and not hardware:
         raise KitError(f'{kit} is not the kit (no vkp/build.py)')
     rev = commit()
-    if rev.endswith('-dirty') and not a.allow_dirty:
-        raise KitError('the tree has uncommitted changes: commit them, or pass --allow-dirty')
     env = load_env(kit)
     if a.fullflash or a.flasher_only or a.ram_only:
         # Hardware kit paths are local to its owner. Only explicit resource overrides apply.
@@ -607,6 +603,9 @@ def main():
     env['FW89_BUILD_JOBS'] = str(max(1, CPUS // workers))
     if quick and loader:
         install_loader(kit, loader, boards)
+    if env.get('FW89_DOCKER_KIT') and not (ROOT / 'build/osmocom-src/libosmocore/src/core/msgb.c').is_file():
+        if run([sys.executable, 'tools/telephony/fetch_osmocom.py'], logs / 'osmocom.log', env):
+            raise KitError(f'could not fetch Osmocom sources, see {logs / "osmocom.log"}')
     # Stage a shared flash directly when its build finishes, even with a full RAM queue.
     with concurrent.futures.ThreadPoolExecutor(workers) as pool:
         firmware = {}
