@@ -293,9 +293,6 @@ static int view_next(const struct cut *cut, bool video) {
 	}
 	if (raw)
 		yuyv_to_rgb(view_picture, cut->width * cut->height);
-	else if (!fw89_board()->bridge_wide)
-		for (unsigned i = 0; i < cut->width * cut->height; i++)
-			view_picture[i] = (uint16_t)(view_picture[i] << 8 | view_picture[i] >> 8);
 	uint32_t period = hal_sgold_camera_frame_us();
 	stats = (struct camera_video_stats){.capture_us = (uint32_t)(hal_time_us() - start),
 	        .sensor_us = period};

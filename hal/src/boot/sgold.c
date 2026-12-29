@@ -510,7 +510,7 @@ static struct {
 	uint32_t want[FLASH_LINES][8];
 	uint32_t sdrmod[2];
 	uint32_t bfcon, busap0, buscon0;
-	bool sdcmsel, s66_intel;
+	bool sdcmsel, intel_880d;
 	uint8_t profile, first;
 	struct hal_clock_bus bus;
 } sw HAL_SRAM_NOINIT;
@@ -644,7 +644,7 @@ static HAL_RAMFUNC uint32_t ahb_select_phase2(bool on, unsigned profile) {
 			return HAL_CLOCK_FAULT_CGU;
 		if (profile)
 			EBU_BFCON = sw.bfcon;
-		if (profile >= 2 || (profile && sw.s66_intel))
+		if (profile >= 2 || (profile && sw.intel_880d))
 			EBU_BUSAP(0) = sw.busap0;
 		if (EBU_BUSCON(0) != sw.buscon0 || EBU_BUSAP(0) != sw.busap0 || EBU_BFCON != sw.bfcon)
 			fault |= HAL_CLOCK_FAULT_EBU;
@@ -681,7 +681,7 @@ static HAL_RAMFUNC uint32_t ahb_select_phase2(bool on, unsigned profile) {
 	for (unsigned n = 0; n < 2; n++)
 		if (!sdram_mode(n, (sw.sdrmod[n] & ~EBU_SDRMOD_BURSTL) | EBU_SDRMOD_BURSTL_1))
 			return HAL_CLOCK_FAULT_EBU;
-	if (sw.s66_intel && profile) {
+	if (sw.intel_880d && profile) {
 		/* BSP flash_bench L18 profiles for RCR 20CF. Match the burst
 		 * period to the external clock divider, keeping feedback at four.
 		 * Compute these here while NOR reads are unsafe. */
@@ -753,7 +753,7 @@ static HAL_RAMFUNC uint32_t switch_phase2(uint32_t on) {
 		sw.bus.profile = (uint8_t)p;
 		/* A line fill can start in either half of a burst. Exercise every
 		 * starting word before running code from a new read profile. */
-		unsigned starts = sw.s66_intel ? 8 : 1;
+		unsigned starts = sw.intel_880d ? 8 : 1;
 		for (unsigned i = 0; !fault && i < starts; i++)
 			fault = check(0x20800000u + p + 16 * i, i);
 		if (!fault) {
@@ -768,9 +768,9 @@ static HAL_RAMFUNC uint32_t switch_phase2(uint32_t on) {
 			return fault | HAL_CLOCK_FAULT_BACK;
 		if (fault != HAL_CLOCK_FAULT_FLASH)
 			break;
-		if (p == 2 && !sw.s66_intel)
+		if (p == 2 && !sw.intel_880d)
 			break;
-		if (!sw.s66_intel && p >= 1 && (sw.bfcon != 0x4b43 || sw.busap0 != 0x89321220 ||
+		if (!sw.intel_880d && p >= 1 && (sw.bfcon != 0x4b43 || sw.busap0 != 0x89321220 ||
 		                 sw.buscon0 != 0xa2520e00))
 			break;
 	}
@@ -799,8 +799,7 @@ static uint32_t run_phase2(bool on) {
 		for (unsigned i = 0; i < 32; i++)
 			probe[i] = GUARD;
 		const struct hal_boot_flash_id *die = &hal_board_facts()->die[0];
-		sw.s66_intel = fw89_board()->phone == FW89_PHONE_S66 &&
-		        die->vendor == 0x89 && die->device == 0x880d;
+		sw.intel_880d = die->vendor == 0x89 && die->device == 0x880d;
 		if (!switched)
 			sw.first = sw.profile = 0;
 	}

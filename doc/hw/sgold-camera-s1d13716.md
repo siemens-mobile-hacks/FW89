@@ -65,8 +65,10 @@ The view is a crop of n × 128 by n × 96 pixels of a 640×480 sensor (n × 116 
 reduced by n: zoom 1 to 5 is n = 5 to 1 (3 to 1). The window starts at the sensor's first pixel at zoom 1 and
 is centred in that area from there on (A128E774).
 
-The picture lands at the start of the chip's memory. Its format isn't named anywhere: the panel is set
-to RGB565 and shows it without a conversion, so it is taken as RGB565, high byte first. **Not proven.**
+The picture lands at the start of the chip's memory as RGB565, **low byte first**, the CPU's own order.
+Measured on an SL65 (2026-12-29): FW89 took it as high byte first until then, and the viewfinder and the
+videos were blue noise. The same pixels with their bytes exchanged are the picture: the mean difference
+between neighbours in the screenshot falls from 93 to 11, and the colours are the still's.
 
 ### Still
 
@@ -96,7 +98,9 @@ encodes video itself from the view's pictures, as on the other phones.
 
 ## The frame line
 
-The chip's frame signal is on **GPIO 39 (I2S3_CLK), input function 3: external interrupt 1**, falling edge. The
+The chip's frame signal is on **GPIO 39 (I2S3_CLK), register value 0003, which is input function ALT2:
+external interrupt 1**, falling edge. (The PCR's field counts from 1: 1 is ALT0. FW89 selected ALT3 until
+2026-12-29, so no phone ever saw an edge. SGOLD2 has EXTI1 on ALT2 of the same pin.) The
 pin tables of all 14 phones with a camera and of the SP65 have it: S66 A163AF2C, S65 A13155D0, CX65
 A12EE880, CX70 A123DF14, M65 A12EE5A4, C65 A122A6F0, C72 A1237C84, SL65 A12F4C38, C75 A0A10ADC, ME75
 A0A0F080, CF75 A0A18DCC, CX75 A0CFEC94, M75 A0CFCF50, SP65 A130F218. The SK65's hasn't. No other pin of

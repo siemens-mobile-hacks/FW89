@@ -468,7 +468,7 @@ header.
 |---|---|---|---|---|
 | 11 | The main line is resource 0D, rising edge: capture input 0 of CAPCOM1. The PMB8875 has that input on KP_IN5, the pin that the bsp calls CIF_INT on the S65 and CX75. | all | A0ABE7D8, S66 A096E58C (0D00); table A0CF6B18; bsp | code and bsp agree |
 | 12 | The frame line is resource 1, external interrupt 1, falling edge; rising during a still. | all | the same (0100); table A0CF6914 | code |
-| 13 | The frame line comes in on GPIO 39 (I2S3_CLK) with input function 3, external interrupt 1. | all | pin tables, [sgold-camera-s1d13716.md](sgold-camera-s1d13716.md#the-frame-line) | code |
+| 13 | The frame line comes in on GPIO 39 (I2S3_CLK) with register value 3 (input function ALT2), external interrupt 1. | all | pin tables, [sgold-camera-s1d13716.md](sgold-camera-s1d13716.md#the-frame-line) | code |
 | 14 | Enable 0A02: bit 0 debug group (0A06 and 0A08), 2 JPEG, 3 camera, 4 host, 7 card; bit 5 has no name. The stock uses 80 for the viewfinder, 04 during a still, 31 during video, where bits 4 and 5 bring the encoder's events. | all | A0ABDB80 | code; names from the bsp |
 | 15 | Status 0A00, the same bits, read only. Each group is acknowledged at its source: 0A06, 0982 and 1004, 2024, or the card's registers. | all | A0ABDB80; bsp | code |
 | 16 | The frame line is on only while something waits for a frame, and that wait has no limit (A0A8AC70). | all | A0A8AC70, S66 A12E4E1C | code |

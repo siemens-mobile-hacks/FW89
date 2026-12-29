@@ -345,7 +345,7 @@ a measurement. The C75/CX75 patches don't change BFCON; their phones' flash and 
 compared.
 
 **NOR profiles.** The switch tries the patches' setup first (profile 0); if only the NOR check
-fails it goes back to the PLL and checks again. Except on the S66 with Intel 880D below,
+fails it goes back to the PLL and checks again. Except with the Intel 880D below,
 profile 1 slows BFCON's EXTCLOCK one step
 (LMB/2 → LMB/4; LMB → LMB/2) and, where clock feedback's DTALTNCY is the field's 2 × (EXTCLOCK + 1),
 that latency with it (4B43 → 8BC3). A burst flash clock that doubles with the AHB is then 52 MHz
@@ -356,7 +356,7 @@ next time. After each attempt the governor logs
 before it (a byte each) and the first NOR word that read back different, so a failure on the phone
 says whether the NOR returns shifted data (latency) or garbage.
 
-**S66 with Intel 0089:880D.** The handset log at 00:56:18 (308PM, build 7750c82eb)
+**Intel 0089:880D** (first seen on an S66). The handset log at 00:56:18 (308PM, build 7750c82eb)
 reported `profile 3 tried 04040404`. With the original BFCON 4B43 and the slower
 8BC3, the first mismatch was 16 bytes into a 32-byte line (A0AEF630). This is
 the boundary of two eight-halfword bursts. Extending ADDRC, AHOLDC, WAITRDC,
@@ -384,7 +384,7 @@ the die's RCR, CS4, BUSCON0 and write protection alone.
 | 3 | 80841222 | 4BC3 | LMB / 4 |
 
 Retries require the original BFCON 4B43, BUSCON0 A2520E00 and BUSAP0
-89321220, a flash-only failure and a clean rollback. Each S66 880D
+89321220, a flash-only failure and a clean rollback. Each 880D
 trial fills each of four NOR lines starting at all eight word offsets
 and repeats the SDRAM checks. The switch back restores BUSAP0 and
 BFCON and checks them and BUSCON0. The emulator exercises the retry
@@ -396,6 +396,12 @@ On the same S66, build 67b82880c at 01:44:29 reported
 failed the flash read check. Profile 3 passed it, ran the camera and
 reached `208 MHz ran 30 s, kept`. This confirms the switch on this
 handset. The checks and rollback remain active on every switch.
+
+An SL65 with the same die and registers (BFCON 4B43, BUSCON0 A2520E00) failed on
+2026-12-29 with the profiles for other dies: at A0D25380 profile 1 (8BC3) repeated
+the first halfword, exactly the S66's result of build 385ab380d. The Intel profiles
+are therefore chosen by the die, 0089:880D on CS0, on every phone. Whether profile 3
+holds on the SL65 is not yet known.
 
 **A stop within 30 s is not repeated.** A check can't catch a core that fails at
 208 MHz later, or a bus that hangs. 208 MHz is applied as a trial: the system settings' key

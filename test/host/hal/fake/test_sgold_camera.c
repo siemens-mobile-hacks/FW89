@@ -108,8 +108,8 @@ static void make_view(void) {
 			if (raw && red_patch && y == top && x < left + 2 * n)
 				p = x == left ? 0x4c55 : 0x4cff;
 			CHECK(at + 1 < MEMORY_BYTES);
-			memory[at] = (uint8_t)(big() ? p & 0xff : p >> 8);
-			memory[at + 1] = (uint8_t)(big() ? p >> 8 : p & 0xff);
+			memory[at] = (uint8_t)(p & 0xff);
+			memory[at + 1] = (uint8_t)(p >> 8);
 		}
 }
 
@@ -432,7 +432,7 @@ void cpu_request(enum cpu_client client, enum cpu_level level) {
 }
 int hal_gpio_exti_line(unsigned pin, unsigned *alt) {
 	CHECK_INT(pin, 39);
-	*alt = 3;
+	*alt = 2;
 	return 1;
 }
 uint32_t hal_gpio_get_config(unsigned pin) {
@@ -446,7 +446,7 @@ void hal_gpio_config(unsigned pin, uint32_t config) {
 int hal_exti_attach(unsigned line, enum hal_exti_edge edge, int prio, hal_exti_handler_t fn, void *arg) {
 	(void)prio, (void)arg;
 	CHECK_INT(line, 1);
-	CHECK(pin39 == HAL_GPIO_IN_ALT(3));
+	CHECK_INT(pin39, 3); /* the stocks' register value */
 	frame_fn = fn;
 	line_edge = edge;
 	line_enabled = false;
