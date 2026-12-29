@@ -277,6 +277,14 @@ read of the file, in ms. The end of every link logs `bluetooth: the link was up 
 had them. A build adds `audiod: threads name=percent …`, the busiest threads of that time
 (NuttX patch 0030).
 
+The E71 log of 28 December 2026 with the Edifier W800BT Plus at 3,250,000 baud
+shows six ACL buffers. In the first 10,010 ms report the UART writes took 739 ms
+in total. All credits were spent for a total of 2,711 ms, including a single wait
+of 139,322 µs. All three radio reports read
+`quality=255 rssi=0 role=1 power=3 failed=0 afh=20`. These samples alone cannot
+explain the waits. The [virtual controller](../emu-gaps/2026-12-29-brf6150-radio-queries.md)
+and [btvirt](../emu-gaps/2026-12-29-btvirt-link-policy.md) only answer some of the queries.
+
 Not known: whether the real controller sleeps between sniff intervals, and whether it sleeps on an
 open link without sniff mode. The emulator's controller sleeps on any quiet link, and btvirt refuses
 the sniff commands, so there only the host test covers an accepted sniff mode.

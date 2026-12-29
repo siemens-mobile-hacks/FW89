@@ -1,0 +1,30 @@
+E71 18 s WAV to SBC, --air 0,0, hold
+FW89 a1141d703 / pmb887x-emu 4338c1f979 / btvirt 5.88
+
+Playback test
+Host delayed HCI event 0x13 for 701 ms of phone time
+  headset: 2068 packets, 18.0 s, 0 lost, buffer ran dry 1 times, lowest 151 ms
+  the host held the headset up 7 times, for up to 717 ms: 1 of these gaps
+wav quiet (60 steps): 18.0 s from 0.01 s, reference from 0.01 s, ncc 1.000, speed +0 ppm, 0 breaks
+  phone: audio: stats underruns=0 underrun_ms=0 blocks=2068 ring_min_ms=1088 decode_us=1430000 output_us=0 decoded=793800 output=794112 direct=0 audio: cache hits=1169 misses=2 reads=98 max_wait_ms=30 ahead=0 error=0 accessory_changes=0 events_dropped=0
+  log: bluetooth ms=10000 played=9804 gaps=1 short=0 lead=230 dsp=0 queue=3440 ahead=6540 decoder=20 ring=1088 read=40 cpu=73%
+  log: bluetooth ms=8200 played=8202 gaps=0 short=0 lead=230 dsp=0 queue=0 ahead=8200 decoder=0 ring=2107 read=30 cpu=64%
+air: 2100 packets, 0 stalls
+playback: 0 failures
+
+Distinct HCI responses from btvirt
+btvirt answered 0x0809 with 0x01
+btvirt answered 0x080d with 0x01
+btvirt answered 0x1405 with 0x00
+
+Phone serial output
+bluetooth: link policy refused, status=01
+bluetooth: link policy refused, status=01
+bluetooth: link policy refused, status=01
+bluetooth: A2DP started codec=SBC rate=44100 mode=joint bitpool=47 target=47
+bluetooth: link policy refused, status=01
+bluetooth: A2DP started codec=SBC rate=44100 mode=joint bitpool=47 target=47
+bluetooth: A2DP waiting 500 ms for ACL credits
+bluetooth: radio quality=-1000 rssi=-1 role=-1000 power=-1000 failed=-1000 afh=79
+bluetooth: audio packets=1143 in 1143, buffers=6 ms=10000 writing=2896 ms slowest=4970 us longest without credits=677228 us all=1938 ms awake=1 empty=1499 ms
+bluetooth: radio quality=-1000 rssi=-1 role=-1000 power=-1000 failed=-1000 afh=79

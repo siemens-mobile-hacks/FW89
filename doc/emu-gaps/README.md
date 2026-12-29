@@ -26,6 +26,8 @@ How to drive the emulator is in [../testing.md](../testing.md#emulator-driver).
 - **A switch-off ends the emulator only after a flash boot.** With `--wait-for-serial` (RAM boot) the
   machine resets instead and waits for the next cable boot.
 - **Time isn't cycle-accurate.** Speeds measured in the emulator don't transfer to phones.
+- **ARM926 multiply operands.** QEMU can execute [overlapping registers that ARMv5
+  disallows](2026-12-29-armv5-multiply.md). Check assembler diagnostics as well as playback.
 - **The stock EL71 locks its keypad** after about a minute at idle; `key kp_divide:2500` (hold #)
   unlocks it.
 - **An intact stock fullflash needs its own ESN.** With the default one the stock's screen stays
@@ -155,6 +157,8 @@ Memory-timing mode (`PMB887X_MEMORY_TIMING=1`):
 | [irda-optical-link](2026-12-19-irda-optical-link.md) | s75 | No optical transceiver or peer |
 | [el71-brf6150-no-slow-clock](2026-12-13-el71-brf6150-no-slow-clock.md) | all with a BRF6150 | The controller answers without its 32 kHz clock |
 | [btvirt-inquiry-clock](btvirt-inquiry-clock.md) | all with a BRF6150 | The model and btvirt time an inquiry on two clocks |
+| [brf6150-acl-clock](2026-12-29-brf6150-acl-clock.md) | E71 with btvirt | A delayed host can hold up controller credits while the phone runs |
+| [brf6150-radio-queries](2026-12-29-brf6150-radio-queries.md) | all with a BRF6150 | Missing link quality, transmit power and failed contact counter |
 | [bluemoon-controller](2026-12-19-bluemoon-controller.md) | SGOLD | No PMB8761 BlueMoon |
 
 ### GSM radio and SIM
@@ -186,6 +190,7 @@ Memory-timing mode (`PMB887X_MEMORY_TIMING=1`):
 | [bsp-default-speed-ft232r](2026-12-06-bsp-default-speed-ft232r.md) | bsp | The default speed can't be made by an FT232R |
 | [btvirt-pairing](2026-12-19-btvirt-pairing.md) | BlueZ btvirt | Two PIN requests, wrong key type |
 | [btvirt-inquiry-visibility](btvirt-inquiry-visibility.md) | BlueZ btvirt | A hidden phone answers an inquiry |
+| [btvirt-link-policy](2026-12-29-btvirt-link-policy.md) | BlueZ btvirt | Role Discovery and Write Link Policy Settings are refused |
 | [pcu-one-phase-reservation](2026-12-16-pcu-one-phase-reservation.md) | OsmoPCU | Reservations outlive a multislot class update |
 
 ## Fixed upstream

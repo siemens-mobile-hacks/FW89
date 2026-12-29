@@ -27,6 +27,8 @@ line here; one about the hardware gets it in [hw/README.md](hw/README.md).
 | [adb.md](adb.md) | Android Debug Bridge clients over serial, native USB and Bluetooth PAN |
 | [debug-console.md](debug-console.md) | serial output, the debug commands, FW89's own files on the phone |
 | [emu-gaps/README.md](emu-gaps/README.md) | what the emulator doesn't model or gets wrong, one file per problem |
+| [Headset timing](emu-gaps/2026-12-29-brf6150-acl-clock.md), [radio status](emu-gaps/2026-12-29-brf6150-radio-queries.md), [link policy](emu-gaps/2026-12-29-btvirt-link-policy.md) | interpreting Bluetooth playback tests with btvirt |
+| [ARM926 multiply operands](emu-gaps/2026-12-29-armv5-multiply.md) | checking assembly that passes emulated playback |
 | [../tools/fw89img/README.md](../tools/fw89img/README.md) | the image tool: image layout, kept regions, emulator flashes |
 | [../tools/boardgen/README.md](../tools/boardgen/README.md) | the generator of board data from `boards/*.toml` |
 | [../tools/licenses/README.md](../tools/licenses/README.md) | the license texts About shows |

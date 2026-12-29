@@ -480,6 +480,11 @@ It needs BlueZ's `btvirt` with private socket support (`-s[path]`), on `PATH` or
 `tools/emu/btvirt.sh` finds it, or builds it, for the full levels of
 [check.sh](testing.md#checks).
 
+During headset tests a [late host](emu-gaps/2026-12-29-brf6150-acl-clock.md) can
+delay Bluetooth credits long enough to drain the receiver even when no packets are lost.
+Check the reported host delays alongside the phone's log. Some [radio queries](emu-gaps/2026-12-29-brf6150-radio-queries.md)
+and [link policy commands](emu-gaps/2026-12-29-btvirt-link-policy.md) are unavailable here.
+
 ```sh
 export PMB887X_EMU=/path/to/pmb887x-emu/build/pmb887x-emu
 export FW89_FULLFLASH_EL71=/path/to/EL71v45.bin
