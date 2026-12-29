@@ -492,6 +492,19 @@ static bool may_change(const struct stock *s) {
 }
 
 static int stock_change(const struct stock *s, size_t off, size_t len, const uint8_t *src) {
+	if (src && len && (bus_seq & 1) && mounts_ready && !quarantined && (s == &pool) == pooled &&
+	        len <= SECTOR - off % SECTOR) {
+		uint32_t addr = sector(s, off / SECTOR) + off % SECTOR;
+		int err;
+		if (flash_program_beside(chip_at(addr), addr, src, len, SECTOR, &frozen, &err)) {
+			if (!err)
+				return 0;
+			quarantined = true;
+			mounts_ready = false;
+			state = FW89_STORAGE_IO;
+			return -EIO;
+		}
+	}
 	int ret = bus_take();
 	if (ret < 0)
 		return ret;

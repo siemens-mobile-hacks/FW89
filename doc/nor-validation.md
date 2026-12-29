@@ -13,7 +13,8 @@ the same partition can pause the program once, copy up to 2 KiB outside the targ
 and resume the chip. A read in the target block waits. The filesystem still serializes
 changes to a volume's index. Separate volumes can benefit even when they share one chip.
 
-The HAL uses libnor for command sequencing, polling and read eligibility. FW89 keeps its
+The HAL uses libnor for CFI geometry and timing, synchronous program and erase,
+command sequencing, polling and read eligibility. FW89 keeps its
 address guard, per-part command details and recovery rules. The [local patch](../hal/src/cfi/libnor.patch)
 routes stores through the guard. Intel buffer loading can abort and retry at an IRQ checkpoint
 where it has a safe abort address. IRQs remain enabled during the suspend wait and read.
@@ -24,7 +25,58 @@ Keep suspension gated by CFI capabilities and the supported Spansion ID. Volatil
 unlock permission is a separate check. Leave erase suspension opt-in. Keep the updater,
 apps installer, EXIT crash records and bounded EEPROM writes synchronous.
 
-## Verified coverage
+## Erase suspension and nested programs
+
+Enable `fw89 powerd set erase-suspend 1` only on a disposable test image. Reset it
+with `fw89 powerd set erase-suspend 0`. The [storage rules](storage.md#programming-during-an-erase)
+apply to both families. The updater builds the CFI logic in Thumb mode to keep both
+wrappers in SRAM alongside the existing stack. The bus code remains ARM.
+
+The Intel host model checks the two resumes in order, block exclusions, readback,
+relocking and the normal lock fallback. The Spansion tests check DQ2, a completion
+race and suppression of an ambiguous second suspend. Program counters `nested` and
+`nested_suspends` report admitted writes and reads that paused an inner program.
+
+The bare-metal CFI suite on EL71, E71, S68, S75 and C81 passed all 423 checks in
+the emulator. It verifies both exclusions before requesting the inner pause, reads
+a third block, checks the nested write again after the erase and restores both locks.
+Keep serial reporting outside the interval between program launch and suspension.
+An additional S75 Spansion run passed ten checks, including erase pause, nested
+programming, resume and both readbacks. All runs used disposable flash copies.
+The SGOLD storage test also writes FFS_C during an FFS_B erase through the MTD.
+
+### Firmware checks
+
+The driver at `e0a141ad1` was tested with the linker fix from `2fa07ab6b`. The three
+images linked with the recorded SDK layout. All 25 flashmap and SGOLD storage
+tests and all 22 image layout tests passed. The new linker regression reproduced
+the original overlap between ARM stubs and a constant without the fix.
+
+The concurrent program test passed on the 21 standard phones listed below, eight
+Spansion replacements and the S68 Intel pair. Across those 30 runs, 30,321 reads
+completed, including 10,228 program suspensions. All 369 protected writes were
+refused. All runs passed the tick, readback and unchanged-region checks. The
+test harness used staged firmware and allowed 150 seconds for the final serial
+report on C6V after two host timeouts. The firmware timeouts were unchanged.
+
+Updates from internal storage passed on EL71, S75, S66 and CF75. Each restarted
+with the new firmware, and the tests checked the updated and protected regions.
+On CF75 the trace also confirmed that each changed Spansion sector was protected
+again after the write.
+
+These runs used the default erase policy. The host and bare-metal tests above
+exercise the opt-in paths. This is emulator evidence only. A real handset is
+needed to confirm timing, protection and recovery during a power loss.
+
+Run the chip models and storage tests with
+
+```sh
+python3 tools/emu/haltest.py --board el71 --suite cfi --name nor-unified-cfi
+ctest --test-dir build/host -R '^(flashmap|sgold_storage)\.' --output-on-failure
+python3 test/host/tools/test_layout.py
+```
+
+## Earlier reference measurements
 
 The unified images at `70558de6e` include main at `abe5475ba`. All tests here used
 pmb887x-emu with disposable copies of the owner's fullflashes. Hardware timing is unverified.

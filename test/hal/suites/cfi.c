@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 /*
  * hal/cfi: identification, geometry, lock, program, erase, suspend/resume and the error paths,
- * on the first erase block of the data region (blank in a flash from fw89img build-flash) and,
+ * on the first two erase blocks of the data region (blank in a flash from fw89img build-flash) and,
  * on the S75, on a parameter block of the second chip. Expected values: doc/hw/nor-flash.md.
  * Every block the suite writes is erased and locked again at the end.
  */
@@ -289,11 +289,39 @@ static void test_errors(uint32_t blk) {
 	tap_eq_u32("the block reads array data again", 0, *w16(blk + 8 * BUFFER));
 }
 
+static void test_nested(uint32_t blk, uint32_t size) {
+	uint32_t addr = blk + size, other = addr + size;
+	uint16_t reference = *w16(other);
+	tap_eq_u32("unlock the second block during erase suspend", 0,
+	        (uint32_t)hal_cfi_unlock(&chip, addr));
+	int r = hal_cfi_program_start(&chip, addr, pattern, BUFFER);
+	/* Serial output takes longer than the program. Collect both results before reporting. */
+	bool copied = false, excluded = false;
+	if (r == 1) {
+		excluded = hal_cfi_program_access(blk, 2, true) == HAL_CFI_WAIT &&
+		           hal_cfi_program_access(addr, 2, true) == HAL_CFI_WAIT;
+		if (hal_cfi_program_access(other, 2, true) == HAL_CFI_SUSPENDED) {
+			copied = *w16(other) == reference;
+			hal_cfi_program_resume();
+		}
+	}
+	r = finish_program(r);
+	tap_ok(excluded, "both busy blocks are excluded");
+	tap_ok(copied, "a nested program suspends for a third block");
+	tap_ok(!r && equal(addr, pattern, BUFFER), "program verified with erase still suspended");
+	tap_eq_u32("relock before resuming erase", 0, (uint32_t)hal_cfi_lock(&chip, addr));
+}
+
 static void test_suspend(uint32_t blk, uint32_t blk_size) {
+	bool nested = chip.program_in_erase && blank(blk + blk_size, blk_size);
+	if (!nested)
+		tap_diag("nested write unavailable, PRI permission %u", chip.program_in_erase);
 	tap_eq_u32("erase start", 0, (uint32_t)hal_cfi_erase_start(&chip, blk));
 	int s = hal_cfi_suspend(&chip, blk);
 	if (s == 1) {
 		tap_ok(true, "erase suspends");
+		if (nested)
+			test_nested(blk, blk_size);
 		tap_eq_u32("resume", 0, (uint32_t)hal_cfi_resume(&chip, blk));
 	} else {
 		tap_eq_u32("suspend after the erase finished reports no error", 0, (uint32_t)s);
@@ -307,6 +335,13 @@ static void test_suspend(uint32_t blk, uint32_t blk_size) {
 	}
 	tap_eq_u32("erase completes", 0, (uint32_t)r);
 	tap_ok(blank(blk, blk_size), "erased block reads 0xFF after suspend and resume");
+	if (!r && s == 1 && nested) {
+		uint32_t addr = blk + blk_size;
+		tap_ok(equal(addr, pattern, BUFFER), "resumed erase preserved the nested write");
+		tap_eq_u32("unlock for cleanup", 0, (uint32_t)hal_cfi_unlock(&chip, addr));
+		tap_eq_u32("erase the second block", 0, (uint32_t)hal_cfi_erase(&chip, addr));
+		tap_eq_u32("restore the second block lock", 0, (uint32_t)hal_cfi_lock(&chip, addr));
+	}
 }
 
 static void test_cleanup(uint32_t blk) {

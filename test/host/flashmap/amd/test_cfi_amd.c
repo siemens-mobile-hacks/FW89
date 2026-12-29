@@ -316,7 +316,7 @@ static void test_failures(void) {
 	CHECK(hal_cfi_program(&c, s, buf, sizeof(buf)) == 0, "a program held off past its time-out");
 	CHECK(g_held_off_at == 0 && !amd_busy(s), "held off once");
 	CHECK(hal_cfi_suspend(&c, s) == HAL_CFI_ERR_PARAM && hal_cfi_resume(&c, s) == HAL_CFI_ERR_PARAM,
-	        "no erase suspend on AMD");
+	        "no suspend without a live erase");
 	CHECK(amd_bad == 0, "the model refused: %s", amd_bad_what);
 }
 
@@ -339,6 +339,47 @@ static void test_read_while_write(void) {
 
 static uint32_t now(void) {
 	return g_now;
+}
+
+static void test_erase_suspend(void) {
+	uint32_t base = volume("FFS_0")->start, at = base + 0x20000;
+	struct hal_cfi_chip c;
+	uint8_t data[64] = {0x55};
+	CHECK(!hal_cfi_probe(base, &c) && (c.features & HAL_CFI_FEAT_ERASE_SUSPEND) &&
+	                c.program_in_erase,
+	        "PRI erase suspend");
+	amd_clock_us = now;
+	*amd_mem(base) = 0;
+	memset(amd_mem(at), 0xff, sizeof(data));
+	CHECK(!hal_cfi_erase_start(&c, base), "start erase");
+	amd_log_clear();
+	CHECK(hal_cfi_suspend(&c, base) == 1 && hal_cfi_busy() && cycle(0, base, 0xB0),
+	        "erase suspended");
+	CHECK(hal_cfi_program_start(&c, base, data, sizeof(data)) == HAL_CFI_ERR_BUSY,
+	        "exclude erasing sector");
+	CHECK(hal_cfi_program_start(&c, at, data, sizeof(data)) == 1, "nested program");
+	CHECK(hal_cfi_program_access(base, 2, true) == HAL_CFI_WAIT &&
+	                hal_cfi_program_access(at, 2, true) == HAL_CFI_WAIT &&
+	                hal_cfi_program_access(base + 0x40000, 2, true) == HAL_CFI_WAIT,
+	        "no ambiguous nested B0 on AMD");
+	int err;
+	while ((err = hal_cfi_program_poll()) == 1)
+		;
+	CHECK(!err && !hal_cfi_program_next() && hal_cfi_busy(), "program done, erase pending");
+	amd_log_clear();
+	CHECK(!hal_cfi_resume(&c, base) && cycle(0, base, 0x30), "resume outer erase");
+	while ((err = hal_cfi_poll(&c, base)) == 1)
+		;
+	CHECK(!err && !hal_cfi_busy() && *amd_mem(base) == 0xff &&
+	                !memcmp(amd_mem(at), data, sizeof(data)),
+	        "both finished");
+	amd_inject_next = AMD_FINISH_ON_SUSPEND;
+	CHECK(!hal_cfi_erase_start(&c, base), "erase completion race");
+	amd_log_clear();
+	CHECK(hal_cfi_suspend(&c, base) == HAL_CFI_ERR_BUSY && !hal_cfi_poll(&c, base) && amd_nlog == 1,
+	        "no resume after completion");
+	CHECK(!amd_bad, "the model refused: %s", amd_bad_what);
+	amd_clock_us = NULL;
 }
 
 static void test_program_suspend(void) {
@@ -1066,6 +1107,7 @@ int main(void) {
 	test_protected();
 	test_failures();
 	test_read_while_write();
+	test_erase_suspend();
 	test_program_suspend();
 	test_first_look();
 	test_guard();

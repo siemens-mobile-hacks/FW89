@@ -70,7 +70,10 @@ else is refused.
 
 `os/updater` is a program of its own on the bare-metal layer (`os/bare`) and FW89's drivers. The
 image carries it as data (`ui/CMakeLists.txt`), and `tools/check_updater.py` fails the build if any
-part of it were linked outside RAM.
+part of it were linked outside RAM. The updater uses libnor’s synchronous program
+and erase wrappers. Both CFI state machines use Thumb instructions to fit the SRAM
+budget. The bus code uses ARM instructions for access to the processor status register.
+Only the normal disk driver schedules work during an erase.
 
 | Memory | Use |
 |---|---|

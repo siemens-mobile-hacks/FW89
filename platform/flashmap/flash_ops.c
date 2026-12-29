@@ -38,12 +38,19 @@ static uint32_t g_lo, g_hi;
  * same epoch are good.
  */
 static struct {
-	enum { ERASE_NONE, ERASE_RUNS, ERASE_SUSPENDED, ERASE_ENDED } state;
+	enum {
+		ERASE_NONE,
+		ERASE_RUNS,
+		ERASE_SUSPENDED,
+		ERASE_NESTED,
+		ERASE_ENDED
+	} state;
 	const struct hal_cfi_chip *chip;
 	uint32_t block, block_size, part, part_size;
 	uint32_t since, read_at; /* when it began to run or was suspended, and the last read */
 	int err;                 /* ERASE_ENDED: how */
 	unsigned suspends;
+	bool polling;
 } g_erase;
 static bool g_suspend_on, g_suspend_failed;
 static uint32_t g_min_erase_us;
@@ -143,6 +150,8 @@ static enum read_result beside_program(uint32_t addr, void *buf, uint32_t len) {
 	hal_cfi_program_resume();
 	uint32_t elapsed = hal_stm_us() - start;
 	g_program_stats.suspends++;
+	if (g_erase.state == ERASE_NESTED)
+		g_program_stats.nested_suspends++;
 	if (elapsed > g_program_stats.longest_us)
 		g_program_stats.longest_us = elapsed;
 	return READ_COPIED;
@@ -154,12 +163,87 @@ static void erase_state(int state, uint32_t now) {
 	g_epoch++;
 }
 
+/* Called with preemption held. Both readers and writers respect the minimum
+ * run between suspends and the same upper bound on admitting new work. */
+static enum read_result pause_erase(uint32_t now) {
+	if (g_erase.state == ERASE_RUNS && !g_erase.polling && g_suspend_on && !g_suspend_failed &&
+	        (g_erase.chip->features & HAL_CFI_FEAT_ERASE_SUSPEND)) {
+		if (now - g_erase.since < RUN_US)
+			return READ_LATER;
+		int err = hal_cfi_suspend(g_erase.chip, g_erase.block);
+		if (err == 1) {
+			now = hal_stm_us();
+			erase_state(ERASE_SUSPENDED, now);
+			g_erase.suspends++;
+		} else if (err == HAL_CFI_ERR_TIMEOUT) {
+			g_suspend_failed = true;
+		} else if (err != HAL_CFI_ERR_BUSY && err != HAL_CFI_ERR_PARAM) {
+			g_erase.err = err;
+			erase_state(ERASE_ENDED, hal_stm_us());
+		}
+	}
+	if (g_erase.state == ERASE_SUSPENDED && now - g_erase.since < STOP_US)
+		return READ_NOW;
+	return READ_WAITS;
+}
+
+/* The erase owner retains the bus mutex and the odd sequence number. Reserve
+ * the bus before unlocking the second block. While reserved only confirmed
+ * program commands are published, never a lock change or verification. */
+bool flash_program_beside(const struct hal_cfi_chip *c, uint32_t addr, const void *src, size_t len,
+        uint32_t logical_block, const volatile bool *frozen, int *err) {
+	if (!c || !src || !len || !err || !frozen || (addr & 1) || (len & 1) || !c->program_in_erase ||
+	        !logical_block || !c->buffer_size || len > c->buffer_size - addr % c->buffer_size)
+		return false;
+	uint32_t start, size;
+	if (hal_cfi_block(c, addr, &start, &size) || len > size - (addr - start) ||
+	        !hal_cfi_writable(start, size))
+		return false;
+	hal_sched_hold(true);
+	if (*frozen || !g_suspend_on || g_suspend_failed || g_erase.chip != c ||
+	        (g_erase.state != ERASE_RUNS && g_erase.state != ERASE_SUSPENDED) ||
+	        addr / logical_block == g_erase.block / logical_block ||
+	        start - g_erase.part >= g_erase.part_size ||
+	        size > g_erase.part_size - (start - g_erase.part) || start == g_erase.block ||
+	        pause_erase(hal_stm_us()) != READ_NOW) {
+		hal_sched_hold(false);
+		return false;
+	}
+	erase_state(ERASE_NESTED, hal_stm_us());
+	g_program_stats.nested++;
+	hal_sched_hold(false);
+
+	uint64_t since = hal_time_us();
+	bool intel = c->cmdset != HAL_CFI_CMDSET_AMD;
+	/* Spansion DYBs were checked at mount. Do not enter autoselect during suspend. */
+	int r = intel ? hal_cfi_unlock(c, start) : 0;
+	if (!r && intel && hal_cfi_lock_state(c, start) != 0)
+		r = HAL_CFI_ERR_LOCKED;
+	if (!r)
+		r = flash_program_range(c, addr, src, len);
+	int lock = intel ? hal_cfi_lock(c, start) : 0;
+	if (!lock && intel && hal_cfi_lock_state(c, start) != 1)
+		lock = HAL_CFI_ERR_VERIFY;
+	flash_count(addr, len, since);
+
+	hal_sched_hold(true);
+	int resume = hal_cfi_resume(c, g_erase.block);
+	if (resume)
+		g_erase.err = resume;
+	erase_state(resume ? ERASE_ENDED : ERASE_RUNS, hal_stm_us());
+	*err = r ? r : lock ? lock : resume;
+	hal_sched_hold(false);
+	return true;
+}
+
 /* The erase as the thread that does it sees it: 1 while it goes on. */
 static int erase_step(void) {
 	uint32_t now = hal_stm_us();
 	int err = 1;
 
 	switch (g_erase.state) {
+		case ERASE_NESTED:
+			return 1;
 		case ERASE_SUSPENDED:
 			if (now - g_erase.read_at < REST_US && now - g_erase.since < STOP_US)
 				return 1;
@@ -172,7 +256,17 @@ static int erase_step(void) {
 			err = g_erase.err;
 			break;
 		default:
-			err = hal_cfi_poll(g_erase.chip, g_erase.block);
+			/* The Spansion completion check scans the whole sector. Allow
+			 * other tasks to run, but exclude a concurrent B0 during that poll. */
+			if (g_erase.chip->cmdset == HAL_CFI_CMDSET_AMD) {
+				g_erase.polling = true;
+				hal_sched_hold(false);
+				err = hal_cfi_poll(g_erase.chip, g_erase.block);
+				hal_sched_hold(true);
+				g_erase.polling = false;
+			} else {
+				err = hal_cfi_poll(g_erase.chip, g_erase.block);
+			}
 			break;
 	}
 	if (err != 1)
@@ -180,11 +274,9 @@ static int erase_step(void) {
 	return err;
 }
 
-/* One erase that reads may go beside. An AMD chip's poll reads the whole sector at the end, and no
- * reader changes the state of its erase: other threads run meanwhile. */
+/* The caller keeps the bus locked throughout the erase and any nested program. */
 int flash_erase_block(const struct hal_cfi_chip *c, uint32_t start, uint32_t size) {
 	uint32_t part, part_size, t0 = hal_stm_us();
-	bool hold = c->cmdset != HAL_CFI_CMDSET_AMD;
 
 	if (hal_cfi_partition(c, start, &part, &part_size))
 		return HAL_CFI_ERR_PARAM;
@@ -205,11 +297,9 @@ int flash_erase_block(const struct hal_cfi_chip *c, uint32_t start, uint32_t siz
 	if (!err)
 		err = 1;
 	while (err == 1) {
-		if (hold)
-			hal_sched_hold(true);
+		hal_sched_hold(true);
 		err = erase_step();
-		if (hold)
-			hal_sched_hold(false);
+		hal_sched_hold(false);
 		if (err == 1 && hal_stm_us() - t0 > 2000)
 			hal_msleep(1);
 	}
@@ -226,33 +316,18 @@ static enum read_result beside(uint32_t addr, void *buf, uint32_t len, uint32_t 
 
 	hal_sched_hold(true);
 	uint32_t now = hal_stm_us();
-	if (g_program) {
+	if (g_erase.state != ERASE_NONE && addr < g_erase.block + g_erase.block_size &&
+	        g_erase.block < addr + len) {
+		/* The outer target stays excluded during the inner command too. */
+	} else if (g_program) {
 		r = beside_program(addr, buf, len);
-	} else if (g_erase.state == ERASE_NONE || (addr < g_erase.block + g_erase.block_size &&
-	                                           g_erase.block < addr + len)) {
-		/* Not beside one, or in the block itself. */
-	} else if (addr + len <= g_erase.part || addr >= g_erase.part + g_erase.part_size) {
-		r = READ_NOW;
-	} else {
-		if (g_erase.state == ERASE_RUNS && g_suspend_on && !g_suspend_failed) {
-			if (now - g_erase.since < RUN_US) {
-				r = READ_LATER;
-			} else {
-				int err = hal_cfi_suspend(g_erase.chip, g_erase.block);
-				if (err == 1) {
-					erase_state(ERASE_SUSPENDED, hal_stm_us());
-					g_erase.suspends++;
-				} else if (err == HAL_CFI_ERR_TIMEOUT) {
-					g_suspend_failed = true;
-				} else if (err != HAL_CFI_ERR_PARAM) {
-					g_erase.err = err;
-					erase_state(ERASE_ENDED, hal_stm_us());
-				}
-			}
-		}
-		if (g_erase.state == ERASE_SUSPENDED || g_erase.state == ERASE_ENDED) {
-			g_erase.read_at = hal_stm_us();
+	} else if (g_erase.state == ERASE_RUNS || g_erase.state == ERASE_SUSPENDED) {
+		if (addr + len <= g_erase.part || addr >= g_erase.part + g_erase.part_size) {
 			r = READ_NOW;
+		} else {
+			r = pause_erase(now);
+			if (r == READ_NOW)
+				g_erase.read_at = hal_stm_us();
 		}
 	}
 	*epoch = g_epoch;

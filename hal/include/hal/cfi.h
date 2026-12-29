@@ -86,7 +86,8 @@ struct hal_cfi_chip {
 	uint16_t device2; /* AMD: autoselect word 0x0E (the S29WS256N's 0x2230); else 0 */
 	uint16_t cmdset;
 	uint16_t buffer_size; /* write buffer, bytes */
-	uint32_t features;    /* Intel/ST PRI bits, or PROGRAM_SUSPEND from the AMD PRI */
+	uint32_t features;    /* Intel/ST PRI bits, or equivalent AMD suspend bits */
+	bool program_in_erase; /* PRI explicitly permits programs during erase suspend */
 	uint8_t nregions;
 	struct hal_cfi_region region[HAL_CFI_MAX_REGIONS]; /* erase blocks */
 	uint8_t nparts;
@@ -147,7 +148,8 @@ HAL_CFI_FN int hal_cfi_program_word(const struct hal_cfi_chip *chip, uint32_t ad
  * Disk program in one erase block. Start and next launch one changed buffer or word (1),
  * finish the range (0), or fail (<0). Keep src and the writer lock until the range ends.
  * Between launches poll until it returns 0 (call next to verify and advance) or <0 (stop).
- * A poll that returns 1 leaves the chip busy. Only one writer, as for the stepped erase.
+ * A poll that returns 1 leaves the chip busy. A paused erase may admit one writer
+ * in a different block of the same partition if program_in_erase is set.
  */
 int hal_cfi_program_start(
         const struct hal_cfi_chip *chip, uint32_t addr, const void *src, size_t len);
@@ -177,10 +179,11 @@ HAL_CFI_FN int hal_cfi_blank_check(const struct hal_cfi_chip *chip, uint32_t add
  * HAL_CFI_ERR_TIMEOUT, which counts only the time the erase ran, the chip may still be busy
  * (hal_cfi_settle()).
  * hal_cfi_suspend stops a running erase so that the partition can be read: 1 means suspended,
- * 0 means the erase had already finished, and HAL_CFI_ERR_TIMEOUT that the chip didn't confirm it
+ * 0 means finished, HAL_CFI_ERR_BUSY leaves AMD blank verification to the next poll,
+ * and HAL_CFI_ERR_TIMEOUT means the chip didn't confirm suspension
  * in 10 ms: go on polling, a suspend that comes late is resumed there. hal_cfi_resume continues a
  * suspended erase. Between suspend and resume the partition reads array data, except the block
- * itself. AMD chips: no suspend or resume (HAL_CFI_ERR_PARAM).
+ * itself. Requires PRI erase suspend and a supported command set.
  */
 HAL_CFI_FN int hal_cfi_erase_start(const struct hal_cfi_chip *chip, uint32_t addr);
 HAL_CFI_FN int hal_cfi_poll(const struct hal_cfi_chip *chip, uint32_t addr);

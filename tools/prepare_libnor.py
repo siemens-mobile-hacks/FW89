@@ -15,7 +15,8 @@ def prepare(gen):
     out.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=out) as temp:
         src = Path(temp)
-        for name in ('nor.h', 'nor-driver.h', 'nor.c', 'nor-intel.c', 'nor-amd.c'):
+        for name in ('nor.h', 'nor-driver.h', 'nor.c', 'nor-intel.c', 'nor-amd.c',
+                     'nor-sync.h', 'nor-sync.c'):
             shutil.copyfile(ROOT / 'third_party/libnor/src' / name, src / name)
         subprocess.run(['patch', '-s', '--batch', '--fuzz=0', '-p1', '-i',
                         ROOT / 'hal/src/cfi/libnor.patch'], cwd=src, check=True)

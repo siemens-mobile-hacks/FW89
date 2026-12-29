@@ -95,6 +95,25 @@ time (fact 33). DQ6 stops toggling both on suspend and at completion. A resume i
 safe in that race only with no underlying suspended erase. See also libnor
 `amd_read_features()` and `nor_suspend_start()`.
 
+### Erase suspension in FW89
+
+The probe keeps the stock query-first sequence and passes the query address to
+libnor’s `nor_read_geometry` and `nor_read_times`. The HAL checks buffer and die
+limits, decodes the phone’s PRI partition layout and retains the separate timeout
+floors. This also covers a query through a partition above the die base.
+
+- On Intel, PRI + 5 bit 1 allows erase suspend. PRI + 9 bit 0 permits a program
+  while the erase is paused. SR7 and SR6 confirm the erase pause. SR2 identifies
+  the inner program pause independently of SR6.
+- On S29WS256N, PRI 1.4 at +6 gives 1 for reads or 2 for reads and programming.
+  After B0 at the erase sector, allow at least 20 µs, then check for stable DQ6
+  and toggling DQ2 there. If DQ2 is steady too, the erase owner verifies the full
+  sector. A confirmed pause resumes with 30 at the original address. This does
+  not authorize protection changes or nested program suspend.
+
+These are FW89 admission rules based on the pinned libnor drivers and chip models.
+The stock traces above do not establish that stock schedules nested writes.
+
 ### The stock file system
 
 The phones' "FFS" keeps to the EL71's program regions by its layout: records of up to 512 bytes lie
