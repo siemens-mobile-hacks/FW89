@@ -25,3 +25,4 @@
 #define __nor_xip
 #endif
 #include "libnor/nor.c"
+#include "libnor/nor-sync.c"

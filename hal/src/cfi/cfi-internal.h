@@ -71,6 +71,7 @@ HAL_CFI_FN bool cfi_disk_opened(uint32_t addr, uint32_t len);
 
 /* cfi.c: the address of a program or erase told to suspend, until resume or completion. */
 HAL_CFI_FN uint32_t cfi_suspended(void);
+HAL_CFI_FN uint32_t cfi_outer_erase(void);
 
 /* Intel lock change inside an already checked block, IRQ masked. */
 HAL_CFI_FN void cfi_lock_start(uint32_t addr, bool locked);
@@ -101,16 +102,8 @@ HAL_CFI_FN bool cfi_amd_allowed(unsigned window, uint32_t addr, uint16_t value);
 HAL_CFI_FN uint64_t cfi_amd_id(uint32_t q);
 /* Autoselect sector protection of the sector at sector: 1 protected (DYB or PPB), 0 not. */
 HAL_CFI_FN int cfi_amd_protected(uint32_t sector);
-/*
- * Waits with IRQ enabled until the operation at addr (an address in its bank) ends and min_busy_us
- * has passed since start: 0, HAL_CFI_ERR_PROGRAM or HAL_CFI_ERR_ERASE (DQ5, erase true),
- * HAL_CFI_ERR_SEQUENCE (write-buffer abort, DQ1), after which the chip is reset to reading array
- * data, or HAL_CFI_ERR_TIMEOUT, after which it may still be busy.
- */
-HAL_CFI_FN int cfi_amd_wait(uint32_t sector, uint32_t addr, uint32_t start, uint32_t timeout_us,
-        uint32_t min_busy_us, bool erase, bool sleep);
 /* Flash images: clears or sets the volatile DYB of an EXIT sector, while cfi_exit_open() has
  * the region open. */
 HAL_CFI_FN int cfi_exit_dyb(const struct hal_cfi_chip *chip, uint32_t sector, bool protect);
-/* One look: 1 while the operation at addr runs, else what cfi_amd_wait() returns. */
+/* One look: 1 while the operation at addr runs, 0 when done, or a negative error after reset. */
 HAL_CFI_FN int cfi_amd_poll(uint32_t sector, uint32_t addr, bool erase);

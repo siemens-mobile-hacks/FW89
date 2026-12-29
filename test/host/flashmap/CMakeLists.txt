@@ -103,6 +103,9 @@ add_test(NAME flashmap.cfi_intel COMMAND test_cfi_intel)
 # A panic ends the process with the interrupted writer still on its stack.
 add_test(NAME flashmap.program_panic COMMAND test_cfi_intel panic 0)
 add_test(NAME flashmap.program_panic_pending COMMAND test_cfi_intel panic 1)
+add_test(NAME flashmap.nested_panic COMMAND test_cfi_intel panic 2)
+add_test(NAME flashmap.nested_panic_pending COMMAND test_cfi_intel panic 3)
+add_test(NAME flashmap.nested_timeout COMMAND test_cfi_intel nested-timeout)
 
 # S66 uses fixed Intel NOR bounds rather than board-generated data regions.
 add_executable(test_cfi_s66 test_cfi_s66.c "${gen}/board.h"

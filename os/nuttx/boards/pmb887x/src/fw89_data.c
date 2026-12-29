@@ -229,6 +229,8 @@ static ssize_t data_bwrite(
 		return -EINVAL;
 	if (!writable(off, len))
 		return -EROFS;
+	if ((g_seq & 1) && flashmap_program_beside(off, buf, len, &err))
+		return err ? to_errno(err) : (ssize_t)nblocks;
 	take(d);
 	while (len && !err) {
 		uint32_t room = map->block - off % map->block;

@@ -209,22 +209,32 @@ int hal_cfi_erase_start(const struct hal_cfi_chip *c, uint32_t addr) {
 
 /* Called while an erase runs, as another thread. */
 static void (*erasing)(uint32_t block);
+static void (*during_sleep)(void);
+static uint32_t elapsed_us, paused_at;
+static unsigned resumes;
 
 int hal_cfi_poll(const struct hal_cfi_chip *c, uint32_t addr) {
 	(void)c;
+	if (during_sleep) {
+		elapsed_us += 5000;
+		return 1;
+	}
 	if (erasing)
 		erasing(addr);
 	return 0;
 }
 
 int hal_cfi_suspend(const struct hal_cfi_chip *c, uint32_t addr) {
-	(void)c, (void)addr;
-	CHECK(!"suspend is off");
-	return 0;
+	CHECK(c->program_in_erase && !paused_at);
+	paused_at = addr;
+	return 1;
 }
 
 int hal_cfi_resume(const struct hal_cfi_chip *c, uint32_t addr) {
-	return hal_cfi_suspend(c, addr);
+	CHECK(c->program_in_erase && paused_at == addr);
+	paused_at = 0;
+	resumes++;
+	return 0;
 }
 
 void hal_cfi_set_min_busy(uint32_t us) {
@@ -232,11 +242,13 @@ void hal_cfi_set_min_busy(uint32_t us) {
 }
 
 uint32_t hal_stm_us(void) {
-	return 0;
+	return elapsed_us;
 }
 
 void hal_msleep(uint32_t ms) {
-	(void)ms;
+	elapsed_us += ms * 1000;
+	if (during_sleep)
+		during_sleep();
 }
 
 void hal_sched_hold(bool on) {
@@ -967,8 +979,35 @@ static void read_volumes(uint32_t block) {
 		}
 }
 
+/* Exercise the actual MTD entry point while the erase owner holds bus_lock. */
+static void write_during_erase(void) {
+	/* Layout A puts the start of FFS_C in the same partition as FFS_B. */
+	struct stock *s = &volumes[2];
+	uint32_t addr = sector(s, 0);
+	uint8_t bytes[UNIT] = {0x5a};
+	during_sleep = NULL;
+	CHECK(bus_seq & 1);
+	CHECK((addr >> 21) == (sector(&volumes[1], 0) >> 21));
+	memset(nor(addr), 0xff, UNIT);
+	CHECK(stock_write(&s->mtd, 0, 1, bytes) == 1);
+	CHECK(!memcmp(nor(addr), bytes, UNIT) && hal_cfi_lock_state(&chips[0], addr));
+	CHECK((bus_seq & 1) && !paused_at && resumes == 1);
+}
+
 static void reads_beside_erase(void) {
 	struct flashmap_refusal r[32];
+	make_phone("a");
+	snprintf(what, sizeof(what), "MTD program during erase");
+	START({
+		CHECK(fw89_sgold_storage() == 0);
+		chips[0].features |= HAL_CFI_FEAT_ERASE_SUSPEND;
+		chips[0].program_in_erase = true;
+		chips[0].buffer_size = 64;
+		flashmap_set_erase_suspend(true);
+		during_sleep = write_during_erase;
+		CHECK(!stock_change(&volumes[1], 0, SECTOR, NULL));
+		CHECK(!during_sleep && resumes == 1 && !(bus_seq & 1));
+	});
 	make_phone("a");
 	snprintf(what, sizeof(what), "reads beside an erase");
 	START({

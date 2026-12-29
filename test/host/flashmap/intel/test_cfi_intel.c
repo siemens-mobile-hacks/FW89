@@ -81,7 +81,7 @@ static void preempt(unsigned one_in) {
 		turn();
 }
 
-static void (*on_yield)(void);
+static void (*on_yield)(void), (*on_sleep)(void);
 
 void hal_sched_yield(void) {
 	if (on_yield)
@@ -113,6 +113,8 @@ void hal_msleep(uint32_t ms) {
 	CHECK(!sched.held, "asleep with the scheduler held");
 	if (!sched.on) {
 		intel_now += ms * 1000;
+		if (on_sleep)
+			on_sleep();
 		return;
 	}
 	sched.wake[self] = intel_now + ms * 1000;
@@ -574,13 +576,19 @@ static void test_program_faults(void) {
 	good("program suspend races");
 }
 
-static int crash_in_program(bool late) {
+static int crash_in_program(unsigned mode) {
+	bool late = mode & 1, nested = mode & 2;
 	uint8_t data[64] = {0x33};
 	struct hal_cfi_crash out;
 	start();
 	uint32_t at = (flashmap_data()->start + CHIP_PART) & ~(CHIP_PART - 1u);
 	uint32_t exit = fw89_board()->exit_start;
 	const struct hal_cfi_chip *c = flashmap_chip(at);
+	if (nested) {
+		*intel_mem(at + 2 * CHIP_BLOCK) = 0;
+		begin_erase(at + 2 * CHIP_BLOCK);
+		CHECK(hal_cfi_suspend(c, at + 2 * CHIP_BLOCK) == 1, "outer erase suspended");
+	}
 	CHECK(!hal_cfi_unlock(c, at), "unlock");
 	intel_suspend_us = late ? 350 : 20;
 	CHECK(hal_cfi_program_start(c, at, data, sizeof(data)) == 1, "launch");
@@ -589,8 +597,90 @@ static int crash_in_program(bool late) {
 	CHECK(!hal_cfi_crash_program(c, exit, data, 6, true, 1000000, true, &out),
 	        "EXIT after a suspended program");
 	CHECK(!memcmp(intel_mem(at), data, sizeof(data)) && !memcmp(intel_mem(exit), data, 6) &&
-	                intel_resumes == 1 && !intel_busy(), "both programs finished");
+	                intel_resumes == 1u + nested && !intel_busy(),
+	        "both programs finished");
+	if (nested)
+		CHECK(*intel_mem(at + 2 * CHIP_BLOCK) == 0xff, "panic finished outer erase");
 	good("panic in program suspend");
+	return failures != 0;
+}
+
+static uint32_t outer_off;
+static const uint16_t nested_data[] = {0xa501, 0x350a, 0x4b00, 0x5b55};
+
+static void nested_reader(void) {
+	uint8_t buf[8];
+	on_yield = NULL;
+	CHECK(!flashmap_read_beside(outer_off, buf, sizeof(buf)), "exclude outer erase");
+	CHECK(!flashmap_read_beside(outer_off + CHIP_BLOCK, buf, sizeof(buf)), "exclude inner program");
+	CHECK(flashmap_read_beside(outer_off + 2 * CHIP_BLOCK, buf, sizeof(buf)) && buf[0] == 0x31,
+	        "read a third block");
+}
+
+static void nested_writer(void) {
+	int err = 1;
+	uint32_t off = outer_off + CHIP_BLOCK;
+	on_sleep = NULL;
+	intel_now += 5000;
+	CHECK(!flashmap_program_beside(outer_off, nested_data, 2, &err), "same block");
+	CHECK(!flashmap_program_beside(off + CHIP_PART, nested_data, 2, &err), "other partition");
+	CHECK(!flashmap_program_beside(off + 1022, nested_data, 4, &err), "two buffers");
+	flashmap_set_erase_suspend(false);
+	CHECK(!flashmap_program_beside(off, nested_data, 2, &err), "setting off");
+	flashmap_set_erase_suspend(true);
+	CHECK(!intel_suspends, "no ineligible suspend");
+	on_yield = nested_reader;
+	CHECK(flashmap_program_beside(off, nested_data, sizeof(nested_data), &err) && !err,
+	        "nested write %d", err);
+	CHECK(!on_yield && intel_busy() && !intel_suspended(), "outer erase running again");
+	on_yield = NULL;
+}
+
+static void test_nested(void) {
+	start();
+	uint32_t first = flashmap_data()->start;
+	outer_off = CHIP_PART - first % CHIP_PART;
+	uint32_t at = first + outer_off;
+	*intel_mem(at) = 0;
+	*intel_mem(at + 2 * CHIP_BLOCK) = 0x31;
+	flashmap_reset_stats();
+	flashmap_set_erase_suspend(true);
+	on_sleep = nested_writer;
+	CHECK(!flashmap_erase(outer_off) && !on_sleep, "outer erase");
+	flashmap_set_erase_suspend(false);
+	struct flashmap_program_stats stats;
+	flashmap_get_program_stats(&stats);
+	CHECK(stats.nested == 1 && stats.nested_suspends == 1 && intel_suspends == 2 &&
+	                intel_resumes == 2 && !hal_cfi_busy(),
+	        "both commands resumed");
+	CHECK(*intel_mem(at) == 0xff &&
+	                !memcmp(intel_mem(at + CHIP_BLOCK), nested_data, sizeof(nested_data)),
+	        "both commands finished");
+	const struct hal_cfi_chip *c = flashmap_chip(at);
+	CHECK(hal_cfi_lock_state(c, at) == 1 && hal_cfi_lock_state(c, at + CHIP_BLOCK) == 1,
+	        "both blocks locked");
+	good("nested operations");
+}
+
+static void stuck_writer(void) {
+	int err = 0;
+	on_sleep = NULL;
+	intel_now += 5000;
+	intel_stuck_next = true;
+	CHECK(flashmap_program_beside(outer_off + CHIP_BLOCK, nested_data, sizeof(nested_data), &err) &&
+	                err == HAL_CFI_ERR_TIMEOUT,
+	        "nested timeout");
+}
+
+/* A timeout leaves the erase suspended. No D0 or lock command may follow. */
+static int nested_timeout(void) {
+	start();
+	outer_off = CHIP_PART - flashmap_data()->start % CHIP_PART;
+	flashmap_set_erase_suspend(true);
+	on_sleep = stuck_writer;
+	CHECK(flashmap_erase(outer_off) == HAL_CFI_ERR_BUSY && !on_sleep, "erase owner refused");
+	CHECK(intel_suspends == 1 && !intel_resumes, "no ambiguous resume");
+	refused_until_released(outer_off, "nested timeout");
 	return failures != 0;
 }
 
@@ -664,9 +754,12 @@ static void test_crash(void) {
 int main(int argc, char **argv) {
 	uint32_t from = argc > 1 ? strtoul(argv[1], NULL, 0) : 1, n = argc > 2 ? atoi(argv[2]) : 12;
 
+	if (argc == 2 && !strcmp(argv[1], "nested-timeout"))
+		return nested_timeout();
 	if (argc == 3 && !strcmp(argv[1], "panic"))
 		return crash_in_program(atoi(argv[2]));
 	test_basic();
+	test_nested();
 	test_programs();
 	test_program_faults();
 	test_suspend_faults();

@@ -37,7 +37,7 @@ static struct {
 	uint64_t end;
 	bool stuck, suspending, suspended;
 	uint64_t left, suspend_at;
-} busy;
+} busy, outer;
 
 static void bad(const char *fmt, ...) {
 	if (intel_bad++ == 0) {
@@ -54,6 +54,7 @@ void intel_init(void) {
 	memset(mem, 0xFF, CHIP_SIZE);
 	memset(mode, 0, sizeof(mode));
 	memset(&busy, 0, sizeof(busy));
+	memset(&outer, 0, sizeof(outer));
 	for (unsigned i = 0; i < BLOCKS; i++)
 		locked[i] = true;
 	for (unsigned i = 0; i < 8; i++)
@@ -86,6 +87,11 @@ static void end(void) {
 	busy.op = NONE;
 	busy.suspending = false;
 	sr |= 0x80;
+	if (outer.op == ERASE) {
+		busy = outer;
+		outer.op = NONE;
+		sr |= 0x40;
+	}
 }
 
 static void tick(void) {
@@ -127,7 +133,7 @@ static uint8_t cfi_byte(uint32_t i) {
 	        {0x10, 'Q'}, {0x11, 'R'}, {0x12, 'Y'}, {0x14, 0x02}, {0x15, 0x40}, {0x1F, 6}, {0x20, 9},
 	        {0x21, 10}, {0x23, 1}, {0x24, 1}, {0x25, 2}, {0x27, 26}, {0x2A, 10}, {0x2C, 1},
 	        {0x2D, 0xFF}, {0x30, 0x04}, {0x40, 'P'}, {0x41, 'R'}, {0x42, 'I'}, {0x43, '1'},
-	        {0x44, '3'}, {0x45, 0x06}, {0x46, 0x02}, {0x50, 1}, {0x51, PARTS}, {0x56, 1},
+	        {0x44, '3'}, {0x45, 0x06}, {0x46, 0x02}, {0x49, 1}, {0x50, 1}, {0x51, PARTS}, {0x56, 1},
 	        {0x57, CHIP_PART / CHIP_BLOCK - 1}, {0x5A, CHIP_BLOCK >> 16},
 	};
 	for (unsigned k = 0; k < sizeof(t) / sizeof(t[0]); k++)
@@ -161,7 +167,8 @@ uint16_t intel_read(uint32_t addr) {
 		return off % CHIP_BLOCK == 4 ? locked[off / CHIP_BLOCK] : off % 0x10000 == 0 ? 0x20 : 0x8819;
 	if (mode[p] == CFI)
 		return cfi_byte((off & 0xFFFF) / 2);
-	if (busy.suspended && off / CHIP_BLOCK == busy.block)
+	if ((busy.suspended && off / CHIP_BLOCK == busy.block) ||
+	        (outer.op && off / CHIP_BLOCK == outer.block))
 		bad("data read at %08x of a half-erased block", addr);
 	return (uint16_t)(mem[off] | mem[off + 1] << 8);
 }
@@ -191,6 +198,8 @@ const void *intel_ptr(uint32_t addr) {
 }
 
 static void begin(enum op op, uint32_t off, uint32_t us) {
+	if (op == PROGRAM && busy.op == ERASE)
+		outer = busy;
 	busy.op = op;
 	busy.block = off / CHIP_BLOCK;
 	busy.part = off / CHIP_PART;
@@ -312,6 +321,8 @@ void intel_write(uint32_t addr, uint16_t value) {
 		busy.end = intel_now + busy.left;
 		mode[p] = STATUS;
 		sr &= ~0xC4;
+		if (outer.op)
+			sr |= 0x40;
 		return;
 	}
 	switch (value) {
@@ -341,7 +352,9 @@ void intel_write(uint32_t addr, uint16_t value) {
 		case 0x60:
 		case 0xBC:
 		case 0xE9:
-			if (busy.op != NONE) {
+			if (busy.op != NONE && !(busy.op == ERASE && busy.suspended &&
+			        busy.block != off / CHIP_BLOCK && p == busy.part &&
+			        (value == 0x41 || value == 0xE9 || value == 0x60))) {
 				bad("command %02x at %08x with an operation open", value, addr);
 				return;
 			}

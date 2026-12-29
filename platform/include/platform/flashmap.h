@@ -84,16 +84,20 @@ int flashmap_erase(uint32_t off);
  * On false the caller waits for the lock and discards the contents of buf.
  */
 bool flashmap_read_beside(uint32_t off, void *buf, size_t len);
+/* Try one buffer in another block during a suspendable erase. On true, *err
+ * holds the final result. On false, take the normal writer lock and retry. */
+bool flashmap_program_beside(uint32_t off, const void *src, size_t len, int *err);
 /* Counts since flashmap_reset_stats(). A suspend timeout disables further attempts until boot. */
 struct flashmap_program_stats {
 	uint32_t commands, yields, parallel, suspends, longest_us;
+	uint32_t nested, nested_suspends;
 	bool suspend_failed;
 };
 void flashmap_get_program_stats(struct flashmap_program_stats *stats);
-/* Whether a read may suspend an erase in its partition (Intel/ST chips; off at the start). */
+/* Allow reads and short writes to suspend an erase on capable dies. Initially off. */
 void flashmap_set_erase_suspend(bool on);
-/* The last erase: how long it took, how often a read suspended it, and whether the chip didn't
- * confirm a suspend since the start, after which none is tried any more. */
+/* The last erase: how long it took, how often a reader or writer paused it, and whether the chip
+ * didn't confirm a suspend since the start, after which none is tried any more. */
 struct flashmap_erase_stats {
 	uint32_t ms;
 	unsigned suspends;

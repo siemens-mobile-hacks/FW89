@@ -691,6 +691,14 @@ int flashmap_freeze(uint32_t timeout_ms) {
 	return (int)((hal_time_us() - t0) / 1000u);
 }
 
+bool flashmap_program_beside(uint32_t off, const void *src, size_t len, int *err) {
+	if (off >= g_data.size || len > g_data.size - off || !g_data.block ||
+	        len > g_data.block - off % g_data.block)
+		return false;
+	uint32_t addr = g_data.start + off;
+	return flash_program_beside(chip_at(addr), addr, src, len, g_data.block, &g_frozen, err);
+}
+
 int flashmap_program(uint32_t off, const void *src, size_t len) {
 	if (len == 0)
 		return 0;

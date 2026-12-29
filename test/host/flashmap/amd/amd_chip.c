@@ -71,6 +71,9 @@ struct die {
 	bool dq5, toggle;
 	bool suspended, finish_on_suspend, late_suspend;
 	uint32_t suspend_at;
+	bool erase_paused;
+	uint32_t erase_addr;
+	int erase_reads;
 	uint16_t last; /* the last word programmed, for DQ7# */
 	/* the write buffer being loaded */
 	uint32_t buf_sector, buf_page, buf_left, buf_n;
@@ -267,6 +270,12 @@ uint16_t amd_chip_read(uint32_t addr) {
 			finish(d);
 		return status;
 	}
+	if (d->erase_paused && sector_off(off) == d->erase_addr) {
+		if (amd_clock_us && amd_clock_us() - d->suspend_at < 20)
+			bad("read before erase suspend latency");
+		d->toggle = !d->toggle;
+		return d->toggle ? 4 : 0;
+	}
 	if (d->mode == CFI) {
 		uint32_t index = (off / 2) & 0xFF;
 		if (index == 0x13 && amd_inject_next == AMD_UNKNOWN_CMDSET) {
@@ -328,6 +337,26 @@ static void write_cycle(uint32_t addr, uint16_t value) {
 	amd_nlog++;
 	if (amd_ebu_buscon[window] & WRITE_PROTECTED) {
 		bad("%04x at %08x through write-protected CS%u", value, addr, window);
+		return;
+	}
+	if (d->op == ERASE && value == 0xB0 && off == d->op_addr) {
+		if (d->finish_on_suspend) {
+			finish(d);
+			return;
+		}
+		d->erase_paused = true;
+		d->erase_addr = off;
+		d->erase_reads = d->reads_left;
+		d->suspend_at = amd_clock_us ? amd_clock_us() : 0;
+		d->op = NONE;
+		return;
+	}
+	if (d->erase_paused && d->seq == IDLE && value == 0x30 && off == d->erase_addr) {
+		if (d->op != NONE)
+			bad("resumed erase over a running program");
+		d->erase_paused = false;
+		start(d, ERASE, off);
+		d->reads_left = d->erase_reads;
 		return;
 	}
 	if (d->suspended) {

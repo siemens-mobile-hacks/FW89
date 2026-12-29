@@ -43,7 +43,7 @@ compile() {
 }
 compile os/updater/start.S
 hal=(boot/wdt.c board/board_match.c stm/stm.c usart/usart.c vic/vic.c)
-cfi=(-mlong-calls)
+cfi=()
 platform=(sd/sd.c sd/sd_regs.c)
 if [ "$chip" = sgold ]; then
 	hal+=(boot/{ebu.c,flash_id.S,flash_otp.S} dif/{sgold_display,sgold_bridge,sgold_pixels}.c dma/dma.c \
@@ -58,9 +58,12 @@ fi
 for s in "${hal[@]}"; do
 	compile "hal/src/$s" "${hal_inc[@]}"
 done
-for s in hal/src/cfi/{cfi,cfi_amd,cfi_bus}.c; do
-	compile "$s" "${hal_inc[@]}" "${cfi[@]}"
+# The updater is one contiguous SRAM image. Use Thumb for the NOR state
+# machines to fit the SRAM budget. The bus uses ARM CPSR instructions.
+for s in hal/src/cfi/{cfi,cfi_amd}.c; do
+	compile "$s" "${hal_inc[@]}" "${cfi[@]}" -mthumb
 done
+compile hal/src/cfi/cfi_bus.c "${hal_inc[@]}" "${cfi[@]}"
 compile "$gen/board.c" "${hal_inc[@]}"
 # newlib has no EMEDIUMTYPE; the value is NuttX's.
 platform_inc+=(-DEMEDIUMTYPE=124)

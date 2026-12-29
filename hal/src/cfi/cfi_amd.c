@@ -156,7 +156,7 @@ HAL_RAMFUNC bool cfi_amd_allowed(unsigned window, uint32_t addr, uint16_t value)
 	}
 	switch (g->state) {
 		case IDLE:
-			/* A standalone 30 is a resume only for this program. A sector erase
+			/* A standalone 30 is a resume only at the suspended address. A sector erase
 			 * still needs its entire unlock sequence, below. */
 			if (value == CMD_SUSPEND || value == CFI_AMD_RESUME)
 				return writable && addr == cfi_suspended();
@@ -376,21 +376,4 @@ HAL_RAMFUNC int cfi_amd_poll(uint32_t sector, uint32_t addr, bool erase) {
 	int r = cfi_amd_look(addr, erase);
 
 	return r < 0 ? cfi_amd_fail(sector, addr, r) : r;
-}
-
-HAL_RAMFUNC int cfi_amd_wait(uint32_t sector, uint32_t addr, uint32_t start, uint32_t timeout_us,
-        uint32_t min_busy_us, bool erase, bool sleep) {
-	/* The time comes before each look: a thread held off past the deadline looks once more. */
-	for (;;) {
-		uint32_t elapsed = hal_stm_us() - start;
-		int r = cfi_amd_look(addr, erase);
-		if (r < 0)
-			return cfi_amd_fail(sector, addr, r);
-		if (r == 0 && elapsed >= min_busy_us)
-			return 0;
-		if (r && elapsed > timeout_us + min_busy_us)
-			return HAL_CFI_ERR_TIMEOUT;
-		if (sleep && elapsed > 2000)
-			hal_msleep(1);
-	}
 }

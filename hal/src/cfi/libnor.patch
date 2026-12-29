@@ -68,3 +68,23 @@ only after an error (doc/hw/nor-flash.md, doc/hw/sgold-flash.md).
 +	nor_write_word(die, operation->status_offset, INTEL_READ_ARRAY);
 @@ -356 +355,0 @@
 -	nor_write_word(die, operation->status_offset, INTEL_CLEAR_STATUS);
+--- a/nor.c
++++ b/nor.c
+@@ -33 +33 @@
+-__nor_xip uint32_t nor_read_query(const nor_die_t *die, uint32_t word, uint32_t byte_count) {
++HAL_RAMFUNC uint32_t nor_read_query(const nor_die_t *die, uint32_t word, uint32_t byte_count) {
+@@ -36 +36 @@
+-		value |= (uint32_t) (nor_read_word(die, (word + i) * sizeof(uint16_t)) & 0xFF) << (i * 8);
++		value |= (uint32_t) (nor_read_word(die, (uint32_t)(uintptr_t)die->base + (word + i) * sizeof(uint16_t)) & 0xFF) << (i * 8);
+@@ -45 +45 @@
+-__nor_xip static bool nor_read_geometry(nor_die_t *die) {
++HAL_RAMFUNC static bool nor_read_geometry(nor_die_t *die) {
+@@ -62 +62 @@
+-		if (region->block_size == 0 || region->block_size % die->buffer_size != 0)
++		if (region->block_size == 0 || (region->block_size & (die->buffer_size - 1)) != 0)
+@@ -64 +64 @@
+-		if (region->block_count > remaining_size / region->block_size)
++		if ((uint64_t)region->block_count * region->block_size > remaining_size)
+@@ -71 +71 @@
+-__nor_xip static bool nor_read_times(nor_die_t *die) {
++HAL_RAMFUNC static bool nor_read_times(nor_die_t *die) {

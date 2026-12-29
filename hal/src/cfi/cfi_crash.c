@@ -226,13 +226,24 @@ static HAL_RAMFUNC int amd_wait_idle(struct session *s, uint32_t busy_us, uint32
 
 	if (most < busy_us)
 		most = busy_us;
-	/* A suspended Spansion program reads as idle. No erase is nested. A panic can
+	/* A suspended Spansion operation reads as idle. A panic can
 	 * arrive as soon as B0 reached the bus, so allow the full latency here. */
-	uint32_t program = cfi_suspended();
-	if (program >= c->base && program - c->base < c->size) {
+	uint32_t at = cfi_suspended();
+	if (at >= c->base && at - c->base < c->size) {
+		/* A program in this bank may still be running over a paused erase. */
+		while (cfi_outer_erase() && cfi_amd_poll(at, at, true) == 1) {
+			if (now_us() - t0 > most) {
+				s->out->wait_us = now_us() - t0;
+				return fail(s, HAL_CFI_CRASH_WAIT, at, HAL_CFI_ERR_BUSY);
+			}
+			serve(s);
+		}
 		while (now_us() - t0 < CFI_AMD_SUSPEND_US)
 			;
-		hal_cfi_put(program, CFI_AMD_RESUME);
+		hal_cfi_put(at, CFI_AMD_RESUME);
+		uint32_t resumed = now_us();
+		while (now_us() - resumed < CFI_AMD_SUSPEND_US)
+			;
 	}
 	for (unsigned reset = 0; reset < 2; reset++) {
 		for (uint32_t i = 0; i < c->part[0].count; i++) {
@@ -320,9 +331,14 @@ static HAL_RAMFUNC int wait_idle(struct session *s, uint32_t busy_us) {
 			uint32_t spent = now_us() - t0;
 			uint16_t sr = wait_ready(s, p, busy_us > spent ? busy_us - spent : 0);
 			/* A suspended operation would keep the chip from any other. */
-			uint32_t block = cfi_suspended();
-			if ((sr & HAL_CFI_SR_READY) && block >= p && block - p < c->part[r].size &&
-			        (sr & (HAL_CFI_SR_ERASE_SUSPEND | HAL_CFI_SR_PROG_SUSPEND))) {
+			for (unsigned level = 0; level < 2 && (sr & HAL_CFI_SR_READY); level++) {
+				uint32_t block = cfi_suspended();
+				if (!(sr & HAL_CFI_SR_PROG_SUSPEND) && (sr & HAL_CFI_SR_ERASE_SUSPEND) &&
+				        cfi_outer_erase())
+					block = cfi_outer_erase();
+				if (block < p || block - p >= c->part[r].size ||
+				        !(sr & (HAL_CFI_SR_ERASE_SUSPEND | HAL_CFI_SR_PROG_SUSPEND)))
+					break;
 				hal_cfi_put(block, CMD_CONFIRM);
 				hal_cfi_put(p, CMD_READ_STATUS);
 				spent = now_us() - t0;
