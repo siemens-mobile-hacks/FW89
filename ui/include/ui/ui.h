@@ -57,3 +57,10 @@ struct ui_clock_moved {
 /* The theme's cover sizes (thumb, widget, player; doc/ui/tokens.json "cover") and the colour
    under transparent cover pixels (0xRRGGBB), for mediad's thumbnails. */
 void ui_cover_sizes(uint16_t sizes[3], uint32_t *bg);
+
+#ifdef FW89_DEBUG
+int ui_adb_command(int argc, char *argv[]);
+void ui_console_capture(char *out, size_t size);
+int ui_adb_key(const char *key);
+uint16_t *ui_adb_frame(unsigned *width, unsigned *height);
+#endif

@@ -371,10 +371,36 @@ void ui_console_done(void) {
 	pthread_mutex_unlock(&console.lock);
 }
 
+// The UI task cannot block on a slow remote reader. Copy into the caller's buffer.
+static struct {
+	pthread_t task;
+	char *out;
+	size_t left;
+} capture;
+
+void ui_console_capture(char *out, size_t size) {
+	pthread_mutex_lock(&console.lock);
+	capture.task = pthread_self();
+	capture.out = out;
+	capture.left = size;
+	pthread_mutex_unlock(&console.lock);
+}
+
 int ui_console_printf(const char *fmt, ...) {
 	va_list ap;
 	va_start(ap, fmt);
 	pthread_mutex_lock(&console.lock);
+	if (capture.out && pthread_equal(capture.task, pthread_self()) && ui_in_command()) {
+		int n = vsnprintf(capture.out, capture.left, fmt, ap);
+		if (n > 0 && capture.left) {
+			size_t wrote = (size_t)n < capture.left ? (size_t)n : capture.left - 1;
+			capture.left -= wrote;
+			capture.out += wrote;
+		}
+		pthread_mutex_unlock(&console.lock);
+		va_end(ap);
+		return n;
+	}
 	bool capture = console.state == RUNNING &&
 	               (pthread_equal(pthread_self(), console.worker) ||
 	                       (pthread_equal(pthread_self(), console.ui) && ui_in_command()));

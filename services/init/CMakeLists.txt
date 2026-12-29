@@ -54,6 +54,13 @@ target_compile_definitions(fw89_init PRIVATE _POSIX_C_SOURCE=200809L)
 # Debug builds (CMAKE_C_FLAGS_DEBUG defines FW89_DEBUG) have the TLS test server: Mbed TLS and
 # the SDK's TLS client it shares its random source and the test CA's trust with.
 if(CMAKE_BUILD_TYPE STREQUAL "Debug")
+	target_sources(fw89_init PRIVATE
+		src/adb/protocol.c src/adb/service.c src/adb/sync.c src/adb/serial.c
+		src/adb/worker.c src/adb/screenshot.c src/adb/transport.c)
+	if(FW89_BLUETOOTH)
+		target_compile_definitions(fw89_init PRIVATE FW89_ADB_PAN=1)
+		target_sources(fw89_init PRIVATE src/adb/signature.c)
+	endif()
 	if(NOT FW89_SGOLD_FULL)
 		target_sources(fw89_init PRIVATE src/dsp_bench.c)
 		target_link_libraries(fw89_init PRIVATE ${FW89_VIDEO_CORE})

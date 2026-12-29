@@ -151,6 +151,88 @@ def relay(pc, stream, client, port, stop, refused=False):
                 send(0x10)
 
 
+def adb_key(identity, folder):
+    key = identity.with_suffix('.pem')
+    subprocess.run(['openssl', 'genpkey', '-algorithm', 'RSA', '-pkeyopt', 'rsa_keygen_bits:2048',
+                    '-out', key], stderr=subprocess.PIPE, check=True)
+    modulus = subprocess.check_output(['openssl', 'rsa', '-in', key, '-modulus', '-noout'])
+    (folder / 'adb.host').write_bytes(bytes.fromhex(modulus.decode().split('=')[1]))
+
+
+def adb_pan(phone, pc, identity):
+    from adb_test import send, read
+    assert emu_ok('serial', phone.name, '--send', 'fw89 adb pan on\r',
+                  '--expect', 'adb: listening 192.168.89.1:5555')
+
+    class Link:
+        seq = 12345
+        ack = 0
+        buf = bytearray()
+
+        def tcp(self, flags, payload=b''):
+            tcp = struct.pack('!HHIIBBHHH', 40989, 5555, self.seq, self.ack, 0x50, flags, 8192, 0, 0) + payload
+            pseudo = PC + PHONE + struct.pack('!HH', 6, len(tcp))
+            tcp = tcp[:16] + struct.pack('!H', check(pseudo + tcp)) + tcp[18:]
+            pc.send(pc.remote, b'\x02\x08\x00' + ipv4(6, PHONE, tcp, PC))
+            self.seq = (self.seq + len(payload) + int(bool(flags & 2))) & 0xffffffff
+
+        def poll(self):
+            if not select.select([pc.sock], [], [], 30)[0]:
+                raise TimeoutError('ADB PAN peer')
+            ip = receive(pc)
+            if len(ip) < 40 or ip[9] != 6 or ip[20:24] != struct.pack('!HH', 5555, 40989):
+                return
+            tcp = ip[20:int.from_bytes(ip[2:4], 'big')]
+            seq = int.from_bytes(tcp[4:8], 'big')
+            assert not tcp[13] & 5, ('ADB refused or disconnected', tcp.hex(), self.buf.hex())
+            data = tcp[(tcp[12] >> 4) * 4:]
+            if tcp[13] & 2:
+                self.ack = (seq + 1) & 0xffffffff
+                self.tcp(16)
+            elif data:
+                if seq == self.ack:
+                    self.buf.extend(data)
+                    self.ack = (self.ack + len(data)) & 0xffffffff
+                self.tcp(16)
+
+        def send(self, data):
+            self.tcp(24, data)
+
+        def receive(self, n):
+            while len(self.buf) < n:
+                self.poll()
+            result = bytes(self.buf[:n])
+            del self.buf[:n]
+            return result
+
+    link = Link()
+    link.tcp(2)
+    while not link.ack:
+        link.poll()
+    send(link, b'CNXN', 0x1000000, 4096, b'host::')
+    op, kind, _, token = read(link)
+    assert (op, kind, len(token)) == (b'AUTH', 1, 20)
+    sig = subprocess.check_output(['openssl', 'pkeyutl', '-sign', '-inkey', identity.with_suffix('.pem'),
+                                   '-pkeyopt', 'digest:sha1'], input=token)
+    send(link, b'AUTH', 2, 0, sig)
+    assert read(link)[0] == b'CNXN'
+    send(link, b'OPEN', 1, 0, b'shell:echo pan-ready\0')
+    op, peer, _, _ = read(link)
+    assert op == b'OKAY'
+    result = b''
+    while True:
+        op, _, _, data = read(link)
+        if op == b'CLSE':
+            break
+        assert op == b'WRTE'
+        result += data
+        send(link, b'OKAY', 1, peer)
+    assert b'pan-ready' in result, result
+    link.tcp(20)
+    assert emu_ok('serial', phone.name, '--send', 'fw89 adb pan off\r', '--expect', 'adb: PAN stopped')
+    print('PASS authenticated ADB shell on PAN')
+
+
 def exercise_network(phone, pc, keys, mode, identity):
     dhcp(pc, 1)
     dhcp(pc, 3)
@@ -162,6 +244,8 @@ def exercise_network(phone, pc, keys, mode, identity):
     for item in (b'via 192.168.89.2', b'dns 192.168.89.2'):
         assert (item in status) == (mode == 'reverse')
     print('PASS phone NAP DHCP and routes', mode)
+    if identity.with_suffix('.pem').exists():
+        adb_pan(phone, pc, identity)
     keys('down', 'down', 'down', 'center')
     assert phone.path == 'settings/bt-ssh'
     from bluetooth_test import check_ssh_stopped

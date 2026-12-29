@@ -1871,6 +1871,9 @@ def main():
             folder = data / 'fw89var/settings'
             folder.mkdir(parents=True)
             (folder / 'authorized_keys').write_bytes(identity.with_suffix('.pub').read_bytes())
+            if args.network == 'local' and args.board == 'el71':
+                from bluetooth_pc import adb_key
+                adb_key(identity, folder)
         if args.network == 'package':
             sys.path.insert(0, str(ROOT / 'tools'))
             from fw89 import image_for

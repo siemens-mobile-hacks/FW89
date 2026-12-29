@@ -43,4 +43,10 @@ int obexd_start_thread(void);
    (Internal Server Error)". 1, or 0 when none has. */
 int obexd_last_failure(char *buf, size_t size);
 
+#ifdef FW89_DEBUG
+/* Called only by the owner of obexd_readline. */
+bool obexd_binary_active(void);
+void obexd_binary(void (*serve_port)(int));
+#endif
+
 #endif

@@ -30,6 +30,10 @@ FW89_FULLFLASH_S75=… python3 test/emu/nuttx_nsh.py --board s75 --config fw89 -
 
 ## Debug commands
 
+For an independent log reader, file transfer and simultaneous shell sessions see [ADB](adb.md).
+Use `fw89 adb status`, `fw89 adb usb on|off` and `fw89 adb pan on|off`. The UART bridge enters with
+`fw89 adb serial`.
+
 Debug builds read commands from the serial console after `fw89_main: bus OK`, one per line: `fw89
 <command> [args]` (the `fw89 ` is optional). They print `<command>: …` lines. The table is in
 `services/init/src/debug_cmd.c`, the UI's commands in `ui/appmgr/core.c`, and an app can have one of

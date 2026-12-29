@@ -28,7 +28,7 @@ OLD_CONNECTOR = ('s75', *SGOLD)  # the stocks release the serial lines and signa
 
 
 class Host:
-    def __init__(self, port):
+    def __init__(self, port, adb=False):
         self.seq = 0
         deadline = time.monotonic() + 60
         while True:
@@ -47,11 +47,13 @@ class Host:
         bus, num = struct.unpack_from('!II', dev, 288)
         self.device = (bus << 16) | num
         config = self.transfer(0, 32, struct.pack('<BBHHH', 0x80, 6, 0x0200, 0, 32))
-        assert config[14:17] == bytes((8, 6, 0x50)), 'expected SCSI bulk-only storage'
+        assert config[14:17] == bytes((0xff, 0x42, 1) if adb else (8, 6, 0x50)), config
         self.out_ep, in_addr = config[20], config[27]
         assert (self.out_ep, in_addr) == (2, 0x81)
         self.in_ep = in_addr & 0x0f
         self.transfer(0, b'', struct.pack('<BBHHH', 0, 9, 1, 0, 0))
+        if adb:
+            return
         self.max_lun = self.transfer(0, 1, struct.pack('<BBHHH', 0xa1, 0xfe, 0, 0, 1))[0]
 
     def read(self, n):

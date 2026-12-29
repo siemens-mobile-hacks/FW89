@@ -150,6 +150,7 @@ declare -A DESCRIPTION=(
 # separate jobs, SCRIPT ARGS... --part P --name <tree>-NAME-P-BOARD, logs
 # build/check-emu-BOARD-NAME-P.log; CHECK_TESTS=NAME selects them all.
 emu_tests() {
+	emu_test --alone adb el71 '^(adb:|FAIL|PASS)' test/emu/adb_test.py --no-build
 	emu_test usb "el71 e71 s75 s68 c81 s66 s65" '^(usb:|FAIL|PASS)' test/emu/usb_test.py --no-build
 	emu_test usb-serial "s75 s66" '^(usb:|FAIL|PASS)' test/emu/usb_test.py --no-build --serial-usb
 	emu_test usb-idle "el71 s75 s66" '^(usb:|FAIL|PASS)' test/emu/usb_test.py --no-build --no-host

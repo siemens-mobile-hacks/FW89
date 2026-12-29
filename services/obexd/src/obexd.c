@@ -78,6 +78,9 @@ static struct {
 	struct obex_link link;
 	atomic_bool ready, serial_detached;
 	atomic_uint serial_reads;
+#ifdef FW89_DEBUG
+	atomic_bool binary;
+#endif
 	int held_cr;
 	struct session session;
 	bool muted, awake, begun; /* the session's state as apply() left it */
@@ -544,3 +547,26 @@ int obexd_start_thread(void) {
 	pthread_detach(thread);
 	return 0;
 }
+
+#ifdef FW89_DEBUG
+bool obexd_binary_active(void) {
+	return atomic_load(&g.binary);
+}
+
+void obexd_binary(void (*serve_port)(int)) {
+	if (!g.ready)
+		return;
+	session_command(&g.session, now_ms());
+	apply(now_ms());
+	port_data_mode(NULL, 1);
+	put((const uint8_t *)"FW89-ADB/1\n", 11);
+	atomic_store(&g.binary, true);
+	serve_port(g.fd);
+	atomic_store(&g.binary, false);
+	g.off = g.len = 0;
+	port_data_mode(NULL, 0);
+	obex_link_unplugged(&g.link);
+	session_end(&g.session);
+	apply(now_ms());
+}
+#endif

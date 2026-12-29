@@ -216,6 +216,18 @@ static void open_disks(const char *const *mounts) {
 		        (unsigned long)host.disks[i].sectors, host.disks[i].writable ? "rw" : "ro");
 }
 
+#ifdef FW89_DEBUG
+#include <stdatomic.h>
+typedef void (*debug_handler)(bool (*attached)(void));
+static _Atomic(debug_handler) debug_usb;
+void storaged_usb_debug(debug_handler handler) {
+	atomic_store(&debug_usb, handler);
+}
+static bool debug_attached(void) {
+	return connected(host.id) && !wish() && atomic_load(&debug_usb) != NULL;
+}
+#endif
+
 static void session(unsigned id) {
 	/* A PC lists the disks by their numbers. */
 	static const char *const paths[PLATFORM_DRIVES] = {[PLATFORM_DRIVE_DATA] = "/data",
@@ -240,6 +252,22 @@ static void session(unsigned id) {
 	}
 	host.count = n;
 	static char serial[PLATFORM_USB_SERIAL_SIZE];
+#ifdef FW89_DEBUG
+	debug_handler handler = atomic_load(&debug_usb);
+	if (handler) {
+		if (!usb_start(0, platform_usb_serial(serial) ? serial : NULL))
+			return;
+		obexd_serial_detached();
+		printf("usb: ADB attached\n");
+		while (debug_attached()) {
+			if (usb_configured())
+				handler(debug_attached);
+			usb_wait();
+		}
+		usb_stop();
+		return;
+	}
+#endif
 	if (!n || !usb_start(n, platform_usb_serial(serial) ? serial : NULL)) {
 		printf("usb: start failed (%u disks)\n", n);
 		return;
@@ -314,6 +342,17 @@ static bool wait_for_usb(unsigned id) {
 	uint32_t since = now_ms();
 	bool paused = false;
 	while (connected(id) && !wish()) {
+#ifdef FW89_DEBUG
+		/* A binary session owns the UART until its own heartbeat expires. */
+		if (obexd_binary_active()) {
+			if (paused)
+				platform_console_usb_probe(0);
+			paused = false;
+			stable = 0;
+			nanosleep(&poll, NULL);
+			continue;
+		}
+#endif
 		uint32_t lines = accessory_lines();
 		enum accessory_usb_path path = accessory_usb_sample(lines);
 		unsigned now = obexd_serial_reads();
