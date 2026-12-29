@@ -139,6 +139,8 @@ static bool pull(const char *path, bool compressed) {
 	close(t.fd);
 	return ok ? reply("DONE", 0) : fail("download failed");
 }
+enum { UPLOAD_TEMP_SIZE = 1056 };
+
 /* sieffs refuses rename over an existing file. Keep the original until the
  * complete upload is in place, as Files does when replacing a file. */
 static const char *install_upload(const char *temp, const char *path) {
@@ -149,7 +151,7 @@ static const char *install_upload(const char *temp, const char *path) {
 		return NULL;
 	if (errno != EEXIST || stat(path, &st) || !S_ISREG(st.st_mode) || !(st.st_mode & 0222))
 		return "cannot install upload";
-	char backup[1056];
+	char backup[UPLOAD_TEMP_SIZE + sizeof ".old" - 1];
 	snprintf(backup, sizeof backup, "%s.old", temp);
 	if (!stat(backup, &st) || errno != ENOENT || rename(path, backup))
 		return "cannot save previous file";
@@ -170,7 +172,7 @@ static bool push(char *path, bool compressed) {
 			if (rc && errno != EEXIST)
 				return fail("mkdir failed");
 		}
-	char temp[1056];
+	char temp[UPLOAD_TEMP_SIZE];
 	int parent = (int)(strrchr(path, '/') - path + 1);
 	snprintf(temp, sizeof temp, "%.*s.adb-%d", parent, path, (int)getpid());
 	if (!strcmp(temp, path))
