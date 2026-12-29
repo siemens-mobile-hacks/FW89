@@ -82,9 +82,11 @@ only after an error (doc/hw/nor-flash.md, doc/hw/sgold-flash.md).
 @@ -62 +62 @@
 -		if (region->block_size == 0 || region->block_size % die->buffer_size != 0)
 +		if (region->block_size == 0 || (region->block_size & (die->buffer_size - 1)) != 0)
-@@ -64 +64 @@
+@@ -64 +64,3 @@
 -		if (region->block_count > remaining_size / region->block_size)
-+		if ((uint64_t)region->block_count * region->block_size > remaining_size)
-@@ -71 +71 @@
++		/* Work in 256-byte units: at most 65536 * 65535, so the RAM probe
++		 * never calls a 64-bit multiply helper in the flash under query. */
++		if (region->block_count * (encoded >> 16) > (remaining_size >> 8))
+@@ -71 +73 @@
 -__nor_xip static bool nor_read_times(nor_die_t *die) {
 +HAL_RAMFUNC static bool nor_read_times(nor_die_t *die) {
