@@ -102,6 +102,11 @@ foreach(_line ${_video_tests})
 	set_tests_properties(video.engine.${_t} PROPERTIES ENVIRONMENT "${_env}" TIMEOUT 1200)
 endforeach()
 
+# Host scheduling stalls count as decode time. Keep parallel jobs from triggering
+# frame skips in the joined streams or adding to the injected H.264 decode delay.
+set_tests_properties(video.engine.test_h264_pacing video.engine.test_sound_format_changes
+	video.engine.test_times_start_again PROPERTIES RUN_SERIAL TRUE)
+
 add_test(NAME video.memory
 	COMMAND "${FW89_PYTHON}" -B -m unittest -v test_memory
 	WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}")
