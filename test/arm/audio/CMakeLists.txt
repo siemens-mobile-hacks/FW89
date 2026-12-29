@@ -16,6 +16,8 @@ set(FW89_DEC_FLAGS -g ${FW89_ARM_OPT} ${_sections} -Wall -Wextra -Wpedantic -Wsh
 add_subdirectory("${FW89_ROOT}/lib/text" lib-text)
 add_subdirectory("${FW89_ROOT}/lib/midi" lib-midi)
 add_subdirectory("${FW89_ROOT}/lib/srt" lib-srt)
+# This standalone build uses newlib instead of the NuttX math functions.
+target_link_libraries(fw89_srt PUBLIC m)
 add_subdirectory("${FW89_ROOT}/lib/tags" lib-tags)
 foreach(t fw89_text fw89_tags)
 	target_compile_options(${t} PRIVATE ${FW89_ARM_OPT} ${_sections})
@@ -28,7 +30,8 @@ add_subdirectory("${FW89_ROOT}/services/audiod/decoder" decoder)
 set(_host "${FW89_ROOT}/test/host/audio")
 add_executable(pcmdec "${_host}/pcmdec.c" "${_host}/memcount.c")
 target_include_directories(pcmdec PRIVATE "${_host}")
-set_target_properties(pcmdec PROPERTIES C_STANDARD 17 LINKER_LANGUAGE CXX SUFFIX .elf)
+# The ARM decoders use no C++ runtime. Link with gcc as the firmware does.
+set_target_properties(pcmdec PROPERTIES C_STANDARD 17 LINKER_LANGUAGE C SUFFIX .elf)
 target_compile_definitions(pcmdec PRIVATE PCMDEC_MEM_ONLY PCMDEC_STACK_PAINT)
 if(FW89_MP3_MODEL)
 	target_compile_definitions(pcmdec PRIVATE PCMDEC_MP3_MODEL PCMDEC_AAC_MODEL)

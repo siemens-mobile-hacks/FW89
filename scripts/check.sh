@@ -33,6 +33,8 @@
 # shellcheck disable=SC2329 # the tier_* functions are called as "tier_$tier"
 set -u
 cd "$(dirname "$0")/.." || exit 1
+# Python test drivers and their subprocesses need the project dependencies.
+export PATH="$PWD/.venv/bin:$PATH"
 
 readonly SKIP=77
 readonly ALL_TIERS=(lint build host emu)
