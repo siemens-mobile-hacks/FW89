@@ -12,7 +12,7 @@ import zlib
 
 from PIL import Image
 from usb_test import (FW89, FW89IMG, Host, Phone, ROOT, data_image, emu, obex_test,
-                      stock_accessory, usb_ip_port)
+                      SGOLD, make_flash, stock_accessory, usb_ip_port)
 
 
 class Serial:
@@ -131,17 +131,21 @@ def main():
     parser.add_argument('--no-build', action='store_true')
     a = parser.parse_args()
     if not a.no_build:
-        subprocess.run(FW89 + ['build', '--board', a.board, '--debug'], check=True)
+        target = 'sgold-132x176' if a.board in SGOLD else a.board
+        subprocess.run(FW89 + ['build', '--board', target, '--debug'], check=True)
     out = ROOT / 'build' / f'{a.board}-debug'
     fmap = out / 'gen/flashmap.json'
     with tempfile.TemporaryDirectory(prefix=a.name, dir=ROOT / 'build') as work:
         flash = Path(work) / 'flash.bin'
         device = stock_accessory.device_of(a.board, work)
         base = os.environ['FW89_FULLFLASH_' + a.board.upper()]
-        subprocess.run([FW89IMG, 'build-flash', '--flashmap', fmap, '--base', base,
-                        '--image', out / f'fw89-{a.board}.img', '--out', flash,
-                        *data_image.args(a.board, fmap)], check=True)
-        data_image.install_default_packages(a.board, flash, fmap)
+        if a.board in SGOLD:
+            make_flash(a.board, base, flash, disk=True)
+        else:
+            subprocess.run([FW89IMG, 'build-flash', '--flashmap', fmap, '--base', base,
+                            '--image', out / f'fw89-{a.board}.img', '--out', flash,
+                            *data_image.args(a.board, fmap)], check=True)
+            data_image.install_default_packages(a.board, flash, fmap)
         phone = Phone(a, flash)
         try:
             emu.start(a.name, device, flash, serial=True, accessory='data-cable', usb_ip='127.0.0.1:0')

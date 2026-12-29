@@ -1310,7 +1310,7 @@ def exercise(phone, sock, network, identity, reconnect, gamepad, audio, baud, re
              data=None):
     if not phone.wait(re.compile(rb'fw89_main: ui 0\r?\n'), 0, 90):
         raise RuntimeError('UI failed to start')
-    if data and phone.board in SGOLD and not audio and network != 'package':
+    if data and phone.board in SGOLD and not audio and network not in ('package', 'local'):
         put_files(phone.name, data)
     if b'input: END held at start' in phone.log.read_bytes():
         assert phone.wait(re.compile(rb'input: END released'), 0, 60)
@@ -1871,7 +1871,7 @@ def main():
             folder = data / 'fw89var/settings'
             folder.mkdir(parents=True)
             (folder / 'authorized_keys').write_bytes(identity.with_suffix('.pub').read_bytes())
-            if args.network == 'local' and args.board == 'el71':
+            if args.network == 'local' and args.board in ('el71', 's66'):
                 from bluetooth_pc import adb_key
                 adb_key(identity, folder)
         if args.network == 'package':
@@ -1886,7 +1886,7 @@ def main():
                          if args.network == 'package' else
                          ['agave.pkg89', 'ssh.pkg89'] if args.network else []) +
                    (['music.elf', 'codecs.pkg89'] if args.music_card or args.audio == 'speaker' else []),
-                   disk=args.board in SGOLD and bool(args.audio or args.network == 'package'))
+                   disk=args.board in SGOLD and bool(args.audio or args.network in ('package', 'local')))
         if args.restart:
             return restart(args, flash, data)
         with peer(Path(tmp) / 'net', expose_socket=True) as (path, sock), ExitStack() as stack:
