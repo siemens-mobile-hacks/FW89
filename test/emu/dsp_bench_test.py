@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
-"""Run the same dsp-bench as on a handset, then read the FAT report and speaker capture.
+"""Run the same dsp-bench as on a handset, then read the FAT report and audio capture.
 
 Without a cell: on a handset too the network settles first, and a packet channel through a whole
 play leaves the DSP nothing to do. aac_dsp_test.py --handover plays through packet channels.
@@ -46,7 +46,11 @@ def check_report(path, wav, suite):
             for row in c['trace']:
                 if row['id'] in (55, 56, 57, 58, 59) and row['irq'] != row['threads'] + row['chain']:
                     raise ValueError(f'incomplete IRQ accounting {row}')
-    rate, samples = audio.read_wav(wav)
+    failures = []
+    capture = audio.read_capture(wav, failures, 'dsp-bench')
+    if capture is None:
+        raise ValueError(failures[0])
+    rate, samples = capture
     spans = [s for s in audio.tone_spans(samples, rate, 997) if s.end - s.start > 0.25]
     if len(spans) != len(durations):
         raise ValueError(f'{len(spans)} tones for {len(durations)} plays')

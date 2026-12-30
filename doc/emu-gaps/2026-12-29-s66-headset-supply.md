@@ -75,3 +75,11 @@ python3 test/emu/playback_test.py --board s75 --no-build --kinds mp3,wav,flac \
   `test/emu/sgold_headset.py` verifies the DSP and PMIC routing.
 - EL71 `dsp`, `audiod` and `player` lack the expected headset capture.
 - EL71 and S75 `playback-controls` fail their audio comparisons during the headset portions.
+- EL71 `video`, `video-yuv`, `video-aac`, `video-fir` and `dsp-bench` all plug the stereo headset
+  through `video_test.start()` and produce no WAV. In `video` and `video-yuv`, the player advances
+  by 8,133 ms and 7,000 ms respectively while the capture stays at 0 ms.
+- EL71 `video-aac` and `video-fir` each show all 150 frames without drops. The DSP handles 432 and
+  217 AAC frames respectively with zero errors or fallbacks, and the FIR handles 864,304 samples
+  without errors or fallbacks. Both report zero PCM underruns. The DSP benchmark's quick suite
+  completes and its report passes validation before the capture check fails.
+- EL71 `video-sound` and `video-sound-gsm` use the loudspeaker and capture their 1,000 Hz tones.
