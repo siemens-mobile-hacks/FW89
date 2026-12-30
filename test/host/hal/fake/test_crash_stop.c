@@ -5,6 +5,7 @@
  * when the drivers never ran, and no driver function that waits is called.
  * The same SIM register log checks normal power-off from a high clock stop.
  */
+#include <errno.h>
 #include <stdbool.h>
 #include <stdint.h>
 #include <string.h>
@@ -22,6 +23,7 @@
 #include <hal/stm.h>
 #include <hal/tpu.h>
 #include <pmb887x.h>
+#include <peripheral/pmic/D1094XX.h>
 
 #include "../../lib/check.h"
 
@@ -77,6 +79,8 @@ static void set(volatile uint32_t *r, uint32_t v) {
 /* What the drivers link against: of it only the busy wait may run in a crash. */
 static unsigned calls, delays;
 static uint32_t sim_con_at_supply_update;
+static bool sim_supply_inhibited;
+static uint8_t sim_supply_readback;
 void hal_udelay(uint32_t us) {
 	(void)us;
 	delays++;
@@ -131,9 +135,10 @@ bool hal_sem_timedwait(hal_sem_t *s, uint32_t ms) {
 	return calls++, false;
 }
 int hal_pmic_read(uint8_t r, uint8_t *v) {
-	(void)r;
-	(void)v;
-	return calls++, -1;
+	CHECK_INT(r, D1094XX_SUPPLY_ENABLE_1);
+	CHECK(sim_supply_inhibited);
+	*v = sim_supply_readback;
+	return calls++, 0;
 }
 int hal_pmic_update(uint8_t r, uint8_t m, uint8_t v) {
 	(void)r;
@@ -143,7 +148,8 @@ int hal_pmic_update(uint8_t r, uint8_t m, uint8_t v) {
 	return calls++, -1;
 }
 int hal_pmic_inhibit_sim(void) {
-	return calls++, -1;
+	sim_supply_inhibited = true;
+	return calls++, 0;
 }
 uint32_t hal_rf_end(void) {
 	return calls++, 0;
@@ -213,6 +219,24 @@ static void test_sim_power_off(void) {
 	        {SIM_BASE, (4u << MOD_CLC_RMC_SHIFT) | MOD_CLC_DISR},
 	};
 	expect(want, sizeof(want) / sizeof(want[0]));
+}
+
+static void test_sim_reset_inactive(void) {
+	set(&SIM_CLC, (4u << MOD_CLC_RMC_SHIFT) | MOD_CLC_DISR);
+	CHECK_INT(hal_sim_prepare_reset(), 0);
+	CHECK_INT(calls, 2);
+	CHECK_INT(sim_reads, 0);
+	CHECK_INT(delays, 0);
+	calls = 0;
+	expect(NULL, 0);
+
+	sim_supply_readback = D1094XX_SUPPLY_ENABLE_1_VSIMREGA_EN;
+	CHECK_INT(hal_sim_prepare_reset(), -EIO);
+	CHECK_INT(calls, 2);
+	CHECK_INT(sim_reads, 0);
+	CHECK_INT(delays, 0);
+	calls = 0;
+	expect(NULL, 0);
 }
 
 static void test_idle(void) {
@@ -330,6 +354,7 @@ int main(void) {
 	run(test_idle);
 	run(test_busy);
 	run(test_sim_power_off);
+	run(test_sim_reset_inactive);
 	return check_result("test_crash_stop");
 }
 

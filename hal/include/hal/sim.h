@@ -99,5 +99,6 @@ void hal_sim_off(void);
  * the supply stays. A module whose clock is stopped gets it back first. False when the interface is off
  * or its clock doesn't come. */
 bool hal_sim_crash_off(void);
-/* As hal_sim_off(), also inhibit later supply enables and verify the card rail off for restart. */
+/* Leave the card off for restart. On SGOLD2, inhibit later supply enables and verify the rail
+ * even if the interface is already off. */
 int hal_sim_prepare_reset(void);

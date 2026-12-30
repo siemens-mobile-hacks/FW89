@@ -173,11 +173,12 @@ has no call site, so the exact check is unknown. The emulator can't reproduce it
 registers with the SCU (`d1094xx_reset`), and a real rail stays up.
 
 So a restart closes the SIM interface to new transactions, gives one in flight up to 2 s to release
-the card lock, inhibits later supply enables (an audio start's included) under the PMIC lock, runs the
-deactivation of fact 8 and checks bit 4 clear in register 06. A timeout or a failed deactivation
-switches the phone off instead. A card already inactive needs no PMIC writes. Power-off doesn't wait
-for this. In the emulator: SIM_CON 242C → 042C → 040C → 000C → 0008, PMIC 06 = 0D, SIM_CON = 0,
-SIM_CLC = 0401. A restart with a SIM on a phone is unverified.
+the card lock, inhibits later supply enables (an audio start's included) under the PMIC lock and
+deactivates the card if needed. It always checks bit 4 clear in register 06 on SGOLD2, including if
+recovery already switched the card off. A timeout or failed shutdown switches the phone off instead.
+Power-off doesn't wait for this. In the emulator with the card clock running: SIM_CON 242C → 042C →
+040C → 040C (CLKHIGH clear) → 000C → 0008, PMIC 06 = 0D, SIM_CON = 0, SIM_CLC = 0401. A restart with
+a SIM on a phone is unverified.
 
 ## Preferred and forbidden networks
 
