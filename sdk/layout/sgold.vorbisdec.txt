@@ -1,0 +1,49 @@
+# SPDX-License-Identifier: MIT
+#
+# Where this package's module has its functions, constants and variables (tools/sdk/layout.py,
+# doc/image-layout.md): region, library, object, section, offset in the region, room. Written by
+# "layout.py save" when a branch is merged into main.
+.bss end 0x40 0
+.data end 0x40 0
+.rodata end 0xb580 0
+.rodata libfw89_audiod_vorbisdec.a dec_vorbis.c.obj .rodata.cb 0x0 20
+.rodata libfw89_audiod_vorbisdec.a dec_vorbis.c.obj .rodata.dec_backend_vorbis 0x20 52
+.rodata libfw89_audiod_vorbisdec.a dec_vorbis.c.obj .rodata.str1 0x14 12
+.rodata libfw89_audiod_vorbisdec.a vorbis_packets.c.obj .rodata.dec_vorbis_packets_v1 0x54 24
+.rodata libfw89_codec_tremor.a bitwise.c.obj .rodata.mask 0x82d4 140
+.rodata libfw89_codec_tremor.a codebook.c.obj .rodata._make_words 0x8360 8
+.rodata libfw89_codec_tremor.a dsp.c.obj .rodata.vwin1024 0x7298 2136
+.rodata libfw89_codec_tremor.a dsp.c.obj .rodata.vwin128 0x8134 268
+.rodata libfw89_codec_tremor.a dsp.c.obj .rodata.vwin2048 0x61ec 4268
+.rodata libfw89_codec_tremor.a dsp.c.obj .rodata.vwin256 0x7f1c 536
+.rodata libfw89_codec_tremor.a dsp.c.obj .rodata.vwin4096 0x416c 8320
+.rodata libfw89_codec_tremor.a dsp.c.obj .rodata.vwin512 0x7af0 1068
+.rodata libfw89_codec_tremor.a dsp.c.obj .rodata.vwin64 0x8240 136
+.rodata libfw89_codec_tremor.a dsp.c.obj .rodata.vwin8192 0x6c 16640
+.rodata libfw89_codec_tremor.a floor0.c.obj .rodata.ADJUST_SQRT2 0x83d8 12
+.rodata libfw89_codec_tremor.a floor0.c.obj .rodata.COS_LOOKUP_I 0x83e4 540
+.rodata libfw89_codec_tremor.a floor0.c.obj .rodata.INVSQ_LOOKUP_I 0x870c 272
+.rodata libfw89_codec_tremor.a floor0.c.obj .rodata.INVSQ_LOOKUP_IDel 0x8600 268
+.rodata libfw89_codec_tremor.a floor0.c.obj .rodata.barklook 0x8368 112
+.rodata libfw89_codec_tremor.a floor1.c.obj .rodata.quant_look 0x881c 20
+.rodata libfw89_codec_tremor.a floor_lookup.c.obj .rodata.FLOOR_fromdB_LOOKUP 0xad64 1068
+.rodata libfw89_codec_tremor.a framing.c.obj .rodata.crc_lookup 0x8830 1068
+.rodata libfw89_codec_tremor.a info.c.obj .rodata.vorbis_dsp_headerin.str1 0x82c8 12
+.rodata libfw89_codec_tremor.a mdct.c.obj .rodata.bitrev 0x8c5c 20
+.rodata libfw89_codec_tremor.a mdct.c.obj .rodata.sincos_lookup0 0x9d1c 4168
+.rodata libfw89_codec_tremor.a mdct.c.obj .rodata.sincos_lookup1 0x8c70 4268
+.text end 0x900 0
+.text libfw89_audiod_vorbisdec.a dec_vorbis.c.obj .text.cb_close 0x6c 12
+.text libfw89_audiod_vorbisdec.a dec_vorbis.c.obj .text.cb_read 0x364 168
+.text libfw89_audiod_vorbisdec.a dec_vorbis.c.obj .text.cb_seek 0x0 108
+.text libfw89_audiod_vorbisdec.a dec_vorbis.c.obj .text.cb_tell 0x78 12
+.text libfw89_audiod_vorbisdec.a dec_vorbis.c.obj .text.vorbis_close 0x84 12
+.text libfw89_audiod_vorbisdec.a dec_vorbis.c.obj .text.vorbis_decode 0x40c 312
+.text libfw89_audiod_vorbisdec.a dec_vorbis.c.obj .text.vorbis_info_get 0x144 132
+.text libfw89_audiod_vorbisdec.a dec_vorbis.c.obj .text.vorbis_open 0x1c8 412
+.text libfw89_audiod_vorbisdec.a dec_vorbis.c.obj .text.vorbis_seek 0x90 180
+.text libfw89_audiod_vorbisdec.a vorbis_packets.c.obj .text.flush 0x57c 12
+.text libfw89_audiod_vorbisdec.a vorbis_packets.c.obj .text.read_frames 0x588 44
+.text libfw89_audiod_vorbisdec.a vorbis_packets.c.obj .text.stream_close 0x544 56
+.text libfw89_audiod_vorbisdec.a vorbis_packets.c.obj .text.stream_open 0x5b4 488
+.text libfw89_audiod_vorbisdec.a vorbis_packets.c.obj .text.submit 0x79c 208
