@@ -20,9 +20,6 @@ struct disk_resize {
 	unsigned count, first, n, per;
 };
 
-/* How many more empty blocks the rest of the disk needs before disk_shrink(), 0 for none, or a
- * negative errno. *USED: how many blocks have to be moved. */
-int disk_shrink_needs(const struct disk_resize *d, unsigned *used);
 int disk_shrink(const struct disk_resize *d);
 /* The blocks that come were the apps area's: they are erased here. */
 int disk_grow(const struct disk_resize *d);

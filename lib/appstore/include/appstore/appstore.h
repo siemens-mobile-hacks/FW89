@@ -283,8 +283,7 @@ int appstore_relink(struct appstore *s);
 /* Stale modules, which appstore_relink would link again, and their records' bytes in BYTES. */
 unsigned appstore_stale(const struct appstore *s, uint32_t *bytes);
 
-/* Moves live modules together so that the free space is in one piece where possible, and erases
- * what no live module uses. */
+/* Reclaims dirty erase blocks that hold no live modules. Live records stay in place. */
 int appstore_compact(struct appstore *s);
 
 /* Whether everything installed has room below LIMIT, a block boundary: an estimate from the sizes. */

@@ -2,9 +2,12 @@
 /* The apps store's record layout (appstore.c), shared with the package re-emitter (emit.c). */
 #pragma once
 
+#include <stddef.h>
 #include <stdint.h>
 
 #include "appstore/appstore.h"
+
+uint32_t appstore_crc32(uint32_t crc, const void *data, size_t len);
 
 /*
  * A record's first 1 KiB is its control region: only its state words, each in the 'A' half

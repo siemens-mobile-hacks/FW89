@@ -552,22 +552,6 @@ const char *appstore_extension(int kind) {
 
 /* --- The .pkg89 -------------------------------------------------------------------------------- */
 
-static uint32_t crc32_add(uint32_t crc, const void *p, size_t len) {
-	static uint32_t table[256];
-	if (!table[1])
-		for (uint32_t i = 0; i < 256; i++) {
-			uint32_t c = i;
-			for (int k = 0; k < 8; k++)
-				c = (c >> 1) ^ (0xEDB88320u & -(c & 1));
-			table[i] = c;
-		}
-	const uint8_t *b = p;
-	crc = ~crc;
-	while (len--)
-		crc = table[(crc ^ *b++) & 0xFF] ^ (crc >> 8);
-	return ~crc;
-}
-
 static bool same_bundle(const struct appstore_module *a, const char *bundle) {
 	return a->kind == APPSTORE_RESOURCES ? !strcmp(a->name, bundle) : !strcmp(a->bundle, bundle);
 }
@@ -676,7 +660,7 @@ static uint32_t manifest_walk(const struct appstore *s, const struct appstore_pk
 		if (buf)
 			piece(off, len, buf, base + o, line, (uint32_t)n);
 		if (crc)
-			*crc = crc32_add(*crc, line, (size_t)n);
+			*crc = appstore_crc32(*crc, line, (size_t)n);
 		o += (uint32_t)n;
 	}
 	return o;
@@ -769,7 +753,7 @@ static void sum_read(struct appstore_pkg *p, unsigned i, uint32_t a, uint32_t b,
 	uint32_t done = p->crc_done[i];
 	if (done < a || done >= b)
 		return;
-	p->crc[i] = crc32_add(p->crc[i], buf + (done - a), b - done);
+	p->crc[i] = appstore_crc32(p->crc[i], buf + (done - a), b - done);
 	p->crc_done[i] = b;
 }
 
@@ -783,7 +767,7 @@ int appstore_pkg_sum(struct appstore *s, struct appstore_pkg *p, uint32_t off, u
 			continue;
 		if (bytes) {
 			uint32_t n = size - p->crc_done[i] < len ? size - p->crc_done[i] : len;
-			p->crc[i] = crc32_add(p->crc[i], bytes + p->crc_done[i], n);
+			p->crc[i] = appstore_crc32(p->crc[i], bytes + p->crc_done[i], n);
 			p->crc_done[i] += n;
 			return 1;
 		}
@@ -793,7 +777,7 @@ int appstore_pkg_sum(struct appstore *s, struct appstore_pkg *p, uint32_t off, u
 			        len < sizeof(chunk) ? len : (uint32_t)sizeof(chunk));
 			if (!n)
 				return -EIO;
-			p->crc[i] = crc32_add(p->crc[i], chunk, n);
+			p->crc[i] = appstore_crc32(p->crc[i], chunk, n);
 			p->crc_done[i] += n;
 			len -= n;
 		}

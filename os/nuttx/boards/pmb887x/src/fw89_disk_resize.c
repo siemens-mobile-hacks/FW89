@@ -106,7 +106,9 @@ static int look(const struct disk_resize *d, unsigned i, uint8_t *buf, enum kind
 	return 0;
 }
 
-int disk_shrink_needs(const struct disk_resize *d, unsigned *used) {
+/* How many more empty blocks the rest of the disk needs before disk_shrink(), 0 for none, or a
+ * negative errno. *USED: how many blocks have to be moved. */
+static int disk_shrink_needs(const struct disk_resize *d, unsigned *used) {
 	uint8_t *buf = malloc(REGION);
 	int empty = 0, ret = buf ? 0 : -ENOMEM;
 	*used = 0;
