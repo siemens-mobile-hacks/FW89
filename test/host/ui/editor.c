@@ -65,8 +65,14 @@ static const char *hash_hint(lv_obj_t *o) {
 		lv_obj_t *c = lv_obj_get_child(o, (int32_t)i);
 		if (lv_obj_is_hidden(c))
 			continue;
-		if (lv_obj_check_type(c, &lv_label_class) && !strcmp(lv_label_get_text(c), "#"))
-			return lv_label_get_text(lv_obj_get_child(o, -1));
+		/* The keycap holds the glyph. The hint is beside the keycap. */
+		lv_obj_t *glyph = lv_obj_get_child(c, 0);
+		if (glyph && !lv_obj_is_hidden(glyph) && lv_obj_check_type(glyph, &lv_label_class) &&
+		        !strcmp(lv_label_get_text(glyph), "#")) {
+			lv_obj_t *hint = lv_obj_get_child(o, (int32_t)i + 1);
+			if (hint && !lv_obj_is_hidden(hint) && lv_obj_check_type(hint, &lv_label_class))
+				return lv_label_get_text(hint);
+		}
 		const char *found = hash_hint(c);
 		if (found)
 			return found;

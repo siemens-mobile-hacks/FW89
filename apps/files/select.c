@@ -33,9 +33,9 @@ const char *files_marked_title(struct files_folder *d, char *buf, size_t len) {
 	size_t n = strlen(buf);
 	fw89_format_size(size, sizeof(size), bytes);
 	snprintf(buf + n, len - n, " · %s", size);
-	/* Beside the list's "12/34", a narrow screen has no room for the word. */
-	if (fw89_text_width(FW89_TEXT_TITLE, buf, strlen(buf)) >
-	        fw89_ui_size(FW89_SIZE_SCREEN_W) * 3 / 4)
+	/* On compact screens leave room for the position counter and drive numbers. */
+	int width = fw89_ui_size(FW89_SIZE_SCREEN_W);
+	if (width < 200 || fw89_text_width(FW89_TEXT_TITLE, buf, strlen(buf)) > width * 3 / 4)
 		snprintf(buf, len, "%u · %s", d->marked, size);
 	return buf;
 }
