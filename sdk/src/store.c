@@ -1516,20 +1516,18 @@ static const char *module_title(const struct appstore_module *m) {
 	return manifest_title(m->manifest, m->manifest_len);
 }
 
-/* A package's friendly name: its first program's or app's, else its first module's with one. */
+/* Use the same title module as fw89pkg.py and the package exporter. */
 static const char *package_title(const char *bundle) {
-	const char *any = NULL;
-	const struct appstore_module *m;
+	const struct appstore_module *library = NULL, *m;
 	for (unsigned i = 0; (m = any_at(i)) != NULL; i++) {
 		if (m->kind == FW89_STORE_FILES || strcmp(m->bundle, bundle))
 			continue;
-		const char *t = module_title(m);
 		if (m->kind != FW89_MODULE_LIBRARY)
-			return t;
-		if (!any)
-			any = t;
+			return module_title(m);
+		if (!library || !strcmp(m->name, bundle))
+			library = m;
 	}
-	return any;
+	return library ? module_title(library) : NULL;
 }
 
 /* The icon in app M's definition, which its entry names. */
@@ -1992,10 +1990,13 @@ static int install_zip(const struct zip *z, bool inner, struct installing *in) {
 		} else if (!packed && is_module(name)) {
 			if (in->from)
 				ret = bring_libraries(data, size, z, in);
-			if (!ret)
-				ret = ends_with(name, ".bin") ? appstore_binary(in->to, data, size, in->bundle)
-				                              : appstore_install(in->to, data, size, in->bundle,
-				                                        in->msg, sizeof(in->msg));
+			if (!ret && ends_with(name, ".bin")) {
+				ret = appstore_binary(in->to, data, size, in->bundle);
+				if (ret)
+					snprintf(in->msg, sizeof(in->msg), "%s", in->to->error);
+			} else if (!ret) {
+				ret = appstore_install(in->to, data, size, in->bundle, in->msg, sizeof(in->msg));
+			}
 			if (!ret) {
 				done++;
 				snprintf(in->last, sizeof(in->last), "%s", in->to->installed);

@@ -33,8 +33,9 @@ for sources without one, from the options.
 
 A module or package may have a friendly name for the phone's lists, in English: "title"
 (FW89_TITLE or --title). The phone shows it in every language; without one, the name. A
-package's is its main module's (its first program or app, else its first module): pkg --title
-puts it there and into the package manifest.
+package uses its first program or app in package order. A library-only package uses the library
+named after the package, or the first library if none matches. pkg --title puts the title
+there and into the package manifest.
 
 A program or an app is an .elf, a library an .so. "hidden" (FW89_HIDDEN or --hidden) keeps an app
 that only other apps open out of the phone's Apps menu.
@@ -651,7 +652,20 @@ def build_pkg(args, quiet=False):
             raise Error(f'two modules named {man["name"]}')
         names.add(man['name'])
         modules.append([man, data])
-    main = next((m for m in modules if m[0]['kind'] != 'library'), modules[0] if modules else None)
+    # A package's own providers must precede their users on a sequential reader.
+    ordered = []
+    while modules:
+        pending = {m[0]['name'] for m in modules}
+        ready = [m for m in modules if not any(k in pending for k, _ in m[0]['requires'])]
+        if not ready:
+            raise Error('cyclic library requirements')
+        item = min(ready, key=lambda m: (m[0]['kind'] != 'library', m[0]['name']))
+        ordered.append(item)
+        modules.remove(item)
+    # Pick the same title module when the installed package is exported again.
+    main = next((m for m in ordered if m[0]['kind'] != 'library'), None)
+    if not main and ordered:
+        main = next((m for m in ordered if m[0]['name'] == args.name), ordered[0])
     if main and titles:
         main[1] = retitle(main[1], titles)
     elif main:
@@ -663,16 +677,6 @@ def build_pkg(args, quiet=False):
     size_at = len(lines)
     size = 0
     members = []
-    # A package's own providers must precede their users on a sequential reader.
-    ordered = []
-    while modules:
-        pending = {m[0]['name'] for m in modules}
-        ready = [m for m in modules if not any(k in pending for k, _ in m[0]['requires'])]
-        if not ready:
-            raise Error('cyclic library requirements')
-        item = min(ready, key=lambda m: (m[0]['kind'] != 'library', m[0]['name']))
-        ordered.append(item)
-        modules.remove(item)
     for man, data in ordered:
         bounds = [tuple(line.split('=', 1)) for line in limits if line.startswith('sdk-')]
         if bounds:

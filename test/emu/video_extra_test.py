@@ -100,7 +100,7 @@ def main():
         return wait(expect, start, timeout) if expect else None
 
     def term(line, expect, timeout=240):
-        found = send(f'terminal type {line}', rf'terminal\| [^\n]*({expect})[^\n]*', timeout)
+        found = send(f'terminal type {line}', rf'terminal\| {re.escape(expect)}[^\n]*', timeout)
         print(f'  {found[0] if found else "no answer"}', flush=True)
         return bool(found)
 
@@ -166,7 +166,8 @@ def main():
             play('ac3.mkv', 0, 0, 'missing', 'no-sound')
             play('hevc.mp4', MISSING, 0, 'missing', 'missing')
 
-            check(term('install /data/pkg/old.pkg89', 'made for another version of ffmpeg'), 'old: refused')
+            check(term('install /data/pkg/old.pkg89', 'ffmpeg-extra: made for another version of ffmpeg'),
+                  'old: refused')
             play('hevc.mp4', MISSING, 0, 'old')
 
             check(term('install /data/pkg/extra.pkg89', 'ffmpeg-extra installed'), 'there: installed')

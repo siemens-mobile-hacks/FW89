@@ -607,18 +607,18 @@ static uint32_t member_count(const struct appstore_pkg *p) {
 
 static const struct appstore_module *res_of(const struct appstore *s, const struct appstore_pkg *p);
 
-/* The package's main module (fw89pkg.py pkg): its first program or app, else its first module. */
+/* Match fw89pkg.py after dependency ordering, including library-only packages. */
 static const struct appstore_module *main_module(
         const struct appstore *s, const struct appstore_pkg *p) {
-	const struct appstore_module *first = NULL;
+	const struct appstore_module *library = NULL;
 	for (unsigned k = 0; k < p->nmod; k++) {
 		const struct appstore_module *m = appstore_find(s, p->mod[k]);
 		if (m && m->kind != APPSTORE_LIBRARY)
 			return m;
-		if (!first)
-			first = m;
+		if (!library || (m && !strcmp(m->name, p->bundle)))
+			library = m;
 	}
-	return first;
+	return library;
 }
 
 /* The package's manifest (fw89pkg.py pkg), a line at a time: its bytes that fall in [OFF,

@@ -240,10 +240,11 @@ instead: `FW89_TITLE("Counter")` in the sources (`fw89/package.h`), or `--title 
 `fw89pkg.py elf`. Titles are English and shown as they are in every UI language; there are no
 translated titles. Settings → Apps, the Apps menu, Files' install and uninstall questions and its
 Info show the title, else the id; the terminal, the logs and `/app` keep the ids. A title is one
-line of 1–95 bytes of UTF-8. A package's title is its main module's (its first program or app,
-else its first module): `pkg --title` writes it there and into the package's `manifest` as a
-`title=` line; without `--title`, `pkg` copies the main module's. A module or package without one
-shows its id.
+line of 1–95 bytes of UTF-8. A package takes its title from the first program or app in package
+order. A library-only package uses the library named after the package, or the first library
+if none matches. `pkg --title` sets the title on that module and in the package manifest.
+Without `--title`, `pkg` copies the module's title. A module or package without a title shows
+its id.
 
 ## App store metadata
 

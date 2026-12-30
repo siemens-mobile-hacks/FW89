@@ -9,15 +9,15 @@ for a lone module:
   sum:      "fw89 card sum" of it, and /app/packages/<name>.pkg89 is there for every package;
   files:    Files copies it to the phone (Copy, the Phone drive, Copy here): the copy's sum is
             the same;
-  obex:     sieobex pulls it from the Apps folder: the same bytes, and its modules' regions,
-            manifest, imports and exports are the build output's (test_appstore.py's check); an
-            lone module's /app/packages/<name>.pkg89 holds the same module;
+  obex:     sieobex pulls it from the Apps folder. Standalone ELF files match the build
+            (test_appstore.py's check). ZIPs contain the linked modules from the factory
+            flash and the build's resources, including the ZIP of each standalone module.
   again:    Files uninstalls it (its head's program or library in /app) and installs the copy
             (from /data);
   runs:     an app opens from /app ("ui: <id> loaded") and closes; codecs decodes the Vorbis
             sound (audiod's Tremor) to the PCM it gave before; ffmpeg and the video engine play the clip;
             the Java VM runs HelloCLDC to its end; the CJK font opens again.
-No assertion or unclaimed fault. The log is kept as build/check/reemit-<board>/serial.log.
+No assertion or unclaimed fault. The log is kept as build/check/reemit-<name>/serial.log.
 
 On the S66 (the clean phone’s /data has under 0.5 MB
 free) the Apps folder is read over OBEX only: every package pulled is the build's.
@@ -25,7 +25,7 @@ free) the Apps folder is read over OBEX only: every package pulled is the build'
   test/emu/reemit_test.py --board el71|s75|s66 [--name NAME] [--no-build]
 """
 import argparse
-import io
+import struct
 import os
 import re
 import shutil
@@ -45,6 +45,7 @@ sys.path[:0] = [str(Path(__file__).resolve().parent), str(ROOT / 'tools'), str(R
 from key_log import QEMU_KEYS  # noqa: E402
 import elf32  # noqa: E402
 import image_files  # noqa: E402
+import fw89pkg  # noqa: E402
 from test_appstore import AppStore  # noqa: E402
 
 ANSI = re.compile(r'\x1b\[[0-9;]*m')
@@ -54,25 +55,57 @@ SIEOBEX = Path(os.environ.get('FW89_SIEOBEX', '/workspace/sieobex')) / 'dist/ind
 
 
 def modules(path):
-    """[(name, elf bytes)] of a package file."""
-    data = path.read_bytes()
-    if data[:4] != b'PK\x03\x04':
-        return [(path.stem, data)]
-    with zipfile.ZipFile(io.BytesIO(data)) as z:
-        return [(Path(n).stem, z.read(n)) for n in z.namelist() if n.endswith(('.elf', '.so'))]
+    """[(name, module bytes)] of a package or standalone ELF."""
+    if path.suffix != '.pkg89':
+        return [(path.stem, path.read_bytes())]
+    with zipfile.ZipFile(path) as z:
+        return [(Path(n).stem, z.read(n)) for n in fw89pkg.package_manifest(z.read('manifest'))['bin']]
 
 
-def same_manifest(built, again):
-    """The same lines, but for size=: the build estimates it, the phone gives what the package takes."""
-    a, b = (m.decode().splitlines() for m in (built, again))
-    sizes = [int(next(x for x in m if x.startswith('size='))[5:]) for m in (a, b)]
-    return ([x for x in a if not x.startswith('size=')] == [x for x in b if not x.startswith('size=')]
-            and abs(sizes[0] - sizes[1]) <= max(16384, sizes[0] // 32))
+def check_package(built, exported, factory):
+    """A disk ZIP exports records linked at their actual addresses, without streaming metadata."""
+    with zipfile.ZipFile(exported) as z:
+        m = fw89pkg.package_manifest(z.read('manifest'))
+        assert m['name'] == built.stem, m
+        assert z.namelist() == ['manifest', *m['bin'], *('share/' + n for n in m['res'])], z.namelist()
+        assert m['bin'] == [f'modules/{name}.bin' for name, _ in modules(built)], m['bin']
+        for n in m['bin']:
+            data = z.read(n)
+            info, _, _ = fw89pkg.binary_info(data, built.stem)
+            assert info['name'] == Path(n).stem, n
+            offset = struct.unpack_from('<I', data)[0] - 0xa0000000
+            assert 0 <= offset < len(factory) - 1280, n
+            h = struct.unpack_from('<49I', factory, offset + 1032)
+            code, veneers = offset + h[13], offset + h[13] + h[18]
+            # The binary puts a copy of the import veneers before the code (fw89pkg.prelink).
+            expected = (factory[offset+1024:code] + factory[veneers:veneers+8*h[19]]
+                        + factory[code:offset+h[2]])
+            assert data[4:] == expected, n
+        if built.suffix == '.pkg89':
+            with zipfile.ZipFile(built) as original:
+                b = fw89pkg.package_manifest(original.read('manifest'))
+                for key in ('version', 'title', 'res'):
+                    assert m.get(key) == b.get(key), key
+                assert abs(int(b['size']) - int(m['size'])) <= max(16384, int(b['size']) // 32), 'size'
+                for name in m['res']:
+                    assert z.read('share/' + name) == original.read('share/' + name), name
 
 
 def kind(elf):
+    if elf[4:12] == b'FW89APP3':
+        return fw89pkg.binary_info(elf)[0]['kind']
     man = elf32.Elf(elf).section('.fw89.manifest')
     return dict(x.split('=', 1) for x in man.data.decode().split('\0') if '=' in x).get('kind')
+
+
+def contents(path):
+    """The stable files in /app. A ZIP's addresses and installation sequence can change."""
+    for name, data in modules(path):
+        yield f'/app/lib/{name}.so' if kind(data) == 'library' else f'/app/bin/{name}.elf'
+    if path.suffix == '.pkg89':
+        with zipfile.ZipFile(path) as z:
+            for n in fw89pkg.package_manifest(z.read('manifest'))['res']:
+                yield f'/app/share/{path.stem}/{n}'
 
 
 def head_dir(path):
@@ -94,7 +127,9 @@ def main():
     p.add_argument('--no-build', action='store_true')
     a = p.parse_args()
     board, name = a.board, a.name or f'reemit-{a.board}'
-    out = ROOT / 'build/check' / f'reemit-{board}'
+    if not re.fullmatch(r'[A-Za-z0-9_-]+', name):
+        p.error('invalid emulator name')
+    out = ROOT / 'build/check' / f'reemit-{name}'
     shutil.rmtree(out, ignore_errors=True)
     out.mkdir(parents=True)
     run_dir = ROOT / 'build/run' / name
@@ -197,18 +232,12 @@ def main():
                       f'obex: {f.name} pulled, {len(got)} bytes, as /app has it '
                       f'{said[-120:] if not ok else ""}')
                 try:
-                    for (n, orig), (n2, again) in zip(modules(f), modules(pulled / f.name),
-                                                      strict=True):
-                        tc.same_module(orig, again)
                     if f.suffix == '.pkg89':
-                        with zipfile.ZipFile(f) as z1, zipfile.ZipFile(pulled / f.name) as z2:
-                            for n in z1.namelist():
-                                if n == 'manifest':
-                                    assert same_manifest(z1.read(n), z2.read(n)), n
-                                elif not n.endswith(('.elf', '.so')):
-                                    assert z1.read(n) == z2.read(n), n
+                        check_package(f, pulled / f.name, factory)
+                    else:
+                        tc.same_module(f.read_bytes(), got)
                     check(True, f'obex: {f.name} has the build\'s modules and files')
-                except (AssertionError, ValueError, zipfile.BadZipFile) as e:
+                except (AssertionError, ValueError, KeyError, fw89pkg.Error, zipfile.BadZipFile) as e:
                     check(False, f'obex: {f.name} is the build\'s: {str(e)[:300]}')
                 if f.suffix == '.pkg89':
                     continue
@@ -216,10 +245,9 @@ def main():
                 ok, said = sieobex('pull', f'/Apps/packages/{pkg.name}', pkg)
                 try:
                     check(ok, f'obex: /Apps/packages/{pkg.name} pulled {said[-120:] if not ok else ""}')
-                    (n, again), = modules(pkg)
-                    tc.same_module(f.read_bytes(), again)
-                    check(n == f.stem, f'obex: /Apps/packages/{pkg.name} holds {f.name}')
-                except (AssertionError, ValueError, zipfile.BadZipFile) as e:
+                    check_package(f, pkg, factory)
+                    check(True, f'obex: /Apps/packages/{pkg.name} holds {f.name}')
+                except (AssertionError, ValueError, KeyError, fw89pkg.Error, zipfile.BadZipFile) as e:
                     check(False, f'obex: /Apps/packages/{pkg.name} holds {f.name}: {str(e)[:300]}')
         finally:
             sieobex('disconnect')
@@ -249,6 +277,7 @@ def main():
         if not run([PY, 'tools/fw89.py', 'flash', '--board', board, '--out', flash] +
                    (['--data-dir', data, '--no-samples'] if sgold2 else [])):
             sys.exit(f'FAIL {board}: reemit: the flash failed')
+        factory = flash.read_bytes()
         emu('start', name, '--device', f'siemens-{board}', '--flash', flash, '--serial', '--rw',
             '--sim', 'none')
         try:
@@ -279,6 +308,13 @@ def main():
                     if f.suffix != '.pkg89':
                         check(card_sum(f'/app/packages/{f.stem}.pkg89', 120) is not None,
                               f'sum: /app/packages has {f.stem}.pkg89')
+
+                stable = {}
+                for f in pkgs:
+                    if f.suffix == '.pkg89' and f.name in where:
+                        for path in contents(f):
+                            stable[path] = card_sum(path, 120)
+                            check(stable[path] is not None, f'sum: {path} is readable')
 
                 # Files copies each to the phone.
                 for f in pkgs:
@@ -326,8 +362,14 @@ def main():
                     check(bool(wait(rf'store: {head} installed', start, 300)),
                           f'again: Files installs /data/{f.name}')
                     time.sleep(1)
-                    check(card_sum(f'/app/{where[f.name]}/{f.name}', 120) == sums[f.name],
-                          f'again: /app/{where[f.name]}/{f.name} is the same file again')
+                    path = f'/app/{where[f.name]}/{f.name}'
+                    if f.suffix == '.pkg89':
+                        exported = card_sum(path, 120)
+                        check(exported and exported[0] == sums[f.name][0], f'again: {path} has the same size')
+                        for member in contents(f):
+                            check(card_sum(member, 120) == stable[member], f'again: {member} is unchanged')
+                    else:
+                        check(card_sum(path, 120) == sums[f.name], f'again: {path} is the same file again')
                     if head == 'ffmpeg':
                         start = mark()
                         send('fw89 files option /data/video.pkg89 files.install_package',

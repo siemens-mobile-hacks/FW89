@@ -1425,7 +1425,8 @@ static int imports(struct appstore *s, struct appstore_module *m, struct build *
 		int r = resolve(b, name, provider, &sym);
 		if (r == -ENOENT) {
 			snprintf(m->missing, sizeof(m->missing), "%s", name);
-			return fail(s, -ENOENT, "%s: %s no longer exports %s", m->name, provider, name);
+			return fail(s, -ENOENT, "made for another version of %s, which has no %s", provider,
+			        name);
 		}
 		if (r)
 			return fail(s, r, "%s: can't resolve %s", m->name, name);
@@ -2160,6 +2161,7 @@ int appstore_bin_info(const void *bin, size_t len, struct appstore_part *p, cons
 }
 
 int appstore_binary(struct appstore *s, const void *bin, size_t len, const char *bundle) {
+	s->error[0] = 0;
 	struct appstore_part part;
 	int ret = appstore_bin_info(bin, len, &part, NULL, NULL);
 	if (ret || strcmp(part.bundle, bundle))

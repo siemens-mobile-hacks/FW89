@@ -538,6 +538,13 @@ class AppStore(unittest.TestCase):
         out = self.ok(img, 'install', extra('b'), ',', 'list', host=True)
         self.assertIn('made for another version of base, which has no build_b', out)
         self.assertEqual(modules(out), [('base', '1.0', 'ready'), ('mid', '1.0', 'ready')])
+        pkg = self.tmp / 'addon.pkg89'
+        self.fw89pkg('pkg', '-o', pkg, '--name', 'mid', '--version', '1.0', extra('b'))
+        with zipfile.ZipFile(pkg) as z:
+            binary = z.extract('modules/mid.bin', self.tmp)
+        out = self.ok(img, 'install', binary, 'mid', ',', 'list', host=True)
+        self.assertIn('made for another version of base, which has no build_b', out)
+        self.assertEqual(modules(out), [('base', '1.0', 'ready'), ('mid', '1.0', 'ready')])
         out = self.ok(img, 'install', base('b'), ',', 'relink', ',', 'list', host=True)
         self.assertEqual(modules(out), [('base', '1.0', 'ready'),
                                         ('mid', '1.0', 'needs rebuild build_a')])
@@ -1178,6 +1185,22 @@ class AppStore(unittest.TestCase):
                              self.relocs(), check=False)
             self.assertNotEqual(p.returncode, 0)
             self.assertIn(why, p.stderr)
+
+    def test_library_package_title(self):
+        """Dependency order puts a different library before the one named for the package."""
+        def library(name, title):
+            return self.build(name, 'chain.c', defines=[f'-DLIB="{name}"', '-DVER="1.0"', f'-DFN={name}_fn'],
+                              opts=['--title', title])
+
+        first = library('a_helper', 'Helper')
+        main = library('suite', 'Library suite')
+        built, exported = (self.tmp / f'{name}.pkg89' for name in ('built', 'exported'))
+        self.fw89pkg('pkg', '-o', built, '--name', 'suite', '--version', '1.0', first, main)
+        self.ok(self.image('library-title'), 'install', first, 'suite', ',', 'install', main, 'suite',
+                ',', 'emit', 'suite', exported, host=True)
+        for path in (built, exported):
+            with zipfile.ZipFile(path) as z:
+                self.assertIn(b'\ntitle=Library suite\n', z.read('manifest'))
 
     def test_titles(self):
         """Friendly names (FW89_TITLE, --title), English only: checked by fw89pkg.py, the main
