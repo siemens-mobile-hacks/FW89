@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: MIT */
-/* The SGOLD PMIC's light and microphone (hal/src/i2c/sgold_light.c) on a D1094 behind a fake I2C block
- * whose transfers can fail: neither may leave the other's supply bit in register 07 wrong. */
+/* The SGOLD PMIC (hal/src/i2c/sgold_light.c) on a D1094 behind a fake I2C block.
+ * Light and microphone share register 07. POWER uses its own three-byte transfer. */
 #define FW89_REGS_PMB8875
 #include <assert.h>
 #include <errno.h>
@@ -25,10 +25,12 @@ static int refuse[256]; /* transfers of a register to refuse; -1: all */
 static unsigned int writes[256], writes_seen;
 static uint8_t rf_writes[16][2];
 static unsigned int rf_count;
+static uint32_t power_clear[2];
+static unsigned int power_clears;
 
-/* One transfer: the register's address, then a value, or the read address and the value back. */
+/* Ordinary transfers send the register address first. POWER sends the address and value together. */
 static uint32_t rtb = SENTINEL, whb, syscon, other[4];
-static enum { IDLE, ADDRESSED, READING, DONE } state;
+static enum { IDLE, ADDRESSED, READING, DONE, POWER } state;
 static bool bad;
 static uint8_t at;
 
@@ -44,10 +46,17 @@ static bool refused(void) {
 static void settle(void) {
 	if (whb & I2C_WHBSYSCON_CLRBUM)
 		state = IDLE;
+	if (state == POWER && (whb & (I2C_WHBSYSCON_CLRIRQD | I2C_WHBSYSCON_CLRIRQE))) {
+		assert(power_clears < 2);
+		power_clear[power_clears++] = whb;
+	}
 	whb &= I2C_WHBSYSCON_SETRSC;
 	if (rtb == SENTINEL)
 		return;
-	if (state != ADDRESSED) {
+	if (rtb == 0x00140e62) {
+		state = POWER;
+		bad = false;
+	} else if (state != ADDRESSED) {
 		at = (uint8_t)(rtb >> 8);
 		bad = refused();
 		state = ADDRESSED;
@@ -77,7 +86,9 @@ volatile uint32_t *fake_mmio32(uint32_t addr) {
 	switch (addr - I2C_BASE) {
 		case 0x10:
 			syscon = I2C_SYSCON_MOD_MASTER;
-			if (state != IDLE)
+			if (state == POWER)
+				syscon |= I2C_SYSCON_IRQD | (3u << I2C_SYSCON_CO_SHIFT);
+			else if (state != IDLE)
 				syscon |= I2C_SYSCON_IRQD | (state == ADDRESSED ? 2u : 1u) << I2C_SYSCON_CO_SHIFT;
 			if (bad && state != IDLE)
 				syscon |= I2C_SYSCON_LRB;
@@ -273,6 +284,12 @@ int main(void) {
 	assert(hal_sgold_pmic_read(HAL_SGOLD_PMIC_TURNOFF, &now) && now == 0);
 	refuse[HAL_SGOLD_PMIC_TURNOFF] = -1;
 	assert(!hal_sgold_pmic_read(HAL_SGOLD_PMIC_TURNOFF, &now));
+
+	/* S66 stock A1131D30 then A1131D3C (doc/hw/pmic-stock-writes.md). */
+	reg[0] = 0xfc;
+	assert(hal_sgold_power_off());
+	assert(power_clears == 2 && power_clear[0] == I2C_WHBSYSCON_CLRIRQD &&
+	        power_clear[1] == I2C_WHBSYSCON_CLRIRQE);
 	puts("PASS");
 	return 0;
 }

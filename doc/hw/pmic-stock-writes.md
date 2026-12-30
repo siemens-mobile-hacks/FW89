@@ -186,8 +186,9 @@ shadow and passes the whole byte to `pasic_write_reg` A10BEB70 for register 0E. 
 `i2c_write_polled` A1131C48 (from A10BEBAC) instead of queueing through `i2c_post`. That
 function is the transfer above. It loads RTB with value, register and device in one word
 and selects CI=3. After IRQD it reads the count. It requests CLRBUM and waits for BB to
-clear or IRQE only while BB is set, the same completion as A09708AC–A09708F0 ("S66 STOP
-when the bus is already idle"). Then it clears IRQE and IRQD and releases the controller.
+clear or IRQE only while BB is set, as in A09708AC–A09708F0 ("S66 STOP
+when the bus is already idle"). The three-byte write clears IRQD before IRQE
+(A1131D30, then A1131D3C) and releases the controller.
 Only one other site calls it (A1131FCC).
 
 Traces with End held 7.2 s at the idle screen (`--sim virtual`, `--trace-io PMIC`): the S66 (kit

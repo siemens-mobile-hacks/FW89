@@ -14,8 +14,14 @@ from these display measurements; charging is in [sgold-s66-charging.md](sgold-s6
 
 * A105AEF8–A105AF48 clears DISR in the PMB8875 ADC clock control at F4C00000,
   sets 0114 (RMC 1, SPEN and SBWE) and sets K 4 / L 13 at +40. The bandgap
-  switch (+14 bit 1, A0AEF7B0–B8) comes before ADCON (+18 bit 29) and a
-  150 µs wait. A105AF4C–54 clears ADCON on shutdown.
+  switch (+14 bit 1, A0AEF7A0–BC) comes before ADCON (+18 bit 29) and a
+  150 µs wait. A13A72DC–F4 also sets bit 1 in the halfword of bandgap users
+  at A86CD4D0. On shutdown A105AF4C–64 clears ADCON first, then
+  A13A72F8–A13A7308 drops the ADC's user bit. A1076628–44 clears the
+  bandgap switch only if the user halfword is now zero. Finally A1257AA0
+  clears the ADC's sleep veto (bit 26, [sgold-sleep.md](sgold-sleep.md) fact 4).
+  FW89 disables ADCON after each sample and releases the bandgap if the
+  sample powered it up. The same release runs when a sample times out.
 * A105B010–38 selects the multiplexer and buffer. A0AB983C–5C waits 40 µs,
   starts a conversion (A105AED4–E4) and waits for BUSY (+1C bit 30) to
   clear. A105AF84 reads DATA0 (+20). In the ADC trace the first single

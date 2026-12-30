@@ -563,8 +563,8 @@ bool hal_sgold_power_off(void) {
 			phase = "stop";
 			ok = s66_stop();
 		}
-		I2C_WHBSYSCON = I2C_WHBSYSCON_CLRIRQE;
 		I2C_WHBSYSCON = I2C_WHBSYSCON_CLRIRQD;
+		I2C_WHBSYSCON = I2C_WHBSYSCON_CLRIRQE;
 	}
 	if (!ok) {
 		uint32_t status = I2C_SYSCON;
