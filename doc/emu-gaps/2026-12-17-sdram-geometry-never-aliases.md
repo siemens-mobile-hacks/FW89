@@ -1,6 +1,6 @@
 # The SDRAM accepts any SDRMCON geometry and timing and never folds an address
 
-- Phones: all (seen on the s66)
+- Phones: all (seen on the S66, CX70 and S65)
 - Status: open, reproduced on 5ce5b26bc7 (QEMU 09e814446e, hwdb 6f8befb559)
 
 ## What happens
@@ -52,6 +52,28 @@ The serial log reports `board=sgold` and `ram=16M`, followed by `detected-generi
 `ram probed`. After `boot: fiq stack set, nx_start`, it reports `Assertion failed : at file:
 mm_heap/mm_malloc.c:267 task: Idle_Task`. The player never starts.
 
+The same assertion stops `sgold-format-unread` before the storage setup screen. It also renames
+the S66 to `X66` and uses the same build and stock base.
+
+```sh
+PATH="$PWD/.venv/bin:$PATH" python3 test/emu/sgold_format.py \
+    --board s66 --name sdram-gap-unread --no-build --unread
+```
+
+For the `sgold-boards` cases, set `FW89_SGOLD_DUMPS` to directories with stock dumps of the CX70,
+S65 and CX75. The test renames copies to `X65`, `Y65` and `Z75`, respectively, and boots them on
+their original emulator devices.
+
+```sh
+PATH="$PWD/.venv/bin:$PATH" python3 test/emu/sgold_boards.py \
+    --board s66 --name sdram-gap-boards --no-build --only CX70,S65,X65,Y65,Z75
+```
+
+The `X65` and `Y65` boots report `board=sgold`, `ram=16M` and `ram probed`, then hit the same
+`mm_malloc` assertion in `Idle_Task`. Both use the 8 MiB R65 SDRAM model. The recognised CX70 and
+S65 boots report `ram=8M` and reach the UI. `Z75` also reaches the UI with `ram=16M` because the
+CX75's Sirius model has 16 MiB of backing RAM.
+
 ## Effect on FW89
 
 FW89 runs the stock's probe and takes type 81 or 82 (`hal/src/boot/ebu.c`, `hal_sgold_start` and
@@ -61,6 +83,4 @@ the heap. A generic boot uses the measured size via `hal_sgold_ram_probed`. In t
 just below that limit, past the end of the RAM at `0xA8800000`. `mm_malloc` asserts when it tries
 to read the guard after the initial free block.
 
-`sgold-format-unread` also renames the S66 to `X66`. In `sgold-boards`, the generic `X65` (CX70)
-and `Y65` (S65) cases also use the 8 MiB R65 model. The `Z75` (CX75) case has 16 MiB of backing
-RAM in the Sirius model. The host test `test_s66_sdram` checks the folding case with a fake SDRAM.
+The host test `test_s66_sdram` checks the folding case with a fake SDRAM.

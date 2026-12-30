@@ -117,6 +117,7 @@ bt_opted() {
 	return 1
 }
 TREE=$(basename "$PWD")
+EMU_RUN_DIR="$(pwd -P)/build/run"
 # The relay between the Osmocom cells and the phones speaks one version of the emulator's radio
 # protocol: the one next to the emulator the tests run (tools/emu/emu.py). With another the phones
 # hear no cell.
@@ -137,7 +138,8 @@ declare -A DESCRIPTION=(
 # One line each:  emu_test NAME BOARDS PATTERN SCRIPT [ARGS...]
 # On each board of BOARDS ('el71 s75 s68' or some) whose fullflash is set, the tier runs
 #   python3 SCRIPT ARGS... --board BOARD --name <tree>-NAME-BOARD
-# with its output in build/check-emu-BOARD-NAME.log, and once every test has run it prints the
+# with long instance names shortened to fit the socket path. Its output goes in
+# build/check-emu-BOARD-NAME.log, and once every test has run it prints the
 # lines of each log that match PATTERN (grep -E), in this table's order. The tests run in
 # parallel after emu_prepare (below) has built what they share, so a test
 #   - builds nothing shared: it takes --no-build (while the tests run, FW89_CHECK_PARALLEL is set
@@ -1692,6 +1694,7 @@ emu_test() {
 		esac
 	done
 	local name=$1 boards=$2 pattern=$3 board part
+	local LC_ALL=C # Measure socket paths in bytes, as tools/emu/emu.py does.
 	shift 3
 	if [ -n "$TESTS" ]; then
 		[[ " $TESTS " == *" $name "* ]] || return 0
@@ -1710,7 +1713,16 @@ emu_test() {
 				id=$name-$part
 				args=(--part "$part")
 			fi
-			local instance="$TREE-$id-$board" label
+			local instance="$TREE-$id-$board" label checksum short_instance
+			local socket_path="$EMU_RUN_DIR/$instance/serial-in.sock"
+			# Test drivers can append suffixes such as -el71-20000-stock.
+			if ((${#socket_path} + 17 > 107)); then
+				checksum=$(cksum <<< "$instance")
+				printf -v short_instance '%s--%08x-%s' "$TREE" "${checksum%% *}" "$board"
+				if ((${#short_instance} < ${#instance})); then
+					instance=$short_instance
+				fi
+			fi
 			label=$(emu_label "$board" "$name" "$part")
 			local owner="$BASHPID-$RANDOM-$RANDOM"
 			local cmd=(env "FW89_CHECK_RUN=$owner" python3 "$@" "${args[@]}" --board "$board" --name "$instance")

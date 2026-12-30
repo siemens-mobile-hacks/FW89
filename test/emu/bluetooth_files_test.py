@@ -798,7 +798,7 @@ def receive_files(phone, keys, pc, page):
     listing = phone.log.read_bytes()[start:].decode('utf-8', 'replace')
     for want in ('From PC.bin', 'From PC (2).bin', 'Ещё.bin', 'Beside.bin'):
         assert want in listing, listing
-    assert 'receiving.part' not in listing
+    assert '.fw89-receiving-' not in listing
     print('PASS the files are in', folder)
 
 

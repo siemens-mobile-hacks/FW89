@@ -2,7 +2,12 @@
 /* A peer that uses one service and sends a file beside it, against link.c's own channels. */
 #include "link.c"
 
+#include <storaged/storaged.h>
+
 void storaged_files_changed(void) {}
+void storaged_get(struct storaged_card *card) {
+	*card = (struct storaged_card){.state = STORAGED_MOUNTED};
+}
 
 #include "inbox.h"
 #include "sbc_encoder.h"
@@ -1333,7 +1338,7 @@ int main(void) {
 	open_channel(l, 3, 0x50, 1);
 	start_file(l, 1);
 	close_channel(l, 0x50, 1);
-	assert(!l->rf && access("link-card/Bluetooth/receiving.part", F_OK));
+	assert(!l->rf && !rmdir("link-card/Bluetooth"));
 	free(l);
 
 	avdtp_reset();

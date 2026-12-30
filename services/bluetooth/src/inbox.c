@@ -2,6 +2,7 @@
 #include "inbox.h"
 #include <bluetooth/service.h>
 #include <obex/packet.h>
+#include <storaged/storaged.h>
 #include <errno.h>
 #include <fcntl.h>
 #include <stdbool.h>
@@ -23,13 +24,27 @@
 
 enum { NAME_BYTES = 120, KEEP_FREE = 64 << 10, CHECK_EVERY = 32 << 10 };
 
+/* The worker remembers interrupted transfers across a card pull, without allocating
+ * more memory if cards are swapped repeatedly or a damaged volume refuses unlinks. */
+#define PART_SUFFIX "/.fw89-receiving-%u.part"
+enum { MAX_DISCARDED = 8 };
+static struct partial {
+	uint32_t card_id;
+	unsigned number;
+} discarded[MAX_DISCARDED];
+static unsigned n_discarded, part_number;
+
 struct inbox {
 	int fd;
 	bool named, failed;
 	bool cancelled; /* by the user: until the peer's session ends */
 	uint32_t length, got, checked;
 	char name[NAME_BYTES + 1];
-	char dir[32], part[56], path[NAME_BYTES + 48];
+	char dir[32], path[NAME_BYTES + 48];
+	struct partial part;
+	char staging[64];
+	bool on_card;
+	uint32_t generation;
 };
 
 struct inbox *inbox_open(void) {
@@ -40,14 +55,53 @@ struct inbox *inbox_open(void) {
 	return b;
 }
 
+/* A pulled card may still have a directory entry for a failed transfer. Retry only the
+ * paths this worker created, on the card they belong to, before receiving another file. */
+static void reap_partials(const struct storaged_card *card) {
+	for (unsigned i = 0; i < n_discarded;) {
+		if (discarded[i].card_id == card->id) {
+			char path[64];
+			snprintf(path, sizeof(path), INBOX_CARD "/Bluetooth" PART_SUFFIX,
+			        discarded[i].number);
+			if (!unlink(path) || errno == ENOENT) {
+				discarded[i] = discarded[--n_discarded];
+				continue;
+			}
+		}
+		i++;
+	}
+}
+
+static bool same_mount(const struct inbox *b) {
+	if (!b->on_card)
+		return true;
+	struct storaged_card card;
+	storaged_get(&card);
+	return card.state == STORAGED_MOUNTED && card.generation == b->generation &&
+	       card.id == b->part.card_id;
+}
+
+static void discard_part(struct inbox *b) {
+	if (b->fd >= 0) {
+		close(b->fd);
+		b->fd = -1;
+	}
+	if (same_mount(b) && (!unlink(b->staging) || errno == ENOENT))
+		return;
+	if (b->on_card) {
+		if (n_discarded == MAX_DISCARDED) {
+			--n_discarded;
+			memmove(discarded, discarded + 1, n_discarded * sizeof(*discarded));
+		}
+		discarded[n_discarded++] = b->part;
+	}
+}
+
 /* A file that never started is told of only if the phone couldn't take it. */
 static void drop(struct inbox *b, int why) {
 	bool begun = b->fd >= 0;
-	if (begun) {
-		close(b->fd);
-		unlink(b->part);
-		b->fd = -1;
-	}
+	if (begun)
+		discard_part(b);
 	if (begun || why == BT_INBOX_NO_SPACE || why == BT_INBOX_UNSAVED)
 		bt_inbox_end(b->name, why);
 	b->named = b->failed = false;
@@ -124,7 +178,14 @@ static int free_path(struct inbox *b) {
 }
 
 /* Starts the file on ROOT: 0, or the answer that refuses it. */
-static uint8_t start_on(struct inbox *b, const char *root) {
+static uint8_t start_on(struct inbox *b, const char *root, bool on_card) {
+	struct storaged_card card = {0};
+	if (on_card) {
+		storaged_get(&card);
+		if (card.state != STORAGED_MOUNTED)
+			return OBEX_RSP_UNAVAILABLE;
+		reap_partials(&card);
+	}
 	struct statfs st;
 	if (statfs(root, &st) || !st.f_blocks)
 		return OBEX_RSP_UNAVAILABLE;
@@ -133,22 +194,21 @@ static uint8_t start_on(struct inbox *b, const char *root) {
 	snprintf(b->dir, sizeof(b->dir), "%s/Bluetooth", root);
 	if (mkdir(b->dir, 0755) && errno != EEXIST)
 		return OBEX_RSP_UNAVAILABLE;
-	/* An incoming file can itself be named receiving.part. Only unlink files we created. */
-	for (unsigned i = 1; i < 1000; ++i) {
-		if (i == 1)
-			snprintf(b->part, sizeof(b->part), "%s/receiving.part", b->dir);
-		else
-			snprintf(b->part, sizeof(b->part), "%s/receiving-%u.part", b->dir, i);
-		b->fd = open(b->part, O_WRONLY | O_CREAT | O_EXCL, 0644);
+	/* A received name cannot begin with a dot. Each part still needs exclusive creation:
+	 * another application may have used the name, or a previous boot may have left it. */
+	for (unsigned i = 0; i < 1000; i++) {
+		snprintf(b->staging, sizeof(b->staging), "%s" PART_SUFFIX, b->dir, ++part_number);
+		b->fd = open(b->staging, O_WRONLY | O_CREAT | O_EXCL, 0644);
 		if (b->fd >= 0 || errno != EEXIST)
 			break;
 	}
 	if (b->fd < 0)
 		return OBEX_RSP_UNAVAILABLE;
+	b->part = (struct partial){card.id, part_number};
+	b->generation = card.generation;
+	b->on_card = on_card;
 	if (free_path(b)) {
-		close(b->fd);
-		b->fd = -1;
-		unlink(b->part);
+		discard_part(b);
 		return OBEX_RSP_CONFLICT;
 	}
 	bt_inbox_start(b->name, b->length);
@@ -158,8 +218,8 @@ static uint8_t start_on(struct inbox *b, const char *root) {
 static uint8_t start(struct inbox *b) {
 	if (!b->named)
 		strcpy(b->name, "file");
-	uint8_t rsp = start_on(b, INBOX_CARD);
-	return rsp ? start_on(b, INBOX_PHONE) : 0;
+	uint8_t rsp = start_on(b, INBOX_CARD, true);
+	return rsp ? start_on(b, INBOX_PHONE, false) : 0;
 }
 
 static uint8_t body(struct inbox *b, const uint8_t *p, size_t n) {
@@ -190,8 +250,8 @@ static uint8_t finish(struct inbox *b) {
 	rc |= close(b->fd);
 	b->fd = -1;
 	/* The name may have been taken since: look again. */
-	if (rc || free_path(b) || rename(b->part, b->path)) {
-		unlink(b->part);
+	if (rc || !same_mount(b) || free_path(b) || rename(b->staging, b->path)) {
+		discard_part(b);
 		return OBEX_RSP_INTERNAL;
 	}
 	printf("bluetooth: received %u bytes\n", (unsigned)b->got);

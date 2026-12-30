@@ -131,9 +131,10 @@ device class, without which senders leave the phone out.
 - A device that is allowed another service (network, read-only files, audio, gamepad) can send files
   too, also while it uses that service. This doesn't change the saved service.
 - Files go to `Bluetooth` on the memory card, or on the phone without one. A name that exists gets
-  " (2)"; nothing is replaced. The file has the name `receiving.part` until it is complete, and an
-  interrupted one is deleted, also when the sender starts another file without ending it. It stops
-  when under 64 KiB would stay free.
+  " (2)". Incomplete files use temporary names beginning with `.fw89-receiving-`. When the
+  sender interrupts a transfer or starts another file, the phone removes the partial file. If the
+  card was pulled, the phone retries cleanup on the next receive on that card. It remembers up to
+  eight interrupted files until shutdown. The transfer stops when under 64 KiB would stay free.
 - A progress shows a file that takes more than a moment, and a notice that stays until it is read says
   what came and opens it; another says what didn't arrive and why
   ([ui/README.md](ui/README.md#receiving-files)). Received programs are neither started nor

@@ -146,6 +146,8 @@ def first_start(name, board, log, press, a, out):
         need(log, rb"data: /data /cache /config the phone's FFS", 0, 'the stock FFS did not mount', 5)
     need(log, ASKED, 0, 'the UI did not ask about /cache', 90)
     shot(name, board, 'found', a.update_goldens, out)
+    if b'input: END held at start' in log():
+        need(log, rb'input: END released', 0, 'the startup END hold did not release', 20)
     at = len(log())
     press('end')
     need(log, LATER, at, 'END (Not now) was not logged', 20)

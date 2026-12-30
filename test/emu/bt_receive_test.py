@@ -359,7 +359,7 @@ class Test:
         emu.phone_sleep(self.name, 1)
         assert self.state() == 'home', self.state()
         # Gone at once, though the sender hasn't asked yet.
-        assert 'receiving.part' not in self.listing()
+        assert '.fw89-receiving-' not in self.listing()
         self.pc.hold(None)
         assert push.result() == FORBIDDEN
         assert self.pc.push('Next.txt', b'x') == FORBIDDEN, 'the rest of the batch'
@@ -402,7 +402,7 @@ class Test:
         self.keys('center')
         assert self.phone.path == 'home', self.phone.path
         listing = self.listing()
-        assert 'Changed' not in listing and 'receiving.part' not in listing, listing
+        assert 'Changed' not in listing and '.fw89-receiving-' not in listing, listing
         start = self.phone.size()
         self.pc.open()
         self.pc.hold(len(self.args.picture) // 2)
@@ -414,7 +414,7 @@ class Test:
         self.keys('center')
         self.pc.hold(None)
         push.failed()
-        assert 'receiving.part' not in self.listing()
+        assert '.fw89-receiving-' not in self.listing()
         print('PASS the sender aborts, or its link ends: told, and nothing stays', flush=True)
 
     def locked(self):
@@ -465,7 +465,7 @@ class Test:
         self.shown('home+error', start)
         self.keys('center')
         listing = self.listing()
-        assert 'After.txt' in listing and 'receiving.part' not in listing, listing
+        assert 'After.txt' in listing and '.fw89-receiving-' not in listing, listing
         print('PASS the card pulled: told, and the next file arrives', flush=True)
 
     # --- The speed ----------------------------------------------------------------------------
