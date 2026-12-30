@@ -778,6 +778,7 @@ static void test_hang_irq(void) {
 static void test_hang_latches(void) {
 	static int16_t taps[64 * 2], in[64 + 4], out[8];
 	static int16_t pcm[400], bands[256];
+	int16_t exc[128 + 65] = {0};
 	unsigned cookie = 0;
 
 	if (!dsp_codecs_ready())
@@ -799,21 +800,25 @@ static void test_hang_latches(void) {
 	CHECK_INT(filters.pitch_wb, 1);
 	CHECK_INT(filters.aac_corr, 1);
 	memset(pcm, 0, sizeof(pcm));
-	/* All kernels use command 57. A hot call skips loading, but a
-	 * switch in either direction must replace the previous kernel. */
+	/* A pitch command changes the program but leaves the SBC history
+	 * and coefficients ready. FIR replaces both the code and the data. */
 	CHECK(dsp_sbc_analyze(pcm, pcm + 256, bands, &cookie));
 	unsigned before = fake.signals;
 	CHECK(dsp_sbc_analyze(pcm, pcm + 256, bands, &cookie));
 	unsigned hot = fake.signals - before;
 	CHECK(hot > 0);
+	CHECK(dsp_amr_pitch(taps, 32, exc + 128, 128, 65));
+	before = fake.signals;
+	CHECK(dsp_sbc_analyze(pcm, pcm + 256, bands, &cookie));
+	CHECK_INT(fake.signals - before, hot + 1);
 	CHECK_INT(dsp_fir_upsample(taps, 2, in, 4, out, 1), 4);
 	before = fake.signals;
 	CHECK(dsp_sbc_analyze(pcm, pcm + 256, bands, &cookie));
 	CHECK(fake.signals - before > hot);
 	struct dsp_sbc_stats stats;
 	dsp_sbc_get_stats(&stats);
-	CHECK_INT(stats.frames, 3);
-	CHECK_INT(stats.reused, 1); /* FIR replaced the second frame's tail */
+	CHECK_INT(stats.frames, 4);
+	CHECK_INT(stats.reused, 2); /* FIR replaced the third frame's tail. */
 	CHECK_INT(stats.errors, 0);
 	CHECK_INT(stats.fallback, 0);
 	codec_busy = true;
@@ -828,15 +833,15 @@ static void test_hang_latches(void) {
 	dsp_sbc_get_stats(&stats);
 	CHECK_INT(stats.busy, 1);
 	CHECK_INT(stats.fallback, 1);
-	CHECK_INT(stats.reused, 1); /* The first job after fallback must reseed. */
+	CHECK_INT(stats.reused, 2); /* The first job after fallback must reseed. */
 	dsp_xram_claim();
 	dsp_xram_release();
 	CHECK(dsp_sbc_analyze(pcm, pcm + 256, bands, &cookie));
 	dsp_sbc_get_stats(&stats);
-	CHECK_INT(stats.reused, 1); /* Owner cookie cannot survive a radio claim. */
+	CHECK_INT(stats.reused, 2); /* Owner cookie cannot survive a radio claim. */
 	CHECK(dsp_sbc_analyze(pcm, pcm + 256, bands, &cookie));
 	dsp_sbc_get_stats(&stats);
-	CHECK_INT(stats.reused, 2);
+	CHECK_INT(stats.reused, 3);
 	CHECK_INT(dsp_fir_upsample(taps, 2, in, 4, out, 1), 4);
 	fake.answers = false;
 	CHECK_INT(dsp_fir_upsample(taps, 2, in, 4, out, 1), 0); /* FIR disabled after -110 */
@@ -852,17 +857,17 @@ static void test_hang_latches(void) {
 	CHECK_INT(dsp_fir_upsample(taps, 2, in, 4, out, 1), 4);
 	CHECK(dsp_sbc_analyze(pcm, pcm + 256, bands, &cookie));
 	dsp_sbc_get_stats(&stats);
-	CHECK_INT(stats.reused, 2);
+	CHECK_INT(stats.reused, 3);
 	/* Mono saved only a left tail. Stereo must restore both from the caller. */
 	pcm[1] = 1;
 	before = fake.signals;
 	CHECK(dsp_sbc_analyze(pcm, pcm + 256, bands, &cookie));
 	CHECK(fake.signals - before > hot);
 	dsp_sbc_get_stats(&stats);
-	CHECK_INT(stats.reused, 2);
+	CHECK_INT(stats.reused, 3);
 	CHECK(dsp_sbc_analyze(pcm, pcm + 256, bands, &cookie));
 	dsp_sbc_get_stats(&stats);
-	CHECK_INT(stats.reused, 3);
+	CHECK_INT(stats.reused, 4);
 	CHECK(dsp_flac_available() == flac);
 }
 

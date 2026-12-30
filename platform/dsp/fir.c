@@ -196,32 +196,46 @@ unsigned dsp_fir_upsample(const int16_t *taps, unsigned phases, const int16_t *i
 	return done;
 }
 
-/* id's records in place of the program that is there. The history in the DSP is gone then. */
+/* Pitch and SBC share a command entry point but use disjoint YRAM. Their
+ * code swaps leave SBC coefficients and saved history in place. */
 static int load_filter(unsigned id, const struct fw89_dsp_record *r, unsigned count, uint32_t epoch) {
-	dsp_filter_invalidate();
+	bool preserve = filter_epoch == epoch &&
+	        ((program == PROGRAM_CODEC && id == PROGRAM_SBC) ||
+	         (program == PROGRAM_SBC && id == PROGRAM_CODEC));
+	if (preserve)
+		program = PROGRAM_NONE;
+	else
+		dsp_filter_invalidate();
 	for (; count; count--, r++) {
+		if (preserve && (r->route || (id == PROGRAM_SBC && r->kind && sbc_owner)))
+			continue;
 		int ret;
 		if (!r->kind) {
 			ret = dsp_write_prog(r->address, r->data, r->words);
 		} else {
-			if (!available(epoch) || !dsp_staging_enter())
+			if (!available(epoch) || !dsp_staging_enter()) {
+				dsp_filter_invalidate();
 				return -ENOTSUP;
+			}
 			const uint16_t params[] = {SHARED, r->address, r->words};
 			hal_dsp_shared_write(SHARED, r->data, r->words);
 			ret = dsp_pipe_command(DSP_PIPE_CONFIG, DSP_CMD_WRITE_DSP, params, 3, NULL, 0, NULL);
 			dsp_staging_leave();
 		}
-		if (ret < 0)
+		if (ret < 0) {
+			dsp_filter_invalidate();
 			return ret;
+		}
 	}
 	filter_epoch = epoch;
 	program = id;
 	return 0;
 }
 
-_Static_assert(FW89_DSP_CODEC_CODE >= 0x1e64 && FW89_DSP_CODEC_CODEC_END <= 0x1eb1 &&
-               FW89_DSP_CODEC_SHARED == FW89_DSP_FIR_SHARED &&
-               FW89_DSP_CODEC_COEFF == FW89_DSP_FIR_COEFF, "pitch and correlation overlay");
+_Static_assert(FW89_DSP_CODEC_CODE == FW89_DSP_SBC_CODE && FW89_DSP_CODEC_CODEC_END <= 0x1eb1 &&
+               FW89_DSP_CODEC_SHARED == FW89_DSP_FIR_SHARED, "pitch and SBC share command 57");
+_Static_assert(FW89_DSP_CODEC_COEFF >= FW89_DSP_SBC_HISTORY + 144 &&
+               FW89_DSP_CODEC_COEFF + 32 <= 0xf580, "pitch coefficients clear the SBC history");
 
 static bool filters_disabled;
 
@@ -233,8 +247,7 @@ void dsp_codec_filters_enable(bool enabled) {
 	hal_mutex_unlock(&dsp_codec_lock);
 }
 
-/* Loading the overlay invalidates SBC history. Keep the staging claim until
- * the whole result is ready, including all TNS lags. */
+/* Keep the staging claim until the whole result is ready, including all TNS lags. */
 static bool codec_begin(uint32_t *epoch) {
 	/* AAC runs on the controller thread, which must keep servicing the UART. */
 	if (!dsp_codecs_ready() || !hal_mutex_timedlock(&dsp_codec_lock, 0))
