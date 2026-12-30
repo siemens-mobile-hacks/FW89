@@ -83,7 +83,6 @@ static void lib_close(const void *handle) {
 }
 
 static const struct java_library_ops ops = {lib_open, lib_close};
-const struct java_library_ops *java_library = &ops;
 
 bool java_frame_due(void) {
 	return true;
@@ -98,15 +97,6 @@ int java_frame_prepare(void) {
 }
 
 void java_frame_ended(void) {
-}
-
-void java_run_jar_set(const char *path) {
-	(void)path;
-}
-
-bool java_run_path_take(char *out, size_t len) {
-	(void)out, (void)len;
-	return false;
 }
 
 bool java_output_pending(void) {
@@ -212,6 +202,7 @@ static void early_cover(bool before) {
 }
 
 int main(void) {
+	java_set_library_ops(&ops);
 	char prefix[24];
 	struct java_req req = {.path = "x.jar", .main = "Loop"};
 

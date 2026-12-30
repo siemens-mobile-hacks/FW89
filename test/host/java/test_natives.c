@@ -530,6 +530,35 @@ static void test_fill(void) {
 	CHECK_INT(filled(0, 0, 5, 1, -1), 0);
 }
 
+/* A saturated queue keeps the exit request even when a front event arrives after it. */
+jint Java_fw89_midp_Native_getEvent(void);
+
+static void test_exit_event(void) {
+	midp_events_clear();
+	CHECK(!midp_exit_requested());
+	for (int i = 0; i < 64; i++) {
+		const struct midp_event key = {.type = 1, .a = i};
+		midp_event_post(&key);
+	}
+	midp_exit_post();
+	CHECK(midp_exit_requested());
+	const struct midp_event front = {.type = MIDP_EV_FRONT, .a = 1, .b = -1};
+	midp_event_post(&front);
+
+	heap_free();
+	kni_params[1].o = new_object('I', 4);
+	for (int i = 0; i < 63; i++) {
+		CHECK_INT(Java_fw89_midp_Native_getEvent(), 1);
+		CHECK_INT(ints(kni_params[1].o)[0], 1);
+		CHECK_INT(ints(kni_params[1].o)[1], i);
+	}
+	CHECK_INT(Java_fw89_midp_Native_getEvent(), 1);
+	CHECK_INT(ints(kni_params[1].o)[0], MIDP_EV_EXIT);
+	CHECK_INT(Java_fw89_midp_Native_getEvent(), 0);
+	midp_events_clear();
+	CHECK(!midp_exit_requested());
+}
+
 /* --- Files -------------------------------------------------------------------------------------- */
 
 jint Java_fw89_midp_Native_open(void);
@@ -679,6 +708,33 @@ static void test_descriptors(void) {
 	CHECK(memcmp(left, "s", 1) == 0);
 	close(other);
 	unlink(path);
+}
+
+static void test_file_limit(void) {
+	char saved[128], missing[128];
+	snprintf(saved, sizeof(saved), "%s/saved", dir);
+	snprintf(missing, sizeof(missing), "%s/missing", dir);
+	int fd = open(saved, O_CREAT | O_RDWR, 0644);
+	CHECK_INT(write(fd, "saved", 5), 5);
+	for (int i = 0; i < 32; i++)
+		CHECK(with_path(Java_fw89_midp_Native_open, saved) >= 0);
+	const char *paths[] = {saved, missing};
+	for (size_t i = 0; i < sizeof(paths) / sizeof(paths[0]); i++) {
+		heap_free();
+		kni_params[1].o = string(paths[i]);
+		kni_params[2].i = 2;
+		CHECK_INT(Java_fw89_midp_Native_open(), -EMFILE);
+	}
+	char contents[6] = "";
+	CHECK_INT(pread(fd, contents, sizeof(contents), 0), 5);
+	CHECK_STR(contents, "saved");
+	CHECK(!there(missing));
+	midp_files_close();
+	CHECK(with_path(Java_fw89_midp_Native_open, saved) >= 0);
+	midp_files_close();
+	close(fd);
+	unlink(saved);
+	unlink(missing);
 }
 
 /* --- Arrays of another type ------------------------------------------------------------------- */
@@ -1032,8 +1088,9 @@ int main(int argc, char **argv) {
 	        {"draw", test_draw}, {"clear", test_clear}, {"background", test_background},
 	        {"sprite", test_sprite}, {"morph", test_morph}, {"skin", test_skin},
 	        {"inflate", test_inflate}, {"fill", test_fill}, {"rule", test_rule},
-	        {"drives", test_drives}, {"paths", test_paths},
-	        {"kinds", test_kinds}, {"descriptors", test_descriptors}, {"suite", test_suite},
+	        {"drives", test_drives}, {"paths", test_paths}, {"exit_event", test_exit_event},
+	        {"kinds", test_kinds}, {"descriptors", test_descriptors}, {"file_limit", test_file_limit},
+	        {"suite", test_suite},
 	        {"list", test_list}, {"class_path", test_class_path},
 	        {"siemens_properties", test_siemens_properties}, {"output", test_output},
 	        {"output_rate", test_output_rate},

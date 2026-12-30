@@ -91,15 +91,6 @@ int java_frame_prepare(void) {
 void java_frame_ended(void) {
 }
 
-void java_run_jar_set(const char *path) {
-	(void)path;
-}
-
-bool java_run_path_take(char *out, size_t len) {
-	(void)out, (void)len;
-	return false;
-}
-
 bool java_output_pending(void) {
 	return false;
 }
@@ -171,6 +162,18 @@ int main(void) {
 	CHECK_INT(reply.h.status, -EINVAL);
 	CHECK_INT(bus_send(b, BUS_EP_JAVA, JAVA_REQ_SHOWN, NULL, 0), 0);
 
+	/* An overlapping caller can retry after the first one times out. A late request and
+	 * its cleanup must leave the retry's path alone. A run by name leaves it staged too. */
+	struct java_req expired = {0}, retry = {0};
+	static const char retry_jar[] = "/card/Games/retry.jar";
+	CHECK_INT(java_run_path_set("/card/Games/expired.jar", &expired), 0);
+	CHECK_INT(java_run_path_set(retry_jar, &retry), -EBUSY);
+	java_run_path_clear(expired.path);
+	CHECK_INT(java_run_path_set(retry_jar, &retry), 0);
+	CHECK_INT(bus_call(b, BUS_EP_JAVA, JAVA_REQ_RUN, &expired, sizeof(expired), &reply, 2000), 0);
+	CHECK_INT(reply.h.status, -EINVAL);
+	java_run_path_clear(expired.path);
+
 	/* Hidden before a run: the run starts shown all the same. A status call after a send
 	   makes sure javad has taken it (one queue, in order). */
 	struct java_shown hide = {.shown = 0};
@@ -241,9 +244,12 @@ int main(void) {
 	/* Restart as soon as the stop reply arrives, while the previous worker can still
 	 * be publishing its final state. Its EXITED must precede the next RUNNING. */
 	exit_asked = false;
-	strcpy(req.path, "next.jar");
-	n = bus_call(b, BUS_EP_JAVA, JAVA_REQ_RUN, &req, sizeof(req), &reply, 3000);
+	n = bus_call(b, BUS_EP_JAVA, JAVA_REQ_RUN, &retry, sizeof(retry), &reply, 3000);
 	CHECK(n >= 0 && reply.h.status == 0);
+	char path[JAVA_PATH_MAX + 1] = "";
+	CHECK(java_run_jar_get(path, sizeof(path)));
+	CHECK_STR(path, retry_jar);
+	CHECK(!java_run_path_take(retry.path, path, sizeof(path)));
 	CHECK_INT(bus_recv(b, &reply, 2000), sizeof(st));
 	memcpy(&st, reply.data, sizeof(st));
 	CHECK_INT(st.state, JAVA_EXITED);

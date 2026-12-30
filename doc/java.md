@@ -1088,7 +1088,7 @@ there, or a jar right in it; at most 512 on the phone and as many on the card.
   card that has no programs. A card that is only put in is left as it is. No stock folder is made.
 
 **A jar anywhere** runs from Files as the list would run it. Its path is too long for a bus message,
-so the SDK stages it and javad takes it with the request (`JAVA_REQ_PATH`). A name over 39 bytes
+so the SDK stages it and javad takes it using the ID in the launch request. A name over 39 bytes
 with its `.jar`, a path over 255 or one with `;` (the class path's separator) can't run in place:
 Files offers to install the jar and its `.jad` into a folder in `/data/Java`, named after the
 `.jad`'s `MIDlet-Name` or else the jar. The folder's name is cut to 33 bytes, the jar's to 39.

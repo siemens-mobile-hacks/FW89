@@ -217,9 +217,9 @@ static void handle(struct bus *b, const struct bus_msg *m, size_t size) {
 				reply(b, m, -EINVAL, NULL);
 				return;
 			}
-			if (strcmp(req.path, JAVA_REQ_PATH) == 0) {
+			if (req.path[0] == '/') {
 				/* A jar anywhere: its path was staged before the request (java/java.h). */
-				if (!java_run_path_take(path, sizeof(path))) {
+				if (!java_run_path_take(req.path, path, sizeof(path))) {
 					reply(b, m, -EINVAL, NULL);
 					return;
 				}

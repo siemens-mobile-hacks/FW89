@@ -186,17 +186,17 @@ static sem_t ev_sem = SEM_INITIALIZER(0);
 static unsigned ev_wakes; /* Java's wake() calls: they end every getEvent() wait */
 
 static void ev_post(const struct midp_event *ev) {
-	bool fresh = false;
 	pthread_mutex_lock(&ev_lock);
-	if (ev_count == 0)
-		fresh = true;
+	bool fresh = ev_count == 0;
+	if (ev->type == MIDP_EV_EXIT)
+		exit_requested = true;
 	if (ev_count < EV_QUEUE) {
 		ev_queue[(ev_head + ev_count) % EV_QUEUE] = *ev;
 		ev_count++;
-	} else if (ev->type == MIDP_EV_FRONT) {
-		/* A key may be lost, the return to the front not. After the end it doesn't matter. */
+	} else if (ev->type == MIDP_EV_EXIT || ev->type == MIDP_EV_FRONT) {
+		/* Preserve a queued exit even if the screen changes while the queue is full. */
 		struct midp_event *last = &ev_queue[(ev_head + ev_count - 1) % EV_QUEUE];
-		if (last->type != 4)
+		if (last->type != MIDP_EV_EXIT)
 			*last = *ev;
 	}
 	pthread_mutex_unlock(&ev_lock);
@@ -209,15 +209,15 @@ void midp_event_post(const struct midp_event *ev) {
 }
 
 void midp_exit_post(void) {
-	struct midp_event ev = {.type = 4};
-	pthread_mutex_lock(&ev_lock);
-	exit_requested = true;
-	pthread_mutex_unlock(&ev_lock);
+	const struct midp_event ev = {.type = MIDP_EV_EXIT};
 	ev_post(&ev);
 }
 
 bool midp_exit_requested(void) {
-	return exit_requested;
+	pthread_mutex_lock(&ev_lock);
+	bool requested = exit_requested;
+	pthread_mutex_unlock(&ev_lock);
+	return requested;
 }
 
 void midp_events_clear(void) {
@@ -476,6 +476,8 @@ jint Java_fw89_midp_Native_open(void) {
 	int bad = param_file(1, path, mode == 1 ? PATH_READ : PATH_WRITE);
 	if (bad)
 		KNI_ReturnInt(bad);
+	if (files_count == FILES_MAX)
+		KNI_ReturnInt(-EMFILE);
 	/* /data lists a new file from its first fsync: RecordStore keeps a new store open, and
 	 * listRecordStores() must list it. */
 	fd = flags & O_CREAT ? open(path, flags | O_EXCL, 0644) : -1;
@@ -485,10 +487,6 @@ jint Java_fw89_midp_Native_open(void) {
 		fd = open(path, flags, 0644);
 	if (fd < 0)
 		KNI_ReturnInt(-errno);
-	if (files_count == FILES_MAX) {
-		close(fd);
-		KNI_ReturnInt(-EMFILE);
-	}
 	files[files_count++] = fd;
 	KNI_ReturnInt(fd);
 }
