@@ -1067,10 +1067,12 @@ static int cut_strings;
 static bool texts_off; /* the walk's "texts off" */
 
 static bool own_string(const char *text) {
-	for (int i = 0; i < UI_STR_COUNT; i++) {
-		const char *v = ui_str_values[ui_lang_get()][i];
-		if (v && !strcmp(v, text))
-			return true;
+	for (int t = 0; t < UI_STR_TABLES; t++) {
+		for (int i = 0; i < ui_str_tables[t].count; i++) {
+			const char *v = ui_str_tables[t].rows[i].values[ui_lang_get()];
+			if (v && !strcmp(v, text))
+				return true;
+		}
 	}
 	return false;
 }

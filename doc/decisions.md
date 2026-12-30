@@ -696,6 +696,11 @@ every change: an update of the S75 wrote its whole 5.6 MB.
   stays. A journal could prevent that, for more writes and more code; the store made the same choice for
   a full area before.
 - **What changes often is together** in a new layout, by the git history of its source.
+- **Use free space in blocks already affected by an update** when placing new flash sections.
+  Frequently edited or widely called functions get additional growth room. Shared literals keep
+  offsets within eligible pools, and the translation index is split by catalog table. The save
+  script measures actual image differences against the previous local save and estimates erases
+  and programming work so the cost of these choices is visible.
 - **The commit and the date are in the first block,** which changes anyway.
 - **The linker still does the linking.** A tool prepares its inputs and its script and checks the result.
 

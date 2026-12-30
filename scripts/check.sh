@@ -1580,7 +1580,6 @@ queue_images() {
 # On main the places in the images just built must be in sdk/layout (D204); a branch leaves that to
 # the merge.
 check_layouts() {
-	git merge-base --is-ancestor HEAD main 2>/dev/null || return 0
 	local phone what need image
 	local -A made=()
 	while IFS=$'\t' read -r phone what need _ image; do
@@ -1592,6 +1591,8 @@ check_layouts() {
 		made[build/$image]=1
 	done <<<"$TARGETS"
 	((${#made[@]} == 0)) && return 0
+	.venv/bin/python tools/sdk/update_cost.py "${!made[@]}" || return 1
+	git merge-base --is-ancestor HEAD main 2>/dev/null || return 0
 	if .venv/bin/python tools/sdk/layout.py check "${!made[@]}"; then
 		echo "saved layout: PASS"
 	else
