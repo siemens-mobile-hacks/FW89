@@ -286,7 +286,7 @@ def hot_rename(inputs, names, tmp):
     return out
 
 
-def objects_of(inputs, tmp):
+def objects_of(inputs, tmp, sort_members):
     """The objects of the inputs and, as a linker takes them, the archive members that define a
     name they need (each archive unpacked into its own directory)."""
     out, members = [], []
@@ -296,6 +296,8 @@ def objects_of(inputs, tmp):
             where = tmp / f'ar{i}' / path.name
             where.mkdir(parents=True)
             names = run(tool('ar'), 't', path.resolve()).split()
+            if sort_members:
+                names.sort()
             run(tool('ar'), 'x', path.resolve(), cwd=where)
             members += [where / n for n in dict.fromkeys(names)]
         else:
@@ -330,7 +332,7 @@ def build_elf(args):
            if line.strip() and not line.startswith('#')] if args.hot else []
     with tempfile.TemporaryDirectory() as t:
         tmp = Path(t)
-        objs = objects_of(args.inputs, tmp)
+        objs = objects_of(args.inputs, tmp, args.sort_members)
         for path in objs:
             obj = elf32.Elf(path.read_bytes())
             if obj.type != elf32.ET_REL:
@@ -1198,6 +1200,7 @@ def main(argv=None):
                     help='repack if removed sections leave at least 8 KiB of holes')
     sp.add_argument('--layout-out', type=Path, help='write the places here (tools/sdk/layout.py)')
     sp.add_argument('--hot')
+    sp.add_argument('--sort-members', action='store_true', help='read each archive in member name order')
     sp.add_argument('--thumb', action='store_true', help='allow Thumb code (smaller, slower)')
     sp.add_argument('--firmware', action='store_true',
                     help="FW89's own package: may import the firmware-only names (D131)")

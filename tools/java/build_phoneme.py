@@ -95,7 +95,8 @@ def wrappers(out, nuttx_include):
     # code, 136 KB of record).
     cpu = '-mcpu=arm926ej-s -mfloat-abi=soft -marm -ffunction-sections -fdata-sections'
     common = f'-D__NuttX__ -include {tools}/nuttx_undefs.h -nostdinc -isystem {nuttx_include} -isystem {inc}'
-    common += f' -L{tools}/lib'
+    # VM diagnostics include __FILE__. A checkout path must not change the installed module.
+    common += f' -L{tools}/lib -ffile-prefix-map={out}=phoneme'
     (tools / 'nuttx_undefs.h').write_text('/* nuttx/compiler.h defines helper macros that clash with names '
                                           "phoneME's C++ uses; including it first, then undefining them, keeps "
                                           'them out. */\n#include <nuttx/compiler.h>\n'

@@ -539,11 +539,12 @@ if(TARGET fw89_bluetooth)
 	set(libapps "${NUTTX_EXPORT}/libs/libapps.a")
 	fw89_package_title(ssh title "SSH server")
 	fw89_module_layout(ssh places places_dep)
+	# NuttX appends objects to libapps.a in parallel build order.
 	add_custom_command(OUTPUT "${elf}"
 		COMMAND "${CMAKE_COMMAND}" -E make_directory "${dir}/obj/ssh"
 		COMMAND ${fw89pkg} cc --sdk "${sdk_out}" -Wall -Werror -I "${FW89_ROOT}/platform/include"
 			-c "${FW89_ROOT}/os/nuttx/adapters/ssh.c" -o "${dir}/obj/ssh/ssh.o"
-		COMMAND ${fw89pkg} elf --sdk "${sdk_out}" --firmware ${title} ${places} -o "${elf}"
+		COMMAND ${fw89pkg} elf --sdk "${sdk_out}" --firmware --sort-members ${title} ${places} -o "${elf}"
 			"${dir}/obj/ssh/ssh.o" "${libapps}"
 		DEPENDS "${libapps}" ${places_dep} "${FW89_ROOT}/os/nuttx/adapters/ssh.c"
 			"${FW89_ROOT}/platform/include/platform/ssh.h" "${sdk_out}/include.stamp"
