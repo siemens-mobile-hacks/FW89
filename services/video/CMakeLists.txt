@@ -26,8 +26,11 @@ target_compile_definitions(fw89_video PRIVATE _POSIX_C_SOURCE=200809L)
 target_compile_options(fw89_video PRIVATE -O2)
 # Vorbis through Tremor, the integer decoder audiod's music uses, and Opus through libopus's
 # fixed-point decoder (pcm.c): FFmpeg's own are floating point, 7 to 15 times slower here.
-target_link_libraries(fw89_video PRIVATE fw89_codec_tremor fw89_codec_opus)
-target_compile_definitions(fw89_video PRIVATE FW89_VIDEO_VORBIS=1 FW89_VIDEO_OPUS=1)
+target_link_libraries(fw89_video PRIVATE fw89_codec_opus)
+target_compile_definitions(fw89_video PRIVATE FW89_VIDEO_OPUS=1)
+if(FW89_DEC_LIBRARY)
+	target_compile_definitions(fw89_video PRIVATE FW89_VIDEO_VORBIS_PACKAGE=1)
+endif()
 if(CMAKE_SYSTEM_PROCESSOR MATCHES "^arm" OR CMAKE_SYSTEM_NAME STREQUAL "Generic")
 	target_compile_options(fw89_video PRIVATE -marm)
 endif()

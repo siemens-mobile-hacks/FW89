@@ -69,6 +69,8 @@ int ff_hold(void);
    installed), -ELIBBAD (not made for the FFmpeg in use), -EAGAIN (the store is writing) or -ENOMEM.
    Between ff_hold() and ff_release(). */
 int ff_hold_extra(void);
+/* The optional Vorbis packet decoder, valid until ff_release(). */
+const struct dec_vorbis_packets *ff_hold_vorbis(void);
 void ff_release(void);
 
 #ifndef FF_TABLE

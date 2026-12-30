@@ -50,6 +50,16 @@ fw89_audio_tool(decfuzz decfuzz.c aacmodel.c flacmodel.c mp3model.c)
 fw89_audio_tool(regtest regtest.c)
 fw89_audio_tool(decioerr decioerr.c aacmodel.c flacmodel.c mp3model.c)
 
+# The installed image's proxies, separate from the host's built-in decoders.
+set(_dec "${FW89_ROOT}/services/audiod/decoder")
+add_executable(test_codec_library test_library.c "${_dec}/src/dec_library.c")
+set_target_properties(test_codec_library PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
+target_include_directories(test_codec_library PRIVATE "${_dec}/src" "${_dec}/include")
+target_compile_options(test_codec_library PRIVATE ${FW89_DEC_FLAGS})
+target_link_options(test_codec_library PRIVATE ${FW89_SANITIZE})
+target_link_libraries(test_codec_library PRIVATE fw89_tags fw89_codec_pvaac fw89_codec_pvmp3)
+add_test(NAME audio.codec_library COMMAND test_codec_library)
+
 # audiod: unit tests of the pipeline, read-ahead and player, and the host pipeline that renders
 # the reference outputs for the emulator tests (test/emu/audiod_test.py).
 foreach(t test_audiod audiod_render audiod_seq)

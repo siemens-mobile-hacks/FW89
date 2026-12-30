@@ -748,14 +748,14 @@ jint Java_fw89_midp_Native_jpegDecode(void) {
 	if (d && sz && slen >= 2 && off >= 0 && len > 0 && off <= dlen - len) {
 		int w = sz[0], h = sz[1];
 		if (KNI_IsNullHandle(pixels)) {
-			ret = java_jpeg_decode((const uint8_t *)d + off, (size_t)len, NULL, &w, &h);
+			ret = java_jpeg_decode((const uint8_t *)d + off, (size_t)len, NULL, &w, &h, NULL);
 			sz[0] = w;
 			sz[1] = h;
 		} else {
 			jint *px = java_array(pixels, 'I', &plen);
 			if (px && w > 0 && h > 0 && (int64_t)w * h <= plen)
 				ret = java_jpeg_decode((const uint8_t *)d + off, (size_t)len, (uint32_t *)px, &w,
-				        &h);
+				        &h, java_native_sample);
 		}
 	}
 	KNI_EndHandles();

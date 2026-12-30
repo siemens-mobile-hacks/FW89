@@ -101,15 +101,16 @@ key center
 @pdfviewer page 1/2 error 0
 key soft_right
 expect files/folder
-key soft_left
-key up
-key up
-key up
-key up
-key up
-key up
+key 1:long                      # Extra
+expect files/folder+sheet
+key down
+key down
 key center                      # Create ZIP
-expect archives/archives
+expect files/folder+sheet
+key center                      # default compression level
+expect files/editor
+key center                      # welcome.pdf.zip
+@wait archives/archives 30
 @archives entries 1 error 0
 key soft_right
 expect files/folder
@@ -120,12 +121,16 @@ expect archives/archives
 @archives entries 1 error 0
 shot archive
 key soft_left
+expect archives/archives+sheet
+key center                      # Unzip all
 expect archives/extract-to
 key soft_left
 @wait archives/archives+dialog 30
 shot extracted
 key soft_right
 key soft_left
+expect archives/archives+sheet
+key center                      # Unzip all
 expect archives/extract-to
 key left                        # Text -> Memory card
 key left                        # drives

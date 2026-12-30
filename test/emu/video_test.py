@@ -35,8 +35,8 @@ open PATH", as Files opens it; "state" prints its position, frames and A/V offse
     estimate, within the 2048 x 2048 limit) is refused with -EFBIG, "Video too large".
   - codecs: each of these opens, shows pictures, its position advances, and its 440 Hz tone is
     in the capture (or, for mp2.mkv, it plays without sound, "sound 0"): opus.mkv (H.264,
-    Opus), aac51.mkv (H.264 and a second H.264 stream, a 5.1 AAC track first and a stereo one:
-    the stereo one plays), flv.flv (H.264 High, AAC), hevc.mp4 (HEVC, AAC), mp2.mkv (H.264,
+    Opus), vorbis.mkv (H.264, Vorbis), aac51.mkv (two H.264 streams, a 5.1 AAC track first and
+    a stereo one that plays), flv.flv (H.264 High, AAC), hevc.mp4 (HEVC, AAC), mp2.mkv (H.264,
     MP2, which has no decoder here).
   - fullscreen: in full screen ("video rotate", as #) the time over the picture is hidden while
     playing, shown after a seek, and hidden again 2 s later.
@@ -161,6 +161,7 @@ def make_clips(d):
 
 # name, video options, sound options: 8 s at 10 frames/s with a 440 Hz tone (codecs)
 CODEC_CLIPS = (
+    ('vorbis.mkv', ['-c:v', 'libx264'], ['-c:a', 'libvorbis']),
     ('opus.mkv', ['-c:v', 'libx264'], ['-c:a', 'libopus', '-b:a', '48k']),
     ('flv.flv', ['-c:v', 'libx264', '-profile:v', 'high'], ['-c:a', 'aac', '-ar', '44100']),
     ('hevc.mp4', ['-c:v', 'libx265', '-tag:v', 'hvc1', '-x265-params', 'log-level=error'],
@@ -709,8 +710,8 @@ class Video:
 
     def codecs(self):
         ok = True
-        for name, want_sound in (('opus.mkv', True), ('aac51.mkv', True), ('flv.flv', True),
-                                 ('hevc.mp4', True), ('mp2.mkv', False)):
+        for name, want_sound in (('opus.mkv', True), ('vorbis.mkv', True), ('aac51.mkv', True),
+                                 ('flv.flv', True), ('hevc.mp4', True), ('mp2.mkv', False)):
             w0 = self.wav_seconds()
             st = self.open(f'/card/Videos/{name}', wait=60)
             if not st:

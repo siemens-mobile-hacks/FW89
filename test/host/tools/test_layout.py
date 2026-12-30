@@ -308,7 +308,7 @@ class Module(unittest.TestCase):
         self.addCleanup(shutil.rmtree, self.tmp)
         self.places, self.count = '', 0
 
-    def link(self, grown=0, word='first', files=12):
+    def link(self, grown=0, word='first', files=12, compact=False):
         self.count += 1
         d = self.tmp / f'{self.count}'
         d.mkdir()
@@ -322,7 +322,7 @@ class Module(unittest.TestCase):
         roots = [f'--undefined=work{n}' for n in range(files)]
         self.places = layout.link_module('arm-none-eabi-ld', layout.ROOT / 'sdk/elf/module.ld', objects,
                                          ['-r', '-d', '--gc-sections', *roots], d / 'module.o',
-                                         self.places, d / 'work')
+                                         self.places, d / 'work', compact=compact)
         out = subprocess.run(['arm-none-eabi-nm', d / 'module.o'], check=True, capture_output=True,
                              text=True).stdout
         found = {f[-1]: int(f[0], 16) for f in map(str.split, out.splitlines()) if len(f) == 3}
@@ -346,6 +346,19 @@ class Module(unittest.TestCase):
         first, _ = self.link()
         second, _ = self.link(files=13)
         self.assertEqual({n: second[n] for n in first}, first)
+
+    def test_reclaim_removed_code(self):
+        first = self.link()
+        old = layout.parse(self.places)
+        end, _ = old['.text end']
+        old['.text - removed.o .text.removed'] = (end, 8192)
+        old['.text end'] = (end + 8192, 0)
+        self.places = layout.render(old)
+        self.assertNotEqual(self.link(), first)
+        self.places = layout.render(old)
+        self.assertEqual(self.link(compact=True), first)
+        self.assertNotIn('removed.o', self.places)
+        self.assertEqual(self.link(compact=True), first)
 
     def test_a_closed_gap_keeps_the_cache_lines(self):
         old = {'.text a': (0, 100), '.text gone': (100, 20000), '.text b': (20100, 40),

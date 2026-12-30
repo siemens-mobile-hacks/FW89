@@ -237,32 +237,8 @@ key 1
 expect about/about
 shot about
 key up
-key up                       # Licenses, at the end
+key up                       # Battery, at the end
 shot-frame about-end
-key center
-expect about/licenses
-shot-frame licenses
-key center
-expect about/license-text
-shot-frame license-text
-key down
-key down
-shot-frame license-text-scrolled
-key soft_right
-key down
-key center
-expect about/license-text
-host-only shot license-nuttx
-emu-only shot-frame license-nuttx
-key right                    # the next page, in place of this one
-expect about/license-text
-host-only shot license-nuttx-2
-emu-only shot-frame license-nuttx-2
-key soft_right
-key up
-key up                       # the DSP's startup code, at the end
-shot-frame licenses-end
-key soft_right
 expect about/about
 key soft_right
 expect menu

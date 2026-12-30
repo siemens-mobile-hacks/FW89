@@ -141,13 +141,6 @@ foreach(board el71 s75)
 	else()
 		set(density regular)
 	endif()
-	set(lic "${CMAKE_CURRENT_BINARY_DIR}/licenses-${board}")
-	add_custom_command(OUTPUT "${lic}/fw89_licenses.c" "${lic}/fw89_licenses.h"
-		COMMAND "${FW89_PYTHON}" "${FW89_ROOT}/tools/licenses/gen_licenses.py" --density ${density}
-			--out "${lic}"
-		DEPENDS "${FW89_ROOT}/tools/licenses/gen_licenses.py"
-			"${FW89_ROOT}/tools/licenses/licenses.toml" "${FW89_ROOT}/THIRD_PARTY.md"
-		COMMENT "Licences (${density}, host)" VERBATIM)
 	# Every text an image of this density holds, packed and plain: ui.licenses.<board> unpacks
 	# each with the firmware's fw89_inflate and compares.
 	set(lic_all "${CMAKE_CURRENT_BINARY_DIR}/licenses-all-${board}")
@@ -178,7 +171,7 @@ foreach(board el71 s75)
 		"${FW89_ROOT}/apps/settings/icon_packs.c" "${FW89_ROOT}/apps/settings/fonts.c"
 		"${FW89_ROOT}/apps/settings/bluetooth.c"
 		"${FW89_ROOT}/apps/settings/phone.c" "${FW89_ROOT}/apps/settings/network.c" phone_model.c
-		"${FW89_ROOT}/apps/about/about.c" "${FW89_ROOT}/apps/about/battery.c" "${lic}/fw89_licenses.c" ${ui_srcs_extra}
+		"${FW89_ROOT}/apps/about/about.c" "${FW89_ROOT}/apps/about/battery.c" ${ui_srcs_extra}
 		"${CMAKE_CURRENT_BINARY_DIR}/apps_table_settings.c" "${gen}/ui_tokens.h")
 	add_dependencies(${sname} fw89_build_info_${board})
 	set_target_properties(${sname} PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
@@ -192,7 +185,7 @@ foreach(board el71 s75)
 	target_link_options(${font_test} PRIVATE ${UI_SANITIZE} -Wl,--gc-sections)
 	target_link_libraries(${font_test} PRIVATE ui_host_assets_${board} ui_host_lvgl ${ui_link})
 	add_test(NAME ui.fonts.${board} COMMAND ${font_test} "${FW89_ROOT}/assets/fonts/sans-regular.ttf")
-	target_include_directories(${sname} PRIVATE ${dirs} "${lic}")
+	target_include_directories(${sname} PRIVATE ${dirs})
 	set(schemes "${CMAKE_CURRENT_BINARY_DIR}/schemes-${board}")
 	set(icon_rom "${CMAKE_CURRENT_BINARY_DIR}/icon-rom-${board}")
 	fw89_icon_packs(rom_packs "${icon_rom}" ${board})
@@ -686,11 +679,11 @@ foreach(board el71 s75)
 		"${FW89_ROOT}/apps/settings/icon_packs.c" "${FW89_ROOT}/apps/settings/fonts.c" "${FW89_ROOT}/apps/settings/phone.c"
 		"${FW89_ROOT}/apps/settings/network.c" "${FW89_ROOT}/apps/settings/bluetooth.c"
 		"${FW89_ROOT}/apps/about/about.c" "${FW89_ROOT}/apps/about/battery.c"
-		"${FW89_ROOT}/apps/contacts/contacts.c" "${lic}/fw89_licenses.c" ${ui_srcs_extra}
+		"${FW89_ROOT}/apps/contacts/contacts.c" ${ui_srcs_extra}
 		"${CMAKE_CURRENT_BINARY_DIR}/apps_table_menu.c" "${gen}/ui_tokens.h")
 	add_dependencies(${uname} fw89_build_info_${board} ui_icon_packs_${board})
 	set_target_properties(${uname} PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
-	target_include_directories(${uname} PRIVATE ${dirs} "${lic}"
+	target_include_directories(${uname} PRIVATE ${dirs}
 		"${FW89_ROOT}/services/bluetooth/include")
 	set(menu_dir "${CMAKE_CURRENT_BINARY_DIR}/menu-${board}")
 	target_compile_definitions(${uname} PRIVATE _POSIX_C_SOURCE=200809L _DEFAULT_SOURCE
@@ -861,10 +854,10 @@ foreach(board el71 s75)
 	file(GLOB app_srcs "${FW89_ROOT}/apps/*/*.c")
 	list(FILTER app_srcs EXCLUDE REGEX "/apps/(btreceive|camera)/")
 	add_executable(${mname} runner.c app_memory.c ${app_srcs} ${FW89_UI_SOURCES} ${sdk_srcs}
-		"${lic}/fw89_licenses.c" ${ui_srcs_extra} "${gen}/ui_tokens.h")
+		${ui_srcs_extra} "${gen}/ui_tokens.h")
 	add_dependencies(${mname} fw89_build_info_${board} ui_zones)
 	set_target_properties(${mname} PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
-	target_include_directories(${mname} PRIVATE ${dirs} "${lic}"
+	target_include_directories(${mname} PRIVATE ${dirs}
 		"${CMAKE_CURRENT_BINARY_DIR}/zones")
 	target_compile_definitions(${mname} PRIVATE _POSIX_C_SOURCE=200809L _DEFAULT_SOURCE
 		malloc=app_malloc calloc=app_calloc realloc=app_realloc strdup=app_strdup)

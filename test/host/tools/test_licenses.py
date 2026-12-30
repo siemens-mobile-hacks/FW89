@@ -70,8 +70,15 @@ class Licenses(unittest.TestCase):
             text = (out / 'fw89_licenses_plain.c').read_text()
             self.assertTrue(text.isascii())
             self.assertIn('Permission is hereby granted', text)
-            # The image holds the texts packed only.
+            # The optional C output holds the texts packed only.
             self.assertNotIn('Permission is hereby granted', (out / 'fw89_licenses.c').read_text())
+
+    def test_firmware_text(self):
+        WORK.mkdir(parents=True)
+        out = WORK / 'firmware.txt'
+        self.assertEqual(gen.main(['--density', 'regular', '--text', '--out', str(out)]), 0)
+        self.assertIn('Permission is hereby granted', out.read_text())
+        self.assertEqual(list(WORK.iterdir()), [out])
 
     def test_every_package_has_its_texts(self):
         manifest = tomllib.loads(gen.MANIFEST.read_text())

@@ -1092,6 +1092,14 @@ by default. You can remove either package independently. The editor uses multi-t
 for that language until you reinstall its package. Your personal words and pairs
 survive removal.
 
+`assets/t9/build.py` generates version 3 dictionaries for core 0.104 and later. Four-digit
+buckets keep their frequency order. A three-bit length of 7 introduces an extended length.
+A value of 31 there selects a six-bit Russian suffix and another length field. Otherwise
+Russian suffixes encode я in the five-bit slot for ъ. Words containing ъ in the suffix
+use the wide form. The 15 commonest ending lists have four-bit codes, and all lists
+refer to a shared pool of endings. The editor accepts v2 dictionaries independently
+for each language, including while only one package has been updated.
+
 The keys give the stock's results; [stock-t9.md](stock-t9.md) has every key (D139).
 `ui/textinput/t9word.c` holds the word, without any drawing.
 
@@ -1268,14 +1276,15 @@ and *Open as hex* remain available.
   Phone for a read-only card. After an error, *Extract to* reopens the drive list.
   Selecting a directory includes its contents. ZIP, RAR and RAR5, TAR, CPIO,
   gzip, Zstandard, bzip2 and Unix compress are supported, including compressed TAR files,
-  CBZ and CBR. Support depends on the compression method and available memory. Encrypted
-  archives (the phone says that they have a password), split volumes, links, special files and
-  unsafe paths are unsupported.
+  bzip2-compressed ZIP entries, CBZ and CBR. Support depends on the compression method and
+  available memory. Encrypted archives (the phone says that they have a password), split volumes,
+  links, special files and unsafe paths are unsupported.
 - **Create ZIP** in Files prompts for a compression level and archive name. Archive Manager
   compresses the focused entry, several marked entries or the clipboard into one ZIP
-  in the active folder and shows its contents. Existing files are never replaced. The limits are 2048
-  entries, 128 MiB of uncompressed data per operation, 511 bytes per path and 16 levels
-  of recursion when creating. Extraction shows a progress dialog. Cancelled, it removes
+  in the active folder and shows its contents. Level 0 stores files unchanged and levels 1–9 use
+  Deflate. Existing files are never replaced. The limits are 2048 entries, 128 MiB of
+  uncompressed data per operation, 511 bytes per path and 16 levels of recursion when creating.
+  Extraction shows a progress dialog. Cancelled, it removes
   the new folder with what it wrote; after an error the completed files remain, and the
   folder goes if there are none. The checksum of a gzip, bzip2 or Zstandard archive comes at
   its end: if it is wrong, *Extraction incomplete* appears after the files are out, and any of them
@@ -1402,11 +1411,9 @@ is left alone: its defaults apply and changes to it are refused until the next s
 | `storage` | Phone memory and Memory card (phones with a slot): free space with a usage bar; Rescan music (mediad); Screenshots: where screenshots go, *Default* or the folder, chosen in the [folder picker](#folder-picker) (*Default* there: Screenshots on the card or the phone); Format card on phones with a slot: a question, then *Formatting the card* with the percentage, which goes on behind Hide, and a toast or the reason it failed ([storage.md](../storage.md#formatting-a-card)); Drive sizes on installed images: the sizes of the application area and the drive, ←→ changes them, Next, then # moves the border and keeps the files (D155), with the same progress as Erase drives and *Moving 3 of 12 blocks*; a size the files or the applications don't fit brings the choice back with the reason; Erase drives on installed images: a full-screen question, Next, then # erases. While it erases, formats and checks: *Erasing storage. Keep power connected.*, a progress bar, *Erasing 12 of 157 blocks* and, once three blocks have been timed, the time left from their average (*About 3 min left*, *Less than a minute left*), then *Formatting…* and *Checking…*, updated every 250 ms (`ui/port/sgold_format.c`, `erase_eta.c`); the screen stays lit at the normal level meanwhile (powerd's inhibit), and the done or failed screen times out as usual. The S66's setup at start uses the same screens. While a drive's last format was interrupted, a *Finish format* row asks about it again: the same full-screen question the UI shows once a boot when it is up, *The last format of drive /cache was interrupted, e.g. by a power loss. It is read-only for now. Formatting makes it usable but erases whatever it holds.*, Format or Not now; Format shows *Formatting…*, then *Drive /cache is formatted and ready to use.* (or that it could not) and OK | centre on Rescan, Screenshots, Format card, Erase drives or Finish format |
 | `processor` | Top speed: 208 MHz "Fastest (default)", 104 MHz "Saves battery" or 52 MHz "Saves the most" (the running clock's cap, `FW89_SYS_CPU_MAX_MHZ`; applied at once and at every start); the list row shows "Up to N MHz". SGOLD phones also list 26 MHz "Saves the most", with 52 MHz as "Best effort"; their RAM boot has 104 MHz as its default. On S66 RAM, Processor is row 4 and the choice lasts until power-off. Holding `*` while switching on starts that one boot at 104 MHz on every phone (`cpu: * held at power-on, 104 MHz this boot`); the saved choice stays and applies again at the next start, and the held `*` is no key press until released | centre chooses |
 | `reset` | Settings' dialog: every setting back to its default, the sound profiles too; files, music, alarms, the time and its zone stay. A toast confirms | left softkey resets |
-| `about` | Logo, version; device (the phone and its chip), IMEI, hardware ID, build (date and commit), the SIM's phone number or what is in place of it, free space on the phone's drive and, with a slot, the card, Battery › (voltage and level), Licenses ›. An app of its own (`apps/about`), opened from Other | scroll |
+| `about` | Logo, version; device (the phone and its chip), IMEI, hardware ID, build (date and commit), the SIM's phone number or what is in place of it, free space on the phone's drive and, with a slot, the card, Battery › (voltage and level). An app of its own (`apps/about`), opened from Other | scroll |
 | `battery-history` | Battery level over the last 1, 6 or 24 hours. Green marks external power. Each point represents five minutes and the rightmost point shows the latest reading. The graph and usage counters survive a reboot. | Left/Right change the time range, centre or Details opens statistics |
 | `power-statistics` | Estimated time left, CPU idle (deep sleep included) and active time, and estimated shares of observed battery drain by activity. Then the deep sleep since the start: its share of the time and how long, what forbids it now (USB, a data cable), a line if it went wrong and is off until the next start, and what kept the idle phone awake, with the time each took ([sleep.md](../sleep.md)) | Up/Down scroll, Refresh updates the values |
-| `licenses` | Every component and its license, plus the DSP startup code | centre opens the text |
-| `license-text` | Scrolling license text with a scroll bar; a long one (NuttX's notices) in pages of about 8 KB, the page in the header's pill (a label holds its text twice, too much for LVGL's heap at 64 KB) | Up/Down scroll 3 lines, Left/Right page |
 
 ### Running apps
 

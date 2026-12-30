@@ -115,6 +115,12 @@ and the file is read once.
   decoder, Vorbis through audiod's Tremor, FLAC and AC-3 through FFmpeg. The ARM926 has no FPU:
   FFmpeg's float Opus, Vorbis and AAC decoders cost 218, 105 and 113 million instructions per second
   of stereo sound, 7 to 15 times the integer ones.
+- **Vorbis** shares Tremor with Music. In flash images Video opens `vorbisdec` from the
+  [codecs package](audiod-decoders.md) when a Vorbis track wins sound selection. If the library
+  or its `dec_vorbis_packets_v1` export is missing, Video selects another playable track or
+  reports silent playback. FFmpeg supplies the three headers and timestamped packets. Tremor
+  keeps each stream separate and flushes after a seek. Video handles timestamps and mixes
+  up to eight channels down to stereo.
 - **More than two channels** are mixed to stereo: front at full level, centre and surround at
   −3 dB, LFE left out, scaled so that nothing clips.
 - **Start:** if the sound's read-ahead is full before the first video packet arrives, the sound

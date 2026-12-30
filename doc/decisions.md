@@ -631,7 +631,8 @@ be updated or removed. The image keeps a stub of each packaged app, so the menu 
 says "Not installed" when it is missing. RAM boots have no apps area.
 Java, FFmpeg and Agave run from card packages where supported.
 Codecs that few files need are libraries of the `codecs` package, so their code is in RAM only while
-one plays. HE-AAC ringtones are silent without the package and while the store writes. SGOLD keeps them in the image, because its packages have only
+one plays. Music and Video share the Tremor decoder in `vorbisdec`, separate from AMR-WB
+to keep the code loaded for each format small. HE-AAC ringtones are silent without the package and while the store writes. SGOLD keeps them in the image, because its packages have only
 8 MiB. See [apps-store.md](apps-store.md#what-the-image-ships-as-packages).
 
 ### D133. The store keeps relocations as compact streams, and `/app` gives packages back
@@ -702,6 +703,8 @@ every change: an update of the S75 wrote its whole 5.6 MB.
   script measures actual image differences against the previous local save and estimates erases
   and programming work so the cost of these choices is visible.
 - **The commit and the date are in the first block,** which changes anyway.
+- Modules with large removals can opt into repacking when at least 8 KiB of sections disappear.
+  This recovers scattered space at the cost of a larger write on the next update.
 - **The linker still does the linking.** A tool prepares its inputs and its script and checks the result.
 
 Details: [image-layout.md](image-layout.md).
@@ -1096,7 +1099,8 @@ backlight stays off. The driver is host-tested only; its picture on hardware has
 - Next-word suggestions are FW89's own and always on with T9. They use only Down and Right, only with the
   cursor at the end of the text, where the stock's do nothing.
 - The dictionaries are packages (`t9en`, `t9ru`) read in place from flash; without one the editor falls
-  back to multi-tap. RAM builds without an apps area link the tables; the S66's have none.
+  back to multi-tap. Format v3 shares Russian endings and shortens common word and paradigm
+  codes. The editor also reads v2 while the packages are being updated. RAM builds without an apps area link the tables; the S66's have none.
 - The next word follows from the text before the cursor, however that got there; at a sentence's start,
   in an empty text and after a word without pairs, the language's commonest words are offered.
 - Only words typed and confirmed in a predictive editor are learned, never existing messages, though a
@@ -1162,9 +1166,11 @@ the main menu are set together in Settings, Shortcuts (D171). [ui/README.md](ui/
 
 ## Apps and notifications
 
-### D50. Settings and About are apps; the licence list comes from THIRD_PARTY.md
+### D50. Settings and About are apps. Notices stay outside the installed image
 
-About's licences are generated from `THIRD_PARTY.md` by `tools/licenses`, and the build fails when a
+About shows the device, build, storage and battery. To save installed space, `tools/licenses`
+writes separate text files for the firmware and its packages in `build/<image>/notices/`.
+It checks `THIRD_PARTY.md` and fails the build when a
 vendored component has no licence file ([../tools/licenses/README.md](../tools/licenses/README.md)).
 "Reset settings" resets the phone's settings and the wallpaper; files, the music library, the apps' own
 settings and the time are kept.
@@ -1679,9 +1685,10 @@ install files. The apps area needs the room more than most owners need those for
 
 phoneME is GPL-2.0-only, with no Classpath exception, so an image with the VM is a GPL-2.0 work as a
 whole. The VM ships in the `j2me` package and is the one exception to the rule excluding
-GPL-2.0-only code from NuttX. About > Licenses and
+GPL-2.0-only code from NuttX. The separate build notices and
 [THIRD_PARTY.md](../THIRD_PARTY.md) say so. FW89's own code, its MIDP included, stays MIT. Every
-build needs JDK 8 and the 32-bit host compilers. [java.md](java.md#licence)
+build needs JDK 8 and the 32-bit host compilers. The phoneME Java package compresses MIDP classes
+and bitmap fonts and calls the core's JPEG decoder. [java.md](java.md#licence)
 
 ### D72. Stopping a Java run: ask, then force, then refuse
 
@@ -2027,8 +2034,8 @@ cell 20 s sooner. [hw/gsm-layer3.md](hw/gsm-layer3.md), [sleep.md](sleep.md#with
 
 - The browser is Agave, from its own repository (`third_party/fw89-agave`), installed with the default
   packages of the SGOLD2 phones and uninstalled like any other. FW89 has no browser of its own beside it.
-- Its engine has code under the LGPL, so it is never linked into an image: it is a package with its
-  notices and the place of its source, and anyone can build a changed one and install it.
+- Its engine has code under the LGPL, so it is never linked into an image: anyone can build and
+  install a changed package. The separate Agave notices include the source location.
 - The owner accepts shipping its polygon clipper, which derives from GPC 2.31 (free for non-commercial
   use only; `tools/licenses/agave/NOTICE`).
 - FW89's build makes it, so that the package always fits the image's SDK; one build serves both SGOLD2

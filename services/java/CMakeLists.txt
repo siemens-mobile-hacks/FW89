@@ -16,8 +16,12 @@ set_source_files_properties(src/frame.c PROPERTIES COMPILE_OPTIONS "-marm;-O2")
 
 if(FW89_JAVA)
 	include("${FW89_ROOT}/third_party/libjpeg-turbo/fw89_jpeg.cmake")
+	# The core already links libjpeg-turbo for pictures. Export the MIDP ARGB decoder
+	# to javavm so it can use that copy.
+	target_sources(fw89_java_core PRIVATE src/jpeg.c)
+	target_link_libraries(fw89_java_core PRIVATE fw89_jpeg)
 	set(vm_sources src/javacall.c src/vm.c src/midp.c src/socket_stubs.c src/digest.c
-		src/cxx_runtime.c src/keyscan.c src/jpeg.c src/gfx.c src/gfx_kni.c src/inflate.c src/m3g.c
+		src/cxx_runtime.c src/keyscan.c src/gfx.c src/gfx_kni.c src/inflate.c src/m3g.c
 		src/m3g_kni.c)
 	if(FW89_JAVA_PACKAGE)
 		# The VM in the j2me package as its "javavm" library (D131, sdk/CMakeLists.txt): javad
@@ -33,7 +37,7 @@ if(FW89_JAVA)
 	target_link_libraries(fw89_javad PUBLIC fw89_java_core PRIVATE fw89_platform fw89_safefile)
 	target_compile_definitions(fw89_javad PRIVATE _POSIX_C_SOURCE=200809L)
 	target_link_libraries(${vm} PUBLIC fw89_java_core PRIVATE fw89_phoneme fw89_platform fw89_lodepng
-		fw89_miniz fw89_jpeg fw89_midi fw89_tags fw89_mbedtls fw89_safefile)
+		fw89_miniz fw89_midi fw89_tags fw89_mbedtls fw89_safefile)
 	target_include_directories(${vm} PRIVATE "${FW89_PHONEME}/include" "${FW89_PHONEME}/javacall-inc"
 	"${FW89_ROOT}/services/powerd/include" "${FW89_ROOT}/services/audiod/include")
 	target_compile_definitions(${vm} PRIVATE _POSIX_C_SOURCE=200809L)

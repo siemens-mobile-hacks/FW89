@@ -253,6 +253,38 @@ class Engine(unittest.TestCase):
                 self.assertLess(d.mean(), 2.5, name)
                 self.assertLess(np.percentile(d, 99.9), 24, name)
 
+    def test_vorbis_package(self):
+        source = make_clip('webm-vp8-vorbis')
+        multiple = WORK / 'multiple.mkv'
+        ffmpeg('-i', str(source), '-map', '0:v', '-map', '0:a', '-map', '0:a', '-c', 'copy',
+               '-c:a:1', 'libopus', '-disposition:a:0', 'default', '-disposition:a:1', '0',
+               str(multiple))
+        for provider in ('current', 'missing', 'old'):
+            for path in (source, multiple, make_clip('mkv-h264-opus')):
+                with self.subTest(provider=provider, path=path):
+                    r, kv = run('info', path, env={'FW89_VORBIS': provider})
+                    self.assert_clean(r)
+                    self.assertEqual(r.returncode, 0)
+                    available = provider == 'current' and path in (source, multiple)
+                    self.assertEqual(kv['audio'], 'Vorbis' if available or path == source else 'Opus')
+                    self.assertEqual(kv['sound'], '1' if available or path != source else '0')
+                    self.assertEqual(r.stdout.count('vorbis_open=1'), int(available))
+                    self.assertEqual(r.stdout.count('vorbis_close=1'), int(available))
+
+        # A second comment header where the setup header belongs must fail the audio open.
+        damaged = WORK / 'damaged.webm'
+        damaged.write_bytes(source.read_bytes().replace(b'\x05vorbis', b'\x03vorbis', 1))
+        kv, _, _ = self.play(damaged)
+        self.assertEqual((kv['state'], kv['sound']), ('2', '0'))
+        self.assertEqual(kv['vorbis_close'], '1')
+
+        # Flush the decoder at a seek and mix the full eight channels in Vorbis order.
+        src = make_clip('webm-vp8-vorbis', seconds=4, size='176x144', flashes=True)
+        surround = WORK / 'surround.mkv'
+        ffmpeg('-i', str(src), '-c:v', 'copy', '-c:a', 'libvorbis', '-ac', '8', str(surround))
+        kv, _, _, _ = self.check_sync('surround', surround, '--seek', '2000', flashes=2)
+        self.assertEqual(kv['audio_channels'], '8')
+
     def test_two_packages(self):
         """The codecs of the ffmpeg-extra package: missing, made for another FFmpeg, there."""
         # Both copies of FFmpeg, the tool's own and the library, have the same variables.

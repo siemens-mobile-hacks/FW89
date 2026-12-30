@@ -9,8 +9,8 @@ measurements ([D89](decisions.md)). Flash images run in place and don't page. Th
 ## What is paged
 
 Code and read-only data of built-in libraries, javad, `/rom`'s MIDP classes,
-the UI's fonts and images, the audio codecs, Mbed TLS and its root certificates, the picture
-decoders, and About's licence texts. The linker selects members of `PAGED` in `ld.script` that
+the UI's fonts and images, the audio codecs, Mbed TLS and its root certificates, and the picture
+decoders. The linker selects members of `PAGED` in `ld.script` that
 are part of the running image. Packages loaded separately from the card, including Java's VM and
 FFmpeg, are outside this mapping.
 

@@ -27,7 +27,7 @@ ORDER = ROOT / 'sdk/layout-order.txt'
 ORDER_DAYS = 60
 SUBMODULES = ('third_party/sieffs', 'third_party/siegsm')
 # Files the build makes, by what they are made of.
-GENERATED = {'ui_strings.c': 'assets/strings/', 'fw89_licenses.c': 'tools/licenses/licenses.toml',
+GENERATED = {'ui_strings.c': 'assets/strings/',
              'exports.c': 'sdk/exports', 'ui_images.c': 'tools/ui/gen_images.py'}
 MODULE_AREAS = ('.text', '.rodata', '.data', '.bss')
 AREAS = ('.boot', '.text', '.sdram_text', '.data', '.bss')
@@ -884,7 +884,7 @@ MODULE_HEADER = '''\
 '''
 
 
-def link_module(ld, script, objects, args, output, old, work):
+def link_module(ld, script, objects, args, output, old, work, compact=False):
     """The relocatable link of a package's module (fw89pkg.py) with every section at the place that
     the layout text OLD has for it, or a new one: the store then rewrites only the erase blocks that
     differ. OBJECTS: [(library, object, path)]. Returns the layout's text."""
@@ -910,7 +910,13 @@ def link_module(ld, script, objects, args, output, old, work):
         o = Object('', '', path.read_bytes())
         aligns.update((name, h[8]) for name, h in zip(o.names, o.heads) if name in sections)
     named, was = keys(sections, unique), parse(old)
-    was = adopt(was, set(named.values()))
+    wanted = set(named.values())
+    was = adopt(was, wanted)
+    # Reclaim the space of a removed library, even if the holes are scattered.
+    # Once the new places are saved, ordinary edits keep their stable addresses.
+    if compact and sum(size for k, (_, size) in was.items()
+                       if k not in wanted and not k.startswith('.bss ')) >= CACHE_WAY:
+        was = {}
     at, places = {}, {}
     for area in MODULE_AREAS:
         a = Area(area, was, 64)

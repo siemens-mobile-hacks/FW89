@@ -170,7 +170,7 @@ if(FW89_T9_PACKAGES)
 		fw89_t9_generate("${dir}" ${lang})
 		fw89_package_title(${name} title "${language} T9 dictionary")
 		file(GENERATE OUTPUT "${dir}/package.c" CONTENT
-			"/* Generated dictionary library. */\n#include <fw89/package.h>\n#include \"t9_dictionary.h\"\n#include \"${name}.inc\"\nFW89_LIBRARY(\"${name}\", \"1.0\");\nFW89_EXPORT(${name}_v2);\n")
+			"/* Generated dictionary library. */\n#include <fw89/package.h>\n#include \"t9_dictionary.h\"\n#include \"${name}.inc\"\nFW89_LIBRARY(\"${name}\", \"1.1\");\nFW89_REQUIRES(\"core\", \"0.104\");\nFW89_EXPORT(${name}_v3);\n")
 		add_custom_command(OUTPUT "${elf}"
 			COMMAND ${pkg} cc --sdk "${sdk}" -Wall -Werror "-I${FW89_UI_DIR}/textinput"
 				-c "${dir}/package.c" -o "${dir}/package.o"
@@ -179,7 +179,7 @@ if(FW89_T9_PACKAGES)
 				"${sdk}/include.stamp" "${sdk}/exports.txt" "${sdk}/exports-firmware.txt"
 				"${FW89_ROOT}/tools/sdk/fw89pkg.py" "${FW89_ROOT}/sdk/elf/module.ld"
 			COMMENT "Package ${name}" VERBATIM)
-		fw89_package_finish(${name} "${elf}" 1.0 final)
+		fw89_package_finish(${name} "${elf}" 1.1 final)
 		add_custom_target(fw89_package_${name} DEPENDS "${final}")
 		add_dependencies(fw89_package_${name} fw89_sdk_dir)
 		add_dependencies(fw89_packages fw89_package_${name})

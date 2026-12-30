@@ -26,7 +26,8 @@
  * reading the dictionary, never across a store call or history I/O. */
 static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
 static const struct t9_dictionary *dictionaries[2];
-static void *addresses[2];
+static void *addresses[2][2];
+static bool legacy[2];
 
 /* The alphabet is in keypad order. Its letters encode in at most two
  * bytes, and each key's bit field selects one of the letters on that key. */
@@ -35,7 +36,8 @@ static bool valid_dictionary(const struct t9_dictionary *dict, bool ru) {
 		return false;
 	if (!dict->pairs.start || !dict->pairs.common || !dict->pairs.bits || !dict->pairs.words)
 		return false;
-	if (dict->forms.bits && (!dict->forms.base || !dict->forms.start || !dict->offsets || !dict->endings))
+	if (dict->forms.bits &&
+	        (!dict->forms.base || !dict->forms.start || !dict->offsets || !dict->endings))
 		return false;
 	unsigned letters = ru ? 33 : 26, i = 0;
 	for (unsigned key = 0; key < 8; key++) {
@@ -46,8 +48,8 @@ static bool valid_dictionary(const struct t9_dictionary *dict, bool ru) {
 			i++;
 		}
 		unsigned width = dict->width[key];
-		if (dict->base[key] != start || !width || width > 3 ||
-		        i - start > (1u << width) || i - start <= (1u << (width - 1)))
+		if (dict->base[key] != start || !width || width > 3 || i - start > (1u << width) ||
+		        i - start <= (1u << (width - 1)))
 			return false;
 	}
 	return i == letters && !dict->digits[i];
@@ -55,7 +57,9 @@ static bool valid_dictionary(const struct t9_dictionary *dict, bool ru) {
 
 static void changed(bool ru, bool open) {
 	pthread_mutex_lock(&lock);
-	dictionaries[ru] = open && valid_dictionary(addresses[ru], ru) ? addresses[ru] : NULL;
+	legacy[ru] = open && !addresses[ru][0];
+	const struct t9_dictionary *dict = open ? addresses[ru][legacy[ru]] : NULL;
+	dictionaries[ru] = valid_dictionary(dict, ru) ? dict : NULL;
 	pthread_mutex_unlock(&lock);
 }
 
@@ -68,13 +72,19 @@ static void russian_words(bool open) {
 }
 
 void t9_start(void) {
-	static const char *const names[] = {"t9en_v2", "t9ru_v2"};
+	static const char *const names[] = {"t9en_v3", "t9ru_v3"};
 	static const struct fw89_store_pin pins[] = {
-	        {.library = "t9en", .names = names, .count = 1, .addrs = addresses, .changed = english},
+	        {.library = "t9en",
+	                .names = names,
+	                .count = 1,
+	                .addrs = addresses[0],
+	                .changed = english,
+	                .fallback = "t9en_v2"},
 	        {.library = "t9ru",
 	                .names = names + 1,
 	                .count = 1,
-	                .addrs = addresses + 1,
+	                .addrs = addresses[1],
+	                .fallback = "t9ru_v2",
 	                .changed = russian_words},
 	};
 	fw89_store_pin(&pins[0]);
@@ -93,9 +103,10 @@ static void release(void) {
 /* Host tests and RAM boot have no apps area. */
 #include "t9en.inc"
 #include "t9ru.inc"
+static const bool legacy[2];
 
 static const struct t9_dictionary *acquire(bool ru) {
-	return ru ? &t9ru_v2 : &t9en_v2;
+	return ru ? &t9ru_v3 : &t9en_v3;
 }
 
 static void release(void) {
@@ -503,7 +514,8 @@ static void offer_word(const struct t9_dictionary *dict, struct t9_choices *out,
 			up = 32;
 			continue;
 		}
-		uint32_t cp = code < small ? dict->alphabet[code] - up : (uint8_t)PAIR_MARKS[(code - small) & 3];
+		uint32_t cp =
+		        code < small ? dict->alphabet[code] - up : (uint8_t)PAIR_MARKS[(code - small) & 3];
 		up = 0;
 		if (sizeof(text) - bytes <= 4)
 			return;
@@ -590,11 +602,21 @@ static void candidate(const struct t9_dictionary *dict, struct t9_choices *out, 
 }
 
 static void inflect(const struct t9_dictionary *dict, struct t9_choices *out, uint8_t *word,
-        const char *digits, unsigned n, unsigned len, unsigned paradigm) {
-	const uint8_t *p = dict->endings + dict->offsets[paradigm];
+        const char *digits, unsigned n, unsigned len, unsigned paradigm, bool old) {
+	const uint16_t *refs = dict->offsets + paradigm;
+	const uint8_t *p = dict->endings;
+	const uint16_t *end = NULL;
+	if (old)
+		p += *refs;
+	else {
+		end = dict->offsets + refs[1];
+		refs = dict->offsets + refs[0];
+	}
 	unsigned need = len > n ? len - n : 0;
 	bool prefix = false;
-	while (*p != 255) {
+	while (old ? *p != 255 : refs < end) {
+		if (!old)
+			p = dict->endings + *refs++;
 		unsigned size = *p++;
 		if (n >= len) {
 			if (n > len || !size) {
@@ -622,16 +644,33 @@ static uint32_t bucket_start(const struct t9_index *index, unsigned bucket) {
 }
 
 static void search(const struct t9_dictionary *dict, const char *digits, unsigned len,
-        unsigned bucket, bool forms, struct t9_choices *out) {
+        unsigned bucket, bool forms, bool old, struct t9_choices *out) {
 	const struct t9_index *index = forms ? &dict->forms : &dict->words;
 	const uint8_t *bits = index->bits;
-	unsigned width = dict->forms.bits ? 6 : 5;
 	uint32_t at = bucket_start(index, bucket), end = bucket_start(index, bucket + 1);
 	while (at < end && out->exact < T9_CHOICES) {
 		uint8_t word[T9_LENGTH];
 		bool exact = len < 4 && take(bits, &at, 1);
-		unsigned n = len < 4 ? len : 4 + take(bits, &at, 5);
-		unsigned paradigm = forms && len >= 4 ? take(bits, &at, 10) : 0;
+		unsigned n = len, width = 5, paradigm = 0;
+		if (len >= 4) {
+			unsigned extra = take(bits, &at, old ? 5 : 3);
+			if (!old && extra == 7)
+				extra = take(bits, &at, 5);
+			if (!old && extra == 31) {
+				width = 6;
+				extra = take(bits, &at, 5);
+			} else if (old && dict->forms.bits) {
+				width = 6;
+			}
+			n = 4 + extra;
+			if (n > T9_LENGTH)
+				return;
+			if (forms) {
+				paradigm = take(bits, &at, old ? 10 : 4);
+				if (!old && paradigm == 15)
+					paradigm = take(bits, &at, 10);
+			}
+		}
 		for (unsigned i = 0; i < len && i < 4; i++) {
 			unsigned key = digits[i] - '2';
 			word[i] = dict->base[key] + take(bits, &at, dict->width[key]);
@@ -649,6 +688,9 @@ static void search(const struct t9_dictionary *dict, const char *digits, unsigne
 		unsigned k = 4;
 		while (k < len && k < n) {
 			word[k] = take(bits, &tail, width);
+			/* The five-bit Russian alphabet uses ъ (27) for я (32). */
+			if (width == 5 && word[k] == 27 && dict->forms.bits)
+				word[k] = 32;
 			if (word[k] >= 33 || dict->digits[word[k]] != digits[k])
 				break;
 			k++;
@@ -656,7 +698,7 @@ static void search(const struct t9_dictionary *dict, const char *digits, unsigne
 		if (k < len && k < n)
 			continue;
 		if (forms)
-			inflect(dict, out, word, digits, n, len, paradigm);
+			inflect(dict, out, word, digits, n, len, paradigm, old);
 		else
 			candidate(dict, out, word, len, n == len);
 	}
@@ -674,9 +716,9 @@ void t9_lookup(const char *digits, bool ru, struct t9_choices *out) {
 	const struct t9_dictionary *dict = acquire(ru);
 	if (dict) {
 		personal(dict, out, NULL, digits, ru);
-		search(dict, digits, len, bucket, false, out);
+		search(dict, digits, len, bucket, false, legacy[ru], out);
 		if (dict->forms.bits)
-			search(dict, digits, len, bucket, true, out);
+			search(dict, digits, len, bucket, true, legacy[ru], out);
 	}
 	release();
 }

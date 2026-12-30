@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: MIT */
 /*
- * About's licence texts (tools/licenses/gen_licenses.py) are kept packed: each one unpacked with
+ * The host test's licence texts (tools/licenses/gen_licenses.py) are kept packed: each one unpacked with
  * fw89_license_unpack (fw89_inflate, sdk/src/inflate.c, lodepng; the shared texts put back) is
  * byte for byte the text the generator wrote
  * (fw89_licenses_plain.c, --plain). Too small a buffer and data that isn't deflate are refused.

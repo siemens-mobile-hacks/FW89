@@ -14,7 +14,7 @@ OBJ := $(patsubst %.c,$(OUT)/%.o,$(SRC)) $(OUT)/launcher.o $(OUT)/port.o $(OUT)/
 
 .PHONY: all fetch
 all: fetch
-	$(MAKE) $(OUT)/nano.pkg89
+	$(MAKE) $(OUT)/nano.pkg89 $(OUT)/LICENSES.txt
 
 fetch:
 	@if ! test -e $(NANO)/CMakeLists.txt; then \
@@ -24,8 +24,8 @@ fetch:
 $(OUT)/LICENSES.txt: $(NANO)/LICENSE $(wildcard $(NANO)/docs/licenses/*.txt)
 	cat $^ > $@
 
-$(OUT)/nano.pkg89: $(OUT)/nano.elf $(OUT)/LICENSES.txt
-	$(PKG) pkg -o $@ --name nano --version 0.6.4 --title "Nano J2ME" --res LICENSES.txt=$(OUT)/LICENSES.txt $<
+$(OUT)/nano.pkg89: $(OUT)/nano.elf Makefile
+	$(PKG) pkg -o $@ --name nano --version 0.6.4 --title "Nano J2ME" $<
 
 $(OUT)/nano.elf: $(OBJ)
 	$(PKG) elf --sdk $(FW89_SDK) -o $@ $^

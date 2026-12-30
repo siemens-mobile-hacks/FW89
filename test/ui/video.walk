@@ -73,6 +73,7 @@ key soft_right
 expect video/video
 key right                                          # next: the H.264 MP4, playing
 ui video pause
+ui video settle                                    # let the initial paused frame arrive before seeking
 ui video seek 1000
 ui video settle
 shot wide

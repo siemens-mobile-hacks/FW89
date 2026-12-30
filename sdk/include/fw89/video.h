@@ -2,7 +2,8 @@
 /*
  * Video files (the Video player; doc/video.md): 3GP, MP4/M4V/MOV, AVI, FLV and MKV/WebM with
  * H.264 (8-bit), MPEG-4 Part 2 (Xvid, DivX), H.263, Sorenson, DivX 3, MJPEG, VP8 and VP6, and
- * sound in AAC, MP3, AMR-NB, AMR-WB, PCM or ADPCM (other sound, such as Vorbis, plays silent).
+ * sound in AAC, MP3, AMR-NB, AMR-WB, PCM, ADPCM, Opus, Vorbis (codecs package) and other
+ * formats listed in doc/video.md. Unsupported sound plays silent.
  *
  * The picture comes as RGB565 at the size of a view: a box it fits into with its aspect kept,
  * optionally turned a quarter clockwise (landscape). Decoding runs on a thread of its own; the

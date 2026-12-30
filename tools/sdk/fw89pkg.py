@@ -372,7 +372,8 @@ def build_elf(args):
             try:
                 places = layout.link_module(
                     tool('ld'), MODULE_LD, [(lib, member, p) for (lib, member, _), p in
-                                            zip(named, objs)], flags, merged, old, tmp / 'layout')
+                                            zip(named, objs)], flags, merged, old, tmp / 'layout',
+                    compact=args.compact_layout)
             except layout.Error as e:
                 raise Error(str(e)) from None
             args.layout_out.parent.mkdir(parents=True, exist_ok=True)
@@ -815,6 +816,8 @@ def main(argv=None):
     sp.add_argument('--uses', action='append', default=[], metavar='LIB',
                     help='a library it opens by itself while it runs, without linking to it')
     sp.add_argument('--layout', type=Path, help='everything at the place this file has for it')
+    sp.add_argument('--compact-layout', action='store_true',
+                    help='repack if removed sections leave at least 8 KiB of holes')
     sp.add_argument('--layout-out', type=Path, help='write the places here (tools/sdk/layout.py)')
     sp.add_argument('--hot')
     sp.add_argument('--thumb', action='store_true', help='allow Thumb code (smaller, slower)')

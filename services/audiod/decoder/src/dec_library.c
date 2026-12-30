@@ -14,8 +14,8 @@
 #include "arm_codecs.h"
 #include "internal.h"
 
-enum { LIB_CODECS, LIB_FLAC, LIB_AAC, LIB_MP3, LIBRARIES };
-enum { VORBIS = 0, AMR_WB = 1, DRFLAC = 0, DRFLAC_FRAMES = 1 }; /* indices of names */
+enum { LIB_AMR_WB, LIB_VORBIS, LIB_OLD_VORBIS, LIB_FLAC, LIB_AAC, LIB_MP3, LIBRARIES };
+enum { DRFLAC = 0, DRFLAC_FRAMES = 1 }; /* indices of names */
 #define NAMES 2
 
 static struct library {
@@ -24,7 +24,9 @@ static struct library {
 	void *addrs[NAMES];
 	const void *handle;
 } libraries[LIBRARIES] = {
-        [LIB_CODECS] = {.name = "codecs", .names = {"dec_backend_vorbis", "dec_backend_amr_wb"}, .n = 2},
+        [LIB_AMR_WB] = {.name = "codecs", .names = {"dec_backend_amr_wb"}, .n = 1},
+        [LIB_VORBIS] = {.name = "vorbisdec", .names = {"dec_backend_vorbis"}, .n = 1},
+        [LIB_OLD_VORBIS] = {.name = "codecs", .names = {"dec_backend_vorbis"}, .n = 1},
 #ifdef DEC_CODEC_LIBRARIES
         [LIB_FLAC] = {.name = "flacdec", .names = {"dec_backend_flac", "dec_drflac_frames"}, .n = 2},
         [LIB_AAC] = {.name = "aacdec", .names = {"dec_pvaac"}, .n = 1},
@@ -116,6 +118,12 @@ static int proxy_open(unsigned library, unsigned which, void *state, const struc
 	void *addr = NULL;
 
 	int held = hold(library, which, &addr);
+	/* Through codecs 1.3 the two file decoders shared a module. Only fall back on a
+	   lookup failure, never after the backend has started reading the stream. */
+	if (library == LIB_VORBIS && held == DEC_ERR_UNSUPPORTED) {
+		library = LIB_OLD_VORBIS;
+		held = hold(library, which, &addr);
+	}
 	if (held)
 		return held;
 	x->library = library;
@@ -130,11 +138,11 @@ static int proxy_open(unsigned library, unsigned which, void *state, const struc
 }
 
 static int vorbis_open(void *state, const struct dec_reader *rd, const struct dec_probe *p) {
-	return proxy_open(LIB_CODECS, VORBIS, state, rd, p);
+	return proxy_open(LIB_VORBIS, 0, state, rd, p);
 }
 
 static int amr_wb_open(void *state, const struct dec_reader *rd, const struct dec_probe *p) {
-	return proxy_open(LIB_CODECS, AMR_WB, state, rd, p);
+	return proxy_open(LIB_AMR_WB, 0, state, rd, p);
 }
 
 #ifdef DEC_CODEC_LIBRARIES

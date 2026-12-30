@@ -85,7 +85,6 @@ static const struct {
         {{"about", "settings.about", FW89_ICON_INFO, "about", NULL}, LEGACY},
         {{"about/battery", "history.name", FW89_ICON_BATTERY_FULL, "about", "battery"}, LEGACY},
         {{"about/battery/statistics", "history.stats", FW89_ICON_BATTERY_FULL, "about", "statistics"}, LEGACY},
-        {{"about/licenses", "settings.licenses", FW89_ICON_FILE_TEXT, "about", "licenses"}, LEGACY},
 };
 #define N_PAGES (sizeof(pages) / sizeof(pages[0]))
 

@@ -73,6 +73,6 @@ Images that include the Osmocom telephony stack are AGPL-3.0 as a whole. These i
 firmware on both SGOLD and SGOLD2 and the SGOLD2 RAM boot
 ([firmware targets](doc/decisions.md#d66-features-by-firmware-target)). Agave,
 the web browser among the default packages, has code under the LGPL
-([doc/browser.md](doc/browser.md)); its package's `LICENSES.txt` says where the source is. The
+([doc/browser.md](doc/browser.md)); the separate `build/<image>/notices/agave.txt` lists the source location. The
 [stock firmware resources](third_party/stock-resources) are proprietary and excluded
 from FW89's MIT license. The build also extracts resources from your backup at build time.

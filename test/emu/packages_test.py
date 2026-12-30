@@ -63,6 +63,7 @@ import tempfile
 import time
 import tomllib
 import wave
+import zipfile
 from pathlib import Path
 
 from PIL import Image, ImageChops
@@ -230,8 +231,11 @@ def main():
         if run([PY, 'tools/sdk/fw89pkg.py', 'elf', '--sdk', sdk, '-o', pkgs['docs.elf'],
                 *objs]).returncode:
             sys.exit(f'FAIL {board}: packages: the archives module does not link')
-        # The image's own archives package carries its components' licence texts (D131).
+        # The image's archives package has no installed notice record.
         pkgs['archives.pkg89'] = ROOT / f'build/{GEN[board]}/packages/archives.pkg89'
+        with zipfile.ZipFile(pkgs['archives.pkg89']) as z:
+            if 'share/LICENSES.txt' in z.namelist():
+                sys.exit(f'FAIL {board}: archives contains installed licence text')
         # The codecs package (Vorbis) and a minute of Ogg for mediad: playback that holds it.
         pkgs['codecs.pkg89'] = ROOT / f'build/{GEN[board]}/packages/codecs.pkg89'
         (data / 'music').mkdir()
@@ -245,7 +249,7 @@ def main():
         if run(['oggenc', '-Q', '-q', '0', tone, '-o', data / 'music/tone.ogg']).returncode:
             sys.exit(f'FAIL {board}: packages: oggenc failed')
         # What the image decodes itself (AAC-LC) and what it leaves to the codecs package.
-        for f in ('lc.m4a', 'lc.aac', 'v25.mp3', 'tone.flac'):
+        for f in ('lc.m4a', 'lc.aac', 'v25.mp3', 'tone.flac', 'tone.ogg'):
             if run(['ffmpeg', '-v', 'error', '-t', '2', '-i', tone,
                     *(['-ar', '44100', '-b:a', '64k'] if f.startswith('lc') else []), data / f]).returncode:
                 sys.exit(f'FAIL {board}: packages: ffmpeg does not make {f}')
@@ -330,6 +334,19 @@ def main():
             check(send('fw89 files open /data/big/sample.ZIP', r'files: OK', 5) and
                   send('fw89 ui-state', r'ui-state: docs/', 5),
                   'Files starts a cold installed handler by extension')
+            # This SDK-only handler has no bundled archive readers. The core stub
+            # returns ENOSYS, so dismiss its error before closing the app.
+            deadline = PhoneDeadline(name, 10)
+            error = False
+            while not deadline.expired():
+                start = mark()
+                send('fw89 ui-state', r'ui-state: [^\r\n]+', 3)
+                if any('ui-state: docs/archives+error' in x for x in since(start)):
+                    error = True
+                    break
+            check(error, 'the SDK handler reports the missing archive readers')
+            if error:
+                key('soft_right', 1)
             start = mark()
             key('soft_right', 1)
             check(wait(r'program: docs unloaded', start, 10), 'the file handler closes')
@@ -340,18 +357,8 @@ def main():
             key('soft_right', 1)
             check(wait(r'program: docs unloaded', start, 10), 'and is unloaded when closed')
             check(term('uninstall docs', r'terminal\| docs uninstalled'), 'and uninstalls')
-            check(send('fw89 about licenses', r'about: OK licenses \d+, packages 0', 5),
-                  'About lists no package licences while none is installed')
-            key('soft_right', 1)
-            key('soft_right', 1)
             check(term('install /data/pkg/archives.pkg89', r'terminal\| archives installed', 60),
                   'the terminal installs the image\'s archives.pkg89')
-            check(term('ls /app/share/archives', r'terminal\| .*LICENSES\.txt'),
-                  'its licence texts are in /app/share/archives')
-            check(send('fw89 about licenses', r'about: OK licenses \d+, packages 1', 5),
-                  'About lists them after the image\'s own')
-            key('soft_right', 1)
-            key('soft_right', 1)
             check(term('uninstall archives', r'terminal\| archives uninstalled'),
                   'and it uninstalls')
 
@@ -505,7 +512,8 @@ def main():
 
             lc = decoded('lc.m4a')
             check(lc[0] and lc[1] == 'm4a-dsp', f'AAC-LC plays without the codecs package ({lc[1]})')
-            rare = (('v25.mp3',), ('tone.flac', '--backend', 'dr_flac'), ('lc.aac', '--backend', 'pvaac'))
+            rare = (('v25.mp3',), ('tone.flac', '--backend', 'dr_flac'),
+                    ('tone.ogg', '--backend', 'tremor'), ('lc.aac', '--backend', 'pvaac'))
             for f in rare:
                 check(decoded(*f) == (None, None), f'{" ".join(f)}: refused without it')
             check(term('install /data/pkg/codecs.pkg89', r'terminal\| codecs installed', 60),

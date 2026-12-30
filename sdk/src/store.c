@@ -1122,9 +1122,17 @@ static void pins_open(void) {
 			continue;
 		int ret = 0;
 		for (unsigned k = 0; !ret && k < p->count; k++) {
-			uint32_t addr;
+			uint32_t addr = 0;
 			ret = appstore_export(store_of(m), m, p->names[k], &addr);
-			p->addrs[k] = (void *)(uintptr_t)addr;
+			p->addrs[k] = ret ? NULL : (void *)(uintptr_t)addr;
+			if (p->count == 1 && p->fallback) {
+				p->addrs[1] = NULL;
+				if (ret) {
+					ret = appstore_export(store_of(m), m, p->fallback, &addr);
+					if (!ret)
+						p->addrs[1] = (void *)(uintptr_t)addr;
+				}
+			}
 		}
 		if (ret) {
 			syslog(LOG_WARNING, "store: %s exports not all of the pinned names\n", p->library);
@@ -1298,9 +1306,10 @@ static bool mounted(void) {
 enum { HOLD_AUDIO, HOLD_VIDEO, HOLD_JAVA, HOLD_SSH, HOLDS };
 static const char *const g_hold_keys[HOLDS] = {"store.stop_audio", "store.stop_video",
         "store.stop_java", "store.stop_ssh"};
-#define HELD_MAX 8
-static struct {
-	const void *m;
+/* One handle per open, even when both audio and video have vorbisdec open. */
+#define HELD_MAX 12
+static struct library_hold {
+	const struct appstore_module *m;
 	int by;
 } g_held[HELD_MAX];
 
@@ -1321,6 +1330,13 @@ static int core_library_open(int by, const char *name, const char *const *names,
         void **addrs, const void **handle) {
 	if (!enter())
 		return -EBUSY;
+	unsigned slot = 0;
+	while (slot < HELD_MAX && g_held[slot].m)
+		slot++;
+	if (slot == HELD_MAX) {
+		unlock();
+		return -ENOMEM;
+	}
 	const struct appstore_module *m = any_find(name);
 	int ret = !m                               ? -ENOPKG
 	          : m->kind != FW89_MODULE_LIBRARY  ? -ENOEXEC
@@ -1343,7 +1359,7 @@ static int core_library_open(int by, const char *name, const char *const *names,
 	if (!ret) {
 #ifdef FW89_CODEC_LIBRARIES
 		/* Older packages have no hooks. Bind before publishing the first handle. */
-		if (by == HOLD_AUDIO && m->opened == 1) {
+		if (m->opened == 1) {
 			uint32_t addr;
 			if (!strcmp(name, "codecs") &&
 			        !appstore_export(store_of(m), m, "codec_set_pitch", &addr))
@@ -1353,30 +1369,22 @@ static int core_library_open(int by, const char *name, const char *const *names,
 				((void (*)(aac_corr_fn *))(uintptr_t)addr)(dsp_aac_correlate);
 		}
 #endif
-		*handle = m;
+		g_held[slot] = (struct library_hold){m, by};
+		*handle = &g_held[slot];
 		if (m->opened == 1)
 			syslog(LOG_INFO, "store: library %s opened at %08lx, code %lu bytes, in RAM %08lx %lu bytes\n",
 			        name, (unsigned long)m->code, (unsigned long)m->code_size,
 			        (unsigned long)m->hot_va, (unsigned long)m->hot_size);
-		for (unsigned i = 0; i < HELD_MAX; i++)
-			if (!g_held[i].m) {
-				g_held[i].m = m;
-				g_held[i].by = by;
-				break;
-			}
 	}
 	unlock();
 	return ret;
 }
 
 static void core_library_close(const void *handle) {
+	struct library_hold *hold = (struct library_hold *)handle;
 	lock();
-	for (unsigned i = 0; i < HELD_MAX; i++)
-		if (g_held[i].m == handle) {
-			g_held[i].m = NULL;
-			break;
-		}
-	appstore_close(store_of(handle), handle);
+	appstore_close(store_of(hold->m), hold->m);
+	hold->m = NULL;
 	unlock();
 }
 
@@ -1388,7 +1396,8 @@ static int audio_library_open(const char *name, const char *const *names, unsign
 static void *audio_library_lookup(const void *handle, const char *name) {
 	uint32_t addr;
 	lock();
-	int ret = appstore_export(store_of(handle), handle, name, &addr);
+	const struct appstore_module *m = ((const struct library_hold *)handle)->m;
+	int ret = appstore_export(store_of(m), m, name, &addr);
 	unlock();
 	return ret ? NULL : (void *)(uintptr_t)addr;
 }
@@ -1543,7 +1552,7 @@ static bool module_hidden(const struct appstore_module *m) {
  * (services/bluetooth/src/ssh_library.c). */
 static bool module_system(const struct appstore_module *m) {
 	static const char *const by_name[] = {
-	        "codecs", "flacdec", "aacdec", "mp3dec", "aacenc", "ffmpeg-extra", "ssh"};
+	        "codecs", "vorbisdec", "flacdec", "aacdec", "mp3dec", "aacenc", "ffmpeg-extra", "ssh"};
 	if (m->kind != FW89_MODULE_LIBRARY)
 		return false;
 	for (unsigned i = 0; i < sizeof(by_name) / sizeof(by_name[0]); i++)

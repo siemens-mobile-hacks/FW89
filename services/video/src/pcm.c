@@ -8,17 +8,11 @@
 
 #include "pcm.h"
 
-#ifndef FW89_VIDEO_VORBIS
-#define FW89_VIDEO_VORBIS 0
-#endif
 #ifndef FW89_VIDEO_OPUS
 #define FW89_VIDEO_OPUS 0
 #endif
 
-#if FW89_VIDEO_VORBIS
-#include "ivorbiscodec.h"
-#include "codec_internal.h"
-#endif
+#include "audiod/vorbis_packets.h"
 #if FW89_VIDEO_OPUS
 #include <opus_multistream.h>
 #endif
@@ -45,12 +39,8 @@ struct vpcm {
 
 	AVCodecContext *dec;
 	AVFrame *frame;
-#if FW89_VIDEO_VORBIS
-	vorbis_info vi;
-	vorbis_comment vc;
-	vorbis_dsp_state *vd;
-	int64_t packetno;
-#endif
+	const struct dec_vorbis_packets *vorbis;
+	struct dec_vorbis_stream *vd;
 #if FW89_VIDEO_OPUS
 	OpusMSDecoder *od;
 	int skip; /* samples still to drop at the start (pre-skip) */
@@ -303,98 +293,32 @@ static void vorbis_layout(int ch, AVChannelLayout *l) {
 
 /* --- Vorbis (Tremor) ------------------------------------------------------------------------ */
 
-#if FW89_VIDEO_VORBIS
-/* The three headers from Xiph lacing (Matroska's and Ogg's extradata). */
-static int xiph_split(const uint8_t *d, int len, const uint8_t *hdr[3], int hlen[3]) {
-	if (len < 3 || d[0] != 2)
-		return -1;
-	int o = 1;
-	for (int i = 0; i < 2; i++) {
-		hlen[i] = 0;
-		while (o < len && d[o] == 255)
-			hlen[i] += d[o++];
-		if (o >= len)
-			return -1;
-		hlen[i] += d[o++];
-	}
-	hlen[2] = len - o - hlen[0] - hlen[1];
-	if (hlen[2] <= 0)
-		return -1;
-	hdr[0] = d + o;
-	hdr[1] = hdr[0] + hlen[0];
-	hdr[2] = hdr[1] + hlen[1];
-	return 0;
-}
-
-struct tpacket {
-	ogg_buffer buf;
-	ogg_reference ref;
-	ogg_packet op;
-};
-
-static void tpacket(struct tpacket *t, const uint8_t *d, int len, int64_t no) {
-	memset(t, 0, sizeof(*t));
-	t->buf.data = (unsigned char *)d;
-	t->buf.size = len;
-	t->buf.refcount = 1;
-	t->ref.buffer = &t->buf;
-	t->ref.length = len;
-	t->op.packet = len > 0 ? &t->ref : NULL;
-	t->op.bytes = len;
-	t->op.b_o_s = no == 0;
-	t->op.packetno = no;
-	t->op.granulepos = -1;
-}
-
 static int vorbis_open(struct vpcm *p, const AVCodecParameters *par) {
-	const uint8_t *hdr[3];
-	int hlen[3];
-	struct tpacket t;
-
-	if (xiph_split(par->extradata, par->extradata_size, hdr, hlen) < 0)
+	int channels;
+	if (!p->vorbis)
 		return -ENOTSUP;
-	vorbis_info_init(&p->vi);
-	vorbis_comment_init(&p->vc);
-	for (int i = 0; i < 3; i++) {
-		tpacket(&t, hdr[i], hlen[i], i);
-		if (vorbis_dsp_headerin(&p->vi, &p->vc, &t.op) < 0)
-			return -ENOTSUP;
-	}
-	if (p->vi.channels < 1 || p->vi.channels > MAX_CH)
-		return -ENOTSUP;
-	p->vd = vorbis_dsp_create(&p->vi);
+	p->vd = p->vorbis->open(par->extradata, par->extradata_size, &channels, &p->rate);
 	if (!p->vd)
-		return -ENOMEM;
+		return -ENOTSUP;
 	AVChannelLayout l;
-	vorbis_layout(p->vi.channels, &l);
-	set_channels(p, p->vi.channels, &l);
+	vorbis_layout(channels, &l);
+	set_channels(p, channels, &l);
 	av_channel_layout_uninit(&l);
-	p->rate = (uint32_t)p->vi.rate;
-	p->packetno = 3;
 	return 0;
 }
 
 static int vorbis_decode(struct vpcm *p, const AVPacket *pkt, vpcm_out out, void *ctx) {
-	struct tpacket t;
-	int64_t pts = pkt->pts;
-
-	tpacket(&t, pkt->data, pkt->size, p->packetno++);
-	if (vorbis_dsp_synthesis(p->vd, &t.op, 1) < 0)
+	int n = p->vorbis->submit(p->vd, pkt->data, pkt->size);
+	if (n < 0)
 		return AVERROR_INVALIDDATA;
-	for (;;) {
-		int n = vorbis_dsp_pcmout(p->vd, NULL, 0);
-		if (n <= 0)
-			break;
-		if (!reserve(&p->raw, &p->raw_cap, (size_t)n, p->in_ch))
-			return AVERROR(ENOMEM);
-		n = vorbis_dsp_pcmout(p->vd, p->raw, n);
-		vorbis_dsp_read(p->vd, n);
-		emit(p, p->raw, n, pts, out, ctx);
-		pts = AV_NOPTS_VALUE;
-	}
+	if (!n)
+		return 0;
+	if (!reserve(&p->raw, &p->raw_cap, (size_t)n, p->in_ch))
+		return AVERROR(ENOMEM);
+	n = p->vorbis->read(p->vd, p->raw, n);
+	emit(p, p->raw, n, pkt->pts, out, ctx);
 	return 0;
 }
-#endif
 
 /* --- Opus (libopus) ------------------------------------------------------------------------- */
 
@@ -467,7 +391,7 @@ static int xopus_decode(struct vpcm *p, const AVPacket *pkt, vpcm_out out, void 
 
 bool vpcm_supported(enum AVCodecID id) {
 	if (id == AV_CODEC_ID_VORBIS)
-		return FW89_VIDEO_VORBIS;
+		return ff_hold_vorbis() != NULL;
 	if (id == AV_CODEC_ID_OPUS)
 		return FW89_VIDEO_OPUS;
 	const AVCodec *c = avcodec_find_decoder(id);
@@ -484,12 +408,11 @@ struct vpcm *vpcm_open(const AVCodecParameters *par) {
 	set_channels(p, par->ch_layout.nb_channels > 0 ? par->ch_layout.nb_channels : 2,
 	        &par->ch_layout);
 	switch (par->codec_id) {
-#if FW89_VIDEO_VORBIS
 		case AV_CODEC_ID_VORBIS:
 			p->b = B_VORBIS;
+			p->vorbis = ff_hold_vorbis();
 			r = vorbis_open(p, par);
 			break;
-#endif
 #if FW89_VIDEO_OPUS
 		case AV_CODEC_ID_OPUS:
 			p->b = B_OPUS;
@@ -497,7 +420,7 @@ struct vpcm *vpcm_open(const AVCodecParameters *par) {
 			break;
 #endif
 		default:
-			if (par->codec_id == AV_CODEC_ID_VORBIS || par->codec_id == AV_CODEC_ID_OPUS)
+			if (par->codec_id == AV_CODEC_ID_OPUS)
 				break;
 			p->b = B_LAVC;
 			r = lavc_open(p, par);
@@ -515,14 +438,8 @@ void vpcm_close(struct vpcm *p) {
 		return;
 	avcodec_free_context(&p->dec);
 	av_frame_free(&p->frame);
-#if FW89_VIDEO_VORBIS
 	if (p->vd)
-		vorbis_dsp_destroy(p->vd);
-	if (p->b == B_VORBIS) {
-		vorbis_comment_clear(&p->vc);
-		vorbis_info_clear(&p->vi);
-	}
-#endif
+		p->vorbis->close(p->vd);
 #if FW89_VIDEO_OPUS
 	if (p->od)
 		opus_multistream_decoder_destroy(p->od);
@@ -535,10 +452,8 @@ void vpcm_close(struct vpcm *p) {
 void vpcm_flush(struct vpcm *p) {
 	if (p->dec)
 		avcodec_flush_buffers(p->dec);
-#if FW89_VIDEO_VORBIS
 	if (p->vd)
-		vorbis_dsp_restart(p->vd);
-#endif
+		p->vorbis->flush(p->vd);
 #if FW89_VIDEO_OPUS
 	if (p->od)
 		opus_multistream_decoder_ctl(p->od, OPUS_RESET_STATE);
@@ -555,10 +470,8 @@ uint32_t vpcm_rate(const struct vpcm *p) {
 
 int vpcm_decode(struct vpcm *p, const AVPacket *pkt, vpcm_out out, void *ctx) {
 	switch (p->b) {
-#if FW89_VIDEO_VORBIS
 		case B_VORBIS:
 			return vorbis_decode(p, pkt, out, ctx);
-#endif
 #if FW89_VIDEO_OPUS
 		case B_OPUS:
 			return xopus_decode(p, pkt, out, ctx);
