@@ -101,6 +101,9 @@ void files_prefs_load(struct files *f) {
 							p->bindings[j][i] = defaults[j][i];
 				f->prefs_stamp = stamp(p);
 				p->version = VERSION;
+				p->reserved = 0;
+				/* Older settings could hide the cache drive. */
+				p->drives &= (1u << DRIVE_CONFIG) | (1u << DRIVE_CARD);
 				return;
 			}
 		}
@@ -185,7 +188,7 @@ static const char *plain(unsigned c) {
 struct files_form {
 	struct files_folder *folder;
 	unsigned mode;
-	uint8_t restore, wrap, full, drives, hidden, keep_lit, bindings[2][12];
+	uint8_t restore, full, drives, hidden, keep_lit, bindings[2][12];
 	uint8_t sort, reverse;
 	char mask[64];
 };
@@ -221,7 +224,6 @@ static void apply_form(fw89_screen *s, bool yes) {
 		strcpy(panel->mask, a->mask);
 	} else {
 		next->restore = a->restore;
-		next->wrap = a->wrap;
 		next->full = a->full;
 		next->drives = a->drives;
 		clear = next->hidden != a->hidden;
@@ -464,9 +466,7 @@ static void view_chosen(fw89_screen *s, int i) {
 }
 enum setting {
 	RESTORE,
-	WRAP,
 	SCREEN,
-	CACHE,
 	CONFIG,
 	CARD,
 	HIDDEN,
@@ -476,13 +476,12 @@ enum setting {
 	KEYS,
 	NSETTINGS
 };
-static const char *const setting_names[] = {"files.restore_folders", "files.wrap_mark",
-        "files.full_screen", "files.drive_cache", "files.drive_config", "files.drive_card",
-        "files.hidden_files", "files.system_files", "files.show_all", "files.light", "files.keys"};
-static const char *const setting_hints[] = {"files.restore_hint", "files.wrap_hint",
-        "files.screen_hint", "files.cache_hint", "files.config_hint", "files.card_hint",
-        "files.hidden_hint", "files.system_hint", "files.both_hint", "files.light_hint",
-        "files.keys_hint"};
+static const char *const setting_names[] = {"files.restore_folders", "files.full_screen",
+        "files.drive_config", "files.drive_card", "files.hidden_files", "files.system_files",
+        "files.show_all", "files.light", "files.keys"};
+static const char *const setting_hints[] = {"files.restore_hint", "files.screen_hint",
+        "files.config_hint", "files.card_hint", "files.hidden_hint", "files.system_hint",
+        "files.both_hint", "files.light_hint", "files.keys_hint"};
 static const char *const fields[] = {
         "files.name_label", "files.extension", "files.size", "files.modified"};
 static const char *const directions[] = {"files.ascending", "files.descending"};
@@ -516,20 +515,16 @@ static void form_row(fw89_screen *s, unsigned i, struct fw89_row *r) {
 	switch (i) {
 		case RESTORE:
 			r->on = a->restore;
-			break;
-		case WRAP:
-			r->on = a->wrap;
+			if (!r->on)
+				r->sub = fw89_tr("files.no_restore");
 			break;
 		case SCREEN:
 			r->on = a->full;
 			r->num = key_hint(s, FULL, hint);
 			break;
-		case CACHE:
 		case CONFIG:
 		case CARD:
-			r->on = !(a->drives & (1u << (i == CACHE     ? DRIVE_CACHE
-			                               : i == CONFIG ? DRIVE_CONFIG
-			                                             : DRIVE_CARD)));
+			r->on = !(a->drives & (1u << (i == CONFIG ? DRIVE_CONFIG : DRIVE_CARD)));
 			break;
 		case HIDDEN:
 			r->on = !(a->hidden & 2);
@@ -603,16 +598,12 @@ static void form_activate(fw89_screen *s, unsigned i) {
 		case RESTORE:
 			a->restore ^= 1;
 			break;
-		case WRAP:
-			a->wrap ^= 1;
-			break;
 		case SCREEN:
 			a->full ^= 1;
 			break;
-		case CACHE:
 		case CONFIG:
 		case CARD:
-			a->drives ^= 1u << (i == CACHE ? DRIVE_CACHE : i == CONFIG ? DRIVE_CONFIG : DRIVE_CARD);
+			a->drives ^= 1u << (i == CONFIG ? DRIVE_CONFIG : DRIVE_CARD);
 			break;
 		case HIDDEN:
 			a->hidden ^= 2;
@@ -659,7 +650,6 @@ static void edit_preferences(fw89_screen *s, int c) {
 	a->reverse = d->panel->reverse;
 	strcpy(a->mask, d->panel->mask);
 	a->restore = f->prefs.restore;
-	a->wrap = f->prefs.wrap;
 	a->full = f->prefs.full;
 	a->drives = f->prefs.drives;
 	a->hidden = f->prefs.hidden;
@@ -854,8 +844,8 @@ static void run(fw89_screen *s, int c) {
 		case MARK:
 			if (item) {
 				files_mark(s, at);
-				if (at + 1 < d->n || f->prefs.wrap)
-					files_go(s, (at + 1) % d->n);
+				if (at + 1 < d->n)
+					files_go(s, at + 1);
 			}
 			break;
 		case INVERT:

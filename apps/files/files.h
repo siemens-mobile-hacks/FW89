@@ -59,7 +59,8 @@ enum files_sort {
 };
 struct files_prefs {
 	uint32_t version;
-	uint8_t active, restore, wrap, hidden, drives, full, keep_lit;
+	/* Preserve the on-disk offsets of the remaining preferences. */
+	uint8_t active, restore, reserved, hidden, drives, full, keep_lit;
 	uint8_t bindings[2][12];
 	struct panel {
 		char path[FOP_PATH_MAX], name[256], mask[64];

@@ -5,6 +5,15 @@ status batt=76 card=1 play=none charging=0 locked=0
 ui disk many
 ui files option /card/Many/a.txt ui.select
 key soft_right
+# Marking the final file keeps the cursor there. The second press unmarks it.
+key 3:long
+key 9
+key 9
+key 0
+key 0
+key soft_right
+key 3:long
+key down
 # Extra contains Invert marks and Create ZIP. Cancel at the compression level.
 key 1:long
 expect files/folder+sheet
@@ -88,7 +97,6 @@ key up
 key center
 expect files/settings
 shot cancelled
-key down
 key center
 key soft_left
 expect files/folder

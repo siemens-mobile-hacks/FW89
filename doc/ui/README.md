@@ -941,9 +941,10 @@ Use Left and Right to change drives in a list. In Gallery the four directions mo
 cells. The title highlights the current drive. The numbered icons disappear when you scroll down.
 Extra includes Invert marks, Create ZIP and both drive commands in all views.
 Use Extra to copy the full path,
-refresh the folder or save the current folder as a favorite. Settings can restore folders at
-startup. Switching drives recalls the last visited folder and focus in each panel during
-the session. Marks and queued transfers last only for the session. Settings can keep the
+refresh the folder or save the current folder as a favorite. In Settings, At startup switches between Show drive list
+and Open last folders. The latter remembers each panel’s last folder when you exit Files.
+Cache always appears when the phone has a mounted cache drive. Switching drives recalls
+the last visited folder and focus in each panel during the session. Marks and queued transfers last only for the session. Settings can keep the
 display lit during transfers.
 
 New panels default to One line. A saved File View takes precedence.
@@ -992,7 +993,7 @@ compares the two.
 #### Selecting several entries
 
 *Select* in the options marks the entry in focus, *Select all* every entry of the folder, and `0` marks
-or unmarks the one in focus and goes to the next (`apps/files/select.c`). While entries are being
+or unmarks the one in focus and advances. On the last item the cursor stays there. While entries are being
 marked, Centre marks and unmarks, folders too; a check mark takes the place of a marked entry's icon,
 and the title says how many there are, with their size when it is known: no folder among them, and
 the sizes of rows not shown yet read within 60 ms. *Done* (right softkey) ends it and stays in the folder.
