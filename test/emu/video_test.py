@@ -202,7 +202,7 @@ def tone_windows(x, rate, freq, win):
     t = np.arange(n) / rate
     ref = np.exp(-2j * np.pi * freq * t)
     level = np.abs(w @ ref) / n
-    return level, max(level.max() * 0.25, 1e-4)
+    return level, max(level.max(initial=0.0) * 0.25, 1e-4)
 
 
 def stereo_span(levels, fade, *, opus=False):
@@ -435,6 +435,13 @@ class Video:
         byte_rate = struct.unpack('<I', head[fmt + 16:fmt + 20])[0]
         return max(p.stat().st_size - (data + 8), 0) / byte_rate
 
+    def capture(self, label):
+        path = ROOT / 'build/run' / self.name / 'audio.wav'
+        capture = audio.read_capture(path, self.failures, label)
+        if capture is None:
+            print(f'FAIL {self.failures[-1]}', flush=True)
+        return capture
+
     def sync(self):
         st = self.open('/card/Videos/sync.mp4')
         if not st:
@@ -458,13 +465,14 @@ class Video:
         ran, heard = st['pos'] - p0, (self.wav_seconds() - w0) * 1000
         print(f'sync: pos {p0} -> {st["pos"]} with {heard:.0f} ms captured, shown {st["shown"]}, '
               f'dropped {st["dropped"]}, av {avs}', flush=True)
+        # The pause and seek checks can still use the player's state if capture failed.
         if ran < 2000 or abs(ran - heard) > 500:
-            ok = self.fail(f'sync: the position ran {ran} ms while {heard:.0f} ms were captured')
+            self.fail(f'sync: the position ran {ran} ms while {heard:.0f} ms were captured')
         if st['shown'] < 15:
             ok = self.fail(f'sync: {st["shown"]} frames shown')
         if not avs or max(abs(v) for v in avs) > SYNC_MS:
             ok = self.fail(f'sync: av {avs} beyond {SYNC_MS} ms')
-        return ok
+        return ran >= 2000 and ok
 
     def pause(self):
         # The key is the video's while it is in front, not the music queue's.
@@ -544,8 +552,8 @@ class Video:
         switches = 2 if 'gprs pdch tn' in clip or 'gprs pdch off' in clip else 0
         if switches:
             print('aac: a packet channel ran during the clip', flush=True)
-        rate, x = audio.read_wav(run / 'audio.wav')
-        return self.stereo_audio(rate, x, dips=switches)
+        capture = self.capture(self.a.only)
+        return capture is not None and self.stereo_audio(*capture, dips=switches)
 
     def opus(self):
         # A slow video thread can starve the PCM writer even with no DSP underrun.
@@ -572,8 +580,10 @@ class Video:
         frames = 9 * opus_fps(self.a)
         if int(counts.get('ui', 0)) * 10 < frames * 3 or abs(int(counts.get('ms', 0)) - 9000) > 500:
             return self.fail('opus: too few pictures or incorrect playback duration')
-        rate, x = audio.read_wav(run / 'audio.wav')
-        return self.stereo_audio(rate, x, name='opus', tones=(440, 660), duration_ms=9000)
+        capture = self.capture('opus')
+        if capture is None:
+            return False
+        return self.stereo_audio(*capture, name='opus', tones=(440, 660), duration_ms=9000)
 
     def stereo_audio(self, rate, x, *, name='aac', tones=(440, 880), duration_ms=10000, dips=0):
         # The S75 speaker mixes both channels. On the EL71 headset also check channel order.
@@ -988,16 +998,21 @@ class Video:
 
     def audio(self):
         uidemo.emu_ok('stop', self.name)
-        rate, x = audio.read_wav(ROOT / 'build/run' / self.name / 'audio.wav')
+        capture = self.capture('audio')
+        if capture is None:
+            return False
+        rate, x = capture
         x = audio.mono(x)
-        ok = self.a.only == 'drops' or self.sync_audio(rate, x)
-        return self.drops_audio(rate, x) and ok
+        ok = 'resume' not in self.marks or self.sync_audio(rate, x)
+        return ('heavy_end' not in self.marks or self.drops_audio(rate, x)) and ok
 
     def sync_audio(self, rate, x):
         ok = True
         # The beeps of sync.mp4 before the pause: onsets 1000 ms apart.
         lo, hi = (int(self.marks.get(k, 0) * rate) for k in ('sync', 'pause'))
         level, thr = tone_windows(x[lo:hi], rate, 1000, 0.005)
+        if not level.size:
+            return self.fail('audio: no capture for sync.mp4 before pause')
         on = np.flatnonzero((level[1:] > thr) & (level[:-1] <= thr)) * 5 + lo * 1000 // rate
         gaps = np.diff(on)
         print(f'audio: beeps at {on.tolist()} ms, gaps {gaps.tolist()}', flush=True)
@@ -1028,6 +1043,49 @@ class Video:
         if span.size * 20 < least or holes:
             return self.fail(f'audio: the tone lasts {span.size * 20} ms with {holes} holes')
         return True
+
+    def exercise(self, survey):
+        if survey:
+            self.survey(survey, self.a.seconds)
+        elif self.a.only == 'modes':
+            self.modes()
+        elif self.a.only in ('aac', 'fir'):
+            self.aac()
+        elif self.a.only == 'opus':
+            self.opus()
+        elif self.a.only == 'drops':
+            if self.drops():
+                self.audio()
+        elif self.a.only == 'large':
+            self.large()
+            self.wide()
+            self.huge()
+        elif self.a.only == 'summary':
+            self.summary()
+        elif self.a.only == 'cardloss':
+            self.cardloss()
+        elif self.a.only == 'overlay':
+            self.overlay()
+            self.hide()
+        elif self.a.only == 'codecs':
+            self.codecs()
+            self.deep()
+            self.fullscreen()
+            self.orient()
+        else:
+            if self.sync() and self.pause():
+                self.seek()
+            self.drops()
+            self.large()
+            self.wide()
+            self.huge()
+            self.codecs()
+            self.deep()
+            self.fullscreen()
+            self.orient()
+            self.overlay()
+            self.hide()
+            self.audio()
 
 
 def start(name, board, flash, card, extra=()):
@@ -1134,6 +1192,7 @@ def main():
     v = Video(a, name)
     default = 'on' if a.board == 'el71' else 'off'
     wanted = default if a.only == 'modes' else 'on' if a.yuv else 'off'
+    ready = False
     try:
         if not start(name, a.board, flash, card):
             v.fail('start: no "fw89_main: ui" or no card at boot')
@@ -1142,49 +1201,12 @@ def main():
         elif wanted != default and not v.run.cmd(f'gfx-proto yuv {wanted}',
                                                  rf'gfx-proto: [^\n]*\byuv={wanted}\b', 10):
             v.fail(f'yuv: failed to switch to yuv={wanted}')
-        elif survey:
-            v.survey(survey, a.seconds)
-        elif a.only == 'modes':
-            v.modes()
-        elif a.only in ('aac', 'fir'):
-            v.aac()
-        elif a.only == 'opus':
-            v.opus()
-        elif a.only == 'drops':
-            if v.drops():
-                v.audio()
-        elif a.only == 'large':
-            v.large()
-            v.wide()
-            v.huge()
-        elif a.only == 'summary':
-            v.summary()
-        elif a.only == 'cardloss':
-            v.cardloss()
-        elif a.only == 'overlay':
-            v.overlay()
-            v.hide()
-        elif a.only == 'codecs':
-            v.codecs()
-            v.deep()
-            v.fullscreen()
-            v.orient()
-        elif v.sync() and v.pause():
-            v.seek()
-            v.drops()
-            v.large()
-            v.wide()
-            v.huge()
-            v.codecs()
-            v.deep()
-            v.fullscreen()
-            v.orient()
-            v.overlay()
-            v.hide()
-            v.audio()
+        else:
+            ready = True
+            v.exercise(survey)
     finally:
         uidemo.emu_ok('stop', name)
-    if not v.failures:
+    if ready:
         log = (ROOT / 'build/run' / name / 'serial.log').read_bytes().decode(errors='replace')
         said = re.findall(r'gfx-yuv: ([a-z ]+)', log)
         print(f'yuv: the direct path said {sorted(set(said))}, "on" {said.count("on")} times',

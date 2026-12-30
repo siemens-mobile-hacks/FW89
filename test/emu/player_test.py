@@ -302,11 +302,16 @@ def start(name, board, flash, sdcard=None):
     return uidemo.boot_screen_gone(name)
 
 
-def check_capture(name, board, plays, refs, failures, cursor=None):
+def check_capture(name, board, plays, failures, tail_seconds=None):
     """Finds each (label, reference, source rate) of PLAYS in the instance's capture, in
     order."""
-    rate, x = audio.read_wav(ROOT / 'build/run' / name / 'audio.wav')
-    if cursor is None:
+    capture = audio.read_capture(ROOT / 'build/run' / name / 'audio.wav', failures, name)
+    if capture is None:
+        return
+    rate, x = capture
+    if tail_seconds is not None:
+        cursor = max(0, len(x) - int(tail_seconds * rate))
+    else:
         active = audio.active_segments(audio.mono(x), rate)
         cursor = max(0, int((active[0][0] - 1.0) * rate)) if active else 0
     skip = int(S75_FADE_S * rate) if board in ('s75', 'c81') else 0
@@ -373,7 +378,7 @@ def play_run(a, flash, refs, failures):
     missing = set(want) - {p[0] for p in plays}
     if missing:
         failures.append(f'play: never played {sorted(missing)}')
-    check_capture(name, a.board, plays, refs, failures)
+    check_capture(name, a.board, plays, failures)
 
 
 def ui_run(a, flash, card, refs, failures):
@@ -408,10 +413,8 @@ def ui_run(a, flash, card, refs, failures):
         failures.append(f'ui: the card track did not play ({played})')
         return
     # QEMU's WAV holds only the time the output was on, so the track is at the end.
-    rate, x = audio.read_wav(rundir / 'audio.wav')
-    tail = max(0, len(x) - int((refs[CARD_TONE][1] / 1000 + 3) * rate))
-    check_capture(name, a.board, [(f'card {CARD_TONE}', refs[CARD_TONE][0], 32000)], refs, failures,
-                  tail)
+    check_capture(name, a.board, [(f'card {CARD_TONE}', refs[CARD_TONE][0], 32000)], failures,
+                  tail_seconds=refs[CARD_TONE][1] / 1000 + 3)
 
 
 def lag_steps(text, line=LAG_LINE):

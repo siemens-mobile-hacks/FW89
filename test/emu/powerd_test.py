@@ -189,11 +189,12 @@ class Phone:
             self.wait(rb'input: END released', start, 20)
 
     def pmic_writes(self):
-        """(trace time, register, value) of every PMIC write of the last start."""
+        """(trace time, register, value) of every PMIC write of the last ARM boot."""
         p = self.dir / 'trace.log'
         starts = [[]]
         for line in p.read_text(errors='replace').splitlines() if p.exists() else []:
-            if line.startswith('CPU Reset') and starts[-1]:
+            # The DSP can reset during the shutdown sequence within one ARM boot.
+            if line == 'CPU Reset (CPU 0)' and starts[-1]:
                 starts.append([])
             m = TRACE.match(line)
             if m and m.group(2) == 'PMIC' and m.group(3) == 'WRITE':

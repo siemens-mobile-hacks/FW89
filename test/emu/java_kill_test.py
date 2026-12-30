@@ -40,7 +40,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from key_log import QEMU_KEYS, qemu_keys  # noqa: E402
 from uidemo import boot_screen_gone, emu_golden, wait_registered  # noqa: E402
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'tools/emu'))
-from emu import PhoneDeadline, phone_sleep  # noqa: E402
+from emu import PhoneDeadline, monitor, phone_sleep  # noqa: E402
 
 CYCLES = 5
 STOP_MS = 1000 + 1000  # JAVA_MIDLET_STOP_MS (java/java.h) and the next time slices
@@ -77,14 +77,14 @@ def main():
         return [line for line in ANSI.sub('', log_path.read_bytes()[start:].decode(
             'utf-8', 'replace')).splitlines() if line.strip()]
 
-    def wait(regex, start, timeout):
+    def wait(regex, start, timeout, interval=0.2):
         # emu.py serial --expect without --send searches the whole log: a line of an earlier
         # cycle would match.
         end = PhoneDeadline(name, timeout)
         while not end.expired():
             if any(re.search(regex, line) for line in since(start)):
                 return True
-            time.sleep(0.2)
+            time.sleep(interval)
         print(f'java-kill: no {regex!r} within {timeout} s', flush=True)
         return False
 
@@ -115,6 +115,61 @@ def main():
                                              emu_golden(board, 'java-hello.png'))
         check(ok, f'java-kill: {what}: the screen is hello\'s (goldens/java-hello.png)')
 
+    def uninstall(case):
+        cancel = case == 'cancel'
+        folder = f'/data/Java/{case}'
+        path = f'{folder}/zz-{case}.jar'
+        if not send(f'fw89 apps dir {folder}', 'apps: OK dir'):
+            return False
+        prepared = mark()
+        if not (send('fw89 apps wait', r'apps: (?:OK|FAIL) wait', 25)
+                and 'apps: OK wait' in since(prepared)
+                and send(f'fw89 j2me open {path}', 'SpinMIDlet: spinning', 30)
+                and send('fw89 app-open apps', 'app-open: OK')
+                and send('fw89 ui-state', r'ui-state: apps/apps keys \d+')
+                and emu('key', name, keys['up'], keys['soft_left'])
+                and send('fw89 ui-state', r'ui-state: apps/apps\+sheet keys \d+')
+                and emu('key', name, keys['center'])
+                and send('fw89 ui-state', r'ui-state: apps/program keys \d+')
+                and emu('key', name, keys['soft_left'])
+                and send('fw89 ui-state', r'ui-state: apps/program\+dialog keys \d+')):
+            return False
+
+        progress = mark()
+        monitor(name, f'sendkey {keys["soft_left"]} 120')
+        if not wait(r'^ui: shown apps/program\+progress keys \d+$', progress, 5, interval=0.02):
+            return False
+        after = mark()
+        stopped = rf'^javad: {re.escape(path)} MIDlet +failed -4 in '
+        info = r'^ui: shown apps/program keys \d+$'
+        if cancel:
+            # The usual key helper waits after the key, using most of the cancel window.
+            monitor(name, f'sendkey {keys["soft_right"]} 120')
+            if not wait(info, after, 5):
+                return False
+        if not wait(stopped, progress, 30):
+            return False
+        if cancel:
+            lines = since(progress)
+            closed = next(i for i, line in enumerate(lines) if re.match(info, line))
+            ended = next(i for i, line in enumerate(lines) if re.match(stopped, line))
+            if closed >= ended:
+                print('java-kill: the progress screen stayed up until Java stopped', flush=True)
+                return False
+        elif not wait(r'^ui: shown apps/apps\+toast keys \d+$', progress, 10):
+            return False
+
+        at = mark()
+        if not send('fw89 fs tree /data/Java', 'fs: tree done'):
+            return False
+        present = {m[1] for line in since(at) if (m := re.fullmatch(r'fs: tree (\S+) \d+', line))}
+        files = {path, f'{folder}/zz-{case}.jad'}
+        if cancel:
+            # Back from Information and close Apps so the next case starts on the first row.
+            if not emu('key', name, keys['soft_right'], keys['soft_right']):
+                return False
+        return (present & files) == (files if cancel else set())
+
     if not a.no_build:
         if run([PY, 'tools/fw89.py', 'build', '--board', board]).returncode != 0:
             sys.exit(f'FAIL {board}: java-kill: the build failed')
@@ -128,9 +183,13 @@ def main():
         (data / 'Java').mkdir()
         for f in ('hello.jar', 'hello.jad', 'spin.jar', 'spin.jad'):
             shutil.copyfile(ROOT / 'test/java' / f, data / 'Java' / f)
-        # Under a name that Apps lists last.
-        shutil.copyfile(ROOT / 'test/java/spin.jar', data / 'Java/zz.jar')
-        (data / 'Java/zz.jad').write_text('MIDlet-Name: zz\nMIDlet-1: zz, , SpinMIDlet\n')
+        # Each uninstall starts with its own fixture, under a name that Apps lists last.
+        for case in ('cancel', 'confirm'):
+            folder = data / 'Java' / case
+            folder.mkdir()
+            shutil.copyfile(ROOT / 'test/java/spin.jar', folder / f'zz-{case}.jar')
+            (folder / f'zz-{case}.jad').write_text(
+                f'MIDlet-Name: zz-{case}\nMIDlet-1: zz-{case}, , SpinMIDlet\n')
         flash = out / 'flash.bin'
         if run([PY, 'tools/fw89.py', 'flash', '--board', board, '--data-dir', data,
                 '--no-samples', '--out', flash]).returncode != 0:
@@ -185,28 +244,10 @@ def main():
             golden('after-kills')
             send('fw89 java stop', r'java: stop \d+ ms', 10)
 
-            for cancel in (True, False):
-                start = mark()
-                ok = send('fw89 j2me run zz', 'SpinMIDlet: spinning', 30)
-                send('fw89 app-open apps', 'app-open: OK', 10)
-                phone_sleep(name, 3)
-                # The second time the list still has its focus.
-                for k in (['up'] if cancel else []) + ['soft_left', 'up', 'center']:
-                    emu('key', name, keys[k])
-                    phone_sleep(name, 0.7)
-                ok = ok and send('fw89 ui-state', r'ui-state: apps/apps\+dialog', 5)
-                # Starting another host process can outlast the VM's stop window.
-                presses = [keys['soft_left']]
-                if cancel:
-                    presses.append(keys['soft_right'])
-                emu('key', name, *presses)
-                ok = ok and wait(r'javad: /data/Java/zz\.jar MIDlet +failed', start, 30)
-                phone_sleep(name, 2)
-                at = mark()
-                ok = send('fw89 fs ls /data/Java', 'fs: ls done', 10) and ok
-                there = any('zz.jar' in line for line in since(at))
-                check(ok and there == cancel, 'java-kill: Uninstall of a running program, '
-                      + ('cancelled: it stays' if cancel else 'not cancelled: it goes'))
+            send('fw89 test-cfg trace=1 hold=0', 'test-cfg: OK')
+            check(uninstall('cancel'), 'java-kill: cancelling uninstall keeps the running program')
+            check(uninstall('confirm'), 'java-kill: confirming uninstall removes the running program')
+            send('fw89 test-cfg trace=0 hold=1', 'test-cfg: OK')
 
             # A stop the VM does not take in time: stuck, and Java says so.
             send('fw89 fs write /data/fw89var/java/hang 1 0', r'fs: write .* ok', 10)
