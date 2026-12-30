@@ -10,8 +10,7 @@
 #   text size (the style's cjkSize where it has one), which the style's font names as its
 #   LVGL fallback.
 # - Ranges with flash_only = true are left out of RAM-boot payloads (tools/fw89.py build --ram):
-#   there the fonts take SDRAM beside the heap, in a flash image they are read in place (D66's
-#   owner amendment). Their characters are then drawn as missing glyphs.
+#   there the fonts take SDRAM beside the heap, in a flash image they are read in place (D66). Their characters are then drawn as missing glyphs.
 #
 # Codepoints: "0xA0-0x17F" ranges and single "0x20AC" values, comma separated, or a named set that
 # subset.py computes from Python's codecs: "jisx0208-level1" (2965 kanji, EUC-JP rows 16-47),

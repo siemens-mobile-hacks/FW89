@@ -83,7 +83,6 @@ const struct panel panel_pcf8882 = {
         .init = pcf_init,
         .set_mode = upright,
         .set_window = pcf_window,
-        .write = panel_write_pixels,
         .sleep = pcf_sleep,
 };
 
@@ -233,6 +232,5 @@ const struct panel panel_lr38826a = {
         .init = sharp_init,
         .set_mode = upright,
         .set_window = sharp_window,
-        .write = panel_write_pixels,
         .sleep = sharp_sleep,
 };

@@ -459,7 +459,7 @@ void psink_row(struct pic_sink *k, const uint8_t *px, unsigned bpp) {
 /* --- Memory ---------------------------------------------------------------------------------- */
 
 /* The reserve is room the rest of the phone keeps, not one block: on a heap cut into pieces only n
-   itself must fit in one (D76 amended 2026-12-11). */
+   itself must fit in one (D76). */
 bool pic_room(uint64_t n) {
 	if (n > SIZE_MAX - PIC_RESERVE)
 		return false;

@@ -19,7 +19,7 @@ the phone's time, its STM read through the monitor, so that a loaded host doesn'
   again:   Erase drives after that works too, with the smallest apps area, and /data is one volume
            after a reset;
   packages: the image's default packages, preinstalled in the apps area, are all still there
-           after each erase and restart (D131, owner 2026-12-18: Erase drives keeps installed
+           after each erase and restart (D131: Erase drives keeps installed
            packages): the store mounts with the same modules, its size changed by what the border
            moved.
 Part resize, on its own phone: Erase drives with the smallest apps area, 8 MB of files, then Drive

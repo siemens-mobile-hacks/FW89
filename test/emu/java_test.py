@@ -91,6 +91,17 @@ CLDC_LINES = ['HelloCLDC: start', 'HelloCLDC: configuration CLDC-1.1', 'HelloCLD
               'HelloCLDC: STRING', 'HelloCLDC: utf-8 12 true', 'HelloCLDC: append ok',
               'HelloCLDC: io ok', 'HelloCLDC: resources ok', 'HelloCLDC: digests ok',
               'HelloCLDC: receivers ok', 'HelloCLDC: exit 0']
+# The SGOLD2 emulator's hardware bytecodes (H) and software handlers (S).
+JAZELLE_SCAN = (
+    'HHHHHHHHHHHHHHHSHHSSSHHHHHHHHHHH',
+    'HHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHH',
+    'HHHHHHHHHHHHHHHHHHHSHHHHHHHHHHHH',
+    'HHSSHHSSHHSSSSSSSSSSHHHSHSHSHSHH',
+    'HHHHHHSSHSSSSSSSSHHHHSSSSHHHHHHH',
+    'HHHHHHHHHHSSSSSSSSSSSSSSSSSSSSHS',
+    'SSSSSSHHSSSSSSSSSSSSSSSSSSSSSSSS',
+    'SSSSSSSSSSSSSSSSSSSSSSSSSSSSSS--',
+)
 
 
 def lines(path, start):
@@ -241,10 +252,6 @@ def main():
                                                            for l in log),
                   'java: the run after a failed one')
 
-            # Jazelle (doc/java.md "Jazelle"): the emulator has none (BXJ is BX), so the
-            # handlers' self-test checks their ways out without it, every opcode of the scan
-            # falls back, and a run with the switch on goes through the back end's
-            # start, preempt, resume and stop in software.
             def console(cmd, timeout=20):
                 start = mark()
                 got = serial('--send', cmd + r'\n', '--expect', r'java: (OK|FAIL)',
@@ -253,32 +260,34 @@ def main():
 
             got, log = console('fw89 java jazelle selftest')
             passed = [l for l in log if re.match(r'jazelle: selftest \S+ +ok:', l)]
-            check(got and 'java: OK' in log and len(passed) == 8 and
-                  any(re.match(r'jazelle: selftest spill +ok: exit fatal r0 00000005', l)
-                      for l in log) and
-                  any('selftest config   skipped' in l for l in log),
+            check(got and 'java: OK' in log and len(passed) == 9 and
+                  any(re.match(r'jazelle: selftest spill +ok: exit table ', l) for l in log) and
+                  any(re.match(r'jazelle: selftest config +ok: exit fatal r0 00000001 ', l)
+                      for l in log),
                   'java: the Jazelle handlers entered directly')
             got, log = console('fw89 java jazelle tests', 60)
-            # The emulator never executes iaload. Check that both probes push
-            # a null reference AND an index before the load, even under cache pressure.
             null_load = '01 03 2e fe'
             check(got and 'java: OK' in log and
                   f'jazelle: null code {null_load}' in log and
                   f'jazelle: cached code 04 05 06 07 08 {null_load}' in log and
-                  any(re.match(r'jazelle: fast +exit F ', l) for l in log),
+                  any(re.match(r'jazelle: null +exit N op 2e off 2 ', l) for l in log) and
+                  any(re.match(r'jazelle: cached +exit N op 2e off 7 ', l) for l in log) and
+                  any(re.match(r'jazelle: fast +exit H op cb off 1 ', l) for l in log),
                   'java: Jazelle null array operands and completion of the probe suite')
             got, log = console('fw89 java jazelle scan', 60)
-            rows = [l.split()[-1] for l in log if re.match(r'jazelle: scan [0-9a-f]{2}-', l)]
-            check(got and len(rows) == 8 and ''.join(rows) == 'F' * 254 + '-F',
-                  'java: the Jazelle scan falls back for every opcode')
+            rows = [l for l in log if re.match(r'jazelle: scan [0-9a-f]{2}-', l)]
+            expected = [f'jazelle: scan {32 * i:02x}-{32 * i + 31:02x} {row}'
+                        for i, row in enumerate(JAZELLE_SCAN)]
+            check(got and 'java: OK' in log and rows == expected, 'java: the Jazelle opcode scan')
             got, _ = console('fw89 java jazelle on')
             ok, log = program('HelloCLDC')
             got2, _ = console('fw89 java jazelle off')
             check(got and got2 and ok and all(line in log for line in CLDC_LINES) and
-                  'javad: Jazelle on (no Jazelle: BXJ is BX)' in log and
-                  any(l.startswith('javad: Jazelle off: ') for l in log) and
+                  'javad: Jazelle on' in log and
+                  any(re.match(r'javad: Jazelle off: \d+ preempts, [1-9]\d* configurations, ', l)
+                      for l in log) and
                   any('HelloCLDC exited 0 in ' in l for l in log),
-                  'java: a run with Jazelle on (BXJ is BX here)')
+                  'java: a run with Jazelle on')
 
             # The Files steps open jars on the card (S68: no slot, D69).
             if board in NO_CARD:

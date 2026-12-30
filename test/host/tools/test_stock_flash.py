@@ -1,8 +1,8 @@
 # SPDX-License-Identifier: MIT
 """tools/re/stock_flash.py: finds the chip table in a synthetic flash (hand-made records, no stock
 bytes), reads the model beside each bootcore, and --check fails when a board would refuse a chip
-of its stock's table that FW89 drives: the boards as they were before the D84 amendment of
-2026-12-16 (exact IDs) fail, the boards of the tree pass. A chip it can't compare is named, and a
+of its stock's table that FW89 drives: boards restricted to exact IDs (D84)
+fail, the boards of the tree pass. A chip it can't compare is named, and a
 second table fails. With FW89_STOCK_DUMPS set (a directory of the owner's fullflashes), every
 dump's board must pass (doc/hw/flash-chips.md)."""
 import importlib.util

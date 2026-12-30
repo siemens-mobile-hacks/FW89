@@ -240,13 +240,13 @@ int java_cmd(int argc, char *argv[]) {
 		for (int i = 2; i < argc && len < sizeof(path); i++)
 			len += (size_t)snprintf(path + len, sizeof(path) - len, "%s%s", i > 2 ? " " : "", argv[i]);
 		memset(&req, 0, sizeof(req));
-		if (len >= sizeof(path) || java_run_path_set(path) != 0) {
+		if (len >= sizeof(path) || java_run_path_set(path, &req) != 0) {
 			printf("java: FAIL path\n");
 			bus_close(b);
 			return -1;
 		}
-		strcpy(req.path, JAVA_REQ_PATH);
 		n = bus_call(b, BUS_EP_JAVA, JAVA_REQ_RUN, &req, sizeof(req), &reply, TIMEOUT_MS);
+		java_run_path_clear(req.path);
 	} else if (strcmp(argv[1], "stop") == 0) {
 		struct timespec t0, t1;
 		clock_gettime(CLOCK_MONOTONIC, &t0);

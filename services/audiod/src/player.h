@@ -208,11 +208,12 @@ void player_voice(struct player *p, bool active, unsigned int output, bool muted
 /* The calls' own level, 1 to the output's call_levels. */
 int player_set_call_volume(struct player *p, unsigned int level);
 /* Captures the microphone into c (audiod/capture.h; the player holds a reference) while
- * nothing plays: -EBUSY while a capture runs, -ENOTSUP without a microphone. NULL stops it and
- * waits until the microphone is off (at most 500 ms); the capture ends with 0 then, or -EINTR
- * when a call (player_voice()) takes the path. */
+ * nothing plays: -EBUSY while a capture runs, -ENOTSUP without a microphone. */
 struct audiod_capture;
 int player_capture(struct player *p, struct audiod_capture *c);
+/* Stops c and waits for its microphone to turn off (at most 500 ms). A call can also end it
+ * with -EINTR when player_voice() takes the path. */
+void player_capture_stop(struct player *p, struct audiod_capture *c);
 bool player_capturing(struct player *p);
 /* Cancel the successor only if track is still the one being heard. */
 int player_cancel_next(struct player *p, uint32_t track);

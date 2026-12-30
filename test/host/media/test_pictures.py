@@ -588,9 +588,7 @@ class Pictures(unittest.TestCase):
 
     def test_gif_memory(self):
         """Memory follows the picture: a still streams (a few KB beside the copy, however
-        large), an animation holds a 2-byte canvas whatever its frame count (D76 amended
-        2026-12-11; stb_image held 4 bytes a pixel, 8 animated, and wanted 1.5 MiB more
-        free in one block)."""
+        large), an animation holds a 2-byte canvas whatever its frame count (D76)."""
         big = scene(2000, 2000).quantize(256)
         p = self.save(big, 'still-2000.gif', interlace=False)
         self.assertEqual(self.decode(p, 246, 246).shape, (246, 246, 3))

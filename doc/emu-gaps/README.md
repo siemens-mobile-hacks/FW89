@@ -77,7 +77,6 @@ What can't be tested because of it, and what covers it instead.
 | [flash-programs-slow](2026-12-18-flash-programs-slow.md) | el71, s75, s68, s66 | Flash programs cost far more host time than phone time |
 | [dmac-mem2mem-zero-time](2026-12-12-dmac-mem2mem-zero-time.md) | all | Memory-to-memory DMA takes no time and doesn't share the bus |
 | [gptu-tick-rate](2026-12-06-gptu-tick-rate.md) | el71 | GPTU0's reload period is four times the hardware's |
-| [no-jazelle](2026-12-11-no-jazelle.md) | el71, s75, s68 | BXJ is a BX, the Jazelle registers are constants |
 
 Memory-timing mode (`PMB887X_MEMORY_TIMING=1`):
 
@@ -100,6 +99,7 @@ Memory-timing mode (`PMB887X_MEMORY_TIMING=1`):
 | [restart-hides-pmic-window](2026-12-11-restart-hides-pmic-window.md) | el71, s75, s68 | An SCU reset resets the PMIC's watchdog too |
 | [s66-i2c-generic-read](2026-12-13-s66-i2c-generic-read.md) | s66 | An I²C read the real PMIC bus rejects works |
 | [keypad-without-32k](2026-12-17-keypad-without-32k.md) | s66, probably all | The keypad scans without the 32 kHz clock |
+| [sk65-keypad-ghost-volume](2026-12-29-sk65-keypad-ghost-volume.md) | SK65 | A numeric or QWERTY key can also queue a volume transition |
 | [sl65-slider](2026-12-27-sl65-slider.md) | sl65 | No slider sensor, and its pins raise no interrupt |
 | [el71-slider-open-holds-gpio39](2026-12-21-el71-slider-open-holds-gpio39.md) | el71 | The slider sensor holds GPIO 39 low; `haltest`'s EXTI1 test fails |
 | [cx75-side-key-exit](2026-12-17-cx75-side-key-exit.md) | cx75 | Holding a side key at idle ends the emulator (maybe the stock) |
@@ -128,7 +128,8 @@ Memory-timing mode (`PMB887X_MEMORY_TIMING=1`):
 |---|---|---|
 | [microphone-input-silent](2026-12-06-microphone-input-silent.md) | s75 | The S75 has no microphone |
 | [sgold-boards-without-a-microphone](2026-12-26-sgold-boards-without-a-microphone.md) | all SGOLD but the cx75 and m75 | No microphone at the PMIC's input: recordings are silent |
-| [mic-clock-under-load](2026-12-19-mic-clock-under-load.md) | el71, e71, s66 | The microphone falls behind the timer on a loaded host |
+| [mic-clock-under-load](2026-12-19-mic-clock-under-load.md) | el71, e71, s66, c65 | The microphone falls behind the timer on a loaded host |
+| [s66-headset-supply](2026-12-29-s66-headset-supply.md) | s66, el71 | The model cuts stereo headset output on the stock PMIC settings |
 | [s75-loudspeaker-gain-not-captured](2026-12-07-s75-loudspeaker-gain-not-captured.md) | s75 | The WAV capture doesn't follow the loudspeaker gain |
 | [s75-mp3-playback-halts](2026-12-06-s75-mp3-playback-halts.md) | s75 | Stock MP3 playback halts the firmware |
 | [dsp-jobs-time-out-on-handset](2026-12-20-dsp-jobs-time-out-on-handset.md) | el71 | FW89's DSP programs time out only on the phone |
@@ -181,7 +182,6 @@ Memory-timing mode (`PMB887X_MEMORY_TIMING=1`):
 | [s75-tch-measurements-invalid](2026-12-06-s75-tch-measurements-invalid.md) | s75 | Unciphered calls give invalid measurements and uplink RXQUAL 7 |
 | [egprs-uplink-tbf-silent](2026-12-06-egprs-uplink-tbf-silent.md) | el71 | The phone never sends on an EGPRS uplink assignment |
 | [sim-card-ignores-vdd-sim](2026-12-11-sim-card-ignores-vdd-sim.md) | all | The SIM card answers without its supply |
-| [sim-card-waits-for-rxb](2026-12-11-sim-card-waits-for-rxb.md) | all | The SIM card waits for a slow reader |
 
 ### Other projects
 
@@ -216,6 +216,8 @@ depend on them.
 - The stock sleeps without the data cable, and the TPU stops during the SCCU sleep.
 - AC_TX no longer reads low while USART0 owns it.
 - The virtual SIM's ATR can be set (`gsm-sim.atr`).
+- The virtual SIM sends independently of RXB reads, so a late receiver can overrun
+  ([SIM RXB](2026-12-11-sim-card-waits-for-rxb.md)).
 - The built-in cell takes uplink LLC frames over 251 bytes and assigns downlink channels correctly
   after a CCCH access.
 - The PMIC's watchdog, power-off, charger event, key click, regulator outputs and microphone ADC are

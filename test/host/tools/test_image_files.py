@@ -96,11 +96,27 @@ class Files(unittest.TestCase):
         (out / 'fw89-sgold.img').touch()
         a = argparse.Namespace(board=['s66'], config='fw89', data_dir=None, blank_data=False,
                                out=self.dir / 'new/flash.bin', also=None, install_out=None, base=self.dump,
-                               apps_out=str(self.dump), package=None, no_default_packages=True)
+                               apps_out=str(self.dump), apps_b_out=None, package=None, no_default_packages=True)
         with patch.multiple(fw89, out_dir=lambda *a: out, run=unittest.mock.DEFAULT) as mocks, \
                 self.assertRaisesRegex(fw89.BuildError, 'refusing'):
             fw89.cmd_flash(a)
         mocks['run'].assert_not_called()
+
+        package = self.dir / 'example.pkg89'
+        package.write_bytes(b'app')
+        a.package = [package]
+        apps = self.dir / 'apps.bin'
+        a.apps_out = str(apps)
+        alias = self.dir / 'alias'
+        os.link(self.dump, alias)
+        for a.apps_b_out in (alias, out / 'fw89-sgold.img', package, a.out, apps):
+            with self.subTest(output=a.apps_b_out), patch.object(fw89, 'out_dir', return_value=out), \
+                    patch.object(fw89, 'run') as run, self.assertRaisesRegex(fw89.BuildError, 'refusing'):
+                fw89.cmd_flash(a)
+            run.assert_not_called()
+        self.assertEqual(self.dump.read_bytes(), b'dump')
+        self.assertEqual(package.read_bytes(), b'app')
+        self.assertFalse(a.out.parent.exists())
 
     def test_tools(self):
         for cmd in (['upd89.py', 'pack', '--name', 'x', '--version', '1', '-o', self.dump, f'0={self.dump}'],

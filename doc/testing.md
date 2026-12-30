@@ -16,8 +16,9 @@ python3 test/emu/settings_test.py --board el71 --no-build             # one test
 CHECK_TESTS="settings idle" CHECK_BOARDS=el71 scripts/check.sh build emu   # or through check.sh
 ```
 
-The full check, `CHECK_FULL=1 scripts/check.sh`, runs once per finished branch, merged with current main, and before a
-release; who runs it is in [../AGENTS.md](../AGENTS.md). Rerun only its failed tests
+The coordinator runs `CHECK_FULL=1 scripts/check.sh` once per finished branch merged with current main.
+Before a release, run `CHECK_FULL=all scripts/check.sh` to include SGOLD phones
+([ground rules](../AGENTS.md)). Rerun only the failed tests
 (`CHECK_TESTS="…" CHECK_BOARDS="…" scripts/check.sh build emu`) until they pass. Screenshot goldens
 of an intended change are regenerated once, at the end of the work (`--update-goldens` of the tests
 involved). After the merge
@@ -36,8 +37,8 @@ CHECK_JOBS=1 scripts/check.sh  # one job at a time, in table order (for debuggin
 | Level | What runs | On |
 |---|---|---|
 | `scripts/check.sh` | one start of every phone (`test/emu/phone_smoke.py`, a minute for all twenty once the images are built): the right board and panel, the idle screen, every key and side key, the light's levels, the battery's level, the vibrator, a sound, the menu, an application opened and closed, `/data`, no watchdog gap and the switch-off | every phone |
-| `CHECK_FULL=1 scripts/check.sh` | that and every test of the five main phones: **the full check, before a release and before a merge** | el71, e71, s75, s68, c81 |
-| `CHECK_FULL=all scripts/check.sh` | that and the `sgold-*` tests, the other tests that otherwise only run when named, and every phone. A test written for other phones doesn't run on a phone; the summary counts these per phone | every phone |
+| `CHECK_FULL=1 scripts/check.sh` | that and every test of the five main phones: **the full check before a merge** | el71, e71, s75, s68, c81 |
+| `CHECK_FULL=all scripts/check.sh` | **the release check** including the `sgold-*` tests, the other tests that otherwise only run when named, and every phone. A test written for other phones doesn't run on a phone; the summary counts these per phone | every phone |
 
 The tests of the virtual Bluetooth radio need BlueZ's `btvirt`; the full levels find or build it
 ([bluetooth.md](bluetooth.md)), and list the tests as SKIP with the reason where that fails.
@@ -111,8 +112,8 @@ and C65's.
 ## Emulator tests in check.sh
 
 1. **Prepare** (`emu_prepare`): everything the tests share is built first: the images of the
-   build tier (unless that tier ran in the same run and wasn't skipped), the ESN sidecar cache of each fullflash
-   (`emu.py esn`), test/host's `audiod_render`, `amrtool` and `pcmdec`, `build/tools/mksieffs` with
+   build tier (unless that tier ran in the same run and wasn't skipped), the app store and EEPROM
+   host tools, test/host's `audiod_render`, `amrtool` and `pcmdec`, `build/tools/mksieffs` with
    each board's empty `/data` (`build/data-empty/`, which a test's flash carries unless it asks for
    an erased region), the bsp's node_modules (`boot.sh --help`) and the card image
    `build/check-card.img`. Logs: `build/check-emu-prepare-<what>.log`.
@@ -197,6 +198,7 @@ Each violation is printed as `rule: path[:line]: message`.
 |---|---|
 | `layering-nuttx` | `#include <nuttx/…>` or `<arch/…>` outside `os/`, `test/host/fat` and `test/host/sieffs` (the tests of the FAT driver and of sieffs in NuttX) |
 | `layering-regs` | outside `hal/`, `os/nuttx/arch/` and the test programs that check registers (`test/hal/`, `test/host/hal/fake/`, `test/emu/el71/dsp-hello/`): a register header (anything under a `regs/` directory, the bsp's generated `gen/cpu.h`, `gen/dsp.h`, `gen/board*.h`, `gen/peripheral/…`, `pmb887x.h` and the like), or a volatile pointer cast of an address in the peripheral space (0xF0000000 up) |
+| `layering-hal` | an include of a platform header from `hal/` |
 | `layering-lib` | in `lib/`, an include other than a C17/POSIX header, a public header of a library in `lib/` (`lib/<name>/include/…`) or a `"…"` file inside `lib/` |
 | `layering-apps` | in `apps/`, a `<…>` include other than `<fw89/…>` or a C17/POSIX header, or a `"…"` include that leaves the app's own directory `apps/<app>/` |
 | `fw89var-path` | `"/data/fw89var…"` or `"/card/fw89var…"` spelled out in the firmware's code outside the headers that define them ([debug-console.md](debug-console.md#fw89s-own-files-on-the-phone)) |

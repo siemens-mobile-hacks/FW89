@@ -37,7 +37,8 @@ void hal_jazelle_vm_prefetch(void);
 
 #define OFF_STACK 0x500
 #define OFF_CODE  0x600
-#define CACHE_2   (2u << 2) /* r5's count of stack words in r0-r3 */
+#define CACHE_2   ((2u << 2) | 1u) /* two cached words with r1 at the top */
+#define JOSCR_VALID (1u << 1)
 
 static const char *exit_name(uint32_t e) {
 	static const char *const names[] = {"?", "table", "null", "bounds", "fatal"};
@@ -146,10 +147,9 @@ int hal_jazelle_vm_selftest(void *mem, void (*print)(const char *line)) {
 		};
 		struct jazelle_vm_state before = hal_jazelle_vm_state;
 		hal_irqstate_t irq = hal_irq_save();
-		if (k->hardware) {
-			write_joscr(0);
-			write_jmcr(0);
-		}
+		/* Hardware sets CV before the configuration handler and leaves it set at a spill. */
+		if (present && (k->hardware || k->r5_low))
+			write_joscr(JOSCR_VALID);
 		hal_jazelle_vm_call(&c);
 		write_jmcr(0);
 		hal_irq_restore(irq);
@@ -178,7 +178,7 @@ int hal_jazelle_vm_selftest(void *mem, void (*print)(const char *line)) {
 		if (k->r5_low)
 			ok = ok && s->spills == before.spills + 1;
 		if (k->r5_low && present)
-			ok = ok && r6 == c.r6 + 8;
+			ok = ok && r6 == c.r6 + 8 && stack[2] == c.r0 && stack[3] == c.r1;
 		else if (!k->hardware)
 			ok = ok && r6 == c.r6;
 		if (k->hardware)

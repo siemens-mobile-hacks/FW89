@@ -2,7 +2,7 @@
 /* USB Mass Storage Bulk-Only Transport. All command data is big endian,
  * wrappers are little endian. One outstanding command on the bulk pair. */
 #include <string.h>
-#include <platform/usb.h>
+#include <usb/device.h>
 #include "usb_disk.h"
 
 enum {

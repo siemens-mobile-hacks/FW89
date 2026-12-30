@@ -619,7 +619,7 @@ struct charge {
 };
 
 /*
- * The level shown while charging (D121 amendment, doc/powerd.md "The level shown while charging"):
+ * The level shown while charging (D121, doc/powerd.md "The level shown while charging"):
  * an estimate for the user only; the gauge, the alerts, the charging and the charge log keep the
  * stock's values. With a supply charging, from the plug-in value it rises toward target(): the
  * level on the curve of L less DISPLAY_LIFT_MV and, on the pulsed path below the cap, the duty's
@@ -657,7 +657,7 @@ void shown_init(struct charge_display *d);
 int shown_update(struct charge_display *d, const struct display_in *in, uint32_t now_ms);
 
 /*
- * What an end of the charge is worth (D121 amendment, doc/powerd.md "Full, or only ended"). The
+ * What an end of the charge is worth (D121, doc/powerd.md "Full, or only ended"). The
  * regulator and the in-pulse limit judge by the voltage in the pulses, so on a battery with a high
  * resistance they end the charge long before it is full; it then starts again below
  * CHARGE_RESTART_MV, a round a minute. The first reading at rest after the end tells: at or above

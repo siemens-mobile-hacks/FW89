@@ -12,3 +12,6 @@ void power_stop_flash_writes(void);
  * phone off, 3 s after the last toggle (WDT_TIME, doc/hw/watchdog.md facts 11, 21). The steps
  * together have to stay below the 2.2 s the stocks leave between two toggles. */
 void power_last_steps(void);
+
+/* Freeze writes and stop the SIM and charger before the chip-specific reset sequence. */
+void power_prepare_restart(void);

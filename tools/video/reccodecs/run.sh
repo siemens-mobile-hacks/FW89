@@ -1,6 +1,6 @@
 #!/bin/sh
 # SPDX-License-Identifier: MIT
-# The recording-codec comparison end to end (D140, amendment "recording codecs compared"), in
+# The recording-codec comparison end to end (D140), in
 # WORK (default tmp/reccodecs; a few GB with the qemu build): fetch, build, the 14 sequences,
 # about 1100 encoder runs on the ARM926 under qemu-arm (two minutes on 32 cores), and the
 # matched-quality summary in WORK/analysis.txt.

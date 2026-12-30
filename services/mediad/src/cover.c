@@ -19,10 +19,6 @@ int md_cover_rank(const char *name) {
 	return i;
 }
 
-ssize_t md_fd_pread(void *ctx, void *buf, size_t n, uint64_t off) {
-	return pread(*(int *)ctx, buf, n, (off_t)off);
-}
-
 static ssize_t song_pread(void *ctx, void *buf, size_t n, uint64_t off) {
 	struct md_cover *c = ctx;
 	ssize_t got = pread(c->fd, buf, n, (off_t)off);

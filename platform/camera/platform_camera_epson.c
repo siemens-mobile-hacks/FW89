@@ -566,14 +566,15 @@ int camera_jpeg_file(
 	enum siecamera_epson_still got = SIECAMERA_STILL_BUS;
 	uint64_t start = hal_time_us();
 	if (hal_sgold_camera_begin()) {
-		do
+		do {
+			length = 0;
 			got = take(&cut, (enum siecamera_epson_quality)level, data, room, &length);
-		while (got == SIECAMERA_STILL_TOO_LARGE && !aborted && ++level <= SIECAMERA_COARSE);
+		} while (got == SIECAMERA_STILL_TOO_LARGE && !aborted && ++level <= SIECAMERA_COARSE);
 		hal_sgold_camera_end();
 	}
 	uint64_t captured = hal_time_us();
-	/* The end that is logged is the buffer's when the file is larger than that. */
-	uint32_t end = length < room ? length : room;
+	/* A failed transfer may report the file size without filling the buffer. */
+	uint32_t end = got == SIECAMERA_STILL_OK && length <= room ? length : 0;
 	if (got == SIECAMERA_STILL_OK)
 		ret = fn(ctx, data, length);
 	else if (got == SIECAMERA_STILL_TIMEOUT && !aborted && hal_sgold_camera_poll())
@@ -584,7 +585,8 @@ int camera_jpeg_file(
 	        "camera: still %ux%u of %ux%u at %u,%u/%u, quality %u: %lu bytes, %02x%02x..%02x%02x, "
 	        "%lu ms, use %lu ms (%d%s%s)",
 	        cut.width, cut.height, cut.window.width, cut.window.height, cut.window.left,
-	        cut.window.top, cut.window.reduce, level, (unsigned long)length, data[0], data[1],
+	        cut.window.top, cut.window.reduce, level, (unsigned long)length,
+	        end ? data[0] : 0, end > 1 ? data[1] : 0,
 	        end > 1 ? data[end - 2] : 0, end > 1 ? data[end - 1] : 0,
 	        (unsigned long)((captured - start) / 1000),
 	        (unsigned long)((hal_time_us() - captured) / 1000), ret, *why[got] ? ", " : "", why[got]);

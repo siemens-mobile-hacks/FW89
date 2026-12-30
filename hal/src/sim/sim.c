@@ -426,6 +426,7 @@ static int deactivate(void) {
 	SIM_CON &= ~SIM_CON_UARTON;
 	SIM_CON &= ~SIM_CON_SIMRST;
 	hal_udelay(OFF_STEP_US);
+	SIM_CON &= ~SIM_CON_CLKHIGH;
 	SIM_CON &= ~SIM_CON_SIMON;
 	hal_udelay(OFF_STEP_US);
 	SIM_CON &= ~SIM_CON_SIMIOL;
@@ -459,11 +460,12 @@ void hal_sim_off(void) {
 }
 
 int hal_sim_prepare_reset(void) {
+	bool deactivate_needed = stopped || !(SIM_CLC & MOD_CLC_DISR);
 #ifdef SIM_SGOLD
-	return deactivate();
+	return deactivate_needed ? deactivate() : 0;
 #else
 	int ret = hal_pmic_inhibit_sim();
-	if (ret == 0)
+	if (ret == 0 && deactivate_needed)
 		ret = deactivate();
 	if (ret < 0)
 		return ret;

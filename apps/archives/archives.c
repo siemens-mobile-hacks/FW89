@@ -418,7 +418,7 @@ static int by_name(const void *a, const void *b) {
 	return fw89_collate(*(char *const *)a, *(char *const *)b);
 }
 static const char *destination_name(bool card) {
-	return fw89_tr(card ? "files.card" : FW89_DATA_VOLATILE ? "files.ram" : "files.phone");
+	return fw89_tr(card ? "files.card" : "files.phone");
 }
 
 static void pick_row(fw89_screen *s, unsigned i, struct fw89_row *r) {

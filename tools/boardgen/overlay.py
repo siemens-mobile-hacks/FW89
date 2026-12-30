@@ -603,7 +603,7 @@ def _exit(c, overlay, regions):
 
 def _stock_ffs(c, overlay, flash, regions):
     """[[stock_ffs]]: the stock firmware's FFS volumes, which a RAM boot mounts and is the only
-    flash it may program or erase (D38 amended 2026-12-11). Each lies in the data region, in whole
+    flash it may program or erase (D38). Each lies in the data region, in whole
     erase blocks, with none overlapping another."""
     entries = overlay.get('stock_ffs')
     if not isinstance(entries, list) or not entries:

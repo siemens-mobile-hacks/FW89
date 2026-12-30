@@ -425,6 +425,15 @@ add_test(NAME platform.watchdog_idle COMMAND test_watchdog idle)
 add_test(NAME platform.watchdog_event COMMAND test_watchdog event)
 add_test(NAME platform.watchdog_ping COMMAND test_watchdog ping)
 
+add_executable(test_ssd1286 test_ssd1286.c "${FW89_ROOT}/platform/display/ssd1286.c")
+set_target_properties(test_ssd1286 PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
+target_include_directories(test_ssd1286 PRIVATE "${FW89_ROOT}/hal/include"
+	"${FW89_ROOT}/platform/display")
+target_compile_options(test_ssd1286 PRIVATE -g -O1 -Wall -Wextra -Wpedantic -Wshadow -Werror
+	${FW89_PLATFORM_SANITIZE})
+target_link_options(test_ssd1286 PRIVATE ${FW89_PLATFORM_SANITIZE})
+add_test(NAME platform.test_ssd1286 COMMAND test_ssd1286)
+
 add_executable(test_blit test_blit.c "${FW89_ROOT}/platform/display/blit.c")
 set_target_properties(test_blit PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
 target_include_directories(test_blit PRIVATE "${FW89_ROOT}/platform/include" "${FW89_ROOT}/hal/include")
@@ -555,8 +564,7 @@ foreach(family sgold sgold2)
 	add_test(NAME platform.test_${off} COMMAND test_${off})
 endforeach()
 
-# A new EEFULL block copy the stock's way (platform/power/eefull_write.c over sieeeprom, D130
-# amended 2026-12-18): synthetic partitions, and the E71's own when FW89_FULLFLASH_E71 is set.
+# A new EEFULL block copy the stock's way (platform/power/eefull_write.c over sieeeprom, D130): synthetic partitions, and the E71's own when FW89_FULLFLASH_E71 is set.
 add_executable(test_eefull_write test_eefull_write.c "${FW89_ROOT}/platform/power/eefull_write.c"
 	${EELITE_SRCS} "${SIEEEPROM}/src/sieeeprom_check.c" "${SIEEEPROM}/src/sieeeprom_write.c")
 set_target_properties(test_eefull_write PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)

@@ -412,7 +412,7 @@ static int store(const struct telephony_sms *msg, const uint8_t *record, uint32_
 			if (!items)
 				rc = -ENOMEM;
 		}
-	} else if (!rc && parts) {
+	} else if (!rc) {
 		/* Write the complete sequence in one SMS.dat replacement. */
 		unsigned at = i;
 		for (unsigned k = 0; k < count && !rc; k++) {
@@ -425,8 +425,6 @@ static int store(const struct telephony_sms *msg, const uint8_t *record, uint32_
 			slots[k] = at;
 			rc = sms_dat_part(dat->slots[at++], msg, parts + k);
 		}
-	} else if (!rc) {
-		rc = sms_dat_encode(dat->slots[i], msg);
 	}
 	if (!rc)
 		rc = commit(dat);
@@ -536,10 +534,6 @@ int sms_book_replace(const struct telephony_sms *msg, const uint8_t *record, uin
 	}
 	free(dat);
 	return rc ? rc : i;
-}
-
-int sms_book_insert(const struct telephony_sms *msg) {
-	return store(msg, NULL, NULL, NULL, 0);
 }
 
 int sms_book_submit(const struct telephony_sms *msg, const struct siegsm_sms_data *parts, unsigned n) {

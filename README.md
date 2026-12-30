@@ -67,9 +67,11 @@ it only in the emulator: it contains data from your phone's backup.
 ## License
 
 FW89's own code is MIT licensed ([LICENSE](LICENSE)). Third-party components keep their licenses;
-see [THIRD_PARTY.md](THIRD_PARTY.md). Every image comes with phoneME, the Java VM (GPL-2.0-only), so
-**an image is GPL-2.0 as a whole** ([D61](doc/decisions.md), [java.md](doc/java.md)), and all but
-the SGOLD one the Osmocom telephony stack ([D66](doc/decisions.md)), which makes it AGPL-3.0. Agave,
+see [THIRD_PARTY.md](THIRD_PARTY.md). Installed firmware ships phoneME, the Java VM
+(GPL-2.0-only), which makes the image GPL-2.0 as a whole ([D61](doc/decisions.md), [Java licensing](doc/java.md#licence)).
+Images that include the Osmocom telephony stack are AGPL-3.0 as a whole. These include installed
+firmware on both SGOLD and SGOLD2 and the SGOLD2 RAM boot
+([firmware targets](doc/decisions.md#d66-features-by-firmware-target)). Agave,
 the web browser among the default packages, has code under the LGPL
 ([doc/browser.md](doc/browser.md)); its package's `LICENSES.txt` says where the source is. The
 [stock firmware resources](third_party/stock-resources) are proprietary and excluded

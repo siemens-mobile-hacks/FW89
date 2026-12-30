@@ -837,6 +837,19 @@ class Engine(unittest.TestCase):
         self.assertGreaterEqual(frames[-1][1], 1900)
         self.assertGreater(frames[-1][0], 1500)
 
+    def test_pause_during_unsupported_audio_tail(self):
+        path = WORK / 'audio-tail.mkv'
+        ffmpeg('-f', 'lavfi', '-i', 'testsrc2=size=176x144:rate=25:duration=0.12',
+               '-f', 'lavfi', '-i', 'anullsrc=r=48000:cl=mono:d=30',
+               '-c:v', 'mpeg4', '-c:a', 'mp2', '-b:a', '64k', str(path))
+        r, kv = run('tail', path, timeout=30)
+        self.assert_clean(r)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertEqual((kv['audio'], kv['sound'], kv['paused']), ('MP2', '0', '1'))
+        self.assertGreaterEqual(int(kv['pause_reads']), 16)
+        self.assertLessEqual(int(kv['pause_reads']), 16 + 64)
+        self.assertEqual((kv['first_shown'], kv['replay_shown']), ('3', '3'))
+
     def test_long_gop_keeps_showing(self):
         # With one key frame in 10 s, skipping non-references alone should keep up.
         path = WORK / 'long-gop.mp4'

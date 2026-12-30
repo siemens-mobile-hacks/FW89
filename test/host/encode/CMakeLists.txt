@@ -50,6 +50,16 @@ add_test(NAME encode.rec COMMAND "${FW89_PYTHON}" -I "${CMAKE_CURRENT_SOURCE_DIR
 	$<TARGET_FILE:encode_recmux> "${CMAKE_CURRENT_BINARY_DIR}/rec")
 set_tests_properties(encode.rec PROPERTIES SKIP_RETURN_CODE 77)
 
+fw89_encode_tool(test_camera_record camera_record.c "${FW89_ROOT}/sdk/src/camera.c")
+target_compile_definitions(test_camera_record PRIVATE FW89_HAS_CAMERA _POSIX_C_SOURCE=200809L)
+target_include_directories(test_camera_record PRIVATE "${FW89_ROOT}/sdk/include"
+	"${FW89_ROOT}/platform/include")
+target_compile_options(test_camera_record PRIVATE -ffunction-sections -fdata-sections)
+target_link_options(test_camera_record PRIVATE -Wl,--gc-sections,--wrap=clock_gettime)
+target_link_libraries(test_camera_record PRIVATE fw89_aacenc m)
+add_test(NAME encode.camera_record COMMAND test_camera_record
+	"${CMAKE_CURRENT_BINARY_DIR}/camera-record.avi")
+
 fw89_encode_tool(test_screenrec screenrec.c "${FW89_ROOT}/sdk/src/screenrec.c"
 	"${FW89_ROOT}/services/audiod/src/capture.c")
 target_include_directories(test_screenrec PRIVATE "${FW89_ROOT}/sdk/include"

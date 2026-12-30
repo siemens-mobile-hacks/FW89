@@ -92,11 +92,21 @@ static int load_v1(void) {
 	if (fd < 0)
 		return fd == -ENOENT ? 0 : fd;
 	struct event e = {.remind = REMIND};
-	ssize_t n;
-	while (count < LIMIT && (n = read(fd, &e, EVENT_V1)) == EVENT_V1)
+	size_t used = 0;
+	ssize_t n = 0;
+	while (count < LIMIT && (n = read(fd, (char *)&e + used, EVENT_V1 - used)) > 0) {
+		used += n;
+		if (used < EVENT_V1)
+			continue;
 		if (readable(&e))
 			events[count++] = e;
+		used = 0;
+	}
 	close(fd);
+	if (n < 0) {
+		count = 0;
+		return -EIO;
+	}
 	return count ? fw89_fs_replace(path, events, count * sizeof(*events)) : 0;
 }
 /* A read error fails; damage doesn't: the calendar opens with the events that are intact. */
@@ -181,10 +191,13 @@ static bool store(bool remove) {
 static unsigned birthdays(int value, uint32_t *ids, unsigned max) {
 	int y, m, d;
 	pim_parts(value, &y, &m, &d);
+	if (!ids)
+		max = 0;
 	int n = fw89_contact_born(m, d, ids, max);
 	unsigned have = n > 0 ? n : 0;
-	if (m == 2 && d == 28 && month_days(y, m) == 28 && have <= max) {
-		n = fw89_contact_born(2, 29, ids ? ids + have : NULL, max - have);
+	if (m == 2 && d == 28 && month_days(y, m) == 28) {
+		unsigned copied = have < max ? have : max;
+		n = fw89_contact_born(2, 29, ids ? ids + copied : NULL, max - copied);
 		have += n > 0 ? n : 0;
 	}
 	return have;

@@ -14,11 +14,9 @@
 #include <platform/pmic.h>
 #include <platform/power.h>
 #include <platform/rtc.h>
-#include <siegsm/sim.h>
 
 #include "going_off.h"
 
-#define SIM_MS           2000u
 #define RESTART_DRAIN_MS 500u
 
 /* As the stocks do at a switch-off, so the panel doesn't fade out with its last picture as the supply
@@ -66,15 +64,7 @@ bool power_was_reset(uint32_t *status) {
  * (doc/hw/sgold-s66-power.md "Restart"). A reset that doesn't come leaves PM_WADOG unserved, and the
  * PMIC switches the phone off. */
 void power_restart(void) {
-	power_stop_flash_writes();
-	int sim = sim_prepare_reset(SIM_MS);
-	if (sim < 0) {
-		hal_log(HAL_LOG_ERR, "power: restart: SIM shutdown failed (%d), switching off", sim);
-		power_off();
-	}
-	hal_log(HAL_LOG_INFO, "power: restart: SIM %s", sim ? "supply off" : "inactive");
-	power_last_steps();
-	power_charge_end();
+	power_prepare_restart();
 	dark();
 	hal_log(HAL_LOG_INFO,
 	        "power: restart: SCU reset as the stock's (PM_WADOG low >= 600 ms, caches and MMU off, "

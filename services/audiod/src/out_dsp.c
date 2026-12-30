@@ -30,6 +30,7 @@
 #include "player.h"
 #include "report.h"
 #include "tones.h"
+#include "wired_headset.h"
 #include "wireless.h"
 
 static enum audio_output route(unsigned int output) {
@@ -496,18 +497,6 @@ static int detect(void *ctx) {
 	return AUDIOD_OUT_HEADSET;
 }
 
-static enum audiod_headset headset(void *ctx) {
-	(void)ctx;
-	switch (accessory_headset()) {
-		case ACCESSORY_HEADSET_IN:
-			return AUDIOD_HEADSET_IN;
-		case ACCESSORY_HEADSET_PRESSED:
-			return AUDIOD_HEADSET_PRESSED;
-		default:
-			return AUDIOD_HEADSET_GONE;
-	}
-}
-
 #ifdef DEC_HAVE_FLAC
 static long flac_frame(void *ctx, const struct dec_flac_frame *f, int16_t *pcm) {
 	const struct dsp_flac_frame d = {
@@ -653,7 +642,7 @@ int audiod_platform_config(struct audiod_config *cfg) {
 	cfg->out = &dsp_ops;
 	cfg->priorities = true;
 	cfg->accessory = detect;
-	cfg->headset = headset;
+	cfg->headset = wired_headset;
 	cfg->call_volume = audio_route_call_default();
 	_Static_assert(AUDIO_CALL_LEVELS == AUDIOD_CALL_VOLUME_MAX, "the calls' levels");
 	accessory_init();

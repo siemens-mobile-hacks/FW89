@@ -10,7 +10,7 @@
 #include <hal/os.h>
 #include <hal/pmic.h>
 #include <hal/stm.h>
-#include <platform/usb.h>
+#include <usb/device.h>
 #include <peripheral/pmic/D1094XX.h>
 #include <pmb887x.h>
 
@@ -396,11 +396,10 @@ static void control_out(void) {
 			return;
 		}
 	}
-	bool configure = composite && (USB_EP_CONFIG(EP0_OUT_SLOT) & USB_EP_CONFIG_SETUP) &&
-	        !USB_SETUP_PACKET(0) && USB_SETUP_PACKET(1) == USB_REQ_SET_CONFIGURATION &&
-	        USB_SETUP_PACKET(2) == 1;
+	/* Both SET_CONFIGURATION and a mass-storage reset rebuild the BSP's endpoint pair. */
+	uint32_t generation = usb.generation;
 	usb_handle_ep0_out();
-	if (configure && usb.configured) {
+	if (composite && usb.configured && generation != usb.generation) {
 		USB_EP_ENABLE_LOW |= BIT(ADB_IN) | BIT(ADB_OUT);
 		usb_endpoint_set_fifo(ADB_IN, 0x10, CDC_FIFO_SIZE_CODE, CDC_DATA_SIZE);
 		usb_endpoint_set_fifo(ADB_OUT, 0x18, CDC_FIFO_SIZE_CODE, CDC_DATA_SIZE);

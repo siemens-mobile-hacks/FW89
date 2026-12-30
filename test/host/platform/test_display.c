@@ -153,12 +153,12 @@ static int idle(bool in) {
 }
 
 #define PANEL {.width = 2, .height = 2, .init = hal_dif_init, .set_mode = mode, \
-        .set_window = window, .write = panel_write_pixels, .idle = idle, .off = off}
+        .set_window = window, .idle = idle, .off = off}
 const struct panel panel_jbt6k71 = PANEL;
 const struct panel panel_ssd1286 = PANEL;
 const struct panel panel_l2f50333t = PANEL;
 const struct panel panel_pd161971a = {.name = "pd161971a", .width = 2, .height = 2,
-        .init = hal_dif_init, .set_mode = mode, .set_window = window, .write = panel_write_pixels};
+        .init = hal_dif_init, .set_mode = mode, .set_window = window};
 
 static uint32_t dma_buf[132 * 8];
 static bool dma_in_use;

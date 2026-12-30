@@ -19,6 +19,22 @@ struct java_heap_room {
 	size_t largest;
 };
 
+#ifdef __NuttX__
+#include <malloc.h>
+#include <stdlib.h>
+
+/* The free memory and the largest hole while a block of BYTES is held. */
+static inline struct java_heap_room heap_probe(size_t bytes) {
+	void *block = malloc(bytes);
+	if (!block)
+		return (struct java_heap_room){0};
+	struct mallinfo mi = mallinfo();
+	free(block);
+	return (struct java_heap_room){.free_bytes = mi.fordblks, .largest = mi.mxordblk};
+}
+
+#endif
+
 /* Probe with the main chunk held, so the bitmap must fit in a remaining hole.
    The console estimates before the VM thread exists. Startup already paid for
    the stack and checks the actual layout after that allocation. */

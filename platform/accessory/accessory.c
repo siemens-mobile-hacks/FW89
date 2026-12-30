@@ -130,13 +130,20 @@ static bool matches(const struct code *c, uint32_t l) {
 	       level(c->rts, tx) == !!(l & ACCESSORY_RTS) && level(c->dcd, tx) == !!(l & ACCESSORY_DCD);
 }
 
+static const struct code *board_codes(size_t *count) {
+	if (fw89_board_is(FW89_PHONE_S75)) {
+		*count = sizeof(codes_s75) / sizeof(codes_s75[0]);
+		return codes_s75;
+	}
+	*count = sizeof(codes_other) / sizeof(codes_other[0]);
+	return codes_other;
+}
+
 /* Whether a UART peer's code matches. A code no accessory here has, with AC_RX high, counts too
    when unknown is set: only a peer's idle transmitter holds the line up. */
 static bool uart_code(uint32_t l, bool unknown) {
-	const bool s75 = fw89_board_is(FW89_PHONE_S75);
-	const struct code *codes = s75 ? codes_s75 : codes_other;
-	const size_t n = s75 ? sizeof(codes_s75) / sizeof(codes_s75[0])
-	                     : sizeof(codes_other) / sizeof(codes_other[0]);
+	size_t n;
+	const struct code *codes = board_codes(&n);
 	bool known = false;
 
 	for (size_t i = 0; i < n; i++) {
@@ -222,10 +229,8 @@ bool accessory_uart_peer(void) {
 }
 
 bool accessory_vibra_locked(void) {
-	const bool s75 = fw89_board_is(FW89_PHONE_S75);
-	const struct code *codes = s75 ? codes_s75 : codes_other;
-	const size_t n = s75 ? sizeof(codes_s75) / sizeof(codes_s75[0])
-	                     : sizeof(codes_other) / sizeof(codes_other[0]);
+	size_t n;
+	const struct code *codes = board_codes(&n);
 	uint32_t l = accessory_lines();
 	bool locked = false;
 
@@ -249,10 +254,8 @@ static enum accessory_kind detect(uint32_t l) {
 	const struct code *found = NULL;
 	unsigned int allowed = 0;
 
-	const bool s75 = fw89_board_is(FW89_PHONE_S75);
-	const struct code *codes = s75 ? codes_s75 : codes_other;
-	const size_t n = s75 ? sizeof(codes_s75) / sizeof(codes_s75[0])
-	                     : sizeof(codes_other) / sizeof(codes_other[0]);
+	size_t n;
+	const struct code *codes = board_codes(&n);
 
 	for (size_t i = 0; i < n; i++) {
 		const struct code *c = &codes[i];

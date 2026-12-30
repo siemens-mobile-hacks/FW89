@@ -24,22 +24,27 @@ static int convert(uint32_t ctrl, uint16_t *code) {
 	ADC_CLC &= ~MOD_CLC_DISR;
 	ADC_CLC |= MOD_CLC_SPEN | MOD_CLC_SBWE | (1u << MOD_CLC_RMC_SHIFT);
 	ADC_CLK = (4u << ADC_CLK_K_SHIFT) | (13u << ADC_CLK_L_SHIFT);
-	ADC_ANA_CTRL |= ADC_ANA_CTRL_BG_PWUP;
+	uint32_t analog = ADC_ANA_CTRL;
+	ADC_ANA_CTRL = analog | ADC_ANA_CTRL_BG_PWUP;
 	ADC_CTRL = ADC_CTRL_ADCON;
 	hal_udelay(150);
 	ADC_CTRL = ADC_CTRL_ADCON | ctrl;
 	hal_udelay(40);
 	ADC_CTRL |= ADC_CTRL_START;
 	uint32_t start = hal_stm_us();
+	int ret = 0;
 	while (ADC_STAT & ADC_STAT_BUSY) {
 		if (hal_stm_us() - start >= 2000) {
-			ADC_CTRL = 0;
-			return -ETIMEDOUT;
+			ret = -ETIMEDOUT;
+			break;
 		}
 	}
-	*code = (uint16_t)(ADC_DATA(0) & 0xfff);
+	if (ret == 0)
+		*code = (uint16_t)(ADC_DATA(0) & 0xfff);
 	ADC_CTRL = 0;
-	return 0;
+	if (!(analog & ADC_ANA_CTRL_BG_PWUP))
+		ADC_ANA_CTRL &= ~ADC_ANA_CTRL_BG_PWUP;
+	return ret;
 }
 
 /* A thread's conversion (about 200 us) with interrupts off: neither another thread nor the

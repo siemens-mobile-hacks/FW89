@@ -11,7 +11,7 @@
  *
  * Writing the apps area busies a read-while-write partition, and a write may move any record:
  * nothing installed may run from it meanwhile, so the store writes only while no installed module
- * is open. A job closes every installed app and program that runs first (D111, owner 2026-12-19).
+ * is open. A job closes every installed app and program that runs first (D111).
  *
  * The UI installs and uninstalls as jobs (fw89_store_job_start): a thread at JOB_PRIORITY, below
  * the UI, powerd and every thread that writes /data, does the work while the store's other calls answer "busy" at once. On the
@@ -1296,7 +1296,7 @@ static bool mounted(void) {
 }
 
 /* Installed libraries the image itself holds (core_library_open), by what holds them: a store
- * job stops that after closing the apps (D111, owner 2026-12-19: "just stop the music"). */
+ * job stops that after closing the apps (D111). */
 enum { HOLD_AUDIO, HOLD_VIDEO, HOLD_JAVA, HOLD_SSH, HOLDS };
 static const char *const g_hold_keys[HOLDS] = {"store.stop_audio", "store.stop_video",
         "store.stop_java", "store.stop_ssh"};
@@ -1965,7 +1965,7 @@ static int install_zip(const struct zip *z, bool inner, struct installing *in) {
 		ret = -ENOEXEC;
 	if (ret == -ENAMETOOLONG)
 		snprintf(in->msg, sizeof(in->msg), "a file name in it is over %d bytes", PKG_MEMBER_MAX);
-	if (!ret && files.n && !packed)
+	if (!ret && !packed)
 		ret = appstore_install_resources(in->to, in->bundle, files.n, files.names, files.datas,
 		        files.lens, in->msg, sizeof(in->msg));
 	shares_free(&files);
@@ -2706,8 +2706,7 @@ static int relink_job(char *why, size_t len) {
 	return waiting ? -ENOEXEC : 0;
 }
 
-/* --- Closing what runs before a job writes (D111, owner 2026-12-19: "Do not refuse, just close
- * it", then: close every running app, the install screen warns) ------------------------------- */
+/* --- Closing running apps before a store job writes (D111) ----------------------------------- */
 
 /* The app that started the store job (fw89_store_run): refused, not closed, when the job removes
  * or replaces it. */

@@ -193,6 +193,11 @@ static inline uint32_t srt_note_ticks(uint16_t duration) {
 	return t ? t : 1u;
 }
 
+/* A stock tick lasts one TDMA frame (60/13 ms). */
+static inline uint32_t srt_note_ms(uint16_t duration) {
+	return srt_note_ticks(duration) * 60u / 13u;
+}
+
 #ifdef __cplusplus
 }
 #endif

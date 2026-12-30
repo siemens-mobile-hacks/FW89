@@ -91,14 +91,17 @@ target_compile_options(test_telephony_config PRIVATE -g -Wall -Wextra -Wpedantic
 target_link_options(test_telephony_config PRIVATE -fsanitize=address,undefined)
 add_test(NAME telephony.config COMMAND test_telephony_config)
 
-add_executable(test_telephony_network test_network.c)
+add_executable(test_telephony_network test_network.c "${FW89_ROOT}/services/telephony/src/config.c"
+	"${FW89_ROOT}/lib/safefile/src/safefile.c")
+target_include_directories(test_telephony_network PRIVATE "${FW89_ROOT}/lib/safefile/include")
 target_include_directories(test_telephony_network PRIVATE "${FW89_ROOT}/services/telephony/include"
 	"${FW89_ROOT}/services/telephony/src" "${FW89_ROOT}/lib/bus/include" "${FW89_ROOT}/sdk/include"
 	"${SIEGSM}/include")
 target_compile_definitions(test_telephony_network PRIVATE _POSIX_C_SOURCE=200809L)
 target_compile_options(test_telephony_network PRIVATE -g -Wall -Wextra -Werror -UNDEBUG
 	-fsanitize=address,undefined -fno-sanitize-recover=all)
-target_link_options(test_telephony_network PRIVATE -fsanitize=address,undefined)
+target_link_options(test_telephony_network PRIVATE -Wl,--wrap=telephony_config_line
+	-fsanitize=address,undefined)
 add_test(NAME telephony.network COMMAND test_telephony_network)
 
 add_executable(test_telephony_status test_status.c)

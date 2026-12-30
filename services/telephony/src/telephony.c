@@ -3,7 +3,7 @@
  * services/telephony (D30): runs OsmocomBB's layer23 app, "both" (the mobile app with the
  * modem app's GPRS stack, D64), in its own thread on the configuration
  * /data/fw89var/telephony/both.cfg.
- * Every image has it (D66), which makes the image AGPL-3.0 as a whole.
+ * Every installed image has it (D66), which makes the image AGPL-3.0 as a whole.
  *
  * Layer 1 is platform/gsm-l1, reached through l1.c on the in-process L1CTL transport.
  *
@@ -133,7 +133,7 @@ static const char *config_path = config_kept;
  * SIM is read.
  *
  * Every image may transmit unless a application build's bench switch is off (telephony_transmit_user(),
- * D38 as amended 2026-12-21) or the start refused it (no IMEI, no transmit calibration). Without it
+ * D38) or the start refused it (no IMEI, no transmit calibration). Without it
  * the location-updating line keeps the stack to receiving: it finds the cell, reads its system
  * information and the SIM, and asks for no channel. */
 static const char DEFAULT_CONFIG[] =
@@ -197,30 +197,6 @@ static enum telephony_transmit_refusal transmit_refused; /* at this start */
 static const char *transmit_why;
 static unsigned int transmit_block;
 static int transmit_err;
-
-int telephony_config_line(const char *path, const char *from, const char *to) {
-	/* static: fw89_main's 8 KiB stack can't hold them (its TLS block at the base was overwritten) */
-	static char text[2048], out[2048 + 4];
-	ssize_t n;
-	int fd;
-
-	if ((fd = open(path, O_RDONLY)) < 0)
-		return -errno;
-	n = read(fd, text, sizeof(text) - 1);
-	close(fd);
-	if (n <= 0 || n >= (ssize_t)sizeof(text) - 4)
-		return -EFBIG;
-	text[n] = '\0';
-	char *at = strstr(text, from);
-	if (!at)
-		return -ENOENT;
-	size_t head = (size_t)(at - text), len = (size_t)n - head - strlen(from);
-
-	memcpy(out, text, head);
-	memcpy(out + head, to, strlen(to));
-	memcpy(out + head + strlen(to), at + strlen(from), len);
-	return safefile_replace(path, out, head + strlen(to) + len);
-}
 
 /* The location update follows whether this session may transmit: an existing configuration's
  * line is turned over when it says the other. Any other text stays the user's. */
@@ -290,6 +266,9 @@ static void *stack_thread(void *arg) {
 	argv[argc] = NULL;
 	stack_tid = pthread_self(); /* before the app can exit on its configuration */
 	stack_pid = getpid();
+	osmo_port_set_exit_hook(app_exited);
+	/* Reserve only after the thread exists, before the stack makes its first allocation. */
+	printf("telephony: reserve %u %d\n", STACK_RESERVE, osmo_mem_reserve(STACK_RESERVE));
 #ifdef FW89_DIAGNOSTICS
 	{
 		int policy;
@@ -336,7 +315,8 @@ static size_t stack_used(size_t *reserved) {
  */
 static pthread_mutex_t report_lock = PTHREAD_MUTEX_INITIALIZER;
 /* Posted by an event or a new period (telephony_diag_event() never waits for report_lock). */
-static sem_t report_wake;
+/* Early radio diagnostics can post events before the reporter starts. */
+static sem_t report_wake = SEM_INITIALIZER(0);
 static bool report_thread_up;
 static unsigned report_every; /* seconds, 0: no periodic report */
 /* Events waiting for the report thread, by kind: taken by telephony_diag_event() under diag_lock
@@ -622,7 +602,6 @@ static int report_start(void) {
 	pthread_t tid;
 	int ret;
 
-	sem_init(&report_wake, 0, 0);
 	ret = pthread_create(&tid, NULL, report_thread, NULL);
 	if (ret != 0)
 		return -ret;
@@ -633,7 +612,7 @@ static int report_start(void) {
 	return 0;
 }
 
-/* Key 2, "transmit", was the switch of Developer until 2026-12-21: a kept "off" is ignored. */
+/* Reserve the legacy transmit key for settings compatibility. Its value is ignored. */
 enum { KEY_RADIO = 1, KEY_OLD_TRANSMIT, KEY_RECEIVE_ONLY, KEY_SMS_REFERENCE, KEY_ACCESS };
 
 static const struct settings_key keys[] = {
@@ -974,10 +953,6 @@ int telephony_start(void) {
 	}
 	telephony_channels_recover(TELEPHONY_CHANNELS);
 	telephony_network_start(config_path);
-	stack_pid = getpid();
-	osmo_port_set_exit_hook(app_exited);
-	/* Before the app's first allocation; without it the stack runs on the heap alone. */
-	printf("telephony: reserve %u %d\n", STACK_RESERVE, osmo_mem_reserve(STACK_RESERVE));
 	memset(stack, STACK_FILL, sizeof(stack));
 	pthread_attr_init(&attr);
 	pthread_attr_setstack(&attr, stack, sizeof(stack));
@@ -994,6 +969,9 @@ int telephony_start(void) {
 		(void)report_start();
 		dsp_on_restart(dsp_restarted, NULL);
 		telephony_status_start(!radio);
+	} else {
+		l1_stop();
+		telephony_status_start(true);
 	}
 out:
 	printf("telephony: start %s %d\n", APP, ret);

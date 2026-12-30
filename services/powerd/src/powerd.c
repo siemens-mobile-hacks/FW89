@@ -38,6 +38,7 @@
 #include <telephony/telephony.h>
 
 #include "core.h"
+#include "sampler.h"
 #ifdef FW89_TELEPHONY
 #include "crystal.h"
 #endif
@@ -49,7 +50,7 @@
 #include "power_use.h"
 
 #define STACK_SIZE       16384 /* the switch-off's sync reaches sieffs, 7.7 KB seen on a phone */
-#define SAMPLER_STACK    4096
+#define CHARGER_STACK    4096
 #define IO_FLUSH_MS      6000u  /* the writer's queue before the switch-off's sync: a reclaim is 2 s */
 #define SAMPLE_MS        5000u  /* battery readings: the stock gauge's tick (battery.md fact 40) */
 #define PUBLISH_MS       60000u /* the battery state at least this often */
@@ -111,26 +112,9 @@ static struct {
 	uint32_t next_log;
 	struct cpu_snapshot log_cpu;
 	bool log_cpu_valid;
-#ifdef CPU_SCCU_SLEEP
-#endif
 } P = {.lock = PTHREAD_MUTEX_INITIALIZER, .mode_cv = PTHREAD_COND_INITIALIZER, .wdt = -1};
 
 static pthread_mutex_t shutdown_lock = PTHREAD_MUTEX_INITIALIZER;
-
-/* The battery sampler (D107): its own thread on the charging tick while a charger is in. */
-static struct {
-	pthread_mutex_t lock;
-	pthread_cond_t cv;
-	bool want;          /* a charger is in */
-	uint32_t period_ms; /* the cycle asked for */
-	struct amc amc;
-	struct amc_health health;
-	bool have;     /* amc.last holds a cycle with a battery sample since the charger came */
-	int start_ret; /* power_tick_start()'s last result */
-} A = {.lock = PTHREAD_MUTEX_INITIALIZER,
-        .cv = PTHREAD_COND_INITIALIZER,
-        .health = {.q = CHARGE_Q_MAX, .period_ms = AMC_FAST_MS},
-        .period_ms = AMC_FAST_MS};
 
 /* log false: the serial console only (platform_log_console). */
 static void vsay(bool log, const char *fmt, va_list ap) {
@@ -174,12 +158,6 @@ static void power_say(const char *line) {
 	say("%s", line);
 }
 #endif
-
-static uint32_t now_ms(void) {
-	struct timespec ts;
-	clock_gettime(CLOCK_MONOTONIC, &ts);
-	return (uint32_t)ts.tv_sec * 1000u + (uint32_t)(ts.tv_nsec / 1000000);
-}
 
 static void publish(uint16_t type, const void *data, size_t len) {
 	if (P.bus)
@@ -237,7 +215,7 @@ static void backlight(bool fresh, uint32_t now);
 
 static void scale_light(void) {
 	if (light_follows(P.bat.mv) && P.pol.screen != POWERD_SCREEN_OFF)
-		backlight(true, now_ms());
+		backlight(true, powerd_now_ms());
 }
 
 static void publish_battery(bool changed) {
@@ -256,7 +234,7 @@ static void publish_battery(bool changed) {
 	if (changed)
 		scale_light();
 	publish(POWERD_EVT_BATTERY, &P.bat, sizeof(P.bat));
-	P.last_publish = now_ms();
+	P.last_publish = powerd_now_ms();
 }
 
 /* While a charger powers the phone the gauge reads the AMC cycle's L, as the stock's GetAkku(0, 6)
@@ -264,14 +242,8 @@ static void publish_battery(bool changed) {
 static int gauge_reading(int *raw) {
 	P.raw_rested = false;
 	if (policy_reads_cycle(P.charger, P.chg.state, P.chg.reason)) {
-		pthread_mutex_lock(&A.lock);
-		bool have = A.have;
-		int low = A.amc.last.low;
-		pthread_mutex_unlock(&A.lock);
-		if (have) {
-			*raw = low;
+		if (sampler_low(raw))
 			return 0;
-		}
 	}
 	return read_mv(raw);
 }
@@ -280,7 +252,7 @@ static int curve_percent(int mv) {
 	return mv > 0 ? gauge_shown(gauge_capacity(&P.gauge.prof, mv)) : -1;
 }
 
-/* The level shown (D121, amendment): the gauge's, rising while charging. */
+/* The level shown (D121): the gauge's, rising while charging. */
 static int shown_percent(const struct powerd_battery *b, uint32_t now) {
 	struct display_in in = {.supplied = b->charging,
 	        .state = charge_end_state(&P.end, &P.chg),
@@ -449,7 +421,7 @@ static void charge_publish(void) {
 __attribute__((format(printf, 1, 2))) static void charge_log(const char *fmt, ...);
 
 static uint32_t uptime_s(void) {
-	return now_ms() / 1000u;
+	return powerd_now_ms() / 1000u;
 }
 
 /* A change of state or reason: the RAM history and the charging log's file (doc/powerd.md,
@@ -562,7 +534,7 @@ static void gauge_refresh(void) {
 	b.capacity = (uint8_t)P.gauge.capacity;
 	b.percent = (uint8_t)gauge_percent(&P.gauge);
 	b.charge = charge_end_state(&P.end, &P.chg);
-	b.percent = (uint8_t)shown_percent(&b, now_ms());
+	b.percent = (uint8_t)shown_percent(&b, powerd_now_ms());
 	pthread_mutex_lock(&P.lock);
 	bool changed = b.percent != P.bat.percent;
 	P.bat.percent = b.percent;
@@ -576,11 +548,9 @@ static void gauge_refresh(void) {
 static void charge_apply(bool changed, bool check) {
 	if (charge_output_apply())
 		changed = true;
-	pthread_mutex_lock(&A.lock);
-	A.period_ms = charge_amc_period(&P.chg);
-	pthread_mutex_unlock(&A.lock);
+	sampler_period(charge_amc_period(&P.chg));
 	charge_history();
-	uint32_t now = now_ms();
+	uint32_t now = powerd_now_ms();
 	unsigned what = charge_report(&P.report, &P.chg, P.charge_ret, check, now);
 	if (changed || check)
 		charge_say(what);
@@ -641,9 +611,7 @@ static void charge_end_say(const struct charge *was, bool ended) {
 
 static bool charge_check_early(void) {
 	bool radio = telephony_radio_on();
-	pthread_mutex_lock(&A.lock);
-	bool early = A.have && charge_early(&P.chg, &A.amc.last, radio);
-	pthread_mutex_unlock(&A.lock);
+	bool early = sampler_early(&P.chg, radio);
 	return early;
 }
 
@@ -663,14 +631,7 @@ static void charge_check(uint32_t now) {
 	        .busy = P.call_busy,
 	        .channel = channel_open(),
 	        .radio = telephony_radio_on()};
-	pthread_mutex_lock(&A.lock);
-	in.q = amc_health(&A.health, A.period_ms, now);
-	in.cycles = A.health.cycles;
-	in.cycle = A.amc.last;
-	in.cycle.high = amc_take_high(&A.amc);
-	if (!A.have)
-		in.cycle.low = in.cycle.high = -1;
-	pthread_mutex_unlock(&A.lock);
+	sampler_read(&in, now);
 	in.temp_ok = fakes_temperature(&P.fake, &in.dk);
 	struct charge was = P.chg;
 	bool changed = charge_tick(&P.chg, &in, now);
@@ -702,79 +663,8 @@ static void charge_events_in(uint32_t events) {
 	        P.chg.last_low);
 }
 
-/* The end of each pass of the sampler, under A.lock. */
-static void sampler_passed(uint32_t now) {
-	amc_health(&A.health, A.period_ms, now);
-	if (amc_end(&A.amc, now) > 0) {
-		amc_health_cycle(&A.health, now);
-		A.have = true;
-	}
-}
-
-/* The sampler thread (D107; core.h, "The AMC cycle"): the tick's interrupt converts, this thread
-   sorts the samples into cycles. */
-static void *sampler(void *arg) {
-	(void)arg;
-	uint32_t mask[(AMC_LAP + 31) / 32];
-	bool said = false;
-	amc_mask(mask);
-	for (;;) {
-		pthread_mutex_lock(&A.lock);
-		while (!A.want)
-			pthread_cond_wait(&A.cv, &A.lock);
-		amc_init(&A.amc, A.period_ms, now_ms());
-		amc_health_init(&A.health, A.period_ms, now_ms());
-		A.have = false;
-		pthread_mutex_unlock(&A.lock);
-		int ret = power_tick_start();
-		A.start_ret = ret;
-		if (ret < 0) {
-			if (!said)
-				say("charge tick failed %d", ret);
-			said = true;
-			usleep(CHARGE_TICK_MS * 1000u);
-			continue;
-		}
-		bool on = false;
-		power_tick_sampling(mask, AMC_LAP, false);
-		for (;;) {
-			power_tick_wait(on ? 50 : 20);
-			uint32_t now = now_ms();
-			struct power_tick_sample smp[16];
-			unsigned lost = 0, n = power_tick_samples(smp, 16, &lost);
-			pthread_mutex_lock(&A.lock);
-			bool want = A.want;
-			amc_rate(&A.amc, A.period_ms);
-			for (unsigned k = 0; k < n; k++)
-				amc_sample(&A.amc, smp[k].mv, smp[k].pulse, smp[k].burst,
-				        smp[k].since_off == UINT32_MAX
-				                ? CHARGE_REST_NONE
-				                : smp[k].since_off * CHARGE_OS_TICK_US / 1000u);
-			sampler_passed(now);
-			bool sampling = want && amc_sampling(&A.amc, now);
-			pthread_mutex_unlock(&A.lock);
-			if (sampling != on) {
-				on = sampling;
-				power_tick_sampling(mask, AMC_LAP, on);
-			}
-			if (!want)
-				break;
-		}
-		power_tick_sampling(mask, AMC_LAP, false);
-		power_tick_stop();
-	}
-	return NULL;
-}
-
-static void sampler_want(bool want) {
-	pthread_mutex_lock(&A.lock);
-	if (want && !A.want) { /* the last charger's readings don't count, whatever the thread does */
-		amc_health_init(&A.health, A.period_ms, now_ms());
-		A.have = false;
-	}
-	A.want = want;
-	pthread_cond_broadcast(&A.cv);
-	pthread_mutex_unlock(&A.lock);
+void sampler_failed(int error) {
+	say("charge tick failed %d", error);
 }
 
 /* --- The charging log (doc/powerd.md, "Charging log") ---------------------------------------- */
@@ -1017,7 +907,7 @@ static void charge_diag(struct powerd_charge_diag *d) {
 	        .path = P.chg.path,
 	        .code = (uint8_t)P.charge_code,
 	        .duty = (uint8_t)(P.chg.duty < 0 ? 0 : P.chg.duty),
-	        .q = A.health.q,
+	        .q = sampler_quality(),
 	        .busy = P.call_busy,
 	        .fault = P.last_fault,
 	        .high = clamp16(P.chg.last_high),
@@ -1236,7 +1126,7 @@ static uint32_t sooner(uint32_t a, uint32_t b) {
 static void *thread(void *arg) {
 	(void)arg;
 	bool forward = pipe(P.chg_fd) == 0 &&
-	               powerd_thread("charger", POWERD_PRIORITY, SAMPLER_STACK, charger_forward) == 0;
+	               powerd_thread("charger", POWERD_PRIORITY, CHARGER_STACK, charger_forward) == 0;
 	if (forward) {
 		fcntl(P.chg_fd[0], F_SETFL, O_NONBLOCK);
 		fcntl(P.chg_fd[1], F_SETFL, O_NONBLOCK);
@@ -1244,7 +1134,7 @@ static void *thread(void *arg) {
 	}
 	P.dsp_armed = true;
 	for (;;) {
-		uint32_t now = now_ms();
+		uint32_t now = powerd_now_ms();
 		uint32_t wait = policy_wait_ms(&P.pol, now);
 		wait = sooner(wait, (int32_t)(P.next_sample - now) > 0 ? P.next_sample - now : 0);
 		wait = sooner(wait, charger_settle_wait_ms(&P.settle, now));
@@ -1258,7 +1148,7 @@ static void *thread(void *arg) {
 		watchdog_idle(P.wdt);
 		poll(pfd, 2, wait == UINT32_MAX ? -1 : wait > INT32_MAX ? INT32_MAX : (int)wait);
 		watchdog_beat(P.wdt);
-		now = now_ms();
+		now = powerd_now_ms();
 		struct bus_msg m;
 		int len;
 		for (int n = P.bus ? bus_pending(P.bus) : 0;
@@ -1297,7 +1187,7 @@ static void *thread(void *arg) {
 int powerd_start(void) {
 	struct power_battery_profile prof;
 	struct policy_cfg cfg;
-	uint32_t now = now_ms();
+	uint32_t now = powerd_now_ms();
 	bool offline = false;
 	enum power_start reason = power_start_reason();
 
@@ -1370,7 +1260,7 @@ int powerd_start(void) {
 		   (GetAkku(0, 3), charging.md fact 23), so a bad first reading isn't a switch-off. */
 		while (P.gauge.n < GAUGE_WINDOW) {
 			usleep(START_CONFIRM_MS * 1000u);
-			sample(now_ms());
+			sample(powerd_now_ms());
 		}
 		start_mv = P.gauge.median;
 		say("low at start, median=%d", start_mv);
@@ -1398,7 +1288,7 @@ int powerd_start(void) {
 	P.mode = (uint8_t)mode;
 	P.pol.charge_mode = mode != POWERD_MODE_NORMAL;
 
-	ret = powerd_thread("battery", POWERD_PRIORITY, SAMPLER_STACK, sampler);
+	ret = sampler_start();
 	if (ret != 0)
 		say("sampler thread failed %d", -ret);
 	ret = powerd_thread("powerd", POWERD_PRIORITY, STACK_SIZE, thread);
@@ -1454,7 +1344,7 @@ static void wind_down(const char *reason, bool restart) {
 	say("%s %s", restart ? "restart" : "shutdown", reason);
 	charge_log("%s %s", restart ? "restart" : "shutdown", reason);
 	publish(POWERD_EVT_SHUTDOWN, &s, sizeof(s));
-	uint32_t told = now_ms();
+	uint32_t told = powerd_now_ms();
 	watchdog_beat(P.wdt);
 #ifdef FW89_TELEPHONY
 	/* Before all that takes time or writes: the transmitter is the battery's heaviest load. */
@@ -1462,13 +1352,13 @@ static void wind_down(const char *reason, bool restart) {
 	/* Also when it is off: a DSP that hung may be starting it again. */
 	int ret = telephony_radio_off(policy_detach_ms(&P.bat));
 	if (radio || ret == -EIO) {
-		say("radio off %d in %u ms", ret, (unsigned int)(now_ms() - told));
+		say("radio off %d in %u ms", ret, (unsigned int)(powerd_now_ms() - told));
 	}
 #endif
 	watchdog_beat(P.wdt);
 	bluetooth_shutdown();
 	watchdog_beat(P.wdt);
-	uint32_t shown = now_ms() - told;
+	uint32_t shown = powerd_now_ms() - told;
 	if (P.bus && strcmp(reason, "request") != 0 && shown < SHUTDOWN_UI_MS)
 		usleep((SHUTDOWN_UI_MS - shown) * 1000u);
 	if (P.bus) {

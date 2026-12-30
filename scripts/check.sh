@@ -67,6 +67,7 @@ readonly TESTS=${TESTS//,/ }
 readonly MAIN_BOARDS="el71 e71 s75 s68 c81"
 # The phones of the image sgold (tools/boardgen R65), which finds out at start which it is on.
 readonly SGOLD_BOARDS="s66 s65 sp65 cx65 cx70 m65 c65 c6v c72 sl65 c75 me75 cf75 cx75 m75 sk65"
+readonly SGOLD_FRAME_TESTS="sgold-frames-s66 sgold-frames-c65 sgold-frames-sl65 sgold-frames-c75 sgold-frames-cx75"
 # LEVEL: smoke, main (CHECK_FULL=1) or all.
 case ${CHECK_FULL:-0} in
 	0) LEVEL=smoke ;;
@@ -161,9 +162,8 @@ emu_tests() {
 	emu_test --alone usb-loopback e71 '^(usb:|FAIL|PASS)' test/emu/usb_test.py --no-build --uart-loopback
 	emu_test --alone usb-uart "el71 e71 s75" '^(usb:|FAIL|PASS)' test/emu/usb_test.py --no-build --uart-swap
 	emu_test e71 e71 '^(e71:|FAIL|PASS)' test/emu/e71_test.py --no-build
-	# E71: a sub-range move saved into EEFULL 5436 and taken at the next start (D130 amended
-	# 2026-12-18). S75 (SG layout) and EL71: a learning sample saved into EEFULL 5439 (D132 and
-	# D137 amended 2026-12-19).
+	# E71 saves the sub-range move in EEFULL 5436 for the next start (D130).
+	# S75, EL71 and C81 save a learning sample in EEFULL 5439 (D132, D137).
 	emu_test eefull "e71 s75 el71 c81" '^(e71:|s75:|el71:|c81:|FAIL|PASS)' test/emu/eefull_test.py --no-build
 	# One start of each phone, its main functions checked; the default level is this test alone.
 	emu_test phone-smoke "$MAIN_BOARDS $SGOLD_BOARDS" '^(smoke|skipped|PASS|FAIL)' \
@@ -223,6 +223,20 @@ emu_tests() {
 	if opted sgold-sleep && [[ " $BOARDS " == *" s66 "* ]]; then
 		emu_test sgold-sleep s66 '^(sleep|skipped|PASS|FAIL)' test/emu/sgold_sleep_test.py --no-build
 	fi
+	# DMA frames by panel path. Retain the S66 selection for callers that use it for the
+	# whole family, but prefer the phone under test so it needs only its own dump.
+	local frame_test frame_phone frame_board
+	for frame_test in $SGOLD_FRAME_TESTS; do
+		if opted "$frame_test"; then
+			frame_phone=${frame_test#sgold-frames-}
+			frame_board=$frame_phone
+			if [[ " $BOARDS " != *" $frame_phone "* ]]; then
+				frame_board=s66
+			fi
+			emu_test "$frame_test" "$frame_board" '^(skipped|frames|PASS|FAIL)' \
+				test/emu/sgold_frames.py --no-build --phone "$frame_phone"
+		fi
+	done
 	# Opt in with CHECK_BOARDS="s66 s75 s68" CHECK_TESTS="sgold-bare sgold-nsh sgold-shell".
 	# The memory card behind the display bridge; skipped while the emulator's phones have no slot for it.
 	if opted sgold-card; then
@@ -495,12 +509,6 @@ emu_tests() {
 			emu_test sgold-hang-c6v s66 '^(skipped|hang|PASS|FAIL)' test/emu/sgold_hang.py --no-build --phone c6v
 			emu_test sgold-hang-cx75 s66 '^(skipped|hang|PASS|FAIL)' test/emu/sgold_hang.py --no-build --phone cx75
 		fi
-		# The frames by DMA, one phone for each panel path (doc/hw/sgold-s66-peripherals.md)
-		for phone in s66 c65 sl65 c75 cx75; do
-			if opted sgold-frames-$phone; then
-				emu_test sgold-frames-$phone s66 '^(skipped|frames|PASS|FAIL)' test/emu/sgold_frames.py --no-build --phone $phone
-			fi
-		done
 		if opted sgold-agave; then
 			# Agave from the 8 MiB apps area, with the memory it leaves (doc/browser.md)
 			emu_test sgold-agave s66 '^(ok|skipped|PASS|FAIL)' test/emu/agave_test.py --no-build
@@ -606,7 +614,7 @@ emu_tests() {
 	# without a "wdt:" missed or late line, and powerd's longest heartbeat gap under 2.5 s
 	emu_test disk-fill 'el71 s66' '^(fill|big|push|wdt|off|FAIL|PASS)' test/emu/disk_fill_test.py --no-build
 	emu_test disk-fill-own 'el71 s68' '^(fill|big|wdt|off|FAIL|PASS)' test/emu/disk_fill_test.py --own --no-build
-	# D113's amendment: with /data's layout unknown or /data read-only the log goes to the card;
+	# D113: with /data's layout unknown or /data read-only the log goes to the card;
 	# fw89 dmesg
 	emu_test logs-card 'el71 s75 c81' '^(card|no card|read-only|FAIL|PASS)' test/emu/logs_card_test.py --no-build
 	emu_test cpu-star 'el71 s75' '^(PASS|FAIL)' test/emu/cpu_star_test.py --no-build
@@ -940,7 +948,7 @@ emu_tests() {
 	emu_test --parts 'good zeros copy dma' imgcheck 'el71 s75 s68 c81' \
 		'^((el71|s75|s68|c81) cable|zeros|copy|dma|FAIL|PASS)' \
 		test/emu/imgcheck_test.py --no-build
-	# D38 amended 2026-12-11: what a RAM boot writes to /data (files, a directory, a rename, a
+	# D38: what a RAM boot writes to /data (files, a directory, a rename, a
 	# delete, a full disk, a power cut mid-write), the stock firmware finds over OBEX
 	# (node-sie-ffs's harness; 77 is its skip without it). --ballast: room for the files and
 	# about 400 KiB more for the full disk.
@@ -1310,6 +1318,8 @@ declare -A NEEDED_BY=(
 	[mksieffs]='*' [host-tools]='audiod player flac-dsp idle playback-filters-sbc playback-filters-aac'
 	[card-image]='haltest-card' [mp3-model]='mp3-dsp aac-dsp aac-dsp-gprs aac-dsp-handover mp3-dsp-handover'
 )
+NEEDED_BY[sgold-full]+=" $SGOLD_FRAME_TESTS"
+NEEDED_BY[firmware]+=" $SGOLD_FRAME_TESTS"
 
 # needed WHAT: whether a test that runs needs WHAT: those of CHECK_TESTS, else phone-smoke in the
 # default level (SMOKE_NEEDS: the build tier adds what else it makes there), else every one.
@@ -1559,7 +1569,7 @@ TARGETS=
 queue_images() {
 	local board=$1 tier=$2 phone what need args
 	[ -n "$TARGETS" ] || TARGETS=$(python3 tools/targets.py ${EMU_BOARDS:-$BOARDS}) || return 1
-	while IFS=$'\t' read -r phone what need args; do
+	while IFS=$'\t' read -r phone what need args _; do
 		[ "$phone" = "$board" ] && needed "$need" || continue
 		# shellcheck disable=SC2086 # the words of one command
 		queue_job "$tier $board $what" "build/check-$tier-$board-$what.log" \
@@ -1571,18 +1581,16 @@ queue_images() {
 # the merge.
 check_layouts() {
 	git merge-base --is-ancestor HEAD main 2>/dev/null || return 0
-	local what image
+	local phone what need image
 	local -A made=()
-	for what in "${!JOB_STATUS[@]}"; do
-		[ "${JOB_STATUS[$what]}" -eq 0 ] || continue
-		case $what in
-			build\ e[l7]1\ firmware) image=sgold2-240x320 ;;
-			build\ s[76][58]\ firmware) image=sgold2-132x176 ;;
-			build\ s6[56]\ full) image=sgold ;;
+	while IFS=$'\t' read -r phone what need _ image; do
+		case $need in
+			firmware|sgold-full) ;;
 			*) continue ;;
 		esac
+		[ "${JOB_STATUS[build $phone $what]:-1}" -eq 0 ] || continue
 		made[build/$image]=1
-	done
+	done <<<"$TARGETS"
 	((${#made[@]} == 0)) && return 0
 	if .venv/bin/python tools/sdk/layout.py check "${!made[@]}"; then
 		echo "saved layout: PASS"

@@ -39,7 +39,7 @@ target_link_options(test_imgcheck PRIVATE ${FW89_HAL_SANITIZE})
 add_test(NAME hal.test_imgcheck COMMAND test_imgcheck)
 
 # hal/adc (hal/src/adc/adc.c) on fake/pmb887x.h's register file: the conversion wait.
-add_executable(test_adc test_adc.c fake/fake_adc.c "${FW89_ROOT}/hal/src/adc/adc.c")
+add_executable(test_adc fake/test_adc.c fake/fake_adc.c "${FW89_ROOT}/hal/src/adc/adc.c")
 set_target_properties(test_adc PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
 target_include_directories(test_adc PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/fake"
 	"${FW89_ROOT}/hal/include" "${FW89_ROOT}/third_party/bsp/lib/gen")
@@ -96,6 +96,17 @@ foreach(board el71 e71 s75 s68 c81)
 	fw89_host_board_sources("${gen}" "${before}")
 endforeach()
 
+# hal/mmci on fake registers: phase 4 settles before the MMCI clock mux selects it.
+add_executable(test_mmci_clock fake/test_mmci_clock.c "${FW89_ROOT}/hal/src/mmci/mmci.c")
+set_target_properties(test_mmci_clock PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
+target_include_directories(test_mmci_clock PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/gen-el71"
+	"${CMAKE_CURRENT_SOURCE_DIR}/fake" "${FW89_ROOT}/hal/include"
+	"${FW89_ROOT}/third_party/bsp/lib/gen")
+target_compile_options(test_mmci_clock PRIVATE -g -O1 -Wall -Wextra -Wshadow -Werror
+	-ffunction-sections ${FW89_HAL_SANITIZE})
+target_link_options(test_mmci_clock PRIVATE -Wl,--gc-sections ${FW89_HAL_SANITIZE})
+add_test(NAME hal.test_mmci_clock COMMAND test_mmci_clock)
+
 # hal/pmic on a fake PMIC for every identification: the stock's PMIC types, each type's writes and
 # the RAM-boot allow-list for it (doc/hw/pmic.md facts 16, 24-36), per board.
 foreach(board el71 e71 s75 s68 c81)
@@ -126,7 +137,7 @@ foreach(board el71 s75)
 	add_executable(${name} test_usb_bus.c "${gen}/board.c")
 	set_target_properties(${name} PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
 	target_include_directories(${name} PRIVATE "${gen}" "${CMAKE_CURRENT_SOURCE_DIR}/fake"
-		"${FW89_ROOT}/hal/include" "${FW89_ROOT}/platform/include" "${FW89_ROOT}/hal/regs"
+		"${FW89_ROOT}/hal/include" "${FW89_ROOT}/lib/usb/include" "${FW89_ROOT}/hal/regs"
 		"${FW89_ROOT}/third_party/bsp" "${FW89_ROOT}/third_party/bsp/lib/gen")
 	target_compile_options(${name} PRIVATE -g -O1 -Wall -Wextra -Werror ${FW89_HAL_SANITIZE})
 	target_link_options(${name} PRIVATE ${FW89_HAL_SANITIZE})
@@ -228,6 +239,18 @@ target_compile_options(test_charge_tick PRIVATE -g -O1 -Wall -Wextra -Wpedantic 
 target_link_options(test_charge_tick PRIVATE ${FW89_HAL_SANITIZE})
 add_test(NAME hal.test_charge_tick COMMAND test_charge_tick)
 
+# The SGOLD ADC's bandgap is shared with other analog users (doc/hw/sgold-s66-power.md).
+add_executable(test_sgold_adc fake/test_sgold_adc.c fake/fake_adc.c
+	"${FW89_ROOT}/hal/src/adc/sgold_adc.c")
+set_target_properties(test_sgold_adc PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
+target_include_directories(test_sgold_adc PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/gen-el71"
+	"${CMAKE_CURRENT_SOURCE_DIR}/fake" "${FW89_ROOT}/hal/include"
+	"${FW89_ROOT}/third_party/bsp/lib/gen")
+target_compile_options(test_sgold_adc PRIVATE -g -O1 -Wall -Wextra -Wpedantic -Wshadow -Werror
+	${FW89_HAL_SANITIZE})
+target_link_options(test_sgold_adc PRIVATE ${FW89_HAL_SANITIZE})
+add_test(NAME hal.test_sgold_adc COMMAND test_sgold_adc)
+
 add_executable(test_sgold_stop test_sgold_stop.c)
 set_target_properties(test_sgold_stop PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
 target_compile_definitions(test_sgold_stop PRIVATE FW89_REGS_PMB8875)
@@ -288,7 +311,7 @@ add_test(NAME hal.test_bluetooth_sgold COMMAND test_bluetooth_sgold)
 add_executable(test_usb_bus_sgold test_usb_bus.c "${sgold_gen}/board.c")
 set_target_properties(test_usb_bus_sgold PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
 target_include_directories(test_usb_bus_sgold PRIVATE "${sgold_gen}" "${CMAKE_CURRENT_SOURCE_DIR}/fake"
-	"${FW89_ROOT}/hal/include" "${FW89_ROOT}/platform/include" "${FW89_ROOT}/hal/regs"
+	"${FW89_ROOT}/hal/include" "${FW89_ROOT}/lib/usb/include" "${FW89_ROOT}/hal/regs"
 	"${FW89_ROOT}/third_party/bsp" "${FW89_ROOT}/third_party/bsp/lib/gen")
 target_compile_options(test_usb_bus_sgold PRIVATE -g -O1 -Wall -Wextra -Werror ${FW89_HAL_SANITIZE})
 target_link_options(test_usb_bus_sgold PRIVATE ${FW89_HAL_SANITIZE})

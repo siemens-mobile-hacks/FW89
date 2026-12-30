@@ -214,8 +214,16 @@ static void *record(void *arg) {
 	int16_t pcm[FW89_CAPTURE_BLOCK_MAX];
 	uint64_t t = 0;
 	int err = 0;
+	/* The live microphone can refill the ring while we're draining it. One ring's worth
+	 * of reads includes everything that was buffered when the stop was seen. */
+	unsigned tail = BUFFER_MS / 20;
 	while (!err) {
 		bool stop = atomic_load(&g.stop);
+		if (stop) {
+			if (!tail)
+				break;
+			tail--;
+		}
 		long n = fw89_audio_capture_read(g.mic, pcm, FW89_CAPTURE_BLOCK_MAX, &t, stop ? 0 : 200);
 		if (n < 0)
 			err = (int)n;
@@ -268,6 +276,7 @@ static int run(void) {
 		fw89_timer_stop(g.tick);
 		g.tick = NULL;
 		fw89_audio_capture_stop(g.mic);
+		g.mic = NULL;
 		return -err;
 	}
 	g.state = RECORDING;
@@ -281,8 +290,10 @@ static int halt(void) {
 		return 0;
 	atomic_store(&g.stop, true);
 	pthread_join(g.thread, NULL);
-	if (g.mic)
+	if (g.mic) {
 		fw89_audio_capture_stop(g.mic);
+		g.mic = NULL;
+	}
 	fw89_timer_stop(g.tick);
 	g.tick = NULL;
 	g.state = PAUSED;

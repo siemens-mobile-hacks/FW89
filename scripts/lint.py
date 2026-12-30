@@ -6,7 +6,7 @@
   lint.py --root DIR    scan every file under DIR as if DIR were the repository root
   lint.py --self-test   run each case in test/lint/ and check that its EXPECT rules fire
 
-Rules are described in doc/development.md.
+Rules are described in doc/testing.md.
 """
 
 import argparse
@@ -189,6 +189,9 @@ def check_includes(root, rel, text, out):
             out.append(Violation("layering-regs", rel, lineno,
                 f"register header {inc} included outside " + ", ".join(REGS_ALLOWED)))
         reported = NUTTX_INCLUDE_RE.match(inc) or REGS_INCLUDE_RE.search(inc)
+        if rel.startswith("hal/") and "platform" in inc.split("/"):
+            out.append(Violation("layering-hal", rel, lineno,
+                f"hal/ may not include platform headers: {inc}"))
         if in_lib and not reported and not lib_include_ok(root, rel, bracket, inc):
             out.append(Violation("layering-lib", rel, lineno,
                 f"lib/ may include only libc/POSIX headers and lib/ headers, not {inc}"))

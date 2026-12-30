@@ -18,6 +18,8 @@ static const struct {
 } groups[N] = {{"Best of", "Abba", "/sd/a"}, {"Best of", "Queen", "/sd/b"},
         {"", "", DEEP "/one"}, {"Zoo", "U2", DEEP "/two"}};
 static uint32_t order[N], n_groups;
+static const uint32_t old_file = UINT32_C(0x80000000);
+static unsigned old_file_lookups;
 
 static bool top(int view) {
 	return view <= FW89_MV_PLAYLISTS;
@@ -29,6 +31,10 @@ uint32_t fw89_media_count(int view, uint32_t parent) {
 
 /* A group has the song of its own number. */
 uint32_t fw89_media_ids(int view, uint32_t parent, uint32_t offset, uint32_t *ids, uint32_t n) {
+	if (view == FW89_MV_QUEUE && n && offset == 0) {
+		*ids = old_file;
+		return 1;
+	}
 	if (!n || offset >= fw89_media_count(view, parent))
 		return 0;
 	*ids = top(view) ? offset : parent;
@@ -47,6 +53,11 @@ int fw89_media_group(int view, uint32_t id, struct fw89_media_group *out) {
 }
 
 int fw89_media_song(uint32_t id, struct fw89_song *out) {
+	/* The folder queue changed after the page lookup. */
+	if (id == old_file) {
+		old_file_lookups++;
+		return -ENOENT;
+	}
 	memset(out, 0, sizeof(*out));
 	if (id >= n_groups)
 		return -ENOENT;
@@ -198,11 +209,24 @@ static void test_info(void) {
 	fw89_screen_pop(the_app.top);
 }
 
+static void test_stale_queue_row(struct music *m) {
+	m->now.len = 1;
+	fw89_screen *queue = fw89_screen_push(&the_app, &music_queue_def, NULL);
+	CHECK(queue->rows == 1 && queue->row);
+	struct fw89_row row = {0};
+	queue->row(queue, 0, &row);
+	CHECK(old_file_lookups == 1);
+	CHECK(row.label && !strcmp(row.label, "ui.unavailable") && !row.sub);
+	CHECK(row.icon == (FW89_ICON_PLAY | FW89_ICON_FILL) && (row.flags & FW89_ROW_ACCENT));
+	fw89_screen_pop(queue);
+}
+
 int main(void) {
 	static struct music m;
 	m.app = &the_app;
 	the_app.data = &m;
 	test_lists(&m);
 	test_info();
+	test_stale_queue_row(&m);
 	return failures ? 1 : 0;
 }

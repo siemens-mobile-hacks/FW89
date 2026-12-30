@@ -87,11 +87,11 @@ void midi_rewind(struct midi_file *f) {
 
 int midi_open(struct midi_file *f, const uint8_t *data, size_t len) {
 	memset(f, 0, sizeof(*f));
-	if (!midi_is_smf(data, len))
+	const size_t at = data ? header(data, len) : 0;
+	if (!data || at + 14 > len)
 		return -EINVAL;
 	if (len > MIDI_FILE_MAX)
 		return -EFBIG;
-	const size_t at = header(data, len);
 
 	data += at;
 	len -= at;

@@ -3,7 +3,7 @@
 synthetic flash (hand-assembled, no stock bytes), and --check fails when boardgen's R65 table or
 an SGOLD2 board's hardware_id and the stock disagree. With FW89_STOCK_DUMPS set (a directory of
 the owner's fullflashes), every dump of a supported phone must be compared and agree
-(doc/hw/sgold-hwid.md, D84 amendment 2026-12-16)."""
+(doc/hw/sgold-hwid.md, D84)."""
 from contextlib import redirect_stderr
 import importlib.util
 import io

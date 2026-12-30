@@ -112,11 +112,12 @@ def exercise(prefix, name, stock, image, work):
     package(phone, stock.read_bytes(), image, ours)
     bridge = 'wire' in board
     try:
-        traced = stock_panel.run(stock, name=f'{prefix}-{name}-stock', **options)
+        traced = stock_panel.run(stock, name=f'{prefix}-{name}-st', **options)
         theirs = panel_words(traced, bridge)
+        require(theirs, f'{name}: no panel words captured from stock')
         start = panel_words(before_pixels(traced, bridge), bridge)
         log = work / f'{name}.log'
-        got = stock_panel.run(ours, name=f'{prefix}-{name}-fw89', serial=log, **options)
+        got = stock_panel.run(ours, name=f'{prefix}-{name}-fw', serial=log, **options)
         mine = panel_words(before_pixels(got, bridge), bridge)
         first, mine = mine[-window:], mine[:-window]
         rest = set(panel_words(got, bridge))

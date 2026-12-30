@@ -31,6 +31,7 @@
 #define DATA_WAIT_MS    6000u
 #define DMA_WAIT_US     100000u
 #define DATA_TIMEOUT_MS 5000u /* the stock's (fact 7) */
+#define OSC_PHASE4      (CGU_OSC_PHASE4_POWER_UP | CGU_OSC_PHASE4_BYPASS_N)
 
 #define PIN_PARK (HAL_GPIO_MANUAL | HAL_GPIO_OUTPUT)
 #define PIN_MMCI (HAL_GPIO_IN_ALT(0) | HAL_GPIO_OUT_ALT(0))
@@ -68,14 +69,18 @@ static void mmci_clock(bool on) {
 	hal_irqstate_t s = hal_irq_save();
 
 	if (on) {
-		CGU_OSC |= CGU_OSC_PHASE4_POWER_UP | CGU_OSC_PHASE4_BYPASS_N;
+		if ((CGU_OSC & OSC_PHASE4) != OSC_PHASE4) {
+			CGU_OSC |= OSC_PHASE4;
+			/* Let phase 4 settle before routing it to MMCI (doc/hw/mmci.md fact 29). */
+			hal_udelay(1);
+		}
 		CGU_CON3 = (CGU_CON3 & ~(CGU_CON3_MMCI_CLKSEL | CGU_CON3_MMCI_CLKDIV)) |
 		           CGU_CON3_MMCI_CLKSEL_PHASE4 | CGU_CON3_MMCI_CLKDIV_DIV1;
 	} else {
 		CGU_CON3 = (CGU_CON3 & ~CGU_CON3_MMCI_CLKSEL) | CGU_CON3_MMCI_CLKSEL_DISABLE;
 		if (!(CGU_CON3 & CGU_CON3_CLKOUT2_EN) &&
 		        (CGU_CON2 & CGU_CON2_CLK48M_CLKSEL) != CGU_CON2_CLK48M_CLKSEL_PHASE4)
-			CGU_OSC &= ~(CGU_OSC_PHASE4_POWER_UP | CGU_OSC_PHASE4_BYPASS_N);
+			CGU_OSC &= ~OSC_PHASE4;
 	}
 	hal_irq_restore(s);
 }
@@ -193,8 +198,6 @@ void hal_mmci_run(bool on) {
 		return;
 	if (on) {
 		mmci_clock(true);
-		/* The stock's PLL_Enable waits one STM tick for the new output. */
-		hal_udelay(1);
 		MCI_CLOCK |= MCI_CLOCK_ENABLE;
 		write_gap();
 	} else {

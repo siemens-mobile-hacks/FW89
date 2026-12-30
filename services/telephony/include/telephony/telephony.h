@@ -27,7 +27,7 @@ int telephony_radio_off(uint32_t detach_ms);
 bool telephony_radio_on(void);
 void telephony_radio_timing(void);
 /*
- * fw89 radio tx on|off (debug builds' console, a bench switch; decisions D38, amended 2026-12-21):
+ * fw89 radio tx on|off (debug builds' console, a bench switch; decisions D38):
  * "receive_only" of the settings namespace "telephony", read at the next start. Release builds
  * always transmit. On is kept only when the phone's transmit calibration passes its check and its
  * own IMEI was read, else -EPERM and nothing changes.
@@ -74,8 +74,7 @@ void telephony_report(void);
  * when the service's stack never started. */
 int telephony_report_every(unsigned seconds);
 /* fw89 telephony subrange up|down (E71): moves the Bright 6PLA's sub-range one step as the camp's
- * watch does, saved into EEFULL 5436 and taken at the next radio start (D130, amended
- * 2026-12-18). 0, -ERANGE at the range's end, -ENODEV without the sub-range. */
+ * watch does, saved into EEFULL 5436 and taken at the next radio start (D130). 0, -ERANGE at the range's end, -ENODEV without the sub-range. */
 int telephony_subrange_step(int dir);
 /* fw89 telephony afc learn: the AFC learning takes a sample at the next idle camp update without
  * its hold-off and conditions, written into EEFULL 5439 +0x34 as a sample is (D132): a test of that

@@ -16,6 +16,7 @@
 
 #include "adc_offset.h"
 #include "eelite.h"
+#include "tick_samples.h"
 
 /* The EELITE bank also contains writable S66 sectors. Retain only the
  * validated values, never the eelite_find pointer into NOR. */
@@ -198,27 +199,14 @@ int power_temperature_read(struct power_temperature *t) {
 }
 
 /* The tick's M_1 samples through the same offset and calibration as power_battery_read(). */
+static int sample_mv(const struct hal_charge_sample *sample) {
+	if (!cal.span || !offset.known)
+		return -1;
+	int mv = code_mv(sample->normal);
+	return mv < 2000 || mv > 5000 ? -1 : mv;
+}
+
 unsigned int power_tick_samples(struct power_tick_sample *out, unsigned int max,
         unsigned int *lost) {
-	struct hal_charge_sample raw[8];
-	unsigned int n = 0;
-	if (lost)
-		*lost = 0;
-	while (n < max) {
-		unsigned int want = max - n < 8 ? max - n : 8, l = 0;
-		unsigned int got = hal_charge_tick_samples(raw, want, &l);
-		if (lost)
-			*lost += l;
-		for (unsigned int i = 0; i < got; i++, n++) {
-			int mv = raw[i].err < 0 || !cal.span || !offset.known ? -1 : code_mv(raw[i].normal);
-			out[n] = (struct power_tick_sample){.tick = raw[i].tick,
-			        .mv = mv < 2000 || mv > 5000 ? -1 : mv,
-			        .pulse = raw[i].level,
-			        .burst = raw[i].burst,
-			        .since_off = raw[i].since_off};
-		}
-		if (got < want)
-			break;
-	}
-	return n;
+	return drain_tick_samples(out, max, lost, sample_mv);
 }

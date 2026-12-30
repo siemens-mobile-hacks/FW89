@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
-"""The system log without /data (D113's amendment), in the emulator, on the image.
+"""The system log without /data (D113), in the emulator, on the image.
 
 The fullflash's FFS_0 gets one block of another label, so /data's layout is unknown and nothing
 mounts there and the UI says so until OK; a memory card is inserted (an empty folder).

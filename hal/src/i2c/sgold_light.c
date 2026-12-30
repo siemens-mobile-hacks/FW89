@@ -111,27 +111,49 @@ fail:
 	return false;
 }
 
+#ifdef FW89_SK65
+/* The COP8 uses the controller's four-byte receive buffer (doc/hw/sgold-sk65.md fact 10). */
 static bool read_bytes(uint8_t address, uint8_t reg, uint8_t *dst, unsigned n) {
 	if (!begin(address, reg))
+		return finish(false);
+	if ((I2C_SYSCON & (I2C_SYSCON_CO | I2C_SYSCON_LRB)) != (2u << I2C_SYSCON_CO_SHIFT))
 		return finish(false);
 	I2C_SYSCON &= ~I2C_SYSCON_CI;
 	I2C_WHBSYSCON = I2C_WHBSYSCON_SETRSC;
 	I2C_RTB = address | 1;
 	if (!wait_for(I2C_SYSCON_IRQD))
 		return finish(false);
-	I2C_WHBSYSCON = I2C_WHBSYSCON_CLRTRX;
-	for (unsigned i = 0; i < n; i++) {
-		if (i + 1 == n) {
+	if ((I2C_SYSCON & (I2C_SYSCON_CO | I2C_SYSCON_LRB)) != (1u << I2C_SYSCON_CO_SHIFT))
+		return finish(false);
+	while (n) {
+		unsigned count = n < 4 ? n : 4;
+		I2C_WHBSYSCON = I2C_WHBSYSCON_CLRTRX;
+		if (count == n) {
 			I2C_WHBSYSCON = I2C_WHBSYSCON_SETSTP;
 			I2C_WHBSYSCON = I2C_WHBSYSCON_SETACKDIS;
 		}
-		I2C_WHBSYSCON = I2C_WHBSYSCON_CLRIRQD;
+		I2C_SYSCON = (I2C_SYSCON & ~I2C_SYSCON_CI) | ((count - 1) << I2C_SYSCON_CI_SHIFT);
+		(void)I2C_RTB;
 		if (!wait_for(I2C_SYSCON_IRQD))
 			return finish(false);
-		dst[i] = I2C_RTB;
+		if ((I2C_SYSCON & I2C_SYSCON_CO) != (count << I2C_SYSCON_CO_SHIFT))
+			return finish(false);
+		I2C_SYSCON |= I2C_SYSCON_INT;
+		uint32_t bytes = I2C_RTB;
+		I2C_SYSCON &= ~I2C_SYSCON_INT;
+		for (unsigned i = 0; i < count; i++) {
+			*dst++ = (uint8_t)bytes;
+			bytes >>= 8;
+		}
+		n -= count;
 	}
-	return finish(true);
+	if (!s66_stop())
+		return finish(false);
+	I2C_WHBSYSCON = I2C_WHBSYSCON_CLRIRQE;
+	I2C_WHBSYSCON = I2C_WHBSYSCON_CLRIRQD;
+	return true;
 }
+#endif
 
 /* The light block as every SGOLD stock drives it (doc/hw/backlight.md facts 3-5): the PMIC's own
  * step-up (SUPPLY_ENABLE_2 VBOOST_EN) for the LED anodes, LIGHT_CONTROL's master value by the
@@ -563,8 +585,8 @@ bool hal_sgold_power_off(void) {
 			phase = "stop";
 			ok = s66_stop();
 		}
-		I2C_WHBSYSCON = I2C_WHBSYSCON_CLRIRQE;
 		I2C_WHBSYSCON = I2C_WHBSYSCON_CLRIRQD;
+		I2C_WHBSYSCON = I2C_WHBSYSCON_CLRIRQE;
 	}
 	if (!ok) {
 		uint32_t status = I2C_SYSCON;

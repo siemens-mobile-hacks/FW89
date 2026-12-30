@@ -18,6 +18,8 @@
  *       output played after that); --ring has audiod ring at AT_MS: ring_paused (the picture waited),
  *       ring_on (it went on after it), then once more, the video paused meanwhile: ring_kept (it
  *       stayed so), and plays on; --pseek seeks without playing and waits up to 15 s for the picture
+ *   vidtool tail FILE
+ *       requests pause during an unsupported audio tail, then resumes and replays the clip
  *   vidtool mem FILE [SCREEN_W SCREEN_H] [--smooth]
  *       every frame in turn as in frames, on a screen of SCREEN_W x SCREEN_H (default 240 x
  *       320), with the heap counted by ASan's allocator hooks: dec_peak, the most the
@@ -48,6 +50,8 @@
 #include <sys/stat.h>
 #include <time.h>
 #include <unistd.h>
+
+#include <libavformat/avformat.h>
 
 #include "audiod/audiod.h"
 #include "audiod/service.h"
@@ -274,6 +278,60 @@ static bool becomes(struct video *v, enum video_state want) {
 	for (int i = 0; i < 400 && video_state(v) != want; i++)
 		sleep_ms(5);
 	return video_state(v) == want;
+}
+
+static struct video *tail_video;
+static unsigned int tail_reads;
+
+int __real_av_read_frame(AVFormatContext *ic, AVPacket *pkt);
+int __wrap_av_read_frame(AVFormatContext *ic, AVPacket *pkt) {
+	int r = __real_av_read_frame(ic, pkt);
+	/* Queue the command inside the read so its packet position is independent of scheduling. */
+	if (tail_video && r == 0 &&
+	        ic->streams[pkt->stream_index]->codecpar->codec_type == AVMEDIA_TYPE_AUDIO &&
+	        ++tail_reads == 16)
+		video_pause(tail_video);
+	return r;
+}
+
+static int cmd_tail(const char *path) {
+	struct video_config cfg = {.every_frame = true};
+	struct video *v;
+	int err = open_video(path, &cfg, &v), w, h;
+	if (err)
+		return err;
+	tail_video = v;
+	video_set_view(v, 176, 144, 0, &w, &h);
+	video_play(v);
+	if (!becomes(v, VIDEO_PAUSED)) {
+		video_close(v);
+		printf("paused=0\npause_reads=%u\n", tail_reads);
+		return 1;
+	}
+	printf("paused=1\npause_reads=%u\n", tail_reads);
+	tail_video = NULL;
+
+	video_play(v);
+	if (wait_end(v, 5000) || video_state(v) != VIDEO_ENDED) {
+		video_close(v);
+		return 1;
+	}
+	struct video_stats first, replay;
+	video_get_stats(v, &first);
+	video_play(v);
+	/* After Play on an ended clip, wait for the replay to reach a new picture. */
+	int64_t until = now_ms() + 5000;
+	do {
+		video_get_stats(v, &replay);
+		if (replay.shown > first.shown)
+			break;
+		sleep_ms(5);
+	} while (now_ms() < until);
+	bool ended = !wait_end(v, 5000) && video_state(v) == VIDEO_ENDED;
+	video_get_stats(v, &replay);
+	printf("first_shown=%u\nreplay_shown=%u\n", first.shown, replay.shown - first.shown);
+	video_close(v);
+	return ended ? 0 : 1;
 }
 
 static void ring_over(struct video *v, struct bus *ui, unsigned int at, unsigned int ms) {
@@ -759,6 +817,8 @@ int main(int argc, char **argv) {
 		return cmd_frames(argc, argv);
 	if (argc >= 5 && !strcmp(argv[1], "play"))
 		return cmd_play(argc, argv);
+	if (argc >= 3 && !strcmp(argv[1], "tail"))
+		return cmd_tail(argv[2]);
 	if (argc >= 3 && !strcmp(argv[1], "mem"))
 		return cmd_mem(argc, argv);
 	if (argc >= 3 && !strcmp(argv[1], "over"))
@@ -767,6 +827,6 @@ int main(int argc, char **argv) {
 		return cmd_sps(argv[2]);
 	if (argc >= 3 && !strcmp(argv[1], "asc"))
 		return cmd_asc(argv[2]);
-	fprintf(stderr, "usage: %s info|frames|play|mem|over|sps|asc FILE ...\n", argv[0]);
+	fprintf(stderr, "usage: %s info|frames|play|tail|mem|over|sps|asc FILE ...\n", argv[0]);
 	return 2;
 }

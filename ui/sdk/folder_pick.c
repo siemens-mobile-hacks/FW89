@@ -11,6 +11,8 @@
 
 #include <fw89/fw89.h>
 
+#include "ui/size.h"
+
 #define PATH_MAX_PICK 256
 
 enum {
@@ -60,8 +62,6 @@ static bool drive_ready(int d) {
 }
 
 static const char *drive_name(int d) {
-	if (FW89_DATA_VOLATILE && d == DRIVE_PHONE)
-		return fw89_tr("files.ram");
 	return fw89_tr(d == DRIVE_CARD ? "files.card" : "files.phone");
 }
 
@@ -157,16 +157,9 @@ static void drive_row(fw89_screen *s, unsigned i, struct fw89_row *r) {
 	uint64_t avail, total;
 	r->icon = d == DRIVE_CARD ? FW89_ICON_SIM_CARD : FW89_ICON_DEVICE_MOBILE;
 	r->label = drive_name(d);
-	if (!(FW89_DATA_VOLATILE && d == DRIVE_PHONE) &&
-	        fw89_fs_space(roots[d], &avail, &total, NULL)) {
-		char size[32], *sub = subs[d];
-		fw89_format_size(size, sizeof(size), avail);
-		const char *t = fw89_tr("ui.free"), *at = strstr(t, "{size}");
-		if (at)
-			snprintf(sub, sizeof(subs[d]), "%.*s%s%s", (int)(at - t), t, size, at + 6);
-		else
-			snprintf(sub, sizeof(subs[d]), "%s", size);
-		r->sub = sub;
+	if (fw89_fs_space(roots[d], &avail, &total, NULL)) {
+		ui_free_text(subs[d], sizeof(subs[d]), avail);
+		r->sub = subs[d];
 	}
 }
 

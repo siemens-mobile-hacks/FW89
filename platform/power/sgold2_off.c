@@ -15,7 +15,6 @@
 #include <platform/pmic.h>
 #include <platform/power.h>
 #include <platform/rtc.h>
-#include <siegsm/sim.h>
 
 #include "going_off.h"
 
@@ -66,16 +65,7 @@ bool power_was_reset(uint32_t *status) {
 
 /* The stock's restart sends the DSP nothing; the reset stops it (doc/hw/watchdog.md fact 27). */
 void power_restart(void) {
-	power_stop_flash_writes();
-	/* Allow one SIM answer timeout. A reset must not interrupt a live exchange. */
-	int sim = sim_prepare_reset(2000);
-	if (sim < 0) {
-		hal_log(HAL_LOG_ERR, "power: restart: SIM shutdown failed (%d), switching off", sim);
-		power_off();
-	}
-	hal_log(HAL_LOG_INFO, "power: restart: SIM %s", sim ? "supply off" : "inactive");
-	power_last_steps();
-	power_charge_end();
+	power_prepare_restart();
 	dsp_pcm_shutdown();
 	if (display_backlight_prepare_reset() < 0) {
 		hal_log(HAL_LOG_ERR, "power: restart: boost not confirmed off, switching off");

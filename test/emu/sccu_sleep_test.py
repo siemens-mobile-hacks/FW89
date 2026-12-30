@@ -20,7 +20,7 @@ against the stock firmware in the same run. No data cable (--accessory none) in 
      system clock moved alike (within TIME_SLACK_S), the STM's stops made up for (hal/stm.h).
   3. key: a key with the screen off ends a sleep and turns the screen on ("powerd: screen on").
 Time is the phone's: cpu-info's ms for FW89, the trace's emulated time for the stock firmware.
-The sleep is on at boot (D86's amendment): the test checks that "fw89 sleep" says so. The
+The sleep is on at boot (D86): the test checks that "fw89 sleep" says so. The
 instances are always stopped.
 
   test/emu/sccu_sleep_test.py --board el71|s75|s68|c81 [--name N] [--no-build] [--soak-ms MS]

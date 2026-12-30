@@ -2183,6 +2183,16 @@ static void inbox_ends_test(void) {
 	assert(put_part(b, true, "whole", 1, "x") == 0xa0);
 	assert(told().failed == before.failed + 1 && told().why == BT_INBOX_LOST);
 	holds("test-card/Bluetooth/whole", "x");
+	/* A file named like the transfer's staging file survives both completion and abort. */
+	FILE *kept = fopen("test-card/Bluetooth/receiving.part", "wb");
+	assert(kept && fputs("keep", kept) >= 0 && !fclose(kept));
+	assert(put_part(b, true, "overlap", 1, "x") == 0xa0);
+	holds("test-card/Bluetooth/overlap", "x");
+	assert(put_part(b, false, "partial", 9, "x") == 0x90);
+	assert(inbox_request(b, abort_op, 3, out, 4096) == 3 && out[0] == 0xa0);
+	assert(access("test-card/Bluetooth/receiving-2.part", F_OK));
+	holds("test-card/Bluetooth/receiving.part", "keep");
+
 	/* The folder goes with the card: the last packet can't put the file in its place. */
 	before = told();
 	assert(put_part(b, false, "card.jpg", 9, "x") == 0x90);

@@ -29,7 +29,7 @@ struct inbox {
 	bool cancelled; /* by the user: until the peer's session ends */
 	uint32_t length, got, checked;
 	char name[NAME_BYTES + 1];
-	char dir[32], part[48], path[NAME_BYTES + 48];
+	char dir[32], part[56], path[NAME_BYTES + 48];
 };
 
 struct inbox *inbox_open(void) {
@@ -131,10 +131,18 @@ static uint8_t start_on(struct inbox *b, const char *root) {
 	if ((uint64_t)st.f_bavail * st.f_bsize < (uint64_t)b->length + KEEP_FREE)
 		return OBEX_RSP_DATABASE_FULL;
 	snprintf(b->dir, sizeof(b->dir), "%s/Bluetooth", root);
-	snprintf(b->part, sizeof(b->part), "%s/receiving.part", b->dir);
 	if (mkdir(b->dir, 0755) && errno != EEXIST)
 		return OBEX_RSP_UNAVAILABLE;
-	b->fd = open(b->part, O_WRONLY | O_CREAT | O_TRUNC, 0644);
+	/* An incoming file can itself be named receiving.part. Only unlink files we created. */
+	for (unsigned i = 1; i < 1000; ++i) {
+		if (i == 1)
+			snprintf(b->part, sizeof(b->part), "%s/receiving.part", b->dir);
+		else
+			snprintf(b->part, sizeof(b->part), "%s/receiving-%u.part", b->dir, i);
+		b->fd = open(b->part, O_WRONLY | O_CREAT | O_EXCL, 0644);
+		if (b->fd >= 0 || errno != EEXIST)
+			break;
+	}
 	if (b->fd < 0)
 		return OBEX_RSP_UNAVAILABLE;
 	if (free_path(b)) {

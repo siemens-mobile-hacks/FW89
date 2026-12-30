@@ -8,7 +8,7 @@ endif()
 # services/init: fw89_main, the init task. Firmware build only. An object library, so the image
 # links fw89_main even though only NuttX's libraries refer to it.
 #
-# It starts the UI (ui/include/ui/ui.h) after the bus check and the DSP. Application builds read
+# It starts the UI (ui/include/ui/ui.h) after the bus check, before the DSP. Application builds read
 # commands from the console (src/debug_cmd.c; power and time in src/power_cmd.c); the display
 # test calls the display and DSP platform APIs (platform/include), which the chip's NuttX library
 # provides. The /data tests (src/data_test.c) write through lib/safefile and lib/settings.
@@ -59,6 +59,7 @@ if(FW89_DIAGNOSTICS)
 		src/adb/protocol.c src/adb/service.c src/adb/sync.c src/adb/serial.c
 		src/adb/worker.c src/adb/screenshot.c src/adb/control.c src/adb/install.c src/adb/transport.c)
 	if(TARGET fw89_usb)
+		target_link_libraries(fw89_init PRIVATE fw89_usb)
 		target_compile_definitions(fw89_init PRIVATE FW89_ADB_USB=1)
 	endif()
 	if(FW89_BLUETOOTH)

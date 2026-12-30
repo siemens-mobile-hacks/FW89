@@ -10,9 +10,9 @@
  * the chip, the panel's reset released by the chip, the stock's display port registers, the rest
  * of its first session without the clock registers and 0x7C0 (the set the owner's S75 showed a
  * picture with, fact 48), and the pin bypass (DIF_BYPASS high, CLK32 off), in which the DIF's
- * cycles pass the chip to the panel. The stock writes the panel's set-up
- * that way and then hands the frames to the chip's own display engine, which FW89 doesn't set up:
- * FW89 stays in the pin bypass and writes the frames through the DIF as well. Without a held-off
+ * cycles pass the chip to the panel. With the SSD1286 the v47 trace stays in pin bypass for
+ * frames. The v40 trace with the PCF8882 uses the chip's display engine between panel sessions
+ * (doc/hw/s75-s68-panels.md). FW89 writes every panel's frames through the DIF. Without a held-off
  * chip RAM boot has no display; flash builds go on with the DIF as the stock does when its id
  * read fails (doc/hw/display.md fact 30), with the chip unpowered and no backlight.
  */

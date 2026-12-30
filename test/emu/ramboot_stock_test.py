@@ -1,7 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
-"""Stock parity of a RAM boot's FFS writes (doc/ramboot.md, "Writing the FFS"; D38 amended
-2026-12-11): what FW89 writes to the phone's /data, the stock firmware finds, also after a power
+"""Stock parity of a RAM boot's FFS writes (doc/ramboot.md, "Writing the FFS"; D38): what FW89 writes to the phone's /data, the stock firmware finds, also after a power
 cut in the middle of a write.
 
 For one board, on a copy of the user's fullflash ($FW89_FULLFLASH_<BOARD>; the original is not

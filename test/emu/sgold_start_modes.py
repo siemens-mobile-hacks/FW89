@@ -89,7 +89,7 @@ class Run:
 def check_info(r):
     text = [r.command('power-info', r'power-info: rtc [^\r\n]*[\r\n]')]
     info = r.text()[r.text().rindex('power-info: pmic'):]
-    for want in (r'pmic id=0x\w\w type=0 known=1 turnoff=0x\w\w [a-z-]\S* irq=0xff,0xff now=0x\w\w',
+    for want in (r'pmic id=0x\w\w type=0 known=1 turnoff=0x\w\w [a-z-]\S* irq=0x00,0x00 now=0x\w\w',
                  r'battery mv=3\d\d\d nominal=0 normal=0x\w+ inverted=0x000 calibrated=1',
                  r'calibration found=1 version=0 gain=\d+ offset=-?\d+',
                  r'temperature dk=29\d\d c=2\d\.\d code=\d+ [^\r\n]*status=ok',

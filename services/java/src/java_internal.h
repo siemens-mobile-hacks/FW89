@@ -46,6 +46,7 @@ void java_output_notify(struct bus *bus);
 struct midp_event {
 	int type, a, b, c;
 };
+#define MIDP_EV_EXIT 4
 /* The user sees the MIDlet (a: 1) or something covers it (0). No key: b is -1. */
 #define MIDP_EV_FRONT 5
 /* Queues an event for the MIDlet's event loop and wakes the VM's thread. Any thread. */

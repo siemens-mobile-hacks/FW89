@@ -1,7 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
-"""The recorder's frame rate through the real camera path (D140, amendment "recording codecs
-compared"): the emulated EL71 with an OV9650 sees a looped clip
+"""The recorder's frame rate through the real camera path (D140): the emulated EL71 with an OV9650 sees a looped clip
 (`--camera video:FILE`, played in guest time), and `fw89 camera-record` records it through the
 CIF capture, the preview every 4th picture and the encoder, in MP4 (MPEG-4 Part 2 + AAC-LC) and
 AVI (Motion JPEG + IMA ADPCM) at 176x144 and 320x240, with micfeed's tone as the microphone.

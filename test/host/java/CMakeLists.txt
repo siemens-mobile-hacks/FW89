@@ -31,7 +31,8 @@ set_tests_properties(java.test_m3g_java PROPERTIES SKIP_RETURN_CODE 77
 # the VM.
 enable_language(C)
 find_package(Threads REQUIRED)
-add_executable(test_javad test_javad.c "${FW89_ROOT}/services/java/src/javad.c")
+add_executable(test_javad test_javad.c "${FW89_ROOT}/services/java/src/javad.c"
+	"${FW89_ROOT}/services/java/src/runpath.c")
 set_target_properties(test_javad PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
 target_compile_definitions(test_javad PRIVATE _POSIX_C_SOURCE=200809L)
 target_include_directories(test_javad PRIVATE "${FW89_ROOT}/services/java/include"
@@ -46,7 +47,7 @@ add_test(NAME java.test_javad COMMAND test_javad)
 # A stop that comes while the VM's library is being opened (test_vm_library.c): javad.c and
 # vm_library.c with a model of the library.
 add_executable(test_vm_library test_vm_library.c "${FW89_ROOT}/services/java/src/javad.c"
-	"${FW89_ROOT}/services/java/src/vm_library.c")
+	"${FW89_ROOT}/services/java/src/vm_library.c" "${FW89_ROOT}/services/java/src/runpath.c")
 set_target_properties(test_vm_library PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
 target_compile_definitions(test_vm_library PRIVATE _POSIX_C_SOURCE=200809L)
 target_include_directories(test_vm_library PRIVATE "${FW89_ROOT}/services/java/include"

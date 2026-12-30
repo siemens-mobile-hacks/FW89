@@ -8,10 +8,11 @@ facts in [hw/](hw/README.md).
 
 - **Hardware.** FW89 runs on Siemens phones with PMB887x chips in place of the stock firmware,
   behind the stock bootcore. The supported phones are in [../README.md](../README.md). All have an
-  ARM926EJ-S core; RAM is 16 MiB on the SGOLD2 phones and 8 MiB on the x65 (SGOLD) phones.
+  ARM926EJ-S core; RAM is 16 MiB on SGOLD2 and either 8 or 16 MiB on
+  [SGOLD](sgold-port.md#phones).
 - **Kernel.** NuttX underneath, but replaceable without touching anything above `os/` (D4).
 - **Language and license.** C17; FW89's own code is MIT (D5, D6). The images as a whole are not:
-  they come with the GPL-2.0-only Java VM, and the SGOLD2 ones link the AGPL-3.0 telephony stack
+  they come with the GPL-2.0-only Java VM, and installed images link the AGPL-3.0 telephony stack
   ([../THIRD_PARTY.md](../THIRD_PARTY.md)). The [vendor assets](../third_party/stock-resources) are proprietary.
 - **Testing.** Developed and accepted in pmb887x-emu, then tried on phones.
 
@@ -33,7 +34,7 @@ os/updater/  writes a firmware update after FW89 ends (updates.md)    -> os/bare
 <a id="layers"></a>
 | Layer | May include |
 |---|---|
-| `hal/` | freestanding libc, the bsp's generated register headers (through `hal/regs/pmb887x.h`), `hal/os.h` |
+| `hal/` | freestanding libc, the bsp's generated register headers (through `hal/regs/pmb887x.h`), `hal/os.h`, the USB transport interface (`usb/device.h`). The `layering-hal` rule excludes platform headers |
 | `platform/` | `hal/include/hal/*.h`, `hal/os.h` |
 | `os/nuttx/` | NuttX (`<nuttx/*>`, `<arch/*>`), `hal/`, `platform/` |
 | `lib/` | POSIX and other `lib/` only (lint rule `layering-lib`) |
@@ -60,8 +61,8 @@ implementation with its exception vectors; it reaches the VIC through `hal/vic.h
   `tools/check_includes.py` in front of the compiler for every FW89 target, so a forbidden include
   fails the build, not only the lint.
 - `hal/` also builds in `os/bare` and, like `platform/`, in host tests, so a stray NuttX include
-  fails there. In the firmware both are compiled inside the NuttX build by the chip's `Make.defs`,
-  where only the lint guards their includes.
+  fails there. The chip's `Make.defs` compiles the core drivers and platform inside NuttX.
+  CMake builds the USB device controller separately with the shared transport header.
 
 ### hal/os.h
 
@@ -408,14 +409,15 @@ Which volumes are mounted, how files are written and what is repaired is in
 
 - **NOR:** `hal/cfi` (the Intel/ST command set 0001 and the AMD set of the Spansion parts) → a NuttX
   MTD partition from the flash map → `third_party/sieffs`, the phones' own file system, behind
-  NuttX's `fs/sieffs` (patch 0005) at `/data` (D67, D68). The NOR driver of a RAM boot programs and
-  erases only the stock volumes' blocks (D38, [ramboot.md](ramboot.md)).
+  NuttX's `fs/sieffs` (patch 0005) at `/data` (D67, D68). During RAM boot the driver
+  limits erases to the stock volumes. On SGOLD2 it also allows the two board-specific AFC saves
+  listed in [RAM boot write limits](ramboot.md#what-may-be-written).
 - **Card:** `hal/mmci` plus the SD protocol in `platform/sd` → block device `/dev/mmcsd0` → vfat
   with long names at `/card`, mounted and unmounted by storaged. The card is found by probing it at
   boot and on every card-detect edge (D25; [hw/mmci.md](hw/mmci.md)). Phones without a slot, such as
   the S68, keep media in `/data`, and the UI must not assume a card.
 - `/app` is the installed packages' read-only files, `/rom` a RAM boot's own (ROMFS, `fw89_rom.c`).
-- **USB:** on SGOLD2, powerd signals cable changes to storaged, whose worker offers the card and
+- **USB:** on installed images, powerd signals cable changes to storaged, whose worker offers the card and
   FAT16 views of the internal volumes as mass storage and publishes its state on the bus for
   `apps/usb` ([usb.md](usb.md)).
 - **Bluetooth:** files that a device sends go to `Bluetooth` on the card, or in `/data`; the UI polls
@@ -464,9 +466,9 @@ FW89's own DSP code may load, and the synth's channel count. The command sequenc
 script's.
 
 **audiod** ([audiod.md](audiod.md)) decodes, reads ahead, resamples and sends blocks to the DSP.
-Each format has a decoder on the ARM and, where one passes its tests and the DSP takes FW89 code,
-one on the DSP that is preferred (D11): MP3, AAC-LC and FLAC. The formats and decoders are in
-[audiod-decoders.md](audiod-decoders.md). There is one player at a time plus system beeps, and a
+Local outputs normally use ARM decoding. For Bluetooth SBC, the DSP can feed MP3 and AAC-LC
+directly into the encoder. See [decoder selection](audiod-decoders.md) for exceptions and
+diagnostic overrides (D11, D182). There is one player at a time plus system beeps, and a
 call has priority.
 
 ### Power

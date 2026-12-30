@@ -64,7 +64,7 @@ struct still {
 };
 
 /* The phone, FW89's version and the time of the shot, in the time zone the phone shows
-   (D138 amended: Exif). */
+   (D138: Exif). */
 static void still_exif(struct still *s) {
 	struct fw89_device d;
 	fw89_device_info(&d);
@@ -315,10 +315,10 @@ static long aac_frame(void *ctx, const int16_t *pcm, uint8_t *out, size_t cap) {
 	return aacenc_frame(ctx, pcm, out, cap);
 }
 
-/* The sound captured since the last call. */
+/* Up to one ring's worth of sound. The microphone can still fill it as we encode. */
 static int drain_sound(void) {
 	int16_t pcm[FW89_CAPTURE_BLOCK_MAX];
-	while (rec.mic && !rec.sound) {
+	for (unsigned i = 0; i < SOUND_MS / 20 && rec.mic && !rec.sound; i++) {
 		uint64_t t;
 		long n = fw89_audio_capture_read(rec.mic, pcm, FW89_CAPTURE_BLOCK_MAX, &t, 0);
 		if (n == 0)

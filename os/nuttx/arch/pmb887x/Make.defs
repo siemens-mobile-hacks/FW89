@@ -178,7 +178,7 @@ CHIP_CSRCS += s75_panels.c
 CHIP_CSRCS += sd.c sd_regs.c
 
 # The NOR driver is .ramfunc and calls the timer and the OS out of its reach (hal/src/cfi/cfi.c).
-# RAM-boot images write the stock FFS volumes only (D38, amended 2026-12-11):
+# RAM-boot images write the stock FFS volumes only (D38):
 # tools/ramboot/check_flash_writes.py checks the linked image.
 ifeq ($(CONFIG_FW89_RAMBOOT),y)
 CHIP_CSRCS += pmic_allow.c

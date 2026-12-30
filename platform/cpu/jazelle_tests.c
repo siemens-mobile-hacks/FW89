@@ -176,7 +176,6 @@ int jazelle_probe_tests(void (*print)(const char *line)) {
 			su.r4 = 0xDEADBEEF;
 		}
 		su.invalidate = t->invalidate;
-		/* BXJ falls back immediately in the emulator. Expose the operands it cannot run. */
 		char line[128];
 		int n = snprintf(line, sizeof(line), "jazelle: %s code", t->name);
 		for (size_t j = 0; j < su.len && n < (int)sizeof(line) - 3; j++)
@@ -279,8 +278,8 @@ int jazelle_probe_scan(bool verbose, void (*print)(const char *line)) {
 		struct hal_jazelle_setup su;
 		scan_setup(&su, code, op, code_addr);
 		map[op] = '-';
-		if (op == 0xfe)
-			continue; /* the end of every run */
+		if (op == 0xfe || op == 0xff)
+			continue; /* the probe terminator and the Jazelle debugger breakpoint */
 		if (verbose) {
 			char line[32];
 			snprintf(line, sizeof(line), "jazelle: op %02x next", op);

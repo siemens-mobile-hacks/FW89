@@ -386,7 +386,7 @@ static void app_error(const struct fw89_app *a, const char *key) {
 	ui_error_show(text);
 }
 
-/* Not installed (D131, owner 2026-12-18: no package copies on the card): says so. The internet
+/* Not installed (D131: no package copies on the card): says so. The internet
    store will offer it (doc/apps-store.md); a file the user opens in Files, or `install FILE` in
    the terminal, installs or runs one meanwhile. */
 static int package_missing(struct fw89_app *a) {

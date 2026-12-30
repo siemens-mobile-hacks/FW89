@@ -3,7 +3,6 @@
  * javad (java/java.h): one VM at a time on a thread of its own, driven by the bus.
  */
 #include <errno.h>
-#include <malloc.h>
 #include <pthread.h>
 #include <stdatomic.h>
 #include <stdbool.h>
@@ -56,16 +55,6 @@ static struct {
 } stopping;
 
 #ifdef __NuttX__
-/* The free memory and the largest hole while a block of BYTES is held. */
-static struct java_heap_room heap_probe(size_t bytes) {
-	void *block = malloc(bytes);
-	if (!block)
-		return (struct java_heap_room){0};
-	struct mallinfo mi = mallinfo();
-	free(block);
-	return (struct java_heap_room){.free_bytes = mi.fordblks, .largest = mi.mxordblk};
-}
-
 size_t java_midp_heap_bytes(void) {
 	return java_heap_capacity(0, heap_probe);
 }
@@ -228,9 +217,9 @@ static void handle(struct bus *b, const struct bus_msg *m, size_t size) {
 				reply(b, m, -EINVAL, NULL);
 				return;
 			}
-			if (strcmp(req.path, JAVA_REQ_PATH) == 0) {
+			if (req.path[0] == '/') {
 				/* A jar anywhere: its path was staged before the request (java/java.h). */
-				if (!java_run_path_take(path, sizeof(path))) {
+				if (!java_run_path_take(req.path, path, sizeof(path))) {
 					reply(b, m, -EINVAL, NULL);
 					return;
 				}

@@ -51,21 +51,12 @@ int bus_publish(struct bus *b, enum bus_topic topic, uint16_t type, const void *
 	assert(topic == BUS_TOPIC_TELEPHONY && type == TELEPHONY_EVT_NETWORK && !len);
 	return ++events;
 }
+/* Observe calls without replacing the file writer. */
 static int writes;
-int telephony_config_line(const char *path, const char *from, const char *to) {
-	char text[512];
-	FILE *f = fopen(path, "r");
-	size_t n = fread(text, 1, sizeof(text) - 1, f);
-	char *at;
-
-	fclose(f);
-	text[n] = '\0';
-	assert((at = strstr(text, from)));
-	f = fopen(path, "w");
-	fprintf(f, "%.*s%s%s", (int)(at - text), text, to, at + strlen(from));
-	fclose(f);
+int __real_telephony_config_line(const char *path, const char *from, const char *to);
+int __wrap_telephony_config_line(const char *path, const char *from, const char *to) {
 	writes++;
-	return 0;
+	return __real_telephony_config_line(path, from, to);
 }
 
 static void write_config(const char *mode, const char *apn) {

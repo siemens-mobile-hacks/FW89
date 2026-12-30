@@ -5,7 +5,7 @@
  *
  *   storerun [--core-id N] [--core VERSION] [--cut N] [--late] [--no-blank] [--relink]
  *            [--readonly K] [--head N] [--fixed] [--app-abi N] IMAGE COMMAND [, COMMAND]... | @FILE
- *     install FILE.elf [BUNDLE] | res BUNDLE NAME=FILE... | uninstall NAME | list | relink
+ *     install FILE.elf [BUNDLE] | res BUNDLE [NAME=FILE...] | uninstall NAME | list | relink
  *     | compact | replacing BUNDLE... | space | run NAME [ARGS...] | title NAME | users NAME[.pkg89]
  *     | uninstall-users NAME[.pkg89] | open NAME | call NAME [ARGS...] (its main, while open)
  *     | reset NAME | held NAME | close NAME | data NAME (its variables' checksum)
@@ -558,11 +558,11 @@ static int command(struct appstore *s, int argc, char **argv) {
 		        (unsigned long)g_progress.w.erases, (unsigned long)g_progress.w.programmed,
 		        (unsigned long)g_progress.w.bytes, g_progress.steps,
 		        g_progress.bad ? " went back" : "");
-	} else if (!strcmp(cmd, "res") && argc >= 3) {
+	} else if (!strcmp(cmd, "res") && argc >= 2) {
 		unsigned n = (unsigned)argc - 2;
-		const char *names[8];
-		const void *data[8];
-		uint32_t lens[8];
+		const char *names[8] = {0};
+		const void *data[8] = {0};
+		uint32_t lens[8] = {0};
 		for (unsigned i = 0; i < n && i < 8; i++) {
 			char *eq = strchr(argv[2 + i], '=');
 			size_t len = 0;

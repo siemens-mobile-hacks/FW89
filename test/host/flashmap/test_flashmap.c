@@ -459,7 +459,7 @@ static void hold(bool on) {
 	holds += on ? 1 : -1;
 }
 
-/* The one write into a kept region (D130 amended 2026-12-18): EEFULL through the EEPROM window,
+/* The one write into a kept region (D130): EEFULL through the EEPROM window,
  * exactly the ranges opened, under the hold; nothing after the window closes. */
 static void test_eeprom(void) {
 	const struct fw89_board_region *ee = NULL;

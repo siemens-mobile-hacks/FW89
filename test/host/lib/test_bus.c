@@ -343,6 +343,67 @@ static void test_timeouts(void) {
 	stop_server(&s, st);
 }
 
+static void *hold_reply_queue(void *arg) {
+	struct bus_msg reply;
+	int result = bus_call(arg, BUS_EP_TEST1, TEST_REQ_ECHO, NULL, 0, &reply, 2000);
+	return (void *)(intptr_t)result;
+}
+
+static void test_shared_timeout(void) {
+	struct bus *client = bus_open(BUS_EP_TEST0, 0);
+	struct bus *server = bus_open(BUS_EP_TEST1, 0);
+	struct bus_msg request, reply;
+	pthread_t thread;
+	void *result;
+	CHECK_INT(pthread_create(&thread, NULL, hold_reply_queue, client), 0);
+	/* Receipt proves that the first caller owns the reply queue. Hold its reply. */
+	CHECK_INT(bus_recv(server, &request, 1000), 0);
+	int64_t start = now_ms();
+	CHECK_INT(bus_call(client, BUS_EP_TEST1, TEST_REQ_ECHO, NULL, 0, &reply, 40), -ETIMEDOUT);
+	int64_t elapsed = now_ms() - start;
+	CHECK(elapsed >= 40 && elapsed < 1000);
+	CHECK_INT(bus_recv(server, &reply, 0), -EAGAIN);
+	CHECK_INT(bus_reply(server, &request, 0, NULL, 0), 0);
+	CHECK_INT(pthread_join(thread, &result), 0);
+	CHECK_INT((intptr_t)result, 0);
+	bus_close(client);
+	bus_close(server);
+}
+
+/* Reopening a destination makes the next send close its stale writer inside delivery. */
+static bool delay_close;
+int __real_mq_close(mqd_t q);
+int __wrap_mq_close(mqd_t q);
+int __wrap_mq_close(mqd_t q) {
+	if (delay_close) {
+		delay_close = false;
+		sleep_ms(80);
+	}
+	return __real_mq_close(q);
+}
+
+static void test_delivery_timeout(void) {
+	struct bus *client = bus_open(BUS_EP_TEST0, 0);
+	struct bus *server = bus_open(BUS_EP_TEST1, 0);
+	struct bus_msg m;
+
+	CHECK_INT(bus_send(client, BUS_EP_TEST1, TEST_CMD_NOTE, NULL, 0), 0);
+	bus_close(server);
+	server = bus_open(BUS_EP_TEST1, 0);
+	delay_close = true;
+	CHECK_INT(bus_call(client, BUS_EP_TEST1, TEST_REQ_ECHO, NULL, 0, &m, 40), -ETIMEDOUT);
+	CHECK(!delay_close);
+	CHECK_INT(bus_poll(server, &m), -EAGAIN);
+
+	/* Zero still gives the caller one immediate send attempt. */
+	CHECK_INT(bus_call(client, BUS_EP_TEST1, TEST_REQ_ECHO, NULL, 0, &m, 0), -ETIMEDOUT);
+	CHECK_INT(bus_poll(server, &m), 0);
+	CHECK_INT(m.h.kind, BUS_K_CALL);
+	CHECK_INT(bus_poll(server, &m), -EAGAIN);
+	bus_close(client);
+	bus_close(server);
+}
+
 static void test_async(void) {
 	struct server s = {BUS_EP_TEST1, bus_open(BUS_EP_TEST1, 0), 0, 0};
 	struct bus *ui = bus_open(BUS_EP_UI, 0);
@@ -490,6 +551,8 @@ int main(void) {
 	test_basics();
 	test_round_trips();
 	test_timeouts();
+	test_shared_timeout();
+	test_delivery_timeout();
 	test_late_replies();
 	test_no_tick_wait();
 	test_async();

@@ -153,7 +153,7 @@ def sequence_problems(name, got):
 
 
 def device_of(phone, folder):
-    """emu.py's --device: a board file with a connector for the SK65, whose own has none."""
+    """emu.py's --device: a board file with switchable accessory pins for the SK65."""
     if phone != 'sk65':
         return f'siemens-{phone}'
     sys.path.insert(0, str(ROOT / 'tools/emu'))
@@ -169,7 +169,12 @@ props = {{ accessory = "data-cable", unplugged = "none" }}
 accessories = {{
 	none = {{ AC_RX = 0, AC_CTS = 1, AC_RTS = 1, AC_DCD = 1 }},
 	data-cable = {{ AC_RX = 1, AC_CTS = 0, AC_RTS = 0, AC_DCD = 0 }},
-	usb-cable = {{ "PMIC:VBUS" = 1, AC_RX = 0, AC_CTS = 0, AC_RTS = 0, AC_DCD = 0 }},
+	usb-cable = {{
+		AC_RX = 0, AC_CTS = 0, AC_RTS = 0, AC_DCD = 0,
+		"PMIC:VBUS" = "USB_PORT:VBUS",
+		"USB_PORT:DPLUS" = "USB_DPLUS",
+		"USB_PORT:DMINUS" = "USB_DMINUS",
+	}},
 	headset-mono = {{ AC_RX = "AC_TX", AC_CTS = 0, AC_RTS = "AC_TX", AC_DCD = 1 }},
 	headset-stereo = {{ AC_RX = "AC_TX", AC_CTS = 1, AC_RTS = 0, AC_DCD = "AC_TX" }},
 }}

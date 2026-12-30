@@ -58,10 +58,9 @@ int fw89_java_run(const char *jar, const char *main_class) {
 	memset(&req, 0, sizeof(req));
 	if (jar[0] == '/') {
 		/* A jar anywhere: the path is longer than a bus message, javad takes it staged. */
-		int ret = java_run_path_set(jar);
+		int ret = java_run_path_set(jar, &req);
 		if (ret < 0)
 			return ret;
-		strcpy(req.path, JAVA_REQ_PATH);
 	} else {
 		if (strlen(jar) > FW89_JAVA_NAME_MAX || strchr(jar, '/'))
 			return -EINVAL;
@@ -76,7 +75,10 @@ int fw89_java_run(const char *jar, const char *main_class) {
 	if (!java_midp_heap_bytes())
 		sdk_store_make_room("j2me", heap_there, NULL);
 #endif
-	return call(JAVA_REQ_RUN, &req, NULL);
+	int ret = call(JAVA_REQ_RUN, &req, NULL);
+	if (req.path[0] == '/')
+		java_run_path_clear(req.path);
+	return ret;
 }
 
 int fw89_java_run_midlet(const char *jar) {

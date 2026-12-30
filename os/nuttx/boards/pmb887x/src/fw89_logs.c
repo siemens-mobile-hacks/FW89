@@ -259,7 +259,7 @@ static void last_run(const char *path) {
 		        (unsigned long)(BATCH_MS / 1000));
 }
 
-/* dmesg.log on /data, or on the card while /data is not a mounted sieffs (D113's amendment):
+/* dmesg.log on /data, or on the card while /data is not a mounted sieffs (D113):
    asked at every append, so the log goes back to /data as soon as it mounts. */
 static int open_dmesg(void) {
 	char path[48], old[48];

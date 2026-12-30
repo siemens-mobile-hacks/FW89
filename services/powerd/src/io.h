@@ -13,6 +13,7 @@
 #include <pthread.h>
 #include <stddef.h>
 #include <stdint.h>
+#include <time.h>
 
 #include <bus/bus.h>
 #include <platform/paths.h>
@@ -21,6 +22,12 @@
    210, input and the charger at 200, audiod at 180 and below. */
 #define POWERD_PRIORITY    215
 #define POWERD_IO_PRIORITY 80
+
+static inline uint32_t powerd_now_ms(void) {
+	struct timespec ts;
+	clock_gettime(CLOCK_MONOTONIC, &ts);
+	return (uint32_t)ts.tv_sec * 1000u + (uint32_t)(ts.tv_nsec / 1000000);
+}
 
 /* A detached SCHED_FIFO thread at prio, named. 0 or a positive errno. */
 int powerd_thread(const char *name, int prio, size_t stack, void *(*fn)(void *));

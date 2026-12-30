@@ -26,7 +26,7 @@ target_compile_options(vidtool PRIVATE -g -O1 ${FW89_VIDEO_WARNINGS} ${FW89_SANI
 target_link_options(vidtool PRIVATE ${FW89_SANITIZE}
 	-Wl,--wrap=avcodec_send_packet,--wrap=avcodec_receive_frame,--wrap=avcodec_open2
 	-Wl,--wrap=avcodec_alloc_context3,--wrap=avcodec_parameters_to_context
-	-Wl,--wrap=avcodec_flush_buffers -Wl,--wrap=fsync)
+	-Wl,--wrap=avcodec_flush_buffers -Wl,--wrap=av_read_frame -Wl,--wrap=fsync)
 target_include_directories(vidtool PRIVATE "${FW89_ROOT}/test/host/audio"
 	"${FW89_ROOT}/services/audiod/src" "${FW89_ROOT}/services/video/src")
 target_link_libraries(vidtool PRIVATE fw89_video fw89_ffmpeg fw89_audiod fw89_bus m ${CMAKE_DL_LIBS})
@@ -102,10 +102,12 @@ foreach(_line ${_video_tests})
 	set_tests_properties(video.engine.${_t} PROPERTIES ENVIRONMENT "${_env}" TIMEOUT 1200)
 endforeach()
 
-# Host scheduling stalls count as decode time. Keep parallel jobs from triggering
-# frame skips at sync markers or adding to the injected H.264 decode delay.
+# Host scheduling stalls add to injected decode and presentation delays and can
+# cause extra frame skips or audio underruns during real-time playback.
 set_tests_properties(video.engine.test_h264_pacing video.engine.test_sound_format_changes
-	video.engine.test_times_start_again video.engine.test_sync_each_sound PROPERTIES RUN_SERIAL TRUE)
+	video.engine.test_times_start_again video.engine.test_sync_each_sound
+	video.engine.test_late_h263_stays_in_motion video.engine.test_h263_pcm_due_key
+	PROPERTIES RUN_SERIAL TRUE)
 
 add_test(NAME video.memory
 	COMMAND "${FW89_PYTHON}" -B -m unittest -v test_memory

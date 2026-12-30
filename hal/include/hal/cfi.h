@@ -13,8 +13,7 @@
  * any byte in the block they work on. The caller decides which addresses may be written
  * (platform/flashmap). This driver refuses, as a last line, any program, erase or lock outside
  * hal_cfi_writable(): the data region in a flash image, the stock FFS volumes in a RAM boot
- * (doc/decisions.md D38, amended 2026-12-11), and the EEPROM window while one is open (D130,
- * amended 2026-12-18).
+ * (doc/decisions.md D38), and the EEPROM window while one is open (D130).
  */
 #pragma once
 
@@ -218,7 +217,7 @@ HAL_CFI_FN int hal_cfi_apps_open(uint32_t start, uint32_t size);
 /* Whether [addr, addr + len) may be programmed, erased or (un)locked. */
 HAL_CFI_FN bool hal_cfi_writable(uint32_t addr, uint32_t len);
 /*
- * The EEPROM window (D130, amended 2026-12-18): the ranges of one new EEFULL block copy
+ * The EEPROM window (D130): the ranges of one new EEFULL block copy
  * (platform/flashmap flashmap_eeprom_open(): ELKA the record and the old copy's state word, SG the
  * data, the entry and the old copy's state word) are writable while it is open, every image; size
  * 0 closes a range. Nothing else of BCORE, EELITE or EEFULL ever is. The erase of a block is
@@ -315,8 +314,6 @@ HAL_CFI_FN int hal_cfi_exit_erase(const struct hal_cfi_chip *chip);
 HAL_CFI_FN void hal_cfi_exit_region(const struct hal_cfi_chip *chip, uint32_t start, uint32_t size);
 HAL_CFI_FN const struct hal_cfi_chip *hal_cfi_exit_chip(uint32_t *start, uint32_t *size);
 
-/* Number of operations so far during which a partition was out of read-array mode. */
-HAL_CFI_FN uint32_t hal_cfi_busy_count(void);
 /* Non-zero while an operation keeps a partition out of read-array mode: also after one timed out,
  * until hal_cfi_settle() finds it ended. */
 HAL_CFI_FN int hal_cfi_busy(void);

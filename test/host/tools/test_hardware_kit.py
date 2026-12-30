@@ -13,6 +13,32 @@ import kit  # noqa: E402
 
 
 class HardwareKit(unittest.TestCase):
+    def test_card_rollback_survives_partial_copy(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            dest = 'sdcard/fw89.img'
+            current = root / dest
+            current.parent.mkdir()
+            previous = current.with_name('fw89-previous.img')
+            source = root / 'next.img'
+            previous.write_bytes(b'first')
+            current.write_bytes(b'current')
+            source.write_bytes(b'next')
+            copy = kit.shutil.copyfile
+
+            def partial(src, dst):
+                if src == current:
+                    dst.write_bytes(b'cu')
+                    raise OSError('disk full')
+                return copy(src, dst)
+
+            with patch.object(kit.shutil, 'copyfile', partial), self.assertRaises(OSError):
+                kit.install(root, {dest: source})
+            self.assertEqual((previous.read_bytes(), current.read_bytes()), (b'first', b'current'))
+            kit.install(root, {dest: source})
+            kit.install(root, {dest: source})
+            self.assertEqual((previous.read_bytes(), current.read_bytes()), (b'current', b'next'))
+
     def test_live_build_log(self):
         data = b'fw89: NuttX make export\n[0/2] setup\n[1/100] a\n[2/100] b\n[100/100] c\nwarning\n'
         with tempfile.TemporaryDirectory() as temp, patch.object(kit, 'say') as say:

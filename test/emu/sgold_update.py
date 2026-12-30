@@ -17,6 +17,7 @@ of the phone's stock, the update made by tools/sgold/update.py, and the stock's 
 The flash is copied when the updater takes over, so the comparison shows only the updater's writes.
 The Start piece is in every update and never among the blocks the updater opens.
 """
+from collections import deque
 import os
 import random
 import re
@@ -61,6 +62,50 @@ def regions(smap, layout, size):
         at = end
     kept.append((f'everything from {at:x}', at, size))
     return allowed, kept
+
+
+class UpdateTrace:
+    """Scan the flash and register log together, stopping at the updater's first reset.
+    A disk update can produce several GiB of trace before it restarts."""
+
+    def __init__(self, amd, size):
+        self.amd, self.size = amd, size
+        self.probed = False
+        self.opened, self.closed = [], []
+        self.config, self.other = set(), None
+
+    def read(self, lines):
+        # The stock check needs the final reset sequence and the earlier watchdog and
+        # PMIC writes. The SCU watchdog's password writes are ignored in that sequence.
+        sr = stock_restart
+        tail = deque(maxlen=len(sr.TAIL) + len(sr.CS2))
+        earlier = []
+        probe = 'CFI query mode' if self.amd else 'cmd read cfi (98)'
+        for line in lines:
+            if 'WRITE[' in line:
+                for write in sr.writes_of(line):
+                    if write[2] == sr.WDTCON0:
+                        continue
+                    if len(tail) == tail.maxlen:
+                        first = tail[0]
+                        if first[2] == sr.PM_WADOG or first[1] == 'PMIC' and first[2] == 0x0E:
+                            earlier.append(first)
+                    tail.append(write)
+                    if write[2] == sr.RST_CON:
+                        return earlier + list(tail)
+            if probe in line:
+                self.probed = True
+                self.opened.clear()
+                self.closed.clear()
+            if 'unlock block' in line or 'DYB' in line:
+                for addr, protected in re.findall(r'(?:unlock block|DYB) ([0-9A-F]{8})(: protected)?', line):
+                    (self.closed if protected else self.opened).append(int(addr, 16) % self.size)
+            if self.amd:
+                if not self.other and ('PPB' in line or 'lock register' in line or 'password' in line):
+                    self.other = line.rstrip()
+                if 'configuration register:' in line:
+                    self.config.update(re.findall(r'configuration register: ([0-9A-F]+)', line))
+        return None
 
 
 def sgold_test(base_class, failed, old, new):
@@ -156,8 +201,12 @@ def sgold_test(base_class, failed, old, new):
                 raise failed('the phone restarted before the flash was copied')
             self.wait(r'updater: restart', start, 60, 'the end')
             end = emu.PhoneDeadline(self.name, 30)
-            while not (writes := stock_restart.until_reset(stock_restart.writes_of(
-                    (self.run_dir / 'trace.log').read_text(errors='replace')))):
+            while True:
+                self.trace = UpdateTrace(self.board in DEVICES, self.size)
+                with (self.run_dir / 'trace.log').open(errors='replace') as log:
+                    writes = self.trace.read(log)
+                if writes:
+                    break
                 if end.expired():
                     raise failed('no reset')
                 time.sleep(0.1)
@@ -198,25 +247,15 @@ def sgold_test(base_class, failed, old, new):
             """The blocks unlocked since the updater's probe, from the flash model's trace: those
             whose contents differ now, once each, so none was erased and written back either. On a
             Spansion part each is protected again before the next."""
-            trace = (self.run_dir / 'trace.log').read_text(errors='replace')
-            reset = next(m for m in stock_restart.WRITE.finditer(trace)
-                         if int(m[3], 16) == stock_restart.RST_CON)
-            trace = trace[:reset.start()]
-            amd = self.board in DEVICES
-            last = trace.rfind('CFI query mode' if amd else 'cmd read cfi (98)')
-            opened = [int(a, 16) % self.size
-                      for a in re.findall(r'(?:unlock block|DYB) ([0-9A-F]{8})(?!: protected)', trace[last:])]
-            closed = [int(a, 16) % self.size for a in re.findall(r'DYB ([0-9A-F]{8}): protected', trace[last:])]
-            if amd:
-                self.check(closed == opened, f'protected again {[hex(b) for b in closed]}')
-                other = re.search(r'[^\n]*(PPB|lock register|password)[^\n]*', trace)
-                self.check(not other, f'only DYBs are written{": " + other[0] if other else ""}')
-                config = set(re.findall(r'configuration register: ([0-9A-F]+)', trace))
-                self.check(config == {CF75_CONFIG}, f'configuration register {config}, the stock\'s')
+            trace = self.trace
+            if trace.amd:
+                self.check(trace.closed == trace.opened, f'protected again {[hex(b) for b in trace.closed]}')
+                self.check(not trace.other, f'only DYBs are written{": " + trace.other if trace.other else ""}')
+                self.check(trace.config == {CF75_CONFIG}, f'configuration register {trace.config}, the stock\'s')
             changed = [b for b in range(0, self.size, SECTOR)
                        if before[b:b + SECTOR] != after[b:b + SECTOR]]
-            self.check(last >= 0 and opened == changed,
-                       f'opened {[hex(b) for b in opened]}, changed {[hex(b) for b in changed]}')
+            self.check(trace.probed and trace.opened == changed,
+                       f'opened {[hex(b) for b in trace.opened]}, changed {[hex(b) for b in changed]}')
 
         def cut(self, start):
             """The power gone in the middle of the body; the flash as it was then."""

@@ -29,7 +29,7 @@ static struct fw89_board board;
 static uint32_t regs[64], gpio[128], con2, con3, osc;
 static uint64_t now;
 static int transfers, version, live, sensor_24;
-static bool busy, missing, frame_ready = true;
+static bool busy, stall_capture, missing, frame_ready = true;
 /* A frame the CIF has begun: like the handset's, it ends only while the sensor clocks. */
 static bool frame_open;
 static char logs[4096];
@@ -182,6 +182,8 @@ void hal_msleep(uint32_t ms) {
 	now += ms * 1000;
 	if ((con3 & CGU_CON3_CLKOUT2_EN) && (gpio[GPIO_CIF_PD] & GPIO_DATA_HIGH))
 		frame_open = false;
+	if (stall_capture && (regs[0x20 / 4] & 6) == 2)
+		busy = true;
 	regs[0x28 / 4] = busy || frame_open ? BIT(16) : 0;
 	if (frame_ready && (regs[0x20 / 4] & 6) == 2)
 		draw(regs[0x2c / 4]);
@@ -680,6 +682,19 @@ int main(void) {
 	assert(strstr(logs, "CIF stopped after the sensor clock returned"));
 	assert(!view() && live == 3);
 	assert(!camera_close() && level == CPU_LEVEL_6M5 && live == 1);
+	/* A stalled dump has its own allocation, released when the CIF recovers. */
+	assert(!camera_open());
+	int allocated = live;
+	regs[0xa8 / 4] = 0;
+	frame_ready = false;
+	stall_capture = true;
+	assert(camera_dump(1, collect, NULL) == -ETIMEDOUT && hal_camera()->stalled);
+	assert(live == allocated + 1);
+	assert(camera_close() == -ETIMEDOUT);
+	busy = stall_capture = false;
+	frame_ready = true;
+	assert(!camera_open() && !hal_camera()->stalled && live == allocated);
+	assert(!camera_close());
 	puts("camera tests passed");
 	return 0;
 }

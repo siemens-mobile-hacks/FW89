@@ -293,7 +293,6 @@ const struct panel panel_jbt6k71 = {
         .init = jbt_init,
         .set_mode = jbt_set_mode,
         .set_window = jbt_set_window,
-        .write = panel_write_pixels,
         .sleep = jbt_sleep,
         .idle = jbt_idle,
         .off = jbt_off,

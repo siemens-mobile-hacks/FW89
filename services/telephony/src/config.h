@@ -14,4 +14,7 @@ enum {
  * from text, the default configuration. TELEPHONY_CONFIG_* or a negative errno. */
 int telephony_config_prepare(const char *path, const char *text, size_t len);
 
+/* The configuration's line from becomes to: 0, -ENOENT without it. Both start and end with a newline. */
+int telephony_config_line(const char *path, const char *from, const char *to);
+
 #endif

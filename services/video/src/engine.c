@@ -76,6 +76,7 @@ static void fastmem_release(void *mem) {
 #define IO_WINDOWS    4 /* the file read in windows of IO_BUF, the least recently used replaced */
 #define Q_MAX_PKTS    1024
 #define PEEK_PKTS     64 /* packets read at the open to find an H.264 SPS in the stream */
+#define REFILL_PKTS   64 /* also counts discarded packets, which never fill a queue */
 #define FEED_CAP      (128 * 1024)
 #define FEED_TARGET   (32 * 1024) /* bytes kept queued in the feed (decoders read 8 KB ahead) */
 #define STATUS_MS     200
@@ -1346,7 +1347,7 @@ static bool want_more(struct video *v) {
 	if (v->a.kind == A_NONE || v->a.failed)
 		return false;
 	/* Near 43 ms at 15 fps a single slow H.263 frame can switch from
-	   a short lead to filling both the decoder ring and the 32 KiB feed.
+	   a short lead to filling the decoder ring and reaching the 32 KiB feed target.
 	   Keep a larger but bounded reserve until clock recovery takes over. */
 	bool fast = pace_pcm(v);
 	if (fast || (v->vc->codec_id == AV_CODEC_ID_H263 && active_pcm(v))) {
@@ -1478,7 +1479,7 @@ static void dispatch(struct video *v, AVPacket *pkt) {
 
 static void demux(struct video *v) {
 	PLAY_BEGIN(v, refill);
-	while (want_more(v)) {
+	for (unsigned int n = 0; n < REFILL_PKTS && want_more(v); n++) {
 #if VIDEO_TIMING
 		uint32_t reads = (uint32_t)v->pt.span[PT_READ].sum;
 		PLAY_BEGIN(v, start);
@@ -2120,6 +2121,8 @@ static void set_state(struct video *v, enum video_state s) {
 /* One step of playback: read ahead, decode a packet, show what it gives. */
 static void step(struct video *v) {
 	demux(v);
+	if (commands_pending(v))
+		return;
 	audio_poll(v);
 	if (v->video_done) {
 		pthread_mutex_lock(&v->mu);
@@ -2156,11 +2159,10 @@ static void step(struct video *v) {
 	AVPacket *p = q_pop(&v->vq);
 	if (!p) {
 		if (!v->eof) {
-			/* The sound's read-ahead is full and holds no picture: wait for the sound. */
 			audio_start(v);
 			follow_clock(v);
-			if (audio_queue_full(v))
-				wait_ms(v, 20);
+			/* Let other threads run between batches when only discarded packets arrived. */
+			wait_ms(v, audio_queue_full(v) ? 20 : 1);
 			return;
 		}
 		if (pace_by_clock(v) && v->lag == 3) {

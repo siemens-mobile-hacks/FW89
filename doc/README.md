@@ -12,7 +12,7 @@ line here; one about the hardware gets it in [hw/README.md](hw/README.md).
 | [../AGENTS.md](../AGENTS.md) | the rules for everyone who changes the code |
 | [../BRIEF.md](../BRIEF.md) | how an agent works on one task |
 | [architecture.md](architecture.md) | layers, boards, memory maps, start-up, subsystems |
-| [decisions.md](decisions.md) | the design decisions (D1, D2, …) and their reasons |
+| [decisions.md](decisions.md) | current design rules by subject, with stable references from the code |
 | [roadmap.md](roadmap.md) | what is still open |
 | [../THIRD_PARTY.md](../THIRD_PARTY.md) | every dependency, its license and revision; the license policy |
 | [related-projects.md](related-projects.md) | projects and references outside this repository |
@@ -27,6 +27,7 @@ line here; one about the hardware gets it in [hw/README.md](hw/README.md).
 | [adb.md](adb.md) | Android Debug Bridge clients over serial, native USB and Bluetooth PAN |
 | [debug-console.md](debug-console.md) | serial output, the debug commands, FW89's own files on the phone |
 | [emu-gaps/README.md](emu-gaps/README.md) | what the emulator doesn't model or gets wrong, one file per problem |
+| [SK65 keypad volume events](emu-gaps/2026-12-29-sk65-keypad-ghost-volume.md) | reproducing unexpected volume transitions with stock firmware |
 | [Headset timing](emu-gaps/2026-12-29-brf6150-acl-clock.md), [radio status](emu-gaps/2026-12-29-brf6150-radio-queries.md), [link policy](emu-gaps/2026-12-29-btvirt-link-policy.md) | interpreting Bluetooth playback tests with btvirt |
 | [ARM926 multiply operands](emu-gaps/2026-12-29-armv5-multiply.md) | checking assembly that passes emulated playback |
 | [../tools/fw89img/README.md](../tools/fw89img/README.md) | the image tool: image layout, kept regions, emulator flashes |

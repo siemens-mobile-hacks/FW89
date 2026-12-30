@@ -73,7 +73,7 @@ static struct siecamera *camera;
 /* The preview frame, kept between sessions, and while the session streams two more: the CIF
    writes one while another is read (siecamera's stream; without interrupts it alternates
    single frames between preview and the first of them). */
-static uint8_t *preview, *preview_more[2];
+static uint8_t *preview, *preview_more[2], *stalled_frame;
 static struct siecamera_stream stream;
 static struct siecamera_geometry pending; /* of siecamera's pending single frame */
 static struct {
@@ -174,6 +174,13 @@ static int bridge_bus(void) {
 }
 #endif
 
+static void release_stalled_frame(void) {
+	if (stalled_frame && !camera->stalled) {
+		hal_dma_free(stalled_frame);
+		stalled_frame = NULL;
+	}
+}
+
 static int session_up(void) {
 	camera = hal_camera();
 	if (!camera)
@@ -193,6 +200,7 @@ static int session_up(void) {
 		ret = siecamera_detect(camera);
 		if (!ret)
 			ret = siecamera_power_up(camera);
+		release_stalled_frame();
 	}
 	if (!ret) {
 		aborted = false;
@@ -215,6 +223,7 @@ static int session_down(void) {
 	} else
 #endif
 		ret = siecamera_power_down(camera);
+	release_stalled_frame();
 	for (unsigned i = 0; !ret && i < 2; i++) {
 		if (preview_more[i])
 			hal_dma_free(preview_more[i]);
@@ -284,8 +293,10 @@ static int capture(const struct siecamera_geometry *g, uint8_t **frame, bool ski
 	int ret = skip ? siecamera_capture(camera, g, buf, &aborted) : 0;
 	if (!ret)
 		ret = siecamera_capture(camera, g, buf, &aborted);
-	/* A CIF that would not stop may still write the buffer: it is never freed. */
+	/* Keep a separately allocated frame until the CIF drains. Preview buffers stay owned. */
 	if (camera->stalled) {
+		if (!*frame)
+			stalled_frame = buf;
 		*frame = NULL;
 		return ret ? ret : -ETIMEDOUT;
 	}

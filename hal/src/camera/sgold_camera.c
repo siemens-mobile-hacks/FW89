@@ -166,9 +166,11 @@ static bool read_memory(void *ctx, uint32_t address, void *data, uint32_t bytes)
 		return true;
 	if (!wide())
 		return narrow_memory(address, data, bytes);
+	if (bytes & 1)
+		return false;
 	write_reg(NULL, 0x22, (uint16_t)(address | 1));
 	write_reg(NULL, 0x24, (uint16_t)(address >> 16));
-	return wide_burst(MEMORY, data, (bytes + 1) / 2);
+	return wide_burst(MEMORY, data, bytes / 2);
 }
 
 static bool read_fifo(void *ctx, void *data, uint32_t bytes) {

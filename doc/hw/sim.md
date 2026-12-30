@@ -47,8 +47,8 @@ Facts 1–12 are the EL71's; fact 13 shows the S75 and S68 run the same sequence
 | 18 | **S68 wiring:** the card's VDD contact (X1605) and the I/O line's pull-up R1614 6K8 are both on VDD_SIM, with C1605 220N; CLK, RST and I/O go from the SGOLD2's pads through the IP4044 filter Z1601, whose clamp diodes also return to VDD_SIM (Z1601 C2). VDD_SIM is the PMIC's VSIMREGA (H1) through debug jumper XG1305, with C1332-1 2U2; VSIMREGB (G2) has only C1327 1U0 and feeds nothing. So with VDD_SIM off the card has no supply and the I/O line is pulled to 0 V. | s68 | schematic p12/sheet16, p9/sheet13 (rendered crops); ToO §13.4 ("VDD_SIM: switchable power supply for chipcard") | schematic |
 | 19 | The emulator's card answers without its supply: FW89 with no PMIC write at all (SUPPLY_ENABLE_1 at the reset value 0x2F, bit 4 clear) still reads the ATR and runs T=0 ([../emu-gaps/2026-12-11-sim-card-ignores-vdd-sim.md](../emu-gaps/2026-12-11-sim-card-ignores-vdd-sim.md)). A missing supply shows only on hardware. | el71, s75, s68 | `haltest.py --board s68 --suite sim` with `supply()` returning 0 | verified (emulated) |
 | 20 | **What the EL71 has that the S68 and S75 lack**, compared over every step between the PMIC and the card. *The same:* FW89's SIM code and timing (no board branch in hal/sim or platform/sim); its PMIC values for the card (0x0A = 06, 0x06 = 1D on all three); no pin set-up (CC_IO/CC_CLK/CC_RST are the SGOLD2's own pads on all three); the module clock (CLC RMC 4 from FPI1 = 52 MHz, 3.25 MHz card clock); the schematics' SIM path: VSIMREGA (H1) → VDD_SIM, VSIMREGB to a capacitor only, the card's VDD and its I/O pull-up on VDD_SIM, VDDP_SIM (L19) on 2.9V with C1134 (EL71 and S68 p7, S75 p9 drawn alike); the stock's activation (facts 5, 13). FW89's one board-gated PMIC write, SUPPLY_CONTROL_1 = 0xFF on the S68 and S75, read back 0xff before the write on both phones (no change). *Different:* (a) the PMIC part: the EL71's schematic has "MOZART" (D1300), the S68's the "Plus" D1094ED "MOZART+/TWIGO4+" (its theory of operation: chosen for the step-down at 1.5 V from start-up), and the bsp lists the ST 0x25 found on one S75 as D1094ED; the EL71 and S68 read the same id 0x85. (b) The stock's boot image before the activation (traces T-SIM-EL71/S75/S68-BOOT): all three write 03 0A, 04 40, 06 0D, 07 09, 0B 12/1A, 08, 0C, 14, the gains and 5A 03; **only the S75's and S68's also write 09 FF, 0D 00, 0E 10**, 12/13 00, 42/43, 46–4F, 52, 55–59, 5B, 5C (the S75 v47 at A025FB18 also sets its 0x0A shadow by PMIC type, [pmic.md](pmic.md) fact 17). The EL71's stock keeps 0x0D = 00 and 0x0E = 10 in its shadow (pasic_irq_init A04FA324–A04FA328, shadow 0x0D at A8D9E735) but never writes them. FW89's RAM boot writes none of 07, 0D, 0E (they keep their power-on values on every board) and leaves 46, 47, 58, 5C alone. (c) The S68's VDD_SIM passes debug jumper XG1305; the EL71's has none. (d) The cards are different cards. The emulator can't separate these: its PMIC resets to the stock values (07 09, 0D 00, 0E 10 read before `fw89 sim pmic-stock` writes them) and its card ignores the supply (fact 19). | el71, s75, s68 | **T-SIM-EL71-BOOT**, **T-SIM-S75-BOOT**: as T-SIM-S68-BOOT (fact 17) with EL71v45 and S75v40 (activation at 2.0651 s, 1.8419 s); FW89's `ramboot_test.py --board s68` PMIC trace; schematics EL71 p7/p9/p12, S68 p7/p9/p12, S75 p9/p11/p14; Ghidra A04FA29C | verified (emulated, schematic); cause open |
-| 21 | **A sent byte and the card's answer raise the same OK.** In character mode the OK of the last byte before the card's turn and the OK of the card's first answer byte are one bit (RIS OK, STAT UARTOK; [gsm-l1-calibration.md](gsm-l1-calibration.md) fact 15). Nothing in STAT or RIS tells a received byte from a sent one. In the emulator at 32 clocks/ETU (9.8 µs) a sent byte's OK comes 119 µs (12 ETU, TXSPC 0; 14 ETU, 138 µs with the stock's TXSPC 2, fact 23) after the TXB write, and the card's answer byte 12 ETU after that (`hw/smartcard/iso7816.c`: 12 ETU per character from the byte's arrival; ISO 7816-3 7.2 allows 16 ETU between the start bits at the least). If the OK is serviced 12 ETU or more late, the two events are one interrupt: a driver that takes it as the send's completion never reads RXB, and the answer is lost. The emulator's card then waits for RXB to be read ([emulator gap](../emu-gaps/2026-12-11-sim-card-waits-for-rxb.md)), so the exchange stalls until its timeout. A real card would send on, and the module would overrun. | el71 (emulated); the module's design | `fw89 sim` failure lines ([Lost answer bytes](#lost-answer-bytes)); emulator source | verified (emulated) |
-| 22 | **What holds the interrupt off:** NOR flash writes on `/data` with a memory card mounted at start. The SIM's late OK interrupts were all taken at `cfi_irq_restore` (`hal/src/cfi/cfi_bus.c`): `hal_cfi_program()`'s write-buffer load runs with IRQ masked ([nor-flash.md](nor-flash.md), "How FW89 writes"). In the emulator that section lasts about 250 µs (sends measured 312–375 µs from the write to the OK instead of 119 µs). Its length on hardware is not measured. | el71 (emulated) | build with the interrupted PC captured in the IRQ trampoline | verified (emulated) |
+| 21 | **A sent byte and the card's answer raise the same OK.** In character mode the OK of the last byte before the card's turn and the OK of the card's first answer byte are one bit (RIS OK, STAT UARTOK; [gsm-l1-calibration.md](gsm-l1-calibration.md) fact 15). Nothing in STAT or RIS tells a received byte from a sent one. In the emulator at 32 clocks/ETU (9.8 µs) a sent byte's OK comes 119 µs (12 ETU, TXSPC 0; 14 ETU, 138 µs with the stock's TXSPC 2, fact 23) after the TXB write, and the card's answer byte 12 ETU after that (`hw/smartcard/iso7816.c`: 12 ETU per character; ISO 7816-3 7.2 allows 16 ETU between the start bits at the least). If the two events merge, a driver taking the OK as the send's completion leaves the answer unread in RXB. The card sends on, and another byte before RXB is read raises OVRRUN. The [current emulator models that overrun](../emu-gaps/2026-12-11-sim-card-waits-for-rxb.md). | el71, s68 (emulated); the module's design | `fw89 sim` failure lines ([Lost answer bytes](#lost-answer-bytes)); emulator source | verified (emulated) |
+| 22 | **NOR buffer loads can delay SIM receive interrupts.** `/data` writes load the flash buffer with IRQ masked, allowing up to eight aborts to service pending IRQs before finishing the load ([nor-flash.md](nor-flash.md) fact 39). On an EL71 with an MMC mounted, sends measured 312–375 µs from TXB write to IRQ service with `/data` writes in progress (119 µs at TXSPC 0 without the delay). On an S68 with an M58PR512LE, seven restart checkpoints found a pending SIM OK IRQ and one found a pending timer IRQ during a GET RESPONSE at 32 clocks/ETU. The SIM ERR IRQ came 497 µs after the last checkpoint, and STAT showed OVRRUN. At this rate the virtual card sends a character every 118 µs. FW89 reported one line overrun in the data-in phase and recovered at 372 clocks/ETU. The length of a buffer load on hardware is unmeasured. | el71, s68 | EL71 build with the interrupted PC captured in the IRQ trampoline; S68 installed boot with SIM and VIC traced, 10.01318–10.01449 s | verified (emulated) |
 | 23 | **The spacing after the PPS, written once.** After the PPS echo's last byte (RXB 7A, ICR OK at 2.098689 s) the stock clears UARTON (CON 0x046C), clears IRQEN ENOKINT, masks OK (IMSC = ERR), then in one go: **BRF 0x5D → 0x08** (A0629938), **TXSPC 0x00 → 0x02** (A0629950), **RXSPC 0x28 → 0xFF** (A0629968), each a read-modify-write of the register's low field (BRF bits 0–6, TXSPC and RXSPC bits 0–7: read, `bic`, `orr`, write). 9.6 ms later it enters T=0 (CON 0x246E, ERROFF cleared). Neither TXSPC nor RXSPC is written again in the run (450 commands; only CHTIMER is written before each command). The three writes are the stock's rate routine FUN_a0578dcc(rate): rate 0 BRF 0x5D, TXSPC 3, RXSPC 0x28; rate 1 BRF 0x10, TXSPC 2, RXSPC 0xFF; rate 2 BRF 0x08, TXSPC 2, RXSPC 0xFF. Its callers: FUN_a057a370 checks a four-byte PPS echo (PCK) and maps PPS1 0x11 → 0, 0x94 → 1, 0x95 → 2 (any other PPS1 takes another path, A057A438); FUN_a057a2c4 (a three-byte PPS echo, no PPS1) and A0579258 use rate 0. Only rate 2 is traced: the emulator's card always has TA1 0x95 ([fixed upstream](../emu-gaps/README.md#fixed-upstream)). | el71 | **T-SIM-TXSPC**: `emu.py start --device siemens-el71 --flash EL71v45.bin --accessory data-cable --trace-io SIM --trace-time --gsm off`, 2.098689–2.108265 s; Ghidra A0578DCC–A0578E28, A0629928–A0629968, A057A2C4–A057A3DC, A0579254 | verified (emulated, rate 2); from stock code (rates 0, 1) |
 | 24 | **The PPS for each TA1.** The ATR handler FUN_a05792d8 stores the interface bytes by group (base A8E35D31; TA1 value A8E35D33, presence A8E35D3F) and decides at LAB_a0579084 (A0579084–A0579260). Two counters belong to one start and are zeroed by the start request FUN_a057966c (A0579770–A0579774): the attempts A8E35D09 and the PPS counter A8E35D0A. After an accepted ATR: **no TA1, TA1 0x01 or 0x11:** no PPS, rate 0 at once (A0579128–A0579150, then A0579254: FUN_a0578dcc(0)). **TA1 0x94, 0x95, 0x96:** PPS1 = TA1, but 0x96 is asked as 0x95 (A0579158–A0579168); state 5; counter 0 or 1: PPS **FF 10 PPS1 PCK** (PCK = PPS1 ^ 0xEF), counter + 1 (A057916C–A057917C, A05791AC–A05791F8); counter 2: PPS **FF 00 FF** (FUN_a0579040(0)), counter + 1 and the attempt counter − 1, so this activation is not one of the three (A0579180–A0579184, A0579200–A0579228); counter 3: no PPS, rate 0 (A0579188–A057918C); above 3 the stock stops with a fatal error (A0579190), which the counter never reaches. **Any other TA1, 0x18 included:** state 4, PPS **FF 00 FF**, counter + 1, every activation (A0579230–A057924C): the card stays at the default rate; the stock never asks for its TA1. FUN_a0579040(x) sends FF, x, x ^ FF. **The echo** (FUN_a057a178 reads two bytes, FUN_a057a278): PPSS must be FF, else the activation fails; PPS0 bit 4 set: two more bytes, checked by FUN_a057a370; clear: one more, checked by FUN_a057a2c4. Three bytes: PCK = PPSS ^ PPS0 and T (PPS0 bits 0–3) 0 give rate 0. Four bytes: PCK = PPSS ^ PPS0 ^ PPS1, refused after a FF 00 FF (state 4), else the echoed PPS1 picks the rate: 0x11 rate 0, 0x94 rate 1, 0x95 rate 2, others refused. A refused or missing echo deactivates the card and the next activation follows the counter (FUN_a0578fb0(5): 92 ms, three attempts). So a card with TA1 0x95 that never echoes gets: PPS, PPS, FF 00 FF, then no PPS at the default rate, four activations in all. | el71 | Ghidra FUN_a05792d8 (LAB_a0579084, A0579084–A0579260), FUN_a057966c, FUN_a0579040, FUN_a057a178, FUN_a057a278, FUN_a057a2c4, FUN_a057a370; T-SIM-TXSPC for TA1 0x95 | from stock code; verified (emulated) for TA1 0x95 only |
 | 25 | **ATRs the stock refuses** (FUN_a05792d8, before the TA1 rules; each a failed activation, fact 9): TD1 with T other than 0; TB1 with PI1 (bits 0–4) other than 0; TC1 other than 0 and 0xFF (extra guard time); TB2 present; TA2 present (specific mode). TC2 (the work waiting time WI) is kept, 10 without it (A05790FC–A0579118). FW89 doesn't check these (open question below). | el71 | Ghidra FUN_a05792d8 (A0579088–A05790F8 for TD1, TB1, TC1, TB2; A057911C–A0579124 for TA2; base A8E35D31: TDi +0xA+i, presence +0x16+i) | from stock code |
@@ -63,7 +63,8 @@ Facts 1–12 are the EL71's; fact 13 shows the S75 and S68 run the same sequence
 4. 13.8 ms; UARTON off, events cleared, UARTON on; SIMRST high.
 5. ATR (first byte within 30 ms, the others within 9600 ETU), the PPS; ERROFF cleared. Every
    byte raises the OK interrupt (IMSC = ERR | OK); its handler moves a received byte to a ring.
-6. On failure fact 8's deactivation, 92 ms, and again: three attempts. The PPS and the rate are the
+6. On failure fact 8's deactivation, with CLKHIGH cleared before clock and I/O are turned off
+   (see SGOLD below), 92 ms, and again: three attempts. The PPS and the rate are the
    stock's for the ATR's TA1 (fact 24, SieGSM's `platform/sim/pps.c`), with its PPS counter over the
    start's activations and its extra activation; then `hal_sim_rate()` writes BRF, TXSPC and RXSPC
    (fact 23: rate 0 0x5D/3/0x28, rate 1 0x10/2/0xFF, rate 2 0x08/2/0xFF), on every activation,
@@ -127,6 +128,11 @@ that load (EL71, 8 boots at once):
 | step 8 only | 8 registered, each after two `sim: reset after -5` |
 | both | 24 of 24 registered, no reset; the same on 4 S75 boots, and 4 S68 boots read their SIM |
 
+A long IRQ mask can also overrun RXB during a burst whose send/receive turnaround succeeded.
+The S68 boot trace in fact 22 shows this with a GET RESPONSE during the LOCI update. The ring
+can buffer bytes after IRQ service moves them out of RXB. Step 8 recovers this exchange at the
+default rate, which increases the interval between received bytes to about 1.37 ms in the emulator.
+
 ## Diagnostics
 
 Developer → SIM card shows the last start, the counters and the last failures in words
@@ -172,11 +178,12 @@ has no call site, so the exact check is unknown. The emulator can't reproduce it
 registers with the SCU (`d1094xx_reset`), and a real rail stays up.
 
 So a restart closes the SIM interface to new transactions, gives one in flight up to 2 s to release
-the card lock, inhibits later supply enables (an audio start's included) under the PMIC lock, runs the
-deactivation of fact 8 and checks bit 4 clear in register 06. A timeout or a failed deactivation
-switches the phone off instead. A card already inactive needs no PMIC writes. Power-off doesn't wait
-for this. In the emulator: SIM_CON 242C → 042C → 040C → 000C → 0008, PMIC 06 = 0D, SIM_CON = 0,
-SIM_CLC = 0401. A restart with a SIM on a phone is unverified.
+the card lock, inhibits later supply enables (an audio start's included) under the PMIC lock and
+deactivates the card if needed. It always checks bit 4 clear in register 06 on SGOLD2, including if
+recovery already switched the card off. A timeout or failed shutdown switches the phone off instead.
+Power-off doesn't wait for this. In the emulator with the card clock running: SIM_CON 242C → 042C →
+040C → 040C (CLKHIGH clear) → 000C → 0008, PMIC 06 = 0D, SIM_CON = 0, SIM_CLC = 0401. A restart with
+a SIM on a phone is unverified.
 
 ## Preferred and forbidden networks
 
@@ -262,13 +269,29 @@ same values in the same order on the twelve that ran. The supply:
 SUPPLY_VOLTAGE_2 (0A) = 0E goes out before every switching on, whatever the register held. Bit 5 is the
 second SIM regulator, on after the PMIC's reset: the phones of the second row leave it on. It is the only
 difference between the phones. The start value is a constant in the stock's PMIC start (`pasic_irq_init`,
-S65v58 A1257CC8). On S65v58 the card's supply comes from `SIM_Init` through `PASIC_ControlSimResource`
-(A125A3F0).
+S65v58 A1257CC8). S66v34 seeds the shadows for 06 and 0A with 2F and 0E at
+A10068DC–A10068E0 and A10068F8–A10068FC. On S65v58 the card's supply comes from `SIM_Init`
+through `PASIC_ControlSimResource` (A125A3F0).
 
 FW89 builds `hal/src/sim/sim.c` for SGOLD with `SIM_SGOLD`: the supply goes through
 `hal_sgold_pmic_sim()`, which writes these whole values; bit 5 is the board's `pmic_simb_on`
 (`tools/boardgen/r65_stock.py`). Everything above the driver is SGOLD2's. The SP65 takes the S65's value
 and the C6V the C65's: their stocks haven't been read for it.
+
+On S66v34, both the guard-timer shutdown (`SIMDD_StartGuardTimer`, A12E700C) and
+`SIMDD_DeactivateCard` (A12E75DC) clear CLC DISR before accessing SIM_CON. After lowering
+SIMRST, both call A1478C30 to clear CLKHIGH before clearing SIMON and SIMIOL
+(A12E7010–A12E704C, A12E75F0–A12E7628). This brings a clock stopped at the high level low
+before the card's I/O and supply go off. The guard-timer path waits 10 STM ticks after lowering
+SIMRST and another 10 after clearing SIMON, requests supply-off at A12E705C, then clears SIMEN
+and sets CLC DISR at A12E7068–A12E7074.
+
+S66v34 starts the retry counter at zero in `SIMDD_PowerOnCard` (A12E7794).
+`SIMDD_HandleTimeout` (A12E74E8) requests that shutdown, increments the counter, and schedules
+another activation after 20 OS ticks (about 92 ms) until the third attempt fails.
+For an idle clock stop `SIMDD_StopClock` sets the requested CLKHIGH level, waits 255 + 255 + 100
+STM ticks, then clears SIMON and sets CLC DISR (A12E7C50–A12E7C98). The clock starts again by
+clearing DISR and setting SIMON (`SIMDD_ClockStart`, A12E7AC8, with A1478C48).
 
 On the owner's CX70 a real card read well at the default rate, 372. The card's faster one lost received
 bytes, so `sgold_pps.c` never asks for it.
@@ -282,11 +305,9 @@ bytes, so `sgold_pps.c` never asks for it.
   (`fw89 power audit`'s read and `fw89 sim pmic-stock`, then `fw89 sim atr`).
 - Whether the stock sets INCON for an inverse-convention card (FW89 sets it on TS 0x03; untested).
 - STAT SIMDET's meaning on hardware ([gsm-l1-calibration.md](gsm-l1-calibration.md) fact 17).
-- How long `hal_cfi_program()` holds IRQ off on hardware (fact 22), and what a real card does
-  when its answer's OK merges with the send's: it sends on, so a second answer byte 12 ETU
-  (118 µs) later would overrun RXB unless the first was read. `fw89 sim status` after a boot
-  with `/data` writes would show whether a phone meets a lost byte (the
-  `recoveries` count; the failure lines name it if both resets fail).
+- How long a NOR buffer load holds IRQ off on hardware (fact 22). `fw89 sim status` after a boot
+  with `/data` writes shows the `recoveries` count, and the APDU failure log distinguishes receiver
+  overruns from timeouts and software ring overruns.
 - The stock's pause between the PPS and T=0 (UARTON off, OK masked; fact 23), which FW89 doesn't
   make.
 - The ATRs the stock refuses (fact 25): FW89 takes them. Whether to refuse them as the stock does.

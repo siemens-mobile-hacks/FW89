@@ -51,14 +51,6 @@ void hal_msleep(uint32_t ms) {
 	event("sleep %lu\n", ms, 0);
 }
 
-int panel_write_pixels(const uint16_t *px, size_t n, hal_dif_done_fn done, void *arg) {
-	(void)px;
-	(void)n;
-	(void)done;
-	(void)arg;
-	return 0;
-}
-
 /* The expected log for the 128 RGBSET bytes after "C 2d". */
 static void expect_rgbset(char *out, size_t size) {
 	size_t len = 0;

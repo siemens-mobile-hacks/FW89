@@ -125,16 +125,18 @@ def check_resets(trace, count):
     print(f'hang: {count} restarts, each by the stock\'s steps')
 
 
-def check_clock(trace, hung):
+def check_clock(trace, hung, *, offset=0):
     """Each stop as the stock's (doc/hw/sgold-s66-dsp.md "The DSP's clock"): IDLE, the DSP's clock seen off,
     then the two selectors; on again in the same order before the next command."""
-    ops = [(m[1], int(m[2], 16), int(m[3], 16)) for m in map(ACCESS.search, trace.read_text(
-        errors='replace').splitlines()) if m]
-    state, booted, stops, cuts, wakes, last = (2, 2), False, 0, 0, 0, None
+    with trace.open('rb') as log:
+        log.seek(offset)
+        lines = log.read().decode(errors='replace').splitlines()
+    state, booted = ((1, 7), True) if offset else ((2, 2), False)
+    stops, cuts, wakes, last = 0, 0, 0, None
     word = idle = False  # the pipe has IDLE; it was the last command sent
     order = {(2, 2): (1, 2), (1, 2): (1, 7), (1, 7): (2, 7), (2, 7): (2, 2)}
-    for op in ops:
-        kind, reg, value = op
+    for match in filter(None, map(ACCESS.search, lines)):
+        kind, reg, value = op = match[1], int(match[2], 16), int(match[3], 16)
         if reg != CGU_CON2:
             booted |= op[:2] == ('WRITE', COM_SET)
             require(state == (2, 2) or op[:2] != ('WRITE', COM_SET), 'a command to a stopped DSP')
@@ -153,8 +155,10 @@ def check_clock(trace, hung):
             cuts += not clean
         wakes += new == (2, 2)
         state = new
-    print(f'hang: the DSP stopped {stops} times by IDLE, cut {cuts} times, woken {wakes} times')
-    require(stops >= 3 and wakes >= 3 and state == (1, 7), f'clock {state} at the end')
+    scope = ' (radio off)' if offset else ''
+    print(f'hang: the DSP stopped {stops} times by IDLE, cut {cuts} times, woken {wakes} times{scope}')
+    require(state == (1, 7), f'clock {state} at the end{scope}')
+    require(stops >= 3 and wakes >= 3, f'expected at least 3 IDLE stops and 3 wakeups{scope}')
     require(cuts == hung, f'{cuts} cuts without IDLE, {hung} hangs with nobody using it')
 
 
@@ -177,6 +181,8 @@ def main():
     device = f'siemens-{boardgen.R65_BSP.get(a.phone, a.phone)}' + ('' if a.phone in ('cx75', 'm75') else '+mic')
     phone = Phone(a.name)
     folder = phone.con.log.parent
+    trace = folder / 'trace.log'
+    radio_off_offset = 0
     with tempfile.TemporaryDirectory(dir=ROOT / 'build') as directory:
         tmp = Path(directory)
         flash, mic, data = tmp / 'flash.bin', tmp / 'mic.wav', Path(base).read_bytes()
@@ -233,13 +239,19 @@ def main():
             restarts += 1
             if not files:  # until here with layer 1 searching: its use of the DSP ends now
                 phone.ask('radio off', r'radio: off 0')
-                emu.phone_sleep(a.name, 1)
+                # Searching can hold the clock on across the earlier recordings.
+                radio_off_offset = trace.stat().st_size
+                for _ in range(3):
+                    answer = phone.ask('mic 1 16000', r'mic: (PASS|FAIL)[^\r\n]*', 60)
+                    require(answer[1] == 'PASS', 'no recording with the radio off')
             require(not re.search(FAULT, phone.con.text()), 'firmware fault')
         finally:
             feed.kill()
             subprocess.run([*EMU, 'stop', a.name], cwd=ROOT, check=False)
-    check_resets(folder / 'trace.log', restarts)
-    check_clock(folder / 'trace.log', int(files))
+    check_resets(trace, restarts)
+    check_clock(trace, int(files))
+    if radio_off_offset:
+        check_clock(trace, 0, offset=radio_off_offset)
     print(f'PASS {a.phone}: the DSP comes back from {restarts} hangs')
 
 

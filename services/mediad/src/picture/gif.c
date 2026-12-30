@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: MIT */
 /*
- * GIF, FW89's own decoder (D76 amended 2026-12-11): memory follows the picture, never the file or
+ * GIF, FW89's own decoder (D76): memory follows the picture, never the file or
  * its frames. A still's rows go straight into the scaler (an interlaced one's frame is kept at a
  * byte a pixel first); an animation keeps one RGB565 canvas of the logical screen, and a frame
  * that "restores to previous" saves only its own rectangle. Frames reaching past the screen are

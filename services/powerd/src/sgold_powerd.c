@@ -71,12 +71,6 @@ static bool main_screen; /* POWERD_REQ_MAIN */
 static pthread_mutex_t mode_lock = PTHREAD_MUTEX_INITIALIZER;
 static pthread_cond_t mode_cv = PTHREAD_COND_INITIALIZER;
 
-static uint32_t now_ms(void) {
-	struct timespec ts;
-	clock_gettime(CLOCK_MONOTONIC, &ts);
-	return (uint32_t)ts.tv_sec * 1000u + (uint32_t)(ts.tv_nsec / 1000000);
-}
-
 static int read_battery(struct power_battery *bat) {
 	if (!fakes.mv)
 		return power_battery_read(bat);
@@ -127,7 +121,7 @@ static int plug_pct = -1; /* the level when the supply came, held while it charg
 
 /* With a supply in, the voltage is the AMC cycle's L, as the stock's gauge's (charging.md fact
    40); while it charges the level is the plug-in one, as the stock's (battery.md facts 42, 43),
-   and the level shown rises from it (D121, amendment). */
+   and the level shown rises from it (D121). */
 static int sample(struct powerd_battery *out, uint32_t now) {
 	struct power_battery bat;
 	int ret = read_battery(&bat);
@@ -206,14 +200,14 @@ static void announce(const char *reason, bool restart) {
 /* Before all that takes time or writes: the transmitter is the battery's heaviest load. */
 static void radio_off(void) {
 #ifdef FW89_TELEPHONY
-	uint32_t from = now_ms();
+	uint32_t from = powerd_now_ms();
 
 	const bool radio = telephony_radio_on();
 	/* Also when it is off: a DSP that hung may be starting it again. */
 	int ret = telephony_radio_off(policy_detach_ms(&status.battery));
 	if (!radio && ret != -EIO)
 		return;
-	printf("powerd: radio off %d in %u ms\n", ret, (unsigned)(now_ms() - from));
+	printf("powerd: radio off %d in %u ms\n", ret, (unsigned)(powerd_now_ms() - from));
 	fflush(stdout);
 	watchdog_beat(wdt);
 #endif
@@ -551,10 +545,10 @@ static void request(struct bus_msg *msg, int len, uint32_t now) {
 
 static void *monitor(void *arg) {
 	(void)arg;
-	uint32_t last = now_ms(), published = last;
+	uint32_t last = powerd_now_ms(), published = last;
 	for (;;) {
 		watchdog_beat(wdt);
-		uint32_t now = now_ms();
+		uint32_t now = powerd_now_ms();
 		bool charge = battery && sgold_charge_poll(now, status.battery.raw_mv);
 		if (battery && status.mode == POWERD_MODE_CHARGE &&
 		        sgold_charge_charger() == POWER_CHARGER_NONE) {
@@ -610,7 +604,7 @@ static void *monitor(void *arg) {
 			uint8_t st = msg.data[0]; /* struct telephony_call's state */
 			sgold_charge_call(st != TELEPHONY_CALL_NONE && st != TELEPHONY_CALL_ENDED);
 		} else if (len >= 0)
-			request(&msg, len, now_ms());
+			request(&msg, len, powerd_now_ms());
 	}
 	return NULL;
 }
@@ -631,7 +625,7 @@ static int start_mode(uint8_t reason, bool offline) {
 			usleep(START_CONFIRM_MS * 1000u);
 			watchdog_beat(wdt);
 			if (read_battery(&bat) == 0)
-				sgold_low_add(&low, bat.mv, true, false, now_ms());
+				sgold_low_add(&low, bat.mv, true, false, powerd_now_ms());
 		}
 		mv = low.median;
 		printf("powerd: low at start, median=%d\n", mv);
@@ -659,7 +653,7 @@ static int start(bool setup) {
 		int r = sgold_charge_init(&fakes);
 		if (r < 0)
 			printf("powerd: charging failed to start %d\n", r);
-		ret = sample(&status.battery, now_ms());
+		ret = sample(&status.battery, powerd_now_ms());
 	}
 	if (ret < 0 && ret != -ENODEV)
 		return ret;
@@ -683,7 +677,7 @@ static int start(bool setup) {
 	sleep_history();
 	struct policy_cfg cfg;
 	read_cfg(&cfg);
-	policy_init(&pol, &cfg, now_ms());
+	policy_init(&pol, &cfg, powerd_now_ms());
 	if (battery) {
 		light_follows(status.battery.mv);
 		printf("powerd: S66 battery mv=%u percent=%u\n", status.battery.mv, status.battery.percent);

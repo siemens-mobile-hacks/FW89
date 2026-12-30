@@ -17,7 +17,7 @@
  *                   reply 0, -ENOENT (no such jar), -EBUSY (a VM is running) or -ENOMEM.
  *                   A jar anywhere else (Files opens one on the card) is a path of up to
  *                   JAVA_PATH_MAX bytes, too long for a bus message: the caller stages it
- *                   with java_run_path_set() and sends JAVA_REQ_PATH as the jar's name.
+ *                   with java_run_path_set(), which writes its request ID into java_req.path.
  *   JAVA_REQ_STOP   a MIDlet is asked to end (destroyApp) and the VM is stopped after
  *                   JAVA_MIDLET_STOP_MS otherwise; a CLDC program's VM is stopped at once. The
  *                   VM takes a stop at its next time slice, a Java thread that never waits
@@ -57,7 +57,7 @@
 
 /* Where games go on the phone, a folder per game holding its .jar and .jad (the SDK's
    FW89_JAVA_DIR, doc/java-games.md): javad makes it when it is missing. A jar run by name
-   (java_req.path without JAVA_REQ_PATH) is under it. */
+   (java_req.path without a leading slash) is under it. */
 #define JAVA_DIR              "/data/Java"
 /* FW89's own Java files, under the root of every file FW89 writes for itself (D113): record
    stores, options and the developer switches below. */
@@ -107,7 +107,6 @@ static inline size_t java_suite_len(const char *file) {
 #define JAVA_FATAL_FILE       JAVA_OWN_DIR "/fatal" /* debug builds: the next run ends in a fatal error of the VM */
 #define JAVA_HANG_FILE        JAVA_OWN_DIR "/hang" /* debug builds: the next run takes its stop too late */
 #define JAVA_PATH_MAX         255 /* bytes of a jar's absolute path (without NUL) */
-#define JAVA_REQ_PATH         "/" /* java_req.path: the path staged with java_run_path_set() */
 
 enum java_state {
 	JAVA_IDLE = 0,
@@ -117,7 +116,7 @@ enum java_state {
 	JAVA_STUCK,  /* a stop was not taken (JAVA_REQ_STOP): the VM's thread goes on, no run starts */
 };
 
-/* The jar's path under JAVA_DIR (at most sizeof(path) - 1 bytes) and the main class; an
+/* The jar's name under JAVA_DIR or a staged request ID starting with '/' and the main class. An
    empty main class means a MIDlet suite: the VM runs JAVA_MIDP_MAIN on the jar and
    JAVA_MIDP_JAR. */
 struct java_req {
@@ -174,12 +173,14 @@ void java_set_library_ops(const struct java_library_ops *ops);
 size_t java_output_read(char *buf, size_t len);
 
 /*
- * The path of the next JAVA_REQ_RUN whose jar is JAVA_REQ_PATH: java_run_path_set() stages it
- * (an absolute path of at most JAVA_PATH_MAX bytes; -EINVAL otherwise), java_run_path_take()
- * copies it out once (false when none is staged or it does not fit len).
+ * Stages an absolute path of at most JAVA_PATH_MAX bytes and writes its ID in req->path.
+ * Returns -EINVAL for an invalid path or -EBUSY while another path is staged.
+ * javad takes the matching path once. The caller clears its ID after the bus call so an
+ * undelivered request releases the slot and a late request cannot take a later path.
  */
-int java_run_path_set(const char *path);
-bool java_run_path_take(char *out, size_t len);
+int java_run_path_set(const char *path, struct java_req *req);
+bool java_run_path_take(const char *id, char *out, size_t len);
+void java_run_path_clear(const char *id);
 /* The path of the jar that runs: javad sets it, "" once the run has ended. False when none runs
    or it does not fit len. */
 void java_run_jar_set(const char *path);

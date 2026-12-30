@@ -252,8 +252,8 @@ int appstore_install(struct appstore *s, const void *elf, size_t len, const char
  * until its new one is written. BUNDLES stays the caller's; N 0 ends it. */
 void appstore_replacing(struct appstore *s, const char (*bundles)[APPSTORE_NAME_MAX + 1], unsigned n);
 
-/* A bundle's resources: COUNT files, NAMES[i] with LENS[i] bytes at DATA[i]. The same ones again
- * write nothing. */
+/* A bundle's resources: COUNT files, NAMES[i] with LENS[i] bytes at DATA[i]. COUNT 0 removes
+ * its resources. The same files again write nothing. */
 int appstore_install_resources(struct appstore *s, const char *bundle, unsigned count,
         const char *const names[], const void *const data[], const uint32_t lens[], char *why,
         size_t why_len);
@@ -283,8 +283,7 @@ int appstore_relink(struct appstore *s);
 /* Stale modules, which appstore_relink would link again, and their records' bytes in BYTES. */
 unsigned appstore_stale(const struct appstore *s, uint32_t *bytes);
 
-/* Moves live modules together so that the free space is in one piece where possible, and erases
- * what no live module uses. */
+/* Reclaims dirty erase blocks that hold no live modules. Live records stay in place. */
 int appstore_compact(struct appstore *s);
 
 /* Whether everything installed has room below LIMIT, a block boundary: an estimate from the sizes. */

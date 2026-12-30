@@ -131,7 +131,7 @@ switch_mux_5_mask = 0xFF
 
 [detect]
 # Any die FW89's NOR driver programs (CFI command set 0001, 0200 or 0002) in either layout the
-# stocks map, one 64 MiB die or two of 32 MiB (D84 amendment 2026-12-16): every chip of every
+# stocks map, one 64 MiB die or two of 32 MiB (D84): every chip of every
 # supported stock and other compatible ones. The timings follow the dies found
 # (doc/hw/flash-chips.md, "Timings"); a data region that the dies' erase blocks don't fit stays
 # read only (platform/flashmap).
@@ -188,7 +188,7 @@ end = "END_CALL"
 send = "SEND"
 # The app switcher follows the stock codes (D20; doc/hw/keypad.md facts 17-19): the DIRECT LINE
 # key [1,6] (the bsp's BROWSER, stock code 0x11, the S75's OPERATOR/BROWSER key). Play/pause and
-# music are swapped against the stock codes (D20, owner 2026-12-19): the front play/pause key
+# music are swapped against the stock codes (D20): the front play/pause key
 # [2,6] (the bsp's MUSIC) plays and pauses, the side push-to-talk key [2,10] (the bsp's
 # PLAY_PAUSE, formerly PTT, the S75's play/pause code) is the music key.
 app_switcher = "BROWSER"
@@ -248,7 +248,7 @@ start_min_mv = 3200
 
 # The stock firmware's FFS volumes where the phone keeps them (doc/hw/nor-flash.md, "The stock
 # file system"): a RAM boot mounts them and may program and erase their blocks and nothing else
-# (D38, amended 2026-12-11). ids: what the volume's index holds in the phone's drive table (F14),
+# (D38). ids: what the volume's index holds in the phone's drive table (F14),
 # a record past it stops the phone; records: index room for each block (default: by size); first:
 # the block the phone's table lists first, the order of the mount's scan (W4); chunk: the piece
 # size its record 0 gives.

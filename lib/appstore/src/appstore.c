@@ -20,15 +20,54 @@ static int fail(struct appstore *s, int err, const char *fmt, ...) {
 }
 
 /* By table: a record's body is megabytes, and the bitwise loop took seconds on the phone. */
-static uint32_t crc32(uint32_t crc, const void *p, size_t len) {
-	static uint32_t table[256];
-	if (!table[1])
-		for (uint32_t i = 0; i < 256; i++) {
-			uint32_t c = i;
-			for (int k = 0; k < 8; k++)
-				c = (c >> 1) ^ (0xEDB88320u & -(c & 1));
-			table[i] = c;
-		}
+uint32_t appstore_crc32(uint32_t crc, const void *p, size_t len) {
+	/* Eight reflected CRC-32 steps per byte (polynomial 0xEDB88320). Keep the table in
+	 * ROM so concurrent readers never see a partially initialized table. */
+	static const uint32_t table[256] = {
+	        0x00000000u, 0x77073096u, 0xEE0E612Cu, 0x990951BAu, 0x076DC419u, 0x706AF48Fu,
+	        0xE963A535u, 0x9E6495A3u, 0x0EDB8832u, 0x79DCB8A4u, 0xE0D5E91Eu, 0x97D2D988u,
+	        0x09B64C2Bu, 0x7EB17CBDu, 0xE7B82D07u, 0x90BF1D91u, 0x1DB71064u, 0x6AB020F2u,
+	        0xF3B97148u, 0x84BE41DEu, 0x1ADAD47Du, 0x6DDDE4EBu, 0xF4D4B551u, 0x83D385C7u,
+	        0x136C9856u, 0x646BA8C0u, 0xFD62F97Au, 0x8A65C9ECu, 0x14015C4Fu, 0x63066CD9u,
+	        0xFA0F3D63u, 0x8D080DF5u, 0x3B6E20C8u, 0x4C69105Eu, 0xD56041E4u, 0xA2677172u,
+	        0x3C03E4D1u, 0x4B04D447u, 0xD20D85FDu, 0xA50AB56Bu, 0x35B5A8FAu, 0x42B2986Cu,
+	        0xDBBBC9D6u, 0xACBCF940u, 0x32D86CE3u, 0x45DF5C75u, 0xDCD60DCFu, 0xABD13D59u,
+	        0x26D930ACu, 0x51DE003Au, 0xC8D75180u, 0xBFD06116u, 0x21B4F4B5u, 0x56B3C423u,
+	        0xCFBA9599u, 0xB8BDA50Fu, 0x2802B89Eu, 0x5F058808u, 0xC60CD9B2u, 0xB10BE924u,
+	        0x2F6F7C87u, 0x58684C11u, 0xC1611DABu, 0xB6662D3Du, 0x76DC4190u, 0x01DB7106u,
+	        0x98D220BCu, 0xEFD5102Au, 0x71B18589u, 0x06B6B51Fu, 0x9FBFE4A5u, 0xE8B8D433u,
+	        0x7807C9A2u, 0x0F00F934u, 0x9609A88Eu, 0xE10E9818u, 0x7F6A0DBBu, 0x086D3D2Du,
+	        0x91646C97u, 0xE6635C01u, 0x6B6B51F4u, 0x1C6C6162u, 0x856530D8u, 0xF262004Eu,
+	        0x6C0695EDu, 0x1B01A57Bu, 0x8208F4C1u, 0xF50FC457u, 0x65B0D9C6u, 0x12B7E950u,
+	        0x8BBEB8EAu, 0xFCB9887Cu, 0x62DD1DDFu, 0x15DA2D49u, 0x8CD37CF3u, 0xFBD44C65u,
+	        0x4DB26158u, 0x3AB551CEu, 0xA3BC0074u, 0xD4BB30E2u, 0x4ADFA541u, 0x3DD895D7u,
+	        0xA4D1C46Du, 0xD3D6F4FBu, 0x4369E96Au, 0x346ED9FCu, 0xAD678846u, 0xDA60B8D0u,
+	        0x44042D73u, 0x33031DE5u, 0xAA0A4C5Fu, 0xDD0D7CC9u, 0x5005713Cu, 0x270241AAu,
+	        0xBE0B1010u, 0xC90C2086u, 0x5768B525u, 0x206F85B3u, 0xB966D409u, 0xCE61E49Fu,
+	        0x5EDEF90Eu, 0x29D9C998u, 0xB0D09822u, 0xC7D7A8B4u, 0x59B33D17u, 0x2EB40D81u,
+	        0xB7BD5C3Bu, 0xC0BA6CADu, 0xEDB88320u, 0x9ABFB3B6u, 0x03B6E20Cu, 0x74B1D29Au,
+	        0xEAD54739u, 0x9DD277AFu, 0x04DB2615u, 0x73DC1683u, 0xE3630B12u, 0x94643B84u,
+	        0x0D6D6A3Eu, 0x7A6A5AA8u, 0xE40ECF0Bu, 0x9309FF9Du, 0x0A00AE27u, 0x7D079EB1u,
+	        0xF00F9344u, 0x8708A3D2u, 0x1E01F268u, 0x6906C2FEu, 0xF762575Du, 0x806567CBu,
+	        0x196C3671u, 0x6E6B06E7u, 0xFED41B76u, 0x89D32BE0u, 0x10DA7A5Au, 0x67DD4ACCu,
+	        0xF9B9DF6Fu, 0x8EBEEFF9u, 0x17B7BE43u, 0x60B08ED5u, 0xD6D6A3E8u, 0xA1D1937Eu,
+	        0x38D8C2C4u, 0x4FDFF252u, 0xD1BB67F1u, 0xA6BC5767u, 0x3FB506DDu, 0x48B2364Bu,
+	        0xD80D2BDAu, 0xAF0A1B4Cu, 0x36034AF6u, 0x41047A60u, 0xDF60EFC3u, 0xA867DF55u,
+	        0x316E8EEFu, 0x4669BE79u, 0xCB61B38Cu, 0xBC66831Au, 0x256FD2A0u, 0x5268E236u,
+	        0xCC0C7795u, 0xBB0B4703u, 0x220216B9u, 0x5505262Fu, 0xC5BA3BBEu, 0xB2BD0B28u,
+	        0x2BB45A92u, 0x5CB36A04u, 0xC2D7FFA7u, 0xB5D0CF31u, 0x2CD99E8Bu, 0x5BDEAE1Du,
+	        0x9B64C2B0u, 0xEC63F226u, 0x756AA39Cu, 0x026D930Au, 0x9C0906A9u, 0xEB0E363Fu,
+	        0x72076785u, 0x05005713u, 0x95BF4A82u, 0xE2B87A14u, 0x7BB12BAEu, 0x0CB61B38u,
+	        0x92D28E9Bu, 0xE5D5BE0Du, 0x7CDCEFB7u, 0x0BDBDF21u, 0x86D3D2D4u, 0xF1D4E242u,
+	        0x68DDB3F8u, 0x1FDA836Eu, 0x81BE16CDu, 0xF6B9265Bu, 0x6FB077E1u, 0x18B74777u,
+	        0x88085AE6u, 0xFF0F6A70u, 0x66063BCAu, 0x11010B5Cu, 0x8F659EFFu, 0xF862AE69u,
+	        0x616BFFD3u, 0x166CCF45u, 0xA00AE278u, 0xD70DD2EEu, 0x4E048354u, 0x3903B3C2u,
+	        0xA7672661u, 0xD06016F7u, 0x4969474Du, 0x3E6E77DBu, 0xAED16A4Au, 0xD9D65ADCu,
+	        0x40DF0B66u, 0x37D83BF0u, 0xA9BCAE53u, 0xDEBB9EC5u, 0x47B2CF7Fu, 0x30B5FFE9u,
+	        0xBDBDF21Cu, 0xCABAC28Au, 0x53B39330u, 0x24B4A3A6u, 0xBAD03605u, 0xCDD70693u,
+	        0x54DE5729u, 0x23D967BFu, 0xB3667A2Eu, 0xC4614AB8u, 0x5D681B02u, 0x2A6F2B94u,
+	        0xB40BBE37u, 0xC30C8EA1u, 0x5A05DF1Bu, 0x2D02EF8Du,
+	};
 	const uint8_t *b = p;
 	crc = ~crc;
 	while (len--)
@@ -177,7 +216,7 @@ static bool header_ok(const struct appstore *s, uint32_t addr, uint32_t span_end
 	const struct hdr *h = hdr_at(s, addr);
 	if (memcmp(h->magic, MAGIC, 8) != 0)
 		return false;
-	if (crc32(0, h, offsetof(struct hdr, header_crc)) != h->header_crc)
+	if (appstore_crc32(0, h, offsetof(struct hdr, header_crc)) != h->header_crc)
 		return false;
 	return h->size >= APPSTORE_PAGE && h->size % APPSTORE_PAGE == 0 && h->size <= span_end - addr &&
 	       h->used <= h->size && h->used >= META_OFF;
@@ -473,7 +512,7 @@ static bool body_ok(struct appstore *s, uint32_t addr, const struct hdr *h) {
 	if (s->e.known && s->e.known(s->e.ctx, addr, h->seq, h->body_crc))
 		return true;
 	s->summed++;
-	return crc32(0, at(s, addr + META_OFF), h->used - META_OFF) == h->body_crc;
+	return appstore_crc32(0, at(s, addr + META_OFF), h->used - META_OFF) == h->body_crc;
 }
 
 static int scan(struct appstore *s) {
@@ -966,8 +1005,8 @@ static unsigned record_slot(const struct appstore *s) {
 }
 
 static void put_header(uint8_t *buf, struct hdr *h) {
-	h->body_crc = crc32(0, buf + META_OFF, h->used - META_OFF);
-	h->header_crc = crc32(0, h, offsetof(struct hdr, header_crc));
+	h->body_crc = appstore_crc32(0, buf + META_OFF, h->used - META_OFF);
+	h->header_crc = appstore_crc32(0, h, offsetof(struct hdr, header_crc));
 	memset(buf, 0xFF, META_OFF);
 	memcpy(buf + HDR_OFF, h, sizeof(*h));
 }
@@ -990,7 +1029,7 @@ static int commit_record(struct appstore *s, uint32_t addr, const struct hdr *h)
 		s->finish_step = false;
 		step(s, APPSTORE_STEP_FINISH);
 	}
-	if (crc32(0, at(s, addr + META_OFF), h->used - META_OFF) != h->body_crc ||
+	if (appstore_crc32(0, at(s, addr + META_OFF), h->used - META_OFF) != h->body_crc ||
 	        memcmp(hdr_at(s, addr), h, sizeof(*h)) != 0)
 		return fail(s, -EIO, "the record at %08lx reads back wrong", (unsigned long)addr);
 	int ret = program(s, addr + COMMIT_OFF, &zero, 4);
@@ -1848,12 +1887,12 @@ static int install(struct appstore *s, const void *elf, size_t len, const char *
 	}
 	char gone[NAME_FIELD];
 	if (missing_provider(s, m->manifest, (uint32_t)m->manifest_len, gone)) {
+		if (!strcmp(gone, "core")) {
+			ret = say(why, why_len, -ENOSYS, "%s needs a newer FW89", name);
+			goto out;
+		}
 		b.waiting = true;
 		snprintf(b.missing, sizeof(b.missing), "%s", gone);
-	}
-	if (!strcmp(gone, "core") && b.waiting) {
-		ret = say(why, why_len, -ENOSYS, "%s needs a newer FW89", name);
-		goto out;
 	}
 
 	/* A first link at stand-in addresses counts the relocations, finds every error and how much
@@ -2060,14 +2099,12 @@ int appstore_install(struct appstore *s, const void *elf, size_t len, const char
 	return finish(s, install(s, elf, len, bundle, why, why_len));
 }
 
-/* Whether BUNDLE's installed files are these. */
-static bool same_files(const struct appstore *s, const char *bundle, unsigned count,
+static int remove_record(struct appstore *s, unsigned i);
+
+/* Whether the installed files are these. */
+static bool same_files(const struct appstore *s, const struct appstore_module *old, unsigned count,
         const char *const names[], const void *const data[], const uint32_t lens[]) {
-	const struct appstore_module *old = NULL;
-	for (unsigned i = 0; i < s->n; i++)
-		if (s->live[i] && is_resources(&s->rec[i]) && !strcmp(s->rec[i].name, bundle))
-			old = &s->rec[i];
-	bool same = old && old->res_count == count;
+	bool same = old->res_count == count;
 	for (unsigned i = 0; same && i < count; i++) {
 		const uint8_t *bytes;
 		uint32_t len;
@@ -2082,19 +2119,37 @@ static int install_resources(struct appstore *s, const char *bundle, unsigned co
         size_t why_len) {
 	if (!bundle || !*bundle || strlen(bundle) > APPSTORE_NAME_MAX)
 		return say(why, why_len, -EINVAL, "bad package name");
+	int old = -1;
+	for (unsigned i = 0; i < s->n; i++)
+		if (s->live[i] && is_resources(&s->rec[i]) && !strcmp(s->rec[i].name, bundle))
+			old = (int)i;
+	/* make_way() may have retired the writable files to fit a module. Without a
+	 * tombstone the flasher's copy would then return on the next mount. */
+	if (!count && old < 0) {
+		for (unsigned i = 0; i < s->n; i++) {
+			const struct appstore_module *m = &s->rec[i];
+			if (s->tomb[i] && is_resources(m) && !strcmp(m->name, bundle))
+				return 0;
+			if (m->kind == APPSTORE_RESOURCES && readonly_at(s, m->addr) &&
+			        !strcmp(m->name, bundle))
+				old = (int)i;
+		}
+	}
+	if (!count) {
+		int ret = old < 0 ? 0 : remove_record(s, (unsigned)old);
+		return ret ? say(why, why_len, ret, "%s", s->error) : 0;
+	}
+	if (in_memory(s))
+		old = -1;
+	if (old >= 0 && same_files(s, &s->rec[old], count, names, data, lens))
+		return say(why, why_len, 0, "%s's files installed", bundle);
 	uint32_t names_len = 0, bytes = 0;
 	for (unsigned i = 0; i < count; i++) {
 		names_len += (uint32_t)strlen(names[i]) + 1;
 		bytes += up(lens[i], 4);
 	}
 	uint32_t strings_len = (uint32_t)(strlen(bundle) * 2 + 2 + 2) + names_len;
-	if (!in_memory(s) && same_files(s, bundle, count, names, data, lens))
-		return say(why, why_len, 0, "%s's files installed", bundle);
 	struct layout l;
-	int old = -1;
-	for (unsigned i = 0; i < s->n && !in_memory(s); i++)
-		if (s->live[i] && is_resources(&s->rec[i]) && !strcmp(s->rec[i].name, bundle))
-			old = (int)i;
 	uint32_t old_data = old >= 0 ? hdr_of(s, &s->rec[old])->code_off : 0;
 	plan(&l, strings_len, 0, 0, 0, 0, count * (uint32_t)sizeof(struct sres), 0, 0, 0, bytes, old_data);
 	bool in_place = false;

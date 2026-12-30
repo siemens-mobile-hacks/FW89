@@ -12,14 +12,13 @@ For each theme of doc/ui/tokens.json:
     unpacks it and draws another scheme's by
     an affine colour map of the stored pixels (ui/appmgr/wallpaper.c; tint_apply() is the same in
     Python). A wallpaper is a blend of four colours with weights that depend only on the position,
-    so such a map gives any scheme's within the dither (owner, D66's amendment: "keep one copy and
-    tint"), and it is linear in those four colours: ui_img_wall_fit, fitted here, makes it of them;
+    so such a map gives any scheme's within the dither (D66), and it is linear in those four colours: ui_img_wall_fit, fitted here, makes it of them;
   - the boot image (assets/images/boot/boot-source.webp) at bootImage pixels on the mockup's
     .bglow: a bootImage x 1.2 square with a radial bootGlow fading to bg, cut to the screen
     width. The snowflake is stored once, with its alpha (ui_img_boot_snow, raw deflate of its
     RGB565 plane then its alpha plane), and the firmware draws it on the theme's glow at run
     time (ui/chrome/layer.c boot_image(); boot_compose() is the same in Python): one picture for
-    both themes (owner, D66's amendment: "store one copy of the snowflake").
+    both themes (D66).
 The firmware draws images, not these gradients (doc/ui/README.md, "Look"). Needs Pillow and numpy.
 """
 

@@ -11,8 +11,8 @@ First, with the SDK's examples in /data/pkg (--rw, so what the phone writes stay
     its hot function from the hot window; installs the archives app, built from apps/archives
     with the SDK as an outside developer would, opens it, closes it and uninstalls it;
   - the terminal installs all.pkg89, a collection of shout, hot and spin (fw89pkg.py collect), twice
-    (the second time writes nothing),
-    as those three packages;
+    as those three packages. The first install removes hot's old share/ file and it still runs.
+    The second writes nothing;
   - an app shows a large icon that only the icons package has, at the menu's size without it;
   - a new version of a 1.2 MB library is written over the installed one, two erase blocks of it, and
     the program that uses it isn't written (test/arm/appstore/modules/big.c);
@@ -265,6 +265,13 @@ def main():
         # Not in /data/pkg, whose files the screenshots count.
         (data / 'big').mkdir()
         shutil.copyfile(pkgs['shout.pkg89'], data / 'big/sample.ZIP')
+        legacy = data / 'legacy.txt'
+        legacy.write_text('old resource')
+        if run([PY, 'tools/sdk/fw89pkg.py', 'pkg', '-o', data / 'big/hot-with-files.pkg89',
+                '--name', 'hot', '--version', '1.0', '--res', f'legacy.txt={legacy}',
+                pkgs['hot.elf']]).returncode:
+            sys.exit(f'FAIL {board}: packages: hot-with-files.pkg89 does not build')
+        legacy.unlink()
         big = ROOT / 'test/arm/appstore/modules/big.c'
         for what, defs, opts in (
                 ('big-1.0', ['-DVER="1.0"', '-DMARK=1', '-DPAD=1200000'], []),
@@ -370,10 +377,15 @@ def main():
             check(menu < height <= hero, f'and the icon is large: {height} pixels')
             check(term('uninstall icons', r'terminal\| icons uninstalled'), 'the package uninstalls')
             check(term('uninstall large', r'terminal\| large uninstalled'), 'the app uninstalls')
+            check(term('install /data/big/hot-with-files.pkg89', r'terminal\| hot installed') and
+                  'legacy.txt' in ls('/app/share/hot'), 'hot installs its resource')
             start = mark()
             check(term('install /data/pkg/all.pkg89', r'terminal\| all installed', 60) and
                   all(wait(rf'store: package {n} \(0\)', start, 1) for n in ('shout', 'hot', 'spin')),
                   'a .pkg89 of packages installs each of them')
+            share = {entry.rstrip('/') for entry in ls('/app/share')}
+            check('shout' in share and 'hot' not in share and term('hot 10', r'terminal\| hot: sum 55'),
+                  'updating to a package without resources removes its share files and hot still runs')
             start = mark()
             check(term('install /data/pkg/all.pkg89', r'terminal\| all installed', 60) and
                   not wait(r'store: step (room|write)', start, 1), 'and again, unchanged, writes nothing')

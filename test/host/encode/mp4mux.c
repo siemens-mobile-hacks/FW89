@@ -23,6 +23,27 @@ static int out(void *ctx, const void *data, size_t n) {
 	return fwrite(data, 1, n, ctx) == n ? 0 : -5;
 }
 
+static int fail_write(void *ctx, const void *data, size_t n) {
+	(void)data;
+	(void)n;
+	int *remaining = ctx;
+	return (*remaining)-- ? 0 : -5;
+}
+
+/* A failed video or audio write must not count a fragment as complete. */
+static void check_failed_flush(const struct enc_mp4_config *c, uint8_t *buf, size_t cap) {
+	static struct enc_mp4 m;
+	for (int fail = 1; fail <= (c->audio ? 2 : 1); fail++) {
+		int remaining = fail;
+		assert(!enc_mp4_begin(&m, c, fail_write, &remaining, buf, cap));
+		assert(!enc_mp4_video(&m, "v", 1, 1, true));
+		if (c->audio)
+			assert(!enc_mp4_audio(&m, "a", 1, 1024));
+		assert(enc_mp4_flush(&m) == -5);
+		assert(!m.sequence && !m.written && !m.decode_time[0] && !m.decode_time[1]);
+	}
+}
+
 /* The next start code 00 00 01 xx at or after i, or n. */
 static size_t next_code(const uint8_t *d, size_t n, size_t i, uint8_t code) {
 	for (; i + 4 <= n; i++)
@@ -55,6 +76,7 @@ int main(int argc, char **argv) {
 	static struct enc_mp4 m;
 	size_t cap = 256 * 1024;
 	uint8_t *buf = malloc(cap);
+	check_failed_flush(&c, buf, cap);
 	assert(!enc_mp4_begin(&m, &c, out, f, buf, cap));
 	size_t ai = 0;
 	uint64_t vt = 0, at = 0;

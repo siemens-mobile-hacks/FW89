@@ -52,3 +52,10 @@ siemens-sk65ru. Numbers below are hexadecimal unless noted.
 9. FW89 does the same. Its differences: the switches count from the start of the input service; after a
    read with P7 still low it reads again 10 ms later, and 100 ms after a failed read, so that no lost edge
    leaves the keypad silent. The stock's answer to either wasn't read.
+10. **I2C receive bursts.** Stock v50 (`--trace-io I2C`, 0.250660–0.251253 s) reads D0 in one byte
+    and 20 in four bursts of four bytes. A09DFDAC clears TRX. A09DFDD0 and A09DFDE4 set STP and
+    ACKDIS on the final burst. For each burst, A09DFE08 sets CI to the burst length, then A09DFE0C
+    reads RTB to reset the count and start the receive. At IRQD, A09DFD38 sets INT, A09DFD3C reads
+    the bytes from RTB (first byte at bits 7:0), and A09DFD50 clears INT. A09E0050 checks BB,
+    A09E0074 clears BUM if still busy, and A09E00A8 and A09E00BC clear IRQE, then IRQD. The D0
+    response was 01 and the first 20 burst returned A9 00 00 00 (End held at boot).

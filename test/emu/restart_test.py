@@ -89,27 +89,32 @@ def split_at_reset(phone):
 def check_sim(before, failures):
     """Check actual line transitions and VSIM bit 4, including late audio writes."""
     sim_con, sim_clc = 0xF1300020, 0xF1300000
+    active = 0x242c  # UART, reset, clock, I/O, enable
+    clock_high = 0x1000
     transitions = []
     for _, channel, op, addr, value in before:
         if channel == 'SIM' and op == 'WRITE' and addr == sim_con:
-            transitions.append(('con', value & 0x242c))  # UART, reset, clock, I/O, enable
+            transitions.append(('con', value & (active | clock_high)))
         elif channel == 'SIM' and op == 'WRITE' and addr == sim_clc:
             transitions.append(('disable', value & 1))
         elif channel == 'PMIC' and addr == 6:
             transitions.append((op, value & 0x10))
-    active = ('con', 0x242c)
-    if active not in transitions:
+    active_at = next((i for i in reversed(range(len(transitions)))
+                      if transitions[i][0] == 'con' and transitions[i][1] & active == active), -1)
+    if active_at < 0:
         failures.append('SIM never active before restart')
         return
     # Other PMIC clients can read the rail. Flash also reads before updating 06.
-    tail = transitions[len(transitions) - transitions[::-1].index(active):]
+    tail = transitions[active_at + 1:]
     steps = [t for t in tail if t[0] != 'READ']
-    # Between two exchanges the card's clock may be stopped. The module's clock comes back before the rest.
-    stopped = steps[:2] == [('con', 0x202c), ('disable', 1)]
+    # An idle card can stop its clock at either level. The module's clock comes back first.
+    high = transitions[active_at][1] & clock_high
+    idle_stop = [('con', 0x202c | high), ('disable', 1)]
+    stopped = steps[:2] == idle_stop
     clock = 0 if stopped else 0x400
-    expected = [('con', 0x202c), ('disable', 1)] * stopped + [
-        ('disable', 0), ('con', 0x2c | clock), ('con', 0x0c | clock), ('con', 0x0c), ('con', 8),
-        ('WRITE', 0), ('con', 0), ('disable', 1)]
+    expected = (idle_stop if stopped else []) + [
+        ('disable', 0), ('con', 0x2c | clock | high), ('con', 0x0c | clock | high),
+        ('con', 0x0c | clock), ('con', 0x0c), ('con', 8), ('WRITE', 0), ('con', 0), ('disable', 1)]
     if steps != expected or tail[-1:] != [('READ', 0)]:
         failures.append(f'incomplete SIM shutdown before reset: {tail[-12:]}')
     else:

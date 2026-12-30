@@ -390,12 +390,14 @@ const struct fw89_screen_def music_songs_def = {.id = "songs",
 static void queue_row(fw89_screen *s, unsigned i, struct fw89_row *r) {
 	struct music *m = music_of(s);
 	struct fw89_song song;
-	fw89_media_song(id_at(FW89_MV_QUEUE, FW89_MEDIA_NONE, i), &song);
-	snprintf(row_label, sizeof(row_label), "%s", song.title);
-	snprintf(row_sub, sizeof(row_sub), "%s", music_or(song.artist, "music.unknown_artist"));
-	r->label = row_label;
-	r->sub = row_sub;
-	r->flags = FW89_ROW_DATA | FW89_ROW_DATA2;
+	if (fw89_media_song(id_at(FW89_MV_QUEUE, FW89_MEDIA_NONE, i), &song) == 0) {
+		snprintf(row_label, sizeof(row_label), "%s", song.title);
+		snprintf(row_sub, sizeof(row_sub), "%s", music_or(song.artist, "music.unknown_artist"));
+		r->label = row_label;
+		r->sub = row_sub;
+		r->flags = FW89_ROW_DATA | FW89_ROW_DATA2;
+	} else
+		r->label = fw89_tr("ui.unavailable");
 	if (i == m->now.pos) {
 		r->icon = FW89_ICON_PLAY | FW89_ICON_FILL;
 		r->flags |= FW89_ROW_ACCENT;

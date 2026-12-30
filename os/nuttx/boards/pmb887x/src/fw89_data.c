@@ -10,7 +10,7 @@
  * Only an entirely erased region may be formatted automatically.
  *
  * A RAM-boot image (CONFIG_FW89_RAMBOOT) mounts the phone's own partitions where the stock
- * firmware keeps them, read-write on the phone's flash (D38 amended 2026-12-11): the board file's
+ * firmware keeps them, read-write on the phone's flash (D38): the board file's
  * [[stock_ffs]], /data FFS_0, /cache FFS_1 and /config FFS_2. Nothing is formatted; a partition
  * that is not there mounts empty and read-only. The NOR driver programs and erases those volumes'
  * blocks and nothing else (hal/cfi.h); a volume that shares a read-while-write partition with
@@ -50,6 +50,7 @@
 
 #include <platform/sgold_storage.h>
 
+#include "fw89_cfi.h"
 #include "fw89_data.h"
 #include "fw89_disk_resize.h"
 #include "fw89_storage_cut.h"
@@ -82,24 +83,6 @@ static enum flashmap_layout g_layout;
 #endif
 /* The flash isn't one FW89 can write. The volumes mount read-only. */
 static bool g_readonly;
-
-static int to_errno(int err) {
-	switch (err) {
-		case 0:
-			return 0;
-		case HAL_CFI_ERR_PARAM:
-			return -EINVAL;
-		case HAL_CFI_ERR_LOCKED:
-		case HAL_CFI_ERR_REFUSED:
-			return -EACCES;
-		case HAL_CFI_ERR_TIMEOUT:
-			return -ETIMEDOUT;
-		case HAL_CFI_ERR_BUSY:
-			return -EBUSY;
-		default:
-			return -EIO;
-	}
-}
 
 /* Deny bulk access to the gaps and tail outside the stock partition table. */
 static bool writable(uint32_t off, size_t len) {
@@ -189,7 +172,7 @@ static int data_erase(struct mtd_dev_s *dev, off_t startblock, size_t nblocks) {
 	}
 	if (err)
 		syslog(LOG_ERR, "data: erase of block %ld: %s\n", (long)startblock, hal_cfi_strerror(err));
-	return err ? to_errno(err) : (int)nblocks;
+	return err ? fw89_cfi_errno(err) : (int)nblocks;
 }
 
 /* An erase block that reads all FF and that the chip's blank check finds completely erased: 1;
@@ -209,28 +192,35 @@ static int data_blank(struct mtd_dev_s *dev, off_t block) {
 	return r == 1;
 }
 
+/* Check in blocks before converting either operand to a byte offset. */
+static bool valid_blocks(const struct flashmap_data *map, off_t start, size_t count) {
+	size_t units = map->size / DATA_PROG;
+	return start >= 0 && start <= (off_t)units && count <= units - (size_t)start;
+}
+
 static ssize_t data_bread(struct mtd_dev_s *dev, off_t startblock, size_t nblocks, uint8_t *buf) {
 	struct data_mtd *d = (struct data_mtd *)dev;
 
+	if (!valid_blocks(flashmap_data(), startblock, nblocks))
+		return -EINVAL;
 	int err = copy(d, (uint32_t)startblock * DATA_PROG, buf, nblocks * DATA_PROG);
-	return err ? to_errno(err) : (ssize_t)nblocks;
+	return err ? fw89_cfi_errno(err) : (ssize_t)nblocks;
 }
 
 static ssize_t data_bwrite(
         struct mtd_dev_s *dev, off_t startblock, size_t nblocks, const uint8_t *buf) {
 	struct data_mtd *d = (struct data_mtd *)dev;
 	const struct flashmap_data *map = flashmap_data();
+	if (!valid_blocks(map, startblock, nblocks))
+		return -EINVAL;
 	uint32_t off = (uint32_t)startblock * DATA_PROG;
 	size_t len = nblocks * DATA_PROG;
 	int err = 0;
 
-	size_t units = map->size / DATA_PROG;
-	if (startblock < 0 || startblock > (off_t)units || nblocks > units - startblock)
-		return -EINVAL;
 	if (!writable(off, len))
 		return -EROFS;
 	if ((g_seq & 1) && flashmap_program_beside(off, buf, len, &err))
-		return err ? to_errno(err) : (ssize_t)nblocks;
+		return err ? fw89_cfi_errno(err) : (ssize_t)nblocks;
 	take(d);
 	while (len && !err) {
 		uint32_t room = map->block - off % map->block;
@@ -249,14 +239,14 @@ static ssize_t data_bwrite(
 		syslog(LOG_ERR, "data: program before 0x%lx: %s (phase %u, SR 0x%04x after %lu us)\n",
 		        (unsigned long)off, hal_cfi_strerror(err), phase, sr, (unsigned long)us);
 	}
-	return err ? to_errno(err) : (ssize_t)nblocks;
+	return err ? fw89_cfi_errno(err) : (ssize_t)nblocks;
 }
 
 static ssize_t data_read(struct mtd_dev_s *dev, off_t offset, size_t nbytes, uint8_t *buf) {
 	struct data_mtd *d = (struct data_mtd *)dev;
 
 	int err = copy(d, (uint32_t)offset, buf, nbytes);
-	return err ? to_errno(err) : (ssize_t)nbytes;
+	return err ? fw89_cfi_errno(err) : (ssize_t)nbytes;
 }
 
 static int data_ioctl(struct mtd_dev_s *dev, int cmd, unsigned long arg) {
@@ -573,7 +563,7 @@ static int set_border(uint32_t border) {
 		return 0;
 	if (border > was)
 		protect_again(was, border - was);
-	return to_errno(flashmap_move_border(border));
+	return fw89_cfi_errno(flashmap_move_border(border));
 }
 
 /* The first COUNT volumes back, after nothing was changed. */

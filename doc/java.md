@@ -413,7 +413,7 @@ holds a large buffer of the run's.
 
 ### MIDlet heap on the S66
 
-The SGOLD phones have 8 MiB of SDRAM, and a RAM boot takes 3.3 MiB of it. There the native reserve
+On SGOLD phones with 8 MiB of SDRAM, a RAM boot takes 3.3 MiB of it. There the native reserve
 is 1 MiB. The smallest heap, on every phone, comes from the stock S66, whose VM has a 1500 KiB heap:
 its `HeapCapacity` variable (0xA8725668, named in the VM's option table) holds 0x177000 after boot
 (read in the emulator).
@@ -866,7 +866,8 @@ is written again is expensive for it.
 The ARM926EJ-S can run bytecode in hardware (Jazelle DBX), and the stock's VM does
 ([hw/stock-java.md](hw/stock-java.md) facts 1-6). FW89 has a back end for it, **off by default**
 until it has been run on a phone ([D82](decisions.md)). It is never used on the SGOLD phones, whose
-stocks run Java in software too (fact 19). The emulator has no Jazelle ([emu-gaps](emu-gaps/2026-12-11-no-jazelle.md)).
+stocks run Java in software too (fact 19). The SGOLD2 emulator runs Jazelle bytecode and is used for
+the handler self-test, probes and an opt-in CLDC run.
 
 **Confirmed on the owner's S75** (facts 15 and 16): the probe's bytecodes ran in hardware, the
 configuration was asked for once and kept, local 0 is loaded from memory, and longs are low word
@@ -889,9 +890,9 @@ stock's software path in memory timing (2223) is close to its phone's 2500.
 3. **The special handlers** (`hal/src/jazelle/jazelle_handlers.S`, `hal/jazelle_vm.h`): +0x400 null
    and +0x404 bounds go to phoneME's throwers. +0x410 (configuration invalid) writes the stock's
    configuration (JMCR, c3 = 0x1200, c0 = 0; fact 5) and enters again. +0x40C (JE clear) goes on in
-   software. 0xFE outside the spill, 0xFF, +0x408 and +0x414 are the VM's fatal error. Before going
-   on in software each puts the stack words the hardware still holds into memory the stock's way
-   (fact 6) and clears r5's low bits.
+   software. Table entries 0xFE outside the spill, 0xFF, +0x408 and +0x414 go to the VM's fatal
+   error. Before going on in software each puts the stack words the hardware still holds into
+   memory the stock's way (fact 6) and clears r5's low bits.
 4. **Interrupts and time slices:** nothing is masked while `BXJ` runs. NuttX's exception return
    restores the J bit and `lr`. Jazelle never checks the VM's tick, so the tick also clears JE
    (`jazelle_vm_preempt()`): the thread leaves through +0x40C and sees the tick at the next branch.
@@ -919,10 +920,15 @@ collections hit interpreted frames, which is why `check.sh` also runs the Java t
 | `probe` | JIDR, JOSCR and JMCR |
 | `run [HEX...]` | runs bytecodes through `BXJ` with interrupts masked (default `1a 06 60 fe`: iload_0, iconst_3, iadd, impdep1), locals 0x10 to 0x40, and prints how they came back |
 | `tests` | the back end's assumptions, each with the answer it expects: r4 as local 0's copy, the word order of longs, array access, the stack at null and bounds exits |
-| `scan [all]` | every opcode once: hardware, software handler or special exit |
+| `scan [all]` | hardware, software handler or special exit for each opcode, excluding the 0xFE probe terminator and 0xFF breakpoint |
 | `preempt [je\|cv\|code]` | a loop through `BXJ` with interrupts on, ended from another thread |
 | `selftest` | the handlers entered directly. Without Jazelle the configuration is skipped and the spill must fail |
 | `on`, `off`, `status` | the switch for the next runs, and how the last one went |
+
+The Jazelle debugger breakpoint (`0xFF`) raises a prefetch abort outside debug halt mode. The console
+probe can trigger it explicitly with `fw89 java jazelle run ff`.
+[ARM9EJ-S Technical Reference Manual, §§2.9.10 and 6.10.3](https://documentation-service.arm.com/static/5e8e476f88295d1e18d3aecb)
+· [libjz opcode table](https://github.com/SonoSooS/libjz/wiki/Java-instruction-set)
 
 ### Repeated garbage collection requests
 
@@ -1038,7 +1044,7 @@ off. The test leaves out parsing "NaN" and "Infinity", which CLDC's parser refus
 ## Building and running
 
 What the build needs (JDK 8, the 32-bit host compilers), `FW89_PHONEME_PREBUILT` and
-`phoneme.failed` are in [development.md](development.md), "Java (in every image)". phoneME's
+`phoneme.failed` are in [development.md](development.md), "Java". phoneME's
 generators are 32-bit host programs and must be built with `-O0`.
 
 ```sh
@@ -1088,7 +1094,7 @@ there, or a jar right in it; at most 512 on the phone and as many on the card.
   card that has no programs. A card that is only put in is left as it is. No stock folder is made.
 
 **A jar anywhere** runs from Files as the list would run it. Its path is too long for a bus message,
-so the SDK stages it and javad takes it with the request (`JAVA_REQ_PATH`). A name over 39 bytes
+so the SDK stages it and javad takes it using the ID in the launch request. A name over 39 bytes
 with its `.jar`, a path over 255 or one with `;` (the class path's separator) can't run in place:
 Files offers to install the jar and its `.jad` into a folder in `/data/Java`, named after the
 `.jad`'s `MIDlet-Name` or else the jar. The folder's name is cut to 33 bytes, the jar's to 39.

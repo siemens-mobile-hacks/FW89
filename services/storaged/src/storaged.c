@@ -250,6 +250,7 @@ static void card_release(void *ctx) {
 
 void usb_card_open(struct usb_disk *disk) {
 	pthread_mutex_lock(&g_lock);
+	disk->writable = false;
 	if (g_format.busy) {
 		/* An empty slot for the PC until usb_card_changed. */
 		usb_generation = g_card.generation - 1;
@@ -270,7 +271,13 @@ void usb_card_open(struct usb_disk *disk) {
 				say("USB card read-only: unmount %d", err);
 				usb_card_busy();
 			}
-			disk->writable = !err;
+			if (!err) {
+				struct sd_info info;
+				sd_get_info(&info);
+				disk->writable = !info.write_protected;
+				if (info.write_protected)
+					say("USB card read-only: write-protected");
+			}
 		}
 	}
 	pthread_mutex_unlock(&g_lock);

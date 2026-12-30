@@ -9,7 +9,7 @@ include(${CMAKE_CURRENT_SOURCE_DIR}/ui.cmake)
 fw89_ui_lvgl(fw89_lvgl)
 
 set(gen "${CMAKE_CURRENT_BINARY_DIR}/gen")
-# RAM-boot payloads leave the CJK scripts out of the fonts (D66's owner amendment).
+# RAM-boot payloads leave the CJK scripts out of the fonts (D66).
 if(FW89_RAMBOOT)
 	fw89_ui_generate("${gen}" ${FW89_BOARD} RAMBOOT)
 elseif(FW89_CJK_PACKAGE)

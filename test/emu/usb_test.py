@@ -612,13 +612,24 @@ def run(a, flash, card):
             return
         emu.monitor(a.name, connector + 'usb-cable')
         pos = phone.wait(0, 'usb: pull-up requested').end()
-        phase = '1120080b' if a.board in ('s75', 's68', 'c81') else '22000012' if a.board in SGOLD else '2220080b'
-        cfg = 1 if a.board in SGOLD else 3
-        assert re.search(rf'usb: clock .* con0={phase} .* clc=100 ctrl=1 cfg={cfg}', phone.serial()[:pos])
+        serial = phone.serial()[:pos]
+        clock = re.search(r'usb: clock osc=([0-9a-f]+) con0=([0-9a-f]+) con2=([0-9a-f]+) '
+                          r'clc=([0-9a-f]+) ctrl=([0-9a-f]+) cfg=([0-9a-f]+)\b', serial)
+        assert clock, 'missing USB clock diagnostic before pull-up'
+        osc, con0, con2, clc, ctrl, cfg = (int(value, 16) for value in clock.groups())
+        assert (clc, ctrl, cfg) == (0x100, 1, 1 if a.board in SGOLD else 3), clock[0]
+        if a.board in SGOLD:
+            # USB sets phase 4's divider, power and bypass bits, and the CLK48M mux (doc/hw/usb.md).
+            # The CPU governor programs its own phase 2 divider at 208 MHz.
+            assert con0 >> 24 == 0x22, clock[0]
+            assert osc & 0x1010 == 0x1010 and con2 & 0xc000 == 0x8000, clock[0]
+        else:
+            phase = 0x1120080b if a.board in ('s75', 's68', 'c81') else 0x2220080b
+            assert con0 == phase, clock[0]
         if a.board == 's75':
             # Bit 9 reads the live pin level in input mode.
             assert re.search(r'usb: serial=a300->500 rx=8[13]00 tx=[13]00 cts=8[13]00 rts=(?:20)?3\b',
-                             phone.serial()[:pos])
+                             serial)
         if ports:
             # The virtual serial host configures the device before looking
             # for a modem interface. Storage itself is tested over USB/IP.

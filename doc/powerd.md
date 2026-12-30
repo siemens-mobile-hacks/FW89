@@ -31,6 +31,7 @@ powerd writes no PMIC register itself:
 | `src/io.c` | powerd's threads' priority and its file writer (D127). |
 | `src/power_settings.c` | The keys and ranges of the three settings. |
 | `src/vibration.c` | The vibration requests and the thread that switches the motor. |
+| `src/sampler.c` | The battery thread collects charging samples and supplies complete cycles to both power services. |
 | `src/sgold_powerd.c`, `src/sgold_charge.c`, `src/sgold_low.c` | The SGOLD boards' powerd, its charging, and its low and empty tests (pure). |
 
 `fw89_main` calls `powerd_start()` after the bus check and before the DSP and the UI. It opens
@@ -522,8 +523,8 @@ stock's reduced mode after that phone's time and back when either ends
 `fw89_main` starts the UI right after powerd in every mode: `powerd_start()` has brought
 the display up for the backlight, so the boot screen is on from that point. In a normal start the
 DSP, audiod and mediad start under it; `ui_started()` then lets it close (after at least 1.5 s),
-and only then does `fw89_main` print `fw89_main: ui <ret>`, so tests that wait for that line
-still find every service running.
+and `fw89_main` prints `fw89_main: ui <ret>`. Telephony, USB and cable OBEX start after this
+line on a normal boot. Tests that need them must wait for the respective service.
 
 The charger start reason (`POWER_START_CHARGER`) is latched early in boot. If the cable is already
 absent when powerd samples it, powerd syncs and switches off with `charger-removed` before starting

@@ -1,7 +1,7 @@
 # S75 and S68 display variants
 
-How the stock S75 and S68 pick their panel driver, and the command sequences of the S75's PCF8882
-and LR38826A. From Ghidra S75v47 and S68v52, ARM little endian. Values are hexadecimal except times,
+How the stock S75 and S68 pick their panel driver, and the command sequences of the S75's panels.
+From Ghidra S75v47 and S68v52, ARM little endian. Values are hexadecimal except times,
 counts and coordinates. See [display facts 39–41](display.md) and [W2182 facts 38 and 42](w2182.md)
 for detection and the v40 bus trace.
 
@@ -25,6 +25,39 @@ for detection and the v40 bus trace.
   See [S68 facts 5–11](board-s68.md). Its single and dual flash layouts
   use this same selection. The S68 stock's second table also names an EPSON
   L2F50126T at index 1 (A03E4DA8), which this selection never reaches.
+
+## W2182 frame transport
+
+With the PCF8882 selected, the v40 stock trace writes panel commands through the pin bypass.
+Between those sessions, v40 sends frame rows through the W2182 host interface at
+A03F1230–A03F12D8. With the SSD1286 selected, the v47 stock trace stays in pin bypass after
+set-up and draws frames directly through the DIF. FW89 uses pin bypass for frames on all three
+panels, with the RGB565 byte order and polarity of each panel. See
+[W2182 facts 40, 42 and 64–65](w2182.md) for the two traces.
+
+## SSD1286 power modes
+
+The first panel descriptor at A041C910 uses A031CABC to prepare its command lists. A031CAEC
+calls A031C034, which builds the sleep-in list `07=0000, 10=1F93` with no delay entries.
+A031CAF0 calls A031C0A8, which builds a normal-mode list that clears the sleep bit in register
+10 and restores the rest of the panel state. Its register order matches the direct-DIF normal
+mode below, using `03=4830` and ending with GRAM command 22.
+
+A02B0728 dispatches the mode argument through descriptor slot +0x48. The SSD1286's pointer at
+A041C958 leads to A031CFB8. Mode 0 branches at A031CFCC to A031D274–A031D464, which clears the
+reduced-mode state and restores the normal panel registers.
+
+| Registers | Values |
+|---|---|
+| 00, 10, 11, 28 | 0001, 1F92, 0014, 0006 |
+| 00, 10, 11, 02, 12 | 0001, 1F92, 0014, 0000, 040B |
+| 03, 01, 07 | 6830 in RGB565 mode (A031D358–A031D370), 31AF, 0033 |
+| 42, 21, 44, 45 | AF00, 0000, 8300, AF00 |
+| 2C, 29, 13, 2D | 3000, 0000, 3000, 310F |
+
+This branch contains no explicit delay, hardware reset or pixel fill. FW89 uses it for wake-up,
+with register 03 keeping the configured mirror mode. The fake DIF bus in `platform.test_ssd1286`
+checks the sleep and wake sequences.
 
 ## PCF8882
 

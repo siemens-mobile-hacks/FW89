@@ -837,7 +837,7 @@ and output stay with the screen while another app is in front.
 | `equalizer` | Curve of the focused preset over 60 Hz–14 kHz; radio list Flat, Bass, Treble, Vocal, Rock, Pop, Jazz, Classical | Moving previews; centre keeps; Back restores |
 | `song-info` | Label/value rows: title, artist, album, year, genre, track, length, format, tag type, cover source, file path, size, as they were when it was opened | Up/Down scroll; long values scroll sideways |
 | `library` | All songs, Artists, Albums, Genres, Folders, Playlists, Queue, each with a count | centre or 1–7 |
-| `artists`, `albums`, `album`, `genres`, `folders`, `playlists`, `all-songs` | Lists: artists with album and song counts; albums with cover thumbs, artist and year; album tracks with numbers and lengths; genres with counts; folders with paths; playlists; all songs with artist and length. When the library changes, an open list stays with its artist, album, genre, folder or playlist; it is empty while the library doesn't have it | Centre plays from the focused song (the list becomes the queue). Left softkey on songs: Play, Play next, Song info |
+| `artists`, `albums`, `album`, `genres`, `folders`, `playlists`, `all-songs` | Lists: artists with album and song counts; albums with cover thumbs, artist and year; album tracks with numbers and lengths; genres with counts; folders with paths; playlists; all songs with artist and length. When the library changes, an open list stays with its artist, album, genre, folder or playlist; it is empty while the library doesn't have it | Centre plays from the focused song (the list becomes the queue). Left softkey on songs: Play, Play next, Add to queue, Song info |
 | `queue` | Numbered queue, the current song marked with a play icon in the accent colour | Centre plays the song. Left softkey: Remove from queue, Clear queue |
 | `library-empty` | Empty state: "No music yet. Copy songs to the Music folder on the phone or the memory card" | – |
 
@@ -1190,11 +1190,12 @@ without T9. The keys give the stock's results ([stock-t9.md](stock-t9.md)).
 
 `fw89_folder_pick` (`ui/sdk/folder_pick.c`) is the SDK's screen for choosing a folder,
 for any app: Settings → Storage → Screenshots and the Camera's *Save location* use it. Files'
-own copy-to picker is another (it walks Cache, Config and the read-only volumes' rules too).
+copy destination picker offers Phone and Memory card. Files can also browse Cache and Config
+as sources.
 
 | Id | Screen | Keys |
 |---|---|---|
-| `folder-pick` | The caller's title; the path line (*Choose a drive*, or the folder as *Phone/A/B*). Drives: an optional reset row (*Default*, with what it means below it), Phone with its free space, Memory card while one is in. A folder: *Up one level*, *New folder* (if the caller offers it), its sub-folders by name (hidden ones left out). It opens in the folder in use; one that is missing opens at what is left of it | Centre/Right: open; Left: up. Left softkey (in a folder): *Select*, this folder. Right softkey: Cancel. *New folder* opens the multi-tap editor (FAT names; the phone's name limit); the new folder opens, ready to be chosen. A card put in or taken out shows at once, and the picker leaves the folder of a card that went for the drives. A folder removed meanwhile: back to the nearest one left when the list is next made |
+| `folder-pick` | The caller's title; the path line (*Choose a drive*, or the folder as *Phone/A/B*). Drives: an optional reset row (*Default*, with what it means below it), Phone with its free space, Memory card while one is in. A folder: *Up one level*, *New folder* (if the caller offers it), its sub-folders by name (hidden ones left out). It opens in the folder in use; one that is missing opens at what is left of it | Centre opens a drive or folder. Right opens a folder within a drive. Left goes up. Left softkey (in a folder): *Select*, this folder. Right softkey: Cancel. *New folder* opens the multi-tap editor (FAT names; the phone's name limit); the new folder opens, ready to be chosen. A card put in or taken out shows at once, and the picker leaves the folder of a card that went for the drives. A folder removed meanwhile: back to the nearest one left when the list is next made |
 
 `fw89_file_pick` is the same screen for choosing a file: the files come after the
 folders, with the icon of their kind, and Centre or Right on one chooses it. There is no *Select*,
@@ -1369,7 +1370,7 @@ is left alone: its defaults apply and changes to it are refused until the next s
 | `bt-incoming`, `bt-paired` | A device's request to connect or pair, with the PIN (1–16 digits, shown as typed), and the result; over whatever is on screen | centre confirms, Clear erases a digit, END rejects |
 | `phone` | *SIM and network* (`apps/settings/phone.c`, `network.c`): Network ›, Access point ›, Answer automatically (toggle, off by default: a wired headset answers after 11 s of ringing), SIM codes ›, Fixed dialling ›; [below](#sim-and-network) | centre opens or toggles; 1–5 |
 | `settings-scrolled` | The same list scrolled to the end (scroll bar and counter) | – |
-| `sound` | Profile ›, Ringtone › and Message tone › ([Sound profiles](#sound-profiles)), Media volume and Tones (15-step bars), Key clicks (toggle), Equalizer › (the presets, as in Music), Pause on unplug (toggle). The volume keys change Media from anywhere | Up/Down choose, Left/Right change, centre toggles |
+| `sound` | Profile ›, Ringtone › and Message tone › ([Sound profiles](#sound-profiles)), Call vibration, Message vibration, Media volume and Tones (15-step bars), Key clicks (toggle), Equalizer › (the presets, as in Music), Pause on unplug (toggle). The volume keys change Media from anywhere | Up/Down choose, Left/Right change, centre toggles |
 | `display` | Brightness and Backlight | Left/Right adjusts brightness. Centre opens Backlight |
 | `appearance` | [Color scheme](themes.md), [Icons](icon-packs.md), Fonts, Wallpaper, Status bar, Idle widgets, 3×3 menu and Task Switcher | Centre opens a page, restores the scheme's wallpaper or toggles 3×3 |
 | `status-bar` | CPU Freq and %, Free RAM and Battery % ([status bar](#status-bar)) | Centre toggles a reading or opens Battery % |
@@ -1857,7 +1858,9 @@ the title, the appointment's day and time (or *Birthday* with the date of birth)
 
 `ui/sdk/reminder.c` does this, beside the alarms and with their clock and RTC alarm. Calendar hands its
 appointments over with `fw89_reminders_set` (`calendar.reminders`); the birthdays are looked up in the
-contacts. `calendar.reminded` holds what is snoozed or waits. Neither names nor titles go into the log.
+contacts. `calendar.reminded` holds what is snoozed or waits. After a power cut, the UI recovers a
+complete temporary copy of either file. New appointment lists end with a record count so an interrupted
+write cannot look like a shorter list. Older saved lists still load. Neither names nor titles go into the log.
 Tests: `test/ui/reminder.walk`, `test/host/ui/test_reminder_time.c`, `test_alarm_restart.c`,
 `test/emu/reminder_test.py`.
 

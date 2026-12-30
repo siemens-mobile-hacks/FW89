@@ -9,6 +9,7 @@
 #include <ucontext.h>
 
 #include "powerd.c"
+#include "sampler.c"
 
 #include "../lib/check.h"
 
@@ -290,7 +291,7 @@ static void phone(int ocv, int drop, bool call) {
 	power_battery_profile(&prof);
 	gauge_init(&P.gauge, &prof);
 	struct policy_cfg cfg = {.brightness = 10};
-	policy_init(&P.pol, &cfg, now_ms());
+	policy_init(&P.pol, &cfg, powerd_now_ms());
 	charge_init(&P.chg);
 	use_cutoffs((struct power_battery_cutoffs){prof.cutoff_mv, prof.adapt.loaded_mv});
 }
@@ -298,7 +299,7 @@ static void phone(int ocv, int drop, bool call) {
 /* n ticks of 5 s, the battery falling by mv in each. */
 static void ticks(int n, int mv) {
 	for (int i = 0; i < n; i++) {
-		uint32_t now = now_ms();
+		uint32_t now = powerd_now_ms();
 		sample(now);
 		apply(policy_tick(&P.pol, now), now);
 		T.ocv -= mv;

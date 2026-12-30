@@ -212,8 +212,10 @@ int main(void) {
 	assert(!sms_book_get(7, &m) && !m.unread);
 	strcpy(m.text, "a^{}[]");
 	m.id = 2;
-	assert(sms_book_insert(&m) == 5);
-	assert(!sms_dat_encode(original.slots[5], &m));
+	uint8_t incoming[SMS_DAT_RECORD];
+	assert(!sms_dat_encode(incoming, &m));
+	assert(sms_book_receive(&m, incoming, NULL) == 5);
+	memcpy(original.slots[5], incoming, sizeof(incoming));
 	unchanged(&original);
 	assert(!sms_book_change(7, true, false, 0));
 	sms_dat_clear(original.slots[1]);
@@ -224,7 +226,7 @@ int main(void) {
 	unchanged(&original);
 	original.slots[70][10] = 42;
 	store(&original);
-	assert(sms_book_insert(&m) == -ESTALE);
+	assert(sms_book_receive(&m, incoming, NULL) == -ESTALE);
 	unchanged(&original);
 	original.reserved[1] = 1;
 	store(&original);

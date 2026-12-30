@@ -113,10 +113,6 @@ void obex_build_hdr_u32(struct obex_builder *b, uint8_t id, uint32_t v) {
 	obex_build_bytes(b, be, 4);
 }
 
-size_t obex_build_room(const struct obex_builder *b) {
-	return b->overflow || b->cap - b->len < 3 ? 0 : b->cap - b->len - 3;
-}
-
 size_t obex_build_end(struct obex_builder *b) {
 	if (b->overflow || b->len > 0xFFFF)
 		return 0;

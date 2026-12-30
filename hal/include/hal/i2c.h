@@ -13,7 +13,6 @@ int hal_i2c_init(void);
 
 /* addr is the 7-bit address. Return 0, -EIO on NACK or bus error, -ETIMEDOUT. */
 int hal_i2c_write(uint8_t addr, const uint8_t *data, size_t n);
-int hal_i2c_read(uint8_t addr, uint8_t *data, size_t n);
 /* Writes reg, then reads n bytes. */
 int hal_i2c_read_reg(uint8_t addr, uint8_t reg, uint8_t *data, size_t n);
 int hal_i2c_write_reg(uint8_t addr, uint8_t reg, uint8_t value);
