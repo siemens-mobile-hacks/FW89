@@ -9,8 +9,8 @@
 #include <hal/stm.h>
 #include <pmb887x.h>
 
-#include "../lib/check.h"
-#include "fake/fake_adc.h"
+#include "../../lib/check.h"
+#include "fake_adc.h"
 
 const struct fw89_board *fw89_board(void) {
 	static const struct fw89_board board = {.eelite = 1};

@@ -12,8 +12,8 @@
 #include <hal/os.h>
 #include <pmb887x.h>
 
-#include "../lib/check.h"
-#include "fake/fake_adc.h"
+#include "../../lib/check.h"
+#include "fake_adc.h"
 
 static uint64_t now_us;
 /* The hal_time_us() call that comes back past the deadline, the conversion done meanwhile. */

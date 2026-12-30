@@ -39,7 +39,7 @@ target_link_options(test_imgcheck PRIVATE ${FW89_HAL_SANITIZE})
 add_test(NAME hal.test_imgcheck COMMAND test_imgcheck)
 
 # hal/adc (hal/src/adc/adc.c) on fake/pmb887x.h's register file: the conversion wait.
-add_executable(test_adc test_adc.c fake/fake_adc.c "${FW89_ROOT}/hal/src/adc/adc.c")
+add_executable(test_adc fake/test_adc.c fake/fake_adc.c "${FW89_ROOT}/hal/src/adc/adc.c")
 set_target_properties(test_adc PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
 target_include_directories(test_adc PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/fake"
 	"${FW89_ROOT}/hal/include" "${FW89_ROOT}/third_party/bsp/lib/gen")
@@ -240,7 +240,7 @@ target_link_options(test_charge_tick PRIVATE ${FW89_HAL_SANITIZE})
 add_test(NAME hal.test_charge_tick COMMAND test_charge_tick)
 
 # The SGOLD ADC's bandgap is shared with other analog users (doc/hw/sgold-s66-power.md).
-add_executable(test_sgold_adc test_sgold_adc.c fake/fake_adc.c
+add_executable(test_sgold_adc fake/test_sgold_adc.c fake/fake_adc.c
 	"${FW89_ROOT}/hal/src/adc/sgold_adc.c")
 set_target_properties(test_sgold_adc PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
 target_include_directories(test_sgold_adc PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/gen-el71"
