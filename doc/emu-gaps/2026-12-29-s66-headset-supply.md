@@ -73,6 +73,9 @@ python3 test/emu/playback_test.py --board s75 --no-build --kinds mp3,wav,flac \
 
 - S66 `sgold-bluetooth-speaker` misses the headset tone. The stock-script comparison in
   `test/emu/sgold_headset.py` verifies the DSP and PMIC routing.
+- EL71 and S75 `bluetooth-speaker` each capture 2.0 s of the first 750 Hz tone and none of
+  the 1,000 Hz headset tone. The final 1,250 Hz loudspeaker tone returns for 1.8 s and 2.1 s,
+  respectively, measured in the same 100 ms windows as `check_speaker_wav`.
 - EL71 `dsp`, `audiod` and `player` lack the expected headset capture.
 - EL71 and S75 `playback-controls` fail their audio comparisons during the headset portions.
 - EL71 `video`, `video-yuv`, `video-aac`, `video-fir` and `dsp-bench` all plug the stereo headset
