@@ -219,146 +219,6 @@ int bus_unsubscribe(struct bus *b, enum bus_topic topic) {
 	return set_sub(b, topic, false);
 }
 
-/* Sends without blocking to dst's main or reply queue. Called with b->lock held. */
-static int deliver_locked(
-        struct bus *b, unsigned dst, int which, const struct bus_msg *m, size_t len,
-        const struct bus_msg *req) {
-	struct dst *d = &b->dst[dst][which];
-	uint32_t inc;
-	bool up;
-
-	pthread_mutex_lock(&g.lock);
-	up = (g.open_mask >> dst) & 1;
-	inc = g.incarnation[dst];
-	if (!up || (req && req->h.instance != (uint16_t)inc)) {
-		pthread_mutex_unlock(&g.lock);
-		return -ENOENT;
-	}
-	/* Pin the queue name until open. A close/reopen after that cannot redirect the send. */
-	if (d->open && d->incarnation != inc) {
-		mq_close(d->q);
-		d->open = false;
-	}
-	if (!d->open) {
-		char name[QNAME_MAX];
-		make_name(name, dst, which);
-		d->q = mq_open(name, O_WRONLY | O_NONBLOCK);
-		if (d->q == (mqd_t)-1) {
-			int err = errno;
-			pthread_mutex_unlock(&g.lock);
-			return -err;
-		}
-		d->open = true;
-		d->incarnation = inc;
-	}
-	pthread_mutex_unlock(&g.lock);
-	if (mq_send(d->q, (const char *)m, sizeof(m->h) + len, 0) < 0)
-		return errno == EAGAIN ? -EAGAIN : -errno;
-	b->stats.sent++;
-	return 0;
-}
-
-static int deliver(struct bus *b, unsigned dst, int which, const struct bus_msg *m,
-        size_t len, const struct bus_msg *req) {
-	pthread_mutex_lock(&b->lock);
-	int r = deliver_locked(b, dst, which, m, len, req);
-	pthread_mutex_unlock(&b->lock);
-	return r;
-}
-
-static int build(struct bus *b, struct bus_msg *m, uint16_t type, uint8_t kind, const void *data,
-        size_t len) {
-	if (len > BUS_PAYLOAD_MAX || (len && !data))
-		return -EMSGSIZE;
-	memset(&m->h, 0, sizeof(m->h));
-	m->h.type = type;
-	m->h.sender = b->ep;
-	m->h.kind = kind;
-	if (kind == BUS_K_REQUEST || kind == BUS_K_CALL) {
-		pthread_mutex_lock(&b->lock);
-		m->h.seq = ++b->seq;
-		m->h.instance = b->instance;
-		pthread_mutex_unlock(&b->lock);
-	}
-	if (len)
-		memcpy(m->data, data, len);
-	return 0;
-}
-
-static bool valid_dst(unsigned dst) {
-	return dst < BUS_EP_MAX && queue_name(dst);
-}
-
-int bus_send(struct bus *b, enum bus_endpoint dst, uint16_t type, const void *data, size_t len) {
-	struct bus_msg m;
-	int r;
-
-	if (!valid_dst(dst))
-		return -EINVAL;
-	r = build(b, &m, type, BUS_K_SEND, data, len);
-	return r ? r : deliver(b, dst, Q_MAIN, &m, len, NULL);
-}
-
-int bus_request(struct bus *b, enum bus_endpoint dst, uint16_t type, const void *data, size_t len) {
-	struct bus_msg m;
-	int r;
-
-	if (!valid_dst(dst))
-		return -EINVAL;
-	r = build(b, &m, type, BUS_K_REQUEST, data, len);
-	if (!r)
-		r = deliver(b, dst, Q_MAIN, &m, len, NULL);
-	return r ? r : m.h.seq;
-}
-
-int bus_reply(struct bus *b, const struct bus_msg *req, int status, const void *data, size_t len) {
-	struct bus_msg m;
-	int r;
-
-	if (req->h.kind != BUS_K_REQUEST && req->h.kind != BUS_K_CALL)
-		return -EINVAL;
-	if (!valid_dst(req->h.sender))
-		return -EINVAL;
-	r = build(b, &m, req->h.type, BUS_K_REPLY, data, len);
-	if (r)
-		return r;
-	m.h.seq = req->h.seq;
-	m.h.status = (int16_t)status;
-	r = deliver(b, req->h.sender, req->h.kind == BUS_K_CALL ? Q_REPLY : Q_MAIN, &m, len, req);
-	if (r == -EAGAIN) {
-		pthread_mutex_lock(&b->lock);
-		b->stats.dropped++;
-		pthread_mutex_unlock(&b->lock);
-	}
-	return r;
-}
-
-int bus_publish(struct bus *b, enum bus_topic topic, uint16_t type, const void *data, size_t len) {
-	struct bus_msg m;
-	uint32_t subs;
-	int r, n = 0;
-
-	if ((unsigned)topic >= BUS_TOPIC_MAX)
-		return -EINVAL;
-	r = build(b, &m, type, BUS_K_EVENT, data, len);
-	if (r)
-		return r;
-	pthread_mutex_lock(&g.lock);
-	subs = g.subs[topic];
-	pthread_mutex_unlock(&g.lock);
-	pthread_mutex_lock(&b->lock);
-	for (unsigned d = 0; d < BUS_EP_MAX; d++) {
-		if (!((subs >> d) & 1))
-			continue;
-		if (deliver_locked(b, d, Q_MAIN, &m, len, NULL) == 0)
-			n++;
-		else
-			b->stats.dropped++;
-	}
-	pthread_mutex_unlock(&b->lock);
-	return n;
-}
-
 static int64_t mono_ms(void) {
 	struct timespec ts;
 
@@ -383,6 +243,170 @@ static struct timespec realtime_deadline(int64_t deadline) {
 	return ts;
 }
 
+static int lock_until(pthread_mutex_t *lock, int64_t deadline) {
+	if (deadline < 0)
+		return -pthread_mutex_lock(lock);
+	int r = pthread_mutex_trylock(lock);
+	if (r != EBUSY)
+		return -r;
+	while (mono_ms() < deadline) {
+		struct timespec ts = realtime_deadline(deadline);
+		r = pthread_mutex_timedlock(lock, &ts);
+		if (r != ETIMEDOUT)
+			return -r;
+	}
+	return -ETIMEDOUT;
+}
+
+/* Sends without blocking to dst's main or reply queue. Called with b->lock held. */
+static int deliver_locked(struct bus *b, unsigned dst, int which, const struct bus_msg *m,
+        size_t len, const struct bus_msg *req, int64_t deadline) {
+	struct dst *d = &b->dst[dst][which];
+	uint32_t inc;
+	bool up;
+
+	int r = lock_until(&g.lock, deadline);
+	if (r)
+		return r;
+	up = (g.open_mask >> dst) & 1;
+	inc = g.incarnation[dst];
+	if (!up || (req && req->h.instance != (uint16_t)inc)) {
+		pthread_mutex_unlock(&g.lock);
+		return -ENOENT;
+	}
+	/* Pin the queue name until open. A close/reopen after that cannot redirect the send. */
+	if (d->open && d->incarnation != inc) {
+		mq_close(d->q);
+		d->open = false;
+	}
+	if (!d->open) {
+		char name[QNAME_MAX];
+		make_name(name, dst, which);
+		d->q = mq_open(name, O_WRONLY | O_NONBLOCK);
+		if (d->q == (mqd_t)-1) {
+			int err = errno;
+			pthread_mutex_unlock(&g.lock);
+			return -err;
+		}
+		d->open = true;
+		d->incarnation = inc;
+	}
+	pthread_mutex_unlock(&g.lock);
+	/* Lock contention or opening a new writer may have used up the call's budget. */
+	if (deadline > 0 && mono_ms() >= deadline)
+		return -ETIMEDOUT;
+	if (mq_send(d->q, (const char *)m, sizeof(m->h) + len, 0) < 0)
+		return errno == EAGAIN ? -EAGAIN : -errno;
+	b->stats.sent++;
+	return 0;
+}
+
+static int deliver(struct bus *b, unsigned dst, int which, const struct bus_msg *m, size_t len,
+        const struct bus_msg *req, int64_t deadline) {
+	int r = lock_until(&b->lock, deadline);
+	if (r)
+		return r;
+	r = deliver_locked(b, dst, which, m, len, req, deadline);
+	pthread_mutex_unlock(&b->lock);
+	return r;
+}
+
+static int build(struct bus *b, struct bus_msg *m, uint16_t type, uint8_t kind, const void *data,
+        size_t len, int64_t deadline) {
+	if (len > BUS_PAYLOAD_MAX || (len && !data))
+		return -EMSGSIZE;
+	memset(&m->h, 0, sizeof(m->h));
+	m->h.type = type;
+	m->h.sender = b->ep;
+	m->h.kind = kind;
+	if (kind == BUS_K_REQUEST || kind == BUS_K_CALL) {
+		int r = lock_until(&b->lock, deadline);
+		if (r)
+			return r;
+		m->h.seq = ++b->seq;
+		m->h.instance = b->instance;
+		pthread_mutex_unlock(&b->lock);
+	}
+	if (len)
+		memcpy(m->data, data, len);
+	return 0;
+}
+
+static bool valid_dst(unsigned dst) {
+	return dst < BUS_EP_MAX && queue_name(dst);
+}
+
+int bus_send(struct bus *b, enum bus_endpoint dst, uint16_t type, const void *data, size_t len) {
+	struct bus_msg m;
+	int r;
+
+	if (!valid_dst(dst))
+		return -EINVAL;
+	r = build(b, &m, type, BUS_K_SEND, data, len, BUS_FOREVER);
+	return r ? r : deliver(b, dst, Q_MAIN, &m, len, NULL, BUS_FOREVER);
+}
+
+int bus_request(struct bus *b, enum bus_endpoint dst, uint16_t type, const void *data, size_t len) {
+	struct bus_msg m;
+	int r;
+
+	if (!valid_dst(dst))
+		return -EINVAL;
+	r = build(b, &m, type, BUS_K_REQUEST, data, len, BUS_FOREVER);
+	if (!r)
+		r = deliver(b, dst, Q_MAIN, &m, len, NULL, BUS_FOREVER);
+	return r ? r : m.h.seq;
+}
+
+int bus_reply(struct bus *b, const struct bus_msg *req, int status, const void *data, size_t len) {
+	struct bus_msg m;
+	int r;
+
+	if (req->h.kind != BUS_K_REQUEST && req->h.kind != BUS_K_CALL)
+		return -EINVAL;
+	if (!valid_dst(req->h.sender))
+		return -EINVAL;
+	r = build(b, &m, req->h.type, BUS_K_REPLY, data, len, BUS_FOREVER);
+	if (r)
+		return r;
+	m.h.seq = req->h.seq;
+	m.h.status = (int16_t)status;
+	r = deliver(b, req->h.sender, req->h.kind == BUS_K_CALL ? Q_REPLY : Q_MAIN, &m, len, req,
+	        BUS_FOREVER);
+	if (r == -EAGAIN) {
+		pthread_mutex_lock(&b->lock);
+		b->stats.dropped++;
+		pthread_mutex_unlock(&b->lock);
+	}
+	return r;
+}
+
+int bus_publish(struct bus *b, enum bus_topic topic, uint16_t type, const void *data, size_t len) {
+	struct bus_msg m;
+	uint32_t subs;
+	int r, n = 0;
+
+	if ((unsigned)topic >= BUS_TOPIC_MAX)
+		return -EINVAL;
+	r = build(b, &m, type, BUS_K_EVENT, data, len, BUS_FOREVER);
+	if (r)
+		return r;
+	pthread_mutex_lock(&g.lock);
+	subs = g.subs[topic];
+	pthread_mutex_unlock(&g.lock);
+	pthread_mutex_lock(&b->lock);
+	for (unsigned d = 0; d < BUS_EP_MAX; d++) {
+		if (!((subs >> d) & 1))
+			continue;
+		if (deliver_locked(b, d, Q_MAIN, &m, len, NULL, BUS_FOREVER) == 0)
+			n++;
+		else
+			b->stats.dropped++;
+	}
+	pthread_mutex_unlock(&b->lock);
+	return n;
+}
+
 static ssize_t receive(mqd_t q, struct bus_msg *m, int64_t deadline) {
 	for (;;) {
 		ssize_t r;
@@ -403,7 +427,8 @@ static ssize_t receive(mqd_t q, struct bus_msg *m, int64_t deadline) {
 }
 
 static int64_t deadline_of(int timeout_ms) {
-	return timeout_ms < 0 ? -1 : mono_ms() + timeout_ms;
+	/* Zero permits one immediate attempt. Negative timeouts wait indefinitely. */
+	return timeout_ms <= 0 ? timeout_ms : mono_ms() + timeout_ms;
 }
 
 int bus_recv(struct bus *b, struct bus_msg *msg, int timeout_ms) {
@@ -442,7 +467,7 @@ int bus_pending(const struct bus *b) {
 static int send_call(
         struct bus *b, unsigned dst, const struct bus_msg *m, size_t len, int64_t deadline) {
 	for (;;) {
-		int r = deliver(b, dst, Q_MAIN, m, len, NULL);
+		int r = deliver(b, dst, Q_MAIN, m, len, NULL, deadline);
 		if (r != -EAGAIN)
 			return r;
 		if (deadline >= 0 && mono_ms() >= deadline)
@@ -453,23 +478,6 @@ static int send_call(
 	}
 }
 
-/* A synchronous caller owns the endpoint's reply queue until it is done. Waiting for
- * that ownership consumes the same timeout as sending and receiving. */
-static int lock_call(struct bus *b, int64_t deadline) {
-	if (deadline < 0)
-		return -pthread_mutex_lock(&b->call_lock);
-	int r = pthread_mutex_trylock(&b->call_lock);
-	if (r != EBUSY)
-		return -r;
-	while (mono_ms() < deadline) {
-		struct timespec ts = realtime_deadline(deadline);
-		r = pthread_mutex_timedlock(&b->call_lock, &ts);
-		if (r != ETIMEDOUT)
-			return -r;
-	}
-	return -ETIMEDOUT;
-}
-
 int bus_call(struct bus *b, enum bus_endpoint dst, uint16_t type, const void *data, size_t len,
         struct bus_msg *reply, int timeout_ms) {
 	int64_t deadline = deadline_of(timeout_ms);
@@ -478,17 +486,18 @@ int bus_call(struct bus *b, enum bus_endpoint dst, uint16_t type, const void *da
 
 	if (!valid_dst(dst))
 		return -EINVAL;
-	r = lock_call(b, deadline);
+	/* Ownership of the reply queue shares the deadline with delivery and receipt. */
+	r = lock_until(&b->call_lock, deadline);
 	if (r)
 		return r;
-	r = build(b, &m, type, BUS_K_CALL, data, len);
+	r = build(b, &m, type, BUS_K_CALL, data, len, deadline);
 	/* Late replies to calls that timed out would leave the answer no room, when the service runs
 	 * before this thread receives. A receive with a deadline that has passed would sleep until
 	 * NuttX's next tick, in every call. */
 	while (r == 0 && (mq_receive(b->rx_reply_nb, (char *)reply, BUS_MSG_SIZE, NULL) >= 0 ||
 	                         errno == EINTR)) {
 	}
-	if (r == 0 && timeout_ms > 0 && mono_ms() >= deadline)
+	if (r == 0 && deadline > 0 && mono_ms() >= deadline)
 		r = -ETIMEDOUT;
 	if (r == 0)
 		r = send_call(b, dst, &m, len, deadline);
