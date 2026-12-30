@@ -122,11 +122,12 @@ def main():
         if not send(f'fw89 apps dir {folder}', 'apps: OK dir'):
             return False
         prepared = mark()
+        # The previous MIDlet can leave a toast over Apps. Wait for the plain list to be shown.
         if not (send('fw89 apps wait', r'apps: (?:OK|FAIL) wait', 25)
                 and 'apps: OK wait' in since(prepared)
                 and send(f'fw89 j2me open {path}', 'SpinMIDlet: spinning', 30)
                 and send('fw89 app-open apps', 'app-open: OK')
-                and send('fw89 ui-state', r'ui-state: apps/apps keys \d+')
+                and send('fw89 ui-state', r'(?:ui-state:|ui: shown) apps/apps keys \d+')
                 and emu('key', name, keys['up'], keys['soft_left'])
                 and send('fw89 ui-state', r'ui-state: apps/apps\+sheet keys \d+')
                 and emu('key', name, keys['center'])

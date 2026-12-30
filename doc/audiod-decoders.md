@@ -82,10 +82,12 @@ to the quantizer. That avoids dropping
 audible bands on sharp attacks just to match a rate estimate. Changing the limit preserves the
 transform overlap. Recordings and the 128 kbit/s fallback keep the normal bit reservoir.
 
-The [driver](../platform/dsp/fir.c) shares the filter overlay with FIR, EQ and SBC. Replacing SBC
-invalidates its history cookie. Contention, a radio claim or an unsuccessful command leaves the
-original input for the ARM routine. The package loader binds optional callbacks for AMR-WB and
-AAC encoding on first open. Older packages run those routines on ARM. The debug setting
+The [driver](../platform/dsp/fir.c) shares the filter overlay with FIR, EQ and SBC. AMR pitch and
+SBC need only a program write when they alternate with valid SBC history. They share a command
+entry point and keep their coefficients in separate YRAM ranges. Contention, a radio claim or an
+unsuccessful command leaves the original input for the ARM routine. The package loader binds
+optional callbacks for AMR-WB and AAC encoding on first open. Older packages run those routines
+on ARM. The debug setting
 `audio.dsp_decoders = 0` disables both new filters. The `fw89 dsp-info` filters line counts
 completed NB and WB subframes and AAC correlation calls. The emulator tests
 `playback-filters-sbc` and `playback-filters-aac` check counter changes and decode the packets

@@ -3,7 +3,7 @@
 // Parameters: taps, history end, output count - 1, history start.
 .equ CODE 1E64
 .equ SHARED D380
-.equ COEFF F400
+.equ COEFF F560
 segment p {CODE}
 codec:
 	mov [r0++] a0
