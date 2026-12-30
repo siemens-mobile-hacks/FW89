@@ -515,8 +515,6 @@ static void form_row(fw89_screen *s, unsigned i, struct fw89_row *r) {
 	switch (i) {
 		case RESTORE:
 			r->on = a->restore;
-			if (!r->on)
-				r->sub = fw89_tr("files.no_restore");
 			break;
 		case SCREEN:
 			r->on = a->full;

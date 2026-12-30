@@ -320,8 +320,8 @@ none = "None"
 
 [files]
 save = "Save"
-restore_folders = "At startup"
-restore_hint = "Open last folders"
+restore_folders = "Open last folders"
+restore_hint = "At startup"
 full_screen = "Full screen"
 screen_hint = "Hide screen bars"
 drive_config = "Config drive"

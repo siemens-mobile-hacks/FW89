@@ -941,8 +941,8 @@ Use Left and Right to change drives in a list. In Gallery the four directions mo
 cells. The title highlights the current drive. The numbered icons disappear when you scroll down.
 Extra includes Invert marks, Create ZIP and both drive commands in all views.
 Use Extra to copy the full path,
-refresh the folder or save the current folder as a favorite. In Settings, At startup switches between Show drive list
-and Open last folders. The latter remembers each panel’s last folder when you exit Files.
+refresh the folder or save the current folder as a favorite. In Settings, turn on Open last folders to remember
+each panel’s folder when you exit Files. Leave it off to start at the drive list.
 Cache always appears when the phone has a mounted cache drive. Switching drives recalls
 the last visited folder and focus in each panel during the session. Marks and queued transfers last only for the session. Settings can keep the
 display lit during transfers.

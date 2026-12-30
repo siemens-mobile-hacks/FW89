@@ -328,8 +328,8 @@ none = "Нет"
 
 [files]
 save = "Сохранить"
-restore_folders = "При запуске"
-restore_hint = "Прошлые папки"
+restore_folders = "Прошлые папки"
+restore_hint = "При запуске"
 full_screen = "Полный экран"
 screen_hint = "Без заголовка и подсказок"
 drive_config = "Диск настроек"

@@ -206,7 +206,7 @@ ui disk none /data/c.txt
 ui disk many
 ui files option /card/Many/a.txt ui.select
 key soft_right
-# Mark and advance from Options, end selection, and return to a.txt.
+# Mark from Options. In descending order a.txt is last, so it must stay focused.
 key soft_left
 key up
 key up
@@ -218,7 +218,6 @@ key up
 key center
 expect files/folder
 key soft_right
-key up
 key 1
 key right
 key 1
