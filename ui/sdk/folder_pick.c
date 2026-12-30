@@ -11,7 +11,7 @@
 
 #include <fw89/fw89.h>
 
-#include "ui/core.h"
+#include "ui/size.h"
 
 #define PATH_MAX_PICK 256
 

@@ -48,6 +48,7 @@
 #include "platform/paths.h"
 #include "ui/lock.h"
 #include "ui/multitap.h"
+#include "ui/size.h"
 #include "ui_fonts.h"
 #include "ui_strings.h"
 #include "ui_tokens.h"
@@ -182,9 +183,6 @@ const char *ui_tr(const char *key);
 const char *ui_trn(const char *key, long n, char *buf, size_t len);
 /* "Sun, 6 Dec" */
 void ui_date_short(char *buf, size_t len, int wday, int mday, int mon);
-/* "3.0 GB", "512 KB" (the mockup's size()); "3.0 GB free" */
-void ui_size_text(char *buf, size_t len, uint64_t bytes);
-void ui_free_text(char *buf, size_t len, uint64_t bytes);
 
 /* --- Test configuration and status (ui/appmgr/state.c) -------------------------------------- */
 

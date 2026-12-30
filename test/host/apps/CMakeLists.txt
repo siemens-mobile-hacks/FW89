@@ -91,6 +91,7 @@ foreach(t notes calendar_app calculator_app cellmon archives_app pdfviewer_app f
 	set_tests_properties(apps.test_${t} PROPERTIES TIMEOUT 300)
 endforeach()
 
+target_include_directories(test_folder_name PRIVATE "${FW89_ROOT}/ui/include")
 target_sources(test_notes PRIVATE "${FW89_ROOT}/sdk/src/text.c")
 target_link_libraries(test_notes PRIVATE fw89_text Threads::Threads)
 target_link_libraries(test_open_file PRIVATE fw89_tags)

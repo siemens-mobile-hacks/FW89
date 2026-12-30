@@ -53,7 +53,7 @@ bool fw89_fs_space(const char *dir, uint64_t *avail, uint64_t *total, uint64_t *
 	(void)unit;
 	return false;
 }
-void fw89_format_size(char *buf, size_t len, uint64_t bytes) {
+void ui_free_text(char *buf, size_t len, uint64_t bytes) {
 	snprintf(buf, len, "%llu", (unsigned long long)bytes);
 }
 fw89_settings *fw89_settings_open(const struct fw89_settings_def *def) {
