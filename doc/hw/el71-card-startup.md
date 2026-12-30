@@ -18,8 +18,9 @@ phone's card wasn't examined, so its cause is unknown.
 - During both a successful and failed card start, the emulator showed
   phase 43, action 0 and only callback 3 still pending. Its function
   pointer was 0xA08BC003. The phase 43 branch at 0xA08BC064 leads to
-  0xA08BC1AC. Samples on the slow path included stock MMCI clock control
-  at 0xA054E960 and 0xA054EAB4.
+  0xA08BC1AC. Samples on the slow path included the stock's MMCI clock
+  enable at 0xA054E960 and DMA clock enable at 0xA054EAB4. See
+  [MMCI phase-4 startup](mmci.md#el71-phase-4-startup) for the clock setup order.
 - The FW89 startup hook at the pointer 0xA083054C calls the stock file
   open routine at 0xA056E674. An emulator-only copy of the debug loader
   stored a nonzero sentinel at 0xA8D80010 immediately before open and

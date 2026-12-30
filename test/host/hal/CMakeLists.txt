@@ -96,6 +96,17 @@ foreach(board el71 e71 s75 s68 c81)
 	fw89_host_board_sources("${gen}" "${before}")
 endforeach()
 
+# hal/mmci on fake registers: phase 4 settles before the MMCI clock mux selects it.
+add_executable(test_mmci_clock fake/test_mmci_clock.c "${FW89_ROOT}/hal/src/mmci/mmci.c")
+set_target_properties(test_mmci_clock PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
+target_include_directories(test_mmci_clock PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/gen-el71"
+	"${CMAKE_CURRENT_SOURCE_DIR}/fake" "${FW89_ROOT}/hal/include"
+	"${FW89_ROOT}/third_party/bsp/lib/gen")
+target_compile_options(test_mmci_clock PRIVATE -g -O1 -Wall -Wextra -Wshadow -Werror
+	-ffunction-sections ${FW89_HAL_SANITIZE})
+target_link_options(test_mmci_clock PRIVATE -Wl,--gc-sections ${FW89_HAL_SANITIZE})
+add_test(NAME hal.test_mmci_clock COMMAND test_mmci_clock)
+
 # hal/pmic on a fake PMIC for every identification: the stock's PMIC types, each type's writes and
 # the RAM-boot allow-list for it (doc/hw/pmic.md facts 16, 24-36), per board.
 foreach(board el71 e71 s75 s68 c81)

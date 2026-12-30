@@ -34,7 +34,8 @@ after the switch.
 Code: `hal/src/mmci/mmci.c` (`hal/include/hal/mmci.h`), `platform/sd/` (SD protocol, probe,
 detect events; `platform/include/platform/sd.h`), `os/nuttx/boards/pmb887x/src/fw89_card.c`
 (block driver `/dev/mmcsd0`), `services/storaged/` (mounts `/card`). Tests:
-`test/hal/suites/mmci.c` (HAL), `test/host/platform/test_sd.c` (register parsing),
+`test/hal/suites/mmci.c` (HAL), `test/host/hal/fake/test_mmci_clock.c` (phase-4 startup),
+`test/host/platform/test_sd.c` (register parsing),
 `test/host/platform/test_sd_card.c` (the SD and MMC protocol against a scripted card,
 `fake_card.c`), `test/emu/card_test.py` (acceptance; steps `mmc` and `mmchc` use
 QEMU's eMMC model),
@@ -57,7 +58,7 @@ routine branches to 0xA13D2ED0 (CMD8, ACMD41 with HCS). The stock EL71v45 has `m
 
 | # | Fact | Phones | Source | Confidence |
 |---|---|---|---|---|
-| 1 | MMCI clock on: CGU_OSC \|= PHASE4_POWER_UP \| PHASE4_BYPASS_N (0x00030101 → 0x00031111), CGU_CON3 MMCI_CLKSEL = PHASE4, MMCI_CLKDIV = DIV1 (0x10000302 → 0x10000202 with the DMA clock off, 0x00000202 with it on). Clock off: CGU_CON3 MMCI_CLKSEL = DISABLE (0x300) and the two CGU_OSC bits cleared. The stock switches it on and off around every card operation (a clock client "MMCI", 0x1000C, levels 6 and 0). | el71, s75 | stock trace el71 0.963436 s (PC A054EB60, A054E97C), 2.028252 s; Ghidra `/es89/EL71` FUN_a04e16c8 (clock_alloc_client), MMCI_Periph_Enable A04E1A80 | verified (emulator) |
+| 1 | MMCI clock on: CGU_OSC \|= PHASE4_POWER_UP \| PHASE4_BYPASS_N (0x00030101 → 0x00031111), CGU_CON3 MMCI_CLKSEL = PHASE4, MMCI_CLKDIV = DIV1 (0x10000302 → 0x10000202 with the DMA clock off, 0x00000202 with it on). See fact 29 for the wait before selecting phase 4. Clock off: CGU_CON3 MMCI_CLKSEL = DISABLE (0x300) and the two CGU_OSC bits cleared. The stock switches it on and off around every card operation (a clock client "MMCI", 0x1000C, levels 6 and 0). | el71, s75 | stock trace el71 0.963436 s (PC A054EB60, A054E97C), 2.028252 s; Ghidra `/es89/EL71` MMCI_Init A04E16C8, MMCI_Periph_Enable A04E1A64 | verified (emulator) |
 | 2 | PLL phase 4 is 96 MHz (CGU_CON0 PHASE4 K1=2 K2=1, [clocks.md](clocks.md) fact 3). | el71, s75 | clocks.md | verified |
 | 3 | MMCI_CLC (0xF7300000) = 0x400: RMC 4. With RMC 4 the MMCI divides its source by 4 (bsp's measured table: RMC 4 → /4, 5 → /5, every other value → /8), so MCLK = 96 / 4 = 24 MHz. | el71, s75 | stock trace el71 0.963438 s PC A04E1968, s75 0.916724 s PC A01D7DC8; bsp `unit/mmci/clock.c` `test_mmci_clc_divider` | verified (emulator, HAL suite `mmci` measures MCLK) |
 | 4 | MCI_CLOCK after init = 0x277: CLKDIV 0x77, PWRSAVE, clock disabled. The card clock is MCLK / (2 × (CLKDIV + 1)). ENABLE (bit 8) is set only while the module is in use. | el71, s75 | stock trace PC A04E1974 (el71), A01D7DD4 (s75) | verified (emulator) |
@@ -106,14 +107,25 @@ card code and tables are byte-identical to S75v40lg1's at the addresses given.
 | 27 | **FW89's MMC sequence** keeps every stock value of facts 22–24 (200 kHz identification, voltage window 0x00030000, RCA 1, 12 MHz at most, 1-bit bus, no CMD6) and differs in: CMD8 (0x1AA) is sent before CMD55, because FW89 probes for SD 2.0 first (an MMC card in the idle state treats CMD8 as an illegal command and doesn't answer, JESD84 command classes; the owner's RS-MMC got it in the first hardware run); CMD1 carries bit 30 (0x40030000: the host supports sector mode, JESD84 OCR access mode) so a card over 2 GB answers in sector mode; a card in sector mode gets CMD8 (SEND_EXT_CSD, one 512-byte read at 12 MHz after CMD7) for SEC_COUNT; CMD1 is repeated every 10 ms for up to 5 s (stock: no delay); multiple-block transfers as for SD. FW89 trace of a 128 MiB card: CMD0, CMD8, CMD55, CMD0, CMD1 0, CMD1 0x40030000, CMD2, CMD3 0x00010000, CMD9, CMD7, MCI_CLOCK 0x300, CMD16 0x200, CMD17 0. | el71, s75 | `platform/sd/sd.c` `identify_mmc`; FW89 MMC trace s75 0.871528–0.877546 s | verified (emulator) |
 | 28 | **The stock's time limits for a card:** 5,000,000 µs for ACMD41 and CMD1 until the card is ready, and 5,000,000 µs for the CMD13 polling after each read and write. | el71 | Ghidra `/EL71` mmc_card_identify A04DEC48, mmc_read_blocks A04DE7A0, mmc_write_blocks A04DE2D0 | from stock code |
 
+### EL71 phase-4 startup
+
+29. `clock_enable_mmc_usif_96mhz` calls `CGU_Enable_PLL1_PLL3` at A054E968. When phase 4 is
+    off, the helper sets `CGU_OSC` bits `0x1010` at A054EB60 and waits one STM tick via
+    the thunk at A01D4C60 (branch from A054EB68). The caller then selects phase 4 with
+    `MMCI_CLKDIV = DIV1` at A054E97C. The clock domain is enabled before `MMCI_Init`
+    sets `MMCI_CLC = 0x400` at A04E1968 and before `MMCI_Periph_Enable` sets
+    `MCI_CLOCK.ENABLE` at A04E1AC4. Ghidra `EL71` project, `/es89/EL71` program.
+
 ## Sequence
 
 FW89's sequence (`hal/src/mmci/mmci.c`, `platform/sd/sd.c`):
 
 1. **Init:** CMD, DAT0, CLK and MMC_VCC_EN parked as fact 9; MMC_CD to input ALT3 (CAPCOM0 CC1),
    CAPCOM0 enabled if it isn't, CCM0 MOD1 = both edges, CC1_SRC cleared; the MMCI clock stays off.
-2. **Power on:** fact 1 (clock on), MMCI_CLC = 0x400, MCI_CLOCK = 0x277, pins and power in fact
-   10's order, 10 ms in POWER_UP, power-up clocks for 5 ms at 100 kHz without PWRSAVE.
+2. **Power on:** wait for phase 4 when turning it on, then select it for MMCI (facts 1 and 29).
+   Set MMCI_CLC = 0x400 and MCI_CLOCK = 0x277, then set the pins and power in fact 10's order.
+   Allow 10 ms in POWER_UP and 5 ms of power-up clocks without PWRSAVE, at 100 kHz with
+   the normal phase-4 rate. The same phase-4 wait applies when restarting the bus after idle.
 3. **Identify** at 200 kHz: CMD0; CMD8 (0x1AA); ACMD41 with 0x00030000 (+ HCS bit 30 when CMD8 was
    answered) every 10 ms for up to 5 s (fact 28); CMD2, CMD3, CMD9, CMD7; then at most 12 MHz; CMD16 = 512 for
    standard-capacity cards. When SD TRAN_SPEED permits 24 MHz, read block 0 at 12 MHz and again with
