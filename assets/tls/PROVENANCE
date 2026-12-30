@@ -5,7 +5,7 @@
 # The root certificates of Mozilla's NSS (security/nss/lib/ckfw/builtins/certdata.txt), which
 # curl's mk-ca-bundle.pl extracts to PEM. The bundle's header puts it under the Mozilla Public
 # License 2.0 (LICENSE-MPL-2.0.txt, from https://mozilla.org/MPL/2.0/), as certdata.txt is; FW89
-# lists it with that licence (THIRD_PARTY.md, About > Licenses) and keeps this notice with the
+# lists it with that licence (THIRD_PARTY.md, firmware.txt) and keeps this notice with the
 # data it derives from the bundle. The certificates themselves are public data. No private key
 # is here, and nothing in this directory is FW89's.
 

@@ -36,7 +36,7 @@ CROSS = 'arm-none-eabi-'
 IMAGE_OPTIONS = re.compile(
     r'#define CONFIG_(BASE_DEFCONFIG|FW89_(BOARD|PANEL_\w+|RAMBOOT|PAGING_\w+)|DEBUG_\w+|NDEBUG|'
     r'ASSERTIONS_\w+|STACKCHECK_MARGIN|SCHED_CPULOAD_\w+|CPULOAD_\w+)\b')
-# The notices the package carries, and where the engine's archive has them.
+# The separate notices for this package, and where the engine's archive has them.
 ENGINE_NOTICES = {'Agave.LICENSE': 'src/LICENSE', 'Picasso.LICENSE': 'picasso/LICENSE',
                   'QuickJS.LICENSE': 'quickjs-2024-01-13/LICENSE', 'curl.COPYING': 'curl/COPYING'}
 sys.path.insert(0, str(TOOLS))

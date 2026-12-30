@@ -1184,7 +1184,7 @@ def empty_data_args(board, flashmap):
 
 def default_packages(board):
     """The image's default packages (D131): its apps built as packages, those OUT/packages lists
-    (.elf, .so, and .pkg89 with licence texts) of the image that carries BOARD, preinstalled by
+    (.elf, .so, and .pkg89) of the image that carries BOARD, preinstalled by
     the flasher."""
     out = out_dir(image_for(board) if board in BOARDS else board)
     try:
