@@ -190,7 +190,22 @@ enum cpu_sleep_veto {
 /* Threads set USER and USB. The idle thread checks CABLE itself. */
 void cpu_sleep_veto(enum cpu_sleep_veto veto, bool on);
 
+/* What an idle phone waited for instead of sleeping. */
+enum cpu_awake {
+	CPU_AWAKE_BUSY, /* + enum cpu_sleep_busy, SGOLD: the first that holds */
+	CPU_AWAKE_RADIO = CPU_SLEEP_BUSY_COUNT, /* layer 1 busy, or its next work too close */
+	CPU_AWAKE_CLIENT, /* another client asked for quicker waits (cpu_request()) */
+	CPU_AWAKE_OS,     /* the OS's next timer too close */
+	CPU_AWAKE_WDT,    /* the PMIC watchdog's toggle too close */
+	CPU_AWAKE_UART,
+	CPU_AWAKE_BT,
+	CPU_AWAKE_USB,
+	CPU_AWAKE_CABLE,
+	CPU_AWAKE_OTHER, /* switched off, stopped, or the 32 kHz reference is being measured */
+	CPU_AWAKE_COUNT
+};
 struct cpu_sleep_stats {
+	uint64_t awake_us[CPU_AWAKE_COUNT]; /* idle but awake */
 	uint64_t slept_us;    /* real time asleep: from the consumed frame interrupt to the return */
 	uint64_t stm_lost_us; /* the part of it the STM didn't count, added to the time (hal/stm.h) */
 	uint32_t sleeps;      /* ended by the SCCU (full) */

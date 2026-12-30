@@ -608,7 +608,7 @@ const struct battery_history *fw89_battery_history(void) {
 	if (!UI_SHELL_ONLY) {
 		struct cpu_snapshot cpu;
 		cpu_stats_snapshot(&cpu);
-		uint64_t idle = 0;
+		uint64_t idle = cpu.sleep_us;
 		for (unsigned i = 0; i < CPU_LEVELS; i++)
 			idle += cpu.wait_us[i];
 		uint64_t total = cpu.now_us - cpu.since_us;
@@ -618,6 +618,30 @@ const struct battery_history *fw89_battery_history(void) {
 		history.data.active_seconds = history.prior_active + (total - idle) / 1000000;
 	}
 	return &history.data;
+}
+
+void fw89_battery_sleep(struct battery_sleep *out) {
+	*out = (struct battery_sleep){0};
+#ifdef CPU_SCCU_SLEEP
+	_Static_assert((int)BATTERY_AWAKES == (int)CPU_AWAKE_COUNT &&
+	                       (int)BATTERY_AWAKE_RADIO == (int)CPU_AWAKE_RADIO &&
+	                       (int)BATTERY_AWAKE_SCREEN == (int)CPU_SLEEP_BUSY_FAST,
+	        "enum cpu_awake's order");
+	struct cpu_snapshot cpu;
+	struct cpu_sleep_stats s;
+	cpu_stats_snapshot(&cpu);
+	cpu_sleep_stats(&s);
+	uint64_t total = cpu.now_us - cpu.since_us;
+	uint64_t slept = cpu.sleep_us < total ? cpu.sleep_us : total;
+	out->known = true;
+	out->off = s.stop != CPU_SLEEP_GOES_ON;
+	out->usb = s.vetoes & 1u << CPU_SLEEP_VETO_USB;
+	out->cable = s.vetoes & 1u << CPU_SLEEP_VETO_CABLE;
+	out->percent = total ? (uint8_t)((slept * 100 + total / 2) / total) : 0;
+	out->seconds = (uint32_t)(slept / 1000000);
+	for (unsigned i = 0; i < BATTERY_AWAKES; i++)
+		out->awake[i] = (uint32_t)(s.awake_us[i] / 1000000);
+#endif
 }
 
 /* notify: after start, with the screens built. */

@@ -7,9 +7,24 @@
 
 static const char *const categories[BATTERY_ACTIVITIES] = {
         "history.screen", "history.calls", "history.audio", "history.background", "history.mixed"};
-static unsigned ranking[BATTERY_ACTIVITIES], total;
-static char durations[3][40];
-static char shares[BATTERY_ACTIVITIES][12];
+static const char *const awake[BATTERY_AWAKES] = {"history.awake_dsp", "history.awake_charge",
+        "history.screen", "history.awake_flash", "history.awake_card", "history.awake_motor",
+        "history.awake_keys", "history.awake_radio", "history.awake_apps", "history.awake_timer",
+        "history.awake_watchdog", "history.awake_serial", "history.awake_bluetooth",
+        "history.sleep_usb", "history.sleep_cable", "history.awake_other"};
+
+static struct stat {
+	uint8_t kind;
+	const char *label, *sub;
+	char value[40];
+} rows[12 + BATTERY_ACTIVITIES + BATTERY_AWAKES];
+static unsigned nrows, focus;
+
+static struct stat *add(enum fw89_row_kind kind, const char *label, const char *sub) {
+	struct stat *r = &rows[nrows++];
+	*r = (struct stat){.kind = (uint8_t)kind, .label = label, .sub = sub};
+	return r;
+}
 
 static void duration(char out[40], uint64_t seconds) {
 	if (seconds < 60)
@@ -19,58 +34,93 @@ static void duration(char out[40], uint64_t seconds) {
 		        (unsigned)(seconds / 60 % 60));
 }
 
+/* One row for each value that isn't 0, the largest first: its share of them all, or as seconds. */
+static void add_ranked(const char *const labels[], const uint32_t values[], unsigned n, bool seconds) {
+	unsigned order[BATTERY_AWAKES], count = 0;
+	uint64_t total = 0;
+	_Static_assert((int)BATTERY_AWAKES >= (int)BATTERY_ACTIVITIES, "order[]");
+	for (unsigned i = 0; i < n; i++) {
+		if (!values[i])
+			continue;
+		total += values[i];
+		unsigned j = count++;
+		for (; j && values[order[j - 1]] < values[i]; j--)
+			order[j] = order[j - 1];
+		order[j] = i;
+	}
+	for (unsigned i = 0; i < count; i++) {
+		struct stat *r = add(FW89_ROW_SINGLE, labels[order[i]], NULL);
+		if (seconds)
+			duration(r->value, values[order[i]]);
+		else
+			snprintf(r->value, sizeof(r->value), "%u%%",
+			        (unsigned)(((uint64_t)values[order[i]] * 100 + total / 2) / total));
+	}
+}
+
+static bool any(const uint32_t values[], unsigned n) {
+	while (n--)
+		if (values[n])
+			return true;
+	return false;
+}
+
+static void add_sleep(void) {
+	struct battery_sleep z;
+	fw89_battery_sleep(&z);
+	if (!z.known)
+		return;
+	add(FW89_ROW_SECTION, "history.since_start", NULL);
+	snprintf(add(FW89_ROW_SINGLE, "history.sleep", NULL)->value, sizeof(rows[0].value), "%u%%",
+	        z.percent);
+	duration(add(FW89_ROW_SINGLE, "history.slept", NULL)->value, z.seconds);
+	if (z.off)
+		add(FW89_ROW_DOUBLE, "history.sleep_off", "history.sleep_off_until");
+	if (z.usb || z.cable)
+		add(FW89_ROW_DOUBLE, "history.sleep_blocked",
+		        z.usb ? "history.sleep_usb" : "history.sleep_cable");
+	if (any(z.awake, BATTERY_AWAKES)) {
+		add(FW89_ROW_DOUBLE, "history.awake", "history.awake_idle");
+		add_ranked(awake, z.awake, BATTERY_AWAKES, true);
+	}
+}
+
 static void stats_row(fw89_screen *s, unsigned i, struct fw89_row *row) {
 	(void)s;
-	static const char *const labels[] = {"history.forecast", "history.idle", "history.active"};
-	row->kind = FW89_ROW_SINGLE;
-	if (i == 3) {
-		row->kind = FW89_ROW_DOUBLE;
-		row->label = fw89_tr("history.drain");
-		row->sub = fw89_tr(total ? "history.share" : "history.waiting");
-		return;
-	}
-	row->tail = FW89_TAIL_VALUE;
-	if (i < 3) {
-		row->label = fw89_tr(labels[i]);
-		row->value = durations[i];
-	} else {
-		row->label = fw89_tr(categories[ranking[i - 4]]);
-		row->value = shares[i - 4];
+	const struct stat *r = &rows[i];
+	row->kind = r->kind;
+	row->label = fw89_tr(r->label);
+	if (r->sub)
+		row->sub = fw89_tr(r->sub);
+	if (r->value[0]) {
+		row->tail = FW89_TAIL_VALUE;
+		row->value = r->value;
 	}
 }
 
 static void stats_build(fw89_screen *s) {
 	const struct battery_history *h = fw89_battery_history();
+	nrows = 0;
+	struct stat *left = add(FW89_ROW_SINGLE, "history.forecast", NULL);
 	if (h->remaining_seconds)
-		duration(durations[0], h->remaining_seconds);
+		duration(left->value, h->remaining_seconds);
 	else
-		snprintf(durations[0], sizeof(durations[0]), "—");
-	duration(durations[1], h->idle_seconds);
-	duration(durations[2], h->active_seconds);
-	unsigned count = 0;
-	total = 0;
-	for (unsigned i = 0; i < BATTERY_ACTIVITIES; i++) {
-		if (!h->drain[i])
-			continue;
-		total += h->drain[i];
-		unsigned j = count++;
-		while (j && h->drain[ranking[j - 1]] < h->drain[i]) {
-			ranking[j] = ranking[j - 1];
-			j--;
-		}
-		ranking[j] = i;
-	}
-	for (unsigned i = 0; i < count; i++)
-		snprintf(shares[i], sizeof(shares[i]), "%u%%",
-		        (unsigned)(((uint64_t)h->drain[ranking[i]] * 100 + total / 2) / total));
+		snprintf(left->value, sizeof(left->value), "—");
+	duration(add(FW89_ROW_SINGLE, "history.idle", NULL)->value, h->idle_seconds);
+	duration(add(FW89_ROW_SINGLE, "history.active", NULL)->value, h->active_seconds);
+	add(FW89_ROW_DOUBLE, "history.drain",
+	        any(h->drain, BATTERY_ACTIVITIES) ? "history.share" : "history.waiting");
+	add_ranked(categories, h->drain, BATTERY_ACTIVITIES, false);
+	add_sleep();
 	fw89_title(s, fw89_tr("history.stats"));
-	fw89_list(s, 4 + count, -1, stats_row, 0);
+	fw89_list(s, nrows, -1, stats_row, focus < nrows ? focus : nrows - 1);
 	fw89_softkeys(s, fw89_tr("history.refresh"), FW89_ICON_NONE, fw89_tr("ui.back"));
 }
 
 static bool stats_key(fw89_screen *s, const struct fw89_key *k) {
 	if (k->type != FW89_KEY_PRESS || k->role != FW89_ROLE_SOFT_LEFT)
 		return false;
+	focus = fw89_list_focus(s);
 	fw89_screen_rebuild(s);
 	return true;
 }
@@ -157,7 +207,7 @@ static bool graph_key(fw89_screen *s, const struct fw89_key *k) {
 	if (k->type != FW89_KEY_PRESS)
 		return false;
 	if (k->role == FW89_ROLE_SOFT_LEFT || k->role == FW89_ROLE_CENTER)
-		fw89_screen_push(fw89_screen_app(s), &stats, NULL);
+		battery_statistics_open(fw89_screen_app(s));
 	else if (k->role == FW89_ROLE_LEFT || k->role == FW89_ROLE_RIGHT) {
 		zoom = (zoom + (k->role == FW89_ROLE_RIGHT ? 1 : 2)) % 3;
 		fw89_screen_rebuild(s);
@@ -176,6 +226,7 @@ static void graph_close(fw89_screen *s) {
 static const struct fw89_screen_def graph = {
         .id = "battery-history", .build = graph_build, .key = graph_key, .destroy = graph_close};
 void battery_statistics_open(fw89_app *app) {
+	focus = 0;
 	fw89_screen_push(app, &stats, NULL);
 }
 void battery_open(fw89_app *app) {

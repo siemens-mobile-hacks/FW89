@@ -105,6 +105,13 @@ static void sleep_info(void) {
 	printf(" os=%lu wdt=%lu uart=%lu bt=%lu dma=%lu missed=%lu veto=%x\n", (unsigned long)s.short_os,
 	        (unsigned long)s.short_wdt, (unsigned long)s.short_uart, (unsigned long)s.short_bt,
 	        (unsigned long)s.dma, (unsigned long)s.missed, s.vetoes);
+	static const char *const whys[CPU_AWAKE_COUNT - CPU_SLEEP_BUSY_COUNT] = {
+	        "radio", "client", "os", "wdt", "uart", "bt", "usb", "cable", "other"};
+	printf("power-info: idle awake ms");
+	for (unsigned int i = 0; i < CPU_AWAKE_COUNT; i++)
+		printf(" %s=%lu", i < CPU_SLEEP_BUSY_COUNT ? cpu_sleep_busy_name((enum cpu_sleep_busy)i) : whys[i - CPU_SLEEP_BUSY_COUNT],
+		        (unsigned long)(s.awake_us[i] / 1000u));
+	printf("\n");
 #endif
 }
 

@@ -48,9 +48,11 @@ static struct cpu_sleep_stats stats(void) {
 
 static void stays_awake(enum cpu_sleep_busy why) {
 	const uint32_t before = stats().short_busy[why];
+	const uint64_t us = stats().awake_us[why];
 
 	CHECK_INT(idle(5), 0);
 	CHECK_INT(stats().short_busy[why], before + 5);
+	CHECK_INT(stats().awake_us[why], us + 50);
 }
 
 static void vetoes(void) {
@@ -70,8 +72,15 @@ static void vetoes(void) {
 	CHECK_INT(idle(5), 0);
 	cpu_sleep_veto(CPU_SLEEP_VETO_USB, false);
 	cpu_sleep_radio(true);
+	const uint64_t radio = stats().awake_us[CPU_AWAKE_RADIO];
 	CHECK_INT(idle(5), 0);
+	CHECK_INT(stats().awake_us[CPU_AWAKE_RADIO], radio + 50);
 	cpu_sleep_radio(false);
+	cpu_request(CPU_CLIENT_AUDIO, CPU_LEVEL_52M);
+	const uint64_t client = stats().awake_us[CPU_AWAKE_CLIENT];
+	CHECK_INT(idle(5), 0);
+	CHECK_INT(stats().awake_us[CPU_AWAKE_CLIENT], client + 50);
+	cpu_request(CPU_CLIENT_AUDIO, CPU_LEVEL_26M);
 	CHECK(idle(5) > 0);
 }
 

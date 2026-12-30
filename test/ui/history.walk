@@ -44,6 +44,20 @@ shot details
 key up
 shot drain
 key soft_right
+sleep 1500 300 90 12 0 0
+key soft_left
+key up
+shot sleep
+cfg lang=ru
+shot sleep-russian
+cfg lang=en
+sleep 1500 300 90 0 4 1
+key soft_left
+key up
+key up
+key up
+shot sleep-off
+key soft_right
 powerd battery 48 none charging
 elapse 300000
 powerd battery 55 none charging

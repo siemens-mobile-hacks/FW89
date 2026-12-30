@@ -61,6 +61,7 @@ static struct {
 	uint32_t refout;
 	bool sync_due;
 	enum { REF_NONE, REF_RUNNING, REF_VALID } ref;
+	uint8_t awake; /* enum cpu_awake: why sleep_idle() last refused */
 	struct cpu_sleep_stats stats;
 } g_sleep;
 
@@ -161,7 +162,7 @@ _Static_assert(HAL_SCCU_BUSY_DSP == 1u << CPU_SLEEP_BUSY_DSP && HAL_SCCU_BUSY_CH
                        HAL_SCCU_BUSY_FAST == 1u << CPU_SLEEP_BUSY_FAST,
         "hal/sccu.h's bits");
 
-static bool busy(void) {
+static uint32_t busy(void) {
 	uint32_t b = hal_sccu_busy();
 
 	b |= (hal_cfi_busy() ? 1u << CPU_SLEEP_BUSY_FLASH : 0) | (sd_busy() ? 1u << CPU_SLEEP_BUSY_CARD : 0) |
@@ -169,7 +170,7 @@ static bool busy(void) {
 	     (hal_sgold_keypad_lit() ? 1u << CPU_SLEEP_BUSY_KEYS : 0);
 	for (unsigned int i = 0; i < CPU_SLEEP_BUSY_COUNT; i++)
 		g_sleep.stats.short_busy[i] += b >> i & 1u;
-	return b != 0;
+	return b;
 }
 
 /* Awake for the way in, the pre-wake-up's two frames and the rest of the frame a key cut into. */
@@ -296,46 +297,54 @@ static void count_os_limit(void) {
 	g_sleep.stats.os_limit[least].n = 1;
 }
 
+static bool stay_awake(unsigned int why) {
+	g_sleep.awake = (uint8_t)why;
+	return false;
+}
+
 /* With IRQ masked. False when no sleep was tried: the caller waits as before. */
 static bool sleep_idle(void) {
 	bool off = !g_sleep.radio && g_sleep.power_ready;
 	if ((g_sleep.stats.vetoes & ((1u << CPU_SLEEP_VETO_USER) | (1u << CPU_SLEEP_VETO_USB))) ||
 	        !g_policy.on || g_sleep.stats.stop) {
 		timer_stop();
-		return false;
+		return stay_awake(g_sleep.stats.vetoes & 1u << CPU_SLEEP_VETO_USB ? CPU_AWAKE_USB : CPU_AWAKE_OTHER);
 	}
-	if ((!off && !g_sleep.frames) || cpu_policy_level(&g_policy) != CPU_LEVEL_6M5)
-		return false;
+	if ((!off && !g_sleep.frames) || g_policy.request[CPU_CLIENT_L1] != CPU_LEVEL_6M5)
+		return stay_awake(CPU_AWAKE_RADIO);
+	if (cpu_policy_level(&g_policy) != CPU_LEVEL_6M5)
+		return stay_awake(CPU_AWAKE_CLIENT);
 	/* No paging deadline. The OS and the watchdog can only shorten this budget. */
 	uint32_t n = off ? 476u : g_sleep.frames();
 	if (n <= HAL_SCCU_MIN_FRAMES)
-		return false;
+		return stay_awake(CPU_AWAKE_RADIO);
 	if (accessory_uart_peer()) {
 		timer_stop();
 		g_sleep.stats.vetoes |= 1u << CPU_SLEEP_VETO_CABLE;
-		return false;
+		return stay_awake(CPU_AWAKE_CABLE);
 	}
 	g_sleep.stats.vetoes &= ~(1u << CPU_SLEEP_VETO_CABLE);
 #ifdef SLEEP_GUARD
-	if (busy()) {
+	const uint32_t held = busy();
+	if (held) {
 		timer_stop();
-		return false;
+		return stay_awake(CPU_AWAKE_BUSY + (unsigned int)__builtin_ctz(held));
 	}
 #endif
 	/* The sleep stops the UART's clock: it would cut a character being sent and lose the next. */
 	if (platform_console_busy()) {
 		g_sleep.stats.short_uart++;
-		return false;
+		return stay_awake(CPU_AWAKE_UART);
 	}
 	if (off && !timer_start())
-		return false;
+		return stay_awake(CPU_AWAKE_OTHER);
 	if (!g_sleep.set_up) {
 		g_sleep.set_up = true;
 		if (!sleep_set_up())
-			return false;
+			return stay_awake(CPU_AWAKE_OTHER);
 	}
 	if (!ref_ready())
-		return false;
+		return stay_awake(CPU_AWAKE_OTHER);
 	uint32_t os = frames_in(hal_os_sleep_budget_us());
 	uint32_t wdt = frames_in(hal_pmic_wdt_sleep_us());
 	if (n > os) {
@@ -351,14 +360,14 @@ static bool sleep_idle(void) {
 			g_sleep.stats.short_os++;
 		else
 			g_sleep.stats.short_wdt++;
-		return false;
+		return stay_awake(os <= HAL_SCCU_MIN_FRAMES ? CPU_AWAKE_OS : CPU_AWAKE_WDT);
 	}
 	if (n > HAL_SCCU_MAX_FRAMES + 1u)
 		n = HAL_SCCU_MAX_FRAMES + 1u;
 
 	if (!hal_bt_sleep_enter()) {
 		g_sleep.stats.short_bt++;
-		return false;
+		return stay_awake(CPU_AWAKE_BT);
 	}
 	struct hal_sccu_sleep r;
 	const uint32_t number = g_sleep.stats.sleeps + g_sleep.stats.early + g_sleep.stats.abandoned + 1u;
@@ -659,6 +668,9 @@ void cpu_idle(void) {
 #endif
 	hal_clock_wait((enum hal_clock_level)cpu_policy_level(&g_policy), &w);
 	cpu_policy_account(&g_policy, (enum cpu_level)w.level, w.down_us, w.wait_us, w.up_us);
+#ifdef CPU_SCCU_SLEEP
+	g_sleep.stats.awake_us[g_sleep.awake] += w.wait_us;
+#endif
 }
 
 uint64_t cpu_time_us(void) {

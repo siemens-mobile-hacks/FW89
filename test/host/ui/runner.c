@@ -70,6 +70,8 @@
  *   cpu PCT LEVEL        from now on the CPU (platform/cpu.h's counters, for the status bar's CPU
  *                        widget) runs PCT % of the time at the cap (Settings > Processor) and
  *                        waits the rest at LEVEL (6.5, 52, 104 or 208 MHz)
+ *   sleep S OS FAST KEYS VETOES STOP  deep sleep: seconds asleep, seconds kept awake by a
+ *                        timer, 208 MHz and the keypad's light, cpu_sleep_veto bits, cpu_sleep_stop
  *   imei DIGITS|unknown  the IMEI platform/imei.h gives from now on (at first the emulator's
  *                        default test one, 490154203237518)
  *   text @KEY|TEXT       (host) a visible label reads so: the string KEY, or TEXT; more than one
@@ -169,6 +171,13 @@ void cpu_stats_snapshot(struct cpu_snapshot *out) {
 	fake_cpu.s.now_us = now;
 	fake_cpu.s.max = (uint8_t)fake_cpu_max;
 	*out = fake_cpu.s;
+}
+
+/* The walk's "sleep" line. */
+static struct cpu_sleep_stats fake_sleep;
+
+void cpu_sleep_stats(struct cpu_sleep_stats *out) {
+	*out = fake_sleep;
 }
 
 /* The IMEI (platform/imei.h): the emulator's default test one, or the walk's "imei" line's. */
@@ -1621,6 +1630,13 @@ int main(int argc, char *argv[]) {
 				fake_cpu.pct = pct;
 				fake_cpu.level = (enum cpu_level)level;
 			}
+		} else if (!strcmp(av[0], "sleep") && ac == 7) {
+			fake_cpu.s.sleep_us = strtoull(av[1], NULL, 10) * 1000000u;
+			fake_sleep.awake_us[CPU_AWAKE_OS] = strtoull(av[2], NULL, 10) * 1000000u;
+			fake_sleep.awake_us[CPU_SLEEP_BUSY_FAST] = strtoull(av[3], NULL, 10) * 1000000u;
+			fake_sleep.awake_us[CPU_SLEEP_BUSY_KEYS] = strtoull(av[4], NULL, 10) * 1000000u;
+			fake_sleep.vetoes = (uint8_t)strtoul(av[5], NULL, 10);
+			fake_sleep.stop = (uint8_t)strtoul(av[6], NULL, 10);
 		} else if (!strcmp(av[0], "elapse") && ac == 2) {
 			/* Jump the monotonic clock between samples without playing hours of frames. */
 			now_ms += (uint32_t)strtoul(av[1], NULL, 10);

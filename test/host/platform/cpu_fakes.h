@@ -52,6 +52,7 @@ uint32_t hal_clock_run_fault(void) { return 0; }
 void hal_clock_wait(enum hal_clock_level level, struct hal_clock_wait *out) {
 	memset(out, 0, sizeof(*out));
 	out->level = level;
+	out->wait_us = 10;
 }
 hal_irqstate_t hal_irq_save(void) { return 0; }
 void hal_irq_restore(hal_irqstate_t state) { (void)state; }
