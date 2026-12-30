@@ -183,20 +183,29 @@ that supports this command.
 
 ### Install firmware directly from the PC
 
-Use **Install firmware** in FW89 Remote Control or run the following in
-the `FW89-remote-control` project with Node.js 22.12+ and adb on PATH.
-The CLI installs immediately. Omit `-s SERIAL` for one online FW89 phone.
+Use the `adb` program from Android Platform Tools and redirect one file
+into the shell. The phone detects the format. The dash after `install`
+means standard input. The options keep the byte stream binary and turn
+off the shell escape character.
 
 ```sh
-node update.mjs -s SERIAL /path/to/update.upd89
-node update.mjs -s SERIAL /path/to/FW89_S75_From_0008.bin
+adb shell -T -e none fw89 install - < update.upd89
+adb shell -T -e none fw89 install - < FW89_S75_From_0008.bin
 ```
 
-The phone needs a build with `fw89 install-ram` first. Install that build
-through Files or the file-based command above. The new command receives
-the update into contiguous RAM before leaving FW89. No card, phone file
-or second ADB connection is needed. Watch the phone through restart.
+For several devices, put `-s SERIAL` between `adb` and `shell`. These commands
+start installation without confirmation. Use a trusted image for your phone.
+A normal `.upd89` is usually quicker because the PC sends fewer bytes.
 See [RAM uploads](updates.md#ram-uploads-over-adb) for compatible images and limits.
+
+You need FW89 with `install -` support on the phone first. Use Files or the
+file-based command above for that first installation. After that you need
+only adb on the PC. **Install firmware** in FW89 Remote Control is optional.
+
+The running phone receives the update in RAM. No staging file, card,
+preliminary restart or second connection is needed. `install: update starting`
+means FW89 is handing over to the RAM updater. ADB then disconnects.
+Follow progress on the phone and keep it powered through the final restart.
 
 ## Bluetooth PAN
 

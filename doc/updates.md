@@ -49,9 +49,13 @@ its contents.
 
 ## RAM uploads over ADB
 
-The [desktop and CLI installers](adb.md#install-firmware-directly-from-the-pc)
-send an unchanged `.upd89` or compress one FW89 firmware `.bin` with raw
-DEFLATE. On SGOLD2 use the core `_From_0008.bin`. On SGOLD use
+[Plain adb](adb.md#install-firmware-directly-from-the-pc) sends a file to
+`fw89 install -` through raw shell v2. FW89 reads until stdin closes. It
+holds an `.upd89` archive as received. For a firmware `.bin` it checks the
+image header, SHA-256 and any SGOLD Start checksum while compressing the
+stream with raw DEFLATE. Only the compressed image has to fit in RAM.
+
+On SGOLD2 use the core `_From_0008.bin`. On SGOLD use
 `_Firmware_From_0084.bin` with an installed compatible Start. The phone
 chooses the destination and leaves Start in place for a body-only update.
 Use a regular `.upd89` to update Start too. Full dumps, combined core and
@@ -62,7 +66,16 @@ depends on the largest free heap block, which must also fit 384 KiB for the
 request and progress screen. If allocation fails, restart FW89 and retry.
 The normal phone, layout, battery and pre-erase CRC checks still apply.
 
-For clients, open `adb shell -T -e none fw89 install-ram` with binary stdin.
+The upload runs in FW89. Before the first erase, FW89 stops other flash
+writes, interrupts and DMA, then jumps to a separate program in RAM.
+[The updater](#the-updater) runs from RAM throughout the write and verification.
+Only then does it restart the phone. Power loss during programming may require
+[cable recovery](install.md).
+
+### Optional framed protocol
+
+Clients that compress on the PC or show transfer progress can open
+`adb shell -T -e none fw89 install-ram` with binary stdin.
 Each reply is a line ending in LF. After `FW89-INSTALL/1`, send four little-endian
 32-bit words giving packed length, packed CRC32, unpacked length and unpacked
 CRC32. Set the last two to zero for a ZIP. Send up to 128 KiB after `READY`

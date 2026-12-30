@@ -24,7 +24,9 @@ int adb_service(const char *name) {
 		if (!strcmp(cmd, "fw89 adb control"))
 			return adb_display();
 		if (!strcmp(cmd, "fw89 install-ram"))
-			return adb_install_ram();
+			return adb_install_ram(false);
+		if (!strcmp(cmd, "fw89 install -"))
+			return adb_install_ram(true);
 #endif
 #ifdef FW89_ADB_PAN
 		if (!strcmp(cmd, "fw89 adb internet"))
