@@ -393,7 +393,10 @@ def el71_main(a, flash, ref_dir, fx, failures):
 
 
 def analyse_el71(wav, ref_dir, fx, marks, failures):
-    rate, x = audio.read_wav(wav)
+    capture = audio.read_capture(wav, failures, 'headset')
+    if capture is None:
+        return
+    rate, x = capture
     print(f'capture: {len(x) / rate:.1f} s at {rate} Hz')
     cursor = 0
     for fmt, f in fx['pipeline']:
@@ -567,7 +570,10 @@ def s75_main(a, flash, ref_dir, fx, failures):
         print('stats:', ph.stats())
     finally:
         emu('stop', name)
-    rate, x = audio.read_wav(ROOT / 'build/run' / name / 'audio.wav')
+    capture = audio.read_capture(ROOT / 'build/run' / name / 'audio.wav', failures, 'speaker')
+    if capture is None:
+        return
+    rate, x = capture
     for fmt, f in fx['pipeline']:
         m = match(x, rate, ref_dir, f, 0)
         skip = int(2.5 * rate)  # the stock graph fades in (doc/hw/dsp-audio-s75.md fact 14)
@@ -584,7 +590,7 @@ def s75_main(a, flash, ref_dir, fx, failures):
 
 def main():
     p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    p.add_argument('--board', required=True, choices=['el71', 's75', 'c81', 's68', 'c81'])
+    p.add_argument('--board', required=True, choices=['el71', 's75', 'c81', 's68'])
     p.add_argument('--base', help='fullflash (default: $FW89_FULLFLASH_<BOARD>)')
     p.add_argument('--name', help='emulator instance prefix (default: audiod-test-<board>)')
     p.add_argument('--no-build', action='store_true',

@@ -85,10 +85,10 @@ def pmic_writes(rundir):
 
 def check_tones(wav, count, failures, label):
     """The first COUNT tones in the capture; each checked for frequency and dropouts."""
-    if not wav.is_file():
-        failures.append(f'{label}: no audio captured in {wav.name}')
+    capture = audio.read_capture(wav, failures, label)
+    if capture is None:
         return []
-    rate, x = audio.read_wav(wav)
+    rate, x = capture
     # The WAV holds only what the PCM stream played, so consecutive tones are apart by the
     # silence the firmware pads them with: 15 to 45 ms, by the phase of the PCM blocks when the
     # command came. Split at 10 ms, above the 5 ms dropout limit.
