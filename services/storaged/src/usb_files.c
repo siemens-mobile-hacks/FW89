@@ -70,6 +70,7 @@ struct entry {
 	bool directory, changed, kept;
 	bool bad;    /* its size and its clusters don't agree */
 	bool absent; /* the volume has no such file or folder (any more) */
+	bool delete_failed;
 	bool marked; /* read-only for the PC: write-protected */
 	bool pcs;    /* the PC wrote it since it connected */
 	uint32_t alias; /* of its short name, which a file the PC makes anew in its place doesn't get */
@@ -556,15 +557,19 @@ static bool transfer(void *ctx, bool write, uint32_t lba, unsigned count, void *
 	return false;
 }
 
+static void free_extents(struct entry *e) {
+	while (e->runs) {
+		struct extent *r = e->runs;
+		e->runs = r->next;
+		free(r);
+	}
+}
+
 static void free_entries(struct tree *tree) {
 	struct entry *e = tree->first;
 	while (e) {
 		struct entry *next = e->next;
-		while (e->runs) {
-			struct extent *r = e->runs;
-			e->runs = r->next;
-			free(r);
-		}
+		free_extents(e);
 		free(e);
 		e = next;
 	}
@@ -591,6 +596,13 @@ static bool same_path(const char *a, const char *b) {
 		} else if (folded(&a) != folded(&b))
 			return false;
 	return *a == *b;
+}
+
+static bool underneath(const char *name, const char *folder) {
+	while (*folder)
+		if (!*name || folded(&name) != folded(&folder))
+			return false;
+	return *name == '/';
 }
 
 static uint32_t path_hash(const char *s) {
@@ -1306,18 +1318,46 @@ static bool refused(struct entry *e, int error, bool *whole) {
 	return true;
 }
 
-/* Whether the PC made a folder of this file, or a file of this folder or one above. */
-static bool replaced(const struct tree *tree, const struct entry *old) {
+/* A folder in place of this file, or a file in place of this folder or one above. */
+static struct entry *replacement(const struct tree *tree, const struct entry *old) {
 	struct entry *now = lookup(tree, old->path);
 	if (now)
-		return now->directory != old->directory;
+		return now->directory != old->directory ? now : NULL;
 	strcpy(path, old->path);
 	for (char *p; (p = strrchr(path, '/')) > path + strlen(active->root);) {
 		*p = 0;
 		if ((now = lookup(tree, path)))
-			return !now->directory;
+			return now->directory ? NULL : now;
 	}
+	return NULL;
+}
+
+static bool failed_child(const struct entry *folder) {
+	for (const struct entry *e = active->files.first; e != folder; e = e->next)
+		if (e->delete_failed && underneath(e->path, folder->path))
+			return true;
 	return false;
+}
+
+static void delete_entry(struct entry *e, bool *whole) {
+	int ret = usb_volume_apply(active->root, e->directory ? USB_REMOVE_DIR : USB_REMOVE, 0, NULL, e->path);
+	if (ret >= 0 || ret == -ENOENT) {
+		e->absent = true;
+	} else if (!(e->directory && ret == -ENOTEMPTY && !failed_child(e))) {
+		/* A folder that holds only files outside the snapshot can stay. */
+		printf("usb: cannot delete %s: %d\n", e->path, -ret);
+		e->delete_failed = true;
+		*whole = false;
+	}
+	step(FILE_WORK);
+}
+
+static void block_replacement(struct tree *tree, struct entry *e) {
+	keep(e, NULL);
+	if (e->directory)
+		for (struct entry *child = tree->first; child != e; child = child->next)
+			if (underneath(child->path, e->path))
+				keep(child, previous(child));
 }
 
 /* A mark missing from a file made anew says nothing: few programs carry it over. */
@@ -1333,14 +1373,16 @@ static bool install(struct tree *tree, bool *whole) {
 		return false;
 	/* Children precede parents. What stays, the phone's or hidden, gets another name below. */
 	for (struct entry *e = active->files.first; e; e = e->next) {
-		if (e->absent || !replaced(tree, e))
+		e->delete_failed = false;
+		struct entry *next = e->absent ? NULL : replacement(tree, e);
+		if (!next)
 			continue;
-		usb_volume_apply(active->root, e->directory ? USB_REMOVE_DIR : USB_REMOVE, 0, NULL, e->path);
-		e->absent = true;
-		step(FILE_WORK);
+		delete_entry(e, whole);
+		if (e->delete_failed)
+			block_replacement(tree, next);
 	}
 	for (struct entry *e = tree->first; e; e = e->next) {
-		if (!e->directory || previous(e))
+		if (!e->directory || e->kept || previous(e))
 			continue;
 		int ret = usb_volume_apply(active->root, USB_MAKE_DIR, 0, NULL, e->path);
 		if (ret >= 0)
@@ -1349,9 +1391,11 @@ static bool install(struct tree *tree, bool *whole) {
 			return false;
 	}
 	for (struct entry *e = tree->first; e; e = e->next) {
+		if (e->kept)
+			continue;
 		struct entry *old = previous(e);
 		if (!e->segment) {
-			if (e->directory || e->kept || !old)
+			if (e->directory || !old)
 				continue;
 			e->pcs = old->pcs;
 			if (e->marked == old->marked)
@@ -1380,16 +1424,29 @@ static bool install(struct tree *tree, bool *whole) {
 	}
 	/* A folder can still hold what the disk couldn't show. */
 	for (struct entry *e = active->files.first; e; e = e->next) {
-		if (e->absent || lookup(tree, e->path))
+		if (e->absent || lookup(tree, e->path) || replacement(tree, e))
 			continue;
-		int ret = usb_volume_apply(active->root, e->directory ? USB_REMOVE_DIR : USB_REMOVE, 0, NULL, e->path);
-		if (ret < 0) {
-			printf("usb: cannot delete %s: %d\n", e->path, -ret);
-			*whole = false;
-		}
-		step(FILE_WORK);
+		delete_entry(e, whole);
 	}
 	return true;
+}
+
+/* Keep unsuccessful deletions ahead of their parents, without assigning FAT sectors to them. */
+static void retain_deletions(struct tree *old, struct tree *tree) {
+	struct entry **pending = &tree->first;
+	for (struct entry **p = &old->first; *p;) {
+		struct entry *e = *p;
+		if (!e->delete_failed) {
+			p = &e->next;
+			continue;
+		}
+		*p = e->next;
+		free_extents(e);
+		e->chain = NULL;
+		e->next = *pending;
+		*pending = e;
+		pending = &e->next;
+	}
 }
 
 static bool import(void) {
@@ -1427,6 +1484,7 @@ static bool import(void) {
 		free_entries(&incoming);
 		return false;
 	}
+	retain_deletions(&active->files, &incoming);
 	free_entries(&active->files);
 	active->files = incoming;
 	incoming = (struct tree){0};

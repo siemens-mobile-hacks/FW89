@@ -173,8 +173,8 @@ static bool bus(uint32_t bits, uint32_t phy) {
 	return ready;
 }
 
-static bool set_configuration(unsigned n) {
-	const uint8_t setup[8] = {0, USB_REQ_SET_CONFIGURATION, (uint8_t)n};
+static bool setup_request(uint8_t type, uint8_t request, uint8_t value) {
+	const uint8_t setup[8] = {type, request, value};
 	for (unsigned i = 0; i < 8; i++)
 		USB_SETUP_PACKET(i) = setup[i];
 	USB_EP_CONFIG(EP0_OUT_SLOT) = USB_EP_CONFIG_SETUP;
@@ -247,7 +247,7 @@ int main(void) {
 	CHECK(!bus(suspend, idle) && !cfg_accesses);
 
 	CHECK(!bus(reset, 0));
-	CHECK(set_configuration(1));
+	CHECK(setup_request(0, USB_REQ_SET_CONFIGURATION, 1));
 	CHECK(usb.device.bMaxPacketSize0 == 64);
 	CHECK(usb_config.configuration.bNumInterfaces == 2);
 	CHECK(usb_config.configuration.wTotalLength == 55);
@@ -258,6 +258,11 @@ int main(void) {
 	CHECK(USB_GLOBAL_INT_ENABLE & USB_GLOBAL_INT_ENABLE_EP_READY_LOW);
 	CHECK(USB_EVENT_INT_ENABLE & USB_EVENT_INT_ENABLE_EP_DONE_LOW);
 	uint32_t generation = usb.generation;
+
+	/* A disk reset also rebuilds the endpoint table. Both ADB directions must survive. */
+	CHECK(setup_request(0x21, MSC_REQ_RESET, 0));
+	CHECK(usb.generation != generation && USB_EP_ENABLE_LOW == 0x1f);
+	generation = usb.generation;
 
 	/* The PC sleeps and wakes: the same session, and commands go on. */
 	for (int i = 0; i < 2; i++) {
@@ -279,11 +284,11 @@ int main(void) {
 	/* A PC that resets the port when it wakes gets its disks back. */
 	CHECK(bus(suspend, idle));
 	CHECK(!bus(reset, 0) && !suspended && !usb_deconfigured());
-	CHECK(set_configuration(1) && usb.generation != generation);
+	CHECK(setup_request(0, USB_REQ_SET_CONFIGURATION, 1) && usb.generation != generation);
 	CHECK(USB_EVENT_INT_ENABLE & USB_EVENT_INT_ENABLE_EP_DONE_LOW);
 
 	/* "Safely remove" still ends the session. */
-	CHECK(!set_configuration(0) && usb_deconfigured());
+	CHECK(!setup_request(0, USB_REQ_SET_CONFIGURATION, 0) && usb_deconfigured());
 	usb_stop();
 	CHECK(!pull_up);
 	if (!failures)

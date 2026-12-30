@@ -288,7 +288,7 @@ static void session(unsigned id) {
 	if (!mode.disks)
 		enter(STORAGED_USB_ADB);
 	printf("usb: pull-up requested, waiting for host\n");
-	bool opened = false;
+	bool opened = false, ending = false;
 	uint32_t written = usb_work.written, last_write = now_ms() - QUIET_MS, gone_at = 0;
 	while (connected(id)) {
 		if (wish()) {
@@ -296,12 +296,15 @@ static void session(unsigned id) {
 				break;
 			enter(STORAGED_USB_FINISHING);
 		}
-		if ((!mode.disks || !all_ejected()) && !(opened && usb_deconfigured()))
-			gone_at = 0;
-		else if (!gone_at)
-			gone_at = now_ms() | 1;
-		else if (now_ms() - gone_at >= EJECTED_MS)
-			break;
+		bool gone = (mode.disks && all_ejected()) || (opened && usb_deconfigured());
+		if (gone) {
+			uint32_t now = now_ms();
+			if (!ending)
+				gone_at = now;
+			else if (now - gone_at >= EJECTED_MS)
+				break;
+		}
+		ending = gone;
 		bool ready = usb_configured();
 		bool busy = mode.adb && debug_usb(ready);
 		if (ready && mode.disks) {

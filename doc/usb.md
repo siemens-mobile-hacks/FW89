@@ -102,9 +102,9 @@ whoever opened it (the queue keeps its songs and the position), and the apps see
 closes its file as the USB screen comes in front, and opens it again when it returns. The viewer
 closes its file and opens it again at the same place. A copy, move or deletion in Files and
 an archive being read, made or extracted there keep the card until they end. mediad scans
-again once the card is back. It is read-only for the PC if a file or
-folder on it is still open 3 s later (the log names it, the phone shows a message), or if the pager runs code from it: changed sectors could
-replace running code.
+again once the card is back. It is read-only for the PC if the card driver reports write protection,
+if a file or folder on it is still open 3 s later (the log names it, the phone shows a message), or
+if the pager runs code from it.
 
 The phone takes the card back when the PC ejects it or drops the USB configuration (Linux's "Safely
 remove", with the cable still in), on Disconnect or Sync now, and when the cable is pulled.
@@ -168,7 +168,9 @@ cluster chains, stages the changed files, then applies renames and deletions:
   deleted, or if two files share clusters.
 - A folder can take the name of a file, and a file that of a folder, in one save. What the phone put
   into that folder meanwhile stays, in `name (phone)`.
-- What the PC deletes frees room only at the next synchronize or eject.
+- What the PC deletes frees room only at the next synchronize or eject. If a deletion fails, the
+  save can retry it while the disk is connected. A folder with only hidden or unlisted files can
+  stay on the phone.
 - Replacing several files isn't atomic, but each file has its old or its new contents after a power
   cut. While one is replaced its old contents are `/.fw89-N.b`, and `/.fw89-put.o` says whose they
   are. The next connection finishes the replacement, or takes it back if the new file is gone, and
