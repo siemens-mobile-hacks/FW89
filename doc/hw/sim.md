@@ -63,7 +63,8 @@ Facts 1–12 are the EL71's; fact 13 shows the S75 and S68 run the same sequence
 4. 13.8 ms; UARTON off, events cleared, UARTON on; SIMRST high.
 5. ATR (first byte within 30 ms, the others within 9600 ETU), the PPS; ERROFF cleared. Every
    byte raises the OK interrupt (IMSC = ERR | OK); its handler moves a received byte to a ring.
-6. On failure fact 8's deactivation, 92 ms, and again: three attempts. The PPS and the rate are the
+6. On failure fact 8's deactivation, with CLKHIGH cleared before clock and I/O are turned off
+   (see SGOLD below), 92 ms, and again: three attempts. The PPS and the rate are the
    stock's for the ATR's TA1 (fact 24, SieGSM's `platform/sim/pps.c`), with its PPS counter over the
    start's activations and its extra activation; then `hal_sim_rate()` writes BRF, TXSPC and RXSPC
    (fact 23: rate 0 0x5D/3/0x28, rate 1 0x10/2/0xFF, rate 2 0x08/2/0xFF), on every activation,
@@ -262,8 +263,9 @@ same values in the same order on the twelve that ran. The supply:
 SUPPLY_VOLTAGE_2 (0A) = 0E goes out before every switching on, whatever the register held. Bit 5 is the
 second SIM regulator, on after the PMIC's reset: the phones of the second row leave it on. It is the only
 difference between the phones. The start value is a constant in the stock's PMIC start (`pasic_irq_init`,
-S65v58 A1257CC8). On S65v58 the card's supply comes from `SIM_Init` through `PASIC_ControlSimResource`
-(A125A3F0).
+S65v58 A1257CC8). S66v34 seeds the shadows for 06 and 0A with 2F and 0E at
+A10068DC–A10068E0 and A10068F8–A10068FC. On S65v58 the card's supply comes from `SIM_Init`
+through `PASIC_ControlSimResource` (A125A3F0).
 
 FW89 builds `hal/src/sim/sim.c` for SGOLD with `SIM_SGOLD`: the supply goes through
 `hal_sgold_pmic_sim()`, which writes these whole values; bit 5 is the board's `pmic_simb_on`
@@ -274,8 +276,16 @@ On S66v34, both the guard-timer shutdown (`SIMDD_StartGuardTimer`, A12E700C) and
 `SIMDD_DeactivateCard` (A12E75DC) clear CLC DISR before accessing SIM_CON. After lowering
 SIMRST, both call A1478C30 to clear CLKHIGH before clearing SIMON and SIMIOL
 (A12E7010–A12E704C, A12E75F0–A12E7628). This brings a clock stopped at the high level low
-before the card's I/O and supply go off. The guard-timer path requests supply-off at
-A12E705C, then clears SIMEN and sets CLC DISR at A12E7068–A12E7074.
+before the card's I/O and supply go off. The guard-timer path waits 10 STM ticks after lowering
+SIMRST and another 10 after clearing SIMON, requests supply-off at A12E705C, then clears SIMEN
+and sets CLC DISR at A12E7068–A12E7074.
+
+S66v34 starts the retry counter at zero in `SIMDD_PowerOnCard` (A12E7794).
+`SIMDD_HandleTimeout` (A12E74E8) requests that shutdown, increments the counter, and schedules
+another activation after 20 OS ticks (about 92 ms) until the third attempt fails.
+For an idle clock stop `SIMDD_StopClock` sets the requested CLKHIGH level, waits 255 + 255 + 100
+STM ticks, then clears SIMON and sets CLC DISR (A12E7C50–A12E7C98). The clock starts again by
+clearing DISR and setting SIMON (`SIMDD_ClockStart`, A12E7AC8, with A1478C48).
 
 On the owner's CX70 a real card read well at the default rate, 372. The card's faster one lost received
 bytes, so `sgold_pps.c` never asks for it.
