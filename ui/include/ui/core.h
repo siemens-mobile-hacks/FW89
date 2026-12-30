@@ -444,6 +444,8 @@ struct fw89_screen {
 	/* LVGL objects while in front */
 	lv_obj_t *obj, *status, *header, *counter, *bodyobj, *softkeys, *ovobj;
 	void *widget; /* the body widget's state (list, text view) */
+	uint8_t drive_mask, drive_index;
+	lv_obj_t *drive_strip;
 };
 
 struct module;

@@ -696,9 +696,12 @@ static bool key(fw89_screen *s, const struct fw89_key *k) {
 			return true;
 		}
 		if (k->role == FW89_ROLE_SOFT_LEFT) {
+			char open[80], mark[80], invert[80];
+			snprintf(open, sizeof(open), "%s\tOK", fw89_tr("files.open"));
+			snprintf(mark, sizeof(mark), "%s\t0", fw89_tr("files.mark_next"));
+			snprintf(invert, sizeof(invert), "%s\t*", fw89_tr("files.invert"));
 			const char *items[] = {fw89_tr("documents.all"), fw89_tr("files.extract_marks"),
-			        fw89_tr("files.root"), fw89_tr("files.open"), fw89_tr("files.mark_next"),
-			        fw89_tr("files.invert"), fw89_tr("files.select_none"), fw89_tr("files.info"),
+			        fw89_tr("files.root"), open, mark, invert, fw89_tr("files.select_none"), fw89_tr("files.info"),
 			        fw89_tr("files.sort_zip"), fw89_tr("files.preview")};
 			unsigned at = fw89_list_focus(s);
 			fw89_sheet(s, fw89_tr("ui.options"), items,

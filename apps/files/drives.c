@@ -43,6 +43,8 @@ static void drives_row(fw89_screen *s, unsigned i, struct fw89_row *r) {
 	uint64_t avail, total;
 	struct fw89_status st;
 	int drive = shown[i];
+	static const char *const nums[] = {"\t0", "\t1", "\t2", "\t3", "\t4"};
+	r->num = nums[drive];
 	r->icon = drive == DRIVE_CARD     ? FW89_ICON_SIM_CARD
 	          : drive == DRIVE_CONFIG ? FW89_ICON_GEAR_SIX
 	          : drive == DRIVE_APPS   ? FW89_ICON_SQUARES_FOUR

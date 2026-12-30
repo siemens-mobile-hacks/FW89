@@ -899,7 +899,7 @@ difference:
 |---|---|---|
 | `files` | The [drives](#drives): Phone and Memory card with free space and a usage bar; "Not inserted" when the card is out. While the phone's own FFS is mounted (installed over the stock layout, or a RAM boot) also Cache (`/cache`) and Config (`/config`, gear icon), the same way; a volume mounted read-only says "Read-only" in place of its free space and offers no Move, Delete, Rename, Create ZIP or New folder. Apps (`/app`, read-only) shows how much of the apps area is used, with the same bar ("Read-only" without an area, as in a RAM boot, and while an install runs), and opens the list of the installed packages: each is one entry with its friendly name, icon, version and total size, whatever it is made of (its folder is `/app/packages`; centre opens the app or program, or the Info of a package of libraries; Copy takes the package to the phone or the card as a `.pkg89` that installs again, on this phone or another; Uninstall in the options). `/app`'s other folders, `bin`, `lib` and `share`, have the parts one by one for the terminal, the SDK and OBEX. Centre on an `.upd89` file asks whether to install that firmware update, with its name, version, size and description ([updates.md](../updates.md)). The copy-to picker keeps to Phone and Memory card | Centre opens |
 | `folder` | Folders first (accent folder icon, item count), then files (type icon: Play for videos; size), sorted by name with numbers in order. Shows Latin, Cyrillic and CJK names | Centre: open folder; play audio (the folder's sound files become the queue, tones and MIDI too, whether the library has them or not; Now playing opens in Music and Back returns here); run a `.jar` in Java (Back returns here); play a video in Video, by its extension or its first bytes (Back returns here); show a picture in Pictures, by its extension or its first bytes (Back returns here); open PDFs in [PDF Viewer](#documents) and archives in [Archive Manager](#documents); other files open in the [Viewer](#viewer), as text or as hex rows (Back returns here). Left softkey: options. `0`: marks the entry and advances ([below](#selecting-several-entries)). Back: up one level |
-| `file-options` | Play/Open, Install (a package, or a Java program: [below](#installing-java-programs)), Open as text and Open as hex (files only, known types too: the [Viewer](#viewer)), Copy, Move, Delete, Rename, Create ZIP, Info, New folder (only New folder in an empty folder), Send via Bluetooth (files), Select and Select all ([below](#selecting-several-entries)) | as options sheets |
+| `file-options` | Play/Open, Install (a package, or a Java program: [below](#installing-java-programs)), Open as text and Open as hex (files only, known types too: the [Viewer](#viewer)), Copy, Move, Delete, Rename, Info, New folder (only New folder in an empty folder), Send via Bluetooth (files), Select and Select all ([below](#selecting-several-entries)) | as options sheets |
 | `copy-to` | Destination picker: path line, "Up one level", sub-folders only; at the top level the two drives | Centre/Right: open folder. Left: up. Left softkey: Copy here / Move here, which asks when the name is taken there ([below](#copying-onto-something-that-is-there)). Right softkey: Cancel |
 | `progress` | Progress dialog: file being copied, bar, "2 of 3", percent, bytes done/total | Right softkey: Cancel. Ends with a toast ("3 files copied", and "1 file skipped"), or a dialog when anything of it wasn't done. While a copy, move, deletion or extraction uses the card, a PC gets the card read-only. A move to the other drive deletes only what it copied: files that came to the folder or changed during the copy stay in it, and a dialog says so |
 | `delete` | Delete confirmation: name, size (and file count for folders), "This can't be undone."; before it, that the file is write-protected or the folder holds such files | Left softkey: Delete. Right softkey: Cancel |
@@ -911,15 +911,19 @@ difference:
 
 #### Folder shortcuts and views
 
-Options includes View, Go to, Sort and filter, Clipboard, New file and Settings.
+Options includes File View, Extra, Sort and filter, Clipboard, New file and Settings.
+A small frame shows the assigned key. An underline means hold the key.
+In Settings and Sort and filter, use Centre to change as many rows as needed.
+Save applies them together. Cancel discards the changes, including any shortcut edits.
+Sort by and Direction are separate selectors. Holding 4 opens the name filter in this form.
 Settings → Shortcuts shows the current press and hold assignments for the twelve keypad keys.
 Select a key, choose Press or Hold and then the command or Unassigned. Reset restores these defaults.
 System shortcuts take priority.
 
 | Key | Press | Hold |
 |---|---|---|
-| 0 | Mark or unmark and advance | View |
-| 1 | Switch panel | Go to |
+| 0 | Mark or unmark and advance | File View |
+| 1 | Switch panel | Extra |
 | 2 | Info | Drive info |
 | 3 | Page up | First entry |
 | 4 | Rename | Filter |
@@ -934,13 +938,16 @@ System shortcuts take priority.
 
 Each of the two panels keeps its own folder, focus, marks, view, sort order and filename mask.
 Use Left and Right to change drives in a list. In Gallery the four directions move between
-cells. Go to includes both drive commands in all views. Use Go to to copy the full path,
+cells. The title highlights the current drive. The numbered icons disappear when you scroll down.
+Extra includes Invert marks, Create ZIP and both drive commands in all views.
+Use Extra to copy the full path,
 refresh the folder or save the current folder as a favorite. Settings can restore folders at
 startup. Switching drives recalls the last visited folder and focus in each panel during
 the session. Marks and queued transfers last only for the session. Settings can keep the
 display lit during transfers.
 
-Extended shows sizes and folder counts. One line fits more names without reading counts.
+New panels default to One line. A saved File View takes precedence.
+Extended shows sizes and folder counts. Info uses a single row per property.
 Gallery shows nine cells with a caption for the focused entry. Image and silent video previews
 load in the background. A file icon stays in place if decoding fails. Sort by name, extension,
 size or modification time. Folders stay first. A filter matches filenames using * for any
@@ -972,6 +979,8 @@ BMP frames.
 
 <a id="drives"></a>
 
+The icons use stable numbers. Phone is 0, Cache 1, Config 2, Apps 3 and Memory card 4.
+
 **The order of the drives** is the same wherever they are listed: Phone, Cache, Config, Apps, Memory
 card, without those that the phone doesn't have or the list has no use for. A further drive goes before
 Apps. It is `enum fw89_drive` in `fw89/fs.h` for Files, Disk usage and the pickers, and `enum
@@ -992,7 +1001,7 @@ the sizes of rows not shown yet read within 60 ms. *Done* (right softkey) ends i
 |---|---|
 | Install | when all are `.jar` files, or their `.jad` files with them, outside the Java folders ([below](#installing-java-programs)) |
 | Copy, Info | always |
-| Move, Delete, Create ZIP | on a drive that can be written |
+| Move, Delete, Extra → Create ZIP | on a drive that can be written |
 | Send via Bluetooth | without a folder among them |
 | Select all, Select none | |
 

@@ -450,7 +450,9 @@ const char *fw89_console_at(unsigned index);
 
 /* --- Overlays ----------------------------------------------------------------------------- */
 
-/* An options sheet at the bottom; chosen gets the index, or -1 when closed. */
+/* An options sheet at the bottom; chosen gets the index, or -1 when closed.
+ * A tab separates a command label from its key legends ("Name\t4\t~5" for
+ * press 4 or hold 5). A row can supply the same tab-prefixed legend in num. */
 void fw89_sheet(fw89_screen *s, const char *title, const char *const *items, unsigned count,
         unsigned focus, void (*chosen)(fw89_screen *s, int index));
 

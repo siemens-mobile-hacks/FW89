@@ -29,7 +29,6 @@ ui files option /card/Previews/a.png ui.select
 key soft_right
 key 0:long
 key down
-key down
 key center
 expect files/folder
 wait 1000

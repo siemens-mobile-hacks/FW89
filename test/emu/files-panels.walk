@@ -10,12 +10,12 @@ key center
 expect files/folder
 key 0:long
 expect files/folder+sheet
-key down
+key up
 key center
 expect files/folder
 key 0:long
 expect files/folder+sheet
-key down
+key up
 key center
 expect files/folder
 key 0

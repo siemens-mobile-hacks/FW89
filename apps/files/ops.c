@@ -1811,7 +1811,6 @@ enum {
 	OPT_DELETE,
 	OPT_UNINSTALL,
 	OPT_RENAME,
-	OPT_ZIP,
 	OPT_INFO,
 	OPT_NEW,
 	OPT_SEND,
@@ -1841,7 +1840,6 @@ static unsigned marked_options(const struct files_folder *d, uint8_t ops[OPT_COU
 		if (!readonly) {
 			ops[n++] = OPT_MOVE;
 			ops[n++] = OPT_DELETE;
-			ops[n++] = OPT_ZIP;
 		}
 		if (fw89_bluetooth_supported() && !files_marked_dirs(d))
 			ops[n++] = OPT_SEND;
@@ -1883,8 +1881,7 @@ static unsigned option_list(
 			continue;
 		if (i == OPT_UNINSTALL && !app_folder(d->path))
 			continue;
-		if (readonly && (i == OPT_MOVE || i == OPT_DELETE || i == OPT_RENAME || i == OPT_ZIP ||
-		                        i == OPT_NEW))
+		if (readonly && (i == OPT_MOVE || i == OPT_DELETE || i == OPT_RENAME || i == OPT_NEW))
 			continue;
 		if ((!e->dir && !e->package) || (i != OPT_TEXT && i != OPT_HEX))
 			ops[n++] = (uint8_t)i;
@@ -1921,9 +1918,6 @@ static void marked_chosen(fw89_screen *s, uint8_t option) {
 			break;
 		case OPT_INSTALL:
 			files_install(s, list);
-			break;
-		case OPT_ZIP:
-			zip_marked(s, list);
 			break;
 		case OPT_SEND:
 			send_files(s, list);
@@ -2007,10 +2001,6 @@ static void option_chosen(fw89_screen *s, int index) {
 		case OPT_RENAME:
 			edit(s, e);
 			break;
-		case OPT_ZIP:
-			list = fop_list_of(path, e->dir);
-			zip_marked(s, list);
-			break;
 		case OPT_SEND:
 			list = fop_list_of(path, false);
 			if (list)
@@ -2030,16 +2020,33 @@ static void option_chosen(fw89_screen *s, int index) {
 	fop_list_put(list);
 }
 
+void files_create_zip(fw89_screen *s) {
+	struct files_folder *d = folder_of(s);
+	struct files_entry *e = focused(s);
+	if (!e || files_drive_readonly(files_drive_of(d->path)))
+		return;
+	char path[FOP_PATH_MAX];
+	entry_path(path, sizeof(path), d, e->name);
+	struct fop_list *list = d->marked ? files_marked_list(d) : fop_list_of(path, e->dir);
+	if (list) {
+		zip_marked(s, list);
+		fop_list_put(list);
+	}
+}
 static const char *const option_keys[OPT_COUNT] = {NULL, "files.install_package", "files.open_text",
         "files.open_hex", "files.copy", "files.move", "files.delete", "files.uninstall",
-        "files.rename", "documents.zip", "files.info", "files.new_folder", "files.send_bt",
-        "ui.select", "files.select_all", "files.select_none", "files.edit_tags", "archives.name",
+        "files.rename", "files.info", "files.new_folder", "files.send_bt", "ui.select",
+        "files.select_all", "files.select_none", "files.edit_tags", "archives.name",
         "files.attributes"};
 
 int files_option(fw89_screen *s, const char *key) {
 	struct files_folder *d = folder_of(s);
 	struct files_entry *e = focused(s);
 	uint8_t ops[OPT_COUNT];
+	if (!strcmp(key, "documents.zip") && d->n && e) {
+		files_create_zip(s);
+		return 0;
+	}
 	unsigned n = d->n && e ? option_list(d, e, ops) : 0;
 	d->extra = n;
 	for (unsigned i = 0; i < n; i++)
@@ -2059,9 +2066,9 @@ void files_options(fw89_screen *s) {
 		d->extra = files_drive_ready(files_drive_of(d->path)) && !d->err &&
 		           !files_drive_readonly(files_drive_of(d->path));
 		if (d->extra)
-			items[0] = fw89_tr("files.new_folder");
+			items[0] = "files.new_folder";
 		unsigned count = d->extra + files_more(s, items + d->extra);
-		fw89_sheet(s, fw89_tr("ui.options"), items, count, 0, option_chosen);
+		files_menu(s, fw89_tr("ui.options"), items, count, option_chosen);
 		return;
 	}
 	uint8_t ops[OPT_COUNT];
@@ -2071,10 +2078,10 @@ void files_options(fw89_screen *s) {
 	const char *open =
 	        !e->dir && fw89_file_kind(path) == FW89_FILE_AUDIO ? "files.play" : "files.open";
 	for (unsigned i = 0; i < n; i++)
-		items[i] = fw89_tr(ops[i] == OPT_OPEN ? open : keys[ops[i]]);
+		items[i] = ops[i] == OPT_OPEN ? open : keys[ops[i]];
 	d->extra = n;
 	n += files_more(s, items + n);
-	fw89_sheet(s, fw89_tr("ui.options"), items, n, 0, option_chosen);
+	files_menu(s, fw89_tr("ui.options"), items, n, option_chosen);
 }
 
 /* --- Info ----------------------------------------------------------------------------------- */
@@ -2089,16 +2096,17 @@ struct files_info {
 
 static void info_row(fw89_screen *s, unsigned i, struct fw89_row *r) {
 	struct files_info *in = fw89_screen_ctx(s);
-	r->label = fw89_tr(in->label[i]);
-	r->sub = in->value[i];
-	r->flags = FW89_ROW_KV | FW89_ROW_DATA2;
+	static char line[FOP_PATH_MAX + 96];
+	snprintf(line, sizeof(line), "%s  %s", fw89_tr(in->label[i]), in->value[i]);
+	r->label = line;
+	r->flags = FW89_ROW_DATA;
 }
 
 static void info_build(fw89_screen *s) {
 	struct files_info *in = fw89_screen_ctx(s);
 	files_front(s);
 	fw89_title(s, fw89_tr("files.info_title"));
-	fw89_list(s, in->n, FW89_ROW_DOUBLE, info_row, 0);
+	fw89_list(s, in->n, FW89_ROW_DENSE, info_row, 0);
 	fw89_softkeys(s, NULL, FW89_ICON_NONE, fw89_tr("ui.back"));
 }
 
