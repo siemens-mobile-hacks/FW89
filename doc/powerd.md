@@ -311,13 +311,14 @@ As in the approved UI design ([ui/README.md](ui/README.md), low-battery and batt
 | Level | Without a charger | powerd | UI |
 |---|---|---|---|
 | > 10 % | – | re-arms the low alert | – |
-| ≤ 10 % | once, then every 5 min | `POWERD_EVT_ALERT` LOW | "Battery low" dialog |
+| ≤ 10 % | once, then once more after 5 min | `POWERD_EVT_ALERT` LOW | "Battery low" dialog |
 | at the cut-off (any level) | once | `POWERD_EVT_ALERT` EMPTY | the 10 s countdown dialog, then the switch-off |
 
-While the level stays at or below 10 % without a charger, "Battery low" comes again every
-5 minutes (`POLICY_LOW_REPEAT_MS`; FW89's choice, the stock's interval is not known). The
-interval counts from the last alert, or from when the level became low again without one (unplugged
-at a low level), and the repeats end with the charger or the empty alert. An alert that comes
+While the level stays low without a charger, "Battery low" comes once more after 5 minutes
+(`POLICY_LOW_REPEAT_MS`). After the second warning powerd schedules no more reminders until
+the low state clears. Charging cancels the timer. If the level is still low at unplug and the
+reminder is still pending, its five minutes start over. The empty alert takes precedence.
+An alert that comes
 while the UI's boot screen is up, or before the UI started (it reads the level from
 `POWERD_REQ_STATUS`), is shown when the boot screen closes.
 
@@ -331,7 +332,7 @@ voltage read fails.
 paused charger (`inhibited`: the temperature, no reading, Q) and a phone whose stock charging
 isn't decoded (`inhibited` "unsupported") count as no charger for the alerts, and so does a charger
 that waits for a battery of 40 to 45 °C to cool (`wait`, reason `temperature`): the gauge falls as
-on the battery, the low alert and its repeats come, and the empty alert switches the phone off.
+on the battery, the low alert and its single reminder come, and the empty alert switches the phone off.
 `policy_sample()` hands the gauge `GAUGE_FAULT` for them, as for a fault; `charging` is false.
 Only wait (for any other reason), active and full are a supply that powers the phone
 (`charge_supplies()`). The
@@ -341,10 +342,19 @@ has switched the phone off 15 s after the EMPTY alert (no UI, a stuck UI), power
 
 ### SGOLD battery protection
 
-The SGOLD phones have the same alerts, countdown and switch-off, with simpler tests
-(`src/sgold_low.c`), because their level is the voltage's and no stock cut-off of theirs is known.
-All use the median of 5 readings, one every 2 s, taken under the same load (the screen lit or
-playback):
+SGOLD samples every 2 s. During discharge the displayed percentage uses the median of five
+readings under the same load (`src/sgold_gauge.c`). The first reading supplies the initial level.
+While the window refills at a load change, the previous level stays on screen. A dark screen with
+no playback gives a rested baseline. The first full window with the screen lit or audio playing
+measures the drop from that baseline. The display adds back up to 60 mV of that drop for this
+load, capped at the rested voltage and half the margin above the low threshold. Further falls
+count as discharge. A 6 mV margin on either side of a voltage step prevents
+the percentage oscillating at the boundary. Charging clears the estimate.
+
+The raw voltage and capacity remain available. Updates require both the displayed percentage
+and the uncompensated level to meet the minimum when discharging. The alerts and cut-offs use
+the uncorrected median (`src/sgold_low.c`). During low and empty alerts the display also uses
+that median directly.
 
 - **Low:** the level at 10 % or less (below 3676 mV), until it is back at 20 % (3700 mV): a load
   alone moves the voltage by more than one step.
@@ -1021,10 +1031,10 @@ Builds only:
   (outliers, held level, charger restarts), the unloaded-voltage estimate on an EL71 log with an old
   battery (`test_owner_log`), a key every minute during a slow discharge (`test_toggles`), an
   unexplained lasting drop (`test_fall_rate`), a simulated noisy 4 h discharge (`test_discharge`:
-  one low alert and its repeats, one empty alert, the switch-off 15 s later, the level never rises),
+  one low alert and one reminder, one empty alert, the switch-off 15 s later, the level never rises),
   the empty rule (`test_owner_2026_12_12`, `test_empty_at_rest`, `test_empty_estimate`,
   `test_floor_hold`), the alert rules (empty only at the cut-off, kept until the charger changes),
-  the low alert's repeats (charger, unplugged at a low level, empty; also across the clock's wrap),
+  the low alert's reminder (charger, unplugged at a low level, empty; also across the clock's wrap),
   the timers (also across the millisecond clock's wrap), the start mode; on the S68 also its
   emulated 3631 mV (3 %, low, never empty) and a phone's 3895 mV (76 %). A low first reading (2729,
   3211, 3600 mV) then 3800 mV raises the capacity and raises no alert, a start's sag is still

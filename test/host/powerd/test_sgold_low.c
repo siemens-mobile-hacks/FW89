@@ -7,6 +7,7 @@
 
 #include "core.h"
 #include "panel_rest.h"
+#include "sgold_gauge.h"
 #include "sgold_low.h"
 
 static struct sgold_low low;
@@ -68,7 +69,36 @@ static void panel_rest(void) {
 	assert(panel_rest_step(&r, false, 0, t) && !r.reduced);
 }
 
+static void discharge(void) {
+	struct sgold_discharge d = {0};
+	/* The SL65's 33 mV swing crosses two steps of the voltage table. */
+	assert(sgold_discharge_percent(&d, 3899, 0, false) == 75);
+	assert(sgold_discharge_percent(&d, 3899, 3899, false) == 75);
+	assert(sgold_discharge_percent(&d, 3866, 0, true) == 75);
+	assert(sgold_discharge_percent(&d, 3866, 3866, true) == 75);
+	assert(d.sag_mv == 33);
+	assert(sgold_discharge_percent(&d, 3910, 3910, true) == 75);
+	/* A steady load cannot hide further discharge. */
+	assert(sgold_discharge_percent(&d, 3830, 3830, true) == 65);
+	assert(sgold_discharge_percent(&d, 3863, 3863, false) == 65);
+	assert(!d.sag_mv);
+	/* The 3874 mV boundary needs a sustained move beyond the noise band in either direction. */
+	assert(sgold_discharge_percent(&d, 3877, 3877, false) == 65);
+	assert(sgold_discharge_percent(&d, 3881, 3881, false) == 70);
+	assert(sgold_discharge_percent(&d, 3871, 3871, false) == 70);
+	assert(sgold_discharge_percent(&d, 3866, 3866, false) == 65);
+	assert(sgold_discharge_percent(&d, 3760, 3760, true) < 65);
+	assert(d.sag_mv == 60);
+	assert(sgold_discharge_percent(&d, 3680, 3680, true) == 15);
+	assert(sgold_discharge_percent(&d, 3650, 3650, true) <= 10);
+	/* Without a rested reading, a lit start has no offset. */
+	d = (struct sgold_discharge){0};
+	assert(sgold_discharge_percent(&d, 3866, 3866, true) == 65);
+	assert(!d.sag_mv);
+}
+
 int main(void) {
+	discharge();
 	/* A good battery, and single bad readings. */
 	start();
 	run(3900, true, false, 60);
@@ -77,7 +107,7 @@ int main(void) {
 	run(3900, false, false, 60);
 	assert(!lows && !empties && !offs);
 
-	/* Low: once, again every 5 minutes, and not again for a level that wavers at the limit. */
+	/* Low: once, again after 5 minutes, and not again for a level that wavers at the limit. */
 	run(3670, true, false, 20);
 	assert(lows == 1 && pol.alert == POWERD_ALERT_LOW);
 	for (int i = 0; i < 8; i++) {
@@ -87,6 +117,15 @@ int main(void) {
 	assert(lows == 1);
 	run(3660, true, false, 120);
 	assert(lows == 2);
+	now += POLICY_LOW_REPEAT_MS;
+	count(policy_tick(&pol, now));
+	assert(lows == 2 && !empties && !offs);
+	run(3720, false, false, 20);
+	run(3660, false, false, 20);
+	assert(lows == 3);
+	now += POLICY_LOW_REPEAT_MS;
+	count(policy_tick(&pol, now));
+	assert(lows == 4);
 	/* A charging supply ends it. */
 	run(3700, true, true, 4);
 	assert(pol.alert == POWERD_ALERT_NONE);

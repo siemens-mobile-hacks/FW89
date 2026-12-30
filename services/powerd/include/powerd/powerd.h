@@ -98,7 +98,7 @@ enum powerd_mode_id {
 
 enum powerd_alert_id {
 	POWERD_ALERT_NONE = 0,
-	POWERD_ALERT_LOW = 1,   /* 10 % or less: "Battery low", again every 5 min */
+	POWERD_ALERT_LOW = 1,   /* 10 % or less: "Battery low", once more after 5 min */
 	POWERD_ALERT_EMPTY = 2, /* at the cut-off voltage: the switch-off countdown, cancelled when it
 	                           clears (a charger, the voltage back above the cut-off) */
 };

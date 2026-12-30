@@ -1424,8 +1424,8 @@ is left alone: its defaults apply and changes to it are refused until the next s
   playing or paused; the UI stops audiod) then "Saving files" (powerd syncs).
 - `charging` pulses the level (opacity 55–100 %, `chargePulseMs` 2.4 s), only
   while the screen is lit.
-- `low-battery` comes again every 5 minutes while the level stays at or below 10 % (powerd); an
-  alert that comes during the boot screen waits for it to close.
+- `low-battery` appears at 10 % or below and once more after five minutes if still low.
+  An alert that comes during the boot screen waits for it to close.
 
 ### Status bar
 
