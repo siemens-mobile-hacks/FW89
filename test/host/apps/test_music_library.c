@@ -72,6 +72,22 @@ int fw89_media_path(uint32_t id, char *buf, size_t len) {
 	return snprintf(buf, len, "%s/%u.mp3", groups[order[id]].folder, (unsigned)order[id]);
 }
 
+uint32_t fw89_media_song_at(const char *path) {
+	char song_path[FW89_MEDIA_TEXT + 64];
+	for (uint32_t id = 0; id < n_groups; id++) {
+		int len = fw89_media_path(id, song_path, sizeof(song_path));
+		if (len >= 0 && (size_t)len < sizeof(song_path) && !strcmp(path, song_path))
+			return id;
+	}
+	return FW89_MEDIA_NONE;
+}
+
+int fw89_app_start(const char *id, const char *arg) {
+	(void)id;
+	(void)arg;
+	return -ENOSYS;
+}
+
 int fw89_media_clear(void) {
 	return 0;
 }
