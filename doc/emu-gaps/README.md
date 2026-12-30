@@ -77,7 +77,6 @@ What can't be tested because of it, and what covers it instead.
 | [flash-programs-slow](2026-12-18-flash-programs-slow.md) | el71, s75, s68, s66 | Flash programs cost far more host time than phone time |
 | [dmac-mem2mem-zero-time](2026-12-12-dmac-mem2mem-zero-time.md) | all | Memory-to-memory DMA takes no time and doesn't share the bus |
 | [gptu-tick-rate](2026-12-06-gptu-tick-rate.md) | el71 | GPTU0's reload period is four times the hardware's |
-| [no-jazelle](2026-12-11-no-jazelle.md) | el71, s75, s68 | BXJ is a BX, the Jazelle registers are constants |
 
 Memory-timing mode (`PMB887X_MEMORY_TIMING=1`):
 
