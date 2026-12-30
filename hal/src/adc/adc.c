@@ -1,10 +1,7 @@
 /* SPDX-License-Identifier: MIT */
 /*
- * Single ADC conversions, in the order of the stock firmware's battery reading at start
- * (doc/hw/battery.md facts 1-4): module clock, band gap, ADC clock K = 4, L = 13, converter on,
- * then per conversion the channel with ENSTOP, a 40 us settling wait, START, READY, DATA0; once
- * normal and once inverted. The temperature sensor the same way, with the stock's channel 3
- * selection (doc/hw/battery.md facts 28-30).
+ * Single-shot battery and temperature conversions use the stock firmware's startup power and
+ * channel timing (doc/hw/battery.md facts 1-4, 28-30). FW89 waits for READY before reading DATA0.
  */
 #include <errno.h>
 #include <stdbool.h>
@@ -14,8 +11,9 @@
 #include <hal/os.h>
 #include <pmb887x.h>
 
-#define SETTLE_US  40u
-#define TIMEOUT_US 2000u
+#define BANDGAP_SETTLE_US 150u
+#define SETTLE_US         40u
+#define TIMEOUT_US        2000u
 /* +M_0 -M_9 as the stock writes it (ADC_CTRL 0x4018 at A01DEEE4). */
 #define MX_TEMPERATURE (ADC_CTRL_MX_M0_M9_B | ADC_CTRL_TC_I_120)
 
@@ -31,9 +29,14 @@ int hal_adc_init(void) {
 	ADC_CLC &= ~MOD_CLC_DISR;
 	ADC_CLC = (ADC_CLC & ~MOD_CLC_RMC) | (1u << MOD_CLC_RMC_SHIFT);
 	ADC_CLC |= MOD_CLC_EDIS;
-	ADC_ANA_CTRL |= ADC_ANA_CTRL_BG_PWUP;
+	uint32_t analog = ADC_ANA_CTRL;
+	if (!(analog & ADC_ANA_CTRL_BG_PWUP)) {
+		ADC_ANA_CTRL = analog | ADC_ANA_CTRL_BG_PWUP;
+		hal_udelay(BANDGAP_SETTLE_US);
+	}
 	ADC_CLK = (4u << ADC_CLK_K_SHIFT) | (13u << ADC_CLK_L_SHIFT);
 	ADC_CTRL = ADC_CTRL_ADCON;
+	hal_udelay(SETTLE_US);
 	initialized = true;
 	return 0;
 }
