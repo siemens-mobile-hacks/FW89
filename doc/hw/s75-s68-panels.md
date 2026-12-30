@@ -43,7 +43,7 @@ A031CAF0 calls A031C0A8, which builds a normal-mode list that clears the sleep b
 10 and restores the rest of the panel state. Its register order matches the direct-DIF normal
 mode below, using `03=4830` and ending with GRAM command 22.
 
-A02B0728 dispatches the mode argument through descriptor slot +48. The SSD1286's pointer at
+A02B0728 dispatches the mode argument through descriptor slot +0x48. The SSD1286's pointer at
 A041C958 leads to A031CFB8. Mode 0 branches at A031CFCC to A031D274–A031D464, which clears the
 reduced-mode state and restores the normal panel registers.
 
