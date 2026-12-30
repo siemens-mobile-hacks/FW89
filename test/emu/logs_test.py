@@ -41,9 +41,9 @@ with the stock's volumes and EXIT log as installing leaves them.
 SGOLD (--board s66|s65|c75|sk65, D117): the release sgold image on the board's stock. It has no
 console, so the faults come in through the emulator's gdb server at a key press (a data abort on
 the UI thread; every watchdog client's timeout cut to 1 ms), and EXIT is read from the flash file: the
-first start's firmware info and turn-off behind the stock's own records, two crashes
-each written at the panic and copied and checked at the next start, a watchdog stop, the
-compaction, a header as from the factory. EELITE and EEFULL stay as they were. The run's last flash
+first start's firmware info and turn-off behind the stock's own records, two crashes each written
+at the panic with the board's crash sound and copied and checked at the next start, a watchdog
+stop, compaction, and a factory header. EELITE and EEFULL stay as they were. The run's last flash
 with the stock's OS put back is flash-<name>-stock.bin.
 
   test/emu/logs_test.py --board el71|e71|s75|s68|c81|s66|s65|c75|sk65 [--name N] [--no-build] [--spansion]
@@ -86,6 +86,7 @@ NOTE = 0xFFFE  # the payload that says what was cut (platform/exitlog.h)
 # SGOLD flash images (D117): the image, no console.
 SGOLD = ('s66', 's65', 'c75', 'sk65')
 CRASH_CLICK = [('44', '24'), ('46', '5F'), ('42', '08')]
+CRASH_RINGIN = [('40', '39'), ('42', '04'), ('40', '2A'), ('42', '00'), ('40', '39')]
 OK_STATUS = (0xFE, 0xFC, 0xF8, 0xF0, 0xE0, 0xC0, 0x80, 0x00)
 SHORT_MS = 120
 # What FW89 wrote at /data's top before D113 (all of it now under /data/fw89var).
@@ -771,16 +772,21 @@ def sg_crash(a, name, flash, failures):
     print(f'logs: {good.group(0)}', flush=True)
     if re.search(r'Data_Abort|data abort|Data abort', text, re.I) is None:
         failures.append('crash: no data abort in the panic')
-    # The stocks' sound of a fatal exit, the panic's last PMIC writes (doc/hw/pmic.md fact 45).
+    # S66 mutes, routes RINGIN, then restores the route and gain. The other boards use
+    # the stock's click (doc/hw/pmic.md, "Crash sound").
     trace = ROOT / 'build/run' / name / 'trace.log'
+    sound, expected = ('ringer route', CRASH_RINGIN) if a.board == 's66' else ('click', CRASH_CLICK)
     for _ in range(20):
-        last = re.findall(r'\[PMIC\] WRITE\[1\] (\w\w): (\w\w)', trace.read_text(errors='replace'))[-3:]
-        if last == CRASH_CLICK:
-            print('logs: crash click 44=24 46=5F 42=08', flush=True)
+        writes = re.findall(r'\[PMIC\] WRITE\[1\] ([0-9A-F]{2}): ([0-9A-F]{2})',
+                            trace.read_text(errors='replace'))
+        last = writes[-len(expected):]
+        if last == expected:
+            values = ' '.join(f'{reg}={value}' for reg, value in last)
+            print(f'logs: crash {sound} {values}', flush=True)
             break
         time.sleep(.5)
     else:
-        failures.append(f'crash: the last PMIC writes are {last}, not the click')
+        failures.append(f'crash: expected PMIC {sound} writes {expected}, got {last}')
     return int(good.group(1)), sg_cycle(a, name, f'crash{good.group(1)}')
 
 
@@ -798,13 +804,15 @@ def check_sgold(a, base, name):
     unread = sum(1 for r in stock.exits() if r[1] == 0xF8 and r[2] != 1)
     copied = rf'{unread} crash{"" if unread == 1 else "es"} copied'
     try:
-        # The first start writes FW89's firmware info and the turn-off behind the stock's records: the emulator's PMIC starts with TURNOFF_REASON 01, an overvoltage.
+        # The first start writes FW89's firmware info and the turn-off behind the stock's records.
+        # These emulator boards use D1094DB, with ID FC and TURNOFF_REASON 01 on power-on.
         phone, _ = sg_boot(a, name, flash)
         if not phone:
             return ['no UI on the first start']
         text = phone.text(0)
         for what in (rf'sgold: crash log in EXIT at {0xA0000000 + region(a.board)[0]:08x}',
-                     r'pmic: id 0x\w\w \(Dialog model 4 revision \d+\), last turn-off 0x01 overvoltage-vbatt',
+                     r'pmic: id 0xfc \(Dialog model 4 revision 15, type 0\), last turn-off '
+                     r'0x01 overvoltage-vbatt',
                      rf'logs: EXIT {copied}, turn-off Overvoltage_VBATT recorded \(0\), firmware '
                      r'info written'):
             if not phone.wait_after(0, what, 30):
