@@ -5,6 +5,24 @@ status batt=76 card=1 play=none charging=0 locked=0
 ui disk many
 ui files option /card/Many/a.txt ui.select
 key soft_right
+# Marking the final file keeps the cursor there. The second press unmarks it.
+key 3:long
+key 9
+key 9
+key 0
+key 0
+key soft_right
+key 3:long
+key down
+# Extra contains Invert marks and Create ZIP. Cancel at the compression level.
+key 1:long
+expect files/folder+sheet
+key down
+key down
+key center
+expect files/folder+sheet
+key soft_right
+expect files/folder
 # Change the press action of 1 to Info and reset the bindings.
 key star:long
 expect files/shortcuts
@@ -16,7 +34,7 @@ expect files/binding
 key down
 key center
 expect files/shortcuts
-key soft_right
+key soft_left
 expect files/folder
 key 1
 expect files/file-info
@@ -26,7 +44,7 @@ key up
 key center
 expect files/shortcuts+dialog
 key soft_left
-key soft_right
+key soft_left
 expect files/folder
 key 0
 key 0
@@ -37,12 +55,12 @@ key 1
 expect files/folder
 key 0:long
 expect files/folder+sheet
-key down
+key up
 key center
 expect files/folder
-shot compact
+shot extended
 key 0:long
-key down
+key up
 key center
 expect files/folder
 shot gallery
@@ -65,9 +83,23 @@ key soft_left
 expect files/folder+sheet
 key up
 key center
-expect files/folder+sheet
+expect files/settings
 shot settings
+key center
+key down
+key center
+expect files/settings
+shot pending
 key soft_right
+expect files/folder
+key soft_left
+key up
+key center
+expect files/settings
+shot cancelled
+key center
+key soft_left
+expect files/folder
 key 1
 expect files/folder
 shot grid-restored
@@ -78,12 +110,39 @@ key center
 key 4:long
 expect files/editor
 key soft_right
+expect files/sort
+key up
+key center
+expect files/sort+sheet
+key down
+key center
+expect files/sort
+key up
+key center
+key down
+key center
+expect files/sort
+shot sort-pending
+key soft_right
 expect files/folder
+# Open the filter again, edit the direction, and commit the whole form.
+key 4:long
+key soft_right
+expect files/sort
+key up
+key center
+expect files/sort+sheet
+key down
+key center
+expect files/sort
+key soft_left
+await files/folder
 ui disk many
 ui files option /card/Many/a.txt ui.select
 key soft_right
+# In descending order b.txt is above a.txt, even after reopening Files.
 key 5
-key down
+key up
 key 6
 ui files option /data/note.txt ui.select
 key soft_right
@@ -147,9 +206,8 @@ ui disk none /data/c.txt
 ui disk many
 ui files option /card/Many/a.txt ui.select
 key soft_right
-# Mark and advance from Options, end selection, and return to a.txt.
+# Mark from Options. In descending order a.txt is last, so it must stay focused.
 key soft_left
-key up
 key up
 key up
 key up
@@ -160,7 +218,6 @@ key up
 key center
 expect files/folder
 key soft_right
-key up
 key 1
 key right
 key 1

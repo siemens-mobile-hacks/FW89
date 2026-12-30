@@ -12,6 +12,7 @@
 #include <fw89/program.h>
 
 #include "install.h"
+#include <fw89/system/drive_strip.h>
 #include <fw89/system/attributes.h>
 
 /* --- Reading a folder ----------------------------------------------------------------------- */
@@ -376,6 +377,20 @@ void files_switch(fw89_screen *s) {
 	fw89_screen_rebuild(s);
 }
 
+static void drive_indicators(fw89_screen *s, struct files_folder *d) {
+	int current = files_drive_of(d->path);
+	if (current == DRIVE_NONE)
+		return;
+	struct files *f = files_of(s);
+	if (!f->available) {
+		int drives[DRIVE_COUNT];
+		unsigned n = files_drives(drives);
+		for (unsigned i = 0; i < n; i++)
+			f->available |= 1u << drives[i];
+	}
+	unsigned mask = (f->available & ~f->prefs.drives) | (1u << current);
+	fw89_title_drives(s, mask, current);
+}
 static void folder_build(fw89_screen *s) {
 	struct files_folder *d = folder_of(s);
 	char buf[96];
@@ -393,6 +408,8 @@ static void folder_build(fw89_screen *s) {
 	} else
 		fw89_title_data(s, folder_title(d));
 	unsigned at = d->reset ? 0 : files_focus(s);
+	if (d->panel->view != GALLERY || !d->n || d->stale)
+		drive_indicators(s, d);
 	d->reset = false;
 	if (d->stale) {
 		files_grid_cancel(d);
@@ -433,6 +450,12 @@ static void folder_build(fw89_screen *s) {
 	d->at = at;
 	files_metadata(d);
 	d->gallery = d->panel->view == GALLERY && files_grid(s);
+	if (d->panel->view == GALLERY) {
+		if (!d->gallery || d->at < 9)
+			drive_indicators(s, d);
+		else
+			fw89_title_drives(s, 0, 0);
+	}
 	if (!d->gallery) {
 		fw89_list(s, d->n, d->panel->view == COMPACT ? FW89_ROW_SINGLE : FW89_ROW_DOUBLE,
 		        folder_row, at);

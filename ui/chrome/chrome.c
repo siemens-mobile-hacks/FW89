@@ -659,20 +659,35 @@ lv_obj_t *ui_softkeys_create(lv_obj_t *parent, const char *left, uint16_t icon, 
 }
 
 lv_obj_t *ui_keycap(lv_obj_t *parent, const char *text, bool hold) {
-	lv_obj_t *k = ui_label(parent, UI_T_CAPTION_STRONG, UI_C_TEXT, text);
-	lv_obj_set_style_min_width(k, (UI_TYPE_CAPTION_SIZE * 3 + 1) / 2, 0);
-	lv_obj_set_style_pad_hor(k, (UI_TYPE_CAPTION_SIZE + 2) / 4, 0);
+	/* Centre the ink, not the baseline. In particular * and # have very different
+	 * ascenders. A separate frame also keeps the border out of the label's padding. */
+	lv_obj_t *k = ui_box(parent);
+	const lv_font_t *font = ui_font(UI_T_CAPTION_STRONG);
+	int height = UI_TYPE_CAPTION_LINE + 3;
+	lv_point_t size;
+	lv_text_get_size(&size, text, font, 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
+	int width = size.x + 4;
+	if (width < (UI_TYPE_CAPTION_SIZE * 3 + 1) / 2)
+		width = (UI_TYPE_CAPTION_SIZE * 3 + 1) / 2;
+	lv_obj_set_size(k, width, height);
 	lv_obj_set_style_border_width(k, 1, 0);
 	lv_obj_set_style_border_color(k, ui_color(UI_C_TEXT2), 0);
 	lv_obj_set_style_radius(k, UI_RADIUS_S, 0);
-	lv_obj_set_style_text_align(k, LV_TEXT_ALIGN_CENTER, 0);
-	lv_obj_set_height(k, UI_TYPE_CAPTION_LINE + 1);
+	lv_obj_t *l = ui_label(k, UI_T_CAPTION_STRONG, UI_C_TEXT, text);
+	lv_obj_set_height(l, font->line_height);
+	int y = 0, x = 0;
+	lv_font_glyph_dsc_t g;
+	if (text[0] && !text[1] && lv_font_get_glyph_dsc(font, &g, (unsigned char)*text, 0)) {
+		int ink = font->line_height - font->base_line - g.ofs_y - g.box_h;
+		y = (height - g.box_h) / 2 - (height - font->line_height) / 2 - ink;
+		x = ((int)g.adv_w - (int)g.box_w) / 2 - g.ofs_x;
+	}
+	lv_obj_align(l, LV_ALIGN_CENTER, x, y - (hold ? 1 : 0));
 	if (hold) {
-		/* An underlined key is held. */
 		lv_obj_t *bar = ui_box(k);
-		lv_obj_set_size(bar, LV_PCT(100), 1);
-		lv_obj_align(bar, LV_ALIGN_BOTTOM_MID, 0, 0);
-		ui_set_bg(bar, UI_C_ACCENT_SECONDARY, LV_OPA_COVER);
+		lv_obj_set_size(bar, LV_PCT(80), 1);
+		lv_obj_align(bar, LV_ALIGN_BOTTOM_MID, 0, -1);
+		ui_set_bg(bar, UI_C_TEXT2, LV_OPA_COVER);
 	}
 	return k;
 }

@@ -94,13 +94,13 @@ def exercise(name, flash, record, board):
 
             drives = body('drives')
             press('kp_enter')
-            extended = body('extended')
-            press('0', ms=1050)
-            press('down')
-            press('kp_enter')
             compact = body('compact')
             press('0', ms=1050)
-            press('down')
+            press('up')
+            press('kp_enter')
+            extended = body('extended')
+            press('0', ms=1050)
+            press('up')
             press('kp_enter')
             gallery = body('gallery')
             press('0')
@@ -109,8 +109,8 @@ def exercise(name, flash, record, board):
             other = body('other')
             require(len({drives, extended, compact, gallery, marked}) == 5,
                     'a view or mark did not change')
-            # The second panel opens the same folder in the default extended view.
-            require(other == extended, 'second panel did not open an independent list')
+            # The second panel opens the same folder in the default one-line view.
+            require(other == compact, 'second panel did not open an independent list')
             press('1')
             require(body('returned') == marked, 'first panel lost marks or focus')
             press('f2')

@@ -59,7 +59,8 @@ enum files_sort {
 };
 struct files_prefs {
 	uint32_t version;
-	uint8_t active, restore, wrap, hidden, drives, full, keep_lit;
+	/* Preserve the on-disk offsets of the remaining preferences. */
+	uint8_t active, restore, reserved, hidden, drives, full, keep_lit;
 	uint8_t bindings[2][12];
 	struct panel {
 		char path[FOP_PATH_MAX], name[256], mask[64];
@@ -138,8 +139,10 @@ struct files_edit {
 struct files {
 	fw89_app *app;
 	struct files_prefs prefs;
+	struct files_form *form;
 	char *location[2][DRIVE_COUNT];
 	unsigned remove_faves;
+	unsigned available;
 	uint32_t prefs_stamp;
 	unsigned binding, hold;
 	struct tags *tags;
@@ -287,6 +290,9 @@ void files_release(struct files_folder *d);
 void files_new_file(fw89_screen *s);
 bool files_shortcut(fw89_screen *s, const struct fw89_key *k);
 void files_extra(fw89_screen *s, int index);
+void files_menu(fw89_screen *s, const char *title, const char *const *keys, unsigned n,
+        void (*done)(fw89_screen *, int));
+void files_create_zip(fw89_screen *s);
 unsigned files_more(fw89_screen *s, const char **items);
 unsigned files_focus(fw89_screen *s);
 void files_go(fw89_screen *s, unsigned i);

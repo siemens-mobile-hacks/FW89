@@ -41,7 +41,7 @@ int32_t ui_row_height_of(const struct fw89_row *r) {
  * then recolours the row (ui_row_refocus) instead of making it again, which on SGOLD costs more
  * than drawing it.
  */
-enum { PAINT_TINT, PAINT_BG, PAINT_DATA };
+enum { PAINT_TINT, PAINT_FRAME, PAINT_BG, PAINT_DATA };
 struct paint {
 	lv_obj_t *o;
 	uint8_t op;
@@ -143,6 +143,13 @@ static void free_paints(lv_event_t *e) {
 	lv_free(lv_event_get_user_data(e));
 }
 
+static void key_frame(lv_obj_t *box, bool focused) {
+	enum ui_color color = focused ? UI_C_LIST_SELECTION_FOREGROUND : UI_C_LIST_SECONDARY_FOREGROUND;
+	lv_obj_set_style_border_color(box, ui_color(color), 0);
+	if (lv_obj_get_child_count(box) > 1)
+		ui_set_bg(lv_obj_get_child(box, 1), color, LV_OPA_COVER);
+}
+
 bool ui_row_refocus(lv_obj_t *row, bool focused) {
 	struct paints *ps = lv_obj_get_user_data(row);
 	if (!ps)
@@ -152,6 +159,8 @@ bool ui_row_refocus(lv_obj_t *row, bool focused) {
 		const struct paint *p = &ps->p[i];
 		if (p->op == PAINT_TINT) {
 			paint_tint(p, focused);
+		} else if (p->op == PAINT_FRAME) {
+			key_frame(p->o, focused);
 		} else if (p->op == PAINT_BG) {
 			ui_set_bg(p->o, focused ? (enum ui_color)p->c_f : (enum ui_color)p->c,
 			        focused ? p->opa_f : p->opa);
@@ -322,7 +331,8 @@ static lv_obj_t *make_row(lv_obj_t *parent, const struct fw89_row *r, bool f, bo
 	}
 
 	/* Leading part */
-	if (r->num) {
+	const char *legend = r->num && r->num[0] == '\t' ? r->num : NULL;
+	if (r->num && !legend) {
 		lv_obj_t *n = ui_label(row, UI_T_CAPTION, UI_C_TEXT3, r->num);
 		lv_obj_set_width(n, (UI_TYPE_CAPTION_SIZE * 13 + 5) / 10); /* 1.3 em */
 		lv_obj_set_style_text_align(n, LV_TEXT_ALIGN_RIGHT, 0);
@@ -430,6 +440,33 @@ static lv_obj_t *make_row(lv_obj_t *parent, const struct fw89_row *r, bool f, bo
 			usage_bar(tx, r->usage, f);
 	}
 
+	if (legend) {
+		lv_obj_t *group = ui_row(row, 1);
+		int space = UI_SCREEN_W / 2;
+		for (const char *key = legend + 1; *key;) {
+			bool hold = *key == '~';
+			if (hold)
+				key++;
+			char text[8];
+			size_t len = strcspn(key, "\t");
+			if (!len || len >= sizeof(text))
+				break;
+			memcpy(text, key, len);
+			text[len] = 0;
+			lv_obj_t *box = ui_keycap(group, text, hold);
+			space -= lv_obj_get_style_width(box, 0) + 1;
+			if (space < 0) {
+				lv_obj_delete(box);
+				break;
+			}
+			record((struct paint){.o = box, .op = PAINT_FRAME});
+			key_frame(box, f);
+			tint(lv_obj_get_child(box, 0), f, UI_C_LIST_FOREGROUND, LV_OPA_COVER, false);
+			key += len;
+			if (*key)
+				key++;
+		}
+	}
 	/* Tail */
 	switch (r->tail) {
 		case FW89_TAIL_VALUE: {

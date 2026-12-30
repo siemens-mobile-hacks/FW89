@@ -219,10 +219,36 @@ static unsigned sheet_window(const struct ui_sheet *sh, unsigned *first) {
 	return n;
 }
 
+static bool key_legend(const char *keys) {
+	while (*keys) {
+		keys++;
+		if (*keys == '~')
+			keys++;
+		size_t len = strcspn(keys, "\t");
+		if (!(len == 1 && strchr("0123456789*#<>", *keys)) &&
+		        !(len == 2 && !strncmp(keys, "OK", 2)) && !(len == 4 && !strncmp(keys, "Send", 4)))
+			return false;
+		keys += len;
+	}
+	return true;
+}
+
 static lv_obj_t *sheet_row(lv_obj_t *rows, const struct ui_sheet *sh, unsigned i) {
 	unsigned idx = sh->first + i;
 	struct fw89_row r = {
 	        .kind = FW89_ROW_SINGLE, .icon = FW89_ICON_NONE, .usage = -1, .label = sh->items[idx]};
+	/* Only short, explicit key legends are split off. The item itself stays
+	 * intact when the sheet scrolls and reconstructs its rows. */
+	const char *legend = r.label ? strchr(r.label, '\t') : NULL;
+	char name[160];
+	if (legend && legend - r.label < (int)sizeof(name) && key_legend(legend)) {
+		size_t n = legend - r.label;
+		memcpy(name, r.label, n);
+		name[n] = 0;
+		r.label = name;
+		r.num = legend;
+		r.flags |= FW89_ROW_DATA;
+	}
 	return ui_row_create_at(rows, &r, idx == sh->focus, true, 0, (int32_t)i * UI_ROW_SINGLE);
 }
 
