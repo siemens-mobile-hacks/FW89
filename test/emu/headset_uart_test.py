@@ -20,6 +20,7 @@ import os
 from pathlib import Path
 import re
 import sys
+import time
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path[:0] = [str(Path(__file__).resolve().parent), str(ROOT / 'tools/emu'), str(ROOT / 'tools/re')]
@@ -32,14 +33,20 @@ RELEASED = [(RX, 0x8100), (TX, 0x100)]
 UART_TX = 0x10
 
 
-def plug(phone, trace, accessory, seconds=1.5):
+def plug(phone, trace, accessory, *, wait_tx=False):
     """The writes to AC_RX and AC_TX after the plug, and when the plug was, on the trace's clock."""
     before = trace.stat().st_size
     logs.run(logs.EMU + ['mon', phone.name, f'qom-set /machine/peripheral/IO_CONNECTOR accessory {accessory}'])
-    emu.phone_sleep(phone.name, seconds)
+    emu.phone_sleep(phone.name, 1.5)
+    # Both release and restore end with AC_TX. Let the trace catch up before the next plug.
+    deadline = emu.PhoneDeadline(phone.name, 5)
     with trace.open(errors='replace') as f:
-        f.seek(before)
-        writes = sa.writes_of(f.read())
+        while True:
+            f.seek(before)
+            writes = sa.writes_of(f.read().rpartition('\n')[0])
+            if not wait_tx or any(a == TX for _, a, _ in writes) or deadline.expired():
+                break
+            time.sleep(0.1)
     return [w for w in writes if w[1] in (RX, TX)], next((t for t, a, _ in writes if a in sa.EDGE_OF), None)
 
 
@@ -58,7 +65,7 @@ def check(a, base):
         emu.phone_sleep(name, 10)
         for headset in ['headset-stereo', 'headset-mono', *(['music-cable'] if a.board != 's75' else [])]:
             plug(phone, trace, 'none')
-            writes, edge = plug(phone, trace, headset)
+            writes, edge = plug(phone, trace, headset, wait_tx=True)
             if [w[1:] for w in writes[:2]] != RELEASED or len(writes) != 2:
                 failures.append(f'{headset}: AC_RX and AC_TX got {[f"{w[1]:X}={w[2]:X}" for w in writes]}')
             elif edge is None or writes[0][0] - edge < sa.SETTLE_S:
@@ -66,7 +73,7 @@ def check(a, base):
             else:
                 print(f'headset: {headset}: AC_RX and AC_TX released {writes[0][0] - edge:.3f} s after the '
                       'plug', flush=True)
-            writes, _ = plug(phone, trace, 'none')
+            writes, _ = plug(phone, trace, 'none', wait_tx=True)
             if [w[2] & 0xFF for w in writes if w[1] == TX] != [UART_TX]:
                 failures.append(f'{headset} out: AC_TX got {[f"{w[2]:X}" for w in writes if w[1] == TX]}')
             start = phone.size()

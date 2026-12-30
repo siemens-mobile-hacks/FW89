@@ -120,14 +120,25 @@ class Test:
         if got > slow:
             raise Failed('keys: dmesg.log has the lines of quick keys')
 
+    def lock_times(self, after=None):
+        # Live console output can split a line of cat. Reread the file, without replaying keys.
+        for _ in range(3):
+            text = self.dmesg()
+            locks, presses, screens = LONG.findall(text), PRESS.findall(text), SCREEN_OFF.findall(text)
+            if locks and presses and screens:
+                locked, key, off = float(locks[-1]), float(presses[-1]), float(screens[-1])
+                if after is None or after < locked <= key:
+                    return locked, key, off
+        raise Failed('lock: incomplete timestamps in dmesg.log')
+
     def lock(self):
         p = self.phone
         start = p.size()
         self.raw_key('hash', 1500)
         if not p.wait(re.compile(rb'powerd: screen off'), start, 20):
             raise Failed('lock: the screen stayed on')
-        text = self.dmesg()
-        took = float(SCREEN_OFF.findall(text)[-1]) - float(LONG.findall(text)[-1])
+        locked, _, off = self.lock_times()
+        took = off - locked
         print(f'lock: screen off after {took:.2f} s', flush=True)
         if not DELAY - 0.2 <= took <= DELAY + 1:
             raise Failed('lock: not 3 s')
@@ -137,14 +148,13 @@ class Test:
             self.raw_key('hash', 1500)   # locks
             self.raw_key('down')
             emu.phone_sleep(p.name, DELAY + 2)
-            text = self.dmesg()
-            locked, key = float(LONG.findall(text)[-1]), float(PRESS.findall(text)[-1])
+            locked, key, off = self.lock_times(after=locked)
             if key - locked < DELAY:
                 break
             print(f'lock: the key came after {key - locked:.1f} s, again', flush=True)
         else:
             raise Failed('lock: no key within 3 s of the lock')
-        if float(SCREEN_OFF.findall(text)[-1]) > key:
+        if off > key:
             raise Failed(f'lock: the screen went off though a key came after {key - locked:.1f} s')
         print(f'lock: a key after {key - locked:.1f} s keeps the screen on', flush=True)
         self.raw_key('hash', 1500)

@@ -90,10 +90,10 @@ class Test:
         p = self.phone
         start = p.size()
         emu_ok('serial', p.name, '--send', 'fw89 restart\\r')
-        m = p.wait(re.compile(rb"power: restart: SCU reset as the stock's"), start, 60)
-        if not m:
+        # Reset can cut off the last UART line. Check the next boot's reset status.
+        if not p.wait(re.compile(rb'powerd: restart worked, reset status'), start, 60):
             raise Failed('"fw89 restart" did not reset')
-        self.booted(m.end(), want)
+        self.booted(start, want)
 
     def flash_board(self):
         self.booted(0, 'on')

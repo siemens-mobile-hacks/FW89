@@ -22,7 +22,8 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / 'tools'))
 sys.path.insert(0, str(ROOT / 'test/emu'))
 import audio_scripts as A  # noqa: E402
-from audio_route_test import EMU, PY, Oracle, Session, compare, run, serial, trace_events  # noqa: E402
+from audio_route_test import (EMU, PY, Oracle, Session, compare, emu, run, script_events,  # noqa: E402
+                              serial, trace_events)
 
 FORMAT_CALL, HANDSFREE, HSET_MONO, HSET_ST, UPLINK = 1, 2, 7, 8, 1
 STEPS = (2, 5, 9, 13, 16)  # doc/hw/audio-scripts.md fact 64
@@ -94,14 +95,22 @@ def main():
         """action, then the log's last word on the call, then the trace of the step."""
         t0, seen = ses.mark(), len(log.read_bytes())
         action()
-        end = time.monotonic() + 60
+        end = emu.PhoneDeadline(name, 60)
         text = ''
-        while time.monotonic() < end and want not in text:
+        while not end.expired() and want not in text:
             time.sleep(0.2)
             text = log.read_bytes()[seen:].decode(errors='replace').replace('\r', '')
         check(want in text, f'{what}: "{want.strip()}"')
-        time.sleep(1)
-        compare(what, events, trace_events(ses.trace, t0, ses.mark()), check)
+        # The trace can lag the console. Keep this step open until its writes reach the file.
+        emu.phone_sleep(name, 1)
+        deadline = emu.PhoneDeadline(name, 5)
+        expected = len(script_events(events))
+        while True:
+            recorded = trace_events(ses.trace, t0, ses.mark())
+            if len(recorded) >= expected or deadline.expired():
+                break
+            time.sleep(0.1)
+        compare(what, events, recorded, check)
 
     def console(args):
         return lambda: serial(name, f'fw89 audio {args}', r'audio: call\S* -?\d+\r?\n')
@@ -115,7 +124,7 @@ def main():
         if subprocess.run(EMU + ['wait', name, '--serial', r'fw89_main: ui -?\d+', '--timeout',
                                  '180'], cwd=ROOT).returncode != 0:
             sys.exit(f'FAIL {board}: call-route: no boot')
-        time.sleep(3)
+        emu.phone_sleep(name, 3)
         # Or a headset takes the console's lines (doc/hw/accessory.md fact 14).
         serial(name, 'fw89 audio keep-uart', r'audio: keep-uart\r?\n')
         level = int(re.search(r'call_volume=(\d)', serial(
