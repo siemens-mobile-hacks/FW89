@@ -752,7 +752,7 @@ static bool sound_playable(const AVCodecParameters *par, bool extra) {
 
 /* The sound track: one that plays rather than one that doesn't, stereo or mono rather than
    more channels (mixed down otherwise), the container's default, the first. -1 for none. */
-static int pick_audio(struct video *v, bool extra) {
+static int rank_audio(struct video *v, bool extra, bool vorbis) {
 	int best = -1, best_score = -1;
 
 	for (unsigned int i = 0; i < v->ic->nb_streams; i++) {
@@ -760,7 +760,8 @@ static int pick_audio(struct video *v, bool extra) {
 		const AVCodecParameters *par = st->codecpar;
 		if (par->codec_type != AVMEDIA_TYPE_AUDIO)
 			continue;
-		int score = (sound_playable(par, extra) ? 8 : 0) + (par->ch_layout.nb_channels <= 2 ? 4 : 0) +
+		bool playable = par->codec_id == AV_CODEC_ID_VORBIS ? vorbis : sound_playable(par, extra);
+		int score = (playable ? 8 : 0) + (par->ch_layout.nb_channels <= 2 ? 4 : 0) +
 		            (st->disposition & AV_DISPOSITION_DEFAULT ? 2 : 0) +
 		            (par->sample_rate > 0 ? 1 : 0);
 		if (score > best_score) {
@@ -768,6 +769,16 @@ static int pick_audio(struct video *v, bool extra) {
 			best_score = score;
 		}
 	}
+	return best;
+}
+
+/* Load Vorbis only if it wins. A missing or old codecs package may leave another
+   playable track, including one from ffmpeg-extra. */
+static int pick_audio(struct video *v, bool extra) {
+	int best = rank_audio(v, extra, true);
+	if (best >= 0 && v->ic->streams[best]->codecpar->codec_id == AV_CODEC_ID_VORBIS &&
+	        !vpcm_supported(AV_CODEC_ID_VORBIS))
+		return rank_audio(v, extra, false);
 	return best;
 }
 

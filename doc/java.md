@@ -4,7 +4,7 @@ How FW89 runs Java programs: the virtual machine and its host, FW89's MIDP class
 games, their speed, and how to build and test them. The user's side is
 [java-games.md](java-games.md).
 
-- phoneME's CLDC HotSpot VM (CLDC 1.1) runs the bytecode, through its javacall porting layer.
+- **phoneME Java** (package `j2me`) uses the CLDC HotSpot VM (CLDC 1.1) through its javacall port.
 - **FW89's own MIDP 2.0**, written in Java, sits on top: LCDUI with the game package, record stores,
   media, files, M3G and the MIDlet launcher.
 - A CLDC program's output goes to the screen while it runs (new output is announced at most every
@@ -200,8 +200,8 @@ same unmodified benchmark JAR on both VMs. Screenshots and the serial log go to
   ([PROVENANCE](../third_party/j2me/PROVENANCE)).
 - **It is GPL-2.0-only.** `legal/license.txt` is GPLv2 with no "or any later version" and no
   Classpath exception. Sun's "Assembly Exception" covers only Sun's own binary modules.
-- An image with the VM is therefore a GPL-2.0 work as a whole ([D61](decisions.md)), and About >
-  Licenses says so. FW89's own code stays MIT.
+- An image with the VM is therefore a GPL-2.0 work as a whole ([D61](decisions.md)).
+  The build writes the VM's notices to `build/<image>/notices/j2me.txt`. FW89's own code stays MIT.
 
 ## What is in the tree
 
@@ -210,15 +210,15 @@ same unmodified benchmark JAR on both VMs. Screenshots and the serial log go to
 | phoneME: CLDC VM and class library, PCSL, preverifier | `third_party/phoneme` (submodule), patches in `third_party/j2me/patches`, each described in [PROVENANCE](../third_party/j2me/PROVENANCE) |
 | FW89's build of it | `tools/java/build_phoneme.py`: cross-builds against NuttX's headers, ROMizes the class library |
 | FW89's classes in the VM's ROM | `services/java/cldc` (`java.security`'s digests) and the network and certificate interfaces that `ROM_INTERFACES` in the build script names |
-| FW89's MIDP 2.0 and the other APIs | `services/java/midp/src`, built by `tools/java/build_midp.py` into `midp20.jar`, a file of the `j2me` package (660 KiB, M3G's classes 172 KiB of it) |
+| FW89's MIDP 2.0 and the other APIs | `services/java/midp/src`, built by `tools/java/build_midp.py` into `midp20.jar`, a 355 KiB file of the `j2me` package |
 | M3G (JSR-184) | the classes in `javax/microedition/m3g`, the renderer in `services/java/src/m3g.c` and `m3g_kni.c` |
 | The VM's host | `services/java/src`: `javad.c` (the daemon on the bus), `vm.c` (the `JVMSPI_*` contract and the slave-mode loop), `vm_library.c` (opens the VM's package), `javacall.c`, `midp.c` (the MIDP natives), `gfx.c` and `gfx_kni.c` (drawing), `frame.c` |
 | The SDK | `fw89/java.h`: run, stop, status, output, key, frame, shown, a suite's options; `FW89_EV_JAVA`. In host builds the calls fail with `-ENOENT` |
-| The app | `apps/j2me` ("Java"): the list of games, a CLDC program's output, a MIDlet's screen |
+| The app | `apps/j2me` ("phoneME Java") displays a CLDC program's output or a MIDlet's screen |
 | Tests | `test/java` (jars from `tools/java/build_midlets.py`), `test/host/java`, `test/emu/java_*.py` ("Tests" below) |
 
 **Where the VM lives.** On images with an apps area the VM is the `javavm` library of the j2me
-package (about 950 KiB, [apps-store.md](apps-store.md)). javad stays in the image and opens the
+package ([apps-store.md](apps-store.md)). javad stays in the image and opens the
 library for each run, so the store can write while nothing runs. A RAM boot has no Java until
 `j2me.pkg89` is run from the card ([apps-store.md](apps-store.md#without-installing)). The
 code named in `services/java/javavm.hot` is copied to SDRAM while the library is open. Without the
@@ -239,6 +239,10 @@ package a run fails with `-ENOPKG` and javad logs `no Java VM`.
   `FullCanvas`): FW89's can't stand in for it, since the game uses what it inherits, so the jar's is
   taken. `keyscan.c` finds these before the run, and patch 0027 asks for them. A CLDC program gets
   the jar alone.
+- **MIDP resources.** Each class and each Ark Pixel font in `midp20.jar` uses DEFLATE. The VM
+  reads one entry at a time. Each FNV2 font records the glyph pool length in its header so
+  `BitmapFont` can read the metrics and bitmap rows directly into their final arrays, even if
+  the stream reports just one byte available.
 - **FW89's natives** are for the classes of `midp20.jar`; a CLDC program that declares them gets an
   `UnsatisfiedLinkError`. Each checks its arrays' types and lengths itself (`services/java/src/array.h`)
   and takes only descriptors it opened.
@@ -774,7 +778,9 @@ that code, and a change to a native changes the twin with it ([D78](decisions.md
 - **PNG** (`Native.pngDecode`): miniz's `tinfl` inflates into a buffer of the exact size, C
   unfilters and converts. FW89's copy of miniz keeps the fixed Huffman tables within a stream, which
   cut PNG time at Tetris' start from 1.87 to 0.30 s. The Java decoder takes what the native refuses.
-  JPEGs decode through libjpeg-turbo.
+- **JPEG** decoding uses the core's copy of libjpeg-turbo. The private firmware export
+  `java_jpeg_decode` (core 0.104) reads the dimensions or fills the MIDlet's ARGB8888 array.
+  The VM samples native memory while the decoder holds its buffers.
 - **Resources:** single-byte reads of a compressed entry come from the decoded window (patch 0023),
   and plain resource names skip path normalization (patch 0022).
 
@@ -1054,7 +1060,7 @@ mkdir -p tmp/data-java/java && cp test/java/*.jar test/java/*.jad tmp/data-java/
 python3 tools/fw89.py flash --board el71 --data-dir tmp/data-java
 python3 tools/emu/emu.py start java --device siemens-el71 --flash build/el71/flash.bin --serial
 fw89 java run hello-cldc.jar HelloCLDC          # on the console; then fw89 java status, output
-fw89 j2me run hello                             # the Java app comes to the front with the MIDlet
+fw89 j2me run hello                             # phoneME Java shows the MIDlet
 ```
 
 `fw89 java` takes `run JAR CLASS`, `midlet PATH`, `stop`, `status`, `output` and `jazelle …`;
@@ -1109,10 +1115,10 @@ with `NumberFormatException` before drawing. Version 1.6.3LG3 includes them in t
 
 ### The programs on the phone
 
-Apps lists the Java programs beside FW89's own apps ([ui/README.md](ui/README.md#apps)); Java itself
-has no list. The list (`sdk/src/jars.c`, `fw89/system/jars.h`) is the image's, as Java is a package
-that the phone may not have: Apps then still lists, describes and uninstalls the programs, and
-opening one says what is missing. `sdk/src/jar.c` finds and describes the jars, for the list and in
+Apps lists the Java programs beside FW89's own apps ([ui/README.md](ui/README.md#apps)).
+The image maintains the list (`sdk/src/jars.c`, `fw89/system/jars.h`). Even without the
+phoneME Java package, Apps lists, describes and uninstalls the programs. Opening one explains
+what is missing. `sdk/src/jar.c` finds and describes the jars, for the list and in
 the j2me package.
 
 **The list is kept in files**, so that Apps has every program in its first frame, also right after a

@@ -4,6 +4,7 @@
 #include <fw89/package.h>
 
 FW89_LIBRARY("javavm", "1.0");
+FW89_REQUIRES("core", "0.104");
 
 FW89_EXPORT(vm_run);
 FW89_EXPORT(vm_stop);

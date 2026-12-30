@@ -32,7 +32,7 @@ line here; one about the hardware gets it in [hw/README.md](hw/README.md).
 | [ARM926 multiply operands](emu-gaps/2026-12-29-armv5-multiply.md) | checking assembly that passes emulated playback |
 | [../tools/fw89img/README.md](../tools/fw89img/README.md) | the image tool: image layout, kept regions, emulator flashes |
 | [../tools/boardgen/README.md](../tools/boardgen/README.md) | the generator of board data from `boards/*.toml` |
-| [../tools/licenses/README.md](../tools/licenses/README.md) | the license texts About shows |
+| [../tools/licenses/README.md](../tools/licenses/README.md) | separate firmware and package notices |
 
 ## On real phones
 

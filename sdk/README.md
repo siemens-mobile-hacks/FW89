@@ -1,5 +1,5 @@
 <!-- SPDX-License-Identifier: MIT -->
-# FW89 SDK v0.103
+# FW89 SDK v0.104
 
 The SDK is everything an app in `apps/` may use: the headers in `sdk/include/fw89` and POSIX.
 The build rejects any other include from an app (`tools/check_includes.py`, layer `apps`), so an
@@ -264,6 +264,7 @@ version added, for choosing that oldest version.
 | 0.100 | `fw89_video_open` returns -ELIBACC or -ELIBBAD for a picture that needs the "ffmpeg-extra" package (HEVC, Theora, VP6); `fw89_video_sound_error`: the same for AC-3 sound, without which the picture plays |
 | 0.101 | **Behaviour change:** `fw89_media_play_file` returns 0 or an error; the file's folder is always the queue, whether the library has its files or not, and `fw89_now.pos` is `FW89_MEDIA_NONE` until it is read. `fw89_media_song`, `fw89_media_path` and `fw89_media_cover` take such a queue's ids. `FW89_FMT_SRT` |
 | 0.102 | `fw89_sender_get`, `fw89_sender_key`, `FW89_EV_SENDER`: the song and the player of the phone that uses this one as its Bluetooth speaker; `fw89_screen_first`: one screen in place of all of an app's |
+| 0.104 | Firmware support for packed T9 dictionaries, shared Vorbis and phoneME Java image decoding |
 | 0.103 | Streaming playback through `fw89_pcm_*`, `fw89_audio_tone`, and `fw89_code_sync` for runtime-generated code |
 
 ## The function table and the exports

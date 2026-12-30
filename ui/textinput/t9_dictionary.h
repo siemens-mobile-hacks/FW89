@@ -2,7 +2,7 @@
 #pragma once
 #include <stdint.h>
 
-/* t9en_v2 and t9ru_v2. All pointers refer to read-only package data. Change
+/* t9en_v3 and t9ru_v3. All pointers refer to read-only package data. Change
  * the export names if the layout or bitstream changes. */
 struct t9_index {
 	/* A digit bucket's bit offset is base[bucket / 4] + start[bucket], with a final sentinel. */
@@ -25,6 +25,9 @@ struct t9_pairs {
 
 struct t9_dictionary {
 	struct t9_index words, forms;
+	/* For paradigm i, offsets[i..i+1] delimit a slice of offsets itself, containing
+	 * byte offsets of shared length-prefixed endings. In v2 each offset points to
+	 * a private sequence of length-prefixed endings terminated by 255. */
 	const uint16_t *offsets;
 	const uint8_t *endings;
 	struct t9_pairs pairs; /* the words "." "," "*": see t9_next */

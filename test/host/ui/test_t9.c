@@ -237,6 +237,7 @@ int main(void) {
 		assert(c.exact >= 2 && !strcmp(c.word[1], "home"));
 		first("664237", true, "привет");
 		first("7343755254", true, "телефонами");
+		first("24335683542", true, "видеосъемка"); /* six-bit suffix with ъ */
 		first("26763824469", true, "встречались");
 		first("462642954", true, "красивыми");
 		t9_lookup("0", false, &c);

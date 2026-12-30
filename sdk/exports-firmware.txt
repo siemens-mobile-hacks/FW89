@@ -28,7 +28,7 @@ mallinfo
 platform_log_quiet
 pthread_setname_np
 
-# Ogg Vorbis and AMR-WB (codecs, the codecs package): audiod's decoder helpers
+# Ogg Vorbis and AMR-WB (vorbisdec and codecs): audiod's decoder helpers
 # (services/audiod/decoder/src/common.c).
 dec_pcm_take
 dec_pread
@@ -41,8 +41,8 @@ din_need
 din_seek
 din_skip
 
-# The Java VM (javavm, the j2me package): javad's bus and frame, the Jazelle support of the HAL
-# and platform, MIDI, the board's identity, and the C library calls the SDK leaves out.
+# The Java VM (javavm, the j2me package): javad's bus and frame, JPEG, the Jazelle support of
+# the HAL and platform, MIDI, the board's identity, and the C library calls the SDK leaves out.
 bus_call
 bus_publish
 bus_send
@@ -61,6 +61,7 @@ java_frame_game
 java_frame_size
 java_frame_window
 java_frame_write
+java_jpeg_decode
 java_locale_get
 java_output_notify
 java_output_write

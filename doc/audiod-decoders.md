@@ -104,7 +104,8 @@ not in the image. Each is opened by itself, so a FLAC file doesn't load the AAC 
 
 | Library | Codec | Images |
 |---|---|---|
-| `codecs` | Ogg Vorbis, AMR-WB | SGOLD2, SGOLD |
+| `codecs` | AMR-WB | SGOLD2, SGOLD |
+| `vorbisdec` | Ogg Vorbis and Vorbis packets for Video | SGOLD2, SGOLD |
 | `flacdec` | dr_flac | SGOLD2 |
 | `aacdec` | PV aacdec | SGOLD2 |
 | `mp3dec` | pvmp3 | SGOLD2 |
@@ -116,6 +117,9 @@ The SGOLD images link the last four, because their packages have only 8 MiB.
   each stream opens the library from the apps store and forwards to its backend. The PV decoders are
   called through `arm_codecs.h`. The last stream's close closes the library: its hot code (`*.hot`)
   leaves the RAM, and the store can write.
+- The split package requires core 0.104. Music opens `vorbisdec` for Ogg files. If the library
+  is unavailable it also tries the file decoder in `codecs`, where versions through 1.3 put both
+  backends. AMR-WB needs only its own export from `codecs`.
 - **Without the package, or while the store writes,** they decline the stream
   (`DEC_ERR_UNSUPPORTED`). AAC-LC still plays: Helix takes the rate and the channels from the header.
   An HE-AAC stream whose header doesn't say so then plays without its upper half. Ringtones in

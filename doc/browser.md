@@ -27,8 +27,8 @@ limits and its tests are in its `README.md`.
   into `build/agave-source/`, checked against the SHA-256 that Agave pins
   ([development.md](development.md) has the variables for a build without a network).
 - **Licences:** the engine has code under the LGPL besides BSD, MIT and curl code, which is why it is a
-  package of its own, never code in the image. The package has every notice in
-  `share/LICENSES.txt` (About lists them), made from `tools/licenses/agave/`; its `NOTICE` says
+  package of its own, never code in the image. The host build writes `build/<image>/notices/agave.txt`
+  from `tools/licenses/agave/`. Its `NOTICE` says
   where the corresponding source is. `tools/agave/build.py` fails when the engine's own notices no
   longer match. To run a changed engine, build Agave with it (`AGAVE_SOURCE`) and install the package.
 - **Memory:** the engine has a budget of 6 MiB of heap, which it takes only as a page needs it. A page

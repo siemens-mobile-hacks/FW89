@@ -124,8 +124,7 @@ add_custom_target(fw89_sdk_examples ALL DEPENDS ${example_outputs} "${examples}/
 # with the SDK as a developer's app is.
 add_custom_target(fw89_packages ALL)
 
-# The packages that carry licence texts (tools/licenses/licenses.toml, "package"): there
-# OUT/packages/<name>.pkg89, the module with share/LICENSES.txt, which About lists once installed.
+# Packages with a separate host notice file. Keep their .pkg89 names for upgrades.
 file(STRINGS "${FW89_ROOT}/tools/licenses/licenses.toml" _notice_lines REGEX "^package = ")
 set(FW89_PACKAGE_NOTICES)
 foreach(_l IN LISTS _notice_lines)
@@ -158,8 +157,8 @@ function(fw89_package_title name out)
 	endif()
 endfunction()
 
-# Finishes package NAME from its module ELF (VERSION): the module itself, or the .pkg89 with its
-# licence texts. Sets OUT to that file and adds its name to the image's default packages
+# Finishes package NAME from its module ELF (VERSION): a standalone module or a .pkg89
+# with its other modules and resources. Sets OUT to that file and adds its name to the image's default packages
 # (FW89_PACKAGE_FILES, OUT/packages/packages.txt). The files of the global property
 # FW89_PACKAGE_RES_<name> go into it too: /app/share/<name> on the phone.
 function(fw89_package_finish name elf version out)
@@ -175,27 +174,34 @@ function(fw89_package_finish name elf version out)
 		return()
 	endif()
 	set(res)
-	set(lic_args)
-	if(FW89_SGOLD_FULL)
-		set(lic_args --sgold)
+	set(limits)
+	if(name MATCHES "^(t9en|t9ru|j2me|codecs)$")
+		set(limits --sdk-min 0.104)
 	endif()
-	set(lic "${dir}/obj/${name}/LICENSES.txt")
 	if(name IN_LIST FW89_PACKAGE_NOTICES)
-		set(res --res "LICENSES.txt=${lic}")
+		set(lic_args)
+		if(FW89_SGOLD_FULL)
+			set(lic_args --sgold)
+		endif()
+		set(lic "${FW89_OUT}/notices/${name}.txt")
+		add_custom_command(OUTPUT "${lic}"
+			COMMAND "${CMAKE_COMMAND}" -E make_directory "${FW89_OUT}/notices"
+			COMMAND ${FW89_PYTHON} "${FW89_ROOT}/tools/licenses/gen_licenses.py"
+				--package ${name} ${lic_args} --out "${lic}"
+			DEPENDS "${FW89_ROOT}/tools/licenses/licenses.toml" "${FW89_ROOT}/tools/licenses/gen_licenses.py"
+			COMMENT "Package notices ${name}" VERBATIM)
+		add_custom_target(fw89_notices_${name} DEPENDS "${lic}")
+		add_dependencies(fw89_packages fw89_notices_${name})
 	endif()
 	foreach(f IN LISTS files)
 		get_filename_component(base "${f}" NAME)
 		list(APPEND res --res "${base}=${f}")
 	endforeach()
 	add_custom_command(OUTPUT "${dir}/${name}.pkg89"
-		COMMAND "${CMAKE_COMMAND}" -E make_directory "${dir}/obj/${name}"
-		COMMAND ${FW89_PYTHON} "${FW89_ROOT}/tools/licenses/gen_licenses.py" --package ${name} ${lic_args}
-			--out "${lic}"
 		COMMAND "${CMAKE_COMMAND}" -E rm -f "${dir}/${name}.elf" "${dir}/${name}.so"
 		COMMAND ${FW89_PYTHON} "${FW89_ROOT}/tools/sdk/fw89pkg.py" pkg -o "${dir}/${name}.pkg89"
-			--name ${name} --version ${version} ${res} "${elf}" ${extra}
-		DEPENDS "${elf}" ${extra} ${files} "${FW89_ROOT}/tools/licenses/licenses.toml"
-			"${FW89_ROOT}/tools/licenses/gen_licenses.py" "${FW89_ROOT}/tools/sdk/fw89pkg.py"
+			--name ${name} --version ${version} ${limits} ${res} "${elf}" ${extra}
+		DEPENDS "${elf}" ${extra} ${files} "${FW89_ROOT}/tools/sdk/fw89pkg.py"
 		COMMENT "Package ${name}.pkg89" VERBATIM)
 	if(NOT name IN_LIST FW89_PACKAGES_ON_REQUEST)
 		set_property(GLOBAL APPEND PROPERTY FW89_PACKAGE_FILES "${name}.pkg89")
@@ -206,7 +212,11 @@ endfunction()
 # next, as the image does: the store then writes only the blocks that differ (doc/image-layout.md).
 function(fw89_module_layout module args_out dep_out)
 	set(file "${FW89_ROOT}/sdk/layout/${FW89_BOARD}.${module}.txt")
-	set(${args_out} --layout "${file}" --layout-out "${FW89_OUT}/packages/layout/${module}.txt" PARENT_SCOPE)
+	set(args --layout "${file}" --layout-out "${FW89_OUT}/packages/layout/${module}.txt")
+	if(module MATCHES "^(archives|javavm|codecs|videoengine)$")
+		list(APPEND args --compact-layout)
+	endif()
+	set(${args_out} ${args} PARENT_SCOPE)
 	set(dep "${FW89_ROOT}/tools/sdk/layout.py")
 	if(EXISTS "${file}")
 		list(APPEND dep "${file}")
@@ -345,7 +355,7 @@ if(FW89_VIDEO_FFMPEG_PACKAGE AND TARGET fw89_ffmpeg)
 endif()
 
 # The video engine as the video package's "videoengine" library (FW89_VIDEO_ENGINE_PACKAGE, D131),
-# with its own Tremor, Opus and lib/tags' frame.c; fw89_app_package bundles it with the player.
+# with Opus and lib/tags' frame.c; fw89_app_package bundles it with the player.
 if(FW89_VIDEO_ENGINE_PACKAGE)
 	set(dir "${FW89_OUT}/packages")
 	set(elf "${dir}/obj/video/videoengine.so")
@@ -353,7 +363,7 @@ if(FW89_VIDEO_ENGINE_PACKAGE)
 	if(FW89_DIAGNOSTICS)
 		set(engine_defs -DFW89_DIAGNOSTICS=1)
 	endif()
-	foreach(lib fw89_video fw89_video_names fw89_codec_tremor fw89_codec_opus)
+	foreach(lib fw89_video fw89_video_names fw89_codec_opus)
 		target_compile_options(${lib} PRIVATE -marm)
 	endforeach()
 	fw89_package_title(videoengine title "Video engine")
@@ -366,9 +376,9 @@ if(FW89_VIDEO_ENGINE_PACKAGE)
 			--hot "${FW89_ROOT}/services/video/videoengine.hot" --uses ffmpeg ${places}
 			-o "${elf}" "${dir}/obj/video/package.o"
 			"$<TARGET_FILE:fw89_video>" "$<TARGET_FILE:fw89_video_names>"
-			"$<TARGET_FILE:fw89_codec_tremor>" "$<TARGET_FILE:fw89_codec_opus>"
+			"$<TARGET_FILE:fw89_codec_opus>"
 			"$<TARGET_FILE:fw89_tags>"
-		DEPENDS ${places_dep} fw89_video fw89_video_names fw89_codec_tremor fw89_codec_opus fw89_tags
+		DEPENDS ${places_dep} fw89_video fw89_video_names fw89_codec_opus fw89_tags
 			"${FW89_ROOT}/services/video/src/package.c" "${FW89_ROOT}/services/video/videoengine.hot"
 			"${sdk_out}/include.stamp"
 			"${sdk_out}/exports.txt" "${sdk_out}/exports-firmware.txt"
@@ -391,7 +401,7 @@ if(TARGET fw89_javavm)
 	set(P "${FW89_PHONEME}/lib")
 	set(phoneme "${P}/NativesTable.o" ${rom_objects} "${P}/libjvm.a" "${P}/libpcsl_memory.a"
 		"${P}/libpcsl_print.a" "${P}/libpcsl_string.a" "${P}/libpcsl_file.a")
-	foreach(lib fw89_lodepng fw89_miniz fw89_jpeg fw89_mbedtls)
+	foreach(lib fw89_lodepng fw89_miniz fw89_mbedtls)
 		target_compile_options(${lib} PRIVATE -marm)
 	endforeach()
 	fw89_package_title(javavm title "Java virtual machine")
@@ -404,8 +414,8 @@ if(TARGET fw89_javavm)
 			--hot "${FW89_ROOT}/services/java/javavm.hot" ${places}
 			-o "${elf}" "${dir}/obj/j2me/package.o"
 			"$<TARGET_FILE:fw89_javavm>" ${phoneme} "$<TARGET_FILE:fw89_lodepng>"
-			"$<TARGET_FILE:fw89_miniz>" "$<TARGET_FILE:fw89_jpeg>" "$<TARGET_FILE:fw89_mbedtls>"
-		DEPENDS ${places_dep} fw89_javavm fw89_lodepng fw89_miniz fw89_jpeg fw89_mbedtls ${phoneme}
+			"$<TARGET_FILE:fw89_miniz>" "$<TARGET_FILE:fw89_mbedtls>"
+		DEPENDS ${places_dep} fw89_javavm fw89_lodepng fw89_miniz fw89_mbedtls ${phoneme}
 			"${FW89_ROOT}/services/java/src/package.c" "${FW89_ROOT}/services/java/javavm.hot"
 			"${sdk_out}/include.stamp"
 			"${sdk_out}/exports.txt" "${sdk_out}/exports-firmware.txt"
@@ -458,7 +468,9 @@ if(TARGET fw89_audiod_codecs)
 	endfunction()
 	set(dec "${FW89_ROOT}/services/audiod/decoder")
 	fw89_codec_library(codecs "${dec}/src/package.c" "${dec}/codecs.hot" "Audio codecs"
-		fw89_audiod_codecs fw89_codec_tremor fw89_codec_amrwb)
+		fw89_audiod_codecs fw89_codec_amrwb)
+	fw89_codec_library(vorbisdec "${dec}/src/package_vorbisdec.c" "${dec}/vorbisdec.hot"
+		"Vorbis decoder" fw89_audiod_vorbisdec fw89_codec_tremor)
 	if(FW89_CODEC_LIBRARIES)
 		fw89_codec_library(flacdec "${dec}/src/package_flacdec.c" "${dec}/flacdec.hot" "FLAC decoder"
 			fw89_audiod_flacdec fw89_codec_drflac)
@@ -473,7 +485,7 @@ if(TARGET fw89_audiod_codecs)
 	list(POP_FRONT codec_elfs elf)
 	set_property(GLOBAL PROPERTY FW89_PACKAGE_EXTRA_codecs ${codec_elfs})
 	# The version of services/audiod/decoder/src/package.c too: the phone keeps that one.
-	fw89_package_finish(codecs "${elf}" 1.3 final)
+	fw89_package_finish(codecs "${elf}" 1.4 final)
 	add_custom_target(fw89_package_codecs DEPENDS "${final}")
 	add_dependencies(fw89_package_codecs fw89_sdk_dir)
 	add_dependencies(fw89_packages fw89_package_codecs)

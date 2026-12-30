@@ -6,7 +6,7 @@
 
 The test compiles services/java/midp/src with test/host/java (the natives written for the JDK
 in place of the phone's) at -source 1.4 against the JDK's classes into a temporary directory,
-adds the fonts of tools/java/build_midp.py, writes a small PNG (the decoder's test image) and
+packs the classes and fonts with build_midp.write_jar, writes a small PNG for the decoder and
 runs MidpTest with test/java/hello.jar on the class path: the fonts, the graphics, the PNG
 decoder, the transforms, the game layers, the record stores, the manifest and jar readers and
 the key map, then a whole MIDlet through the application manager (fw89.midp.Midp) with its
@@ -73,7 +73,13 @@ def compile(jdk, out):
         res = classes / build_midp.FONT_NAME.format(px).lstrip('/')
         res.parent.mkdir(parents=True, exist_ok=True)
         res.write_bytes(build_midp.font_resource(px))
-    return classes
+    jar = out / build_midp.JAR
+    build_midp.write_jar(classes, jar)
+    with zipfile.ZipFile(jar) as z:
+        for entry in z.infolist():
+            if entry.compress_type != zipfile.ZIP_DEFLATED:
+                raise AssertionError(f'{entry.filename} is not compressed')
+    return jar
 
 
 def main():

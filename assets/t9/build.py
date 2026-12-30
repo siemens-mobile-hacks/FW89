@@ -66,15 +66,30 @@ def index(out, name, entries, groups, alphabet, forms=False):
             if size < 4:
                 bits.put(int(len(word) == size), 1)
             else:
-                bits.put(len(word) - 4, 5)
+                # Most words fit in three length bits. Suffixes normally need five bits
+                # per letter, even in Russian: я uses the rare ъ's code. Keep the width
+                # constant within each word so a mismatch can skip the remaining bits.
+                extra = len(word) - 4
+                wide = 'ъ' in word[4:]
+                if wide:
+                    bits.put(7, 3)
+                    bits.put(31, 5)
+                    bits.put(extra, 5)
+                else:
+                    bits.put(min(extra, 7), 3)
+                    if extra >= 7:
+                        bits.put(extra, 5)
                 if forms:
-                    bits.put(paradigm, 10)
+                    bits.put(min(paradigm, 15), 4)
+                    if paradigm >= 15:
+                        bits.put(paradigm, 10)
             for c in word[:size]:
                 letters = groups[key[c]]
                 bits.put(letters.index(c), (len(letters) - 1).bit_length())
             if size == 4:
                 for c in word[4:]:
-                    bits.put(alphabet.index(c), (len(alphabet) - 1).bit_length())
+                    code = alphabet.index('ъ' if not wide and c == 'я' else c)
+                    bits.put(code, 6 if wide else 5)
     offsets.append(bits.pos)
     array(out, 'uint32_t', name + '_base', offsets[::4])
     start = [at - offsets[i & ~3] for i, at in enumerate(offsets)]
@@ -144,25 +159,32 @@ def build(out, lang):
     index(out, name, [(w, None) for w in words], groups, alphabet)
 
     if lang == 'ru':
-        stems, paradigms, offsets = [], {}, []
-        endings = bytearray()
+        rows = []
         for line in (ROOT / 'ru.forms').read_text(encoding='utf-8').splitlines():
             stem, *tails = line.split()
             assert tails and (len(stem) >= 4 or tails == ['-'])
             for tail in tails:
                 assert re.fullmatch('[а-яё]{2,24}', stem + tail.strip('-'))
-            key = tuple(tails)
-            if key not in paradigms:
-                paradigms[key] = len(offsets)
-                offsets.append(len(endings))
-                for tail in tails:
-                    # A length byte and letter indices, 255 ends the list.
-                    tail = tail.strip('-')
-                    endings.append(len(tail))
-                    endings.extend(alphabet.index(c) for c in tail)
-                endings.append(255)
-            stems.append((stem, paradigms[key]))
-        assert max(offsets) < 65536
+            rows.append((stem, tuple(tails)))
+        # Assign the short codes by frequency without changing candidate order.
+        counts = Counter(tails for _, tails in rows)
+        ranks = {tails: i for i, (tails, _) in enumerate(counts.most_common())}
+        assert len(ranks) <= 1024
+        stems = [(stem, ranks[tails]) for stem, tails in rows]
+        offsets, refs, pool = [], [], {}
+        endings = bytearray()
+        for tails in ranks:
+            offsets.append(len(ranks) + 1 + len(refs))
+            for tail in tails:
+                if tail not in pool:
+                    pool[tail] = len(endings)
+                    letters = tail.strip('-')
+                    endings.append(len(letters))
+                    endings.extend(alphabet.index(c) for c in letters)
+                refs.append(pool[tail])
+        offsets.append(len(ranks) + 1 + len(refs))
+        assert offsets[-1] < 65536 and len(endings) < 65536
+        offsets.extend(refs)
         index(out, name + '_forms', stems, groups, alphabet, True)
         array(out, 'uint16_t', name + '_offsets', offsets)
         array(out, 'uint8_t', name + '_endings', endings)
@@ -180,7 +202,7 @@ def build(out, lang):
     phrases.update(own)
     assert set('.,*') <= set(phrases)
     total = pairs(out, name, phrases, alphabet)
-    print(f'const struct t9_dictionary {name}_v2 = {{', file=out)
+    print(f'const struct t9_dictionary {name}_v3 = {{', file=out)
     print(f'    .words = {{{name}_base, {name}_start, {name}_bits}},', file=out)
     print(f'    .pairs = {{{name}_pair_start, {name}_common, {name}_pairs, {total}}},', file=out)
     if lang == 'ru':

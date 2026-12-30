@@ -55,6 +55,7 @@
 
 #include "audiod/audiod.h"
 #include "audiod/service.h"
+#include "audiod/vorbis_packets.h"
 #include "flacmodel.h"
 #include "bus/bus.h"
 #include "fakeout.h"
@@ -769,6 +770,18 @@ static int cmd_over(const char *path) {
 /* As core_library_open(): -ENOEXEC for a library that lacks a name or doesn't link. */
 static int lib_open(const char *name, const char *const *names, unsigned n, void **addrs,
         const void **handle) {
+	if (!strcmp(name, "vorbisdec")) {
+		const char *provider = getenv("FW89_VORBIS");
+		if (provider && !strcmp(provider, "missing"))
+			return -ENOPKG;
+		if ((provider && !strcmp(provider, "old")) || n != 1 ||
+		        strcmp(*names, "dec_vorbis_packets_v1"))
+			return -ENOEXEC;
+		*addrs = (void *)&dec_vorbis_packets_v1;
+		*handle = &dec_vorbis_packets_v1;
+		puts("vorbis_open=1");
+		return 0;
+	}
 	const char *path = getenv(strcmp(name, "ffmpeg") ? "FW89_FFMPEG_EXTRA_LIB" : "FW89_FFMPEG_LIB");
 	if (!path || !*path)
 		return -ENOPKG;
@@ -789,14 +802,17 @@ static int lib_open(const char *name, const char *const *names, unsigned n, void
 }
 
 static void lib_close(const void *handle) {
-	dlclose((void *)handle);
+	if (handle == &dec_vorbis_packets_v1)
+		puts("vorbis_close=1");
+	else
+		dlclose((void *)handle);
 }
 
 int main(int argc, char **argv) {
 	static const struct video_library_ops libs = {lib_open, lib_close};
 	setvbuf(stdout, NULL, _IOLBF, 0);
+	video_set_library_ops(&libs);
 	if (getenv("FW89_FFMPEG_LIB")) {
-		video_set_library_ops(&libs);
 		int err = video_ffmpeg_use("ffmpeg");
 		if (err)
 			return -err;

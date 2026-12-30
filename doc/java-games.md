@@ -1,7 +1,8 @@
 # Java games on FW89
 
 How to put J2ME games and programs (`.jar`, with or without a `.jad`) on a phone running FW89,
-and how they are shown. The design and its measurements are in [java.md](java.md).
+and how they are shown. Files and Apps run them with **phoneME Java** (`j2me.pkg89`).
+The design and its measurements are in [java.md](java.md).
 
 ## Installing a game
 

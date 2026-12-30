@@ -4,7 +4,6 @@
 #include <stdlib.h>
 
 #include "fw89_jpeg.h"
-#include "inflate.h"
 
 /* The heap one decode may take beside the pixels (a progressive JPEG's coefficients). */
 #define HEAP    (4u * 1024u * 1024u)
@@ -17,7 +16,8 @@ struct jdec {
 	uint8_t *row;
 };
 
-int java_jpeg_decode(const uint8_t *data, size_t len, uint32_t *pixels, int *w, int *h) {
+int java_jpeg_decode(const uint8_t *data, size_t len, uint32_t *pixels, int *w, int *h,
+        void (*sample)(void)) {
 	struct jdec *d;
 	volatile int ret = -1;
 
@@ -45,8 +45,8 @@ int java_jpeg_decode(const uint8_t *data, size_t len, uint32_t *pixels, int *w, 
 		goto out;
 	d->ci.out_color_space = JCS_RGB;
 	jpeg_start_decompress(&d->ci);
-	if (java_native_sample)
-		java_native_sample();
+	if (sample)
+		sample();
 	if (!(d->row = malloc((size_t)*w * 3)))
 		goto out;
 	while (d->ci.output_scanline < d->ci.output_height) {

@@ -215,7 +215,8 @@ shot info-shared
 key soft_right
 key down
 key down
-key down                                           # Java: the app, its virtual machine and its files
+key down
+key down                                           # phoneME Java, its VM and files
 key center
 expect apps/package
 shot info-parts

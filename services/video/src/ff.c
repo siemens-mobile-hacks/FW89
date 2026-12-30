@@ -8,6 +8,7 @@
 #include <stddef.h>
 #include <string.h>
 
+#include "audiod/vorbis_packets.h"
 #include "video/video.h"
 
 #include "ff.h"
@@ -137,9 +138,38 @@ int ff_hold_extra(void) {
 	return ret;
 }
 
+#ifdef FW89_VIDEO_VORBIS_PACKAGE
+static const void *vorbis_handle;
+static const struct dec_vorbis_packets *vorbis;
+
+const struct dec_vorbis_packets *ff_hold_vorbis(void) {
+	static const char *const name = "dec_vorbis_packets_v1";
+	pthread_mutex_lock(&lock);
+	if (!vorbis && ops) {
+		void *table;
+		if (!ops->open("vorbisdec", &name, 1, &table, &vorbis_handle))
+			vorbis = table;
+	}
+	const struct dec_vorbis_packets *api = vorbis;
+	pthread_mutex_unlock(&lock);
+	return api;
+}
+#else
+const struct dec_vorbis_packets *ff_hold_vorbis(void) {
+	return &dec_vorbis_packets_v1;
+}
+#endif
+
 void ff_release(void) {
 	pthread_mutex_lock(&lock);
 	if (!--users) {
+#ifdef FW89_VIDEO_VORBIS_PACKAGE
+		if (vorbis) {
+			ops->close(vorbis_handle);
+			vorbis = NULL;
+			vorbis_handle = NULL;
+		}
+#endif
 		drop_extra();
 		if (for_videos)
 			use(NULL);

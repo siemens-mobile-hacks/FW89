@@ -198,8 +198,9 @@ int java_keyscan(const char *path, const char *platform_jar) {
 	return 7;
 }
 
-int java_jpeg_decode(const uint8_t *data, size_t len, uint32_t *out, int *w, int *h) {
-	(void)data, (void)len, (void)out, (void)w, (void)h;
+int java_jpeg_decode(const uint8_t *data, size_t len, uint32_t *out, int *w, int *h,
+        void (*sample)(void)) {
+	(void)data, (void)len, (void)out, (void)w, (void)h, (void)sample;
 	return -1;
 }
 

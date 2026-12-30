@@ -31,8 +31,8 @@ static const struct module {
         {"game", NULL, "game", PROG, 7, {"core", "libtext"}, FW89_STORE_WAITING, false, false},
         {"icons", "Icon packs", "icons", LIB, 1, {"core"}, 0, false, true},
         {"icons", "Icon packs", "icons", FILE_KIND, 360, {0}, 0, false, false},
-        {"j2me", "Java", "j2me", UI, 20, {"core", "javavm"}, 0, true, false},
-        {"j2me", "Java", "j2me", FILE_KIND, 700, {0}, 0, false, false},
+        {"j2me", "phoneME Java", "j2me", UI, 20, {"core", "javavm"}, 0, true, false},
+        {"j2me", "phoneME Java", "j2me", FILE_KIND, 700, {0}, 0, false, false},
         {"javavm", NULL, "j2me", LIB, 1600, {"core"}, 0, false, false},
         {"textutil", "Text tools", "writer", LIB, 40, {"core"}, 0, false, false},
         {"video", "Video", "video", UI, 30, {"core", "engine", "ffmpeg"}, 0, false, false},
@@ -119,8 +119,8 @@ static struct fw89_store_package get(const char *name) {
 }
 
 static void test_list(void) {
-	static const char *const titles[] = {"Calculator", "Java", "Reader", "Video", "Writer", "game",
-	        "Audio codecs", "FFmpeg video decoders", "Icon packs", "Text tools"};
+	static const char *const titles[] = {"Calculator", "Reader", "Video", "Writer", "game",
+	        "phoneME Java", "Audio codecs", "FFmpeg video decoders", "Icon packs", "Text tools"};
 	struct fw89_store_package *p;
 	const int n = fw89_store_packages(&p);
 	uint32_t size = 0, sum = 0;
@@ -198,13 +198,17 @@ static void test_shared(void) {
 
 static void test_titled(void) {
 	char line[80];
-	CHECK_STR(fw89_store_titled("Java", "j2me.pkg89", "j2me uninstalled", line, sizeof(line)),
-	        "Java uninstalled");
-	CHECK_STR(fw89_store_titled("Text tools", "textutil.so", "textutil.so uninstalled", line, sizeof(line)),
+	CHECK_STR(
+	        fw89_store_titled("phoneME Java", "j2me.pkg89", "j2me uninstalled", line, sizeof(line)),
+	        "phoneME Java uninstalled");
+	CHECK_STR(fw89_store_titled(
+	                  "Text tools", "textutil.so", "textutil.so uninstalled", line, sizeof(line)),
 	        "Text tools uninstalled");
-	CHECK_STR(fw89_store_titled("Java", "j2me.pkg89", "j2meter uninstalled", line, sizeof(line)),
+	CHECK_STR(fw89_store_titled(
+	                  "phoneME Java", "j2me.pkg89", "j2meter uninstalled", line, sizeof(line)),
 	        "j2meter uninstalled");
-	CHECK_STR(fw89_store_titled("Java", "j2me.pkg89", "Close X first", line, sizeof(line)), "Close X first");
+	CHECK_STR(fw89_store_titled("phoneME Java", "j2me.pkg89", "Close X first", line, sizeof(line)),
+	        "Close X first");
 }
 
 static void test_uninstall(void) {

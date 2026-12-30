@@ -100,8 +100,7 @@
 	X(*libfw89_codec_pvaac.a:*) X(*libfw89_codec_opus.a:*) X(*libfw89_codec_tremor.a:*) \
 	X(*libfw89_codec_amrnb.a:*) X(*libfw89_codec_amrwb.a:*) X(*libfw89_codec_drflac.a:*) \
 	X(*libfw89_codec_pvmp3.a:*) X(*libfw89_mbedtls.a:*) X(*libfw89_sdk_impl.a:tls_roots.c.obj) \
-	X(*libfw89_jpeg.a:*) X(*libfw89_picture.a:*) X(*libfw89_lodepng.a:*) \
-	X(*libfw89_app_about.a:fw89_licenses.c.obj)
+	X(*libfw89_jpeg.a:*) X(*libfw89_picture.a:*) X(*libfw89_lodepng.a:*)
 #define PAGED_FILE(f) f
 #define PAGED_INPUT(f) f(.text .text.* .rodata .rodata.*)
 #define PAGED_VBASE 0xA9000000

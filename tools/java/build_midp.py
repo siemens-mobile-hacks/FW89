@@ -7,7 +7,7 @@
 services/java/midp/src is FW89's own MIDP 2.0 on CLDC 1.1, written in Java (the lcdui, the
 game package, rms, the midlet package, the io and media interfaces, and fw89.midp: the
 application manager, the bitmap fonts, the PNG decoder, the jar reader). Its natives live in
-services/java/src/midp.c. The classes are found by the VM through JAVA_MIDP_JAR, the second
+services/java/src/midp.c. The classes are found by the VM through JAVA_MIDP_JAR, the first
 entry of a MIDlet's classpath; the launcher is fw89.midp.Midp.
 
 How: JDK 8's javac compiles them at -source 1.4 (no StringBuilder, no autoboxing at run time)
@@ -15,7 +15,7 @@ against the ROMized CLDC classes of the phoneME build (classes.zip, the VM's own
 class files get format 45.3, the one CLDC's verifier and the preverifier take; phoneME's
 preverifier (build/tools/preverify, from tools/java/build_phoneme.py) adds the stack maps.
 The bitmap fonts come from FW89's Ark Pixel BDFs (assets/fonts/pixel, OFL) through
-tools/fonts/bdf.py, as the FNV1 resources BitmapFont reads: Latin, Latin-1 and Cyrillic.
+tools/fonts/bdf.py, as the FNV2 resources BitmapFont reads: Latin, Latin-1 and Cyrillic.
 
 
 --host-classes DIR compiles the same sources for the host's JDK (with the natives of
@@ -60,7 +60,7 @@ def run(cmd, cwd=None, **kw):
 
 
 def font_resource(px):
-    """The FNV1 resource of a pixel size: header, a table of 8 bytes per code point
+    """The FNV2 resource of a pixel size: header, a table of 8 bytes per code point
     (advance, width, height, x offset, y offset of the bitmap's bottom above the baseline,
     a spare byte, the pool offset) and the pool of 1-bit rows, MSB left."""
     font = bdf.read_bdf(FONTS / FONT_FILES[px])
@@ -78,9 +78,9 @@ def font_resource(px):
         if g is None or not g.rows or g.w == 0 or g.h == 0:
             table += bytes([g.adv if g else 0, 0, 0, 0, 0, 0]) + b'\0\0'
             continue
-        if len(pool) > 0xffff:
-            sys.exit(f'build_midp: the {px}px font\'s pool is too large')
         row_bytes = (g.w + 7) >> 3
+        if len(pool) + g.h * row_bytes > 0xffff:
+            sys.exit(f'build_midp: the {px}px font\'s pool is too large')
         for row in g.rows:
             line = bytearray(row_bytes)
             for col, bit in enumerate(row):
@@ -92,7 +92,7 @@ def font_resource(px):
         size = g.h * row_bytes
         struct.pack_into('>H', table, len(table) - 2, len(pool) - size)
     height = ascent + descent
-    header = struct.pack('>4sIIII', b'FNV1', height, font.ascent, FIRST, LAST - FIRST + 1)
+    header = struct.pack('>4sIIIII', b'FNV2', height, font.ascent, FIRST, LAST - FIRST + 1, len(pool))
     return header + table + pool
 
 
@@ -204,6 +204,15 @@ def sources(host):
     return found
 
 
+def write_jar(classes, jar, exclude=()):
+    """Compress each entry independently for phoneME. Fix dates and order for --check."""
+    with zipfile.ZipFile(jar, 'w') as z:
+        for p in sorted(classes.rglob('*')):
+            if p.is_file() and p.parent.relative_to(classes).as_posix() not in exclude:
+                z.writestr(zipfile.ZipInfo(p.relative_to(classes).as_posix(), FIXED_DATE),
+                           p.read_bytes(), compress_type=zipfile.ZIP_DEFLATED, compresslevel=9)
+
+
 def build(a, out):
     out.mkdir(parents=True, exist_ok=True)
     classes = out / 'classes'
@@ -232,15 +241,8 @@ def build(a, out):
         shutil.copyfile(classes / FONT_NAME.format(px).lstrip('/'), res)
     jar = out / JAR
     new = out / (JAR + '.new')
-    # Stored, not deflated: the jar is small and the VM reads it from /data. Every entry
-    # has the same date, so that two builds give the same bytes (--check).
-    # The VM loads no class of these packages from a jar (its ROM's are the ones used): those
-    # sources are for javac and the host tests only.
-    with zipfile.ZipFile(new, 'w', zipfile.ZIP_STORED) as z:
-        for p in sorted(verified.rglob('*')):
-            if p.is_file() and p.parent.relative_to(verified).as_posix() not in ROM_ONLY:
-                z.writestr(zipfile.ZipInfo(p.relative_to(verified).as_posix(), FIXED_DATE),
-                           p.read_bytes())
+    # The ROM_ONLY packages are in the VM. Only the host tests need them in the JAR.
+    write_jar(verified, new, ROM_ONLY)
     # Other images' builds read the jar while this one runs (fw89.py locks only this script):
     # they must see the old jar or the new one whole, and an unchanged jar keeps its date so
     # that no image is rebuilt for it.

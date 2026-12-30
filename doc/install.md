@@ -104,7 +104,8 @@ holds the image's default packages already installed (Music, Java, the Agave bro
 apps, and FFmpeg; [apps-store.md](apps-store.md#what-the-image-ships-as-packages)) and ends after the
 last erase block they use, at `0x1000000` at the earliest.
 **With the core file alone those apps are missing.** Agave has code under the LGPL: whoever hands the
-file on also offers that source. Its `LICENSES.txt` (About lists it) says where it is.
+file on also offers that source. The source location is in `build/<image>/notices/agave.txt`.
+The build leaves firmware and package notices in that directory for distribution outside the phone.
 
 | Phones | Apps area (raw offsets) |
 |---|---|

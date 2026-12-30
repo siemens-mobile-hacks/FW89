@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
-"""About's licence data (tools/licenses/README.md): fw89_licenses.[ch] from licenses.toml,
+"""Firmware licence data (tools/licenses/README.md): fw89_licenses.[ch] from licenses.toml,
 THIRD_PARTY.md and the licence files.
 
   gen_licenses.py --density regular --out DIR [--nuttx-libs DIR] [--telephony] [--java] [--helix]
@@ -451,6 +451,7 @@ def main(argv=None):
     p.add_argument('--helix', action='store_true')
     p.add_argument('--sgold', action='store_true', help='an SGOLD image, or its package')
     p.add_argument('--osmocom', type=Path, default=ROOT / 'build/osmocom-src')
+    p.add_argument('--text', action='store_true', help='write a separate firmware notice file')
     p.add_argument('--plain', action='store_true',
                    help='also fw89_licenses_plain.c, the texts unpacked (for the host test)')
     p.add_argument('--packaged', default='',
@@ -476,8 +477,13 @@ def main(argv=None):
             p.error('--density and --out are needed unless --check')
         members = lib_members(a.nuttx_libs)
         packaged = {x for x in a.packaged.split(',') if x}
-        write(a.out, list(components(manifest, a.density, a.telephony, a.osmocom, members, a.java,
-                                     a.helix, packaged, sgold=a.sgold)), a.plain)
+        entries = list(components(manifest, a.density, a.telephony, a.osmocom, members,
+                                  a.java, a.helix, packaged, sgold=a.sgold))
+        if a.text:
+            write_if_changed(a.out, '\n\n'.join(f'{n} ({lic})\n\n{body}'
+                                                for n, lic, body in entries) + '\n')
+        else:
+            write(a.out, entries, a.plain)
     except Error as e:
         print(f'gen_licenses: {e}', file=sys.stderr)
         return 1

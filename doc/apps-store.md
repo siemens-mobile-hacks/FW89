@@ -281,7 +281,8 @@ name; a public structure needs a new version.
 |---|---|---|
 | videoengine, ffmpeg | `services/video/src/shim.c`, `ff.c` | a video is open; without them `video_open` returns `-ENOPKG`, with a package for another image `-ENOEXEC`; Video names each cause |
 | ffmpeg-extra | `services/video/src/ff.c` | the same, if the video needs it ([video.md](video.md#two-packages)) |
-| codecs (Ogg Vorbis, AMR-WB), flacdec, aacdec, mp3dec | audiod's decoders (`services/audiod/decoder/src/dec_library.c`) | a stream that needs it plays ([audiod-decoders.md](audiod-decoders.md)) |
+| vorbisdec (Vorbis) | audiod and Video | each service holds its own handle until its last stream closes |
+| codecs (AMR-WB), flacdec, aacdec, mp3dec | audiod's decoders (`services/audiod/decoder/src/dec_library.c`) | a stream that needs it plays ([audiod-decoders.md](audiod-decoders.md)) |
 | aacenc | `services/audiod/encoder/src/library.c` | the camera records MP4 sound; Bluetooth encodes AAC, and 0.5 s longer |
 | ssh | `services/bluetooth/src/ssh_library.c` | the SSH server is on ([pan-ssh.md](pan-ssh.md)) |
 | javavm | `services/java/src/vm_library.c` | a MIDlet runs; it stays open after a VM fault |
@@ -487,8 +488,8 @@ in an image ([browser.md](browser.md#agave)).
 - **Packages are built for one image,** with its build conditions (`FW89_DIAGNOSTICS`, `FW89_SGOLD_FULL`).
 - **Libraries an app carries** (`PACKAGE_LIBS`) are left out of the image. The archive readers are
   in `archives.pkg89`, so `fw89_archive_*` in the image answers `-ENOSYS`.
-- **Licences.** About lists the image's notices. A package with third-party code is a `.pkg89` with
-  `share/LICENSES.txt` (`licenses.toml`, key `package`), which About lists once it is installed.
+- **Notices.** The build leaves `firmware.txt` and one file per affected package in
+  `build/<image>/notices/`. These files take no space in the installed packages.
 - **Titles** are English only (`FW89_TITLE`). A package without one shows its id.
 - **phoneME, FFmpeg and other libraries** are linked with `--gc-sections`, rooted in the entry point
   and exports. C++ needs `--force-group-allocation`, or COMDAT groups exceed the store's section
@@ -503,21 +504,20 @@ Records of the modules in an EL71 image's default packages, without the `share/`
 
 | Module | Record | Module | Record |
 |---|---|---|---|
-| agave | 2276 KiB | disk_usage, music, pictures, video | 28 KiB each |
-| ffmpeg | 1428 KiB | camera, j2me, recorder, world_time | 20 KiB each |
-| javavm | 1012 KiB | calculator, calendar, gallery, viewer | 16 KiB each |
-| t9ru | 512 KiB | alarm, converter, countdown | 12 KiB each |
-| archives | 368 KiB | date_calc, icons, notes, stopwatch | 8 KiB each |
-| cjkfont | 344 KiB | codecs | 164 KiB |
-| videoengine | 264 KiB | aacdec | 152 KiB |
-| t9en | 224 KiB | aacenc | 92 KiB |
-| pdfviewer | 36 KiB | flacdec, mp3dec | 60 and 48 KiB |
-| ffmpeg-extra | 400 KiB | ssh | 188 KiB |
+| agave | 2280 KiB | disk_usage, pdfviewer | 36 KiB each |
+| ffmpeg | 1428 KiB | camera, video, viewer | 28 KiB each |
+| javavm | 920 KiB | calculator, calendar, j2me, recorder, world_time | 20 KiB each |
+| t9ru | 440 KiB | alarm, converter, notes | 12 KiB each |
+| archives | 328 KiB | date_calc, icons, stopwatch, countdown | 8 KiB each |
+| cjkfont | 344 KiB | codecs, vorbisdec | 68 and 100 KiB |
+| videoengine | 196 KiB | aacdec, aacenc | 152 KiB each |
+| t9en | 216 KiB | pictures, music | 32 and 24 KiB |
+| gallery, screenrec | 16 KiB each | flacdec, mp3dec | 60 and 48 KiB |
+| ffmpeg-extra | 392 KiB | ssh | 188 KiB |
 
-With Java's classes, the icon packs and the other `share/` records, all 46 take about 9,230 KiB on the S75 and
-S68 and leave 7,150 of 16,384 KiB; on the EL71 9,430 KiB, leaving 6,950. The S66 has the least
-room: its 35 take about 5,680 KiB of the 6,144 the PC tools may fill. Its build fails
-when they don't fit.
+Including the MIDP JAR and icon files, default live records occupy 8,492 KiB on the EL71
+and 8,252 KiB on the S75. SGOLD's default set occupies 7,068 KiB. These totals exclude
+dead records, free gaps and flash block rounding of the PC installation files.
 
 ## Writing the area from the PC
 

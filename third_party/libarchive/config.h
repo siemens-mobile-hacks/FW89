@@ -25,7 +25,9 @@
 #define HAVE_STRDUP 1
 #define HAVE_LOCALTIME_R 1
 #define HAVE_GMTIME_R 1
+#ifndef FW89_ZIP_WRITER
 #define HAVE_BZLIB_H 1
+#endif
 #define HAVE_ZLIB_H 1
 #define HAVE_LIBZ 1
 #define HAVE_ZSTD_H 1

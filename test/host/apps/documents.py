@@ -261,6 +261,10 @@ def main():
             z.writestr('dir/a', data)
             z.writestr('other', data * 1024)
         assert run('a.zip', '-', '-1') == b'dir/a 11\nother 11264\n'
+        with zipfile.ZipFile(root / 'bzip.zip', 'w', zipfile.ZIP_BZIP2) as z:
+            z.writestr('member', data * 1024)
+        run('bzip.zip', 'bzip', '-1')
+        assert (root / 'bzip/member').read_bytes() == data * 1024
         run('a.zip', 'cancel', '-1', 'cancel', ok=False)
         assert not (root / 'cancel').exists()
         # What was there before stays, also when cancelled at once.
@@ -319,6 +323,10 @@ def main():
         with zipfile.ZipFile(root / 'one.zip') as packed:
             assert packed.read('one/other') == data * 1024
             assert packed.getinfo('one/other').compress_type == zipfile.ZIP_DEFLATED
+        run('pack', f'store.zip\n@0\n{root.resolve()}/one/other')
+        with zipfile.ZipFile(root / 'store.zip') as packed:
+            assert packed.getinfo('other').compress_type == zipfile.ZIP_STORED
+            assert packed.read('other') == data * 1024
         # Several entries of one folder; one that is missing leaves no archive.
         run('pack', 'some.zip\nselected/dir/\nsub\nfirst')
         with zipfile.ZipFile(root / 'some.zip') as packed:
@@ -371,6 +379,13 @@ def main():
         for ext in ('tzst', 'zip', 'tar', 'tgz', 'tbz2', 'bz2', 'gz', 'zst'):
             run('a.' + ext, ext, '-1')
             assert (root / ext / ('a' if ext in ('gz', 'zst', 'bz2') else 'dir/a')).read_bytes() == data
+        # Zstandard level 3, Huffman-coded literals followed by a long match.
+        digits = b''.join(f'{i:02d}'.encode() for i in range(42)) * 1024
+        (root / 'digits.zst').write_bytes(bytes.fromhex(
+            '28b52ffda000500100bd010042050b0ab0b90164db649f49800b83a14a9d4aa3'
+            'd0965d6f91381406812539ce1a6d268bc13a6e7b353dcb31dcf9fe010054ead3958728'))
+        run('digits.zst', 'digits-out', '-1')
+        assert (root / 'digits-out/digits').read_bytes() == digits
         # The gzip trailer's checksum and length, a trailer cut short, and what may follow it.
         noise = random.Random(2).randbytes(200000)
         with tarfile.open(root / 'noise.tar', 'w') as t:

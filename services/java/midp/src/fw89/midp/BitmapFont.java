@@ -7,10 +7,10 @@ import java.io.InputStream;
 
 /*
  * A 1-bit bitmap font resource (tools/java/build_midp.py writes them from FW89's Ark Pixel
- * BDFs): "FNV1", the pixel size, the ascent, the first code point, the glyph count, then per
- * glyph {advance, width, height, x offset, y offset (the bitmap's bottom above the baseline),
- * a spare byte, the offset of the rows in the pool} and the pool: each glyph's rows, the top
- * row first, a byte per 8 pixels, MSB left.
+ * BDFs): "FNV2", the pixel size, the ascent, the first code point, the glyph count,
+ * the byte length of the pool, then per glyph {advance, width, height, x offset, y offset
+ * (the bitmap's bottom above the baseline), a spare byte, the offset of the rows in the pool}
+ * and the pool of rows, top row first, a byte per 8 pixels, MSB left.
  */
 public final class BitmapFont {
 	public final int size, ascent, first, count;
@@ -24,12 +24,10 @@ public final class BitmapFont {
 	}
 
 	private BitmapFont(DataInputStream in) throws IOException {
-		/* The bundled fonts are stored JAR entries. Read their five words
-		   together, then read directly into the two retained arrays. The
-		   resource stream reports exactly how many pool bytes remain. */
-		byte[] header = new byte[20];
+		/* A compressed resource's available() can be just 1 until EOF. */
+		byte[] header = new byte[24];
 		in.readFully(header);
-		if (word(header, 0) != 0x464e5631)
+		if (word(header, 0) != 0x464e5632)
 			throw new IOException("not a font");
 		size = word(header, 4);
 		ascent = word(header, 8);
@@ -37,7 +35,7 @@ public final class BitmapFont {
 		count = word(header, 16);
 		table = new byte[count * 8];
 		in.readFully(table);
-		pool = new byte[in.available()];
+		pool = new byte[word(header, 20)];
 		in.readFully(pool);
 	}
 

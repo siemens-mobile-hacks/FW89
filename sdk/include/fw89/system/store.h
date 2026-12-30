@@ -59,6 +59,9 @@ struct fw89_store_pin {
 	unsigned count;
 	void **addrs;
 	void (*changed)(bool open);
+	/* With a single requested export, optionally accept an older name instead.
+	 * Supply two address slots. Only the matching one will be non-NULL. */
+	const char *fallback;
 };
 int fw89_store_pin(const struct fw89_store_pin *pin);
 /* Whether the phone has an apps area (none in a RAM boot). */

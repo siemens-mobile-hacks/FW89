@@ -9,7 +9,11 @@
 
 #include "jpeg.h"
 
-static int failed;
+static int failed, samples;
+
+static void sample(void) {
+	samples++;
+}
 
 static void check(const char *what, int ok) {
 	printf("%s %s\n", ok ? "ok" : "FAIL", what);
@@ -40,18 +44,21 @@ int main(void) {
 	uint32_t px[16 * 8];
 
 	check("data", len > 100 && plen > 100);
-	check("size", java_jpeg_decode(d, len, NULL, &w, &h) == 0 && w == 16 && h == 8);
-	check("decode", java_jpeg_decode(d, len, px, &w, &h) == 0);
+	check("size", java_jpeg_decode(d, len, NULL, &w, &h, sample) == 0 && w == 16 && h == 8);
+	check("decode", java_jpeg_decode(d, len, px, &w, &h, sample) == 0);
 	check("red left", near(px[0], 220, 20, 20) && near(px[7 * 16 + 6], 220, 20, 20));
 	check("blue right", near(px[15], 20, 20, 220) && near(px[7 * 16 + 9], 20, 20, 220));
 	w = 8;
-	check("wrong size refused", java_jpeg_decode(d, len, px, &w, &h) == -1);
+	check("wrong size refused", java_jpeg_decode(d, len, px, &w, &h, sample) == -1);
 	w = 0;
-	check("progressive size", java_jpeg_decode(p, plen, NULL, &w, &h) == 0 && w == 16 && h == 8);
-	check("progressive", java_jpeg_decode(p, plen, px, &w, &h) == 0 && near(px[0], 220, 20, 20) &&
-	                             near(px[15], 20, 20, 220));
-	check("truncated refused", java_jpeg_decode(d, 40, NULL, &w, &h) == -1);
-	check("not a jpeg", java_jpeg_decode((const uint8_t *)"\x89PNG\r\n\x1a\n", 8, NULL, &w, &h) == -1);
+	check("progressive size",
+	        java_jpeg_decode(p, plen, NULL, &w, &h, sample) == 0 && w == 16 && h == 8);
+	check("progressive", java_jpeg_decode(p, plen, px, &w, &h, sample) == 0 &&
+	                             near(px[0], 220, 20, 20) && near(px[15], 20, 20, 220));
+	check("truncated refused", java_jpeg_decode(d, 40, NULL, &w, &h, sample) == -1);
+	check("not a jpeg",
+	        java_jpeg_decode((const uint8_t *)"\x89PNG\r\n\x1a\n", 8, NULL, &w, &h, sample) == -1);
+	check("only full decodes sample memory", samples == 2);
 	free(d);
 	free(p);
 	printf("test_jpeg: %s\n", failed ? "FAILED" : "all passed");
