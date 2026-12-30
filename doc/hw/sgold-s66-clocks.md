@@ -400,12 +400,19 @@ handset. The checks and rollback remain active on every switch.
 An SL65 with the same die and registers (BFCON 4B43, BUSCON0 A2520E00) failed on
 2026-12-29 with the profiles for other dies: at A0D25380 profile 1 (8BC3) repeated
 the first halfword, exactly the S66's result of build 385ab380d. The Intel profiles
-are therefore chosen by the die, 0089:880D on CS0, on every phone. Whether profile 3
-holds on the SL65 is not yet known.
+are therefore chosen by the die, 0089:880D on CS0, on every phone. The owner
+confirmed 208 MHz on the SL65 with them the same day.
+
+**The default.** 208 MHz is the default cap on every SGOLD phone's installed image. Only the S66 and
+the SL65 have run it, both with the 880D; on another flash die the checks decide, and a phone
+that fails them runs at 104 MHz. RAM boot stays at 104, and
+a firmware update and a restart go back to 104 MHz first.
 
 **A stop within 30 s is not repeated.** A check can't catch a core that fails at
 208 MHz later, or a bus that hangs. 208 MHz is applied as a trial: the system settings' key
-`cpu_208_trial` is set before the switch and cleared 30 s later (`cpu: 208 MHz ran 30 s, kept`).
+`cpu_208_trial` is set before the switch and cleared 30 s later (`cpu: 208 MHz ran 30 s, kept`) or
+at a switch-off or restart that was asked for. A start that can't save the key (/data read-only or in
+RAM) stays at 104 MHz (`cpu: no lasting settings, 104 MHz`).
 A start that finds it set with the cap at 208 starts at 104 MHz, sets the cap back and logs
 `cpu: 208 MHz stopped within 30 s last time, 104 MHz; Settings > Processor to try again`
 (ui/sdk/sdk_ui.c). `*` held at power-on still gives 104 MHz for one boot.

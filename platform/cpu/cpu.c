@@ -563,6 +563,19 @@ int cpu_max_set(enum cpu_level max) {
 	return !ok ? -EINVAL : ran ? 0 : -EIO;
 }
 
+#ifdef CPU_SGOLD_DIVIDER
+void cpu_screen_dark(bool dark) {
+	hal_irqstate_t state = hal_irq_save();
+
+	ready();
+	struct clocks was = clocks_now();
+	cpu_policy_set_dark(&g_policy, dark);
+	apply(was);
+	hal_irq_restore(state);
+	log_change(was, dark ? "dark" : "light", false);
+}
+#endif
+
 enum cpu_level cpu_max(void) {
 #ifdef CPU_SGOLD_DIVIDER
 	return g_ready ? (enum cpu_level)g_policy.max : CPU_LEVEL_104M;

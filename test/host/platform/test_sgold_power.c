@@ -3,6 +3,7 @@
  * and that a SIM which doesn't shut down ends in a switch-off (doc/hw/sgold-s66-power.md). */
 #include <errno.h>
 
+#include <hal/clock.h>
 #include <hal/pmic.h>
 #include <hal/sgold.h>
 #include <hal/tpu.h>
@@ -31,6 +32,11 @@ bool hal_tpu_crash_stop(void) {
 	return true;
 }
 
+bool hal_clock_run(enum hal_clock_level level) {
+	step(level == HAL_CLOCK_104M ? "104" : "clock");
+	return true;
+}
+
 int hal_pmic_crash_beep(bool panic) {
 	(void)panic;
 	return 0;
@@ -45,9 +51,9 @@ int main(void) {
 	uint32_t status;
 
 	sim_result = 1;
-	CHECK_STR(run(power_restart), "flash sim drain serve unserved charge dark display drain tpu mark reset ");
+	CHECK_STR(run(power_restart), "flash sim drain serve unserved charge dark display drain tpu 104 mark reset ");
 	sim_result = 0;
-	CHECK_STR(run(power_restart), "flash sim drain serve unserved charge dark display drain tpu mark reset ");
+	CHECK_STR(run(power_restart), "flash sim drain serve unserved charge dark display drain tpu 104 mark reset ");
 
 	pmic_result = true;
 	publishing = true;

@@ -17,7 +17,7 @@ and prints the hottest functions of the image's ELF (`prof: MHZ pct name`). The 
 model is about 8 times faster than the S66's NOR and SDRAM line fills (doc/emu-gaps), so the
 phone spends more of each move on memory than these figures show.
 --navigation also prints timings for opening the menu, entering Settings, scrolling down
-seven rows and back up three, opening Apps and returning to Settings (fresh boot at 104 MHz).
+seven rows and back up three, opening Apps and returning to Settings (fresh boot at each --mhz).
 """
 import argparse
 import bisect
@@ -99,11 +99,11 @@ def key(con, k, measure=False):
 
 
 def set_cap(con, mhz):
-    """Home > menu > Settings > Processor > the rate (from the default 104); back home with End."""
+    """Home > menu > Settings > Processor > the rate (from the default 208); back home with End."""
     # # opens the grid's Settings slot wherever the cursor is; Processor is row 8.
     for k in ['kp_enter', 'kp_divide'] + ['down'] * 7 + ['kp_enter']:
         key(con, k)
-    step = RATES.index(mhz) - RATES.index(104)
+    step = RATES.index(mhz) - RATES.index(208)
     mark = len(con.text())
     for _ in range(abs(step)):
         key(con, 'down' if step > 0 else 'up')
@@ -192,7 +192,7 @@ def main():
                 wait(con, 'fw89_main: ui 0', timeout=180)
                 wait(con, 'input: END released', timeout=60)
                 time.sleep(3)
-                if mhz != 104:
+                if mhz != 208:
                     set_cap(con, mhz)
                 key(con, 'kp_enter', a.navigation)
                 time.sleep(2)

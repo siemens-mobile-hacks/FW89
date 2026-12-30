@@ -128,6 +128,38 @@ per line, terminated by LF. Only `frame` produces output.
 Closing the stream or going 15 seconds without a command releases all contacts.
 The normal PNG screencap and single-key commands are independent of this stream.
 
+## Share the PC's Internet connection
+
+On Linux, install Android Platform Tools and the libslirp runtime (`libslirp` on Manjaro
+and Arch, `libslirp0` on Debian and Ubuntu). Enable **ADB** in the USB dialog or start
+the [serial bridge](#serial-cable). Once the phone appears as `device`, run
+
+```sh
+adb devices
+python3 tools/adb_internet.py
+```
+
+Leave the command running and open Agave or any app that uses IPv4. No root access,
+PC routing changes or app proxy settings are needed. With several devices, use
+`python3 tools/adb_internet.py -s SERIAL` with the first column of `adb devices`.
+Add `-v` for packet sizes. Other ADB commands still work in a second terminal.
+
+Use a trusted phone and PC. The PC handles the phone's traffic and DNS queries, and
+the phone can reach the PC's network, including LAN services. To test a web server
+listening on the PC's loopback address, add `--allow-host` and browse to
+`http://10.89.0.2:8000/` for port 8000. The loopback mapping is disabled by default.
+
+`adb shell fw89 net status` should show `adb0` at `10.89.0.15/24`, two routes via
+`10.89.0.2` and DNS at `10.89.0.3`. Only one ADB or Bluetooth **PC as gateway**
+session can own the routes. Stop sharing with Ctrl+C or disconnect the cable.
+The phone releases the interface and restores the previous DNS and routing, so
+cellular data can resume if enabled.
+
+The tool uses `adb shell -T fw89 adb internet`. Both ends exchange `FW89-INTERNET/1`
+followed by LF, starting with the PC. Each frame has a two-byte big-endian length and
+14–1514 Ethernet bytes. An idle PC sends a zero length every two seconds. The phone
+also closes a stalled stream after 20 seconds without input.
+
 ## Installing packages and firmware
 
 Turn off **Disk sharing** before using the card. Use an absolute path on
@@ -256,8 +288,9 @@ File metadata, Android apps, package management, Binder and JDWP are outside the
 
 ## Tests
 
-The Linux host test uses an isolated adb server and a temporary HOME. Configure with adb on
-PATH and pySerial available to the Python interpreter.
+The Linux host tests use an isolated adb server and a temporary HOME. Configure with adb on
+PATH and pySerial available to the Python interpreter. With libslirp installed, they also
+exercise the Internet relay against a local UDP server with loopback access off and on.
 
 ```sh
 cmake -S test/host/adb -B build/adb-host
@@ -265,7 +298,8 @@ cmake --build build/adb-host
 ctest --test-dir build/adb-host --output-on-failure
 ```
 
-The `adb` emulator test covers serial and USB, including repeated uploads and byte-for-byte
+The `adb` emulator test covers serial and USB, including Internet setup, an ARP exchange,
+route and DNS restoration, repeated uploads and byte-for-byte
 readback on the phone filesystem, a mounted FAT card on the S75, and the saved USB switches
 across restarts on the S66. The EL71 and S66 Bluetooth local network test also opens an
 authenticated shell through the emulated PAN. See [testing.md](testing.md).

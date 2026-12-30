@@ -18,6 +18,11 @@ target_compile_options(adb_test_peer PRIVATE -Wall -Wextra -Werror)
 target_include_directories(adb_test_peer PRIVATE ${ADB} ${FW89_ROOT}/platform/include
 	${FW89_ROOT}/services/storaged/include ${FW89_ROOT}/lib/bus/include)
 target_link_libraries(adb_test_peer PRIVATE fw89_mbedtls fw89_lz4)
+find_library(SLIRP_LIBRARY NAMES libslirp.so.0)
+if(SLIRP_LIBRARY)
+	add_test(NAME adb-internet COMMAND ${FW89_PYTHON} ${CMAKE_CURRENT_SOURCE_DIR}/internet.py)
+	set_tests_properties(adb-internet PROPERTIES TIMEOUT 10)
+endif()
 find_program(ADB_TOOL adb)
 if(ADB_TOOL)
 	add_test(NAME adb-compat COMMAND ${FW89_PYTHON} ${CMAKE_CURRENT_SOURCE_DIR}/test.py

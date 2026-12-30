@@ -10,8 +10,7 @@ files (folders sort first, so it is the first row): on the S66 in the stock FFS 
 its fullflash (/data, written on the host by third_party/sieffs's sieffsimg; the emulated S66 has
 no card, doc/emu-gaps/2026-12-13-s66-mmc.md), on SGOLD2 on the card. Opens Files, the drive and
 the folder (first capping the CPU at --mhz in Settings > Processor, as
-test/emu/sgold_menu_bench.py does, unless it is the board's default: 104 MHz on the S66, 208 on
-SGOLD2), checks the folder's screen against its hash (below the status bar; --record prints
+test/emu/sgold_menu_bench.py does, unless it is the default, 208 MHz), checks the folder's screen against its hash (below the status bar; --record prints
 it and keeps the screenshot in build/run/<name>/), then moves down --moves times. Every move
 prints the image's own "ui-stats:" line (ui/port/port_nuttx.c):
 
@@ -157,12 +156,11 @@ def bench(a, flash, card):
         if re.search(r'powerd: (battery .* )?alert[ =]low', con.text()):
             press('kp_enter', stats=False)
             emu.phone_sleep(a.name, 1)
-        default = 104 if a.board == 's66' else 208
-        if a.mhz != default:
+        if a.mhz != 208:
             # Home > menu > Settings (#) > Processor > the rate; End to home.
             for key in ['kp_enter', 'kp_divide', '8']:
                 press(key, stats=False)
-            step = RATES.index(a.mhz) - RATES.index(default)
+            step = RATES.index(a.mhz) - RATES.index(208)
             for _ in range(abs(step)):
                 press('down' if step > 0 else 'up', stats=False)
             mark = len(con.text())
@@ -209,7 +207,7 @@ def main():
     p.add_argument('--base', type=Path)
     p.add_argument('--no-build', action='store_true')
     p.add_argument('--moves', type=int, default=24)
-    p.add_argument('--mhz', type=int, choices=RATES, help='the cap (default: the board\'s)')
+    p.add_argument('--mhz', type=int, choices=RATES, help='the cap (default: 104 on the S66, else 208)')
     p.add_argument('--max-ms', type=float, default=120.0)
     p.add_argument('--record', action='store_true')
     p.add_argument('--no-memory-timing', action='store_true')

@@ -4,7 +4,7 @@
 
 On the flash image it also checks the CPU governor: the stock's 26 MHz idle divider, 52 MHz waits
 while it plays and a log line for each change, each new running clock timed by the STM; --cap
-plays at another cap chosen in Settings (208: the AHB on phase shifter 2). --phone installs on a copy
+plays at another cap chosen in Settings (the default, 208: the AHB on phase shifter 2). --phone installs on a copy
 of another phone's fullflash of flash layout a ($FW89_FULLFLASH_<PHONE> or --base), on that phone's
 emulator device. --unknown plays on a phone no board knows, whose loudspeaker FW89
 can't drive: the UI must say so."""
@@ -148,7 +148,7 @@ def verify_audio(path, board, log):
     spectrum(path / 'audio.wav')
 
 
-def exercise(name, tmp, base, image, ram=None, boost=False, cap=104, board='s66'):
+def exercise(name, tmp, base, image, ram=None, boost=False, cap=208, board='s66'):
     flash = tmp / 'guest.bin'
     if ram:
         flash.write_bytes(base)
@@ -182,11 +182,11 @@ def exercise(name, tmp, base, image, ram=None, boost=False, cap=104, board='s66'
             # Settings → Processor → 208 MHz, Home, back to Music.
             keys += ['down'] * 3 + ['kp_enter'] + ['down'] * 3
             keys += ['kp_enter', 'up', 'kp_enter', 'f4', 'kp_enter'] + ['up'] * 3
-        if cap != 104:
-            # Settings (below Terminal) → Processor (row 7, on 104 MHz: 208 above, 52 and 26
-            # below) → the cap, Home, the launcher again.
-            moves = {208: ['up'], 52: ['down'], 26: ['down', 'down']}[cap]
-            keys += ['down', 'down', 'kp_enter'] + ['down'] * 6 + ['kp_enter', *moves, 'kp_enter']
+        if cap != 208:
+            # Settings (#) → Processor (row 8, on 208 MHz, the others below it) → the cap, Home,
+            # the launcher again.
+            moves = ['down'] * (1 + (104, 52, 26).index(cap))
+            keys += ['kp_divide'] + ['down'] * 7 + ['kp_enter', *moves, 'kp_enter']
             keys += ['f4', 'kp_enter']
         # Files (digit 0 in the launcher's grid) → Phone (the first row, the card's below it) →
         # Sounds (below fw89var and Java, which FW89 makes) → A.wav. The folder follows.
@@ -266,14 +266,16 @@ def measured_line(log, run, cap, by):
 def verify_governor(log, trace, cap):
     """The stock S66's clock switching and the 208 MHz AHB (doc/hw/sgold-s66-clocks.md), each
     change logged."""
-    measured_line(log, 104, 104, 'cap')
-    if cap != 104:
+    measured_line(log, 208, 208, 'cap')
+    if cap != 208:
         measured_line(log, cap, cap, 'cap')
     if cap > 26:
         # 52 MHz waits while it plays; at 208 the divider's / 4 is the lowest it gets.
-        require(f'cpu: run={cap} idle=52 cap={cap} by=audio cpu_mhz={cap}' in log,
+        # A dark screen runs a 208 MHz cap at 104.
+        run_mhz = rf'({cap}|{min(cap, 104)})'
+        require(re.search(rf'cpu: run={run_mhz} idle=52 cap={cap} by=audio cpu_mhz=\1\b', log),
                 'no 52 MHz idle line for playback')
-        require(f'cpu: run={cap} idle=26 cap={cap} by=audio cpu_mhz={cap}' in log,
+        require(re.search(rf'cpu: run={run_mhz} idle=26 cap={cap} by=audio cpu_mhz=\1\b', log),
                 'no 26 MHz idle line after playback')
     text = trace.read_text(errors='replace')
     dividers = {int(v, 16) & 0x1300 for v in re.findall(r'WRITE\[4\] F45000AC: ([0-9A-F]{8})', text)}
@@ -281,7 +283,7 @@ def verify_governor(log, trace, cap):
             208: {0x1300, 0x0100}}[cap]
     require(want <= dividers, f'CGU_CON2 CPU dividers {sorted(map(hex, dividers))}')
     ahb = {int(v, 16) & 0x700000 for v in re.findall(r'WRITE\[4\] F45000A8: ([0-9A-F]{8})', text)}
-    require((0x400000 in ahb) == (cap == 208), f'CGU_CON1 AHB sources {sorted(map(hex, ahb))}')
+    require(0x400000 in ahb, f'CGU_CON1 AHB sources {sorted(map(hex, ahb))}')
     ebu = {int(v, 16) & 0x70 for v in re.findall(r'WRITE\[4\] F45000AC: ([0-9A-F]{8})', text)}
     require(ebu <= {0x00, 0x20}, f'the EBU left the PLL: {sorted(map(hex, ebu))}')
 
@@ -299,12 +301,12 @@ def main():
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument('--boost', action='store_true', help='select 208 MHz on the S66 RAM UI')
     mode.add_argument('--low-rate', action='store_true', help='use 8/16 kHz tracks on a 26 MHz CPU')
-    mode.add_argument('--cap', type=int, choices=[208, 52, 26], default=104,
+    mode.add_argument('--cap', type=int, choices=[208, 104, 52, 26], default=208,
                       help='select this CPU cap in Settings (flash image)')
     args = parser.parse_args()
     if args.boost and not args.ram:
         parser.error('--boost requires --ram')
-    if args.cap != 104 and args.ram:
+    if args.cap != 208 and args.ram:
         parser.error('--cap is for the flash image')
     args.board = args.phone
     if args.board != 's66' and args.ram:

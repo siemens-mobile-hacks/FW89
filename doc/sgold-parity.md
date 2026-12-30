@@ -92,7 +92,7 @@ SIM start. The DSP starts with the first sound, which keeps the cable's clock un
 
 | Item | Reason |
 |---|---|
-| CPU speed 104 MHz by default, 208 MHz only after a 30 s trial | the PMB8875 is rated for 125 MHz ([hw/sgold-208-evidence.md](hw/sgold-208-evidence.md)) |
+| 208 MHz by default as on the SGOLD2, but checked at every switch, with a 30 s trial at each start, and 104 MHz while the screen is dark | the PMB8875 is rated for 125 MHz and can't sleep deeply at 208 ([hw/sgold-208-evidence.md](hw/sgold-208-evidence.md)) |
 | Storage starts after the UI, and a setup screen exists | the card sits behind the display bridge; an SGOLD stock can have an unknown layout ([storage.md](storage.md)) |
 | Mixed flash protection map | the stock's volumes lie between FW89's code banks; the NOR guard still refuses everything outside them |
 | FIQ self-test at every start | a diagnostic, harmless |

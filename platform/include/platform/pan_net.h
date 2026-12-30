@@ -18,3 +18,8 @@ int pan_net_read(uint8_t *frame, size_t capacity);
 /* -EAGAIN: a reply of the stack's takes the slot until pan_net_read() has it. */
 int pan_net_write(const uint8_t *frame, size_t len);
 uint64_t pan_net_time_ms(void);
+
+/* The ADB worker polls the nonblocking TAP fd itself. Close only after a
+ * successful open, in the same task group. */
+int adb_net_open(void);
+void adb_net_close(void);

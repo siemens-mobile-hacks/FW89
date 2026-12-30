@@ -19,14 +19,18 @@ int adb_service(const char *name) {
 		return adb_sync();
 	char line[1024];
 	const char *cmd = strchr(name, ':') + 1;
-#ifdef FW89_DIAGNOSTICS
 	if (!strncmp(name, "shell,v2", 8) && !memcmp(cmd - 5, ",raw:", 5)) {
+#ifdef FW89_DIAGNOSTICS
 		if (!strcmp(cmd, "fw89 adb control"))
 			return adb_display();
 		if (!strcmp(cmd, "fw89 install-ram"))
 			return adb_install_ram();
-	}
 #endif
+#ifdef FW89_ADB_PAN
+		if (!strcmp(cmd, "fw89 adb internet"))
+			return adb_internet();
+#endif
+	}
 	if (!strcmp(name, "reboot:"))
 		cmd = "fw89 restart";
 	if (*cmd) {

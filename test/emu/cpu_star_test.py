@@ -3,10 +3,10 @@
 """* held at power-on: 104 MHz for that boot only (doc/hw/keypad.md fact 20).
 
 On a copy of the board's fullflash with FW89 installed, three boots of the same flash:
-  1. the cap at 208 MHz: chosen in Settings → Processor on SGOLD phones, the default on SGOLD2;
+  1. the cap at 208 MHz, the default;
   2. * held from the emulator's start until after the UI is up: "cpu: * held at power-on,
      104 MHz this boot", then the cap at 104 MHz; the held * is no key press until released;
-  3. no key: the saved 208 MHz again.
+  3. no key: 208 MHz again.
 
   test/emu/cpu_star_test.py --board s66|s65|el71|s75|s68|c81 --name N [--base FULLFLASH] [--no-build]
 """
@@ -79,23 +79,13 @@ def main():
                 '--out', flash)
         try:
             con = boot(a.name, a.board, flash)
+            cap_line(con, 208)
             if sgold:
-                # Home → launcher → Settings (#) → Processor (row 8) → 208 MHz.
-                wait(con, 'input: END released')
-                cap_line(con, 104)
-                emu.phone_sleep(a.name, 3)  # the boot picture gone (the S65 ends END's hold before "ui 0")
-                before = len(con.text())
-                keys = ['kp_enter', 'kp_divide'] + ['down'] * 7
-                keys += ['kp_enter', 'up', 'kp_enter', 'f4']
-                for key in keys:
-                    mark = len(con.text())
-                    monitor(a.name, f'sendkey {key} 100')
-                    wait(con, r'sgold: \w+ release', mark)
-                    time.sleep(.5)
-                cap_line(con, 208, before)
-                emu.phone_sleep(a.name, 2)  # the settings file written
-            else:
-                cap_line(con, 208)
+                wait(con, r'cpu: 208 MHz ran 30 s, kept', timeout=180)
+                wait(con, r'cpu: run=104 idle=\d+ cap=208 by=dark', timeout=180)
+                mark = len(con.text())
+                monitor(a.name, 'sendkey kp_enter 100')
+                wait(con, r'cpu: run=208 idle=\d+ cap=208 by=light', mark)
             print('first boot: cap 208 MHz', flush=True)
             keep(a.name, flash)
 

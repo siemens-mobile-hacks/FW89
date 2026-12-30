@@ -63,7 +63,7 @@ void updater_start_header(uint8_t head[256]) {
 	memcpy(head, (const void *)(uintptr_t)UPDATER_SGOLD_START, 256);
 }
 
-/* The CPU keeps its clock. The bridge stays locked, so that the display and the card's controller
+/* The firmware is written at 104 MHz, never on the bus's 208 MHz setup. The bridge stays locked, so that the display and the card's controller
  * are between two transfers when FW89 ends. */
 static void prepare(struct updater_request *req) {
 	struct updater_phone phone;
@@ -74,6 +74,7 @@ static void prepare(struct updater_request *req) {
 	}
 	memcpy(req->layout, phone.layout, sizeof(req->layout));
 	stop_sim();
+	cpu_max_set(CPU_LEVEL_104M);
 	hal_rtc_mark_set(HAL_RTC_MARK(HAL_RTC_MARK_OFF, 0, 0));
 	hal_s66_bridge_lock();
 	req->panel_strap = hal_sgold_display_state();

@@ -17,6 +17,7 @@
 #include <bluetooth/service.h>
 #endif
 #include <platform/board.h>
+#include <platform/cpu.h>
 #include <platform/accessory.h>
 #include <platform/display.h>
 #include <platform/logs.h>
@@ -348,6 +349,9 @@ static bool restarted(bool offline) {
 static void apply(uint32_t act, uint32_t now) {
 	if (act & POLICY_ACT_SCREEN) {
 		struct powerd_screen s = {.state = pol.screen, .level = (uint8_t)policy_level(&pol)};
+#ifdef CPU_SGOLD_DIVIDER
+		cpu_screen_dark(pol.screen == POWERD_SCREEN_OFF);
+#endif
 		backlight(true, now);
 		printf("powerd: screen %s level=%u\n", policy_screen_name(s.state), s.level);
 		status.screen = s;
