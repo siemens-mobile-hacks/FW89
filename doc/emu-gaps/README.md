@@ -129,7 +129,7 @@ Memory-timing mode (`PMB887X_MEMORY_TIMING=1`):
 | [microphone-input-silent](2026-12-06-microphone-input-silent.md) | s75 | The S75 has no microphone |
 | [sgold-boards-without-a-microphone](2026-12-26-sgold-boards-without-a-microphone.md) | all SGOLD but the cx75 and m75 | No microphone at the PMIC's input: recordings are silent |
 | [mic-clock-under-load](2026-12-19-mic-clock-under-load.md) | el71, e71, s66, c65 | The microphone falls behind the timer on a loaded host |
-| [s66-headset-supply](2026-12-29-s66-headset-supply.md) | s66, el71 | The model cuts stereo headset output on the stock PMIC settings |
+| [s66-headset-supply](2026-12-29-s66-headset-supply.md) | s66, el71, s75 | The model cuts stereo headset output on the stock PMIC settings |
 | [s75-loudspeaker-gain-not-captured](2026-12-07-s75-loudspeaker-gain-not-captured.md) | s75 | The WAV capture doesn't follow the loudspeaker gain |
 | [s75-mp3-playback-halts](2026-12-06-s75-mp3-playback-halts.md) | s75 | Stock MP3 playback halts the firmware |
 | [dsp-jobs-time-out-on-handset](2026-12-20-dsp-jobs-time-out-on-handset.md) | el71 | FW89's DSP programs time out only on the phone |

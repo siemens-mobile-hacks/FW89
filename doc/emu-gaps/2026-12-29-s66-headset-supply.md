@@ -1,6 +1,6 @@
-# The S66 and EL71 models silence the wired headset
+# The S66, EL71 and S75 models silence the wired headset
 
-- Phones: s66, el71
+- Phones: s66, el71, s75
 - Status: open, reproduced on 5ce5b26bc7 (qemu 09e814446e, hwdb 6f8befb)
 
 ## What happens
@@ -15,6 +15,12 @@ stereo output. The S66 inherits the R65 board's `STEREO_VDD = PMIC:VAUDREGA` wir
 commit `17f3534`. The model turns `VAUDREGA` on only when bit 6 of register 06 is set, so the
 headset output stays muted.
 
+The EL71 and S75 also connect `STEREO_VDD` to `PMIC:VAUDREGA`. The S75 inherits the connection
+from `board/include/siemens-sg2-x75.toml`. In `playback-controls` on both phones, audiod selects
+the headset and playback advances, but the captured WAV stops accumulating samples. The test
+keeps finding the last loudspeaker samples while the headset is plugged in. The capture resumes
+after unplugging and resuming playback on the loudspeaker.
+
 ## What should happen
 
 The stock headset route should produce sound. With a stereo headset connected at boot, S66 v34
@@ -23,11 +29,16 @@ Register 06 takes only `2F` and `3F` through the stock boot and playback, with b
 The stock route is documented in [SGOLD board facts](../hw/sgold-board-facts.md#the-headset), fact 44,
 and the stock's register 06 values in [SIM](../hw/sim.md#sgold).
 
-On the EL71 the board also connects `STEREO_VDD` to `PMIC:VAUDREGA`. EL71 v45 with a virtual
-SIM sets register 06 to `0D` at 0.270 s and `1D` at 1.577 s. It plays the start melody through
-`55=0C 43=22 53=9F` at 3.360 s, then mutes at 8.090 s. Bit 6 remains clear. The entire WAV
-from a 24 s stock run contains only 234 frames at 48 kHz (4.875 ms). The FW89 DSP test
+EL71 v45 with a virtual SIM sets register 06 to `0D` at 0.270 s and `1D` at 1.577 s. It plays the
+start melody through `55=0C 43=22 53=9F` at 3.360 s, then mutes at 8.090 s. Bit 6 remains clear.
+The WAV from a 24 s stock run contains only 234 frames at 48 kHz (4.875 ms). The FW89 DSP test
 uses the same route with gain `9D` from 5.019 to 8.060 s and gets no WAV at all.
+
+S75 v40 switches a playing WAV to the stereo headset at 64.196 s in the stock trace. The DSP and
+PMIC writes match the stock headset script, ending with `53=A0` at the same volume as the FW89
+test. The S75 stock PMIC traces record only `06=0D` and `06=1D`, both with bit 6 clear. The headset
+playback script leaves that bit clear. See [audio scripts](../hw/audio-scripts.md#facts), facts 19
+and 55, and [stock PMIC writes](../hw/pmic-stock-writes.md#facts).
 
 ## Minimal reproducer
 
@@ -50,7 +61,17 @@ fullflash. Compare the PMIC trace and WAV with the FW89 test.
 python3 test/emu/dsp_test.py --board el71 --only headset --no-build --name el71-headset-audio
 ```
 
+With the S75 test image and packages prepared, run the controls test. The same test reproduces
+the missing headset audio with `--board el71`.
+
+```sh
+python3 test/emu/playback_test.py --board s75 --no-build --kinds mp3,wav,flac \
+    --seconds 30 --controls 25 --name s75-headset-controls
+```
+
 ## Effect on FW89
 
-The headset playback checks fail on the S66 and EL71. The stock-script comparison in
-`test/emu/sgold_headset.py` verifies the DSP and PMIC routing.
+- S66 `sgold-bluetooth-speaker` misses the headset tone. The stock-script comparison in
+  `test/emu/sgold_headset.py` verifies the DSP and PMIC routing.
+- EL71 `dsp`, `audiod` and `player` lack the expected headset capture.
+- EL71 and S75 `playback-controls` fail their audio comparisons during the headset portions.
