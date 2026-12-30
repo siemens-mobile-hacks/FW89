@@ -130,7 +130,7 @@ that load (EL71, 8 boots at once):
 
 A long IRQ mask can also overrun RXB during a burst whose send/receive turnaround succeeded.
 The S68 boot trace in fact 22 shows this with a GET RESPONSE for 23 data bytes during the LOCI
-update. After the eighth restart, 15 data bytes and two status bytes were still due, about 2 ms
+update. After the eighth restart, 14 data bytes and two status bytes were still due, about 2 ms
 at the measured rate. The M18 load can extend its restarts for low-latency IRQs to cover that
 burst ([nor-flash.md](nor-flash.md) fact 39). The ring can buffer bytes after IRQ service moves
 them out of RXB. Step 8 recovers a failed exchange at the default rate, which increases the
