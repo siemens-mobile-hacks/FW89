@@ -1,0 +1,31 @@
+{
+  "schema": 1,
+  "name": "calculator",
+  "version": "1.0",
+  "title": {
+    "en": "Calculator",
+    "ru": "Калькулятор"
+  },
+  "license": "MIT",
+  "description": {
+    "en": "Sums on the number keys, with memory and an extended keypad.",
+    "ru": "Счёт на цифровых клавишах, с памятью и расширенной клавиатурой."
+  },
+  "screenshots": {
+    "240x320": [
+      "test/emu/el71/goldens/organizer-sum.png",
+      "test/emu/el71/goldens/organizer-extended.png"
+    ],
+    "132x176": [
+      "test/emu/s75/goldens/organizer-sum.png",
+      "test/emu/s75/goldens/organizer-extended.png"
+    ]
+  },
+  "build": {
+    "firmware": true,
+    "sources": [
+      "apps/organizer/calculator.c",
+      "apps/organizer/engine.c"
+    ]
+  }
+}

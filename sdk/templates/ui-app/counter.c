@@ -36,7 +36,7 @@ static int counter_create(fw89_app *app) {
 }
 
 const struct fw89_app_def counter_app = {
-        .id = "counter", .name = "Counter", .icon = FW89_ICON_HASH, .create = counter_create};
+        .id = FW89_APP_NAME, .name = FW89_APP_TITLE, .icon = FW89_ICON_HASH, .create = counter_create};
 
-FW89_UI_APP("counter", "1.0", counter_app);
-FW89_TITLE("Counter");
+FW89_UI_APP(FW89_APP_NAME, FW89_APP_VERSION, counter_app);
+FW89_TITLE(FW89_APP_TITLE);

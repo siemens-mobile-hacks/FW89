@@ -8,3 +8,6 @@ assets/t9/ru.forms
 
 # Where each image has everything, written by scripts/save-layout.sh (doc/image-layout.md).
 sdk/layout/*.txt
+
+# Pinned nano_j2me source and licenses (THIRD_PARTY.md), SHA-256 c29704b41530bab0399d0401f76f309c20b29b88725c3e6322c44eb793055c11
+packages/nano/upstream.tar.gz

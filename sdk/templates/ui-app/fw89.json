@@ -1,0 +1,11 @@
+{
+  "schema": 1,
+  "name": "counter",
+  "version": "1.0",
+  "title": "Counter",
+  "build": {
+    "sources": [
+      "counter.c"
+    ]
+  }
+}

@@ -1,0 +1,20 @@
+{
+  "schema": 1,
+  "name": "screenrec",
+  "version": "1.0",
+  "title": {
+    "en": "Screen recorder",
+    "ru": "Запись экрана"
+  },
+  "license": "MIT",
+  "description": {
+    "en": "Records the phone's screen to a video, with sound if you like.",
+    "ru": "Записывает экран телефона в видео, при желании со звуком."
+  },
+  "build": {
+    "firmware": true,
+    "sources": [
+      "apps/screenrec/screenrec.c"
+    ]
+  }
+}

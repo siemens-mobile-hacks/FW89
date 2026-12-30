@@ -1,2 +1,2 @@
 # SPDX-License-Identifier: MIT
-fw89_app(terminal terminal.c)
+fw89_app(terminal)

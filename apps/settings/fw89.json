@@ -1,0 +1,20 @@
+{
+  "schema": 1,
+  "name": "settings",
+  "version": "1.0",
+  "title": "Settings",
+  "license": "MIT",
+  "build": {
+    "firmware": true,
+    "sources": [
+      "apps/settings/settings.c",
+      "apps/settings/keys.c",
+      "apps/settings/profiles.c",
+      "apps/settings/datetime.c",
+      "apps/settings/themes.c",
+      "apps/settings/icon_packs.c",
+      "apps/settings/fonts.c",
+      "apps/settings/bluetooth.c"
+    ]
+  }
+}

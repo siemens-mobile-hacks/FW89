@@ -5,14 +5,13 @@
   build.py --sdk OUT/sdk --out OUT/packages/obj/agave/agave.elf
   build.py --fetch
 
-Agave's own Makefile does the work in a copy, build/agave/tree. One build serves every image, since
+Agave's manifest build does the work in a copy, build/agave/tree. One build serves every image, since
 a module takes the phone's functions by name: it is made again only when something it is made from
 changes (inputs()), and an image that lacks a function it calls is refused.
 
-Its engine's source archive is downloaded once to build/agave-source, which worktrees share; Agave's
-tools/prepare.sh names it and its SHA-256. --fetch does only that. AGAVE_ARCHIVE names a copy of it
-instead, for a build without a network. AGAVE_SOURCE, a changed tree of the engine's sources, is for
-those who want to change the LGPL parts; with it everything is always built again.
+The engine source is bundled. --fetch verifies the archive without compiling.
+AGAVE_ARCHIVE selects the original complete upstream archive. AGAVE_SOURCE
+selects a modified source tree for relinking, bypassing the cache.
 """
 import argparse
 import fcntl
@@ -27,7 +26,6 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 SOURCE = ROOT / 'third_party/fw89-agave'
 WORK = ROOT / 'build/agave'
-CACHE = ROOT / 'build/agave-source'
 NOTICES = ROOT / 'tools/licenses/agave'
 TOOLS = ROOT / 'tools/sdk'
 CROSS = 'arm-none-eabi-'
@@ -53,40 +51,20 @@ def sha256(path):
 
 
 def archive():
-    """The engine's source archive, downloaded if need be."""
-    if os.environ.get('AGAVE_ARCHIVE'):
-        path = Path(os.environ['AGAVE_ARCHIVE']).resolve()
-        if not path.is_file():
-            raise Error(f'AGAVE_ARCHIVE={path}: no such file')
-        return path
+    """The port verifies the source again before unpacking."""
+    override = os.environ.get('AGAVE_ARCHIVE')
+    path = Path(override).resolve() if override else SOURCE / 'vendor/agave.tar.gz'
     script = (SOURCE / 'tools/prepare.sh').read_text()
-    rev = re.search(r'^rev=([0-9a-f]{40})$', script, re.M)
-    url = re.search(r'https://[^"\s]*\$rev', script)
-    digest = re.search(r"echo '([0-9a-f]{64})  agave\.tar\.gz'", script)
-    if not (rev and url and digest):
-        raise Error(f'{SOURCE}/tools/prepare.sh no longer names its archive as expected')
-    url, digest = url[0].replace('$rev', rev[1]), digest[1]
-    path = CACHE / f'agave-{rev[1]}.tar.gz'
-    if path.is_file() and sha256(path) == digest:
-        return path
-    CACHE.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_name(f'{path.name}.{os.getpid()}.tmp')
-    try:
-        print(f'agave: downloading {url}', flush=True)
-        if subprocess.run(['curl', '-fsSL', '--retry', '2', url, '-o', tmp]).returncode:
-            raise Error(f"can't download the browser engine's sources, {url}. Without a network, put "
-                        f'that file at {path} or set AGAVE_ARCHIVE to it.')
-        if sha256(tmp) != digest:
-            raise Error(f"{url} isn't the archive Agave was made with: its SHA-256 differs from {digest}")
-        tmp.replace(path)
-    finally:
-        tmp.unlink(missing_ok=True)
+    digests = re.findall(r"echo '([0-9a-f]{64})  agave\.tar\.gz'", script)
+    if len(digests) != 2 or sha256(path) != digests[0 if override else 1]:
+        raise Error(f'{path}: incorrect Agave source digest')
     return path
 
 
 def sources():
     """Agave's files for a build, not what someone's own build or tests left beside them."""
-    return [SOURCE / 'Makefile', *sorted(p for d in ('src', 'tools') for p in (SOURCE / d).rglob('*')
+    return [SOURCE / 'Makefile', SOURCE / 'fw89.json',
+            *sorted(p for d in ('src', 'tools', 'screenshots', 'vendor') for p in (SOURCE / d).rglob('*')
                                          if p.is_file() and '__pycache__' not in p.parts)]
 
 
@@ -116,7 +94,7 @@ def inputs(sdk, include):
     def add(name, data):
         h.update(f'{name}\0{len(data)}\0'.encode() + data)
     for path in [*sources(), *sorted((ROOT / 'third_party/zlib').glob('*.[ch]')),
-                 *(TOOLS / n for n in ('fw89pkg.py', 'elf32.py', 'layout.py')),
+                 *(TOOLS / n for n in ('fw89pkg.py', 'project.py', 'elf32.py', 'layout.py')),
                  ROOT / 'sdk/elf/module.ld', Path(__file__)]:
         add(str(path.relative_to(ROOT)), path.read_bytes())
     for name, data in include.items():
@@ -129,7 +107,9 @@ def inputs(sdk, include):
 
 
 def environment(tar):
-    env = dict(os.environ, AGAVE_ARCHIVE=str(tar))
+    env = dict(os.environ)
+    if env.get('AGAVE_ARCHIVE'):
+        env['AGAVE_ARCHIVE'] = str(tar)
     path = [str(Path(sys.executable).parent), env['PATH']]
     if os.environ.get('FW89_CCACHE') != '0' and (ROOT / 'build/ccache-bin').is_dir():
         path.insert(0, str(ROOT / 'build/ccache-bin'))
@@ -155,7 +135,8 @@ def make(sdk, include, log):
         dest.write_bytes(data)
     for name in ('sdk.json', 'exports.txt', 'exports-firmware.txt'):
         shutil.copyfile(sdk / name, own / name)
-    cmd = ['make', '-C', tree, f'-j{os.cpu_count() or 4}', f'FW89={ROOT}', f'SDK={own}']
+    cmd = [sys.executable, TOOLS / 'fw89pkg.py', 'build', tree, '--sdk', own,
+           '--modules-dir', WORK / 'modules']
     with open(log, 'w') as f:
         r = subprocess.run(cmd, env=environment(archive()), stdout=f, stderr=subprocess.STDOUT)
     if r.returncode:
@@ -164,7 +145,7 @@ def make(sdk, include, log):
     for name, path in ENGINE_NOTICES.items():
         if (tree / 'build' / path).read_text().split() != (NOTICES / name).read_text().split():
             raise Error(f"{NOTICES / name} isn't the engine's {path} any more: copy it")
-    return tree / 'build/small.elf'
+    return WORK / 'modules/agave.elf'
 
 
 def check_exports(elf, sdk):

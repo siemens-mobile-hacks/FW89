@@ -60,6 +60,7 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import elf32  # noqa: E402
 import layout  # noqa: E402
+import project  # noqa: E402
 
 ROOT = HERE.parents[1]
 MODULE_LD = ROOT / 'sdk/elf/module.ld'
@@ -117,7 +118,7 @@ def flags(sdk):
 
 
 def parse_version(text):
-    if not VERSION.match(text):
+    if not VERSION.fullmatch(text):
         raise Error(f'version "{text}" is not N[.N[.N]]')
     parts = tuple(int(x) for x in text.split('.'))
     return parts + (0,) * (3 - len(parts))
@@ -931,18 +932,163 @@ def project_sdk(path):
 
 def create_project(args):
     name = args.directory.name
-    if not NAME.fullmatch(name):
+    if not NAME.fullmatch(name) or name == 'core':
         raise Error('use a package name for the directory (1-31 lowercase letters, digits, dots, _ or -)')
-    template, old = ('console', 'hello') if args.console else ('ui-app', 'counter')
-    src = (ROOT / 'sdk/templates' / template / (old + '.c')).read_text()
-    args.directory.mkdir(parents=True)
-    (args.directory / 'main.c').write_text(src.replace(f'"{old}"', f'"{name}"')
-                                          .replace('"Counter"', f'"{name.title()}"'))
+    template, filename = ('console', 'hello.c') if args.console else ('ui-app', 'counter.c')
+    (args.directory / 'src').mkdir(parents=True)
+    shutil.copyfile(ROOT / 'sdk/templates' / template / filename, args.directory / 'src/main.c')
+    manifest = dict(schema=1, name=name, version='1.0', title=name.title())
+    (args.directory / 'fw89.json').write_text(json.dumps(manifest, indent=2) + '\n')
     print(f'Created {name}. Run fw89pkg.py build {args.directory}')
 
 
+def compile_project_module(root, sdk, config, folder, name, version, title, build, libraries):
+    options = [f'-DFW89_APP_NAME="{name}"', f'-DFW89_APP_VERSION="{version}"']
+    if title:
+        options.append('-DFW89_APP_TITLE=' + json.dumps(title, ensure_ascii=False))
+    for directory in build.get('includes', ['src'] if (root / 'src').is_dir() else []):
+        path = project.inside(root, directory)
+        if not path.is_dir():
+            raise Error(f'{directory}: include directory does not exist')
+        options.append(f'-I{path}')
+    for key, value in build.get('defines', {}).items():
+        if key in ('FW89_APP_NAME', 'FW89_APP_VERSION', 'FW89_APP_TITLE'):
+            raise Error(f'{key} comes from fw89.json')
+        options.append(f'-D{key}={json.dumps(value, ensure_ascii=False)}')
+    objs = []
+    for i, path in enumerate(project.sources(root, build)):
+        obj = folder / f'{name}.{i}.o'
+        run(tool('gcc'), *flags(config), '-Wall', '-Wextra', *options, '-c', path, '-o', obj)
+        objs.append(str(obj))
+    dest = folder / (name + ('.so' if 'version' in build else '.elf'))
+    links = [arg for lib in libraries for arg in ('--lib', str(lib))]
+    if main(['elf', '--sdk', str(sdk), '-o', str(dest), *links, *objs]):
+        raise Error(f'{name}: module build failed')
+    return dest
+
+
+def verify_modules(modules, obj):
+    libraries = obj.get('libraries', {})
+    exports = {}
+    required = []
+    for name, path in modules.items():
+        man, imports, symbols = describe(elf32.Elf(path.read_bytes()))
+        version = libraries[name]['version'] if name in libraries else obj['version']
+        if (man['name'], man['version']) != (name, version):
+            raise Error(f'{path}: expected {name} {version}, got {man["name"]} {man["version"]}')
+        if (man['kind'] == 'library') != (name in libraries) or 'firmware' in man:
+            raise Error(f'{name}: expected one public app or console program and only libraries beside it')
+        exports[name] = set(symbols)
+        required.append((man, imports))
+    for man, imports in required:
+        for provider, minimum in man['requires']:
+            if provider == 'core':
+                continue
+            if provider not in libraries or (minimum and
+                    parse_version(libraries[provider]['version']) < parse_version(minimum)):
+                raise Error(f'{man["name"]}: missing bundled library {provider} >= {minimum or "any"}')
+        for symbol, provider in imports:
+            if provider != 'core' and (provider not in libraries or symbol not in exports[provider]):
+                raise Error(f'{man["name"]}: missing bundled export {provider}.{symbol}')
+
+
+def build_firmware_project(args, sdk, obj):
+    """Keep private exports, generated sources and board-specific libraries in CMake."""
+    name = obj['name']
+    if args.no_commands:
+        raise Error('firmware builds require CMake commands')
+    if args.modules_dir:
+        raise Error('firmware builds keep modules in the platform build directory')
+    cmake = sdk.parent / 'cmake'
+    if not (cmake / 'CMakeCache.txt').is_file():
+        raise Error('expected a configured FW89 platform build, use tools/fw89.py build first')
+    target = f'fw89_package_{name}'
+    if subprocess.run(['cmake', '--build', cmake, '--target', target]).returncode:
+        raise Error(f'{target} failed or this app is built into the image on this board')
+    packages = sdk.parent / 'packages'
+    out = args.output or args.directory / f'{name}.pkg89'
+    out.parent.mkdir(parents=True, exist_ok=True)
+    bundled = packages / f'{name}.pkg89'
+    if bundled.exists():
+        if bundled.resolve() != out.resolve():
+            shutil.copyfile(bundled, out)
+    else:
+        if main(['pkg', '--name', name, '--version', obj['version'], '--title',
+                 project.english(obj['title']), '-o', str(out), str(packages / f'{name}.elf')]):
+            raise Error(f'{name}: firmware packaging failed')
+
+
+def build_manifest(args, sdk):
+    root = args.directory.resolve()
+    obj = project.read(root, ROOT)
+    name, version = obj['name'], obj['version']
+    libs, build = obj.get('libraries', {}), obj.get('build', {})
+    if name in libs:
+        raise Error(f'{name}: app and library names must differ')
+    for key, spec in [(name, obj), *libs.items()]:
+        if not NAME.fullmatch(key) or key == 'core':
+            raise Error(f'invalid module name {key!r}')
+        parse_version(spec['version'])
+    title = project.english(obj['title'])
+    check_title(title, 'fw89.json')
+    limits = obj.get('sdk', {})
+    config = load_sdk(sdk)
+    output = args.output or root / f'{name}.pkg89'
+    pkg = argparse.Namespace(name=name, version=version, title=title, catalog=None,
+                             description=project.english(obj.get('description')), icon=obj.get('icon'),
+                             platforms=obj.get('platforms'), screens=obj.get('screens'),
+                             sdk_min=limits.get('min'), sdk_max=limits.get('max'))
+    catalog_fields(pkg)
+    current = parse_version(config['core_version'])
+    if (pkg.sdk_min and current < parse_version(pkg.sdk_min)) or (
+            pkg.sdk_max and current > parse_version(pkg.sdk_max)):
+        raise Error(f'{name}: incompatible with SDK {config["core_version"]}')
+    if build.get('firmware'):
+        return build_firmware_project(args, sdk, obj)
+    with tempfile.TemporaryDirectory() as folder:
+        tmp = Path(folder)
+        modules = {}
+        specs = [*libs.items(), (name, build)]
+        if 'commands' in build:
+            if args.no_commands:
+                raise Error('project commands disabled by --no-commands')
+            env = dict(os.environ, FW89=str(ROOT), FW89_SDK=str(sdk), FW89_APP_NAME=name,
+                       FW89_APP_VERSION=version, FW89_APP_TITLE=title, FW89PKG=str(HERE / 'fw89pkg.py'))
+            for key in ('MAKEFLAGS', 'MFLAGS', 'MAKELEVEL'):
+                env.pop(key, None)
+            for command in build['commands']:
+                result = subprocess.run(command, cwd=root, env=env)
+                if result.returncode:
+                    raise Error(f'{command[0]} exited with status {result.returncode}')
+            for key, spec in specs:
+                modules[key] = project.inside(root, spec['output'])
+        else:
+            for key, spec in specs:
+                modules[key] = compile_project_module(root, sdk, config, tmp, key,
+                                                      spec.get('version', version),
+                                                      title if key == name else None, spec, modules.values())
+        verify_modules(modules, obj)
+        pkg.elfs = list(modules.values())
+        pkg.res = list(project.resources(root, obj))
+        pkg.output = tmp / 'output.pkg89'
+        build_pkg(pkg, quiet=True)
+        check_package(pkg.output.read_bytes(), config)
+        output.parent.mkdir(parents=True, exist_ok=True)
+        if args.modules_dir:
+            args.modules_dir.mkdir(parents=True, exist_ok=True)
+            for key, path in modules.items():
+                dest = args.modules_dir / (key + ('.so' if key in libs else '.elf'))
+                if dest.resolve() != path.resolve():
+                    shutil.copyfile(path, dest)
+        shutil.copyfile(pkg.output, output)
+        print(f'{output}: {name} {version}')
+
+
 def build_project(args):
-    sdk = project_sdk(args.sdk)
+    sdk = project_sdk(args.sdk).resolve()
+    if (args.directory / 'fw89.json').exists():
+        return build_manifest(args, sdk)
+    # Compatibility with projects created before fw89.json.
     src = sorted(args.directory.glob('*.c'))
     if not src:
         raise Error('expected C sources with FW89_UI_APP, FW89_LIBRARY or FW89_CONSOLE')
@@ -1022,6 +1168,8 @@ def main(argv=None):
     sp.add_argument('--console', action='store_true')
     sp = sub.add_parser('build', help='compile a C project and package it')
     sp.add_argument('directory', type=Path, nargs='?', default=Path('.'))
+    sp.add_argument('--modules-dir', type=Path, help='also keep linked modules here')
+    sp.add_argument('--no-commands', action='store_true', help='refuse custom project commands')
     sp.add_argument('--sdk')
     sp.add_argument('-o', '--output', type=Path)
     sp = sub.add_parser('check', help='validate the package and its imports against the public SDK')
@@ -1124,7 +1272,7 @@ def main(argv=None):
             info(args)
         elif args.cmd == 'hot':
             hot(args)
-    except (Error, elf32.ElfError, OSError, zipfile.BadZipFile, KeyError, UnicodeError) as exc:
+    except (Error, project.ProjectError, elf32.ElfError, OSError, zipfile.BadZipFile, KeyError, UnicodeError) as exc:
         print(f'fw89pkg: error: {exc}', file=sys.stderr)
         return 1
     return 0

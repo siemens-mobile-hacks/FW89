@@ -8,9 +8,9 @@
 
 #include <fw89/package.h>
 
-#include "../library/textutil.h"
+#include "library/textutil.h"
 
-FW89_CONSOLE("shout", "1.0");
+FW89_CONSOLE(FW89_APP_NAME, FW89_APP_VERSION);
 FW89_REQUIRES("textutil", "1.0");
 
 int main(int argc, char **argv) {

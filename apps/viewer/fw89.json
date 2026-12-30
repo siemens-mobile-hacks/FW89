@@ -1,0 +1,29 @@
+{
+  "schema": 1,
+  "name": "viewer",
+  "version": "1.0",
+  "title": {
+    "en": "Viewer",
+    "ru": "Просмотр"
+  },
+  "license": "MIT",
+  "description": {
+    "en": "Shows any file as text or as bytes, and edits text files.",
+    "ru": "Показывает любой файл как текст или как байты и правит текстовые файлы."
+  },
+  "screenshots": {
+    "240x320": [
+      "test/host/ui/goldens/el71/viewer-text.png"
+    ],
+    "132x176": [
+      "test/host/ui/goldens/s75/viewer-text.png"
+    ]
+  },
+  "build": {
+    "firmware": true,
+    "sources": [
+      "apps/viewer/viewer.c",
+      "apps/viewer/tv.c"
+    ]
+  }
+}

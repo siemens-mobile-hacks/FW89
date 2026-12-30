@@ -1,0 +1,33 @@
+{
+  "schema": 1,
+  "name": "camera",
+  "version": "1.0",
+  "title": {
+    "en": "Camera",
+    "ru": "Камера"
+  },
+  "license": "MIT",
+  "description": {
+    "en": "Takes photos and records video, with zoom and exposure.",
+    "ru": "Снимает фото и видео, с зумом и экспозицией."
+  },
+  "screenshots": {
+    "240x320": [
+      "test/host/ui/goldens/el71/camera-photo.png",
+      "test/host/ui/goldens/el71/camera-video.png"
+    ],
+    "132x176": [
+      "test/host/ui/goldens/s75/camera-photo.png",
+      "test/host/ui/goldens/s75/camera-video.png"
+    ]
+  },
+  "build": {
+    "firmware": true,
+    "sources": [
+      "apps/camera/camera.c",
+      "apps/camera/photo.c",
+      "apps/camera/prefs.c",
+      "apps/camera/view.c"
+    ]
+  }
+}

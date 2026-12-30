@@ -1,0 +1,28 @@
+{
+  "schema": 1,
+  "name": "countdown",
+  "version": "1.0",
+  "title": {
+    "en": "Countdown",
+    "ru": "Таймер"
+  },
+  "license": "MIT",
+  "description": {
+    "en": "A timer that rings like an alarm. It keeps running when you leave the app.",
+    "ru": "Таймер со звонком, как у будильника. Идёт и после выхода из приложения."
+  },
+  "screenshots": {
+    "240x320": [
+      "test/emu/el71/goldens/organizer-timer.png"
+    ],
+    "132x176": [
+      "test/emu/s75/goldens/organizer-timer.png"
+    ]
+  },
+  "build": {
+    "firmware": true,
+    "sources": [
+      "apps/organizer/countdown.c"
+    ]
+  }
+}

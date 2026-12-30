@@ -1,0 +1,13 @@
+{
+  "schema": 1,
+  "name": "messages",
+  "version": "1.0",
+  "title": "Messages",
+  "license": "MIT",
+  "build": {
+    "firmware": true,
+    "sources": [
+      "apps/messages/messages.c"
+    ]
+  }
+}

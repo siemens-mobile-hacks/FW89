@@ -1,0 +1,11 @@
+{
+  "schema": 1,
+  "name": "hello",
+  "version": "1.0",
+  "title": "Hello",
+  "build": {
+    "sources": [
+      "hello.c"
+    ]
+  }
+}

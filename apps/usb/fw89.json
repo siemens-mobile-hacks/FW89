@@ -1,0 +1,13 @@
+{
+  "schema": 1,
+  "name": "usb",
+  "version": "1.0",
+  "title": "USB",
+  "license": "MIT",
+  "build": {
+    "firmware": true,
+    "sources": [
+      "apps/usb/usb.c"
+    ]
+  }
+}

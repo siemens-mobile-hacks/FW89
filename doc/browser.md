@@ -21,12 +21,11 @@ limits and its tests are in its `README.md`.
   8 MiB of memory leave 5.6. So once uninstalled it needs the apps file again. While it shows a light page 4.8 MB are free,
   and only light pages show as graphics. The phones without Bluetooth
   use GPRS.
-- **Build:** `tools/fw89.py build` runs Agave's own `Makefile` through `tools/agave/build.py`, in a copy
+- **Build:** `tools/fw89.py build` builds Agave from `fw89.json` through `tools/agave/build.py`, in a copy
   under `build/agave/`. The outer app and zlib use ARM, and the upstream browser engine uses
   Thumb. One build serves both SGOLD2 images, and nothing is built again while Agave,
-  the SDK's exports and the compiler are the same. The engine's sources, 124 MB, are downloaded once
-  into `build/agave-source/`, checked against the SHA-256 that Agave pins
-  ([development.md](development.md) has the variables for a build without a network).
+  the SDK's exports and the compiler are the same. The engine sources are bundled in
+  `third_party/fw89-agave/vendor/agave.tar.gz` and checked before unpacking.
 - **Licences:** the engine has code under the LGPL besides BSD, MIT and curl code, which is why it is a
   package of its own, never code in the image. The host build writes `build/<image>/notices/agave.txt`
   from `tools/licenses/agave/`. Its `NOTICE` says

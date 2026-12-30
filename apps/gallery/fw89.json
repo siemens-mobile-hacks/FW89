@@ -1,0 +1,20 @@
+{
+  "schema": 1,
+  "name": "gallery",
+  "version": "1.0",
+  "title": {
+    "en": "Gallery",
+    "ru": "Галерея"
+  },
+  "license": "MIT",
+  "description": {
+    "en": "The newest photos and pictures of the phone and card as thumbnails.",
+    "ru": "Новые фото и картинки из телефона и с карты в виде миниатюр."
+  },
+  "build": {
+    "firmware": true,
+    "sources": [
+      "apps/gallery/gallery.c"
+    ]
+  }
+}

@@ -1,0 +1,28 @@
+{
+  "schema": 1,
+  "name": "pdfviewer",
+  "version": "1.0",
+  "title": {
+    "en": "PDF Viewer",
+    "ru": "Просмотр PDF"
+  },
+  "license": "MIT",
+  "description": {
+    "en": "Reads PDF files as pages or as flowing text.",
+    "ru": "Показывает PDF-файлы страницами или сплошным текстом."
+  },
+  "screenshots": {
+    "240x320": [
+      "test/emu/el71/goldens/viewer-pdf.png"
+    ]
+  },
+  "build": {
+    "firmware": true,
+    "sources": [
+      "apps/pdfviewer/pdfviewer.c",
+      "apps/pdfviewer/pdf.c",
+      "apps/pdfviewer/pdfdraw.c",
+      "apps/pdfviewer/pdfjob.c"
+    ]
+  }
+}

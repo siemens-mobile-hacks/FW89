@@ -35,8 +35,10 @@ installing this package. Later compatible cores can run the same package if they
 retain its imports and accept its structure versions.
 
 From the repository root, with the hardware kit environment loaded, build the SDK
-and package. The first make fetches the pinned upstream revision into `build/nano/upstream`.
-An existing checkout at that revision can be supplied with `NANO=/absolute/path`.
+and package. The manifest runs the Makefile to build the VM from the pinned sources and
+licenses in `packages/nano/upstream.tar.gz`. The Makefile also places the notices beside
+the package. Run `python3 tools/sdk/fw89pkg.py build packages/nano` for just the package
+in the project directory.
 
 ```sh
 python3 tools/fw89.py build --board el71

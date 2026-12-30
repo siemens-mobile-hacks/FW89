@@ -1,0 +1,22 @@
+{
+  "schema": 1,
+  "name": "shout",
+  "version": "1.0",
+  "title": "Shout",
+  "build": {
+    "sources": [
+      "shout.c"
+    ]
+  },
+  "libraries": {
+    "textutil": {
+      "version": "1.0",
+      "sources": [
+        "library/textutil.c"
+      ]
+    }
+  },
+  "resources": {
+    "motd.txt": "motd.txt"
+  }
+}

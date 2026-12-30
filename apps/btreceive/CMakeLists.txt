@@ -1,2 +1,2 @@
 # SPDX-License-Identifier: MIT
-fw89_app(btreceive btreceive.c)
+fw89_app(btreceive)

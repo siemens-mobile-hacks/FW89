@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: MIT
-counter.elf: counter.o
-	$(FW89PKG) elf --sdk $(FW89_SDK) -o $@ $^
+.PHONY: package
+package:
+	$(FW89PKG) build . --modules-dir . --sdk $(FW89_SDK)
 
 include ../common.mk

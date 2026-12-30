@@ -1,0 +1,20 @@
+{
+  "schema": 1,
+  "name": "apps",
+  "version": "1.0",
+  "title": "Apps",
+  "license": "MIT",
+  "build": {
+    "firmware": true,
+    "sources": [
+      "apps/apps/apps.c",
+      "apps/apps/packages.c",
+      "apps/apps/java.c",
+      "apps/apps/java_options.c",
+      "apps/apps/uninstall.c",
+      "apps/apps/icon.c",
+      "apps/apps/work.c",
+      "apps/files/fop.c"
+    ]
+  }
+}

@@ -1,0 +1,28 @@
+{
+  "schema": 1,
+  "name": "video",
+  "version": "1.0",
+  "title": {
+    "en": "Video",
+    "ru": "Видео"
+  },
+  "license": "MIT",
+  "description": {
+    "en": "Plays videos from the phone or card.",
+    "ru": "Показывает видео из телефона или с карты."
+  },
+  "screenshots": {
+    "240x320": [
+      "test/host/ui/goldens/el71/video-landscape.png"
+    ],
+    "132x176": [
+      "test/host/ui/goldens/s75/video-landscape.png"
+    ]
+  },
+  "build": {
+    "firmware": true,
+    "sources": [
+      "apps/video/video.c"
+    ]
+  }
+}

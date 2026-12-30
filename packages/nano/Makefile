@@ -1,10 +1,10 @@
 # SPDX-License-Identifier: MIT
 ROOT := ../..
 FW89_SDK ?= $(ROOT)/build/sgold2-240x320/sdk
-OUT := $(ROOT)/build/nano
-NANO ?= $(OUT)/upstream
+OUT := build
+NANO := $(OUT)/upstream
 PATCHED := $(OUT)/patched/src
-REV := 199065c67357f2b935192447be0297776bcfe1e6
+VERSION := $(shell python3 -c 'import json; print(json.load(open("fw89.json"))["version"])')
 PKG := python3 $(ROOT)/tools/sdk/fw89pkg.py
 FLAGS := $(shell $(PKG) flags --sdk $(FW89_SDK)) -I$(NANO)/include -I$(PATCHED)/core \
 	-I$(PATCHED)/port/posix -DNJ_ENABLE_SYSTEM_AMR=0 -DNJ_ENABLE_SAX=1 \
@@ -12,20 +12,24 @@ FLAGS := $(shell $(PKG) flags --sdk $(FW89_SDK)) -I$(NANO)/include -I$(PATCHED)/
 SRC := $(shell sed -n '/^set(NJ_SOURCES/,/^)/p' $(NANO)/CMakeLists.txt 2>/dev/null | grep '^  src/' | grep -v src/client)
 OBJ := $(patsubst %.c,$(OUT)/%.o,$(SRC)) $(OUT)/launcher.o $(OUT)/port.o $(OUT)/network.o $(OUT)/url.o $(OUT)/audio.o $(OUT)/device.o $(OUT)/tools.o
 
-.PHONY: all fetch
-all: fetch
-	$(MAKE) $(OUT)/nano.pkg89 $(OUT)/LICENSES.txt
+.PHONY: all modules
+all:
+	$(PKG) build . --sdk $(FW89_SDK) -o $(ROOT)/build/nano/nano.pkg89
+	cp $(OUT)/LICENSES.txt $(ROOT)/build/nano/
 
-fetch:
-	@if ! test -e $(NANO)/CMakeLists.txt; then \
-		git init -q $(NANO) && git -C $(NANO) fetch --depth 1 https://github.com/lucinhu/nano_j2me $(REV) && git -C $(NANO) checkout -q FETCH_HEAD; fi
-	@test "$$(git -C $(NANO) rev-parse HEAD)" = "$(REV)"
+modules: $(NANO)/CMakeLists.txt
+	$(MAKE) $(OUT)/nano.elf $(OUT)/LICENSES.txt
+
+$(NANO)/CMakeLists.txt: upstream.tar.gz
+	mkdir -p $(NANO)
+	tar xzf $< -C $(NANO)
+	touch $@
 
 $(OUT)/LICENSES.txt: $(NANO)/LICENSE $(wildcard $(NANO)/docs/licenses/*.txt)
 	cat $^ > $@
 
-$(OUT)/nano.pkg89: $(OUT)/nano.elf Makefile
-	$(PKG) pkg -o $@ --name nano --version 0.6.4 --title "Nano J2ME" $<
+$(OUT)/launcher.o: fw89.json
+$(OUT)/launcher.o: FLAGS += -DFW89_APP_VERSION='"$(VERSION)"'
 
 $(OUT)/nano.elf: $(OBJ)
 	$(PKG) elf --sdk $(FW89_SDK) -o $@ $^

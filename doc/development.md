@@ -368,12 +368,11 @@ targets retain their separate resource limits. See [RAM boot](ramboot.md) and
 
 ### Offline
 
-Every input is a submodule, in the tree, or fetched once beforehand (the Osmocom sources, below), with
-one exception: the first build with Agave ([browser.md](browser.md#agave)) downloads its engine's
-sources, 124 MB, with curl into `build/agave-source/`, which stays there for later builds and for new
-worktrees. Without a network the build stops and says so: put the archive there, or name it in
-`AGAVE_ARCHIVE` (its SHA-256 is checked either way). `python3 tools/agave/build.py --fetch` only downloads the archive. `AGAVE_SOURCE` names an unpacked,
-perhaps changed, source tree to build instead. The host tests and lint need neither Agave nor a network.
+Inputs are in the tree, in submodules or fetched beforehand (the Osmocom sources below).
+[Agave](browser.md#agave) bundles its engine sources. `python3 tools/agave/build.py --fetch`
+verifies the archive offline. `AGAVE_ARCHIVE` selects a local copy of the original full
+archive and `AGAVE_SOURCE` selects a modified source tree for relinking.
+The host tests and lint need neither Agave nor a network.
 
 ### Telephony
 

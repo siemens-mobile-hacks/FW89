@@ -1,0 +1,28 @@
+{
+  "schema": 1,
+  "name": "calendar",
+  "version": "1.0",
+  "title": {
+    "en": "Calendar",
+    "ru": "Календарь"
+  },
+  "license": "MIT",
+  "description": {
+    "en": "Month view with your events, repeating events, reminders and the birthdays of your contacts.",
+    "ru": "Месяц с вашими событиями, повторами, напоминаниями и днями рождения контактов."
+  },
+  "screenshots": {
+    "240x320": [
+      "test/emu/el71/goldens/organizer-month.png"
+    ],
+    "132x176": [
+      "test/emu/s75/goldens/organizer-month.png"
+    ]
+  },
+  "build": {
+    "firmware": true,
+    "sources": [
+      "apps/organizer/calendar.c"
+    ]
+  }
+}

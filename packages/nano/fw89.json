@@ -1,0 +1,19 @@
+{
+  "schema": 1,
+  "name": "nano",
+  "version": "0.6.4",
+  "title": "Nano J2ME",
+  "description": "Run Java ME games and applications with the Nano VM.",
+  "sdk": { "min": "0.103" },
+  "license": "MIT",
+  "build": {
+    "commands": [
+      [
+        "make",
+        "-j8",
+        "modules"
+      ]
+    ],
+    "output": "build/nano.elf"
+  }
+}

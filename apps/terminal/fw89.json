@@ -1,0 +1,13 @@
+{
+  "schema": 1,
+  "name": "terminal",
+  "version": "1.0",
+  "title": "Terminal",
+  "license": "MIT",
+  "build": {
+    "firmware": true,
+    "sources": [
+      "apps/terminal/terminal.c"
+    ]
+  }
+}

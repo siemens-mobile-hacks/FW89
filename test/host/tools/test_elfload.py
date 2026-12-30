@@ -8,6 +8,7 @@ and structure versions. The host build of elfrun (ASan, UBSan) links damaged cop
 which must fail cleanly. Skipped without arm-none-eabi-gcc and qemu-arm.
 """
 import hashlib
+import json
 import os
 import random
 import shutil
@@ -68,6 +69,67 @@ class ElfLoad(unittest.TestCase):
     @classmethod
     def tearDownClass(cls):
         shutil.rmtree(cls.tmp, ignore_errors=True)
+
+    def test_project(self):
+        root = self.tmp / 'project with spaces'
+        root.mkdir()
+        src = root / 'src'
+        src.mkdir()
+        (root / 'vendor').mkdir()
+        (root / 'vendor/helper.h').write_text('#define RESULT 0\n')
+        (src / 'main.c').write_text(
+            '#include <fw89/package.h>\n#include <helper.h>\n'
+            'FW89_CONSOLE(FW89_APP_NAME, FW89_APP_VERSION);\n'
+            'int main(void) { return RESULT + VALUE; }\n')
+        (root / 'data').write_text('welcome')
+        manifest = dict(schema=1, name='demo', version='1.2', title={'en': 'Demo', 'ru': 'Пример'},
+                        description='Test', sdk={'min': '0.44'}, resources={'motd.txt': 'data'},
+                        build=dict(includes=['vendor'], defines={'VALUE': 1}))
+        path = root / 'fw89.json'
+        path.write_text(json.dumps(manifest))
+        cmd = [sys.executable, FW89PKG, 'build', root, '--sdk', self.sdk]
+        run(*cmd, '--modules-dir', root / 'out')
+        with zipfile.ZipFile(root / 'demo.pkg89') as z:
+            self.assertEqual(z.read('share/motd.txt'), b'welcome')
+            self.assertEqual(fw89pkg.package_manifest(z.read('manifest'))['title'], 'Demo')
+            man = fw89pkg.binary_info(z.read('modules/demo.bin'))[0]
+            self.assertEqual((man['name'], man['version']), ('demo', '1.2'))
+        command = [sys.executable, '-c', 'import os, pathlib; pathlib.Path("ran").write_text('
+                   'os.environ["FW89_APP_VERSION"])']
+        manifest['build'] = dict(commands=[command], output='out/demo.elf')
+        path.write_text(json.dumps(manifest))
+        self.assertIn('disabled', run(*cmd, '--no-commands', check=False).stderr)
+        self.assertFalse((root / 'ran').exists())
+        run(*cmd)
+        self.assertEqual((root / 'ran').read_text(), '1.2')
+        for change, error in [
+                ({'version': '1.3'}, 'expected demo 1.3'),
+                ({'schema': 2}, 'schema 1'),
+                ({'dependencies': {}}, 'unknown fields'),
+                ({'resources': {'escape': '../outside'}}, 'inside the project'),
+                ({'build': {'sources': ['missing.c']}}, 'no sources'),
+                ({'build': {'commands': [[sys.executable, '-c', 'exit(3)']],
+                            'output': 'out/demo.elf'}}, 'status 3'),
+                ({'screenshots': ['data']}, 'PNG'),
+                ({'sdk': {'min': '0.45'}}, 'incompatible')]:
+            with self.subTest(change=change):
+                path.write_text(json.dumps(manifest | change))
+                result = run(*cmd, check=False)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn(error, result.stderr)
+        path.write_text('{"schema": 1, "schema": 1}')
+        self.assertIn('duplicate field', run(*cmd, check=False).stderr)
+
+    def test_project_requires_bundled_provider(self):
+        root = self.tmp / 'incomplete'
+        (root / 'src').mkdir(parents=True)
+        (root / 'fw89.json').write_text('{"schema":1,"name":"demo","title":"Demo","version":"1"}')
+        (root / 'src/main.c').write_text(
+            '#include <fw89/package.h>\nFW89_CONSOLE("demo", "1");\n'
+            'FW89_REQUIRES("absent", "1");\nint main(void) { return 0; }\n')
+        result = run(sys.executable, FW89PKG, 'build', root, '--sdk', self.sdk, check=False)
+        self.assertIn('missing bundled library absent', result.stderr)
+        self.assertFalse((root / 'demo.pkg89').exists())
 
     def module(self, out, *sources, opts=(), defines=(), thumb=False):
         objs = []

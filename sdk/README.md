@@ -1,6 +1,10 @@
 <!-- SPDX-License-Identifier: MIT -->
 # FW89 SDK v0.104
 
+For a standalone app, start with [the project manifest](guide.md#project-manifest).
+`tools/sdk/fw89pkg.py new myapp` creates a project and `tools/sdk/fw89pkg.py build myapp`
+compiles, packages and verifies it.
+
 The SDK is everything an app in `apps/` may use: the headers in `sdk/include/fw89` and POSIX.
 The build rejects any other include from an app (`tools/check_includes.py`, layer `apps`), so an
 app can't depend on LVGL, NuttX, `lib/`, `services/` or the UI's internals.

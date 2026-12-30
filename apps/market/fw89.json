@@ -1,0 +1,16 @@
+{
+  "schema": 1,
+  "name": "market",
+  "version": "1.0",
+  "title": "App store",
+  "license": "MIT",
+  "build": {
+    "firmware": true,
+    "sources": [
+      "apps/market/market.c",
+      "apps/market/endpoint.c",
+      "apps/market/fetch.c",
+      "apps/market/url.c"
+    ]
+  }
+}

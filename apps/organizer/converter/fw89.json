@@ -1,0 +1,28 @@
+{
+  "schema": 1,
+  "name": "converter",
+  "version": "1.0",
+  "title": {
+    "en": "Converter",
+    "ru": "Конвертер"
+  },
+  "license": "MIT",
+  "description": {
+    "en": "Converts between units of length, weight, temperature and more.",
+    "ru": "Переводит единицы длины, веса, температуры и другие."
+  },
+  "screenshots": {
+    "240x320": [
+      "test/emu/el71/goldens/organizer-converter.png"
+    ],
+    "132x176": [
+      "test/emu/s75/goldens/organizer-converter.png"
+    ]
+  },
+  "build": {
+    "firmware": true,
+    "sources": [
+      "apps/organizer/converter.c"
+    ]
+  }
+}

@@ -1,0 +1,14 @@
+{
+  "schema": 1,
+  "name": "shortcuts",
+  "version": "1.0",
+  "title": "Shortcuts",
+  "license": "MIT",
+  "build": {
+    "firmware": true,
+    "sources": [
+      "apps/shortcuts/shortcuts.c",
+      "apps/shortcuts/pick.c"
+    ]
+  }
+}

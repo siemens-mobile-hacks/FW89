@@ -1,0 +1,13 @@
+{
+  "schema": 1,
+  "name": "cellmon",
+  "version": "1.0",
+  "title": "Cell monitor",
+  "license": "MIT",
+  "build": {
+    "firmware": true,
+    "sources": [
+      "apps/cellmon/cellmon.c"
+    ]
+  }
+}

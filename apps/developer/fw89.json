@@ -1,0 +1,17 @@
+{
+  "schema": 1,
+  "name": "developer",
+  "version": "1.0",
+  "title": "Developer",
+  "license": "MIT",
+  "build": {
+    "firmware": true,
+    "sources": [
+      "apps/developer/developer.c",
+      "apps/developer/dense.c",
+      "apps/developer/sim.c",
+      "apps/developer/sim_text.c",
+      "apps/developer/sim_decode.c"
+    ]
+  }
+}

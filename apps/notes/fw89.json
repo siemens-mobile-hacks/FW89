@@ -1,0 +1,28 @@
+{
+  "schema": 1,
+  "name": "notes",
+  "version": "1.0",
+  "title": {
+    "en": "Notes",
+    "ru": "Заметки"
+  },
+  "license": "MIT",
+  "description": {
+    "en": "Short notes, written with T9 or letter by letter. Pin one to the home screen.",
+    "ru": "Короткие заметки, с T9 или по буквам. Одну можно закрепить на главном экране."
+  },
+  "screenshots": {
+    "240x320": [
+      "test/emu/el71/goldens/organizer-notes.png"
+    ],
+    "132x176": [
+      "test/emu/s75/goldens/organizer-notes.png"
+    ]
+  },
+  "build": {
+    "firmware": true,
+    "sources": [
+      "apps/notes/notes.c"
+    ]
+  }
+}

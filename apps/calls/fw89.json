@@ -1,0 +1,13 @@
+{
+  "schema": 1,
+  "name": "calls",
+  "version": "1.0",
+  "title": "Calls",
+  "license": "MIT",
+  "build": {
+    "firmware": true,
+    "sources": [
+      "apps/calls/calls.c"
+    ]
+  }
+}

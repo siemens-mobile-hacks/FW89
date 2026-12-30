@@ -1,0 +1,33 @@
+{
+  "schema": 1,
+  "name": "music",
+  "version": "1.0",
+  "title": {
+    "en": "Music",
+    "ru": "Музыка"
+  },
+  "license": "MIT",
+  "description": {
+    "en": "Player with albums, folders, a queue and an equalizer. Music keeps playing while you use other apps, and the home screen shows the current song.",
+    "ru": "Плеер с альбомами, папками, очередью и эквалайзером. Музыка играет, пока вы пользуетесь другими приложениями, а на главном экране видно текущую песню."
+  },
+  "screenshots": {
+    "240x320": [
+      "test/emu/el71/goldens/player-now-playing.png",
+      "test/emu/el71/goldens/player-albums.png",
+      "test/emu/el71/goldens/player-equalizer.png"
+    ],
+    "132x176": [
+      "test/emu/s75/goldens/player-now-playing.png",
+      "test/emu/s75/goldens/player-albums.png",
+      "test/emu/s75/goldens/player-equalizer.png"
+    ]
+  },
+  "build": {
+    "firmware": true,
+    "sources": [
+      "apps/music/music.c",
+      "apps/music/library.c"
+    ]
+  }
+}

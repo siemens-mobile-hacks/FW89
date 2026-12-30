@@ -1,0 +1,26 @@
+{
+  "schema": 1,
+  "name": "archives",
+  "version": "1.0",
+  "title": {
+    "en": "Archive Manager",
+    "ru": "Архиватор"
+  },
+  "license": "MIT",
+  "description": {
+    "en": "Opens archives and unpacks them to the phone or card.",
+    "ru": "Открывает архивы и распаковывает их в телефон или на карту."
+  },
+  "screenshots": {
+    "240x320": [
+      "test/emu/el71/goldens/viewer-archive.png"
+    ]
+  },
+  "build": {
+    "firmware": true,
+    "sources": [
+      "apps/archives/archives.c",
+      "apps/archives/archivejob.c"
+    ]
+  }
+}

@@ -1,0 +1,28 @@
+{
+  "schema": 1,
+  "name": "world_time",
+  "version": "1.0",
+  "title": {
+    "en": "World time",
+    "ru": "Часы мира"
+  },
+  "license": "MIT",
+  "description": {
+    "en": "The time in up to 22 cities.",
+    "ru": "Время в 22 городах."
+  },
+  "screenshots": {
+    "240x320": [
+      "test/host/ui/goldens/el71/organizer-world-time.png"
+    ],
+    "132x176": [
+      "test/host/ui/goldens/s75/organizer-world-time.png"
+    ]
+  },
+  "build": {
+    "firmware": true,
+    "sources": [
+      "apps/organizer/world_time.c"
+    ]
+  }
+}

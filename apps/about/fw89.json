@@ -1,0 +1,14 @@
+{
+  "schema": 1,
+  "name": "about",
+  "version": "1.0",
+  "title": "About",
+  "license": "MIT",
+  "build": {
+    "firmware": true,
+    "sources": [
+      "apps/about/about.c",
+      "apps/about/battery.c"
+    ]
+  }
+}

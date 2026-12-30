@@ -32,7 +32,7 @@ def distribute(build, output):
             if path.is_file() and not path.is_relative_to(sdk / 'include/fw89/system'):
                 add(path, 'sdk/' + path.relative_to(sdk).as_posix())
         for rel in ('sdk/elf/module.ld', 'sdk/guide.md', 'sdk/README.md', 'tools/sdk/fw89pkg.py',
-                    'tools/sdk/elf32.py', 'tools/sdk/layout.py', 'LICENSE',
+                    'tools/sdk/project.py', 'tools/sdk/elf32.py', 'tools/sdk/layout.py', 'LICENSE',
                     'third_party/nuttx/LICENSE', 'third_party/nuttx/NOTICE'):
             add(ROOT / rel, rel)
         # Build the same prelinker as the firmware build on the developer's host.
@@ -43,7 +43,7 @@ def distribute(build, output):
                 if path.is_file() and path.suffix in ('.h', '.c'):
                     add(path, path.relative_to(ROOT).as_posix())
         for path in sorted((ROOT / 'sdk/templates').rglob('*')):
-            if path.is_file() and (path.name == 'Makefile' or path.suffix in ('.mk', '.c', '.h', '.txt')):
+            if path.is_file() and (path.name == 'Makefile' or path.suffix in ('.mk', '.json', '.c', '.h', '.txt')):
                 add(path, path.relative_to(ROOT).as_posix())
     return output
 

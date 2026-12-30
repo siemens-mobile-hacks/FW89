@@ -1,0 +1,28 @@
+{
+  "schema": 1,
+  "name": "date_calc",
+  "version": "1.0",
+  "title": {
+    "en": "Date calc",
+    "ru": "Расчёт дат"
+  },
+  "license": "MIT",
+  "description": {
+    "en": "Counts the days between two dates, or adds days to a date.",
+    "ru": "Считает дни между датами или прибавляет дни к дате."
+  },
+  "screenshots": {
+    "240x320": [
+      "test/emu/el71/goldens/organizer-dates.png"
+    ],
+    "132x176": [
+      "test/emu/s75/goldens/organizer-dates.png"
+    ]
+  },
+  "build": {
+    "firmware": true,
+    "sources": [
+      "apps/organizer/date_calc.c"
+    ]
+  }
+}

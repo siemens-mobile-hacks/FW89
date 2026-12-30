@@ -19,15 +19,137 @@ python3 tools/sdk/fw89pkg.py check sample/sample.pkg89
 python3 tools/sdk/fw89pkg.py info sample/sample.pkg89
 ```
 
-Use `new sample --console` for a terminal program. The module declaration in the C
-source supplies the ID and version. Build compiles the directory's C files, includes
-files in `share/` and reads optional listing fields from `catalog.json`. Set
+Use `new sample --console` for a terminal program. Set
 `FW89_SDK` or pass `--sdk DIR` to select a different SDK. For a standalone
 distribution run `python3 tools/sdk/distribute.py build/sgold2-240x320 sdk.zip`.
 The SDK keeps private service headers and exports out of the distribution.
 Transfer the package to Files and open it to run or install it. With ADB enabled,
 `adb push sample/sample.pkg89 /data/` followed by
 `adb shell fw89 install /data/sample.pkg89` installs it directly.
+
+## Project manifest
+
+Commit one `fw89.json` at the repository root. The same `fw89pkg.py build DIR` works locally
+and in automation. It writes `DIR/<name>.pkg89` unless you pass `-o FILE`. Use
+`--modules-dir DIR` to keep the linked modules for debugging. The SDK checks the package
+before writing it. A project created by `new` has a manifest and `src/main.c`.
+
+```json
+{
+  "schema": 1,
+  "name": "counter",
+  "version": "1.0",
+  "title": "Counter"
+}
+```
+
+These four fields are required. The ID follows the module naming rules below. Versions are
+strings in the form `N`, `N.N` or `N.N.N`. Raise the version when publishing changed code.
+One repository builds one UI app or console program, optionally with up to seven libraries.
+There is no dependency resolver. Commit source dependencies, generated inputs, artwork and
+license notices with the project. Check out the chosen FW89 revision and prepare its SDK
+before the build. The builder selects the SDK, compiler and revision. SDK compatibility
+bounds describe what the app can run on.
+
+By default the SDK compiles `src/**/*.c`, adds `src` to the include path and includes the
+files directly under `share/`. Use `FW89_UI_APP(FW89_APP_NAME, FW89_APP_VERSION, counter_app);`
+or `FW89_CONSOLE(FW89_APP_NAME, FW89_APP_VERSION);` in your code. The compiler defines the
+two strings from the manifest for each module. The primary module also gets
+`FW89_APP_TITLE` for its English display name. Existing literal names and versions must
+match. Keep the entry point, exported symbols, stack size and file handlers in C.
+
+Here is a project with a bundled source dependency, an independent library and store data.
+
+```json
+{
+  "schema": 1,
+  "name": "weather",
+  "version": "1.2.0",
+  "title": { "en": "Weather", "ru": "Погода" },
+  "description": { "en": "Five-day forecast.", "ru": "Прогноз на пять дней." },
+  "authors": [{ "name": "Example developer" }],
+  "license": "MIT",
+  "homepage": "https://example.org/weather",
+  "categories": ["Weather"],
+  "screenshots": {
+    "240x320": ["screenshots/large.png"],
+    "132x176": ["screenshots/small.png"]
+  },
+  "sdk": { "min": "0.103" },
+  "build": {
+    "sources": ["src/**/*.c", "vendor/cjson/cJSON.c"],
+    "includes": ["src", "vendor/cjson"],
+    "defines": { "CJSON_NESTING_LIMIT": 32 }
+  },
+  "libraries": {
+    "units": { "version": "1.0", "sources": ["lib/units.c"] }
+  },
+  "resources": { "cities.dat": "assets/cities.dat" }
+}
+```
+
+- Paths are relative to the project and must stay inside it. An explicit list replaces
+  its default. Each source pattern must match. Files are sorted within a pattern, and
+  overlapping patterns compile the same path once. Sources can be C or assembly (`.c`, `.s`, `.S`).
+  Defines accept integers or strings, which become C string literals.
+- `libraries` maps each library name to a version and build fields. Each library uses
+  `FW89_LIBRARY` and `FW89_EXPORT`. Libraries are built in declaration order and available
+  to following modules. Every required non-core provider and imported symbol must come
+  from the bundle. Declare runtime version requirements in C with `FW89_REQUIRES`.
+- `resources` maps up to 32 flat installed names to source paths. An empty object disables
+  automatic inclusion. Screenshots are separate store assets and stay out of the download.
+- `title` and `description` can be strings or language maps with an English (`en`) default.
+  The package carries English text. The store reads translations from the repository
+  (currently Russian, `ru`). `screenshots` is an ordered list of PNG paths, or a map
+  from screen sizes to lists, with an optional `all` fallback. Authors have a required
+  `name` and optional `email` and `homepage`. Use an SPDX identifier for `license`.
+- `icon`, `platforms`, `screens`, `sdk.min` and `sdk.max` use the values in
+  [App store metadata](#app-store-metadata). Unknown fields and duplicate keys fail the build.
+
+### Custom commands
+
+For ports such as Agave, replace source lists with argument arrays and paths to the
+linked ELF modules. The SDK still owns packaging. The following shape matches Telegram.
+
+```json
+{
+  "schema": 1,
+  "name": "telegram",
+  "version": "1.3",
+  "title": "Telegram",
+  "build": {
+    "commands": [["make", "-j8", "modules"]],
+    "output": "build/telegram.elf"
+  },
+  "libraries": {
+    "emoji": { "version": "1.2", "output": "build/emoji.so" }
+  }
+}
+```
+
+Commands run sequentially in the repository root, with no shell expansion. A nonzero
+exit stops the build. They inherit the process environment plus `FW89` (absolute source
+or distribution root), `FW89_SDK` (selected SDK directory), `FW89PKG` (absolute script path),
+`FW89_APP_NAME`, `FW89_APP_TITLE` and `FW89_APP_VERSION`. Use `python3 "$FW89PKG" cc --sdk "$FW89_SDK" ...`
+and `elf` for modules. A command can invoke a checked-in build script or Makefile. Provide
+the toolchain it needs. Agave needs the full FW89 source tree for zlib. Never fetch inputs
+at build time. The SDK does not enforce network isolation.
+
+**Custom commands run with your user privileges.** Use `--no-commands` to reject them.
+Build third-party checkouts in disposable isolated workers without network, credentials,
+or publication access. Pin the app and FW89 commits and use a fresh checkout for each build.
+
+### Firmware projects
+
+The firmware's own `apps/` manifests use `build.firmware: true` and source and screenshot
+paths relative to the FW89 root. CMake supplies board-specific sources, generated headers,
+private imports and platform libraries. After a platform build, for example, run
+`python3 tools/sdk/fw89pkg.py build apps/organizer/calculator -o build/calculator.pkg89`.
+Only apps selected as packages on that board have a package target. Built-in system
+screens remain part of the image. External projects cannot select firmware mode.
+
+Projects without `fw89.json` keep the legacy behavior of compiling top-level C files,
+reading the ID and version from C and using optional `share/` and `catalog.json` files.
 
 ## Tools and examples
 
@@ -49,7 +171,8 @@ build's SDK directory; the default is `build/sgold2-240x320/sdk`):
 | `library`           | `textutil.so`  | `FW89_LIBRARY` and `FW89_EXPORT`                            |
 | `package`           | `shout.pkg89`  | a program and the library it uses, plus a resource file    |
 
-The image build compiles all four (`build/<image>/sdk/examples`), so they keep up with the SDK.
+The app templates each contain a working `fw89.json`. The library template also shows
+how to build a single module directly. The image build compiles the examples (`build/<image>/sdk/examples`), so they keep up with the SDK.
 
 ## A module
 
@@ -237,8 +360,8 @@ own package, which updates and uninstalls by itself.
 
 **Friendly names.** A name is an id (`a-z 0-9 . _ -`); the phone's lists can show a title
 instead: `FW89_TITLE("Counter")` in the sources (`fw89/package.h`), or `--title TEXT` on
-`fw89pkg.py elf`. Titles are English and shown as they are in every UI language; there are no
-translated titles. Settings → Apps, the Apps menu, Files' install and uninstall questions and its
+`fw89pkg.py elf`. Titles are English and shown as they are in every UI language; the store can show translated
+listings separately. Settings → Apps, the Apps menu, Files' install and uninstall questions and its
 Info show the title, else the id; the terminal, the logs and `/app` keep the ids. A title is one
 line of 1–95 bytes of UTF-8. A package takes its title from the first program or app in package
 order. A library-only package uses the library named after the package, or the first library
@@ -249,7 +372,7 @@ its id.
 ## App store metadata
 
 Both `fw89pkg.py pkg` and `collect` write optional listing fields directly into the
-format 1 package manifest. For example, in Bash:
+format 2 package manifest. For example, in Bash:
 
 ```sh
 tools/sdk/fw89pkg.py pkg -o shout.pkg89 --name shout --version 1.0 \

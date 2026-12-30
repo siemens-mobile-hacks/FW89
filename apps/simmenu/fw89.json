@@ -1,0 +1,13 @@
+{
+  "schema": 1,
+  "name": "simmenu",
+  "version": "1.0",
+  "title": "SIM menu",
+  "license": "MIT",
+  "build": {
+    "firmware": true,
+    "sources": [
+      "apps/simmenu/simmenu.c"
+    ]
+  }
+}

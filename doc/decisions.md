@@ -613,7 +613,12 @@ permission prompt: a package runs with full rights. Every install, update or uni
 runs from the area first, since a write may move any module. The core and its packages are flashed
 together, from one build. See [apps-store.md](apps-store.md) and [../sdk/guide.md](../sdk/guide.md).
 
-A package carries optional App store fields in its format 1 manifest. Repeating
+A source project declares one app, bundled libraries and store metadata in `fw89.json`.
+Ordinary projects need only the SDK build command. A port can supply custom commands
+to produce modules while the SDK retains package creation and validation. All dependencies
+ship with the project or FW89. This keeps automatic builds independent of a package registry.
+
+A package carries optional App store fields in its format 2 manifest. Repeating
 `description=` for each line keeps the key=value syntax and preserves paragraph breaks.
 Listing text follows the member list so the phone can still preview the first KiB.
 

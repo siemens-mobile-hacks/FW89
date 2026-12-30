@@ -1,0 +1,31 @@
+{
+  "schema": 1,
+  "name": "alarm",
+  "version": "1.0",
+  "title": {
+    "en": "Alarm",
+    "ru": "Будильник"
+  },
+  "license": "MIT",
+  "description": {
+    "en": "Alarms that ring once or on the days you choose, with a tone and snooze.",
+    "ru": "Будильники на один раз или по выбранным дням, со своим сигналом и повтором."
+  },
+  "icon": 20,
+  "screenshots": {
+    "240x320": [
+      "test/host/ui/goldens/el71/alarm-list.png",
+      "test/host/ui/goldens/el71/alarm-edit.png"
+    ],
+    "132x176": [
+      "test/host/ui/goldens/s75/alarm-list.png",
+      "test/host/ui/goldens/s75/alarm-edit.png"
+    ]
+  },
+  "build": {
+    "firmware": true,
+    "sources": [
+      "apps/alarm/alarm.c"
+    ]
+  }
+}

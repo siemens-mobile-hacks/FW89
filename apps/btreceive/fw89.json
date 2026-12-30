@@ -1,0 +1,13 @@
+{
+  "schema": 1,
+  "name": "btreceive",
+  "version": "1.0",
+  "title": "Btreceive",
+  "license": "MIT",
+  "build": {
+    "firmware": true,
+    "sources": [
+      "apps/btreceive/btreceive.c"
+    ]
+  }
+}

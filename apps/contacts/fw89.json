@@ -1,0 +1,13 @@
+{
+  "schema": 1,
+  "name": "contacts",
+  "version": "1.0",
+  "title": "Contacts",
+  "license": "MIT",
+  "build": {
+    "firmware": true,
+    "sources": [
+      "apps/contacts/contacts.c"
+    ]
+  }
+}

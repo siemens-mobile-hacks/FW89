@@ -1,0 +1,23 @@
+{
+  "schema": 1,
+  "name": "files",
+  "version": "1.0",
+  "title": "Files",
+  "license": "MIT",
+  "build": {
+    "firmware": true,
+    "sources": [
+      "apps/files/files.c",
+      "apps/files/drives.c",
+      "apps/files/folder.c",
+      "apps/files/browser.c",
+      "apps/files/grid.c",
+      "apps/files/id3.c",
+      "apps/files/select.c",
+      "apps/files/ops.c",
+      "apps/files/fop.c",
+      "apps/files/install.c",
+      "apps/files/jarinst.c"
+    ]
+  }
+}

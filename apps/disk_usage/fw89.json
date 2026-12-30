@@ -1,0 +1,32 @@
+{
+  "schema": 1,
+  "name": "disk_usage",
+  "version": "1.0",
+  "title": {
+    "en": "Disk usage",
+    "ru": "Что занято"
+  },
+  "license": "MIT",
+  "description": {
+    "en": "Shows which folders fill the phone and the card, largest first, and deletes what you don't need.",
+    "ru": "Показывает, какие папки занимают телефон и карту, начиная с самых больших, и удаляет ненужное."
+  },
+  "screenshots": {
+    "240x320": [
+      "test/emu/el71/goldens/disk_usage-drives.png",
+      "test/emu/el71/goldens/disk_usage-music.png"
+    ],
+    "132x176": [
+      "test/emu/s75/goldens/disk_usage-drives.png",
+      "test/emu/s75/goldens/disk_usage-music.png"
+    ]
+  },
+  "build": {
+    "firmware": true,
+    "sources": [
+      "apps/disk_usage/disk_usage.c",
+      "apps/disk_usage/tree.c",
+      "apps/files/fop.c"
+    ]
+  }
+}

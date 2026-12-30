@@ -13,7 +13,7 @@ from PIL import Image
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / 'tools/emu'))
 sys.path.insert(0, str(ROOT / 'tools/sdk'))
-import elf32  # noqa: E402
+import fw89pkg  # noqa: E402
 from emu import phone_sleep  # noqa: E402
 
 parser = argparse.ArgumentParser(description=__doc__)
@@ -68,10 +68,9 @@ def main():
     build_loop_check()
     package = ROOT / 'build/nano/nano.pkg89'
     with ZipFile(package) as archive:
-        module = elf32.Elf(archive.read('nano.elf'))
-        manifest = elf32.records(module.section('.fw89.manifest').data)
-        assert ('requires', 'core>=0.103') in manifest
-        assert all(key != 'firmware' for key, _ in manifest), 'Nano needs public SDK imports only'
+        manifest = fw89pkg.binary_info(archive.read('modules/nano.bin'), 'nano')[0]
+        assert ('core', '0.103') in manifest['requires']
+        assert 'firmware' not in manifest, 'Nano needs public SDK imports only'
     shutil.copy(package, data)
     for jar in ('hello.jar', 'rms.jar', 'bench.jar'):
         shutil.copy(ROOT / 'test/java' / jar, data)

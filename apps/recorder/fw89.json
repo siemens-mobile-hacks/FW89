@@ -1,0 +1,31 @@
+{
+  "schema": 1,
+  "name": "recorder",
+  "version": "1.0",
+  "title": {
+    "en": "Voice recorder",
+    "ru": "Диктофон"
+  },
+  "license": "MIT",
+  "description": {
+    "en": "Records the microphone to WAV files, also in the background. It does not record calls.",
+    "ru": "Записывает звук с микрофона в файлы WAV, в том числе в фоне. Звонки не записывает."
+  },
+  "screenshots": {
+    "240x320": [
+      "test/emu/el71/goldens/recorder-list.png",
+      "test/emu/el71/goldens/recorder-recording.png"
+    ],
+    "132x176": [
+      "test/emu/s75/goldens/recorder-list.png",
+      "test/emu/s75/goldens/recorder-recording.png"
+    ]
+  },
+  "build": {
+    "firmware": true,
+    "sources": [
+      "apps/recorder/recorder.c",
+      "apps/recorder/wav.c"
+    ]
+  }
+}

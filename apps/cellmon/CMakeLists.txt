@@ -4,4 +4,4 @@
 if(NOT FW89_TELEPHONY)
 	return()
 endif()
-fw89_app(cellmon cellmon.c)
+fw89_app(cellmon)

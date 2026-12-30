@@ -103,22 +103,29 @@ function(fw89_sdk_example name src)
 		COMMENT "SDK example ${name}" VERBATIM)
 	set(example_outputs ${example_outputs} "${examples}/${name}${ext}" PARENT_SCOPE)
 endfunction()
-fw89_sdk_example(hello console/hello.c)
-fw89_sdk_example(counter ui-app/counter.c)
-fw89_sdk_example(textutil library/textutil.c LIBRARY)
-fw89_sdk_example(shout package/shout.c LIBS textutil)
+foreach(template console ui-app package)
+	set(project_dir "${templates}/${template}")
+	file(READ "${project_dir}/fw89.json" project)
+	string(JSON name GET "${project}" name)
+	set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${project_dir}/fw89.json")
+	set(outputs "${examples}/${name}.elf" "${examples}/${name}.pkg89")
+	if(template STREQUAL "package")
+		list(APPEND outputs "${examples}/textutil.so")
+	endif()
+	file(GLOB_RECURSE inputs CONFIGURE_DEPENDS "${project_dir}/*.c" "${project_dir}/*.h" "${project_dir}/*.txt")
+	add_custom_command(OUTPUT ${outputs}
+		COMMAND ${fw89pkg} build "${project_dir}" --sdk "${sdk_out}" --modules-dir "${examples}"
+			-o "${examples}/${name}.pkg89"
+		DEPENDS ${inputs} "${project_dir}/fw89.json" "${sdk_out}/include.stamp" "${sdk_out}/exports.txt"
+			"${FW89_ROOT}/tools/sdk/fw89pkg.py" "${FW89_ROOT}/tools/sdk/project.py" "${FW89_ROOT}/sdk/elf/module.ld"
+		COMMENT "SDK example ${name}" VERBATIM)
+	list(APPEND example_outputs ${outputs})
+endforeach()
 # Programs of the emulator tests (test/emu/programs_test.py).
 foreach(prog fault spin huge leak hot)
 	fw89_sdk_example(${prog} ${prog}.c DIR "${FW89_ROOT}/test/emu/programs")
 endforeach()
-add_custom_command(OUTPUT "${examples}/shout.pkg89"
-	COMMAND ${fw89pkg} pkg -o "${examples}/shout.pkg89" --name shout --version 1.0
-		--title "Shout"
-		--res "motd.txt=${templates}/package/motd.txt" "${examples}/textutil.so"
-		"${examples}/shout.elf"
-	DEPENDS "${examples}/textutil.so" "${examples}/shout.elf" "${templates}/package/motd.txt"
-	COMMENT "SDK example shout.pkg89" VERBATIM)
-add_custom_target(fw89_sdk_examples ALL DEPENDS ${example_outputs} "${examples}/shout.pkg89")
+add_custom_target(fw89_sdk_examples ALL DEPENDS ${example_outputs})
 
 # An app of apps/ as a UI-app package (FW89_PACKAGED_APPS, D131): OUT/packages/<name>.elf, built
 # with the SDK as a developer's app is.
@@ -224,7 +231,7 @@ function(fw89_module_layout module args_out dep_out)
 	set(${dep_out} ${dep} PARENT_SCOPE)
 endfunction()
 
-function(fw89_app_package name)
+function(fw89_app_package name version app_title)
 	cmake_parse_arguments(P "HIDDEN" "" "LIBS" ${ARGN})
 	set(hidden)
 	if(P_HIDDEN)
@@ -270,7 +277,7 @@ function(fw89_app_package name)
 	if(name IN_LIST FW89_PACKAGE_NOTICES OR extra)
 		set(elf "${dir}/obj/${name}/${name}.elf")
 	endif()
-	fw89_package_title(${name} title)
+	set(title --title "${app_title}")
 	set(uses)
 	get_property(used GLOBAL PROPERTY FW89_PACKAGE_USES_${name})
 	foreach(lib IN LISTS used)
@@ -283,13 +290,13 @@ function(fw89_app_package name)
 	endif()
 	add_custom_command(OUTPUT "${elf}"
 		COMMAND ${FW89_PYTHON} "${FW89_ROOT}/tools/sdk/fw89pkg.py" elf --sdk "${FW89_OUT}/sdk" ${places}
-			--name ${name} --version 1.0 --kind ui --entry fw89_app_${name} --firmware ${title} ${hidden} ${uses}
+			--name ${name} --version ${version} --kind ui --entry fw89_app_${name} --firmware ${title} ${hidden} ${uses}
 			-o "${elf}" ${objs} ${lib_objs}
 		COMMAND_EXPAND_LISTS
 		DEPENDS ${objs} ${P_LIBS} ${places_dep} "${FW89_OUT}/sdk/exports.txt" "${FW89_OUT}/sdk/exports-firmware.txt"
 			"${FW89_ROOT}/sdk/elf/module.ld"
 		COMMENT "Package ${name}.elf" VERBATIM)
-	fw89_package_finish(${name} "${elf}" 1.0 final)
+	fw89_package_finish(${name} "${elf}" ${version} final)
 	add_custom_target(fw89_package_${name} DEPENDS "${final}")
 	add_dependencies(fw89_package_${name} fw89_sdk_dir)
 	get_property(extra_target GLOBAL PROPERTY FW89_PACKAGE_EXTRA_TARGET_${name})
