@@ -3,6 +3,7 @@
    endpoint (sdk_port_bus()). */
 #include <errno.h>
 #include <fcntl.h>
+#include <stdatomic.h>
 #include <time.h>
 #include <stdlib.h>
 #include <string.h>
@@ -32,7 +33,7 @@ struct fw89_video {
 	bool direct;
 };
 
-static bool open_one;
+static atomic_uint open_one;
 
 bool fw89_video_name(const char *name) {
 	return video_name(name);
@@ -71,33 +72,39 @@ int fw89_video_open_ex(const char *path, unsigned flags, fw89_video **out) {
 	int err;
 
 	*out = NULL;
-	if (!path || !*path || (flags & ~(FW89_VIDEO_SMOOTH | FW89_VIDEO_DIRECT)))
+	if (!path || !*path || (flags & ~(FW89_VIDEO_SMOOTH | FW89_VIDEO_DIRECT | FW89_VIDEO_PREVIEW)))
 		return -EINVAL;
-	if (open_one)
+	bool preview = flags & FW89_VIDEO_PREVIEW;
+	if (preview && flags != FW89_VIDEO_PREVIEW)
+		return -EINVAL;
+	if (atomic_exchange(&open_one, true))
 		return -EBUSY;
 	fw89_video *w = calloc(1, sizeof(*w));
-	if (!w)
+	if (!w) {
+		open_one = false;
 		return -ENOMEM;
-	cfg.bus = sdk_port_bus();
+	}
+	if (!preview)
+		cfg.bus = sdk_port_bus();
 	cfg.smooth = (flags & FW89_VIDEO_SMOOTH) != 0;
 	if (flags & FW89_VIDEO_DIRECT) {
 		struct fw89_device dev;
 		fw89_device_info(&dev);
 		w->direct = cfg.direct = !strcmp(dev.model, "S75") || !strcmp(dev.model, "C81");
 	}
-	cfg.screen_w = fw89_ui_size(FW89_SIZE_SCREEN_W);
-	cfg.screen_h = fw89_ui_size(FW89_SIZE_SCREEN_H);
+	cfg.screen_w = preview ? 96 : fw89_ui_size(FW89_SIZE_SCREEN_W);
+	cfg.screen_h = preview ? 96 : fw89_ui_size(FW89_SIZE_SCREEN_H);
 	err = video_open(path, &cfg, &w->v);
-	if (err == -EFBIG || err == -ENOMEM) {
+	if (!preview && (err == -EFBIG || err == -ENOMEM)) {
 		struct again a = {path, &cfg, &w->v, err};
 		sdk_store_make_room("ffmpeg", opens, &a);
 		err = a.err;
 	}
 	if (err) {
 		free(w);
+		open_one = false;
 		return err;
 	}
-	open_one = true;
 	*out = w;
 	return 0;
 }
@@ -242,7 +249,11 @@ void fw89_video_stats(fw89_video *w, struct fw89_video_stats *out) {
 }
 
 int fw89_video_use_ffmpeg(const char *package) {
-	return open_one ? -EBUSY : video_ffmpeg_use(package);
+	if (atomic_exchange(&open_one, true))
+		return -EBUSY;
+	int err = video_ffmpeg_use(package);
+	open_one = false;
+	return err;
 }
 
 static void count_frame(void *ctx, const uint16_t *px, int w, int h, uint32_t ms) {
@@ -270,20 +281,23 @@ static uint64_t busy_us(void) {
 #endif
 }
 
-int fw89_video_decode_all(const char *path, uint32_t *frames, uint32_t *busy_ms,
-        uint32_t *wall_ms) {
-	struct video_config cfg = {.every_frame = true, .on_frame = count_frame, .on_frame_ctx = frames};
+int fw89_video_decode_all(
+        const char *path, uint32_t *frames, uint32_t *busy_ms, uint32_t *wall_ms) {
+	struct video_config cfg = {
+	        .every_frame = true, .on_frame = count_frame, .on_frame_ctx = frames};
 	struct video *v;
 	int w, h;
 
 	*frames = *busy_ms = *wall_ms = 0;
-	if (open_one)
+	if (atomic_exchange(&open_one, true))
 		return -EBUSY;
 	cfg.screen_w = fw89_ui_size(FW89_SIZE_SCREEN_W);
 	cfg.screen_h = fw89_ui_size(FW89_SIZE_SCREEN_H);
 	int err = video_open(path, &cfg, &v);
-	if (err)
+	if (err) {
+		open_one = false;
 		return err;
+	}
 	video_set_view(v, cfg.screen_w, cfg.screen_h, 0, &w, &h);
 	uint64_t b0 = busy_us(), t0 = now_us();
 	video_play(v);
@@ -293,5 +307,6 @@ int fw89_video_decode_all(const char *path, uint32_t *frames, uint32_t *busy_ms,
 	*busy_ms = (uint32_t)((busy_us() - b0) / 1000);
 	*wall_ms = (uint32_t)((now_us() - t0) / 1000);
 	video_close(v);
+	open_one = false;
 	return s == VIDEO_ENDED ? 0 : -EIO;
 }

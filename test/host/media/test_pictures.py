@@ -292,6 +292,23 @@ class Pictures(unittest.TestCase):
         im.save(p, **kw)
         return p
 
+    def test_bmx_strip(self):
+        # Four distinct frames, odd width and padded scan lines.
+        strip = Image.new('RGB', (13, 28))
+        colors = ['red', 'green', 'blue', 'white']
+        for i, color in enumerate(colors):
+            strip.paste(color, (0, 7*i, 13, 7*(i+1)))
+        p = self.path('strip.BMX')
+        strip.save(p, format='BMP')
+        info = self.probe(p)
+        self.assertEqual((info['w'], info['h'], info['frames']), (13, 7, 4))
+        for i in range(5):
+            want = np.asarray(Image.new('RGB', (13, 7), colors[i % 4]))
+            self.close_to(self.decode(p, frames=i+1), want, 0)
+        self.assertEqual(self.decode(p, 6, 6).shape, (3, 6, 3))
+        Image.new('RGB', (13, 27)).save(p, format='BMP')
+        self.assertLess(self.probe(p), 0)
+
     # --- Formats against Pillow --------------------------------------------------------------
 
     def test_png_kinds(self):

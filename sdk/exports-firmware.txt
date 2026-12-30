@@ -197,3 +197,7 @@ fw89_screenrec_stop
 fw89_screenrec_poll
 fw89_screenrec_hide
 fw89_screenrec_shortcut
+
+# Files and the storage layer.
+fw89_attributes
+fw89_attributes_change

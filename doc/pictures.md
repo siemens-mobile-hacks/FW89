@@ -34,6 +34,7 @@ reduction by 1.3 as by 3.
 | BMP (8, 24 bits), TGA (24, 32 bits), PPM, uncompressed | FW89's own (`raw.c`) | MIT | 2 KB | rows streamed, bottom-up ones too |
 | other BMP, TGA, PNM (P5, P6) | stb_image 2.34 | MIT or public domain | 8.2 KB | decoded whole |
 | WebP | SimpleWebP | BSD-3-Clause | 25.8 KB | lossy, lossless, alpha; not animated |
+| Siemens BMX | stb_image | MIT or public domain | shared with BMP | four equal frames stacked vertically |
 | WBMP, ICO, CUR | FW89's own | MIT | 0.4 KB | an ICO's largest entry, PNG or BMP |
 
 - **JPEG** decodes at the smallest M/8 scale that covers the box, with the fast integer transform
@@ -41,6 +42,11 @@ reduction by 1.3 as by 3.
   picture, since two reductions that small would blur each other. It is the one JPEG decoder for pictures,
   covers and Java. A smaller decoder such as TJpgDec is no replacement: Siemens phones' own photos
   use one Huffman table pair for all three components, which it refuses.
+- **BMX** uses a BMP container with a [four-frame strip](https://fileinfo.com/extension/bmx).
+  Recognition requires the .bmx suffix and a height divisible by four. The pixel budget
+  includes the entire strip. Scaling each frame separately prevents bleeding between
+  frames. Pictures advances every 250 ms, a playback default. The host test generates a
+  strip of solid colors and checks the frames and rejection of invalid heights.
 - **GIF:** a still streams its rows, an interlaced one in bands of 1 MB, reading the file once a
   band. An animation keeps one RGB565 canvas of its size.
 - **SimpleWebP** is the smallest usable decoder. If it shows more bugs, libwebp's decoder costs 28

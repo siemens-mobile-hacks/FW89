@@ -30,12 +30,8 @@ key down
 key down                        # Björk – Jóga.wav
 key soft_left
 shot options-audio
-key up                          # Select all
-key up
-key up                          # Send via Bluetooth
-key up
-key up
-key center                      # Info
+key soft_right
+key 2                           # Info
 shot info-audio
 key soft_right
 
@@ -201,12 +197,7 @@ key soft_left
 shot deleted-file
 
 # A new folder: its name starts empty (Cancel on the left softkey), "A" typed.
-key soft_left
-key up                          # Select all
-key up
-key up                          # Send via Bluetooth
-key up
-key center                      # New folder
+key 7                           # New folder
 expect files/editor
 shot new-folder
 key 2
@@ -296,13 +287,7 @@ key center                      # Rename
 key soft_right
 key center
 @has /card/Music/Земфира – Хочешь.wav
-key soft_left
-key up                          # Select all
-key up
-key up                          # Send via Bluetooth
-key up
-key up
-key center                      # Свойства
+key 2                           # Свойства
 shot info-ru
 key soft_right
 cfg lang=en
@@ -429,8 +414,8 @@ expect files/folder
 key down
 key down
 key down                        # Björk – Jóga.wav
-key hash
-key hash
+key 0
+key 0
 shot marked
 key soft_left
 shot options-marked
@@ -452,8 +437,8 @@ shot copied-marked
 # The same onto what is there now: one answer for both.
 key up
 key up
-key hash
-key hash
+key 0
+key 0
 key soft_left
 key center
 key left

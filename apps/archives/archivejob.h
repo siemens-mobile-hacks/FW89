@@ -31,6 +31,8 @@ struct archive_result {
 /* NULL with *err set when it can't start. */
 struct archive_job *archive_job_start(
         enum archive_action action, const char *path, const char *at, int index, int *err);
+struct archive_job *archive_selected(
+        const char *path, const char *at, const uint8_t *selected, int *err);
 bool archive_job_done(const struct archive_job *j);
 /* Once it is done: takes its result and frees it. */
 void archive_job_finish(struct archive_job *j, struct archive_result *out);

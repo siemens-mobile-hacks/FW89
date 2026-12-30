@@ -7,8 +7,8 @@
  * A copy (or a move to another drive) writes a new tree at dst; when it fails or is cancelled,
  * everything written there is removed again, so dst never holds a partial file. A move on one drive
  * is a rename. A move to another drive copies, then deletes what it copied from the source; if that
- * delete fails, the copy stays and the error is reported (fop_progress.removing). Files that came to
- * the source or changed during the copy stay there: the move ends with -ENOTEMPTY.
+ * delete fails, the copy stays and the error is reported (fop_progress.removing). Files that came
+ * to the source or changed during the copy stay there: the move ends with -ENOTEMPTY.
  *
  * What is at dst already is refused, written into or replaced: enum fop_onto.
  *
@@ -41,8 +41,8 @@ enum fop_kind {
 enum fop_onto {
 	FOP_REFUSE, /* nothing is written: -EEXIST */
 	/* A folder is written into. A file in both places is up to enum fop_both. When it fails or is
-	   cancelled, the files brought whole stay (fop_progress.copied), and no original is deleted that
-	   another drive has a copy of. */
+	   cancelled, the files brought whole stay (fop_progress.copied), and no original is deleted
+	   that another drive has a copy of. */
 	FOP_MERGE,
 	/* The new one is brought whole under a free name beside the old one, then they change places,
 	   and only then is the old one deleted. */
@@ -72,7 +72,11 @@ struct fop_scan {
 	char bad_name[256];  /* the first name a FAT card refuses, or "" */
 };
 
-enum fop_there_kind { FOP_NOTHING, FOP_FILE, FOP_FOLDER };
+enum fop_there_kind {
+	FOP_NOTHING,
+	FOP_FILE,
+	FOP_FOLDER
+};
 
 /* What has the name a copy is to get. */
 struct fop_there {
@@ -83,14 +87,19 @@ struct fop_there {
 	uint32_t folders;    /* of several entries: folders whose place is taken by a folder */
 };
 
-enum { FOP_WAITING = 1 }; /* fop_item.err: not done yet */
+enum {
+	FOP_WAITING = 1
+}; /* fop_item.err: not done yet */
 
 struct fop_item {
-	uint32_t name; /* its place in fop_list.names */
+	uint32_t name;  /* its place in fop_list.names */
 	uint32_t files; /* in it, from the scan, as bytes */
 	uint64_t bytes;
 	int16_t err; /* FOP_WAITING, 0 or a negative errno */
 	bool dir;
+	/* Only for a clipboard list: source identity and requested operation. */
+	bool move, skipped;
+	int64_t stamp, length;
 };
 
 /* Entries of one folder. An operation holds it too: the last fop_list_put frees it. */
@@ -102,6 +111,7 @@ struct fop_list {
 	size_t names_len, names_cap;
 	/* Two entries whose names a drive takes for the same: found by a scan with a destination. */
 	bool twice;
+	bool clipboard, direct; /* clipboard names are absolute, with an empty dir */
 	unsigned twice_at;
 	atomic_int refs;
 };
@@ -140,22 +150,22 @@ int fop_unique(const char *dir, const char *name, bool is_dir, char *out, size_t
 int fop_remove_tree(const char *path);
 
 struct fop_progress {
-	char item[256]; /* the name of the file being worked on */
-	uint32_t index; /* 1-based number of that file */
-	uint32_t files; /* of the scan */
-	uint64_t done;  /* bytes copied (copy, move to another drive) */
-	uint64_t total; /* bytes of the scan */
-	uint32_t copied;    /* files brought whole */
-	uint32_t skipped;   /* files left out by FOP_SKIP */
-	bool asking;        /* the thread waits for fop_answer about item */
-	bool asking_kinds;  /* one of the two is a folder: FOP_OVERWRITE isn't offered */
-	bool asking_folder; /* an entry of several, and both are folders: FOP_INTO is offered */
+	char item[256];      /* the name of the file being worked on */
+	uint32_t index;      /* 1-based number of that file */
+	uint32_t files;      /* of the scan */
+	uint64_t done;       /* bytes copied (copy, move to another drive) */
+	uint64_t total;      /* bytes of the scan */
+	uint32_t copied;     /* files brought whole */
+	uint32_t skipped;    /* files left out by FOP_SKIP */
+	bool asking;         /* the thread waits for fop_answer about item */
+	bool asking_kinds;   /* one of the two is a folder: FOP_OVERWRITE isn't offered */
+	bool asking_folder;  /* an entry of several, and both are folders: FOP_INTO is offered */
 	uint32_t items_done; /* entries of the list that are done */
 	char failed[256];    /* the first entry that failed (cut at 255 bytes) */
-	bool removing;      /* all is copied; the originals are being deleted */
-	bool old_gone;      /* FOP_REPLACE_FIRST has deleted the old one */
-	bool partial;       /* part of a failed copy couldn't be removed */
-	char old_left[256]; /* the replaced one couldn't be deleted whole and has this name now */
+	bool removing;       /* all is copied; the originals are being deleted */
+	bool old_gone;       /* FOP_REPLACE_FIRST has deleted the old one */
+	bool partial;        /* part of a failed copy couldn't be removed */
+	char old_left[256];  /* the replaced one couldn't be deleted whole and has this name now */
 	bool finished;
 	int err; /* when finished: 0, -ECANCELED or a negative errno, of several the first */
 };

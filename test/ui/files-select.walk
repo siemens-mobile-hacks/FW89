@@ -14,9 +14,9 @@ key center                      # b.txt
 key center                      # and not
 key center
 shot two
-key hash                        # b.txt off, c.txt in focus
-key hash                        # c.txt
-key hash                        # d.txt
+key 0                        # b.txt off, c.txt in focus
+key 0                        # c.txt
+key 0                        # d.txt
 shot hash
 key soft_left
 expect files/folder+sheet
@@ -76,8 +76,8 @@ wait 2000
 ui disk many
 ui files option /card/Many/c.txt ui.select
 key down
-key hash                        # d.txt
-key hash                        # e.txt
+key 0                        # d.txt
+key 0                        # e.txt
 ui disk lose /card/Many/d.txt
 key soft_left
 key down

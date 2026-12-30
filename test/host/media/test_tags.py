@@ -73,6 +73,18 @@ class TagFixtures(unittest.TestCase):
         self.dump(e["file"], e["options"], picture=pic)
         self.assertEqual(pic.read_bytes(), (self.dir / want["file"]).read_bytes(), "picture bytes")
 
+    def test_imelody(self):
+        path = self.dir / "timing.imy"
+        header = b"BEGIN:IMELODY\r\nVERSION:1.2\r\nFORMAT:CLASS1.0\r\nNAME:Timing\r\nBEAT:120\r\nMELODY:"
+        path.write_bytes(header + b"(r2@2)ledoffr2.\r\nEND:IMELODY\r\n")
+        status, tag = self.dump(path.name, {})
+        self.assertEqual(status, 0)
+        self.assertEqual(tag["format"], "iMelody")
+        self.assertEqual(tag["duration_ms"], 1750)
+        self.assertEqual(tag["title"], "Timing")
+        path.write_bytes(header + b"((r2@0)@0)\r\nEND:IMELODY\r\n")
+        self.assertNotEqual(self.dump(path.name, {})[0], 0)
+
     def test_fixtures(self):
         for e in self.entries:
             if e["hostile"]:

@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: MIT */
 /* The stock's tones as files (lib/srt): only how long one plays. */
 #include <stdlib.h>
+#include <string.h>
 
 #include <srt/render.h>
 
@@ -18,9 +19,19 @@ void srt_parse(struct ctx *c, uint64_t off) {
 
 	if (!data)
 		return;
-	if (rd_read(&c->rd, off, data, len) == len && srt_file(data, len, &words, &n) == 0) {
-		c->t->format = TAGS_FMT_SRT;
-		c->t->duration_ms = srt_render_length(words, n);
+	if (rd_read(&c->rd, off, data, len) == len) {
+		if (size == len && !memcmp(data, "BEGIN:", 6)) {
+			struct imy_song song;
+			if (imy_parse(&song, data, len)) {
+				c->t->format = TAGS_FMT_IMY;
+				c->t->duration_ms = song.duration;
+				memcpy(c->t->title, song.name, sizeof(song.name));
+				free(song.events);
+			}
+		} else if (!srt_file(data, len, &words, &n)) {
+			c->t->format = TAGS_FMT_SRT;
+			c->t->duration_ms = srt_render_length(words, n);
+		}
 	}
 	free(data);
 }

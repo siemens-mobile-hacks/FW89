@@ -51,6 +51,7 @@ enum fw89_media_format {
 	FW89_FMT_AMR_WB,
 	FW89_FMT_MIDI, /* the DSP synth plays it (doc/audiod.md "MIDI") */
 	FW89_FMT_SRT,  /* a Siemens phone's tone */
+	FW89_FMT_IMY,
 };
 
 enum fw89_repeat {
@@ -73,7 +74,7 @@ enum fw89_cover_source {
 struct fw89_song {
 	uint32_t id;
 	uint32_t artist_id, album_id, genre_id, folder_id; /* FW89_MEDIA_NONE outside the library */
-	uint32_t cover; /* key for fw89_media_cover(), 0 for none */
+	uint32_t cover;                                    /* key for fw89_media_cover(), 0 for none */
 	uint32_t duration_ms;
 	uint32_t size; /* bytes */
 	uint16_t year; /* 0 when unknown */

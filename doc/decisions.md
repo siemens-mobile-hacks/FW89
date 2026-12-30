@@ -462,7 +462,18 @@ settings and the time are kept.
 
 ## D51. Files works on POSIX paths and copies safely
 
-Files shows drives instead of paths. Copying, moving and deleting run on
+Files starts at the drives or restores one of two panels. Each panel keeps one directory
+listing. The foreground panel owns a single nine-cell preview page. A worker decodes images
+and silent video frames from a snapshot of the paths. The same worker gathers file metadata
+for size and date sorting. The UI can drop stale results on navigation. Clipboard entries
+carry absolute source paths and individual copy or move intent. Paste checks a snapshot
+of the queue before applying the normal conflict rules.
+
+Files creates empty files exclusively and delegates text editing to Viewer. For MP3 tag edits
+it streams a replacement, keeps unedited frames and audio intact and checks the original
+again before renaming. An existing backup or temporary file blocks the edit.
+
+Copying, moving and deleting run on
 their own thread with Cancel; a failed or cancelled copy leaves nothing behind, and a move whose source
 can't be deleted keeps the copy and says so. "Same name" ignores case and accents. Times on
 the card are local, as on a PC, and those on `/data` UTC. See [ui/README.md](ui/README.md#file-manager).
@@ -798,6 +809,8 @@ images don't sleep. Design, remaining differences and open phone checks: [sleep.
 Files launches the hidden PDF Viewer for PDFs and Archive Manager for archives and Create ZIP.
 Each has its own package, screens and worker. PDF Viewer renders only the current page into a
 screen-sized RGB565 buffer. Reflow with the UI's fonts keeps text readable on narrow screens.
+Archive Manager groups ZIP paths into a read-only tree in memory and extracts a marked subset
+by member index during one pass over the archive. The original archive stays on disk.
 Archive Manager reads archives with a subset of libarchive. It writes the files itself to limit
 the output, refuse links and require a new destination. See [ui/README.md](ui/README.md#documents).
 

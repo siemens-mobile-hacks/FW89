@@ -285,6 +285,10 @@ class Area:
 
     def __init__(self, name, old, block, taken=()):
         self.name, self.block = name, block
+        # ARM ld can append veneers after the last executable input, at
+        # .fw89.text_end. Keep that tail out of the holes for new sections.
+        # Existing places still win, including those in a previously full block.
+        self.tail = PAGE if name == '.text' else 0
         self.end = old.get(f'{name} end', (0, 0))[0]
         self.busy, self.first = list(taken), not self.end
 
@@ -298,7 +302,7 @@ class Area:
             if start > at:
                 self.free.append([at, start])
             at = max(at, end)
-        self.free.append([at, max(self.end, at)])
+        self.free.append([at, max(self.end - self.tail, at)])
 
     def put(self, size, align, base):
         """The offset of a place for SIZE bytes. A new image is filled in order; later the free
@@ -316,7 +320,7 @@ class Area:
         if self.first:
             hole[1] = at + need
         else:
-            hole[1] = up(base + at + need, self.block) - base
+            hole[1] = up(base + at + need + self.tail, self.block) - base - self.tail
         hole[0] = at + need
         return at, need
 
@@ -327,9 +331,9 @@ class Area:
             spare = {'.text': 0x8000, '.boot': 0}.get(self.name, max(used // 25 + 64,
                                                                      GROWTH.get(self.name, 0)))
             return up(base + used + spare, self.block) - base
-        if used <= self.end:
+        if used + self.tail <= self.end:
             return self.end
-        return up(base + used + GROWTH.get(self.name, 0), self.block) - base
+        return up(base + used + self.tail + GROWTH.get(self.name, 0), self.block) - base
 
 
 def changes():

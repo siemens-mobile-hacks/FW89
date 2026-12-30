@@ -38,6 +38,7 @@ struct files_entry {
 	bool unknown; /* and couldn't be */
 	bool marked;
 	uint64_t size;
+	time_t modified;
 	int32_t items; /* folders: the entries in it, -1 until counted */
 	bool more;     /* and others, not counted */
 	uint16_t icon;
@@ -45,13 +46,42 @@ struct files_entry {
 };
 
 /* A folder screen's context. */
+enum files_view {
+	EXTENDED,
+	COMPACT,
+	GALLERY
+};
+enum files_sort {
+	NAME,
+	EXTENSION,
+	SIZE,
+	MODIFIED
+};
+struct files_prefs {
+	uint32_t version;
+	uint8_t active, restore, wrap, hidden, drives, full, keep_lit;
+	uint8_t bindings[2][12];
+	struct panel {
+		char path[FOP_PATH_MAX], name[256], mask[64];
+		uint8_t view, sort, reverse;
+	} panels[2];
+	struct favorite {
+		char path[FOP_PATH_MAX], name[80];
+	} favorites[12];
+};
 struct files_folder {
+	unsigned at;
+	bool sorted, gallery, reset, external;
+	uint8_t pending;
+	unsigned extra;
+	struct grid *grid;
+	struct panel *panel;
 	char path[FOP_PATH_MAX];
 	struct files_entry *e;
 	unsigned n;
 	struct fw89_store_package *packages; /* the entries' */
-	bool stale;           /* read the folder again at the next build */
-	int err;              /* of the last read */
+	bool stale;                          /* read the folder again at the next build */
+	int err;                             /* of the last read */
 	char focus_name[256]; /* focus this entry at the next build (a renamed or new one) */
 	bool selecting;       /* Centre marks entries (select.c) */
 	unsigned marked;
@@ -90,14 +120,15 @@ struct files_op {
 	fw89_timer *poll;
 	bool cancelled;
 	enum fop_onto onto;
-	uint32_t both, folders; /* files and folders whose place is taken, not asked about yet */
-	bool asked;             /* the sheet about the one that waits is open */
+	uint32_t both, folders;       /* files and folders whose place is taken, not asked about yet */
+	bool asked;                   /* the sheet about the one that waits is open */
 	uint8_t answers[4], nanswers; /* its rows: enum fop_both, then the same for all */
-	const struct files_job *job; /* another one (install.h), instead of kind */
+	const struct files_job *job;  /* another one (install.h), instead of kind */
 };
 
 /* The rename or new-folder editor's state (one editor at a time). */
 struct files_edit {
+	bool file;
 	struct files_folder *d;
 	char old[256]; /* the name renamed; "" for a new folder */
 	int err;       /* why it failed, for the dialog once the editor is gone */
@@ -106,6 +137,24 @@ struct files_edit {
 
 struct files {
 	fw89_app *app;
+	struct files_prefs prefs;
+	char *location[2][DRIVE_COUNT];
+	unsigned remove_faves;
+	uint32_t prefs_stamp;
+	unsigned binding, hold;
+	struct tags *tags;
+	unsigned set, clear, bit_count;
+	bool recursive, has_dirs;
+	struct fop_list *zip;
+	int level;
+	char *archive_arg;
+	struct files_folder *other;
+	unsigned favorite;
+	char previous[2][256];
+	char mask[64];
+	struct fop_list *clip, *pending_list;
+	unsigned clip_index, clip_page;
+	int transfer_kind;
 	int sub;
 	uint8_t card; /* enum fw89_card, as last seen */
 	struct files_folder *folders;
@@ -124,8 +173,8 @@ struct files {
 };
 
 /* A refresh can replace the focused row behind a destructive confirmation. */
-static inline struct files_entry *files_confirmed_target(const struct files *f,
-        const struct files_folder *d, unsigned focus) {
+static inline struct files_entry *files_confirmed_target(
+        const struct files *f, const struct files_folder *d, unsigned focus) {
 	if (focus >= d->n)
 		return NULL;
 	struct files_entry *e = &d->e[focus];
@@ -158,10 +207,8 @@ void files_open_package(fw89_screen *s, const char *path);
 void files_run_package(fw89_screen *s, const char *path);
 /* Asks whether to install the firmware update at path. */
 void files_ask_update(fw89_screen *s, const char *path);
-#ifdef FW89_DIAGNOSTICS
 /* Chooses the option with string KEY on the focused entry, as the sheet would. */
 int files_option(fw89_screen *s, const char *key);
-#endif
 /* The drives the drive list shows now, in the order of enum fw89_drive: the phone and the card slot
    always, the others while they are there. */
 unsigned files_drives(int out[DRIVE_COUNT]);
@@ -187,7 +234,8 @@ bool files_is_jar(const char *name);
 /* An FW89 program or app (D111), ".elf", and a library, ".so", by the name. */
 bool files_is_program(const char *name);
 bool files_is_library(const char *name);
-/* Opens the file at P as its type wants: a player, a viewer, Java, a program (S: a Files screen). */
+/* Opens the file at P as its type wants: a player, a viewer, Java, a program (S: a Files screen).
+ */
 void files_open_file(fw89_screen *s, const char *p);
 /* Whether Java runs the jar at path where it is (fw89_java_run's limits). */
 bool files_jar_runs_here(const char *path);
@@ -232,3 +280,34 @@ struct fop_list *files_marked_list(const struct files_folder *d);
 void files_marks_done(struct files_folder *d, const struct fop_list *list);
 /* After the folder was read again: marks what was marked in OLD. */
 void files_marks_keep(struct files_folder *d, const struct files_entry *old, unsigned n);
+
+void files_prefs_load(struct files *f);
+void files_prefs_save(struct files *f);
+void files_release(struct files_folder *d);
+void files_new_file(fw89_screen *s);
+bool files_shortcut(fw89_screen *s, const struct fw89_key *k);
+void files_extra(fw89_screen *s, int index);
+unsigned files_more(fw89_screen *s, const char **items);
+unsigned files_focus(fw89_screen *s);
+void files_go(fw89_screen *s, unsigned i);
+void files_navigate(fw89_screen *s, const char *path, const char *name);
+void files_switch(fw89_screen *s);
+bool files_match(const char *pattern, const char *name);
+bool files_grid(fw89_screen *s);
+void files_grid_focus(fw89_screen *s, unsigned pos);
+void files_grid_stop(struct files_folder *d);
+void files_grid_cancel(struct files_folder *d);
+void files_sort(struct files_folder *d);
+void files_transfer(fw89_screen *s, int kind, bool direct);
+void files_clipboard(fw89_screen *s);
+void files_paste(fw89_screen *s);
+void files_clip_free(struct files *f);
+void files_new_dir(fw89_screen *s);
+void files_metadata(struct files_folder *d);
+
+void files_pick_at(fw89_screen *s, int kind, struct fop_list *l, const char *path);
+void files_clip_done(struct files *f, struct fop_list *l);
+
+void files_tags(fw89_screen *s, const char *path);
+
+void files_zip_clip(fw89_screen *s);

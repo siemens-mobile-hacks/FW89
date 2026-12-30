@@ -116,6 +116,10 @@ The same 20 commits change 2 of the Java VM's 8 blocks on the S75, 2 of Document
 FFmpeg's 14. The EL71's column is the S75's image compared in larger blocks. Sorting by how often sources
 change saves 2 and 3 blocks of the larger update and none of the smaller.
 
+The ARM linker can append short branch sequences after the last executable input.
+The placement tool keeps the final 4 KiB of the text area free for them when allocating
+new sections. Existing section addresses still have priority.
+
 ## When the link fails
 
 - **"cannot move location counter backwards" in `layout-boot.ld`:** the boot code no longer ends before the

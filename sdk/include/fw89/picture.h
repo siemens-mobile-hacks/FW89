@@ -2,7 +2,7 @@
 /*
  * Picture files (the Pictures viewer; doc/pictures.md): JPEG (baseline and
  * progressive), PNG, GIF (animated), WebP (lossy and lossless, not animated), BMP, WBMP, TGA,
- * PNM (P5, P6) and ICO, decoded into an RGB565 copy no larger than a box.
+ * PNM (P5, P6), ICO and Siemens BMX, decoded into an RGB565 copy no larger than a box.
  *
  * Unlike the rest of the SDK, nothing here is for the UI thread: a large picture takes seconds.
  * Call it from the app's own thread (pthreads) and hand the result to the UI thread.
@@ -30,6 +30,7 @@ enum fw89_picture_format {
 	FW89_PICTURE_TGA,
 	FW89_PICTURE_PNM,
 	FW89_PICTURE_ICO,
+	FW89_PICTURE_BMX,
 };
 
 #define FW89_PICTURE_ANIMATED    0x01
@@ -97,8 +98,8 @@ int fw89_picture_open(
         const char *path, const struct fw89_picture_opts *o, struct fw89_picture **out);
 /* The same from len bytes at data (a picture inside an archive), which must stay until
    fw89_picture_close. */
-int fw89_picture_open_mem(const void *data, size_t len, const struct fw89_picture_opts *o,
-        struct fw89_picture **out);
+int fw89_picture_open_mem(
+        const void *data, size_t len, const struct fw89_picture_opts *o, struct fw89_picture **out);
 /* An animation's next frame into px (the first again after the last); 0 or an error. Nothing for
    a still picture. */
 int fw89_picture_next(struct fw89_picture *p);
