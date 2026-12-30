@@ -34,6 +34,15 @@ class WavFiles(unittest.TestCase):
     def tearDown(self):
         self.tmp.cleanup()
 
+    def test_missing_capture(self):
+        failures = []
+        path = self.dir / 'audio.wav'
+        self.assertIsNone(audio.read_capture(path, failures, 'headset'))
+        self.assertEqual(failures, ['headset: no audio captured in audio.wav'])
+        audio.write_wav(path, RATE, sine(440, 0.1))
+        self.assertEqual(audio.read_capture(path, failures, 'speaker')[0], RATE)
+        self.assertEqual(len(failures), 1)
+
     def test_round_trip_stereo(self):
         x = np.stack([sine(440, 0.1), sine(880, 0.1, 0.25)], axis=1)
         audio.write_wav(self.dir / 'a.wav', RATE, x)

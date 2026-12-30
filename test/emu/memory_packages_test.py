@@ -197,7 +197,9 @@ def main():
             emu.phone_sleep(name, 6)
             shot('video')
             check(send('fw89 ui-state', r'ui-state: video/', 5), 'the clip opens')
-            check(not re.search(r'video: .*(fail|error)|-65', text(start)), 'and plays')
+            check(send('fw89 video state', r'^video: clip\.mp4 (playing|ended) pos \d+ dur \d+ '
+                       r'shown [1-9]\d* [^\r\n]*\berr 0\b', 5) and
+                  not re.search(r'video: .*(fail|error)|-65', text(start)), 'and plays')
             for _ in range(2):
                 key('soft_right')
 

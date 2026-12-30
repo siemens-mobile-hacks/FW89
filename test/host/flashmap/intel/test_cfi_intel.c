@@ -518,6 +518,101 @@ static int complete_program(void) {
 	return r ? r : hal_cfi_program_next();
 }
 
+static struct {
+	bool on, masked;
+	unsigned priority, remaining, interval_us, service_us, lost;
+	uint64_t next;
+} load_irq;
+
+uint32_t __real_cfi_irq_mask(void);
+void __real_cfi_irq_restore(uint32_t state);
+uint32_t __real_cfi_time_us(void);
+
+uint32_t __wrap_cfi_irq_mask(void) {
+	uint32_t state = __real_cfi_irq_mask();
+	if (load_irq.on && !load_irq.next)
+		load_irq.next = intel_now + 20;
+	return load_irq.masked ? 0x80u : state;
+}
+
+void __wrap_cfi_irq_restore(uint32_t state) {
+	__real_cfi_irq_restore(state);
+	if (!load_irq.on || state || !load_irq.remaining || intel_now < load_irq.next)
+		return;
+	/* RXB holds one byte even if several events arrived before the unmask. */
+	unsigned arrived = 1 + (intel_now - load_irq.next) / load_irq.interval_us;
+	if (arrived > load_irq.remaining)
+		arrived = load_irq.remaining;
+	load_irq.remaining -= arrived;
+	load_irq.next += arrived * load_irq.interval_us;
+	load_irq.lost += arrived - 1;
+	intel_now += load_irq.service_us;
+}
+
+bool __wrap_cfi_irq_waiting(uint32_t state, unsigned min_priority) {
+	return load_irq.on && !state && load_irq.remaining && intel_now >= load_irq.next &&
+	       load_irq.priority >= min_priority;
+}
+
+uint32_t __wrap_cfi_time_us(void) {
+	return load_irq.on ? (uint32_t)intel_now : __real_cfi_time_us();
+}
+
+static int test_load_restarts(void) {
+	const struct {
+		const char *name;
+		unsigned priority, count, interval_us, service_us, restarts;
+		bool check_rx, masked, apps;
+	} cases[] = {
+		{"ordinary IRQ storm", HAL_IRQ_PRIO_DEFAULT, 10000, 1, 0, 8, false, false, false},
+		/* Procedure byte, 23 data bytes and two status bytes, as on the S68. */
+		{"fast card", HAL_IRQ_PRIO_LOW_LATENCY, 26, 118, 0, 26, true, false, false},
+		{"urgent IRQ count limit", HAL_IRQ_PRIO_LOW_LATENCY + 1, 10000, 1, 0, 32, false, false, false},
+		{"urgent IRQ time limit", HAL_IRQ_PRIO_LOW_LATENCY, 10000, 1, 1000, 11, false, false, false},
+		{"IRQs already masked", HAL_IRQ_PRIO_LOW_LATENCY, 10000, 1, 0, 0, false, true, false},
+		{"unwritable abort partner", HAL_IRQ_PRIO_LOW_LATENCY, 10000, 1, 0, 0, false, false, true},
+	};
+	const uint32_t pair_size = 2 * CHIP_BLOCK;
+	uint8_t data[1024];
+	memset(data, 0x55, sizeof(data));
+	for (unsigned i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+		start();
+		uint32_t disk = flashmap_data()->start;
+		uint32_t at = cases[i].apps ? (disk & ~(pair_size - 1u)) - pair_size
+		                           : (disk + pair_size - 1u) & ~(pair_size - 1u);
+		const struct hal_cfi_chip *chip = flashmap_chip(at);
+		if (cases[i].apps)
+			CHECK(!hal_cfi_apps_open(at, CHIP_BLOCK), "open the apps block");
+		CHECK(!hal_cfi_unlock(chip, at), "%s: unlock", cases[i].name);
+
+		uint32_t longest, before, after;
+		hal_cfi_load_stats(&longest, &before);
+		load_irq.on = true;
+		load_irq.masked = cases[i].masked;
+		load_irq.priority = cases[i].priority;
+		load_irq.remaining = cases[i].count;
+		load_irq.interval_us = cases[i].interval_us;
+		load_irq.service_us = cases[i].service_us;
+		load_irq.lost = 0;
+		load_irq.next = 0;
+		int ret = hal_cfi_program_start(chip, at, data, sizeof(data));
+		load_irq.on = load_irq.masked = false;
+		hal_cfi_load_stats(&longest, &after);
+		CHECK(after - before == cases[i].restarts, "%s: %u restarts, expected %u", cases[i].name,
+		        after - before, cases[i].restarts);
+		if (cases[i].check_rx)
+			CHECK(!load_irq.remaining && !load_irq.lost, "%s: %u pending, %u lost", cases[i].name,
+			        load_irq.remaining, load_irq.lost);
+		CHECK(ret == 1 && !complete_program() && intel_buffer_words == 512 && intel_programs == 1 &&
+		                !memcmp(intel_mem(at), data, sizeof(data)), "%s: verify the full program",
+		        cases[i].name);
+		if (cases[i].apps)
+			CHECK(!hal_cfi_apps_open(0, 0), "close the apps block");
+		good(cases[i].name);
+	}
+	return failures != 0;
+}
+
 static void test_program_faults(void) {
 	uint8_t data[64] = {0x44};
 	start();
@@ -754,6 +849,8 @@ static void test_crash(void) {
 int main(int argc, char **argv) {
 	uint32_t from = argc > 1 ? strtoul(argv[1], NULL, 0) : 1, n = argc > 2 ? atoi(argv[2]) : 12;
 
+	if (argc == 2 && !strcmp(argv[1], "load-restarts"))
+		return test_load_restarts();
 	if (argc == 2 && !strcmp(argv[1], "nested-timeout"))
 		return nested_timeout();
 	if (argc == 3 && !strcmp(argv[1], "panic"))

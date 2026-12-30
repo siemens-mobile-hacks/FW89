@@ -68,6 +68,15 @@ def read_wav(path):
     return rate, x.reshape(-1, channels)
 
 
+def read_capture(path, failures, label):
+    """Record a silent output with no WAV as a failure and let independent checks run."""
+    try:
+        return read_wav(path)
+    except FileNotFoundError:
+        failures.append(f'{label}: no audio captured in {path.name}')
+        return None
+
+
 def write_wav(path, rate, samples):
     """Writes float samples, shape (frames,) or (frames, channels), as 16-bit PCM."""
     x = np.asarray(samples, dtype=np.float64)

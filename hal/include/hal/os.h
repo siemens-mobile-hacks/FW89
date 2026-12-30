@@ -14,9 +14,10 @@
 typedef void (*hal_irq_handler_t)(int irq, void *arg);
 typedef uint32_t hal_irqstate_t;
 
-#define HAL_IRQ_PRIO_MIN     1
-#define HAL_IRQ_PRIO_MAX     15
-#define HAL_IRQ_PRIO_DEFAULT 1
+#define HAL_IRQ_PRIO_MIN         1
+#define HAL_IRQ_PRIO_MAX         15
+#define HAL_IRQ_PRIO_DEFAULT     1
+#define HAL_IRQ_PRIO_LOW_LATENCY 7
 
 /* Returns 0, or a negative value if the source doesn't exist or the OS has no dispatch. */
 int hal_irq_attach(int irq, hal_irq_handler_t handler, void *arg);
