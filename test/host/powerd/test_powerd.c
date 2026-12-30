@@ -1541,7 +1541,7 @@ static void test_backlight_retry(uint32_t t0) {
 	}
 }
 
-/* The level shown while charging (D121, amendment), on the E71 tester's charge-only session of
+/* The level shown while charging (D121), on the E71 tester's charge-only session of
    2026-12-18 (dmesg.old.log 20:56:53-21:22:15, a row every 30 s: uptime s, duty, L mV). The gauge
    held 68 % for the 25 minutes, as the stock's does; the level shown rises from 68 into the high
    90s, never falls, stays below 100 until "full", and the gauge itself is unchanged. */

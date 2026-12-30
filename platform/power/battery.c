@@ -84,11 +84,8 @@ void power_calibration_parse(
 	}
 }
 
-static_assert(sizeof(struct power_battery_point) == sizeof(struct fw89_board_battery_point),
-        "battery point layout");
-
 void power_battery_profile(struct power_battery_profile *out) {
-	out->curve = (const struct power_battery_point *)fw89_board()->battery_curve;
+	out->curve = fw89_board()->battery_curve;
 	out->points = fw89_board()->battery_points;
 	out->cutoff_mv = fw89_board()->battery_cutoff_mv;
 	out->cutoff_floor_mv = fw89_board()->battery_cutoff_floor_mv;

@@ -6,6 +6,7 @@
 #include <stdarg.h>
 
 #include "powerd.c"
+#include "sampler.c"
 
 #include "../lib/check.h"
 

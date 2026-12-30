@@ -18,6 +18,7 @@
 
 #include "../dsp/stream.h"
 #include "eelite.h"
+#include "tick_samples.h"
 
 #define CALIBRATION_BLOCK 67u
 #define LIGHT_BLOCK       0x8Du
@@ -184,28 +185,11 @@ unsigned int power_battery_burst_low(int *mv) {
 	return n;
 }
 
+static int sample_mv(const struct hal_charge_sample *sample) {
+	return initialized ? power_battery_mv(sample->normal, sample->inverted, &cal) : -1;
+}
+
 unsigned int power_tick_samples(struct power_tick_sample *out, unsigned int max,
         unsigned int *lost) {
-	struct hal_charge_sample raw[8];
-	unsigned int n = 0;
-	if (lost)
-		*lost = 0;
-	while (n < max) {
-		unsigned int want = max - n < 8 ? max - n : 8, l = 0;
-		unsigned int got = hal_charge_tick_samples(raw, want, &l);
-		if (lost)
-			*lost += l;
-		for (unsigned int i = 0; i < got; i++, n++) {
-			out[n] = (struct power_tick_sample){.tick = raw[i].tick,
-			        .mv = raw[i].err < 0 || !initialized
-			                      ? -1
-			                      : power_battery_mv(raw[i].normal, raw[i].inverted, &cal),
-			        .pulse = raw[i].level,
-			        .burst = raw[i].burst,
-			        .since_off = raw[i].since_off};
-		}
-		if (got < want)
-			break;
-	}
-	return n;
+	return drain_tick_samples(out, max, lost, sample_mv);
 }

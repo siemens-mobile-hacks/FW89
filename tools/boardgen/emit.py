@@ -225,10 +225,7 @@ def board_h(image, root, *, diagnostic=False):
         '',
         '/* Battery gauge (doc/hw/battery.md facts 15-19): the idle curve from mV to used capacity',
         ' * in per mille, rising in mV; the battery is empty at the cut-off. */',
-        'struct fw89_board_battery_point {',
-        '\tuint16_t mv;',
-        '\tuint16_t used;',
-        '};',
+        'struct power_battery_point;',
         '',
         '/* Flash map (FW89\'s own, D8); region ids as in the image header (tools/fw89img/README.md).',
         ' * The image is linked for these, the same on every board in it; the rest of the map is',
@@ -471,7 +468,7 @@ def board_h(image, root, *, diagnostic=False):
         '\t\tuint16_t loaded_mv, loaded_max_mv, idle_min_mv, idle_max_mv;',
         '\t\tuint16_t drop[3][6], drop_low[3], drop_max[3];',
         '\t} battery_adapt;',
-        '\tconst struct fw89_board_battery_point *battery_curve;',
+        '\tconst struct power_battery_point *battery_curve;',
         '',
         '\t/* Charging as the stock does it (doc/hw/charging.md, D98): enabled once that stock is',
         '\t * decoded; how it writes CHARGE_CONTROL for a current code: the clear, then the set, or',
@@ -747,7 +744,7 @@ def _board_tables(image, board, p):
     lines.append(f'static const struct fw89_board_adc {p}_adc[] = {{')
     lines += [f'\t{{{ch}, {ADC_ENUM[kind]}, {r1}, {r2}, {value}}},'
               for ch, kind, r1, r2, value in board.adc]
-    lines += ['};', '', _array(f'static const struct fw89_board_battery_point {p}_battery[]',
+    lines += ['};', '', _array(f'static const struct power_battery_point {p}_battery[]',
                                [f'{{{mv}, {used}}}' for mv, used in board.battery['curve']])]
     lines += ['', f'static const struct fw89_board_region {p}_regions[] = {{']
     lines += [f'\t{{"{r.name}", 0x{r.id:02X}, {int(r.kind == "kept")}, 0x{r.start:08X}u, '
@@ -900,6 +897,12 @@ def board_c(image, root):
         '#include <stddef.h>',
         '',
         '#include "board.h"',
+        '',
+        '/* Compatible with platform/power.h. Board data also builds without the platform. */',
+        'struct power_battery_point {',
+        '\tuint16_t mv;',
+        '\tuint16_t used;',
+        '};',
         '',
     ]
     for board in image.boards:

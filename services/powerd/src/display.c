@@ -1,6 +1,5 @@
 /* SPDX-License-Identifier: MIT */
-/* The level shown while charging (core.h, doc/powerd.md "The level shown while charging"; D121
-   amendment), and what an end of the charge is worth ("Full, or only ended"). Nothing here
+/* The level shown while charging (core.h, doc/powerd.md "The level shown while charging"; D121), and what an end of the charge is worth ("Full, or only ended"). Nothing here
    feeds the charging. Pure. */
 #include "core.h"
 

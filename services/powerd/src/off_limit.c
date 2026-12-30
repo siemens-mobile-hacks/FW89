@@ -24,12 +24,6 @@ static struct {
 	pthread_mutex_t end; /* held by who does the last step, never unlocked */
 } O = {.end = PTHREAD_MUTEX_INITIALIZER};
 
-static uint32_t now_ms(void) {
-	struct timespec ts;
-	clock_gettime(CLOCK_MONOTONIC, &ts);
-	return (uint32_t)ts.tv_sec * 1000u + (uint32_t)(ts.tv_nsec / 1000000);
-}
-
 static void beat_all(void) {
 	const char *name;
 	uint32_t timeout, longest;
@@ -40,7 +34,7 @@ static void beat_all(void) {
 
 static void *limit(void *arg) {
 	(void)arg;
-	while ((int32_t)(now_ms() - atomic_load(&O.until)) < 0) {
+	while ((int32_t)(powerd_now_ms() - atomic_load(&O.until)) < 0) {
 		beat_all();
 		usleep(OFF_LIMIT_STEP_MS * 1000u);
 	}
@@ -63,7 +57,7 @@ void off_limit_start(uint32_t ms, void (*last)(void)) {
 }
 
 void off_limit_extend(void) {
-	atomic_store(&O.until, now_ms() + O.ms);
+	atomic_store(&O.until, powerd_now_ms() + O.ms);
 }
 
 void off_limit_last(void) {

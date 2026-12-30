@@ -1,12 +1,11 @@
 /* SPDX-License-Identifier: MIT */
 /*
  * SGOLD charging supervision (doc/powerd.md, "Charging supervision"; doc/hw/sgold-s66-charging.md):
- * the SGOLD stocks' battery process on charge.c's machine in the board's form, with powerd.c's
+ * the SGOLD stocks' battery process on charge.c's machine in the board's form, with the shared
  * sampler on the charging tick (D107). sgold_powerd.c's thread calls it; the sampler is its own
  * thread.
  */
 #include <errno.h>
-#include <pthread.h>
 #include <stdarg.h>
 #include <stdio.h>
 #include <string.h>
@@ -20,12 +19,12 @@
 #include <storaged/storaged.h>
 
 #include "core.h"
+#include "sampler.h"
 #include "fakes.h"
 #include "io.h"
 #include "sgold_charge.h"
 #include "sgold_gauge.h"
 
-#define SAMPLER_STACK  4096
 #define CHARGE_LOG_MAX 65536L
 
 static struct {
@@ -42,26 +41,6 @@ static struct {
 	unsigned charge_code;
 	uint8_t hist_state, hist_reason;
 } S = {.hist_state = 0xFF};
-
-/* The battery sampler, as powerd.c's (D107). */
-static struct {
-	pthread_mutex_t lock;
-	pthread_cond_t cv;
-	bool want;
-	uint32_t period_ms;
-	struct amc amc;
-	struct amc_health health;
-	bool have;
-} A = {.lock = PTHREAD_MUTEX_INITIALIZER,
-        .cv = PTHREAD_COND_INITIALIZER,
-        .health = {.q = CHARGE_Q_MAX, .period_ms = AMC_FAST_MS},
-        .period_ms = AMC_FAST_MS};
-
-static uint32_t now_ms(void) {
-	struct timespec ts;
-	clock_gettime(CLOCK_MONOTONIC, &ts);
-	return (uint32_t)ts.tv_sec * 1000u + (uint32_t)(ts.tv_nsec / 1000000);
-}
 
 __attribute__((format(printf, 1, 2))) static void charge_log(const char *fmt, ...) {
 	struct timespec ts;
@@ -81,7 +60,7 @@ __attribute__((format(printf, 1, 2))) static void charge_log(const char *fmt, ..
 static void charge_say(int mv, bool check) {
 	static uint8_t file_state;
 	static uint32_t file_last;
-	uint32_t now = now_ms();
+	uint32_t now = powerd_now_ms();
 	unsigned what = charge_report(&S.report, &S.chg, S.charge_ret, check, now);
 	char temp[12] = "-";
 	if (S.chg.last_dk >= 0)
@@ -137,81 +116,11 @@ static void output_apply(void) {
 		else
 			power_charge_pulse(on, off);
 	}
-	pthread_mutex_lock(&A.lock);
-	A.period_ms = charge_amc_period(&S.chg);
-	pthread_mutex_unlock(&A.lock);
+	sampler_period(charge_amc_period(&S.chg));
 }
 
-/* The end of each pass of the sampler, under A.lock. */
-static void sampler_passed(uint32_t now) {
-	amc_health(&A.health, A.period_ms, now);
-	if (amc_end(&A.amc, now) > 0) {
-		amc_health_cycle(&A.health, now);
-		A.have = true;
-	}
-}
-
-static void *sampler(void *arg) {
-	(void)arg;
-	uint32_t mask[(AMC_LAP + 31) / 32];
-	bool said = false;
-	amc_mask(mask);
-	for (;;) {
-		pthread_mutex_lock(&A.lock);
-		while (!A.want)
-			pthread_cond_wait(&A.cv, &A.lock);
-		amc_init(&A.amc, A.period_ms, now_ms());
-		amc_health_init(&A.health, A.period_ms, now_ms());
-		A.have = false;
-		pthread_mutex_unlock(&A.lock);
-		int ret = power_tick_start();
-		if (ret < 0) {
-			if (!said)
-				printf("powerd: charge tick failed %d\n", ret);
-			said = true;
-			usleep(CHARGE_TICK_MS * 1000u);
-			continue;
-		}
-		bool on = false;
-		power_tick_sampling(mask, AMC_LAP, false);
-		for (;;) {
-			power_tick_wait(on ? 50 : 20);
-			uint32_t now = now_ms();
-			struct power_tick_sample smp[16];
-			unsigned lost = 0, n = power_tick_samples(smp, 16, &lost);
-			pthread_mutex_lock(&A.lock);
-			bool want = A.want;
-			amc_rate(&A.amc, A.period_ms);
-			for (unsigned k = 0; k < n; k++)
-				amc_sample(&A.amc, smp[k].mv, smp[k].pulse, smp[k].burst,
-				        smp[k].since_off == UINT32_MAX
-				                ? CHARGE_REST_NONE
-				                : smp[k].since_off * CHARGE_OS_TICK_US / 1000u);
-			sampler_passed(now);
-			bool sampling = want && amc_sampling(&A.amc, now);
-			pthread_mutex_unlock(&A.lock);
-			if (sampling != on) {
-				on = sampling;
-				power_tick_sampling(mask, AMC_LAP, on);
-			}
-			if (!want)
-				break;
-		}
-		power_tick_sampling(mask, AMC_LAP, false);
-		power_tick_stop();
-	}
-	return NULL;
-}
-
-static void sampler_want(bool want) {
-	pthread_mutex_lock(&A.lock);
-	if (want && !A.want) { /* the last charger's readings don't count, whatever the thread does */
-		amc_health_init(&A.health, A.period_ms, now_ms());
-		A.have = false;
-	}
-	A.want = want;
-	pthread_cond_broadcast(&A.cv);
-	pthread_mutex_unlock(&A.lock);
+void sampler_failed(int error) {
+	printf("powerd: charge tick failed %d\n", error);
 }
 
 static void usb_supply(enum power_charger c) {
@@ -246,13 +155,13 @@ int sgold_charge_init(const struct fakes *fakes) {
 	printf("powerd: charging %s, charger %s, temperature %d (%s, code %d)\n",
 	        S.supported ? "on" : "off", power_charger_name(S.charger), tr == 0 ? t.dk : tr,
 	        power_temperature_status_name(power_temperature_status()), t.code);
-	int ret = powerd_thread("battery", POWERD_PRIORITY, SAMPLER_STACK, sampler);
+	int ret = sampler_start();
 	if (ret != 0)
 		return -ret;
 	usb_supply(S.charger);
 	sampler_want(S.charger != POWER_CHARGER_NONE);
 	if (charge_present(&S.chg, S.charger, S.supported)) {
-		S.next_charge = now_ms() + CHARGE_TICK_MS;
+		S.next_charge = powerd_now_ms() + CHARGE_TICK_MS;
 		output_apply();
 	}
 	if (!fakes->charger)
@@ -318,14 +227,7 @@ bool sgold_charge_poll(uint32_t now, int mv) {
 		return publish;
 	S.next_charge = now + CHARGE_TICK_MS;
 	struct charge_in in = {.dk = -1, .busy = S.busy};
-	pthread_mutex_lock(&A.lock);
-	in.q = amc_health(&A.health, A.period_ms, now);
-	in.cycles = A.health.cycles;
-	in.cycle = A.amc.last;
-	in.cycle.high = amc_take_high(&A.amc);
-	if (!A.have)
-		in.cycle.low = in.cycle.high = -1;
-	pthread_mutex_unlock(&A.lock);
+	sampler_read(&in, now);
 	int dk;
 	in.temp_ok = fakes_temperature(S.fakes, &dk);
 	if (in.temp_ok)
@@ -359,10 +261,8 @@ uint32_t sgold_charge_wait_ms(uint32_t now) {
 bool sgold_charge_low(int *mv) {
 	if (!policy_reads_cycle(S.charger, S.chg.state, S.chg.reason))
 		return false;
-	pthread_mutex_lock(&A.lock);
-	bool have = A.have;
-	int low = A.amc.last.low;
-	pthread_mutex_unlock(&A.lock);
+	int low;
+	bool have = sampler_low(&low);
 	if (have && low > 0)
 		*mv = low;
 	return have && low > 0;

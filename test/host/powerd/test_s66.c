@@ -64,7 +64,7 @@ static int read_off(int by, int true_code) {
 	return bat.mv;
 }
 
-static struct hal_charge_sample ticks[3];
+static struct hal_charge_sample ticks[10];
 static unsigned tick_n;
 
 unsigned int hal_charge_tick_samples(struct hal_charge_sample *out, unsigned int max,
@@ -72,7 +72,8 @@ unsigned int hal_charge_tick_samples(struct hal_charge_sample *out, unsigned int
 	unsigned int n = tick_n < max ? tick_n : max;
 	for (unsigned int i = 0; i < n; i++)
 		out[i] = ticks[i];
-	tick_n = 0;
+	tick_n -= n;
+	memmove(ticks, ticks + n, tick_n * sizeof(*ticks));
 	*lost = 1;
 	return n;
 }
@@ -229,6 +230,16 @@ int main(void) {
 	assert(power_tick_samples(smp, 4, &lost) == 3 && lost == 1);
 	assert(smp[0].mv == 3814 && smp[0].pulse && smp[0].tick == 7);
 	assert(smp[1].mv == -1 && smp[2].mv == -1 && smp[2].since_off == 2);
+
+	/* The shared reader drains at most eight per pass. Check the last partial batch too. */
+	struct power_tick_sample batch[10];
+	for (unsigned i = 0; i < 10; ++i)
+		ticks[i] = (struct hal_charge_sample){.tick = i, .normal = 3455, .burst = i == 8};
+	tick_n = 10;
+	assert(power_tick_samples(batch, 9, &lost) == 9 && lost == 2);
+	for (unsigned i = 0; i < 9; ++i)
+		assert(batch[i].tick == i && batch[i].mv == 3814 && batch[i].burst == (i == 8));
+	assert(power_tick_samples(batch, 1, NULL) == 1 && batch[0].tick == 9);
 
 	/* The image's table is used as built: tools/sgold/ntc.py checked its hash (D124). */
 	struct power_temperature t;
