@@ -971,6 +971,9 @@
 .bss libfw89_bluetooth.a audio.c.obj .bss.watcher 0x1a48 8
 .bss libfw89_bluetooth.a avrcp.c.obj .bss.media_send 0xbaab8 8
 .bss libfw89_bluetooth.a avrcp.c.obj .bss.volume_send 0xbaac0 8
+.bss libfw89_bluetooth.a inbox.c.obj .bss.discarded 0xe3c44 68
+.bss libfw89_bluetooth.a inbox.c.obj .bss.n_discarded 0xe3c3c 8
+.bss libfw89_bluetooth.a inbox.c.obj .bss.part_number 0xe3c34 8
 .bss libfw89_bluetooth.a link.c.obj .bss.command_at 0xb3304 8
 .bss libfw89_bluetooth.a link.c.obj .bss.command_waits 0xb330c 8
 .bss libfw89_bluetooth.a pan.c.obj .bss.p 0xb3318 3600
@@ -12043,7 +12046,8 @@
 .text libfw89_bluetooth.a inbox.c.obj .rodata.free_path.str1 0x1db0ac 28
 .text libfw89_bluetooth.a inbox.c.obj .rodata.inbox_request.str1 0x1e06a0 76
 .text libfw89_bluetooth.a inbox.c.obj .rodata.set_name.str1 0x1dad30 28
-.text libfw89_bluetooth.a inbox.c.obj .rodata.start_on.str1 0x4f40f0 56
+.text libfw89_bluetooth.a inbox.c.obj .rodata.start_on.str1 0x1e0284 84
+.text libfw89_bluetooth.a inbox.c.obj .text.discard_part 0x4dc194 140
 .text libfw89_bluetooth.a inbox.c.obj .text.drop 0x1d4a00 72
 .text libfw89_bluetooth.a inbox.c.obj .text.free_path 0x1dad4c 136
 .text libfw89_bluetooth.a inbox.c.obj .text.inbox_close 0x1db140 28
@@ -12051,9 +12055,10 @@
 .text libfw89_bluetooth.a inbox.c.obj .text.inbox_poll 0x1db120 32
 .text libfw89_bluetooth.a inbox.c.obj .text.inbox_request 0x2287cc 716
 .text libfw89_bluetooth.a inbox.c.obj .text.inbox_reset 0x1db110 16
+.text libfw89_bluetooth.a inbox.c.obj .text.same_mount.part 0x1e02d8 56
 .text libfw89_bluetooth.a inbox.c.obj .text.session 0x1dad0c 36
 .text libfw89_bluetooth.a inbox.c.obj .text.set_name 0x1dfcf8 276
-.text libfw89_bluetooth.a inbox.c.obj .text.start_on 0x1e0284 260
+.text libfw89_bluetooth.a inbox.c.obj .text.start_on 0x4dc000 404
 .text libfw89_bluetooth.a link.c.obj .rodata 0x34f188 20
 .text libfw89_bluetooth.a link.c.obj .rodata.bt_link_run.str1 0x345a78 188
 .text libfw89_bluetooth.a link.c.obj .rodata.drop_speaker_packet.str1 0x4907c0 84
