@@ -96,7 +96,7 @@ python3 tools/fw89.py build --board sgold2-132x176  # the S75, S68, C81 image:
 python3 tools/fw89.py build --board s75      # the same image, by one of its phones
 python3 tools/fw89.py build                          # every image (--board is repeatable)
 python3 tools/fw89.py build firmware            # sets of images, several at once: firmware, ram, bringup, all
-python3 tools/fw89.py build --board el71 --config nsh   # NuttX's NSH image: build/el71/nuttx-nsh.img
+python3 tools/fw89.py build --board el71 --config nsh   # NuttX's NSH image: build/el71-nsh/nuttx-nsh.img
 python3 tools/fw89.py flash --board el71             # build/el71/flash.bin from $FW89_FULLFLASH_EL71
 python3 tools/fw89.py run --board el71 --seconds 20  # build, flash, boot, print the serial console
 python3 tools/fw89.py run --board s75 --sdcard tmp/card/card  # with a memory card: a directory or FAT image

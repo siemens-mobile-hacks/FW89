@@ -16,8 +16,9 @@ python3 test/emu/settings_test.py --board el71 --no-build             # one test
 CHECK_TESTS="settings idle" CHECK_BOARDS=el71 scripts/check.sh build emu   # or through check.sh
 ```
 
-The full check, `CHECK_FULL=1 scripts/check.sh`, runs once per finished branch, merged with current main, and before a
-release; who runs it is in [../AGENTS.md](../AGENTS.md). Rerun only its failed tests
+The coordinator runs `CHECK_FULL=1 scripts/check.sh` once per finished branch merged with current main.
+Before a release, run `CHECK_FULL=all scripts/check.sh` to include SGOLD phones
+([ground rules](../AGENTS.md)). Rerun only the failed tests
 (`CHECK_TESTS="…" CHECK_BOARDS="…" scripts/check.sh build emu`) until they pass. Screenshot goldens
 of an intended change are regenerated once, at the end of the work (`--update-goldens` of the tests
 involved). After the merge
@@ -36,8 +37,8 @@ CHECK_JOBS=1 scripts/check.sh  # one job at a time, in table order (for debuggin
 | Level | What runs | On |
 |---|---|---|
 | `scripts/check.sh` | one start of every phone (`test/emu/phone_smoke.py`, a minute for all twenty once the images are built): the right board and panel, the idle screen, every key and side key, the light's levels, the battery's level, the vibrator, a sound, the menu, an application opened and closed, `/data`, no watchdog gap and the switch-off | every phone |
-| `CHECK_FULL=1 scripts/check.sh` | that and every test of the five main phones: **the full check, before a release and before a merge** | el71, e71, s75, s68, c81 |
-| `CHECK_FULL=all scripts/check.sh` | that and the `sgold-*` tests, the other tests that otherwise only run when named, and every phone. A test written for other phones doesn't run on a phone; the summary counts these per phone | every phone |
+| `CHECK_FULL=1 scripts/check.sh` | that and every test of the five main phones: **the full check before a merge** | el71, e71, s75, s68, c81 |
+| `CHECK_FULL=all scripts/check.sh` | **the release check** including the `sgold-*` tests, the other tests that otherwise only run when named, and every phone. A test written for other phones doesn't run on a phone; the summary counts these per phone | every phone |
 
 The tests of the virtual Bluetooth radio need BlueZ's `btvirt`; the full levels find or build it
 ([bluetooth.md](bluetooth.md)), and list the tests as SKIP with the reason where that fails.
