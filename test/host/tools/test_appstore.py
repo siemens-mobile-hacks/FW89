@@ -198,10 +198,12 @@ class AppStore(unittest.TestCase):
             ['--flashed-to', hex(flashed_to)] if flashed_to is not None else []) + (
             ['--late'] if late else []) + (['--fixed'] if fixed else []) + (
             ['--app-abi', str(app_abi)] if app_abi is not None else []) + ([] if blank else ['--no-blank'])
-        cmd = ([self.host] if host else ['qemu-arm', '-cpu', 'arm926', self.arm]) + opts + [image]
+        # Relative fixture paths fit in the semihosting command line under a long TMPDIR.
+        cmd = [self.host] if host else ['qemu-arm', '-cpu', 'arm926', self.arm.name]
         script = Path(str(image) + '.cmds')
         script.write_text(' '.join(str(a) for a in args) + '\n')
-        return run(*cmd, f'@{script}', check=False)
+        return run(*cmd, *opts, image.relative_to(self.tmp), f'@{script.relative_to(self.tmp)}',
+                   cwd=self.tmp, check=False)
 
     def ok(self, image, *args, **kw):
         p = self.store(image, *args, **kw)
