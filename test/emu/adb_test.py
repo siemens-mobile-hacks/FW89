@@ -371,7 +371,9 @@ def main():
             for suffix in ('upd89', 'pkg89', 'bin'):
                 (folder / f'bad.{suffix}').write_bytes(b'bad')
             shutil.copy(ROOT / 'build/sgold/packages/ssh.pkg89', folder)
-            for folder in range(8):
+            # At 208 MHz the listing must still be active after the USB
+            # dialog opens, the serial poll and the Down key release.
+            for folder in range(16):
                 path = tree / str(folder)
                 path.mkdir()
                 for i in range(250):
