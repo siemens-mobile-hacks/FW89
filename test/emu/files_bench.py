@@ -58,7 +58,7 @@ OPEN = {
 }
 # The folder's screen below the status bar; --record prints a board's.
 SCREENS = {
-    's66': 'f94548cc7043c7bc95ba966f518b8c45186753ae7b376f3a90c1b34953c96f98',
+    's66': '4d1c11206435652e2d8dc0f57c09f07f1accf251dd8cda783d4008b1868dfd7f',
     'el71': '6f2cf4788a692cf09b338a7dd2d0fc071e9900431dcceb135781eb3734d0fd51',
     's75': 'f80d3133e09d3f1d65236cc384ad6364596ca7e5da32ee89342128d0e5ab8c19',
 }
