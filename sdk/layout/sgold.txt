@@ -10553,7 +10553,7 @@
 .text libfw89_app_market.a fetch.c.obj .text.set_state 0x2f9b74 32
 .text libfw89_app_market.a market.c.obj .rodata 0x34ed44 36
 .text libfw89_app_market.a market.c.obj .rodata.actions 0x247e4c 20
-.text libfw89_app_market.a market.c.obj .rodata.browse.str1 0x4cecf0 92
+.text libfw89_app_market.a market.c.obj .rodata.browse.str1 0x4bc000 104
 .text libfw89_app_market.a market.c.obj .rodata.channel_build.str1 0x2f94b0 20
 .text libfw89_app_market.a market.c.obj .rodata.channel_row.str1 0x2f8770 20
 .text libfw89_app_market.a market.c.obj .rodata.channel_select.str1 0x20fd6c 32

@@ -5090,6 +5090,7 @@
 .text far call fw89_fs_space 0x2005a8 8
 .text far call fw89_has_card_slot 0x200100 8
 .text far call fw89_idle_get 0x201968 8
+.text far call fw89_lang 0x201c60 8
 .text far call fw89_list 0x2000e0 8
 .text far call fw89_list_digits 0x200138 8
 .text far call fw89_list_focus 0x200c98 8
@@ -10752,7 +10753,7 @@
 .text libfw89_app_market.a market.c.obj .rodata 0x3d00bc 36
 .text libfw89_app_market.a market.c.obj .rodata.actions 0x4c4978 20
 .text libfw89_app_market.a market.c.obj .rodata.bases 0x5f0db0 12
-.text libfw89_app_market.a market.c.obj .rodata.browse.str1 0x61431c 92
+.text libfw89_app_market.a market.c.obj .rodata.browse.str1 0x5f2d08 100
 .text libfw89_app_market.a market.c.obj .rodata.channel_build.str1 0x3b3d04 20
 .text libfw89_app_market.a market.c.obj .rodata.channel_select.str1 0x3e3168 52
 .text libfw89_app_market.a market.c.obj .rodata.channels 0x3d00a4 24
