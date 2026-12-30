@@ -382,6 +382,11 @@ static void parse_headers(struct fetch_result *res, char *buf, size_t header_len
 				if (iequals(line, name_n, "content-length")) {
 					res->content_length = strtoul(value, NULL, 10);
 					res->has_length = *value >= '0' && *value <= '9';
+				} else if (iequals(line, name_n, "content-encoding")) {
+					if (!strcasecmp(value, "gzip") && !res->gzip)
+						res->gzip = true;
+					else if (strcasecmp(value, "identity"))
+						res->unsupported_encoding = true;
 				} else if (iequals(line, name_n, "transfer-encoding")) {
 					if (ifind(value, "chunked"))
 						res->chunked = true;
@@ -648,6 +653,10 @@ static void *run(void *arg) {
 	pthread_mutex_lock(&f->lock);
 	f->p.total = !f->sink.write && res->content_length > FETCH_MAX ? 0 : res->content_length;
 	pthread_mutex_unlock(&f->lock);
+	if (res->unsupported_encoding || (f->sink.write && res->gzip)) {
+		err = -EBADMSG;
+		goto out;
+	}
 	if (f->sink.write) {
 		err = stream_body(f, fd, buf, cap, header_len, len, &last);
 		goto out;
@@ -697,7 +706,7 @@ static void *run(void *arg) {
 	} else {
 		res->incomplete = !res->no_body && !res->truncated && res->len < res->content_length;
 	}
-	if (res->len >= FETCH_MAX) {
+	if (res->len > FETCH_MAX) {
 		res->len = FETCH_MAX;
 		res->truncated = true;
 	}
@@ -707,6 +716,11 @@ static void *run(void *arg) {
 	}
 	memmove(buf, buf + header_len, res->len);
 	buf[res->len] = '\0';
+	if (res->gzip && !res->no_body) {
+		err = res->incomplete || res->truncated ? -EBADMSG : fetch_gunzip(&buf, &res->len);
+		if (err)
+			goto out;
+	}
 	res->body = buf;
 	buf = NULL;
 out:
@@ -772,10 +786,10 @@ static fetch *launch(
 		        "Host: %s%s%s\r\n"
 		        "User-Agent: FW89/0.1\r\n"
 		        "Accept: text/html, text/plain;q=0.9, */*;q=0.5\r\n"
-		        "Accept-Encoding: identity\r\n"
+		        "Accept-Encoding: %s\r\n"
 		        "Connection: close\r\n"
 		        "\r\n",
-		        u->path, u->host, u->port[0] ? ":" : "", u->port);
+		        u->path, u->host, u->port[0] ? ":" : "", u->port, sink ? "identity" : "gzip");
 	pthread_mutex_init(&f->lock, NULL);
 	pthread_attr_init(&attr);
 	pthread_attr_setstacksize(&attr, FETCH_STACK_SIZE);

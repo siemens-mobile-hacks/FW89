@@ -1,0 +1,166 @@
+# System updates
+
+The Store has three choices for the stable channel.
+
+* **Update system** checks the stable firmware and all managed applications. The
+  confirmation includes the transfer total, component count, removals and restart.
+  If the apps cannot fit, the Store checks a firmware-only offer separately.
+* **Firmware only** checks the existing modules against the target export table and SDK,
+  including any space needed to relink them. It leaves app updates for another time.
+* **Update apps** uses the installed firmware. If an update needs a newer SDK, the
+  Store offers a system update with explicit firmware consent. App-only installs stay
+  in the current boot.
+
+Testing has a separate system feed. History, one-offs and local installs
+remain manual. Their files do not grant permission to retire managed apps.
+
+## Installation choices
+
+Select **Options** after reviewing the update.
+
+* **Install directly** keeps the firmware archive in RAM and streams compressed
+  app packages straight to flash. If RAM is insufficient, choose the disk option.
+* **Download, then install** checks the combined space for all required files,
+  preferring a mounted card and then internal storage. It downloads the firmware
+  and verifies every required package before starting the firmware installer or
+  changing the apps area. Keep the card inserted through the restart. The phone
+  checks saved packages again before installing them and deletes them on success.
+  Temporary packages live in `/card/Downloads/.fw89-update` or
+  `/data/fw89var/updates/packages`.
+
+With a firmware change the phone restarts once. The new core relinks surviving
+apps and defers obsolete records identified by their installed sequence and
+body CRC. An app that still needs relinking cannot run until the Store finishes
+or the phone successfully relinks it. **Stop automatic retry** attempts that
+relink immediately. If there is too little room for a second copy of an old
+app, free space or finish updating to use it again.
+
+## Publishing a release
+
+Keep the three platforms `sgold`, `sgold2-132x176` and `sgold2-240x320`.
+Each phone checks its own flash map. A clean flasher kit build writes four
+kinds of Store input in each platform directory.
+
+* The core-only `.upd89` still works on its own.
+* A sibling `.release.json` lists the core size and SHA-256, revision, SDK, every default
+  module and resource group, migration rules and the digest of the target export table. Include
+  unchanged apps so the phone can update from any previous release.
+* A sibling `.exports.json` contains SDK structure versions and the public
+  and internal exports. The Store checks its digest against the manifest.
+* `packages/<sha256>.pkg89` contains one ordinary [SDK package](../sdk/guide.md#packages)
+  per bundle. Use the same file for the app catalog. Keep the optional offline
+  collection for cable installs if desired.
+
+Place the core and both JSON files together in the Store's dated stable or testing folder.
+Merge package files into the shared `uploads/packages/` directory. Upload each
+hash once across all platforms and dates. The publisher also looks in the
+release's `packages/` and its existing public pool. It checks the core, package
+hashes, binary metadata and checksum tables, sets the channel and publishes
+`/v1/PLATFORM/CHANNEL/release.json` and immutable copies at
+`/files/<sha256>.json` and `/files/<sha256>.exports.json`. Keep the files for retries.
+Each JSON document is limited to 64 KiB after HTTP decoding. The SHA-256 covers
+the decoded file, including the final newline. The client requests the exports
+only to check an update to a different firmware revision.
+
+The release contains `format` (`FW89/2`), `platform`, `channel` (null in the kit),
+`commit`, `sdk`, `firmware`, `packages` and `migrations`. Package entries group all
+parts of one archive, so sizes and hashes appear once per download. Migration
+pairs give the old and new IDs, with null for a retirement. Export rows contain
+a name, physical address, structure mask and optional console address. Addresses
+and masks are strings to preserve the full integer range.
+
+Package and manifest digests detect corruption and pin retries. **The configured Store
+is trusted to supply firmware and executable code.** Use a trusted HTTPS endpoint.
+There is no separate signature or rollback counter. Publishing a new manifest with
+the same core revision updates only the apps.
+
+The builder writes `build/PLATFORM/sdk/contracts.json` for the maintainer. Save a
+copy per published platform. To compare the current SDK with a saved snapshot,
+run the following command before publication.
+
+```sh
+python3 tools/appstore/release.py build/sgold path/FW89-REV_SGOLD.upd89 \
+  --previous archive/sgold/contracts.json
+```
+
+## Ownership and retirement
+
+The build's packages.txt is the complete default set for each platform. The
+factory image and release builder use the same host linker. Each managed record
+has a receipt derived from its input, independent of its linked address.
+Reinstalling a file locally does not bestow managed ownership. Uninstalling a
+managed package records its name in `fw89var/updates/omitted` after success.
+Explicit installation clears that name. A subsequent update respects
+that choice and propagates it to replacement IDs. User data lives outside the
+records being retired.
+
+Record each change once in [updates.toml](../tools/appstore/updates.toml). Keep
+the history. For example, retiring `oldcalc` and replacing `reader` with `viewer`
+uses the following entries.
+
+```toml
+[retired]
+packages = ["oldcalc"]
+
+[replacements]
+reader = "viewer"
+```
+
+Chains resolve to the final ID. A cycle, reuse of a retired ID or an absent
+replacement fails generation. Omission of an entire bundle leaves it installed.
+A changed bundle can shed obsolete parts. A shared library in use stays installed.
+Updates preserve unrelated packages, local overrides and newer versions. Rules
+operate on package IDs. They do not rewrite application data or shortcuts.
+
+## Space and recovery
+
+The Store downloads the inventory first. Before any payload request it simulates
+record slots, writable runs, erase blocks, RAM windows, moves and relinks on the
+actual layout. It can reclaim approved managed records when keeping both copies
+would exceed capacity. User packages remain protected. No fixed allowance is held
+back. Firmware-only gets its own check. The selected storage mode is checked before a payload GET.
+
+The Store saves the approved manifest in `/data/fw89var/updates/release.json`.
+The separate `pending` record contains its digest, channel, update mode, storage
+choice and the identities of records to skip during startup relinking. A combined
+update saves consent after verifying downloads and before reboot. An apps-only
+update saves it before requesting packages. On restart the Store verifies the
+local manifest against the approved digest. A missing or damaged copy can only
+be replaced from the immutable URL for that digest. Direct installation also
+allows this fallback when only the small consent record fits.
+
+The separate `omitted` file stores package IDs as NUL-terminated names
+and an extra zero. Both binary records have a CRC-32 prefix and use the existing
+temporary file and rename mechanism. Neither consumes space in the apps area.
+
+Each changed bundle needs one GET from `/files/<sha256>.pkg89`. The manifest pins
+the hash of the manifest and checksums together. The phone inflates one 32 KiB
+window at a time, checks each block before use and verifies the complete ZIP
+digest. It resolves imports and relocates code to physical flash during the
+write. It skips matching records inside a changed package. Direct installation needs no card or temporary
+package file.
+
+For a managed replacement the planner first tries the existing address, including
+growth into adjacent space. It accounts for every erase block that could change
+and for moving any neighbours out of those blocks. If that layout cannot fit,
+it tries a separate copy and then early reclamation of approved records. It can
+also try the largest independent single-record package first. If these attempts
+fail the Store refuses the app update before requesting any packages.
+
+An in-place write uses one erase block of working RAM plus four bytes for
+relocations that cross a boundary. The writer compares the relocated bytes
+against flash. It skips identical blocks and writes the new header and commit
+after verification. The package checksums cover the incoming bytes before
+relocation, so a changed package still needs a complete download.
+
+With a separate allocation the old copy normally survives until the new one
+commits. In-place updates mark the old record dead just before the first erase.
+Early reclamation can also remove old records after the first verified input
+block. An interruption can then leave an app temporarily unavailable. After a
+reboot the phone checks for an approved update after 12 seconds. It waits for
+the Store job and an idle home or Store screen, checking again every five
+seconds while busy. It retries unfinished app updates at one-minute intervals.
+The planner compares receipts again and restarts an incomplete package.
+Success clears pending consent and cached update files. Preferences survive. **Stop automatic retry** clears consent if the
+user wants to select a fresh plan. Completed changes stay installed. The
+firmware flash operation has its own [power-loss limits](updates.md).

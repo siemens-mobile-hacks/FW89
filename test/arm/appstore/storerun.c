@@ -550,7 +550,9 @@ static int command(struct appstore *s, int argc, char **argv) {
 		}
 		memset(&s->work, 0, sizeof(s->work));
 		g_progress = (struct progress){.step = -1};
-		ret = appstore_install(s, elf, len, argc >= 3 ? argv[2] : NULL, why, sizeof(why));
+		ret = argc >= 3 && len >= 12 && !memcmp((uint8_t *)elf + 4, "FW89APP3", 8)
+		              ? appstore_binary(s, elf, len, argv[2])
+		              : appstore_install(s, elf, len, argc >= 3 ? argv[2] : NULL, why, sizeof(why));
 		free(elf);
 		printf("install %d: %s\n", ret, why);
 		printf("progress calls %u erased %lu of %lu programmed %lu of %lu steps %s%s\n",

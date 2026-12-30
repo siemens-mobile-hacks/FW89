@@ -5,7 +5,7 @@
  * colours resolve to is 7cmOS's behaviour; tools/ui/theme_model.py is the same in Python.
  */
 #define UI_THEME_TABLES
-#include "ui/json.h"
+#include <text/json.h>
 #include "ui/scheme.h"
 
 #include <errno.h>

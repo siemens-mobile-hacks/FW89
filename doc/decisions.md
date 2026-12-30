@@ -204,6 +204,20 @@ packages and layout. The firmware set builds each shared target once. RAM boot, 
 bring-up shells remain distinct targets with their own memory and flash safety limits.
 See [development](development.md#firmware-configuration) and [ADB](adb.md).
 
+### D221. One inventory coordinates firmware and application updates
+
+The Store checks the entire release against the installed records before downloading
+payloads. The JSON inventory pins a separate export table needed only when the
+core changes. Buffered HTTP responses can use gzip. The phone caches the approved
+inventory by digest across the restart and defers relinking the old records it
+will replace. The user can stream the packages or download and verify all of them
+on disk before installation. The core keeps its own updater. Packages use the existing
+apps area and use the linker's relocation streams at the final flash location. One
+SDK number covers public and internal exports. Application versions remain independent.
+The installer records consent and intentional uninstalls separately in
+`fw89var/updates`. Compressed ZIP packages include a block checksum table and
+prelinked `.bin` modules. The Store checks each block before it reaches flash. See [system updates](system-updates.md).
+
 ### D95. Every flash image answers the bootcore's service hook
 
 The bootcore starts a flasher's loader only when the firmware in the slot returns the phone's boot

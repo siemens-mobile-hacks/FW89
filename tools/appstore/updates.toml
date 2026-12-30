@@ -1,0 +1,7 @@
+# SPDX-License-Identifier: MIT
+# packages.txt in each build is the default set. Keep these rules cumulative.
+[retired]
+packages = []
+
+[replacements]
+# old_package = "new_package"

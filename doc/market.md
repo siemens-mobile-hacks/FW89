@@ -11,7 +11,10 @@ even when there are no matches. Choose a result to see its version, download siz
 description. Options includes screenshots when available. Pictures opens a
 preview on demand.
 
-**System updates** has the latest stable and testing releases, each channel's
+**System updates** offers [Update system, Firmware only and Update apps](system-updates.md).
+The Store checks space before requesting any payloads. It streams changed default
+packages straight to flash and can reopen after reboot to finish an approved update.
+The manual lists have the latest stable and testing releases, each channel's
 history and a list of one-off builds. A different Git revision can be older.
 Check the release and version before installing. A release can offer a
 matching bundle of apps as a separate package under Options. The details
@@ -46,6 +49,10 @@ is optional. The ZIP is limited to 2 MiB. Cancel stops packing or transmission.
 Once the server has received the body, cancelling cannot recall it.
 
 ## Downloads
+
+For [system updates](system-updates.md), open **Options** to choose **Install
+directly** or **Download, then install**. The following choices apply to
+individual catalog downloads and manual firmware installs.
 
 - **Download only** keeps a file in Downloads with its name, version and a
   digest prefix. Open it later in Files. Saving again to the same destination
@@ -84,6 +91,10 @@ SDK's TLS client ([browser.md](browser.md#https-the-sdks-tls-client-sdksrctlsc-f
 The server project is fw89-store-backend. The service uses schema 1. The paths
 below are relative to the configured store's base URL, with any prefix preserved.
 
+- GET `/v1/PLATFORM/CHANNEL/release.json` returns the complete update inventory.
+  The target export table at `/files/<sha256>.exports.json` is fetched for a firmware change.
+  A retry uses the approved local copy or `/files/<sha256>.json` with its pinned hash.
+  The core and changed package files use the same download paths as manual installs.
 - POST `/v1/logs` sends the ZIP as the request body with `Content-Type: application/zip`
   and a fixed Content-Length. Entries start with `logs/`. The server returns HTTP 200
   after storing the archive privately. The client does not follow redirects or retry.
@@ -97,8 +108,7 @@ below are relative to the configured store's base URL, with any prefix preserved
 - GET `/v1/PLATFORM/{stable,testing}/{latest,history}.json` and
   `/v1/PLATFORM/one-offs.json` return updates. PLATFORM is sgold2-240x320
   for E71 and EL71, sgold2-132x176 for S75, S68 and C81, and sgold for SGOLD.
-  The backend currently publishes firmware feeds for SGOLD2 only. Its app catalog
-  supports all three platforms. The store checks both
+  The store checks both
   the build and the model list. The updater also checks the actual image.
 - JSON responses must fit the client's 64 KiB buffer. The client
   reads up to eight screenshot links per entry. Archive and image requests
@@ -131,7 +141,10 @@ allowed include there):
   of the handshake or of the certificate ends the fetch with the TLS client's reason
   (`tls_error`, `tls_text` in the result).
 - A download request is `GET path HTTP/1.1`, `Host`, `User-Agent: FW89/0.1`, an `Accept` for
-  text, `Accept-Encoding: identity`, `Connection: close`.
+  text and `Connection: close`. Buffered GETs advertise `Accept-Encoding: gzip`
+  and also accept plain responses. After HTTP dechunking, the client checks
+  the gzip member, CRC and decoded length within 64 KiB. Fixed-size binary
+  downloads request `identity` and reject additional content encodings.
 - The answer: the status line and headers up to 4 KiB (Content-Length, Transfer-Encoding:
   chunked, Location, Content-Type); the body to Content-Length, chunked, or to the end of the
   connection, whichever comes first (a server may keep it open); at most 64 KiB (`FETCH_MAX`, `truncated` says so). A connection that ends before

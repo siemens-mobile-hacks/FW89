@@ -8,10 +8,10 @@
  * exports and names. Writing one is: header, body, read back and checked, then the commit word;
  * a record without it is garbage. Removing one is its dead word. Among live records of one name
  * the highest sequence number wins, so a power cut at any write leaves either the old module or
- * the new one. Records never change otherwise: a module that must move (compaction) or relink
- * (a core or library update) is written again as a fresh copy, from its own bytes and its
- * relocation list (each relocation with its original addend), and the old copy is then marked
- * dead.
+ * the new one for a separate allocation. An in-place replacement marks the old record dead
+ * before its first erase and can require a retry after a power cut. A move or relink
+ * writes a fresh copy from the installed bytes and their relocation list (each relocation
+ * with its original addend), and the old copy is then marked dead.
  *
  * The apps file a PC writes may cover only the lower part of the area (appstore_flash.flashed_to):
  * records above it then stay, with higher sequence numbers than the file's. So the file has a stamp
@@ -89,7 +89,8 @@ struct appstore_module {
 	uint32_t addr, size; /* the record */
 	uint32_t seq, stamp;
 	uint8_t kind, state;
-	bool thumb_entry;
+	bool thumb_entry, managed;
+	uint8_t receipt[16];
 	const char *name, *version, *bundle;
 	const char *manifest; /* NUL-separated key=value, manifest_len bytes */
 	uint32_t manifest_len;
@@ -151,6 +152,8 @@ struct appstore_emit_cache {
 };
 
 struct appstore_env {
+	uint8_t receipt[16];
+	bool managed; /* Factory image builder only. */
 	void *ctx;
 	const char *core_version; /* "0.44" */
 	uint32_t core_id;         /* APPSTORE_CORE; with another, every module is linked again */
@@ -178,9 +181,10 @@ struct appstore_env {
 	void (*progress)(void *ctx, const struct appstore_work *w);
 	/* At the start of each of an install's steps (enum appstore_step). May be NULL. */
 	void (*step)(void *ctx, int step);
-	/* appstore_mount: whether the record at ADDR was found whole before (appstore_module's addr, seq
-	 * and body_crc of a mounted store) and nothing was erased since: its body isn't summed again. A
-	 * power cut in an erase can bring a removed record back, damaged. May be NULL: all are summed. */
+	/* appstore_mount: whether the record at ADDR was found whole before (appstore_module's addr,
+	 * seq and body_crc of a mounted store) and nothing was erased since: its body isn't summed
+	 * again. A power cut in an erase can bring a removed record back, damaged. May be NULL: all are
+	 * summed. */
 	bool (*known)(void *ctx, uint32_t addr, uint32_t seq, uint32_t body_crc);
 	/* Before each erase: what KNOWN goes by is no longer true. May be NULL. */
 	void (*erasing)(void *ctx);
@@ -248,9 +252,10 @@ int appstore_install(struct appstore *s, const void *elf, size_t len, const char
         char *why, size_t why_len);
 
 /* The N packages in BUNDLES are about to be installed again, the first one next: an install that
- * finds no free run of pages may remove the copies they have now, all at once, instead of keeping each
- * until its new one is written. BUNDLES stays the caller's; N 0 ends it. */
-void appstore_replacing(struct appstore *s, const char (*bundles)[APPSTORE_NAME_MAX + 1], unsigned n);
+ * finds no free run of pages may remove the copies they have now, all at once, instead of keeping
+ * each until its new one is written. BUNDLES stays the caller's; N 0 ends it. */
+void appstore_replacing(
+        struct appstore *s, const char (*bundles)[APPSTORE_NAME_MAX + 1], unsigned n);
 
 /* A bundle's resources: COUNT files, NAMES[i] with LENS[i] bytes at DATA[i]. COUNT 0 removes
  * its resources. The same files again write nothing. */
@@ -280,6 +285,7 @@ int appstore_uninstall_package(struct appstore *s, const char *bundle, char *why
 
 /* Relinks every stale module now (a fresh copy each). 0 or the first error. */
 int appstore_relink(struct appstore *s);
+int appstore_relink_except(struct appstore *s, const bool *skip);
 /* Stale modules, which appstore_relink would link again, and their records' bytes in BYTES. */
 unsigned appstore_stale(const struct appstore *s, uint32_t *bytes);
 
@@ -362,8 +368,9 @@ struct appstore_pkg {
 	char bundle[APPSTORE_NAME_MAX + 1], version[16];
 	unsigned nmod, nfile;
 	char mod[APPSTORE_PKG_MODULES][APPSTORE_NAME_MAX + 1];
-	const char *ext[APPSTORE_PKG_MODULES]; /* each module's appstore_extension */
-	struct appstore_elf elf[APPSTORE_PKG_MODULES];
+	struct appstore_bin {
+		uint32_t addr, seq, size;
+	} bin[APPSTORE_PKG_MODULES];
 	uint32_t res_addr, res_seq;
 	/* Per member (the manifest, the modules, the files): its CRC, the bytes it sums, its header. */
 	uint32_t crc[APPSTORE_PKG_MODULES + APPSTORE_PKG_FILES + 1];
@@ -396,3 +403,22 @@ uint32_t appstore_pkg_read(struct appstore *s, struct appstore_pkg *p, uint32_t 
  * or a relink gives the same bytes, an update other ones). */
 bool appstore_elf_check(const struct appstore *s, const struct appstore_elf *e, const char *name);
 bool appstore_pkg_check(const struct appstore *s, const struct appstore_pkg *p);
+
+/* Prelinked package input. read supplies exactly len checked bytes, or a
+ * negative errno. A final zero-length read checks the end of the stream. */
+typedef int appstore_read(void *ctx, void *dst, uint32_t len);
+struct appstore_part {
+	bool managed;
+	char name[32], bundle[32], version[16];
+	uint32_t kind, size, hot, data, meta;
+	uint32_t replace_at; /* physical address chosen by release_space, zero for fresh allocation */
+	uint8_t receipt[16];
+};
+int appstore_stream(
+        struct appstore *s, const struct appstore_part *part, appstore_read *read, void *ctx);
+
+int appstore_binary(struct appstore *s, const void *bin, size_t len, const char *bundle);
+int appstore_bin_info(const void *bin, size_t len, struct appstore_part *p, const char **manifest,
+        uint32_t *mlen);
+int appstore_stream_files(struct appstore *s, const struct appstore_part *part, unsigned count,
+        const char *const names[], const uint32_t lens[], appstore_read *read, void *ctx);

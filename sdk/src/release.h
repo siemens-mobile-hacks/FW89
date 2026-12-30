@@ -1,0 +1,26 @@
+/* SPDX-License-Identifier: MIT */
+#pragma once
+#include <appstore/release.h>
+#include <fw89/system/release.h>
+
+struct fw89_release {
+	struct release r;
+	char *body, *original, *exports;
+	size_t len;
+	struct url endpoint;
+	char commit[16];
+	void (*received)(unsigned bytes);
+};
+void sdk_clear_packages(unsigned storage);
+size_t sdk_consent_size(void);
+void sdk_clear_manifest(void);
+int sdk_cache_manifest(const struct fw89_release *u);
+int sdk_cached_body(char **body, size_t *len);
+bool sdk_deferred(const struct appstore *s, bool *skip);
+int sdk_release_parse(struct release *r, char *body, size_t len, bool exports);
+int sdk_release_check(struct fw89_release *update, unsigned mode);
+int sdk_release_apply(struct appstore *s, struct fw89_release *update);
+int sdk_state_load(struct release_state *state);
+int sdk_pending(const struct release *r, bool probe);
+int sdk_preference(const char *bundle, bool omit);
+unsigned sdk_release_workspace(void);

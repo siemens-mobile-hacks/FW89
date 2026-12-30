@@ -1270,7 +1270,7 @@ def sgold_apps(image, packages):
     data = bytearray(b'\xff' * size)
     if packages:
         print(appstore.install(data, start, [(start, size, block, False)], core,
-                               [Path(p).resolve() for p in packages]), end='')
+                               [Path(p).resolve() for p in packages], managed=True), end='')
     return bytes(data)
 
 
@@ -1291,7 +1291,7 @@ def sgold_apps_b(image, packages, first):
     core = appstore.core_description(image.with_suffix('.elf'), f'{version[1]}.{version[2]}')
     data = bytearray(b'\xff' * (hi - lo))
     print(appstore.install(data, start, [(start, hi - lo, block, False)], core,
-                           [Path(p).resolve() for p in packages], first=first), end='')
+                           [Path(p).resolve() for p in packages], first=first, managed=True), end='')
     used = len(data.rstrip(b'\xff'))
     return bytes(data[:-(-used // block) * block])
 

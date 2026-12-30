@@ -5,6 +5,7 @@ add_library(fw89_text STATIC
 	src/collate.c
 	src/conv.c
 	src/utf8.c
+	src/json.c
 )
 set(text_targets fw89_text)
 if("archives" IN_LIST FW89_PACKAGED)

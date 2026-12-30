@@ -171,6 +171,7 @@ enum fw89_store_job_kind {
 	 * <library>.pkg89 in the file's folder. Works without an apps area (a RAM boot). It closes only
 	 * what runs of that package. */
 	FW89_STORE_JOB_RUN,
+	FW89_STORE_JOB_UPDATE, /* fw89_release_run only */
 };
 /* The program or app of the last FW89_STORE_JOB_RUN that worked, and its FW89_MODULE_*; "" when it
  * had only libraries. It runs by path: /app/bin/<name>. */

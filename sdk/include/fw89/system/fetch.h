@@ -15,8 +15,8 @@
 
 #include <fw89/system/url.h>
 
-#define FETCH_MAX (64u * 1024u)      /* body bytes kept; the rest of a longer page is dropped */
-#define FETCH_HEADERS_MAX 4096       /* bytes of status line and headers read */
+#define FETCH_MAX         (64u * 1024u) /* body bytes kept; the rest of a longer page is dropped */
+#define FETCH_HEADERS_MAX 4096          /* bytes of status line and headers read */
 #ifndef FETCH_TIMEOUT_MS
 #define FETCH_TIMEOUT_MS 60000 /* without a byte for this long: failed */
 #endif
@@ -32,22 +32,23 @@ enum fetch_state {
 };
 
 struct fetch_progress {
-	uint8_t state;    /* enum fetch_state */
-	uint32_t bytes;   /* body bytes so far */
-	uint32_t total;   /* Content-Length, 0 for none or chunked */
+	uint8_t state;  /* enum fetch_state */
+	uint32_t bytes; /* body bytes so far */
+	uint32_t total; /* Content-Length, 0 for none or chunked */
 	bool finished;
 };
 
 struct fetch_result {
-	int status;        /* the HTTP status code, 0 when the answer wasn't HTTP */
-	char reason[32];   /* the status line's text */
+	int status;      /* the HTTP status code, 0 when the answer wasn't HTTP */
+	char reason[32]; /* the status line's text */
 	char location[URL_MAX + 1];
 	bool location_long; /* there was one, too long for location, which is empty then */
 	char content_type[48];
 	uint32_t content_length; /* the header's value, 0 for none */
 	bool has_length;         /* the header was there: 0 is a length too */
 	bool chunked;
-	bool truncated;    /* more than FETCH_MAX bytes came: the body is cut */
+	bool gzip, unsupported_encoding; /* content coding, independent of chunk framing */
+	bool truncated;                  /* more than FETCH_MAX bytes came: the body is cut */
 	bool incomplete;   /* the connection ended before the length or the last chunk that it said */
 	bool no_body;      /* 1xx, 204, 304 or a HEAD-like answer: nothing to read */
 	int err;           /* 0, -ECANCELED, or the errno of the failure */
@@ -85,3 +86,6 @@ fetch *fetch_stream(const struct url *u, int prio, int *err, const struct fetch_
 fetch *fetch_upload_logs(const struct url *u, int prio, int *err);
 /* Worker only. On success the caller frees the compressed snapshot. */
 int fw89_log_zip(void **data, size_t *size, bool (*cancel)(void *), void *ctx);
+
+/* Decode one bounded HTTP response after transfer framing has been removed. */
+int fetch_gunzip(char **data, size_t *len);

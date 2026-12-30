@@ -67,6 +67,10 @@ ssize_t __wrap_send(int fd, const void *buf, size_t n, int flags) {
 /* --- a server with canned answers ------------------------------------------------------------ */
 
 enum answer {
+	A_GZIP,
+	A_GZCHUNK,
+	A_BADCRC,
+	A_LIMIT,
 	A_LENGTH,    /* Content-Length */
 	A_INTERIM,
 	A_LONG_HEADER,
@@ -121,6 +125,25 @@ static void answer(int fd) {
 	else
 		req[0] = '\0';
 	switch (a) {
+		case A_GZIP:
+		case A_GZCHUNK:
+		case A_BADCRC:
+		case A_LIMIT: {
+			char data[] = {31, -117, 8, 0, 0, 0, 0, 0, 2, -1, -53, 72, -51, -55, -55, 7, 0, -122,
+			        -90, 16, 54, 5, 0, 0, 0};
+			CHECK(strstr(req, "Accept-Encoding: gzip"));
+			if (a == A_BADCRC)
+				data[sizeof(data) - 8] ^= 1;
+			if (a == A_LIMIT)
+				data[sizeof(data) - 2] = 1;
+			say(fd, "HTTP/1.1 200 OK\r\nContent-Encoding: gzip\r\n");
+			say(fd, a == A_GZCHUNK ? "Transfer-Encoding: chunked\r\n\r\n19\r\n"
+			                       : "Content-Length: 25\r\n\r\n");
+			send_all(fd, data, sizeof(data));
+			if (a == A_GZCHUNK)
+				say(fd, "\r\n0\r\n\r\n");
+			break;
+		}
 		case A_INTERIM:
 			say(fd, "HTTP/1.1 103 Early Hints\r\nLocation: /wrong\r\n\r\n"
 			        "HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok");
@@ -301,6 +324,13 @@ static void test_stream(unsigned port) {
 static void test_answers(void) {
 	unsigned port = server_start();
 	test_stream(port);
+	for (int a = A_GZIP; a <= A_GZCHUNK; a++) {
+		CHECK(get(a, port, "/release.json") == 0);
+		CHECK(res.gzip && res.len == 5 && res.body && !strcmp(res.body, "hello"));
+		free(res.body);
+	}
+	CHECK(get(A_BADCRC, port, "/") == -EBADMSG);
+	CHECK(get(A_LIMIT, port, "/") == -EFBIG);
 
 	CHECK(get(A_LENGTH, port, "/x?y=1") == 0);
 	CHECK(res.status == 200);

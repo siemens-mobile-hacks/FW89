@@ -7,6 +7,30 @@ relocatable ARM `.elf` file. You can open a module from Files or the terminal to
 or install it, alone or in a **package** (`.pkg89`, several modules and their resources). How the
 phone stores, links and runs them is in [../doc/apps-store.md](../doc/apps-store.md).
 
+## Quick start
+
+With Python 3.11 or newer, a native C17 compiler (`cc`) and the ARM GNU toolchain on PATH, run these commands
+from the unpacked SDK or a built tree.
+
+```sh
+python3 tools/sdk/fw89pkg.py new sample
+python3 tools/sdk/fw89pkg.py build sample
+python3 tools/sdk/fw89pkg.py check sample/sample.pkg89
+python3 tools/sdk/fw89pkg.py info sample/sample.pkg89
+```
+
+Use `new sample --console` for a terminal program. The module declaration in the C
+source supplies the ID and version. Build compiles the directory's C files, includes
+files in `share/` and reads optional listing fields from `catalog.json`. Set
+`FW89_SDK` or pass `--sdk DIR` to select a different SDK. For a standalone
+distribution run `python3 tools/sdk/distribute.py build/sgold2-240x320 sdk.zip`.
+The SDK keeps private service headers and exports out of the distribution.
+Transfer the package to Files and open it to run or install it. With ADB enabled,
+`adb push sample/sample.pkg89 /data/` followed by
+`adb shell fw89 install /data/sample.pkg89` installs it directly.
+
+## Tools and examples
+
 Everything here goes through `tools/sdk/fw89pkg.py` and a firmware build's SDK directory,
 `build/<image>/sdk` (`tools/fw89.py build` makes it): its `include/` (POSIX from NuttX and the
 SDK headers), `exports.txt` (every name the firmware exports to modules) and `sdk.json` (the
@@ -180,14 +204,32 @@ tools/sdk/fw89pkg.py pkg -o shout.pkg89 --name shout --version 1.0 \
 	--title Shout --res motd.txt=motd.txt textutil.so shout.elf
 ```
 
-A `.pkg89` is a zip: a `manifest` (`fw89-package=1`, the name, version, and an `elf=` line per
-module and a `res=` line per resource), the modules, and the resources under `share/`. Installed,
-the resources are in `/app/share/<package>/`, programs in `/app/bin` as `<name>.elf` (on the
-terminal's PATH by bare name), libraries in `/app/lib` as `<name>.so`, and the package itself in
-`/app/packages/<package>.pkg89`. A resource's name has at most 89 bytes and no
-`/`: there are no subfolders. Installing a package with
-a library its program needs installs both; uninstalling the program removes the library too, unless
-another package uses it.
+The packager writes a standard ZIP. The first two entries are stored uncompressed
+so a phone can check the index before writing any app data.
+
+| Entry | Contents |
+| --- | --- |
+| `manifest` | UTF-8 lines beginning with `fw89-package=2`, then package identity, SDK limits, `bin=` and `res=` entries and a `length=` for each payload in order |
+| `checksums` | Concatenated 32-byte SHA-256 digests of uncompressed 32 KiB blocks, restarting at each file and including any final short block |
+| `modules/NAME.bin` | DEFLATE-compressed ARM code with imports, exports and relocation information |
+| `share/FILE` | DEFLATE-compressed resources, each with a flat name of at most 89 UTF-8 bytes |
+
+Keep ELF and shared objects as build inputs. The native linker tool builds on
+first use. Package members use a canonical physical source address. The phone
+resolves imports and relocates to the final address during installation. Code
+executes directly from flash. Running from RAM uses the same module format.
+
+A package holds up to eight modules and 32 resources. Libraries precede their users.
+The ZIP and each uncompressed member are limited to 8 MiB each. The checksum
+table holds at most 512 block digests (16 KiB).
+Installed files appear under `/app/share/<package>/`. Standalone programs and
+libraries remain available as `/app/bin/<name>.elf` and `/app/lib/<name>.so`.
+Copying `/app/packages/<package>.pkg89` exports an ordinary stored ZIP with
+binary modules and ZIP CRCs. In Files, opening a `.zip` still browses it.
+Choose **Install** on a ZIP containing a v2 package to install it from disk.
+The disk reader uses the central directory, accepts a compressed manifest
+in any position and checks CRCs before writing. The streaming table is optional
+on disk. Use `fw89pkg.py check` for the stricter Store format.
 
 **Several packages in one file.** `fw89pkg.py collect -o all.pkg89 --name all --version 1.0 FILE...`
 puts packages and lone modules into one `.pkg89`, at most 8 MiB. Installing it installs each as its
@@ -238,7 +280,7 @@ store compatibility and do not block manual installation.
 
 For existing build scripts, `--catalog listing.json` supplies defaults for the same fields
 (`description`, `icon`, arrays of `platforms` and `screens`, `sdk_min`, `sdk_max`). Explicit flags win.
-A null SDK limit writes an empty limit to clear the inferred bound. The JSON input stays
+A null SDK limit leaves that bound unspecified, so module requirements still apply. The JSON input stays
 on the build machine. Older packages with a separate `catalog.json` still work.
 
 ## SDK versions in the App store
@@ -251,8 +293,11 @@ that runs on its SDK:
 - `fw89pkg.py pkg --sdk-max 0.89` limits a version that a newer SDK breaks (`sdk-max=0.89` in the
   package's `manifest`). `--sdk-min` replaces the modules' oldest SDK.
 
-These limits are for the store. The phone installs a package from a file if it links, whatever
-they say; only `FW89_REQUIRES` also counts there.
+The v2 packager copies explicit bounds into the modules. The phone checks them
+for file installation and RAM execution, alongside `FW89_REQUIRES` and actual
+symbol and structure checks. An explicit minimum cannot lower a required core
+version. Rebuild unpublished v1 packages. The same compressed packages
+serve the catalog and [system updates](../doc/system-updates.md).
 
 ## Installing
 
@@ -287,8 +332,7 @@ an installed library is stopped too: music playing through the codecs package st
 
 **What is refused.** The store refuses to remove a library others use, and a package that doesn't
 fit. A module whose provider is missing installs and waits for it. One whose import the firmware no
-longer has "needs a rebuild". After a firmware update every installed module is relinked at the
-first start: nothing needs reinstalling.
+longer has "needs a rebuild". After a firmware update the phone relinks modules whose bindings changed.
 
 ## Hot code
 

@@ -7,6 +7,7 @@ every relocation type, veneers to ARM and Thumb imports, libraries, missing prov
 and structure versions. The host build of elfrun (ASan, UBSan) links damaged copies of a module,
 which must fail cleanly. Skipped without arm-none-eabi-gcc and qemu-arm.
 """
+import hashlib
 import os
 import random
 import shutil
@@ -255,20 +256,129 @@ class ElfLoad(unittest.TestCase):
         lib = self.built('pkglib', 'lib.c')
         user = self.built('pkguser', 'user.c', defines=['-DUSER_NEEDS="1.0"'], opts=['--lib', lib])
         res = self.tmp / 'readme.txt'
-        res.write_text('hello\n')
+        res.write_bytes(b'x' * 32768)
+        tail = self.tmp / 'tail.txt'
+        tail.write_bytes(b'y' * 32769)
+        empty = self.tmp / 'empty.txt'
+        empty.touch()
         pkg = self.tmp / 'demo.pkg89'
-        run(sys.executable, FW89PKG, 'pkg', '-o', pkg, '--name', 'demo', '--version', '1.0',
-            '--res', f'readme.txt={res}', lib, user)
+        args = ['--name', 'demo', '--version', '1.0', '--res', f'readme.txt={res}',
+                '--res', f'tail.txt={tail}', '--res', f'empty.txt={empty}', user, lib]
+        run(sys.executable, FW89PKG, 'pkg', '-o', pkg, *args)
+        repeat = self.tmp / 'demo-repeat.pkg89'
+        run(sys.executable, FW89PKG, 'pkg', '-o', repeat, *args)
+        self.assertEqual(pkg.read_bytes(), repeat.read_bytes())
         with zipfile.ZipFile(pkg) as z:
-            self.assertEqual(z.namelist(), ['manifest', 'mylib.so', 'user.elf',
-                                            'share/readme.txt'])
+            self.assertEqual(z.namelist(), ['manifest', 'checksums', 'modules/mylib.bin',
+                                            'modules/user.bin', 'share/empty.txt',
+                                            'share/readme.txt', 'share/tail.txt'])
             man = fw89pkg.package_manifest(z.read('manifest'))
-        self.assertEqual(man['elf'], ['mylib.so', 'user.elf'])
+            files = z.namelist()[2:]
+            self.assertEqual(man['length'], [str(z.getinfo(n).file_size) for n in files])
+            blocks = [z.read(files[0]), z.read(files[1]), res.read_bytes(), b'y' * 32768, b'y']
+            self.assertEqual(z.read('checksums'), b''.join(hashlib.sha256(b).digest() for b in blocks))
+            self.assertTrue(all(z.getinfo(n).compress_type == zipfile.ZIP_DEFLATED for n in files))
+            self.assertTrue(all(z.getinfo(n).compress_type == zipfile.ZIP_STORED for n in z.namelist()[:2]))
+            self.assertEqual(fw89pkg.binary_info(z.read(files[0]))[0]['name'], 'mylib')
+        self.assertEqual(man['bin'], ['modules/mylib.bin', 'modules/user.bin'])
         p = run(sys.executable, FW89PKG, 'info', pkg)
         self.assertIn('imports from mylib: mylib_counter mylib_twice', p.stdout)
         p = run(sys.executable, FW89PKG, 'pkg', '-o', pkg, '--name', 'demo', '--version', '1.0',
                 '--res', f'../x={res}', lib, check=False)
         self.assertNotEqual(p.returncode, 0)
+
+    def test_package_sdk_bounds(self):
+        src = self.tmp / 'bounds.c'
+        src.write_text('#include <fw89/package.h>\nFW89_CONSOLE("bounds", "1.0");\n'
+                       'FW89_REQUIRES("core", "0.44.0");\nint main(void) { return 0; }\n')
+        elf = self.built('bounds', src)
+        catalog = self.tmp / 'null-bounds.json'
+        catalog.write_text('{"sdk_min": null, "sdk_max": null}')
+        pkg = self.tmp / 'bounds.pkg89'
+        args = ['--name', 'bounds', '--version', '1.0', '--catalog', catalog]
+        for bounds in ([], ['--sdk-min', '0.44', '--sdk-max', '0.44']):
+            run(sys.executable, FW89PKG, 'pkg', '-o', pkg, *args, *bounds, elf)
+            run(sys.executable, FW89PKG, 'check', pkg, '--sdk', self.sdk)
+            with zipfile.ZipFile(pkg) as z:
+                package_fields = fw89pkg.package_manifest(z.read('manifest'))
+                binary_fields, _, _ = fw89pkg.binary_info(z.read('modules/bounds.bin'))
+            for key in ('sdk-min', 'sdk-max'):
+                if bounds:
+                    self.assertEqual(package_fields[key], '0.44')
+                    self.assertEqual(binary_fields[key], '0.44')
+                else:
+                    self.assertNotIn(key, package_fields)
+                    self.assertNotIn(key, binary_fields)
+
+    def test_package_resource_size_limit(self):
+        elf = self.built('sized-lib', 'lib.c')
+        resource = self.tmp / 'size-limit.txt'
+        pkg = self.tmp / 'sized.pkg89'
+        limit = 8 << 20
+        with resource.open('wb') as out:
+            out.truncate(limit)
+        args = ['pkg', '-o', pkg, '--name', 'sized', '--version', '1.0', '--sdk-min', '0.44',
+                '--res', f'size-limit.txt={resource}', elf]
+        run(sys.executable, FW89PKG, *args)
+        run(sys.executable, FW89PKG, 'check', pkg, '--sdk', self.sdk)
+        with resource.open('ab') as out:
+            out.write(b'\0')
+        rejected = run(sys.executable, FW89PKG, *args, check=False)
+        self.assertEqual(rejected.returncode, 1, rejected.stderr)
+        self.assertIn('uncompressed member', rejected.stderr)
+
+        # A compressible member can exceed the phone's limit in a small ZIP.
+        oversized = self.tmp / 'oversized.pkg89'
+        with zipfile.ZipFile(pkg) as source, zipfile.ZipFile(oversized, 'w') as target:
+            module = source.read('modules/mylib.bin')
+            contents = resource.read_bytes()
+            manifest = source.read('manifest').replace(f'length={limit}\n'.encode(),
+                                                       f'length={limit + 1}\n'.encode())
+            checksums = fw89pkg.checksums([('modules/mylib.bin', module),
+                                          ('share/size-limit.txt', contents)])
+            target.writestr('manifest', manifest)
+            target.writestr('checksums', checksums)
+            target.writestr('modules/mylib.bin', module, zipfile.ZIP_DEFLATED)
+            target.writestr('share/size-limit.txt', contents, zipfile.ZIP_DEFLATED)
+        rejected = run(sys.executable, FW89PKG, 'check', oversized, '--sdk', self.sdk, check=False)
+        self.assertEqual(rejected.returncode, 1, rejected.stderr)
+
+    def test_package_checksum_table_limit(self):
+        elf = self.built('checksum-lib', 'lib.c')
+        first = self.tmp / 'first.dat'
+        second = self.tmp / 'second.dat'
+        for path, size in ((first, 8 << 20), (second, (8 << 20) - 32768)):
+            with path.open('wb') as out:
+                out.truncate(size)
+        pkg = self.tmp / 'checksum-limit.pkg89'
+        args = ['pkg', '-o', pkg, '--name', 'checksum-limit', '--version', '1.0',
+                '--sdk-min', '0.44', '--res', f'first.dat={first}', '--res', f'second.dat={second}', elf]
+        run(sys.executable, FW89PKG, *args)
+        run(sys.executable, FW89PKG, 'check', pkg, '--sdk', self.sdk)
+        with zipfile.ZipFile(pkg) as z:
+            self.assertEqual(z.getinfo('checksums').file_size, 16384)
+        with second.open('ab') as out:
+            out.write(b'\0')
+        rejected = run(sys.executable, FW89PKG, *args, check=False)
+        self.assertEqual(rejected.returncode, 1, rejected.stderr)
+        self.assertIn('block checksums', rejected.stderr)
+
+    def test_package_binary_bundle_matches_manifest(self):
+        elf = self.built('bundle-lib', 'lib.c')
+        pkg = self.tmp / 'bundle.pkg89'
+        run(sys.executable, FW89PKG, 'pkg', '-o', pkg, '--name', 'bundle', '--version', '1.0',
+            '--sdk-min', '0.44', elf)
+        run(sys.executable, FW89PKG, 'check', pkg, '--sdk', self.sdk)
+        renamed = self.tmp / 'renamed.pkg89'
+        with zipfile.ZipFile(pkg) as source, zipfile.ZipFile(renamed, 'w') as target:
+            for member in source.infolist():
+                data = source.read(member)
+                if member.filename == 'manifest':
+                    data = data.replace(b'name=bundle\n', b'name=renamed\n')
+                target.writestr(member, data)
+        rejected = run(sys.executable, FW89PKG, 'check', renamed, '--sdk', self.sdk, check=False)
+        self.assertEqual(rejected.returncode, 1, rejected.stderr)
+        self.assertIn('bundle', rejected.stderr)
 
     def test_hot_selection(self):
         elf = self.built('hot', 'relocs.c', 'relocs_asm.S', thumb=True)

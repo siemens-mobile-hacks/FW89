@@ -267,7 +267,7 @@ int module_resolve_core(const char *name, bool console, bool firmware, struct el
 		out->addr = strcmp(name, "pthread_exit")
 		                    ? (uint32_t)(uintptr_t)fw89_fw_exports[k].addr
 		                    : (uint32_t)(uintptr_t)SLOT(module_thread_exit);
-		out->structs = 0;
+		out->structs = fw89_fw_exports[k].structs;
 		return 0;
 	}
 	unsigned lo = 0, hi = fw89_exports_count;

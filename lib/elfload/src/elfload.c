@@ -263,6 +263,13 @@ int elfload_version_cmp(const char *a, const char *b) {
 
 int elfload_requires(struct elfload *m, const char *(*version_of)(void *ctx, const char *provider),
         void *ctx) {
+	const char *lo = elfload_manifest(m, "sdk-min", 0), *hi = elfload_manifest(m, "sdk-max", 0);
+	if (lo || hi) {
+		const char *sdk = version_of(ctx, "core");
+		if (!sdk || (lo && elfload_version_cmp(sdk, lo) < 0) ||
+		        (hi && elfload_version_cmp(sdk, hi) > 0))
+			return fail(m, -ENOSYS, "incompatible SDK");
+	}
 	const char *req;
 	for (unsigned i = 0; (req = elfload_manifest(m, "requires", i)); i++) {
 		char provider[32];

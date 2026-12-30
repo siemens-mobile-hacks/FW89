@@ -22,28 +22,52 @@ ssize_t zip_file_at(int fd, uint32_t off, void *buf, size_t len) {
 	return (ssize_t)got;
 }
 
+/* ZIP comments follow the end record. Ignore signature bytes inside a comment. */
+static const uint8_t *directory_end(const uint8_t *bytes, size_t n) {
+	if (n < 22)
+		return NULL;
+	for (size_t i = n - 22;; i--) {
+		if (rd32(bytes + i) == 0x06054b50 && rd16(bytes + i + 20) == n - i - 22 &&
+		        !rd32(bytes + i + 4) && rd16(bytes + i + 8) == rd16(bytes + i + 10))
+			return bytes + i;
+		if (!i || n - i >= 65557)
+			return NULL;
+	}
+}
+
 bool zip_open(struct zip *z, const uint8_t *mem, size_t len) {
-	*z = (struct zip){.mem = mem, .fd = -1, .len = (uint32_t)len, .dir = (uint8_t *)(uintptr_t)mem};
-	for (size_t i = len >= 22 ? len - 22 : 0; i && i + 65558 >= len; i--)
-		if (rd32(mem + i) == 0x06054b50) {
-			z->count = rd16(mem + i + 10);
-			z->dir_at = rd32(mem + i + 16);
-			if (z->dir_at > len)
-				return false;
-			z->dir += z->dir_at;
-			return true;
-		}
-	return false;
+	*z = (struct zip){.mem = mem, .fd = -1, .len = (uint32_t)len};
+	const uint8_t *end = directory_end(mem, len);
+	if (!end || rd32(end + 16) > len)
+		return false;
+	z->count = rd16(end + 10);
+	z->dir_at = rd32(end + 16);
+	z->dir = (uint8_t *)(uintptr_t)(mem + z->dir_at);
+	return true;
 }
 
 int zip_open_file(struct zip *z, int fd, uint32_t base, uint32_t len) {
-	uint8_t end[22];
+	uint8_t tail[22];
 	*z = (struct zip){.fd = fd, .base = base, .len = len};
-	if (len < sizeof(end) || zip_file_at(fd, base + len - sizeof(end), end, sizeof(end)) != sizeof(end) ||
-	        rd32(end) != 0x06054b50)
+	if (len < 22 || zip_file_at(fd, base + len - 22, tail, 22) != 22)
 		return -ENOEXEC;
+	const uint8_t *end = directory_end(tail, 22);
+	uint8_t *buf = NULL;
+	if (!end) {
+		uint32_t n = len > 65557 ? 65557 : len;
+		buf = malloc(n);
+		if (!buf)
+			return -ENOMEM;
+		if (zip_file_at(fd, base + len - n, buf, n) == (ssize_t)n)
+			end = directory_end(buf, n);
+		if (!end) {
+			free(buf);
+			return -ENOEXEC;
+		}
+	}
 	z->count = rd16(end + 10);
 	z->dir_at = rd32(end + 16);
+	free(buf);
 	if (z->dir_at > len || len - z->dir_at > 128u << 10)
 		return -ENOEXEC;
 	z->dir = malloc(len - z->dir_at);
@@ -87,7 +111,8 @@ int zip_next(const struct zip *z, uint32_t *cd, struct zip_member *m) {
 	else if (zip_file_at(z->fd, z->base + lh, local, sizeof(local)) != sizeof(local))
 		return -EIO;
 	uint32_t header = 30 + rd16(local + 26) + rd16(local + 28);
-	if (rd32(local) != 0x04034b50 || header > z->len - lh)
+	if ((rd16(e + 8) & 1) || (rd16(local + 6) & 1) || rd16(local + 8) != m->method ||
+	        rd32(local) != 0x04034b50 || header > z->len - lh)
 		return -EINVAL;
 	m->at = lh + header;
 	if (m->csize > z->len - m->at || m->usize > PKG_MAX)

@@ -269,6 +269,12 @@ def main():
         # Not in /data/pkg, whose files the screenshots count.
         (data / 'big').mkdir()
         shutil.copyfile(pkgs['shout.pkg89'], data / 'big/sample.ZIP')
+        # A desktop ZIP with a compressed manifest at the end, a comment and no block table.
+        with zipfile.ZipFile(pkgs['shout.pkg89']) as src, zipfile.ZipFile(
+                data / 'big/plain.ZIP', 'w', zipfile.ZIP_DEFLATED) as dst:
+            for member in src.namelist()[2:] + ['manifest']:
+                dst.writestr(member, src.read(member))
+            dst.comment = b'FW89 disk install'
         legacy = data / 'legacy.txt'
         legacy.write_text('old resource')
         if run([PY, 'tools/sdk/fw89pkg.py', 'pkg', '-o', data / 'big/hot-with-files.pkg89',
@@ -320,6 +326,8 @@ def main():
 
             check(term('install /data/pkg/shout.pkg89', r'terminal\| shout installed'),
                   'the terminal installs shout.pkg89')
+            check(term('install /data/big/plain.ZIP', r'terminal\| shout installed'),
+                  'ordinary ZIP with the same modules installs from disk')
             ok = term('shout hi there', r'terminal\| EREHT')
             check(ok and wait(r'terminal\| Shout is a sample package', 0, 5),
                   'shout runs from the PATH with textutil and reads /app/share/shout')

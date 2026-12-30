@@ -8,7 +8,7 @@ packages, limits and tests. How to build a module or a package is in
 ## Overview
 
 A **module** is one relocatable ARM ELF file built with the SDK: a UI app or a console program
-(`.elf`), or a library (`.so`). A **package** (`.pkg89`) is a zip of modules and `share/` files,
+(`.elf`), or a library (`.so`). A **package** (`.pkg89`) is a ZIP of prelinked `modules/*.bin` modules and `share/` files,
 installed together. A `.pkg89` can also hold packages: installing it installs each of them.
 
 - **Opened** from a file, a module is loaded into RAM, linked and run

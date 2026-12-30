@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: MIT */
-#include "ui/json.h"
+#include <text/json.h>
 
 #include <errno.h>
 #include <stdint.h>

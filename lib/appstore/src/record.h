@@ -50,7 +50,8 @@ struct hdr {
 	uint32_t stamp; /* the apps file on the phone when it was written (appstore.h); 0: none */
 	uint32_t nrel[ELFLOAD_REGIONS];    /* the sites in each region (the .elf's relocations) */
 	uint32_t ncross;                   /* the PC-relative ones aimed outside their region */
-	uint32_t reserved[8];
+	uint32_t managed, reserved[3];
+	uint8_t receipt[16];
 	uint32_t header_crc; /* over everything above */
 };
 _Static_assert(sizeof(struct hdr) <= META_OFF - HDR_OFF, "header fits before the body");

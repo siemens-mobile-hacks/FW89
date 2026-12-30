@@ -191,7 +191,7 @@ bool files_is_library(const char *name) {
 
 bool files_is_package(const char *name) {
 	return files_is_program(name) || files_is_library(name) ||
-	       !strcasecmp(fw89_path_ext(name), "pkg89");
+	       !strcasecmp(fw89_path_ext(name), "pkg89") || !strcasecmp(fw89_path_ext(name), "zip");
 }
 
 bool files_jar_runs_here(const char *path) {

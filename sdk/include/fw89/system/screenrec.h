@@ -5,10 +5,12 @@
 #include <stdint.h>
 
 /* Private to the preinstalled recorder. All calls are on the UI thread. */
+#define FW89_STRUCT_V_SCREENREC_CONFIG 1
 struct fw89_screenrec_config {
 	unsigned width, height, quality, audio;
 	bool avi, half;
 };
+#define FW89_STRUCT_V_SCREENREC_STATS 1
 struct fw89_screenrec_stats {
 	uint32_t ms, pictures;
 	uint64_t bytes;

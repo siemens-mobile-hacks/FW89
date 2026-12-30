@@ -99,7 +99,6 @@ set(FW89_UI_SOURCES
 	${FW89_UI_DIR}/theme/icon_pack.c
 	${FW89_UI_DIR}/theme/icons.c
 	${FW89_UI_DIR}/theme/java_icons.c
-	${FW89_UI_DIR}/theme/json.c
 	${FW89_UI_DIR}/theme/marquee.c
 	${FW89_UI_DIR}/theme/scheme.c
 	${FW89_UI_DIR}/theme/schemes.c

@@ -9,15 +9,18 @@
 #include <fw89/system/catalog.h>
 #include <fw89/system/download.h>
 #include <fw89/system/store.h>
+#include <fw89/system/release.h>
 #include <fw89/system/update.h>
 #include <fw89/system/fetch.h>
 
 #include "endpoint.h"
 
-#define PAGE 10
+#define PAGE      10
 #define LOGS_PATH "/v1/logs"
 
-enum { STORE_URL = 1 };
+enum {
+	STORE_URL = 1
+};
 static const struct fw89_setting settings_keys[] = {
         {.id = STORE_URL, .type = FW89_SETTING_STR, .name = "url", .max = URL_MAX + 1},
 };
@@ -29,7 +32,10 @@ enum action {
 	INSTALL,
 	INSTALL_RAM,
 	PREVIEW,
-	UPLOAD
+	UPLOAD,
+	PLAN,
+	EXPORTS,
+	CORE
 };
 static const char *const channels[] = {"market.stable", "market.history", "market.testing",
         "market.test_history", "market.one_off"};
@@ -38,7 +44,7 @@ static const char *const feeds[] = {
 
 struct market {
 	fw89_app *app;
-	fw89_screen *owner, *list, *home, *details;
+	fw89_screen *owner, *list, *home, *details, *channels;
 	struct fw89_device device;
 	const char *platform;
 	struct url endpoint;
@@ -55,7 +61,11 @@ struct market {
 	struct fw89_download_buffer ram;
 	enum action action;
 	bool bundle, firmware, pending_install;
-	bool front, preview_due;
+	bool front, preview_due, continuing, needs_core;
+	struct fw89_release *release;
+	struct fw89_offer offer;
+	unsigned mode;
+	char feed[8];
 };
 
 static const struct fw89_screen_def results, detail, updates;
@@ -87,8 +97,8 @@ static const char *save_endpoint(struct market *m, const char *text) {
 	fw89_settings *st = fw89_settings_open(&settings_def);
 	if (!st)
 		return fw89_tr("settings.save_failed");
-	int err = fw89_settings_set_str(st, STORE_URL,
-	        strcmp(address, MARKET_DEFAULT_URL) ? address : "");
+	int err = fw89_settings_set_str(
+	        st, STORE_URL, strcmp(address, MARKET_DEFAULT_URL) ? address : "");
 	fw89_settings_close(st);
 	if (err)
 		return fw89_tr("settings.save_failed");
@@ -138,6 +148,8 @@ static void leave(fw89_screen *s) {
 		stop(m);
 	if (m->pending_install)
 		release_install(m, false);
+	if (s == m->channels)
+		m->channels = NULL;
 	if (s == m->details)
 		m->details = NULL;
 	if (s == m->list) {
@@ -177,8 +189,11 @@ static void confirm(fw89_screen *s, bool yes) {
 		const char *why;
 		int ret = m->ram.data ? fw89_update_install_ram(&m->ram, &why)
 		                      : fw89_update_install(m->path, &why);
-		if (ret)
+		if (ret) {
+			if (m->action == CORE && (m->offer.changes || m->offer.removed[0]))
+				fw89_release_cancel();
 			fw89_error(why);
+		}
 		handed_off = !ret;
 	} else if (yes && m->ram.data) {
 		struct catalog_file *f = m->bundle ? &m->item->bundle : &m->item->file;
@@ -261,6 +276,207 @@ static void failed(int err) {
 	                                                     : "market.failed"));
 }
 
+static void start(struct market *m, fw89_screen *s, const char *path, unsigned size);
+static void drop_leftover(const char *name);
+
+static void updated(fw89_screen *s, int ret, const char *why) {
+	struct market *m = state(s);
+	if (s == m->channels && !m->pending_install)
+		fw89_screen_rebuild(s);
+	if (ret) {
+		char digest[65], channel[8];
+		unsigned mode;
+		if (m->pending_install)
+			release_install(m, false);
+		else if (fw89_release_pending(digest, channel, &mode))
+			why = fw89_tr("market.retrying");
+		fw89_error(why);
+	} else if (m->pending_install)
+		confirm(s, true);
+	else
+		fw89_toast(why, FW89_ICON_CHECK);
+}
+
+static void run_release(fw89_screen *s) {
+	struct market *m = state(s);
+	int ret = fw89_release_run(s, m->release, updated);
+	if (!ret) {
+		m->release = NULL;
+		if (!m->pending_install && !m->continuing)
+			fw89_release_schedule();
+	} else {
+		if (m->pending_install)
+			release_install(m, false);
+		failed(ret);
+	}
+}
+
+static void firmware_received(fw89_screen *s) {
+	struct market *m = state(s);
+	struct fw89_update_info info;
+	const char *why = NULL;
+	int ret = m->ram.data ? fw89_update_read_ram(&m->ram, &info, &why)
+	                      : fw89_update_read(m->path, &info, &why);
+	if (ret || strcmp(info.version, m->offer.commit)) {
+		release_install(m, false);
+		fw89_error(ret ? why : fw89_tr("market.verify"));
+		return;
+	}
+	m->pending_install = true;
+	if (m->offer.changes || m->offer.removed[0])
+		run_release(s);
+	else
+		confirm(s, true);
+}
+
+static void install_choice(fw89_screen *s, int choice) {
+	if (choice < 0)
+		return;
+	struct market *m = state(s);
+	struct fw89_offer again;
+	int ret = fw89_release_check(m->release, m->mode, &again);
+	if (ret || again.bytes != m->offer.bytes || again.changes != m->offer.changes ||
+	        again.resume != m->offer.resume || strcmp(again.removed, m->offer.removed)) {
+		failed(ret ? ret : -EAGAIN);
+		return;
+	}
+	struct fw89_status st;
+	fw89_status_get(&st);
+	bool card = false, disk = choice == 1;
+	if (disk && again.core_bytes)
+		drop_leftover(STORE_UPDATE);
+	ret = fw89_release_prepare(m->release, disk, st.card == FW89_CARD_MOUNTED, &card);
+	if (ret) {
+		failed(ret);
+		return;
+	}
+	if (!again.core_bytes) {
+		run_release(s);
+		return;
+	}
+	m->action = CORE;
+	m->firmware = true;
+	m->path[0] = 0;
+	m->download =
+	        disk ? fw89_download_begin(card, STORE_UPDATE, again.core_bytes, again.sha, m->path)
+	             : fw89_download_begin_ram(true, again.core_bytes, again.sha);
+	if (!m->download) {
+		if (!disk && (errno == ENOMEM || errno == EFBIG))
+			fw89_error(fw89_tr("market.no_ram"));
+		else
+			failed(-errno);
+		return;
+	}
+	char path[96];
+	snprintf(path, sizeof(path), "/files/%s.upd89", again.sha);
+	start(m, s, path, again.core_bytes);
+}
+
+static void install_options(fw89_screen *s, bool yes) {
+	if (!yes)
+		return;
+	const char *items[] = {fw89_tr("market.direct"), fw89_tr("market.stage")};
+	fw89_sheet(s, fw89_tr("ui.options"), items, 2, 0, install_choice);
+}
+
+static void evaluate(fw89_screen *s) {
+	struct market *m = state(s);
+	int ret = fw89_release_check(m->release, m->mode, &m->offer);
+	if (ret == -ENOSYS && m->mode == FW89_UPDATE_APPS && !m->continuing) {
+		m->mode = FW89_UPDATE_SYSTEM;
+		m->needs_core = true;
+		ret = fw89_release_check(m->release, m->mode, &m->offer);
+	}
+	if (ret == -ENODATA && m->action != EXPORTS && !m->continuing) {
+		m->action = EXPORTS;
+		char path[96];
+		snprintf(path, sizeof(path), "/files/%s.exports.json", fw89_release_exports(m->release));
+		start(m, s, path, 0);
+		return;
+	}
+	const char *note = m->needs_core ? fw89_tr("market.needs_core") : "";
+	if (ret && m->mode == FW89_UPDATE_SYSTEM && !m->continuing) {
+		int full = ret;
+		m->mode = FW89_UPDATE_CORE;
+		ret = fw89_release_check(m->release, m->mode, &m->offer);
+		if (!ret && m->offer.core_bytes)
+			note = fw89_tr("market.deferred");
+		else
+			ret = full;
+	}
+	if (ret || (m->continuing && !m->offer.resume)) {
+		fw89_error(fw89_tr(ret == -ENOSPC || ret == -EROFS ? "market.no_run"
+		                   : ret == -ENOMEM                ? "market.no_ram"
+		                                                   : "market.incompatible"));
+		return;
+	}
+	if (m->offer.resume) {
+		install_choice(s, 0);
+		return;
+	}
+	if (!m->offer.bytes && !m->offer.removed[0]) {
+		fw89_toast(fw89_tr("market.up_to_date"), FW89_ICON_CHECK);
+		return;
+	}
+	char message[768];
+	snprintf(message, sizeof(message), "%s%s%u KiB\n%s %u\n%s%s%s%s", note, *note ? "\n" : "",
+	        (m->offer.bytes + 1023) / 1024, fw89_tr("market.components"), m->offer.changes,
+	        m->offer.removed[0] ? fw89_tr("market.removing") : "", m->offer.removed,
+	        m->offer.removed[0] ? "\n" : "",
+	        fw89_tr(m->offer.core_bytes ? "market.restart" : "market.closing"));
+	fw89_dialog_show(s, &(struct fw89_dialog){.icon = FW89_ICON_ARROWS_CLOCKWISE,
+	                            .tone = FW89_TONE_WARN,
+	                            .title = fw89_tr(m->mode == FW89_UPDATE_CORE   ? "market.core_only"
+	                                             : m->mode == FW89_UPDATE_APPS ? "market.apps_only"
+	                                                                           : "market.system"),
+	                            .name = m->offer.commit,
+	                            .text = message,
+	                            .left = fw89_tr("ui.options"),
+	                            .right = fw89_tr("ui.cancel"),
+	                            .done = install_options});
+}
+
+static void offer_release(fw89_screen *s, char *body, size_t len) {
+	struct market *m = state(s);
+	fw89_release_free(m->release);
+	m->release = NULL;
+	int ret = fw89_release_open(
+	        &m->release, body, len, &m->endpoint, m->platform, m->feed, m->device.commit);
+	if (ret) {
+		fw89_error(fw89_tr("market.verify"));
+		return;
+	}
+	evaluate(s);
+}
+
+static void check_release(fw89_screen *s, unsigned mode, const char *feed) {
+	struct market *m = state(s);
+	char digest[65], path[128];
+	m->mode = mode;
+	snprintf(m->feed, sizeof(m->feed), "%s", feed);
+	m->continuing = mode != FW89_UPDATE_CORE && fw89_release_pending(digest, m->feed, &m->mode);
+	m->action = PLAN;
+	m->needs_core = false;
+	if (m->continuing) {
+		char *body;
+		size_t len;
+		if (!fw89_release_cached(&body, &len)) {
+			offer_release(s, body, len);
+			return;
+		}
+		snprintf(path, sizeof(path), "/files/%s.json", digest);
+	} else
+		snprintf(path, sizeof(path), "/v1/%s/%s/release.json", m->platform, m->feed);
+	start(m, s, path, 0);
+}
+
+static void continue_release(fw89_app *app, const char *arg) {
+	struct market *m = fw89_app_data(app);
+	if (arg && !strcmp(arg, "continue") && !m->request && !m->pending_install &&
+	        !fw89_store_running())
+		check_release(m->channels ? m->channels : m->home, FW89_UPDATE_SYSTEM, "stable");
+}
+
 static void tick(void *ctx) {
 	struct market *m = ctx;
 	struct fetch_progress p;
@@ -277,6 +493,7 @@ static void tick(void *ctx) {
 			        p.total ? total : "");
 		}
 		const char *label = !m->download           ? m->endpoint.host
+		                    : m->action == CORE    ? fw89_tr("market.core_only")
 		                    : m->action == PREVIEW ? fw89_tr("market.shots")
 		                    : m->bundle            ? fw89_tr("market.bundle")
 		                                           : m->item->file.title;
@@ -292,7 +509,7 @@ static void tick(void *ctx) {
 	m->owner = NULL;
 	fw89_progress_close(s);
 	if (!err && (res.status != 200 || res.incomplete || res.truncated ||
-	                    (res.content_length && res.content_length != res.len)))
+	                    (!res.gzip && res.content_length && res.content_length != res.len)))
 		err = -EIO;
 	if (m->download) {
 		if (err)
@@ -335,7 +552,16 @@ static void tick(void *ctx) {
 	} else if (m->action == UPLOAD) {
 		free(res.body);
 		fw89_toast(fw89_tr("market.uploaded"), FW89_ICON_CHECK);
-	} else if (m->action == BROWSE)
+	} else if (m->action == PLAN)
+		offer_release(s, res.body, res.len);
+	else if (m->action == EXPORTS) {
+		if (fw89_release_load_exports(m->release, res.body, res.len))
+			fw89_error(fw89_tr("market.verify"));
+		else
+			evaluate(s);
+	} else if (m->action == CORE)
+		firmware_received(s);
+	else if (m->action == BROWSE)
 		receive(m, res.body, res.len);
 	else
 		downloaded(s);
@@ -384,9 +610,9 @@ static void browse(struct market *m, fw89_screen *s, unsigned page, const char *
 	else {
 		unsigned sdk = fw89_api_version();
 		int n = snprintf(path, sizeof(path),
-		        "/v1/apps?platform=%s&screen=%dx%d&sdk=%u.%u&page=%u&limit=%u&q=",
-		        m->platform, fw89_ui_size(FW89_SIZE_SCREEN_W), fw89_ui_size(FW89_SIZE_SCREEN_H),
-		        sdk >> 8, sdk & 0xff, page, PAGE);
+		        "/v1/apps?platform=%s&screen=%dx%d&sdk=%u.%u&page=%u&limit=%u&q=", m->platform,
+		        fw89_ui_size(FW89_SIZE_SCREEN_W), fw89_ui_size(FW89_SIZE_SCREEN_H), sdk >> 8,
+		        sdk & 0xff, page, PAGE);
 		if (n < 0 || (size_t)n + strlen(m->requested) * 3 >= sizeof(path)) {
 			fw89_error(fw89_tr("market.request_long"));
 			return;
@@ -527,6 +753,9 @@ static void detail_build(fw89_screen *s) {
 		fw89_format_size(bytes, sizeof(bytes), i->bundle.size);
 		snprintf(bundle, sizeof(bundle), "%s · %s\n", fw89_tr("market.bundle"), bytes);
 	}
+	if (i->newer_sdk)
+		snprintf(bundle, sizeof(bundle), "%s SDK %.11s\n", fw89_tr("market.needs_core"),
+		        i->newer_sdk);
 	const char *filename = i->filename ? i->filename : "";
 	const char *current = m->channel >= 0 && !strcmp(i->file.version, m->device.commit)
 	                              ? fw89_tr("market.current")
@@ -619,6 +848,21 @@ static const struct fw89_screen_def results = {.key = list_key,
         .destroy = leave};
 
 static void channel_row(fw89_screen *s, unsigned i, struct fw89_row *r) {
+	static const char *const actions[] = {
+	        "market.system", "market.core_only", "market.apps_only", "market.testing_system"};
+	if (fw89_release_enabled()) {
+		if (i == 9) {
+			r->label = fw89_tr("market.stop_resume");
+			r->icon = FW89_ICON_X;
+			return;
+		}
+		if (i < 4) {
+			r->label = fw89_tr(actions[i]);
+			r->icon = FW89_ICON_ARROWS_CLOCKWISE;
+			return;
+		}
+		i -= 4;
+	}
 	r->label = fw89_tr(channels[i]);
 	r->icon = i == 1 || i == 3 ? FW89_ICON_CLOCK : FW89_ICON_ARROWS_CLOCKWISE;
 	if (!strcmp(state(s)->platform, "sgold2-240x320"))
@@ -626,15 +870,48 @@ static void channel_row(fw89_screen *s, unsigned i, struct fw89_row *r) {
 }
 
 static void channel_build(fw89_screen *s) {
+	state(s)->channels = s;
 	fw89_title(s, fw89_tr("market.updates"));
 	if (!strcmp(state(s)->platform, "sgold2-240x320"))
 		fw89_title_pill(s, state(s)->device.commit);
-	fw89_list(s, 5, FW89_ROW_SINGLE, channel_row, 0);
+	char digest[65], channel[8];
+	unsigned mode;
+	unsigned n = fw89_release_enabled() ? 9 : 5;
+	if (n == 9 && fw89_release_pending(digest, channel, &mode))
+		n++;
+	fw89_list(s, n, FW89_ROW_SINGLE, channel_row, 0);
 	fw89_softkeys(s, NULL, FW89_ICON_CHECK, fw89_tr("ui.back"));
+}
+
+static void stop_resume(fw89_screen *s, bool yes) {
+	if (!yes)
+		return;
+	int ret = fw89_release_cancel();
+	if (ret)
+		failed(ret);
+	else {
+		channel_build(s);
+		fw89_store_run(s, FW89_STORE_JOB_RELINK, "", NULL);
+	}
 }
 
 static void channel_select(fw89_screen *s, unsigned row) {
 	struct market *m = state(s);
+	if (fw89_release_enabled()) {
+		if (row == 9) {
+			fw89_dialog_show(s, &(struct fw89_dialog){.title = fw89_tr("market.stop_resume"),
+			                            .text = fw89_tr("market.stop_warning"),
+			                            .left = fw89_tr("ui.ok"),
+			                            .right = fw89_tr("ui.cancel"),
+			                            .done = stop_resume});
+			return;
+		}
+		if (row < 4) {
+			check_release(s, row == 3 ? 0 : row, row == 3 ? "testing" : "stable");
+			return;
+		}
+		row -= 4;
+	}
 	m->channel = (int)row;
 	browse(m, s, 1, "");
 }
@@ -709,9 +986,8 @@ static void settings_select(fw89_screen *s, unsigned row) {
 		fw89_error(fw89_tr("ui.no_memory"));
 }
 
-static const struct fw89_screen_def settings = {.id = "market-settings",
-        .build = settings_build,
-        .activate = settings_select};
+static const struct fw89_screen_def settings = {
+        .id = "market-settings", .build = settings_build, .activate = settings_select};
 
 static void upload_confirmed(fw89_screen *s, bool yes) {
 	if (yes) {
@@ -810,6 +1086,7 @@ static void destroy(fw89_app *app) {
 	stop(m);
 	if (m->pending_install)
 		release_install(m, false);
+	fw89_release_free(m->release);
 	clear_list(m);
 	if (m->preview[0])
 		unlink(m->preview);
@@ -820,6 +1097,7 @@ const struct fw89_app_def fw89_app_market = {.id = "market",
         .name = "market.name",
         .status = "market.status",
         .icon = FW89_ICON_TAG,
+        .open = continue_release,
         .key = market_key,
         .create = create,
         .pause = paused,

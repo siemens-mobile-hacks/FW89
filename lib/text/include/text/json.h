@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: MIT */
 /*
- * A strict JSON reader (RFC 8259) for themes and the catalog. Strings are NUL-terminated and
+ * A strict JSON reader (RFC 8259) for themes, the catalog and system updates. Strings are NUL-terminated and
  * decoded in place, where they can only become shorter, so they stay valid as long as the text. The
  * names of the open objects' members are kept on a stack, so that a name used twice in an object is
  * found.

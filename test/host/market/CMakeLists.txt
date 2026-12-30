@@ -32,7 +32,7 @@ add_custom_command(OUTPUT "${TLS_FIXTURES}/manifest.json"
 	DEPENDS "${FW89_ROOT}/test/fixtures/tls/gen.py" VERBATIM
 	COMMENT "Test certificates (test/fixtures/tls/gen.py)")
 
-add_executable(test_fetch test_fetch.c "${FW89_ROOT}/sdk/src/log_zip.c" "${FW89_ROOT}/apps/market/fetch.c"
+add_executable(test_fetch test_fetch.c "${FW89_ROOT}/sdk/src/log_zip.c" "${FW89_ROOT}/sdk/src/gzip.c" "${FW89_ROOT}/apps/market/fetch.c"
 	"${FW89_ROOT}/apps/market/url.c" "${FW89_ROOT}/services/init/src/httpd.c"
 	"${FW89_ROOT}/services/init/src/httpd_tls.c" "${FW89_ROOT}/sdk/src/tls.c" ${FW89_TLS_ROOTS_C}
 	"${TLS_FIXTURES}/manifest.json")
@@ -69,8 +69,7 @@ add_test(NAME apps.tls_roots_check COMMAND "${FW89_PYTHON}" "${FW89_ROOT}/tools/
 add_test(NAME apps.tls_fixtures_check COMMAND "${FW89_PYTHON}"
 	"${FW89_ROOT}/test/fixtures/tls/gen.py" --check)
 
-add_executable(test_catalog test_catalog.c "${FW89_ROOT}/ui/sdk/catalog.c"
-	"${FW89_ROOT}/ui/theme/json.c")
+add_executable(test_catalog test_catalog.c "${FW89_ROOT}/ui/sdk/catalog.c")
 target_include_directories(test_catalog PRIVATE "${FW89_ROOT}/ui/include" "${FW89_ROOT}/sdk/include")
 target_compile_options(test_catalog PRIVATE -Wall -Wextra -Werror ${MARKET_SANITIZE})
 target_link_options(test_catalog PRIVATE ${MARKET_SANITIZE})
@@ -83,3 +82,17 @@ target_compile_options(test_download PRIVATE -Wall -Wextra -Werror ${MARKET_SANI
 target_link_options(test_download PRIVATE ${MARKET_SANITIZE})
 target_link_libraries(test_download PRIVATE fw89_mbedtls)
 add_test(NAME apps.test_download COMMAND test_download)
+
+add_executable(test_release test_release.c "${FW89_ROOT}/sdk/src/release.c"
+    "${FW89_ROOT}/sdk/src/release_json.c"
+    "${FW89_ROOT}/sdk/src/update_state.c" "${FW89_ROOT}/lib/appstore/src/release.c"
+    "${FW89_ROOT}/lib/appstore/src/appstore.c" "${FW89_ROOT}/lib/appstore/src/relocs.c"
+    "${FW89_ROOT}/lib/elfload/src/elfload.c")
+target_include_directories(test_release PRIVATE "${FW89_ROOT}/sdk/include" "${FW89_ROOT}/sdk/src"
+    "${FW89_ROOT}/lib/appstore/include" "${FW89_ROOT}/lib/elfload/include")
+target_compile_definitions(test_release PRIVATE _POSIX_C_SOURCE=200809L FW89_RELEASE_TEST)
+target_compile_options(test_release PRIVATE -Wall -Wextra -Werror ${MARKET_SANITIZE})
+target_link_options(test_release PRIVATE ${MARKET_SANITIZE})
+target_link_libraries(test_release PRIVATE fw89_text fw89_miniz fw89_mbedtls fw89_safefile Threads::Threads)
+add_test(NAME apps.test_release COMMAND "${FW89_PYTHON}" "${CMAKE_CURRENT_SOURCE_DIR}/test_release.py"
+    $<TARGET_FILE:test_release>)

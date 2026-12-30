@@ -638,7 +638,7 @@ static uint32_t manifest_walk(const struct appstore *s, const struct appstore_pk
 		char line[APPSTORE_NAME_MAX + 128];
 		int n;
 		if (i == 0)
-			n = snprintf(line, sizeof(line), "fw89-package=1\n");
+			n = snprintf(line, sizeof(line), "fw89-package=2\n");
 		else if (i == 1)
 			n = snprintf(line, sizeof(line), "name=%s\n", p->bundle);
 		else if (i == 2)
@@ -648,7 +648,7 @@ static uint32_t manifest_walk(const struct appstore *s, const struct appstore_pk
 		else if (i < lists)
 			n = snprintf(line, sizeof(line), "size=%lu\n", (unsigned long)size);
 		else if (i < lists + p->nmod)
-			n = snprintf(line, sizeof(line), "elf=%s%s\n", p->mod[i - lists], p->ext[i - lists]);
+			n = snprintf(line, sizeof(line), "bin=modules/%s.bin\n", p->mod[i - lists]);
 		else {
 			const uint8_t *bytes;
 			uint32_t l;
@@ -682,8 +682,8 @@ static uint32_t member(const struct appstore *s, const struct appstore_pkg *p, u
 		return p->manifest_len;
 	}
 	if (i <= p->nmod) {
-		snprintf(name, nlen, "%s%s", p->mod[i - 1], p->ext[i - 1]);
-		return p->elf[i - 1].size;
+		snprintf(name, nlen, "modules/%s.bin", p->mod[i - 1]);
+		return p->bin[i - 1].size;
 	}
 	uint32_t len = 0;
 	const char *n = appstore_resource_at(s, res_of(s, p), i - 1 - p->nmod, bytes, &len);
@@ -715,10 +715,9 @@ int appstore_pkg_open(const struct appstore *s, const char *bundle, struct appst
 		}
 		if (p->nmod == APPSTORE_PKG_MODULES)
 			return -E2BIG;
-		int ret = appstore_elf_open(s, r, &p->elf[p->nmod]);
-		if (ret)
-			return ret;
-		p->ext[p->nmod] = appstore_extension(r->kind);
+		const struct hdr *h = hdr(s, r->addr);
+		p->bin[p->nmod] =
+		        (struct appstore_bin){r->addr, r->seq, 4 + h->used - HDR_OFF + 8 * h->nimports};
 		snprintf(p->mod[p->nmod++], APPSTORE_NAME_MAX + 1, "%s", r->name);
 	}
 	p->manifest_len = manifest_walk(s, p, 0, 0, 0, NULL, &p->crc[0]);
@@ -739,9 +738,11 @@ int appstore_pkg_open(const struct appstore *s, const char *bundle, struct appst
 }
 
 bool appstore_pkg_check(const struct appstore *s, const struct appstore_pkg *p) {
-	for (unsigned i = 0; i < p->nmod; i++)
-		if (!appstore_elf_check(s, &p->elf[i], p->mod[i]))
+	for (unsigned i = 0; i < p->nmod; i++) {
+		const struct appstore_module *m = appstore_find(s, p->mod[i]);
+		if (!m || m->addr != p->bin[i].addr || m->seq != p->bin[i].seq)
 			return false;
+	}
 	if (!p->res_addr)
 		return true;
 	const struct appstore_module *r = res_of(s, p);
@@ -755,6 +756,26 @@ static void sum_read(struct appstore_pkg *p, unsigned i, uint32_t a, uint32_t b,
 		return;
 	p->crc[i] = appstore_crc32(p->crc[i], buf + (done - a), b - done);
 	p->crc_done[i] = b;
+}
+
+/* A local export uses the installed address and veneers as the source
+ * for relocation. Keep standalone /app/bin and /app/lib exports as ELF. */
+static uint32_t binary_read(const struct appstore *s, const struct appstore_bin *b, uint32_t off,
+        uint8_t *buf, uint32_t len) {
+	if (off >= b->size)
+		return 0;
+	if (len > b->size - off)
+		len = b->size - off;
+	const struct hdr *h = hdr(s, b->addr);
+	uint32_t meta = h->code_off - HDR_OFF, ven = 8 * h->nimports;
+	uint8_t addr[4];
+	wr32(addr, b->addr);
+	piece(off, len, buf, 0, addr, 4);
+	piece(off, len, buf, 4, at(s, b->addr + HDR_OFF), meta);
+	if (ven)
+		piece(off, len, buf, 4 + meta, at(s, b->addr + h->code_off + h->veneers), ven);
+	piece(off, len, buf, 4 + meta + ven, at(s, b->addr + h->code_off), h->used - h->code_off);
+	return len;
 }
 
 int appstore_pkg_sum(struct appstore *s, struct appstore_pkg *p, uint32_t off, uint32_t len) {
@@ -773,7 +794,7 @@ int appstore_pkg_sum(struct appstore *s, struct appstore_pkg *p, uint32_t off, u
 		}
 		uint8_t chunk[512];
 		while (len && p->crc_done[i] < size) {
-			uint32_t n = appstore_elf_read(s, &p->elf[i - 1], p->crc_done[i], chunk,
+			uint32_t n = binary_read(s, &p->bin[i - 1], p->crc_done[i], chunk,
 			        len < sizeof(chunk) ? len : (uint32_t)sizeof(chunk));
 			if (!n)
 				return -EIO;
@@ -844,7 +865,7 @@ uint32_t appstore_pkg_read(struct appstore *s, struct appstore_pkg *p, uint32_t 
 				if (bytes)
 					memcpy(to, bytes + a, b - a);
 				else
-					appstore_elf_read(s, &p->elf[i - 1], a, to, b - a);
+					binary_read(s, &p->bin[i - 1], a, to, b - a);
 				sum_read(p, i, a, b, to);
 			}
 			if (i) {

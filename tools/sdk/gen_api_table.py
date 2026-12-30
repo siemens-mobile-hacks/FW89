@@ -161,11 +161,19 @@ def render(protos, old_order):
     return '\n'.join(lines)
 
 
+def contract_headers(include):
+    yield from sorted(include.glob('*.h'))
+    for name in ('camera', 'attributes', 'screenrec'):
+        header = include / 'system' / (name + '.h')
+        if header.exists():
+            yield header
+
+
 def struct_versions(include):
     """[(struct name, macro suffix, version, minimum)] in header order, and an error for every
     public structure without a version."""
     found, errors = [], []
-    for header in sorted(include.glob('*.h')):
+    for header in contract_headers(include):
         text = header.read_text()
         defines = dict(re.findall(r'^#define FW89_STRUCT_V_(\w+) (\d+)$', text, re.M))
         mins = dict(re.findall(r'^#define FW89_STRUCT_MIN_(\w+) (\d+)$', text, re.M))
@@ -185,7 +193,7 @@ def struct_versions(include):
 def struct_hashes(include):
     """{structure: hash of its text}, comments and spacing left out and the constants it names
     replaced by their values (an array's size is part of the layout)."""
-    texts = [h.read_text() for h in sorted(include.glob('*.h'))]
+    texts = [h.read_text() for h in contract_headers(include)]
     constants = {}
     for text in texts:
         constants.update(re.findall(r'^#define (FW89_\w+)[ \t]+([^\n/]*[^\n/\s])', text, re.M))
@@ -221,9 +229,11 @@ def render_abi(structs, hashes):
     lines += [' */', '#pragma once', '',
              '#include <fw89/fw89.h>', '', '#define FW89_STR_(x) #x', '#define FW89_STR(x)  FW89_STR_(x)', '',
              f'#define FW89_ABI_COUNT {len(structs)}', '#define FW89_ABI_STRUCTS \\']
-    for i, (name, suffix, _, _) in enumerate(structs):
+    for i, (name, suffix, version, _) in enumerate(structs):
         sep = ',' if i + 1 < len(structs) else ''
-        lines.append(f'\t"{name}:" FW89_STR(FW89_STRUCT_V_{suffix}) "{sep}"'
+        # Internal structures have no public header in the distributed SDK.
+        token = str(version) if name.startswith('fw89_screenrec_') else f'FW89_STRUCT_V_{suffix}'
+        lines.append(f'\t"{name}:" FW89_STR({token}) "{sep}"'
                      + (' \\' if i + 1 < len(structs) else ''))
     return '\n'.join(lines) + '\n'
 
@@ -238,7 +248,7 @@ def struct_uses(include, structs):
     the structures themselves."""
     versioned = {name for name, _, _, _ in structs}
     typedefs, members, protos = {}, {}, {}
-    for header in sorted(include.glob('*.h')):
+    for header in contract_headers(include):
         text = strip(header.read_text())
         for st in statements(text):
             m = re.match(r'^typedef\b(.*)$', st)
@@ -314,7 +324,7 @@ def render_exports(include, libc, firmware=None, slots=False):
     for name, _, version, minimum in structs:
         lines.append(f'\t{{"{name}", {version}, {minimum}}},')
     lines += ['};', f'const unsigned fw89_abi_structs_count = {len(structs)};', '']
-    # FW89's own packages only (sdk/exports-firmware.txt): no structure versions, no API.
+    # Internal calls share the public linker's structure checks.
     fw = sorted(set(libc_names(firmware)) if firmware and firmware.exists() else set(),
                 key=lambda n: n.encode())
     both = set(fw) & set(names)
@@ -322,7 +332,9 @@ def render_exports(include, libc, firmware=None, slots=False):
         raise ValueError(f'{", ".join(sorted(both))}: in both the SDK and exports-firmware.txt')
     lines += [f'extern char fw89_x_{n} __asm__("{prefix}{n}");' for n in fw]
     lines += ['', 'const struct fw89_export fw89_fw_exports[] = {']
-    lines += [f'\t{{"{n}", &fw89_x_{n}, 0}},' for n in fw]
+    for n in fw:
+        mask = sum(1 << index[st] for st in uses.get(n, ()))
+        lines.append(f'\t{{"{n}", &fw89_x_{n}, {mask:#x}ull}},')
     if not fw:
         lines.append('\t{"", 0, 0},')
     lines += ['};', f'const unsigned fw89_fw_exports_count = {len(fw)};', '']

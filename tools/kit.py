@@ -197,6 +197,17 @@ def build_emu(board, out, logs, env, firmware):
     return {f'emu/{dest.name}': dest}
 
 
+def system_release(image, firmware, log, env):
+    if env['FW89_KIT_REV'].endswith('-dirty'):
+        say(f'{image}: local changes, skipping Store manifest')
+        return []
+    cmd = [sys.executable, 'tools/appstore/release.py', f'build/{image}', firmware]
+    if run(cmd, log, env):
+        raise KitError(f'{image}: release generation failed, see {log}')
+    return [firmware.with_suffix('.release.json').name, firmware.with_suffix('.exports.json').name,
+            *(p.relative_to(firmware.parent) for p in sorted((firmware.parent / 'packages').glob('*.pkg89')))]
+
+
 def build_flash(image, phones, out, logs, env):
     """The install files of one image; returns {kit path: built file}."""
     fw = [sys.executable, 'tools/fw89.py']
@@ -239,6 +250,7 @@ def build_flash(image, phones, out, logs, env):
             sgold_update.pack(stage / update, img, env['FW89_KIT_REV'])
         except (upd89.UpdateError, ValueError) as exc:
             raise KitError(f'{update}: {exc}') from exc
+        system_release(image, stage / update, log.with_name(f'plan-{image}.log'), env)
         return {f'flasher/{image}/{p.relative_to(stage)}': p for p in sorted(stage.rglob('*')) if p.is_file()}
     # fw89.py apps validates the compiled image against every sibling's map.
     fwmap = json.loads((ROOT / f'build/{phones[0]}/gen/flashmap.json').read_text())
@@ -264,7 +276,8 @@ def build_flash(image, phones, out, logs, env):
                  [(s, stage / n) for (s, _), n in zip(runs, apps_names)])
     update = phone_update(stage, f'FW89-{env["FW89_KIT_REV"]}_{phone_names}', img, start,
                           ROOT / f'build/{image}/packages', env, log.with_name(f'update-{image}.log'))
-    return {f'flasher/{image}/{n}': stage / n for n in (name, *apps_names, full, *update)}
+    system = system_release(image, stage / update[0], log.with_name(f'plan-{image}.log'), env)
+    return {f'flasher/{image}/{n}': stage / n for n in (name, *apps_names, full, *update, *system)}
 
 
 def check_layout(image, logs, env):
@@ -492,7 +505,8 @@ def install_flash(kit, image, files):
     if image == 'sgold':
         shutil.rmtree(folder / 's66', ignore_errors=True)
     install(kit, files)
-    for pattern in ('FW89_*_From_*.bin', 'FW89-*_From_*.bin', 'FW89-*.upd89', 'FW89-*.pkg89'):
+    for pattern in ('FW89_*_From_*.bin', 'FW89-*_From_*.bin', 'FW89-*.upd89', 'FW89-*.pkg89',
+                    'FW89-*.release.json', 'FW89-*.exports.json', 'packages/' + '[0-9a-f]' * 64 + '.pkg89'):
         for old in folder.glob(pattern):
             if str(old.relative_to(kit)) not in files:
                 old.unlink()

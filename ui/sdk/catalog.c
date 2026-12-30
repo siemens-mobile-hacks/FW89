@@ -5,7 +5,7 @@
 #include <strings.h>
 #include <fw89/system/catalog.h>
 #include <fw89/icons.h>
-#include "ui/json.h"
+#include <text/json.h>
 
 enum {
 	ROOT = 1,
@@ -90,6 +90,8 @@ static void member(
 		f->sha256 = s;
 	if (where != ENTRY)
 		return;
+	if (json_is(key, "newer_sdk"))
+		i->newer_sdk = s;
 	if (json_is(key, "description"))
 		i->description = s;
 	if (r->updates && json_is(key, "filename") && *s)

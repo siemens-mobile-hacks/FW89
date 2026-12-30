@@ -16,7 +16,7 @@
 
 #include <fw89/app.h>
 
-#include "ui/json.h"
+#include <text/json.h>
 
 /* lodepng is built with its user's allocator (services/mediad). */
 void lodepng_free(void *ptr);

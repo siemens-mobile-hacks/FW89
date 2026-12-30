@@ -105,7 +105,7 @@ def apps_area_image(spans, out, packages=(), *, flash=None, flash_base=0xA000000
         pieces = apps_pieces(runs, partition)
         order = [p for p in pieces if not p[2]] + [p for p in pieces if p[2]]
         print(appstore.install(data, start, [(a, n, block, False) for a, n, _ in order], core,
-                               packages, shift=shift), end='')
+                               packages, shift=shift, managed=True), end='')
     files = []
     for i, (s, n) in enumerate(runs, 1):
         path = Path(out(i, s))

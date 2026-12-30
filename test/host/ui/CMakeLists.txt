@@ -929,7 +929,7 @@ add_test(NAME ui.pictures.touch
 set_tests_properties(ui.pictures.touch PROPERTIES FIXTURES_SETUP ui_pictures_mtime)
 
 # No blended text or icon pixels on the S75's pixel fonts (D35).
-add_executable(ui_noblend_s75 noblend.c "${FW89_ROOT}/ui/theme/json.c" "${FW89_ROOT}/ui/theme/scheme.c"
+add_executable(ui_noblend_s75 noblend.c "${FW89_ROOT}/ui/theme/scheme.c"
 	"${CMAKE_CURRENT_BINARY_DIR}/gen-s75/ui_tokens.h")
 set_target_properties(ui_noblend_s75 PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
 target_include_directories(ui_noblend_s75 PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/gen-s75"
@@ -954,7 +954,7 @@ foreach(board el71 s75)
 endforeach()
 
 # The colour schemes' reader and resolution against the Python model (tools/ui/theme_model.py).
-add_executable(scheme_dump scheme_dump.c "${FW89_ROOT}/ui/theme/json.c" "${FW89_ROOT}/ui/theme/scheme.c"
+add_executable(scheme_dump scheme_dump.c "${FW89_ROOT}/ui/theme/scheme.c"
 	"${CMAKE_CURRENT_BINARY_DIR}/gen-el71/ui_tokens.h")
 set_target_properties(scheme_dump PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
 target_include_directories(scheme_dump PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/gen-el71"
@@ -1110,7 +1110,7 @@ target_link_options(test_history PRIVATE ${UI_SANITIZE})
 add_test(NAME ui.test_history COMMAND test_history)
 
 # The icon packs' reader (ui/theme/icon_pack.c).
-add_executable(icon_pack_dump icon_pack_dump.c "${FW89_ROOT}/ui/theme/json.c"
+add_executable(icon_pack_dump icon_pack_dump.c
 	"${FW89_ROOT}/ui/theme/icon_pack.c")
 set_target_properties(icon_pack_dump PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
 target_include_directories(icon_pack_dump PRIVATE "${FW89_ROOT}/ui/include" "${FW89_ROOT}/sdk/include")

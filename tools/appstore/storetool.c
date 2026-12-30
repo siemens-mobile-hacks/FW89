@@ -25,6 +25,7 @@
 #include <string.h>
 
 #include "appstore/appstore.h"
+#include "appstore/release.h"
 
 #define EXPORTS_MAX 4096
 #define ABI_MAX     64
@@ -177,6 +178,8 @@ int main(int argc, char **argv) {
 			shift = (uint32_t)strtoul(argv[++i], NULL, 0);
 		else if (!strcmp(argv[i], "--stamp") && i + 1 < argc)
 			stamp = (uint32_t)strtoul(argv[++i], NULL, 0);
+		else if (!strcmp(argv[i], "--managed"))
+			env.managed = true;
 		else if (!strcmp(argv[i], "--first") && i + 1 < argc)
 			first = (uint32_t)strtoul(argv[++i], NULL, 0);
 		else if (!strcmp(argv[i], "--span") && i + 1 < argc && fl.nspans < APPSTORE_MAX_SPANS) {
@@ -198,7 +201,7 @@ int main(int argc, char **argv) {
 	char line[512], name[256];
 	while (fgets(line, sizeof(line), f)) {
 		unsigned long a, b, c, d = 0;
-		unsigned long long st;
+		unsigned long long st = 0;
 		if (sscanf(line, "core-version %15s", version) == 1)
 			env.core_version = version;
 		else if (sscanf(line, "core-id %li", (long *)&a) == 1)
@@ -209,10 +212,13 @@ int main(int argc, char **argv) {
 			env.hot_window = (uint32_t)a, env.hot_window_size = (uint32_t)b;
 		else if (sscanf(line, "abi %255s %lu %lu", name, &a, &b) == 3 && nabi < ABI_MAX)
 			abi[nabi++] = (struct elfload_abi){strdup(name), (unsigned)a, (unsigned)b};
-		else if (sscanf(line, "fwexport %255s %li", name, (long *)&a) == 2 && nexports < EXPORTS_MAX) {
+		else if (sscanf(line, "fwexport %255s %li %lli", name, (long *)&a, &st) >= 2 &&
+		         nexports < EXPORTS_MAX) {
 			exports[nexports].name = strdup(name);
 			exports[nexports].addr = (uint32_t)a + shift;
 			exports[nexports].firmware = true;
+			exports[nexports].structs_lo = (uint32_t)st;
+			exports[nexports].structs_hi = (uint32_t)(st >> 32);
 			nexports++;
 		} else if (sscanf(line, "export %255s %li %lli %li", name, (long *)&a, &st, (long *)&d) >= 3 &&
 		         nexports < EXPORTS_MAX) {
@@ -256,7 +262,14 @@ int main(int argc, char **argv) {
 		char **a = argv + start, why[160] = "";
 		int ret = 0;
 		i++;
-		if (!strcmp(a[0], "install") && n >= 2) {
+		if (!strcmp(a[0], "receipt") && n == 2 && strlen(a[1]) == 32) {
+			for (unsigned j = 0; j < 16; j++) {
+				unsigned byte;
+				if (sscanf(a[1] + 2 * j, "%2x", &byte) != 1)
+					die("bad receipt");
+				s.e.receipt[j] = (uint8_t)byte;
+			}
+		} else if (!strcmp(a[0], "install") && n >= 2) {
 			void *elf = read_file(a[1], &len);
 			if (!elf)
 				die("cannot read a module");
@@ -279,6 +292,12 @@ int main(int argc, char **argv) {
 				lens[k] = (uint32_t)len;
 			}
 			ret = appstore_install_resources(&s, a[1], m, names, data, lens, why, sizeof(why));
+		} else if (!strcmp(a[0], "bin") && n == 3) {
+			void *bin = read_file(a[1], &len);
+			if (!bin)
+				die("cannot read binary");
+			ret = appstore_binary(&s, bin, len, a[2]);
+			free(bin);
 		} else if (!strcmp(a[0], "emit") && n == 3) {
 			ret = emit(&s, a[1], a[2]);
 		} else if (!strcmp(a[0], "uninstall") && n == 2) {

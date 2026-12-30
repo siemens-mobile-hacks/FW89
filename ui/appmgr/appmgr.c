@@ -28,6 +28,8 @@
 #include <fw89/system/screenrec.h>
 #include <fw89/system/idle.h>
 #include <fw89/system/store.h>
+#include <fw89/system/release.h>
+#include <fw89/timer.h>
 #include <fw89/system/target.h>
 #include <fw89/system/theme.h>
 #include <platform/display.h>
@@ -3214,6 +3216,45 @@ static bool lacks_network(const char *id) {
 #endif
 }
 
+#if !defined(FW89_SGOLD_SHELL) && !defined(FW89_RAMBOOT)
+static fw89_timer *retry_timer;
+
+static void resume_update(void *ctx) {
+	(void)ctx;
+	retry_timer = NULL;
+	unsigned delay = 5000;
+	if (!fw89_store_running() && ui_sysmodal_get() == UI_SYS_NONE) {
+		char digest[65], channel[8];
+		unsigned mode;
+		if (!fw89_release_pending(digest, channel, &mode))
+			return;
+		struct fw89_app *market = ui_app_running("market");
+		fw89_screen *front = ui_front();
+		bool ready = !market || !market->top ||
+		             (market->top->ov == UI_OV_NONE &&
+		                     (!strcmp(market->top->def->id, "market") ||
+		                             !strcmp(market->top->def->id, "market-updates")));
+		if (idle_bare() && ready) {
+			if (!fw89_app_start("market", "continue"))
+				delay = 60000;
+		} else if (market && front == market->top && front->ov == UI_OV_NONE && market->def->open &&
+		           (!strcmp(front->def->id, "market") ||
+		                   !strcmp(front->def->id, "market-updates"))) {
+			market->def->open(market, "continue");
+			delay = 60000;
+		}
+	}
+	retry_timer = fw89_timer_start(NULL, delay, false, resume_update, NULL);
+}
+#endif
+
+void fw89_release_schedule(void) {
+#if !defined(FW89_SGOLD_SHELL) && !defined(FW89_RAMBOOT)
+	if (!retry_timer)
+		retry_timer = fw89_timer_start(NULL, 60000, false, resume_update, NULL);
+#endif
+}
+
 void ui_appmgr_init(void) {
 	ui_fonts_start();
 	napps = 0;
@@ -3259,6 +3300,10 @@ void ui_appmgr_init(void) {
 	show_front();
 	if (stale > 0)
 		fw89_store_run(home_s, FW89_STORE_JOB_RELINK, "", NULL);
+#if !defined(FW89_SGOLD_SHELL) && !defined(FW89_RAMBOOT)
+	if (fw89_release_enabled())
+		retry_timer = fw89_timer_start(NULL, 12000, false, resume_update, NULL);
+#endif
 }
 
 /* --- ui-bench ------------------------------------------------------------------------------- */

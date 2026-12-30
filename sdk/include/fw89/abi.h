@@ -53,6 +53,8 @@
  *   fw89_ussd 1 4b594a25d82a
  *   fw89_video_info 1 fd1060063bf0
  *   fw89_video_stats 1 d40a6f4f1f5b
+ *   fw89_screenrec_config 1 04fb95a81bd3
+ *   fw89_screenrec_stats 1 db2820016e35
  */
 #pragma once
 
@@ -61,7 +63,7 @@
 #define FW89_STR_(x) #x
 #define FW89_STR(x)  FW89_STR_(x)
 
-#define FW89_ABI_COUNT 49
+#define FW89_ABI_COUNT 51
 #define FW89_ABI_STRUCTS \
 	"fw89_alarm:" FW89_STR(FW89_STRUCT_V_ALARM) "," \
 	"fw89_alarm_options:" FW89_STR(FW89_STRUCT_V_ALARM_OPTIONS) "," \
@@ -111,4 +113,6 @@
 	"fw89_dialog:" FW89_STR(FW89_STRUCT_V_DIALOG) "," \
 	"fw89_ussd:" FW89_STR(FW89_STRUCT_V_USSD) "," \
 	"fw89_video_info:" FW89_STR(FW89_STRUCT_V_VIDEO_INFO) "," \
-	"fw89_video_stats:" FW89_STR(FW89_STRUCT_V_VIDEO_STATS) ""
+	"fw89_video_stats:" FW89_STR(FW89_STRUCT_V_VIDEO_STATS) "," \
+	"fw89_screenrec_config:" FW89_STR(1) "," \
+	"fw89_screenrec_stats:" FW89_STR(1) ""

@@ -529,6 +529,7 @@ add_library(fw89_sdk_impl STATIC
 	src/ima.c
 	src/download.c
 	src/log_zip.c
+	src/gzip.c
 	src/inflate.c
 	src/jar.c
 	src/jar_icon.c
@@ -543,6 +544,9 @@ add_library(fw89_sdk_impl STATIC
 	src/settings.c
 	src/pkgzip.c
 	src/store.c
+	src/release.c
+	src/release_json.c
+	src/update_state.c
 	src/store_packages.c
 	src/surface.c
 	src/telephony.c
