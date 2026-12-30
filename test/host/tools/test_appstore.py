@@ -255,6 +255,24 @@ class AppStore(unittest.TestCase):
                 self.assertIn('value 42', out)
                 self.assertIn('writes 0\n', out)
 
+    def test_replacing_without_resources(self):
+        """Making room for the new module retires the files hiding the flasher's copy."""
+        img = self.image('res-replacing')
+        small = self.build('p-small', 'pad.c', defines=['-DNAME="p"', '-DPAD=16'])
+        large = self.build('p-large', 'pad.c', defines=['-DNAME="p"', '-DPAD=80000'])
+        legacy = self.tmp / 'legacy'
+        legacy.write_text('factory')
+        self.ok(img, 'install', small, 'p', ',', 'res', 'p', f'legacy={legacy}')
+        # The writable span has 128 KiB, too little for both the files and the new module.
+        legacy.write_bytes(b'x' * 80000)
+        self.ok(img, 'res', 'p', f'legacy={legacy}', readonly=0)
+        out = self.ok(img, 'replacing', 'p', ',', 'install', large, 'p', ',', 'res', 'p',
+                      ',', 'list', readonly=0)
+        self.assertEqual(modules(out), [('p', '1.0', 'ready')])
+        out = self.ok(img, 'list', ',', 'res', 'p', readonly=0)
+        self.assertEqual(modules(out), [('p', '1.0', 'ready')])
+        self.assertIn('writes 0\n', out)
+
     def test_install_and_run(self):
         img = self.image('run')
         out = self.ok(img, 'install', self.relocs(), ',', 'install', self.build('hot', 'hot.c'),

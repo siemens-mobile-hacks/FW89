@@ -2123,6 +2123,18 @@ static int install_resources(struct appstore *s, const char *bundle, unsigned co
 	for (unsigned i = 0; i < s->n; i++)
 		if (s->live[i] && is_resources(&s->rec[i]) && !strcmp(s->rec[i].name, bundle))
 			old = (int)i;
+	/* make_way() may have retired the writable files to fit a module. Without a
+	 * tombstone the flasher's copy would then return on the next mount. */
+	if (!count && old < 0) {
+		for (unsigned i = 0; i < s->n; i++) {
+			const struct appstore_module *m = &s->rec[i];
+			if (s->tomb[i] && is_resources(m) && !strcmp(m->name, bundle))
+				return 0;
+			if (m->kind == APPSTORE_RESOURCES && readonly_at(s, m->addr) &&
+			        !strcmp(m->name, bundle))
+				old = (int)i;
+		}
+	}
 	if (!count) {
 		int ret = old < 0 ? 0 : remove_record(s, (unsigned)old);
 		return ret ? say(why, why_len, ret, "%s", s->error) : 0;
