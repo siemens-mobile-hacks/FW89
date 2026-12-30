@@ -270,6 +270,13 @@ FW89 builds `hal/src/sim/sim.c` for SGOLD with `SIM_SGOLD`: the supply goes thro
 (`tools/boardgen/r65_stock.py`). Everything above the driver is SGOLD2's. The SP65 takes the S65's value
 and the C6V the C65's: their stocks haven't been read for it.
 
+On S66v34, both the guard-timer shutdown (`SIMDD_StartGuardTimer`, A12E700C) and
+`SIMDD_DeactivateCard` (A12E75DC) clear CLC DISR before accessing SIM_CON. After lowering
+SIMRST, both call A1478C30 to clear CLKHIGH before clearing SIMON and SIMIOL
+(A12E7010–A12E704C, A12E75F0–A12E7628). This brings a clock stopped at the high level low
+before the card's I/O and supply go off. The guard-timer path requests supply-off at
+A12E705C, then clears SIMEN and sets CLC DISR at A12E7068–A12E7074.
+
 On the owner's CX70 a real card read well at the default rate, 372. The card's faster one lost received
 bytes, so `sgold_pps.c` never asks for it.
 

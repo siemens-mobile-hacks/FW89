@@ -3,6 +3,7 @@
  * hal/crash.h on a register file that logs every write that changes a register, in order: the
  * transmitter, the SIM, the charge gate (doc/hw/exit-crashlog.md facts 26-28); nothing is touched
  * when the drivers never ran, and no driver function that waits is called.
+ * The same SIM register log checks normal power-off from a high clock stop.
  */
 #include <stdbool.h>
 #include <stdint.h>
@@ -75,6 +76,7 @@ static void set(volatile uint32_t *r, uint32_t v) {
 
 /* What the drivers link against: of it only the busy wait may run in a crash. */
 static unsigned calls, delays;
+static uint32_t sim_con_at_supply_update;
 void hal_udelay(uint32_t us) {
 	(void)us;
 	delays++;
@@ -137,6 +139,7 @@ int hal_pmic_update(uint8_t r, uint8_t m, uint8_t v) {
 	(void)r;
 	(void)m;
 	(void)v;
+	sim_con_at_supply_update = SIM_CON;
 	return calls++, -1;
 }
 int hal_pmic_inhibit_sim(void) {
@@ -187,6 +190,30 @@ static void expect(const struct write *w, unsigned n) {
 }
 
 static const uint32_t gate = GPIO_BASE + 0x20 + FW89_GPIO_PM_CHARGE_UC * 4;
+
+static void test_sim_power_off(void) {
+	set(&SIM_CON, 0x246C);
+	hal_sim_clock_stop(true);
+	settle();
+	logged = calls = delays = 0;
+	CHECK(SIM_CON & SIM_CON_CLKHIGH);
+	hal_sim_off();
+	CHECK_INT(sim_con_at_supply_update, SIM_CON_SIMEN | SIM_CON_ERROFF);
+	CHECK_INT(calls, 2);
+	CHECK_INT(delays, 2);
+	calls = 0;
+	const struct write want[] = {
+	        {SIM_BASE, 4u << MOD_CLC_RMC_SHIFT},
+	        {SIM_BASE + 0x20, 0x106C}, /* UARTON off */
+	        {SIM_BASE + 0x20, 0x104C}, /* SIMRST low */
+	        {SIM_BASE + 0x20, 0x004C}, /* clock level low */
+	        {SIM_BASE + 0x20, 0x0048}, /* SIMIOL off */
+	        {SIM_BASE + 0x20, 0},
+	        {SIM_BASE + 0x7C, SIM_ICR_ERR | SIM_ICR_IN | SIM_ICR_OK},
+	        {SIM_BASE, (4u << MOD_CLC_RMC_SHIFT) | MOD_CLC_DISR},
+	};
+	expect(want, sizeof(want) / sizeof(want[0]));
+}
 
 static void test_idle(void) {
 	const uint32_t on = GPIO_PS_MANUAL | GPIO_DIR_OUT | GPIO_DATA_HIGH;
@@ -302,6 +329,7 @@ static void run(void (*test)(void)) {
 int main(void) {
 	run(test_idle);
 	run(test_busy);
+	run(test_sim_power_off);
 	return check_result("test_crash_stop");
 }
 
