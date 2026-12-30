@@ -11,12 +11,17 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[3]
 STUB = """#!/bin/sh
+if [ "${0##*/}" = git ]; then
+	[ "$*" = 'merge-base --is-ancestor HEAD main' ] && [ "${STUB_MAIN:-0}" = 1 ]
+	exit $?
+fi
 echo "$*" >>"$STUB_LOG"
 case "$1" in
 	-) echo "${STUB_GSMNET:-}"; exit "${STUB_PROBE:-0}" ;;
 	test/emu/*) exit "${STUB_EXIT:-0}" ;;
 	tools/targets.py) shift; exec "$REAL_PYTHON" "$REAL_ROOT/tools/targets.py" "$@" ;;
 	tools/fw89.py) [ -z "${STUB_TOUCH:-}" ] || { sleep 0.05; : >"$STUB_TOUCH"; }; exit "${STUB_BUILD:-0}" ;;
+	tools/sdk/layout.py) exit "${STUB_LAYOUT:-0}" ;;
 esac
 """
 
@@ -28,7 +33,8 @@ class CheckSh(unittest.TestCase):
 		(self.tree / 'scripts').mkdir()
 		(self.tree / 'bin').mkdir()
 		shutil.copy(ROOT / 'scripts/check.sh', self.tree / 'scripts')
-		for stub in ('bin/python3', 'bin/cmake', 'third_party/bsp/boot.sh', 'os/bare/build.sh'):
+		for stub in ('bin/python3', 'bin/git', 'bin/cmake', '.venv/bin/python',
+		             'third_party/bsp/boot.sh', 'os/bare/build.sh'):
 			path = self.tree / stub
 			path.parent.mkdir(parents=True, exist_ok=True)
 			path.write_text(STUB)
@@ -206,6 +212,38 @@ EOF
 		self.build_tools()
 		status, out, _ = self.run_emu('el71', 'haltest', tiers=('build',))
 		self.assertEqual((status, self.result(out)), (0, ['build', 'SKIP']), out)
+
+	def test_saved_layouts(self):
+		"""Main checks each successful shared firmware image once, regardless of its phone."""
+		self.build_tools()
+		images = {'build/sgold2-240x320', 'build/sgold2-132x176', 'build/sgold'}
+		for boards, env, expected, success in (
+				('el71 c81 c65', {'STUB_MAIN': '1'}, images, True),
+				('el71 e71 c81 s68 s66 s65', {'STUB_MAIN': '1'}, images, True),
+				('el71 c81 c65', {}, set(), True),
+				('el71 c81 c65', {'STUB_MAIN': '1', 'STUB_BUILD': '1'}, set(), False),
+				('el71 c81 c65', {'STUB_MAIN': '1', 'STUB_LAYOUT': '1'}, images, False)):
+			with self.subTest(boards=boards, env=env):
+				status, out, commands = self.run_emu(boards, '', tiers=('build',), **env)
+				self.assertEqual(status, int(not success), out)
+				checks = [c for c in commands if c.startswith('tools/sdk/layout.py check ')]
+				self.assertEqual(len(checks), int(bool(expected)), commands)
+				if expected:
+					self.assertCountEqual(checks[0].split()[2:], expected)
+
+	def test_sgold_frames_image(self):
+		self.build_tools()
+		for phone in ('s66', 'c65', 'sl65', 'c75', 'cx75'):
+			for tiers in (('emu',), ('build', 'emu')):
+				with self.subTest(phone=phone, tiers=tiers):
+					status, out, commands = self.run_emu('s66 el71', f'sgold-frames-{phone}',
+					                                     flashes=f's66 el71 {phone}', tiers=tiers)
+					self.assertEqual(status, 0, out)
+					builds = [c for c in commands if c.startswith('tools/fw89.py build')]
+					self.assertEqual(len(builds), 1, commands)
+					self.assertIn('--board sgold -j', builds[0])
+					self.assertTrue(any(c.startswith(f'test/emu/sgold_frames.py --no-build --phone {phone} ')
+					                    for c in commands), commands)
 
 	def test_sgold_bare_image(self):
 		"""Built once, for the other phones too when the S66 has no fullflash."""

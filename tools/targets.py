@@ -4,7 +4,7 @@
 scripts/save-layout.sh take theirs from here (doc/development.md, "Building FW89").
 
   tools/targets.py PHONE...   the images of these phones, a line each for scripts/check.sh:
-                              PHONE <tab> WHAT <tab> NEED <tab> ARGUMENTS of tools/fw89.py build
+                              PHONE <tab> WHAT <tab> NEED <tab> BUILD ARGUMENTS <tab> OUTPUT
 """
 import sys
 from collections import namedtuple
@@ -71,4 +71,4 @@ def chosen(sets, phones=MAIN + ('s66',)):
 
 if __name__ == '__main__':
     for t in targets(sys.argv[1:]):
-        print(t.phone, t.what, t.need, ' '.join(t.args), sep='\t')
+        print(t.phone, t.what, t.need, ' '.join(t.args), t.output[0], sep='\t')

@@ -67,6 +67,7 @@ readonly TESTS=${TESTS//,/ }
 readonly MAIN_BOARDS="el71 e71 s75 s68 c81"
 # The phones of the image sgold (tools/boardgen R65), which finds out at start which it is on.
 readonly SGOLD_BOARDS="s66 s65 sp65 cx65 cx70 m65 c65 c6v c72 sl65 c75 me75 cf75 cx75 m75 sk65"
+readonly SGOLD_FRAME_TESTS="sgold-frames-s66 sgold-frames-c65 sgold-frames-sl65 sgold-frames-c75 sgold-frames-cx75"
 # LEVEL: smoke, main (CHECK_FULL=1) or all.
 case ${CHECK_FULL:-0} in
 	0) LEVEL=smoke ;;
@@ -495,9 +496,11 @@ emu_tests() {
 			emu_test sgold-hang-cx75 s66 '^(skipped|hang|PASS|FAIL)' test/emu/sgold_hang.py --no-build --phone cx75
 		fi
 		# The frames by DMA, one phone for each panel path (doc/hw/sgold-s66-peripherals.md)
-		for phone in s66 c65 sl65 c75 cx75; do
-			if opted sgold-frames-$phone; then
-				emu_test sgold-frames-$phone s66 '^(skipped|frames|PASS|FAIL)' test/emu/sgold_frames.py --no-build --phone $phone
+		local frame_test
+		for frame_test in $SGOLD_FRAME_TESTS; do
+			if opted "$frame_test"; then
+				emu_test "$frame_test" s66 '^(skipped|frames|PASS|FAIL)' \
+					test/emu/sgold_frames.py --no-build --phone "${frame_test#sgold-frames-}"
 			fi
 		done
 		if opted sgold-agave; then
@@ -1308,6 +1311,8 @@ declare -A NEEDED_BY=(
 	[mksieffs]='*' [host-tools]='audiod player flac-dsp idle playback-filters-sbc playback-filters-aac'
 	[card-image]='haltest-card' [mp3-model]='mp3-dsp aac-dsp aac-dsp-gprs aac-dsp-handover mp3-dsp-handover'
 )
+NEEDED_BY[sgold-full]+=" $SGOLD_FRAME_TESTS"
+NEEDED_BY[firmware]+=" $SGOLD_FRAME_TESTS"
 
 # needed WHAT: whether a test that runs needs WHAT: those of CHECK_TESTS, else phone-smoke in the
 # default level (SMOKE_NEEDS: the build tier adds what else it makes there), else every one.
@@ -1557,7 +1562,7 @@ TARGETS=
 queue_images() {
 	local board=$1 tier=$2 phone what need args
 	[ -n "$TARGETS" ] || TARGETS=$(python3 tools/targets.py ${EMU_BOARDS:-$BOARDS}) || return 1
-	while IFS=$'\t' read -r phone what need args; do
+	while IFS=$'\t' read -r phone what need args _; do
 		[ "$phone" = "$board" ] && needed "$need" || continue
 		# shellcheck disable=SC2086 # the words of one command
 		queue_job "$tier $board $what" "build/check-$tier-$board-$what.log" \
@@ -1569,18 +1574,16 @@ queue_images() {
 # the merge.
 check_layouts() {
 	git merge-base --is-ancestor HEAD main 2>/dev/null || return 0
-	local what image
+	local phone what need image
 	local -A made=()
-	for what in "${!JOB_STATUS[@]}"; do
-		[ "${JOB_STATUS[$what]}" -eq 0 ] || continue
-		case $what in
-			build\ e[l7]1\ firmware) image=sgold2-240x320 ;;
-			build\ s[76][58]\ firmware) image=sgold2-132x176 ;;
-			build\ s6[56]\ full) image=sgold ;;
+	while IFS=$'\t' read -r phone what need _ image; do
+		case $need in
+			firmware|sgold-full) ;;
 			*) continue ;;
 		esac
+		[ "${JOB_STATUS[build $phone $what]:-1}" -eq 0 ] || continue
 		made[build/$image]=1
-	done
+	done <<<"$TARGETS"
 	((${#made[@]} == 0)) && return 0
 	if .venv/bin/python tools/sdk/layout.py check "${!made[@]}"; then
 		echo "saved layout: PASS"
