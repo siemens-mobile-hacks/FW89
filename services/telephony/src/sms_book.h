@@ -27,8 +27,8 @@ bool sms_book_whole(unsigned slot);
 int sms_book_loose(uint8_t set[SMS_DAT_SLOTS]);
 int sms_book_get(unsigned slot, struct telephony_sms *msg);
 int sms_book_submit(const struct telephony_sms *msg, const struct siegsm_sms_data *parts, unsigned n);
-int sms_book_insert(const struct telephony_sms *msg);
-/* ids is the live slot map for a multipart delivery, NULL for a single part. */
+/* record holds the received SMS_DAT_RECORD bytes. ids is the live slot map for a multipart
+ * delivery, NULL for a single part. */
 int sms_book_receive(const struct telephony_sms *msg, const uint8_t *record, uint32_t *ids);
 /* The same in the place of an older one with the same TP-PID and sender (TS 23.040 9.2.3.9), or
  * -ENOENT without one. Parts of one long message do not replace each other. */

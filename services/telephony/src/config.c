@@ -87,3 +87,27 @@ int telephony_config_prepare(const char *path, const char *text, size_t len) {
 	ret = safefile_replace(path, text, len);
 	return ret < 0 ? ret : TELEPHONY_CONFIG_WRITTEN;
 }
+
+int telephony_config_line(const char *path, const char *from, const char *to) {
+	/* Keep these buffers off fw89_main's 8 KiB stack. */
+	static char text[2048], out[2048 + 4];
+	ssize_t n;
+	int fd;
+
+	if ((fd = open(path, O_RDONLY)) < 0)
+		return -errno;
+	n = read(fd, text, sizeof(text) - 1);
+	close(fd);
+	if (n <= 0 || n >= (ssize_t)sizeof(text) - 4)
+		return -EFBIG;
+	text[n] = '\0';
+	char *at = strstr(text, from);
+	if (!at)
+		return -ENOENT;
+	size_t head = (size_t)(at - text), len = (size_t)n - head - strlen(from);
+
+	memcpy(out, text, head);
+	memcpy(out + head, to, strlen(to));
+	memcpy(out + head + strlen(to), at + strlen(from), len);
+	return safefile_replace(path, out, head + strlen(to) + len);
+}

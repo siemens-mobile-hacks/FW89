@@ -3,7 +3,7 @@
  * services/telephony (D30): runs OsmocomBB's layer23 app, "both" (the mobile app with the
  * modem app's GPRS stack, D64), in its own thread on the configuration
  * /data/fw89var/telephony/both.cfg.
- * Every image has it (D66), which makes the image AGPL-3.0 as a whole.
+ * Every installed image has it (D66), which makes the image AGPL-3.0 as a whole.
  *
  * Layer 1 is platform/gsm-l1, reached through l1.c on the in-process L1CTL transport.
  *
@@ -133,7 +133,7 @@ static const char *config_path = config_kept;
  * SIM is read.
  *
  * Every image may transmit unless a application build's bench switch is off (telephony_transmit_user(),
- * D38 as amended 2026-12-21) or the start refused it (no IMEI, no transmit calibration). Without it
+ * D38) or the start refused it (no IMEI, no transmit calibration). Without it
  * the location-updating line keeps the stack to receiving: it finds the cell, reads its system
  * information and the SIM, and asks for no channel. */
 static const char DEFAULT_CONFIG[] =
@@ -197,30 +197,6 @@ static enum telephony_transmit_refusal transmit_refused; /* at this start */
 static const char *transmit_why;
 static unsigned int transmit_block;
 static int transmit_err;
-
-int telephony_config_line(const char *path, const char *from, const char *to) {
-	/* static: fw89_main's 8 KiB stack can't hold them (its TLS block at the base was overwritten) */
-	static char text[2048], out[2048 + 4];
-	ssize_t n;
-	int fd;
-
-	if ((fd = open(path, O_RDONLY)) < 0)
-		return -errno;
-	n = read(fd, text, sizeof(text) - 1);
-	close(fd);
-	if (n <= 0 || n >= (ssize_t)sizeof(text) - 4)
-		return -EFBIG;
-	text[n] = '\0';
-	char *at = strstr(text, from);
-	if (!at)
-		return -ENOENT;
-	size_t head = (size_t)(at - text), len = (size_t)n - head - strlen(from);
-
-	memcpy(out, text, head);
-	memcpy(out + head, to, strlen(to));
-	memcpy(out + head + strlen(to), at + strlen(from), len);
-	return safefile_replace(path, out, head + strlen(to) + len);
-}
 
 /* The location update follows whether this session may transmit: an existing configuration's
  * line is turned over when it says the other. Any other text stays the user's. */

@@ -16,5 +16,3 @@ int telephony_access_kept(struct telephony_access *out);
 int telephony_access_keep(const struct telephony_access *a);
 /* Whether requests make sense: GSM is on and the stack runs (status.c). */
 bool telephony_status_up(void);
-/* The configuration's line from becomes to: 0, -ENOENT without it. Both start and end with a newline. */
-int telephony_config_line(const char *path, const char *from, const char *to);

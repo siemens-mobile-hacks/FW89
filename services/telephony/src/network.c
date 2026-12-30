@@ -15,6 +15,7 @@
 #include <siegsm/l23/osmo_l23_apn.h>
 #include <siegsm/l23/osmo_l23_network.h>
 
+#include "config.h"
 #include "network.h"
 #include "status.h"
 
