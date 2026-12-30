@@ -23,10 +23,15 @@ in Git.
 
 ### D1. Own code; stock binaries only where a rewrite is unrealistic
 
-FW89 writes its own kernel glue, drivers, services, UI and apps. Binary parts of the stock firmware
-are used only where rewriting them is unrealistic, such as the DSP's startup stream; they are taken
-from the supplied backup or [designated vendor assets](../third_party/stock-resources)
-([stock-code.md](stock-code.md)).
+FW89 writes its own kernel glue, drivers, services, UI and apps. Running the stock core would
+tie the UI to undocumented GSM messages and direct calls. FW89 uses stock binaries only where
+rewriting them is unrealistic, such as the DSP startup stream ([stock-code.md](stock-code.md)).
+
+Shared images build without a phone backup. The build checks the proprietary resources in the
+[FW89-stock-resources](https://github.com/siemens-mobile-hacks/FW89-stock-resources) submodule
+against its SHA-256 manifest. A supplied stock dump takes precedence for its model and must pass
+the stock checks. Fullflashes, EEPROM, device identities and user files stay out of both
+repositories. Emulator runs still need a copy of the phone's fullflash (D18).
 
 ### D2. Targets: the SGOLD2 and SGOLD phones, not E-GOLD
 
@@ -103,8 +108,8 @@ them run without stock data, so a hosted CI could only build and run host tests.
 For a hardware sequence FW89 doesn't fully understand:
 1. Do what the stock does: the same registers, values, order and delays, written up in `doc/hw/`.
    Don't "improve" it until the reason for each step is known.
-2. If that isn't possible, FW89 may temporarily run the stock routine, copied from the user's fullflash
-   at build time and checked against accepted SHA-256 hashes. Only self-contained routines qualify
+2. If that isn't possible, FW89 may temporarily run a stock routine from a source allowed by D1.
+   The build checks it against accepted SHA-256 hashes. Only self-contained routines qualify
    (no calls into the stock, no stock RAM state); otherwise replay its recorded register writes. Each
    is listed in [stock-code.md](stock-code.md).
 
@@ -729,12 +734,12 @@ The build enforces that the places of an image are recorded (D153).
 `tools/kit.py` refuses to make install files otherwise, and `scripts/check.sh` fails on main. Use
 `--unsaved-layout` for a branch build. See [image-layout.md](image-layout.md#recording-the-places)
 
-### D93. Install files are made per phone and carry its vendor data
+### D93. Shared install files carry the vendor resources for each supported phone
 
-An SGOLD2 phone gets one firmware file and the apps file, which carries the default packages (D131),
-the SGOLD phones a kit with separate ranges and no apps file. The files hold the resources taken
-from that phone's fullflash or the vendor assets (DSP stream, audio routes, MIDI bank, tables). They never hold a backup, calibration or user data. Only an entirely blank data
-region may be formatted without asking. [install.md](install.md), [s66-flasher.md](s66-flasher.md)
+The phone selects its resources at startup from the shared image. The build includes the DSP
+stream, audio routes, MIDI bank and tables for each model (D124). Install files never contain
+a backup, calibration or user data. Only an entirely blank data region may be formatted without
+asking. [install.md](install.md), [s66-flasher.md](s66-flasher.md)
 
 ### D124. The stock's data is bundled at build time; FW89 doesn't read the phone's firmware
 
@@ -1494,8 +1499,9 @@ restores the pin. The SRT ringer (D105) changes the period per note through the 
 
 `lib/srt` reproduces the stock player's parser, note lengths, loops and PMIC write order, because
 the tones are the phone's own sounds and the stock's timing is the reference. The 42 tones are
-bundled from the owner's fullflash at build time by hash. They can be ringtones, and `.srt` files play in
-Music and Files. A call's own tones (ringing, waiting, busy, failed) are FW89's streams with the stock's
+verified by hash and bundled from the model's stock resources or supplied backup. They can be
+ringtones, and `.srt` files play in Music and Files.
+A call's own tones (ringing, waiting, busy, failed) are FW89's streams with the stock's
 frequencies and causes; the one after a call sounds where the call was heard. The ringer's pitch can
 only be checked on a phone. Vibration notes go to powerd, which owns the motor for all users. [hw/srt.md](hw/srt.md), [hw/vibra.md](hw/vibra.md)
 
@@ -1642,8 +1648,8 @@ runs on the engine's own 64 KB stack: on the UI's 16 KB it overflowed into anoth
 ### D138. The camera driver is the siecamera library; FW89 encodes the pictures
 
 `third_party/siecamera` (MIT) has the camera interface, the sensors and the pixel layout, reached
-through a port in the HAL, and holds no stock data: the sensors' tables are extracted from the
-owner's fullflash at build time. On S75 the HAL drives the W2182 under the display lock,
+through a port in the HAL. The build gets sensor tables separately from verified stock
+resources or a supplied backup. On S75 the HAL drives the W2182 under the display lock,
 uses siecamera for the sensor and repacks the bridge output for the same picture readers.
 The encoders are in `services/encode`. Photos are JPEG with Exif
 (default 1280 × 1024, quality 80) or 24-bit BMP, at four of the stock's five sizes. A still's buffer
@@ -2056,8 +2062,8 @@ cell 20 s sooner. [hw/gsm-layer3.md](hw/gsm-layer3.md), [sleep.md](sleep.md#with
   images. The host tests and lint need neither it nor a network.
 - The [app store](market.md) uses its own HTTPS client in `apps/market`. Its settings hold an
   optional base URL. Each log upload requires confirmation showing the destination.
-  Installations can use a temporary file or a RAM buffer reserved before the download.
-  Both go through the same package installer and firmware updater.
+  The Store can stream packages directly to flash or download them to disk before
+  installation. See [system updates](system-updates.md) for the checks and restart sequence.
 - The network options are in `common/net.defconfig`, included by FW89's images and not by `nsh` or
   `bare`.
 - [Internet over ADB](adb.md#share-the-pcs-internet-connection) carries Ethernet frames over one

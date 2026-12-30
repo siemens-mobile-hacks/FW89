@@ -68,8 +68,9 @@ What the stocks do is in [hw/sgold-camera-s1d13716.md](hw/sgold-camera-s1d13716.
 [hw/sgold-camera-s1d13732.md](hw/sgold-camera-s1d13732.md) and
 [hw/sgold-camera-sensors.md](hw/sgold-camera-sensors.md). The camera is behind the panel's bridge chip,
 and one image serves all 16 phones: the board data say which chip it is, and the phone's name chooses its
-sensors, in the order its stock looks for them, from tables that `tools/re/stock_sgold_camera.py` takes out
-of the owner's fullflash at build time. siecamera's `siecamera_epson` holds the chips' sequences, its
+sensors in the order its stock looks for them. At build time `tools/re/stock_sgold_camera.py`
+checks the tables from `sgold-camera.json` or a supplied stock dump.
+siecamera's `siecamera_epson` holds the chips' sequences, its
 `siecamera_script` plays the sensors' tables, and `hal/src/camera/sgold_camera.c` is the transport.
 
 - **Bus.** The chip shares its lines with the panel and the memory card. A camera transfer takes the display

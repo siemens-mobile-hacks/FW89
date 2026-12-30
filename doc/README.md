@@ -137,4 +137,4 @@ line here; one about the hardware gets it in [hw/README.md](hw/README.md).
 | [sgold-parity.md](sgold-parity.md) | what the SGOLD phones don't have yet |
 | [stock-analysis.md](stock-analysis.md) | how to find out what each stock firmware supports |
 | [stock-differences.md](stock-differences.md) | what FW89 does differently from the stock on purpose |
-| [stock-code.md](stock-code.md) | vendor code taken from the user's fullflash at build time |
+| [stock-code.md](stock-code.md) | vendor code in shared images, its sources and how the build verifies it |

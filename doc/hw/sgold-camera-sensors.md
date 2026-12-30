@@ -9,7 +9,8 @@ Read in Ghidra on S66 v34, CX65 v50, C75 v24, CX75 v25 and two M75 dumps, all at
 Two tools cover the other phones and check the camera tables:
 
 - `tools/re/stock_sgold_camera.py` finds the records, lists and tables and checks them against hashes
-  (`--check`). The build uses it to make the scripts that FW89 runs, from the owner's own fullflashes.
+  (`--check`). It compiles the scripts from supplied dumps or the verified tables in
+  `sgold-camera.json` from [FW89-stock-resources](../../third_party/stock-resources).
 - `tools/re/sgold_camera_compare.py` runs the stock's functions and FW89's on the same modelled
   bridge and sensor and compares their accesses. The fourteen camera phones match with M75 v25
   as the M75 reference. The [older M75 dump](#m75-stock-revisions) differs during sensor startup.

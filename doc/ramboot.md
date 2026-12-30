@@ -252,8 +252,9 @@ Tests: `test/host/hal/test_imgcheck.c`, `PageCrcs` in `test/host/tools/test_ramb
 | Fonts | every range, CJK included | no kana, kanji or Hangul (the `flash_only` ranges of `tools/fonts/fonts.toml`) |
 
 The radio and SIM behave as in a flash image. The DSP stream, audio script, MIDI bank, temperature
-table and SRT tones come with the payload, taken at build time from `FW89_FULLFLASH_<B>` (or
-`FW89_AUDIO_<B>`) and checked against accepted hashes. The phone's firmware is never searched for
+table and SRT tones come with the payload. The build verifies these resources by hash.
+It uses `FW89_AUDIO_<B>` if set, then `FW89_FULLFLASH_<B>`, then the model's
+[vendor resources](../third_party/stock-resources). The phone's firmware is never searched for
 them, so any stock version, patched or not, works underneath. A build without them fails
 ([D124](decisions.md)).
 

@@ -428,7 +428,7 @@ Which volumes are mounted, how files are written and what is repaired is in
 **DSP manager** (`platform/dsp`) owns:
 - the DSP: reset, the boot protocol and the three command pipes, with per-pipe queues and
   completion interrupts;
-- the startup stream the image carries, extracted from the user's fullflash and checked against
+- the startup stream from verified vendor resources or a supplied backup, checked against
   the board's hashes at build time (`tools/dsp_bundle.py`), checked again by mask-ROM ID and hash
   before the boot; the phone's flash is never read for it, in flash images and RAM boot alike (D12);
 - FW89's own DSP code: WRITE_PROG after the stream's BRANCH (D23) and run-time overlays the same
@@ -444,7 +444,7 @@ processing graph and the PMIC's paths and gains, as on the stock firmware
   script's decision tree for one request and executes its commands through callbacks. Plain C,
   bounds-checked, so the host tests run it against `tools/audio_scripts.py` (the oracle).
 - *Requests* (`platform/dsp/routing.c`, `platform/audio_route.h`): the script is the image's own
-  copy, bundled from the fullflash and hash-checked at build time (D124). The PCM player (`pcm.c`)
+  copy, verified by hash at build time (D124). The PCM player (`pcm.c`)
   and the synth (`midi.c`) are among its users: open is "on" or "e12", a volume step "e14", close
   "e13" or "off". The players keep only what the stock players send themselves: the PCM buffer
   protocol with its start and stop DCONF_PCMA, the synth's waves and frames.

@@ -12,7 +12,7 @@ decoders.
 
 ## On the handset
 
-It needs a build.
+The regular EL71 and S75 firmware includes the `fw89 dsp-bench` diagnostic command.
 
 1. Generate the files on a PC with FFmpeg and libmp3lame:
    `python3 tools/dsp_profile_media.py --out tmp/card` (it refuses to replace existing files unless
@@ -190,7 +190,7 @@ ARM to other threads.
 ## Emulator check
 
 With the board's fullflash variable set, run `python3 test/emu/dsp_bench_test.py --board el71
---no-build` after building firmware (`s75` for the S75). The default quick check reads the
+--no-build` after building the firmware (`s75` for the S75). The default quick check reads the
 actual card report and checks the recorded tones for duration and gaps. It runs without a cell, so
 that no packet channel takes the DSP during a case. `--suite` takes the other suites' names; the
 Helix suites also check the tone's frequency and purity. Memory timing is enabled. These checks

@@ -1,6 +1,7 @@
 # fw89img
 
-Builds FW89 images and emulator flashes from the user's fullflash. TypeScript, run
+Builds FW89 images from compiled firmware. To create an emulator flash, `build-flash` also
+needs a private copy of the phone's fullflash. TypeScript, run
 with Node 20 or newer through [tsx](https://tsx.is); `scripts/setup-toolchain.sh` installs the
 dependencies (`pnpm --dir tools/fw89img install --frozen-lockfile`).
 

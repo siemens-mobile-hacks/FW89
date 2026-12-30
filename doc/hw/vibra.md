@@ -113,7 +113,7 @@ byte for byte. Each row spans 3400–4200 mV in 200 mV steps. As a cross-check, 
 fallback row gives a wire byte of `0x54` at 3400 mV and `0x1F` at 4200 mV. Stock reports missing
 or rejected calibration outside service mode before taking the fallback if the error is allowed
 to return. FW89 logs the fallback and continues. The original calibration is only read, and
-the fallback data is taken from the build's fullflash.
+the build bundles the fallback data from verified vendor resources or a supplied fullflash.
 
 ### Strength, voltage and temperature
 
@@ -377,9 +377,9 @@ Settings › Sound has a pattern for calls and one for SMS, Alarm settings one f
 with its stock's tune for all three, and offers another only if its longest run and its share of on time are
 no larger than that tune's (`vibration_offered()`): the S66 and ME75 all three, every other phone its own alone.
 
-The patterns are read from the user's own fullflash when the image is built (`tools/re/vibra_patterns.py`,
-found by their SHA-256) into `gen/fw89_vibra_patterns.h`, which is never committed. Without them the build warns
-and names what is missing, and the phone vibrates in plain pulses.
+At build time `tools/re/vibra_patterns.py` reads the patterns from supplied dumps or the
+verified resources in `vibra.json` and `sgold-vibra.json`. It writes the selected patterns to
+`gen/fw89_vibra_patterns.h`, which stays in the build directory.
 [Stock tick](clocks.md)
 
 ## Ghidra references

@@ -1,8 +1,10 @@
 # Stock code in use
 
-The build takes vendor code from the supplied backup and from
-[verified stock resources](../third_party/stock-resources) for the other phones
-([decisions.md](decisions.md) D1, D12, D19).
+The [FW89-stock-resources](https://github.com/siemens-mobile-hacks/FW89-stock-resources)
+submodule at [third_party/stock-resources](../third_party/stock-resources) supplies the vendor
+code for all shared images. The build verifies files against the submodule's SHA-256 manifest.
+If you provide a stock backup, the build checks it and uses it for that model. Other models
+still use the submodule ([decisions.md](decisions.md) D1, D12, D19).
 
 | Name | Phones | Source | Accepted SHA-256 | Why it is needed | Replaced by |
 |---|---|---|---|---|---|

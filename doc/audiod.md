@@ -654,10 +654,10 @@ or rings again.
 script requests; the script's PMIC writes go through `hal_pmic_script_write()`, so the PMIC has one
 owner. A volume step's wait suspends the request instead of blocking the player.
 
-- The script is found in the build's fullflash at the board's `[audio] script` address or by the
-  header's format words, accepted only by SHA-256 over its listed length
-  ([hw/firmware-versions.md](hw/firmware-versions.md)), and bundled into the image, one per phone of
-  a shared image (D124). Siblings without a dump use their own hash-checked vendor index.
+- The build bundles one script per phone (D124). By default it uses each model's verified
+  vendor index. For a supplied fullflash it finds the script at the board's `[audio] script`
+  address or by the header's format words and checks the SHA-256 over the listed length
+  ([hw/firmware-versions.md](hw/firmware-versions.md)).
   Changing a script on a phone with a patch (.vkp) leaves the bundled copy unchanged.
 - `test/emu/audio_route_test.py` compares every PMIC write and DSP command with the stock's trace on
   the EL71, S75 and S68. The interpreter is cross-tested against `tools/audio_scripts.py` on

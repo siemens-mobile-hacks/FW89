@@ -582,9 +582,9 @@ sub-command word `op | voice << 2 | 1`, bit 15 on the last of a lane
   A13EABA8 (round(1000 · 2^(r/1000))) and folds the octave until fnum is
   within the table. The level curve A13EB37A is the SGOLD2's.
 
-FW89 drives this synth the same way: the bank is bundled from the owner's
-fullflash at build time, lib/midi encodes the records (MIDI_BANK_0602),
-platform/dsp/sgold_midi.c downloads and plays them
+FW89 drives this synth the same way. The build bundles the bank from the
+S66 vendor resources or a supplied backup. `lib/midi` encodes the records (MIDI_BANK_0602).
+`platform/dsp/sgold_midi.c` downloads and plays them
 ([audiod.md](../audiod.md#midi)). In the emulator FW89 played "Siemens
 mobile.mid" with all 756 records of the stock's run, the same and in the
 same order, each within one 5 ms slot of the stock's. With the stock's gain

@@ -16,7 +16,7 @@ EL71, S75 and S68. Only the scripts differ.
 
 Simulated with [tools/audio_scripts.py](../../tools/audio_scripts.py), the script reproduces, write
 for write, every stock sequence FW89 has traced (facts 40 to 49). The exceptions are listed in
-those facts. FW89 bundles the script from the owner's fullflash at build time and interprets it
+those facts. FW89 bundles the script from the vendor resources or a supplied backup and interprets it
 ([FW89](#fw89)).
 
 Ghidra names below are from /es89/EL71 (EL71v45). Addresses are EL71v45 unless a row says

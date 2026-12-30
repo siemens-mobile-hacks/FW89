@@ -12,9 +12,9 @@ The DSP always runs the stock startup stream (D12), because it sets up the comma
 audio path depends on. FW89's own code is added after it
 ([dsp-toolchain.md](dsp-toolchain.md#loading)).
 
-- **At build time** `tools/dsp_bundle.py` takes the stream from the fullflash the build is given
-  (`FW89_AUDIO_<PHONE>`, else `FW89_FULLFLASH_<PHONE>`) or the vendor index for a sibling
-  without a dump. It checks the SHA-256 against the board's
+- **At build time** `tools/dsp_bundle.py` uses the dump in `FW89_AUDIO_<PHONE>` or, if
+  unset, `FW89_FULLFLASH_<PHONE>`. With neither set, the tool uses the model's verified
+  vendor stream for application builds. It checks the SHA-256 against the board's
   `[dsp] stream_sha256` and writes the generated `gen/fw89_dsp_stream.h` (in `build/` only, never
   committed). Flash images and RAM payloads both carry it, a shared image one per phone; it takes
   about 14.7 KB. A build without an accepted stream for each of its phones fails (D124); only the

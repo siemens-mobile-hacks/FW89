@@ -22,7 +22,10 @@ phones. Read [doc/install.md](doc/install.md) before trying it on one, and keep 
 flash. Charging in particular has an
 [open issue](doc/hw/charging-overvoltage.md).
 
-Build all shared install and update files without a phone backup using
+The [FW89-stock-resources](https://github.com/siemens-mobile-hacks/FW89-stock-resources)
+submodule supplies verified vendor resources for every shared image. A stock backup, if
+provided, takes precedence for its model. Build all shared install and update files without
+a phone backup using
 `tools/docker-kit.sh --kit ../my-kit` or, with the native toolchain,
 `tools/kit.py --kit ../my-kit --flasher-only`. Add `--image sgold2-240x320` to build only the EL71/E71 image.
 See [Docker kit builds](doc/development.md#docker-kit-builds).
@@ -75,4 +78,4 @@ firmware on both SGOLD and SGOLD2 and the SGOLD2 RAM boot
 the web browser among the default packages, has code under the LGPL
 ([doc/browser.md](doc/browser.md)); the separate `build/<image>/notices/agave.txt` lists the source location. The
 [stock firmware resources](third_party/stock-resources) are proprietary and excluded
-from FW89's MIT license. The build also extracts resources from your backup at build time.
+from FW89's MIT license.

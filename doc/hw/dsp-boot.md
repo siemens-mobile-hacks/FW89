@@ -7,7 +7,7 @@ command pipes, the interrupts and the power states. FW89's implementation is des
 ## Summary
 
 The phones have DSP mask ROM 0801 and carry two startup streams in flash, one for mask 0800 and
-one for mask 0801. FW89 builds the 0801 stream of the user's fullflash into its image and boots the
+one for mask 0801. FW89 builds the verified 0801 stream into its image and boots the
 DSP from that copy:
 1. Clock the DSP from PHASE1.
 2. Release the DSP module.
@@ -148,7 +148,7 @@ FW89's implementation is `hal/src/dsp/dsp.c` and `platform/dsp/manager.c`.
 2. DSP_CLC = 0x100 (fact 4).
 3. Read shared word 0, pick the stream for that mask (fact 5). FW89 only carries 0801.
 4. Check the stream: FW89 takes the copy built into its image (`tools/dsp_bundle.py` took it
-   from the user's fullflash and checked its hash at build time), walks the records and
+   from the vendor resources or a supplied backup and checked its hash at build time), walks the records and
    compares its SHA-256 with the board overlay's `[dsp] stream_sha256` list again. A stream
    that doesn't match, or an image built without one, is refused with one log line
    (`dsp: refused: …`) and the DSP stays off.
