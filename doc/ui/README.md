@@ -1796,7 +1796,9 @@ the title, the appointment's day and time (or *Birthday* with the date of birth)
 
 `ui/sdk/reminder.c` does this, beside the alarms and with their clock and RTC alarm. Calendar hands its
 appointments over with `fw89_reminders_set` (`calendar.reminders`); the birthdays are looked up in the
-contacts. `calendar.reminded` holds what is snoozed or waits. Neither names nor titles go into the log.
+contacts. `calendar.reminded` holds what is snoozed or waits. After a power cut, the UI recovers a
+complete temporary copy of either file. New appointment lists end with a record count so an interrupted
+write cannot look like a shorter list. Older saved lists still load. Neither names nor titles go into the log.
 Tests: `test/ui/reminder.walk`, `test/host/ui/test_reminder_time.c`, `test_alarm_restart.c`,
 `test/emu/reminder_test.py`.
 

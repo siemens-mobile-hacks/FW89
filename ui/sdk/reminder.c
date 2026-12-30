@@ -81,32 +81,77 @@ static bool list_ok(const struct fw89_reminder *r, unsigned n) {
 }
 
 /* Up to len bytes of a file, or a negative errno; a file that is longer is none of ours. */
-static ssize_t read_all(const char *name, void *buf, size_t len) {
-	char path[128], extra;
-	int err = path_of(name, path);
-	if (err)
-		return err;
-	int fd = fw89_fs_open(path, NULL, NULL);
+static ssize_t read_bounded(int fd, void *buf, size_t len) {
 	if (fd < 0)
 		return fd;
-	ssize_t n = read(fd, buf, len);
-	if (n < 0)
-		n = -errno;
-	else if (read(fd, &extra, 1) != 0)
-		n = -EBADMSG;
-	close(fd);
-	return n;
+	size_t used = 0;
+	char extra;
+	for (;;) {
+		ssize_t n = used < len ? read(fd, (char *)buf + used, len - used) : read(fd, &extra, 1);
+		if (n < 0 && errno == EINTR)
+			continue;
+		if (n <= 0 || used == len) {
+			int err = n < 0 ? -errno : n ? -EBADMSG : 0;
+			close(fd);
+			return err ? err : (ssize_t)used;
+		}
+		used += (size_t)n;
+	}
+}
+
+static ssize_t read_all(const char *name, void *buf, size_t len,
+        bool (*valid)(const char *, void *)) {
+	char path[128];
+	int err = path_of(name, path);
+	return err ? err : read_bounded(fw89_fs_open(path, valid, buf), buf, len);
+}
+
+static bool due_ok(const struct due_file *d, ssize_t n) {
+	if (n != sizeof(*d) || d->version != f.version || d->count > DUE_MAX)
+		return false;
+	for (unsigned i = 0; i < d->count; i++)
+		if (!text_ok(d->due[i].text))
+			return false;
+	return true;
+}
+
+static bool due_complete(const char *path, void *buf) {
+	return due_ok(buf, read_bounded(open(path, O_RDONLY), buf, sizeof(struct due_file)));
+}
+
+/* A count at the end distinguishes a complete replacement from a cut between records.
+   Older live files contain just the records. */
+#define LIST_END  UINT32_C(0x524d0000)
+#define LIST_SIZE (FW89_REMINDERS * sizeof(struct fw89_reminder) + sizeof(uint32_t))
+
+static int list_count(const struct fw89_reminder *list, ssize_t n, bool legacy) {
+	if (n < 0 || (size_t)n > LIST_SIZE)
+		return -1;
+	unsigned count = (size_t)n / sizeof(*list);
+	size_t bytes = count * sizeof(*list);
+	if ((size_t)n == bytes + sizeof(uint32_t)) {
+		uint32_t end;
+		memcpy(&end, list + count, sizeof(end));
+		if (end != LIST_END + count)
+			return -1;
+	} else if (!legacy || (size_t)n != bytes) {
+		return -1;
+	}
+	return list_ok(list, count) ? (int)count : -1;
+}
+
+static bool list_complete(const char *path, void *buf) {
+	return list_count(buf, read_bounded(open(path, O_RDONLY), buf, LIST_SIZE), false) >= 0;
 }
 
 /* The appointments, to be freed; NULL without any. */
 static struct fw89_reminder *list_read(unsigned *count) {
-	const size_t size = FW89_REMINDERS * sizeof(struct fw89_reminder);
-	struct fw89_reminder *list = malloc(size);
-	ssize_t n = list ? read_all("reminders", list, size) : 0;
-	*count = n > 0 ? (unsigned)((size_t)n / sizeof(*list)) : 0;
-	if (*count && (size_t)n % sizeof(*list) == 0 && list_ok(list, *count))
+	struct fw89_reminder *list = malloc(LIST_SIZE);
+	ssize_t n = list ? read_all("reminders", list, LIST_SIZE, list_complete) : -ENOMEM;
+	int found = list_count(list, n, true);
+	*count = found > 0 ? (unsigned)found : 0;
+	if (*count)
 		return list;
-	*count = 0;
 	free(list);
 	return NULL;
 }
@@ -146,10 +191,20 @@ int fw89_reminders_set(const struct fw89_reminder *list, unsigned count) {
 		return -EINVAL;
 	struct fw89_reminder *old = list_read(&old_n);
 	bool same = old_n == count && (!count || !memcmp(old, list, count * sizeof(*list)));
-	free(old);
 	int err = same ? 0 : path_of("reminders", path);
-	if (!same && !err)
-		err = fw89_fs_replace(path, list, count * sizeof(*list));
+	if (!same && !err) {
+		uint32_t end = LIST_END + count;
+		size_t bytes = count * sizeof(*list);
+		if (!old)
+			old = malloc(bytes + sizeof(end));
+		if (!old)
+			return -ENOMEM;
+		if (count)
+			memcpy(old, list, bytes);
+		memcpy(old + count, &end, sizeof(end));
+		err = fw89_fs_replace(path, old, bytes + sizeof(end));
+	}
+	free(old);
 	next.known = false;
 	if (!err) {
 		load();
@@ -167,12 +222,8 @@ static void load(void) {
 		return;
 	loaded = true;
 	static struct due_file d;
-	ssize_t n = read_all("reminded", &d, sizeof(d));
-	if (n != sizeof(d) || d.version != f.version || d.count > DUE_MAX)
+	if (!due_ok(&d, read_all("reminded", &d, sizeof(d), due_complete)))
 		return;
-	for (unsigned i = 0; i < d.count; i++)
-		if (!text_ok(d.due[i].text))
-			return;
 	f = d;
 	f.count = 0;
 	for (unsigned i = 0; i < d.count; i++)

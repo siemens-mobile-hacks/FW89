@@ -101,7 +101,19 @@ int fw89_fs_app_path(const char *app, const char *name, char *path, size_t len) 
 }
 int fw89_fs_open(const char *path, bool (*whole)(const char *, void *), void *ctx) {
 	int fd = open(path, O_RDONLY);
-	(void)whole, (void)ctx;
+	if (fd < 0 && errno == ENOENT && whole) {
+		char tmp[160];
+		snprintf(tmp, sizeof(tmp), "%s.tmp", path);
+		if (!access(tmp, F_OK)) {
+			if (whole(tmp, ctx)) {
+				assert(!rename(tmp, path));
+				fd = open(path, O_RDONLY);
+			} else {
+				assert(!unlink(tmp));
+				return -ENOENT;
+			}
+		}
+	}
 	return fd < 0 ? -errno : fd;
 }
 int fw89_fs_replace(const char *path, const void *data, size_t len) {
@@ -525,6 +537,12 @@ static void check_reminders(void) {
 	now_s = SEVEN - 60;
 	alarm_at(420, 0);
 	assert(!fw89_reminders_set(r, 2));
+	/* An interrupted first write ending on a record boundary is incomplete. */
+	assert(!rename(PATH ".reminders", PATH ".reminders.tmp"));
+	assert(!truncate(PATH ".reminders.tmp", sizeof(*r)));
+	unsigned count;
+	assert(!list_read(&count) && !count);
+	assert(!fw89_fs_replace(PATH ".reminders", r, sizeof(r)));
 	unsigned before = writes;
 	assert(!fw89_reminders_set(r, 2) && writes == before);
 	r[1].minute = 1440;
@@ -532,6 +550,10 @@ static void check_reminders(void) {
 	pass(1);
 	assert(rtc == SEVEN);
 
+	/* Republish in the counted format after reading the older file. */
+	assert(!unlink(PATH ".reminders"));
+	r[1].minute = 480;
+	assert(!fw89_reminders_set(r, 2));
 	/* The alarm first, then the appointment; the RTC has the next one already. */
 	pass(59);
 	assert(modal == UI_SYS_ALARM && !ui_reminder_shown() && rtc == SEVEN + 3600);
@@ -542,6 +564,8 @@ static void check_reminders(void) {
 	key(FW89_ROLE_SOFT_LEFT, FW89_KEY_PRESS);
 	assert(modal == UI_SYS_NONE && rtc == now_s + 900);
 	int64_t at = rtc;
+	assert(!rename(PATH ".reminded", PATH ".reminded.tmp"));
+	assert(!rename(PATH ".reminders", PATH ".reminders.tmp"));
 	phone_starts();
 	assert(!rings && rtc == at);
 	now_s = at + 20;
