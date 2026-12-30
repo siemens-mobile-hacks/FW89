@@ -13,7 +13,7 @@ from types import SimpleNamespace
 
 from nuttx_nsh import Console, EMU, ROOT
 from phone_smoke import SGOLD, SGOLD2, boardgen, emu, full, install, make_disk
-from sgold_shell import FAULT, require, run, wait
+from sgold_shell import FAULT, display_info, require, run, wait
 
 SPANSION_PAIR = '+flash-0001.227e-0001.227e'
 
@@ -63,6 +63,7 @@ def check(board, name, flash, chips):
         check_phone(con, board, chips)
         if 'input: END held at start' in con.text():
             wait(con, 'input: END released', timeout=60)
+        display_info(con)
         command(con, 'flash-refuse', r'flash-refuse: (?:OK|FAIL)')
         program(con, board)
         command(con, 'rww 2', 'rww: ops')

@@ -43,7 +43,7 @@ import numpy as np
 import data_image
 from key_log import QEMU_KEYS, board_keys, emu_key_names, wait_release
 from nuttx_nsh import Console, EMU, FW89IMG, ROOT, WINDOW_S, wadog_intervals
-from sgold_shell import FAULT, SGOLD_KEYS, SIRIUS, require, run, wait
+from sgold_shell import FAULT, SGOLD_KEYS, SIRIUS, display_info, require, run, wait
 
 sys.path[:0] = [str(ROOT), str(ROOT / 'tools'), str(ROOT / 'tools/boardgen'), str(ROOT / 'tools/emu')]
 import boardgen  # noqa: E402
@@ -134,7 +134,7 @@ class Smoke:
 
     def shown(self):
         """The idle screen and the menu, an app opened and closed."""
-        info = self.send('fw89 display-info', r'display: panel (\S+) (\d+)x(\d+)\D')
+        info = display_info(self.con)
         size = (int(info[2]), int(info[3]))
         self.send(f'fw89 {CFG}', r'test-cfg: OK')
         self.send(f'fw89 {STATUS}', r'ui-status: OK')

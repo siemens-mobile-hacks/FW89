@@ -183,6 +183,10 @@ def command(con, line, answer, timeout=30):
             return wait(con, answer, start, timeout)
 
 
+def display_info(con):
+    return command(con, 'display-info', r'display: panel (\S+) (\d+)x(\d+)\D', timeout=20)
+
+
 def check_input(name, con, profile, total, artifacts):
     keys = board_keys(artifacts / 's66-ram', profile) + ['END_CALL']
     require(len(keys) == len(set(keys)) == total, f'{profile} keypad size')
