@@ -3349,7 +3349,7 @@
 .sdram_text libarch.a fir.o .text.dsp_sbc_block 0x240b0 660
 .sdram_text libarch.a fir.o .text.dsp_sbc_get_stats 0x57af0 136
 .sdram_text libarch.a fir.o .text.eq_active 0x236f4 68
-.sdram_text libarch.a fir.o .text.load_filter 0x431e8 252
+.sdram_text libarch.a fir.o .text.load_filter 0x5cd68 396
 .sdram_text libarch.a fir.o .text.sbc_result 0x23624 208
 .sdram_text libarch.a flac.o .text.decode 0x57f0c 1900
 .sdram_text libarch.a flac.o .text.dsp_codecs_ready 0x27a44 20
