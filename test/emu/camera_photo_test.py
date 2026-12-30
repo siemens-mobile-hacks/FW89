@@ -49,6 +49,7 @@ PSNR_MIN = {('jpg', 0): 35.0, ('jpg', 1): 39.0, ('jpg', 2): 45.0, ('bmp', None):
 SSIM_MIN = {('jpg', 0): 0.98, ('jpg', 1): 0.985, ('jpg', 2): 0.99, ('bmp', None): 0.998}
 COLOUR_MEAN, COLOUR_P99 = 4.0, 18.0
 SHIFT_PX = 1
+PHOTO = r'IMG_\d{8}_\d{6}(?:-[1-9]\d*)?'
 
 
 def field(full, w, h, step):
@@ -134,11 +135,10 @@ def walk_lines(board):
                 lines += ['key soft_right', 'expect camera/viewfinder']
             lines += [f'key {"up" if zoom > zoomed else "down"}'] * abs(zoom - zoomed)
             zoomed = zoom
-            n = len(shots) + 1
             ext = 'bmp' if want[2] else 'jpg'
-            lines += ['key center', rf'log camera: saved /card/Pictures/IMG_{n:04d}\.{ext}',
+            lines += ['key center', rf'log camera: saved /card/Pictures/{PHOTO}\.{ext}',
                       'await camera/viewfinder+toast']  # the next key puts it away
-            shots.append((f'IMG_{n:04d}.{ext}', SIZES[size], None if want[2] else want[1], zoom))
+            shots.append((SIZES[size], None if want[2] else want[1], zoom))
     return lines + ['key soft_right', 'expect menu', 'key soft_right', 'expect home'], shots
 
 
@@ -252,7 +252,10 @@ def main():
     sensor_rgb = ci.sensor(np.asarray(Image.open(picture).convert('RGB')))
     sizes = {}
     errors = []
-    for name, size, quality, zoom in shots:
+    names = re.findall(rf'camera: saved /card/Pictures/({PHOTO}\.(?:jpg|bmp))', text)
+    if len(names) != len(shots) or len(set(names)) != len(shots):
+        raise ValueError(f'expected {len(shots)} distinct photos, got {names}')
+    for name, (size, quality, zoom) in zip(names, shots, strict=True):
         path = out / 'Pictures' / name
         try:
             check_photo(path, size, quality, zoom, sensor_rgb, a.board)

@@ -1051,6 +1051,7 @@ add_test(NAME ui.glyphs_check COMMAND "${FW89_PYTHON}" "${FW89_ROOT}/tools/fonts
 add_executable(test_camera_photo test_camera_photo.c "${FW89_ROOT}/apps/camera/photo.c")
 target_include_directories(test_camera_photo PRIVATE "${FW89_ROOT}/apps/camera"
 	"${FW89_ROOT}/sdk/include")
+target_compile_definitions(test_camera_photo PRIVATE time=camera_test_time)
 target_compile_options(test_camera_photo PRIVATE ${UI_WARNINGS} -UNDEBUG ${UI_SANITIZE})
 target_link_options(test_camera_photo PRIVATE ${UI_SANITIZE})
 add_test(NAME ui.camera_photo COMMAND test_camera_photo)

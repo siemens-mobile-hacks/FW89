@@ -8,7 +8,7 @@ expect camera/viewfinder
 log camera: viewfinder ready
 sleep 2
 key center                      # automatic, bright: no flash
-log camera: saved /data/Pictures/IMG_0001\.jpg
+log camera: saved /data/Pictures/IMG_\d{8}_\d{6}(?:-[1-9]\d*)?\.jpg
 key up
 key up
 key up
@@ -17,7 +17,7 @@ key up
 key up
 sleep 2
 key center                      # automatic, dark: a flash
-log camera: saved /data/Pictures/IMG_0002\.jpg
+log camera: saved /data/Pictures/IMG_\d{8}_\d{6}(?:-[1-9]\d*)?\.jpg
 key down
 key down
 key down
@@ -27,7 +27,7 @@ key down
 key star                        # on
 sleep 2
 key center
-log camera: saved /data/Pictures/IMG_0003\.jpg
+log camera: saved /data/Pictures/IMG_\d{8}_\d{6}(?:-[1-9]\d*)?\.jpg
 key star                        # off
 key up
 key up
@@ -37,7 +37,7 @@ key up
 key up
 sleep 2
 key center
-log camera: saved /data/Pictures/IMG_0004\.jpg
+log camera: saved /data/Pictures/IMG_\d{8}_\d{6}(?:-[1-9]\d*)?\.jpg
 await camera/viewfinder+toast
 key soft_right
 expect home

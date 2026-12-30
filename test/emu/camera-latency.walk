@@ -23,7 +23,7 @@ key center                      # record: "Recording" at once
 max-latency center 190      # 90-118 ms; 259-333 with the worker above the UI
 sleep 3
 key center                      # stop
-log camera: recording \S+/VID_\d+\.mp4 ended
+log camera: recording \S+/VID_\d{8}_\d{6}\.mp4 ended
 await camera/viewfinder+toast
 key soft_right
 expect home

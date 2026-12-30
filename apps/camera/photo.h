@@ -5,8 +5,9 @@
 
 #define PHOTO_PATH_SIZE 288 /* a save location of up to 255 bytes and the name */
 
-/* Creates folder/PREFIX_NNNN.ext (IMG for photos, VID for videos) with the first number no
-   file of that prefix has in any of the Camera's formats. The open descriptor, or -errno. */
+/* Creates folder/PREFIX_YYYYMMDD_HHmmss.ext in local time (IMG for photos, VID for videos).
+   If the stem is taken in any Camera format, tries -1, -2, ... before the extension.
+   Returns the open descriptor or -errno. */
 int photo_create(const char *folder, const char *prefix, const char *ext, char *path);
 /* Closes fd and removes the file if ret, the save's result, is an error. The first error. */
 int photo_finish(int fd, const char *path, int ret);

@@ -124,8 +124,12 @@ heap.
   these sensors), no thumbnail.
 - **BMP:** 24-bit; 3,932,214 bytes at 1280 × 1024, without metadata.
 
-Files are `IMG_NNNN.jpg` or `.bmp` in `Pictures` on the card, `/data/Pictures` without one, or the
-folder from Settings → Save location; a missing folder falls back to the default with a note.
+Photos use the phone's local date and 24-hour time, for example `IMG_20261230_115849.jpg` or
+`IMG_20261230_115849.bmp`. If that timestamp is taken in either format, the Camera adds the first
+free suffix before the extension (`-1`, `-2`, and so on). Photos go in `Pictures` on the card,
+`/data/Pictures` without one, or the folder from Settings → Save location. A missing folder falls
+back to the default with a note.
+
 Settings live in the namespace `app-camera`: resolution, quality, file format, video format, video
 size, video preview (every, every 2nd, 4th or 8th picture while recording; default: every 2nd), save
 location, exposure, flash, and whether the viewfinder takes photos or videos.

@@ -248,7 +248,7 @@ int __wrap_fw89_camera_record_stop(void) {
 
 int __wrap_photo_create(const char *folder, const char *prefix, const char *ext, char *path);
 int __wrap_photo_create(const char *folder, const char *prefix, const char *ext, char *path) {
-	snprintf(path, PHOTO_PATH_SIZE, "%s/%s_0007.%s", folder, prefix, ext);
+	snprintf(path, PHOTO_PATH_SIZE, "%s/%s_20261206_144107.%s", folder, prefix, ext);
 	int fd = open("/dev/null", O_WRONLY);
 	return fd < 0 ? -errno : fd;
 }

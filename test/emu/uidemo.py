@@ -253,6 +253,8 @@ def shot_settled(name, out, golden, update, timeout=20):
     deadline = emu.PhoneDeadline(name, timeout)
     last = out.with_name(out.stem + '-last.png')
     diff = out.with_name(out.stem + '-diff.png')
+    mask = golden.with_suffix('.mask.png')
+    mask_args = ['--mask', mask] if mask.exists() else []
     same = 0
     while not deadline.expired():
         if update:
@@ -265,7 +267,7 @@ def shot_settled(name, out, golden, update, timeout=20):
                 last.unlink()
                 return None
             shutil.copyfile(out, last)
-        elif emu_ok('shot', name, out, '--compare', golden, '--diff', diff):
+        elif emu_ok('shot', name, out, '--compare', golden, '--diff', diff, *mask_args):
             return None
         time.sleep(0.5)
     return f'{out.name} did not settle on {golden.relative_to(ROOT)} in {timeout} s (diff: {diff})'

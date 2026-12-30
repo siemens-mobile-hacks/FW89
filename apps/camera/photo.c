@@ -8,9 +8,11 @@
 #include <string.h>
 #include <strings.h>
 #include <sys/stat.h>
+#include <time.h>
 #include <unistd.h>
 
 #include <fw89/fs.h>
+#include <fw89/timer.h>
 
 #include "photo.h"
 
@@ -29,29 +31,37 @@ int photo_folder(const char *location, bool card, const char *name, char *buf, s
 	return location[0] ? -1 : 0;
 }
 
-/* A lookup on FAT can scan the whole directory. Record all occupied numbers
- * in one pass, sharing numbers across formats but keeping IMG and VID apart. */
-static int numbers(const char *folder, const char *prefix, unsigned char *used) {
+/* A lookup on FAT can scan the whole directory. Collect this second's suffixes in one
+ * pass across formats. Slot zero is the name without a suffix. */
+static int numbers(const char *folder, const char *stem, unsigned char *used) {
 	DIR *dir = opendir(folder);
 	if (!dir)
 		return -errno;
-	size_t len = strlen(prefix);
+	size_t len = strlen(stem);
 	for (;;) {
 		errno = 0;
 		struct dirent *entry = readdir(dir);
 		if (!entry)
 			break;
 		const char *name = entry->d_name;
-		if (strlen(name) != len + 9 || strncasecmp(name, prefix, len) || name[len] != '_')
+		if (strncasecmp(name, stem, len))
 			continue;
-		const char *n = name + len + 1;
-		if (strspn(n, "0123456789") != 4 || n[4] != '.')
+		const char *end = name + len;
+		int i = 0;
+		if (*end == '-') {
+			const char *digits = end + 1;
+			size_t count = strspn(digits, "0123456789");
+			if (!count || count > 4 || *digits == '0')
+				continue;
+			i = atoi(digits);
+			end = digits + count;
+		}
+		if (*end != '.')
 			continue;
-		const char *ext = n + 5;
+		const char *ext = end + 1;
 		if (strcasecmp(ext, "jpg") && strcasecmp(ext, "bmp") && strcasecmp(ext, "mp4") &&
 		        strcasecmp(ext, "avi"))
 			continue;
-		int i = atoi(n);
 		used[i / 8] |= 1u << (i % 8);
 	}
 	int ret = -errno;
@@ -62,19 +72,33 @@ static int numbers(const char *folder, const char *prefix, unsigned char *used) 
 int photo_create(const char *folder, const char *prefix, const char *ext, char *path) {
 	if (mkdir(folder, 0777) < 0 && errno != EEXIST)
 		return -errno;
+	time_t now = time(NULL);
+	if (now == (time_t)-1)
+		return -errno;
+	struct fw89_datetime t;
+	int ret = fw89_local_time((uint32_t)now, &t);
+	if (ret < 0)
+		return ret;
+	char stem[sizeof("IMG_20261230_115849")];
+	int len = snprintf(stem, sizeof(stem), "%s_%04d%02d%02d_%02d%02d%02d", prefix, t.year, t.mon,
+	        t.mday, t.hour, t.min, (int)(now % 60));
+	if (len < 0 || (size_t)len >= sizeof(stem))
+		return -ENAMETOOLONG;
+
 	unsigned char *used = calloc(10000 / 8, 1);
 	if (!used)
 		return -ENOMEM;
-	int ret = numbers(folder, prefix, used);
+	ret = numbers(folder, stem, used);
 	if (ret) {
 		free(used);
 		return ret;
 	}
 	ret = -ENOSPC;
-	for (int i = 1; i <= 9999; i++) {
+	for (int i = 0; i <= 9999; i++) {
 		if (used[i / 8] & (1u << (i % 8)))
 			continue;
-		int n = snprintf(path, PHOTO_PATH_SIZE, "%s/%s_%04d.%s", folder, prefix, i, ext);
+		int n = i ? snprintf(path, PHOTO_PATH_SIZE, "%s/%s-%d.%s", folder, stem, i, ext)
+		          : snprintf(path, PHOTO_PATH_SIZE, "%s/%s.%s", folder, stem, ext);
 		if (n < 0 || n >= PHOTO_PATH_SIZE) {
 			ret = -ENAMETOOLONG;
 			break;

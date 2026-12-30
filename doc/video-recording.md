@@ -119,9 +119,12 @@ about 2 s of the cut (checked with FFmpeg; VLC not checked). After 1,000 MiB the
 new RIFF part; at 4,000 MiB, or 4.6 hours of sound (512 index segments), recording ends
 (`-EFBIG`). There is no old-style `idx1`, so AVI 1.0 players can't seek.
 
-**Where:** `VID_NNNN.mp4` or `.avi` in `Videos` on the card, `/data/Videos` without a card, or the
-folder chosen in the settings, Save location. A chosen folder that is gone falls back to the default
-and the screen says so. A recording without a single picture is deleted.
+**Video filenames** use the local time when recording starts, for example
+`VID_20261230_115849.mp4` or `VID_20261230_115849.avi`. Recordings in the same second share the
+suffixes `-1`, `-2`, and so on across both formats, independently of photos. Videos go in `Videos`
+on the card, `/data/Videos` without a card, or the folder chosen in Settings → Save location.
+A missing folder falls back to the default and the screen says so. A recording without a single
+picture is deleted.
 
 **What ends a recording**, each time with a complete file and the reason on the screen: less than 1
 MB free, a battery at 10 % or less while not charging, the card removed, a call (as soon as it rings or is

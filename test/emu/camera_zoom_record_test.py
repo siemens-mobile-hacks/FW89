@@ -190,13 +190,15 @@ def check_keys(steps):
         raise ValueError(f'the keys gave the steps {runs}')
 
 
+APP_RECORDING = r'camera: recording /card/Videos/(VID_\d{8}_\d{6}(?:-[1-9]\d*)?\.mp4) ended'
+
 KEYS = [
     'cfg noanim=1 hold=1', 'expect home', 'key center', 'key 4', 'expect camera/viewfinder',
     'log camera: viewfinder ready', 'key right', 'sleep 1', 'key center', 'sleep 2', 'key up',
     'key up', 'sleep 1', 'key up:3000', 'sleep 1', 'key up', 'key down:4000', 'sleep 1', 'key down',
     'key up', 'key up', 'key up', 'key 2', 'key left', 'sleep 2', 'key center',
-    r'log camera: recording \S+/VID_\d+\.mp4 ended', 'await camera/viewfinder+toast', 'key center',
-    'sleep 3', 'key center', r'log camera: recording \S+/VID_\d+\.mp4 ended',
+    f'log {APP_RECORDING}', 'await camera/viewfinder+toast', 'key center',
+    'sleep 3', 'key center', f'log {APP_RECORDING}',
     'await camera/viewfinder+toast', 'key soft_right', 'expect menu', 'key soft_right',
     'expect home']
 
@@ -264,7 +266,10 @@ def main():
     windows = sensor_windows(a.board)
     matchers = [Matcher(w, h, windows) for w, h in SIZES]
     lines = re.findall(r'camera-record: zoom (.*)', text)
-    index, errors = {'mp4': 2}, []  # the app's two come first
+    app = re.findall(APP_RECORDING, text)
+    if len(app) != 2 or app[0] == app[1]:
+        raise ValueError(f'expected two distinct Camera recordings, got {app}')
+    index, errors = {}, []  # The debug command numbers its own recordings.
 
     def check(name, matcher, then):
         try:
@@ -277,8 +282,8 @@ def main():
         if set(steps) != {3}:
             raise ValueError(f'the next recording is at steps {steps}, not where the last ended')
 
-    check('VID_0001.mp4', matchers[0], lambda s, _: check_keys(s))
-    check('VID_0002.mp4', matchers[0], kept)
+    check(app[0], matchers[0], lambda s, _: check_keys(s))
+    check(app[1], matchers[0], kept)
     for (fmt, size), line, count in zip(RUNS, lines, taken, strict=True):
         index[fmt] = index.get(fmt, 0) + 1
         name = f'VID_{index[fmt]:04d}.{fmt}'

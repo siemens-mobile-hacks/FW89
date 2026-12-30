@@ -16,9 +16,9 @@ expect camera/viewfinder
 log camera: viewfinder ready
 shot-settled viewfinder
 key center                      # a photo
-log camera: saved /data/Pictures/IMG_0001\.jpg
+log camera: saved /data/Pictures/IMG_\d{8}_\d{6}(?:-[1-9]\d*)?\.jpg
 shot-settled saved
-exists /data/Pictures IMG_0001\.jpg
+exists /data/Pictures IMG_\d{8}_\d{6}(?:-[1-9]\d*)?\.jpg
 key soft_left
 expect camera/settings
 shot settings
@@ -60,9 +60,9 @@ shot settings-location
 key soft_right
 expect camera/viewfinder
 key center                      # a 640x480 photo into the new folder
-log camera: saved /data/Pictures/A/IMG_0001\.jpg
+log camera: saved /data/Pictures/A/IMG_\d{8}_\d{6}(?:-[1-9]\d*)?\.jpg
 shot-settled saved-location
-exists /data/Pictures/A IMG_0001\.jpg
+exists /data/Pictures/A IMG_\d{8}_\d{6}(?:-[1-9]\d*)?\.jpg
 key soft_right
 expect menu
 key soft_right
