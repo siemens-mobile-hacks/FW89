@@ -366,28 +366,30 @@ static int64_t mono_ms(void) {
 	return (int64_t)ts.tv_sec * 1000 + ts.tv_nsec / 1000000;
 }
 
-/*
- * mq_timedreceive takes a CLOCK_REALTIME deadline, which jumps when the clock is set. The
- * deadline that counts is on CLOCK_MONOTONIC: an early ETIMEDOUT after a forward jump waits
- * again for the rest.
- */
+/* POSIX timed waits use CLOCK_REALTIME, which jumps when the clock is set. Retry an early
+ * timeout after a forward jump against the original monotonic deadline. */
+static struct timespec realtime_deadline(int64_t deadline) {
+	int64_t left = deadline - mono_ms();
+	struct timespec ts;
+	if (left < 0)
+		left = 0;
+	clock_gettime(CLOCK_REALTIME, &ts);
+	ts.tv_sec += (time_t)(left / 1000);
+	ts.tv_nsec += (long)(left % 1000) * 1000000L;
+	if (ts.tv_nsec >= 1000000000L) {
+		ts.tv_sec++;
+		ts.tv_nsec -= 1000000000L;
+	}
+	return ts;
+}
+
 static ssize_t receive(mqd_t q, struct bus_msg *m, int64_t deadline) {
 	for (;;) {
 		ssize_t r;
 		if (deadline < 0) {
 			r = mq_receive(q, (char *)m, BUS_MSG_SIZE, NULL);
 		} else {
-			int64_t left = deadline - mono_ms();
-			struct timespec ts;
-			if (left < 0)
-				left = 0;
-			clock_gettime(CLOCK_REALTIME, &ts);
-			ts.tv_sec += (time_t)(left / 1000);
-			ts.tv_nsec += (long)(left % 1000) * 1000000L;
-			if (ts.tv_nsec >= 1000000000L) {
-				ts.tv_sec++;
-				ts.tv_nsec -= 1000000000L;
-			}
+			struct timespec ts = realtime_deadline(deadline);
 			r = mq_timedreceive(q, (char *)m, BUS_MSG_SIZE, NULL, &ts);
 		}
 		if (r >= 0)
@@ -446,7 +448,26 @@ static int send_call(
 		if (deadline >= 0 && mono_ms() >= deadline)
 			return -ETIMEDOUT;
 		nanosleep(&(struct timespec){0, FULL_RETRY_NS}, NULL);
+		if (deadline >= 0 && mono_ms() >= deadline)
+			return -ETIMEDOUT;
 	}
+}
+
+/* A synchronous caller owns the endpoint's reply queue until it is done. Waiting for
+ * that ownership consumes the same timeout as sending and receiving. */
+static int lock_call(struct bus *b, int64_t deadline) {
+	if (deadline < 0)
+		return -pthread_mutex_lock(&b->call_lock);
+	int r = pthread_mutex_trylock(&b->call_lock);
+	if (r != EBUSY)
+		return -r;
+	while (mono_ms() < deadline) {
+		struct timespec ts = realtime_deadline(deadline);
+		r = pthread_mutex_timedlock(&b->call_lock, &ts);
+		if (r != ETIMEDOUT)
+			return -r;
+	}
+	return -ETIMEDOUT;
 }
 
 int bus_call(struct bus *b, enum bus_endpoint dst, uint16_t type, const void *data, size_t len,
@@ -457,7 +478,9 @@ int bus_call(struct bus *b, enum bus_endpoint dst, uint16_t type, const void *da
 
 	if (!valid_dst(dst))
 		return -EINVAL;
-	pthread_mutex_lock(&b->call_lock);
+	r = lock_call(b, deadline);
+	if (r)
+		return r;
 	r = build(b, &m, type, BUS_K_CALL, data, len);
 	/* Late replies to calls that timed out would leave the answer no room, when the service runs
 	 * before this thread receives. A receive with a deadline that has passed would sleep until
@@ -465,6 +488,8 @@ int bus_call(struct bus *b, enum bus_endpoint dst, uint16_t type, const void *da
 	while (r == 0 && (mq_receive(b->rx_reply_nb, (char *)reply, BUS_MSG_SIZE, NULL) >= 0 ||
 	                         errno == EINTR)) {
 	}
+	if (r == 0 && timeout_ms > 0 && mono_ms() >= deadline)
+		r = -ETIMEDOUT;
 	if (r == 0)
 		r = send_call(b, dst, &m, len, deadline);
 	while (r == 0) {

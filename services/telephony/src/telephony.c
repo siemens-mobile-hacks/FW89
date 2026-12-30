@@ -266,6 +266,9 @@ static void *stack_thread(void *arg) {
 	argv[argc] = NULL;
 	stack_tid = pthread_self(); /* before the app can exit on its configuration */
 	stack_pid = getpid();
+	osmo_port_set_exit_hook(app_exited);
+	/* Reserve only after the thread exists, before the stack makes its first allocation. */
+	printf("telephony: reserve %u %d\n", STACK_RESERVE, osmo_mem_reserve(STACK_RESERVE));
 #ifdef FW89_DIAGNOSTICS
 	{
 		int policy;
@@ -312,7 +315,8 @@ static size_t stack_used(size_t *reserved) {
  */
 static pthread_mutex_t report_lock = PTHREAD_MUTEX_INITIALIZER;
 /* Posted by an event or a new period (telephony_diag_event() never waits for report_lock). */
-static sem_t report_wake;
+/* Early radio diagnostics can post events before the reporter starts. */
+static sem_t report_wake = SEM_INITIALIZER(0);
 static bool report_thread_up;
 static unsigned report_every; /* seconds, 0: no periodic report */
 /* Events waiting for the report thread, by kind: taken by telephony_diag_event() under diag_lock
@@ -598,7 +602,6 @@ static int report_start(void) {
 	pthread_t tid;
 	int ret;
 
-	sem_init(&report_wake, 0, 0);
 	ret = pthread_create(&tid, NULL, report_thread, NULL);
 	if (ret != 0)
 		return -ret;
@@ -609,7 +612,7 @@ static int report_start(void) {
 	return 0;
 }
 
-/* Key 2, "transmit", was the switch of Developer until 2026-12-21: a kept "off" is ignored. */
+/* Reserve the legacy transmit key for settings compatibility. Its value is ignored. */
 enum { KEY_RADIO = 1, KEY_OLD_TRANSMIT, KEY_RECEIVE_ONLY, KEY_SMS_REFERENCE, KEY_ACCESS };
 
 static const struct settings_key keys[] = {
@@ -950,10 +953,6 @@ int telephony_start(void) {
 	}
 	telephony_channels_recover(TELEPHONY_CHANNELS);
 	telephony_network_start(config_path);
-	stack_pid = getpid();
-	osmo_port_set_exit_hook(app_exited);
-	/* Before the app's first allocation; without it the stack runs on the heap alone. */
-	printf("telephony: reserve %u %d\n", STACK_RESERVE, osmo_mem_reserve(STACK_RESERVE));
 	memset(stack, STACK_FILL, sizeof(stack));
 	pthread_attr_init(&attr);
 	pthread_attr_setstack(&attr, stack, sizeof(stack));
@@ -970,6 +969,9 @@ int telephony_start(void) {
 		(void)report_start();
 		dsp_on_restart(dsp_restarted, NULL);
 		telephony_status_start(!radio);
+	} else {
+		l1_stop();
+		telephony_status_start(true);
 	}
 out:
 	printf("telephony: start %s %d\n", APP, ret);
