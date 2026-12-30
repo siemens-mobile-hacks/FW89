@@ -94,7 +94,7 @@ directly. Physical host driver installation is separate.
 
 ## Control a phone from the desktop
 
-Open **Siemens Remote Control** (`siemens-remote-control`) and select the phone
+Open **FW89 Remote Control** (`FW89-remote-control`) and select the phone
 by model and serial. The desktop needs Android Platform Tools on PATH.
 **Disconnect** ends control and releases held keys. A first press with the display off
 can wake the phone, just like its own keypad.
@@ -183,8 +183,8 @@ that supports this command.
 
 ### Install firmware directly from the PC
 
-Use **Install firmware** in Siemens Remote Control or run the following in
-the `siemens-remote-control` project with Node.js 22.12+ and adb on PATH.
+Use **Install firmware** in FW89 Remote Control or run the following in
+the `FW89-remote-control` project with Node.js 22.12+ and adb on PATH.
 The CLI installs immediately. Omit `-s SERIAL` for one online FW89 phone.
 
 ```sh
