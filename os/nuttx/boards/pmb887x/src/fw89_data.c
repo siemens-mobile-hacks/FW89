@@ -192,9 +192,17 @@ static int data_blank(struct mtd_dev_s *dev, off_t block) {
 	return r == 1;
 }
 
+/* Check in blocks before converting either operand to a byte offset. */
+static bool valid_blocks(const struct flashmap_data *map, off_t start, size_t count) {
+	size_t units = map->size / DATA_PROG;
+	return start >= 0 && start <= (off_t)units && count <= units - (size_t)start;
+}
+
 static ssize_t data_bread(struct mtd_dev_s *dev, off_t startblock, size_t nblocks, uint8_t *buf) {
 	struct data_mtd *d = (struct data_mtd *)dev;
 
+	if (!valid_blocks(flashmap_data(), startblock, nblocks))
+		return -EINVAL;
 	int err = copy(d, (uint32_t)startblock * DATA_PROG, buf, nblocks * DATA_PROG);
 	return err ? fw89_cfi_errno(err) : (ssize_t)nblocks;
 }
@@ -203,13 +211,12 @@ static ssize_t data_bwrite(
         struct mtd_dev_s *dev, off_t startblock, size_t nblocks, const uint8_t *buf) {
 	struct data_mtd *d = (struct data_mtd *)dev;
 	const struct flashmap_data *map = flashmap_data();
+	if (!valid_blocks(map, startblock, nblocks))
+		return -EINVAL;
 	uint32_t off = (uint32_t)startblock * DATA_PROG;
 	size_t len = nblocks * DATA_PROG;
 	int err = 0;
 
-	size_t units = map->size / DATA_PROG;
-	if (startblock < 0 || startblock > (off_t)units || nblocks > units - startblock)
-		return -EINVAL;
 	if (!writable(off, len))
 		return -EROFS;
 	if ((g_seq & 1) && flashmap_program_beside(off, buf, len, &err))

@@ -28,6 +28,20 @@ class Incremental(unittest.TestCase):
         f.write_text(data)
         return f
 
+    def test_cached_config_requires_sieffs(self):
+        self.file('tree.json', '{}')
+        config = self.file('nuttx/.config', '# CONFIG_FS_SIEFFS is not set')
+        self.file('gen/defconfig.fragment', '')
+        self.file('fw89/os/nuttx/boards/pmb887x/configs/common/boardgen.defconfig', '')
+        with patch.object(fw89, 'tree_stamp', return_value={}), \
+                patch.object(fw89, 'nuttx_sources', return_value={}), \
+                patch.object(fw89, 'config_extra', return_value=b''):
+            args = self.root, 'sgold-full', self.root / 'gen', False, None
+            with self.assertRaisesRegex(fw89.BuildError, 'CONFIG_FS_SIEFFS'):
+                fw89.prepare_tree(*args)
+            config.write_text('CONFIG_FS_SIEFFS=y')
+            self.assertFalse(fw89.prepare_tree(*args))
+
     def test_source_set(self):
         source = self.file('hal/driver.c')
         original = fw89.fingerprint([source.parent])

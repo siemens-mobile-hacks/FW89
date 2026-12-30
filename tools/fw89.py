@@ -431,19 +431,19 @@ def prepare_tree(tree, cfg, gen, fresh, logfile):
         run(['./tools/configure.sh', '-l', '-a', '../apps',
              f'../fw89/os/nuttx/boards/pmb887x/configs/{cfg}'], cwd=tree / 'nuttx',
             logfile=logfile, env=nuttx_env())
-        stamp_file.write_text(json.dumps(stamp, indent=1) + '\n')
-        # The common fragments come after the extra ones; what was asked for must have held.
-        if cfg not in ('nsh', 'sgold-nsh', 'sgold-shell', 'sgold-shell-ram') and 'CONFIG_FS_SIEFFS=y' not in \
-                (tree / 'nuttx/.config').read_text().splitlines():
-            raise BuildError('CONFIG_FS_SIEFFS is not set (configs/common/data.defconfig)')
+    # Revalidate cached configurations too. Common fragments can override requested options.
+    options = (tree / 'nuttx/.config').read_text().splitlines()
+    if cfg not in ('nsh', 'sgold-nsh', 'sgold-shell', 'sgold-shell-ram') and 'CONFIG_FS_SIEFFS=y' not in options:
+        raise BuildError('CONFIG_FS_SIEFFS is not set (configs/common/data.defconfig)')
     if cfg.startswith('sgold-'):
-        options = (tree / 'nuttx/.config').read_text().splitlines()
         excluded = () if has_telephony(cfg) else ('FW89_GSM_L1',)
         if cfg not in ('sgold-full', 'sgold-full-ram'):
             excluded += ('NET', 'FS_TMPFS', 'FS_SIEFFS', 'FS_FAT')
         for option in excluded:
             if f'CONFIG_{option}=y' in options:
                 raise BuildError(f'unexpected CONFIG_{option} in {cfg}')
+    if configure:
+        stamp_file.write_text(json.dumps(stamp, indent=1) + '\n')
     return configure
 
 
@@ -1394,6 +1394,8 @@ def cmd_apps(a):
 
 
 def cmd_flash(a):
+    if a.apps_b_out and a.board != ['s66']:
+        raise BuildError('--apps-b-out requires --board s66')
     if (a.out or a.also or a.install_out or a.apps_out) and len(a.board) != 1:
         raise BuildError('--out, --also, --install-out and --apps-out take one --board')
     if 's66' in a.board and (a.config != 'fw89' or a.data_dir or a.blank_data):
@@ -1409,7 +1411,9 @@ def cmd_flash(a):
             packages = [*(a.package or ()),
                         *([] if a.no_default_packages else default_packages('sgold'))]
             apps = apps_image.file_name(a.apps_out, 1, SGOLD_APPS_START) if a.apps_out else None
-            check_outputs([target, apps], [base, image, *packages])
+            check_outputs([target, apps, a.apps_b_out], [base, image, *packages])
+            check_outputs([apps], [target])
+            check_outputs([a.apps_b_out], [target, apps])
             target.parent.mkdir(parents=True, exist_ok=True)
             run([sys.executable, ROOT / 'tools/sgold/full.py', '--board', board,
                  '--base', base, '--image', image, '--out', target])
@@ -1417,6 +1421,7 @@ def cmd_flash(a):
             if a.apps_out or packages:
                 write_sgold_apps(image, target, a.apps_out, packages)
             if a.apps_b_out:
+                a.apps_b_out.parent.mkdir(parents=True, exist_ok=True)
                 a.apps_b_out.write_bytes(default_apps_b(image, packages))
             continue
         packages = [*(a.package or ()),
