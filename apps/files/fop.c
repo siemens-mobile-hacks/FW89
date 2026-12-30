@@ -39,7 +39,7 @@ struct fop {
 	enum fop_onto each;
 	enum fop_both both, both_folders; /* the answers for all */
 	struct fop_list *list;
-	struct fop_item *item; /* the entry at hand */
+	struct fop_item *item;  /* the entry at hand */
 	uint32_t copied_before; /* p.copied when it began */
 	struct fop_scan scan;
 	struct fop_there there;
@@ -222,11 +222,12 @@ void fop_list_put(struct fop_list *l) {
 }
 
 const char *fop_list_name(const struct fop_list *l, unsigned i) {
-	return l->names + l->items[i].name;
+	const char *path = l->names + l->items[i].name;
+	return l->clipboard ? base_name(path) : path;
 }
 
 void fop_list_path(const struct fop_list *l, unsigned i, char out[FOP_PATH_MAX]) {
-	snprintf(out, FOP_PATH_MAX, "%s%s", l->dir, fop_list_name(l, i));
+	snprintf(out, FOP_PATH_MAX, "%s%s", l->dir, l->names + l->items[i].name);
 }
 
 static const struct fop_list *sorting; /* under sort_lock */
@@ -346,7 +347,7 @@ static int look_at(char *from, size_t nf, char *to, size_t nt, unsigned depth,
 			err = old == -ENOENT || old == -EINVAL ? 0 : old;
 		else if ((new = kind_at(from, &size)) < 0)
 			err = new;
-		else if (new == FOP_FOLDER && old == FOP_FOLDER)
+		else if (new == FOP_FOLDER &&old == FOP_FOLDER)
 			err = look_at(from, mf, to, mt, depth + 1, there, op);
 		else if (new == FOP_FILE) {
 			there->both++;
@@ -429,8 +430,8 @@ static size_t cut_base(const char *name, size_t n, const char *ext, bool card) {
 	return i;
 }
 
-static int unique(const char *dir, size_t ndir, const char *name, bool is_dir, char *out,
-        size_t len) {
+static int unique(
+        const char *dir, size_t ndir, const char *name, bool is_dir, char *out, size_t len) {
 	const char *dot = is_dir ? NULL : strrchr(name, '.');
 	if (dot == name || (dot && strlen(dot) > 32))
 		dot = NULL;
@@ -439,8 +440,8 @@ static int unique(const char *dir, size_t ndir, const char *name, bool is_dir, c
 	struct stat st;
 	for (unsigned i = 1; i <= UNIQUE_MAX; i++) {
 		int r = i == 1 ? snprintf(out, len, "%.*s/%s", (int)ndir, dir, name)
-		               : snprintf(out, len, "%.*s/%.*s (%u)%s", (int)ndir, dir, (int)base, name,
-		                         i, ext);
+		               : snprintf(out, len, "%.*s/%.*s (%u)%s", (int)ndir, dir, (int)base, name, i,
+		                         ext);
 		if (r < 0 || (size_t)r >= len)
 			return -ENAMETOOLONG;
 		if (lstat(out, &st) != 0)
@@ -513,9 +514,9 @@ int fop_remove_tree(const char *path) {
 
 #ifdef FW89_DIAGNOSTICS
 /*
- * Test hook of application builds (test/emu/files_test.py): while the file below exists, a copy stops
- * once it has copied at least as many bytes as the file is long, so a screenshot of the progress
- * dialog is always the same and the card can be pulled in the middle of a file.
+ * Test hook of application builds (test/emu/files_test.py): while the file below exists, a copy
+ * stops once it has copied at least as many bytes as the file is long, so a screenshot of the
+ * progress dialog is always the same and the card can be pulled in the middle of a file.
  */
 #define PAUSE_FILE FW89_DIR_APPS "/files.pause"
 
@@ -549,7 +550,11 @@ static void test_pause(fop *op) {
  * received file, a recording) has no copy. The log is the copy's walk: LOG_DIR name, LOG_FILE
  * struct copied name, and LOG_UP at a folder's end; names end in NUL, the top one's is empty.
  */
-enum { LOG_DIR = 'D', LOG_FILE = 'F', LOG_UP = 'U' };
+enum {
+	LOG_DIR = 'D',
+	LOG_FILE = 'F',
+	LOG_UP = 'U'
+};
 
 struct copied {
 	off_t size;
@@ -696,7 +701,8 @@ static int copy_file(fop *op, const char *from, const char *to, const struct sta
 	}
 	close(in);
 	/* The source, or what this replaces, is deleted after this copy. */
-	if (!err && (op->kind == FOP_MOVE || op->kind == FOP_WORK || op->onto != FOP_REFUSE) && fsync(out) < 0)
+	if (!err && (op->kind == FOP_MOVE || op->kind == FOP_WORK || op->onto != FOP_REFUSE) &&
+	        fsync(out) < 0)
 		err = -errno;
 	if (close(out) != 0 && !err)
 		err = -errno;
@@ -741,7 +747,11 @@ static int put_file(fop *op, const char *from, const char *to, const struct stat
 	return err;
 }
 
-enum question { FILES, KINDS, FOLDERS };
+enum question {
+	FILES,
+	KINDS,
+	FOLDERS
+};
 
 /* What to do about name, whose place is taken: enum fop_both or a negative errno. */
 static int decide(fop *op, const char *name, enum question q) {
@@ -818,7 +828,9 @@ static int replace(fop *op, const char *from, const char *to, const struct stat 
 	return 0;
 }
 
-enum { SKIPPED = 1 };
+enum {
+	SKIPPED = 1
+};
 
 /* Brings a file of the tree to its place. 0, SKIPPED or a negative errno. */
 static __attribute__((noinline)) int place_file(
@@ -1025,6 +1037,19 @@ static void put(fop *op) {
 /* The path of entry i, and where it goes: beside the others when there are several. */
 static int set_paths(fop *op, unsigned i) {
 	fop_list_path(op->list, i, op->src);
+	if (op->list->clipboard) {
+		struct fop_item *item = op->list->items + i;
+		struct stat st;
+		if (lstat(op->src, &st))
+			return -errno;
+		if (S_ISDIR(st.st_mode) != item->dir || (!item->dir && !S_ISREG(st.st_mode)) ||
+		        st.st_mtime != item->stamp || st.st_size != item->length)
+			return -EBUSY;
+		if (op->kind != FOP_SCAN) {
+			op->kind = item->move ? FOP_MOVE : FOP_COPY;
+			op->across = false;
+		}
+	}
 	if (op->list->n == 1 || !op->to[0]) {
 		strcpy(op->dst, op->to);
 		return 0;
@@ -1049,7 +1074,7 @@ static int scan_list(fop *op) {
 		err = set_paths(op, i);
 		if (!err)
 			err = look(op->src, op->dst, l->n == 1, &op->scan, &op->there, op);
-		if (err == -ENOENT && l->n > 1)
+		if (err == -ENOENT && l->n > 1 && !l->clipboard)
 			err = reachable(l->dir) ? 0 : -errno; /* another program deleted it */
 		l->items[i].files = op->scan.files - files;
 		l->items[i].bytes = op->scan.bytes - bytes;
@@ -1092,6 +1117,7 @@ static int run_list(fop *op) {
 			err = work_on(op);
 		pthread_mutex_lock(&op->lock);
 		bool removing = op->p.removing;
+		op->item->skipped = op->p.skipped > was.skipped;
 		/* What was left out on purpose is still there. */
 		if (l->n > 1 && err == -ENOTEMPTY && removing && op->p.skipped > was.skipped)
 			err = 0;
@@ -1133,7 +1159,9 @@ static void *run(void *arg) {
 	fop *op = arg;
 	/* An open folder keeps the card mounted: between two files a PC could take it, with half of
 	   the copy on it. */
-	DIR *hold = op->kind == FOP_WORK || (op->kind != FOP_SCAN && (on_card(op->list->dir) || on_card(op->to)))
+	DIR *hold = op->kind == FOP_WORK || (op->kind != FOP_SCAN &&
+	                                            (op->list->clipboard || on_card(op->list->dir) ||
+	                                                    on_card(op->to)))
 	                    ? opendir(FW89_DIR_CARD)
 	                    : NULL;
 	int err = op->kind == FOP_SCAN   ? scan_list(op)

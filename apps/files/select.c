@@ -34,7 +34,8 @@ const char *files_marked_title(struct files_folder *d, char *buf, size_t len) {
 	fw89_format_size(size, sizeof(size), bytes);
 	snprintf(buf + n, len - n, " · %s", size);
 	/* Beside the list's "12/34", a narrow screen has no room for the word. */
-	if (fw89_text_width(FW89_TEXT_TITLE, buf, strlen(buf)) > fw89_ui_size(FW89_SIZE_SCREEN_W) * 3 / 4)
+	if (fw89_text_width(FW89_TEXT_TITLE, buf, strlen(buf)) >
+	        fw89_ui_size(FW89_SIZE_SCREEN_W) * 3 / 4)
 		snprintf(buf, len, "%u · %s", d->marked, size);
 	return buf;
 }
@@ -43,7 +44,10 @@ const char *files_marked_title(struct files_folder *d, char *buf, size_t len) {
 static void show(fw89_screen *s) {
 	char title[80];
 	fw89_title(s, files_marked_title(folder_of(s), title, sizeof(title)));
-	fw89_list_refresh(s);
+	if (folder_of(s)->gallery)
+		fw89_screen_rebuild(s);
+	else
+		fw89_list_refresh(s);
 }
 
 static void begin(struct files_folder *d) {
@@ -74,7 +78,7 @@ void files_select(fw89_screen *s, bool all) {
 	bool on = d->selecting;
 	if (!all) {
 		if (!on)
-			files_mark(s, fw89_list_focus(s));
+			files_mark(s, files_focus(s));
 		return;
 	}
 	mark_all(d, true);

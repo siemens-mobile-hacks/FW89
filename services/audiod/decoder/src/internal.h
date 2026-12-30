@@ -115,7 +115,7 @@ bool dec_seekidx_find(
 
 /* Built-in ARM backends (compiled in when their DEC_HAVE_* is set). */
 extern const struct dec_backend dec_backend_wav;
-extern const struct dec_backend dec_backend_srt;
+extern const struct dec_backend dec_backend_srt, dec_backend_imy;
 extern const struct dec_backend dec_backend_flac;
 extern const struct dec_backend dec_backend_vorbis;
 extern const struct dec_backend dec_backend_amr_nb;

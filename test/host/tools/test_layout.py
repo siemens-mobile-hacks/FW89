@@ -370,6 +370,16 @@ class Order(unittest.TestCase):
                           '.rodata.busy.str1.1~2'])
 
 
+class TextTail(unittest.TestCase):
+    def test_reserved_tail(self):
+        end = 0x20000
+        area = layout.Area('.text', {'.text end': (end, 0)}, end)
+        area.keep([(0, end - 0x800)])
+        at, size = area.put(16, 4, 0)
+        self.assertEqual(at, end - 0x800)
+        self.assertLessEqual(at + size + layout.PAGE, area.finish(0))
+
+
 class Saved(unittest.TestCase):
     def test_check_and_save(self):
         with tempfile.TemporaryDirectory() as temp:

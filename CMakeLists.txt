@@ -421,7 +421,7 @@ set(CMAKE_C_LINK_EXECUTABLE
 	"${slots_link} <CMAKE_C_COMPILER> <FLAGS> <CMAKE_C_LINK_FLAGS> <LINK_FLAGS> \"${NUTTX_HEAD_OBJ}\" <OBJECTS> -o <TARGET> -Wl,--start-group <LINK_LIBRARIES> \"${nuttx_libs_quoted}\" -Wl,--end-group")
 
 set(image fw89-${FW89_BOARD})
-add_executable(fw89_image)
+add_executable(fw89_image os/nuttx/adapters/card_attributes.c)
 target_link_libraries(fw89_image PRIVATE fw89_init)
 
 # Route debug handler output from firmware, UI and app commands to the calling console.

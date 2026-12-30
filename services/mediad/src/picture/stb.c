@@ -110,7 +110,7 @@ static int rewind_ctx(struct sctx *c, const struct pic_job *j) {
 
 /* The heap a whole decoding takes at its peak, roughly. */
 static uint64_t need(const struct pic_job *j, int comp) {
-	uint64_t px = (uint64_t)j->info.w * j->info.h;
+	uint64_t px = (uint64_t)j->info.w * j->info.h * (j->info.format == PIC_BMX ? 4 : 1);
 	return px * (uint64_t)(comp == 2 || comp == 4 ? 4 : 3) * 2 + 65536;
 }
 
@@ -121,7 +121,8 @@ int pic_stb(struct pic_job *j) {
 		return ret;
 	if (!stbi_info_from_callbacks(&cbs, &c, &w, &h, &comp))
 		return psrc_error(j->src, -EBADMSG);
-	if ((uint32_t)w != j->info.w || (uint32_t)h != j->info.h)
+	unsigned frames = j->info.format == PIC_BMX ? 4 : 1;
+	if ((uint32_t)w != j->info.w || (uint32_t)h != j->info.h * frames)
 		return -EBADMSG;
 	if ((uint64_t)w * h > PIC_WHOLE_MAX_PIXELS)
 		return -EFBIG;
@@ -135,11 +136,18 @@ int pic_stb(struct pic_job *j) {
 	j->src->by_bytes = false;
 	if (!px)
 		return psrc_error(j->src, -EBADMSG);
-	struct pic_sink k;
-	ret = psink_init(&k, (uint32_t)w, (uint32_t)h, j->crop, j->tw, j->th, j->o->bg, j->p->px);
-	for (int y = 0; ret == 0 && y < h; y++)
-		psink_row(&k, px + (size_t)y * w * bpp, (unsigned)bpp);
-	psink_free(&k);
+	/* A Siemens BMX is a vertical strip. Scale each frame separately, so
+ the filter never blends a neighbouring frame into this one. */
+	for (unsigned frame = 0; frame < frames; frame++) {
+		struct pic_sink k;
+		ret = psink_init(&k, (uint32_t)w, j->info.h, j->crop, j->tw, j->th, j->o->bg,
+		        j->p->px + (size_t)frame * j->tw * j->th);
+		for (unsigned y = 0; !ret && y < j->info.h; y++)
+			psink_row(&k, px + ((size_t)frame * j->info.h + y) * w * bpp, (unsigned)bpp);
+		psink_free(&k);
+		if (ret)
+			break;
+	}
 	stbi_image_free(px);
 	return ret;
 }

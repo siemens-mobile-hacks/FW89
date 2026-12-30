@@ -143,6 +143,8 @@ static int drop(const char *path) {
 
 static int list(void *ctx, const char *name, int64_t size) {
 	(void)ctx;
+	if (size == -3)
+		return !strcmp(name, "dir/first") || !strcmp(name, "dir2/other");
 	printf("%s %" PRId64 "\n", name, size);
 	return 0;
 }

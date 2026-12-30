@@ -17,6 +17,8 @@ struct archive_job {
 	atomic_bool done, cancel;
 	enum archive_action action;
 	int index;
+	unsigned cursor;
+	uint8_t selected[256];
 	char *path, at[512];
 	pthread_mutex_t lock; /* the progress */
 	char item[256];
@@ -58,6 +60,12 @@ static int archive_visit(void *ctx, const char *name, int64_t size) {
 
 static int archive_wrote(void *ctx, const char *name, int64_t bytes) {
 	struct archive_job *j = ctx;
+	if (bytes == -3) {
+		if (j->cursor >= 2048)
+			return -EFBIG;
+		unsigned i = j->cursor++;
+		return (j->selected[i / 8] >> (i % 8)) & 1;
+	}
 	pthread_mutex_lock(&j->lock);
 	if (bytes <= 0) {
 		snprintf(j->item, sizeof(j->item), "%s", fw89_path_name(name));
@@ -86,6 +94,7 @@ static int extract_new(struct archive_job *j) {
 		        fw89_path_name(j->path), i);
 		if (len >= (int)sizeof(j->result.dest))
 			return -ENAMETOOLONG;
+		j->cursor = 0;
 		int err = fw89_archive_read(
 		        j->path, j->result.dest, j->index, archive_wrote, archive_cancelled, j);
 		if (err != -EEXIST)
@@ -114,8 +123,8 @@ static void *archive_run(void *arg) {
 	return NULL;
 }
 
-struct archive_job *archive_job_start(
-        enum archive_action action, const char *path, const char *at, int index, int *err) {
+static struct archive_job *start_job(enum archive_action action, const char *path, const char *at,
+        int index, const uint8_t *selected, int *err) {
 	struct archive_job *j = calloc(1, sizeof(*j));
 	if (!j || strlen(at) >= sizeof(j->at) || !(j->path = strdup(path))) {
 		*err = j && strlen(at) >= sizeof(j->at) ? -ENAMETOOLONG : -ENOMEM;
@@ -128,6 +137,8 @@ struct archive_job *archive_job_start(
 	pthread_mutex_init(&j->lock, NULL);
 	j->action = action;
 	j->index = index;
+	if (selected)
+		memcpy(j->selected, selected, sizeof(j->selected));
 	strcpy(j->at, at);
 	pthread_attr_t attr;
 	pthread_t t;
@@ -162,4 +173,13 @@ void archive_job_finish(struct archive_job *j, struct archive_result *out) {
 void archive_job_drop(struct archive_job *j) {
 	atomic_store(&j->cancel, true);
 	archive_put(j);
+}
+
+struct archive_job *archive_job_start(
+        enum archive_action action, const char *path, const char *at, int index, int *err) {
+	return start_job(action, path, at, index, NULL, err);
+}
+struct archive_job *archive_selected(
+        const char *path, const char *at, const uint8_t *selected, int *err) {
+	return start_job(ARCHIVE_EXTRACT, path, at, -2, selected, err);
 }

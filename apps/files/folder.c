@@ -12,6 +12,7 @@
 #include <fw89/program.h>
 
 #include "install.h"
+#include <fw89/system/attributes.h>
 
 /* --- Reading a folder ----------------------------------------------------------------------- */
 
@@ -39,9 +40,47 @@ static int by_name(const void *pa, const void *pb) {
 	const struct files_entry *a = pa, *b = pb;
 	if (a->dir != b->dir)
 		return a->dir ? -1 : 1;
-	return fw89_collate(label(a), label(b));
+	int r = fw89_collate(label(a), label(b));
+	return r ? r : strcmp(a->name, b->name);
 }
 
+static int compare(const void *pa, const void *pb, int sort, bool reverse) {
+	const struct files_entry *a = pa, *b = pb;
+	if (a->dir != b->dir)
+		return a->dir ? -1 : 1;
+	int r = 0;
+	if (!a->dir) {
+		if (sort == EXTENSION)
+			r = strcasecmp(fw89_path_ext(a->name), fw89_path_ext(b->name));
+		if (sort >= SIZE && a->unknown != b->unknown)
+			return a->unknown ? 1 : -1;
+		if (sort == SIZE)
+			r = (a->size > b->size) - (a->size < b->size);
+		if (sort == MODIFIED)
+			r = (a->modified > b->modified) - (a->modified < b->modified);
+	}
+	if (!r)
+		r = by_name(a, b);
+	return reverse ? (r > 0 ? -1 : r < 0) : r;
+}
+#define ORDER(fn, key, rev)                       \
+	static int fn(const void *a, const void *b) { \
+		return compare(a, b, key, rev);           \
+	}
+ORDER(reverse_name, NAME, true)
+ORDER(by_extension, EXTENSION, false)
+ORDER(reverse_extension, EXTENSION, true)
+ORDER(by_size, SIZE, false)
+ORDER(reverse_size, SIZE, true)
+ORDER(by_date, MODIFIED, false)
+ORDER(reverse_date, MODIFIED, true)
+
+void files_sort(struct files_folder *d) {
+	static int (*const cmp[][2])(const void *, const void *) = {{by_name, reverse_name},
+	        {by_extension, reverse_extension}, {by_size, reverse_size}, {by_date, reverse_date}};
+	if (d->n > 1)
+		qsort(d->e, d->n, sizeof(*d->e), cmp[d->panel->sort][d->panel->reverse]);
+}
 static void find_packages(struct files_folder *d) {
 	free(d->packages);
 	const int n = fw89_store_packages(&d->packages);
@@ -73,6 +112,7 @@ static int load(struct files_folder *d) {
 		free_entries(d);
 		d->selecting = selecting;
 	}
+	d->sorted = false;
 	d->stale = false;
 	DIR *dir = opendir(d->path);
 	if (!dir) {
@@ -96,6 +136,19 @@ static int load(struct files_folder *d) {
 			st.st_mode = de->d_type == DT_DIR ? S_IFDIR : S_IFREG;
 		else if (stat(p, &st) != 0)
 			continue;
+		unsigned hide = files_of(d->screen)->prefs.hidden;
+		if (hide) {
+			if ((hide & FW89_ATTR_HIDDEN) && de->d_name[0] == '.')
+				continue;
+			if (files_drive_of(d->path) == DRIVE_CARD) {
+				unsigned mask;
+				int attr = fw89_attributes(p, &mask);
+				if (attr >= 0 && (attr & hide))
+					continue;
+			}
+		}
+		if (!S_ISDIR(st.st_mode) && d->panel->mask[0] && !files_match(d->panel->mask, de->d_name))
+			continue;
 		if (d->n == cap) {
 			cap = cap ? cap * 2 : 32;
 			struct files_entry *ne = realloc(d->e, cap * sizeof(*ne));
@@ -110,6 +163,7 @@ static int load(struct files_folder *d) {
 		e->sized = e->dir || !known;
 		e->unknown = false;
 		e->size = e->dir ? 0 : (uint64_t)st.st_size;
+		e->modified = st.st_mtime;
 		e->items = -1;
 		e->more = false;
 		e->icon = 0;
@@ -122,8 +176,7 @@ static int load(struct files_folder *d) {
 	closedir(dir);
 	if (!strcmp(d->path, FILES_PACKAGES))
 		find_packages(d);
-	if (d->n > 1)
-		qsort(d->e, d->n, sizeof(d->e[0]), by_name);
+	files_sort(d);
 	if (was) {
 		files_marks_keep(d, was, was_n);
 		free_list(was, was_n);
@@ -163,7 +216,10 @@ static int32_t count_items(const char *dir, bool *more) {
 }
 
 void files_refresh(struct files *f) {
+	if (f->other)
+		f->other->stale = true;
 	for (struct files_folder *d = f->folders; d; d = d->next) {
+		d->pending = 0;
 		d->stale = true;
 		fw89_screen_rebuild(d->screen);
 	}
@@ -197,6 +253,8 @@ static void folder_row(fw89_screen *s, unsigned i, struct fw89_row *r) {
 	r->icon = e->marked ? FW89_ICON_CHECK_CIRCLE | FW89_ICON_FILL : e->icon;
 	r->label = label(e);
 	r->flags = FW89_ROW_DATA | (e->dir || e->marked ? FW89_ROW_ACCENT : 0);
+	if (d->panel->view == COMPACT)
+		return;
 	if (e->package) {
 		const struct fw89_store_package *p = e->package;
 		char size[24];
@@ -254,16 +312,98 @@ static const char *folder_title(struct files_folder *d) {
 	return fw89_path_name(d->path);
 }
 
+unsigned files_focus(fw89_screen *s) {
+	struct files_folder *d = folder_of(s);
+	return d->gallery ? d->at : fw89_list_focus(s);
+}
+void files_go(fw89_screen *s, unsigned i) {
+	struct files_folder *d = folder_of(s);
+	if (i >= d->n)
+		return;
+	if (d->gallery)
+		files_grid_focus(s, i);
+	else
+		fw89_list_set_focus(s, i);
+}
+static void remember(struct files_folder *d) {
+	unsigned i = files_focus(d->screen);
+	if (i < d->n)
+		snprintf(d->panel->name, sizeof(d->panel->name), "%s", d->e[i].name);
+}
+void files_navigate(fw89_screen *s, const char *path, const char *name) {
+	struct files_folder *d = folder_of(s);
+	char next[FOP_PATH_MAX];
+	snprintf(next, sizeof(next), "%s", path);
+	snprintf(d->focus_name, sizeof(d->focus_name), "%s", name ? name : "");
+	files_grid_cancel(d);
+	free_entries(d);
+	strcpy(d->path, next);
+	d->stale = d->reset = true;
+	d->pending = 0;
+	fw89_screen_rebuild(s);
+}
+void files_switch(fw89_screen *s) {
+	struct files *f = files_of(s);
+	struct files_folder *d = folder_of(s);
+	unsigned other = 1 - f->prefs.active;
+	struct panel *panel = &f->prefs.panels[other];
+	if (!f->other) {
+		f->other = calloc(1, sizeof(*d));
+		if (!f->other)
+			return;
+		f->other->panel = panel;
+		f->other->stale = true;
+		snprintf(f->other->path, sizeof(d->path), "%s", panel->path[0] ? panel->path : d->path);
+		snprintf(f->other->focus_name, 256, "%s", panel->name);
+	}
+	remember(d);
+	snprintf(d->focus_name, 256, "%s", d->panel->name);
+	files_grid_cancel(d);
+	struct grid *grid = d->grid;
+	d->grid = NULL;
+	struct files_folder *next = d->next;
+	struct files_folder swap = *d;
+	*d = *f->other;
+	*f->other = swap;
+	f->other->screen = NULL;
+	f->other->next = NULL;
+	d->grid = grid;
+	d->next = next;
+	d->screen = s;
+	d->pending = 0;
+	d->reset = true;
+	f->prefs.active = other;
+	fw89_screen_rebuild(s);
+}
+
 static void folder_build(fw89_screen *s) {
 	struct files_folder *d = folder_of(s);
 	char buf[96];
 	files_front(s);
-	fw89_title_data(s, folder_title(d));
+	struct files *f = files_of(s);
+	d->screen = s;
+	d->panel = &f->prefs.panels[f->prefs.active];
+	snprintf(d->panel->path, sizeof(d->panel->path), "%s", d->path);
+	if (f->prefs.full)
+		fw89_screen_style(s, FW89_SCREEN_FULLSCREEN);
+	if (f->other || d->panel->mask[0]) {
+		snprintf(buf, sizeof(buf), "%u %s%s%s", 1 + f->prefs.active, d->panel->mask,
+		        d->panel->mask[0] ? " · " : "", folder_title(d));
+		fw89_title_data(s, buf);
+	} else
+		fw89_title_data(s, folder_title(d));
+	unsigned at = d->reset ? 0 : files_focus(s);
+	d->reset = false;
+	if (d->stale) {
+		files_grid_cancel(d);
+		if (!d->focus_name[0] && at < d->n)
+			snprintf(d->focus_name, 256, "%s", d->e[at].name);
+	}
 	if (!files_drive_ready(files_drive_of(d->path))) {
 		free_entries(d);
 		d->stale = true;
 		fw89_empty(s, FW89_ICON_SIM_CARD, fw89_tr("files.no_card"), fw89_tr("files.no_card_hint"));
-		fw89_softkeys(s, NULL, FW89_ICON_NONE, fw89_tr("ui.back"));
+		fw89_softkeys(s, fw89_tr("ui.options"), FW89_ICON_NONE, fw89_tr("ui.back"));
 		return;
 	}
 	if (d->stale)
@@ -271,24 +411,33 @@ static void folder_build(fw89_screen *s) {
 	if (d->err) {
 		fw89_empty(s, FW89_ICON_FOLDER_OPEN, fw89_tr("files.cant_open"),
 		        files_error_text(buf, sizeof(buf), d->err, files_drive_of(d->path)));
-		fw89_softkeys(s, NULL, FW89_ICON_NONE, fw89_tr("ui.back"));
+		fw89_softkeys(s, fw89_tr("ui.options"), FW89_ICON_NONE, fw89_tr("ui.back"));
 		return;
 	}
 	if (!d->n) {
 		d->selecting = false;
 		fw89_empty(s, FW89_ICON_FOLDER_OPEN, fw89_tr("files.folder_empty"),
 		        fw89_tr("files.folder_empty_hint"));
-		const char *options =
-		        files_drive_readonly(files_drive_of(d->path)) ? NULL : fw89_tr("ui.options");
+		const char *options = fw89_tr("ui.options");
 		fw89_softkeys(s, options, FW89_ICON_NONE, fw89_tr("ui.back"));
 		return;
 	}
-	fw89_list(s, d->n, FW89_ROW_DOUBLE, folder_row, 0);
+	if (at >= d->n)
+		at = d->n - 1;
 	if (d->focus_name[0]) {
 		for (unsigned i = 0; i < d->n; i++)
 			if (!strcmp(d->e[i].name, d->focus_name))
-				fw89_list_set_focus(s, i);
+				at = i;
 		d->focus_name[0] = '\0';
+	}
+	d->at = at;
+	files_metadata(d);
+	d->gallery = d->panel->view == GALLERY && files_grid(s);
+	if (!d->gallery) {
+		fw89_list(s, d->n, d->panel->view == COMPACT ? FW89_ROW_SINGLE : FW89_ROW_DOUBLE,
+		        folder_row, at);
+		if (fw89_list_focus(s) != at)
+			fw89_list_set_focus(s, at);
 	}
 	if (d->selecting)
 		fw89_title(s, files_marked_title(d, buf, sizeof(buf)));
@@ -300,25 +449,47 @@ static bool folder_key(fw89_screen *s, const struct fw89_key *k) {
 	if (files_busy(files_of(s)))
 		return true;
 	struct files_folder *d = folder_of(s);
-	if (k->type != FW89_KEY_PRESS)
-		return false;
-	if (k->role == FW89_ROLE_SOFT_RIGHT && d->selecting) {
-		files_select_end(s);
-		return true;
+	if (k->type == FW89_KEY_PRESS && k->role == FW89_ROLE_SOFT_RIGHT) {
+		d->pending = 0;
+		if (d->selecting) {
+			files_select_end(s);
+			return true;
+		}
+		if (!d->external && strcmp(d->path, FILES_PACKAGES) &&
+		        strcmp(d->path, files_drive_root(files_drive_of(d->path)))) {
+			char parent[FOP_PATH_MAX];
+			snprintf(parent, sizeof(parent), "%.*s", (int)fw89_path_parent_len(d->path), d->path);
+			files_navigate(s, parent, fw89_path_name(d->path));
+			return true;
+		}
 	}
-	if (k->code == FW89_KC_HASH && d->n) {
-		/* Marks one after the other: the next is in focus. */
-		unsigned i = fw89_list_focus(s);
-		files_mark(s, i);
-		if (i + 1 < d->n)
-			fw89_list_set_focus(s, i + 1);
-		return true;
-	}
-	if (k->role != FW89_ROLE_SOFT_LEFT)
-		return false;
-	if (files_drive_ready(files_drive_of(d->path)) && !d->err)
+	if (k->type == FW89_KEY_PRESS && k->role == FW89_ROLE_SOFT_LEFT) {
+		d->pending = 0;
 		files_options(s);
-	return true;
+		return true;
+	}
+	if (d->gallery && d->n && (k->type == FW89_KEY_PRESS || k->type == FW89_KEY_REPEAT)) {
+		int step = k->role == FW89_ROLE_LEFT    ? -1
+		           : k->role == FW89_ROLE_RIGHT ? 1
+		           : k->role == FW89_ROLE_UP    ? -3
+		           : k->role == FW89_ROLE_DOWN  ? 3
+		                                        : 0;
+		if (step) {
+			int pos = (int)d->at + step;
+			files_go(s, pos < 0 ? 0 : pos >= (int)d->n ? d->n - 1 : (unsigned)pos);
+			return true;
+		}
+		if (k->role == FW89_ROLE_CENTER) {
+			if (k->type == FW89_KEY_PRESS) {
+				if (d->selecting)
+					files_mark(s, d->at);
+				else
+					files_open_entry(s, d->at);
+			}
+			return true;
+		}
+	}
+	return files_shortcut(s, k);
 }
 
 void files_open_entry(fw89_screen *s, unsigned row) {
@@ -329,10 +500,15 @@ void files_open_entry(fw89_screen *s, unsigned row) {
 	struct files_entry *e = &d->e[row];
 	if (snprintf(p, sizeof(p), "%s/%s", d->path, e->name) >= (int)sizeof(p))
 		return;
-	if (e->dir)
+	if (e->dir && !d->external)
+		files_navigate(s, p, NULL);
+	else if (e->dir)
 		files_push_folder(fw89_screen_app(s), p);
-	else
+	else {
+		if (fw89_file_kind(p) == FW89_FILE_VIDEO)
+			files_grid_stop(d);
 		files_open_file(s, p);
+	}
 }
 
 static void folder_activate(fw89_screen *s, unsigned row) {
@@ -355,7 +531,8 @@ bool files_own_app(const char *file) {
 static void open_installed(fw89_screen *s, const char *path) {
 	struct fw89_store_package p;
 	char name[48];
-	snprintf(name, sizeof(name), "%.*s", (int)strcspn(fw89_path_name(path), "."), fw89_path_name(path));
+	snprintf(name, sizeof(name), "%.*s", (int)strcspn(fw89_path_name(path), "."),
+	        fw89_path_name(path));
 	if (!fw89_store_package(name, &p) && p.app[0]) {
 		char program[64];
 		snprintf(program, sizeof(program), "/app/bin/%s.elf", p.app);
@@ -367,7 +544,8 @@ static void open_installed(fw89_screen *s, const char *path) {
 
 void files_open_file(fw89_screen *s, const char *p) {
 	const char *name = fw89_path_name(p);
-	if ((files_is_program(name) || files_is_library(name) || !strncmp(p, "/app/bin/", 9)) && fw89_module_kind(p) > 0) {
+	if ((files_is_program(name) || files_is_library(name) || !strncmp(p, "/app/bin/", 9)) &&
+	        fw89_module_kind(p) > 0) {
 		/* An FW89 program (D111): a console one runs in the terminal, an app on its own. */
 		char why[160] = "";
 		int kind = fw89_module_kind(p);
@@ -383,6 +561,13 @@ void files_open_file(fw89_screen *s, const char *p) {
 		} else {
 			fw89_toast(fw89_tr("files.library"), FW89_ICON_INFO);
 		}
+	} else if (!strcasecmp(fw89_path_ext(name), "zip")) {
+		struct files_folder *other = files_of(s)->other;
+		char arg[2 * FOP_PATH_MAX + 8];
+		const char *dest = other && !other->err ? other->path : "";
+		snprintf(arg, sizeof(arg), "browse:%s%s%s", p, *dest ? "\n" : "", dest);
+		if (fw89_app_start("archives", arg) < 0)
+			fw89_open_file(p);
 	} else if (!strcasecmp(fw89_path_ext(name), "pkg89")) {
 		/* One in /app/packages is installed: its app or program, or the details of a library. */
 		if (fw89_path_within(p, "/app"))
@@ -402,7 +587,8 @@ void files_open_file(fw89_screen *s, const char *p) {
 		snprintf(arg, sizeof(arg), "%s:%s",
 		        strcasecmp(fw89_path_ext(name), "7cicons") ? "theme" : "icons", p);
 		fw89_app_start("settings", arg);
-	} else if (!files_own_app("j2me") && (!strcasecmp(fw89_path_ext(name), "jad") || files_is_jar(name))) {
+	} else if (!files_own_app("j2me") &&
+	           (!strcasecmp(fw89_path_ext(name), "jad") || files_is_jar(name))) {
 		fw89_error(fw89_tr("files.no_java"));
 	} else if (!strcasecmp(fw89_path_ext(name), "jad")) {
 		/* Java runs the jar it names; Back from its screen returns here. */
@@ -430,6 +616,8 @@ static const char *folder_where(fw89_screen *s) {
 static void folder_destroy(fw89_screen *s) {
 	struct files_folder *d = folder_of(s);
 	struct files *f = files_of(s);
+	if (d == f->folders)
+		remember(d);
 	files_screen_gone(s);
 	for (struct files_folder **p = &f->folders; *p; p = &(*p)->next) {
 		if (*p == d) {
@@ -437,6 +625,12 @@ static void folder_destroy(fw89_screen *s) {
 			break;
 		}
 	}
+	files_release(d);
+}
+void files_release(struct files_folder *d) {
+	if (!d)
+		return;
+	files_grid_stop(d);
 	free_entries(d);
 	free(d);
 }
@@ -453,6 +647,7 @@ void files_push_folder(fw89_app *app, const char *path) {
 	struct files_folder *d = calloc(1, sizeof(*d));
 	if (!d)
 		return;
+	d->panel = &f->prefs.panels[f->prefs.active];
 	snprintf(d->path, sizeof(d->path), "%s", path);
 	d->stale = true;
 	d->screen = fw89_screen_push(app, &files_folder_def, d);

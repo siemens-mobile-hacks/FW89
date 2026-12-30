@@ -17,12 +17,21 @@ static bool in(const char *ext, const char *const *list, size_t n) {
 #define IN(ext, list) in(ext, list, sizeof(list) / sizeof((list)[0]))
 
 enum tags_sound tags_sound_name(const char *name) {
-	static const char *const music[] = {"mp3", "m4a", "m4b", "aac", "wav", "amr", "awb",
+	static const char *const music[] = {
+	        "mp3",
+	        "m4a",
+	        "m4b",
+	        "aac",
+	        "wav",
+	        "amr",
+	        "awb",
 #if !defined(FW89_SGOLD_FULL) || !defined(FW89_RAMBOOT)
-	        "flac", "ogg", "oga",
+	        "flac",
+	        "ogg",
+	        "oga",
 #endif
 	};
-	static const char *const tones[] = {"mid", "midi", "kar"};
+	static const char *const tones[] = {"mid", "midi", "kar", "imy"};
 	/* A tone and subtitles have the same extension, a video and its sound alone too. */
 	static const char *const look[] = {"srt", "mp4", "m4v", "mov", "3gp", "3gpp", "3g2"};
 	const char *base = strrchr(name, '/');

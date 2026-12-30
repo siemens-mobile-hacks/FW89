@@ -325,6 +325,21 @@ class Behaviour(unittest.TestCase):
                 info, _ = HOST.run(FX / name, pcm=False)
                 self.assertLess(info["result"], 0)
 
+    def test_imelody(self):
+        """A single test tone followed by silence. The repeat restarts at the same pitch."""
+        path = WORK / "timing.imy"
+        header = b"BEGIN:IMELODY\r\nVERSION:1.2\r\nFORMAT:CLASS1.0\r\nBEAT:120\r\nMELODY:"
+        path.write_bytes(header + b"(*3a2r2@2)\r\nEND:IMELODY")
+        info, pcm = HOST.run(path)
+        self.assertEqual((info["result"], info["channels"], info["rate"]), (0, 1, 44100))
+        self.assertEqual(len(pcm), 88200)
+        for i in (0, 44100):
+            self.assertTrue(pcm[i:i + 20000].any())
+            self.assertFalse(pcm[i + 22050:i + 44100].any())
+        self.assertTrue(np.array_equal(HOST.run(path, "-c", "333")[1], pcm))
+        path.write_bytes(header + b"r2\r\nEND:IMELOD\r\n")
+        self.assertLess(HOST.run(path, pcm=False)[0]["result"], 0)
+
     def test_phone_tone(self):
         """An SRT tone: its pitch and lengths, chunks, seeks and damaged copies."""
         words = struct.pack("<8H", 0xFFFA, 0, 440, 500, 0xFFFF, 500, 0xFFF9, 3)

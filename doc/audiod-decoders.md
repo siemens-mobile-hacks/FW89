@@ -173,6 +173,16 @@ The same probe precedes Helix and DSP playback, which take single-block AAC-LC w
 declared channels; everything else stays on PacketVideo. Mono streams are delivered as mono unless
 PS makes them stereo.
 
+### iMelody
+
+Music routes .imy files through the phone tone decoder. The [iMelody specification](https://www.irda.org/standards/pubs/iMelody.pdf)
+defines the text commands. The CLASS1.0 parser in `lib/srt/src/render.c` reads the name,
+beat, volume and articulation, then expands notes, rests and non-nested repeats. Commands
+for lights and vibration have no effect. The decoder uses the same oscillator as SRT.
+Sample counts use the cumulative event boundaries to prevent drift at 44.1 kHz.
+An endless repeat stops at the end of a pass after 20 seconds. The parser rejects
+streams over 8192 events or ten minutes. Tests use a synthetic tone and silence.
+
 ## Seeking
 
 | Format | How | Accuracy (tests) |

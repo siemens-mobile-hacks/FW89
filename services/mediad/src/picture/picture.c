@@ -312,8 +312,8 @@ int psink_init(struct pic_sink *k, uint32_t sw, uint32_t sh, const struct pic_re
 	uint32_t part = (1u << bits) - 1, a = 0;
 	for (uint32_t x = 0; x < tw; x++) {
 		uint32_t b = edge(x + 1, sw, tw, bits), first = -a & part, last = b & part;
-		k->cols[x] = (struct pic_col){(uint16_t)((b - a - first - last) >> bits), (uint8_t)first,
-		        (uint8_t)last};
+		k->cols[x] = (struct pic_col){
+		        (uint16_t)((b - a - first - last) >> bits), (uint8_t)first, (uint8_t)last};
 		a = b;
 	}
 	k->to = edge(1, sh, th, bits);
@@ -509,6 +509,8 @@ static int decode(struct pic_job *j) {
 			return pic_wbmp(j);
 		case PIC_ICO:
 			return pic_ico(j);
+		case PIC_BMX:
+			return pic_stb(j);
 		case PIC_BMP:
 		case PIC_TGA:
 		case PIC_PNM:
@@ -569,7 +571,16 @@ static int open_src(int fd, const uint8_t *mem, uint64_t size, const char *name,
 	j.p->info = j.info;
 	j.p->w = j.tw;
 	j.p->h = j.th;
-	j.p->px = malloc((size_t)j.tw * j.th * sizeof(*j.p->px));
+	size_t bytes = (size_t)j.tw * j.th * sizeof(*j.p->px);
+	if (j.info.format == PIC_BMX) {
+		if ((uint64_t)j.info.w * j.info.h * 4 > PIC_WHOLE_MAX_PIXELS) {
+			ret = -EFBIG;
+			goto fail;
+		}
+		bytes *= 4;
+		j.p->delay_ms = 250;
+	}
+	j.p->px = malloc(bytes);
 	if (!j.p->px) {
 		ret = -ENOMEM;
 		goto fail;
@@ -627,6 +638,12 @@ int pic_open_mem(const void *data, size_t len, const struct pic_opts *o, struct 
 }
 
 int pic_next(struct pic *p) {
+	if (p->info.format == PIC_BMX) {
+		p->px -= (size_t)p->w * p->h * p->frame;
+		p->frame = (p->frame + 1) % 4;
+		p->px += (size_t)p->w * p->h * p->frame;
+		return 0;
+	}
 	return p->priv ? pic_gif_next(p) : 0;
 }
 
@@ -635,6 +652,8 @@ void pic_close(struct pic *p) {
 		return;
 	if (p->priv)
 		pic_gif_close(p);
+	if (p->info.format == PIC_BMX)
+		p->px -= (size_t)p->w * p->h * p->frame;
 	free(p->px);
 	free(p);
 }

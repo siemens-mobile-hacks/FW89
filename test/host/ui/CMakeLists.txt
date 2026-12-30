@@ -405,6 +405,15 @@ foreach(board el71 s75)
 		"-Wl,--wrap=java_running,--wrap=java_end")
 	target_link_libraries(${dname} PRIVATE ui_host_assets_${board} ui_host_lvgl ui_host_png
 		${ui_link})
+	add_test(NAME ui.files_gallery.${board} COMMAND "${Python3_EXECUTABLE}"
+		"${CMAKE_CURRENT_SOURCE_DIR}/files_gallery.py" $<TARGET_FILE:${dname}>)
+	set_tests_properties(ui.files_gallery.${board} PROPERTIES ENVIRONMENT
+		"ASAN_OPTIONS=detect_leaks=0:exitcode=99;UBSAN_OPTIONS=halt_on_error=1")
+	add_test(NAME ui.files_browser.${board} COMMAND ${dname}
+		--walk "${FW89_ROOT}/test/ui/files-browser.walk"
+		--out "${CMAKE_CURRENT_BINARY_DIR}/browser-${board}")
+	set_tests_properties(ui.files_browser.${board} PROPERTIES ENVIRONMENT
+		"ASAN_OPTIONS=detect_leaks=0:exitcode=99;UBSAN_OPTIONS=halt_on_error=1;DISK_MODEL_DIR=${CMAKE_CURRENT_BINARY_DIR}/disk-browser-${board}")
 	foreach(walk onto select install)
 		add_test(NAME ui.files_${walk}.${board} COMMAND ${dname}
 			--walk "${FW89_ROOT}/test/ui/files-${walk}.walk"
