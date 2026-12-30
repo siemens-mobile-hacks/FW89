@@ -11896,7 +11896,7 @@
 .text libfw89_appstore.a appstore.c.obj .rodata.compute_states.str1 0x4c0350 8
 .text libfw89_appstore.a appstore.c.obj .rodata.core_moved.str1 0x3cfb48 20
 .text libfw89_appstore.a appstore.c.obj .rodata.describe.str1 0x455e94 116
-.text libfw89_appstore.a appstore.c.obj .rodata.imports.str1 0x4c07a0 88
+.text libfw89_appstore.a appstore.c.obj .rodata.imports.str1 0x4c5fa4 112
 .text libfw89_appstore.a appstore.c.obj .rodata.install.str1 0x3fd4e8 456
 .text libfw89_appstore.a appstore.c.obj .rodata.install_resources.str1 0x3d9710 80
 .text libfw89_appstore.a appstore.c.obj .rodata.linked_provider.str1 0x456c20 12
@@ -12118,7 +12118,7 @@
 .text libfw89_appstore.a emit.c.obj .text.hdr 0x3e53f0 20
 .text libfw89_appstore.a emit.c.obj .text.head_of 0x3e6b4c 92
 .text libfw89_appstore.a emit.c.obj .text.local_header 0x3e621c 104
-.text libfw89_appstore.a emit.c.obj .text.main_module 0x3e6608 60
+.text libfw89_appstore.a emit.c.obj .text.main_module 0x4c07a0 88
 .text libfw89_appstore.a emit.c.obj .text.manifest_walk 0x52dc60 460
 .text libfw89_appstore.a emit.c.obj .text.member 0x3e8114 172
 .text libfw89_appstore.a emit.c.obj .text.member_count 0x3e56b0 16
@@ -18346,7 +18346,7 @@
 .text libfw89_sdk_impl.a store.c.obj .text.install_download 0x51b2ac 132
 .text libfw89_sdk_impl.a store.c.obj .text.install_has 0x2e1238 184
 .text libfw89_sdk_impl.a store.c.obj .text.install_pkg 0x4de53c 360
-.text libfw89_sdk_impl.a store.c.obj .text.install_zip 0x51abd4 1272
+.text libfw89_sdk_impl.a store.c.obj .text.install_zip 0x4c7234 1452
 .text libfw89_sdk_impl.a store.c.obj .text.is_module 0x1fe678 88
 .text libfw89_sdk_impl.a store.c.obj .text.is_module_file 0x2dfb64 48
 .text libfw89_sdk_impl.a store.c.obj .text.is_package 0x2dfa6c 20
@@ -18405,7 +18405,7 @@
 .text libfw89_sdk_impl.a store.c.obj .text.package_has 0x46f874 36
 .text libfw89_sdk_impl.a store.c.obj .text.package_limits 0x4bbeb4 488
 .text libfw89_sdk_impl.a store.c.obj .text.package_path 0x3fd6e4 76
-.text libfw89_sdk_impl.a store.c.obj .text.package_title 0x46eb98 72
+.text libfw89_sdk_impl.a store.c.obj .text.package_title 0x4c5f34 112
 .text libfw89_sdk_impl.a store.c.obj .text.part_percent 0x2df214 580
 .text libfw89_sdk_impl.a store.c.obj .text.per_mib 0x2deaa4 28
 .text libfw89_sdk_impl.a store.c.obj .text.pin_holds 0x2deb00 52

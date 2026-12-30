@@ -11561,7 +11561,7 @@
 .text libfw89_appstore.a appstore.c.obj .rodata.compute_states.str1 0x2463c4 8
 .text libfw89_appstore.a appstore.c.obj .rodata.core_moved.str1 0x245e08 20
 .text libfw89_appstore.a appstore.c.obj .rodata.describe.str1 0x1f6068 108
-.text libfw89_appstore.a appstore.c.obj .rodata.imports.str1 0x246890 84
+.text libfw89_appstore.a appstore.c.obj .rodata.imports.str1 0x248b78 108
 .text libfw89_appstore.a appstore.c.obj .rodata.install.str1 0x209eac 424
 .text libfw89_appstore.a appstore.c.obj .rodata.install_resources.str1 0x1fb818 72
 .text libfw89_appstore.a appstore.c.obj .rodata.linked_provider.str1 0x1f6df4 12
@@ -17435,7 +17435,7 @@
 .text libfw89_sdk_impl.a store.c.obj .text.outcome 0x207b84 368
 .text libfw89_sdk_impl.a store.c.obj .text.package_has 0x207db0 36
 .text libfw89_sdk_impl.a store.c.obj .text.package_path 0x240f98 68
-.text libfw89_sdk_impl.a store.c.obj .text.package_title 0x2070d4 72
+.text libfw89_sdk_impl.a store.c.obj .text.package_title 0x247e98 104
 .text libfw89_sdk_impl.a store.c.obj .text.pins_close 0x2064b4 76
 .text libfw89_sdk_impl.a store.c.obj .text.pins_open 0x209118 260
 .text libfw89_sdk_impl.a store.c.obj .text.pkg_title_at 0x1d4338 384
