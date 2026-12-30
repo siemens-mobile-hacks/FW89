@@ -156,8 +156,8 @@ HALTEST_SUITE(sim) {
 	apdu(select_df_gsm, sizeof(select_df_gsm));
 	apdu(select_imsi, sizeof(select_imsi));
 
-	/* A lost answer byte (the stall of doc/hw/sim.md fact 21): the card is reset, DF_GSM and
-	   EF IMSI selected again and the command repeated. */
+	/* SELECT sends one procedure byte and waits for data. Losing that byte stalls the
+	   exchange (doc/hw/sim.md fact 21), so the reset retries fast PPS. */
 	struct sim_status st;
 	sim_status(&st);
 	uint32_t recoveries = st.recoveries;
@@ -165,25 +165,45 @@ HALTEST_SUITE(sim) {
 	SIM_TXSPC = 0;
 	SIM_RXSPC = 0x28;
 	hal_sim_lose_answers(1);
+	r = apdu(select_imsi, sizeof(select_imsi));
+	sim_status(&st);
+	tap_ok(r == 2 && resp[0] == 0x9F && st.recoveries == recoveries + 1,
+	        "SELECT EF IMSI with its procedure byte lost: the card reset and the command was "
+	        "repeated");
+	tap_eq_u32("after the reset's PPS: TXSPC 2 again", 2, SIM_TXSPC & SIM_TXSPC_TXSPC);
+	tap_eq_u32("after the reset's PPS: RXSPC 0xFF again", 0xFF, SIM_RXSPC & SIM_RXSPC_RXSPC);
+
+	/* Start with a fresh fast PPS budget. READ BINARY then sends a burst, overrunning
+	   the unread byte in RXB and selecting default PPS on recovery. */
+	sim_stop();
+	tap_ok(sim_start(&atr) == 0 && (SIM_BRF & SIM_BRF_BRF) == 8,
+	        "the card negotiates fast PPS on a fresh start");
+	struct hal_sim_counters before, after;
+	hal_sim_counters(&before);
+	recoveries = st.recoveries;
+	hal_sim_lose_answers(1);
 	r = apdu(read_imsi, sizeof(read_imsi));
+	hal_sim_counters(&after);
 	sim_status(&st);
 	bool same = r == 11;
 	for (unsigned int i = 0; same && i < sizeof(imsi); i++)
 		same = resp[i] == imsi[i];
 	tap_ok(same && st.recoveries == recoveries + 1,
-	        "READ BINARY with its answer lost: the card reset, EF IMSI again (ret %d, recoveries %lu)",
+	        "READ BINARY after an overrun: the card reset, EF IMSI again (ret %d, recoveries %lu)",
 	        r, (unsigned long)(st.recoveries - recoveries));
-	tap_eq_u32("after the reset's PPS: TXSPC 2 again", 2, SIM_TXSPC & SIM_TXSPC_TXSPC);
-	tap_eq_u32("after the reset's PPS: RXSPC 0xFF again", 0xFF, SIM_RXSPC & SIM_RXSPC_RXSPC);
+	tap_ok(after.line_overruns > before.line_overruns, "the SIM receiver reported an overrun");
+	tap_eq_u32("after an overrun: default rate of 372 clocks per ETU", 93, SIM_BRF & SIM_BRF_BRF);
 	r = apdu(run_gsm, sizeof(run_gsm));
 	hal_sim_lose_answers(1);
 	r = apdu(get_response, sizeof(get_response));
 	tap_ok(r == 14 && resp[12] == 0x90 && resp[13] == 0x00,
 	        "GET RESPONSE with its answer lost: RUN GSM ALGORITHM repeated, SRES and Kc (ret %d)", r);
+	unsigned int activations = sim_activations();
 	hal_sim_lose_answers(100);
-	r = apdu(read_imsi, sizeof(read_imsi));
+	r = apdu(select_imsi, sizeof(select_imsi));
 	hal_sim_lose_answers(0);
-	tap_ok(r == -ETIMEDOUT, "every answer lost: the error after two resets (ret %d)", r);
+	tap_ok(r == -ETIMEDOUT && sim_activations() == activations + 2,
+	        "every SELECT procedure byte lost: timeout after two resets (ret %d)", r);
 
 	sim_stop();
 	r = apdu(select_mf, sizeof(select_mf));
