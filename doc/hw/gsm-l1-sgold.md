@@ -280,6 +280,19 @@ F6001000 + 2n; the EL71's word is in brackets where it differs.
   8, 9, 10 of EELITE 65, the [dummy bits](#the-dummy-bits) and the IQ swap (dsp_modu_init_for_band A13401E2).
 - Command 12 is `0 0599 1 0010 0` with an HD155155 and `0 0333 1 0018 0` with a PMB6270.
 
+### Packet channel on S66
+
+S66v34 writes command 11 to pipe 0 at F600100A (word 5) in A13B3A8A. At A10434DC it loads
+the first uplink state flag (USF) with 8 for the call at A10434E0. Another call at A1043614
+uses the four USFs at offsets 18, 1A, 1C and 1E hex in a 24 hex byte profile. The test at
+A10435B6–A10435B8 precedes those loads. The separate slot codes at offset 14 hex go to
+F6001206 + 2 × n (word 103 hex + n) through A13B3B9C.
+
+In two `sgold-rf-s66-850` runs on channel 190, FW89 and stock had the same two packet burst
+patterns. Only FW89 sent the additional command 11 with USF 8 and three unused slots.
+The call sites establish that stock uses 8. They do not establish whether stock reprograms
+an active channel when the uplink grant ends and downlink traffic continues.
+
 ## Calibration
 
 All of it but the crystal's is in EELITE; the crystal's is EEFULL 5006 ([below](#the-crystal)).

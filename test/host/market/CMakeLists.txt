@@ -8,9 +8,10 @@
 enable_language(C)
 set(MARKET_SANITIZE -fsanitize=address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer)
 
-add_executable(test_url test_url.c "${FW89_ROOT}/apps/market/url.c")
+add_executable(test_url test_url.c "${FW89_ROOT}/apps/market/url.c"
+	"${FW89_ROOT}/apps/market/endpoint.c")
 set_target_properties(test_url PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
-target_include_directories(test_url PRIVATE "${FW89_ROOT}/sdk/include")
+target_include_directories(test_url PRIVATE "${FW89_ROOT}/sdk/include" "${FW89_ROOT}/apps/market")
 target_compile_definitions(test_url PRIVATE _POSIX_C_SOURCE=200809L _DEFAULT_SOURCE)
 target_compile_options(test_url PRIVATE -g -O1 -Wall -Wextra -Wpedantic -Wshadow -Werror
 	${MARKET_SANITIZE})

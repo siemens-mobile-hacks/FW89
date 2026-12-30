@@ -19,10 +19,23 @@ show its size separately. One-off builds show the uploaded filename so
 you can distinguish builds in the same folder. Installing the
 firmware alone leaves the installed apps in place for the new core to relink.
 
+## Store settings
+
+Open **App store → Settings → Store URL** to change the store, even while
+offline. The default is `https://fw89.siepatch.dev`. Enter an HTTPS URL or a
+hostname, such as `store.example.org`. A port and path prefix are optional,
+for example `https://store.example.org:8443/fw89`. A path prefix can be up to
+128 characters and applies to every store request. The URL accepts DNS names
+and IPv4 addresses. Leave out credentials, queries and fragments.
+
+The Store saves the address when you confirm the editor. **Reset URL** restores
+the default. Both addresses use HTTPS with the phone's normal certificate checks.
+
 ## Upload logs
 
 **Upload logs** asks before sending the contents of `/data/fw89var/logs` to
-`fw89-store.siepatch.dev`. Review [the logs](logs.md) first. They may contain
+the configured store and shows the destination in the confirmation. Review
+[the logs](logs.md) first. They may contain
 device identifiers, crash reports and saved SIM details. The store sends all
 regular files in that tree, including subfolders, without redaction. It leaves
 the originals in place. Memory card logs and lines still buffered in RAM are
@@ -54,8 +67,9 @@ pulled during a transfer.
 ## Protocol
 
 The built-in app in apps/market uses its own HTTP client (below) with the
-SDK's TLS client ([browser.md](browser.md#https-the-sdks-tls-client-sdksrctlsc-fw89tlsh)). It contacts https://fw89-store.siepatch.dev only. The
-server project is fw89-store-backend. The service uses schema 1.
+SDK's TLS client ([browser.md](browser.md#https-the-sdks-tls-client-sdksrctlsc-fw89tlsh)).
+The server project is fw89-store-backend. The service uses schema 1. The paths
+below are relative to the configured store's base URL, with any prefix preserved.
 
 - POST `/v1/logs` sends the ZIP as the request body with `Content-Type: application/zip`
   and a fixed Content-Length. Entries start with `logs/`. The server returns HTTP 200
@@ -130,7 +144,8 @@ Images print `fetch: timeline dns <ms> connect <ms> tls <ms> request <ms> answer
 ## Testing
 
 - `apps.test_url` (`test/host/market/test_url.c`): parsing and joining URLs (`http` and `https`, the
-  default ports, the scheme kept across links and redirects), with ASan and UBSan.
+  default ports, the scheme kept across links and redirects), plus Store URL validation and
+  request construction with a custom prefix and port, with ASan and UBSan.
 - `apps.test_fetch` (`test/host/market/test_fetch.c`): the client against a server of the
   test's own (Content-Length, chunked, 302, 404, HTTP/1.0 to the end of the connection, 80 KiB
   cut at 64 KiB, connections that end early, not HTTP, a timeout) and against the phone's test server (`httpd.c`, the
@@ -151,4 +166,5 @@ Images print `fetch: timeline dns <ms> connect <ms> tls <ms> request <ms> answer
 - `test_catalog` and `test_download` in the same folder: the catalog's answers and the downloads.
 - The HTTPS test also opens the ZIP received from the client and checks the contents
   against a synthetic log larger than the response buffer.
-- **Emulator:** `emu_test market` (`test/emu/market_test.py`).
+- **Emulator:** `emu_test market` (`test/emu/market_test.py`) walks the Store offline,
+  including editing and resetting the URL.

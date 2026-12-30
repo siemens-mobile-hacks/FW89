@@ -2033,8 +2033,8 @@ cell 20 s sooner. [hw/gsm-layer3.md](hw/gsm-layer3.md), [sleep.md](sleep.md#with
   use only; `tools/licenses/agave/NOTICE`).
 - FW89's build makes it, so that the package always fits the image's SDK; one build serves both SGOLD2
   images. The host tests and lint need neither it nor a network.
-- The app store has an HTTP client of its own (`apps/market`): NuttX-Apps' `webclient` is not an allowed
-  include for `apps/`, and a service for one user would be the larger change.
+- The [app store](market.md) uses its own HTTPS client in `apps/market`. Its settings hold an
+  optional base URL. Each log upload requires confirmation showing the destination.
 - The network options are in `common/net.defconfig`, included by FW89's images and not by `nsh` or
   `bare`.
 - [Internet over ADB](adb.md#share-the-pcs-internet-connection) carries Ethernet frames over one

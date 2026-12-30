@@ -12,8 +12,16 @@
 #include <fw89/system/update.h>
 #include <fw89/system/fetch.h>
 
-#define HOST "fw89-store.siepatch.dev"
+#include "endpoint.h"
+
 #define PAGE 10
+#define LOGS_PATH "/v1/logs"
+
+enum { STORE_URL = 1 };
+static const struct fw89_setting settings_keys[] = {
+        {.id = STORE_URL, .type = FW89_SETTING_STR, .name = "url", .max = URL_MAX + 1},
+};
+static const struct fw89_settings_def settings_def = {"market", 1, settings_keys, 1};
 
 enum action {
 	BROWSE,
@@ -32,6 +40,8 @@ struct market {
 	fw89_screen *owner, *list, *home, *details;
 	struct fw89_device device;
 	const char *platform;
+	struct url endpoint;
+	char address[URL_MAX + 1];
 	struct catalog catalog;
 	struct catalog_item *item;
 	char *body;
@@ -52,6 +62,37 @@ static void transfer(fw89_screen *s, enum action action, unsigned shot);
 
 static struct market *state(fw89_screen *s) {
 	return fw89_app_data(fw89_screen_app(s));
+}
+
+static void load_endpoint(struct market *m) {
+	char text[URL_MAX + 1] = "";
+	fw89_settings *st = fw89_settings_open(&settings_def);
+	if (st) {
+		fw89_settings_get_str(st, STORE_URL, text, sizeof(text));
+		fw89_settings_close(st);
+	}
+	if (market_endpoint_parse(&m->endpoint, text))
+		market_endpoint_parse(&m->endpoint, MARKET_DEFAULT_URL);
+	url_text(&m->endpoint, m->address, sizeof(m->address));
+}
+
+static const char *save_endpoint(struct market *m, const char *text) {
+	struct url base;
+	if (market_endpoint_parse(&base, text))
+		return fw89_tr("market.url_invalid");
+	char address[URL_MAX + 1];
+	url_text(&base, address, sizeof(address));
+	fw89_settings *st = fw89_settings_open(&settings_def);
+	if (!st)
+		return fw89_tr("settings.save_failed");
+	int err = fw89_settings_set_str(st, STORE_URL,
+	        strcmp(address, MARKET_DEFAULT_URL) ? address : "");
+	fw89_settings_close(st);
+	if (err)
+		return fw89_tr("settings.save_failed");
+	m->endpoint = base;
+	strcpy(m->address, address);
+	return NULL;
 }
 
 static void clear_list(struct market *m) {
@@ -219,7 +260,7 @@ static void tick(void *ctx) {
 			snprintf(progress, sizeof(progress), "%s%s%s", bytes, p.total ? " / " : "",
 			        p.total ? total : "");
 		}
-		const char *label = !m->download           ? HOST
+		const char *label = !m->download           ? m->endpoint.host
 		                    : m->action == PREVIEW ? fw89_tr("market.shots")
 		                    : m->bundle            ? fw89_tr("market.bundle")
 		                                           : m->item->file.title;
@@ -285,13 +326,20 @@ static void tick(void *ctx) {
 }
 
 static void start(struct market *m, fw89_screen *s, const char *path, unsigned size) {
-	struct url url = {.host = HOST, .https = true};
-	snprintf(url.path, sizeof(url.path), "%s", path);
+	struct url url;
+	int err = market_endpoint_request(&url, &m->endpoint, path);
+	if (err) {
+		if (m->download)
+			fw89_download_abort(m->download);
+		stop(m);
+		fw89_error(fw89_tr("market.request_long"));
+		return;
+	}
 	struct fetch_sink sink = {.ctx = m->download,
 	        .write = fw89_download_write,
 	        .discard = fw89_download_abort,
 	        .size = size};
-	int err = -ENOMEM;
+	err = -ENOMEM;
 	m->owner = s;
 	m->timer = fw89_timer_start(m->app, 200, true, tick, m);
 	if (m->timer)
@@ -323,8 +371,11 @@ static void browse(struct market *m, fw89_screen *s, unsigned page, const char *
 		        "/v1/apps?platform=%s&screen=%dx%d&sdk=%u.%u&page=%u&limit=%u&q=",
 		        m->platform, fw89_ui_size(FW89_SIZE_SCREEN_W), fw89_ui_size(FW89_SIZE_SCREEN_H),
 		        sdk >> 8, sdk & 0xff, page, PAGE);
-		for (const unsigned char *q = (const unsigned char *)m->requested; *q && n + 3 < URL_MAX;
-		        q++)
+		if (n < 0 || (size_t)n + strlen(m->requested) * 3 >= sizeof(path)) {
+			fw89_error(fw89_tr("market.request_long"));
+			return;
+		}
+		for (const unsigned char *q = (const unsigned char *)m->requested; *q; q++)
 			n += snprintf(path + n, sizeof(path) - n, "%%%02X", *q);
 	}
 	m->pending = page;
@@ -582,19 +633,62 @@ static void edit(struct market *m) {
 	fw89_editor_push(m->app, &ed, NULL);
 }
 
+static bool endpoint_done(fw89_screen *s, const char *text, const char **why) {
+	*why = save_endpoint(state(s), text);
+	return !*why;
+}
+
+static void settings_row(fw89_screen *s, unsigned row, struct fw89_row *r) {
+	r->label = fw89_tr(row ? "market.url_reset" : "market.url");
+	r->sub = row ? MARKET_DEFAULT_URL : state(s)->address;
+	r->flags = FW89_ROW_DATA2;
+	r->icon = row ? FW89_ICON_ARROWS_CLOCKWISE : FW89_ICON_GLOBE;
+}
+
+static void settings_build(fw89_screen *s) {
+	fw89_title(s, fw89_tr("settings.name"));
+	fw89_list(s, 2, FW89_ROW_DOUBLE, settings_row, 0);
+	fw89_softkeys(s, NULL, FW89_ICON_CHECK, fw89_tr("ui.back"));
+}
+
+static void settings_select(fw89_screen *s, unsigned row) {
+	struct market *m = state(s);
+	if (row) {
+		const char *why = save_endpoint(m, MARKET_DEFAULT_URL);
+		if (why)
+			fw89_error(why);
+		else {
+			fw89_screen_rebuild(s);
+			fw89_list_set_focus(s, 0);
+		}
+		return;
+	}
+	struct fw89_editor_def ed = {.title = fw89_tr("market.url"),
+	        .text = m->address,
+	        .ext = "",
+	        .max = URL_MAX,
+	        .done = endpoint_done};
+	if (!fw89_editor_push(m->app, &ed, NULL))
+		fw89_error(fw89_tr("ui.no_memory"));
+}
+
+static const struct fw89_screen_def settings = {.id = "market-settings",
+        .build = settings_build,
+        .activate = settings_select};
+
 static void upload_confirmed(fw89_screen *s, bool yes) {
 	if (yes) {
 		struct market *m = state(s);
 		m->action = UPLOAD;
-		start(m, s, "/v1/logs", 0);
+		start(m, s, LOGS_PATH, 0);
 	}
 }
 
 static void home_row(fw89_screen *s, unsigned n, struct fw89_row *r) {
 	static const char *const keys[] = {
-	        "market.catalog", "market.search", "market.updates", "market.upload"};
+	        "market.catalog", "market.search", "market.updates", "market.upload", "settings.name"};
 	static const unsigned icons[] = {FW89_ICON_SQUARES_FOUR, FW89_ICON_MAGNIFYING_GLASS_PLUS,
-	        FW89_ICON_DEVICE_MOBILE, FW89_ICON_ARROW_UP};
+	        FW89_ICON_DEVICE_MOBILE, FW89_ICON_ARROW_UP, FW89_ICON_GEAR_SIX};
 	r->label = fw89_tr(keys[n]);
 	r->icon = icons[n];
 	if (!strcmp(state(s)->platform, "sgold2-240x320"))
@@ -603,7 +697,7 @@ static void home_row(fw89_screen *s, unsigned n, struct fw89_row *r) {
 
 static void home_build(fw89_screen *s) {
 	fw89_title(s, fw89_tr("market.name"));
-	fw89_list(s, 4, FW89_ROW_SINGLE, home_row, 0);
+	fw89_list(s, 5, FW89_ROW_SINGLE, home_row, 0);
 	fw89_softkeys(s, NULL, FW89_ICON_CHECK, fw89_tr("ui.back"));
 }
 
@@ -616,15 +710,20 @@ static void home_select(fw89_screen *s, unsigned row) {
 		edit(m);
 	} else if (row == 2) {
 		fw89_screen_push(m->app, &updates, NULL);
-	} else {
+	} else if (row == 3) {
+		char message[URL_MAX + 256];
+		snprintf(message, sizeof(message), "%s\n\n%s%s", fw89_tr("market.upload_confirm"),
+		        m->address, LOGS_PATH);
 		fw89_dialog_show(s, &(struct fw89_dialog){.icon = FW89_ICON_WARNING,
 		                            .tone = FW89_TONE_WARN,
 		                            .title = fw89_tr("market.upload"),
-		                            .name = HOST,
-		                            .text = fw89_tr("market.upload_confirm"),
+		                            .name = m->endpoint.host,
+		                            .text = message,
 		                            .left = fw89_tr("market.upload"),
 		                            .right = fw89_tr("ui.cancel"),
 		                            .done = upload_confirmed});
+	} else if (!fw89_screen_push(m->app, &settings, NULL)) {
+		fw89_error(fw89_tr("ui.no_memory"));
 	}
 }
 
@@ -637,6 +736,7 @@ static int create(fw89_app *app) {
 		return -ENOMEM;
 	m->app = app;
 	m->front = true;
+	load_endpoint(m);
 	fw89_device_info(&m->device);
 #ifdef FW89_SGOLD_FULL
 	m->platform = "sgold";

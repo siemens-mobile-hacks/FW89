@@ -6,8 +6,9 @@ Boots build/<board>/ with an empty apps area, or with --ram the RAM-boot image (
 Java and FFmpeg out), and a card with packages:
   - Files opens j2me.pkg89: the choice of Run and Install (installed images only:
     build/check/memory-<case>/open.png), Run loads it; a MIDlet then runs on it;
-  - video.pkg89 brings its FFmpeg along from ffmpeg.pkg89 beside it, and a clip plays (with --ram
-    the image has the video app: ffmpeg.pkg89 alone);
+  - video.pkg89 brings its FFmpeg along from ffmpeg.pkg89 beside it, and an H.264 clip plays
+    (with --ram, the image has the video app: ffmpeg.pkg89 alone, a Motion JPEG clip plays and
+    an oversized H.264 clip is refused);
   - alone.pkg89, whose library isn't there, says which file it needs and leaves nothing;
   - a collection asks which of its packages to run (choose.png); shout brings textutil;
   - a library others use: the question lists the apps (users.png) and removes them all in one go,
@@ -19,6 +20,7 @@ Java and FFmpeg out), and a card with packages:
   test/emu/memory_packages_test.py --board el71|s75 [--ram] [--name NAME] [--no-build]
 """
 import argparse
+import errno
 import os
 import re
 import shutil
@@ -139,10 +141,18 @@ def main():
                                card / 'textutil.pkg89', ex / 'counter.elf'])):
             if not run(*pkg, args[0], '-o', card / o, '--version', '1.0', *args[1:]):
                 sys.exit(f'FAIL {case}: memory-packages: {o} does not build')
+        # FFmpeg's data and code both occupy RAM on a RAM boot. Motion JPEG leaves
+        # enough room for the video engine's 1.5 MiB reserve.
+        codec = (['mjpeg', '-threads', '1', '-pix_fmt', 'yuvj420p'] if a.ram
+                 else ['libx264', '-profile:v', 'baseline', '-pix_fmt', 'yuv420p'])
         if not run('ffmpeg', '-v', 'error', '-f', 'lavfi', '-i',
-                   'testsrc2=size=160x120:rate=10:duration=30', '-c:v', 'libx264', '-profile:v',
-                   'baseline', '-pix_fmt', 'yuv420p', card / 'clip.mp4'):
+                   'testsrc2=size=160x120:rate=10:duration=30', '-c:v', *codec, card / 'clip.mp4'):
             sys.exit(f'FAIL {case}: memory-packages: no clip')
+        if a.ram and not run('ffmpeg', '-v', 'error', '-f', 'lavfi', '-i',
+                             'testsrc2=size=1920x1080:rate=5:duration=1', '-c:v', 'libx264',
+                             '-preset', 'veryfast', '-profile:v', 'high', '-refs', '4', '-bf', '3',
+                             '-pix_fmt', 'yuv420p', card / 'oversized.mp4'):
+            sys.exit(f'FAIL {case}: memory-packages: no oversized clip')
         if a.ram:
             flash = Path(os.environ[f'FW89_FULLFLASH_{a.board.upper()}'])
         else:
@@ -192,6 +202,14 @@ def main():
                 check('left memory to make room' in text(),
                       'Java, which nothing runs of, makes room for it')
             check(term('ls /app/lib', r'terminal\| ffmpeg\.so'), 'FFmpeg is there')
+            if a.ram:
+                start = mark()
+                opened = send('fw89 files open /card/oversized.mp4', r'files: OK')
+                state = send('fw89 video state',
+                             r'^video: oversized\.mp4 closed pos 0 dur 0 shown 0 [^\r\n]*'
+                             rf'\berr -{errno.EFBIG}\b', 5)
+                check(opened and state and 'video: too large:' in text(start),
+                      'the oversized clip is refused')
             start = mark()
             send('fw89 files open /card/clip.mp4', r'files: OK')
             emu.phone_sleep(name, 6)

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
-"""Open the App store from the main menu and navigate to System updates without a network."""
+"""Walk the App store's search, updates, log confirmation and settings offline."""
 import argparse
 import os
 import re
@@ -25,16 +25,29 @@ def walk(name, board):
         return 'boot screen stayed up'
     if err := phone.command('test-cfg trace=1 noanim=1 hold=1 lang=en theme=dark'):
         return err
-    for key, path in [('center', 'menu'), ('6', 'market/market'),
-                      ('down', 'market/market'), ('center', 'market/editor'),
-                      ('soft_right', 'market/market'), ('down', 'market/market'),
-                      ('center', 'market/market-updates'), ('soft_right', 'market/market'),
-                      ('down', 'market/market'), ('center', 'market/market+dialog'),
-                      ('soft_right', 'market/market'), ('soft_right', 'menu')]:
+    steps = [
+        ('center', 'menu'), ('6', 'market/market'),
+        ('down', 'market/market'), ('center', 'market/editor'),
+        ('soft_right', 'market/market'), ('down', 'market/market'),
+        ('center', 'market/market-updates'), ('soft_right', 'market/market'),
+        ('down', 'market/market'), ('center', 'market/market+dialog'),
+        ('soft_right', 'market/market'), ('down', 'market/market'),
+        ('center', 'market/market-settings'), ('center', 'market/editor'),
+        ('2:long', 'market/editor'),
+        ('center', 'market/market-settings', r'https://fw89\.siepatch\.dev2'),
+        ('center', 'market/editor'), ('center', 'market/market-settings'),
+        ('down', 'market/market-settings'),
+        ('center', 'market/market-settings', r'FWST\x01\x00\x01\x00\x00\x00'),
+        ('soft_right', 'market/market'), ('soft_right', 'menu'),
+    ]
+    for key, path, *saved in steps:
         if err := phone.key(key):
             return err
         if phone.path != path:
             return f'{key}: expected {path}, got {phone.path}'
+        if saved and not emu_ok('serial', name, '--send', r'cat /data/fw89var/settings/app-market\r',
+                                '--expect', saved[0], '--timeout', 15):
+            return 'unexpected saved Store settings'
     return None
 
 
