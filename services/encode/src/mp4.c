@@ -255,13 +255,14 @@ static size_t moof_size(const struct enc_mp4 *m) {
 	return n;
 }
 
-static void put_traf(struct enc_mp4 *m, struct box *b, unsigned k, size_t data_offset) {
+static uint64_t put_traf(const struct enc_mp4 *m, struct box *b, unsigned k, size_t data_offset) {
 	size_t traf = open_box(b, "traf");
 	size_t t = open_full(b, "tfhd", 0x020000); /* default-base-is-moof */
 	put32(b, k + 1);
 	close_box(b, t);
 	t = open_full(b, "tfdt", 0x01000000);
-	put64(b, m->decode_time[k]);
+	uint64_t end = m->decode_time[k];
+	put64(b, end);
 	close_box(b, t);
 	t = open_full(b, "trun", 0x701); /* data offset, duration, size, flags */
 	put32(b, m->count[k]);
@@ -272,10 +273,11 @@ static void put_traf(struct enc_mp4 *m, struct box *b, unsigned k, size_t data_o
 		put32(b, s->size);
 		/* sample_depends_on 2 and not a sync sample, unless a key frame */
 		put32(b, s->key ? 0x02000000 : 0x01010000);
-		m->decode_time[k] += s->duration;
+		end += s->duration;
 	}
 	close_box(b, t);
 	close_box(b, traf);
+	return end;
 }
 
 int enc_mp4_flush(struct enc_mp4 *m) {
@@ -289,13 +291,14 @@ int enc_mp4_flush(struct enc_mp4 *m) {
 	struct box b = {m->buf + ENC_MP4_HEADER_MAX - moof - 8, 0};
 	size_t box = open_box(&b, "moof");
 	size_t t = open_full(&b, "mfhd", 0);
-	put32(&b, ++m->sequence);
+	put32(&b, m->sequence + 1);
 	close_box(&b, t);
+	uint64_t end[2] = {m->decode_time[0], m->decode_time[1]};
 	size_t offset = moof + 8;
 	for (unsigned k = 0; k < 2; k++) {
 		if (!m->count[k])
 			continue;
-		put_traf(m, &b, k, offset);
+		end[k] = put_traf(m, &b, k, offset);
 		offset += m->bytes[k];
 	}
 	close_box(&b, box);
@@ -305,7 +308,12 @@ int enc_mp4_flush(struct enc_mp4 *m) {
 	int ret = m->write(m->ctx, b.p, b.at + m->bytes[0]);
 	if (!ret && m->bytes[1])
 		ret = m->write(m->ctx, m->buf + m->cap - m->audio_cap, m->bytes[1]);
-	m->written += b.at + data;
+	/* Both tracks belong to one fragment. Publish only complete fragments. */
+	if (!ret) {
+		m->sequence++;
+		m->written += b.at + data;
+		memcpy(m->decode_time, end, sizeof(end));
+	}
 	m->count[0] = m->count[1] = 0;
 	m->bytes[0] = m->bytes[1] = 0;
 	m->used = 0;

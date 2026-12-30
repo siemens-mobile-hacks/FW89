@@ -948,6 +948,10 @@ static void test_saved_names(void) {
 	CHECK(mediad_queue_set(md, MDX_V_SONGS, MDX_NONE, 0) == MEDIAD_EOK);
 	CHECK(mediad_queue_save(md, "mine") == MEDIAD_EOK);
 	CHECK(scan(md) == MEDIAD_EOK);
+	/* A transient read error must not cache an empty playlist for the whole generation. */
+	CHECK(!rename(wpath("names/mine.m3u8"), wpath("names/away")));
+	CHECK(mediad_view_count(md, MEDIAD_V_PLAYLIST_TRACKS, 0) == 0);
+	CHECK(!rename(wpath("names/away"), wpath("names/mine.m3u8")));
 	CHECK(mediad_view_count(md, MEDIAD_V_PLAYLIST_TRACKS, 0) == 4);
 	char text[1024] = "";
 	FILE *f = fopen(wpath("names/mine.m3u8"), "r");

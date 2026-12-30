@@ -190,12 +190,14 @@ static bool load_playlist(struct mediad *md, uint32_t id) {
 			return false;
 	}
 	md->pl_n = 0;
-	md->pl_id = id;
-	md->pl_gen = md->generation;
 	if (md_playlist_read(path, md->cfg.legacy, pl_cb, md) < 0) {
+		md_free(md->pl_ids);
+		md->pl_ids = NULL;
 		md->pl_n = 0;
 		return false;
 	}
+	md->pl_id = id;
+	md->pl_gen = md->generation;
 	return true;
 }
 
