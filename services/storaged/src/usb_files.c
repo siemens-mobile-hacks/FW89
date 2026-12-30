@@ -1186,7 +1186,9 @@ static void forget(struct tree *tree, struct entry *e) {
 }
 
 /* The volume goes on having OLD, or nothing. */
-static void keep(struct entry *e, const struct entry *old) {
+static bool keep(struct entry *e, const struct entry *old) {
+	if (has_others(e, old))
+		return false;
 	e->kept = true;
 	if (old) {
 		e->size = old->size;
@@ -1194,6 +1196,7 @@ static void keep(struct entry *e, const struct entry *old) {
 		e->pcs = old->pcs;
 	} else
 		e->absent = true;
+	return true;
 }
 
 /* The sectors that saving a changed file has to write, as far as that is known beforehand. */
@@ -1267,11 +1270,9 @@ static bool prepare(struct tree *tree, const struct location *locations, unsigne
 		struct entry *old = previous(e);
 		printf("usb: cannot save %s\n", e->path);
 		*whole = false;
-		if (active->failed || has_others(e, old))
+		if (active->failed || !keep(e, old))
 			return false;
-		if (old)
-			keep(e, old);
-		else
+		if (!old)
 			forget(tree, e);
 	}
 	return true;
@@ -1312,10 +1313,7 @@ static bool refused(struct entry *e, int error, bool *whole) {
 	struct entry *old = previous(e);
 	printf("usb: cannot save %s: %d\n", e->path, -error);
 	*whole = false;
-	if (has_others(e, old))
-		return false;
-	keep(e, old);
-	return true;
+	return keep(e, old);
 }
 
 /* A folder in place of this file, or a file in place of this folder or one above. */
@@ -1352,12 +1350,51 @@ static void delete_entry(struct entry *e, bool *whole) {
 	step(FILE_WORK);
 }
 
-static void block_replacement(struct tree *tree, struct entry *e) {
-	keep(e, NULL);
+static bool block_replacement(struct tree *tree, struct entry *e) {
 	if (e->directory)
 		for (struct entry *child = tree->first; child != e; child = child->next)
-			if (underneath(child->path, e->path))
-				keep(child, previous(child));
+			if (underneath(child->path, e->path) && !keep(child, previous(child)))
+				return false;
+	return keep(e, NULL);
+}
+
+/* A file removed to make way for a replacement may itself be moving. */
+static bool staged_source(const struct entry *e) {
+	for (const struct extent *r = e->runs; r; r = r->next)
+		for (uint32_t i = 0; i < r->count; i++) {
+			struct block *b = cached(r->first + i);
+			if (b && b->original)
+				return true;
+		}
+	return false;
+}
+
+/* Try ordinary files first: a refusal can block a move out of the very folder being
+ * replaced. Stop before installing files so the same snapshot can retry. */
+static bool clear_replacements(struct tree *tree, bool *whole) {
+	close_reader();
+	bool deferred = false;
+	for (unsigned pass = 0; pass < 2; pass++) {
+		for (struct entry *e = active->files.first; e; e = e->next) {
+			if (!pass)
+				e->delete_failed = false;
+			if (e->absent || e->delete_failed)
+				continue;
+			struct entry *next = replacement(tree, e);
+			if (!next)
+				continue;
+			if (!pass && (e->directory || staged_source(e))) {
+				deferred = true;
+				continue;
+			}
+			delete_entry(e, whole);
+			if (e->delete_failed && !block_replacement(tree, next))
+				return false;
+		}
+		if (!deferred)
+			break;
+	}
+	return true;
 }
 
 /* A mark missing from a file made anew says nothing: few programs carry it over. */
@@ -1368,19 +1405,8 @@ static unsigned protection(const struct entry *e, const struct entry *old) {
 
 /* The phone may have changed any of these files since. */
 static bool install(struct tree *tree, bool *whole) {
-	close_reader();
 	if (!rename_cases(tree))
 		return false;
-	/* Children precede parents. What stays, the phone's or hidden, gets another name below. */
-	for (struct entry *e = active->files.first; e; e = e->next) {
-		e->delete_failed = false;
-		struct entry *next = e->absent ? NULL : replacement(tree, e);
-		if (!next)
-			continue;
-		delete_entry(e, whole);
-		if (e->delete_failed)
-			block_replacement(tree, next);
-	}
 	for (struct entry *e = tree->first; e; e = e->next) {
 		if (!e->directory || e->kept || previous(e))
 			continue;
@@ -1465,7 +1491,7 @@ static bool import(void) {
 	f_mount(NULL, "", 0);
 	free(locations);
 	locations = NULL;
-	ok = ok && locate(&incoming, &locations, &count);
+	ok = ok && locate(&incoming, &locations, &count) && clear_replacements(&incoming, &whole);
 	if (ok && !install(&incoming, &whole))
 		ok = !(active->failed = true);
 	for (struct entry *e = incoming.first; e; e = e->next) {

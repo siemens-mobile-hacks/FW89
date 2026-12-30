@@ -415,6 +415,51 @@ static void retry_deletions(void) {
 	assert(!unlink("data/hidden/invalid:name") && !rmdir("data/hidden") && !rmdir("data"));
 }
 
+/* A blocked replacement must not cost a file moved into it, even on unplug. */
+static void blocked_move(bool folder) {
+	assert(!mkdir("data", 0700));
+	const char *source = folder ? "data/source" : "data/swap-folder/source";
+	const char *old = folder ? "data/swap-file" : "data/swap-folder/child";
+	if (!folder)
+		assert(!mkdir("data/swap-folder", 0700));
+	put(old, "old");
+	put(source, "moved");
+	for (unsigned attempt = 0; attempt < 2; attempt++) {
+		struct usb_disk disk = {.label = "data"};
+		usb_files_open(&disk, "data", poll, &disk);
+		FATFS host;
+		assert(f_mount(&host, "", 1) == FR_OK);
+		if (folder) {
+			assert(f_unlink("swap-file") == FR_OK && f_mkdir("swap-file") == FR_OK);
+			assert(f_rename("source", "swap-file/new") == FR_OK);
+		} else {
+			assert(f_rename("swap-folder/source", "source") == FR_OK);
+			assert(f_unlink("swap-folder/child") == FR_OK && f_unlink("swap-folder") == FR_OK);
+			assert(f_rename("source", "swap-folder") == FR_OK);
+		}
+		refuse_deletes = true;
+		assert(!save(&disk) && disk.dirty(disk.ctx));
+		check(source, "moved");
+		if (attempt) {
+			refuse_deletes = false;
+			assert(request(&disk, 0x35, false, 0) && !disk.dirty(disk.ctx));
+		}
+		disk.release(disk.ctx);
+		if (!attempt) {
+			check(source, "moved");
+			check(old, "old");
+		}
+	}
+	if (folder)
+		assert(access(source, F_OK) < 0 && errno == ENOENT);
+	const char *dest = folder ? "data/swap-file/new" : "data/swap-folder";
+	check(dest, "moved");
+	assert(!unlink(dest));
+	if (folder)
+		assert(!rmdir("data/swap-file"));
+	assert(!rmdir("data"));
+}
+
 /* A phone with 27 MB: two files of 10 MB can't be on it twice, nor one of them. */
 static void large_files(void) {
 	enum { MB = 1024 * 1024 };
@@ -581,6 +626,8 @@ int main(void) {
 	quota = 0;
 	background_save();
 	retry_deletions();
+	blocked_move(true);
+	blocked_move(false);
 	random_files(30, 0);
 	random_files(150, 500);
 	assert(!chdir("..") && !rmdir(dir));
