@@ -448,12 +448,14 @@ def install(kit, files):
     for dest, src in files.items():
         d = kit / dest
         d.parent.mkdir(parents=True, exist_ok=True)
-        if dest.startswith('sdcard/') and d.name == 'fw89.img' and d.exists() \
-                and d.read_bytes() != src.read_bytes():
-            shutil.copyfile(d, d.with_name('fw89-previous.img'))
         with tempfile.TemporaryDirectory(dir=d.parent) as tmp:
             staged = Path(tmp) / d.name
             shutil.copyfile(src, staged)
+            if dest.startswith('sdcard/') and d.name == 'fw89.img' and d.exists() \
+                    and d.read_bytes() != staged.read_bytes():
+                previous = Path(tmp) / 'fw89-previous.img'
+                shutil.copyfile(d, previous)
+                previous.replace(d.with_name(previous.name))
             staged.replace(d)
 
 
