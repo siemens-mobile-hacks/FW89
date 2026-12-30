@@ -234,21 +234,18 @@ A frame or a partial area: window and address counter, the GRAM command, then th
 in packets (facts 9–13). A flush the UI hasn't seen finish within 100 ms is stopped, the DIF set
 up again and the whole screen redrawn (fact 74). A dark screen: fact 88; the light
 and the panel's mode change under one lock, and if the bus is too busy to wake the panel for 100 ms,
-powerd sets the light again. Sleep and wake-up: facts
-71, 72 on the EL71; switching off: fact 71 (`display_off()`), the other panels their `sleep(true)`.
+powerd sets the light again. Sleep and wake-up: facts 71 and 72 on the EL71 and
+[S75 display variants](s75-s68-panels.md) on the S75. At switch-off `display_off()` uses fact 71
+on the EL71 and the sleep sequence on the other panels.
 
 ## Open questions
 
-- Panel sleep on the S75: `display_sleep()` uses the SSD1286's POWER_1 SLP bit after switching
-  the display off; not from the stock firmware or a validated bsp test. (The JBT6K71's is the
-  stock's, facts 70–72.)
 - What the stock's sub-variant (A8EA9224) changes for type 1 (fact 84); types 2 and 3 ignore it.
 - The PD161971A on hardware (fact 87): orientation and colour order are the stock's rotation 0,
   not yet seen on the prototype.
 - What the stock's per-frame W2182 command on CS2 does (fact 15); FW89 doesn't send it. FW89's
   set-up of the chip is [w2182.md](w2182.md), "Sequence".
-- Verify both [S75 panel drivers](s75-s68-panels.md) on hardware, including wake and partial
-  updates.
+- Verify [S75 panel wake and partial updates](s75-s68-panels.md) on hardware.
 - Real bus speed: the emulator's DIF timing model (fact 8) is not a hardware measurement.
 
 ## To test on a phone
