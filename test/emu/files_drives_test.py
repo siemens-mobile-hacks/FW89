@@ -13,7 +13,10 @@ test/emu/<board>/goldens/<walk>-*.png:
   2. with FFS_2 damaged (64 bytes of its third block's record index zeroed), which sieffs mounts
      read-only, its root still readable: test/emu/files-drives-ro.walk, Config "Read-only" in the list, and it opens.
 
-  test/emu/files_drives_test.py --board el71|s75 [--base FLASH] [--name N] [--no-build]
+With --panels-only, check both panels and all views without a card or screenshots,
+using only the first, unmodified filesystem copy.
+
+  test/emu/files_drives_test.py --board el71|s75|s68|c81 [--panels-only] [--base FLASH] [--name N] [--no-build]
                                 [--update-goldens]
 """
 import argparse
@@ -90,14 +93,16 @@ def one_start(a, name, flash, walk, damaged):
 
 def main():
     p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    p.add_argument('--board', choices=['el71', 's75', 'c81'], required=True)
+    p.add_argument('--board', choices=['el71', 's75', 'c81', 's68'], required=True)
+    p.add_argument('--panels-only', action='store_true', help='run the no-card panel walk')
     p.add_argument('--base', help='fullflash (default: $FW89_FULLFLASH_<BOARD>)')
     p.add_argument('--name', help='emulator instance (default: files-drives-<board>)')
     p.add_argument('--no-build', action='store_true', help='use the existing image')
     p.add_argument('--update-goldens', action='store_true',
                    help="write the walk's screenshots as the goldens")
     a = p.parse_args()
-    name = a.name or f'files-drives-{a.board}'
+    test = 'files-panels' if a.panels_only else 'files-drives'
+    name = a.name or f'{test}-{a.board}'
     base = a.base or os.environ.get(f'FW89_FULLFLASH_{a.board.upper()}')
     if not base:
         sys.exit(f'files_drives_test: set FW89_FULLFLASH_{a.board.upper()} or --base')
@@ -106,8 +111,10 @@ def main():
     work = ROOT / 'build' / a.board / name
     work.mkdir(parents=True, exist_ok=True)
     failures = []
-    for walk, damaged in ((HERE / 'files-drives.walk', False),
-                          (HERE / 'files-drives-ro.walk', True)):
+    walks = [(HERE / 'files-drives.walk', False), (HERE / 'files-drives-ro.walk', True)]
+    if a.panels_only:
+        walks = [(HERE / 'files-panels.walk', False)]
+    for walk, damaged in walks:
         flash = install_flash(a.board, base, work, damaged)
         try:
             failures += [f'{walk.stem}: {f}' for f in one_start(a, name, flash, walk, damaged)]
@@ -116,7 +123,7 @@ def main():
     work.rmdir()
     for f in failures:
         print(f'FAIL {a.board}: {f}')
-    print(f'{"PASS" if not failures else "FAIL"} {a.board}: files-drives')
+    print(f'{"PASS" if not failures else "FAIL"} {a.board}: {test}')
     sys.exit(1 if failures else 0)
 
 

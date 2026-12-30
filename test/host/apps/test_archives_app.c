@@ -27,7 +27,17 @@ static int close_card(DIR *d) {
 #undef closedir
 #undef opendir
 #undef pthread_create
+static bool panel_opened;
+static DIR *picker_open(const char *path) {
+	if (!strcmp(path, "/card/Photos")) {
+		panel_opened = true;
+		return opendir(".");
+	}
+	return opendir(path);
+}
+#define opendir picker_open
 #include "../../../apps/archives/archives.c"
+#undef opendir
 
 static bool card_kept; /* during the last extraction */
 static atomic_bool slow_reads, slow_ends, slow_cancelled;
@@ -139,6 +149,16 @@ int main(void) {
 	CHECK(app->create(&the_app) == 0);
 	d = the_app.data;
 	fw89_screen *first = the_app.top;
+	/* A ZIP opened in Files suggests the other panel, without starting a write. */
+	app->open(&the_app, "browse:/data/b.zip\n/card/Photos");
+	finish();
+	CHECK(d->browse && !strcmp(d->path, "/data/b.zip") && !strcmp(d->panel, "/card/Photos"));
+	ask(first, -1);
+	CHECK(the_app.top != first && !d->busy && panel_opened && !strcmp(d->at, "/card/Photos"));
+	app->open(&the_app, "browse:/data/b.zip\n/data/../config");
+	finish();
+	CHECK(!d->panel[0] && !destination("/data/apps/foo") && !destination("/card//x") &&
+	        !destination("/data/cache") && !destination("/config") && destination("/data"));
 
 	app->open(&the_app, "zip:/data/a.pdf");
 	finish();

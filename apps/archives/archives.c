@@ -31,7 +31,7 @@ struct archives {
 	bool busy;
 	enum archive_action action;
 	int err, index;
-	char path[512], dest[512], at[512];
+	char path[512], dest[512], at[512], panel[512];
 	char *entries; /* what a new archive of several entries is made from (fw89_archive_zip) */
 	char **dirs;
 	unsigned ndirs;
@@ -343,7 +343,7 @@ static void clear(struct archives *d) {
 	free(d->rows);
 	d->rows = NULL;
 	d->visible = 0;
-	d->prefix[0] = 0;
+	d->prefix[0] = d->panel[0] = 0;
 	d->browse = d->preview = false;
 	memset(d->marks, 0, sizeof(d->marks));
 	if (d->job) {
@@ -528,16 +528,35 @@ static void retry(fw89_screen *s, bool left) {
 		d->over = fw89_screen_push(fw89_screen_app(s), &picker, d);
 	}
 }
+/* Accept the same destinations as the picker. An app argument may also come from
+ * a caller other than Files, so check every component before offering the path. */
+static bool destination(const char *path) {
+	if (!fw89_path_within(path, FW89_DIR_CARD) &&
+	        (!fw89_path_within(path, FW89_DIR_DATA) || fw89_path_within(path, "/data/apps") ||
+	                fw89_path_within(path, "/data/settings") ||
+	                fw89_path_within(path, "/data/cache")))
+		return false;
+	for (const char *p = path; p; p = strchr(p, '/')) {
+		p++;
+		size_t n = strcspn(p, "/");
+		if (!n || (n == 1 && *p == '.') || (n == 2 && !strncmp(p, "..", 2)))
+			return false;
+	}
+	return true;
+}
 static void ask(fw89_screen *s, int index) {
 	struct archives *d = fw89_screen_ctx(s);
 	d->preview = false;
 	d->focus = fw89_list_focus(s);
 	d->index = index;
-	strcpy(d->at, d->path);
-	*strrchr(d->at, '/') = 0;
-	/* Read-only source volumes must never be offered as extraction targets. */
-	if (!fw89_path_within(d->at, FW89_DIR_DATA) && !fw89_path_within(d->at, FW89_DIR_CARD))
-		*d->at = 0;
+	if (*d->panel)
+		strcpy(d->at, d->panel);
+	else {
+		strcpy(d->at, d->path);
+		*strrchr(d->at, '/') = 0;
+		if (!destination(d->at))
+			*d->at = 0;
+	}
 	d->over = fw89_screen_push(fw89_screen_app(s), &picker, d);
 }
 static void activate(fw89_screen *s, unsigned i) {
@@ -713,17 +732,23 @@ static void open_archive(fw89_app *app, const char *path) {
 	bool browse = path && !strncmp(path, "browse:", 7);
 	if (browse)
 		path += 7;
-	bool pack = path && !strncmp(path, "zip:", 4);
+	bool pack = !browse && path && !strncmp(path, "zip:", 4);
 	if (pack)
 		path += 4;
 	size_t len = path ? strcspn(path, "\n") : 0;
 	bool several = pack && path[len];
-	if (!len || path[0] != '/' || len >= sizeof(d->path) - (pack ? 4 : 0) || (path[len] && !pack))
+	if (!len || path[0] != '/' || len >= sizeof(d->path) - (pack ? 4 : 0) ||
+	        (path[len] && !pack && !browse))
 		return;
 	if (d->over) /* it is about the document before */
 		fw89_screen_pop(d->over);
 	clear(d);
 	d->browse = browse;
+	if (browse && path[len]) {
+		const char *panel = path + len + 1;
+		if (!strchr(panel, '\n') && strlen(panel) < sizeof(d->panel) && destination(panel))
+			strcpy(d->panel, panel);
+	}
 	snprintf(d->path, sizeof(d->path), "%.*s", (int)len, path);
 	if (several && !(d->entries = strdup(path))) {
 		d->err = -ENOMEM;

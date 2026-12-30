@@ -562,8 +562,10 @@ void files_open_file(fw89_screen *s, const char *p) {
 			fw89_toast(fw89_tr("files.library"), FW89_ICON_INFO);
 		}
 	} else if (!strcasecmp(fw89_path_ext(name), "zip")) {
-		char arg[FOP_PATH_MAX + 8];
-		snprintf(arg, sizeof(arg), "browse:%s", p);
+		struct files_folder *other = files_of(s)->other;
+		char arg[2 * FOP_PATH_MAX + 8];
+		const char *dest = other && !other->err ? other->path : "";
+		snprintf(arg, sizeof(arg), "browse:%s%s%s", p, *dest ? "\n" : "", dest);
 		if (fw89_app_start("archives", arg) < 0)
 			fw89_open_file(p);
 	} else if (!strcasecmp(fw89_path_ext(name), "pkg89")) {

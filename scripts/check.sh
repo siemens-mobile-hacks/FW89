@@ -891,6 +891,7 @@ emu_tests() {
 	# Files' drives installed over the stock FFS: Cache and Config next to Phone and the card, and
 	# Config read-only on a damaged FFS_2 (test/emu/files-drives*.walk)
 	emu_test files-drives 'el71' '^(files_drives_test|FAIL|PASS)' test/emu/files_drives_test.py --no-build
+	emu_test files-panels 'el71 s75 s68' '^(files_drives_test|FAIL|PASS)' test/emu/files_drives_test.py --no-build --panels-only
 	# D76 pictures: test/emu/pictures.walk against test/emu/<board>/goldens/pictures-*.png, the
 	# viewer opened from Files on a card, by extension and by the first bytes; Camera/'s photos
 	# (a Siemens camera's layout, Exif orientation, 12 MP baseline, progressive, the preview of a
