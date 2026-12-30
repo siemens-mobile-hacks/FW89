@@ -7,7 +7,21 @@
  */
 #include "sdk_stand_in_edit.h"
 
+static int reads_until_error = -1;
+
+static ssize_t calendar_read(int fd, void *buf, size_t size) {
+	if (reads_until_error == 0) {
+		errno = EIO;
+		return -1;
+	}
+	if (reads_until_error > 0)
+		reads_until_error--;
+	return read(fd, buf, size);
+}
+
+#define read calendar_read
 #include "calendar.c"
+#undef read
 
 void fw89_now(struct fw89_datetime *t) {
 	*t = (struct fw89_datetime){.year = 2026, .mon = 12, .mday = 22};
@@ -58,11 +72,17 @@ int fw89_reminders_set(const struct fw89_reminder *list, unsigned n) {
 }
 
 int fw89_contact_born(unsigned month, unsigned d, uint32_t *ids, unsigned max) {
-	if (month != 12 || d != 24)
-		return 0;
-	if (max)
-		ids[0] = 7;
-	return 1;
+	static const struct {
+		unsigned month, day;
+		uint32_t id;
+	} contacts[] = {{12, 24, 7}, {2, 28, 8}, {2, 29, 9}};
+	for (size_t i = 0; i < sizeof(contacts) / sizeof(*contacts); i++)
+		if (contacts[i].month == month && contacts[i].day == d) {
+			if (max)
+				ids[0] = contacts[i].id;
+			return 1;
+		}
+	return 0;
 }
 
 int fw89_contact_get(uint32_t id, struct fw89_contact *c) {
@@ -125,9 +145,23 @@ int main(int argc, char **argv) {
 		memcpy(three + i * EVENT_V1, &ev[i], EVENT_V1);
 	unlink(file);
 	write_all(v1, three, sizeof(three));
+	/* A failed read leaves the migration to be retried from the original file. */
+	reads_until_error = 1;
+	CHECK(create(&the_app) == -EIO && count == 0 && !the_app.top);
+	reads_until_error = -1;
+	CHECK(access(file, F_OK) == -1 && errno == ENOENT);
+	CHECK(read_all(v1, got, sizeof(got)) == sizeof(three) && !memcmp(got, three, sizeof(three)));
+	if (the_app.top)
+		fw89_screen_pop(the_app.top);
 	CHECK(create(&the_app) == 0 && count == 3 && events[2].remind == REMIND && reminders_n == 3);
 	CHECK(!strcmp(events[2].title, "event 2") && read_all(v1, got, sizeof(got)) == sizeof(three));
 	CHECK(read_all(file, got, sizeof(got)) == 3 * sizeof(*ev));
+	fw89_screen_pop(the_app.top);
+	/* A partial record at EOF still lets the whole records migrate. */
+	unlink(file);
+	write_all(v1, three, 2 * EVENT_V1 + 7);
+	CHECK(create(&the_app) == 0 && count == 2 && !strcmp(events[1].title, "event 1"));
+	CHECK(read_all(file, got, sizeof(got)) == 2 * sizeof(*ev));
 	fw89_screen_pop(the_app.top);
 	unlink(v1);
 
@@ -156,6 +190,13 @@ int main(int argc, char **argv) {
 	/* A birthday counts and comes first in its day. */
 	day = pim_date(2026, 12, 24);
 	CHECK(birthdays(day, NULL, 0) == 1 && birthdays(day + 1, NULL, 0) == 0);
+	int feb28 = pim_date(2026, 2, 28);
+	uint32_t ids[2] = {0};
+	CHECK(birthdays(feb28, NULL, 0) == 2);
+	CHECK(birthdays(feb28, ids, 1) == 2 && ids[0] == 8 && ids[1] == 0);
+	CHECK(birthdays(feb28, ids, 2) == 2 && ids[0] == 8 && ids[1] == 9);
+	CHECK(birthdays(pim_date(2028, 2, 28), NULL, 0) == 1);
+	CHECK(birthdays(pim_date(2028, 2, 29), NULL, 0) == 1);
 	CHECK(create(&the_app) == 0);
 	day = pim_date(2026, 12, 24);
 	fw89_screen *list = fw89_screen_push(&the_app, &agenda, NULL);
