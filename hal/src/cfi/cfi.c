@@ -899,9 +899,11 @@ HAL_RAMFUNC static int verify(uint32_t addr, const uint8_t *src, uint32_t words)
 	return 0;
 }
 
-/* Finish short tails without a restart and bound starvation under continuous IRQs. */
-#define LOAD_FINISH 8u
-#define LOAD_RESTARTS 8u
+/* Finish short tails without a restart. Bound extra restarts for low-latency IRQs on M18. */
+#define LOAD_FINISH             8u
+#define LOAD_RESTARTS           8u
+#define LOAD_MAX_RESTARTS      32u
+#define LOAD_PRIORITY_RETRY_US 3000u
 
 static uint32_t g_load_us, g_load_restarts;
 
@@ -967,16 +969,24 @@ HAL_RAMFUNC static int load_program(
 		result = amd_program_start(die, NOR_SPACE_ARRAY, p);
 	} else {
 		result = intel_program_start(die, NOR_SPACE_ARRAY, p);
+		unsigned max_restarts = die == &g_m18 ? LOAD_MAX_RESTARTS : LOAD_RESTARTS;
+		unsigned min_priority = HAL_IRQ_PRIO_MIN;
 		unsigned restarts = 0;
+		uint32_t priority_since = 0;
 		while (result == NOR_STATUS_DONE && p->filled_count < p->word_count) {
 			if (other && p->filled_count + LOAD_FINISH <= p->word_count &&
-			        restarts < LOAD_RESTARTS && cfi_irq_waiting(s)) {
+			        restarts < max_restarts && cfi_irq_waiting(s, min_priority) &&
+			        (restarts < LOAD_RESTARTS || cfi_time_us() - priority_since < LOAD_PRIORITY_RETRY_US)) {
 				intel_program_abort(die, p);
 				load_unmask(s, since);
 				restarts++;
 				g_load_restarts++;
 				s = irq_mask();
 				since = cfi_time_us();
+				if (restarts == LOAD_RESTARTS) {
+					min_priority = HAL_IRQ_PRIO_LOW_LATENCY;
+					priority_since = since;
+				}
 				result = intel_program_start(die, NOR_SPACE_ARRAY, p);
 			} else {
 				intel_program_fill(die, p);

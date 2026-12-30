@@ -155,8 +155,8 @@ void hal_sim_init(void) {
 		if (irq_on) {
 			/* A fast card can fill RXB again in 118 us. Service it ahead of
 			 * bulk I/O (1), below the frame scheduler (8). */
-			hal_irq_set_prio(VIC_SIM_OK_IRQ, 7);
-			hal_irq_set_prio(VIC_SIM_ERR_IRQ, 7);
+			hal_irq_set_prio(VIC_SIM_OK_IRQ, HAL_IRQ_PRIO_LOW_LATENCY);
+			hal_irq_set_prio(VIC_SIM_ERR_IRQ, HAL_IRQ_PRIO_LOW_LATENCY);
 			hal_irq_enable(VIC_SIM_OK_IRQ);
 			hal_irq_enable(VIC_SIM_ERR_IRQ);
 		}

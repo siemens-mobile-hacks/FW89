@@ -98,8 +98,11 @@ target_compile_definitions(test_cfi_intel PRIVATE "FW89_BOARD_NAME_STR=\"el71\""
 target_compile_options(test_cfi_intel PRIVATE -g -O1 -Wall -Wextra -Werror
 	-include "${CMAKE_CURRENT_SOURCE_DIR}/intel/intel_flashmap.h" ${FW89_FLASHMAP_SANITIZE})
 target_link_options(test_cfi_intel PRIVATE ${FW89_FLASHMAP_SANITIZE})
+target_link_options(test_cfi_intel PRIVATE
+	-Wl,--wrap=cfi_irq_mask,--wrap=cfi_irq_restore,--wrap=cfi_irq_waiting,--wrap=cfi_time_us)
 target_link_libraries(test_cfi_intel PRIVATE Threads::Threads)
 add_test(NAME flashmap.cfi_intel COMMAND test_cfi_intel)
+add_test(NAME flashmap.load_restarts COMMAND test_cfi_intel load-restarts)
 # A panic ends the process with the interrupted writer still on its stack.
 add_test(NAME flashmap.program_panic COMMAND test_cfi_intel panic 0)
 add_test(NAME flashmap.program_panic_pending COMMAND test_cfi_intel panic 1)

@@ -302,6 +302,13 @@ void intel_write(uint32_t addr, uint16_t value) {
 		bad("write at %08x outside the chip or its window", addr);
 		return;
 	}
+	/* M18 discards an unfinished load on the stock's write to the partner block. */
+	if (setup == 0xE9 && counting && words && value == 0xFFFF &&
+	        off == (buffer[0].off ^ CHIP_BLOCK)) {
+		setup = 0;
+		counting = false;
+		return;
+	}
 	if (setup) {
 		second_cycle(off, p, value);
 		return;

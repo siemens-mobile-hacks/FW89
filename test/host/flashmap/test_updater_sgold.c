@@ -25,8 +25,9 @@ void cfi_irq_restore(uint32_t state) {
 	(void)state;
 }
 
-bool cfi_irq_waiting(uint32_t state) {
+bool cfi_irq_waiting(uint32_t state, unsigned min_priority) {
 	(void)state;
+	(void)min_priority;
 	return false;
 }
 

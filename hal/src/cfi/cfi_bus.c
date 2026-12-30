@@ -66,11 +66,13 @@ HAL_RAMFUNC void cfi_irq_restore(uint32_t cpsr) {
 	restore_interrupts(cpsr);
 }
 
-HAL_RAMFUNC bool cfi_irq_waiting(uint32_t cpsr) {
+HAL_RAMFUNC bool cfi_irq_waiting(uint32_t cpsr, unsigned min_priority) {
 #ifdef __arm__
-	return !(cpsr & PSR_I) && (VIC_IRQ_CON & VIC_IRQ_CON_PRIORITY);
+	return !(cpsr & PSR_I) &&
+	       (VIC_IRQ_CON & VIC_IRQ_CON_PRIORITY) >= (min_priority << VIC_IRQ_CON_PRIORITY_SHIFT);
 #else
 	(void)cpsr;
+	(void)min_priority;
 	return false;
 #endif
 }
