@@ -151,6 +151,7 @@ Memory-timing mode (`PMB887X_MEMORY_TIMING=1`):
 
 | Report | Phones | Gap |
 |---|---|---|
+| [s68-stock-serial](2026-12-30-s68-stock-serial.md) | S68 | Stock v31 reaches idle but does not answer the serial probe |
 | [usart-rate-not-enforced](2026-12-06-usart-rate-not-enforced.md) | all | Any USART rate works |
 | [host-serial-speed-not-modelled](2026-12-18-host-serial-speed-not-modelled.md) | all | The host side has no speed; autobauding finds 115200 |
 | [serial-input-waits-for-the-clock](2026-12-26-serial-input-waits-for-the-clock.md) | all | Characters for a UART without a clock wait instead of being lost; AC_RX's level ignores them |

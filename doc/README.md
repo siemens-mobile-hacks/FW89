@@ -27,6 +27,7 @@ line here; one about the hardware gets it in [hw/README.md](hw/README.md).
 | [adb.md](adb.md) | Android Debug Bridge clients over serial, native USB and Bluetooth PAN |
 | [debug-console.md](debug-console.md) | serial output, the debug commands, FW89's own files on the phone |
 | [emu-gaps/README.md](emu-gaps/README.md) | what the emulator doesn't model or gets wrong, one file per problem |
+| [S68 stock serial](emu-gaps/2026-12-30-s68-stock-serial.md) | reproducing the OBEX connection failure with stock v31 |
 | [SK65 keypad volume events](emu-gaps/2026-12-29-sk65-keypad-ghost-volume.md) | reproducing unexpected volume transitions with stock firmware |
 | [Headset timing](emu-gaps/2026-12-29-brf6150-acl-clock.md), [radio status](emu-gaps/2026-12-29-brf6150-radio-queries.md), [link policy](emu-gaps/2026-12-29-btvirt-link-policy.md) | interpreting Bluetooth playback tests with btvirt |
 | [ARM926 multiply operands](emu-gaps/2026-12-29-armv5-multiply.md) | checking assembly that passes emulated playback |
