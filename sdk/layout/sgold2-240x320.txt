@@ -21218,12 +21218,14 @@
 .text libfw89_ui.a store.c.obj .text.id_of 0x1e24c4 120
 .text libfw89_ui.a store.c.obj .text.ui_store_export 0x341fb4 340
 .text libfw89_ui.a store.c.obj .text.ui_store_ids 0x341ed4 212
-.text libfw89_ui.a switcher.c.obj .rodata.hints.str1 0x1c0d8c 52
+.text libfw89_ui.a switcher.c.obj .rodata.hint_row.str1 0x181454 52
 .text libfw89_ui.a switcher.c.obj .rodata.plays.str1 0x56950c 12
 .text libfw89_ui.a switcher.c.obj .rodata.sw_ask_others.str1 0x1c16d8 140
 .text libfw89_ui.a switcher.c.obj .rodata.sw_view_build.str1 0x569ba0 40
 .text libfw89_ui.a switcher.c.obj .rodata.where.str1 0x569624 8
 .text libfw89_ui.a switcher.c.obj .text.cards 0x1c14e0 504
+.text libfw89_ui.a switcher.c.obj .text.hint 0x1806c4 148
+.text libfw89_ui.a switcher.c.obj .text.hint_row 0x180758 100
 .text libfw89_ui.a switcher.c.obj .text.hints 0x569518 132
 .text libfw89_ui.a switcher.c.obj .text.icon_tile 0x1c13ac 308
 .text libfw89_ui.a switcher.c.obj .text.list 0x1c11e0 460

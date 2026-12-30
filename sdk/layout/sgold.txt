@@ -19656,10 +19656,12 @@
 .text libfw89_ui.a store.c.obj .rodata.ui_store_ids.str1 0x135324 12
 .text libfw89_ui.a store.c.obj .text.ui_store_export 0x135330 340
 .text libfw89_ui.a store.c.obj .text.ui_store_ids 0x135250 212
-.text libfw89_ui.a switcher.c.obj .rodata.hints.str1 0x2f26b4 44
+.text libfw89_ui.a switcher.c.obj .rodata.hint_row.str1 0x23aa08 44
 .text libfw89_ui.a switcher.c.obj .rodata.plays.str1 0x2f2624 12
 .text libfw89_ui.a switcher.c.obj .rodata.sw_ask_others.str1 0x2f2fc8 120
 .text libfw89_ui.a switcher.c.obj .rodata.sw_view_build.str1 0x2f2e04 40
+.text libfw89_ui.a switcher.c.obj .text.hint 0x23a924 136
+.text libfw89_ui.a switcher.c.obj .text.hint_row 0x23a9ac 92
 .text libfw89_ui.a switcher.c.obj .text.hints 0x2f2630 132
 .text libfw89_ui.a switcher.c.obj .text.name_of 0x2f26e0 28
 .text libfw89_ui.a switcher.c.obj .text.plays 0x2f25f4 48
@@ -19667,7 +19669,7 @@
 .text libfw89_ui.a switcher.c.obj .text.sw_closable 0x2f2754 36
 .text libfw89_ui.a switcher.c.obj .text.sw_thumb_h 0x2f2728 44
 .text libfw89_ui.a switcher.c.obj .text.sw_thumb_w 0x2f26fc 44
-.text libfw89_ui.a switcher.c.obj .text.sw_view_build 0x2f2778 1676
+.text libfw89_ui.a switcher.c.obj .text.sw_view_build 0x23a220 1796
 .text libfw89_ui.a t9.c.obj .rodata.gaps 0x1c25ec 20
 .text libfw89_ui.a t9.c.obj .rodata.names 0x1c2620 12
 .text libfw89_ui.a t9.c.obj .rodata.personal.str1 0x1b6f18 8
