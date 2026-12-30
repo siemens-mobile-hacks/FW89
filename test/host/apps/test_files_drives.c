@@ -71,6 +71,18 @@ void files_push_folder(fw89_app *app, const char *path) {
 	(void)app;
 	(void)path;
 }
+struct files *files_of(fw89_screen *s) {
+	return fw89_app_data(fw89_screen_app(s));
+}
+void fw89_dialog_show(fw89_screen *s, const struct fw89_dialog *d) {
+	(void)s;
+	(void)d;
+	CHECK(false);
+}
+void fw89_app_close(fw89_app *app) {
+	(void)app;
+	CHECK(false);
+}
 
 static struct fw89_row row(unsigned i) {
 	struct fw89_row r = {.icon = FW89_ICON_NONE, .usage = -1};
@@ -79,6 +91,8 @@ static struct fw89_row row(unsigned i) {
 }
 
 int main(void) {
+	static struct files files = {.app = &the_app};
+	fw89_app_set_data(&the_app, &files);
 	fw89_screen_push(&the_app, &files_drives_def, NULL);
 	fw89_screen_rebuild(the_app.top);
 	CHECK(the_app.top->rows == 2);
