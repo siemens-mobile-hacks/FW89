@@ -57,9 +57,9 @@ enum audiod_button {
  *   AUDIOD_SRT(), one of the stock's SRT tones on the ringer, doc/hw/srt.md; 0 stops it),
  *   CAPTURE (capture: the microphone into a struct audiod_capture, audiod/capture.h; playback
  *   stops, and while it runs the requests that would play answer -EBUSY; -EBUSY in a call or
- *   during another capture), CAPTURE_STOP (no payload), RING (ring: a ringtone over the
- *   playback, doc/audiod.md "Ringing"), CALL (call: the loudspeaker and the microphone of the call
- *   there is, connected or not; the reply carries the state; -ENOTCONN without one).
+ *   during another capture), CAPTURE_STOP (capture: ends that capture), RING (ring: a ringtone
+ *   over playback, doc/audiod.md "Ringing"), CALL (call: the loudspeaker and microphone of the
+ *   call there is, connected or not; the reply carries the state; -ENOTCONN without one).
  * Events: STATE (state: on every change and every second while playing), TRACK (track: opened
  * or started gaplessly), ERROR (error), END (end: a track played to its end).
  */

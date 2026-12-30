@@ -3108,6 +3108,12 @@ static void *save_recording(void *arg) {
 	return NULL;
 }
 
+static int stop_capture(struct bus *b, struct audiod_capture *c, int timeout_ms) {
+	struct audiod_msg m = {.u.capture.capture = (uintptr_t)c};
+	return audiod_client_call(
+	        b, AUDIOD_REQ_CAPTURE_STOP, &m, sizeof(m.u.capture), NULL, timeout_ms);
+}
+
 /* A client whose CAPTURE request times out frees its capture: the late request must not reach it,
  * and the microphone must be off. */
 static void test_capture_timeout(void) {
@@ -3129,7 +3135,7 @@ static void test_capture_timeout(void) {
 	CHECK(audiod_capture_read(c, pcm, AUDIOD_CAPTURE_BLOCK_MAX, &t, WAIT_MS) > 0);
 	/* Once the stop is answered a call rings: the microphone is off. */
 	mic_stop_ms = 50;
-	CHECK_INT(call(ui, AUDIOD_REQ_CAPTURE_STOP, NULL, 0, NULL), 0);
+	CHECK_INT(stop_capture(ui, c, CALL_MS), 0);
 	CHECK(!__atomic_load_n(&mic_on, __ATOMIC_SEQ_CST));
 	CHECK_INT(audiod_client_ring(ui, NULL, 0, 4, -1, 0, WAIT_MS), 0);
 	ring_off(ui, 0);
@@ -3152,7 +3158,7 @@ static void test_capture_timeout(void) {
 			heard |= pcm[j] != 0;
 	}
 	CHECK(heard);
-	CHECK_INT(call(ui, AUDIOD_REQ_CAPTURE_STOP, NULL, 0, NULL), 0);
+	CHECK_INT(stop_capture(ui, c, CALL_MS), 0);
 	audiod_monitor_stop();
 	audiod_capture_unref(c);
 	CHECK_INT(call(ui, AUDIOD_REQ_STOP, NULL, 0, NULL), 0);
@@ -3199,7 +3205,7 @@ static void test_capture_timeout(void) {
 	set_accessory(AUDIOD_OUT_SPEAKER);
 	WAIT_UNTIL(mic_on_output(AUDIOD_OUT_SPEAKER));
 	CHECK(mic_on_output(AUDIOD_OUT_SPEAKER) && !audiod_capture_ended(c));
-	CHECK_INT(call(ui, AUDIOD_REQ_CAPTURE_STOP, NULL, 0, NULL), 0);
+	CHECK_INT(stop_capture(ui, c, CALL_MS), 0);
 	audiod_capture_unref(c);
 
 	/* Neither a tone nor music gets in; a call that connects ends it, and only then has the path. */
@@ -3224,7 +3230,28 @@ static void test_capture_timeout(void) {
 	__atomic_store_n(&dialling, false, __ATOMIC_SEQ_CST);
 	connect_call(ui, false);
 	WAIT_UNTIL(!voice_running());
+
+	/* Closing the capture interrupted by the call cannot stop a newer one. */
+	struct audiod_capture *replacement = audiod_capture_create(8000, 4);
+	m.u.capture.capture = (uintptr_t)replacement;
+	CHECK_INT(call(ui, AUDIOD_REQ_CAPTURE, &m, sizeof(m.u.capture), NULL), 0);
+	CHECK(audiod_capture_read(replacement, pcm, AUDIOD_CAPTURE_BLOCK_MAX, &t, WAIT_MS) > 0);
+	CHECK_INT(call(ui, AUDIOD_REQ_CAPTURE_STOP, NULL, 0, NULL), -EINVAL);
+	CHECK_INT(stop_capture(ui, c, CALL_MS), 0);
 	audiod_capture_unref(c);
+	CHECK(!audiod_capture_ended(replacement));
+	CHECK(audiod_capture_read(replacement, pcm, AUDIOD_CAPTURE_BLOCK_MAX, &t, WAIT_MS) > 0);
+
+	/* A stop whose call timed out still ends its own ring. The late request cannot claim it. */
+	__atomic_store_n(&hold_service, true, __ATOMIC_SEQ_CST);
+	CHECK(stop_capture(ui, replacement, 50) < 0);
+	WAIT_UNTIL(__atomic_load_n(&service_held, __ATOMIC_SEQ_CST));
+	CHECK(audiod_capture_ended(replacement));
+	audiod_capture_unref(replacement);
+	__atomic_store_n(&hold_service, false, __ATOMIC_SEQ_CST);
+	status(ui);
+	WAIT_UNTIL(!__atomic_load_n(&mic_on, __ATOMIC_SEQ_CST));
+	CHECK(!__atomic_load_n(&mic_on, __ATOMIC_SEQ_CST));
 	mic_starts = 1;
 
 	c = audiod_capture_create(8000, 4);

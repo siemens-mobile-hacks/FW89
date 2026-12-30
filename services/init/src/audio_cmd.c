@@ -333,7 +333,8 @@ int mic_cmd(int argc, char *argv[]) {
 #endif
 	}
 	if (!audiod_capture_shutdown(c))
-		err = audiod_client_call(b, AUDIOD_REQ_CAPTURE_STOP, NULL, 0, NULL, TIMEOUT_MS);
+		err = audiod_client_call(
+		        b, AUDIOD_REQ_CAPTURE_STOP, &m, sizeof(m.u.capture), NULL, TIMEOUT_MS);
 	long end = audiod_capture_read(c, pcm, AUDIOD_CAPTURE_BLOCK_MAX, NULL, 1000);
 	while (end > 0)
 		end = audiod_capture_read(c, pcm, AUDIOD_CAPTURE_BLOCK_MAX, NULL, 1000);

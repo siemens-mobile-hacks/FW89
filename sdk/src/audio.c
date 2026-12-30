@@ -298,9 +298,10 @@ uint32_t fw89_audio_capture_dropped(fw89_capture *c) {
 int fw89_audio_capture_stop(fw89_capture *c) {
 	if (!c)
 		return -EINVAL;
+	struct audiod_msg m = {.u.capture.capture = (uint64_t)(uintptr_t)c};
 	int err = audiod_capture_shutdown((struct audiod_capture *)c)
 	                  ? 0
-	                  : sdk_audio_call(AUDIOD_REQ_CAPTURE_STOP, NULL, 0, NULL);
+	                  : sdk_audio_call(AUDIOD_REQ_CAPTURE_STOP, &m, sizeof(m.u.capture), NULL);
 	audiod_capture_end((struct audiod_capture *)c, 0);
 	audiod_capture_unref((struct audiod_capture *)c);
 	return err;

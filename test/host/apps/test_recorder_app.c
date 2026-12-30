@@ -163,6 +163,7 @@ int fw89_settings_set_int(fw89_settings *st, uint16_t id, int32_t value) {
 static uint64_t mic_us;
 static atomic_int mic_error; /* 1: silent */
 static atomic_int mics;
+static unsigned mic_tail_blocks, mic_tail_reads;
 int fw89_audio_capture_start(unsigned rate, unsigned buffer_ms, fw89_capture **out) {
 	(void)rate;
 	(void)buffer_ms;
@@ -175,8 +176,10 @@ long fw89_audio_capture_read(
 	(void)c;
 	usleep(1000);
 	int err = atomic_load(&mic_error);
-	if (!timeout_ms || err)
+	if (err)
 		return err < 0 ? err : 0;
+	if (!timeout_ms && (!mic_tail_blocks || mic_tail_reads++ >= mic_tail_blocks))
+		return 0;
 	memset(pcm, 0, cap * sizeof(*pcm));
 	*t_us = mic_us += 20000;
 	return (long)cap;
@@ -417,6 +420,19 @@ static void test_errors(void) {
 	ended(1, false, "recorder.failed_none");
 }
 
+/* The producer can keep reads ready the entire time stop drains its buffered audio. */
+static void test_stop_backlog(void) {
+	unsigned blocks = BUFFER_MS / 20;
+	mic_tail_reads = 0;
+	mic_tail_blocks = blocks + 1;
+	make_recording();
+	CHECK(mic_tail_reads == blocks);
+	CHECK(!mics && g.wav.fd < 0 && wav_ms(&g.wav) >= BUFFER_MS);
+	struct stat st;
+	CHECK(stat(g.path, &st) == 0 && (uint64_t)st.st_size == wav_header(g.wav.format) + g.wav.bytes);
+	mic_tail_blocks = 0;
+}
+
 /* The drive fills up: what there was room for is kept, and less than 4 s isn't begun. */
 static void test_full(void) {
 	struct stat st;
@@ -452,6 +468,7 @@ int main(int argc, char **argv) {
 	test_delete();
 	test_quality();
 	test_errors();
+	test_stop_backlog();
 	test_full();
 	while (the_app.top)
 		fw89_screen_pop(the_app.top);

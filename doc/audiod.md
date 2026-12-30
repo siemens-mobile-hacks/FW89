@@ -50,7 +50,7 @@ Endpoint `BUS_EP_AUDIOD`; messages `struct audiod_msg` (`include/audiod/audiod.h
 | `AUDIOD_REQ_CANCEL_NEXT` | 0x0411 | current track ID in value: discards its successor and plays the current track to its last frame. Obsolete IDs are ignored |
 | `AUDIOD_REQ_SRT` | 0x0412 | one of the stock's SRT tones (`AUDIOD_SRT()`: its number in the stock's table from 1; the target, 1 DSP, 2 DSP and ringer, 3 ringer; 0 stops it), played by `lib/srt` ([hw/srt.md](hw/srt.md)), alone: over the player, the synth or a beep it answers -EBUSY, and a beep or a play stops the tone first |
 | `AUDIOD_REQ_CAPTURE` | 0x0413 | the microphone into a `struct audiod_capture` (`audiod/capture.h`, by address in `capture.capture`; audiod takes a reference): see "Capture". -EBUSY in a call or during another capture, -ENOTSUP without a microphone path |
-| `AUDIOD_REQ_CAPTURE_STOP` | 0x0414 | ends the capture; its reader gets -EPIPE after the blocks still queued. The answer comes once the microphone is off (at most 500 ms), so a ring right after it isn't refused |
+| `AUDIOD_REQ_CAPTURE_STOP` | 0x0414 | ends the capture identified by `capture.capture`; its reader gets -EPIPE after the blocks still queued. The answer waits for that capture's microphone to turn off (at most 500 ms) |
 | `AUDIOD_REQ_CALL` | 0x0416 | the call's loudspeaker and microphone mute: 1, 0 or -1 (as it is); -ENOTCONN without a call. The reply's flags carry both |
 | `AUDIOD_REQ_RING` | 0x0415 | on: a built-in tone or the file sent with `PATH` (`AUDIOD_RING_FILE`), its level 1-20, loops (-1 until stopped) and flags; off: whether what it paused goes on. See "Ringing" |
 
@@ -200,9 +200,9 @@ offset (a high-pass at about 10 Hz).
   and while it runs `PATH`, `OPEN`, `PLAY`, `BEEP`, `TONE`, `MIDI`, `FEED`, `SRT` and another
   `CAPTURE` answer -EBUSY, so no key click sounds either. A connected call ends it: the reader
   gets -EINTR. A DSP restart or another microphone error ends it with that error.
-  `audiod_client_call()` sends a one-use id in place of the capture's address, as for a feed: a
-  request that is handled after its client timed out answers -ECANCELED and leaves the playback
-  alone, and a timeout after audiod took the capture ends it, which switches the microphone off.
+  `audiod_client_call()` sends a one-use id in place of the capture's address on start and stop,
+  as for a feed. A request handled after the client timed out answers -ECANCELED. The timed-out
+  client ends its capture locally so audiod turns off its microphone if one was started.
 - **Threads.** The INT_TOMCU3 handler copies a block (58 µs at most in the emulator) into the
   driver's ring of three, 240 ms at 16 kHz; it must clear the flag within one 10 ms frame. The
   output thread runs the capture (it owns the DSP's start and stop) and moves the blocks on.

@@ -490,6 +490,7 @@ static const uint8_t min_size[] = {
         [AUDIOD_REQ_CANCEL_NEXT - AUDIOD_REQ_PATH] = END(value),
         [AUDIOD_REQ_SRT - AUDIOD_REQ_PATH] = END(value),
         [AUDIOD_REQ_CAPTURE - AUDIOD_REQ_PATH] = END(capture.capture),
+        [AUDIOD_REQ_CAPTURE_STOP - AUDIOD_REQ_PATH] = END(capture.capture),
         [AUDIOD_REQ_RING - AUDIOD_REQ_PATH] = END(ring.loops),
         [AUDIOD_REQ_CALL - AUDIOD_REQ_PATH] = END(call),
 };
@@ -705,18 +706,21 @@ static int handle(struct service *s, const struct bus_msg *req, size_t size,
 			*with_status = true;
 			return r;
 		}
-		case AUDIOD_REQ_CAPTURE: {
-			struct audiod_capture *c = audiod_claim_capture(m->u.capture.capture);
+		case AUDIOD_REQ_CAPTURE:
+		case AUDIOD_REQ_CAPTURE_STOP: {
+			struct audiod_capture *c = audiod_claim_capture(req->h.type, m->u.capture.capture);
 			if (!c)
 				return -ECANCELED;
-			if (!audiod_monitor_mix())
-				player_stop(s->pl);
-			err = player_capture(s->pl, c);
+			if (req->h.type == AUDIOD_REQ_CAPTURE_STOP) {
+				player_capture_stop(s->pl, c);
+			} else {
+				if (!audiod_monitor_mix())
+					player_stop(s->pl);
+				err = player_capture(s->pl, c);
+			}
 			audiod_capture_unref(c);
 			return err;
 		}
-		case AUDIOD_REQ_CAPTURE_STOP:
-			return player_capture(s->pl, NULL);
 		case AUDIOD_REQ_MIDI_LEVEL:
 			return player_midi_level(s->pl, m->u.value);
 		case AUDIOD_REQ_CALL:

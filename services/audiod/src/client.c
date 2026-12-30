@@ -43,8 +43,8 @@ struct audiod_feed *audiod_claim_feed(uint64_t id) {
 	return claim(AUDIOD_REQ_FEED, id);
 }
 
-struct audiod_capture *audiod_claim_capture(uint64_t id) {
-	return claim(AUDIOD_REQ_CAPTURE, id);
+struct audiod_capture *audiod_claim_capture(uint16_t type, uint64_t id) {
+	return claim(type, id);
 }
 
 static int call_object(struct bus *b, uint16_t type, const struct audiod_msg *m, size_t len,
@@ -73,7 +73,7 @@ static int call_object(struct bus *b, uint16_t type, const struct audiod_msg *m,
 		if (type == AUDIOD_REQ_FEED)
 			audiod_feed_abort(object);
 		else
-			audiod_capture_end(object, n);
+			audiod_capture_end(object, type == AUDIOD_REQ_CAPTURE_STOP ? 0 : n);
 	}
 	return n;
 }
@@ -85,7 +85,8 @@ int audiod_client_call(struct bus *b, uint16_t type, const struct audiod_msg *m,
 	int n;
 #ifdef FW89_AUDIOD_FEEDS
 	if (m && ((type == AUDIOD_REQ_FEED && len == sizeof(m->u.feed)) ||
-	                 (type == AUDIOD_REQ_CAPTURE && len == sizeof(m->u.capture))))
+	                 ((type == AUDIOD_REQ_CAPTURE || type == AUDIOD_REQ_CAPTURE_STOP) &&
+	                         len == sizeof(m->u.capture))))
 		n = call_object(b, type, m, len, &reply, timeout_ms);
 	else
 #endif
