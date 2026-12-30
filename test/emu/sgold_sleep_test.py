@@ -61,6 +61,7 @@ ITCM = 0x01000000
 SECOND = 0x01110001
 LINE = re.compile(rb'\[\s*([\d.]+)\] \[\w+\]\s+(READ|WRITE)\[\d\] (F46000(?:14|18|2C)|F45000A8|F4300118): ([0-9A-F]{8})')
 KEYPAD = re.compile(rb'\[\s*([\d.]+)\] \[PMIC\] WRITE\[\d+\] 13: ([0-9A-F]{2})')  # its sink's PWM
+SPEAKER = re.compile(rb'\[\s*([\d.]+)\] \[PMIC\] WRITE\[\d+\] 42: ([0-9A-F]{2})')  # MONO_CONTROL
 INFO = re.compile(r'power-info: sleep order=(\S+) sleeps=(\d+) early=(\d+) frames=(\d+) longest=(\d+) slept=(\d+) ms of '
                   r'(\d+) failed=(\d+) late=(\d+) worst=(\d+) us stopped=([^\r\n]*)\r?\n')
 
@@ -104,10 +105,10 @@ class Watched:
     def rest(self, seconds):
         trace_rest(self.con, seconds)
 
-    def lit(self, since):
-        """The spans in which the keypad's sink had a current."""
+    def active(self, register, since):
+        """Intervals between a nonzero PMIC write and the next write to that register."""
         with open(self.con.log.parent / 'trace.log', 'rb') as f:
-            levels = [(float(m[1]), int(m[2], 16)) for m in filter(None, map(KEYPAD.match, f))]
+            levels = [(float(m[1]), int(m[2], 16)) for m in filter(None, map(register.match, f))]
         return [(a, b) for (a, level), (b, _) in zip(levels, levels[1:]) if level and a >= since]
 
     def asleep(self, seconds):
@@ -194,11 +195,15 @@ def key(phone):
     wait(phone.con, r'powerd: screen on', start, 10)
     wait(phone.con, r'powerd: screen off', start, 60)
     phone.rest(5)
-    sleeps, spans = [s[1] for s in phone.trace(asleep)[0]], phone.lit(asleep)
+    check_awake(phone, asleep, KEYPAD, 'the keypad lit', 4)
+
+
+def check_awake(phone, since, register, activity, minimum):
+    sleeps, spans = [s[1] for s in phone.trace(since)[0]], phone.active(register, since)
     during = [f'{t:.3f}' for t in sleeps if any(a < t < b for a, b in spans)]
-    require(sum(b - a for a, b in spans) > 4, f'the keypad lit for {spans}')
-    require(not during, f'sleeps with the keypad lit: {during} in {spans}')
-    require(any(t > spans[-1][1] for t in sleeps), 'no sleep after the light')
+    require(sum(b - a for a, b in spans) > minimum, f'{activity} for {spans}')
+    require(not during, f'sleeps with {activity}: {during} in {spans}')
+    require(any(t > spans[-1][1] for t in sleeps), f'no sleep after {activity}')
 
 
 def charger(phone):
@@ -221,14 +226,12 @@ def charger(phone):
 
 
 def sound(phone):
+    # Scanning the trace while the guest runs can take longer than the WAV. Use the
+    # amplifier's on/off times to check the whole playback interval in guest time.
+    since = phone.now()
     require(phone.ask('audio play /data/M/W.wav', r'audio: play (-?\d+)\r?\n')[1] == '0', 'the WAV does not play')
-    phone.rest(3)
-    since = phone.trace()[3]
-    phone.rest(5)
-    sleeps, _, _, now = phone.trace(since)
-    require(now - since > 4 and not sleeps, f'{len(sleeps)} sleeps while a WAV plays')
-    phone.rest(15)
-    require(phone.trace(now + 8)[0], 'no sleep after the sound')
+    phone.rest(23)
+    check_awake(phone, since, SPEAKER, 'the speaker on', 11)
 
 
 def run_case(name, case, flash, work):
