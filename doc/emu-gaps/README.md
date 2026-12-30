@@ -63,6 +63,7 @@ What can't be tested because of it, and what covers it instead.
 
 | Report | Phones | Gap |
 |---|---|---|
+| [cx70-stock-boot](2026-12-30-cx70-stock-boot.md) | CX70 | Stock v56 stalls before display or radio initialization |
 | [ebu-sdram-timing-not-modelled](2026-12-06-ebu-sdram-timing-not-modelled.md) | all | SDRAM set-up and bus timings have no effect |
 | [sdram-geometry-never-aliases](2026-12-17-sdram-geometry-never-aliases.md) | all | Any SDRMCON geometry works; no address folds onto another |
 | [sdram-self-refresh](2026-12-10-sdram-self-refresh.md) | all | SDRAM stays accessible during self-refresh |
