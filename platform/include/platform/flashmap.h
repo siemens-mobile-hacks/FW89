@@ -215,7 +215,7 @@ unsigned flashmap_refusals(struct flashmap_refusal *out, unsigned max);
 const char *flashmap_region_name(uint32_t addr);
 
 /*
- * One new EEFULL block copy (D130, amended 2026-12-18; platform/power/eefull_write.h), the only
+ * One new EEFULL block copy (D130; platform/power/eefull_write.h), the only
  * write into a kept region. flashmap_eeprom_hold(true) takes the data region's lock (the hook
  * flashmap_set_hold() gives: EEFULL shares a read-while-write partition with /data) and then the
  * operation lock, so EEFULL may be read and planned on; flashmap_eeprom_open() opens the HAL's

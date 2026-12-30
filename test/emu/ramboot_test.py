@@ -12,7 +12,7 @@ or, for full images, the executable specified by FW89_RAM_LOADER:
   - fw89 (tools/fw89.py build --ram) at 1625000 baud: the banner with "ram-boot (FFS
     read-write)", the phone's own FFS partitions read-write on /data, /cache and /config ("data:
     ... READ-WRITE"; a file written to /data and read back), the NOR driver refusing to program
-    outside them ("fw89 flash-refuse", D38 amended 2026-12-11), the DSP booted from the
+    outside them ("fw89 flash-refuse", D38), the DSP booted from the
     payload's own stream with the stock firmware's zeroed in the copy (D12), fw89_main up; then on the console at that rate
     display-test (both screens equal to the flash build's golden, backlight level 1; on the S75
     the display is refused instead, doc/hw/board-s75.md facts 45-47), key-log
@@ -40,7 +40,7 @@ or, for full images, the executable specified by FW89_RAM_LOADER:
     prints how much fitted and the phone still answers. Removed, the files leave /data's used
     space (df) where it started, and so does an 8 MB file refused part-way.
     The radio (doc/ramboot.md, "SIM and radio"), as the start's "telephony: transmit" line says:
-    transmitting (the default since D38's amendment of 2026-12-18; the EL71 and S75) layer 1 and
+    transmitting (the default, D38; the EL71 and S75) layer 1 and
     the stack start, the SIM is read, the stack registers on the built-in cell ("telephony:
     registered 001-01") with a RACH, and the cell's GSMTAP copy (on a loopback address of the
     instance's own) has downlink blocks and uplink bursts. Off or refused (the S68: no transmit
@@ -60,12 +60,12 @@ read-back of register 0x41C with GPIO3 an output driven low, with no W2182 reset
 other register write since (boost_gate()); the fw89 payload enables it, with the line
 "w2182: ... flash LED held off"; GPIO 63 (MM_INT1) is never driven
 high. The flash: bare's trace holds no command but the read-only ID probe's, one CFI Query and
-one Read Identifier per emulated chip (D38 amended 2026-12-10), and the copy is byte-identical to
+one Read Identifier per emulated chip (D38), and the copy is byte-identical to
 the original afterwards. fw89's trace has the ID probe's commands for every chip, and every
 unlock, lock, erase and program in it lies inside the board's stock FFS volumes (boards/<board>.toml
 [[stock_ffs]], flashmap.json); no configuration register, protection or lock-down command. After
 the instance is stopped the copy differs from the original only inside those volumes, and /data's
-(FFS_0's) blocks did change (D38 amended 2026-12-11). The fw89 payload's "flash id:" line names
+(FFS_0's) blocks did change (D38). The fw89 payload's "flash id:" line names
 the emulated chips (FLASH0 on CS0, FLASH1 on CS2) with their sizes. Every instance is stopped.
 
   test/emu/ramboot_test.py --board el71|s75|s68|c81 [--payload bare|fw89] [--card dir|mmc] [--name N]
@@ -148,7 +148,7 @@ TONE_HZ = 440
 CARD_FILE, CARD_TEXT = 'ramboot.txt', b'FW89 RAM-boot card test\n' * 40
 MP3_FILE, MP3_HZ, MP3_SECONDS = 'ramboot.mp3', 1000, 2
 STATUS = re.compile(r'audio: status state=(\w+) pos=(\d+) dur=(\d+) ')
-# Transmitting (the default, D38 amended 2026-12-18): registered on the built-in cell (001-01).
+# Transmitting (the default, D38): registered on the built-in cell (001-01).
 REGISTERED = r'telephony: registered 001-01 signal [1-4]'
 # Not transmitting (set off, or refused at the start): camped in limited service.
 CAMPED = r'telephony: unregistered 001-01 signal [1-4]'
@@ -319,7 +319,7 @@ FLASH_FORBIDDEN = {'lock-down block', 'lock EFA block', 'unlock EFA block', 'loc
                    'program read configuration register',
                    'program enhanced configuration register'}
 ID_PROBE_COMMANDS = ('read cfi (98)', 'read devid (90)')
-# CS0's IMEI OTP read after its ID probe (D38 amended 2026-12-11, the IMEI; doc/hw/imei.md fact
+# CS0's IMEI OTP read after its ID probe (D38, the IMEI; doc/hw/imei.md fact
 # 13): one more CFI Query on an Intel/ST die, one Secured Silicon entry on an AMD one.
 OTP_READ_COMMANDS = (('read cfi (98)',), ('secsi (88)',))
 # The AMD model's log (qemu/hw/block/cfi-flash/amd.c): its modes, of which CFI query and autoselect
@@ -359,9 +359,9 @@ def stock_ffs(board):
 
 
 def check_flash_ids(rundir, payload_kind, text, ffs, failures):
-    """The flash commands. bare (D38 amended 2026-12-10): the only ones in the whole run are one
+    """The flash commands. bare (D38): the only ones in the whole run are one
     CFI Query and one Read Identifier per modelled chip (each followed by Read Array, which the
-    emulator logs as "back to read array mode"). fw89 (D38 amended 2026-12-11): the ID probe's for
+    emulator logs as "back to read array mode"). fw89 (D38): the ID probe's for
     every chip, and every unlock, lock, erase, program and DYB clear inside a stock FFS
     volume. The fw89 payload's "flash id:" line names the emulator's
     chips with their sizes."""
@@ -744,8 +744,7 @@ def check_midlet(name, board, serial, failures):
     expect(name, 'fw89 java stop', r'java: (OK|FAIL)\r?\n', failures, 30)
     expect(name, 'fw89 java status', r'java: status (idle|failed|exited) ', failures, 10)
     text = serial.read_text(errors='replace')[mark:]
-    # A class of FW89's MIDP or of CLDC missing is the failure (the owner's S75 before D68's
-    # amendment: fw89/midp/Midp); one of a maker's own API is a gap of the MIDP, reported only.
+    # Missing FW89 MIDP or CLDC classes fail the test (D68). Report vendor API gaps separately.
     missing = re.findall(r'(?:NoClassDefFoundError|ClassNotFoundException): ([\w/.$]+)', text)
     ours = [c for c in missing if re.match(r'(fw89|javax[/.]microedition|java)[/.]', c)]
     refused = re.search(r'javad: [^\r\n]* MIDlet +failed -(22|2) ', text)

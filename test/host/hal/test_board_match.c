@@ -126,7 +126,7 @@ static void test_common(void) {
 	CHECK(hal_board_match(&f, twice, 2, &n) == NULL && n == 2, "two copies: %u", n);
 }
 
-/* Matching by layout and command set, then the timings (D84 amendment 2026-12-16). */
+/* Matching by layout and command set, then the timings (D84). */
 static void test_flash(const char *name, uint8_t straps, const char *bc, uint16_t version) {
 	struct hal_boot_flash_id ws = die(0x0001, 0x227E, 25);
 	ws.device2 = 0x2230;

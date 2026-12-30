@@ -120,13 +120,13 @@ EBU_WINDOW_RE = re.compile(r'\bEBU_(?:ADDRSEL|BUSCON|BUSAP)\w*'
 # window write-protected) and the flash image's boot head, which moves the SDRAM window.
 EBU_USERS = {'hal/src/cfi/cfi_bus.c', 'hal/src/boot/ebu.c', 'hal/src/boot/head.S'}
 
-# The read-only ID probe (D38, amended 2026-12-10) and the only commands it may send.
+# The read-only ID probe (D38) and the only commands it may send.
 ID_PROBE = 'hal_boot_flash_id'
 ID_COMMANDS = {0x98: 'CFI Query', 0x90: 'Read Identifier or AMD Autoselect',
                0xFF: 'Read Array', 0xAA: 'AMD unlock', 0x55: 'AMD unlock', 0xF0: 'AMD Reset'}
 # The AMD unlock cycles, allowed only as the start of AA, 55, 90 (autoselect).
 UNLOCK_SEQUENCE = (0xAA, 0x55, 0x90)
-# The IMEI's OTP read (D38, amended 2026-12-11, the IMEI): its commands and sequences, and the
+# The IMEI's OTP read (D38, the IMEI): its commands and sequences, and the
 # commands it may send only inside one of them.
 OTP_READ = 'hal_boot_flash_otp'
 OTP_COMMANDS = {0x98: 'CFI Query', 0xFF: 'Read Array', 0xAA: 'AMD unlock', 0x55: 'AMD unlock',

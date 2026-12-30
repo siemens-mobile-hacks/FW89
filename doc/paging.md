@@ -8,9 +8,11 @@ measurements ([D89](decisions.md)). Flash images run in place and don't page. Th
 
 ## What is paged
 
-Code and read-only data of FFmpeg, the Java VM with its ROM image and javad, `/rom`'s MIDP classes,
+Code and read-only data of built-in libraries, javad, `/rom`'s MIDP classes,
 the UI's fonts and images, the audio codecs, Mbed TLS and its root certificates, the picture
-decoders, and About's licence texts. The list is `PAGED` in `ld.script`.
+decoders, and About's licence texts. The linker selects members of `PAGED` in `ld.script` that
+are part of the running image. Packages loaded separately from the card, including Java's VM and
+FFmpeg, are outside this mapping.
 
 Everything else stays in RAM: NuttX, the vectors and abort handler, hal and platform (card, DMA,
 display flush, PCM, layer 1, TPU, watchdog), every service and app, LVGL, the GSM stack and libc.

@@ -733,7 +733,7 @@ class AppStore(unittest.TestCase):
         self.assertEqual(modules(out), [])
 
     def test_running(self):
-        """What a store write closes first (D111, owner 2026-12-19): every program and app open,
+        """What a store write closes first (D111): every program and app open,
         and not the libraries open for them or for the core, which close with their users."""
         img = self.image('running')
         textlib = self.build('textlib', 'textlib.c')

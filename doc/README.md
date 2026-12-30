@@ -12,7 +12,7 @@ line here; one about the hardware gets it in [hw/README.md](hw/README.md).
 | [../AGENTS.md](../AGENTS.md) | the rules for everyone who changes the code |
 | [../BRIEF.md](../BRIEF.md) | how an agent works on one task |
 | [architecture.md](architecture.md) | layers, boards, memory maps, start-up, subsystems |
-| [decisions.md](decisions.md) | the design decisions (D1, D2, …) and their reasons |
+| [decisions.md](decisions.md) | current design rules by subject, with stable references from the code |
 | [roadmap.md](roadmap.md) | what is still open |
 | [../THIRD_PARTY.md](../THIRD_PARTY.md) | every dependency, its license and revision; the license policy |
 | [related-projects.md](related-projects.md) | projects and references outside this repository |

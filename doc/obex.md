@@ -38,8 +38,8 @@ The UART is shared by the debug console, the system's log and a PC tool:
   line itself (printable ASCII echoed, backspace) and decides per line:
   - a line starting with `AT` (after any non-alphanumeric bytes, as obexftp's `FF 00 08 CB ATZ`
     probe sends) is an AT command and answered on the port;
-  - any other line goes to the debug command loop (builds, `obexd_readline()` in
-    services/init/src/debug_cmd.c) or is dropped (builds, obexd's own thread).
+  - with diagnostics enabled, `obexd_readline()` passes other lines to the console in
+    `services/init/src/debug_cmd.c`. Without diagnostics the OBEX worker discards them.
 - **The log is muted** from the first AT command until 10 s after the last one, and for the whole of
   an OBEX session; a console line unmutes it at once. The mute starts as soon as a line is known to
   be an AT command (`obex_link_at_coming()`), before its echo. If a UART read ends after the initial

@@ -555,8 +555,7 @@ foreach(family sgold sgold2)
 	add_test(NAME platform.test_${off} COMMAND test_${off})
 endforeach()
 
-# A new EEFULL block copy the stock's way (platform/power/eefull_write.c over sieeeprom, D130
-# amended 2026-12-18): synthetic partitions, and the E71's own when FW89_FULLFLASH_E71 is set.
+# A new EEFULL block copy the stock's way (platform/power/eefull_write.c over sieeeprom, D130): synthetic partitions, and the E71's own when FW89_FULLFLASH_E71 is set.
 add_executable(test_eefull_write test_eefull_write.c "${FW89_ROOT}/platform/power/eefull_write.c"
 	${EELITE_SRCS} "${SIEEEPROM}/src/sieeeprom_check.c" "${SIEEEPROM}/src/sieeeprom_write.c")
 set_target_properties(test_eefull_write PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)

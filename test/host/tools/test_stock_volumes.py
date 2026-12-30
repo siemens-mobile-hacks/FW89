@@ -69,7 +69,7 @@ class StockVolumes(unittest.TestCase):
                                        (0x1200000, 0x1400000)])
         self.assertEqual(stock_volumes.check(result), [])
         # The apps area (D111) leaves out the table's sector; the body's end to the volumes is
-        # FW89's disk (D114 amendment 2026-12-18).
+        # FW89's disk (D114).
         self.assertEqual(result['apps'], [['A0000', '200000'], ['220000', '800000'], ['E00000', '1200000']])
 
     def test_check_refuses_another_map(self):

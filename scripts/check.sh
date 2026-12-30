@@ -161,9 +161,8 @@ emu_tests() {
 	emu_test --alone usb-loopback e71 '^(usb:|FAIL|PASS)' test/emu/usb_test.py --no-build --uart-loopback
 	emu_test --alone usb-uart "el71 e71 s75" '^(usb:|FAIL|PASS)' test/emu/usb_test.py --no-build --uart-swap
 	emu_test e71 e71 '^(e71:|FAIL|PASS)' test/emu/e71_test.py --no-build
-	# E71: a sub-range move saved into EEFULL 5436 and taken at the next start (D130 amended
-	# 2026-12-18). S75 (SG layout) and EL71: a learning sample saved into EEFULL 5439 (D132 and
-	# D137 amended 2026-12-19).
+	# E71 saves the sub-range move in EEFULL 5436 for the next start (D130).
+	# S75, EL71 and C81 save a learning sample in EEFULL 5439 (D132, D137).
 	emu_test eefull "e71 s75 el71 c81" '^(e71:|s75:|el71:|c81:|FAIL|PASS)' test/emu/eefull_test.py --no-build
 	# One start of each phone, its main functions checked; the default level is this test alone.
 	emu_test phone-smoke "$MAIN_BOARDS $SGOLD_BOARDS" '^(smoke|skipped|PASS|FAIL)' \
@@ -606,7 +605,7 @@ emu_tests() {
 	# without a "wdt:" missed or late line, and powerd's longest heartbeat gap under 2.5 s
 	emu_test disk-fill 'el71 s66' '^(fill|big|push|wdt|off|FAIL|PASS)' test/emu/disk_fill_test.py --no-build
 	emu_test disk-fill-own 'el71 s68' '^(fill|big|wdt|off|FAIL|PASS)' test/emu/disk_fill_test.py --own --no-build
-	# D113's amendment: with /data's layout unknown or /data read-only the log goes to the card;
+	# D113: with /data's layout unknown or /data read-only the log goes to the card;
 	# fw89 dmesg
 	emu_test logs-card 'el71 s75 c81' '^(card|no card|read-only|FAIL|PASS)' test/emu/logs_card_test.py --no-build
 	emu_test cpu-star 'el71 s75' '^(PASS|FAIL)' test/emu/cpu_star_test.py --no-build
@@ -939,7 +938,7 @@ emu_tests() {
 	emu_test --parts 'good zeros copy dma' imgcheck 'el71 s75 s68 c81' \
 		'^((el71|s75|s68|c81) cable|zeros|copy|dma|FAIL|PASS)' \
 		test/emu/imgcheck_test.py --no-build
-	# D38 amended 2026-12-11: what a RAM boot writes to /data (files, a directory, a rename, a
+	# D38: what a RAM boot writes to /data (files, a directory, a rename, a
 	# delete, a full disk, a power cut mid-write), the stock firmware finds over OBEX
 	# (node-sie-ffs's harness; 77 is its skip without it). --ballast: room for the files and
 	# about 400 KiB more for the full disk.

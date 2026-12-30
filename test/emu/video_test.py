@@ -27,10 +27,9 @@ open PATH", as Files opens it; "state" prints its position, frames and A/V offse
   - --only cardloss: a 60 s clip from /card plays 20 s without a card error line; then the card
     stops answering ("fw89 card fault 4"): platform/sd and storaged log the loss and storaged
     mounts /card again. Every other run fails on any card error line (sd:, storaged: removed).
-  - large: large.mp4 (H.264 Baseline with one reference, 640 x 480, which the estimate before
-    D77's amendment refused with the S75's 7.6 MB free) opens and plays: frames are shown and
-    the position advances.
-  - wide: the same for wide.mp4 (1024 x 576), which that estimate refused with the 12.4-12.6 MB
+  - large: large.mp4 (H.264 Baseline with one reference, 640 x 480) plays on the S75
+    with 7.6 MB free (D77). Frames are shown and the position advances.
+  - wide: the same for wide.mp4 (1024 x 576) with the 12.4-12.6 MB
     the emulated phones have free.
   - huge: huge.mp4 (H.264 High, 1920 x 1080, four references and B-frames: some 40 MB by the
     estimate, within the 2048 x 2048 limit) is refused with -EFBIG, "Video too large".

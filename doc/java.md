@@ -413,7 +413,7 @@ holds a large buffer of the run's.
 
 ### MIDlet heap on the S66
 
-The SGOLD phones have 8 MiB of SDRAM, and a RAM boot takes 3.3 MiB of it. There the native reserve
+On SGOLD phones with 8 MiB of SDRAM, a RAM boot takes 3.3 MiB of it. There the native reserve
 is 1 MiB. The smallest heap, on every phone, comes from the stock S66, whose VM has a 1500 KiB heap:
 its `HeapCapacity` variable (0xA8725668, named in the VM's option table) holds 0x177000 after boot
 (read in the emulator).
@@ -1038,7 +1038,7 @@ off. The test leaves out parsing "NaN" and "Infinity", which CLDC's parser refus
 ## Building and running
 
 What the build needs (JDK 8, the 32-bit host compilers), `FW89_PHONEME_PREBUILT` and
-`phoneme.failed` are in [development.md](development.md), "Java (in every image)". phoneME's
+`phoneme.failed` are in [development.md](development.md), "Java". phoneME's
 generators are 32-bit host programs and must be built with `-O0`.
 
 ```sh

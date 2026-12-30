@@ -3,7 +3,7 @@
 #
 # RAM-boot images (tools/fw89.py build --ram; doc/ramboot.md, D38). /data and the other two
 # mounts are the phone's own FFS partitions, read-write on the phone's flash
-# (os/nuttx/boards/pmb887x/src/fw89_data.c, D38 amended 2026-12-11).
+# (os/nuttx/boards/pmb887x/src/fw89_data.c, D38).
 #
 CONFIG_FW89_RAMBOOT=y
 # The payload's paged bytes become a second heap region once paging from the card starts

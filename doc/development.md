@@ -90,7 +90,7 @@ tools/fw89img/fw89img build-flash --board el71 --base "$FW89_FULLFLASH_EL71" \
 ## Building FW89
 
 ```sh
-python3 tools/fw89.py build --board el71             # build/el71/fw89-el71.img, .elf, .map
+python3 tools/fw89.py build --board el71             # build/el71/fw89-el71.img, .elf
 python3 tools/fw89.py build --board sgold2-132x176  # the S75, S68, C81 image:
                                                      # build/sgold2-132x176/fw89-sgold2-132x176.img
 python3 tools/fw89.py build --board s75      # the same image, by one of its phones
@@ -305,7 +305,7 @@ and update the commit in [THIRD_PARTY.md](../THIRD_PARTY.md).
 | `build/<image>/nuttx-fw89.log` | NuttX's configure and Make output |
 | `build/<image>/cmake/` | CMake build directory of the userland |
 | `build/<image>/phoneme/` | the Java VM |
-| `build/<phone>/nuttx-nsh/`, `nuttx-nsh.{elf,img,log}` | the NSH image (`--config nsh`) |
+| `build/<phone>-nsh/nuttx-nsh/`, `nuttx-nsh.{elf,img,log}` | the NSH image (`--config nsh`) |
 | `build/<phone>-ram/` | RAM-boot builds (`--ram`, [ramboot.md](ramboot.md)): `fw89-<phone>.bin` (the `boot.sh` payload), `.elf`, `.map`; trees `nuttx-fw89-ram/`; `fw89-bare.bin` from `--config bare --ram` |
 
 ### Firmware configuration
@@ -375,10 +375,11 @@ worktrees. Without a network the build stops and says so: put the archive there,
 `AGAVE_ARCHIVE` (its SHA-256 is checked either way). `python3 tools/agave/build.py --fetch` only downloads the archive. `AGAVE_SOURCE` names an unpacked,
 perhaps changed, source tree to build instead. The host tests and lint need neither Agave nor a network.
 
-### Telephony (in every image)
+### Telephony
 
-Every SGOLD2 image of FW89's userland has the Osmocom stack: OsmocomBB's layer23 with libosmo-gprs
-and libosmocore as one app that does GSM service and GPRS. Such an image is AGPL-3.0 as a whole. The
+Every installed image and the SGOLD2 RAM-boot images include the Osmocom stack.
+The SGOLD RAM-boot image omits it. FW89 runs OsmocomBB's layer23 with libosmo-gprs
+and libosmocore as one app that does GSM service and GPRS. An image with telephony is AGPL-3.0 as a whole. The
 stack and its layer 1 are in [SieGSM](../third_party/siegsm/README.md), FW89's sibling library;
 FW89's side of it and what it does on the network are in [gsm.md](gsm.md).
 
@@ -400,12 +401,13 @@ is missing the service writes a default one at the first start (`DEFAULT_CONFIG`
 whatever network the SIM allows, as soon as layer 1 finds a cell**; radio tests on real phones
 follow [gsm.md](gsm.md).
 
-### Java (in every image)
+### Java
 
-Every image of the `fw89` configuration has phoneME's CLDC 1.1 VM, FW89's MIDP 2.0 classes and
-javad ([java.md](java.md)), which makes the image GPL-2.0 as a whole.
+The `j2me` package supplies phoneME's CLDC 1.1 VM. The installed firmware includes this package,
+while RAM boots can load it from the card. FW89 supplies the MIDP 2.0 classes and javad.
+See [Java licensing](java.md#licence) for the terms of images with the VM.
 
-**So every build needs JDK 8** (`/usr/lib/jvm/java-8-openjdk-amd64`, or `JDK_DIR`),
+**Building Java needs JDK 8** (`/usr/lib/jvm/java-8-openjdk-amd64`, or `JDK_DIR`),
 **`gcc-multilib` and `g++-multilib`** and a host that runs 32-bit x86 programs ([Setup](#setup)).
 
 - `tools/java/build_phoneme.py` builds the VM and PCSL into `OUT/phoneme`, under

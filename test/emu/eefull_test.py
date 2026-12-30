@@ -2,8 +2,7 @@
 # SPDX-License-Identifier: MIT
 """EEFULL writes on the emulator, each checked in the flash it leaves (doc/hw/eefull-write.md).
 
-E71 (NSG layout): a sub-range move saved into EEFULL 5436 +0x12 and taken at the next start (D130
-amended 2026-12-18).
+E71 (NSG layout): a sub-range move saved into EEFULL 5436 +0x12 and taken at the next start (D130).
 
 Boots the image on a copy of the E71's fullflash with the flash writable, waits for the
 radio start's `telephony: l1 subrange start r7=N`, moves the sub-range one step (`fw89 telephony
@@ -13,7 +12,7 @@ it wrote: BCORE, EELITE and everything outside EEFULL as before, in EEFULL only 
 the old copy's state word changed, and 5436 reading M (tools/eeprom.py). Last, a second boot on
 that flash must start the radio at r7=M: the move persisted across a power cycle.
 
-S75 (SG layout, D132 amended 2026-12-19), EL71 and C81 (NSG): once camped, `fw89 telephony afc learn`
+S75 (SG layout, D132), EL71 and C81 (NSG): once camped, `fw89 telephony afc learn`
 has the AFC learning take a sample at its next idle update and write it into EEFULL 5439 +0x34 as
 every sample is written; expects `telephony: l1 afc learn saved eefull 5439 +0x34 count=N`. In the
 flash: BCORE, EELITE and the rest as before; in EEFULL only 5439's new data (its version byte and

@@ -235,7 +235,7 @@ card. It writes `board.h`, `board.c` and `defconfig.fragment`, no `flashmap.json
 | Table | Where | Contents |
 |---|---|---|
 | `R65` | `boardgen.py` | each board's hardware ID (0: unknown) and mobile type |
-| `R65_MODEL`, `R65_BSP` | `boardgen.py` | model names, and the bsp board of phones without one of their own |
+| `R65_BSP` | `boardgen.py` | BSP aliases for phones without their own board |
 | `R65_MAPS`, `SGOLD_MAPS`, `SGOLD_APPS`, `SGOLD_DISK`, `SGOLD_CHUNKS` | `boardgen.py` | the stock flash layouts and what FW89 puts in them |
 | `SGOLD_BOOTCORE_VERSIONS`, `SGOLD_GENERIC_TEMPLATE` | `boardgen.py` | the accepted bootcores; the board an unknown phone starts from |
 | `R65_DISPLAY` | `r65_display.py` | display bridge, panel and size |
@@ -247,7 +247,9 @@ The extractors in `tools/re/` compare `r65_display.py` and `r65_stock.py` with t
 ## Tests
 
 `test/host/boardgen/`, run by `scripts/check.sh host` (ctest `boardgen.test_golden`,
-`boardgen.test_schema`):
+`boardgen.test_schema`, `boardgen.test_keys`):
+
+- `test_keys` checks the keys offered in Settings on every phone.
 
 - `test_golden`: for every board, every GPIO equals the bsp's `lib/gen/board_siemens_*.h` (resolved
   through `pmb8876_regs.h`), with no extra names; the panel, card slot and CPU match that header.

@@ -164,7 +164,7 @@ class Overlay(Base):
                              f'siemens-{board}')
 
     def test_stock_ffs(self):
-        """The volumes a RAM boot writes (D38 amended 2026-12-11): only whole erase blocks of the
+        """The volumes a RAM boot writes (D38): only whole erase blocks of the
         data region, no two the same or overlapping."""
         v = overlay.load('test', self.overlay('el71'), boardgen.DEFAULT_HWDB).stock_ffs
         self.assertEqual([(x['name'], x['start'], x['size']) for x in v],

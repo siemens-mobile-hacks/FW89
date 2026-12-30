@@ -146,7 +146,7 @@ unsigned fw89_store_uninstall_text(const char *name, char *text, size_t len);
  * job runs, the other calls answer at once as if nothing were installed (count 0, -ENOENT, -EBUSY
  * for a program or /app), so that no thread waits for the flash.
  *
- * A job first closes every installed app and program that runs (D111, owner 2026-12-19): an app
+ * A job first closes every installed app and program that runs (D111): an app
  * as the switcher closes it, a console program as Ctrl-C stops it, then it waits up to 10 s for
  * them to be unloaded ("Couldn't close X" and nothing written if one isn't). FW89's own apps are
  * not installed and are never closed. Then what in the image still holds an installed library is

@@ -374,7 +374,7 @@ PROBE_SRC = ROOT / 'hal/src/boot/flash_id.S'
 
 @unittest.skipUnless(shutil.which('arm-none-eabi-gcc'), 'no ARM toolchain')
 class FlashIdProbe(unittest.TestCase):
-    """check_flash_writes.py's ID-probe routine (D38 amended 2026-12-10): the real one passes
+    """check_flash_writes.py's ID-probe routine (D38): the real one passes
     with exactly CFI Query, Read Identifier and Read Array; any other command, any store it can't
     prove to be one of them, a call or a branch out fails, also inside that routine."""
 
@@ -469,7 +469,7 @@ OTP_SRC = ROOT / 'hal/src/boot/flash_otp.S'
 
 @unittest.skipUnless(shutil.which('arm-none-eabi-gcc'), 'no ARM toolchain')
 class FlashOtpRead(unittest.TestCase):
-    """check_flash_writes.py's IMEI OTP read (D38 amended 2026-12-11, the IMEI): the real one
+    """check_flash_writes.py's IMEI OTP read (D38, the IMEI): the real one
     passes with CFI Query, Read Array and AMD's Secured Silicon entry and exit; a protection
     program, any other command, or the entry or exit commands outside their sequences fail."""
 
@@ -647,7 +647,7 @@ class AmdFlashTrace(unittest.TestCase):
         self.assertEqual(self.run_check([], 'bare'), [])
 
     def test_otp_read(self):
-        """CS0's one Secured Silicon entry is the IMEI read (D38 amended 2026-12-11, the IMEI);
+        """CS0's one Secured Silicon entry is the IMEI read (D38, the IMEI);
         another one, or one on CS2, fails."""
         self.assertEqual(self.run_check([]), [])
         for kind in ('fw89', 'bare'):

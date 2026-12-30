@@ -468,7 +468,7 @@ made, and so what `flash` and the kit take):
 
 - **Apps:** music, agave, j2me, pictures, video, viewer, pdfviewer, archives, camera,
   calculator, calendar, notes, converter, date_calc, stopwatch, countdown, alarm, gallery, world_time,
-  recorder, disk_usage.
+  recorder, screenrec, disk_usage.
 - **Libraries:** ffmpeg, ffmpeg-extra (not preinstalled on SGOLD), videoengine (in video), javavm (in j2me), codecs (with flacdec, aacdec, mp3dec and aacenc on SGOLD2), cjkfont, t9en, t9ru, icons (the icon packs as its files), ssh (not preinstalled on SGOLD).
 
 RAM boots and the S66 shell have no apps area and keep what they include built in, except that RAM

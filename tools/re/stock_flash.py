@@ -11,7 +11,7 @@ up in (doc/hw/nor-flash.md facts 20-23): the 16-entry SGOLD2 table, the 11-entry
 layout A and the 8-entry one of layout B. --check fails when the phone's FW89 board (boards/*.toml
 `[detect] flash`, boardgen's SGOLD dies) would refuse a chip of its stock's table that FW89's NOR
 driver programs, in the layout the board's flash map has: FW89 must start wherever the stock does
-(D84 amendment 2026-12-16). It prints the chips it compared (CHECKED) and each one it could not
+(D84). It prints the chips it compared (CHECKED) and each one it could not
 (UNCHECKED, with the reason), and also fails when a dump has more than one table or a supported
 phone had no chip compared.
 """

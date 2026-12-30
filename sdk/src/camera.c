@@ -64,7 +64,7 @@ struct still {
 };
 
 /* The phone, FW89's version and the time of the shot, in the time zone the phone shows
-   (D138 amended: Exif). */
+   (D138: Exif). */
 static void still_exif(struct still *s) {
 	struct fw89_device d;
 	fw89_device_info(&d);

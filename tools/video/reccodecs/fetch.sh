@@ -1,7 +1,6 @@
 #!/bin/sh
 # SPDX-License-Identifier: MIT
-# Fetches the recording-codec comparison's inputs into WORK/dl (D140, amendment "recording
-# codecs compared"): PacketVideo's H.264 encoder (AOSP, Apache-2.0, the last revision before its
+# Fetches the recording-codec comparison's inputs into WORK/dl (D140): PacketVideo's H.264 encoder (AOSP, Apache-2.0, the last revision before its
 # removal), libvpx (BSD-3-Clause), a vanilla qemu for qemu-arm with TCG plugins (GPL-2.0, host
 # tool only), and the Xiph "derf" test clips (not committed anywhere).
 #   tools/video/reccodecs/fetch.sh WORK

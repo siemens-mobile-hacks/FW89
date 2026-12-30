@@ -96,7 +96,7 @@ static void check_map(bool disk) {
 	assert(!hal_cfi_writable(BASE + 0x260000, UINT32_MAX));
 	assert(!hal_cfi_writable(BASE + 0x1fffffe, 4));
 	assert(!hal_cfi_writable(UINT32_MAX, 2));
-	/* The apps area (D114 amendment): one run, the S66's old audio sectors in it. */
+	/* The apps area (D114): one run, the S66's old audio sectors in it. */
 	assert(hal_cfi_apps_open(BASE + 0x1000000, BLOCK) == 0);
 	assert(hal_cfi_apps_open(BASE + 0x1180000, BLOCK) == 0);
 	assert(hal_cfi_writable(BASE + 0x1180000, BLOCK));

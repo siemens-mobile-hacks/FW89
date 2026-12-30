@@ -1151,7 +1151,7 @@ static int no_stock(void) {
 
 #ifdef STOCK_WRITE
 #ifndef CONFIG_FW89_RAMBOOT
-/* The apps area runs cached, as on the NewSGold (D114 amendment, owner 2026-12-18): it is mapped
+/* The apps area runs cached, as on the NewSGold (D114): it is mapped
  * uncached and writable until the layout is known (the same addresses are a disk's on another
  * layout); the installer's writes then open one block at a time uncached (memprot_flash_open). */
 static void cache_apps(const struct fw89_sgold_map *map) {

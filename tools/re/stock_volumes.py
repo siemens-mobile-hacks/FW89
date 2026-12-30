@@ -13,7 +13,7 @@ it) and reports each volume's blocks in the stock's order, joined into runs. The
 blocks (FFS, FFS_B, FFS_C) and the kept ones (BCORE, EELITE, EEFULL) make the phone's sector map.
 --check fails when a dump's map is neither one of boardgen's SGOLD_MAPS that its board accepts nor
 a map FW89 can't be installed beside (a volume or kept region inside FW89's image windows, a
-user's extended FFS): FW89 must mount wherever the stock does (D84 amendment 2026-12-16).
+user's extended FFS): FW89 must mount wherever the stock does (D84).
 It also fails when the stock's table has EXIT, where FW89's crash log goes too (D101), elsewhere than
 boardgen's SGOLD_EXIT, and when the apps
 area (D111) boardgen's SGOLD_APPS gives the map differs from the one apps_spans() reads from the

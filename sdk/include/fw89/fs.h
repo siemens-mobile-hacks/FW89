@@ -65,7 +65,8 @@ int fw89_fs_replace(const char *path, const void *data, size_t len);
 typedef struct fw89_file_update fw89_file_update;
 fw89_file_update *fw89_fs_begin(const char *path); /* NULL with errno set */
 int fw89_fs_write(fw89_file_update *u, const void *data, size_t len);
-/* Syncs and renames into place; frees u. On an error path keeps the old version. */
+/* Syncs and renames into place, then frees u. If the final rename fails after removal
+ * of the old file, the complete replacement stays in path.tmp for recovery. */
 int fw89_fs_commit(fw89_file_update *u);
 /* Gives up: path keeps the old version; frees u. */
 void fw89_fs_abort(fw89_file_update *u);

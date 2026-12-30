@@ -111,8 +111,8 @@ and C65's.
 ## Emulator tests in check.sh
 
 1. **Prepare** (`emu_prepare`): everything the tests share is built first: the images of the
-   build tier (unless that tier ran in the same run and wasn't skipped), the ESN sidecar cache of each fullflash
-   (`emu.py esn`), test/host's `audiod_render`, `amrtool` and `pcmdec`, `build/tools/mksieffs` with
+   build tier (unless that tier ran in the same run and wasn't skipped), the app store and EEPROM
+   host tools, test/host's `audiod_render`, `amrtool` and `pcmdec`, `build/tools/mksieffs` with
    each board's empty `/data` (`build/data-empty/`, which a test's flash carries unless it asks for
    an erased region), the bsp's node_modules (`boot.sh --help`) and the card image
    `build/check-card.img`. Logs: `build/check-emu-prepare-<what>.log`.
@@ -197,6 +197,7 @@ Each violation is printed as `rule: path[:line]: message`.
 |---|---|
 | `layering-nuttx` | `#include <nuttx/…>` or `<arch/…>` outside `os/`, `test/host/fat` and `test/host/sieffs` (the tests of the FAT driver and of sieffs in NuttX) |
 | `layering-regs` | outside `hal/`, `os/nuttx/arch/` and the test programs that check registers (`test/hal/`, `test/host/hal/fake/`, `test/emu/el71/dsp-hello/`): a register header (anything under a `regs/` directory, the bsp's generated `gen/cpu.h`, `gen/dsp.h`, `gen/board*.h`, `gen/peripheral/…`, `pmb887x.h` and the like), or a volatile pointer cast of an address in the peripheral space (0xF0000000 up) |
+| `layering-hal` | an include of a platform header from `hal/` |
 | `layering-lib` | in `lib/`, an include other than a C17/POSIX header, a public header of a library in `lib/` (`lib/<name>/include/…`) or a `"…"` file inside `lib/` |
 | `layering-apps` | in `apps/`, a `<…>` include other than `<fw89/…>` or a C17/POSIX header, or a `"…"` include that leaves the app's own directory `apps/<app>/` |
 | `fw89var-path` | `"/data/fw89var…"` or `"/card/fw89var…"` spelled out in the firmware's code outside the headers that define them ([debug-console.md](debug-console.md#fw89s-own-files-on-the-phone)) |
