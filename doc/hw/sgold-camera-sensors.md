@@ -5,13 +5,14 @@ stock tells them what to do. The bridges in front of the sensors are in
 [sgold-camera-s1d13716.md](sgold-camera-s1d13716.md) and
 [sgold-camera-s1d13732.md](sgold-camera-s1d13732.md).
 
-Read in Ghidra on S66 v34, CX65 v50, C75 v24 and CX75 v25, all at base A0000000. The other phones are
-covered by two tools that read their dumps:
+Read in Ghidra on S66 v34, CX65 v50, C75 v24, CX75 v25 and two M75 dumps, all at base A0000000.
+Two tools cover the other phones and check the camera tables:
 
 - `tools/re/stock_sgold_camera.py` finds the records, lists and tables and checks them against hashes
   (`--check`). The build uses it to make the scripts that FW89 runs, from the owner's own fullflashes.
 - `tools/re/sgold_camera_compare.py` runs the stock's functions and FW89's on the same modelled
-  bridge and sensor and compares every access. All fourteen phones agree in every step.
+  bridge and sensor and compares their accesses. The fourteen camera phones match with M75 v25
+  as the M75 reference. The [older M75 dump](#m75-stock-revisions) differs during sensor startup.
 
 Nothing here was tried on a phone. Numbers of registers and values are hexadecimal, sizes and ticks
 (4.615 ms) decimal.
@@ -137,10 +138,28 @@ stock has code for it and FW89 its own version (`calculate()` in `siecamera_scri
 The steps of a script are in `third_party/siecamera/doc/epson.md`; the layouts of the tables are the
 comments in `stock_sgold_camera.py`.
 
+## M75 stock revisions
+
+The older `M75.bin` (`81f0bdcb4d5c9bf3` SHA-256 prefix) and M75 v25 both try sensors 9, 10 and 11,
+in that order. The camera list selectors are A0B0FA2C and A0B137F0 respectively. The v25 sensor
+records and tables produce the same FW89 scripts as CX75 v25.
+
+| Sensor | Older M75: record, start, initial table | M75 v25: record, start, initial table |
+|---|---|---|
+| 9 (OV9650) | A0D0C414, A0B9AEFC, A0D0C448 (268 bytes) | A0D10388, A0B9ECC0, A0D103BC (268 bytes) |
+| 10 (MT9M111) | A0D0C9A4, A0B9C0D0, A0D0C6EA (436 bytes) | A0D10984, A0B9FE94, A0D106BE (444 bytes) |
+
+The older OV9650 record has 30 at +8, so the bridge gets 10 at 0102. The v25 record has 20, so the
+bridge gets 0. The table lists at A009E480 and A009E908 point to different OV9650 startup data.
+The MT9M111 startup data differs as well.
+
+The extractor accepts the older MT9M111 tables and does not recognize the older OV9650 list, so the
+build uses the full CX75 profile for this dump. The modelled comparison with `M75.bin` records 301
+matches and eight startup differences across sensors 9 and 10. M75 v25 matches in all 477 comparisons.
+
 ## Not proven
 
 - The names of the ids 1 and 11.
 - What the sensors really answer: the comparison runs on a model, which answers what the stock's own
   probe asks for.
-- The build settings' M75 dump is an old firmware without id 9's known tables. A build then takes the
-  CX75's, which are the same as in the M75 v25.
+- Whether the older OV9650 bridge setting is required on any physical M75.
