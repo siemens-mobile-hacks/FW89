@@ -62,8 +62,8 @@ Use a regular `.upd89` to update Start too. Full dumps, combined core and
 apps images, standalone apps areas and Start-only binaries are unsupported.
 
 The packed upload limit is 6 MiB on SGOLD and 14 MiB on SGOLD2. Actual space
-depends on the largest free heap block, which must also fit 384 KiB for the
-request and progress screen. If allocation fails, restart FW89 and retry.
+depends on the largest free heap block, which must also fit the request and
+progress screen (384 KiB on SGOLD, 1 MiB on SGOLD2). If allocation fails, restart FW89 and retry.
 The normal phone, layout, battery and pre-erase CRC checks still apply.
 
 The upload runs in FW89. Before the first erase, FW89 stops other flash

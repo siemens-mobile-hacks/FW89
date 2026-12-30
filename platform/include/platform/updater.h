@@ -23,10 +23,12 @@ enum updater_source {
 };
 
 /* The updater caches a RAM upload before reusing the heap for .bss. */
-#define UPDATER_RAM_RESERVE (384u * 1024u)
 #ifdef FW89_SGOLD_FULL
+#define UPDATER_RAM_RESERVE (384u * 1024u)
 #define UPDATER_RAM_LIMIT (6u * 1024u * 1024u)
 #else
+/* The full screen and six status strips can exceed 384 KiB on 240x320. */
+#define UPDATER_RAM_RESERVE UPDATER_REQUEST_MAX
 #define UPDATER_RAM_LIMIT (14u * 1024u * 1024u)
 #endif
 static inline uint32_t updater_ram_span(uint32_t size) {

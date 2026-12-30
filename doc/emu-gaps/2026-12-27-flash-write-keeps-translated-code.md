@@ -63,6 +63,21 @@ load through R3 there (E5D33000). The replacement has Thumb code at that address
 All 6,728,448 installed bytes match. Starting another process on the installed flash
 reached `fw89_main: ui 0`.
 
+## S66 firmware update over ADB
+
+With emulator `4338c1f979`, install an S66 firmware body that moves code
+between builds using `adb shell -T -e none fw89 install - < firmware.bin`.
+The observed switch was from a development build based on `5950e329` to
+one based on `eca010b3`. On automatic restart, AppBringUp aborts at
+A0D28E24 with LR A0AE7F14 and R6 and FAR both 42BCBDF8.
+
+The old call at A0AE7F10 goes to A0D28E18, which loads R6 from A0D2906C
+and reads a byte through it at A0D28E24. The new call goes to A0D2A6A0.
+The new word at A0D2906C is 42BCBDF8, exactly the fault address. All
+5,863,952 body bytes match the file and the installed Start passes its
+checksum. Starting a fresh emulator process with the same flash reaches
+`fw89_main: ui 0`.
+
 ## Effect on FW89
 
 None on a phone. In the emulator a package that was replaced or moved since the start can crash or misbehave, and
