@@ -7,6 +7,8 @@
 
 #include <fw89/system/url.h>
 
+#include "endpoint.h"
+
 static int failures;
 
 #define CHECK(c)                                                                  \
@@ -198,9 +200,55 @@ static void test_join(void) {
 	CHECK_STR(out.path, "/r");
 }
 
+static void test_store_endpoint(void) {
+	struct url base, out;
+	char text[URL_MAX + 1];
+	CHECK(market_endpoint_parse(&base, MARKET_DEFAULT_URL) == 0);
+	CHECK_STR(base.host, "fw89.siepatch.dev");
+	CHECK(base.https && url_port(&base) == 443);
+	CHECK(market_endpoint_request(&out, &base, "/v1/apps?q=") == 0);
+	CHECK_STR(url_text(&out, text, sizeof(text)), "https://fw89.siepatch.dev/v1/apps?q=");
+
+	CHECK(market_endpoint_parse(&base, " HTTPS://Mirror.Example:8443/store// ") == 0);
+	CHECK_STR(url_text(&base, text, sizeof(text)), "https://mirror.example:8443/store");
+	const char *paths[] = {"/v1/apps?q=%D1%8F", "/v1/sgold/stable/latest.json",
+	        "/files/0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef.pkg89",
+	        "/files/0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef.png",
+	        "/v1/logs"};
+	for (size_t i = 0; i < sizeof(paths) / sizeof(paths[0]); i++) {
+		CHECK(market_endpoint_request(&out, &base, paths[i]) == 0);
+		CHECK(out.https && url_port(&out) == 8443);
+		CHECK_STR(out.host, "mirror.example");
+		CHECK(!strncmp(out.path, "/store", 6));
+		CHECK_STR(out.path + 6, paths[i]);
+	}
+	CHECK(market_endpoint_request(&out, &base, "//other.example/v1/logs") == -EINVAL);
+	CHECK(market_endpoint_request(&out, &base, "http://other.example/v1/logs") == -EINVAL);
+	char long_path[URL_MAX];
+	memset(long_path, 'x', sizeof(long_path) - 1);
+	long_path[0] = '/';
+	long_path[sizeof(long_path) - 1] = '\0';
+	CHECK(market_endpoint_request(&out, &base, long_path) == -ENAMETOOLONG);
+	CHECK(market_endpoint_parse(&base, "192.0.2.89:443/custom%20store") == 0);
+	CHECK_STR(url_text(&base, text, sizeof(text)), "https://192.0.2.89/custom%20store");
+
+	const char *invalid[] = {"", "  ", "http://mirror.example", "ftp://mirror.example",
+	        "https:///empty", "https://user:pass@mirror.example", "https://mirror.example?q=1",
+	        "https://mirror.example/#part", "mirror.example:0", "mirror.example:65536",
+	        "mirror.example:abc", "-mirror.example", "mirror..example", "mirror_.example",
+	        "[::1]", "mirror.example/a b", "mirror.example/a\\b", "mirror.example/%",
+	        "mirror.example/%2", "mirror.example/%gh", "https://mirror.example\r\n"};
+	for (size_t i = 0; i < sizeof(invalid) / sizeof(invalid[0]); i++)
+		CHECK(market_endpoint_parse(&base, invalid[i]) == -EINVAL);
+	CHECK_STR(url_text(&base, text, sizeof(text)), "https://192.0.2.89/custom%20store");
+	snprintf(text, sizeof(text), "mirror.example%.129s", long_path);
+	CHECK(market_endpoint_parse(&base, text) == -ENAMETOOLONG);
+}
+
 int main(void) {
 	test_parse();
 	test_join();
+	test_store_endpoint();
 	if (failures) {
 		fprintf(stderr, "test_url: %d failure(s)\n", failures);
 		return 1;

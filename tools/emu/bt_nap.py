@@ -14,7 +14,7 @@ from contextlib import contextmanager
 SERVER = socket.inet_aton('192.168.44.1')
 CLIENT = socket.inet_aton('192.168.44.2')
 WEB = socket.inet_aton('192.0.2.89')  # Outside the PAN subnet to exercise the default route.
-HOSTS = {'fw89.test': WEB, 'fw89-store.siepatch.dev': WEB, 'pool.ntp.org': SERVER}
+HOSTS = {'fw89.test': WEB, 'fw89.siepatch.dev': WEB, 'pool.ntp.org': SERVER}
 BROADCAST = b'\xff' * 4
 BNEP_MTU = 1691
 CID = 0x0042  # Distinct from the phone's local channel.
