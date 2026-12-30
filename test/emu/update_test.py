@@ -297,7 +297,6 @@ class Test:
         """A copy of BASE with UPDATE in the stock's own /data."""
         flash = self.out / 'stock.bin'
         shutil.copyfile(base, flash)
-        # Not at the top: fw89.py's `boardgen` is the module, sgold_update.py's the package.
         from fw89 import build_mksieffs
         board = tomllib.loads((ROOT / f'boards/{self.board}.toml').read_text())
         v, block = board['stock_ffs'][0], board['flash']['block']

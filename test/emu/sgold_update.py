@@ -34,7 +34,7 @@ import emu  # noqa: E402
 import gen  # noqa: E402
 import stock_restart  # noqa: E402
 import upd89  # noqa: E402
-from boardgen import boardgen  # noqa: E402
+from tools.boardgen import boardgen  # noqa: E402
 from sgold import contract, full, universal, update  # noqa: E402
 
 stock_volumes = full.stock_volumes
