@@ -218,3 +218,57 @@ int zip_read_all(const struct zip *z, struct zip_data **out, char bad[PKG_MEMBER
 	*out = all;
 	return ret;
 }
+
+bool zip_is_package(const char *name) {
+	size_t len = strlen(name);
+	return len > 6 && !strcmp(name + len - 6, ".pkg89") && strncmp(name, "share/", 6);
+}
+
+/* zip_read_all keeps all inflated members, while stored ones point into the archive. The
+ * linker needs a second buffer for one module or the combined share/ record. Use the ELF
+ * size as an estimate for the linked record. The caller leaves headroom for metadata. */
+static int check_room(const struct zip *z, size_t available, size_t largest, bool inner) {
+	uint64_t inflated = (uint64_t)z->count * sizeof(struct zip_data), shares = 0, record = 0;
+	for (uint32_t i = 0, at = 0; i < z->count; i++) {
+		struct zip_member m;
+		int ret = zip_next(z, &at, &m);
+		if (ret)
+			return ret;
+		if (zip_is_package(m.name)) {
+			if (inner)
+				return -ENOEXEC;
+			unsigned extra = m.method ? m.usize : 0;
+			if (extra > available || extra > largest)
+				return -ENOMEM;
+			struct zip child;
+			struct zip_data d;
+			if (m.method) {
+				ret = zip_read(z, &m, &d);
+				if (ret)
+					return ret;
+			} else {
+				d = (struct zip_data){.data = z->mem + m.at};
+			}
+			ret = zip_open(&child, d.data, m.usize)
+			              ? check_room(&child, available - extra, largest, true)
+			              : -ENOEXEC;
+			free(d.mem);
+			if (ret)
+				return ret;
+			continue;
+		}
+		if (m.method)
+			inflated += m.usize;
+		if (!strncmp(m.name, "share/", 6))
+			shares += m.usize;
+		else if (m.usize > record)
+			record = m.usize;
+	}
+	if (shares > record)
+		record = shares;
+	return record > largest || inflated + record > available ? -ENOMEM : 0;
+}
+
+int zip_check_room(const struct zip *z, size_t available, size_t largest) {
+	return z->mem ? check_room(z, available, largest, false) : -EINVAL;
+}

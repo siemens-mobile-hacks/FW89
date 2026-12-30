@@ -16,6 +16,7 @@
 #include <unistd.h>
 
 #include <fw89/fw89.h>
+#include <fw89/system/download.h>
 #include <fw89/system/update.h>
 #include <platform/board.h>
 #include <platform/updater.h>
@@ -42,6 +43,17 @@ int fw89_update_read(const char *path, struct fw89_update_info *out, const char 
 int fw89_update_install(const char *path, const char **why) {
 	return fw89_update_read(path, NULL, why);
 }
+
+int fw89_update_read_ram(
+        const struct fw89_download_buffer *ram, struct fw89_update_info *out, const char **why) {
+	(void)ram;
+	return fw89_update_read(NULL, out, why);
+}
+
+int fw89_update_install_ram(const struct fw89_download_buffer *ram, const char **why) {
+	return fw89_update_read_ram(ram, NULL, why);
+}
+
 int ui_update_install_ram(struct ui_upload *upload, const char **why) {
 	(void)upload;
 	return fw89_update_read(NULL, NULL, why);
@@ -228,20 +240,63 @@ static int open_update(const char *path, struct upd89 **u, uint32_t *size, const
 	return -1;
 }
 
+static void describe(const struct upd89 *u, struct fw89_update_info *out) {
+	snprintf(out->name, sizeof(out->name), "%s", u->name);
+	snprintf(out->version, sizeof(out->version), "%s", u->version);
+	snprintf(out->description, sizeof(out->description), "%s", u->description);
+	out->size = u->total;
+	out->note = ui_tr(NOTE);
+}
+
 int fw89_update_read(const char *path, struct fw89_update_info *out, const char **why) {
 	struct upd89 *u;
 	uint32_t size;
 	int fd = open_update(path, &u, &size, why);
 	if (fd < 0)
 		return -EINVAL;
-	snprintf(out->name, sizeof(out->name), "%s", u->name);
-	snprintf(out->version, sizeof(out->version), "%s", u->version);
-	snprintf(out->description, sizeof(out->description), "%s", u->description);
-	out->size = u->total;
-	out->note = ui_tr(NOTE);
+	describe(u, out);
 	free(u);
 	close(fd);
 	return 0;
+}
+
+static int check_ram(struct ui_upload *upload, struct upd89 *u, const char **why) {
+	int ret = check(
+	        &(struct upd89_source){
+	                .read = read_ram, .inflate = fw89_inflate, .ctx = upload, .size = upload->size},
+	        u, upload->unpacked ? upload : NULL);
+	if (ret)
+		*why = reason(ret);
+	return ret;
+}
+
+static int store_upload(
+        const struct fw89_download_buffer *ram, struct ui_upload *upload, const char **why) {
+	if (!ram->data || !ram->size || ram->size > UPDATER_RAM_LIMIT || ((uintptr_t)ram->data & 31u) ||
+	        ram->capacity < updater_ram_span(ram->size) + UPDATER_RAM_RESERVE) {
+		*why = ui_tr("update.no_memory");
+		return -ENOMEM;
+	}
+	*upload = (struct ui_upload){.data = ram->data, .size = ram->size};
+	return 0;
+}
+
+int fw89_update_read_ram(
+        const struct fw89_download_buffer *ram, struct fw89_update_info *out, const char **why) {
+	struct ui_upload upload;
+	int ret = store_upload(ram, &upload, why);
+	if (ret)
+		return ret;
+	struct upd89 *u = malloc(sizeof(*u));
+	if (!u) {
+		*why = ui_tr("update.no_memory");
+		return -ENOMEM;
+	}
+	ret = check_ram(&upload, u, why);
+	if (!ret)
+		describe(u, out);
+	free(u);
+	return ret;
 }
 
 /* --- The updater's screen ------------------------------------------------------------------- */
@@ -462,12 +517,9 @@ static int install(const char *path, struct ui_upload *upload, const char **why)
 			goto out;
 		size = upload->size;
 		ram = upload->data + updater_ram_span(size);
-		ret = check(&(struct upd89_source){.read = read_ram, .inflate = fw89_inflate,
-		        .ctx = upload, .size = size}, u, upload->unpacked ? upload : NULL);
-		if (ret) {
-			*why = reason(ret);
+		ret = check_ram(upload, u, why);
+		if (ret)
 			goto out;
-		}
 		where->nruns = 0;
 	} else {
 		up.fd = open_update(path, &u, &size, why);
@@ -524,6 +576,12 @@ out:
 
 int fw89_update_install(const char *path, const char **why) {
 	return install(path, NULL, why);
+}
+
+int fw89_update_install_ram(const struct fw89_download_buffer *ram, const char **why) {
+	struct ui_upload upload;
+	int ret = store_upload(ram, &upload, why);
+	return ret ? ret : install(NULL, &upload, why);
 }
 
 int ui_update_install_ram(struct ui_upload *upload, const char **why) {

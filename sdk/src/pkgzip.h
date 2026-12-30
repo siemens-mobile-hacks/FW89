@@ -13,6 +13,7 @@
 #include <sys/types.h>
 
 #define PKG_MAX        (8u << 20)
+#define PKG_RAM_RESERVE (512u << 10) /* leave free for the system, TLS and UI */
 #define PKG_MEMBER_MAX 95 /* bytes of a name in a .pkg89, as fw89pkg.py has it */
 
 struct zip {
@@ -63,3 +64,8 @@ int zip_read_all(const struct zip *z, struct zip_data **out, char bad[PKG_MEMBER
 /* The same check without keeping any of it. */
 int zip_check_all(const struct zip *z, char bad[PKG_MEMBER_MAX + 1]);
 void zip_free_all(const struct zip *z, struct zip_data *all);
+
+/* Before a flash install from RAM, check workspace for expansion and linking.
+ * A collection only needs room for one package at a time. */
+int zip_check_room(const struct zip *z, size_t available, size_t largest);
+bool zip_is_package(const char *name);

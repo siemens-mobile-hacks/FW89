@@ -22,3 +22,10 @@ int fw89_update_read(const char *path, struct fw89_update_info *out, const char 
  * if that can't start: a negative errno with the reason for the user in WHY; or 0 and FW89 is about
  * to end. Nothing stops it then. */
 int fw89_update_install(const char *path, const char **why);
+
+/* Verified .upd89 download with updater space reserved by fw89_download_begin_ram.
+ * Only a successful install takes ownership of its data. */
+struct fw89_download_buffer;
+int fw89_update_read_ram(
+        const struct fw89_download_buffer *ram, struct fw89_update_info *out, const char **why);
+int fw89_update_install_ram(const struct fw89_download_buffer *ram, const char **why);

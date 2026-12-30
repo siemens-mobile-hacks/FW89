@@ -54,6 +54,7 @@
 #include <fw89/fs.h>
 #include <fw89/program.h>
 #include <fw89/timer.h>
+#include <fw89/system/download.h>
 #include <fw89/system/store.h>
 #include <fw89/version.h>
 
@@ -1197,13 +1198,10 @@ static struct appstore_env store_env(void) {
 	        .erasing = known_erasing};
 }
 
-/* What a package in memory leaves free for everything else. */
-#define RAM_RESERVE (512u << 10)
-
 static uint32_t ram_grab(void *ctx, uint32_t size) {
 	(void)ctx;
 	struct mallinfo mi = mallinfo();
-	if (size > (size_t)mi.fordblks || (size_t)mi.fordblks - size < RAM_RESERVE)
+	if (size > (size_t)mi.fordblks || (size_t)mi.fordblks - size < PKG_RAM_RESERVE)
 		return 0;
 	return (uint32_t)(uintptr_t)memalign(APPSTORE_PAGE, size);
 }
@@ -1682,6 +1680,7 @@ static struct {
 	bool started; /* not yet collected */
 	atomic_bool ended;
 	int kind, ret;
+	struct fw89_download_buffer ram;
 	char arg[512], name[APPSTORE_NAME_MAX + 1], why[160]; /* arg: as long as Files' paths */
 } g_job;
 
@@ -1761,10 +1760,6 @@ static bool is_share(const char *name) {
 /* What a member of a .pkg89 is; a resource can have any name. */
 static bool is_module(const char *name) {
 	return is_module_file(name) && !is_share(name);
-}
-
-static bool is_bundled(const char *name) {
-	return ends_with(name, ".pkg89") && !is_share(name);
 }
 
 /* A .pkg89's share/ files, for appstore_install_resources. */
@@ -1852,7 +1847,7 @@ static int zip_look(const struct zip *z, struct installing *in, unsigned *nfiles
 			return -EINVAL;
 		}
 		*nfiles += is_share(m.name);
-		if (is_bundled(m.name))
+		if (zip_is_package(m.name))
 			*packed += m.usize;
 	}
 	return 0;
@@ -1875,7 +1870,7 @@ static int install_zip(const struct zip *z, bool inner, struct installing *in) {
 		for (uint32_t i = 0, at = 0; !ret && packed && i < z->count; i++) {
 			struct zip_member m;
 			ret = zip_next(z, &at, &m);
-			if (!ret && is_bundled(m.name))
+			if (!ret && zip_is_package(m.name))
 				stem(m.name, coming[ncoming++], sizeof(coming[0]));
 		}
 		if (!ret && !packed)
@@ -1903,7 +1898,7 @@ static int install_zip(const struct zip *z, bool inner, struct installing *in) {
 			d = all[i];
 			all[i].mem = NULL;
 		} else if (!ret) {
-			if (packed && is_bundled(m.name)) {
+			if (packed && zip_is_package(m.name)) {
 				step_to(-1);
 				progress_part(m.usize);
 				step_to(ST_READ);
@@ -1924,7 +1919,7 @@ static int install_zip(const struct zip *z, bool inner, struct installing *in) {
 		uint8_t *mem = d.mem;
 		const char *name = m.name;
 		uint32_t size = m.usize;
-		if (packed && is_bundled(name)) {
+		if (packed && zip_is_package(name)) {
 			struct installing *sub = calloc(1, sizeof(*sub));
 			struct zip one;
 			ret = !sub ? -ENOMEM : zip_open(&one, data, size) ? 0 : -ENOEXEC;
@@ -2041,12 +2036,20 @@ static int source_open(const struct source *src, const char *name, struct zip *z
 	return ret;
 }
 
-static int install_pkg(const char *path, char *why, size_t len) {
+static int install_pkg(
+        const char *path, const struct fw89_download_buffer *ram, char *why, size_t len) {
 	struct installing in = {.to = &g_s};
 	stem(path, in.bundle, sizeof(in.bundle));
 	struct source src = {.path = path};
 	struct zip z;
-	int ret = source_open(&src, NULL, &z);
+	int ret =
+	        ram ? (zip_open(&z, ram->data, ram->size) ? 0 : -ENOEXEC) : source_open(&src, NULL, &z);
+	if (!ret && ram) {
+		struct mallinfo mi = mallinfo();
+		size_t avail = mi.fordblks;
+		ret = zip_check_room(
+		        &z, avail > PKG_RAM_RESERVE ? avail - PKG_RAM_RESERVE : 0, mi.mxordblk);
+	}
 	if (!ret && z.len > PKG_MAX) {
 		ret = -ENOEXEC;
 	} else if (!ret) {
@@ -2068,14 +2071,15 @@ static int install_pkg(const char *path, char *why, size_t len) {
 	return outcome(ret, name, in.msg, why, len);
 }
 
-int fw89_store_install(const char *path, char *why, size_t len) {
+static int install(
+        const char *path, const struct fw89_download_buffer *ram, char *why, size_t len) {
 	lock();
 	int ret;
 	char name[APPSTORE_NAME_MAX + 1];
 	if (refuse_writes(why, len)) {
 		ret = -EBUSY;
 	} else if (ends_with(path, ".pkg89")) {
-		ret = install_pkg(path, why, len);
+		ret = install_pkg(path, ram, why, len);
 	} else {
 		size_t flen;
 		int err = 0;
@@ -2096,6 +2100,10 @@ int fw89_store_install(const char *path, char *why, size_t len) {
 	step_to(-1);
 	unlock();
 	return ret;
+}
+
+int fw89_store_install(const char *path, char *why, size_t len) {
+	return install(path, NULL, why, len);
 }
 
 /* ARG names a package ("NAME.pkg89", or a bare NAME that a package has) or else a module. */
@@ -2680,7 +2688,7 @@ int fw89_store_members(const char *path, struct fw89_store_member **out) {
 		struct zip_member e;
 		struct fw89_store_member m = {0};
 		ret = zip_next(&z, &at, &e);
-		if (ret || e.method || !is_bundled(e.name) ||
+		if (ret || e.method || !zip_is_package(e.name) ||
 		        !pkg_file_info(z.fd, e.at, m.title, sizeof(m.title)))
 			continue;
 		stem(e.name, m.name, sizeof(m.name));
@@ -2748,7 +2756,7 @@ static bool zip_has(const struct zip *z, const char *want, bool inner) {
 			break;
 		if (is_module(m.name)) {
 			found = !strcmp(bare_name(m.name, buf, sizeof(buf)), want);
-		} else if (!inner && is_bundled(m.name) && !zip_read(z, &m, &d)) {
+		} else if (!inner && zip_is_package(m.name) && !zip_read(z, &m, &d)) {
 			found = zip_open(&one, d.data, m.usize) && zip_has(&one, want, true);
 			free(d.mem);
 		}
@@ -2800,6 +2808,10 @@ static bool job_targets(const char *name) {
 			close_add(u[i]->name, strlen(u[i]->name));
 		unlock();
 	} else if (g_job.kind == FW89_STORE_JOB_INSTALL) {
+		if (g_job.ram.data) {
+			struct zip z;
+			return zip_open(&z, g_job.ram.data, g_job.ram.size) && zip_has(&z, name, false);
+		}
 		return install_has(g_job.arg, name);
 	}
 	for (unsigned i = 0; i < g_close.n; i++)
@@ -3069,7 +3081,8 @@ static void close_now(void) {
 	atomic_store(&g_close.phase, 2);
 }
 
-static int job_start(int kind, const char *arg, const char *caller);
+static int job_start(
+        int kind, const char *arg, const char *caller, const struct fw89_download_buffer *ram);
 
 /* Beside the SDK's FW89_STORE_JOB_*: sdk_store_evacuate(). */
 #define JOB_EVACUATE (-1)
@@ -3106,7 +3119,7 @@ int sdk_store_evacuate(uint32_t limit) {
 	if (atomic_load(&g_job_running))
 		return -EBUSY;
 	g_limit = limit;
-	return job_start(JOB_EVACUATE, "", "");
+	return job_start(JOB_EVACUATE, "", "", NULL);
 }
 
 static int job_work(char *why, size_t len) {
@@ -3123,14 +3136,18 @@ static int job_work(char *why, size_t len) {
 		return ret;
 	if (g_job.kind == JOB_EVACUATE)
 		return evacuate_job(why, len);
-	return remove ? uninstall(g_job.arg, g_job.kind == FW89_STORE_JOB_UNINSTALL_USERS, why, len)
-	     : g_job.kind == FW89_STORE_JOB_RELINK ? relink_job(why, len)
-	                                           : fw89_store_install(g_job.arg, why, len);
+	if (remove)
+		return uninstall(g_job.arg, g_job.kind == FW89_STORE_JOB_UNINSTALL_USERS, why, len);
+	if (g_job.kind == FW89_STORE_JOB_RELINK)
+		return relink_job(why, len);
+	return install(g_job.arg, g_job.ram.data ? &g_job.ram : NULL, why, len);
 }
 
 static void *job_main(void *arg) {
 	(void)arg;
 	g_job.ret = job_work(g_job.why, sizeof(g_job.why));
+	free(g_job.ram.data);
+	g_job.ram = (struct fw89_download_buffer){0};
 	if (g_job.kind != FW89_STORE_JOB_RUN)
 		known_save();
 	g_keep[0] = 0;
@@ -3139,7 +3156,8 @@ static void *job_main(void *arg) {
 	return NULL;
 }
 
-static int job_start(int kind, const char *arg, const char *caller) {
+static int job_start(
+        int kind, const char *arg, const char *caller, const struct fw89_download_buffer *ram) {
 	if (atomic_load(&g_job_running))
 		return -EBUSY;
 	if (strlen(arg) >= sizeof(g_job.arg))
@@ -3149,6 +3167,7 @@ static int job_start(int kind, const char *arg, const char *caller) {
 	g_job.started = false;
 	snprintf(g_keep, sizeof(g_keep), "%s", caller);
 	g_job.kind = kind;
+	g_job.ram = ram ? *ram : (struct fw89_download_buffer){0};
 	g_job.ret = 0;
 	g_job.why[0] = 0;
 	g_close.nclosed = 0;
@@ -3181,6 +3200,7 @@ static int job_start(int kind, const char *arg, const char *caller) {
 	int ret = pthread_create(&g_job.thread, &attr, job_main, NULL);
 	pthread_attr_destroy(&attr);
 	if (ret) {
+		g_job.ram = (struct fw89_download_buffer){0};
 		atomic_store(&g_job_running, false);
 		return -ret;
 	}
@@ -3538,8 +3558,9 @@ const char *fw89_store_ran(int *kind) {
 	return "";
 }
 
-static int job_start(int kind, const char *arg, const char *caller) {
-	(void)kind, (void)arg, (void)caller;
+static int job_start(
+        int kind, const char *arg, const char *caller, const struct fw89_download_buffer *ram) {
+	(void)kind, (void)arg, (void)caller, (void)ram;
 	return -ENODEV;
 }
 
@@ -3599,7 +3620,7 @@ int store_relink_prepare(void) {
 #endif
 
 int fw89_store_job_start(int kind, const char *arg) {
-	return job_start(kind, arg, "");
+	return job_start(kind, arg, "", NULL);
 }
 
 /* --- A job with a progress dialog -------------------------------------------------------------- */
@@ -3664,8 +3685,9 @@ static void run_poll(void *ctx) {
 		fw89_toast(said, FW89_ICON_CHECK);
 }
 
-int fw89_store_run(fw89_screen *s, int kind, const char *arg,
-        void (*done)(fw89_screen *s, int ret, const char *why)) {
+static int store_run(fw89_screen *s, int kind, const char *arg,
+        void (*done)(fw89_screen *s, int ret, const char *why),
+        const struct fw89_download_buffer *ram) {
 	char why[160], name[48];
 	unsigned pct;
 	fw89_app *app = s ? fw89_screen_app(s) : NULL;
@@ -3681,7 +3703,7 @@ int fw89_store_run(fw89_screen *s, int kind, const char *arg,
 	}
 	/* Not the app's timer: the job is collected even if the app ends meanwhile. */
 	fw89_timer *poll = g_run.poll ? NULL : fw89_timer_start(NULL, 100, true, run_poll, NULL);
-	int ret = g_run.poll ? -EBUSY : !poll ? -ENOMEM : job_start(kind, arg, caller);
+	int ret = g_run.poll ? -EBUSY : !poll ? -ENOMEM : job_start(kind, arg, caller, ram);
 	if (ret) {
 		if (poll)
 			fw89_timer_stop(poll);
@@ -3706,6 +3728,33 @@ int fw89_store_run(fw89_screen *s, int kind, const char *arg,
 	return 0;
 }
 
+int fw89_store_run(fw89_screen *s, int kind, const char *arg,
+        void (*done)(fw89_screen *s, int ret, const char *why)) {
+	return store_run(s, kind, arg, done, NULL);
+}
+
+static int install_download(fw89_screen *s, const char *path, const char *title,
+        const struct fw89_download_buffer *ram) {
+	int ret = store_run(s, FW89_STORE_JOB_INSTALL, path, NULL, ram);
+	if (!ret) {
+		char buf[sizeof(g_run.name)];
+		snprintf(g_run.name, sizeof(g_run.name), "%s",
+		        bare_name(fw89_path_name(path), buf, sizeof(buf)));
+		snprintf(g_run.title, sizeof(g_run.title), "%s", title);
+		if (s)
+			fw89_progress_update(s, title, "", 0, NULL);
+	}
+	return ret;
+}
+
+int fw89_store_install_ram(
+        fw89_screen *s, const struct fw89_download_buffer *ram, const char *title) {
+	if (!ram->data || !ram->size || ram->size > PKG_MAX || ram->size > ram->capacity)
+		return -EINVAL;
+	/* Same fallback bundle name as a temporary file for packages without a manifest. */
+	return install_download(s, STORE_PACKAGE, title, ram);
+}
+
 int fw89_store_install_temporary(fw89_screen *s, const char *path) {
 	char *copy = strdup(path);
 	if (!copy)
@@ -3713,18 +3762,11 @@ int fw89_store_install_temporary(fw89_screen *s, const char *path) {
 	char title[sizeof(g_run.title)];
 	if (fw89_store_title(path, title, sizeof(title)))
 		snprintf(title, sizeof(title), "%s", fw89_tr("store.package"));
-	int ret = fw89_store_run(s, FW89_STORE_JOB_INSTALL, path, NULL);
+	int ret = install_download(s, path, title, NULL);
 	if (ret)
 		free(copy);
 	else
 		g_run.temporary = copy;
-	if (!ret) {
-		char buf[sizeof(g_run.name)];
-		snprintf(g_run.name, sizeof(g_run.name), "%s", bare_name(fw89_path_name(path), buf, sizeof(buf)));
-		snprintf(g_run.title, sizeof(g_run.title), "%s", title);
-		if (s)
-			fw89_progress_update(s, title, "", 0, NULL);
-	}
 	return ret;
 }
 

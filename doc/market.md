@@ -50,14 +50,27 @@ Once the server has received the body, cancelling cannot recall it.
 - **Download only** keeps a file in Downloads with its name, version and a
   digest prefix. Open it later in Files. Saving again to the same destination
   shows where the file is. The store never deletes that copy.
-- **Install** downloads a temporary copy, checks it and asks
-  before installing. Cancel removes that copy. The [package installer](apps-store.md)
-  removes its temporary copy when its job finishes, even if the store closed.
-- A [firmware update](updates.md) needs its source across shutdown. The store
-  hands the file to the phone's updater. The next boot removes the staging
-  file when its volume mounts.
+- **Install** uses a temporary file on disk. The store checks it and asks
+  before installing. Cancel removes the file. The [package installer](apps-store.md)
+  removes it when its job finishes, even if the store closed. For a
+  [firmware update](updates.md), the updater needs the file across shutdown.
+  The next boot removes it when its volume mounts.
+- **Install from RAM** downloads an app, matching bundle or system update
+  directly into memory. It asks for the same confirmation and installs to
+  flash as usual. Cancelling releases the buffer. This option never creates
+  a download file or falls back to disk.
 
-The phone tries the mounted memory card first, then internal storage if
+Before requesting the archive, the store checks both free heap and the
+largest free block and allocates the full download. It leaves 512 KiB for
+the system, TLS and UI. Firmware also reserves space next to the archive
+for the updater's request and screens, with the same [limits as ADB](updates.md#ram-uploads-over-adb).
+For packages, the store initially budgets another archive's worth of RAM.
+Before writing flash, it checks the ZIP directory against the remaining heap
+for the expanded members and the largest estimated linked module or set
+of shared files. A bundle needs workspace for one package at a time.
+If there isn't enough RAM, close other apps or choose **Install**.
+
+For disk downloads the phone tries the mounted memory card first, then internal storage if
 space or access prevents starting there. A transfer interrupted after it
 starts must be retried. The names .fw89-install.pkg89, .fw89-install.upd89
 and .fw89-preview.png plus .fw89-transfer.part in Downloads are reserved.
@@ -90,8 +103,8 @@ below are relative to the configured store's base URL, with any prefix preserved
 - JSON responses must fit the client's 64 KiB buffer. The client
   reads up to eight screenshot links per entry. Archive and image requests
   use `/files/<sha256>.<extension>`. They require a fixed Content-Length.
-  The worker streams the response to disk and checks SHA-256 before the
-  file becomes visible under its final name. The digest is supplied by the
+  The worker streams the response to disk or the reserved RAM buffer.
+  It checks SHA-256 before renaming the file or handing over the buffer. The digest is supplied by the
   same HTTPS service as the file.
 
 ## The HTTP client (`apps/market/fetch.c`)
@@ -163,7 +176,7 @@ Images print `fetch: timeline dns <ms> connect <ms> tls <ms> request <ms> answer
   certificate text (a self-signed, expired, SHA-1, RSA-1024 one for another host: the
   reasons cut to fit, the bracket closed); the SDK's calls
   alone. `TEST_VERBOSE=1` prints each GET's result.
-- `test_catalog` and `test_download` in the same folder: the catalog's answers and the downloads.
+- `test_catalog` and `test_download` in the same folder: the catalog's answers, disk downloads, RAM limits, cancellation and verification.
 - The HTTPS test also opens the ZIP received from the client and checks the contents
   against a synthetic log larger than the response buffer.
 - **Emulator:** `emu_test market` (`test/emu/market_test.py`) walks the Store offline,

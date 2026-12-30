@@ -2,6 +2,12 @@
 #pragma once
 #include <stdbool.h>
 #include <stddef.h>
+#include <stdint.h>
+
+struct fw89_download_buffer {
+	uint8_t *data;
+	unsigned size, capacity; /* firmware reserves space after the archive for the updater */
+};
 
 #define DOWNLOAD_PATH 160
 #define STORE_PART    "/Downloads/.fw89-transfer.part"
@@ -13,6 +19,10 @@
    On EEXIST, path identifies the existing destination. */
 void *fw89_download_begin(
         bool card, const char *name, unsigned size, const char *sha, char path[DOWNLOAD_PATH]);
+/* Reserves the entire transfer before starting. No filesystem access or fallback. */
+void *fw89_download_begin_ram(bool firmware, unsigned size, const char *sha);
 int fw89_download_write(void *ctx, const char *data, size_t len);
 void fw89_download_abort(void *ctx);
-int fw89_download_finish(void *ctx);
+/* On RAM success the caller owns ram->data (free it or pass it to the installer).
+ * Disk downloads accept NULL for ram. Failure and abort release all storage. */
+int fw89_download_finish(void *ctx, struct fw89_download_buffer *ram);
