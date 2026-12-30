@@ -1575,9 +1575,9 @@ check_layouts() {
 	for what in "${!JOB_STATUS[@]}"; do
 		[ "${JOB_STATUS[$what]}" -eq 0 ] || continue
 		case $what in
-			build\ e[l7]1\ firmware) image=sgold2-240x320 ;;
-			build\ s[76][58]\ firmware) image=sgold2-132x176 ;;
-			build\ s6[56]\ full) image=sgold ;;
+			"build el71 firmware"|"build e71 firmware") image=sgold2-240x320 ;;
+			"build s75 firmware"|"build s68 firmware"|"build c81 firmware") image=sgold2-132x176 ;;
+			"build "*" full") image=sgold ;;
 			*) continue ;;
 		esac
 		made[build/$image]=1
