@@ -349,6 +349,13 @@ static void ring_halt(struct service *s) {
 		s->pc.out->local(s->pc.out_ctx, false);
 }
 
+static void interrupt_message(struct service *s) {
+	if (s->ring.on) {
+		ring_halt(s);
+		s->ring.paused = false;
+	}
+}
+
 static bool wireless(const struct service *s) {
 	return s->pc.out->preferred_rate && s->pc.out->preferred_rate();
 }
@@ -548,8 +555,9 @@ static int handle(struct service *s, const struct bus_msg *req, size_t size,
 				/* A message's tone gives way to what the user starts. */
 				if (s->ring.loops < 0)
 					return -EBUSY;
-				ring_halt(s);
-				s->ring.paused = false;
+				/* A timed-out feed or capture may have lost its claim. */
+				if (req->h.type != AUDIOD_REQ_FEED && req->h.type != AUDIOD_REQ_CAPTURE)
+					interrupt_message(s);
 				break;
 			case AUDIOD_REQ_PAUSE:
 			case AUDIOD_REQ_STOP:
@@ -700,6 +708,7 @@ static int handle(struct service *s, const struct bus_msg *req, size_t size,
 			struct audiod_feed *feed = audiod_claim_feed(m->u.feed.feed);
 			if (!feed)
 				return -ECANCELED;
+			interrupt_message(s);
 			int r = player_open_feed(s->pl, feed, m->u.feed.start_ms, m->u.feed.play != 0);
 			audiod_feed_unref(feed);
 			player_status(s->pl, reply);
@@ -714,6 +723,7 @@ static int handle(struct service *s, const struct bus_msg *req, size_t size,
 			if (req->h.type == AUDIOD_REQ_CAPTURE_STOP) {
 				player_capture_stop(s->pl, c);
 			} else {
+				interrupt_message(s);
 				if (!audiod_monitor_mix())
 					player_stop(s->pl);
 				err = player_capture(s->pl, c);

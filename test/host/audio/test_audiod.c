@@ -3350,6 +3350,21 @@ static void test_ring(void) {
 		CHECK(ev.h.type != AUDIOD_EVT_TRACK && ev.h.type != AUDIOD_EVT_END &&
 		        ev.h.type != AUDIOD_EVT_ERROR);
 
+	/* A timed-out request cannot interrupt the message tone or lose the playback resume. */
+	CHECK_INT(audiod_client_ring(ui, NULL, AUDIOD_RING_PING, 10, 20, 0, CALL_MS), 0);
+	struct audiod_capture *capture = audiod_capture_create(8000, 4);
+	struct audiod_msg request = {.u.capture.capture = (uintptr_t)capture};
+	__atomic_store_n(&hold_service, true, __ATOMIC_SEQ_CST);
+	CHECK(audiod_client_call(ui, AUDIOD_REQ_CAPTURE, &request, sizeof(request.u.capture), NULL, 50) < 0);
+	WAIT_UNTIL(__atomic_load_n(&service_held, __ATOMIC_SEQ_CST));
+	audiod_capture_unref(capture);
+	__atomic_store_n(&hold_service, false, __ATOMIC_SEQ_CST);
+	CHECK(status(ui).state == AUDIOD_PAUSED);
+	CHECK_INT(call(ui, AUDIOD_REQ_BEEP, &(struct audiod_msg){.u.value = AUDIOD_BEEP_KEY},
+	        sizeof(request.u.value), NULL), -EBUSY);
+	ring_off(ui, AUDIOD_RING_RESUME);
+	CHECK(status(ui).state == AUDIOD_PLAYING);
+
 	/* A file that isn't one, or is gone: the tone. A finite one resumes by itself. */
 	CHECK_INT(audiod_client_ring(ui, "/nonexistent.mp3", AUDIOD_RING_PING, 10, 1, 0, CALL_MS), 0);
 	CHECK(status(ui).state == AUDIOD_PAUSED);
