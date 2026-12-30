@@ -245,6 +245,16 @@ EOF
 					self.assertTrue(any(c.startswith(f'test/emu/sgold_frames.py --no-build --phone {phone} ')
 					                    for c in commands), commands)
 
+	def test_sgold_frames_need_only_the_selected_phone(self):
+		self.build_tools()
+		for boards, flashes in [('c65', 'c65'), ('s66 c65', 'c65'), ('s66 c65', 's66 c65')]:
+			with self.subTest(boards=boards, flashes=flashes):
+				status, out, commands = self.run_emu(boards, 'sgold-frames-c65', flashes=flashes)
+				self.assertEqual(status, 0, out)
+				tests = [c for c in commands if c.startswith('test/emu/sgold_frames.py ')]
+				self.assertEqual(len(tests), 1, commands)
+				self.assertIn('--board c65', tests[0])
+
 	def test_sgold_bare_image(self):
 		"""Built once, for the other phones too when the S66 has no fullflash."""
 		for flashes in ('s75', 's66 s75'):

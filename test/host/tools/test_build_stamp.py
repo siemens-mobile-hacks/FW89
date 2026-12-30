@@ -88,6 +88,27 @@ class Stamp(unittest.TestCase):
                 seen.add(key)
         self.assertNotEqual(self.inputs('x'), self.inputs('y'))
 
+    def test_routing_dump_search(self):
+        first = self.root.parent / 'stocks'
+        second = self.root.parent / 'other'
+        first.mkdir()
+        for folders, dump in [([first], first / 'nested/c65.bin'),
+                              ([first, second], second / 'c65.bin')]:
+            with self.subTest(dump=dump):
+                dump.parent.mkdir()
+                with dump.open('wb') as f:
+                    f.seek(0x210)
+                    f.write(b'C65\0')
+                    f.truncate(32 << 20)
+                os.environ['FW89_SGOLD_DUMPS'] = os.pathsep.join(map(str, folders))
+                key = self.inputs()
+                date = dump.stat().st_mtime_ns
+                with dump.open('r+b') as f:
+                    f.write(b'x')
+                os.utime(dump, ns=(date, date))
+                self.assertNotEqual(key, self.inputs())
+                dump.unlink()
+
     def test_second_edit(self):
         """An edited file that is edited again: git reports the same state for both."""
         (self.root / 'a.c').write_text('two')

@@ -66,7 +66,13 @@ def _environment():
     result = {}
     for name, value in sorted(os.environ.items()):
         if name in OTHER_VARIABLES or name.startswith('FW89_') and not name.startswith(NOT_INPUTS):
-            if value and os.path.isdir(value):
+            if name == 'FW89_SGOLD_DUMPS' and value:
+                # Match the generators' recursive search, directory order and per-phone overrides.
+                # Explicit fullflashes already contribute their contents under their own names.
+                from sgold.routes import dumps
+                result[name] = [(phone, _file(path)) for phone, path in dumps().items()
+                                if not os.environ.get('FW89_FULLFLASH_' + phone.upper())]
+            elif value and os.path.isdir(value):
                 # May hold many gigabytes: a new date is enough to build again.
                 result[name] = sorted([p.name, p.stat().st_size, p.stat().st_mtime_ns] for p in Path(value).iterdir())
             else:

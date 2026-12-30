@@ -83,14 +83,15 @@ def check(trace, phone):
 
 def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    p.add_argument('--board', choices=['s66'], default='s66')
-    p.add_argument('--phone', default='s66')
+    p.add_argument('--board', choices=FRAME, default='s66')
+    p.add_argument('--phone', choices=FRAME)
     p.add_argument('--base', type=Path)
     p.add_argument('--image', type=Path, default=ROOT / 'build/sgold/fw89-sgold.img')
     p.add_argument('--name', required=True)
     p.add_argument('--no-build', action='store_true')
     p.add_argument('--bench-only', action='store_true', help='print ui-bench\'s figures, check nothing')
     a = p.parse_args()
+    a.phone = a.phone or a.board
     base = a.base or os.environ.get('FW89_FULLFLASH_' + a.phone.upper())
     if not base:
         print(f'skipped: FW89_FULLFLASH_{a.phone.upper()} not set')

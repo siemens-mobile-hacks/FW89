@@ -219,6 +219,20 @@ emu_tests() {
 	if opted sgold-sleep && [[ " $BOARDS " == *" s66 "* ]]; then
 		emu_test sgold-sleep s66 '^(sleep|skipped|PASS|FAIL)' test/emu/sgold_sleep_test.py --no-build
 	fi
+	# DMA frames by panel path. Retain the S66 selection for callers that use it for the
+	# whole family, but prefer the phone under test so it needs only its own dump.
+	local frame_test frame_phone frame_board
+	for frame_test in $SGOLD_FRAME_TESTS; do
+		if opted "$frame_test"; then
+			frame_phone=${frame_test#sgold-frames-}
+			frame_board=$frame_phone
+			if [[ " $BOARDS " != *" $frame_phone "* ]]; then
+				frame_board=s66
+			fi
+			emu_test "$frame_test" "$frame_board" '^(skipped|frames|PASS|FAIL)' \
+				test/emu/sgold_frames.py --no-build --phone "$frame_phone"
+		fi
+	done
 	# Opt in with CHECK_BOARDS="s66 s75 s68" CHECK_TESTS="sgold-bare sgold-nsh sgold-shell".
 	# The memory card behind the display bridge; skipped while the emulator's phones have no slot for it.
 	if opted sgold-card; then
@@ -495,14 +509,6 @@ emu_tests() {
 			emu_test sgold-hang-c6v s66 '^(skipped|hang|PASS|FAIL)' test/emu/sgold_hang.py --no-build --phone c6v
 			emu_test sgold-hang-cx75 s66 '^(skipped|hang|PASS|FAIL)' test/emu/sgold_hang.py --no-build --phone cx75
 		fi
-		# The frames by DMA, one phone for each panel path (doc/hw/sgold-s66-peripherals.md)
-		local frame_test
-		for frame_test in $SGOLD_FRAME_TESTS; do
-			if opted "$frame_test"; then
-				emu_test "$frame_test" s66 '^(skipped|frames|PASS|FAIL)' \
-					test/emu/sgold_frames.py --no-build --phone "${frame_test#sgold-frames-}"
-			fi
-		done
 		if opted sgold-agave; then
 			# Agave from the 8 MiB apps area, with the memory it leaves (doc/browser.md)
 			emu_test sgold-agave s66 '^(ok|skipped|PASS|FAIL)' test/emu/agave_test.py --no-build
