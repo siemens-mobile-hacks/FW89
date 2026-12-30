@@ -12,7 +12,6 @@ key 1
 expect about/about
 key up
 key up
-key up
 shot about
 status charging=1
 shot charging

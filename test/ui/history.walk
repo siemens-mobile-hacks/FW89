@@ -9,7 +9,6 @@ key 1
 expect about/about
 key up
 key up
-key up
 key center
 expect about/battery-history
 key center
