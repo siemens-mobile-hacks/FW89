@@ -21,10 +21,6 @@ void panel_reset(unsigned settle_ms) {
 	hal_msleep(settle_ms + 2);
 }
 
-int panel_write_pixels(const uint16_t *px, size_t n, hal_dif_done_fn done, void *arg) {
-	return hal_dif_write_pixels_async(px, n, done, arg);
-}
-
 static bool initialized;
 static unsigned brightness;
 static struct light_scale scale;
@@ -91,7 +87,7 @@ static int panel_rect(int x1, int y1, int x2, int y2, const uint16_t *px, displa
 	unsigned width = x2 - x1 + 1, height = y2 - y1 + 1;
 	if (ssd1286()) {
 		int ret = panel_ssd1286.set_window(x1, y1, x2, y2);
-		return ret < 0 ? ret : panel_ssd1286.write(px, width * height, done, arg);
+		return ret < 0 ? ret : hal_dif_write_pixels_async(px, width * height, done, arg);
 	}
 	return hal_sgold_display_write_async(x1, y1, width, height, px, done, arg);
 }

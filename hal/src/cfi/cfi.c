@@ -41,7 +41,6 @@
 #define CHUNK_MAX 1024u
 
 static uint32_t g_min_busy_us;
-static volatile uint32_t g_busy_count;
 static volatile int g_busy;
 
 /* The operation that outlasted its time limit (STUCK_POLL), or a write buffer the chip never gave
@@ -460,11 +459,6 @@ HAL_RAMFUNC void hal_cfi_set_min_busy(uint32_t us) {
 	g_min_busy_us = us;
 }
 
-
-HAL_RAMFUNC uint32_t hal_cfi_busy_count(void) {
-	return g_busy_count;
-}
-
 HAL_RAMFUNC int hal_cfi_busy(void) {
 	return g_busy || g_outer;
 }
@@ -564,7 +558,6 @@ HAL_RAMFUNC static void busy_begin(void) {
 	if (!g_outer)
 		g_erase.addr = 0;
 	g_busy = 1;
-	g_busy_count++;
 }
 
 HAL_RAMFUNC static uint32_t query_byte(uint32_t q, uint32_t index) {

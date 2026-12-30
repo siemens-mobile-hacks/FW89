@@ -233,17 +233,6 @@ int hal_i2c_write(uint8_t addr, const uint8_t *data, size_t n) {
 	return ret;
 }
 
-int hal_i2c_read(uint8_t addr, uint8_t *data, size_t n) {
-	if (!initialized)
-		return -EINVAL;
-	if (n == 0)
-		return 0;
-	hal_mutex_lock(&lock);
-	int ret = read_locked(addr, data, n);
-	hal_mutex_unlock(&lock);
-	return ret;
-}
-
 int hal_i2c_read_reg(uint8_t addr, uint8_t reg, uint8_t *data, size_t n) {
 	if (!initialized)
 		return -EINVAL;

@@ -28,8 +28,6 @@ struct panel {
 	int (*set_mode)(const struct panel_mode *mode);
 	/* Window x1..x2, y1..y2 on the upright screen, then the GRAM write command. */
 	int (*set_window)(unsigned int x1, unsigned int y1, unsigned int x2, unsigned int y2);
-	/* Pixels into the window set last. */
-	int (*write)(const uint16_t *px, size_t n, hal_dif_done_fn done, void *arg);
 	int (*sleep)(bool in);
 	/* The stock's reduced power mode for a dark screen: the picture memory stays and can be
 	   written. NULL: the panel stays as it is. */
@@ -93,4 +91,3 @@ const char *el71_panel_name(enum el71_panel_type type);
 
 /* Panel reset: low for 10 ms, then settle_ms after release (bsp lcd_transport). */
 void panel_reset(unsigned int settle_ms);
-int panel_write_pixels(const uint16_t *px, size_t n, hal_dif_done_fn done, void *arg);

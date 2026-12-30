@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: MIT */
 /*
  * The boot's read of the IMEI from the OTP of CS0's flash die (doc/hw/imei.md facts 7, 8 and 13;
- * D38 amended 2026-12-11, the IMEI). Every image runs it once, from hal_boot_ebu() or
+ * D38, the IMEI). Every image runs it once, from hal_boot_ebu() or
  * hal_boot_ebu_ram(), right after hal_boot_flash_id() on the same die. Read-only: in a RAM-boot
  * image tools/ramboot/check_flash_writes.py disassembles it and refuses the image if it stores
  * anything but CFI Query and Read Array, or AMD's unlock cycles leading to the Secured Silicon
@@ -12,8 +12,7 @@
 	.arm
 	.section .ramfunc, "ax", %progbits
 /*
- * The IMEI's 8 bytes from the OTP of the die at base (doc/hw/imei.md facts 7, 8 and 13; D38
- * amended 2026-12-11, the IMEI), with the same caller's conditions as hal_boot_flash_id.
+ * The IMEI's 8 bytes from the OTP of the die at base (doc/hw/imei.md facts 7, 8 and 13; D38, the IMEI), with the same caller's conditions as hal_boot_flash_id.
  *
  * uint64_t hal_boot_flash_otp(uint32_t base, uint32_t amd)
  *   amd 0, an Intel/ST die: CFI Query, PR1's words 0x8A-0x8D, Read Array.

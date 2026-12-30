@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: MIT */
 /*
- * The boot's read-only flash ID probe (doc/ramboot.md, D38 amended 2026-12-10; flash images run
+ * The boot's read-only flash ID probe (doc/ramboot.md, D38; flash images run
  * it too, before the IMEI's OTP read in flash_otp.S): the stock firmware's CFI Query and its ID
  * read for one die (doc/hw/nor-flash.md facts 22-26): Read Identifier then Read Array on an
  * Intel/ST die, AMD's autoselect (two unlock cycles and 0x90) then Reset on an AMD one. These and

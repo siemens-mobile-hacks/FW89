@@ -66,10 +66,6 @@ void panel_reset(unsigned int settle_ms) {
 	hal_msleep(settle_ms);
 }
 
-int panel_write_pixels(const uint16_t *px, size_t n, hal_dif_done_fn done, void *arg) {
-	return hal_dif_write_pixels_async(px, n, done, arg);
-}
-
 static int clear(void) {
 	size_t n = (size_t)PANEL->width * CLEAR_LINES;
 	uint16_t *buf = hal_dma_alloc(n * sizeof(*buf));
@@ -321,12 +317,11 @@ static int flush_locked(int x1, int y1, int x2, int y2, const void *px, enum fmt
 		hal_log(HAL_LOG_INFO, "display: first frame at %lu ms",
 		        (unsigned long)(hal_time_us() / 1000u));
 	}
-	/* Every panel's write is the plain DIF pixel transfer (panel_write_pixels). */
 	if (fmt == FMT_ARGB)
 		return hal_dif_write_argb_async(px, n, flush_done, NULL);
 	if (fmt == FMT_VUY)
 		return hal_dif_write_vuy_async(px, n, flush_done, NULL);
-	return PANEL->write(px, n, flush_done, NULL);
+	return hal_dif_write_pixels_async(px, n, flush_done, NULL);
 }
 
 static int flush_start(int x1, int y1, int x2, int y2, const void *px, enum fmt fmt,
@@ -342,16 +337,6 @@ static int flush_start(int x1, int y1, int x2, int y2, const void *px, enum fmt 
 int display_flush_async(
         int x1, int y1, int x2, int y2, const uint16_t *px, display_done_fn done, void *arg) {
 	return flush_start(x1, y1, x2, y2, px, FMT_RGB565, done, arg);
-}
-
-int display_flush_argb_async(
-        int x1, int y1, int x2, int y2, const uint32_t *px, display_done_fn done, void *arg) {
-	return flush_start(x1, y1, x2, y2, px, FMT_ARGB, done, arg);
-}
-
-int display_flush_vuy_async(
-        int x1, int y1, int x2, int y2, const uint32_t *px, display_done_fn done, void *arg) {
-	return flush_start(x1, y1, x2, y2, px, FMT_VUY, done, arg);
 }
 
 static void blocking_done(int status, void *arg) {

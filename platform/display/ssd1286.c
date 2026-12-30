@@ -139,6 +139,5 @@ const struct panel panel_ssd1286 = {
         .init = ssd_init,
         .set_mode = ssd_set_mode,
         .set_window = ssd_set_window,
-        .write = panel_write_pixels,
         .sleep = ssd_sleep,
 };

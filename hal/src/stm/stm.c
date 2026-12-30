@@ -17,7 +17,7 @@
 
 /* Read from hal_boot_early() on, before .bss is cleared and SDRAM works: SRAM, set by
    hal_stm_init(). */
-static uint64_t offset HAL_SRAM_NOINIT, added HAL_SRAM_NOINIT;
+static uint64_t offset HAL_SRAM_NOINIT;
 volatile uint32_t hal_stm_offset_lo HAL_SRAM_NOINIT;
 
 void hal_stm_init(void) {
@@ -30,17 +30,11 @@ void hal_stm_init(void) {
 	if (was == 1)
 		offset = lo / STM_DIVIDER - ((uint64_t)hi << 32 | lo);
 	hal_stm_offset_lo = (uint32_t)offset;
-	added = 0;
 }
 
 void hal_stm_add_us(uint32_t us) {
 	offset += us;
-	added += us;
 	hal_stm_offset_lo = (uint32_t)offset;
-}
-
-uint64_t hal_stm_added_us(void) {
-	return added;
 }
 
 uint32_t hal_stm_us(void) {

@@ -377,10 +377,6 @@ void hal_pmic_wdt_stop(void) {
 	hal_irq_restore(irq);
 }
 
-bool hal_pmic_wdt_stopped(void) {
-	return stopped;
-}
-
 void hal_pmic_wdt_force_off(bool guarded) {
 	(void)hal_irq_save();
 #ifdef __arm__

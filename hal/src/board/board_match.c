@@ -53,7 +53,7 @@ static bool drivable(const struct hal_boot_flash_id *found) {
 	       found->cmdset == HAL_CFI_CMDSET_AMD;
 }
 
-/* A board names its dies by size: any die FW89 drives fits (D84 amendment 2026-12-16); an exact
+/* A board names its dies by size: any die FW89 drives fits (D84); an exact
  * ID narrows it. The timings follow the dies found (hal_board_flash_timing()). */
 static bool die_matches(const struct hal_boot_flash_id *found, const struct fw89_board_die *want) {
 	if (!want->size_log2)

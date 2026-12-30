@@ -44,7 +44,7 @@ enum hal_boot_flash_basis {
 	HAL_FLASH_BY_ID,        /* the dies' CFI sizes */
 	HAL_FLASH_BY_READS,     /* the IDs gave no answer: samples of the two halves compared */
 };
-/* One die's answer to the read-only ID probe (D38 amended 2026-12-10). */
+/* One die's answer to the read-only ID probe (D38). */
 struct hal_boot_flash_id {
 	uint16_t vendor, device; /* Read Identifier, or AMD's autoselect; 0 for other command sets */
 	uint16_t device2;        /* AMD: autoselect word 0x0E (0x2230 on the S29WS256N); else 0 */

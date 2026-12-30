@@ -129,7 +129,7 @@ static const struct hal_boot_ebu ebu_spansion_pair = {
         .reset_busap = 0x88F21000u,
 };
 
-/* Any other die FW89 drives (D84 amendment 2026-12-16): the probe's timing, write protected. */
+/* Any other die FW89 drives (D84): the probe's timing, write protected. */
 static const struct hal_boot_ebu ebu_async_single = {
         .flash_window = 0xA0000010u,
         .async_buscon = SLOW_BUSCON,

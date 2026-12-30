@@ -73,8 +73,6 @@ bool hal_pmic_wdt_lease(uint32_t us);
 void hal_pmic_wdt_last_lease(uint32_t us);
 /* Stops serving for good: the PMIC switches the phone off after its maximum time. */
 void hal_pmic_wdt_stop(void);
-/* Whether serving has stopped (stopped by hal_pmic_wdt_stop() or a lease ran out). */
-bool hal_pmic_wdt_stopped(void);
 
 /*
  * The stock firmware's switch-off loop (doc/hw/pmic.md facts 10-11, watchdog.md fact 18): with
