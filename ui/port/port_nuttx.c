@@ -126,6 +126,7 @@ static struct {
 #ifdef FW89_DIAGNOSTICS
 	char *reply;
 	bool installing;
+	struct ui_upload *upload;
 #endif
 } cmd = {.mx = PTHREAD_MUTEX_INITIALIZER, .cv = PTHREAD_COND_INITIALIZER};
 static bool started_pending; /* ui_started() waits on cmd.cv until the UI thread took it */
@@ -595,8 +596,8 @@ static int install_command(void) {
 	const char *step;
 	int ret;
 	if (!cmd.installing) {
-		if (!ext || (strcmp(ext, ".pkg89") && strcasecmp(ext, ".upd89")) ||
-		        (strncmp(path, "/data/", 6) && strncmp(path, "/card/", 6)) || strstr(path, "/../")) {
+		if (!cmd.upload && (!ext || (strcmp(ext, ".pkg89") && strcasecmp(ext, ".upd89")) ||
+		        (strncmp(path, "/data/", 6) && strncmp(path, "/card/", 6)) || strstr(path, "/../"))) {
 			snprintf(cmd.reply, REPLY_SIZE, "install: FAIL use /data/ or /card/ FILE.pkg89 or FILE.upd89\n");
 			return 2;
 		}
@@ -604,9 +605,9 @@ static int install_command(void) {
 			snprintf(cmd.reply, REPLY_SIZE, "install: FAIL busy\n");
 			return 1;
 		}
-		if (!strcasecmp(ext, ".upd89")) {
+		if (cmd.upload || !strcasecmp(ext, ".upd89")) {
 			const char *reason;
-			ret = fw89_update_install(path, &reason);
+			ret = cmd.upload ? ui_update_install_ram(cmd.upload, &reason) : fw89_update_install(path, &reason);
 			updating = !ret;
 			snprintf(cmd.reply, REPLY_SIZE, "install: %s%s\n", ret ? "FAIL " : "",
 			        ret ? reason : "update starting");
@@ -631,20 +632,15 @@ static int install_command(void) {
 static struct {
 	bool pending;
 	uint16_t *frame;
-	unsigned key;
+	const struct input_event *event;
 } adb_request;
 static pthread_mutex_t adb_lock = PTHREAD_MUTEX_INITIALIZER;
 
 static void adb_event(void) {
 	if (!adb_request.pending)
 		return;
-	if (adb_request.key) {
-		struct input_event ev = {.key = adb_request.key,
-		        .role = input_core_role(adb_request.key),
-		        .type = INPUT_PRESS};
-		key_in(&ev);
-		ev.type = INPUT_RELEASE;
-		key_in(&ev);
+	if (adb_request.event) {
+		key_in(adb_request.event);
 	} else {
 		// Borrow the frame cache pointer only on the UI thread. Smaller phones create it on demand.
 		uint16_t *old = fc.px;
@@ -662,10 +658,10 @@ static void adb_event(void) {
 	adb_request.pending = false;
 	pthread_cond_broadcast(&cmd.cv);
 }
-static void adb_submit(unsigned key, uint16_t *frame) {
+static void adb_submit(const struct input_event *event, uint16_t *frame) {
 	pthread_mutex_lock(&adb_lock);
 	pthread_mutex_lock(&cmd.mx);
-	adb_request.key = key;
+	adb_request.event = event;
 	adb_request.frame = frame;
 	adb_request.pending = true;
 	ui_port_wake();
@@ -674,28 +670,14 @@ static void adb_submit(unsigned key, uint16_t *frame) {
 	pthread_mutex_unlock(&cmd.mx);
 	pthread_mutex_unlock(&adb_lock);
 }
-int ui_adb_key(const char *name) {
+int ui_adb_wake_fd(void) {
+	return wake_fd[1];
+}
+int ui_adb_event(const struct input_event *event) {
 	if (!cmd.started)
 		return 1;
-	if (!strncmp(name, "KEYCODE_", 8))
-		name += 8;
-	if (!strncmp(name, "DPAD_", 5))
-		name += 5;
-	static const char *const dpad[] = {"UP", "DOWN", "LEFT", "RIGHT", "CENTER"};
-	unsigned code = (unsigned)atoi(name);
-	if (code >= 19 && code <= 23)
-		name = dpad[code - 19];
-	if (!strcmp(name, "BACK") || !strcmp(name, "4"))
-		name = "SOFT_RIGHT";
-	for (unsigned i = 1; i < 30; i++) {
-		unsigned role = input_core_role(i);
-		if (!strcasecmp(input_key_name(i), name) ||
-		        (role && !strcasecmp(input_role_name(role), name))) {
-			adb_submit(i, NULL);
-			return 0;
-		}
-	}
-	return 2;
+	adb_submit(event, NULL);
+	return 0;
 }
 uint16_t *ui_adb_frame(unsigned *w, unsigned *h) {
 	if (!cmd.started)
@@ -704,7 +686,7 @@ uint16_t *ui_adb_frame(unsigned *w, unsigned *h) {
 	*h = UI_SCREEN_H;
 	uint16_t *px = calloc(*w * *h, sizeof *px);
 	if (px)
-		adb_submit(0, px);
+		adb_submit(NULL, px);
 	return px;
 }
 #endif
@@ -982,7 +964,7 @@ void ui_started(void) {
 }
 
 static pthread_mutex_t submit_lock = PTHREAD_MUTEX_INITIALIZER;
-static int submit_command(int argc, char *argv[], char *reply) {
+static int submit_command(int argc, char *argv[], char *reply, struct ui_upload *upload) {
 	if (!cmd.started) {
 		printf("%s: FAIL the UI is not running\n", argv[0]);
 		return -1;
@@ -991,8 +973,10 @@ static int submit_command(int argc, char *argv[], char *reply) {
 	pthread_mutex_lock(&cmd.mx);
 #ifdef FW89_DIAGNOSTICS
 	cmd.reply = reply;
+	cmd.upload = upload;
 #else
 	(void)reply;
+	(void)upload;
 #endif
 	cmd.argc = argc;
 	cmd.argv = argv;
@@ -1006,17 +990,24 @@ static int submit_command(int argc, char *argv[], char *reply) {
 	return ret;
 }
 int ui_command(int argc, char *argv[]) {
-	return submit_command(argc, argv, NULL);
+	return submit_command(argc, argv, NULL, NULL);
 }
 #ifdef FW89_DIAGNOSTICS
-int ui_adb_command(int argc, char *argv[]) {
+static int adb_submit_command(int argc, char *argv[], struct ui_upload *upload) {
 	char *reply = calloc(REPLY_SIZE, 1);
 	if (!reply)
 		return -ENOMEM;
-	int rc = submit_command(argc, argv, reply);
+	int rc = submit_command(argc, argv, reply, upload);
 	fputs(reply, stdout);
 	free(reply);
 	return rc;
+}
+int ui_adb_command(int argc, char *argv[]) {
+	return adb_submit_command(argc, argv, NULL);
+}
+int ui_adb_install(struct ui_upload *upload) {
+	char *args[] = {"install"};
+	return adb_submit_command(1, args, upload);
 }
 #endif
 

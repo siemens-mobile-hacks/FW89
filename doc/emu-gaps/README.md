@@ -10,8 +10,8 @@ problem, with a reproducer.
 - A report is deleted once the emulator in use has the fix. Check that in its source or with the
   reproducer.
 
-The emulator in use is `/workspace/pmb887x-emu-latest` at 4338c1f979 (qemu 0a9c588e71, hwdb 3bac400,
-bsp b41b65b). The chip's modules are in `qemu/hw/ifx/<module>/`, the DMA controller and MCI in
+The emulator in use is `/workspace/pmb887x-emu-latest` at 5ce5b26bc7 (qemu 09e814446e, hwdb 6f8befb,
+bsp 70fe036). The chip's modules are in `qemu/hw/ifx/<module>/`, the DMA controller and MCI in
 `qemu/hw/amba/`, the memory timing in `qemu/hw/ifx/soc/pmb887x/timings/`, the boards in
 `hwdb/board/`. A status "seen in the source" means that the code or board file at that version still
 has the gap; "not rerun" means that nobody has checked it there.
@@ -69,7 +69,6 @@ What can't be tested because of it, and what covers it instead.
 | [s75-burst](2026-12-16-s75-burst.md) | s75 | Code runs although the die's read mode and BUSCON's burst mode disagree |
 | [s66-ebu-con-after-cable-boot](2026-12-13-s66-ebu-con-after-cable-boot.md) | s66 | EBU_CON after the cable boot is 0, on the phone 68 |
 | [s68-flash-second-die](2026-12-10-s68-flash-second-die.md) | s68 | One 64 MiB chip instead of two 32 MiB dies; no repeat above a small chip |
-| [flash-write-keeps-translated-code](2026-12-27-flash-write-keeps-translated-code.md) | all | Code that ran from flash still runs after an erase and a write there |
 | [gptu-chained-timer-overflows](2026-12-26-gptu-chained-timer-overflows.md) | all | A chained GPTU timer costs 100,000 host events a second, so everything that computes is slower |
 | [monitor-io-timestamps](2026-12-29-monitor-io-timestamps.md) | E71, S68 | Consecutive reads in one monitor command can appear with decreasing virtual timestamps |
 | [branch-at-page-end-from-mmio](2026-12-26-branch-at-page-end-from-mmio.md) | all | The emulator aborts on a branch into the last bytes of a page it runs as MMIO |
@@ -200,6 +199,9 @@ Memory-timing mode (`PMB887X_MEMORY_TIMING=1`):
 Fixed in the emulator in use. An older emulator still shows them, and results taken on one may
 depend on them.
 
+- QEMU invalidates translated code when NOR is rewritten (`1b740b0848`). The S66
+  can install a different firmware build over ADB and restart into the new code
+  in the same emulator process.
 - NOR program and erase take their time, suspend works, M18 program regions and BUSCON.WRITE are
   enforced.
 - A register access with the module's CLC off is a data abort (it passed silently).

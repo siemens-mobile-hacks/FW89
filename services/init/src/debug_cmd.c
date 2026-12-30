@@ -1104,7 +1104,7 @@ int adb_command(char *line) {
 	        !strcmp(line, "screencap"))
 		return adb_screenshot();
 	if (!strncmp(line, "input keyevent ", 15))
-		return ui_adb_key(line + 15);
+		return adb_keyevent(line + 15);
 	return dispatch(line, true, true);
 }
 #endif

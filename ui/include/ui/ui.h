@@ -58,9 +58,17 @@ struct ui_clock_moved {
    under transparent cover pixels (0xRRGGBB), for mediad's thumbnails. */
 void ui_cover_sizes(uint16_t sizes[3], uint32_t *bg);
 
+struct ui_upload {
+	uint8_t *data;
+	uint32_t size, unpacked, crc; /* unpacked == 0: .upd89, otherwise raw deflate firmware */
+};
 #ifdef FW89_DIAGNOSTICS
+/* Takes ownership of upload->data on success only. */
+int ui_adb_install(struct ui_upload *upload);
 int ui_adb_command(int argc, char *argv[]);
 void ui_console_capture(char *out, size_t size);
-int ui_adb_key(const char *key);
+struct input_event;
+int ui_adb_wake_fd(void);
+int ui_adb_event(const struct input_event *event);
 uint16_t *ui_adb_frame(unsigned *width, unsigned *height);
 #endif

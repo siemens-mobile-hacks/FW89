@@ -912,6 +912,8 @@ bool ui_power_off(void);
 bool ui_power_restart(void);
 /* POWERD_REQ_UPDATE: 0 if powerd starts it, or a negative errno. */
 int ui_power_update(void);
+struct ui_upload;
+int ui_update_install_ram(struct ui_upload *upload, const char **why);
 /* Asks powerd to turn the screen off now (END held on the idle screen). */
 void ui_power_screen_off(uint32_t delay_ms); /* a key before then cancels it */
 bool ui_has_slider(void);

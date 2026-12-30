@@ -8,7 +8,6 @@
 #include <stdbool.h>
 #include <stdint.h>
 
-#include <hal/keypad.h>
 #include <platform/input.h>
 
 #define INPUT_CORE_HELD   8
@@ -25,7 +24,7 @@ struct input_held {
 
 struct input_core {
 	struct input_timing timing;
-	hal_keypad_keys_t down;
+	uint64_t down;
 	bool end_armed;
 	uint8_t slider;
 	struct input_held held[INPUT_CORE_HELD];
@@ -40,7 +39,7 @@ void input_core_init(
 /* The keys pressed now: press and release events for the difference. */
 /* A single debounced transition from an event-based keypad. */
 void input_core_contact(struct input_core *c, uint8_t key, bool down, uint64_t now_us);
-void input_core_keys(struct input_core *c, hal_keypad_keys_t keys, uint64_t now_us);
+void input_core_keys(struct input_core *c, uint64_t keys, uint64_t now_us);
 /* Repeat and long press events due by now_us. */
 void input_core_tick(struct input_core *c, uint64_t now_us);
 /* When input_core_tick has something to do next, or INPUT_CORE_NEVER. */

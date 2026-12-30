@@ -7,7 +7,8 @@
 #include <platform/input.h>
 
 #include "../lib/check.h"
-#include "input_core.h"
+#include <hal/keypad.h>
+#include <platform/input_core.h>
 
 #define MS(x)  ((uint64_t)(x) * 1000u)
 #define KEY(k) HAL_KEYPAD_KEY(k)

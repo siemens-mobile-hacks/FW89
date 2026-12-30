@@ -92,6 +92,49 @@ def connect(port):
     assert op == b'CNXN' and b'FW89' in data, data
 
 
+def control(port, command):
+    names = command(60, b'shell:input keyevent --list').splitlines()
+    assert len(names) == 29 and b'NUM4' in names and b'PTT' in names, names
+    for key, status in [(b'--longpress NUM5', 0), (b'KEYCODE_DPAD_UP', 0), (b'19junk', 2)]:
+        assert command(61, b'shell,v2,raw:input keyevent ' + key) == struct.pack('<BIB', 3, 1, status)
+    send(port, b'OPEN', 62, 0, b'shell,v2,raw:fw89 adb control\0')
+    op, peer, target, _ = read(port)
+    assert op == b'OKAY' and target == 62
+    buf = bytearray()
+
+    def take(n):
+        while len(buf) < n:
+            op, source, target, data = read(port)
+            assert (op, source, target) == (b'WRTE', peer, 62)
+            assert struct.unpack_from('<BI', data) == (1, len(data) - 5), data[:30]
+            buf.extend(data[5:])
+            send(port, b'OKAY', 62, peer)
+        result = bytes(buf[:n])
+        del buf[:n]
+        return result
+
+    def write(data):
+        send(port, b'WRTE', 62, peer, struct.pack('<BI', 0, len(data)) + data)
+        assert read(port)[:3] == (b'OKAY', peer, 62)
+
+    banner = b'FW89-CONTROL/1 ' + b' '.join(names) + b'\n'
+    assert take(len(banner)) == banner
+    write(b'fra')
+    write(b'me\n')
+    w, h, y, rows = struct.unpack('<4H', take(8))
+    assert w in (132, 240) and h in (176, 320) and y == 0 and rows == h
+    assert any(take(w * h * 2))
+    write(b'down NUM4\nup NUM4\nframe\n')
+    w2, h2, y, rows = struct.unpack('<4H', take(8))
+    assert (w, h) == (w2, h2) and y + rows <= h
+    take(w * rows * 2)
+    write(b'down NUM5\n')
+    send(port, b'CLSE', 62, peer)
+    assert read(port)[0] == b'CLSE'
+    assert b'ui-state:' in command(63, b'shell:fw89 ui-state')
+    print('adb: key names, long press, control stream, full and partial frames passed', flush=True)
+
+
 def internet(port, command):
     before = command(50, b'shell:fw89 net status')
     send(port, b'OPEN', 51, 0, b'shell,v2,raw:fw89 adb internet\0')
@@ -268,6 +311,7 @@ def check(port, screen=False, card=False, install=False):
     assert read(port)[0] == b'CLSE'
     assert b'alive' in command(32, b'shell:echo alive')
     if screen:
+        control(port, command)
         assert command(5, b'shell,v2,raw:input keyevent UP') == b'\x03\x01\0\0\0\0'
 
 
@@ -327,7 +371,9 @@ def main():
             for suffix in ('upd89', 'pkg89', 'bin'):
                 (folder / f'bad.{suffix}').write_bytes(b'bad')
             shutil.copy(ROOT / 'build/sgold/packages/ssh.pkg89', folder)
-            for folder in range(8):
+            # At 208 MHz the listing must still be active after the USB
+            # dialog opens, the serial poll and the Down key release.
+            for folder in range(16):
                 path = tree / str(folder)
                 path.mkdir()
                 for i in range(250):

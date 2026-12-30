@@ -12,7 +12,7 @@
 #include <hal/os.h>
 #include <platform/input.h>
 
-#include "input_core.h"
+#include <platform/input_core.h>
 #ifdef FW89_SK65
 #include <hal/capcom_edge.h>
 #include <hal/sgold.h>
