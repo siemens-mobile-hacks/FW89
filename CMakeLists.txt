@@ -405,16 +405,17 @@ set(slots_link)
 set(slots_deps)
 if(FW89_SLOTS)
 	# Everything else keeps its place too, from one version to the next (doc/image-layout.md).
-	set(layout "${FW89_ROOT}/sdk/layout/${FW89_BOARD}.txt")
+	set(FW89_LAYOUT_DIR "${FW89_ROOT}/sdk/layout" CACHE PATH "Core layout input directory")
+	set(layout "${FW89_LAYOUT_DIR}/${FW89_BOARD}.txt")
 	set(erase_block 0x20000)
 	if(FW89_BOARD STREQUAL "sgold2-240x320")
 		set(erase_block 0x40000)
 	endif()
-	set(slots_deps "${FW89_ROOT}/tools/sdk/slots.py" "${FW89_ROOT}/tools/sdk/layout.py" "${FW89_ROOT}/sdk/slots.txt"
+	set(slots_deps "${FW89_ROOT}/tools/sdk/slots.py" "${FW89_ROOT}/tools/sdk/layout.py"
+		"${FW89_ROOT}/sdk/layout-order.txt" "${FW89_ROOT}/sdk/slots.txt"
 		"${FW89_OUT}/sdk/exports.txt" "${FW89_OUT}/sdk/exports-firmware.txt")
-	if(EXISTS "${layout}")
-		list(APPEND slots_deps "${layout}")
-	endif()
+	file(GLOB layout_input CONFIGURE_DEPENDS "${layout}")
+	list(APPEND slots_deps ${layout_input})
 	set(slots_link "\"${FW89_PYTHON}\" \"${FW89_ROOT}/tools/sdk/slots.py\" link --layout \"${layout}\" --block ${erase_block} --out \"${FW89_OUT}/sdk/slots\" --ldscript \"${FW89_LDSCRIPT}\" --names \"${FW89_OUT}/sdk/exports.txt\" \"${FW89_OUT}/sdk/exports-firmware.txt\" --")
 endif()
 set(CMAKE_C_LINK_EXECUTABLE

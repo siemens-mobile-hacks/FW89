@@ -18,26 +18,32 @@ enum ui_lang ui_lang_get(void) {
 	return lang;
 }
 
-static int find(const char *key) {
-	int lo = 0, hi = UI_STR_COUNT - 1;
+static const char *lookup(const char *key) {
+	/* Each catalog table has its own sorted rows, so an insertion only shifts that table. */
+	int lo = 0, hi = UI_STR_TABLES - 1;
+	while (lo < hi) {
+		int mid = (lo + hi) / 2;
+		const struct ui_str_table *table = &ui_str_tables[mid];
+		if (strcmp(table->rows[table->count - 1].key, key) < 0)
+			lo = mid + 1;
+		else
+			hi = mid;
+	}
+	const struct ui_str_table *table = &ui_str_tables[lo];
+	lo = 0;
+	hi = table->count - 1;
 	while (lo <= hi) {
 		int mid = (lo + hi) / 2;
-		int c = strcmp(ui_str_keys[mid], key);
+		const struct ui_str_row *row = &table->rows[mid];
+		int c = strcmp(row->key, key);
 		if (c == 0)
-			return mid;
+			return row->values[lang] ? row->values[lang] : row->values[UI_LANG_EN];
 		if (c < 0)
 			lo = mid + 1;
 		else
 			hi = mid - 1;
 	}
-	return -1;
-}
-
-static const char *lookup(const char *key) {
-	int i = find(key);
-	if (i < 0)
-		return NULL;
-	return ui_str_values[lang][i] ? ui_str_values[lang][i] : ui_str_values[UI_LANG_EN][i];
+	return NULL;
 }
 
 const char *ui_tr(const char *key) {

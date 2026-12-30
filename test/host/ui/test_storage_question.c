@@ -99,9 +99,10 @@ enum ui_sysmodal ui_sysmodal_get(void) {
 }
 
 const char *ui_tr(const char *key) {
-	for (int i = 0; i < UI_STR_COUNT; i++)
-		if (!strcmp(ui_str_keys[i], key))
-			return ui_str_values[lang][i];
+	for (int t = 0; t < UI_STR_TABLES; t++)
+		for (int i = 0; i < ui_str_tables[t].count; i++)
+			if (!strcmp(ui_str_tables[t].rows[i].key, key))
+				return ui_str_tables[t].rows[i].values[lang];
 	return key;
 }
 

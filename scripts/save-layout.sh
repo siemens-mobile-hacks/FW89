@@ -17,10 +17,15 @@ build_all() {
 	"$python" tools/fw89.py build firmware --parallel "${SAVE_BUILDS:-2}"
 }
 
+if [[ -n "${FW89_LAYOUT_DIR:-}" ]]; then
+	echo "save-layout: unset FW89_LAYOUT_DIR to use the repository layouts" >&2
+	exit 1
+fi
 build_all
 before=$(cksum sdk/slots.txt)
 $python tools/sdk/slots.py assign "${builds[@]/%//sdk/slots/slots.json}"
 # The images have to be linked with the slots the file now has.
 [ "$before" = "$(cksum sdk/slots.txt)" ] || build_all
 $python tools/sdk/layout.py save "${builds[@]}"
+$python tools/sdk/update_cost.py --save "${builds[@]}"
 git status --short sdk/slots.txt sdk/layout

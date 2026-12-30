@@ -787,6 +787,7 @@ def build_fw89(board, fresh, jobs):
     configure = ['cmake', '-S', ROOT, '-B', cmake_dir, '-G', 'Ninja', '--log-level=WARNING',
                  f'-DCMAKE_TOOLCHAIN_FILE={ROOT / "cmake/arm-none-eabi.cmake"}',
                  '-DCMAKE_BUILD_TYPE=Firmware',
+                 f'-DFW89_LAYOUT_DIR={Path(os.getenv("FW89_LAYOUT_DIR") or ROOT / "sdk/layout").resolve()}',
                  f'-DFW89_BOARD={board}', f'-DFW89_OUT={out}', f'-DNUTTX_EXPORT={export}',
                  f'-DNUTTX_HEAD_OBJ={head}', f'-DFW89_LDSCRIPT={ldscript}',
                  f'-DFW89_PYTHON={sys.executable}', f'-DFW89_TELEPHONY={"ON" if has_telephony(cfg) else "OFF"}',

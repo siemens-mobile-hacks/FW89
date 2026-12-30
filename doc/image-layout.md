@@ -13,8 +13,10 @@ would pack them in order, and one longer function would move all that follow and
    linker's shared pool, where a new one would move others: about 65 KB.
 2. A trial link shows which sections the image needs, and how large they are.
 3. Each section gets its place: the one `sdk/layout/<image>.txt` has for it if it still fits, else a new
-   one. New places come first from the free room at the end of the code, so that additions share erase
-   blocks, then from the room of what is gone.
+   one. A growing flash section can extend in place into an adjacent gap. For a new placement,
+   the linker minimizes the number of additional blocks among available holes. It tracks blocks
+   containing the header, removed or outgrown sections, and new placements. It breaks ties in
+   favor of free space at the end. This estimate cannot predict every changed instruction.
 4. The final link puts everything there. The tool compares every address with the plan and deletes the
    ELF if one is wrong.
 
@@ -26,11 +28,21 @@ It takes about 4 s. The build needs no earlier build, only the file in the repos
 **With an empty file or none,** an image is laid out anew: code in flash and in SDRAM is sorted by how often its source
 changed in the last 60 days, what changes most at the end, next to the free room, so that changes and additions
 share erase blocks. `sdk/layout-order.txt` has the number of days for each source; `tools/sdk/layout.py
-order` writes it from the git history. It is read only then, and needs to be written again only before an
-image is laid out anew.
+order` writes it from the git history. Normal links also use that snapshot to give frequently edited functions extra
+space on their next placement. Refresh it before laying out an image anew.
 
-**Texts** are one array for each table of a catalogue (`tools/i18n/gen_strings.py`), so a new text moves
-those of its table alone.
+**Shared string literals.** The compiler collects literals in each object's `.rodata.str1.1`
+or `.rodata.str1.4`. Keeping the section's address alone still lets a shorter label shift the
+pointers to all later labels. The image link records a `pool` line for each literal in eligible
+pools, keyed by the section and a digest of the literal. The offset is relative to the pool.
+It retains surviving literals, puts replacements into holes and adjusts the addends of the
+ARM ABS32 relocations on the link's private copies. It keeps the compiler's order when the
+pool has no record, has unsupported references or cannot fit in its reservation. Pools with
+named symbols or interior pointers are skipped. Saving the first build seeds these records.
+
+**Translations.** Each catalog table has its own sorted array of key and value pointers.
+A small directory points to those arrays. Lookup searches the directory and then the rows.
+Adding a translation no longer shifts the pointer arrays for unrelated tables.
 
 | Area | What | Free room |
 |---|---|---|
@@ -40,7 +52,10 @@ those of its table alone.
 | the fixed slots before `.text` and `.sdram_text` | jumps to the functions that packages call | 32 KiB and 4 KiB for new ones |
 
 - **Room to grow:** a section has 1/24 of its size to spare (at least 4 bytes; 1/64 above 4 KiB).
-- **What outgrows its room moves,** alone, to a new place; its callers are linked to that. There is no
+  Newly placed flash functions with at least eight call sites or whose source filename appears
+  on five or more days in the history snapshot get another 1/12 (12 to 256 bytes, rounded up
+  to four bytes) when space permits. Existing reservations that still fit are left alone.
+- **What cannot grow in place moves,** alone, to a new place; its callers are linked to that. There is no
   jump at the old one.
 - **More than the free room:** the area grows by a block. What follows `.text` in the flash (the copies
   of `.sdram_text` and `.data`, about 300 KB) then moves once.
@@ -97,9 +112,44 @@ functions share cache lines as before. FFmpeg laid out anew decodes H.264 2 to 3
 
 ## Measuring
 
+The save script keeps the last saved build's core images locally in `build/layout-main/`.
+On subsequent saves it compares each image with its predecessor. The build tier of
+`scripts/check.sh` also compares on branches, reading the main worktree's local reference. Set `LAYOUT_RELEASE` to
+a directory containing frozen `fw89-<image>.img` files to compare those too. These binaries
+stay out of git. The first run without a reference only seeds the local copy.
+
 ```sh
-tools/sdk/layout.py diff OLD.img NEW.img [--block 0x40000]
+.venv/bin/python tools/sdk/layout.py diff OLD.img NEW.img --detail
+.venv/bin/python tools/sdk/layout.py diff A.img B.img C.img --alternative X.img Y.img Z.img
 ```
+
+Use the same firmware target throughout. The tool recognizes flat SGOLD images and omits the
+gap between Start and the body. It assumes 128 KiB blocks and 64-byte buffers, or 256 KiB
+and 1 KiB on a 240x320 image. Override the geometry with `--block` and `--buffer`. It models
+`os/updater/plan.h` and `os/updater/main.c` with no retries and blank flash beyond the old
+image. Changed bytes are the raw difference. The updater counts the update's part of every
+touched block as written. Programming includes only the buffers needing a write after any
+erase, including restored data in a partially covered block. With `--detail` a sibling
+`NEW.map` identifies the new sections at the changed offsets. Padding, removed sections and
+unmapped bytes appear as "other".
+
+To evaluate a fresh layout before deciding to switch, replay the same revisions in order in
+a separate worktree. Keep a copy of each regular build for the first series. For the other
+series, start with an empty directory and carry its placements forward after each build.
+For example, for the S75, repeat the build and copies below at each revision, keeping the
+same directory across revisions. Use a directory outside `sdk/layout`.
+
+```sh
+mkdir -p tmp/candidate
+FW89_LAYOUT_DIR="$PWD/tmp/candidate" .venv/bin/python tools/fw89.py build --board s75
+cp build/sgold2-132x176/sdk/slots/layout.txt tmp/candidate/sgold2-132x176.txt
+cp build/sgold2-132x176/fw89-sgold2-132x176.img "tmp/$(git rev-parse --short HEAD).img"
+```
+
+The second diff command compares the two series and includes the initial A-to-X migration
+in the alternative's total. Test a representative sequence after major removals or when
+the usual updates repeatedly touch most blocks. Only adopt a fresh layout if future savings
+justify that migration. Unset `FW89_LAYOUT_DIR` for normal builds and before saving.
 
 Images of 2026-12-25. Without fixed places every update writes every block.
 
