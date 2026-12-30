@@ -42,24 +42,47 @@ static bool plays(const struct fw89_app *a) {
 	return ui_status.playing > 0 && !strcmp(a->def->id, "music");
 }
 
-/* The key hints, above the softkeys: # closes the app in focus, * saves a screenshot of the screen
-   under the switcher. */
-static void hints(lv_obj_t *body, bool kill) {
+static void hint(lv_obj_t *row, const char *key, const char *text, enum ui_color key_c,
+        enum ui_color text_c) {
+	lv_obj_t *k = ui_keycap(row, key, false);
+	if (lv_obj_get_index(k))
+		lv_obj_set_style_margin_left(k, UI_SPACE_S, 0);
+	lv_obj_set_style_border_color(k, ui_color(text_c), 0);
+	lv_obj_set_style_text_color(lv_obj_get_child(k, 0), ui_color(key_c), 0);
+	ui_label(row, UI_T_CAPTION, text_c, text);
+}
+
+/* The key hints: # closes the app in focus, * saves a screenshot of the screen under the switcher.
+   NULL when neither applies. */
+static lv_obj_t *hint_row(
+        lv_obj_t *parent, bool kill, enum ui_color key_c, enum ui_color text_c) {
 	if (!kill && UI_SHELL_ONLY)
-		return;
-	lv_obj_t *h = ui_row(body, UI_SPACE_XS + 1);
-	if (kill) {
-		ui_keycap(h, "#", false);
-		ui_label(h, UI_T_CAPTION, UI_C_TEXT2, ui_tr("ui.switcher_kill"));
-	}
-	if (!UI_SHELL_ONLY) {
-		lv_obj_t *k = ui_keycap(h, "*", false);
-		if (kill)
-			lv_obj_set_style_margin_left(k, UI_SPACE_S, 0);
-		ui_label(h, UI_T_CAPTION, UI_C_TEXT2, ui_tr("shot.switcher_hint"));
-	}
+		return NULL;
+	lv_obj_t *h = ui_row(parent, UI_SPACE_XS + 1);
+	if (kill)
+		hint(h, "#", ui_tr("ui.switcher_kill"), key_c, text_c);
+	if (!UI_SHELL_ONLY)
+		hint(h, "*", ui_tr("shot.switcher_hint"), key_c, text_c);
 	lv_obj_set_ignore_layout(h, true);
-	lv_obj_align(h, LV_ALIGN_BOTTOM_MID, 0, -UI_SPACE_XS);
+	return h;
+}
+
+/* Above the softkeys. */
+static void hints(lv_obj_t *body, bool kill) {
+	lv_obj_t *h = hint_row(body, kill, UI_C_TEXT, UI_C_TEXT2);
+	if (h)
+		lv_obj_align(h, LV_ALIGN_BOTTOM_MID, 0, -UI_SPACE_XS);
+}
+
+/* In place of the title and the counter, which leaves the square screen's body to the list. */
+static void header_hints(fw89_screen *s, bool kill) {
+	lv_obj_t *h =
+	        hint_row(s->header, kill, UI_C_HEADER_FOREGROUND, UI_C_HEADER_SECONDARY_FOREGROUND);
+	if (!h)
+		return;
+	lv_obj_set_hidden(lv_obj_get_child(s->header, 0), true);
+	lv_obj_set_hidden(s->counter, true);
+	lv_obj_align(h, LV_ALIGN_LEFT_MID, 0, 0);
 }
 
 /* --- Cards ------------------------------------------------------------------------------------ */
@@ -165,10 +188,10 @@ static bool beside(const char *name, const char *at, bool playing) {
 }
 
 static void list(fw89_screen *s, lv_obj_t *body, const struct sw_view *v) {
-	/* The square screen has no room for a second line. */
-	const int32_t h = UI_SQUARE ? UI_ROW_SINGLE
+	/* The square screen has no room for a second line, nor for the hints below the list. */
+	const int32_t h = UI_SQUARE ? ui_line(UI_T_BODY) + 1
 	                            : ui_line(UI_T_BODY) + ui_line(UI_T_CAPTION) + (UI_DENSITY_COMPACT ? 1 : 4);
-	const int32_t room = ui_body_height(s) - HINTS_H;
+	const int32_t room = ui_body_height(s) - (UI_SQUARE ? 0 : HINTS_H);
 	const unsigned fit = (unsigned)(room / h), n = v->n < fit ? v->n : fit;
 	unsigned first = v->focus > n / 2 ? v->focus - n / 2 : 0;
 	if (first > v->n - n)
@@ -233,7 +256,10 @@ void sw_view_build(fw89_screen *s, lv_obj_t *body, const struct sw_view *v) {
 		list(s, body, v);
 	else
 		cards(body, v);
-	hints(body, sw_closable(v, v->focus));
+	if (as_list && UI_SQUARE && s->header)
+		header_hints(s, sw_closable(v, v->focus));
+	else
+		hints(body, sw_closable(v, v->focus));
 }
 
 /* --- Closing the others ----------------------------------------------------------------------- */

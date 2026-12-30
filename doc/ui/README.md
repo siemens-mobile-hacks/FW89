@@ -235,7 +235,8 @@ The idle screen and the main menu are not apps.
     folder name, "Display"). An icon for every one follows, with the digit that leads to it, as many as
     fit around the one in focus.
   - **List,** the default on the smaller screens: a row each with its digit, icon, name and where it
-    is; on the square screens that is beside the name, if both fit whole.
+    is. On the square screens the rows are lower, six of them, and where it is stands beside the
+    name, if both fit whole.
   - Where the app is isn't said when it is the app's own name.
   - Music has a green mark while it plays: a dot on its icon among the cards, the play icon in the list.
   - An app may name itself there while it runs (`fw89_app_set_label`): Java shows the running MIDlet's
@@ -251,7 +252,8 @@ The idle screen and the main menu are not apps.
     screen can't be closed (`#` does nothing there), nor can an app that is pinned meanwhile. Held:
     close all but the one in focus, after a question that names them.
   - `*`: a screenshot of the screen the switcher was opened over, saved and the switcher closed.
-  - A line above the softkeys says both, "Kill" after a boxed `#` and "Screenshot" after a boxed `*`. The
+  - A line above the softkeys says both, "Kill" after a boxed `#` and "Screenshot" after a boxed `*`; in
+    the square screens' list it takes the place of the title and the counter. The
     first is left out where `#` does nothing, the second in the SGOLD shell, without screenshots.
   - Right softkey, or END held: back. Over the question a held END closes only the question.
   - With no app running, it shows "No apps running" (no lone idle card).
