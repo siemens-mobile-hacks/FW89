@@ -114,6 +114,7 @@ def exercise(prefix, name, stock, image, work):
     try:
         traced = stock_panel.run(stock, name=f'{prefix}-{name}-st', **options)
         theirs = panel_words(traced, bridge)
+        require(theirs, f'{name}: no panel words captured from stock')
         start = panel_words(before_pixels(traced, bridge), bridge)
         log = work / f'{name}.log'
         got = stock_panel.run(ours, name=f'{prefix}-{name}-fw', serial=log, **options)
