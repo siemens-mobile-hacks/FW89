@@ -26,6 +26,7 @@
 #include "player.h"
 #include "report.h"
 #include "tones.h"
+#include "wired_headset.h"
 #include "wireless.h"
 
 struct encoder {
@@ -676,18 +677,6 @@ static int detect(void *ctx) {
 	return AUDIOD_OUT_HEADSET;
 }
 
-static enum audiod_headset headset(void *ctx) {
-	(void)ctx;
-	switch (accessory_headset()) {
-		case ACCESSORY_HEADSET_IN:
-			return AUDIOD_HEADSET_IN;
-		case ACCESSORY_HEADSET_PRESSED:
-			return AUDIOD_HEADSET_PRESSED;
-		default:
-			return AUDIOD_HEADSET_GONE;
-	}
-}
-
 int audiod_platform_config(struct audiod_config *cfg) {
 	struct dsp_midi_bank bank;
 	int err = dsp_midi_bank(&bank);
@@ -702,7 +691,7 @@ int audiod_platform_config(struct audiod_config *cfg) {
 	cfg->call_tone_level = 2; /* doc/hw/srt.md fact C8 */
 #endif
 	cfg->accessory = detect;
-	cfg->headset = headset;
+	cfg->headset = wired_headset;
 	for (unsigned int out = AUDIOD_OUT_SPEAKER; out <= AUDIOD_OUT_HEADSET; out++) {
 		const uint8_t *gain = NULL;
 		int16_t *db10 = cfg->step_db10[out];

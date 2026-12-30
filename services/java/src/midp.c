@@ -829,7 +829,6 @@ void Java_fw89_midp_Native_playTone(void) {
 
 /* --- MIDI (doc/java.md "Sound") -------------------------------------------------------------- */
 
-#define MIDI_KIND_SMF  0
 #define MIDI_KIND_TONE 1
 #define MIDI_CALL_MS   2000
 

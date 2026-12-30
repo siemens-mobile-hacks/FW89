@@ -100,21 +100,21 @@ static void fill(struct package *v) {
 		detail_add(d, "apps.used_by", fw89_tr("apps.unused_long"));
 	}
 	detail_add(d, "apps.state", package_state(p->state, p->missing, buf, sizeof(buf)));
-	for (unsigned k = 0; p->parts > 1 && k < p->parts && k < FW89_STORE_PARTS; k++)
-		if (!fw89_store_item(p->part[k], &it)) {
+	for (unsigned k = 0; k < p->parts && k < FW89_STORE_PARTS; k++) {
+		if (fw89_store_item(p->part[k], &it))
+			continue;
+		code += it.code_size;
+		hot += it.hot_size;
+		data += it.data_size;
+		if (p->parts > 1) {
 			char name[48];
 			fw89_format_size(size, sizeof(size), it.size);
 			snprintf(buf, sizeof(buf), "%s · %s", part_name(&it, name, sizeof(name)), size);
 			detail_add(d, "apps.part", buf);
 		}
+	}
 	if (strcmp(p->title, p->name))
 		detail_add(d, "apps.id", p->name);
-	for (unsigned k = 0; k < p->parts && k < FW89_STORE_PARTS; k++)
-		if (!fw89_store_item(p->part[k], &it)) {
-			code += it.code_size;
-			hot += it.hot_size;
-			data += it.data_size;
-		}
 	fw89_format_size(size, sizeof(size), code);
 	detail_add(d, "apps.code", size);
 	fw89_format_size(size, sizeof(size), hot);

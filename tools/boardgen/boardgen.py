@@ -142,12 +142,9 @@ R65 = {
 }
 # The bootcore every SGOLD stock carries and the versions found beside it: both on C75, CF75, S66
 # and SK65 dumps alike (doc/hw/sgold-flash.md fact 1), so a board accepts either.
-SGOLD_BOOTCORE = 'BC65'
 SGOLD_BOOTCORE_VERSIONS = (0x0200, 0x0202)
-# The model string where it isn't the board name in capitals, and the bsp board of a phone the bsp
-# has none for: the SP65 is an S65 without camera, the C6V a C65 (their stocks' hardware checks and
-# volume maps: doc/hw/sgold-hwid.md, sgold-ffs.md).
-R65_MODEL = {'c6v': 'C6V'}
+# BSP aliases for the SP65 (an S65 without a camera) and C6V (a C65). See the hardware checks and
+# volume maps in doc/hw/sgold-hwid.md and sgold-ffs.md.
 R65_BSP = {'sp65': 's65', 'c6v': 'c65'}
 # The bridge's name in the bsp where it isn't R65_DISPLAY's: FW89 drives these phones' S1D13732 on
 # the S1D13716 path, with the stock's registers (doc/hw/sgold-s66-card.md, "The bridge's name").
@@ -214,7 +211,7 @@ R65_MAPS = {
 
 
 def sgold_model(name):
-    return R65_MODEL.get(name, name.upper())
+    return name.upper()
 
 
 def sgold_board_of_model(model):

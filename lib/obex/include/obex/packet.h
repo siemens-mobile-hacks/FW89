@@ -80,8 +80,6 @@ void obex_build_u16(struct obex_builder *b, uint16_t v);
 void obex_build_hdr(struct obex_builder *b, uint8_t id, const void *data, size_t n);
 /* A 4-byte header (ids 0xC0-0xFF). */
 void obex_build_hdr_u32(struct obex_builder *b, uint8_t id, uint32_t v);
-/* Room left for the value of one more text or byte header. */
-size_t obex_build_room(const struct obex_builder *b);
 /* Writes the length into bytes 1-2: the packet's length, or 0 when something did not fit. */
 size_t obex_build_end(struct obex_builder *b);
 

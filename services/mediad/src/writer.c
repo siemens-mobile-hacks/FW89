@@ -84,7 +84,7 @@ static bool start(struct md_writer *w) {
 	return !err;
 }
 
-bool md_writer_put(struct md_writer *w, void *data, size_t n) {
+void md_writer_put(struct md_writer *w, void *data, size_t n) {
 	pthread_mutex_lock(&w->mu);
 	md_free(w->next);
 	w->next = data;
@@ -93,13 +93,12 @@ bool md_writer_put(struct md_writer *w, void *data, size_t n) {
 	w->running = true;
 	pthread_mutex_unlock(&w->mu);
 	if (running)
-		return true;
+		return;
 	if (w->joinable)
 		pthread_join(w->thread, NULL);
 	w->joinable = start(w);
 	if (!w->joinable)
 		writer_main(w);
-	return w->joinable;
 }
 
 bool md_writer_busy(struct md_writer *w) {

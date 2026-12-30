@@ -753,7 +753,7 @@ static int music_create(fw89_app *app) {
 	m->cover_edge = -1;
 	m->el_pos = m->el_bar = m->el_dur = m->el_of = m->el_fmt = -1;
 	fw89_app_set_data(app, m);
-	m->sub = fw89_subscribe(app,
+	fw89_subscribe(app,
 	        FW89_EV_MASK(FW89_EV_PLAYBACK) | FW89_EV_MASK(FW89_EV_MEDIA) |
 	                FW89_EV_MASK(FW89_EV_SENDER),
 	        on_event, m);

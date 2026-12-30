@@ -72,7 +72,7 @@ configurations nsh and bare have neither.
 D38): OUT is build/<board>-ram, NuttX config fw89-ram, the payload
 OUT/fw89-<board>.bin. The build fails if the ELF can write the flash anywhere but the stock FFS
 volumes (tools/ramboot/check_flash_writes.py). Its /data, /cache and /config are the phone's own
-FFS partitions, read-write on the phone's flash (D38 amended 2026-12-11); the memory card is read
+FFS partitions, read-write on the phone's flash (D38); the memory card is read
 and written as in a flash image. --config bare builds os/bare's first light
 (os/bare/build.sh), with --ram as build/<board>-ram/fw89-bare.bin.
 """
@@ -1085,7 +1085,6 @@ def cmd_build(a):
             raise BuildError(f'{board} is a flash image; nsh, bare and --ram build per phone '
                              f'({", ".join(SHARED_IMAGES[board])})')
         if a.config == 'nsh':
-            nuttx_config('nsh')
             # The pulse diagnostic goes to a directory of its own.
             with made(board, a.fresh or 'FW89_S66_PULSE' in os.environ) as needed:
                 if needed:

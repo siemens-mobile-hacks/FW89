@@ -26,7 +26,6 @@ enum music_kind {
 
 struct music {
 	fw89_app *app;
-	int sub;
 	fw89_screen *front; /* the screen built last, while it is in front */
 	uint8_t front_kind; /* enum music_kind */
 	struct fw89_now now;

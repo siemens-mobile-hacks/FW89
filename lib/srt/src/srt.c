@@ -174,11 +174,6 @@ static uint32_t deadline_after(uint32_t from, uint32_t ms) {
 	return d ? d : 1u;
 }
 
-/* The note's length in ms of the stock's tick (one TDMA frame, 60/13 ms). */
-static uint32_t note_ms(uint16_t duration) {
-	return srt_note_ticks(duration) * 60u / 13u;
-}
-
 static void outputs_off(struct srt_player *p) {
 	/* A06E5F30: the DSP, then the ringer, then the motor. */
 	if (p->dsp_on) {
@@ -263,7 +258,7 @@ static void begin_note(struct srt_player *p, uint32_t now) {
 		finish(p, ev.type == SRT_EV_END ? SRT_END_DONE : SRT_END_FAILED);
 		return;
 	}
-	p->note_ms = note_ms(ev.duration);
+	p->note_ms = srt_note_ms(ev.duration);
 	play_note(p, &ev);
 	p->note_deadline = deadline_after(now, p->note_ms);
 }

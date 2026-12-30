@@ -1346,7 +1346,7 @@ static bool want_more(struct video *v) {
 	if (v->a.kind == A_NONE || v->a.failed)
 		return false;
 	/* Near 43 ms at 15 fps a single slow H.263 frame can switch from
-	   a short lead to filling both the decoder ring and the 32 KiB feed.
+	   a short lead to filling the decoder ring and reaching the 32 KiB feed target.
 	   Keep a larger but bounded reserve until clock recovery takes over. */
 	bool fast = pace_pcm(v);
 	if (fast || (v->vc->codec_id == AV_CODEC_ID_H263 && active_pcm(v))) {

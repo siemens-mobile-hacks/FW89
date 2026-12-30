@@ -51,8 +51,6 @@ const char *files_drive_root(int drive) {
 }
 
 const char *files_drive_name(int drive) {
-	if (FW89_DATA_VOLATILE && drive == DRIVE_PHONE)
-		return fw89_tr("files.ram");
 	return fw89_tr(names[drive > DRIVE_NONE && drive < DRIVE_COUNT ? drive : DRIVE_PHONE]);
 }
 
@@ -103,8 +101,6 @@ size_t files_name_max(int drive) {
 }
 
 bool files_space(int drive, uint64_t *avail, uint64_t *total, uint64_t *bsize) {
-	if (FW89_DATA_VOLATILE && drive == DRIVE_PHONE)
-		return false;
 	return files_drive_ready(drive) && fw89_fs_space(files_drive_root(drive), avail, total, bsize);
 }
 

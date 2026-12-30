@@ -27,9 +27,9 @@ struct md_writer {
 
 /* The paths are the caller's strings. */
 void md_writer_init(struct md_writer *w, const char *path, const char *path2);
-/* Takes data, of md_malloc(), over. false: no thread could be started, and it was written or
- * failed here. */
-bool md_writer_put(struct md_writer *w, void *data, size_t n);
+/* Takes ownership of data from md_malloc(). Falls back to a synchronous write if the
+ * worker cannot start. md_writer_wait() reports the result in either case. */
+void md_writer_put(struct md_writer *w, void *data, size_t n);
 bool md_writer_busy(struct md_writer *w);
 /* Until everything put is written: whether the last write went well. */
 bool md_writer_wait(struct md_writer *w);

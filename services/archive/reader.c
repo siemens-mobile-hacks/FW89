@@ -10,6 +10,7 @@
 #include <string.h>
 #include <sys/stat.h>
 #include <unistd.h>
+#include <text/text.h>
 #include "reader.h"
 
 #define INPUT_BLOCK  16384
@@ -29,21 +30,6 @@ static bool safe(const char *name) {
 		p += n;
 		if (*p)
 			p++;
-	}
-	return true;
-}
-
-static bool utf8(const char *name) {
-	const unsigned char *p = (const unsigned char *)name;
-	while (*p) {
-		unsigned more = *p < 0x80 ? 0 : *p >= 0xc2 && *p < 0xe0 ? 1 : (*p & 0xf0) == 0xe0 ? 2
-		              : *p >= 0xf0 && *p < 0xf5 ? 3 : 4;
-		if (more == 4 || (*p == 0xe0 && p[1] < 0xa0) || (*p == 0xed && p[1] > 0x9f) ||
-		        (*p == 0xf0 && p[1] < 0x90) || (*p == 0xf4 && p[1] > 0x8f))
-			return false;
-		for (p++; more; more--)
-			if ((*p++ & 0xc0) != 0x80)
-				return false;
 	}
 	return true;
 }
@@ -68,15 +54,7 @@ static void from_cp866(const char *name, char *out) {
 			c = box[c - 0xb0];
 		else if (c >= 0x80)
 			c += 0x410 - 0x80;
-		if (c >= 0x800) {
-			*out++ = (char)(0xe0 | c >> 12);
-			*out++ = (char)(0x80 | (c >> 6 & 63));
-			*out++ = (char)(0x80 | (c & 63));
-		} else if (c >= 0x80) {
-			*out++ = (char)(0xc0 | c >> 6);
-			*out++ = (char)(0x80 | (c & 63));
-		} else
-			*out++ = (char)c;
+		out += tx_utf8_encode(c, out);
 	}
 	*out = 0;
 }
@@ -227,8 +205,9 @@ static int process(struct archive *a, const char *path, const char *dest, int in
 			snprintf(raw, sizeof(raw), "file-%d", i + 1);
 			name = raw;
 		}
-		if (!utf8(name)) {
-			if (strlen(name) > 255)
+		size_t name_len = strlen(name);
+		if (!tx_utf8_valid(name, name_len)) {
+			if (name_len > 255)
 				return -ENAMETOOLONG;
 			from_cp866(name, converted);
 			name = converted;

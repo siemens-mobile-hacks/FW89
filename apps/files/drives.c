@@ -56,10 +56,6 @@ static void drives_row(fw89_screen *s, unsigned i, struct fw89_row *r) {
 		r->sub = fw89_tr("files.read_only");
 		return;
 	}
-	if (FW89_DATA_VOLATILE && drive == DRIVE_PHONE) {
-		r->sub = fw89_tr("files.temporary");
-		return;
-	}
 	if (files_space(drive, &avail, &total, NULL)) {
 		files_free_text(sub, sizeof(sub), avail);
 		r->sub = sub;

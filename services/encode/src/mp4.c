@@ -255,7 +255,7 @@ static size_t moof_size(const struct enc_mp4 *m) {
 	return n;
 }
 
-static int put_traf(struct enc_mp4 *m, struct box *b, unsigned k, size_t data_offset) {
+static void put_traf(struct enc_mp4 *m, struct box *b, unsigned k, size_t data_offset) {
 	size_t traf = open_box(b, "traf");
 	size_t t = open_full(b, "tfhd", 0x020000); /* default-base-is-moof */
 	put32(b, k + 1);
@@ -276,7 +276,6 @@ static int put_traf(struct enc_mp4 *m, struct box *b, unsigned k, size_t data_of
 	}
 	close_box(b, t);
 	close_box(b, traf);
-	return 0;
 }
 
 int enc_mp4_flush(struct enc_mp4 *m) {

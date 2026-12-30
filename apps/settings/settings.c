@@ -115,7 +115,7 @@ const char *st_duration(char *buf, size_t len, int32_t seconds) {
 	return st_subst(buf, len, min ? "settings.min" : "settings.sec", n);
 }
 
-const char *st_size(char *buf, size_t len, uint64_t bytes) {
+static const char *st_size(char *buf, size_t len, uint64_t bytes) {
 	unsigned unit = 0;
 	uint64_t scale = 1;
 	while (unit < 3 && bytes >= scale * 1024) {
@@ -131,23 +131,6 @@ const char *st_size(char *buf, size_t len, uint64_t bytes) {
 		snprintf(buf, len, "%llu%s%llu %s", (unsigned long long)(tenths / 10),
 		        fw89_tr("settings.decimal"), (unsigned long long)(tenths % 10), fw89_tr(ukey));
 	return buf;
-}
-
-bool st_space(const char *dir, uint64_t *avail, uint64_t *total) {
-	return fw89_fs_space(dir, avail, total, NULL);
-}
-
-const char *st_free_text(char *buf, size_t len, const char *dir) {
-	uint64_t avail, total;
-	struct fw89_status st;
-	fw89_status_get(&st);
-	bool card = !strcmp(dir, FW89_DIR_CARD);
-	if ((card && st.card != FW89_CARD_MOUNTED) || !st_space(dir, &avail, &total)) {
-		snprintf(buf, len, "%s", fw89_tr(card ? "settings.no_card" : "settings.unknown"));
-		return buf;
-	}
-	char size[24];
-	return st_subst(buf, len, "settings.free", st_size(size, sizeof(size), avail));
 }
 
 static void slider(struct fw89_row *r, const char *key, int32_t level, int max, char *buf) {
@@ -964,10 +947,16 @@ static void storage_row(fw89_screen *s, unsigned i, struct fw89_row *r) {
 	r->kind = FW89_ROW_DOUBLE;
 	r->flags = FW89_ROW_KV;
 	r->label = fw89_tr(i == M_CARD ? "settings.card" : "settings.phone_memory");
-	r->sub = st_free_text(sub[i], sizeof(sub[i]), dir);
 	struct fw89_status st;
 	fw89_status_get(&st);
-	if ((i == M_PHONE || st.card == FW89_CARD_MOUNTED) && st_space(dir, &avail, &total))
+	if ((i == M_CARD && st.card != FW89_CARD_MOUNTED) ||
+	        !fw89_fs_space(dir, &avail, &total, NULL)) {
+		r->sub = fw89_tr(i == M_CARD ? "settings.no_card" : "settings.unknown");
+		return;
+	}
+	char size[24];
+	r->sub = st_subst(sub[i], sizeof(sub[i]), "settings.free", st_size(size, sizeof(size), avail));
+	if (total)
 		r->usage = (int16_t)((total - avail) * 1000 / total);
 }
 

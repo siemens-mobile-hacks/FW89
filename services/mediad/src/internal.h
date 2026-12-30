@@ -107,10 +107,6 @@ int md_playlist_read(const char *path, uint8_t legacy, md_playlist_cb cb, void *
  * escapes the root or isn't absolute. */
 bool md_path_normalize(char *path);
 
-/* pread(2) for struct tags_io, with ctx pointing to the descriptor. */
-#include <sys/types.h>
-ssize_t md_fd_pread(void *ctx, void *buf, size_t n, uint64_t off);
-
 /* Hashing for cover keys. */
 uint32_t md_fnv(uint32_t h, const void *data, size_t n);
 

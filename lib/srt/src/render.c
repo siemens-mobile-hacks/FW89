@@ -16,7 +16,7 @@ static bool next_note(struct srt_render *r, uint32_t *note_ms) {
 		r->ended = true;
 		return false;
 	}
-	*note_ms = srt_note_ticks(ev.duration) * 60u / 13u;
+	*note_ms = srt_note_ms(ev.duration);
 	if (*note_ms > SRT_RENDER_MAX_MS - r->ms)
 		*note_ms = SRT_RENDER_MAX_MS - r->ms;
 	r->voices = 0;
