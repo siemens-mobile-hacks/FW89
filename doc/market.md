@@ -98,8 +98,9 @@ below are relative to the configured store's base URL, with any prefix preserved
 - POST `/v1/logs` sends the ZIP as the request body with `Content-Type: application/zip`
   and a fixed Content-Length. Entries start with `logs/`. The server returns HTTP 200
   after storing the archive privately. The client does not follow redirects or retry.
-- GET `/v1/apps?platform=PLATFORM&screen=WIDTHxHEIGHT&sdk=0.90&page=1&limit=10&q=TEXT` returns apps
-  and the total number of matches. `screen` gives the active panel size in pixels.
+- GET `/v1/apps?platform=PLATFORM&screen=WIDTHxHEIGHT&sdk=0.90&page=1&limit=10&lang=en&q=TEXT` returns apps
+  and the total number of matches. `lang` selects English or Russian for searching and displaying listings.
+  `screen` gives the active panel size in pixels.
   The shared `sgold` platform can have a 132×176, 130×130 or 128×160 panel.
   An app can list supported sizes in its optional `screens` field. Firmware feeds
   use the image name alone. `sdk` is the phone's `FW89_API_VERSION`. The

@@ -610,9 +610,9 @@ static void browse(struct market *m, fw89_screen *s, unsigned page, const char *
 	else {
 		unsigned sdk = fw89_api_version();
 		int n = snprintf(path, sizeof(path),
-		        "/v1/apps?platform=%s&screen=%dx%d&sdk=%u.%u&page=%u&limit=%u&q=", m->platform,
+		        "/v1/apps?platform=%s&screen=%dx%d&sdk=%u.%u&page=%u&limit=%u&lang=%s&q=", m->platform,
 		        fw89_ui_size(FW89_SIZE_SCREEN_W), fw89_ui_size(FW89_SIZE_SCREEN_H), sdk >> 8,
-		        sdk & 0xff, page, PAGE);
+		        sdk & 0xff, page, PAGE, fw89_lang());
 		if (n < 0 || (size_t)n + strlen(m->requested) * 3 >= sizeof(path)) {
 			fw89_error(fw89_tr("market.request_long"));
 			return;
