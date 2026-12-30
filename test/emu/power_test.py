@@ -152,12 +152,13 @@ class Phone:
             print(f'shot: {out}', flush=True)
 
     def trace(self):
-        """Starts (lists of (time, channel, op, address, value)), split at QEMU's CPU resets.
+        """Starts (lists of (time, channel, op, address, value)), split at ARM CPU resets.
         Trace times are the guest's virtual time, which runs slower than the host's clock."""
         p = self.dir / 'trace.log'
         starts = [[]]
         for line in p.read_text(errors='replace').splitlines() if p.exists() else []:
-            if line.startswith('CPU Reset') and starts[-1]:
+            # The DSP can reset during shutdown while the ARM and RTC keep running.
+            if line == 'CPU Reset (CPU 0)' and starts[-1]:
                 starts.append([])
             m = TRACE.match(line)
             if m:
