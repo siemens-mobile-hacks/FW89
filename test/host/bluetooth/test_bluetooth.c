@@ -10,6 +10,8 @@
 #include <unistd.h>
 #include <platform/ssh.h>
 #include <errno.h>
+#include <glob.h>
+#include <storaged/storaged.h>
 #include <stdatomic.h>
 #include <stdlib.h>
 #include <string.h>
@@ -20,6 +22,10 @@
 #include "audio.h"
 
 void storaged_files_changed(void) {}
+static struct storaged_card test_card = {.state = STORAGED_MOUNTED, .id = 1};
+void storaged_get(struct storaged_card *card) {
+	*card = test_card;
+}
 #include "sdp.h"
 #include "rfcomm.h"
 #include "inbox.h"
@@ -2137,6 +2143,8 @@ static void failed_since(struct bluetooth_inbox before, int why, const char *nam
 	assert(now.why == why && !strcmp(now.lost, name));
 }
 
+#define PART_GLOB "test-card/Bluetooth/.fw89-receiving-*.part"
+
 /* The user's Cancel, a peer that breaks off, and a card that goes away. */
 static void inbox_ends_test(void) {
 	uint8_t out[16], connect[] = {OBEX_OP_CONNECT, 0, 7, 0x10, 0, 0x20, 0};
@@ -2144,13 +2152,16 @@ static void inbox_ends_test(void) {
 	struct inbox *b = inbox_open();
 	struct bluetooth_inbox before = told();
 	assert(put_part(b, false, "off.jpg", 9, "abc") == 0x90 && told().active);
-	assert(!access("test-card/Bluetooth/receiving.part", F_OK));
+	glob_t parts;
+	assert(!glob(PART_GLOB, 0, NULL, &parts) && parts.gl_pathc == 1);
+	globfree(&parts);
 	/* Gone before the peer's next packet, which is refused, as are the files after it, until it
 	 * starts another session. */
 	bluetooth_inbox_cancel();
 	assert(!told().active);
 	inbox_poll(b);
-	assert(access("test-card/Bluetooth/receiving.part", F_OK));
+	assert(glob(PART_GLOB, 0, NULL, &parts) == GLOB_NOMATCH);
+	globfree(&parts);
 	assert(put_part(b, false, NULL, 0, "def") == 0xc3 && put_part(b, true, NULL, 0, "ghi") == 0xc3);
 	assert(put_part(b, true, "next.jpg", 1, "x") == 0xc3);
 	assert(inbox_request(b, abort_op, 3, out, 4096) == 3 && out[0] == 0xa0);
@@ -2190,16 +2201,41 @@ static void inbox_ends_test(void) {
 	holds("test-card/Bluetooth/overlap", "x");
 	assert(put_part(b, false, "partial", 9, "x") == 0x90);
 	assert(inbox_request(b, abort_op, 3, out, 4096) == 3 && out[0] == 0xa0);
-	assert(access("test-card/Bluetooth/receiving-2.part", F_OK));
+	assert(glob(PART_GLOB, 0, NULL, &parts) == GLOB_NOMATCH);
+	globfree(&parts);
 	holds("test-card/Bluetooth/receiving.part", "keep");
 
-	/* The folder goes with the card: the last packet can't put the file in its place. */
+	/* An interrupted transfer leaves a part on the pulled card. Another card can have
+	 * the very same path. Only remove the original part when that card returns. */
 	before = told();
 	assert(put_part(b, false, "card.jpg", 9, "x") == 0x90);
-	assert(!rename("test-card/Bluetooth", "test-card/gone"));
+	assert(!glob(PART_GLOB, 0, NULL, &parts) && parts.gl_pathc == 1);
+	const char *part = parts.gl_pathv[0];
+	assert(!rename("test-card", "test-card-pulled"));
+	test_card.state = STORAGED_NONE;
 	assert(put_part(b, true, NULL, 0, "y") == 0xd0);
 	failed_since(before, BT_INBOX_UNSAVED, "card.jpg");
-	assert(!unlink("test-card/gone/receiving.part") && !rename("test-card/gone", "test-card/Bluetooth"));
+	inbox_close(b);
+
+	assert(!mkdir("test-card", 0755) && !mkdir("test-card/Bluetooth", 0755));
+	kept = fopen(part, "wb");
+	assert(kept && fputs("other card", kept) >= 0 && !fclose(kept));
+	test_card = (struct storaged_card){.state = STORAGED_MOUNTED, .id = 2, .generation = 1};
+	b = inbox_open();
+	assert(put_part(b, true, "other.txt", 1, "z") == 0xa0);
+	holds("test-card/Bluetooth/other.txt", "z");
+	holds(part, "other card");
+	inbox_close(b);
+	assert(!rmdir("test-card/Bluetooth") && !rmdir("test-card"));
+
+	assert(!rename("test-card-pulled", "test-card") && !access(part, F_OK));
+	test_card = (struct storaged_card){.state = STORAGED_MOUNTED, .id = 1, .generation = 2};
+	b = inbox_open();
+	assert(put_part(b, true, "after.txt", 1, "x") == 0xa0);
+	holds("test-card/Bluetooth/after.txt", "x");
+	assert(access(part, F_OK) && errno == ENOENT);
+	assert(access("test-card/Bluetooth/card.jpg", F_OK));
+	globfree(&parts);
 	inbox_close(b);
 }
 
@@ -2209,7 +2245,7 @@ static void inbox_test(void) {
 	struct bluetooth_inbox before;
 	uint8_t out[640], connect[] = {OBEX_OP_CONNECT, 0, 7, 0x10, 0, 0x20, 0};
 	/* An aborted run's. */
-	assert(!system("rm -r -f test-card test-phone"));
+	assert(!system("rm -r -f test-card test-card-pulled test-phone"));
 	assert(!mkdir("test-card", 0755) && !mkdir("test-phone", 0755));
 	struct inbox *b = inbox_open();
 	assert(inbox_request(b, connect, sizeof(connect), out, 4096) == 7);
@@ -2265,6 +2301,7 @@ static void inbox_test(void) {
 	inbox_ends_test();
 	assert(!rmdir("test-card/Bluetooth"));
 	/* Without a card, on the phone. */
+	test_card.state = STORAGED_NONE;
 	assert(!rmdir("test-card"));
 	b = inbox_open();
 	assert(put_part(b, true, "a", 1, "x") == 0xa0);
