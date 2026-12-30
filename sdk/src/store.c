@@ -1965,7 +1965,7 @@ static int install_zip(const struct zip *z, bool inner, struct installing *in) {
 		ret = -ENOEXEC;
 	if (ret == -ENAMETOOLONG)
 		snprintf(in->msg, sizeof(in->msg), "a file name in it is over %d bytes", PKG_MEMBER_MAX);
-	if (!ret && files.n && !packed)
+	if (!ret && !packed)
 		ret = appstore_install_resources(in->to, in->bundle, files.n, files.names, files.datas,
 		        files.lens, in->msg, sizeof(in->msg));
 	shares_free(&files);

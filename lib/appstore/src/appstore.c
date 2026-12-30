@@ -2099,14 +2099,12 @@ int appstore_install(struct appstore *s, const void *elf, size_t len, const char
 	return finish(s, install(s, elf, len, bundle, why, why_len));
 }
 
-/* Whether BUNDLE's installed files are these. */
-static bool same_files(const struct appstore *s, const char *bundle, unsigned count,
+static int remove_record(struct appstore *s, unsigned i);
+
+/* Whether the installed files are these. */
+static bool same_files(const struct appstore *s, const struct appstore_module *old, unsigned count,
         const char *const names[], const void *const data[], const uint32_t lens[]) {
-	const struct appstore_module *old = NULL;
-	for (unsigned i = 0; i < s->n; i++)
-		if (s->live[i] && is_resources(&s->rec[i]) && !strcmp(s->rec[i].name, bundle))
-			old = &s->rec[i];
-	bool same = old && old->res_count == count;
+	bool same = old->res_count == count;
 	for (unsigned i = 0; same && i < count; i++) {
 		const uint8_t *bytes;
 		uint32_t len;
@@ -2121,19 +2119,25 @@ static int install_resources(struct appstore *s, const char *bundle, unsigned co
         size_t why_len) {
 	if (!bundle || !*bundle || strlen(bundle) > APPSTORE_NAME_MAX)
 		return say(why, why_len, -EINVAL, "bad package name");
+	int old = -1;
+	for (unsigned i = 0; i < s->n; i++)
+		if (s->live[i] && is_resources(&s->rec[i]) && !strcmp(s->rec[i].name, bundle))
+			old = (int)i;
+	if (!count) {
+		int ret = old < 0 ? 0 : remove_record(s, (unsigned)old);
+		return ret ? say(why, why_len, ret, "%s", s->error) : 0;
+	}
+	if (in_memory(s))
+		old = -1;
+	if (old >= 0 && same_files(s, &s->rec[old], count, names, data, lens))
+		return say(why, why_len, 0, "%s's files installed", bundle);
 	uint32_t names_len = 0, bytes = 0;
 	for (unsigned i = 0; i < count; i++) {
 		names_len += (uint32_t)strlen(names[i]) + 1;
 		bytes += up(lens[i], 4);
 	}
 	uint32_t strings_len = (uint32_t)(strlen(bundle) * 2 + 2 + 2) + names_len;
-	if (!in_memory(s) && same_files(s, bundle, count, names, data, lens))
-		return say(why, why_len, 0, "%s's files installed", bundle);
 	struct layout l;
-	int old = -1;
-	for (unsigned i = 0; i < s->n && !in_memory(s); i++)
-		if (s->live[i] && is_resources(&s->rec[i]) && !strcmp(s->rec[i].name, bundle))
-			old = (int)i;
 	uint32_t old_data = old >= 0 ? hdr_of(s, &s->rec[old])->code_off : 0;
 	plan(&l, strings_len, 0, 0, 0, 0, count * (uint32_t)sizeof(struct sres), 0, 0, 0, bytes, old_data);
 	bool in_place = false;

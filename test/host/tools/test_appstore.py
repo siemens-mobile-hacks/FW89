@@ -236,6 +236,25 @@ class AppStore(unittest.TestCase):
             self.assertEqual(modules(out), [('bundle', '1', 'ready')])
         self.assertEqual(modules(self.ok(img, 'list', host=True)), [('bundle', '1', 'ready')])
 
+    def test_update_without_resources(self):
+        legacy = self.tmp / 'legacy.txt'
+        legacy.write_text('old resource')
+        for name, readonly in (('res-rw', None), ('res-ro', 0)):
+            with self.subTest(readonly=readonly):
+                img = self.image(name)
+                self.ok(img, 'install', self.relocs())
+                out = self.ok(img, 'res', 'relocs')
+                self.assertIn('writes 0\n', out)
+                out = self.ok(img, 'res', 'relocs', f'legacy.txt={legacy}', ',', 'list')
+                self.assertIn('file legacy.txt 12 old resource', out)
+                out = self.ok(img, 'res', 'relocs', ',', 'list', readonly=readonly)
+                self.assertEqual(modules(out), [('relocs', '1.0', 'ready')])
+                out = self.ok(img, 'list', ',', 'res', 'relocs', ',', 'run', 'relocs',
+                              readonly=readonly)
+                self.assertEqual(modules(out), [('relocs', '1.0', 'ready')])
+                self.assertIn('value 42', out)
+                self.assertIn('writes 0\n', out)
+
     def test_install_and_run(self):
         img = self.image('run')
         out = self.ok(img, 'install', self.relocs(), ',', 'install', self.build('hot', 'hot.c'),
