@@ -41,6 +41,7 @@ NOTES = ((84, 1046.50), (88, 1318.51))
 PITCH_TOL = 0.02
 SOUND_DB = -75.0  # a 50 ms window louder than this sounds
 JAVA_SOUND_S = 8  # of about 18 s the MIDlet plays
+BANK_SEARCH = re.compile(r'dsp: (?:MIDI bank at|no MIDI bank)')
 JAVA_EVENTS = [
     'stream duration 2000', 'stream started', 'stream endOfMedia', 'stream endOfMedia',
     'locator started', 'locator endOfMedia', 'tone started', 'tone endOfMedia',
@@ -205,17 +206,17 @@ def main():
     try:
         if not ph.wait(r'fw89_main: ui -?\d+', 180):
             sys.exit(f'FAIL {board}: midi: no boot')
+        # Other console output can split the echoed command during the first play.
+        before_play = ph.log()
         check_player(ph, check)
+        first_play = ph.log()[len(before_play):]
+        check(BANK_SEARCH.search(before_play) is None, 'bank: no lookup before the first MIDI play')
+        bank = re.search(r'dsp: MIDI bank at 0x[0-9a-f]+ \(stock\)[^\r\n]*in \d+ ms', first_play)
+        check(bank is not None,
+              f'bank: first play: {bank.group(0) if bank else "timed stock bank lookup missing"}')
         check_hold(ph, check)
-        log = ph.log()
-        bank = re.search(r'dsp: MIDI bank at (0x[0-9a-f]+) \((\w+)\)[^\r\n]*in \d+ ms', log)
-        check(bank is not None and bank.group(2) == 'stock',
-              f'bank: {bank.group(0) if bank else "not found"}')
-        play = log.find('fw89 audio play /data/midi_test.mid')
-        check(bank is None or play < 0 or bank.start() > play,
-              'bank: looked for at the first MIDI play, not at start')
         check_java(ph, check)
-        searches = len(re.findall(r'dsp: (?:MIDI bank at|no MIDI bank)', ph.log()))
+        searches = len(BANK_SEARCH.findall(ph.log()))
         check(searches == 1, f'bank: looked for {searches} times (want once)')
         failed = re.search(r'dsp: MIDI wave download failed[^\r\n]*', ph.log())
         check(failed is None, f'bank: {failed.group(0) if failed else "every wave download done"}')
