@@ -27,6 +27,7 @@ enum action {
 	BROWSE,
 	SAVE,
 	INSTALL,
+	INSTALL_RAM,
 	PREVIEW,
 	UPLOAD
 };
@@ -51,6 +52,7 @@ struct market {
 	fw89_timer *timer;
 	fetch *request;
 	void *download;
+	struct fw89_download_buffer ram;
 	enum action action;
 	bool bundle, firmware, pending_install;
 	bool front, preview_due;
@@ -117,14 +119,25 @@ static void cancel(fw89_screen *s) {
 	stop(state(s));
 }
 
+/* Until confirmation the Store owns the verified archive. */
+static void release_install(struct market *m, bool handed_off) {
+	if (!handed_off) {
+		if (m->ram.data)
+			free(m->ram.data);
+		else if (m->path[0])
+			unlink(m->path);
+	}
+	m->ram = (struct fw89_download_buffer){0};
+	m->path[0] = 0;
+	m->pending_install = false;
+}
+
 static void leave(fw89_screen *s) {
 	struct market *m = state(s);
 	if (m->owner == s)
 		stop(m);
-	if (m->pending_install) {
-		unlink(m->path);
-		m->pending_install = false;
-	}
+	if (m->pending_install)
+		release_install(m, false);
 	if (s == m->details)
 		m->details = NULL;
 	if (s == m->list) {
@@ -159,20 +172,21 @@ static void receive(struct market *m, char *body, size_t len) {
 
 static void confirm(fw89_screen *s, bool yes) {
 	struct market *m = state(s);
-	m->pending_install = false;
+	bool handed_off = false;
 	if (yes && m->firmware) {
 		const char *why;
-		if (!fw89_update_install(m->path, &why)) {
-			m->path[0] = 0; /* The updater still needs it. */
-			return;
-		}
-		fw89_error(why);
-	} else if (yes && !fw89_store_install_temporary(s, m->path)) {
-		m->path[0] = 0;
-		return;
+		int ret = m->ram.data ? fw89_update_install_ram(&m->ram, &why)
+		                      : fw89_update_install(m->path, &why);
+		if (ret)
+			fw89_error(why);
+		handed_off = !ret;
+	} else if (yes && m->ram.data) {
+		struct catalog_file *f = m->bundle ? &m->item->bundle : &m->item->file;
+		handed_off = !fw89_store_install_ram(s, &m->ram, f->title ? f->title : f->name);
+	} else if (yes) {
+		handed_off = !fw89_store_install_temporary(s, m->path);
 	}
-	unlink(m->path);
-	m->path[0] = 0;
+	release_install(m, handed_off);
 }
 
 static void location(fw89_screen *s, struct market *m, bool exists) {
@@ -214,7 +228,9 @@ static void downloaded(fw89_screen *s) {
 	if (m->firmware) {
 		const char *why;
 		struct fw89_update_info info;
-		if (fw89_update_read(m->path, &info, &why) < 0) {
+		int ret = m->ram.data ? fw89_update_read_ram(&m->ram, &info, &why)
+		                      : fw89_update_read(m->path, &info, &why);
+		if (ret) {
 			confirm(s, false);
 			fw89_error(why);
 			return;
@@ -282,7 +298,7 @@ static void tick(void *ctx) {
 		if (err)
 			fw89_download_abort(m->download);
 		else
-			err = fw89_download_finish(m->download);
+			err = fw89_download_finish(m->download, &m->ram);
 		m->download = NULL;
 	}
 	if (err) {
@@ -402,6 +418,18 @@ static void transfer(fw89_screen *s, enum action action, unsigned shot) {
 	const char *url = f->url;
 	char filename[112], sha[65];
 	unsigned size = f->size;
+	if (action == INSTALL_RAM) {
+		m->download = fw89_download_begin_ram(m->firmware, size, f->sha256);
+		if (!m->download) {
+			if (errno == ENOMEM || errno == EFBIG)
+				fw89_error(fw89_tr("market.no_ram"));
+			else
+				failed(-errno);
+			return;
+		}
+		start(m, s, url, size);
+		return;
+	}
 	if (action == SAVE) {
 		char stem[48];
 		snprintf(stem, sizeof(stem), "%.24s-%.20s", f->name, f->version);
@@ -440,20 +468,32 @@ static void shot_chosen(fw89_screen *s, int index) {
 		transfer(s, PREVIEW, (unsigned)index);
 }
 
+static void chosen(fw89_screen *s, int index);
+
+static void options(fw89_screen *s) {
+	struct market *m = state(s);
+	const char *items[] = {fw89_tr("market.install"), fw89_tr("market.download"),
+	        fw89_tr("market.install_ram"),
+	        fw89_tr(m->item->bundle.url ? "market.bundle" : "market.shots")};
+	bool extra = !m->bundle && (m->item->bundle.url || m->item->nshots);
+	fw89_sheet(s, fw89_tr(m->bundle ? "market.bundle" : "ui.options"), items, extra ? 4 : 3, 0,
+	        chosen);
+}
+
 static void chosen(fw89_screen *s, int index) {
 	struct market *m = state(s);
 	if (index < 0)
 		return;
-	if (index < 2) {
-		if (!index && (m->channel < 0 || m->bundle) && !fw89_store_available()) {
+	if (index < 3) {
+		const enum action actions[] = {INSTALL, SAVE, INSTALL_RAM};
+		if (actions[index] != SAVE && (m->channel < 0 || m->bundle) && !fw89_store_available()) {
 			fw89_error(fw89_tr("store.no_area"));
 			return;
 		}
-		transfer(s, index ? SAVE : INSTALL, 0);
+		transfer(s, actions[index], 0);
 	} else if (m->item->bundle.url) {
 		m->bundle = true;
-		const char *items[] = {fw89_tr("market.install"), fw89_tr("market.download")};
-		fw89_sheet(s, fw89_tr("market.bundle"), items, 2, 0, chosen);
+		options(s);
 	} else if (m->item->nshots == 1) {
 		transfer(s, PREVIEW, 0);
 	} else {
@@ -472,10 +512,7 @@ static bool market_key(fw89_app *app, const struct fw89_key *k) {
 	        (k->role != FW89_ROLE_SOFT_LEFT && k->role != FW89_ROLE_CENTER))
 		return false;
 	m->bundle = false;
-	const char *items[] = {fw89_tr("market.install"), fw89_tr("market.download"),
-	        fw89_tr(m->item->bundle.url ? "market.bundle" : "market.shots")};
-	fw89_sheet(s, fw89_tr("ui.options"), items, m->item->bundle.url || m->item->nshots ? 3 : 2, 0,
-	        chosen);
+	options(s);
 	return true;
 }
 
@@ -771,6 +808,8 @@ static void destroy(fw89_app *app) {
 	if (!m)
 		return;
 	stop(m);
+	if (m->pending_install)
+		release_install(m, false);
 	clear_list(m);
 	if (m->preview[0])
 		unlink(m->preview);

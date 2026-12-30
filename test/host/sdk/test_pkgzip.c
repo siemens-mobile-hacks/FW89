@@ -23,7 +23,7 @@
 
 #define BIG 200000u /* over several chunks of the reader */
 
-static uint8_t plain[BIG], zip[3 * BIG];
+static uint8_t plain[3 * BIG], zip[7 * BIG];
 static uint32_t len, dir_at;
 static struct {
 	const char *name;
@@ -56,13 +56,10 @@ static uint32_t deflated(uint8_t *out, size_t room, size_t size) {
 	return (uint32_t)room;
 }
 
-static void build(void) {
-	uint32_t local[FILES], x = 1;
-	for (uint32_t i = 0; i < BIG; i++) {
-		x = x * 1103515245u + 12345u;
-		plain[i] = (uint8_t)("etaoin shrdlu"[x >> 16 & 7] + (i >> 14));
-	}
-	for (unsigned i = 0; i < FILES; i++) {
+static void build(unsigned count) {
+	uint32_t local[FILES];
+	len = 0;
+	for (unsigned i = 0; i < count; i++) {
 		local[i] = len;
 		uint32_t head = len, n = 30 + (uint32_t)strlen(files[i].name);
 		files[i].at = head + n;
@@ -80,7 +77,7 @@ static void build(void) {
 		len = files[i].at + files[i].packed;
 	}
 	dir_at = len;
-	for (unsigned i = 0; i < FILES; i++) {
+	for (unsigned i = 0; i < count; i++) {
 		put(0x02014b50, 4);
 		put(20, 2);
 		put(20, 2);
@@ -99,8 +96,8 @@ static void build(void) {
 	uint32_t dir_len = len - dir_at;
 	put(0x06054b50, 4);
 	put(0, 4);
-	put(FILES, 2);
-	put(FILES, 2);
+	put(count, 2);
+	put(count, 2);
 	put(dir_len, 4);
 	put(dir_at, 4);
 	put(0, 2);
@@ -156,7 +153,18 @@ static void check(const char *path, int bad, const char *what) {
 
 int main(int argc, char **argv) {
 	const char *file = argc > 1 ? argv[1] : "pkgzip.zip";
-	build();
+	uint32_t x = 1;
+	for (uint32_t i = 0; i < BIG; i++) {
+		x = x * 1103515245u + 12345u;
+		plain[i] = (uint8_t)("etaoin shrdlu"[x >> 16 & 7] + (i >> 14));
+	}
+	build(FILES);
+	struct zip z = opened(NULL, NULL);
+	size_t need = 2 * BIG + FILES * sizeof(struct zip_data);
+	EXPECT(!zip_check_room(&z, need, BIG), "stored module stays in the archive");
+	EXPECT(zip_check_room(&z, need - 1, BIG) == -ENOMEM, "no room for expansion and linking");
+	EXPECT(zip_check_room(&z, need, BIG - 1) == -ENOMEM, "fragmented heap");
+	zip_close(&z);
 	for (unsigned k = 0; k < 2; k++) {
 		const char *path = k ? file : NULL;
 		check(path, -1, "sound");
@@ -171,6 +179,22 @@ int main(int argc, char **argv) {
 				zip[at] ^= (uint8_t)(1u << (n & 7));
 			}
 	}
+	/* Two packages in a collection share the same workspace. */
+	memcpy(plain, zip, len);
+	files[0].name = "a.pkg89";
+	files[1].name = "b.pkg89";
+	files[0].size = files[1].size = len;
+	build(2);
+	z = opened(NULL, NULL);
+	EXPECT(!zip_check_room(&z, need, BIG), "only one inner package at a time");
+	EXPECT(zip_check_room(&z, need - 1, BIG) == -ENOMEM, "inner package too large");
+	zip_close(&z);
+	files[1].deflated = true;
+	build(2);
+	z = opened(NULL, NULL);
+	EXPECT(zip_check_room(&z, need, BIG) == -ENOMEM, "deflated package needs a copy");
+	EXPECT(!zip_check_room(&z, need + files[1].size, files[1].size), "copy fits");
+	zip_close(&z);
 	unlink(file);
 	return check_result("pkgzip");
 }

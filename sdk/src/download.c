@@ -7,14 +7,21 @@
 #include <string.h>
 #include <sys/stat.h>
 #include <unistd.h>
+#ifdef __NuttX__
+#include <malloc.h>
+#endif
 #include <mbedtls/sha256.h>
+#include <platform/updater.h>
 #include <fw89/fs.h>
 #include <fw89/system/download.h>
+
+#include "pkgzip.h"
 
 struct download {
 	int fd;
 	char path[DOWNLOAD_PATH], part[DOWNLOAD_PATH + 6], sha[65];
 	unsigned written;
+	struct fw89_download_buffer ram;
 	mbedtls_sha256_context hash;
 };
 
@@ -39,8 +46,7 @@ static int begin(struct download *d, const char *base, const char *name, unsigne
 	return d->fd < 0 ? -errno : 0;
 }
 
-void *fw89_download_begin(
-        bool card, const char *name, unsigned size, const char *sha, char path[DOWNLOAD_PATH]) {
+static struct download *start(const char *sha) {
 	if (atomic_exchange(&active, true)) {
 		errno = EBUSY;
 		return NULL;
@@ -51,18 +57,7 @@ void *fw89_download_begin(
 		errno = ENOMEM;
 		return NULL;
 	}
-	int ret = card ? begin(d, FW89_DIR_CARD, name, size) : -ENODEV;
-	if (ret && ret != -EEXIST)
-		ret = begin(d, FW89_DIR_DATA, name, size);
-	if (ret) {
-		if (ret == -EEXIST)
-			strcpy(path, d->path);
-		free(d);
-		atomic_store(&active, false);
-		errno = -ret;
-		return NULL;
-	}
-	strcpy(path, d->path);
+	d->fd = -1;
 	snprintf(d->sha, sizeof(d->sha), "%s", sha);
 	mbedtls_sha256_init(&d->hash);
 	if (mbedtls_sha256_starts(&d->hash, 0)) {
@@ -73,12 +68,75 @@ void *fw89_download_begin(
 	return d;
 }
 
+void *fw89_download_begin(
+        bool card, const char *name, unsigned size, const char *sha, char path[DOWNLOAD_PATH]) {
+	struct download *d = start(sha);
+	if (!d)
+		return NULL;
+	int ret = card ? begin(d, FW89_DIR_CARD, name, size) : -ENODEV;
+	if (ret && ret != -EEXIST)
+		ret = begin(d, FW89_DIR_DATA, name, size);
+	if (ret) {
+		if (ret == -EEXIST)
+			strcpy(path, d->path);
+		d->part[0] = 0;
+		fw89_download_abort(d);
+		errno = -ret;
+		return NULL;
+	}
+	strcpy(path, d->path);
+	return d;
+}
+
+/* Keep the same 512 KiB for the system, TLS and UI as a package run from RAM.
+ * For packages also budget one archive's worth of workspace until the ZIP is known. */
+static int reserve_ram(
+        struct download *d, bool firmware, unsigned size, size_t avail, size_t largest) {
+	if (!size || size > (firmware ? UPDATER_RAM_LIMIT : PKG_MAX))
+		return -EFBIG;
+	unsigned capacity = updater_ram_span(size) + (firmware ? UPDATER_RAM_RESERVE : 0);
+	size_t spare = PKG_RAM_RESERVE + (firmware ? 0 : size);
+	if (largest < capacity || avail < capacity + spare)
+		return -ENOMEM;
+	d->ram.data = aligned_alloc(32, capacity);
+	if (!d->ram.data)
+		return -ENOMEM;
+	d->ram.size = size;
+	d->ram.capacity = capacity;
+	return 0;
+}
+
+void *fw89_download_begin_ram(bool firmware, unsigned size, const char *sha) {
+	struct download *d = start(sha);
+	if (!d)
+		return NULL;
+	size_t avail = SIZE_MAX, largest = SIZE_MAX;
+#ifdef __NuttX__
+	struct mallinfo mi = mallinfo();
+	avail = mi.fordblks;
+	largest = mi.mxordblk;
+#endif
+	int ret = reserve_ram(d, firmware, size, avail, largest);
+	if (ret) {
+		fw89_download_abort(d);
+		errno = -ret;
+		return NULL;
+	}
+	return d;
+}
+
 int fw89_download_write(void *ctx, const char *data, size_t len) {
 	struct download *d = ctx;
-	if (len > 64u * 1024 * 1024 - d->written)
+	unsigned limit = d->ram.data ? d->ram.size : 64u * 1024 * 1024;
+	if (len > limit - d->written)
 		return -EFBIG;
 	if (mbedtls_sha256_update(&d->hash, (const unsigned char *)data, len))
 		return -EIO;
+	if (d->ram.data) {
+		memcpy(d->ram.data + d->written, data, len);
+		d->written += len;
+		return 0;
+	}
 	d->written += len;
 	while (len) {
 		ssize_t n = write(d->fd, data, len);
@@ -94,13 +152,15 @@ void fw89_download_abort(void *ctx) {
 	struct download *d = ctx;
 	if (d->fd >= 0)
 		close(d->fd);
-	unlink(d->part);
+	if (d->part[0])
+		unlink(d->part);
+	free(d->ram.data);
 	mbedtls_sha256_free(&d->hash);
 	free(d);
 	atomic_store(&active, false);
 }
 
-int fw89_download_finish(void *ctx) {
+int fw89_download_finish(void *ctx, struct fw89_download_buffer *ram) {
 	struct download *d = ctx;
 	unsigned char bytes[32];
 	char hex[65];
@@ -110,17 +170,22 @@ int fw89_download_finish(void *ctx) {
 			snprintf(hex + 2 * i, 3, "%02x", bytes[i]);
 		ret = strcmp(hex, d->sha) ? -EBADMSG : 0;
 	}
-	if (close(d->fd) && !ret)
-		ret = -errno;
-	d->fd = -1;
-	if (!ret && rename(d->part, d->path))
-		ret = -errno;
-	if (ret)
-		fw89_download_abort(d);
-	else {
-		mbedtls_sha256_free(&d->hash);
-		free(d);
-		atomic_store(&active, false);
+	if (d->ram.data) {
+		if (!ret && (!ram || d->written != d->ram.size))
+			ret = -EBADMSG;
+		if (!ret) {
+			*ram = d->ram;
+			d->ram.data = NULL;
+		}
+	} else {
+		if (close(d->fd) && !ret)
+			ret = -errno;
+		d->fd = -1;
+		if (!ret && rename(d->part, d->path))
+			ret = -errno;
+		if (!ret)
+			d->part[0] = 0;
 	}
+	fw89_download_abort(d);
 	return ret;
 }

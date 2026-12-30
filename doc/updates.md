@@ -100,7 +100,12 @@ checks the contents, writes flash and restarts.
    charging, the DSP's audio, the camera and the SIM card, masks every interrupt, stops DMA, and
    jumps. FW89 doesn't run again.
 
-The file isn't copied: the request says where its bytes are. On the card those are sectors
+For **Install from RAM** in the [App store](market.md#downloads), the store
+checks the archive in its download buffer for the prompt and again at
+confirmation. The updater receives the same buffer and request layout as
+an ADB upload. No file needs to survive shutdown.
+
+For a disk update, the request says where the file's bytes are. On the card those are sectors
 (`FIOC_FATEXTENTS`, NuttX patch 0009); in `/data` flash addresses (`platform_volume_extents()`, patch
 0017), with the scattered end of an ELKA file's last record copied into the request. A file anywhere
 else is refused.
