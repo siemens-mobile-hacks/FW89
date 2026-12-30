@@ -6,7 +6,8 @@ set(fat "${FW89_ROOT}/third_party/fatfs/source")
 foreach(name test_usb test_usb_spill)
 	add_executable(${name} test_usb.c "${storage}/usb_files.c" "${storage}/msc.c"
 		"${fat}/ff.c" "${fat}/ffunicode.c")
-	target_include_directories(${name} PRIVATE "${storage}" "${fat}" "${FW89_ROOT}/platform/include")
+	target_include_directories(${name} PRIVATE "${storage}" "${fat}" "${FW89_ROOT}/platform/include"
+		"${FW89_ROOT}/lib/usb/include")
 	target_compile_options(${name} PRIVATE -include "${storage}/usb_fat.h" -UNDEBUG)
 	target_link_options(${name} PRIVATE -Wl,--wrap=statfs,--wrap=rename,--wrap=write,--wrap=fsync)
 endforeach()

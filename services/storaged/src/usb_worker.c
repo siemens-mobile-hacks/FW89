@@ -17,6 +17,7 @@
 #include <platform/paths.h>
 #include <platform/sd.h>
 #include <platform/usb.h>
+#include <usb/device.h>
 #include <settings/settings.h>
 #include "storaged/storaged.h"
 #include "usb_disk.h"

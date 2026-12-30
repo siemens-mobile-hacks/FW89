@@ -22,6 +22,7 @@ USB runs on installed images only. RAM boots don't start the worker.
 | SCSI commands | `services/storaged/src/msc.c` |
 | The FAT view of an internal volume | `services/storaged/src/usb_files.c` |
 | The PC's snapshot while the phone writes | `os/nuttx/boards/pmb887x/src/fw89_usb_snapshot.c`, called by NuttX patch 0016 |
+| USB device transport shared by ADB, storage and the controller | `lib/usb/include/usb/device.h` |
 | Controller, serial switch, line samples | `hal/src/usb/usb.c` |
 | PMIC supply bits | `hal/src/pmic/pmic.c`, `hal/src/i2c/sgold_light.c` on the SGOLD phones |
 | Connector inputs | `platform/accessory/accessory.c`, `accessory_sgold.c` on the SGOLD phones |

@@ -126,7 +126,7 @@ foreach(board el71 s75)
 	add_executable(${name} test_usb_bus.c "${gen}/board.c")
 	set_target_properties(${name} PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
 	target_include_directories(${name} PRIVATE "${gen}" "${CMAKE_CURRENT_SOURCE_DIR}/fake"
-		"${FW89_ROOT}/hal/include" "${FW89_ROOT}/platform/include" "${FW89_ROOT}/hal/regs"
+		"${FW89_ROOT}/hal/include" "${FW89_ROOT}/lib/usb/include" "${FW89_ROOT}/hal/regs"
 		"${FW89_ROOT}/third_party/bsp" "${FW89_ROOT}/third_party/bsp/lib/gen")
 	target_compile_options(${name} PRIVATE -g -O1 -Wall -Wextra -Werror ${FW89_HAL_SANITIZE})
 	target_link_options(${name} PRIVATE ${FW89_HAL_SANITIZE})
@@ -288,7 +288,7 @@ add_test(NAME hal.test_bluetooth_sgold COMMAND test_bluetooth_sgold)
 add_executable(test_usb_bus_sgold test_usb_bus.c "${sgold_gen}/board.c")
 set_target_properties(test_usb_bus_sgold PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
 target_include_directories(test_usb_bus_sgold PRIVATE "${sgold_gen}" "${CMAKE_CURRENT_SOURCE_DIR}/fake"
-	"${FW89_ROOT}/hal/include" "${FW89_ROOT}/platform/include" "${FW89_ROOT}/hal/regs"
+	"${FW89_ROOT}/hal/include" "${FW89_ROOT}/lib/usb/include" "${FW89_ROOT}/hal/regs"
 	"${FW89_ROOT}/third_party/bsp" "${FW89_ROOT}/third_party/bsp/lib/gen")
 target_compile_options(test_usb_bus_sgold PRIVATE -g -O1 -Wall -Wextra -Werror ${FW89_HAL_SANITIZE})
 target_link_options(test_usb_bus_sgold PRIVATE ${FW89_HAL_SANITIZE})

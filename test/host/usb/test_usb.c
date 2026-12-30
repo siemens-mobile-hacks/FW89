@@ -11,6 +11,7 @@
 #include <sys/statfs.h>
 #include <unistd.h>
 #include <platform/usb.h>
+#include <usb/device.h>
 #include "usb_disk.h"
 #define DIR FAT_DIR
 #include <ff.h>

@@ -10,7 +10,7 @@
 #include <hal/os.h>
 #include <hal/pmic.h>
 #include <hal/stm.h>
-#include <platform/usb.h>
+#include <usb/device.h>
 #include <peripheral/pmic/D1094XX.h>
 #include <pmb887x.h>
 

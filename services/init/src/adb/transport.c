@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: MIT
 #include "adb.h"
 #include <platform/board.h>
-#include <platform/usb.h>
 #include <platform/paths.h>
 #include <storaged/storaged.h>
 #include <stdio.h>
@@ -15,6 +14,8 @@ const char *adb_model(void) {
 	return dev.model;
 }
 #ifdef FW89_ADB_USB
+#include <usb/device.h>
+
 struct usb_buffer {
 	unsigned pos, len;
 	bool busy;

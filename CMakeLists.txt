@@ -122,7 +122,7 @@ set(FW89_ROOT_THIRD_PARTY "${FW89_ROOT}/third_party")
 if(FW89_BOARD MATCHES "^sgold2-" OR (FW89_BOARD STREQUAL "sgold" AND NOT FW89_RAMBOOT))
 	add_library(fw89_usb STATIC hal/src/usb/usb.c)
 	target_include_directories(fw89_usb PRIVATE hal/include hal/regs "${FW89_OUT}/gen"
-		third_party/bsp third_party/bsp/lib/gen platform/include)
+		third_party/bsp third_party/bsp/lib/gen PUBLIC lib/usb/include)
 endif()
 
 function(fw89_add_layer_dirs pattern layer)
@@ -215,7 +215,7 @@ if(NOT FW89_RAMBOOT AND NOT FW89_SGOLD_SHELL)
 	add_compile_definitions(FW89_ERASE_DRIVES=1)
 endif()
 # FFmpeg as the "ffmpeg" library package instead of in the image (D111; services/video): the
-# installed S66 image doesn't fit its flash with it (D114, owner 2026-12-18), and every image
+# installed S66 image doesn't fit its flash with it (D114), and every image
 # with an apps area has it so (D131; the EL71 benchmark found it as fast from apps flash).
 # RAM boots leave it out too: ffmpeg.pkg89 then runs from the card.
 if(NOT FW89_SGOLD_SHELL)
@@ -299,7 +299,8 @@ if(FW89_RAMBOOT)
 	endif()
 endif()
 
-# Telephony (D30, D64, D66): every image of tools/fw89.py has it, RAM-boot payloads too. The Osmocom upper stack (third_party/siegsm/third_party/osmocom) with its one app, the mobile app
+# Telephony (D30, D64, D66): installed firmware and the SGOLD2 RAM boot.
+# The Osmocom upper stack (third_party/siegsm/third_party/osmocom) runs the mobile app
 # with the modem app's GPRS stack in it (GSM service and GPRS data), started by
 # services/telephony. A firmware with it is AGPL-3.0 as a whole.
 option(FW89_TELEPHONY "Link the Osmocom stack and services/telephony (every fw89.py image)" OFF)
