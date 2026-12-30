@@ -61,8 +61,9 @@ uint32_t policy_tick(struct policy *p, uint32_t now) {
 		p->shutdown_sent = true;
 		act |= POLICY_ACT_SHUTDOWN;
 	}
-	if (p->alert == POWERD_ALERT_LOW && reached(now, p->low_at + POLICY_LOW_REPEAT_MS)) {
-		p->low_at = now;
+	if (p->alert == POWERD_ALERT_LOW && p->low_warnings == 1 &&
+	        reached(now, p->low_at + POLICY_LOW_REPEAT_MS)) {
+		p->low_warnings++;
 		act |= POLICY_ACT_ALERT_LOW;
 	}
 	if (p->bl_retry && reached(now, p->bl_retry_at)) {
@@ -113,17 +114,17 @@ uint32_t policy_battery(struct policy *p, int percent, bool empty_mv, bool charg
 	else if (!charging && percent <= POLICY_LOW_PERCENT)
 		level = POWERD_ALERT_LOW;
 	if (percent > POLICY_LOW_PERCENT)
-		p->low_shown = false;
+		p->low_warnings = 0;
 	if (level == POWERD_ALERT_LOW && p->alert != POWERD_ALERT_LOW)
 		p->low_at = now;
 
 	if (level == POWERD_ALERT_EMPTY && p->alert != POWERD_ALERT_EMPTY) {
 		p->empty_due = true;
 		p->empty_at = now;
-		p->low_shown = true;
+		p->low_warnings = 2;
 		act |= POLICY_ACT_ALERT_EMPTY;
-	} else if (level == POWERD_ALERT_LOW && !p->low_shown) {
-		p->low_shown = true;
+	} else if (level == POWERD_ALERT_LOW && p->low_warnings == 0) {
+		p->low_warnings = 1;
 		act |= POLICY_ACT_ALERT_LOW;
 	}
 	if (level != POWERD_ALERT_EMPTY)
@@ -203,7 +204,7 @@ uint32_t policy_collapse(
 		return 0;
 	gauge_set_empty(g);
 	p->empty_due = false;
-	p->low_shown = true;
+	p->low_warnings = 2;
 	p->shutdown_sent = true;
 	p->alert = b->alert = POWERD_ALERT_EMPTY;
 	b->capacity = b->percent = 0;
@@ -228,7 +229,8 @@ uint32_t policy_wait_ms(const struct policy *p, uint32_t now) {
 	if (p->empty_due && !p->shutdown_sent &&
 	        (t = until(now, p->empty_at + POLICY_EMPTY_GRACE_MS)) < wait)
 		wait = t;
-	if (p->alert == POWERD_ALERT_LOW && (t = until(now, p->low_at + POLICY_LOW_REPEAT_MS)) < wait)
+	if (p->alert == POWERD_ALERT_LOW && p->low_warnings == 1 &&
+	        (t = until(now, p->low_at + POLICY_LOW_REPEAT_MS)) < wait)
 		wait = t;
 	if (p->bl_retry && (t = until(now, p->bl_retry_at)) < wait)
 		wait = t;

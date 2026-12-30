@@ -62,6 +62,7 @@ static struct policy pol;
 static bool battery;
 static bool playing;
 static struct sgold_low low_state;
+static struct sgold_discharge discharge;
 static int wdt = -1;
 static struct fakes fakes;
 static bool resample; /* a faked value: a reading now */
@@ -122,7 +123,7 @@ static int plug_pct = -1; /* the level when the supply came, held while it charg
 /* With a supply in, the voltage is the AMC cycle's L, as the stock's gauge's (charging.md fact
    40); while it charges the level is the plug-in one, as the stock's (battery.md facts 42, 43),
    and the level shown rises from it (D121). */
-static int sample(struct powerd_battery *out, uint32_t now) {
+static int sample(struct powerd_battery *out, uint32_t now, bool startup) {
 	struct power_battery bat;
 	int ret = read_battery(&bat);
 	if (ret < 0)
@@ -131,17 +132,27 @@ static int sample(struct powerd_battery *out, uint32_t now) {
 	bool low = !fakes.mv && sgold_charge_low(&mv);
 	*out = (struct powerd_battery){.mv = (uint16_t)mv, .raw_mv = (uint16_t)bat.mv, .fake = fakes_on(&fakes)};
 	sgold_charge_status(out);
+	out->loaded = pol.screen != POWERD_SCREEN_OFF || playing;
+	if (!startup)
+		sgold_low_add(&low_state, mv, out->loaded, out->charging, now);
 	int volt = sgold_percent(mv);
 	/* At boot the charge path is still off. Only a loaded cycle needs lift compensation. */
 	if (!out->charging || plug_pct < 0)
 		plug_pct = volt;
-	int gauge = out->charging ? plug_pct : volt;
+	out->capacity = (uint8_t)plug_pct;
+	if (out->charging) {
+		discharge = (struct sgold_discharge){0};
+	} else {
+		int median = low_state.n == SGOLD_LOW_WINDOW ? low_state.median : 0;
+		volt = sgold_discharge_percent(&discharge, mv, median, out->loaded);
+		if (low_state.low || low_state.empty)
+			volt = sgold_percent(low_state.median);
+	}
 	struct display_in in = {.supplied = out->charging,
-	        .gauge_pct = gauge,
+	        .gauge_pct = out->charging ? plug_pct : volt,
 	        .l_pct = low ? sgold_percent(mv - DISPLAY_LIFT_MV) : -1,
 	        .volt_pct = volt};
 	sgold_charge_display(&in);
-	out->capacity = (uint8_t)gauge;
 	out->percent = (uint8_t)shown_update(&disp, &in, now);
 	return 0;
 }
@@ -400,8 +411,10 @@ static int fake(int id, int32_t value) {
 		return 0;
 	}
 	int ret = fakes_set(&fakes, id, value);
-	if (ret == 0 && id == POWERD_FAKE_MV)
+	if (ret == 0 && id == POWERD_FAKE_MV) {
 		low_state = (struct sgold_low){0};
+		discharge = (struct sgold_discharge){0};
+	}
 	resample |= ret == 0;
 	return ret;
 }
@@ -445,7 +458,9 @@ static void request(struct bus_msg *msg, int len, uint32_t now) {
 		case POWERD_REQ_UPDATE:
 			if (!update.program)
 				ret = -EINVAL;
-			else if (battery && !policy_update_allowed(&status.battery))
+			else if (battery && (!policy_update_allowed(&status.battery) ||
+			                    (!status.battery.charging &&
+			                            status.battery.capacity < POWERD_UPDATE_PERCENT)))
 				ret = -EAGAIN;
 			else {
 				if (answer)
@@ -560,19 +575,15 @@ static void *monitor(void *arg) {
 			resample = false;
 			last = now;
 			uint16_t mv = status.battery.mv;
-			uint8_t alert = status.battery.alert;
+			uint8_t alert = status.battery.alert, percent = status.battery.percent;
 			uint32_t act = 0;
-			int ret = sample(&status.battery, now);
-			if (ret == 0) {
-				bool loaded = pol.screen != POWERD_SCREEN_OFF || playing;
-				sgold_low_add(&low_state, status.battery.mv, loaded, status.battery.charging, now);
+			int ret = sample(&status.battery, now, false);
+			if (ret == 0)
 				act = policy_battery(&pol, sgold_low_level(&low_state), low_state.empty,
 				        status.battery.charging, now);
-				status.battery.loaded = loaded;
-			}
 			status.battery.alert = pol.alert;
-			if (ret == 0 &&
-			        (charge || alert != pol.alert || status.battery.mv != mv || now - published >= PUBLISH_MS)) {
+			if (ret == 0 && (charge || alert != pol.alert || status.battery.mv != mv ||
+			                       status.battery.percent != percent || now - published >= PUBLISH_MS)) {
 				bus_publish(bus, BUS_TOPIC_BATTERY, POWERD_EVT_BATTERY, &status.battery,
 				        sizeof(status.battery));
 				published = now;
@@ -653,7 +664,7 @@ static int start(bool setup) {
 		int r = sgold_charge_init(&fakes);
 		if (r < 0)
 			printf("powerd: charging failed to start %d\n", r);
-		ret = sample(&status.battery, powerd_now_ms());
+		ret = sample(&status.battery, powerd_now_ms(), true);
 	}
 	if (ret < 0 && ret != -ENODEV)
 		return ret;

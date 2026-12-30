@@ -882,12 +882,17 @@ powerd takes may be held across file I/O. See [powerd.md](powerd.md).
 
 ### D141. The battery level follows the battery: the stock's average, corrected by rested readings
 
-The estimate goes through the stock's slew-limited average, and the capacity is measured every 60 s
+On SGOLD2 the estimate goes through the stock's slew-limited average, and the capacity is measured every 60 s
 (5 s at 10 or below) and only falls. A load's voltage drop is learned over 2 minutes and taken at
 the end of them; a 30 mV step in one load's readings opens a new learning; a minute without load is
 the rested voltage and corrects the offsets. So a heavy load at the start can't hold the level up
 all session. The level may fall several points at once, as the stock's does. Not yet checked on a
 phone. See [powerd.md](powerd.md#battery-gauge).
+
+On SGOLD the displayed discharge level uses a five-reading median, a bounded correction for
+load measured against the last rested window, and hysteresis at voltage steps. Protection uses
+the uncompensated median so that smoothing cannot delay shutdown. See
+[SGOLD battery protection](powerd.md#sgold-battery-protection).
 
 ### D179. The radio goes off first, and an empty battery waits less for it
 
@@ -1059,8 +1064,9 @@ and kept as RGB565 ([ui/README.md](ui/README.md#look)).
 ### D52. Boot, shutdown and charging screens belong to the UI's system layer
 
 They are in `ui/chrome/layer.c`, not in an app, because they must exist before and after any app runs.
-Alerts raised while the boot screen is up are shown when it closes. "Battery low" repeats every 5
-minutes at or below 10 % without a charger, which is FW89's choice, not a stock fact. See
+Alerts raised while the boot screen is up are shown when it closes. "Battery low" appears at
+most twice per low episode, five minutes apart, to avoid waking the screen repeatedly. The empty
+alert and shutdown countdown remain separate. See
 [ui/README.md](ui/README.md#power).
 
 ### D60. The multi-tap editor's keys are the stock's
