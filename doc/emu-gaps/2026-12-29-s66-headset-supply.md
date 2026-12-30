@@ -1,6 +1,6 @@
-# The S66 model silences the wired headset
+# The S66 and EL71 models silence the wired headset
 
-- Phones: s66
+- Phones: s66, el71
 - Status: open, reproduced on 5ce5b26bc7 (qemu 09e814446e, hwdb 6f8befb)
 
 ## What happens
@@ -23,6 +23,12 @@ Register 06 takes only `2F` and `3F` through the stock boot and playback, with b
 The stock route is documented in [SGOLD board facts](../hw/sgold-board-facts.md#the-headset), fact 44,
 and the stock's register 06 values in [SIM](../hw/sim.md#sgold).
 
+On the EL71 the board also connects `STEREO_VDD` to `PMIC:VAUDREGA`. EL71 v45 with a virtual
+SIM sets register 06 to `0D` at 0.270 s and `1D` at 1.577 s. It plays the start melody through
+`55=0C 43=22 53=9F` at 3.360 s, then mutes at 8.090 s. Bit 6 remains clear. The entire WAV
+from a 24 s stock run contains only 234 frames at 48 kHz (4.875 ms). The FW89 DSP test
+uses the same route with gain `9D` from 5.019 to 8.060 s and gets no WAV at all.
+
 ## Minimal reproducer
 
 With the S66 test image and packages already prepared, run:
@@ -37,7 +43,14 @@ The route check passes and the WAV check fails on `(1000, 0)`. The run's PMIC wr
 with `emu.py start` and `--device siemens-s66 --accessory headset-stereo --trace-io PMIC --trace-time`.
 The stock routes the start melody to the headset with the default virtual SIM.
 
+For the EL71 use the same stock command with `--device siemens-el71 --wav` and the EL71 v45
+fullflash. Compare the PMIC trace and WAV with the FW89 test.
+
+```sh
+python3 test/emu/dsp_test.py --board el71 --only headset --no-build --name el71-headset-audio
+```
+
 ## Effect on FW89
 
-The WAV fails the headset playback check on the S66. The stock-script comparison in
+The headset playback checks fail on the S66 and EL71. The stock-script comparison in
 `test/emu/sgold_headset.py` verifies the DSP and PMIC routing.
