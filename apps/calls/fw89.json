@@ -4,6 +4,16 @@
   "version": "1.0",
   "title": "Calls",
   "license": "MIT",
+  "screenshots": {
+    "240x320": [
+      "test/host/ui/goldens/el71/call-list-missed.png",
+      "test/host/ui/goldens/el71/call-list-details.png"
+    ],
+    "132x176": [
+      "test/host/ui/goldens/s75/call-list-missed.png",
+      "test/host/ui/goldens/s75/call-list-details.png"
+    ]
+  },
   "build": {
     "firmware": true,
     "sources": [

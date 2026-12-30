@@ -4,6 +4,14 @@
   "version": "1.0",
   "title": "Messages",
   "license": "MIT",
+  "screenshots": {
+    "240x320": [
+      "test/host/ui/goldens/el71/messages-list.png"
+    ],
+    "132x176": [
+      "test/host/ui/goldens/s75/messages-list.png"
+    ]
+  },
   "build": {
     "firmware": true,
     "sources": [

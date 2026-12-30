@@ -11,6 +11,14 @@
     "en": "The newest photos and pictures of the phone and card as thumbnails.",
     "ru": "Новые фото и картинки из телефона и с карты в виде миниатюр."
   },
+  "screenshots": {
+    "240x320": [
+      "test/emu/el71/goldens/features-grid.png"
+    ],
+    "132x176": [
+      "test/emu/s75/goldens/features-grid.png"
+    ]
+  },
   "build": {
     "firmware": true,
     "sources": [

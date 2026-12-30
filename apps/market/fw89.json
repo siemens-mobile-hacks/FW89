@@ -4,6 +4,14 @@
   "version": "1.0",
   "title": "App store",
   "license": "MIT",
+  "screenshots": {
+    "240x320": [
+      "apps/market/screenshots/240x320.png"
+    ],
+    "132x176": [
+      "apps/market/screenshots/132x176.png"
+    ]
+  },
   "build": {
     "firmware": true,
     "sources": [

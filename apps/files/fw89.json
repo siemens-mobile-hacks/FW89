@@ -4,6 +4,14 @@
   "version": "1.0",
   "title": "Files",
   "license": "MIT",
+  "screenshots": {
+    "240x320": [
+      "test/emu/el71/goldens/files-music.png"
+    ],
+    "132x176": [
+      "test/emu/s75/goldens/files-music.png"
+    ]
+  },
   "build": {
     "firmware": true,
     "sources": [

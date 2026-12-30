@@ -4,6 +4,14 @@
   "version": "1.0",
   "title": "Developer",
   "license": "MIT",
+  "screenshots": {
+    "240x320": [
+      "test/host/ui/goldens/el71/developer-rows.png"
+    ],
+    "132x176": [
+      "test/host/ui/goldens/s75/developer-rows.png"
+    ]
+  },
   "build": {
     "firmware": true,
     "sources": [

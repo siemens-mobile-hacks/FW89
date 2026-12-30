@@ -3,6 +3,14 @@
   "name": "hello",
   "version": "1.0",
   "title": "Hello",
+  "screenshots": {
+    "240x320": [
+      "screenshots/240x320.png"
+    ],
+    "132x176": [
+      "screenshots/132x176.png"
+    ]
+  },
   "build": {
     "sources": [
       "hello.c"

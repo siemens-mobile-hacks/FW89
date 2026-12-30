@@ -43,7 +43,8 @@ def distribute(build, output):
                 if path.is_file() and path.suffix in ('.h', '.c'):
                     add(path, path.relative_to(ROOT).as_posix())
         for path in sorted((ROOT / 'sdk/templates').rglob('*')):
-            if path.is_file() and (path.name == 'Makefile' or path.suffix in ('.mk', '.json', '.c', '.h', '.txt')):
+            if path.is_file() and (path.name == 'Makefile' or
+                                   path.suffix in ('.mk', '.json', '.c', '.h', '.txt', '.png')):
                 add(path, path.relative_to(ROOT).as_posix())
     return output
 

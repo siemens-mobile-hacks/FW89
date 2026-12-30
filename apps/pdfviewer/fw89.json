@@ -14,6 +14,9 @@
   "screenshots": {
     "240x320": [
       "test/emu/el71/goldens/viewer-pdf.png"
+    ],
+    "132x176": [
+      "apps/pdfviewer/screenshots/132x176.png"
     ]
   },
   "build": {

@@ -3,6 +3,14 @@
   "name": "shout",
   "version": "1.0",
   "title": "Shout",
+  "screenshots": {
+    "240x320": [
+      "screenshots/240x320.png"
+    ],
+    "132x176": [
+      "screenshots/132x176.png"
+    ]
+  },
   "build": {
     "sources": [
       "shout.c"

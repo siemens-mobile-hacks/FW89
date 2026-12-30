@@ -4,6 +4,14 @@
   "version": "1.0",
   "title": "Cell monitor",
   "license": "MIT",
+  "screenshots": {
+    "240x320": [
+      "apps/cellmon/screenshots/240x320.png"
+    ],
+    "132x176": [
+      "apps/cellmon/screenshots/132x176.png"
+    ]
+  },
   "build": {
     "firmware": true,
     "sources": [

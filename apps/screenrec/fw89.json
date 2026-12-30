@@ -11,6 +11,14 @@
     "en": "Records the phone's screen to a video, with sound if you like.",
     "ru": "Записывает экран телефона в видео, при желании со звуком."
   },
+  "screenshots": {
+    "240x320": [
+      "apps/screenrec/screenshots/240x320.png"
+    ],
+    "132x176": [
+      "apps/screenrec/screenshots/132x176.png"
+    ]
+  },
   "build": {
     "firmware": true,
     "sources": [
