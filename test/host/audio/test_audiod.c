@@ -2616,18 +2616,21 @@ static void test_call_route_fails(struct bus *ui) {
 	CHECK_INT(call_volume(ui, -1, 3), 0);
 	CHECK_INT(status(ui).call_volume, 4);
 	CHECK_INT(status(ui).call_levels, 4);
-	WAIT_UNTIL(voice_is(AUDIOD_OUT_EARPIECE, false));
+	/* Status reports the requested level before the player thread applies it. */
+	WAIT_UNTIL(__atomic_load_n(&voice_level, __ATOMIC_SEQ_CST) == 4);
+	CHECK(voice_is(AUDIOD_OUT_EARPIECE, false));
 	__atomic_store_n(&service_ops.call_levels, 0, __ATOMIC_SEQ_CST);
 	CHECK_INT(call_volume(ui, 3, 0), 0);
-	n = voice_starts - 6;
+	WAIT_UNTIL(__atomic_load_n(&voice_level, __ATOMIC_SEQ_CST) == 3);
+	n = __atomic_load_n(&voice_starts, __ATOMIC_SEQ_CST);
 	/* A call that ends meanwhile isn't opened again. */
 	__atomic_store_n(&voice_fails, 1, __ATOMIC_SEQ_CST);
 	CHECK_INT(call_volume(ui, 2, 0), 0);
-	WAIT_UNTIL(__atomic_load_n(&voice_starts, __ATOMIC_SEQ_CST) == n + 7);
+	WAIT_UNTIL(__atomic_load_n(&voice_starts, __ATOMIC_SEQ_CST) == n + 1 && !voice_running());
 	__atomic_store_n(&routed, true, __ATOMIC_SEQ_CST); /* the stand-in checks that a call is there to end */
 	connect_call(ui, false);
 	sleep_ms(700);
-	CHECK(voice_starts == n + 7 && !voice_running());
+	CHECK(voice_starts == n + 1 && !voice_running());
 	connect_call(ui, true);
 	WAIT_UNTIL(voice_is(AUDIOD_OUT_EARPIECE, false));
 }
