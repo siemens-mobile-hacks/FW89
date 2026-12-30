@@ -70,6 +70,15 @@ class ElfLoad(unittest.TestCase):
     def tearDownClass(cls):
         shutil.rmtree(cls.tmp, ignore_errors=True)
 
+    def test_firmware_package_manifests(self):
+        for path in (ROOT / 'packages').glob('*/fw89.json'):
+            with self.subTest(path=path):
+                obj = fw89pkg.project.read(path.parent, ROOT)
+                if obj['build'].get('firmware'):
+                    self.assertEqual(obj['name'], path.parent.name)
+                    with self.assertRaises(fw89pkg.project.ProjectError):
+                        fw89pkg.project.read(path.parent)
+
     def test_project(self):
         root = self.tmp / 'project with spaces'
         root.mkdir()

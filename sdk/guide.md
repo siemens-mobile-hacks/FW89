@@ -148,6 +148,16 @@ private imports and platform libraries. After a platform build, for example, run
 Only apps selected as packages on that board have a package target. Built-in system
 screens remain part of the image. External projects cannot select firmware mode.
 
+Firmware libraries, fonts and dictionaries have a `packages/<id>/fw89.json` with
+`"build": {"firmware": true}`. CMake owns their build targets and inputs. Their
+screenshots also use paths from the FW89 root. To build one, run
+`python3 tools/sdk/fw89pkg.py build packages/cjkfont -o build/cjkfont.pkg89`.
+
+Each platform build writes `build/<image>/packages/store.json`. This JSON object
+maps the filename of each distributable module or package to its manifest path
+relative to FW89. It includes optional packages and respects each manifest's
+`platforms`. The separate `packages.txt` lists packages preinstalled by the image.
+
 Projects without `fw89.json` keep the legacy behavior of compiling top-level C files,
 reading the ID and version from C and using optional `share/` and `catalog.json` files.
 

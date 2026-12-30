@@ -22,6 +22,7 @@ add_custom_command(OUTPUT "${elf}"
 	DEPENDS "${FW89_ROOT}/tools/agave/build.py" ${inputs} "${source}/Makefile" "${source}/fw89.json" "${FW89_ROOT}/tools/sdk/project.py" "${FW89_OUT}/sdk/include.stamp"
 		"${FW89_OUT}/sdk/exports.txt" "${FW89_ROOT}/tools/sdk/fw89pkg.py" "${FW89_ROOT}/sdk/elf/module.ld"
 	COMMENT "Package agave" USES_TERMINAL VERBATIM)
+set_property(GLOBAL PROPERTY FW89_MANIFEST_agave "${source}/fw89.json")
 fw89_package_finish(agave "${elf}" ${version} final)
 add_custom_target(fw89_package_agave DEPENDS "${final}")
 add_dependencies(fw89_package_agave fw89_sdk_dir)

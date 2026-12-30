@@ -1013,8 +1013,11 @@ def build_firmware_project(args, sdk, obj):
         if bundled.resolve() != out.resolve():
             shutil.copyfile(bundled, out)
     else:
+        module = packages / f'{name}.so'
+        if not module.is_file():
+            module = packages / f'{name}.elf'
         if main(['pkg', '--name', name, '--version', obj['version'], '--title',
-                 project.english(obj['title']), '-o', str(out), str(packages / f'{name}.elf')]):
+                 project.english(obj['title']), '-o', str(out), str(module)]):
             raise Error(f'{name}: firmware packaging failed')
 
 

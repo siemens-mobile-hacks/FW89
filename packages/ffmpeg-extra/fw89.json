@@ -1,0 +1,25 @@
+{
+  "schema": 1,
+  "name": "ffmpeg-extra",
+  "version": "9.1",
+  "title": {
+    "en": "Extra video codecs",
+    "ru": "Дополнительные видеокодеки"
+  },
+  "description": {
+    "en": "More formats for Video: HEVC, Theora, VP6 and AC-3 sound. Needs the FFmpeg video decoders of the same FW89 version.",
+    "ru": "Другие форматы для «Видео»: HEVC, Theora, VP6 и звук AC-3. Нужны видеодекодеры FFmpeg от той же версии FW89."
+  },
+  "icon": 92,
+  "screenshots": {
+    "240x320": [
+      "test/host/ui/goldens/el71/video-overlay.png"
+    ],
+    "132x176": [
+      "test/host/ui/goldens/s75/video-overlay.png"
+    ]
+  },
+  "build": {
+    "firmware": true
+  }
+}

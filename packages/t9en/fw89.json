@@ -1,0 +1,25 @@
+{
+  "schema": 1,
+  "name": "t9en",
+  "version": "1.1",
+  "title": {
+    "en": "English T9 dictionary",
+    "ru": "Английский словарь T9"
+  },
+  "description": {
+    "en": "Predictive text for English.",
+    "ru": "Предиктивный ввод для английского языка."
+  },
+  "icon": 36,
+  "screenshots": {
+    "240x320": [
+      "test/emu/el71/goldens/t9-good.png"
+    ],
+    "132x176": [
+      "test/emu/s75/goldens/t9-good.png"
+    ]
+  },
+  "build": {
+    "firmware": true
+  }
+}

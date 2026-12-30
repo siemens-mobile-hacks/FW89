@@ -1,0 +1,25 @@
+{
+  "schema": 1,
+  "name": "codecs",
+  "version": "1.4",
+  "title": {
+    "en": "Audio codecs",
+    "ru": "Аудиокодеки"
+  },
+  "description": {
+    "en": "Sound decoders for Music, such as Ogg Vorbis and AMR-WB. Comes with FW89. Reinstall it here if you removed it.",
+    "ru": "Декодеры звука для «Музыки», например Ogg Vorbis и AMR-WB. Ставится вместе с FW89. Здесь его можно вернуть, если вы его удалили."
+  },
+  "icon": 71,
+  "screenshots": {
+    "240x320": [
+      "test/emu/el71/goldens/player-now-playing.png"
+    ],
+    "132x176": [
+      "test/emu/s75/goldens/player-now-playing.png"
+    ]
+  },
+  "build": {
+    "firmware": true
+  }
+}

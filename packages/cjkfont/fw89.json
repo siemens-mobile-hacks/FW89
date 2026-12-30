@@ -1,0 +1,25 @@
+{
+  "schema": 1,
+  "name": "cjkfont",
+  "version": "1.0",
+  "title": {
+    "en": "Chinese, Japanese and Korean font",
+    "ru": "Шрифт CJK"
+  },
+  "description": {
+    "en": "Shows Chinese, Japanese and Korean text in file names, songs and messages.",
+    "ru": "Показывает китайский, японский и корейский текст в именах файлов, песнях и сообщениях."
+  },
+  "icon": 54,
+  "screenshots": {
+    "240x320": [
+      "test/emu/el71/goldens/files-rename.png"
+    ],
+    "132x176": [
+      "test/emu/s75/goldens/files-rename.png"
+    ]
+  },
+  "build": {
+    "firmware": true
+  }
+}

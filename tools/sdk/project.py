@@ -133,9 +133,10 @@ def read(root, firmware_root=None):
         raise ProjectError('expected a build object')
     firmware = build.get('firmware') is True
     if firmware:
-        if (not firmware_root or not root.is_relative_to(firmware_root / 'apps')
+        package = firmware_root and root.parent == firmware_root / 'packages'
+        if (not firmware_root or not (package or root.is_relative_to(firmware_root / 'apps'))
                 or root.name != obj['name']):
-            raise ProjectError('firmware builds are internal to the FW89 apps tree')
+            raise ProjectError('firmware builds are internal to FW89 apps and packages')
         root = firmware_root
     if 'screenshots' in obj:
         shots = obj['screenshots']
@@ -153,11 +154,12 @@ def read(root, firmware_root=None):
     if not isinstance(libs, dict) or len(libs) > 7:
         raise ProjectError('expected an object of up to seven bundled libraries')
     if firmware:
-        fields(build, 'firmware sources', 'firmware build')
+        fields(build, 'firmware' if package else 'firmware sources', 'firmware build')
         if libs or 'resources' in obj:
             raise ProjectError('firmware libraries and resources belong to the platform build')
-        strings(build.get('sources'), 'sources')
-        sources(root, build)
+        if not package:
+            strings(build.get('sources'), 'sources')
+            sources(root, build)
         return obj
     custom = 'commands' in build
     if custom:

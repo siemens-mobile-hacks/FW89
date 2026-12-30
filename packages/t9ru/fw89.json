@@ -1,0 +1,25 @@
+{
+  "schema": 1,
+  "name": "t9ru",
+  "version": "1.1",
+  "title": {
+    "en": "Russian T9 dictionary",
+    "ru": "Русский словарь T9"
+  },
+  "description": {
+    "en": "Predictive text for Russian.",
+    "ru": "Предиктивный ввод для русского языка."
+  },
+  "icon": 36,
+  "screenshots": {
+    "240x320": [
+      "test/emu/el71/goldens/t9-phrase.png"
+    ],
+    "132x176": [
+      "test/emu/s75/goldens/t9-phrase.png"
+    ]
+  },
+  "build": {
+    "firmware": true
+  }
+}

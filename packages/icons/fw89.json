@@ -1,0 +1,25 @@
+{
+  "schema": 1,
+  "name": "icons",
+  "version": "1.0",
+  "title": {
+    "en": "Icon packs",
+    "ru": "Наборы значков"
+  },
+  "description": {
+    "en": "Icon packs for the menu, lists and status bar: Tango, Fluent Emoji, Lucide and Pixelarticons. Choose one under Settings, Appearance, Icons.",
+    "ru": "Наборы значков для меню, списков и строки состояния: Tango, Fluent Emoji, Lucide и Pixelarticons. Выбираются в настройках внешнего вида."
+  },
+  "icon": 11,
+  "screenshots": {
+    "240x320": [
+      "test/host/ui/goldens/el71/icons-shipped.png"
+    ],
+    "132x176": [
+      "test/host/ui/goldens/s75/icons-shipped.png"
+    ]
+  },
+  "build": {
+    "firmware": true
+  }
+}

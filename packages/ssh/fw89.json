@@ -1,0 +1,25 @@
+{
+  "schema": 1,
+  "name": "ssh",
+  "version": "1.0",
+  "title": {
+    "en": "SSH server",
+    "ru": "SSH-сервер"
+  },
+  "description": {
+    "en": "Lets you log in to the phone from a computer over Bluetooth.",
+    "ru": "Вход в телефон с компьютера через Bluetooth."
+  },
+  "icon": 80,
+  "screenshots": {
+    "240x320": [
+      "test/host/ui/goldens/el71/bluetooth-ssh-on.png"
+    ],
+    "132x176": [
+      "test/host/ui/goldens/s75/bluetooth-ssh-on.png"
+    ]
+  },
+  "build": {
+    "firmware": true
+  }
+}
