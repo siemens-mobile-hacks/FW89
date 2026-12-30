@@ -34,6 +34,7 @@ bool adb_verify(uint8_t token[20], const uint8_t sig[256]);
 int adb_exit_code(struct adb_job *);
 int adb_keyevent(const char *name);
 int adb_display(void);
+int adb_install_ram(void);
 int adb_screenshot(void);
 int adb_control(int argc, char **argv);
 const char *adb_model(void);

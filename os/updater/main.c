@@ -36,6 +36,8 @@
 #include "phone.h"
 #include "plan.h"
 
+_Static_assert(CACHE_BYTES == UPDATER_RAM_LIMIT, "ADB upload fits in cache");
+
 #define MAX_CHIPS     3
 #define BLOCK_MAX     0x40000u
 #define WINDOW        0x8000u
@@ -251,6 +253,10 @@ static uint32_t file_at(uint32_t off, uint32_t want, const uint8_t **p) {
 }
 
 static void load(void) {
+	if (req->where.source == UPDATER_SOURCE_RAM) {
+		cached = true;
+		return;
+	}
 	uint32_t total = 0;
 	const struct updater_run *run = (const void *)((const uint8_t *)req + req->runs);
 
@@ -533,6 +539,14 @@ static void write_files(uint32_t total) {
 _Noreturn void updater_main(const struct updater_request *from, uint32_t size) {
 	extern uint32_t _sbss[], _ebss[];
 
+	/* The image is already in SRAM. Move the upload down first: copying the
+	 * request or clearing .bss could otherwise destroy its last bytes. */
+	if (from->where.source == UPDATER_SOURCE_RAM) {
+		uint32_t n = from->file_size;
+		if (!n || n > CACHE_BYTES || (uintptr_t)from < CACHE_START + updater_ram_span(n))
+			__builtin_trap();
+		memmove((void *)(uintptr_t)CACHE_START, (const uint8_t *)from - updater_ram_span(n), n);
+	}
 	memmove((void *)(uintptr_t)REQUEST_START, from, size);
 	for (uint32_t *p = _sbss; p < _ebss; p++)
 		*p = 0;
@@ -562,6 +576,7 @@ _Noreturn void updater_main(const struct updater_request *from, uint32_t size) {
 	screen = ret == 0;
 	say("%s, %u files, %u bytes on the %s, display %d", board->name, (unsigned)req->nfiles,
 	        (unsigned)req->file_size,
+	        req->where.source == UPDATER_SOURCE_RAM ? "RAM buffer" :
 	        req->where.source == UPDATER_SOURCE_CARD ? "card" : "phone", ret);
 	show(UPDATER_PICTURE_SCREEN);
 	show(UPDATER_PICTURE_READING);

@@ -20,9 +20,12 @@ int adb_service(const char *name) {
 	char line[1024];
 	const char *cmd = strchr(name, ':') + 1;
 #ifdef FW89_DIAGNOSTICS
-	if (!strcmp(cmd, "fw89 adb control") && !strncmp(name, "shell,v2", 8) &&
-	        !memcmp(cmd - 5, ",raw:", 5))
-		return adb_display();
+	if (!strncmp(name, "shell,v2", 8) && !memcmp(cmd - 5, ",raw:", 5)) {
+		if (!strcmp(cmd, "fw89 adb control"))
+			return adb_display();
+		if (!strcmp(cmd, "fw89 install-ram"))
+			return adb_install_ram();
+	}
 #endif
 	if (!strcmp(name, "reboot:"))
 		cmd = "fw89 restart";

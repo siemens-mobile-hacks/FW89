@@ -22,6 +22,7 @@
 #include <powerd/powerd.h>
 
 #include "ui/core.h"
+#include "ui/ui.h"
 
 #if defined(FW89_SGOLD_SHELL) || defined(FW89_HOST) || (defined(FW89_SGOLD_FULL) && defined(FW89_RAMBOOT))
 /* A RAM boot of an SGOLD has no updater: its firmware comes with the cable install, which keeps the
@@ -40,6 +41,10 @@ int fw89_update_read(const char *path, struct fw89_update_info *out, const char 
 
 int fw89_update_install(const char *path, const char **why) {
 	return fw89_update_read(path, NULL, why);
+}
+int ui_update_install_ram(struct ui_upload *upload, const char **why) {
+	(void)upload;
+	return fw89_update_read(NULL, NULL, why);
 }
 #else
 
@@ -93,11 +98,11 @@ static const char *reason(int err) {
 }
 
 /* The first bytes of F's contents. */
-static int read_head(int fd, const struct upd89_file *f, uint8_t head[UPD89_HEADER_BYTES]) {
+static int read_head(const struct upd89_source *src, const struct upd89_file *f, uint8_t head[UPD89_HEADER_BYTES]) {
 	if (f->size < UPD89_HEADER_BYTES)
 		return UPD89_ERR_IMAGE;
 	if (!f->deflated)
-		return read_fd(&fd, f->data, head, UPD89_HEADER_BYTES) ? UPD89_ERR_READ : 0;
+		return src->read(src->ctx, f->data, head, UPD89_HEADER_BYTES) ? UPD89_ERR_READ : 0;
 	struct {
 		tinfl_decompressor d;
 		uint8_t in[HEAD_PACKED];
@@ -106,7 +111,7 @@ static int read_head(int fd, const struct upd89_file *f, uint8_t head[UPD89_HEAD
 	int ret = 0;
 	if (!z)
 		return UPD89_ERR_MEMORY;
-	if (read_fd(&fd, f->data, z->in, (uint32_t)in)) {
+	if (src->read(src->ctx, f->data, z->in, (uint32_t)in)) {
 		ret = UPD89_ERR_READ;
 	} else {
 		tinfl_init(&z->d);
@@ -119,19 +124,18 @@ static int read_head(int fd, const struct upd89_file *f, uint8_t head[UPD89_HEAD
 	return ret;
 }
 
-static int check(int fd, struct upd89 *u, uint32_t *size) {
-	struct stat sb;
+static int read_ram(void *ctx, uint32_t off, void *buf, uint32_t len) {
+	const struct ui_upload *upload = ctx;
+	if (off > upload->size || len > upload->size - off)
+		return -1;
+	memcpy(buf, upload->data + off, len);
+	return 0;
+}
+
+static int check(const struct upd89_source *src, struct upd89 *u, const struct ui_upload *bin) {
 	struct updater_phone phone;
 	uint8_t head[UPD89_HEADER_BYTES];
-	if (fstat(fd, &sb) < 0)
-		return UPD89_ERR_READ;
-	if (!S_ISREG(sb.st_mode) || sb.st_size <= 0 || (uint64_t)sb.st_size > UINT32_MAX)
-		return UPD89_ERR_FORMAT;
-	*size = (uint32_t)sb.st_size;
-	int ret = upd89_open(u, &(struct upd89_source){
-	                                .read = read_fd, .inflate = fw89_inflate, .ctx = &fd, .size = *size});
-	if (ret)
-		return ret;
+	int ret;
 	if (updater_phone(&phone) < 0)
 		return ERR_UNKNOWN_FLASH;
 	const struct upd89_phone p = {.image = phone.image,
@@ -145,22 +149,65 @@ static int check(int fd, struct upd89 *u, uint32_t *size) {
 	        .end = phone.end,
 	        .kept = (const uint32_t(*)[2])phone.kept,
 	        .nkept = phone.nkept};
+	if (bin) {
+		/* A raw firmware update has exactly one destination, selected by
+		 * the phone. Never take flash addresses from the PC or filename. */
+		memset(u, 0, sizeof(*u));
+		strcpy(u->name, "FW89");
+		strcpy(u->version, "ADB");
+		strcpy(u->layouts, phone.layout);
+		u->total = bin->unpacked;
+#ifdef FW89_SGOLD_FULL
+		/* Include the installed Start in the compatibility checks only.
+		 * It must already be a Start, not a pre-Start firmware. */
+		u->file[u->nfiles++] = (struct upd89_file){.addr = p.fw_start, .size = p.gap_start - p.fw_start};
+#endif
+		u->file[u->nfiles++] = (struct upd89_file){.addr = p.gap_end ? p.gap_end : p.fw_start,
+		        .size = bin->unpacked, .packed = bin->size, .crc = bin->crc, .deflated = true};
+	} else if ((ret = upd89_open(u, src)))
+		return ret;
 	ret = upd89_check(u, &p);
 	const struct upd89_file *fw = upd89_firmware(u, &p);
-	if (!ret && fw)
-		ret = read_head(fd, fw, head);
-#ifdef FW89_SGOLD_FULL
 	if (ret || !fw)
 		return ret;
-	uint8_t body[UPD89_HEADER_BYTES];
-	const struct upd89_file *rest = upd89_body(u, &p); /* there: upd89_check() */
-	ret = upd89_check_header(head, upd89_firmware_size(u, &p), &p);
-	if (!ret)
-		ret = read_head(fd, rest, body);
-	return ret ? ret : upd89_check_body(head, body, rest->size, &p);
-#else
-	return ret || !fw ? ret : upd89_check_header(head, upd89_firmware_size(u, &p), &p);
+#ifdef FW89_SGOLD_FULL
+	if (bin) {
+		updater_start_header(head);
+		if (memcmp(head + 0xe0, "STRT", 4))
+			return UPD89_ERR_IMAGE;
+	} else
 #endif
+	if ((ret = read_head(src, fw, head)))
+		return ret;
+	ret = upd89_check_header(head, upd89_firmware_size(u, &p), &p);
+#ifdef FW89_SGOLD_FULL
+	uint8_t body[UPD89_HEADER_BYTES];
+	const struct upd89_file *rest = upd89_body(u, &p);
+	if (!ret)
+		ret = read_head(src, rest, body);
+	if (!ret)
+		ret = upd89_check_body(head, body, rest->size, &p);
+	if (!ret && bin) {
+		u->file[0] = *rest;
+		u->nfiles = 1;
+	}
+#else
+	uint32_t image_size;
+	memcpy(&image_size, head + 0x5c, sizeof(image_size));
+	if (bin && image_size != bin->unpacked)
+		return UPD89_ERR_IMAGE;
+#endif
+	return ret;
+}
+
+static int check_fd(int fd, struct upd89 *u, uint32_t *size) {
+	struct stat sb;
+	if (fstat(fd, &sb) < 0)
+		return UPD89_ERR_READ;
+	if (!S_ISREG(sb.st_mode) || sb.st_size <= 0 || (uint64_t)sb.st_size > UINT32_MAX)
+		return UPD89_ERR_FORMAT;
+	*size = (uint32_t)sb.st_size;
+	return check(&(struct upd89_source){.read = read_fd, .inflate = fw89_inflate, .ctx = &fd, .size = *size}, u, NULL);
 }
 
 /* The file open for reading, and what it holds in *U (to be freed), or -1. */
@@ -168,7 +215,7 @@ static int open_update(const char *path, struct upd89 **u, uint32_t *size, const
 	int fd = open(path, O_RDONLY | O_CLOEXEC), ret = fd < 0 ? UPD89_ERR_READ : UPD89_ERR_MEMORY;
 	*u = fd < 0 ? NULL : malloc(sizeof(**u));
 	if (*u)
-		ret = check(fd, *u, size);
+		ret = check_fd(fd, *u, size);
 	if (ui_test.trace)
 		printf("ui: update %s %d\n", path, ret);
 	if (!ret)
@@ -334,7 +381,7 @@ static const char *const messages[UPDATER_PICTURES] = {
 
 /* The request with its pictures, and room for RUNS runs at its end; NULL without the memory. */
 static struct updater_request *build_request(const struct upd89 *u, uint32_t file_size,
-        uint32_t runs, size_t *capacity) {
+        uint32_t runs, size_t *capacity, void *ram) {
 	struct page page;
 	build_page(&page, u);
 	const uint32_t w = UI_SCREEN_W, strip = (uint32_t)lv_obj_get_height(page.status);
@@ -346,9 +393,9 @@ static struct updater_request *build_request(const struct upd89 *u, uint32_t fil
 	const size_t digits = ((uint32_t)page.digit_w * 2 * digits_h + 3) & ~(size_t)3;
 	*capacity = at + screen + (UPDATER_PICTURES - 1) * part + digits +
 	            runs * sizeof(struct updater_run);
-	struct updater_request *r = *capacity > UPDATER_REQUEST_MAX
+	struct updater_request *r = *capacity > (ram ? UPDATER_RAM_RESERVE : UPDATER_REQUEST_MAX)
 	                                    ? NULL
-	                                    : aligned_alloc(32, (*capacity + 31) & ~(size_t)31);
+	                                    : ram ? ram : aligned_alloc(32, (*capacity + 31) & ~(size_t)31);
 	bool ok = r != NULL;
 	if (ok)
 		memset(r, 0, sizeof(*r));
@@ -389,13 +436,14 @@ static struct updater_request *build_request(const struct upd89 *u, uint32_t fil
 	lv_obj_delete(page.screen);
 	lv_obj_delete(lv_obj_get_parent(page.digits));
 	if (!ok) {
-		free(r);
+		if (!ram)
+			free(r);
 		r = NULL;
 	}
 	return r;
 }
 
-int fw89_update_install(const char *path, const char **why) {
+static int install(const char *path, struct ui_upload *upload, const char **why) {
 	static_assert(UPD89_FILES <= UPDATER_FILES, "the request holds every file");
 	struct updater_where *where = malloc(sizeof(*where));
 	struct updater_request *req = NULL;
@@ -407,23 +455,39 @@ int fw89_update_install(const char *path, const char **why) {
 	*why = ui_tr("update.no_memory");
 	if (!where)
 		return ret;
-	up.fd = open_update(path, &u, &size, why);
-	if (up.fd < 0) {
-		ret = -EINVAL;
-		goto out;
-	}
-	ret = updater_locate(up.fd, NULL, 0, where);
-	if (ret != -E2BIG) {
-		*why = ui_tr("update.wrong_place");
-		ret = ret < 0 ? ret : -EINVAL;
-		goto out;
+	void *ram = NULL;
+	if (upload) {
+		u = malloc(sizeof(*u));
+		if (!u)
+			goto out;
+		size = upload->size;
+		ram = upload->data + updater_ram_span(size);
+		ret = check(&(struct upd89_source){.read = read_ram, .inflate = fw89_inflate,
+		        .ctx = upload, .size = size}, u, upload->unpacked ? upload : NULL);
+		if (ret) {
+			*why = reason(ret);
+			goto out;
+		}
+		where->nruns = 0;
+	} else {
+		up.fd = open_update(path, &u, &size, why);
+		if (up.fd < 0) {
+			ret = -EINVAL;
+			goto out;
+		}
+		ret = updater_locate(up.fd, NULL, 0, where);
+		if (ret != -E2BIG) {
+			*why = ui_tr("update.wrong_place");
+			ret = ret < 0 ? ret : -EINVAL;
+			goto out;
+		}
 	}
 	ret = -ENOMEM;
 	uint32_t program_size;
 	memcpy(&program_size, updater_program, sizeof(program_size));
 	up.program_size = program_size;
 	program = aligned_alloc(32, (up.program_size + 31) & ~(size_t)31);
-	req = build_request(u, size, where->nruns + SPARE_RUNS, &up.capacity);
+	req = build_request(u, size, where->nruns + SPARE_RUNS, &up.capacity, ram);
 	if (!program || !req)
 		goto out;
 	const uint8_t *packed = updater_program + sizeof(program_size);
@@ -433,6 +497,8 @@ int fw89_update_install(const char *path, const char **why) {
 		*why = ui_tr("update.cant_start");
 		goto out;
 	}
+	if (ram)
+		req->where.source = UPDATER_SOURCE_RAM;
 	up.program = program;
 	up.request = req;
 	powerd_update_set(&up);
@@ -447,11 +513,20 @@ out:
 	free(where);
 	if (ret < 0) {
 		powerd_update_set(&(struct powerd_update){0});
-		free(req);
+		if (!ram)
+			free(req);
 		free(program);
 		if (up.fd >= 0)
 			close(up.fd);
 	}
 	return ret;
+}
+
+int fw89_update_install(const char *path, const char **why) {
+	return install(path, NULL, why);
+}
+
+int ui_update_install_ram(struct ui_upload *upload, const char **why) {
+	return install(NULL, upload, why);
 }
 #endif

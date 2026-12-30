@@ -24,6 +24,7 @@
 #ifdef FW89_SGOLD_FULL
 #include <hal/cfi.h>
 #include <hal/sgold.h>
+#include <platform/updater_runs.h>
 #else
 #include <hal/pmic.h>
 #endif
@@ -58,6 +59,10 @@ static void stop_sim(void) {
 }
 
 #ifdef FW89_SGOLD_FULL
+void updater_start_header(uint8_t head[256]) {
+	memcpy(head, (const void *)(uintptr_t)UPDATER_SGOLD_START, 256);
+}
+
 /* The CPU keeps its clock. The bridge stays locked, so that the display and the card's controller
  * are between two transfers when FW89 ends. */
 static void prepare(struct updater_request *req) {
@@ -122,7 +127,8 @@ void updater_run(const void *program, size_t size, struct updater_request *req, 
 	ret = flashmap_freeze(FREEZE_MS);
 	hal_log(HAL_LOG_INFO, "update: flash writes stopped (%d)", ret);
 	uint32_t max = (uint32_t)((capacity - req->runs) / sizeof(*runs));
-	ret = updater_locate(fd, runs, max, &req->where);
+	if (req->where.source != UPDATER_SOURCE_RAM)
+		ret = updater_locate(fd, runs, max, &req->where);
 	if (ret < 0) {
 		hal_log(HAL_LOG_ERR, "update: the file can't be located (%d), giving up", ret);
 		give_up();
@@ -140,6 +146,7 @@ void updater_run(const void *program, size_t size, struct updater_request *req, 
 	req->crc = crc32((const uint8_t *)req + head, req->size - head);
 	hal_log(HAL_LOG_INFO, "update: %u bytes in %u runs on the %s, tail %u; starting the updater",
 	        (unsigned)req->file_size, (unsigned)req->where.nruns,
+	        req->where.source == UPDATER_SOURCE_RAM ? "RAM buffer" :
 	        req->where.source == UPDATER_SOURCE_CARD ? "card" : "phone",
 	        (unsigned)req->where.tail_len);
 	platform_console_drain(DRAIN_MS);

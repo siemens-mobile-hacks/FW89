@@ -126,6 +126,7 @@ static struct {
 #ifdef FW89_DIAGNOSTICS
 	char *reply;
 	bool installing;
+	struct ui_upload *upload;
 #endif
 } cmd = {.mx = PTHREAD_MUTEX_INITIALIZER, .cv = PTHREAD_COND_INITIALIZER};
 static bool started_pending; /* ui_started() waits on cmd.cv until the UI thread took it */
@@ -595,8 +596,8 @@ static int install_command(void) {
 	const char *step;
 	int ret;
 	if (!cmd.installing) {
-		if (!ext || (strcmp(ext, ".pkg89") && strcasecmp(ext, ".upd89")) ||
-		        (strncmp(path, "/data/", 6) && strncmp(path, "/card/", 6)) || strstr(path, "/../")) {
+		if (!cmd.upload && (!ext || (strcmp(ext, ".pkg89") && strcasecmp(ext, ".upd89")) ||
+		        (strncmp(path, "/data/", 6) && strncmp(path, "/card/", 6)) || strstr(path, "/../"))) {
 			snprintf(cmd.reply, REPLY_SIZE, "install: FAIL use /data/ or /card/ FILE.pkg89 or FILE.upd89\n");
 			return 2;
 		}
@@ -604,9 +605,9 @@ static int install_command(void) {
 			snprintf(cmd.reply, REPLY_SIZE, "install: FAIL busy\n");
 			return 1;
 		}
-		if (!strcasecmp(ext, ".upd89")) {
+		if (cmd.upload || !strcasecmp(ext, ".upd89")) {
 			const char *reason;
-			ret = fw89_update_install(path, &reason);
+			ret = cmd.upload ? ui_update_install_ram(cmd.upload, &reason) : fw89_update_install(path, &reason);
 			updating = !ret;
 			snprintf(cmd.reply, REPLY_SIZE, "install: %s%s\n", ret ? "FAIL " : "",
 			        ret ? reason : "update starting");
@@ -963,7 +964,7 @@ void ui_started(void) {
 }
 
 static pthread_mutex_t submit_lock = PTHREAD_MUTEX_INITIALIZER;
-static int submit_command(int argc, char *argv[], char *reply) {
+static int submit_command(int argc, char *argv[], char *reply, struct ui_upload *upload) {
 	if (!cmd.started) {
 		printf("%s: FAIL the UI is not running\n", argv[0]);
 		return -1;
@@ -972,8 +973,10 @@ static int submit_command(int argc, char *argv[], char *reply) {
 	pthread_mutex_lock(&cmd.mx);
 #ifdef FW89_DIAGNOSTICS
 	cmd.reply = reply;
+	cmd.upload = upload;
 #else
 	(void)reply;
+	(void)upload;
 #endif
 	cmd.argc = argc;
 	cmd.argv = argv;
@@ -987,17 +990,24 @@ static int submit_command(int argc, char *argv[], char *reply) {
 	return ret;
 }
 int ui_command(int argc, char *argv[]) {
-	return submit_command(argc, argv, NULL);
+	return submit_command(argc, argv, NULL, NULL);
 }
 #ifdef FW89_DIAGNOSTICS
-int ui_adb_command(int argc, char *argv[]) {
+static int adb_submit_command(int argc, char *argv[], struct ui_upload *upload) {
 	char *reply = calloc(REPLY_SIZE, 1);
 	if (!reply)
 		return -ENOMEM;
-	int rc = submit_command(argc, argv, reply);
+	int rc = submit_command(argc, argv, reply, upload);
 	fputs(reply, stdout);
 	free(reply);
 	return rc;
+}
+int ui_adb_command(int argc, char *argv[]) {
+	return adb_submit_command(argc, argv, NULL);
+}
+int ui_adb_install(struct ui_upload *upload) {
+	char *args[] = {"install"};
+	return adb_submit_command(1, args, upload);
 }
 #endif
 

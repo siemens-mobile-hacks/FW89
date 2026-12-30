@@ -19,7 +19,19 @@
 enum updater_source {
 	UPDATER_SOURCE_FLASH, /* runs are flash addresses: a file in /data */
 	UPDATER_SOURCE_CARD,  /* runs start at sectors of the memory card */
+	UPDATER_SOURCE_RAM,   /* the aligned payload immediately precedes the request */
 };
+
+/* The updater caches a RAM upload before reusing the heap for .bss. */
+#define UPDATER_RAM_RESERVE (384u * 1024u)
+#ifdef FW89_SGOLD_FULL
+#define UPDATER_RAM_LIMIT (6u * 1024u * 1024u)
+#else
+#define UPDATER_RAM_LIMIT (14u * 1024u * 1024u)
+#endif
+static inline uint32_t updater_ram_span(uint32_t size) {
+	return (size + 31u) & ~31u;
+}
 
 struct updater_run {
 	uint32_t at;  /* address, or sector */
@@ -112,6 +124,10 @@ struct updater_phone {
 };
 /* 0, or -ENOTSUP on a phone FW89 can't update: an SGOLD whose flash or layout it doesn't know. */
 int updater_phone(struct updater_phone *out);
+#ifdef FW89_SGOLD_FULL
+/* Read the header of the installed SGOLD Start for a body-only update. */
+void updater_start_header(uint8_t head[256]);
+#endif
 
 /*
  * Finds the bytes of the update file open as FD on the media, without a file system: up to MAX

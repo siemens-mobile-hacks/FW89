@@ -47,6 +47,32 @@ relinks those that call something that moved ([apps-store.md](apps-store.md#fixe
 `tools/kit.py` writes one with every default package beside the `.upd89`. A block that a file covers in part keeps the rest of
 its contents.
 
+## RAM uploads over ADB
+
+The [desktop and CLI installers](adb.md#install-firmware-directly-from-the-pc)
+send an unchanged `.upd89` or compress one FW89 firmware `.bin` with raw
+DEFLATE. On SGOLD2 use the core `_From_0008.bin`. On SGOLD use
+`_Firmware_From_0084.bin` with an installed compatible Start. The phone
+chooses the destination and leaves Start in place for a body-only update.
+Use a regular `.upd89` to update Start too. Full dumps, combined core and
+apps images, standalone apps areas and Start-only binaries are unsupported.
+
+The packed upload limit is 6 MiB on SGOLD and 14 MiB on SGOLD2. Actual space
+depends on the largest free heap block, which must also fit 384 KiB for the
+request and progress screen. If allocation fails, restart FW89 and retry.
+The normal phone, layout, battery and pre-erase CRC checks still apply.
+
+For clients, open `adb shell -T -e none fw89 install-ram` with binary stdin.
+Each reply is a line ending in LF. After `FW89-INSTALL/1`, send four little-endian
+32-bit words giving packed length, packed CRC32, unpacked length and unpacked
+CRC32. Set the last two to zero for a ZIP. Send up to 128 KiB after `READY`
+and each `NEXT` (a full chunk except at the end). After `RECEIVED` confirms
+the transfer CRC, send exactly `GO!\n` to request installation. Idle reads
+time out after 30 seconds. Disconnecting before the commit discards the buffer.
+`install: FAIL` reports rejection. `install: update starting` confirms handoff.
+The updater moves the payload to its cache before reusing FW89's heap,
+checks the contents, writes flash and restarts.
+
 ## From the prompt to the updater
 
 1. `fw89_update_read()` (`ui/sdk/update.c`) checks the manifest, the places and the image's header

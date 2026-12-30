@@ -94,8 +94,8 @@ directly. Physical host driver installation is separate.
 
 ## Control a phone from the desktop
 
-In the desktop version of pmb887x-emu-web, choose **Control phone via ADB** and select
-the phone by model and serial. The desktop needs Android Platform Tools on PATH.
+Open **Siemens Remote Control** (`siemens-remote-control`) and select the phone
+by model and serial. The desktop needs Android Platform Tools on PATH.
 **Disconnect** ends control and releases held keys. A first press with the display off
 can wake the phone, just like its own keypad.
 
@@ -148,6 +148,23 @@ as Files. A successful request starts the updater and disconnects ADB.
 Follow the phone's progress screen through restart. The shell can only
 report whether the updater started. Use Files to install the first build
 that supports this command.
+
+### Install firmware directly from the PC
+
+Use **Install firmware** in Siemens Remote Control or run the following in
+the `siemens-remote-control` project with Node.js 22.12+ and adb on PATH.
+The CLI installs immediately. Omit `-s SERIAL` for one online FW89 phone.
+
+```sh
+node update.mjs -s SERIAL /path/to/update.upd89
+node update.mjs -s SERIAL /path/to/FW89_S75_From_0008.bin
+```
+
+The phone needs a build with `fw89 install-ram` first. Install that build
+through Files or the file-based command above. The new command receives
+the update into contiguous RAM before leaving FW89. No card, phone file
+or second ADB connection is needed. Watch the phone through restart.
+See [RAM uploads](updates.md#ram-uploads-over-adb) for compatible images and limits.
 
 ## Bluetooth PAN
 
