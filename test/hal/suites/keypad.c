@@ -47,7 +47,7 @@ static bool wait_for(hal_keypad_keys_t mask, hal_keypad_keys_t want) {
 
 /* The scan that shows input row pressed in scan column col; col GND: in every column. */
 static struct hal_keypad_scan scan_with(unsigned int row, unsigned int col) {
-	struct hal_keypad_scan s = {{UINT32_MAX, UINT32_MAX, UINT32_MAX}};
+	struct hal_keypad_scan s = {.port = {UINT32_MAX, UINT32_MAX, UINT32_MAX}, .ground = 0};
 
 	for (unsigned int c = 0; c < 9; c++) {
 		if (col == GND || c == col)
@@ -63,7 +63,7 @@ static unsigned int column_of(uint8_t pin) {
 }
 
 static void test_decode(void) {
-	struct hal_keypad_scan idle = {{UINT32_MAX, UINT32_MAX, UINT32_MAX}};
+	struct hal_keypad_scan idle = {.port = {UINT32_MAX, UINT32_MAX, UINT32_MAX}, .ground = 0};
 	unsigned int bad = 0;
 
 	tap_ok(hal_keypad_decode(&idle) == 0, "decode: an idle scan has no keys");
