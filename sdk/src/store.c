@@ -1899,9 +1899,6 @@ static int install_zip(const struct zip *z, bool inner, struct installing *in) {
 		struct zip_member m;
 		struct zip_data d;
 		ret = zip_next(z, &at, &m);
-		/* For memory, the room below the module's file: what is linked from it, which stays, goes
-		 * there, and the file leaves no hole under it. */
-		void *room = !ret && in->from && is_module(m.name) ? malloc(m.usize) : NULL;
 		if (!ret && all) {
 			d = all[i];
 			all[i].mem = NULL;
@@ -1911,9 +1908,16 @@ static int install_zip(const struct zip *z, bool inner, struct installing *in) {
 				progress_part(m.usize);
 				step_to(ST_READ);
 			}
-			ret = member_ret(in, m.name, zip_read(z, &m, &d));
+			/* Leave room below a module file for its linked copy if the heap can fit both. */
+			void *room = in->from && is_module(m.name) ? malloc(m.usize) : NULL;
+			ret = zip_read(z, &m, &d);
+			if (room) {
+				free(room);
+				if (ret == -ENOMEM)
+					ret = zip_read(z, &m, &d);
+			}
+			ret = member_ret(in, m.name, ret);
 		}
-		free(room);
 		if (ret)
 			break;
 		const uint8_t *data = d.data;
