@@ -59,8 +59,8 @@ OPEN = {
 # The folder's screen below the status bar; --record prints a board's.
 SCREENS = {
     's66': 'f94548cc7043c7bc95ba966f518b8c45186753ae7b376f3a90c1b34953c96f98',
-    'el71': 'f89594a014468404764421acd6bc2fb49133e97d7c8846122a71ff4d691bd48b',
-    's75': 'f94548cc7043c7bc95ba966f518b8c45186753ae7b376f3a90c1b34953c96f98',
+    'el71': '6f2cf4788a692cf09b338a7dd2d0fc071e9900431dcceb135781eb3734d0fd51',
+    's75': 'f80d3133e09d3f1d65236cc384ad6364596ca7e5da32ee89342128d0e5ab8c19',
 }
 # Moves within the first screenful (every board shows at least this many rows); later moves
 # scroll the list by a row, which redraws the list.
