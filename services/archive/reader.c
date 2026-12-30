@@ -225,10 +225,25 @@ static int process(struct archive *a, const char *path, const char *dest, int in
 		if (!dest) {
 			int r = visit(ctx, name,
 			        dir                            ? -2
-					: archive_entry_size_is_set(e) ? archive_entry_size(e)
-					                               : -1);
+			        : archive_entry_size_is_set(e) ? archive_entry_size(e)
+			                                       : -1);
 			if (r)
 				return r;
+		} else if (index == -2) {
+			int take = visit ? visit(ctx, name, -3) : -EINVAL;
+			if (take < 0)
+				return take;
+			if (take) {
+				if (!*created) {
+					if (mkdir(dest, 0755))
+						return -errno;
+					*created = true;
+				}
+				int r = extract(a, dest, name, dir, &left, visit, cancel, ctx);
+				if (r)
+					return r == -EEXIST ? -EINVAL : r;
+				*files += !dir;
+			}
 		} else if (i == index && dir && !*folder) {
 			size_t n = strlen(name);
 			if (n >= 256)

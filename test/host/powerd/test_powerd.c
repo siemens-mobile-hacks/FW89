@@ -531,7 +531,7 @@ static int curve_mv(int used_k) {
 }
 
 /* A discharge from full, even in charge over 4 hours, with noise, a reading every 2 s: one low
-   alert, repeated every POLICY_LOW_REPEAT_MS, then one empty alert GAUGE_EMPTY_HOLD_MS after the
+   alert, repeated once after POLICY_LOW_REPEAT_MS, then an empty alert GAUGE_EMPTY_HOLD_MS after the
    median reached the cut-off, then the switch-off 15 s later. The level never rises. */
 static void test_discharge(void) {
 	struct gauge g;
@@ -589,7 +589,7 @@ static void test_discharge(void) {
 	        low_pct, repeats, (unsigned)((empty_at - first_low) / 1000), empty_pct,
 	        (unsigned)(off_at - empty_at));
 	CHECK_INT(low, 1);
-	CHECK_INT(repeats, (int)((empty_at - first_low) / POLICY_LOW_REPEAT_MS));
+	CHECK_INT(repeats, 1);
 	CHECK(low_pct <= POLICY_LOW_PERCENT && low_pct > 0);
 	CHECK_INT(empty, 1);
 	CHECK(empty_pct <= 3);
@@ -1266,8 +1266,7 @@ static void test_s68_readings(void) {
 #endif
 }
 
-/* "Battery low" again every POLICY_LOW_REPEAT_MS while the level stays low without a charger;
-   also while the backlight timers are inhibited. */
+/* A single reminder, including when the backlight timers are inhibited. */
 static void test_low_repeat(uint32_t t0) {
 	struct policy p;
 	uint32_t now = t0;
@@ -1280,17 +1279,27 @@ static void test_low_repeat(uint32_t t0) {
 	now += POLICY_LOW_REPEAT_MS;
 	CHECK_INT(policy_tick(&p, now) & POLICY_ACT_ALERT_LOW, POLICY_ACT_ALERT_LOW);
 	CHECK_INT(policy_tick(&p, now + 1) & POLICY_ACT_ALERT_LOW, 0);
-	CHECK_INT(policy_wait_ms(&p, now), POLICY_LOW_REPEAT_MS);
-	/* A charger stops the repeats; unplugged at a low level they start again a full interval
-	   later, without an alert at once (the level hasn't been above 10 %). */
-	now += 1000;
-	CHECK_INT(policy_battery(&p, 9, false, true, now), POLICY_ACT_LEVEL);
-	CHECK_INT(policy_tick(&p, now + 10 * POLICY_LOW_REPEAT_MS) & POLICY_ACT_ALERT_LOW, 0);
+	CHECK_INT(policy_wait_ms(&p, now), UINT32_MAX);
 	now += 10 * POLICY_LOW_REPEAT_MS;
+	CHECK_INT(policy_tick(&p, now) & POLICY_ACT_ALERT_LOW, 0);
+	/* A brief charge below the threshold cannot buy a third warning. */
+	CHECK_INT(policy_battery(&p, 9, false, true, now), POLICY_ACT_LEVEL);
+	CHECK_INT(policy_battery(&p, 8, false, false, now + 1000), POLICY_ACT_LEVEL);
+	CHECK_INT(policy_wait_ms(&p, now + 1000), UINT32_MAX);
+	now += 2 * POLICY_LOW_REPEAT_MS;
+	CHECK_INT(policy_tick(&p, now) & POLICY_ACT_ALERT_LOW, 0);
+	/* Recovery re-arms both warnings. Charging postpones a pending reminder. */
+	CHECK_INT(policy_battery(&p, 20, false, false, now), POLICY_ACT_LEVEL);
+	CHECK_INT(policy_battery(&p, 10, false, false, now), POLICY_ACT_ALERT_LOW | POLICY_ACT_LEVEL);
+	CHECK_INT(policy_battery(&p, 9, false, true, now), POLICY_ACT_LEVEL);
+	CHECK_INT(policy_wait_ms(&p, now), UINT32_MAX);
+	now += 2 * POLICY_LOW_REPEAT_MS;
+	CHECK_INT(policy_tick(&p, now) & POLICY_ACT_ALERT_LOW, 0);
 	CHECK_INT(policy_battery(&p, 8, false, false, now), POLICY_ACT_LEVEL);
-	CHECK_INT(policy_tick(&p, now + POLICY_LOW_REPEAT_MS - 1) & POLICY_ACT_ALERT_LOW, 0);
+	CHECK_INT(policy_wait_ms(&p, now), POLICY_LOW_REPEAT_MS);
 	CHECK_INT(policy_tick(&p, now + POLICY_LOW_REPEAT_MS) & POLICY_ACT_ALERT_LOW,
 	        POLICY_ACT_ALERT_LOW);
+	CHECK_INT(policy_wait_ms(&p, now + POLICY_LOW_REPEAT_MS), UINT32_MAX);
 	/* Once empty, no more "Battery low". */
 	now += POLICY_LOW_REPEAT_MS;
 	CHECK_INT(policy_battery(&p, 3, true, false, now) & POLICY_ACT_ALERT_EMPTY,

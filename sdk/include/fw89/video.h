@@ -80,7 +80,10 @@ int fw89_video_open(const char *path, fw89_video **out);
    direct display. The app still calls fw89_video_frame_direct for each frame. */
 enum fw89_video_flags {
 	FW89_VIDEO_SMOOTH = 1,
-	FW89_VIDEO_DIRECT = 2
+	FW89_VIDEO_DIRECT = 2,
+	/* Silent preview on a worker. Use only view, play, frame, state and close there.
+	   A preview never takes the audio device or evicts packages. */
+	FW89_VIDEO_PREVIEW = 4
 };
 int fw89_video_open_ex(const char *path, unsigned flags, fw89_video **out);
 /* Whether changing FW89_VIDEO_SMOOTH would change the current decode size. */
@@ -106,8 +109,8 @@ bool fw89_video_frame(fw89_video *v, uint16_t *px, int stride, uint32_t *seq);
 /*
  * Since 0.35. Shows the newest picture, if it isn't picture *seq, straight on the panel at x, y of
  * the image element el, when nothing is drawn over that part of it. EL71 enables this by
- * default for VUY, full-range RGB565, Motion JPEG and Microsoft Video 1. 1: shown, *seq updated, the
- * element's own pixels left as they were; 0: nothing new; -1: not possible now (always so
+ * default for VUY, full-range RGB565, Motion JPEG and Microsoft Video 1. 1: shown, *seq updated,
+ * the element's own pixels left as they were; 0: nothing new; -1: not possible now (always so
  * without the switch or S75 opt-in), take the picture with fw89_video_frame and redraw as usual.
  * Call it instead of fw89_video_frame only while the app draws nothing over the picture.
  */

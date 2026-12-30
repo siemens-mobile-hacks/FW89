@@ -1,0 +1,235 @@
+# SPDX-License-Identifier: MIT
+# Keyboard, menu parity and independent panels on the Files disk model.
+cfg noanim=1 hold=1 clock=14:41 date=2026-12-07 lang=en theme=dark
+status batt=76 card=1 play=none charging=0 locked=0
+ui disk many
+ui files option /card/Many/a.txt ui.select
+key soft_right
+# Marking the final file keeps the cursor there. The second press unmarks it.
+key 3:long
+key 9
+key 9
+key 0
+key 0
+key soft_right
+key 3:long
+key down
+# Extra contains Invert marks and Create ZIP. Cancel at the compression level.
+key 1:long
+expect files/folder+sheet
+key down
+key down
+key center
+expect files/folder+sheet
+key soft_right
+expect files/folder
+# Change the press action of 1 to Info and reset the bindings.
+key star:long
+expect files/shortcuts
+key down
+key center
+expect files/shortcuts+sheet
+key center
+expect files/binding
+key down
+key center
+expect files/shortcuts
+key soft_left
+expect files/folder
+key 1
+expect files/file-info
+key soft_right
+key star:long
+key up
+key center
+expect files/shortcuts+dialog
+key soft_left
+key soft_left
+expect files/folder
+key 0
+key 0
+shot two
+key star
+shot inverted
+key 1
+expect files/folder
+key 0:long
+expect files/folder+sheet
+key up
+key center
+expect files/folder
+shot extended
+key 0:long
+key up
+key center
+expect files/folder
+shot gallery
+key right
+key down
+key 0
+shot grid-mark
+key 1
+shot restored
+key soft_right
+key 7:long
+expect files/editor
+shot new-file
+key soft_right
+expect files/folder
+key hash
+expect files/folder+sheet
+key soft_right
+key soft_left
+expect files/folder+sheet
+key up
+key center
+expect files/settings
+shot settings
+key center
+key down
+key center
+expect files/settings
+shot pending
+key soft_right
+expect files/folder
+key soft_left
+key up
+key center
+expect files/settings
+shot cancelled
+key center
+key soft_left
+expect files/folder
+key 1
+expect files/folder
+shot grid-restored
+key soft_right
+key 0:long
+key up
+key center
+key 4:long
+expect files/editor
+key soft_right
+expect files/sort
+key up
+key center
+expect files/sort+sheet
+key down
+key center
+expect files/sort
+key up
+key center
+key down
+key center
+expect files/sort
+shot sort-pending
+key soft_right
+expect files/folder
+# Open the filter again, edit the direction, and commit the whole form.
+key 4:long
+key soft_right
+expect files/sort
+key up
+key center
+expect files/sort+sheet
+key down
+key center
+expect files/sort
+key soft_left
+await files/folder
+ui disk many
+ui files option /card/Many/a.txt ui.select
+key soft_right
+# In descending order b.txt is above a.txt, even after reopening Files.
+key 5
+key up
+key 6
+ui files option /data/note.txt ui.select
+key soft_right
+key soft_left
+key up
+key up
+key up
+key center
+expect files/folder+sheet
+key 3
+expect files/folder+dialog
+key soft_left
+until disk settled
+await files/folder+toast
+ui disk has /data/a.txt new_a
+ui disk has /card/Many/a.txt new_a
+ui disk none /card/Many/b.txt
+ui disk has /data/b.txt new_b
+# Create a file, decline editing it, and check that creating it twice stays in the editor.
+ui disk many
+ui files option /card/Many/a.txt ui.select
+key soft_right
+key 7:long
+expect files/editor
+key 9
+wait 1200
+key soft_left
+wait 1000
+shot created
+expect files/folder+dialog
+key soft_right
+expect files/folder
+key 7:long
+key soft_left
+expect files/editor+error
+key soft_right
+expect files/editor
+key soft_right
+key soft_right
+expect files/folder
+# A replacement at the original path must survive a queued Move.
+ui disk many
+ui files option /card/Many/c.txt ui.select
+key soft_right
+key 6
+ui disk put /card/Many/c.txt changed_after_move
+ui files option /data/note.txt ui.select
+key soft_right
+key soft_left
+key up
+key up
+key up
+key center
+key 3
+expect files/folder+dialog
+key soft_left
+until disk settled
+ui disk has /card/Many/c.txt changed_after_move
+ui disk none /data/c.txt
+# Cancel a direct transfer, then repeat and check both drives.
+ui disk many
+ui files option /card/Many/a.txt ui.select
+key soft_right
+# Mark from Options. In descending order a.txt is last, so it must stay focused.
+key soft_left
+key up
+key up
+key up
+key up
+key up
+key up
+key up
+key center
+expect files/folder
+key soft_right
+key 1
+key right
+key 1
+key 5:long
+expect files/folder+dialog
+key soft_right
+expect files/folder
+ui disk none /data/a.txt
+key 5:long
+expect files/folder+dialog
+key soft_left
+until disk settled
+await files/folder+toast
+ui disk has /data/a.txt new_a
+ui disk has /card/Many/a.txt new_a

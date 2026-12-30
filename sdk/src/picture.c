@@ -40,7 +40,7 @@ static void sync(struct wrap *w) {
 
 bool fw89_picture_name(const char *name) {
 	static const char *const ext[] = {"jpg", "jpeg", "jpe", "jfif", "png", "gif", "webp", "bmp",
-	        "dib", "wbmp", "wbm", "tga", "ppm", "pgm", "pnm", "ico", "cur"};
+	        "dib", "wbmp", "wbm", "tga", "ppm", "pgm", "pnm", "ico", "cur", "bmx"};
 	const char *dot = strrchr(name, '.');
 	if (!dot || strchr(dot, '/'))
 		return false;
@@ -59,7 +59,7 @@ int fw89_picture_probe(const char *path, struct fw89_picture_info *info) {
 
 const char *fw89_picture_format_name(int format) {
 	static const char *const names[] = {
-	        "", "JPEG", "PNG", "GIF", "WebP", "BMP", "WBMP", "TGA", "PNM", "ICO"};
+	        "", "JPEG", "PNG", "GIF", "WebP", "BMP", "WBMP", "TGA", "PNM", "ICO", "BMX"};
 	return format >= 0 && format < (int)(sizeof(names) / sizeof(names[0])) ? names[format] : "";
 }
 

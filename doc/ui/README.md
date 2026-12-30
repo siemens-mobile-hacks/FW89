@@ -898,8 +898,8 @@ difference:
 | Id | Screen | Keys |
 |---|---|---|
 | `files` | The [drives](#drives): Phone and Memory card with free space and a usage bar; "Not inserted" when the card is out. While the phone's own FFS is mounted (installed over the stock layout, or a RAM boot) also Cache (`/cache`) and Config (`/config`, gear icon), the same way; a volume mounted read-only says "Read-only" in place of its free space and offers no Move, Delete, Rename, Create ZIP or New folder. Apps (`/app`, read-only) shows how much of the apps area is used, with the same bar ("Read-only" without an area, as in a RAM boot, and while an install runs), and opens the list of the installed packages: each is one entry with its friendly name, icon, version and total size, whatever it is made of (its folder is `/app/packages`; centre opens the app or program, or the Info of a package of libraries; Copy takes the package to the phone or the card as a `.pkg89` that installs again, on this phone or another; Uninstall in the options). `/app`'s other folders, `bin`, `lib` and `share`, have the parts one by one for the terminal, the SDK and OBEX. Centre on an `.upd89` file asks whether to install that firmware update, with its name, version, size and description ([updates.md](../updates.md)). The copy-to picker keeps to Phone and Memory card | Centre opens |
-| `folder` | Folders first (accent folder icon, item count), then files (type icon: Play for videos; size), sorted by name with numbers in order. Shows Latin, Cyrillic and CJK names | Centre: open folder; play audio (the folder's sound files become the queue, tones and MIDI too, whether the library has them or not; Now playing opens in Music and Back returns here); run a `.jar` in Java (Back returns here); play a video in Video, by its extension or its first bytes (Back returns here); show a picture in Pictures, by its extension or its first bytes (Back returns here); open PDFs in [PDF Viewer](#documents) and archives in [Archive Manager](#documents); other files open in the [Viewer](#viewer), as text or as hex rows (Back returns here). Left softkey: options. `#`: marks the entry ([below](#selecting-several-entries)). Back: up one level |
-| `file-options` | Play/Open, Install (a package, or a Java program: [below](#installing-java-programs)), Open as text and Open as hex (files only, known types too: the [Viewer](#viewer)), Copy, Move, Delete, Rename, Create ZIP, Info, New folder (only New folder in an empty folder), Send via Bluetooth (files), Select and Select all ([below](#selecting-several-entries)) | as options sheets |
+| `folder` | Folders first (accent folder icon, item count), then files (type icon: Play for videos; size), sorted by name with numbers in order. Shows Latin, Cyrillic and CJK names | Centre: open folder; play audio (the folder's sound files become the queue, tones and MIDI too, whether the library has them or not; Now playing opens in Music and Back returns here); run a `.jar` in Java (Back returns here); play a video in Video, by its extension or its first bytes (Back returns here); show a picture in Pictures, by its extension or its first bytes (Back returns here); open PDFs in [PDF Viewer](#documents) and archives in [Archive Manager](#documents); other files open in the [Viewer](#viewer), as text or as hex rows (Back returns here). Left softkey: options. `0`: marks the entry and advances ([below](#selecting-several-entries)). Back: up one level |
+| `file-options` | Play/Open, Install (a package, or a Java program: [below](#installing-java-programs)), Open as text and Open as hex (files only, known types too: the [Viewer](#viewer)), Copy, Move, Delete, Rename, Info, New folder (only New folder in an empty folder), Send via Bluetooth (files), Select and Select all ([below](#selecting-several-entries)) | as options sheets |
 | `copy-to` | Destination picker: path line, "Up one level", sub-folders only; at the top level the two drives | Centre/Right: open folder. Left: up. Left softkey: Copy here / Move here, which asks when the name is taken there ([below](#copying-onto-something-that-is-there)). Right softkey: Cancel |
 | `progress` | Progress dialog: file being copied, bar, "2 of 3", percent, bytes done/total | Right softkey: Cancel. Ends with a toast ("3 files copied", and "1 file skipped"), or a dialog when anything of it wasn't done. While a copy, move, deletion or extraction uses the card, a PC gets the card read-only. A move to the other drive deletes only what it copied: files that came to the folder or changed during the copy stay in it, and a dialog says so |
 | `delete` | Delete confirmation: name, size (and file count for folders), "This can't be undone."; before it, that the file is write-protected or the folder holds such files | Left softkey: Delete. Right softkey: Cancel |
@@ -909,7 +909,78 @@ difference:
 | `folder-empty`, `no-card` | Empty states: "Folder is empty / Options → New folder"; "No memory card / Insert a card to see its files" | – |
 | `toast` | Toast above the softkey bar; errors are dialogs ([Conventions](#conventions)) | – |
 
+#### Folder shortcuts and views
+
+Options includes File View, Extra, Sort and filter, Clipboard, New file and Settings.
+A small frame shows the assigned key. An underline means hold the key.
+In Settings and Sort and filter, use Centre to change as many rows as needed.
+Save applies them together. Cancel discards the changes, including any shortcut edits.
+Sort by and Direction are separate selectors. Holding 4 opens the name filter in this form.
+Settings → Shortcuts shows the current press and hold assignments for the twelve keypad keys.
+Select a key, choose Press or Hold and then the command or Unassigned. Reset restores these defaults.
+System shortcuts take priority.
+
+| Key | Press | Hold |
+|---|---|---|
+| 0 | Mark or unmark and advance | File View |
+| 1 | Switch panel | Extra |
+| 2 | Info | Drive info |
+| 3 | Page up | First entry |
+| 4 | Rename | Filter |
+| 5 | Queue for copy | Copy to the other panel |
+| 6 | Queue for move | Move to the other panel |
+| 7 | New folder | New file |
+| 8 | Ask to delete | Unassigned |
+| 9 | Page down | Drive root |
+| * | Invert marks | Shortcuts |
+| # | Favorites | Add focused item to Favorites |
+| Send | Paste here when the system delivers the key | — |
+
+Each of the two panels keeps its own folder, focus, marks, view, sort order and filename mask.
+Use Left and Right to change drives in a list. In Gallery the four directions move between
+cells. The title highlights the current drive. The numbered icons disappear when you scroll down.
+Extra includes Invert marks, Create ZIP and both drive commands in all views.
+Use Extra to copy the full path,
+refresh the folder or save the current folder as a favorite. In Settings, turn on Open last folders to remember
+each panel’s folder when you exit Files. Leave it off to start at the drive list.
+Cache always appears when the phone has a mounted cache drive. Switching drives recalls
+the last visited folder and focus in each panel during the session. Marks and queued transfers last only for the session. Settings can keep the
+display lit during transfers.
+
+New panels default to One line. A saved File View takes precedence.
+Extended shows sizes and folder counts. Info uses a single row per property.
+Gallery shows nine cells with a caption for the focused entry. Image and silent video previews
+load in the background. A file icon stays in place if decoding fails. Sort by name, extension,
+size or modification time. Folders stay first. A filter matches filenames using * for any
+sequence and ? for one character. Folders remain accessible.
+
+Use Clipboard to review a mixed queue, change an operation, locate the source or remove a
+queued item. Paste asks for confirmation in the destination folder. Completed items leave
+the queue. Copy and Move in the main Options sheet still open the destination picker.
+New file suggests .txt and offers to open the result in the existing Viewer editor.
+A taken name stays in the prompt. Attributes offers Keep, Set and Clear for supported bits
+and can include a folder's contents. On FAT these are read-only, hidden, system and archive.
+Other writable volumes offer read-only on regular files.
+
+Open a ZIP to browse its folders. Centre enters a folder or extracts a file. Back goes up.
+Use 0 and * to select members, including implicit folders. Options also offers preview,
+details, sorting and extraction of the marked subset or the whole archive.
+The extraction picker starts in the other panel's folder when it points to an eligible
+phone or card folder. Confirm the destination or navigate elsewhere before unpacking.
+Create ZIP accepts a name and compression level from 0 to 9. Use the clipboard to combine
+entries from different directories.
+
+For MP3 files, Edit tags is available from Options and Music's track information.
+Choose the tag generation and a field. Existing ID3v2.2, v2.3 and v2.4 tags keep their version.
+New v2 tags default to v2.4. ID3v1 and v1.1 text edits accept ASCII within the byte limit.
+Saving one generation preserves the other. With both generations present, a v2 change
+that fits v1 can also be saved to both tags. Stop playback of the file before saving.
+Music also plays iMelody (.imy). Picture Viewer displays Siemens BMX strips of four stacked
+BMP frames.
+
 <a id="drives"></a>
+
+The icons use stable numbers. Phone is 0, Cache 1, Config 2, Apps 3 and Memory card 4.
 
 **The order of the drives** is the same wherever they are listed: Phone, Cache, Config, Apps, Memory
 card, without those that the phone doesn't have or the list has no use for. A further drive goes before
@@ -921,8 +992,8 @@ compares the two.
 
 #### Selecting several entries
 
-*Select* in the options marks the entry in focus, *Select all* every entry of the folder, and `#` marks
-or unmarks the one in focus and goes to the next (`apps/files/select.c`). While entries are being
+*Select* in the options marks the entry in focus, *Select all* every entry of the folder, and `0` marks
+or unmarks the one in focus and advances. On the last item the cursor stays there. While entries are being
 marked, Centre marks and unmarks, folders too; a check mark takes the place of a marked entry's icon,
 and the title says how many there are, with their size when it is known: no folder among them, and
 the sizes of rows not shown yet read within 60 ms. *Done* (right softkey) ends it and stays in the folder.
@@ -931,7 +1002,7 @@ the sizes of rows not shown yet read within 60 ms. *Done* (right softkey) ends i
 |---|---|
 | Install | when all are `.jar` files, or their `.jad` files with them, outside the Java folders ([below](#installing-java-programs)) |
 | Copy, Info | always |
-| Move, Delete, Create ZIP | on a drive that can be written |
+| Move, Delete, Extra → Create ZIP | on a drive that can be written |
 | Send via Bluetooth | without a folder among them |
 | Select all, Select none | |
 
@@ -949,7 +1020,7 @@ the sizes of rows not shown yet read within 60 ms. *Done* (right softkey) ends i
   What isn't done stays marked; what is done isn't, and without a mark left the selection ends.
 - *Delete* asks once, with the number of entries, their files and size, and whether some are
   write-protected. It deletes the entries it asked about, whatever the folder lists by then.
-- *Create ZIP* names the archive after the folder. Over Bluetooth the files go one after the
+- *Create ZIP* asks for a filename and compression level. Over Bluetooth the files go one after the
   other to one recipient ([bluetooth.md](../bluetooth.md)); the first that isn't taken ends it.
 - Marks stay when the folder is read again (a PC or another program changed it); entries that are gone
   lose theirs. Without the card they are lost.
@@ -1147,7 +1218,7 @@ a folder, chooses it for screenshots and takes one).
 ### Pictures
 
 The viewer Files opens pictures in (`apps/pictures`; not in the main menu): JPEG, PNG,
-GIF (animated), WebP (not animated), BMP, WBMP, TGA, PNM and ICO. The walk is
+GIF (animated), WebP (not animated), BMP, four-frame BMX, WBMP, TGA, PNM and ICO. The walk is
 `test/ui/pictures.walk`.
 
 | Id | Screen | Keys |
@@ -1190,7 +1261,8 @@ and *Open as hex* remain available.
   (up to 2 MiB for Flate or LZW images and 8 MiB for one-bit images when memory permits),
   2 MiB of expanded object streams and about 32 KiB of reflowed UTF-8 per page. Complex pages can render partially.
 - **Archive Manager** lists relative names and sizes where known. Centre extracts the selected
-  entry. The left softkey extracts all entries. Both open a folder picker beside the archive.
+  entry. In ZIP folders the left softkey opens Options, including Extract all. In the flat
+  list it extracts all entries directly. Extraction opens a folder picker beside the archive.
   Press Left to go up to the drives, Centre to enter a folder, then the left softkey to
   extract into a new folder named after the archive with `.out1`, `.out2`, etc. Choose
   Phone for a read-only card. After an error, *Extract to* reopens the drive list.
@@ -1199,9 +1271,9 @@ and *Open as hex* remain available.
   CBZ and CBR. Support depends on the compression method and available memory. Encrypted
   archives (the phone says that they have a password), split volumes, links, special files and
   unsafe paths are unsupported.
-- **Create ZIP** in Files opens Archive Manager to compress a file or a folder tree to a
-  sibling with `.zip` appended, or several marked entries to one archive beside them, then shows the
-  new archive. Existing files are never replaced. The limits are 2048
+- **Create ZIP** in Files prompts for a compression level and archive name. Archive Manager
+  compresses the focused entry, several marked entries or the clipboard into one ZIP
+  in the active folder and shows its contents. Existing files are never replaced. The limits are 2048
   entries, 128 MiB of uncompressed data per operation, 511 bytes per path and 16 levels
   of recursion when creating. Extraction shows a progress dialog. Cancelled, it removes
   the new folder with what it wrote; after an error the completed files remain, and the
@@ -1362,8 +1434,8 @@ is left alone: its defaults apply and changes to it are refused until the next s
   playing or paused; the UI stops audiod) then "Saving files" (powerd syncs).
 - `charging` pulses the level (opacity 55–100 %, `chargePulseMs` 2.4 s), only
   while the screen is lit.
-- `low-battery` comes again every 5 minutes while the level stays at or below 10 % (powerd); an
-  alert that comes during the boot screen waits for it to close.
+- `low-battery` appears at 10 % or below and once more after five minutes if still low.
+  An alert that comes during the boot screen waits for it to close.
 
 ### Status bar
 

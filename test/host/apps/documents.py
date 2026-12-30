@@ -305,6 +305,15 @@ def main():
         assert (root / 'selected/dir/first').read_bytes() == data
         assert (root / 'selected/dir/sub/last').read_bytes() == data * 2
         assert not (root / 'selected/dir2').exists()
+        run('dirs.zip', 'marked', '-2')
+        assert (root / 'marked/dir/first').read_bytes() == data
+        assert (root / 'marked/dir2/other').read_bytes() == data
+        assert not (root / 'marked/dir/sub').exists()
+        run('pack', f'multi.zip\n@9\n{root.resolve()}/selected/dir/first\n{root.resolve()}/one/other')
+        with zipfile.ZipFile(root / 'multi.zip') as packed:
+            assert sorted(packed.namelist()) == ['first', 'other']
+            assert packed.read('first') == data
+            assert packed.read('other') == data * 1024
         run('pack', 'one')
         run('pack', 'one', ok=False)
         with zipfile.ZipFile(root / 'one.zip') as packed:

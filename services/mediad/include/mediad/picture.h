@@ -39,6 +39,7 @@ enum pic_format {
 	PIC_TGA,
 	PIC_PNM,
 	PIC_ICO,
+	PIC_BMX,
 };
 
 #define PIC_F_ANIMATED    0x01 /* GIF with more than one frame (WebP: not decoded) */

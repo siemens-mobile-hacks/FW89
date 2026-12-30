@@ -27,7 +27,17 @@ static int close_card(DIR *d) {
 #undef closedir
 #undef opendir
 #undef pthread_create
+static bool panel_opened;
+static DIR *picker_open(const char *path) {
+	if (!strcmp(path, "/card/Photos")) {
+		panel_opened = true;
+		return opendir(".");
+	}
+	return opendir(path);
+}
+#define opendir picker_open
 #include "../../../apps/archives/archives.c"
+#undef opendir
 
 static bool card_kept; /* during the last extraction */
 static atomic_bool slow_reads, slow_ends, slow_cancelled;
@@ -117,12 +127,38 @@ static void finish(void) {
 		poll_job(d);
 }
 
+static void test_tree(void) {
+	struct member members[] = {{"a/child", 25}, {"b", 2}, {"a/", -2}, {"a/next", 11}, {"A2/c", 4}};
+	struct archives browser = {.members = members, .count = 5, .browse = true};
+	tree(&browser);
+	CHECK(browser.visible == 3 && browser.rows[1].dir && !strcmp(browser.rows[1].name, "a"));
+	CHECK(browser.rows[1].bytes == 36);
+	mark_row(&browser, 1, false);
+	CHECK(selected(&browser, 0) && !selected(&browser, 1) && selected(&browser, 2) &&
+	        selected(&browser, 3) && !selected(&browser, 4));
+	strcpy(browser.prefix, "a/");
+	browser.by_size = true;
+	tree(&browser);
+	CHECK(browser.visible == 2 && browser.rows[0].marked && browser.rows[0].bytes == 11);
+	free(browser.rows);
+}
 int main(void) {
+	test_tree();
 	const struct fw89_app_def *app = &fw89_app_archives;
 	CHECK(app->menu_hidden && !strcmp(app->id, "archives"));
 	CHECK(app->create(&the_app) == 0);
 	d = the_app.data;
 	fw89_screen *first = the_app.top;
+	/* A ZIP opened in Files suggests the other panel, without starting a write. */
+	app->open(&the_app, "browse:/data/b.zip\n/card/Photos");
+	finish();
+	CHECK(d->browse && !strcmp(d->path, "/data/b.zip") && !strcmp(d->panel, "/card/Photos"));
+	ask(first, -1);
+	CHECK(the_app.top != first && !d->busy && panel_opened && !strcmp(d->at, "/card/Photos"));
+	app->open(&the_app, "browse:/data/b.zip\n/data/../config");
+	finish();
+	CHECK(!d->panel[0] && !destination("/data/apps/foo") && !destination("/card//x") &&
+	        !destination("/data/cache") && !destination("/config") && destination("/data"));
 
 	app->open(&the_app, "zip:/data/a.pdf");
 	finish();
@@ -229,4 +265,18 @@ int main(void) {
 	usleep(200 * 1000);
 	CHECK(atomic_load(&slow_cancelled));
 	return failures != 0;
+}
+
+void fw89_list_set_focus(fw89_screen *s, unsigned i) {
+	(void)s;
+	(void)i;
+}
+bool fw89_picture_name(const char *name) {
+	(void)name;
+	return false;
+}
+int fw89_app_start(const char *id, const char *arg) {
+	(void)id;
+	(void)arg;
+	return 0;
 }

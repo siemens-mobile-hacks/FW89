@@ -14,14 +14,14 @@ key center                      # b.txt
 key center                      # and not
 key center
 shot two
-key hash                        # b.txt off, c.txt in focus
-key hash                        # c.txt
-key hash                        # d.txt
+key 0                        # b.txt off, c.txt in focus
+key 0                        # c.txt
+key 0                        # d.txt
 shot hash
 key soft_left
 expect files/folder+sheet
 shot options
-key 7                           # Select none
+key 6                           # Select none
 expect files/folder
 shot none
 key soft_left
@@ -38,7 +38,7 @@ key soft_right
 # --- Info
 ui files option /card/Many/b.txt files.select_all
 key soft_left
-key 5                           # Info
+key 4                           # Info
 until disk settled
 expect files/file-info
 shot info
@@ -76,8 +76,8 @@ wait 2000
 ui disk many
 ui files option /card/Many/c.txt ui.select
 key down
-key hash                        # d.txt
-key hash                        # e.txt
+key 0                        # d.txt
+key 0                        # e.txt
 ui disk lose /card/Many/d.txt
 key soft_left
 key down
@@ -196,7 +196,7 @@ key soft_right
 key up
 key center                      # Sub off
 key soft_left
-key 5                           # Send via Bluetooth
+key 4                           # Send via Bluetooth
 expect files/bt-send
 shot send-to
 ui disk bt hold 3
@@ -214,7 +214,7 @@ ui files option /card/Many/a.txt files.select_all
 key up
 key center
 key soft_left
-key 5
+key 4
 key center
 until disk sent 2
 await files/folder+dialog

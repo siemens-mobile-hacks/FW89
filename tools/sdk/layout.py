@@ -11,6 +11,7 @@ tools/sdk/slots.py calls link().
 """
 import argparse
 import bisect
+import hashlib
 import collections
 import re
 import shutil
@@ -82,7 +83,7 @@ class Object:
 
     def __init__(self, lib, member, data):
         self.lib, self.member, self.data, self.map = lib, member, bytearray(data), None
-        self.names, self.heads = [], []
+        self.names, self.heads, self.pools = [], [], set()
         if data[:4] != b'\x7fELF':
             return
         self.data += b'\0' * (-len(data) % 4)
@@ -112,6 +113,9 @@ class Object:
             name = self.names[i]
             if not h[2] & SHF_ALLOC or not KIND.match(name) or not h[5]:
                 continue
+            if (name in ('.rodata.str1.1', '.rodata.str1.4') and h[2] & SHF_POOL == SHF_POOL
+                    and h[9] == 1 and h[8] in (1, 4)):
+                self.pools.add(i)
             if h[2] & SHF_POOL:
                 h[2], h[9] = h[2] & ~SHF_POOL, 0
             seen[name] = seen.get(name, 0) + 1
@@ -280,11 +284,122 @@ def render(places):
 
 # --- Places --------------------------------------------------------------------------------------
 
+def pack_strings(body, prefix, old, limit, align=1):
+    """Retain the offsets of surviving NUL-terminated literals within a shared pool.
+    If holes prevent a fit, keep GCC's compact representation instead of moving the pool."""
+    if not body.endswith(b'\0'):
+        return None
+    entries, original = {}, {}
+    pos = 0
+    while pos < len(body):
+        end = body.index(0, pos)
+        value = body[pos:end]
+        if any(body[end + 1:up(end + 1, align)]):
+            return None
+        key = prefix + hashlib.blake2s(value, digest_size=16).hexdigest()
+        if key in entries:
+            return None
+        entries[key] = value + b'\0'
+        original[pos] = key
+        pos = up(end + 1, align)
+    compact = {key: (pos, len(entries[key])) for pos, key in original.items()}
+    kept = {key: old[key] for key in entries if key in old}
+    if len(entries) < 2 and not kept:
+        return None
+    plan, gaps, at = dict(kept), [], 0
+    for key, (offset, size) in sorted(kept.items(), key=lambda t: t[1]):
+        if offset % align or offset < at or offset + size > limit or size != len(entries[key]):
+            raise Error(f'invalid saved literal offset: {key}')
+        if at < offset:
+            gaps.append([at, offset])
+        at = up(offset + size, align)
+    gaps.append([at, limit])
+    for key, value in entries.items():
+        if key in kept:
+            continue
+        hole = next((h for h in gaps if h[1] - h[0] >= len(value)), None)
+        if hole is None:
+            plan = compact
+            break
+        plan[key] = (hole[0], len(value))
+        hole[0] += up(len(value), align)
+    if plan == compact:
+        return body, {pos: pos for pos in original}, plan
+    out = bytearray(max(map(sum, plan.values())))
+    for key, (offset, size) in plan.items():
+        out[offset:offset + size] = entries[key]
+    return out, {pos: plan[key][0] for pos, key in original.items()}, plan
+
+
+def references(objects, sections, named, old):
+    """Count callers and pin literals only in byte pools reached solely by ABS32 section
+    relocations. A named symbol, interior pointer or other relocation leaves GCC in charge."""
+    calls, external, literals = collections.Counter(), collections.Counter(), {}
+    for o in objects:
+        tab = next((i for i, h in enumerate(o.heads) if h[1] == SHT_SYMTAB), None)
+        if tab is None:
+            continue
+        symbols = list(struct.iter_unpack('<IIIBBH', o.body(tab)))
+        strings = o.body(o.heads[tab][6])
+        pools = {i: [] for i in o.pools if o.names[i] in named}
+        for name, value, size, info, _, i in symbols:
+            if i not in pools:
+                continue
+            # ARM's local $d mapping symbol just identifies data at the section start.
+            if not (info or size or value) and text(strings, name) == '$d':
+                continue
+            if info != 3 or value:  # STT_SECTION
+                del pools[i]
+        for h in o.heads:
+            if h[1] not in (SHT_REL, 4):  # SHT_RELA has explicit addends
+                continue
+            source = o.heads[h[7]]
+            pools.pop(h[7], None)
+            for at in range(h[4], h[4] + h[5], h[9]):
+                offset, info = struct.unpack_from('<II', o.data, at)
+                sym, _, _, _, _, index = symbols[info >> 8]
+                if (info & 255) in REACH and o.names[h[7]] in sections:
+                    if index == 0:
+                        external[text(strings, sym)] += 1
+                    elif index < len(o.names):
+                        calls[o.names[index]] += 1
+                if index in pools:
+                    if ((info & 255) != 2 or h[1] != SHT_REL or h[6] != tab or
+                            symbols[info >> 8][3] != 3 or offset + 4 > source[5]):
+                        del pools[index]
+                    else:
+                        pools[index].append(source[4] + offset)
+        for i, refs in pools.items():
+            s = o.names[i]
+            key = named[s]
+            body = o.body(i)
+            packed = pack_strings(body, f'pool {key} ', old, old.get(key, (0, len(body)))[1],
+                                  o.heads[i][8])
+            if not packed or not refs:
+                continue
+            data, offsets, metadata = packed
+            values = {r: struct.unpack_from('<I', o.data, r)[0] for r in refs}
+            if not all(n in offsets for n in values.values()):
+                continue
+            literals.update(metadata)
+            if data != body:
+                for r, n in values.items():
+                    struct.pack_into('<I', o.data, r, offsets[n])
+                o.store(i, data)
+                sections[s] = (*sections[s][:2], len(data))
+    return calls, external, literals
+
+
 class Area:
     """Places in one output section: what is recorded stays, the rest goes into free room."""
 
-    def __init__(self, name, old, block, taken=()):
+    def __init__(self, name, old, block, taken=(), optimize=False):
+        self.optimize, self.dirty = optimize, set()
         self.name, self.block = name, block
+        # ARM ld can append veneers after the last executable input, at
+        # .fw89.text_end. Keep that tail out of the holes for new sections.
+        # Existing places still win, including those in a previously full block.
+        self.tail = PAGE if name == '.text' else 0
         self.end = old.get(f'{name} end', (0, 0))[0]
         self.busy, self.first = list(taken), not self.end
 
@@ -298,12 +413,52 @@ class Area:
             if start > at:
                 self.free.append([at, start])
             at = max(at, end)
-        self.free.append([at, max(self.end, at)])
+        self.free.append([at, max(self.end - self.tail, at)])
 
-    def put(self, size, align, base):
-        """The offset of a place for SIZE bytes. A new image is filled in order; later the free
-        room at the end comes first, so that additions share blocks."""
+    def mark(self, address, size):
+        """Blocks that will already change because a section was removed or placed."""
+        if size:
+            self.dirty.update(range(address // self.block, (address + size - 1) // self.block + 1))
+
+    def put(self, size, align, base, extra=0, previous=None):
         need = room(size)
+        if self.first or self.name != '.text' or not self.optimize:
+            return self.first_fit(need + extra, align, base)
+
+        # Grow in place if adjacent space permits. A moved function changes callers too.
+        if previous is not None and (base + previous) % align == 0:
+            for i, (lo, hi) in enumerate(self.free):
+                if lo <= previous and previous + up(size, 4) <= hi:
+                    return self.take(i, previous, min(need + extra, (hi - previous) & ~3), base)
+
+        # Prefer a hole entirely on already affected blocks. If none fits, keep additions
+        # together at the end before consuming interior holes. Don't grow just for extra room.
+        choices = []
+        for i, (lo, hi) in enumerate(self.free):
+            tail = i == len(self.free) - 1
+            if not tail and hi - lo < 64:
+                continue
+            at = up(base + lo, align) - base
+            if at + need > hi:
+                continue
+            while at + need <= hi:
+                first = (base + at) // self.block
+                last = (base + at + need - 1) // self.block
+                cost = sum(b not in self.dirty for b in range(first, last + 1))
+                choices.append((cost, not tail, i, at))
+                at = up((first + 1) * self.block, align) - base
+        if not choices:
+            return self.first_fit(need + extra, align, base)
+        _, _, i, at = min(choices)
+        return self.take(i, at, need + extra if at + need + extra <= self.free[i][1] else need, base)
+
+    def take(self, i, at, size, base):
+        lo, hi = self.free[i]
+        self.free[i:i + 1] = ([(lo, at)] if lo < at else []) + [[at + size, hi]]
+        self.mark(base + at, size)
+        return at, size
+
+    def first_fit(self, need, align, base):
         order = self.free if self.first else [self.free[-1], *self.free[:-1]]
         for hole in order:
             at = up(base + hole[0], align) - base
@@ -316,8 +471,10 @@ class Area:
         if self.first:
             hole[1] = at + need
         else:
-            hole[1] = up(base + at + need, self.block) - base
+            hole[1] = up(base + at + need + self.tail, self.block) - base - self.tail
         hole[0] = at + need
+        if self.optimize:
+            self.mark(base + at, need)
         return at, need
 
     def finish(self, base):
@@ -327,9 +484,9 @@ class Area:
             spare = {'.text': 0x8000, '.boot': 0}.get(self.name, max(used // 25 + 64,
                                                                      GROWTH.get(self.name, 0)))
             return up(base + used + spare, self.block) - base
-        if used <= self.end:
+        if used + self.tail <= self.end:
             return self.end
-        return up(base + used + GROWTH.get(self.name, 0), self.block) - base
+        return up(base + used + self.tail + GROWTH.get(self.name, 0), self.block) - base
 
 
 def changes():
@@ -403,7 +560,7 @@ def reading_order(sections, unique, days):
     return key
 
 
-def place(sections, areas, unique, aligns, starts, slots, old, block, days):
+def place(sections, areas, unique, aligns, starts, slots, old, block, days, hot=()):
     """({unique section: address}, {layout key: (offset, room)}, {area: (address, size)})."""
     ours = {s: v for s, v in sections.items() if v[0] in starts and v[1] >= starts[v[0]] and v[2]}
     named, order = keys(ours, unique), reading_order(ours, unique, days)
@@ -435,7 +592,7 @@ def place(sections, areas, unique, aligns, starts, slots, old, block, days):
             places[f'{area} far calls'] = far
             taken = [(0, slots_room), (far[0], sum(far))]
         a = Area(area, old, {'.text': block, '.boot': 32, '.data': 256}.get(area, PAGE),
-                 taken)
+                 taken, optimize=area == '.text')
         new, kept = [], []
         for s in mine:
             was = old.get(named[s])
@@ -447,8 +604,17 @@ def place(sections, areas, unique, aligns, starts, slots, old, block, days):
             else:
                 new.append(s)
         a.keep(kept)
+        if a.optimize and not a.first:
+            a.mark(areas['.text'][0], 1)  # image header
+            for k, (off, n) in old.items():
+                if k.startswith('.text ') and k not in places and ' far call ' not in k:
+                    a.mark(base + off, n)
+            new.sort(key=lambda s: named[s] not in old)
         for s in new:
-            places[named[s]] = got = a.put(ours[s][2], max(aligns[s], 4), base)
+            n = ours[s][2]
+            extra = up(min(256, max(12, n // 12)), 4) if s in hot and a.optimize else 0
+            previous = old.get(named[s], (None,))[0]
+            places[named[s]] = got = a.put(n, max(aligns[s], 4), base, extra, previous)
             at[s] = base + got[0]
         size = a.finish(base)
         places[f'{area} end'] = (size, 0)
@@ -647,10 +813,25 @@ def link(command, out, slot_scripts, cc, old, block):
             if mine:
                 objects.append(o)
     was = parse(old.read_text()) if old and old.exists() else {}
-    days = {} if was else often(trial / 'image.elf', re.sub(r'gcc$', 'nm', str(cc)), sections, unique)
-    at, places, bounds = place(sections, areas, unique, aligns, starts, slot_starts, was, block, days)
-    wrapped = {n for a in command for n in re.findall(r'--wrap[=,]([^,]+)', a)}
     before = {id(o): len(o.data) for i in inputs.values() for o in i.objects}
+    named = keys({s: v for s, v in sections.items() if v[0] in starts and v[1] >= starts[v[0]]
+                  and v[2]}, unique)
+    calls, external, literals = references(objects, sections, named, was)
+    days = {} if was else often(trial / 'image.elf', re.sub(r'gcc$', 'nm', str(cc)), sections, unique)
+    frequent = {Path(p).name for p, count in changes().items() if count >= 5}
+    hot = set()
+    for s in named:
+        _, member, name, _ = unique[s]
+        if not name.startswith('.text.'):
+            continue
+        source = member.rsplit('/', 1)[-1].removesuffix('.obj')
+        if (calls[s] + external[name[6:]] >= 8 or source in frequent or
+                source.removesuffix('.o') + '.c' in frequent):
+            hot.add(s)
+    at, places, bounds = place(sections, areas, unique, aligns, starts, slot_starts, was, block,
+                               days, hot)
+    places.update(literals)
+    wrapped = {n for a in command for n in re.findall(r'--wrap[=,]([^,]+)', a)}
     asm = far_calls(objects, sections, at, bounds, places, was, symbols, wrapped)
     changed = [arg for arg, i in inputs.items() if any(len(o.data) != before[id(o)] for o in i.objects)]
 
@@ -888,16 +1069,19 @@ def order(a):
 
 
 def diff(a):
-    old, new = a.old.read_bytes(), a.new.read_bytes()
-    count, changed, quiet = 0, [], 0
-    for at in range(0, len(new), a.block):
-        count += 1
-        x, y = old[at:at + a.block].ljust(a.block, b'\xff'), new[at:at + a.block].ljust(a.block, b'\xff')
-        if x != y:
-            changed.append(at)
-            quiet += sum(p != q for p, q in zip(x, y)) < 4096
-    print(f'{len(changed)} of {count} blocks ({len(changed) * a.block >> 10} KiB), {quiet} of them '
-          'with under 4 KiB of changes')
+    import update_cost
+    paths = [a.old, *a.new]
+    if a.alternative and len(a.alternative) != len(paths):
+        raise Error('supply one alternative per revision, including the initial build')
+    try:
+        normal = update_cost.report(paths, a.block, a.buffer, a.detail, len(paths) > 2)
+        if a.alternative:
+            # Include the cost of switching from the installed layout.
+            other = update_cost.report([a.old, *a.alternative], a.block, a.buffer, a.detail, True)
+            print(f'With migration: {other.erased - normal.erased:+} erases, '
+                  f'{other.programmed - normal.programmed:+} programmed bytes')
+    except (OSError, ValueError) as exc:
+        raise Error(str(exc)) from exc
     return 0
 
 
@@ -917,8 +1101,11 @@ def main():
     sp.set_defaults(run=order)
     sp = sub.add_parser('diff')
     sp.add_argument('old', type=Path)
-    sp.add_argument('new', type=Path)
-    sp.add_argument('--block', type=lambda x: int(x, 0), default=0x20000)
+    sp.add_argument('new', type=Path, nargs='+')
+    sp.add_argument('--alternative', type=Path, nargs='+')
+    sp.add_argument('--detail', action='store_true')
+    sp.add_argument('--block', type=lambda x: int(x, 0))
+    sp.add_argument('--buffer', type=lambda x: int(x, 0))
     sp.set_defaults(run=diff)
     a = p.parse_args()
     try:

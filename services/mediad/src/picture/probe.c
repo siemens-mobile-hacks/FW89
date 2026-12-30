@@ -443,10 +443,20 @@ int pic_probe_src(
 		ret = probe_gif(s, info);
 	else if (n >= 12 && !memcmp(m, "RIFF", 4) && !memcmp(m + 8, "WEBP", 4))
 		ret = probe_webp(s, info);
-	else if (n >= 2 && m[0] == 'B' && m[1] == 'M')
+	else if (n >= 2 && m[0] == 'B' && m[1] == 'M') {
 		ret = probe_bmp(s, info);
-	else if (n >= 3 && m[0] == 'P' && m[1] >= '1' && m[1] <= '6' &&
-	         (m[2] == ' ' || m[2] == '\n' || m[2] == '\r' || m[2] == '\t' || m[2] == '#'))
+		if (!ret && ext_is(name, "bmx")) {
+			if (info->h % 4)
+				return -EBADMSG;
+			if (info->h > PIC_MAX_SIDE)
+				return -EFBIG;
+			info->format = PIC_BMX;
+			info->frames = 4;
+			info->h /= 4;
+			info->flags |= PIC_F_ANIMATED;
+		}
+	} else if (n >= 3 && m[0] == 'P' && m[1] >= '1' && m[1] <= '6' &&
+	           (m[2] == ' ' || m[2] == '\n' || m[2] == '\r' || m[2] == '\t' || m[2] == '#'))
 		ret = probe_pnm(s, info, (char)m[1]);
 	else if (n >= 6 && m[0] == 0 && m[1] == 0 && (m[2] == 1 || m[2] == 2) && m[3] == 0)
 		ret = probe_ico(s, info, ex);

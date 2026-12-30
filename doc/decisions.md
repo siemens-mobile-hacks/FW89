@@ -696,6 +696,11 @@ every change: an update of the S75 wrote its whole 5.6 MB.
   stays. A journal could prevent that, for more writes and more code; the store made the same choice for
   a full area before.
 - **What changes often is together** in a new layout, by the git history of its source.
+- **Use free space in blocks already affected by an update** when placing new flash sections.
+  Frequently edited or widely called functions get additional growth room. Shared literals keep
+  offsets within eligible pools, and the translation index is split by catalog table. The save
+  script measures actual image differences against the previous local save and estimates erases
+  and programming work so the cost of these choices is visible.
 - **The commit and the date are in the first block,** which changes anyway.
 - **The linker still does the linking.** A tool prepares its inputs and its script and checks the result.
 
@@ -877,12 +882,17 @@ powerd takes may be held across file I/O. See [powerd.md](powerd.md).
 
 ### D141. The battery level follows the battery: the stock's average, corrected by rested readings
 
-The estimate goes through the stock's slew-limited average, and the capacity is measured every 60 s
+On SGOLD2 the estimate goes through the stock's slew-limited average, and the capacity is measured every 60 s
 (5 s at 10 or below) and only falls. A load's voltage drop is learned over 2 minutes and taken at
 the end of them; a 30 mV step in one load's readings opens a new learning; a minute without load is
 the rested voltage and corrects the offsets. So a heavy load at the start can't hold the level up
 all session. The level may fall several points at once, as the stock's does. Not yet checked on a
 phone. See [powerd.md](powerd.md#battery-gauge).
+
+On SGOLD the displayed discharge level uses a five-reading median, a bounded correction for
+load measured against the last rested window, and hysteresis at voltage steps. Protection uses
+the uncompensated median so that smoothing cannot delay shutdown. See
+[SGOLD battery protection](powerd.md#sgold-battery-protection).
 
 ### D179. The radio goes off first, and an empty battery waits less for it
 
@@ -1054,8 +1064,9 @@ and kept as RGB565 ([ui/README.md](ui/README.md#look)).
 ### D52. Boot, shutdown and charging screens belong to the UI's system layer
 
 They are in `ui/chrome/layer.c`, not in an app, because they must exist before and after any app runs.
-Alerts raised while the boot screen is up are shown when it closes. "Battery low" repeats every 5
-minutes at or below 10 % without a charger, which is FW89's choice, not a stock fact. See
+Alerts raised while the boot screen is up are shown when it closes. "Battery low" appears at
+most twice per low episode, five minutes apart, to avoid waking the screen repeatedly. The empty
+alert and shutdown countdown remain separate. See
 [ui/README.md](ui/README.md#power).
 
 ### D60. The multi-tap editor's keys are the stock's
@@ -1160,7 +1171,18 @@ settings and the time are kept.
 
 ### D51. Files works on POSIX paths and copies safely
 
-Files shows drives instead of paths. Copying, moving and deleting run on
+Files starts at the drives or restores one of two panels. Each panel keeps one directory
+listing. The foreground panel owns a single nine-cell preview page. A worker decodes images
+and silent video frames from a snapshot of the paths. The same worker gathers file metadata
+for size and date sorting. The UI can drop stale results on navigation. Clipboard entries
+carry absolute source paths and individual copy or move intent. Paste checks a snapshot
+of the queue before applying the normal conflict rules.
+
+Files creates empty files exclusively and delegates text editing to Viewer. For MP3 tag edits
+it streams a replacement, keeps unedited frames and audio intact and checks the original
+again before renaming. An existing backup or temporary file blocks the edit.
+
+Copying, moving and deleting run on
 their own thread with Cancel; a failed or cancelled copy leaves nothing behind, and a move whose source
 can't be deleted keeps the copy and says so. "Same name" ignores case and accents. Times on
 the card are local, as on a PC, and those on `/data` UTC. See [ui/README.md](ui/README.md#file-manager).
@@ -1188,6 +1210,8 @@ rows are 4 bytes on both screens: there is no extra monospace font to fit 8 on t
 Files launches the hidden PDF Viewer for PDFs and Archive Manager for archives and Create ZIP.
 Each has its own package, screens and worker. PDF Viewer renders only the current page into a
 screen-sized RGB565 buffer. Reflow with the UI's fonts keeps text readable on narrow screens.
+Archive Manager groups ZIP paths into a read-only tree in memory and extracts a marked subset
+by member index during one pass over the archive. The original archive stays on disk.
 Archive Manager reads archives with a subset of libarchive. It writes the files itself to limit
 the output, refuse links and require a new destination. See [ui/README.md](ui/README.md#documents).
 

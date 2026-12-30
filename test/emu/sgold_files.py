@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
-"""The S66's Files drives: Phone, Cache and Config (the stock FFS, FFS_B and FFS_C on /data,
+"""Check the SL65 folder views and panel state, and the S66 Files drives: Phone, Cache and Config (the stock FFS, FFS_B and FFS_C on /data,
 /cache and /config, fw89_sgold_storage.c), on a disposable copy of the user's S66 fullflash with
 the application image packaged in (tools/sgold/full.py, as sgold_full.py). Files opens from the
 home screen's right softkey; Config opens and Back returns to it in the list. The screens show
 the user's own files and are compared by hash only, below the status bar; --record prints the
 hashes and keeps the screenshots in build/run/<name>/ for checking by eye.
 
-  test/emu/sgold_files.py --board s66 --name N [--no-build] [--record]
+  test/emu/sgold_files.py --board s66|sl65 --name N [--no-build] [--record]
 """
 import argparse
 import hashlib
@@ -37,7 +37,7 @@ SCREENS = {
 MOUNTS = re.compile(r'sgold: (/\S+) mounted')
 
 
-def exercise(name, flash, record):
+def exercise(name, flash, record, board):
     con = Console(name)
     path = con.log.parent
     recorded = []
@@ -62,14 +62,14 @@ def exercise(name, flash, record):
             require(not deadline.expired(), f'{label}: got {digest}, see {out}')
             time.sleep(.4)
 
-    def press(key, count=1):
+    def press(key, count=1, ms=100):
         for _ in range(count):
             before = len(con.text())
-            monitor(name, f'sendkey {key} 100')
+            monitor(name, f'sendkey {key} {ms}')
             wait(con, r'sgold: \w+ release', before)
             time.sleep(.2)
 
-    run(*EMU, 'start', name, '--device', 'siemens-s66', '--flash', flash, '--rw', '--serial',
+    run(*EMU, 'start', name, '--device', f'siemens-{board}', '--flash', flash, '--rw', '--serial',
         '--sim', 'none')
     try:
         wait(con, 'input: END released', timeout=120)
@@ -78,6 +78,47 @@ def exercise(name, flash, record):
         require(mounts == ['/data', '/cache', '/config'], f'unexpected mounts {mounts}')
         emu.phone_sleep(name, 2)
         press('f2')  # Files
+        if board == 'sl65':
+            # This device has a square display. Test transitions on the live
+            # listing without storing any of the owner's filenames in a golden.
+            def body(label):
+                emu.phone_sleep(name, 1)
+                require(not re.search(FAULT, con.text()), con.text()[-400:])
+                shot = path / f'{label}.png'
+                run(*EMU, 'shot', name, shot)
+                with Image.open(shot) as im:
+                    require(im.size == (130, 130), 'wrong SL65 dimensions')
+                    region = im.convert('RGB').crop((0, 16, 130, 130))
+                    require(len(region.getcolors(130 * 130)) > 3, f'{label}: blank screen')
+                    return hashlib.sha256(region.tobytes()).digest()
+
+            drives = body('drives')
+            press('kp_enter')
+            compact = body('compact')
+            press('0', ms=1050)
+            press('up')
+            press('kp_enter')
+            extended = body('extended')
+            press('0', ms=1050)
+            press('up')
+            press('kp_enter')
+            gallery = body('gallery')
+            press('0')
+            marked = body('marked')
+            press('1')
+            other = body('other')
+            require(len({drives, extended, compact, gallery, marked}) == 5,
+                    'a view or mark did not change')
+            # The second panel opens the same folder in the default one-line view.
+            require(other == compact, 'second panel did not open an independent list')
+            press('1')
+            require(body('returned') == marked, 'first panel lost marks or focus')
+            press('f2')
+            press('0', ms=1050)
+            press('down')
+            press('kp_enter')
+            require(body('list') != gallery, 'view command did not return to list')
+            return
         screen('drives')
         press('down', 2)
         press('kp_enter')
@@ -93,20 +134,21 @@ def exercise(name, flash, record):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument('--board', choices=['s66'], required=True)
+    parser.add_argument('--board', choices=['s66', 'sl65'], required=True)
     parser.add_argument('--name', required=True)
     parser.add_argument('--no-build', action='store_true')
     parser.add_argument('--record', action='store_true')
     args = parser.parse_args()
     if not args.no_build:
         run(sys.executable, 'tools/fw89.py', 'build', '--board', 'sgold')
-    base = Path(os.environ['FW89_FULLFLASH_S66']).read_bytes()
+    base = Path(os.environ['FW89_FULLFLASH_' + args.board.upper()]).read_bytes()
     image = (ROOT / 'build/sgold/fw89-sgold.img').read_bytes()
     with tempfile.TemporaryDirectory(dir=ROOT / 'build') as tmp:
         flash = Path(tmp) / 'test.bin'
-        package('s66', base, image, flash)
-        exercise(args.name, flash, args.record)
-    print('PASS S66 Files drives: Phone, Cache and Config; Config opens')
+        package(args.board, base, image, flash)
+        exercise(args.name, flash, args.record, args.board)
+    print('PASS SL65 Files views, marking and panels' if args.board == 'sl65' else
+          'PASS S66 Files drives: Phone, Cache and Config; Config opens')
 
 
 if __name__ == '__main__':

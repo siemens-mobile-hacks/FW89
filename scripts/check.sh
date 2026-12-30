@@ -202,6 +202,10 @@ emu_tests() {
 		emu_test --parts 'mp3-128 wav' sgold-playback-nor "$SGOLD_BOARDS" '^(mp3|wav|  NOR:|skipped|FAIL|playback)' \
 			test/emu/playback_test.py --no-build --source data --loads program --gsm on --seconds 25
 	fi
+	# Stock drives on the S66 and views, marking and panel changes on the square SL65.
+	if opted sgold-files; then
+		emu_test sgold-files 's66 sl65' '^(PASS|FAIL)' test/emu/sgold_files.py --no-build
+	fi
 	# The Start piece over good, foreign, erased and cut firmwares (doc/sgold-start.md).
 	if opted sgold-start; then
 		emu_test sgold-start 's66 sl65 c75 sk65' '^(skipped|PASS|FAIL)' test/emu/sgold_start_test.py --no-build
@@ -406,10 +410,6 @@ emu_tests() {
 				emu_test usb-idle-$phone s66 '^(skipped|usb:|PASS|FAIL)' test/emu/usb_test.py --no-build --no-host --phone $phone
 			fi
 		done
-		# Files' drives on the S66: Phone, Cache and Config (FFS, FFS_B, FFS_C); Config opens
-		if opted sgold-files; then
-			emu_test sgold-files s66 '^(PASS|FAIL)' test/emu/sgold_files.py --no-build
-		fi
 		# Cursor moves in a Files folder of 200 entries: pixels and time per move (ui-stats)
 		if opted sgold-files-bench; then
 			emu_test sgold-files-bench s66 '^(bench|skipped|PASS|FAIL)' test/emu/files_bench.py --no-build
@@ -899,6 +899,7 @@ emu_tests() {
 	# Files' drives installed over the stock FFS: Cache and Config next to Phone and the card, and
 	# Config read-only on a damaged FFS_2 (test/emu/files-drives*.walk)
 	emu_test files-drives 'el71' '^(files_drives_test|FAIL|PASS)' test/emu/files_drives_test.py --no-build
+	emu_test files-panels 'el71 s75 s68' '^(files_drives_test|FAIL|PASS)' test/emu/files_drives_test.py --no-build --panels-only
 	# D76 pictures: test/emu/pictures.walk against test/emu/<board>/goldens/pictures-*.png, the
 	# viewer opened from Files on a card, by extension and by the first bytes; Camera/'s photos
 	# (a Siemens camera's layout, Exif orientation, 12 MP baseline, progressive, the preview of a
@@ -1579,7 +1580,6 @@ queue_images() {
 # On main the places in the images just built must be in sdk/layout (D204); a branch leaves that to
 # the merge.
 check_layouts() {
-	git merge-base --is-ancestor HEAD main 2>/dev/null || return 0
 	local phone what need image
 	local -A made=()
 	while IFS=$'\t' read -r phone what need _ image; do
@@ -1591,6 +1591,8 @@ check_layouts() {
 		made[build/$image]=1
 	done <<<"$TARGETS"
 	((${#made[@]} == 0)) && return 0
+	.venv/bin/python tools/sdk/update_cost.py "${!made[@]}" || return 1
+	git merge-base --is-ancestor HEAD main 2>/dev/null || return 0
 	if .venv/bin/python tools/sdk/layout.py check "${!made[@]}"; then
 		echo "saved layout: PASS"
 	else

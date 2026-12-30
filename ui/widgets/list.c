@@ -200,6 +200,8 @@ static void counter(fw89_screen *s, const struct list_w *w) {
 		lv_text_get_size(&count, buf, ui_font(UI_T_CAPTION), 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
 		int room = UI_SCREEN_W - 2 * lv_obj_get_style_pad_left(s->header, 0) -
 		           lv_obj_get_style_pad_column(s->header, 0) - count.x;
+		if (s->drive_strip && !s->list.scroll)
+			room -= lv_obj_get_width(s->drive_strip) + lv_obj_get_style_pad_column(s->header, 0);
 		enum ui_type type = name.x > room ? UI_T_CAPTION_STRONG : UI_T_TITLE;
 		/* LVGL redraws the title even when nothing changes. */
 		if (lv_obj_get_style_text_font(title, 0) != ui_font(type) ||
@@ -214,6 +216,8 @@ static void counter(fw89_screen *s, const struct list_w *w) {
 
 static void draw(fw89_screen *s, struct list_w *w) {
 	int32_t vh = view_h(s), sc = s->list.scroll, total = w->tops[s->list.count];
+	if (s->drive_strip)
+		lv_obj_set_hidden(s->drive_strip, sc != 0);
 	/* Scrolling changes the whole viewport. Lay out the new rows together,
 	   leaving ordinary cursor moves as partial updates. */
 	lv_display_t *d = lv_obj_get_display(w->area);

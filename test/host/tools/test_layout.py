@@ -16,6 +16,7 @@ ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(ROOT / 'tools/sdk'))
 import layout  # noqa: E402
 import slots  # noqa: E402
+import update_cost  # noqa: E402
 
 CC = shutil.which('arm-none-eabi-gcc')
 QEMU = shutil.which('qemu-arm')
@@ -356,6 +357,115 @@ class Module(unittest.TestCase):
         self.assertEqual(layout.close_gaps(new, new), new)
 
 
+class Updates(unittest.TestCase):
+    def test_dirty_hole_before_clean_tail(self):
+        a = layout.Area('.text', {'.text end': (32768, 0)}, 8192, optimize=True)
+        a.keep([(0, 8192), (8704, 24576)])
+        a.mark(8192, 10)
+        self.assertEqual(a.put(128, 4, 0)[0], 8192)
+        self.assertEqual(a.put(100, 4, 0, previous=8448)[0], 8448)
+        self.assertEqual(a.put(1024, 4, 0)[0], 24576)
+        self.assertEqual(a.finish(0), 32768)
+
+    def test_growth_respects_tail(self):
+        a = layout.Area('.text', {'.text end': (16384, 0)}, 8192, optimize=True)
+        a.keep([(0, 12000)])
+        self.assertEqual(a.put(260, 4, 0, extra=64), (12000, layout.room(260)))
+        self.assertEqual(a.finish(0), 16384)
+
+    def test_literals(self):
+        _, _, old = layout.pack_strings(b'abcdef\0unchanged\0last\0', 'pool ', {}, 24)
+        new, offsets, saved = layout.pack_strings(b'xy\0unchanged\0last\0', 'pool ', old, 24)
+        self.assertEqual(new, b'xy\0\0\0\0\0unchanged\0last\0')
+        self.assertEqual(offsets, {0: 0, 3: 7, 13: 17})
+        self.assertEqual(layout.pack_strings(b'xy\0unchanged\0last\0', 'pool ', saved, 24)[0], new)
+        compact = b'abcdefgh\0unchanged\0last\0'
+        self.assertEqual(layout.pack_strings(compact, 'pool ', old, 24)[0], compact)
+
+    def test_word_aligned_pool(self):
+        old = b'first\0\0\0two\0last\0'
+        _, _, saved = layout.pack_strings(old, 'pool ', {}, 20, 4)
+        body, offsets, _ = layout.pack_strings(b'a\0\0\0two\0last\0', 'pool ', saved, 20, 4)
+        self.assertEqual((offsets, body[8:]), ({0: 0, 4: 8, 8: 12}, b'two\0last\0'))
+        self.assertIsNone(layout.pack_strings(b'a\0xyb\0', 'pool ', {}, 20, 4))
+
+    def test_erase_and_program(self):
+        cost = update_cost.measure(b'abcdefgh' + b'\xff' * 8, b'abcDefghxyz', 8, 4)
+        self.assertEqual((cost.blocks, cost.touched, cost.changed), (2, 2, 4))
+        self.assertEqual((cost.erased, cost.written, cost.programmed), (1, 11, 12))
+        # A shrinking update preserves everything after its last byte.
+        cost = update_cost.measure(b'abcdefgh', b'abcd', 8, 4)
+        self.assertEqual((cost.touched, cost.programmed), (0, 0))
+        cost = update_cost.measure(b'abcdefgh', b'\xff' * 4, 8, 4)
+        self.assertEqual((cost.erased, cost.programmed), (1, 4))
+
+    def test_report_references(self):
+        with tempfile.TemporaryDirectory() as folder, contextlib.redirect_stdout(io.StringIO()) as out:
+            root = Path(folder)
+            main, release, build = root / 'main', root / 'release', root / 'sgold'
+            release.mkdir()
+            build.mkdir()
+            name = 'fw89-sgold.img'
+            (release / name).write_bytes(b'0')
+            (build / name).write_bytes(b'1')
+            update_cost.compare_builds([build], main, save=True)
+            (build / name).write_bytes(b'2')
+            update_cost.compare_builds([build], main, release)
+            self.assertEqual(out.getvalue().count('1 changed bytes'), 2)
+            self.assertEqual((main / name).read_bytes(), b'1')
+            update_cost.compare_builds([build], main, release, save=True)
+            self.assertEqual((main / name).read_bytes(), b'2')
+            self.assertEqual((release / name).read_bytes(), b'0')
+
+    def test_map_uses_load_addresses(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / 'image.map'
+            path.write_text('Linker script and memory map\n.text 0x1000 0x400\n'
+                            ' .text.main 0x1080 0x10 path/main.o\n'
+                            '.data 0x9000 0x100 load address 0x1400\n'
+                            ' .data.table\n   0x9004 0x10 path/table.o\n')
+            self.assertEqual(list(update_cost.ranges(path)), [
+                (128, 144, 'main.o .text.main'), (1028, 1044, 'table.o .data.table')])
+
+    def test_sgold_gap(self):
+        img = bytearray(b'\xff' * (0x7c0000 + 256))
+        img[0xe0:0xe4] = b'STRT'
+        img[0x7c00e0:0x7c00e4] = b'BODY'
+        old = img.copy()
+        old[0x60000] = old[-1] = 0
+        cost = update_cost.measure(old, img)
+        self.assertEqual((cost.blocks, cost.touched, cost.erased, cost.written), (2, 1, 1, 256))
+
+    @unittest.skipUnless(CC, 'no arm-none-eabi-gcc')
+    def test_abs32_pool_and_unsupported_reference(self):
+        def compile_pool(first, saved, addend=0, marker=''):
+            asm = ('.section .rodata.str1.1,"aMS",%progbits,1\n'
+                   f'{marker}.asciz "{first}"\n.Lend: .asciz "second"\n'
+                   f'.section .rodata.ptr,"a"\n.word .rodata.str1.1+{len(first) + 1 + addend}\n')
+            with tempfile.TemporaryDirectory() as folder:
+                obj = Path(folder) / 'test.o'
+                subprocess.run([CC, '-x', 'assembler', '-c', '-', '-o', obj], input=asm,
+                               text=True, check=True)
+                o = layout.Object('-', 'test.o', obj.read_bytes())
+            unique = {}
+            o.rename(unique)
+            pool, ptr = unique
+            sections = {k: ('.text', 0, 32) for k in unique}
+            named = layout.keys(sections, unique)
+            saved[named[pool]] = (0, 32)
+            _, _, entries = layout.references([o], sections, named, saved)
+            data = o.body(o.names.index(pool))
+            offset = int.from_bytes(o.body(o.names.index(ptr)), 'little')
+            return entries, data, offset
+
+        old, _, _ = compile_pool('long name', {}, marker='$d:\n')
+        self.assertEqual(len(old), 2)
+        saved, data, offset = compile_pool('new', old)
+        self.assertEqual((offset, data[offset:]), (10, b'second\0'))
+        skipped, data, offset = compile_pool('new', old, 1)
+        self.assertEqual((skipped, offset, data[offset:]), ({}, 5, b'econd\0'))
+
+
 class Order(unittest.TestCase):
     def test_what_changes_often_is_last(self):
         unique = {f'{n}~{i}': (lib, f'{n[6:]}.o', n, 1) for i, (lib, n) in enumerate([
@@ -368,6 +478,16 @@ class Order(unittest.TestCase):
         self.assertEqual(sorted(sections, key=layout.reading_order(sections, unique, days)),
                          ['.rodata.table~3', '.text.calm~1', '.text.busy~0',
                           '.rodata.busy.str1.1~2'])
+
+
+class TextTail(unittest.TestCase):
+    def test_reserved_tail(self):
+        end = 0x20000
+        area = layout.Area('.text', {'.text end': (end, 0)}, end)
+        area.keep([(0, end - 0x800)])
+        at, size = area.put(16, 4, 0)
+        self.assertEqual(at, end - 0x800)
+        self.assertLessEqual(at + size + layout.PAGE, area.finish(0))
 
 
 class Saved(unittest.TestCase):

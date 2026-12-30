@@ -100,3 +100,63 @@ const char *fw89_path_ext(const char *path) {
 bool fw89_path_within(const char *path, const char *dir) {
 	return path_is_within(path, dir);
 }
+
+/* The storage mount owns the attributes. Use chmod only on a regular
+ * file whose mount exposes write protection through its mode. */
+#include <fw89/system/attributes.h>
+#ifdef __NuttX__
+int os_card_attributes(const char *path, unsigned set, unsigned clear);
+#endif
+int fw89_attributes(const char *path, unsigned *mask) {
+	if (!mask || !path || *path != '/' || strstr(path, "/../") || strstr(path, "//") ||
+	        (strlen(path) >= 3 && !strcmp(path + strlen(path) - 3, "/..")))
+		return -EINVAL;
+	*mask = 0;
+	struct stat st;
+	if (lstat(path, &st))
+		return -errno;
+	if (!S_ISREG(st.st_mode) && !S_ISDIR(st.st_mode))
+		return -EINVAL;
+	if (fw89_path_within(path, "/app"))
+		return -EROFS;
+#ifdef __NuttX__
+	if (fw89_path_within(path, FW89_DIR_CARD)) {
+		int value = os_card_attributes(path, 0, 0);
+		if (value >= 0)
+			*mask = FW89_ATTR_READONLY | FW89_ATTR_HIDDEN | FW89_ATTR_SYSTEM | FW89_ATTR_ARCHIVE;
+		return value;
+	}
+#endif
+	if (S_ISREG(st.st_mode))
+		*mask = FW89_ATTR_READONLY;
+	return (st.st_mode & S_IWUSR) ? 0 : FW89_ATTR_READONLY;
+}
+int fw89_attributes_change(const char *path, unsigned set, unsigned clear) {
+	unsigned mask;
+	int before = fw89_attributes(path, &mask);
+	if (before < 0)
+		return before;
+	if ((set & clear) || ((set | clear) & ~mask))
+		return -ENOTSUP;
+#ifdef __NuttX__
+	if (fw89_path_within(path, FW89_DIR_CARD)) {
+		int r = os_card_attributes(path, set, clear);
+		if (r < 0)
+			return r;
+	} else
+#endif
+	        if (set | clear) {
+		struct stat st;
+		if (lstat(path, &st))
+			return -errno;
+		if (!S_ISREG(st.st_mode))
+			return -EINVAL;
+		mode_t mode = st.st_mode & 0777;
+		if (chmod(path, set ? mode & ~0222 : mode | 0200))
+			return -errno;
+	}
+	int result = fw89_attributes(path, &mask);
+	if (result < 0)
+		return result;
+	return (unsigned)result == (((unsigned)before & ~clear) | set) ? 0 : -EIO;
+}

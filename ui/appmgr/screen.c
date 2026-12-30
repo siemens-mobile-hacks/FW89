@@ -7,6 +7,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include <fw89/system/drive_strip.h>
 #include "ui/core.h"
 #include "sdk_port.h"
 
@@ -57,6 +58,7 @@ static void clear_record(fw89_screen *s) {
 	s->sk_icon = FW89_ICON_NONE;
 	s->body = UI_BODY_NONE;
 	s->title_data = false;
+	s->drive_mask = 0;
 	s->wall = s->noclock = s->full = s->nopad = false;
 	ui_panel_free(s);
 }
@@ -105,8 +107,32 @@ void ui_screen_build(fw89_screen *s) {
 		ui_set_bg(s->status, UI_C_STATUSBAR_BACKGROUND, s->wall ? (lv_opa_t)(opa * 4 / 5) : opa);
 	}
 	s->counter = NULL;
-	s->header = s->title && !s->full ?
-	        ui_header_create(s->obj, s->title, s->title_data, s->pill, &s->counter) : NULL;
+	s->header = s->title && !s->full
+	                    ? ui_header_create(s->obj, s->title, s->title_data, s->pill, &s->counter)
+	                    : NULL;
+	if (s->header && s->drive_mask) {
+		s->drive_strip = ui_row(s->header, 1);
+		for (unsigned i = 0; i < FW89_DRIVES; i++) {
+			if (!(s->drive_mask & (1u << i)))
+				continue;
+			bool active = i == s->drive_index;
+			char number[2] = {(char)('0' + i), 0};
+			int side = ui_line(UI_T_SMALL);
+			lv_obj_t *box = ui_box(s->drive_strip);
+			lv_obj_set_size(box, side, side);
+			lv_obj_set_style_radius(box, 2, 0);
+			if (active)
+				ui_set_bg(box, UI_C_HEADER_BADGE_BACKGROUND, LV_OPA_COVER);
+			else {
+				lv_obj_set_style_border_width(box, 1, 0);
+				lv_obj_set_style_border_color(box, ui_color(UI_C_HEADER_SECONDARY_FOREGROUND), 0);
+			}
+			lv_obj_t *digit = ui_label(box, UI_T_SMALL,
+			        active ? UI_C_HEADER_BADGE_FOREGROUND : UI_C_HEADER_SECONDARY_FOREGROUND,
+			        number);
+			lv_obj_center(digit);
+		}
+	}
 	if (s->header && !s->wall)
 		ui_set_area(s->header, UI_C_HEADER_BACKGROUND);
 	s->bodyobj = ui_box(s->obj);
@@ -159,6 +185,7 @@ void ui_screen_unbuild(fw89_screen *s) {
 	ui_editor_keep_words(s);
 	lv_obj_delete(s->obj);
 	s->obj = s->status = s->header = s->counter = s->bodyobj = s->softkeys = s->ovobj = NULL;
+	s->drive_strip = NULL;
 	s->sheet.rows = NULL;
 	s->widget = NULL;
 	ui_panel_unbuilt(s);
@@ -282,12 +309,18 @@ void fw89_title_data(fw89_screen *s, const char *title) {
 	s->title_data = true;
 }
 
+void fw89_title_drives(fw89_screen *s, unsigned visible, unsigned current) {
+	s->drive_mask = visible;
+	s->drive_index = current;
+}
+
 void fw89_title_pill(fw89_screen *s, const char *pill) {
 	ui_strset(&s->pill, pill);
 	/* Outside build, a pill already on screen changes in place: the header's third child, after
 	   the title and the counter (ui_header_create). */
-	if (!s->building && pill && s->header && lv_obj_get_child_count(s->header) == 3) {
-		lv_label_set_text(lv_obj_get_child(s->header, -1), pill);
+	if (!s->building && pill && s->header &&
+	        lv_obj_get_child_count(s->header) == (s->drive_strip ? 4u : 3u)) {
+		lv_label_set_text(lv_obj_get_child(s->header, 2), pill);
 		ui_changed();
 	}
 }

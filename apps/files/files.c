@@ -280,11 +280,26 @@ static int files_create(fw89_app *app) {
 	struct fw89_status st;
 	fw89_status_get(&st);
 	f->app = app;
+	files_prefs_load(f);
 	f->card = st.card;
 	fw89_app_set_data(app, f);
-	f->sub = fw89_subscribe(app, FW89_EV_MASK(FW89_EV_CARD) | FW89_EV_MASK(FW89_EV_MEDIA), on_event, f);
+	f->sub = fw89_subscribe(
+	        app, FW89_EV_MASK(FW89_EV_CARD) | FW89_EV_MASK(FW89_EV_MEDIA), on_event, f);
 	if (!fw89_screen_push(app, &files_drives_def, NULL))
 		return -ENOMEM;
+	struct panel *v = f->prefs.panels + f->prefs.active;
+	if (f->prefs.restore && v->path[0] && files_drive_ready(files_drive_of(v->path))) {
+		struct stat st;
+		while (*v->path && (stat(v->path, &st) || !S_ISDIR(st.st_mode)))
+			v->path[fw89_path_parent_len(v->path)] = 0;
+		if (v->path[0]) {
+			files_push_folder(app, v->path);
+			if (f->folders) {
+				snprintf(f->folders->focus_name, 256, "%s", v->name);
+				fw89_screen_rebuild(f->folders->screen);
+			}
+		}
+	}
 	return 0;
 }
 
@@ -292,18 +307,26 @@ static int files_create(fw89_app *app) {
 static void files_open(fw89_app *app, const char *path) {
 	struct files *f = fw89_app_data(app);
 	char dir[FOP_PATH_MAX];
+	bool tags = !strncmp(path, "tags:", 5);
+	if (tags)
+		path += 5;
 	int drive = files_drive_of(path);
 	if (files_busy(f) || drive == DRIVE_NONE || !files_drive_ready(drive))
 		return;
 	bool root = !strcmp(path, files_drive_root(drive));
-	snprintf(dir, sizeof(dir), "%.*s", (int)(root ? strlen(path) : fw89_path_parent_len(path)), path);
+	snprintf(dir, sizeof(dir), "%.*s", (int)(root ? strlen(path) : fw89_path_parent_len(path)),
+	        path);
 	struct files_folder *before = f->folders;
 	files_push_folder(app, dir);
 	struct files_folder *d = f->folders;
+	if (d != before)
+		d->external = true;
 	if (root || d == before)
 		return;
 	snprintf(d->focus_name, sizeof(d->focus_name), "%s", fw89_path_name(path));
 	fw89_screen_rebuild(d->screen);
+	if (tags)
+		files_tags(d->screen, path);
 }
 
 static void files_resume(fw89_app *app) {
@@ -311,6 +334,10 @@ static void files_resume(fw89_app *app) {
 	struct fw89_status st;
 	fw89_status_get(&st);
 	f->card = st.card;
+	if (f->other)
+		f->other->stale = true;
+	for (struct files_folder *d = f->folders; d; d = d->next)
+		d->pending = 0;
 	/* Other apps may have changed files meanwhile (a saved playlist). */
 	for (struct files_folder *d = f->folders; d; d = d->next)
 		d->stale = true;
@@ -326,6 +353,15 @@ static void files_destroy(fw89_app *app) {
 	fop_list_put(f->op.list);
 	fop_list_put(f->dialog_list);
 	jarinst_put(f->jars);
+	files_prefs_save(f);
+	for (unsigned i = 0; i < 2; i++)
+		for (unsigned j = 0; j < DRIVE_COUNT; j++)
+			free(f->location[i][j]);
+	files_clip_free(f);
+	free(f->archive_arg);
+	fop_list_put(f->zip);
+	files_release(f->other);
+	free(f->tags);
 	free(f);
 }
 
@@ -363,7 +399,7 @@ static int files_command(fw89_app *app, int argc, char *argv[]) {
 			printf("files: FAIL no %s\n", argv[1]);
 			return -1;
 		}
-		fw89_list_set_focus(f->front, i);
+		files_go(f->front, i);
 		if (files_option(f->front, argv[2])) {
 			printf("files: FAIL no option %s\n", argv[2]);
 			return -1;

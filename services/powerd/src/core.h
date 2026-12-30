@@ -261,7 +261,7 @@ struct policy {
 	bool inhibit;
 	bool charge_mode; /* no keypad lock in charge-only and alarm mode */
 	uint8_t alert;    /* enum powerd_alert_id */
-	bool low_shown;
+	uint8_t low_warnings; /* 0 before the first warning, 1 while a reminder is due, 2 after it */
 	bool empty_due; /* the empty grace is running */
 	bool shutdown_sent;
 	uint32_t empty_at;
@@ -286,7 +286,7 @@ struct policy {
 enum {
 	POLICY_ACT_SCREEN = 1u << 0,      /* the screen state changed: set the backlight, publish */
 	POLICY_ACT_AUTOLOCK = 1u << 1,    /* lock the keypad */
-	POLICY_ACT_ALERT_LOW = 1u << 2,   /* show "Battery low" (also the repeats) */
+	POLICY_ACT_ALERT_LOW = 1u << 2,   /* show "Battery low" */
 	POLICY_ACT_ALERT_EMPTY = 1u << 3, /* show the battery-empty countdown */
 	POLICY_ACT_LEVEL = 1u << 4,       /* the alert level changed: publish the battery */
 	POLICY_ACT_SHUTDOWN = 1u << 5,    /* switch off now (battery empty) */

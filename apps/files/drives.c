@@ -43,6 +43,8 @@ static void drives_row(fw89_screen *s, unsigned i, struct fw89_row *r) {
 	uint64_t avail, total;
 	struct fw89_status st;
 	int drive = shown[i];
+	static const char *const nums[] = {"\t0", "\t1", "\t2", "\t3", "\t4"};
+	r->num = nums[drive];
 	r->icon = drive == DRIVE_CARD     ? FW89_ICON_SIM_CARD
 	          : drive == DRIVE_CONFIG ? FW89_ICON_GEAR_SIX
 	          : drive == DRIVE_APPS   ? FW89_ICON_SQUARES_FOUR
@@ -73,6 +75,11 @@ static void drives_build(fw89_screen *s) {
 	files_front(s);
 	fw89_title(s, fw89_tr("files.name"));
 	nshown = files_drives(shown);
+	unsigned n = 0;
+	for (unsigned i = 0; i < nshown; i++)
+		if (!(files_of(s)->prefs.drives & (1u << shown[i])))
+			shown[n++] = shown[i];
+	nshown = n;
 	fw89_list(s, nshown, FW89_ROW_DOUBLE, drives_row, 0);
 	fw89_softkeys(s, NULL, FW89_ICON_CHECK, fw89_tr("ui.back"));
 }
@@ -98,7 +105,24 @@ static void drives_activate(fw89_screen *s, unsigned row) {
 		fw89_toast(fw89_tr("files.insert_card"), FW89_ICON_SIM_CARD);
 }
 
-const struct fw89_screen_def files_drives_def = {.id = "drives",
+static void exit_done(fw89_screen *s, bool yes) {
+	if (yes)
+		fw89_app_close(fw89_screen_app(s));
+}
+static bool drives_key(fw89_screen *s, const struct fw89_key *k) {
+	struct files *f = files_of(s);
+	if (k->role != FW89_ROLE_SOFT_RIGHT || k->type != FW89_KEY_PRESS || !f->clip || !f->clip->n)
+		return false;
+	struct fw89_dialog dlg = {.title = fw89_tr("files.clipboard"),
+	        .text = fw89_tr("files.clip_exit"),
+	        .left = fw89_tr("ui.ok"),
+	        .right = fw89_tr("ui.cancel"),
+	        .done = exit_done};
+	fw89_dialog_show(s, &dlg);
+	return true;
+}
+const struct fw89_screen_def files_drives_def = {.key = drives_key,
+        .id = "drives",
         .build = drives_build,
         .activate = drives_activate,
         .destroy = files_screen_gone};
