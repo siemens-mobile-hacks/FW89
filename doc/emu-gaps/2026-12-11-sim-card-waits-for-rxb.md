@@ -1,33 +1,17 @@
-# The virtual SIM card waits for RXB to be read: a slow reader never overruns
+# The virtual SIM card used to wait for RXB to be read
 
 - Phones: all
-- Status: open, seen in the source of 631b8405c5
+- Status: fixed upstream in QEMU commit `4a1b33a981` (smartcard UART bus), verified on S68
 
-## What happens
+## Previous behavior
 
-`iso7816_card_tx()` (`qemu/hw/smartcard/iso7816.c`) sends the card's next byte only when the
-interface's `can_receive` says so, and `sim_can_receive()` (`qemu/hw/ifx/sim/sim.c`) is false while
-a received byte waits in RXB. A card answer pauses, byte by byte, until the firmware reads RXB,
-however late. The module's overrun path is reachable only from the T=0 engine.
+In `631b8405c5`, `iso7816_card_tx()` (`qemu/hw/smartcard/iso7816.c`) asked the interface's
+`can_receive` whether it could send. `sim_can_receive()` (`qemu/hw/ifx/sim/sim.c`) held each
+character back while RXB contained an unread byte.
 
-## What should happen
+## Current behavior
 
-A card sends its bytes at its own pace: one character every 12 ETU or so, about 138 µs after the PPS
-at 32 clocks per ETU ([../hw/gsm-l1-calibration.md](../hw/gsm-l1-calibration.md) facts 14–15). ISO
-7816 has no flow control; a byte not read before the next one ends is lost, and the module flags an
-overrun.
-
-## Minimal reproducer
-
-```sh
-tools/emu/haltest.py --board el71 --suite sim --name gap-sim-rxb
-```
-
-The suite's "STATUS read after a 10 ms hold-off" reads nothing for 10 ms (about 70 byte times)
-before the 26-byte answer. It passes with the interrupt-driven receive, and also with a polled one,
-which would lose the answer on hardware.
-
-## Effect on FW89
-
-The emulator can't show that the receive interrupt (`hal/src/sim`) keeps up with a real card while
-the reading thread is held off, only that it takes every byte. Only a phone shows overruns.
+`iso7816_card_tx()` sends the next byte through the UART bus and schedules the next character
+after 12 ETU, about 118 µs at 32 clocks/ETU. In character mode `sim_receive()` raises OVRRUN if
+an unread byte is already pending in RXB. The S68 installed boot trace captures this when a NOR
+buffer load delays the receive interrupt during GET RESPONSE ([SIM fact 22](../hw/sim.md)).

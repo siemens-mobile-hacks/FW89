@@ -183,7 +183,6 @@ Memory-timing mode (`PMB887X_MEMORY_TIMING=1`):
 | [s75-tch-measurements-invalid](2026-12-06-s75-tch-measurements-invalid.md) | s75 | Unciphered calls give invalid measurements and uplink RXQUAL 7 |
 | [egprs-uplink-tbf-silent](2026-12-06-egprs-uplink-tbf-silent.md) | el71 | The phone never sends on an EGPRS uplink assignment |
 | [sim-card-ignores-vdd-sim](2026-12-11-sim-card-ignores-vdd-sim.md) | all | The SIM card answers without its supply |
-| [sim-card-waits-for-rxb](2026-12-11-sim-card-waits-for-rxb.md) | all | The SIM card waits for a slow reader |
 
 ### Other projects
 
@@ -218,6 +217,8 @@ depend on them.
 - The stock sleeps without the data cable, and the TPU stops during the SCCU sleep.
 - AC_TX no longer reads low while USART0 owns it.
 - The virtual SIM's ATR can be set (`gsm-sim.atr`).
+- The virtual SIM sends independently of RXB reads, so a late receiver can overrun
+  ([SIM RXB](2026-12-11-sim-card-waits-for-rxb.md)).
 - The built-in cell takes uplink LLC frames over 251 bytes and assigns downlink channels correctly
   after a CCCH access.
 - The PMIC's watchdog, power-off, charger event, key click, regulator outputs and microphone ADC are

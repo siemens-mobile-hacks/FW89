@@ -214,6 +214,10 @@ only around that store. Each command sequence runs with
 IRQ and FIQ masked. Waiting for SR.7 (Intel/ST) or for DQ6 to stop toggling (AMD) runs with IRQ
 enabled except for the pairs of toggle reads. The disk scheduler executes between commands
 from a different partition ([storage](../storage.md#reading-while-a-block-is-programmed)).
+When a load has used its eight restarts, it runs to confirmation. A full-size M18 buffer can hold
+off IRQ service long enough to overrun fast SIM reception even after the earlier restarts let SIM
+IRQs run ([sim.md](sim.md) fact 22). M18 object mode requires a single aligned program for a
+region containing B-half data (fact 16).
 Both the scheduler and `hal_cfi_program()` split at write-buffer
 boundaries (fact 12), use 0x41/0xE9, 0x40/0xE8 or AMD's 0x25/0x29 by command set (facts 8, 33) and
 read the data back. `platform/flashmap` splits operations at physical erase blocks (fact 14),
