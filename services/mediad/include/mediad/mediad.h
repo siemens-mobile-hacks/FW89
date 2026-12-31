@@ -96,6 +96,7 @@ struct mediad_config {
 
 struct mediad_scan_stats {
 	uint32_t dirs, files, audio, parsed, reused, unreadable, playlists;
+	uint32_t looked; /* .mp4 files opened to tell a song from a video */
 	uint32_t covers_new, covers_failed;
 	uint32_t elapsed_ms;
 	bool running;

@@ -68,7 +68,7 @@ At most 4,096 frames or atoms, atoms 8 deep, 1,024 Ogg pages, 256 FLAC blocks or
 The index is one binary file.
 It is read in place through a 512-byte cache. The format is in `include/mediad/index.h`:
 
-- **Header:** magic `FW89MDX`, version, generation, record counts, then offset and size of 18
+- **Header:** magic `FW89MDX`, version, generation, record counts, then offset and size of 19
   sections. Sections are 4-byte aligned. The reader checks every bound when it opens the file;
   the unit test flips header bits and truncates the file.
 - **Tables** of fixed-size records:
@@ -91,6 +91,7 @@ It is read in place through a 512-byte cache. The format is in `include/mediad/i
   phone's file systems ignore case, so `/data/Music/a.mp3` is the song in `/data/music`), for "is this file known?" (rescans,
   playlists, the saved queue).
 - **Strings:** UTF-8, NUL-terminated, addressed by offset (0 = "").
+- **Videos:** path hash, size and mtime of each `.mp4` that isn't a song ("Scanning", below).
 
 Sorting uses `tx_collate`: case folded for Latin, Greek and Cyrillic, Latin accents folded, digit
 runs compared by value. Albums are keyed by (name, album artist or else the track artist), so two
@@ -109,8 +110,11 @@ The glue runs it at a low priority.
   - Directories up to 12 deep; names starting with `.` are skipped, and so is a path longer than
     the system takes (NuttX's `CONFIG_PATH_MAX`, 256 bytes). Any other error in reading the card
     ends the scan, and the old index stays.
-  - Audio is recognised by extension: mp3, m4a, m4b, mp4, aac, flac, ogg, oga, wav, amr, awb, mid,
-    midi, kar. The SGOLD's RAM boot leaves out flac, ogg and oga.
+  - Audio is recognised by extension: mp3, m4a, m4b, aac, flac, ogg, oga, wav, amr and awb. The
+    SGOLD's RAM boot leaves out flac, ogg and oga.
+  - An `.mp4` is a song if it has sound and no picture track (`tags_sound_only`, which reads the
+    headers of its atoms). The index remembers the others, so that a new or changed file is opened
+    once; one that couldn't be read is looked at again by the next scan.
   - `.m3u` and `.m3u8` files become playlists.
 - **Incremental:** a file whose path, size and mtime match the old index is copied from it without
   being opened. Only its folder image is re-checked, so a `folder.jpg` added later is picked up.

@@ -37,6 +37,7 @@ struct scan {
 	uint32_t amap_n, amap_cap;
 	uint32_t *newkeys;
 	uint32_t newkeys_n, newkeys_cap;
+	uint32_t video_at; /* where the old index's videos go on */
 	uint64_t pack_bytes;
 	bool pack_writable;
 	struct timespec t0;
@@ -202,6 +203,48 @@ static uint32_t embedded_cover(
 	return key;
 }
 
+/* The old index has the song, and its file is unchanged. */
+static bool unchanged(struct mediad *md, const char *path, const struct stat *st,
+        struct mdx_track *t) {
+	struct mdx *x = &md->idx;
+	uint32_t id;
+
+	return mdx_is_open(x) && mdx_find_path(x, path, &id) == MDX_OK &&
+	       mdx_track(x, id, t) == MDX_OK && t->size == (uint32_t)st->st_size &&
+	       t->mtime == (uint32_t)st->st_mtime;
+}
+
+/* An .mp4 with a picture track, or nothing that plays: not for the library. */
+static bool is_video(struct mediad *md, struct scan *s, const struct stat *st) {
+	struct mdx_track t;
+	struct mdx_video old, v = {mdx_path_hash(s->path, MDX_HASH_INIT), (uint32_t)st->st_size,
+	                               (uint32_t)st->st_mtime};
+	uint32_t n = mdx_is_open(&md->idx) ? md->idx.h.sec[MDX_S_VIDEOS].size / sizeof(old) : 0;
+	bool known = false;
+
+	if (unchanged(md, s->path, st, &t))
+		return false;
+	/* The folders are read in the same order each time: the next one is nearly always it. */
+	for (uint32_t i = 0; i < n && !known; i++) {
+		uint32_t at = (s->video_at + i) % n;
+		if (mdx_video(&md->idx, at, &old) != MDX_OK)
+			break;
+		known = old.path == v.path && old.size == v.size && old.mtime == v.mtime;
+		if (known)
+			s->video_at = at + 1;
+	}
+	if (!known) {
+		md->stats.looked++;
+		errno = 0;
+		if (tags_sound_only(s->path))
+			return false;
+		if (errno)
+			return true; /* not read: looked at again by the next scan */
+	}
+	mdxb_add_video(s->b, &v);
+	return true;
+}
+
 /* Reuses what the old index knows when the file is unchanged. */
 static bool reuse(struct mediad *md, struct scan *s, const char *name, const struct stat *st) {
 	struct mdx *x = &md->idx;
@@ -209,13 +252,10 @@ static bool reuse(struct mediad *md, struct scan *s, const char *name, const str
 	struct mdx_artist ar;
 	struct mdx_album al;
 	struct mdx_genre g;
-	uint32_t id;
 	char title[TAGS_TEXT_MAX], artist[TAGS_TEXT_MAX], aa[TAGS_TEXT_MAX], album[TAGS_TEXT_MAX];
 	char genre[TAGS_GENRE_MAX];
 
-	if (s->reparse || !mdx_is_open(x) || mdx_find_path(x, s->path, &id) != MDX_OK ||
-	        mdx_track(x, id, &t) != MDX_OK || t.size != (uint32_t)st->st_size ||
-	        t.mtime != (uint32_t)st->st_mtime || (t.flags & MDX_TF_RETRY) ||
+	if (s->reparse || !unchanged(md, s->path, st, &t) || (t.flags & MDX_TF_RETRY) ||
 	        ((t.flags & MDX_TF_COVER_EMBEDDED) && !key_known(md, s, t.cover)))
 		return false;
 	if (mdx_artist(x, t.artist, &ar) || mdx_album(x, t.album, &al) || mdx_genre(x, t.genre, &g))
@@ -474,10 +514,10 @@ int md_scan_step(struct mediad *md, unsigned budget) {
 		size_t len = s->st[s->depth].len, n = strlen(name);
 		if (name[0] == '.' || len + 1 + n >= sizeof(s->path))
 			continue;
-		bool audio = tags_sound_name(name) == TAGS_SOUND_MUSIC || ext_is(name, ".mp4");
+		bool audio = tags_sound_name(name) == TAGS_SOUND_MUSIC, mp4 = ext_is(name, ".mp4");
 		bool list = ext_is(name, ".m3u") || ext_is(name, ".m3u8");
 		/* A look-up for each of thousands of pictures would keep the card from the UI. */
-		if (e->d_type == DT_REG && !audio && !list) {
+		if (e->d_type == DT_REG && !audio && !mp4 && !list) {
 			md->stats.files++;
 			continue;
 		}
@@ -503,7 +543,8 @@ int md_scan_step(struct mediad *md, unsigned budget) {
 			if (s->local)
 				st.st_mtime = md->cfg.local_time(st.st_mtime);
 			md->stats.files++;
-			if (audio && mdxb_tracks(s->b) < md->cfg.max_tracks) {
+			if ((audio || (mp4 && !is_video(md, s, &st))) &&
+			        mdxb_tracks(s->b) < md->cfg.max_tracks) {
 				char nm[256];
 				memcpy(nm, name, n + 1 < sizeof(nm) ? n + 1 : sizeof(nm));
 				nm[sizeof(nm) - 1] = '\0';

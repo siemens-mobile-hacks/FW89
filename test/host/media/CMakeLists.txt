@@ -47,7 +47,7 @@ target_link_options(test_folder PRIVATE -Wl,--wrap=md_alloc,--wrap=md_realloc)
 target_sources(test_mediad PRIVATE ../lib/cut.c)
 target_include_directories(test_mediad PRIVATE ../lib)
 target_link_options(test_mediad PRIVATE ${FW89_CUT_WRAP}
-	-Wl,--wrap=stat,--wrap=read,--wrap=__read_chk,--wrap=pread,--wrap=md_alloc,--wrap=md_calloc,--wrap=md_realloc)
+	-Wl,--wrap=stat,--wrap=read,--wrap=__read_chk,--wrap=pread,--wrap=__pread_chk,--wrap=md_alloc,--wrap=md_calloc,--wrap=md_realloc)
 
 # mediad's service thread with an audiod of the test's own.
 fw89_media_tool(test_daemon test_daemon.c "${FW89_ROOT}/services/mediad/src/daemon.c")
