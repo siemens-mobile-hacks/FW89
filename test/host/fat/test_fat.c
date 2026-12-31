@@ -894,6 +894,28 @@ static void case_attributes(void) {
 }
 
 /* The card's times are local time: what a PC reads, and what it wrote. */
+/* A name that starts with a dot has no short form: it gets a long name and an alias. */
+static void case_leading_dot(void) {
+	static const char *const names[] = {".txt", ".TX", ".nomedia", ".a.b", "sub/.txt"};
+	unsigned char entry[32];
+	EQ(FAT.mkdir(&g_mnt, "sub", 0777), 0);
+	for (int i = 0; i < 5; i++)
+		EQ(put(names[i], 600, i), 0);
+	remount();
+	EQ(entries(""), 5);
+	for (int i = 0; i < 5; i++)
+		EQ(wrong(names[i], 600, 600, i), 0);
+	find_entry("TXT~1      ", entry);
+	/* One that was written as a short name of spaces can still be deleted. */
+	EQ(put("X.OLD", 600, 9), 0);
+	off_t at = find_entry("X       OLD", entry);
+	EQ(pwrite(g_image, " ", 1, at), 1);
+	remount();
+	EQ(wrong(".old", 600, 600, 9), 0);
+	EQ(FAT.unlink(&g_mnt, ".old"), 0);
+	EQ(entries(""), 5);
+}
+
 static void case_zone(void) {
 	struct stat st;
 	unsigned char entry[32];
@@ -1000,7 +1022,7 @@ int main(int argc, char **argv) {
 	        {"over-two-gb", case_over_two_gb}, {"listing", case_listing},
 	        {"listing-moved", case_listing_moved}, {"long-utf8", case_long_utf8},
 	        {"pulled", case_pulled}, {"write-protected", case_write_protected},
-	        {"attributes", case_attributes}, {"zone", case_zone},
+	        {"attributes", case_attributes}, {"zone", case_zone}, {"leading-dot", case_leading_dot},
 	        {"limit-write", case_limit_write}, {"limit-read", case_limit_read}, {"filled", case_filled}};
 	if (argc != 3 || (g_image = open(argv[1], O_RDWR)) < 0)
 		return 2;

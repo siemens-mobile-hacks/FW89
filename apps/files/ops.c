@@ -1205,6 +1205,8 @@ static const char *bad_name(struct files_edit *ed, char *name) {
 	name[b - s] = 0;
 	if (b == s || !strcmp(name, ".") || !strcmp(name, ".."))
 		return fw89_tr("files.name_empty");
+	if (ed->file && !strcasecmp(name, ".txt"))
+		return fw89_tr("files.name_empty");
 	if (strlen(name) > 255 || fw89_name_units(name) > files_name_max(files_drive_of(ed->d->path)))
 		return fw89_tr("files.name_long");
 	for (unsigned i = 0; i < ed->d->n; i++)
