@@ -1166,9 +1166,9 @@ Rename, new folder, a web address and the other one-line fields, and every prose
 without T9. The keys give the stock's results ([stock-t9.md](stock-t9.md)).
 - *Header:* the title and the input-mode pill: `Abc`, `abc`, `ABC`, `123` (Russian letters:
   `Абв`, `абв`, `АБВ`).
-- *Field:* three lines, accent border. The name has a blinking cursor; the letter being chosen is
-  underlined on a tinted background. Renaming a file starts with the cursor before the extension,
-  which can be changed like the rest of the name.
+- *Field:* three lines (two on the square screens), accent border. The name has a blinking cursor;
+  the letter being chosen is underlined on a tinted background. Renaming a file starts with the
+  cursor before the extension, which can be changed like the rest of the name.
 - *Below the field:* the alphabet (`EN`/`RU`) and a length counter out of 255 (FAT long names).
 - *Candidate strip:* while a key is cycling, all its characters, with the current one
   highlighted: one row, or two even ones when they don't fit (key 0's fifteen on both screens).
