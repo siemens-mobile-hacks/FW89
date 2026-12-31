@@ -233,6 +233,19 @@ static bool key_legend(const char *keys) {
 	return true;
 }
 
+/* The item with KEY among its legends, or -1. */
+static int legend_item(const struct ui_sheet *sh, char key) {
+	for (unsigned i = 0; i < sh->count; i++) {
+		const char *at = sh->items[i] ? strchr(sh->items[i], '\t') : NULL;
+		if (!at || !key_legend(at))
+			continue;
+		for (; at; at = strchr(at + 1, '\t'))
+			if (at[1] == key && (!at[2] || at[2] == '\t'))
+				return (int)i;
+	}
+	return -1;
+}
+
 static lv_obj_t *sheet_row(lv_obj_t *rows, const struct ui_sheet *sh, unsigned i) {
 	unsigned idx = sh->first + i;
 	struct fw89_row r = {
@@ -477,7 +490,11 @@ static bool sheet_key(fw89_screen *s, const struct fw89_key *k) {
 		sheet_choose(s, (int)sh->focus);
 	else if (d >= 1 && (unsigned)d <= sh->count)
 		sheet_choose(s, d - 1);
-	else if (k->role == FW89_ROLE_SOFT_RIGHT || k->role == FW89_ROLE_END)
+	else if (k->code == FW89_KC_STAR || k->code == FW89_KC_HASH) {
+		int item = legend_item(sh, k->code == FW89_KC_STAR ? '*' : '#');
+		if (item >= 0)
+			sheet_choose(s, item);
+	} else if (k->role == FW89_ROLE_SOFT_RIGHT || k->role == FW89_ROLE_END)
 		sheet_choose(s, -1);
 	return true;
 }

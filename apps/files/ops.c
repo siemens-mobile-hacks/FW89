@@ -1549,6 +1549,13 @@ static void send_files(fw89_screen *s, struct fop_list *list) {
 	free(f);
 }
 
+void files_send(fw89_screen *s, const char *path) {
+	struct fop_list *list = fop_list_of(path, false);
+	if (list)
+		send_files(s, list);
+	fop_list_put(list);
+}
+
 /* --- An archive of several entries ---------------------------------------------------------- */
 
 static void open_archive_job(void *ctx) {

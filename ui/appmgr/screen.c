@@ -62,6 +62,7 @@ static void clear_record(fw89_screen *s) {
 	s->tabs = false;
 	s->gallery = NULL;
 	s->drive_mask = 0;
+	s->title_done = 0;
 	s->wall = s->noclock = s->full = s->nopad = false;
 	ui_panel_free(s);
 }
@@ -136,6 +137,7 @@ void ui_screen_build(fw89_screen *s) {
 	}
 	if (s->header && !s->wall)
 		ui_set_area(s->header, UI_C_HEADER_BACKGROUND);
+	ui_header_progress(s);
 	s->bodyobj = ui_box(s->obj);
 	lv_obj_set_pos(s->bodyobj, 0, ui_body_top(s));
 	lv_obj_set_size(s->bodyobj, UI_SCREEN_W, ui_body_height(s));
@@ -196,7 +198,7 @@ void ui_screen_unbuild(fw89_screen *s) {
 	ui_editor_keep_words(s);
 	lv_obj_delete(s->obj);
 	s->obj = s->status = s->header = s->counter = s->bodyobj = s->softkeys = s->ovobj = NULL;
-	s->drive_strip = NULL;
+	s->drive_strip = s->title_bar = NULL;
 	s->sheet.rows = NULL;
 	s->widget = NULL;
 	ui_panel_unbuilt(s);
@@ -332,6 +334,17 @@ void fw89_title_pill(fw89_screen *s, const char *pill) {
 	if (!s->building && pill && s->header &&
 	        lv_obj_get_child_count(s->header) == (s->drive_strip ? 4u : 3u)) {
 		lv_label_set_text(lv_obj_get_child(s->header, 2), pill);
+		ui_changed();
+	}
+}
+
+void fw89_title_progress(fw89_screen *s, int permille) {
+	uint16_t done = permille < 0 ? 0 : (uint16_t)(LV_MIN(permille, 1000) + 1);
+	if (done == s->title_done)
+		return;
+	s->title_done = done;
+	if (!s->building && s->obj) {
+		ui_header_progress(s);
 		ui_changed();
 	}
 }

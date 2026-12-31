@@ -28,8 +28,55 @@ void music_built(fw89_screen *s, int kind) {
 
 void music_screen_gone(fw89_screen *s) {
 	struct music *m = music_of(s);
-	if (m && m->front == s)
+	if (!m)
+		return;
+	if (m->front == s)
 		m->front = NULL;
+	if (m->lib_n && m->lib[m->lib_n - 1] == s)
+		m->lib_n--;
+	fw89_screen **known[] = {&m->now_s, &m->queue_s, &m->sender_s, &m->eq_s};
+	for (size_t i = 0; i < sizeof(known) / sizeof(known[0]); i++)
+		if (*known[i] == s)
+			*known[i] = NULL;
+}
+
+/* --- The screens' order ---------------------------------------------------------------------- */
+
+void music_push_library(fw89_app *app, const struct fw89_screen_def *def, void *ctx) {
+	struct music *m = fw89_app_data(app);
+	fw89_screen *below = m->lib_n ? m->lib[m->lib_n - 1] : m->sender_s;
+	fw89_screen *s = below ? fw89_screen_above(below, def, ctx) : fw89_screen_push(app, def, ctx);
+	if (s && m->lib_n < MUSIC_DEPTH)
+		m->lib[m->lib_n++] = s;
+}
+
+void music_show_library(fw89_app *app) {
+	struct music *m = fw89_app_data(app);
+	if (m->lib_n)
+		fw89_screen_above(m->lib[m->lib_n - 1], NULL, NULL);
+	else
+		music_push_library(app, &music_library_def, NULL);
+}
+
+/* DEF on the library's screens, or on the sender's without one. */
+static fw89_screen *on_library(fw89_app *app, const struct fw89_screen_def *def) {
+	struct music *m = fw89_app_data(app);
+	fw89_screen *below = m->lib_n ? m->lib[m->lib_n - 1] : m->sender_s;
+	return below ? fw89_screen_above(below, def, NULL) : fw89_screen_push(app, def, NULL);
+}
+
+void music_show_now(fw89_app *app) {
+	struct music *m = fw89_app_data(app);
+	if (m->now_s)
+		fw89_screen_above(m->now_s, NULL, NULL);
+	else
+		m->now_s = on_library(app, &now_def);
+}
+
+void music_show_queue(fw89_app *app) {
+	struct music *m = fw89_app_data(app);
+	m->queue_s = m->now_s ? fw89_screen_above(m->now_s, &music_queue_def, NULL)
+	                      : on_library(app, &music_queue_def);
 }
 
 /* --- Text ----------------------------------------------------------------------------------- */
@@ -131,6 +178,10 @@ static uint32_t duration(const struct music *m) {
 static unsigned bar_value(const struct music *m) {
 	uint32_t d = duration(m), e = elapsed(m);
 	return d ? (unsigned)((uint64_t)(e < d ? e : d) * 1000u / d) : 0;
+}
+
+int music_progress(const struct music *m) {
+	return m->have_song ? (int)bar_value(m) : -1;
 }
 
 /* "3/12"; a blank line until mediad has read the folder of a file. */
@@ -310,17 +361,26 @@ static void switch_song(struct music *m, bool next) {
 		m->switching = false;
 }
 
+static void eq_open(fw89_app *app) {
+	struct music *m = fw89_app_data(app);
+	m->eq_before = m->play.eq;
+	m->eq_trial = true;
+	m->eq_s = fw89_screen_push(app, &eq_def, NULL);
+}
+
 static void options(fw89_screen *s, unsigned focus);
+
+#define OPTIONS_OWN 6 /* those before the song's (music_song_items) */
 
 static void options_chosen(fw89_screen *s, int index) {
 	struct music *m = music_of(s);
 	fw89_app *app = fw89_screen_app(s);
 	switch (index) {
 		case 0:
-			fw89_screen_push(app, &music_library_def, NULL);
+			music_show_library(app);
 			break;
 		case 1:
-			music_push_queue(app);
+			music_show_queue(app);
 			break;
 		case 2:
 			m->now.shuffle = !m->now.shuffle;
@@ -335,26 +395,25 @@ static void options_chosen(fw89_screen *s, int index) {
 			options(s, 3);
 			break;
 		case 4:
-			m->eq_before = m->play.eq;
-			fw89_screen_push(app, &eq_def, NULL);
+			eq_open(app);
 			break;
 		case 5:
 			if (m->have_song && m->song.album_id != FW89_MEDIA_NONE)
-				music_push_view(app, FW89_MV_ALBUM_SONGS, m->song.album_id,
-				        music_or(m->song.album, "music.unknown_album"));
-			break;
-		case 6:
-			if (m->have_song)
-				music_push_info(app, m->song.id);
+				music_show_album(
+				        app, m->song.album_id, music_or(m->song.album, "music.unknown_album"));
 			break;
 		default:
+			if (m->have_song && index >= OPTIONS_OWN)
+				music_song_act(s, m->song.id, index - OPTIONS_OWN);
 			break;
 	}
 }
 
 static void options(fw89_screen *s, unsigned focus) {
 	struct music *m = music_of(s);
-	char shuffle[48], repeat[48], eq[64], key[32];
+	char library[48], queue[48], shuffle[48], repeat[48], eq[64], key[32];
+	snprintf(library, sizeof(library), "%s\t*", fw89_tr("music.library"));
+	snprintf(queue, sizeof(queue), "%s\t#", fw89_tr("music.queue"));
 	snprintf(shuffle, sizeof(shuffle), "%s: %s", fw89_tr("music.shuffle"),
 	        fw89_tr(m->now.shuffle ? "music.on" : "music.off"));
 	snprintf(repeat, sizeof(repeat), "%s: %s", fw89_tr("music.repeat"),
@@ -363,10 +422,10 @@ static void options(fw89_screen *s, unsigned focus) {
 	                                                   : "music.off"));
 	snprintf(eq, sizeof(eq), "%s: %s", fw89_tr("music.equalizer"),
 	        eq_name(m->play.eq, key, sizeof(key)));
-	const char *items[] = {fw89_tr("music.library"), fw89_tr("music.queue"), shuffle, repeat, eq,
-	        fw89_tr("music.go_to_album"), fw89_tr("music.song_info")};
-	fw89_sheet(s, fw89_tr("ui.options"), items, sizeof(items) / sizeof(items[0]), focus,
-	        options_chosen);
+	const char *items[OPTIONS_OWN + MUSIC_SONG_ITEMS] = {
+	        library, queue, shuffle, repeat, eq, fw89_tr("music.go_to_album")};
+	unsigned n = OPTIONS_OWN + (m->have_song ? music_song_items(items + OPTIONS_OWN) : 0);
+	fw89_sheet(s, fw89_tr("ui.options"), items, n, focus, options_chosen);
 }
 
 /* A held key's scrub step: 2 s per repeat (every 150 ms, so about 13x), 5 s after 3 s held,
@@ -452,18 +511,6 @@ static bool now_key(fw89_screen *s, const struct fw89_key *k) {
 				options(s, 0);
 			return true;
 		default:
-			break;
-	}
-	if (!press)
-		return false;
-	switch (fw89_key_digit(k)) {
-		case 1:
-			fw89_screen_push(fw89_screen_app(s), &music_library_def, NULL);
-			return true;
-		case 2:
-			music_push_queue(fw89_screen_app(s));
-			return true;
-		default:
 			return false;
 	}
 }
@@ -482,13 +529,6 @@ static const struct fw89_screen_def now_def = {.id = "now-playing",
         .key = now_key,
         .destroy = music_screen_gone,
         .where = now_where};
-
-void music_push_now(fw89_app *app) {
-	struct music *m = fw89_app_data(app);
-	if (m->front && m->front_kind == MK_NOW)
-		return;
-	fw89_screen_push(app, &now_def, NULL);
-}
 
 /* --- The player of a phone that uses this one as its speaker --------------------------------- */
 
@@ -516,20 +556,17 @@ static void sender_build(fw89_screen *s) {
 
 static void this_phone(fw89_app *app) {
 	struct music *m = fw89_app_data(app);
-	fw89_screen_push(app, &music_library_def, NULL);
+	music_show_library(app);
 	if (m->have_song)
-		fw89_screen_push(app, &now_def, NULL);
+		music_show_now(app);
 }
 
 static void sender_chosen(fw89_screen *s, int index) {
-	struct music *m = music_of(s);
 	fw89_app *app = fw89_screen_app(s);
-	if (index == 0) {
-		m->eq_before = m->play.eq;
-		fw89_screen_push(app, &eq_def, NULL);
-	} else if (index == 1) {
+	if (index == 0)
+		eq_open(app);
+	else if (index == 1)
 		this_phone(app);
-	}
 }
 
 static void sender_seek(struct music *m, bool forward, unsigned repeats) {
@@ -610,6 +647,16 @@ static const struct fw89_screen_def sender_def = {.id = "sender",
         .destroy = sender_gone,
         .where = sender_where};
 
+/* The sender's or the library's in place of all. */
+static void first_screen(struct music *m) {
+	fw89_screen *s =
+	        fw89_screen_first(m->app, m->connected ? &sender_def : &music_library_def, NULL);
+	if (m->connected)
+		m->sender_s = s;
+	else if (s)
+		m->lib[m->lib_n++] = s;
+}
+
 /* Music is the sender's player while there is one, and its own again afterwards. A song that plays
  * here, or a file opened over it, has its screen above the sender's until the sender plays. */
 static void follow_sender(struct music *m) {
@@ -617,9 +664,9 @@ static void follow_sender(struct music *m) {
 	m->connected = fw89_sender_get(&m->sender) == 0;
 	if (was == m->connected && (!was || had_keys || !m->sender.keys))
 		return;
-	fw89_screen_first(m->app, m->connected ? &sender_def : &music_library_def, NULL);
+	first_screen(m);
 	if (m->have_song && !(m->connected && m->sender.keys))
-		fw89_screen_push(m->app, &now_def, NULL);
+		music_show_now(m->app);
 }
 
 /* --- Equalizer ------------------------------------------------------------------------------ */
@@ -648,7 +695,6 @@ static void eq_build(fw89_screen *s) {
 }
 
 static bool eq_key(fw89_screen *s, const struct fw89_key *k) {
-	struct music *m = music_of(s);
 	if (k->type != FW89_KEY_PRESS && k->type != FW89_KEY_REPEAT)
 		return false;
 	if (k->role == FW89_ROLE_UP || k->role == FW89_ROLE_DOWN) {
@@ -658,13 +704,13 @@ static bool eq_key(fw89_screen *s, const struct fw89_key *k) {
 		fw89_audio_set_eq(eq_order[f]);
 		return true;
 	}
-	if (k->type == FW89_KEY_PRESS &&
-	        (k->role == FW89_ROLE_SOFT_RIGHT || k->role == FW89_ROLE_END)) {
-		fw89_audio_set_eq(m->eq_before);
-		fw89_screen_pop(s);
-		return true;
-	}
 	return false;
+}
+
+static void eq_restore(struct music *m) {
+	if (m->eq_trial)
+		fw89_audio_set_eq(m->eq_before);
+	m->eq_trial = false;
 }
 
 static void eq_activate(fw89_screen *s, unsigned row) {
@@ -672,6 +718,7 @@ static void eq_activate(fw89_screen *s, unsigned row) {
 	char buf[96], key[32];
 	fw89_audio_set_eq(eq_order[row]);
 	m->play.eq = eq_order[row];
+	m->eq_trial = false;
 	replace(buf, sizeof(buf), fw89_tr("music.eq_toast"), "{name}",
 	        eq_name(eq_order[row], key, sizeof(key)));
 	fw89_screen_pop(s);
@@ -679,6 +726,7 @@ static void eq_activate(fw89_screen *s, unsigned row) {
 }
 
 static void eq_destroy(fw89_screen *s) {
+	eq_restore(music_of(s));
 	music_screen_gone(s);
 }
 
@@ -709,6 +757,8 @@ static void on_event(const struct fw89_event *ev, void *ctx) {
 		else if (m->play.track != track_was)
 			m->track_ahead = true;
 		fw89_app_keep_running(m->app, m->play.state == FW89_PLAY_PLAYING);
+		if (f && m->front_kind == MK_QUEUE)
+			fw89_title_progress(f, music_progress(m));
 		if (!on_now)
 			return;
 		/* audiod reports each second, and the sender's position moves on with it. */
@@ -760,15 +810,40 @@ static int music_create(fw89_app *app) {
 	refresh(m);
 	if (m->connected)
 		return 0; /* follow_sender() pushed the screens */
-	if (!fw89_screen_push(app, &music_library_def, NULL))
-		return -ENOMEM;
+	music_show_library(app);
 	if (m->have_song)
-		fw89_screen_push(app, &now_def, NULL);
+		music_show_now(app);
 	return 0;
 }
 
+static void music_pause(fw89_app *app) {
+	eq_restore(fw89_app_data(app));
+}
+
 static void music_resume(fw89_app *app) {
-	refresh(fw89_app_data(app));
+	struct music *m = fw89_app_data(app);
+	refresh(m);
+	if (m->eq_s)
+		fw89_screen_pop(m->eq_s);
+}
+
+/* * and #: from Now playing and the queue to the library and to each other, and back. */
+static bool music_key(fw89_app *app, const struct fw89_key *k) {
+	struct music *m = fw89_app_data(app);
+	bool star = k->code == FW89_KC_STAR;
+	if (!star && k->code != FW89_KC_HASH)
+		return false;
+	/* On the sender's screen, and its equalizer, there is no way to the phone's own music. */
+	if (k->type != FW89_KEY_PRESS || (!m->lib_n && !m->now_s))
+		return true;
+	bool over = m->now_s || m->queue_s, on_queue = m->front && m->front == m->queue_s;
+	if (star ? over : on_queue && !m->have_song)
+		music_show_library(app);
+	else if (!star && !on_queue)
+		music_show_queue(app);
+	else if (m->have_song)
+		music_show_now(app);
+	return true;
 }
 
 /*
@@ -786,9 +861,11 @@ static void music_open(fw89_app *app, const char *arg) {
 		begin_switch(m);
 	if (m->connected && m->sender.keys && !file) {
 		if (!on_sender(m))
-			fw89_screen_first(app, &sender_def, NULL);
+			first_screen(m);
 	} else if (m->have_song) {
-		music_push_now(app);
+		music_show_now(app);
+	} else {
+		music_show_library(app);
 	}
 }
 
@@ -797,8 +874,12 @@ static void music_destroy(fw89_app *app) {
 	if (!m)
 		return;
 	/* Closing Music stops playback; the queue stays (doc/ui/README.md, "switcher"). */
-	if (m->play.state == FW89_PLAY_PLAYING)
+	struct fw89_playback now;
+	uint8_t state = fw89_audio_state(&now) == 0 ? now.state : m->play.state;
+	bool sender = m->connected && m->sender.keys && m->sender.playing;
+	if (!(sender && fw89_sender_key(FW89_SENDER_PAUSE) == 0) && state == FW89_PLAY_PLAYING)
 		fw89_audio_pause();
+	free(m->target);
 	free(m->cover);
 	free(m);
 }
@@ -809,7 +890,9 @@ const struct fw89_app_def fw89_app_music = {
         .status = "music.status",
         .icon = FW89_ICON_MUSIC_NOTES,
         .create = music_create,
+        .pause = music_pause,
         .resume = music_resume,
+        .key = music_key,
         .destroy = music_destroy,
         .open = music_open,
 };

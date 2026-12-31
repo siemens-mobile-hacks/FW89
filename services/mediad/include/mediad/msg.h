@@ -29,6 +29,7 @@ enum {
 	MEDIAD_V_QUEUE = 32, /* track ids in play order */
 	MEDIAD_V_PLAYLIST_TRACKS =
 	        33, /* parent: playlist id; entries not in the library are left out */
+	MEDIAD_V_ARTIST_TRACKS = 34, /* parent: artist id; the artist's albums, each whole */
 };
 
 /*

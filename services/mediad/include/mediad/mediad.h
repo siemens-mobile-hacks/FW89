@@ -141,6 +141,8 @@ int mediad_step_wait(struct mediad *md);
  * back. */
 void mediad_drive_out(struct mediad *md, const char *root);
 int mediad_queue_add(struct mediad *md, uint32_t track, bool next);
+/* All of a view, in its order; what the queue has no room for is left out. */
+int mediad_queue_add_view(struct mediad *md, uint32_t view, uint32_t parent, bool next);
 int mediad_queue_remove(struct mediad *md, uint32_t pos);
 int mediad_queue_clear(struct mediad *md);
 int mediad_queue_jump(struct mediad *md, uint32_t pos);
@@ -165,7 +167,7 @@ void mediad_queue_hold(struct mediad *md, const char *root);
 
 void mediad_player_event(struct mediad *md, enum mediad_player_event ev, uint32_t position_ms);
 
-/* Count and page of any view, including MEDIAD_V_QUEUE and MEDIAD_V_PLAYLIST_TRACKS. */
+/* Count and page of any view, MEDIAD_V_QUEUE and those after it too. */
 uint32_t mediad_view_count(struct mediad *md, uint32_t view, uint32_t parent);
 uint32_t mediad_view_page(struct mediad *md, uint32_t view, uint32_t parent, uint32_t offset,
         uint32_t n, uint32_t *ids);

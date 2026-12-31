@@ -15,6 +15,6 @@ key center                      # a-start.wav
 expect music/now-playing
 @track 20000
 key right
-key 1                           # taken while mediad passes them over
+key star                        # taken while mediad passes them over
 @track 6000                     # c-end.wav
 expect music/library+toast      # hold=1 keeps the toast about the last one

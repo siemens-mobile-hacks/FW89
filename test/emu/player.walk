@@ -39,17 +39,19 @@ key center # Bass, with a toast
 expect music/now-playing+toast
 shot eq-kept
 key soft_left
-key up # Song info (the sheet wraps)
-key center
+key 7 # Song info
 expect music/song-info
 shot song-info
 key soft_right
-key 2
+key hash
 expect music/queue
 shot queue
 key soft_right
 key soft_left
-key center # Library
+key center # Library, still at All songs
+expect music/songs
+key soft_right
+expect music/library
 key down
 key down
 key center
@@ -66,7 +68,7 @@ key center
 expect music/groups
 shot folders
 key soft_right
-key soft_right
+key star
 expect music/now-playing
 key up # volume, with the HUD
 shot volume
@@ -85,12 +87,9 @@ cfg lang=ru
 shot now-playing-ru
 cfg lang=en
 key soft_left
-key center # Library
-key down
-key down
-key down
-key down
-key center # Folders
+key center # Library, still at Folders
+expect music/library
+key center
 expect music/groups
 key center # the card's Music folder
 expect music/songs

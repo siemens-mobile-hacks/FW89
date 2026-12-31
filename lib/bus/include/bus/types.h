@@ -100,6 +100,7 @@
 	X(MEDIAD_REQ_STOP,         0x0312) /* stop where it is; MEDIAD_REQ_PLAY resumes there */ \
 	X(MEDIAD_REQ_PATH,         0x0313) /* a part of the path for the next one */ \
 	X(MEDIAD_REQ_PLAY_FILE,    0x0314) \
+	X(MEDIAD_REQ_QUEUE_ADD_VIEW, 0x0315) /* u.query: view, parent; n: 1 for next */ \
 	X(MEDIAD_EVT_LIBRARY,      0x0340) \
 	X(MEDIAD_EVT_NOW,          0x0341) \
 	X(AUDIOD_REQ_PATH,         0x0401) /* payloads: struct audiod_msg (audiod/audiod.h) */ \

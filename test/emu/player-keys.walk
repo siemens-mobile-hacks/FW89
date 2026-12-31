@@ -1,0 +1,156 @@
+# SPDX-License-Identifier: MIT
+#
+# The ways into, through and out of the Music app (doc/ui/README.md, "Player"), run by
+# test/emu/player_test.py --only keys on the samples in /data/music/samples: the music key, * and #,
+# the menus, the equalizer left without a choice, a deleted song, and Music closed in the switcher.
+status-bar aside
+cfg noanim=1 hold=1 clock=14:41 date=2026-12-06 lang=en theme=dark
+status batt=100 charging=0
+expect home
+
+# Nothing is queued: the library. The music key leads back.
+key music
+expect music/library
+key star
+expect music/library
+key hash
+expect music/queue
+key music
+expect home
+key soft_left
+expect music/queue
+key hash
+expect music/library
+
+# From a list: * is Now playing and back to the list, # the queue.
+key 3
+expect music/groups
+key soft_left
+expect music/groups+sheet
+shot group-options
+key center # Play
+expect music/now-playing
+sleep 1
+key star
+expect music/groups
+key star
+expect music/now-playing
+key 1 # neither the library
+expect music/now-playing
+key 2 # nor the queue
+expect music/now-playing
+key hash
+expect music/queue
+fw89 audio pause
+fw89 audio seek 6000
+sleep 1
+key soft_left
+expect music/queue+sheet
+shot queue-options
+fw89 audio resume
+key end
+expect home
+
+# The music key goes back to where it was pressed: the main menu, an app's screen, idle.
+key center
+expect menu
+key music
+expect music/now-playing
+key soft_left
+expect music/now-playing+sheet
+key music
+expect menu
+key end
+key app_switcher
+expect switcher
+key music
+expect music/now-playing
+key star
+expect music/groups
+key music
+expect home
+
+# In the menu, * and # do what their entries do.
+key music
+key soft_left
+key hash
+expect music/queue
+key hash
+expect music/now-playing
+key soft_left
+key star
+expect music/groups
+key star
+
+# Presets that are only tried out don't stay.
+key soft_left
+key 5
+expect music/equalizer
+key down
+sleep 1
+fw89 audio status
+log audio: status .* eq=bass
+key music
+expect home
+sleep 1
+fw89 audio status
+log audio: status .* eq=flat
+key music
+expect music/now-playing
+key soft_left
+key 5
+key down
+key hash
+expect music/queue
+sleep 1
+fw89 audio status
+log audio: status .* eq=flat
+key hash
+expect music/now-playing
+
+# The song that plays is deleted, and the next one follows.
+key soft_left
+key up
+key center
+expect music/now-playing+dialog
+fw89 audio pause
+fw89 audio seek 0
+sleep 1
+shot delete
+fw89 audio resume
+key soft_left
+expect music/now-playing+toast
+sleep 3
+fw89 audio status
+log audio: status state=playing
+key end
+expect home
+
+# Play/pause starts Music in the background, and the switcher opens on it: closing it is silence.
+key music
+key app_switcher
+key up
+key hash
+fw89 audio status
+log audio: status state=(paused|stopped)
+key soft_right
+expect home
+key play_pause
+sleep 2
+fw89 audio status
+log audio: status state=playing
+fw89 audio pause
+fw89 audio seek 0
+sleep 1
+key app_switcher
+shot switcher
+fw89 audio resume
+sleep 1
+fw89 audio status
+log audio: status state=playing
+key hash
+sleep 1
+fw89 audio status
+log audio: status state=paused
+key soft_right
+expect home

@@ -304,6 +304,7 @@ header in a 64-byte message (static_assert).
 | `PATH` | a part of a path and its offset |
 | `PLAY_FILE` | the path's `mdx_path_hash`, so that two clients' parts don't mix (`EBUSY`) → as `NOW` |
 | `QUEUE_ADD` | track id; at the end, or after the current track (`flag`, "Play next") |
+| `QUEUE_ADD_VIEW` | view, parent; all its tracks, at the end, or after the current track (`n` 1). What the queue has no room for is left out |
 | `QUEUE_REMOVE`, `QUEUE_JUMP` | position in play order |
 | `QUEUE_CLEAR`, `NEXT`, `PREV` | – |
 | `SHUFFLE`, `REPEAT` | flag |
@@ -313,7 +314,8 @@ header in a 64-byte message (static_assert).
 | `QUEUE_SAVE` | name (NUL-terminated, under 48 bytes, no `/`, not starting with `.`; an empty queue is refused) → `<playlist_dir>/<name>.m3u8` |
 
 Views are the ten `enum mdx_view` values. In addition, `MEDIAD_V_QUEUE` (32) lists the queue in
-play order, and `MEDIAD_V_PLAYLIST_TRACKS` (33, with the playlist id as parent) lists a playlist.
+play order, `MEDIAD_V_PLAYLIST_TRACKS` (33, with the playlist id as parent) a playlist, and
+`MEDIAD_V_ARTIST_TRACKS` (34, with the artist id) the artist's albums one after the other, each whole.
 Events: `MEDIAD_EVT_LIBRARY` (new generation) and `MEDIAD_EVT_NOW` (track, what is known of it, queue or
 mode changed). The type numbers are in lib/bus's registry (`bus/types.h`).
 

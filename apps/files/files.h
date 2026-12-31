@@ -315,5 +315,7 @@ void files_pick_at(fw89_screen *s, int kind, struct fop_list *l, const char *pat
 void files_clip_done(struct files *f, struct fop_list *l);
 
 void files_tags(fw89_screen *s, const char *path);
+/* Asks for a paired device and sends the file there. */
+void files_send(fw89_screen *s, const char *path);
 
 void files_zip_clip(fw89_screen *s);

@@ -1,5 +1,5 @@
 <!-- SPDX-License-Identifier: MIT -->
-# FW89 SDK v0.104
+# FW89 SDK v0.105
 
 For a standalone app, start with [the project manifest](guide.md#project-manifest).
 `tools/sdk/fw89pkg.py new myapp` creates a project and `tools/sdk/fw89pkg.py build myapp`
@@ -270,6 +270,7 @@ version added, for choosing that oldest version.
 | 0.102 | `fw89_sender_get`, `fw89_sender_key`, `FW89_EV_SENDER`: the song and the player of the phone that uses this one as its Bluetooth speaker; `fw89_screen_first`: one screen in place of all of an app's |
 | 0.104 | Firmware support for packed T9 dictionaries, shared Vorbis and phoneME Java image decoding |
 | 0.103 | Streaming playback through `fw89_pcm_*`, `fw89_audio_tone`, and `fw89_code_sync` for runtime-generated code |
+| 0.105 | `fw89_screen_above`: a screen in place of all above another one; `fw89_title_progress`: the line under the title as a progress bar; `fw89_media_enqueue_view` queues a whole view, and `FW89_MV_ARTIST_SONGS` is all of an artist's songs; `*` and `#` choose the item of a sheet that has them in its legend |
 
 ## The function table and the exports
 

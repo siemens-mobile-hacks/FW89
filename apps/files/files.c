@@ -303,12 +303,13 @@ static int files_create(fw89_app *app) {
 	return 0;
 }
 
-/* Another app shows PATH: a drive, or a file or folder, focused in the folder it is in. */
+/* Another app shows PATH: a drive, or a file or folder, focused in the folder it is in.
+   "tags:PATH" goes on to edit a song's tags, "send:PATH" to send the file over Bluetooth. */
 static void files_open(fw89_app *app, const char *path) {
 	struct files *f = fw89_app_data(app);
 	char dir[FOP_PATH_MAX];
-	bool tags = !strncmp(path, "tags:", 5);
-	if (tags)
+	bool tags = !strncmp(path, "tags:", 5), send = !strncmp(path, "send:", 5);
+	if (tags || send)
 		path += 5;
 	int drive = files_drive_of(path);
 	if (files_busy(f) || drive == DRIVE_NONE || !files_drive_ready(drive))
@@ -327,6 +328,8 @@ static void files_open(fw89_app *app, const char *path) {
 	fw89_screen_rebuild(d->screen);
 	if (tags)
 		files_tags(d->screen, path);
+	else if (send)
+		files_send(d->screen, path);
 }
 
 static void files_resume(fw89_app *app) {

@@ -106,6 +106,9 @@ void fw89_title_data(fw89_screen *s, const char *title);
 /* A pill on the right of the header (the editor's input mode). Outside build it changes a pill
    the screen shows in place (SDK 0.29); a screen built without one needs fw89_screen_rebuild. */
 void fw89_title_pill(fw89_screen *s, const char *pill);
+/* The line under the title shows how far something is, in thousandths; negative: the plain line.
+   At any time, build included (SDK 0.105). */
+void fw89_title_progress(fw89_screen *s, int permille);
 /* Softkey labels and the centre icon (FW89_ICON_NONE for none); NULL for an empty label. */
 void fw89_softkeys(fw89_screen *s, const char *left, uint16_t centre, const char *right);
 
@@ -452,7 +455,8 @@ const char *fw89_console_at(unsigned index);
 
 /* An options sheet at the bottom; chosen gets the index, or -1 when closed.
  * A tab separates a command label from its key legends ("Name\t4\t~5" for
- * press 4 or hold 5). A row can supply the same tab-prefixed legend in num. */
+ * press 4 or hold 5). * and # choose the item that has them in its legend (SDK 0.105).
+ * A row can supply the same tab-prefixed legend in num. */
 void fw89_sheet(fw89_screen *s, const char *title, const char *const *items, unsigned count,
         unsigned focus, void (*chosen)(fw89_screen *s, int index));
 

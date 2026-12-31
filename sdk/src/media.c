@@ -129,12 +129,13 @@ int fw89_media_rescan(void) {
 /* --- Views ---------------------------------------------------------------------------------- */
 
 static bool via_bus(int view) {
-	return view == FW89_MV_QUEUE || view == FW89_MV_PLAYLIST_SONGS;
+	return view == FW89_MV_QUEUE || view == FW89_MV_PLAYLIST_SONGS || view == FW89_MV_ARTIST_SONGS;
 }
 
 static uint32_t mediad_view(int view) {
 	return view == FW89_MV_QUEUE            ? MEDIAD_V_QUEUE
 	       : view == FW89_MV_PLAYLIST_SONGS ? MEDIAD_V_PLAYLIST_TRACKS
+	       : view == FW89_MV_ARTIST_SONGS   ? MEDIAD_V_ARTIST_TRACKS
 	                                        : (uint32_t)view;
 }
 
@@ -496,6 +497,17 @@ int fw89_media_jump(uint32_t pos) {
 
 int fw89_media_enqueue(uint32_t song, bool next) {
 	return item_call(MEDIAD_REQ_QUEUE_ADD, song, next);
+}
+
+int fw89_media_enqueue_view(int view, uint32_t parent, bool next) {
+	struct mediad_msg m;
+	if (view < 0 || view >= FW89_MV_COUNT || view == FW89_MV_QUEUE)
+		return -EINVAL;
+	memset(&m, 0, sizeof(m));
+	m.u.query.view = mediad_view(view);
+	m.u.query.parent = top_level(view) ? MDX_NONE : parent;
+	m.u.query.n = next;
+	return sdk_media_call(MEDIAD_REQ_QUEUE_ADD_VIEW, &m, NULL);
 }
 
 int fw89_media_dequeue(uint32_t pos) {

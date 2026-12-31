@@ -4,9 +4,13 @@
  * playlists), songs, the queue and song info. Rows are read from the library when they come on
  * screen; every list follows the library when mediad scans again (music.c rebuilds it).
  */
+#include <errno.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/stat.h>
+#include <time.h>
+#include <unistd.h>
 
 #include "music.h"
 
@@ -107,11 +111,178 @@ void music_push_view(fw89_app *app, int view, uint32_t parent, const char *title
 	             view == FW89_MV_PLAYLIST_SONGS;
 	v->next = m->views;
 	m->views = v;
-	if (!fw89_screen_push(app, songs ? &music_songs_def : &music_groups_def, v)) {
-		m->views = v->next;
-		free(v->key);
-		free(v);
+	music_push_library(app, songs ? &music_songs_def : &music_groups_def, v);
+}
+
+void music_show_album(fw89_app *app, uint32_t album, const char *title) {
+	struct music *m = fw89_app_data(app);
+	if (m->lib_n > 1)
+		fw89_screen_above(m->lib[0], NULL, NULL);
+	else if (!m->lib_n)
+		music_show_library(app);
+	music_push_view(app, FW89_MV_ALBUM_SONGS, album, title);
+}
+
+/* --- What the menus do with songs ------------------------------------------------------------ */
+
+static void add_failed(int err) {
+	fw89_error(fw89_tr(err == -ERANGE ? "music.queue_full" : "music.cant_add"));
+}
+
+/* A song of a list, or all of a group's: next or at the end; with nothing queued they play. */
+struct pick {
+	int view; /* FW89_MV_COUNT: only song */
+	uint32_t parent, song;
+};
+
+static void enqueue(fw89_app *app, const struct pick *p, bool next) {
+	struct fw89_now now;
+	bool group = p->view != FW89_MV_COUNT;
+	bool empty = fw89_media_now(&now) == 0 && now.song == FW89_MEDIA_NONE;
+	int err = group ? fw89_media_enqueue_view(p->view, p->parent, next)
+	                : fw89_media_enqueue(p->song, next);
+	if (err < 0) {
+		add_failed(err);
+	} else if (empty) {
+		if (fw89_media_jump(0) == 0)
+			music_show_now(app);
+	} else {
+		fw89_toast(fw89_tr(next    ? (group ? "music.play_next_all" : "music.plays_next")
+		                   : group ? "music.added_all"
+		                           : "music.added"),
+		        FW89_ICON_QUEUE | FW89_ICON_FILL);
 	}
+}
+
+static void set_ringtone(const char *path) {
+	if (fw89_file_kind(path) != FW89_FILE_AUDIO || strlen(path) >= FW89_RINGTONE_MAX)
+		fw89_error(fw89_tr("sound.not_a_sound"));
+	else if (fw89_ringtone_set(FW89_RINGTONE_CALL, path) < 0)
+		fw89_error(fw89_tr("sound.save_failed"));
+	else
+		fw89_toast(fw89_tr("music.ringtone_set"), FW89_ICON_CHECK_CIRCLE | FW89_ICON_FILL);
+}
+
+/* Files has the list of devices and the transfer. What keeps it from sending is said here, so that
+   it doesn't come in front for nothing. */
+static void send_song(const char *path) {
+	struct fw89_bluetooth_status st;
+	char peers[64][18], arg[MUSIC_PATH + 5];
+	fw89_bluetooth_status(&st);
+	if (st.state != FW89_BT_READY) {
+		fw89_error(fw89_tr(st.state == FW89_BT_OFF ? "files.enable_bt" : "files.bt_changed"));
+		return;
+	}
+	if (!fw89_bluetooth_bonds((char *)peers, sizeof(peers))) {
+		fw89_error(fw89_tr("files.pair_bt"));
+		return;
+	}
+	snprintf(arg, sizeof(arg), "send:%s", path);
+	if (fw89_app_start("files", arg) < 0)
+		fw89_error(fw89_tr("files.cant_open"));
+}
+
+/* Out of the queue, wherever it is there: as a song of the library, or as a file that was opened
+   (their numbers come after the library's songs). */
+static void dequeue_file(const char *path) {
+	uint32_t ids[16], song = fw89_media_song_at(path);
+	uint32_t songs = fw89_media_count(FW89_MV_SONGS, FW89_MEDIA_NONE);
+	char other[MUSIC_PATH];
+	/* From the end: a place that is left doesn't move the ones before it. */
+	for (uint32_t end = fw89_media_count(FW89_MV_QUEUE, FW89_MEDIA_NONE); end > 0;) {
+		uint32_t from = end > 16 ? end - 16 : 0;
+		uint32_t n = fw89_media_ids(FW89_MV_QUEUE, FW89_MEDIA_NONE, from, ids, end - from);
+		for (uint32_t i = n; i-- > 0;)
+			if (ids[i] == song ||
+			        (ids[i] >= songs && fw89_media_path(ids[i], other, sizeof(other)) >= 0 &&
+			                !strcmp(other, path)))
+				fw89_media_dequeue(from + i);
+		end = from;
+	}
+}
+
+static void delete_done(fw89_screen *s, bool yes) {
+	struct music *m = music_of(s);
+	fw89_app *app = fw89_screen_app(s);
+	char *path = m->target;
+	struct fw89_now now;
+	m->target = NULL;
+	if (yes && path) {
+		if (unlink(path) != 0 && errno != ENOENT) {
+			fw89_error(fw89_tr("files.cant_delete"));
+		} else {
+			dequeue_file(path);
+			fw89_media_rescan();
+			fw89_toast(fw89_tr("files.deleted"), FW89_ICON_TRASH);
+			if (m->now_s && fw89_media_now(&now) == 0 && now.song == FW89_MEDIA_NONE)
+				music_show_library(app);
+		}
+	}
+	free(path);
+}
+
+static void ask_delete(fw89_screen *s, const char *path) {
+	struct music *m = music_of(s);
+	struct stat st;
+	char size[24] = "", text[160];
+	bool there = stat(path, &st) == 0;
+	bool protected = there && !(st.st_mode & S_IWUSR);
+	if (there)
+		fw89_format_size(size, sizeof(size), (uint64_t)st.st_size);
+	snprintf(text, sizeof(text), "%s%s%s", protected ? fw89_tr("files.err_protected") : "",
+	        protected ? " " : "", fw89_tr("files.cant_undo"));
+	free(m->target);
+	m->target = strdup(path);
+	if (!m->target)
+		return;
+	const struct fw89_dialog d = {.icon = FW89_ICON_TRASH,
+	        .tone = FW89_TONE_DANGER,
+	        .title = fw89_tr("files.delete_file"),
+	        .name = fw89_path_name(path),
+	        .meta = there ? size : NULL,
+	        .text = text,
+	        .left = fw89_tr("files.delete"),
+	        .right = fw89_tr("ui.cancel"),
+	        .done = delete_done};
+	fw89_dialog_show(s, &d);
+}
+
+enum {
+	ACT_INFO,
+	ACT_RINGTONE,
+	ACT_SEND,
+	ACT_DELETE
+};
+
+/* Which acts this phone has: act I of them, or -1. */
+static int song_act(int i) {
+	if (i >= ACT_SEND && !fw89_bluetooth_supported())
+		i++;
+	return i >= 0 && i <= ACT_DELETE ? i : -1;
+}
+
+unsigned music_song_items(const char **items) {
+	static const char *const keys[MUSIC_SONG_ITEMS] = {
+	        "music.song_info", "music.set_ringtone", "files.send_bt", "files.delete"};
+	unsigned n = 0;
+	for (int act; (act = song_act((int)n)) >= 0; n++)
+		items[n] = fw89_tr(keys[act]);
+	return n;
+}
+
+void music_song_act(fw89_screen *s, uint32_t song, int i) {
+	char path[MUSIC_PATH];
+	int act = song_act(i);
+	if (act == ACT_INFO)
+		music_push_info(fw89_screen_app(s), song);
+	if (act <= ACT_INFO || fw89_media_path(song, path, sizeof(path)) < 0)
+		return;
+	if (act == ACT_RINGTONE)
+		set_ringtone(path);
+	else if (act == ACT_SEND)
+		send_song(path);
+	else
+		ask_delete(s, path);
 }
 
 /* --- Library -------------------------------------------------------------------------------- */
@@ -171,7 +342,7 @@ static void lib_activate(fw89_screen *s, unsigned row) {
 	if (row >= LIB_N)
 		return;
 	if (lib_rows[row].view == FW89_MV_QUEUE)
-		music_push_queue(app);
+		music_show_queue(app);
 	else
 		music_push_view(app, lib_rows[row].view, FW89_MEDIA_NONE, fw89_tr(lib_rows[row].key));
 }
@@ -253,7 +424,7 @@ static void group_build(fw89_screen *s) {
 		return;
 	}
 	fw89_list(s, n, group_kind(v->view), group_row, 0);
-	fw89_softkeys(s, NULL, FW89_ICON_CHECK, fw89_tr("ui.back"));
+	fw89_softkeys(s, fw89_tr("ui.options"), FW89_ICON_CHECK, fw89_tr("ui.back"));
 }
 
 static void group_activate(fw89_screen *s, unsigned row) {
@@ -288,8 +459,57 @@ static void group_activate(fw89_screen *s, unsigned row) {
 	music_push_view(fw89_screen_app(s), next, id, title);
 }
 
+/* The view of a group's songs. */
+static int songs_of(int view) {
+	return view == FW89_MV_ARTISTS     ? FW89_MV_ARTIST_SONGS
+	       : view == FW89_MV_GENRES    ? FW89_MV_GENRE_SONGS
+	       : view == FW89_MV_FOLDERS   ? FW89_MV_FOLDER_SONGS
+	       : view == FW89_MV_PLAYLISTS ? FW89_MV_PLAYLIST_SONGS
+	                                   : FW89_MV_ALBUM_SONGS;
+}
+
+static void group_chosen(fw89_screen *s, int index) {
+	struct music_view *v = fw89_screen_ctx(s);
+	fw89_app *app = fw89_screen_app(s);
+	const struct pick p = {
+	        .view = songs_of(v->view), .parent = id_at(v->view, v->parent, fw89_list_focus(s))};
+	uint32_t first = 0, n;
+	if (index < 0)
+		return;
+	/* A playlist may have none in the library. */
+	if (!(n = fw89_media_count(p.view, p.parent))) {
+		fw89_toast(fw89_tr("music.no_songs"), FW89_ICON_MUSIC_NOTE);
+		return;
+	}
+	if (index >= 2) {
+		enqueue(app, &p, index == 2);
+		return;
+	}
+	if (index == 1) {
+		struct timespec t;
+		clock_gettime(CLOCK_MONOTONIC, &t);
+		first = (uint32_t)(t.tv_nsec / 1000) % n;
+		fw89_media_set_shuffle(true);
+	}
+	if (fw89_media_play(p.view, p.parent, first) == 0)
+		music_show_now(app);
+}
+
+static bool group_menu(fw89_screen *s, const struct fw89_key *k) {
+	if (k->type != FW89_KEY_PRESS || k->role != FW89_ROLE_SOFT_LEFT)
+		return false;
+	struct music_view *v = fw89_screen_ctx(s);
+	if (!fw89_media_count(v->view, v->parent))
+		return true;
+	const char *items[] = {fw89_tr("music.play"), fw89_tr("music.shuffle"),
+	        fw89_tr("music.play_next_all"), fw89_tr("music.add_to_queue")};
+	fw89_sheet(s, fw89_tr("ui.options"), items, sizeof(items) / sizeof(items[0]), 0, group_chosen);
+	return true;
+}
+
 const struct fw89_screen_def music_groups_def = {.id = "groups",
         .build = group_build,
+        .key = group_menu,
         .activate = group_activate,
         .destroy = view_gone,
         .where = view_where};
@@ -334,36 +554,21 @@ static void song_build(fw89_screen *s) {
 static void play_from(fw89_screen *s, unsigned row) {
 	struct music_view *v = fw89_screen_ctx(s);
 	if (fw89_media_play(v->view, v->parent, row) == 0)
-		music_push_now(fw89_screen_app(s));
+		music_show_now(fw89_screen_app(s));
 }
+
+#define SONG_OWN 3 /* the entries before music_song_items() */
 
 static void song_chosen(fw89_screen *s, int index) {
 	struct music_view *v = fw89_screen_ctx(s);
 	unsigned row = fw89_list_focus(s);
 	uint32_t id = id_at(v->view, v->parent, row);
-	struct fw89_now now;
-	switch (index) {
-		case 0:
-			play_from(s, row);
-			break;
-		case 1:
-		case 2:
-			if (fw89_media_now(&now) == 0 && now.song == FW89_MEDIA_NONE) {
-				/* Nothing queued: the song plays on its own. */
-				if (fw89_media_enqueue(id, false) == 0)
-					fw89_media_jump(0);
-				break;
-			}
-			if (fw89_media_enqueue(id, index == 1) == 0)
-				fw89_toast(fw89_tr(index == 1 ? "music.plays_next" : "music.added"),
-				        FW89_ICON_QUEUE | FW89_ICON_FILL);
-			break;
-		case 3:
-			music_push_info(fw89_screen_app(s), id);
-			break;
-		default:
-			break;
-	}
+	if (index == 0)
+		play_from(s, row);
+	else if (index == 1 || index == 2)
+		enqueue(fw89_screen_app(s), &(struct pick){.view = FW89_MV_COUNT, .song = id}, index == 1);
+	else if (index >= SONG_OWN)
+		music_song_act(s, id, index - SONG_OWN);
 }
 
 static bool song_key(fw89_screen *s, const struct fw89_key *k) {
@@ -372,9 +577,10 @@ static bool song_key(fw89_screen *s, const struct fw89_key *k) {
 	struct music_view *v = fw89_screen_ctx(s);
 	if (!fw89_media_count(v->view, v->parent))
 		return true;
-	const char *items[] = {fw89_tr("music.play"), fw89_tr("music.play_next"),
-	        fw89_tr("music.add_to_queue"), fw89_tr("music.song_info")};
-	fw89_sheet(s, fw89_tr("ui.options"), items, sizeof(items) / sizeof(items[0]), 0, song_chosen);
+	const char *items[SONG_OWN + MUSIC_SONG_ITEMS] = {
+	        fw89_tr("music.play"), fw89_tr("music.play_next"), fw89_tr("music.add_to_queue")};
+	unsigned n = SONG_OWN + music_song_items(items + SONG_OWN);
+	fw89_sheet(s, fw89_tr("ui.options"), items, n, 0, song_chosen);
 	return true;
 }
 
@@ -411,6 +617,7 @@ static void queue_build(fw89_screen *s) {
 	struct music *m = music_of(s);
 	music_built(s, MK_QUEUE);
 	fw89_title(s, fw89_tr("music.queue"));
+	fw89_title_progress(s, music_progress(m));
 	if (!m->now.len) {
 		fw89_empty(s, FW89_ICON_QUEUE, fw89_tr("music.queue_empty"),
 		        fw89_tr("music.queue_empty_hint"));
@@ -428,10 +635,15 @@ static void queue_activate(fw89_screen *s, unsigned row) {
 }
 
 static void queue_chosen(fw89_screen *s, int index) {
+	unsigned row = fw89_list_focus(s);
 	if (index == 0)
-		fw89_media_dequeue(fw89_list_focus(s));
+		fw89_media_jump(row);
 	else if (index == 1)
+		fw89_media_dequeue(row);
+	else if (index == 2)
 		fw89_media_clear();
+	else if (index == 3)
+		music_push_info(fw89_screen_app(s), id_at(FW89_MV_QUEUE, FW89_MEDIA_NONE, row));
 }
 
 static bool queue_key(fw89_screen *s, const struct fw89_key *k) {
@@ -440,8 +652,9 @@ static bool queue_key(fw89_screen *s, const struct fw89_key *k) {
 		return false;
 	if (!m->now.len)
 		return true;
-	const char *items[] = {fw89_tr("music.remove"), fw89_tr("music.clear_queue")};
-	fw89_sheet(s, fw89_tr("ui.options"), items, 2, 0, queue_chosen);
+	const char *items[] = {fw89_tr("music.play"), fw89_tr("music.remove"),
+	        fw89_tr("music.clear_queue"), fw89_tr("music.song_info")};
+	fw89_sheet(s, fw89_tr("ui.options"), items, sizeof(items) / sizeof(items[0]), 0, queue_chosen);
 	return true;
 }
 
@@ -450,10 +663,6 @@ const struct fw89_screen_def music_queue_def = {.id = "queue",
         .key = queue_key,
         .activate = queue_activate,
         .destroy = music_screen_gone};
-
-void music_push_queue(fw89_app *app) {
-	fw89_screen_push(app, &music_queue_def, NULL);
-}
 
 /* --- Song info ------------------------------------------------------------------------------ */
 
@@ -604,6 +813,10 @@ void music_push_info(fw89_app *app, uint32_t song) {
 	}
 	if (fw89_media_path(song, in->path, sizeof(in->path)) < 0)
 		in->path[0] = '\0';
-	if (!fw89_screen_push(app, &music_info_def, in))
+	struct music *m = fw89_app_data(app);
+	/* From a list it is one of the library's screens. */
+	if (!m->now_s && !m->queue_s)
+		music_push_library(app, &music_info_def, in);
+	else if (!fw89_screen_push(app, &music_info_def, in))
 		free(in);
 }

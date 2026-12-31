@@ -217,10 +217,14 @@ The idle screen and the main menu are not apps.
 - **Leaving keeps an app running:** END, switching in the switcher, or the music key. Each running
   app keeps its own screen stack and comes back on the screen you left. Opening a running app again
   (from the menu, the idle softkeys or the switcher) resumes it; Now playing (idle Down, the music
-  key) resumes Music and opens Now playing on top if another of its screens is in front.
+  key) resumes Music and shows Now playing, or its library with nothing queued.
+- **The music key leads into Music and back,** from any screen: pressed in Music, whichever of its
+  screens, menus or questions is open, it shows what was there when Music came in front (the idle
+  screen, the main menu, an app where it was left). Playback goes on.
 - **Backing out of an app's first screen closes it.** The exception is Music while a song plays:
   it keeps running in the background, at its first screen. Starting playback from the idle
-  screen or with the play/pause key starts Music in the background.
+  screen or with the play/pause key starts Music in the background; the screen in front stays the
+  switcher's first card, and Music is the next.
 - **Playing a file from Files** opens Now playing in Music. Backing out of it returns to Files,
   which kept its folder.
 - **Back from what another app opened** returns to that app, also when the opened app was already
@@ -283,7 +287,7 @@ screen does when it is pressed and when it is held.
 | Screen off | As the backlight's timeout does |
 | Back, then screen off | Back; on the idle screen, Screen off |
 | Lock keypad | The idle screen, locked, dark after 3 s |
-| Now playing | Opens it in Music; there, back |
+| Now playing | Opens it in Music; in Music, back to what was in front before |
 | Play/pause, Next track, Previous track | Playback; with a video in front Play/pause is the video's. Play/pause does nothing in a call; outside Music a toast confirms it |
 | Volume up, Volume down | The volume, with its overlay |
 | Open Camera | Opens Camera; in it, the shutter. Not on phones without a camera app |
@@ -833,15 +837,31 @@ and output stay with the screen while another app is in front.
 
 | Id | Screen | Keys |
 |---|---|---|
-| `now-playing` | Cover (56/128 px; a placeholder note when there is no art), queue position, format and bitrate, shuffle and repeat icons (accent when on), EQ preset; title (scrolls), artist, album; progress bar, elapsed and total time. A file that has no tags shows its name. The place in a folder that Files plays is blank until the folder is read. Opened from Files, it shows at once and fills in what comes later ("Opening a song", below) | Centre: play/pause. Left/Right: previous (restart after 3 s) / next, at the release; held, they rewind / fast-forward: the time and bar move while held (2 s per repeat, 5 s after 3 s held, 10 s after 6 s; forward stops 1 s short of the end) and one seek happens at the release. Up/Down: volume. Left softkey: options. 1: Library. 2: Queue |
+| `now-playing` | Cover (56/128 px; a placeholder note when there is no art), queue position, format and bitrate, shuffle and repeat icons (accent when on), EQ preset; title (scrolls), artist, album; progress bar, elapsed and total time. A file that has no tags shows its name. The place in a folder that Files plays is blank until the folder is read. Opened from Files, it shows at once and fills in what comes later ("Opening a song", below) | Centre: play/pause. Left/Right: previous (restart after 3 s) / next, at the release; held, they rewind / fast-forward: the time and bar move while held (2 s per repeat, 5 s after 3 s held, 10 s after 6 s; forward stops 1 s short of the end) and one seek happens at the release. Up/Down: volume. Left softkey: options. `*`: Library. `#`: Queue |
 | `now-playing-volume` | Volume overlay (15 steps), and a song without cover art | – |
-| `player-options` | Options sheet: Library, Queue, Shuffle (On/Off), Repeat (Off/All/One), Equalizer, Go to album, Song info. Shuffle and Repeat change in place | Up/Down, centre or left softkey chooses, 1–9 |
-| `equalizer` | Curve of the focused preset over 60 Hz–14 kHz; radio list Flat, Bass, Treble, Vocal, Rock, Pop, Jazz, Classical | Moving previews; centre keeps; Back restores |
+| `player-options` | Options sheet: Library (`*`), Queue (`#`), Shuffle (On/Off), Repeat (Off/All/One), Equalizer, Go to album, then what every song's menu ends with: Song info, Set as ringtone, Send via Bluetooth (on phones that have it), Delete. Shuffle and Repeat change in place | Up/Down, centre or left softkey chooses, 1–9, `*` and `#` |
+| `equalizer` | Curve of the focused preset over 60 Hz–14 kHz; radio list Flat, Bass, Treble, Vocal, Rock, Pop, Jazz, Classical | Moving previews; centre keeps; leaving it any other way (Back, `*`, `#`, END, the music key, the switcher) restores |
 | `song-info` | Label/value rows: title, artist, album, year, genre, track, length, format, tag type, cover source, file path, size, as they were when it was opened | Up/Down scroll; long values scroll sideways |
 | `library` | All songs, Artists, Albums, Genres, Folders, Playlists, Queue, each with a count | centre or 1–7 |
-| `artists`, `albums`, `album`, `genres`, `folders`, `playlists`, `all-songs` | Lists: artists with album and song counts; albums with cover thumbs, artist and year; album tracks with numbers and lengths; genres with counts; folders with paths; playlists; all songs with artist and length. When the library changes, an open list stays with its artist, album, genre, folder or playlist; it is empty while the library doesn't have it | Centre plays from the focused song (the list becomes the queue). Left softkey on songs: Play, Play next, Add to queue, Song info |
-| `queue` | Numbered queue, the current song marked with a play icon in the accent colour | Centre plays the song. Left softkey: Remove from queue, Clear queue |
+| `artists`, `albums`, `album`, `genres`, `folders`, `playlists`, `all-songs` | Lists: artists with album and song counts; albums with cover thumbs, artist and year; album tracks with numbers and lengths; genres with counts; folders with paths; playlists; all songs with artist and length. When the library changes, an open list stays with its artist, album, genre, folder or playlist; it is empty while the library doesn't have it | Centre plays from the focused song (the list becomes the queue). Left softkey on songs: Play, Play next, Add to queue, Song info, Set as ringtone, Send via Bluetooth, Delete. On artists, albums, genres, folders and playlists: Play, Shuffle, Play next, Add to queue, for all of their songs; no Delete |
+| `queue` | Numbered queue, the current song marked with a play icon in the accent colour. The line under the title is that song's progress bar (3 px, 2 px on the smaller screens) | Centre plays the song. Left softkey: Play, Remove from queue, Clear queue, Song info; deleting the file isn't there, so that nobody takes it for Remove |
 | `library-empty` | Empty state: "No music yet. Copy songs to the Music folder on the phone or the memory card" | – |
+
+#### Getting around in Music
+
+- **The library stays where it was left.** Now playing and the queue lie on top of its lists: `*` shows
+  Now playing over the list, and the same list, at the same row, again.
+- **`*` switches between Now playing and the library, `#` between Now playing and the queue.** From a
+  list `#` opens the queue, from the queue `*` shows the list. The queue opens at the current song.
+  With nothing queued `*` stays in the library, and `#` in the queue goes back to it.
+- **Back goes up one screen:** from Now playing to the list below it, from there to the library, and
+  out of Music.
+- **Go to album** opens it right on the library's first screen.
+- **Play next and Add to queue** with nothing queued play the song or group.
+- **Delete** asks as Files does ("Delete file?" with the name and size). The song leaves the queue at
+  once, and the next one plays if it was playing; its lists follow after the scan.
+- **Set as ringtone** is for calls. **Send via Bluetooth** goes on in Files' list of devices; Music is
+  back in front once the song is sent, or with Back.
 
 #### The player of a phone that plays here
 
@@ -852,6 +872,7 @@ player: `sender` is the first screen, also in an open Music, and the library com
 |---|---|---|
 | `sender` | As `now-playing`, without a cover, shuffle and repeat: the place in its list, playing or paused, the EQ preset; a Bluetooth icon with the device's name, always; title (scrolls; without one *Playing* or *Paused*), artist, album or else the genre; progress and times if the device tells them | As `now-playing`: Centre, Left/Right, held to seek, Up/Down. Left softkey: Equalizer, This phone's music. Every phone has these keys |
 
+- **`*` and `#` do nothing** on `sender` and its equalizer.
 - **This phone's music** opens the library, with Now playing on top when something is queued. Back leads to
   `sender`.
 - **A song of the phone that plays**, such as a file opened in Files, has its Now playing over `sender` and pauses

@@ -10,7 +10,7 @@
 
 #include <fw89/fw89.h>
 
-#define FW89_API_COUNT 392
+#define FW89_API_COUNT 395
 
 struct fw89_api {
 	unsigned version; /* FW89_API_VERSION */
@@ -407,6 +407,9 @@ struct fw89_api {
 	int (*fw89_pcm_close)(fw89_pcm *stream, bool drain);
 	int (*fw89_audio_tone)(unsigned hz, unsigned ms, unsigned level);
 	void (*fw89_code_sync)(const void *address, size_t bytes);
+	fw89_screen *(*fw89_screen_above)(fw89_screen *below, const struct fw89_screen_def *def, void *ctx);
+	int (*fw89_media_enqueue_view)(int view, uint32_t parent, bool next);
+	void (*fw89_title_progress)(fw89_screen *s, int permille);
 };
 
 /* The firmware's table (sdk/src/api_table.c). */
@@ -806,4 +809,7 @@ struct fw89_api {
 		fw89_pcm_close, \
 		fw89_audio_tone, \
 		fw89_code_sync, \
+		fw89_screen_above, \
+		fw89_media_enqueue_view, \
+		fw89_title_progress, \
 	}

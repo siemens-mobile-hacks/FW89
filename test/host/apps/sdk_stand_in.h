@@ -50,6 +50,8 @@ static fw89_app the_app;
 static struct fw89_timer *timers[8];
 static void (*sheet_chosen)(fw89_screen *s, int index); /* of the last sheet */
 static char sheet_title[64];
+static __attribute__((unused)) char sheet_items[400]; /* each with a | after it */
+static __attribute__((unused)) int title_done = -1;   /* fw89_title_progress()'s last */
 static char empty_line[64];
 
 void *fw89_app_data(fw89_app *a) {
@@ -100,6 +102,16 @@ fw89_screen *fw89_screen_first(fw89_app *a, const struct fw89_screen_def *def, v
 	return fw89_screen_push(a, def, ctx);
 }
 
+fw89_screen *fw89_screen_above(fw89_screen *below, const struct fw89_screen_def *def, void *ctx) {
+	fw89_app *a = below->app;
+	while (a->top != below)
+		fw89_screen_pop(a->top);
+	if (def)
+		return fw89_screen_push(a, def, ctx);
+	fw89_screen_rebuild(below);
+	return below;
+}
+
 void fw89_list(fw89_screen *s, unsigned count, int kind, fw89_row_fn row, unsigned focus) {
 	(void)kind;
 	(void)focus;
@@ -126,9 +138,15 @@ void fw89_sheet(fw89_screen *s, const char *title, const char *const *items, uns
 	sheet_chosen = chosen;
 	snprintf(sheet_title, sizeof(sheet_title), "%s", title ? title : "");
 	(void)s;
-	(void)items;
-	(void)count;
 	(void)focus;
+	sheet_items[0] = 0;
+	for (size_t i = 0, at = 0; i < count && at < sizeof(sheet_items); i++)
+		at += (size_t)snprintf(sheet_items + at, sizeof(sheet_items) - at, "%s|", items[i]);
+}
+
+void fw89_title_progress(fw89_screen *s, int permille) {
+	(void)s;
+	title_done = permille;
 }
 
 void fw89_title(fw89_screen *s, const char *title) {

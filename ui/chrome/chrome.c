@@ -624,6 +624,26 @@ lv_obj_t *ui_header_create(fw89_screen *s) {
 	return hd;
 }
 
+void ui_header_progress(fw89_screen *s) {
+	const int32_t height = UI_SCREEN_W >= 240 ? 3 : 2;
+	if (!s->title_done || !s->header) {
+		if (s->title_bar)
+			lv_obj_delete(s->title_bar);
+		s->title_bar = NULL;
+		return;
+	}
+	if (!s->title_bar) {
+		s->title_bar = ui_box(s->obj);
+		lv_obj_set_size(s->title_bar, UI_SCREEN_W, height);
+		lv_obj_set_pos(s->title_bar, 0, lv_obj_get_style_y(s->header, 0) + UI_BAR_HEADER - height);
+		ui_set_bg(s->title_bar, UI_C_PROGRESS_TRACK, LV_OPA_COVER);
+		lv_obj_t *fill = ui_box(s->title_bar);
+		lv_obj_set_size(fill, 0, height);
+		ui_set_bg(fill, UI_C_PROGRESS_FILL, LV_OPA_COVER);
+	}
+	lv_obj_set_width(lv_obj_get_child(s->title_bar, 0), UI_SCREEN_W * (s->title_done - 1) / 1000);
+}
+
 static int32_t softkey_width(const char *text) {
 	lv_point_t size;
 	lv_text_get_size(&size, text, ui_font(UI_T_CAPTION_STRONG), 0, 0, LV_COORD_MAX,

@@ -79,6 +79,7 @@ static struct fw89_app *fg; /* the app in front, or NULL for the system screens 
 static bool menu_open, sw_open;
 static unsigned sw_focus;
 static uint32_t use_seq;
+static struct fw89_app *music_from; /* the app Music came in front of; NULL: a system screen */
 static fw89_screen *built;       /* the screen that exists as objects */
 static struct fw89_app *opening; /* fw89_app_start's caller while the started app pushes */
 static bool launch_page; /* ui_app_launch's PAGE, for the fw89_app_start it makes */
@@ -222,6 +223,8 @@ static void close_app(struct fw89_app *a) {
 	a->label[0] = 0;
 	a->data = NULL;
 	a->ret = NULL;
+	if (music_from == a)
+		music_from = NULL;
 	free(a->thumb);
 	a->thumb = NULL;
 	if (fg == a)
@@ -312,10 +315,17 @@ static int open_app(struct fw89_app *a, struct fw89_app *ret) {
 	return err < 0 ? err : 0;
 }
 
+/* A is about to come in front. For Music, music_key() goes back to what is there now. */
+static void came_over(const struct fw89_app *a) {
+	if (fg != a && !strcmp(a->def->id, "music"))
+		music_from = fg;
+}
+
 /* The user brings an app to the front (menu, idle softkeys, switcher): backing out of it no
    longer returns to the app that once started one of its screens (doc/ui/README.md, "Running
    apps": only "Back from Now playing returns to Files" right after Files started it). */
 static int user_open(struct fw89_app *a) {
+	came_over(a);
 	for (fw89_screen *s = a->top; s; s = s->below) {
 		s->ret = NULL;
 		s->page = false;
@@ -774,6 +784,28 @@ fw89_screen *fw89_screen_first(fw89_app *app, const struct fw89_screen_def *def,
 	return s;
 }
 
+fw89_screen *fw89_screen_above(fw89_screen *below, const struct fw89_screen_def *def, void *ctx) {
+	struct fw89_app *a = below->app;
+	const fw89_screen *was = a->top;
+	fw89_app *ret = NULL;
+	bool page = false;
+	for (; was && was != below; was = was->below) {
+		ret = was->ret;
+		page = was->page;
+	}
+	drop_screens(a, a->top, below);
+	if (!def) {
+		if (fg == a)
+			show_front();
+		return below;
+	}
+	fw89_screen *s = fw89_screen_push(a, def, ctx);
+	if (!s->ret)
+		s->ret = ret;
+	s->page |= page;
+	return s;
+}
+
 void fw89_screen_pop(fw89_screen *s) {
 	struct fw89_app *a = s->app;
 	if (!a && ui_ussd_editor_back(s))
@@ -829,6 +861,7 @@ int fw89_app_start(const char *id, const char *arg) {
 	launch_page = false;
 	opening = fg;
 	menu_open = sw_open = false;
+	came_over(a);
 	int err = open_app(a, NULL);
 	if (!err && arg && a->def->open) {
 		page_next = page;
@@ -1293,9 +1326,7 @@ static int start_background(struct fw89_app *a) {
 /* Starts Music in the background when playback starts outside it (doc/ui/README.md, "Running
    apps"), so that it shows in the switcher. */
 static void music_background(void) {
-	struct fw89_app *a = app_by_id("music");
-	if (a)
-		(void)start_background(a);
+	(void)ui_app_background("music");
 }
 
 int ui_app_background(const char *id) {
@@ -2415,22 +2446,28 @@ static bool sysmodal_key(const struct fw89_key *k) {
 	return true;
 }
 
-/* MUSIC opens Now playing in Music or the screen of the phone that plays here, and goes back on the
- * second press. */
+/* The music key shows Now playing, or the player of the phone that plays here, over whatever is in
+   front. In Music, on any of its screens, it goes back to that, as it was. */
 static void music_key(void) {
 	struct fw89_app *m = app_by_id("music");
 	fw89_screen *f = ui_front();
 	if (!m)
 		return;
-	if (!sw_open && fg == m && f->app == m &&
-	        (!strcmp(f->def->id, "now-playing") || !strcmp(f->def->id, "sender"))) {
-		if (f->ov != UI_OV_NONE)
-			ui_screen_overlay_close(f);
-		ui_back(f);
-		return;
+	if (!sw_open && fg == m && f->app == m) {
+		if (f->ov != UI_OV_NONE) {
+			const struct fw89_key end = {.type = FW89_KEY_PRESS, .role = FW89_ROLE_END};
+			ui_overlay_key(f, &end);
+		}
+		struct fw89_app *from = music_from;
+		leave_fg();
+		if (from && from->running && from->top)
+			open_app(from, from->ret);
+	} else {
+		sw_open = false;
+		if (!user_open(m) && m->def->open)
+			m->def->open(m, "now-playing");
 	}
-	sw_open = false;
-	fw89_app_start("music", "now-playing");
+	show_front();
 }
 
 /* A store job's progress (apps updated, installed or removed) is in front. */

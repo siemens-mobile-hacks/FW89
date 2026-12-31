@@ -39,8 +39,12 @@ Two instances, one after the other:
     and before audiod reports the song playing, and at most OPEN_REBUILDS rebuilds of the screen
     after it.
 
+  - keys: only with --only keys, in a folder of its own, so that it can run beside the others. No
+    card. test/emu/player-keys.walk: the ways into, through and out of Music, a deleted song and
+    Music closed in the switcher.
+
   test/emu/player_test.py --board el71|s75 [--base FLASH] [--name N] [--no-build]
-                          [--update-goldens] [--only play|ui|lag|seek|folder|open]
+                          [--update-goldens] [--only play|ui|lag|seek|folder|open|keys]
 """
 import argparse
 import hashlib
@@ -72,6 +76,7 @@ import emu  # noqa: E402
 HOST = ROOT / 'build/host'
 RENDER = HOST / 'audio/audiod_render'
 WALK = Path(__file__).resolve().parent / 'player.walk'
+KEYS_WALK = Path(__file__).resolve().parent / 'player-keys.walk'
 FOLDER_WALK = Path(__file__).resolve().parent / 'player-folder.walk'
 # The folder run's files: name, seconds, tone (Hz); sgold_audio's MIDI file is between them.
 FOLDER_FILES = (('a-one.wav', 3, 523), ('b-two.wav', 4, 659), ('d-four.wav', 5, 784))
@@ -417,6 +422,22 @@ def ui_run(a, flash, card, refs, failures):
                   tail_seconds=refs[CARD_TONE][1] / 1000 + 3)
 
 
+def keys_run(a, flash, songs, failures):
+    """player-keys.walk on the samples alone."""
+    name = f'{a.name}-keys'
+    try:
+        if not start(name, a.board, flash):
+            failures.append('keys: no "fw89_main: ui" at boot')
+            return
+        found = Phone(name, a.board).wait_library(songs)
+        if found != songs:
+            failures.append(f'keys: library has {found} songs, want {songs}')
+            return
+        uidemo.walk(uidemo.Phone(name, a.board), a, ROOT / 'build/run' / name, failures, KEYS_WALK)
+    finally:
+        at.emu('stop', name)
+
+
 def lag_steps(text, line=LAG_LINE):
     """The step times of a "lag:" line (None for a step that didn't happen) and its rebuilds."""
     m = line.search(text)
@@ -700,7 +721,7 @@ def main():
                    help='use the existing image and host tools (build/host)')
     p.add_argument('--update-goldens', action='store_true',
                    help='write the walk\'s screenshots as the goldens')
-    p.add_argument('--only', choices=['play', 'ui', 'lag', 'seek', 'folder', 'open'],
+    p.add_argument('--only', choices=['play', 'ui', 'lag', 'seek', 'folder', 'open', 'keys'],
                    help='run one of the instances')
     a = p.parse_args()
     a.name = a.name or f'player-test-{a.board}'
@@ -708,7 +729,7 @@ def main():
     if not base:
         sys.exit(f'player_test: set FW89_FULLFLASH_{a.board.upper()} or --base')
     out = ROOT / 'build' / a.board
-    work = out / 'player-test'
+    work = out / ('player-test-keys' if a.only == 'keys' else 'player-test')
     if not a.no_build:
         run([sys.executable, ROOT / 'tools/fw89.py', 'build', '--board', a.board])
         at.build_host_tools(['audiod_render'])
@@ -741,6 +762,8 @@ def main():
         lag_run(a, flash, failures)
     if a.only in (None, 'seek'):
         seek_run(a, flash, failures)
+    if a.only == 'keys':
+        keys_run(a, flash, len(samples), failures)
     if a.only in (None, 'folder'):
         folder_run(a, flash, folder_card, failures)
     if a.only in (None, 'open'):

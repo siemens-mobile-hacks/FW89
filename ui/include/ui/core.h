@@ -446,6 +446,8 @@ struct fw89_screen {
 	void *widget; /* the body widget's state (list, text view) */
 	uint8_t drive_mask, drive_index;
 	lv_obj_t *drive_strip;
+	uint16_t title_done; /* fw89_title_progress(): thousandths + 1; 0: the plain line */
+	lv_obj_t *title_bar; /* its track, with the filled part in it */
 };
 
 struct module;
@@ -679,6 +681,8 @@ size_t ui_heap_free(void);
 /* Sample the enabled status bar widgets at most once a second while the screen is lit. */
 uint32_t ui_stats_tick(void);
 lv_obj_t *ui_header_create(fw89_screen *s);
+/* Draws title_done, or changes what is drawn. */
+void ui_header_progress(fw89_screen *s);
 lv_obj_t *ui_softkeys_create(lv_obj_t *parent, const char *left, uint16_t icon, const char *right);
 /* A key in a box, as the editor's hints show it; hold underlines it (a held key). */
 lv_obj_t *ui_keycap(lv_obj_t *parent, const char *text, bool hold);

@@ -1075,6 +1075,60 @@ static void test_queue(size_t *resident) {
 	CHECK(mediad_queue_add(md, N_TRACKS + 5, false) == MEDIAD_ERANGE);
 	CHECK(mediad_queue_remove(md, now.pos) == MEDIAD_EOK && p.played == 42);
 
+	/* A whole view: the artist's albums one after the other, next and at the end. */
+	uint32_t artist = MDX_NONE, albums = 0, songs, before, want[64], n = 0;
+	for (uint32_t i = 0; i < mediad_view_count(md, MDX_V_ARTISTS, MDX_NONE) && albums < 2; i++) {
+		mediad_view_page(md, MDX_V_ARTISTS, MDX_NONE, i, 1, &artist);
+		albums = mediad_view_count(md, MDX_V_ARTIST_ALBUMS, artist);
+	}
+	CHECK(albums >= 2);
+	for (uint32_t i = 0; i < albums; i++) {
+		mediad_view_page(md, MDX_V_ARTIST_ALBUMS, artist, i, 1, &album);
+		if (n < 64)
+			n += mediad_view_page(md, MDX_V_ALBUM_TRACKS, album, 0, 64 - n, want + n);
+	}
+	songs = mediad_view_count(md, MEDIAD_V_ARTIST_TRACKS, artist);
+	CHECK(songs >= n && n > 3);
+	uint32_t got[64];
+	CHECK(mediad_view_page(md, MEDIAD_V_ARTIST_TRACKS, artist, 0, n, got) == n &&
+	        !memcmp(got, want, n * sizeof(uint32_t)));
+	CHECK(mediad_view_page(md, MEDIAD_V_ARTIST_TRACKS, artist, n - 2, 2, got) == 2 &&
+	        !memcmp(got, want + n - 2, 2 * sizeof(uint32_t)));
+	CHECK(mediad_view_page(md, MEDIAD_V_ARTIST_TRACKS, artist, songs, 1, got) == 0);
+	for (int shuffle = 0; shuffle < 2; shuffle++) {
+		mediad_set_shuffle(md, shuffle);
+		mediad_now(md, &now);
+		cur = now.track;
+		before = now.len;
+		uint32_t after = at(md, now.pos + 1);
+		CHECK(mediad_queue_add_view(md, MEDIAD_V_ARTIST_TRACKS, artist, true) == MEDIAD_EOK);
+		mediad_now(md, &now);
+		CHECK(now.track == cur && now.len == before + songs && p.preloaded == want[0]);
+		for (uint32_t i = 0; i < n; i++)
+			CHECK(at(md, now.pos + 1 + i) == want[i]);
+		CHECK(at(md, now.pos + 1 + songs) == after);
+		CHECK(mediad_queue_add_view(md, MEDIAD_V_ARTIST_TRACKS, artist, false) == MEDIAD_EOK);
+		for (uint32_t i = 0; i < n; i++)
+			CHECK(at(md, before + songs + i) == want[i]);
+		/* Every place of the queue is there once. */
+		mediad_now(md, &now);
+		uint32_t len = now.len, sum[2] = {0, 0};
+		mediad_set_shuffle(md, false);
+		for (uint32_t i = 0; i < len; i++)
+			sum[0] += at(md, i) * 2654435761u;
+		mediad_set_shuffle(md, true);
+		for (uint32_t i = 0; i < len; i++)
+			sum[1] += at(md, i) * 2654435761u;
+		CHECK(sum[0] == sum[1]);
+		mediad_set_shuffle(md, shuffle);
+		mediad_now(md, &now);
+		for (uint32_t i = now.len; i-- > before;)
+			CHECK(mediad_queue_remove(md, i == now.pos ? 0 : i) == MEDIAD_EOK);
+	}
+	mediad_set_shuffle(md, false);
+	CHECK(mediad_queue_add_view(md, MEDIAD_V_ARTIST_TRACKS, 0xFFFFFFF0u, false) == MEDIAD_ERANGE);
+	CHECK(mediad_queue_add_view(md, MEDIAD_V_QUEUE, 0, false) == MEDIAD_ERANGE);
+
 	/* A track that can't be played is skipped. */
 	mediad_now(md, &now);
 	uint32_t nxt = at(md, now.pos + 1);

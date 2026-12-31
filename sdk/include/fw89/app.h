@@ -129,6 +129,9 @@ void fw89_screen_pop(fw89_screen *s);
 /* A screen in place of all of the app's, as its first one (SDK 0.102). Not from a callback of one
    of them. */
 fw89_screen *fw89_screen_first(fw89_app *app, const struct fw89_screen_def *def, void *ctx);
+/* A screen on top of BELOW, one of its app's, in place of all above that one, which may be the
+   caller's (SDK 0.105). DEF NULL: BELOW itself is on top again; returns it. */
+fw89_screen *fw89_screen_above(fw89_screen *below, const struct fw89_screen_def *def, void *ctx);
 /* Builds the screen again from its def (after the app's state changed). */
 void fw89_screen_rebuild(fw89_screen *s);
 void *fw89_screen_ctx(fw89_screen *s);

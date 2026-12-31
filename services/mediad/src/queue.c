@@ -272,9 +272,48 @@ void md_queue_folder(struct mediad *md, bool read) {
 	}
 }
 
+static void reverse(uint32_t *v, uint32_t n) {
+	for (uint32_t i = 0; i < n / 2; i++) {
+		uint32_t t = v[i];
+		v[i] = v[n - 1 - i];
+		v[n - 1 - i] = t;
+	}
+}
+
+/* The last N of V's LEN values come first. */
+static void to_front(uint32_t *v, uint32_t len, uint32_t n) {
+	reverse(v, len - n);
+	reverse(v + len - n, n);
+	reverse(v, len);
+}
+
+/* The N tracks after the last item become items of the queue, there or after the current one. */
+static void added(struct mediad *md, uint32_t n, bool next) {
+	uint32_t was = md->qlen, i;
+
+	md->queue_saved = false;
+	md->queue_unread = md->queue_held = false;
+	for (i = 0; i < n; i++)
+		md->order[was + i] = was + i;
+	md->qlen += n;
+	if (was && next) {
+		uint32_t b = md->order[md->cur] + 1, at = md->cur + 1;
+		to_front(md->items + b, md->qlen - b, n);
+		for (i = 0; i < was; i++)
+			if (md->order[i] >= b)
+				md->order[i] += n;
+		for (i = 0; i < n; i++)
+			md->order[was + i] = b + i;
+		to_front(md->order + at, md->qlen - at, n);
+	}
+	if (md->cur == MDX_NONE)
+		md->cur = 0;
+	preload(md);
+	md_notify_now(md);
+}
+
 int mediad_queue_add(struct mediad *md, uint32_t track, bool next) {
 	char path[MDX_PATH_MAX];
-	uint32_t i, b;
 	int r;
 
 	if (item_path(md, track, path, sizeof(path)) < 0)
@@ -282,28 +321,31 @@ int mediad_queue_add(struct mediad *md, uint32_t track, bool next) {
 	md_folder_finish(md);
 	if ((r = reserve(md, md->qlen + 1)) != MEDIAD_EOK)
 		return r;
-	md->queue_saved = false;
-	md->queue_unread = md->queue_held = false;
-	if (md->qlen == 0 || !next) {
-		md->items[md->qlen] = track;
-		md->order[md->qlen] = md->qlen;
-		md->qlen++;
-		if (md->cur == MDX_NONE)
-			md->cur = 0;
-	} else {
-		b = md->order[md->cur] + 1;
-		memmove(md->items + b + 1, md->items + b, (md->qlen - b) * sizeof(uint32_t));
-		md->items[b] = track;
-		for (i = 0; i < md->qlen; i++)
-			if (md->order[i] >= b)
-				md->order[i]++;
-		memmove(md->order + md->cur + 2, md->order + md->cur + 1,
-		        (md->qlen - md->cur - 1) * sizeof(uint32_t));
-		md->order[md->cur + 1] = b;
-		md->qlen++;
+	md->items[md->qlen] = track;
+	added(md, 1, next);
+	return MEDIAD_EOK;
+}
+
+int mediad_queue_add_view(struct mediad *md, uint32_t view, uint32_t parent, bool next) {
+	uint32_t total = view == MEDIAD_V_QUEUE ? 0 : mediad_view_count(md, view, parent), n = 0;
+	int r;
+
+	md_folder_finish(md);
+	if (total > md->cfg.queue_max - md->qlen)
+		total = md->cfg.queue_max - md->qlen;
+	if (!total)
+		return MEDIAD_ERANGE;
+	if ((r = reserve(md, md->qlen + total)) != MEDIAD_EOK)
+		return r;
+	while (n < total) {
+		uint32_t k = mediad_view_page(md, view, parent, n, total - n, md->items + md->qlen + n);
+		if (k == 0)
+			break;
+		n += k;
 	}
-	preload(md);
-	md_notify_now(md);
+	if (!n)
+		return MEDIAD_ERANGE;
+	added(md, n, next);
 	return MEDIAD_EOK;
 }
 

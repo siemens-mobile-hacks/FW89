@@ -201,11 +201,39 @@ static bool load_playlist(struct mediad *md, uint32_t id) {
 	return true;
 }
 
+/* The tracks from OFFSET on of the artist's albums; how many there are at most N. IDS may be
+ * NULL to count them. */
+static uint32_t artist_tracks(
+        struct mediad *md, uint32_t artist, uint32_t offset, uint32_t n, uint32_t *ids) {
+	uint32_t albums = mdx_view_count(&md->idx, MDX_V_ARTIST_ALBUMS, artist), got = 0;
+
+	for (uint32_t i = 0; i < albums && got < n; i++) {
+		uint32_t album, tracks;
+		if (mdx_view_page(&md->idx, MDX_V_ARTIST_ALBUMS, artist, i, 1, &album) != 1)
+			break;
+		tracks = mdx_view_count(&md->idx, MDX_V_ALBUM_TRACKS, album);
+		if (offset >= tracks) {
+			offset -= tracks;
+			continue;
+		}
+		uint32_t k = tracks - offset < n - got ? tracks - offset : n - got;
+		if (ids)
+			k = mdx_view_page(&md->idx, MDX_V_ALBUM_TRACKS, album, offset, k, ids + got);
+		if (!k)
+			break;
+		got += k;
+		offset = 0;
+	}
+	return got;
+}
+
 uint32_t mediad_view_count(struct mediad *md, uint32_t view, uint32_t parent) {
 	if (view == MEDIAD_V_QUEUE)
 		return md->qlen;
 	if (view == MEDIAD_V_PLAYLIST_TRACKS)
 		return load_playlist(md, parent) ? md->pl_n : 0;
+	if (view == MEDIAD_V_ARTIST_TRACKS)
+		return artist_tracks(md, parent, 0, UINT32_MAX, NULL);
 	if (view >= MDX_V_COUNT)
 		return 0;
 	return mdx_view_count(&md->idx, (enum mdx_view)view, parent);
@@ -224,6 +252,8 @@ uint32_t mediad_view_page(struct mediad *md, uint32_t view, uint32_t parent, uin
 			                                : md->pl_ids[offset + i];
 		return n;
 	}
+	if (view == MEDIAD_V_ARTIST_TRACKS)
+		return artist_tracks(md, parent, offset, n, ids);
 	if (view >= MDX_V_COUNT)
 		return 0;
 	return mdx_view_page(&md->idx, (enum mdx_view)view, parent, offset, n, ids);
@@ -289,6 +319,10 @@ void mediad_handle(struct mediad *md, const struct mediad_msg *req, struct media
 			break;
 		case MEDIAD_REQ_QUEUE_ADD:
 			r = mediad_queue_add(md, req->u.item.id, req->u.item.flag != 0);
+			break;
+		case MEDIAD_REQ_QUEUE_ADD_VIEW:
+			r = mediad_queue_add_view(
+			        md, req->u.query.view, req->u.query.parent, req->u.query.n != 0);
 			break;
 		case MEDIAD_REQ_QUEUE_REMOVE:
 			r = mediad_queue_remove(md, req->u.item.id);

@@ -549,6 +549,7 @@ static bool mutates(uint16_t type) {
 	switch (type) {
 		case MEDIAD_REQ_QUEUE_SET:
 		case MEDIAD_REQ_QUEUE_ADD:
+		case MEDIAD_REQ_QUEUE_ADD_VIEW:
 		case MEDIAD_REQ_QUEUE_REMOVE:
 		case MEDIAD_REQ_QUEUE_CLEAR:
 		case MEDIAD_REQ_QUEUE_JUMP:

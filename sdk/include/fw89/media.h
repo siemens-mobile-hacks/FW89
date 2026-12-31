@@ -35,6 +35,7 @@ enum fw89_media_view {
 	FW89_MV_FOLDER_SONGS,   /* parent: a folder; by file name */
 	FW89_MV_PLAYLIST_SONGS, /* parent: a playlist; the songs in the library */
 	FW89_MV_QUEUE,          /* the queue, in play order */
+	FW89_MV_ARTIST_SONGS,   /* parent: an artist; its albums' songs (SDK 0.105) */
 	FW89_MV_COUNT,
 };
 
@@ -196,6 +197,9 @@ int fw89_media_prev(void);
 int fw89_media_jump(uint32_t pos);
 /* Adds a song at the end of the queue, or after the current one (next). */
 int fw89_media_enqueue(uint32_t song, bool next);
+/* All songs of a view, in its order (SDK 0.105); those the queue has no room for are left out.
+   -ERANGE: none, or no room. */
+int fw89_media_enqueue_view(int view, uint32_t parent, bool next);
 int fw89_media_dequeue(uint32_t pos);
 /* Empties the queue and stops. */
 int fw89_media_clear(void);

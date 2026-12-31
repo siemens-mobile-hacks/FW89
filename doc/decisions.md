@@ -1173,6 +1173,18 @@ and an open editor do hold the lock off; it comes once the idle screen is back.
 They are stored with the menu, as places 12 and 13, and have the same picker. Speed dial, the softkeys and
 the main menu are set together in Settings, Shortcuts (D171). [ui/README.md](ui/README.md#shortcuts)
 
+### D222. The music key leads into Music and back; `*` and `#` switch inside it
+
+- The music key does one thing everywhere: outside Music it shows Now playing, in Music it goes back to
+  what was in front, from any screen. The stock's key shows and hides its player the same way
+  ([hw/stock-media-player.md](hw/stock-media-player.md)). Ways that differ from it: it always shows Now
+  playing, not the screen Music was left on, and playing from the idle screen doesn't open the player.
+- `#` leads to the queue, as it switches the stock player between a song and its list; `*` to the
+  library. Digits do nothing in Now playing: they choose entries in menus and lists.
+- Now playing and the queue lie on the library's lists, at most one of each, so no key adds screens that
+  Back would have to undo.
+- A preset of the equalizer that wasn't confirmed never outlives its screen.
+
 ### D213. What the keys do is a setting, and some of it is not
 
 - Every key that works on all screens has an action for a press and one for a hold, set in Settings →

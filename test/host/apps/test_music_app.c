@@ -1,8 +1,8 @@
 /* SPDX-License-Identifier: MIT */
 /*
  * The Music app (apps/music/music.c) on stand-ins for the SDK: a file opened while another song
- * plays, the keys before its folder is read, and the player of a phone that uses this one as its
- * speaker.
+ * plays, the keys before its folder is read, the ways between the library, Now playing and the
+ * queue, the equalizer, and the player of a phone that uses this one as its speaker.
  */
 #include "sdk_stand_in.h"
 
@@ -17,15 +17,18 @@ int fw89_audio_state(struct fw89_playback *out) {
 int fw89_audio_state_cached(struct fw89_playback *out) {
 	return fw89_audio_state(out);
 }
+static unsigned pauses;
 int fw89_audio_pause(void) {
+	pauses++;
 	return 0;
 }
 int fw89_audio_seek(uint32_t ms) {
 	(void)ms;
 	return 0;
 }
+static int eq_set = -1;
 int fw89_audio_set_eq(int preset) {
-	(void)preset;
+	eq_set = preset;
 	return 0;
 }
 int fw89_audio_set_volume(unsigned level) {
@@ -117,13 +120,14 @@ void fw89_hud(unsigned level, unsigned max) {
 	(void)level;
 	(void)max;
 }
+static unsigned list_focus;
 unsigned fw89_list_focus(fw89_screen *s) {
 	(void)s;
-	return 0;
+	return list_focus;
 }
 void fw89_list_set_focus(fw89_screen *s, unsigned focus) {
 	(void)s;
-	(void)focus;
+	list_focus = focus;
 }
 int fw89_ui_size(int size) {
 	(void)size;
@@ -184,22 +188,35 @@ int fw89_subscribe(fw89_app *a, unsigned mask, fw89_event_fn fn, void *ctx) {
 }
 
 /* library.c's part. */
-static void no_build(fw89_screen *s) {
-	(void)s;
+static void list_built(fw89_screen *s) {
+	music_built(s, MK_LIST);
 }
-const struct fw89_screen_def music_library_def = {.id = "library", .build = no_build};
-void music_push_info(fw89_app *a, uint32_t song) {
-	(void)a;
-	(void)song;
+const struct fw89_screen_def music_library_def = {
+        .id = "library", .build = list_built, .destroy = music_screen_gone};
+static const struct fw89_screen_def list_def = {
+        .id = "songs", .build = list_built, .destroy = music_screen_gone};
+static void queue_built(fw89_screen *s) {
+	music_built(s, MK_QUEUE);
+	fw89_title_progress(s, music_progress(music_of(s)));
 }
-void music_push_queue(fw89_app *a) {
+const struct fw89_screen_def music_queue_def = {
+        .id = "queue", .build = queue_built, .destroy = music_screen_gone};
+static uint32_t album_shown;
+void music_show_album(fw89_app *a, uint32_t album, const char *title) {
 	(void)a;
-}
-void music_push_view(fw89_app *a, int view, uint32_t parent, const char *title) {
-	(void)a;
-	(void)view;
-	(void)parent;
 	(void)title;
+	album_shown = album;
+}
+unsigned music_song_items(const char **items) {
+	items[0] = "info";
+	items[1] = "delete";
+	return 2;
+}
+static int act = -1;
+void music_song_act(fw89_screen *s, uint32_t song, int i) {
+	(void)s;
+	(void)song;
+	act = i;
 }
 void music_views_follow(struct music *m) {
 	(void)m;
@@ -233,6 +250,141 @@ static bool key(uint8_t type, uint8_t role, uint8_t count) {
 	return the_app.top->def->key(the_app.top, &k);
 }
 
+static void code(uint8_t c) {
+	const struct fw89_key k = {.type = FW89_KEY_PRESS, .code = c};
+	CHECK(fw89_app_music.key(&the_app, &k));
+}
+
+static unsigned depth(void) {
+	unsigned n = 0;
+	for (const fw89_screen *s = the_app.top; s; s = s->below)
+		n++;
+	return n;
+}
+
+static bool top_is(const char *id, unsigned screens) {
+	bool ok = !strcmp(the_app.top->def->id, id) && depth() == screens;
+	if (!ok)
+		fprintf(stderr, "top: %s, %u screens\n", the_app.top->def->id, depth());
+	return ok;
+}
+
+/* * and # between the library, Now playing and the queue. A song is queued. */
+static void test_switching(struct music *m) {
+	fw89_app_music.open(&the_app, "now-playing");
+	CHECK(top_is("now-playing", 2));
+	code(FW89_KC_STAR);
+	CHECK(top_is("library", 1));
+	music_push_library(&the_app, &list_def, NULL);
+	fw89_screen *list = the_app.top;
+	code(FW89_KC_STAR);
+	CHECK(top_is("now-playing", 3));
+	code(FW89_KC_STAR);
+	CHECK(top_is("songs", 2) && the_app.top == list);
+	/* The queue from a list, and from Now playing, which stays below it. */
+	code(FW89_KC_HASH);
+	CHECK(top_is("queue", 3));
+	code(FW89_KC_HASH);
+	CHECK(top_is("now-playing", 3));
+	code(FW89_KC_HASH);
+	CHECK(top_is("queue", 4));
+	fw89_screen_pop(the_app.top);
+	CHECK(top_is("now-playing", 3) && !m->queue_s);
+	code(FW89_KC_HASH);
+	/* What lies on the queue goes with it, and is no reason for a second one. */
+	fw89_screen_push(&the_app, &list_def, NULL);
+	code(FW89_KC_HASH);
+	CHECK(top_is("queue", 4));
+	fw89_app_music.open(&the_app, "now-playing");
+	CHECK(top_is("now-playing", 3));
+	code(FW89_KC_HASH);
+	code(FW89_KC_STAR);
+	CHECK(top_is("songs", 2) && !m->now_s && !m->queue_s && m->lib_n == 2);
+
+	/* The queue's line follows the song. */
+	code(FW89_KC_HASH);
+	m->song.duration_ms = 1000;
+	playback(30, FW89_PLAY_PLAYING, 250);
+	CHECK(title_done == 250);
+	playback(30, FW89_PLAY_PLAYING, 500);
+	CHECK(title_done == 500);
+
+	/* The menu, with the keys that do the same; digits do nothing. */
+	fw89_app_music.open(&the_app, "now-playing");
+	for (uint8_t c = FW89_KC_NUM1; c <= FW89_KC_NUM2; c++) {
+		const struct fw89_key k = {.type = FW89_KEY_PRESS, .code = c};
+		CHECK(!the_app.top->def->key(the_app.top, &k) && !fw89_app_music.key(&the_app, &k));
+	}
+	key(FW89_KEY_PRESS, FW89_ROLE_SOFT_LEFT, 0);
+	static const char own[] = "music.library\t*|music.queue\t#|music.shuffle: ";
+	CHECK(!strncmp(sheet_items, own, sizeof(own) - 1) &&
+	        strstr(sheet_items, "|music.go_to_album|info|delete|"));
+	sheet_chosen(the_app.top, 7);
+	CHECK(act == 1);
+	sheet_chosen(the_app.top, 1);
+	CHECK(top_is("queue", 4));
+	code(FW89_KC_HASH);
+	sheet_chosen(the_app.top, 0);
+	CHECK(top_is("songs", 2));
+
+	/* Nothing queued: # shows the empty queue, and * stays. */
+	struct fw89_now was = queue_now;
+	queue_now = (struct fw89_now){.song = FW89_MEDIA_NONE, .pos = FW89_MEDIA_NONE};
+	media();
+	code(FW89_KC_STAR);
+	CHECK(top_is("songs", 2));
+	code(FW89_KC_HASH);
+	CHECK(top_is("queue", 3) && title_done == -1);
+	fw89_app_music.open(&the_app, "now-playing");
+	CHECK(top_is("songs", 2));
+	code(FW89_KC_HASH);
+	code(FW89_KC_HASH);
+	CHECK(top_is("songs", 2));
+	fw89_screen_pop(the_app.top);
+	queue_now = was;
+	media();
+}
+
+/* The equalizer tries presets out; only Centre keeps one. */
+static void test_equalizer(struct music *m) {
+	static const char *const ways[] = {"back", "star", "hash", "away", "kill"};
+	for (size_t i = 0; i < sizeof(ways) / sizeof(ways[0]); i++) {
+		fw89_app_music.open(&the_app, "now-playing");
+		m->play.eq = FW89_EQ_ROCK;
+		list_focus = eq_index(FW89_EQ_ROCK);
+		sheet_chosen(the_app.top, 4);
+		CHECK(top_is("equalizer", 3));
+		key(FW89_KEY_PRESS, FW89_ROLE_DOWN, 0);
+		CHECK(eq_set == FW89_EQ_POP);
+		if (i == 0) {
+			fw89_screen_pop(the_app.top);
+			CHECK(top_is("now-playing", 2));
+		} else if (i == 1) {
+			code(FW89_KC_STAR);
+			CHECK(top_is("library", 1));
+		} else if (i == 2) {
+			code(FW89_KC_HASH);
+			CHECK(top_is("queue", 3));
+		} else {
+			fw89_app_music.pause(&the_app);
+			CHECK(eq_set == FW89_EQ_ROCK);
+			eq_set = FW89_EQ_ROCK;
+			if (i == 3)
+				fw89_app_music.resume(&the_app);
+			else
+				fw89_app_music.open(&the_app, "now-playing");
+			CHECK(top_is("now-playing", 2));
+		}
+		CHECK(eq_set == FW89_EQ_ROCK && !m->eq_s);
+	}
+	sheet_chosen(the_app.top, 4);
+	key(FW89_KEY_PRESS, FW89_ROLE_DOWN, 0);
+	the_app.top->def->activate(the_app.top, eq_index(FW89_EQ_POP));
+	CHECK(top_is("now-playing", 2) && eq_set == FW89_EQ_POP && m->play.eq == FW89_EQ_POP);
+	fw89_app_music.pause(&the_app);
+	CHECK(eq_set == FW89_EQ_POP);
+}
+
 static bool only_sent(int a, int b, int c) {
 	const int want[] = {a, b, c};
 	unsigned n = c >= 0 ? 3 : b >= 0 ? 2 : a >= 0 ? 1 : 0;
@@ -244,7 +396,6 @@ static bool only_sent(int a, int b, int c) {
 /* Music with a queued song that doesn't play, as the test before left it. */
 static void test_sender(struct music *m) {
 	live.state = FW89_PLAY_STOPPED;
-	fw89_screen_first(&the_app, &music_library_def, NULL);
 	sender = (struct fw89_sender){.keys = true,
 	        .control = true,
 	        .seek = true,
@@ -293,6 +444,16 @@ static void test_sender(struct music *m) {
 	sender_event();
 	CHECK(strstr(drawn, "|Pixel|ui.paused| | |") && !strstr(drawn, "0:00"));
 
+	/* * and # leave the sender's screen alone, and its equalizer. */
+	code(FW89_KC_STAR);
+	code(FW89_KC_HASH);
+	CHECK(screens("sender", NULL));
+	key(FW89_KEY_PRESS, FW89_ROLE_SOFT_LEFT, 0);
+	sheet_chosen(the_app.top, 0);
+	code(FW89_KC_STAR);
+	CHECK(screens("equalizer", "sender"));
+	fw89_screen_pop(the_app.top);
+
 	/* The phone's own music from the options, and back. */
 	key(FW89_KEY_PRESS, FW89_ROLE_SOFT_LEFT, 0);
 	sheet_chosen(the_app.top, 1);
@@ -307,9 +468,14 @@ static void test_sender(struct music *m) {
 	live = (struct fw89_playback){.state = FW89_PLAY_PLAYING, .track = 21};
 	fw89_app_music.open(&the_app, "opened:21");
 	CHECK(screens("now-playing", "sender"));
+	code(FW89_KC_STAR);
+	CHECK(screens("library", "sender"));
+	code(FW89_KC_STAR);
+	CHECK(top_is("now-playing", 3));
+	fw89_app_music.open(&the_app, "opened:21");
 	sender.keys = false;
 	sender_event();
-	CHECK(screens("now-playing", "sender") && plays(m));
+	CHECK(top_is("now-playing", 3) && plays(m));
 	sender.keys = sender.playing = true;
 	sender_event();
 	CHECK(screens("sender", NULL));
@@ -369,10 +535,28 @@ int main(void) {
 	queue_now.song = 200;
 	fw89_app_music.open(&the_app, "opened:9");
 	CHECK(elapsed(m) == 20);
+	test_switching(m);
+	test_equalizer(m);
 	test_sender(m);
 
+	/* Closed: what plays stops, whatever the last report said. */
+	pauses = 0;
+	live.state = FW89_PLAY_PLAYING;
+	m->play.state = FW89_PLAY_PAUSED;
 	while (the_app.top)
 		fw89_screen_pop(the_app.top);
 	fw89_app_music.destroy(&the_app);
+	CHECK(pauses == 1);
+
+	/* The sender is told, as its sound is what plays. */
+	sender = (struct fw89_sender){.keys = true, .control = true, .playing = true};
+	has_sender = true;
+	the_app.data = NULL;
+	CHECK(fw89_app_music.create(&the_app) == 0);
+	key_count = 0;
+	while (the_app.top)
+		fw89_screen_pop(the_app.top);
+	fw89_app_music.destroy(&the_app);
+	CHECK(only_sent(FW89_SENDER_PAUSE, -1, -1) && pauses == 1);
 	return failures ? 1 : 0;
 }
