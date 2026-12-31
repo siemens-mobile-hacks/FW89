@@ -1124,6 +1124,7 @@ emu_tests() {
 	# must be the stock's (both from the traces) and the report must call it the model's
 	emu_test afc 'el71 s75' '^(PASS|FAIL|(el71|s75): skipped)' third_party/siegsm/test/emu/afc_test.py --no-build
 	emu_test market 'el71 s75' '^(PASS|FAIL|SKIP)' test/emu/market_test.py --no-build
+	emu_test market-update 'el71 s75' '^(PASS|FAIL|SKIP)' test/emu/market_update_test.py --no-build
 	# The kit's one file of every default package, installed by a phone without any, telephony on, and
 	# again over them: all are installed and none lacks memory
 	emu_test apps-file 'el71 s75' '^(ok|FAIL|PASS)' test/emu/apps_file_test.py --no-build

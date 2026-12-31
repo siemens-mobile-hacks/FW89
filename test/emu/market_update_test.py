@@ -1,0 +1,286 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: MIT
+"""Update an installed Alarm from a private HTTPS fixture through the Store's own UI.
+
+EL71 uses “Install directly” and S75 uses “Download, then install”. Screenshots and the serial
+trace stay in build/run/NAME. Use --update-goldens to accept the stable screens.
+"""
+import argparse
+import hashlib
+import http.server
+import json
+import os
+from pathlib import Path
+import re
+import shutil
+import ssl
+import struct
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+from urllib.parse import parse_qs, urlsplit
+import zlib
+
+import numpy as np
+
+from uidemo import ROOT, Phone, boot_screen_gone, emu, emu_golden, emu_ok, screen, shot_below_bar
+
+IMAGES = {'el71': 'sgold2-240x320', 's75': 'sgold2-132x176'}
+HOST = '10.0.2.2'  # the emulator's route to host loopback
+TLS = ROOT / 'test/fixtures/tls/phone'
+FW89 = [sys.executable, 'tools/fw89.py']
+PKG = [sys.executable, 'tools/sdk/fw89pkg.py']
+
+
+def require(ok, message):
+    if not ok:
+        raise RuntimeError(message)
+
+
+def run(*args):
+    subprocess.run(args, cwd=ROOT, check=True, stdout=subprocess.DEVNULL)
+
+
+def alarm(work, image, version):
+    """Keep both test versions fixed when the shipping Alarm changes version."""
+    elf = work / f'alarm-{version}.elf'
+    run(*PKG, 'elf', '--sdk', image / 'sdk', '--name', 'alarm', '--version', version,
+        '--kind', 'ui', '--entry', 'fw89_app_alarm', '--firmware', '--title', 'Alarm',
+        '-o', elf, image / 'packages/obj/alarm/alarm.o')
+    return elf
+
+
+def catalog(work, image):
+    # A compressible resource keeps the transfer small but gives flash writes time to show.
+    pkg, resource = work / 'alarm.pkg89', work / 'sample'
+    resource.write_bytes(bytes(range(256)) * 512)
+    run(*PKG, 'pkg', '--name', 'alarm', '--version', '1.1', '--title', 'Alarm',
+        '--res', f'sample={resource}', '-o', pkg, alarm(work, image, '1.1'))
+    manifest = json.loads((ROOT / 'apps/alarm/fw89.json').read_text())
+    body = pkg.read_bytes()
+    digest = hashlib.sha256(body).hexdigest()
+    path = f'/files/{digest}.pkg89'
+    app = dict(name='alarm', title='Alarm', version='1.1', icon=manifest['icon'],
+               description=manifest['description']['en'], size=len(body), sha256=digest, url=path)
+    files = {path: body}
+    app['screenshots'] = []
+    for file in manifest['screenshots'][image.name.split('-')[1]][:2]:
+        data = (ROOT / file).read_bytes()
+        url = f'/files/{hashlib.sha256(data).hexdigest()}.png'
+        files[url] = data
+        app['screenshots'].append(url)
+    files['/v1/apps'] = json.dumps(dict(schema=1, total=1, apps=[app])).encode()
+    return files
+
+
+class Fixture(http.server.BaseHTTPRequestHandler):
+    def do_GET(self):
+        url = urlsplit(self.path)
+        if url.path == '/v1/apps' and parse_qs(url.query).get('limit') != ['25']:
+            self.send_error(400)
+            return
+        if url.path not in self.server.files:
+            self.send_error(404)
+            return
+        body = self.server.files[url.path]
+        self.send_response(200)
+        self.send_header('Content-Length', str(len(body)))
+        self.end_headers()
+        # Separate TLS records let the download meter advance before the last read.
+        for i in range(0, len(body), 1024):
+            self.wfile.write(body[i:i + 1024])
+
+
+def serve(server, work):
+    # The phone's test certificate names 127.0.0.1. Sign a leaf for the guest-visible
+    # loopback address with the same test CA, without changing any checked-in fixture.
+    key, cert = TLS / 'server.key', work / 'server.pem'
+    ext = work / 'server.ext'
+    ext.write_text(f'subjectAltName=IP:{HOST}\nextendedKeyUsage=serverAuth\n')
+    run('openssl', 'req', '-new', '-key', key, '-subj', '/CN=Store test', '-out', work / 'req')
+    run('openssl', 'x509', '-req', '-in', work / 'req', '-CA', TLS / 'ca.pem', '-CAkey',
+        TLS / 'ca.key', '-set_serial', '2', '-extfile', ext, '-out', cert)
+    ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    ctx.load_cert_chain(cert, key)
+    server.socket = ctx.wrap_socket(server.socket, server_side=True)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+
+
+def flash(work, image, board, base, port):
+    # lib/settings' single string record for the Store URL.
+    url = f'https://{HOST}:{port}'.encode()
+    data = b'FWST' + struct.pack('<BBHHH', 1, 0, 1, 1, 0) + struct.pack('<HBBH', 1, 3, 0, len(url)) + url
+    settings = work / 'data/fw89var/settings'
+    settings.mkdir(parents=True)
+    (settings / 'app-market').write_bytes(data + struct.pack('<I', zlib.crc32(data)))
+    packages = ['--package', alarm(work, image, '1.0')]
+    for name in ('calculator', 'calendar', 'camera', 'converter', 'countdown', 'date_calc', 'notes'):
+        packages += ['--package', image / f'packages/{name}.elf']
+    run(*FW89, 'flash', '--board', board, '--base', base, '--no-samples', '--no-default-packages',
+        *packages, '--data-dir', work / 'data', '--out', work / 'flash.bin')
+
+
+def progress(phone, step, update):
+    """Require the live bar to advance. Compare the dialog except the moving values."""
+    out = phone.log.parent / f'market-{step}.png'
+    golden = emu_golden(phone.board, out.name)
+    # Meter bounds in the two layouts. The step text, percentage and received
+    # byte count vary with timing. The title, app name and softkeys must match.
+    x, y, counts, size, bottom = ((17, 150, 160, 180, 196) if phone.board == 'el71'
+                                  else (11, 82, 88, 104, 116))
+    first = None
+    deadline = emu.PhoneDeadline(phone.name, 60)
+    while not deadline.expired():
+        emu.shot(phone.name, out)
+        actual = screen.load_rgb(out)
+        row = actual[y, x:-x]
+        filled = np.all(row == (255, 105, 57), axis=1).sum()
+        if not 0 < filled < len(row):
+            if step == 'downloading':
+                emu.phone_sleep(phone.name, 0.25)
+            continue
+        if first is None:
+            first = filled
+        if filled > first and filled >= len(row) // 3:
+            break
+    else:
+        raise RuntimeError(f'{step} meter did not advance')
+    print(f'{step}: {first} to {filled} of {len(row)} pixels', flush=True)
+    if update:
+        shutil.copyfile(out, golden)
+        return
+    mask = np.zeros(actual.shape[:2], dtype=bool)
+    mask[y - 1:y + 3, x:-x] = True
+    mask[counts:size, x:-x] = True
+    if step == 'downloading':
+        mask[size:bottom, x:-x] = True
+    # The moving fields must still contain a stage on the left and a percentage on the right.
+    ink = np.all(actual[counts:size] == (165, 170, 181), axis=2)
+    require(ink[:, x:actual.shape[1] // 2].any() and ink[:, -4 * x:-x].any(),
+            f'{step} missing stage or percentage')
+    result = screen.below_status(actual, screen.load_rgb(golden), mask)
+    if not result.ok:
+        if result.diff is not None:
+            screen.save_png(result.diff, out.with_suffix('.diff.png'))
+        raise RuntimeError(f'{step}: {result.message}')
+
+
+def walk(phone, update):
+    name = phone.name
+    out = phone.log.parent
+
+    def command(cmd, answer):
+        at = phone.size()
+        emu.serial_send(name, f'fw89 {cmd}\r'.encode())
+        require(phone.wait(re.compile(answer), at), f'no response to {cmd}')
+
+    def wait(path, at):
+        pattern = re.compile(rb'ui: shown market/market' + re.escape(path.encode()) + rb' keys ')
+        require(phone.wait(pattern, at, 120), f'did not reach market{path}')
+
+    def key(button, path):
+        at = phone.size()
+        error = phone.key(button)
+        require(not error, error)
+        wait(path, at)
+        return at
+
+    def detail():
+        at = key('center', '-detail')
+        for _ in range(2):
+            done = phone.wait(re.compile(rb'fetch: timeline .*?\(err 0\)'), at, 90)
+            require(done, 'no thumbnail response')
+            at = done.end()
+        wait('-detail', at)
+        emu.phone_sleep(name, 0.5)
+
+    def shot(step):
+        result = out / f'market-{step}.png'
+        error = shot_below_bar(name, result, emu_golden(phone.board, result.name), update)
+        require(not error, error)
+
+    require(emu_ok('wait', name, '--serial', 'fw89_main: bus OK', '--timeout', 90)
+            and boot_screen_gone(name), 'boot failed')
+    error = phone.command('test-cfg trace=1 noanim=1 hold=1 clock=14:41 lang=en theme=dark')
+    require(not error, error)
+    command(f'time set {int(time.time()) + 60}', rb'time: set \d+ 0')
+    # The debug phone's TLS self-test loads its CA in memory for this boot.
+    command('httpd start --tls 8443', rb'httpd: listening 127\.0\.0\.1:8443 tls')
+    command('httpd stop', rb'httpd: stopped')
+    for _ in range(20):
+        command('net status', rb'net: OK')
+        if re.search(rb'net: if fw89tun0 (?!0\.0\.0\.0)\S+ RUNNING', phone.log.read_bytes()):
+            break
+        emu.phone_sleep(name, 3)
+    else:
+        raise RuntimeError('no mobile data connection')
+    error = phone.command('app-open market')
+    require(not error, error)
+    key('center', '-list')
+    key('right', '-list')
+    shot('available-update')
+    detail()
+    shot('update')
+    key('soft_left', '-detail+sheet')
+    if phone.board == 's75':
+        key('down', '-detail+sheet')
+    shot('method')
+    at = key('center', '-detail+progress')
+    progress(phone, 'downloading', update)
+    wait('-detail+dialog', at)
+    shot('confirm')
+    at = key('soft_left', '-detail+progress')
+    progress(phone, 'installing', update)
+    require(phone.wait(re.compile(rb'store: alarm installed \(0\)'), at, 90), 'installer failed')
+    wait('-list+toast', at)
+    shot('installed')
+    at = phone.size()
+    command('test-cfg hold=0', rb'test-cfg: OK')
+    wait('-list', at)
+    shot('updated-list')
+    command('test-cfg hold=1', rb'test-cfg: OK')
+    detail()
+    shot('updated-detail')
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--board', choices=IMAGES, required=True)
+    parser.add_argument('--name')
+    parser.add_argument('--no-build', action='store_true')
+    parser.add_argument('--update-goldens', action='store_true')
+    a = parser.parse_args()
+    name = a.name or f'market-update-{a.board}'
+    base = os.getenv(f'FW89_FULLFLASH_{a.board.upper()}')
+    if not base:
+        print(f'SKIP {a.board}: no fullflash')
+        return 77
+    if not a.no_build:
+        run(*FW89, 'build', '--board', a.board)
+    image = ROOT / 'build' / IMAGES[a.board]
+    with tempfile.TemporaryDirectory(dir=ROOT / 'build') as folder, \
+            http.server.ThreadingHTTPServer(('127.0.0.1', 0), Fixture) as server:
+        work = Path(folder)
+        server.files = catalog(work, image)
+        flash(work, image, a.board, base, server.server_port)
+        serve(server, work)
+        try:
+            require(emu_ok('start', name, '--device', f'siemens-{a.board}', '--flash', work / 'flash.bin',
+                           '--serial'), 'emulator start failed')
+            try:
+                walk(Phone(name, a.board), a.update_goldens)
+            finally:
+                emu_ok('stop', name)
+        finally:
+            server.shutdown()
+    print(f'PASS {a.board}: Alarm updated through the Store')
+    return 0
+
+
+if __name__ == '__main__':
+    try:
+        sys.exit(main())
+    except (RuntimeError, OSError, subprocess.CalledProcessError) as exc:
+        sys.exit(f'FAIL market update: {exc}')
