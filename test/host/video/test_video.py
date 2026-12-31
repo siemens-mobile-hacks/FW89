@@ -656,6 +656,20 @@ class Engine(unittest.TestCase):
         r, _ = run('info', path)
         self.assertEqual(r.returncode, ENOTSUP, r.stdout)
 
+    def test_ever_fits(self):
+        # Needs from the console's line, heaps from "fw89 free" of the S66 and the S75.
+        s66, s75, margin = 6809600, 15329280, 1572864 - 237568
+        for need, heap, fits in ((358480 + 1075968 + margin, s66, 1),   # 176 x 144 MPEG-4
+                                 (1906210 + 1075968 + margin, s66, 0),  # 320 x 240 H.264
+                                 (3609320 + 1075968 + margin, s66, 0),  # 640 x 480 H.264
+                                 (3609320 + 1075968 + margin, s75, 1),
+                                 (32472520 + 1390479 + margin, s75, 0),  # 1920 x 1080 H.264
+                                 (1, 1 << 20, 0)):
+            with self.subTest(need=need, heap=heap):
+                r, kv = run('fits', need, heap)
+                self.assert_clean(r)
+                self.assertEqual(kv['fits'], str(fits))
+
     def test_too_large(self):
         path = WORK / 'huge.mkv'
         if not path.exists():

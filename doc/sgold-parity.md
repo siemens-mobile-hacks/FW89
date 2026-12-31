@@ -66,6 +66,12 @@ Started by its charger alone, a phone FW89 knows only charges
 | The DSP's clock off while nothing uses it | 4 s after the last use | at once, as the stock ([hw/sgold-s66-dsp.md](hw/sgold-s66-dsp.md#the-dsps-clock)); emulator only | a phone: sound, a MIDI file and a recording after a pause; `dsp: clock off` in the log |
 | Flashlight | EL71, S75 | no phone has the LED ([hw/flashlight.md](hw/flashlight.md) fact 4) | nothing |
 
+**Keys**
+
+| Item | SGOLD2 | SGOLD | To do |
+|---|---|---|---|
+| Letter keyboard | no such part | the SK65's letter keys reach the input service (`fw89 key-log`), but no screen takes them: text is typed with the digits | key codes for the letters in the SDK, and the editor's use of them, Shift and the symbols |
+
 **Bluetooth, USB and storage**
 
 | Item | SGOLD2 | SGOLD | To do |

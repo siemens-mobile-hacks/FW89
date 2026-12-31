@@ -489,6 +489,8 @@ int ui_relink_test(void);
 
 /* App ID of the image, as its package's definition while that runs, or NULL. */
 const struct fw89_app_def *ui_image_app(const char *id);
+/* Its package isn't there: the menus grey it out. */
+bool ui_app_missing(const struct fw89_app_def *def);
 /* The page that app ID has become, or NULL. */
 const struct fw89_settings_page *ui_moved_app(const char *id);
 /* NULL past the last. */
@@ -575,6 +577,7 @@ fw89_screen *ui_dial_screen(void);
 void ui_call_show_ussd(void);
 bool ui_call_takes_keys(void);
 bool ui_call_ringing(void); /* an incoming call waits for an answer */
+void ui_call_volume(int step);
 bool ui_call_live(void);    /* on the screen or left for a second number, and not over */
 void ui_call_return(void);  /* the call screen in front again when what it was left for is gone */
 bool ui_call_dial_in_front(void); /* the dialler, over any app: for a second number */

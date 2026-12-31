@@ -329,7 +329,7 @@ void ui_editor_build(fw89_screen *s) {
 	}
 	e->field = ui_box(col);
 	int32_t pad = UI_SQUARE ? 1 : UI_SPACE_S;
-	unsigned lines = e->search ? 1 : 3;
+	unsigned lines = e->search ? 1 : UI_SQUARE ? 2 : 3;
 	lv_obj_set_size(e->field, LV_PCT(100), lines * UI_TYPE_BODY_LINE + 2 * pad + 2);
 	ui_set_bg(e->field, UI_C_INPUT_BACKGROUND, LV_OPA_COVER);
 	lv_obj_set_style_border_width(e->field, 1, 0);

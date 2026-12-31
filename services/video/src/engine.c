@@ -99,7 +99,7 @@ static void fastmem_release(void *mem) {
 #define NONREF_MS      20 /* enable FFmpeg's non-reference discard */
 #define ON_TIME_N     12 /* frames on time before the decoder skips less */
 #define LONG_GAP_MS   1000 /* a picture due later than this: the position follows the clock */
-#define RESERVE       (1536 * 1024) /* memory left free after the estimate ("Video too large") */
+#define RESERVE       (1536 * 1024) /* memory left free after the estimate */
 #define MAX_PIXELS    (2048 * 2048)
 #define CALL_MS       2000
 #define PRIO_DEFAULT  90
@@ -2540,8 +2540,14 @@ _Static_assert(HELD_AT_CHECK <= VMEM_REST, "the estimate's rest covers what the 
 static size_t heap_free(void) {
 	return (size_t)mallinfo().fordblks;
 }
+static size_t heap_size(void) {
+	return (size_t)mallinfo().arena;
+}
 #else
 static size_t heap_free(void) {
+	return SIZE_MAX;
+}
+static size_t heap_size(void) {
 	return SIZE_MAX;
 }
 #endif
@@ -2846,13 +2852,15 @@ static int open_streams(struct video *v, const char *path) {
 	v->info.est_buffers = (uint32_t)m.buffers;
 	r = 0;
 	if (!fits) {
-		r = -EFBIG;
+		r = found != -EFBIG && vmem_ever_fits(m.total - HELD_AT_CHECK + RESERVE, heap_size())
+		            ? -ENOMEM
+		            : -EFBIG;
 #if FW89_VIDEO_CPU
 		struct mallinfo mi = mallinfo();
-		printf("video: too large: %u pictures, decoder %zu, buffers %zu and %u more; heap free "
+		printf("video: %s: %u pictures, decoder %zu, buffers %zu and %u more; heap free "
 		       "%lu, largest %lu\n",
-		        m.pictures, m.decoder, m.buffers, (unsigned int)RESERVE,
-		        (unsigned long)mi.fordblks, (unsigned long)mi.mxordblk);
+		        r == -ENOMEM ? "no room now" : "too large", m.pictures, m.decoder, m.buffers,
+		        (unsigned int)RESERVE, (unsigned long)mi.fordblks, (unsigned long)mi.mxordblk);
 #endif
 	}
 	else if (!(v->vc = avcodec_alloc_context3(vcodec)) ||

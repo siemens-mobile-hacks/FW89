@@ -751,23 +751,42 @@ static void imported(struct state *st, int err, const struct fw89_contact_import
 			add_line(st, fw89_tr(lines[i].key), lines[i].n);
 }
 
+/* Without a card slot to the phone's own memory. */
+static const char *export_label(void) {
+	return fw89_tr(fw89_has_card_slot() ? "contacts.export" : "contacts.export_phone");
+}
+
+/* On an almost full /data each block is reclaimed first. The file is written in one go on the UI's
+ * thread, so 900 contacts took over 20 s there and the watchdog switched the phone off. ui/sdk/space.c
+ * warns under the same 256 KiB; a contact with everything takes some 250 bytes. */
+static bool phone_has_room(void) {
+	uint64_t avail, total, unit;
+	return !fw89_fs_space(FW89_DIR_DATA, &avail, &total, &unit) ||
+	       avail >= 256u * 1024 + 256u * (uint64_t)fw89_contact_count();
+}
+
 static void export(struct state *st) {
+	const char *dir = fw89_has_card_slot() ? FW89_DIR_CARD : FW89_DIR_DATA;
 	char day[40], shown[300];
 	struct fw89_datetime now;
 	fw89_now(&now);
 	snprintf(day, sizeof(day), "%04d%02d%02d", now.year, now.mon, now.mday);
 	for (unsigned i = 1; i < 100; i++) {
 		if (i == 1)
-			snprintf(st->path, sizeof(st->path), FW89_DIR_CARD "/contacts-%s.vcf", day);
+			snprintf(st->path, sizeof(st->path), "%s/contacts-%s.vcf", dir, day);
 		else
-			snprintf(st->path, sizeof(st->path), FW89_DIR_CARD "/contacts-%s-%u.vcf", day, i);
+			snprintf(st->path, sizeof(st->path), "%s/contacts-%s-%u.vcf", dir, day, i);
 		if (access(st->path, F_OK))
 			break;
 	}
 	/* An export never replaces one, not even the last of these names. */
-	int n = access(st->path, F_OK) ? fw89_contact_export(st->path) : -EEXIST;
+	int n = !fw89_has_card_slot() && !phone_has_room() ? -ENOSPC
+	        : access(st->path, F_OK)                   ? fw89_contact_export(st->path)
+	                                                   : -EEXIST;
 	if (n < 0) {
-		add_line(st, fw89_tr(n == -ENOSPC ? "files.err_card_full" : "contacts.export_failed"), 0);
+		add_line(st, fw89_tr(n != -ENOSPC           ? "contacts.export_failed"
+		                     : fw89_has_card_slot() ? "files.err_card_full"
+		                                            : "files.err_phone_full"), 0);
 		return;
 	}
 	add_line(st, fw89_tr("contacts.exported"), (unsigned)n);
@@ -829,7 +848,9 @@ static void start(fw89_screen *s) {
 
 static void transfer_build(fw89_screen *s) {
 	struct state *st = fw89_screen_ctx(s);
-	fw89_title(s, fw89_tr(st->exporting ? "contacts.export" : "contacts.import"));
+	fw89_title(s, fw89_tr(!st->exporting         ? "contacts.import"
+	                      : fw89_has_card_slot() ? "contacts.export"
+	                                             : "contacts.export_title"));
 	if (st->step == RESULT) {
 		fw89_textview(s, st->text);
 		fw89_softkeys(s, NULL, FW89_ICON_NONE, fw89_tr("ui.done"));
@@ -905,7 +926,7 @@ static void list_option(fw89_screen *s, int i) {
 	} else if (i == 2) {
 		struct fw89_status status;
 		fw89_status_get(&status);
-		if (status.card != FW89_CARD_MOUNTED)
+		if (fw89_has_card_slot() && status.card != FW89_CARD_MOUNTED)
 			fw89_error(fw89_tr("contacts.need_card"));
 		else if (open_transfer(st, true))
 			start(st->transfer);
@@ -916,7 +937,7 @@ static void list_option(fw89_screen *s, int i) {
 
 static void list_options(fw89_screen *s, uint32_t id, void *ctx) {
 	const char *items[] = {
-	        fw89_tr("contacts.new"), fw89_tr("contacts.import"), fw89_tr("contacts.export")};
+	        fw89_tr("contacts.new"), fw89_tr("contacts.import"), export_label()};
 	(void)id;
 	(void)ctx;
 	fw89_sheet(s, fw89_tr("ui.options"), items, fw89_contact_count() > 0 ? 3 : 2, 0, list_option);

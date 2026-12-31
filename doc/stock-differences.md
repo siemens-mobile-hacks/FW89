@@ -61,6 +61,7 @@ Features of the stock that nobody missed so far:
 | A long class 0 message | Shown whole | Each part for itself (A05C171A) |
 | Cell broadcast | 8 topics, typed in Messages and kept until the phone is switched off | Topics from the SIM and languages (A092E8FC) |
 | Automatic redial | None | 10 tries for causes that pass, 1 for others (A0AA5AF6, A09C1794) |
+| Volume of a call on the joystick | Left and Right; Up and Down are the loudspeaker and mute | Up and Down ([keypad.md](hw/keypad.md) fact 29) |
 | Sounds in a call: connected, each minute, audible DTMF | None | Settings (A0668A82) |
 | Call transfer, private call in a conference | None | Both (A09BDF64, A09BDDCC) |
 | AMR speech | FR, HR and EFR | AMR with link adaptation (A0BAD15C-A0BAD904) |

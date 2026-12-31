@@ -577,6 +577,11 @@ foreach(board el71 s75)
 				--goldens "${CMAKE_CURRENT_SOURCE_DIR}/goldens/square")
 			list(APPEND square_tests ui.square_${walk}.s75)
 		endforeach()
+		add_test(NAME ui.contacts_no_slot.s75 COMMAND ${cname}
+			--walk "${FW89_ROOT}/test/ui/contacts-no-slot.walk"
+			--out "${CMAKE_CURRENT_BINARY_DIR}/contacts-no-slot" --prefix contacts-no-slot-
+			--goldens "${CMAKE_CURRENT_SOURCE_DIR}/goldens/square")
+		list(APPEND square_tests ui.contacts_no_slot.s75)
 		# The SL65 (130x130).
 		add_test(NAME ui.square_slider.s75 COMMAND ${sname} --walk "${FW89_ROOT}/test/ui/slider.walk"
 			--out "${CMAKE_CURRENT_BINARY_DIR}/shots-square-slider" --prefix slider-
@@ -884,6 +889,23 @@ foreach(board el71 s75)
 		set_tests_properties(ui.square_apps.s75 PROPERTIES ENVIRONMENT
 			"FW89_TEST_SQUARE=1;ASAN_OPTIONS=detect_leaks=0:exitcode=99;UBSAN_OPTIONS=halt_on_error=1")
 	endif()
+	set(looks "${board}")
+	if(board STREQUAL "s75")
+		list(APPEND looks square)
+	endif()
+	foreach(lang en ru)
+		foreach(look ${looks})
+			set(test ui.texts_${lang}_switcher_names.${look})
+			set(names_env "ASAN_OPTIONS=detect_leaks=0")
+			if(look STREQUAL "square")
+				list(APPEND names_env "FW89_TEST_SQUARE=1")
+			endif()
+			add_test(NAME ${test} COMMAND ${mname} --texts ${lang}
+				--walk "${FW89_ROOT}/test/ui/switcher-names.walk" --root "${FW89_ROOT}" --data
+				--out "${CMAKE_CURRENT_BINARY_DIR}/texts-${lang}-switcher-names-${look}")
+			set_tests_properties(${test} PROPERTIES ENVIRONMENT "${names_env}")
+		endforeach()
+	endforeach()
 	# A CLDC program's output, with javad and a model of the VM (java_model.c).
 	set(oname ui_j2me_output_${board})
 	add_executable(${oname} runner.c java_model.c ${FW89_UI_SOURCES} ${sdk_srcs}
@@ -1044,7 +1066,8 @@ add_test(NAME ui.test_storage_question_sgold COMMAND test_storage_question_sgold
 add_test(NAME ui.test_storage_question COMMAND test_storage_question)
 add_test(NAME ui.test_storage_unopened COMMAND test_storage_question unopened)
 add_test(NAME ui.test_storage_readonly COMMAND test_storage_question readonly)
-set_tests_properties(ui.test_storage_question ui.test_storage_question_sgold ui.test_storage_unopened ui.test_storage_readonly PROPERTIES TIMEOUT 30 ENVIRONMENT
+add_test(NAME ui.test_storage_readonly_no_slot COMMAND test_storage_question readonly no-slot)
+set_tests_properties(ui.test_storage_question ui.test_storage_question_sgold ui.test_storage_unopened ui.test_storage_readonly ui.test_storage_readonly_no_slot PROPERTIES TIMEOUT 30 ENVIRONMENT
 	"ASAN_OPTIONS=detect_leaks=0")
 
 add_test(NAME ui.strings_check COMMAND "${FW89_PYTHON}" "${FW89_ROOT}/tools/i18n/gen_strings.py" --check)

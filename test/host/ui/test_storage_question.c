@@ -28,7 +28,7 @@ struct ui_power ui_power;
 bool ui_call_shown;
 static enum ui_sysmodal modal;
 static int keys[2], cut = 1, formatted, off;
-static bool failed, readonly;
+static bool failed, readonly, slot = true;
 static char shown[1024]; /* the last label with more than a few words */
 static int lang;
 
@@ -81,6 +81,10 @@ unsigned fw89_storage_cut(const char *points[], unsigned max) {
 
 bool fw89_storage_failed(void) {
 	return failed;
+}
+
+bool fw89_has_card_slot(void) {
+	return slot;
 }
 
 bool fw89_storage_readonly(void) {
@@ -293,11 +297,14 @@ int main(int argc, char **argv) {
 		bool unopened = !strcmp(argv[1], "unopened");
 		failed = unopened;
 		readonly = !unopened;
+		slot = argc == 2;
 		cut = 0;
 		ask((const int[]){CALL, 0});
 		ui_call_shown = false;
 		ask((const int[]){DARK, FW89_ROLE_CENTER, FW89_ROLE_CENTER, 0});
-		assert(!strcmp(shown, ui_tr(unopened ? "settings.drive_unopened" : "settings.drive_readonly")));
+		assert(!strcmp(shown, ui_tr(unopened ? "settings.drive_unopened"
+		                            : slot   ? "settings.drive_readonly"
+		                                     : "settings.drive_readonly_phone")));
 		assert(!formatted && !ui_cut_due());
 		return 0;
 	}

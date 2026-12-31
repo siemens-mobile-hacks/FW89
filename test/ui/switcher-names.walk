@@ -1,0 +1,17 @@
+# SPDX-License-Identifier: MIT
+#
+# The longest app names in the switcher's list, whole on every screen and in every language
+# (ctest ui.texts_LANG_switcher_names.<board> and _square; only the texts are looked at).
+cfg noanim=1 hold=1 clock=14:41 date=2026-12-06 lang=en theme=dark build=fixed
+status batt=76 card=0 play=none charging=0 locked=0 h24=1
+ui app-open archives
+ui app-open recorder
+ui app-open shortcuts
+ui app-open pdfviewer
+look list
+key app_switcher
+expect switcher
+key down
+key down
+key down
+expect switcher

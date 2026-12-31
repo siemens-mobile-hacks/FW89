@@ -176,12 +176,25 @@ static void cards(lv_obj_t *body, const struct sw_view *v) {
 
 /* --- List ------------------------------------------------------------------------------------- */
 
+/* The narrow screens need the whole row for the longest names: a number as wide as its digit and
+   smaller gaps than other lists have. */
+static int32_t number_w(void) {
+	lv_point_t digit;
+	lv_text_get_size(&digit, "8", ui_font(UI_T_CAPTION), 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
+	return digit.x;
+}
+
+static void tighten(lv_obj_t *row) {
+	lv_obj_set_style_pad_column(row, UI_SPACE_S, 0);
+	lv_obj_set_width(lv_obj_get_child(row, 0), number_w());
+}
+
 /* Whether the place fits beside the whole name, on the square screen. */
 static bool beside(const char *name, const char *at, bool playing) {
 	lv_point_t n, w;
 	/* The row's own columns (ui/widgets/row.c): the number, the icon, the name, the place. */
-	int32_t taken = 2 * UI_PAD + (UI_TYPE_CAPTION_SIZE * 13 + 5) / 10 + ui_icon_px(UI_IS_LIST) +
-	                UI_SCROLLBAR + 3 * UI_SPACE_M + (playing ? UI_SPACE_M + ui_icon_px(UI_IS_INLINE) : 0);
+	int32_t taken = 2 * UI_PAD + number_w() + ui_icon_px(UI_IS_LIST) + UI_SCROLLBAR + 3 * UI_SPACE_S +
+	                (playing ? UI_SPACE_S + ui_icon_px(UI_IS_INLINE) : 0);
 	lv_text_get_size(&n, name, ui_font(UI_T_BODY), 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
 	lv_text_get_size(&w, at, ui_font(UI_T_CAPTION), 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
 	return n.x + w.x + taken <= UI_SCREEN_W;
@@ -214,6 +227,8 @@ static void list(fw89_screen *s, lv_obj_t *body, const struct sw_view *v) {
 			r.value = at;
 		}
 		lv_obj_t *row = ui_row_create(body, &r, f, false);
+		if (UI_DENSITY_COMPACT)
+			tighten(row);
 		lv_obj_set_height(row, h);
 		lv_obj_set_pos(row, 0, (int32_t)(i - first) * h);
 		if (plays(a))

@@ -249,6 +249,13 @@ static void now_draw(struct music *m, fw89_screen *s, const struct now_text *t) 
 	if (square)
 		fw89_screen_style(s, FW89_SCREEN_NO_PAD);
 	fw89_el root = fw89_panel(s, square ? FW89_GAP_0 : t->device ? FW89_GAP_XS : FW89_GAP_M);
+	if (square) {
+		/* The sides have their margin; above and below there is no room for one. */
+		int w, h, side = fw89_ui_gap(FW89_GAP_S);
+		fw89_panel_area(s, &w, &h);
+		root = fw89_el_box(s, root, 0, FW89_GAP_0);
+		fw89_el_place(s, root, side, 0, w - 2 * side, h);
+	}
 	fw89_el top = fw89_el_box(s, root, FW89_EL_ROW | FW89_EL_FILL, FW89_GAP_L);
 	bool cover = t->modes && m->cover_edge > 0;
 	int cs = cover ? m->cover_edge : fw89_ui_size(FW89_SIZE_COVER_PLAYER);

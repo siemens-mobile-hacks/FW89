@@ -184,13 +184,17 @@ const char *fw89_app_menu_name(const struct fw89_app_def *def) {
 	                                         : def->name);
 }
 
+bool ui_app_missing(const struct fw89_app_def *def) {
+	return def->create == ui_package_create && !fw89_store_has(def->id);
+}
+
 static void look_app(const char *id, struct fw89_target_look *out) {
 	const struct fw89_app_def *def = ui_image_app(id);
 	out->app = id;
 	if (def) {
 		copy(out->name, sizeof(out->name), fw89_app_menu_name(def));
 		out->icon = def->icon;
-		out->missing = def->create == ui_package_create && !fw89_store_has(id);
+		out->missing = ui_app_missing(def);
 		return;
 	}
 	struct fw89_store_item it;

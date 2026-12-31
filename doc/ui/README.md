@@ -243,7 +243,7 @@ The idle screen and the main menu are not apps.
     fit around the one in focus.
   - **List,** the default on the smaller screens: a row each with its digit, icon, name and where it
     is. On the square screens the rows are lower, six of them, and where it is stands beside the
-    name, if both fit whole.
+    name, if both fit whole. The longest app names fit whole (`test/ui/switcher-names.walk`).
   - Where the app is isn't said when it is the app's own name.
   - Music has a green mark while it plays: a dot on its icon among the cards, the play icon in the list.
   - An app may name itself there while it runs (`fw89_app_set_label`): Java shows the running MIDlet's
@@ -389,7 +389,8 @@ phone, also in the 3×3 menu.
 - **Other** has everything of the image that the menu doesn't show, About first, then by name in the
   interface's language. An app taken out of the menu is there again (a toast says so), one put into
   the menu leaves it. *Enter PIN* or *Enter PUK* is above About while the SIM waits for it, and the
-  SIM menu is listed when the SIM has one. A new app of the image needs no entry of its own
+  SIM menu is listed when the SIM has one. An app whose package isn't installed is dimmed, as in the
+  menu. A new app of the image needs no entry of its own
   (`collect_other`, `ui/appmgr/appmgr.c`). Installed packages and Java programs that the image has
   no place for are listed in Apps, whether they are in the menu or not.
 - **Storage:** `/data/fw89var/apps/mainmenu.layout` holds only the places the user changed, the idle
@@ -594,7 +595,9 @@ one. The walk is `test/ui/contacts.walk` (goldens `contacts-*`).
   import that would go over 1000 adds nothing, nor does one that is cancelled or whose card goes
   while the file is read. It runs in short steps, so calls and keys work meanwhile; files over 8 MiB
   are refused. **Export** writes `contacts-YYYYMMDD.vcf` to the
-  card, never over another file.
+  card, never over another file. Phones without a card slot have *Export to the phone* instead: the
+  file goes to the phone's own memory, where Import, Files and a PC find it. That needs 256 KiB more
+  than the file takes, else *The phone's memory is full.*
 - **Whose number:** `+7 916 …`, `8 916 …` and the last seven digits or more of a national number
   are the same number; two full international numbers must be equal; a number of fewer than seven
   digits is only itself; a sender that is a name, and service codes, are nobody's. When a shortened
@@ -1174,9 +1177,9 @@ Rename, new folder, a web address and the other one-line fields, and every prose
 without T9. The keys give the stock's results ([stock-t9.md](stock-t9.md)).
 - *Header:* the title and the input-mode pill: `Abc`, `abc`, `ABC`, `123` (Russian letters:
   `Абв`, `абв`, `АБВ`).
-- *Field:* three lines, accent border. The name has a blinking cursor; the letter being chosen is
-  underlined on a tinted background. Renaming a file starts with the cursor before the extension,
-  which can be changed like the rest of the name.
+- *Field:* three lines (two on the square screens), accent border. The name has a blinking cursor;
+  the letter being chosen is underlined on a tinted background. Renaming a file starts with the
+  cursor before the extension, which can be changed like the rest of the name.
 - *Below the field:* the alphabet (`EN`/`RU`) and a length counter out of 255 (FAT long names).
 - *Candidate strip:* while a key is cycling, all its characters, with the current one
   highlighted: one row, or two even ones when they don't fit (key 0's fifteen on both screens).
@@ -1756,6 +1759,7 @@ Two screens, both system screens without a header, so the number gets the whole 
   - From the dialling on, Up switches the loudspeaker and Down the microphone; two lines above the
     time say what each key does next, in the accent colour while the loudspeaker is on or the
     microphone off. A headset plugged in takes the call from the loudspeaker.
+  - Right and Left set the call's volume, as the volume keys do. Several SGOLD phones have no volume keys.
   - During an active call, press a digit, * or # to send a tone. The left softkey requests
     *Hold*, then *Resume* when the network confirms the hold. End works while held too.
   - **Incoming:** *Answer* (left softkey, centre or Send) and *Reject* (right softkey or END).

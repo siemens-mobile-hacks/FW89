@@ -129,6 +129,23 @@ void fw89_list_set_focus(fw89_screen *s, unsigned focus) {
 	(void)s;
 	list_focus = focus;
 }
+int fw89_ui_gap(int gap) {
+	(void)gap;
+	return 4;
+}
+void fw89_panel_area(fw89_screen *s, int *w, int *h) {
+	(void)s;
+	*w = 130;
+	*h = 114;
+}
+void fw89_el_place(fw89_screen *s, fw89_el el, int x, int y, int w, int h) {
+	(void)s;
+	(void)el;
+	(void)x;
+	(void)y;
+	(void)w;
+	(void)h;
+}
 int fw89_ui_size(int size) {
 	(void)size;
 	return 24;
