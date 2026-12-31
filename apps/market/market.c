@@ -584,9 +584,10 @@ static void evaluate(fw89_screen *s) {
 		fw89_toast(fw89_tr("market.up_to_date"), FW89_ICON_CHECK);
 		return;
 	}
-	char message[768];
-	snprintf(message, sizeof(message), "%s%s%u KiB\n%s %u\n%s%s%s%s", note, *note ? "\n" : "",
-	        (m->offer.bytes + 1023) / 1024, fw89_tr("market.components"), m->offer.changes,
+	char message[768], size[24];
+	fw89_format_size(size, sizeof(size), m->offer.bytes);
+	snprintf(message, sizeof(message), "%s%s%s\n%s %u\n%s%s%s%s", note, *note ? "\n" : "",
+	        size, fw89_tr("market.components"), m->offer.changes,
 	        m->offer.removed[0] ? fw89_tr("market.removing") : "", m->offer.removed,
 	        m->offer.removed[0] ? "\n" : "",
 	        fw89_tr(m->offer.core_bytes ? "market.restart" : "market.closing"));
@@ -676,6 +677,8 @@ static void tick(void *ctx) {
 	m->timer = NULL;
 	m->owner = NULL;
 	fw89_progress_close(s);
+	const bool lost = err == -ECONNRESET || err == -EPIPE || err == -ECONNABORTED ||
+	                  err == -ENOTCONN || res.incomplete || (!err && !res.status && !res.len);
 	if (!err && (res.status != 200 || res.incomplete || res.truncated ||
 	                    (!res.gzip && res.content_length && res.content_length != res.len)))
 		err = -EIO;
@@ -687,10 +690,16 @@ static void tick(void *ctx) {
 		m->download = NULL;
 	}
 	if (err) {
+		struct fw89_status st;
+		fw89_status_get(&st);
+		const bool no_card = !strncmp(m->path, FW89_DIR_CARD "/", sizeof(FW89_DIR_CARD)) &&
+		                     st.card != FW89_CARD_MOUNTED;
 		clear_pages(&m->loading);
 		free(res.body);
 		m->path[0] = 0;
-		if (res.status && res.status != 200) {
+		if (no_card)
+			fw89_error(fw89_tr("files.err_removed"));
+		else if (res.status && res.status != 200) {
 			char message[96];
 			snprintf(message, sizeof(message), "%s (HTTP %d)",
 			        fw89_tr(m->action == UPLOAD ? "market.upload_failed" : "market.failed"),
@@ -716,6 +725,8 @@ static void tick(void *ctx) {
 			fw89_error(fw89_tr("market.upload_failed"));
 		else if (res.truncated)
 			fw89_error(fw89_tr("market.too_large"));
+		else if (lost)
+			fw89_error(fw89_tr("market.lost"));
 		else
 			failed(err);
 		load_shots(m);
@@ -820,6 +831,7 @@ static void transfer(fw89_screen *s, enum action action, unsigned shot) {
 	if (busy(m))
 		return;
 	struct catalog_file *f = m->bundle ? &m->item->bundle : &m->item->file;
+	m->path[0] = 0;
 	m->action = action;
 	m->firmware = m->channel >= 0 && !m->bundle;
 	const char *name = m->firmware ? STORE_UPDATE : STORE_PACKAGE;

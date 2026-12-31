@@ -93,6 +93,8 @@ starts must be retried. The names .fw89-install.pkg89, .fw89-install.upd89
 and .fw89-preview.png plus .fw89-transfer.part in Downloads are reserved.
 The store replaces one that stayed behind, for example because its card was
 pulled during a transfer.
+While something is transferred, only Cancel and END act. A download that fails says why: a certificate, no
+connection or answer, *Connection lost*, or that the memory card it went to was removed.
 
 ## Protocol
 
@@ -163,7 +165,7 @@ allowed include there):
 - The answer: the status line and headers up to 4 KiB (Content-Length, Transfer-Encoding:
   chunked, Location, Content-Type); the body to Content-Length, chunked, or to the end of the
   connection, whichever comes first (a server may keep it open); at most 64 KiB (`FETCH_MAX`, `truncated` says so). A connection that ends before
-  the length or the last chunk sets `incomplete`. Something that isn't HTTP is
+  the length or the last chunk sets `incomplete`, or for a sink is `-ECONNRESET` (*Connection lost*). Something that isn't HTTP is
   shown as it came (`status` 0).
 - Timeouts: `SO_RCVTIMEO` in 250 ms waits, so that Cancel is heard within one, and 60 s without
   a byte from the server (`FETCH_TIMEOUT_MS`) is `-ETIMEDOUT` (*No answer in time*); a reset
@@ -205,6 +207,8 @@ Images print `fetch: timeline dns <ms> connect <ms> tls <ms> request <ms> answer
   reasons cut to fit, the bracket closed); the SDK's calls
   alone. `TEST_VERBOSE=1` prints each GET's result.
 - `test_catalog` and `test_download` in the same folder: the catalog's answers, disk downloads, RAM limits, cancellation and verification.
+- `test_market_app` runs the Store's own code: keys under a transfer's progress, a second transfer, cancelling,
+  why a download failed, and the list during a store job.
 - The HTTPS test also opens the ZIP received from the client and checks the contents
   against a synthetic log larger than the response buffer.
 - **Emulator:** `emu_test market` (`test/emu/market_test.py`) walks the Store offline,
