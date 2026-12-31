@@ -135,7 +135,7 @@ below are relative to the configured store's base URL, with any prefix preserved
 A GET or log POST on a thread of its own (`fetch_start`, `fetch_get`, `fetch_cancel`, `fetch_finish`, and
 `fetch_drop`, which cancels without waiting: the thread frees the fetch when it ends, so leaving
 a page, loading another or closing the app never waits on the UI thread for a connect or a name
-being resolved; the package's code stays until the thread ends: see
+being resolved; a sink's `discard` has run by then, so the next download can start at once; the package's code stays until the thread ends: see
 [sdk/guide.md](../sdk/guide.md)),
 32 KiB of stack (the TLS handshake runs on it), written for POSIX sockets and the SDK's TLS
 client because `apps/` sees only `sdk/include/fw89` and libc (NuttX-Apps' `webclient` is not an

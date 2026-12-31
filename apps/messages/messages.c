@@ -1019,6 +1019,8 @@ static void list_choice(fw89_screen *s, int index) {
 
 static bool list_key(fw89_screen *s, const struct fw89_key *k) {
 	struct messages *m = fw89_screen_ctx(s);
+	if (m->wipe_timer) /* its progress is open */
+		return true;
 	if (k->type != FW89_KEY_PRESS || k->role != FW89_ROLE_SOFT_LEFT || !m->n)
 		return false;
 	const char *items[] = {fw89_tr("messages.delete_all")};

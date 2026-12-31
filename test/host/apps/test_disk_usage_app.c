@@ -279,6 +279,12 @@ static void test_delete(void) {
 	CHECK(the_app.top->rows == 3 && g.tree->size == size - 900000 && g.tree->files == files - 1);
 	ask("Del", "2 files.n_files · 700010 B");
 	asked.done(the_app.top, true);
+	/* A key under the progress doesn't open the options over it. */
+	CHECK(g.deleting);
+	sheet_chosen = NULL;
+	the_app.top->def->key(the_app.top,
+	        &(struct fw89_key){.type = FW89_KEY_PRESS, .role = FW89_ROLE_SOFT_LEFT});
+	CHECK(!sheet_chosen);
 	finish_delete();
 	CHECK(stat("card/Del", &st) != 0 && the_app.top->rows == 2);
 	CHECK(g.tree->size == size - 1600010 && g.tree->files == files - 3);

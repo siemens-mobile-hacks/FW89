@@ -33,6 +33,8 @@ struct fetch {
 	struct fetch_progress p;
 	struct fetch_result res;
 	struct fetch_sink sink;
+	pthread_mutex_t sink_lock; /* held while the sink is written, so that it can be taken away */
+	bool sink_gone;
 	int (*transform)(struct fetch_result *);
 	char agent[32]; /* "FW89/aea5a04 (EL71)": the store counts phones and builds by it */
 	char request[URL_PATH_MAX + 256];
@@ -501,7 +503,10 @@ static int stream_body(
 		if (len - offset > r->content_length - r->len)
 			return -EBADMSG;
 		if (len > offset) {
-			int err = f->sink.write(f->sink.ctx, buf + offset, len - offset);
+			pthread_mutex_lock(&f->sink_lock);
+			int err = f->sink_gone ? -ECANCELED
+			                       : f->sink.write(f->sink.ctx, buf + offset, len - offset);
+			pthread_mutex_unlock(&f->sink_lock);
 			if (err)
 				return err;
 			r->len += len - offset;
@@ -512,7 +517,7 @@ static int stream_body(
 		len = offset = 0;
 		int err = recv_some(f, fd, buf, cap, &len, last);
 		if (err)
-			return err < 0 ? err : -EIO;
+			return err < 0 ? err : -ECONNRESET;
 	}
 }
 
@@ -762,10 +767,9 @@ out:
 	bool dropped = f->dropped;
 	pthread_mutex_unlock(&f->lock);
 	if (dropped) {
-		if (f->sink.discard)
-			f->sink.discard(f->sink.ctx);
 		free(res->body);
 		pthread_mutex_destroy(&f->lock);
+		pthread_mutex_destroy(&f->sink_lock);
 		free(f);
 	}
 	return NULL;
@@ -804,6 +808,7 @@ static fetch *launch(const struct url *u, int prio, int *err, const struct fetch
 		        u->path, u->host, u->port[0] ? ":" : "", u->port, f->agent,
 		        sink ? "identity" : "gzip");
 	pthread_mutex_init(&f->lock, NULL);
+	pthread_mutex_init(&f->sink_lock, NULL);
 	pthread_attr_init(&attr);
 	pthread_attr_setstacksize(&attr, FETCH_STACK_SIZE);
 	if (prio > 0) {
@@ -821,6 +826,7 @@ static fetch *launch(const struct url *u, int prio, int *err, const struct fetch
 	pthread_attr_destroy(&attr);
 	if (r != 0) {
 		pthread_mutex_destroy(&f->lock);
+		pthread_mutex_destroy(&f->sink_lock);
 		free(f);
 		*err = -r;
 		return NULL;
@@ -861,18 +867,22 @@ void fetch_drop(fetch *f) {
 	pthread_t thread = f->thread;
 	bool finished;
 
+	fetch_cancel(f);
+	/* The thread may need seconds to end; what the sink holds is free for another fetch now. */
+	if (f->sink.discard) {
+		pthread_mutex_lock(&f->sink_lock);
+		f->sink_gone = true;
+		f->sink.discard(f->sink.ctx);
+		pthread_mutex_unlock(&f->sink_lock);
+	}
 	pthread_mutex_lock(&f->lock);
-	f->cancel = true;
 	finished = f->p.finished;
 	f->dropped = !finished;
 	pthread_mutex_unlock(&f->lock);
 	if (finished) {
 		struct fetch_result res;
 
-		struct fetch_sink sink = f->sink;
 		fetch_finish(f, &res);
-		if (sink.discard)
-			sink.discard(sink.ctx);
 		free(res.body);
 	} else {
 		pthread_detach(thread);
@@ -883,6 +893,7 @@ int fetch_finish(fetch *f, struct fetch_result *res) {
 	pthread_join(f->thread, NULL);
 	*res = f->res;
 	pthread_mutex_destroy(&f->lock);
+	pthread_mutex_destroy(&f->sink_lock);
 	free(f);
 	return res->err;
 }

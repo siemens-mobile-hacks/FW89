@@ -416,6 +416,14 @@ static void failed(int err) {
 	                                                     : "market.failed"));
 }
 
+/* One request at a time: a second one would take the first one's answer, or its download. */
+static bool busy(const struct market *m) {
+	if (!m->request)
+		return false;
+	failed(-EBUSY);
+	return true;
+}
+
 static void start(struct market *m, fw89_screen *s, const char *path, unsigned size);
 static void drop_leftover(const char *name);
 
@@ -473,6 +481,8 @@ static void install_choice(fw89_screen *s, int choice) {
 	if (choice < 0)
 		return;
 	struct market *m = state(s);
+	if (busy(m))
+		return;
 	struct fw89_offer again;
 	int ret = fw89_release_check(m->release, m->mode, &again);
 	if (ret || again.bytes != m->offer.bytes || again.changes != m->offer.changes ||
@@ -592,6 +602,8 @@ static void offer_release(fw89_screen *s, char *body, size_t len) {
 static void check_release(fw89_screen *s, unsigned mode, const char *feed) {
 	struct market *m = state(s);
 	char digest[65], path[128];
+	if (busy(m))
+		return;
 	m->mode = mode;
 	snprintf(m->feed, sizeof(m->feed), "%s", feed);
 	m->continuing = mode != FW89_UPDATE_CORE && fw89_release_pending(digest, m->feed, &m->mode);
@@ -746,6 +758,8 @@ static void start(struct market *m, fw89_screen *s, const char *path, unsigned s
 
 static void browse(struct market *m, fw89_screen *s, unsigned page, const char *query) {
 	char path[MARKET_REQUEST_MAX];
+	if (busy(m))
+		return;
 	if (page == 1) {
 		clear_pages(&m->loading);
 		m->extending = false;
@@ -787,6 +801,8 @@ static void drop_leftover(const char *name) {
 
 static void transfer(fw89_screen *s, enum action action, unsigned shot) {
 	struct market *m = state(s);
+	if (busy(m))
+		return;
 	struct catalog_file *f = m->bundle ? &m->item->bundle : &m->item->file;
 	m->action = action;
 	m->firmware = m->channel >= 0 && !m->bundle;
@@ -1001,6 +1017,8 @@ static bool detail_key(fw89_screen *s, const struct fw89_key *k) {
 	struct market *m = state(s);
 	if (k->type != FW89_KEY_PRESS)
 		return false;
+	if (m->owner == s) /* its progress is open: only Cancel and END */
+		return true;
 	unsigned n = m->gallery.count;
 	if (n && (k->role == FW89_ROLE_LEFT || k->role == FW89_ROLE_RIGHT)) {
 		m->gallery.selected = (m->gallery.selected + (k->role == FW89_ROLE_RIGHT ? 1 : n - 1)) % n;
@@ -1393,6 +1411,10 @@ static void search(void *ctx) {
 
 static bool search_done(fw89_screen *s, const char *text, const char **why) {
 	struct market *m = state(s);
+	if (m->request) {
+		*why = fw89_tr("market.busy");
+		return false;
+	}
 	m->timer = fw89_timer_start(m->app, 1, false, search, m);
 	if (!m->timer) {
 		*why = fw89_tr("ui.no_memory");
@@ -1454,8 +1476,9 @@ static const struct fw89_screen_def settings = {
         .id = "market-settings", .build = settings_build, .activate = settings_select};
 
 static void upload_confirmed(fw89_screen *s, bool yes) {
-	if (yes) {
-		struct market *m = state(s);
+	struct market *m = state(s);
+	if (yes && !busy(m)) {
+		m->path[0] = 0;
 		m->action = UPLOAD;
 		start(m, s, LOGS_PATH, 0);
 	}
