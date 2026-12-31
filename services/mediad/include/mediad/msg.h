@@ -84,6 +84,7 @@ enum {
 	MEDIAD_EBUSY = -3,
 	MEDIAD_EIO = -4,
 	MEDIAD_ENOMEM = -5,
+	MEDIAD_ESOUND = -6, /* a call, a ringtone or a recording has the sound */
 };
 
 #endif

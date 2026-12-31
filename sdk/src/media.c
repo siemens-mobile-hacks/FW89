@@ -91,6 +91,8 @@ int sdk_media_call(uint16_t type, const struct mediad_msg *req, struct mediad_ms
 			return -ERANGE;
 		case MEDIAD_EBUSY:
 			return -EBUSY;
+		case MEDIAD_ESOUND:
+			return -EAGAIN;
 		case MEDIAD_EIO:
 			return -EIO;
 		case MEDIAD_ENOMEM:
@@ -468,8 +470,10 @@ int fw89_media_play_pause(void) {
 			state = sdk_audio_player_state(&p, now.state);
 		if (state == FW89_PLAY_PLAYING)
 			return fw89_audio_pause();
-		if (state == FW89_PLAY_PAUSED)
-			return fw89_audio_play();
+		if (state == FW89_PLAY_PAUSED) {
+			int busy = fw89_audio_play();
+			return busy == -EBUSY ? -EAGAIN : busy;
+		}
 	}
 	int err = sdk_media_call(MEDIAD_REQ_PLAY, NULL, NULL);
 	if (err == -ERANGE)

@@ -161,7 +161,8 @@ enum tags_sound {
 	TAGS_SOUND_LOOK, /* tags_sound_only() tells: a tone or subtitles, sound or a video */
 };
 enum tags_sound tags_sound_name(const char *name);
-/* The file is one of the stock's tones (.srt), or an MP4 or 3GP without a picture track. */
+/* The file is one of the stock's tones (.srt), or an MP4 or 3GP without a picture track. False with
+   errno set: it couldn't be read. */
 bool tags_sound_only(const char *path);
 
 const char *tags_format_name(enum tags_format format);

@@ -106,6 +106,8 @@ void music_song_act(fw89_screen *s, uint32_t song, int i);
 void music_push_library(fw89_app *app, const struct fw89_screen_def *def, void *ctx);
 void music_show_library(fw89_app *app);
 void music_show_now(fw89_app *app);
+/* What a request that starts a song returned: true when it did. Says so when the sound is in use. */
+bool music_started(int err);
 void music_show_queue(fw89_app *app);
 /* How far the current song is, in thousandths; -1 without one. */
 int music_progress(const struct music *m);

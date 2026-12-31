@@ -172,6 +172,9 @@ int fw89_media_now(struct fw89_now *out);
    while a track opens. */
 int fw89_media_now_cached(struct fw89_now *out);
 
+/* What starts a song (play, play_file, play_pause, next, prev, jump) returns -EAGAIN while a call, a
+   ringing alarm or a recording has the sound: the queue then stays as it is. */
+
 /* The view becomes the queue, and its item index plays (the shuffle starts with it). */
 int fw89_media_play(int view, uint32_t parent, uint32_t index);
 /*

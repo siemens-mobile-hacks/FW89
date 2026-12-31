@@ -236,6 +236,10 @@ int mdx_playlist(struct mdx *x, uint32_t id, struct mdx_playlist *out) {
 	return sec_get(x, MDX_S_PLAYLISTS, id, sizeof(*out), out);
 }
 
+int mdx_video(struct mdx *x, uint32_t i, struct mdx_video *out) {
+	return sec_get(x, MDX_S_VIDEOS, i, sizeof(*out), out);
+}
+
 int mdx_string(struct mdx *x, uint32_t off, char *buf, size_t cap) {
 	uint32_t size = x->h.sec[MDX_S_STRINGS].size;
 	size_t len = 0;

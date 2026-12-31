@@ -272,7 +272,7 @@ static void test_library(void) {
 	uint32_t before = at(md, 3);
 	while (mediad_scan_step(md, 8) > 0)
 		;
-	CHECK(mediad_view_count(md, MDX_V_SONGS, MDX_NONE) == 6);
+	CHECK(mediad_view_count(md, MDX_V_SONGS, MDX_NONE) == 5);
 	IS(queue(md), MIXED);
 	CHECK(at(md, 3) == before && now(md).pos == 0 && now(md).state == MEDIAD_PLAYING);
 
@@ -296,7 +296,7 @@ static void test_library(void) {
 	struct mediad_song s;
 	CHECK(mediad_file_path(old, path, sizeof(path)) < 0 && !mediad_file_song(old, &s));
 	CHECK(mediad_queue_add(md, old, false) == MEDIAD_ERANGE);
-	CHECK(now(md).len == 6 && !mediad_is_file(now(md).track));
+	CHECK(now(md).len == 5 && !mediad_is_file(now(md).track));
 	CHECK(mediad_play_file(md, wpath("mix/a.kar")) == MEDIAD_EOK);
 	run(md, false);
 	IS(queue(md), MIXED);

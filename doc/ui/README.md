@@ -225,6 +225,9 @@ The idle screen and the main menu are not apps.
   it keeps running in the background, at its first screen. Starting playback from the idle
   screen or with the play/pause key starts Music in the background; the screen in front stays the
   switcher's first card, and Music is the next.
+- **While a call or a recording uses the sound,** nothing that starts a song does: play, the next or
+  previous song, a song chosen in Music or Files. The toast *Can't play during a call or recording*
+  says so, and the queue keeps its song and position.
 - **Playing a file from Files** opens Now playing in Music. Backing out of it returns to Files,
   which kept its folder.
 - **Back from what another app opened** returns to that app, also when the opened app was already
@@ -702,10 +705,14 @@ The default delay is three seconds. In Running apps, release `0` to start immedi
 and save. Hold `0` to pause or resume. Back and END keep a recording running. Closing the
 recorder saves it. The recording screen shows duration, file size and free space.
 
-Recordings lists clips from both drives with the newest first. Centre opens Video. Options →
+Recordings lists clips from both drives with the newest first. A clip saved while the list is
+open appears in it, and the focus stays on its clip. Centre opens Video. Options →
 Show in Files selects the clip in File Explorer for sending, renaming, details and deletion.
 The folder is `Videos/Screen recordings`. Automatic storage chooses the card when mounted,
 otherwise the phone. A chosen drive never silently redirects a recording to another drive.
+
+A missing card, no room and a battery at 10 % or less are named before the countdown. A camera that
+films and a microphone in use only show when the recording begins.
 
 The defaults are MP4, normal quality, original size, sound off, key display off and a red dot.
 AVI, half size, microphone, internal sound and mixed sound are available. The encoder drops

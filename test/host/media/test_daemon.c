@@ -75,7 +75,8 @@ static pthread_mutex_t mu = PTHREAD_MUTEX_INITIALIZER;
 static char paths[2][512]; /* of the slots */
 static uint32_t ids = UINT32_MAX - 2, cur; /* the numbers wrap during the test */
 static atomic_bool quit, card_used, refuse;
-static atomic_uint stops, preloads, at_ms, started_at;
+static atomic_bool busy, flagged; /* the sound is in use; STATUS says so */
+static atomic_uint stops, preloads, at_ms, started_at, refused;
 
 static void state_event(uint8_t state, uint32_t track, uint32_t ms) {
 	struct audiod_msg m = {.u.state = {.state = state, .track = track, .position_ms = ms}};
@@ -126,6 +127,11 @@ static void *audiod_main(void *arg) {
 			to[q.u.part.len] = 0;
 			pthread_mutex_unlock(&mu);
 		}
+		if (busy && (m.h.type == AUDIOD_REQ_PATH || m.h.type == AUDIOD_REQ_OPEN)) {
+			refused++;
+			bus_reply(ab, &m, -EBUSY, NULL, 0);
+			continue;
+		}
 		/* As with a MIDI file that can't be read: the song before plays on. */
 		if (m.h.type == AUDIOD_REQ_OPEN &&
 		        (refuse || (q.u.open.slot < 2 && strstr(paths[q.u.open.slot], "bad")))) {
@@ -146,6 +152,7 @@ static void *audiod_main(void *arg) {
 		st.track = now_open();
 		st.state = st.track ? AUDIOD_PLAYING : AUDIOD_STOPPED;
 		st.position_ms = at_ms;
+		st.flags = flagged ? AUDIOD_FLAG_BUSY : 0;
 		bus_reply(ab, &m, 0, &st, sizeof(st));
 	}
 	return NULL;
@@ -436,6 +443,55 @@ static void test_open_fails(void) {
 	CHECK(reaches(MEDIAD_STOPPED, SONGS - 1));
 	CHECK(!now_open());
 	refuse = false;
+}
+
+static bool stays(uint32_t pos, uint32_t ms) {
+	if (!reaches(MEDIAD_STOPPED, pos))
+		return false;
+	sleep_ms(400);
+	struct mediad_msg n = ask(MEDIAD_REQ_NOW);
+	return n.u.now.state == MEDIAD_STOPPED && n.u.now.pos == pos && n.u.now.position_ms == ms;
+}
+
+/* A call, a ringing alarm or a recording has the sound: no song failed, and the queue waits. */
+static void test_sound_busy(void) {
+	static const uint16_t steps[] = {MEDIAD_REQ_PLAY, MEDIAD_REQ_NEXT, MEDIAD_REQ_PREV,
+	        MEDIAD_REQ_QUEUE_JUMP, MEDIAD_REQ_QUEUE_SET, MEDIAD_REQ_PLAY_FILE};
+	play_from(2);
+	state_event(AUDIOD_PLAYING, now_open(), 5000);
+	sleep_ms(200);
+	stop();
+	CHECK(reaches(MEDIAD_STOPPED, 2));
+	busy = flagged = true;
+	unsigned had = refused;
+	for (size_t i = 0; i < sizeof(steps) / sizeof(steps[0]); i++) {
+		struct mediad_msg q = {.u.item.id = 6};
+		if (steps[i] == MEDIAD_REQ_QUEUE_SET)
+			q = (struct mediad_msg){.u.query = {.view = MDX_V_SONGS, .parent = MDX_NONE}};
+		CHECK(call(steps[i], q).status == MEDIAD_ESOUND);
+	}
+	CHECK(stays(2, 5000) && refused == had);
+	/* It became busy after mediad had asked. */
+	flagged = false;
+	CHECK(ask(MEDIAD_REQ_PLAY).status == MEDIAD_EOK);
+	CHECK(stays(2, 5000) && refused == had + 1);
+	ask(MEDIAD_REQ_NEXT);
+	CHECK(stays(3, 0));
+	busy = false;
+	CHECK(ask(MEDIAD_REQ_PLAY).status == MEDIAD_EOK);
+	CHECK(reaches(MEDIAD_PLAYING, 3));
+	/* Between songs: neither the preload nor the next song gets in. */
+	play_from(2);
+	busy = true;
+	had = refused;
+	for (int i = 0; i < 30 && refused == had; i++)
+		sleep_ms(50);
+	struct audiod_msg end = {.u.end.track = now_open()};
+	bus_publish(ab, BUS_TOPIC_PLAYBACK, AUDIOD_EVT_END, &end, sizeof(end.u.end));
+	CHECK(stays(3, 0));
+	busy = false;
+	CHECK(ask(MEDIAD_REQ_PLAY).status == MEDIAD_EOK);
+	CHECK(reaches(MEDIAD_PLAYING, 3));
 }
 
 static bool tracks(unsigned n) {
@@ -774,6 +830,7 @@ int main(int argc, char **argv) {
 		test_preload_leaves();
 		test_clear();
 		test_open_fails();
+		test_sound_busy();
 		test_card_drops();
 		test_card_pulled();
 		test_folder(argv[1]);

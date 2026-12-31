@@ -31,7 +31,7 @@ struct mdxb {
 	struct pool pool;
 	struct mdx_track **blk;
 	uint32_t n_tracks, n_blk;
-	struct arr artists, albums, genres, folders, playlists;
+	struct arr artists, albums, genres, folders, playlists, videos;
 	struct dict d_artists, d_albums, d_genres, d_folders;
 	uint32_t *covers;
 	uint32_t n_covers;
@@ -262,6 +262,7 @@ struct mdxb *mdxb_new(uint32_t max_tracks) {
 	b->genres.size = sizeof(struct mdx_genre);
 	b->folders.size = sizeof(struct mdx_folder);
 	b->playlists.size = sizeof(struct mdx_playlist);
+	b->videos.size = sizeof(struct mdx_video);
 	/* Offset 0 is "", and id 0 of artists, albums and genres is "unknown". */
 	if (pool_add(&b->pool, "x") != 0 || !arr_push(&b->artists) || !arr_push(&b->albums) ||
 	        !arr_push(&b->genres)) {
@@ -286,6 +287,7 @@ void mdxb_free(struct mdxb *b) {
 	md_free(b->genres.v);
 	md_free(b->folders.v);
 	md_free(b->playlists.v);
+	md_free(b->videos.v);
 	md_free(b->d_artists.slot);
 	md_free(b->d_albums.slot);
 	md_free(b->d_genres.slot);
@@ -416,6 +418,15 @@ int mdxb_add_playlist(struct mdxb *b, const char *folder, const char *name) {
 	}
 	b->no_memory = !p || p->path == MDX_NONE || p->name == MDX_NONE;
 	return b->no_memory ? -1 : 0;
+}
+
+int mdxb_add_video(struct mdxb *b, const struct mdx_video *v) {
+	struct mdx_video *e = b->no_memory ? NULL : arr_push(&b->videos);
+
+	if (e)
+		*e = *v;
+	b->no_memory = !e;
+	return e ? 0 : -1;
 }
 
 /* Sorting: a heap sort of ids with a comparator that sees the builder. Comparators end in
@@ -820,6 +831,7 @@ int mdxb_write(struct mdxb *b, const char *path, uint32_t generation, struct mdx
 	section(w, &h, MDX_S_GENRES, b->genres.v, (size_t)b->genres.n * b->genres.size);
 	section(w, &h, MDX_S_FOLDERS, b->folders.v, (size_t)b->folders.n * b->folders.size);
 	section(w, &h, MDX_S_PLAYLISTS, b->playlists.v, (size_t)b->playlists.n * b->playlists.size);
+	section(w, &h, MDX_S_VIDEOS, b->videos.v, (size_t)b->videos.n * b->videos.size);
 
 	/* Path hash: about two buckets per track. */
 	md_free(out);

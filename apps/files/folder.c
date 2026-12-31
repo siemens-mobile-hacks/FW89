@@ -627,6 +627,8 @@ void files_open_file(fw89_screen *s, const char *p) {
 		int r = fw89_open_file(p);
 		if (r == -ENOTSUP) /* an .elf or .so that isn't FW89's */
 			fw89_app_start("viewer", p);
+		else if (r == -EAGAIN)
+			fw89_toast(fw89_tr("ui.sound_busy"), FW89_ICON_MUSIC_NOTES);
 		else if (r < 0 && fw89_file_kind(name) == FW89_FILE_AUDIO)
 			fw89_error(fw89_tr("files.cant_play"));
 	}

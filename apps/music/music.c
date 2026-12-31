@@ -353,11 +353,17 @@ static void begin_switch(struct music *m) {
 	m->track_ahead = false;
 }
 
+bool music_started(int err) {
+	if (err == -EAGAIN)
+		fw89_toast(fw89_tr("ui.sound_busy"), FW89_ICON_MUSIC_NOTES);
+	return err >= 0;
+}
+
 static void switch_song(struct music *m, bool next) {
 	/* Without a place yet, mediad takes the step later and announces the song then. */
 	if (m->now.pos != FW89_MEDIA_NONE)
 		begin_switch(m);
-	if ((next ? fw89_media_next() : fw89_media_prev()) < 0)
+	if (!music_started(next ? fw89_media_next() : fw89_media_prev()))
 		m->switching = false;
 }
 
@@ -504,7 +510,7 @@ static bool now_key(fw89_screen *s, const struct fw89_key *k) {
 			return false;
 		case FW89_ROLE_CENTER:
 			if (press && m->have_song)
-				fw89_media_play_pause();
+				music_started(fw89_media_play_pause());
 			return true;
 		case FW89_ROLE_SOFT_LEFT:
 			if (press)

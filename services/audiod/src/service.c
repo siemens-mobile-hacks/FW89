@@ -508,6 +508,12 @@ static bool short_request(uint16_t type, size_t size) {
 	return i < sizeof(min_size) && size < min_size[i];
 }
 
+/* Calls, captures and ringtones that the player's OPEN and PLAY can't interrupt. */
+static bool player_refused(struct service *s) {
+	return s->in_call || (player_capturing(s->pl) && !audiod_monitor_mix()) ||
+	       (s->ring.on && s->ring.loops < 0);
+}
+
 static int handle(struct service *s, const struct bus_msg *req, size_t size,
         struct audiod_status *reply, bool *with_status) {
 	const struct audiod_msg *m = (const struct audiod_msg *)req->data;
@@ -746,6 +752,7 @@ static int handle(struct service *s, const struct bus_msg *req, size_t size,
 			reply->flags |= s->ring.paused ? AUDIOD_FLAG_RINGING : 0;
 			reply->flags |= s->call_speaker ? AUDIOD_FLAG_CALL_SPEAKER : 0;
 			reply->flags |= s->call_muted ? AUDIOD_FLAG_CALL_MUTED : 0;
+			reply->flags |= player_refused(s) ? AUDIOD_FLAG_BUSY : 0;
 			*with_status = true;
 			return 0;
 		case AUDIOD_REQ_FOCUS:

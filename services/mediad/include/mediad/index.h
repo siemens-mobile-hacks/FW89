@@ -21,7 +21,7 @@ extern "C" {
 #endif
 
 #define MDX_MAGIC    "FW89MDX"
-#define MDX_VERSION  2 /* the path hash ignores case */
+#define MDX_VERSION  3 /* 2: the path hash ignores case. 3: MDX_S_VIDEOS */
 #define MDX_NONE     UINT32_MAX
 #define MDX_PATH_MAX 512
 
@@ -54,6 +54,7 @@ enum mdx_section {
 	MDX_S_FOLDER_TRACKS, /* grouped by folder: file name */
 	MDX_S_PATH_HASH,     /* open addressing, track id + 1 per bucket, 0 empty */
 	MDX_S_STRINGS,
+	MDX_S_VIDEOS, /* struct mdx_video, in the order of the scan */
 	MDX_S_COUNT
 };
 
@@ -130,6 +131,12 @@ struct mdx_playlist {
 	uint32_t name; /* string: file name without extension */
 };
 
+/* An .mp4 that isn't sound alone: the next scan leaves it out without opening it. */
+struct mdx_video {
+	uint32_t path; /* mdx_path_hash() */
+	uint32_t size, mtime;
+};
+
 enum mdx_view {
 	MDX_V_SONGS,
 	MDX_V_ARTISTS,
@@ -179,6 +186,7 @@ int mdx_album(struct mdx *x, uint32_t id, struct mdx_album *out);
 int mdx_genre(struct mdx *x, uint32_t id, struct mdx_genre *out);
 int mdx_folder(struct mdx *x, uint32_t id, struct mdx_folder *out);
 int mdx_playlist(struct mdx *x, uint32_t id, struct mdx_playlist *out);
+int mdx_video(struct mdx *x, uint32_t i, struct mdx_video *out);
 
 /* Copies a string (truncated on a code-point boundary); returns its length, or -1. */
 int mdx_string(struct mdx *x, uint32_t off, char *buf, size_t cap);

@@ -144,7 +144,7 @@ static void enqueue(fw89_app *app, const struct pick *p, bool next) {
 	if (err < 0) {
 		add_failed(err);
 	} else if (empty) {
-		if (fw89_media_jump(0) == 0)
+		if (music_started(fw89_media_jump(0)))
 			music_show_now(app);
 	} else {
 		fw89_toast(fw89_tr(next    ? (group ? "music.play_next_all" : "music.plays_next")
@@ -491,7 +491,7 @@ static void group_chosen(fw89_screen *s, int index) {
 		first = (uint32_t)(t.tv_nsec / 1000) % n;
 		fw89_media_set_shuffle(true);
 	}
-	if (fw89_media_play(p.view, p.parent, first) == 0)
+	if (music_started(fw89_media_play(p.view, p.parent, first)))
 		music_show_now(app);
 }
 
@@ -553,7 +553,7 @@ static void song_build(fw89_screen *s) {
 
 static void play_from(fw89_screen *s, unsigned row) {
 	struct music_view *v = fw89_screen_ctx(s);
-	if (fw89_media_play(v->view, v->parent, row) == 0)
+	if (music_started(fw89_media_play(v->view, v->parent, row)))
 		music_show_now(fw89_screen_app(s));
 }
 
@@ -631,13 +631,13 @@ static void queue_build(fw89_screen *s) {
 
 static void queue_activate(fw89_screen *s, unsigned row) {
 	(void)s;
-	fw89_media_jump(row);
+	music_started(fw89_media_jump(row));
 }
 
 static void queue_chosen(fw89_screen *s, int index) {
 	unsigned row = fw89_list_focus(s);
 	if (index == 0)
-		fw89_media_jump(row);
+		music_started(fw89_media_jump(row));
 	else if (index == 1)
 		fw89_media_dequeue(row);
 	else if (index == 2)

@@ -507,6 +507,11 @@ ssize_t __wrap___read_chk(int fd, void *buf, size_t n, size_t size) {
 ssize_t __wrap_pread(int fd, void *buf, size_t n, off_t off) {
 	return bad_read(fd, off) ? -1 : __real_pread(fd, buf, n, off);
 }
+ssize_t __wrap___pread_chk(int fd, void *buf, size_t n, off_t off, size_t size);
+ssize_t __wrap___pread_chk(int fd, void *buf, size_t n, off_t off, size_t size) {
+	CHECK(n <= size);
+	return __wrap_pread(fd, buf, n, off);
+}
 static void break_file(const char *path, off_t from) {
 	struct stat st = {0};
 	CHECK(stat(path, &st) == 0);
@@ -806,6 +811,64 @@ static void test_song_read_error(void) {
 	CHECK(scan(md) == MEDIAD_EOK && md->stats.parsed == 1);
 	CHECK(song(md, 0).cover && !(song(md, 0).flags & (MDX_TF_UNREADABLE | MDX_TF_RETRY)));
 	CHECK(scan(md) == MEDIAD_EOK && md->stats.parsed == 0);
+	mediad_destroy(md);
+}
+
+static size_t atom(uint8_t *to, const char *type, size_t n) {
+	const uint8_t h[8] = {0, 0, (uint8_t)((n + 8) >> 8), (uint8_t)(n + 8), (uint8_t)type[0],
+	        (uint8_t)type[1], (uint8_t)type[2], (uint8_t)type[3]};
+	memmove(to + 8, to, n);
+	memcpy(to, h, 8);
+	return n + 8;
+}
+
+/* An MP4 of one track for each handler: "soun", "vide". */
+static void mp4_file(const char *name, const char *first, const char *second) {
+	uint8_t b[256] = {0};
+	size_t n = 0;
+	const char *const kinds[] = {first, second};
+	for (int i = 0; i < 2 && kinds[i]; i++) {
+		uint8_t *t = b + n;
+		memcpy(t + 8, kinds[i], 4);
+		n += atom(t, "trak", atom(t, "mdia", atom(t, "hdlr", 24)));
+	}
+	n = atom(b, "moov", n);
+	FILE *f = fopen(wpath("videos/%s", name), "wb");
+	CHECK(f && fwrite(b, 1, n, f) == n);
+	if (f)
+		fclose(f);
+}
+
+/* An .mp4 is a song only without a picture, and is opened once to tell. */
+static void test_videos(void) {
+	struct player p = {0};
+	struct mediad *md = open_root(&p, "videos", 100);
+	CHECK(md != NULL);
+	mp4_file("clip.mp4", "soun", "vide");
+	mp4_file("mute.mp4", "vide", NULL);
+	mp4_file("song.MP4", "soun", NULL);
+	touch(wpath("videos"), "cut.mp4");
+	CHECK(scan(md) == MEDIAD_EOK && songs(md) == 1 && md->stats.looked == 4);
+	CHECK(scan(md) == MEDIAD_EOK && songs(md) == 1 && md->stats.looked == 0);
+	mediad_destroy(md);
+	/* One changes, one can't be read for now. */
+	md = open_root(&p, "videos", 100);
+	mp4_file("cut.mp4", "soun", NULL);
+	mp4_file("mute.mp4", "vide", "vide");
+	break_file(wpath("videos/mute.mp4"), 0);
+	CHECK(scan(md) == MEDIAD_EOK && songs(md) == 2 && md->stats.looked == 2);
+	bad_ino = 0;
+	CHECK(scan(md) == MEDIAD_EOK && songs(md) == 2 && md->stats.looked == 1);
+	CHECK(scan(md) == MEDIAD_EOK && songs(md) == 2 && md->stats.looked == 0);
+	mediad_destroy(md);
+	/* The index of a firmware that took videos for songs is made anew. */
+	int fd = open(wpath("videos-cache/library.idx"), O_WRONLY);
+	const uint32_t version = 2;
+	CHECK(pwrite(fd, &version, 4, offsetof(struct mdx_header, version)) == 4);
+	close(fd);
+	md = open_root(&p, "videos", 100);
+	CHECK(songs(md) == 0);
+	CHECK(scan(md) == MEDIAD_EOK && songs(md) == 2 && md->stats.looked == 4);
 	mediad_destroy(md);
 }
 
@@ -1678,6 +1741,7 @@ int main(int argc, char **argv) {
 	test_bad_songs();
 	test_song_gone();
 	test_song_read_error();
+	test_videos();
 	test_zone();
 	test_queue_waits();
 	test_save_position();

@@ -40,7 +40,7 @@ Endpoint `BUS_EP_AUDIOD`; messages `struct audiod_msg` (`include/audiod/audiod.h
 | `AUDIOD_REQ_VOLUME` | 0x0407 | level 0-20, or a step up or down (the volume keys); with `call` set, the calls' own level, 1 to the status's `call_levels` (5; 4 on SGOLD) |
 | `AUDIOD_REQ_EQ` | 0x0408 | preset, or `custom` and five gains of ±12 dB |
 | `AUDIOD_REQ_BEEP` | 0x0409 | key, confirm, error, warning |
-| `AUDIOD_REQ_STATUS` | 0x040A | replies `struct audiod_status` |
+| `AUDIOD_REQ_STATUS` | 0x040A | replies `struct audiod_status`; `AUDIOD_FLAG_BUSY` while OPEN and PLAY get -EBUSY (a call, a capture without the media mix, a ringtone that repeats for ever) |
 | `AUDIOD_REQ_FOCUS` | 0x040B | player, beeps; `AUDIOD_FOCUS_CALL` is refused with -ENOTSUP |
 | `AUDIOD_REQ_OPTIONS` | 0x040C | pause on headset unplug (default on) |
 | `AUDIOD_REQ_TONE` | 0x040D | one tone: Hz, ms and a beep's level (`AUDIOD_TONE()`; Java's tones) |

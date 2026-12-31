@@ -15,6 +15,7 @@ struct fw89_screenrec_stats {
 	uint32_t ms, pictures;
 	uint64_t bytes;
 };
+/* -EBUSY: the microphone is in use; -EALREADY: the camera films. */
 int fw89_screenrec_start(const struct fw89_screenrec_config *config, int fd);
 int fw89_screenrec_update(const uint16_t *pixels, bool paused, struct fw89_screenrec_stats *stats,
         const struct fw89_key *key);
