@@ -279,6 +279,9 @@ def walk(phone, update, queries):
         key('down', '-detail+sheet')
     shot('method')
     at = key('center', '-detail+progress')
+    # No key but Cancel and END acts on the screen under a transfer.
+    for button in ('center', 'soft_left', 'left'):
+        key(button, '-detail+progress')
     progress(phone, 'downloading', update)
     wait('-detail+dialog', at)
     shot('confirm')

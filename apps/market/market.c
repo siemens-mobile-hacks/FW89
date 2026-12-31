@@ -67,6 +67,8 @@ struct market {
 	struct catalog_item *item;
 	struct catalog_item local_item;
 	struct fw89_store_package *packages, *local;
+	int npackages;
+	fw89_timer *job_wait; /* the list is built again after a store job */
 	struct app_row rows[PAGE];
 	unsigned count, total;
 	bool installed, reveal, removing_users;
@@ -148,8 +150,10 @@ static void clear_pages(struct market_page **pages) {
 
 static void clear_list(struct market *m) {
 	clear_pages(&m->pages);
-	free(m->packages);
-	m->packages = NULL;
+	if (!fw89_store_running()) {
+		free(m->packages);
+		m->packages = NULL;
+	}
 	m->item = NULL;
 	m->local = NULL;
 }
@@ -219,6 +223,17 @@ static void leave(fw89_screen *s) {
 
 static void first_row(fw89_screen *s);
 
+/* A store job refuses every question about the packages: meanwhile they are those of the last
+ * list, if there was one. *OUT may be m->packages itself. */
+static int local_packages(struct market *m, struct fw89_store_package **out) {
+	if (fw89_store_running() && m->packages) {
+		if (out)
+			*out = m->packages;
+		return m->npackages;
+	}
+	return fw89_store_packages(out);
+}
+
 static struct fw89_store_package *lookup(
         struct fw89_store_package *packages, int count, const char *name) {
 	for (int j = 0; j < count; j++)
@@ -252,13 +267,14 @@ static void receive(struct market *m, char *body, size_t len) {
 			return;
 		}
 		struct fw89_store_package *packages = NULL;
-		int n = fw89_store_packages(&packages);
+		int n = local_packages(m, &packages);
 		for (unsigned i = 0; i < p->catalog.count; i++) {
 			bool local = lookup(packages, n, p->catalog.items[i].file.name) != NULL;
 			if (local == m->wanted_installed)
 				m->matched++;
 		}
-		free(packages);
+		if (packages != m->packages)
+			free(packages);
 		if (m->matched < m->wanted_page * PAGE && (!m->wanted_installed || n > 0)) {
 			browse(m, m->list ? m->list : m->home, m->pending + 1, m->requested);
 			return;
@@ -415,6 +431,14 @@ static void failed(int err) {
 	                                                     : "market.failed"));
 }
 
+/* One request at a time: a second one would take the first one's answer, or its download. */
+static bool busy(const struct market *m) {
+	if (!m->request)
+		return false;
+	failed(-EBUSY);
+	return true;
+}
+
 static void start(struct market *m, fw89_screen *s, const char *path, unsigned size);
 static void drop_leftover(const char *name);
 
@@ -472,6 +496,8 @@ static void install_choice(fw89_screen *s, int choice) {
 	if (choice < 0)
 		return;
 	struct market *m = state(s);
+	if (busy(m))
+		return;
 	struct fw89_offer again;
 	int ret = fw89_release_check(m->release, m->mode, &again);
 	if (ret || again.bytes != m->offer.bytes || again.changes != m->offer.changes ||
@@ -557,9 +583,10 @@ static void evaluate(fw89_screen *s) {
 		fw89_toast(fw89_tr("market.up_to_date"), FW89_ICON_CHECK);
 		return;
 	}
-	char message[768];
-	snprintf(message, sizeof(message), "%s%s%u KiB\n%s %u\n%s%s%s%s", note, *note ? "\n" : "",
-	        (m->offer.bytes + 1023) / 1024, fw89_tr("market.components"), m->offer.changes,
+	char message[768], size[24];
+	fw89_format_size(size, sizeof(size), m->offer.bytes);
+	snprintf(message, sizeof(message), "%s%s%s\n%s %u\n%s%s%s%s", note, *note ? "\n" : "",
+	        size, fw89_tr("market.components"), m->offer.changes,
 	        m->offer.removed[0] ? fw89_tr("market.removing") : "", m->offer.removed,
 	        m->offer.removed[0] ? "\n" : "",
 	        fw89_tr(m->offer.core_bytes ? "market.restart" : "market.closing"));
@@ -591,6 +618,8 @@ static void offer_release(fw89_screen *s, char *body, size_t len) {
 static void check_release(fw89_screen *s, unsigned mode, const char *feed) {
 	struct market *m = state(s);
 	char digest[65], path[128];
+	if (busy(m))
+		return;
 	m->mode = mode;
 	snprintf(m->feed, sizeof(m->feed), "%s", feed);
 	m->continuing = mode != FW89_UPDATE_CORE && fw89_release_pending(digest, m->feed, &m->mode);
@@ -647,6 +676,8 @@ static void tick(void *ctx) {
 	m->timer = NULL;
 	m->owner = NULL;
 	fw89_progress_close(s);
+	const bool lost = err == -ECONNRESET || err == -EPIPE || err == -ECONNABORTED ||
+	                  err == -ENOTCONN || res.incomplete || (!err && !res.status && !res.len);
 	if (!err && (res.status != 200 || res.incomplete || res.truncated ||
 	                    (!res.gzip && res.content_length && res.content_length != res.len)))
 		err = -EIO;
@@ -658,10 +689,16 @@ static void tick(void *ctx) {
 		m->download = NULL;
 	}
 	if (err) {
+		struct fw89_status st;
+		fw89_status_get(&st);
+		const bool no_card = !strncmp(m->path, FW89_DIR_CARD "/", sizeof(FW89_DIR_CARD)) &&
+		                     st.card != FW89_CARD_MOUNTED;
 		clear_pages(&m->loading);
 		free(res.body);
 		m->path[0] = 0;
-		if (res.status && res.status != 200) {
+		if (no_card)
+			fw89_error(fw89_tr("files.err_removed"));
+		else if (res.status && res.status != 200) {
 			char message[96];
 			snprintf(message, sizeof(message), "%s (HTTP %d)",
 			        fw89_tr(m->action == UPLOAD ? "market.upload_failed" : "market.failed"),
@@ -687,6 +724,8 @@ static void tick(void *ctx) {
 			fw89_error(fw89_tr("market.upload_failed"));
 		else if (res.truncated)
 			fw89_error(fw89_tr("market.too_large"));
+		else if (lost)
+			fw89_error(fw89_tr("market.lost"));
 		else
 			failed(err);
 		load_shots(m);
@@ -745,6 +784,8 @@ static void start(struct market *m, fw89_screen *s, const char *path, unsigned s
 
 static void browse(struct market *m, fw89_screen *s, unsigned page, const char *query) {
 	char path[MARKET_REQUEST_MAX];
+	if (busy(m))
+		return;
 	if (page == 1) {
 		clear_pages(&m->loading);
 		m->extending = false;
@@ -786,7 +827,10 @@ static void drop_leftover(const char *name) {
 
 static void transfer(fw89_screen *s, enum action action, unsigned shot) {
 	struct market *m = state(s);
+	if (busy(m))
+		return;
 	struct catalog_file *f = m->bundle ? &m->item->bundle : &m->item->file;
+	m->path[0] = 0;
 	m->action = action;
 	m->firmware = m->channel >= 0 && !m->bundle;
 	const char *name = m->firmware ? STORE_UPDATE : STORE_PACKAGE;
@@ -1000,6 +1044,8 @@ static bool detail_key(fw89_screen *s, const struct fw89_key *k) {
 	struct market *m = state(s);
 	if (k->type != FW89_KEY_PRESS)
 		return false;
+	if (m->owner == s) /* its progress is open: only Cancel and END */
+		return true;
 	unsigned n = m->gallery.count;
 	if (n && (k->role == FW89_ROLE_LEFT || k->role == FW89_ROLE_RIGHT)) {
 		m->gallery.selected = (m->gallery.selected + (k->role == FW89_ROLE_RIGHT ? 1 : n - 1)) % n;
@@ -1145,13 +1191,33 @@ static void list_row(fw89_screen *s, unsigned n, struct fw89_row *r) {
 		r->tail = FW89_TAIL_UPDATE;
 }
 
+static void job_over(void *ctx) {
+	struct market *m = ctx;
+	if (fw89_store_running())
+		return;
+	fw89_timer_stop(m->job_wait);
+	m->job_wait = NULL;
+	if (m->list)
+		fw89_screen_rebuild(m->list);
+}
+
 static void list_build(fw89_screen *s) {
 	struct market *m = state(s);
 	int n = 0;
+	bool unknown = false;
 	if (m->channel < 0) {
-		free(m->packages);
-		m->packages = NULL;
-		n = fw89_store_packages(&m->packages);
+		struct fw89_store_package *packages = NULL;
+		n = local_packages(m, &packages);
+		if (packages != m->packages) {
+			free(m->packages);
+			m->packages = packages;
+		}
+		m->npackages = n > 0 ? n : 0;
+		if (fw89_store_running()) {
+			unknown = !m->packages;
+			if (!m->job_wait)
+				m->job_wait = fw89_timer_start(m->app, 300, true, job_over, m);
+		}
 		fw89_title_tabs(s, fw89_tr("market.available"), fw89_tr("market.installed"), m->installed);
 		if (*m->query)
 			fw89_list_path(s, m->query);
@@ -1170,7 +1236,8 @@ static void list_build(fw89_screen *s) {
 	else
 		fw89_empty(s,
 		        m->channel < 0 && *m->query ? FW89_ICON_MAGNIFYING_GLASS_MINUS : FW89_ICON_GLOBE,
-		        fw89_tr(m->channel >= 0              ? "market.no_channels"
+		        fw89_tr(unknown && m->installed      ? "store.busy"
+		                : m->channel >= 0            ? "market.no_channels"
 		                : m->installed && !*m->query ? "market.no_apps"
 		                                             : "market.empty"),
 		        NULL);
@@ -1191,7 +1258,7 @@ static void extend(fw89_screen *s, bool installed, unsigned page) {
 	m->wanted_installed = installed;
 	m->wanted_page = page;
 	m->matched = 0;
-	int n = fw89_store_packages(NULL);
+	int n = local_packages(m, NULL);
 	if (installed == m->installed)
 		m->matched = m->total;
 	else if (n)
@@ -1243,7 +1310,7 @@ static bool list_key(fw89_screen *s, const struct fw89_key *k) {
 		return true;
 	}
 	if (k->role == FW89_ROLE_LEFT || k->role == FW89_ROLE_RIGHT) {
-		if (m->next_page && fw89_store_packages(NULL) > 0) {
+		if (m->next_page && local_packages(m, NULL) > 0) {
 			extend(s, !m->installed, 1);
 			return true;
 		}
@@ -1392,6 +1459,10 @@ static void search(void *ctx) {
 
 static bool search_done(fw89_screen *s, const char *text, const char **why) {
 	struct market *m = state(s);
+	if (m->request) {
+		*why = fw89_tr("market.busy");
+		return false;
+	}
 	m->timer = fw89_timer_start(m->app, 1, false, search, m);
 	if (!m->timer) {
 		*why = fw89_tr("ui.no_memory");
@@ -1453,8 +1524,9 @@ static const struct fw89_screen_def settings = {
         .id = "market-settings", .build = settings_build, .activate = settings_select};
 
 static void upload_confirmed(fw89_screen *s, bool yes) {
-	if (yes) {
-		struct market *m = state(s);
+	struct market *m = state(s);
+	if (yes && !busy(m)) {
+		m->path[0] = 0;
 		m->action = UPLOAD;
 		start(m, s, LOGS_PATH, 0);
 	}
@@ -1556,6 +1628,8 @@ static void destroy(fw89_app *app) {
 	stop_background(m);
 	fw89_release_free(m->release);
 	clear_list(m);
+	free(m->packages);
+	fw89_timer_stop(m->job_wait);
 	if (m->preview[0])
 		unlink(m->preview);
 	free(m);

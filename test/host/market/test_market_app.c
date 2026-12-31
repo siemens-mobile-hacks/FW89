@@ -1,0 +1,576 @@
+/* SPDX-License-Identifier: MIT */
+/*
+ * The Store's transfers (apps/market/market.c, included, over the real sdk/src/download.c): keys
+ * under a transfer's progress, a second transfer, cancelling, why one failed, and its list while a
+ * store job runs. The fetches end when the test says so.
+ *
+ *   test_market_app
+ */
+#include "sdk_stand_in.h"
+
+#include <fw89/fs.h>
+#include <sys/stat.h>
+#undef FW89_DIR_CARD
+#undef FW89_DIR_DATA
+#define FW89_DIR_CARD "card"
+#define FW89_DIR_DATA "data"
+
+static bool progress_open, card_there = true;
+static void (*progress_cancelled)(fw89_screen *s);
+void fw89_progress_show(
+        fw89_screen *s, uint16_t icon, const char *title, void (*cancelled)(fw89_screen *s)) {
+	(void)s;
+	(void)icon;
+	(void)title;
+	progress_open = true;
+	progress_cancelled = cancelled;
+}
+void fw89_progress_update(
+        fw89_screen *s, const char *item, const char *counts, unsigned percent, const char *bytes) {
+	(void)s;
+	(void)item;
+	(void)counts;
+	(void)percent;
+	(void)bytes;
+}
+void fw89_progress_close(fw89_screen *s) {
+	(void)s;
+	progress_open = false;
+}
+
+static struct fw89_dialog asked;
+static char asked_text[800];
+void fw89_dialog_show(fw89_screen *s, const struct fw89_dialog *d) {
+	(void)s;
+	asked = *d;
+	snprintf(asked_text, sizeof(asked_text), "%s", d->text ? d->text : "");
+}
+
+void fw89_status_get(struct fw89_status *out) {
+	memset(out, 0, sizeof(*out));
+	out->card = card_there ? FW89_CARD_MOUNTED : FW89_CARD_NONE;
+}
+bool fw89_fs_space(const char *dir, uint64_t *avail, uint64_t *total, uint64_t *unit) {
+	(void)dir;
+	(void)unit;
+	*avail = *total = 1 << 20;
+	return true;
+}
+
+#include "../../../sdk/src/download.c"
+#undef start
+#define start  market_start
+#define begin  market_begin
+#define active market_active
+#include "../../../apps/market/market.c"
+
+/* --- The fetch client ------------------------------------------------------------------------- */
+
+struct fetch {
+	struct fetch_sink sink;
+	struct fetch_progress p;
+	struct fetch_result res;
+};
+static fetch *last;
+static unsigned fetches;
+
+fetch *fetch_stream(const struct url *u, int prio, int *err, const struct fetch_sink *sink) {
+	(void)u;
+	(void)prio;
+	*err = 0;
+	last = calloc(1, sizeof(*last));
+	if (!last)
+		abort();
+	if (sink)
+		last->sink = *sink;
+	fetches++;
+	return last;
+}
+fetch *fetch_start(const struct url *u, int prio, int *err) {
+	return fetch_stream(u, prio, err, NULL);
+}
+fetch *fetch_transform(
+        const struct url *u, int prio, int *err, int (*transform)(struct fetch_result *)) {
+	(void)transform;
+	return fetch_stream(u, prio, err, NULL);
+}
+fetch *fetch_upload_logs(const struct url *u, int prio, int *err) {
+	return fetch_stream(u, prio, err, NULL);
+}
+void fetch_get(fetch *f, struct fetch_progress *out) {
+	*out = f->p;
+}
+void fetch_drop(fetch *f) {
+	if (f->sink.discard)
+		f->sink.discard(f->sink.ctx);
+	free(f);
+}
+int fetch_finish(fetch *f, struct fetch_result *res) {
+	*res = f->res;
+	free(f);
+	return res->err;
+}
+
+static void ends(int err, const char *data) {
+	last->res.err = err;
+	last->res.status = 200;
+	if (data && !err) {
+		CHECK(!last->sink.write(last->sink.ctx, data, strlen(data)));
+		last->res.len = strlen(data);
+	}
+	last->p.finished = true;
+	last_error[0] = 0;
+	fire_timers();
+}
+
+/* --- What else the Store asks for ------------------------------------------------------------- */
+
+static bool job;
+static int npackages = 1, asks;
+bool fw89_store_running(void) {
+	return job;
+}
+int fw89_store_packages(struct fw89_store_package **out) {
+	asks++;
+	if (out)
+		*out = NULL;
+	if (job || !npackages)
+		return 0;
+	if (out) {
+		*out = calloc((size_t)npackages, sizeof(**out));
+		if (!*out)
+			abort();
+		for (int i = 0; i < npackages; i++)
+			snprintf((*out)[i].name, sizeof((*out)[i].name), "local%d", i);
+	}
+	return npackages;
+}
+bool fw89_store_available(void) {
+	return true;
+}
+unsigned fw89_store_close_note(char *text, size_t len) {
+	snprintf(text, len, "note");
+	return 0;
+}
+int fw89_store_run(fw89_screen *s, int kind, const char *arg,
+        void (*done)(fw89_screen *s, int ret, const char *why)) {
+	(void)s;
+	(void)kind;
+	(void)arg;
+	(void)done;
+	return -EBUSY;
+}
+static unsigned installs;
+int fw89_store_install_ram(fw89_screen *s, const struct fw89_download_buffer *ram,
+        const char *title, bool upgrade, void (*done)(fw89_screen *, int, const char *)) {
+	(void)s;
+	(void)title;
+	(void)upgrade;
+	(void)done;
+	CHECK(ram->size == 3 && !memcmp(ram->data, "abc", 3));
+	free(ram->data);
+	installs++;
+	return 0;
+}
+int fw89_store_install_temporary(fw89_screen *s, const char *path, bool upgrade,
+        void (*done)(fw89_screen *, int, const char *)) {
+	(void)s;
+	(void)path;
+	(void)upgrade;
+	(void)done;
+	return -EBUSY;
+}
+unsigned fw89_store_uninstall_text(const char *what, char *text, size_t len) {
+	(void)what;
+	snprintf(text, len, "text");
+	return 0;
+}
+const char *fw89_store_titled(
+        const char *title, const char *name, const char *said, char *buf, size_t len) {
+	(void)title;
+	(void)name;
+	(void)said;
+	(void)len;
+	return buf;
+}
+void fw89_format_size(char *buf, size_t len, uint64_t bytes) {
+	snprintf(buf, len, "<%llu>", (unsigned long long)bytes);
+}
+void fw89_folder_display(char *buf, size_t len, const char *path) {
+	snprintf(buf, len, "%s", path);
+}
+void fw89_device_info(struct fw89_device *d) {
+	memset(d, 0, sizeof(*d));
+	strcpy(d->model, "EL71");
+	strcpy(d->commit, "0000000");
+}
+int fw89_ui_size(int what) {
+	return what == FW89_SIZE_SCREEN_W ? 240 : 10;
+}
+int fw89_text_width(int style, const char *text, size_t n) {
+	(void)style;
+	(void)text;
+	return (int)n;
+}
+const char *fw89_lang(void) {
+	return "en";
+}
+unsigned fw89_api_version(void) {
+	return 0;
+}
+int fw89_app_start(const char *id, const char *arg) {
+	(void)id;
+	(void)arg;
+	return 0;
+}
+void fw89_textview(fw89_screen *s, const char *text) {
+	(void)s;
+	(void)text;
+}
+void fw89_textview_gallery(fw89_screen *s, const struct fw89_gallery *gallery, bool reveal) {
+	(void)s;
+	(void)gallery;
+	(void)reveal;
+}
+void fw89_title_tabs(fw89_screen *s, const char *left, const char *right, bool second) {
+	(void)s;
+	(void)left;
+	(void)right;
+	(void)second;
+}
+void fw89_title_pill(fw89_screen *s, const char *text) {
+	(void)s;
+	(void)text;
+}
+void fw89_list_path(fw89_screen *s, const char *path) {
+	(void)s;
+	(void)path;
+}
+void fw89_list_set_focus(fw89_screen *s, unsigned index) {
+	(void)s;
+	(void)index;
+}
+void fw89_market_search(fw89_app *app, const struct fw89_editor_def *def) {
+	(void)app;
+	(void)def;
+}
+fw89_screen *fw89_editor_push(fw89_app *app, const struct fw89_editor_def *def, void *ctx) {
+	(void)app;
+	(void)def;
+	(void)ctx;
+	return NULL;
+}
+fw89_settings *fw89_settings_open(const struct fw89_settings_def *def) {
+	(void)def;
+	return NULL;
+}
+void fw89_settings_close(fw89_settings *st) {
+	(void)st;
+}
+size_t fw89_settings_get_str(fw89_settings *st, uint16_t id, char *buf, size_t len) {
+	(void)st;
+	(void)id;
+	(void)buf;
+	(void)len;
+	return 0;
+}
+int fw89_settings_set_str(fw89_settings *st, uint16_t id, const char *value) {
+	(void)st;
+	(void)id;
+	(void)value;
+	return -EIO;
+}
+int fw89_picture_open_mem(const void *data, size_t len, const struct fw89_picture_opts *opts,
+        struct fw89_picture **out) {
+	(void)data;
+	(void)len;
+	(void)opts;
+	(void)out;
+	return -EINVAL;
+}
+void fw89_picture_close(struct fw89_picture *p) {
+	(void)p;
+}
+int fw89_update_read(const char *path, struct fw89_update_info *info, const char **why) {
+	(void)path;
+	(void)info;
+	*why = "";
+	return -EIO;
+}
+int fw89_update_read_ram(const struct fw89_download_buffer *ram, struct fw89_update_info *info,
+        const char **why) {
+	(void)ram;
+	(void)info;
+	*why = "";
+	return -EIO;
+}
+int fw89_update_install(const char *path, const char **why) {
+	(void)path;
+	*why = "";
+	return -EIO;
+}
+int fw89_update_install_ram(const struct fw89_download_buffer *ram, const char **why) {
+	(void)ram;
+	*why = "";
+	return -EIO;
+}
+
+/* The catalog: two apps, of which "local0" is installed. */
+static struct catalog_item items[2];
+int fw89_catalog_read(struct catalog *out, char *data, size_t len, const char *platform,
+        const char *model, bool updates) {
+	(void)data;
+	(void)len;
+	(void)platform;
+	(void)model;
+	(void)updates;
+	*out = (struct catalog){.items = malloc(sizeof(items)), .count = 2, .total = 2};
+	if (!out->items)
+		abort();
+	memcpy(out->items, items, sizeof(items));
+	return 0;
+}
+int fw89_catalog_channels(char *data, size_t len, const char *model) {
+	(void)data;
+	(void)len;
+	(void)model;
+	return 0;
+}
+
+static struct fw89_offer offered;
+int fw89_release_open(struct fw89_release **out, char *json, size_t len, const struct url *endpoint,
+        const char *platform, const char *channel, const char *commit) {
+	(void)out;
+	(void)json;
+	(void)len;
+	(void)endpoint;
+	(void)platform;
+	(void)channel;
+	(void)commit;
+	return -EIO;
+}
+int fw89_release_check(struct fw89_release *r, unsigned mode, struct fw89_offer *out) {
+	(void)r;
+	(void)mode;
+	*out = offered;
+	return 0;
+}
+int fw89_release_prepare(struct fw89_release *r, bool disk, bool card, bool *on_card) {
+	(void)r;
+	(void)disk;
+	(void)card;
+	(void)on_card;
+	return -EIO;
+}
+const char *fw89_release_exports(const struct fw89_release *r) {
+	(void)r;
+	return "";
+}
+int fw89_release_load_exports(struct fw89_release *r, char *json, size_t len) {
+	(void)r;
+	(void)json;
+	(void)len;
+	return -EIO;
+}
+void fw89_release_free(struct fw89_release *r) {
+	(void)r;
+}
+int fw89_release_run(fw89_screen *s, struct fw89_release *update,
+        void (*done)(fw89_screen *, int, const char *)) {
+	(void)s;
+	(void)update;
+	(void)done;
+	return -EIO;
+}
+bool fw89_release_enabled(void) {
+	return true;
+}
+bool fw89_release_pending(char digest[65], char channel[8], unsigned *mode) {
+	(void)digest;
+	(void)channel;
+	(void)mode;
+	return false;
+}
+int fw89_release_cached(char **body, size_t *len) {
+	(void)body;
+	(void)len;
+	return -ENOENT;
+}
+int fw89_release_cancel(void) {
+	return 0;
+}
+void fw89_release_schedule(void) {
+}
+
+/* --- The tests -------------------------------------------------------------------------------- */
+
+#define SHA "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+
+static struct market *m;
+
+static void press(enum fw89_role role) {
+	the_app.top->def->key(the_app.top, &(struct fw89_key){.type = FW89_KEY_PRESS, .role = role});
+}
+
+static void open_store(void) {
+	CHECK(!fw89_app_market.create(&the_app));
+	m = fw89_app_data(&the_app);
+	the_app.top->def->activate(the_app.top, 0);
+	ends(0, NULL);
+}
+
+static void open_details(void) {
+	open_store();
+	CHECK(the_app.top == m->list && m->count == 1);
+	m->list->def->activate(m->list, 0);
+	CHECK(the_app.top == m->details);
+}
+
+static void close_store(void) {
+	while (the_app.top)
+		fw89_screen_pop(the_app.top);
+	fw89_app_market.destroy(&the_app);
+	for (unsigned i = 0; i < sizeof(timers) / sizeof(timers[0]); i++)
+		fw89_timer_stop(timers[i]); /* the app manager stops a closed app's */
+}
+
+static void choose(int index) {
+	press(FW89_ROLE_CENTER);
+	CHECK(sheet_chosen);
+	if (sheet_chosen)
+		sheet_chosen(the_app.top, index);
+}
+
+static bool can_download(void) {
+	void *d = fw89_download_begin_ram(false, 3, SHA);
+	if (d)
+		fw89_download_abort(d);
+	return d != NULL;
+}
+
+/* Keys under the progress do nothing, and a second transfer can't take the first one's place. */
+static void test_busy(void) {
+	open_details();
+	choose(0);
+	CHECK(progress_open && m->request && !can_download());
+	void *download = m->download;
+	sheet_chosen = NULL;
+	press(FW89_ROLE_CENTER);
+	press(FW89_ROLE_SOFT_LEFT);
+	press(FW89_ROLE_LEFT);
+	CHECK(!sheet_chosen);
+	unsigned before = fetches;
+	last_error[0] = 0;
+	transfer(m->details, INSTALL, 0);
+	CHECK(!strcmp(last_error, "market.busy"));
+	last_error[0] = 0;
+	browse(m, m->details, 1, "");
+	CHECK(!strcmp(last_error, "market.busy") && fetches == before);
+	CHECK(m->download == download && m->action == INSTALL_RAM);
+	asked.done = NULL;
+	ends(0, "abc");
+	CHECK(!progress_open && asked.done && !m->request && !m->download);
+	installs = 0;
+	if (asked.done)
+		asked.done(the_app.top, true);
+	CHECK(installs == 1 && can_download());
+	close_store();
+}
+
+static void test_cancel(void) {
+	open_details();
+	for (int action = 0; action < 3; action++) {
+		choose(action);
+		CHECK(progress_open && m->request);
+		progress_open = false;
+		progress_cancelled(the_app.top);
+		CHECK(!m->request && !m->download && can_download());
+	}
+	choose(0);
+	CHECK(m->request);
+	close_store(); /* in the middle */
+	CHECK(can_download());
+}
+
+static void test_why(void) {
+	open_details();
+	choose(1);
+	ends(-ECONNRESET, NULL);
+	CHECK(!strcmp(last_error, "market.lost"));
+	choose(1);
+	ends(-EIO, NULL);
+	CHECK(!strcmp(last_error, "market.failed"));
+	choose(1);
+	card_there = false;
+	ends(-EIO, NULL);
+	CHECK(!strcmp(last_error, "files.err_removed"));
+	/* The file isn't on the card: the card isn't why. */
+	choose(0);
+	ends(-ECONNRESET, NULL);
+	CHECK(!strcmp(last_error, "market.lost"));
+	choose(1);
+	ends(-ETIMEDOUT, NULL);
+	CHECK(!strcmp(last_error, "market.timeout"));
+	card_there = true;
+	CHECK(can_download());
+	close_store();
+}
+
+/* A job refuses to list the packages: what was listed stays until it has ended. */
+static void test_job(void) {
+	open_store();
+	job = true;
+	press(FW89_ROLE_RIGHT);
+	CHECK(m->installed && m->count == 1 && !m->list->empty);
+	npackages = 0;
+	job = false;
+	fire_timers();
+	CHECK(!m->count && m->list->empty && !strcmp(empty_line, "market.no_apps"));
+	npackages = 1;
+	close_store();
+
+	job = true; /* from the start: nothing is known, and it says so */
+	open_store();
+	press(FW89_ROLE_RIGHT);
+	CHECK(m->list->empty && !strcmp(empty_line, "store.busy"));
+	fire_timers();
+	CHECK(!strcmp(empty_line, "store.busy"));
+	job = false;
+	fire_timers();
+	CHECK(m->count == 1 && !m->list->empty && !m->job_wait);
+	close_store();
+}
+
+static void test_size(void) {
+	open_store();
+	offered = (struct fw89_offer){.bytes = 3246080, .changes = 1};
+	evaluate(m->home);
+	CHECK(strstr(asked_text, "<3246080>") && !strstr(asked_text, "KiB"));
+	close_store();
+}
+
+int main(void) {
+	char root[] = "test-market-XXXXXX";
+	if (!mkdtemp(root) || chdir(root) || mkdir("card", 0700) || mkdir("data", 0700))
+		return 2;
+	for (int i = 0; i < 2; i++)
+		items[i].file = (struct catalog_file){.name = i ? "remote" : "local0",
+		        .version = "1.0",
+		        .title = "App",
+		        .url = "/files/" SHA ".pkg89",
+		        .sha256 = SHA,
+		        .size = 3};
+	for (int i = 0; i < 2; i++)
+		items[i].description = items[i].release = "";
+	test_busy();
+	test_cancel();
+	test_why();
+	test_job();
+	test_size();
+	if (rmdir("card/Downloads") || rmdir("card") || (rmdir("data/Downloads") && errno != ENOENT) ||
+	        rmdir("data") || chdir("..") || rmdir(root)) {
+		perror("left behind");
+		failures++;
+	}
+	return failures != 0;
+}

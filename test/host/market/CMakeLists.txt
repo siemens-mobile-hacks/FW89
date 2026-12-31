@@ -96,3 +96,15 @@ target_link_options(test_release PRIVATE ${MARKET_SANITIZE})
 target_link_libraries(test_release PRIVATE fw89_text fw89_miniz fw89_mbedtls fw89_safefile Threads::Threads)
 add_test(NAME apps.test_release COMMAND "${FW89_PYTHON}" "${CMAKE_CURRENT_SOURCE_DIR}/test_release.py"
     $<TARGET_FILE:test_release>)
+
+# The Store itself (market.c and download.c, included) without the UI.
+add_executable(test_market_app test_market_app.c "${FW89_ROOT}/apps/market/url.c"
+	"${FW89_ROOT}/apps/market/endpoint.c")
+set_target_properties(test_market_app PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
+target_include_directories(test_market_app PRIVATE "${FW89_ROOT}/test/host/apps" "${FW89_ROOT}/apps/market"
+	"${FW89_ROOT}/sdk/include" "${FW89_ROOT}/platform/include")
+target_compile_definitions(test_market_app PRIVATE _POSIX_C_SOURCE=200809L _DEFAULT_SOURCE)
+target_compile_options(test_market_app PRIVATE -g -O1 -Wall -Wextra -Werror ${MARKET_SANITIZE})
+target_link_options(test_market_app PRIVATE ${MARKET_SANITIZE})
+target_link_libraries(test_market_app PRIVATE fw89_mbedtls)
+add_test(NAME apps.test_market_app COMMAND test_market_app)

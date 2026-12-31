@@ -704,14 +704,6 @@ static void tag_names(uint16_t t, char *buf, size_t len) {
 		snprintf(buf, len, "%s", fw89_tr("music.none"));
 }
 
-static void size_text(uint32_t bytes, char *buf, size_t len) {
-	if (bytes >= 1024 * 1024)
-		snprintf(buf, len, "%u.%u MB", (unsigned)(bytes / (1024 * 1024)),
-		        (unsigned)(bytes % (1024 * 1024) * 10 / (1024 * 1024)));
-	else
-		snprintf(buf, len, "%u KB", (unsigned)((bytes + 1023) / 1024));
-}
-
 /* A copy: the song's id is another song's once the library changes. */
 struct song_info {
 	struct fw89_song song;
@@ -766,7 +758,7 @@ static void info_row(fw89_screen *s, unsigned i, struct fw89_row *r) {
 			snprintf(row_sub, sizeof(row_sub), "%s", in->path);
 			break;
 		default:
-			size_text(song.size, row_sub, sizeof(row_sub));
+			fw89_format_size(row_sub, sizeof(row_sub), song.size);
 			break;
 	}
 }

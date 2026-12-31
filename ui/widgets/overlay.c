@@ -532,8 +532,9 @@ static bool progress_key(fw89_screen *s, const struct fw89_key *k) {
 			cancelled(s);
 		return true;
 	}
-	/* The screen's own key function still sees the keys (the demo advances by hand). */
-	if (s->def->key)
+	/* The screen's own key function still sees the keys: Pictures goes on to the next picture
+	   while one opens. Under a store job's progress there is nothing to do but hide it. */
+	if (s->def->key && s->progress.cancelled != sdk_store_screen_closed)
 		s->def->key(s, k);
 	return true;
 }

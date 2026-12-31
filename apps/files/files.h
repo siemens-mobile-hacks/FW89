@@ -167,6 +167,7 @@ struct files {
 	bool confirmed_dir;
 	struct files_op op; /* op.op is NULL when nothing runs */
 	fw89_timer *rescan;
+	fw89_timer *store_wait; /* the packages are read again after a store job */
 	unsigned rescan_tries;
 	struct files_edit edit;
 	char dialog_path[FOP_PATH_MAX]; /* target of the install, uninstall or delete question */

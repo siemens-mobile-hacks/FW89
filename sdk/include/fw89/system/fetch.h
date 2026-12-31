@@ -77,7 +77,7 @@ void fetch_drop(fetch *f);
 int fetch_finish(fetch *f, struct fetch_result *res);
 
 /* Stream a fixed-length HTTP 200 body instead of buffering a page. The worker calls write;
-   discard runs if the caller drops the fetch. Otherwise the caller owns ctx after finish. */
+   fetch_drop runs discard before it returns. Otherwise the caller owns ctx after finish. */
 struct fetch_sink {
 	void *ctx;
 	int (*write)(void *ctx, const char *data, size_t len);

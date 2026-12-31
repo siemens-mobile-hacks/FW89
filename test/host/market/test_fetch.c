@@ -312,6 +312,19 @@ static int stream_check(void *ctx, const char *data, size_t len) {
 	return 0;
 }
 
+static int discarded;
+static void stream_discard(void *ctx) {
+	(void)ctx;
+	discarded++;
+}
+
+static int stream_discarded(void *ctx, const char *data, size_t len) {
+	(void)ctx;
+	(void)data;
+	(void)len;
+	return 0;
+}
+
 static void test_stream(unsigned port) {
 	struct url u;
 	char url[80];
@@ -329,6 +342,30 @@ static void test_stream(unsigned port) {
 	f = fetch_stream(&u, 0, &err, &sink);
 	CHECK(f && fetch_finish(f, &result) == -EBADMSG);
 	CHECK(bytes == 81920);
+
+	/* Dropped, the sink is the caller's again at once: no write after discard. */
+	bytes = 0;
+	discarded = 0;
+	sink.size--;
+	sink.discard = stream_discard;
+	for (int i = 0; i < 20; i++) {
+		f = fetch_stream(&u, 0, &err, &sink);
+		CHECK(f);
+		usleep((useconds_t)i * 200);
+		fetch_drop(f);
+		CHECK(discarded == i + 1);
+		bytes = SIZE_MAX; /* a write from now on doesn't match */
+		usleep(2000);
+		CHECK(bytes == SIZE_MAX);
+		bytes = 0;
+	}
+	usleep(500000); /* the threads end */
+
+	/* Closed by the server before the whole of it: the connection, not the file, is at fault. */
+	answer_for = A_SHORT;
+	sink = (struct fetch_sink){.ctx = &bytes, .write = stream_discarded, .size = 5000};
+	f = fetch_stream(&u, 0, &err, &sink);
+	CHECK(f && fetch_finish(f, &result) == -ECONNRESET);
 }
 
 static void test_answers(void) {

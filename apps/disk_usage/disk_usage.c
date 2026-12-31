@@ -464,6 +464,8 @@ static void option(fw89_screen *s, int i) {
 }
 
 static bool folder_key(fw89_screen *s, const struct fw89_key *k) {
+	if (g.deleting) /* its progress is open */
+		return true;
 	if (k->type != FW89_KEY_PRESS || k->role != FW89_ROLE_SOFT_LEFT)
 		return false;
 	const char *items[] = {fw89_tr("disk_usage.again"), fw89_tr("disk_usage.files"),
