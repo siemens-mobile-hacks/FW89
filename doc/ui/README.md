@@ -590,7 +590,9 @@ one. The walk is `test/ui/contacts.walk` (goldens `contacts-*`).
   import that would go over 1000 adds nothing, nor does one that is cancelled or whose card goes
   while the file is read. It runs in short steps, so calls and keys work meanwhile; files over 8 MiB
   are refused. **Export** writes `contacts-YYYYMMDD.vcf` to the
-  card, never over another file.
+  card, never over another file. Phones without a card slot have *Export to the phone* instead: the
+  file goes to the phone's own memory, where Import, Files and a PC find it. That needs 256 KiB more
+  than the file takes, else *The phone's memory is full.*
 - **Whose number:** `+7 916 …`, `8 916 …` and the last seven digits or more of a national number
   are the same number; two full international numbers must be equal; a number of fewer than seven
   digits is only itself; a sender that is a name, and service codes, are nobody's. When a shortened

@@ -573,6 +573,11 @@ foreach(board el71 s75)
 				--goldens "${CMAKE_CURRENT_SOURCE_DIR}/goldens/square")
 			list(APPEND square_tests ui.square_${walk}.s75)
 		endforeach()
+		add_test(NAME ui.contacts_no_slot.s75 COMMAND ${cname}
+			--walk "${FW89_ROOT}/test/ui/contacts-no-slot.walk"
+			--out "${CMAKE_CURRENT_BINARY_DIR}/contacts-no-slot" --prefix contacts-no-slot-
+			--goldens "${CMAKE_CURRENT_SOURCE_DIR}/goldens/square")
+		list(APPEND square_tests ui.contacts_no_slot.s75)
 		# The SL65 (130x130).
 		add_test(NAME ui.square_slider.s75 COMMAND ${sname} --walk "${FW89_ROOT}/test/ui/slider.walk"
 			--out "${CMAKE_CURRENT_BINARY_DIR}/shots-square-slider" --prefix slider-
