@@ -20,6 +20,8 @@ bool ui_reminder_take(int64_t after, int64_t at, int64_t missed);
 void ui_reminder_moved(int64_t seconds);
 /* When a snoozed one comes back, in seconds; -1 for none. */
 int64_t ui_reminder_snoozed(void);
+/* As ui_reminder_first(), or a snoozed one that comes back earlier. */
+int64_t ui_reminder_next(int64_t after);
 /* The day of an appointment as text, "Today" for the present one, and its time: -1 for none. */
 void ui_reminder_when(char *buf, size_t len, int32_t day, int minute);
 /* One waits to be shown now. */

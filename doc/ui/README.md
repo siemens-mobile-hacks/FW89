@@ -349,7 +349,8 @@ screen adds to the conventions above.
 (time and date), Player, Next alarm, Next reminder, Pinned note, Missed events or None.
 Choosing the other slot's widget swaps them. Both slots can be empty. The status bar
 always shows the time, even when Clock is selected. A locked keypad hides a pinned note.
-Missed events counts calls and organizer alerts waiting for acknowledgement.
+Missed events counts calls and organizer alerts waiting for acknowledgement. Next alarm and Next
+reminder count a snoozed one from when it comes back.
 
 ### Main menu
 
