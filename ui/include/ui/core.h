@@ -853,9 +853,11 @@ bool ui_sysmodal_under_call(void);
 void ui_layer_call(void);
 /* SIM PIN (ui/chrome/layer.c): the dialog comes up while the registration is PIN_REQUIRED and
  * goes when it stops; ui_pin_key takes its keys; ui_pin_result is the card's answer,
- * ui_puk_result its answer to a PUK. ui_pin_blocked: the SIM needs its PUK. */
+ * ui_puk_result its answer to a PUK. ui_pin_blocked: the SIM needs its PUK.
+ * ui_pin_wanted: the string key of what it needs before a call. */
 void ui_puk_result(uint8_t result, uint8_t tries);
 bool ui_pin_blocked(void);
+const char *ui_pin_wanted(void);
 void ui_pin_required(bool required);
 bool ui_pin_key(const struct fw89_key *k);
 void ui_pin_result(uint8_t result, uint8_t tries);

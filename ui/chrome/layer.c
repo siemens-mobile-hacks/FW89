@@ -166,6 +166,10 @@ bool ui_pin_blocked(void) {
 	return L.pin_tries == 0;
 }
 
+const char *ui_pin_wanted(void) {
+	return !ui_pin_blocked() ? "ui.simcode_pin_first" : L.puk_tries == 0 ? "ui.puk_dead" : "ui.puk_title";
+}
+
 static void pin_show(void) {
 	ui_layer_rebuild();
 	ui_changed();

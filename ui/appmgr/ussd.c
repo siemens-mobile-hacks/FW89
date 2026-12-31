@@ -33,9 +33,7 @@ static const char *failure(int error) {
 	case -ENETDOWN:
 	case -ENETUNREACH:
 	case -ENOTCONN:
-		if (ui_status.registration == FW89_REG_UNREGISTERED)
-			return ui_tr(ui_call_refusal(-ENETUNREACH));
-		return ui_tr("ui.call_no_network");
+		return ui_tr(ui_call_refusal(-ENETUNREACH));
 	case -EACCES:
 	case -EAGAIN:
 		return ui_tr(ui_call_refusal(error));

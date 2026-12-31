@@ -1256,7 +1256,7 @@ static void flash_message(void) {
 	if (fw89_sms_flash(&m) || m.id == shown)
 		return;
 	shown = m.id;
-	char name[64], text[sizeof(name) + sizeof(m.text) + 2];
+	char name[97], text[sizeof(name) + sizeof(m.text) + 2];
 	bool known = fw89_contact_find(m.number, name, sizeof(name), NULL) > 0;
 	snprintf(text, sizeof(text), "%s\n%s",
 	        known         ? name
@@ -1265,6 +1265,51 @@ static void flash_message(void) {
 	        m.text);
 	ui_power_lit();
 	ui_notice_replace(ui_tr("messages.flash"), text);
+	ui_ring_message();
+}
+
+static void messages_show(void) {
+	fw89_app_start("messages", NULL);
+}
+
+static void failure_read(void) {
+}
+
+/* The messages that were sent and whose end isn't known here. One is sent at a time, but the next
+ * can start before the event of the last one's end is handled, or be told first. */
+enum { SENDING = 4 };
+static uint32_t sending[SENDING];
+
+void sdk_ui_sms_queued(uint32_t id) {
+	static unsigned next;
+	for (unsigned i = 0; i < SENDING; i++)
+		if (sending[i] == id)
+			return;
+	sending[next++ % SENDING] = id;
+}
+
+/* A message that was sent and now has failed. One that failed before the phone started was never
+ * queued. */
+static void send_result(const struct fw89_sms *m) {
+	if (m->state == FW89_SMS_SENDING) {
+		sdk_ui_sms_queued(m->id);
+		return;
+	}
+	unsigned i = 0;
+	while (i < SENDING && sending[i] != m->id)
+		i++;
+	if (i == SENDING)
+		return;
+	sending[i] = 0;
+	const fw89_screen *front = ui_front();
+	bool listed = front->app && !strcmp(front->app->def->id, "messages") &&
+	              !strcmp(front->def->id, "messages") && !ui_call_shown;
+	if (m->state != FW89_SMS_FAILED || listed)
+		return;
+	char name[97];
+	bool known = fw89_contact_find(m->number, name, sizeof(name), NULL) > 0;
+	ui_notice_keep(ui_tr("messages.failed"), known ? name : m->number, ui_tr("calls.show"),
+	        messages_show, failure_read);
 	ui_ring_message();
 }
 
@@ -1328,9 +1373,11 @@ void ui_sdk_bus_in(const struct bus_msg *m) {
 			int err;
 			while (!(err = fw89_sms_get(i, &msg)) && msg.id > ev.u.sms.id)
 				i++;
+			if (!err && msg.id == ev.u.sms.id)
+				send_result(&msg);
 			if (!err && msg.id == ev.u.sms.id && msg.unread) {
 				ui_message_new(true);
-				char name[64], text[160];
+				char name[97], text[192];
 				bool known = fw89_contact_find(msg.number, name, sizeof(name), NULL) > 0 &&
 				             fw89_sms_named(msg.id) == 0;
 				/* A sender without a name in the contacts: the number, or the name it sent. */

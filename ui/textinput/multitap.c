@@ -408,3 +408,17 @@ bool mt_replace_range(struct mt *m, unsigned first, unsigned last, const char *t
 	mt_recase(m, false);
 	return true;
 }
+
+bool mt_space_at(struct mt *m, unsigned at, bool on) {
+	unsigned cur = m->cur;
+	uint8_t mode = m->mode;
+	int8_t pend = m->pend;
+	bool manual = m->manual;
+	if (at >= cur || !mt_replace_range(m, at, at + !on, on ? " " : ""))
+		return false;
+	m->cur = on ? cur + 1 : cur - 1;
+	m->mode = mode;
+	m->pend = pend;
+	m->manual = manual;
+	return true;
+}

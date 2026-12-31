@@ -111,5 +111,9 @@ extern const struct mt_symbol_table mt_symbols_240, mt_symbols_132;
 /* False for what the field refuses: FAT's forbidden characters, a newline in a single line. */
 bool mt_symbol_allowed(const struct mt *m, const char *sym);
 
+/* Puts a space at character at, before the cursor, or takes the one there away. A letter that is
+   still being chosen and the case stay as they are. */
+bool mt_space_at(struct mt *m, unsigned at, bool on);
+
 /* Replace a prose selection atomically. text is external UTF-8. */
 bool mt_replace_range(struct mt *m, unsigned first, unsigned last, const char *text);

@@ -542,6 +542,11 @@ static void go_idle(void) {
 		struct fw89_key end = {.type = FW89_KEY_PRESS, .role = FW89_ROLE_END};
 		ui_overlay_key(f, &end);
 	}
+	/* Settings stays open behind the idle screen, but a choice of the network ends as with Cancel,
+	   or its time limit would take the phone off its network later. What only covers it, as a call,
+	   and another app in front don't come here. */
+	if (fg && fg->top && !strcmp(fg->top->def->id, "network-search"))
+		fw89_screen_pop(fg->top);
 	leave_fg();
 	menu_open = sw_open = false;
 	ui_call_close_dialler();

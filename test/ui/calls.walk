@@ -145,6 +145,32 @@ svc telephony refuse ENETUNREACH
 key soft_left
 saw dial 1000
 expect dial+error
+key soft_right
+# The SIM waits for its PIN: the refusal names it, and its dialog doesn't come back.
+status registration=pin
+expect dial+pin
+key soft_right
+expect dial
+key soft_left
+saw dial 1000
+expect dial+error
+text @ui.simcode_pin_first
+key soft_right
+# A blocked one needs its PUK, and one without PUK tries can't be used.
+puk asked 9
+expect dial
+key soft_left
+saw dial 1000
+expect dial+error
+text @ui.puk_title
+key soft_right
+puk blocked 0
+expect dial
+key soft_left
+saw dial 1000
+expect dial+error
+text @ui.puk_dead
+status registration=registered
 # A dial the stack took but never reported (it waits for a layer 1 that is not there): the call
 # screen gives up after 10 s, back to the dialler with the number, instead of "Dialling" forever.
 svc telephony refuse 0

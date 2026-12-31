@@ -425,3 +425,18 @@ key soft_left
 key center
 expect contacts/contact-edit
 shot edit-ru
+# The notice of a message has the whole name, here of 64 bytes.
+key soft_right
+expect contacts/contact
+key end
+expect home
+ui contacts open {root}/test/ui/contacts/long-name.vcf
+expect contacts/contacts-file
+key soft_left
+wait 200
+key soft_right
+key end
+expect home
+sms +79160000001 Hello
+expect home+toast
+shot long-name

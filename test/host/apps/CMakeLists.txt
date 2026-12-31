@@ -289,3 +289,12 @@ target_include_directories(test_files_tags PRIVATE "${FW89_ROOT}/sdk/include")
 target_compile_options(test_files_tags PRIVATE -Wall -Wextra -Werror -O1 -ffunction-sections -fdata-sections)
 target_link_options(test_files_tags PRIVATE -Wl,--gc-sections)
 add_test(NAME apps.files_tags COMMAND test_files_tags "${CMAKE_CURRENT_BINARY_DIR}/roundtrip.mp3")
+
+# The addresses and phone numbers that Messages finds in a text.
+add_executable(test_message_links test_message_links.c "${FW89_ROOT}/apps/messages/links.c")
+set_target_properties(test_message_links PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
+target_include_directories(test_message_links PRIVATE "${FW89_ROOT}/apps/messages")
+target_compile_definitions(test_message_links PRIVATE _POSIX_C_SOURCE=200809L _DEFAULT_SOURCE)
+target_compile_options(test_message_links PRIVATE -g -O1 -Wall -Wextra -Wshadow -Werror ${APPS_SANITIZE})
+target_link_options(test_message_links PRIVATE ${APPS_SANITIZE})
+add_test(NAME apps.message_links COMMAND test_message_links)

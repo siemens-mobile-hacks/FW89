@@ -1133,8 +1133,10 @@ The keys give the stock's results; [stock-t9.md](stock-t9.md) has every key (D13
   blank after the last candidate. A spelled word also goes to My dictionary. Centre saves the text.
 - At the end of the text, after a space or a new line and in an empty text, the strip offers a next word
   (`↓ 1/5 how →`): Down steps through them, Right takes one with a space and offers the next. Any other
-  key does what it does without them. Right held takes nothing. In the middle of the text and while
-  text is marked nothing is offered: Down and Right move the cursor there.
+  key does what it does without them. A mark typed straight after a taken word (`. , ! ? : ;` or `)`, with
+  `0` or from the symbol table) stands in place of that space; a space that was typed stays. Right held
+  takes nothing. In the middle of the text and while text is marked nothing is offered: Down and Right
+  move the cursor there.
 - What is offered follows the text alone (`t9w_before`), however it was written: typed with or without
   T9, pasted, or there when the editor opened. It goes by the word before the cursor, whatever its
   case, also with an apostrophe (*I'm*, *don't*): first the pairs learned, then the dictionary's
@@ -1586,7 +1588,8 @@ Settings → SIM and network, `test/ui/phone.walk` (goldens `phone-*`, on the st
   *Looking for networks*, then the list with each network's signal, or *Refused this SIM before*). Centre
   on a network connects to it (*Connecting to …*). *Cancel* goes back to the network that the phone had,
   and so do END during the search or its list and three minutes without a choice. END while connecting
-  lets it go on.
+  lets it go on. The search and the list also go on while a call or a notice covers them and while
+  another app is in front.
 - **How it ended** is told over any screen, as it may come after Settings was left
   (`ui/appmgr/network.c`): a toast *Connected to …*, or an error that says what went wrong (nothing
   found, can't be reached, does not accept this SIM, a call is on, no SIM) and what the phone does now:
@@ -1909,8 +1912,11 @@ snoozed; and one while the phone sleeps with its screen off.
 
 ### Messages
 
-**Options → Links and numbers** lists HTTP and HTTPS addresses and phone numbers in a
-message. Choose a value, then Copy, Call or Open. Opening a web link requires Agave.
+**Options → Links and numbers** lists the addresses (`http://`, `https://`, `www.`) and the numbers in a
+message as they are written. Choose a value, then Copy, Call or Open. Opening a web link requires Agave.
+A phone number may be written in groups, parted by a space, a hyphen or parentheses: from `+` or a Russian
+8 on, with the area code in parentheses, or as `495 123-45-67` and `123-45-67`. The digits of dates, times
+and sums stay in pieces.
 
 - A row shows the name or number and, for a received message, when it came (the time today, the date
   before that) and how its text begins; for a sent one its state and time. An unread one has the
@@ -1942,6 +1948,11 @@ message. Choose a value, then Copy, Call or Open. Opening a web link requires Ag
   centre accepted the message. Only a Delivered report confirms receipt by the destination phone. A
   failure stops the sequence. Earlier parts may already have arrived. An interrupted send is never
   retried on restart.
+- A message that fails while it is sent gives the notice *Send failed* with the recipient, with the
+  message tone; *Show* opens Messages. During a call it waits for the call's end. The list, when it is
+  in front, shows the failure itself.
+- While the SIM waits for a code, sending says *The SIM waits for its PIN or PUK.* Calling names the one it
+  needs: *Enter the PIN first.*, *Enter PUK*, or that no PUK try is left.
 - The notice of a new message names the contact, else the number or the name the sender gave. A long
   message has one, when all its parts are here, or a minute after the last one if some are missing. The
   envelope in the status bar stays until the list was in front, over a restart too.

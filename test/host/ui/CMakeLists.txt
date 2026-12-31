@@ -227,10 +227,14 @@ foreach(board el71 s75)
 	add_test(NAME ui.phone.${board} COMMAND ${sname} --walk "${FW89_ROOT}/test/ui/phone.walk"
 		--out "${CMAKE_CURRENT_BINARY_DIR}/shots-${board}" --prefix phone-
 		--goldens "${CMAKE_CURRENT_SOURCE_DIR}/goldens/${board}")
+	add_test(NAME ui.network_end.${board} COMMAND ${sname} --walk "${FW89_ROOT}/test/ui/network-end.walk"
+		--out "${CMAKE_CURRENT_BINARY_DIR}/shots-${board}" --prefix network-end-)
+	add_test(NAME ui.missed_widget.${board} COMMAND ${sname} --walk "${FW89_ROOT}/test/ui/missed-widget.walk"
+		--out "${CMAKE_CURRENT_BINARY_DIR}/missed-widget-${board}" --data --prefix missed-widget-)
 	add_test(NAME ui.auto_answer.${board} COMMAND ${sname}
 		--walk "${FW89_ROOT}/test/ui/auto-answer.walk"
 		--out "${CMAKE_CURRENT_BINARY_DIR}/shots-${board}" --prefix answer-)
-	set_tests_properties(ui.phone.${board} ui.auto_answer.${board} PROPERTIES ENVIRONMENT
+	set_tests_properties(ui.phone.${board} ui.network_end.${board} ui.missed_widget.${board} ui.auto_answer.${board} PROPERTIES ENVIRONMENT
 		"ASAN_OPTIONS=detect_leaks=0:exitcode=99;UBSAN_OPTIONS=print_stacktrace=1:halt_on_error=1:exitcode=98")
 	add_test(NAME ui.history.${board} COMMAND ${sname} --walk "${FW89_ROOT}/test/ui/history.walk"
 		--out "${CMAKE_CURRENT_BINARY_DIR}/shots-${board}" --prefix history-
@@ -517,7 +521,7 @@ foreach(board el71 s75)
 	# Contacts, and their names in the calls, Messages (on sms.c's mailbox) and speed dial.
 	set(cname ui_contacts_${board})
 	add_executable(${cname} runner.c contact_photo.c softkey_apps.c sms.c ${FW89_UI_SOURCES} ${sdk_srcs}
-		"${FW89_ROOT}/apps/contacts/contacts.c" "${FW89_ROOT}/apps/messages/messages.c"
+		"${FW89_ROOT}/apps/contacts/contacts.c" "${FW89_ROOT}/apps/messages/messages.c" "${FW89_ROOT}/apps/messages/links.c"
 		"${FW89_ROOT}/apps/calls/calls.c"
 		${ui_shortcuts_srcs} ${ui_srcs_extra}
 		"${CMAKE_CURRENT_BINARY_DIR}/apps_table_contacts.c" "${gen}/ui_tokens.h")

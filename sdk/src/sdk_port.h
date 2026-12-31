@@ -58,6 +58,9 @@ int sdk_birthdays(void (*each)(uint32_t id, const struct fw89_birthday *b, void 
    and all, as the switcher's close does; its code goes at the UI's next tick. UI thread. */
 void sdk_ui_close_module(const char *name);
 
+/* Message ID was queued by an app: the UI tells when it fails, however soon. UI thread. */
+void sdk_ui_sms_queued(uint32_t id);
+
 /* Takes packages in memory that nothing runs of out of it, for Java or a video, until enough()
    says so or none is left, and tells the user. Package KEEP stays; may be NULL. UI thread. */
 void sdk_store_make_room(const char *keep, bool (*enough)(void *ctx), void *ctx);

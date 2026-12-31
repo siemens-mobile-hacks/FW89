@@ -315,17 +315,23 @@ int fw89_sms_parts(const char *text) {
 	return telephony_sms_parts(text);
 }
 
+static int queued(int err, const uint32_t *id) {
+	if (!err)
+		sdk_ui_sms_queued(*id);
+	return err;
+}
+
 int fw89_sms_submit(const char *number, const char *text, unsigned max_parts, uint32_t *id) {
-	return telephony_sms_submit(number, text, max_parts, id);
+	return queued(telephony_sms_submit(number, text, max_parts, id), id);
 }
 
 int fw89_sms_submit_report(const char *number, const char *text, unsigned max_parts,
         bool report, uint32_t *id) {
-	return telephony_sms_submit_report(number, text, max_parts, report, id);
+	return queued(telephony_sms_submit_report(number, text, max_parts, report, id), id);
 }
 
 int fw89_sms_send(const char *number, const char *text, uint32_t *id) {
-	return telephony_sms_send(number, text, id);
+	return queued(telephony_sms_send(number, text, id), id);
 }
 
 int fw89_sms_read(uint32_t id) {

@@ -16,13 +16,13 @@ struct calls {
 	enum calls_list list;
 	int n; /* or a negative errno */
 	struct calls_entry e[CALLS_MAX];
-	char names[CALLS_MAX][49], subs[CALLS_MAX][64], text[160];
+	char names[CALLS_MAX][97], subs[CALLS_MAX][64], text[160];
 	uint8_t actions[ACTIONS];
 	/* What the options, or the question after them, are about: a call may move the list under them. */
 	struct {
 		enum calls_list list;
 		struct calls_entry e;
-		char name[49];
+		char name[97];
 	} of;
 };
 

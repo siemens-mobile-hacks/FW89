@@ -15,7 +15,8 @@
   "build": {
     "firmware": true,
     "sources": [
-      "apps/messages/messages.c"
+      "apps/messages/messages.c",
+      "apps/messages/links.c"
     ]
   }
 }

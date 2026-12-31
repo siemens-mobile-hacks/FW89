@@ -1,0 +1,88 @@
+# SPDX-License-Identifier: MIT
+# END during a choice of the network (doc/ui/README.md, "SIM and network"), on
+# test/host/ui/phone_model.c: Cancel's end, but only when it leaves Settings for the idle screen
+# (ctest ui.network_end.<board>; host only).
+svc telephony
+cfg noanim=1 hold=1 clock=10:08 date=2026-12-27 lang=en theme=dark
+status batt=76 card=0 play=none charging=0 locked=0 h24=1 signal=4 registration=registered operator=Beeline
+phone sim 1 3 3 10 0
+# During the search
+ui app-open settings page:phone/network
+expect settings/network
+key down
+key center
+saw search
+phone network searching
+expect settings/network-search
+key end
+saw cancel
+expect home
+ui app-open settings page:phone/network
+expect settings/network
+# On the list. A call covers it, then the switcher and a notice. Nothing ends it.
+key down
+key center
+saw search
+phone network list
+expect settings/network-search
+status number=+79161234567 call=incoming
+expect call
+key end
+saw reject
+status call=none
+expect settings/network-search
+status call=active
+expect call
+status call=none
+expect settings/network-search
+key app_switcher
+expect switcher
+key soft_right
+expect settings/network-search
+# Another app in front, and back
+ui app-open files
+expect files/probe
+key app_switcher
+expect switcher
+key center
+expect settings/network-search
+# A notice over it
+status batt=10
+powerd alert low
+expect settings/network-search+lowbattery
+key soft_right
+expect settings/network-search
+# From the switcher to the idle screen
+key app_switcher
+expect switcher
+key end
+saw cancel
+expect home
+# END held behind a call leaves for the idle screen, too.
+ui app-open settings page:phone/network
+key down
+key center
+saw search
+phone network list
+status call=active
+expect call
+key end:long
+saw cancel
+status call=none
+expect home
+# Connecting goes on after END.
+ui app-open settings page:phone/network
+key down
+key center
+saw search
+phone network list
+key center
+saw choose 262 01
+phone network trying
+key end
+expect home
+ui app-open settings page:phone/network
+phone network chosen manual
+expect settings/network+toast
+key end
+phone network idle

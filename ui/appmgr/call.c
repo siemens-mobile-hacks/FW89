@@ -782,6 +782,9 @@ static void dial_close(void) {
 }
 
 const char *ui_call_refusal(int err) {
+	if (ui_status.registration == FW89_REG_PIN_REQUIRED &&
+	        (err == -ENETDOWN || err == -ENETUNREACH || err == -ENOTCONN))
+		return ui_pin_wanted();
 	if (err == -ENETUNREACH && ui_status.registration == FW89_REG_UNREGISTERED)
 		return ui_status.limit == UI_LIMIT_NO_TRANSMIT ? "ui.call_no_transmit" :
 		                                                 "ui.call_not_registered";
