@@ -1042,9 +1042,9 @@ static int set_paths(fop *op, unsigned i) {
 		struct stat st;
 		if (lstat(op->src, &st))
 			return -errno;
-		if (S_ISDIR(st.st_mode) != item->dir || (!item->dir && !S_ISREG(st.st_mode)) ||
-		        st.st_mtime != item->stamp || st.st_size != item->length)
-			return -EBUSY;
+		/* Another program put something else in its place. */
+		if (S_ISDIR(st.st_mode) != item->dir || (!item->dir && !S_ISREG(st.st_mode)))
+			return -ENOENT;
 		if (op->kind != FOP_SCAN) {
 			op->kind = item->move ? FOP_MOVE : FOP_COPY;
 			op->across = false;
@@ -1074,7 +1074,7 @@ static int scan_list(fop *op) {
 		err = set_paths(op, i);
 		if (!err)
 			err = look(op->src, op->dst, l->n == 1, &op->scan, &op->there, op);
-		if (err == -ENOENT && l->n > 1 && !l->clipboard)
+		if (err == -ENOENT && l->n > 1)
 			err = reachable(l->dir) ? 0 : -errno; /* another program deleted it */
 		l->items[i].files = op->scan.files - files;
 		l->items[i].bytes = op->scan.bytes - bytes;

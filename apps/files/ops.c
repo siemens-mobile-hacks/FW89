@@ -2489,8 +2489,6 @@ void files_transfer(fw89_screen *s, int kind, bool direct) {
 		err = fop_list_add(q, path, l->items[i].dir);
 		if (!err) {
 			struct fop_item *it = q->items + q->n - 1;
-			it->stamp = st.st_mtime;
-			it->length = st.st_size;
 			it->move = kind == FOP_MOVE;
 		}
 	}

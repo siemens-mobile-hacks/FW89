@@ -980,7 +980,8 @@ size or modification time. Folders stay first. A filter matches filenames using 
 sequence and ? for one character. Folders remain accessible.
 
 Use Clipboard to review a mixed queue, change an operation, locate the source or remove a
-queued item. Paste asks for confirmation in the destination folder. Completed items leave
+queued item. Paste asks for confirmation in the destination folder and takes each file as it is
+then, changed since or not. One that is gone is named and the others go on. Completed items leave
 the queue. Copy and Move in the main Options sheet still open the destination picker.
 New file suggests .txt and offers to open the result in the existing Viewer editor.
 A taken name stays in the prompt. Attributes offers Keep, Set and Clear for supported bits
