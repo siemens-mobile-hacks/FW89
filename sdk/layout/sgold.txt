@@ -785,6 +785,8 @@
 .bss libfw89_app_apps.a java_options.c.obj .bss.size 0x7c07c 20
 .bss libfw89_app_apps.a java_options.c.obj .bss.size#2 0x7c090 20
 .bss libfw89_app_apps.a packages.c.obj .bss.g 0x7b0d8 3528
+.bss libfw89_app_apps.a packages.c.obj .bss.wait 0xe8350 8
+.bss libfw89_app_apps.a packages.c.obj .bss.waiting 0xe8348 8
 .bss libfw89_app_apps.a work.c.obj .bss.running 0x7c268 8
 .bss libfw89_app_apps.a work.c.obj .bss.undone 0x7c260 8
 .bss libfw89_app_btreceive.a btreceive.c.obj .bss.bar 0xaffa0 8
@@ -876,7 +878,6 @@
 .bss libfw89_app_settings.a settings.c.obj .bss.label#3 0x7cad0 168
 .bss libfw89_app_settings.a settings.c.obj .bss.lock 0xba120 52
 .bss libfw89_app_settings.a settings.c.obj .bss.name 0x7c4cc 792
-.bss libfw89_app_settings.a settings.c.obj .bss.packages 0xe2488 8
 .bss libfw89_app_settings.a settings.c.obj .bss.setting 0x7cb80 8
 .bss libfw89_app_settings.a settings.c.obj .bss.storage 0x7cb78 8
 .bss libfw89_app_settings.a settings.c.obj .bss.sub 0x1274 652
@@ -1585,9 +1586,11 @@
 .bss libfw89_ui.a sdk_ui.c.obj .bss.key_clicks 0x435c 8
 .bss libfw89_ui.a sdk_ui.c.obj .bss.last 0x452c 64
 .bss libfw89_ui.a sdk_ui.c.obj .bss.network 0x42cc 80
+.bss libfw89_ui.a sdk_ui.c.obj .bss.next 0xe832c 8
 .bss libfw89_ui.a sdk_ui.c.obj .bss.play_now 0x433c 24
 .bss libfw89_ui.a sdk_ui.c.obj .bss.provider 0x427c 80
 .bss libfw89_ui.a sdk_ui.c.obj .bss.ringing 0x4354 8
+.bss libfw89_ui.a sdk_ui.c.obj .bss.sending 0xe8334 20
 .bss libfw89_ui.a sdk_ui.c.obj .bss.shown 0x426c 8
 .bss libfw89_ui.a sdk_ui.c.obj .bss.subs 0x456c 668
 .bss libfw89_ui.a sdk_ui.c.obj .bss.sys 0x4324 8
@@ -2239,6 +2242,7 @@
 .data libfs.a socket.o .data.g_sock_inode 0x5be4 44
 .data libfw89_app_files.a fop.c.obj .data.sort_lock 0x5fc8 28
 .data libfw89_app_settings.a phone.c.obj .data.code_op 0x7398 8
+.data libfw89_app_settings.a settings.c.obj .data.packages 0xf83c 8
 .data libfw89_app_settings.a settings.c.obj .data.vals 0x5fe4 112
 .data libfw89_audiod.a capture.c.obj .data.monitor 0xecd0 48
 .data libfw89_audiod.a client.c.obj .data.pending_lock 0x1b64 28
@@ -3552,7 +3556,7 @@
 .sdram_text libfw89_audiod.a service.c.obj .text.ring_resume 0x53438 72
 .sdram_text libfw89_audiod.a service.c.obj .text.ring_start 0x538d8 664
 .sdram_text libfw89_audiod.a service.c.obj .text.ring_tone 0x53480 72
-.sdram_text libfw89_audiod.a service.c.obj .text.service_main 0x79048 4256
+.sdram_text libfw89_audiod.a service.c.obj .text.service_main 0x7a204 4348
 .sdram_text libfw89_audiod.a service.c.obj .text.start_call_tone 0x51864 184
 .sdram_text libfw89_audiod.a service.c.obj .text.wireless 0x53304 40
 .sdram_text libfw89_audiod.a thread.c.obj .text.audiod_thread_start 0x46678 228
@@ -9570,7 +9574,7 @@
 .text libfw89_app_apps.a apps.c.obj .rodata.list_build.str1 0xe07bc 88
 .text libfw89_app_apps.a apps.c.obj .rodata.list_def 0x1e4f10 28
 .text libfw89_app_apps.a apps.c.obj .rodata.list_key.str1 0x1de1d0 72
-.text libfw89_app_apps.a apps.c.obj .rodata.packages_build.str1 0x1ddf00 28
+.text libfw89_app_apps.a apps.c.obj .rodata.packages_build.str1 0xe1014 40
 .text libfw89_app_apps.a apps.c.obj .rodata.packages_def 0x1e4f2c 28
 .text libfw89_app_apps.a apps.c.obj .rodata.packages_row.str1 0x2dab14 88
 .text libfw89_app_apps.a apps.c.obj .rodata.str1 0x1e4ebc 32
@@ -9593,14 +9597,14 @@
 .text libfw89_app_apps.a apps.c.obj .text.icons_bg 0x1de398 56
 .text libfw89_app_apps.a apps.c.obj .text.java_shares_data 0x1de9e4 188
 .text libfw89_app_apps.a apps.c.obj .text.list_activate 0x1ddfd4 164
-.text libfw89_app_apps.a apps.c.obj .text.list_build 0xe0c2c 1060
+.text libfw89_app_apps.a apps.c.obj .text.list_build 0x1c4cbc 1212
 .text libfw89_app_apps.a apps.c.obj .text.list_destroy 0x1ddfb4 32
 .text libfw89_app_apps.a apps.c.obj .text.list_key 0x1de0a0 304
 .text libfw89_app_apps.a apps.c.obj .text.list_row 0x1de28c 96
 .text libfw89_app_apps.a apps.c.obj .text.option_chosen 0x1de218 116
 .text libfw89_app_apps.a apps.c.obj .text.packages_activate 0x1dddb0 56
-.text libfw89_app_apps.a apps.c.obj .text.packages_build 0x1dde6c 148
-.text libfw89_app_apps.a apps.c.obj .text.packages_destroy 0x2da99c 28
+.text libfw89_app_apps.a apps.c.obj .text.packages_build 0x1dde6c 176
+.text libfw89_app_apps.a apps.c.obj .text.packages_destroy 0xe0fe4 48
 .text libfw89_app_apps.a apps.c.obj .text.packages_row 0x2da9b8 348
 .text libfw89_app_apps.a apps.c.obj .text.push_packages 0xe031c 48
 .text libfw89_app_apps.a apps.c.obj .text.text 0x1de2ec 104
@@ -9666,21 +9670,24 @@
 .text libfw89_app_apps.a java_options.c.obj .text.opt_row 0x13c6ac 144
 .text libfw89_app_apps.a packages.c.obj .rodata.CSWTCH 0x1603e4 16
 .text libfw89_app_apps.a packages.c.obj .rodata.fill.str1 0x2dafa4 292
-.text libfw89_app_apps.a packages.c.obj .rodata.info_build.str1 0x2db140 40
+.text libfw89_app_apps.a packages.c.obj .rodata.info_build.str1 0xe1510 52
 .text libfw89_app_apps.a packages.c.obj .rodata.info_def 0x160408 28
 .text libfw89_app_apps.a packages.c.obj .rodata.keys 0x1603f4 20
 .text libfw89_app_apps.a packages.c.obj .rodata.package_state.str1 0x13bf0c 16
 .text libfw89_app_apps.a packages.c.obj .rodata.package_uninstall.str1 0x2db254 80
 .text libfw89_app_apps.a packages.c.obj .rodata.str1 0x160374 112
 .text libfw89_app_apps.a packages.c.obj .text.fill 0x2dabac 1016
-.text libfw89_app_apps.a packages.c.obj .text.info_build 0x2db0c8 120
-.text libfw89_app_apps.a packages.c.obj .text.info_destroy 0x13be3c 16
+.text libfw89_app_apps.a packages.c.obj .text.info_build 0x2db0c8 176
+.text libfw89_app_apps.a packages.c.obj .text.info_destroy 0xe103c 24
 .text libfw89_app_apps.a packages.c.obj .text.info_key 0x13c3d8 48
 .text libfw89_app_apps.a packages.c.obj .text.package_show 0x13c408 68
 .text libfw89_app_apps.a packages.c.obj .text.package_state 0x13beb0 92
-.text libfw89_app_apps.a packages.c.obj .text.package_uninstall 0x2db168 236
+.text libfw89_app_apps.a packages.c.obj .text.package_uninstall 0x1c5178 264
+.text libfw89_app_apps.a packages.c.obj .text.packages_wait 0x247900 52
+.text libfw89_app_apps.a packages.c.obj .text.packages_wait_end 0x247934 40
 .text libfw89_app_apps.a packages.c.obj .text.uninstall_done 0x13be4c 52
 .text libfw89_app_apps.a packages.c.obj .text.uninstalled 0x2dab6c 64
+.text libfw89_app_apps.a packages.c.obj .text.wait_over 0x248dc0 36
 .text libfw89_app_apps.a uninstall.c.obj .rodata.java_delete.str1 0x13c904 12
 .text libfw89_app_apps.a uninstall.c.obj .text.java_data_size 0x13c774 80
 .text libfw89_app_apps.a uninstall.c.obj .text.java_delete 0x13c7c4 320
@@ -10128,8 +10135,8 @@
 .text libfw89_app_files.a folder.c.obj .rodata.cmp 0x2338dc 36
 .text libfw89_app_files.a folder.c.obj .rodata.files_entry_size.str1 0x4fa66c 12
 .text libfw89_app_files.a folder.c.obj .rodata.files_folder_def 0x22dfa0 28
-.text libfw89_app_files.a folder.c.obj .rodata.files_open_file.str1 0x4f2140 224
-.text libfw89_app_files.a folder.c.obj .rodata.folder_build.str1 0x2d4f10 192
+.text libfw89_app_files.a folder.c.obj .rodata.files_open_file.str1 0xe0ef4 240
+.text libfw89_app_files.a folder.c.obj .rodata.folder_build.str1 0x2d4f10 204
 .text libfw89_app_files.a folder.c.obj .rodata.folder_row.str1 0x4f1a10 60
 .text libfw89_app_files.a folder.c.obj .rodata.folder_title.str1 0x2d4990 20
 .text libfw89_app_files.a folder.c.obj .rodata.remember.str1 0x4fa6f4 8
@@ -10167,6 +10174,7 @@
 .text libfw89_app_files.a folder.c.obj .text.reverse_extension 0x4fa5cc 28
 .text libfw89_app_files.a folder.c.obj .text.reverse_name 0x4fa604 28
 .text libfw89_app_files.a folder.c.obj .text.reverse_size 0x4fa594 28
+.text libfw89_app_files.a folder.c.obj .text.store_free 0x240f18 48
 .text libfw89_app_files.a fop.c.obj .rodata.copy_file.str1 0x2d7c50 64
 .text libfw89_app_files.a fop.c.obj .rodata.fop_list_path.str1 0x2d82ac 12
 .text libfw89_app_files.a fop.c.obj .rodata.fop_within.str1 0x1fca30 12
@@ -10538,8 +10546,8 @@
 .text libfw89_app_market.a fetch.c.obj .text.chunk_end 0x2f9b3c 56
 .text libfw89_app_market.a fetch.c.obj .text.chunk_size 0x2f9acc 112
 .text libfw89_app_market.a fetch.c.obj .text.fetch_cancel 0x23e4ec 40
-.text libfw89_app_market.a fetch.c.obj .text.fetch_drop 0x2fac00 96
-.text libfw89_app_market.a fetch.c.obj .text.fetch_finish 0x2fabcc 52
+.text libfw89_app_market.a fetch.c.obj .text.fetch_drop 0x1bb2e4 140
+.text libfw89_app_market.a fetch.c.obj .text.fetch_finish 0x2fabcc 72
 .text libfw89_app_market.a fetch.c.obj .text.fetch_get 0x2faba4 40
 .text libfw89_app_market.a fetch.c.obj .text.fetch_start 0x24bca0 28
 .text libfw89_app_market.a fetch.c.obj .text.fetch_stream 0x2fa9ec 280
@@ -10547,7 +10555,7 @@
 .text libfw89_app_market.a fetch.c.obj .text.fetch_upload_logs 0x368ea0 40
 .text libfw89_app_market.a fetch.c.obj .text.find 0x2f9c0c 60
 .text libfw89_app_market.a fetch.c.obj .text.iequals 0x2f9c48 44
-.text libfw89_app_market.a fetch.c.obj .text.launch 0x367e74 356
+.text libfw89_app_market.a fetch.c.obj .text.launch 0x23ad44 428
 .text libfw89_app_market.a fetch.c.obj .text.now_ms 0x2f9be0 44
 .text libfw89_app_market.a fetch.c.obj .text.recv_some 0x2f9c74 200
 .text libfw89_app_market.a fetch.c.obj .text.run 0x27f8dc 4012
@@ -10565,7 +10573,7 @@
 .text libfw89_app_market.a market.c.obj .rodata.continue_release.str1 0x20fd58 20
 .text libfw89_app_market.a market.c.obj .rodata.create.str1 0x2f9430 20
 .text libfw89_app_market.a market.c.obj .rodata.detail 0x34ecdc 28
-.text libfw89_app_market.a market.c.obj .rodata.detail_build.str1 0x14fa98 136
+.text libfw89_app_market.a market.c.obj .rodata.detail_build.str1 0x1c5408 156
 .text libfw89_app_market.a market.c.obj .rodata.downloaded.str1 0x14f5b4 60
 .text libfw89_app_market.a market.c.obj .rodata.drop_leftover.str1 0x206f30 24
 .text libfw89_app_market.a market.c.obj .rodata.edit.str1 0x2f89e8 20
@@ -10576,17 +10584,18 @@
 .text libfw89_app_market.a market.c.obj .rodata.home 0x34eca4 28
 .text libfw89_app_market.a market.c.obj .rodata.home_build.str1 0x2f8a88 16
 .text libfw89_app_market.a market.c.obj .rodata.home_row.str1 0x1fb2bc 20
-.text libfw89_app_market.a market.c.obj .rodata.home_select.str1 0x259a08 56
+.text libfw89_app_market.a market.c.obj .rodata.home_select.str1 0x259a08 68
 .text libfw89_app_market.a market.c.obj .rodata.icons 0x34eaf4 24
 .text libfw89_app_market.a market.c.obj .rodata.install_choice.str1 0x20757c 68
 .text libfw89_app_market.a market.c.obj .rodata.keys 0x25ab88 24
-.text libfw89_app_market.a market.c.obj .rodata.list_build.str1 0x2f8b80 68
+.text libfw89_app_market.a market.c.obj .rodata.list_build.str1 0x2f8b80 80
 .text libfw89_app_market.a market.c.obj .rodata.list_row.str1 0x2f86c4 52
 .text libfw89_app_market.a market.c.obj .rodata.location.str1 0x2f85c4 40
-.text libfw89_app_market.a market.c.obj .rodata.options.str1 0x14f540 116
+.text libfw89_app_market.a market.c.obj .rodata.options.str1 0x14fa98 128
 .text libfw89_app_market.a market.c.obj .rodata.required 0x24bdb0 40
 .text libfw89_app_market.a market.c.obj .rodata.results 0x34ecf8 28
 .text libfw89_app_market.a market.c.obj .rodata.save_endpoint.str1 0x2f02b0 44
+.text libfw89_app_market.a market.c.obj .rodata.search_done.str1 0x24b498 8
 .text libfw89_app_market.a market.c.obj .rodata.settings 0x2f8644 28
 .text libfw89_app_market.a market.c.obj .rodata.settings_build.str1 0x1d45d4 28
 .text libfw89_app_market.a market.c.obj .rodata.settings_def 0x2f8660 20
@@ -10598,19 +10607,19 @@
 .text libfw89_app_market.a market.c.obj .rodata.str1 0x21064c 384
 .text libfw89_app_market.a market.c.obj .rodata.tick.str1 0x367d2c 272
 .text libfw89_app_market.a market.c.obj .rodata.transfer.str1 0x1d45f0 252
-.text libfw89_app_market.a market.c.obj .rodata.uninstall.str1 0x24b498 64
+.text libfw89_app_market.a market.c.obj .rodata.uninstall.str1 0x14f540 72
 .text libfw89_app_market.a market.c.obj .rodata.updated.str1 0x206f48 20
 .text libfw89_app_market.a market.c.obj .rodata.updates 0x34ecc0 28
-.text libfw89_app_market.a market.c.obj .rodata.upload_confirmed.str1 0x24b7d4 16
 .text libfw89_app_market.a market.c.obj .text.app_update 0x207d5c 60
 .text libfw89_app_market.a market.c.obj .text.browse 0x25b714 336
+.text libfw89_app_market.a market.c.obj .text.busy.isra 0x24b68c 24
 .text libfw89_app_market.a market.c.obj .text.cancel 0x2f933c 24
 .text libfw89_app_market.a market.c.obj .text.channel_build 0x248be4 296
 .text libfw89_app_market.a market.c.obj .text.channel_row 0xe13bc 132
 .text libfw89_app_market.a market.c.obj .text.channel_select 0x248d0c 180
 .text libfw89_app_market.a market.c.obj .text.channel_tick 0x24bb18 40
 .text libfw89_app_market.a market.c.obj .text.channel_tick.part 0x24ba90 136
-.text libfw89_app_market.a market.c.obj .text.check_release 0x240ed0 180
+.text libfw89_app_market.a market.c.obj .text.check_release 0x23aa34 208
 .text libfw89_app_market.a market.c.obj .text.chosen 0x2f903c 236
 .text libfw89_app_market.a market.c.obj .text.clear_list 0x253df8 56
 .text libfw89_app_market.a market.c.obj .text.clear_pages 0x24b2d8 40
@@ -10618,7 +10627,7 @@
 .text libfw89_app_market.a market.c.obj .text.confirm 0x2107cc 244
 .text libfw89_app_market.a market.c.obj .text.continue_release 0x20b574 88
 .text libfw89_app_market.a market.c.obj .text.create 0x25b87c 196
-.text libfw89_app_market.a market.c.obj .text.destroy 0x2f939c 92
+.text libfw89_app_market.a market.c.obj .text.destroy 0x2f939c 112
 .text libfw89_app_market.a market.c.obj .text.detail_build 0x14f738 864
 .text libfw89_app_market.a market.c.obj .text.detail_key 0x24b9f8 152
 .text libfw89_app_market.a market.c.obj .text.downloaded 0x24b850 412
@@ -10632,16 +10641,18 @@
 .text libfw89_app_market.a market.c.obj .text.home_build 0x2f8a40 72
 .text libfw89_app_market.a market.c.obj .text.home_row 0x2f8784 64
 .text libfw89_app_market.a market.c.obj .text.home_select 0x24af94 400
-.text libfw89_app_market.a market.c.obj .text.install_choice 0x23e368 388
+.text libfw89_app_market.a market.c.obj .text.install_choice 0x235c08 408
 .text libfw89_app_market.a market.c.obj .text.install_options 0x207a54 72
 .text libfw89_app_market.a market.c.obj .text.installed 0x24b5f4 56
+.text libfw89_app_market.a market.c.obj .text.job_over 0x24b660 44
 .text libfw89_app_market.a market.c.obj .text.leave 0x14f494 172
-.text libfw89_app_market.a market.c.obj .text.list_build 0x24b124 436
+.text libfw89_app_market.a market.c.obj .text.list_build 0x23ab04 576
 .text libfw89_app_market.a market.c.obj .text.list_key 0x1c8a70 184
 .text libfw89_app_market.a market.c.obj .text.list_row 0x14f624 276
 .text libfw89_app_market.a market.c.obj .text.list_select 0x264170 272
 .text libfw89_app_market.a market.c.obj .text.load_shots 0x24b6e8 60
 .text libfw89_app_market.a market.c.obj .text.load_shots.part 0x25cd84 200
+.text libfw89_app_market.a market.c.obj .text.local_packages 0x24b62c 52
 .text libfw89_app_market.a market.c.obj .text.location 0x2f853c 136
 .text libfw89_app_market.a market.c.obj .text.lookup 0x246890 76
 .text libfw89_app_market.a market.c.obj .text.offer_release 0x13a284 104
@@ -10654,7 +10665,7 @@
 .text libfw89_app_market.a market.c.obj .text.run_release 0x2079fc 88
 .text libfw89_app_market.a market.c.obj .text.save_endpoint 0x2f5b60 156
 .text libfw89_app_market.a market.c.obj .text.search 0x2f92ac 36
-.text libfw89_app_market.a market.c.obj .text.search_done 0x2f94c4 84
+.text libfw89_app_market.a market.c.obj .text.search_done 0xf8f48 104
 .text libfw89_app_market.a market.c.obj .text.settings_build 0x2f0254 72
 .text libfw89_app_market.a market.c.obj .text.settings_row 0x2f01d0 72
 .text libfw89_app_market.a market.c.obj .text.settings_select 0x2f0e04 140
@@ -10667,12 +10678,12 @@
 .text libfw89_app_market.a market.c.obj .text.stop_background 0x24b3c0 56
 .text libfw89_app_market.a market.c.obj .text.stop_resume 0x20fd8c 52
 .text libfw89_app_market.a market.c.obj .text.thumbnail 0x24b300 192
-.text libfw89_app_market.a market.c.obj .text.tick 0x23aa34 1540
+.text libfw89_app_market.a market.c.obj .text.tick 0x2f2778 1652
 .text libfw89_app_market.a market.c.obj .text.transfer 0x2f8d80 556
 .text libfw89_app_market.a market.c.obj .text.uninstall 0x24b3f8 160
 .text libfw89_app_market.a market.c.obj .text.updated 0x208a5c 140
 .text libfw89_app_market.a market.c.obj .text.upgrade 0x24b510 92
-.text libfw89_app_market.a market.c.obj .text.upload_confirmed 0x367e3c 40
+.text libfw89_app_market.a market.c.obj .text.upload_confirmed 0x367e3c 72
 .text libfw89_app_market.a url.c.obj .rodata.scheme_end.str1 0x2f5cd0 16
 .text libfw89_app_market.a url.c.obj .rodata.url_parse.str1 0x2f5d0c 20
 .text libfw89_app_market.a url.c.obj .rodata.url_text.str1 0x2f5d20 24
@@ -10681,6 +10692,14 @@
 .text libfw89_app_market.a url.c.obj .text.url_parse 0x34e44c 576
 .text libfw89_app_market.a url.c.obj .text.url_port 0x2fac60 48
 .text libfw89_app_market.a url.c.obj .text.url_text 0x2f85ec 88
+.text libfw89_app_messages.a links.c.obj .rodata.goes_on.str1 0x24b200 12
+.text libfw89_app_messages.a links.c.obj .rodata.links_find.str1 0x24b20c 76
+.text libfw89_app_messages.a links.c.obj .rodata.links_is_url.str1 0x24b288 8
+.text libfw89_app_messages.a links.c.obj .text.goes_on 0x24b1cc 52
+.text libfw89_app_messages.a links.c.obj .text.letter 0x24b1b0 28
+.text libfw89_app_messages.a links.c.obj .text.links_dialled 0x24b290 44
+.text libfw89_app_messages.a links.c.obj .text.links_find 0x367794 1152
+.text libfw89_app_messages.a links.c.obj .text.links_is_url 0x24b258 48
 .text libfw89_app_messages.a messages.c.obj .rodata.broadcast 0x45d260 28
 .text libfw89_app_messages.a messages.c.obj .rodata.broadcast_build.str1 0x1c58e0 48
 .text libfw89_app_messages.a messages.c.obj .rodata.card 0x45d27c 28
@@ -10697,14 +10716,14 @@
 .text libfw89_app_messages.a messages.c.obj .rodata.draft_save.str1 0x1efc78 52
 .text libfw89_app_messages.a messages.c.obj .rodata.edit.str1 0x15ebb8 40
 .text libfw89_app_messages.a messages.c.obj .rodata.edit_field.str1 0x15b8a4 32
-.text libfw89_app_messages.a messages.c.obj .rodata.failure.str1 0xfbd30 176
+.text libfw89_app_messages.a messages.c.obj .rodata.failure.str1 0x1c5344 196
 .text libfw89_app_messages.a messages.c.obj .rodata.fw89_app_messages 0x45d1f4 52
-.text libfw89_app_messages.a messages.c.obj .rodata.link_action.str1 0x1c5788 28
+.text libfw89_app_messages.a messages.c.obj .rodata.link_action.str1 0xe1568 44
 .text libfw89_app_messages.a messages.c.obj .rodata.link_select.str1 0x1e8864 40
 .text libfw89_app_messages.a messages.c.obj .rodata.list 0x45d228 28
 .text libfw89_app_messages.a messages.c.obj .rodata.list_build.str1 0x1c55c0 32
 .text libfw89_app_messages.a messages.c.obj .rodata.list_choice.str1 0x1e7cb4 24
-.text libfw89_app_messages.a messages.c.obj .rodata.list_key.str1 0x1e8160 24
+.text libfw89_app_messages.a messages.c.obj .rodata.list_key.str1 0xe1544 36
 .text libfw89_app_messages.a messages.c.obj .rodata.list_row.str1 0x223524 32
 .text libfw89_app_messages.a messages.c.obj .rodata.open_arg.str1 0x15b3dc 76
 .text libfw89_app_messages.a messages.c.obj .rodata.opened_peer.str1 0x20e7e8 24
@@ -10752,13 +10771,13 @@
 .text libfw89_app_messages.a messages.c.obj .text.draft_whole 0x1e7c90 36
 .text libfw89_app_messages.a messages.c.obj .text.edit 0x15b8c4 136
 .text libfw89_app_messages.a messages.c.obj .text.edit_field 0x15b428 188
-.text libfw89_app_messages.a messages.c.obj .text.failure 0xf8f48 156
+.text libfw89_app_messages.a messages.c.obj .text.failure 0x1c5280 196
 .text libfw89_app_messages.a messages.c.obj .text.find_names 0x1a13cc 144
-.text libfw89_app_messages.a messages.c.obj .text.link_action 0x1c571c 108
+.text libfw89_app_messages.a messages.c.obj .text.link_action 0xfbd30 172
 .text libfw89_app_messages.a messages.c.obj .text.link_select 0x1f384c 172
 .text libfw89_app_messages.a messages.c.obj .text.list_build 0x1c5540 128
 .text libfw89_app_messages.a messages.c.obj .text.list_choice 0x1e7d70 88
-.text libfw89_app_messages.a messages.c.obj .text.list_key 0x1e8104 92
+.text libfw89_app_messages.a messages.c.obj .text.list_key 0x1e8104 116
 .text libfw89_app_messages.a messages.c.obj .text.list_row 0x2270a8 340
 .text libfw89_app_messages.a messages.c.obj .text.number_done 0x1e7f9c 68
 .text libfw89_app_messages.a messages.c.obj .text.open_arg 0x1a12b8 276
@@ -16066,8 +16085,9 @@
 .text libfw89_mediad.a index_build.c.obj .text.intern_artist.part 0x1ba96c 112
 .text libfw89_mediad.a index_build.c.obj .text.mdxb_add 0x1bb400 44
 .text libfw89_mediad.a index_build.c.obj .text.mdxb_add_playlist 0x1bb438 204
+.text libfw89_mediad.a index_build.c.obj .text.mdxb_add_video 0x2c5134 48
 .text libfw89_mediad.a index_build.c.obj .text.mdxb_covers 0x1bbbb0 156
-.text libfw89_mediad.a index_build.c.obj .text.mdxb_free 0x1bb2e4 148
+.text libfw89_mediad.a index_build.c.obj .text.mdxb_free 0x23e368 160
 .text libfw89_mediad.a index_build.c.obj .text.mdxb_new 0x1bb378 120
 .text libfw89_mediad.a index_build.c.obj .text.mdxb_out_of_memory 0x1bb42c 12
 .text libfw89_mediad.a index_build.c.obj .text.mdxb_tracks 0x1bb3f8 8
@@ -16097,6 +16117,7 @@
 .text libfw89_mediad.a index_read.c.obj .text.mdx_text_hash 0x185dd0 32
 .text libfw89_mediad.a index_read.c.obj .text.mdx_track 0x185fc8 20
 .text libfw89_mediad.a index_read.c.obj .text.mdx_track_path 0x1862b8 100
+.text libfw89_mediad.a index_read.c.obj .text.mdx_video 0x257c00 20
 .text libfw89_mediad.a index_read.c.obj .text.mdx_view_count 0x1860f4 36
 .text libfw89_mediad.a index_read.c.obj .text.mdx_view_find 0x18619c 72
 .text libfw89_mediad.a index_read.c.obj .text.mdx_view_page 0x186118 132
@@ -16142,7 +16163,7 @@
 .text libfw89_mediad.a queue.c.obj .text.mediad_queue_clear 0x3a0a64 64
 .text libfw89_mediad.a queue.c.obj .text.mediad_queue_hold 0x1e8644 112
 .text libfw89_mediad.a queue.c.obj .text.mediad_queue_jump 0x1e7e68 48
-.text libfw89_mediad.a queue.c.obj .text.mediad_queue_place 0x3a0e1c 76
+.text libfw89_mediad.a queue.c.obj .text.mediad_queue_place 0x1e7e10 84
 .text libfw89_mediad.a queue.c.obj .text.mediad_queue_remove 0x3a0b98 308
 .text libfw89_mediad.a queue.c.obj .text.mediad_queue_save 0x1e8454 120
 .text libfw89_mediad.a queue.c.obj .text.mediad_queue_set 0x1e7e98 200
@@ -16154,7 +16175,7 @@
 .text libfw89_mediad.a queue.c.obj .text.mediad_step 0x3a10d4 12
 .text libfw89_mediad.a queue.c.obj .text.mediad_step_wait 0x3a10e0 12
 .text libfw89_mediad.a queue.c.obj .text.mediad_upcoming 0x3a0738 76
-.text libfw89_mediad.a queue.c.obj .text.play 0x1e7df4 116
+.text libfw89_mediad.a queue.c.obj .text.play 0x21284c 132
 .text libfw89_mediad.a queue.c.obj .text.preload 0x1e7cf8 120
 .text libfw89_mediad.a queue.c.obj .text.put 0x1e7a08 28
 .text libfw89_mediad.a queue.c.obj .text.read_at 0x1e7888 92
@@ -16162,7 +16183,7 @@
 .text libfw89_mediad.a queue.c.obj .text.reverse 0x23e048 48
 .text libfw89_mediad.a queue.c.obj .text.state_load 0x1e7bbc 188
 .text libfw89_mediad.a queue.c.obj .text.state_read 0x1e78e4 292
-.text libfw89_mediad.a queue.c.obj .text.stop 0x3a03d0 52
+.text libfw89_mediad.a queue.c.obj .text.stop 0x1e7dc8 72
 .text libfw89_mediad.a queue.c.obj .text.to_front 0x2477d4 52
 .text libfw89_mediad.a queue.c.obj .text.write_m3u8 0x3a0598 416
 .text libfw89_mediad.a scan.c.obj .rodata.md_scan_step.str1 0x2157d8 92
@@ -16177,6 +16198,7 @@
 .text libfw89_mediad.a scan.c.obj .text.pop_dir 0x2146e8 60
 .text libfw89_mediad.a scan.c.obj .text.push_dir 0x214a68 96
 .text libfw89_mediad.a scan.c.obj .text.scan_free 0x214724 88
+.text libfw89_mediad.a scan.c.obj .text.unchanged 0x257c14 80
 .text libfw89_mediad.a service.c.obj .rodata.mediad_create.str1 0x1cca54 80
 .text libfw89_mediad.a service.c.obj .text.artist_tracks 0x257b5c 164
 .text libfw89_mediad.a service.c.obj .text.copy_dir.constprop 0x1cc78c 52
@@ -16185,7 +16207,7 @@
 .text libfw89_mediad.a service.c.obj .text.load_playlist 0x4f4d98 212
 .text libfw89_mediad.a service.c.obj .text.mediad_config_default 0x1cc7c0 72
 .text libfw89_mediad.a service.c.obj .text.mediad_create 0x1cc808 588
-.text libfw89_mediad.a service.c.obj .text.mediad_destroy 0x1ccaa4 108
+.text libfw89_mediad.a service.c.obj .text.mediad_destroy 0x2125d8 116
 .text libfw89_mediad.a service.c.obj .text.mediad_handle 0x3a1170 548
 .text libfw89_mediad.a service.c.obj .text.mediad_scan_abort 0x1ccb40 12
 .text libfw89_mediad.a service.c.obj .text.mediad_scan_start 0x1ccb34 12
@@ -16236,19 +16258,20 @@
 .text libfw89_mediad.a writer.c.obj .text.md_writer_put 0x146570 196
 .text libfw89_mediad.a writer.c.obj .text.md_writer_wait 0x146650 40
 .text libfw89_mediad.a writer.c.obj .text.writer_main 0x146410 296
+.text libfw89_mediad_daemon.a daemon.c.obj .rodata.card_out.str1 0x24dab0 12
 .text libfw89_mediad_daemon.a daemon.c.obj .rodata.card_path.str1 0x226934 12
 .text libfw89_mediad_daemon.a daemon.c.obj .rodata.daemon_main.str1 0x2277c4 88
 .text libfw89_mediad_daemon.a daemon.c.obj .rodata.deferred.str1 0x226c04 8
 .text libfw89_mediad_daemon.a daemon.c.obj .rodata.events 0x22ad10 12
-.text libfw89_mediad_daemon.a daemon.c.obj .rodata.leave_card.str1 0x39e410 12
 .text libfw89_mediad_daemon.a daemon.c.obj .rodata.media_keys 0x22ad64 60
 .text libfw89_mediad_daemon.a daemon.c.obj .rodata.media_ns 0x22ad4c 24
 .text libfw89_mediad_daemon.a daemon.c.obj .rodata.player_ops 0x22ad1c 16
 .text libfw89_mediad_daemon.a daemon.c.obj .rodata.save.str1 0x226aa0 32
 .text libfw89_mediad_daemon.a daemon.c.obj .rodata.str1 0x22ad2c 32
 .text libfw89_mediad_daemon.a daemon.c.obj .text.cancel_next 0x2268d4 72
+.text libfw89_mediad_daemon.a daemon.c.obj .text.card_out 0x24b6a4 56
 .text libfw89_mediad_daemon.a daemon.c.obj .text.card_path 0x22691c 24
-.text libfw89_mediad_daemon.a daemon.c.obj .text.daemon_main 0x39e41c 2428
+.text libfw89_mediad_daemon.a daemon.c.obj .text.daemon_main 0x3a82f0 2804
 .text libfw89_mediad_daemon.a daemon.c.obj .text.deferred 0x226b90 116
 .text libfw89_mediad_daemon.a daemon.c.obj .text.ev_library 0x22689c 56
 .text libfw89_mediad_daemon.a daemon.c.obj .text.ev_now 0xe11c4 104
@@ -16258,14 +16281,14 @@
 .text libfw89_mediad_daemon.a daemon.c.obj .text.mediad_start 0x22781c 312
 .text libfw89_mediad_daemon.a daemon.c.obj .text.mediad_stop 0x227954 100
 .text libfw89_mediad_daemon.a daemon.c.obj .text.now_ms 0x226994 44
-.text libfw89_mediad_daemon.a daemon.c.obj .text.op_play 0xe1510 196
+.text libfw89_mediad_daemon.a daemon.c.obj .text.op_play 0x23aef0 248
 .text libfw89_mediad_daemon.a daemon.c.obj .text.op_preload 0x226d08 192
-.text libfw89_mediad_daemon.a daemon.c.obj .text.op_stop 0x226c0c 84
+.text libfw89_mediad_daemon.a daemon.c.obj .text.op_stop 0x1c571c 108
 .text libfw89_mediad_daemon.a daemon.c.obj .text.save 0x226a60 64
 .text libfw89_mediad_daemon.a daemon.c.obj .text.save_in 0x226a20 64
-.text libfw89_mediad_daemon.a daemon.c.obj .text.scan_start 0x226dc8 68
+.text libfw89_mediad_daemon.a daemon.c.obj .text.scan_start 0x1ccaa4 92
 .text libfw89_mediad_daemon.a daemon.c.obj .text.stop_here 0x39e2b0 172
-.text libfw89_mediad_daemon.a daemon.c.obj .text.track_gone 0x226b58 56
+.text libfw89_mediad_daemon.a daemon.c.obj .text.track_gone 0xe1594 64
 .text libfw89_midi.a player.c.obj .text.at_end 0x1ac37c 160
 .text libfw89_midi.a player.c.obj .text.midi_player_frame 0x1ac50c 616
 .text libfw89_midi.a player.c.obj .text.midi_player_open 0x1ac41c 156
@@ -18309,6 +18332,7 @@
 .text libfw89_ui.a appmgr.c.obj .rodata.flashlight 0x22e9b0 52
 .text libfw89_ui.a appmgr.c.obj .rodata.fw89_app_start.str1 0x250780 56
 .text libfw89_ui.a appmgr.c.obj .rodata.fw89_app_start_file.str1 0x24e2fc 68
+.text libfw89_ui.a appmgr.c.obj .rodata.go_idle.str1 0x226c20 20
 .text libfw89_ui.a appmgr.c.obj .rodata.grid_body.str1 0x24ca9c 16
 .text libfw89_ui.a appmgr.c.obj .rodata.grid_has_app.str1 0x376ee4 12
 .text libfw89_ui.a appmgr.c.obj .rodata.grid_option.str1 0x2f0934 172
@@ -18323,6 +18347,7 @@
 .text libfw89_ui.a appmgr.c.obj .rodata.load_package.str1 0x24c0fc 112
 .text libfw89_ui.a appmgr.c.obj .rodata.lock_key.str1 0x15eddc 44
 .text libfw89_ui.a appmgr.c.obj .rodata.lock_keypad.str1 0x2f0028 24
+.text libfw89_ui.a appmgr.c.obj .rodata.media_skip.str1 0x226c0c 20
 .text libfw89_ui.a appmgr.c.obj .rodata.menu_build.str1 0x24d850 72
 .text libfw89_ui.a appmgr.c.obj .rodata.menu_change.str1 0x24e610 24
 .text libfw89_ui.a appmgr.c.obj .rodata.menu_def 0x250878 28
@@ -18376,7 +18401,7 @@
 .text libfw89_ui.a appmgr.c.obj .text.fw89_idle_widget_name 0x3772ec 24
 .text libfw89_ui.a appmgr.c.obj .text.fw89_release_schedule 0x1f829c 56
 .text libfw89_ui.a appmgr.c.obj .text.go_back 0x2efee0 48
-.text libfw89_ui.a appmgr.c.obj .text.go_idle 0x24dab0 72
+.text libfw89_ui.a appmgr.c.obj .text.go_idle 0xddf34 128
 .text libfw89_ui.a appmgr.c.obj .text.grid_body 0x2979b8 604
 .text libfw89_ui.a appmgr.c.obj .text.grid_has_app 0x376e98 76
 .text libfw89_ui.a appmgr.c.obj .text.grid_hidden 0x376e20 32
@@ -18397,7 +18422,7 @@
 .text libfw89_ui.a appmgr.c.obj .text.lock_hint 0x15eb7c 40
 .text libfw89_ui.a appmgr.c.obj .text.lock_key 0x15ed44 152
 .text libfw89_ui.a appmgr.c.obj .text.lock_keypad 0x2efff8 48
-.text libfw89_ui.a appmgr.c.obj .text.media_skip 0x39d6d4 52
+.text libfw89_ui.a appmgr.c.obj .text.media_skip 0x39d6d4 80
 .text libfw89_ui.a appmgr.c.obj .text.menu_activate 0x24dbe4 72
 .text libfw89_ui.a appmgr.c.obj .text.menu_build 0x376ff0 744
 .text libfw89_ui.a appmgr.c.obj .text.menu_change 0x24e5d4 60
@@ -18406,7 +18431,7 @@
 .text libfw89_ui.a appmgr.c.obj .text.menu_row 0x24cb6c 104
 .text libfw89_ui.a appmgr.c.obj .text.menu_saved 0x24e67c 36
 .text libfw89_ui.a appmgr.c.obj .text.open_app 0x2eff10 232
-.text libfw89_ui.a appmgr.c.obj .text.play_pause 0x39d708 272
+.text libfw89_ui.a appmgr.c.obj .text.play_pause 0xe0c2c 312
 .text libfw89_ui.a appmgr.c.obj .text.power_chosen 0x2985b4 308
 .text libfw89_ui.a appmgr.c.obj .text.power_menu 0xd511c 228
 .text libfw89_ui.a appmgr.c.obj .text.profile_chosen 0x24cbf4 52
@@ -18579,7 +18604,7 @@
 .text libfw89_ui.a call.c.obj .text.ui_call_live 0x22c090 44
 .text libfw89_ui.a call.c.obj .text.ui_call_open_dialler 0x22bc90 80
 .text libfw89_ui.a call.c.obj .text.ui_call_open_list 0xd0ca4 48
-.text libfw89_ui.a call.c.obj .text.ui_call_refusal 0x22bb68 96
+.text libfw89_ui.a call.c.obj .text.ui_call_refusal 0xddfb4 132
 .text libfw89_ui.a call.c.obj .text.ui_call_return 0x22baf4 88
 .text libfw89_ui.a call.c.obj .text.ui_call_ringing 0x22bd4c 36
 .text libfw89_ui.a call.c.obj .text.ui_call_screen 0x22bd14 16
@@ -18726,6 +18751,7 @@
 .text libfw89_ui.a editor.c.obj .rodata.edit_action.str1 0x213088 100
 .text libfw89_ui.a editor.c.obj .rodata.edit_menu.str1 0x2127e8 28
 .text libfw89_ui.a editor.c.obj .rodata.editor_def 0x223204 28
+.text libfw89_ui.a editor.c.obj .rodata.fit_space.str1 0x235da0 12
 .text libfw89_ui.a editor.c.obj .rodata.mode.isra.str1 0x212000 16
 .text libfw89_ui.a editor.c.obj .rodata.mode_menu.str1 0x21273c 16
 .text libfw89_ui.a editor.c.obj .rodata.names 0x2231e4 32
@@ -18742,6 +18768,7 @@
 .text libfw89_ui.a editor.c.obj .text.edit_action 0x212ef0 408
 .text libfw89_ui.a editor.c.obj .text.edit_menu 0x21274c 156
 .text libfw89_ui.a editor.c.obj .text.editor_build 0x2128e0 208
+.text libfw89_ui.a editor.c.obj .text.fit_space 0x23e408 164
 .text libfw89_ui.a editor.c.obj .text.fw89_market_search 0x1c8bc0 56
 .text libfw89_ui.a editor.c.obj .text.language_chosen 0x2129b0 68
 .text libfw89_ui.a editor.c.obj .text.make 0x2129f4 572
@@ -18760,7 +18787,7 @@
 .text libfw89_ui.a editor.c.obj .text.sync_dictionary 0x211dcc 104
 .text libfw89_ui.a editor.c.obj .text.ui_editor_build 0x12e120 792
 .text libfw89_ui.a editor.c.obj .text.ui_editor_free 0x212e34 60
-.text libfw89_ui.a editor.c.obj .text.ui_editor_insert 0x212e70 36
+.text libfw89_ui.a editor.c.obj .text.ui_editor_insert 0xe0d64 56
 .text libfw89_ui.a editor.c.obj .text.ui_editor_keep_words 0x212e14 32
 .text libfw89_ui.a editor.c.obj .text.ui_editor_key 0x2130ec 1644
 .text libfw89_ui.a editor.c.obj .text.ui_editor_mt 0x212e94 8
@@ -19041,6 +19068,7 @@
 .text libfw89_ui.a layer.c.obj .rodata.ui_error_show.str1 0x377a2c 20
 .text libfw89_ui.a layer.c.obj .rodata.ui_layer_path.str1 0x231b4c 52
 .text libfw89_ui.a layer.c.obj .rodata.ui_notice_keep.str1 0x230d94 20
+.text libfw89_ui.a layer.c.obj .rodata.ui_pin_wanted.str1 0x22bb68 40
 .text libfw89_ui.a layer.c.obj .rodata.ui_puk_result.str1 0x231490 16
 .text libfw89_ui.a layer.c.obj .rodata.ui_shutdown_show.str1 0x4d49c8 16
 .text libfw89_ui.a layer.c.obj .rodata.ui_sysmodal_close.str1 0x231334 28
@@ -19106,6 +19134,7 @@
 .text libfw89_ui.a layer.c.obj .text.ui_pin_key 0x231534 404
 .text libfw89_ui.a layer.c.obj .text.ui_pin_required 0x2314a0 88
 .text libfw89_ui.a layer.c.obj .text.ui_pin_result 0x231350 156
+.text libfw89_ui.a layer.c.obj .text.ui_pin_wanted 0x226dc8 64
 .text libfw89_ui.a layer.c.obj .text.ui_power_pending_alert 0x231290 32
 .text libfw89_ui.a layer.c.obj .text.ui_power_shutdown_shown 0x2317d8 64
 .text libfw89_ui.a layer.c.obj .text.ui_puk_result 0x2313ec 164
@@ -19200,6 +19229,7 @@
 .text libfw89_ui.a multitap.c.obj .rodata.labels 0x1e36f0 12
 .text libfw89_ui.a multitap.c.obj .rodata.labels#2 0x1e36fc 36
 .text libfw89_ui.a multitap.c.obj .rodata.letters 0x1e3824 84
+.text libfw89_ui.a multitap.c.obj .rodata.mt_space_at.str1 0x240f10 8
 .text libfw89_ui.a multitap.c.obj .rodata.mt_symbols_132 0x1e3720 12
 .text libfw89_ui.a multitap.c.obj .rodata.mt_symbols_240 0x230b14 12
 .text libfw89_ui.a multitap.c.obj .rodata.refused.str1 0x1dbc44 44
@@ -19234,6 +19264,7 @@
 .text libfw89_ui.a multitap.c.obj .text.mt_right 0x1dc5fc 36
 .text libfw89_ui.a multitap.c.obj .text.mt_set_lang 0x1dc37c 24
 .text libfw89_ui.a multitap.c.obj .text.mt_set_mode 0x1dc294 36
+.text libfw89_ui.a multitap.c.obj .text.mt_space_at 0x24b124 140
 .text libfw89_ui.a multitap.c.obj .text.mt_symbol_allowed 0x1dbd5c 44
 .text libfw89_ui.a multitap.c.obj .text.mt_tick 0x1dc078 48
 .text libfw89_ui.a multitap.c.obj .text.mt_upper 0x1dbc70 68
@@ -19599,6 +19630,7 @@
 .text libfw89_ui.a sdk_ui.c.obj .rodata.history_checkpoint.str1 0x25aaa8 80
 .text libfw89_ui.a sdk_ui.c.obj .rodata.history_save.str1 0x259b40 92
 .text libfw89_ui.a sdk_ui.c.obj .rodata.kinds 0x25d2b4 20
+.text libfw89_ui.a sdk_ui.c.obj .rodata.messages_show.str1 0x23e4ac 16
 .text libfw89_ui.a sdk_ui.c.obj .rodata.names 0x232bbc 112
 .text libfw89_ui.a sdk_ui.c.obj .rodata.names#2 0x25d2a0 20
 .text libfw89_ui.a sdk_ui.c.obj .rodata.px 0x25d2d8 28
@@ -19610,7 +19642,7 @@
 .text libfw89_ui.a sdk_ui.c.obj .rodata.trial_done.str1 0x25a0e0 36
 .text libfw89_ui.a sdk_ui.c.obj .rodata.ui_power_key.str1 0x25ac24 28
 .text libfw89_ui.a sdk_ui.c.obj .rodata.ui_power_screen_off.str1 0x25ad7c 20
-.text libfw89_ui.a sdk_ui.c.obj .rodata.ui_sdk_bus_in.str1 0xddf34 316
+.text libfw89_ui.a sdk_ui.c.obj .rodata.ui_sdk_bus_in.str1 0xe0d9c 344
 .text libfw89_ui.a sdk_ui.c.obj .rodata.ui_sdk_start.str1 0x4e6978 288
 .text libfw89_ui.a sdk_ui.c.obj .rodata.ui_sys_command.str1 0x25bb8c 92
 .text libfw89_ui.a sdk_ui.c.obj .rodata.ui_zone_network.str1 0x25ba7c 56
@@ -19622,6 +19654,7 @@
 .text libfw89_ui.a sdk_ui.c.obj .text.cpu_apply 0x25a148 112
 .text libfw89_ui.a sdk_ui.c.obj .text.cpu_cap 0x259aac 40
 .text libfw89_ui.a sdk_ui.c.obj .text.deliver 0x259a78 52
+.text libfw89_ui.a sdk_ui.c.obj .text.failure_read 0x235dac 20
 .text libfw89_ui.a sdk_ui.c.obj .text.fw89_battery_history 0x25a8e4 152
 .text libfw89_ui.a sdk_ui.c.obj .text.fw89_battery_sleep 0x4ea8e8 208
 .text libfw89_ui.a sdk_ui.c.obj .text.fw89_sys_set 0x12ef00 656
@@ -19633,6 +19666,7 @@
 .text libfw89_ui.a sdk_ui.c.obj .text.java_show 0x2f3968 52
 .text libfw89_ui.a sdk_ui.c.obj .text.legacy_call 0x259e50 60
 .text libfw89_ui.a sdk_ui.c.obj .text.log_tail_emit 0x259e8c 84
+.text libfw89_ui.a sdk_ui.c.obj .text.messages_show 0x23afe8 32
 .text libfw89_ui.a sdk_ui.c.obj .text.music_save 0x259cb0 72
 .text libfw89_ui.a sdk_ui.c.obj .text.playback_start 0x259ee0 80
 .text libfw89_ui.a sdk_ui.c.obj .text.power_inhibit_update 0x25a1e8 60
@@ -19640,6 +19674,7 @@
 .text libfw89_ui.a sdk_ui.c.obj .text.powerd_send.constprop 0x25a1b8 48
 .text libfw89_ui.a sdk_ui.c.obj .text.sdk_media_now_heard 0x39df14 48
 .text libfw89_ui.a sdk_ui.c.obj .text.sdk_powerd_call 0x1d64f4 96
+.text libfw89_ui.a sdk_ui.c.obj .text.sdk_ui_sms_queued 0x240ed0 64
 .text libfw89_ui.a sdk_ui.c.obj .text.set_dark 0x259f6c 72
 .text libfw89_ui.a sdk_ui.c.obj .text.sys_int 0x25a104 68
 .text libfw89_ui.a sdk_ui.c.obj .text.sys_open 0x259dcc 72
@@ -19672,7 +19707,7 @@
 .text libfw89_ui.a sdk_ui.c.obj .text.ui_power_switch_on 0x25acc8 20
 .text libfw89_ui.a sdk_ui.c.obj .text.ui_power_update 0x29bf7c 32
 .text libfw89_ui.a sdk_ui.c.obj .text.ui_sdk_app_closed 0x25ac54 116
-.text libfw89_ui.a sdk_ui.c.obj .text.ui_sdk_bus_in 0x1c4cbc 2064
+.text libfw89_ui.a sdk_ui.c.obj .text.ui_sdk_bus_in 0x39e410 2368
 .text libfw89_ui.a sdk_ui.c.obj .text.ui_sdk_forget_code 0x25a5a4 84
 .text libfw89_ui.a sdk_ui.c.obj .text.ui_sdk_start 0x4e65f8 896
 .text libfw89_ui.a sdk_ui.c.obj .text.ui_sdk_started 0x25bfcc 16
@@ -20266,7 +20301,7 @@
 .text libfw89_ui_assets.a ui_strings.c.obj .rodata.en_program 0x26eab4 304
 .text libfw89_ui_assets.a ui_strings.c.obj .rodata.en_recorder 0x26e7fc 696
 .text libfw89_ui_assets.a ui_strings.c.obj .rodata.en_reminder 0x26e794 104
-.text libfw89_ui_assets.a ui_strings.c.obj .rodata.en_screenrec 0x4d5e98 440
+.text libfw89_ui_assets.a ui_strings.c.obj .rodata.en_screenrec 0x2c7660 556
 .text libfw89_ui_assets.a ui_strings.c.obj .rodata.en_settings 0x3b2460 7212
 .text libfw89_ui_assets.a ui_strings.c.obj .rodata.en_shortcuts 0x237450 112
 .text libfw89_ui_assets.a ui_strings.c.obj .rodata.en_shot 0x26cd48 156
@@ -20327,7 +20362,7 @@
 .text libfw89_ui_assets.a ui_strings.c.obj .rodata.key_program 0x276d2c 204
 .text libfw89_ui_assets.a ui_strings.c.obj .rodata.key_recorder 0x276b80 428
 .text libfw89_ui_assets.a ui_strings.c.obj .rodata.key_reminder 0x276ac0 192
-.text libfw89_ui_assets.a ui_strings.c.obj .rodata.key_screenrec 0x4d6050 668
+.text libfw89_ui_assets.a ui_strings.c.obj .rodata.key_screenrec 0x2d4ab4 784
 .text libfw89_ui_assets.a ui_strings.c.obj .rodata.key_settings 0x364a8c 6984
 .text libfw89_ui_assets.a ui_strings.c.obj .rodata.key_shortcuts 0x237f78 108
 .text libfw89_ui_assets.a ui_strings.c.obj .rodata.key_shot 0x2750bc 88
@@ -20388,7 +20423,7 @@
 .text libfw89_ui_assets.a ui_strings.c.obj .rodata.rows_program 0x225648 140
 .text libfw89_ui_assets.a ui_strings.c.obj .rodata.rows_recorder 0x22db98 312
 .text libfw89_ui_assets.a ui_strings.c.obj .rodata.rows_reminder 0x224d68 140
-.text libfw89_ui_assets.a ui_strings.c.obj .rodata.rows_screenrec 0x235c08 488
+.text libfw89_ui_assets.a ui_strings.c.obj .rodata.rows_screenrec 0x2c72e8 576
 .text libfw89_ui_assets.a ui_strings.c.obj .rodata.rows_settings 0x2a6c80 4168
 .text libfw89_ui_assets.a ui_strings.c.obj .rodata.rows_shortcuts 0x212d9c 76
 .text libfw89_ui_assets.a ui_strings.c.obj .rodata.rows_shot 0x2113b4 76
@@ -20449,7 +20484,7 @@
 .text libfw89_ui_assets.a ui_strings.c.obj .rodata.ru_program 0x263764 536
 .text libfw89_ui_assets.a ui_strings.c.obj .rodata.ru_recorder 0x2632e4 1152
 .text libfw89_ui_assets.a ui_strings.c.obj .rodata.ru_reminder 0x2631e4 256
-.text libfw89_ui_assets.a ui_strings.c.obj .rodata.ru_screenrec 0x4d5b24 884
+.text libfw89_ui_assets.a ui_strings.c.obj .rodata.ru_screenrec 0x4d5b24 1032
 .text libfw89_ui_assets.a ui_strings.c.obj .rodata.ru_settings 0x3ab684 13008
 .text libfw89_ui_assets.a ui_strings.c.obj .rodata.ru_shortcuts 0x238ad8 232
 .text libfw89_ui_assets.a ui_strings.c.obj .rodata.ru_shot 0x263104 224
@@ -30465,7 +30500,6 @@ pool .text libfw89_ui.a layer.c.obj .rodata.str1 1dfdc1c148a3fac18e9670a9feb9c47
 pool .text libfw89_ui.a layer.c.obj .rodata.str1 200e85b59fb7c12603e04bd7a5a9c1c8 0x15a 5
 pool .text libfw89_ui.a layer.c.obj .rodata.str1 23a14b18ab3f4880d312583901864ebf 0xed 6
 pool .text libfw89_ui.a layer.c.obj .rodata.str1 376fa1a2c9d9f0ad963e94a0d607660c 0x27 14
-pool .text libfw89_ui.a layer.c.obj .rodata.str1 3bb31047b04c7ed0f9645e1553ce715c 0x7e 13
 pool .text libfw89_ui.a layer.c.obj .rodata.str1 432777ffb1ab28cdf979bfcb35611090 0xe1 12
 pool .text libfw89_ui.a layer.c.obj .rodata.str1 456910c52a9b5be5269817b9f70fd96b 0x0 6
 pool .text libfw89_ui.a layer.c.obj .rodata.str1 461c8bd8de144879f09b99e8376ffbf8 0xf3 20
@@ -30544,7 +30578,6 @@ pool .text libfw89_ui.a multitap.c.obj .rodata.str1 4f197775324e73b5f67eafb57d53
 pool .text libfw89_ui.a multitap.c.obj .rodata.str1 6136584c053b7ebe18ffcf6d4b6f083f 0x113 17
 pool .text libfw89_ui.a multitap.c.obj .rodata.str1 6288d320a99a0be868ada1b3ddd7680d 0x4d 2
 pool .text libfw89_ui.a multitap.c.obj .rodata.str1 62d256d95333d5ec08073ce59370f1af 0x100 6
-pool .text libfw89_ui.a multitap.c.obj .rodata.str1 64550d6ffe2c0a01a14aba1eade0200c 0x9f 1
 pool .text libfw89_ui.a multitap.c.obj .rodata.str1 696d10662a46270dc4b846411063c211 0x8d 3
 pool .text libfw89_ui.a multitap.c.obj .rodata.str1 6bd8c4d5bd7117e2c429c58a0b430e40 0x3f 2
 pool .text libfw89_ui.a multitap.c.obj .rodata.str1 6e81b065fb3c9acfee4a0c657e880017 0x62 2
