@@ -1041,7 +1041,8 @@ add_test(NAME ui.test_storage_question_sgold COMMAND test_storage_question_sgold
 add_test(NAME ui.test_storage_question COMMAND test_storage_question)
 add_test(NAME ui.test_storage_unopened COMMAND test_storage_question unopened)
 add_test(NAME ui.test_storage_readonly COMMAND test_storage_question readonly)
-set_tests_properties(ui.test_storage_question ui.test_storage_question_sgold ui.test_storage_unopened ui.test_storage_readonly PROPERTIES TIMEOUT 30 ENVIRONMENT
+add_test(NAME ui.test_storage_readonly_no_slot COMMAND test_storage_question readonly no-slot)
+set_tests_properties(ui.test_storage_question ui.test_storage_question_sgold ui.test_storage_unopened ui.test_storage_readonly ui.test_storage_readonly_no_slot PROPERTIES TIMEOUT 30 ENVIRONMENT
 	"ASAN_OPTIONS=detect_leaks=0")
 
 add_test(NAME ui.strings_check COMMAND "${FW89_PYTHON}" "${FW89_ROOT}/tools/i18n/gen_strings.py" --check)

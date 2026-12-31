@@ -3,6 +3,7 @@
 #include <stdio.h>
 #include <string.h>
 
+#include <fw89/device.h>
 #include <storaged/storaged.h>
 
 #include "sdk_port.h"
@@ -38,5 +39,6 @@ void ui_space_in(const struct bus_msg *m) {
 	printf("ui: /data %s, %lu KiB free\n", low ? "has room again" : "low",
 	        (unsigned long)s.free_kib);
 	if (!low)
-		ui_notice_show(ui_tr("ui.space_low"), ui_tr("ui.space_low_text"));
+		ui_notice_show(ui_tr("ui.space_low"),
+		        ui_tr(fw89_has_card_slot() ? "ui.space_low_text" : "ui.space_low_text_phone"));
 }

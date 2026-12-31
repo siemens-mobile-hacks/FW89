@@ -13,6 +13,7 @@
 #include <unistd.h>
 #include <audiod/service.h>
 #include <fw89/app.h>
+#include <fw89/device.h>
 #include <fw89/system/store.h>
 #include <mediad/daemon.h>
 #include <platform/input.h>
@@ -549,10 +550,11 @@ void ui_cut_run(int fd, int wdt, struct bus *bus) {
 	unsigned n = fw89_storage_cut(points, FW89_STORAGE_CUT_MAX);
 	enum ui_sysmodal modal = ui_sysmodal_get();
 	bool from_settings = cut_requested;
-	const char *failed = from_settings             ? NULL
-	                     : fw89_storage_failed()   ? "settings.drive_unopened"
-	                     : fw89_storage_readonly() ? "settings.drive_readonly"
-	                                               : NULL;
+	const char *failed = from_settings              ? NULL
+	                     : fw89_storage_failed()    ? "settings.drive_unopened"
+	                     : !fw89_storage_readonly() ? NULL
+	                     : fw89_has_card_slot()     ? "settings.drive_readonly"
+	                                                : "settings.drive_readonly_phone";
 	cut_requested = false;
 	if (!n && !failed)
 		return;
