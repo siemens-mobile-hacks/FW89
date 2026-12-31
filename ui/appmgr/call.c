@@ -620,8 +620,18 @@ static void call_switch(bool speaker, bool muted) {
 		ui_call_audio(speaker, muted);
 }
 
+void ui_call_volume(int step) {
+	unsigned levels, level = sdk_audio_call_volume_step(step, &levels);
+	ui_hud_show(level, levels);
+}
+
 static bool call_key(fw89_screen *s, const struct fw89_key *k) {
 	(void)s;
+	if ((k->role == FW89_ROLE_LEFT || k->role == FW89_ROLE_RIGHT) && !call_incoming() && !call_over()) {
+		if (k->type == FW89_KEY_PRESS || k->type == FW89_KEY_REPEAT)
+			ui_call_volume(k->role == FW89_ROLE_RIGHT ? 1 : -1);
+		return true;
+	}
 	/* A held Answer must not become End when the call connects. */
 	if (k->type != FW89_KEY_PRESS)
 		return false;

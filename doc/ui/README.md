@@ -1747,6 +1747,7 @@ Two screens, both system screens without a header, so the number gets the whole 
   - During an active call, press a digit, * or # to send a tone. The left softkey requests
     *Hold*, then *Resume* when the network confirms the hold. End works while held too.
   - **Incoming:** *Answer* (left softkey, centre or Send) and *Reject* (right softkey or END).
+  - Right and Left set the call's volume, as the volume keys do. Several SGOLD phones have no volume keys.
     The incoming call lights the screen without unlocking it.
     The call screen takes its keys with the keypad locked and with a system dialog up too: the
     low-battery, SIM PIN and charging-details dialogs hide behind the call and show again after

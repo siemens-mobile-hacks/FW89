@@ -577,6 +577,7 @@ bool ui_call_takes_keys(void);
 bool ui_call_ringing(void); /* an incoming call waits for an answer */
 bool ui_call_live(void);    /* on the screen or left for a second number, and not over */
 void ui_call_return(void);  /* the call screen in front again when what it was left for is gone */
+void ui_call_volume(int step);
 bool ui_call_dial_in_front(void); /* the dialler, over any app: for a second number */
 void ui_call_key(const struct fw89_key *k);
 void ui_call_audio(bool speaker, bool muted); /* audiod switched them */

@@ -27,6 +27,10 @@ status call=active callms=5000
 px partial
 expect call
 shot active
+key right                     # Its volume, as the volume keys
+expect call+hud
+key left
+expect call+hud
 key up                        # The loudspeaker, then the microphone off
 key down
 px partial
