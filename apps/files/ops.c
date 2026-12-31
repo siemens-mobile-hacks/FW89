@@ -2559,7 +2559,7 @@ void files_paste(fw89_screen *s) {
 			break;
 		}
 		for (unsigned j = 0; j < q->n; j++)
-			if (fop_within(source(q, j), dest) && (i != j || q->items[i].move || q->n > 1)) {
+			if (fop_within(source(q, j), dest) && (i != j || q->items[i].move)) {
 				err = -EEXIST;
 				break;
 			}

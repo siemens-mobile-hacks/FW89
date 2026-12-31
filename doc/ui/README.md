@@ -983,7 +983,7 @@ remain accessible.
 Use Clipboard to review a mixed queue, change an operation, locate the source or remove a
 queued item. Paste asks for confirmation in the destination folder and takes each file as it is
 then, changed since or not. One that is gone is named and the others go on. Completed items leave
-the queue. Copy and Move in the main Options sheet still open the destination picker.
+the queue. Files copied into their own folder get a new name. Copy and Move in the main Options sheet still open the destination picker.
 New file suggests .txt, wants a name before it, and offers to open the result in the Viewer's editor.
 A taken name stays in the prompt. Attributes offers Keep, Set and Clear for supported bits
 and can include a folder's contents. On FAT these are read-only, hidden, system and archive.
