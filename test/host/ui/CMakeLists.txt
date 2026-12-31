@@ -407,7 +407,7 @@ foreach(board el71 s75)
 		--out "${CMAKE_CURRENT_BINARY_DIR}/browser-${board}")
 	set_tests_properties(ui.files_browser.${board} PROPERTIES ENVIRONMENT
 		"ASAN_OPTIONS=detect_leaks=0:exitcode=99;UBSAN_OPTIONS=halt_on_error=1;DISK_MODEL_DIR=${CMAKE_CURRENT_BINARY_DIR}/disk-browser-${board}")
-	foreach(walk onto select install)
+	foreach(walk onto select install drives)
 		add_test(NAME ui.files_${walk}.${board} COMMAND ${dname}
 			--walk "${FW89_ROOT}/test/ui/files-${walk}.walk"
 			--out "${CMAKE_CURRENT_BINARY_DIR}/shots-${board}" --prefix files-${walk}-

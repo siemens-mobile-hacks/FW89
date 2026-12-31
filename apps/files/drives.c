@@ -11,6 +11,10 @@
 static int shown[DRIVE_COUNT];
 static unsigned nshown;
 
+static bool narrow(void) {
+	return fw89_ui_size(FW89_SIZE_SCREEN_W) < 200;
+}
+
 /* What the installed packages take of the apps area, which only the store writes. False without an
    area (packages in memory, in a RAM boot) and while an install runs. */
 static bool apps_used(char *sub, size_t len, int16_t *usage) {
@@ -26,8 +30,8 @@ static bool apps_used(char *sub, size_t len, int16_t *usage) {
 	const char *same = strrchr(size, ' ');
 	if (unit && same && !strcmp(unit, same))
 		*unit = 0;
-	const bool narrow = fw89_ui_size(FW89_SIZE_SCREEN_W) < 200;
-	files_subst(part, sizeof(part), narrow ? "files.used_of_short" : "files.used_of", "used", used);
+	files_subst(
+	        part, sizeof(part), narrow() ? "files.used_of_short" : "files.used_of", "used", used);
 	const char *at = strstr(part, "{total}");
 	if (at)
 		snprintf(sub, len, "%.*s%s%s", (int)(at - part), part, size, at + strlen("{total}"));
@@ -66,7 +70,9 @@ static void drives_row(fw89_screen *s, unsigned i, struct fw89_row *r) {
 	}
 	fw89_status_get(&st);
 	if (drive == DRIVE_CARD) {
-		r->sub = fw89_tr(st.card == FW89_CARD_FAILED ? "files.card_failed" : "files.not_inserted");
+		r->sub = fw89_tr(st.card != FW89_CARD_FAILED ? "files.not_inserted"
+		                 : narrow()                  ? "files.card_failed_short"
+		                                             : "files.card_failed");
 		r->flags |= FW89_ROW_DIM;
 	}
 }
