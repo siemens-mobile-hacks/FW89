@@ -14,7 +14,7 @@
 enum {
 	LIMIT = 64
 };
-static struct event events[LIMIT], draft;
+static struct event events[LIMIT], draft, saved;
 static unsigned count, selected;
 static int day;
 static char path[128];
@@ -238,6 +238,7 @@ static void edit(fw89_screen *s, unsigned i) {
 	}
 	selected = i;
 	draft = i < count ? events[i] : (struct event){.day = day, .minute = -1, .remind = REMIND};
+	saved = draft;
 	fw89_screen_push(fw89_screen_app(s), &form, NULL);
 }
 /* The past events were offered for deletion: then the new one is written. */
@@ -407,8 +408,28 @@ static void change(fw89_screen *s, unsigned i) {
 		fw89_dialog_show(s, &dialog);
 	}
 }
-static bool save(fw89_screen *s, const struct fw89_key *k) {
-	if (k->type != FW89_KEY_PRESS || k->role != FW89_ROLE_SOFT_LEFT)
+static bool changed(void) {
+	return draft.day != saved.day || draft.minute != saved.minute || draft.repeat != saved.repeat ||
+	       draft.remind != saved.remind || strcmp(draft.title, saved.title);
+}
+static void discard(fw89_screen *s, bool yes) {
+	if (yes)
+		fw89_screen_pop(s);
+}
+static bool form_key(fw89_screen *s, const struct fw89_key *k) {
+	if (k->type != FW89_KEY_PRESS)
+		return false;
+	if ((k->role == FW89_ROLE_SOFT_RIGHT || k->role == FW89_ROLE_END) && changed()) {
+		struct fw89_dialog d = {.icon = FW89_ICON_WARNING | FW89_ICON_FILL,
+		        .tone = FW89_TONE_WARN,
+		        .title = tr("contacts.discard"),
+		        .left = tr("contacts.discard_ok"),
+		        .right = tr("ui.cancel"),
+		        .done = discard};
+		fw89_dialog_show(s, &d);
+		return true;
+	}
+	if (k->role != FW89_ROLE_SOFT_LEFT)
 		return false;
 	if (!draft.title[0])
 		change(s, 0);
@@ -419,7 +440,7 @@ static bool save(fw89_screen *s, const struct fw89_key *k) {
 	return true;
 }
 static const struct fw89_screen_def form = {
-        .id = "event", .build = form_build, .activate = change, .key = save};
+        .id = "event", .build = form_build, .activate = change, .key = form_key};
 
 static uint8_t order[LIMIT];
 /* The day's birthdays come first. */
