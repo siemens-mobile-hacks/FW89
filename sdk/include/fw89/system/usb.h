@@ -28,6 +28,14 @@ struct fw89_usb {
 };
 
 void fw89_usb_get(struct fw89_usb *out);
+/* A PC has the card's slot, with or without a card in it: it isn't mounted meanwhile, unless a file on
+   it was open. */
+static inline bool fw89_usb_has_card(void) {
+	struct fw89_usb usb;
+	fw89_usb_get(&usb);
+	return usb.disks && usb.phase != FW89_USB_OFF && usb.phase != FW89_USB_DISCONNECTED &&
+	       usb.phase != FW89_USB_ADB;
+}
 int fw89_usb_adb(bool on);
 int fw89_usb_share(void);
 /* Stop sharing disks after saving writes. */

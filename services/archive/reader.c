@@ -88,6 +88,12 @@ static void remove_tree(char *path) {
 	rmdir(path);
 }
 
+/* Why libarchive has no more data: input_read()'s error, or damage. */
+static int unreadable(struct archive *a) {
+	int err = archive_errno(a);
+	return err == EIO || err == ENODEV ? -err : -EBADMSG;
+}
+
 static int extract(struct archive *a, const char *dest, const char *name, bool dir, size_t *left,
         int (*visit)(void *, const char *, int64_t), bool (*cancel)(void *), void *ctx) {
 	char path[PATH_ROOM];
@@ -131,7 +137,7 @@ static int extract(struct archive *a, const char *dest, const char *name, bool d
 		if (n == 0)
 			break;
 		if (n < 0) {
-			err = -EIO;
+			err = unreadable(a);
 			break;
 		}
 		if ((size_t)n > *left) {
@@ -167,7 +173,7 @@ static int verify(struct archive *a) {
 	int filter = archive_filter_code(a, 0);
 	bool sum = filter == ARCHIVE_FILTER_GZIP || filter == ARCHIVE_FILTER_BZIP2 ||
 	           filter == ARCHIVE_FILTER_ZSTD;
-	return sum && archive_read_to_end(a) != ARCHIVE_OK ? -EIO : 0;
+	return sum && archive_read_to_end(a) != ARCHIVE_OK ? unreadable(a) : 0;
 }
 
 /* A directory can follow its children in the archive. Restart with its prefix. */

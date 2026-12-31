@@ -1,0 +1,28 @@
+SPDX-License-Identifier: Apache-2.0
+FW89 patch for NuttX 13.1.1 (third_party/nuttx), applied by tools/fw89.py to the NuttX build
+copy; the submodule stays unmodified (doc/decisions.md D28, doc/development.md "NuttX patches").
+
+fs/fat: a new name that starts with a dot gets a long name and an alias. An entry that has eight
+spaces before its extension, as an older FW89 wrote it, is still found.
+
+Why: ".txt" was written as a short name of spaces alone with the extension TXT, which fsck calls bad
+and renames.
+
+diff --git a/fs/fat/fs_fat32dirent.c b/fs/fat/fs_fat32dirent.c
+--- a/fs/fat/fs_fat32dirent.c
++++ b/fs/fat/fs_fat32dirent.c
+@@ -1188,10 +1188,12 @@
+ 
+           name[i] = '\0';
+           tmp = (FAR const char *)name;
+-          if (i < len || fat_parsesfname(&tmp, dirinfo, NULL) != OK)
++          if (i < len || name[0] == '.' ||
++              fat_parsesfname(&tmp, dirinfo, NULL) != OK)
+             {
+               /* The name fits the short form's length but cannot be
+-               * expressed as one (lower case, for example).  The failed
++               * expressed as one (lower case, for example, or a name that
++               * is only an extension).  The failed
+                * parse has already filled the short name buffer with
+                * spaces, and fat_dirnamewrite() writes long name entries
+                * only while the buffer holds its empty marker.  Without

@@ -28,6 +28,7 @@
 #include <fw89/system/screenrec.h>
 #include <fw89/system/idle.h>
 #include <fw89/system/store.h>
+#include <fw89/system/usb.h>
 #include <fw89/system/release.h>
 #include <fw89/timer.h>
 #include <fw89/system/target.h>
@@ -1290,7 +1291,9 @@ static void home_body(fw89_screen *s, lv_obj_t *body) {
 		if (ui_status.card && ui_card_free(&free_bytes))
 			ui_free_text(buf, sizeof(buf), free_bytes);
 		else
-			snprintf(buf, sizeof(buf), "%s", ui_tr(ui_status.card ? "ui.card_in" : "ui.no_card"));
+			snprintf(buf, sizeof(buf), "%s", ui_tr(ui_status.card          ? "ui.card_in"
+			                                               : fw89_usb_has_card() ? "usb.card"
+			                                                                     : "ui.no_card"));
 		ui_label(card, UI_T_CAPTION, UI_C_TEXT2, buf);
 	}
 

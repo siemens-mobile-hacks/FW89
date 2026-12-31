@@ -1,0 +1,127 @@
+# SPDX-License-Identifier: MIT
+# Files' drive keys, name filter, clipboard and settings, on the drives of test/host/ui/disk_model.c
+# (host only: ctest ui.files_panels.<board>).
+cfg noanim=1 hold=1 clock=14:41 date=2026-12-07 lang=en theme=dark
+status batt=76 card=1 play=none charging=0 locked=0
+ui disk many
+# --- The drives' own digits open them; the key of a drive that isn't there does nothing
+ui files option /card/Many/a.txt ui.select
+key soft_right
+key soft_right
+key soft_right
+expect files/drives
+key 1                           # Cache, not in the list
+expect files/drives
+key 4
+expect files/folder
+text Many
+key soft_right
+expect files/drives
+key 0
+expect files/folder
+key soft_right
+expect files/drives
+# --- The filter takes capitals and small letters of any script for the same
+cfg lang=ru
+ui disk put /card/Many/КНИ book
+ui files option /card/Many/a.txt ui.select
+key soft_right
+key 4:long
+expect files/editor
+key 4
+key 4
+key 4
+wait 1200
+key 5
+key 5
+key 4
+wait 1200
+key soft_left
+expect files/sort
+key soft_left
+expect files/folder
+text КНИ
+shot filter
+cfg lang=en
+key up
+key center                      # Sub: nothing in it has the name
+expect files/folder
+text @files.filter_none
+shot filter-none
+key 4:long
+key soft_right
+key soft_right
+key soft_right                  # erased
+key soft_left
+expect files/sort
+key soft_left
+expect files/folder
+text s1.txt
+# --- A queued file that changed, and one that is gone: the others are copied, the gone one is named
+ui disk many
+ui files option /card/Many/a.txt ui.select
+key soft_right
+key 5
+ui files option /card/Many/b.txt ui.select
+key soft_right
+key 5
+ui files option /card/Many/c.txt ui.select
+key soft_right
+key 5
+ui disk put /card/Many/b.txt changed
+ui disk lose /card/Many/c.txt
+ui files option /data/note.txt ui.select
+key soft_right
+key send
+expect files/folder+dialog
+text Phone
+shot paste
+key soft_left
+until disk settled
+expect files/folder+dialog
+shot paste-part
+ui disk has /data/a.txt new_a
+ui disk has /data/b.txt changed
+key soft_right
+# --- A paste that can't start leaves the folder in front, not the picker that carried it
+expect files/folder
+key send
+expect files/folder+dialog
+key soft_left
+until disk settled
+expect files/folder+dialog
+shot paste-gone
+key soft_right
+expect files/folder
+# --- Several files pasted into their own folder: both stay
+ui disk put /card/Many/c.txt back
+ui files option /card/Many/a.txt ui.select
+key soft_right
+key 5
+key send
+expect files/folder+dialog
+key soft_left
+until disk settled
+await files/folder+toast
+ui disk has /card/Many/c.txt back
+ui disk has /card/Many/c_(2).txt back
+ui disk has /card/Many/a_(2).txt new_a
+# --- A new file needs more than its extension
+key 7:long
+expect files/editor
+key soft_left
+expect files/editor+error
+key soft_right
+key soft_right
+expect files/folder
+# --- Favorites, and the options of a folder and of what is in the Clipboard
+key hash:long
+expect files/folder+toast
+key hash
+expect files/folder+sheet
+key soft_right
+key 5
+key soft_left
+expect files/folder+sheet
+shot options
+key soft_right

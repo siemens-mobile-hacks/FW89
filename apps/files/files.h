@@ -140,6 +140,7 @@ struct files {
 	fw89_app *app;
 	struct files_prefs prefs;
 	struct files_form *form;
+	fw89_screen *carrier; /* the picker that only carries a paste */
 	char *location[2][DRIVE_COUNT];
 	unsigned remove_faves;
 	unsigned available;

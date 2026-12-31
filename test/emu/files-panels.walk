@@ -33,3 +33,10 @@ key soft_right
 expect files/folder
 key soft_right
 expect files/drives
+# Left with END, Files stays open and has saved the new favorite (files_drives_test.py looks).
+key center
+expect files/folder
+key hash:long
+expect files/folder+toast
+key end
+expect home

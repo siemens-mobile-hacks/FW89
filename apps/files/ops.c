@@ -66,6 +66,8 @@ static int err_drive(const char *src, const char *dst) {
 
 /* --- Running an operation ------------------------------------------------------------------- */
 
+static fw89_screen *pick_over(fw89_screen *s);
+
 static const char *op_title(int kind) {
 	return fw89_tr(kind == FOP_COPY   ? "files.copying"
 	               : kind == FOP_MOVE ? "files.moving"
@@ -121,7 +123,7 @@ static void show_part(const struct files_op *o, const struct fop_progress *p) {
 	bool marked = false;
 	for (unsigned i = 0; i < o->list->n; i++)
 		marked |= o->list->items[i].err && o->list->items[i].err != -ENOENT;
-	marked &= files_drive_ready(files_drive_of(o->src));
+	marked &= !o->list->clipboard && files_drive_ready(files_drive_of(o->src));
 	of_n(line, sizeof(line), "files.part_items", p->items_done, o->list->n);
 	if (marked)
 		snprintf(line + strlen(line), sizeof(line) - strlen(line), " %s",
@@ -328,12 +330,12 @@ static void op_poll(void *ctx) {
 		f->op.list = NULL;
 		fw89_timer_stop(o.poll);
 		fw89_progress_close(o.screen);
-		if (!o.cancelled) {
-			if (err)
-				files_error(o.screen, o.cant, err, files_drive_of(o.src));
-			else
-				o.scanned(o.screen, o.src, &scan);
-		}
+		if (o.cancelled)
+			pick_over(o.screen);
+		else if (err)
+			files_error(pick_over(o.screen), o.cant, err, files_drive_of(o.src));
+		else
+			o.scanned(o.screen, o.src, &scan);
 		fop_list_put(o.list);
 		return;
 	}
@@ -381,7 +383,7 @@ static void scan_list(fw89_screen *s, struct fop_list *list, const char *dst, fi
 	             : NULL;
 	if (!op) {
 		fw89_timer_stop(poll);
-		files_error(s, cant, err, files_drive_of(first));
+		files_error(pick_over(s), cant, err, files_drive_of(first));
 		return;
 	}
 	f->op = (struct files_op){.op = op,
@@ -431,7 +433,8 @@ static void op_start(fw89_screen *s, fw89_screen *from, int kind, struct fop_lis
 	fop *op = poll ? fop_start_list(kind, list, dst, onto, FOP_ASK, scan, OP_PRIORITY, &err) : NULL;
 	if (!op) {
 		fw89_timer_stop(poll);
-		files_error(s, op_cant(kind), err, err_drive(src, dst));
+		int drive = err_drive(src, dst);
+		files_error(pick_over(s), op_cant(kind), err, drive);
 		return;
 	}
 	f->op = (struct files_op){.op = op,
@@ -639,10 +642,21 @@ static const char *pick_cant(const struct files_pick *p) {
 	return op_cant(p->kind);
 }
 
+/* A picker that only carries a paste closes when that doesn't start. Returns the screen in front. */
+static fw89_screen *pick_over(fw89_screen *s) {
+	if (files_of(s)->carrier != s)
+		return s;
+	fw89_screen *from = pick_of(s)->from;
+	fw89_screen_pop(s);
+	return from;
+}
+
 static void replace_first(fw89_screen *s, bool left) {
 	struct files_pick *p = pick_of(s);
 	if (left)
 		op_start(s, p->from, p->kind, p->list, p->dst, FOP_REPLACE_FIRST, &p->scan);
+	else
+		pick_over(s);
 }
 
 /* Starts the copy or move if there is room for it. */
@@ -671,18 +685,23 @@ static void pick_start(fw89_screen *s, enum fop_onto onto) {
 			return;
 		}
 		if (need > avail) {
-			files_space_dialog(s, need, avail);
+			files_space_dialog(pick_over(s), need, avail);
 			return;
 		}
 	}
 	op_start(s, p->from, p->kind, p->list, p->dst, onto, &p->scan);
 }
 
+static void pick_failed(fw89_screen *s, int err, int drive) {
+	const char *cant = pick_cant(pick_of(s));
+	files_error(pick_over(s), cant, err, drive);
+}
+
 static void pick_keep_both(fw89_screen *s) {
 	struct files_pick *p = pick_of(s);
 	int err = fop_unique(p->at, fw89_path_name(p->src), p->src_dir, p->dst, sizeof(p->dst));
 	if (err)
-		files_error(s, pick_cant(p), err, files_drive_of(p->at));
+		pick_failed(s, err, files_drive_of(p->at));
 	else
 		pick_start(s, FOP_REFUSE);
 }
@@ -692,6 +711,8 @@ static void into_chosen(fw89_screen *s, int index) {
 		pick_start(s, FOP_MERGE);
 	else if (index == 1)
 		pick_start(s, FOP_REPLACE);
+	else
+		pick_over(s);
 }
 
 static void replace_chosen(fw89_screen *s, int index) {
@@ -699,11 +720,15 @@ static void replace_chosen(fw89_screen *s, int index) {
 		pick_start(s, FOP_REPLACE);
 	else if (index == 1)
 		pick_keep_both(s);
+	else
+		pick_over(s);
 }
 
 static void keep_chosen(fw89_screen *s, int index) {
 	if (index == 0)
 		pick_keep_both(s);
+	else
+		pick_over(s);
 }
 
 /* The name is taken at the destination: a folder can be written into, and like replaces like. */
@@ -724,13 +749,15 @@ static void pick_ask(fw89_screen *s) {
 }
 
 static void name_dialog(fw89_screen *s, const char *name, const char *why) {
+	char copy[300];
+	snprintf(copy, sizeof(copy), "%s", name); /* it may go with the picker */
 	struct fw89_dialog d = {.icon = FW89_ICON_WARNING,
 	        .tone = FW89_TONE_WARN,
 	        .title = fw89_tr(pick_cant(pick_of(s))),
-	        .name = name,
+	        .name = copy,
 	        .text = fw89_tr(why),
 	        .right = fw89_tr("ui.ok")};
-	fw89_dialog_show(s, &d);
+	fw89_dialog_show(pick_over(s), &d);
 }
 
 static bool same_path(const char *a, const char *b) {
@@ -778,10 +805,12 @@ static void pick_here(fw89_screen *s) {
 		return;
 	snprintf(parent, sizeof(parent), "%.*s", (int)fw89_path_parent_len(p->src), p->src);
 	if (p->kind == FOP_MOVE && same_path(parent, p->at)) {
+		pick_over(s);
 		fw89_toast(fw89_tr("files.already_here"), FW89_ICON_INFO | FW89_ICON_FILL);
 		return;
 	}
 	if (into_itself(p)) {
+		pick_over(s);
 		fw89_error(fw89_tr("files.into_itself"));
 		return;
 	}
@@ -792,7 +821,7 @@ static void pick_here(fw89_screen *s) {
 	}
 	if (snprintf(p->dst, sizeof(p->dst), "%s/%s", p->at, fw89_path_name(p->src)) >=
 	        (int)sizeof(p->dst)) {
-		files_error(s, pick_cant(p), -ENAMETOOLONG, files_drive_of(p->at));
+		pick_failed(s, -ENAMETOOLONG, files_drive_of(p->at));
 		return;
 	}
 	if (p->src_dir || p->list->clipboard) {
@@ -801,7 +830,7 @@ static void pick_here(fw89_screen *s) {
 	}
 	int err = fop_look(p->src, p->dst, &scan, &files_of(s)->there);
 	if (err)
-		files_error(s, pick_cant(p), err, err_drive(p->src, p->at));
+		pick_failed(s, err, err_drive(p->src, p->at));
 	else
 		pick_scanned(s, p->src, &scan);
 }
@@ -834,6 +863,8 @@ static const char *pick_where(fw89_screen *s) {
 
 static void pick_destroy(fw89_screen *s) {
 	struct files_pick *p = pick_of(s);
+	if (files_of(s)->carrier == s)
+		files_of(s)->carrier = NULL;
 	files_screen_gone(s);
 	free_dirs(p);
 	fop_list_put(p->list);
@@ -874,6 +905,7 @@ void files_pick_at(fw89_screen *s, int kind, struct fop_list *l, const char *pat
 	if (!p || p->list != l)
 		return;
 	snprintf(p->at, sizeof(p->at), "%s", path);
+	f->carrier = f->front;
 	fw89_screen_rebuild(f->front);
 	pick_here(f->front);
 }
@@ -1205,6 +1237,8 @@ static const char *bad_name(struct files_edit *ed, char *name) {
 	name[b - s] = 0;
 	if (b == s || !strcmp(name, ".") || !strcmp(name, ".."))
 		return fw89_tr("files.name_empty");
+	if (ed->file && !strcasecmp(name, ".txt"))
+		return fw89_tr("files.name_empty");
 	if (strlen(name) > 255 || fw89_name_units(name) > files_name_max(files_drive_of(ed->d->path)))
 		return fw89_tr("files.name_long");
 	for (unsigned i = 0; i < ed->d->n; i++)
@@ -1225,7 +1259,7 @@ static void open_created(fw89_screen *s, bool yes) {
 	if (!yes)
 		return;
 	char arg[FOP_PATH_MAX + 6];
-	snprintf(arg, sizeof(arg), "text:%s", f->dialog_path);
+	snprintf(arg, sizeof(arg), "edit:%s", f->dialog_path);
 	if (fw89_app_start("viewer", arg) < 0)
 		fw89_error(fw89_tr("files.cant_open"));
 }
@@ -2357,7 +2391,7 @@ static void review_chosen(fw89_screen *s, int i) {
 	}
 	f->clip_index = base + i - 1;
 	const char *items[] = {fw89_tr("files.remove_link"), fw89_tr("files.change_intent"),
-	        fw89_tr("files.navigate")};
+	        fw89_tr("files.show_in_folder")};
 	fw89_sheet(s, source(f->clip, f->clip_index), items, 3, 0, clip_action);
 }
 static void clip_page(fw89_screen *s, unsigned base) {
@@ -2413,12 +2447,13 @@ static void transfer_ask(fw89_screen *s, struct fop_list *l, int kind, const cha
 	fop_list_put(f->pending_list);
 	f->pending_list = fop_list_hold(l);
 	f->transfer_kind = kind;
-	char buf[64];
+	char buf[64], at[FOP_PATH_MAX + 32];
+	files_display_path(at, sizeof(at), path);
 	struct fw89_dialog dlg = {.title = fw89_tr(l->direct ? (kind == FOP_MOVE ? "files.move_panel"
 	                                                                         : "files.copy_panel")
 	                                                     : "files.paste"),
 	        .name = fw89_trn("files.items", l->n, buf, sizeof(buf)),
-	        .text = path,
+	        .text = at,
 	        .left = fw89_tr("ui.ok"),
 	        .right = fw89_tr("ui.cancel"),
 	        .done = transfer_yes};
@@ -2489,8 +2524,6 @@ void files_transfer(fw89_screen *s, int kind, bool direct) {
 		err = fop_list_add(q, path, l->items[i].dir);
 		if (!err) {
 			struct fop_item *it = q->items + q->n - 1;
-			it->stamp = st.st_mtime;
-			it->length = st.st_size;
 			it->move = kind == FOP_MOVE;
 		}
 	}
@@ -2527,7 +2560,7 @@ void files_paste(fw89_screen *s) {
 			break;
 		}
 		for (unsigned j = 0; j < q->n; j++)
-			if (fop_within(source(q, j), dest) && (i != j || q->items[i].move || q->n > 1)) {
+			if (fop_within(source(q, j), dest) && (i != j || q->items[i].move)) {
 				err = -EEXIST;
 				break;
 			}

@@ -22,8 +22,9 @@
  *   cpu-info: threads <name>=<percent> ...   (`cpu-info threads`: the busiest since the last call or
  *             audiod's last report)
  *   governor: <on|off>
- *   cpu-hold: <n> x <n> ms at <priority>   (`cpu-hold MS [EVERY_MS [COUNT]]`, when it is over: a
- *             thread above audiod's keeps the CPU that long, as a slow driver would)
+ *   cpu-hold: <n> x <n> ms at <priority>   (`cpu-hold MS [EVERY_MS [COUNT [PRIORITY]]]`, when it is
+ *             over: a thread above audiod's keeps the CPU that long, as a slow driver would; one
+ *             below the UI's may for longer than a second, as a copy does)
  *   cpu: max=<208|104|52> cpu_mhz=<n> ahb_mhz=<n>
  */
 #include <pthread.h>
@@ -145,6 +146,7 @@ int governor_cmd(int argc, char *argv[]) {
 }
 
 #define HOLD_PRIORITY 205 /* above audiod, input and the charger, below the pager and power */
+#define UI_PRIORITY   100
 
 static struct {
 	unsigned int ms, every, count;
@@ -168,11 +170,13 @@ int cpu_hold_cmd(int argc, char *argv[]) {
 	hold.ms = argc > 1 ? (unsigned int)atoi(argv[1]) : 0;
 	hold.every = argc > 2 ? (unsigned int)atoi(argv[2]) : 1000;
 	hold.count = argc > 3 ? (unsigned int)atoi(argv[3]) : 1;
-	if (!hold.ms || hold.ms >= hold.every || hold.ms > 1000) {
-		printf("cpu-hold: usage cpu-hold MS [EVERY_MS [COUNT]]\n");
+	int priority = argc > 4 ? atoi(argv[4]) : HOLD_PRIORITY;
+	if (!hold.ms || hold.ms >= hold.every || priority < 1 || priority > HOLD_PRIORITY ||
+	    (hold.ms > 1000 && priority >= UI_PRIORITY)) {
+		printf("cpu-hold: usage cpu-hold MS [EVERY_MS [COUNT [PRIORITY]]]\n");
 		return -1;
 	}
-	struct sched_param prio = {.sched_priority = HOLD_PRIORITY};
+	struct sched_param prio = {.sched_priority = priority};
 	pthread_attr_t attr;
 	pthread_t thread;
 
@@ -188,7 +192,7 @@ int cpu_hold_cmd(int argc, char *argv[]) {
 		return -1;
 	}
 	pthread_join(thread, NULL);
-	printf("cpu-hold: %u x %u ms at %d\n", hold.count, hold.ms, HOLD_PRIORITY);
+	printf("cpu-hold: %u x %u ms at %d\n", hold.count, hold.ms, priority);
 	return 0;
 }
 

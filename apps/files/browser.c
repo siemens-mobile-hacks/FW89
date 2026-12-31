@@ -116,15 +116,21 @@ void files_prefs_load(struct files *f) {
 }
 void files_prefs_save(struct files *f) {
 	char path[128];
-	if (!f->prefs.restore)
-		for (unsigned i = 0; i < 2; i++) {
-			memset(f->prefs.panels[i].path, 0, sizeof(f->prefs.panels[i].path));
-			memset(f->prefs.panels[i].name, 0, sizeof(f->prefs.panels[i].name));
-		}
-	if (stamp(&f->prefs) == f->prefs_stamp)
+	struct files_prefs *p = malloc(sizeof(*p));
+	if (!p)
 		return;
-	if (f->prefs.version == VERSION && !fw89_fs_app_path("files", "prefs", path, sizeof(path)))
-		fw89_fs_replace(path, &f->prefs, sizeof(f->prefs));
+	*p = f->prefs;
+	if (!p->restore)
+		for (unsigned i = 0; i < 2; i++) {
+			memset(p->panels[i].path, 0, sizeof(p->panels[i].path));
+			memset(p->panels[i].name, 0, sizeof(p->panels[i].name));
+		}
+	uint32_t now = stamp(p);
+	if (now != f->prefs_stamp && p->version == VERSION &&
+	        !fw89_fs_app_path("files", "prefs", path, sizeof(path)) &&
+	        !fw89_fs_replace(path, p, sizeof(*p)))
+		f->prefs_stamp = now;
+	free(p);
 }
 
 static const char *next_char(const char *s) {
@@ -132,6 +138,12 @@ static const char *next_char(const char *s) {
 		while (((unsigned char)*++s & 192) == 128) {
 		}
 	return s;
+}
+static bool same_char(const char *a, const char *b) {
+	char x[8], y[8];
+	snprintf(x, sizeof(x), "%.*s", (int)(next_char(a) - a), a);
+	snprintf(y, sizeof(y), "%.*s", (int)(next_char(b) - b), b);
+	return fw89_same_name(x, y);
 }
 /* Wildcards match a whole UTF-8 character. Only the last star needs backtracking. */
 bool files_match(const char *pattern, const char *name) {
@@ -143,9 +155,9 @@ bool files_match(const char *pattern, const char *name) {
 		} else if (*pattern == '?') {
 			pattern++;
 			name = next_char(name);
-		} else if (*pattern && tolower((unsigned char)*pattern) == tolower((unsigned char)*name)) {
-			pattern++;
-			name++;
+		} else if (*pattern && same_char(pattern, name)) {
+			pattern = next_char(pattern);
+			name = next_char(name);
 		} else if (star && *last) {
 			pattern = star;
 			name = last = next_char(last);

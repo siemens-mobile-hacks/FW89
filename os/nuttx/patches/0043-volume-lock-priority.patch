@@ -1,0 +1,1106 @@
+SPDX-License-Identifier: Apache-2.0
+FW89 patch for NuttX 13.1.1 (third_party/nuttx), applied by tools/fw89.py to the NuttX build
+copy; the submodule stays unmodified (doc/decisions.md D28, doc/development.md "NuttX patches").
+
+fs: who holds a FAT or sieffs volume runs at the priority of the most urgent thread that waits for
+it, through a chain of such locks too (fs/vfs/fs_raiselock.c). It replaces the lock of
+0031-sieffs-lock-priority.patch.
+
+Why: the scan for Java programs, at priority 20, was preempted while it held the memory card's volume.
+A copy within the phone, at 80, kept the CPU, and the UI waited for the card's free space until its
+watchdog switched the phone off. A lock of 0031's kind for each file system would not do: each put
+back the priority that it had seen, which could be the other's raise or one that another thread had
+changed since, and a holder that itself waited for a lock wasn't followed.
+
+diff --git a/fs/vfs/Make.defs b/fs/vfs/Make.defs
+--- a/fs/vfs/Make.defs
++++ b/fs/vfs/Make.defs
+@@ -27,7 +27,7 @@
+ CSRCS += fs_mkdir.c fs_open.c fs_poll.c fs_pread.c fs_pwrite.c fs_read.c
+ CSRCS += fs_rename.c fs_rmdir.c fs_select.c fs_sendfile.c fs_stat.c
+ CSRCS += fs_statfs.c fs_uio.c fs_unlink.c fs_write.c fs_dir.c fs_fsync.c
+-CSRCS += fs_syncfs.c fs_truncate.c fs_link.c
++CSRCS += fs_syncfs.c fs_truncate.c fs_link.c fs_raiselock.c
+ 
+ ifeq ($(CONFIG_FS_NOTIFY),y)
+ CSRCS += fs_inotify.c
+diff --git a/fs/vfs/fs_raiselock.c b/fs/vfs/fs_raiselock.c
+new file mode 100644
+--- /dev/null
++++ b/fs/vfs/fs_raiselock.c
+@@ -0,0 +1,232 @@
++/****************************************************************************
++ * fs/vfs/fs_raiselock.c
++ *
++ * SPDX-License-Identifier: Apache-2.0
++ *
++ ****************************************************************************/
++
++/****************************************************************************
++ * Included Files
++ ****************************************************************************/
++
++#include <nuttx/config.h>
++
++#include <errno.h>
++#include <sched.h>
++
++#include <nuttx/fs/raiselock.h>
++#include <nuttx/irq.h>
++#include <nuttx/sched.h>
++
++/****************************************************************************
++ * Private Data
++ ****************************************************************************/
++
++static FAR struct raiselock_s *g_locks;
++
++/****************************************************************************
++ * Private Functions
++ ****************************************************************************/
++
++/* The priority that PID, now at NOW, has without its raise.  Another thread
++ * may have changed it meanwhile: what isn't the raise's is its own.
++ */
++
++static int own_priority(pid_t pid, int now)
++{
++  FAR struct raiselock_s *l;
++
++  for (l = g_locks; l != NULL; l = l->next)
++    {
++      if (l->raised == pid)
++        {
++          return l->given == now ? l->own : now;
++        }
++    }
++
++  return now;
++}
++
++/* The priority of the most urgent thread that sleeps for LOCK, or 0 */
++
++static int wanted_at(FAR struct raiselock_s *lock)
++{
++  FAR struct tcb_s *tcb =
++    (FAR struct tcb_s *)dq_peek(SEM_WAITLIST(&lock->mutex.sem));
++
++  return tcb != NULL ? tcb->sched_priority : 0;
++}
++
++/* The priority that PID needs for the locks it holds, but for WITHOUT, when
++ * its own is OWN.  Its locks remember both.
++ */
++
++static int needed_priority(pid_t pid, int own, int priority,
++                           FAR struct raiselock_s *without)
++{
++  FAR struct raiselock_s *l;
++  int wanted;
++
++  for (l = g_locks; l != NULL; l = l->next)
++    {
++      if (l != without && nxmutex_get_holder(&l->mutex) == pid)
++        {
++          wanted = wanted_at(l);
++          if (wanted > priority)
++            {
++              priority = wanted;
++            }
++        }
++    }
++
++  for (l = g_locks; l != NULL; l = l->next)
++    {
++      if (l != without && nxmutex_get_holder(&l->mutex) == pid)
++        {
++          l->raised = priority > own ? pid : 0;
++          l->own    = own;
++          l->given  = priority;
++        }
++    }
++
++  return priority;
++}
++
++/* The lock that the thread PID sleeps for, or NULL */
++
++static FAR struct raiselock_s *waits_for(pid_t pid)
++{
++  FAR struct tcb_s *tcb = nxsched_get_tcb(pid);
++  FAR struct raiselock_s *l = g_locks;
++
++  while (l != NULL && (tcb == NULL || tcb->waitobj != &l->mutex.sem))
++    {
++      l = l->next;
++    }
++
++  return l;
++}
++
++/* Raises the holder of LOCK to PRIORITY, then the holder of the lock that
++ * this one waits for, and so on.
++ */
++
++static void raise_holders(FAR struct raiselock_s *lock, int priority)
++{
++  struct sched_param param;
++  pid_t pid;
++  int own;
++
++  while (lock != NULL)
++    {
++      pid = nxmutex_get_holder(&lock->mutex);
++      if (pid <= 0 || nxsched_get_param(pid, &param) != OK ||
++          param.sched_priority >= priority)
++        {
++          return;
++        }
++
++      own = own_priority(pid, param.sched_priority);
++      param.sched_priority = needed_priority(pid, own, priority, NULL);
++      nxsched_set_param(pid, &param);
++      lock = waits_for(pid);
++    }
++}
++
++/****************************************************************************
++ * Public Functions
++ ****************************************************************************/
++
++void raiselock_init(FAR struct raiselock_s *lock)
++{
++  irqstate_t flags;
++
++  nxmutex_init(&lock->mutex);
++  lock->raised = 0;
++
++  flags = enter_critical_section();
++  lock->next = g_locks;
++  g_locks = lock;
++  leave_critical_section(flags);
++}
++
++void raiselock_destroy(FAR struct raiselock_s *lock)
++{
++  FAR struct raiselock_s **l;
++  irqstate_t flags = enter_critical_section();
++
++  for (l = &g_locks; *l != NULL; l = &(*l)->next)
++    {
++      if (*l == lock)
++        {
++          *l = lock->next;
++          break;
++        }
++    }
++
++  leave_critical_section(flags);
++  nxmutex_destroy(&lock->mutex);
++}
++
++int raiselock_lock(FAR struct raiselock_s *lock)
++{
++  struct sched_param mine;
++  irqstate_t flags;
++  int ret = nxmutex_trylock(&lock->mutex);
++
++  if (ret != -EAGAIN)
++    {
++      return ret;
++    }
++
++  /* Up to the sleep, so that no other thread takes the lock behind the raise
++   * of this holder.
++   */
++
++  flags = enter_critical_section();
++  if (nxsched_get_param(0, &mine) == OK)
++    {
++      raise_holders(lock, mine.sched_priority);
++    }
++
++  ret = nxmutex_lock(&lock->mutex);
++  leave_critical_section(flags);
++  return ret;
++}
++
++bool raiselock_unlock(FAR struct raiselock_s *lock)
++{
++  struct sched_param param;
++  irqstate_t flags = enter_critical_section();
++  pid_t me = nxsched_gettid();
++  bool waited;
++  int now;
++  int own;
++
++  if (lock->raised == 0)
++    {
++      nxmutex_unlock(&lock->mutex);
++      leave_critical_section(flags);
++      return false;
++    }
++
++  nxsched_get_param(0, &param);
++  now    = param.sched_priority;
++  own    = own_priority(me, now);
++  waited = wanted_at(lock) > own;
++  lock->raised = 0;
++  param.sched_priority = needed_priority(me, own, own, lock);
++
++  /* No other thread runs between the two. */
++
++  sched_lock();
++  nxmutex_unlock(&lock->mutex);
++  if (param.sched_priority != now)
++    {
++      nxsched_set_param(0, &param);
++    }
++
++  sched_unlock();
++  leave_critical_section(flags);
++  return waited;
++}
+diff --git a/include/nuttx/fs/raiselock.h b/include/nuttx/fs/raiselock.h
+new file mode 100644
+--- /dev/null
++++ b/include/nuttx/fs/raiselock.h
+@@ -0,0 +1,55 @@
++/****************************************************************************
++ * include/nuttx/fs/raiselock.h
++ *
++ * SPDX-License-Identifier: Apache-2.0
++ *
++ ****************************************************************************/
++
++#ifndef __INCLUDE_NUTTX_FS_RAISELOCK_H
++#define __INCLUDE_NUTTX_FS_RAISELOCK_H
++
++/****************************************************************************
++ * Included Files
++ ****************************************************************************/
++
++#include <nuttx/config.h>
++
++#include <stdbool.h>
++#include <sys/types.h>
++
++#include <nuttx/mutex.h>
++
++/****************************************************************************
++ * Public Types
++ ****************************************************************************/
++
++/* A volume's lock, whose holder runs at the priority of the most urgent
++ * thread that waits for it, as the kernel is built without priority
++ * inheritance.  All but the mutex belongs to fs_raiselock.c.
++ */
++
++struct raiselock_s
++{
++  mutex_t                 mutex;
++  FAR struct raiselock_s *next;    /* of all these locks */
++  pid_t                   raised;  /* the holder while it is raised, or 0 */
++  int                     own;     /* its own priority */
++  int                     given;   /* the one it was raised to */
++};
++
++/****************************************************************************
++ * Public Function Prototypes
++ ****************************************************************************/
++
++void raiselock_init(FAR struct raiselock_s *lock);
++void raiselock_destroy(FAR struct raiselock_s *lock);
++
++/* As nxmutex_lock() */
++
++int raiselock_lock(FAR struct raiselock_s *lock);
++
++/* True when a thread of higher priority waited. */
++
++bool raiselock_unlock(FAR struct raiselock_s *lock);
++
++#endif /* __INCLUDE_NUTTX_FS_RAISELOCK_H */
+diff --git a/fs/fat/fs_fat32.c b/fs/fat/fs_fat32.c
+--- a/fs/fat/fs_fat32.c
++++ b/fs/fat/fs_fat32.c
+@@ -467,7 +467,7 @@
+ 
+   /* Check if the mount is still healthy */
+ 
+-  ret = nxmutex_lock(&fs->fs_lock);
++  ret = raiselock_lock(&fs->fs_lock);
+   if (ret < 0)
+     {
+       return ret;
+@@ -729,7 +729,7 @@
+   ff->ff_next = fs->fs_head;
+   fs->fs_head = ff;
+ 
+-  nxmutex_unlock(&fs->fs_lock);
++  raiselock_unlock(&fs->fs_lock);
+ 
+   /* In write/append mode, we need to set the file pointer to the end of
+    * the file.
+@@ -750,7 +750,7 @@
+            * created from a live directory entry.
+            */
+ 
+-          ret = nxmutex_lock(&fs->fs_lock);
++          ret = raiselock_lock(&fs->fs_lock);
+           if (ret >= 0)
+             {
+               for (prevff = NULL, currff = fs->fs_head;
+@@ -770,7 +770,7 @@
+                 }
+ 
+               fat_shared_release(fs, shared);
+-              nxmutex_unlock(&fs->fs_lock);
++              raiselock_unlock(&fs->fs_lock);
+             }
+ 
+           fat_io_free(ff->ff_buffer, fs->fs_hwsectorsize);
+@@ -798,7 +798,7 @@
+   fs_heap_free(ff);
+ 
+ errout_with_lock:
+-  nxmutex_unlock(&fs->fs_lock);
++  raiselock_unlock(&fs->fs_lock);
+   return ret;
+ }
+ 
+@@ -841,7 +841,7 @@
+ 
+       ret = fat_sync(filep);
+ 
+-      if (nxmutex_lock(&fs->fs_lock) == OK)
++      if (raiselock_lock(&fs->fs_lock) == OK)
+         {
+           /* Remove the file structure from the list of open files in the
+            * mountpoint structure.
+@@ -870,7 +870,7 @@
+ 
+           ret = fat_shared_release(fs, shared);
+ 
+-          nxmutex_unlock(&fs->fs_lock);
++          raiselock_unlock(&fs->fs_lock);
+         }
+     }
+   else
+@@ -1217,7 +1217,7 @@
+ 
+   /* Make sure that the mount is still healthy */
+ 
+-  ret = nxmutex_lock(&fs->fs_lock);
++  ret = raiselock_lock(&fs->fs_lock);
+   if (ret < 0)
+     {
+       return ret;
+@@ -1386,11 +1386,11 @@
+       sectorindex   = filep->f_pos & SEC_NDXMASK(fs);
+     }
+ 
+-  nxmutex_unlock(&fs->fs_lock);
++  raiselock_unlock(&fs->fs_lock);
+   return readsize;
+ 
+ errout_with_lock:
+-  nxmutex_unlock(&fs->fs_lock);
++  raiselock_unlock(&fs->fs_lock);
+   return ret;
+ }
+ 
+@@ -1435,7 +1435,7 @@
+ 
+   /* Make sure that the mount is still healthy */
+ 
+-  ret = nxmutex_lock(&fs->fs_lock);
++  ret = raiselock_lock(&fs->fs_lock);
+   if (ret < 0)
+     {
+       return ret;
+@@ -1640,11 +1640,11 @@
+         }
+     }
+ 
+-  nxmutex_unlock(&fs->fs_lock);
++  raiselock_unlock(&fs->fs_lock);
+   return byteswritten;
+ 
+ errout_with_lock:
+-  nxmutex_unlock(&fs->fs_lock);
++  raiselock_unlock(&fs->fs_lock);
+   return ret;
+ }
+ 
+@@ -1728,7 +1728,7 @@
+ 
+   /* Make sure that the mount is still healthy */
+ 
+-  ret = nxmutex_lock(&fs->fs_lock);
++  ret = raiselock_lock(&fs->fs_lock);
+   if (ret < 0)
+     {
+       return ret;
+@@ -1750,11 +1750,11 @@
+ 
+   filep->f_pos = position;
+ 
+-  nxmutex_unlock(&fs->fs_lock);
++  raiselock_unlock(&fs->fs_lock);
+   return position;
+ 
+ errout_with_lock:
+-  nxmutex_unlock(&fs->fs_lock);
++  raiselock_unlock(&fs->fs_lock);
+   return ret;
+ }
+ 
+@@ -2191,7 +2191,7 @@
+ 
+   /* Make sure that the mount is still healthy */
+ 
+-  ret = nxmutex_lock(&fs->fs_lock);
++  ret = raiselock_lock(&fs->fs_lock);
+   if (ret < 0)
+     {
+       return ret;
+@@ -2200,7 +2200,7 @@
+   ret = fat_checkmount(fs);
+   if (ret != OK)
+     {
+-      nxmutex_unlock(&fs->fs_lock);
++      raiselock_unlock(&fs->fs_lock);
+       return ret;
+     }
+ 
+@@ -2217,7 +2217,7 @@
+               ret = fat_getfilepath(fs, ff, path, PATH_MAX);
+             }
+ 
+-          nxmutex_unlock(&fs->fs_lock);
++          raiselock_unlock(&fs->fs_lock);
+           return ret;
+         }
+ 
+@@ -2302,7 +2302,7 @@
+               shared->s_pinned = true;
+             }
+ 
+-          nxmutex_unlock(&fs->fs_lock);
++          raiselock_unlock(&fs->fs_lock);
+           return ret;
+         }
+ 
+@@ -2312,7 +2312,7 @@
+ 
+   /* ioctl calls are just passed through to the contained block driver */
+ 
+-  nxmutex_unlock(&fs->fs_lock);
++  raiselock_unlock(&fs->fs_lock);
+   return -ENOTTY;
+ }
+ 
+@@ -2354,7 +2354,7 @@
+ 
+   /* Make sure that the mount is still healthy */
+ 
+-  ret = nxmutex_lock(&fs->fs_lock);
++  ret = raiselock_lock(&fs->fs_lock);
+   if (ret < 0)
+     {
+       return ret;
+@@ -2454,7 +2454,7 @@
+     }
+ 
+ errout_with_lock:
+-  nxmutex_unlock(&fs->fs_lock);
++  raiselock_unlock(&fs->fs_lock);
+   return ret;
+ }
+ 
+@@ -2499,7 +2499,7 @@
+ 
+   /* Check if the mount is still healthy */
+ 
+-  ret = nxmutex_lock(&fs->fs_lock);
++  ret = raiselock_lock(&fs->fs_lock);
+   if (ret < 0)
+     {
+       return ret;
+@@ -2563,7 +2563,7 @@
+   newff->ff_next = fs->fs_head;
+   fs->fs_head = newff;
+ 
+-  nxmutex_unlock(&fs->fs_lock);
++  raiselock_unlock(&fs->fs_lock);
+   return OK;
+ 
+   /* Error exits -- goto's are nasty things, but they sure can make error
+@@ -2574,7 +2574,7 @@
+   fs_heap_free(newff);
+ 
+ errout_with_lock:
+-  nxmutex_unlock(&fs->fs_lock);
++  raiselock_unlock(&fs->fs_lock);
+   return ret;
+ }
+ 
+@@ -2610,7 +2610,7 @@
+ 
+   /* Make sure that the mount is still healthy */
+ 
+-  ret = nxmutex_lock(&fs->fs_lock);
++  ret = raiselock_lock(&fs->fs_lock);
+   if (ret < 0)
+     {
+       goto errout_with_fdir;
+@@ -2674,11 +2674,11 @@
+ 
+   *dir = (FAR struct fs_dirent_s *)fdir;
+   fs->fs_ndirs++;
+-  nxmutex_unlock(&fs->fs_lock);
++  raiselock_unlock(&fs->fs_lock);
+   return OK;
+ 
+ errout_with_lock:
+-  nxmutex_unlock(&fs->fs_lock);
++  raiselock_unlock(&fs->fs_lock);
+ 
+ errout_with_fdir:
+   fs_heap_free(fdir);
+@@ -2701,9 +2701,9 @@
+ 
+   /* A signal ends the wait, but the count has to go down */
+ 
+-  while (nxmutex_lock(&fs->fs_lock) < 0);
++  while (raiselock_lock(&fs->fs_lock) < 0);
+   fs->fs_ndirs--;
+-  nxmutex_unlock(&fs->fs_lock);
++  raiselock_unlock(&fs->fs_lock);
+   fs_heap_free(dir);
+   return 0;
+ }
+@@ -2740,7 +2740,7 @@
+ 
+   /* Check if the mount is still healthy */
+ 
+-  ret = nxmutex_lock(&fs->fs_lock);
++  ret = raiselock_lock(&fs->fs_lock);
+   if (ret < 0)
+     {
+       return ret;
+@@ -2811,7 +2811,7 @@
+     }
+ 
+ errout_with_lock:
+-  nxmutex_unlock(&fs->fs_lock);
++  raiselock_unlock(&fs->fs_lock);
+   return ret;
+ }
+ 
+@@ -2852,7 +2852,7 @@
+ 
+   /* Make sure that the mount is still healthy */
+ 
+-  ret = nxmutex_lock(&fs->fs_lock);
++  ret = raiselock_lock(&fs->fs_lock);
+   if (ret < 0)
+     {
+       return ret;
+@@ -3015,7 +3015,7 @@
+     }
+ 
+ errout_with_lock:
+-  nxmutex_unlock(&fs->fs_lock);
++  raiselock_unlock(&fs->fs_lock);
+   return ret;
+ }
+ 
+@@ -3056,7 +3056,7 @@
+    * REVISIT: What if a forced unmount was done since opendir() was called?
+    */
+ 
+-  ret = nxmutex_lock(&fs->fs_lock);
++  ret = raiselock_lock(&fs->fs_lock);
+   if (ret < 0)
+     {
+       return ret;
+@@ -3224,11 +3224,11 @@
+         }
+     }
+ 
+-  nxmutex_unlock(&fs->fs_lock);
++  raiselock_unlock(&fs->fs_lock);
+   return found ? OK : -ENOENT;
+ 
+ errout_with_lock:
+-  nxmutex_unlock(&fs->fs_lock);
++  raiselock_unlock(&fs->fs_lock);
+   return ret;
+ }
+ 
+@@ -3259,7 +3259,7 @@
+    * REVISIT: What if a forced unmount was done since opendir() was called?
+    */
+ 
+-  ret = nxmutex_lock(&fs->fs_lock);
++  ret = raiselock_lock(&fs->fs_lock);
+   if (ret < 0)
+     {
+       return ret;
+@@ -3306,11 +3306,11 @@
+       fdir->dir.fd_index        = 2;
+     }
+ 
+-  nxmutex_unlock(&fs->fs_lock);
++  raiselock_unlock(&fs->fs_lock);
+   return OK;
+ 
+ errout_with_lock:
+-  nxmutex_unlock(&fs->fs_lock);
++  raiselock_unlock(&fs->fs_lock);
+   return ERROR;
+ }
+ 
+@@ -3358,7 +3358,7 @@
+    */
+ 
+   fs->fs_blkdriver = blkdriver;   /* Save the block driver reference */
+-  nxmutex_init(&fs->fs_lock);     /* Initialize the mutex that controls access */
++  raiselock_init(&fs->fs_lock);   /* Initialize the mutex that controls access */
+ 
+   /* Then get information about the FAT32 filesystem on the devices managed
+    * by this block driver.
+@@ -3367,7 +3367,7 @@
+   ret = fat_mount(fs, true);
+   if (ret != 0)
+     {
+-      nxmutex_destroy(&fs->fs_lock);
++      raiselock_destroy(&fs->fs_lock);
+       fs_heap_free(fs);
+       return ret;
+     }
+@@ -3397,7 +3397,7 @@
+ 
+   /* Check if there are sill any files opened on the filesystem. */
+ 
+-  ret = nxmutex_lock(&fs->fs_lock);
++  ret = raiselock_lock(&fs->fs_lock);
+   if (ret < 0)
+     {
+       return ret;
+@@ -3432,7 +3432,7 @@
+            * options.
+            */
+ 
+-          nxmutex_unlock(&fs->fs_lock);
++          raiselock_unlock(&fs->fs_lock);
+           return (flags != 0) ? -ENOSYS : -EBUSY;
+         }
+     }
+@@ -3472,7 +3472,7 @@
+ 
+   fs->fs_mounted   = false;
+   fs->fs_blkdriver = NULL;
+-  nxmutex_unlock(&fs->fs_lock);
++  raiselock_unlock(&fs->fs_lock);
+ 
+   if (g_fat_unmounted != NULL)
+     {
+@@ -3482,7 +3482,7 @@
+                       g_fat_unmounted->fs_hwsectorsize);
+         }
+ 
+-      nxmutex_destroy(&g_fat_unmounted->fs_lock);
++      raiselock_destroy(&g_fat_unmounted->fs_lock);
+       fs_heap_free(g_fat_unmounted);
+     }
+ 
+@@ -3512,7 +3512,7 @@
+ 
+   /* Check if the mount is still healthy */
+ 
+-  ret = nxmutex_lock(&fs->fs_lock);
++  ret = raiselock_lock(&fs->fs_lock);
+   if (ret < 0)
+     {
+       return ret;
+@@ -3551,7 +3551,7 @@
+     }
+ 
+ errout_with_lock:
+-  nxmutex_unlock(&fs->fs_lock);
++  raiselock_unlock(&fs->fs_lock);
+   return ret;
+ }
+ 
+@@ -3577,7 +3577,7 @@
+ 
+   /* Check if the mount is still healthy */
+ 
+-  ret = nxmutex_lock(&fs->fs_lock);
++  ret = raiselock_lock(&fs->fs_lock);
+   if (ret < 0)
+     {
+       return ret;
+@@ -3599,7 +3599,7 @@
+       ret = fat_remove(fs, relpath, false);
+     }
+ 
+-  nxmutex_unlock(&fs->fs_lock);
++  raiselock_unlock(&fs->fs_lock);
+   return ret;
+ }
+ 
+@@ -3635,7 +3635,7 @@
+ 
+   /* Check if the mount is still healthy */
+ 
+-  ret = nxmutex_lock(&fs->fs_lock);
++  ret = raiselock_lock(&fs->fs_lock);
+   if (ret < 0)
+     {
+       return ret;
+@@ -3826,11 +3826,11 @@
+       goto errout_with_lock;
+     }
+ 
+-  nxmutex_unlock(&fs->fs_lock);
++  raiselock_unlock(&fs->fs_lock);
+   return OK;
+ 
+ errout_with_lock:
+-  nxmutex_unlock(&fs->fs_lock);
++  raiselock_unlock(&fs->fs_lock);
+   return ret;
+ }
+ 
+@@ -3856,7 +3856,7 @@
+ 
+   /* Check if the mount is still healthy */
+ 
+-  ret = nxmutex_lock(&fs->fs_lock);
++  ret = raiselock_lock(&fs->fs_lock);
+   if (ret < 0)
+     {
+       return ret;
+@@ -3880,7 +3880,7 @@
+       ret = fat_remove(fs, relpath, true);
+     }
+ 
+-  nxmutex_unlock(&fs->fs_lock);
++  raiselock_unlock(&fs->fs_lock);
+   return ret;
+ }
+ 
+@@ -3920,7 +3920,7 @@
+ 
+   /* Check if the mount is still healthy */
+ 
+-  ret = nxmutex_lock(&fs->fs_lock);
++  ret = raiselock_lock(&fs->fs_lock);
+   if (ret < 0)
+     {
+       return ret;
+@@ -4127,11 +4127,11 @@
+       goto errout_with_lock;
+     }
+ 
+-  nxmutex_unlock(&fs->fs_lock);
++  raiselock_unlock(&fs->fs_lock);
+   return OK;
+ 
+ errout_with_lock:
+-  nxmutex_unlock(&fs->fs_lock);
++  raiselock_unlock(&fs->fs_lock);
+   return ret;
+ }
+ 
+@@ -4276,7 +4276,7 @@
+ 
+   /* Check if the mount is still healthy */
+ 
+-  ret = nxmutex_lock(&fs->fs_lock);
++  ret = raiselock_lock(&fs->fs_lock);
+   if (ret < 0)
+     {
+       return ret;
+@@ -4319,7 +4319,7 @@
+     }
+ 
+ errout_with_lock:
+-  nxmutex_unlock(&fs->fs_lock);
++  raiselock_unlock(&fs->fs_lock);
+   return ret;
+ }
+ 
+diff --git a/fs/fat/fs_fat32.h b/fs/fat/fs_fat32.h
+--- a/fs/fat/fs_fat32.h
++++ b/fs/fat/fs_fat32.h
+@@ -36,7 +36,7 @@
+ #include <time.h>
+ 
+ #include <nuttx/kmalloc.h>
+-#include <nuttx/mutex.h>
++#include <nuttx/fs/raiselock.h>
+ 
+ #include "fs_heap.h"
+ 
+@@ -886,7 +886,7 @@
+   FAR struct fat_file_s *fs_head;      /* A list to all files opened on this mountpoint */
+   FAR struct fat_shared_s *fs_shared;  /* Canonical open-file objects, see below */
+ 
+-  mutex_t  fs_lock;                /* Used to assume thread-safe access */
++  struct raiselock_s fs_lock;      /* Used to assume thread-safe access */
+   off_t    fs_hwsectorsize;        /* HW: Sector size reported by block driver */
+   off_t    fs_hwnsectors;          /* HW: The number of sectors reported by the hardware */
+   off_t    fs_fatbase;             /* Logical block of start of filesystem (past resd sectors) */
+diff --git a/fs/fat/fs_fat32attrib.c b/fs/fat/fs_fat32attrib.c
+--- a/fs/fat/fs_fat32attrib.c
++++ b/fs/fat/fs_fat32attrib.c
+@@ -87,7 +87,7 @@
+ 
+   /* Check if the mount is still healthy */
+ 
+-  ret = nxmutex_lock(&fs->fs_lock);
++  ret = raiselock_lock(&fs->fs_lock);
+   if (ret < 0)
+     {
+       goto errout_with_inode;
+@@ -152,13 +152,13 @@
+       *retattrib = newattributes;
+     }
+ 
+-  nxmutex_unlock(&fs->fs_lock);
++  raiselock_unlock(&fs->fs_lock);
+   inode_release(inode);
+   RELEASE_SEARCH(&desc);
+   return OK;
+ 
+ errout_with_lock:
+-  nxmutex_unlock(&fs->fs_lock);
++  raiselock_unlock(&fs->fs_lock);
+ 
+ errout_with_inode:
+   inode_release(inode);
+diff --git a/fs/sieffs/sieffs_vfs.c b/fs/sieffs/sieffs_vfs.c
+--- a/fs/sieffs/sieffs_vfs.c
++++ b/fs/sieffs/sieffs_vfs.c
+@@ -72,8 +72,7 @@
+ #include "inode/inode.h"
+ #include <nuttx/sched.h>
+ #include <nuttx/mtd/mtd.h>
+-#include <nuttx/irq.h>
+-#include <nuttx/mutex.h>
++#include <nuttx/fs/raiselock.h>
+ 
+ #include "sieffs/include/sieffs.h"
+ #include "sieffs/src/sieffs_internal.h" /* obj_hdr_read(): fstat()'s time */
+@@ -122,19 +121,6 @@
+   char                  path[SIEFFS_PATH_MAX];
+ };
+ 
+-/* A lock whose holder runs at the priority of the most urgent thread that
+- * waits (the kernel is built without priority inheritance): a background
+- * thread's change can take a second.
+- */
+-
+-struct sieffs_lock_s
+-{
+-  mutex_t               mutex;
+-  pid_t                 raised;    /* the holder a waiting thread raised, or 0 */
+-  int                   own;       /* its own priority */
+-  int                   wanted;    /* the highest that waited for this holder */
+-};
+-
+ /* A call that can write takes change and then lock, any other only lock.
+  * lock is free while a block is erased between the halves of a reclaim, so
+  * readers go on; change is not, so the volume stays as it is.
+@@ -142,8 +128,8 @@
+ 
+ struct sieffs_mountpt_s
+ {
+-  struct sieffs_lock_s  change;
+-  struct sieffs_lock_s  lock;
++  struct raiselock_s    change;
++  struct raiselock_s    lock;
+   FAR struct inode     *drv;
+   FAR struct mtd_dev_s *mtd;
+   struct mtd_geometry_s geo;
+@@ -173,87 +159,9 @@
+  * Private Functions
+  ****************************************************************************/
+ 
+-static int raising_lock(FAR struct sieffs_lock_s *l)
+-{
+-  struct sched_param holder;
+-  struct sched_param mine;
+-  irqstate_t flags;
+-  pid_t pid;
+-  int ret = nxmutex_trylock(&l->mutex);
+-
+-  if (ret != -EAGAIN)
+-    {
+-      return ret;
+-    }
+-
+-  flags = enter_critical_section();
+-  pid   = nxmutex_get_holder(&l->mutex);
+-  if (pid > 0 && nxsched_get_param(pid, &holder) == OK &&
+-      nxsched_get_param(0, &mine) == OK)
+-    {
+-      if (l->wanted < mine.sched_priority)
+-        {
+-          l->wanted = mine.sched_priority;
+-        }
+-
+-      if (holder.sched_priority < mine.sched_priority)
+-        {
+-          if (l->raised != pid)
+-            {
+-              l->raised = pid;
+-              l->own    = holder.sched_priority;
+-            }
+-
+-          nxsched_set_param(pid, &mine);
+-        }
+-    }
+-
+-  leave_critical_section(flags);
+-  return nxmutex_lock(&l->mutex);
+-}
+-
+-/* True when a thread of higher priority waited.  OUTER is a lock the caller
+- * may still hold: it then runs on at the priority of who waits for that one.
+- */
+-
+-static bool raising_unlock(FAR struct sieffs_lock_s *l,
+-                           FAR struct sieffs_lock_s *outer)
+-{
+-  struct sched_param param;
+-  irqstate_t flags = enter_critical_section();
+-  bool raised = l->raised != 0 && l->raised == nxsched_gettid();
+-
+-  if (raised)
+-    {
+-      param.sched_priority = l->own;
+-      l->raised = 0;
+-      if (outer != NULL && nxmutex_is_hold(&outer->mutex) &&
+-          outer->wanted > param.sched_priority)
+-        {
+-          if (outer->raised == 0 || outer->own > param.sched_priority)
+-            {
+-              outer->raised = nxsched_gettid();
+-              outer->own    = param.sched_priority;
+-            }
+-
+-          param.sched_priority = outer->wanted;
+-        }
+-    }
+-
+-  l->wanted = 0;
+-  nxmutex_unlock(&l->mutex);
+-  if (raised)
+-    {
+-      nxsched_set_param(0, &param);
+-    }
+-
+-  leave_critical_section(flags);
+-  return raised;
+-}
+-
+ static int volume_lock(FAR struct sieffs_mountpt_s *fs)
+ {
+-  return raising_lock(&fs->lock);
++  return raiselock_lock(&fs->lock);
+ }
+ 
+ static bool volume_unlock(FAR struct sieffs_mountpt_s *fs)
+@@ -265,7 +173,7 @@
+              fs->cfg.name, (unsigned)fs->vol.read_errors, (int16_t)fs->vol.resume);
+     }
+ 
+-  return raising_unlock(&fs->lock, &fs->change);
++  return raiselock_unlock(&fs->lock);
+ }
+ 
+ /****************************************************************************
+@@ -487,7 +395,7 @@
+ 
+   do
+     {
+-      ret = raising_lock(&fs->change);
++      ret = raiselock_lock(&fs->change);
+     }
+   while (nointr && ret == -EINTR);
+ 
+@@ -499,7 +407,7 @@
+   ret = nointr ? sieffs_lock_nointr(fs) : volume_lock(fs);
+   if (ret < 0)
+     {
+-      raising_unlock(&fs->change, NULL);
++      raiselock_unlock(&fs->change);
+       return ret;
+     }
+ 
+@@ -517,7 +425,7 @@
+ {
+   bool raised = volume_unlock(fs);
+ 
+-  return raising_unlock(&fs->change, NULL) || raised;
++  return raiselock_unlock(&fs->change) || raised;
+ }
+ 
+ /* The locks of a call that writes, or of one that only reads. */
+@@ -867,7 +775,7 @@
+ 
+ static int sieffs_access(FAR struct sieffs_mountpt_s *fs)
+ {
+-  int ret = raising_lock(&fs->change);
++  int ret = raiselock_lock(&fs->change);
+   if (ret < 0)
+     {
+       return ret;
+@@ -876,7 +784,7 @@
+   ret = volume_lock(fs);
+   if (ret < 0)
+     {
+-      raising_unlock(&fs->change, NULL);
++      raiselock_unlock(&fs->change);
+     }
+   if (ret >= 0 && fs->usb_owner && fs->usb_owner != nxsched_gettid())
+     {
+@@ -1967,8 +1875,8 @@
+ 
+   fs->drv = driver;
+   fs->mtd = driver->u.i_mtd;
+-  nxmutex_init(&fs->lock.mutex);
+-  nxmutex_init(&fs->change.mutex);
++  raiselock_init(&fs->lock);
++  raiselock_init(&fs->change);
+ 
+   ret = MTD_IOCTL(fs->mtd, MTDIOC_GEOMETRY, (unsigned long)&fs->geo);
+   if (ret >= 0)
+@@ -2073,8 +1981,8 @@
+   if (ret < 0)
+     {
+       sieffs_release(fs);
+-      nxmutex_destroy(&fs->lock.mutex);
+-      nxmutex_destroy(&fs->change.mutex);
++      raiselock_destroy(&fs->lock);
++      raiselock_destroy(&fs->change);
+       fs_heap_free(fs);
+       return ret;
+     }
+@@ -2117,8 +2025,8 @@
+     }
+ 
+   sieffs_release(fs);
+-  nxmutex_destroy(&fs->lock.mutex);
+-  nxmutex_destroy(&fs->change.mutex);
++  raiselock_destroy(&fs->lock);
++  raiselock_destroy(&fs->change);
+   fs_heap_free(fs);
+   return OK;
+ }
