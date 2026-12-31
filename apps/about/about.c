@@ -84,10 +84,9 @@ static void about_row(fw89_screen *s, unsigned row, struct fw89_row *r) {
 	static char sub[A_COUNT][40];
 	char *b = sub[i];
 	size_t n = sizeof(sub[i]);
-	struct fw89_device d;
 	struct fw89_status st;
-	char from[12];
-	fw89_device_info(&d);
+	char imei[16], from[12];
+	const char *built = fw89_build_date();
 	r->kind = FW89_ROW_DOUBLE;
 	r->flags = FW89_ROW_KV;
 	r->label = labels[i] ? fw89_tr(labels[i]) : NULL;
@@ -98,25 +97,26 @@ static void about_row(fw89_screen *s, unsigned row, struct fw89_row *r) {
 			r->flags = 0;
 			r->icon = FW89_ICON_EQUALIZER | FW89_ICON_FILL;
 			r->label = "FW89";
-			snprintf(b, n, "%s", d.version);
+			snprintf(b, n, "%s", fw89_build_version());
 			break;
 		case A_DEVICE:
-			snprintf(b, n, "%s · %s", d.model, d.chip);
+			snprintf(b, n, "%s · %s", fw89_device_model(), fw89_device_chip());
 			break;
 		case A_IMEI:
-			if (!d.imei[0])
+			fw89_device_imei(imei, sizeof(imei));
+			if (!imei[0])
 				snprintf(b, n, "%s", fw89_tr("settings.unknown"));
 			else if (fw89_device_imei_source(from, sizeof(from)), !strncmp(from, "eeprom", 6))
-				snprintf(b, n, "%s (%s)", d.imei, from);
+				snprintf(b, n, "%s (%s)", imei, from);
 			else
-				snprintf(b, n, "%s", d.imei);
+				snprintf(b, n, "%s", imei);
 			break;
 		case A_HWID:
-			snprintf(b, n, "%u", d.hardware_id);
+			snprintf(b, n, "%u", fw89_device_hardware_id());
 			break;
 		case A_BUILT:
 			/* "2026-12-06" as the phone writes dates: "06.12.2026". */
-			snprintf(b, n, "%.2s.%.2s.%.4s · %s", d.built + 8, d.built + 5, d.built, d.commit);
+			snprintf(b, n, "%.2s.%.2s.%.4s · %s", built + 8, built + 5, built, fw89_build_commit());
 			break;
 		case A_NUMBER:
 			fw89_status_get(&st);

@@ -783,12 +783,6 @@ static const int16_t autolocks[] = {0, 30, 60, 120, 300};
 #define K_SLIDER_SECTION (K_SLIDER_LOCK + FW89_SLIDER_LOCK_ALWAYS + 1)
 #define K_SLIDER_SOUNDS  (K_SLIDER_SECTION + 1)
 
-static bool has_slider(void) {
-	struct fw89_device d;
-	fw89_device_info(&d);
-	return d.slider;
-}
-
 static const char *autolock_text(char *buf, size_t len, int32_t s, const char *key) {
 	char d[16];
 	if (!s) {
@@ -831,7 +825,7 @@ static void keypad_build(fw89_screen *s) {
 		if (autolocks[i] == st_get(FW89_SYS_AUTOLOCK_S))
 			focus = 1 + i;
 	fw89_title(s, fw89_tr("settings.keypad_lock"));
-	fw89_list(s, has_slider() ? K_SLIDER_SOUNDS + 1 : K_CLOSING, -1, keypad_row, focus);
+	fw89_list(s, fw89_device_slider() ? K_SLIDER_SOUNDS + 1 : K_CLOSING, -1, keypad_row, focus);
 	back_softkeys(s, true);
 }
 

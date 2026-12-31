@@ -8,24 +8,18 @@
 #include <stddef.h>
 #include <stdint.h>
 
-/* 2 (0.66): the layout of 0.28 to 0.48 again, without the imei_from that 0.49 appended at version
-   1, so a package of any of them is safe. */
-#define FW89_STRUCT_MIN_DEVICE 1
-#define FW89_STRUCT_V_DEVICE 2
-struct fw89_device {
-	char model[8];        /* "EL71", "S75" */
-	char chip[12];        /* the baseband: "PMB8876" */
-	uint16_t hardware_id; /* the hardware ID the phone's model has (boards/<board>.toml) */
-	bool slider;          /* a slider over the number keys (FW89_SYS_SLIDER_LOCK) */
-	char version[24];     /* FW89's version: "0.1.0-dev" */
-	char commit[16];      /* the git commit it was built from: "aea5a04", "aea5a04+" with changes */
-	char built[12];       /* the build date: "2026-12-07" */
-	char imei[16];        /* 0.28: the phone's IMEI, 15 digits, from its flash's OTP; "" unknown */
-};
+/* 0.106: a call for each, in place of fw89_device_info(). The strings stay valid. */
+const char *fw89_device_model(void);       /* "EL71", "S75" */
+const char *fw89_device_chip(void);        /* the baseband: "PMB8876" */
+unsigned fw89_device_hardware_id(void);    /* the one the phone's model has (boards/<board>.toml) */
+bool fw89_device_slider(void);             /* a slider over the number keys (FW89_SYS_SLIDER_LOCK) */
+const char *fw89_build_version(void);      /* FW89's version: "0.1.0-dev" */
+const char *fw89_build_commit(void);       /* its git commit: "aea5a04", "aea5a04+" with changes */
+const char *fw89_build_date(void);         /* "2026-12-07" */
+/* The phone's IMEI, 15 digits, into buf; "" unknown. */
+void fw89_device_imei(char *buf, size_t len);
 
-void fw89_device_info(struct fw89_device *out);
-
-/* 0.66: where fw89_device.imei came from, into buf: "otp", "eeprom 76", "eeprom 5009", or "". */
+/* 0.66: where fw89_device_imei() has it from, into buf: "otp", "eeprom 76", "eeprom 5009", or "". */
 void fw89_device_imei_source(char *buf, size_t len);
 
 /* 0.66. Of no use since 0.79 (always -1): fw89_status_get() has the SIM and the network on every

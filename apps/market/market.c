@@ -60,7 +60,6 @@ struct app_row {
 struct market {
 	fw89_app *app;
 	fw89_screen *owner, *list, *home, *details, *channels;
-	struct fw89_device device;
 	const char *platform;
 	struct url endpoint;
 	char address[URL_MAX + 1];
@@ -231,7 +230,7 @@ static struct fw89_store_package *lookup(
 static void receive(struct market *m, char *body, size_t len) {
 	struct market_page *p = calloc(1, sizeof(*p));
 	if (!p || fw89_catalog_read(
-	                  &p->catalog, body, len, m->platform, m->device.model, m->channel >= 0)) {
+	                  &p->catalog, body, len, m->platform, fw89_device_model(), m->channel >= 0)) {
 		free(body);
 		clear_pages(&m->loading);
 		fw89_error(fw89_tr(p ? "market.invalid" : "ui.no_memory"));
@@ -581,7 +580,7 @@ static void offer_release(fw89_screen *s, char *body, size_t len) {
 	fw89_release_free(m->release);
 	m->release = NULL;
 	int ret = fw89_release_open(
-	        &m->release, body, len, &m->endpoint, m->platform, m->feed, m->device.commit);
+	        &m->release, body, len, &m->endpoint, m->platform, m->feed, fw89_build_commit());
 	if (ret) {
 		fw89_error(fw89_tr("market.verify"));
 		return;
@@ -1046,7 +1045,7 @@ static void detail_build(fw89_screen *s) {
 		snprintf(bundle, sizeof(bundle), "%s SDK %.11s\n", fw89_tr("market.needs_core"),
 		        i->newer_sdk);
 	const char *filename = i->filename ? i->filename : "";
-	const char *current = m->channel >= 0 && !strcmp(i->file.version, m->device.commit)
+	const char *current = m->channel >= 0 && !strcmp(i->file.version, fw89_build_commit())
 	                              ? fw89_tr("market.current")
 	                              : "";
 	size_t len = strlen(heading) + strlen(version) + strlen(shots) + strlen(size) +
@@ -1276,7 +1275,7 @@ static void channel_tick(void *ctx) {
 	m->background = NULL;
 	stop_background(m);
 	if (!err && res.status == 200 && !res.truncated && !res.incomplete && res.body)
-		m->available = fw89_catalog_channels(res.body, res.len, m->device.model);
+		m->available = fw89_catalog_channels(res.body, res.len, fw89_device_model());
 	free(res.body);
 	/* Older servers have only the individual feeds. Keep their menus accessible. */
 	fw89_screen_rebuild(m->channels);
@@ -1325,7 +1324,7 @@ static void channel_build(fw89_screen *s) {
 	m->channels = s;
 	fw89_title(s, fw89_tr("market.updates"));
 	if (fw89_ui_size(FW89_SIZE_SCREEN_W) >= 200)
-		fw89_title_pill(s, m->device.commit);
+		fw89_title_pill(s, fw89_build_commit());
 	static const unsigned required[] = {CATALOG_STABLE_PLAN, CATALOG_STABLE_PLAN,
 	        CATALOG_STABLE_PLAN, CATALOG_TESTING_PLAN, CATALOG_STABLE, CATALOG_STABLE,
 	        CATALOG_TESTING, CATALOG_TESTING, CATALOG_ONE_OFF};
@@ -1516,11 +1515,11 @@ static int create(fw89_app *app) {
 	m->app = app;
 	m->front = true;
 	load_endpoint(m);
-	fw89_device_info(&m->device);
 #ifdef FW89_SGOLD_FULL
 	m->platform = "sgold";
 #else
-	m->platform = !strcmp(m->device.model, "E71") || !strcmp(m->device.model, "EL71")
+	const char *model = fw89_device_model();
+	m->platform = !strcmp(model, "E71") || !strcmp(model, "EL71")
 	                      ? "sgold2-240x320"
 	                      : "sgold2-132x176";
 #endif

@@ -101,11 +101,9 @@ int ff_bench_cmd(int argc, char *argv[]) {
 	mkdir(FW89_CARD_VAR, 0755);
 	mkdir(FW89_CARD_LOGS, 0755);
 	FILE *out = fopen(FW89_CARD_LOGS "/ffbench.txt", "a");
-	struct fw89_device dev;
-	fw89_device_info(&dev);
 	char head[160];
 	snprintf(head, sizeof(head), "ffbench board=%s commit=%s file=%s runs=%d rc=%d\n",
-	        platform_board_name(), dev.commit, argv[1], runs, rc);
+	        platform_board_name(), fw89_build_commit(), argv[1], runs, rc);
 	fputs(head, stdout);
 	if (out)
 		fputs(head, out);

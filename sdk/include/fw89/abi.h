@@ -25,7 +25,6 @@
  *   fw89_birthday 1 94bf069f3deb
  *   fw89_contact_import 1 9562cee70bd3
  *   fw89_contact_pick 1 c5b1ea08de95
- *   fw89_device 2 629ce86d3353
  *   fw89_emoji_font 1 b2856369c98d
  *   fw89_key 1 abd335658623
  *   fw89_java_status 1 27c1bfccf4dc
@@ -63,7 +62,7 @@
 #define FW89_STR_(x) #x
 #define FW89_STR(x)  FW89_STR_(x)
 
-#define FW89_ABI_COUNT 51
+#define FW89_ABI_COUNT 50
 #define FW89_ABI_STRUCTS \
 	"fw89_alarm:" FW89_STR(FW89_STRUCT_V_ALARM) "," \
 	"fw89_alarm_options:" FW89_STR(FW89_STRUCT_V_ALARM_OPTIONS) "," \
@@ -86,7 +85,6 @@
 	"fw89_birthday:" FW89_STR(FW89_STRUCT_V_BIRTHDAY) "," \
 	"fw89_contact_import:" FW89_STR(FW89_STRUCT_V_CONTACT_IMPORT) "," \
 	"fw89_contact_pick:" FW89_STR(FW89_STRUCT_V_CONTACT_PICK) "," \
-	"fw89_device:" FW89_STR(FW89_STRUCT_V_DEVICE) "," \
 	"fw89_emoji_font:" FW89_STR(FW89_STRUCT_V_EMOJI_FONT) "," \
 	"fw89_key:" FW89_STR(FW89_STRUCT_V_KEY) "," \
 	"fw89_java_status:" FW89_STR(FW89_STRUCT_V_JAVA_STATUS) "," \

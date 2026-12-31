@@ -163,10 +163,8 @@ static void *run(void *arg) {
 		say("Can't write %s", "fw89var/logs/ffbench.txt", 0, 0);
 		rc = -EIO;
 	} else {
-		struct fw89_device dev;
-		fw89_device_info(&dev);
-		fprintf(log, "ffbench-app model=%s commit=%s runs=%d clips=%u\n", dev.model, dev.commit,
-		        RUNS, n);
+		fprintf(log, "ffbench-app model=%s commit=%s runs=%d clips=%u\n", fw89_device_model(),
+		        fw89_build_commit(), RUNS, n);
 		for (unsigned i = 0; !rc && i < n; i++)
 			rc = bench_clip(clips[i], log, i);
 		fw89_video_use_ffmpeg(NULL);

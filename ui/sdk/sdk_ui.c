@@ -2095,21 +2095,44 @@ unsigned fw89_interrupted_drives(void) {
 	return fw89_storage_cut(points, FW89_STORAGE_CUT_MAX);
 }
 
-void fw89_device_info(struct fw89_device *out) {
-	memset(out, 0, sizeof(*out));
+static struct platform_board_device board_device(void) {
 	struct platform_board_device dev;
-
 	platform_board_device(&dev);
-	snprintf(out->model, sizeof(out->model), "%s", dev.model);
-	snprintf(out->chip, sizeof(out->chip), "%s", dev.chip);
-	out->hardware_id = dev.hardware_id;
-	out->slider = dev.slider;
-	snprintf(out->version, sizeof(out->version), "%s", UI_FW_VERSION + strlen("FW89 "));
-	snprintf(out->commit, sizeof(out->commit), "%s",
-	        ui_test.build_fixed ? "0000000" : ui_build_commit);
-	snprintf(out->built, sizeof(out->built), "%s",
-	        ui_test.build_fixed ? "2026-12-06" : ui_build_date);
-	platform_imei_from(out->imei, NULL);
+	return dev;
+}
+
+const char *fw89_device_model(void) {
+	return board_device().model;
+}
+
+const char *fw89_device_chip(void) {
+	return board_device().chip;
+}
+
+unsigned fw89_device_hardware_id(void) {
+	return board_device().hardware_id;
+}
+
+bool fw89_device_slider(void) {
+	return board_device().slider;
+}
+
+const char *fw89_build_version(void) {
+	return UI_FW_VERSION + strlen("FW89 ");
+}
+
+const char *fw89_build_commit(void) {
+	return ui_test.build_fixed ? "0000000" : ui_build_commit;
+}
+
+const char *fw89_build_date(void) {
+	return ui_test.build_fixed ? "2026-12-06" : ui_build_date;
+}
+
+void fw89_device_imei(char *buf, size_t len) {
+	char imei[16];
+	bool ok = platform_imei(imei) == PLATFORM_IMEI_OK;
+	snprintf(buf, len, "%s", ok ? imei : "");
 }
 
 void fw89_device_imei_source(char *buf, size_t len) {

@@ -787,9 +787,8 @@ static fetch *launch(const struct url *u, int prio, int *err, const struct fetch
 	f->url = *u;
 	f->upload = upload;
 	f->transform = transform;
-	struct fw89_device device;
-	fw89_device_info(&device);
-	snprintf(f->agent, sizeof(f->agent), "FW89/%s (%s)", device.commit, device.model);
+	snprintf(f->agent, sizeof(f->agent), "FW89/%s (%s)", fw89_build_commit(),
+	        fw89_device_model());
 	if (sink)
 		f->sink = *sink;
 	if (!upload)

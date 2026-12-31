@@ -6,6 +6,10 @@ from pathlib import Path
 import gen_api_table as api
 
 
+# Public functions removed on purpose. Packages that import one have to be released again.
+REMOVED = {'fw89_device_info'}  # 0.106
+
+
 def snapshot(sdk):
     """Keep readable declarations in the SDK build directory, out of the phone metadata."""
     public, errors = api.prototypes(api.INCLUDE)
@@ -45,6 +49,8 @@ def compare(old, new):
         return
     for group in ('public', 'private', 'structures'):
         for name, signature in old[group].items():
+            if group == 'public' and name in REMOVED:
+                continue
             if new[group].get(name) != signature:
                 raise ValueError(f'{group}: {name} changed or disappeared. Keep the old interface '
                                  'and add the new one under a new name')

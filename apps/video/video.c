@@ -1395,9 +1395,8 @@ static int video_create(fw89_app *app) {
 	if (!p)
 		return -ENOMEM;
 	p->app = app;
-	struct fw89_device dev;
-	fw89_device_info(&dev);
-	p->s75 = !strcmp(dev.model, "S75") || !strcmp(dev.model, "C81");
+	const char *model = fw89_device_model();
+	p->s75 = !strcmp(model, "S75") || !strcmp(model, "C81");
 	p->settings = fw89_settings_open(&prefs);
 	if (p->settings && fw89_settings_get_bool(p->settings, SMOOTH))
 		p->flags = FW89_VIDEO_SMOOTH;

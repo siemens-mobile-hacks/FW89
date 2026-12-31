@@ -192,7 +192,7 @@ struct ui_test_cfg {
 	bool hold;           /* toasts, the HUD, the lock hint and multi-tap letters stay until a key */
 	int clock_min;       /* fixed clock, minutes after midnight; -1 for the real one */
 	int year, mon, mday; /* fixed date; year 0 for the real one */
-	bool build_fixed;    /* fw89_device_info gives a fixed commit and build date */
+	bool build_fixed;    /* a fixed commit and build date */
 	bool free_fixed;     /* fw89_fs_space gives half of a volume as free */
 };
 extern struct ui_test_cfg ui_test;

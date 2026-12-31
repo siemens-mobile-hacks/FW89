@@ -128,9 +128,8 @@ int fw89_audio_set_volume(unsigned level) {
 unsigned fw89_audio_volume(void) {
 	return 5;
 }
-void fw89_device_info(struct fw89_device *out) {
-	memset(out, 0, sizeof(*out));
-	snprintf(out->model, sizeof(out->model), "EL71");
+const char *fw89_device_model(void) {
+	return "EL71";
 }
 void fw89_el_refresh_area(fw89_screen *s, fw89_el el, int x, int y, int w, int h) {
 	(void)s;

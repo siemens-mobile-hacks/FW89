@@ -272,13 +272,11 @@ static void label_jars(struct entry *e, unsigned n) {
 
 /* The S68, SP65 and SK65 have the other phones' packages, but no camera. */
 static bool listed(const struct fw89_store_item *it) {
-	struct fw89_device d;
 	unsigned w, h;
 	if (it->kind != FW89_MODULE_UI || it->hidden)
 		return false;
-	fw89_device_info(&d);
 	return strcmp(it->name, "camera") ||
-	       (strcmp(d.model, "S68") && fw89_camera_size(0, &w, &h) != -ENODEV);
+	       (strcmp(fw89_device_model(), "S68") && fw89_camera_size(0, &w, &h) != -ENODEV);
 }
 
 static void collect(void) {

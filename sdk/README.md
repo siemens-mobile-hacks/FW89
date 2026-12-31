@@ -1,5 +1,5 @@
 <!-- SPDX-License-Identifier: MIT -->
-# FW89 SDK v0.105
+# FW89 SDK v0.106
 
 For a standalone app, start with [the project manifest](guide.md#project-manifest).
 `tools/sdk/fw89pkg.py new myapp` creates a project and `tools/sdk/fw89pkg.py build myapp`
@@ -120,7 +120,7 @@ few functions `sdk/exports-firmware.txt` lists.
 | `ussd.h` | Send a service code, read the network response, answer a prompt or cancel the session. |
 | `bus.h` | Subscriptions to battery, card, playback, setting, SMS and media events (`fw89_subscribe` with a mask), the current status (`fw89_status_get`, with the battery's voltage) |
 | `settings.h` | An app's own settings (a table of int, bool and string keys, stored in `/data/fw89var/settings/app-<name>`, shared between opens), and the phone's settings `fw89_sys_get/_set` (language, 24-hour clock, time zone and region, automatic time, volume, key tones and clicks, EQ, pause on unplug, brightness, backlight, keypad lock, slider lock and sounds, legacy tag encoding, CPU and RAM widgets, the CPU's top speed, T9, logging) and `fw89_sys_reset` |
-| `device.h` | `fw89_device_info`: the phone's model, baseband, hardware ID and whether it has a slider, FW89's version, git commit and build date (`tools/buildinfo.py`) |
+| `device.h` | The phone's model, baseband, hardware ID, IMEI and whether it has a slider (`fw89_device_*`); FW89's version, git commit and build date (`fw89_build_*`, `tools/buildinfo.py`) |
 | `fs.h` | `/data` and `/card`; an app's files (`fw89_fs_app_path`: `/data/fw89var/apps/<id>.<name>`), safe replacement (whole or in steps, never half-written after a power cut), opening with recovery; a volume's free space (`fw89_fs_space`); path helpers (join, name, parent, extension, within); what a file is by its name (`fw89_file_kind`) |
 | `audio.h` | Playback control on audiod (open, play, pause, stop, seek, state; the state as the UI's last event left it, `fw89_audio_state_cached`, which never waits), volume (15 steps on audiod's 0-20), equaliser presets, beeps |
 | `picture.h` | Picture files (JPEG, PNG, GIF, WebP, BMP, WBMP, TGA, PNM, ICO): what a file is (`fw89_picture_probe`, `fw89_picture_name` by extension), and an RGB565 copy that fits a box (`fw89_picture_open`, an animation's next frame `fw89_picture_next`), with progress and cancel; on the app's own thread, not the UI's |
@@ -193,7 +193,7 @@ version added, for choosing that oldest version.
 | 0.25 | `FW89_PICTURE_PREVIEW` (a JPEG's Exif thumbnail), `mem_peak` in `struct fw89_picture` |
 | 0.26 | `fw89_media_now_cached`, `fw89_audio_state_cached`. `fw89_media_play_file` returns 1 when the file plays alone, 0 when the queue plays it (until 0.101): test `>= 0` for success |
 | 0.27 | `decoded` in `struct fw89_video_stats`; more video and sound formats; a sound it can't decode plays silent (`info.sound` false) |
-| 0.28 | `imei` in `struct fw89_device`, "" when unknown |
+| 0.28 | The IMEI; use 0.106's `fw89_device_imei` |
 | 0.29 | `FW89_TEXT_MONO`, `fw89_text_width`, `fw89_text_line`, `fw89_panel_area`; `fw89_title_pill` works outside build |
 | 0.30 | The terminal body, scrollback and command line in `ui.h` |
 | 0.31 | Terminal commands from the serial console in builds |
@@ -231,7 +231,7 @@ version added, for choosing that oldest version.
 | 0.63 | `fw89_bluetooth_speed`: the controller's UART rate |
 | 0.64 | `fw89_bluetooth_search`: continuous search |
 | 0.65 | `fw89_textview_log`, `FW89_SYS_LOGGING`; `fw89_telephony_transmit_set` answers `-ENOTSUP` |
-| 0.66 | `fw89_device_imei_source`, `fw89_sim_name`. `FW89_EV_PIN` has two more results, `FW89_PIN_ERROR` and `FW89_PIN_ASKED`: ignore a result you don't know. `fw89_sim_name` always answers -1 since 0.79: use `fw89_status_get()`. `struct fw89_device` and `struct fw89_bluetooth_details` are version 2; packages with version 1 of `struct fw89_device` still link |
+| 0.66 | `fw89_device_imei_source`, `fw89_sim_name`. `FW89_EV_PIN` has two more results, `FW89_PIN_ERROR` and `FW89_PIN_ASKED`: ignore a result you don't know. `fw89_sim_name` always answers -1 since 0.79: use `fw89_status_get()`. `struct fw89_bluetooth_details` is version 2 |
 | 0.67 | `fw89_textview_wrap`: a text view that scrolls sideways |
 | 0.68 | For messengers: `fw89_file_pick`, `fw89_secret_push`, `fw89_text_lines`, `fw89_ui_gap`, `fw89_el_set_width`, `fw89_el_set_lines`, `fw89_open_file`, `fw89_file_kind`, `emoji.h`. A send on a non-blocking socket doesn't wait |
 | 0.69 | `fw89_error`: an error in a dialog until OK; use `fw89_toast` for what the user may miss |
@@ -271,6 +271,7 @@ version added, for choosing that oldest version.
 | 0.104 | Firmware support for packed T9 dictionaries, shared Vorbis and phoneME Java image decoding |
 | 0.103 | Streaming playback through `fw89_pcm_*`, `fw89_audio_tone`, and `fw89_code_sync` for runtime-generated code |
 | 0.105 | `fw89_screen_above`: a screen in place of all above another one; `fw89_title_progress`: the line under the title as a progress bar; `fw89_media_enqueue_view` queues a whole view, and `FW89_MV_ARTIST_SONGS` is all of an artist's songs; `*` and `#` choose the item of a sheet that has them in its legend |
+| 0.106 | `fw89_device_model`, `_chip`, `_hardware_id`, `_slider`, `_imei`, `fw89_build_version`, `_commit`, `_date`. **Removed:** `fw89_device_info` and `struct fw89_device`: a package that uses them has to be built again |
 
 ## The function table and the exports
 

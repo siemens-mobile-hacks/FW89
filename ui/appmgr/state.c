@@ -14,7 +14,7 @@
  *   date=YYYY-MM-DD  fixed date
  *   lang=en|ru       interface language
  *   theme=dark|light FW89's own colours (Settings has the other schemes)
- *   build=fixed|real fw89_device_info's commit and build date fixed (About's goldens), or real
+ *   build=fixed|real the commit and build date fixed (About's goldens), or real
  *   free=fixed|real  fw89_fs_space gives half of each volume as free (Files' and the switcher's
  *                    goldens: logs written meanwhile moved the figure), or the real figure
  *   audio.*          ignored: audiod's (services/audiod/src/out_dsp.c)

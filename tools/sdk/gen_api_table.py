@@ -410,19 +410,19 @@ def self_test():
             if not any(bad in e for e in errors):
                 return fail(f'--check passed an unplaceable declaration "{bad}":', errors)
         abi = inc / 'abi.h'
-        text = (inc / 'device.h').read_text()
-        grown = text.replace('bool slider;', 'bool slider, new_field;')
-        for changed in (grown, text.replace('char imei[16];', 'char imei[17];')):
-            (inc / 'device.h').write_text(changed)
+        text = (inc / 'java.h').read_text()
+        grown = text.replace('uint32_t ms;', 'uint32_t ms, new_field;')
+        for changed in (grown, text.replace('int16_t code;', 'int32_t code;')):
+            (inc / 'java.h').write_text(changed)
             errors = check(inc, table)
-            if changed == text or not any('FW89_STRUCT_V_DEVICE is still' in e for e in errors):
+            if changed == text or not any('FW89_STRUCT_V_JAVA_STATUS is still' in e for e in errors):
                 return fail('--check passed a structure that changed at its version:', errors)
-        (inc / 'device.h').write_text(re.sub(
-            r'(FW89_STRUCT_V_DEVICE) (\d+)', lambda m: f'{m.group(1)} {int(m.group(2)) + 1}', grown))
+        (inc / 'java.h').write_text(re.sub(
+            r'(FW89_STRUCT_V_JAVA_STATUS) (\d+)', lambda m: f'{m.group(1)} {int(m.group(2)) + 1}', grown))
         abi.write_text(render_abi(struct_versions(inc)[0], struct_hashes(inc)))
         if check(inc, table):
             return fail('a structure that changed with its version does not pass:', check(inc, table))
-        (inc / 'device.h').write_text(text)
+        (inc / 'java.h').write_text(text)
     print('self-test: OK')
     return 0
 

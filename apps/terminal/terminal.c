@@ -394,9 +394,8 @@ static int run(fw89_screen *s, const char *cmd, int n, char **args) {
 		else
 			print(s, "%u%% %u mV %s\n", st.battery, st.battery_mv, st.charging ? TR("charging") : "");
 	} else if (!strcmp(cmd, "sys")) {
-		struct fw89_device dev;
-		fw89_device_info(&dev);
-		print(s, "%s %s\nFW89 %s %s\n", dev.model, dev.chip, dev.version, dev.commit);
+		print(s, "%s %s\nFW89 %s %s\n", fw89_device_model(), fw89_device_chip(), fw89_build_version(),
+		        fw89_build_commit());
 		static const char *const keys[] = {"terminal.set_language", "terminal.set_clock24h",
 		        "terminal.set_timezone", "terminal.set_volume", "terminal.set_keytones",
 		        "terminal.set_eq", "terminal.set_unplugged", "terminal.set_brightness",

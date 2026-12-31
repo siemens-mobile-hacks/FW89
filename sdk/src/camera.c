@@ -66,10 +66,9 @@ struct still {
 /* The phone, FW89's version and the time of the shot, in the time zone the phone shows
    (D138: Exif). */
 static void still_exif(struct still *s) {
-	struct fw89_device d;
-	fw89_device_info(&d);
-	snprintf(s->model, sizeof(s->model), "%s", d.model);
-	snprintf(s->software, sizeof(s->software), "FW89 %s %s", d.version, d.commit);
+	snprintf(s->model, sizeof(s->model), "%s", fw89_device_model());
+	snprintf(s->software, sizeof(s->software), "FW89 %s %s", fw89_build_version(),
+	        fw89_build_commit());
 	int32_t tz = 0;
 	bool zone = fw89_sys_get(FW89_SYS_TIMEZONE_MIN, &tz) == 0;
 	time_t t = time(NULL) + (time_t)tz * 60;

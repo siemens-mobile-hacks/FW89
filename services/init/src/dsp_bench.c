@@ -395,11 +395,9 @@ int dsp_bench_cmd(int argc, char *argv[]) {
 		free(job);
 		return -1;
 	}
-	struct fw89_device dev;
-	fw89_device_info(&dev);
 	printf("dsp-bench: start %s %s\n", which, path);
 	fprintf(out, "dsp-bench board=%s commit=%s suite=%s governor=%d volume=%u\n",
-	        platform_board_name(), dev.commit, which, cpu_governor_on(), st.volume);
+	        platform_board_name(), fw89_build_commit(), which, cpu_governor_on(), st.volume);
 	bool force = dec_force_dsp_codecs();
 	const struct dec_backend *old = dec_prefer(NULL);
 	int rc = suite(out, job, which);

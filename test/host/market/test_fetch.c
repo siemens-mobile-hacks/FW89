@@ -96,10 +96,11 @@ static volatile int answer_for = A_LENGTH;
 static volatile int served;
 static volatile int hold_ms; /* A_CLOSE: wait before closing, to exercise the timeout */
 
-/* The longest model and commit struct fw89_device holds. */
-void fw89_device_info(struct fw89_device *out) {
-	*out = (struct fw89_device){
-	        .model = "EL71abc", .commit = "0123456789abcd+", .imei = "490154203237518"};
+const char *fw89_device_model(void) {
+	return "EL71abc";
+}
+const char *fw89_build_commit(void) {
+	return "0123456789abcd+";
 }
 
 static const char BODY[] = "<html><body><p>Hello, <b>phone</b>!</p></body></html>";

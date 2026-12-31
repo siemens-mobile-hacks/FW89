@@ -10,7 +10,7 @@
 
 #include <fw89/fw89.h>
 
-#define FW89_API_COUNT 395
+#define FW89_API_COUNT 402
 
 struct fw89_api {
 	unsigned version; /* FW89_API_VERSION */
@@ -124,7 +124,6 @@ struct fw89_api {
 	int (*fw89_media_set_shuffle)(bool on);
 	int (*fw89_media_set_repeat)(int repeat);
 	struct fw89_surface *(*fw89_surface_new)(int w, int h);
-	void (*fw89_device_info)(struct fw89_device *out);
 	int (*fw89_sys_reset)(void);
 	int (*fw89_time_set)(const struct fw89_datetime *t);
 	void (*fw89_surface_fill)(struct fw89_surface *surf, int x, int y, int w, int h, uint16_t color);
@@ -410,6 +409,14 @@ struct fw89_api {
 	fw89_screen *(*fw89_screen_above)(fw89_screen *below, const struct fw89_screen_def *def, void *ctx);
 	int (*fw89_media_enqueue_view)(int view, uint32_t parent, bool next);
 	void (*fw89_title_progress)(fw89_screen *s, int permille);
+	const char *(*fw89_device_model)(void);
+	const char *(*fw89_device_chip)(void);
+	unsigned (*fw89_device_hardware_id)(void);
+	bool (*fw89_device_slider)(void);
+	const char *(*fw89_build_version)(void);
+	const char *(*fw89_build_commit)(void);
+	const char *(*fw89_build_date)(void);
+	void (*fw89_device_imei)(char *buf, size_t len);
 };
 
 /* The firmware's table (sdk/src/api_table.c). */
@@ -526,7 +533,6 @@ struct fw89_api {
 		fw89_media_set_shuffle, \
 		fw89_media_set_repeat, \
 		fw89_surface_new, \
-		fw89_device_info, \
 		fw89_sys_reset, \
 		fw89_time_set, \
 		fw89_surface_fill, \
@@ -812,4 +818,12 @@ struct fw89_api {
 		fw89_screen_above, \
 		fw89_media_enqueue_view, \
 		fw89_title_progress, \
+		fw89_device_model, \
+		fw89_device_chip, \
+		fw89_device_hardware_id, \
+		fw89_device_slider, \
+		fw89_build_version, \
+		fw89_build_commit, \
+		fw89_build_date, \
+		fw89_device_imei, \
 	}
