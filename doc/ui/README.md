@@ -1008,6 +1008,7 @@ BMP frames.
 <a id="drives"></a>
 
 The icons use stable numbers. Phone is 0, Cache 1, Config 2, Apps 3 and Memory card 4.
+In the drive list its number opens a drive, as Centre does.
 
 **The order of the drives** is the same wherever they are listed: Phone, Cache, Config, Apps, Memory
 card, without those that the phone doesn't have or the list has no use for. A further drive goes before

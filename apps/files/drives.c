@@ -115,6 +115,13 @@ static void exit_done(fw89_screen *s, bool yes) {
 }
 static bool drives_key(fw89_screen *s, const struct fw89_key *k) {
 	struct files *f = files_of(s);
+	int digit = fw89_key_digit(k);
+	for (unsigned i = 0; k->type == FW89_KEY_PRESS && digit >= 0 && i < nshown; i++)
+		if (shown[i] == digit) {
+			fw89_list_set_focus(s, i);
+			drives_activate(s, i);
+			return true;
+		}
 	if (k->role != FW89_ROLE_SOFT_RIGHT || k->type != FW89_KEY_PRESS || !f->clip || !f->clip->n)
 		return false;
 	struct fw89_dialog dlg = {.title = fw89_tr("files.clipboard"),

@@ -7,6 +7,8 @@
 static uint32_t store_free, store_total;
 static int screen_w = 240;
 static struct fw89_usb usb;
+static const char *opened;
+static unsigned focus;
 static int drives[] = {DRIVE_PHONE, DRIVE_APPS};
 
 int fw89_ui_size(int which) {
@@ -50,11 +52,10 @@ unsigned files_drives(int out[DRIVE_COUNT]) {
 	return 2;
 }
 bool files_space(int drive, uint64_t *avail, uint64_t *total, uint64_t *bsize) {
-	(void)drive;
 	(void)bsize;
 	*avail = 250;
 	*total = 1000;
-	return true;
+	return drive != DRIVE_CARD;
 }
 void files_free_text(char *buf, size_t len, uint64_t bytes) {
 	snprintf(buf, len, "%u free", (unsigned)bytes);
@@ -75,7 +76,11 @@ void files_screen_gone(fw89_screen *s) {
 }
 void files_push_folder(fw89_app *app, const char *path) {
 	(void)app;
-	(void)path;
+	opened = path;
+}
+void fw89_list_set_focus(fw89_screen *s, unsigned i) {
+	(void)s;
+	focus = i;
 }
 struct files *files_of(fw89_screen *s) {
 	return fw89_app_data(fw89_screen_app(s));
@@ -120,6 +125,14 @@ int main(void) {
 	/* Packages in memory in a RAM boot, or an install that runs: no area to measure. */
 	store_free = store_total = 0;
 	CHECK(!strcmp(row(1).sub, "files.read_only") && row(1).usage == -1);
+
+	/* A drive's own number opens it, whatever its place in the list. */
+	struct fw89_key key = {.type = FW89_KEY_PRESS, .code = FW89_KC_NUM3};
+	CHECK(files_drives_def.key(the_app.top, &key));
+	CHECK(focus == 1 && opened && !strcmp(opened, FILES_PACKAGES));
+	key.code = FW89_KC_NUM1;
+	opened = NULL;
+	CHECK(!files_drives_def.key(the_app.top, &key) && !opened);
 
 	/* The card's row, which nothing else than a PC keeps from being mounted. */
 	drives[1] = DRIVE_CARD;
