@@ -335,22 +335,29 @@ static void on_delete(lv_event_t *e) {
 	lv_free(w);
 }
 
-/* The destination picker's path line (the mockup's .path). */
-static void path_line(fw89_screen *s) {
+/* Folder paths and the Store query occupy the same strip above the rows. */
+void ui_list_path(fw89_screen *s) {
 	lv_obj_t *line = ui_row(s->bodyobj, UI_SPACE_S);
 	lv_obj_set_size(line, UI_SCREEN_W, UI_BAR_PATH);
 	lv_obj_set_style_pad_hor(line, UI_PAD, 0);
 	ui_set_bg(line, UI_C_SURFACE, LV_OPA_COVER);
-	ui_icon(line, FW89_ICON_FOLDER_OPEN | FW89_ICON_FILL, UI_IS_INLINE, UI_C_TEXT2);
+	ui_icon(line,
+	        s->tabs ? FW89_ICON_MAGNIFYING_GLASS_PLUS : FW89_ICON_FOLDER_OPEN | FW89_ICON_FILL,
+	        UI_IS_INLINE, s->tabs ? UI_C_ACCENT_SECONDARY : UI_C_TEXT2);
 	lv_obj_t *l = ui_label(line, UI_T_CAPTION, UI_C_TEXT2, s->list_path);
 	lv_obj_set_flex_grow(l, 1);
+	if (s->tabs) {
+		ui_keycap(line, "#", false);
+		ui_label(line, UI_T_CAPTION, UI_C_TEXT2, ui_tr("ui.clear"));
+		ui_label_data(l, true);
+	}
 }
 
 void ui_list_build(fw89_screen *s) {
 	struct list_w *w = lv_malloc_zeroed(sizeof(*w));
 	LV_ASSERT_MALLOC(w);
 	if (s->list_path)
-		path_line(s);
+		ui_list_path(s);
 	w->area = ui_box(s->bodyobj);
 	lv_obj_set_size(w->area, UI_SCREEN_W, view_h(s));
 	lv_obj_set_y(w->area, s->list_path ? UI_BAR_PATH : 0);

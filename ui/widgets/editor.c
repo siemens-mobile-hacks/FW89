@@ -12,6 +12,7 @@
 #include <text/text.h>
 
 #include <fw89/settings.h>
+#include <fw89/system/market_ui.h>
 
 #include "ui/core.h"
 #include "ui/t9word.h"
@@ -52,7 +53,7 @@ struct ui_editor {
 	bool (*done)(fw89_screen *s, const char *text, const char **why);
 	int (*count)(const char *, unsigned *, unsigned *);
 	char *title;
-	bool prose, selecting, secret, saved_t9;
+	bool prose, selecting, secret, saved_t9, search;
 	unsigned anchor;
 	bool opened_empty;   /* the left softkey cancels while the field is empty */
 	struct ui_mtfield f; /* the field */
@@ -171,6 +172,21 @@ static void strip(struct ui_editor *e) {
 	bool choices = next || (e->m.pend < 0 && word_open(e) && t->w.c.count);
 	char now[16];
 	mode(e, &e->m, now, sizeof(now));
+	if (e->search) {
+		if (e->m.pend >= 0)
+			ui_mtstrip_letters(e->below, &e->m);
+		else {
+			lv_obj_clean(e->below);
+			lv_obj_set_flex_flow(e->below, LV_FLEX_FLOW_ROW);
+			lv_obj_set_style_pad_column(e->below, UI_SPACE_S, 0);
+			ui_keycap(e->below, "#", false);
+			lv_obj_t *label = ui_label(e->below, UI_T_CAPTION, UI_C_TEXT2, now);
+			lv_obj_set_flex_grow(label, 1);
+			ui_keycap(e->below, "*", false);
+			ui_label(e->below, UI_T_CAPTION, UI_C_TEXT2, ui_tr("ui.symbols"));
+		}
+		return;
+	}
 	if (choices || e->m.pend < 0)
 		ui_mtstrip_hints(e->below, &e->m, now, choices && UI_SCREEN_W < 240);
 	else
@@ -270,14 +286,19 @@ static void redraw(fw89_screen *s) {
 	ui_label_update(e->meta_r, n);
 	strip(e);
 
-	char pill[16];
-	mode(e, m, pill, sizeof(pill));
-	ui_strset(&s->pill, pill);
-	if (s->header)
-		ui_label_update(lv_obj_get_child(s->header, -1), s->pill);
+	if (!e->search) {
+		char pill[16];
+		mode(e, m, pill, sizeof(pill));
+		ui_strset(&s->pill, pill);
+		if (s->header)
+			ui_label_update(lv_obj_get_child(s->header, -1), s->pill);
+	}
 	bool cancel = e->opened_empty && m->len == 0;
-	ui_strset(&s->sk_left, ui_tr(word_open(e) ? "t9.cycle" : cancel ? "ui.cancel" : "ui.done"));
-	s->sk_icon = cancel ? FW89_ICON_X : FW89_ICON_CHECK;
+	const char *action = e->search && m->len ? e->title : ui_tr("ui.done");
+	ui_strset(&s->sk_left, word_open(e) ? ui_tr("t9.cycle") : cancel ? ui_tr("ui.cancel") : action);
+	s->sk_icon = cancel                ? FW89_ICON_X
+	             : e->search && m->len ? FW89_ICON_MAGNIFYING_GLASS_PLUS
+	                                   : FW89_ICON_CHECK;
 	ui_strset(&s->sk_right,
 	        ui_tr(prediction(e) && t9w_blank(&prediction(e)->w) ? "t9.spell" : right_key(e)));
 	ui_screen_refresh_softkeys(s);
@@ -286,29 +307,47 @@ static void redraw(fw89_screen *s) {
 
 void ui_editor_build(fw89_screen *s) {
 	struct ui_editor *e = ed_of(s);
-	lv_obj_t *col = ui_col(s->bodyobj, UI_SQUARE ? UI_SPACE_XS : UI_SPACE_S);
-	lv_obj_set_size(col, UI_SCREEN_W, ui_body_height(s));
+	lv_obj_t *parent = e->search ? ui_overlay_area(s->obj, true, LV_FLEX_ALIGN_END) : s->bodyobj;
+	lv_obj_t *col = ui_col(parent, UI_SQUARE ? UI_SPACE_XS : UI_SPACE_S);
+	lv_obj_set_size(col, UI_SCREEN_W, e->search ? LV_SIZE_CONTENT : ui_body_height(s));
 	lv_obj_set_style_pad_top(col, UI_SQUARE ? UI_SPACE_XS : UI_SPACE_M, 0);
 	lv_obj_set_style_pad_bottom(col, UI_SQUARE ? 0 : UI_SPACE_S, 0);
 	lv_obj_set_style_pad_hor(col, UI_PAD, 0);
 	lv_obj_set_style_flex_cross_place(col, LV_FLEX_ALIGN_START, 0);
 
+	if (e->search) {
+		ui_set_bg(col, UI_C_DIALOG_BACKGROUND, LV_OPA_COVER);
+		lv_obj_t *row = ui_row(col, UI_SPACE_S);
+		lv_obj_set_width(row, LV_PCT(100));
+		ui_icon(row, FW89_ICON_MAGNIFYING_GLASS_PLUS, UI_IS_INLINE, UI_C_ACCENT_SECONDARY);
+		lv_obj_t *title = ui_label(row, UI_T_BODY_STRONG, UI_C_TEXT, e->title);
+		lv_obj_set_flex_grow(title, 1);
+		e->meta_l = ui_label(row, UI_T_CAPTION, UI_C_TEXT2, "");
+		e->meta_r = ui_label(row, UI_T_CAPTION, UI_C_TEXT2, "");
+	}
 	e->field = ui_box(col);
 	int32_t pad = UI_SQUARE ? 1 : UI_SPACE_S;
-	lv_obj_set_size(e->field, LV_PCT(100), 3 * UI_TYPE_BODY_LINE + 2 * pad + 2);
+	unsigned lines = e->search ? 1 : 3;
+	lv_obj_set_size(e->field, LV_PCT(100), lines * UI_TYPE_BODY_LINE + 2 * pad + 2);
 	ui_set_bg(e->field, UI_C_INPUT_BACKGROUND, LV_OPA_COVER);
 	lv_obj_set_style_border_width(e->field, 1, 0);
 	lv_obj_set_style_border_color(e->field, ui_color(UI_C_INPUT_FOCUS_BORDER), 0);
 	lv_obj_set_style_radius(e->field, UI_RADIUS_M, 0);
 	lv_obj_set_style_pad_ver(e->field, pad, 0);
 	lv_obj_set_style_pad_hor(e->field, UI_SPACE_M, 0);
-	ui_mtfield_init(&e->f, e->field, 3);
+	ui_mtfield_init(&e->f, e->field, lines);
 	e->pressed = e->star_down = 0;
 	if (e->prose) {
 		lv_obj_set_style_bg_color(e->f.label, ui_color(UI_C_ACCENT), LV_PART_SELECTED);
 		lv_obj_set_style_text_color(e->f.label, ui_color(UI_C_ON_ACCENT), LV_PART_SELECTED);
 	}
 
+	if (e->search) {
+		e->below = ui_mtstrip_create(col);
+		lv_obj_set_style_flex_cross_place(e->below, LV_FLEX_ALIGN_CENTER, 0);
+		redraw(s);
+		return;
+	}
 	lv_obj_t *meta = ui_row(col, UI_SPACE_S);
 	lv_obj_set_width(meta, LV_PCT(100));
 	lv_obj_set_flex_align(
@@ -382,7 +421,7 @@ static void save(fw89_screen *s, bool soft) {
 	const char *why = NULL;
 	close_word(e, true);
 	mt_commit(&e->m);
-	if (soft && e->opened_empty && e->m.len == 0) {
+	if ((soft || e->search) && e->opened_empty && e->m.len == 0) {
 		fw89_screen_pop(s);
 		return;
 	}
@@ -938,6 +977,20 @@ fw89_screen *ui_editor_system(const struct fw89_editor_def *def) {
 	s->sk_icon = FW89_ICON_NONE;
 	s->editor = make(def, LATIN);
 	return s;
+}
+
+/* The market's menu and results both render from app state. Draw the same rows
+ * under the search sheet without moving the actual list's cursor. */
+static void search_build(fw89_screen *s) {
+	s->list = s->below->list;
+	s->below->def->build(s);
+}
+
+void fw89_market_search(fw89_app *app, const struct fw89_editor_def *def) {
+	static const struct fw89_screen_def search = {.id = "market-search", .build = search_build};
+	struct ui_editor *e = make(def, PLAIN);
+	e->search = true;
+	ui_screen_push_with(app, &search, NULL, e);
 }
 
 fw89_screen *fw89_editor_push(fw89_app *app, const struct fw89_editor_def *def, void *ctx) {

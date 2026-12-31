@@ -7,9 +7,6 @@
 
 #include "endpoint.h"
 
-/* Leave room in the request path for the catalog query or a file digest. */
-#define BASE_PATH_MAX 128
-
 static bool valid_host(const char *host) {
 	const char *label = host;
 	for (;;) {
@@ -69,7 +66,7 @@ int market_endpoint_parse(struct url *base, const char *text) {
 	len = strlen(parsed.path);
 	while (len && parsed.path[len - 1] == '/')
 		parsed.path[--len] = '\0';
-	if (len > BASE_PATH_MAX)
+	if (len > MARKET_BASE_MAX)
 		return -ENAMETOOLONG;
 	*base = parsed;
 	return 0;

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
-"""Update an installed Alarm from a private HTTPS fixture through the Store's own UI.
+"""Search for and update an installed Alarm from a private HTTPS fixture through the Store's own UI.
 
 EL71 and S66 update directly. S75 and SL65 download first. Screenshots and the serial
 trace stay in build/run/NAME. Use --update-goldens to accept the stable screens.
@@ -87,6 +87,11 @@ class Fixture(http.server.BaseHTTPRequestHandler):
             self.send_error(404)
             return
         body = self.server.files[url.path]
+        if url.path == '/v1/apps':
+            query = parse_qs(url.query).get('q', [''])[0]
+            self.server.queries.append(query)
+            if query.casefold() not in 'alarm':
+                body = b'{"schema":1,"apps":[],"total":0}'
         self.send_response(200)
         self.send_header('Content-Length', str(len(body)))
         self.end_headers()
@@ -184,7 +189,7 @@ def progress(phone, step, update):
         raise RuntimeError(f'{step}: {result.message}')
 
 
-def walk(phone, update):
+def walk(phone, update, queries):
     name = phone.name
     out = phone.log.parent
 
@@ -238,6 +243,30 @@ def walk(phone, update):
     require(not error, error)
     key('center', '-list')
     key('right', '-list')
+
+    def search(button, expected):
+        at = key(button, '-list+progress')
+        done = phone.wait(re.compile(rb'fetch: timeline .*?\(err 0\)'), at, 90)
+        require(done, 'no search response')
+        wait('-list', done.end())
+        require(queries[-1] == expected, f'expected search for {expected!r}, got {queries[-1]!r}')
+
+    key('soft_left', '-search')
+    key('2', '-search')
+    shot('search-editor')
+    search('soft_left', 'A')
+    shot('search-results')
+    key('left', '-list')
+    shot('search-empty')
+    key('right', '-list')
+    key('soft_left', '-search')
+    # The editor keeps the query. Alternating keys enter 16 characters without
+    # relying on a multi-tap timeout. The old editor stopped at 14.
+    for digit in '323232323232323':
+        key(digit, '-search')
+    search('center', 'A' + 'da' * 7 + 'd')
+    shot('search-long')
+    search('hash', '')
     shot('available-update')
     key('down', '-list')
     shot('update-indicator')
@@ -287,13 +316,14 @@ def main():
             http.server.ThreadingHTTPServer(('127.0.0.1', 0), Fixture) as server:
         work = Path(folder)
         server.files = catalog(work, image)
+        server.queries = []
         flash(work, image, a.board, base, server.server_port)
         serve(server, work)
         try:
             require(emu_ok('start', name, '--device', f'siemens-{a.board}', '--flash', work / 'flash.bin',
                            '--serial', '--accessory', 'none'), 'emulator start failed')
             try:
-                walk(Phone(name, a.board), a.update_goldens)
+                walk(Phone(name, a.board), a.update_goldens, server.queries)
             finally:
                 emu_ok('stop', name)
         finally:

@@ -149,12 +149,17 @@ void ui_screen_build(fw89_screen *s) {
 		case UI_BODY_TEXT:
 			ui_textview_build(s, s->text);
 			break;
-		case UI_BODY_EMPTY:
-			ui_empty_build(s->bodyobj, s->empty_icon, s->text, s->hint);
+		case UI_BODY_EMPTY: {
+			lv_obj_t *area = s->bodyobj;
+			if (s->list_path) {
+				ui_list_path(s);
+				area = ui_box(s->bodyobj);
+				lv_obj_set_y(area, UI_BAR_PATH);
+				lv_obj_set_size(area, UI_SCREEN_W, ui_body_height(s) - UI_BAR_PATH);
+			}
+			ui_empty_build(area, s->empty_icon, s->text, s->hint);
 			break;
-		case UI_BODY_EDITOR:
-			ui_editor_build(s);
-			break;
+		}
 		case UI_BODY_CUSTOM:
 			if (s->custom)
 				s->custom(s, s->bodyobj);
@@ -168,6 +173,11 @@ void ui_screen_build(fw89_screen *s) {
 			break;
 		default:
 			break;
+	}
+	/* An editor can have a passive list behind it. Only the editor takes keys. */
+	if (s->editor) {
+		s->body = UI_BODY_EDITOR;
+		ui_editor_build(s);
 	}
 	s->softkeys = s->full ? NULL : ui_softkeys_create(s->obj, NULL, FW89_ICON_NONE, NULL);
 	s->ovobj = NULL;

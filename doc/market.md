@@ -10,7 +10,12 @@ An up arrow on the right marks an available update. Open the app and press
 **Update** to choose **Update directly** or **Download, then update**. After the
 update, the arrow disappears and the details show the new version.
 **Uninstall** in the **Options** or **Update** menu asks for confirmation before
-removing an installed app. **Search** filters the catalog, including translated listings.
+removing an installed app.
+
+**Search** matches app names, titles and descriptions, including translated listings.
+Type up to 32 characters and press **Search** or Centre. The query stays above the
+results on both tabs, even when there are no matches. Press **Search** to edit it
+or **#** to clear it and return to the unfiltered tab.
 
 App details show the version, download size, description and screenshots.
 Scroll down for the previews. Use Left and Right to change the selected screenshot,
@@ -203,5 +208,6 @@ Images print `fetch: timeline dns <ms> connect <ms> tls <ms> request <ms> answer
 - **Emulator:** `emu_test market` (`test/emu/market_test.py`) walks the Store offline,
   including editing and resetting the URL.
   `emu_test market-update` (`test/emu/market_update_test.py`) updates an installed app
-  from a private HTTPS catalog on EL71, S75, S66 and SL65. It checks the update
-  indicator, both download methods, the progress dialogs and the new version.
+  from a private HTTPS catalog on EL71, S75, S66 and SL65. It checks editing and clearing
+  searches, matching and empty tabs, the update indicator, both download methods, the progress
+  dialogs and the new version.

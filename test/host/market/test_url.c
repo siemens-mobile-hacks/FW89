@@ -224,11 +224,14 @@ static void test_store_endpoint(void) {
 	}
 	CHECK(market_endpoint_request(&out, &base, "//other.example/v1/logs") == -EINVAL);
 	CHECK(market_endpoint_request(&out, &base, "http://other.example/v1/logs") == -EINVAL);
-	char long_path[URL_MAX];
+	char long_path[URL_PATH_MAX];
 	memset(long_path, 'x', sizeof(long_path) - 1);
 	long_path[0] = '/';
 	long_path[sizeof(long_path) - 1] = '\0';
 	CHECK(market_endpoint_request(&out, &base, long_path) == -ENAMETOOLONG);
+	long_path[sizeof(long_path) - 1 - strlen(base.path)] = 0;
+	CHECK(market_endpoint_request(&out, &base, long_path) == 0);
+	CHECK_STR(out.path + strlen(base.path), long_path);
 	CHECK(market_endpoint_parse(&base, "192.0.2.89:443/custom%20store") == 0);
 	CHECK_STR(url_text(&base, text, sizeof(text)), "https://192.0.2.89/custom%20store");
 

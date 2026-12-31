@@ -215,7 +215,7 @@ int url_join(struct url *out, const struct url *base, const char *ref) {
 	path[prefix + n] = 0;
 	if (*ref != '?')
 		normalise(path);
-	if (strlen(path) >= sizeof(out->path))
+	if (strlen(path) >= URL_MAX)
 		return -ENAMETOOLONG;
 	strcpy(out->path, path);
 	return 0;

@@ -82,7 +82,8 @@ struct market {
 	unsigned wanted_page, matched;
 	bool wanted_installed, extending;
 	int channel;
-	char query[60], requested[60], path[DOWNLOAD_PATH], preview[DOWNLOAD_PATH];
+	char query[MARKET_QUERY_BYTES + 1], requested[MARKET_QUERY_BYTES + 1];
+	char path[DOWNLOAD_PATH], preview[DOWNLOAD_PATH];
 	fw89_timer *timer;
 	fetch *request;
 	void *download;
@@ -744,7 +745,7 @@ static void start(struct market *m, fw89_screen *s, const char *path, unsigned s
 }
 
 static void browse(struct market *m, fw89_screen *s, unsigned page, const char *query) {
-	char path[URL_MAX];
+	char path[MARKET_REQUEST_MAX];
 	if (page == 1) {
 		clear_pages(&m->loading);
 		m->extending = false;
@@ -1168,7 +1169,8 @@ static void list_build(fw89_screen *s) {
 		fw89_list(s, m->count + (m->page > 1) + (m->page * PAGE < m->total || m->next_page),
 		        FW89_ROW_DENSE, list_row, 0);
 	else
-		fw89_empty(s, FW89_ICON_GLOBE,
+		fw89_empty(s,
+		        m->channel < 0 && *m->query ? FW89_ICON_MAGNIFYING_GLASS_MINUS : FW89_ICON_GLOBE,
 		        fw89_tr(m->channel >= 0              ? "market.no_channels"
 		                : m->installed && !*m->query ? "market.no_apps"
 		                                             : "market.empty"),
@@ -1237,6 +1239,10 @@ static bool list_key(fw89_screen *s, const struct fw89_key *k) {
 	struct market *m = state(s);
 	if (m->channel >= 0 || k->type != FW89_KEY_PRESS || m->timer || m->request)
 		return false;
+	if (k->code == FW89_KC_HASH && *m->query) {
+		browse(m, s, 1, "");
+		return true;
+	}
 	if (k->role == FW89_ROLE_LEFT || k->role == FW89_ROLE_RIGHT) {
 		if (m->next_page && fw89_store_packages(NULL) > 0) {
 			extend(s, !m->installed, 1);
@@ -1400,9 +1406,9 @@ static void edit(struct market *m) {
 	struct fw89_editor_def ed = {.title = fw89_tr("market.search"),
 	        .text = m->query,
 	        .ext = "",
-	        .max = 14,
+	        .max = MARKET_QUERY_MAX,
 	        .done = search_done};
-	fw89_editor_push(m->app, &ed, NULL);
+	fw89_market_search(m->app, &ed);
 }
 
 static bool endpoint_done(fw89_screen *s, const char *text, const char **why) {

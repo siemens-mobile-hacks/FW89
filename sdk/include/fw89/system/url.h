@@ -8,6 +8,12 @@
 #define URL_MAX 255 /* the editor's length, the whole URL */
 
 enum {
+	/* A mirror prefix, catalog parameters and the percent-encoded UTF-8 query. */
+	MARKET_BASE_MAX = 128,
+	MARKET_QUERY_MAX = 32,
+	MARKET_QUERY_BYTES = MARKET_QUERY_MAX * 4,
+	MARKET_REQUEST_MAX = 128 + MARKET_QUERY_BYTES * 3,
+	URL_PATH_MAX = MARKET_BASE_MAX + MARKET_REQUEST_MAX,
 	URL_HOST_MAX = 63,
 	URL_PORT_MAX = 6, /* ":" and five digits */
 };
@@ -15,7 +21,7 @@ enum {
 struct url {
 	char host[URL_HOST_MAX + 1];
 	char port[URL_PORT_MAX]; /* "" for the default (80, or 443 for https) */
-	char path[URL_MAX];      /* "/", with a query; no fragment */
+	char path[URL_PATH_MAX];      /* "/", with a query; no fragment */
 	bool https;
 };
 

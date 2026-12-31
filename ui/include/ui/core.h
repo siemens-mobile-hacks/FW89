@@ -700,6 +700,7 @@ int32_t ui_row_height(int kind);
 /* The row's own: a KEY has two or three lines, a NOTE as many as its text. */
 int32_t ui_row_height_of(const struct fw89_row *r);
 
+void ui_list_path(fw89_screen *s);
 void ui_list_build(fw89_screen *s);
 bool ui_list_key(fw89_screen *s, const struct fw89_key *k);
 void ui_list_redraw(fw89_screen *s);

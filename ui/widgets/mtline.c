@@ -52,13 +52,13 @@ static void color_cmd(char *out, enum ui_color c) {
 	snprintf(out, 10, "#%06lx ", (unsigned long)v);
 }
 
-static void place_box(
-        lv_obj_t *o, lv_obj_t *label, uint32_t a, uint32_t b, int32_t y_off, int32_t h) {
+static void place_box(lv_obj_t *o, lv_obj_t *label, uint32_t a, uint32_t b, int32_t x_off,
+        int32_t y_off, int32_t h) {
 	lv_point_t pa, pb;
 	lv_label_get_letter_pos(label, a, &pa);
 	lv_label_get_letter_pos(label, b, &pb);
 	int32_t w = pb.y == pa.y ? pb.x - pa.x : 1;
-	lv_obj_set_pos(o, pa.x, pa.y + y_off);
+	lv_obj_set_pos(o, pa.x + x_off, pa.y + y_off);
 	lv_obj_set_size(o, w > 1 ? w : 1, h);
 }
 
@@ -78,7 +78,7 @@ void ui_mtfield_init(struct ui_mtfield *f, lv_obj_t *box, unsigned lines) {
 	lv_label_set_recolor(f->label, true);
 	ui_label_wrap(f->label, 0);
 	lv_obj_set_style_base_dir(f->label, LV_BASE_DIR_LTR, 0);
-	lv_obj_set_width(f->label, LV_PCT(100));
+	lv_obj_set_width(f->label, f->lines == 1 ? LV_SIZE_CONTENT : LV_PCT(100));
 	f->cursor = ui_box(inner);
 	ui_set_bg(f->cursor, UI_C_INPUT_CURSOR, LV_OPA_COVER);
 	if (!ui_test.noanim)
@@ -123,6 +123,12 @@ void ui_mtfield_draw(struct ui_mtfield *f, const struct mt *m, const char *prefi
 	int32_t line = lv_font_get_line_height(lv_obj_get_style_text_font(f->label, 0));
 	lv_point_t pc;
 	lv_label_get_letter_pos(f->label, raw_cur, &pc);
+	/* A single line follows the cursor horizontally, including its pending letter. */
+	int32_t x = 0;
+	if (f->lines == 1) {
+		x = LV_MIN(0, lv_obj_get_content_width(f->inner) - pc.x - 1);
+		lv_obj_set_x(f->label, x);
+	}
 	int32_t view = (int32_t)f->lines * line;
 	if (pc.y - f->scroll + line > view)
 		f->scroll = pc.y + line - view;
@@ -132,8 +138,8 @@ void ui_mtfield_draw(struct ui_mtfield *f, const struct mt *m, const char *prefi
 	if (m->pend >= 0) {
 		lv_obj_set_hidden(f->hl, false);
 		lv_obj_set_hidden(f->ul, false);
-		place_box(f->hl, f->label, raw_ps, raw_pe, -f->scroll, line);
-		place_box(f->ul, f->label, raw_ps, raw_pe, -f->scroll + line - 2, 1);
+		place_box(f->hl, f->label, raw_ps, raw_pe, x, -f->scroll, line);
+		place_box(f->ul, f->label, raw_ps, raw_pe, x, -f->scroll + line - 2, 1);
 	} else {
 		lv_obj_set_hidden(f->hl, true);
 		lv_obj_set_hidden(f->ul, true);
@@ -141,7 +147,7 @@ void ui_mtfield_draw(struct ui_mtfield *f, const struct mt *m, const char *prefi
 	int32_t ch = (UI_TYPE_BODY_SIZE * 105 + 50) / 100;
 	if (ch >= line)
 		ch = line - 1;
-	lv_obj_set_pos(f->cursor, pc.x, pc.y - f->scroll + (line - ch) / 2 + 1);
+	lv_obj_set_pos(f->cursor, pc.x + x, pc.y - f->scroll + (line - ch) / 2 + 1);
 	lv_obj_set_size(f->cursor, 1, ch);
 	lv_obj_set_hidden(f->cursor, false);
 	if (f->blink)

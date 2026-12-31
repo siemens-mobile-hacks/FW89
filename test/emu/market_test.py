@@ -44,7 +44,7 @@ def walk(name, board):
     editor = 'market/editor'
     launch = [('center', 'menu'), ('6', home)]
     edit = [('center', settings), ('center', editor)]
-    if err := steps(*launch, ('down', home), ('center', editor), ('soft_right', home),
+    if err := steps(*launch, ('down', home), ('center', 'market/market-search'), ('soft_right', home),
                     ('down', home), ('center', 'market/market-updates'), ('soft_right', home),
                     ('down', home), ('center', 'market/market+dialog'), ('soft_right', home),
                     ('down', home), *edit, ('2:long', editor), ('center', settings)):

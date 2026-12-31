@@ -33,7 +33,7 @@ struct fetch {
 	struct fetch_result res;
 	struct fetch_sink sink;
 	int (*transform)(struct fetch_result *);
-	char request[URL_MAX + 256];
+	char request[URL_PATH_MAX + 256];
 	struct url url;
 	fw89_tls *tls;     /* from the handshake to the end of the fetch */
 	uint32_t received; /* fw89_tls_received() when last looked at */
