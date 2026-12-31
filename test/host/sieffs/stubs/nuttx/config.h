@@ -23,13 +23,30 @@
 #define DTYPE_UNKNOWN   DT_UNKNOWN
 
 #include <sched.h>
-typedef int mutex_t; /* the thread that holds it, or 0 */
-#define nxmutex_init(m)    (*(m) = 0)
+struct tcb_s {
+	struct tcb_s *next; /* in the wait list, the most urgent first */
+	void *waitobj;
+	int sched_priority;
+};
+typedef struct {
+	struct {
+		pid_t holder; /* the thread that holds it, or 0 */
+		struct {
+			struct tcb_s *head;
+		} waitlist;
+	} sem;
+} mutex_t;
+#define SEM_WAITLIST(s)    (&(s)->waitlist)
+#define dq_peek(q)         ((q)->head)
+#define nxmutex_init(m)    (*(m) = (mutex_t){0})
 #define nxmutex_destroy(m) ((void)(m))
 int nxmutex_lock(mutex_t *m);
 int nxmutex_trylock(mutex_t *m);
-#define nxmutex_is_hold(m)    (*(m) == nxsched_gettid())
-#define nxmutex_get_holder(m) (*(m) ? *(m) : -1)
+#define nxmutex_is_hold(m)    ((m)->sem.holder == nxsched_gettid())
+#define nxmutex_get_holder(m) ((m)->sem.holder ? (m)->sem.holder : -1)
+struct tcb_s *nxsched_get_tcb(pid_t pid);
+#define sched_lock()   ((void)0)
+#define sched_unlock() ((void)0)
 int nxsched_get_param(pid_t pid, struct sched_param *p);
 int nxsched_set_param(pid_t pid, const struct sched_param *p);
 #define nxsched_usleep(us) ((void)(us))

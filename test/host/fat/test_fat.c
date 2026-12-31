@@ -808,7 +808,7 @@ static void case_pulled(void) {
 	g_hold = true;
 	for (unsigned i = 0; i < N; i++) {
 		pthread_create(&t[i], NULL, run[i], args[i]);
-		while (i ? shim_waiting(&g_fs->fs_lock) < i : !g_held)
+		while (i ? shim_waiting(&g_fs->fs_lock.mutex) < i : !g_held)
 			usleep(1000);
 	}
 	g_gone = true;

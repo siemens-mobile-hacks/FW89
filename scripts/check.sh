@@ -900,6 +900,9 @@ emu_tests() {
 	# Install for .jar files in Files: test/emu/files-install.walk with FW89's own MIDlets, onto the card
 	# and the phone, a new version with its saved data, the card pulled mid-copy
 	emu_test files-install 'el71 s75' '^(files_install_test|FAIL|PASS)' test/emu/files_install_test.py --no-build
+	# The idle screen asks for the card's free space while the scan for Java programs holds the card's
+	# volume and a thread at a copy's priority keeps the CPU (os/nuttx/patches/0043)
+	emu_test card-wait 'el71 s75' '^(wait|FAIL|PASS)' test/emu/card_wait_test.py --no-build
 	# Files' drives installed over the stock FFS: Cache and Config next to Phone and the card, and
 	# Config read-only on a damaged FFS_2 (test/emu/files-drives*.walk)
 	emu_test files-drives 'el71' '^(files_drives_test|FAIL|PASS)' test/emu/files_drives_test.py --no-build

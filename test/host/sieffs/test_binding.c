@@ -58,14 +58,21 @@ static void (*beside)(void), (*programming)(void);
 /* The threads: 1 runs the tests; another one runs until it has to wait for a lock. */
 #define OWN 80
 static pid_t running = 1;
-static int priority[8] = {[1] = OWN};
+static struct tcb_s threads[8] = {[1] = {.sched_priority = OWN}};
 static jmp_buf asleep;
 
 int nxmutex_lock(mutex_t *m) {
-	if (*m && *m != running)
+	if (m->sem.holder && m->sem.holder != running) {
+		struct tcb_s *me = threads + running, **at = &m->sem.waitlist.head;
+		while (*at && (*at)->sched_priority >= me->sched_priority)
+			at = &(*at)->next;
+		me->next = *at;
+		*at = me;
+		me->waitobj = &m->sem;
 		longjmp(asleep, 1);
-	CHECK(!*m);
-	*m = running;
+	}
+	CHECK(!m->sem.holder);
+	m->sem.holder = running;
 	locks++;
 	held++;
 	return 0;
@@ -75,24 +82,30 @@ pid_t nxsched_gettid(void) {
 	return running;
 }
 
-int nxmutex_trylock(mutex_t *m) {
-	return *m ? -EAGAIN : nxmutex_lock(m);
+struct tcb_s *nxsched_get_tcb(pid_t pid) {
+	return threads + (pid ? pid : running);
 }
 
+int nxmutex_trylock(mutex_t *m) {
+	return m->sem.holder ? -EAGAIN : nxmutex_lock(m);
+}
+
+/* The threads that waited are gone with it: they don't run on. */
 int nxmutex_unlock(mutex_t *m) {
-	CHECK(*m == running);
-	*m = 0;
+	CHECK(m->sem.holder == running);
+	m->sem.holder = 0;
+	m->sem.waitlist.head = NULL;
 	held--;
 	return 0;
 }
 
 int nxsched_get_param(pid_t pid, struct sched_param *p) {
-	p->sched_priority = priority[pid ? pid : running];
+	p->sched_priority = nxsched_get_tcb(pid)->sched_priority;
 	return 0;
 }
 
 int nxsched_set_param(pid_t pid, const struct sched_param *p) {
-	priority[pid ? pid : running] = p->sched_priority;
+	nxsched_get_tcb(pid)->sched_priority = p->sched_priority;
 	return 0;
 }
 
@@ -465,13 +478,13 @@ static void others_wait(void) {
 	for (int i = 0; i < WAITERS; i++) {
 		const bool change = order >> 2 * i & 1, more = order >> 2 * i & 2;
 		running = 2 + i;
-		last = priority[running] = more ? (highest > OWN ? highest : last) + 10 : last - 7;
+		last = threads[running].sched_priority = more ? (highest > OWN ? highest : last) + 10 : last - 7;
 		wait_for(change);
 		if (last > highest)
 			highest = last;
 		if (change && last > highest_change)
 			highest_change = last;
-		CHECK(priority[1] == highest);
+		CHECK(threads[1].sched_priority == highest);
 	}
 	running = 1;
 }
@@ -484,9 +497,9 @@ static void test_priority(void) {
 		programming = others_wait;
 		CHECK(!g_sieffs_operations.mkdir(&mounted, "d", 0777));
 		CHECK(!programming && !held && running == 1);
-		if (priority[1] != OWN)
-			fprintf(stderr, "waiters %02x: left at priority %d\n", order, priority[1]);
-		CHECK(priority[1] == OWN);
+		if (threads[1].sched_priority != OWN)
+			fprintf(stderr, "waiters %02x: left at priority %d\n", order, threads[1].sched_priority);
+		CHECK(threads[1].sched_priority == OWN);
 		CHECK(!g_sieffs_operations.stat(&mounted, "d", &st));
 		CHECK(!g_sieffs_operations.rmdir(&mounted, "d"));
 	}
