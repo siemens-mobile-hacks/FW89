@@ -410,6 +410,8 @@ struct fw89_screen {
 	bool page; /* opened by itself (ui_app_launch): backing out of it closes its app */
 	/* What build() set, kept for the chrome. */
 	char *title, *pill;
+	bool tabs, second_tab;
+	const struct fw89_gallery *gallery;
 	bool title_data;
 	char *sk_left, *sk_right;
 	uint16_t sk_icon;
@@ -676,8 +678,7 @@ void ui_statusbar_update(lv_obj_t *bar);
 size_t ui_heap_free(void);
 /* Sample the enabled status bar widgets at most once a second while the screen is lit. */
 uint32_t ui_stats_tick(void);
-lv_obj_t *ui_header_create(
-        lv_obj_t *parent, const char *title, bool data, const char *pill, lv_obj_t **counter);
+lv_obj_t *ui_header_create(fw89_screen *s);
 lv_obj_t *ui_softkeys_create(lv_obj_t *parent, const char *left, uint16_t icon, const char *right);
 /* A key in a box, as the editor's hints show it; hold underlines it (a held key). */
 lv_obj_t *ui_keycap(lv_obj_t *parent, const char *text, bool hold);
@@ -703,6 +704,7 @@ void ui_list_build(fw89_screen *s);
 bool ui_list_key(fw89_screen *s, const struct fw89_key *k);
 void ui_list_redraw(fw89_screen *s);
 
+void ui_rgb565(lv_obj_t *tile, const uint16_t *pixels, unsigned width, unsigned height);
 void ui_textview_build(fw89_screen *s, const char *text);
 bool ui_textview_key(fw89_screen *s, const struct fw89_key *k);
 /* Lays the text on the screen out again after text_nowrap changed. */

@@ -3,6 +3,7 @@
  * Text view (licence texts; the mockups' .lt) and the empty state (.empty).
  */
 #include <string.h>
+#include <fw89/system/gallery.h>
 
 #include "ui/core.h"
 
@@ -71,6 +72,25 @@ static void on_delete(lv_event_t *e) {
 	lv_free(lv_event_get_user_data(e));
 }
 
+static void thumbnails(lv_obj_t *text, const struct fw89_gallery *gallery) {
+	unsigned slots = UI_SCREEN_W < 200 ? 2 : 3;
+	unsigned first = gallery->selected / slots * slots;
+	lv_obj_t *row = ui_row(text, UI_SPACE_S);
+	lv_obj_set_size(row, LV_PCT(100), 78);
+	for (unsigned i = first; i < gallery->count && i < first + slots; i++) {
+		lv_obj_t *box = ui_box(row);
+		lv_obj_set_size(box, 54, 70);
+		ui_set_bg(box, UI_C_RAISED, LV_OPA_COVER);
+		lv_obj_set_style_border_width(box, i == gallery->selected ? 2 : 0, 0);
+		lv_obj_set_style_border_color(box, ui_color(UI_C_HEADER_BADGE_BACKGROUND), 0);
+		const struct fw89_thumbnail *pic = gallery->pictures[i];
+		if (pic)
+			ui_rgb565(box, pic->pixels, pic->w, pic->h);
+		else
+			lv_obj_center(ui_icon(box, FW89_ICON_IMAGE, UI_IS_LIST, UI_C_TEXT2));
+	}
+}
+
 void ui_textview_build(fw89_screen *s, const char *text) {
 	struct text_w *w = lv_malloc_zeroed(sizeof(*w));
 	LV_ASSERT_MALLOC(w);
@@ -95,6 +115,8 @@ void ui_textview_build(fw89_screen *s, const char *text) {
 		lv_obj_t *label = lv_obj_get_child(w->text, (int32_t)i);
 		lv_obj_set_height(label, lv_obj_get_height(label) + OVERHANG);
 	}
+	if (s->gallery)
+		thumbnails(w->text, s->gallery);
 	lv_obj_update_layout(w->text);
 	w->height = lv_obj_get_height(w->text);
 	w->width = lv_obj_get_width(w->text);

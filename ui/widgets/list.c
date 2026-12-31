@@ -192,7 +192,7 @@ static void counter(fw89_screen *s, const struct list_w *w) {
 	char buf[16];
 	snprintf(buf, sizeof(buf), "%u/%u", pos, n);
 	/* A title that fits without a counter may not beside it. */
-	if (UI_DENSITY_COMPACT && s->header && s->title) {
+	if (UI_DENSITY_COMPACT && s->header && s->title && !s->tabs) {
 		lv_obj_t *title = lv_obj_get_child(s->header, 0);
 		lv_point_t name, count;
 		lv_text_get_size(

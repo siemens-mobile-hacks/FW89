@@ -239,15 +239,19 @@ static void row_image(lv_obj_t *row, const struct fw89_row *r) {
 	lv_obj_t *tile = image_box(row, r);
 	lv_obj_set_style_radius(tile, UI_RADIUS_S, 0);
 	ui_set_bg(tile, UI_C_RAISED, LV_OPA_COVER);
+	ui_rgb565(tile, r->image, r->image_w, r->image_h);
+}
+
+void ui_rgb565(lv_obj_t *tile, const uint16_t *pixels, unsigned width, unsigned height) {
 	lv_image_dsc_t *dsc = lv_malloc_zeroed(sizeof(*dsc));
 	LV_ASSERT_MALLOC(dsc);
 	dsc->header.magic = LV_IMAGE_HEADER_MAGIC;
 	dsc->header.cf = LV_COLOR_FORMAT_RGB565;
-	dsc->header.w = r->image_w;
-	dsc->header.h = r->image_h;
-	dsc->header.stride = (uint32_t)r->image_w * 2;
-	dsc->data_size = (uint32_t)r->image_w * 2 * r->image_h;
-	dsc->data = (const uint8_t *)r->image;
+	dsc->header.w = width;
+	dsc->header.h = height;
+	dsc->header.stride = (uint32_t)width * 2;
+	dsc->data_size = (uint32_t)width * 2 * height;
+	dsc->data = (const uint8_t *)pixels;
 	lv_obj_t *img = lv_image_create(tile);
 	lv_obj_add_event_cb(img, free_dsc, LV_EVENT_DELETE, dsc);
 	lv_image_set_src(img, dsc);

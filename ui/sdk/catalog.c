@@ -164,3 +164,48 @@ int fw89_catalog_read(struct catalog *out, char *data, size_t len, const char *p
 	}
 	return 0;
 }
+
+struct channel_reader {
+	const char *model;
+	int mask;
+	bool schema, found;
+};
+
+static int channel_enter(void *ctx, int where, const struct json_string *key) {
+	struct channel_reader *r = ctx;
+	if (where == ROOT && json_is(key, "channels"))
+		return MODELS;
+	return where == MODELS && !strcasecmp(key->s, r->model) ? LIST : 0;
+}
+
+static void channel_member(
+        void *ctx, int where, const struct json_string *key, const struct json_value *v) {
+	struct channel_reader *r = ctx;
+	if (where == ROOT && json_is(key, "schema"))
+		r->schema = v->type == J_INTEGER && v->integer == 1;
+	if (where == MODELS && !strcasecmp(key->s, r->model))
+		r->found = v->type == J_ARRAY;
+}
+
+static void channel_element(void *ctx, int where, const struct json_value *v) {
+	struct channel_reader *r = ctx;
+	if (where != LIST || v->type != J_STRING)
+		return;
+	static const char *const names[] = {
+	        "stable", "testing", "one-offs", "stable-plan", "testing-plan"};
+	for (unsigned i = 0; i < sizeof(names) / sizeof(*names); i++)
+		if (json_is(&v->str, names[i]))
+			r->mask |= 1 << i;
+}
+
+int fw89_catalog_channels(char *data, size_t len, const char *model) {
+	struct channel_reader r = {.model = model};
+	struct json j = {.ctx = &r,
+	        .enter = channel_enter,
+	        .member = channel_member,
+	        .element = channel_element};
+	struct json_value root;
+	if (json_read(&j, data, len, ROOT, &root) || j.bad_names || !r.schema || !r.found)
+		return -EBADMSG;
+	return r.mask;
+}

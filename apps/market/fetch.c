@@ -32,6 +32,7 @@ struct fetch {
 	struct fetch_progress p;
 	struct fetch_result res;
 	struct fetch_sink sink;
+	int (*transform)(struct fetch_result *);
 	char request[URL_MAX + 256];
 	struct url url;
 	fw89_tls *tls;     /* from the handshake to the end of the fetch */
@@ -745,6 +746,10 @@ out:
 #undef SINCE
 	}
 #endif
+	if (!err && f->transform)
+		err = res->status == 200 && res->body && !res->incomplete && !res->truncated
+		              ? f->transform(res)
+		              : -EIO;
 	res->err = err;
 	if (err)
 		res->len = 0;
@@ -767,8 +772,8 @@ fetch *fetch_start(const struct url *u, int prio, int *err) {
 	return fetch_stream(u, prio, err, NULL);
 }
 
-static fetch *launch(
-        const struct url *u, int prio, int *err, const struct fetch_sink *sink, bool upload) {
+static fetch *launch(const struct url *u, int prio, int *err, const struct fetch_sink *sink,
+        bool upload, int (*transform)(struct fetch_result *)) {
 	struct fetch *f = calloc(1, sizeof(*f));
 	pthread_attr_t attr;
 	int r;
@@ -778,6 +783,7 @@ static fetch *launch(
 		return NULL;
 	f->url = *u;
 	f->upload = upload;
+	f->transform = transform;
 	if (sink)
 		f->sink = *sink;
 	if (!upload)
@@ -816,7 +822,12 @@ static fetch *launch(
 }
 
 fetch *fetch_stream(const struct url *u, int prio, int *err, const struct fetch_sink *sink) {
-	return launch(u, prio, err, sink, false);
+	return launch(u, prio, err, sink, false, NULL);
+}
+
+fetch *fetch_transform(
+        const struct url *u, int prio, int *err, int (*transform)(struct fetch_result *)) {
+	return launch(u, prio, err, NULL, false, transform);
 }
 
 fetch *fetch_upload_logs(const struct url *u, int prio, int *err) {
@@ -824,7 +835,7 @@ fetch *fetch_upload_logs(const struct url *u, int prio, int *err) {
 		*err = -EINVAL;
 		return NULL;
 	}
-	return launch(u, prio, err, NULL, true);
+	return launch(u, prio, err, NULL, true, NULL);
 }
 
 void fetch_get(fetch *f, struct fetch_progress *out) {

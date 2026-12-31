@@ -97,8 +97,12 @@ struct stamp {
 	time_t mtime;
 };
 
+static bool store_preview(const char *path) {
+	return !strcmp(path, "/card" STORE_SHOT) || !strcmp(path, "/data" STORE_SHOT);
+}
+
 static const char *picture_label(const char *path) {
-	if (!strcmp(path, "/card" STORE_SHOT) || !strcmp(path, "/data" STORE_SHOT))
+	if (store_preview(path))
 		return fw89_tr("market.shots");
 	return fw89_path_name(path);
 }
@@ -1848,6 +1852,8 @@ static void pictures_open(fw89_app *app, const char *arg) {
 	if (v->info_s)
 		fw89_screen_pop(v->info_s);
 	leave_current(v);
+	if (store_preview(arg) || store_preview(v->path))
+		v->full = store_preview(arg);
 	if (!list) {
 		load_folder(v, arg);
 		snprintf(v->path, sizeof(v->path), "%s", arg);

@@ -3922,8 +3922,8 @@ int fw89_release_run(fw89_screen *s, struct fw89_release *update,
 #endif
 
 static int install_download(fw89_screen *s, const char *path, const char *title,
-        const struct fw89_download_buffer *ram) {
-	int ret = store_run(s, FW89_STORE_JOB_INSTALL, path, NULL, ram);
+        const struct fw89_download_buffer *ram, void (*done)(fw89_screen *, int, const char *)) {
+	int ret = store_run(s, FW89_STORE_JOB_INSTALL, path, done, ram);
 	if (!ret) {
 		char buf[sizeof(g_run.name)];
 		snprintf(g_run.name, sizeof(g_run.name), "%s",
@@ -3935,22 +3935,23 @@ static int install_download(fw89_screen *s, const char *path, const char *title,
 	return ret;
 }
 
-int fw89_store_install_ram(
-        fw89_screen *s, const struct fw89_download_buffer *ram, const char *title) {
+int fw89_store_install_ram(fw89_screen *s, const struct fw89_download_buffer *ram,
+        const char *title, void (*done)(fw89_screen *, int, const char *)) {
 	if (!ram->data || !ram->size || ram->size > PKG_MAX || ram->size > ram->capacity)
 		return -EINVAL;
 	/* Same fallback bundle name as a temporary file for packages without a manifest. */
-	return install_download(s, STORE_PACKAGE, title, ram);
+	return install_download(s, STORE_PACKAGE, title, ram, done);
 }
 
-int fw89_store_install_temporary(fw89_screen *s, const char *path) {
+int fw89_store_install_temporary(
+        fw89_screen *s, const char *path, void (*done)(fw89_screen *, int, const char *)) {
 	char *copy = strdup(path);
 	if (!copy)
 		return -ENOMEM;
 	char title[sizeof(g_run.title)];
 	if (fw89_store_title(path, title, sizeof(title)))
 		snprintf(title, sizeof(title), "%s", fw89_tr("store.package"));
-	int ret = install_download(s, path, title, NULL);
+	int ret = install_download(s, path, title, NULL, done);
 	if (ret)
 		free(copy);
 	else

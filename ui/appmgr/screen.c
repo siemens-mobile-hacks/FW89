@@ -8,6 +8,7 @@
 #include <string.h>
 
 #include <fw89/system/drive_strip.h>
+#include <fw89/system/gallery.h>
 #include "ui/core.h"
 #include "sdk_port.h"
 
@@ -58,6 +59,8 @@ static void clear_record(fw89_screen *s) {
 	s->sk_icon = FW89_ICON_NONE;
 	s->body = UI_BODY_NONE;
 	s->title_data = false;
+	s->tabs = false;
+	s->gallery = NULL;
 	s->drive_mask = 0;
 	s->wall = s->noclock = s->full = s->nopad = false;
 	ui_panel_free(s);
@@ -107,9 +110,7 @@ void ui_screen_build(fw89_screen *s) {
 		ui_set_bg(s->status, UI_C_STATUSBAR_BACKGROUND, s->wall ? (lv_opa_t)(opa * 4 / 5) : opa);
 	}
 	s->counter = NULL;
-	s->header = s->title && !s->full
-	                    ? ui_header_create(s->obj, s->title, s->title_data, s->pill, &s->counter)
-	                    : NULL;
+	s->header = s->title && !s->full ? ui_header_create(s) : NULL;
 	if (s->header && s->drive_mask) {
 		s->drive_strip = ui_row(s->header, 1);
 		for (unsigned i = 0; i < FW89_DRIVES; i++) {
@@ -385,6 +386,19 @@ void fw89_textview(fw89_screen *s, const char *text) {
 	s->body = UI_BODY_TEXT;
 	s->text_small = s->text_log = s->text_nowrap = false;
 	ui_strset(&s->text, text);
+}
+
+void fw89_title_tabs(fw89_screen *s, const char *left, const char *right, bool second) {
+	fw89_title(s, left);
+	fw89_title_pill(s, right);
+	s->tabs = true;
+	s->second_tab = second;
+}
+
+void fw89_textview_gallery(fw89_screen *s, const struct fw89_gallery *gallery, bool reveal) {
+	s->gallery = gallery;
+	if (reveal)
+		s->text_scroll = INT32_MAX;
 }
 
 void fw89_textview_log(fw89_screen *s, const char *text) {

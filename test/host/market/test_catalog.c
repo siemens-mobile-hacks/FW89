@@ -21,6 +21,14 @@ static void reject(const char *text, bool updates) {
 
 int main(void) {
 	struct catalog c;
+	char channels[] = "{\"schema\":1,\"channels\":{\"el71\":[\"stable\",\"stable-plan\"],\"s75\":["
+	                  "\"testing\"]}}";
+	assert(fw89_catalog_channels(channels, strlen(channels), "EL71") ==
+	        (CATALOG_STABLE | CATALOG_STABLE_PLAN));
+	char empty[] = "{\"schema\":1,\"channels\":{\"s75\":[]}}";
+	assert(fw89_catalog_channels(empty, strlen(empty), "S75") == 0);
+	char missing[] = "{\"schema\":1,\"channels\":{}}";
+	assert(fw89_catalog_channels(missing, strlen(missing), "S75") < 0);
 	char apps[] = "{\"schema\":1,\"total\":12,\"apps\":[{" FILE_FIELDS(
 	        ".pkg89") ",\"icon\":87,\"title\":\"Demo\",\"description\":\"hello\\nworld\","
 	                  "\"screens\":[\"240x320\"],"

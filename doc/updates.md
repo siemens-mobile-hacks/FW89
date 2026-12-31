@@ -100,7 +100,7 @@ checks the contents, writes flash and restarts.
    charging, the DSP's audio, the camera and the SIM card, masks every interrupt, stops DMA, and
    jumps. FW89 doesn't run again.
 
-For **Install from RAM** in the [App store](market.md#downloads), the store
+For **Install directly** in the [App store](market.md#downloads), the store
 checks the archive in its download buffer for the prompt and again at
 confirmation. The updater receives the same buffer and request layout as
 an ADB upload. No file needs to survive shutdown.

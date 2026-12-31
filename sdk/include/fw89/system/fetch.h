@@ -63,6 +63,9 @@ typedef struct fetch fetch;
 /* Starts the GET of u on a thread. prio > 0 sets the thread's priority (SCHED_FIFO). NULL with
  *err set on failure. */
 fetch *fetch_start(const struct url *u, int prio, int *err);
+/* Transform a complete 200 response on the worker. The result body must remain freeable. */
+fetch *fetch_transform(
+        const struct url *u, int prio, int *err, int (*transform)(struct fetch_result *));
 void fetch_get(fetch *f, struct fetch_progress *out);
 /* Asks the thread to stop at its next socket call. */
 void fetch_cancel(fetch *f);

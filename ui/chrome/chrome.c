@@ -585,25 +585,38 @@ lv_obj_t *ui_statusbar_create(fw89_screen *s) {
 	return bar;
 }
 
-lv_obj_t *ui_header_create(lv_obj_t *parent, const char *title, bool data, const char *pill,
-        lv_obj_t **counter) {
-	lv_obj_t *hd = ui_row(parent, UI_SQUARE ? UI_SPACE_XS : UI_SPACE_S);
+lv_obj_t *ui_header_create(fw89_screen *s) {
+	lv_obj_t *hd = ui_row(s->obj, UI_SQUARE ? UI_SPACE_XS : UI_SPACE_S);
 	lv_obj_set_size(hd, UI_SCREEN_W, UI_BAR_HEADER);
 	lv_obj_set_pos(hd, 0, UI_SQUARE ? 0 : UI_BAR_STATUS);
 	lv_obj_set_style_pad_hor(hd, UI_PAD - (UI_MAX_W - UI_SCREEN_W) / 2, 0);
 	lv_obj_set_style_border_side(hd, LV_BORDER_SIDE_BOTTOM, 0);
 	lv_obj_set_style_border_width(hd, 1, 0);
 	lv_obj_set_style_border_color(hd, ui_color(UI_C_HEADER_SEPARATOR), 0);
-	lv_obj_t *t = ui_label(hd, UI_T_TITLE, UI_C_HEADER_FOREGROUND, title);
-	lv_obj_set_flex_grow(t, 1);
-	if (data)
-		ui_label_data(t, false);
-	lv_obj_t *cnt = ui_label(hd, UI_T_CAPTION, UI_C_HEADER_SECONDARY_FOREGROUND, "");
-	lv_obj_set_hidden(cnt, true);
-	if (counter)
-		*counter = cnt;
-	if (pill && *pill) {
-		lv_obj_t *p = ui_label(hd, UI_T_CAPTION_STRONG, UI_C_HEADER_BADGE_FOREGROUND, pill);
+	if (s->tabs) {
+		for (unsigned i = 0; i < 2; i++) {
+			bool active = s->second_tab == i;
+			lv_obj_t *tab = ui_label(hd, UI_T_CAPTION_STRONG,
+			        active ? UI_C_HEADER_BADGE_FOREGROUND : UI_C_HEADER_SECONDARY_FOREGROUND,
+			        i ? s->pill : s->title);
+			if (active)
+				ui_set_bg(tab, UI_C_HEADER_BADGE_BACKGROUND, LV_OPA_COVER);
+			lv_obj_set_style_radius(tab, UI_RADIUS_S, 0);
+			lv_obj_set_style_pad_hor(tab, UI_SPACE_XS, 0);
+		}
+	} else {
+		lv_obj_t *t = ui_label(hd, UI_T_TITLE, UI_C_HEADER_FOREGROUND, s->title);
+		lv_obj_set_flex_grow(t, 1);
+		if (s->title_data)
+			ui_label_data(t, false);
+	}
+	s->counter = ui_label(hd, UI_T_CAPTION, UI_C_HEADER_SECONDARY_FOREGROUND, "");
+	lv_obj_set_hidden(s->counter, true);
+	if (s->tabs) {
+		lv_obj_set_flex_grow(s->counter, 1);
+		lv_obj_set_style_text_align(s->counter, LV_TEXT_ALIGN_RIGHT, 0);
+	} else if (s->pill && *s->pill) {
+		lv_obj_t *p = ui_label(hd, UI_T_CAPTION_STRONG, UI_C_HEADER_BADGE_FOREGROUND, s->pill);
 		ui_set_bg(p, UI_C_HEADER_BADGE_BACKGROUND, LV_OPA_COVER);
 		lv_obj_set_style_radius(p, UI_RADIUS_S, 0);
 		lv_obj_set_style_pad_hor(p, UI_SQUARE ? UI_SPACE_XS : UI_SPACE_S, 0);

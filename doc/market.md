@@ -4,17 +4,20 @@ On E71, EL71, S75, S68 and C81 open **Apps → App store** (left softkey) or
 **App store** in the main menu (6). The store uses the phone's Internet connection. Set
 the clock before connecting so TLS can check certificate dates.
 
-**Browse apps** lists ten packages at a time, each in its newest version that runs on
-this firmware. **Search** uses the same catalog
-with a text query. The Search softkey lets you refine it from any page,
-even when there are no matches. Choose a result to see its version, download size and
-description. Options includes screenshots when available. Pictures opens a
-preview on demand.
+**Browse apps** shows up to 25 compatible packages on each page. Use Left and Right
+to switch between **Apps** and **Installed**. The phone matches packages locally.
+An up arrow marks an available update. Open the app and press **Update** to choose
+how to install it. **Options → Uninstall** asks for confirmation before removing
+an installed app. **Search** filters the catalog, including translated listings.
+
+App details show the version, download size, description and screenshots.
+Scroll down for the previews. Use Left and Right to change the selected screenshot,
+Centre to open it full screen in Pictures, and Back to return to the same selection.
 
 **System updates** offers [Update system, Firmware only and Update apps](system-updates.md).
 The Store checks space before requesting any payloads. It streams changed default
 packages straight to flash and can reopen after reboot to finish an approved update.
-The manual lists have the latest stable and testing releases, each channel's
+Empty channels are hidden. The manual lists have the latest stable and testing releases, each channel's
 history and a list of one-off builds. A different Git revision can be older.
 Check the release and version before installing. A release can offer a
 matching bundle of apps as a separate package under Options. The details
@@ -57,12 +60,12 @@ individual catalog downloads and manual firmware installs.
 - **Download only** keeps a file in Downloads with its name, version and a
   digest prefix. Open it later in Files. Saving again to the same destination
   shows where the file is. The store never deletes that copy.
-- **Install** uses a temporary file on disk. The store checks it and asks
+- **Download, then install** uses a temporary file on disk. The store checks it and asks
   before installing. Cancel removes the file. The [package installer](apps-store.md)
   removes it when its job finishes, even if the store closed. For a
   [firmware update](updates.md), the updater needs the file across shutdown.
   The next boot removes it when its volume mounts.
-- **Install from RAM** downloads an app, matching bundle or system update
+- **Install directly** downloads an app, matching bundle or system update
   directly into memory. It asks for the same confirmation and installs to
   flash as usual. Cancelling releases the buffer. This option never creates
   a download file or falls back to disk.
@@ -75,7 +78,7 @@ For packages, the store initially budgets another archive's worth of RAM.
 Before writing flash, it checks the ZIP directory against the remaining heap
 for the expanded members and the largest estimated linked module or set
 of shared files. A bundle needs workspace for one package at a time.
-If there isn't enough RAM, close other apps or choose **Install**.
+If there isn't enough RAM, close other apps or choose **Download, then install**.
 
 For disk downloads the phone tries the mounted memory card first, then internal storage if
 space or access prevents starting there. A transfer interrupted after it
@@ -98,7 +101,7 @@ below are relative to the configured store's base URL, with any prefix preserved
 - POST `/v1/logs` sends the ZIP as the request body with `Content-Type: application/zip`
   and a fixed Content-Length. Entries start with `logs/`. The server returns HTTP 200
   after storing the archive privately. The client does not follow redirects or retry.
-- GET `/v1/apps?platform=PLATFORM&screen=WIDTHxHEIGHT&sdk=0.90&page=1&limit=10&lang=en&q=TEXT` returns apps
+- GET `/v1/apps?platform=PLATFORM&screen=WIDTHxHEIGHT&sdk=0.90&page=1&limit=25&lang=en&q=TEXT` returns apps
   and the total number of matches. `lang` selects English or Russian for searching and displaying listings.
   `screen` gives the active panel size in pixels.
   The shared `sgold` platform can have a 132×176, 130×130 or 128×160 panel.
@@ -106,6 +109,8 @@ below are relative to the configured store's base URL, with any prefix preserved
   use the image name alone. `sdk` is the phone's `FW89_API_VERSION`. The
   server answers with the newest version of each app that runs on it, and leaves out
   apps with none ([limits](../sdk/guide.md#sdk-versions-in-the-app-store)).
+- GET `/v1/PLATFORM/channels.json` lists available channels for each model and indicates
+  which channels have automatic update plans. Older servers can omit this feed.
 - GET `/v1/PLATFORM/{stable,testing}/{latest,history}.json` and
   `/v1/PLATFORM/one-offs.json` return updates. PLATFORM is sgold2-240x320
   for E71 and EL71, sgold2-132x176 for S75, S68 and C81, and sgold for SGOLD.
