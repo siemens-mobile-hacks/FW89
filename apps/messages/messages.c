@@ -64,11 +64,15 @@ struct messages {
 };
 
 static const char *failure(int err) {
+	struct fw89_status now;
 	switch (err) {
 		case -EPERM: return fw89_tr("messages.disabled");
 		case -EACCES: return fw89_tr("messages.fixed");
 		case -EAGAIN: return fw89_tr("messages.sim_reading");
-		case -ENETDOWN: return fw89_tr("messages.offline");
+		case -ENETDOWN:
+			fw89_status_get(&now);
+			return fw89_tr(now.registration == FW89_REG_PIN_REQUIRED ? "ui.simcode_pin_first"
+			                                                         : "messages.offline");
 		case -ENOSPC: return fw89_tr("messages.full");
 		case -EBUSY: return fw89_tr("messages.busy");
 		case -E2BIG: return fw89_tr("messages.long");
