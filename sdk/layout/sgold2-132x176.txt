@@ -672,6 +672,7 @@
 .bss libfs.a fs_inodesearch.o .bss.g_root_inode 0xbaca8 8
 .bss libfs.a fs_mtdproxy.o .bss.g_devno 0xbacb0 8
 .bss libfs.a fs_procfsmeminfo.o .bss.g_procfs_meminfo 0xbac98 8
+.bss libfs.a fs_raiselock.o .bss.g_locks 0xe5438 8
 .bss libfw89_aacenc.a library.c.obj .bss.handle 0x79868 8
 .bss libfw89_aacenc.a library.c.obj .bss.lib_close 0x79850 8
 .bss libfw89_aacenc.a library.c.obj .bss.lib_config 0x79848 8
@@ -4188,12 +4189,12 @@
 .text - fw89_init.dir/src/card_cmd.c.obj .text.tree_at 0xdaa44 352
 .text - fw89_init.dir/src/cpu_cmd.c.obj .rodata.caps 0x554b04 8
 .text - fw89_init.dir/src/cpu_cmd.c.obj .rodata.cpu_cmd.str1 0x9d474 100
-.text - fw89_init.dir/src/cpu_cmd.c.obj .rodata.cpu_hold_cmd.str1 0x9d674 100
+.text - fw89_init.dir/src/cpu_cmd.c.obj .rodata.cpu_hold_cmd.str1 0xa5ef4 112
 .text - fw89_init.dir/src/cpu_cmd.c.obj .rodata.cpu_info_cmd.str1 0x9d1a8 540
 .text - fw89_init.dir/src/cpu_cmd.c.obj .rodata.governor_cmd.str1 0x9d548 56
 .text - fw89_init.dir/src/cpu_cmd.c.obj .rodata.wakeups_cmd.str1 0x9d778 100
 .text - fw89_init.dir/src/cpu_cmd.c.obj .text.cpu_cmd 0x9d3c4 176
-.text - fw89_init.dir/src/cpu_cmd.c.obj .text.cpu_hold_cmd 0x9d580 244
+.text - fw89_init.dir/src/cpu_cmd.c.obj .text.cpu_hold_cmd 0x9d580 276
 .text - fw89_init.dir/src/cpu_cmd.c.obj .text.cpu_info_cmd 0x9ce4c 860
 .text - fw89_init.dir/src/cpu_cmd.c.obj .text.governor_cmd 0x9d4d8 112
 .text - fw89_init.dir/src/cpu_cmd.c.obj .text.hold_main 0x9cda0 172
@@ -5368,7 +5369,6 @@
 .text far call ntohs 0x201220 8
 .text far call nxclock_gettime 0x200838 8
 .text far call nxmutex_init 0x200758 8
-.text far call nxmutex_is_hold 0x2008e0 8
 .text far call nxmutex_timedlock 0x200768 8
 .text far call nxrmutex_breaklock 0x200870 8
 .text far call nxrmutex_lock 0x200860 8
@@ -9144,6 +9144,11 @@
 .text libfs.a fs_procfsversion.o .text.version_read 0x537ee4 200
 .text libfs.a fs_procfsversion.o .text.version_stat 0x1e2754 48
 .text libfs.a fs_pwrite.o .text.file_pwrite 0x1d42b4 128
+.text libfs.a fs_raiselock.o .text.needed_priority 0x1e8dcc 180
+.text libfs.a fs_raiselock.o .text.raiselock_destroy 0x1e2c48 76
+.text libfs.a fs_raiselock.o .text.raiselock_init 0x1e2c08 64
+.text libfs.a fs_raiselock.o .text.raiselock_lock 0x3d9b70 316
+.text libfs.a fs_raiselock.o .text.raiselock_unlock 0x2f5c44 248
 .text libfs.a fs_read.o .rodata.file_readv.str1 0x52f4f8 20
 .text libfs.a fs_read.o .text.file_read 0x1d4480 32
 .text libfs.a fs_read.o .text.file_readv 0x52f390 360
@@ -9549,8 +9554,6 @@
 .text libfs.a sieffs_vfs.o .text.platform_volume_extents 0x1e5260 516
 .text libfs.a sieffs_vfs.o .text.platform_volume_pack 0x1e510c 340
 .text libfs.a sieffs_vfs.o .text.platform_volume_tidy 0x1e5030 220
-.text libfs.a sieffs_vfs.o .text.raising_lock 0x1e2ad4 176
-.text libfs.a sieffs_vfs.o .text.raising_unlock 0x1e2bd4 228
 .text libfs.a sieffs_vfs.o .text.sieffs_access 0x1e301c 104
 .text libfs.a sieffs_vfs.o .text.sieffs_begin 0x1e3a3c 32
 .text libfs.a sieffs_vfs.o .text.sieffs_change_begin 0x1e2dd0 168
@@ -10210,6 +10213,7 @@
 .text libfw89_app_files.a browser.c.obj .rodata.remove_selected.str1 0x406acc 48
 .text libfw89_app_files.a browser.c.obj .rodata.run 0x4c4288 152
 .text libfw89_app_files.a browser.c.obj .rodata.run.str1 0x4105e8 156
+.text libfw89_app_files.a browser.c.obj .rodata.same_char.str1 0x1e2b28 12
 .text libfw89_app_files.a browser.c.obj .rodata.setting_hints 0x59049c 40
 .text libfw89_app_files.a browser.c.obj .rodata.setting_names 0x5904c4 40
 .text libfw89_app_files.a browser.c.obj .rodata.settings_def 0x590460 28
@@ -10239,7 +10243,7 @@
 .text libfw89_app_files.a browser.c.obj .text.files_menu 0x41549c 376
 .text libfw89_app_files.a browser.c.obj .text.files_more 0x410694 60
 .text libfw89_app_files.a browser.c.obj .text.files_prefs_load 0x415240 604
-.text libfw89_app_files.a browser.c.obj .text.files_prefs_save 0x4026e0 152
+.text libfw89_app_files.a browser.c.obj .text.files_prefs_save 0xa5fac 184
 .text libfw89_app_files.a browser.c.obj .text.files_shortcut 0x4175e8 336
 .text libfw89_app_files.a browser.c.obj .text.form_activate 0x415098 424
 .text libfw89_app_files.a browser.c.obj .text.form_build 0x3dd57c 140
@@ -10260,6 +10264,7 @@
 .text libfw89_app_files.a browser.c.obj .text.remove_selected 0x417188 404
 .text libfw89_app_files.a browser.c.obj .text.reset_keys 0x3a7eb4 52
 .text libfw89_app_files.a browser.c.obj .text.run 0x416b30 1220
+.text libfw89_app_files.a browser.c.obj .text.same_char 0x1e2ad4 84
 .text libfw89_app_files.a browser.c.obj .text.setting 0x3e5588 40
 .text libfw89_app_files.a browser.c.obj .text.stamp 0x345598 68
 .text libfw89_app_files.a browser.c.obj .text.target 0x3f34b8 92
@@ -10267,7 +10272,7 @@
 .text libfw89_app_files.a browser.c.obj .text.valid_path 0x3494cc 96
 .text libfw89_app_files.a browser.c.obj .text.view_chosen 0x3c1888 56
 .text libfw89_app_files.a drives.c.obj .rodata.apps_used.str1 0x1a149c 72
-.text libfw89_app_files.a drives.c.obj .rodata.drives_activate.str1 0x34012c 56
+.text libfw89_app_files.a drives.c.obj .rodata.drives_activate.str1 0xa5f64 72
 .text libfw89_app_files.a drives.c.obj .rodata.drives_build.str1 0x2aa6a4 24
 .text libfw89_app_files.a drives.c.obj .rodata.drives_key.str1 0x2aaa04 56
 .text libfw89_app_files.a drives.c.obj .rodata.drives_row.str1 0x2aa918 100
@@ -10275,11 +10280,12 @@
 .text libfw89_app_files.a drives.c.obj .rodata.nums 0x4c4148 24
 .text libfw89_app_files.a drives.c.obj .rodata.str1 0x211750 32
 .text libfw89_app_files.a drives.c.obj .text.apps_used 0x1af0fc 280
-.text libfw89_app_files.a drives.c.obj .text.drives_activate 0x34009c 144
+.text libfw89_app_files.a drives.c.obj .text.drives_activate 0x34009c 164
 .text libfw89_app_files.a drives.c.obj .text.drives_build 0x1527bc 152
-.text libfw89_app_files.a drives.c.obj .text.drives_key 0x30d268 152
+.text libfw89_app_files.a drives.c.obj .text.drives_key 0x1b3aec 240
 .text libfw89_app_files.a drives.c.obj .text.drives_row 0x2aa768 432
 .text libfw89_app_files.a drives.c.obj .text.exit_done 0x2d4fe4 24
+.text libfw89_app_files.a drives.c.obj .text.fw89_usb_has_card 0x1d7f18 60
 .text libfw89_app_files.a drives.c.obj .text.narrow 0x3d4f80 32
 .text libfw89_app_files.a files.c.obj .rodata.files_command.str1 0x1a3928 240
 .text libfw89_app_files.a files.c.obj .rodata.files_display_path.str1 0x3ea700 12
@@ -10327,6 +10333,7 @@
 .text libfw89_app_files.a files.c.obj .text.files_name_max 0x3ea70c 24
 .text libfw89_app_files.a files.c.obj .text.files_of 0x3ea460 16
 .text libfw89_app_files.a files.c.obj .text.files_open 0x59774 364
+.text libfw89_app_files.a files.c.obj .text.files_pause 0x1d7efc 28
 .text libfw89_app_files.a files.c.obj .text.files_resume 0x115570 104
 .text libfw89_app_files.a files.c.obj .text.files_screen_gone 0x134dec 52
 .text libfw89_app_files.a files.c.obj .text.files_space 0x19eadc 56
@@ -10337,7 +10344,7 @@
 .text libfw89_app_files.a folder.c.obj .rodata.count_items.str1 0x1a1774 12
 .text libfw89_app_files.a folder.c.obj .rodata.files_folder_def 0x3e647c 28
 .text libfw89_app_files.a folder.c.obj .rodata.files_open_file.str1 0x1b06a0 264
-.text libfw89_app_files.a folder.c.obj .rodata.folder_build.str1 0x48a1c0 192
+.text libfw89_app_files.a folder.c.obj .rodata.folder_build.str1 0x1dabd0 204
 .text libfw89_app_files.a folder.c.obj .rodata.folder_key 0x4c4160 24
 .text libfw89_app_files.a folder.c.obj .rodata.folder_row.str1 0x1a47c4 64
 .text libfw89_app_files.a folder.c.obj .rodata.folder_title.str1 0x3401a4 20
@@ -10376,6 +10383,7 @@
 .text libfw89_app_files.a folder.c.obj .text.folder_where 0x3dcb48 16
 .text libfw89_app_files.a folder.c.obj .text.free_entries 0x3dcb58 52
 .text libfw89_app_files.a folder.c.obj .text.free_list 0x489d24 40
+.text libfw89_app_files.a folder.c.obj .text.fw89_usb_has_card 0x1dac9c 72
 .text libfw89_app_files.a folder.c.obj .text.label 0x1a1638 20
 .text libfw89_app_files.a folder.c.obj .text.load 0x1d0a0c 820
 .text libfw89_app_files.a folder.c.obj .text.now_ms 0x1a1658 64
@@ -10600,7 +10608,7 @@
 .text libfw89_app_files.a ops.c.obj .rodata.attr_ended.str1 0x4556b4 40
 .text libfw89_app_files.a ops.c.obj .rodata.attr_job 0x5907fc 28
 .text libfw89_app_files.a ops.c.obj .rodata.attrs 0x5907d4 20
-.text libfw89_app_files.a ops.c.obj .rodata.bad_name.str1 0x1afca4 60
+.text libfw89_app_files.a ops.c.obj .rodata.bad_name.str1 0x9d694 68
 .text libfw89_app_files.a ops.c.obj .rodata.bits 0x5907e8 20
 .text libfw89_app_files.a ops.c.obj .rodata.clip_action.str1 0x48c37c 72
 .text libfw89_app_files.a ops.c.obj .rodata.clip_page.str1 0x461010 124
@@ -10646,7 +10654,7 @@
 .text libfw89_app_files.a ops.c.obj .rodata.ran.str1 0x3ef474 44
 .text libfw89_app_files.a ops.c.obj .rodata.recipient.str1 0x3ee918 36
 .text libfw89_app_files.a ops.c.obj .rodata.result_dialog.str1 0x48ab08 12
-.text libfw89_app_files.a ops.c.obj .rodata.review_chosen.str1 0x554fa4 40
+.text libfw89_app_files.a ops.c.obj .rodata.review_chosen.str1 0x1d3b98 48
 .text libfw89_app_files.a ops.c.obj .rodata.rows 0x335aa0 52
 .text libfw89_app_files.a ops.c.obj .rodata.run_chosen_file.str1 0x3f0bcc 16
 .text libfw89_app_files.a ops.c.obj .rodata.scan_meta.str1 0x1a7880 32
@@ -10680,7 +10688,7 @@
 .text libfw89_app_files.a ops.c.obj .text.attr_ended 0x448eb8 96
 .text libfw89_app_files.a ops.c.obj .text.attr_work 0x47afd8 168
 .text libfw89_app_files.a ops.c.obj .text.attributes 0x4af178 308
-.text libfw89_app_files.a ops.c.obj .text.bad_name 0x1b3aec 256
+.text libfw89_app_files.a ops.c.obj .text.bad_name 0x33e104 316
 .text libfw89_app_files.a ops.c.obj .text.both_chosen 0x3ed9ec 96
 .text libfw89_app_files.a ops.c.obj .text.by_collate 0x3ef3a4 16
 .text libfw89_app_files.a ops.c.obj .text.change_confirm 0x4460e4 76
@@ -10729,13 +10737,13 @@
 .text libfw89_app_files.a ops.c.obj .text.info_row 0x14f6d4 84
 .text libfw89_app_files.a ops.c.obj .text.into_chosen 0x1b0168 32
 .text libfw89_app_files.a ops.c.obj .text.into_itself 0x1aa740 96
-.text libfw89_app_files.a ops.c.obj .text.keep_chosen 0x3ee860 16
+.text libfw89_app_files.a ops.c.obj .text.keep_chosen 0x3ee860 36
 .text libfw89_app_files.a ops.c.obj .text.level_chosen 0x46e880 180
 .text libfw89_app_files.a ops.c.obj .text.load_dirs 0x1b3780 308
 .text libfw89_app_files.a ops.c.obj .text.marked_chosen 0x1bc1bc 264
 .text libfw89_app_files.a ops.c.obj .text.marked_options 0x1aee3c 180
 .text libfw89_app_files.a ops.c.obj .text.member_chosen 0x1515d8 108
-.text libfw89_app_files.a ops.c.obj .text.name_dialog 0x3ee5d8 100
+.text libfw89_app_files.a ops.c.obj .text.name_dialog 0x1c0be0 120
 .text libfw89_app_files.a ops.c.obj .text.of_n 0x3ed720 136
 .text libfw89_app_files.a ops.c.obj .text.offer_editor 0x46cfa0 164
 .text libfw89_app_files.a ops.c.obj .text.op_cancelled 0x3ed7f8 64
@@ -10757,16 +10765,18 @@
 .text libfw89_app_files.a ops.c.obj .text.pick_ask 0x1b2654 272
 .text libfw89_app_files.a ops.c.obj .text.pick_build 0x3ef150 536
 .text libfw89_app_files.a ops.c.obj .text.pick_cant 0x1a62a4 16
-.text libfw89_app_files.a ops.c.obj .text.pick_destroy 0x3ee968 36
+.text libfw89_app_files.a ops.c.obj .text.pick_destroy 0x1afca4 84
 .text libfw89_app_files.a ops.c.obj .text.pick_dir_row 0x3efcf0 76
 .text libfw89_app_files.a ops.c.obj .text.pick_drive 0x1a5e5c 16
 .text libfw89_app_files.a ops.c.obj .text.pick_drive_row 0x1aaac0 80
 .text libfw89_app_files.a ops.c.obj .text.pick_drives 0x1a9b80 24
+.text libfw89_app_files.a ops.c.obj .text.pick_failed 0x1e2bd4 52
 .text libfw89_app_files.a ops.c.obj .text.pick_go 0x1a9dc0 100
 .text libfw89_app_files.a ops.c.obj .text.pick_here 0x31e468 452
 .text libfw89_app_files.a ops.c.obj .text.pick_keep_both 0x3ee7f4 108
 .text libfw89_app_files.a ops.c.obj .text.pick_key 0x1b1a40 120
 .text libfw89_app_files.a ops.c.obj .text.pick_of 0x1a7230 12
+.text libfw89_app_files.a ops.c.obj .text.pick_over 0x1e2b34 64
 .text libfw89_app_files.a ops.c.obj .text.pick_scanned 0x1bb120 296
 .text libfw89_app_files.a ops.c.obj .text.pick_start 0x1b9f38 408
 .text libfw89_app_files.a ops.c.obj .text.pick_up 0x1aaa48 120
@@ -10775,8 +10785,8 @@
 .text libfw89_app_files.a ops.c.obj .text.recipient 0x1a76c4 120
 .text libfw89_app_files.a ops.c.obj .text.remember_target 0x1a6ce0 48
 .text libfw89_app_files.a ops.c.obj .text.remove_item 0x475cd8 84
-.text libfw89_app_files.a ops.c.obj .text.replace_chosen 0x3f09bc 28
-.text libfw89_app_files.a ops.c.obj .text.replace_first 0x3ee870 60
+.text libfw89_app_files.a ops.c.obj .text.replace_chosen 0x1d36d4 48
+.text libfw89_app_files.a ops.c.obj .text.replace_first 0x1d3680 84
 .text libfw89_app_files.a ops.c.obj .text.result_dialog 0x48aac8 64
 .text libfw89_app_files.a ops.c.obj .text.review_chosen 0x554ee0 196
 .text libfw89_app_files.a ops.c.obj .text.run_chosen_file 0x3f0b48 132
@@ -19713,6 +19723,7 @@
 .text libfw89_ui.a appmgr.c.obj .text.fw89_idle_widget_name 0x3895a0 24
 .text libfw89_ui.a appmgr.c.obj .text.fw89_menu_key_index 0x10d660 56
 .text libfw89_ui.a appmgr.c.obj .text.fw89_release_schedule 0x59a3a4 64
+.text libfw89_ui.a appmgr.c.obj .text.fw89_usb_has_card 0x1d7eb4 72
 .text libfw89_ui.a appmgr.c.obj .text.go_back 0x114398 60
 .text libfw89_ui.a appmgr.c.obj .text.go_idle 0x5a84f8 144
 .text libfw89_ui.a appmgr.c.obj .text.going 0x10d698 40
@@ -21985,7 +21996,7 @@
 .text libfw89_ui_assets.a ui_strings.c.obj .rodata.en_date_calc 0x4355d0 16
 .text libfw89_ui_assets.a ui_strings.c.obj .rodata.en_developer 0x491c94 4008
 .text libfw89_ui_assets.a ui_strings.c.obj .rodata.en_disk_usage 0x4353d4 180
-.text libfw89_ui_assets.a ui_strings.c.obj .rodata.en_documents 0x43520c 456
+.text libfw89_ui_assets.a ui_strings.c.obj .rodata.en_documents 0x3d50f4 484
 .text libfw89_ui_assets.a ui_strings.c.obj .rodata.en_edit 0x435188 132
 .text libfw89_ui_assets.a ui_strings.c.obj .rodata.en_extras 0x4b56a8 564
 .text libfw89_ui_assets.a ui_strings.c.obj .rodata.en_files 0x4ad474 5916
@@ -22105,7 +22116,7 @@
 .text libfw89_ui_assets.a ui_strings.c.obj .rodata.rows_date_calc 0x58a818 16
 .text libfw89_ui_assets.a ui_strings.c.obj .rodata.rows_developer 0x589cf4 2852
 .text libfw89_ui_assets.a ui_strings.c.obj .rodata.rows_disk_usage 0x589c50 164
-.text libfw89_ui_assets.a ui_strings.c.obj .rodata.rows_documents 0x589b18 312
+.text libfw89_ui_assets.a ui_strings.c.obj .rodata.rows_documents 0x3d4fa0 340
 .text libfw89_ui_assets.a ui_strings.c.obj .rodata.rows_edit 0x589a80 152
 .text libfw89_ui_assets.a ui_strings.c.obj .rodata.rows_extras 0x589898 488
 .text libfw89_ui_assets.a ui_strings.c.obj .rodata.rows_files 0x588894 4100
@@ -22143,7 +22154,7 @@
 .text libfw89_ui_assets.a ui_strings.c.obj .rodata.rows_tools 0x584e20 328
 .text libfw89_ui_assets.a ui_strings.c.obj .rodata.rows_ui 0x583fc4 3676
 .text libfw89_ui_assets.a ui_strings.c.obj .rodata.rows_update 0x523f0 328
-.text libfw89_ui_assets.a ui_strings.c.obj .rodata.rows_usb 0x583d50 328
+.text libfw89_ui_assets.a ui_strings.c.obj .rodata.rows_usb 0x583d50 352
 .text libfw89_ui_assets.a ui_strings.c.obj .rodata.rows_utility 0x583a88 712
 .text libfw89_ui_assets.a ui_strings.c.obj .rodata.rows_video 0x58320c 752
 .text libfw89_ui_assets.a ui_strings.c.obj .rodata.rows_viewer 0x58206c 176

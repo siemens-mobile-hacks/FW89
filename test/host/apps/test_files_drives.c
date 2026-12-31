@@ -8,6 +8,10 @@
 
 static uint32_t store_free, store_total;
 static int screen_w = 240;
+static struct fw89_usb usb;
+static const char *opened;
+static unsigned focus;
+static const int drives[] = {DRIVE_PHONE, DRIVE_APPS, DRIVE_CARD};
 
 int fw89_theme_size(enum fw89_size which) {
 	CHECK(which == FW89_SIZE_SCREEN_W);
@@ -24,6 +28,10 @@ static uint8_t card = FW89_CARD_NONE;
 void fw89_status_get(struct fw89_status *st) {
 	memset(st, 0, sizeof(*st));
 	st->card = card;
+}
+
+void fw89_usb_get(struct fw89_usb *out) {
+	*out = usb;
 }
 
 void fw89_store_space(uint32_t *free_bytes, uint32_t *total) {
@@ -43,10 +51,8 @@ const char *files_drive_name(int drive) {
 	return drive == DRIVE_APPS ? "Apps" : "Phone";
 }
 unsigned files_drives(int out[DRIVE_COUNT]) {
-	out[0] = DRIVE_PHONE;
-	out[1] = DRIVE_APPS;
-	out[2] = DRIVE_CARD;
-	return 3;
+	memcpy(out, drives, sizeof(drives));
+	return sizeof(drives) / sizeof(drives[0]);
 }
 bool files_space(int drive, uint64_t *avail, uint64_t *total, uint64_t *bsize) {
 	(void)bsize;
@@ -54,7 +60,7 @@ bool files_space(int drive, uint64_t *avail, uint64_t *total, uint64_t *bsize) {
 		return false;
 	*avail = 250;
 	*total = 1000;
-	return true;
+	return drive != DRIVE_CARD;
 }
 void files_free_text(char *buf, size_t len, uint64_t bytes) {
 	snprintf(buf, len, "%u free", (unsigned)bytes);
@@ -75,7 +81,11 @@ void files_screen_gone(fw89_screen *s) {
 }
 void files_push_folder(fw89_app *app, const char *path) {
 	(void)app;
-	(void)path;
+	opened = path;
+}
+void fw89_list_set_focused_row(fw89_screen *s, unsigned i) {
+	(void)s;
+	focus = i;
 }
 struct files *files_of(fw89_screen *s) {
 	return fw89_app_data(fw89_screen_app(s));
@@ -121,8 +131,20 @@ int main(void) {
 	store_free = store_total = 0;
 	CHECK(!strcmp(row(1).second_line, "files.read_only") && row(1).usage_per_mille == -1);
 
-	/* A card that isn't in, or can't be read. */
+	/* A drive's own number opens it, whatever its place in the list. */
+	struct fw89_key key = {.type = FW89_KEY_PRESS, .code = FW89_KEY_CODE_3};
+	CHECK(files_drives_def.key(the_app.top, &key));
+	CHECK(focus == 1 && opened && !strcmp(opened, FILES_PACKAGES));
+	key.code = FW89_KEY_CODE_1;
+	opened = NULL;
+	CHECK(!files_drives_def.key(the_app.top, &key) && !opened);
+
+	/* The card's row: not in, in a PC's hands, unreadable. */
 	CHECK(!strcmp(row(2).second_line, "files.not_inserted") && row(2).usage_per_mille == -1);
+	usb = (struct fw89_usb){.disks = true, .phase = FW89_USB_CONNECTED};
+	CHECK(!strcmp(row(2).second_line, "usb.card"));
+	usb.phase = FW89_USB_OFF;
+	CHECK(!strcmp(row(2).second_line, "files.not_inserted"));
 	card = FW89_CARD_FAILED;
 	CHECK(!strcmp(row(2).second_line, "files.card_failed"));
 	screen_w = 132;

@@ -410,9 +410,16 @@ foreach(board el71 s75)
 	add_test(NAME ui.files_browser.${board} COMMAND ${dname}
 		--walk "${FW89_ROOT}/test/ui/files-browser.walk"
 		--out "${CMAKE_CURRENT_BINARY_DIR}/browser-${board}")
+	foreach(lang en ru)
+		add_test(NAME ui.texts_${lang}_files_browser.${board} COMMAND ${dname} --texts ${lang}
+			--walk "${FW89_ROOT}/test/ui/files-browser.walk"
+			--out "${CMAKE_CURRENT_BINARY_DIR}/texts-${lang}-files-browser-${board}")
+		set_tests_properties(ui.texts_${lang}_files_browser.${board} PROPERTIES ENVIRONMENT
+			"ASAN_OPTIONS=detect_leaks=0;DISK_MODEL_DIR=${CMAKE_CURRENT_BINARY_DIR}/disk-browser-${lang}-${board}")
+	endforeach()
 	set_tests_properties(ui.files_browser.${board} PROPERTIES ENVIRONMENT
 		"ASAN_OPTIONS=detect_leaks=0:exitcode=99;UBSAN_OPTIONS=halt_on_error=1;DISK_MODEL_DIR=${CMAKE_CURRENT_BINARY_DIR}/disk-browser-${board}")
-	foreach(walk onto select install drives)
+	foreach(walk onto select install drives panels)
 		add_test(NAME ui.files_${walk}.${board} COMMAND ${dname}
 			--walk "${FW89_ROOT}/test/ui/files-${walk}.walk"
 			--out "${CMAKE_CURRENT_BINARY_DIR}/shots-${board}" --prefix files-${walk}-

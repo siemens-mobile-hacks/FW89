@@ -350,6 +350,11 @@ static void files_resume(fw89_app *app) {
 		d->stale = true;
 }
 
+/* Also when the phone switches off with Files in front. */
+static void files_pause(fw89_app *app) {
+	files_prefs_save(fw89_app_data(app));
+}
+
 static void files_destroy(fw89_app *app) {
 	struct files *f = fw89_app_data(app);
 	if (!f)
@@ -426,6 +431,7 @@ const struct fw89_app_definition fw89_app_files = {
         .status_line = "files.status",
         .icon = FW89_ICON_FOLDER_SIMPLE,
         .create = files_create,
+        .pause = files_pause,
         .resume = files_resume,
         .open = files_open,
         .destroy = files_destroy,

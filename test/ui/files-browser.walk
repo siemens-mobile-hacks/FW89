@@ -183,7 +183,7 @@ expect files/editor
 key soft_right
 key soft_right
 expect files/folder
-# A replacement at the original path must survive a queued Move.
+# A file that changed since it was queued moves as it is now.
 ui disk many
 ui files option /card/Many/c.txt ui.select
 key soft_right
@@ -200,8 +200,9 @@ key 3
 expect files/folder+dialog
 key soft_left
 until disk settled
-ui disk has /card/Many/c.txt changed_after_move
-ui disk none /data/c.txt
+await files/folder+toast
+ui disk has /data/c.txt changed_after_move
+ui disk none /card/Many/c.txt
 # Cancel a direct transfer, then repeat and check both drives.
 ui disk many
 ui files option /card/Many/a.txt ui.select

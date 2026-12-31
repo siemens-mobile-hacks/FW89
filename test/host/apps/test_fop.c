@@ -1047,6 +1047,31 @@ static int several(int kind, struct fop_list *l, const char *to, const struct an
 	return err;
 }
 
+/* Queued in the Clipboard: what changed since goes as it is now, what is gone or something else now is
+ * named, and the others go. */
+static void test_queued(void) {
+	static char to[FOP_PATH_MAX];
+	struct fop_progress p;
+	unsigned asked;
+	snprintf(to, sizeof(to), "%s", at("many/to"));
+	many_folder();
+	struct fop_list *l = fop_list_new("");
+	static const char *const names[] = {"many/from/a", "many/from/b", "many/from/c", "many/from/D"};
+	for (unsigned i = 0; i < 4; i++)
+		CHECK(!fop_list_add(l, at(names[i]), i == 3));
+	l->clipboard = true;
+	l->items[0].move = true;
+	text("many/from/a", "longer than it was");
+	CHECK(unlink(at("many/from/b")) == 0);
+	CHECK(unlink(at("many/from/c")) == 0 && mkdir(at("many/from/c"), 0755) == 0);
+	CHECK(several(FOP_COPY, l, to, NULL, 0, &p, &asked) == -ENOENT);
+	CHECK(!asked && p.items_done == 2 && !strcmp(p.failed, "b"));
+	CHECK(l->items[1].err == -ENOENT && l->items[2].err == -ENOENT);
+	CHECK(has("many/to/a", "longer than it was") && !has("many/from/a", "longer than it was"));
+	CHECK(has("many/to/D/d1", "n:1") && has("many/from/D/d1", "n:1"));
+	fop_list_put(l);
+}
+
 static void test_several(void) {
 	struct fop_progress p;
 	struct fop_scan s;
@@ -1278,6 +1303,7 @@ int main(int argc, char **argv) {
 	test_onto();
 	test_every_failure();
 	test_several();
+	test_queued();
 	test_several_failures();
 	CHECK(fop_remove_tree(at("src")) == 0);
 	printf("test_fop: %s\n", failures ? "FAIL" : "OK");

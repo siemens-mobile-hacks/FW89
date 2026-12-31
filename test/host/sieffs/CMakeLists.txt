@@ -27,17 +27,19 @@ file(MAKE_DIRECTORY "${gen}/nuttx")
 foreach(patch ${NUTTX_PATCHES})
 	execute_process(COMMAND ${CMAKE_COMMAND} -E env --unset=GIT_DIR --unset=GIT_WORK_TREE
 		--unset=GIT_INDEX_FILE "GIT_CEILING_DIRECTORIES=${gen}"
-		git apply --include=fs/sieffs/* "${patch}"
+		git apply --include=fs/sieffs/* --include=fs/vfs/fs_raiselock.c
+		--include=include/nuttx/fs/raiselock.h "${patch}"
 		WORKING_DIRECTORY "${gen}/nuttx" COMMAND_ERROR_IS_FATAL ANY)
 endforeach()
 file(CREATE_LINK "${SIEFFS_DIR}" "${gen}/nuttx/fs/sieffs/sieffs" SYMBOLIC)
 file(CREATE_LINK "${FW89_ROOT}" "${gen}/fw89" SYMBOLIC)
 
-add_executable(test_binding test_binding.c "${gen}/nuttx/fs/sieffs/sieffs_vfs.c" ${SIEFFS_SRC}
+add_executable(test_binding test_binding.c "${gen}/nuttx/fs/sieffs/sieffs_vfs.c"
+	"${gen}/nuttx/fs/vfs/fs_raiselock.c" ${SIEFFS_SRC}
 	"${FW89_ROOT}/os/nuttx/boards/pmb887x/src/fw89_usb_snapshot.c")
 set_target_properties(test_binding PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
 target_compile_definitions(test_binding PRIVATE _GNU_SOURCE)
-target_include_directories(test_binding PRIVATE stubs "${SIEFFS_DIR}/include" "${SIEFFS_DIR}/src"
+target_include_directories(test_binding PRIVATE stubs "${gen}/nuttx/include" "${SIEFFS_DIR}/include" "${SIEFFS_DIR}/src"
 	"${FW89_ROOT}/platform/include")
 target_compile_options(test_binding PRIVATE -g -O2 ${SIEFFS_SANITIZE} -ffunction-sections)
 set_source_files_properties(test_binding.c PROPERTIES COMPILE_OPTIONS "-Wall;-Wextra;-Werror")
@@ -57,3 +59,11 @@ foreach(phone el71 s68 s75 s66 sk65)
 			"ASAN_OPTIONS=detect_leaks=1:exitcode=99;UBSAN_OPTIONS=print_stacktrace=1:halt_on_error=1:exitcode=98")
 	endforeach()
 endforeach()
+
+# The lock of the FAT and sieffs volumes, with threads that wait for several.
+add_executable(test_raiselock test_raiselock.c "${gen}/nuttx/fs/vfs/fs_raiselock.c")
+set_target_properties(test_raiselock PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
+target_include_directories(test_raiselock PRIVATE stubs "${gen}/nuttx/include")
+target_compile_options(test_raiselock PRIVATE -g -O1 -Wall -Wextra -Werror ${SIEFFS_SANITIZE})
+target_link_options(test_raiselock PRIVATE ${SIEFFS_SANITIZE})
+add_test(NAME sieffs.test_raiselock COMMAND test_raiselock)

@@ -346,7 +346,7 @@ screen adds to the conventions above.
 | `boot` | The Viktor89 snowflake (120 px on the S75, 216 px on the EL71), centred, with FW89's version and commit below it on the theme background. A trailing `+` after the short Git hash marks changes to tracked files at build time. See [Boot image](#boot-image) | – |
 | `idle` | Status bar with the time and network name, the SIM's provider below it when the SIM or a foreign network calls for it ([names](../gsm.md)), top widget (by default the clock and date), card status line, bottom widget (by default the player with cover, title, artist, elapsed time, progress, play/pause and next icons; only the queue's song counts as playing, not a MIDlet's sound), softkeys with the names of what they open (Music and Files by default, Music and Phone on the E71 and the SK65) and the menu icon between them | Centre: main menu. The softkeys: their targets, set in [Shortcuts](#shortcuts), an app resumed where you left it (Music: Now playing when it starts, Library when nothing is queued); one without a target has no name and does nothing. Up leaves playback unchanged. Left/Right: previous/next. Down: Now playing. Hold `#`: lock. Hold `*`: all ringtones off or on ([Sound profiles](#sound-profiles)). END: the Phone menu (`power-menu`). Hold END: the phone switches off. Send: the [dialled calls](#call-lists) |
 | `idle-paused` | Paused and charging (status bar shows both) | as idle |
-| `idle-empty` | Nothing queued, no card: the widget shows "Nothing playing", the card line "No memory card" | as idle |
+| `idle-empty` | Nothing queued, no card: the widget shows "Nothing playing", the card line "No memory card", or "Shared with PC" while a PC has the slot | as idle |
 
 **Settings → Appearance → Idle widgets** sets the top and bottom widgets. Choose Clock
 (time and date), Player, Next alarm, Next reminder, Pinned note, Missed events or None.
@@ -932,16 +932,16 @@ difference:
 
 | Id | Screen | Keys |
 |---|---|---|
-| `files` | The [drives](#drives): Phone and Memory card with free space and a usage bar; "Not inserted" when the card is out. While the phone's own FFS is mounted (installed over the stock layout, or a RAM boot) also Cache (`/cache`) and Config (`/config`, gear icon), the same way; a volume mounted read-only says "Read-only" in place of its free space and offers no Move, Delete, Rename, Create ZIP or New folder. Apps (`/app`, read-only) shows how much of the apps area is used, with the same bar ("Read-only" without an area, as in a RAM boot, and while an install runs), and opens the list of the installed packages: each is one entry with its friendly name, icon, version and total size, whatever it is made of (its folder is `/app/packages`; centre opens the app or program, or the Info of a package of libraries; Copy takes the package to the phone or the card as a `.pkg89` that installs again, on this phone or another; Uninstall in the options). `/app`'s other folders, `bin`, `lib` and `share`, have the parts one by one for the terminal, the SDK and OBEX. Centre on an `.upd89` file asks whether to install that firmware update, with its name, version, size and description ([updates.md](../updates.md)). The copy-to picker keeps to Phone and Memory card | Centre opens |
+| `files` | The [drives](#drives): Phone and Memory card with free space and a usage bar; "Not inserted" when the card is out, "Shared with PC" while a PC has it. While the phone's own FFS is mounted (installed over the stock layout, or a RAM boot) also Cache (`/cache`) and Config (`/config`, gear icon), the same way; a volume mounted read-only says "Read-only" in place of its free space and offers no Move, Delete, Rename, Create ZIP or New folder. Apps (`/app`, read-only) shows how much of the apps area is used, with the same bar ("Read-only" without an area, as in a RAM boot, and while an install runs), and opens the list of the installed packages: each is one entry with its friendly name, icon, version and total size, whatever it is made of (its folder is `/app/packages`; centre opens the app or program, or the Info of a package of libraries; Copy takes the package to the phone or the card as a `.pkg89` that installs again, on this phone or another; Uninstall in the options). `/app`'s other folders, `bin`, `lib` and `share`, have the parts one by one for the terminal, the SDK and OBEX. Centre on an `.upd89` file asks whether to install that firmware update, with its name, version, size and description ([updates.md](../updates.md)). The copy-to picker keeps to Phone and Memory card | Centre opens |
 | `folder` | Folders first (accent folder icon, item count), then files (type icon: Play for videos; size), sorted by name with numbers in order. Shows Latin, Cyrillic and CJK names | Centre: open folder; play audio (the folder's sound files become the queue, tones and MIDI too, whether the library has them or not; Now playing opens in Music and Back returns here); run a `.jar` in Java (Back returns here); play a video in Video, by its extension or its first bytes (Back returns here); show a picture in Pictures, by its extension or its first bytes (Back returns here); open PDFs in [PDF Viewer](#documents) and archives in [Archive Manager](#documents); other files open in the [Viewer](#viewer), as text or as hex rows (Back returns here). Left softkey: options. `0`: marks the entry and advances ([below](#selecting-several-entries)). Back: up one level |
 | `file-options` | Play/Open, Install (a package, or a Java program: [below](#installing-java-programs)), Open as text and Open as hex (files only, known types too: the [Viewer](#viewer)), Copy, Move, Delete, Rename, Info, New folder (only New folder in an empty folder), Send via Bluetooth (files), Select and Select all ([below](#selecting-several-entries)) | as options sheets |
-| `copy-to` | Destination picker: path line, "Up one level", sub-folders only; at the top level the two drives | Centre/Right: open folder. Left: up. Left softkey: Copy here / Move here, which asks when the name is taken there ([below](#copying-onto-something-that-is-there)). Right softkey: Cancel |
+| `copy-to` | Destination picker (a paste that is refused or cancelled returns to its folder instead): path line, "Up one level", sub-folders only; at the top level the two drives | Centre/Right: open folder. Left: up. Left softkey: Copy here / Move here, which asks when the name is taken there ([below](#copying-onto-something-that-is-there)). Right softkey: Cancel |
 | `progress` | Progress dialog: file being copied, bar, "2 of 3", percent, bytes done/total | Right softkey: Cancel. Ends with a toast ("3 files copied", and "1 file skipped"), or a dialog when anything of it wasn't done. While a copy, move, deletion or extraction uses the card, a PC gets the card read-only. A move to the other drive deletes only what it copied: files that came to the folder or changed during the copy stay in it, and a dialog says so |
 | `delete` | Delete confirmation: name, size (and file count for folders), "This can't be undone."; before it, that the file is write-protected or the folder holds such files | Left softkey: Delete. Right softkey: Cancel |
 | `rename`, `rename-latin`, `rename-empty`, `new-folder` | Multi-tap editor, see below (`rename-empty`: the field erased, so the right softkey reads Back) | see below |
 | `symbols` | Symbol table over the editor, laid out as the stock's (nine columns, on the S75, S68 and C81 eight) | Joystick, centre/left softkey inserts, Back or `*` closes. In a prose editor, with an emoji library installed (SDK `emoji.h`), `#` turns to a page of emoji |
 | `file-info` | Name, the package's friendly name for an `.elf`, a `.pkg89` or a folder of `/app/share`, type, size (with bytes), length for audio, file count for folders, modified, location | scroll |
-| `folder-empty`, `no-card` | Empty states: "Folder is empty / Options → New folder"; "No memory card / Insert a card to see its files" | – |
+| `folder-empty`, `no-card` | Empty states: "Folder is empty / Options → New folder"; "No name matches" and the filter when it hides everything; "No memory card / Insert a card to see its files", or "Shared with PC / Turn off Disk sharing to see its files" | – |
 | `toast` | Toast above the softkey bar; errors are dialogs ([Conventions](#conventions)) | – |
 
 #### Folder shortcuts and views
@@ -978,6 +978,8 @@ Extra includes Invert marks, Create ZIP and both drive commands in all views.
 Use Extra to copy the full path,
 refresh the folder or save the current folder as a favorite. In Settings, turn on Open last folders to remember
 each panel’s folder when you exit Files. Leave it off to start at the drive list.
+Favorites, views, filters and those folders are saved when Files leaves the front, also when the
+phone switches off with it in front.
 Cache always appears when the phone has a mounted cache drive. Switching drives recalls
 the last visited folder and focus in each panel during the session. Marks and queued transfers last only for the session. Settings can keep the
 display lit during transfers.
@@ -987,19 +989,21 @@ Extended shows sizes and folder counts. Info uses a single row per property.
 Gallery shows nine cells with a caption for the focused entry. Image and silent video previews
 load in the background. A file icon stays in place if decoding fails. Sort by name, extension,
 size or modification time. Folders stay first. A filter matches filenames using * for any
-sequence and ? for one character. Folders remain accessible.
+sequence and ? for one character, and takes capitals and small letters for the same. Folders
+remain accessible.
 
 Use Clipboard to review a mixed queue, change an operation, locate the source or remove a
-queued item. Paste asks for confirmation in the destination folder. Completed items leave
-the queue. Copy and Move in the main Options sheet still open the destination picker.
-New file suggests .txt and offers to open the result in the existing Viewer editor.
+queued item. Paste asks for confirmation in the destination folder and takes each file as it is
+then, changed since or not. One that is gone is named and the others go on. Completed items leave
+the queue. Files copied into their own folder get a new name. Copy and Move in the main Options sheet still open the destination picker.
+New file suggests .txt, wants a name before it, and offers to open the result in the Viewer's editor.
 A taken name stays in the prompt. Attributes offers Keep, Set and Clear for supported bits
 and can include a folder's contents. On FAT these are read-only, hidden, system and archive.
 Other writable volumes offer read-only on regular files.
 
 Open a ZIP to browse its folders. Centre enters a folder or extracts a file. Back goes up.
 Use 0 and * to select members, including implicit folders. Options also offers preview,
-details, sorting and extraction of the marked subset or the whole archive.
+details, sorting and extraction of the whole archive, and of what is marked.
 The extraction picker starts in the other panel's folder when it points to an eligible
 phone or card folder. Confirm the destination or navigate elsewhere before unpacking.
 Create ZIP accepts a name and compression level from 0 to 9. Use the clipboard to combine
@@ -1016,6 +1020,7 @@ BMP frames.
 <a id="drives"></a>
 
 The icons use stable numbers. Phone is 0, Cache 1, Config 2, Apps 3 and Memory card 4.
+In the drive list its number opens a drive, as Centre does.
 
 **The order of the drives** is the same wherever they are listed: Phone, Cache, Config, Apps, Memory
 card, without those that the phone doesn't have or the list has no use for. A further drive goes before

@@ -24,13 +24,13 @@
 .rodata - obj/archives/archives.o .rodata.command.str1 0x0 56
 .rodata - obj/archives/archives.o .rodata.destination.str1 0x38 60
 .rodata - obj/archives/archives.o .rodata.fw89_app_archives 0x438 52
-.rodata - obj/archives/archives.o .rodata.key.str1 0x394 124
+.rodata - obj/archives/archives.o .rodata.key.str1 0xf50c 132
 .rodata - obj/archives/archives.o .rodata.open_archive.str1 0x36c 24
 .rodata - obj/archives/archives.o .rodata.pick_build.str1 0x74 124
 .rodata - obj/archives/archives.o .rodata.pick_row.str1 0x384 16
 .rodata - obj/archives/archives.o .rodata.picker 0x488 28
 .rodata - obj/archives/archives.o .rodata.poll_job 0x354 24
-.rodata - obj/archives/archives.o .rodata.poll_job.str1 0x278 220
+.rodata - obj/archives/archives.o .rodata.poll_job.str1 0xf590 236
 .rodata - obj/archives/archives.o .rodata.screen 0x46c 28
 .rodata - obj/archives/archives.o .rodata.start.str1 0x1e4 36
 .rodata - obj/archives/archives.o .rodata.str1 0x410 40
@@ -328,8 +328,9 @@
 .text - obj/archives/archives.o .text.destination 0xb4 252
 .text - obj/archives/archives.o .text.destroy 0x1e8c 36
 .text - obj/archives/archives.o .text.free_dirs 0x78 60
-.text - obj/archives/archives.o .text.key 0x215c 732
+.text - obj/archives/archives.o .text.key 0x3c5a8 868
 .text - obj/archives/archives.o .text.open_archive 0x1eb0 528
+.text - obj/archives/archives.o .text.option_chosen 0x215c 80
 .text - obj/archives/archives.o .text.pick_build 0x430 764
 .text - obj/archives/archives.o .text.pick_destroy 0x23c 32
 .text - obj/archives/archives.o .text.pick_key 0x1410 160
@@ -356,6 +357,7 @@
 .text libfw89_archive.a reader.c.obj .text.read_archive 0x38e0 604
 .text libfw89_archive.a reader.c.obj .text.remove_tree 0x3798 328
 .text libfw89_archive.a reader.c.obj .text.safe 0x2ce0 212
+.text libfw89_archive.a reader.c.obj .text.unreadable 0x3c90c 40
 .text libfw89_archive.a reader.c.obj .text.verify 0x3198 68
 .text libfw89_archive.a writer.c.obj .text.archive_pack 0x4144 828
 .text libfw89_archive.a writer.c.obj .text.pack 0x3ca0 696
@@ -854,6 +856,7 @@
 .text libfw89_readers.a archive_util.c.obj .text.__archive_clean 0x1b9f0 20
 .text libfw89_readers.a archive_util.c.obj .text.__archive_errx 0x1ba7c 96
 .text libfw89_readers.a archive_util.c.obj .text.archive_clear_error 0x1ba10 24
+.text libfw89_readers.a archive_util.c.obj .text.archive_errno 0x3c934 12
 .text libfw89_readers.a archive_util.c.obj .text.archive_format 0x1ba04 12
 .text libfw89_readers.a archive_util.c.obj .text.archive_set_error 0x1ba28 84
 .text libfw89_readers.a archive_virtual.c.obj .text.archive_filter_bytes 0x1baec 16

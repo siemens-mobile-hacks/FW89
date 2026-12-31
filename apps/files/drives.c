@@ -6,6 +6,7 @@
 #include <string.h>
 
 #include <fw89/system/store.h>
+#include <fw89/system/usb.h>
 
 #include "files.h"
 
@@ -72,9 +73,10 @@ static void drives_row(fw89_screen *s, unsigned i, struct fw89_row *r) {
 	}
 	fw89_status_get(&st);
 	if (drive == DRIVE_CARD) {
-		r->second_line = fw89_tr(st.card != FW89_CARD_FAILED ? "files.not_inserted"
-		                 : narrow()                  ? "files.card_failed_short"
-		                                             : "files.card_failed");
+		r->second_line = fw89_tr(st.card == FW89_CARD_FAILED
+		                         ? (narrow() ? "files.card_failed_short" : "files.card_failed")
+		                 : fw89_usb_has_card() ? "usb.card"
+		                                       : "files.not_inserted");
 		r->dimmed = true;
 	}
 }
@@ -110,7 +112,8 @@ static void drives_activate(fw89_screen *s, unsigned row) {
 	if (st.card == FW89_CARD_FAILED)
 		fw89_error_show(fw89_tr("files.card_failed"));
 	else
-		fw89_toast_show(fw89_tr("files.insert_card"), FW89_ICON_SIM_CARD);
+		fw89_toast_show(fw89_tr(fw89_usb_has_card() ? "usb.card" : "files.insert_card"),
+		        FW89_ICON_SIM_CARD);
 }
 
 static void exit_done(fw89_screen *s, bool yes) {
@@ -119,6 +122,13 @@ static void exit_done(fw89_screen *s, bool yes) {
 }
 static bool drives_key(fw89_screen *s, const struct fw89_key *k) {
 	struct files *f = files_of(s);
+	int digit = fw89_key_digit(k);
+	for (unsigned i = 0; k->type == FW89_KEY_PRESS && digit >= 0 && i < nshown; i++)
+		if (shown[i] == digit) {
+			fw89_list_set_focused_row(s, i);
+			drives_activate(s, i);
+			return true;
+		}
 	if (k->role != FW89_KEY_ROLE_SOFT_RIGHT || k->type != FW89_KEY_PRESS || !f->clip || !f->clip->n)
 		return false;
 	struct fw89_dialog dlg = {.title = fw89_tr("files.clipboard"),

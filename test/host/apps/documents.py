@@ -274,6 +274,12 @@ def main():
         run('a.zip', 'mine', '-1', ok=False)
         assert (root / 'mine/dir/a').read_bytes() == b'mine'
         assert run('--why', 'a.zip', 'told', '-1') == b'good, 2 entries, 11275 bytes\n'
+        broken = bytearray((root / 'a.zip').read_bytes())
+        with zipfile.ZipFile(root / 'a.zip') as z:
+            info = max(z.infolist(), key=lambda i: i.compress_size)
+        broken[info.header_offset + 30 + len(info.filename.encode()) + info.compress_size // 2] ^= 1
+        (root / 'hurt.zip').write_bytes(broken)
+        assert run('--why', 'hurt.zip', 'hurt', '-1').startswith(b'damaged,')
         locked = bytearray((root / 'a.zip').read_bytes())
         for sign, flags in ((b'PK\3\4', 6), (b'PK\1\2', 8)):
             at = -1
@@ -293,8 +299,8 @@ def main():
         # Nothing whole came out: the folder goes too. Something did: it stays.
         broken = bytearray((root / 'a.zip').read_bytes())
         broken[broken.index(b'dir/a') + 5] ^= 0xff
-        (root / 'broken.zip').write_bytes(broken)
-        run('broken.zip', 'broken', '-1', ok=False)
+        (root / 'hurt.zip').write_bytes(broken)
+        run('hurt.zip', 'hurt', '-1', ok=False)
         assert not (root / 'broken').exists()
         run('a.zip', 'one', '1')
         assert (root / 'one/other').read_bytes() == data * 1024
