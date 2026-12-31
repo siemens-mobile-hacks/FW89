@@ -139,6 +139,12 @@ static const char *next_char(const char *s) {
 		}
 	return s;
 }
+static bool same_char(const char *a, const char *b) {
+	char x[8], y[8];
+	snprintf(x, sizeof(x), "%.*s", (int)(next_char(a) - a), a);
+	snprintf(y, sizeof(y), "%.*s", (int)(next_char(b) - b), b);
+	return fw89_same_name(x, y);
+}
 /* Wildcards match a whole UTF-8 character. Only the last star needs backtracking. */
 bool files_match(const char *pattern, const char *name) {
 	const char *star = NULL, *last = NULL;
@@ -149,9 +155,9 @@ bool files_match(const char *pattern, const char *name) {
 		} else if (*pattern == '?') {
 			pattern++;
 			name = next_char(name);
-		} else if (*pattern && tolower((unsigned char)*pattern) == tolower((unsigned char)*name)) {
-			pattern++;
-			name++;
+		} else if (*pattern && same_char(pattern, name)) {
+			pattern = next_char(pattern);
+			name = next_char(name);
 		} else if (star && *last) {
 			pattern = star;
 			name = last = next_char(last);

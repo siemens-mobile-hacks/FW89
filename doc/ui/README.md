@@ -977,7 +977,8 @@ Extended shows sizes and folder counts. Info uses a single row per property.
 Gallery shows nine cells with a caption for the focused entry. Image and silent video previews
 load in the background. A file icon stays in place if decoding fails. Sort by name, extension,
 size or modification time. Folders stay first. A filter matches filenames using * for any
-sequence and ? for one character. Folders remain accessible.
+sequence and ? for one character, and takes capitals and small letters for the same. Folders
+remain accessible.
 
 Use Clipboard to review a mixed queue, change an operation, locate the source or remove a
 queued item. Paste asks for confirmation in the destination folder and takes each file as it is
