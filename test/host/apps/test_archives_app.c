@@ -141,6 +141,7 @@ static void test_tree(void) {
 	tree(&browser);
 	CHECK(browser.visible == 2 && browser.rows[0].marked && browser.rows[0].bytes == 11);
 	free(browser.rows);
+	CHECK(!strcmp(failure(&(struct archives){.err = -EBADMSG}), "documents.damaged"));
 }
 int main(void) {
 	test_tree();
@@ -149,6 +150,13 @@ int main(void) {
 	CHECK(app->create(&the_app) == 0);
 	d = the_app.data;
 	fw89_screen *first = the_app.top;
+	/* Back from a folder: it is in focus. */
+	struct member members[] = {{"a/child", 25}, {"b", 2}, {"A2/c", 4}};
+	struct archives browser = {
+	        .members = members, .count = 3, .browse = true, .prefix = "a/", .screen = first};
+	tree_up(&browser);
+	CHECK(!*browser.prefix && browser.focus == 1 && !strcmp(browser.rows[1].name, "a"));
+	free(browser.rows);
 	/* A ZIP opened in Files suggests the other panel, without starting a write. */
 	app->open(&the_app, "browse:/data/b.zip\n/card/Photos");
 	finish();

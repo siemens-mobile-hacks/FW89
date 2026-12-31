@@ -217,6 +217,7 @@ int main(int argc, char **argv) {
 		        argv[2], to ? argv[3] : NULL, atoi(argv[4]), to ? wrote : list, NULL, NULL);
 		printf("%s, %u entries, %" PRId64 " bytes\n",
 		        r == -ENOTSUP ? "password"
+		        : r == -EBADMSG ? "damaged"
 		        : r           ? "failed"
 		                      : "good",
 		        entries, bytes + entry_bytes);

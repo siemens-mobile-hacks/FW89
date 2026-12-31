@@ -134,6 +134,22 @@ static void tree_focus(struct archives *d, unsigned i) {
 	if (d->visible)
 		fw89_list_set_focus(d->screen, d->focus);
 }
+/* The folder's parent, with the folder focused. */
+static void tree_up(struct archives *d) {
+	char left[sizeof(d->rows->name)];
+	d->prefix[strlen(d->prefix) - 1] = 0;
+	char *p = strrchr(d->prefix, '/');
+	snprintf(left, sizeof(left), "%s", p ? p + 1 : d->prefix);
+	if (p)
+		p[1] = 0;
+	else
+		d->prefix[0] = 0;
+	tree(d);
+	unsigned at = 0;
+	while (at < d->visible && strcmp(d->rows[at].name, left))
+		at++;
+	tree_focus(d, at);
+}
 static void mark_row(struct archives *d, unsigned row, bool invert) {
 	if (row >= d->visible)
 		return;
@@ -187,6 +203,8 @@ static const char *failure(struct archives *d) {
 			return fw89_tr("files.name_taken");
 		case -EINVAL:
 			return fw89_tr("documents.error");
+		case -EBADMSG:
+			return fw89_tr("documents.damaged");
 		case -ENOTSUP:
 			return fw89_tr("documents.password");
 		case -EFBIG:
@@ -401,7 +419,8 @@ static void build(fw89_screen *s) {
 			fw89_empty(s, FW89_ICON_FOLDER_SIMPLE, fw89_tr("files.folder_empty"), NULL);
 		if (d->prefix[0])
 			fw89_list_path(s, d->prefix);
-		fw89_softkeys(s, fw89_tr("ui.options"), FW89_ICON_CHECK, back);
+		if (d->count)
+			fw89_softkeys(s, fw89_tr("ui.options"), FW89_ICON_CHECK, back);
 	} else if (d->count) {
 		fw89_list(s, d->count, FW89_ROW_DOUBLE, row, d->focus);
 		fw89_softkeys(s, fw89_tr("documents.all"), FW89_ICON_CHECK, back);
@@ -609,7 +628,7 @@ static void archive_command(fw89_screen *s, int i) {
 		ask(s, -1);
 		return;
 	}
-	if (i == 1 && marked(d)) {
+	if (i == 1) {
 		ask(s, -2);
 		return;
 	}
@@ -671,6 +690,10 @@ static void archive_command(fw89_screen *s, int i) {
 		start(d, ARCHIVE_EXTRACT);
 	}
 }
+/* The options without "Unzip marked" while nothing is marked. */
+static void option_chosen(fw89_screen *s, int i) {
+	archive_command(s, i > 0 && !marked(fw89_screen_ctx(s)) ? i + 1 : i);
+}
 static bool key(fw89_screen *s, const struct fw89_key *k) {
 	struct archives *d = fw89_screen_ctx(s);
 	if (d->busy && d->action == ARCHIVE_EXTRACT && k->type == FW89_KEY_PRESS &&
@@ -682,33 +705,27 @@ static bool key(fw89_screen *s, const struct fw89_key *k) {
 		return false;
 	if (d->browse) {
 		if (k->role == FW89_ROLE_SOFT_RIGHT && d->prefix[0]) {
-			d->prefix[strlen(d->prefix) - 1] = 0;
-			char *p = strrchr(d->prefix, '/');
-			if (p)
-				p[1] = 0;
-			else
-				d->prefix[0] = 0;
-			tree_focus(d, 0);
+			tree_up(d);
 			return true;
 		}
 		if (k->code == FW89_KC_NUM0 || k->code == FW89_KC_STAR) {
 			archive_command(s, k->code == FW89_KC_NUM0 ? 4 : 5);
 			return true;
 		}
-		if (k->role == FW89_ROLE_SOFT_LEFT) {
+		if (k->role == FW89_ROLE_SOFT_LEFT && d->count) {
 			char open[80], mark[80], invert[80];
 			snprintf(open, sizeof(open), "%s\tOK", fw89_tr("files.open"));
 			snprintf(mark, sizeof(mark), "%s\t0", fw89_tr("files.mark_next"));
 			snprintf(invert, sizeof(invert), "%s\t*", fw89_tr("files.invert"));
 			const char *items[] = {fw89_tr("documents.all"), fw89_tr("files.extract_marks"),
-			        fw89_tr("files.root"), open, mark, invert, fw89_tr("files.select_none"), fw89_tr("files.info"),
+			        fw89_tr("documents.root"), open, mark, invert, fw89_tr("files.select_none"), fw89_tr("files.info"),
 			        fw89_tr("files.sort_zip"), fw89_tr("files.preview")};
 			unsigned at = fw89_list_focus(s);
-			fw89_sheet(s, fw89_tr("ui.options"), items,
-			        at >= d->visible  ? 3
-			        : d->rows[at].dir ? 9
-			                          : 10,
-			        marked(d) ? 1 : 0, archive_command);
+			unsigned n = at >= d->visible ? 3 : d->rows[at].dir ? 9 : 10;
+			bool marks = marked(d);
+			if (!marks)
+				memmove(items + 1, items + 2, (--n - 1) * sizeof(*items));
+			fw89_sheet(s, fw89_tr("ui.options"), items, n, marks, option_chosen);
 			return true;
 		}
 		return false;

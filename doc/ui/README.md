@@ -991,7 +991,7 @@ Other writable volumes offer read-only on regular files.
 
 Open a ZIP to browse its folders. Centre enters a folder or extracts a file. Back goes up.
 Use 0 and * to select members, including implicit folders. Options also offers preview,
-details, sorting and extraction of the marked subset or the whole archive.
+details, sorting and extraction of the whole archive, and of what is marked.
 The extraction picker starts in the other panel's folder when it points to an eligible
 phone or card folder. Confirm the destination or navigate elsewhere before unpacking.
 Create ZIP accepts a name and compression level from 0 to 9. Use the clipboard to combine
