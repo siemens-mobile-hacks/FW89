@@ -841,6 +841,8 @@ int main(int argc, char **argv) {
 		return cmd_over(argv[2]);
 	if (argc >= 3 && !strcmp(argv[1], "sps"))
 		return cmd_sps(argv[2]);
+	if (argc >= 4 && !strcmp(argv[1], "fits"))
+		return printf("fits=%d\n", vmem_ever_fits(strtoul(argv[2], NULL, 0), strtoul(argv[3], NULL, 0))) < 0;
 	if (argc >= 3 && !strcmp(argv[1], "asc"))
 		return cmd_asc(argv[2]);
 	fprintf(stderr, "usage: %s info|frames|play|tail|mem|over|sps|asc FILE ...\n", argv[0]);

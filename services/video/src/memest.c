@@ -699,3 +699,15 @@ void vmem_estimate(const struct vmem_stream *in, size_t feed_cap, struct vmem *m
 	m->buffers = m->vq_max + m->aq_max + feed_cap + views + VMEM_REST;
 	m->total = m->decoder + m->buffers;
 }
+
+/* In use when a file opens, the player and FFmpeg included, with every other app closed: 2.83 MB on
+   the S66 (6.8 MB of heap), 3.52 MB on the S75 and 3.84 MB on the EL71 (15.3 MB). A little less
+   here, so that a clip with a chance isn't called too large. */
+#define USED_SMALL (2700u * 1000)
+#define USED_LARGE (3400u * 1000)
+#define LARGE_HEAP (8u << 20)
+
+bool vmem_ever_fits(size_t need, size_t heap) {
+	size_t used = heap > LARGE_HEAP ? USED_LARGE : USED_SMALL;
+	return heap > used && need <= heap - used;
+}

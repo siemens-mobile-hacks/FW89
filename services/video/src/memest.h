@@ -88,4 +88,8 @@ struct vmem {
 
 void vmem_estimate(const struct vmem_stream *in, size_t feed_cap, struct vmem *out);
 
+/* Whether NEED more bytes can ever be free when a file opens, on a phone with HEAP bytes of heap
+   that runs nothing else. */
+bool vmem_ever_fits(size_t need, size_t heap);
+
 #endif

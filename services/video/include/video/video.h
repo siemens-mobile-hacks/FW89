@@ -87,8 +87,8 @@ struct video_config {
 
 /*
  * Opens a file: reads its headers and checks it fits in memory. 0, -ENOENT, -EFBIG (too large
- * for the memory or the decoder: "Video too large"), -ENOTSUP (no video stream FW89 decodes),
- * -EINVAL (damaged or not a video), -ENOMEM; when FFmpeg isn't in the image: -ENOPKG (its library
+ * for the decoder or the phone's memory, whatever is closed: "Video too large"), -ENOTSUP (no
+ * video stream FW89 decodes), -EINVAL (damaged or not a video), -ENOMEM (no room now); when FFmpeg isn't in the image: -ENOPKG (its library
  * package isn't installed), -ENOEXEC (it is, but not for this image) or -EAGAIN (the store is
  * writing); when the picture needs the "ffmpeg-extra" package: -ELIBACC (it isn't installed) or
  * -ELIBBAD (it is, but for another FFmpeg). Paused at the start until video_play().

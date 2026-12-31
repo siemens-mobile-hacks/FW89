@@ -28,8 +28,8 @@ overloaded on a phone.
 
 - **Refused:** 10-bit H.264 and HEVC, 8-bit Microsoft Video 1, VP9, AV1 and WMV (*This video's
   format isn't supported*), and RGB pictures in MJPEG, H.264 or HEVC, which may show only at the first
-  picture: playback ends there with the same message (`VIDEO_FAILED`); a picture over 2048 × 2048 pixels or too large for the memory (*Video
-  too large*, see [Memory](#memory)).
+  picture: playback ends there with the same message (`VIDEO_FAILED`); a picture over 2048 × 2048 pixels or one the
+  phone's memory can never hold (*Video too large*, see [Memory](#memory)).
 - **Played silently**, on the system clock, with the toast *No sound: <codec>*: MP2, E-AC-3, DTS,
   TrueHD, WMA, ALAC, and AAC with more than two channels. AC-3 too when its package is missing.
 - **Tracks:** the first video stream with a decoder (never a cover or attached picture), and the
@@ -258,9 +258,20 @@ and its measurements: [display-path.md](display-path.md).
 Before the decoder opens, `services/video/src/memest.c` estimates what FFmpeg will hold for this
 stream and adds the engine's buffers. The open test-allocates that in the pieces it will need, less
 the 237,568 bytes it already holds, and then wants **1.5 MB (1,572,864 bytes) more free** for the
-rest of the phone, in blocks of any size. Otherwise: *Video too large*, and on the console
+rest of the phone, in blocks of any size. Otherwise the clip is refused, and the console says why:
 
-    video: too large: <pictures>, decoder <bytes>, buffers <bytes> and 1572864 more; heap free <bytes>, largest <bytes>
+    video: no room now: <pictures>, decoder <bytes>, buffers <bytes> and 1572864 more; heap free <bytes>, largest <bytes>
+
+- **Not enough memory** (`-ENOMEM`, on the console `no room now`): it would play with the other apps
+  closed. The centre key tries again.
+- **Video too large** (`-EFBIG`, `too large`): it needs more than the phone ever has, which is the whole
+  heap less what is in use when a clip opens and no other app runs (`vmem_ever_fits()`):
+
+| | Heap | In use | Reckoned as |
+|---|---|---|---|
+| S66 | 6.81 MB | 2.83 MB | 2.7 MB, on every heap up to 8 MB |
+| S75 | 15.33 MB | 3.52 MB | 3.4 MB |
+| EL71 | 15.37 MB | 3.84 MB | 3.4 MB |
 
 **Pictures held:**
 
