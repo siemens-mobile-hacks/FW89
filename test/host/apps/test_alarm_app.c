@@ -3,6 +3,7 @@
  * What the Alarm app says of a saved alarm, "Rings in 8:00", is when ui/sdk/alarm_time.h rings it:
  * over the changes to summer time and back too.
  */
+#include <fw89/clock.h>
 #include <stdio.h>
 #include <time.h>
 
@@ -45,21 +46,21 @@ static int new_york(int64_t at) {
 
 static alarm_zone zone;
 
-int fw89_local_time(uint32_t when, struct fw89_datetime *t) {
+int fw89_local_time_from_unix(uint32_t when, struct fw89_date_time *t) {
 	time_t at = (time_t)when + (time_t)zone(when / 60) * 60;
 	struct tm tm;
 	gmtime_r(&at, &tm);
-	*t = (struct fw89_datetime){.year = tm.tm_year + 1900,
-	        .mon = tm.tm_mon + 1,
-	        .mday = tm.tm_mday,
-	        .wday = tm.tm_wday,
+	*t = (struct fw89_date_time){.year = tm.tm_year + 1900,
+	        .month = tm.tm_mon + 1,
+	        .day = tm.tm_mday,
+	        .weekday = tm.tm_wday,
 	        .hour = tm.tm_hour,
-	        .min = tm.tm_min};
+	        .minute = tm.tm_min};
 	return 0;
 }
 
-void fw89_now(struct fw89_datetime *t) {
-	fw89_local_time((uint32_t)now_s, t);
+void fw89_clock_get(struct fw89_date_time *t) {
+	fw89_local_time_from_unix((uint32_t)now_s, t);
 }
 
 static void at(int64_t minute) {
@@ -72,8 +73,8 @@ static void sweep(int64_t change) {
 		at(now);
 		for (unsigned m = 0; m < ALARM_DAY; m += 10)
 			for (unsigned d = 0; d < sizeof(days); d++) {
-				struct fw89_alarm a = {.minute = (uint16_t)m, .days = days[d], .on = true};
-				long want = (long)(alarm_due(&a, now, zone) - now), got = (long)rings_in(&a);
+				struct fw89_alarm a = {.minute_of_day = (uint16_t)m, .days = days[d], .enabled = true};
+				long want = (long)(alarm_due(&(struct alarm_entry){.minute = a.minute_of_day, .days = a.days, .on = a.enabled}, now, zone) - now), got = (long)rings_in(&a);
 				if (got != want && failures++ < 10)
 					printf("change %ld, now %+ld, %02u:%02u, days %02x: %ld, expected %ld\n",
 					        (long)change, (long)(now - change * ALARM_DAY), m / 60, m % 60, days[d],
@@ -83,15 +84,15 @@ static void sweep(int64_t change) {
 }
 
 int main(void) {
-	struct fw89_alarm a = {.minute = 8 * 60, .on = true};
+	struct fw89_alarm a = {.minute_of_day = 8 * 60, .enabled = true};
 	zone = athens;
 	at(MARCH * ALARM_DAY - 120); /* Saturday, midnight */
 	CHECK(rings_in(&a) == 7 * 60);
-	a.minute = 3 * 60 + 30; /* doesn't exist: 04:30 */
+	a.minute_of_day = 3 * 60 + 30; /* doesn't exist: 04:30 */
 	CHECK(rings_in(&a) == 3 * 60 + 30);
 	at(OCTOBER * ALARM_DAY - 180);
 	CHECK(rings_in(&a) == 3 * 60 + 30); /* the first of two */
-	a.minute = 8 * 60;
+	a.minute_of_day = 8 * 60;
 	CHECK(rings_in(&a) == 9 * 60);
 	sweep(MARCH);
 	sweep(OCTOBER);

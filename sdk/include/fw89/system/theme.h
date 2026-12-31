@@ -53,3 +53,30 @@ int fw89_theme_keep(void);
 void fw89_theme_cancel(void);
 /* Seconds left of the trial, 0 without one. */
 unsigned fw89_theme_trial_seconds(void);
+
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+/* The schemes in display order; an index past the end gives NULL. */
+unsigned fw89_color_scheme_count(void);
+
+const char *fw89_color_scheme_id(unsigned index);
+
+const char *fw89_color_scheme_name(unsigned index);
+
+/* The scheme in use, and whether it is its light variant (light may be NULL). */
+unsigned fw89_color_scheme_current(bool *light);
+
+/* Shows a variant and keeps the choice: 0, -ENOENT without such a scheme or variant, or the error
+   of reading or saving it. Every screen is built again. */
+int fw89_color_scheme_apply(unsigned index, bool light);
+
+/* A semantic colour of the scheme in use ("list.selection.background") as 0xAARRGGBB: 0, or
+   -ENOENT for an unknown token. */
+int fw89_theme_lookup(const char *token, uint32_t *argb);
+
+#ifdef __cplusplus
+}
+#endif

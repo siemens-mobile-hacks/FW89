@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: MIT */
 /* Settings > SIM and network without a stack: the SIM's locks and fixed dialling, the access point and
  * the networks, moved by the walk's "phone" lines (runner.c). What the pages ask for goes to "saw". */
+#include <fw89/system/sim.h>
 #include <errno.h>
 #include <stdarg.h>
 #include <stdio.h>
@@ -14,12 +15,12 @@ void runner_note(const char *text);
 bool phone_command(int argc, char *argv[]);
 void phone_code_answer(unsigned op, bool ok);
 
-int __real_fw89_telephony_sim_lock(struct fw89_sim_lock *out);
-int __wrap_fw89_telephony_sim_lock(struct fw89_sim_lock *out);
-int __wrap_fw89_fdn_count(void);
-int __wrap_fw89_fdn_get(unsigned place, char name[FW89_FDN_NAME], char number[FW89_FDN_NUMBER]);
-int __wrap_fw89_fdn_switch(bool on, const char *pin2);
-int __wrap_fw89_fdn_write(unsigned place, const char *name, const char *number, const char *pin2);
+int __real_fw89_sim_get_lock_state(struct fw89_sim_lock *out);
+int __wrap_fw89_sim_get_lock_state(struct fw89_sim_lock *out);
+int __wrap_fw89_sim_fixed_dialing_count(void);
+int __wrap_fw89_sim_fixed_dialing_get_entry(unsigned place, char name[FW89_FDN_NAME], char number[FW89_FDN_NUMBER]);
+int __wrap_fw89_sim_fixed_dialing_set_enabled(bool on, const char *pin2);
+int __wrap_fw89_sim_fixed_dialing_set_entry(unsigned place, const char *name, const char *number, const char *pin2);
 int __wrap_phone_access_get(struct phone_access *out);
 int __wrap_phone_access_set(const struct phone_access *a);
 int __wrap_phone_network_search(void);
@@ -103,18 +104,18 @@ void phone_code_answer(unsigned op, bool ok) {
 		lock.pin_on = op == FW89_SIM_PIN_ON;
 }
 
-int __wrap_fw89_telephony_sim_lock(struct fw89_sim_lock *out) {
+int __wrap_fw89_sim_get_lock_state(struct fw89_sim_lock *out) {
 	if (!sim)
-		return __real_fw89_telephony_sim_lock(out);
+		return __real_fw89_sim_get_lock_state(out);
 	*out = lock;
 	return sim_error;
 }
 
-int __wrap_fw89_fdn_count(void) {
+int __wrap_fw89_sim_fixed_dialing_count(void) {
 	return !sim ? -ENOSYS : sim_error ? sim_error : PLACES;
 }
 
-int __wrap_fw89_fdn_get(unsigned place, char name[FW89_FDN_NAME], char number[FW89_FDN_NUMBER]) {
+int __wrap_fw89_sim_fixed_dialing_get_entry(unsigned place, char name[FW89_FDN_NAME], char number[FW89_FDN_NUMBER]) {
 	if (!place || place > PLACES)
 		return -EINVAL;
 	strcpy(name, places[place - 1].name);
@@ -122,7 +123,7 @@ int __wrap_fw89_fdn_get(unsigned place, char name[FW89_FDN_NAME], char number[FW
 	return 0;
 }
 
-int __wrap_fw89_fdn_switch(bool on, const char *pin2) {
+int __wrap_fw89_sim_fixed_dialing_set_enabled(bool on, const char *pin2) {
 	if (refusal)
 		return refusal;
 	note("fixed %s %s", on ? "on" : "off", pin2 ? pin2 : "-");
@@ -130,7 +131,7 @@ int __wrap_fw89_fdn_switch(bool on, const char *pin2) {
 	return 0;
 }
 
-int __wrap_fw89_fdn_write(unsigned place, const char *name, const char *number, const char *pin2) {
+int __wrap_fw89_sim_fixed_dialing_set_entry(unsigned place, const char *name, const char *number, const char *pin2) {
 	if (refusal)
 		return refusal;
 	note("fixed %u '%s' '%s' %s", place, name, number, pin2 ? pin2 : "-");

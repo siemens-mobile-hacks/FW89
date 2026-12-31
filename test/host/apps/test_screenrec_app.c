@@ -5,6 +5,10 @@
  *
  *   test_screenrec_app WORKDIR
  */
+#include <fw89/system/app.h>
+#include <fw89/system/bus.h>
+#include <fw89/system/fs.h>
+#include <fw89/clock.h>
 #include "sdk_stand_in.h"
 
 #include <unistd.h>
@@ -12,8 +16,8 @@
 #include <fw89/system/screenrec.h>
 
 static struct fw89_status phone = {.battery = 80, .card = FW89_CARD_MOUNTED};
-static struct fw89_call call;
-static fw89_event_fn on_ev;
+static struct fw89_call_status call;
+static fw89_event_callback on_ev;
 static unsigned focus;
 static uint32_t now_ms;
 static int start_error, starts;
@@ -22,11 +26,11 @@ static int32_t prefs[9];
 void fw89_status_get(struct fw89_status *out) {
 	*out = phone;
 }
-int fw89_call_get(struct fw89_call *out) {
+int fw89_call_get_status(struct fw89_call_status *out) {
 	*out = call;
 	return 0;
 }
-int fw89_subscribe(fw89_app *app, unsigned mask, fw89_event_fn fn, void *ctx) {
+int fw89_event_subscribe(fw89_app *app, unsigned mask, fw89_event_callback fn, void *ctx) {
 	(void)app;
 	(void)mask;
 	(void)ctx;
@@ -40,26 +44,26 @@ bool fw89_fs_space(const char *dir, uint64_t *avail, uint64_t *total, uint64_t *
 	*avail = *total = space;
 	return true;
 }
-const char *fw89_path_ext(const char *path) {
+const char *fw89_path_extension(const char *path) {
 	const char *s = strrchr(path, '.');
 	return s ? s + 1 : "";
 }
-const char *fw89_path_name(const char *path) {
+const char *fw89_path_file_name(const char *path) {
 	const char *s = strrchr(path, '/');
 	return s ? s + 1 : path;
 }
-int fw89_path_join(char *out, size_t size, const char *dir, const char *name) {
+int fw89_path_join(const char *dir, const char *name, char *out, size_t size) {
 	return (size_t)snprintf(out, size, "%s/%s", dir, name) < size ? 0 : -ENAMETOOLONG;
 }
-void fw89_format_when(char *buf, size_t len, uint32_t when, bool with_time) {
+int fw89_format_date_time(uint32_t when, char *buf, size_t len) {
 	(void)when;
-	(void)with_time;
 	snprintf(buf, len, "-");
+	return 0;
 }
 void fw89_format_size(char *buf, size_t len, uint64_t bytes) {
 	snprintf(buf, len, "%u", (unsigned)bytes);
 }
-int fw89_open_file(const char *path) {
+int fw89_file_open_in_app(const char *path) {
 	(void)path;
 	return 0;
 }
@@ -68,41 +72,43 @@ int fw89_app_start(const char *id, const char *arg) {
 	(void)arg;
 	return 0;
 }
-int fw89_ui_size(int size) {
+int fw89_theme_size(enum fw89_size size) {
 	return size == FW89_SIZE_SCREEN_H ? 176 : 132;
 }
-void fw89_app_set_label(fw89_app *app, const char *label) {
+void fw89_app_set_switcher_name(fw89_app *app, const char *label) {
 	(void)app;
 	(void)label;
 }
-void fw89_app_keep_running(fw89_app *app, bool on) {
+void fw89_app_set_keep_running(fw89_app *app, bool on) {
 	(void)app;
 	(void)on;
 }
-unsigned fw89_list_focus(fw89_screen *s) {
+unsigned fw89_list_focused_row(fw89_screen *s) {
 	(void)s;
 	return focus;
 }
-void fw89_list_refresh(fw89_screen *s) {
+void fw89_list_refresh_visible_rows(fw89_screen *s) {
 	(void)s;
 }
-uint32_t fw89_ms(void) {
+uint32_t fw89_uptime_ms(void) {
 	return now_ms;
 }
 int fw89_media_rescan(void) {
 	return 0;
 }
-fw89_settings *fw89_settings_open(const struct fw89_settings_def *def) {
+int fw89_settings_open(const struct fw89_settings_definition *def, fw89_settings **out) {
 	for (unsigned i = 0; i < def->count; i++)
-		prefs[def->keys[i].id] = def->keys[i].def;
-	return (fw89_settings *)prefs;
+		prefs[def->settings[i].id] = def->settings[i].default_value;
+	*out = (fw89_settings *)prefs;
+	return *out ? 0 : -1;
 }
 void fw89_settings_close(fw89_settings *st) {
 	(void)st;
 }
-int32_t fw89_settings_get_int(fw89_settings *st, uint16_t id) {
+int fw89_settings_get_int(fw89_settings *st, uint16_t id, int32_t *out) {
 	(void)st;
-	return prefs[id];
+	*out = prefs[id];
+	return 0;
 }
 int fw89_settings_set_int(fw89_settings *st, uint16_t id, int32_t value) {
 	(void)st;
@@ -133,24 +139,24 @@ bool fw89_screenrec_shortcut(void) {
 	return true;
 }
 
-void fw89_list_follow(fw89_screen *s, unsigned row) {
+void fw89_list_keep_focus_on_row(fw89_screen *s, unsigned row) {
 	(void)s;
 	focus = row;
 }
 
 /* The phone's list takes the first focus only when it is new. */
-static void list(fw89_screen *s, unsigned count, int kind, fw89_row_fn row, unsigned first) {
-	fw89_list(s, count, kind, row, first);
+static void list(fw89_screen *s, unsigned count, int kind, fw89_row_callback row, unsigned first) {
+	fw89_screen_set_list(s, count, kind, row, first);
 	if (focus >= count)
 		focus = count - 1;
 }
-#define fw89_list list
+#define fw89_screen_set_list list
 /* The app runs on: its first screen stays behind the one in front. */
 #define fw89_screen_pop(s) ((void)(s))
-#undef FW89_DIR_CARD
-#undef FW89_DIR_DATA
-#define FW89_DIR_CARD "card"
-#define FW89_DIR_DATA "data"
+#undef FW89_FOLDER_CARD
+#undef FW89_FOLDER_PHONE
+#define FW89_FOLDER_CARD "card"
+#define FW89_FOLDER_PHONE "data"
 
 #include "../../../apps/screenrec/screenrec.c"
 #undef fw89_screen_pop
@@ -159,7 +165,7 @@ static void list(fw89_screen *s, unsigned count, int kind, fw89_row_fn row, unsi
 static void refused(const char *says) {
 	last_error[0] = '\0';
 	starts = 0;
-	main_def.activate(g.main, 0);
+	main_def.row_chosen(g.main, 0);
 	CHECK(!g.tick && !starts && !strcmp(last_error, says));
 }
 
@@ -195,7 +201,7 @@ static void test_reasons(void) {
 	last_error[0] = '\0';
 	start(false);
 	CHECK(g.tick && g.fd < 0);
-	const struct fw89_event ev = {.type = FW89_EV_CALL, .u.call.state = FW89_CALL_INCOMING};
+	const struct fw89_event ev = {.type = FW89_EVENT_CALL, .data.call.state = FW89_CALL_INCOMING};
 	on_ev(&ev, NULL);
 	CHECK(!g.tick && !strcmp(last_error, "recorder.busy"));
 }
@@ -208,7 +214,7 @@ static const char *label(unsigned i) {
 
 /* The list is open while recordings start and stop from the switcher. */
 static void test_open_list(void) {
-	main_def.activate(g.main, 1);
+	main_def.row_chosen(g.main, 1);
 	CHECK(g.clips && g.clips->empty);
 	for (unsigned i = 1; i <= 3; i++) {
 		char was[32] = "";

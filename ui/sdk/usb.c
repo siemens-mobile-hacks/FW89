@@ -40,7 +40,7 @@ static void take(const struct bus_msg *m) {
 	memcpy(&usb, m->data, sizeof(usb));
 	heard_ms = ui_ms();
 	if (usb.failures != old.failures)
-		fw89_error(ui_tr("usb.failed"));
+		fw89_error_show(ui_tr("usb.failed"));
 	else if (usb.twice != old.twice)
 		ui_notice_show(ui_tr("usb.twice_title"), ui_tr("usb.twice"));
 	if (usb.busy != old.busy)

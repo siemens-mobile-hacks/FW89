@@ -4,6 +4,7 @@
  * what comes while they wait. The bus stand-in runs one step of the test each time the question
  * looks at it, so keys and events come in a fixed order.
  */
+#include <fw89/system/app.h>
 #include <assert.h>
 #include <errno.h>
 #include <fcntl.h>
@@ -54,8 +55,8 @@ void ui_port_bus_in(bool services) {
 	} else {
 		struct input_event ev = {.type = INPUT_PRESS, .role = (uint8_t)step, .key = (uint8_t)step};
 		if (step == HASH) {
-			ev.role = FW89_ROLE_NONE;
-			ev.key = FW89_KC_HASH;
+			ev.role = FW89_KEY_ROLE_NONE;
+			ev.key = FW89_KEY_CODE_HASH;
 		}
 		assert(write(keys[1], &ev, sizeof(ev)) == sizeof(ev));
 		ev.type = INPUT_RELEASE;
@@ -68,7 +69,7 @@ bool ui_power_key(const struct fw89_key *k) {
 	bool dark = ui_power.dark;
 	if (k->type == FW89_KEY_PRESS)
 		ui_power.dark = false;
-	return !dark || k->role == FW89_ROLE_END;
+	return !dark || k->role == FW89_KEY_ROLE_END;
 }
 
 /* --- Stand-ins ------------------------------------------------------------------------------- */
@@ -83,7 +84,7 @@ bool fw89_storage_failed(void) {
 	return failed;
 }
 
-bool fw89_has_card_slot(void) {
+bool fw89_device_has_card_slot(void) {
 	return slot;
 }
 
@@ -301,7 +302,7 @@ int main(int argc, char **argv) {
 		cut = 0;
 		ask((const int[]){CALL, 0});
 		ui_call_shown = false;
-		ask((const int[]){DARK, FW89_ROLE_CENTER, FW89_ROLE_CENTER, 0});
+		ask((const int[]){DARK, FW89_KEY_ROLE_CENTER, FW89_KEY_ROLE_CENTER, 0});
 		assert(!strcmp(shown, ui_tr(unopened ? "settings.drive_unopened"
 		                            : slot   ? "settings.drive_readonly"
 		                                     : "settings.drive_readonly_phone")));
@@ -310,7 +311,7 @@ int main(int argc, char **argv) {
 	}
 
 	/* The press that lights the screen answers nothing, END's neither. */
-	ask((const int[]){DARK, FW89_ROLE_CENTER, DARK, FW89_ROLE_END, FW89_ROLE_SOFT_RIGHT, 0});
+	ask((const int[]){DARK, FW89_KEY_ROLE_CENTER, DARK, FW89_KEY_ROLE_END, FW89_KEY_ROLE_SOFT_RIGHT, 0});
 	assert(!formatted && !ui_cut_due()); /* once a boot */
 
 	/* A call or a system dialog puts the question off, and it comes back afterwards. */
@@ -326,7 +327,7 @@ int main(int argc, char **argv) {
 	/* Every language's question is whole. */
 	for (lang = 0; lang < UI_LANG_COUNT; lang++) {
 		ui_cut_prompt();
-		ask((const int[]){FW89_ROLE_SOFT_RIGHT, 0});
+		ask((const int[]){FW89_KEY_ROLE_SOFT_RIGHT, 0});
 		const char *text = ui_tr("settings.cut_found");
 		assert(!strcmp(strstr(shown, "/cache") + 6, strstr(text, "{d}") + 3));
 	}
@@ -336,7 +337,7 @@ int main(int argc, char **argv) {
 	ui_format_prompt();
 	ui_call_shown = false;
 	modal = UI_SYS_NONE;
-	steps = (const int[]){DARK, FW89_ROLE_SOFT_LEFT, FW89_ROLE_SOFT_LEFT, FW89_ROLE_SOFT_LEFT, CALL, 0};
+	steps = (const int[]){DARK, FW89_KEY_ROLE_SOFT_LEFT, FW89_KEY_ROLE_SOFT_LEFT, FW89_KEY_ROLE_SOFT_LEFT, CALL, 0};
 	ui_format_run(keys[0], 0, NULL);
 	assert(!*steps && !ui_format_pending() && !off);
 
@@ -346,12 +347,12 @@ int main(int argc, char **argv) {
 	ui_format_prompt();
 	ui_call_shown = false;
 	fits_from = 2;
-	steps = (const int[]){FW89_ROLE_SOFT_LEFT, FW89_ROLE_LEFT, FW89_ROLE_CENTER, HASH, FW89_ROLE_RIGHT,
-	        FW89_ROLE_UP, FW89_ROLE_UP, FW89_ROLE_CENTER, HASH, FW89_ROLE_SOFT_RIGHT, 0};
+	steps = (const int[]){FW89_KEY_ROLE_SOFT_LEFT, FW89_KEY_ROLE_LEFT, FW89_KEY_ROLE_CENTER, HASH, FW89_KEY_ROLE_RIGHT,
+	        FW89_KEY_ROLE_UP, FW89_KEY_ROLE_UP, FW89_KEY_ROLE_CENTER, HASH, FW89_KEY_ROLE_SOFT_RIGHT, 0};
 	ui_format_run(keys[0], 0, bus);
 	assert(!*steps && off == 1 && packed_to == 0x102 && erased == 0x102);
 	erased = 1;
-	steps = (const int[]){FW89_ROLE_SOFT_LEFT, FW89_ROLE_LEFT, FW89_ROLE_CENTER, HASH, FW89_ROLE_END, 0};
+	steps = (const int[]){FW89_KEY_ROLE_SOFT_LEFT, FW89_KEY_ROLE_LEFT, FW89_KEY_ROLE_CENTER, HASH, FW89_KEY_ROLE_END, 0};
 	ui_format_run(keys[0], 0, bus);
 	assert(!*steps && off == 1 && packed_to == 0x100 && erased == 1 && !ui_format_pending());
 
@@ -361,14 +362,14 @@ int main(int argc, char **argv) {
 	packed_to = 0;
 	room_from = 1;
 	ui_resize_prompt();
-	steps = (const int[]){FW89_ROLE_CENTER, FW89_ROLE_RIGHT, FW89_ROLE_CENTER, HASH, FW89_ROLE_LEFT,
-	        FW89_ROLE_LEFT, FW89_ROLE_CENTER, HASH, FW89_ROLE_SOFT_RIGHT, 0};
+	steps = (const int[]){FW89_KEY_ROLE_CENTER, FW89_KEY_ROLE_RIGHT, FW89_KEY_ROLE_CENTER, HASH, FW89_KEY_ROLE_LEFT,
+	        FW89_KEY_ROLE_LEFT, FW89_KEY_ROLE_CENTER, HASH, FW89_KEY_ROLE_SOFT_RIGHT, 0};
 	fits_from = 0;
 	ui_format_run(keys[0], 0, bus);
 	assert(!*steps && off == 2 && resized == 0x100 && packed_to == 0x100 && erased == 1);
 	room_from = 2;
 	ui_resize_prompt();
-	steps = (const int[]){FW89_ROLE_RIGHT, FW89_ROLE_CENTER, HASH, FW89_ROLE_SOFT_RIGHT, 0};
+	steps = (const int[]){FW89_KEY_ROLE_RIGHT, FW89_KEY_ROLE_CENTER, HASH, FW89_KEY_ROLE_SOFT_RIGHT, 0};
 	packed_to = 0;
 	ui_format_run(keys[0], 0, bus);
 	assert(!*steps && off == 3 && resized == 0x102 && !packed_to && erased == 1);
@@ -376,7 +377,7 @@ int main(int argc, char **argv) {
 	own_disk = false;
 	resized = 0;
 	ui_resize_prompt();
-	steps = (const int[]){FW89_ROLE_CENTER, FW89_ROLE_RIGHT, HASH, FW89_ROLE_SOFT_RIGHT, 0};
+	steps = (const int[]){FW89_KEY_ROLE_CENTER, FW89_KEY_ROLE_RIGHT, HASH, FW89_KEY_ROLE_SOFT_RIGHT, 0};
 	ui_format_run(keys[0], 0, bus);
 	assert(!*steps && off == 3 && !resized && erased == 1 && !ui_format_pending());
 
@@ -387,7 +388,7 @@ int main(int argc, char **argv) {
 	level = 0;
 	erased = 1;
 	ui_format_prompt();
-	steps = (const int[]){FW89_ROLE_SOFT_LEFT, FW89_ROLE_CENTER, HASH, FW89_ROLE_SOFT_RIGHT, 0};
+	steps = (const int[]){FW89_KEY_ROLE_SOFT_LEFT, FW89_KEY_ROLE_CENTER, HASH, FW89_KEY_ROLE_SOFT_RIGHT, 0};
 	ui_format_run(keys[0], 0, bus);
 	assert(!*steps && off == 4 && erased == 1);
 #ifdef FW89_SGOLD_FULL
@@ -395,18 +396,18 @@ int main(int argc, char **argv) {
 	for (lang = 0; lang < UI_LANG_COUNT; lang++) {
 		erased = 1;
 		ui_format_prompt();
-		steps = (const int[]){FW89_ROLE_SOFT_LEFT, FW89_ROLE_CENTER, HASH, FW89_ROLE_SOFT_RIGHT, 0};
+		steps = (const int[]){FW89_KEY_ROLE_SOFT_LEFT, FW89_KEY_ROLE_CENTER, HASH, FW89_KEY_ROLE_SOFT_RIGHT, 0};
 		ui_format_run(keys[0], 0, bus);
 		assert(!*steps && off == 5 + 2 * lang && erased == 0x101);
 		resized = 0;
 		room_from = 2;
 		ui_resize_prompt();
-		steps = (const int[]){FW89_ROLE_RIGHT, FW89_ROLE_CENTER, HASH, FW89_ROLE_SOFT_RIGHT, 0};
+		steps = (const int[]){FW89_KEY_ROLE_RIGHT, FW89_KEY_ROLE_CENTER, HASH, FW89_KEY_ROLE_SOFT_RIGHT, 0};
 		ui_format_run(keys[0], 0, bus);
 		assert(!*steps && off == 6 + 2 * lang && resized == 0x102);
 		/* Backing out of the question changes nothing; its text is the one that asks to charge. */
 		ui_format_prompt();
-		steps = (const int[]){FW89_ROLE_SOFT_LEFT, FW89_ROLE_CENTER, FW89_ROLE_END, 0};
+		steps = (const int[]){FW89_KEY_ROLE_SOFT_LEFT, FW89_KEY_ROLE_CENTER, FW89_KEY_ROLE_END, 0};
 		ui_format_run(keys[0], 0, bus);
 		assert(!*steps && !strcmp(shown, ui_tr("settings.drive_confirm_charge")));
 	}
@@ -417,7 +418,7 @@ int main(int argc, char **argv) {
 
 	/* Yes, on a lit screen. */
 	ui_cut_prompt();
-	ask((const int[]){FW89_ROLE_CENTER, FW89_ROLE_CENTER, 0});
+	ask((const int[]){FW89_KEY_ROLE_CENTER, FW89_KEY_ROLE_CENTER, 0});
 	assert(formatted == 1);
 	printf("storage questions OK\n");
 	return 0;

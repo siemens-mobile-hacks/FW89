@@ -261,15 +261,49 @@ int elfload_version_cmp(const char *a, const char *b) {
 	return 0;
 }
 
+/* Module SDKs and bounds use decimal major.minor, with 16 bits per component.
+ * Do not let a permissive sdk-min override the ABI generation in sdk=. */
+static bool sdk_number(const char *s, uint32_t *value, bool patch) {
+	if (!s)
+		return false;
+	uint32_t v = 0;
+	for (unsigned part = 0; part < 2; part++) {
+		if (*s < '0' || *s > '9')
+			return false;
+		unsigned n = 0;
+		do {
+			n = 10 * n + (*s++ - '0');
+			if (n > UINT16_MAX)
+				return false;
+		} while (*s >= '0' && *s <= '9');
+		v = (v << 16) | n;
+		if (!part && *s++ != '.')
+			return false;
+	}
+	*value = v;
+	if (patch && *s == '.' && s[1] >= '0' && s[1] <= '9') {
+		s++;
+		while (*s >= '0' && *s <= '9')
+			s++;
+	}
+	return !*s;
+}
+
+bool elfload_sdk_accepts(const char *core, const char *built, const char *low, const char *high) {
+	uint32_t current, target, bound;
+	return sdk_number(core, &current, true) && sdk_number(built, &target, false) &&
+	       (current >> 16) == (target >> 16) &&
+	       (!low || (sdk_number(low, &bound, false) && current >= bound)) &&
+	       (!high || (sdk_number(high, &bound, false) && current <= bound));
+}
+
 int elfload_requires(struct elfload *m, const char *(*version_of)(void *ctx, const char *provider),
         void *ctx) {
 	const char *lo = elfload_manifest(m, "sdk-min", 0), *hi = elfload_manifest(m, "sdk-max", 0);
-	if (lo || hi) {
-		const char *sdk = version_of(ctx, "core");
-		if (!sdk || (lo && elfload_version_cmp(sdk, lo) < 0) ||
-		        (hi && elfload_version_cmp(sdk, hi) > 0))
-			return fail(m, -ENOSYS, "incompatible SDK");
-	}
+	if (elfload_manifest(m, "sdk", 1) || elfload_manifest(m, "sdk-min", 1) ||
+	        elfload_manifest(m, "sdk-max", 1) ||
+	        !elfload_sdk_accepts(version_of(ctx, "core"), elfload_manifest(m, "sdk", 0), lo, hi))
+		return fail(m, -ENOSYS, "incompatible SDK");
 	const char *req;
 	for (unsigned i = 0; (req = elfload_manifest(m, "requires", i)); i++) {
 		char provider[32];

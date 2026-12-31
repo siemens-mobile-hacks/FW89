@@ -23,13 +23,13 @@ static inline int photo_path(const struct fw89_contact *c, char *path) {
 	}
 	char name[32];
 	snprintf(name, sizeof(name), "photo%08x%08x", (unsigned)(hash >> 32), (unsigned)hash);
-	return fw89_fs_app_path("contacts", name, path, 128);
+	return fw89_app_get_file_path("contacts", name, path, 128);
 }
 static inline bool photo_read(const struct fw89_contact *c, struct contact_photo *out) {
 	char path[128];
 	if (photo_path(c, path))
 		return false;
-	int fd = fw89_fs_open(path, NULL, NULL);
+	int fd = fw89_file_open_read(path);
 	if (fd < 0)
 		return false;
 	bool ok = read(fd, out, sizeof(*out)) == sizeof(*out) && out->w && out->h &&

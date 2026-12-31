@@ -103,7 +103,9 @@ def read(root, firmware_root=None):
     except (ValueError, RecursionError) as exc:
         raise ProjectError(f'fw89.json: {exc}') from exc
     fields(obj, 'schema name version title description authors license homepage categories '
-           'screenshots sdk platforms screens icon build libraries resources', 'fw89.json')
+           'screenshots sdk platforms screens icon build libraries resources launcher', 'fw89.json')
+    if 'launcher' in obj and type(obj['launcher']) is not bool:
+        raise ProjectError('launcher must be a boolean')
     if type(obj.get('schema')) is not int or obj['schema'] != 1:
         raise ProjectError('fw89.json: expected schema 1')
     for key in ('name', 'version', 'title', 'description', 'homepage', 'license'):

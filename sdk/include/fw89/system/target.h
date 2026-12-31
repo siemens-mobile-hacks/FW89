@@ -17,7 +17,7 @@
 #include <fw89/app.h>
 #include <fw89/input.h>
 #include <fw89/bus.h>
-#include <fw89/java.h>
+#include <fw89/system/java.h>
 
 #define FW89_TARGET_ID_MAX   (FW89_JAVA_PATH_MAX + 6)
 #define FW89_TARGET_NAME_MAX 97
@@ -52,7 +52,7 @@ void fw89_target_look(const struct fw89_target *t, struct fw89_target_look *out)
    can't. 0 or a negative errno. */
 int fw89_target_open(const struct fw89_target *t);
 /* The name of an app in the menu, Other and the lists of targets. */
-const char *fw89_app_menu_name(const struct fw89_app_def *def);
+const char *fw89_app_menu_name(const struct fw89_app_definition *def);
 /* The apps a target can be, unsorted: the image's that the user can open by themselves, then the
    installed ones that the image doesn't have. False past the end. */
 bool fw89_target_app_at(unsigned index, struct fw89_target *out);
@@ -86,7 +86,7 @@ static inline int fw89_menu_key_index(const struct fw89_key *k) {
 	int d = fw89_key_digit(k);
 	if (d >= 0)
 		return d ? d - 1 : 10;
-	return k->code == FW89_KC_STAR ? 9 : k->code == FW89_KC_HASH ? 11 : -1;
+	return k->code == FW89_KEY_CODE_STAR ? 9 : k->code == FW89_KEY_CODE_HASH ? 11 : -1;
 }
 
 /* False for an empty place, also when the default isn't in this phone's image. */

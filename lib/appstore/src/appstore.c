@@ -275,6 +275,20 @@ static bool library_stayed(const struct appstore *s, const struct appstore_modul
 	return true;
 }
 
+static bool sdk_accepts(const char *sdk, const struct appstore_module *m) {
+	if (m->kind == APPSTORE_RESOURCES)
+		return true;
+	const char *launcher = appstore_manifest(m, "launcher", 0);
+	if (launcher && (strcmp(launcher, "1") || appstore_manifest(m, "launcher", 1) ||
+	                        m->kind != APPSTORE_UI || !appstore_manifest(m, "entry", 0) ||
+	                        !*appstore_manifest(m, "entry", 0)))
+		return false;
+	return !appstore_manifest(m, "sdk", 1) && !appstore_manifest(m, "sdk-min", 1) &&
+	       !appstore_manifest(m, "sdk-max", 1) &&
+	       elfload_sdk_accepts(sdk, appstore_manifest(m, "sdk", 0),
+	               appstore_manifest(m, "sdk-min", 0), appstore_manifest(m, "sdk-max", 0));
+}
+
 /* Whether the core differs from what M is linked against, import by import: the addresses are in
  * its veneers. */
 static bool core_moved(const struct appstore *s, const struct appstore_module *m) {
@@ -334,7 +348,7 @@ static void fill(struct appstore *s, struct appstore_module *m, uint32_t addr) {
 		m->entry = base + h->entry_off;
 		m->thumb_entry = h->entry_off & 1;
 	}
-	m->core_moved = core_moved(s, m);
+	m->core_moved = m->kind != APPSTORE_RESOURCES && sdk_accepts(s->e.core_version, m) && core_moved(s, m);
 }
 
 /* Strings in a record are NUL-terminated within strings_len: checked when it is read. */
@@ -458,12 +472,6 @@ static bool depends_on(struct appstore *s, const struct appstore_module *m, cons
 }
 
 /* Works out every live module's state, providers first (repeats until nothing changes). */
-static bool sdk_accepts(const char *sdk, const struct appstore_module *m) {
-	const char *lo = appstore_manifest(m, "sdk-min", 0), *hi = appstore_manifest(m, "sdk-max", 0);
-	return (!lo || (sdk && elfload_version_cmp(sdk, lo) >= 0)) &&
-	       (!hi || (sdk && elfload_version_cmp(sdk, hi) <= 0));
-}
-
 static void compute_states(struct appstore *s) {
 	for (unsigned i = 0; i < s->n; i++)
 		if (s->live[i])
@@ -1751,7 +1759,7 @@ int appstore_relink_except(struct appstore *s, const bool *skip) {
 	/* A library may have got back what a module missed. */
 	for (unsigned i = 0; i < s->n; i++) {
 		struct appstore_module *m = &s->rec[i];
-		if (s->live[i] && m->broken) {
+		if (s->live[i] && m->broken && sdk_accepts(s->e.core_version, m)) {
 			struct build b = relink_build(s, m);
 			m->broken = import_addresses(s, m, &b, NULL) != 0;
 		}
@@ -1969,7 +1977,8 @@ static int stream_record(struct appstore *s, const struct appstore_part *part, a
 	        .manifest = mf,
 	        .manifest_len = h.manifest_len};
 	if (strcmp(names, part->name) || strcmp(bundle, part->bundle) ||
-	        strcmp(version, part->version) || !sdk_accepts(s->e.core_version, &m))
+	        strcmp(version, part->version) ||
+            (appstore_manifest(&m, "launcher", 0) && h.entry_off == ERASED) || !sdk_accepts(s->e.core_version, &m))
 		return -EPROTO;
 	uint32_t start[3], end[3];
 	relocs_layout(h.code_size, h.hot_size, h.data_init, start, end);
@@ -2356,7 +2365,8 @@ static int install(struct appstore *s, const void *elf, size_t len, const char *
 	const char *name = elfload_manifest(m, "name", 0);
 	const char *version = elfload_manifest(m, "version", 0);
 	const char *kind = elfload_manifest(m, "kind", 0);
-	if (!sdk_accepts(s->e.core_version, &(struct appstore_module){.manifest = m->manifest,
+	if (!sdk_accepts(s->e.core_version, &(struct appstore_module){.kind = kind && !strcmp(kind, "ui") ? APPSTORE_UI : 0,
+                                            .manifest = m->manifest,
 	                                            .manifest_len = (uint32_t)m->manifest_len})) {
 		ret = say(
 		        why, why_len, -ENOSYS, "%s requires a different FW89 SDK", name ? name : "module");

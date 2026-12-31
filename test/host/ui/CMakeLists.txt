@@ -61,7 +61,7 @@ set(ui_bluetooth_srcs bluetooth.c inbox.c "${FW89_ROOT}/ui/appmgr/bluetooth.c"
 	"${FW89_ROOT}/ui/appmgr/bt_receive.c")
 
 set(ui_shortcuts_srcs "${FW89_ROOT}/apps/shortcuts/shortcuts.c"
-	"${FW89_ROOT}/apps/shortcuts/speed.c" "${FW89_ROOT}/apps/shortcuts/pick.c")
+	"${FW89_ROOT}/apps/shortcuts/speed.c")
 
 fw89_ui_apps_table("${CMAKE_CURRENT_BINARY_DIR}/apps_table.c" developer agave messages
 	terminal market apps music files settings about simmenu cellmon camera usb btreceive shortcuts)
@@ -110,7 +110,8 @@ foreach(board el71 s75)
 	target_compile_options(ui_host_assets_${board} PRIVATE -w)
 
 	set(name ui_host_${board})
-	add_executable(${name} runner.c launcher.c module_start.c charge_model.c sim_model.c "${FW89_ROOT}/apps/developer/developer.c"
+	add_executable(${name} runner.c launcher.c module_start.c
+		"${FW89_ROOT}/sdk/templates/launcher/src/main.c" charge_model.c sim_model.c "${FW89_ROOT}/apps/developer/developer.c"
 		"${FW89_ROOT}/apps/developer/sim.c" "${FW89_ROOT}/apps/developer/sim_text.c"
 		"${FW89_ROOT}/apps/developer/sim_decode.c"
 		"${FW89_ROOT}/apps/developer/dense.c"
@@ -130,8 +131,9 @@ foreach(board el71 s75)
 	target_compile_definitions(${name} PRIVATE _POSIX_C_SOURCE=200809L _DEFAULT_SOURCE FW89_UI_BLUETOOTH)
 	target_compile_options(${name} PRIVATE -g -O1 ${UI_WARNINGS} ${UI_SANITIZE})
 	target_link_options(${name} PRIVATE ${UI_SANITIZE}
-		-Wl,--wrap=fw89_ussd_send,--wrap=fw89_ussd_get,--wrap=fw89_ussd_reply,--wrap=fw89_ussd_cancel
+		-Wl,--wrap=fw89_ussd_start,--wrap=fw89_ussd_get_result,--wrap=fw89_ussd_reply,--wrap=fw89_ussd_cancel
 		-Wl,--wrap=ui_power_charge_diag,--wrap=fw89_sim_info,--wrap=fw89_sim_read
+		-Wl,--wrap=fw89_store_find,--wrap=fw89_store_item
 		-Wl,--wrap=module_load,--wrap=module_unload,--wrap=module_entry,--wrap=module_name,--wrap=module_code)
 	target_link_libraries(${name} PRIVATE ui_host_assets_${board} ui_host_lvgl ui_host_png
 		${ui_link})
@@ -165,7 +167,6 @@ foreach(board el71 s75)
 	set(sname ui_settings_${board})
 	add_executable(${sname} runner.c softkey_apps.c phone_settings.c ${FW89_UI_SOURCES} ${sdk_srcs}
 		"${FW89_ROOT}/apps/settings/settings.c" "${FW89_ROOT}/apps/settings/keys.c"
-		"${FW89_ROOT}/apps/shortcuts/pick.c"
 		"${FW89_ROOT}/apps/settings/datetime.c"
 		"${FW89_ROOT}/apps/settings/themes.c" "${FW89_ROOT}/apps/settings/profiles.c"
 		"${FW89_ROOT}/apps/settings/icon_packs.c" "${FW89_ROOT}/apps/settings/fonts.c"
@@ -195,9 +196,9 @@ foreach(board el71 s75)
 	target_compile_definitions(${sname} PRIVATE _POSIX_C_SOURCE=200809L _DEFAULT_SOURCE
 		SCHEMES_DIR="${schemes}" ICONS_DIR="${schemes}/icons" ICONS_ROM_DIR="${icon_rom}")
 	target_compile_options(${sname} PRIVATE -g -O1 ${UI_WARNINGS} ${UI_SANITIZE})
-	target_link_options(${sname} PRIVATE ${UI_SANITIZE} -Wl,--wrap=fw89_sys_set,--wrap=fw89_sys_get,--wrap=fw89_sys_reset,--wrap=fw89_fs_space,--wrap=ui_theme_store,--wrap=ui_icons_store)
-	target_link_options(${sname} PRIVATE -Wl,--wrap=fw89_telephony_sim_lock,--wrap=fw89_fdn_count
-		-Wl,--wrap=fw89_fdn_get,--wrap=fw89_fdn_switch,--wrap=fw89_fdn_write
+	target_link_options(${sname} PRIVATE ${UI_SANITIZE} -Wl,--wrap=fw89_system_setting_set,--wrap=fw89_system_setting_get,--wrap=fw89_system_setting_reset_all,--wrap=fw89_fs_space,--wrap=ui_theme_store,--wrap=ui_icons_store)
+	target_link_options(${sname} PRIVATE -Wl,--wrap=fw89_sim_get_lock_state,--wrap=fw89_sim_fixed_dialing_count
+		-Wl,--wrap=fw89_sim_fixed_dialing_get_entry,--wrap=fw89_sim_fixed_dialing_set_enabled,--wrap=fw89_sim_fixed_dialing_set_entry
 		-Wl,--wrap=phone_access_get,--wrap=phone_access_set,--wrap=phone_network_search,--wrap=phone_network_choose
 		-Wl,--wrap=phone_network_automatic,--wrap=phone_network_cancel,--wrap=phone_networks,--wrap=phone_network_get)
 	target_link_libraries(${sname} PRIVATE ui_host_assets_${board} ui_host_lvgl ui_host_png
@@ -206,8 +207,8 @@ foreach(board el71 s75)
 	target_include_directories(${sname} PRIVATE "${FW89_ROOT}/services/bluetooth/include")
 	target_compile_definitions(${sname} PRIVATE FW89_UI_BLUETOOTH)
 	target_link_options(${sname} PRIVATE
-		-Wl,--wrap=fw89_bluetooth_supported,--wrap=fw89_bluetooth_status,--wrap=fw89_bluetooth_devices
-		-Wl,--wrap=fw89_bluetooth_enable,--wrap=fw89_bluetooth_search,--wrap=fw89_bluetooth_stop_search
+		-Wl,--wrap=fw89_bluetooth_is_supported,--wrap=fw89_bluetooth_get_radio_status,--wrap=fw89_bluetooth_devices
+		-Wl,--wrap=fw89_bluetooth_set_enabled,--wrap=fw89_bluetooth_start_search,--wrap=fw89_bluetooth_stop_search
 		-Wl,--wrap=fw89_bluetooth_start,--wrap=fw89_bluetooth_disconnect,--wrap=fw89_bluetooth_ssh_control,--wrap=fw89_store_has
 		-Wl,--wrap=fw89_bluetooth_bond,--wrap=fw89_bluetooth_mode,--wrap=fw89_bluetooth_options
 		-Wl,--wrap=fw89_bluetooth_preferences,--wrap=fw89_bluetooth_bonds,--wrap=fw89_bluetooth_details)
@@ -333,7 +334,7 @@ foreach(board el71 s75)
 	target_include_directories(${ename} PRIVATE ${dirs})
 	target_compile_definitions(${ename} PRIVATE _POSIX_C_SOURCE=200809L _DEFAULT_SOURCE)
 	target_compile_options(${ename} PRIVATE -g -O1 ${UI_WARNINGS} ${UI_SANITIZE})
-	target_link_options(${ename} PRIVATE ${UI_SANITIZE} -Wl,--wrap=fw89_sys_set,--wrap=fw89_sys_get,--wrap=fw89_sys_reset,--wrap=fw89_fs_space,--wrap=ui_theme_store,--wrap=ui_icons_store)
+	target_link_options(${ename} PRIVATE ${UI_SANITIZE} -Wl,--wrap=fw89_system_setting_set,--wrap=fw89_system_setting_get,--wrap=fw89_system_setting_reset_all,--wrap=fw89_fs_space,--wrap=ui_theme_store,--wrap=ui_icons_store)
 	target_link_libraries(${ename} PRIVATE ui_host_assets_${board} ui_host_lvgl ui_host_png
 		${ui_link})
 	add_test(NAME ui.editor.${board} COMMAND ${ename} --walk "${FW89_ROOT}/test/ui/editor.walk"
@@ -396,7 +397,7 @@ foreach(board el71 s75)
 	target_link_options(${dname} PRIVATE ${UI_SANITIZE}
 		"-Wl,--wrap=open,--wrap=fopen,--wrap=stat,--wrap=lstat,--wrap=mkdir,--wrap=rmdir,--wrap=unlink"
 		"-Wl,--wrap=write,--wrap=fsync,--wrap=rename,--wrap=opendir,--wrap=readdir,--wrap=closedir"
-		"-Wl,--wrap=fw89_fs_space,--wrap=fw89_bluetooth_supported,--wrap=fw89_bluetooth_status"
+		"-Wl,--wrap=fw89_fs_space,--wrap=fw89_bluetooth_is_supported,--wrap=fw89_bluetooth_get_radio_status"
 		"-Wl,--wrap=fw89_bluetooth_details,--wrap=fw89_bluetooth_bonds,--wrap=fw89_bluetooth_start"
 		"-Wl,--wrap=fw89_bluetooth_preferences,--wrap=fw89_bluetooth_transfer"
 		"-Wl,--wrap=java_running,--wrap=java_end")
@@ -446,6 +447,8 @@ foreach(board el71 s75)
 		--out "${CMAKE_CURRENT_BINARY_DIR}/shots-${board}")
 	add_test(NAME ui.marquee.${board} COMMAND ${name} --walk "${FW89_ROOT}/test/ui/marquee.walk"
 		--out "${CMAKE_CURRENT_BINARY_DIR}/shots-${board}")
+	add_test(NAME ui.home_package.${board} COMMAND ${name} --data --walk "${FW89_ROOT}/test/ui/home-package.walk"
+		--out "${CMAKE_CURRENT_BINARY_DIR}/home-package-${board}")
 	add_test(NAME ui.modules.${board} COMMAND ${name} --walk "${FW89_ROOT}/test/ui/modules.walk"
 		--out "${CMAKE_CURRENT_BINARY_DIR}/shots-${board}")
 	add_test(NAME ui.shell.${board} COMMAND ${name} --walk "${FW89_ROOT}/test/ui/shell.walk"
@@ -533,11 +536,11 @@ foreach(board el71 s75)
 	target_compile_definitions(${cname} PRIVATE _POSIX_C_SOURCE=200809L _DEFAULT_SOURCE FW89_UI_BLUETOOTH)
 	target_compile_options(${cname} PRIVATE -g -O1 ${UI_WARNINGS} ${UI_SANITIZE})
 	target_link_options(${cname} PRIVATE ${UI_SANITIZE}
-		-Wl,--wrap=fw89_ussd_send,--wrap=fw89_ussd_get,--wrap=fw89_ussd_reply,--wrap=fw89_ussd_cancel
-		-Wl,--wrap=fw89_sms_get,--wrap=fw89_sms_named,--wrap=fw89_sms_read,--wrap=fw89_sms_length
-		-Wl,--wrap=fw89_sms_parts,--wrap=fw89_sms_submit_report,--wrap=fw89_file_pick
-		-Wl,--wrap=fw89_sms_delete,--wrap=fw89_sms_held
-		-Wl,--wrap=fw89_sms_waiting,--wrap=fw89_sms_flash)
+		-Wl,--wrap=fw89_ussd_start,--wrap=fw89_ussd_get_result,--wrap=fw89_ussd_reply,--wrap=fw89_ussd_cancel
+		-Wl,--wrap=fw89_sms_get_by_index,--wrap=fw89_sms_get_by_id,--wrap=fw89_sms_mark_read,--wrap=fw89_sms_get_length
+		-Wl,--wrap=fw89_sms_submit_parts,--wrap=fw89_file_pick
+		-Wl,--wrap=fw89_sms_delete,--wrap=fw89_sms_is_waiting_for_space
+		-Wl,--wrap=fw89_sms_get_mailbox_counts,--wrap=fw89_sms_get_flash_message)
 	target_link_libraries(${cname} PRIVATE ui_host_assets_${board} ui_host_lvgl ui_host_png
 		${ui_link})
 	add_test(NAME ui.alerts.${board} COMMAND ${cname} --walk "${FW89_ROOT}/test/ui/alerts.walk"
@@ -701,10 +704,10 @@ foreach(board el71 s75)
 		ICONS_DIR="${menu_dir}/icons" ICONS_ROM_DIR="${icon_rom}")
 	target_compile_options(${uname} PRIVATE -g -O1 ${UI_WARNINGS} ${UI_SANITIZE})
 	target_link_options(${uname} PRIVATE ${UI_SANITIZE}
-		-Wl,--wrap=fw89_sys_set,--wrap=fw89_sys_get,--wrap=fw89_sys_reset,--wrap=fw89_fs_space
+		-Wl,--wrap=fw89_system_setting_set,--wrap=fw89_system_setting_get,--wrap=fw89_system_setting_reset_all,--wrap=fw89_fs_space
 		-Wl,--wrap=ui_theme_store,--wrap=ui_icons_store
-		-Wl,--wrap=fw89_bluetooth_supported,--wrap=fw89_bluetooth_status,--wrap=fw89_bluetooth_devices
-		-Wl,--wrap=fw89_bluetooth_enable,--wrap=fw89_bluetooth_search,--wrap=fw89_bluetooth_stop_search
+		-Wl,--wrap=fw89_bluetooth_is_supported,--wrap=fw89_bluetooth_get_radio_status,--wrap=fw89_bluetooth_devices
+		-Wl,--wrap=fw89_bluetooth_set_enabled,--wrap=fw89_bluetooth_start_search,--wrap=fw89_bluetooth_stop_search
 		-Wl,--wrap=fw89_bluetooth_start,--wrap=fw89_bluetooth_disconnect,--wrap=fw89_bluetooth_ssh_control,--wrap=fw89_store_has
 		-Wl,--wrap=fw89_bluetooth_bond,--wrap=fw89_bluetooth_mode,--wrap=fw89_bluetooth_options
 		-Wl,--wrap=fw89_bluetooth_preferences,--wrap=fw89_bluetooth_bonds,--wrap=fw89_bluetooth_details

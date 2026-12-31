@@ -1,4 +1,5 @@
 /* SPDX-License-Identifier: MIT */
+#include <fw89/system/t9.h>
 #include <assert.h>
 #include <string.h>
 
@@ -10,7 +11,7 @@
 #include "t9en.inc"
 #include "t9ru.inc"
 
-int fw89_sys_get(int id, int32_t *value) {
+int fw89_system_setting_get(enum fw89_system_setting id, int32_t *value) {
 	(void)id, (void)value;
 	return -1;
 }
@@ -67,7 +68,7 @@ int main(void) {
 	t9_start();
 	assert(!fw89_t9_delete(NULL));
 	old_package();
-	assert(!fw89_t9_add("home"));
+	assert(!fw89_t9_dictionary_add_word("home"));
 	check(false, false);
 	struct t9_dictionary damaged = t9en_v3;
 	*pins[0]->addrs = &damaged;

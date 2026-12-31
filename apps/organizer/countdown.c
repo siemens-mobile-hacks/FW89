@@ -1,4 +1,7 @@
 /* SPDX-License-Identifier: MIT */
+#include <fw89/system/app.h>
+#include <fw89/system/ui.h>
+#include <fw89/system/alarm.h>
 #include <fw89/alarm.h>
 #include <fw89/timer.h>
 #include <fw89/ui.h>
@@ -7,8 +10,8 @@
 #include <string.h>
 
 static fw89_screen *view;
-static fw89_timer *refresh;
-static fw89_el clock_text, state_text;
+static int refresh;
+static fw89_element clock_text, state_text;
 static char duration[12];
 static bool shown_running;
 struct countdown {
@@ -48,11 +51,11 @@ static void update(void *ctx) {
 		pause_refresh(NULL);
 	char text[12];
 	format(value.remaining, text, sizeof(text));
-	fw89_el_set_text(view, clock_text, text);
-	fw89_el_set_text(view, state_text, status(value));
+	fw89_element_set_text(view, clock_text, text);
+	fw89_element_set_text(view, state_text, status(value));
 	if (shown_running != value.running) {
 		shown_running = value.running;
-		fw89_softkeys(view, fw89_tr("ui.options"), value.running ? FW89_ICON_PAUSE : FW89_ICON_PLAY,
+		fw89_screen_set_softkeys(view, fw89_tr("ui.options"), value.running ? FW89_ICON_PAUSE : FW89_ICON_PLAY,
 		        fw89_tr("ui.back"));
 	}
 }
@@ -60,12 +63,12 @@ static void update(void *ctx) {
 static void pause_refresh(fw89_app *app) {
 	(void)app;
 	fw89_timer_stop(refresh);
-	refresh = NULL;
+	refresh = 0;
 }
 
 static void resume_refresh(fw89_app *app) {
-	if (current().running && !refresh)
-		refresh = fw89_timer_start(app, 1000, true, update, NULL);
+	if (current().running && refresh <= 0)
+		refresh = fw89_timer_start_repeating(app, 1000, update, NULL);
 }
 
 static void build(fw89_screen *s) {
@@ -73,17 +76,18 @@ static void build(fw89_screen *s) {
 	char text[12];
 	format(value.remaining, text, sizeof(text));
 	shown_running = value.running;
-	fw89_title(s, fw89_tr("countdown.name"));
-	fw89_el root = fw89_panel(s, FW89_GAP_M);
-	fw89_el card = fw89_el_box(s, root, FW89_EL_CARD | FW89_EL_CENTER | FW89_EL_FILL, FW89_GAP_S);
-	clock_text = fw89_el_text(s, card, FW89_EL_CENTER, FW89_TEXT_CLOCK, FW89_C_ACCENT, text);
-	state_text = fw89_el_text(s, card, FW89_EL_CENTER, FW89_TEXT_BODY, FW89_C_TEXT2, status(value));
+	fw89_screen_set_title(s, fw89_tr("countdown.name"));
+	fw89_element root = fw89_screen_set_panel(s, FW89_GAP_M);
+	fw89_element card = fw89_panel_add_box(s, root, FW89_ELEMENT_CARD | FW89_ELEMENT_ALIGN_CENTER | FW89_ELEMENT_FILL, FW89_GAP_S);
+	clock_text = fw89_panel_add_text(s, card, FW89_ELEMENT_ALIGN_CENTER, FW89_TEXT_CLOCK, FW89_COLOR_ACCENT, text);
+	state_text = fw89_panel_add_text(s, card, FW89_ELEMENT_ALIGN_CENTER, FW89_TEXT_BODY, FW89_COLOR_TEXT_SECONDARY, status(value));
 	format(value.duration, duration, sizeof(duration));
-	fw89_softkeys(s, fw89_tr("ui.options"), value.running ? FW89_ICON_PAUSE : FW89_ICON_PLAY,
+	fw89_screen_set_softkeys(s, fw89_tr("ui.options"), value.running ? FW89_ICON_PAUSE : FW89_ICON_PLAY,
 	        fw89_tr("ui.back"));
 }
 
-static bool save(fw89_screen *s, const char *text, const char **why) {
+static bool save(fw89_screen *s, const char *text, const char **why, void *context) {
+	(void)context;
 	(void)s;
 	unsigned h = 0, m = 0, sec = 0;
 	bool valid = strspn(text, "0123456789:") == strlen(text);
@@ -101,10 +105,10 @@ static bool save(fw89_screen *s, const char *text, const char **why) {
 
 static void change(fw89_screen *s, int choice) {
 	if (!choice) {
-		struct fw89_editor_def ed = {.title = fw89_tr("utility.timer_format"),
+		struct fw89_editor_definition ed = {.title = fw89_tr("utility.timer_format"),
 		        .text = duration,
-		        .digits = true,
-		        .max = 8,
+		        .start_with_digits = true,
+		        .max_characters = 8,
 		        .done = save};
 		fw89_editor_push(fw89_screen_app(s), &ed, NULL);
 	} else if (choice == 1) {
@@ -116,7 +120,7 @@ static void change(fw89_screen *s, int choice) {
 static bool key(fw89_screen *s, const struct fw89_key *k) {
 	if (k->type != FW89_KEY_PRESS)
 		return false;
-	if (k->role == FW89_ROLE_CENTER) {
+	if (k->role == FW89_KEY_ROLE_CENTER) {
 		if (current().running)
 			fw89_countdown(0, FW89_COUNTDOWN_PAUSE, NULL, NULL);
 		else
@@ -126,7 +130,7 @@ static bool key(fw89_screen *s, const struct fw89_key *k) {
 		fw89_screen_rebuild(s);
 		return true;
 	}
-	if (k->role == FW89_ROLE_SOFT_LEFT) {
+	if (k->role == FW89_KEY_ROLE_SOFT_LEFT) {
 		const char *options[] = {fw89_tr("utility.timer_duration"), fw89_tr("utility.reset")};
 		fw89_sheet(s, fw89_tr("ui.options"), options, 2, 0, change);
 		return true;
@@ -134,10 +138,10 @@ static bool key(fw89_screen *s, const struct fw89_key *k) {
 	return false;
 }
 
-static const struct fw89_screen_def screen = {.id = "countdown", .build = build, .key = key};
+static const struct fw89_screen_definition screen = {.id = "countdown", .build = build, .key = key};
 
 static int create(fw89_app *app) {
-	refresh = NULL;
+	refresh = 0;
 	view = fw89_screen_push(app, &screen, NULL);
 	if (!view) {
 		return -ENOMEM;
@@ -146,7 +150,7 @@ static int create(fw89_app *app) {
 	return 0;
 }
 
-const struct fw89_app_def fw89_app_countdown = {.id = "countdown",
+const struct fw89_app_definition fw89_app_countdown = {.id = "countdown",
         .name = "countdown.name",
         .icon = FW89_ICON_HOURGLASS,
         .create = create,

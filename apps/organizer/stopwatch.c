@@ -1,4 +1,6 @@
 /* SPDX-License-Identifier: MIT */
+#include <fw89/system/app.h>
+#include <fw89/system/ui.h>
 #include <fw89/timer.h>
 #include <fw89/ui.h>
 #include <errno.h>
@@ -11,8 +13,8 @@ enum {
 };
 static struct {
 	fw89_screen *screen;
-	fw89_timer *refresh;
-	fw89_el clock;
+	int refresh;
+	fw89_element clock;
 	uint64_t started, saved, laps[LAP_LIMIT];
 	unsigned count;
 	bool running;
@@ -40,30 +42,30 @@ static void update(void *ctx) {
 		return;
 	char time[24];
 	format(elapsed(), time, sizeof(time));
-	fw89_el_set_text(watch.screen, watch.clock, time);
+	fw89_element_set_text(watch.screen, watch.clock, time);
 }
 
 static void pause_refresh(fw89_app *app) {
 	(void)app;
 	fw89_timer_stop(watch.refresh);
-	watch.refresh = NULL;
+	watch.refresh = 0;
 }
 
 static void resume_refresh(fw89_app *app) {
-	if (watch.running && !watch.refresh)
-		watch.refresh = fw89_timer_start(app, 100, true, update, NULL);
+	if (watch.running && watch.refresh <= 0)
+		watch.refresh = fw89_timer_start_repeating(app, 100, update, NULL);
 }
 
 static void build(fw89_screen *s) {
 	char time[24], laps[48];
 	format(elapsed(), time, sizeof(time));
-	fw89_title(s, fw89_tr("stopwatch.name"));
-	fw89_el root = fw89_panel(s, FW89_GAP_M);
-	fw89_el card = fw89_el_box(s, root, FW89_EL_CARD | FW89_EL_CENTER | FW89_EL_FILL, FW89_GAP_S);
-	watch.clock = fw89_el_text(s, card, FW89_EL_CENTER, FW89_TEXT_HEADLINE, FW89_C_ACCENT, time);
+	fw89_screen_set_title(s, fw89_tr("stopwatch.name"));
+	fw89_element root = fw89_screen_set_panel(s, FW89_GAP_M);
+	fw89_element card = fw89_panel_add_box(s, root, FW89_ELEMENT_CARD | FW89_ELEMENT_ALIGN_CENTER | FW89_ELEMENT_FILL, FW89_GAP_S);
+	watch.clock = fw89_panel_add_text(s, card, FW89_ELEMENT_ALIGN_CENTER, FW89_TEXT_HEADLINE, FW89_COLOR_ACCENT, time);
 	fw89_trn("utility.laps", watch.count, laps, sizeof(laps));
-	fw89_el_text(s, card, FW89_EL_CENTER, FW89_TEXT_CAPTION, FW89_C_TEXT2, laps);
-	fw89_softkeys(s, fw89_tr("ui.options"), watch.running ? FW89_ICON_PAUSE : FW89_ICON_PLAY,
+	fw89_panel_add_text(s, card, FW89_ELEMENT_ALIGN_CENTER, FW89_TEXT_CAPTION, FW89_COLOR_TEXT_SECONDARY, laps);
+	fw89_screen_set_softkeys(s, fw89_tr("ui.options"), watch.running ? FW89_ICON_PAUSE : FW89_ICON_PLAY,
 	        fw89_tr("ui.back"));
 }
 
@@ -74,24 +76,24 @@ static void lap_row(fw89_screen *s, unsigned index, struct fw89_row *r) {
 	format(watch.laps[i] - (i ? watch.laps[i - 1] : 0), split, sizeof(split));
 	format(watch.laps[i], total, sizeof(total));
 	r->label = split;
-	r->sub = total;
+	r->second_line = total;
 }
 
 static void lap_build(fw89_screen *s) {
-	fw89_title(s, fw89_tr("utility.lap_times"));
-	fw89_list(s, watch.count, FW89_ROW_DOUBLE, lap_row, 0);
-	fw89_list_digits(s, true);
-	fw89_softkeys(s, NULL, FW89_ICON_NONE, fw89_tr("ui.back"));
+	fw89_screen_set_title(s, fw89_tr("utility.lap_times"));
+	fw89_screen_set_list(s, watch.count, FW89_ROW_DOUBLE, lap_row, 0);
+	fw89_list_enable_digit_shortcuts(s);
+	fw89_screen_set_softkeys(s, NULL, FW89_ICON_NONE, fw89_tr("ui.back"));
 }
 
-static const struct fw89_screen_def laps = {.id = "laps", .build = lap_build};
+static const struct fw89_screen_definition laps = {.id = "laps", .build = lap_build};
 
 static void option(fw89_screen *s, int index) {
 	if (index == 0) {
 		if (watch.running && watch.count < LAP_LIMIT)
 			watch.laps[watch.count++] = elapsed();
 		else if (watch.running)
-			fw89_toast(fw89_tr("utility.lap_limit"), FW89_ICON_INFO);
+			fw89_toast_show(fw89_tr("utility.lap_limit"), FW89_ICON_INFO);
 		fw89_screen_rebuild(s);
 	} else if (index == 1 && watch.count)
 		fw89_screen_push(fw89_screen_app(s), &laps, NULL);
@@ -99,7 +101,7 @@ static void option(fw89_screen *s, int index) {
 		watch.saved = watch.count = 0;
 		watch.running = false;
 		pause_refresh(fw89_screen_app(s));
-		fw89_app_keep_running(fw89_screen_app(s), false);
+		fw89_app_set_keep_running(fw89_screen_app(s), false);
 		fw89_screen_rebuild(s);
 	}
 }
@@ -107,13 +109,13 @@ static void option(fw89_screen *s, int index) {
 static bool key(fw89_screen *s, const struct fw89_key *k) {
 	if (k->type != FW89_KEY_PRESS)
 		return false;
-	if (k->role == FW89_ROLE_CENTER) {
+	if (k->role == FW89_KEY_ROLE_CENTER) {
 		if (watch.running)
 			watch.saved = elapsed();
 		else
 			watch.started = now();
 		watch.running = !watch.running;
-		fw89_app_keep_running(fw89_screen_app(s), watch.running);
+		fw89_app_set_keep_running(fw89_screen_app(s), watch.running);
 		if (watch.running)
 			resume_refresh(fw89_screen_app(s));
 		else
@@ -121,7 +123,7 @@ static bool key(fw89_screen *s, const struct fw89_key *k) {
 		fw89_screen_rebuild(s);
 		return true;
 	}
-	if (k->role == FW89_ROLE_SOFT_LEFT) {
+	if (k->role == FW89_KEY_ROLE_SOFT_LEFT) {
 		const char *choices[] = {
 		        fw89_tr("utility.lap"), fw89_tr("utility.lap_times"), fw89_tr("utility.reset")};
 		fw89_sheet(s, fw89_tr("ui.options"), choices, 3, watch.running ? 0 : 1, option);
@@ -130,7 +132,7 @@ static bool key(fw89_screen *s, const struct fw89_key *k) {
 	return false;
 }
 
-static const struct fw89_screen_def screen = {.id = "stopwatch", .build = build, .key = key};
+static const struct fw89_screen_definition screen = {.id = "stopwatch", .build = build, .key = key};
 
 static int create(fw89_app *app) {
 	memset(&watch, 0, sizeof(watch));
@@ -142,7 +144,7 @@ static int create(fw89_app *app) {
 	return 0;
 }
 
-const struct fw89_app_def fw89_app_stopwatch = {.id = "stopwatch",
+const struct fw89_app_definition fw89_app_stopwatch = {.id = "stopwatch",
         .name = "stopwatch.name",
         .icon = FW89_ICON_TIMER,
         .create = create,

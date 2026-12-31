@@ -41,7 +41,9 @@ static void archive_put(struct archive_job *j) {
 	free(j);
 }
 
-static int archive_visit(void *ctx, const char *name, int64_t size) {
+static int archive_visit(const struct fw89_archive_entry *entry, void *ctx) {
+	const char *name = entry->path;
+	int64_t size = entry->is_folder ? -2 : entry->size_known ? (int64_t)entry->size : -1;
 	struct archive_result *r = &((struct archive_job *)ctx)->result;
 	if (strlen(name) >= 256)
 		return -ENAMETOOLONG;
@@ -58,23 +60,26 @@ static int archive_visit(void *ctx, const char *name, int64_t size) {
 	return 0;
 }
 
-static int archive_wrote(void *ctx, const char *name, int64_t bytes) {
+static bool archive_wanted(const struct fw89_archive_entry *entry, void *ctx) {
 	struct archive_job *j = ctx;
-	if (bytes == -3) {
-		if (j->cursor >= 2048)
-			return -EFBIG;
-		unsigned i = j->cursor++;
-		return (j->selected[i / 8] >> (i % 8)) & 1;
-	}
+	(void)entry;
+	unsigned i = j->cursor++;
+	if (j->index >= 0)
+		return i == (unsigned)j->index;
+	return i < sizeof(j->selected) * 8 && ((j->selected[i / 8] >> (i % 8)) & 1);
+}
+
+static void archive_wrote(const struct fw89_archive_entry *entry, uint64_t bytes, void *ctx) {
+	struct archive_job *j = ctx;
+	const char *name = entry->path;
 	pthread_mutex_lock(&j->lock);
 	if (bytes <= 0) {
-		snprintf(j->item, sizeof(j->item), "%s", fw89_path_name(name));
+		snprintf(j->item, sizeof(j->item), "%s", fw89_path_file_name(name));
 		j->before = j->bytes;
 	} else {
 		j->bytes = j->before + (uint64_t)bytes;
 	}
 	pthread_mutex_unlock(&j->lock);
-	return 0;
 }
 
 void archive_job_progress(struct archive_job *j, char *item, size_t len, uint64_t *bytes) {
@@ -91,12 +96,14 @@ static bool archive_cancelled(void *ctx) {
 static int extract_new(struct archive_job *j) {
 	for (int i = 1; i <= 99; i++) {
 		int len = snprintf(j->result.dest, sizeof(j->result.dest), "%s/%s.out%d", j->at,
-		        fw89_path_name(j->path), i);
+		        fw89_path_file_name(j->path), i);
 		if (len >= (int)sizeof(j->result.dest))
 			return -ENAMETOOLONG;
 		j->cursor = 0;
-		int err = fw89_archive_read(
-		        j->path, j->result.dest, j->index, archive_wrote, archive_cancelled, j);
+		const struct fw89_archive_extract_options options = {
+		        .wanted = j->index == -1 ? NULL : archive_wanted, .progress = archive_wrote,
+		        .canceled = archive_cancelled, .context = j};
+		int err = fw89_archive_extract(j->path, j->result.dest, &options);
 		if (err != -EEXIST)
 			return err;
 	}
@@ -105,18 +112,66 @@ static int extract_new(struct archive_job *j) {
 
 /* An open folder keeps the card mounted: between two entries a PC could take it. */
 static int archive_extract(struct archive_job *j) {
-	DIR *hold = fw89_path_within(j->at, FW89_DIR_CARD) ? opendir(FW89_DIR_CARD) : NULL;
+	DIR *hold = fw89_path_is_within(j->at, FW89_FOLDER_CARD) ? opendir(FW89_FOLDER_CARD) : NULL;
 	int err = extract_new(j);
 	if (hold)
 		closedir(hold);
 	return err;
 }
 
+/* Files passes either one source or a destination, directory and relative names. */
+static int pack(struct archive_job *j) {
+	char *dir = strchr(j->path, '\n');
+	if (!dir) {
+		char dest[512];
+		const char *source = j->path;
+		if (snprintf(dest, sizeof(dest), "%s.zip", source) >= (int)sizeof(dest))
+			return -ENAMETOOLONG;
+		return fw89_archive_create_zip(dest, &source, 1, 6, archive_cancelled, j);
+	}
+	*dir++ = 0;
+	char *next = strchr(dir, '\n');
+	if (!next)
+		return -EINVAL;
+	*next++ = 0;
+	unsigned count = 1;
+	for (char *p = next; *p; p++)
+		count += *p == '\n';
+	const char **paths = calloc(count, sizeof(*paths));
+	if (!paths)
+		return -ENOMEM;
+	int err = 0;
+	for (unsigned i = 0; i < count; i++) {
+		char *name = next;
+		next = strchr(name, '\n');
+		if (next)
+			*next++ = 0;
+		if (!*name || strchr(name, '/') || !strcmp(name, ".") || !strcmp(name, "..")) {
+			err = -EINVAL;
+			break;
+		}
+		char full[512];
+		err = fw89_path_join(dir, name, full, sizeof(full));
+		if (err)
+			break;
+		if (!(paths[i] = strdup(full))) {
+			err = -ENOMEM;
+			break;
+		}
+	}
+	if (!err)
+		err = fw89_archive_create_zip(j->path, paths, count, 6, archive_cancelled, j);
+	for (unsigned i = 0; i < count; i++)
+		free((void *)paths[i]);
+	free(paths);
+	return err;
+}
+
 static void *archive_run(void *arg) {
 	struct archive_job *j = arg;
-	j->result.err = j->action == ARCHIVE_PACK   ? fw89_archive_zip(j->path, archive_cancelled, j)
-	                : j->action == ARCHIVE_LIST ? fw89_archive_read(j->path, NULL, -1,
-	                                                      archive_visit, archive_cancelled, j)
+	j->result.err = j->action == ARCHIVE_PACK ? pack(j)
+	                : j->action == ARCHIVE_LIST ? fw89_archive_list(j->path, archive_visit,
+	                                                      archive_cancelled, j)
 	                                            : archive_extract(j);
 	atomic_store(&j->done, true);
 	archive_put(j);

@@ -12,7 +12,7 @@ enum sim_numbers {
 	SIM_NUMBERS_WHOLE,
 };
 
-/* For a person: headings behind FW89_TEXT_HEADING, times of the day. For a file: also the uptime.
+/* For a person: headings behind FW89_TEXT_VIEW_HEADING, times of the day. For a file: also the uptime.
  */
 enum sim_reader {
 	SIM_READER_SCREEN,

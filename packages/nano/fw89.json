@@ -4,7 +4,7 @@
   "version": "0.6.4",
   "title": "Nano J2ME",
   "description": "Run Java ME games and applications with the Nano VM.",
-  "sdk": { "min": "0.103" },
+  "sdk": { "min": "1.0" },
   "license": "MIT",
   "screenshots": {
     "240x320": [

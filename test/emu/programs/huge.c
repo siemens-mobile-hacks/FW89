@@ -4,7 +4,7 @@
 
 #include <fw89/package.h>
 
-FW89_CONSOLE("huge", "1.0");
+FW89_CONSOLE_PROGRAM("huge", "1.0");
 
 static char big[24 << 20];
 

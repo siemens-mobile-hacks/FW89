@@ -137,7 +137,7 @@ bool fop_within(const char *path, const char *dir) {
 			return false;
 		snprintf(a, sizeof(a), "%.*s", (int)n, path);
 		snprintf(b, sizeof(b), "%.*s", (int)m, dir);
-		if (!fw89_same_name(a, b))
+		if (!fw89_name_equals(a, b))
 			return false;
 		path += n;
 		dir += m;
@@ -149,8 +149,8 @@ static bool same_path(const char *a, const char *b) {
 }
 
 static bool on_card(const char *path) {
-	size_t n = strlen(FW89_DIR_CARD);
-	return !strncmp(path, FW89_DIR_CARD, n) && (path[n] == '/' || !path[n]);
+	size_t n = strlen(FW89_FOLDER_CARD);
+	return !strncmp(path, FW89_FOLDER_CARD, n) && (path[n] == '/' || !path[n]);
 }
 
 /* --- Lists of entries ----------------------------------------------------------------------- */
@@ -234,7 +234,7 @@ static const struct fop_list *sorting; /* under sort_lock */
 static pthread_mutex_t sort_lock = PTHREAD_MUTEX_INITIALIZER;
 
 static int by_name(const void *a, const void *b) {
-	return fw89_collate(fop_list_name(sorting, *(const uint32_t *)a),
+	return fw89_name_compare(fop_list_name(sorting, *(const uint32_t *)a),
 	        fop_list_name(sorting, *(const uint32_t *)b));
 }
 
@@ -254,7 +254,7 @@ static int find_twice(struct fop_list *l) {
 	pthread_mutex_unlock(&sort_lock);
 	for (unsigned i = 0; i < l->n && !l->twice; i++)
 		for (unsigned k = i + 1; k < l->n && k <= i + 4 && !l->twice; k++)
-			if (fw89_same_name(fop_list_name(l, order[i]), fop_list_name(l, order[k]))) {
+			if (fw89_name_equals(fop_list_name(l, order[i]), fop_list_name(l, order[k]))) {
 				l->twice = true;
 				l->twice_at = order[k];
 			}
@@ -269,7 +269,7 @@ static bool fat_refuses(const char *name) {
 }
 
 static void note_name(struct fop_scan *out, const char *name) {
-	size_t l = fw89_name_units(name);
+	size_t l = fw89_file_name_utf16_units(name);
 	if (l > out->name_max) {
 		out->name_max = l;
 		snprintf(out->long_name, sizeof(out->long_name), "%s", name);
@@ -417,7 +417,7 @@ uint64_t fop_need(const struct fop_scan *scan, uint64_t bsize, unsigned dir_bloc
 
 /* The bytes of name's first n that leave room for " (999)" and ext in a name on the drive. */
 static size_t cut_base(const char *name, size_t n, const char *ext, bool card) {
-	size_t max = card ? 255 : FW89_NAME_MAX_DATA, units = 6 + fw89_name_units(ext), i = 0;
+	size_t max = card ? 255 : FW89_FILE_NAME_MAX_UTF16_UNITS, units = 6 + fw89_file_name_utf16_units(ext), i = 0;
 	while (i < n) {
 		size_t next = i + 1;
 		while (next < n && ((unsigned char)name[next] & 0xC0) == 0x80)
@@ -518,7 +518,7 @@ int fop_remove_tree(const char *path) {
  * stops once it has copied at least as many bytes as the file is long, so a screenshot of the
  * progress dialog is always the same and the card can be pulled in the middle of a file.
  */
-#define PAUSE_FILE FW89_DIR_APPS "/files.pause"
+#define PAUSE_FILE FW89_FOLDER_APPS "/files.pause"
 
 static void test_pause(fop *op) {
 	struct stat st;
@@ -1162,7 +1162,7 @@ static void *run(void *arg) {
 	DIR *hold = op->kind == FOP_WORK || (op->kind != FOP_SCAN &&
 	                                            (op->list->clipboard || on_card(op->list->dir) ||
 	                                                    on_card(op->to)))
-	                    ? opendir(FW89_DIR_CARD)
+	                    ? opendir(FW89_FOLDER_CARD)
 	                    : NULL;
 	int err = op->kind == FOP_SCAN   ? scan_list(op)
 	          : op->kind == FOP_WORK ? op->work(op, op->ctx)

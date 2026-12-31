@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: MIT */
 /* The icon reader of Apps (apps/apps/icon.c) on a jar cut short: an error, and nothing kept
    (LeakSanitizer). Closing the list doesn't wait for a read that hangs. */
+#include <fw89/system/app.h>
 #include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
@@ -22,7 +23,7 @@ long fw89_inflate(void *dst, size_t cap, const void *src, size_t len) {
 	return -EBADMSG;
 }
 
-int fw89_picture_open_mem(const void *data, size_t len, const struct fw89_picture_opts *o,
+int fw89_picture_open_from_memory(const void *data, size_t len, const struct fw89_picture_options *o,
         struct fw89_picture **p) {
 	(void)data, (void)len, (void)o, (void)p;
 	return -EINVAL;
@@ -42,17 +43,25 @@ int jar_icons_read(const char *path, unsigned box, uint16_t **px, uint16_t *w, u
 	return jar_icon(path, NULL, box, px, w, h);
 }
 
-void fw89_list_refresh(fw89_screen *s) {
+void fw89_list_refresh_visible_rows(fw89_screen *s) {
 	(void)s;
 }
 
-fw89_timer *fw89_timer_start(fw89_app *app, uint32_t ms, bool repeat, void (*fn)(void *),
+static int start_timer(fw89_app *app, uint32_t ms, bool repeat, void (*fn)(void *),
         void *ctx) {
 	(void)app, (void)ms, (void)repeat, (void)fn, (void)ctx;
-	return NULL;
+	return -1;
 }
 
-void fw89_timer_stop(fw89_timer *t) {
+int fw89_timer_start_once(fw89_app *app, unsigned ms, fw89_timer_callback fn, void *ctx) {
+	return start_timer(app, ms, false, fn, ctx);
+}
+
+int fw89_timer_start_repeating(fw89_app *app, unsigned ms, fw89_timer_callback fn, void *ctx) {
+	return start_timer(app, ms, true, fn, ctx);
+}
+
+void fw89_timer_stop(int t) {
 	(void)t;
 }
 

@@ -5,7 +5,7 @@
  * which calls again when it wants more.
  *
  * The roots: the bundle of assets/tls/cacert.pem (tls_roots.c, generated at the build) and the
- * roots fw89_tls_trust() added, parsed once into a chain the sessions share.
+ * roots fw89_tls_add_trusted_root() added, parsed once into a chain the sessions share.
  *
  * Random numbers: one generator for the whole phone, the legacy TLS code's and PSA's (TLS 1.3
  * runs its key schedule and key exchange through PSA, which asks mbedtls_psa_external_get_random):
@@ -13,6 +13,8 @@
  * the interrupt timings and the board's seed, os/nuttx/boards/pmb887x/src), with the clocks mixed
  * in.
  */
+#include <fw89/random.h>
+#include <fw89/system/tls.h>
 #include <errno.h>
 #include <fcntl.h>
 #include <pthread.h>
@@ -176,7 +178,7 @@ static int rng_bytes(void *ctx, unsigned char *out, size_t len) {
 	return ret;
 }
 
-int fw89_tls_random(uint8_t *buf, size_t len) {
+int fw89_random_fill(void *buf, size_t len) {
 	int ret;
 
 	if (!buf)
@@ -364,18 +366,18 @@ static int failed(struct fw89_tls *t, int ret) {
 	if (t->io.err) {
 		/* A socket failure before the handshake is over is the handshake's (the peer closed
 		   or reset it: a plain HTTP server there, a version it refuses). */
-		t->error = t->opened ? FW89_TLS_ERR_IO : FW89_TLS_ERR_HANDSHAKE;
+		t->error = t->opened ? FW89_TLS_ERROR_SOCKET : FW89_TLS_ERROR_HANDSHAKE;
 		t->err = -t->io.err;
 	} else if (memory_failed(ret)) {
-		t->error = FW89_TLS_ERR_MEMORY;
+		t->error = FW89_TLS_ERROR_MEMORY;
 		t->err = -ENOMEM;
 	} else if (!t->opened) {
 		/* Before the handshake is over: the peer's alert, a version it doesn't speak, a
 		   server that isn't TLS, a malformed message. */
-		t->error = FW89_TLS_ERR_HANDSHAKE;
+		t->error = FW89_TLS_ERROR_HANDSHAKE;
 		t->err = -EPROTO;
 	} else {
-		t->error = FW89_TLS_ERR_INTERNAL;
+		t->error = FW89_TLS_ERROR_INTERNAL;
 		t->err = -EPROTO;
 	}
 	return t->err;
@@ -383,15 +385,15 @@ static int failed(struct fw89_tls *t, int ret) {
 
 static enum fw89_tls_error certificate_error(uint32_t flags) {
 	if (flags & MBEDTLS_X509_BADCERT_NOT_TRUSTED)
-		return FW89_TLS_ERR_UNTRUSTED;
+		return FW89_TLS_ERROR_UNTRUSTED;
 	if (flags & (MBEDTLS_X509_BADCERT_EXPIRED | MBEDTLS_X509_BADCERT_FUTURE))
-		return FW89_TLS_ERR_EXPIRED;
+		return FW89_TLS_ERROR_EXPIRED;
 	if (flags & MBEDTLS_X509_BADCERT_CN_MISMATCH)
-		return FW89_TLS_ERR_HOSTNAME;
-	return FW89_TLS_ERR_CERT;
+		return FW89_TLS_ERROR_WRONG_HOST;
+	return FW89_TLS_ERROR_CERTIFICATE;
 }
 
-/* The verification's callback: the flags stay in the session for fw89_tls_error(). */
+/* The verification's callback: the flags stay in the session for fw89_tls_get_error(). */
 static int verified(void *ctx, mbedtls_x509_crt *crt, int depth, uint32_t *flags) {
 	struct fw89_tls *t = ctx;
 	(void)crt;
@@ -421,7 +423,7 @@ static void free_session(struct fw89_tls *t) {
 	free(t);
 }
 
-int fw89_tls_trust(const uint8_t *der, size_t len) {
+int fw89_tls_add_trusted_root(const uint8_t *der, size_t len) {
 	mbedtls_x509_crt crt;
 	int ret;
 
@@ -453,7 +455,7 @@ int fw89_tls_trust(const uint8_t *der, size_t len) {
 }
 
 /* The bundle and the trusted roots as one chain. Each of them is known to parse (tools/tls checks
-   the bundle, fw89_tls_trust the others), so a failure is memory, whatever the code: a chain
+   the bundle, fw89_tls_add_trusted_root the others), so a failure is memory, whatever the code: a chain
    without that root would refuse its sites. */
 static int parse_roots(struct roots *r) {
 	const uint8_t *p = fw89_tls_roots_der;
@@ -527,20 +529,19 @@ static const uint16_t groups[] = {
 	0,
 };
 
-fw89_tls *fw89_tls_new(const char *host) {
+int fw89_tls_create(const char *host, fw89_tls **out) {
 	struct fw89_tls *t;
 	size_t n = host ? strlen(host) : 0;
 	int ret;
 
-	if (!n || n >= sizeof(t->host)) {
-		errno = EINVAL;
-		return NULL;
-	}
+	if (!out)
+		return -EINVAL;
+	*out = NULL;
+	if (!n || n >= sizeof(t->host))
+		return -EINVAL;
 	t = calloc(1, sizeof(*t));
-	if (!t) {
-		errno = ENOMEM;
-		return NULL;
-	}
+	if (!t)
+		return -ENOMEM;
 	memcpy(t->host, host, n + 1);
 	t->io.fd = -1;
 	mbedtls_ssl_init(&t->ssl);
@@ -550,7 +551,7 @@ fw89_tls *fw89_tls_new(const char *host) {
 	pthread_mutex_unlock(&g_rng_lock);
 	if (ret) {
 		t->err = ret;
-		t->error = ret == -ENOENT ? FW89_TLS_ERR_INTERNAL : FW89_TLS_ERR_IO;
+		t->error = ret == -ENOENT ? FW89_TLS_ERROR_INTERNAL : FW89_TLS_ERROR_SOCKET;
 	} else {
 		ret = mbedtls_ssl_config_defaults(&t->conf, MBEDTLS_SSL_IS_CLIENT,
 		                                  MBEDTLS_SSL_TRANSPORT_STREAM,
@@ -568,7 +569,7 @@ fw89_tls *fw89_tls_new(const char *host) {
 			t->roots = roots_get();
 			pthread_mutex_unlock(&trusted_lock);
 			if (!t->roots) {
-				t->error = FW89_TLS_ERR_MEMORY;
+				t->error = FW89_TLS_ERROR_MEMORY;
 				t->err = ret = -ENOMEM;
 			}
 		}
@@ -584,11 +585,12 @@ fw89_tls *fw89_tls_new(const char *host) {
 			failed(t, ret);
 	}
 	if (t->err) {
-		errno = -t->err;
+		ret = t->err;
 		free_session(t);
-		return NULL;
+		return ret;
 	}
-	return t;
+	*out = t;
+	return 0;
 }
 
 #ifdef FW89_DIAGNOSTICS
@@ -627,7 +629,7 @@ static int handshake(struct fw89_tls *t) {
 #define handshake(t) mbedtls_ssl_handshake(&(t)->ssl)
 #endif
 
-int fw89_tls_open(fw89_tls *t, int fd) {
+int fw89_tls_handshake(fw89_tls *t, int fd) {
 	int ret;
 
 	if (t->err)
@@ -639,7 +641,7 @@ int fw89_tls_open(fw89_tls *t, int fd) {
 		return ret ? failed(t, ret) : 0;
 	}
 	if (!clock_set()) {
-		t->error = FW89_TLS_ERR_CLOCK;
+		t->error = FW89_TLS_ERROR_CLOCK_NOT_SET;
 		t->err = -EPROTO;
 		return t->err;
 	}
@@ -697,7 +699,7 @@ int fw89_tls_write(fw89_tls *t, const void *buf, size_t len) {
 	return failed(t, ret);
 }
 
-void fw89_tls_close(fw89_tls *t) {
+void fw89_tls_destroy(fw89_tls *t) {
 	if (!t)
 		return;
 	if (t->opened && !t->err) {
@@ -707,26 +709,26 @@ void fw89_tls_close(fw89_tls *t) {
 	free_session(t);
 }
 
-enum fw89_tls_error fw89_tls_error(const fw89_tls *t) {
+enum fw89_tls_error fw89_tls_get_error(const fw89_tls *t) {
 	return t->error;
 }
 
-uint32_t fw89_tls_received(const fw89_tls *t) {
+uint32_t fw89_tls_received_bytes(const fw89_tls *t) {
 	return t->io.received;
 }
 
-void fw89_tls_error_text(const fw89_tls *t, char *buf, size_t len) {
+void fw89_tls_get_error_text(const fw89_tls *t, char *buf, size_t len) {
 	static const char *const names[] = {
-		[FW89_TLS_OK] = "",
-		[FW89_TLS_ERR_HANDSHAKE] = "handshake failed",
-		[FW89_TLS_ERR_UNTRUSTED] = "untrusted certificate",
-		[FW89_TLS_ERR_EXPIRED] = "certificate expired or not yet valid",
-		[FW89_TLS_ERR_HOSTNAME] = "certificate is for another host",
-		[FW89_TLS_ERR_CERT] = "certificate refused",
-		[FW89_TLS_ERR_CLOCK] = "clock not set",
-		[FW89_TLS_ERR_IO] = "socket error",
-		[FW89_TLS_ERR_MEMORY] = "out of memory",
-		[FW89_TLS_ERR_INTERNAL] = "TLS library error",
+		[FW89_TLS_ERROR_NONE] = "",
+		[FW89_TLS_ERROR_HANDSHAKE] = "handshake failed",
+		[FW89_TLS_ERROR_UNTRUSTED] = "untrusted certificate",
+		[FW89_TLS_ERROR_EXPIRED] = "certificate expired or not yet valid",
+		[FW89_TLS_ERROR_WRONG_HOST] = "certificate is for another host",
+		[FW89_TLS_ERROR_CERTIFICATE] = "certificate refused",
+		[FW89_TLS_ERROR_CLOCK_NOT_SET] = "clock not set",
+		[FW89_TLS_ERROR_SOCKET] = "socket error",
+		[FW89_TLS_ERROR_MEMORY] = "out of memory",
+		[FW89_TLS_ERROR_INTERNAL] = "TLS library error",
 	};
 	char flags[256];
 	size_t n;

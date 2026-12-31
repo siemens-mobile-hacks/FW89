@@ -9,6 +9,7 @@
  * The file: struct wall_head, then the screen's pixels, RGB565 little endian. It is replaced
  * through lib/safefile (D28); a file of another size or with a wrong checksum is ignored.
  */
+#include <fw89/system/app.h>
 #include <errno.h>
 #include <fcntl.h>
 #include <stdio.h>

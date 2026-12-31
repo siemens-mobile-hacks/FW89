@@ -8,6 +8,9 @@
  *
  *   test_pictures_app WORKDIR
  */
+#include <fw89/system/picture.h>
+#include <fw89/system/ui.h>
+#include <fw89/clock.h>
 #include "sdk_stand_in_files.h"
 
 #include <fcntl.h>
@@ -31,53 +34,53 @@ bool fw89_picture_name(const char *name) {
 	const char *dot = strrchr(name, '.');
 	return dot && !strcmp(dot, ".png");
 }
-int fw89_picture_probe(const char *path, struct fw89_picture_info *info) {
+int fw89_picture_get_info(const char *path, struct fw89_picture_info *info) {
 	int c = first_byte(path);
-	*info = (struct fw89_picture_info){.format = FW89_PICTURE_PNG, .frames = 1, .w = 4, .h = 4};
+	*info = (struct fw89_picture_info){.format = FW89_PICTURE_PNG, .frame_count = 1, .width = 4, .height = 4};
 	if (c == 'G') {
-		info->flags = FW89_PICTURE_ANIMATED;
-		info->frames = 2;
+		info->animated = true;
+		info->frame_count = 2;
 	} else if (c == 'L') {
-		info->w = 1200;
-		info->h = 2000;
+		info->width = 1200;
+		info->height = 2000;
 	}
 	return c < 0 ? -ENOENT : 0;
 }
 int fw89_picture_open(
-        const char *path, const struct fw89_picture_opts *o, struct fw89_picture **out) {
+        const char *path, const struct fw89_picture_options *o, struct fw89_picture **out) {
 	(void)o;
 	int c = first_byte(path);
 	if (c < 0)
 		return -ENOENT;
 	struct fw89_picture *p = calloc(1, sizeof(*p));
-	if (!p || !(p->px = malloc(16 * sizeof(*p->px))))
+	if (!p || !(p->pixels = malloc(16 * sizeof(*p->pixels))))
 		abort();
-	fw89_picture_probe(path, &p->info);
-	p->w = p->h = 4;
+	fw89_picture_get_info(path, &p->info);
+	p->width = p->height = 4;
 	for (unsigned i = 0; i < 16; i++)
-		p->px[i] = (uint16_t)c;
+		p->pixels[i] = (uint16_t)c;
 	atomic_fetch_add(&decodes, 1);
 	atomic_fetch_add(&open_now, 1);
 	*out = p;
 	return 0;
 }
-int fw89_picture_next(struct fw89_picture *p) {
-	p->px[0]++;
-	return p->info.frames > 1 ? 0 : -ENOENT;
+int fw89_picture_load_next_frame(struct fw89_picture *p) {
+	p->pixels[0]++;
+	return p->info.frame_count > 1 ? 0 : -ENOENT;
 }
 void fw89_picture_close(struct fw89_picture *p) {
-	free(p->px);
+	free(p->pixels);
 	free(p);
 	atomic_fetch_sub(&open_now, 1);
 }
-const char *fw89_picture_format_name(int format) {
+const char *fw89_picture_format_name(enum fw89_picture_format format) {
 	(void)format;
 	return "PNG";
 }
-void fw89_progress_close(fw89_screen *s) {
+void fw89_progress_dialog_close(fw89_screen *s) {
 	(void)s;
 }
-void fw89_progress_show(fw89_screen *s, uint16_t icon, const char *title,
+void fw89_progress_dialog_show(fw89_screen *s, uint16_t icon, const char *title,
         void (*cancelled_fn)(fw89_screen *s)) {
 	(void)s;
 	(void)icon;
@@ -92,17 +95,17 @@ void fw89_progress_update(fw89_screen *s, const char *item, const char *counts, 
 	(void)percent;
 	(void)bytes;
 }
-int fw89_local_time(uint32_t when, struct fw89_datetime *t) {
+int fw89_local_time_from_unix(uint32_t when, struct fw89_date_time *t) {
 	(void)when;
-	*t = (struct fw89_datetime){.year = 1970, .mon = 1, .mday = 1};
+	*t = (struct fw89_date_time){.year = 1970, .month = 1, .day = 1};
 	return 0;
 }
-int fw89_sys_get(int id, int32_t *value) {
+int fw89_system_setting_get(enum fw89_system_setting id, int32_t *value) {
 	(void)id;
 	*value = 0;
 	return 0;
 }
-void fw89_title_pill(fw89_screen *s, const char *pill) {
+void fw89_screen_set_title_badge(fw89_screen *s, const char *pill) {
 	(void)s;
 	(void)pill;
 }
@@ -218,9 +221,9 @@ static void test_turn(void) {
 	zoom_toggle(v);
 	CHECK(zoomed(v));
 	int cy = v->cy;
-	CHECK(view_key(v->s, &(struct fw89_key){.type = FW89_KEY_PRESS, .role = FW89_ROLE_UP}));
+	CHECK(view_key(v->s, &(struct fw89_key){.type = FW89_KEY_PRESS, .role = FW89_KEY_ROLE_UP}));
 	CHECK(v->cy < cy);
-	CHECK(view_key(v->s, &(struct fw89_key){.type = FW89_KEY_REPEAT, .role = FW89_ROLE_DOWN}));
+	CHECK(view_key(v->s, &(struct fw89_key){.type = FW89_KEY_REPEAT, .role = FW89_KEY_ROLE_DOWN}));
 	CHECK(v->cy == cy);
 	pan(v, 2, 0);
 	pan(v, 0, -3);
@@ -246,11 +249,11 @@ static void test_list(void) {
 	CHECK(shown() == 'c' && v->n == 3 && v->at == 1 && !strcmp(v->path, file("c.png")));
 	step(v, 1);
 	CHECK(shown() == 'a' && v->at == 2);
-	CHECK(view_key(v->s, &(struct fw89_key){.type = FW89_KEY_PRESS, .role = FW89_ROLE_DOWN}));
+	CHECK(view_key(v->s, &(struct fw89_key){.type = FW89_KEY_PRESS, .role = FW89_KEY_ROLE_DOWN}));
 	CHECK(shown() == 'b' && v->at == 0);
-	CHECK(view_key(v->s, &(struct fw89_key){.type = FW89_KEY_REPEAT, .role = FW89_ROLE_DOWN}));
+	CHECK(view_key(v->s, &(struct fw89_key){.type = FW89_KEY_REPEAT, .role = FW89_KEY_ROLE_DOWN}));
 	CHECK(v->at == 0);
-	CHECK(view_key(v->s, &(struct fw89_key){.type = FW89_KEY_PRESS, .role = FW89_ROLE_UP}));
+	CHECK(view_key(v->s, &(struct fw89_key){.type = FW89_KEY_PRESS, .role = FW89_KEY_ROLE_UP}));
 	CHECK(shown() == 'a' && v->at == 2);
 	fw89_app_pictures.open(&the_app, "list:3\n/a\n/b");
 	CHECK(!strcmp(last_error, "gallery.open_failed"));

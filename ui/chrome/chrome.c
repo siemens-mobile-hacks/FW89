@@ -7,7 +7,7 @@
 #include <string.h>
 
 #include <fw89/bus.h>
-#include <fw89/bluetooth.h>
+#include <fw89/system/bluetooth.h>
 #include <fw89/settings.h>
 #include <platform/cpu.h>
 
@@ -16,7 +16,7 @@
 
 /* The battery (doc/ui/README.md, "Status bar"): a pack's picture for the level, or FW89's own drawn on the
  * pixel grid, filled in proportion to the charge, with a bolt beside it while it charges. With the
- * percentage in it (FW89_SYS_BATTERY_PERCENT) it is always FW89's own: larger, and the fill is soft, so that
+ * percentage in it (FW89_SYSTEM_SETTING_BATTERY_PERCENT) it is always FW89's own: larger, and the fill is soft, so that
  * the digits stand out from the filled and from the empty part. */
 
 #define BATTERY_LOW_PCT 20 /* in the critical colour up to here */
@@ -393,13 +393,13 @@ static unsigned bt_icon;
    changes only from the UI (Settings), which is awake then. */
 static uint32_t bluetooth_tick(void) {
 	static uint32_t last;
-	static struct fw89_bluetooth_status bt;
+	static struct fw89_bluetooth_radio_status bt;
 	if (UI_SHELL_ONLY || ui_power.dark)
 		return UI_TICK_NONE;
 	if (ui_ms() - last < 500)
 		return bt.state == FW89_BT_OFF ? UI_TICK_NONE : 500u - (ui_ms() - last);
 	last = ui_ms();
-	fw89_bluetooth_status(&bt);
+	fw89_bluetooth_get_radio_status(&bt);
 	unsigned icon = bt.state == FW89_BT_READY || bt.state == FW89_BT_SCANNING
 	                        ? 1u + (bt.link == FW89_BT_CONNECTED) : 0;
 	if (icon != bt_icon) {
@@ -534,19 +534,19 @@ void ui_statusbar_update(lv_obj_t *bar) {
 		int32_t room = UI_SCREEN_W - 2 * UI_PAD - (used - name_w) -
 		               (int32_t)(lv_obj_get_child_count(bar) - (label != NULL)) * UI_SPACE_XS;
 		unsigned percent =
-		        ui_status.battery != FW89_BATTERY_UNKNOWN ? ui_status.battery_percent : FW89_PERCENT_OFF;
+		        ui_status.battery != FW89_BATTERY_UNKNOWN ? ui_status.battery_percent : FW89_BATTERY_PERCENT_HIDDEN;
 		bool with_bolt = ui_status.charging;
 		snprintf(buf, sizeof(buf), "%u%%", ui_status.battery);
 		int32_t text = text_w(UI_T_CAPTION_STRONG, buf);
-		if (percent == FW89_PERCENT_BESIDE && room < text + UI_SPACE_XS + battery_width(false, with_bolt))
-			percent = FW89_PERCENT_INSIDE;
-		if (percent == FW89_PERCENT_BESIDE) {
+		if (percent == FW89_BATTERY_PERCENT_BESIDE_ICON && room < text + UI_SPACE_XS + battery_width(false, with_bolt))
+			percent = FW89_BATTERY_PERCENT_INSIDE_ICON;
+		if (percent == FW89_BATTERY_PERCENT_BESIDE_ICON) {
 			ui_label(bar, UI_T_CAPTION_STRONG, UI_C_STATUSBAR_FOREGROUND, buf);
 			used += text;
 			room -= text + UI_SPACE_XS;
 		}
 		/* A bar too full for all of it does without the bolt (the battery is green) and AM or PM. */
-		bool numbered = percent == FW89_PERCENT_INSIDE;
+		bool numbered = percent == FW89_BATTERY_PERCENT_INSIDE_ICON;
 		with_bolt = with_bolt && room >= battery_width(numbered, true);
 		if (clock && !ui_status.h24 && room < battery_width(numbered, with_bolt)) {
 			ui_clock_text(buf, sizeof(buf));

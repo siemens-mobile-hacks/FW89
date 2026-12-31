@@ -1,4 +1,5 @@
 /* SPDX-License-Identifier: MIT */
+#include <fw89/system/audio.h>
 #include "wav.h"
 
 #include <errno.h>

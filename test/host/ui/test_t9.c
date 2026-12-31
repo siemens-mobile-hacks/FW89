@@ -1,4 +1,5 @@
 /* SPDX-License-Identifier: MIT */
+#include <fw89/system/t9.h>
 #include <assert.h>
 #include <errno.h>
 #include <string.h>
@@ -14,8 +15,8 @@
 
 static int32_t learning = 1;
 
-int fw89_sys_get(int id, int32_t *value) {
-	assert(id == FW89_SYS_T9_LEARN);
+int fw89_system_setting_get(enum fw89_system_setting id, int32_t *value) {
+	assert(id == FW89_SYSTEM_SETTING_T9_LEARNING);
 	*value = learning;
 	return 0;
 }
@@ -205,7 +206,7 @@ static void words(void) {
 	begin("");
 	w.learn = true;
 	type("4663014663");
-	assert(fw89_t9_word(0, learned, sizeof(learned)) && !strcmp(learned, "good"));
+	assert(fw89_t9_dictionary_get_word(0, learned, sizeof(learned)) && !strcmp(learned, "good"));
 	w.learn = false;
 	assert(!fw89_t9_delete(NULL));
 
@@ -231,7 +232,7 @@ int main(void) {
 		first("4663", false, "good");
 		/* It is set aside once, and words are learned again. */
 		assert(!access("t9-test/t9-v1.damaged", F_OK) && access("t9-test/t9-v1", F_OK));
-		assert(!fw89_t9_add("afresh") && !access("t9-test/t9-v1", F_OK));
+		assert(!fw89_t9_dictionary_add_word("afresh") && !access("t9-test/t9-v1", F_OK));
 		assert(!fw89_t9_delete(NULL));
 		first("4663", false, "good");
 		assert(c.exact >= 2 && !strcmp(c.word[1], "home"));
@@ -244,10 +245,10 @@ int main(void) {
 		assert(!c.count);
 		t9_lookup("2222222222222222222222222", false, &c);
 		assert(!c.count);
-		assert(fw89_t9_add("mixedЯ") == -EINVAL);
-		assert(fw89_t9_add("a") == -EINVAL);
-		assert(fw89_t9_add("12345") == -EINVAL);
-		assert(!fw89_t9_add("Ёжебрат"));
+		assert(fw89_t9_dictionary_add_word("mixedЯ") == -EINVAL);
+		assert(fw89_t9_dictionary_add_word("a") == -EINVAL);
+		assert(fw89_t9_dictionary_add_word("12345") == -EINVAL);
+		assert(!fw89_t9_dictionary_add_word("Ёжебрат"));
 		t9_learn("привет", "ёжебрат");
 		t9_learn("hello", "there");
 		t9_learn("hello", "friend");
@@ -268,37 +269,37 @@ int main(void) {
 	assert(c.count && !strcmp(c.word[0], "дела"));
 	t9_next("hello", false, &c);
 	assert(c.count >= 2 && !strcmp(c.word[0], "there") && !strcmp(c.word[1], "friend"));
-	assert(!fw89_t9_add("good") && !fw89_t9_add("home"));
+	assert(!fw89_t9_dictionary_add_word("good") && !fw89_t9_dictionary_add_word("home"));
 	first("4663", false, "home");
 	t9_learn("", "good");
 	first("4663", false, "good");
 	assert(!fw89_t9_delete(NULL));
 	char word[T9_BYTES];
-	assert(!fw89_t9_word(0, word, sizeof(word)));
+	assert(!fw89_t9_dictionary_get_word(0, word, sizeof(word)));
 	t9_next("hello", false, &c);
 	assert(c.count && !strcmp(c.word[0], "how"));
 
 	/* A saved contact's name. */
 	learning = 0;
-	fw89_t9_learn_name("Zoltan");
-	assert(!fw89_t9_word(0, word, sizeof(word)));
+	fw89_t9_dictionary_learn_name("Zoltan");
+	assert(!fw89_t9_dictionary_get_word(0, word, sizeof(word)));
 	learning = 1;
-	fw89_t9_learn_name("Dr. Xavier O'Brien-Müller Кузьма 7up ");
+	fw89_t9_dictionary_learn_name("Dr. Xavier O'Brien-Müller Кузьма 7up ");
 	static const char *const learned[] = {"кузьма", "brien", "xavier", "dr"};
 	for (unsigned i = 0; i < 4; i++)
-		assert(fw89_t9_word(i, word, sizeof(word)) && !strcmp(word, learned[i]));
-	assert(!fw89_t9_word(4, word, sizeof(word)));
+		assert(fw89_t9_dictionary_get_word(i, word, sizeof(word)) && !strcmp(word, learned[i]));
+	assert(!fw89_t9_dictionary_get_word(4, word, sizeof(word)));
 	first("928437", false, "xavier");
 	assert(!fw89_t9_delete(NULL));
 
-	assert(!fw89_t9_add("goodbye"));
+	assert(!fw89_t9_dictionary_add_word("goodbye"));
 	first("4663", false, "good");
 	for (int i = 0; i < 150; i++) {
 		char generated[] = {'z', 'a' + i / 26, 'a' + i % 26, 0};
 		t9_learn("", generated);
 	}
-	assert(fw89_t9_word(127, word, sizeof(word)) && !strcmp(word, "goodbye"));
-	assert(!fw89_t9_word(128, word, sizeof(word)));
+	assert(fw89_t9_dictionary_get_word(127, word, sizeof(word)) && !strcmp(word, "goodbye"));
+	assert(!fw89_t9_dictionary_get_word(128, word, sizeof(word)));
 	assert(!fw89_t9_delete(NULL));
 
 	words();

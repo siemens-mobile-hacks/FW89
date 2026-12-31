@@ -5,6 +5,8 @@
  *
  *   test_calendar_app WORKDIR
  */
+#include <fw89/system/reminder.h>
+#include <fw89/clock.h>
 #include "sdk_stand_in_edit.h"
 
 static int reads_until_error = -1;
@@ -23,55 +25,55 @@ static ssize_t calendar_read(int fd, void *buf, size_t size) {
 #include "calendar.c"
 #undef read
 
-void fw89_now(struct fw89_datetime *t) {
-	*t = (struct fw89_datetime){.year = 2026, .mon = 12, .mday = 22};
+void fw89_clock_get(struct fw89_date_time *t) {
+	*t = (struct fw89_date_time){.year = 2026, .month = 12, .day = 22};
 }
 
-int fw89_sys_get(int key, int32_t *value) {
+int fw89_system_setting_get(enum fw89_system_setting key, int32_t *value) {
 	(void)key;
 	*value = 1;
 	return 0;
 }
 
-int fw89_ui_size(int size) {
+int fw89_theme_size(enum fw89_size size) {
 	(void)size;
 	return 240;
 }
 
-fw89_el fw89_panel(fw89_screen *s, int gap) {
+fw89_element fw89_screen_set_panel(fw89_screen *s, enum fw89_gap gap) {
 	(void)s, (void)gap;
 	return 0;
 }
 
-fw89_el fw89_el_box(fw89_screen *s, fw89_el parent, unsigned flags, int gap) {
+fw89_element fw89_panel_add_box(fw89_screen *s, fw89_element parent, uint32_t flags, enum fw89_gap gap) {
 	(void)s, (void)parent, (void)flags, (void)gap;
 	return 0;
 }
 
-fw89_el fw89_el_text(
-        fw89_screen *s, fw89_el parent, unsigned flags, int style, int color, const char *text) {
+fw89_element fw89_panel_add_text(
+        fw89_screen *s, fw89_element parent, uint32_t flags, enum fw89_text_style style, enum fw89_color color, const char *text) {
 	(void)s, (void)parent, (void)flags, (void)style, (void)color, (void)text;
 	return 0;
 }
 
-void fw89_el_set_text(fw89_screen *s, fw89_el el, const char *text) {
+void fw89_element_set_text(fw89_screen *s, fw89_element el, const char *text) {
 	(void)s, (void)el, (void)text;
 }
 
-void fw89_el_set_color(fw89_screen *s, fw89_el el, int color) {
+void fw89_element_set_color(fw89_screen *s, fw89_element el, enum fw89_color color) {
 	(void)s, (void)el, (void)color;
 }
 
 static struct fw89_reminder reminders[LIMIT];
 static unsigned reminders_n;
 
-int fw89_reminders_set(const struct fw89_reminder *list, unsigned n) {
+int fw89_reminder_replace_all(const struct fw89_reminder *list, unsigned n) {
 	memcpy(reminders, list, n * sizeof(*list));
 	reminders_n = n;
 	return 0;
 }
 
-int fw89_contact_born(unsigned month, unsigned d, uint32_t *ids, unsigned max) {
+int fw89_contact_search_by_birthday(unsigned month, unsigned d, uint32_t *ids, unsigned max) {
 	static const struct {
 		unsigned month, day;
 		uint32_t id;
@@ -249,20 +251,20 @@ int main(int argc, char **argv) {
 	CHECK(create(&the_app) == 0);
 	edit(the_app.top, 0);
 	change(the_app.top, 0);
-	CHECK(editor_count && editor_count("\u0416\u0416", &used, &limit) == 0);
+	CHECK(editor_count && editor_count("\u0416\u0416", &used, &limit, NULL) == 0);
 	CHECK(used == 4 && limit == sizeof(draft.title) - 1);
 	char title[sizeof(draft.title) + 1];
 	memset(title, 'x', sizeof(title));
 	title[sizeof(title) - 1] = 0;
-	CHECK(editor_count(title, &used, &limit) == -E2BIG && !editor_save(title));
+	CHECK(editor_count(title, &used, &limit, NULL) == -E2BIG && !editor_save(title));
 	title[limit] = 0;
-	CHECK(editor_count(title, &used, &limit) == 0 && editor_save(title));
+	CHECK(editor_count(title, &used, &limit, NULL) == 0 && editor_save(title));
 	while (the_app.top)
 		fw89_screen_pop(the_app.top);
 
 	/* "Back" asks before it drops a change; without one, or with the old text typed again, it doesn't. */
-	const struct fw89_key back = {.type = FW89_KEY_PRESS, .role = FW89_ROLE_SOFT_RIGHT};
-	const struct fw89_key held_end = {.type = FW89_KEY_PRESS, .role = FW89_ROLE_END};
+	const struct fw89_key back = {.type = FW89_KEY_PRESS, .role = FW89_KEY_ROLE_SOFT_RIGHT};
+	const struct fw89_key held_end = {.type = FW89_KEY_PRESS, .role = FW89_KEY_ROLE_END};
 	write_all(file, ev, 3 * sizeof(*ev));
 	CHECK(create(&the_app) == 0 && count == 3);
 	edit(the_app.top, 0);

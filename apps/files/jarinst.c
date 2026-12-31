@@ -231,7 +231,7 @@ static bool folder_in(const char *dir, const char *name, char *out, size_t len) 
 	struct dirent *e;
 	bool there = false;
 	while (d && !there && (e = readdir(d)) != NULL)
-		if (fw89_same_name(e->d_name, name))
+		if (fw89_name_equals(e->d_name, name))
 			there = (size_t)snprintf(out, len, "%s/%s", dir, e->d_name) < len;
 	if (d)
 		closedir(d);

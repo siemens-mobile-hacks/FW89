@@ -6,6 +6,10 @@
  * A PIN2 goes to the SIM only as the user typed it, once. Fixed dialling is tried without one first:
  * the SIM remembers a right one until its reset, and asking without it costs no try.
  */
+#include <fw89/system/app.h>
+#include <fw89/system/bus.h>
+#include <fw89/system/ui.h>
+#include <fw89/system/sim.h>
 #include <errno.h>
 #include <stdio.h>
 #include <string.h>
@@ -19,7 +23,7 @@
 
 static fw89_app *app;
 static fw89_screen *codes, *fixed; /* while they are open */
-static fw89_timer *late;
+static int late;
 
 static struct {
 	bool waiting;
@@ -39,9 +43,9 @@ static struct {
 
 static void refresh(void) {
 	if (codes)
-		fw89_list_refresh(codes);
+		fw89_list_refresh_visible_rows(codes);
 	if (fixed)
-		fw89_list_refresh(fixed);
+		fw89_list_refresh_visible_rows(fixed);
 }
 
 static void forget_codes(void) {
@@ -51,23 +55,23 @@ static void forget_codes(void) {
 
 static void too_late(void *ctx) {
 	(void)ctx;
-	late = NULL;
+	late = 0;
 	code_op = -1;
 	fdn.waiting = false;
-	fw89_error(fw89_tr("ui.pin_failed"));
+	fw89_error_show(fw89_tr("ui.pin_failed"));
 	refresh();
 }
 
 static void answered(void) {
 	fw89_timer_stop(late);
-	late = NULL;
+	late = 0;
 	code_op = -1;
 	fdn.waiting = false;
 }
 
 static void wait_for_sim(void) {
 	fw89_timer_stop(late);
-	late = fw89_timer_start(app, WAIT_MS, false, too_late, NULL);
+	late = fw89_timer_start_once(app, WAIT_MS, too_late, NULL);
 }
 
 static bool busy(void) {
@@ -98,7 +102,7 @@ static const char *common_refusal(int err) {
 
 static void tell(const char *one, const char *many, unsigned tries) {
 	char buf[200];
-	fw89_error(tries ? fw89_trn(many, (int)tries, buf, sizeof(buf)) : fw89_tr(one));
+	fw89_error_show(tries ? fw89_trn(many, (int)tries, buf, sizeof(buf)) : fw89_tr(one));
 }
 
 /* --- Typing codes --------------------------------------------------------------------------- */
@@ -108,9 +112,9 @@ static bool good(const char *text, size_t min) {
 	return n >= min && n <= CODE_MAX && strspn(text, "0123456789") == n;
 }
 
-static void ask_push(const char *title, bool (*done)(fw89_screen *, const char *, const char **)) {
-	struct fw89_editor_def def = {
-	        .title = fw89_tr(title), .max = CODE_MAX, .done = done, .digits = true};
+static void ask_push(const char *title, bool (*done)(fw89_screen *, const char *, const char **, void *)) {
+	struct fw89_editor_definition def = {
+	        .title = fw89_tr(title), .max_characters = CODE_MAX, .done = done, .start_with_digits = true};
 	fw89_secret_push(app, &def, NULL);
 }
 
@@ -139,7 +143,8 @@ static const char *code_refusal(int op, int err) {
 	}
 }
 
-static bool code_typed(fw89_screen *s, const char *text, const char **why) {
+static bool code_typed(fw89_screen *s, const char *text, const char **why, void *context) {
+	(void)context;
 	static const char *const next[] = {"ui.puk_new_title", "phone.pin2_new", "phone.pin2_new"};
 	static const char *const again[] = {
 	        "ui.puk_repeat_title", "phone.pin2_repeat", "phone.pin2_repeat"};
@@ -168,18 +173,18 @@ static bool code_typed(fw89_screen *s, const char *text, const char **why) {
 		ask_push(ask.step == 1 ? next[ask.op] : again[ask.op], code_typed);
 		return true; /* not the top any more: it stays for Back */
 	}
-	int err = fw89_telephony_sim_code(
+	int err = fw89_sim_change_code(
 	        (enum fw89_sim_code)ask.op, ask.now, only_asks(ask.op) ? NULL : ask.next);
 	forget_codes();
 	if (err) {
-		fw89_error(fw89_tr(code_refusal(ask.op, err)));
+		fw89_error_show(fw89_tr(code_refusal(ask.op, err)));
 	} else {
 		code_op = ask.op;
 		wait_for_sim();
-		fw89_toast(fw89_tr("ui.pin_checking"), FW89_ICON_SIM_CARD);
+		fw89_toast_show(fw89_tr("ui.pin_checking"), FW89_ICON_SIM_CARD);
 	}
 	if (ask.step)
-		fw89_timer_start(app, 1, false, close_prompts, NULL);
+		fw89_timer_start_once(app, 1, close_prompts, NULL);
 	return true;
 }
 
@@ -198,7 +203,7 @@ static void ask_code(int op) {
 enum { C_ASK, C_PIN, C_PIN2, C_PUK2, C_COUNT };
 
 static int lock_state(struct fw89_sim_lock *l) {
-	int err = fw89_telephony_sim_lock(l);
+	int err = fw89_sim_get_lock_state(l);
 	struct fw89_status st;
 	fw89_status_get(&st);
 	return err ? err : st.registration == FW89_REG_PIN_REQUIRED ? -EBUSY : 0;
@@ -216,44 +221,44 @@ static void codes_row(fw89_screen *s, unsigned i, struct fw89_row *r) {
 	static char sub[C_COUNT][48];
 	struct fw89_sim_lock l;
 	(void)s;
-	if (fw89_telephony_sim_lock(&l))
+	if (fw89_sim_get_lock_state(&l))
 		l = (struct fw89_sim_lock){-1, -1, -1, -1, -1, -1};
 	r->label = fw89_tr(labels[i]);
 	if (i == C_ASK) {
 		r->kind = FW89_ROW_SINGLE;
-		r->tail = FW89_TAIL_TOGGLE;
+		r->tail = FW89_ROW_TAIL_TOGGLE;
 		r->on = l.pin_on == 1;
 		return;
 	}
 	if (i == C_PIN && l.pin_on == 0) {
 		r->kind = FW89_ROW_DOUBLE;
-		r->sub = fw89_tr("phone.pin_off");
-		r->flags = FW89_ROW_DIM;
+		r->second_line = fw89_tr("phone.pin_off");
+		r->dimmed = true;
 		return;
 	}
-	r->sub = tries_text(i == C_PIN ? l.pin_tries : i == C_PIN2 ? l.pin2_tries : l.puk2_tries,
+	r->second_line = tries_text(i == C_PIN ? l.pin_tries : i == C_PIN2 ? l.pin2_tries : l.puk2_tries,
 	        sub[i], sizeof(sub[i]));
-	r->kind = r->sub ? FW89_ROW_DOUBLE : FW89_ROW_SINGLE;
+	r->kind = r->second_line ? FW89_ROW_DOUBLE : FW89_ROW_SINGLE;
 }
 
 static void message(fw89_screen *s, const char *key) {
 	fw89_textview(s, fw89_tr(key));
-	fw89_softkeys(s, NULL, FW89_ICON_NONE, fw89_tr("ui.back"));
+	fw89_screen_set_softkeys(s, NULL, FW89_ICON_NONE, fw89_tr("ui.back"));
 }
 
 static void codes_build(fw89_screen *s) {
 	struct fw89_sim_lock l;
 	int err = lock_state(&l);
 	codes = NULL;
-	fw89_title(s, fw89_tr("phone.codes"));
+	fw89_screen_set_title(s, fw89_tr("phone.codes"));
 	if (err) {
 		message(s, common_refusal(err));
 		return;
 	}
 	codes = s;
-	fw89_list(s, C_COUNT, -1, codes_row, 0);
-	fw89_list_digits(s, true);
-	fw89_softkeys(s, NULL, FW89_ICON_CHECK, fw89_tr("ui.back"));
+	fw89_screen_set_list(s, C_COUNT, FW89_ROW_MIXED, codes_row, 0);
+	fw89_list_enable_digit_shortcuts(s);
+	fw89_screen_set_softkeys(s, NULL, FW89_ICON_CHECK, fw89_tr("ui.back"));
 }
 
 static void codes_activate(fw89_screen *s, unsigned row) {
@@ -263,19 +268,19 @@ static void codes_activate(fw89_screen *s, unsigned row) {
 	if (!err && busy())
 		err = -EBUSY;
 	if (err) {
-		fw89_error(fw89_tr(common_refusal(err)));
+		fw89_error_show(fw89_tr(common_refusal(err)));
 	} else if (row == C_ASK && l.pin_on < 0) {
-		fw89_error(fw89_tr("phone.reading"));
+		fw89_error_show(fw89_tr("phone.reading"));
 	} else if (row == C_ASK) {
 		ask_code(l.pin_on ? FW89_SIM_PIN_OFF : FW89_SIM_PIN_ON);
 	} else if (row == C_PIN && l.pin_on == 0) {
-		fw89_error(fw89_tr("ui.simcode_pin_off"));
+		fw89_error_show(fw89_tr("ui.simcode_pin_off"));
 	} else if (row == C_PIN2 && l.pin2_tries == 0) {
-		fw89_error(fw89_tr("phone.pin2_blocked"));
+		fw89_error_show(fw89_tr("phone.pin2_blocked"));
 	} else if (row == C_PUK2 && l.puk2_tries == 0) {
-		fw89_error(fw89_tr("ui.simcode_puk2_blocked"));
+		fw89_error_show(fw89_tr("ui.simcode_puk2_blocked"));
 	} else if (row == C_PUK2 && l.pin2_tries > 0) {
-		fw89_error(fw89_tr("phone.pin2_not_blocked"));
+		fw89_error_show(fw89_tr("phone.pin2_not_blocked"));
 	} else {
 		ask_code(row == C_PIN ? FW89_SIM_CHANGE_PIN :
 		         row == C_PIN2 ? FW89_SIM_CHANGE_PIN2 : FW89_SIM_UNBLOCK_PIN2);
@@ -287,8 +292,8 @@ static void codes_destroy(fw89_screen *s) {
 	codes = NULL;
 }
 
-static const struct fw89_screen_def codes_def = {.id = "sim-codes", .build = codes_build,
-        .activate = codes_activate, .destroy = codes_destroy};
+static const struct fw89_screen_definition codes_def = {.id = "sim-codes", .build = codes_build,
+        .row_chosen = codes_activate, .destroy = codes_destroy};
 
 /* --- Fixed dialling ------------------------------------------------------------------------- */
 
@@ -300,15 +305,15 @@ static char row_name[FW89_FDN_NAME], row_number[FW89_FDN_NUMBER];
 
 static bool fdn_on(void) {
 	struct fw89_sim_lock l;
-	return !fw89_telephony_sim_lock(&l) && l.fdn == 1;
+	return !fw89_sim_get_lock_state(&l) && l.fdn == 1;
 }
 
 /* 0, or why there is no list. */
 static int read_places(void) {
-	int n = fw89_fdn_count();
+	int n = fw89_sim_fixed_dialing_count();
 	n_places = free_place = 0;
 	for (int i = 1; i <= n && n_places < sizeof(places); i++) {
-		if (fw89_fdn_get((unsigned)i, row_name, row_number) < 0)
+		if (fw89_sim_fixed_dialing_get_entry((unsigned)i, row_name, row_number) < 0)
 			continue;
 		if (row_number[0] || row_name[0])
 			places[n_places++] = (uint8_t)i;
@@ -320,7 +325,8 @@ static int read_places(void) {
 
 static void send_fdn(const char *pin2);
 
-static bool pin2_typed(fw89_screen *s, const char *text, const char **why) {
+static bool pin2_typed(fw89_screen *s, const char *text, const char **why, void *context) {
+	(void)context;
 	(void)s;
 	if (!good(text, 4)) {
 		*why = fw89_tr("phone.code_short");
@@ -348,8 +354,8 @@ static const char *fdn_refusal(int err) {
 }
 
 static int fdn_request(const char *pin2) {
-	int err = fdn.switches ? fw89_fdn_switch(fdn.on, pin2) :
-	                         fw89_fdn_write(fdn.place, fdn.name, fdn.number, pin2);
+	int err = fdn.switches ? fw89_sim_fixed_dialing_set_enabled(fdn.on, pin2) :
+	                         fw89_sim_fixed_dialing_set_entry(fdn.place, fdn.name, fdn.number, pin2);
 	if (!err) {
 		fdn.waiting = true;
 		fdn.typed = pin2 != NULL;
@@ -361,10 +367,11 @@ static int fdn_request(const char *pin2) {
 static void send_fdn(const char *pin2) {
 	int err = fdn_request(pin2);
 	if (err)
-		fw89_error(fw89_tr(fdn_refusal(err)));
+		fw89_error_show(fw89_tr(fdn_refusal(err)));
 }
 
-static bool name_typed(fw89_screen *s, const char *text, const char **why) {
+static bool name_typed(fw89_screen *s, const char *text, const char **why, void *context) {
+	(void)context;
 	(void)s;
 	/* The number stands in the field of an entry without a name: Done works in it at once. */
 	snprintf(fdn.name, sizeof(fdn.name), "%s", strcmp(text, fdn.number) ? text : "");
@@ -373,11 +380,12 @@ static bool name_typed(fw89_screen *s, const char *text, const char **why) {
 		*why = fw89_tr(fdn_refusal(err));
 		return false;
 	}
-	fw89_timer_start(app, 1, false, close_prompts, NULL);
+	fw89_timer_start_once(app, 1, close_prompts, NULL);
 	return true;
 }
 
-static bool number_typed(fw89_screen *s, const char *text, const char **why) {
+static bool number_typed(fw89_screen *s, const char *text, const char **why, void *context) {
+	(void)context;
 	const char *digits = text + (text[0] == '+');
 	size_t n = strlen(digits);
 	if (!n || n > 20 || strspn(digits, "0123456789*#?") != n) {
@@ -387,9 +395,9 @@ static bool number_typed(fw89_screen *s, const char *text, const char **why) {
 	snprintf(fdn.number, sizeof(fdn.number), "%s", text);
 	ask.screens[0] = s;
 	ask.step = 1;
-	struct fw89_editor_def def = {.title = fw89_tr("phone.fixed_name"),
+	struct fw89_editor_definition def = {.title = fw89_tr("phone.fixed_name"),
 	        .text = fdn.name[0] ? fdn.name : fdn.number,
-	        .max = FW89_FDN_NAME / 2, .done = name_typed};
+	        .max_characters = FW89_FDN_NAME / 2, .done = name_typed};
 	fw89_editor_push(app, &def, NULL);
 	return true; /* stays below for Back */
 }
@@ -397,13 +405,13 @@ static bool number_typed(fw89_screen *s, const char *text, const char **why) {
 static void edit_place(unsigned place) {
 	fdn.switches = false;
 	fdn.place = place;
-	int cut = fw89_fdn_get(place, fdn.name, fdn.number);
+	int cut = fw89_sim_fixed_dialing_get_entry(place, fdn.name, fdn.number);
 	if (cut < 0) {
-		fw89_error(fw89_tr(common_refusal(cut)));
+		fw89_error_show(fw89_tr(common_refusal(cut)));
 		return;
 	}
-	struct fw89_editor_def def = {.title = fw89_tr("phone.fixed_number"), .text = fdn.number,
-	        .max = 21, .done = number_typed};
+	struct fw89_editor_definition def = {.title = fw89_tr("phone.fixed_number"), .text = fdn.number,
+	        .max_characters = 21, .done = number_typed};
 	fw89_number_push(app, &def, NULL);
 }
 
@@ -427,23 +435,25 @@ static void fixed_row(fw89_screen *s, unsigned i, struct fw89_row *r) {
 	if (i == 0) {
 		r->kind = FW89_ROW_SINGLE;
 		r->label = fw89_tr("phone.fixed");
-		r->tail = FW89_TAIL_TOGGLE;
+		r->tail = FW89_ROW_TAIL_TOGGLE;
 		r->on = fdn_on();
 	} else if (i == 1) {
 		r->kind = FW89_ROW_SECTION;
 		r->label = fw89_tr("phone.fixed_list");
 	} else if (i - F_FIRST < n_places) {
-		int cut = fw89_fdn_get(places[i - F_FIRST], row_name, row_number);
+		int cut = fw89_sim_fixed_dialing_get_entry(places[i - F_FIRST], row_name, row_number);
 		if (cut < 0)
 			row_name[0] = row_number[0] = '\0';
 		r->kind = row_name[0] ? FW89_ROW_DOUBLE : FW89_ROW_SINGLE;
-		r->flags = FW89_ROW_DATA | FW89_ROW_DATA2 | (cut ? FW89_ROW_DIM : 0);
+		r->label_scrolls = true;
+		r->second_line_scrolls = true;
+		r->dimmed = cut;
 		r->label = row_name[0] ? row_name : row_number;
-		r->sub = cut == 1 ? fw89_tr("phone.fixed_cut") : row_name[0] ? row_number : NULL;
+		r->second_line = cut == 1 ? fw89_tr("phone.fixed_cut") : row_name[0] ? row_number : NULL;
 	} else {
 		r->kind = FW89_ROW_SINGLE;
 		r->label = fw89_tr(free_place ? "phone.fixed_add" : "phone.fixed_full");
-		r->flags = free_place ? 0 : FW89_ROW_DIM;
+		r->dimmed = !(free_place);
 		r->icon = free_place ? FW89_ICON_PENCIL_SIMPLE : FW89_ICON_NONE;
 	}
 }
@@ -451,14 +461,14 @@ static void fixed_row(fw89_screen *s, unsigned i, struct fw89_row *r) {
 static void fixed_build(fw89_screen *s) {
 	int err = read_places();
 	fixed = s;
-	fw89_title(s, fw89_tr("phone.fixed"));
+	fw89_screen_set_title(s, fw89_tr("phone.fixed"));
 	if (err) {
 		message(s, common_refusal(err));
 		return;
 	}
-	unsigned focus = fw89_list_focus(s);
-	fw89_list(s, F_FIRST + n_places + 1, -1, fixed_row, focus);
-	fw89_softkeys(s, fw89_tr("ui.options"), FW89_ICON_CHECK, fw89_tr("ui.back"));
+	unsigned focus = fw89_list_focused_row(s);
+	fw89_screen_set_list(s, F_FIRST + n_places + 1, FW89_ROW_MIXED, fixed_row, focus);
+	fw89_screen_set_softkeys(s, fw89_tr("ui.options"), FW89_ICON_CHECK, fw89_tr("ui.back"));
 }
 
 static void fixed_changed(void) {
@@ -474,17 +484,17 @@ static int entry_at(unsigned row) {
 
 static void ask_delete(fw89_screen *s) {
 	struct fw89_dialog d = {.icon = FW89_ICON_TRASH,
-	        .tone = FW89_TONE_DANGER,
+	        .tone = FW89_DIALOG_DANGER,
 	        .title = fw89_tr("phone.fixed_delete"),
-	        .name = row_name[0] ? row_name : row_number,
-	        .left = fw89_tr("phone.delete"),
-	        .right = fw89_tr("ui.cancel"),
-	        .done = delete_confirmed};
+	        .subject = row_name[0] ? row_name : row_number,
+	        .accept_label = fw89_tr("phone.delete"),
+	        .dismiss_label = fw89_tr("ui.cancel"),
+	        .answered = delete_confirmed};
 	fw89_dialog_show(s, &d);
 }
 
 static void chosen(fw89_screen *s, int i) {
-	int place = entry_at(fw89_list_focus(s));
+	int place = entry_at(fw89_list_focused_row(s));
 	int action = place ? i : A_ADD;
 	if (i < 0)
 		return;
@@ -494,7 +504,7 @@ static void chosen(fw89_screen *s, int i) {
 		edit_place((unsigned)place);
 	} else {
 		fdn.place = (unsigned)place;
-		fw89_fdn_get(fdn.place, row_name, row_number);
+		fw89_sim_fixed_dialing_get_entry(fdn.place, row_name, row_number);
 		ask_delete(s);
 	}
 }
@@ -502,11 +512,11 @@ static void chosen(fw89_screen *s, int i) {
 static void options(fw89_screen *s) {
 	const char *items[3];
 	unsigned n = 0;
-	int place = entry_at(fw89_list_focus(s));
+	int place = entry_at(fw89_list_focused_row(s));
 	if (place) {
 		items[n++] = fw89_tr("phone.edit");
 		items[n++] = fw89_tr("phone.delete");
-		fw89_fdn_get((unsigned)place, row_name, row_number);
+		fw89_sim_fixed_dialing_get_entry((unsigned)place, row_name, row_number);
 	}
 	if (free_place)
 		items[n++] = fw89_tr("phone.fixed_add");
@@ -523,18 +533,18 @@ static void switch_fixed(fw89_screen *s) {
 		return;
 	}
 	struct fw89_dialog d = {.icon = FW89_ICON_WARNING,
-	        .tone = FW89_TONE_WARN,
+	        .tone = FW89_DIALOG_WARNING,
 	        .title = fw89_tr("phone.fixed_empty_title"),
 	        .text = fw89_tr("phone.fixed_empty_text"),
-	        .left = fw89_tr("phone.switch_on"),
-	        .right = fw89_tr("ui.cancel"),
-	        .done = switch_confirmed};
+	        .accept_label = fw89_tr("phone.switch_on"),
+	        .dismiss_label = fw89_tr("ui.cancel"),
+	        .answered = switch_confirmed};
 	fw89_dialog_show(s, &d);
 }
 
 static bool fixed_busy(void) {
 	if (busy())
-		fw89_error(fw89_tr("ui.ussd_busy"));
+		fw89_error_show(fw89_tr("ui.ussd_busy"));
 	return busy();
 }
 
@@ -550,7 +560,7 @@ static void fixed_activate(fw89_screen *s, unsigned row) {
 }
 
 static bool fixed_key(fw89_screen *s, const struct fw89_key *k) {
-	if (k->type != FW89_KEY_PRESS || k->role != FW89_ROLE_SOFT_LEFT)
+	if (k->type != FW89_KEY_PRESS || k->role != FW89_KEY_ROLE_SOFT_LEFT)
 		return false;
 	if (!fixed_busy())
 		options(s);
@@ -562,8 +572,8 @@ static void fixed_destroy(fw89_screen *s) {
 	fixed = NULL;
 }
 
-static const struct fw89_screen_def fixed_def = {.id = "fixed-dialling", .build = fixed_build,
-        .key = fixed_key, .activate = fixed_activate, .destroy = fixed_destroy};
+static const struct fw89_screen_definition fixed_def = {.id = "fixed-dialling", .build = fixed_build,
+        .key = fixed_key, .row_chosen = fixed_activate, .destroy = fixed_destroy};
 
 /* --- The SIM's answers ---------------------------------------------------------------------- */
 
@@ -574,7 +584,7 @@ static void code_answered(int op, int result, unsigned tries) {
 
 	answered();
 	if (result == FW89_PIN_OK)
-		fw89_toast(fw89_tr(done[op]), FW89_ICON_SIM_CARD);
+		fw89_toast_show(fw89_tr(done[op]), FW89_ICON_SIM_CARD);
 	else if (result == FW89_PIN_WRONG)
 		tell(pin2 ? "ui.simcode_pin2_wrong" : puk2 ? "ui.simcode_puk2_wrong" : "ui.pin_wrong",
 		        pin2 ? "ui.simcode_pin2_tries" :
@@ -582,7 +592,7 @@ static void code_answered(int op, int result, unsigned tries) {
 		               "ui.simcode_pin_tries",
 		        tries);
 	else if (result == FW89_PIN_BLOCKED && (pin2 || puk2))
-		fw89_error(fw89_tr(pin2 ? "phone.pin2_blocked" : "ui.simcode_puk2_blocked"));
+		fw89_error_show(fw89_tr(pin2 ? "phone.pin2_blocked" : "ui.simcode_puk2_blocked"));
 	else if (result == FW89_PIN_ERROR)
 		tell("ui.pin_failed", "ui.pin_failed_tries", tries);
 	/* The PIN blocked: the system asks for the PUK by itself. */
@@ -593,13 +603,13 @@ static void fdn_answered(int result, unsigned tries) {
 
 	answered();
 	if (result == FW89_PIN_OK) {
-		fw89_toast(fw89_tr(fdn.switches ? fdn.on ? "phone.fixed_on" : "phone.fixed_off" :
+		fw89_toast_show(fw89_tr(fdn.switches ? fdn.on ? "phone.fixed_on" : "phone.fixed_off" :
 		                   fdn.number[0] ? "phone.fixed_saved" : "phone.fixed_deleted"),
 		        FW89_ICON_SIM_CARD);
 	} else if (result == FW89_PIN_BLOCKED) {
-		fw89_error(fw89_tr("phone.pin2_blocked"));
+		fw89_error_show(fw89_tr("phone.pin2_blocked"));
 	} else if (result == FW89_PIN_ERROR) {
-		fw89_error(fw89_tr("phone.fixed_failed"));
+		fw89_error_show(fw89_tr("phone.fixed_failed"));
 	} else {
 		/* Asked for, or typed wrong: what the user entered is still there. */
 		ask_push("phone.pin2_now", pin2_typed);
@@ -610,23 +620,27 @@ static void fdn_answered(int result, unsigned tries) {
 }
 
 void phone_event(const struct fw89_event *ev) {
-	if (ev->type == FW89_EV_TELEPHONY) {
+	if (ev->type == FW89_EVENT_NETWORK) {
 		network_changed();
 		if (!codes && !fixed)
 			return;
 		if (codes)
-			fw89_list_refresh(codes);
+			fw89_list_refresh_visible_rows(codes);
 		return;
 	}
-	if (ev->type != FW89_EV_SIM_CODE)
+	}
+
+void phone_sim_event(const struct fw89_system_event *ev, void *ctx) {
+	(void)ctx;
+	if (ev->type != FW89_SYSTEM_EVENT_SIM_CODE)
 		return;
-	int op = ev->u.sim_code.op;
+	int op = ev->action;
 	if (op <= FW89_SIM_PIN_OFF && op == code_op)
-		code_answered(op, ev->u.sim_code.result, ev->u.sim_code.tries);
+		code_answered(op, ev->result, ev->tries_left);
 	else if (op > FW89_SIM_PIN_OFF && fdn.waiting)
-		fdn_answered(ev->u.sim_code.result, ev->u.sim_code.tries);
+		fdn_answered(ev->result, ev->tries_left);
 	if (codes)
-		fw89_list_refresh(codes);
+		fw89_list_refresh_visible_rows(codes);
 }
 
 /* --- The page ------------------------------------------------------------------------------- */
@@ -650,37 +664,37 @@ static void page_row(fw89_screen *s, unsigned i, struct fw89_row *r) {
 	struct fw89_sim_lock l;
 	(void)s;
 	r->kind = FW89_ROW_DOUBLE;
-	r->tail = FW89_TAIL_NEXT;
+	r->tail = FW89_ROW_TAIL_ARROW;
 	r->label = fw89_tr(labels[i]);
 	switch (i) {
 	case P_NETWORK:
-		r->sub = network_summary();
-		r->flags = FW89_ROW_DATA2;
+		r->second_line = network_summary();
+		r->second_line_scrolls = true;
 		break;
 	case P_ACCESS:
-		r->sub = access_summary();
-		r->flags = FW89_ROW_DATA2;
+		r->second_line = access_summary();
+		r->second_line_scrolls = true;
 		break;
 	case P_ANSWER:
-		r->sub = fw89_tr("phone.auto_answer_sub");
-		r->tail = FW89_TAIL_TOGGLE;
-		r->on = st_get(FW89_SYS_AUTO_ANSWER) != 0;
+		r->second_line = fw89_tr("phone.auto_answer_sub");
+		r->tail = FW89_ROW_TAIL_TOGGLE;
+		r->on = st_get(FW89_SYSTEM_SETTING_AUTO_ANSWER) != 0;
 		break;
 	case P_CODES:
-		r->sub = fw89_tr("phone.codes_sub");
+		r->second_line = fw89_tr("phone.codes_sub");
 		break;
 	default:
-		r->sub = fw89_tr(!fw89_telephony_sim_lock(&l) && l.fdn == 1 ? "phone.on" : "phone.is_off");
+		r->second_line = fw89_tr(!fw89_sim_get_lock_state(&l) && l.fdn == 1 ? "phone.on" : "phone.is_off");
 		break;
 	}
 }
 
 static void page_build(fw89_screen *s) {
 	page = s;
-	fw89_title(s, fw89_tr("phone.name"));
-	fw89_list(s, P_COUNT, -1, page_row, 0);
-	fw89_list_digits(s, true);
-	fw89_softkeys(s, NULL, FW89_ICON_CHECK, fw89_tr("ui.back"));
+	fw89_screen_set_title(s, fw89_tr("phone.name"));
+	fw89_screen_set_list(s, P_COUNT, FW89_ROW_MIXED, page_row, 0);
+	fw89_list_enable_digit_shortcuts(s);
+	fw89_screen_set_softkeys(s, NULL, FW89_ICON_CHECK, fw89_tr("ui.back"));
 }
 
 void phone_codes_push(fw89_app *a) {
@@ -700,8 +714,8 @@ static void page_activate(fw89_screen *s, unsigned row) {
 		access_push(app);
 		break;
 	case P_ANSWER:
-		st_set(FW89_SYS_AUTO_ANSWER, !st_get(FW89_SYS_AUTO_ANSWER));
-		fw89_list_refresh(s);
+		st_set(FW89_SYSTEM_SETTING_AUTO_ANSWER, !st_get(FW89_SYSTEM_SETTING_AUTO_ANSWER));
+		fw89_list_refresh_visible_rows(s);
 		break;
 	case P_CODES:
 		phone_codes_push(app);
@@ -717,8 +731,8 @@ static void page_destroy(fw89_screen *s) {
 	page = NULL;
 }
 
-static const struct fw89_screen_def page_def = {
-        .id = "phone", .build = page_build, .activate = page_activate, .destroy = page_destroy};
+static const struct fw89_screen_definition page_def = {
+        .id = "phone", .build = page_build, .row_chosen = page_activate, .destroy = page_destroy};
 
 void phone_push(fw89_app *a) {
 	fw89_screen_push(a, &page_def, NULL);
@@ -727,7 +741,7 @@ void phone_push(fw89_app *a) {
 void phone_start(fw89_app *a) {
 	app = a;
 	codes = fixed = page = NULL;
-	late = NULL;
+	late = 0;
 	code_op = -1;
 	fdn.waiting = false;
 	ask.step = 0;

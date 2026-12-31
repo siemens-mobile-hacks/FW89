@@ -325,7 +325,7 @@ static void test_scan(void) {
 	CHECK(mkdir(at(russian), 0755) == 0);
 	CHECK(fop_scan(at(russian), &s) == 0 && s.name_max == 100);
 	CHECK(rmdir(at(russian)) == 0);
-	CHECK(fw89_name_units("a😀Ж宇") == 5);
+	CHECK(fw89_file_name_utf16_units("a😀Ж宇") == 5);
 	CHECK(fop_scan(at("scan/a.bin"), &s) == 0);
 	CHECK(s.files == 1 && s.dirs == 0 && s.bytes == 5000);
 	CHECK(fop_scan(at("missing"), &s) == -ENOENT);
@@ -781,7 +781,7 @@ static void test_names(void) {
 	text(rel, "");
 	CHECK(fop_unique(at("names"), name, false, out, sizeof(out)) == 0);
 	CHECK(!strcmp(strrchr(out, '/') + 1, want) || strlen(want) > 255);
-	CHECK(fw89_name_units(strrchr(out, '/') + 1) <= FW89_NAME_MAX_DATA);
+	CHECK(fw89_file_name_utf16_units(strrchr(out, '/') + 1) <= FW89_FILE_NAME_MAX_UTF16_UNITS);
 	CHECK(strlen(strrchr(out, '/') + 1) <= 255);
 	CHECK(fop_remove_tree(at("names")) == 0);
 }
@@ -1075,7 +1075,7 @@ static void test_several(void) {
 	fop_list_add(l, "ärger", false);
 	op = fop_start_list(FOP_SCAN, l, to, FOP_REFUSE, FOP_ASK, NULL, 0, &err);
 	CHECK(op && fop_finish_scan(op, &s, &t) == 0 && l->twice);
-	CHECK(fw89_same_name(fop_list_name(l, l->twice_at), "Ärger"));
+	CHECK(fw89_name_equals(fop_list_name(l, l->twice_at), "Ärger"));
 	fop_list_put(l);
 
 	for (int d = 0; d < 2; d++) {

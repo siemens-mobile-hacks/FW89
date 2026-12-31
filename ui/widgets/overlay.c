@@ -4,6 +4,7 @@
  * options sheet, dialogs, the progress dialog and the editor's symbol table. They cover the
  * screen above the softkey bar, over a scrim, and take the softkeys while open.
  */
+#include <fw89/system/ui.h>
 #include <stdio.h>
 #include <string.h>
 
@@ -43,8 +44,8 @@ static lv_obj_t *card(lv_obj_t *area, int32_t width) {
 }
 
 static enum ui_color tone_color(uint8_t tone) {
-	return tone == FW89_TONE_DANGER ? UI_C_SEMANTIC_ERROR
-	       : tone == FW89_TONE_WARN ? UI_C_SEMANTIC_WARNING
+	return tone == FW89_DIALOG_DANGER ? UI_C_SEMANTIC_ERROR
+	       : tone == FW89_DIALOG_WARNING ? UI_C_SEMANTIC_WARNING
 	                                : UI_C_SEMANTIC_INFO;
 }
 
@@ -146,10 +147,10 @@ static void build_dialog(fw89_screen *s, lv_obj_t *area) {
 	const struct fw89_dialog *d = &s->dialog.d;
 	s->dialog.scroll_max = 0;
 	lv_obj_t *c = ui_dialog_card(area, d->icon, tone_color(d->tone), d->title);
-	if (d->name)
-		clamped(c, UI_T_BODY, UI_C_DIALOG_FOREGROUND, d->name, 2);
-	if (d->meta) {
-		lv_obj_t *l = lv_obj_get_child(meta(c, d->meta, NULL), 0);
+	if (d->subject)
+		clamped(c, UI_T_BODY, UI_C_DIALOG_FOREGROUND, d->subject, 2);
+	if (d->subject_info) {
+		lv_obj_t *l = lv_obj_get_child(meta(c, d->subject_info, NULL), 0);
 		lv_obj_set_flex_grow(l, 1);
 		ui_label_data(l, false);
 	}
@@ -249,7 +250,7 @@ static int legend_item(const struct ui_sheet *sh, char key) {
 static lv_obj_t *sheet_row(lv_obj_t *rows, const struct ui_sheet *sh, unsigned i) {
 	unsigned idx = sh->first + i;
 	struct fw89_row r = {
-	        .kind = FW89_ROW_SINGLE, .icon = FW89_ICON_NONE, .usage = -1, .label = sh->items[idx]};
+	        .kind = FW89_ROW_SINGLE, .icon = FW89_ICON_NONE, .usage_per_mille = -1, .label = sh->items[idx]};
 	/* Only short, explicit key legends are split off. The item itself stays
 	 * intact when the sheet scrolls and reconstructs its rows. */
 	const char *legend = r.label ? strchr(r.label, '\t') : NULL;
@@ -259,8 +260,8 @@ static lv_obj_t *sheet_row(lv_obj_t *rows, const struct ui_sheet *sh, unsigned i
 		memcpy(name, r.label, n);
 		name[n] = 0;
 		r.label = name;
-		r.num = legend;
-		r.flags |= FW89_ROW_DATA;
+		r.number = legend;
+		r.label_scrolls = true;
 	}
 	return ui_row_create_at(rows, &r, idx == sh->focus, true, 0, (int32_t)i * UI_ROW_SINGLE);
 }
@@ -443,9 +444,9 @@ void ui_overlay_softkeys(const fw89_screen *s, const char **l, uint16_t *icon, c
 			*r = ui_tr("ui.back");
 			break;
 		case UI_OV_DIALOG:
-			*l = s->dialog.d.left;
+			*l = s->dialog.d.accept_label;
 			*icon = FW89_ICON_NONE;
-			*r = s->dialog.d.right;
+			*r = s->dialog.d.dismiss_label;
 			break;
 		case UI_OV_PROGRESS:
 			*l = NULL;
@@ -470,37 +471,43 @@ static bool nav(const struct fw89_key *k) {
 
 static void sheet_choose(fw89_screen *s, int index) {
 	void (*chosen)(fw89_screen *, int) = s->sheet.chosen;
+	void (*closed)(fw89_screen *) = s->sheet.closed;
+	bool canceled = index < 0 && s->sheet.by_id;
+	int id = s->sheet.by_id && !canceled ? s->sheet.ids[index] : index;
 	ui_screen_overlay_close(s);
-	if (chosen)
-		chosen(s, index);
+	if (canceled) {
+		if (closed)
+			closed(s);
+	} else if (chosen)
+		chosen(s, id);
 }
 
 static bool sheet_key(fw89_screen *s, const struct fw89_key *k) {
 	struct ui_sheet *sh = &s->sheet;
 	int d = fw89_key_digit(k);
-	if (nav(k) && (k->role == FW89_ROLE_UP || k->role == FW89_ROLE_DOWN)) {
+	if (nav(k) && (k->role == FW89_KEY_ROLE_UP || k->role == FW89_KEY_ROLE_DOWN)) {
 		unsigned from = sh->focus;
-		sh->focus = (sh->focus + sh->count + (k->role == FW89_ROLE_UP ? -1u : 1u)) % sh->count;
+		sh->focus = (sh->focus + sh->count + (k->role == FW89_KEY_ROLE_UP ? -1u : 1u)) % sh->count;
 		sheet_moved(s, from);
 		return true;
 	}
 	if (!is_press(k))
 		return true;
-	if (k->role == FW89_ROLE_CENTER || k->role == FW89_ROLE_SOFT_LEFT)
+	if (k->role == FW89_KEY_ROLE_CENTER || k->role == FW89_KEY_ROLE_SOFT_LEFT)
 		sheet_choose(s, (int)sh->focus);
 	else if (d >= 1 && (unsigned)d <= sh->count)
 		sheet_choose(s, d - 1);
-	else if (k->code == FW89_KC_STAR || k->code == FW89_KC_HASH) {
-		int item = legend_item(sh, k->code == FW89_KC_STAR ? '*' : '#');
+	else if (k->code == FW89_KEY_CODE_STAR || k->code == FW89_KEY_CODE_HASH) {
+		int item = legend_item(sh, k->code == FW89_KEY_CODE_STAR ? '*' : '#');
 		if (item >= 0)
 			sheet_choose(s, item);
-	} else if (k->role == FW89_ROLE_SOFT_RIGHT || k->role == FW89_ROLE_END)
+	} else if (k->role == FW89_KEY_ROLE_SOFT_RIGHT || k->role == FW89_KEY_ROLE_END)
 		sheet_choose(s, -1);
 	return true;
 }
 
 static void dialog_done(fw89_screen *s, bool left) {
-	void (*done)(fw89_screen *, bool) = s->dialog.d.done;
+	void (*done)(fw89_screen *, bool) = s->dialog.d.answered;
 	ui_screen_overlay_close(s);
 	if (done)
 		done(s, left);
@@ -508,24 +515,24 @@ static void dialog_done(fw89_screen *s, bool left) {
 
 static bool dialog_key(fw89_screen *s, const struct fw89_key *k) {
 	struct ui_dialog_state *st = &s->dialog;
-	if (st->scroll_max && nav(k) && (k->role == FW89_ROLE_UP || k->role == FW89_ROLE_DOWN)) {
-		dialog_scroll(st, st->scroll + (k->role == FW89_ROLE_UP ? -2 : 2) * UI_TYPE_BODY_LINE);
+	if (st->scroll_max && nav(k) && (k->role == FW89_KEY_ROLE_UP || k->role == FW89_KEY_ROLE_DOWN)) {
+		dialog_scroll(st, st->scroll + (k->role == FW89_KEY_ROLE_UP ? -2 : 2) * UI_TYPE_BODY_LINE);
 		return true;
 	}
 	if (!is_press(k))
 		return true;
 	const struct fw89_dialog *d = &s->dialog.d;
-	if (k->role == FW89_ROLE_CENTER && !d->left != !d->right)
-		dialog_done(s, d->left != NULL);
-	else if (k->role == FW89_ROLE_SOFT_LEFT && d->left)
+	if (k->role == FW89_KEY_ROLE_CENTER && !d->accept_label != !d->dismiss_label)
+		dialog_done(s, d->accept_label != NULL);
+	else if (k->role == FW89_KEY_ROLE_SOFT_LEFT && d->accept_label)
 		dialog_done(s, true);
-	else if ((k->role == FW89_ROLE_SOFT_RIGHT && d->right) || k->role == FW89_ROLE_END)
+	else if ((k->role == FW89_KEY_ROLE_SOFT_RIGHT && d->dismiss_label) || k->role == FW89_KEY_ROLE_END)
 		dialog_done(s, false);
 	return true;
 }
 
 static bool progress_key(fw89_screen *s, const struct fw89_key *k) {
-	if (is_press(k) && (k->role == FW89_ROLE_SOFT_RIGHT || k->role == FW89_ROLE_END)) {
+	if (is_press(k) && (k->role == FW89_KEY_ROLE_SOFT_RIGHT || k->role == FW89_KEY_ROLE_END)) {
 		void (*cancelled)(fw89_screen *) = s->progress.cancelled;
 		ui_screen_overlay_close(s);
 		if (cancelled)
@@ -539,15 +546,15 @@ static bool progress_key(fw89_screen *s, const struct fw89_key *k) {
 	return true;
 }
 
-static unsigned symbol_step(const struct symbols *p, unsigned f, enum fw89_role role) {
+static unsigned symbol_step(const struct symbols *p, unsigned f, enum fw89_key_role role) {
 	unsigned rows = (p->count + p->cols - 1) / p->cols, row = f / p->cols, col = f % p->cols;
-	if (role == FW89_ROLE_LEFT || role == FW89_ROLE_RIGHT) {
+	if (role == FW89_KEY_ROLE_LEFT || role == FW89_KEY_ROLE_RIGHT) {
 		do
-			f = (f + (role == FW89_ROLE_LEFT ? p->count - 1 : 1)) % p->count;
+			f = (f + (role == FW89_KEY_ROLE_LEFT ? p->count - 1 : 1)) % p->count;
 		while (!*p->sym[f]);
 		return f;
 	}
-	row = (row + (role == FW89_ROLE_UP ? rows - 1 : 1)) % rows;
+	row = (row + (role == FW89_KEY_ROLE_UP ? rows - 1 : 1)) % rows;
 	f = LV_MIN(row * p->cols + col, p->count - 1);
 	while (!*p->sym[f]) /* a short row: its last symbol, as in the stock */
 		f--;
@@ -556,15 +563,15 @@ static unsigned symbol_step(const struct symbols *p, unsigned f, enum fw89_role 
 
 static bool symbols_key(fw89_screen *s, const struct fw89_key *k) {
 	struct symbols p = symbol_page(s);
-	if (nav(k) && (k->role == FW89_ROLE_LEFT || k->role == FW89_ROLE_RIGHT ||
-	                      k->role == FW89_ROLE_UP || k->role == FW89_ROLE_DOWN)) {
+	if (nav(k) && (k->role == FW89_KEY_ROLE_LEFT || k->role == FW89_KEY_ROLE_RIGHT ||
+	                      k->role == FW89_KEY_ROLE_UP || k->role == FW89_KEY_ROLE_DOWN)) {
 		s->sym_focus = symbol_step(&p, s->sym_focus, k->role);
 		ui_overlay_build(s);
 		return true;
 	}
 	if (!is_press(k))
 		return true;
-	if (k->role == FW89_ROLE_CENTER || k->role == FW89_ROLE_SOFT_LEFT) {
+	if (k->role == FW89_KEY_ROLE_CENTER || k->role == FW89_KEY_ROLE_SOFT_LEFT) {
 		const struct mt *m = input_mt(s);
 		const char *sym = p.sym[s->sym_focus];
 		if (m && !mt_symbol_allowed(m, sym))
@@ -574,12 +581,12 @@ static bool symbols_key(fw89_screen *s, const struct fw89_key *k) {
 			ui_term_insert(s, sym);
 		else
 			ui_editor_insert(s, sym);
-	} else if (k->code == FW89_KC_HASH && !s->sym_emoji && emoji_offered(s)) {
+	} else if (k->code == FW89_KEY_CODE_HASH && !s->sym_emoji && emoji_offered(s)) {
 		s->sym_emoji = true;
 		s->sym_focus = 0;
 		ui_overlay_build(s);
-	} else if (k->role == FW89_ROLE_SOFT_RIGHT || k->role == FW89_ROLE_END ||
-	           k->code == FW89_KC_STAR) {
+	} else if (k->role == FW89_KEY_ROLE_SOFT_RIGHT || k->role == FW89_KEY_ROLE_END ||
+	           k->code == FW89_KEY_CODE_STAR) {
 		ui_screen_overlay_close(s);
 	}
 	return true;
@@ -622,6 +629,8 @@ void fw89_sheet(fw89_screen *s, const char *title, const char *const *items, uns
 	s->sheet.count = count;
 	s->sheet.focus = focus < count ? focus : 0;
 	s->sheet.chosen = chosen;
+	s->sheet.by_id = false;
+	s->sheet.closed = NULL;
 	open_overlay(s, UI_OV_SHEET);
 }
 
@@ -632,15 +641,15 @@ void fw89_dialog_show(fw89_screen *s, const struct fw89_dialog *d) {
 	s->dialog.scroll = 0;
 	*c = *d;
 	c->title = ui_strdup(d->title);
-	c->name = ui_strdup(d->name);
-	c->meta = ui_strdup(d->meta);
+	c->subject = ui_strdup(d->subject);
+	c->subject_info = ui_strdup(d->subject_info);
 	c->text = ui_strdup(d->text);
-	c->left = ui_strdup(d->left);
-	c->right = ui_strdup(d->right);
+	c->accept_label = ui_strdup(d->accept_label);
+	c->dismiss_label = ui_strdup(d->dismiss_label);
 	open_overlay(s, UI_OV_DIALOG);
 }
 
-void fw89_progress_show(
+void fw89_progress_dialog_show(
         fw89_screen *s, uint16_t icon, const char *title, void (*cancelled)(fw89_screen *s)) {
 	if (s->ov != UI_OV_NONE)
 		ui_screen_overlay_close(s);
@@ -686,7 +695,7 @@ void fw89_progress_update(
 	}
 }
 
-void fw89_progress_close(fw89_screen *s) {
+void fw89_progress_dialog_close(fw89_screen *s) {
 	if (s->ov == UI_OV_PROGRESS)
 		ui_screen_overlay_close(s);
 }
@@ -700,4 +709,58 @@ void ui_symbols_open(fw89_screen *s) {
 	for (unsigned i = 0; m && i < t->count && !mt_symbol_allowed(m, t->sym[s->sym_focus]); i++)
 		s->sym_focus = (s->sym_focus + 1) % t->count;
 	open_overlay(s, UI_OV_SYMBOLS);
+}
+
+void fw89_options_menu_show(fw89_screen *s, const struct fw89_options_menu *menu) {
+	if (!s || !menu || !menu->items || !menu->item_count || menu->item_count > UI_SHEET_MAX)
+		return;
+	const char *labels[UI_SHEET_MAX];
+	char *owned[UI_SHEET_MAX] = {0};
+	unsigned focus = 0;
+	for (unsigned i = 0; i < menu->item_count; i++) {
+		const struct fw89_menu_item *item = &menu->items[i];
+		if (!item->label || (item->key_hint_count && !item->key_hints))
+			goto done;
+		for (unsigned j = 0; j < i; j++)
+			if (item->id == menu->items[j].id)
+				goto done;
+		labels[i] = item->label;
+		if (item->key_hint_count) {
+			/* The overlay owns a copy and reuses it when scrolling or rebuilding. */
+			size_t len = strlen(item->label);
+			size_t cap = len + (size_t)item->key_hint_count * 9 + 1;
+			char *label = owned[i] = lv_malloc(cap);
+			if (!label)
+				goto done;
+			memcpy(label, item->label, len);
+			for (unsigned k = 0; k < item->key_hint_count; k++) {
+				const struct fw89_key_hint *hint = &item->key_hints[k];
+				if (!hint->key || !*hint->key || strlen(hint->key) > 7 ||
+				        strchr(hint->key, '\t'))
+					goto done;
+				label[len++] = '\t';
+				if (hint->hold)
+					label[len++] = '~';
+				strcpy(label + len, hint->key);
+				len += strlen(hint->key);
+			}
+			labels[i] = label;
+		}
+		if (item->id == menu->focused_id)
+			focus = i;
+	}
+	fw89_sheet(s, menu->title, labels, menu->item_count, focus, menu->chosen);
+	s->sheet.by_id = true;
+	s->sheet.closed = menu->closed;
+	for (unsigned i = 0; i < menu->item_count; i++)
+		s->sheet.ids[i] = menu->items[i].id;
+done:
+	for (unsigned i = 0; i < menu->item_count; i++)
+		if (owned[i])
+			lv_free(owned[i]);
+}
+
+void fw89_progress_dialog_update(fw89_screen *s, const struct fw89_progress *progress) {
+	if (s && progress)
+		fw89_progress_update(s, progress->item, progress->count, progress->percent, progress->bytes);
 }

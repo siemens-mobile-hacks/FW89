@@ -5,6 +5,10 @@
  * birthdays are the contacts'. Neither stays in memory: the files are read for the next one that is
  * due and when it is. No name or text of them goes into the log.
  */
+#include <fw89/system/app.h>
+#include <fw89/system/contacts.h>
+#include <fw89/system/fs.h>
+#include <fw89/system/reminder.h>
 #include <errno.h>
 #include <fcntl.h>
 #include <stdio.h>
@@ -60,12 +64,13 @@ static struct {
 	int64_t after, first;
 	int zone;
 	uint32_t contacts, at_ms;
+	char text[FW89_REMINDER_TEXT_SIZE];
 } next;
 
 /* --- The files ------------------------------------------------------------------------------ */
 
 static int path_of(const char *name, char path[128]) {
-	return fw89_fs_app_path("calendar", name, path, 128);
+	return fw89_app_get_file_path("calendar", name, path, 128);
 }
 
 static bool text_ok(const char *s) {
@@ -103,7 +108,7 @@ static ssize_t read_all(const char *name, void *buf, size_t len,
         bool (*valid)(const char *, void *)) {
 	char path[128];
 	int err = path_of(name, path);
-	return err ? err : read_bounded(fw89_fs_open(path, valid, buf), buf, len);
+	return err ? err : read_bounded(fw89_file_open_legacy(path, valid, buf), buf, len);
 }
 
 static bool due_ok(const struct due_file *d, ssize_t n) {
@@ -182,7 +187,7 @@ static void match_due(const struct fw89_reminder *list, unsigned count) {
 		save();
 }
 
-int fw89_reminders_set(const struct fw89_reminder *list, unsigned count) {
+int fw89_reminder_replace_all(const struct fw89_reminder *list, unsigned count) {
 	char path[128];
 	unsigned old_n;
 	if (UI_SHELL_ONLY)
@@ -202,11 +207,12 @@ int fw89_reminders_set(const struct fw89_reminder *list, unsigned count) {
 		if (count)
 			memcpy(old, list, bytes);
 		memcpy(old + count, &end, sizeof(end));
-		err = fw89_fs_replace(path, old, bytes + sizeof(end));
+		err = fw89_file_replace(path, old, bytes + sizeof(end));
 	}
 	free(old);
 	next.known = false;
 	if (!err) {
+		ui_sdk_notify(FW89_EVENT_SCHEDULE);
 		load();
 		match_due(list, count);
 		if (!same)
@@ -240,11 +246,12 @@ static void load(void) {
 }
 
 static void save(void) {
+	ui_sdk_notify(FW89_EVENT_SCHEDULE);
 	char path[128];
 	memset(&f.due[f.count], 0, (DUE_MAX - f.count) * sizeof(f.due[0]));
 	int err = path_of("reminded", path);
 	if (!err)
-		err = fw89_fs_replace(path, &f, sizeof(f));
+		err = fw89_file_replace(path, &f, sizeof(f));
 	if (err)
 		printf("ui: the reminders' state isn't saved: %d\n", err);
 	ui_status_changed(); /* the idle screen's widget */
@@ -255,6 +262,8 @@ static void save(void) {
 struct search {
 	int64_t after, until; /* until: they are taken; -1: only the first is looked for */
 	int64_t first;
+	uint32_t contact;
+	char text[FW89_REMINDER_TEXT_SIZE];
 	struct hit {
 		struct due due;
 		uint32_t contact; /* whose birthday it is, or 0 */
@@ -273,8 +282,11 @@ static void look(struct search *s, const struct fw89_reminder *r, uint32_t conta
 	        (later = reminder_due(r, at, ui_zone_offset, &later_day)) >= 0 && later <= s->until;)
 		at = later, day = later_day;
 	if (s->until < 0) {
-		if (s->first < 0 || at < s->first)
+		if (s->first < 0 || at < s->first) {
 			s->first = at;
+			s->contact = contact;
+			snprintf(s->text, sizeof(s->text), "%s", r->text);
+		}
 	} else if (at <= s->until) {
 		if (s->n == s->cap) {
 			struct hit *more = realloc(s->hits, (s->cap + DUE_MAX) * sizeof(*more));
@@ -295,7 +307,7 @@ static void look(struct search *s, const struct fw89_reminder *r, uint32_t conta
 static void look_birthday(uint32_t id, const struct fw89_birthday *b, void *ctx) {
 	/* 1972 has a 29 February. */
 	const struct fw89_reminder r = {.day = reminder_days(1972, b->month, b->day),
-	        .minute = b->remind,
+	        .minute = b->remind_at_minute,
 	        .repeat = FW89_REMINDER_YEARLY};
 	look(ctx, &r, id);
 }
@@ -320,6 +332,10 @@ int64_t ui_reminder_first(int64_t after) {
 	next.known = true;
 	next.after = after;
 	next.first = s.first;
+	struct fw89_contact c;
+	if (s.contact && !fw89_contact_get(s.contact, &c))
+		snprintf(s.text, sizeof(s.text), "%s", c.name);
+	memcpy(next.text, s.text, sizeof(next.text));
 	next.zone = zone;
 	next.contacts = fw89_contact_generation();
 	next.at_ms = ui_ms();
@@ -399,7 +415,7 @@ static bool birthday_is(const struct due *d) {
 	unsigned m, day, n = 0;
 	reminder_date(d->day, &y, &m, &day);
 	for (int leap = 0; leap <= (m == 2 && day == 28); leap++) {
-		int more = fw89_contact_born(m, day + (unsigned)leap, ids + n, FW89_REMINDERS - n);
+		int more = fw89_contact_search_by_birthday(m, day + (unsigned)leap, ids + n, FW89_REMINDERS - n);
 		if (more < 0)
 			return true; /* the contacts can't be read */
 		n += (unsigned)more < FW89_REMINDERS - n ? (unsigned)more : FW89_REMINDERS - n;
@@ -516,20 +532,20 @@ void ui_reminder_key(const struct fw89_key *k) {
 		return;
 	ui_ring_alarm(false);
 	switch (k->role) {
-		case FW89_ROLE_SOFT_RIGHT:
-		case FW89_ROLE_END:
+		case FW89_KEY_ROLE_SOFT_RIGHT:
+		case FW89_KEY_ROLE_END:
 			answered(false, 0);
 			return;
-		case FW89_ROLE_SOFT_LEFT:
-		case FW89_ROLE_CENTER:
+		case FW89_KEY_ROLE_SOFT_LEFT:
+		case FW89_KEY_ROLE_CENTER:
 			answered(true, snoozes[choice]);
 			return;
-		case FW89_ROLE_LEFT:
-		case FW89_ROLE_DOWN:
+		case FW89_KEY_ROLE_LEFT:
+		case FW89_KEY_ROLE_DOWN:
 			choice = choice ? choice - 1 : SNOOZES - 1;
 			break;
-		case FW89_ROLE_RIGHT:
-		case FW89_ROLE_UP:
+		case FW89_KEY_ROLE_RIGHT:
+		case FW89_KEY_ROLE_UP:
 			choice = (choice + 1) % SNOOZES;
 			break;
 		default:
@@ -580,4 +596,26 @@ uint32_t ui_reminder_tick(bool free, bool in_call) {
 	}
 	int64_t at = ui_reminder_snoozed(), now = ui_alarm_now();
 	return at < 0 ? UI_TICK_NONE : at - now > LOOK_MS / 1000 ? LOOK_MS : (uint32_t)(at - now) * 1000u;
+}
+
+int fw89_reminder_get_next(struct fw89_next_reminder *out) {
+	if (!out)
+		return -EINVAL;
+	load();
+	int64_t now = ui_alarm_now();
+	int64_t at = ui_reminder_first(now / 60) * 60;
+	const char *text = next.text;
+	for (unsigned i = 0; i < f.count; i++) {
+		if (f.due[i].at > now && (at < 0 || f.due[i].at < at)) {
+			at = f.due[i].at;
+			text = f.due[i].text;
+		}
+	}
+	if (at < 0)
+		return -ENOENT;
+	if (at > UINT32_MAX)
+		return -EOVERFLOW;
+	out->unix_time = (uint32_t)at;
+	snprintf(out->text, sizeof(out->text), "%s", text);
+	return 0;
 }

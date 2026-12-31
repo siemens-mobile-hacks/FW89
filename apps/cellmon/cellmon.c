@@ -5,6 +5,8 @@
  * console's "fw89 cellmon" prints (fw89_cell_line). Open it from Menu → Developer
  * or with the console command.
  */
+#include <fw89/system/app.h>
+#include <fw89/system/cell.h>
 #include <errno.h>
 #include <stdio.h>
 #include <string.h>
@@ -13,15 +15,15 @@
 
 #define UPDATE_MS 480u /* a SACCH multiframe */
 
-static struct fw89_cell cell;
+static struct fw89_cell_details cell;
 static char values[16u + FW89_CELL_NEIGH_MAX][FW89_CELL_VALUE_MAX];
 static unsigned rows; /* of the list as it was built */
-static fw89_timer *timer;
+static int timer;
 static fw89_screen *shown;
 
 /* The lines now. With the radio off the cell stays empty and every line says so. */
 static void read_cell(void) {
-	int err = fw89_cell_get(&cell);
+	int err = fw89_cell_get_details(&cell);
 
 	(void)err;
 	for (unsigned i = 0; i < fw89_cell_rows(&cell); i++) {
@@ -36,10 +38,11 @@ static void row(fw89_screen *s, unsigned i, struct fw89_row *r) {
 	const char *label;
 
 	r->kind = FW89_ROW_DOUBLE;
-	r->flags = FW89_ROW_KV | FW89_ROW_DATA2;
+	r->second_line_large = true;
+	r->second_line_scrolls = true;
 	if (fw89_cell_line(&cell, i, &label, values[i], sizeof(values[i]))) {
 		r->label = label;
-		r->sub = values[i];
+		r->second_line = values[i];
 	}
 }
 
@@ -50,28 +53,28 @@ static void refresh(void *ctx) {
 	if (fw89_cell_rows(&cell) != rows)
 		fw89_screen_rebuild(s); /* the neighbours' rows come and go */
 	else
-		fw89_list_refresh(s);
+		fw89_list_refresh_visible_rows(s);
 }
 
 static void monitor_build(fw89_screen *s) {
-	fw89_title(s, fw89_tr("cellmon.name"));
+	fw89_screen_set_title(s, fw89_tr("cellmon.name"));
 	read_cell();
 	rows = fw89_cell_rows(&cell);
-	fw89_list(s, rows, -1, row, 0);
-	fw89_softkeys(s, NULL, FW89_ICON_NONE, fw89_tr("ui.back"));
+	fw89_screen_set_list(s, rows, FW89_ROW_MIXED, row, 0);
+	fw89_screen_set_softkeys(s, NULL, FW89_ICON_NONE, fw89_tr("ui.back"));
 	shown = s;
-	if (!timer)
-		timer = fw89_timer_start(fw89_screen_app(s), UPDATE_MS, true, refresh, s);
+	if (timer <= 0)
+		timer = fw89_timer_start_repeating(fw89_screen_app(s), UPDATE_MS, refresh, s);
 }
 
 static void monitor_destroy(fw89_screen *s) {
 	(void)s;
 	fw89_timer_stop(timer);
-	timer = NULL;
+	timer = 0;
 	shown = NULL;
 }
 
-static const struct fw89_screen_def monitor_def = {
+static const struct fw89_screen_definition monitor_def = {
         .id = "cellmon", .build = monitor_build, .destroy = monitor_destroy};
 
 static int cellmon_create(fw89_app *app) {
@@ -83,9 +86,9 @@ static int cellmon_command(fw89_app *app, int argc, char *argv[]) {
 	(void)app;
 	(void)argc;
 	(void)argv;
-	struct fw89_cell c;
+	struct fw89_cell_details c;
 	char value[FW89_CELL_VALUE_MAX];
-	int err = fw89_cell_get(&c);
+	int err = fw89_cell_get_details(&c);
 
 	if (err == 0 || err == -ENOTCONN) {
 		for (unsigned i = 0; i < fw89_cell_rows(&c); i++) {
@@ -99,12 +102,12 @@ static int cellmon_command(fw89_app *app, int argc, char *argv[]) {
 	return 0;
 }
 
-const struct fw89_app_def fw89_app_cellmon = {
+const struct fw89_app_definition fw89_app_cellmon = {
         .id = "cellmon",
         .name = "cellmon.name",
-        .status = "cellmon.status",
+        .status_line = "cellmon.status",
         .icon = FW89_ICON_DEVICE_MOBILE,
         .create = cellmon_create,
-        .command = cellmon_command,
-        .menu_hidden = true,
+        .console_command = cellmon_command,
+        .hidden_in_menu = true,
 };

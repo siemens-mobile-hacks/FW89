@@ -90,7 +90,7 @@ void adb_usb_init(void) {
 #include <bluetooth/service.h>
 #include <errno.h>
 #include <fcntl.h>
-#include <fw89/tls.h>
+#include <fw89/random.h>
 #include <mbedtls/rsa.h>
 #include <netinet/in.h>
 #include <poll.h>
@@ -152,7 +152,7 @@ static bool pan_output(void *ctx, const void *buf, size_t n) {
 	return true;
 }
 bool adb_token(uint8_t token[20]) {
-	return fw89_tls_random(token, 20) == 0;
+	return fw89_random_fill(token, 20) == 0;
 }
 bool adb_verify(uint8_t token[20], const uint8_t sig[256]) {
 	// Only a locally provisioned public key can authorize a host.

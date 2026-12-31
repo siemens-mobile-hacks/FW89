@@ -5,6 +5,9 @@
  * the charger started is in a reduced mode (ui_power.alarm_mode, charge_mode): it only rings.
  * The reminders (reminder.c) have the same clock, RTC alarm and dialog, and come after the alarms.
  */
+#include <fw89/system/app.h>
+#include <fw89/system/fs.h>
+#include <fw89/system/alarm.h>
 #include <errno.h>
 #include <fcntl.h>
 #include <stddef.h>
@@ -32,13 +35,13 @@
 #define RING_MS  60000
 #define ASK_MS   60000  /* "Switch on the phone?" */
 #define CHECK_MS 600000 /* the clock may be set meanwhile */
-#define VERSION  3
+#define VERSION  4
 #define BACK_MIN (3 * ALARM_DAY) /* how old a missed one is told at most: a weekend without power \
 	                              */
 #define TOLD_MAGIC 0x31444c54u   /* "TLD1" */
 
 struct saved_alarm {
-	struct fw89_alarm of;
+	struct alarm_entry of;
 	uint8_t repeats;
 	uint32_t at;  /* when it rings again, in seconds UTC */
 	uint32_t due; /* when it first did, in minutes UTC */
@@ -46,17 +49,19 @@ struct saved_alarm {
 
 struct alarm_file {
 	uint32_t version;
-	struct fw89_alarm_options options;
+	struct alarm_policy options;
 	uint32_t count;
-	struct fw89_alarm alarms[FW89_ALARMS];
+	struct alarm_entry alarms[FW89_ALARM_MAX_COUNT];
 	/* The alarms up to this minute (UTC) were answered: they don't ring again after a restart in
 	   that minute. Version 1 ends before it, version 2 after it, with a local time in it. */
 	uint32_t taken;
 	uint32_t auto_snooze; /* 0 or 1: an unanswered alarm returns */
 	/* What waits, for a phone that goes off meanwhile: snoozed, or due and not answered yet. */
 	uint32_t waiting;
-	struct saved_alarm wait[FW89_ALARMS];
+	struct saved_alarm wait[FW89_ALARM_MAX_COUNT];
 	struct saved_alarm missed; /* of an older firmware: to be told; at 0: none */
+	uint32_t last_id;
+	uint32_t ids[FW89_ALARM_MAX_COUNT], wait_ids[FW89_ALARM_MAX_COUNT];
 	uint32_t check;
 };
 
@@ -78,13 +83,14 @@ static bool over;            /* a reduced mode was told that nothing rings any m
 static uint32_t ask_end;
 /* The alarms that were due and not stopped yet. Those that are due together ring as one. */
 static struct pending {
-	struct fw89_alarm of; /* minute ALARM_DAY: an app's (fw89_alarm_ring), not in the list */
+	uint32_t id;
+	struct alarm_entry of; /* minute ALARM_DAY: an app's (fw89_alarm_ring_now), not in the list */
 	bool ringing; /* else it waits: snoozed, or another one rings */
 	uint8_t repeats;
 	uint32_t at; /* when it rings again, on ui_ms() */
 	int64_t utc; /* the same in seconds UTC, for the RTC and the file */
 	int64_t due; /* when it first was, in minutes UTC */
-} pending[FW89_ALARMS];
+} pending[FW89_ALARM_MAX_COUNT];
 static unsigned pending_n;
 static bool ringing;
 static uint32_t ring_end;
@@ -97,12 +103,12 @@ static uint32_t check_of(const struct alarm_file *d, size_t len) {
 	return v;
 }
 
-static bool options_ok(const struct fw89_alarm_options *o) {
+static bool options_ok(const struct alarm_policy *o) {
 	return o->level && o->level <= FW89_VOLUME_MAX && o->snooze && o->snooze <= 60;
 }
 
-static bool alarms_ok(const struct fw89_alarm *a, unsigned n) {
-	if (n > FW89_ALARMS)
+static bool alarms_ok(const struct alarm_entry *a, unsigned n) {
+	if (n > FW89_ALARM_MAX_COUNT)
 		return false;
 	for (unsigned i = 0; i < n; i++)
 		if (a[i].minute >= ALARM_DAY || a[i].days > 0x7F || !memchr(a[i].label, 0, sizeof(a[i].label)))
@@ -113,7 +119,8 @@ static bool alarms_ok(const struct fw89_alarm *a, unsigned n) {
 static bool read_file(int fd, struct alarm_file *d) {
 	const size_t old = offsetof(struct alarm_file, taken);
 	/* The checksum follows what the version has. */
-	const size_t sizes[VERSION] = {old, old + sizeof(d->taken), offsetof(struct alarm_file, check)};
+	const size_t sizes[VERSION] = {old, old + sizeof(d->taken),
+	        offsetof(struct alarm_file, last_id), offsetof(struct alarm_file, check)};
 	uint32_t check;
 	char extra;
 	ssize_t n = read(fd, d, sizeof(*d));
@@ -127,15 +134,33 @@ static bool read_file(int fd, struct alarm_file *d) {
 	memcpy(&check, (char *)d + len, sizeof(check));
 	if (check != check_of(d, len))
 		return false;
-	if (d->version < VERSION)
+	if (d->version < 3)
 		memset((char *)d + old, 0, sizeof(*d) - old);
-	d->version = VERSION;
-	if (!options_ok(&d->options) || !alarms_ok(d->alarms, d->count) || d->waiting > FW89_ALARMS)
-		return false;
-	for (unsigned i = 0; i < d->waiting; i++)
-		if (!memchr(d->wait[i].of.label, 0, FW89_ALARM_LABEL))
+	if (d->version < VERSION) {
+		if (d->count > FW89_ALARM_MAX_COUNT || d->waiting > FW89_ALARM_MAX_COUNT)
 			return false;
-	return memchr(d->missed.of.label, 0, FW89_ALARM_LABEL) != NULL;
+		memset(&d->last_id, 0, sizeof(*d) - offsetof(struct alarm_file, last_id));
+		for (unsigned i = 0; i < d->count; i++) {
+			d->ids[i] = ++d->last_id;
+			for (unsigned j = 0; j < d->waiting; j++)
+				if (!memcmp(&d->alarms[i], &d->wait[j].of, sizeof(d->alarms[i])))
+					d->wait_ids[j] = d->ids[i];
+		}
+	}
+	d->version = VERSION;
+	if (!options_ok(&d->options) || !alarms_ok(d->alarms, d->count) || d->waiting > FW89_ALARM_MAX_COUNT)
+		return false;
+	for (unsigned i = 0; i < d->count; i++) {
+		if (!d->ids[i] || d->ids[i] > d->last_id)
+			return false;
+		for (unsigned j = 0; j < i; j++)
+			if (d->ids[j] == d->ids[i])
+				return false;
+	}
+	for (unsigned i = 0; i < d->waiting; i++)
+		if (!memchr(d->wait[i].of.label, 0, FW89_ALARM_LABEL_SIZE))
+			return false;
+	return memchr(d->missed.of.label, 0, FW89_ALARM_LABEL_SIZE) != NULL;
 }
 
 static bool reduced(void) {
@@ -160,6 +185,7 @@ static void take_stock(void) {
 	if (!stock_alarm_read(STOCK_ALARM_FILE, &s))
 		return;
 	f.alarms[0] = s.alarm;
+	f.ids[0] = ++f.last_id;
 	f.count = 1;
 	f.auto_snooze = s.auto_snooze;
 	if (s.snooze)
@@ -169,7 +195,7 @@ static void take_stock(void) {
 	printf("ui: the stock's alarm taken over: %d\n", err);
 }
 
-static void missed(const struct fw89_alarm *of, int64_t due);
+static void missed(const struct alarm_entry *of, int64_t due);
 
 static int load(void) {
 	char path[128];
@@ -180,11 +206,11 @@ static int load(void) {
 	if (ui_power.starting && !reduced())
 		return -EAGAIN;
 	loaded = true;
-	load_err = fw89_fs_app_path("alarm", "list", path, sizeof(path));
+	load_err = fw89_app_get_file_path("alarm", "list", path, sizeof(path));
 	if (load_err)
 		return load_err;
 	struct alarm_file d;
-	int fd = fw89_fs_open(path, complete, NULL);
+	int fd = fw89_file_open_legacy(path, complete, NULL);
 	if (fd == -ENOENT) {
 		take_stock();
 		return 0;
@@ -202,7 +228,7 @@ static int load(void) {
 				resave = true;
 				continue;
 			}
-			pending[pending_n++] = (struct pending){.of = w->of,
+			pending[pending_n++] = (struct pending){.id = d.wait_ids[i], .of = w->of,
 			        .repeats = w->repeats,
 			        .at = ui_ms() + (left > 0 ? (uint32_t)left * 1000u : 0),
 			        .utc = w->at,
@@ -216,7 +242,7 @@ static int load(void) {
 		ui_missed_save();
 	} else {
 		char bad[128];
-		fw89_fs_app_path("alarm", "list.bad", bad, sizeof(bad));
+		fw89_app_get_file_path("alarm", "list.bad", bad, sizeof(bad));
 		unlink(bad);
 		if (rename(path, bad) == 0)
 			printf("ui: the alarms were damaged, kept as %s\n", bad);
@@ -228,9 +254,13 @@ static int load(void) {
 
 static int save(struct alarm_file *d) {
 	char path[128];
-	int err = load_err ? load_err : fw89_fs_app_path("alarm", "list", path, sizeof(path));
+	int err = load_err ? load_err : fw89_app_get_file_path("alarm", "list", path, sizeof(path));
 	d->check = check_of(d, offsetof(struct alarm_file, check));
-	return err ? err : fw89_fs_replace(path, d, sizeof(*d));
+	if (!err)
+		err = fw89_file_replace(path, d, sizeof(*d));
+	if (!err)
+		ui_sdk_notify(FW89_EVENT_SCHEDULE);
+	return err;
 }
 
 /* Days since 1970-01-01, after Howard Hinnant's days_from_civil (public domain). */
@@ -258,10 +288,19 @@ static int64_t minute_now(void) {
 	return utc_now() / 60;
 }
 
-unsigned fw89_alarms_get(struct fw89_alarm *out) {
-	load();
-	memcpy(out, f.alarms, f.count * sizeof(*out));
-	return f.count;
+int fw89_alarm_list(struct fw89_alarm *out, unsigned capacity) {
+	if (!out && capacity)
+		return -EINVAL;
+	int err = load();
+	if (err)
+		return err;
+	for (unsigned i = 0; i < capacity && i < f.count; i++) {
+		const struct alarm_entry *a = &f.alarms[i];
+		out[i] = (struct fw89_alarm){.id = f.ids[i], .minute_of_day = a->minute,
+		        .days = a->days, .enabled = a->on};
+		strcpy(out[i].label, a->label);
+	}
+	return (int)f.count;
 }
 
 static void silence(void);
@@ -270,7 +309,7 @@ static void forget(unsigned i) {
 	memmove(&pending[i], &pending[i + 1], (--pending_n - i) * sizeof(pending[0]));
 }
 
-static bool same(const struct fw89_alarm *a, const struct fw89_alarm *b) {
+static bool same(const struct alarm_entry *a, const struct alarm_entry *b) {
 	return a->minute == b->minute && a->days == b->days && !strcmp(a->label, b->label);
 }
 
@@ -285,7 +324,7 @@ static void match_pending(void) {
 			i++;
 			continue;
 		}
-		while (j < f.count && (!same(&f.alarms[j], &p->of) || (p->of.on && !f.alarms[j].on)))
+		while (j < f.count && (f.ids[j] != p->id || !same(&f.alarms[j], &p->of) || (p->of.on && !f.alarms[j].on)))
 			j++;
 		if (j == f.count) {
 			forget(i);
@@ -313,6 +352,7 @@ static void save_pending(bool always) {
 	d.waiting = pending_n;
 	for (unsigned i = 0; i < pending_n; i++) {
 		const struct pending *p = &pending[i];
+		d.wait_ids[i] = p->id;
 		d.wait[i].of = p->of;
 		d.wait[i].repeats = p->repeats;
 		d.wait[i].at = (uint32_t)p->utc;
@@ -325,25 +365,21 @@ static void save_pending(bool always) {
 	}
 }
 
-int fw89_alarms_set(const struct fw89_alarm *alarms, unsigned count) {
-	int err = load();
-	if (err)
-		return err;
-	if (!alarms_ok(alarms, count))
-		return -EINVAL;
-	struct alarm_file d = f;
-	memset(d.alarms, 0, sizeof(d.alarms));
-	for (unsigned i = 0; i < count; i++) {
-		d.alarms[i].minute = alarms[i].minute;
-		d.alarms[i].days = alarms[i].days;
-		d.alarms[i].on = alarms[i].on;
-		strcpy(d.alarms[i].label, alarms[i].label);
+/* Drop canceled snoozes in the same atomic write as the change to the list. */
+static int publish(struct alarm_file *d, uint32_t changed) {
+	for (unsigned i = 0; i < d->waiting;) {
+		if (!changed || d->wait_ids[i] != changed) {
+			i++;
+			continue;
+		}
+		d->waiting--;
+		d->wait[i] = d->wait[d->waiting];
+		d->wait_ids[i] = d->wait_ids[d->waiting];
 	}
-	d.count = count;
-	err = save(&d);
+	int err = save(d);
 	if (err)
 		return err;
-	f = d;
+	f = *d;
 	checked = minute_now();
 	told_new = true;
 	match_pending();
@@ -353,36 +389,78 @@ int fw89_alarms_set(const struct fw89_alarm *alarms, unsigned count) {
 	return 0;
 }
 
-void fw89_alarm_options_get(struct fw89_alarm_options *out) {
-	load();
-	*out = f.options;
-}
-
-int fw89_alarm_options_set(const struct fw89_alarm_options *options) {
+int fw89_alarm_save(struct fw89_alarm *alarm) {
+	if (!alarm || alarm->minute_of_day >= ALARM_DAY || alarm->days > 0x7f ||
+	        !memchr(alarm->label, 0, sizeof(alarm->label)))
+		return -EINVAL;
 	int err = load();
 	if (err)
 		return err;
-	if (!options_ok(options))
-		return -EINVAL;
 	struct alarm_file d = f;
-	d.options = *options;
-	err = save(&d);
+	unsigned i = 0;
+	while (i < d.count && d.ids[i] != alarm->id)
+		i++;
+	if (i == d.count) {
+		if (alarm->id)
+			return -ENOENT;
+		if (i == FW89_ALARM_MAX_COUNT)
+			return -ENOSPC;
+		if (d.last_id == UINT32_MAX)
+			return -EOVERFLOW;
+		d.ids[i] = ++d.last_id;
+		d.count++;
+	}
+	struct alarm_entry entry = {.minute = alarm->minute_of_day, .days = alarm->days,
+	        .on = alarm->enabled};
+	strcpy(entry.label, alarm->label);
+	bool changed = !same(&d.alarms[i], &entry) || (!entry.on && d.alarms[i].on);
+	d.alarms[i] = entry;
+	err = publish(&d, changed ? d.ids[i] : 0);
 	if (!err)
-		f = d;
+		alarm->id = d.ids[i];
 	return err;
 }
 
-bool fw89_alarm_auto_snooze(void) {
-	load();
-	return f.auto_snooze;
-}
-
-int fw89_alarm_auto_snooze_set(bool on) {
+int fw89_alarm_delete(uint32_t id) {
+	if (!id)
+		return -EINVAL;
 	int err = load();
 	if (err)
 		return err;
 	struct alarm_file d = f;
-	d.auto_snooze = on;
+	unsigned i = 0;
+	while (i < d.count && d.ids[i] != id)
+		i++;
+	if (i == d.count)
+		return -ENOENT;
+	unsigned n = --d.count - i;
+	memmove(d.alarms + i, d.alarms + i + 1, n * sizeof(d.alarms[0]));
+	memmove(d.ids + i, d.ids + i + 1, n * sizeof(d.ids[0]));
+	memset(d.alarms + d.count, 0, sizeof(d.alarms[0]));
+	d.ids[d.count] = 0;
+	return publish(&d, id);
+}
+
+void fw89_alarm_get_options(struct fw89_alarm_options *out) {
+	load();
+	if (out)
+		*out = (struct fw89_alarm_options){.volume = f.options.level,
+		        .snooze_minutes = f.options.snooze, .auto_snooze = f.auto_snooze,
+		        .vibrate = f.options.vibrate, .rising_volume = f.options.rising};
+}
+
+int fw89_alarm_set_options(const struct fw89_alarm_options *options) {
+	if (!options)
+		return -EINVAL;
+	int err = load();
+	if (err)
+		return err;
+	struct alarm_file d = f;
+	d.options = (struct alarm_policy){.level = options->volume, .snooze = options->snooze_minutes,
+	        .rising = options->rising_volume, .vibrate = options->vibrate};
+	if (!options_ok(&d.options))
+		return -EINVAL;
+	d.auto_snooze = options->auto_snooze;
 	err = save(&d);
 	if (!err)
 		f = d;
@@ -400,23 +478,29 @@ bool ui_alarm_set(void) {
 	return false;
 }
 
-long fw89_alarm_next(void) {
+int fw89_alarm_get_next(struct fw89_next_alarm *out) {
+	if (!out)
+		return -EINVAL;
 	load();
-	int64_t at = minute_now(), first = alarm_first(f.alarms, f.count, at, ui_zone_offset);
-	long next = first < 0 ? -1 : (long)(first - at);
-	for (unsigned i = 0; i < pending_n; i++) {
-		int32_t left = (int32_t)(pending[i].at - ui_ms());
-		long snooze = left > 0 ? (left + 59999) / 60000 : 0;
-		if (next < 0 || snooze < next)
-			next = snooze;
-	}
-	return next;
+	if (load_err)
+		return load_err;
+	int64_t first = alarm_first(f.alarms, f.count, minute_now(), ui_zone_offset);
+	int64_t at = first < 0 ? -1 : first * 60;
+	for (unsigned i = 0; i < pending_n; i++)
+		if (!pending[i].ringing && (at < 0 || pending[i].utc < at))
+			at = pending[i].utc;
+	if (at < 0)
+		return -ENOENT;
+	if (at > UINT32_MAX)
+		return -EOVERFLOW;
+	out->unix_time = (uint32_t)at;
+	return 0;
 }
 
 /* --- The one that rings --------------------------------------------------------------------- */
 
 const char *ui_alarm_label(void) {
-	static char text[2 * FW89_ALARM_LABEL];
+	static char text[2 * FW89_ALARM_LABEL_SIZE];
 	size_t n = 0;
 	text[0] = '\0';
 	for (unsigned i = 0; i < pending_n && n < sizeof(text); i++)
@@ -464,9 +548,9 @@ static bool told_complete(const char *path, void *ctx) {
 static void told_load(void) {
 	char path[128];
 	struct told_file t;
-	int fd = fw89_fs_app_path("alarm", "told", path, sizeof(path))
+	int fd = fw89_app_get_file_path("alarm", "told", path, sizeof(path))
 	                 ? -1
-	                 : fw89_fs_open(path, told_complete, &t);
+	                 : fw89_file_open_legacy(path, told_complete, &t);
 	told = fd >= 0 && read_told(fd, &t) ? t.minute : 0;
 }
 
@@ -486,9 +570,9 @@ static void told_sync(void) {
 			return;
 	}
 	struct told_file t = {TOLD_MAGIC, (uint32_t)checked, ~(uint32_t)checked};
-	int err = fw89_fs_app_path("alarm", "told", path, sizeof(path));
+	int err = fw89_app_get_file_path("alarm", "told", path, sizeof(path));
 	if (!err)
-		err = fw89_fs_replace(path, &t, sizeof(t));
+		err = fw89_file_replace(path, &t, sizeof(t));
 	if (err)
 		printf("ui: the alarms' last minute isn't saved: %d\n", err);
 	told = checked;
@@ -552,6 +636,7 @@ static void snooze_one(struct pending *p) {
 }
 
 static void snooze(void) {
+	ui_sdk_notify(FW89_EVENT_SCHEDULE);
 	for (unsigned i = 0; i < pending_n; i++)
 		if (pending[i].ringing)
 			snooze_one(&pending[i]);
@@ -574,7 +659,7 @@ static void stop(void) {
 	ui_status_changed();
 }
 
-static void missed(const struct fw89_alarm *of, int64_t due) {
+static void missed(const struct alarm_entry *of, int64_t due) {
 	struct missed_item it = {.kind = MISSED_ALARM, .at = (uint32_t)(due * 60)};
 	snprintf(it.text, sizeof(it.text), "%s", of->label);
 	ui_missed_add(&it);
@@ -661,9 +746,9 @@ static void ask(void) {
 static void ask_key(const struct fw89_key *k) {
 	if (k->type != FW89_KEY_PRESS)
 		return;
-	if (k->role == FW89_ROLE_SOFT_LEFT || k->role == FW89_ROLE_CENTER)
+	if (k->role == FW89_KEY_ROLE_SOFT_LEFT || k->role == FW89_KEY_ROLE_CENTER)
 		switch_on();
-	else if (k->role == FW89_ROLE_SOFT_RIGHT || k->role == FW89_ROLE_END)
+	else if (k->role == FW89_KEY_ROLE_SOFT_RIGHT || k->role == FW89_KEY_ROLE_END)
 		reduced_over();
 }
 
@@ -680,7 +765,7 @@ static void snooze_key(void) {
 
 void ui_alarm_key(const struct fw89_key *k) {
 	static uint8_t held; /* a side or media key that was pressed while it rang */
-	bool press = k->type == FW89_KEY_PRESS, longer = k->type == FW89_KEY_LONG;
+	bool press = k->type == FW89_KEY_PRESS, longer = k->type == FW89_KEY_LONG_PRESS;
 	if (ui_reminder_shown()) {
 		ui_reminder_key(k);
 		return;
@@ -690,24 +775,24 @@ void ui_alarm_key(const struct fw89_key *k) {
 		return;
 	}
 	switch (k->role) {
-		case FW89_ROLE_END:
+		case FW89_KEY_ROLE_END:
 			if (press || longer) {
 				stop();
 				if (reduced())
 					switch_on();
 			}
 			return;
-		case FW89_ROLE_SOFT_RIGHT:
+		case FW89_KEY_ROLE_SOFT_RIGHT:
 			if (press || longer) {
 				stop();
 				if (reduced())
 					ask();
 			}
 			return;
-		case FW89_ROLE_VOLUME_UP:
-		case FW89_ROLE_VOLUME_DOWN:
-		case FW89_ROLE_PLAY_PAUSE:
-		case FW89_ROLE_MUSIC:
+		case FW89_KEY_ROLE_VOLUME_UP:
+		case FW89_KEY_ROLE_VOLUME_DOWN:
+		case FW89_KEY_ROLE_PLAY_PAUSE:
+		case FW89_KEY_ROLE_MUSIC:
 			/* Released soon it is snoozed, held it is stopped. */
 			if (press) {
 				held = k->code;
@@ -727,14 +812,15 @@ void ui_alarm_key(const struct fw89_key *k) {
 	}
 }
 
-static int add_pending(const struct fw89_alarm *a, uint8_t times, int64_t due) {
+static int add_pending(uint32_t id, const struct alarm_entry *a, uint8_t times, int64_t due) {
 	unsigned i = 0;
-	while (i < pending_n && !same(&pending[i].of, a))
+	while (i < pending_n && (pending[i].id != id || !same(&pending[i].of, a)))
 		i++;
-	if (i == FW89_ALARMS)
+	if (i == FW89_ALARM_MAX_COUNT)
 		return -EBUSY;
 	if (i == pending_n)
 		pending[pending_n++].ringing = false;
+	pending[i].id = id;
 	pending[i].of = *a;
 	pending[i].repeats = times;
 	pending[i].at = ui_ms();
@@ -743,8 +829,8 @@ static int add_pending(const struct fw89_alarm *a, uint8_t times, int64_t due) {
 	return 0;
 }
 
-int fw89_alarm_ring(const char *label) {
-	struct fw89_alarm a = {.minute = ALARM_DAY, .on = true};
+int fw89_alarm_ring_now(const char *label) {
+	struct alarm_entry a = {.minute = ALARM_DAY, .on = true};
 	size_t n = strlen(label);
 	if (!n || n >= sizeof(a.label))
 		return -EINVAL;
@@ -753,7 +839,7 @@ int fw89_alarm_ring(const char *label) {
 	if (ui_power.starting)
 		return -EAGAIN;
 	strcpy(a.label, label);
-	int err = add_pending(&a, 0, minute_now());
+	int err = add_pending(0, &a, 0, minute_now());
 	ui_status_changed();
 	return err;
 }
@@ -765,7 +851,7 @@ static void take(int64_t at) {
 	/* The list may have been saved after "told" was. */
 	int64_t after = f.taken > checked && f.taken <= at ? f.taken : checked;
 	for (unsigned i = 0; i < d.count; i++) {
-		struct fw89_alarm *a = &d.alarms[i];
+		struct alarm_entry *a = &d.alarms[i];
 		int64_t t = alarm_due(a, after, ui_zone_offset), later;
 		if (t < 0 || t > at)
 			continue;
@@ -779,7 +865,7 @@ static void take(int64_t at) {
 		if (t <= ring_after)
 			missed(a, t);
 		else
-			add_pending(a, repeats(), t);
+			add_pending(d.ids[i], a, repeats(), t);
 		told_new = true;
 	}
 	told_new |= ui_reminder_take(checked, at, ring_after);
@@ -913,7 +999,7 @@ static bool counting;
 static uint32_t remaining_ms(void) {
 	if (!counting)
 		return left_ms;
-	int32_t left = (int32_t)(expires_ms - fw89_ms());
+	int32_t left = (int32_t)(expires_ms - fw89_uptime_ms());
 	return left > 0 ? (uint32_t)left : 0;
 }
 
@@ -926,7 +1012,7 @@ unsigned fw89_countdown(unsigned seconds, int command, unsigned *duration, bool 
 		left_ms = remaining_ms();
 		counting = false;
 	} else if (command == FW89_COUNTDOWN_START && !counting) {
-		expires_ms = fw89_ms() + (left_ms ? left_ms : duration_s * 1000);
+		expires_ms = fw89_uptime_ms() + (left_ms ? left_ms : duration_s * 1000);
 		counting = true;
 	}
 	if (duration)
@@ -942,7 +1028,7 @@ uint32_t ui_alarm_tick(void) {
 		uint32_t ms = remaining_ms();
 		if (ms)
 			next = ui_tick_min(next, ms);
-		else if (fw89_alarm_ring(ui_tr("countdown.name")) == 0) {
+		else if (fw89_alarm_ring_now(ui_tr("countdown.name")) == 0) {
 			counting = false;
 			left_ms = 0;
 		} else

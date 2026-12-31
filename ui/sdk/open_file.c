@@ -1,6 +1,9 @@
 /* SPDX-License-Identifier: MIT */
-/* What a file is by its name (fw89_file_kind, fw89/fs.h) and the app that shows it
- * (fw89_open_file, fw89/app.h). */
+/* What a file is by its name (fw89_file_get_kind, fw89/fs.h) and the app that shows it
+ * (fw89_file_open_in_app, fw89/app.h). */
+#include <fw89/system/picture.h>
+#include <fw89/system/video.h>
+#include <fw89/system/program.h>
 #include <errno.h>
 #include <stdio.h>
 #include <string.h>
@@ -18,7 +21,7 @@
 #endif
 
 static bool ext_in(const char *name, const char *const *list, size_t n) {
-	const char *ext = fw89_path_ext(name);
+	const char *ext = fw89_path_extension(name);
 	for (size_t i = 0; i < n; i++)
 		if (!strcasecmp(ext, list[i]))
 			return true;
@@ -26,14 +29,14 @@ static bool ext_in(const char *name, const char *const *list, size_t n) {
 }
 #define EXT_IN(name, list) ext_in(name, list, sizeof(list) / sizeof((list)[0]))
 
-int fw89_file_kind(const char *name) {
+enum fw89_file_kind fw89_file_get_kind(const char *name) {
 	static const char *const documents[] = {"pdf", "zip", "rar", "zst", "zstd", "tar", "gz", "tgz",
 	        "tzst", "bz2", "tbz", "tbz2", "cpio", "z", "cbz", "cbr"};
 	static const char *const programs[] = {"elf", "so", "pkg89", "upd89", "jar", "jad"};
 	enum tags_sound sound = tags_sound_name(name);
 	if (sound == TAGS_SOUND_MUSIC || sound == TAGS_SOUND_TONE)
 		return FW89_FILE_AUDIO;
-	if (name[0] == '/' && !strcasecmp(fw89_path_ext(name), "srt") && tags_sound_only(name))
+	if (name[0] == '/' && !strcasecmp(fw89_path_extension(name), "srt") && tags_sound_only(name))
 		return FW89_FILE_AUDIO;
 	if (EXT_IN(name, programs))
 		return FW89_FILE_PROGRAM;
@@ -48,35 +51,35 @@ int fw89_file_kind(const char *name) {
 static int open_audio(const char *path) {
 	struct fw89_playback p;
 	char arg[24];
-	fw89_audio_state_cached(&p);
+	fw89_audio_get_playback(&p);
 	int r = fw89_media_play_file(path);
 	if (r < 0)
 		return r;
-	snprintf(arg, sizeof(arg), "opened:%u", (unsigned)p.track);
+	snprintf(arg, sizeof(arg), "opened:%u", (unsigned)p.track_id);
 	return fw89_app_start("music", arg);
 }
 
-int fw89_open_file(const char *path) {
-	int kind = fw89_file_kind(path);
-	if (kind == FW89_FILE_PROGRAM || fw89_path_within(path, "/app/bin"))
+int fw89_file_open_in_app(const char *path) {
+	int kind = fw89_file_get_kind(path);
+	if (kind == FW89_FILE_PROGRAM || fw89_path_is_within(path, "/app/bin"))
 		return -ENOTSUP;
 	char app[32];
-	if (fw89_store_handler(fw89_path_ext(path), app, sizeof(app))) {
+	if (fw89_store_handler(fw89_path_extension(path), app, sizeof(app))) {
 		char module[48], why[160];
 		snprintf(module, sizeof(module), "/app/bin/%s", app);
-		int err = fw89_app_start_file(module, path, why, sizeof(why));
+		int err = fw89_app_start_from_file(module, path, why, sizeof(why));
 		if (err != -ENOENT)
 			return err;
 	}
-	if (!strcasecmp(fw89_path_ext(path), "vcf")) {
+	if (!strcasecmp(fw89_path_extension(path), "vcf")) {
 		int err = fw89_app_start("contacts", path);
 		if (err != -ENOENT) /* without the app: as text */
 			return err;
 	}
 	/* A name that says nothing: the file's first bytes may. */
-	if (kind == FW89_FILE_OTHER && FULL_MEDIA && fw89_video_probe(path))
+	if (kind == FW89_FILE_OTHER && FULL_MEDIA && !fw89_video_probe(path))
 		kind = FW89_FILE_VIDEO;
-	if (kind == FW89_FILE_OTHER && !fw89_picture_probe(path, &(struct fw89_picture_info){0}))
+	if (kind == FW89_FILE_OTHER && !fw89_picture_get_info(path, &(struct fw89_picture_info){0}))
 		kind = FW89_FILE_PICTURE;
 	if (kind == FW89_FILE_VIDEO && tags_sound_only(path))
 		kind = FW89_FILE_AUDIO;
@@ -85,7 +88,7 @@ int fw89_open_file(const char *path) {
 			return open_audio(path);
 		case FW89_FILE_DOCUMENT:
 			return fw89_app_start(
-			        !strcasecmp(fw89_path_ext(path), "pdf") ? "pdfviewer" : "archives", path);
+			        !strcasecmp(fw89_path_extension(path), "pdf") ? "pdfviewer" : "archives", path);
 		case FW89_FILE_VIDEO:
 			return fw89_app_start("video", path);
 		case FW89_FILE_PICTURE:

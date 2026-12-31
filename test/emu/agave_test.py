@@ -252,7 +252,7 @@ def s66_flash(base, out):
     full.package('s66', Path(base).read_bytes(), (build / 'fw89-sgold.img').read_bytes(), out)
     data = bytearray(out.read_bytes())
     start, end = boardgen.SGOLD_APPS['a'][0]
-    major, minor = (re.search(rf'FW89_API_VERSION_{n} (\d+)', (ROOT / 'sdk/include/fw89/version.h').read_text())[1]
+    major, minor = (re.search(rf'FW89_SDK_VERSION_{n} (\d+)', (ROOT / 'sdk/include/fw89/version.h').read_text())[1]
                     for n in ('MAJOR', 'MINOR'))
     area = bytearray(b'\xff' * (end - start))
     print(appstore.install(area, 0xA0000000 + start, [(0xA0000000 + start, end - start, 0x20000, False)],

@@ -16,7 +16,7 @@
 #ifdef FW89_RELEASE_TEST
 #define DIR_UPDATES "updates"
 #else
-#define DIR_UPDATES FW89_DIR_VAR "/updates"
+#define DIR_UPDATES FW89_FOLDER_SYSTEM "/updates"
 #endif
 #define PENDING DIR_UPDATES "/pending"
 #define CACHE   DIR_UPDATES "/release.json"

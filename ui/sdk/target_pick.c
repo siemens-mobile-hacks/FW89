@@ -3,21 +3,24 @@
  * The picker of targets (doc/ui/README.md, "Targets"): what kind, then a list with the search of
  * Contacts.
  */
+#include <fw89/system/app.h>
+#include <fw89/system/ui.h>
+#include <fw89/system/event.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
 #include <fw89/system/jars.h>
 #include <fw89/system/target_pick.h>
-#include "shortcuts.h"
+
 
 #define QUERY_MAX 16
 
 struct root {
 	struct target_pick def;
-	char title[64], number[FW89_NUMBER_MAX + 1];
+	char title[64], number[FW89_PHONE_NUMBER_MAX + 1];
 	fw89_screen *screen; /* NULL: the list of apps or pages is the first screen */
-	fw89_timer *closing;
+	int closing;
 };
 
 struct item {
@@ -44,14 +47,27 @@ struct list {
 /* --- Finishing -------------------------------------------------------------------------------- */
 
 /* True when it was saved: then the picker's screens are to be closed, the list first. */
-static bool save(struct root *r, const char *id, const char *name) {
+static bool finish(struct root *r, fw89_screen *s, const struct fw89_target *t, const char **why) {
+	if (!r->def.chosen) {
+		*why = r->def.done(t, r->def.ctx);
+		return !*why;
+	}
+	struct fw89_launchable value;
+	memcpy(value.id, t->id, sizeof(value.id));
+	memcpy(value.name, t->name, sizeof(value.name));
+	*why = NULL;
+	return r->def.chosen(s, &value, r->def.ctx);
+}
+
+static bool save(struct root *r, fw89_screen *screen, const char *id, const char *name) {
 	static struct fw89_target t;
 	snprintf(t.id, sizeof(t.id), "%s", id);
 	snprintf(t.name, sizeof(t.name), "%s", name);
-	const char *error = r->def.done(&t, r->def.ctx);
+	const char *error;
+	bool accepted = finish(r, screen, &t, &error);
 	if (error)
-		fw89_error(error);
-	return !error;
+		fw89_error_show(error);
+	return accepted;
 }
 
 /* --- The lists -------------------------------------------------------------------------------- */
@@ -82,7 +98,7 @@ static void add(struct list *l, const char *id, const char *name, const char *wh
 
 static int by_name(const void *a, const void *b) {
 	const struct item *x = a, *y = b;
-	int d = fw89_collate(x->name, y->name);
+	int d = fw89_name_compare(x->name, y->name);
 	return d ? d : strcmp(x->id, y->id);
 }
 
@@ -99,8 +115,18 @@ static void add_apps(struct list *l) {
 	static struct fw89_target t;
 	struct fw89_target_look look;
 	for (unsigned i = 0; fw89_target_app_at(i, &t); i++) {
-		fw89_target_look(&t, &look);
-		add(l, t.id, look.name, NULL, look.icon, look.data);
+		if (l->root && l->root->def.chosen) {
+			/* Public pickers use the same visibility rules as launcher snapshots.
+			   The system shortcut picker also offers hidden phone actions. */
+			struct fw89_launchable item = {0};
+			struct fw89_launchable_info info;
+			memcpy(item.id, t.id, sizeof(item.id));
+			if (!fw89_launchable_get_info(&item, &info) && !info.is_missing)
+				add(l, item.id, info.name, NULL, info.icon, info.name_scrolls);
+		} else {
+			fw89_target_look(&t, &look);
+			add(l, t.id, look.name, NULL, look.icon, look.data);
+		}
 	}
 	qsort(l->items, l->n, sizeof(*l->items), by_name);
 }
@@ -120,48 +146,48 @@ static const struct item *item_at(struct list *l, unsigned i) {
 }
 
 static void row(fw89_screen *s, unsigned i, struct fw89_row *r) {
-	const struct item *it = item_at(fw89_screen_ctx(s), i);
+	const struct item *it = item_at(fw89_screen_data(s), i);
 	r->label = it ? it->name : "";
 	if (!it)
 		return;
 	r->icon = it->icon;
-	r->app = fw89_target_is(it->id, FW89_TARGET_JAVA) ? "j2me"
+	r->app_id = fw89_target_is(it->id, FW89_TARGET_JAVA) ? "j2me"
 	                                                  : fw89_target_is(it->id, FW89_TARGET_APP);
-	r->flags = it->data ? FW89_ROW_DATA : 0;
+	r->label_scrolls = it->data;
 	if (it->where) {
 		r->kind = FW89_ROW_DOUBLE;
-		r->sub = it->where;
+		r->second_line = it->where;
 	}
 }
 
 /* Whether the title is whole beside the digits typed. */
 static bool fits(const char *title, const char *query) {
-	int room = fw89_ui_size(FW89_SIZE_SCREEN_W) - 5 * fw89_ui_size(FW89_SIZE_PAD);
-	return !query[0] || fw89_text_width(FW89_TEXT_TITLE, title, strlen(title)) +
-	                                    fw89_text_width(FW89_TEXT_CAPTION_STRONG, query, strlen(query)) <=
+	int room = fw89_theme_size(FW89_SIZE_SCREEN_W) - 5 * fw89_theme_size(FW89_SIZE_SIDE_PADDING);
+	return !query[0] || fw89_text_part_width(FW89_TEXT_TITLE, title, strlen(title)) +
+	                                    fw89_text_part_width(FW89_TEXT_CAPTION_STRONG, query, strlen(query)) <=
 	                            room;
 }
 
 static void build(fw89_screen *s) {
-	struct list *l = fw89_screen_ctx(s);
-	unsigned focus = l->top ? 0 : fw89_list_focus(s);
+	struct list *l = fw89_screen_data(s);
+	unsigned focus = l->top ? 0 : fw89_list_focused_row(s);
 	l->top = false;
 	const char *kind = fw89_tr(!l->root ? "extras.search" : l->pages ? "target.page" : "target.app");
-	fw89_title(s, l->own_root && fits(l->root->title, l->query) ? l->root->title : kind);
-	fw89_title_pill(s, l->query[0] ? l->query : NULL);
+	fw89_screen_set_title(s, l->own_root && fits(l->root->title, l->query) ? l->root->title : kind);
+	fw89_screen_set_title_badge(s, l->query[0] ? l->query : NULL);
 	const char *right = fw89_tr(l->query[0] ? "ui.clear" : "ui.back");
 	if (!l->nshown) {
-		fw89_empty(s, FW89_ICON_SQUARES_FOUR, fw89_tr("target.none_found"), NULL);
-		fw89_softkeys(s, NULL, FW89_ICON_NONE, right);
+		fw89_screen_set_empty_message(s, FW89_ICON_SQUARES_FOUR, fw89_tr("target.none_found"), NULL);
+		fw89_screen_set_softkeys(s, NULL, FW89_ICON_NONE, right);
 		return;
 	}
-	fw89_list(s, l->nshown, l->pages ? FW89_ROW_DOUBLE : FW89_ROW_SINGLE, row, 0);
-	fw89_list_set_focus(s, focus < l->nshown ? focus : l->nshown - 1);
-	fw89_softkeys(s, NULL, FW89_ICON_CHECK, right);
+	fw89_screen_set_list(s, l->nshown, l->pages ? FW89_ROW_DOUBLE : FW89_ROW_SINGLE, row, 0);
+	fw89_list_set_focused_row(s, focus < l->nshown ? focus : l->nshown - 1);
+	fw89_screen_set_softkeys(s, NULL, FW89_ICON_CHECK, right);
 }
 
 static void activate(fw89_screen *s, unsigned i) {
-	struct list *l = fw89_screen_ctx(s);
+	struct list *l = fw89_screen_data(s);
 	const struct item *it = item_at(l, i);
 	if (!l->root) {
 		if (it) {
@@ -173,7 +199,7 @@ static void activate(fw89_screen *s, unsigned i) {
 		return;
 	}
 	fw89_screen *root = l->root->screen;
-	if (it && save(l->root, it->id, it->name)) {
+	if (it && save(l->root, s, it->id, it->name)) {
 		fw89_screen_pop(s);
 		if (root)
 			fw89_screen_pop(root);
@@ -181,7 +207,7 @@ static void activate(fw89_screen *s, unsigned i) {
 }
 
 static bool key(fw89_screen *s, const struct fw89_key *k) {
-	struct list *l = fw89_screen_ctx(s);
+	struct list *l = fw89_screen_data(s);
 	size_t len = strlen(l->query);
 	int d = fw89_key_digit(k);
 	if (k->type != FW89_KEY_PRESS)
@@ -190,7 +216,7 @@ static bool key(fw89_screen *s, const struct fw89_key *k) {
 		return true;
 	if (d >= 0)
 		l->query[len++] = (char)('0' + d);
-	else if (k->role == FW89_ROLE_SOFT_RIGHT && len)
+	else if (k->role == FW89_KEY_ROLE_SOFT_RIGHT && len)
 		len--;
 	else
 		return false;
@@ -203,7 +229,7 @@ static bool key(fw89_screen *s, const struct fw89_key *k) {
 
 static void free_list(struct list *l) {
 	if (l->events > 0)
-		fw89_unsubscribe(l->events);
+		fw89_event_unsubscribe(l->events);
 	jars_put(&l->jars);
 	for (unsigned i = 0; i < l->n; i++)
 		item_free(&l->items[i]);
@@ -215,10 +241,10 @@ static void free_list(struct list *l) {
 }
 
 static void destroy(fw89_screen *s) {
-	free_list(fw89_screen_ctx(s));
+	free_list(fw89_screen_data(s));
 }
-static const struct fw89_screen_def list_def = {
-        .id = "targets", .build = build, .key = key, .activate = activate, .destroy = destroy};
+static const struct fw89_screen_definition list_def = {
+        .id = "targets", .build = build, .key = key, .row_chosen = activate, .destroy = destroy};
 
 /* --- The Java programs ------------------------------------------------------------------------ */
 
@@ -247,7 +273,7 @@ static void add_java(struct list *l) {
 	for (unsigned i = 0; i < l->n; i++) {
 		struct item *it = &l->items[i];
 		bool next = i + 1 < l->n && is_java(it) && is_java(it + 1) &&
-		            fw89_same_name(it->name, it[1].name);
+		            fw89_name_equals(it->name, it[1].name);
 		if (same || next) {
 			const char *file = strrchr(it->id, '/') + 1;
 			char *own = strndup(file, strlen(file) - 4); /* without .jar */
@@ -263,19 +289,19 @@ static void add_java(struct list *l) {
 		qsort(l->items, l->n, sizeof(*l->items), by_name);
 }
 
-static void java_changed(const struct fw89_event *ev, void *ctx) {
+static void java_changed(const struct fw89_system_event *ev, void *ctx) {
 	static char was[FW89_TARGET_ID_MAX];
 	struct list *l = ctx;
 	(void)ev;
 	if (!jars_newer(&l->jars) || !jars_get(&l->jars))
 		return;
-	const struct item *it = item_at(l, fw89_list_focus(l->screen));
+	const struct item *it = item_at(l, fw89_list_focused_row(l->screen));
 	snprintf(was, sizeof(was), "%s", it ? it->id : "");
 	add_java(l);
 	search(l);
 	for (unsigned i = 0; i < l->nshown; i++)
 		if (!strcmp(item_at(l, i)->id, was))
-			fw89_list_set_focus(l->screen, i);
+			fw89_list_set_focused_row(l->screen, i);
 	fw89_screen_rebuild(l->screen);
 }
 
@@ -306,15 +332,21 @@ static fw89_screen *open_list(fw89_app *app, struct root *root, bool pages) {
 	l->pages = pages;
 	if (pages)
 		add_pages(l);
-	else
+	else if (!root->def.kinds || (root->def.kinds & FW89_LAUNCHABLE_KIND_APP))
 		add_apps(l);
-	if (!pages && java_there()) {
-		l->events = fw89_subscribe(app, FW89_EV_MASK(FW89_EV_JAVA), java_changed, l);
+	if (!pages && (!root->def.kinds || (root->def.kinds & FW89_LAUNCHABLE_KIND_JAVA)) && java_there()) {
+		l->events = fw89_system_event_subscribe(app, FW89_SYSTEM_EVENT_JAVA, java_changed, l);
 		if (jars_get(&l->jars))
 			add_java(l);
 	}
 	search(l);
-	return l->screen = fw89_screen_push(app, &list_def, l);
+	l->screen = fw89_screen_push(app, &list_def, l);
+	if (!l->screen) {
+		l->own_root = false;
+		free_list(l);
+		return NULL;
+	}
+	return l->screen;
 }
 
 /* --- The kinds -------------------------------------------------------------------------------- */
@@ -331,8 +363,10 @@ static unsigned kinds(const struct root *r, uint8_t kind[4]) {
 	}
 	if (only)
 		return n;
-	kind[n++] = APP;
-	kind[n++] = PAGE;
+	if (!r->def.kinds || (r->def.kinds & (FW89_LAUNCHABLE_KIND_APP | FW89_LAUNCHABLE_KIND_JAVA)))
+		kind[n++] = APP;
+	if (!r->def.kinds || (r->def.kinds & FW89_LAUNCHABLE_KIND_SETTINGS_PAGE))
+		kind[n++] = PAGE;
 	return n;
 }
 
@@ -347,20 +381,20 @@ static void root_row(fw89_screen *s, unsigned i, struct fw89_row *r) {
 	        [PAGE] = {"target.page", FW89_ICON_GEAR_SIX},
 	};
 	uint8_t kind[4];
-	if (i >= kinds(fw89_screen_ctx(s), kind))
+	if (i >= kinds(fw89_screen_data(s), kind))
 		return;
 	r->icon = rows[kind[i]].icon;
 	r->label = fw89_tr(rows[kind[i]].label);
-	r->tail = FW89_TAIL_NEXT;
+	r->tail = FW89_ROW_TAIL_ARROW;
 }
 
 static void root_build(fw89_screen *s) {
-	struct root *r = fw89_screen_ctx(s);
+	struct root *r = fw89_screen_data(s);
 	uint8_t kind[4];
-	fw89_title(s, r->title);
-	fw89_list(s, kinds(r, kind), FW89_ROW_SINGLE, root_row, 0);
-	fw89_list_digits(s, true);
-	fw89_softkeys(s, NULL, FW89_ICON_CHECK,
+	fw89_screen_set_title(s, r->title);
+	fw89_screen_set_list(s, kinds(r, kind), FW89_ROW_SINGLE, root_row, 0);
+	fw89_list_enable_digit_shortcuts(s);
+	fw89_screen_set_softkeys(s, NULL, FW89_ICON_CHECK,
 	        fw89_tr(r->def.only == TARGET_PICK_NUMBER ? "ui.back" : "ui.cancel"));
 }
 
@@ -368,24 +402,24 @@ static bool save_number(struct root *r, const char *number, const char **why) {
 	static struct fw89_target t;
 	snprintf(t.id, sizeof(t.id), FW89_TARGET_NUMBER "%s", number);
 	t.name[0] = 0;
-	*why = r->def.done(&t, r->def.ctx);
-	return !*why;
+	return finish(r, r->screen, &t, why);
 }
 
 static void close_root(void *ctx) {
 	struct root *r = ctx;
-	r->closing = NULL;
+	r->closing = 0;
 	fw89_screen_pop(r->screen);
 }
 
 /* The editor and the contacts close themselves after this, and then the root under them. */
 static void close_later(struct root *r, fw89_screen *s) {
-	if (!r->closing)
-		r->closing = fw89_timer_start(fw89_screen_app(s), 1, false, close_root, r);
+	if (r->closing <= 0)
+		r->closing = fw89_timer_start_once(fw89_screen_app(s), 1, close_root, r);
 }
 
-static bool typed(fw89_screen *s, const char *number, const char **why) {
-	struct root *r = fw89_screen_ctx(s);
+static bool typed(fw89_screen *s, const char *number, const char **why, void *context) {
+	(void)context;
+	struct root *r = fw89_screen_data(s);
 	if (!save_number(r, number, why))
 		return false;
 	close_later(r, s);
@@ -397,7 +431,8 @@ static bool chosen(fw89_screen *s, const struct fw89_contact *c, const char *num
 	const char *why;
 	(void)c;
 	if (!save_number(r, number, &why)) {
-		fw89_error(why);
+		if (why)
+			fw89_error_show(why);
 		return false;
 	}
 	close_later(r, s);
@@ -405,17 +440,17 @@ static bool chosen(fw89_screen *s, const struct fw89_contact *c, const char *num
 }
 
 static void root_activate(fw89_screen *s, unsigned i) {
-	struct root *r = fw89_screen_ctx(s);
+	struct root *r = fw89_screen_data(s);
 	uint8_t kind[4];
 	if (i >= kinds(r, kind))
 		return;
 	if (kind[i] == CONTACT) {
-		struct fw89_contact_pick p = {.title = r->title, .done = chosen};
-		fw89_contact_pick(fw89_screen_app(s), &p, r);
+		struct fw89_contact_picker p = {.title = r->title, .chosen = chosen};
+		fw89_contact_picker_push(fw89_screen_app(s), &p, r);
 	} else if (kind[i] == NUMBER) {
-		struct fw89_editor_def ed = {.title = r->title,
+		struct fw89_editor_definition ed = {.title = r->title,
 		        .text = r->number,
-		        .max = FW89_NUMBER_MAX,
+		        .max_characters = FW89_PHONE_NUMBER_MAX,
 		        .done = typed};
 		fw89_number_push(fw89_screen_app(s), &ed, r);
 	} else {
@@ -424,14 +459,14 @@ static void root_activate(fw89_screen *s, unsigned i) {
 }
 
 static void root_destroy(fw89_screen *s) {
-	struct root *r = fw89_screen_ctx(s);
+	struct root *r = fw89_screen_data(s);
 	fw89_timer_stop(r->closing);
 	free(r);
 }
 
-static const struct fw89_screen_def root_def = {.id = "target",
+static const struct fw89_screen_definition root_def = {.id = "target",
         .build = root_build,
-        .activate = root_activate,
+        .row_chosen = root_activate,
         .destroy = root_destroy};
 
 fw89_screen *target_pick(fw89_app *app, const struct target_pick *def) {
@@ -449,4 +484,24 @@ fw89_screen *target_pick(fw89_app *app, const struct target_pick *def) {
 	if (!s)
 		free(r);
 	return s;
+}
+
+
+fw89_screen *fw89_launchable_picker_push(fw89_app *app,
+        const struct fw89_launchable_picker *def, void *ctx) {
+	const unsigned programs = FW89_LAUNCHABLE_KIND_APP | FW89_LAUNCHABLE_KIND_JAVA;
+	const unsigned allowed = programs | FW89_LAUNCHABLE_KIND_PHONE_NUMBER |
+	                         FW89_LAUNCHABLE_KIND_SETTINGS_PAGE;
+	if (!app || !def || !def->chosen || !def->kinds || (def->kinds & ~allowed))
+		return NULL;
+	struct target_pick pick = {.kinds = def->kinds, .chosen = def->chosen, .ctx = ctx,
+	        .title = def->title ? def->title : "", .number = def->initial_number,
+	        .numbers = (def->kinds & FW89_LAUNCHABLE_KIND_PHONE_NUMBER) != 0};
+	if (!(def->kinds & ~programs))
+		pick.only = TARGET_PICK_APP;
+	else if (def->kinds == FW89_LAUNCHABLE_KIND_SETTINGS_PAGE)
+		pick.only = TARGET_PICK_PAGE;
+	else if (def->kinds == FW89_LAUNCHABLE_KIND_PHONE_NUMBER)
+		pick.only = TARGET_PICK_NUMBER;
+	return target_pick(app, &pick);
 }

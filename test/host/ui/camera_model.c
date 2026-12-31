@@ -88,7 +88,7 @@ static void draw(uint16_t *rgb, unsigned width, unsigned height, unsigned pw, un
 }
 
 static int size_of(bool video, unsigned index, unsigned *width, unsigned *height) {
-	bool large = fw89_ui_size(FW89_SIZE_SCREEN_W) >= 208;
+	bool large = fw89_theme_size(FW89_SIZE_SCREEN_W) >= 208;
 	if (index >= (video ? N(video_sizes) : WALLPAPER + 1))
 		return -EINVAL;
 	*width = video               ? video_sizes[index][0]
@@ -328,9 +328,9 @@ static void blank_build(fw89_screen *s) {
 }
 
 static int create(fw89_app *app) {
-	static const struct fw89_screen_def def = {.id = "main", .build = blank_build};
+	static const struct fw89_screen_definition def = {.id = "main", .build = blank_build};
 	return fw89_screen_push(app, &def, NULL) ? 0 : -1;
 }
 
-const struct fw89_app_def fw89_app_camera_model = {
-        .id = "camera_model", .name = "camera.name", .create = create, .command = command};
+const struct fw89_app_definition fw89_app_camera_model = {
+        .id = "camera_model", .name = "camera.name", .create = create, .console_command = command};

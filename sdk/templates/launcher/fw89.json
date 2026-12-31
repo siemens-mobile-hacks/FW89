@@ -1,0 +1,10 @@
+{
+  "schema": 1,
+  "name": "sample_launcher",
+  "version": "1.0",
+  "title": "Sample launcher",
+  "launcher": true,
+  "build": {
+    "sources": ["src/main.c"]
+  }
+}

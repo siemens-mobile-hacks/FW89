@@ -6,18 +6,22 @@
  *
  *   test_market_app
  */
+#include <fw89/system/app.h>
+#include <fw89/system/bus.h>
+#include <fw89/system/fs.h>
+#include <fw89/system/ui.h>
 #include "sdk_stand_in.h"
 
 #include <fw89/fs.h>
 #include <sys/stat.h>
-#undef FW89_DIR_CARD
-#undef FW89_DIR_DATA
-#define FW89_DIR_CARD "card"
-#define FW89_DIR_DATA "data"
+#undef FW89_FOLDER_CARD
+#undef FW89_FOLDER_PHONE
+#define FW89_FOLDER_CARD "card"
+#define FW89_FOLDER_PHONE "data"
 
 static bool progress_open, card_there = true;
 static void (*progress_cancelled)(fw89_screen *s);
-void fw89_progress_show(
+void fw89_progress_dialog_show(
         fw89_screen *s, uint16_t icon, const char *title, void (*cancelled)(fw89_screen *s)) {
 	(void)s;
 	(void)icon;
@@ -33,7 +37,7 @@ void fw89_progress_update(
 	(void)percent;
 	(void)bytes;
 }
-void fw89_progress_close(fw89_screen *s) {
+void fw89_progress_dialog_close(fw89_screen *s) {
 	(void)s;
 	progress_open = false;
 }
@@ -199,23 +203,24 @@ void fw89_format_size(char *buf, size_t len, uint64_t bytes) {
 void fw89_folder_display(char *buf, size_t len, const char *path) {
 	snprintf(buf, len, "%s", path);
 }
-void fw89_device_info(struct fw89_device *d) {
-	memset(d, 0, sizeof(*d));
-	strcpy(d->model, "EL71");
-	strcpy(d->commit, "0000000");
+const char *fw89_device_model(void) {
+	return "EL71";
 }
-int fw89_ui_size(int what) {
+const char *fw89_build_commit(void) {
+	return "0000000";
+}
+int fw89_theme_size(enum fw89_size what) {
 	return what == FW89_SIZE_SCREEN_W ? 240 : 10;
 }
-int fw89_text_width(int style, const char *text, size_t n) {
+int fw89_text_part_width(enum fw89_text_style style, const char *text, size_t n) {
 	(void)style;
 	(void)text;
 	return (int)n;
 }
-const char *fw89_lang(void) {
+const char *fw89_language_current_code(void) {
 	return "en";
 }
-unsigned fw89_api_version(void) {
+unsigned fw89_sdk_version(void) {
 	return 0;
 }
 int fw89_app_start(const char *id, const char *arg) {
@@ -238,49 +243,50 @@ void fw89_title_tabs(fw89_screen *s, const char *left, const char *right, bool s
 	(void)right;
 	(void)second;
 }
-void fw89_title_pill(fw89_screen *s, const char *text) {
+void fw89_screen_set_title_badge(fw89_screen *s, const char *text) {
 	(void)s;
 	(void)text;
 }
-void fw89_list_path(fw89_screen *s, const char *path) {
+void fw89_list_set_path_line(fw89_screen *s, const char *path) {
 	(void)s;
 	(void)path;
 }
-void fw89_list_set_focus(fw89_screen *s, unsigned index) {
+void fw89_list_set_focused_row(fw89_screen *s, unsigned index) {
 	(void)s;
 	(void)index;
 }
-void fw89_market_search(fw89_app *app, const struct fw89_editor_def *def) {
+void fw89_market_search(fw89_app *app, const struct fw89_editor_definition *def) {
 	(void)app;
 	(void)def;
 }
-fw89_screen *fw89_editor_push(fw89_app *app, const struct fw89_editor_def *def, void *ctx) {
+fw89_screen *fw89_editor_push(fw89_app *app, const struct fw89_editor_definition *def, void *ctx) {
 	(void)app;
 	(void)def;
 	(void)ctx;
 	return NULL;
 }
-fw89_settings *fw89_settings_open(const struct fw89_settings_def *def) {
+int fw89_settings_open(const struct fw89_settings_definition *def, fw89_settings **out) {
 	(void)def;
-	return NULL;
+	*out = NULL;
+	return *out ? 0 : -1;
 }
 void fw89_settings_close(fw89_settings *st) {
 	(void)st;
 }
-size_t fw89_settings_get_str(fw89_settings *st, uint16_t id, char *buf, size_t len) {
+int fw89_settings_get_string(fw89_settings *st, uint16_t id, char *buf, size_t len) {
 	(void)st;
 	(void)id;
 	(void)buf;
 	(void)len;
 	return 0;
 }
-int fw89_settings_set_str(fw89_settings *st, uint16_t id, const char *value) {
+int fw89_settings_set_string(fw89_settings *st, uint16_t id, const char *value) {
 	(void)st;
 	(void)id;
 	(void)value;
 	return -EIO;
 }
-int fw89_picture_open_mem(const void *data, size_t len, const struct fw89_picture_opts *opts,
+int fw89_picture_open_from_memory(const void *data, size_t len, const struct fw89_picture_options *opts,
         struct fw89_picture **out) {
 	(void)data;
 	(void)len;
@@ -408,21 +414,21 @@ void fw89_release_schedule(void) {
 
 static struct market *m;
 
-static void press(enum fw89_role role) {
+static void press(enum fw89_key_role role) {
 	the_app.top->def->key(the_app.top, &(struct fw89_key){.type = FW89_KEY_PRESS, .role = role});
 }
 
 static void open_store(void) {
 	CHECK(!fw89_app_market.create(&the_app));
 	m = fw89_app_data(&the_app);
-	the_app.top->def->activate(the_app.top, 0);
+	the_app.top->def->row_chosen(the_app.top, 0);
 	ends(0, NULL);
 }
 
 static void open_details(void) {
 	open_store();
 	CHECK(the_app.top == m->list && m->count == 1);
-	m->list->def->activate(m->list, 0);
+	m->list->def->row_chosen(m->list, 0);
 	CHECK(the_app.top == m->details);
 }
 
@@ -431,11 +437,11 @@ static void close_store(void) {
 		fw89_screen_pop(the_app.top);
 	fw89_app_market.destroy(&the_app);
 	for (unsigned i = 0; i < sizeof(timers) / sizeof(timers[0]); i++)
-		fw89_timer_stop(timers[i]); /* the app manager stops a closed app's */
+		fw89_timer_stop((int)i + 1); /* the app manager stops a closed app's */
 }
 
 static void choose(int index) {
-	press(FW89_ROLE_CENTER);
+	press(FW89_KEY_ROLE_CENTER);
 	CHECK(sheet_chosen);
 	if (sheet_chosen)
 		sheet_chosen(the_app.top, index);
@@ -455,9 +461,9 @@ static void test_busy(void) {
 	CHECK(progress_open && m->request && !can_download());
 	void *download = m->download;
 	sheet_chosen = NULL;
-	press(FW89_ROLE_CENTER);
-	press(FW89_ROLE_SOFT_LEFT);
-	press(FW89_ROLE_LEFT);
+	press(FW89_KEY_ROLE_CENTER);
+	press(FW89_KEY_ROLE_SOFT_LEFT);
+	press(FW89_KEY_ROLE_LEFT);
 	CHECK(!sheet_chosen);
 	unsigned before = fetches;
 	last_error[0] = 0;
@@ -467,12 +473,12 @@ static void test_busy(void) {
 	browse(m, m->details, 1, "");
 	CHECK(!strcmp(last_error, "market.busy") && fetches == before);
 	CHECK(m->download == download && m->action == INSTALL_RAM);
-	asked.done = NULL;
+	asked.answered = NULL;
 	ends(0, "abc");
-	CHECK(!progress_open && asked.done && !m->request && !m->download);
+	CHECK(!progress_open && asked.answered && !m->request && !m->download);
 	installs = 0;
-	if (asked.done)
-		asked.done(the_app.top, true);
+	if (asked.answered)
+		asked.answered(the_app.top, true);
 	CHECK(installs == 1 && can_download());
 	close_store();
 }
@@ -520,7 +526,7 @@ static void test_why(void) {
 static void test_job(void) {
 	open_store();
 	job = true;
-	press(FW89_ROLE_RIGHT);
+	press(FW89_KEY_ROLE_RIGHT);
 	CHECK(m->installed && m->count == 1 && !m->list->empty);
 	npackages = 0;
 	job = false;
@@ -531,7 +537,7 @@ static void test_job(void) {
 
 	job = true; /* from the start: nothing is known, and it says so */
 	open_store();
-	press(FW89_ROLE_RIGHT);
+	press(FW89_KEY_ROLE_RIGHT);
 	CHECK(m->list->empty && !strcmp(empty_line, "store.busy"));
 	fire_timers();
 	CHECK(!strcmp(empty_line, "store.busy"));

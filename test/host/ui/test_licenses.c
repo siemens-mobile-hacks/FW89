@@ -5,6 +5,7 @@
  * byte for byte the text the generator wrote
  * (fw89_licenses_plain.c, --plain). Too small a buffer and data that isn't deflate are refused.
  */
+#include <fw89/system/app.h>
 #include <errno.h>
 #include <stdio.h>
 #include <stdlib.h>

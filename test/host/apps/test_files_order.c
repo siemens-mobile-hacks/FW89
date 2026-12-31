@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: MIT */
 /* The order of the drives (apps/files/files.c, included; enum fw89_drive): Phone, Cache, Config,
    Apps, Memory card, on phones that have all of them, no card slot, or FW89's own disk alone. */
+#include <fw89/system/bus.h>
 #include <errno.h>
 #include <sys/stat.h>
 
@@ -17,7 +18,7 @@ static int fake_stat(const char *path, struct stat *st) {
 #define stat(path, st) fake_stat(path, st)
 #include "../../../apps/files/files.c"
 
-bool fw89_has_card_slot(void) {
+bool fw89_device_has_card_slot(void) {
 	return slot;
 }
 bool fw89_store_available(void) {
@@ -30,7 +31,7 @@ void fw89_status_get(struct fw89_status *st) {
 	memset(st, 0, sizeof(*st));
 	st->card = card ? FW89_CARD_MOUNTED : FW89_CARD_NONE;
 }
-bool fw89_path_within(const char *path, const char *dir) {
+bool fw89_path_is_within(const char *path, const char *dir) {
 	size_t n = strlen(dir);
 	return !strncmp(path, dir, n) && (path[n] == '/' || !path[n]);
 }

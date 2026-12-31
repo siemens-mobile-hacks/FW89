@@ -8,6 +8,7 @@
  * drawn and kept while an object shows them, and after that until others need the room. So are the
  * package's hero-size icons that the image lacks (LARGE_FILE, tools/ui/gen_large_icons.py).
  */
+#include <fw89/system/app.h>
 #include <errno.h>
 #include <fcntl.h>
 #include <stdatomic.h>

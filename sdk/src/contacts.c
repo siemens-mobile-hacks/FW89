@@ -4,6 +4,8 @@
  * that holds the number of cards and the CRC of everything before it. That line tells a complete
  * file from a cut or damaged one; other programs skip it, as it is outside every card.
  */
+#include <fw89/system/fs.h>
+#include <fw89/system/contacts.h>
 #include <errno.h>
 #include <fcntl.h>
 #include <stdio.h>
@@ -23,7 +25,7 @@
 #include "vcard.h"
 
 #define NO_ID       0
-#define STORE_MAX   (FW89_CONTACTS_MAX * VCARD_MAX + 64)
+#define STORE_MAX   (FW89_CONTACT_MAX_COUNT * VCARD_MAX + 64)
 #define IMPORT_MAX  (8 << 20)
 #define FILE_BLOCK  4096
 #define EXPORT_BLOCK 8192
@@ -31,7 +33,7 @@
 /* Where a card is, and for each number its last seven digits with their count above them. */
 struct entry {
 	uint32_t off;
-	uint32_t key[FW89_CONTACT_NUMBERS];
+	uint32_t key[FW89_CONTACT_MAX_NUMBERS];
 	uint16_t id, len;
 	uint8_t month, day; /* the birthday, as in struct fw89_birthday */
 	int16_t remind;
@@ -54,18 +56,18 @@ static fw89_contact_job *job; /* the import that runs, or NULL */
 /* --- Numbers ------------------------------------------------------------------------------ */
 
 struct digits {
-	char d[FW89_NUMBER_MAX + 1];
+	char d[FW89_PHONE_NUMBER_MAX + 1];
 	unsigned n;
 	bool full; /* with the country's code */
 };
 
 /* False for a number that is no subscriber's: a service code, a name. */
 static bool digits_of(const char *number, struct digits *out) {
-	char clean[FW89_NUMBER_MAX + 1];
+	char clean[FW89_PHONE_NUMBER_MAX + 1];
 	bool cut;
 	if (!vcard_number(number, clean, &cut))
 		return false;
-	clean[fw89_number_dialled(clean)] = 0;
+	clean[fw89_phone_number_dialed_length(clean)] = 0;
 	if (strpbrk(clean, "*#"))
 		return false;
 	const char *s = clean;
@@ -102,7 +104,7 @@ static bool tail_of(const char *s, size_t n, const char *of, size_t len) {
    whole national number may be the end of a longer one: 816 123 4567 isn't 916 123 4567. */
 static unsigned same_number(const struct digits *a, const struct digits *b) {
 	if (a->n == b->n && !strcmp(a->d, b->d))
-		return a->full == b->full ? 2 * FW89_NUMBER_MAX : a->n;
+		return a->full == b->full ? 2 * FW89_PHONE_NUMBER_MAX : a->n;
 	if (a->full && b->full)
 		return 0;
 	for (unsigned swap = 0; swap < 2; swap++) {
@@ -124,15 +126,15 @@ static unsigned same_number(const struct digits *a, const struct digits *b) {
 /* --- Reading ------------------------------------------------------------------------------ */
 
 static int store_path(char path[128]) {
-	return fw89_fs_app_path("contacts", "vcf", path, 128);
+	return fw89_app_get_file_path("contacts", "vcf", path, 128);
 }
 
 static void set_keys(
         struct entry *e, const struct fw89_contact *c, const struct fw89_birthday *b) {
 	e->month = b->month;
 	e->day = b->day;
-	e->remind = b->remind;
-	for (unsigned i = 0; i < FW89_CONTACT_NUMBERS; i++)
+	e->remind = b->remind_at_minute;
+	for (unsigned i = 0; i < FW89_CONTACT_MAX_NUMBERS; i++)
 		e->key[i] = key_of(c->numbers[i].number);
 }
 
@@ -153,7 +155,7 @@ static int scan(int fd, struct entry **into, unsigned *count, uint32_t *end) {
 	vcard_reader_init(r, fd, 0, (uint8_t *)(r + 1), FILE_BLOCK);
 	while ((rc = vcard_next(r, &c)) > 0) {
 		uint32_t len = r->pos - r->start;
-		if (n == FW89_CONTACTS_MAX || len > VCARD_MAX) {
+		if (n == FW89_CONTACT_MAX_COUNT || len > VCARD_MAX) {
 			rc = -EBADMSG;
 			break;
 		}
@@ -242,7 +244,7 @@ static int load(void) {
 		loaded = damaged = false;
 		generation++;
 	}
-	int fd = fw89_fs_open(path, complete, NULL);
+	int fd = fw89_file_open_legacy(path, complete, NULL);
 	if (fd == -ENOENT) {
 		loaded = true;
 		cards_end = 0;
@@ -317,7 +319,7 @@ static int get(uint32_t id, struct fw89_contact *out, struct fw89_birthday *b) {
 }
 
 int fw89_contact_get(uint32_t id, struct fw89_contact *out) {
-	return get(id, out, NULL);
+	return out ? get(id, out, &out->birthday) : -EINVAL;
 }
 
 int fw89_contact_birthday(uint32_t id, struct fw89_birthday *out) {
@@ -325,7 +327,7 @@ int fw89_contact_birthday(uint32_t id, struct fw89_birthday *out) {
 	return get(id, &c, out);
 }
 
-int fw89_contact_born(unsigned month, unsigned day, uint32_t *ids, unsigned max) {
+int fw89_contact_search_by_birthday(unsigned month, unsigned day, uint32_t *ids, unsigned max) {
 	int rc = load();
 	if (rc)
 		return rc;
@@ -343,8 +345,8 @@ int sdk_birthdays(void (*each)(uint32_t id, const struct fw89_birthday *b, void 
 	int rc = load();
 	for (unsigned i = 0; !rc && i < ncards; i++) {
 		const struct entry *e = &cards[i];
-		const struct fw89_birthday b = {.month = e->month, .day = e->day, .remind = e->remind};
-		if (b.month && b.remind >= 0)
+		const struct fw89_birthday b = {.month = e->month, .day = e->day, .remind_at_minute = e->remind};
+		if (b.month && b.remind_at_minute >= 0)
 			each(e->id, &b, ctx);
 	}
 	return rc;
@@ -385,7 +387,7 @@ bool fw89_name_matches(const char *name, const char *query) {
 static bool found(const struct fw89_contact *c, const char *query, bool numbers) {
 	if (fw89_name_matches(c->name, query))
 		return true;
-	for (unsigned i = 0; numbers && i < FW89_CONTACT_NUMBERS; i++)
+	for (unsigned i = 0; numbers && i < FW89_CONTACT_MAX_NUMBERS; i++)
 		if (strstr(c->numbers[i].number, query))
 			return true;
 	return false;
@@ -425,7 +427,7 @@ int fw89_contact_search(const char *query, uint32_t *ids, unsigned max) {
 	return rc > 0 ? (int)n : rc ? rc : -EBADMSG;
 }
 
-int fw89_contact_find(const char *number, char *name, size_t len, uint32_t *id) {
+int fw89_contact_find_by_number(const char *number, uint32_t *id, char *name, size_t len) {
 	struct digits want, have;
 	if (name && len)
 		name[0] = 0;
@@ -442,10 +444,10 @@ int fw89_contact_find(const char *number, char *name, size_t len, uint32_t *id) 
 	bool several = false;
 	int fd = -1;
 	struct fw89_contact c;
-	for (unsigned i = 0; i < ncards && score < 2 * FW89_NUMBER_MAX; i++) {
+	for (unsigned i = 0; i < ncards && score < 2 * FW89_PHONE_NUMBER_MAX; i++) {
 		const struct entry *e = &cards[i];
 		unsigned fits = 0;
-		for (unsigned k = 0; k < FW89_CONTACT_NUMBERS; k++)
+		for (unsigned k = 0; k < FW89_CONTACT_MAX_NUMBERS; k++)
 			fits += key_fits(key, e->key[k]);
 		if (!fits)
 			continue;
@@ -454,7 +456,7 @@ int fw89_contact_find(const char *number, char *name, size_t len, uint32_t *id) 
 		if ((rc = read_card(fd, e->off, &c, NULL)))
 			break;
 		unsigned mine = 0;
-		for (unsigned k = 0; k < FW89_CONTACT_NUMBERS; k++) {
+		for (unsigned k = 0; k < FW89_CONTACT_MAX_NUMBERS; k++) {
 			unsigned s = c.numbers[k].number[0] && digits_of(c.numbers[k].number, &have)
 			                     ? same_number(&want, &have)
 			                     : 0;
@@ -492,7 +494,7 @@ struct output {
 static int emit(struct output *o, const void *data, size_t len) {
 	o->crc = vcard_crc32(o->crc, data, len);
 	o->pos += (uint32_t)len;
-	return fw89_fs_write(o->u, data, len);
+	return fw89_file_update_write(o->u, data, len);
 }
 
 /* len bytes at off of an open file, len at most the size of buf. */
@@ -546,8 +548,8 @@ static int write_begin(struct rewrite *w, struct slot *list, unsigned n) {
 	w->list = list;
 	w->n = n;
 	w->at = 0;
-	if (!rc && !(w->o.u = fw89_fs_begin(path)))
-		rc = -errno;
+	if (!rc)
+		rc = fw89_file_update_begin(path, &w->o.u);
 	return rc;
 }
 
@@ -587,9 +589,9 @@ static int write_end(struct rewrite *w, int rc) {
 		rc = emit(&w->o, end, (size_t)len);
 	}
 	if (rc)
-		fw89_fs_abort(w->o.u);
+		fw89_file_update_cancel(w->o.u);
 	else
-		rc = fw89_fs_commit(w->o.u);
+		rc = fw89_file_update_commit(w->o.u);
 	w->o.u = NULL;
 	if (rc) {
 		free(index);
@@ -634,14 +636,14 @@ static bool name_ok(const char *s) {
 }
 
 static int check(const struct fw89_contact *c) {
-	char number[FW89_NUMBER_MAX + 1];
+	char number[FW89_PHONE_NUMBER_MAX + 1];
 	bool cut = false;
 	if (!field_ok(c->name, sizeof(c->name)) || !field_ok(c->email, sizeof(c->email)) ||
 	        !field_ok(c->note, sizeof(c->note)) || !name_ok(c->name))
 		return -EINVAL;
-	for (unsigned i = 0; i < FW89_CONTACT_NUMBERS; i++)
+	for (unsigned i = 0; i < FW89_CONTACT_MAX_NUMBERS; i++)
 		if (!field_ok(c->numbers[i].number, sizeof(c->numbers[i].number)) ||
-		        c->numbers[i].kind >= FW89_NUMBER_KINDS ||
+		        c->numbers[i].kind >= FW89_PHONE_NUMBER_KIND_COUNT ||
 		        (c->numbers[i].number[0] &&
 		                (!vcard_number(c->numbers[i].number, number, &cut) || cut)))
 			return -EINVAL;
@@ -674,7 +676,7 @@ static int place(const char *name, unsigned *out) {
 }
 
 int fw89_contact_save(struct fw89_contact *c) {
-	return fw89_contact_save_birthday(c, NULL);
+	return c ? fw89_contact_save_birthday(c, &c->birthday) : -EINVAL;
 }
 
 int fw89_contact_save_birthday(struct fw89_contact *c, const struct fw89_birthday *b) {
@@ -686,10 +688,10 @@ int fw89_contact_save_birthday(struct fw89_contact *c, const struct fw89_birthda
 	const struct entry *old = by_id(c->id);
 	if (c->id != NO_ID && !old)
 		return -ENOENT;
-	if (!old && ncards == FW89_CONTACTS_MAX)
+	if (!old && ncards == FW89_CONTACT_MAX_COUNT)
 		return -E2BIG;
 	unsigned at, n = 0;
-	struct fw89_birthday was = {.remind = -1};
+	struct fw89_birthday was = {.remind_at_minute = -1};
 	if (!b && old && old->month)
 		rc = fw89_contact_birthday(c->id, &was);
 	if (rc || (rc = place(c->name, &at)))
@@ -706,8 +708,12 @@ int fw89_contact_save_birthday(struct fw89_contact *c, const struct fw89_birthda
 		rc = replace(list, n);
 	free(new.text);
 	free(list);
-	if (!rc)
+	if (!rc) {
 		c->id = new.e.id;
+		c->birthday = b ? *b : was;
+		if (!c->birthday.month)
+			c->birthday = (struct fw89_birthday){.remind_at_minute = -1};
+	}
 	return rc;
 }
 
@@ -760,7 +766,7 @@ struct fw89_contact_job {
 
 static uint32_t hash_of(const struct fw89_contact *c) {
 	uint32_t h = 0;
-	for (unsigned i = 0; i < FW89_CONTACT_NUMBERS; i++)
+	for (unsigned i = 0; i < FW89_CONTACT_MAX_NUMBERS; i++)
 		h = vcard_crc32(h, c->numbers[i].number, strlen(c->numbers[i].number) + 1);
 	h = vcard_crc32(h, c->email, strlen(c->email) + 1);
 	return vcard_crc32(h, c->note, strlen(c->note));
@@ -804,7 +810,7 @@ static int put_slot(fw89_contact_job *j, struct slot *s) {
 				j->out.known++;
 				return add_birthday(j, &j->list[i - 1]);
 			}
-		if (j->n == FW89_CONTACTS_MAX)
+		if (j->n == FW89_CONTACT_MAX_COUNT)
 			return -E2BIG;
 	}
 	if (j->n == j->cap) {
@@ -930,7 +936,7 @@ void fw89_contact_import_cancel(fw89_contact_job *j) {
 }
 
 int fw89_contact_import_step(fw89_contact_job *j, unsigned ms, struct fw89_contact_import *out) {
-	uint32_t from = fw89_ms();
+	uint32_t from = fw89_uptime_ms();
 	int fd = -1, rc = load();
 	if (!rc && j->generation != generation)
 		rc = -EIO; /* replaced by a PC meanwhile */
@@ -951,7 +957,7 @@ int fw89_contact_import_step(fw89_contact_job *j, unsigned ms, struct fw89_conta
 			close(fd);
 			fd = -1;
 		}
-		if (fw89_ms() - from >= ms)
+		if (fw89_uptime_ms() - from >= ms)
 			break;
 	}
 	if (fd >= 0)
@@ -969,7 +975,7 @@ int fw89_contact_import_step(fw89_contact_job *j, unsigned ms, struct fw89_conta
 	return rc;
 }
 
-int fw89_contact_export(const char *path) {
+int fw89_contact_export_all(const char *path) {
 	int rc = load();
 	if (rc)
 		return rc;
@@ -980,7 +986,7 @@ int fw89_contact_export(const char *path) {
 		return fd;
 	struct output o = {0};
 	char *buf = malloc(EXPORT_BLOCK);
-	rc = !buf ? -ENOMEM : !(o.u = fw89_fs_begin(path)) ? -errno : 0;
+	rc = !buf ? -ENOMEM : fw89_file_update_begin(path, &o.u);
 	while (!rc && o.pos < cards_end) {
 		uint32_t off = o.pos, len = cards_end - off;
 		len = len < EXPORT_BLOCK ? len : EXPORT_BLOCK;
@@ -990,13 +996,13 @@ int fw89_contact_export(const char *path) {
 	free(buf);
 	close(fd);
 	if (rc && o.u)
-		fw89_fs_abort(o.u);
+		fw89_file_update_cancel(o.u);
 	else if (!rc)
-		rc = fw89_fs_commit(o.u);
+		rc = fw89_file_update_commit(o.u);
 	return rc ? rc : (int)ncards;
 }
 
-int fw89_contact_set_aside(char *path, size_t len) {
+int fw89_contact_set_aside_damaged_file(char *path, size_t len) {
 	char from[128], name[24], to[128];
 	int rc = load();
 	if (rc != -EBADMSG)
@@ -1005,7 +1011,7 @@ int fw89_contact_set_aside(char *path, size_t len) {
 		return rc;
 	for (unsigned i = 1; i < 100; i++) {
 		snprintf(name, sizeof(name), "damaged-%u.vcf", i);
-		if ((rc = fw89_fs_app_path("contacts", name, to, sizeof(to))))
+		if ((rc = fw89_app_get_file_path("contacts", name, to, sizeof(to))))
 			return rc;
 		if (!access(to, F_OK))
 			continue;

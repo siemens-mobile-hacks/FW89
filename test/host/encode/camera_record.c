@@ -21,17 +21,17 @@ int __wrap_clock_gettime(clockid_t id, struct timespec *ts) {
 	return 0;
 }
 
-int fw89_audio_capture_start(unsigned rate, unsigned ms, fw89_capture **out) {
-	assert(rate == FW89_CAPTURE_RATE_WIDE && ms >= 20 && !active);
+int fw89_microphone_start(unsigned rate, unsigned ms, fw89_microphone **out) {
+	assert(rate == FW89_MICROPHONE_RATE_16K && ms >= 20 && !active);
 	active = true;
 	mic_time = now;
 	capacity = ms / 20;
-	*out = (fw89_capture *)&active;
+	*out = (fw89_microphone *)&active;
 	return 0;
 }
 
-long fw89_audio_capture_read(fw89_capture *c, int16_t *pcm, size_t cap, uint64_t *t, int wait) {
-	assert(c == (fw89_capture *)&active && active && cap >= 320 && !wait);
+int fw89_microphone_read(fw89_microphone *c, int wait, uint64_t *t, int16_t *pcm, size_t cap) {
+	assert(c == (fw89_microphone *)&active && active && cap >= 320 && !wait);
 	read_count++;
 	if (!ready)
 		return 0;
@@ -41,13 +41,13 @@ long fw89_audio_capture_read(fw89_capture *c, int16_t *pcm, size_t cap, uint64_t
 	return 320;
 }
 
-uint32_t fw89_audio_capture_dropped(fw89_capture *c) {
-	assert(c == (fw89_capture *)&active && active);
+unsigned fw89_microphone_lost_blocks(fw89_microphone *c) {
+	assert(c == (fw89_microphone *)&active && active);
 	return 0;
 }
 
-int fw89_audio_capture_stop(fw89_capture *c) {
-	assert(c == (fw89_capture *)&active && active);
+int fw89_microphone_stop(fw89_microphone *c) {
+	assert(c == (fw89_microphone *)&active && active);
 	active = false;
 	return 0;
 }

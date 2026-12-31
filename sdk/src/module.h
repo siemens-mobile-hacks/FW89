@@ -2,7 +2,7 @@
 /*
  * Modules loaded into RAM (D111, sdk/src/program.c): read, linked against the firmware's exports
  * (lib/elfload), code made read-only. For the console programs of program.c and the UI apps of
- * ui/appmgr (fw89_app_start_file).
+ * ui/appmgr (fw89_app_start_from_file).
  */
 #pragma once
 
@@ -36,7 +36,7 @@ void module_thread_exit(void *value);
 /* The start address of a running module thread that started in [start, end); 0 for none. */
 uintptr_t module_thread_in(uintptr_t start, uintptr_t end);
 
-/* Its entry point's address (main, or the UI app's struct fw89_app_def). */
+/* Its entry point's address (main, or the UI app's struct fw89_app_definition). */
 uintptr_t module_entry(const struct module *m);
 
 /* Its manifest name. */

@@ -19,7 +19,7 @@ python3 tools/sdk/fw89pkg.py check sample/sample.pkg89
 python3 tools/sdk/fw89pkg.py info sample/sample.pkg89
 ```
 
-Use `new sample --console` for a terminal program. Set
+Use `new sample --console` for a terminal program or `new sample --launcher` for a home screen. Set
 `FW89_SDK` or pass `--sdk DIR` to select a different SDK. For a standalone
 distribution run `python3 tools/sdk/distribute.py build/sgold2-240x320 sdk.zip`.
 The SDK keeps private service headers and exports out of the distribution.
@@ -52,8 +52,8 @@ before the build. The builder selects the SDK, compiler and revision. SDK compat
 bounds describe what the app can run on.
 
 By default the SDK compiles `src/**/*.c`, adds `src` to the include path and includes the
-files directly under `share/`. Use `FW89_UI_APP(FW89_APP_NAME, FW89_APP_VERSION, counter_app);`
-or `FW89_CONSOLE(FW89_APP_NAME, FW89_APP_VERSION);` in your code. The compiler defines the
+files directly under `share/`. Use `FW89_APP(FW89_APP_NAME, FW89_APP_VERSION, counter_app);`
+or `FW89_CONSOLE_PROGRAM(FW89_APP_NAME, FW89_APP_VERSION);` in your code. The compiler defines the
 two strings from the manifest for each module. The primary module also gets
 `FW89_APP_TITLE` for its English display name. Existing literal names and versions must
 match. Keep the entry point, exported symbols, stack size and file handlers in C.
@@ -75,7 +75,7 @@ Here is a project with a bundled source dependency, an independent library and s
     "240x320": ["screenshots/large.png"],
     "132x176": ["screenshots/small.png"]
   },
-  "sdk": { "min": "0.103" },
+  "sdk": { "min": "1.0" },
   "build": {
     "sources": ["src/**/*.c", "vendor/cjson/cJSON.c"],
     "includes": ["src", "vendor/cjson"],
@@ -177,12 +177,27 @@ build's SDK directory; the default is `build/sgold2-240x320/sdk`):
 | Template            | Makes          | What it shows                                              |
 |---------------------|----------------|------------------------------------------------------------|
 | `console`           | `hello.elf`    | `main(argc, argv)`, stdout, reading stdin until Ctrl-C    |
-| `ui-app`            | `counter.elf`  | a `struct fw89_app_def` app, as in sdk/README.md            |
+| `ui-app`            | `counter.elf`  | a `struct fw89_app_definition` app, as in sdk/README.md            |
 | `library`           | `textutil.so`  | `FW89_LIBRARY` and `FW89_EXPORT`                            |
 | `package`           | `shout.pkg89`  | a program and the library it uses, plus a resource file    |
 
 The app templates each contain a working `fw89.json`. The library template also shows
 how to build a single module directly. The image build compiles the examples (`build/<image>/sdk/examples`), so they keep up with the SDK.
+
+### A launcher
+
+Run `python3 tools/sdk/fw89pkg.py new myhome --launcher` and then
+`python3 tools/sdk/fw89pkg.py build myhome`. The generated UI app declares
+`FW89_LAUNCHER` and sets `"launcher": true` in its project. Keep both declarations.
+The sample stores four favorites and uses a snapshot for keypad search. Copy any
+borrowed selection before returning from the picker callback.
+
+Opening the file runs the launcher as an ordinary app. After installing it from Files,
+choose Preview to try it or Use as home screen to activate it. You can also switch
+at any time in Settings → Appearance → Launcher. END leaves a child screen and
+returns home. At home, END opens the system Phone menu, where you can restore the
+built-in home. The shell owns the lock screen. A startup interrupted during the first
+minute can restore the previous home, so verify the selection after a restart.
 
 ## A module
 
@@ -190,8 +205,8 @@ how to build a single module directly. The image build compiles the examples (`b
 #include <stdio.h>
 #include <fw89/package.h>
 
-FW89_CONSOLE("hello", "1.0");   /* name, version */
-FW89_STACK(32768);              /* optional: the stack, 16 KiB if not named */
+FW89_CONSOLE_PROGRAM("hello", "1.0");   /* name, version */
+FW89_STACK_SIZE(32768);              /* optional: the stack, 16 KiB if not named */
 
 int main(int argc, char **argv) {
 	printf("hello, %s\n", argc > 1 ? argv[1] : "world");
@@ -216,28 +231,28 @@ the phone's linker doesn't apply.
 
 The manifest macros of `fw89/package.h` describe the module:
 
-- `FW89_CONSOLE(name, version)`: a console program; its entry point is `main`. It runs as a task
+- `FW89_CONSOLE_PROGRAM(name, version)`: a console program; its entry point is `main`. It runs as a task
   of its own with the terminal as stdin and stdout; Ctrl-C (the left softkey while it runs)
   kills it, and so does a crash, without taking the phone down.
-- `FW89_UI_APP(name, version, def)`: a UI app; `def` is its `struct fw89_app_def`. While it runs
+- `FW89_APP(name, version, def)`: a UI app; `def` is its `struct fw89_app_definition`. While it runs
   it is an app like the built-in ones; installed, it is in the Apps menu with the icon `def` names
   (one of `fw89/icons.h`).
-- `FW89_FILE_EXTENSION("md");` declares a file type for a UI app. Repeat on separate lines
+- `FW89_OPENS_FILES_WITH_EXTENSION("md");` declares a file type for a UI app. Repeat on separate lines
   for more extensions, or pass `--extension md` to the module builder. Omit the dot. Use
   1–31 ASCII letters, digits, underscores, plus signs or hyphens, starting with a letter or digit.
-  Files and `fw89_open_file` match the final extension ignoring case and pass the full path to
+  Files and `fw89_file_open_in_app` match the final extension ignoring case and pass the full path to
   `.open`. The first ready matching app in module name order wins, including hidden apps.
-  Built-in viewers handle unmatched files. `fw89_file_kind` keeps its built-in classification.
+  Built-in viewers handle unmatched files. `fw89_file_get_kind` keeps its built-in classification.
   Program formats and paths in `/app/bin` stay reserved. Files handles theme and icon pack
   installation separately.
-- `FW89_HIDDEN`: a UI app that only makes sense when another app or a file opens it. The Apps menu
+- `FW89_HIDDEN_IN_MENU`: a UI app that only makes sense when another app or a file opens it. The Apps menu
   leaves it out; Settings → Apps lists it.
 - `FW89_LIBRARY(name, version)` with `FW89_EXPORT(function)` for each function or variable it
   offers. Other modules import those by name from the library (`fw89pkg.py elf --lib lib.so`).
 - `FW89_REQUIRES(provider, version)`: the oldest version of a library, or of the SDK
   (`"core"`), the module works with. A library it imports from is required in any version
   otherwise.
-- `FW89_STACK(bytes)`: a console program's stack, 4 KiB to 1 MiB.
+- `FW89_STACK_SIZE(bytes)`: a console program's stack, 4 KiB to 1 MiB.
 
 Sources without a manifest (a port of a POSIX tool) get one from options instead:
 `fw89pkg.py elf --name grep --version 3.11 --kind console [--stack N] [--requires P>=V]`.
@@ -251,46 +266,39 @@ which is short on purpose: every name there is in every image. A module may link
 anything else (static archives are fine), and a library package can share larger code between
 modules. `fw89pkg.py info` shows what a module imports, from whom.
 
-The rules of sdk/README.md hold: `fw89_*` calls only on the UI thread (a UI app's callbacks); a
-console program uses POSIX and the C library from its own task and must not call the UI.
+Run UI calls on the UI thread. Use `fw89_work_start` for bounded background jobs.
+A console program uses POSIX and the C library from its own task. See the
+[callback and lifetime rules](README.md#rules).
 
-An app may detach a thread and close while it still runs, for a name lookup for example: the
-module's code stays, and its RAM stays mapped, until the thread's start routine returns.
-But when the app is opened again before that, its variables are reset for the new start, so the
-thread must own its data and call nothing of the app's by then. The same goes for a library that
-only this app uses. An install or removal waits up to 30 s for such threads and says which app they
-belong to if they don't end.
-
-**An app's own files** are replaced, never rewritten in place (`fw89_fs_replace`, `fw89/fs.h`), and
-opened with `fw89_fs_open`. Give it a `valid` check: a power cut in a replace can leave the new
-version, `<name>.tmp`, as the file's only copy, and with NULL it is deleted, so the file is lost.
-Check a size, a checksum or an end mark; for a format without one, accept a `.tmp` that isn't empty.
+**App files** use `fw89_app_get_file_path` and `fw89_file_replace`. For streaming writes,
+begin a file update, write chunks and call commit or cancel exactly once. Commit consumes
+the handle even if publication fails. Use `fw89_file_open_read` or `fw89_file_read_all`
+so an interrupted replacement can recover. Keep the suffixes `.~fw` and `.~fw.tmp`
+free. Validate your own record size, format and version after reading.
 
 ## Streaming sound
 
-SDK 0.103 adds PCM playback and tones in `fw89/audio.h`. Declare
-`FW89_REQUIRES("core", "0.103");` when using these functions. Use a single writer
-per stream. Call `fw89_pcm_open(rate, channels, &stream)` with a sample rate in Hz
-and one or two channels. Feed signed 16-bit samples to `fw89_pcm_write` in frames.
+See `fw89/audio.h` for PCM playback and tones. Use a single writer
+per stream. Call `fw89_audio_stream_open(rate, channels, &stream)` with a sample rate in Hz
+and one or two channels. Feed signed 16-bit samples to `fw89_audio_stream_write` in frames.
 A stereo frame is a left and right pair. Advance by the returned frame count,
-retry later on zero, and close the stream on an error. `fw89_pcm_room` estimates
-the next write capacity. `fw89_pcm_queued` counts unread frames once playback starts.
+retry later on zero, and close the stream on an error. `fw89_audio_stream_writable_frames` estimates
+the next write capacity. `fw89_audio_stream_queued_frames` counts unread frames once playback starts.
 It excludes audio already read by the decoder, so it cannot tell you when the
 last sample reaches the speaker. Starting playback replaces the current track.
 If another track interrupts the stream, a write returns `-EPIPE`. Close the
 handle even after a failed write. Each close consumes the handle, including
 when it returns an error.
 
-Every successful open needs a matching `fw89_pcm_close(stream, drain)`. Choose
-`true` to finish a clip, including one too short to start automatically, or
-`false` to cancel. Closing releases the handle immediately. Write and close can
+After a successful open, call `fw89_audio_stream_finish(stream)` to drain the remaining
+frames or `fw89_audio_stream_close(stream)` to discard them. Write and close can
 wait for the audio service to start a track, so use a worker for continuous playback.
-For a single tone, `fw89_audio_tone(hz, ms, level)` queues it without waiting.
+For a single tone, `fw89_audio_play_tone(hz, ms, level)` queues it without waiting.
 
 ## Publishing generated code
 
-SDK 0.103 also adds `fw89_code_sync(address, bytes)` in `fw89/runtime.h`.
-Declare `FW89_REQUIRES("core", "0.103");`. The caller supplies executable storage.
+Use `fw89_instruction_cache_sync(address, bytes)` in `fw89/runtime.h`.
+The caller supplies executable storage.
 On systems with coherent instruction caches the call may do nothing.
 After writing instructions into memory owned by the app, synchronize the modified
 range before calling it or sharing the entry point. Coordinate with other threads
@@ -298,8 +306,8 @@ so none execute code that is being changed.
 
 ## Recording sound
 
-The microphone is `fw89/audio.h`'s capture (SDK 0.53, [../doc/audiod.md](../doc/audiod.md)): mono
-16-bit PCM at 16 kHz (`FW89_CAPTURE_RATE_WIDE`, SDK 0.77) or 8 kHz in 20 ms blocks, each with the `CLOCK_MONOTONIC` time the phone saw it, so a
+The microphone is `fw89/audio.h`'s capture ([../doc/audiod.md](../doc/audiod.md)): mono
+16-bit PCM at 16 kHz (`FW89_MICROPHONE_RATE_16K`) or 8 kHz in 20 ms blocks, each with the `CLOCK_MONOTONIC` time the phone saw it, so a
 recorder can line the sound up with pictures or notice a lost block (a jump in the times). Capturing
 has the audio path to itself: it stops playback, playback and beeps are refused (-EBUSY) until it
 stops, and a call ends it (`read` returns -EINTR). The capture calls are the exception to the
@@ -307,28 +315,24 @@ UI-thread rule above: `read` blocks, so a UI app reads on a thread of its own, a
 may come from that thread too.
 
 ```c
-fw89_capture *mic;
-int16_t pcm[FW89_CAPTURE_BLOCK_MAX];
+fw89_microphone *mic;
+int16_t pcm[FW89_MICROPHONE_BLOCK_MAX_SAMPLES];
 uint64_t t_us;
-if (fw89_audio_capture_start(FW89_CAPTURE_RATE_WIDE, 2000, &mic) == 0) { /* 2 s of buffer */
+if (fw89_microphone_start(FW89_MICROPHONE_RATE_16K, 2000, &mic) == 0) { /* 2 s of buffer */
 	long n;
-	while ((n = fw89_audio_capture_read(mic, pcm, FW89_CAPTURE_BLOCK_MAX, &t_us, 500)) >= 0)
+	while ((n = fw89_microphone_read(mic, 500, &t_us, pcm, FW89_MICROPHONE_BLOCK_MAX_SAMPLES)) >= 0)
 		if (n > 0)
 			consume(pcm, (size_t)n, t_us); /* n samples ending at t_us */
 	/* n: -EPIPE once stopped, -EINTR when a call took the microphone, -ESHUTDOWN at a switch-off:
 	   the phone waits a moment for the file, until stop */
-	fw89_audio_capture_stop(mic); /* always, after a successful start */
+	fw89_microphone_stop(mic); /* always, after a successful start */
 }
 ```
 
 A start fails with -EBUSY in a call or while another capture runs, -ENOTSUP for another rate or
 on a phone without the microphone path (the S66), and -ENOSYS without the audio service (host
-tests). `fw89_audio_capture_dropped()` counts the blocks lost because the reader fell more than
+tests). `fw89_microphone_lost_blocks(mic)` counts the blocks lost because the reader fell more than
 its buffer behind.
-
-`fw89_ima_encode()` packs 505 samples into a 256-byte block of an IMA ADPCM WAV file, a quarter of
-the PCM's size. `apps/recorder/wav.c` writes such a file with a header that is right for a file
-cut at any point.
 
 ## Packages
 
@@ -422,9 +426,9 @@ on the build machine. Older packages with a separate `catalog.json` still work.
 The [App store](../doc/market.md) keeps several versions of an app and offers a phone the newest one
 that runs on its SDK:
 
-- The oldest SDK is the one the modules name with `FW89_REQUIRES("core", "0.71")`, or the one they
+- The oldest SDK is the one the modules name with `FW89_REQUIRES("core", "1.0")`, or the one they
   were built with if they name none. Name it when the app also runs on older firmware.
-- `fw89pkg.py pkg --sdk-max 0.89` limits a version that a newer SDK breaks (`sdk-max=0.89` in the
+- `fw89pkg.py pkg --sdk-max 1.0` limits a version that a newer SDK breaks (`sdk-max=1.0` in the
   package's `manifest`). `--sdk-min` replaces the modules' oldest SDK.
 
 The v2 packager copies explicit bounds into the modules. The phone checks them
@@ -489,7 +493,11 @@ the budget, hottest first; `elf --hot` moves those into `.fw89.hot`. Functions a
 
 ## Versions
 
-The SDK's version is `FW89_API_VERSION` (`fw89/version.h`, sdk/README.md "Versions"). Each public
+A module must include a single `sdk=major.minor` manifest entry for the running
+firmware's major. Rebuild 0.x projects and all libraries they use. Changing the
+version string by hand leaves incompatible imports and data layouts.
+
+The SDK's version is `FW89_SDK_VERSION` (`fw89/version.h`, sdk/README.md "Versions"). Each public
 structure carries one of its own, `FW89_STRUCT_V_<NAME>` right before it, raised on every change
 to it; `fw89/abi.h` lists them all and every module's manifest records the ones it was built with.
 When a module is linked on the phone, every SDK function it imports that passes a structure
@@ -498,5 +506,4 @@ firmware may still accept older ones (`FW89_STRUCT_MIN_<NAME>`). `tools/sdk/gen_
 keeps `fw89/abi.h` and the export table in step with the headers, and the build fails when a
 public structure has no version.
 
-A function never changes its prototype once released; a new behaviour gets a new name, and the
-old name stays exported.
+Within a released major, keep function signatures stable and preserve old exports. Use a new name for changed behaviour.

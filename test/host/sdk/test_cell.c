@@ -5,6 +5,7 @@
  * the neighbour lines follow the count (at most FW89_CELL_NEIGH_MAX), and a short buffer
  * truncates without overflowing.
  */
+#include <fw89/system/cell.h>
 #include <stdbool.h>
 #include <stdio.h>
 #include <string.h>
@@ -14,7 +15,7 @@
 #include "check.h"
 
 /* A registered phone on a ciphered traffic channel: every line has a value. */
-static const struct fw89_cell full = {
+static const struct fw89_cell_details full = {
 	.selected = 1, .cs_state = 10, .mm_state = 1,
 	.arfcn = 512, .band = FW89_BAND_DCS1800, .bsic = 0x61,
 	.mcc = 262, .mnc = 1, .lac = 0x1a2b, .cell_id = 7,
@@ -87,9 +88,9 @@ static void test_full(void) {
 	CHECK(!fw89_cell_line(&full, 1000000, &l, v, sizeof(v)));
 }
 
-/* No stack: the structure fw89_cell_get() zeroes says so on every line. */
+/* No stack: the structure fw89_cell_get_details() zeroes says so on every line. */
 static void test_empty(void) {
-	struct fw89_cell c;
+	struct fw89_cell_details c;
 	char v[FW89_CELL_VALUE_MAX];
 	const char *l = NULL;
 
@@ -136,7 +137,7 @@ static void test_empty(void) {
  * configurations, a negative frequency error, a ciphered channel without a power level, more
  * neighbours than the monitor shows, and a buffer too short for the line. */
 static void test_variants(void) {
-	struct fw89_cell c = full;
+	struct fw89_cell_details c = full;
 	const char *l;
 	char v[FW89_CELL_VALUE_MAX];
 

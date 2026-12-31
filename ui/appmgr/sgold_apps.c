@@ -7,25 +7,25 @@
 #include "ui/core.h"
 
 static void info_build(fw89_screen *screen) {
-	fw89_title(screen, ui_tr("settings.about"));
+	fw89_screen_set_title(screen, ui_tr("settings.about"));
 	struct platform_board_device device;
 	static char label[32];
 	platform_board_device(&device);
 	snprintf(label, sizeof(label), "%s • %s", device.model, device.chip);
-	fw89_empty(screen, FW89_ICON_INFO, label, ui_build_commit);
-	fw89_softkeys(screen, NULL, FW89_ICON_NONE, ui_tr("ui.back"));
+	fw89_screen_set_empty_message(screen, FW89_ICON_INFO, label, ui_build_commit);
+	fw89_screen_set_softkeys(screen, NULL, FW89_ICON_NONE, ui_tr("ui.back"));
 }
 
 static int info_create(fw89_app *app) {
-	static const struct fw89_screen_def info = {.id = "info", .build = info_build};
+	static const struct fw89_screen_definition info = {.id = "info", .build = info_build};
 	return fw89_screen_push(app, &info, NULL) ? 0 : -ENOMEM;
 }
 
 #define ENTRY(id_, name_, icon_) \
-	&(const struct fw89_app_def){.id = id_, .name = name_, .icon = FW89_ICON_##icon_}
+	&(const struct fw89_app_definition){.id = id_, .name = name_, .icon = FW89_ICON_##icon_}
 
-const struct fw89_app_def *const fw89_app_table[] = {
-        &(const struct fw89_app_def){.id = "about", .name = "settings.about",
+const struct fw89_app_definition *const fw89_app_table[] = {
+        &(const struct fw89_app_definition){.id = "about", .name = "settings.about",
                 .icon = FW89_ICON_INFO, .create = info_create},
         ENTRY("music", "music.name", MUSIC_NOTES),
         ENTRY("files", "files.name", FOLDER_SIMPLE),

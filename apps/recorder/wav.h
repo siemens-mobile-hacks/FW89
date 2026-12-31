@@ -12,7 +12,7 @@
 
 #include <fw89/audio.h>
 
-#define WAV_RATE FW89_CAPTURE_RATE_WIDE
+#define WAV_RATE FW89_MICROPHONE_RATE_16K
 
 enum wav_format {
 	WAV_PCM,

@@ -2,6 +2,10 @@
 /* The folder and file picker (fw89/ui.h, "Folder and file picker"; doc/ui/README.md): built on
  * the SDK's own screens, lists and editor, for any app. And the screenshot location (fw89/fs.h),
  * which Settings chooses with it. */
+#include <fw89/system/app.h>
+#include <fw89/system/bus.h>
+#include <fw89/system/ui.h>
+#include <fw89/system/fs.h>
 #include <dirent.h>
 #include <errno.h>
 #include <stdio.h>
@@ -21,7 +25,7 @@ enum {
 	DRIVES
 };
 
-static const char *const roots[DRIVES] = {FW89_DIR_DATA, FW89_DIR_CARD};
+static const char *const roots[DRIVES] = {FW89_FOLDER_PHONE, FW89_FOLDER_CARD};
 
 struct item {
 	char *name;
@@ -41,12 +45,12 @@ struct pick {
 };
 
 static struct pick *pick_of(fw89_screen *s) {
-	return fw89_screen_ctx(s);
+	return fw89_screen_data(s);
 }
 
 static int drive_of(const char *path) {
 	for (int d = 0; d < DRIVES; d++)
-		if (fw89_path_within(path, roots[d]))
+		if (fw89_path_is_within(path, roots[d]))
 			return d;
 	return -1;
 }
@@ -90,7 +94,7 @@ static int by_collate(const void *a, const void *b) {
 	const struct item *x = a, *y = b;
 	if (x->dir != y->dir)
 		return x->dir ? -1 : 1;
-	return fw89_collate(x->name, y->name);
+	return fw89_name_compare(x->name, y->name);
 }
 
 static void load_items(struct pick *p) {
@@ -150,8 +154,8 @@ static void drive_row(fw89_screen *s, unsigned i, struct fw89_row *r) {
 	if (d < 0) {
 		r->icon = FW89_ICON_REPEAT;
 		r->label = p->reset;
-		r->sub = p->reset_sub[0] ? p->reset_sub : NULL;
-		r->flags = FW89_ROW_DATA2;
+		r->second_line = p->reset_sub[0] ? p->reset_sub : NULL;
+		r->second_line_scrolls = true;
 		return;
 	}
 	uint64_t avail, total;
@@ -159,7 +163,7 @@ static void drive_row(fw89_screen *s, unsigned i, struct fw89_row *r) {
 	r->label = drive_name(d);
 	if (fw89_fs_space(roots[d], &avail, &total, NULL)) {
 		ui_free_text(subs[d], sizeof(subs[d]), avail);
-		r->sub = subs[d];
+		r->second_line = subs[d];
 	}
 }
 
@@ -177,15 +181,15 @@ static void item_row(fw89_screen *s, unsigned i, struct fw89_row *r) {
 	}
 	const struct item *it = &p->items[i - first_item(p)];
 	r->label = it->name;
-	r->flags = FW89_ROW_DATA;
+	r->label_scrolls = true;
 	if (!it->dir) {
-		r->icon = fw89_file_kind(it->name) == FW89_FILE_PICTURE ? FW89_ICON_FILE_IMAGE
+		r->icon = fw89_file_get_kind(it->name) == FW89_FILE_PICTURE ? FW89_ICON_FILE_IMAGE
 		                                                        : FW89_ICON_FILE;
 		return;
 	}
 	r->icon = FW89_ICON_FOLDER_SIMPLE | FW89_ICON_FILL;
-	r->flags |= FW89_ROW_ACCENT;
-	r->tail = FW89_TAIL_NEXT;
+	r->accent_icon = true;
+	r->tail = FW89_ROW_TAIL_ARROW;
 }
 
 static void build(fw89_screen *s) {
@@ -199,14 +203,14 @@ static void build(fw89_screen *s) {
 		if (d < 0 || !strcmp(p->at, roots[d]))
 			p->at[0] = '\0';
 		else
-			p->at[fw89_path_parent_len(p->at)] = '\0';
+			p->at[fw89_path_parent_length(p->at)] = '\0';
 	}
-	fw89_title(s, p->title);
+	fw89_screen_set_title(s, p->title);
 	if (!p->at[0]) {
 		free_items(p);
-		fw89_list(s, drive_rows(p), FW89_ROW_DOUBLE, drive_row, 0);
-		fw89_list_path(s, fw89_tr("files.choose_drive"));
-		fw89_softkeys(s, NULL, FW89_ICON_FOLDER_OPEN, fw89_tr("ui.cancel"));
+		fw89_screen_set_list(s, drive_rows(p), FW89_ROW_DOUBLE, drive_row, 0);
+		fw89_list_set_path_line(s, fw89_tr("files.choose_drive"));
+		fw89_screen_set_softkeys(s, NULL, FW89_ICON_FOLDER_OPEN, fw89_tr("ui.cancel"));
 		return;
 	}
 	load_items(p);
@@ -216,9 +220,9 @@ static void build(fw89_screen *s) {
 			focus = first_item(p) + i;
 	p->focus[0] = '\0';
 	fw89_folder_display(path, sizeof(path), p->at);
-	fw89_list(s, p->nitems + first_item(p), FW89_ROW_SINGLE, item_row, focus);
-	fw89_list_path(s, path);
-	fw89_softkeys(s, p->files ? NULL : p->select,
+	fw89_screen_set_list(s, p->nitems + first_item(p), FW89_ROW_SINGLE, item_row, focus);
+	fw89_list_set_path_line(s, path);
+	fw89_screen_set_softkeys(s, p->files ? NULL : p->select,
 	        p->files ? FW89_ICON_CHECK : FW89_ICON_FOLDER_OPEN, fw89_tr("ui.cancel"));
 }
 
@@ -227,7 +231,7 @@ static void go(fw89_screen *s, const char *at) {
 	char tmp[PATH_MAX_PICK];
 	snprintf(tmp, sizeof(tmp), "%s", at);
 	snprintf(p->at, sizeof(p->at), "%s", tmp);
-	fw89_list_set_focus(s, 0);
+	fw89_list_set_focused_row(s, 0);
 	fw89_screen_rebuild(s);
 }
 
@@ -235,7 +239,7 @@ static void up(fw89_screen *s) {
 	struct pick *p = pick_of(s);
 	if (!p->at[0])
 		return;
-	const char *name = fw89_path_name(p->at);
+	const char *name = fw89_path_file_name(p->at);
 	snprintf(p->focus, sizeof(p->focus), "%s", name);
 	int d = drive_of(p->at);
 	if (d < 0 || !strcmp(p->at, roots[d])) {
@@ -243,7 +247,7 @@ static void up(fw89_screen *s) {
 		return;
 	}
 	char parent[PATH_MAX_PICK];
-	snprintf(parent, sizeof(parent), "%.*s", (int)fw89_path_parent_len(p->at), p->at);
+	snprintf(parent, sizeof(parent), "%.*s", (int)fw89_path_parent_length(p->at), p->at);
 	snprintf(p->at, sizeof(p->at), "%s", parent);
 	fw89_screen_rebuild(s);
 }
@@ -257,9 +261,10 @@ static void finish(fw89_screen *s, const char *path) {
 
 /* --- New folder ----------------------------------------------------------------------------- */
 
-static bool name_done(fw89_screen *e, const char *text, const char **why) {
+static bool name_done(fw89_screen *e, const char *text, const char **why, void *context) {
+	(void)context;
 	static char err[96];
-	fw89_screen *s = fw89_screen_ctx(e);
+	fw89_screen *s = fw89_screen_data(e);
 	struct pick *p = pick_of(s);
 	char name[256], path[PATH_MAX_PICK];
 	size_t a = 0, b = strlen(text);
@@ -280,12 +285,12 @@ static bool name_done(fw89_screen *e, const char *text, const char **why) {
 		*why = fw89_tr("files.name_bad");
 		return false;
 	}
-	if (drive_of(p->at) == DRIVE_PHONE && fw89_name_units(name) > FW89_NAME_MAX_DATA) {
+	if (drive_of(p->at) == DRIVE_PHONE && fw89_file_name_utf16_units(name) > FW89_FILE_NAME_MAX_UTF16_UNITS) {
 		*why = fw89_tr("files.name_long");
 		return false;
 	}
 	for (unsigned i = 0; i < p->nitems; i++)
-		if (fw89_same_name(p->items[i].name, name)) {
+		if (fw89_name_equals(p->items[i].name, name)) {
 			*why = fw89_tr("files.name_taken");
 			return false;
 		}
@@ -304,21 +309,21 @@ static bool name_done(fw89_screen *e, const char *text, const char **why) {
 		*why = err;
 		return false;
 	}
-	fw89_toast(fw89_tr("files.folder_created"), FW89_ICON_CHECK_CIRCLE | FW89_ICON_FILL);
+	fw89_toast_show(fw89_tr("files.folder_created"), FW89_ICON_CHECK_CIRCLE | FW89_ICON_FILL);
 	/* The new folder opens, ready to be chosen. */
 	snprintf(p->at, sizeof(p->at), "%s", path);
-	fw89_list_set_focus(s, 0);
+	fw89_list_set_focused_row(s, 0);
 	fw89_screen_rebuild(s);
 	return true;
 }
 
 static void new_folder(fw89_screen *s) {
 	struct pick *p = pick_of(s);
-	struct fw89_editor_def def = {.title = fw89_tr("files.new_folder"),
+	struct fw89_editor_definition def = {.title = fw89_tr("files.new_folder"),
 	        .text = "",
-	        .ext = "",
-	        .max = drive_of(p->at) == DRIVE_PHONE ? FW89_NAME_MAX_DATA : 255,
-	        .fat_name = true,
+	        .extension = "",
+	        .max_characters = drive_of(p->at) == DRIVE_PHONE ? FW89_FILE_NAME_MAX_UTF16_UNITS : 255,
+	        .kind = FW89_EDITOR_FILE_NAME,
 	        .done = name_done};
 	fw89_editor_push(fw89_screen_app(s), &def, s);
 }
@@ -356,7 +361,7 @@ static bool key(fw89_screen *s, const struct fw89_key *k) {
 	if (k->type != FW89_KEY_PRESS)
 		return false;
 	switch (k->role) {
-		case FW89_ROLE_SOFT_LEFT:
+		case FW89_KEY_ROLE_SOFT_LEFT:
 			if (!p->at[0] || p->files)
 				return false;
 			if (!is_dir(p->at)) {
@@ -365,12 +370,12 @@ static bool key(fw89_screen *s, const struct fw89_key *k) {
 			}
 			finish(s, p->at);
 			return true;
-		case FW89_ROLE_LEFT:
+		case FW89_KEY_ROLE_LEFT:
 			up(s);
 			return true;
-		case FW89_ROLE_RIGHT:
-			if (p->at[0] && fw89_list_focus(s) >= first_item(p))
-				activate(s, fw89_list_focus(s));
+		case FW89_KEY_ROLE_RIGHT:
+			if (p->at[0] && fw89_list_focused_row(s) >= first_item(p))
+				activate(s, fw89_list_focused_row(s));
 			return true;
 		default:
 			return false;
@@ -384,12 +389,12 @@ static const char *where(fw89_screen *s) {
 static void on_card(const struct fw89_event *ev, void *ctx) {
 	fw89_screen *s = ctx;
 	struct pick *p = pick_of(s);
-	if (ev->u.card.state == p->card)
+	if (ev->data.card.state == p->card)
 		return;
-	p->card = ev->u.card.state;
+	p->card = ev->data.card.state;
 	if (p->at[0] && drive_of(p->at) != DRIVE_CARD)
 		return;
-	unsigned row = fw89_list_focus(s);
+	unsigned row = fw89_list_focused_row(s);
 	if (p->at[0] && row >= first_item(p) && row - first_item(p) < p->nitems)
 		snprintf(p->focus, sizeof(p->focus), "%s", p->items[row - first_item(p)].name);
 	fw89_screen_rebuild(s);
@@ -397,33 +402,33 @@ static void on_card(const struct fw89_event *ev, void *ctx) {
 
 static void destroy(fw89_screen *s) {
 	struct pick *p = pick_of(s);
-	fw89_unsubscribe(p->sub);
+	fw89_event_unsubscribe(p->sub);
 	free_items(p);
 	free(p);
 }
 
-static const struct fw89_screen_def pick_def = {.id = "folder-pick",
+static const struct fw89_screen_definition pick_def = {.id = "folder-pick",
         .build = build,
         .key = key,
-        .activate = activate,
+        .row_chosen = activate,
         .destroy = destroy,
-        .where = where};
+        .switcher_subtitle = where};
 
-static fw89_screen *push(fw89_app *app, const struct fw89_folder_pick *def, void *ctx, bool files) {
+static fw89_screen *push(fw89_app *app, const struct fw89_folder_picker *def, void *ctx, bool files) {
 	struct pick *p = calloc(1, sizeof(*p));
 	if (!p)
 		return NULL;
 	snprintf(p->title, sizeof(p->title), "%s", def->title ? def->title : "");
-	snprintf(p->select, sizeof(p->select), "%s", def->select ? def->select : fw89_tr("ui.select"));
+	snprintf(p->select, sizeof(p->select), "%s", def->choose_label ? def->choose_label : fw89_tr("ui.select"));
 	p->files = files;
-	p->has_reset = def->reset && !files;
-	snprintf(p->reset, sizeof(p->reset), "%s", def->reset ? def->reset : "");
-	snprintf(p->reset_sub, sizeof(p->reset_sub), "%s", def->reset_sub ? def->reset_sub : "");
-	p->new_folder = def->new_folder && !files;
-	p->done = def->done;
+	p->has_reset = def->default_label && !files;
+	snprintf(p->reset, sizeof(p->reset), "%s", def->default_label ? def->default_label : "");
+	snprintf(p->reset_sub, sizeof(p->reset_sub), "%s", def->default_subtitle ? def->default_subtitle : "");
+	p->new_folder = def->can_create_folder && !files;
+	p->done = def->chosen;
 	p->ctx = ctx;
-	if (def->start && drive_of(def->start) >= 0)
-		snprintf(p->at, sizeof(p->at), "%s", def->start);
+	if (def->start_folder && drive_of(def->start_folder) >= 0)
+		snprintf(p->at, sizeof(p->at), "%s", def->start_folder);
 	struct fw89_status st;
 	fw89_status_get(&st);
 	p->card = st.card;
@@ -431,15 +436,15 @@ static fw89_screen *push(fw89_app *app, const struct fw89_folder_pick *def, void
 	if (!s)
 		free(p);
 	else
-		p->sub = fw89_subscribe(app, FW89_EV_MASK(FW89_EV_CARD), on_card, s);
+		p->sub = fw89_event_subscribe(app, FW89_EVENT_CARD, on_card, s);
 	return s;
 }
 
-fw89_screen *fw89_folder_pick(fw89_app *app, const struct fw89_folder_pick *def, void *ctx) {
+fw89_screen *fw89_folder_picker_push(fw89_app *app, const struct fw89_folder_picker *def, void *ctx) {
 	return push(app, def, ctx, false);
 }
 
-fw89_screen *fw89_file_pick(fw89_app *app, const struct fw89_folder_pick *def, void *ctx) {
+fw89_screen *fw89_file_pick(fw89_app *app, const struct fw89_folder_picker *def, void *ctx) {
 	return push(app, def, ctx, true);
 }
 
@@ -450,36 +455,55 @@ enum {
 };
 
 static const struct fw89_setting shot_keys[] = {
-        {SHOT_FOLDER, FW89_SETTING_STR, "folder", 0, PATH_MAX_PICK, 0, ""},
+        {SHOT_FOLDER, FW89_SETTING_STRING, "folder", 0, 0, 0, PATH_MAX_PICK, ""},
 };
-static const struct fw89_settings_def shot_def = {"screenshots", 1, shot_keys, 1};
+static const struct fw89_settings_definition shot_def = {"screenshots", 1, shot_keys, 1};
 
-void fw89_screenshot_folder_chosen(char *buf, size_t len) {
-	fw89_settings *st = fw89_settings_open(&shot_def);
+void fw89_screenshot_get_chosen_folder(char *buf, size_t len) {
+	fw89_settings *st;
+	fw89_settings_open(&shot_def, &st);
 	if (len)
 		buf[0] = '\0';
 	if (st) {
-		fw89_settings_get_str(st, SHOT_FOLDER, buf, len);
+		fw89_settings_get_string(st, SHOT_FOLDER, buf, len);
 		fw89_settings_close(st);
 	}
 }
 
-int fw89_screenshot_folder(char *buf, size_t len) {
+int fw89_screenshot_get_folder(char *buf, size_t len) {
 	char chosen[PATH_MAX_PICK];
-	fw89_screenshot_folder_chosen(chosen, sizeof(chosen));
+	fw89_screenshot_get_chosen_folder(chosen, sizeof(chosen));
 	if (chosen[0] && drive_ready(drive_of(chosen)) && is_dir(chosen)) {
 		snprintf(buf, len, "%s", chosen);
 		return 1;
 	}
-	snprintf(buf, len, "%s/Screenshots", card_in() ? FW89_DIR_CARD : FW89_DIR_DATA);
+	snprintf(buf, len, "%s/Screenshots", card_in() ? FW89_FOLDER_CARD : FW89_FOLDER_PHONE);
 	return chosen[0] ? -1 : 0;
 }
 
-int fw89_screenshot_folder_set(const char *path) {
-	fw89_settings *st = fw89_settings_open(&shot_def);
+int fw89_screenshot_set_folder(const char *path) {
+	fw89_settings *st;
+	fw89_settings_open(&shot_def, &st);
 	if (!st)
 		return -errno;
-	int ret = fw89_settings_set_str(st, SHOT_FOLDER, path ? path : "");
+	int ret = fw89_settings_set_string(st, SHOT_FOLDER, path ? path : "");
 	fw89_settings_close(st);
 	return ret;
+}
+
+fw89_screen *fw89_file_picker_push(fw89_app *app, const struct fw89_file_picker *def, void *ctx) {
+	if (!app || !def || !def->chosen)
+		return NULL;
+	struct fw89_folder_picker pick = {.title = def->title, .start_folder = def->start_folder,
+	        .chosen = def->chosen};
+	return fw89_file_pick(app, &pick, ctx);
+}
+
+int fw89_format_path(const char *path, char *buf, size_t len) {
+	if (!path || !buf || !len)
+		return -EINVAL;
+	int d = drive_of(path);
+	int n = d < 0 ? snprintf(buf, len, "%s", path)
+	              : snprintf(buf, len, "%s%s", drive_name(d), path + strlen(roots[d]));
+	return n < 0 || (size_t)n >= len ? -ENOSPC : 0;
 }

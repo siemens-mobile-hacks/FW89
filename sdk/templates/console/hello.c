@@ -8,8 +8,8 @@
 
 #include <fw89/package.h>
 
-FW89_CONSOLE(FW89_APP_NAME, FW89_APP_VERSION);
-FW89_STACK(16384);
+FW89_CONSOLE_PROGRAM(FW89_APP_NAME, FW89_APP_VERSION);
+FW89_STACK_SIZE(16384);
 
 int main(int argc, char **argv) {
 	if (argc < 2)

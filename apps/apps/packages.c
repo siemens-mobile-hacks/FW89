@@ -1,10 +1,12 @@
 /* SPDX-License-Identifier: MIT */
 /* An installed package of FW89's: its information screen and Uninstall (D111). */
+#include <fw89/system/app.h>
+#include <fw89/system/ui.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
-#include <fw89/program.h>
+#include <fw89/system/program.h>
 
 #include "apps.h"
 
@@ -20,7 +22,7 @@ static struct {
 	gone_fn gone;
 } g;
 
-static fw89_timer *wait;
+static int wait;
 static fw89_screen *waiting;
 
 static void wait_over(void *ctx) {
@@ -34,15 +36,15 @@ static void wait_over(void *ctx) {
 
 void packages_wait(fw89_screen *s) {
 	waiting = s;
-	if (!wait)
-		wait = fw89_timer_start(fw89_screen_app(s), 300, true, wait_over, NULL);
+	if (wait <= 0)
+		wait = fw89_timer_start_repeating(fw89_screen_app(s), 300, wait_over, NULL);
 }
 
 void packages_wait_end(fw89_screen *s) {
 	if (s != waiting)
 		return;
 	fw89_timer_stop(wait);
-	wait = NULL;
+	wait = 0;
 	waiting = NULL;
 }
 
@@ -159,11 +161,11 @@ static void fill(struct package *v) {
 
 static void uninstalled(fw89_screen *s, int ret, const char *why) {
 	if (ret) {
-		fw89_error(why);
+		fw89_error_show(why);
 		return;
 	}
 	char line[200];
-	fw89_toast(fw89_store_titled(g.title, g.target, why, line, sizeof(line)), FW89_ICON_TRASH);
+	fw89_toast_show(fw89_store_titled(g.title, g.target, why, line, sizeof(line)), FW89_ICON_TRASH);
 	g.gone(s);
 }
 
@@ -181,7 +183,7 @@ void package_uninstall(fw89_screen *s, const char *name, gone_fn gone) {
 	struct fw89_store_package p;
 	char text[600];
 	if (fw89_store_running()) {
-		fw89_error(fw89_tr("store.busy"));
+		fw89_error_show(fw89_tr("store.busy"));
 		return;
 	}
 	if (fw89_store_package(name, &p))
@@ -191,22 +193,22 @@ void package_uninstall(fw89_screen *s, const char *name, gone_fn gone) {
 	g.gone = gone;
 	unsigned users = fw89_store_uninstall_text(g.target, text, sizeof(text));
 	struct fw89_dialog dlg = {.icon = FW89_ICON_TRASH,
-	        .tone = FW89_TONE_DANGER,
+	        .tone = FW89_DIALOG_DANGER,
 	        .title = fw89_tr(p.memory ? "apps.remove_title" : "files.uninstall_title"),
-	        .name = p.title,
+	        .subject = p.title,
 	        .text = text,
-	        .left = fw89_tr(users      ? "store.uninstall_all"
+	        .accept_label = fw89_tr(users      ? "store.uninstall_all"
 	                        : p.memory ? "apps.remove"
 	                                   : "apps.uninstall"),
-	        .right = fw89_tr("ui.cancel"),
-	        .done = uninstall_done};
+	        .dismiss_label = fw89_tr("ui.cancel"),
+	        .answered = uninstall_done};
 	fw89_dialog_show(s, &dlg);
 }
 
 /* --- The information screen ----------------------------------------------------------------- */
 
 static void info_build(fw89_screen *s) {
-	struct package *v = fw89_screen_ctx(s);
+	struct package *v = fw89_screen_data(s);
 	const bool job = fw89_store_running();
 	if (job)
 		packages_wait(s);
@@ -214,16 +216,16 @@ static void info_build(fw89_screen *s) {
 		fill(v);
 	fw89_title_data(s, v->p.parts ? v->p.title : v->name);
 	if (job && !v->p.parts)
-		fw89_empty(s, FW89_ICON_SQUARES_FOUR, fw89_tr("store.busy"), NULL);
+		fw89_screen_set_empty_message(s, FW89_ICON_SQUARES_FOUR, fw89_tr("store.busy"), NULL);
 	else
 		detail_list(s, &v->rows);
-	fw89_softkeys(s, v->p.parts ? fw89_tr(v->p.memory ? "apps.remove" : "apps.uninstall") : NULL,
+	fw89_screen_set_softkeys(s, v->p.parts ? fw89_tr(v->p.memory ? "apps.remove" : "apps.uninstall") : NULL,
 	        FW89_ICON_NONE, fw89_tr("ui.back"));
 }
 
 static bool info_key(fw89_screen *s, const struct fw89_key *k) {
-	struct package *p = fw89_screen_ctx(s);
-	if (k->type != FW89_KEY_PRESS || k->role != FW89_ROLE_SOFT_LEFT)
+	struct package *p = fw89_screen_data(s);
+	if (k->type != FW89_KEY_PRESS || k->role != FW89_KEY_ROLE_SOFT_LEFT)
 		return false;
 	package_uninstall(s, p->name, fw89_screen_pop);
 	return true;
@@ -231,10 +233,10 @@ static bool info_key(fw89_screen *s, const struct fw89_key *k) {
 
 static void info_destroy(fw89_screen *s) {
 	packages_wait_end(s);
-	free(fw89_screen_ctx(s));
+	free(fw89_screen_data(s));
 }
 
-static const struct fw89_screen_def info_def = {
+static const struct fw89_screen_definition info_def = {
         .id = "package", .build = info_build, .key = info_key, .destroy = info_destroy};
 
 void package_show(fw89_app *app, const char *name) {

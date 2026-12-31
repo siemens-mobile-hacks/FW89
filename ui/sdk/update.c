@@ -6,6 +6,7 @@
  *
  * Console lines (trace on): "ui: update ...".
  */
+#include <fw89/system/app.h>
 #include <assert.h>
 #include <errno.h>
 #include <fcntl.h>
@@ -369,7 +370,7 @@ static void build_page(struct page *p, const struct upd89 *u) {
 	lv_obj_t *what = paragraph(p->screen, UI_T_CAPTION, UI_C_TEXT2, name);
 	lv_obj_align_to(what, title, LV_ALIGN_OUT_BOTTOM_MID, 0, UI_SPACE_XS);
 	lv_obj_t *warning = paragraph(p->screen, UI_T_CAPTION, UI_C_TEXT2,
-	        ui_tr(fw89_has_card_slot() ? "update.keep_on" : "update.keep_on_phone"));
+	        ui_tr(fw89_device_has_card_slot() ? "update.keep_on" : "update.keep_on_phone"));
 	ui_label_wrap(warning, 3);
 	lv_obj_align(warning, LV_ALIGN_BOTTOM_MID, 0, -UI_SPACE_M);
 	/* In MB even when it is small, as the numbers are. */
@@ -530,7 +531,7 @@ static int install(const char *path, struct ui_upload *upload, const char **why)
 		}
 		ret = updater_locate(up.fd, NULL, 0, where);
 		if (ret != -E2BIG) {
-			*why = ui_tr(fw89_has_card_slot() ? "update.wrong_place" : "update.wrong_place_phone");
+			*why = ui_tr(fw89_device_has_card_slot() ? "update.wrong_place" : "update.wrong_place_phone");
 			ret = ret < 0 ? ret : -EINVAL;
 			goto out;
 		}

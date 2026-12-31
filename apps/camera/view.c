@@ -1,18 +1,19 @@
 /* SPDX-License-Identifier: MIT */
+#include <fw89/system/app.h>
 #include <stdio.h>
 #include <string.h>
 
 #include "view.h"
 
 static bool wide(void) {
-	return fw89_ui_size(FW89_SIZE_SCREEN_W) >= 208;
+	return fw89_theme_size(FW89_SIZE_SCREEN_W) >= 208;
 }
 
 void camera_layout(struct camera_layout *l, unsigned pic_w, unsigned pic_h) {
-	bool square = fw89_ui_square();
-	int w = fw89_ui_size(FW89_SIZE_SCREEN_W);
-	int h = fw89_ui_size(FW89_SIZE_SCREEN_H) - fw89_ui_size(FW89_SIZE_STATUS_BAR) -
-	        fw89_ui_size(FW89_SIZE_SOFTKEY_BAR);
+	bool square = fw89_display_is_square();
+	int w = fw89_theme_size(FW89_SIZE_SCREEN_W);
+	int h = fw89_theme_size(FW89_SIZE_SCREEN_H) - fw89_theme_size(FW89_SIZE_STATUS_BAR_HEIGHT) -
+	        fw89_theme_size(FW89_SIZE_SOFTKEY_BAR_HEIGHT);
 	*l = (struct camera_layout){.body_w = w, .body_h = h, .band = wide() ? 28 : square ? 15 : 17};
 	int strip = wide() ? 50 : 21;
 	l->w = w;
@@ -45,27 +46,27 @@ const char *camera_exposure_name(int level, char *buf, size_t len) {
 
 /* --- The Photo/Video line ------------------------------------------------------------------- */
 
-static void tab(fw89_screen *s, fw89_el band, int x, int width, int height, uint16_t icon,
+static void tab(fw89_screen *s, fw89_element band, int x, int width, int height, uint16_t icon,
         const char *name, bool on) {
 	int text = wide() ? FW89_TEXT_BODY_STRONG : FW89_TEXT_CAPTION;
-	int color = on ? FW89_C_ON_ACCENT : FW89_C_TEXT;
-	int pill = height - (wide() ? 6 : fw89_ui_square() ? 0 : 2);
-	fw89_el box = fw89_el_box(s, band,
-	        FW89_EL_ROW | FW89_EL_CENTER |
-	                (on ? FW89_EL_CARD | FW89_EL_ACTIVE | FW89_EL_COMPACT : 0),
+	int color = on ? FW89_COLOR_TEXT_ON_ACCENT : FW89_COLOR_TEXT;
+	int pill = height - (wide() ? 6 : fw89_display_is_square() ? 0 : 2);
+	fw89_element box = fw89_panel_add_box(s, band,
+	        FW89_ELEMENT_ROW | FW89_ELEMENT_ALIGN_CENTER |
+	                (on ? FW89_ELEMENT_CARD | FW89_ELEMENT_SELECTED | FW89_ELEMENT_COMPACT : 0),
 	        FW89_GAP_S);
-	fw89_el_place(s, box, x, (height - pill) / 2, width, pill);
-	fw89_el_icon(s, box, 0, icon, FW89_ICONSIZE_INLINE, color);
-	fw89_el_text(s, box, 0, text, color, name);
+	fw89_element_place_at(s, box, x, (height - pill) / 2, width, pill);
+	fw89_panel_add_icon(s, box, 0, icon, FW89_ICON_SIZE_INLINE, color);
+	fw89_panel_add_text(s, box, 0, text, color, name);
 }
 
-static void caret(fw89_screen *s, fw89_el band, int x, int width, int height, uint16_t icon) {
-	fw89_el box = fw89_el_box(s, band, FW89_EL_ROW | FW89_EL_CENTER, FW89_GAP_0);
-	fw89_el_place(s, box, x, 0, width, height);
-	fw89_el_icon(s, box, 0, icon, FW89_ICONSIZE_SMALL, FW89_C_TEXT);
+static void caret(fw89_screen *s, fw89_element band, int x, int width, int height, uint16_t icon) {
+	fw89_element box = fw89_panel_add_box(s, band, FW89_ELEMENT_ROW | FW89_ELEMENT_ALIGN_CENTER, FW89_GAP_0);
+	fw89_element_place_at(s, box, x, 0, width, height);
+	fw89_panel_add_icon(s, box, 0, icon, FW89_ICON_SIZE_SMALL, FW89_COLOR_TEXT);
 }
 
-static void tabs(fw89_screen *s, fw89_el band, const struct camera_layout *l, bool video) {
+static void tabs(fw89_screen *s, fw89_element band, const struct camera_layout *l, bool video) {
 	int edge = wide() ? 24 : 12, tabw = (l->body_w - 2 * edge) / 2;
 	caret(s, band, 0, edge, l->band, FW89_ICON_CARET_LEFT);
 	tab(s, band, edge, tabw, l->band, FW89_ICON_CAMERA | (video ? 0 : FW89_ICON_FILL),
@@ -80,23 +81,23 @@ static const char *time_text(uint32_t seconds, char *buf, size_t len) {
 	return buf;
 }
 
-static fw89_el recording(fw89_screen *s, fw89_el band, const struct camera_layout *l,
+static fw89_element recording(fw89_screen *s, fw89_element band, const struct camera_layout *l,
         const struct camera_look *look) {
 	char text[16];
-	fw89_el row = fw89_el_box(s, band, FW89_EL_ROW | FW89_EL_CENTER, FW89_GAP_S);
-	fw89_el_place(s, row, 0, 0, l->body_w, l->band);
-	fw89_el_icon(s, row, 0, FW89_ICON_CIRCLE | FW89_ICON_FILL, FW89_ICONSIZE_SMALL, FW89_C_DANGER);
-	fw89_el time =
-	        fw89_el_text(s, row, 0, wide() ? FW89_TEXT_BODY_STRONG : FW89_TEXT_CAPTION_STRONG,
-	                FW89_C_TEXT, time_text(look->seconds, text, sizeof(text)));
+	fw89_element row = fw89_panel_add_box(s, band, FW89_ELEMENT_ROW | FW89_ELEMENT_ALIGN_CENTER, FW89_GAP_S);
+	fw89_element_place_at(s, row, 0, 0, l->body_w, l->band);
+	fw89_panel_add_icon(s, row, 0, FW89_ICON_CIRCLE | FW89_ICON_FILL, FW89_ICON_SIZE_SMALL, FW89_COLOR_DANGER);
+	fw89_element time =
+	        fw89_panel_add_text(s, row, 0, wide() ? FW89_TEXT_BODY_STRONG : FW89_TEXT_CAPTION_STRONG,
+	                FW89_COLOR_TEXT, time_text(look->seconds, text, sizeof(text)));
 	if (look->muted)
-		fw89_el_text(s, row, 0, FW89_TEXT_CAPTION, FW89_C_WARN, fw89_tr("camera.no_sound"));
+		fw89_panel_add_text(s, row, 0, FW89_TEXT_CAPTION, FW89_COLOR_WARNING, fw89_tr("camera.no_sound"));
 	return time;
 }
 
 void camera_view_time(fw89_screen *s, const struct camera_view *v, uint32_t seconds) {
 	char text[16];
-	fw89_el_set_text(s, v->time, time_text(seconds, text, sizeof(text)));
+	fw89_element_set_text(s, v->time, time_text(seconds, text, sizeof(text)));
 }
 
 /* --- The values ------------------------------------------------------------------------------ */
@@ -134,41 +135,41 @@ static const char *value_text(const struct camera_look *look, enum value v, char
 }
 
 static int text_width(int style, const char *text) {
-	return fw89_text_width(style, text, strlen(text));
+	return fw89_text_part_width(style, text, strlen(text));
 }
 
 static void text_at(
-        fw89_screen *s, fw89_el box, int x, int height, int style, int color, const char *text) {
-	fw89_el el = fw89_el_text(s, box, 0, style, color, text);
-	fw89_el_place(s, el, x, (height - fw89_text_line(style)) / 2, 0, 0);
+        fw89_screen *s, fw89_element box, int x, int height, int style, int color, const char *text) {
+	fw89_element el = fw89_panel_add_text(s, box, 0, style, color, text);
+	fw89_element_place_at(s, el, x, (height - fw89_text_line_height(style)) / 2, 0, 0);
 }
 
-static void icon_at(fw89_screen *s, fw89_el box, int x, int y, uint16_t icon, int color) {
-	fw89_el el = fw89_el_icon(s, box, 0, icon, FW89_ICONSIZE_SMALL, color);
-	fw89_el_place(s, el, x, y, 0, 0);
+static void icon_at(fw89_screen *s, fw89_element box, int x, int y, uint16_t icon, int color) {
+	fw89_element el = fw89_panel_add_icon(s, box, 0, icon, FW89_ICON_SIZE_SMALL, color);
+	fw89_element_place_at(s, el, x, y, 0, 0);
 }
 
 /* The keys that change a value: Up and Down one above the other, or their digits. */
 static int key_width(enum value v) {
-	return v == ZOOM ? fw89_ui_size(FW89_SIZE_ICON_SMALL) : text_width(FW89_TEXT_CAPTION, keys[v]);
+	return v == ZOOM ? fw89_theme_size(FW89_SIZE_ICON_SMALL) : text_width(FW89_TEXT_CAPTION, keys[v]);
 }
 
-static void key_at(fw89_screen *s, fw89_el box, int x, int height, enum value v) {
+static void key_at(fw89_screen *s, fw89_element box, int x, int height, enum value v) {
 	if (v != ZOOM) {
-		text_at(s, box, x, height, FW89_TEXT_CAPTION, FW89_C_TEXT2, keys[v]);
+		text_at(s, box, x, height, FW89_TEXT_CAPTION, FW89_COLOR_TEXT_SECONDARY, keys[v]);
 		return;
 	}
-	int y = (height - fw89_ui_size(FW89_SIZE_ICON_SMALL)) / 2, apart = wide() ? 4 : 2;
-	icon_at(s, box, x, y - apart, FW89_ICON_CARET_UP, FW89_C_TEXT2);
-	icon_at(s, box, x, y + apart, FW89_ICON_CARET_DOWN, FW89_C_TEXT2);
+	int y = (height - fw89_theme_size(FW89_SIZE_ICON_SMALL)) / 2, apart = wide() ? 4 : 2;
+	icon_at(s, box, x, y - apart, FW89_ICON_CARET_UP, FW89_COLOR_TEXT_SECONDARY);
+	icon_at(s, box, x, y + apart, FW89_ICON_CARET_DOWN, FW89_COLOR_TEXT_SECONDARY);
 }
 
 /* Key, icon and value in a line from x. */
-static void small_value(fw89_screen *s, fw89_el box, int x, int height,
+static void small_value(fw89_screen *s, fw89_element box, int x, int height,
         const struct camera_look *look, enum value v) {
 	char text[CAMERA_VALUE_SIZE];
-	int icon = fw89_ui_size(FW89_SIZE_ICON_SMALL), gap = fw89_ui_gap(FW89_GAP_XS);
-	int color = changed(look, v) ? FW89_C_ACCENT : FW89_C_TEXT;
+	int icon = fw89_theme_size(FW89_SIZE_ICON_SMALL), gap = fw89_theme_gap(FW89_GAP_XS);
+	int color = changed(look, v) ? FW89_COLOR_ACCENT : FW89_COLOR_TEXT;
 	key_at(s, box, x, height, v);
 	x += key_width(v) + gap;
 	icon_at(s, box, x, (height - icon) / 2, icons[v], color);
@@ -178,31 +179,31 @@ static void small_value(fw89_screen *s, fw89_el box, int x, int height,
 
 static int small_width(const struct camera_look *look, enum value v) {
 	char text[CAMERA_VALUE_SIZE];
-	return key_width(v) + fw89_ui_size(FW89_SIZE_ICON_SMALL) + 2 * fw89_ui_gap(FW89_GAP_XS) +
+	return key_width(v) + fw89_theme_size(FW89_SIZE_ICON_SMALL) + 2 * fw89_theme_gap(FW89_GAP_XS) +
 	       text_width(FW89_TEXT_CAPTION, value_text(look, v, text, sizeof(text)));
 }
 
 /* Key and name above, the value below: a cell of the strip on a large screen. */
 static int name_width(enum value v) {
-	return key_width(v) + fw89_ui_gap(FW89_GAP_XS) +
+	return key_width(v) + fw89_theme_gap(FW89_GAP_XS) +
 	       text_width(FW89_TEXT_CAPTION, fw89_tr(names[v]));
 }
 
-static void large_value(fw89_screen *s, fw89_el cell, int width, int height,
+static void large_value(fw89_screen *s, fw89_element cell, int width, int height,
         const struct camera_look *look, enum value v) {
 	char buf[CAMERA_VALUE_SIZE];
 	const char *text = value_text(look, v, buf, sizeof(buf));
-	int name = fw89_text_line(FW89_TEXT_CAPTION), value = fw89_text_line(FW89_TEXT_BODY_STRONG);
+	int name = fw89_text_line_height(FW89_TEXT_CAPTION), value = fw89_text_line_height(FW89_TEXT_BODY_STRONG);
 	int top = (height - name - value) / 2, x = (width - name_width(v)) / 2;
-	fw89_el box = fw89_el_box(s, cell, 0, FW89_GAP_0);
-	fw89_el_place(s, box, 0, top, width, name);
+	fw89_element box = fw89_panel_add_box(s, cell, 0, FW89_GAP_0);
+	fw89_element_place_at(s, box, 0, top, width, name);
 	key_at(s, box, x, name, v);
-	text_at(s, box, x + key_width(v) + fw89_ui_gap(FW89_GAP_XS), name, FW89_TEXT_CAPTION,
-	        FW89_C_TEXT2, fw89_tr(names[v]));
-	box = fw89_el_box(s, cell, 0, FW89_GAP_0);
-	fw89_el_place(s, box, 0, top + name, width, value);
+	text_at(s, box, x + key_width(v) + fw89_theme_gap(FW89_GAP_XS), name, FW89_TEXT_CAPTION,
+	        FW89_COLOR_TEXT_SECONDARY, fw89_tr(names[v]));
+	box = fw89_panel_add_box(s, cell, 0, FW89_GAP_0);
+	fw89_element_place_at(s, box, 0, top + name, width, value);
 	text_at(s, box, (width - text_width(FW89_TEXT_BODY_STRONG, text)) / 2, value,
-	        FW89_TEXT_BODY_STRONG, changed(look, v) ? FW89_C_ACCENT : FW89_C_TEXT, text);
+	        FW89_TEXT_BODY_STRONG, changed(look, v) ? FW89_COLOR_ACCENT : FW89_COLOR_TEXT, text);
 }
 
 static bool with_flash(const struct camera_look *look) {
@@ -213,22 +214,22 @@ static bool with_flash(const struct camera_look *look) {
 static void strip(fw89_screen *s, const struct camera_layout *l, const struct camera_look *look) {
 	static uint16_t line[64];
 	int count = with_flash(look) ? VALUES : FLASH, spare = l->body_w, x = 0, widths[VALUES];
-	fw89_el box = fw89_el_box(s, FW89_EL_ROOT, 0, FW89_GAP_0);
-	fw89_el_place(s, box, 0, l->body_h - l->strip, l->body_w, l->strip);
+	fw89_element box = fw89_panel_add_box(s, FW89_ELEMENT_ROOT, 0, FW89_GAP_0);
+	fw89_element_place_at(s, box, 0, l->body_h - l->strip, l->body_w, l->strip);
 	for (int v = 0; v < count; v++) {
 		widths[v] = wide() ? name_width((enum value)v) : small_width(look, (enum value)v);
 		spare -= widths[v];
 	}
 	for (size_t i = 0; i < sizeof(line) / sizeof(line[0]); i++)
-		line[i] = fw89_rgb565(FW89_C_LINE);
+		line[i] = fw89_theme_color(FW89_COLOR_DIVIDER);
 	for (int v = 0; v < count; v++) {
 		int width = v + 1 < count ? widths[v] + spare / count : l->body_w - x;
 		if (v) {
-			fw89_el edge = fw89_el_image(s, box, 0, line, 1, l->strip, 1);
-			fw89_el_place(s, edge, x, 0, 0, 0);
+			fw89_element edge = fw89_panel_add_image(s, box, 0, line, 1, l->strip, 1);
+			fw89_element_place_at(s, edge, x, 0, 0, 0);
 		}
-		fw89_el cell = fw89_el_box(s, box, 0, FW89_GAP_0);
-		fw89_el_place(s, cell, x, 0, width, l->strip);
+		fw89_element cell = fw89_panel_add_box(s, box, 0, FW89_GAP_0);
+		fw89_element_place_at(s, cell, x, 0, width, l->strip);
 		if (wide())
 			large_value(s, cell, width, l->strip, look, (enum value)v);
 		else
@@ -240,14 +241,14 @@ static void strip(fw89_screen *s, const struct camera_layout *l, const struct ca
 /* Over the picture there is room for two: the zoom, and what differs from the usual. */
 static void chip(fw89_screen *s, const struct camera_layout *l, const struct camera_look *look,
         enum value v, bool right) {
-	int margin = fw89_ui_gap(FW89_GAP_XS), pad = fw89_ui_gap(FW89_GAP_S);
+	int margin = fw89_theme_gap(FW89_GAP_XS), pad = fw89_theme_gap(FW89_GAP_S);
 	int width = small_width(look, v) + 2 * pad;
 	/* At the picture's edges, or the screen's if two may not fit between those. */
 	int side = l->w * 4 >= l->body_w * 3 ? l->x : 0;
-	int height = fw89_text_line(FW89_TEXT_CAPTION) + (wide() ? 4 : 2);
-	fw89_el box = fw89_el_box(s, FW89_EL_ROOT,
-	        FW89_EL_CARD | FW89_EL_GLASS | FW89_EL_COMPACT | FW89_EL_CENTER, FW89_GAP_0);
-	fw89_el_place(s, box, right ? l->body_w - side - margin - width : side + margin,
+	int height = fw89_text_line_height(FW89_TEXT_CAPTION) + (wide() ? 4 : 2);
+	fw89_element box = fw89_panel_add_box(s, FW89_ELEMENT_ROOT,
+	        FW89_ELEMENT_CARD | FW89_ELEMENT_SEE_THROUGH | FW89_ELEMENT_COMPACT | FW89_ELEMENT_ALIGN_CENTER, FW89_GAP_0);
+	fw89_element_place_at(s, box, right ? l->body_w - side - margin - width : side + margin,
 	        l->body_h - margin - height, width, height);
 	/* Inside the card's padding of a pixel above and below. */
 	small_value(s, box, pad, height - 2, look, v);
@@ -270,11 +271,11 @@ static void recording_values(
 			chip(s, l, look, ZOOM, false);
 		return;
 	}
-	int format = text_width(FW89_TEXT_CAPTION, look->format), gap = fw89_ui_gap(FW89_GAP_M);
+	int format = text_width(FW89_TEXT_CAPTION, look->format), gap = fw89_theme_gap(FW89_GAP_M);
 	int width = format + (zoom ? gap + small_width(look, ZOOM) : 0), x = (l->body_w - width) / 2;
-	fw89_el box = fw89_el_box(s, FW89_EL_ROOT, 0, FW89_GAP_0);
-	fw89_el_place(s, box, 0, l->body_h - l->strip, l->body_w, l->strip);
-	text_at(s, box, x, l->strip, FW89_TEXT_CAPTION, FW89_C_TEXT2, look->format);
+	fw89_element box = fw89_panel_add_box(s, FW89_ELEMENT_ROOT, 0, FW89_GAP_0);
+	fw89_element_place_at(s, box, 0, l->body_h - l->strip, l->body_w, l->strip);
+	text_at(s, box, x, l->strip, FW89_TEXT_CAPTION, FW89_COLOR_TEXT_SECONDARY, look->format);
 	if (zoom)
 		small_value(s, box, x + format + gap, l->strip, look, ZOOM);
 }
@@ -282,24 +283,24 @@ static void recording_values(
 /* --- The screen ------------------------------------------------------------------------------ */
 
 static void message(fw89_screen *s, const struct camera_layout *l, const char *text) {
-	int pad = fw89_ui_gap(FW89_GAP_XS), width = l->body_w - 2 * fw89_ui_size(FW89_SIZE_PAD);
-	int lines = fw89_text_lines(FW89_TEXT_CAPTION, text, width, NULL);
-	int height = (lines > 3 ? 3 : lines) * fw89_text_line(FW89_TEXT_CAPTION) + 2 * pad;
-	fw89_el box = fw89_el_box(s, FW89_EL_ROOT, FW89_EL_GLASS | FW89_EL_CENTER, FW89_GAP_0);
-	fw89_el_place(s, box, 0, l->y + l->h - height, l->body_w, height);
-	fw89_el in = fw89_el_box(s, box, FW89_EL_CENTER, FW89_GAP_0);
-	fw89_el_place(s, in, (l->body_w - width) / 2, pad, width, height - 2 * pad);
-	fw89_el_text(s, in, FW89_EL_WRAP | FW89_EL_CENTER, FW89_TEXT_CAPTION, FW89_C_TEXT, text);
+	int pad = fw89_theme_gap(FW89_GAP_XS), width = l->body_w - 2 * fw89_theme_size(FW89_SIZE_SIDE_PADDING);
+	int lines = fw89_text_count_wrapped_lines(FW89_TEXT_CAPTION, text, width, NULL);
+	int height = (lines > 3 ? 3 : lines) * fw89_text_line_height(FW89_TEXT_CAPTION) + 2 * pad;
+	fw89_element box = fw89_panel_add_box(s, FW89_ELEMENT_ROOT, FW89_ELEMENT_SEE_THROUGH | FW89_ELEMENT_ALIGN_CENTER, FW89_GAP_0);
+	fw89_element_place_at(s, box, 0, l->y + l->h - height, l->body_w, height);
+	fw89_element in = fw89_panel_add_box(s, box, FW89_ELEMENT_ALIGN_CENTER, FW89_GAP_0);
+	fw89_element_place_at(s, in, (l->body_w - width) / 2, pad, width, height - 2 * pad);
+	fw89_panel_add_text(s, in, FW89_ELEMENT_WRAP | FW89_ELEMENT_ALIGN_CENTER, FW89_TEXT_CAPTION, FW89_COLOR_TEXT, text);
 }
 
 void camera_view_build(fw89_screen *s, const struct camera_layout *l,
         const struct camera_look *look, struct camera_view *v) {
-	fw89_screen_style(s, FW89_SCREEN_NO_PAD);
-	fw89_panel(s, FW89_GAP_0);
-	v->image = fw89_el_image(s, FW89_EL_ROOT, 0, look->pixels, l->w, l->h, l->w);
-	fw89_el_place(s, v->image, l->x, l->y, 0, 0);
-	fw89_el band = fw89_el_box(s, FW89_EL_ROOT, l->glass ? FW89_EL_GLASS : 0, FW89_GAP_0);
-	fw89_el_place(s, band, 0, 0, l->body_w, l->band);
+	fw89_screen_set_layout(s, FW89_SCREEN_LAYOUT_NO_PADDING);
+	fw89_screen_set_panel(s, FW89_GAP_0);
+	v->image = fw89_panel_add_image(s, FW89_ELEMENT_ROOT, 0, look->pixels, l->w, l->h, l->w);
+	fw89_element_place_at(s, v->image, l->x, l->y, 0, 0);
+	fw89_element band = fw89_panel_add_box(s, FW89_ELEMENT_ROOT, l->glass ? FW89_ELEMENT_SEE_THROUGH : 0, FW89_GAP_0);
+	fw89_element_place_at(s, band, 0, 0, l->body_w, l->band);
 	v->time = -1;
 	if (look->recording)
 		v->time = recording(s, band, l, look);
@@ -327,17 +328,17 @@ struct hint {
 static bool help_flash;
 
 static void help_row(fw89_screen *s, const struct hint *h, int width) {
-	fw89_el row = fw89_el_box(s, FW89_EL_ROOT, FW89_EL_ROW | FW89_EL_FILL, FW89_GAP_M);
-	fw89_el box = fw89_el_box(s, row, FW89_EL_ROW | FW89_EL_CENTER, FW89_GAP_S);
-	fw89_el_set_width(s, box, width);
+	fw89_element row = fw89_panel_add_box(s, FW89_ELEMENT_ROOT, FW89_ELEMENT_ROW | FW89_ELEMENT_FILL, FW89_GAP_M);
+	fw89_element box = fw89_panel_add_box(s, row, FW89_ELEMENT_ROW | FW89_ELEMENT_ALIGN_CENTER, FW89_GAP_S);
+	fw89_element_set_width(s, box, width);
 	if (h->keys)
-		fw89_el_text(s, box, 0, FW89_TEXT_BODY_STRONG, FW89_C_ACCENT, h->keys);
+		fw89_panel_add_text(s, box, 0, FW89_TEXT_BODY_STRONG, FW89_COLOR_ACCENT, h->keys);
 	else
-		fw89_el_icon(s, box, 0, h->icon, FW89_ICONSIZE_INLINE, FW89_C_ACCENT);
+		fw89_panel_add_icon(s, box, 0, h->icon, FW89_ICON_SIZE_INLINE, FW89_COLOR_ACCENT);
 	if (h->icon2)
-		fw89_el_icon(s, box, 0, h->icon2, FW89_ICONSIZE_INLINE, FW89_C_ACCENT);
-	fw89_el text = fw89_el_box(s, row, FW89_EL_GROW, FW89_GAP_0);
-	fw89_el_text(s, text, FW89_EL_WRAP, FW89_TEXT_BODY, FW89_C_TEXT, fw89_tr(h->text));
+		fw89_panel_add_icon(s, box, 0, h->icon2, FW89_ICON_SIZE_INLINE, FW89_COLOR_ACCENT);
+	fw89_element text = fw89_panel_add_box(s, row, FW89_ELEMENT_GROW, FW89_GAP_0);
+	fw89_panel_add_text(s, text, FW89_ELEMENT_WRAP, FW89_TEXT_BODY, FW89_COLOR_TEXT, fw89_tr(h->text));
 }
 
 static void help_build(fw89_screen *s) {
@@ -348,16 +349,16 @@ static void help_build(fw89_screen *s) {
 	        {"*", 0, 0, "camera.help_flash"},
 	        {NULL, FW89_ICON_CIRCLE | FW89_ICON_FILL, 0, "camera.help_shutter"},
 	};
-	fw89_title(s, fw89_tr("camera.help"));
-	fw89_panel(s, fw89_ui_square() ? FW89_GAP_XS : wide() ? FW89_GAP_L : FW89_GAP_S);
+	fw89_screen_set_title(s, fw89_tr("camera.help"));
+	fw89_screen_set_panel(s, fw89_display_is_square() ? FW89_GAP_XS : wide() ? FW89_GAP_L : FW89_GAP_S);
 	for (unsigned i = 0; i < sizeof(hints) / sizeof(hints[0]); i++)
 		if (help_flash || i != 3)
 			help_row(s, &hints[i], wide() ? 44 : 30);
-	fw89_softkeys(s, NULL, FW89_ICON_NONE, fw89_tr("ui.back"));
+	fw89_screen_set_softkeys(s, NULL, FW89_ICON_NONE, fw89_tr("ui.back"));
 }
 
 void camera_help_push(fw89_app *app, bool flash) {
-	static const struct fw89_screen_def def = {.id = "help", .build = help_build};
+	static const struct fw89_screen_definition def = {.id = "help", .build = help_build};
 	help_flash = flash;
 	fw89_screen_push(app, &def, NULL);
 }

@@ -5,6 +5,7 @@
  *
  *   test_viewer_app WORKDIR
  */
+#include <fw89/system/ui.h>
 #include "sdk_stand_in_files.h"
 
 #include <errno.h>
@@ -14,17 +15,17 @@
 
 static const char *card_dir;
 static char toast[64], shown[64], hint[64];
-static fw89_event_fn card_event;
+static fw89_event_callback card_event;
 static void *card_ctx;
 
-int fw89_subscribe(fw89_app *app, unsigned mask, fw89_event_fn fn, void *ctx) {
+int fw89_event_subscribe(fw89_app *app, unsigned mask, fw89_event_callback fn, void *ctx) {
 	(void)app;
-	CHECK(mask == FW89_EV_MASK(FW89_EV_CARD));
+	CHECK(mask == FW89_EVENT_CARD);
 	card_event = fn;
 	card_ctx = ctx;
 	return 1;
 }
-bool fw89_path_within(const char *path, const char *dir) {
+bool fw89_path_is_within(const char *path, const char *dir) {
 	size_t n = strlen(dir);
 	return !strncmp(path, dir, n) && (!path[n] || path[n] == '/');
 }
@@ -33,37 +34,37 @@ static void note_toast(const char *text, uint16_t icon) {
 	snprintf(toast, sizeof(toast), "%s", text);
 }
 static void note_empty(fw89_screen *s, uint16_t icon, const char *line, const char *more) {
-	fw89_empty(s, icon, line, more);
+	fw89_screen_set_empty_message(s, icon, line, more);
 	snprintf(shown, sizeof(shown), "%s", line);
 	snprintf(hint, sizeof(hint), "%s", more ? more : "");
 }
-void fw89_title_pill(fw89_screen *s, const char *pill) {
+void fw89_screen_set_title_badge(fw89_screen *s, const char *pill) {
 	(void)s;
 	(void)pill;
 }
-void fw89_panel_area(fw89_screen *s, int *w, int *h) {
+void fw89_panel_get_inner_size(fw89_screen *s, int *w, int *h) {
 	(void)s;
 	*w = 200;
 	*h = 200;
 }
-int fw89_text_line(int style) {
+int fw89_text_line_height(enum fw89_text_style style) {
 	(void)style;
 	return 20;
 }
-int fw89_text_width(int style, const char *text, size_t len) {
+int fw89_text_part_width(enum fw89_text_style style, const char *text, size_t len) {
 	(void)style;
 	(void)text;
 	(void)len;
 	return 8;
 }
-fw89_el fw89_el_box(fw89_screen *s, fw89_el parent, unsigned flags, int gap) {
+fw89_element fw89_panel_add_box(fw89_screen *s, fw89_element parent, uint32_t flags, enum fw89_gap gap) {
 	(void)s;
 	(void)flags;
 	(void)gap;
 	return parent;
 }
-fw89_el fw89_el_text(
-        fw89_screen *s, fw89_el parent, unsigned flags, int style, int color, const char *text) {
+fw89_element fw89_panel_add_text(
+        fw89_screen *s, fw89_element parent, uint32_t flags, enum fw89_text_style style, enum fw89_color color, const char *text) {
 	(void)s;
 	(void)flags;
 	(void)style;
@@ -71,55 +72,52 @@ fw89_el fw89_el_text(
 	(void)text;
 	return parent;
 }
-void fw89_el_set_text(fw89_screen *s, fw89_el el, const char *text) {
+void fw89_element_set_text(fw89_screen *s, fw89_element el, const char *text) {
 	(void)s;
 	(void)el;
 	(void)text;
 }
-fw89_screen *fw89_editor_push(fw89_app *app, const struct fw89_editor_def *def, void *ctx) {
+fw89_screen *fw89_editor_push(fw89_app *app, const struct fw89_editor_definition *def, void *ctx) {
 	(void)app;
 	(void)def;
 	(void)ctx;
 	return NULL;
 }
-fw89_screen *fw89_prose_push(fw89_app *app, const struct fw89_editor_def *def, void *ctx) {
+fw89_screen *fw89_prose_push(fw89_app *app, const struct fw89_editor_definition *def, void *ctx) {
 	return fw89_editor_push(app, def, ctx);
 }
 /* No file of the app's own: nothing is kept between two files. */
-int fw89_fs_app_path(const char *id, const char *name, char *out, size_t cap) {
+int fw89_app_get_file_path(const char *id, const char *name, char *out, size_t cap) {
 	(void)id;
 	(void)name;
 	(void)out;
 	(void)cap;
 	return -ENOENT;
 }
-int fw89_fs_open(const char *path, bool (*valid)(const char *tmp, void *ctx), void *ctx) {
+int fw89_file_open_read(const char *path) {
 	(void)path;
-	(void)valid;
-	(void)ctx;
 	return -ENOENT;
 }
-/* Nothing is saved here (test/host/ui/ports.py does). */
-fw89_file_update *fw89_fs_begin(const char *path) {
+int fw89_file_update_begin(const char *path, fw89_file_update **out) {
 	(void)path;
-	errno = EROFS;
-	return NULL;
+	*out = NULL;
+	return -EROFS;
 }
-int fw89_fs_write(fw89_file_update *u, const void *data, size_t len) {
+int fw89_file_update_write(fw89_file_update *u, const void *data, size_t len) {
 	(void)u;
 	(void)data;
 	(void)len;
 	return -EROFS;
 }
-int fw89_fs_commit(fw89_file_update *u) {
+int fw89_file_update_commit(fw89_file_update *u) {
 	(void)u;
 	return -EROFS;
 }
-void fw89_fs_abort(fw89_file_update *u) {
+void fw89_file_update_cancel(fw89_file_update *u) {
 	(void)u;
 }
 static bool progress;
-void fw89_progress_show(
+void fw89_progress_dialog_show(
         fw89_screen *s, uint16_t icon, const char *title, void (*cancelled)(fw89_screen *s)) {
 	(void)s;
 	(void)icon;
@@ -135,21 +133,23 @@ void fw89_progress_update(
 	(void)bytes;
 	CHECK(progress && percent < 100);
 }
-void fw89_progress_close(fw89_screen *s) {
+void fw89_progress_dialog_close(fw89_screen *s) {
 	(void)s;
 	progress = false;
 }
-fw89_settings *fw89_settings_open(const struct fw89_settings_def *def) {
+int fw89_settings_open(const struct fw89_settings_definition *def, fw89_settings **out) {
 	(void)def;
-	return NULL;
+	*out = NULL;
+	return *out ? 0 : -1;
 }
 void fw89_settings_close(fw89_settings *s) {
 	(void)s;
 }
-bool fw89_settings_get_bool(fw89_settings *s, uint16_t id) {
+int fw89_settings_get_bool(fw89_settings *s, uint16_t id, bool *out) {
 	(void)s;
 	(void)id;
-	return true;
+	*out = true;
+	return 0;
 }
 int fw89_settings_set_bool(fw89_settings *s, uint16_t id, bool on) {
 	(void)s;
@@ -158,18 +158,18 @@ int fw89_settings_set_bool(fw89_settings *s, uint16_t id, bool on) {
 	return 0;
 }
 
-#define fw89_toast note_toast
-#define fw89_empty note_empty
-#undef FW89_DIR_CARD
-#define FW89_DIR_CARD card_dir
+#define fw89_toast_show note_toast
+#define fw89_screen_set_empty_message note_empty
+#undef FW89_FOLDER_CARD
+#define FW89_FOLDER_CARD card_dir
 #include "../../../apps/viewer/viewer.c"
 
-static const struct fw89_app_def *app = &fw89_app_viewer;
+static const struct fw89_app_definition *app = &fw89_app_viewer;
 static struct viewer *v;
 
 static void card(int state) {
-	struct fw89_event ev = {.type = FW89_EV_CARD};
-	ev.u.card.state = state;
+	struct fw89_event ev = {.type = FW89_EVENT_CARD};
+	ev.data.card.state = state;
 	card_event(&ev, card_ctx);
 }
 
@@ -199,7 +199,7 @@ int main(int argc, char **argv) {
 
 	CHECK(app->create(&the_app) == 0);
 	v = the_app.data;
-	const struct fw89_key right = {.type = FW89_KEY_PRESS, .role = FW89_ROLE_RIGHT};
+	const struct fw89_key right = {.type = FW89_KEY_PRESS, .role = FW89_KEY_ROLE_RIGHT};
 
 	/* In the background, as text and as hex: closed, and open again at the same place. */
 	for (int hex = 0; hex < 2; hex++) {

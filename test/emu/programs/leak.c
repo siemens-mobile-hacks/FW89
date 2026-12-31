@@ -6,7 +6,7 @@
 
 #include <fw89/package.h>
 
-FW89_CONSOLE("leak", "1.0");
+FW89_CONSOLE_PROGRAM("leak", "1.0");
 
 int main(int argc, char **argv) {
 	int n = argc > 1 ? atoi(argv[1]) : 4, got = 0;

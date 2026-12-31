@@ -23,7 +23,7 @@ static pthread_mutex_t conv_lock = PTHREAD_MUTEX_INITIALIZER;
 
 static struct conv {
 	unsigned refs;
-	const struct fw89_settings_def *def;
+	const struct fw89_settings_definition *def;
 	struct settings_ns ns;
 	struct settings_key *keys;
 	char name[NAME_MAX_LEN + 5];
@@ -40,7 +40,7 @@ static bool name_ok(const char *n) {
 	return true;
 }
 
-static struct conv *convert(const struct fw89_settings_def *def) {
+static struct conv *convert(const struct fw89_settings_definition *def) {
 	struct conv *free_slot = NULL;
 	for (unsigned i = 0; i < NS_MAX; i++) {
 		if (convs[i].def == def)
@@ -48,7 +48,7 @@ static struct conv *convert(const struct fw89_settings_def *def) {
 		if (!convs[i].def && !free_slot)
 			free_slot = &convs[i];
 	}
-	if (!free_slot || !name_ok(def->name) || !def->count || !def->keys) {
+	if (!free_slot || !name_ok(def->name) || !def->count || !def->settings) {
 		errno = free_slot ? EINVAL : ENOMEM;
 		return NULL;
 	}
@@ -58,7 +58,7 @@ static struct conv *convert(const struct fw89_settings_def *def) {
 		return NULL;
 	}
 	for (unsigned i = 0; i < def->count; i++) {
-		const struct fw89_setting *k = &def->keys[i];
+		const struct fw89_setting *k = &def->settings[i];
 		keys[i].id = k->id;
 		keys[i].name = k->name;
 		switch (k->type) {
@@ -66,17 +66,22 @@ static struct conv *convert(const struct fw89_settings_def *def) {
 				keys[i].type = SETTINGS_INT;
 				keys[i].min = k->min;
 				keys[i].max = k->max;
-				keys[i].def = k->def;
+				keys[i].def = k->default_value;
 				break;
 			case FW89_SETTING_BOOL:
 				keys[i].type = SETTINGS_BOOL;
 				keys[i].max = 1;
-				keys[i].def = !!k->def;
+				keys[i].def = !!k->default_value;
 				break;
-			case FW89_SETTING_STR:
+			case FW89_SETTING_STRING:
+				if (!k->string_size || k->string_size > 256) {
+					free(keys);
+					errno = EINVAL;
+					return NULL;
+				}
 				keys[i].type = SETTINGS_STR;
-				keys[i].max = k->max;
-				keys[i].def_ptr = k->def_str ? k->def_str : "";
+				keys[i].max = k->string_size;
+				keys[i].def_ptr = k->default_string ? k->default_string : "";
 				break;
 			default:
 				free(keys);
@@ -109,7 +114,7 @@ static void release(struct conv *table) {
 	pthread_mutex_unlock(&conv_lock);
 }
 
-fw89_settings *fw89_settings_open(const struct fw89_settings_def *def) {
+static fw89_settings *open_settings(const struct fw89_settings_definition *def) {
 	if (!def) {
 		errno = EINVAL;
 		return NULL;
@@ -135,6 +140,13 @@ fw89_settings *fw89_settings_open(const struct fw89_settings_def *def) {
 	return st;
 }
 
+int fw89_settings_open(const struct fw89_settings_definition *def, fw89_settings **out) {
+	if (!out)
+		return -EINVAL;
+	*out = open_settings(def);
+	return *out ? 0 : errno ? -errno : -ENOMEM;
+}
+
 void fw89_settings_close(fw89_settings *st) {
 	if (st) {
 		settings_close(st->handle);
@@ -143,16 +155,32 @@ void fw89_settings_close(fw89_settings *st) {
 	}
 }
 
-int32_t fw89_settings_get_int(fw89_settings *st, uint16_t id) {
-	return settings_get_int(st ? st->handle : NULL, id);
+static int check_key(fw89_settings *st, uint16_t id, unsigned type) {
+	if (!st)
+		return -EINVAL;
+	const struct fw89_settings_definition *def = st->table->def;
+	for (unsigned i = 0; i < def->count; i++)
+		if (def->settings[i].id == id)
+			return def->settings[i].type == type ? 0 : -EINVAL;
+	return -ENOENT;
 }
 
-bool fw89_settings_get_bool(fw89_settings *st, uint16_t id) {
-	return settings_get_bool(st ? st->handle : NULL, id);
+int fw89_settings_get_int(fw89_settings *st, uint16_t id, int32_t *out) {
+	int err = out ? check_key(st, id, FW89_SETTING_INT) : -EINVAL;
+	if (!err)
+		*out = settings_get_int(st->handle, id);
+	return err;
 }
 
-size_t fw89_settings_get_str(fw89_settings *st, uint16_t id, char *buf, size_t len) {
-	return settings_get_str(st ? st->handle : NULL, id, buf, len);
+int fw89_settings_get_bool(fw89_settings *st, uint16_t id, bool *out) {
+	int err = out ? check_key(st, id, FW89_SETTING_BOOL) : -EINVAL;
+	if (!err)
+		*out = settings_get_bool(st->handle, id);
+	return err;
+}
+
+int fw89_settings_get_string(fw89_settings *st, uint16_t id, char *buf, size_t len) {
+	return settings_read_string(st ? st->handle : NULL, id, buf, len);
 }
 
 int fw89_settings_set_int(fw89_settings *st, uint16_t id, int32_t value) {
@@ -163,7 +191,7 @@ int fw89_settings_set_bool(fw89_settings *st, uint16_t id, bool value) {
 	return settings_set_bool(st ? st->handle : NULL, id, value);
 }
 
-int fw89_settings_set_str(fw89_settings *st, uint16_t id, const char *value) {
+int fw89_settings_set_string(fw89_settings *st, uint16_t id, const char *value) {
 	return settings_set_str(st ? st->handle : NULL, id, value);
 }
 

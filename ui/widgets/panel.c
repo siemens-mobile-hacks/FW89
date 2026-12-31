@@ -5,6 +5,7 @@
  * recorded before its elements. The setters change the record and, while the screen is in front,
  * the object.
  */
+#include <fw89/launchable.h>
 #include <errno.h>
 #include <stdio.h>
 #include <string.h>
@@ -18,19 +19,19 @@
 
 #include "sdk_port.h"
 
-static const uint8_t colors[FW89_C_COUNT] = {
-        [FW89_C_TEXT] = UI_C_TEXT,
-        [FW89_C_TEXT2] = UI_C_TEXT2,
-        [FW89_C_TEXT3] = UI_C_TEXT3,
-        [FW89_C_ACCENT] = UI_C_ACCENT_SECONDARY,
-        [FW89_C_ON_ACCENT] = UI_C_ON_ACCENT,
-        [FW89_C_OK] = UI_C_OK,
-        [FW89_C_WARN] = UI_C_WARN,
-        [FW89_C_DANGER] = UI_C_DANGER,
-        [FW89_C_BG] = UI_C_BG,
-        [FW89_C_SURFACE] = UI_C_SURFACE,
-        [FW89_C_RAISED] = UI_C_RAISED,
-        [FW89_C_LINE] = UI_C_LINE,
+static const uint8_t colors[FW89_COLOR_COUNT] = {
+        [FW89_COLOR_TEXT] = UI_C_TEXT,
+        [FW89_COLOR_TEXT_SECONDARY] = UI_C_TEXT2,
+        [FW89_COLOR_TEXT_HINT] = UI_C_TEXT3,
+        [FW89_COLOR_ACCENT] = UI_C_ACCENT_SECONDARY,
+        [FW89_COLOR_TEXT_ON_ACCENT] = UI_C_ON_ACCENT,
+        [FW89_COLOR_SUCCESS] = UI_C_OK,
+        [FW89_COLOR_WARNING] = UI_C_WARN,
+        [FW89_COLOR_DANGER] = UI_C_DANGER,
+        [FW89_COLOR_BACKGROUND] = UI_C_BG,
+        [FW89_COLOR_SURFACE] = UI_C_SURFACE,
+        [FW89_COLOR_RAISED_SURFACE] = UI_C_RAISED,
+        [FW89_COLOR_DIVIDER] = UI_C_LINE,
 };
 
 static const int32_t gaps[] = {0, UI_SPACE_XS, UI_SPACE_S, UI_SPACE_M, UI_SPACE_L, UI_SPACE_XL};
@@ -43,15 +44,15 @@ static const uint8_t types[] = {
         [FW89_TEXT_TITLE] = UI_T_TITLE,
         [FW89_TEXT_HEADLINE] = UI_T_HEADLINE,
         [FW89_TEXT_CLOCK] = UI_T_DISPLAY,
-        [FW89_TEXT_MONO] = UI_T_MONO,
+        [FW89_TEXT_MONOSPACE] = UI_T_MONO,
 };
 
 static const uint8_t icon_sizes[] = {
-        [FW89_ICONSIZE_SMALL] = UI_IS_STATUS,
-        [FW89_ICONSIZE_INLINE] = UI_IS_INLINE,
-        [FW89_ICONSIZE_LIST] = UI_IS_LIST,
-        [FW89_ICONSIZE_MENU] = UI_IS_MENU,
-        [FW89_ICONSIZE_HERO] = UI_IS_HERO,
+        [FW89_ICON_SIZE_SMALL] = UI_IS_STATUS,
+        [FW89_ICON_SIZE_INLINE] = UI_IS_INLINE,
+        [FW89_ICON_SIZE_LIST] = UI_IS_LIST,
+        [FW89_ICON_SIZE_MENU] = UI_IS_MENU,
+        [FW89_ICON_SIZE_LARGE] = UI_IS_HERO,
 };
 
 #define N(a) (sizeof(a) / sizeof((a)[0]))
@@ -60,7 +61,7 @@ static const uint8_t icon_sizes[] = {
 #define GLASS_OPA 176
 
 enum ui_color ui_sdk_color(int c) {
-	return c >= 0 && c < FW89_C_COUNT ? (enum ui_color)colors[c] : UI_C_TEXT;
+	return c >= 0 && c < FW89_COLOR_COUNT ? (enum ui_color)colors[c] : UI_C_TEXT;
 }
 
 static int32_t gap_px(int gap) {
@@ -68,11 +69,11 @@ static int32_t gap_px(int gap) {
 }
 
 static enum ui_type type_of(int style) {
-	return (enum ui_type)types[style >= 0 && (size_t)style < N(types) ? style : FW89_TEXT_BODY];
+	return (enum ui_type)types[(size_t)style < N(types) ? style : FW89_TEXT_BODY];
 }
 
-bool fw89_text_glyph(int style, uint32_t codepoint, struct fw89_glyph *out) {
-	if (!out || style < FW89_TEXT_CAPTION || style > FW89_TEXT_BODY_STRONG ||
+bool fw89_text_get_glyph(enum fw89_text_style style, uint32_t codepoint, struct fw89_glyph *out) {
+	if (!out || (unsigned)style > FW89_TEXT_BODY_STRONG ||
 	        codepoint < 32 || codepoint > 0x10ffff)
 		return false;
 	/* Only the immutable face. The UI can unpin a fallback during a worker's draw.
@@ -87,17 +88,17 @@ bool fw89_text_glyph(int style, uint32_t codepoint, struct fw89_glyph *out) {
 	        .pixels = face->glyph_bitmap + face->glyph_dsc[d.gid.index].bitmap_index,
 	        .x = d.ofs_x,
 	        .y = -d.ofs_y - (int)d.box_h,
-	        .w = d.box_w,
-	        .h = d.box_h,
+	        .width = d.box_w,
+	        .height = d.box_h,
 	        .advance = d.adv_w,
 	        .ascent = font->line_height - font->base_line,
-	        .line = font->line_height,
-	        .bpp = face->bpp,
+	        .line_height = font->line_height,
+	        .bits_per_pixel = face->bpp,
 	};
 	return true;
 }
 
-int fw89_text_width(int style, const char *text, size_t len) {
+int fw89_text_part_width(enum fw89_text_style style, const char *text, size_t len) {
 	const lv_font_t *font = ui_font(type_of(style));
 	const uint8_t *p = (const uint8_t *)text;
 	size_t i = 0, k;
@@ -114,15 +115,15 @@ int fw89_text_width(int style, const char *text, size_t len) {
 	return w;
 }
 
-int fw89_ui_gap(int gap) {
+int fw89_theme_gap(enum fw89_gap gap) {
 	return (int)gap_px(gap);
 }
 
-int fw89_text_line(int style) {
+int fw89_text_line_height(enum fw89_text_style style) {
 	return (int)ui_line(type_of(style));
 }
 
-int fw89_text_lines(int style, const char *text, int width, int *widest) {
+int fw89_text_count_wrapped_lines(enum fw89_text_style style, const char *text, int width, int *widest) {
 	const lv_font_t *font = ui_font(type_of(style));
 	lv_point_t size = {0, 0};
 	if (text && *text)
@@ -132,7 +133,7 @@ int fw89_text_lines(int style, const char *text, int width, int *widest) {
 	return (int)(size.y / lv_font_get_line_height(font));
 }
 
-void fw89_panel_area(fw89_screen *s, int *w, int *h) {
+void fw89_panel_get_inner_size(fw89_screen *s, int *w, int *h) {
 	bool pad = !s->full && !s->nopad;
 	if (w)
 		*w = (int)(UI_SCREEN_W - (pad ? 2 * UI_PAD : 0));
@@ -140,7 +141,7 @@ void fw89_panel_area(fw89_screen *s, int *w, int *h) {
 		*h = (int)(ui_body_height(s) - (pad ? UI_SPACE_S + UI_SPACE_M : 0));
 }
 
-/* The lines of a FW89_EL_WRAP text (its record's max) without fw89_el_set_lines. */
+/* The lines of a FW89_ELEMENT_WRAP text (its record's max) without fw89_element_set_max_lines. */
 #define WRAP_LINES 3
 
 /* --- Records ------------------------------------------------------------------------------- */
@@ -164,21 +165,23 @@ void ui_panel_unbuilt(fw89_screen *s) {
 		s->panel.els[i].obj = s->panel.els[i].fill = NULL;
 }
 
-static struct ui_el *el_get(fw89_screen *s, fw89_el el) {
+static struct ui_el *el_get(fw89_screen *s, fw89_element el) {
 	return s->body == UI_BODY_PANEL && el >= 0 && (unsigned)el < s->panel.n ? &s->panel.els[el]
 	                                                                        : NULL;
 }
 
 /* Adds an element under parent (a box); -1 if parent isn't one. */
-static fw89_el add(fw89_screen *s, fw89_el parent, uint8_t kind, unsigned flags) {
+static fw89_element add(fw89_screen *s, fw89_element parent, uint8_t kind, unsigned flags) {
 	struct ui_panel *p = &s->panel;
 	struct ui_el *pe = el_get(s, parent);
-	if (s->body != UI_BODY_PANEL || (p->n && (!pe || pe->kind != UI_EL_BOX)))
+	if (s->body != UI_BODY_PANEL || p->n >= INT16_MAX || (!p->n && parent != 0) ||
+	        (p->n && (!pe || pe->kind != UI_EL_BOX)))
 		return -1;
 	if (p->n == p->cap) {
 		unsigned cap = p->cap ? p->cap * 2 : 16;
 		struct ui_el *els = lv_realloc(p->els, cap * sizeof(*els));
-		LV_ASSERT_MALLOC(els);
+		if (!els)
+			return FW89_ELEMENT_INVALID;
 		p->els = els;
 		p->cap = cap;
 	}
@@ -187,30 +190,34 @@ static fw89_el add(fw89_screen *s, fw89_el parent, uint8_t kind, unsigned flags)
 	e->kind = kind;
 	e->flags = (uint16_t)flags;
 	e->parent = (int16_t)parent;
-	return (fw89_el)p->n++;
+	return (fw89_element)p->n++;
 }
 
-fw89_el fw89_panel(fw89_screen *s, int gap) {
+fw89_element fw89_screen_set_panel(fw89_screen *s, enum fw89_gap gap) {
 	ui_panel_free(s);
 	s->body = UI_BODY_PANEL;
-	fw89_el root = add(s, FW89_EL_ROOT, UI_EL_BOX, 0);
+	fw89_element root = add(s, FW89_ELEMENT_ROOT, UI_EL_BOX, 0);
+	if (root == FW89_ELEMENT_INVALID) {
+		s->body = UI_BODY_NONE;
+		return root;
+	}
 	s->panel.els[root].gap = (uint8_t)gap;
 	return root;
 }
 
-fw89_el fw89_el_box(fw89_screen *s, fw89_el parent, unsigned flags, int gap) {
-	fw89_el el = add(s, parent, UI_EL_BOX, flags);
+fw89_element fw89_panel_add_box(fw89_screen *s, fw89_element parent, uint32_t flags, enum fw89_gap gap) {
+	fw89_element el = add(s, parent, UI_EL_BOX, flags);
 	if (el >= 0)
 		s->panel.els[el].gap = (uint8_t)gap;
 	return el;
 }
 
-fw89_el fw89_el_text(
-        fw89_screen *s, fw89_el parent, unsigned flags, int style, int color, const char *text) {
-	fw89_el el = add(s, parent, UI_EL_TEXT, flags);
+fw89_element fw89_panel_add_text(
+        fw89_screen *s, fw89_element parent, uint32_t flags, enum fw89_text_style style, enum fw89_color color, const char *text) {
+	fw89_element el = add(s, parent, UI_EL_TEXT, flags);
 	if (el >= 0) {
 		struct ui_el *e = &s->panel.els[el];
-		e->style = (uint8_t)(style >= 0 && (size_t)style < N(types) ? style : FW89_TEXT_BODY);
+		e->style = (uint8_t)((size_t)style < N(types) ? style : FW89_TEXT_BODY);
 		e->color = (uint8_t)color;
 		e->text = ui_strdup(text ? text : "");
 		e->max = WRAP_LINES;
@@ -218,22 +225,22 @@ fw89_el fw89_el_text(
 	return el;
 }
 
-fw89_el fw89_el_icon(
-        fw89_screen *s, fw89_el parent, unsigned flags, uint16_t icon, int size, int color) {
-	fw89_el el = add(s, parent, UI_EL_ICON, flags);
+fw89_element fw89_panel_add_icon(
+        fw89_screen *s, fw89_element parent, uint32_t flags, uint16_t icon, enum fw89_icon_size size, enum fw89_color color) {
+	fw89_element el = add(s, parent, UI_EL_ICON, flags);
 	if (el >= 0) {
 		struct ui_el *e = &s->panel.els[el];
 		e->icon = icon;
 		e->size =
-		        (uint8_t)(size >= 0 && (size_t)size < N(icon_sizes) ? size : FW89_ICONSIZE_INLINE);
+		        (uint8_t)((size_t)size < N(icon_sizes) ? size : FW89_ICON_SIZE_INLINE);
 		e->color = (uint8_t)color;
 	}
 	return el;
 }
 
-fw89_el fw89_el_image(fw89_screen *s, fw89_el parent, unsigned flags, const uint16_t *px, int w,
+fw89_element fw89_panel_add_image(fw89_screen *s, fw89_element parent, uint32_t flags, const uint16_t *px, int w,
         int h, int stride) {
-	fw89_el el = add(s, parent, UI_EL_IMAGE, flags);
+	fw89_element el = add(s, parent, UI_EL_IMAGE, flags);
 	if (el >= 0) {
 		struct ui_el *e = &s->panel.els[el];
 		e->px = px;
@@ -244,9 +251,9 @@ fw89_el fw89_el_image(fw89_screen *s, fw89_el parent, unsigned flags, const uint
 	return el;
 }
 
-fw89_el fw89_el_bar(
-        fw89_screen *s, fw89_el parent, unsigned flags, int width, unsigned value, unsigned max) {
-	fw89_el el = add(s, parent, UI_EL_BAR, flags);
+fw89_element fw89_panel_add_progress_bar(
+        fw89_screen *s, fw89_element parent, uint32_t flags, int width, unsigned value, unsigned max) {
+	fw89_element el = add(s, parent, UI_EL_BAR, flags);
 	if (el >= 0) {
 		struct ui_el *e = &s->panel.els[el];
 		e->width = (int16_t)width;
@@ -256,7 +263,7 @@ fw89_el fw89_el_bar(
 	return el;
 }
 
-void fw89_el_place(fw89_screen *s, fw89_el el, int x, int y, int w, int h) {
+void fw89_element_place_at(fw89_screen *s, fw89_element el, int x, int y, int w, int h) {
 	struct ui_el *e = el_get(s, el);
 	if (!e || !el)
 		return;
@@ -273,35 +280,35 @@ static int32_t bar_pct(const struct ui_el *e) {
 }
 
 static void make_box(fw89_screen *s, struct ui_el *e, lv_obj_t *parent, bool root) {
-	bool row = e->flags & FW89_EL_ROW;
+	bool row = e->flags & FW89_ELEMENT_ROW;
 	lv_obj_t *o = row ? ui_row(parent, gap_px(e->gap)) : ui_col(parent, gap_px(e->gap));
 	lv_flex_align_t main = LV_FLEX_ALIGN_START,
 	                cross = row ? LV_FLEX_ALIGN_CENTER : LV_FLEX_ALIGN_START;
-	if (e->flags & FW89_EL_CENTER) {
+	if (e->flags & FW89_ELEMENT_ALIGN_CENTER) {
 		cross = LV_FLEX_ALIGN_CENTER;
 		if (row)
 			main = LV_FLEX_ALIGN_CENTER;
-	} else if (e->flags & FW89_EL_END) {
+	} else if (e->flags & FW89_ELEMENT_ALIGN_END) {
 		cross = LV_FLEX_ALIGN_END;
 	}
 	lv_obj_set_flex_align(o, main, cross, cross);
-	if (e->flags & FW89_EL_FIELD) {
+	if (e->flags & FW89_ELEMENT_INPUT_FIELD) {
 		ui_set_bg(o, UI_C_INPUT_BACKGROUND, LV_OPA_COVER);
 		lv_obj_set_style_border_color(o, ui_color(UI_C_INPUT_FOCUS_BORDER), 0);
 		lv_obj_set_style_border_width(o, 1, 0);
 		lv_obj_set_style_radius(o, UI_RADIUS_S, 0);
 		lv_obj_set_style_pad_all(o, UI_SPACE_S, 0);
-	} else if (e->flags & FW89_EL_CARD) {
-		ui_set_bg(o, e->flags & FW89_EL_ACTIVE ? UI_C_ACCENT : UI_C_SURFACE,
+	} else if (e->flags & FW89_ELEMENT_CARD) {
+		ui_set_bg(o, e->flags & FW89_ELEMENT_SELECTED ? UI_C_ACCENT : UI_C_SURFACE,
 		        s->wall ? 224 : LV_OPA_COVER);
 		lv_obj_set_style_radius(o, UI_RADIUS_L, 0);
 		lv_obj_set_style_pad_all(o, UI_SPACE_M, 0);
 	}
-	if (e->flags & FW89_EL_GLASS)
+	if (e->flags & FW89_ELEMENT_SEE_THROUGH)
 		ui_set_bg(o, UI_C_BG, GLASS_OPA);
-	if (e->flags & FW89_EL_COMPACT) {
+	if (e->flags & FW89_ELEMENT_COMPACT) {
 		/* Centred text keeps clear of a card's sides by itself. */
-		bool sides = (e->flags & FW89_EL_CARD) && !(e->flags & FW89_EL_CENTER);
+		bool sides = (e->flags & FW89_ELEMENT_CARD) && !(e->flags & FW89_ELEMENT_ALIGN_CENTER);
 		lv_obj_set_style_pad_hor(o, sides ? UI_SPACE_S : 0, 0);
 		lv_obj_set_style_pad_ver(o, 1, 0);
 	}
@@ -320,7 +327,7 @@ static void make_box(fw89_screen *s, struct ui_el *e, lv_obj_t *parent, bool roo
 
 /* Compact text doubles as a selectable tile without a flex box per cell. */
 static void tile(lv_obj_t *l, int color) {
-	if (color == FW89_C_ON_ACCENT) {
+	if (color == FW89_COLOR_TEXT_ON_ACCENT) {
 		ui_set_bg(l, UI_C_ACCENT, LV_OPA_COVER);
 		lv_obj_set_style_radius(l, UI_RADIUS_L, 0);
 	} else {
@@ -335,19 +342,19 @@ static void make_text(struct ui_el *e, lv_obj_t *parent, bool sized) {
 	lv_obj_t *l = ui_label(parent, (enum ui_type)types[e->style], ui_sdk_color(e->color), e->text);
 	if (sized)
 		lv_obj_set_style_max_width(l, LV_PCT(100), 0);
-	if (e->flags & (FW89_EL_CENTER | FW89_EL_END | FW89_EL_WRAP)) {
+	if (e->flags & (FW89_ELEMENT_ALIGN_CENTER | FW89_ELEMENT_ALIGN_END | FW89_ELEMENT_WRAP)) {
 		lv_obj_set_width(l, LV_PCT(100));
 		lv_obj_set_style_text_align(l,
-		        e->flags & FW89_EL_CENTER ? LV_TEXT_ALIGN_CENTER
-		        : e->flags & FW89_EL_END  ? LV_TEXT_ALIGN_RIGHT
+		        e->flags & FW89_ELEMENT_ALIGN_CENTER ? LV_TEXT_ALIGN_CENTER
+		        : e->flags & FW89_ELEMENT_ALIGN_END  ? LV_TEXT_ALIGN_RIGHT
 		                                  : LV_TEXT_ALIGN_LEFT,
 		        0);
 	}
-	if (e->flags & FW89_EL_COMPACT) {
+	if (e->flags & FW89_ELEMENT_COMPACT) {
 		int pad = UI_SQUARE ? 0 : 1;
 		lv_obj_set_style_pad_ver(l, pad, 0);
 		lv_obj_set_height(l, ui_line((enum ui_type)types[e->style]) + 2 * pad);
-		if (e->color == FW89_C_ON_ACCENT)
+		if (e->color == FW89_COLOR_TEXT_ON_ACCENT)
 			tile(l, e->color);
 	}
 	e->obj = l;
@@ -455,20 +462,24 @@ void ui_panel_build(fw89_screen *s) {
 	for (unsigned i = 0; i < p->n; i++) {
 		struct ui_el *e = &p->els[i];
 		lv_obj_t *parent = i ? p->els[e->parent].obj : s->bodyobj;
-		bool in_row = i && (p->els[e->parent].flags & FW89_EL_ROW);
+		bool in_row = i && (p->els[e->parent].flags & FW89_ELEMENT_ROW);
 		switch (e->kind) {
 			case UI_EL_BOX:
 				make_box(s, e, parent, i == 0);
 				break;
 			case UI_EL_TEXT: {
 				const struct ui_el *box = &p->els[e->parent];
-				bool box_in_row = e->parent && (p->els[box->parent].flags & FW89_EL_ROW);
-				make_text(e, parent, !box_in_row || (box->flags & FW89_EL_GROW));
+				bool box_in_row = e->parent && (p->els[box->parent].flags & FW89_ELEMENT_ROW);
+				make_text(e, parent, !box_in_row || (box->flags & FW89_ELEMENT_GROW));
 				break;
 			}
 			case UI_EL_ICON:
-				e->obj = ui_icon(parent, e->icon, (enum ui_icon_size)icon_sizes[e->size],
-				        ui_sdk_color(e->color));
+				if (e->text)
+					e->obj = ui_app_icon(parent, e->text, ui_icon_px(icon_sizes[e->size]),
+					        ui_sdk_color(e->color));
+				if (!e->obj)
+					e->obj = ui_icon(parent, e->icon, (enum ui_icon_size)icon_sizes[e->size],
+					        ui_sdk_color(e->color));
 				break;
 			case UI_EL_IMAGE:
 				make_image(e, parent);
@@ -483,15 +494,15 @@ void ui_panel_build(fw89_screen *s) {
 			continue;
 		if (e->kind == UI_EL_BOX && e->width > 0)
 			lv_obj_set_width(e->obj, e->width);
-		if (e->flags & FW89_EL_FILL) {
+		if (e->flags & FW89_ELEMENT_FILL) {
 			if (in_row)
 				lv_obj_set_height(e->obj, LV_PCT(100));
 			else
 				lv_obj_set_width(e->obj, LV_PCT(100));
 		}
-		if (e->flags & FW89_EL_GROW)
+		if (e->flags & FW89_ELEMENT_GROW)
 			lv_obj_set_flex_grow(e->obj, 1);
-		if (e->flags & FW89_EL_HIDDEN)
+		if (e->flags & FW89_ELEMENT_HIDDEN)
 			lv_obj_set_hidden(e->obj, true);
 		if (e->placed) {
 			lv_obj_set_ignore_layout(e->obj, true);
@@ -507,16 +518,16 @@ void ui_panel_build(fw89_screen *s) {
 		struct ui_el *e = &p->els[i];
 		if (e->kind != UI_EL_TEXT)
 			continue;
-		if (e->flags & FW89_EL_WRAP)
+		if (e->flags & FW89_ELEMENT_WRAP)
 			ui_label_wrap(e->obj, (int)e->max);
-		else if (e->flags & FW89_EL_DATA)
+		else if (e->flags & FW89_ELEMENT_SCROLLS)
 			ui_label_data(e->obj, true);
 	}
 }
 
 /* --- Changes -------------------------------------------------------------------------------- */
 
-void fw89_el_set_width(fw89_screen *s, fw89_el el, int width) {
+void fw89_element_set_width(fw89_screen *s, fw89_element el, int width) {
 	struct ui_el *e = el_get(s, el);
 	if (!e || !el || e->kind != UI_EL_BOX || e->width == width)
 		return;
@@ -527,42 +538,42 @@ void fw89_el_set_width(fw89_screen *s, fw89_el el, int width) {
 	}
 }
 
-void fw89_el_set_lines(fw89_screen *s, fw89_el el, unsigned lines) {
+void fw89_element_set_max_lines(fw89_screen *s, fw89_element el, unsigned lines) {
 	struct ui_el *e = el_get(s, el);
 	if (!e || e->kind != UI_EL_TEXT || e->max == lines)
 		return;
 	e->max = lines;
-	if (e->obj && (e->flags & FW89_EL_WRAP)) {
+	if (e->obj && (e->flags & FW89_ELEMENT_WRAP)) {
 		ui_label_wrap(e->obj, (int)lines);
 		ui_changed();
 	}
 }
 
-void fw89_el_set_text(fw89_screen *s, fw89_el el, const char *text) {
+void fw89_element_set_text(fw89_screen *s, fw89_element el, const char *text) {
 	struct ui_el *e = el_get(s, el);
 	if (!e || e->kind != UI_EL_TEXT || !strcmp(e->text, text ? text : ""))
 		return;
 	ui_strset(&e->text, text ? text : "");
 	if (e->obj) {
-		if (e->flags & FW89_EL_DATA)
+		if (e->flags & FW89_ELEMENT_SCROLLS)
 			ui_label_data(e->obj, false); /* the new text starts at its beginning */
 		lv_label_set_text(e->obj, e->text);
-		if (e->flags & FW89_EL_WRAP)
+		if (e->flags & FW89_ELEMENT_WRAP)
 			ui_label_wrap(e->obj, (int)e->max);
-		else if (e->flags & FW89_EL_DATA)
+		else if (e->flags & FW89_ELEMENT_SCROLLS)
 			ui_label_data(e->obj, true);
 		ui_changed();
 	}
 }
 
-void fw89_el_set_color(fw89_screen *s, fw89_el el, int color) {
+void fw89_element_set_color(fw89_screen *s, fw89_element el, enum fw89_color color) {
 	struct ui_el *e = el_get(s, el);
 	if (!e || e->color == color)
 		return;
 	e->color = (uint8_t)color;
 	if (!e->obj)
 		return;
-	if (e->kind == UI_EL_TEXT && (e->flags & FW89_EL_COMPACT))
+	if (e->kind == UI_EL_TEXT && (e->flags & FW89_ELEMENT_COMPACT))
 		tile(e->obj, color);
 	if (e->kind == UI_EL_TEXT || e->kind == UI_EL_ICON)
 		lv_obj_set_style_text_color(e->obj, ui_color(ui_sdk_color(color)), 0);
@@ -571,7 +582,7 @@ void fw89_el_set_color(fw89_screen *s, fw89_el el, int color) {
 	ui_changed();
 }
 
-void fw89_el_set_icon(fw89_screen *s, fw89_el el, uint16_t icon) {
+void fw89_element_set_icon(fw89_screen *s, fw89_element el, uint16_t icon) {
 	struct ui_el *e = el_get(s, el);
 	if (!e || e->kind != UI_EL_ICON || e->icon == icon)
 		return;
@@ -582,7 +593,7 @@ void fw89_el_set_icon(fw89_screen *s, fw89_el el, uint16_t icon) {
 	}
 }
 
-void fw89_el_set_value(fw89_screen *s, fw89_el el, unsigned value) {
+void fw89_element_set_progress(fw89_screen *s, fw89_element el, unsigned value) {
 	struct ui_el *e = el_get(s, el);
 	if (!e || e->kind != UI_EL_BAR || e->value == value)
 		return;
@@ -594,11 +605,11 @@ void fw89_el_set_value(fw89_screen *s, fw89_el el, unsigned value) {
 	}
 }
 
-void fw89_el_set_hidden(fw89_screen *s, fw89_el el, bool hidden) {
+void fw89_element_set_hidden(fw89_screen *s, fw89_element el, bool hidden) {
 	struct ui_el *e = el_get(s, el);
-	if (!e || !el || !!(e->flags & FW89_EL_HIDDEN) == hidden)
+	if (!e || !el || !!(e->flags & FW89_ELEMENT_HIDDEN) == hidden)
 		return;
-	e->flags = (uint16_t)(hidden ? e->flags | FW89_EL_HIDDEN : e->flags & ~FW89_EL_HIDDEN);
+	e->flags = (uint16_t)(hidden ? e->flags | FW89_ELEMENT_HIDDEN : e->flags & ~FW89_ELEMENT_HIDDEN);
 	if (e->obj) {
 		lv_obj_set_hidden(e->obj, hidden);
 		ui_changed();
@@ -714,9 +725,9 @@ static bool frame_direct(fw89_screen *s, struct ui_el *e, int y, int h) {
 }
 #endif
 
-fw89_el sdk_ui_frame(fw89_screen *s, fw89_el parent, unsigned flags, const uint32_t *px, int w,
+fw89_element sdk_ui_frame(fw89_screen *s, fw89_element parent, unsigned flags, const uint32_t *px, int w,
         int h, const struct sdk_frame_src *src) {
-	fw89_el el = add(s, parent, UI_EL_IMAGE, flags);
+	fw89_element el = add(s, parent, UI_EL_IMAGE, flags);
 	if (el < 0) {
 		src->close();
 		return el;
@@ -730,7 +741,7 @@ fw89_el sdk_ui_frame(fw89_screen *s, fw89_el parent, unsigned flags, const uint3
 	return el;
 }
 
-int sdk_ui_frame_refresh(fw89_screen *s, fw89_el el, int x, int y, int w, int h) {
+int sdk_ui_frame_refresh(fw89_screen *s, fw89_element el, int x, int y, int w, int h) {
 	struct ui_el *e = el_get(s, el);
 	if (!e || !e->src || x < 0 || y < 0 || w <= 0 || h <= 0 || x + w > e->w || y + h > e->h)
 		return -EINVAL;
@@ -810,7 +821,7 @@ static int direct_video(
 }
 #endif
 
-int sdk_ui_direct_video(fw89_screen *s, fw89_el el, int x, int y, int w, int h, const void *px,
+int sdk_ui_direct_video(fw89_screen *s, fw89_element el, int x, int y, int w, int h, const void *px,
         bool vuy, enum sdk_video_path path) {
 	/* A previous view can still have a VUY picture queued. */
 	if (vuy && path == SDK_VIDEO_RGB)
@@ -828,7 +839,7 @@ int sdk_ui_direct_video(fw89_screen *s, fw89_el el, int x, int y, int w, int h, 
 #endif
 }
 
-void fw89_el_refresh_area(fw89_screen *s, fw89_el el, int x, int y, int w, int h) {
+void fw89_element_redraw_image_part(fw89_screen *s, fw89_element el, int x, int y, int w, int h) {
 	struct ui_el *e = el_get(s, el);
 	if (!e || e->kind != UI_EL_IMAGE || !e->obj || !e->px)
 		return;
@@ -858,6 +869,33 @@ void fw89_el_refresh_area(fw89_screen *s, fw89_el el, int x, int y, int w, int h
 	ui_changed();
 }
 
-void fw89_el_refresh(fw89_screen *s, fw89_el el) {
-	fw89_el_refresh_area(s, el, 0, 0, 0, 0);
+void fw89_element_redraw_image(fw89_screen *s, fw89_element el) {
+	fw89_element_redraw_image_part(s, el, 0, 0, 0, 0);
+}
+
+fw89_element fw89_panel_add_launchable_icon(fw89_screen *s, fw89_element parent, uint32_t flags,
+        const struct fw89_launchable_info *info, enum fw89_icon_size size, enum fw89_color color) {
+	if (!info)
+		return FW89_ELEMENT_INVALID;
+	fw89_element el = fw89_panel_add_icon(s, parent, flags, info->icon, size, color);
+	if (el >= 0 && info->app_id)
+		s->panel.els[el].text = ui_strdup(info->app_id);
+	return el;
+}
+
+void fw89_element_set_selected(fw89_screen *s, fw89_element el, bool selected) {
+	struct ui_el *e = el_get(s, el);
+	if (!e || e->kind != UI_EL_BOX || !(e->flags & FW89_ELEMENT_CARD))
+		return;
+	if (selected)
+		e->flags |= FW89_ELEMENT_SELECTED;
+	else
+		e->flags &= ~FW89_ELEMENT_SELECTED;
+	if (e->obj)
+		ui_set_bg(e->obj, selected ? UI_C_ACCENT : UI_C_SURFACE,
+		        s->wall ? 224 : LV_OPA_COVER);
+}
+
+int fw89_text_width(enum fw89_text_style style, const char *text) {
+	return fw89_text_part_width(style, text, text ? strlen(text) : 0);
 }

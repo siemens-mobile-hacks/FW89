@@ -4,7 +4,7 @@
 
 #include <fw89/package.h>
 
-FW89_CONSOLE("table", "1.0");
+FW89_CONSOLE_PROGRAM("table", "1.0");
 
 static const char word[] = "table";
 #define P4   word, word + 1, word + 2, word + 3

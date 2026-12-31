@@ -1,17 +1,20 @@
 /* SPDX-License-Identifier: MIT */
 /*
- * Apps (D111): the installed UI apps but the hidden ones (FW89_HIDDEN) and the Java programs of
+ * Apps (D111): the installed UI apps but the hidden ones (FW89_HIDDEN_IN_MENU) and the Java programs of
  * the phone and the card, by name, from the menu's key 7; and with "manage" (Settings → Apps)
  * every installed package as one entry, and what several of them share: name, version, size, parts, RAM
  * in use, state, dependencies, and Uninstall. Rows show the friendly name (FW89_TITLE, English), else the name.
  */
+#include <fw89/system/app.h>
+#include <fw89/system/bus.h>
+#include <fw89/system/ui.h>
 #include <errno.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <strings.h>
 
-#include <fw89/program.h>
+#include <fw89/system/program.h>
 #include <fw89/system/camera.h>
 
 #include "apps.h"
@@ -30,13 +33,13 @@ static struct detail *shown; /* of the information screen that is built */
 static void detail_row(fw89_screen *s, unsigned i, struct fw89_row *r) {
 	(void)s;
 	r->label = fw89_tr(shown->label[i]);
-	r->sub = shown->value[i];
-	r->flags = FW89_ROW_DATA2;
+	r->second_line = shown->value[i];
+	r->second_line_scrolls = true;
 }
 
 void detail_list(fw89_screen *s, struct detail *d) {
 	shown = d;
-	fw89_list(s, d->n, FW89_ROW_DOUBLE, detail_row, 0);
+	fw89_screen_set_list(s, d->n, FW89_ROW_DOUBLE, detail_row, 0);
 }
 
 /* --- The packages (Settings → Apps) --------------------------------------------------------- */
@@ -56,15 +59,16 @@ static uint16_t package_icon(uint16_t icon, int kind) {
 
 /* "1.2 · 40 KB"; of what others need, who that is: "2.1 MB · for Video". */
 static void packages_row(fw89_screen *s, unsigned i, struct fw89_row *r) {
-	const struct packages *l = fw89_screen_ctx(s);
+	const struct packages *l = fw89_screen_data(s);
 	const struct fw89_store_package *p = &l->p[i];
 	static char sub[160];
 	char size[24];
 	r->icon = package_icon(p->icon, p->kind);
-	r->app = p->app[0] ? p->app : NULL;
+	r->app_id = p->app[0] ? p->app : NULL;
 	r->label = p->title;
-	r->sub = sub;
-	r->flags = FW89_ROW_DATA | (p->users[0] ? FW89_ROW_DATA2 : 0);
+	r->second_line = sub;
+	r->label_scrolls = true;
+	r->second_line_scrolls = p->users[0];
 	fw89_format_size(size, sizeof(size), p->size);
 	if (p->state != FW89_STORE_READY)
 		package_state(p->state, p->missing, sub, sizeof(sub));
@@ -81,12 +85,12 @@ static void packages_row(fw89_screen *s, unsigned i, struct fw89_row *r) {
 
 static void empty(fw89_screen *s) {
 	bool area = fw89_store_available();
-	fw89_empty(s, FW89_ICON_SQUARES_FOUR, fw89_tr(area ? "apps.none" : "store.no_area"),
+	fw89_screen_set_empty_message(s, FW89_ICON_SQUARES_FOUR, fw89_tr(area ? "apps.none" : "store.no_area"),
 	        fw89_tr(area ? "apps.none_hint" : "apps.none_hint_ram"));
 }
 
 static void packages_build(fw89_screen *s) {
-	struct packages *l = fw89_screen_ctx(s);
+	struct packages *l = fw89_screen_data(s);
 	const bool job = fw89_store_running();
 	if (job) {
 		packages_wait(s);
@@ -94,32 +98,32 @@ static void packages_build(fw89_screen *s) {
 		free(l->p);
 		l->n = fw89_store_packages(&l->p);
 	}
-	fw89_title(s, fw89_tr("settings.apps"));
+	fw89_screen_set_title(s, fw89_tr("settings.apps"));
 	if (l->n > 0)
-		fw89_list(s, (unsigned)l->n, FW89_ROW_DOUBLE, packages_row, 0);
+		fw89_screen_set_list(s, (unsigned)l->n, FW89_ROW_DOUBLE, packages_row, 0);
 	else if (job)
-		fw89_empty(s, FW89_ICON_SQUARES_FOUR, fw89_tr("store.busy"), NULL);
+		fw89_screen_set_empty_message(s, FW89_ICON_SQUARES_FOUR, fw89_tr("store.busy"), NULL);
 	else
 		empty(s);
-	fw89_softkeys(s, NULL, l->n > 0 ? FW89_ICON_CHECK : FW89_ICON_NONE, fw89_tr("ui.back"));
+	fw89_screen_set_softkeys(s, NULL, l->n > 0 ? FW89_ICON_CHECK : FW89_ICON_NONE, fw89_tr("ui.back"));
 }
 
 static void packages_activate(fw89_screen *s, unsigned row) {
-	const struct packages *l = fw89_screen_ctx(s);
+	const struct packages *l = fw89_screen_data(s);
 	if ((int)row < l->n)
 		package_show(fw89_screen_app(s), l->p[row].name);
 }
 
 static void packages_destroy(fw89_screen *s) {
-	struct packages *l = fw89_screen_ctx(s);
+	struct packages *l = fw89_screen_data(s);
 	packages_wait_end(s);
 	free(l->p);
 	free(l);
 }
 
-static const struct fw89_screen_def packages_def = {.id = "packages",
+static const struct fw89_screen_definition packages_def = {.id = "packages",
         .build = packages_build,
-        .activate = packages_activate,
+        .row_chosen = packages_activate,
         .destroy = packages_destroy};
 
 static void push_packages(fw89_app *app) {
@@ -168,14 +172,14 @@ static struct {
 } g;
 
 static void keep_focus(void) {
-	unsigned at = g.screen ? fw89_list_focus(g.screen) : 0;
+	unsigned at = g.screen ? fw89_list_focused_row(g.screen) : 0;
 	if (at < g.n)
 		snprintf(g.focus, sizeof(g.focus), "%s", g.entries[at].name);
 }
 
 static int by_label(const void *a, const void *b) {
 	const struct entry *x = a, *y = b;
-	int d = fw89_collate(x->title, y->title);
+	int d = fw89_name_compare(x->title, y->title);
 	return d ? d : strcmp(x->name, y->name);
 }
 
@@ -319,7 +323,7 @@ static void collect(void) {
 
 /* The colour under the icons, the theme's raised one, as 0xRRGGBB. */
 static uint32_t icons_bg(void) {
-	uint16_t c = fw89_rgb565(FW89_C_RAISED);
+	uint16_t c = fw89_theme_color(FW89_COLOR_RAISED_SURFACE);
 	uint32_t r = (c >> 11) & 0x1F, gr = (c >> 5) & 0x3F, b = c & 0x1F;
 	return (r << 3 | r >> 2) << 16 | (gr << 2 | gr >> 4) << 8 | (b << 3 | b >> 2);
 }
@@ -331,9 +335,11 @@ static void list_row(fw89_screen *s, unsigned i, struct fw89_row *r) {
 	const struct entry *e = &g.entries[i];
 	r->icon = e->icon;
 	r->label = e->title;
-	r->flags = FW89_ROW_DATA | FW89_ROW_IMAGE | (e->ready ? 0 : FW89_ROW_DIM); /* opening it says why */
+	r->label_scrolls = true;
+	r->icon_as_wide_as_image = true;
+	r->dimmed = !(e->ready); /* opening it says why */
 	if (e->jar < 0) {
-		r->app = e->name;
+		r->app_id = e->name;
 		return;
 	}
 	struct java_jar jar;
@@ -366,25 +372,25 @@ static void list_build(fw89_screen *s) {
 	if (!g.icons || g.icons_bg != icons_bg()) {
 		icons_free(g.icons);
 		g.icons_bg = icons_bg();
-		g.icons = icons_new(g.app, (unsigned)fw89_ui_size(FW89_SIZE_ROW_IMAGE), g.icons_bg);
+		g.icons = icons_new(g.app, (unsigned)fw89_theme_size(FW89_SIZE_ROW_IMAGE), g.icons_bg);
 	}
 	icons_set_screen(g.icons, s);
-	fw89_title(s, fw89_tr("apps.name"));
+	fw89_screen_set_title(s, fw89_tr("apps.name"));
 	if (g.n) {
-		fw89_list(s, g.n, FW89_ROW_SINGLE, list_row, 0);
+		fw89_screen_set_list(s, g.n, FW89_ROW_SINGLE, list_row, 0);
 		for (unsigned i = 0; g.focus[0] && i < g.n; i++)
 			if (!strcmp(g.entries[i].name, g.focus)) {
-				fw89_list_follow(s, i);
+				fw89_list_keep_focus_on_row(s, i);
 				break;
 			}
 	} else if (job) {
-		fw89_empty(s, FW89_ICON_SQUARES_FOUR, fw89_tr("store.busy"), NULL);
+		fw89_screen_set_empty_message(s, FW89_ICON_SQUARES_FOUR, fw89_tr("store.busy"), NULL);
 	} else if (reading) {
-		fw89_empty(s, FW89_ICON_SQUARES_FOUR, fw89_tr("apps.reading"), NULL);
+		fw89_screen_set_empty_message(s, FW89_ICON_SQUARES_FOUR, fw89_tr("apps.reading"), NULL);
 	} else {
 		empty(s);
 	}
-	fw89_softkeys(s, g.n ? fw89_tr("ui.options") : NULL, g.n ? FW89_ICON_CHECK : FW89_ICON_NONE,
+	fw89_screen_set_softkeys(s, g.n ? fw89_tr("ui.options") : NULL, g.n ? FW89_ICON_CHECK : FW89_ICON_NONE,
 	        fw89_tr("ui.back"));
 #if FW89_DIAGNOSTICS
 	printf("apps: built %u rows, %u Java%s\n", g.n, g.jars.n, reading ? ", reading" : "");
@@ -402,7 +408,7 @@ static void update(void) {
 
 /* Whether the image has Java, or a stub of its package. */
 static bool has_java(void) {
-	const struct fw89_app_def *def;
+	const struct fw89_app_definition *def;
 	for (unsigned i = 0; (def = fw89_app_at(i)) != NULL; i++)
 		if (def->id && !strcmp(def->id, "j2me"))
 			return true;
@@ -420,12 +426,12 @@ static void list_activate(fw89_screen *s, unsigned row) {
 		if (has_java())
 			fw89_app_start("j2me", path);
 		else
-			fw89_error(fw89_tr("files.no_java"));
+			fw89_error_show(fw89_tr("files.no_java"));
 		return;
 	}
 	snprintf(path, sizeof(path), "/app/bin/%s", e->name);
-	if (fw89_app_start_file(path, NULL, why, sizeof(why)) < 0)
-		fw89_error(why);
+	if (fw89_app_start_from_file(path, NULL, why, sizeof(why)) < 0)
+		fw89_error_show(why);
 }
 
 /* --- Options -------------------------------------------------------------------------------- */
@@ -458,7 +464,7 @@ static void option_chosen(fw89_screen *s, int index) {
 }
 
 static void options(fw89_screen *s) {
-	unsigned at = fw89_list_focus(s), n = 0;
+	unsigned at = fw89_list_focused_row(s), n = 0;
 	const char *items[3];
 	struct fw89_store_item it;
 	if (at >= g.n || java_removing())
@@ -483,7 +489,7 @@ static void options(fw89_screen *s) {
 }
 
 static bool list_key(fw89_screen *s, const struct fw89_key *k) {
-	if (k->type != FW89_KEY_PRESS || k->role != FW89_ROLE_SOFT_LEFT || !g.n)
+	if (k->type != FW89_KEY_PRESS || k->role != FW89_KEY_ROLE_SOFT_LEFT || !g.n)
 		return false;
 	options(s);
 	return true;
@@ -496,23 +502,23 @@ static void list_destroy(fw89_screen *s) {
 	g.screen = NULL;
 }
 
-static const struct fw89_screen_def list_def = {.id = "apps",
+static const struct fw89_screen_definition list_def = {.id = "apps",
         .key = list_key,
         .build = list_build,
-        .activate = list_activate,
+        .row_chosen = list_activate,
         .destroy = list_destroy};
 
 /* --- The app -------------------------------------------------------------------------------- */
 
 static void event(const struct fw89_event *ev, void *ctx) {
 	(void)ctx;
-	if (ev->type == FW89_EV_JAVA) {
+	if (ev->type == FW89_EVENT_LAUNCHABLES) {
 		update();
 		return;
 	}
-	if (ev->u.card.state == g.card)
+	if (ev->data.card.state == g.card)
 		return;
-	g.card = ev->u.card.state;
+	g.card = ev->data.card.state;
 	icons_again(g.icons);
 	if (g.screen)
 		fw89_screen_rebuild(g.screen);
@@ -523,7 +529,7 @@ static int apps_create(fw89_app *app) {
 	fw89_status_get(&st);
 	g.app = app;
 	g.card = st.card;
-	if (fw89_subscribe(app, FW89_EV_MASK(FW89_EV_CARD) | FW89_EV_MASK(FW89_EV_JAVA), event, NULL) <
+	if (fw89_event_subscribe(app, FW89_EVENT_CARD | FW89_EVENT_LAUNCHABLES, event, NULL) <
 	        0)
 		return -ENOMEM;
 	g.screen = fw89_screen_push(app, &list_def, NULL);
@@ -549,21 +555,21 @@ static void apps_destroy(fw89_app *app) {
 /* Each program's icon decoded again, with the time it took. */
 static void time_icons(void) {
 	struct jars l = {0};
-	uint32_t all = fw89_ms();
+	uint32_t all = fw89_uptime_ms();
 	jars_get(&l);
 	for (unsigned i = 0; i < l.n; i++) {
 		struct java_jar j;
 		uint16_t *px = NULL, w = 0, h = 0;
 		jars_at(&l, i, &j);
-		uint32_t t0 = fw89_ms();
+		uint32_t t0 = fw89_uptime_ms();
 		char jad[FW89_JAVA_PATH_MAX + 1];
 		jar_jad(j.path, jad, sizeof(jad));
-		int err = jar_icon(j.path, jad, (unsigned)fw89_ui_size(FW89_SIZE_ROW_IMAGE), &px, &w, &h);
+		int err = jar_icon(j.path, jad, (unsigned)fw89_theme_size(FW89_SIZE_ROW_IMAGE), &px, &w, &h);
 		printf("apps: icon %s %d %ux%u %lu ms\n", (const char *)j.name, err, (unsigned)w,
-		        (unsigned)h, (unsigned long)(fw89_ms() - t0));
+		        (unsigned)h, (unsigned long)(fw89_uptime_ms() - t0));
 		free(px);
 	}
-	printf("apps: icons %u in %lu ms\n", l.n, (unsigned long)(fw89_ms() - all));
+	printf("apps: icons %u in %lu ms\n", l.n, (unsigned long)(fw89_uptime_ms() - all));
 	jars_put(&l);
 }
 
@@ -572,7 +578,7 @@ static void time_icons(void) {
 #define QUIET_MS 100
 static int idle(void) {
 	static uint32_t since;
-	const uint32_t now = fw89_ms();
+	const uint32_t now = fw89_uptime_ms();
 	bool busy = !jars_wait(0);
 	busy |= !work_rest(10000);
 	busy |= !jars_wait(10000);
@@ -627,15 +633,15 @@ static int apps_command(fw89_app *app, int argc, char *argv[]) {
 }
 #endif
 
-const struct fw89_app_def fw89_app_apps = {
+const struct fw89_app_definition fw89_app_apps = {
         .id = "apps",
         .name = "apps.name",
-        .status = "apps.status",
+        .status_line = "apps.status",
         .icon = FW89_ICON_SQUARES_FOUR,
         .create = apps_create,
         .open = apps_open,
         .destroy = apps_destroy,
 #ifdef FW89_DIAGNOSTICS
-        .command = apps_command,
+        .console_command = apps_command,
 #endif
 };

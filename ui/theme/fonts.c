@@ -180,7 +180,7 @@ int fw89_font_open(const char *path, struct fw89_font_job **out) {
 		goto end;
 	j->pack->h.magic = MAGIC;
 	j->pack->h.size = j->capacity;
-	tx_utf8_copy(j->pack->h.name, FW89_FONT_NAME, fw89_path_name(path));
+	tx_utf8_copy(j->pack->h.name, FW89_FONT_NAME, fw89_path_file_name(path));
 	*out = j;
 	ret = 0;
 end:

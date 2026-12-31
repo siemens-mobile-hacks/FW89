@@ -303,7 +303,7 @@ static int obex_cmd(int argc, char *argv[]) {
 
 #ifdef FW89_TELEPHONY
 /* sim-pin PIN: gives the SIM its PIN as an app does (TELEPHONY_REQ_PIN on the bus, what
-   fw89_telephony_pin sends); the card's answer is on the console ("telephony: pin ..."). */
+   fw89_sim_enter_pin sends); the card's answer is on the console ("telephony: pin ..."). */
 static int sim_pin_cmd(int argc, char *argv[]) {
 	struct telephony_pin p = {{0}};
 	struct bus_msg reply;
@@ -413,7 +413,7 @@ static int sms_cmd(int argc, char *argv[]) {
 }
 
 /* call dial NUMBER | answer | hangup | reject | clear | hold | retrieve | dtmf DIGITS: as an app does
-   (TELEPHONY_REQ_CALL on the bus, what fw89_telephony_dial and friends send); the call's
+   (TELEPHONY_REQ_CALL on the bus, what fw89_call_start and friends send); the call's
    progress is on the console ("telephony: call ..."). */
 static int call_cmd(int argc, char *argv[]) {
 	static const struct {

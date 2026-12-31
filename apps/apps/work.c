@@ -11,7 +11,7 @@
 struct work {
 	const struct work_def *def;
 	void *arg;
-	fw89_timer *poll;
+	int poll;
 	atomic_bool dropped, ended;
 	atomic_int users; /* the thread and the UI: the last one frees it */
 };
@@ -66,7 +66,7 @@ struct work *work_start(fw89_app *app, const struct work_def *def, void *arg) {
 	w->def = def;
 	w->arg = arg;
 	atomic_store(&w->users, 2);
-	w->poll = fw89_timer_start(app, POLL_MS, true, poll_end, w);
+	w->poll = fw89_timer_start_repeating(app, POLL_MS, poll_end, w);
 	pthread_t thread;
 	pthread_attr_t attr;
 	work_attr(&attr, STACK_SIZE);

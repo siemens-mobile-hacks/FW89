@@ -1,4 +1,5 @@
 /* SPDX-License-Identifier: MIT */
+#include <fw89/system/audio.h>
 #include <encode/encode.h>
 
 #include <fw89/audio.h>

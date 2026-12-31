@@ -1,4 +1,5 @@
 /* SPDX-License-Identifier: MIT */
+#include <fw89/system/fs.h>
 #include <errno.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -136,10 +137,10 @@ int fw89_release_check(struct fw89_release *u, unsigned mode, struct fw89_offer 
 #define PHONE_ROOT  "updates"
 #define CARD_ROOT   "card"
 #else
-#define CARD_CACHE  FW89_DIR_CARD "/Downloads/.fw89-update"
-#define PHONE_CACHE FW89_DIR_VAR "/updates/packages"
-#define PHONE_ROOT  FW89_DIR_DATA
-#define CARD_ROOT   FW89_DIR_CARD
+#define CARD_CACHE  FW89_FOLDER_CARD "/Downloads/.fw89-update"
+#define PHONE_CACHE FW89_FOLDER_SYSTEM "/updates/packages"
+#define PHONE_ROOT  FW89_FOLDER_PHONE
+#define CARD_ROOT   FW89_FOLDER_CARD
 #endif
 
 static const char *directory(unsigned storage) {

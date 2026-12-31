@@ -1,5 +1,7 @@
 /* SPDX-License-Identifier: MIT */
 /* Launcher fixtures. Each app opens a single screen named probe. */
+#include <fw89/system/program.h>
+#include <fw89/system/app.h>
 #include <stdio.h>
 #include <string.h>
 
@@ -10,13 +12,13 @@ int module_start_command(fw89_app *app, int argc, char *argv[]); /* module_start
 void runner_note(const char *text); /* runner.c */
 
 static void probe_build(fw89_screen *s) {
-	fw89_title(s, "Probe");
+	fw89_screen_set_title(s, "Probe");
 }
 
 /* Exercise dispatch after a callback closes its own screen but returns unhandled.
  * The launcher's soft-right steps must pop only the probe and return to the menu. */
 static bool probe_key(fw89_screen *s, const struct fw89_key *key) {
-	if (key->type == FW89_KEY_PRESS && key->role == FW89_ROLE_SOFT_RIGHT)
+	if (key->type == FW89_KEY_PRESS && key->role == FW89_KEY_ROLE_SOFT_RIGHT)
 		fw89_screen_pop(s);
 	return false;
 }
@@ -24,19 +26,19 @@ static bool probe_key(fw89_screen *s, const struct fw89_key *key) {
 /* Apps that start each other with an argument, by the menu's digits, and show it on the one screen
  * they have, as Pictures does. The last two go on in the background, as Music does. */
 static bool link_key(fw89_screen *s, const struct fw89_key *key) {
-	const char *to = key->code == FW89_KC_NUM0       ? "files"
-	                 : key->code == FW89_KC_NUM0 + 3 ? "agave"
-	                 : key->code == FW89_KC_NUM0 + 8 ? "music"
-	                 : key->code == FW89_KC_NUM0 + 9 ? "settings"
+	const char *to = key->code == FW89_KEY_CODE_0       ? "files"
+	                 : key->code == FW89_KEY_CODE_0 + 3 ? "agave"
+	                 : key->code == FW89_KEY_CODE_0 + 8 ? "music"
+	                 : key->code == FW89_KEY_CODE_0 + 9 ? "settings"
 	                                                 : NULL;
 	(void)s;
 	if (key->type == FW89_KEY_PRESS && to)
-		return !fw89_app_start(to, key->code >= FW89_KC_NUM0 + 8 ? "keep" : "again");
+		return !fw89_app_start(to, key->code >= FW89_KEY_CODE_0 + 8 ? "keep" : "again");
 	return false;
 }
 
 static int link_create(fw89_app *app) {
-	static const struct fw89_screen_def def = {.id = "probe", .build = probe_build, .key = link_key};
+	static const struct fw89_screen_definition def = {.id = "probe", .build = probe_build, .key = link_key};
 	return fw89_screen_push(app, &def, NULL) ? 0 : -1;
 }
 
@@ -44,9 +46,9 @@ static int link_create(fw89_app *app) {
 static void link_open(fw89_app *app, const char *arg) {
 	char text[48];
 	if (!strcmp(arg, "keep"))
-		fw89_app_keep_running(app, true);
+		fw89_app_set_keep_running(app, true);
 	if (arg[0] == '/') {
-		snprintf(text, sizeof(text), "open %s %s", fw89_app_def(app)->id, arg);
+		snprintf(text, sizeof(text), "open %s %s", fw89_app_get_definition(app)->id, arg);
 		runner_note(text);
 	}
 }
@@ -55,12 +57,12 @@ static void link_open(fw89_app *app, const char *arg) {
  * that the path shows which steps came and in what order: probe, pressed, then released, or held
  * and let-go. */
 static void raw_build(fw89_screen *s) {
-	fw89_screen_style(s, FW89_SCREEN_FULLSCREEN);
+	fw89_screen_set_layout(s, FW89_SCREEN_LAYOUT_FULL_SCREEN);
 }
 
 static bool raw_key(fw89_screen *s, const struct fw89_key *key);
 
-static const struct fw89_screen_def raw_defs[] = {
+static const struct fw89_screen_definition raw_defs[] = {
         {.id = "probe", .build = raw_build, .key = raw_key},
         {.id = "pressed", .build = raw_build, .key = raw_key},
         {.id = "released", .build = raw_build, .key = raw_key},
@@ -71,9 +73,9 @@ static unsigned raw_at;
 static bool raw_key(fw89_screen *s, const struct fw89_key *key) {
 	static const struct {
 		uint8_t from, type, to;
-	} steps[] = {{0, FW89_KEY_PRESS, 1}, {1, FW89_KEY_RELEASE, 2}, {1, FW89_KEY_LONG, 3},
+	} steps[] = {{0, FW89_KEY_PRESS, 1}, {1, FW89_KEY_RELEASE, 2}, {1, FW89_KEY_LONG_PRESS, 3},
 	        {3, FW89_KEY_RELEASE, 4}};
-	if (key->role != FW89_ROLE_NONE)
+	if (key->role != FW89_KEY_ROLE_NONE)
 		return probe_key(s, key);
 	for (unsigned i = 0; i < sizeof(steps) / sizeof(steps[0]); i++)
 		if (steps[i].from == raw_at && steps[i].type == key->type) {
@@ -94,7 +96,7 @@ static int start_command(fw89_app *app, int argc, char *argv[]) {
 	char why[160];
 	(void)app, (void)argc, (void)argv;
 	memset(why, 'x', sizeof(why));
-	int err = fw89_app_start_file("/app/bin/cellmon.elf", NULL, why, sizeof(why));
+	int err = fw89_app_start_from_file("/app/bin/cellmon.elf", NULL, why, sizeof(why));
 	bool said = memchr(why, '\0', sizeof(why)) && !strncmp(why, "cellmon: ", 9);
 	if (err < 0 && said)
 		return 0;
@@ -145,7 +147,7 @@ static int softkeys_command(fw89_app *app, int argc, char *argv[]) {
 }
 
 static int probe_create(fw89_app *app) {
-	static const struct fw89_screen_def def = {.id = "probe", .build = probe_build, .key = probe_key};
+	static const struct fw89_screen_definition def = {.id = "probe", .build = probe_build, .key = probe_key};
 	return fw89_screen_push(app, &def, NULL) ? 0 : -1;
 }
 
@@ -153,26 +155,26 @@ static int probe_create(fw89_app *app) {
  * the digits change. */
 #define LONG " is a name that is far too long for one line of a small phone's screen"
 
-static fw89_el title_el, time_el;
+static fw89_element title_el, time_el;
 
 static void panel_build(fw89_screen *s) {
-	fw89_panel(s, FW89_GAP_S);
-	title_el = fw89_el_text(s, FW89_EL_ROOT, FW89_EL_FILL | FW89_EL_DATA, FW89_TEXT_BODY,
-	        FW89_C_TEXT, "Song" LONG);
-	time_el = fw89_el_text(s, FW89_EL_ROOT, FW89_EL_FILL | FW89_EL_DATA, FW89_TEXT_CAPTION,
-	        FW89_C_TEXT, "0:01");
+	fw89_screen_set_panel(s, FW89_GAP_S);
+	title_el = fw89_panel_add_text(s, FW89_ELEMENT_ROOT, FW89_ELEMENT_FILL | FW89_ELEMENT_SCROLLS, FW89_TEXT_BODY,
+	        FW89_COLOR_TEXT, "Song" LONG);
+	time_el = fw89_panel_add_text(s, FW89_ELEMENT_ROOT, FW89_ELEMENT_FILL | FW89_ELEMENT_SCROLLS, FW89_TEXT_CAPTION,
+	        FW89_COLOR_TEXT, "0:01");
 }
 
 static bool panel_key(fw89_screen *s, const struct fw89_key *key) {
 	if (key->type != FW89_KEY_PRESS)
 		return false;
-	if (key->code == FW89_KC_NUM0 + 1) {
-		fw89_el_set_text(s, title_el, "Song" LONG);
-		fw89_el_set_text(s, time_el, "0:02");
-	} else if (key->code == FW89_KC_NUM0 + 2) {
-		fw89_el_set_text(s, title_el, "Next" LONG);
-	} else if (key->code == FW89_KC_NUM0 + 3) {
-		fw89_el_set_text(s, title_el, "Short");
+	if (key->code == FW89_KEY_CODE_0 + 1) {
+		fw89_element_set_text(s, title_el, "Song" LONG);
+		fw89_element_set_text(s, time_el, "0:02");
+	} else if (key->code == FW89_KEY_CODE_0 + 2) {
+		fw89_element_set_text(s, title_el, "Next" LONG);
+	} else if (key->code == FW89_KEY_CODE_0 + 3) {
+		fw89_element_set_text(s, title_el, "Short");
 	} else {
 		return false;
 	}
@@ -183,22 +185,22 @@ static void name_row(fw89_screen *s, unsigned i, struct fw89_row *r) {
 	static const char *const names[] = {"First" LONG, "Second", "Third" LONG};
 	(void)s;
 	r->label = names[i];
-	r->flags = FW89_ROW_DATA;
+	r->label_scrolls = true;
 }
 
 static void names_build(fw89_screen *s) {
-	fw89_list(s, 3, FW89_ROW_SINGLE, name_row, 0);
+	fw89_screen_set_list(s, 3, FW89_ROW_SINGLE, name_row, 0);
 }
 
 static bool names_key(fw89_screen *s, const struct fw89_key *key) {
-	static const struct fw89_screen_def panel = {
+	static const struct fw89_screen_definition panel = {
 	        .id = "panel", .build = panel_build, .key = panel_key};
-	return key->type == FW89_KEY_PRESS && key->role == FW89_ROLE_CENTER &&
+	return key->type == FW89_KEY_PRESS && key->role == FW89_KEY_ROLE_CENTER &&
 	       fw89_screen_push(fw89_screen_app(s), &panel, NULL);
 }
 
 static int names_create(fw89_app *app) {
-	static const struct fw89_screen_def def = {.id = "names", .build = names_build, .key = names_key};
+	static const struct fw89_screen_definition def = {.id = "names", .build = names_build, .key = names_key};
 	return fw89_screen_push(app, &def, NULL) ? 0 : -1;
 }
 
@@ -208,40 +210,40 @@ static int names_command(fw89_app *app, int argc, char *argv[]) {
 	return 0;
 }
 
-const struct fw89_app_def fw89_app_agave = {
+const struct fw89_app_definition fw89_app_agave = {
         .id = "agave", .name = "agave.name", .icon = FW89_ICON_GLOBE,
-        .create = link_create, .open = link_open, .menu_hidden = false};
-const struct fw89_app_def fw89_app_messages = {
+        .create = link_create, .open = link_open, .hidden_in_menu = false};
+const struct fw89_app_definition fw89_app_messages = {
         .id = "messages", .name = "messages.name", .icon = FW89_ICON_FILE_TEXT,
-        .create = probe_create, .command = module_start_command, .menu_hidden = false};
-const struct fw89_app_def fw89_app_terminal = {
+        .create = probe_create, .console_command = module_start_command, .hidden_in_menu = false};
+const struct fw89_app_definition fw89_app_terminal = {
         .id = "terminal", .name = "terminal.name", .icon = FW89_ICON_CARET_RIGHT,
-        .create = probe_create, .command = start_command, .menu_hidden = false};
-const struct fw89_app_def fw89_app_market = {
+        .create = probe_create, .console_command = start_command, .hidden_in_menu = false};
+const struct fw89_app_definition fw89_app_market = {
         .id = "market", .name = "market.name", .icon = FW89_ICON_TAG,
-        .create = probe_create, .menu_hidden = false};
-const struct fw89_app_def fw89_app_apps = {
+        .create = probe_create, .hidden_in_menu = false};
+const struct fw89_app_definition fw89_app_apps = {
         .id = "apps", .name = "apps.name", .icon = FW89_ICON_SQUARES_FOUR,
-        .create = raw_create, .menu_hidden = false};
-const struct fw89_app_def fw89_app_music = {
+        .create = raw_create, .hidden_in_menu = false};
+const struct fw89_app_definition fw89_app_music = {
         .id = "music", .name = "music.name", .icon = FW89_ICON_MUSIC_NOTES,
-        .create = link_create, .open = link_open, .menu_hidden = false};
-const struct fw89_app_def fw89_app_files = {
+        .create = link_create, .open = link_open, .hidden_in_menu = false};
+const struct fw89_app_definition fw89_app_files = {
         .id = "files", .name = "files.name", .icon = FW89_ICON_FOLDER_SIMPLE,
-        .create = link_create, .open = link_open, .command = softkeys_command,
-        .menu_hidden = false};
-const struct fw89_app_def fw89_app_settings = {
+        .create = link_create, .open = link_open, .console_command = softkeys_command,
+        .hidden_in_menu = false};
+const struct fw89_app_definition fw89_app_settings = {
         .id = "settings", .name = "settings.name", .icon = FW89_ICON_GEAR_SIX,
-        .create = link_create, .open = link_open, .menu_hidden = false};
-const struct fw89_app_def fw89_app_about = {
+        .create = link_create, .open = link_open, .hidden_in_menu = false};
+const struct fw89_app_definition fw89_app_about = {
         .id = "about", .name = "about.name", .icon = FW89_ICON_DEVICE_MOBILE,
-        .create = probe_create, .menu_hidden = true};
-const struct fw89_app_def fw89_app_simmenu = {
+        .create = probe_create, .hidden_in_menu = true};
+const struct fw89_app_definition fw89_app_simmenu = {
         .id = "simmenu", .name = "simmenu.name", .icon = FW89_ICON_SIM_CARD,
-        .create = probe_create, .menu_hidden = false};
-const struct fw89_app_def fw89_app_cellmon = {
+        .create = probe_create, .hidden_in_menu = false};
+const struct fw89_app_definition fw89_app_cellmon = {
         .id = "cellmon", .name = "cellmon.name", .icon = FW89_ICON_DEVICE_MOBILE,
-        .create = names_create, .command = names_command, .menu_hidden = true};
-const struct fw89_app_def fw89_app_camera = {
+        .create = names_create, .console_command = names_command, .hidden_in_menu = true};
+const struct fw89_app_definition fw89_app_camera = {
         .id = "camera", .name = "camera.name", .icon = FW89_ICON_FILE_IMAGE,
         .create = probe_create};

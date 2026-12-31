@@ -13,7 +13,7 @@
 void ui_assert_failed(void) {
 	abort();
 }
-const char *fw89_path_name(const char *path) {
+const char *fw89_path_file_name(const char *path) {
 	const char *p = strrchr(path, '/');
 	return p ? p + 1 : path;
 }

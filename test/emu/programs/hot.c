@@ -6,7 +6,7 @@
 
 #include <fw89/package.h>
 
-FW89_CONSOLE("hot", "1.0");
+FW89_CONSOLE_PROGRAM("hot", "1.0");
 
 static unsigned calls;
 

@@ -5,9 +5,12 @@
  *
  *   test_apps_app
  */
+#include <fw89/system/app.h>
+#include <fw89/system/bus.h>
+#include <fw89/system/ui.h>
 #include "sdk_stand_in.h"
 
-#include <fw89/program.h>
+#include <fw89/system/program.h>
 #include <fw89/system/jars.h>
 #include <fw89/system/store.h>
 
@@ -104,22 +107,22 @@ void fw89_dialog_show(fw89_screen *s, const struct fw89_dialog *d) {
 void fw89_status_get(struct fw89_status *out) {
 	memset(out, 0, sizeof(*out));
 }
-int fw89_subscribe(fw89_app *app, unsigned mask, fw89_event_fn fn, void *ctx) {
+int fw89_event_subscribe(fw89_app *app, unsigned mask, fw89_event_callback fn, void *ctx) {
 	(void)app;
 	(void)mask;
 	(void)fn;
 	(void)ctx;
 	return 1;
 }
-unsigned fw89_list_focus(fw89_screen *s) {
+unsigned fw89_list_focused_row(fw89_screen *s) {
 	(void)s;
 	return 0;
 }
-void fw89_list_follow(fw89_screen *s, unsigned index) {
+void fw89_list_keep_focus_on_row(fw89_screen *s, unsigned index) {
 	(void)s;
 	(void)index;
 }
-int fw89_collate(const char *a, const char *b) {
+int fw89_name_compare(const char *a, const char *b) {
 	return strcmp(a, b);
 }
 void fw89_format_size(char *buf, size_t len, uint64_t bytes) {
@@ -132,8 +135,11 @@ const char *fw89_trn(const char *key, long n, char *buf, size_t len) {
 void fw89_folder_display(char *buf, size_t len, const char *path) {
 	snprintf(buf, len, "%s", path);
 }
-void fw89_device_info(struct fw89_device *d) {
-	memset(d, 0, sizeof(*d));
+const char *fw89_device_model(void) {
+	return "EL71";
+}
+const char *fw89_build_commit(void) {
+	return "0000000";
 }
 int fw89_camera_size(unsigned i, unsigned *w, unsigned *h) {
 	(void)i;
@@ -141,18 +147,18 @@ int fw89_camera_size(unsigned i, unsigned *w, unsigned *h) {
 	(void)h;
 	return 0;
 }
-uint16_t fw89_rgb565(int color) {
+uint16_t fw89_theme_color(enum fw89_color color) {
 	(void)color;
 	return 0;
 }
-int fw89_ui_size(int size) {
+int fw89_theme_size(enum fw89_size size) {
 	(void)size;
 	return 24;
 }
-uint32_t fw89_ms(void) {
+uint32_t fw89_uptime_ms(void) {
 	return 0;
 }
-const struct fw89_app_def *fw89_app_at(unsigned i) {
+const struct fw89_app_definition *fw89_app_at(unsigned i) {
 	(void)i;
 	return NULL;
 }
@@ -161,7 +167,7 @@ int fw89_app_start(const char *id, const char *arg) {
 	(void)arg;
 	return 0;
 }
-int fw89_app_start_file(const char *path, const char *arg, char *why, size_t len) {
+int fw89_app_start_from_file(const char *path, const char *arg, char *why, size_t len) {
 	(void)path;
 	(void)arg;
 	(void)why;

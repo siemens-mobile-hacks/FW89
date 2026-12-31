@@ -40,7 +40,7 @@ struct fetch {
 	char request[URL_PATH_MAX + 256];
 	struct url url;
 	fw89_tls *tls;     /* from the handshake to the end of the fetch */
-	uint32_t received; /* fw89_tls_received() when last looked at */
+	uint32_t received; /* fw89_tls_received_bytes() when last looked at */
 #ifdef FW89_DIAGNOSTICS
 	uint32_t t0, t_dns, t_connect, t_tls, t_request, t_answer; /* the timeline's milestones */
 #endif
@@ -208,7 +208,7 @@ static int send_all(struct fetch *f, int fd, const char *p, size_t len) {
 /* Over TLS, bytes from the server are an answer before they make a whole record: a record of
    16 KiB takes GPRS most of a minute. */
 static void heard(struct fetch *f, uint32_t *last) {
-	uint32_t n = fw89_tls_received(f->tls);
+	uint32_t n = fw89_tls_received_bytes(f->tls);
 
 	if (n != f->received) {
 		f->received = n;
@@ -268,7 +268,7 @@ static int secure(struct fetch *f, int fd) {
 
 	f->received = 0;
 	for (;;) {
-		ret = fw89_tls_open(f->tls, fd);
+		ret = fw89_tls_handshake(f->tls, fd);
 		if (ret != -EAGAIN)
 			return ret;
 		if (cancelled(f))
@@ -282,12 +282,12 @@ static int secure(struct fetch *f, int fd) {
 /* Keeps why TLS failed with the result, for the app and the log: the TLS client's reason, when
    it has one that isn't the socket's own (a page cut by a reset stays a socket error). */
 static void tls_failure(const struct fetch *f, struct fetch_result *res, int err) {
-	enum fw89_tls_error error = f->tls ? fw89_tls_error(f->tls) : FW89_TLS_OK;
+	enum fw89_tls_error error = f->tls ? fw89_tls_get_error(f->tls) : FW89_TLS_ERROR_NONE;
 
 	(void)err;
-	if (error != FW89_TLS_OK && error != FW89_TLS_ERR_IO) {
-		res->tls_error = (uint8_t)fw89_tls_error(f->tls);
-		fw89_tls_error_text(f->tls, res->tls_text, sizeof(res->tls_text));
+	if (error != FW89_TLS_ERROR_NONE && error != FW89_TLS_ERROR_SOCKET) {
+		res->tls_error = (uint8_t)fw89_tls_get_error(f->tls);
+		fw89_tls_get_error_text(f->tls, res->tls_text, sizeof(res->tls_text));
 	}
 }
 
@@ -573,9 +573,8 @@ static void *run(void *arg) {
 		goto out;
 	MILESTONE(f, t_dns);
 	if (f->url.https) {
-		f->tls = fw89_tls_new(f->url.host);
-		if (!f->tls) {
-			err = -errno;
+		err = fw89_tls_create(f->url.host, &f->tls);
+		if (err) {
 			goto out;
 		}
 	}
@@ -739,7 +738,7 @@ out:
 		tls_failure(f, res, err);
 		if (err) /* the close_notify is a courtesy: no waiting for a peer that isn't answering */
 			set_timeout(fd, SO_SNDTIMEO, RETRY_MS);
-		fw89_tls_close(f->tls);
+		fw89_tls_destroy(f->tls);
 		f->tls = NULL;
 	}
 	if (fd >= 0)

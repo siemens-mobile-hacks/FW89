@@ -6,6 +6,7 @@
  * (platform/program.h) with pipes for stdin and stdout; its malloc, calloc, realloc, free, strdup
  * and strndup are tracked, so that what it leaves is freed when it ends, however it ends.
  */
+#include <fw89/system/app.h>
 #include <errno.h>
 #include <fcntl.h>
 #include <pthread.h>
@@ -20,7 +21,7 @@
 #include <unistd.h>
 
 #include <fw89/app.h>
-#include <fw89/program.h>
+#include <fw89/system/program.h>
 #include <fw89/system/store.h>
 #include <fw89/version.h>
 
@@ -108,8 +109,8 @@ static const char *version_of(void *ctx, const char *provider) {
 	if (strcmp(provider, "core") != 0)
 		return NULL; /* libraries come with the store (step 4) */
 	if (!core_version[0])
-		snprintf(core_version, sizeof(core_version), "%d.%d", FW89_API_VERSION_MAJOR,
-		        FW89_API_VERSION_MINOR);
+		snprintf(core_version, sizeof(core_version), "%d.%d", FW89_SDK_VERSION_MAJOR,
+		        FW89_SDK_VERSION_MINOR);
 	return core_version;
 }
 
@@ -350,7 +351,7 @@ static int kind_of(const struct elfload *m) {
 	                                : -ENOEXEC;
 }
 
-int fw89_module_kind(const char *path) {
+int fw89_program_get_kind(const char *path) {
 	size_t len;
 	int err = 0;
 	if (!strncmp(path, APP_BIN, strlen(APP_BIN))) {
@@ -670,7 +671,7 @@ unsigned module_stop_named(const char *name) {
 
 #else /* host builds: nothing runs */
 
-int fw89_module_kind(const char *path) {
+int fw89_program_get_kind(const char *path) {
 	(void)path;
 	return -ENOSYS;
 }

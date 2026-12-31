@@ -1,6 +1,12 @@
 /* SPDX-License-Identifier: MIT */
 /* Archive Manager with a second archive opened while the picker or a job is active. */
+#include <fw89/system/app.h>
+#include <fw89/system/archive.h>
+#include <fw89/system/bus.h>
+#include <fw89/system/picture.h>
+#include <fw89/system/ui.h>
 #include "sdk_stand_in_edit.h"
+#include "../../../sdk/src/archive_api.h"
 
 #include <dirent.h>
 #include <pthread.h>
@@ -71,24 +77,37 @@ int fw89_archive_zip(const char *path, bool (*cancel)(void *ctx), void *ctx) {
 }
 
 /* What Archive Manager draws with, beyond the shared stand-ins. */
-void fw89_format_size(char *buf, size_t len, uint64_t bytes) {
+int fw89_format_file_size(uint64_t bytes, char *buf, size_t len) {
 	snprintf(buf, len, "%u", (unsigned)bytes);
+	return 0;
 }
-int fw89_collate(const char *a, const char *b) {
+
+const char *fw89_app_translate(fw89_app *app, const char *key) {
+	(void)app;
+	return fw89_tr(key);
+}
+
+void fw89_options_menu_show(fw89_screen *s, const struct fw89_options_menu *m) {
+	const char *items[10];
+	for (unsigned i = 0; i < m->item_count; i++)
+		items[i] = m->items[i].label;
+	fw89_sheet(s, m->title, items, m->item_count, (unsigned)m->focused_id, m->chosen);
+}
+int fw89_name_compare(const char *a, const char *b) {
 	return strcmp(a, b);
 }
-void fw89_status_get(struct fw89_status *out) {
-	*out = (struct fw89_status){.card = 1};
+enum fw89_card_state fw89_card_get_state(void) {
+	return FW89_CARD_MOUNTED;
 }
-unsigned fw89_list_focus(fw89_screen *s) {
+unsigned fw89_list_focused_row(fw89_screen *s) {
 	(void)s;
 	return 0;
 }
-void fw89_list_path(fw89_screen *s, const char *path) {
+void fw89_list_set_path_line(fw89_screen *s, const char *path) {
 	(void)s;
 	(void)path;
 }
-uint32_t fw89_ms(void) {
+uint32_t fw89_uptime_ms(void) {
 	struct timespec t;
 	clock_gettime(CLOCK_MONOTONIC, &t);
 	return (uint32_t)((uint64_t)t.tv_sec * 1000 + (uint64_t)t.tv_nsec / 1000000);
@@ -97,7 +116,7 @@ static bool progress;
 static unsigned progress_percent;
 static char progress_item[64];
 static void (*progress_cancel)(fw89_screen *s);
-void fw89_progress_show(
+void fw89_progress_dialog_show(
         fw89_screen *s, uint16_t icon, const char *title, void (*cancelled)(fw89_screen *s)) {
 	(void)s;
 	(void)icon;
@@ -105,16 +124,13 @@ void fw89_progress_show(
 	progress = true;
 	progress_cancel = cancelled;
 }
-void fw89_progress_update(
-        fw89_screen *s, const char *item, const char *counts, unsigned percent, const char *bytes) {
+void fw89_progress_dialog_update(fw89_screen *s, const struct fw89_progress *update) {
 	(void)s;
-	(void)counts;
-	(void)bytes;
 	CHECK(progress);
-	progress_percent = percent;
-	snprintf(progress_item, sizeof(progress_item), "%s", item);
+	progress_percent = update->percent;
+	snprintf(progress_item, sizeof(progress_item), "%s", update->item);
 }
-void fw89_progress_close(fw89_screen *s) {
+void fw89_progress_dialog_close(fw89_screen *s) {
 	(void)s;
 	CHECK(progress);
 	progress = false;
@@ -144,8 +160,8 @@ static void test_tree(void) {
 }
 int main(void) {
 	test_tree();
-	const struct fw89_app_def *app = &fw89_app_archives;
-	CHECK(app->menu_hidden && !strcmp(app->id, "archives"));
+	const struct fw89_app_definition *app = &fw89_app_archives;
+	CHECK(app->hidden_in_menu && !strcmp(app->id, "archives"));
 	CHECK(app->create(&the_app) == 0);
 	d = the_app.data;
 	fw89_screen *first = the_app.top;
@@ -168,7 +184,7 @@ int main(void) {
 	/* Several entries go into the archive on the first line. */
 	app->open(&the_app, "zip:/data/Many.zip\n/data/Many/\na\nb");
 	finish();
-	CHECK(!strcmp(zipped, "/data/Many.zip\n/data/Many/\na\nb"));
+	CHECK(!strcmp(zipped, "/data/Many.zip\n@6\n/data/Many/a\n/data/Many/b"));
 	CHECK(d->action == ARCHIVE_LIST && !strcmp(d->path, "/data/Many.zip") && d->count == 1);
 
 	app->open(&the_app, "/data/b.zip");
@@ -238,7 +254,7 @@ int main(void) {
 			progress_cancel(first);
 		} else
 			CHECK(key(first,
-			        &(struct fw89_key){.type = FW89_KEY_PRESS, .role = FW89_ROLE_SOFT_RIGHT}));
+			        &(struct fw89_key){.type = FW89_KEY_PRESS, .role = FW89_KEY_ROLE_SOFT_RIGHT}));
 		CHECK(!d->busy && !d->err && d->count == 1);
 		atomic_store(&slow_ends, true);
 		while (!atomic_load(&slow_cancelled))
@@ -267,13 +283,13 @@ int main(void) {
 	return failures != 0;
 }
 
-void fw89_list_set_focus(fw89_screen *s, unsigned i) {
+void fw89_list_set_focused_row(fw89_screen *s, unsigned i) {
 	(void)s;
 	(void)i;
 }
-bool fw89_picture_name(const char *name) {
+enum fw89_file_kind fw89_file_get_kind(const char *name) {
 	(void)name;
-	return false;
+	return FW89_FILE_OTHER;
 }
 int fw89_app_start(const char *id, const char *arg) {
 	(void)id;

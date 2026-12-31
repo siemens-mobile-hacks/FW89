@@ -5,25 +5,28 @@
  *
  *   test_gallery_app WORKDIR
  */
+#include <fw89/system/bus.h>
+#include <fw89/system/picture.h>
+#include <fw89/system/fs.h>
 #include "sdk_stand_in_files.h"
 
 #include <sys/stat.h>
 #include <unistd.h>
 
-static struct fw89_surface area = {.w = 240, .h = 240, .stride = 240};
+static struct fw89_surface area = {.width = 240, .height = 240, .stride = 240};
 static struct fw89_status status;
-static fw89_event_fn on_ev;
+static fw89_event_callback on_ev;
 static char started[256];
 
-struct fw89_surface *fw89_surface_new(int w, int h) {
+struct fw89_surface *fw89_surface_create(int w, int h) {
 	(void)w;
 	(void)h;
 	return &area;
 }
-void fw89_surface_free(struct fw89_surface *s) {
+void fw89_surface_destroy(struct fw89_surface *s) {
 	(void)s;
 }
-void fw89_surface_fill(struct fw89_surface *s, int x, int y, int w, int h, uint16_t color) {
+void fw89_surface_fill_rectangle(struct fw89_surface *s, int x, int y, int w, int h, uint16_t color) {
 	(void)s;
 	(void)x;
 	(void)y;
@@ -31,17 +34,17 @@ void fw89_surface_fill(struct fw89_surface *s, int x, int y, int w, int h, uint1
 	(void)h;
 	(void)color;
 }
-void fw89_surface_line(struct fw89_surface *s, int x0, int y0, int x1, int y1, uint16_t color) {
-	fw89_surface_fill(s, x0, y0, x1, y1, color);
+void fw89_surface_draw_line(struct fw89_surface *s, int x0, int y0, int x1, int y1, uint16_t color) {
+	fw89_surface_fill_rectangle(s, x0, y0, x1, y1, color);
 }
-uint16_t fw89_rgb565(int color) {
+uint16_t fw89_theme_color(enum fw89_color color) {
 	return (uint16_t)color;
 }
 bool fw89_picture_name(const char *name) {
 	return strstr(name, ".jpg") != NULL;
 }
 int fw89_picture_open(
-        const char *path, const struct fw89_picture_opts *o, struct fw89_picture **out) {
+        const char *path, const struct fw89_picture_options *o, struct fw89_picture **out) {
 	(void)path;
 	(void)o;
 	*out = NULL;
@@ -50,25 +53,25 @@ int fw89_picture_open(
 void fw89_picture_close(struct fw89_picture *p) {
 	(void)p;
 }
-int fw89_path_join(char *dst, size_t cap, const char *base, const char *rel) {
+int fw89_path_join(const char *base, const char *rel, char *dst, size_t cap) {
 	return snprintf(dst, cap, "%s/%s", base, rel) < (int)cap ? 0 : -ENAMETOOLONG;
 }
-bool fw89_path_within(const char *path, const char *dir) {
+bool fw89_path_is_within(const char *path, const char *dir) {
 	return !strncmp(path, dir, strlen(dir));
 }
-void fw89_screenshot_folder_chosen(char *buf, size_t len) {
+void fw89_screenshot_get_chosen_folder(char *buf, size_t len) {
 	snprintf(buf, len, "%s", "");
 }
-void fw89_title_pill(fw89_screen *s, const char *pill) {
+void fw89_screen_set_title_badge(fw89_screen *s, const char *pill) {
 	(void)s;
 	(void)pill;
 }
-void fw89_panel_area(fw89_screen *s, int *w, int *h) {
+void fw89_panel_get_inner_size(fw89_screen *s, int *w, int *h) {
 	(void)s;
 	*w = *h = 240;
 }
-fw89_el fw89_el_text(
-        fw89_screen *s, fw89_el parent, unsigned flags, int style, int color, const char *text) {
+fw89_element fw89_panel_add_text(
+        fw89_screen *s, fw89_element parent, uint32_t flags, enum fw89_text_style style, enum fw89_color color, const char *text) {
 	(void)s;
 	(void)flags;
 	(void)style;
@@ -83,7 +86,7 @@ int fw89_app_start(const char *id, const char *arg) {
 void fw89_status_get(struct fw89_status *out) {
 	*out = status;
 }
-int fw89_subscribe(fw89_app *a, unsigned mask, fw89_event_fn fn, void *ctx) {
+int fw89_event_subscribe(fw89_app *a, unsigned mask, fw89_event_callback fn, void *ctx) {
 	(void)a;
 	(void)mask;
 	(void)ctx;
@@ -91,10 +94,10 @@ int fw89_subscribe(fw89_app *a, unsigned mask, fw89_event_fn fn, void *ctx) {
 	return 0;
 }
 
-#undef FW89_DIR_CARD
-#undef FW89_DIR_DATA
-#define FW89_DIR_CARD "card"
-#define FW89_DIR_DATA "data"
+#undef FW89_FOLDER_CARD
+#undef FW89_FOLDER_PHONE
+#define FW89_FOLDER_CARD "card"
+#define FW89_FOLDER_PHONE "data"
 #include "../../../apps/gallery/gallery.c"
 
 static void scanned(void) {
@@ -106,8 +109,8 @@ static void scanned(void) {
 }
 
 static void card(uint8_t state) {
-	struct fw89_event ev = {.type = FW89_EV_CARD};
-	status.card = ev.u.card.state = state;
+	struct fw89_event ev = {.type = FW89_EVENT_CARD};
+	status.card = ev.data.card.state = state;
 	on_ev(&ev, NULL);
 	scanned();
 }
@@ -137,8 +140,8 @@ int main(int argc, char **argv) {
 	CHECK(system("touch -d 2020-01-02 data/Pictures/a.jpg; touch -d 2020-01-03 data/Pictures/b.jpg;"
 	             "touch -d 2020-01-01 data/Pictures/c.jpg") == 0);
 	card(FW89_CARD_MOUNTED);
-	struct fw89_key right = {.type = FW89_KEY_PRESS, .role = FW89_ROLE_RIGHT};
-	struct fw89_key centre = {.type = FW89_KEY_PRESS, .role = FW89_ROLE_CENTER};
+	struct fw89_key right = {.type = FW89_KEY_PRESS, .role = FW89_KEY_ROLE_RIGHT};
+	struct fw89_key centre = {.type = FW89_KEY_PRESS, .role = FW89_KEY_ROLE_CENTER};
 	key(the_app.top, &right);
 	key(the_app.top, &centre);
 	CHECK(!strcmp(started, "pictures list:1\ndata/Pictures/b.jpg\ndata/Pictures/a.jpg\n"

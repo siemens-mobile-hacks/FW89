@@ -738,6 +738,7 @@ emu_tests() {
 	# the hot window, uninstall from the terminal, Files and Settings → Apps, a power cut while
 	# installing, and the relink after a new core.
 	emu_test packages 'el71 s75' '^(ok|FAIL|PASS)' test/emu/packages_test.py --no-build
+	emu_test launcher 'el71 s75' '^(FAIL|PASS)' test/emu/launcher_test.py --no-build
 	# Packages run from a file without installing, on an installed image and in a RAM boot; the
 	# uninstall of a library with what uses it.
 	emu_test memory-packages 'el71 s75' '^(memory:|FAIL|PASS)' \

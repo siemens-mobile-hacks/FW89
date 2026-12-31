@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: MIT */
 #include "port.h"
 #include <fw89/bluetooth.h>
-#include <fw89/bus.h>
+#include <fw89/device.h>
 #include <string.h>
 
 static void address(char *out, const char *in) {
@@ -15,23 +15,23 @@ static void address(char *out, const char *in) {
 
 /* SDK device queries run on the UI thread. The VM reads only the snapshots. */
 void nano_update(struct game *g) {
-	struct fw89_status status;
-	fw89_status_get(&status);
+	unsigned mv = fw89_battery_millivolts();
 	pthread_mutex_lock(&g->mutex);
-	g->mv = status.battery_mv;
+	g->mv = mv;
 	bool scan = g->scan;
 	g->scan = false;
 	pthread_mutex_unlock(&g->mutex);
-	if (!g->bluetooth || !fw89_bluetooth_supported())
+	if (!g->bluetooth || !fw89_bluetooth_is_supported())
 		return;
 	struct fw89_bluetooth_status bt;
-	fw89_bluetooth_status(&bt);
+	fw89_bluetooth_get_status(&bt);
 	if (scan && bt.state == FW89_BT_READY)
-		fw89_bluetooth_discover();
+		fw89_bluetooth_start_search();
 	nj_bt_local local = {0};
 	if (bt.state == FW89_BT_READY || bt.state == FW89_BT_SCANNING) {
 		address(local.address, bt.address);
-		local.discoverable = fw89_bluetooth_local(local.name, NULL, -1) > 0 ? 0x9e8b33 : 0x9e8b00;
+		fw89_bluetooth_get_name(local.name, sizeof(local.name));
+		local.discoverable = fw89_bluetooth_is_visible() ? 0x9e8b33 : 0x9e8b00;
 	}
 	pthread_mutex_lock(&g->mutex);
 	g->local = local;

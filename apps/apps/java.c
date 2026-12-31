@@ -1,5 +1,7 @@
 /* SPDX-License-Identifier: MIT */
 /* A Java program's information screen and Uninstall. */
+#include <fw89/system/app.h>
+#include <fw89/system/ui.h>
 #include <errno.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -59,7 +61,7 @@ static const char *error_key(const char *path, int err) {
 		case -ENODEV:
 			return "files.err_removed";
 		case -EROFS:
-			return fw89_path_within(path, FW89_DIR_CARD) ? "files.err_readonly" : "files.read_only";
+			return fw89_path_is_within(path, FW89_FOLDER_CARD) ? "files.err_readonly" : "files.read_only";
 		case -EIO:
 			return "files.err_io";
 		default:
@@ -72,18 +74,18 @@ static void remove_done(void *arg) {
 	char text[160];
 	removing = NULL;
 	removing_on = NULL;
-	fw89_progress_close(r->screen);
+	fw89_progress_dialog_close(r->screen);
 	if (r->gone) {
 		jars_gone(r->jar.path);
 		if (!r->err)
-			fw89_toast(with_name(text, sizeof(text), "store.uninstalled", r->jar.title),
+			fw89_toast_show(with_name(text, sizeof(text), "store.uninstalled", r->jar.title),
 			        FW89_ICON_TRASH);
 		r->on_gone(r->screen);
 	}
 	if (r->err == -ETIMEDOUT && !r->gone)
-		fw89_error(with_name(text, sizeof(text), "apps.java_stuck", r->jar.title));
+		fw89_error_show(with_name(text, sizeof(text), "apps.java_stuck", r->jar.title));
 	else if (r->err)
-		fw89_error(fw89_tr(error_key(r->jar.path, r->err)));
+		fw89_error_show(fw89_tr(error_key(r->jar.path, r->err)));
 }
 
 static const struct work_def removal = {.run = remove_run, .done = remove_done, .release = free};
@@ -105,7 +107,7 @@ static void confirmed(fw89_screen *s, bool left) {
 	if (r) {
 		*r = asked;
 		r->screen = s;
-		fw89_progress_show(s, FW89_ICON_TRASH, fw89_tr("files.deleting"), cancel);
+		fw89_progress_dialog_show(s, FW89_ICON_TRASH, fw89_tr("files.deleting"), cancel);
 		fw89_progress_update(s, r->jar.title, NULL, 0, NULL);
 		atomic_store(&cancelled, false);
 		if (runs(&r->jar))
@@ -114,10 +116,10 @@ static void confirmed(fw89_screen *s, bool left) {
 		removing_on = s;
 		if (removing)
 			return;
-		fw89_progress_close(s);
+		fw89_progress_dialog_close(s);
 		free(r);
 	}
-	fw89_error(fw89_tr("files.cant_delete"));
+	fw89_error_show(fw89_tr("files.cant_delete"));
 }
 
 bool java_removing(void) {
@@ -141,14 +143,14 @@ void java_uninstall(fw89_screen *s, const struct java_jar *jar, gone_fn gone) {
 	        closes ? " " : "",
 	        fw89_tr(asked.keep_data ? "apps.java_remove_shared" : "apps.java_remove"));
 	struct fw89_dialog dlg = {.icon = FW89_ICON_TRASH,
-	        .tone = FW89_TONE_DANGER,
+	        .tone = FW89_DIALOG_DANGER,
 	        .title = fw89_tr("files.uninstall_title"),
-	        .name = jar->title,
-	        .meta = folder,
+	        .subject = jar->title,
+	        .subject_info = folder,
 	        .text = text,
-	        .left = fw89_tr("apps.uninstall"),
-	        .right = fw89_tr("ui.cancel"),
-	        .done = confirmed};
+	        .accept_label = fw89_tr("apps.uninstall"),
+	        .dismiss_label = fw89_tr("ui.cancel"),
+	        .answered = confirmed};
 	fw89_dialog_show(s, &dlg);
 }
 
@@ -188,7 +190,7 @@ static void facts_run(void *arg, const atomic_bool *dropped) {
 
 static void facts_done(void *arg) {
 	struct facts *f = arg;
-	struct program *p = fw89_screen_ctx(f->screen);
+	struct program *p = fw89_screen_data(f->screen);
 	p->info = f->info;
 	p->size = f->size;
 	p->saved = f->saved;
@@ -200,7 +202,7 @@ static void facts_done(void *arg) {
 static const struct work_def facts = {.run = facts_run, .done = facts_done, .release = free};
 
 static void info_build(fw89_screen *s) {
-	struct program *p = fw89_screen_ctx(s);
+	struct program *p = fw89_screen_data(s);
 	struct detail *d = &p->rows;
 	const char *file = strrchr(p->jar.path, '/') + 1;
 	const char *none = p->known ? "–" : "…";
@@ -223,26 +225,26 @@ static void info_build(fw89_screen *s) {
 	detail_add(d, "apps.file", file);
 	fw89_title_data(s, p->jar.title);
 	detail_list(s, d);
-	fw89_softkeys(s, fw89_tr("apps.uninstall"), FW89_ICON_NONE, fw89_tr("ui.back"));
+	fw89_screen_set_softkeys(s, fw89_tr("apps.uninstall"), FW89_ICON_NONE, fw89_tr("ui.back"));
 }
 
 static bool info_key(fw89_screen *s, const struct fw89_key *k) {
-	struct program *p = fw89_screen_ctx(s);
-	if (k->type != FW89_KEY_PRESS || k->role != FW89_ROLE_SOFT_LEFT)
+	struct program *p = fw89_screen_data(s);
+	if (k->type != FW89_KEY_PRESS || k->role != FW89_KEY_ROLE_SOFT_LEFT)
 		return false;
 	java_uninstall(s, &p->jar, fw89_screen_pop);
 	return true;
 }
 
 static void info_destroy(fw89_screen *s) {
-	struct program *p = fw89_screen_ctx(s);
+	struct program *p = fw89_screen_data(s);
 	work_drop(p->work);
 	if (removing_on == s)
 		java_stop();
 	free(p);
 }
 
-static const struct fw89_screen_def info_def = {
+static const struct fw89_screen_definition info_def = {
         .id = "program", .build = info_build, .key = info_key, .destroy = info_destroy};
 
 void java_show(fw89_app *app, const struct java_jar *jar) {

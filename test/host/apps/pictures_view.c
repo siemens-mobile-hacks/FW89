@@ -10,16 +10,18 @@
  *
  *   pictures_view W H STEPS OUT FILE
  */
+#include <fw89/system/ui.h>
+#include <fw89/clock.h>
 #include "sdk_stand_in_files.h"
 
 #include <time.h>
 
 static bool progress_shown;
 
-void fw89_progress_close(fw89_screen *s) {
+void fw89_progress_dialog_close(fw89_screen *s) {
 	(void)s;
 }
-void fw89_progress_show(fw89_screen *s, uint16_t icon, const char *title,
+void fw89_progress_dialog_show(fw89_screen *s, uint16_t icon, const char *title,
         void (*cancelled_fn)(fw89_screen *s)) {
 	(void)s;
 	(void)icon;
@@ -35,17 +37,17 @@ void fw89_progress_update(fw89_screen *s, const char *item, const char *counts, 
 	(void)percent;
 	(void)bytes;
 }
-int fw89_local_time(uint32_t when, struct fw89_datetime *t) {
+int fw89_local_time_from_unix(uint32_t when, struct fw89_date_time *t) {
 	(void)when;
-	*t = (struct fw89_datetime){.year = 1970, .mon = 1, .mday = 1};
+	*t = (struct fw89_date_time){.year = 1970, .month = 1, .day = 1};
 	return 0;
 }
-int fw89_sys_get(int id, int32_t *value) {
+int fw89_system_setting_get(enum fw89_system_setting id, int32_t *value) {
 	(void)id;
 	*value = 0;
 	return 0;
 }
-void fw89_title_pill(fw89_screen *s, const char *pill) {
+void fw89_screen_set_title_badge(fw89_screen *s, const char *pill) {
 	(void)s;
 	(void)pill;
 }
@@ -56,9 +58,9 @@ int fw89_wallpaper_set(const char *path) {
 
 static unsigned opened;
 static int count_open(
-        const char *path, const struct fw89_picture_opts *o, struct fw89_picture **out) {
+        const char *path, const struct fw89_picture_options *o, struct fw89_picture **out) {
 	int ret = fw89_picture_open(path, o, out);
-	if (ret == 0 && !(o->flags & FW89_PICTURE_OPEN_PREVIEW))
+	if (ret == 0 && !(o->mode & FW89_PICTURE_MODE_PREVIEW))
 		__atomic_add_fetch(&opened, 1, __ATOMIC_SEQ_CST);
 	return ret;
 }

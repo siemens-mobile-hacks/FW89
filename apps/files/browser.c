@@ -1,5 +1,8 @@
 /* SPDX-License-Identifier: MIT */
 /* Folder commands. Menus and the keypad use the same actions. */
+#include <fw89/system/app.h>
+#include <fw89/system/ui.h>
+#include <fw89/system/fs.h>
 #include <ctype.h>
 #include <errno.h>
 #include <stdio.h>
@@ -76,7 +79,7 @@ static bool complete(const char *path, void *ctx) {
 void files_prefs_load(struct files *f) {
 	struct files_prefs *p = &f->prefs;
 	{
-		int fd = fw89_fs_open(FW89_DIR_APPS "/files.prefs", complete, NULL);
+		int fd = fw89_file_open_legacy(FW89_FOLDER_APPS "/files.prefs", complete, NULL);
 		if (fd >= 0) {
 			bool ok = read(fd, p, sizeof(*p)) == sizeof(*p) &&
 			          (p->version == VERSION || p->version == 2) && p->active < 2;
@@ -123,8 +126,8 @@ void files_prefs_save(struct files *f) {
 		}
 	if (stamp(&f->prefs) == f->prefs_stamp)
 		return;
-	if (f->prefs.version == VERSION && !fw89_fs_app_path("files", "prefs", path, sizeof(path)))
-		fw89_fs_replace(path, &f->prefs, sizeof(f->prefs));
+	if (f->prefs.version == VERSION && !fw89_app_get_file_path("files", "prefs", path, sizeof(path)))
+		fw89_file_replace(path, &f->prefs, sizeof(f->prefs));
 }
 
 static const char *next_char(const char *s) {
@@ -198,7 +201,7 @@ static struct files_form *editing(fw89_screen *s) {
 }
 static void discard(fw89_screen *s) {
 	struct files *f = files_of(s);
-	if (fw89_screen_ctx(s) == f->form) {
+	if (fw89_screen_data(s) == f->form) {
 		free(f->form);
 		f->form = NULL;
 	}
@@ -211,7 +214,7 @@ static void apply_form(fw89_screen *s, bool yes) {
 	struct files_folder *d = a->folder;
 	struct files_prefs *next = malloc(sizeof(*next));
 	if (!next) {
-		fw89_error(fw89_tr("tools.failed"));
+		fw89_error_show(fw89_tr("tools.failed"));
 		return;
 	}
 	*next = f->prefs;
@@ -232,9 +235,9 @@ static void apply_form(fw89_screen *s, bool yes) {
 		memcpy(next->bindings, a->bindings, sizeof(next->bindings));
 	}
 	char path[128];
-	int err = fw89_fs_app_path("files", "prefs", path, sizeof(path));
+	int err = fw89_app_get_file_path("files", "prefs", path, sizeof(path));
 	if (!err)
-		err = fw89_fs_replace(path, next, sizeof(*next));
+		err = fw89_file_replace(path, next, sizeof(*next));
 	if (err) {
 		free(next);
 		files_error(s, "files.preferences", err, DRIVE_PHONE);
@@ -252,7 +255,7 @@ static void apply_form(fw89_screen *s, bool yes) {
 	fw89_screen_pop(s);
 }
 static bool form_key(fw89_screen *s, const struct fw89_key *k) {
-	if (k->role != FW89_ROLE_SOFT_LEFT || k->type != FW89_KEY_PRESS)
+	if (k->role != FW89_KEY_ROLE_SOFT_LEFT || k->type != FW89_KEY_PRESS)
 		return false;
 	struct files_form *a = editing(s);
 	struct files_folder *d = a->folder;
@@ -260,9 +263,9 @@ static bool form_key(fw89_screen *s, const struct fw89_key *k) {
 	                                  : a->hidden != files_of(s)->prefs.hidden)) {
 		struct fw89_dialog dialog = {.title = tr(a->mode),
 		        .text = fw89_tr("files.clear_marks"),
-		        .left = fw89_tr("ui.ok"),
-		        .right = fw89_tr("ui.cancel"),
-		        .done = apply_form};
+		        .accept_label = fw89_tr("ui.ok"),
+		        .dismiss_label = fw89_tr("ui.cancel"),
+		        .answered = apply_form};
 		fw89_dialog_show(s, &dialog);
 	} else
 		apply_form(s, true);
@@ -306,7 +309,7 @@ void files_menu(fw89_screen *s, const char *title, const char *const *keys, unsi
 		items[i] = fw89_tr(keys[i]);
 		char hint[80] = "";
 		if ((!strcmp(keys[i], "files.open") || !strcmp(keys[i], "files.play")) &&
-		        !((struct files_folder *)fw89_screen_ctx(s))->selecting)
+		        !((struct files_folder *)fw89_screen_data(s))->selecting)
 			strcpy(hint, "\tOK");
 		else
 			for (unsigned c = 0; c < COUNT_COMMANDS; c++) {
@@ -338,16 +341,16 @@ static void key_row(fw89_screen *s, unsigned i, struct fw89_row *r) {
 	}
 	r->kind = FW89_ROW_KEY;
 	r->label = digits[i];
-	r->sub = plain(p->bindings[0][i]);
+	r->second_line = plain(p->bindings[0][i]);
 	r->value = plain(p->bindings[1][i]);
 }
 static void keys_build(fw89_screen *s) {
-	fw89_title(s, tr(HELP));
-	fw89_list(s, COUNT(digits) + 1, -1, key_row, 0);
+	fw89_screen_set_title(s, tr(HELP));
+	fw89_screen_set_list(s, COUNT(digits) + 1, FW89_ROW_MIXED, key_row, 0);
 	if (editing(s)->mode == HELP)
-		fw89_softkeys(s, fw89_tr("files.save"), FW89_ICON_CHECK, fw89_tr("ui.cancel"));
+		fw89_screen_set_softkeys(s, fw89_tr("files.save"), FW89_ICON_CHECK, fw89_tr("ui.cancel"));
 	else
-		fw89_softkeys(s, NULL, FW89_ICON_CHECK, fw89_tr("ui.back"));
+		fw89_screen_set_softkeys(s, NULL, FW89_ICON_CHECK, fw89_tr("ui.back"));
 }
 static void assign(fw89_screen *s, unsigned cmd) {
 	struct files *f = files_of(s);
@@ -358,21 +361,21 @@ static void action_row(fw89_screen *s, unsigned i, struct fw89_row *r) {
 	static char hint[80];
 	r->label = plain(i);
 	if (i < COUNT_COMMANDS)
-		r->num = key_hint(s, i, hint);
+		r->number = key_hint(s, i, hint);
 }
 static void actions_build(fw89_screen *s) {
 	struct files *f = files_of(s);
-	fw89_title(s, fw89_tr(f->hold ? "keys.hold" : "keys.press"));
-	fw89_list(s, COUNT_COMMANDS + 1, FW89_ROW_SINGLE, action_row,
+	fw89_screen_set_title(s, fw89_tr(f->hold ? "keys.hold" : "keys.press"));
+	fw89_screen_set_list(s, COUNT_COMMANDS + 1, FW89_ROW_SINGLE, action_row,
 	        editing(s)->bindings[f->hold][f->binding]);
-	fw89_softkeys(s, NULL, FW89_ICON_CHECK, fw89_tr("ui.back"));
+	fw89_screen_set_softkeys(s, NULL, FW89_ICON_CHECK, fw89_tr("ui.back"));
 }
 static void action_chosen(fw89_screen *s, unsigned i) {
 	assign(s, i);
 	fw89_screen_pop(s);
 }
-static const struct fw89_screen_def actions_def = {
-        .id = "binding", .build = actions_build, .activate = action_chosen};
+static const struct fw89_screen_definition actions_def = {
+        .id = "binding", .build = actions_build, .row_chosen = action_chosen};
 static void press_chosen(fw89_screen *s, int i) {
 	if (i < 0)
 		return;
@@ -389,9 +392,9 @@ static void key_chosen(fw89_screen *s, unsigned i) {
 	if (i == COUNT(digits)) {
 		struct fw89_dialog dlg = {.title = fw89_tr("keys.reset_ask"),
 		        .text = fw89_tr("keys.reset_text"),
-		        .left = fw89_tr("ui.ok"),
-		        .right = fw89_tr("ui.cancel"),
-		        .done = reset_keys};
+		        .accept_label = fw89_tr("ui.ok"),
+		        .dismiss_label = fw89_tr("ui.cancel"),
+		        .answered = reset_keys};
 		fw89_dialog_show(s, &dlg);
 		return;
 	}
@@ -402,11 +405,11 @@ static void key_chosen(fw89_screen *s, unsigned i) {
 static bool keys_key(fw89_screen *s, const struct fw89_key *k) {
 	return editing(s)->mode == HELP && form_key(s, k);
 }
-static const struct fw89_screen_def keys_def = {.key = keys_key,
+static const struct fw89_screen_definition keys_def = {.key = keys_key,
         .destroy = discard,
         .id = "shortcuts",
         .build = keys_build,
-        .activate = key_chosen};
+        .row_chosen = key_chosen};
 static void run(fw89_screen *s, int c);
 static void menu(fw89_screen *s, int title, const uint8_t *cmd, unsigned n,
         void (*done)(fw89_screen *, int)) {
@@ -417,16 +420,16 @@ static void menu(fw89_screen *s, int title, const uint8_t *cmd, unsigned n,
 }
 
 static bool target(fw89_screen *s, char *path) {
-	struct files_folder *d = fw89_screen_ctx(s);
+	struct files_folder *d = fw89_screen_data(s);
 	unsigned i = files_focus(s);
 	if (i < d->n)
-		return !fw89_path_join(path, FOP_PATH_MAX, d->path, d->e[i].name);
+		return !fw89_path_join(d->path, d->e[i].name, path, FOP_PATH_MAX);
 	strcpy(path, d->path);
 	return true;
 }
 static void change_drive(fw89_screen *s, int step) {
 	struct files *f = files_of(s);
-	struct files_folder *d = fw89_screen_ctx(s);
+	struct files_folder *d = fw89_screen_data(s);
 	int current = files_drive_of(d->path);
 	char **location = f->location[f->prefs.active];
 	if (current != DRIVE_NONE) {
@@ -458,7 +461,7 @@ static void change_drive(fw89_screen *s, int step) {
 static void view_chosen(fw89_screen *s, int i) {
 	if (i < 0)
 		return;
-	struct files_folder *d = fw89_screen_ctx(s);
+	struct files_folder *d = fw89_screen_data(s);
 	d->panel->view = i;
 	if (i != GALLERY)
 		files_grid_cancel(d);
@@ -486,39 +489,40 @@ static const char *const fields[] = {
         "files.name_label", "files.extension", "files.size", "files.modified"};
 static const char *const directions[] = {"files.ascending", "files.descending"};
 static unsigned setting(unsigned i) {
-	return i >= CARD && !fw89_has_card_slot() ? i + 1 : i;
+	return i >= CARD && !fw89_device_has_card_slot() ? i + 1 : i;
 }
 static void form_row(fw89_screen *s, unsigned i, struct fw89_row *r) {
 	struct files_form *a = editing(s);
-	r->flags = FW89_ROW_DATA | FW89_ROW_DATA2;
+	r->label_scrolls = true;
+	r->second_line_scrolls = true;
 	static char hint[128];
 	if (a->mode == SORT) {
-		r->tail = FW89_TAIL_NEXT;
+		r->tail = FW89_ROW_TAIL_ARROW;
 		if (i < 2) {
 			r->label = fw89_tr(i ? "files.direction" : "files.sort_field");
-			r->sub = fw89_tr(i ? directions[a->reverse] : fields[a->sort]);
+			r->second_line = fw89_tr(i ? directions[a->reverse] : fields[a->sort]);
 		} else if (i == 2) {
 			r->label = tr(FILTER);
-			r->sub = a->mask[0] ? a->mask : fw89_tr("files.filter_hint");
-			r->num = key_hint(s, FILTER, hint);
+			r->second_line = a->mask[0] ? a->mask : fw89_tr("files.filter_hint");
+			r->number = key_hint(s, FILTER, hint);
 		} else {
-			r->tail = FW89_TAIL_NONE;
+			r->tail = FW89_ROW_TAIL_NONE;
 			r->label = fw89_tr("files.clear_filter");
-			r->sub = fw89_tr("files.all_names");
+			r->second_line = fw89_tr("files.all_names");
 		}
 		return;
 	}
 	i = setting(i);
 	r->label = fw89_tr(setting_names[i]);
-	r->sub = fw89_tr(setting_hints[i]);
-	r->tail = FW89_TAIL_TOGGLE;
+	r->second_line = fw89_tr(setting_hints[i]);
+	r->tail = FW89_ROW_TAIL_TOGGLE;
 	switch (i) {
 		case RESTORE:
 			r->on = a->restore;
 			break;
 		case SCREEN:
 			r->on = a->full;
-			r->num = key_hint(s, FULL, hint);
+			r->number = key_hint(s, FULL, hint);
 			break;
 		case CONFIG:
 		case CARD:
@@ -537,31 +541,32 @@ static void form_row(fw89_screen *s, unsigned i, struct fw89_row *r) {
 			r->on = a->keep_lit;
 			break;
 		case KEYS:
-			r->tail = FW89_TAIL_NEXT;
-			r->num = key_hint(s, HELP, hint);
+			r->tail = FW89_ROW_TAIL_ARROW;
+			r->number = key_hint(s, HELP, hint);
 			break;
 	}
 }
 static void form_build(fw89_screen *s) {
 	struct files_form *a = editing(s);
-	fw89_title(s, tr(a->mode));
-	unsigned n = a->mode == SORT ? 3 + !!a->mask[0] : NSETTINGS - !fw89_has_card_slot();
-	fw89_list(s, n, FW89_ROW_DOUBLE, form_row, 0);
-	fw89_softkeys(s, fw89_tr("files.save"), FW89_ICON_CHECK, fw89_tr("ui.cancel"));
+	fw89_screen_set_title(s, tr(a->mode));
+	unsigned n = a->mode == SORT ? 3 + !!a->mask[0] : NSETTINGS - !fw89_device_has_card_slot();
+	fw89_screen_set_list(s, n, FW89_ROW_DOUBLE, form_row, 0);
+	fw89_screen_set_softkeys(s, fw89_tr("files.save"), FW89_ICON_CHECK, fw89_tr("ui.cancel"));
 }
 static void field_chosen(fw89_screen *s, int i) {
 	if (i >= 0) {
 		editing(s)->sort = i;
-		fw89_list_refresh(s);
+		fw89_list_refresh_visible_rows(s);
 	}
 }
 static void direction_chosen(fw89_screen *s, int i) {
 	if (i >= 0) {
 		editing(s)->reverse = i;
-		fw89_list_refresh(s);
+		fw89_list_refresh_visible_rows(s);
 	}
 }
-static bool mask_done(fw89_screen *s, const char *text, const char **why) {
+static bool mask_done(fw89_screen *s, const char *text, const char **why, void *context) {
+	(void)context;
 	struct files_form *a = editing(s);
 	if (strlen(text) >= sizeof(a->mask)) {
 		*why = fw89_tr("files.name_long");
@@ -581,12 +586,12 @@ static void form_activate(fw89_screen *s, unsigned i) {
 			fw89_sheet(s, fw89_tr(i ? "files.direction" : "files.sort_field"), items, n,
 			        i ? a->reverse : a->sort, i ? direction_chosen : field_chosen);
 		} else if (i == 2) {
-			struct fw89_editor_def def = {
-			        .title = tr(FILTER), .text = a->mask, .max = 63, .done = mask_done};
+			struct fw89_editor_definition def = {
+			        .title = tr(FILTER), .text = a->mask, .max_characters = 63, .done = mask_done};
 			fw89_editor_push(files_of(s)->app, &def, NULL);
 		} else {
 			a->mask[0] = 0;
-			fw89_list_set_focus(s, 2);
+			fw89_list_set_focused_row(s, 2);
 			fw89_screen_rebuild(s);
 		}
 		return;
@@ -619,17 +624,17 @@ static void form_activate(fw89_screen *s, unsigned i) {
 			fw89_screen_push(files_of(s)->app, &keys_def, NULL);
 			return;
 	}
-	fw89_list_refresh(s);
+	fw89_list_refresh_visible_rows(s);
 }
-static const struct fw89_screen_def settings_def = {.id = "settings",
+static const struct fw89_screen_definition settings_def = {.id = "settings",
         .build = form_build,
         .key = form_key,
-        .activate = form_activate,
+        .row_chosen = form_activate,
         .destroy = discard};
-static const struct fw89_screen_def sort_def = {.id = "sort",
+static const struct fw89_screen_definition sort_def = {.id = "sort",
         .build = form_build,
         .key = form_key,
-        .activate = form_activate,
+        .row_chosen = form_activate,
         .destroy = discard};
 static void edit_preferences(fw89_screen *s, int c) {
 	struct files *f = files_of(s);
@@ -637,10 +642,10 @@ static void edit_preferences(fw89_screen *s, int c) {
 		return;
 	struct files_form *a = calloc(1, sizeof(*a));
 	if (!a) {
-		fw89_error(fw89_tr("tools.failed"));
+		fw89_error_show(fw89_tr("tools.failed"));
 		return;
 	}
-	struct files_folder *d = fw89_screen_ctx(s);
+	struct files_folder *d = fw89_screen_data(s);
 	f->form = a;
 	a->folder = d;
 	a->mode = c == FILTER ? SORT : c;
@@ -664,14 +669,15 @@ static void edit_preferences(fw89_screen *s, int c) {
 		return;
 	}
 	if (c == FILTER) {
-		fw89_list_set_focus(form, 2);
+		fw89_list_set_focused_row(form, 2);
 		form_activate(form, 2);
 	}
 }
-static bool favorite_edited(fw89_screen *s, const char *text, const char **why) {
+static bool favorite_edited(fw89_screen *s, const char *text, const char **why, void *context) {
+	(void)context;
 	struct files *f = files_of(s);
 	struct favorite *v = f->prefs.favorites + f->favorite;
-	bool path = fw89_screen_ctx(s) != NULL;
+	bool path = fw89_screen_data(s) != NULL;
 	if (!*text || strlen(text) >= (path ? sizeof(v->path) : sizeof(v->name)) ||
 	        (path && (files_drive_of(text) == DRIVE_NONE || strstr(text, "/..")))) {
 		*why = fw89_tr("files.name_bad");
@@ -693,9 +699,9 @@ static void favorite_action(fw89_screen *s, int i) {
 		else
 			files_open_file(s, v->path);
 	} else if (i == 1 || i == 2) {
-		struct fw89_editor_def def = {.title = i == 1 ? tr(RENAME) : tr(PATH),
+		struct fw89_editor_definition def = {.title = i == 1 ? tr(RENAME) : tr(PATH),
 		        .text = i == 1 ? v->name : v->path,
-		        .max = i == 1 ? 79 : 255,
+		        .max_characters = i == 1 ? 79 : 255,
 		        .done = favorite_edited};
 		fw89_editor_push(f->app, &def, i == 1 ? NULL : v);
 	} else if (i == 3 && n) {
@@ -760,7 +766,7 @@ static void favorite_choose(fw89_screen *s, int i) {
 }
 static void favorites(fw89_screen *s, int c) {
 	struct files *f = files_of(s);
-	struct files_folder *d = fw89_screen_ctx(s);
+	struct files_folder *d = fw89_screen_data(s);
 	const char *items[FAVORITES + 2];
 	unsigned n = 0;
 	char path[FOP_PATH_MAX];
@@ -787,11 +793,11 @@ static void favorites(fw89_screen *s, int c) {
 			items[n++] = fw89_tr("files.remove_faves");
 		fw89_sheet(s, plain(c), items, n, 0, favorite_choose);
 	} else if (n == FAVORITES)
-		fw89_error(fw89_tr("files.limit"));
+		fw89_error_show(fw89_tr("files.limit"));
 	else {
 		struct favorite *v = f->prefs.favorites + n;
 		strcpy(v->path, path);
-		const char *name = fw89_path_name(path);
+		const char *name = fw89_path_file_name(path);
 		size_t len = strlen(name);
 		if (len >= sizeof(v->name)) {
 			len = sizeof(v->name) - 1;
@@ -800,7 +806,7 @@ static void favorites(fw89_screen *s, int c) {
 		}
 		memcpy(v->name, name, len);
 		v->name[len] = 0;
-		fw89_toast(tr(FAVORITES_LIST), FW89_ICON_CHECK);
+		fw89_toast_show(tr(FAVORITES_LIST), FW89_ICON_CHECK);
 	}
 }
 
@@ -808,7 +814,7 @@ static const uint8_t nav[] = {SWITCH, INVERT, CREATE_ZIP, FAVORITES_LIST, ADD_FA
         UP, DOWN, FIRST, ROOT, PREV, NEXT, PATH, COPY_PATH, DRIVE, REFRESH};
 static const uint8_t clip[] = {COPY, MOVE, PASTE, CLIPBOARD, COPY_TO, MOVE_TO, ZIP_CLIP};
 static unsigned nav_items(fw89_screen *s, uint8_t *out) {
-	struct files_folder *d = fw89_screen_ctx(s);
+	struct files_folder *d = fw89_screen_data(s);
 	unsigned n = 0;
 	for (unsigned i = 0; i < COUNT(nav); i++) {
 		if (!d->n && (nav[i] == INVERT || nav[i] == ADD_FAVORITE))
@@ -833,7 +839,7 @@ static void clip_chosen(fw89_screen *s, int i) {
 }
 static void run(fw89_screen *s, int c) {
 	struct files *f = files_of(s);
-	struct files_folder *d = fw89_screen_ctx(s);
+	struct files_folder *d = fw89_screen_data(s);
 	unsigned at = files_focus(s);
 	bool item = at < d->n;
 	int drive = files_drive_of(d->path);
@@ -862,7 +868,7 @@ static void run(fw89_screen *s, int c) {
 		case DOWN:
 		case FIRST: {
 			unsigned page = d->gallery ? 9
-			                           : (fw89_ui_size(FW89_SIZE_SCREEN_H) < 200 ? 3 : 5) *
+			                           : (fw89_theme_size(FW89_SIZE_SCREEN_H) < 200 ? 3 : 5) *
 			                                     (d->panel->view == COMPACT ? 2 : 1);
 			if (d->n)
 				files_go(s, c == FIRST ? 0
@@ -894,7 +900,7 @@ static void run(fw89_screen *s, int c) {
 			if (c == DRIVE) {
 				uint64_t avail, total;
 				if (!files_space(drive, &avail, &total, NULL) || !total || avail > total) {
-					fw89_error(fw89_tr("files.read_only"));
+					fw89_error_show(fw89_tr("files.read_only"));
 					return;
 				}
 				char a[32], b[32], u[32];
@@ -905,14 +911,14 @@ static void run(fw89_screen *s, int c) {
 				        fw89_tr("files.free_space"), a, (unsigned)(avail * 100 / total),
 				        fw89_tr("files.used_space"), u, fw89_tr("files.total_space"), b);
 			} else if (c == COPY_PATH) {
-				if (target(s, text) && !fw89_copy_text(text))
-					fw89_toast(tr(c), FW89_ICON_CHECK);
+				if (target(s, text) && !fw89_clipboard_set_text(text))
+					fw89_toast_show(tr(c), FW89_ICON_CHECK);
 				return;
 			} else
 				strcpy(text, d->path);
 			struct fw89_dialog dialog = {.title = c == DRIVE ? files_drive_name(drive) : tr(c),
 			        .text = text,
-			        .right = fw89_tr("ui.ok")};
+			        .dismiss_label = fw89_tr("ui.ok")};
 			fw89_dialog_show(s, &dialog);
 			break;
 		}
@@ -979,7 +985,7 @@ static void run(fw89_screen *s, int c) {
 }
 static const uint8_t more[] = {MARK, VIEW, NAVIGATION, SORT, CLIPBOARD, NEW_FILE, SETTINGS};
 static unsigned extras(fw89_screen *s, uint8_t *out) {
-	struct files_folder *d = fw89_screen_ctx(s);
+	struct files_folder *d = fw89_screen_data(s);
 	unsigned n = 0;
 	for (unsigned i = 0; i < COUNT(more); i++) {
 		if (!d->n && more[i] == MARK)
@@ -1005,30 +1011,30 @@ void files_extra(fw89_screen *s, int index) {
 }
 bool files_shortcut(fw89_screen *s, const struct fw89_key *k) {
 	const uint8_t *tap = files_of(s)->prefs.bindings[0], *hold = files_of(s)->prefs.bindings[1];
-	struct files_folder *d = fw89_screen_ctx(s);
+	struct files_folder *d = fw89_screen_data(s);
 	if (k->type == FW89_KEY_PRESS)
 		d->pending = 0;
-	if (k->code < FW89_KC_NUM0 || k->code > FW89_KC_HASH) {
+	if (k->code < FW89_KEY_CODE_0 || k->code > FW89_KEY_CODE_HASH) {
 		if (k->type != FW89_KEY_PRESS)
 			return false;
-		if (k->role == FW89_ROLE_LEFT || k->role == FW89_ROLE_RIGHT)
-			run(s, k->role == FW89_ROLE_LEFT ? PREV : NEXT);
-		else if (k->role == FW89_ROLE_SEND)
+		if (k->role == FW89_KEY_ROLE_LEFT || k->role == FW89_KEY_ROLE_RIGHT)
+			run(s, k->role == FW89_KEY_ROLE_LEFT ? PREV : NEXT);
+		else if (k->role == FW89_KEY_ROLE_SEND)
 			run(s, PASTE);
 		else
 			return false;
 		return true;
 	}
-	unsigned key = k->code - FW89_KC_NUM0;
-	if (k->code == FW89_KC_HASH) {
-		if (k->type == FW89_KEY_PRESS || k->type == FW89_KEY_LONG)
+	unsigned key = k->code - FW89_KEY_CODE_0;
+	if (k->code == FW89_KEY_CODE_HASH) {
+		if (k->type == FW89_KEY_PRESS || k->type == FW89_KEY_LONG_PRESS)
 			run(s, k->type == FW89_KEY_PRESS ? tap[key] : hold[key]);
 	} else if (k->type == FW89_KEY_PRESS) {
 		if (hold[key] == COUNT_COMMANDS)
 			run(s, tap[key]);
 		else
 			d->pending = k->code;
-	} else if (d->pending == k->code && (k->type == FW89_KEY_RELEASE || k->type == FW89_KEY_LONG)) {
+	} else if (d->pending == k->code && (k->type == FW89_KEY_RELEASE || k->type == FW89_KEY_LONG_PRESS)) {
 		d->pending = 0;
 		run(s, k->type == FW89_KEY_RELEASE ? tap[key] : hold[key]);
 	}

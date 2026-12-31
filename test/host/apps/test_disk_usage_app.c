@@ -5,6 +5,10 @@
  *
  *   test_disk_usage_app WORKDIR
  */
+#include <fw89/system/app.h>
+#include <fw89/system/bus.h>
+#include <fw89/system/fs.h>
+#include <fw89/system/ui.h>
 #include "sdk_stand_in.h"
 
 #include <dirent.h>
@@ -15,14 +19,14 @@
 #include <unistd.h>
 
 static bool front = true, card_there = true;
-static fw89_event_fn card_event;
+static fw89_event_callback card_event;
 static void (*cancelled)(fw89_screen *s); /* of the progress dialog */
 
 void fw89_status_get(struct fw89_status *out) {
 	memset(out, 0, sizeof(*out));
 	out->card = card_there ? FW89_CARD_MOUNTED : FW89_CARD_NONE;
 }
-int fw89_subscribe(fw89_app *app, unsigned mask, fw89_event_fn fn, void *ctx) {
+int fw89_event_subscribe(fw89_app *app, unsigned mask, fw89_event_callback fn, void *ctx) {
 	(void)app;
 	(void)mask;
 	(void)ctx;
@@ -36,10 +40,10 @@ bool fw89_fs_space(const char *dir, uint64_t *avail, uint64_t *total, uint64_t *
 	*total = 2 << 20;
 	return true;
 }
-bool fw89_has_card_slot(void) {
+bool fw89_device_has_card_slot(void) {
 	return true;
 }
-const char *fw89_path_name(const char *path) {
+const char *fw89_path_file_name(const char *path) {
 	const char *s = strrchr(path, '/');
 	return s ? s + 1 : path;
 }
@@ -50,11 +54,11 @@ const char *fw89_trn(const char *key, long n, char *buf, size_t len) {
 void fw89_format_size(char *buf, size_t len, uint64_t bytes) {
 	snprintf(buf, len, "%llu B", (unsigned long long)bytes);
 }
-unsigned fw89_list_focus(fw89_screen *s) {
+unsigned fw89_list_focused_row(fw89_screen *s) {
 	(void)s;
 	return 0;
 }
-void fw89_progress_show(
+void fw89_progress_dialog_show(
         fw89_screen *s, uint16_t icon, const char *title, void (*stopped)(fw89_screen *s)) {
 	(void)s;
 	(void)icon;
@@ -69,7 +73,7 @@ void fw89_progress_update(
 	(void)percent;
 	(void)bytes;
 }
-void fw89_progress_close(fw89_screen *s) {
+void fw89_progress_dialog_close(fw89_screen *s) {
 	(void)s;
 }
 int fw89_app_start(const char *id, const char *arg) {
@@ -88,11 +92,11 @@ static char asked_name[64], asked_meta[64];
 void fw89_dialog_show(fw89_screen *s, const struct fw89_dialog *d) {
 	(void)s;
 	asked = *d;
-	snprintf(asked_name, sizeof(asked_name), "%s", d->name);
-	snprintf(asked_meta, sizeof(asked_meta), "%s", d->meta);
+	snprintf(asked_name, sizeof(asked_name), "%s", d->subject);
+	snprintf(asked_meta, sizeof(asked_meta), "%s", d->subject_info);
 }
 
-static fw89_screen *push(fw89_app *a, const struct fw89_screen_def *def, void *ctx) {
+static fw89_screen *push(fw89_app *a, const struct fw89_screen_definition *def, void *ctx) {
 	if (front)
 		return fw89_screen_push(a, def, ctx);
 	fw89_screen *s = calloc(1, sizeof(*s));
@@ -122,19 +126,19 @@ struct dirent *__wrap_readdir(DIR *d) {
 
 /* An ordinary user can't have a real-time thread. */
 #define pthread_attr_setinheritsched(attr, how) ((void)(attr))
-#undef FW89_DIR_CARD
-#define FW89_DIR_CARD "card"
+#undef FW89_FOLDER_CARD
+#define FW89_FOLDER_CARD "card"
 #include "../../../apps/disk_usage/disk_usage.c"
 
 static void card(bool in) {
-	struct fw89_event ev = {.type = FW89_EV_CARD};
+	struct fw89_event ev = {.type = FW89_EVENT_CARD};
 	card_there = in;
-	ev.u.card.state = in ? FW89_CARD_MOUNTED : FW89_CARD_NONE;
+	ev.data.card.state = in ? FW89_CARD_MOUNTED : FW89_CARD_NONE;
 	card_event(&ev, NULL);
 }
 
 static void read_card(void) {
-	the_app.top->def->activate(the_app.top, 1);
+	the_app.top->def->row_chosen(the_app.top, 1);
 	CHECK(g.job);
 	for (int i = 0; i < 1000 && g.job; i++) {
 		usleep(5000);
@@ -175,7 +179,7 @@ static void stuck(int sig) {
 static void read_held(void) {
 	held = false;
 	hold = true;
-	the_app.top->def->activate(the_app.top, 1);
+	the_app.top->def->row_chosen(the_app.top, 1);
 	for (int i = 0; i < 1000 && !held; i++)
 		usleep(5000);
 	CHECK(held && g.job);
@@ -222,7 +226,7 @@ static void test_held(int how) {
 		fw89_screen_pop(the_app.top);
 	fw89_app_disk_usage.destroy(&the_app);
 	alarm(0);
-	fw89_timer_stop(timers[0]); /* the app manager stops a closed app's */
+	fw89_timer_stop((int)0 + 1); /* the app manager stops a closed app's */
 	/* The app again, before the threads left behind have ended. */
 	CHECK(fw89_app_disk_usage.create(&the_app) == 0);
 	let_go();
@@ -242,7 +246,7 @@ static void file(const char *path, off_t size) {
 
 /* Asks to delete the largest entry. */
 static void ask(const char *name, const char *meta) {
-	struct fw89_key k = {.type = FW89_KEY_PRESS, .role = FW89_ROLE_SOFT_LEFT};
+	struct fw89_key k = {.type = FW89_KEY_PRESS, .role = FW89_KEY_ROLE_SOFT_LEFT};
 	CHECK(the_app.top->def->key(the_app.top, &k));
 	sheet_chosen(the_app.top, 2);
 	CHECK(!strcmp(asked_name, name) && !strcmp(asked_meta, meta));
@@ -269,21 +273,21 @@ static void test_delete(void) {
 	uint64_t size = g.tree->size;
 	uint32_t files = g.tree->files;
 	ask("big.dat", "900000 B");
-	asked.done(the_app.top, false);
+	asked.answered(the_app.top, false);
 	CHECK(!g.deleting && stat("card/big.dat", &st) == 0);
 	rescans = 0;
 	ask("big.dat", "900000 B");
-	asked.done(the_app.top, true);
+	asked.answered(the_app.top, true);
 	finish_delete();
 	CHECK(stat("card/big.dat", &st) != 0 && rescans == 1);
 	CHECK(the_app.top->rows == 3 && g.tree->size == size - 900000 && g.tree->files == files - 1);
 	ask("Del", "2 files.n_files · 700010 B");
-	asked.done(the_app.top, true);
+	asked.answered(the_app.top, true);
 	/* A key under the progress doesn't open the options over it. */
 	CHECK(g.deleting);
 	sheet_chosen = NULL;
 	the_app.top->def->key(the_app.top,
-	        &(struct fw89_key){.type = FW89_KEY_PRESS, .role = FW89_ROLE_SOFT_LEFT});
+	        &(struct fw89_key){.type = FW89_KEY_PRESS, .role = FW89_KEY_ROLE_SOFT_LEFT});
 	CHECK(!sheet_chosen);
 	finish_delete();
 	CHECK(stat("card/Del", &st) != 0 && the_app.top->rows == 2);
@@ -303,7 +307,7 @@ static void test_delete_held(int how) {
 	ask("Del", "1 files.n_files · 700000 B");
 	held = false;
 	hold = true;
-	asked.done(the_app.top, true);
+	asked.answered(the_app.top, true);
 	for (int i = 0; i < 1000 && !held; i++)
 		usleep(5000);
 	CHECK(held && g.deleting);
@@ -328,7 +332,7 @@ static void test_delete_held(int how) {
 		fw89_screen_pop(the_app.top);
 	fw89_app_disk_usage.destroy(&the_app);
 	CHECK(!g.deleting);
-	fw89_timer_stop(timers[0]);
+	fw89_timer_stop((int)0 + 1);
 	let_go();
 	alarm(0);
 	CHECK(stat("card/Del/c.dat", &st) == 0);

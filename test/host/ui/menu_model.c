@@ -19,7 +19,7 @@
 #include <unistd.h>
 
 #include <fw89/fw89.h>
-#include <fw89/program.h>
+#include <fw89/system/program.h>
 #include <fw89/system/jars.h>
 #include <fw89/system/speed.h>
 #include <fw89/system/store.h>
@@ -145,11 +145,11 @@ static int fill_folder(void) {
 	        "display/widgets"};
 	struct fw89_target items[FW89_MENU_PLACES] = {0};
 	char path[128];
-	if (fw89_fs_app_path("mainmenu", "folder0", path, sizeof(path)))
+	if (fw89_app_get_file_path("mainmenu", "folder0", path, sizeof(path)))
 		return -1;
 	for (unsigned i = 0; i < FW89_MENU_PLACES; i++)
 		snprintf(items[i].id, sizeof(items[i].id), "set:%s", targets[i]);
-	return fw89_fs_replace(path, items, sizeof(items));
+	return fw89_file_replace(path, items, sizeof(items));
 }
 
 static int listed(const char *label) {
@@ -208,29 +208,29 @@ static int command(fw89_app *app, int argc, char *argv[]) {
 }
 
 static void probe_build(fw89_screen *s) {
-	fw89_title(s, "Probe");
-	fw89_softkeys(s, NULL, FW89_ICON_NONE, "Back");
+	fw89_screen_set_title(s, "Probe");
+	fw89_screen_set_softkeys(s, NULL, FW89_ICON_NONE, "Back");
 }
 
 static int create(fw89_app *app) {
-	static const struct fw89_screen_def def = {.id = "probe", .build = probe_build};
+	static const struct fw89_screen_definition def = {.id = "probe", .build = probe_build};
 	return fw89_screen_push(app, &def, NULL) ? 0 : -ENOMEM;
 }
 
 static void open_jar(fw89_app *app, const char *arg) {
-	static const struct fw89_screen_def def = {.id = "duel", .build = probe_build};
+	static const struct fw89_screen_definition def = {.id = "duel", .build = probe_build};
 	if (!strcmp(arg, jar()))
 		fw89_screen_push(app, &def, NULL);
 }
 
-const struct fw89_app_def fw89_app_model = {.id = "model",
+const struct fw89_app_definition fw89_app_model = {.id = "model",
         .name = "apps.name",
-        .menu_hidden = true,
+        .hidden_in_menu = true,
         .create = create,
-        .command = command};
-const struct fw89_app_def fw89_app_j2me = {.id = "j2me",
+        .console_command = command};
+const struct fw89_app_definition fw89_app_j2me = {.id = "j2me",
         .name = "j2me.name",
         .icon = FW89_ICON_COFFEE,
-        .menu_hidden = true,
+        .hidden_in_menu = true,
         .create = create,
         .open = open_jar};

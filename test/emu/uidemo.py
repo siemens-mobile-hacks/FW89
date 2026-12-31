@@ -182,7 +182,7 @@ class Phone:
         start = self.size()
         word = text.split()[0]
         if not emu_ok('serial', self.name, '--send', f'fw89 {text}\\r', '--expect',
-                      rf'{word}: (OK|FAIL[^\r\n]*)\r?\n', '--timeout', 30):
+                      rf'{word}: (OK(?: [^\r\n]*)?|FAIL[^\r\n]*)\r?\n', '--timeout', 30):
             return f'no answer to "fw89 {text}"'
         answer = re.compile(rf'{word}: (OK|FAIL)'.encode()).search(self.log.read_bytes(), start)
         if not answer or answer.group(1) == b'FAIL':

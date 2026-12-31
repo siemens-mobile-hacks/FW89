@@ -1,5 +1,7 @@
 /* SPDX-License-Identifier: MIT */
 /* Who may move the clock and by how much (ui/sdk/clock.c), and the time server's answers. */
+#include <fw89/system/settings.h>
+#include <fw89/system/clock.h>
 #include <arpa/inet.h>
 #include <sys/socket.h>
 #include <time.h>
@@ -65,13 +67,13 @@ int bus_publish(struct bus *b, enum bus_topic topic, uint16_t type, const void *
 	return 1;
 }
 
-int fw89_sys_get(int id, int32_t *v) {
-	*v = id == FW89_SYS_TIME_AUTO ? automatic : zone_by_region(&z) ? z.region : 0;
+int fw89_system_setting_get(enum fw89_system_setting id, int32_t *v) {
+	*v = id == FW89_SYSTEM_SETTING_AUTOMATIC_TIME ? automatic : zone_by_region(&z) ? z.region : 0;
 	return 0;
 }
 
-int fw89_sys_set(int id, int32_t v) {
-	assert(id == FW89_SYS_TIME_AUTO);
+int fw89_system_setting_set(enum fw89_system_setting id, int32_t v) {
+	assert(id == FW89_SYSTEM_SETTING_AUTOMATIC_TIME);
 	automatic = v;
 	return 0;
 }
@@ -212,9 +214,9 @@ static void network_sets_clock(void) {
 static int sync_now(void (*during)(void)) {
 	meanwhile = during;
 	real_ms = BUILD * 1000;
-	assert(!fw89_time_sync_start());
+	assert(!fw89_clock_sync_start());
 	int ret;
-	while ((ret = fw89_time_sync_result()) == -EAGAIN)
+	while ((ret = fw89_clock_sync_result()) == -EAGAIN)
 		usleep(1000);
 	return ret;
 }

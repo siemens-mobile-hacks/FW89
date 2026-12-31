@@ -1,11 +1,12 @@
 /* SPDX-License-Identifier: MIT */
+#include <fw89/system/fs.h>
 #include <assert.h>
 #include <fw89/fs.h>
 
-#undef FW89_DIR_CARD
-#undef FW89_DIR_DATA
-#define FW89_DIR_CARD "card"
-#define FW89_DIR_DATA "data"
+#undef FW89_FOLDER_CARD
+#undef FW89_FOLDER_PHONE
+#define FW89_FOLDER_CARD "card"
+#define FW89_FOLDER_PHONE "data"
 #include "../../../sdk/src/download.c"
 
 static bool full;
@@ -13,7 +14,7 @@ static bool full;
 bool fw89_fs_space(const char *dir, uint64_t *avail, uint64_t *total, uint64_t *unit) {
 	(void)unit;
 	*total = 1024;
-	*avail = full && !strcmp(dir, FW89_DIR_CARD) ? 0 : *total;
+	*avail = full && !strcmp(dir, FW89_FOLDER_CARD) ? 0 : *total;
 	return true;
 }
 

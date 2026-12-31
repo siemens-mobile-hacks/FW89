@@ -18,7 +18,7 @@
 #include <unistd.h>
 
 #include <fw89/fw89.h>
-#include <fw89/program.h>
+#include <fw89/system/program.h>
 #include <fw89/system/fop.h>
 #include <fw89/system/jars.h>
 #include <fw89/system/store.h>
@@ -260,14 +260,14 @@ static int command(fw89_app *app, int argc, char *argv[]) {
 }
 
 static void home_build(fw89_screen *s) {
-	fw89_title(s, "model");
+	fw89_screen_set_title(s, "model");
 }
 
 static int create(fw89_app *app) {
-	static const struct fw89_screen_def def = {.id = "home", .build = home_build};
-	fw89_app_keep_running(app, true);
+	static const struct fw89_screen_definition def = {.id = "home", .build = home_build};
+	fw89_app_set_keep_running(app, true);
 	return fw89_screen_push(app, &def, NULL) ? 0 : -ENOMEM;
 }
 
-const struct fw89_app_def fw89_app_model = {
-        .id = "model", .name = "apps.name", .create = create, .command = command};
+const struct fw89_app_definition fw89_app_model = {
+        .id = "model", .name = "apps.name", .create = create, .console_command = command};

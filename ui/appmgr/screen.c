@@ -4,6 +4,7 @@
  * the objects are made afterwards), the chrome around the body, and the keys of the screen in
  * front.
  */
+#include <fw89/system/ui.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -35,7 +36,7 @@ static bool has_status(const fw89_screen *s) {
 	return !s->full && (!UI_SQUARE || s->home) && (s->body != UI_BODY_TERMINAL || s->title);
 }
 
-/* A full-screen body (FW89_SCREEN_FULLSCREEN: a MIDlet's pixels) has no bars at all. */
+/* A full-screen body (FW89_SCREEN_LAYOUT_FULL_SCREEN: a MIDlet's pixels) has no bars at all. */
 int32_t ui_body_top(const fw89_screen *s) {
 	if (s->full)
 		return 0;
@@ -114,7 +115,7 @@ void ui_screen_build(fw89_screen *s) {
 	s->header = s->title && !s->full ? ui_header_create(s) : NULL;
 	if (s->header && s->drive_mask) {
 		s->drive_strip = ui_row(s->header, 1);
-		for (unsigned i = 0; i < FW89_DRIVES; i++) {
+		for (unsigned i = 0; i < FW89_DRIVE_COUNT; i++) {
 			if (!(s->drive_mask & (1u << i)))
 				continue;
 			bool active = i == s->drive_index;
@@ -211,11 +212,11 @@ static void free_overlay(fw89_screen *s) {
 	s->sheet.count = 0;
 	struct fw89_dialog *d = &s->dialog.d;
 	lv_free((char *)d->title);
-	lv_free((char *)d->name);
-	lv_free((char *)d->meta);
+	lv_free((char *)d->subject);
+	lv_free((char *)d->subject_info);
 	lv_free((char *)d->text);
-	lv_free((char *)d->left);
-	lv_free((char *)d->right);
+	lv_free((char *)d->accept_label);
+	lv_free((char *)d->dismiss_label);
 	memset(d, 0, sizeof(*d));
 	ui_strset(&s->progress.title, NULL);
 	ui_strset(&s->progress.item, NULL);
@@ -291,7 +292,7 @@ static bool dispatch_key(fw89_screen *s, const struct fw89_key *k) {
 	if (s->app && s->app->def->key && (s->app->def->key(s->app, k) || !dispatching->screen))
 		return true;
 	if (k->type == FW89_KEY_PRESS &&
-	        (k->role == FW89_ROLE_SOFT_RIGHT || k->role == FW89_ROLE_END)) {
+	        (k->role == FW89_KEY_ROLE_SOFT_RIGHT || k->role == FW89_KEY_ROLE_END)) {
 		ui_back(s);
 		return true;
 	}
@@ -308,7 +309,7 @@ bool ui_screen_key(fw89_screen *s, const struct fw89_key *k) {
 
 /* --- fw89/ui.h: chrome and bodies ----------------------------------------------------------- */
 
-void fw89_title(fw89_screen *s, const char *title) {
+void fw89_screen_set_title(fw89_screen *s, const char *title) {
 	ui_strset(&s->title, title);
 	/* Outside build, a title on screen changes in place: the header's first child. */
 	if (!s->building && s->header && lv_obj_get_child_count(s->header)) {
@@ -327,7 +328,7 @@ void fw89_title_drives(fw89_screen *s, unsigned visible, unsigned current) {
 	s->drive_index = current;
 }
 
-void fw89_title_pill(fw89_screen *s, const char *pill) {
+void fw89_screen_set_title_badge(fw89_screen *s, const char *pill) {
 	ui_strset(&s->pill, pill);
 	/* Outside build, a pill already on screen changes in place: the header's third child, after
 	   the title and the counter (ui_header_create). */
@@ -338,7 +339,7 @@ void fw89_title_pill(fw89_screen *s, const char *pill) {
 	}
 }
 
-void fw89_title_progress(fw89_screen *s, int permille) {
+void fw89_screen_set_title_progress(fw89_screen *s, int permille) {
 	uint16_t done = permille < 0 ? 0 : (uint16_t)(LV_MIN(permille, 1000) + 1);
 	if (done == s->title_done)
 		return;
@@ -349,7 +350,7 @@ void fw89_title_progress(fw89_screen *s, int permille) {
 	}
 }
 
-void fw89_softkeys(fw89_screen *s, const char *left, uint16_t centre, const char *right) {
+void fw89_screen_set_softkeys(fw89_screen *s, const char *left, uint16_t centre, const char *right) {
 	ui_strset(&s->sk_left, left);
 	ui_strset(&s->sk_right, right);
 	s->sk_icon = centre;
@@ -357,10 +358,10 @@ void fw89_softkeys(fw89_screen *s, const char *left, uint16_t centre, const char
 		ui_screen_refresh_softkeys(s);
 }
 
-void fw89_list(fw89_screen *s, unsigned count, int kind, fw89_row_fn row, unsigned focus) {
+void fw89_screen_set_list(fw89_screen *s, unsigned count, enum fw89_row_kind kind, fw89_row_callback row, unsigned focus) {
 	s->body = UI_BODY_LIST;
 	s->list.count = count;
-	s->list.kind = kind;
+	s->list.kind = kind == FW89_ROW_MIXED ? -1 : (int)kind;
 	s->list.row = row;
 	if (!s->list.has_state) {
 		s->list.focus = focus;
@@ -371,34 +372,34 @@ void fw89_list(fw89_screen *s, unsigned count, int kind, fw89_row_fn row, unsign
 		fw89_screen_rebuild(s);
 }
 
-void fw89_list_path(fw89_screen *s, const char *path) {
+void fw89_list_set_path_line(fw89_screen *s, const char *path) {
 	ui_strset(&s->list_path, path);
 	if (!s->building)
 		fw89_screen_rebuild(s);
 }
 
-void fw89_list_digits(fw89_screen *s, bool on) {
-	s->list.digits = on;
+void fw89_list_enable_digit_shortcuts(fw89_screen *s) {
+	s->list.digits = true;
 }
 
-unsigned fw89_list_focus(fw89_screen *s) {
+unsigned fw89_list_focused_row(fw89_screen *s) {
 	return s->list.focus;
 }
 
-void fw89_list_set_focus(fw89_screen *s, unsigned focus) {
+void fw89_list_set_focused_row(fw89_screen *s, unsigned focus) {
 	s->list.focus = focus;
 	if (!s->building)
 		ui_list_redraw(s);
 }
 
-void fw89_list_follow(fw89_screen *s, unsigned row) {
+void fw89_list_keep_focus_on_row(fw89_screen *s, unsigned row) {
 	if (s->list.kind >= 0)
 		s->list.scroll +=
 		        ((int32_t)row - (int32_t)s->list.focus) * ui_row_height((uint8_t)s->list.kind);
-	fw89_list_set_focus(s, row);
+	fw89_list_set_focused_row(s, row);
 }
 
-void fw89_list_refresh(fw89_screen *s) {
+void fw89_list_refresh_visible_rows(fw89_screen *s) {
 	if (s->building || !s->widget)
 		return;
 	ui_list_redraw(s);
@@ -412,8 +413,8 @@ void fw89_textview(fw89_screen *s, const char *text) {
 }
 
 void fw89_title_tabs(fw89_screen *s, const char *left, const char *right, bool second) {
-	fw89_title(s, left);
-	fw89_title_pill(s, right);
+	fw89_screen_set_title(s, left);
+	fw89_screen_set_title_badge(s, right);
 	s->tabs = true;
 	s->second_tab = second;
 }
@@ -434,7 +435,7 @@ void fw89_textview_dense(fw89_screen *s, const char *text) {
 	s->text_small = true;
 }
 
-void fw89_textview_wrap(fw89_screen *s, bool on) {
+void fw89_text_view_set_line_wrap(fw89_screen *s, bool on) {
 	if (s->text_nowrap == !on)
 		return;
 	s->text_nowrap = !on;
@@ -444,10 +445,16 @@ void fw89_textview_wrap(fw89_screen *s, bool on) {
 	}
 }
 
-void fw89_empty(fw89_screen *s, uint16_t icon, const char *line, const char *hint) {
+void fw89_screen_set_empty_message(fw89_screen *s, uint16_t icon, const char *line, const char *hint) {
 	s->text_scroll = 0;
 	s->body = UI_BODY_EMPTY;
 	s->empty_icon = icon;
 	ui_strset(&s->text, line);
 	ui_strset(&s->hint, hint);
+}
+
+void fw89_screen_set_text_view(fw89_screen *s, const char *text, enum fw89_text_view_style style) {
+	fw89_textview(s, text);
+	s->text_small = style != FW89_TEXT_VIEW_NORMAL;
+	s->text_log = style == FW89_TEXT_VIEW_LOG;
 }

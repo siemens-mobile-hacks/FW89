@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: MIT */
 /* The file: "FWT1", the FNV-1a hash of what follows, then for each record its place, its id and its
    name, both with a NUL. */
+#include <fw89/system/fs.h>
 #include <errno.h>
 #include <fcntl.h>
 #include <stdlib.h>
@@ -107,7 +108,7 @@ int target_file_read(const char *path, void (*each)(const struct target_record *
         void *ctx) {
 	unsigned char *data;
 	size_t len;
-	int fd = fw89_fs_open(path, target_file_complete, NULL);
+	int fd = fw89_file_open_legacy(path, target_file_complete, NULL);
 	if (fd < 0)
 		return fd;
 	int err = load(fd, &data, &len);
@@ -155,7 +156,7 @@ int target_file_commit(struct target_writer *w, const char *path) {
 		uint32_t h = hash(w->data + HEAD, w->len - HEAD);
 		memcpy(w->data, magic, sizeof(magic));
 		memcpy(w->data + 4, &h, sizeof(h));
-		err = fw89_fs_replace(path, w->data, w->len);
+		err = fw89_file_replace(path, w->data, w->len);
 	}
 	free(w->data);
 	*w = (struct target_writer){0};

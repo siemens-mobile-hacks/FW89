@@ -3,6 +3,7 @@
  * The progress of the files that a Bluetooth device sends (doc/ui/README.md, "Receiving files").
  * ui/appmgr/bt_receive.c starts it, keeps it from being closed and ends it with the last file.
  */
+#include <fw89/system/app.h>
 #include <errno.h>
 #include <stdio.h>
 #include <string.h>
@@ -14,8 +15,8 @@
 
 static struct fw89_receiving now;
 static fw89_screen *screen;
-static fw89_timer *timer;
-static fw89_el name, bar, percent, bytes, files;
+static int timer;
+static fw89_element name, bar, percent, bytes, files;
 
 static unsigned done(void) {
 	return now.got >= now.length ? 100 : (unsigned)((uint64_t)now.got * 100 / now.length);
@@ -46,50 +47,50 @@ static void update(void *ctx) {
 	char buf[64];
 	(void)ctx;
 	fw89_receiving_get(&now);
-	fw89_el_set_text(screen, name, now.name);
-	fw89_el_set_hidden(screen, bar, !now.length);
-	fw89_el_set_value(screen, bar, now.length ? done() : 0);
+	fw89_element_set_text(screen, name, now.name);
+	fw89_element_set_hidden(screen, bar, !now.length);
+	fw89_element_set_progress(screen, bar, now.length ? done() : 0);
 	percent_text(buf, sizeof(buf));
-	fw89_el_set_text(screen, percent, buf);
-	fw89_el_set_hidden(screen, percent, !now.length);
+	fw89_element_set_text(screen, percent, buf);
+	fw89_element_set_hidden(screen, percent, !now.length);
 	bytes_text(buf, sizeof(buf));
-	fw89_el_set_text(screen, bytes, buf);
+	fw89_element_set_text(screen, bytes, buf);
 	files_text(buf, sizeof(buf));
-	fw89_el_set_text(screen, files, buf);
+	fw89_element_set_text(screen, files, buf);
 }
 
 static void build(fw89_screen *s) {
 	char buf[64];
-	bool square = fw89_ui_square();
+	bool square = fw89_display_is_square();
 	fw89_receiving_get(&now);
-	fw89_title(s, fw89_tr("ui.bt_receiving"));
-	fw89_panel(s, FW89_GAP_M);
-	fw89_el box = fw89_el_box(s, FW89_EL_ROOT, FW89_EL_FILL | FW89_EL_GROW | FW89_EL_CENTER,
+	fw89_screen_set_title(s, fw89_tr("ui.bt_receiving"));
+	fw89_screen_set_panel(s, FW89_GAP_M);
+	fw89_element box = fw89_panel_add_box(s, FW89_ELEMENT_ROOT, FW89_ELEMENT_FILL | FW89_ELEMENT_GROW | FW89_ELEMENT_ALIGN_CENTER,
 	        square ? FW89_GAP_XS : FW89_GAP_S);
-	fw89_el_icon(s, box, 0, FW89_ICON_BLUETOOTH, square ? FW89_ICONSIZE_MENU : FW89_ICONSIZE_HERO,
-	        FW89_C_ACCENT);
-	name = fw89_el_text(s, box, FW89_EL_DATA | FW89_EL_CENTER, FW89_TEXT_BODY_STRONG, FW89_C_TEXT, now.name);
-	bar = fw89_el_bar(s, box, FW89_EL_FILL | (now.length ? 0 : FW89_EL_HIDDEN), 0,
+	fw89_panel_add_icon(s, box, 0, FW89_ICON_BLUETOOTH, square ? FW89_ICON_SIZE_MENU : FW89_ICON_SIZE_LARGE,
+	        FW89_COLOR_ACCENT);
+	name = fw89_panel_add_text(s, box, FW89_ELEMENT_SCROLLS | FW89_ELEMENT_ALIGN_CENTER, FW89_TEXT_BODY_STRONG, FW89_COLOR_TEXT, now.name);
+	bar = fw89_panel_add_progress_bar(s, box, FW89_ELEMENT_FILL | (now.length ? 0 : FW89_ELEMENT_HIDDEN), 0,
 	        now.length ? done() : 0, 100);
 	percent_text(buf, sizeof(buf));
-	percent = fw89_el_text(s, box, FW89_EL_CENTER | (now.length ? 0 : FW89_EL_HIDDEN), FW89_TEXT_CAPTION,
-	        FW89_C_TEXT, buf);
+	percent = fw89_panel_add_text(s, box, FW89_ELEMENT_ALIGN_CENTER | (now.length ? 0 : FW89_ELEMENT_HIDDEN), FW89_TEXT_CAPTION,
+	        FW89_COLOR_TEXT, buf);
 	bytes_text(buf, sizeof(buf));
-	bytes = fw89_el_text(s, box, FW89_EL_CENTER, FW89_TEXT_CAPTION, FW89_C_TEXT2, buf);
+	bytes = fw89_panel_add_text(s, box, FW89_ELEMENT_ALIGN_CENTER, FW89_TEXT_CAPTION, FW89_COLOR_TEXT_SECONDARY, buf);
 	files_text(buf, sizeof(buf));
-	files = fw89_el_text(s, box, FW89_EL_CENTER, FW89_TEXT_CAPTION, FW89_C_TEXT2, buf);
-	fw89_softkeys(s, fw89_tr("ui.hide"), FW89_ICON_NONE, fw89_tr("ui.cancel"));
+	files = fw89_panel_add_text(s, box, FW89_ELEMENT_ALIGN_CENTER, FW89_TEXT_CAPTION, FW89_COLOR_TEXT_SECONDARY, buf);
+	fw89_screen_set_softkeys(s, fw89_tr("ui.hide"), FW89_ICON_NONE, fw89_tr("ui.cancel"));
 	/* Started hidden, the app has nothing to update until it is looked at. */
-	if (!timer)
-		timer = fw89_timer_start(fw89_screen_app(s), UPDATE_MS, true, update, NULL);
+	if (timer <= 0)
+		timer = fw89_timer_start_repeating(fw89_screen_app(s), UPDATE_MS, update, NULL);
 }
 
 static bool key(fw89_screen *s, const struct fw89_key *k) {
 	if (k->type != FW89_KEY_PRESS)
 		return false;
-	if (k->role == FW89_ROLE_SOFT_LEFT)
+	if (k->role == FW89_KEY_ROLE_SOFT_LEFT)
 		fw89_screen_pop(s);
-	else if (k->role == FW89_ROLE_SOFT_RIGHT)
+	else if (k->role == FW89_KEY_ROLE_SOFT_RIGHT)
 		fw89_receiving_cancel();
 	else
 		return false;
@@ -109,13 +110,13 @@ static const char *where(fw89_screen *s) {
 	return text;
 }
 
-static const struct fw89_screen_def def = {
-        .id = "btreceive", .build = build, .key = key, .where = where};
+static const struct fw89_screen_definition def = {
+        .id = "btreceive", .build = build, .key = key, .switcher_subtitle = where};
 
 static void paused(fw89_app *app) {
 	(void)app;
 	fw89_timer_stop(timer);
-	timer = NULL;
+	timer = 0;
 }
 
 static int create(fw89_app *app) {
@@ -123,12 +124,12 @@ static int create(fw89_app *app) {
 	return screen ? 0 : -ENOMEM;
 }
 
-const struct fw89_app_def fw89_app_btreceive = {
+const struct fw89_app_definition fw89_app_btreceive = {
         .id = "btreceive",
         .name = "ui.bt_receiving",
         .icon = FW89_ICON_BLUETOOTH,
         .create = create,
         .pause = paused,
         .destroy = paused,
-        .menu_hidden = true,
+        .hidden_in_menu = true,
 };

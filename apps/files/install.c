@@ -4,6 +4,8 @@
  * and what is installed already is read behind a progress dialog, then come the choice of the
  * drive and the question, then jarinst.c's work and its result.
  */
+#include <fw89/system/app.h>
+#include <fw89/system/ui.h>
 #include <errno.h>
 #include <stdio.h>
 #include <string.h>
@@ -12,7 +14,7 @@
 #include "install.h"
 
 static bool ends(const char *name, const char *ext) {
-	return !strcasecmp(fw89_path_ext(name), ext);
+	return !strcasecmp(fw89_path_extension(name), ext);
 }
 
 bool files_can_install(const struct files_folder *d, const struct files_entry *e) {
@@ -63,10 +65,10 @@ static int blamed(const struct jarinst *j, const struct jarinst_item *it) {
 
 static void message(fw89_screen *s, const char *title, const char *text) {
 	struct fw89_dialog d = {.icon = FW89_ICON_WARNING,
-	        .tone = FW89_TONE_WARN,
+	        .tone = FW89_DIALOG_WARNING,
 	        .title = title,
 	        .text = text,
-	        .right = fw89_tr("ui.ok")};
+	        .dismiss_label = fw89_tr("ui.ok")};
 	fw89_dialog_show(s, &d);
 }
 
@@ -124,14 +126,14 @@ static void installed(fw89_screen *s, struct fop_list *list, const struct fop_pr
 			one = &j->items[i];
 			jars_changed(one->at);
 		}
-	files_marks_done(fw89_screen_ctx(s), list);
+	files_marks_done(fw89_screen_data(s), list);
 	files_refresh(f);
 	if (p->err == -ECANCELED && !j->installed) {
-		fw89_toast(fw89_tr("files.stopped"), FW89_ICON_X);
+		fw89_toast_show(fw89_tr("files.stopped"), FW89_ICON_X);
 	} else if (p->err || j->installed < j->programs || !one) {
 		failed(s, j, p->err == -ECANCELED);
 	} else if (j->programs > 1) {
-		fw89_toast(fw89_trn("files.installed_n", (long)j->installed, text, sizeof(text)),
+		fw89_toast_show(fw89_trn("files.installed_n", (long)j->installed, text, sizeof(text)),
 		        FW89_ICON_CHECK_CIRCLE | FW89_ICON_FILL);
 	} else if (f->jars_run && !f->op.cancelled && !j->old_left[0]) {
 		fw89_app_start("j2me", one->at);
@@ -140,13 +142,13 @@ static void installed(fw89_screen *s, struct fop_list *list, const struct fop_pr
 		files_subst(text, sizeof(text), j->old_left[0] ? "files.old_left" : "files.installed_text", "name",
 		        j->old_left);
 		struct fw89_dialog d = {.icon = FW89_ICON_CHECK_CIRCLE | FW89_ICON_FILL,
-		        .tone = FW89_TONE_ACCENT,
+		        .tone = FW89_DIALOG_NORMAL,
 		        .title = fw89_tr("files.installed_title"),
-		        .name = one->name,
+		        .subject = one->name,
 		        .text = text,
-		        .left = fw89_tr("files.run"),
-		        .right = fw89_tr("ui.ok"),
-		        .done = run_chosen};
+		        .accept_label = fw89_tr("files.run"),
+		        .dismiss_label = fw89_tr("ui.ok"),
+		        .answered = run_chosen};
 		fw89_dialog_show(s, &d);
 	}
 }
@@ -233,17 +235,17 @@ static void ask(fw89_screen *s) {
 	if (files_space(files_drive_of(root), &avail, &total, &bsize)) {
 		files_free_text(free_s, sizeof(free_s), avail);
 		snprintf(meta, sizeof(meta), "%s%s%s", size,
-		        fw89_ui_size(FW89_SIZE_SCREEN_W) < 200 ? "·" : " · ", free_s);
+		        fw89_theme_size(FW89_SIZE_SCREEN_W) < 200 ? "·" : " · ", free_s);
 	}
 	struct fw89_dialog d = {.icon = FW89_ICON_CARDS,
-	        .tone = FW89_TONE_ACCENT,
+	        .tone = FW89_DIALOG_NORMAL,
 	        .title = title,
-	        .name = name[0] ? name : NULL,
-	        .meta = meta,
+	        .subject = name[0] ? name : NULL,
+	        .subject_info = meta,
 	        .text = text,
-	        .left = fw89_tr(one->old && j->programs == 1 ? "files.replace" : "files.install"),
-	        .right = fw89_tr("ui.cancel"),
-	        .done = chosen};
+	        .accept_label = fw89_tr(one->old && j->programs == 1 ? "files.replace" : "files.install"),
+	        .dismiss_label = fw89_tr("ui.cancel"),
+	        .answered = chosen};
 	fw89_dialog_show(s, &d);
 }
 

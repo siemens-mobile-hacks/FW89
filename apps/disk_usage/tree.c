@@ -121,7 +121,7 @@ static void add_file(struct tree_scan *w, struct tree_node *n, const char *name,
 static int read_folder(struct tree_scan *w, struct tree_node *root, struct tree_node *n, char *path) {
 	size_t len = strlen(path);
 	pthread_mutex_lock(&w->lock);
-	snprintf(w->at, sizeof(w->at), "%s", fw89_path_name(path));
+	snprintf(w->at, sizeof(w->at), "%s", fw89_path_file_name(path));
 	pthread_mutex_unlock(&w->lock);
 	DIR *d = opendir(path);
 	if (!d) {

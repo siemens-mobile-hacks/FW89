@@ -30,7 +30,7 @@ static void disconnect(void *arg, void *handle) {
 		return;
 	*p = c->next;
 	if (c->tls)
-		fw89_tls_close(c->tls);
+		fw89_tls_destroy(c->tls);
 	close(c->fd);
 	free(c);
 }
@@ -73,8 +73,7 @@ static struct connection *dial(struct game *g, const struct url *u, unsigned tim
 	c->next = g->sockets;
 	g->sockets = c;
 	if (u->https) {
-		c->tls = fw89_tls_new(u->host);
-		if (!c->tls || fw89_tls_open(c->tls, fd)) {
+		if (fw89_tls_create(u->host, &c->tls) || fw89_tls_handshake(c->tls, fd)) {
 			disconnect(g, c);
 			return NULL;
 		}

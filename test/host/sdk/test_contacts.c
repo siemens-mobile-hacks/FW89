@@ -7,6 +7,7 @@
  *
  * A "restart" is contacts.c's state set back, which is why it is included.
  */
+#include <fw89/system/contacts.h>
 #include "../../../sdk/src/contacts.c"
 
 #include <fw89/settings.h>
@@ -29,14 +30,14 @@ const char *sdk_port_apps_dir(void) {
 	return work;
 }
 
-int fw89_sys_get(int id, int32_t *value) {
-	CHECK(id == FW89_SYS_LEGACY_CP1251);
+int fw89_system_setting_get(enum fw89_system_setting id, int32_t *value) {
+	CHECK(id == FW89_SYSTEM_SETTING_LEGACY_TAG_ENCODING);
 	*value = legacy;
 	return 0;
 }
 
 /* Every look at the clock is a millisecond: a step of 1 ms is one piece of work. */
-uint32_t fw89_ms(void) {
+uint32_t fw89_uptime_ms(void) {
 	static uint32_t now;
 	return now++;
 }
@@ -144,9 +145,9 @@ static void reading(void) {
 	            "EMAIL;TYPE=INTERNET:anna@example.org\r\nNOTE:One\\, two\\nthree\\;\r\n"
 	            "END:VCARD\r\n", &c, &cut) == 1);
 	CHECK(!strcmp(c.name, "Anna Smith") && !cut);
-	CHECK(!strcmp(c.numbers[0].number, "+79161234567") && c.numbers[0].kind == FW89_NUMBER_MOBILE);
-	CHECK(!strcmp(c.numbers[1].number, "84951234567p12") && c.numbers[1].kind == FW89_NUMBER_WORK);
-	CHECK(!strcmp(c.numbers[2].number, "112p5") && c.numbers[2].kind == FW89_NUMBER_HOME);
+	CHECK(!strcmp(c.numbers[0].number, "+79161234567") && c.numbers[0].kind == FW89_PHONE_NUMBER_MOBILE);
+	CHECK(!strcmp(c.numbers[1].number, "84951234567p12") && c.numbers[1].kind == FW89_PHONE_NUMBER_WORK);
+	CHECK(!strcmp(c.numbers[2].number, "112p5") && c.numbers[2].kind == FW89_PHONE_NUMBER_HOME);
 	CHECK(!strcmp(c.email, "anna@example.org") && !strcmp(c.note, "One, two\nthree;"));
 
 	/* Tones after a pause: Apple's and Android's commas and waits, a Siemens phone's +. */
@@ -289,7 +290,7 @@ static void storing(void) {
 	memset(c.email, ',', sizeof(c.email) - 1);
 	memset(c.note, '\\', sizeof(c.note) - 1);
 	for (unsigned i = 0; i < 3; i++) {
-		memset(c.numbers[i].number, '1', FW89_NUMBER_MAX);
+		memset(c.numbers[i].number, '1', FW89_PHONE_NUMBER_MAX);
 		c.numbers[i].number[0] = (char)('1' + i);
 	}
 	CHECK(!fw89_contact_save(&c));
@@ -334,7 +335,7 @@ static void birthdays(void) {
 		CHECK(!import_file(path, &in) && in.added == 1);
 		CHECK(fw89_contact_search("", ids, 4) == 1 && !fw89_contact_birthday(ids[0], &b));
 		if (memcmp(&b, &dates[i].want, sizeof(b))) {
-			fprintf(stderr, "%s: %u-%u-%u %d\n", dates[i].line, b.year, b.month, b.day, b.remind);
+			fprintf(stderr, "%s: %u-%u-%u %d\n", dates[i].line, b.year, b.month, b.day, b.remind_at_minute);
 			failures++;
 		}
 	}
@@ -348,27 +349,28 @@ static void birthdays(void) {
 	memcpy(strstr(card, "2460"), "0815", 4);
 	write_file(path, card, strlen(card));
 	CHECK(!import_file(path, &in) && !in.added && in.known == 1);
-	CHECK(!fw89_contact_birthday(c.id, &b) && b.year == 1980 && b.remind == 8 * 60 + 15);
+	CHECK(!fw89_contact_birthday(c.id, &b) && b.year == 1980 && b.remind_at_minute == 8 * 60 + 15);
 	CHECK(!import_file(path, &in) && in.known == 1 && fw89_contact_count() == 1);
 
-	/* Kept by a save without one, also over a restart; found by its day; and taken away. */
+	/* Read the complete record before editing. An import can change the birthday. */
+	CHECK(!fw89_contact_get(c.id, &c) && c.birthday.month == 5 && c.birthday.day == 21);
 	strcpy(c.note, "x");
 	CHECK(!fw89_contact_save(&c));
 	restart();
-	CHECK(fw89_contact_born(5, 21, ids, 4) == 1 && fw89_contact_born(5, 22, ids, 4) == 0);
-	CHECK(!fw89_contact_birthday(ids[0], &b) && b.year == 1980 && b.remind == 8 * 60 + 15);
+	CHECK(fw89_contact_search_by_birthday(5, 21, ids, 4) == 1 && fw89_contact_search_by_birthday(5, 22, ids, 4) == 0);
+	CHECK(!fw89_contact_birthday(ids[0], &b) && b.year == 1980 && b.remind_at_minute == 8 * 60 + 15);
 	reminded_n = 0;
 	CHECK(!sdk_birthdays(remind, NULL) && reminded_n == 1 && reminded[0].month == 5 &&
-	        reminded[0].day == 21 && reminded[0].remind == 8 * 60 + 15);
+	        reminded[0].day == 21 && reminded[0].remind_at_minute == 8 * 60 + 15);
 	CHECK(!fw89_contact_get(ids[0], &c));
-	b.remind = -1;
+	b.remind_at_minute = -1;
 	CHECK(!fw89_contact_save_birthday(&c, &b));
 	reminded_n = 0;
 	CHECK(!sdk_birthdays(remind, NULL) && !reminded_n);
-	b = (struct fw89_birthday){.month = 2, .day = 30, .remind = -1};
+	b = (struct fw89_birthday){.month = 2, .day = 30, .remind_at_minute = -1};
 	CHECK(fw89_contact_save_birthday(&c, &b) == -EINVAL);
-	b = (struct fw89_birthday){.remind = -1};
-	CHECK(!fw89_contact_save_birthday(&c, &b) && fw89_contact_born(5, 21, ids, 4) == 0);
+	b = (struct fw89_birthday){.remind_at_minute = -1};
+	CHECK(!fw89_contact_save_birthday(&c, &b) && fw89_contact_search_by_birthday(5, 21, ids, 4) == 0);
 	clean();
 }
 
@@ -410,12 +412,12 @@ static void cuts(void) {
 		memset(&c, 0, sizeof(c));
 		strcpy(c.name, "New");
 		CHECK(fw89_contact_save(&c) == -EBADMSG && fw89_contact_delete(1) == -EBADMSG);
-		CHECK(fw89_contact_find("1111111", NULL, 0, NULL) == -EBADMSG);
+		CHECK(fw89_contact_find_by_number("1111111", NULL, NULL, 0) == -EBADMSG);
 		static char after[8192];
 		CHECK(read_file(path, after, sizeof(after)) == n && !memcmp(after, tmp, n));
 	}
-	CHECK(fw89_contact_set_aside(aside, sizeof(aside)) == 0);
-	CHECK(fw89_contact_count() == 0 && fw89_contact_set_aside(aside, sizeof(aside)) == -EINVAL);
+	CHECK(fw89_contact_set_aside_damaged_file(aside, sizeof(aside)) == 0);
+	CHECK(fw89_contact_count() == 0 && fw89_contact_set_aside_damaged_file(aside, sizeof(aside)) == -EINVAL);
 	add("New", "3333333");
 	struct fw89_contact_import in;
 	CHECK(!import_file(aside, &in) && in.added == 2 && fw89_contact_count() == 3);
@@ -423,13 +425,13 @@ static void cuts(void) {
 	restart();
 	CHECK(fw89_contact_search("", ids, 4) == -EBADMSG);
 	char second[128];
-	CHECK(!fw89_contact_set_aside(second, sizeof(second)) && strcmp(second, aside));
+	CHECK(!fw89_contact_set_aside_damaged_file(second, sizeof(second)) && strcmp(second, aside));
 }
 
 static const char *who(const char *number) {
 	static char name[97];
 	uint32_t id;
-	int rc = fw89_contact_find(number, name, sizeof(name), &id);
+	int rc = fw89_contact_find_by_number(number, &id, name, sizeof(name));
 	CHECK(rc >= 0 && (rc == 1) == (id != 0) && (rc == 1) == (name[0] != 0));
 	return name;
 }
@@ -474,7 +476,7 @@ static void finding(void) {
 	WHO("*100#", "");
 	WHO("Bank1234567", "");
 	WHO("", "");
-	CHECK(fw89_contact_find(NULL, NULL, 0, NULL) == 0);
+	CHECK(fw89_contact_find_by_number(NULL, NULL, NULL, 0) == 0);
 
 	/* A short form that fits two people is nobody's; each full number is still its own. */
 	add("City A", "+7 495 5556677");
@@ -509,7 +511,7 @@ static void damage_kept(void) {
 	CHECK(fw89_contact_count() == -EBADMSG);
 	unsigned long before = read_bytes();
 	for (unsigned i = 0; i < 100; i++)
-		CHECK(fw89_contact_find("1111111", NULL, 0, NULL) == -EBADMSG);
+		CHECK(fw89_contact_find_by_number("1111111", NULL, NULL, 0) == -EBADMSG);
 	CHECK(read_bytes() - before < 1000);
 	uint32_t was = fw89_contact_generation();
 	write_file(path, good, n);
@@ -520,7 +522,7 @@ static void damage_kept(void) {
 	before = read_bytes();
 	CHECK(fw89_contact_count() == -EBADMSG && read_bytes() - before < 1000);
 	char aside[128];
-	CHECK(!fw89_contact_set_aside(aside, sizeof(aside)) && fw89_contact_count() == 0);
+	CHECK(!fw89_contact_set_aside_damaged_file(aside, sizeof(aside)) && fw89_contact_count() == 0);
 	remove(aside);
 }
 
@@ -569,14 +571,14 @@ static void files(void) {
 
 	/* Out and in again: the same contacts. */
 	const char *out = file("out.vcf");
-	CHECK(fw89_contact_export(out) == 4);
+	CHECK(fw89_contact_export_all(out) == 4);
 	static char data[4096];
 	size_t n = read_file(out, data, sizeof(data) - 1);
 	data[n] = 0;
 	CHECK(!strstr(data, "X-FW89") && !strcmp(data + n - 11, "END:VCARD\r\n"));
 	CHECK(!import_file(out, &in) && in.known == 4 && !in.added);
 	clean();
-	CHECK(fw89_contact_export(file("none.vcf")) == -ENOENT);
+	CHECK(fw89_contact_export_all(file("none.vcf")) == -ENOENT);
 	CHECK(import_file(file("missing.vcf"), &in) == -ENOENT);
 	CHECK(import_file(work, &in) == -EBADMSG);
 	write_file(file("text.vcf"), "no cards\n", 9);
@@ -585,19 +587,19 @@ static void files(void) {
 	/* The limit: all or nothing. */
 	path = file("many.vcf");
 	FILE *f = fopen(path, "w");
-	for (unsigned i = 0; f && i < FW89_CONTACTS_MAX; i++)
+	for (unsigned i = 0; f && i < FW89_CONTACT_MAX_COUNT; i++)
 		fprintf(f, "BEGIN:VCARD\nFN:Person %u\nTEL:+7916%07u\nEND:VCARD\n", i, i * 7919 % 10000000);
 	if (f)
 		fclose(f);
 	uint32_t anna = add("Anna", "100");
 	CHECK(import_file(path, &in) == -E2BIG && fw89_contact_count() == 1);
 	CHECK(!fw89_contact_delete(anna));
-	CHECK(!import_file(path, &in) && in.added == FW89_CONTACTS_MAX);
+	CHECK(!import_file(path, &in) && in.added == FW89_CONTACT_MAX_COUNT);
 	struct fw89_contact c = {.name = "One more"};
 	CHECK(fw89_contact_save(&c) == -E2BIG);
 	WHO("+79160007919", "Person 1");
 	restart();
-	CHECK(fw89_contact_count() == FW89_CONTACTS_MAX);
+	CHECK(fw89_contact_count() == FW89_CONTACT_MAX_COUNT);
 	WHO("89160015838", "Person 2");
 }
 

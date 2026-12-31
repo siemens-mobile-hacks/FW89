@@ -1,9 +1,14 @@
 <!-- SPDX-License-Identifier: MIT -->
-# FW89 SDK v0.106
+# FW89 SDK v1.0
 
 For a standalone app, start with [the project manifest](guide.md#project-manifest).
 `tools/sdk/fw89pkg.py new myapp` creates a project and `tools/sdk/fw89pkg.py build myapp`
-compiles, packages and verifies it.
+compiles, packages and verifies it. Add `--launcher` to the creation command for
+[a replacement home screen](guide.md#a-launcher).
+
+If your app uses SDK 0.x, start with the [migration index](migration-1.0.md).
+Rebuild the app and its libraries together. SDK 1.0 changes the binary interface.
+A manifest version edit cannot update compiled calls.
 
 The SDK is everything an app in `apps/` may use: the headers in `sdk/include/fw89` and POSIX.
 The build rejects any other include from an app (`tools/check_includes.py`, layer `apps`), so an
@@ -22,67 +27,64 @@ links them is in [../doc/apps-store.md](../doc/apps-store.md).
 #include <fw89/fw89.h>
 
 static unsigned count;
-static fw89_el label;
+static fw89_element label;
 
 static void main_build(fw89_screen *s) {
 	char buf[32];
-	fw89_title(s, "Counter");
-	fw89_el root = fw89_panel(s, FW89_GAP_M);
+	fw89_screen_set_title(s, "Counter");
+	fw89_element root = fw89_screen_set_panel(s, FW89_GAP_M);
 	snprintf(buf, sizeof(buf), "%u", count);
-	label = fw89_el_text(s, root, FW89_EL_CENTER, FW89_TEXT_HEADLINE, FW89_C_ACCENT, buf);
-	fw89_softkeys(s, NULL, FW89_ICON_HASH, fw89_tr("ui.back"));
+	label = fw89_panel_add_text(s, root, FW89_ELEMENT_ALIGN_CENTER, FW89_TEXT_HEADLINE, FW89_COLOR_ACCENT, buf);
+	fw89_screen_set_softkeys(s, NULL, FW89_ICON_HASH, fw89_app_translate(fw89_screen_app(s), "ui.back"));
 }
 
 static bool main_key(fw89_screen *s, const struct fw89_key *k) {
 	char buf[32];
-	if (k->type != FW89_KEY_PRESS || k->role != FW89_ROLE_CENTER)
+	if (k->type != FW89_KEY_PRESS || k->role != FW89_KEY_ROLE_CENTER)
 		return false;
 	snprintf(buf, sizeof(buf), "%u", ++count);
-	fw89_el_set_text(s, label, buf); /* no rebuild */
+	fw89_element_set_text(s, label, buf); /* no rebuild */
 	return true;
 }
 
-static const struct fw89_screen_def main_def = {.id = "main", .build = main_build, .key = main_key};
+static const struct fw89_screen_definition main_def = {.id = "main", .build = main_build, .key = main_key};
 
 static int counter_create(fw89_app *app) {
 	return fw89_screen_push(app, &main_def, NULL) ? 0 : -1;
 }
 
-const struct fw89_app_def fw89_app_counter = {
+const struct fw89_app_definition fw89_app_counter = {
         .id = "counter", .name = "Counter", .icon = FW89_ICON_HASH, .create = counter_create};
 ```
 
 `apps/counter/CMakeLists.txt` is one line, `fw89_app(counter counter.c)`; the build finds the
 app and adds it to the menu (the top-level `FW89_APP_ORDER` puts named apps first). The symbol
 must be `fw89_app_<id>`. Strings normally come from `assets/strings/<lang>.toml` through
-`fw89_tr("app.key")`; the example uses literals to stay short.
+`fw89_app_translate(app, "app.key")`; the example uses literals to stay short.
 
 A counter like it, built outside the firmware as a package, is the SDK's `ui-app` template
 (`sdk/templates/ui-app/counter.c`, sdk/guide.md). The firmware's own apps are fuller examples;
 `apps/notes` is a small one.
 
 An app may also have a console command of its own for builds, `command` in
-`struct fw89_app_def`: "fw89 <id> ARGS..." reaches it on the UI thread with the running app
+`struct fw89_app_definition`: "fw89 <id> ARGS..." reaches it on the UI thread with the running app
 (started first if need be) and ARGS after the id; it prints `<id>: ...` lines and ends with
 `<id>: OK` or `<id>: FAIL ...`, which the console tests wait for.
 
 ## Rules
 
-- **Every `fw89_*` call runs on the UI thread**: in the app's callbacks, its screens' callbacks,
-  timers and event handlers. Nothing here is thread-safe; an app that needs a thread hands
-  results back through a timer. The TLS calls (`tls.h`) are the exception, made for an app's
-  thread of its own: a session belongs to the thread that opened it, and the calls may block
-  that thread for as long as the socket does. So are the microphone's capture calls
-  (`fw89_audio_capture_*`, sdk/guide.md "Recording sound"): one thread reads a capture.
-  SIM menu selections and acknowledgements can wait on a worker (see `sim_menu.h`).
-  `fw89_ima_encode` runs on any thread.
+- **Keep UI work on the UI thread.** Use `fw89_work_start` for blocking work. A successful
+  submission transfers the context to the job. Its `run` callback executes on a worker. Check
+  `fw89_work_is_canceled` between bounded operations. Cancellation suppresses `done` and
+  still runs `release` once. Never keep a borrowed screen or element in a job.
+  A TLS session belongs to one thread. Read each microphone stream from one worker.
 - **Screens are rebuilt, not kept.** Only the front screen exists. `build()` runs again whenever
   the screen comes back to the front, the language or theme changes, or the app calls
   `fw89_screen_rebuild`. Keep state in the app's data (`fw89_app_set_data`) or the screen's
-  context, never in the elements. Element handles (`fw89_el`) and list rows are valid until the
+  context, never in the elements. Element handles (`fw89_element`) and list rows are valid until the
   next build.
-- **Changing a value doesn't need a rebuild**: `fw89_el_set_text/_color/_icon/_value/_hidden`,
-  `fw89_list_set_focus` and `fw89_list_refresh` change the built screen in place.
+- **Changing a value doesn't need a rebuild**: `fw89_element_set_text/_color/_icon/_value/_hidden`,
+  `fw89_list_set_focused_row` and `fw89_list_refresh_visible_rows` change the built screen in place.
 - **Errors are negative errno values** (`-ENOMEM`, `-ERANGE`, ...); calls that return a pointer
   return NULL and set errno.
 - **Closing an app** stops its timers and subscriptions, frees its screens, then calls `destroy`.
@@ -90,79 +92,38 @@ An app may also have a console command of its own for builds, `command` in
 
 ## Headers
 
-`<fw89/fw89.h>` includes all of them except `package.h` and `abi.h`. The headers in
-`fw89/system/` (battery, camera, speed dial, store, USB) are for FW89's own apps and not part of the
-SDK: `<fw89/fw89.h>` doesn't include them, and only the packages built with the image can import the
-few functions `sdk/exports-firmware.txt` lists.
+Start with `<fw89/fw89.h>` or include the specific headers below. Include
+`<fw89/package.h>` for module declarations. The standalone SDK excludes
+`fw89/system/`, which belongs to firmware components.
 
-| Header | What it covers |
-|---|---|
-| `version.h` | `FW89_API_VERSION` (major << 8 \| minor), `fw89_api_version()` of the firmware |
-| `app.h` | The app definition (`create`, `destroy`, `open`, name, menu icon, status line), app data, keep running in the background, close; starting another app with an argument (`fw89_app_start`), opening a file in the app for its type (`fw89_open_file`), the app list; screens (push, pop, rebuild, context); strings: `fw89_tr`, plurals `fw89_trn`, `fw89_lang`, sizes `fw89_format_size`; names in the library's order `fw89_collate`, `fw89_same_name` |
-| `input.h` | Key events (press, release, repeat, long; roles and digits), `fw89_key_digit`, game actions `fw89_key_game` (Up/Down/Left/Right/Fire, A–D on 1/3/7/9) |
-| `ui.h` | Screen chrome (title, data title, pill, softkeys, wallpaper, no clock); bodies: lists (single and double rows, digits, focus, a path line), text view, empty state, and the **panel** (boxes, text, icons, images, bars with in-place setters); editor (plain, prose, for a password), folder and file picker, sheets, dialogs, progress, toasts, errors, the volume HUD; theme colours, gaps and sizes (`fw89_ui_size`); the idle wallpaper (`fw89_wallpaper_set`: a JPEG or PNG, fitted and kept in `/data`) |
-| `archive.h` | On a worker thread: list and extract an archive (`fw89_archive_read`), pack a file or folder into a ZIP (`fw89_archive_zip`) |
-| `bluetooth.h` | Bluetooth: state, search, saved devices, profiles, sending files and their progress, preferences, the device's own name and visibility; the player of a phone that uses this one as its speaker |
-| `cell.h` | The cell monitor's data and lines, from the GSM stack ([../doc/gsm-cell-monitor.md](../doc/gsm-cell-monitor.md)); `-ENOSYS` without telephony |
-| `emoji.h` | The library with the pictures of emoji that an app may bring for the UI's text |
-| `package.h`, `abi.h` | The manifest macros of a loadable module, including `FW89_FILE_EXTENSION` ([guide.md](guide.md)), and the structure versions they record (generated) |
-| `runtime.h` | Publishing native code generated by a runtime |
-| `program.h` | Running `.elf` files: a console program with its stdin and stdout on pipes, a UI app, what kind a file is |
-| `t9.h` | The personal T9 dictionary: read, add and delete words |
-| `icons.h` | The icon set (Phosphor), `FW89_ICON_FILL` for the filled weight. At `FW89_ICONSIZE_HERO` and in `fw89_empty` most come from the default package `icons`; without it the menu's size is drawn in the same space |
-| `canvas.h` | RGB565 surfaces (`fw89_surface_new`, fill, blit, line), `fw89_rgb`, theme colours as RGB565; a surface is shown with `fw89_el_image` and `fw89_el_refresh` |
-| `theme.h` | The colour schemes: list, the one in use, apply, a colour by its token ([../doc/ui/themes.md](../doc/ui/themes.md)) |
-| `contacts.h` | The phone's contacts: list, search, read, save, delete, birthdays, whose number, .vcf import and export, and a list to choose a number from. |
-| `reminder.h` | Reminders of appointments, which the UI shows by itself; a phone that is off starts for them |
-| `timer.h` | UI-thread timers (one-shot or repeating, stopped with their app), a millisecond clock, the date and time and setting them (`fw89_time_set`, or once from a time server with `fw89_time_sync_start`), the clock and date in the user's format, any time in the phone's zone (`fw89_local_time`), the regions for the time zone setting (`fw89_region_at`) |
-| `sms.h` | Read, send, mark read and delete single text messages. Count GSM 7-bit units or UCS-2 characters with `fw89_sms_length`. |
-| `sim_menu.h` | Read the SIM Toolkit menu, select an item and acknowledge its text. |
-| `ussd.h` | Send a service code, read the network response, answer a prompt or cancel the session. |
-| `bus.h` | Subscriptions to battery, card, playback, setting, SMS and media events (`fw89_subscribe` with a mask), the current status (`fw89_status_get`, with the battery's voltage) |
-| `settings.h` | An app's own settings (a table of int, bool and string keys, stored in `/data/fw89var/settings/app-<name>`, shared between opens), and the phone's settings `fw89_sys_get/_set` (language, 24-hour clock, time zone and region, automatic time, volume, key tones and clicks, EQ, pause on unplug, brightness, backlight, keypad lock, slider lock and sounds, legacy tag encoding, CPU and RAM widgets, the CPU's top speed, T9, logging) and `fw89_sys_reset` |
-| `device.h` | The phone's model, baseband, hardware ID, IMEI and whether it has a slider (`fw89_device_*`); FW89's version, git commit and build date (`fw89_build_*`, `tools/buildinfo.py`) |
-| `fs.h` | `/data` and `/card`; an app's files (`fw89_fs_app_path`: `/data/fw89var/apps/<id>.<name>`), safe replacement (whole or in steps, never half-written after a power cut), opening with recovery; a volume's free space (`fw89_fs_space`); path helpers (join, name, parent, extension, within); what a file is by its name (`fw89_file_kind`) |
-| `audio.h` | Playback control on audiod (open, play, pause, stop, seek, state; the state as the UI's last event left it, `fw89_audio_state_cached`, which never waits), volume (15 steps on audiod's 0-20), equaliser presets, beeps |
-| `picture.h` | Picture files (JPEG, PNG, GIF, WebP, BMP, WBMP, TGA, PNM, ICO): what a file is (`fw89_picture_probe`, `fw89_picture_name` by extension), and an RGB565 copy that fits a box (`fw89_picture_open`, an animation's next frame `fw89_picture_next`), with progress and cancel; on the app's own thread, not the UI's |
-| `video.h` | Video files (3GP, MP4/M4V/MOV, AVI, FLV, MKV/WebM; H.264, MPEG-4, H.263, MJPEG, VP8 and others, with AAC, MP3, AMR, PCM or ADPCM sound): what a file is (`fw89_video_name`, `fw89_video_probe`), playback with the sound as the clock (`fw89_video_open`, `_play`, `_pause`, `_seek`), the picture as RGB565 fitted to a view, optionally turned (`fw89_video_view`, `fw89_video_frame`), its info and dropped frames |
-| `media.h` | The music library (mediad): views (songs, artists, albums, genres, folders, playlists and their songs, the queue), songs and groups with their tags, covers at the theme's sizes, paths; the queue: play a view from a song, play a file, play/pause, next, previous, jump, enqueue (next or last), remove, clear, shuffle, repeat; what is playing (`fw89_media_now`, or as the UI's last event left it without waiting for mediad, `fw89_media_now_cached`) |
-| `java.h` | Java: a jar's main class on the phone's CLDC 1.1 VM (`fw89_java_run`, `fw89_java_stop`, `fw89_java_status`), what it printed (`fw89_java_output`); `FW89_EV_JAVA` in `bus.h` (every image, doc/java.md) |
-| `tls.h` | A TLS 1.2/1.3 client for a socket of the app's (`fw89_tls_new`, `fw89_tls_open` in steps until the handshake is done, `fw89_tls_read`, `fw89_tls_write`, `fw89_tls_close`), the certificate verified against the phone's root bundle, the host name and the clock, with the reason when it refused (`fw89_tls_error`, `fw89_tls_error_text`); the bytes it has received so far, for a timeout (`fw89_tls_received`); a root to trust until the next start (`fw89_tls_trust`); random bytes (`fw89_tls_random`). On Mbed TLS, with no thread of its own (doc/browser.md) |
-
-### Where the phone's settings live
-
-Every `fw89_sys_*` setting is kept by the part of the system that uses it, so it holds across
-restarts without the UI: language, 24-hour clock, time zone and region, automatic time, key tones, key clicks, slider lock, the
-CPU and RAM widgets, the CPU's top speed and the T9 options in the UI's namespace "system"; volume,
-EQ and pause on unplug by audiod; brightness, backlight timeout and keypad lock by powerd (namespace
-"power"); the legacy tag encoding by mediad (namespace "media",
-[../doc/mediad.md](../doc/mediad.md)). `fw89_sys_reset` sets each back to its default; files, the
-library, apps' own settings and the time stay. `fw89 sys` prints them all and `fw89 sys reset`
-resets them (doc/development.md). Without a service (on the host) its settings return `-ENOSYS` from
-`fw89_sys_get` and keep nothing.
-
-The card state comes from storaged's events and its status at start. Playback
-(`FW89_EV_PLAYBACK`, `fw89_audio_*`) comes from audiod and the library (`FW89_EV_MEDIA`,
-`fw89_media_*`) from mediad; without them (on the host) the calls return `-ENOSYS` and the
-library is empty. The battery and the charger (`FW89_EV_BATTERY`) come from powerd's events and
-its status at start, and brightness, backlight timeout and keypad lock (`fw89_sys_*`) are kept by
-powerd in its settings namespace "power" ([../doc/powerd.md](../doc/powerd.md)).
+| Task | Headers under `fw89/` |
+| --- | --- |
+| Define an app, present a screen and handle keys | `app.h`, `screen.h`, `input.h`, `ui.h` |
+| Draw and format content | `canvas.h`, `emoji.h`, `icons.h`, `picture.h`, `text.h`, `theme.h` |
+| Observe changes and run jobs | `event.h`, `timer.h`, `work.h` |
+| Read phone information and preferences | `device.h`, `settings.h`, `cell.h`, `bus.h` |
+| Show time and upcoming events | `alarm.h`, `clock.h`, `reminder.h` |
+| Pick or open a shortcut | `launchable.h` |
+| Read and replace files | `fs.h`, `archive.h` |
+| Use contacts and messages | `contacts.h`, `sms.h` |
+| Connect to services | `bluetooth.h`, `network.h`, `tls.h`, `random.h` |
+| Play and record media | `audio.h`, `media.h`, `sound.h`, `video.h` |
+| Check runtime and package contracts | `version.h`, `runtime.h`, `package.h`, `abi.h` |
 
 ## Versions
 
-The SDK's version is `FW89_API_VERSION_MAJOR` and `_MINOR` in `version.h`; every header change bumps
-the minor or, if it breaks something, the major. What decides whether a loaded module runs on a
-firmware is not that number:
+**1.0 requires a rebuild of every 0.x module and library.** Follow the
+[migration guide](migration-1.0.md) before packaging. The phone checks the module's
+SDK major, declared version bounds, imported names and reachable structure versions.
+A matching major alone does not guarantee a successful link. See the
+[package guide](guide.md#versions) for the checks.
 
-- it runs as long as the firmware exports every name it imports;
-- each public structure those functions pass has a version of its own, which the phone checks when
-  it links the module ([guide.md](guide.md#versions));
-- a module may name an oldest SDK version with `FW89_REQUIRES("core", "0.47")`, compared as numbers
-  (0.9 is older than 0.47). The App store offers a version only to phones with that SDK or a
-  newer one ([guide.md](guide.md#sdk-versions-in-the-app-store)).
+`fw89_sdk_version()` returns two 16-bit components. Use `FW89_SDK_MAJOR(v)` and
+`FW89_SDK_MINOR(v)` to decode the value. The compile-time value is `FW89_SDK_VERSION`.
 
-Apps in `apps/` are built with the firmware, so they always match it. The table lists what each
-version added, for choosing that oldest version.
+### Historical 0.x releases
+
+These names describe the earlier SDK. Use the migration guide for current spellings.
 
 | Version | Added or changed |
 |---|---|

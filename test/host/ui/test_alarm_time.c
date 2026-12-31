@@ -36,7 +36,7 @@ static int new_york(int64_t at) {
 #define DAY(d, h, m) ((int64_t)(d) * ALARM_DAY + (h) * 60 + (m))
 
 static void summer_time(void) {
-	struct fw89_alarm a = {.minute = 7 * 60, .days = 0x7F, .on = true};
+	struct alarm_entry a = {.minute = 7 * 60, .days = 0x7F, .on = true};
 	is("Saturday, winter", alarm_due(&a, DAY(20540, 0, 0), berlin), DAY(20540, 6, 0));
 	is("Sunday, summer", alarm_due(&a, DAY(20540, 6, 0), berlin), DAY(20541, 5, 0));
 	is("Saturday, summer", alarm_due(&a, DAY(20750, 0, 0), berlin), DAY(20750, 5, 0));
@@ -67,7 +67,7 @@ static void summer_time(void) {
 
 int main(void) {
 	summer_time();
-	struct fw89_alarm a = {.minute = 7 * 60, .on = true};
+	struct alarm_entry a = {.minute = 7 * 60, .on = true};
 	is("Monday", alarm_weekday(MONDAY), 0);
 	is("Sunday", alarm_weekday(MONDAY - 1), 6);
 	is("once, today", alarm_due(&a, AT(0, 6, 59), utc), AT(0, 7, 0));
@@ -81,7 +81,7 @@ int main(void) {
 	is("Sundays", alarm_due(&a, AT(0, 0, 0), utc), AT(6, 7, 0));
 	a.on = false;
 	is("off", alarm_due(&a, AT(0, 0, 0), utc), -1);
-	struct fw89_alarm list[] = {{.minute = 600, .on = true}, {.minute = 30, .on = true}, a};
+	struct alarm_entry list[] = {{.minute = 600, .on = true}, {.minute = 30, .on = true}, a};
 	is("the first of them", alarm_first(list, 3, AT(0, 9, 0), utc), AT(0, 10, 0));
 	is("the first tomorrow", alarm_first(list, 3, AT(0, 11, 0), utc), AT(1, 0, 30));
 	is("none", alarm_first(list + 2, 1, AT(0, 0, 0), utc), -1);

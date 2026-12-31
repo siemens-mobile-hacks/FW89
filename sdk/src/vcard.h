@@ -52,8 +52,8 @@ int vcard_write(
 /* Whether it is a date (month 0: none is fine) with a time that exists. */
 bool vcard_birthday_ok(const struct fw89_birthday *b);
 
-/* The number without its formatting, with its tones (fw89_number_dialled()); false if it isn't one.
+/* The number without its formatting, with its tones (fw89_phone_number_dialed_length()); false if it isn't one.
    *cut: its tones were left out, as they are too many or none. */
-bool vcard_number(const char *text, char out[FW89_NUMBER_MAX + 1], bool *cut);
+bool vcard_number(const char *text, char out[FW89_PHONE_NUMBER_MAX + 1], bool *cut);
 
 uint32_t vcard_crc32(uint32_t crc, const void *data, size_t len);

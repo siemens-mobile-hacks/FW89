@@ -5,6 +5,11 @@
  * recording has no thread and no capture, so the phone may sleep. No thread outlives the app:
  * its code goes with the package.
  */
+#include <fw89/system/app.h>
+#include <fw89/system/bus.h>
+#include <fw89/system/fs.h>
+#include <fw89/system/ui.h>
+#include <fw89/clock.h>
 #include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
@@ -49,9 +54,9 @@ enum {
 	KEY_FORMAT = 1
 };
 static const struct fw89_setting keys[] = {
-        {KEY_FORMAT, FW89_SETTING_INT, "format", WAV_PCM, WAV_IMA, WAV_PCM, NULL},
+        {KEY_FORMAT, FW89_SETTING_INT, "format", WAV_PCM, WAV_IMA, WAV_PCM, 0, NULL},
 };
-static const struct fw89_settings_def settings = {"recorder", 1, keys, 1};
+static const struct fw89_settings_definition settings = {"recorder", 1, keys, 1};
 
 struct entry {
 	char *name;
@@ -75,14 +80,14 @@ static struct {
 	char path[PATH_MAX_LEN];
 	char leftover[PATH_MAX_LEN]; /* its card went before anything was safe: deleted once it is back */
 	struct wav wav;
-	fw89_capture *mic;
+	fw89_microphone *mic;
 	pthread_t thread;
 	atomic_bool stop, done;
 	atomic_uint ms;
 	uint32_t started;
 	int result, ended; /* the thread's error; wav_end()'s, where the thread called it */
-	fw89_timer *tick;
-	fw89_el time_el, room_el;
+	int tick;
+	fw89_element time_el, room_el;
 } g;
 
 static bool card_in(void) {
@@ -92,7 +97,7 @@ static bool card_in(void) {
 }
 
 static const char *folder(bool card) {
-	return card ? FW89_DIR_CARD FOLDER : FW89_DIR_DATA FOLDER;
+	return card ? FW89_FOLDER_CARD FOLDER : FW89_FOLDER_PHONE FOLDER;
 }
 
 static void stamp(char *buf, size_t len, uint64_t ms) {
@@ -105,7 +110,10 @@ static void stamp(char *buf, size_t len, uint64_t ms) {
 
 /* The format of the next recording. */
 static enum wav_format chosen_format(void) {
-	return g.st && fw89_settings_get_int(g.st, KEY_FORMAT) == WAV_IMA ? WAV_IMA : WAV_PCM;
+	int32_t value = WAV_PCM;
+	if (g.st)
+		fw89_settings_get_int(g.st, KEY_FORMAT, &value);
+	return value == WAV_IMA ? WAV_IMA : WAV_PCM;
 }
 
 static void room_text(char *buf, size_t len, enum wav_format format, uint64_t bytes) {
@@ -121,7 +129,7 @@ static void room_text(char *buf, size_t len, enum wav_format format, uint64_t by
 /* Bytes of sound a new file on the drive may take. */
 static uint64_t room(bool card) {
 	uint64_t avail, total, keep = card ? KEEP_CARD : KEEP_PHONE;
-	if (!fw89_fs_space(card ? FW89_DIR_CARD : FW89_DIR_DATA, &avail, &total, NULL) || avail < keep)
+	if (!fw89_fs_space(card ? FW89_FOLDER_CARD : FW89_FOLDER_PHONE, &avail, &total, NULL) || avail < keep)
 		return 0;
 	return avail - keep < FILE_MAX ? avail - keep : FILE_MAX;
 }
@@ -140,7 +148,7 @@ static void collect(bool card) {
 	DIR *d = opendir(folder(card));
 	struct dirent *e;
 	while (d && (e = readdir(d))) {
-		if (e->d_name[0] == '.' || strcasecmp(fw89_path_ext(e->d_name), "wav"))
+		if (e->d_name[0] == '.' || strcasecmp(fw89_path_extension(e->d_name), "wav"))
 			continue;
 		if (g.n == g.cap) {
 			unsigned cap = g.cap ? g.cap * 2 : 16;
@@ -166,8 +174,8 @@ static int newest(const void *a, const void *b) {
 	char xs[256], ys[256];
 	snprintf(xs, sizeof(xs), "%.*s", (int)strlen(x->name) - 4, x->name);
 	snprintf(ys, sizeof(ys), "%.*s", (int)strlen(y->name) - 4, y->name);
-	int c = fw89_collate(ys, xs);
-	c = c ? c : fw89_collate(y->name, x->name);
+	int c = fw89_name_compare(ys, xs);
+	c = c ? c : fw89_name_compare(y->name, x->name);
 	return c ? c : (int)x->card - (int)y->card;
 }
 
@@ -185,7 +193,7 @@ static unsigned find(const char *path) {
 }
 
 static struct entry *focused(void) {
-	unsigned i = fw89_list_focus(g.list);
+	unsigned i = fw89_list_focused_row(g.list);
 	return i && i <= g.n ? &g.e[i - 1] : NULL;
 }
 
@@ -204,14 +212,14 @@ static void reload(const char *path) {
 	fw89_screen_rebuild(g.list);
 	unsigned row = path ? find(path) : kept ? find(was) : 0;
 	if (path || row)
-		fw89_list_set_focus(g.list, row);
+		fw89_list_set_focused_row(g.list, row);
 }
 
 /* --- Recording ------------------------------------------------------------------------------ */
 
 static void *record(void *arg) {
 	(void)arg;
-	int16_t pcm[FW89_CAPTURE_BLOCK_MAX];
+	int16_t pcm[FW89_MICROPHONE_BLOCK_MAX_SAMPLES];
 	uint64_t t = 0;
 	int err = 0;
 	/* The live microphone can refill the ring while we're draining it. One ring's worth
@@ -224,7 +232,7 @@ static void *record(void *arg) {
 				break;
 			tail--;
 		}
-		long n = fw89_audio_capture_read(g.mic, pcm, FW89_CAPTURE_BLOCK_MAX, &t, stop ? 0 : 200);
+		long n = fw89_microphone_read(g.mic, stop ? 0 : 200, &t, pcm, FW89_MICROPHONE_BLOCK_MAX_SAMPLES);
 		if (n < 0)
 			err = (int)n;
 		else if (n > 0)
@@ -240,7 +248,7 @@ static void *record(void *arg) {
 	 * tick would end the recording, may have stopped by then. */
 	if (err == -ESHUTDOWN) {
 		g.ended = wav_end(&g.wav, g.on_card);
-		fw89_audio_capture_stop(g.mic);
+		fw89_microphone_stop(g.mic);
 		g.mic = NULL;
 	}
 	g.result = err;
@@ -252,16 +260,16 @@ static void on_tick(void *ctx);
 
 /* Starts the microphone and the thread on the open file. */
 static int run(void) {
-	int err = fw89_audio_capture_start(WAV_RATE, BUFFER_MS, &g.mic);
+	int err = fw89_microphone_start(WAV_RATE, BUFFER_MS, &g.mic);
 	if (err)
 		return err;
 	wav_pause(&g.wav);
-	g.started = fw89_ms() - atomic_load(&g.ms);
+	g.started = fw89_uptime_ms() - atomic_load(&g.ms);
 	atomic_store(&g.stop, false);
 	atomic_store(&g.done, false);
-	g.tick = fw89_timer_start(g.app, TICK_MS, true, on_tick, NULL);
+	g.tick = fw89_timer_start_repeating(g.app, TICK_MS, on_tick, NULL);
 	err = ENOMEM;
-	if (g.tick) {
+	if (g.tick > 0) {
 		pthread_attr_t attr;
 		struct sched_param sp = {.sched_priority = PRIORITY};
 		pthread_attr_init(&attr);
@@ -274,13 +282,13 @@ static int run(void) {
 	}
 	if (err) {
 		fw89_timer_stop(g.tick);
-		g.tick = NULL;
-		fw89_audio_capture_stop(g.mic);
+		g.tick = 0;
+		fw89_microphone_stop(g.mic);
 		g.mic = NULL;
 		return -err;
 	}
 	g.state = RECORDING;
-	fw89_app_set_label(g.app, fw89_tr("recorder.recording"));
+	fw89_app_set_switcher_name(g.app, fw89_tr("recorder.recording"));
 	return 0;
 }
 
@@ -291,11 +299,11 @@ static int halt(void) {
 	atomic_store(&g.stop, true);
 	pthread_join(g.thread, NULL);
 	if (g.mic) {
-		fw89_audio_capture_stop(g.mic);
+		fw89_microphone_stop(g.mic);
 		g.mic = NULL;
 	}
 	fw89_timer_stop(g.tick);
-	g.tick = NULL;
+	g.tick = 0;
 	g.state = PAUSED;
 	return g.result;
 }
@@ -316,35 +324,35 @@ static int save(int err) {
 /* Back to the list, saying what ended the recording: err, or the text why if not NULL. */
 static void finish(const char *why, int err) {
 	err = save(err);
-	fw89_app_set_label(g.app, NULL);
+	fw89_app_set_switcher_name(g.app, NULL);
 	if (g.live)
 		fw89_screen_pop(g.live);
 	reload(g.path);
 	if (why)
-		fw89_error(why);
+		fw89_error_show(why);
 	else if (err == -ESHUTDOWN) /* the screen says so */
 		return;
 	else if (err == -EINTR) /* a dialog would cover the call */
-		fw89_toast(fw89_tr("recorder.call"), FW89_ICON_MICROPHONE_STAGE);
+		fw89_toast_show(fw89_tr("recorder.call"), FW89_ICON_MICROPHONE_STAGE);
 	else if (err == -ENOSPC)
-		fw89_error(fw89_tr("recorder.full"));
+		fw89_error_show(fw89_tr("recorder.full"));
 	else if (err && g.on_card && !card_in())
-		fw89_error(fw89_tr(g.wav.synced ? "recorder.removed" : "recorder.removed_none"));
+		fw89_error_show(fw89_tr(g.wav.synced ? "recorder.removed" : "recorder.removed_none"));
 	else if (err)
-		fw89_error(fw89_tr(g.wav.synced ? "recorder.failed" : "recorder.failed_none"));
+		fw89_error_show(fw89_tr(g.wav.synced ? "recorder.failed" : "recorder.failed_none"));
 	else
-		fw89_toast(fw89_tr("recorder.saved"), FW89_ICON_CHECK_CIRCLE | FW89_ICON_FILL);
+		fw89_toast_show(fw89_tr("recorder.saved"), FW89_ICON_CHECK_CIRCLE | FW89_ICON_FILL);
 }
 
 static void show(void) {
 	char text[64];
 	/* The writer can be several seconds behind the microphone. */
-	unsigned ms = g.state == RECORDING ? fw89_ms() - g.started : atomic_load(&g.ms);
+	unsigned ms = g.state == RECORDING ? fw89_uptime_ms() - g.started : atomic_load(&g.ms);
 	stamp(text, sizeof(text), ms);
-	fw89_el_set_text(g.live, g.time_el, text);
+	fw89_element_set_text(g.live, g.time_el, text);
 	uint64_t used = wav_ms_bytes(g.wav.format, ms);
 	room_text(text, sizeof(text), g.wav.format, g.wav.limit > used ? g.wav.limit - used : 0);
-	fw89_el_set_text(g.live, g.room_el, text);
+	fw89_element_set_text(g.live, g.room_el, text);
 }
 
 static void on_tick(void *ctx) {
@@ -356,7 +364,7 @@ static void on_tick(void *ctx) {
 }
 
 static void start_error(int err) {
-	fw89_error(fw89_tr(err == -EBUSY                           ? "recorder.busy"
+	fw89_error_show(fw89_tr(err == -EBUSY                           ? "recorder.busy"
 	                   : err == -ENOTSUP || err == -ENOSYS     ? "recorder.no_mic"
 	                   : err == -ENOSPC                        ? "recorder.no_space"
 	                                                           : "recorder.start_failed"));
@@ -364,16 +372,16 @@ static void start_error(int err) {
 
 /* A new file named by the clock in the drive's folder: its descriptor, or a negative errno. */
 static int new_file(void) {
-	struct fw89_datetime t;
+	struct fw89_date_time t;
 	if (mkdir(folder(g.on_card), 0777) != 0 && errno != EEXIST)
 		return -errno;
-	fw89_now(&t);
+	fw89_clock_get(&t);
 	for (int i = 1; i < 1000; i++) {
 		char more[8] = "";
 		if (i > 1)
 			snprintf(more, sizeof(more), " (%d)", i);
 		snprintf(g.path, sizeof(g.path), "%s/%04d-%02d-%02d %02d.%02d%s.wav", folder(g.on_card),
-		        t.year, t.mon, t.mday, t.hour, t.min, more);
+		        t.year, t.month, t.day, t.hour, t.minute, more);
 		int fd = open(g.path, O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0666);
 		if (fd >= 0 || errno != EEXIST)
 			return fd >= 0 ? fd : -errno;
@@ -381,7 +389,7 @@ static int new_file(void) {
 	return -EEXIST;
 }
 
-static const struct fw89_screen_def live_def;
+static const struct fw89_screen_definition live_def;
 
 static void start(void) {
 	if (g.state != IDLE)
@@ -418,7 +426,7 @@ static void toggle(void) {
 			finish(NULL, err);
 			return;
 		}
-		fw89_app_set_label(g.app, fw89_tr("recorder.paused"));
+		fw89_app_set_switcher_name(g.app, fw89_tr("recorder.paused"));
 	} else {
 		int err = run();
 		if (err)
@@ -430,20 +438,20 @@ static void toggle(void) {
 static void live_build(fw89_screen *s) {
 	bool on = g.state == RECORDING;
 	g.live = s;
-	fw89_title(s, fw89_tr("recorder.name"));
-	bool square = fw89_ui_square();
-	fw89_el root = fw89_panel(s, square ? FW89_GAP_XS : FW89_GAP_M);
-	fw89_el card = fw89_el_box(s, root,
-	        FW89_EL_CARD | FW89_EL_CENTER | FW89_EL_FILL | (square ? FW89_EL_COMPACT : 0),
+	fw89_screen_set_title(s, fw89_tr("recorder.name"));
+	bool square = fw89_display_is_square();
+	fw89_element root = fw89_screen_set_panel(s, square ? FW89_GAP_XS : FW89_GAP_M);
+	fw89_element card = fw89_panel_add_box(s, root,
+	        FW89_ELEMENT_CARD | FW89_ELEMENT_ALIGN_CENTER | FW89_ELEMENT_FILL | (square ? FW89_ELEMENT_COMPACT : 0),
 	        square ? FW89_GAP_0 : FW89_GAP_S);
-	fw89_el_icon(s, card, 0, on ? FW89_ICON_MICROPHONE_STAGE : FW89_ICON_PAUSE,
-	        square ? FW89_ICONSIZE_INLINE : FW89_ICONSIZE_MENU, on ? FW89_C_DANGER : FW89_C_TEXT3);
-	g.time_el = fw89_el_text(s, card, FW89_EL_CENTER, FW89_TEXT_CLOCK, FW89_C_TEXT, "");
-	fw89_el_text(s, card, FW89_EL_CENTER, FW89_TEXT_BODY, FW89_C_TEXT2,
+	fw89_panel_add_icon(s, card, 0, on ? FW89_ICON_MICROPHONE_STAGE : FW89_ICON_PAUSE,
+	        square ? FW89_ICON_SIZE_INLINE : FW89_ICON_SIZE_MENU, on ? FW89_COLOR_DANGER : FW89_COLOR_TEXT_HINT);
+	g.time_el = fw89_panel_add_text(s, card, FW89_ELEMENT_ALIGN_CENTER, FW89_TEXT_CLOCK, FW89_COLOR_TEXT, "");
+	fw89_panel_add_text(s, card, FW89_ELEMENT_ALIGN_CENTER, FW89_TEXT_BODY, FW89_COLOR_TEXT_SECONDARY,
 	        fw89_tr(on ? "recorder.recording" : "recorder.paused"));
-	g.room_el = fw89_el_text(s, root, FW89_EL_CENTER, FW89_TEXT_CAPTION, FW89_C_TEXT2, "");
+	g.room_el = fw89_panel_add_text(s, root, FW89_ELEMENT_ALIGN_CENTER, FW89_TEXT_CAPTION, FW89_COLOR_TEXT_SECONDARY, "");
 	show();
-	fw89_softkeys(s, fw89_tr("recorder.stop"), on ? FW89_ICON_PAUSE : FW89_ICON_PLAY,
+	fw89_screen_set_softkeys(s, fw89_tr("recorder.stop"), on ? FW89_ICON_PAUSE : FW89_ICON_PLAY,
 	        fw89_tr("ui.back"));
 }
 
@@ -457,21 +465,21 @@ static bool live_key(fw89_screen *s, const struct fw89_key *k) {
 	if (k->type != FW89_KEY_PRESS)
 		return false;
 	switch (k->role) {
-		case FW89_ROLE_CENTER:
+		case FW89_KEY_ROLE_CENTER:
 			toggle();
 			return true;
-		case FW89_ROLE_SOFT_LEFT:
+		case FW89_KEY_ROLE_SOFT_LEFT:
 			finish(NULL, 0);
 			return true;
-		case FW89_ROLE_SOFT_RIGHT:
-		case FW89_ROLE_END: {
+		case FW89_KEY_ROLE_SOFT_RIGHT:
+		case FW89_KEY_ROLE_END: {
 			struct fw89_dialog d = {.icon = FW89_ICON_MICROPHONE_STAGE,
-			        .tone = FW89_TONE_ACCENT,
+			        .tone = FW89_DIALOG_NORMAL,
 			        .title = fw89_tr("recorder.stop_ask"),
 			        .text = fw89_tr("recorder.stop_text"),
-			        .left = fw89_tr("recorder.stop"),
-			        .right = fw89_tr("recorder.go_on"),
-			        .done = stop_answer};
+			        .accept_label = fw89_tr("recorder.stop"),
+			        .dismiss_label = fw89_tr("recorder.go_on"),
+			        .answered = stop_answer};
 			fw89_dialog_show(s, &d);
 			return true;
 		}
@@ -485,7 +493,7 @@ static void live_destroy(fw89_screen *s) {
 	g.live = NULL;
 }
 
-static const struct fw89_screen_def live_def = {
+static const struct fw89_screen_definition live_def = {
         .id = "recording", .build = live_build, .key = live_key, .destroy = live_destroy};
 
 /* --- The list ------------------------------------------------------------------------------- */
@@ -495,10 +503,10 @@ static void row(fw89_screen *s, unsigned i, struct fw89_row *r) {
 	static char sub[64];
 	if (!i) {
 		r->icon = FW89_ICON_MICROPHONE_STAGE;
-		r->flags = FW89_ROW_ACCENT;
+		r->accent_icon = true;
 		r->label = fw89_tr("recorder.new");
 		room_text(sub, sizeof(sub), chosen_format(), room(card_in()));
-		r->sub = sub;
+		r->second_line = sub;
 		return;
 	}
 	struct entry *e = &g.e[i - 1];
@@ -511,30 +519,30 @@ static void row(fw89_screen *s, unsigned i, struct fw89_row *r) {
 			wav_length(path, &e->ms);
 		}
 	}
-	struct fw89_datetime t = {0};
+	struct fw89_date_time t = {0};
 	char len[24];
-	fw89_local_time((uint32_t)e->when, &t);
+	fw89_local_time_from_unix((uint32_t)e->when, &t);
 	stamp(len, sizeof(len), e->ms);
-	snprintf(sub, sizeof(sub), "%s · %02d.%02d.%04d", len, t.mday, t.mon, t.year);
+	snprintf(sub, sizeof(sub), "%s · %02d.%02d.%04d", len, t.day, t.month, t.year);
 	r->icon = FW89_ICON_FILE_AUDIO;
-	r->flags = FW89_ROW_DATA;
+	r->label_scrolls = true;
 	r->label = e->name;
-	r->sub = sub;
+	r->second_line = sub;
 }
 
 static void list_build(fw89_screen *s) {
-	fw89_title(s, fw89_tr("recorder.name"));
-	fw89_list(s, g.n + 1, FW89_ROW_DOUBLE, row, 0);
-	fw89_softkeys(s, fw89_tr("ui.options"), FW89_ICON_CHECK, fw89_tr("ui.back"));
+	fw89_screen_set_title(s, fw89_tr("recorder.name"));
+	fw89_screen_set_list(s, g.n + 1, FW89_ROW_DOUBLE, row, 0);
+	fw89_screen_set_softkeys(s, fw89_tr("ui.options"), FW89_ICON_CHECK, fw89_tr("ui.back"));
 }
 
 static void play(struct entry *e) {
 	char path[PATH_MAX_LEN];
-	int err = entry_path(e, path, sizeof(path)) ? fw89_open_file(path) : -EIO;
+	int err = entry_path(e, path, sizeof(path)) ? fw89_file_open_in_app(path) : -EIO;
 	if (err == -EAGAIN)
-		fw89_toast(fw89_tr("ui.sound_busy"), FW89_ICON_MUSIC_NOTES);
+		fw89_toast_show(fw89_tr("ui.sound_busy"), FW89_ICON_MUSIC_NOTES);
 	else if (err)
-		fw89_error(fw89_tr("files.err_io"));
+		fw89_error_show(fw89_tr("files.err_io"));
 }
 
 static void activate(fw89_screen *s, unsigned i) {
@@ -545,17 +553,18 @@ static void activate(fw89_screen *s, unsigned i) {
 		play(&g.e[i - 1]);
 }
 
-static bool renamed(fw89_screen *s, const char *text, const char **why) {
+static bool renamed(fw89_screen *s, const char *text, const char **why, void *context) {
+	(void)context;
 	(void)s;
 	char name[256], to[PATH_MAX_LEN];
-	bool wav = !strcasecmp(fw89_path_ext(text), "wav");
-	size_t max = g.target_card ? 255 : FW89_NAME_MAX_DATA;
+	bool wav = !strcasecmp(fw89_path_extension(text), "wav");
+	size_t max = g.target_card ? 255 : FW89_FILE_NAME_MAX_UTF16_UNITS;
 	if (text[0] == '.' || !text[0]) {
 		*why = fw89_tr(!text[0] || !strcasecmp(text, ".wav") ? "files.name_empty" : "files.name_bad");
 		return false;
 	}
 	if (snprintf(name, sizeof(name), "%s%s", text, wav ? "" : ".wav") >= (int)sizeof(name) ||
-	        fw89_name_units(name) > max) {
+	        fw89_file_name_utf16_units(name) > max) {
 		*why = fw89_tr("files.name_long");
 		return false;
 	}
@@ -575,9 +584,9 @@ static void deleted(fw89_screen *s, bool left) {
 	if (!left)
 		return;
 	if (unlink(g.target) != 0) {
-		fw89_error(fw89_tr("files.cant_delete"));
+		fw89_error_show(fw89_tr("files.cant_delete"));
 	} else {
-		fw89_toast(fw89_tr("files.deleted"), FW89_ICON_TRASH);
+		fw89_toast_show(fw89_tr("files.deleted"), FW89_ICON_TRASH);
 		fw89_media_rescan(); /* Music lists recordings too */
 	}
 	reload(NULL);
@@ -588,7 +597,7 @@ static void format_chosen(fw89_screen *s, int i) {
 		return;
 	int err = fw89_settings_set_int(g.st, KEY_FORMAT, i == 1 ? WAV_IMA : WAV_PCM);
 	if (err)
-		fw89_error(fw89_tr("files.err_io"));
+		fw89_error_show(fw89_tr("files.err_io"));
 	fw89_screen_rebuild(s); /* the time there is room for */
 }
 
@@ -613,25 +622,25 @@ static void option(fw89_screen *s, int i) {
 	} else if (i == 1) {
 		char base[256];
 		snprintf(base, sizeof(base), "%.*s", (int)strlen(e->name) - 4, e->name);
-		struct fw89_editor_def d = {.title = fw89_tr("files.rename_title"),
+		struct fw89_editor_definition d = {.title = fw89_tr("files.rename_title"),
 		        .text = base,
-		        .ext = e->name + strlen(e->name) - 4,
-		        .max = e->card ? 255 : FW89_NAME_MAX_DATA,
-		        .fat_name = true,
+		        .extension = e->name + strlen(e->name) - 4,
+		        .max_characters = e->card ? 255 : FW89_FILE_NAME_MAX_UTF16_UNITS,
+		        .kind = FW89_EDITOR_FILE_NAME,
 		        .done = renamed};
 		fw89_editor_push(g.app, &d, NULL);
 	} else {
 		char len[24];
 		stamp(len, sizeof(len), e->ms);
 		struct fw89_dialog d = {.icon = FW89_ICON_TRASH,
-		        .tone = FW89_TONE_DANGER,
+		        .tone = FW89_DIALOG_DANGER,
 		        .title = fw89_tr("recorder.delete_ask"),
-		        .name = e->name,
-		        .meta = len,
+		        .subject = e->name,
+		        .subject_info = len,
 		        .text = fw89_tr("files.cant_undo"),
-		        .left = fw89_tr("files.delete"),
-		        .right = fw89_tr("ui.cancel"),
-		        .done = deleted};
+		        .accept_label = fw89_tr("files.delete"),
+		        .dismiss_label = fw89_tr("ui.cancel"),
+		        .answered = deleted};
 		fw89_dialog_show(s, &d);
 	}
 }
@@ -644,7 +653,7 @@ static void new_chosen(fw89_screen *s, int i) {
 }
 
 static bool list_key(fw89_screen *s, const struct fw89_key *k) {
-	if (k->type != FW89_KEY_PRESS || k->role != FW89_ROLE_SOFT_LEFT)
+	if (k->type != FW89_KEY_PRESS || k->role != FW89_KEY_ROLE_SOFT_LEFT)
 		return false;
 	const char *none[] = {fw89_tr("recorder.new"), fw89_tr("recorder.quality")};
 	const char *items[] = {fw89_tr("recorder.play"), fw89_tr("files.rename"),
@@ -657,21 +666,21 @@ static bool list_key(fw89_screen *s, const struct fw89_key *k) {
 	return true;
 }
 
-static const struct fw89_screen_def list_def = {
-        .id = "recordings", .build = list_build, .key = list_key, .activate = activate};
+static const struct fw89_screen_definition list_def = {
+        .id = "recordings", .build = list_build, .key = list_key, .row_chosen = activate};
 
 /* --- The app -------------------------------------------------------------------------------- */
 
 static void on_event(const struct fw89_event *ev, void *ctx) {
 	(void)ctx;
-	if (ev->type == FW89_EV_CALL) {
+	if (ev->type == FW89_EVENT_CALL) {
 		/* Before the call takes the microphone: the ring needs the audio path. */
-		if (g.state == RECORDING && ev->u.call.state != FW89_CALL_NONE &&
-		        ev->u.call.state != FW89_CALL_ENDED)
+		if (g.state == RECORDING && ev->data.call.state != FW89_CALL_NONE &&
+		        ev->data.call.state != FW89_CALL_ENDED)
 			finish(NULL, -EINTR);
 		return;
 	}
-	bool in = ev->u.card.state == FW89_CARD_MOUNTED;
+	bool in = ev->data.card.state == FW89_CARD_MOUNTED;
 	if (in == g.mounted)
 		return;
 	g.mounted = in;
@@ -691,13 +700,13 @@ static int create(fw89_app *app) {
 	memset(&g, 0, sizeof(g));
 	g.app = app;
 	g.mounted = card_in();
-	g.st = fw89_settings_open(&settings); /* NULL: the default */
+	fw89_settings_open(&settings, &g.st); /* NULL: the default */
 	g.list = fw89_screen_push(app, &list_def, NULL);
 	if (!g.list) {
 		fw89_settings_close(g.st);
 		return -ENOMEM;
 	}
-	fw89_subscribe(app, FW89_EV_MASK(FW89_EV_CARD) | FW89_EV_MASK(FW89_EV_CALL), on_event, NULL);
+	fw89_event_subscribe(app, FW89_EVENT_CARD | FW89_EVENT_CALL, on_event, NULL);
 	reload(NULL);
 	return 0;
 }
@@ -710,14 +719,14 @@ static void resume(fw89_app *app) {
 
 static void destroy(fw89_app *app) {
 	(void)app;
-	g.tick = NULL; /* the closing app's timers are gone already */
+	g.tick = 0; /* the closing app's timers are gone already */
 	if (g.state != IDLE)
 		save(0);
 	fw89_settings_close(g.st);
 	clear();
 }
 
-const struct fw89_app_def fw89_app_recorder = {.id = "recorder",
+const struct fw89_app_definition fw89_app_recorder = {.id = "recorder",
         .name = "recorder.name",
         .icon = FW89_ICON_MICROPHONE_STAGE,
         .create = create,

@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: MIT */
 /* Installed images: Settings > Storage > Erase drives and Drive sizes, and the installed S66's setup at start.
  * Keep LVGL and all input on the UI thread during storage setup. */
+#include <fw89/system/app.h>
 #include <errno.h>
 #include <limits.h>
 #include <poll.h>
@@ -290,7 +291,7 @@ static bool answer_key(int fd, int wdt, bool services, struct input_event *ev) {
 	ui_port_bus_in(services);
 	if (read(fd, ev, sizeof(*ev)) != sizeof(*ev))
 		return false;
-	struct fw89_key k = {.type = ev->type, .role = ev->role, .code = ev->key, .count = ev->value};
+	struct fw89_key k = {.type = ev->type, .role = ev->role, .code = ev->key, .repeat_count = ev->value};
 	bool dark = ui_power.dark;
 	return ui_power_key(&k) && !dark && ev->type == INPUT_PRESS;
 }
@@ -414,8 +415,8 @@ void ui_format_run(int fd, int wdt, struct bus *bus) {
 		bool key = answer_key(fd, wdt, services, &ev), call = services && interrupted(modal);
 		if (!key && !call)
 			continue;
-		bool back = call || ev.role == FW89_ROLE_SOFT_RIGHT || ev.role == FW89_ROLE_END;
-		bool next = ev.role == FW89_ROLE_SOFT_LEFT || ev.role == FW89_ROLE_CENTER;
+		bool back = call || ev.role == FW89_KEY_ROLE_SOFT_RIGHT || ev.role == FW89_KEY_ROLE_END;
+		bool next = ev.role == FW89_KEY_ROLE_SOFT_LEFT || ev.role == FW89_KEY_ROLE_CENTER;
 		if (finished || back) {
 			if (finished && !next && !back)
 				continue;
@@ -431,9 +432,9 @@ void ui_format_run(int fd, int wdt, struct bus *bus) {
 		}
 		if (no_resize || (keep && choose && next && split[at].current))
 			continue;
-		if (choose && (ev.role == FW89_ROLE_UP || ev.role == FW89_ROLE_RIGHT ||
-		                      ev.role == FW89_ROLE_DOWN || ev.role == FW89_ROLE_LEFT)) {
-			bool more = ev.role == FW89_ROLE_UP || ev.role == FW89_ROLE_RIGHT;
+		if (choose && (ev.role == FW89_KEY_ROLE_UP || ev.role == FW89_KEY_ROLE_RIGHT ||
+		                      ev.role == FW89_KEY_ROLE_DOWN || ev.role == FW89_KEY_ROLE_LEFT)) {
+			bool more = ev.role == FW89_KEY_ROLE_UP || ev.role == FW89_KEY_ROLE_RIGHT;
 			if (more ? at + 1 < nsplits : at > 0) {
 				at += more ? 1 : -1;
 				split_show(panel, fd, &split[at], "settings.drive_sizes", cancel);
@@ -450,7 +451,7 @@ void ui_format_run(int fd, int wdt, struct bus *bus) {
 			else
 				show(panel, fd, keep ? "settings.resize_confirm_charge" : "settings.drive_confirm_charge",
 				        NULL, cancel);
-		} else if (confirm && ev.key == FW89_KC_HASH) {
+		} else if (confirm && ev.key == FW89_KEY_CODE_HASH) {
 			if (!power_ready(bus)) {
 				finished = true;
 				show(panel, fd, "settings.drive_battery", NULL, "settings.drive_off");
@@ -529,9 +530,9 @@ static int cut_key(int fd, int wdt, enum ui_sysmodal modal) {
 		bool key = answer_key(fd, wdt, true, &ev);
 		if (interrupted(modal))
 			return 0;
-		if (key && (ev.role == FW89_ROLE_SOFT_LEFT || ev.role == FW89_ROLE_CENTER))
+		if (key && (ev.role == FW89_KEY_ROLE_SOFT_LEFT || ev.role == FW89_KEY_ROLE_CENTER))
 			return 1;
-		if (key && (ev.role == FW89_ROLE_SOFT_RIGHT || ev.role == FW89_ROLE_END))
+		if (key && (ev.role == FW89_KEY_ROLE_SOFT_RIGHT || ev.role == FW89_KEY_ROLE_END))
 			return -1;
 	}
 }
@@ -553,7 +554,7 @@ void ui_cut_run(int fd, int wdt, struct bus *bus) {
 	const char *failed = from_settings              ? NULL
 	                     : fw89_storage_failed()    ? "settings.drive_unopened"
 	                     : !fw89_storage_readonly() ? NULL
-	                     : fw89_has_card_slot()     ? "settings.drive_readonly"
+	                     : fw89_device_has_card_slot()     ? "settings.drive_readonly"
 	                                                : "settings.drive_readonly_phone";
 	cut_requested = false;
 	if (!n && !failed)

@@ -10,14 +10,14 @@
 #define QUEUE_BYTES  32768
 #define HEADER_BYTES 44
 
-struct fw89_pcm {
+struct fw89_audio_stream {
 	struct audiod_feed *feed;
 	unsigned frame_size;
 	bool playing;
 	int error;
 };
 
-static int start(fw89_pcm *s) {
+static int start(fw89_audio_stream *s) {
 	struct audiod_msg msg = {0};
 	msg.u.feed.feed = (uintptr_t)s->feed;
 	msg.u.feed.play = 1;
@@ -26,7 +26,7 @@ static int start(fw89_pcm *s) {
 	return s->error;
 }
 
-int fw89_pcm_open(unsigned rate, unsigned channels, fw89_pcm **out) {
+int fw89_audio_stream_open(unsigned rate, unsigned channels, fw89_audio_stream **out) {
 	if (!out)
 		return -EINVAL;
 	*out = NULL;
@@ -34,7 +34,7 @@ int fw89_pcm_open(unsigned rate, unsigned channels, fw89_pcm **out) {
 		return -EINVAL;
 	if (!sdk_port_bus())
 		return -ENOSYS;
-	fw89_pcm *s = calloc(1, sizeof(*s));
+	fw89_audio_stream *s = calloc(1, sizeof(*s));
 	if (!s)
 		return -ENOMEM;
 	struct audiod_feed_info info = {
@@ -49,14 +49,14 @@ int fw89_pcm_open(unsigned rate, unsigned channels, fw89_pcm **out) {
 	audiod_feed_pcm_header(header, rate, channels);
 	int rc = audiod_feed_put(s->feed, header, sizeof(header), NULL, 0);
 	if (rc) {
-		fw89_pcm_close(s, false);
+		fw89_audio_stream_close(s);
 		return rc;
 	}
 	*out = s;
 	return 0;
 }
 
-static int writable(fw89_pcm *s) {
+static int writable(fw89_audio_stream *s) {
 	if (s->error)
 		return s->error;
 	size_t used;
@@ -66,19 +66,19 @@ static int writable(fw89_pcm *s) {
 	return used < QUEUE_BYTES ? (int)((QUEUE_BYTES - used) / s->frame_size) : 0;
 }
 
-size_t fw89_pcm_room(fw89_pcm *s) {
+size_t fw89_audio_stream_writable_frames(fw89_audio_stream *s) {
 	int frames = s ? writable(s) : 0;
 	return frames > 0 ? (size_t)frames : 0;
 }
 
-size_t fw89_pcm_queued(fw89_pcm *s) {
+size_t fw89_audio_stream_queued_frames(fw89_audio_stream *s) {
 	size_t bytes;
 	if (!s || !s->playing || audiod_feed_pending(s->feed, HEADER_BYTES, &bytes))
 		return 0;
 	return bytes / s->frame_size;
 }
 
-int fw89_pcm_write(fw89_pcm *s, const int16_t *samples, size_t frames) {
+int fw89_audio_stream_write(fw89_audio_stream *s, const int16_t *samples, size_t frames) {
 	if (!s || (!samples && frames))
 		return -EINVAL;
 	int available = writable(s);
@@ -96,7 +96,7 @@ int fw89_pcm_write(fw89_pcm *s, const int16_t *samples, size_t frames) {
 	return rc ? rc : (int)frames;
 }
 
-int fw89_pcm_close(fw89_pcm *s, bool drain) {
+static int finish_stream(fw89_audio_stream *s, bool drain) {
 	if (!s)
 		return -EINVAL;
 	int rc = s->error;
@@ -112,7 +112,7 @@ int fw89_pcm_close(fw89_pcm *s, bool drain) {
 	return rc;
 }
 
-int fw89_audio_tone(unsigned hz, unsigned ms, unsigned level) {
+int fw89_audio_play_tone(unsigned hz, unsigned ms, unsigned level) {
 	if (!hz || hz > 16383 || !ms || ms > 4095 || !level || level > FW89_VOLUME_MAX)
 		return -ERANGE;
 	struct bus *b = sdk_port_bus();
@@ -121,4 +121,16 @@ int fw89_audio_tone(unsigned hz, unsigned ms, unsigned level) {
 	struct audiod_msg msg = {.u.value = AUDIOD_TONE(hz, ms, level)};
 	int rc = bus_send(b, BUS_EP_AUDIOD, AUDIOD_REQ_TONE, &msg, sizeof(msg.u.value));
 	return rc == -ENOENT ? -ENOSYS : rc;
+}
+
+int fw89_audio_stream_close(fw89_audio_stream *stream) {
+	return finish_stream(stream, false);
+}
+
+int fw89_audio_stream_finish(fw89_audio_stream *stream) {
+	return finish_stream(stream, true);
+}
+
+int fw89_audio_stream_error(fw89_audio_stream *stream) {
+	return fw89_audio_stream_write(stream, NULL, 0);
 }

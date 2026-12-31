@@ -1,4 +1,6 @@
 /* SPDX-License-Identifier: MIT */
+#include <fw89/system/app.h>
+#include <fw89/clock.h>
 #include "sim_text.h"
 
 #include <stdarg.h>
@@ -37,7 +39,7 @@ static const char *tr(const char *id) {
 }
 
 static void heading(struct text *t, const char *id) {
-	add(t, "%s%s\n", t->reader == SIM_READER_SCREEN ? FW89_TEXT_HEADING : "\n", tr(id));
+	add(t, "%s%s\n", t->reader == SIM_READER_SCREEN ? FW89_TEXT_VIEW_HEADING : "\n", tr(id));
 }
 
 static void label(struct text *t, const char *id) {
@@ -62,14 +64,14 @@ static void some(struct text *t, const char *id, unsigned long n) {
 static void moment(struct text *t, uint32_t at_s, bool seconds) {
 	const time_t at = t->start + (time_t)at_s;
 	struct tm tm;
-	struct fw89_datetime local;
+	struct fw89_date_time local;
 
 	if (t->reader == SIM_READER_FILE) {
 		if (gmtime_r(&at, &tm))
 			add(t, "%02d:%02d:%02d UTC", tm.tm_hour, tm.tm_min, tm.tm_sec);
 		add(t, " (up=%lu)", (unsigned long)at_s);
-	} else if (fw89_local_time((uint32_t)at, &local) == 0) {
-		add(t, "%02d:%02d", local.hour, local.min);
+	} else if (fw89_local_time_from_unix((uint32_t)at, &local) == 0) {
+		add(t, "%02d:%02d", local.hour, local.minute);
 		if (seconds)
 			add(t, ":%02d", (int)(at % 60));
 	}
@@ -293,7 +295,7 @@ static void card(struct text *t, enum sim_numbers numbers) {
 	                                        : "present_gone");
 	lists(t);
 	if (have(t, FW89_SIM_OPERATOR) && i->have[FW89_SIM_OPERATOR] > 1) {
-		sim_name(i->operator+ 1, i->have[FW89_SIM_OPERATOR] - 1u, line, sizeof(line));
+		sim_name(i->operator_name+ 1, i->have[FW89_SIM_OPERATOR] - 1u, line, sizeof(line));
 		if (line[0])
 			add(t, "%s: %s\n", tr("operator"), line);
 	}

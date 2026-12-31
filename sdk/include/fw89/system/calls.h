@@ -15,7 +15,7 @@ enum calls_list {
 #define CALLS_MAX 20
 
 struct calls_entry {
-	char number[FW89_NUMBER_MAX + 1]; /* "": withheld */
+	char number[FW89_PHONE_NUMBER_MAX + 1]; /* "": withheld */
 	uint8_t times;                    /* calls of this number since it came into the list, up to 255 */
 	uint8_t spare[2];
 	uint32_t when;    /* the last one's start, Unix time */

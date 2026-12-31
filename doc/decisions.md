@@ -2237,3 +2237,15 @@ the `ssh` package: preinstalled on the SGOLD2 phones, a file beside the install 
 the least room. Dropbear uses its own ChaCha20-Poly1305 and HMAC instead of NuttX's `/dev/crypto`, which a
 package can't carry, and compares the password in RAM instead of through a password file. A store job stops the
 server, as it stops music. Images keep NSH for the console (D100). [pan-ssh.md](pan-ssh.md#the-package)
+
+### D223. SDK 1.0 starts a new module ABI
+
+The store and the standalone loader check the module SDK major before resolving names
+or comparing structure versions. A reused symbol can now have a different argument order,
+and the structure counters restart at one. Rebuild all packages together. Keep the
+firmware import list separate from the public SDK. See the [migration index](../sdk/migration-1.0.md).
+
+The shell owns the home role. A UI package may declare eligibility, but the user selects
+an installed launcher after installation or in Settings. The shell retains the built-in home, reserved keys
+and lock screen. It records a pending launch before starting the replacement so that
+an interrupted start can fall back without repeating the same launch on every boot.

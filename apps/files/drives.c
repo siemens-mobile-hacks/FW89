@@ -1,5 +1,7 @@
 /* SPDX-License-Identifier: MIT */
 /* The drives screen (doc/ui/README.md, "files"). */
+#include <fw89/system/app.h>
+#include <fw89/system/bus.h>
 #include <stdio.h>
 #include <string.h>
 
@@ -12,7 +14,7 @@ static int shown[DRIVE_COUNT];
 static unsigned nshown;
 
 static bool narrow(void) {
-	return fw89_ui_size(FW89_SIZE_SCREEN_W) < 200;
+	return fw89_theme_size(FW89_SIZE_SCREEN_W) < 200;
 }
 
 /* What the installed packages take of the apps area, which only the store writes. False without an
@@ -48,46 +50,46 @@ static void drives_row(fw89_screen *s, unsigned i, struct fw89_row *r) {
 	struct fw89_status st;
 	int drive = shown[i];
 	static const char *const nums[] = {"\t0", "\t1", "\t2", "\t3", "\t4"};
-	r->num = nums[drive];
+	r->number = nums[drive];
 	r->icon = drive == DRIVE_CARD     ? FW89_ICON_SIM_CARD
 	          : drive == DRIVE_CONFIG ? FW89_ICON_GEAR_SIX
 	          : drive == DRIVE_APPS   ? FW89_ICON_SQUARES_FOUR
 	                                  : FW89_ICON_DEVICE_MOBILE;
 	r->label = files_drive_name(drive);
-	if (drive == DRIVE_APPS && apps_used(sub, sizeof(sub), &r->usage)) {
-		r->sub = sub;
+	if (drive == DRIVE_APPS && apps_used(sub, sizeof(sub), &r->usage_per_mille)) {
+		r->second_line = sub;
 		return;
 	}
 	if (files_drive_readonly(drive)) {
-		r->sub = fw89_tr("files.read_only");
+		r->second_line = fw89_tr("files.read_only");
 		return;
 	}
 	if (files_space(drive, &avail, &total, NULL)) {
 		files_free_text(sub, sizeof(sub), avail);
-		r->sub = sub;
-		r->usage = (int16_t)((total - avail) * 1000 / total);
+		r->second_line = sub;
+		r->usage_per_mille = (int16_t)((total - avail) * 1000 / total);
 		return;
 	}
 	fw89_status_get(&st);
 	if (drive == DRIVE_CARD) {
-		r->sub = fw89_tr(st.card != FW89_CARD_FAILED ? "files.not_inserted"
+		r->second_line = fw89_tr(st.card != FW89_CARD_FAILED ? "files.not_inserted"
 		                 : narrow()                  ? "files.card_failed_short"
 		                                             : "files.card_failed");
-		r->flags |= FW89_ROW_DIM;
+		r->dimmed = true;
 	}
 }
 
 static void drives_build(fw89_screen *s) {
 	files_front(s);
-	fw89_title(s, fw89_tr("files.name"));
+	fw89_screen_set_title(s, fw89_tr("files.name"));
 	nshown = files_drives(shown);
 	unsigned n = 0;
 	for (unsigned i = 0; i < nshown; i++)
 		if (!(files_of(s)->prefs.drives & (1u << shown[i])))
 			shown[n++] = shown[i];
 	nshown = n;
-	fw89_list(s, nshown, FW89_ROW_DOUBLE, drives_row, 0);
-	fw89_softkeys(s, NULL, FW89_ICON_CHECK, fw89_tr("ui.back"));
+	fw89_screen_set_list(s, nshown, FW89_ROW_DOUBLE, drives_row, 0);
+	fw89_screen_set_softkeys(s, NULL, FW89_ICON_CHECK, fw89_tr("ui.back"));
 }
 
 static void drives_activate(fw89_screen *s, unsigned row) {
@@ -106,9 +108,9 @@ static void drives_activate(fw89_screen *s, unsigned row) {
 	}
 	fw89_status_get(&st);
 	if (st.card == FW89_CARD_FAILED)
-		fw89_error(fw89_tr("files.card_failed"));
+		fw89_error_show(fw89_tr("files.card_failed"));
 	else
-		fw89_toast(fw89_tr("files.insert_card"), FW89_ICON_SIM_CARD);
+		fw89_toast_show(fw89_tr("files.insert_card"), FW89_ICON_SIM_CARD);
 }
 
 static void exit_done(fw89_screen *s, bool yes) {
@@ -117,18 +119,18 @@ static void exit_done(fw89_screen *s, bool yes) {
 }
 static bool drives_key(fw89_screen *s, const struct fw89_key *k) {
 	struct files *f = files_of(s);
-	if (k->role != FW89_ROLE_SOFT_RIGHT || k->type != FW89_KEY_PRESS || !f->clip || !f->clip->n)
+	if (k->role != FW89_KEY_ROLE_SOFT_RIGHT || k->type != FW89_KEY_PRESS || !f->clip || !f->clip->n)
 		return false;
 	struct fw89_dialog dlg = {.title = fw89_tr("files.clipboard"),
 	        .text = fw89_tr("files.clip_exit"),
-	        .left = fw89_tr("ui.ok"),
-	        .right = fw89_tr("ui.cancel"),
-	        .done = exit_done};
+	        .accept_label = fw89_tr("ui.ok"),
+	        .dismiss_label = fw89_tr("ui.cancel"),
+	        .answered = exit_done};
 	fw89_dialog_show(s, &dlg);
 	return true;
 }
-const struct fw89_screen_def files_drives_def = {.key = drives_key,
+const struct fw89_screen_definition files_drives_def = {.key = drives_key,
         .id = "drives",
         .build = drives_build,
-        .activate = drives_activate,
+        .row_chosen = drives_activate,
         .destroy = files_screen_gone};

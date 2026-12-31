@@ -2,6 +2,8 @@
 /* Settings, Shortcuts (doc/ui/README.md, "Shortcuts"): the speed dial keys (speed.c), the idle
    screen's softkeys and the main menu's places. The menu itself opens the picker for one of its
    places with "change:PLACE". */
+#include <fw89/system/app.h>
+#include <fw89/system/ui.h>
 #include <errno.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -25,10 +27,10 @@ static bool softkey(unsigned place) {
 
 /* --- The menu's places and the softkeys -------------------------------------------------------- */
 
-static const struct fw89_screen_def idle_def, menu_def;
+static const struct fw89_screen_definition idle_def, menu_def;
 
 static bool on_idle(fw89_screen *s) {
-	return fw89_screen_ctx(s) == &idle_def;
+	return fw89_screen_data(s) == &idle_def;
 }
 
 /* The menu's rows leave out *, which is always Other. */
@@ -55,27 +57,27 @@ static void row(fw89_screen *s, unsigned i, struct fw89_row *r) {
 		fw89_target_look(&t, &look);
 		name = look.name;
 		r->icon = look.icon;
-		r->app = look.app;
+		r->app_id = look.app;
 	}
-	r->flags = !any || look.missing ? FW89_ROW_DIM : 0;
+	r->dimmed = !any || look.missing;
 	if (softkey(place)) {
 		r->label = softkey_name(place);
-		r->sub = name;
-		r->flags |= any && look.data ? FW89_ROW_DATA2 : 0;
+		r->second_line = name;
+		r->second_line_scrolls = any && look.data;
 	} else {
-		r->num = keys[place];
+		r->number = keys[place];
 		r->label = name;
-		r->flags |= any && look.data ? FW89_ROW_DATA : 0;
+		r->label_scrolls = any && look.data;
 	}
 }
 
 static void build(fw89_screen *s) {
 	bool idle = on_idle(s);
-	fw89_title(s, fw89_tr(idle ? "ui.idle_screen" : "mainmenu.name"));
-	fw89_list(s, idle ? FW89_PLACES - FW89_PLACE_SOFT_LEFT : FW89_MENU_PLACES - 1,
+	fw89_screen_set_title(s, fw89_tr(idle ? "ui.idle_screen" : "mainmenu.name"));
+	fw89_screen_set_list(s, idle ? FW89_PLACES - FW89_PLACE_SOFT_LEFT : FW89_MENU_PLACES - 1,
 	        idle ? FW89_ROW_DOUBLE : FW89_ROW_SINGLE, row, 0);
-	fw89_list_digits(s, true);
-	fw89_softkeys(s, fw89_tr("ui.options"), FW89_ICON_CHECK, fw89_tr("ui.back"));
+	fw89_list_enable_digit_shortcuts(s);
+	fw89_screen_set_softkeys(s, fw89_tr("ui.options"), FW89_ICON_CHECK, fw89_tr("ui.back"));
 }
 
 static const char *failed(unsigned place) {
@@ -104,7 +106,7 @@ static void activate(fw89_screen *s, unsigned i) {
 
 static void changed(fw89_screen *s, int err) {
 	if (err)
-		fw89_error(failed(selected));
+		fw89_error_show(failed(selected));
 	fw89_screen_rebuild(s);
 }
 
@@ -130,20 +132,20 @@ static void choose(fw89_screen *s, int index) {
 		struct fw89_dialog d = {.icon = idle ? FW89_ICON_KEYBOARD : FW89_ICON_SQUARES_FOUR,
 		        .title = fw89_tr(idle ? "shortcuts.reset_ask" : "mainmenu.reset_ask"),
 		        .text = fw89_tr(idle ? "shortcuts.reset_text" : "mainmenu.reset_text"),
-		        .left = fw89_tr("mainmenu.reset_ok"),
-		        .right = fw89_tr("ui.cancel"),
-		        .done = reset};
+		        .accept_label = fw89_tr("mainmenu.reset_ok"),
+		        .dismiss_label = fw89_tr("ui.cancel"),
+		        .answered = reset};
 		fw89_dialog_show(s, &d);
 	}
 }
 
 static bool key(fw89_screen *s, const struct fw89_key *k) {
 	static struct fw89_target t;
-	if (k->type != FW89_KEY_PRESS || k->role != FW89_ROLE_SOFT_LEFT)
+	if (k->type != FW89_KEY_PRESS || k->role != FW89_KEY_ROLE_SOFT_LEFT)
 		return false;
 	const char *items[3];
 	unsigned n = 0;
-	selected = place_of(s, fw89_list_focus(s));
+	selected = place_of(s, fw89_list_focused_row(s));
 	bool any = fw89_menu_get(selected, &t);
 	items[n++] = fw89_tr(any ? "mainmenu.change" : "mainmenu.assign");
 	if (any)
@@ -153,10 +155,10 @@ static bool key(fw89_screen *s, const struct fw89_key *k) {
 	return true;
 }
 
-static const struct fw89_screen_def idle_def = {
-        .id = "idle", .build = build, .key = key, .activate = activate};
-static const struct fw89_screen_def menu_def = {
-        .id = "layout", .build = build, .key = key, .activate = activate};
+static const struct fw89_screen_definition idle_def = {
+        .id = "idle", .build = build, .key = key, .row_chosen = activate};
+static const struct fw89_screen_definition menu_def = {
+        .id = "layout", .build = build, .key = key, .row_chosen = activate};
 
 /* --- The list --------------------------------------------------------------------------------- */
 
@@ -174,15 +176,15 @@ static void list_row(fw89_screen *s, unsigned i, struct fw89_row *r) {
 	(void)s;
 	i += SPEED_DIAL ? 0 : IDLE;
 	r->icon = rows[i].icon;
-	r->app = rows[i].app; /* an icon pack's picture */
+	r->app_id = rows[i].app; /* an icon pack's picture */
 	r->label = fw89_tr(rows[i].label);
 }
 
 static void list_build(fw89_screen *s) {
-	fw89_title(s, fw89_tr("shortcuts.name"));
-	fw89_list(s, SPEED_DIAL ? 3 : 2, FW89_ROW_SINGLE, list_row, 0);
-	fw89_list_digits(s, true);
-	fw89_softkeys(s, NULL, FW89_ICON_CHECK, fw89_tr("ui.back"));
+	fw89_screen_set_title(s, fw89_tr("shortcuts.name"));
+	fw89_screen_set_list(s, SPEED_DIAL ? 3 : 2, FW89_ROW_SINGLE, list_row, 0);
+	fw89_list_enable_digit_shortcuts(s);
+	fw89_screen_set_softkeys(s, NULL, FW89_ICON_CHECK, fw89_tr("ui.back"));
 }
 
 static void open_row(fw89_app *app, unsigned i) {
@@ -192,7 +194,7 @@ static void open_row(fw89_app *app, unsigned i) {
 		return;
 	}
 #endif
-	const struct fw89_screen_def *def = i == IDLE ? &idle_def : &menu_def;
+	const struct fw89_screen_definition *def = i == IDLE ? &idle_def : &menu_def;
 	fw89_screen_push(app, def, (void *)def);
 }
 
@@ -200,8 +202,8 @@ static void list_activate(fw89_screen *s, unsigned i) {
 	open_row(fw89_screen_app(s), i + (SPEED_DIAL ? 0 : IDLE));
 }
 
-static const struct fw89_screen_def list_def = {
-        .id = "shortcuts", .build = list_build, .activate = list_activate};
+static const struct fw89_screen_definition list_def = {
+        .id = "shortcuts", .build = list_build, .row_chosen = list_activate};
 
 /* --- The app ---------------------------------------------------------------------------------- */
 
@@ -224,7 +226,7 @@ struct folder {
 	unsigned count;
 };
 static void folder_row(fw89_screen *s, unsigned i, struct fw89_row *r) {
-	struct folder *f = fw89_screen_ctx(s);
+	struct folder *f = fw89_screen_data(s);
 	if (i == f->count) {
 		r->label = fw89_tr("extras.add");
 		r->icon = FW89_ICON_FOLDER_SIMPLE_PLUS;
@@ -234,18 +236,18 @@ static void folder_row(fw89_screen *s, unsigned i, struct fw89_row *r) {
 	fw89_target_look(&f->items[i], &look);
 	r->label = look.name;
 	r->icon = look.icon;
-	r->app = look.app;
-	r->flags = FW89_ROW_DATA;
+	r->app_id = look.app;
+	r->label_scrolls = true;
 }
 static void folder_build(fw89_screen *s) {
-	struct folder *f = fw89_screen_ctx(s);
-	fw89_title(s, f->title);
-	fw89_list(s, f->count + (f->count < FOLDER_SIZE), FW89_ROW_SINGLE, folder_row, 0);
-	fw89_softkeys(
+	struct folder *f = fw89_screen_data(s);
+	fw89_screen_set_title(s, f->title);
+	fw89_screen_set_list(s, f->count + (f->count < FOLDER_SIZE), FW89_ROW_SINGLE, folder_row, 0);
+	fw89_screen_set_softkeys(
 	        s, f->count ? fw89_tr("extras.remove") : NULL, FW89_ICON_CHECK, fw89_tr("ui.back"));
 }
 static int folder_save(struct folder *f) {
-	return fw89_fs_replace(f->path, f->items, f->count * sizeof(*f->items));
+	return fw89_file_replace(f->path, f->items, f->count * sizeof(*f->items));
 }
 static const char *folder_add(const struct fw89_target *t, void *ctx) {
 	struct folder *f = ctx;
@@ -262,7 +264,7 @@ static const char *folder_add(const struct fw89_target *t, void *ctx) {
 	return NULL;
 }
 static void folder_activate(fw89_screen *s, unsigned i) {
-	struct folder *f = fw89_screen_ctx(s);
+	struct folder *f = fw89_screen_data(s);
 	if (i < f->count)
 		fw89_target_open(&f->items[i]);
 	else {
@@ -273,18 +275,18 @@ static void folder_activate(fw89_screen *s, unsigned i) {
 static bool folder_key(fw89_screen *s, const struct fw89_key *k) {
 	if (k->type != FW89_KEY_PRESS)
 		return false;
-	struct folder *f = fw89_screen_ctx(s);
+	struct folder *f = fw89_screen_data(s);
 	int index = fw89_menu_key_index(k);
 	if (index >= 0) {
 		if ((unsigned)index < f->count) {
-			fw89_list_set_focus(s, (unsigned)index);
+			fw89_list_set_focused_row(s, (unsigned)index);
 			folder_activate(s, (unsigned)index);
 		}
 		return true;
 	}
-	if (k->role != FW89_ROLE_SOFT_LEFT)
+	if (k->role != FW89_KEY_ROLE_SOFT_LEFT)
 		return false;
-	unsigned i = fw89_list_focus(s);
+	unsigned i = fw89_list_focused_row(s);
 	if (i >= f->count)
 		return true;
 	struct fw89_target old = f->items[i];
@@ -294,26 +296,27 @@ static bool folder_key(fw89_screen *s, const struct fw89_key *k) {
 		memmove(f->items + i + 1, f->items + i, (f->count - i) * sizeof(old));
 		f->items[i] = old;
 		f->count++;
-		fw89_error(fw89_tr("mainmenu.failed"));
+		fw89_error_show(fw89_tr("mainmenu.failed"));
 	}
 	fw89_screen_rebuild(s);
 	return true;
 }
 static void release(fw89_screen *s) {
-	free(fw89_screen_ctx(s));
+	free(fw89_screen_data(s));
 }
-static const struct fw89_screen_def folder_def = {.id = "folder-menu",
+static const struct fw89_screen_definition folder_def = {.id = "folder-menu",
         .build = folder_build,
-        .activate = folder_activate,
+        .row_chosen = folder_activate,
         .key = folder_key,
         .destroy = release};
 static int folder_path(char *path, unsigned id) {
 	char file[24];
 	snprintf(file, sizeof(file), "folder%u", id);
-	return fw89_fs_app_path("mainmenu", file, path, 128);
+	return fw89_app_get_file_path("mainmenu", file, path, 128);
 }
-static bool folder_name(fw89_screen *s, const char *value, const char **why) {
-	unsigned place = (uintptr_t)fw89_screen_ctx(s);
+static bool folder_name(fw89_screen *s, const char *value, const char **why, void *context) {
+	(void)context;
+	unsigned place = (uintptr_t)fw89_screen_data(s);
 	bool used[FW89_MENU_PLACES] = {0};
 	struct fw89_target t;
 	*why = fw89_tr("mainmenu.failed");
@@ -328,7 +331,7 @@ static bool folder_name(fw89_screen *s, const char *value, const char **why) {
 	while (id < FW89_MENU_PLACES && used[id])
 		id++;
 	char path[128];
-	if (id == FW89_MENU_PLACES || folder_path(path, id) || fw89_fs_replace(path, "", 0))
+	if (id == FW89_MENU_PLACES || folder_path(path, id) || fw89_file_replace(path, "", 0))
 		return false;
 	snprintf(t.id, sizeof(t.id), "folder:%u", id);
 	strcpy(t.name, value);
@@ -366,7 +369,7 @@ static void open_folder(fw89_app *app, const char *id) {
 		free(f);
 		break;
 	}
-	fw89_error(fw89_tr("mainmenu.failed"));
+	fw89_error_show(fw89_tr("mainmenu.failed"));
 }
 /* "idle", "menu" and "speed" are the pages; "change:PLACE" and "speed:DIGIT" open the picker. */
 static void open_page(fw89_app *app, const char *arg) {
@@ -377,8 +380,8 @@ static void open_page(fw89_app *app, const char *arg) {
 	else if (!strncmp(arg, "newfolder:", 10)) {
 		unsigned i = strtoul(arg + 10, NULL, 10);
 		if (i < FW89_MENU_PLACES && i != FW89_MENU_OTHER) {
-			struct fw89_editor_def ed = {
-			        .title = fw89_tr("extras.folder"), .text = "", .max = 24, .done = folder_name};
+			struct fw89_editor_definition ed = {
+			        .title = fw89_tr("extras.folder"), .text = "", .max_characters = 24, .done = folder_name};
 			fw89_editor_push(app, &ed, (void *)(uintptr_t)i);
 		}
 	} else if (!strcmp(arg, "idle")) {
@@ -400,10 +403,10 @@ static void open_page(fw89_app *app, const char *arg) {
 	}
 }
 
-const struct fw89_app_def fw89_app_shortcuts = {.id = "shortcuts",
+const struct fw89_app_definition fw89_app_shortcuts = {.id = "shortcuts",
         .name = "shortcuts.name",
         .icon = FW89_ICON_KEYBOARD,
-        .menu_hidden = true,
+        .hidden_in_menu = true,
         .create = create,
         .open = open_page,
         .destroy = destroy};

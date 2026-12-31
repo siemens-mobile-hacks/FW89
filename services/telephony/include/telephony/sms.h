@@ -64,6 +64,8 @@ int telephony_sms_send(const char *number, const char *text, uint32_t *id);
 /* 1 for an alphanumeric address (even a name made of digits), 0 for a
  * numeric or legacy address, negative errno for a missing record or error. */
 int telephony_sms_named(uint32_t id);
+int telephony_sms_lookup(unsigned key, bool by_id, struct telephony_sms *out, bool *named);
+unsigned telephony_sms_unread_count(void);
 int telephony_sms_get(unsigned index, struct telephony_sms *out); /* -ENOENT at end */
 int telephony_sms_read(uint32_t id); /* mark read */
 /* The last class 0 message, which is in no list and gone after a restart. Its id counts them

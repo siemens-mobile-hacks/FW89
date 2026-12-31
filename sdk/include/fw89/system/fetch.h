@@ -53,7 +53,7 @@ struct fetch_result {
 	bool no_body;      /* 1xx, 204, 304 or a HEAD-like answer: nothing to read */
 	int err;           /* 0, -ECANCELED, or the errno of the failure */
 	uint8_t tls_error; /* enum fw89_tls_error: why TLS refused (0: no TLS reason, the socket's) */
-	char tls_text[96]; /* the same in English, for the log (fw89_tls_error_text) */
+	char tls_text[96]; /* the same in English, for the log (fw89_tls_get_error_text) */
 	char *body;        /* malloc'd, NUL-terminated at len; NULL without one or without memory */
 	size_t len;
 };

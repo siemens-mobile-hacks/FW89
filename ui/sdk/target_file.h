@@ -2,6 +2,7 @@
 /* The files that hold targets (fw89/system/target.h): a checked list of records, replaced whole. */
 #pragma once
 
+#include <fw89/system/fs.h>
 #include <fw89/system/target.h>
 
 struct target_record {
@@ -14,7 +15,7 @@ struct target_record {
 int target_file_read(const char *path, void (*each)(const struct target_record *r, void *ctx),
         void *ctx);
 
-/* Whether file is a whole one (fw89_fs_open). */
+/* Whether file is a whole one (fw89_file_open_legacy). */
 bool target_file_complete(const char *file, void *ctx);
 
 struct target_writer {

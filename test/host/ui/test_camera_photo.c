@@ -1,4 +1,5 @@
 /* SPDX-License-Identifier: MIT */
+#include <fw89/clock.h>
 #include <assert.h>
 #include <errno.h>
 #include <stdio.h>
@@ -19,15 +20,15 @@ time_t camera_test_time(time_t *out) {
 	return now;
 }
 
-int fw89_local_time(uint32_t when, struct fw89_datetime *t) {
+int fw89_local_time_from_unix(uint32_t when, struct fw89_date_time *t) {
 	time_t local = (time_t)when + 3600;
 	struct tm tm;
 	assert(gmtime_r(&local, &tm));
-	*t = (struct fw89_datetime){.year = tm.tm_year + 1900,
-	        .mon = tm.tm_mon + 1,
-	        .mday = tm.tm_mday,
+	*t = (struct fw89_date_time){.year = tm.tm_year + 1900,
+	        .month = tm.tm_mon + 1,
+	        .day = tm.tm_mday,
 	        .hour = tm.tm_hour,
-	        .min = tm.tm_min};
+	        .minute = tm.tm_min};
 	return 0;
 }
 

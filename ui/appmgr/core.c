@@ -99,10 +99,10 @@ bool ui_core_paused(void) {
 	return paused;
 }
 
-/* An app with a console command of its own (struct fw89_app_def.command): "fw89 <id> ...". */
-static const struct fw89_app_def *app_command(const char *id) {
+/* An app with a console command of its own (struct fw89_app_definition.command): "fw89 <id> ...". */
+static const struct fw89_app_definition *app_command(const char *id) {
 	for (unsigned i = 0; fw89_app_table[i]; i++)
-		if (fw89_app_table[i]->command && !strcmp(fw89_app_table[i]->id, id))
+		if (fw89_app_table[i]->console_command && !strcmp(fw89_app_table[i]->id, id))
 			return fw89_app_table[i];
 	return NULL;
 }
@@ -116,7 +116,7 @@ const char *ui_command_at(unsigned index) {
 		return commands[index];
 	index -= n;
 	for (unsigned i = 0; fw89_app_table[i]; i++)
-		if (fw89_app_table[i]->command && index-- == 0)
+		if (fw89_app_table[i]->console_command && index-- == 0)
 			return fw89_app_table[i]->id;
 	return NULL;
 }
@@ -127,7 +127,7 @@ void ui_command_help(void) {
 		printf(" %s", commands[i]);
 	printf("\nApps:");
 	for (unsigned i = 0; fw89_app_table[i]; i++)
-		if (fw89_app_table[i]->command)
+		if (fw89_app_table[i]->console_command)
 			printf(" %s", fw89_app_table[i]->id);
 	printf("\n");
 }
@@ -331,7 +331,7 @@ static int command(int argc, char *argv[]) {
 		printf("app-relink: OK %d modules\n", n);
 		return 0;
 	}
-	const struct fw89_app_def *app = app_command(cmd);
+	const struct fw89_app_definition *app = app_command(cmd);
 
 	if (app) {
 		fw89_app *a = ui_app_running(cmd);
@@ -342,9 +342,9 @@ static int command(int argc, char *argv[]) {
 			a = ui_app_running(cmd);
 		}
 		/* A packaged app's command is its package's, loaded now. */
-		if (!a->def->command || a->def->command == ui_package_command)
+		if (!a->def->console_command || a->def->console_command == ui_package_command)
 			return fail(cmd, "can't start", NULL);
-		return a->def->command(a, argc - 1, argv + 1);
+		return a->def->console_command(a, argc - 1, argv + 1);
 	}
 	return fail(cmd, "unknown command", NULL);
 }

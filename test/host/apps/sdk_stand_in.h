@@ -6,6 +6,8 @@
  */
 #pragma once
 
+#include <fw89/system/app.h>
+#include <fw89/system/ui.h>
 #include <errno.h>
 #include <stdbool.h>
 #include <stdint.h>
@@ -33,11 +35,11 @@ struct fw89_app {
 struct fw89_screen {
 	fw89_app *app;
 	fw89_screen *below;
-	const struct fw89_screen_def *def;
+	const struct fw89_screen_definition *def;
 	void *ctx;
-	fw89_row_fn row; /* the list it was built with */
+	fw89_row_callback row; /* the list it was built with */
 	unsigned rows;
-	bool empty; /* built as fw89_empty's text */
+	bool empty; /* built as fw89_screen_set_empty_message's text */
 };
 
 struct fw89_timer {
@@ -51,7 +53,7 @@ static struct fw89_timer *timers[8];
 static void (*sheet_chosen)(fw89_screen *s, int index); /* of the last sheet */
 static char sheet_title[64];
 static __attribute__((unused)) char sheet_items[400]; /* each with a | after it */
-static __attribute__((unused)) int title_done = -1;   /* fw89_title_progress()'s last */
+static __attribute__((unused)) int title_done = -1;   /* fw89_screen_set_title_progress()'s last */
 static char empty_line[64];
 
 void *fw89_app_data(fw89_app *a) {
@@ -66,7 +68,7 @@ fw89_app *fw89_screen_app(fw89_screen *s) {
 	return s->app;
 }
 
-void *fw89_screen_ctx(fw89_screen *s) {
+void *fw89_screen_data(fw89_screen *s) {
 	return s->ctx;
 }
 
@@ -78,7 +80,7 @@ void fw89_screen_rebuild(fw89_screen *s) {
 		s->def->build(s);
 }
 
-fw89_screen *fw89_screen_push(fw89_app *a, const struct fw89_screen_def *def, void *ctx) {
+fw89_screen *fw89_screen_push(fw89_app *a, const struct fw89_screen_definition *def, void *ctx) {
 	fw89_screen *s = calloc(1, sizeof(*s));
 	if (!s)
 		abort();
@@ -96,13 +98,20 @@ void fw89_screen_pop(fw89_screen *s) {
 	free(s);
 }
 
-fw89_screen *fw89_screen_first(fw89_app *a, const struct fw89_screen_def *def, void *ctx) {
+fw89_screen *fw89_screen_replace_root(fw89_app *a, const struct fw89_screen_definition *def, void *ctx) {
 	while (a->top)
 		fw89_screen_pop(a->top);
 	return fw89_screen_push(a, def, ctx);
 }
 
-fw89_screen *fw89_screen_above(fw89_screen *below, const struct fw89_screen_def *def, void *ctx) {
+int fw89_screen_pop_to(fw89_screen *below) {
+	while (below->app->top != below)
+		fw89_screen_pop(below->app->top);
+	fw89_screen_rebuild(below);
+	return 0;
+}
+
+fw89_screen *fw89_screen_replace_above(fw89_screen *below, const struct fw89_screen_definition *def, void *ctx) {
 	fw89_app *a = below->app;
 	while (a->top != below)
 		fw89_screen_pop(a->top);
@@ -112,21 +121,21 @@ fw89_screen *fw89_screen_above(fw89_screen *below, const struct fw89_screen_def 
 	return below;
 }
 
-void fw89_list(fw89_screen *s, unsigned count, int kind, fw89_row_fn row, unsigned focus) {
+void fw89_screen_set_list(fw89_screen *s, unsigned count, enum fw89_row_kind kind, fw89_row_callback row, unsigned focus) {
 	(void)kind;
 	(void)focus;
 	s->rows = count;
 	s->row = row;
 }
 
-void fw89_empty(fw89_screen *s, uint16_t icon, const char *line, const char *hint) {
+void fw89_screen_set_empty_message(fw89_screen *s, uint16_t icon, const char *line, const char *hint) {
 	(void)icon;
 	snprintf(empty_line, sizeof(empty_line), "%s", line ? line : "");
 	(void)hint;
 	s->empty = true;
 }
 
-void fw89_softkeys(fw89_screen *s, const char *left, uint16_t centre, const char *right) {
+void fw89_screen_set_softkeys(fw89_screen *s, const char *left, uint16_t centre, const char *right) {
 	(void)s;
 	(void)left;
 	(void)centre;
@@ -144,12 +153,12 @@ void fw89_sheet(fw89_screen *s, const char *title, const char *const *items, uns
 		at += (size_t)snprintf(sheet_items + at, sizeof(sheet_items) - at, "%s|", items[i]);
 }
 
-void fw89_title_progress(fw89_screen *s, int permille) {
+void fw89_screen_set_title_progress(fw89_screen *s, int permille) {
 	(void)s;
 	title_done = permille;
 }
 
-void fw89_title(fw89_screen *s, const char *title) {
+void fw89_screen_set_title(fw89_screen *s, const char *title) {
 	(void)s;
 	(void)title;
 }
@@ -160,12 +169,12 @@ void fw89_title_data(fw89_screen *s, const char *title) {
 }
 
 static char last_error[64];
-void fw89_error(const char *text) {
+void fw89_error_show(const char *text) {
 	snprintf(last_error, sizeof(last_error), "%s", text);
 }
 
 static __attribute__((unused)) char last_toast[64];
-void fw89_toast(const char *text, uint16_t icon) {
+void fw89_toast_show(const char *text, uint16_t icon) {
 	snprintf(last_toast, sizeof(last_toast), "%s", text);
 	(void)icon;
 }
@@ -174,7 +183,7 @@ const char *fw89_tr(const char *key) {
 	return key;
 }
 
-fw89_timer *fw89_timer_start(
+static int start_timer(
         fw89_app *a, unsigned ms, bool repeat, void (*fn)(void *ctx), void *ctx) {
 	(void)a;
 	(void)ms;
@@ -184,15 +193,23 @@ fw89_timer *fw89_timer_start(
 			if (!timers[i])
 				abort();
 			*timers[i] = (struct fw89_timer){fn, ctx, repeat};
-			return timers[i];
+			return (int)i + 1;
 		}
 	abort();
 }
 
-void fw89_timer_stop(fw89_timer *t) {
+int fw89_timer_start_once(fw89_app *app, unsigned ms, fw89_timer_callback fn, void *ctx) {
+	return start_timer(app, ms, false, fn, ctx);
+}
+
+int fw89_timer_start_repeating(fw89_app *app, unsigned ms, fw89_timer_callback fn, void *ctx) {
+	return start_timer(app, ms, true, fn, ctx);
+}
+
+void fw89_timer_stop(int t) {
 	for (unsigned i = 0; t && i < sizeof(timers) / sizeof(timers[0]); i++)
-		if (timers[i] == t) {
-			free(t);
+		if (t == (int)i + 1) {
+			free(timers[i]);
 			timers[i] = NULL;
 			return;
 		}
@@ -208,12 +225,12 @@ static inline void fire_timers(void) {
 		void (*fn)(void *) = t->fn;
 		void *ctx = t->ctx;
 		if (!t->repeat)
-			fw89_timer_stop(t);
+			fw89_timer_stop((int)i + 1);
 		fn(ctx);
 	}
 }
 
-void fw89_screen_style(fw89_screen *s, unsigned flags) {
+void fw89_screen_set_layout(fw89_screen *s, enum fw89_screen_layout flags) {
 	(void)s;
 	(void)flags;
 }

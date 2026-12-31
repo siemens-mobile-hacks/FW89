@@ -276,7 +276,7 @@ static const char *decode(struct property *p, bool cut, char *out, size_t cap) {
 			return p->value;
 		/* Phones of the time wrote their own code page without saying so. */
 		int32_t cp1251 = 0;
-		fw89_sys_get(FW89_SYS_LEGACY_CP1251, &cp1251);
+		fw89_system_setting_get(FW89_SYSTEM_SETTING_LEGACY_TAG_ENCODING, &cp1251);
 		enc = cp1251 ? TX_CP1251 : TX_LATIN1;
 	}
 	out[0] = 0;
@@ -324,7 +324,7 @@ static bool waits(const char *s) {
 
 /* The tones' part: p and w as they are, a comma and the Siemens phones' + as p, a wait as w.
    False if there is something else in it, or no room. */
-static bool tones(const char *s, char out[FW89_NUMBER_MAX + 1], size_t n) {
+static bool tones(const char *s, char out[FW89_PHONE_NUMBER_MAX + 1], size_t n) {
 	for (; *s && (*s != ';' || waits(s)); s++) {
 		if (strchr(" -.()/\t\\", *s))
 			continue;
@@ -333,7 +333,7 @@ static bool tones(const char *s, char out[FW89_NUMBER_MAX + 1], size_t n) {
 			continue;
 		}
 		char c = *s == ',' || *s == '+' || *s == 'P' ? 'p' : *s == 'W' || *s == ';' ? 'w' : *s;
-		if (!strchr("0123456789*#pw", c) || n == FW89_NUMBER_MAX)
+		if (!strchr("0123456789*#pw", c) || n == FW89_PHONE_NUMBER_MAX)
 			return false;
 		out[n++] = c;
 	}
@@ -343,7 +343,7 @@ static bool tones(const char *s, char out[FW89_NUMBER_MAX + 1], size_t n) {
 	return true;
 }
 
-bool vcard_number(const char *s, char out[FW89_NUMBER_MAX + 1], bool *cut) {
+bool vcard_number(const char *s, char out[FW89_PHONE_NUMBER_MAX + 1], bool *cut) {
 	size_t n = 0;
 	bool digit = false;
 	*cut = false;
@@ -360,13 +360,13 @@ bool vcard_number(const char *s, char out[FW89_NUMBER_MAX + 1], bool *cut) {
 			break;
 		if (!((*s >= '0' && *s <= '9') || *s == '*' || *s == '#' || (*s == '+' && !n)))
 			return false;
-		if (n == FW89_NUMBER_MAX)
+		if (n == FW89_PHONE_NUMBER_MAX)
 			return false;
 		digit |= *s >= '0' && *s <= '9';
 		out[n++] = *s;
 	}
 	/* RFC 3966's extension is dialled after the answer too. */
-	char extension[FW89_NUMBER_MAX + 2] = "p";
+	char extension[FW89_PHONE_NUMBER_MAX + 2] = "p";
 	if (!strncasecmp(s, ";ext=", 5)) {
 		snprintf(extension + 1, sizeof(extension) - 1, "%s", s + 5);
 		s = extension;
@@ -383,23 +383,23 @@ bool vcard_number(const char *s, char out[FW89_NUMBER_MAX + 1], bool *cut) {
 
 static void add_number(struct vcard_reader *r, const struct property *p, const char *value,
         struct fw89_contact *c) {
-	char number[FW89_NUMBER_MAX + 1];
+	char number[FW89_PHONE_NUMBER_MAX + 1];
 	bool cut;
 	if (!vcard_number(value, number, &cut)) {
 		r->cut |= *value != 0;
 		return;
 	}
 	r->cut |= cut;
-	for (unsigned i = 0; i < FW89_CONTACT_NUMBERS; i++) {
+	for (unsigned i = 0; i < FW89_CONTACT_MAX_NUMBERS; i++) {
 		if (!strcmp(c->numbers[i].number, number))
 			return;
 		if (c->numbers[i].number[0])
 			continue;
 		strcpy(c->numbers[i].number, number);
-		c->numbers[i].kind = p->cell   ? FW89_NUMBER_MOBILE
-		                     : p->work ? FW89_NUMBER_WORK
-		                     : p->home ? FW89_NUMBER_HOME
-		                               : FW89_NUMBER_OTHER;
+		c->numbers[i].kind = p->cell   ? FW89_PHONE_NUMBER_MOBILE
+		                     : p->work ? FW89_PHONE_NUMBER_WORK
+		                     : p->home ? FW89_PHONE_NUMBER_HOME
+		                               : FW89_PHONE_NUMBER_OTHER;
 		return;
 	}
 	r->cut = true;
@@ -415,7 +415,7 @@ static void birthday(const char *v, struct fw89_birthday *b) {
 	else
 		n = sscanf(v, strlen(v) > 4 && v[4] == '-' ? "%4u-%2u-%2u" : "%4u%2u%2u", &y, &m, &d);
 	struct fw89_birthday to = {
-	        .year = (uint16_t)(y == 1604 ? 0 : y), .month = (uint8_t)m, .day = (uint8_t)d, .remind = -1};
+	        .year = (uint16_t)(y == 1604 ? 0 : y), .month = (uint8_t)m, .day = (uint8_t)d, .remind_at_minute = -1};
 	if (n == 3 && m && vcard_birthday_ok(&to)) {
 		b->year = to.year;
 		b->month = to.month;
@@ -430,7 +430,7 @@ bool vcard_birthday_ok(const struct fw89_birthday *b) {
 	bool leap = !b->year || (!(b->year % 4) && (b->year % 100 || !(b->year % 400)));
 	return b->month <= 12 && b->day && b->day <= days[b->month - 1] &&
 	       (b->month != 2 || b->day < 29 || leap) && (!b->year || (b->year >= 1800 && b->year <= 2200)) &&
-	       b->remind >= -1 && b->remind < 24 * 60;
+	       b->remind_at_minute >= -1 && b->remind_at_minute < 24 * 60;
 }
 
 static void add_property(
@@ -484,7 +484,7 @@ static void add_property(
 		default: {
 			unsigned h, m;
 			if (strlen(v) == 4 && sscanf(v, "%2u%2u", &h, &m) == 2 && h < 24 && m < 60)
-				r->birthday.remind = (int16_t)(h * 60 + m);
+				r->birthday.remind_at_minute = (int16_t)(h * 60 + m);
 			break;
 		}
 	}
@@ -548,7 +548,7 @@ int vcard_next(struct vcard_reader *r, struct fw89_contact *c) {
 	if (!r->in_card) {
 		memset(c, 0, sizeof(*c));
 		memset(&r->names, 0, sizeof(r->names));
-		r->birthday = (struct fw89_birthday){.remind = -1};
+		r->birthday = (struct fw89_birthday){.remind_at_minute = -1};
 		r->nested = 0;
 		r->agent = r->cut = false;
 		if (r->begun)
@@ -601,16 +601,16 @@ static void put_line(struct writer *w, const char *key, const char *value, const
 
 int vcard_write(
         const struct fw89_contact *c, const struct fw89_birthday *b, char *buf, size_t cap) {
-	static const char *const tel[] = {[FW89_NUMBER_MOBILE] = "TEL;TYPE=CELL:",
-	        [FW89_NUMBER_HOME] = "TEL;TYPE=HOME:",
-	        [FW89_NUMBER_WORK] = "TEL;TYPE=WORK:",
-	        [FW89_NUMBER_OTHER] = "TEL;TYPE=VOICE:"};
+	static const char *const tel[] = {[FW89_PHONE_NUMBER_MOBILE] = "TEL;TYPE=CELL:",
+	        [FW89_PHONE_NUMBER_HOME] = "TEL;TYPE=HOME:",
+	        [FW89_PHONE_NUMBER_WORK] = "TEL;TYPE=WORK:",
+	        [FW89_PHONE_NUMBER_OTHER] = "TEL;TYPE=VOICE:"};
 	struct writer w = {.buf = buf, .cap = cap};
 	put_line(&w, "BEGIN:VCARD", "", "");
 	put_line(&w, "VERSION:3.0", "", "");
 	put_line(&w, "FN:", c->name, "");
 	put_line(&w, "N:", c->name, ";;;;");
-	for (unsigned i = 0; i < FW89_CONTACT_NUMBERS; i++)
+	for (unsigned i = 0; i < FW89_CONTACT_MAX_NUMBERS; i++)
 		if (c->numbers[i].number[0])
 			put_line(&w, tel[c->numbers[i].kind], c->numbers[i].number, "");
 	if (c->email[0])
@@ -624,8 +624,8 @@ int vcard_write(
 		else
 			snprintf(date, sizeof(date), "--%02u%02u", b->month, b->day);
 		put_line(&w, "BDAY:", date, "");
-		if (b->remind >= 0) {
-			snprintf(date, sizeof(date), "%02d%02d", b->remind / 60, b->remind % 60);
+		if (b->remind_at_minute >= 0) {
+			snprintf(date, sizeof(date), "%02d%02d", b->remind_at_minute / 60, b->remind_at_minute % 60);
 			put_line(&w, "X-FW89-REMIND:", date, "");
 		}
 	}

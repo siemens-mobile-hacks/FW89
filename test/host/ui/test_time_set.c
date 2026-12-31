@@ -1,6 +1,8 @@
 /* SPDX-License-Identifier: MIT */
 /* Setting the date and the time by hand (ui/sdk/sdk_ui.c). */
 #undef NDEBUG
+#include <fw89/system/clock.h>
+#include <fw89/clock.h>
 #include <assert.h>
 #include <time.h>
 
@@ -31,26 +33,26 @@ int ui_clock_set(const struct timespec *utc) {
 void ui_status_changed(void) {}
 
 int main(void) {
-	struct fw89_datetime t;
-	fw89_now(&t);
-	t.mday = 9;
-	assert(!fw89_time_set(&t) && set_to == 1796736877 + 86400);
-	t.mday = 8;
-	t.min = 40;
-	assert(!fw89_time_set(&t) && set_to == 1796736840 + 6 * 60);
+	struct fw89_date_time t;
+	fw89_clock_get(&t);
+	t.day = 9;
+	assert(!fw89_clock_set(&t) && set_to == 1796736877 + 86400);
+	t.day = 8;
+	t.minute = 40;
+	assert(!fw89_clock_set(&t) && set_to == 1796736840 + 6 * 60);
 
 	/* In Berlin: a time in another half of the year gets that half's offset. */
 	zone.region = 4;
 	assert(!strcmp(zones_id(zone.region), "berlin"));
-	t = (struct fw89_datetime){.year = 2027, .mon = 7, .mday = 1, .hour = 14, .min = 34};
-	assert(!fw89_time_set(&t) && set_to == 1814445240 + 37); /* 12:34 UTC */
+	t = (struct fw89_date_time){.year = 2027, .month = 7, .day = 1, .hour = 14, .minute = 34};
+	assert(!fw89_clock_set(&t) && set_to == 1814445240 + 37); /* 12:34 UTC */
 	t.hour = 9;
-	assert(!fw89_time_set(&t) && set_to == 1814427240);
+	assert(!fw89_clock_set(&t) && set_to == 1814427240);
 	/* 02:30 doesn't exist on 28 March 2027 and comes twice on 31 October. */
-	t = (struct fw89_datetime){.year = 2027, .mon = 3, .mday = 28, .hour = 2, .min = 30};
-	assert(!fw89_time_set(&t) && set_to == 1806197400);
-	t = (struct fw89_datetime){.year = 2027, .mon = 10, .mday = 31, .hour = 2, .min = 30};
-	assert(!fw89_time_set(&t) && set_to == 1824942600);
+	t = (struct fw89_date_time){.year = 2027, .month = 3, .day = 28, .hour = 2, .minute = 30};
+	assert(!fw89_clock_set(&t) && set_to == 1806197400);
+	t = (struct fw89_date_time){.year = 2027, .month = 10, .day = 31, .hour = 2, .minute = 30};
+	assert(!fw89_clock_set(&t) && set_to == 1824942600);
 
 	/* A file on the card has its local time there: shown as that at any time of the year. */
 	const struct {
@@ -66,9 +68,9 @@ int main(void) {
 		for (int i = 0; i < 2; i++) {
 			struct tm tm = files[i].tm;
 			time_t local = timegm(&tm), utc = rtc_utc(local);
-			struct fw89_datetime d;
+			struct fw89_date_time d;
 			assert(utc == files[i].utc && rtc_local(utc) == local);
-			assert(!fw89_local_time((uint32_t)utc, &d) && d.hour == 12 && d.min == 0 && d.mday == 15);
+			assert(!fw89_local_time_from_unix((uint32_t)utc, &d) && d.hour == 12 && d.minute == 0 && d.day == 15);
 		}
 	}
 	/* The network's offset instead of the region's, and a plain one. */
@@ -77,9 +79,9 @@ int main(void) {
 	file_zone_set(&(struct ui_zone){.min = -210});
 	assert(rtc_utc(1784109658) == 1784109658 + 210 * 60);
 
-	struct fw89_datetime l;
-	assert(!fw89_local_time(1814445240, &l));
-	assert(l.year == 2027 && l.mon == 7 && l.mday == 1 && l.hour == 14 && l.min == 34 && l.wday == 4);
-	assert(!fw89_local_time(1796736840, &l) && l.hour == 14 && l.mon == 12);
+	struct fw89_date_time l;
+	assert(!fw89_local_time_from_unix(1814445240, &l));
+	assert(l.year == 2027 && l.month == 7 && l.day == 1 && l.hour == 14 && l.minute == 34 && l.weekday == 4);
+	assert(!fw89_local_time_from_unix(1796736840, &l) && l.hour == 14 && l.month == 12);
 	return 0;
 }

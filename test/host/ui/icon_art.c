@@ -4,6 +4,7 @@
  * STEP". The linker's wrappers see each picture drawn or decoded, and keep the settings in
  * TEST_SETTINGS_DIR.
  */
+#include <fw89/system/settings.h>
 #include <errno.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -212,7 +213,7 @@ static int large(const char *how) {
 	lv_obj_set_flex_flow(box, LV_FLEX_FLOW_ROW_WRAP);
 	int wrong = 0;
 	for (unsigned i = 0; i < sizeof(large_icons) / sizeof(large_icons[0]); i++) {
-		/* As fw89_el_set_icon changes one: from the image's, and back. */
+		/* As fw89_element_set_icon changes one: from the image's, and back. */
 		lv_obj_t *l = ui_icon(box, FW89_ICON_USER, UI_IS_HERO, UI_C_ACCENT);
 		ui_icon_set(l, large_icons[i]);
 		wrong += !ui_icon_lost[0];
@@ -262,7 +263,7 @@ static int command(fw89_app *app, int argc, char *argv[]) {
 	if (!strcmp(step, "missing"))
 		return missing();
 	if (!strcmp(step, "reset"))
-		return fw89_sys_reset();
+		return fw89_system_setting_reset_all();
 	if (!strcmp(step, "stored"))
 		return stored(arg) ? 0 : bad(arg, 0, 1);
 	if (!strcmp(step, "gone"))
@@ -271,11 +272,11 @@ static int command(fw89_app *app, int argc, char *argv[]) {
 }
 
 static void build(fw89_screen *s) {
-	fw89_title(s, "Icons");
+	fw89_screen_set_title(s, "Icons");
 }
 
 static int create(fw89_app *app) {
-	static const struct fw89_screen_def def = {.id = "main", .build = build};
+	static const struct fw89_screen_definition def = {.id = "main", .build = build};
 	if (!runner_tick) {
 		runner_tick = lv_tick_get_cb();
 		lv_tick_set_cb(tick);
@@ -283,5 +284,5 @@ static int create(fw89_app *app) {
 	return fw89_screen_push(app, &def, NULL) ? 0 : -1;
 }
 
-const struct fw89_app_def fw89_app_icon_art = {
-        .id = "icon_art", .name = "about.name", .create = create, .command = command};
+const struct fw89_app_definition fw89_app_icon_art = {
+        .id = "icon_art", .name = "about.name", .create = create, .console_command = command};

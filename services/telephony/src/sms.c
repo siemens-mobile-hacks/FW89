@@ -37,6 +37,8 @@ struct record {
 
 static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
 static uint32_t ids[SLOTS];
+static bool unread_valid;
+static unsigned unread_cached;
 static uint32_t changed[SLOTS];
 static uint32_t newest;
 static uint32_t sending;
@@ -117,6 +119,7 @@ static int save(unsigned slot, const struct telephony_sms *msg) {
 	int rc = safefile_replace(path, &r, sizeof(r));
 	if (rc == 0) {
 		ids[slot] = msg->id;
+		unread_valid = false;
 		changed[slot] = msg->id;
 	}
 	return rc;
@@ -299,6 +302,7 @@ static int init(void) {
 		if (rc < 0)
 			return rc;
 		ids[slot] = msg.id;
+		unread_valid = false;
 		if (msg.id > newest)
 			newest = msg.id;
 		if (msg.state == TELEPHONY_SMS_SENDING) {
@@ -371,10 +375,12 @@ static int insert(struct telephony_sms *msg, unsigned max_parts, bool report) {
 	if (own && telephony_sms_reference_keep(last + total_parts) < 0)
 		printf("telephony: SMS reference not kept\n");
 	ids[LEGACY + rc] = changed[LEGACY + rc] = msg->id;
+	unread_valid = false;
 	return 0;
 }
 
 static int change(uint32_t id, bool remove, bool report, int result) {
+	unread_valid = false;
 	int rc = init();
 	if (rc < 0)
 		return rc;
@@ -439,6 +445,7 @@ static int change(uint32_t id, bool remove, bool report, int result) {
 /* SMS.dat was changed from outside (Files, OBEX, USB). Index it again: the ids of its messages
  * are new, except for the one being sent, whose result is still to come. */
 static int reindex(void) {
+	unread_valid = false;
 	unsigned slot = LEGACY;
 	while (slot < SLOTS && (!sending || ids[slot] != sending))
 		slot++;
@@ -556,6 +563,7 @@ static int receive(const uint8_t *sca, size_t sca_len, const uint8_t *tpdu, size
 			rc = put(&msg, record, parts.total > 1, sort.replace);
 		if (rc >= 0) {
 			ids[LEGACY + rc] = ++newest;
+			unread_valid = false;
 			arrived(rc, parts.total > 1);
 			rc = 0;
 		}
@@ -743,11 +751,35 @@ int telephony_sms_submit_report(const char *number, const char *text, unsigned m
 	return rc;
 }
 
-static int get(unsigned index, struct telephony_sms *out) {
+static int read_slot(unsigned slot, struct telephony_sms *out) {
+	if (slot < LEGACY) {
+		char path[sizeof(SMS_DIR) + 16];
+		path_for(path, slot);
+		return load(path, out);
+	}
+	int rc = sms_book_get(slot - LEGACY, out);
+	if (!rc) {
+		out->id = ids[slot];
+		if (out->id == sending) {
+			out->state = TELEPHONY_SMS_SENDING;
+			out->error = 0;
+		}
+	}
+	return rc;
+}
+
+static int select_slot(unsigned key, bool by_id, struct telephony_sms *out, bool *named) {
 	int rc = init();
-	if (rc == 0) {
-		rc = -ENOENT;
-		/* Rank by id once, including holes after deletes. */
+	if (rc)
+		return rc;
+	unsigned slot = SLOTS;
+	if (by_id) {
+		for (unsigned i = 0; key && i < SLOTS; i++)
+			if (ids[i] == key) {
+				slot = i;
+				break;
+			}
+	} else {
 		uint8_t ordered[SLOTS];
 		unsigned n = 0;
 		for (unsigned j = 0; j < SLOTS; j++) {
@@ -760,36 +792,55 @@ static int get(unsigned index, struct telephony_sms *out) {
 			}
 			ordered[k] = j;
 		}
-		if (index < n) {
-			unsigned selected = ordered[index];
-			if (selected >= LEGACY) {
-				rc = sms_book_get(selected - LEGACY, out);
-				if (!rc) {
-					out->id = ids[selected];
-					if (out->id == sending) {
-						out->state = TELEPHONY_SMS_SENDING;
-						out->error = 0;
-					}
-				}
-			} else {
-				char path[sizeof(SMS_DIR) + 16];
-				path_for(path, selected);
-				rc = load(path, out);
-			}
-		}
+		if (key < n)
+			slot = ordered[key];
 	}
+	if (slot == SLOTS)
+		return -ENOENT;
+	rc = read_slot(slot, out);
+	if (!rc && named)
+		*named = slot >= LEGACY && sms_book_named(slot - LEGACY);
+	return rc;
+}
+
+int telephony_sms_lookup(unsigned key, bool by_id, struct telephony_sms *out, bool *named) {
+	if (!out)
+		return -EINVAL;
+	pthread_mutex_lock(&lock);
+	int rc = select_slot(key, by_id, out, named);
+	if (rc == -ESTALE && (rc = reindex()) == 0)
+		rc = select_slot(key, by_id, out, named);
+	pthread_mutex_unlock(&lock);
 	return rc;
 }
 
 int telephony_sms_get(unsigned index, struct telephony_sms *out) {
-	if (!out)
-		return -EINVAL;
+	return telephony_sms_lookup(index, false, out, NULL);
+}
+
+unsigned telephony_sms_unread_count(void) {
 	pthread_mutex_lock(&lock);
-	int rc = get(index, out);
-	if (rc == -ESTALE && (rc = reindex()) == 0)
-		rc = get(index, out);
+	if (!init() && !unread_valid) {
+		struct telephony_sms msg;
+		unsigned n = 0;
+		bool valid = true;
+		for (unsigned i = 0; i < SLOTS; i++) {
+			if (!ids[i])
+				continue;
+			if (read_slot(i, &msg)) {
+				valid = false;
+				break;
+			}
+			n += msg.unread;
+		}
+		if (valid) {
+			unread_cached = n;
+			unread_valid = true;
+		}
+	}
+	unsigned count = unread_cached;
 	pthread_mutex_unlock(&lock);
-	return rc;
+	return count;
 }
 
 int telephony_sms_read(uint32_t id) {

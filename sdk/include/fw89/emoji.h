@@ -13,6 +13,11 @@
 
 #include <stdint.h>
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+
 /* A glyph of px x px pixels (px even): 16 colours, RGB565 little-endian; 16 alphas, 0-255; then a
    4-bit index into both for each pixel, by rows, the left one of a pair in the high bits. */
 #define FW89_EMOJI_GLYPH_BYTES(px) (16 * 2 + 16 + (px) * (px) / 2)
@@ -20,7 +25,7 @@
 enum {
 	FW89_EMOJI_COMPACT, /* 12 px, for the 132x176 screens */
 	FW89_EMOJI_REGULAR, /* 16 px, for the 240x320 ones */
-	FW89_EMOJI_SIZES
+	FW89_EMOJI_SIZE_COUNT
 };
 
 #define FW89_STRUCT_V_EMOJI_FONT 1
@@ -28,5 +33,9 @@ struct fw89_emoji_font {
 	uint32_t version;           /* FW89_STRUCT_V_EMOJI_FONT */
 	uint32_t count;             /* glyphs */
 	const uint32_t *codepoints; /* of each glyph, ascending */
-	const uint8_t *glyphs[FW89_EMOJI_SIZES]; /* count glyphs of each size, in that order */
+	const uint8_t *glyphs[FW89_EMOJI_SIZE_COUNT]; /* count glyphs of each size, in that order */
 };
+
+#ifdef __cplusplus
+}
+#endif

@@ -7,6 +7,8 @@
  * the test certificates of test/fixtures/tls/gen.py: the ones it must accept and each of the
  * ones it must refuse, with its reason. The clock is the link's --wrap=time: the test sets it.
  */
+#include <fw89/random.h>
+#include <fw89/system/tls.h>
 #include <arpa/inet.h>
 #include <errno.h>
 #include <fcntl.h>
@@ -675,7 +677,7 @@ static void test_httpd_tls(void) {
 	CHECK(httpd_status(&port, &tls, &count) == 0 && !tls);
 	snprintf(text, sizeof(text), "https://127.0.0.1:%u/", port);
 	CHECK(get_url(text) == -ECONNRESET || get_url(text) == -EPIPE);
-	CHECK(res.tls_error == FW89_TLS_ERR_HANDSHAKE);
+	CHECK(res.tls_error == FW89_TLS_ERROR_HANDSHAKE);
 	CHECK(strstr(res.tls_text, "handshake failed ("));
 	CHECK(res.body == NULL);
 	CHECK(httpd_status(&port, &tls, &count) == 0 && count == 0);
@@ -886,14 +888,14 @@ static void test_https(void) {
 
 	/* Refused before anything is trusted. */
 	CHECK(tls_get("server", "", "127.0.0.1", "/") == -EPROTO);
-	CHECK(res.tls_error == FW89_TLS_ERR_UNTRUSTED);
+	CHECK(res.tls_error == FW89_TLS_ERROR_UNTRUSTED);
 	CHECK(strstr(res.tls_text, "untrusted certificate"));
 	CHECK(res.body == NULL);
-	CHECK(fw89_tls_trust(ca2, n2 - 10) == -EINVAL); /* not a certificate */
+	CHECK(fw89_tls_add_trusted_root(ca2, n2 - 10) == -EINVAL); /* not a certificate */
 
-	CHECK(fw89_tls_trust(ca1, n1) == 0);
-	CHECK(fw89_tls_trust(ca1, n1) == 0); /* twice is fine */
-	CHECK(fw89_tls_trust(ca_ec, n3) == 0); /* the P-384 CA */
+	CHECK(fw89_tls_add_trusted_root(ca1, n1) == 0);
+	CHECK(fw89_tls_add_trusted_root(ca1, n1) == 0); /* twice is fine */
+	CHECK(fw89_tls_add_trusted_root(ca_ec, n3) == 0); /* the P-384 CA */
 
 	test_upload();
 
@@ -938,20 +940,20 @@ static void test_https(void) {
 
 	/* Refused, each for its reason. */
 	CHECK(tls_get("expired", "", "127.0.0.1", "/") == -EPROTO);
-	CHECK(res.tls_error == FW89_TLS_ERR_EXPIRED);
+	CHECK(res.tls_error == FW89_TLS_ERROR_EXPIRED);
 	CHECK(strstr(res.tls_text, "expired"));
 	CHECK(res.body == NULL);
 	CHECK(tls_get("future", "", "127.0.0.1", "/") == -EPROTO);
-	CHECK(res.tls_error == FW89_TLS_ERR_EXPIRED);
+	CHECK(res.tls_error == FW89_TLS_ERROR_EXPIRED);
 	CHECK(tls_get("otherhost", "", "127.0.0.1", "/") == -EPROTO);
-	CHECK(res.tls_error == FW89_TLS_ERR_HOSTNAME);
+	CHECK(res.tls_error == FW89_TLS_ERROR_WRONG_HOST);
 	CHECK(strstr(res.tls_text, "another host"));
 	CHECK(tls_get("ca2-server", "", "127.0.0.1", "/") == -EPROTO);
-	CHECK(res.tls_error == FW89_TLS_ERR_UNTRUSTED);
+	CHECK(res.tls_error == FW89_TLS_ERROR_UNTRUSTED);
 	CHECK(tls_get("selfsigned", "", "127.0.0.1", "/") == -EPROTO);
-	CHECK(res.tls_error == FW89_TLS_ERR_UNTRUSTED);
+	CHECK(res.tls_error == FW89_TLS_ERROR_UNTRUSTED);
 	CHECK(tls_get("server", "--min TLSv1_1 --max TLSv1_1 --weak", "127.0.0.1", "/") == -EPROTO);
-	CHECK(res.tls_error == FW89_TLS_ERR_HANDSHAKE);
+	CHECK(res.tls_error == FW89_TLS_ERROR_HANDSHAKE);
 
 	/* A server that speaks plain HTTP on the TLS port: the handshake fails, not the
 	   certificate. */
@@ -963,7 +965,7 @@ static void test_https(void) {
 		snprintf(text, sizeof(text), "https://127.0.0.1:%u/", port);
 		CHECK(get_url(text) == -EPROTO || get_url(text) == -ECONNRESET ||
 		      get_url(text) == -EPIPE);
-		CHECK(res.tls_error == FW89_TLS_ERR_HANDSHAKE);
+		CHECK(res.tls_error == FW89_TLS_ERROR_HANDSHAKE);
 		CHECK(strstr(res.tls_text, "handshake failed ("));
 		CHECK(res.body == NULL);
 		server_stop();
@@ -972,16 +974,16 @@ static void test_https(void) {
 	/* The clock: before 2020 nothing is trusted, whatever the certificate. */
 	fake_time = (time_t)86400; /* 2 January 1970 */
 	CHECK(tls_get("server", "", "127.0.0.1", "/") == -EPROTO);
-	CHECK(res.tls_error == FW89_TLS_ERR_CLOCK);
+	CHECK(res.tls_error == FW89_TLS_ERROR_CLOCK_NOT_SET);
 	CHECK_STR(res.tls_text, "clock not set");
 	fake_time = 0;
 	/* The phone's default date after a boot without its RTC ever set: not a real clock. */
 	fake_rtc = RTC_STATE_RESET;
 	CHECK(tls_get("server", "", "127.0.0.1", "/") == -EPROTO);
-	CHECK(res.tls_error == FW89_TLS_ERR_CLOCK);
+	CHECK(res.tls_error == FW89_TLS_ERROR_CLOCK_NOT_SET);
 	fake_rtc = RTC_STATE_NOT_SET;
 	CHECK(tls_get("server", "", "127.0.0.1", "/") == -EPROTO);
-	CHECK(res.tls_error == FW89_TLS_ERR_CLOCK);
+	CHECK(res.tls_error == FW89_TLS_ERROR_CLOCK_NOT_SET);
 	fake_rtc = RTC_STATE_OK;
 	CHECK(tls_get("server", "", "127.0.0.1", "/") == 0);
 	free(res.body);
@@ -1028,20 +1030,21 @@ static void test_tls_long_text(void) {
 	struct sockaddr_in a = {.sin_family = AF_INET, .sin_port = htons((uint16_t)port),
 	                        .sin_addr.s_addr = htonl(INADDR_LOOPBACK)};
 	int fd = socket(AF_INET, SOCK_STREAM, 0);
-	fw89_tls *t = fw89_tls_new("127.0.0.1");
+	fw89_tls *t;
+	CHECK(fw89_tls_create("127.0.0.1", &t) == 0);
 	char text[512];
 	size_t n;
 	int r;
 
 	CHECK(fd >= 0 && t && connect(fd, (struct sockaddr *)&a, sizeof(a)) == 0);
-	while ((r = fw89_tls_open(t, fd)) == -EAGAIN)
+	while ((r = fw89_tls_handshake(t, fd)) == -EAGAIN)
 		;
-	CHECK(r == -EPROTO && fw89_tls_error(t) == FW89_TLS_ERR_UNTRUSTED);
-	fw89_tls_error_text(t, text, sizeof(text));
+	CHECK(r == -EPROTO && fw89_tls_get_error(t) == FW89_TLS_ERROR_UNTRUSTED);
+	fw89_tls_get_error_text(t, text, sizeof(text));
 	n = strlen(text);
 	CHECK(!strncmp(text, head, sizeof(head) - 1) && strstr(text, "has expired"));
 	CHECK(n > 100 && n <= sizeof(head) - 1 + 199 + 1 && text[n - 1] == ')');
-	fw89_tls_close(t);
+	fw89_tls_destroy(t);
 	close(fd);
 	py_stop();
 }
@@ -1054,22 +1057,22 @@ static void test_tls_api(void) {
 	char text[200];
 
 	errno = 0;
-	CHECK(fw89_tls_new("") == NULL && errno == EINVAL);
-	CHECK(fw89_tls_new(NULL) == NULL && errno == EINVAL);
-	CHECK((t = fw89_tls_new("host")) != NULL);
-	CHECK(fw89_tls_error(t) == FW89_TLS_OK);
-	CHECK(fw89_tls_received(t) == 0);
-	fw89_tls_error_text(t, text, sizeof(text));
+	CHECK(fw89_tls_create("", &t) == -EINVAL && !t);
+	CHECK(fw89_tls_create(NULL, &t) == -EINVAL && !t);
+	CHECK(fw89_tls_create("host", &t) == 0 && t);
+	CHECK(fw89_tls_get_error(t) == FW89_TLS_ERROR_NONE);
+	CHECK(fw89_tls_received_bytes(t) == 0);
+	fw89_tls_get_error_text(t, text, sizeof(text));
 	CHECK_STR(text, "");
 	CHECK(fw89_tls_read(t, text, sizeof(text)) == -EBADF); /* no fd yet: the socket fails */
-	CHECK(fw89_tls_error(t) == FW89_TLS_ERR_HANDSHAKE); /* in the handshake: the handshake's */
-	fw89_tls_error_text(t, text, sizeof(text));
+	CHECK(fw89_tls_get_error(t) == FW89_TLS_ERROR_HANDSHAKE); /* in the handshake: the handshake's */
+	fw89_tls_get_error_text(t, text, sizeof(text));
 	CHECK_STR(text, "handshake failed (9)");
-	CHECK(fw89_tls_random((uint8_t *)text, 16) == 0); /* the random source works */
-	CHECK(fw89_tls_random(NULL, 16) == -EINVAL);
+	CHECK(fw89_random_fill((uint8_t *)text, 16) == 0); /* the random source works */
+	CHECK(fw89_random_fill(NULL, 16) == -EINVAL);
 	CHECK(fw89_tls_write(t, text, 1) < 0);
-	fw89_tls_close(t);
-	fw89_tls_close(NULL);
+	fw89_tls_destroy(t);
+	fw89_tls_destroy(NULL);
 	CHECK(url_parse(&(struct url){0}, "ftp://h/") == -EINVAL);
 }
 

@@ -84,6 +84,7 @@
  * The screen is written to OUT/<P>NAME.png either way. Exit status 1 on any mismatch.
  * Every SDK function is linked in through the API table (sdk/fw89_api_table.h).
  */
+#include <fw89/system/settings.h>
 #include <errno.h>
 #include <mqueue.h>
 #include <pthread.h>
@@ -118,7 +119,7 @@ void lodepng_free(void *ptr);
 #include "powerd/powerd.h"
 #include "ui/core.h"
 #include "ui/keys.h"
-#include <fw89/ussd.h>
+#include <fw89/system/ussd.h>
 #include <telephony/ussd.h>
 #include <fw89/ui.h>
 #include <fw89/system/idle.h>
@@ -392,7 +393,7 @@ static int ussd_request(const char *op, const char *text) {
 	return ret;
 }
 
-int __wrap_fw89_ussd_send(const char *code, uint32_t *id) {
+int __wrap_fw89_ussd_start(const char *code, uint32_t *id) {
 	int ret = ussd_request("ussd ", code);
 	if (!ret)
 		*id = ussd_id = ++ussd_own;
@@ -407,7 +408,7 @@ int __wrap_fw89_ussd_cancel(uint32_t id) {
 	return id == ussd_id ? ussd_request("cancel", "") : -ENOENT;
 }
 
-int __wrap_fw89_ussd_get(uint32_t id, struct fw89_ussd *out) {
+int __wrap_fw89_ussd_get_result(uint32_t id, struct fw89_ussd *out) {
 	if (id != ussd_id)
 		return -ENOENT;
 	*out = ussd;
@@ -695,7 +696,7 @@ static int standin_start(void) {
 static void data_start(const char *dir) {
 	static const char *const files[] = {"alarm.list", "app-camera", "app-sounds",
 	        "calculator.prefs", "calendar.events-v2", "calendar.reminded", "calendar.reminders",
-	        "contacts.vcf", "keys.layout", "messages.draft", "missed.unseen"};
+	        "contacts.vcf", "keys.layout", "messages.draft", "missed.unseen", "shell.home"};
 	for (unsigned i = 0; i < sizeof(files) / sizeof(files[0]); i++) {
 		char path[512];
 		snprintf(path, sizeof(path), "%s/%s", dir, files[i]);
@@ -850,7 +851,7 @@ static void advance(uint32_t ms) {
 }
 
 static void key_event(enum fw89_key_type type, uint8_t role, uint8_t code, uint8_t count) {
-	struct fw89_key k = {.type = type, .role = role, .code = code, .count = count};
+	struct fw89_key k = {.type = type, .role = role, .code = code, .repeat_count = count};
 	ui_core_key(&k);
 	lv_timer_handler();
 }
@@ -860,18 +861,18 @@ static const char *const roles[] = {"none", "soft_left", "soft_right", "center",
         "send", "camera"};
 
 static bool parse_key(const char *name, uint8_t *role, uint8_t *code) {
-	*role = FW89_ROLE_NONE;
+	*role = FW89_KEY_ROLE_NONE;
 	*code = 0;
 	if (name[0] >= '0' && name[0] <= '9' && !name[1]) {
-		*code = (uint8_t)(FW89_KC_NUM0 + name[0] - '0');
+		*code = (uint8_t)(FW89_KEY_CODE_0 + name[0] - '0');
 		return true;
 	}
 	if (!strcmp(name, "star")) {
-		*code = FW89_KC_STAR;
+		*code = FW89_KEY_CODE_STAR;
 		return true;
 	}
 	if (!strcmp(name, "hash")) {
-		*code = FW89_KC_HASH;
+		*code = FW89_KEY_CODE_HASH;
 		return true;
 	}
 	for (unsigned i = 1; i < sizeof(roles) / sizeof(roles[0]); i++) {
@@ -887,7 +888,7 @@ static bool parse_key(const char *name, uint8_t *role, uint8_t *code) {
 
 /* A key held for hold ms, with the platform's repeats and long press (platform/input). */
 static void press(uint8_t role, uint8_t code, uint32_t hold) {
-	bool repeats = role != FW89_ROLE_END;
+	bool repeats = role != FW89_KEY_ROLE_END;
 	uint32_t t = 0;
 	uint8_t count = 0;
 	bool long_sent = false;
@@ -899,7 +900,7 @@ static void press(uint8_t role, uint8_t code, uint32_t hold) {
 		if (repeats && t >= REPEAT_DELAY_MS && (t - REPEAT_DELAY_MS) % REPEAT_MS == 0)
 			key_event(FW89_KEY_REPEAT, role, code, ++count);
 		if (!long_sent && t >= LONG_PRESS_MS) {
-			key_event(FW89_KEY_LONG, role, code, 0);
+			key_event(FW89_KEY_LONG_PRESS, role, code, 0);
 			long_sent = true;
 		}
 	}
@@ -1128,17 +1129,17 @@ static void check_large_icons(const char *walk, int lineno) {
 static bool glyph_metrics(void) {
 	struct fw89_glyph g;
 	for (int style = FW89_TEXT_CAPTION; style <= FW89_TEXT_BODY_STRONG; ++style) {
-		if (!fw89_text_glyph(style, 'W', &g) || !g.w || !g.h || !g.pixels ||
-		        (g.bpp != 1 && g.bpp != 4) || !g.ascent || g.ascent > g.line ||
-		        g.line != fw89_text_line(style) || g.advance != fw89_text_width(style, "W", 1) ||
-		        !fw89_text_glyph(style, ' ', &g) || !g.advance ||
-		        g.advance != fw89_text_width(style, " ", 1))
+		if (!fw89_text_get_glyph(style, 'W', &g) || !g.width || !g.height || !g.pixels ||
+		        (g.bits_per_pixel != 1 && g.bits_per_pixel != 4) || !g.ascent || g.ascent > g.line_height ||
+		        g.line_height != fw89_text_line_height(style) || g.advance != fw89_text_part_width(style, "W", 1) ||
+		        !fw89_text_get_glyph(style, ' ', &g) || !g.advance ||
+		        g.advance != fw89_text_part_width(style, " ", 1))
 			return false;
 	}
-	return !fw89_text_glyph(FW89_TEXT_BODY, '\t', &g) &&
-	        !fw89_text_glyph(FW89_TEXT_BODY, 0x110000, &g) &&
-	        !fw89_text_glyph(FW89_TEXT_CLOCK, 'W', &g) &&
-	        !fw89_text_glyph(FW89_TEXT_BODY, 'W', NULL);
+	return !fw89_text_get_glyph(FW89_TEXT_BODY, '\t', &g) &&
+	        !fw89_text_get_glyph(FW89_TEXT_BODY, 0x110000, &g) &&
+	        !fw89_text_get_glyph(FW89_TEXT_CLOCK, 'W', &g) &&
+	        !fw89_text_get_glyph(FW89_TEXT_BODY, 'W', NULL);
 }
 
 int main(int argc, char *argv[]) {
@@ -1181,7 +1182,7 @@ int main(int argc, char *argv[]) {
 	}
 	mkdir(out, 0777);
 	extern const struct fw89_api fw89_api;
-	if (fw89_api.count != FW89_API_COUNT || fw89_api.version != FW89_API_VERSION) {
+	if (fw89_api.count != FW89_API_COUNT || fw89_api.version != FW89_SDK_VERSION) {
 		fprintf(stderr, "ui_host: the SDK table is broken\n");
 		return 1;
 	}
@@ -1267,12 +1268,12 @@ int main(int argc, char *argv[]) {
 			continue;
 		}
 		if (!strcmp(av[0], "look") && ac == 2) {
-			if (fw89_sys_set(FW89_SYS_SWITCHER_LIST, !strcmp(av[1], "list")))
+			if (fw89_system_setting_set(FW89_SYSTEM_SETTING_SWITCHER_LIST, !strcmp(av[1], "list")))
 				fail(walk, lineno, "the setting was refused");
 			continue;
 		}
 		if (!strcmp(av[0], "autoanswer") && ac == 2) {
-			if (fw89_sys_set(FW89_SYS_AUTO_ANSWER, av[1][0] == '1'))
+			if (fw89_system_setting_set(FW89_SYSTEM_SETTING_AUTO_ANSWER, av[1][0] == '1'))
 				fail(walk, lineno, "the setting was refused");
 			continue;
 		}

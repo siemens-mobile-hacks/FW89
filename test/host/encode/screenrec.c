@@ -15,18 +15,18 @@ static uint64_t now(void) {
 	clock_gettime(CLOCK_MONOTONIC, &t);
 	return (uint64_t)t.tv_sec * 1000000 + t.tv_nsec / 1000;
 }
-int fw89_audio_capture_start(unsigned rate, unsigned ms, fw89_capture **c) {
+int fw89_microphone_start(unsigned rate, unsigned ms, fw89_microphone **c) {
 	assert(rate == 16000 && ms);
-	*c = (fw89_capture *)&stamp;
+	*c = (fw89_microphone *)&stamp;
 	stamp = now();
 	return 0;
 }
-int fw89_audio_capture_stop(fw89_capture *c) {
-	assert(c == (fw89_capture *)&stamp);
+int fw89_microphone_stop(fw89_microphone *c) {
+	assert(c == (fw89_microphone *)&stamp);
 	return 0;
 }
-long fw89_audio_capture_read(fw89_capture *c, int16_t *pcm, size_t cap, uint64_t *t, int wait) {
-	assert(c == (fw89_capture *)&stamp && cap >= 320 && !wait);
+int fw89_microphone_read(fw89_microphone *c, int wait, uint64_t *t, int16_t *pcm, size_t cap) {
+	assert(c == (fw89_microphone *)&stamp && cap >= 320 && !wait);
 	if (now() - stamp < 20000)
 		return 0;
 	*t = stamp += 20000;

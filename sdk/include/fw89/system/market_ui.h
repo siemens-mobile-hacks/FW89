@@ -21,5 +21,5 @@ void fw89_textview_gallery(fw89_screen *s, const struct fw89_gallery *gallery, b
 void fw89_title_tabs(fw89_screen *s, const char *left, const char *right, bool second);
 
 /* Single-line editor over the Store's current list or empty state. */
-struct fw89_editor_def;
-void fw89_market_search(fw89_app *app, const struct fw89_editor_def *def);
+struct fw89_editor_definition;
+void fw89_market_search(fw89_app *app, const struct fw89_editor_definition *def);

@@ -30,8 +30,8 @@ struct camera_look {
 };
 
 struct camera_view {
-	fw89_el image;
-	fw89_el time; /* while recording */
+	fw89_element image;
+	fw89_element time; /* while recording */
 };
 
 void camera_view_build(fw89_screen *s, const struct camera_layout *l,

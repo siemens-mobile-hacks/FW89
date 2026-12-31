@@ -4,6 +4,7 @@
  * progress, the transfer's numbers and the USB switches. ui/sdk/usb.c starts it, keeps it from
  * being closed and ends it with the connection.
  */
+#include <fw89/system/app.h>
 #include <errno.h>
 #include <stdio.h>
 #include <string.h>
@@ -26,25 +27,25 @@ enum {
 
 static struct fw89_usb usb;
 static fw89_screen *screen;
-static fw89_timer *timer;
-static fw89_el bar, detail;
+static int timer;
+static fw89_element bar, detail;
 
 static void progress(fw89_screen *s, const char *text, const char *hint) {
 	char buf[32];
-	bool square = fw89_ui_square();
-	fw89_panel(s, FW89_GAP_M);
-	fw89_el box = fw89_el_box(s, FW89_EL_ROOT, FW89_EL_FILL | FW89_EL_GROW | FW89_EL_CENTER,
+	bool square = fw89_display_is_square();
+	fw89_screen_set_panel(s, FW89_GAP_M);
+	fw89_element box = fw89_panel_add_box(s, FW89_ELEMENT_ROOT, FW89_ELEMENT_FILL | FW89_ELEMENT_GROW | FW89_ELEMENT_ALIGN_CENTER,
 	        square ? FW89_GAP_XS : FW89_GAP_M);
-	fw89_el_icon(s, box, 0, FW89_ICON_USB | FW89_ICON_FILL,
-	        square ? FW89_ICONSIZE_MENU : FW89_ICONSIZE_HERO, FW89_C_ACCENT);
-	fw89_el_text(s, box, FW89_EL_WRAP | FW89_EL_CENTER, FW89_TEXT_BODY_STRONG, FW89_C_TEXT, fw89_tr(text));
+	fw89_panel_add_icon(s, box, 0, FW89_ICON_USB | FW89_ICON_FILL,
+	        square ? FW89_ICON_SIZE_MENU : FW89_ICON_SIZE_LARGE, FW89_COLOR_ACCENT);
+	fw89_panel_add_text(s, box, FW89_ELEMENT_WRAP | FW89_ELEMENT_ALIGN_CENTER, FW89_TEXT_BODY_STRONG, FW89_COLOR_TEXT, fw89_tr(text));
 	if (usb.phase == FW89_USB_SAVING) {
-		bar = fw89_el_bar(s, box, FW89_EL_FILL, 0, usb.percent, 100);
+		bar = fw89_panel_add_progress_bar(s, box, FW89_ELEMENT_FILL, 0, usb.percent, 100);
 		snprintf(buf, sizeof(buf), "%u%%", usb.percent);
-		detail = fw89_el_text(s, box, FW89_EL_CENTER, FW89_TEXT_CAPTION, FW89_C_TEXT2, buf);
+		detail = fw89_panel_add_text(s, box, FW89_ELEMENT_ALIGN_CENTER, FW89_TEXT_CAPTION, FW89_COLOR_TEXT_SECONDARY, buf);
 	}
 	if (hint)
-		fw89_el_text(s, box, FW89_EL_WRAP | FW89_EL_CENTER, FW89_TEXT_CAPTION, FW89_C_TEXT2, fw89_tr(hint));
+		fw89_panel_add_text(s, box, FW89_ELEMENT_WRAP | FW89_ELEMENT_ALIGN_CENTER, FW89_TEXT_CAPTION, FW89_COLOR_TEXT_SECONDARY, fw89_tr(hint));
 }
 
 static void row(fw89_screen *s, unsigned i, struct fw89_row *r) {
@@ -57,7 +58,7 @@ static void row(fw89_screen *s, unsigned i, struct fw89_row *r) {
 		case ROW_DISKS:
 		case ROW_ADB:
 			r->label = fw89_tr(i == ROW_ADB ? "usb.adb" : "usb.disks");
-			r->tail = FW89_TAIL_TOGGLE;
+			r->tail = FW89_ROW_TAIL_TOGGLE;
 			r->on = i == ROW_ADB ? usb.adb : usb.disks;
 			return;
 		case ROW_SYNC:
@@ -65,8 +66,8 @@ static void row(fw89_screen *s, unsigned i, struct fw89_row *r) {
 				r->kind = FW89_ROW_DOUBLE;
 				r->label = fw89_tr("usb.listing");
 				fw89_trn("usb.files_n", usb.files, value, sizeof(value));
-				r->sub = value;
-				r->usage = usb.percent * 10;
+				r->second_line = value;
+				r->usage_per_mille = usb.percent * 10;
 				return;
 			}
 			r->label = fw89_tr("usb.sync");
@@ -79,7 +80,7 @@ static void row(fw89_screen *s, unsigned i, struct fw89_row *r) {
 			break;
 	}
 	r->label = fw89_tr(i == ROW_READ ? "usb.read" : i == ROW_WRITTEN ? "usb.written" : "usb.unsaved");
-	r->tail = FW89_TAIL_VALUE;
+	r->tail = FW89_ROW_TAIL_VALUE;
 	fw89_format_size(value, sizeof(value), i == ROW_READ ? usb.read : i == ROW_WRITTEN ? usb.written : usb.unsaved);
 	r->value = value;
 }
@@ -87,7 +88,7 @@ static void row(fw89_screen *s, unsigned i, struct fw89_row *r) {
 static void build(fw89_screen *s) {
 	const char *left = NULL;
 	uint16_t centre = FW89_ICON_NONE;
-	fw89_title(s, fw89_tr("usb.name"));
+	fw89_screen_set_title(s, fw89_tr("usb.name"));
 	switch (usb.phase) {
 		case FW89_USB_ADB:
 		case FW89_USB_DISCONNECTED:
@@ -95,7 +96,7 @@ static void build(fw89_screen *s) {
 		case FW89_USB_LISTING: {
 			unsigned count = usb.phase == FW89_USB_CONNECTED ? ROW_COUNT :
 			        usb.phase == FW89_USB_LISTING ? ROW_SYNC + 1 : ROW_SYNC;
-			fw89_list(s, count - !usb.has_adb, -1, row, 0);
+			fw89_screen_set_list(s, count - !usb.has_adb, FW89_ROW_MIXED, row, 0);
 			centre = FW89_ICON_CHECK;
 			break;
 		}
@@ -111,11 +112,11 @@ static void build(fw89_screen *s) {
 			progress(s, "usb.saving", "usb.battery");
 			break;
 		default:
-			fw89_empty(s, FW89_ICON_USB, fw89_tr("usb.off"), NULL);
+			fw89_screen_set_empty_message(s, FW89_ICON_USB, fw89_tr("usb.off"), NULL);
 			break;
 	}
 	bool closes = usb.phase == FW89_USB_OFF;
-	fw89_softkeys(s, left ? fw89_tr(left) : NULL, centre, fw89_tr(closes ? "ui.back" : "usb.hide"));
+	fw89_screen_set_softkeys(s, left ? fw89_tr(left) : NULL, centre, fw89_tr(closes ? "ui.back" : "usb.hide"));
 }
 
 static void update(void *ctx) {
@@ -128,12 +129,12 @@ static void update(void *ctx) {
 		return;
 	} else if (usb.phase == FW89_USB_CONNECTED || usb.phase == FW89_USB_ADB ||
 	        usb.phase == FW89_USB_DISCONNECTED || usb.phase == FW89_USB_LISTING) {
-		fw89_list_refresh(screen);
+		fw89_list_refresh_visible_rows(screen);
 	} else if (usb.phase == FW89_USB_SAVING) {
 		char buf[32];
 		snprintf(buf, sizeof(buf), "%u%%", usb.percent);
-		fw89_el_set_text(screen, detail, buf);
-		fw89_el_set_value(screen, bar, usb.percent);
+		fw89_element_set_text(screen, detail, buf);
+		fw89_element_set_progress(screen, bar, usb.percent);
 	}
 }
 
@@ -144,7 +145,7 @@ static void disconnect(void) {
 
 static bool key(fw89_screen *s, const struct fw89_key *k) {
 	(void)s;
-	if (k->type != FW89_KEY_PRESS || k->role != FW89_ROLE_SOFT_LEFT ||
+	if (k->type != FW89_KEY_PRESS || k->role != FW89_KEY_ROLE_SOFT_LEFT ||
 	        usb.phase != FW89_USB_RECONNECTING)
 		return false;
 	disconnect();
@@ -173,19 +174,19 @@ static const char *where(fw89_screen *s) {
 	return fw89_tr(keys[usb.phase]);
 }
 
-static const struct fw89_screen_def def = {
-        .id = "usb", .build = build, .key = key, .activate = activate, .where = where};
+static const struct fw89_screen_definition def = {
+        .id = "usb", .build = build, .key = key, .row_chosen = activate, .switcher_subtitle = where};
 
 static void resumed(fw89_app *app) {
-	if (!timer)
-		timer = fw89_timer_start(app, UPDATE_MS, true, update, NULL);
+	if (timer <= 0)
+		timer = fw89_timer_start_repeating(app, UPDATE_MS, update, NULL);
 	update(NULL);
 }
 
 static void paused(fw89_app *app) {
 	(void)app;
 	fw89_timer_stop(timer);
-	timer = NULL;
+	timer = 0;
 }
 
 static int create(fw89_app *app) {
@@ -197,7 +198,7 @@ static int create(fw89_app *app) {
 	return 0;
 }
 
-const struct fw89_app_def fw89_app_usb = {
+const struct fw89_app_definition fw89_app_usb = {
         .id = "usb",
         .name = "usb.name",
         .icon = FW89_ICON_USB,
@@ -205,5 +206,5 @@ const struct fw89_app_def fw89_app_usb = {
         .resume = resumed,
         .pause = paused,
         .destroy = paused,
-        .menu_hidden = true,
+        .hidden_in_menu = true,
 };

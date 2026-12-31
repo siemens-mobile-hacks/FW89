@@ -1,4 +1,7 @@
 /* SPDX-License-Identifier: MIT */
+#include <fw89/system/app.h>
+#include <fw89/system/bus.h>
+#include <fw89/system/ui.h>
 #include <errno.h>
 #include <stdio.h>
 
@@ -25,20 +28,20 @@ enum key {
    own default was not found). */
 #define CAMERA_SIZE_ROWS 4
 static const struct fw89_setting keys[] = {
-        {KEY_SIZE, FW89_SETTING_INT, "size", 0, CAMERA_SIZE_ROWS - 1, 0, NULL},
-        {KEY_QUALITY, FW89_SETTING_INT, "quality", 0, 2, 1, NULL},
-        {KEY_FORMAT, FW89_SETTING_INT, "format", 0, 1, FW89_CAMERA_JPEG, NULL},
-        {KEY_VIDEO_SIZE, FW89_SETTING_INT, "video_size", 0, 1, 0, NULL},
-        {KEY_VIDEO, FW89_SETTING_INT, "video", 0, 1, 0, NULL},
-        {KEY_VIDEO_FORMAT, FW89_SETTING_INT, "video_format", 0, 1, 0, NULL},
-        {KEY_LOCATION, FW89_SETTING_STR, "location", 0, CAMERA_LOCATION_SIZE, 0, ""},
-        {KEY_VIDEO_PREVIEW, FW89_SETTING_INT, "video_preview", 0, 3, 1, NULL},
+        {KEY_SIZE, FW89_SETTING_INT, "size", 0, CAMERA_SIZE_ROWS - 1, 0, 0, NULL},
+        {KEY_QUALITY, FW89_SETTING_INT, "quality", 0, 2, 1, 0, NULL},
+        {KEY_FORMAT, FW89_SETTING_INT, "format", 0, 1, FW89_CAMERA_JPEG, 0, NULL},
+        {KEY_VIDEO_SIZE, FW89_SETTING_INT, "video_size", 0, 1, 0, 0, NULL},
+        {KEY_VIDEO, FW89_SETTING_INT, "video", 0, 1, 0, 0, NULL},
+        {KEY_VIDEO_FORMAT, FW89_SETTING_INT, "video_format", 0, 1, 0, 0, NULL},
+        {KEY_LOCATION, FW89_SETTING_STRING, "location", 0, 0, 0, CAMERA_LOCATION_SIZE, ""},
+        {KEY_VIDEO_PREVIEW, FW89_SETTING_INT, "video_preview", 0, 3, 1, 0, NULL},
         {KEY_EXPOSURE, FW89_SETTING_INT, "exposure", -FW89_CAMERA_EXPOSURE_MAX,
-                FW89_CAMERA_EXPOSURE_MAX, 0, NULL},
+                FW89_CAMERA_EXPOSURE_MAX, 0, 0, NULL},
         {KEY_FLASH, FW89_SETTING_INT, "flash", FW89_CAMERA_FLASH_OFF, FW89_CAMERA_FLASH_AUTO,
-                FW89_CAMERA_FLASH_AUTO, NULL},
+                FW89_CAMERA_FLASH_AUTO, 0, NULL},
 };
-static const struct fw89_settings_def def = {"camera", 1, keys, sizeof(keys) / sizeof(keys[0])};
+static const struct fw89_settings_definition def = {"camera", 1, keys, sizeof(keys) / sizeof(keys[0])};
 
 static const unsigned qualities[] = {60, 80, 92};
 static const char *const quality_names[] = {"camera.low", "camera.normal", "camera.high"};
@@ -71,7 +74,9 @@ struct prefs_screen {
 static struct prefs_screen screen;
 
 fw89_settings *camera_prefs_open(void) {
-	return fw89_settings_open(&def);
+	fw89_settings *st;
+	fw89_settings_open(&def, &st);
+	return st;
 }
 
 /* A setting's highest value on this phone. */
@@ -89,8 +94,10 @@ static bool makes_bmp(void) {
 }
 
 static int get(fw89_settings *st, enum key k) {
-	int32_t v = st ? fw89_settings_get_int(st, k) : keys[k - 1].def;
-	return (int)(v < keys[k - 1].min || v > most(k) ? keys[k - 1].def : v);
+	int32_t v = keys[k - 1].default_value;
+	if (st)
+		fw89_settings_get_int(st, k, &v);
+	return (int)(v < keys[k - 1].min || v > most(k) ? keys[k - 1].default_value : v);
 }
 
 void camera_prefs_get(fw89_settings *st, struct camera_prefs *p) {
@@ -105,7 +112,7 @@ void camera_prefs_get(fw89_settings *st, struct camera_prefs *p) {
 	p->flash = (enum fw89_camera_flash)get(st, KEY_FLASH);
 	p->location[0] = '\0';
 	if (st)
-		fw89_settings_get_str(st, KEY_LOCATION, p->location, sizeof(p->location));
+		fw89_settings_get_string(st, KEY_LOCATION, p->location, sizeof(p->location));
 }
 
 static void set(fw89_settings *st, enum key k, int value) {
@@ -190,8 +197,8 @@ static const char *const titles[] = {[KEY_SIZE] = "camera.resolution",
 static bool location_chosen(fw89_screen *s, const char *path, void *ctx) {
 	(void)s;
 	(void)ctx;
-	if (screen.st && fw89_settings_set_str(screen.st, KEY_LOCATION, path ? path : "")) {
-		fw89_error(fw89_tr("camera.location_failed"));
+	if (screen.st && fw89_settings_set_string(screen.st, KEY_LOCATION, path ? path : "")) {
+		fw89_error_show(fw89_tr("camera.location_failed"));
 		return false;
 	}
 	return true;
@@ -207,21 +214,21 @@ static void location_pick(fw89_screen *s) {
 		snprintf(start, sizeof(start), "%s", p.location);
 	else
 		snprintf(start, sizeof(start), "%s/%s",
-		        status.card == FW89_CARD_MOUNTED ? FW89_DIR_CARD : FW89_DIR_DATA,
+		        status.card == FW89_CARD_MOUNTED ? FW89_FOLDER_CARD : FW89_FOLDER_PHONE,
 		        screen.video ? "Videos" : "Pictures");
-	struct fw89_folder_pick def = {.title = fw89_tr("camera.location"),
-	        .start = start,
-	        .reset = fw89_tr("camera.default_location"),
-	        .reset_sub = fw89_tr("camera.location_default"),
-	        .new_folder = true,
-	        .done = location_chosen};
-	fw89_folder_pick(fw89_screen_app(s), &def, NULL);
+	struct fw89_folder_picker def = {.title = fw89_tr("camera.location"),
+	        .start_folder = start,
+	        .default_label = fw89_tr("camera.default_location"),
+	        .default_subtitle = fw89_tr("camera.location_default"),
+	        .can_create_folder = true,
+	        .chosen = location_chosen};
+	fw89_folder_picker_push(fw89_screen_app(s), &def, NULL);
 }
 
 static const char *location_name(char *buf, size_t len) {
 	char at[CAMERA_LOCATION_SIZE] = "";
 	if (screen.st)
-		fw89_settings_get_str(screen.st, KEY_LOCATION, at, sizeof(at));
+		fw89_settings_get_string(screen.st, KEY_LOCATION, at, sizeof(at));
 	if (!at[0])
 		return fw89_tr("camera.default_location");
 	fw89_folder_display(buf, len, at);
@@ -233,15 +240,15 @@ static const char *location_name(char *buf, size_t len) {
 static void choice_row(fw89_screen *s, unsigned i, struct fw89_row *r) {
 	static char label[48];
 	(void)s;
-	r->tail = FW89_TAIL_RADIO;
+	r->tail = FW89_ROW_TAIL_RADIO;
 	r->on = chosen(screen.editing) == i;
 	r->label = choice_name(screen.editing, i, true, label, sizeof(label));
 }
 
 static void choice_build(fw89_screen *s) {
-	fw89_title(s, fw89_tr(titles[screen.editing]));
-	fw89_list(s, choices(screen.editing), FW89_ROW_SINGLE, choice_row, chosen(screen.editing));
-	fw89_softkeys(s, NULL, FW89_ICON_CHECK, fw89_tr("ui.back"));
+	fw89_screen_set_title(s, fw89_tr(titles[screen.editing]));
+	fw89_screen_set_list(s, choices(screen.editing), FW89_ROW_SINGLE, choice_row, chosen(screen.editing));
+	fw89_screen_set_softkeys(s, NULL, FW89_ICON_CHECK, fw89_tr("ui.back"));
 }
 
 static void choice_activate(fw89_screen *s, unsigned row) {
@@ -249,8 +256,8 @@ static void choice_activate(fw89_screen *s, unsigned row) {
 	fw89_screen_pop(s);
 }
 
-static const struct fw89_screen_def choice_def = {
-        .id = "choice", .build = choice_build, .activate = choice_activate};
+static const struct fw89_screen_definition choice_def = {
+        .id = "choice", .build = choice_build, .row_chosen = choice_activate};
 
 /* --- The settings list ---------------------------------------------------------------------- */
 
@@ -260,9 +267,9 @@ static void prefs_row(fw89_screen *s, unsigned i, struct fw89_row *r) {
 	enum key k = screen.rows[i];
 	r->label = fw89_tr(titles[k]);
 	r->kind = FW89_ROW_SINGLE;
-	r->tail = FW89_TAIL_VALUE;
+	r->tail = FW89_ROW_TAIL_VALUE;
 	if (k == ROW_HELP) {
-		r->tail = FW89_TAIL_NEXT;
+		r->tail = FW89_ROW_TAIL_ARROW;
 	} else if (k != KEY_LOCATION) {
 		r->value = choice_name(k, chosen(k), false, value[i], sizeof(value[i]));
 	} else {
@@ -273,16 +280,16 @@ static void prefs_row(fw89_screen *s, unsigned i, struct fw89_row *r) {
 		}
 		/* A path: on a line of its own, ending in an ellipsis when long. */
 		r->kind = FW89_ROW_DOUBLE;
-		r->flags = FW89_ROW_DATA2;
-		r->sub = name;
-		r->tail = FW89_TAIL_NEXT;
+		r->second_line_scrolls = true;
+		r->second_line = name;
+		r->tail = FW89_ROW_TAIL_ARROW;
 	}
 }
 
 static void prefs_build(fw89_screen *s) {
-	fw89_title(s, fw89_tr(screen.video ? "camera.video_settings" : "camera.photo_settings"));
-	fw89_list(s, screen.count, -1, prefs_row, 0);
-	fw89_softkeys(s, NULL, FW89_ICON_CHECK, fw89_tr("ui.back"));
+	fw89_screen_set_title(s, fw89_tr(screen.video ? "camera.video_settings" : "camera.photo_settings"));
+	fw89_screen_set_list(s, screen.count, FW89_ROW_MIXED, prefs_row, 0);
+	fw89_screen_set_softkeys(s, NULL, FW89_ICON_CHECK, fw89_tr("ui.back"));
 }
 
 static void prefs_activate(fw89_screen *s, unsigned row) {
@@ -303,9 +310,9 @@ static void prefs_destroy(fw89_screen *s) {
 		screen.closed(screen.ctx);
 }
 
-static const struct fw89_screen_def prefs_def = {.id = "settings",
+static const struct fw89_screen_definition prefs_def = {.id = "settings",
         .build = prefs_build,
-        .activate = prefs_activate,
+        .row_chosen = prefs_activate,
         .destroy = prefs_destroy};
 
 void camera_prefs_push(fw89_app *app, fw89_settings *st, bool video, bool flash,

@@ -8,14 +8,14 @@
 #include <stdbool.h>
 #include <stdint.h>
 
-#include <fw89/alarm.h>
+#include "alarm_time.h"
 
 #include "ui/zone.h"
 
 #define STOCK_ALARM_FILE "/cache/system/alarmclock.pd"
 
 struct stock_alarm {
-	struct fw89_alarm alarm;
+	struct alarm_entry alarm;
 	int snooze; /* minutes */
 	bool auto_snooze;
 };

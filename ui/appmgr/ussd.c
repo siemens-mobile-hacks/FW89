@@ -1,17 +1,18 @@
 /* SPDX-License-Identifier: MIT */
+#include <fw89/system/ui.h>
 #include <errno.h>
 #include <stdio.h>
 #include <string.h>
 
 #include <fw89/sms.h>
-#include <fw89/ussd.h>
+#include <fw89/system/ussd.h>
 #include <telephony/ussd.h>
 
 #include "ui/core.h"
 #include "ui/sounds.h"
 
 /* A USSD session belongs to the dialler, including while another screen covers it, or to the app
-   whose number the code was (fw89_dial). One that the network opened comes to the front over
+   whose number the code was (fw89_call_dial). One that the network opened comes to the front over
    whatever is there; a call stays in front of it. */
 static struct {
 	uint32_t id, polled;
@@ -61,16 +62,16 @@ static bool from_network(void) {
 static void build(fw89_screen *s) {
 	const struct fw89_ussd *r = &session.result;
 	if (from_network())
-		fw89_title(s, ui_tr("ui.ussd_network"));
+		fw89_screen_set_title(s, ui_tr("ui.ussd_network"));
 	else
 		fw89_title_data(s, session.code);
 	if (r->status == -EINPROGRESS) {
 		fw89_textview(s, ui_tr("ui.ussd_wait"));
-		fw89_softkeys(s, NULL, FW89_ICON_NONE, ui_tr("ui.cancel"));
+		fw89_screen_set_softkeys(s, NULL, FW89_ICON_NONE, ui_tr("ui.cancel"));
 	} else {
 		const char *text = r->status ? failure(r->status) : r->text;
 		fw89_textview(s, *text ? text : ui_tr("ui.ussd_empty"));
-		fw89_softkeys(s, r->more ? ui_tr("ui.ussd_reply") : NULL, FW89_ICON_CHECK,
+		fw89_screen_set_softkeys(s, r->more ? ui_tr("ui.ussd_reply") : NULL, FW89_ICON_CHECK,
 		        ui_tr(r->more ? "ui.cancel" : "ui.done"));
 	}
 }
@@ -95,7 +96,8 @@ bool ui_ussd_editor_back(const fw89_screen *s) {
 }
 
 /* The editor closes after it returned true. */
-static bool send_reply(fw89_screen *s, const char *text, const char **why) {
+static bool send_reply(fw89_screen *s, const char *text, const char **why, void *context) {
+	(void)context;
 	(void)s;
 	int err = *text ? fw89_ussd_reply(session.id, text) : 0;
 	if (err) {
@@ -108,11 +110,15 @@ static bool send_reply(fw89_screen *s, const char *text, const char **why) {
 }
 
 /* The septets, when the text is of the GSM alphabet, which alone can be sent. */
-static int septets(const char *text, unsigned *used, unsigned *limit) {
-	unsigned n, most = 0;
-	int err = fw89_sms_length(text, &n, &most);
-	if (most != 160 || (err && err != -E2BIG))
+static int septets(const char *text, unsigned *used, unsigned *limit, void *context) {
+	(void)context;
+	struct fw89_sms_length count;
+	int err = fw89_sms_get_length(text, &count);
+	if (err && err != -E2BIG)
 		return err;
+	if (!count.gsm_alphabet)
+		return -EINVAL;
+	unsigned n = count.units_used;
 	*used = n;
 	*limit = REPLY_MAX;
 	return n > REPLY_MAX ? -E2BIG : 0;
@@ -121,11 +127,11 @@ static int septets(const char *text, unsigned *used, unsigned *limit) {
 /* Most answers are a digit of a menu; # changes to letters. */
 static void write_reply(int digit) {
 	char text[2] = {digit < 0 ? '\0' : (char)('0' + digit), '\0'};
-	struct fw89_editor_def e = {.title = ui_tr("ui.ussd_reply"),
+	struct fw89_editor_definition e = {.title = ui_tr("ui.ussd_reply"),
 	        .text = text,
-	        .max = REPLY_MAX,
+	        .max_characters = REPLY_MAX,
 	        .done = send_reply,
-	        .digits = true,
+	        .start_with_digits = true,
 	        .count = septets};
 	session.editor = ui_editor_system(&e);
 	ui_show_front();
@@ -135,12 +141,12 @@ static bool key(fw89_screen *s, const struct fw89_key *k) {
 	(void)s;
 	if (k->type != FW89_KEY_PRESS)
 		return false;
-	bool send = k->role == FW89_ROLE_SEND || k->role == FW89_ROLE_CENTER ||
-	            k->role == FW89_ROLE_SOFT_LEFT;
+	bool send = k->role == FW89_KEY_ROLE_SEND || k->role == FW89_KEY_ROLE_CENTER ||
+	            k->role == FW89_KEY_ROLE_SOFT_LEFT;
 	int d = fw89_key_digit(k);
 	if (session.result.more && (d >= 0 || send)) {
 		write_reply(d);
-	} else if (k->role == FW89_ROLE_SOFT_RIGHT || k->role == FW89_ROLE_END || (send && !live())) {
+	} else if (k->role == FW89_KEY_ROLE_SOFT_RIGHT || k->role == FW89_KEY_ROLE_END || (send && !live())) {
 		ui_call_close_dialler();
 	} else {
 		return false; /* Up and Down scroll the network response. */
@@ -148,7 +154,7 @@ static bool key(fw89_screen *s, const struct fw89_key *k) {
 	return true;
 }
 
-static const struct fw89_screen_def def = {.id = "ussd", .build = build, .key = key};
+static const struct fw89_screen_definition def = {.id = "ussd", .build = build, .key = key};
 static fw89_screen screen = {.def = &def, .sk_icon = FW89_ICON_NONE};
 
 fw89_screen *ui_ussd_screen(void) {
@@ -161,7 +167,7 @@ bool ui_ussd_over(const fw89_app *app) {
 
 void ui_ussd_start(const char *code, fw89_app *app) {
 	uint32_t id;
-	int err = fw89_ussd_send(code, &id);
+	int err = fw89_ussd_start(code, &id);
 	if (err) {
 		ui_error_show(failure(err));
 		return;
@@ -191,7 +197,7 @@ bool ui_ussd_asked(void) {
 /* The network began: its text shows at once, over anything but a call. */
 static void network_began(uint32_t id) {
 	struct fw89_ussd result;
-	if (id == network_seen || fw89_ussd_get(id, &result) || result.status)
+	if (id == network_seen || fw89_ussd_get_result(id, &result) || result.status)
 		return;
 	network_seen = id;
 	ui_ussd_close();
@@ -226,7 +232,7 @@ void ui_ussd_changed(uint32_t id) {
 	if (!session.id || session.id != id || !live())
 		return;
 	struct fw89_ussd result = {0};
-	int err = fw89_ussd_get(id, &result);
+	int err = fw89_ussd_get_result(id, &result);
 	if (err)
 		result.status = err;
 	if (result.status == -EINPROGRESS)

@@ -2,9 +2,13 @@
 /*
  * sdk/src on the host: an app's settings (persist, share, bad tables), its files on /data (names,
  * replace, steps, recovery), surfaces (clipping, lines), the volume, the version and the names'
- * order (fw89_collate, fw89_same_name).
+ * order (fw89_name_compare, fw89_name_equals).
  *   test_sdk WORKDIR
  */
+#include <fw89/archive.h>
+#include <fw89/system/app.h>
+#include <fw89/system/bus.h>
+#include <fw89/system/fs.h>
 #include <errno.h>
 #include <fcntl.h>
 #include <pthread.h>
@@ -24,7 +28,7 @@
 #include <fw89/ui.h>
 #include <fw89/settings.h>
 #include <fw89/sms.h>
-#include <fw89/ussd.h>
+#include <fw89/system/ussd.h>
 #include <fw89/version.h>
 
 #include <audiod/audiod.h>
@@ -61,34 +65,44 @@ static void rm_tree(const char *dir) {
 }
 
 static const struct fw89_setting keys[] = {
-        {.id = 1, .type = FW89_SETTING_INT, .name = "sort", .min = 0, .max = 2, .def = 1},
-        {.id = 2, .type = FW89_SETTING_BOOL, .name = "hidden", .def = 0},
-        {.id = 3, .type = FW89_SETTING_STR, .name = "last", .max = 64, .def_str = "/card"},
+        {.id = 1, .type = FW89_SETTING_INT, .name = "sort", .min = 0, .max = 2, .default_value = 1},
+        {.id = 2, .type = FW89_SETTING_BOOL, .name = "hidden", .default_value = 0},
+        {.id = 3, .type = FW89_SETTING_STRING, .name = "last", .string_size = 64, .default_string = "/card"},
 };
-static const struct fw89_settings_def files_def = {"files", 1, keys, 3};
+static const struct fw89_settings_definition files_def = {"files", 1, keys, 3};
 
 static void test_settings(void) {
-	fw89_settings *st = fw89_settings_open(&files_def);
+	fw89_settings *st;
+	int32_t value;
+	bool flag;
+	CHECK_INT(fw89_settings_open(&files_def, &st), 0);
 	CHECK(st != NULL);
 	if (!st)
 		return;
 	char buf[64];
-	CHECK_INT(fw89_settings_get_int(st, 1), 1);
-	CHECK_INT(fw89_settings_get_bool(st, 2), 0);
-	fw89_settings_get_str(st, 3, buf, sizeof(buf));
+	CHECK_INT(fw89_settings_get_int(st, 1, &value), 0);
+	CHECK_INT(value, 1);
+	CHECK_INT(fw89_settings_get_bool(st, 2, &flag), 0);
+	CHECK(!flag);
+	CHECK_INT(fw89_settings_get_bool(st, 1, &flag), -EINVAL);
+	CHECK_INT(fw89_settings_get_int(st, 9, &value), -ENOENT);
+	CHECK_INT(fw89_settings_get_string(st, 3, buf, 2), -ENOSPC);
+	fw89_settings_get_string(st, 3, buf, sizeof(buf));
 	CHECK_STR(buf, "/card");
 	CHECK_INT(fw89_settings_set_int(st, 1, 2), 0);
 	CHECK_INT(fw89_settings_set_int(st, 1, 3), -ERANGE);
 	CHECK_INT(fw89_settings_set_bool(st, 1, true), -EINVAL);
 	CHECK_INT(fw89_settings_set_int(st, 9, 0), -ENOENT);
-	CHECK_INT(fw89_settings_set_str(st, 3, "/data/Музыка"), 0);
-	CHECK_INT(fw89_settings_set_str(st, 3, "\xff"), -EILSEQ);
+	CHECK_INT(fw89_settings_set_string(st, 3, "/data/Музыка"), 0);
+	CHECK_INT(fw89_settings_set_string(st, 3, "\xff"), -EILSEQ);
 
 	/* A second open shares the values; the file is app-files. */
-	fw89_settings *st2 = fw89_settings_open(&files_def);
+	fw89_settings *st2;
+	fw89_settings_open(&files_def, &st2);
 	CHECK(st2 != NULL);
 	if (st2) {
-		CHECK_INT(fw89_settings_get_int(st2, 1), 2);
+		CHECK_INT(fw89_settings_get_int(st2, 1, &value), 0);
+		CHECK_INT(value, 2);
 		fw89_settings_close(st2);
 	}
 	char path[600];
@@ -97,37 +111,39 @@ static void test_settings(void) {
 	fw89_settings_close(st);
 
 	/* Reopened: the values come from the file. */
-	st = fw89_settings_open(&files_def);
+	fw89_settings_open(&files_def, &st);
 	CHECK(st != NULL);
 	if (st) {
-		CHECK_INT(fw89_settings_get_int(st, 1), 2);
-		fw89_settings_get_str(st, 3, buf, sizeof(buf));
+		CHECK_INT(fw89_settings_get_int(st, 1, &value), 0);
+		CHECK_INT(value, 2);
+		fw89_settings_get_string(st, 3, buf, sizeof(buf));
 		CHECK_STR(buf, "/data/Музыка");
 		CHECK_INT(fw89_settings_reset(st), 0);
-		CHECK_INT(fw89_settings_get_int(st, 1), 1);
+		CHECK_INT(fw89_settings_get_int(st, 1, &value), 0);
+	CHECK_INT(value, 1);
 		fw89_settings_close(st);
 	}
 
-	static const struct fw89_settings_def bad_name = {"no.dots", 1, keys, 3};
-	static const struct fw89_settings_def long_name = {"a-name-over-twenty-chars", 1, keys, 3};
+	static const struct fw89_settings_definition bad_name = {"no.dots", 1, keys, 3};
+	static const struct fw89_settings_definition long_name = {"a-name-over-twenty-chars", 1, keys, 3};
 	static const struct fw89_setting bad_key[] = {{.id = 1, .type = 9, .name = "x"}};
-	static const struct fw89_settings_def bad_type = {"badtype", 1, bad_key, 1};
+	static const struct fw89_settings_definition bad_type = {"badtype", 1, bad_key, 1};
 	errno = 0;
-	CHECK(fw89_settings_open(&bad_name) == NULL && errno == EINVAL);
-	CHECK(fw89_settings_open(&long_name) == NULL);
-	CHECK(fw89_settings_open(&bad_type) == NULL);
-	CHECK(fw89_settings_open(NULL) == NULL);
+	CHECK(fw89_settings_open(&bad_name, &st) == -EINVAL && !st);
+	CHECK(fw89_settings_open(&long_name, &st) == -EINVAL && !st);
+	CHECK(fw89_settings_open(&bad_type, &st) == -EINVAL && !st);
+	CHECK(fw89_settings_open(NULL, &st) == -EINVAL && !st);
 
 	/* Module memory can be reused for a different definition after close. */
 	char name[20];
 	struct fw89_setting key = keys[0];
-	struct fw89_settings_def recycled = {name, 1, &key, 1};
+	struct fw89_settings_definition recycled = {name, 1, &key, 1};
 	for (unsigned i = 0; i < 32; i++) {
 		snprintf(name, sizeof(name), "recycled%u", i);
-		key.def = i % 3;
-		st = fw89_settings_open(&recycled);
+		key.default_value = i % 3;
+		fw89_settings_open(&recycled, &st);
 		CHECK(st != NULL);
-		CHECK(fw89_settings_get_int(st, 1) == key.def);
+		CHECK(!fw89_settings_get_int(st, 1, &value) && value == key.default_value);
 		fw89_settings_close(st);
 	}
 }
@@ -145,7 +161,7 @@ static bool ends_ok(const char *tmp, void *ctx) {
 static void read_file(
         const char *path, bool (*valid)(const char *, void *), char *buf, size_t len) {
 	memset(buf, 0, len);
-	int fd = fw89_fs_open(path, valid, NULL);
+	int fd = fw89_file_open_legacy(path, valid, NULL);
 	CHECK(fd >= 0);
 	if (fd >= 0) {
 		CHECK(read(fd, buf, len - 1) >= 0);
@@ -156,8 +172,8 @@ static void read_file(
 static void test_files(void) {
 	char path[600], buf[64];
 	/* D113: the apps see the firmware's own root. */
-	CHECK_STR(FW89_DIR_VAR, FW89_VAR);
-	CHECK_STR(FW89_DIR_APPS, FW89_VAR_APPS);
+	CHECK_STR(FW89_FOLDER_SYSTEM, FW89_VAR);
+	CHECK_STR(FW89_FOLDER_APPS, FW89_VAR_APPS);
 	/* One order of the drives for the apps and the firmware. */
 	CHECK_INT(FW89_DRIVE_PHONE, 0);
 	CHECK_INT(FW89_DRIVE_PHONE, PLATFORM_DRIVE_DATA);
@@ -165,50 +181,70 @@ static void test_files(void) {
 	CHECK_INT(FW89_DRIVE_CONFIG, PLATFORM_DRIVE_CONFIG);
 	CHECK_INT(FW89_DRIVE_APPS, PLATFORM_DRIVE_APPS);
 	CHECK_INT(FW89_DRIVE_CARD, PLATFORM_DRIVE_CARD);
-	CHECK_INT(FW89_DRIVE_CARD, FW89_DRIVES - 1);
-	CHECK_INT(FW89_DRIVES, PLATFORM_DRIVES);
-	CHECK_INT(fw89_fs_app_path("music", "queue.m3u8", path, sizeof(path)), 0);
+	CHECK_INT(FW89_DRIVE_CARD, FW89_DRIVE_COUNT - 1);
+	CHECK_INT(FW89_DRIVE_COUNT, PLATFORM_DRIVES);
+	CHECK_INT(fw89_app_get_file_path("music", "queue.m3u8", path, sizeof(path)), 0);
 	snprintf(buf, sizeof(buf), "%s", path + strlen(apps_dir));
 	CHECK_STR(buf, "/music.queue.m3u8");
 	struct stat sb;
 	CHECK(stat(apps_dir, &sb) == 0 && S_ISDIR(sb.st_mode));
-	char longname[FW89_NAME_MAX_DATA + 1];
+	char longname[FW89_FILE_NAME_MAX_UTF16_UNITS + 1];
 	memset(longname, 'n', sizeof(longname) - 1);
 	longname[sizeof(longname) - 1 - 6] = '\0'; /* "music." and this: exactly the limit */
-	CHECK_INT(fw89_fs_app_path("music", longname, path, sizeof(path)), 0);
+	CHECK_INT(fw89_app_get_file_path("music", longname, path, sizeof(path)), 0);
 	longname[sizeof(longname) - 1 - 6] = 'n';
 	longname[sizeof(longname) - 1 - 5] = '\0';
-	CHECK_INT(fw89_fs_app_path("music", longname, path, sizeof(path)), -ENAMETOOLONG);
-	CHECK_INT(fw89_fs_app_path("music", "sub/x", path, sizeof(path)), -EINVAL);
-	CHECK_INT(fw89_fs_app_path("", "x", path, sizeof(path)), -EINVAL);
-	CHECK_INT(fw89_fs_app_path("music", "x", path, 8), -ENAMETOOLONG);
+	CHECK_INT(fw89_app_get_file_path("music", longname, path, sizeof(path)), -ENAMETOOLONG);
+	CHECK_INT(fw89_app_get_file_path("music", "sub/x", path, sizeof(path)), -EINVAL);
+	CHECK_INT(fw89_app_get_file_path("", "x", path, sizeof(path)), -EINVAL);
+	CHECK_INT(fw89_app_get_file_path("music", "x", path, 8), -ENAMETOOLONG);
 
-	CHECK_INT(fw89_fs_app_path("hello", "note", path, sizeof(path)), 0);
-	CHECK_INT(fw89_fs_replace(path, "first.", 6), 0);
+	CHECK_INT(fw89_app_get_file_path("hello", "note", path, sizeof(path)), 0);
+	CHECK_INT(fw89_file_replace(path, "first.", 6), 0);
 	read_file(path, NULL, buf, sizeof(buf));
 	CHECK_STR(buf, "first.");
 
-	fw89_file_update *u = fw89_fs_begin(path);
+	fw89_file_update *u, *busy;
+	CHECK_INT(fw89_file_update_begin(path, &u), 0);
+	CHECK_INT(fw89_file_update_begin(path, &busy), -EBUSY);
+	CHECK(!busy);
+	CHECK_INT(fw89_file_replace(path, "busy", 4), -EBUSY);
 	CHECK(u != NULL);
 	if (u) {
-		CHECK_INT(fw89_fs_write(u, "sec", 3), 0);
-		CHECK_INT(fw89_fs_write(u, "ond.", 4), 0);
-		CHECK_INT(fw89_fs_commit(u), 0);
+		CHECK_INT(fw89_file_update_write(u, "sec", 3), 0);
+		CHECK_INT(fw89_file_update_write(u, "ond.", 4), 0);
+		CHECK_INT(fw89_file_update_commit(u), 0);
 	}
 	read_file(path, NULL, buf, sizeof(buf));
 	CHECK_STR(buf, "second.");
 
-	u = fw89_fs_begin(path);
+	CHECK_INT(fw89_file_update_begin(path, &u), 0);
 	CHECK(u != NULL);
 	if (u) {
-		CHECK_INT(fw89_fs_write(u, "lost", 4), 0);
-		fw89_fs_abort(u);
+		CHECK_INT(fw89_file_update_write(u, "lost", 4), 0);
+		fw89_file_update_cancel(u);
 	}
 	read_file(path, NULL, buf, sizeof(buf));
 	CHECK_STR(buf, "second.");
 
-	/* A cut after the old file went: the complete .tmp is renamed into place, a broken one is
-	   dropped, and without a check a lone .tmp is dropped too. */
+	CHECK_INT(fw89_file_read_all(path, buf, 7), 7);
+	CHECK(!memcmp(buf, "second.", 7));
+	CHECK_INT(fw89_file_read_all(path, buf, 6), -EFBIG);
+	CHECK_INT(fw89_file_update_begin(path, &u), 0);
+	CHECK_INT(fw89_file_update_write(u, NULL, 1), -EINVAL);
+	CHECK_INT(fw89_file_update_commit(u), -EINVAL);
+	char ready[620];
+	snprintf(ready, sizeof(ready), "%s.~fw", path);
+	FILE *staged = fopen(ready, "w");
+	CHECK(staged && fputs("ready", staged) >= 0 && fclose(staged) == 0);
+	CHECK_INT(fw89_file_read_all(path, buf, sizeof(buf)), 7);
+	CHECK(access(ready, F_OK) < 0);
+	staged = fopen(ready, "w");
+	CHECK(staged && fputs("ready", staged) >= 0 && fclose(staged) == 0);
+	CHECK(unlink(path) == 0);
+	CHECK_INT(fw89_file_read_all(path, buf, sizeof(buf)), 5);
+	CHECK(!memcmp(buf, "ready", 5));
+	/* Legacy records need a validator. Only a legacy reader may discard a rejected .tmp. */
 	char tmp[620];
 	snprintf(tmp, sizeof(tmp), "%s.tmp", path);
 	CHECK(unlink(path) == 0);
@@ -219,73 +255,77 @@ static void test_files(void) {
 	CHECK(unlink(path) == 0);
 	f = fopen(tmp, "w");
 	CHECK(f && fputs("cut", f) >= 0 && fclose(f) == 0);
-	CHECK_INT(fw89_fs_open(path, ends_ok, NULL), -ENOENT);
-	CHECK(access(tmp, F_OK) < 0);
+	CHECK_INT(fw89_file_open_legacy(path, ends_ok, NULL), -ENOENT);
+	CHECK(access(tmp, F_OK) != 0);
 	f = fopen(tmp, "w");
 	CHECK(f && fputs("whole.", f) >= 0 && fclose(f) == 0);
-	CHECK_INT(fw89_fs_open(path, NULL, NULL), -ENOENT);
+	CHECK_INT(fw89_file_open_read(path), -ENOENT);
+	CHECK(access(tmp, F_OK) == 0);
+	CHECK(unlink(tmp) == 0);
+	CHECK_INT(fw89_file_replace(path, NULL, 0), 0);
+	CHECK_INT(fw89_file_read_all(path, NULL, 0), 0);
 
-	CHECK_INT(fw89_path_join(buf, sizeof(buf), "/card/Music", "../Podcasts/./a.mp3"), 0);
+	CHECK_INT(fw89_path_join("/card/Music", "../Podcasts/./a.mp3", buf, sizeof(buf)), 0);
 	CHECK_STR(buf, "/card/Podcasts/a.mp3");
-	CHECK_STR(fw89_path_name("/card/Music/song.mp3"), "song.mp3");
-	CHECK_INT(fw89_path_parent_len("/card/Music/song.mp3"), 11);
-	CHECK_STR(fw89_path_ext("/card/Music/song.mp3"), "mp3");
-	CHECK(fw89_path_within("/card/Music", "/card"));
-	CHECK(!fw89_path_within("/cards", "/card"));
+	CHECK_STR(fw89_path_file_name("/card/Music/song.mp3"), "song.mp3");
+	CHECK_INT(fw89_path_parent_length("/card/Music/song.mp3"), 11);
+	CHECK_STR(fw89_path_extension("/card/Music/song.mp3"), "mp3");
+	CHECK(fw89_path_is_within("/card/Music", "/card"));
+	CHECK(!fw89_path_is_within("/cards", "/card"));
 }
 
 static void test_surface(void) {
-	CHECK(fw89_surface_new(0, 4) == NULL);
-	struct fw89_surface *s = fw89_surface_new(8, 4);
+	CHECK(fw89_surface_create(0, 4) == NULL);
+	struct fw89_surface *s = fw89_surface_create(8, 4);
 	CHECK(s != NULL);
 	if (!s)
 		return;
-	CHECK_INT(s->px[31], 0);
-	fw89_surface_fill(s, -2, -1, 4, 3, 0x1111);
-	CHECK_INT(s->px[0], 0x1111);
-	CHECK_INT(s->px[1 * 8 + 1], 0x1111);
-	CHECK_INT(s->px[2], 0);
-	CHECK_INT(s->px[2 * 8], 0);
-	fw89_surface_fill(s, 6, 3, 10, 10, 0x2222);
-	CHECK_INT(s->px[3 * 8 + 7], 0x2222);
-	CHECK_INT(s->px[2 * 8 + 7], 0);
+	CHECK_INT(s->pixels[31], 0);
+	fw89_surface_fill_rectangle(s, -2, -1, 4, 3, 0x1111);
+	CHECK_INT(s->pixels[0], 0x1111);
+	CHECK_INT(s->pixels[1 * 8 + 1], 0x1111);
+	CHECK_INT(s->pixels[2], 0);
+	CHECK_INT(s->pixels[2 * 8], 0);
+	fw89_surface_fill_rectangle(s, 6, 3, 10, 10, 0x2222);
+	CHECK_INT(s->pixels[3 * 8 + 7], 0x2222);
+	CHECK_INT(s->pixels[2 * 8 + 7], 0);
 
 	const uint16_t src[3 * 2] = {1, 2, 3, 4, 5, 6};
-	fw89_surface_blit(s, -1, 2, src, 3, 2, 3);
-	CHECK_INT(s->px[2 * 8], 2);
-	CHECK_INT(s->px[2 * 8 + 1], 3);
-	CHECK_INT(s->px[3 * 8], 5);
-	fw89_surface_blit(s, 7, 0, src, 3, 2, 3);
-	CHECK_INT(s->px[7], 1);
-	CHECK_INT(s->px[8 + 7], 4);
+	fw89_surface_draw_pixels(s, -1, 2, src, 3, 2, 3);
+	CHECK_INT(s->pixels[2 * 8], 2);
+	CHECK_INT(s->pixels[2 * 8 + 1], 3);
+	CHECK_INT(s->pixels[3 * 8], 5);
+	fw89_surface_draw_pixels(s, 7, 0, src, 3, 2, 3);
+	CHECK_INT(s->pixels[7], 1);
+	CHECK_INT(s->pixels[8 + 7], 4);
 
-	fw89_surface_fill(s, 0, 0, 8, 4, 0);
-	fw89_surface_line(s, 0, 0, 7, 3, 0xFFFF);
-	CHECK_INT(s->px[0], 0xFFFF);
-	CHECK_INT(s->px[3 * 8 + 7], 0xFFFF);
+	fw89_surface_fill_rectangle(s, 0, 0, 8, 4, 0);
+	fw89_surface_draw_line(s, 0, 0, 7, 3, 0xFFFF);
+	CHECK_INT(s->pixels[0], 0xFFFF);
+	CHECK_INT(s->pixels[3 * 8 + 7], 0xFFFF);
 	unsigned lit = 0;
 	for (int i = 0; i < 32; i++)
-		lit += s->px[i] == 0xFFFF;
+		lit += s->pixels[i] == 0xFFFF;
 	CHECK_INT(lit, 8);
-	fw89_surface_line(s, -5, 1, 20, 1, 0x3333); /* clipped, no writes outside */
-	CHECK_INT(s->px[8], 0x3333);
-	CHECK_INT(s->px[15], 0x3333);
-	CHECK_INT(fw89_rgb(255, 255, 255), 0xFFFF);
-	CHECK_INT(fw89_rgb(255, 0, 0), 0xF800);
-	fw89_surface_free(s);
-	fw89_surface_free(NULL);
+	fw89_surface_draw_line(s, -5, 1, 20, 1, 0x3333); /* clipped, no writes outside */
+	CHECK_INT(s->pixels[8], 0x3333);
+	CHECK_INT(s->pixels[15], 0x3333);
+	CHECK_INT(fw89_color_rgb565(255, 255, 255), 0xFFFF);
+	CHECK_INT(fw89_color_rgb565(255, 0, 0), 0xF800);
+	fw89_surface_destroy(s);
+	fw89_surface_destroy(NULL);
 }
 
 static void test_sms_without_service(void) {
 	struct fw89_sms sms;
-	unsigned used, limit;
+	struct fw89_sms_length count;
 	uint32_t id;
-	CHECK_INT(fw89_sms_length("abc", &used, &limit), -ENOSYS);
-	CHECK_INT(fw89_sms_get(0, &sms), -ENOSYS);
-	CHECK_INT(fw89_sms_send("123", "abc", &id), -ENOSYS);
-	CHECK_INT(fw89_ussd_send("*100#", &id), -ENOSYS);
+	CHECK_INT(fw89_sms_get_length("abc", &count), -ENOSYS);
+	CHECK_INT(fw89_sms_get_by_index(0, &sms), -ENOSYS);
+	CHECK_INT(fw89_sms_submit_parts("123", "abc", 1, 0, &id), -ENOSYS);
+	CHECK_INT(fw89_ussd_start("*100#", &id), -ENOSYS);
 	CHECK_INT(fw89_ussd_cancel(1), -ENOSYS);
-	CHECK_INT(fw89_sms_read(1), -ENOSYS);
+	CHECK_INT(fw89_sms_mark_read(1), -ENOSYS);
 	CHECK_INT(fw89_sms_delete(1), -ENOSYS);
 	struct fw89_transmit tx;
 	CHECK_INT(fw89_telephony_transmit_get(&tx), -ENOSYS);
@@ -297,44 +337,44 @@ static void test_audio(void) {
 	CHECK_INT(fw89_audio_volume(), 9);
 	CHECK_INT(fw89_audio_set_volume(FW89_VOLUME_MAX + 1), -ERANGE);
 	CHECK_INT(fw89_audio_set_volume(4), 0);
-	CHECK_INT(fw89_audio_state(&pb), -ENOSYS);
+	CHECK_INT(fw89_audio_query_playback(&pb), -ENOSYS);
 	CHECK_INT(pb.volume, 4);
-	CHECK_INT(fw89_audio_open("/card/a.mp3", 0, true), -ENOSYS);
-	CHECK_INT(fw89_audio_set_eq(FW89_EQ_COUNT), -ERANGE);
-	CHECK_INT(fw89_api_version(), 0x006a);
-	CHECK_INT(FW89_API_VERSION, (0 << 8) | 106);
-	fw89_capture *cap = NULL;
-	CHECK_INT(fw89_audio_capture_start(FW89_CAPTURE_RATE, 1000, &cap), -ENOSYS);
-	CHECK_INT(fw89_audio_capture_start(FW89_CAPTURE_RATE_WIDE, 1000, &cap), -ENOSYS);
-	CHECK_INT(fw89_audio_capture_start(44100, 1000, &cap), -ENOTSUP);
+	CHECK_INT(fw89_audio_play_file("/card/a.mp3", 0), -ENOSYS);
+	CHECK_INT(fw89_audio_set_equalizer(FW89_EQUALIZER_COUNT), -ERANGE);
+	CHECK_INT(fw89_sdk_version(), 0x10000);
+	CHECK_INT(FW89_SDK_VERSION, (1u << 16));
+	fw89_microphone *cap = NULL;
+	CHECK_INT(fw89_microphone_start(FW89_MICROPHONE_RATE_8K, 1000, &cap), -ENOSYS);
+	CHECK_INT(fw89_microphone_start(FW89_MICROPHONE_RATE_16K, 1000, &cap), -ENOSYS);
+	CHECK_INT(fw89_microphone_start(44100, 1000, &cap), -ENOTSUP);
 }
 
-static struct fw89_now heard;
+static struct fw89_media_now_playing heard;
 void sdk_media_now_heard(const struct mediad_msg *m) {
-	heard.song = m->u.now.track;
+	heard.song_id = m->u.now.track;
 }
 
 /* No mediad and no index: everything is empty or -ENOSYS, nothing crashes. */
 static void test_media(const char *dir) {
-	struct fw89_media_status st;
-	struct fw89_now now;
-	struct fw89_song song;
+	struct fw89_media_library_status st;
+	struct fw89_media_now_playing now;
+	struct fw89_media_song song;
 	uint16_t px[4];
 	sdk_media_set_dir(dir);
-	CHECK_INT(fw89_media_status(&st), -ENOSYS);
-	CHECK_INT(fw89_media_count(FW89_MV_SONGS, FW89_MEDIA_NONE), 0);
-	CHECK_INT(fw89_media_count(FW89_MV_QUEUE, FW89_MEDIA_NONE), 0);
-	CHECK_INT(fw89_media_song(0, &song) < 0, 1);
-	CHECK_INT(fw89_media_now(&now), -ENOSYS);
-	CHECK_INT(now.song, FW89_MEDIA_NONE);
-	CHECK_INT(fw89_media_cover(1, FW89_SIZE_COVER_THUMB, px, 4) < 0, 1);
-	CHECK_INT(fw89_media_play(FW89_MV_COUNT, 0, 0), -EINVAL);
-	CHECK_INT(fw89_media_next(), -ENOSYS);
+	CHECK_INT(fw89_media_get_library_status(&st), -ENOSYS);
+	CHECK_INT(fw89_media_view_count(FW89_MEDIA_VIEW_SONGS, FW89_MEDIA_NONE), 0);
+	CHECK_INT(fw89_media_view_count(FW89_MEDIA_VIEW_QUEUE, FW89_MEDIA_NONE), 0);
+	CHECK_INT(fw89_media_get_song(0, &song) < 0, 1);
+	CHECK_INT(fw89_media_query_now_playing(&now), -ENOSYS);
+	CHECK_INT(now.song_id, FW89_MEDIA_NONE);
+	CHECK_INT(fw89_media_get_cover(1, FW89_SIZE_COVER_THUMBNAIL, px, 4) < 0, 1);
+	CHECK_INT(fw89_media_play_view(FW89_MEDIA_VIEW_COUNT, 0, 0), -EINVAL);
+	CHECK_INT(fw89_media_skip_to_next_song(), -ENOSYS);
 	CHECK_INT(fw89_media_play_file("/card/a.mp3"), -ENOSYS);
 	CHECK_INT(fw89_media_play_file(""), -ENAMETOOLONG);
-	CHECK_INT(heard.song, 0);
-	CHECK_INT(fw89_media_song(MEDIAD_FILE | 1, &song), -ENOENT);
-	CHECK_STR(fw89_media_format_name(FW89_FMT_MP3), "MP3");
+	CHECK_INT(heard.song_id, 0);
+	CHECK_INT(fw89_media_get_song(MEDIAD_FILE | 1, &song), -ENOENT);
+	CHECK_STR(fw89_media_format_name(FW89_MEDIA_FORMAT_MP3), "MP3");
 }
 
 /* A folder's name is its path's last part also when the path is longer than the group's text. */
@@ -356,14 +396,14 @@ static void test_media_folders(const char *dir) {
 	CHECK_INT(mdxb_write(b, path, 1, NULL), 0);
 	mdxb_free(b);
 	sdk_media_set_dir(dir);
-	CHECK_INT(fw89_media_count(FW89_MV_FOLDERS, FW89_MEDIA_NONE), 2);
+	CHECK_INT(fw89_media_view_count(FW89_MEDIA_VIEW_FOLDERS, FW89_MEDIA_NONE), 2);
 	for (unsigned i = 0; i < 2; i++) {
 		struct fw89_media_group g;
 		uint32_t id;
-		CHECK_INT(fw89_media_ids(FW89_MV_FOLDERS, FW89_MEDIA_NONE, i, &id, 1), 1);
-		CHECK_INT(fw89_media_group(FW89_MV_FOLDERS, id, &g), 0);
+		CHECK_INT(fw89_media_view_get_ids(FW89_MEDIA_VIEW_FOLDERS, FW89_MEDIA_NONE, i, &id, 1), 1);
+		CHECK_INT(fw89_media_get_group(FW89_MEDIA_VIEW_FOLDERS, id, &g), 0);
 		CHECK_STR(g.name, names[i]);
-		CHECK(!strncmp(g.sub, folders[i], strlen(g.sub)));
+		CHECK(!strncmp(g.subtitle, folders[i], strlen(g.subtitle)));
 	}
 	sdk_media_close_index();
 }
@@ -400,37 +440,37 @@ static void test_media_files(const char *dir) {
 		mediad_step(md);
 	uint32_t ids[3];
 	CHECK_INT(mediad_view_page(md, MEDIAD_V_QUEUE, MDX_NONE, 0, 3, ids), 2);
-	struct fw89_song song;
-	CHECK_INT(fw89_media_song(ids[0], &song), 0);
+	struct fw89_media_song song;
+	CHECK_INT(fw89_media_get_song(ids[0], &song), 0);
 	CHECK_STR(song.title, "Title");
 	CHECK_STR(song.album, "Album");
 	CHECK(song.id == ids[0] && song.album_id != FW89_MEDIA_NONE);
-	CHECK_INT(fw89_media_song(ids[1], &song), 0);
+	CHECK_INT(fw89_media_get_song(ids[1], &song), 0);
 	CHECK_STR(song.title, "b");
-	CHECK(song.id == ids[1] && song.album_id == FW89_MEDIA_NONE && song.title_from_name);
-	CHECK_INT(fw89_media_path(ids[1], got, sizeof(got)), strlen(path));
+	CHECK(song.id == ids[1] && song.album_id == FW89_MEDIA_NONE && song.title_from_file_name);
+	CHECK_INT(fw89_media_get_song_path(ids[1], got, sizeof(got)), 0);
 	CHECK_STR(got, path);
 	mediad_destroy(md);
-	CHECK_INT(fw89_media_song(ids[0], &song), -ENOENT);
-	CHECK_INT(fw89_media_path(ids[0], got, sizeof(got)), -ENOENT);
+	CHECK_INT(fw89_media_get_song(ids[0], &song), -ENOENT);
+	CHECK_INT(fw89_media_get_song_path(ids[0], got, sizeof(got)), -ENOENT);
 	sdk_media_close_index();
 }
 
 /* Names as Files sorts them: numbers by value, case and accents ignored, then bytes. */
 static void test_names(void) {
-	CHECK_INT(fw89_collate("Track 2.mp3", "Track 10.mp3"), -1);
-	CHECK_INT(fw89_collate("track 10", "Track 9"), 1);
-	CHECK_INT(fw89_collate("Ёлка", "ёлка"), -1);
-	CHECK_INT(fw89_collate("ёлка", "ёлка"), 0);
-	CHECK_INT(fw89_collate("Björk", "Bjorn"), -1);
-	CHECK_INT(fw89_collate("Яблоко", "арбуз"), 1);
-	CHECK(fw89_same_name("Music", "MUSIC"));
-	CHECK(fw89_same_name("Подкасты", "ПОДКАСТЫ"));
-	CHECK(fw89_same_name("Björk.mp3", "BJORK.MP3"));
-	CHECK(!fw89_same_name("Music", "Music2"));
-	CHECK(!fw89_same_name("Track 01", "Track 1"));
-	CHECK(!fw89_same_name("", "a"));
-	CHECK(fw89_same_name("", ""));
+	CHECK_INT(fw89_name_compare("Track 2.mp3", "Track 10.mp3"), -1);
+	CHECK_INT(fw89_name_compare("track 10", "Track 9"), 1);
+	CHECK_INT(fw89_name_compare("Ёлка", "ёлка"), -1);
+	CHECK_INT(fw89_name_compare("ёлка", "ёлка"), 0);
+	CHECK_INT(fw89_name_compare("Björk", "Bjorn"), -1);
+	CHECK_INT(fw89_name_compare("Яблоко", "арбуз"), 1);
+	CHECK(fw89_name_equals("Music", "MUSIC"));
+	CHECK(fw89_name_equals("Подкасты", "ПОДКАСТЫ"));
+	CHECK(fw89_name_equals("Björk.mp3", "BJORK.MP3"));
+	CHECK(!fw89_name_equals("Music", "Music2"));
+	CHECK(!fw89_name_equals("Track 01", "Track 1"));
+	CHECK(!fw89_name_equals("", "a"));
+	CHECK(fw89_name_equals("", ""));
 }
 
 /* Claim the service reference before replying, just as audiod does.
@@ -448,21 +488,21 @@ static void *accept_pcm(void *arg) {
 }
 
 static void test_pcm(struct bus *b) {
-	fw89_pcm *stream = NULL;
+	fw89_audio_stream *stream = NULL;
 	int16_t samples[16384] = {-32768, 32767, 0, -1};
-	CHECK_INT(fw89_pcm_open(0, 1, &stream), -EINVAL);
-	CHECK_INT(fw89_pcm_open(8000, 3, &stream), -EINVAL);
-	CHECK_INT(fw89_pcm_open(8000, 1, &stream), 0);
+	CHECK_INT(fw89_audio_stream_open(0, 1, &stream), -EINVAL);
+	CHECK_INT(fw89_audio_stream_open(8000, 3, &stream), -EINVAL);
+	CHECK_INT(fw89_audio_stream_open(8000, 1, &stream), 0);
 	if (!stream)
 		return;
-	size_t room = fw89_pcm_room(stream);
-	CHECK_INT(fw89_pcm_write(stream, NULL, 1), -EINVAL);
-	CHECK_INT(fw89_pcm_write(stream, samples, 4), 4);
-	CHECK_INT(fw89_pcm_room(stream), room - 4);
-	CHECK_INT(fw89_pcm_queued(stream), 0);
+	size_t room = fw89_audio_stream_writable_frames(stream);
+	CHECK_INT(fw89_audio_stream_write(stream, NULL, 1), -EINVAL);
+	CHECK_INT(fw89_audio_stream_write(stream, samples, 4), 4);
+	CHECK_INT(fw89_audio_stream_writable_frames(stream), room - 4);
+	CHECK_INT(fw89_audio_stream_queued_frames(stream), 0);
 	pthread_t thread;
 	CHECK_INT(pthread_create(&thread, NULL, accept_pcm, b), 0);
-	CHECK_INT(fw89_pcm_close(stream, true), 0);
+	CHECK_INT(fw89_audio_stream_finish(stream), 0);
 	void *feed = NULL;
 	CHECK_INT(pthread_join(thread, &feed), 0);
 	CHECK(feed != NULL);
@@ -480,44 +520,44 @@ static void test_pcm(struct bus *b) {
 		audiod_feed_unref(feed);
 	}
 
-	CHECK_INT(fw89_pcm_open(44100, 2, &stream), 0);
+	CHECK_INT(fw89_audio_stream_open(44100, 2, &stream), 0);
 	if (!stream)
 		return;
-	room = fw89_pcm_room(stream);
+	room = fw89_audio_stream_writable_frames(stream);
 	CHECK(room > 0 && room <= 8192);
 	CHECK_INT(pthread_create(&thread, NULL, accept_pcm, b), 0);
-	CHECK_INT(fw89_pcm_write(stream, samples, 8192), room);
+	CHECK_INT(fw89_audio_stream_write(stream, samples, 8192), room);
 	CHECK_INT(pthread_join(thread, &feed), 0);
-	CHECK_INT(fw89_pcm_room(stream), 0);
-	CHECK_INT(fw89_pcm_write(stream, samples, 1), 0);
+	CHECK_INT(fw89_audio_stream_writable_frames(stream), 0);
+	CHECK_INT(fw89_audio_stream_write(stream, samples, 1), 0);
 	CHECK(feed != NULL);
 	if (feed) {
 		struct dec_reader reader;
 		uint8_t bytes[44];
 		audiod_feed_reader(feed, &reader);
-		CHECK_INT(fw89_pcm_queued(stream), room);
+		CHECK_INT(fw89_audio_stream_queued_frames(stream), room);
 		CHECK_INT(reader.read(reader.ctx, bytes, 4), 4);
-		CHECK_INT(fw89_pcm_queued(stream), room);
+		CHECK_INT(fw89_audio_stream_queued_frames(stream), room);
 		CHECK_INT(reader.read(reader.ctx, bytes, 44), 44);
-		CHECK_INT(fw89_pcm_queued(stream), room - 1);
-		CHECK_INT(fw89_pcm_write(stream, samples, 12), 12);
-		CHECK_INT(fw89_pcm_room(stream), 0);
+		CHECK_INT(fw89_audio_stream_queued_frames(stream), room - 1);
+		CHECK_INT(fw89_audio_stream_write(stream, samples, 12), 12);
+		CHECK_INT(fw89_audio_stream_writable_frames(stream), 0);
 		audiod_feed_abort(feed);
-		CHECK_INT(fw89_pcm_room(stream), 0);
-		CHECK_INT(fw89_pcm_write(stream, NULL, 0), -EPIPE);
-		CHECK_INT(fw89_pcm_write(stream, samples, 1), -EPIPE);
-		CHECK_INT(fw89_pcm_queued(stream), 0);
+		CHECK_INT(fw89_audio_stream_writable_frames(stream), 0);
+		CHECK_INT(fw89_audio_stream_write(stream, NULL, 0), -EPIPE);
+		CHECK_INT(fw89_audio_stream_write(stream, samples, 1), -EPIPE);
+		CHECK_INT(fw89_audio_stream_queued_frames(stream), 0);
 	}
-	CHECK_INT(fw89_pcm_close(stream, false), 0);
+	CHECK_INT(fw89_audio_stream_close(stream), 0);
 	if (feed)
 		audiod_feed_unref(feed);
 }
 
 /* A beep goes to audiod without waiting for an answer: here audiod never gives one. */
 static void test_beep(void) {
-	fw89_pcm *stream = NULL;
-	CHECK_INT(fw89_pcm_open(44100, 2, &stream), -ENOSYS);
-	CHECK_INT(fw89_audio_tone(440, 100, 4), -ENOSYS);
+	fw89_audio_stream *stream = NULL;
+	CHECK_INT(fw89_audio_stream_open(44100, 2, &stream), -ENOSYS);
+	CHECK_INT(fw89_audio_play_tone(440, 100, 4), -ENOSYS);
 	char prefix[24];
 	struct bus_msg msg;
 	struct timespec t0, t1;
@@ -529,16 +569,16 @@ static void test_beep(void) {
 		return;
 	sdk_port_init(ui);
 	clock_gettime(CLOCK_MONOTONIC, &t0);
-	CHECK_INT(fw89_audio_beep(FW89_BEEP_WARNING), 0);
+	CHECK_INT(fw89_audio_play_system_sound(FW89_SYSTEM_SOUND_WARNING), 0);
 	clock_gettime(CLOCK_MONOTONIC, &t1);
 	CHECK((t1.tv_sec - t0.tv_sec) * 1000 + (t1.tv_nsec - t0.tv_nsec) / 1000000 < 500);
-	CHECK_INT(fw89_audio_beep(FW89_BEEP_WARNING + 1), -ERANGE);
+	CHECK_INT(fw89_audio_play_system_sound(FW89_SYSTEM_SOUND_WARNING + 1), -ERANGE);
 	CHECK_INT(bus_recv(audiod, &msg, 0), (int)sizeof(uint32_t));
 	CHECK_INT(msg.h.type, AUDIOD_REQ_BEEP);
 	CHECK_INT(msg.h.kind, BUS_K_SEND);
 	CHECK_INT(bus_recv(audiod, &msg, 0), -EAGAIN);
-	CHECK_INT(fw89_audio_tone(16384, 100, 4), -ERANGE);
-	CHECK_INT(fw89_audio_tone(440, 100, 4), 0);
+	CHECK_INT(fw89_audio_play_tone(16384, 100, 4), -ERANGE);
+	CHECK_INT(fw89_audio_play_tone(440, 100, 4), 0);
 	CHECK_INT(bus_recv(audiod, &msg, 0), (int)sizeof(uint32_t));
 	CHECK_INT(msg.h.type, AUDIOD_REQ_TONE);
 	uint32_t tone;
@@ -587,8 +627,8 @@ static void test_audio_error(void) {
 	CHECK_INT(pthread_create(&thread, NULL, serve_status, &s), 0);
 	sdk_port_init(ui);
 	for (unsigned i = 0; i < 6; i++) {
-		CHECK_INT(fw89_audio_state(&pb), 0);
-		CHECK_INT(pb.track, tracks[i]);
+		CHECK_INT(fw89_audio_query_playback(&pb), 0);
+		CHECK_INT(pb.track_id, tracks[i]);
 		CHECK_INT(pb.error, errors[i]);
 		if (i == 0)
 			sdk_audio_error_heard(6, -ENOENT);
@@ -599,9 +639,9 @@ static void test_audio_error(void) {
 	sdk_audio_from_status(&(struct audiod_status){.track = 9}, &pb);
 	CHECK_INT(sdk_audio_error_at(0), 0);
 	/* Another client's sound (a MIDlet's) while the queue is stopped is not the player's. */
-	pb.state = FW89_PLAY_PLAYING;
-	CHECK_INT(sdk_audio_player_state(&pb, FW89_PLAY_PLAYING), FW89_PLAY_PLAYING);
-	CHECK_INT(sdk_audio_player_state(&pb, FW89_PLAY_STOPPED), FW89_PLAY_STOPPED);
+	pb.state = FW89_PLAYBACK_PLAYING;
+	CHECK_INT(sdk_audio_player_state(&pb, FW89_PLAYBACK_PLAYING), FW89_PLAYBACK_PLAYING);
+	CHECK_INT(sdk_audio_player_state(&pb, FW89_PLAYBACK_STOPPED), FW89_PLAYBACK_STOPPED);
 	sdk_port_init(NULL);
 	bus_close(audiod);
 	bus_close(ui);
@@ -646,9 +686,9 @@ static void test_inflate(void) {
 	CHECK_INT(fw89_inflate(out, sizeof(out), hello, sizeof(hello)), 5);
 	CHECK(!memcmp(out, "hello", 5));
 	CHECK_INT(fw89_inflate(out, 5, hello, sizeof(hello)), 5);
-	CHECK_INT(fw89_inflate(out, 4, hello, sizeof(hello)), -EINVAL);
+	CHECK_INT(fw89_archive_inflate(hello, sizeof(hello), out, 4), -ENOSPC);
 	CHECK_INT(fw89_inflate(out, 5, hello, sizeof(hello) - 2), -EINVAL);
-	CHECK_INT(fw89_inflate(out, 0, hello, sizeof(hello)), -EINVAL);
+	CHECK_INT(fw89_archive_inflate(hello, sizeof(hello), out, 0), -ENOSPC);
 
 	uint8_t *big = malloc(full);
 	CHECK(big != NULL);
@@ -656,7 +696,7 @@ static void test_inflate(void) {
 	__sanitizer_install_malloc_and_free_hooks(saw_malloc, saw_free);
 	largest_alloc = 0;
 	CHECK_INT(fw89_inflate(big, full, bomb, len), (long)full);
-	CHECK_INT(fw89_inflate(big, 0, bomb, len), -EINVAL);
+	CHECK_INT(fw89_archive_inflate(bomb, len, big, 0), -ENOSPC);
 	CHECK(largest_alloc < 65536);
 	free(big);
 	CHECK_INT(fw89_inflate(NULL, 0, (const uint8_t[]){3, 0}, 2), 0);
@@ -667,9 +707,9 @@ int main(int argc, char *argv[]) {
 		fprintf(stderr, "usage: test_sdk WORKDIR\n");
 		return 2;
 	}
-	fw89_code_sync(NULL, 0);
+	fw89_instruction_cache_sync(NULL, 0);
 	uint32_t code = 0;
-	fw89_code_sync(&code, sizeof(code));
+	fw89_instruction_cache_sync(&code, sizeof(code));
 	rm_tree(argv[1]);
 	mkdir(argv[1], 0755);
 	snprintf(settings_dir, sizeof(settings_dir), "%s/settings", argv[1]);

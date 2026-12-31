@@ -1,4 +1,7 @@
 /* SPDX-License-Identifier: MIT */
+#include <fw89/system/app.h>
+#include <fw89/system/ui.h>
+#include <fw89/system/sim_menu.h>
 #include <errno.h>
 #include <pthread.h>
 #include <stdatomic.h>
@@ -11,7 +14,7 @@ struct state {
 	const char *text;
 	int count;
 	unsigned selected;
-	fw89_timer *poll;
+	int poll;
 	fw89_app *app;
 	atomic_uint users;
 	atomic_bool ready;
@@ -29,9 +32,9 @@ static void release(struct state *m) {
 static void *request(void *ctx) {
 	struct state *m = ctx;
 	if (m->acknowledge)
-		fw89_sim_menu_done(m->menu);
+		fw89_sim_menu_dismiss_text(m->menu);
 	else
-		m->result = fw89_sim_menu_select(m->menu, m->selected, &m->text);
+		m->result = fw89_sim_menu_select_item(m->menu, m->selected, &m->text);
 	atomic_store(&m->ready, true);
 	release(m);
 	return NULL;
@@ -42,11 +45,11 @@ static void complete(void *ctx);
 /* Closing the app drops only the UI's reference. The card still gets its
  * response even if the user has already left the menu. */
 static bool start(fw89_screen *s, bool acknowledge) {
-	struct state *m = fw89_screen_ctx(s);
+	struct state *m = fw89_screen_data(s);
 	m->acknowledge = acknowledge;
 	atomic_store(&m->ready, false);
-	m->poll = fw89_timer_start(fw89_screen_app(s), 40, true, complete, m);
-	if (!m->poll)
+	m->poll = fw89_timer_start_repeating(fw89_screen_app(s), 40, complete, m);
+	if (m->poll <= 0)
 		return false;
 	pthread_attr_t attr;
 	pthread_t worker;
@@ -58,67 +61,67 @@ static bool start(fw89_screen *s, bool acknowledge) {
 	pthread_attr_destroy(&attr);
 	if (err) {
 		fw89_timer_stop(m->poll);
-		m->poll = NULL;
+		m->poll = 0;
 		release(m);
 	}
 	return !err;
 }
 
 static void display(fw89_screen *s) {
-	struct state *m = fw89_screen_ctx(s);
+	struct state *m = fw89_screen_data(s);
 	fw89_title_data(s, fw89_sim_menu_label(m->menu, m->selected));
 	fw89_textview(s, m->text);
-	fw89_softkeys(s, NULL, FW89_ICON_CHECK, fw89_tr("ui.back"));
+	fw89_screen_set_softkeys(s, NULL, FW89_ICON_CHECK, fw89_tr("ui.back"));
 }
 
 static bool key(fw89_screen *s, const struct fw89_key *k) {
-	if (k->type != FW89_KEY_PRESS || k->role != FW89_ROLE_CENTER)
+	if (k->type != FW89_KEY_PRESS || k->role != FW89_KEY_ROLE_CENTER)
 		return false;
 	fw89_screen_pop(s);
 	return true;
 }
 
 static void done(fw89_screen *s) {
-	struct state *m = fw89_screen_ctx(s);
+	struct state *m = fw89_screen_data(s);
 	m->text = NULL;
 	if (!start(s, true))
-		fw89_sim_menu_done(m->menu);
+		fw89_sim_menu_dismiss_text(m->menu);
 }
 
-static const struct fw89_screen_def info = {.id = "siminfo", .build = display,
+static const struct fw89_screen_definition info = {.id = "siminfo", .build = display,
         .key = key, .destroy = done};
 
 static void row(fw89_screen *s, unsigned i, struct fw89_row *r) {
-	struct state *m = fw89_screen_ctx(s);
+	struct state *m = fw89_screen_data(s);
 	r->kind = FW89_ROW_SINGLE;
-	r->flags = FW89_ROW_DATA;
+	r->label_scrolls = true;
 	r->label = fw89_sim_menu_label(m->menu, i + 1);
 }
 
 static void build(fw89_screen *s) {
-	struct state *m = fw89_screen_ctx(s);
+	struct state *m = fw89_screen_data(s);
 	if (m->count <= 0) {
-		fw89_title(s, fw89_tr("simmenu.name"));
+		fw89_screen_set_title(s, fw89_tr("simmenu.name"));
 		fw89_textview(s, fw89_tr(m->count == -ENOTCONN ? "simmenu.no_card" : "simmenu.empty"));
-		fw89_softkeys(s, NULL, FW89_ICON_NONE, fw89_tr("ui.back"));
+		fw89_screen_set_softkeys(s, NULL, FW89_ICON_NONE, fw89_tr("ui.back"));
 		return;
 	}
 	const char *name = fw89_sim_menu_label(m->menu, 0);
 	if (*name)
 		fw89_title_data(s, name);
 	else
-		fw89_title(s, fw89_tr("simmenu.name"));
-	fw89_list(s, m->count, -1, row, 0);
-	fw89_softkeys(s, NULL, FW89_ICON_CHECK, fw89_tr("ui.back"));
+		fw89_screen_set_title(s, fw89_tr("simmenu.name"));
+	fw89_screen_set_list(s, m->count, FW89_ROW_MIXED, row, 0);
+	fw89_screen_set_softkeys(s, NULL, FW89_ICON_CHECK, fw89_tr("ui.back"));
 }
 
 static void select_item(fw89_screen *s, unsigned i) {
-	struct state *m = fw89_screen_ctx(s);
-	if (m->poll || m->count <= 0 || i >= (unsigned)m->count)
+	struct state *m = fw89_screen_data(s);
+	if (m->poll > 0 || m->count <= 0 || i >= (unsigned)m->count)
 		return;
 	m->selected = i + 1;
 	if (!start(s, false))
-		fw89_error(fw89_tr("simmenu.failed"));
+		fw89_error_show(fw89_tr("simmenu.failed"));
 }
 
 static void complete(void *ctx) {
@@ -126,23 +129,23 @@ static void complete(void *ctx) {
 	if (!atomic_load(&m->ready))
 		return;
 	fw89_timer_stop(m->poll);
-	m->poll = NULL;
+	m->poll = 0;
 	if (m->acknowledge)
 		return;
 	if (m->result == -ENODATA) {
-		fw89_toast(fw89_tr("ui.done"), FW89_ICON_CHECK);
+		fw89_toast_show(fw89_tr("ui.done"), FW89_ICON_CHECK);
 		return;
 	}
 	if (m->result) {
-		fw89_error(fw89_tr("simmenu.failed"));
+		fw89_error_show(fw89_tr("simmenu.failed"));
 		return;
 	}
 	if (!fw89_screen_push(m->app, &info, m))
-		fw89_sim_menu_done(m->menu);
+		fw89_sim_menu_dismiss_text(m->menu);
 }
 
-static const struct fw89_screen_def list = {.id = "simmenu", .build = build,
-        .activate = select_item};
+static const struct fw89_screen_definition list = {.id = "simmenu", .build = build,
+        .row_chosen = select_item};
 
 static int create(fw89_app *app) {
 	struct state *m = calloc(1, sizeof(*m));
@@ -164,5 +167,5 @@ static void destroy(fw89_app *app) {
 	}
 }
 
-const struct fw89_app_def fw89_app_simmenu = {.id = "simmenu", .name = "simmenu.name",
-        .status = "simmenu.name", .icon = FW89_ICON_SIM_CARD, .create = create, .destroy = destroy};
+const struct fw89_app_definition fw89_app_simmenu = {.id = "simmenu", .name = "simmenu.name",
+        .status_line = "simmenu.name", .icon = FW89_ICON_SIM_CARD, .create = create, .destroy = destroy};

@@ -45,7 +45,9 @@ static fw89_tls *open_failing(long k) {
 	calls = 0;
 	fail_at = k;
 	errno = 0;
-	fw89_tls *t = fw89_tls_new("example.com");
+	fw89_tls *t;
+	int status = fw89_tls_create("example.com", &t);
+	CHECK(status == (t ? 0 : -ENOMEM), k);
 	fail_at = -1;
 	return t;
 }
@@ -54,7 +56,7 @@ int main(void) {
 	fw89_tls *t = open_failing(-1);
 	long total = calls;
 	CHECK(t && roots() == fw89_tls_roots_count, -1);
-	fw89_tls_close(t);
+	fw89_tls_destroy(t);
 	drop_roots();
 
 	long refused = 0;
@@ -63,12 +65,11 @@ int main(void) {
 		if (t) {
 			CHECK(roots() == fw89_tls_roots_count, k);
 		} else {
-			CHECK(errno == ENOMEM, k);
 			refused++;
-			t = fw89_tls_new("example.com");
+			CHECK(fw89_tls_create("example.com", &t) == 0, k);
 			CHECK(t && roots() == fw89_tls_roots_count, k);
 		}
-		fw89_tls_close(t);
+		fw89_tls_destroy(t);
 		drop_roots();
 	}
 	CHECK(refused > 0, total);
@@ -78,7 +79,7 @@ int main(void) {
 	for (long k = 0; ret; k++) {
 		calls = 0;
 		fail_at = k;
-		ret = fw89_tls_trust(fw89_tls_roots_der, fw89_tls_roots_len[0]);
+		ret = fw89_tls_add_trusted_root(fw89_tls_roots_der, fw89_tls_roots_len[0]);
 		fail_at = -1;
 		CHECK(!ret || ret == -ENOMEM || ret == -EINVAL, k);
 		CHECK(trusted_n == (ret ? 0 : 1), k);

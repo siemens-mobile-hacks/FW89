@@ -78,7 +78,7 @@ def check_fw89var(root, rel, text, out):
             out.append(Violation("fw89var-path", rel, no,
                 "\"/data/fw89var...\" or \"/card/fw89var...\" spelled out: use FW89_VAR "
                 "or FW89_CARD_VAR (platform/paths.h), or "
-                "FW89_DIR_VAR (fw89/fs.h)"))
+                "FW89_FOLDER_SYSTEM (fw89/fs.h)"))
         return
     header = root / FW89VAR_HEADER
     m = FW89VAR_ROOT_RE.search(header.read_text()) if header.is_file() else None

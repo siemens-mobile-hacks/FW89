@@ -3,6 +3,11 @@
  * or the charger started, snoozed and unanswered, its file of the versions before, and what it arms
  * the RTC for. */
 #undef NDEBUG
+#include <fw89/system/app.h>
+#include <fw89/system/contacts.h>
+#include <fw89/system/fs.h>
+#include <fw89/system/reminder.h>
+#include <fw89/clock.h>
 #include <assert.h>
 #include <stdint.h>
 #include <stdlib.h>
@@ -12,6 +17,35 @@ time_t test_time(time_t *t);
 #define time(p) test_time(p)
 #include "../../../ui/sdk/alarm.c"
 #undef time
+
+void ui_sdk_notify(uint32_t events) {
+	(void)events;
+}
+
+static int read_list(struct alarm_entry *list) {
+	int n = fw89_alarm_list(NULL, 0);
+	if (n > 0)
+		memcpy(list, f.alarms, (size_t)n * sizeof(*list));
+	return n;
+}
+
+static int replace_list(const struct alarm_entry *list, unsigned count) {
+	struct fw89_alarm alarms[FW89_ALARM_MAX_COUNT];
+	int n = fw89_alarm_list(alarms, FW89_ALARM_MAX_COUNT);
+	if (n < 0)
+		return n;
+	for (unsigned i = 0; i < count; i++) {
+		struct fw89_alarm a = {.id = i < (unsigned)n ? alarms[i].id : 0,
+		        .minute_of_day = list[i].minute, .days = list[i].days, .enabled = list[i].on};
+		strcpy(a.label, list[i].label);
+		int err = fw89_alarm_save(&a);
+		if (err)
+			return err;
+	}
+	for (unsigned i = count; i < (unsigned)n; i++)
+		assert(!fw89_alarm_delete(alarms[i].id));
+	return 0;
+}
 
 #define PATH "test-alarm-restart.bin"
 /* 2026-12-08, a Tuesday, 07:00 UTC. */
@@ -85,7 +119,7 @@ bool stock_alarm_read(const char *path, struct stock_alarm *out) {
 }
 int64_t ui_port_alarm_started(void) { return rtc_started; }
 
-int fw89_fs_app_path(const char *app, const char *name, char *path, size_t len) {
+int fw89_app_get_file_path(const char *app, const char *name, char *path, size_t len) {
 	if (!strcmp(app, "calendar")) {
 		snprintf(path, len, "%s.%s", PATH, name);
 		return 0;
@@ -99,7 +133,7 @@ int fw89_fs_app_path(const char *app, const char *name, char *path, size_t len) 
 	        !strcmp(name, "list") ? "" : !strcmp(name, "told") ? "told" : "bad");
 	return 0;
 }
-int fw89_fs_open(const char *path, bool (*whole)(const char *, void *), void *ctx) {
+int fw89_file_open_legacy(const char *path, bool (*whole)(const char *, void *), void *ctx) {
 	int fd = open(path, O_RDONLY);
 	if (fd < 0 && errno == ENOENT && whole) {
 		char tmp[160];
@@ -116,7 +150,7 @@ int fw89_fs_open(const char *path, bool (*whole)(const char *, void *), void *ct
 	}
 	return fd < 0 ? -errno : fd;
 }
-int fw89_fs_replace(const char *path, const void *data, size_t len) {
+int fw89_file_replace(const char *path, const void *data, size_t len) {
 	int fd = open(path, O_WRONLY | O_CREAT | O_TRUNC, 0600);
 	assert(fd >= 0 && write(fd, data, len) == (ssize_t)len);
 	close(fd);
@@ -143,10 +177,10 @@ void ui_status_changed(void) {}
 void ui_ring_alarm(bool on) { (void)on; }
 void ui_ring_reminder(void) {}
 void ui_ring_alarm_in_call(void) {}
-static struct fw89_birthday born = {.remind = -1};
+static struct fw89_birthday born = {.remind_at_minute = -1};
 uint32_t fw89_contact_generation(void) { return 0; }
 int sdk_birthdays(void (*each)(uint32_t id, const struct fw89_birthday *b, void *ctx), void *ctx) {
-	if (born.month && born.remind >= 0)
+	if (born.month && born.remind_at_minute >= 0)
 		each(5, &born, ctx);
 	return 0;
 }
@@ -155,7 +189,7 @@ int fw89_contact_get(uint32_t id, struct fw89_contact *c) {
 	strcpy(c->name, "Ann");
 	return 0;
 }
-int fw89_contact_born(unsigned month, unsigned day, uint32_t *ids, unsigned max) {
+int fw89_contact_search_by_birthday(unsigned month, unsigned day, uint32_t *ids, unsigned max) {
 	bool hit = born.month == month && born.day == day;
 	if (hit && max)
 		ids[0] = 5;
@@ -175,7 +209,7 @@ bool ui_notice_keep(const char *title, const char *text, const char *label, void
 	notice_read = read;
 	return true;
 }
-void fw89_format_when(char *buf, size_t len, uint32_t when, bool full) {
+static void format_when(char *buf, size_t len, uint32_t when, bool full) {
 	int32_t day = (int32_t)(when / 86400);
 	char time[16];
 	ui_time_text(time, sizeof(time), (int)(when / 3600 % 24), (int)(when / 60 % 60));
@@ -186,12 +220,20 @@ void fw89_format_when(char *buf, size_t len, uint32_t when, bool full) {
 	else
 		snprintf(buf, len, "day %d", (int)day);
 }
-int fw89_contact_find(const char *number, char *name, size_t len, uint32_t *id) {
+int fw89_format_message_time(uint32_t when, char *buf, size_t len) {
+	format_when(buf, len, when, true);
+	return 0;
+}
+int fw89_format_date_time_short(uint32_t when, char *buf, size_t len) {
+	format_when(buf, len, when, false);
+	return 0;
+}
+int fw89_contact_find_by_number(const char *number, uint32_t *id, char *name, size_t len) {
 	(void)number, (void)name, (void)len, (void)id;
 	return 0;
 }
 int fw89_app_start(const char *id, const char *arg) { (void)id, (void)arg; return 0; }
-const struct fw89_app_def *fw89_app_at(unsigned i) { (void)i; return NULL; }
+const struct fw89_app_definition *fw89_app_at(unsigned i) { (void)i; return NULL; }
 void ui_power_alarm(bool on) {
 	overs += !on;
 	if (!on)
@@ -272,7 +314,7 @@ static void key(uint8_t role, enum fw89_key_type type) {
 static void alarm_at(int minute, uint8_t days) {
 	unlink(PATH);
 	phone_starts();
-	assert(!fw89_alarms_set(&(struct fw89_alarm){.minute = (uint16_t)minute, .days = days,
+	assert(!replace_list(&(struct alarm_entry){.minute = (uint16_t)minute, .days = days,
 	                                .on = true, .label = "Up"}, 1));
 	ui_alarm_tick();
 }
@@ -282,9 +324,9 @@ static uint32_t old_check(const void *d, size_t len) { return check_of(d, len); 
 static void check_files(void) {
 	struct {
 		uint32_t version;
-		struct fw89_alarm_options options;
+		struct alarm_policy options;
 		uint32_t count;
-		struct fw89_alarm alarms[FW89_ALARMS];
+		struct alarm_entry alarms[FW89_ALARM_MAX_COUNT];
 		uint32_t tail[2];
 	} d = {.version = 1, .options = {.level = 12, .snooze = 10}, .count = 1,
 	        .alarms = {{.minute = 420, .days = 0x7F, .on = true}}};
@@ -294,7 +336,7 @@ static void check_files(void) {
 		size_t len = v1 + (d.version - 1) * 4;
 		d.tail[0] = 12345;
 		d.tail[d.version - 1] = old_check(&d, len);
-		fw89_fs_replace(PATH, &d, len + 4);
+		fw89_file_replace(PATH, &d, len + 4);
 		phone_starts();
 		assert(f.count == 1 && f.alarms[0].minute == 420 && f.options.snooze == 10 && rings == 1);
 	}
@@ -321,7 +363,7 @@ static void check_files(void) {
 
 	d.version = 2;
 	d.tail[1] = 1;
-	fw89_fs_replace(PATH, &d, v1 + 8);
+	fw89_file_replace(PATH, &d, v1 + 8);
 	phone_starts();
 	assert(f.count == 0 && !access(PATH ".bad", F_OK));
 	unlink(PATH ".bad");
@@ -344,11 +386,11 @@ static void check_arming(void) {
 	now_s += 86400, moves_s += 86400;
 	pass(3600);
 	assert(rings == 1 && rtc == SEVEN + 86400);
-	key(FW89_ROLE_SOFT_RIGHT, FW89_KEY_PRESS);
+	key(FW89_KEY_ROLE_SOFT_RIGHT, FW89_KEY_PRESS);
 	assert(modal == UI_SYS_NONE && !switched_on && !overs);
-	struct fw89_alarm off = f.alarms[0];
+	struct alarm_entry off = f.alarms[0];
 	off.on = false;
-	assert(!fw89_alarms_set(&off, 1));
+	assert(!replace_list(&off, 1));
 	pass(1);
 	assert(rtc == -1);
 }
@@ -358,8 +400,10 @@ static void check_snooze(void) {
 	alarm_at(420, 0);
 	pass(60);
 	assert(rings == 1 && rtc == -1); /* once */
-	key(FW89_ROLE_DOWN, FW89_KEY_PRESS);
+	key(FW89_KEY_ROLE_DOWN, FW89_KEY_PRESS);
 	assert(modal == UI_SYS_NONE && rtc == now_s + 540);
+	struct fw89_next_alarm next_alarm;
+	assert(!fw89_alarm_get_next(&next_alarm) && next_alarm.unix_time == rtc);
 	/* The clock is set meanwhile: nine minutes stay nine minutes. */
 	now_s += 7200, moves_s += 7200;
 	pass(1);
@@ -369,7 +413,7 @@ static void check_snooze(void) {
 	now_s = at + 8;
 	phone_starts_as(ALARM, at);
 	assert(rings == 1 && !strcmp(ui_alarm_label(), "Up") && rtc == -1);
-	key(FW89_ROLE_CENTER, FW89_KEY_PRESS);
+	key(FW89_KEY_ROLE_CENTER, FW89_KEY_PRESS);
 	assert(overs == 1 && rtc == now_s + 540 && modal == UI_SYS_BOOT);
 	/* The user switches it on first; it rings there. */
 	now_s += 100;
@@ -377,14 +421,14 @@ static void check_snooze(void) {
 	assert(!rings && rtc == now_s + 440);
 	pass(440);
 	assert(rings == 1);
-	key(FW89_ROLE_END, FW89_KEY_PRESS);
+	key(FW89_KEY_ROLE_END, FW89_KEY_PRESS);
 	phone_starts();
 	assert(!rings && rtc == -1 && !notices);
 	/* Long past when the phone comes on again: it was missed. */
 	now_s = SEVEN - 60 + 86400;
 	alarm_at(420, 0);
 	pass(60);
-	key(FW89_ROLE_SEND, FW89_KEY_PRESS);
+	key(FW89_KEY_ROLE_SEND, FW89_KEY_PRESS);
 	now_s += 7200;
 	phone_starts();
 	assert(!rings && notices == 1 && !strcmp(notice, "7:00  Up"));
@@ -403,20 +447,20 @@ static void check_keys(void) {
 	now_s = SEVEN - 60;
 	alarm_at(420, 0);
 	pass(60);
-	key(FW89_ROLE_VOLUME_UP, FW89_KEY_PRESS);
+	key(FW89_KEY_ROLE_VOLUME_UP, FW89_KEY_PRESS);
 	assert(modal == UI_SYS_ALARM);
-	key(FW89_ROLE_VOLUME_UP, FW89_KEY_RELEASE);
+	key(FW89_KEY_ROLE_VOLUME_UP, FW89_KEY_RELEASE);
 	assert(modal == UI_SYS_NONE && rtc == now_s + 540);
 	pass(540);
 	assert(rings == 2);
 	/* A key held since before it rang does nothing. */
-	key(FW89_ROLE_VOLUME_UP, FW89_KEY_LONG);
-	key(FW89_ROLE_VOLUME_UP, FW89_KEY_RELEASE);
+	key(FW89_KEY_ROLE_VOLUME_UP, FW89_KEY_LONG_PRESS);
+	key(FW89_KEY_ROLE_VOLUME_UP, FW89_KEY_RELEASE);
 	assert(modal == UI_SYS_ALARM);
-	key(FW89_ROLE_PLAY_PAUSE, FW89_KEY_PRESS);
-	key(FW89_ROLE_PLAY_PAUSE, FW89_KEY_LONG);
+	key(FW89_KEY_ROLE_PLAY_PAUSE, FW89_KEY_PRESS);
+	key(FW89_KEY_ROLE_PLAY_PAUSE, FW89_KEY_LONG_PRESS);
 	assert(modal == UI_SYS_NONE && rtc == -1);
-	key(FW89_ROLE_PLAY_PAUSE, FW89_KEY_RELEASE);
+	key(FW89_KEY_ROLE_PLAY_PAUSE, FW89_KEY_RELEASE);
 	pass(1200);
 	assert(rings == 2);
 }
@@ -434,7 +478,11 @@ static void check_unanswered(void) {
 	/* Repeated: twice at most. */
 	now_s = SEVEN - 60 + 86400;
 	alarm_at(420, 0x7F);
-	assert(!fw89_alarm_auto_snooze() && !fw89_alarm_auto_snooze_set(true));
+	struct fw89_alarm_options policy;
+	fw89_alarm_get_options(&policy);
+	assert(!policy.auto_snooze);
+	policy.auto_snooze = true;
+	assert(!fw89_alarm_set_options(&policy));
 	pass(60 + 60);
 	assert(rings == 1 && !notices && rtc == now_s + 540);
 	pass(600);
@@ -460,16 +508,16 @@ static void check_alarm_mode(void) {
 	now_s = SEVEN + 130;
 	phone_starts_as(ALARM, SEVEN + 62);
 	assert(rings == 1 && rtc == SEVEN + 86400);
-	key(FW89_ROLE_SOFT_RIGHT, FW89_KEY_PRESS);
+	key(FW89_KEY_ROLE_SOFT_RIGHT, FW89_KEY_PRESS);
 	assert(modal == UI_SYS_ALARM_ASK && !overs);
-	key(FW89_ROLE_SOFT_RIGHT, FW89_KEY_PRESS);
+	key(FW89_KEY_ROLE_SOFT_RIGHT, FW89_KEY_PRESS);
 	assert(overs == 1 && !switched_on);
 	phone_starts_as(ALARM, SEVEN + 62); /* a second start can't ring it again */
 	assert(!rings && overs == 1);
 
 	now_s = SEVEN + 86400 + 5;
 	phone_starts_as(ALARM, SEVEN + 86400);
-	key(FW89_ROLE_SOFT_RIGHT, FW89_KEY_PRESS);
+	key(FW89_KEY_ROLE_SOFT_RIGHT, FW89_KEY_PRESS);
 	pass(59);
 	assert(!overs);
 	pass(1);
@@ -477,13 +525,13 @@ static void check_alarm_mode(void) {
 
 	now_s = SEVEN + 2 * 86400 + 5;
 	phone_starts_as(ALARM, SEVEN + 2 * 86400);
-	key(FW89_ROLE_SOFT_RIGHT, FW89_KEY_PRESS);
-	key(FW89_ROLE_SOFT_LEFT, FW89_KEY_PRESS);
+	key(FW89_KEY_ROLE_SOFT_RIGHT, FW89_KEY_PRESS);
+	key(FW89_KEY_ROLE_SOFT_LEFT, FW89_KEY_PRESS);
 	assert(switched_on == 1 && !overs && !ui_power.alarm_mode);
 
 	now_s = SEVEN + 3 * 86400 + 5;
 	phone_starts_as(ALARM, SEVEN + 3 * 86400);
-	key(FW89_ROLE_END, FW89_KEY_PRESS);
+	key(FW89_KEY_ROLE_END, FW89_KEY_PRESS);
 	assert(switched_on == 1 && !overs);
 
 	/* Nobody is there: told when the phone is on again, and once. */
@@ -501,13 +549,13 @@ static void check_alarm_mode(void) {
 	/* Snoozed: the RTC has it before the phone goes off. */
 	now_s = SEVEN + 5 * 86400 + 5;
 	phone_starts_as(ALARM, SEVEN + 5 * 86400);
-	key(FW89_ROLE_DOWN, FW89_KEY_PRESS);
+	key(FW89_KEY_ROLE_DOWN, FW89_KEY_PRESS);
 	assert(overs == 1 && rtc_at_off == now_s + 540);
 	now_s += 540;
 	phone_starts_as(ALARM, now_s);
 	assert(rings == 1);
-	key(FW89_ROLE_SOFT_RIGHT, FW89_KEY_PRESS);
-	key(FW89_ROLE_SOFT_RIGHT, FW89_KEY_PRESS);
+	key(FW89_KEY_ROLE_SOFT_RIGHT, FW89_KEY_PRESS);
+	key(FW89_KEY_ROLE_SOFT_RIGHT, FW89_KEY_PRESS);
 	assert(overs == 1 && rtc_at_off == SEVEN + 6 * 86400);
 
 	/* The charging screen rings too, and comes back. */
@@ -516,9 +564,9 @@ static void check_alarm_mode(void) {
 	assert(modal == UI_SYS_CHARGING && rtc == SEVEN + 6 * 86400);
 	pass(60);
 	assert(rings == 1);
-	key(FW89_ROLE_SOFT_RIGHT, FW89_KEY_PRESS);
+	key(FW89_KEY_ROLE_SOFT_RIGHT, FW89_KEY_PRESS);
 	assert(modal == UI_SYS_ALARM_ASK);
-	key(FW89_ROLE_SOFT_RIGHT, FW89_KEY_PRESS);
+	key(FW89_KEY_ROLE_SOFT_RIGHT, FW89_KEY_PRESS);
 	assert(modal == UI_SYS_CHARGING && overs == 1);
 }
 
@@ -536,32 +584,32 @@ static void check_reminders(void) {
 	stock = NULL;
 	now_s = SEVEN - 60;
 	alarm_at(420, 0);
-	assert(!fw89_reminders_set(r, 2));
+	assert(!fw89_reminder_replace_all(r, 2));
 	/* An interrupted first write ending on a record boundary is incomplete. */
 	assert(!rename(PATH ".reminders", PATH ".reminders.tmp"));
 	assert(!truncate(PATH ".reminders.tmp", sizeof(*r)));
 	unsigned count;
 	assert(!list_read(&count) && !count);
-	assert(!fw89_fs_replace(PATH ".reminders", r, sizeof(r)));
+	assert(!fw89_file_replace(PATH ".reminders", r, sizeof(r)));
 	unsigned before = writes;
-	assert(!fw89_reminders_set(r, 2) && writes == before);
+	assert(!fw89_reminder_replace_all(r, 2) && writes == before);
 	r[1].minute = 1440;
-	assert(fw89_reminders_set(r, 2) == -EINVAL);
+	assert(fw89_reminder_replace_all(r, 2) == -EINVAL);
 	pass(1);
 	assert(rtc == SEVEN);
 
 	/* Republish in the counted format after reading the older file. */
 	assert(!unlink(PATH ".reminders"));
 	r[1].minute = 480;
-	assert(!fw89_reminders_set(r, 2));
+	assert(!fw89_reminder_replace_all(r, 2));
 	/* The alarm first, then the appointment; the RTC has the next one already. */
 	pass(59);
 	assert(modal == UI_SYS_ALARM && !ui_reminder_shown() && rtc == SEVEN + 3600);
-	key(FW89_ROLE_SOFT_RIGHT, FW89_KEY_PRESS);
+	key(FW89_KEY_ROLE_SOFT_RIGHT, FW89_KEY_PRESS);
 	assert(!strcmp(reminded(), "Dentist"));
 	/* Up is a longer time; a snooze outlives a restart, and the phone starts for it. */
-	key(FW89_ROLE_UP, FW89_KEY_PRESS);
-	key(FW89_ROLE_SOFT_LEFT, FW89_KEY_PRESS);
+	key(FW89_KEY_ROLE_UP, FW89_KEY_PRESS);
+	key(FW89_KEY_ROLE_SOFT_LEFT, FW89_KEY_PRESS);
 	assert(modal == UI_SYS_NONE && rtc == now_s + 900);
 	int64_t at = rtc;
 	assert(!rename(PATH ".reminded", PATH ".reminded.tmp"));
@@ -572,7 +620,7 @@ static void check_reminders(void) {
 	phone_starts_as(ALARM, at);
 	assert(!strcmp(reminded(), "Dentist") && !overs);
 	/* Closed in a phone that is off: off again without a question. */
-	key(FW89_ROLE_END, FW89_KEY_PRESS);
+	key(FW89_KEY_ROLE_END, FW89_KEY_PRESS);
 	assert(modal == UI_SYS_BOOT && overs == 1 && !switched_on && rtc_at_off == SEVEN + 3600);
 	phone_starts();
 	assert(!rings);
@@ -595,19 +643,19 @@ static void check_reminders(void) {
 	/* An alarm that comes while one shows takes its place, and gives it back. */
 	now_s = SEVEN + 3600 + 86400 - 420;
 	pass(1);
-	assert(!fw89_alarms_set(&(struct fw89_alarm){.minute = 480, .on = true, .label = "Up"}, 1));
+	assert(!replace_list(&(struct alarm_entry){.minute = 480, .on = true, .label = "Up"}, 1));
 	r[1].minute = 474;
-	assert(!fw89_reminders_set(r, 2));
+	assert(!fw89_reminder_replace_all(r, 2));
 	pass(60 + 30);
 	assert(!strcmp(reminded(), "Pill"));
-	key(FW89_ROLE_CENTER, FW89_KEY_PRESS); /* for five minutes */
+	key(FW89_KEY_ROLE_CENTER, FW89_KEY_PRESS); /* for five minutes */
 	pass(300);
 	assert(!strcmp(reminded(), "Pill"));
-	key(FW89_ROLE_VOLUME_UP, FW89_KEY_PRESS); /* only silence */
+	key(FW89_KEY_ROLE_VOLUME_UP, FW89_KEY_PRESS); /* only silence */
 	assert(!strcmp(reminded(), "Pill"));
 	pass(30);
 	assert(modal == UI_SYS_ALARM && !ui_reminder_shown());
-	key(FW89_ROLE_END, FW89_KEY_PRESS);
+	key(FW89_KEY_ROLE_END, FW89_KEY_PRESS);
 	assert(!strcmp(reminded(), "Pill") && !notices);
 	pass(45);
 	assert(notices == 1 && modal == UI_SYS_NONE);
@@ -615,7 +663,7 @@ static void check_reminders(void) {
 	unlink(PATH ".reminders");
 
 	/* A birthday, every year. */
-	born = (struct fw89_birthday){.month = 12, .day = 24, .remind = 540};
+	born = (struct fw89_birthday){.month = 12, .day = 24, .remind_at_minute = 540};
 	next.known = false;
 	unlink(PATH);
 	phone_starts();
@@ -624,7 +672,7 @@ static void check_reminders(void) {
 	now_s = eve - 30;
 	pass(30);
 	assert(!strcmp(reminded(), "Ann"));
-	key(FW89_ROLE_SOFT_LEFT, FW89_KEY_PRESS); /* a day, as on the stock */
+	key(FW89_KEY_ROLE_SOFT_LEFT, FW89_KEY_PRESS); /* a day, as on the stock */
 	assert(rtc == now_s + 86400);
 	pass(1);
 	now_s = rtc;
@@ -636,9 +684,9 @@ static void check_reminders(void) {
 	assert(modal == UI_SYS_NONE && !ui_reminder_shown());
 	pass(301);
 	assert(!strcmp(reminded(), "Ann"));
-	key(FW89_ROLE_SOFT_RIGHT, FW89_KEY_PRESS);
+	key(FW89_KEY_ROLE_SOFT_RIGHT, FW89_KEY_PRESS);
 	assert(modal == UI_SYS_NONE && rtc == (int64_t)reminder_days(2027, 12, 24) * 86400 + 9 * 3600);
-	born = (struct fw89_birthday){.remind = -1};
+	born = (struct fw89_birthday){.remind_at_minute = -1};
 	unlink(PATH ".reminded");
 }
 
@@ -650,14 +698,14 @@ static void check_snoozed_reminder(void) {
 	now_s = SEVEN - 60;
 	unlink(PATH);
 	phone_starts();
-	assert(!fw89_reminders_set(r, 2));
+	assert(!fw89_reminder_replace_all(r, 2));
 	pass(60);
 	assert(!strcmp(reminded(), "Dentist"));
-	key(FW89_ROLE_SOFT_LEFT, FW89_KEY_PRESS);
+	key(FW89_KEY_ROLE_SOFT_LEFT, FW89_KEY_PRESS);
 	assert(rtc == now_s + 300);
 	/* Reminded of earlier: it is still that appointment. */
 	r[0].before = 60;
-	assert(!fw89_reminders_set(r, 2));
+	assert(!fw89_reminder_replace_all(r, 2));
 	pass(1);
 	assert(rtc == now_s + 299);
 	/* The clock was three hours fast. */
@@ -672,7 +720,7 @@ static void check_snoozed_reminder(void) {
 	assert(rtc == now_s + 297);
 	/* Moved to another time: the old one doesn't come back. */
 	r[0].minute = 1000;
-	assert(!fw89_reminders_set(r, 2));
+	assert(!fw89_reminder_replace_all(r, 2));
 	pass(1);
 	assert(rtc == SEVEN + 3600);
 	phone_starts();
@@ -681,26 +729,26 @@ static void check_snoozed_reminder(void) {
 	now_s = SEVEN + 3600 - 5;
 	pass(5);
 	assert(!strcmp(reminded(), "Pill"));
-	key(FW89_ROLE_SOFT_LEFT, FW89_KEY_PRESS);
+	key(FW89_KEY_ROLE_SOFT_LEFT, FW89_KEY_PRESS);
 	pass(301);
 	assert(!strcmp(reminded(), "Pill"));
-	key(FW89_ROLE_SOFT_LEFT, FW89_KEY_PRESS);
-	assert(!fw89_reminders_set(r, 0));
+	key(FW89_KEY_ROLE_SOFT_LEFT, FW89_KEY_PRESS);
+	assert(!fw89_reminder_replace_all(r, 0));
 	pass(400);
 	assert(!ui_reminder_shown() && rtc == -1);
 	/* A birthday whose contact is gone. */
-	born = (struct fw89_birthday){.month = 12, .day = 24, .remind = 540};
+	born = (struct fw89_birthday){.month = 12, .day = 24, .remind_at_minute = 540};
 	next.known = false;
 	now_s = (int64_t)reminder_days(2026, 12, 24) * 86400 + 9 * 3600 - 5;
 	pass(5);
 	assert(!strcmp(reminded(), "Ann"));
-	key(FW89_ROLE_SOFT_LEFT, FW89_KEY_PRESS);
+	key(FW89_KEY_ROLE_SOFT_LEFT, FW89_KEY_PRESS);
 	born.month = 11;
 	next.known = false;
 	ms += 86400000, now_s += 86400;
 	pass(1);
 	assert(!ui_reminder_shown() && !notices);
-	born = (struct fw89_birthday){.remind = -1};
+	born = (struct fw89_birthday){.remind_at_minute = -1};
 	unlink(PATH ".reminders");
 	unlink(PATH ".reminded");
 }
@@ -716,12 +764,12 @@ static void check_many_reminders(void) {
 	now_s = SEVEN - 5;
 	unlink(PATH);
 	phone_starts();
-	assert(!fw89_reminders_set(r, 30));
+	assert(!fw89_reminder_replace_all(r, 30));
 	pass(5);
 	/* Eight wait for the dialog, sixteen are missed ones, and the last notice counts six. */
 	for (unsigned i = 0; i < DUE_MAX; i++) {
 		assert(ui_reminder_shown());
-		key(FW89_ROLE_SOFT_RIGHT, FW89_KEY_PRESS);
+		key(FW89_KEY_ROLE_SOFT_RIGHT, FW89_KEY_PRESS);
 	}
 	assert(!ui_reminder_shown());
 	bool seen[30] = {false};
@@ -759,7 +807,7 @@ static bool told_next(const char *text) {
 /* What was due while the phone had no power is told once it is on. */
 static void check_no_power(void) {
 	const int32_t day = (int32_t)(SEVEN / 86400);
-	const struct fw89_alarm a[2] = {{.minute = 420, .days = 0x7F, .on = true, .label = "Up"},
+	const struct alarm_entry a[2] = {{.minute = 420, .days = 0x7F, .on = true, .label = "Up"},
 	        {.minute = 450, .on = true, .label = "Bus"}};
 	struct fw89_reminder r[2] = {{.day = day, .minute = 480, .before = 0, .text = "Dentist"},
 	        {.day = day - 9, .minute = 510, .repeat = FW89_REMINDER_DAILY, .text = "Pill"}};
@@ -767,7 +815,7 @@ static void check_no_power(void) {
 	told_writes = 0;
 	now_s = SEVEN - 7200;
 	phone_starts();
-	assert(!fw89_alarms_set(a, 2) && !fw89_reminders_set(r, 2));
+	assert(!replace_list(a, 2) && !fw89_reminder_replace_all(r, 2));
 	pass(3600);
 	assert(told_writes == 1); /* the first start's only: nothing was due */
 	now_s = SEVEN + 3 * 3600;
@@ -785,7 +833,7 @@ static void check_no_power(void) {
 	pass(5 + 50);
 	assert(rings == 1);
 	now_s += 60;
-	key(FW89_ROLE_SOFT_RIGHT, FW89_KEY_PRESS);
+	key(FW89_KEY_ROLE_SOFT_RIGHT, FW89_KEY_PRESS);
 	assert(modal == UI_SYS_NONE && !notices);
 	now_s = SEVEN + 86400 + 1800;
 	phone_starts();
@@ -794,10 +842,10 @@ static void check_no_power(void) {
 	now_s = SEVEN + 86400 + 4 * 3600;
 	phone_starts();
 	assert(told_next("Pill\ncal.today, 8:30") && !item_shown);
-	struct fw89_alarm more[2] = {a[0], {.minute = 600, .days = 0x7F, .on = true}};
-	assert(!fw89_alarms_set(more, 2));
+	struct alarm_entry more[2] = {a[0], {.minute = 600, .days = 0x7F, .on = true}};
+	assert(!replace_list(more, 2));
 	r[0] = (struct fw89_reminder){.day = day + 1, .minute = 630, .text = "Dentist"};
-	assert(!fw89_reminders_set(r, 2));
+	assert(!fw89_reminder_replace_all(r, 2));
 	pass(1);
 	phone_starts();
 	assert(!notices);
@@ -810,7 +858,7 @@ static void check_no_power(void) {
 	now_s = SEVEN + 9 * 86400 + 600;
 	r[0] = (struct fw89_reminder){.day = day + 9, .minute = 500, .text = "Old"};
 	r[1] = (struct fw89_reminder){.day = day + 11, .minute = 500, .text = "New"};
-	assert(!fw89_reminders_set(r, 2) && !fw89_alarms_set(a, 1));
+	assert(!fw89_reminder_replace_all(r, 2) && !replace_list(a, 1));
 	phone_starts();
 	assert(told_next("7:00  Up") && !item_shown);
 	now_s = SEVEN + 13 * 86400 + 600;
@@ -860,27 +908,57 @@ static void check_no_power(void) {
 static void check_stock(void) {
 	static const struct stock_alarm seven = {
 	        .alarm = {.minute = 420, .days = 0x7F, .on = true}, .snooze = 5, .auto_snooze = true};
-	struct fw89_alarm a[FW89_ALARMS];
+	struct alarm_entry a[FW89_ALARM_MAX_COUNT];
 	struct fw89_alarm_options o;
 	now_s = SEVEN - 3600;
 	unlink(PATH);
 	phone_starts();
-	assert(!fw89_alarms_get(a) && access(PATH, F_OK)); /* no stock alarm: nothing is written */
+	assert(!read_list(a) && access(PATH, F_OK)); /* no stock alarm: nothing is written */
 
 	stock = &seven;
 	phone_starts();
-	assert(fw89_alarms_get(a) == 1 && a[0].minute == 420 && a[0].on && rtc == SEVEN);
-	fw89_alarm_options_get(&o);
-	assert(o.snooze == 5 && fw89_alarm_auto_snooze());
+	assert(read_list(a) == 1 && a[0].minute == 420 && a[0].on && rtc == SEVEN);
+	fw89_alarm_get_options(&o);
+	assert(o.snooze_minutes == 5 && o.auto_snooze);
 	/* Once: from then on the alarms are FW89's. */
-	assert(!fw89_alarms_set(a, 0));
+	assert(!replace_list(a, 0));
 	stock_reads = 0;
 	phone_starts();
-	assert(!stock_reads && !fw89_alarms_get(a));
+	assert(!stock_reads && !read_list(a));
 	stock = NULL;
 }
 
+static void check_sdk_ids(void) {
+	files_gone();
+	now_s = SEVEN - 3600;
+	phone_starts();
+	struct fw89_alarm a = {.minute_of_day = 420, .enabled = true}, b = a;
+	struct fw89_next_alarm next_alarm;
+	assert(fw89_alarm_get_next(&next_alarm) == -ENOENT);
+	assert(!fw89_alarm_save(&a) && a.id);
+	assert(!fw89_alarm_save(&b) && b.id && a.id != b.id);
+	assert(fw89_alarm_list(NULL, 0) == 2);
+	assert(fw89_alarm_list(NULL, 1) == -EINVAL);
+	struct fw89_alarm list[2] = {{0}, {.id = UINT32_MAX}};
+	assert(fw89_alarm_list(list, 1) == 2 && list[0].id == a.id && list[1].id == UINT32_MAX);
+	assert(!fw89_alarm_get_next(&next_alarm) && next_alarm.unix_time == SEVEN);
+	b.minute_of_day = 480;
+	assert(!fw89_alarm_save(&b));
+	assert(!fw89_alarm_delete(a.id));
+	phone_starts();
+	assert(fw89_alarm_delete(a.id) == -ENOENT && fw89_alarm_save(&a) == -ENOENT);
+	assert(fw89_alarm_list(list, 2) == 1 && list[0].id == b.id);
+	assert(!fw89_alarm_get_next(&next_alarm) && next_alarm.unix_time == SEVEN + 3600);
+	assert(fw89_alarm_set_options(&(struct fw89_alarm_options){0}) == -EINVAL);
+	struct fw89_reminder r = {.day = SEVEN / 86400, .minute = 480, .before = 15, .text = "Visit"};
+	struct fw89_next_reminder reminder;
+	assert(!fw89_reminder_replace_all(&r, 1));
+	assert(!fw89_reminder_get_next(&reminder) && reminder.unix_time == SEVEN + 2700);
+	assert(!strcmp(reminder.text, "Visit"));
+}
+
 int main(void) {
+	check_sdk_ids();
 	files_gone();
 	check_reminders();
 	check_snoozed_reminder();

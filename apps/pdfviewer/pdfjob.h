@@ -15,7 +15,7 @@ struct pdf_job;
    dropped. NULL with *err (a negative errno) without memory or a thread; pdf stays the
    caller's. */
 struct pdf_job *pdf_job_start(const char *path, struct pdf *pdf, unsigned page,
-        const struct fw89_picture_opts *box, int *err);
+        const struct fw89_picture_options *box, int *err);
 bool pdf_job_done(const struct pdf_job *j);
 /* Once done: hands over the PDF, the page's text and its picture (any may be NULL) and frees the
    job; returns 0, or the open's negative errno. */

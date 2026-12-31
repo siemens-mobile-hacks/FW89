@@ -1,5 +1,7 @@
 /* SPDX-License-Identifier: MIT */
 /* The drives of Files (apps/files/drives.c, included): what the apps area's row says. */
+#include <fw89/system/app.h>
+#include <fw89/system/bus.h>
 #include "sdk_stand_in.h"
 
 #include "../../../apps/files/drives.c"
@@ -7,7 +9,7 @@
 static uint32_t store_free, store_total;
 static int screen_w = 240;
 
-int fw89_ui_size(int which) {
+int fw89_theme_size(enum fw89_size which) {
 	CHECK(which == FW89_SIZE_SCREEN_W);
 	return screen_w;
 }
@@ -89,7 +91,7 @@ void fw89_app_close(fw89_app *app) {
 }
 
 static struct fw89_row row(unsigned i) {
-	struct fw89_row r = {.icon = FW89_ICON_NONE, .usage = -1};
+	struct fw89_row r = {.icon = FW89_ICON_NONE, .usage_per_mille = -1};
 	the_app.top->row(the_app.top, i, &r);
 	return r;
 }
@@ -100,31 +102,31 @@ int main(void) {
 	fw89_screen_push(&the_app, &files_drives_def, NULL);
 	fw89_screen_rebuild(the_app.top);
 	CHECK(the_app.top->rows == 3);
-	CHECK(!strcmp(row(0).sub, "250 free") && row(0).usage == 750);
+	CHECK(!strcmp(row(0).second_line, "250 free") && row(0).usage_per_mille == 750);
 
 	/* "store: 40 modules, 14092 of 20480 KiB free" */
 	store_free = 14092 * 1024;
 	store_total = 20480 * 1024;
-	CHECK(!strcmp(row(1).sub, "6.2 of 20.0 MB used"));
-	CHECK(row(1).usage == 311);
+	CHECK(!strcmp(row(1).second_line, "6.2 of 20.0 MB used"));
+	CHECK(row(1).usage_per_mille == 311);
 	screen_w = 132;
-	CHECK(!strcmp(row(1).sub, "6.2 of 20.0 MB"));
+	CHECK(!strcmp(row(1).second_line, "6.2 of 20.0 MB"));
 	screen_w = 240;
 	/* Units that differ both stay. */
 	store_free = store_total - 300 * 1024;
-	CHECK(!strcmp(row(1).sub, "300 KB of 20.0 MB used"));
-	CHECK(row(1).usage == 14);
+	CHECK(!strcmp(row(1).second_line, "300 KB of 20.0 MB used"));
+	CHECK(row(1).usage_per_mille == 14);
 
 	/* Packages in memory in a RAM boot, or an install that runs: no area to measure. */
 	store_free = store_total = 0;
-	CHECK(!strcmp(row(1).sub, "files.read_only") && row(1).usage == -1);
+	CHECK(!strcmp(row(1).second_line, "files.read_only") && row(1).usage_per_mille == -1);
 
 	/* A card that isn't in, or can't be read. */
-	CHECK(!strcmp(row(2).sub, "files.not_inserted") && row(2).usage == -1);
+	CHECK(!strcmp(row(2).second_line, "files.not_inserted") && row(2).usage_per_mille == -1);
 	card = FW89_CARD_FAILED;
-	CHECK(!strcmp(row(2).sub, "files.card_failed"));
+	CHECK(!strcmp(row(2).second_line, "files.card_failed"));
 	screen_w = 132;
-	CHECK(!strcmp(row(2).sub, "files.card_failed_short"));
+	CHECK(!strcmp(row(2).second_line, "files.card_failed_short"));
 	puts(failures ? "test_files_drives: FAIL" : "test_files_drives: ok");
 	return failures != 0;
 }

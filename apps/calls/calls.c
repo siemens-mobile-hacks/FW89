@@ -1,5 +1,10 @@
 /* SPDX-License-Identifier: MIT */
 /* The dialled, missed and received calls (doc/ui/README.md, "Call lists"). */
+#include <fw89/system/clock.h>
+#include <fw89/system/call.h>
+#include <fw89/system/app.h>
+#include <fw89/system/ui.h>
+#include <fw89/clock.h>
 #include <errno.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -51,7 +56,7 @@ static void sub_text(struct calls *c, unsigned i) {
 	char *buf = c->subs[i], length[16];
 	size_t len = sizeof(c->subs[i]);
 
-	fw89_format_when(buf, len, c->e[i].when, false);
+	fw89_format_date_time_short(c->e[i].when, buf, len);
 	if (c->e[i].seconds) {
 		length_text(length, sizeof(length), c->e[i].seconds);
 		snprintf(buf + strlen(buf), len - strlen(buf), ", %s", length);
@@ -63,39 +68,39 @@ static void sub_text(struct calls *c, unsigned i) {
 }
 
 static void row(fw89_screen *s, unsigned i, struct fw89_row *r) {
-	struct calls *c = fw89_screen_ctx(s);
+	struct calls *c = fw89_screen_data(s);
 
 	r->label = who(c->names[i], &c->e[i]);
-	r->sub = c->subs[i];
-	r->flags = FW89_ROW_DATA;
+	r->second_line = c->subs[i];
+	r->label_scrolls = true;
 }
 
 static void build(fw89_screen *s) {
-	struct calls *c = fw89_screen_ctx(s);
+	struct calls *c = fw89_screen_data(s);
 	struct calls_entry first = c->e[0];
 	char pill[8];
 
 	c->n = calls_read(c->list, c->e);
-	fw89_title(s, fw89_tr(lists[c->list].title));
+	fw89_screen_set_title(s, fw89_tr(lists[c->list].title));
 	snprintf(pill, sizeof(pill), "%u/%u", (unsigned)c->list + 1, (unsigned)CALLS_LISTS);
-	fw89_title_pill(s, pill);
+	fw89_screen_set_title_badge(s, pill);
 	if (c->n <= 0) {
-		fw89_empty(s, FW89_ICON_CLOCK, fw89_tr(c->n ? "calls.unreadable" : lists[c->list].none),
+		fw89_screen_set_empty_message(s, FW89_ICON_CLOCK, fw89_tr(c->n ? "calls.unreadable" : lists[c->list].none),
 		        NULL);
-		fw89_softkeys(s, fw89_tr("ui.options"), FW89_ICON_NONE, fw89_tr("ui.back"));
+		fw89_screen_set_softkeys(s, fw89_tr("ui.options"), FW89_ICON_NONE, fw89_tr("ui.back"));
 		return;
 	}
 	for (int i = 0; i < c->n; i++) {
 		c->names[i][0] = 0;
 		if (c->e[i].number[0])
-			fw89_contact_find(c->e[i].number, c->names[i], sizeof(c->names[i]), NULL);
+			fw89_contact_find_by_number(c->e[i].number, NULL, c->names[i], sizeof(c->names[i]));
 		sub_text(c, (unsigned)i);
 	}
-	fw89_list(s, (unsigned)c->n, FW89_ROW_DOUBLE, row, 0);
+	fw89_screen_set_list(s, (unsigned)c->n, FW89_ROW_DOUBLE, row, 0);
 	/* A call since: it is at the top, and the green key repeats it. */
 	if (first.when != c->e[0].when || strcmp(first.number, c->e[0].number))
-		fw89_list_set_focus(s, 0);
-	fw89_softkeys(s, fw89_tr("ui.options"), FW89_ICON_CHECK, fw89_tr("ui.back"));
+		fw89_list_set_focused_row(s, 0);
+	fw89_screen_set_softkeys(s, fw89_tr("ui.options"), FW89_ICON_CHECK, fw89_tr("ui.back"));
 }
 
 static void show(struct calls *c, enum calls_list list) {
@@ -106,31 +111,31 @@ static void show(struct calls *c, enum calls_list list) {
 
 static void dial(const struct calls_entry *e) {
 	if (e->number[0])
-		fw89_dial(e->number);
+		fw89_call_place_confirmed(e->number);
 	else
-		fw89_error(fw89_tr("calls.withheld"));
+		fw89_error_show(fw89_tr("calls.withheld"));
 }
 
 static void call(fw89_screen *s, unsigned i) {
-	struct calls *c = fw89_screen_ctx(s);
+	struct calls *c = fw89_screen_data(s);
 	dial(&c->e[i]);
 }
 
 static void deleted(fw89_screen *s, int i) {
-	struct calls *c = fw89_screen_ctx(s);
-	unsigned focus = fw89_list_focus(s);
+	struct calls *c = fw89_screen_data(s);
+	unsigned focus = fw89_list_focused_row(s);
 
 	if (calls_delete(c->of.list, i))
-		fw89_error(fw89_tr("tools.failed"));
+		fw89_error_show(fw89_tr("tools.failed"));
 	memset(&c->e[0], 0, sizeof(c->e[0]));
 	fw89_screen_rebuild(s);
 	if (i >= 0 && c->n > 0)
-		fw89_list_set_focus(s, focus < (unsigned)c->n ? focus : (unsigned)c->n - 1);
+		fw89_list_set_focused_row(s, focus < (unsigned)c->n ? focus : (unsigned)c->n - 1);
 }
 
 /* Its number called again meanwhile: that call wasn't asked about. */
 static void delete_one(fw89_screen *s, bool yes) {
-	struct calls *c = fw89_screen_ctx(s);
+	struct calls *c = fw89_screen_data(s);
 
 	if (!yes)
 		return;
@@ -149,12 +154,12 @@ static void delete_all(fw89_screen *s, bool yes) {
 }
 
 static void details(fw89_screen *s) {
-	struct calls *c = fw89_screen_ctx(s);
+	struct calls *c = fw89_screen_data(s);
 	const struct calls_entry *e = &c->of.e;
 	char length[16];
 	size_t len = sizeof(c->text);
 
-	fw89_format_when(c->text, len, e->when, true);
+	fw89_format_message_time(e->when, c->text, len);
 	if (e->seconds) {
 		length_text(length, sizeof(length), e->seconds);
 		snprintf(c->text + strlen(c->text), len - strlen(c->text), "\n%s: %s",
@@ -167,28 +172,28 @@ static void details(fw89_screen *s) {
 	fw89_trn("calls.times", e->times, c->text + strlen(c->text), len - strlen(c->text));
 	struct fw89_dialog d = {.icon = FW89_ICON_CLOCK,
 	        .title = fw89_tr(lists[c->of.list].title),
-	        .name = who(c->of.name, e),
-	        .meta = c->of.name[0] ? e->number : NULL,
+	        .subject = who(c->of.name, e),
+	        .subject_info = c->of.name[0] ? e->number : NULL,
 	        .text = c->text,
-	        .right = fw89_tr("ui.done")};
+	        .dismiss_label = fw89_tr("ui.done")};
 	fw89_dialog_show(s, &d);
 }
 
 static void ask(fw89_screen *s, const char *title, const char *name,
         void (*done)(fw89_screen *, bool)) {
 	struct fw89_dialog d = {.icon = FW89_ICON_TRASH,
-	        .tone = FW89_TONE_DANGER,
+	        .tone = FW89_DIALOG_DANGER,
 	        .title = title,
-	        .name = name,
-	        .left = fw89_tr("calls.delete"),
-	        .right = fw89_tr("ui.cancel"),
-	        .done = done};
+	        .subject = name,
+	        .accept_label = fw89_tr("calls.delete"),
+	        .dismiss_label = fw89_tr("ui.cancel"),
+	        .answered = done};
 	fw89_dialog_show(s, &d);
 }
 
 static void chosen(fw89_screen *s, int index) {
-	struct calls *c = fw89_screen_ctx(s);
-	char arg[8 + FW89_NUMBER_MAX];
+	struct calls *c = fw89_screen_data(s);
+	char arg[8 + FW89_PHONE_NUMBER_MAX];
 
 	if (index < 0)
 		return;
@@ -201,7 +206,7 @@ static void chosen(fw89_screen *s, int index) {
 	case ADD:
 		snprintf(arg, sizeof(arg), "%s:%s", action == ADD ? "add" : "to", c->of.e.number);
 		if (fw89_app_start(action == ADD ? "contacts" : "messages", arg))
-			fw89_error(fw89_tr("tools.failed"));
+			fw89_error_show(fw89_tr("tools.failed"));
 		break;
 	case DETAILS:
 		details(s);
@@ -221,14 +226,14 @@ static void chosen(fw89_screen *s, int index) {
 }
 
 static void options(fw89_screen *s) {
-	struct calls *c = fw89_screen_ctx(s);
+	struct calls *c = fw89_screen_data(s);
 	const char *items[ACTIONS];
 	unsigned n = 0;
 	const char *title = fw89_tr("ui.options");
 
 	c->of.list = c->list;
 	if (c->n > 0) {
-		unsigned i = fw89_list_focus(s);
+		unsigned i = fw89_list_focused_row(s);
 		c->of.e = c->e[i];
 		strcpy(c->of.name, c->names[i]);
 		title = who(c->of.name, &c->of.e);
@@ -252,31 +257,31 @@ static void options(fw89_screen *s) {
 }
 
 static bool key(fw89_screen *s, const struct fw89_key *k) {
-	struct calls *c = fw89_screen_ctx(s);
+	struct calls *c = fw89_screen_data(s);
 
 	if (k->type != FW89_KEY_PRESS)
 		return false;
 	switch (k->role) {
-	case FW89_ROLE_SOFT_LEFT:
+	case FW89_KEY_ROLE_SOFT_LEFT:
 		options(s);
 		return true;
-	case FW89_ROLE_LEFT:
+	case FW89_KEY_ROLE_LEFT:
 		show(c, (c->list + CALLS_LISTS - 1) % CALLS_LISTS);
 		return true;
-	case FW89_ROLE_RIGHT:
+	case FW89_KEY_ROLE_RIGHT:
 		show(c, (c->list + 1) % CALLS_LISTS);
 		return true;
-	case FW89_ROLE_SEND:
+	case FW89_KEY_ROLE_SEND:
 		if (c->n > 0)
-			call(s, fw89_list_focus(s));
+			call(s, fw89_list_focused_row(s));
 		return true;
 	default:
 		return false;
 	}
 }
 
-static const struct fw89_screen_def def = {
-        .id = "calls", .build = build, .activate = call, .key = key};
+static const struct fw89_screen_definition def = {
+        .id = "calls", .build = build, .row_chosen = call, .key = key};
 
 static int create(fw89_app *app) {
 	struct calls *c = calloc(1, sizeof(*c));
@@ -298,7 +303,7 @@ static void destroy(fw89_app *app) {
 	free(fw89_app_data(app));
 }
 
-const struct fw89_app_def fw89_app_calls = {.id = "calls",
+const struct fw89_app_definition fw89_app_calls = {.id = "calls",
         .name = "calls.name",
         .icon = FW89_ICON_CLOCK,
         .create = create,

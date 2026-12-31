@@ -13,7 +13,7 @@
 #define FW89_MODULE_LIBRARY 3
 
 /* What the file at PATH is: FW89_MODULE_*, or a negative errno (-ENOEXEC for no FW89 module). */
-int fw89_module_kind(const char *path);
+int fw89_program_get_kind(const char *path);
 
 /* Runs the console program at PATH with ARGC arguments (argv[0] is its name). *IN gets the write
  * end of its stdin, *OUT the read end of its stdout and stderr, both non-blocking, for the caller
@@ -34,7 +34,16 @@ int fw89_program_stop(int pid);
  * running apps until it closes. In place of the phone's own app of that name, which must be closed
  * (-EBUSY) and is back once this one closes. 0 or a negative errno with a line for the user in
  * WHY. */
-int fw89_app_start_file(const char *path, const char *arg, char *why, size_t len);
+int fw89_app_start_from_file(const char *path, const char *arg, char *why, size_t len);
 
 /* Compatibility with the first SDK 0.103 headers. */
 #include <fw89/runtime.h>
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+
+#ifdef __cplusplus
+}
+#endif

@@ -1,10 +1,11 @@
 /* SPDX-License-Identifier: MIT */
 /*
- * The cell monitor's data and lines (fw89/cell.h). fw89_cell_get() asks services/telephony for
+ * The cell monitor's data and lines (fw89/cell.h). fw89_cell_get_details() asks services/telephony for
  * the stack's cell and layer 1's values; without FW89_SDK_MESSAGING nothing answers: -ENOSYS.
  * fw89_cell_line() turns the structure into the lines a screen or a console shows: the same
  * text everywhere, so that a test of the console reads what the screen says.
  */
+#include <fw89/system/cell.h>
 #include <errno.h>
 #include <stdbool.h>
 #include <stdio.h>
@@ -16,7 +17,7 @@
 #include <telephony/cell.h>
 #endif
 
-int fw89_cell_get(struct fw89_cell *out) {
+int fw89_cell_get_details(struct fw89_cell_details *out) {
 #ifdef FW89_SDK_MESSAGING
 	struct telephony_cell c;
 	int ret = telephony_cell(&c);
@@ -34,7 +35,7 @@ int fw89_cell_get(struct fw89_cell *out) {
 		return ret;
 	}
 	/* Field by field: the two structures are each layer's own and may grow apart. */
-	*out = (struct fw89_cell){
+	*out = (struct fw89_cell_details){
 		.selected = c.selected, .cs_state = c.cs_state, .mm_state = c.mm_state,
 		.arfcn = c.arfcn, .band = c.band, .bsic = c.bsic, .mcc = c.mcc, .mnc = c.mnc,
 		.mnc_3_digits = c.mnc_3_digits, .lac = c.lac, .cell_id = c.cell_id, .si = c.si,
@@ -148,11 +149,11 @@ static const char *chan_name(uint8_t chan_nr, unsigned *sub) {
 	return "?";
 }
 
-unsigned fw89_cell_rows(const struct fw89_cell *c) {
+unsigned fw89_cell_rows(const struct fw89_cell_details *c) {
 	return 16u + (c->neigh_n > FW89_CELL_NEIGH_MAX ? FW89_CELL_NEIGH_MAX : c->neigh_n);
 }
 
-bool fw89_cell_line(const struct fw89_cell *c, unsigned i, const char **label, char *value,
+bool fw89_cell_line(const struct fw89_cell_details *c, unsigned i, const char **label, char *value,
                     size_t len) {
 	static char lab[8];
 	const struct fw89_neigh *nb;
@@ -311,4 +312,26 @@ bool fw89_cell_line(const struct fw89_cell *c, unsigned i, const char **label, c
 		break;
 	}
 	return true;
+}
+
+int fw89_cell_get(struct fw89_cell *out) {
+	if (!out)
+		return -EINVAL;
+	*out = (struct fw89_cell){0};
+	struct fw89_cell_details c;
+	int err = fw89_cell_get_details(&c);
+	if (err)
+		return err;
+	if (!c.selected)
+		return -ENOTCONN;
+	*out = (struct fw89_cell){.found = true, .mnc_has_3_digits = c.mnc_3_digits,
+	        .mcc = c.mcc, .mnc = c.mnc, .lac = c.lac, .cell_id = c.cell_id,
+	        .arfcn = c.arfcn, .band = c.band, .bsic = c.bsic, .level_dbm = c.level_dbm,
+	        .timing_advance = c.ta, .neighbor_count = c.neigh_n};
+	for (unsigned i = 0; i < c.neigh_n; i++) {
+		const struct fw89_neigh *n = &c.neigh[i];
+		out->neighbors[i] = (struct fw89_cell_neighbor){.arfcn = n->arfcn,
+		        .band = n->band, .bsic = n->bsic, .level_dbm = n->level_dbm};
+	}
+	return 0;
 }

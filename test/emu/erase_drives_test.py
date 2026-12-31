@@ -342,7 +342,7 @@ def put_above(flash, folder, elf, start, size, block):
     """ABOVE's packages of FOLDER, linked to core ELF, at CPU address START of the flash image."""
     sys.path[:0] = [str(ROOT / 'tools'), str(ROOT / 'tools/appstore')]
     import appstore
-    version = re.search(r'FW89_API_VERSION_MAJOR (\d+).*?FW89_API_VERSION_MINOR (\d+)',
+    version = re.search(r'FW89_SDK_VERSION_MAJOR (\d+).*?FW89_SDK_VERSION_MINOR (\d+)',
                         (ROOT / 'sdk/include/fw89/version.h').read_text(), re.S)
     data = bytearray(b'\xff' * size)
     appstore.install(data, start, [(start, size, block, False)],

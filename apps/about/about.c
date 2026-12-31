@@ -3,6 +3,10 @@
  * About (doc/ui/README.md, "Settings"): FW89's version, the phone, the build, free space,
  * and the battery. Settings opens it and supplies the strings.
  */
+#include <fw89/system/app.h>
+#include <fw89/system/bus.h>
+#include <fw89/system/fs.h>
+#include <fw89/system/device.h>
 #include <errno.h>
 #include <stdio.h>
 #include <string.h>
@@ -25,7 +29,7 @@ static const char *free_text(char *buf, size_t len, const char *dir) {
 	struct fw89_status st;
 	uint64_t bytes, total, scale = 1;
 	fw89_status_get(&st);
-	bool card = !strcmp(dir, FW89_DIR_CARD);
+	bool card = !strcmp(dir, FW89_FOLDER_CARD);
 	if ((card && st.card != FW89_CARD_MOUNTED) || !fw89_fs_space(dir, &bytes, &total, NULL)) {
 		snprintf(buf, len, "%s", fw89_tr(card ? "settings.no_card" : "settings.unknown"));
 		return buf;
@@ -75,7 +79,7 @@ static const char *const labels[A_COUNT] = {
 
 /* Without a card slot, the rows after the card's move up. */
 static unsigned item(unsigned row) {
-	return row >= A_CARD && !fw89_has_card_slot() ? row + 1 : row;
+	return row >= A_CARD && !fw89_device_has_card_slot() ? row + 1 : row;
 }
 
 static void about_row(fw89_screen *s, unsigned row, struct fw89_row *r) {
@@ -88,13 +92,13 @@ static void about_row(fw89_screen *s, unsigned row, struct fw89_row *r) {
 	char imei[16], from[12];
 	const char *built = fw89_build_date();
 	r->kind = FW89_ROW_DOUBLE;
-	r->flags = FW89_ROW_KV;
+	r->second_line_large = true;
 	r->label = labels[i] ? fw89_tr(labels[i]) : NULL;
-	r->sub = b;
+	r->second_line = b;
 	switch (i) {
 		case A_HERO:
 			r->kind = FW89_ROW_MENU;
-			r->flags = 0;
+			r->second_line_large = false;
 			r->icon = FW89_ICON_EQUALIZER | FW89_ICON_FILL;
 			r->label = "FW89";
 			snprintf(b, n, "%s", fw89_build_version());
@@ -103,10 +107,10 @@ static void about_row(fw89_screen *s, unsigned row, struct fw89_row *r) {
 			snprintf(b, n, "%s · %s", fw89_device_model(), fw89_device_chip());
 			break;
 		case A_IMEI:
-			fw89_device_imei(imei, sizeof(imei));
+			fw89_device_get_imei(imei, sizeof(imei));
 			if (!imei[0])
 				snprintf(b, n, "%s", fw89_tr("settings.unknown"));
-			else if (fw89_device_imei_source(from, sizeof(from)), !strncmp(from, "eeprom", 6))
+			else if (fw89_device_get_imei_source(from, sizeof(from)), !strncmp(from, "eeprom", 6))
 				snprintf(b, n, "%s (%s)", imei, from);
 			else
 				snprintf(b, n, "%s", imei);
@@ -123,13 +127,13 @@ static void about_row(fw89_screen *s, unsigned row, struct fw89_row *r) {
 			snprintf(b, n, "%s", st.msisdn[0] ? st.msisdn : fw89_tr("settings.unknown"));
 			break;
 		case A_PHONE:
-			free_text(b, n, FW89_DIR_DATA);
+			free_text(b, n, FW89_FOLDER_PHONE);
 			break;
 		case A_CARD:
-			free_text(b, n, FW89_DIR_CARD);
+			free_text(b, n, FW89_FOLDER_CARD);
 			break;
 		case A_BATTERY:
-			r->tail = FW89_TAIL_NEXT;
+			r->tail = FW89_ROW_TAIL_ARROW;
 			fw89_status_get(&st);
 			if (st.battery_mv)
 				snprintf(b, n, "%u%s%02u %s · %u %%", st.battery_mv / 1000,
@@ -144,9 +148,9 @@ static void about_row(fw89_screen *s, unsigned row, struct fw89_row *r) {
 }
 
 static void about_build(fw89_screen *s) {
-	fw89_title(s, fw89_tr("settings.about"));
-	fw89_list(s, fw89_has_card_slot() ? A_COUNT : A_COUNT - 1, -1, about_row, A_DEVICE);
-	fw89_softkeys(s, NULL, FW89_ICON_NONE, fw89_tr("ui.back"));
+	fw89_screen_set_title(s, fw89_tr("settings.about"));
+	fw89_screen_set_list(s, fw89_device_has_card_slot() ? A_COUNT : A_COUNT - 1, FW89_ROW_MIXED, about_row, A_DEVICE);
+	fw89_screen_set_softkeys(s, NULL, FW89_ICON_NONE, fw89_tr("ui.back"));
 }
 
 static void about_activate(fw89_screen *s, unsigned row) {
@@ -154,12 +158,12 @@ static void about_activate(fw89_screen *s, unsigned row) {
 		battery_open(fw89_screen_app(s));
 }
 
-static const struct fw89_screen_def about_def = {
-        .id = "about", .build = about_build, .activate = about_activate};
+static const struct fw89_screen_definition about_def = {
+        .id = "about", .build = about_build, .row_chosen = about_activate};
 
 static void card_changed(const struct fw89_event *ev, void *ctx) {
 	(void)ev;
-	fw89_list_refresh(ctx);
+	fw89_list_refresh_visible_rows(ctx);
 }
 
 static int about_create(fw89_app *app) {
@@ -167,7 +171,7 @@ static int about_create(fw89_app *app) {
 	fw89_screen *s = fw89_screen_push(app, &about_def, NULL);
 	if (!s)
 		return -ENOMEM;
-	fw89_subscribe(app, FW89_EV_MASK(FW89_EV_CARD), card_changed, s);
+	fw89_event_subscribe(app, FW89_EVENT_CARD, card_changed, s);
 	return 0;
 }
 
@@ -178,12 +182,12 @@ static void about_open(fw89_app *app, const char *arg) {
 		battery_statistics_open(app);
 }
 
-const struct fw89_app_def fw89_app_about = {
+const struct fw89_app_definition fw89_app_about = {
         .id = "about",
         .name = "settings.about",
-        .status = "settings.about_status",
+        .status_line = "settings.about_status",
         .icon = FW89_ICON_INFO,
         .create = about_create,
         .open = about_open,
-        .menu_hidden = true,
+        .hidden_in_menu = true,
 };

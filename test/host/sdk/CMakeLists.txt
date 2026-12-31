@@ -112,3 +112,12 @@ target_link_libraries(test_pkgzip PRIVATE fw89_miniz)
 add_test(NAME sdk.test_pkgzip COMMAND test_pkgzip "${CMAKE_CURRENT_BINARY_DIR}/pkgzip.zip")
 set_tests_properties(sdk.test_pkgzip PROPERTIES ENVIRONMENT
 	"ASAN_OPTIONS=detect_leaks=1:exitcode=99;UBSAN_OPTIONS=print_stacktrace=1:halt_on_error=1:exitcode=98")
+
+add_executable(test_sdk_work test_work.c "${FW89_ROOT}/ui/sdk/work.c")
+set_target_properties(test_sdk_work PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON C_EXTENSIONS OFF)
+target_include_directories(test_sdk_work PRIVATE "${FW89_ROOT}/sdk/include")
+target_compile_definitions(test_sdk_work PRIVATE _POSIX_C_SOURCE=200809L)
+target_compile_options(test_sdk_work PRIVATE ${SDK_WARNINGS} ${SDK_SANITIZE})
+target_link_options(test_sdk_work PRIVATE ${SDK_SANITIZE})
+target_link_libraries(test_sdk_work PRIVATE Threads::Threads)
+add_test(NAME sdk_work COMMAND test_sdk_work)

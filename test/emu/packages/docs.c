@@ -6,7 +6,7 @@
 #include <fw89/fw89.h>
 #include <fw89/package.h>
 
-extern const struct fw89_app_def fw89_app_archives;
+extern const struct fw89_app_definition fw89_app_archives;
 
 static int create(fw89_app *app) {
 	return fw89_app_archives.create(app);
@@ -20,12 +20,12 @@ static void destroy(fw89_app *app) {
 	fw89_app_archives.destroy(app);
 }
 
-const struct fw89_app_def docs_app = {.id = "docs",
+const struct fw89_app_definition docs_app = {.id = "docs",
         .name = "archives.name",
         .icon = FW89_ICON_FILE_TEXT,
         .create = create,
         .open = open_document,
         .destroy = destroy};
 
-FW89_UI_APP("docs", "1.0", docs_app);
-FW89_FILE_EXTENSION("zip");
+FW89_APP("docs", "1.0", docs_app);
+FW89_OPENS_FILES_WITH_EXTENSION("zip");

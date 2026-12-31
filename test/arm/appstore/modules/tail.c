@@ -4,7 +4,7 @@
 
 #include <fw89/package.h>
 
-FW89_CONSOLE("tail", "1.0");
+FW89_CONSOLE_PROGRAM("tail", "1.0");
 
 static volatile unsigned char tail[7] = {1, 2, 3, 4, 5, 6, 7};
 

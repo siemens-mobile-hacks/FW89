@@ -1,6 +1,8 @@
 /* SPDX-License-Identifier: MIT */
 /* Edit one field without re-encoding other frames. Unsupported transforms
  * are read-only. The worker streams the original audio and untouched tags. */
+#include <fw89/system/app.h>
+#include <fw89/system/ui.h>
 #include <errno.h>
 #include <fcntl.h>
 #include <stdio.h>
@@ -365,7 +367,7 @@ static void saved(fw89_screen *s, struct fop_list *l, const struct fop_progress 
 	else {
 		files_refresh(files_of(s));
 		files_media_changed(files_of(s), path);
-		fw89_toast(fw89_tr("files.tag_saved"), FW89_ICON_CHECK);
+		fw89_toast_show(fw89_tr("files.tag_saved"), FW89_ICON_CHECK);
 	}
 }
 static const struct files_job job = {.run = save,
@@ -379,11 +381,11 @@ static void confirm(fw89_screen *s, bool yes) {
 	struct tags *t = f->tags;
 	if (!yes || !t || files_busy(f))
 		return;
-	struct fw89_now now;
+	struct fw89_media_now_playing now;
 	char path[FOP_PATH_MAX];
-	if (!fw89_media_now(&now) && now.state != FW89_PLAY_STOPPED &&
-	        fw89_media_path(now.song, path, sizeof(path)) >= 0 && !strcmp(path, t->path)) {
-		fw89_error(fw89_tr("files.tag_busy"));
+	if (!fw89_media_query_now_playing(&now) && now.state != FW89_PLAYBACK_STOPPED &&
+	        fw89_media_get_song_path(now.song_id, path, sizeof(path)) >= 0 && !strcmp(path, t->path)) {
+		fw89_error_show(fw89_tr("files.tag_busy"));
 		return;
 	}
 	struct fop_list *l = fop_list_of(t->path, false);
@@ -433,15 +435,16 @@ static void ask(void *ctx) {
 		return;
 	}
 	struct fw89_dialog d = {.title = fw89_tr("files.tag_save"),
-	        .name = fw89_path_name(t->path),
-	        .meta = fw89_tr(keys[t->field]),
+	        .subject = fw89_path_file_name(t->path),
+	        .subject_info = fw89_tr(keys[t->field]),
 	        .text = t->change,
-	        .left = fw89_tr("ui.ok"),
-	        .right = fw89_tr("ui.cancel"),
-	        .done = confirm};
+	        .accept_label = fw89_tr("ui.ok"),
+	        .dismiss_label = fw89_tr("ui.cancel"),
+	        .answered = confirm};
 	fw89_dialog_show(f->front, &d);
 }
-static bool edited(fw89_screen *s, const char *text, const char **why) {
+static bool edited(fw89_screen *s, const char *text, const char **why, void *context) {
+	(void)context;
 	struct files *f = files_of(s);
 	if (!f->tags)
 		return true;
@@ -452,20 +455,20 @@ static bool edited(fw89_screen *s, const char *text, const char **why) {
 	struct tags *t = f->tags;
 	snprintf(t->change, sizeof(t->change), "%s", text);
 	t->can_sync = prepare_sync(t, text);
-	return fw89_timer_start(f->app, 1, false, ask, f) != NULL;
+	return fw89_timer_start_once(f->app, 1, ask, f) > 0;
 }
 static void field_chosen(fw89_screen *s, int i) {
 	struct tags *t = files_of(s)->tags;
 	if (i < 0 || !t)
 		return;
 	if (t->blocked[i]) {
-		fw89_error(fw89_tr("files.tag_error"));
+		fw89_error_show(fw89_tr("files.tag_error"));
 		return;
 	}
 	t->field = i;
-	struct fw89_editor_def def = {.title = fw89_tr(keys[i]),
+	struct fw89_editor_definition def = {.title = fw89_tr(keys[i]),
 	        .text = t->values[i],
-	        .max = t->version == 1 ? (i == TRACK || i == GENRE ? 3 : widths[i]) : 255,
+	        .max_characters = t->version == 1 ? (i == TRACK || i == GENRE ? 3 : widths[i]) : 255,
 	        .done = edited};
 	fw89_editor_push(files_of(s)->app, &def, NULL);
 }
@@ -510,7 +513,7 @@ static void version_chosen(fw89_screen *s, int i) {
 }
 void files_tags(fw89_screen *s, const char *path) {
 	struct files *f = files_of(s);
-	if (strcasecmp(fw89_path_ext(path), "mp3") || files_drive_readonly(files_drive_of(path)) ||
+	if (strcasecmp(fw89_path_extension(path), "mp3") || files_drive_readonly(files_drive_of(path)) ||
 	        files_busy(f))
 		return;
 	free(f->tags);
@@ -523,7 +526,7 @@ void files_tags(fw89_screen *s, const char *path) {
 	if (fd >= 0)
 		close(fd);
 	if (!ok) {
-		fw89_error(fw89_tr("files.tag_error"));
+		fw89_error_show(fw89_tr("files.tag_error"));
 		return;
 	}
 	const char *items[] = {t->version == 2   ? "ID3v2.2"

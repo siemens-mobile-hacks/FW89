@@ -70,7 +70,7 @@ static void still_exif(struct still *s) {
 	snprintf(s->software, sizeof(s->software), "FW89 %s %s", fw89_build_version(),
 	        fw89_build_commit());
 	int32_t tz = 0;
-	bool zone = fw89_sys_get(FW89_SYS_TIMEZONE_MIN, &tz) == 0;
+	bool zone = fw89_system_setting_get(FW89_SYSTEM_SETTING_TIME_ZONE_MINUTES, &tz) == 0;
 	time_t t = time(NULL) + (time_t)tz * 60;
 	struct tm tm;
 	gmtime_r(&t, &tm);
@@ -254,7 +254,7 @@ int fw89_camera_dump(unsigned index, int fd) {
 #define FRAGMENT     (128u * 1024u)
 #define SOUND_MS     3000u
 #define FRAME_US     (1000000u / FW89_RECORD_FPS)
-#define SOUND_RATE   FW89_CAPTURE_RATE_WIDE
+#define SOUND_RATE   FW89_MICROPHONE_RATE_16K
 #define SOUND_BITS   64000u
 
 /* width, height, MPEG-4 qp, Motion JPEG quality */
@@ -281,7 +281,7 @@ static struct {
 	void *work;
 	void *fast; /* the MPEG-4 encoder's (platform/fastmem.h), NULL: none */
 	struct enc_rec *r;
-	fw89_capture *mic;
+	fw89_microphone *mic;
 	struct aacenc *aac;
 	uint64_t next_us, last_us, start_us, busy_us;
 	uint64_t mic_first_us, mic_last_us, mic_samples; /* after the first block */
@@ -316,10 +316,10 @@ static long aac_frame(void *ctx, const int16_t *pcm, uint8_t *out, size_t cap) {
 
 /* Up to one ring's worth of sound. The microphone can still fill it as we encode. */
 static int drain_sound(void) {
-	int16_t pcm[FW89_CAPTURE_BLOCK_MAX];
+	int16_t pcm[FW89_MICROPHONE_BLOCK_MAX_SAMPLES];
 	for (unsigned i = 0; i < SOUND_MS / 20 && rec.mic && !rec.sound; i++) {
 		uint64_t t;
-		long n = fw89_audio_capture_read(rec.mic, pcm, FW89_CAPTURE_BLOCK_MAX, &t, 0);
+		long n = fw89_microphone_read(rec.mic, 0, &t, pcm, FW89_MICROPHONE_BLOCK_MAX_SAMPLES);
 		if (n == 0)
 			break;
 		if (n < 0) {
@@ -396,7 +396,7 @@ int fw89_camera_video_size(unsigned index, unsigned *width, unsigned *height) {
 
 static void record_free(void) {
 	if (rec.mic)
-		fw89_audio_capture_stop(rec.mic);
+		fw89_microphone_stop(rec.mic);
 	aacenc_close(rec.aac);
 	free(rec.work);
 	fastmem_release(rec.fast);
@@ -434,7 +434,7 @@ int fw89_camera_record_start(unsigned size, int fd, unsigned flags) {
 		return -ENOMEM;
 	}
 	/* Sound first, so the first picture finds the sound from before it. */
-	rec.sound = fw89_audio_capture_start(SOUND_RATE, SOUND_MS, &rec.mic);
+	rec.sound = fw89_microphone_start(SOUND_RATE, SOUND_MS, &rec.mic);
 	if (rec.sound) {
 		rec.mic = NULL;
 		rec.sound = -ENODEV;
@@ -444,7 +444,7 @@ int fw89_camera_record_start(unsigned size, int fd, unsigned flags) {
 			return -ENOMEM;
 		}
 		/* The encoder's package isn't installed: a silent video. */
-		fw89_audio_capture_stop(rec.mic);
+		fw89_microphone_stop(rec.mic);
 		rec.mic = NULL;
 		rec.sound = -ENOPKG;
 	}
@@ -568,7 +568,7 @@ int fw89_camera_record_stop(void) {
 	        (unsigned long)(span / 1000), (unsigned long)(rec.busy_us / 1000),
 	        (unsigned long)(span ? rec.busy_us * 100 / span : 0), rec.sound,
 	        (unsigned long)st.sound_frames, (unsigned long)st.silence, (unsigned long)st.cut,
-	        (unsigned long)(rec.mic ? fw89_audio_capture_dropped(rec.mic) : 0),
+	        (unsigned long)(rec.mic ? fw89_microphone_lost_blocks(rec.mic) : 0),
 	        (unsigned long)rec.mic_samples,
 	        (unsigned long)((rec.mic_last_us - rec.mic_first_us) / 1000u), (unsigned long)st.bytes,
 	        (unsigned long)st.fragments, ret);

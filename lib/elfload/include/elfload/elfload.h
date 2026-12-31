@@ -21,6 +21,7 @@
  */
 #pragma once
 
+#include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
 
@@ -146,3 +147,6 @@ int elfload_requires(struct elfload *m, const char *(*version_of)(void *ctx, con
 
 /* Compares two "N[.N[.N]]" versions as numbers: <0, 0, >0. */
 int elfload_version_cmp(const char *a, const char *b);
+
+/* A module must identify its build SDK, even if it also declares compatibility bounds. */
+bool elfload_sdk_accepts(const char *core, const char *built, const char *low, const char *high);

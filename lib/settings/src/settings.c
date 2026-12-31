@@ -695,3 +695,21 @@ void settings_get_info(struct settings *s, struct settings_info *out) {
 	*out = s->st->info;
 	pthread_mutex_unlock(&s->st->lock);
 }
+
+int settings_read_string(struct settings *s, uint16_t key, char *buf, size_t cap) {
+	if (!s || !buf || !cap)
+		return -EINVAL;
+	pthread_mutex_lock(&s->st->lock);
+	const struct value *v = get(s->st, key, SETTINGS_STR);
+	int result = 0;
+	if (!v)
+		result = find(s->st, key) < 0 ? -ENOENT : -EINVAL;
+	else if (strlen((const char *)v->buf) >= cap)
+		result = -ENOSPC;
+	if (result)
+		buf[0] = 0;
+	else
+		strcpy(buf, (const char *)v->buf);
+	pthread_mutex_unlock(&s->st->lock);
+	return result;
+}

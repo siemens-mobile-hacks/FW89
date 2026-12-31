@@ -39,7 +39,7 @@ from tools.sgold.full import package  # noqa: E402
 STATS = re.compile(r'ui-stats: key (\S+) handle ([\d.]+) wait ([\d.]+) render ([\d.]+) '
                    r'flush ([\d.]+) total ([\d.]+) ms px (\d+) areas (\d+) cpu (\d+) MHz')
 FIELDS = ('handle', 'wait', 'render', 'flush', 'total')
-# Settings > Processor's rows, top to bottom (ui/sdk: FW89_SYS_CPU_MAX_MHZ).
+# Settings > Processor's rows, top to bottom (ui/sdk: FW89_SYSTEM_SETTING_CPU_MAX_MHZ).
 RATES = (208, 104, 52, 26)
 OUTSIDE = '<outside linked code>'
 

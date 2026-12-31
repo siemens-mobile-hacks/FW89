@@ -81,7 +81,7 @@ static struct {
 	atomic_uint turn[PARTS];
 } g = {.lock = PTHREAD_MUTEX_INITIALIZER,
         .file = PTHREAD_MUTEX_INITIALIZER,
-        .root = {FW89_DIR_DATA, FW89_DIR_CARD},
+        .root = {FW89_FOLDER_PHONE, FW89_FOLDER_CARD},
         .cache = FW89_VAR_CACHE};
 
 /* --- A part --------------------------------------------------------------------------------- */

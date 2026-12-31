@@ -65,7 +65,7 @@ static void paint(struct drawing *d, struct matrix m, const void *data, int w, i
 			} else if (format == RGB565)
 				col = ((const uint16_t *)data)[i];
 			else if (format == RGB)
-				col = fw89_rgb(bytes[3 * i], bytes[3 * i + 1], bytes[3 * i + 2]);
+				col = fw89_color_rgb565(bytes[3 * i], bytes[3 * i + 1], bytes[3 * i + 2]);
 			else {
 				unsigned at = sx * bits, mask = (1u << bits) - 1;
 				uint8_t gray = ((bytes[sy * ((w * bits + 7) / 8) + at / 8] >> (8 - bits - at % 8)) &
@@ -75,7 +75,7 @@ static void paint(struct drawing *d, struct matrix m, const void *data, int w, i
 					gray = 255 - gray;
 				if (format == STENCIL && gray)
 					continue;
-				col = format == STENCIL ? d->g.fill : fw89_rgb(gray, gray, gray);
+				col = format == STENCIL ? d->g.fill : fw89_color_rgb565(gray, gray, gray);
 			}
 			p->px[y * p->w + x] = col;
 		}
@@ -92,13 +92,13 @@ static void move(struct matrix *m, float x, float y) {
 void draw_glyph(struct drawing *d, unsigned c) {
 	struct graphics *g = &d->g;
 	struct fw89_glyph f;
-	if (!fw89_text_glyph(FW89_TEXT_BODY, c, &f) && !fw89_text_glyph(FW89_TEXT_BODY, '?', &f))
+	if (!fw89_text_get_glyph(FW89_TEXT_BODY, c, &f) && !fw89_text_get_glyph(FW89_TEXT_BODY, '?', &f))
 		return;
 	float k = g->size / (f.ascent ? f.ascent : 1);
-	if (g->mode != 3 && g->mode != 7 && f.w && f.h) {
+	if (g->mode != 3 && g->mode != 7 && f.width && f.height) {
 		struct matrix box = {
-		        f.w * k * g->scale, 0, 0, f.h * k, f.x * k * g->scale, g->rise - (f.y + f.h) * k};
-		paint(d, compose(compose(g->ctm, g->pen), box), f.pixels, f.w, f.h, GLYPH, f.bpp, false);
+		        f.width * k * g->scale, 0, 0, f.height * k, f.x * k * g->scale, g->rise - (f.y + f.height) * k};
+		paint(d, compose(compose(g->ctm, g->pen), box), f.pixels, f.width, f.height, GLYPH, f.bits_per_pixel, false);
 	}
 	move(&g->pen, (f.advance * k + g->spacing + (c == ' ' ? g->word : 0)) * g->scale, 0);
 }
@@ -237,7 +237,7 @@ void draw_op(struct drawing *d, const char *op, const float *v, int n) {
 		move(&g->pen, -v[0] * g->size * g->scale / 1000, 0);
 	else if ((n == 3 && (IS("rg") || IS("RG"))) || (n == 1 && (IS("g") || IS("G")))) {
 		int r = clip(v[0] * 255, 0, 255);
-		uint16_t col = fw89_rgb(
+		uint16_t col = fw89_color_rgb565(
 		        r, n == 1 ? r : clip(v[1] * 255, 0, 255), n == 1 ? r : clip(v[2] * 255, 0, 255));
 		if (IS("rg") || IS("g"))
 			g->fill = col;

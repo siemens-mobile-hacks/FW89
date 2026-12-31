@@ -4,7 +4,7 @@
 
 #include <fw89/package.h>
 
-FW89_CONSOLE("hotprog", "1.0");
+FW89_CONSOLE_PROGRAM("hotprog", "1.0");
 
 extern int core_add(int a, int b);
 

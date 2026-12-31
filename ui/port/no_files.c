@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: MIT */
 /* Files, contacts, settings, mediad and Java programs' icons for the SGOLD shell, which has none of them: what would be
  * kept lasts until the restart. */
+#include <fw89/system/fs.h>
 #include <errno.h>
 
 #include <fw89/contacts.h>
@@ -12,7 +13,7 @@
 #include "sdk_port.h"
 #include "ui/core.h"
 
-int fw89_fs_app_path(const char *app_id, const char *name, char *buf, size_t len) {
+int fw89_app_get_file_path(const char *app_id, const char *name, char *buf, size_t len) {
 	(void)app_id;
 	(void)name;
 	(void)buf;
@@ -20,14 +21,14 @@ int fw89_fs_app_path(const char *app_id, const char *name, char *buf, size_t len
 	return -ENOSYS;
 }
 
-int fw89_fs_replace(const char *path, const void *data, size_t len) {
+int fw89_file_replace(const char *path, const void *data, size_t len) {
 	(void)path;
 	(void)data;
 	(void)len;
 	return -ENOSYS;
 }
 
-int fw89_fs_open(const char *path, bool (*valid)(const char *tmp, void *ctx), void *ctx) {
+int fw89_file_open_legacy(const char *path, bool (*valid)(const char *tmp, void *ctx), void *ctx) {
 	(void)path;
 	(void)valid;
 	(void)ctx;
@@ -44,7 +45,7 @@ int fw89_contact_get(uint32_t id, struct fw89_contact *out) {
 	return -ENOENT;
 }
 
-int fw89_contact_born(unsigned month, unsigned day, uint32_t *ids, unsigned max) {
+int fw89_contact_search_by_birthday(unsigned month, unsigned day, uint32_t *ids, unsigned max) {
 	(void)month;
 	(void)day;
 	(void)ids;
@@ -101,4 +102,11 @@ struct ui_image *ui_java_icon(const char *path, unsigned max) {
 	(void)path;
 	(void)max;
 	return NULL;
+}
+
+int fw89_file_read_all(const char *path, void *buffer, size_t capacity) {
+	(void)path;
+	(void)buffer;
+	(void)capacity;
+	return -ENOENT;
 }

@@ -4,6 +4,7 @@
  * display driver (partial rendering into two SRAM buffers, sent by display_flush_async()), the
  * tick, /dev/keys, the bus endpoint and the console commands of application builds.
  */
+#include <fw89/system/app.h>
 #include <errno.h>
 #include <fcntl.h>
 #include <malloc.h>
@@ -545,7 +546,7 @@ static void key_in(const struct input_event *ev) {
 	}
 	if (ev->type < INPUT_PRESS || ev->type > INPUT_LONG)
 		return;
-	struct fw89_key k = {.type = ev->type, .role = ev->role, .code = ev->key, .count = ev->value};
+	struct fw89_key k = {.type = ev->type, .role = ev->role, .code = ev->key, .repeat_count = ev->value};
 	if (ui_core_paused())
 		return;
 	if (ev->type == INPUT_PRESS)

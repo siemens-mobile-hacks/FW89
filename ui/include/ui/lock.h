@@ -38,6 +38,6 @@ enum ui_lock_act {
 /* A key that reaches the UI while the keypad is locked. */
 enum ui_lock_act ui_lock_key(const struct ui_lock_at *at, const struct fw89_key *k);
 
-/* Closing the slider with FW89_SYS_SLIDER_LOCK at SETTING. idle: nothing is open over the idle
+/* Closing the slider with FW89_SYSTEM_SETTING_SLIDER_LOCK at SETTING. idle: nothing is open over the idle
    screen. */
 bool ui_lock_on_close(int32_t setting, bool idle);

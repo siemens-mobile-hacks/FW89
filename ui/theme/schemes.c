@@ -5,6 +5,7 @@
  * its id. The choice is kept as "ID/dark" or "ID/light" in the phone's settings; one that can't be
  * shown (its file is gone or damaged) leaves FW89's own look, and the setting as it is.
  */
+#include <fw89/system/theme.h>
 #include <errno.h>
 #include <fcntl.h>
 #include <stdio.h>
@@ -229,19 +230,19 @@ bool fw89_theme_builtin(unsigned index) {
 	return index < ui_scheme_builtins();
 }
 
-unsigned fw89_theme_scheme_count(void) {
+unsigned fw89_color_scheme_count(void) {
 	refresh();
 	return ui_scheme_builtins() + nlist;
 }
 
-const char *fw89_theme_scheme_id(unsigned index) {
+const char *fw89_color_scheme_id(unsigned index) {
 	if (fw89_theme_builtin(index))
 		return ui_scheme_builtin_id(index);
 	const struct installed *in = installed_at(index);
 	return in ? in->id : NULL;
 }
 
-const char *fw89_theme_scheme_name(unsigned index) {
+const char *fw89_color_scheme_name(unsigned index) {
 	if (fw89_theme_builtin(index)) {
 		const char *name = ui_scheme_builtin_name(index);
 		return strchr(name, '.') ? ui_tr(name) : name;
@@ -269,13 +270,13 @@ int fw89_theme_find(const char *id) {
 }
 
 int fw89_theme_info(unsigned index, struct fw89_theme_info *info) {
-	const char *id = fw89_theme_scheme_id(index);
+	const char *id = fw89_color_scheme_id(index);
 	if (!id)
 		return -ENOENT;
 	if (fw89_theme_builtin(index)) {
 		memset(info, 0, sizeof(*info));
 		snprintf(info->id, sizeof(info->id), "%s", id);
-		snprintf(info->name, sizeof(info->name), "%s", fw89_theme_scheme_name(index));
+		snprintf(info->name, sizeof(info->name), "%s", fw89_color_scheme_name(index));
 		info->modes = FW89_THEME_DARK | FW89_THEME_LIGHT;
 		return 0;
 	}
@@ -288,7 +289,7 @@ int fw89_theme_info(unsigned index, struct fw89_theme_info *info) {
 	return 0;
 }
 
-unsigned fw89_theme_selected(bool *light) {
+unsigned fw89_color_scheme_current(bool *light) {
 	ui_color_argb(0);
 	if (light)
 		*light = T.light;
@@ -351,8 +352,8 @@ static int keep(void) {
 	return ui_theme_store(variant);
 }
 
-int fw89_theme_apply(unsigned index, bool light) {
-	const char *id = fw89_theme_scheme_id(index);
+int fw89_color_scheme_apply(unsigned index, bool light) {
+	const char *id = fw89_color_scheme_id(index);
 	if (!id)
 		return -ENOENT;
 	int ret = show(id, light);
@@ -365,7 +366,7 @@ int fw89_theme_apply(unsigned index, bool light) {
 }
 
 int fw89_theme_reset(void) {
-	return fw89_theme_apply(0, false);
+	return fw89_color_scheme_apply(0, false);
 }
 
 void fw89_theme_cancel(void) {
@@ -397,7 +398,7 @@ static void trial_start(const char *before) {
 }
 
 int fw89_theme_trial(unsigned index, bool light) {
-	const char *id = fw89_theme_scheme_id(index);
+	const char *id = fw89_color_scheme_id(index);
 	char before[UI_THEME_VARIANT_MAX];
 	if (!id)
 		return -ENOENT;

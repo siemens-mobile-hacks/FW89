@@ -5,14 +5,14 @@
 static void close_pcm(void *arg) {
 	struct game *g = arg;
 	if (g->feed)
-		fw89_pcm_close(g->feed, true);
+		fw89_audio_stream_finish(g->feed);
 	g->feed = NULL;
 }
 
 static int open_pcm(void *arg, int rate, int channels) {
 	struct game *g = arg;
 	close_pcm(g);
-	if (rate <= 0 || fw89_pcm_open(rate, channels, &g->feed))
+	if (rate <= 0 || fw89_audio_stream_open(rate, channels, &g->feed))
 		return -1;
 	g->channels = channels;
 	g->rate = rate;
@@ -21,7 +21,7 @@ static int open_pcm(void *arg, int rate, int channels) {
 
 static int queued(void *arg) {
 	struct game *g = arg;
-	return g->feed ? (int)fw89_pcm_queued(g->feed) : 0;
+	return g->feed ? (int)fw89_audio_stream_queued_frames(g->feed) : 0;
 }
 
 static int room(void *arg) {
@@ -30,10 +30,10 @@ static int room(void *arg) {
 	 * reopens the stream and returns the number actually accepted. */
 	if (!g->feed)
 		return g->rate ? 4096 : 0;
-	int frames = (int)fw89_pcm_room(g->feed);
+	int frames = (int)fw89_audio_stream_writable_frames(g->feed);
 	/* Nano retries a full queue forever. On interruption let the next
 	 * write report the failure to the player. */
-	if (!frames && fw89_pcm_write(g->feed, NULL, 0) < 0)
+	if (!frames && fw89_audio_stream_write(g->feed, NULL, 0) < 0)
 		return 1;
 	return frames;
 }
@@ -42,7 +42,7 @@ static int write_pcm(void *arg, const nj_s2 *samples, int frames) {
 	struct game *g = arg;
 	if (frames < 0 || (!g->feed && open_pcm(g, g->rate, g->channels)))
 		return -1;
-	int written = fw89_pcm_write(g->feed, samples, frames);
+	int written = fw89_audio_stream_write(g->feed, samples, frames);
 	return written < 0 ? -1 : written;
 }
 
@@ -61,7 +61,7 @@ void nano_audio_tick(struct game *g, nj_u4 now) {
 		if (t.freq_hz && t.duration_ms && t.volume) {
 			unsigned hz = t.freq_hz > 16000 ? 16000 : t.freq_hz;
 			unsigned ms = t.duration_ms > 4095 ? 4095 : t.duration_ms;
-			fw89_audio_tone(hz, ms, 1 + t.volume * (FW89_VOLUME_MAX - 1) / 100);
+			fw89_audio_play_tone(hz, ms, 1 + t.volume * (FW89_VOLUME_MAX - 1) / 100);
 		}
 	}
 }
@@ -84,7 +84,7 @@ static int tones(void *arg, const nj_audio_tone *seq, int count) {
 void nano_audio_end(struct game *g) {
 	stop_tones(g);
 	if (g->feed) {
-		fw89_pcm_close(g->feed, false);
+		fw89_audio_stream_close(g->feed);
 		g->feed = NULL;
 	}
 }

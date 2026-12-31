@@ -1,4 +1,7 @@
 /* SPDX-License-Identifier: MIT */
+#include <fw89/system/app.h>
+#include <fw89/system/ui.h>
+#include <fw89/clock.h>
 #include "date.h"
 #include <fw89/timer.h>
 #include <fw89/ui.h>
@@ -26,8 +29,8 @@ static void row(fw89_screen *s, unsigned i, struct fw89_row *r) {
 	const char *values[] = {fw89_tr(c->shift ? "utility.date_shift" : "utility.date_difference"),
 	        c->from, c->shift ? c->offset : c->to, c->result};
 	r->label = fw89_tr(labels[i]);
-	r->sub = values[i];
-	r->tail = i == 3 ? FW89_TAIL_NONE : FW89_TAIL_NEXT;
+	r->second_line = values[i];
+	r->tail = i == 3 ? FW89_ROW_TAIL_NONE : FW89_ROW_TAIL_ARROW;
 }
 
 static void build(fw89_screen *s) {
@@ -42,9 +45,9 @@ static void build(fw89_screen *s) {
 		format_date(target, c->result, sizeof(c->result));
 	else
 		snprintf(c->result, sizeof(c->result), "%s", fw89_tr("utility.out_of_range"));
-	fw89_title(s, fw89_tr("date_calc.name"));
-	fw89_list(s, 4, FW89_ROW_DOUBLE, row, 0);
-	fw89_softkeys(s, NULL, FW89_ICON_CHECK, fw89_tr("ui.back"));
+	fw89_screen_set_title(s, fw89_tr("date_calc.name"));
+	fw89_screen_set_list(s, 4, FW89_ROW_DOUBLE, row, 0);
+	fw89_screen_set_softkeys(s, NULL, FW89_ICON_CHECK, fw89_tr("ui.back"));
 }
 
 static void mode(fw89_screen *s, int choice) {
@@ -55,9 +58,10 @@ static void mode(fw89_screen *s, int choice) {
 	fw89_screen_rebuild(s);
 }
 
-static bool edit(fw89_screen *s, const char *text, const char **why) {
+static bool edit(fw89_screen *s, const char *text, const char **why, void *context) {
+	(void)context;
 	struct calculator *c = fw89_app_data(fw89_screen_app(s));
-	unsigned field = (unsigned)(uintptr_t)fw89_screen_ctx(s);
+	unsigned field = (unsigned)(uintptr_t)fw89_screen_data(s);
 	if (field == 2 && c->shift) {
 		char *end;
 		long value = strtol(text, &end, 10);
@@ -88,17 +92,17 @@ static void activate(fw89_screen *s, unsigned i) {
 		fw89_sheet(s, fw89_tr("utility.mode"), choices, 2, c->shift, mode);
 	} else if (i < 3) {
 		bool offset = i == 2 && c->shift;
-		struct fw89_editor_def ed = {
+		struct fw89_editor_definition ed = {
 		        .title = fw89_tr(offset ? "utility.days_offset" : "utility.date_format"),
 		        .text = i == 1   ? c->from
 		                : offset ? c->offset
 		                         : c->to,
-		        .max = offset ? 7 : 10,
-		        .digits = true,
+		        .max_characters = offset ? 7 : 10,
+		        .start_with_digits = true,
 		        .done = edit};
 		fw89_editor_push(app, &ed, (void *)(uintptr_t)i);
 	} else
-		fw89_copy_text(c->result);
+		fw89_clipboard_set_text(c->result);
 }
 
 static void close_tool(fw89_screen *s) {
@@ -106,16 +110,16 @@ static void close_tool(fw89_screen *s) {
 	free(fw89_app_data(app));
 	fw89_app_set_data(app, NULL);
 }
-static const struct fw89_screen_def screen = {
-        .destroy = close_tool, .id = "date-calc", .build = build, .activate = activate};
+static const struct fw89_screen_definition screen = {
+        .destroy = close_tool, .id = "date-calc", .build = build, .row_chosen = activate};
 
 static int create(fw89_app *app) {
 	struct calculator *c = calloc(1, sizeof(*c));
 	if (!c)
 		return -ENOMEM;
-	struct fw89_datetime now;
-	fw89_now(&now);
-	c->first = c->last = pim_date(now.year, now.mon, now.mday);
+	struct fw89_date_time now;
+	fw89_clock_get(&now);
+	c->first = c->last = pim_date(now.year, now.month, now.day);
 	c->days = 1;
 	fw89_app_set_data(app, c);
 	if (fw89_screen_push(app, &screen, NULL))
@@ -125,7 +129,7 @@ static int create(fw89_app *app) {
 	return -ENOMEM;
 }
 
-const struct fw89_app_def fw89_app_date_calc = {.id = "date_calc",
+const struct fw89_app_definition fw89_app_date_calc = {.id = "date_calc",
         .name = "date_calc.name",
         .icon = FW89_ICON_CALENDAR_PLUS,
         .create = create};

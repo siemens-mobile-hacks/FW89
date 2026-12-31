@@ -71,6 +71,7 @@ set(FW89_UI_SOURCES
 	${FW89_UI_DIR}/sdk/target_file.c
 	${FW89_UI_DIR}/sdk/sounds.c
 	${FW89_UI_DIR}/sdk/alarm.c
+	${FW89_UI_DIR}/sdk/target_pick.c
 	${FW89_UI_DIR}/sdk/reminder.c
 	${FW89_UI_DIR}/sdk/missed.c
 	${FW89_UI_DIR}/sdk/stock_clock.c
@@ -113,6 +114,7 @@ set(FW89_UI_SOURCES
 	${FW89_UI_DIR}/sdk/folder_pick.c
 	${FW89_UI_DIR}/sdk/open_file.c
 	${FW89_UI_DIR}/sdk/sdk_ui.c
+	${FW89_UI_DIR}/sdk/work.c
 	${FW89_UI_DIR}/sdk/history.c
 	${FW89_UI_DIR}/sdk/update.c
 	${FW89_UI_DIR}/sdk/catalog.c
@@ -370,10 +372,10 @@ function(fw89_ui_apps_table file)
 		else()
 			set(sym fw89_app_${app})
 		endif()
-		string(APPEND text "extern const struct fw89_app_def ${sym};\n")
+		string(APPEND text "extern const struct fw89_app_definition ${sym};\n")
 		string(APPEND entries "\t&${sym},\n")
 	endforeach()
-	string(APPEND text "\nconst struct fw89_app_def *const fw89_app_table[] = {\n${entries}\tNULL,\n};\nUI_APP_TABLE_FITS;\n")
+	string(APPEND text "\nconst struct fw89_app_definition *const fw89_app_table[] = {\n${entries}\tNULL,\n};\nUI_APP_TABLE_FITS;\n")
 	file(CONFIGURE OUTPUT "${file}" CONTENT "${text}" @ONLY)
 endfunction()
 

@@ -1,4 +1,9 @@
 /* SPDX-License-Identifier: MIT */
+#include <fw89/system/app.h>
+#include <fw89/system/bus.h>
+#include <fw89/system/fs.h>
+#include <fw89/system/ui.h>
+#include <fw89/clock.h>
 #include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
@@ -24,15 +29,15 @@ enum {
 	INDICATOR,
 	STORAGE
 };
-static const struct fw89_setting options[] = {{FORMAT, FW89_SETTING_INT, "format", 0, 1, 0, NULL},
-        {QUALITY, FW89_SETTING_INT, "quality", 0, 2, 1, NULL},
-        {SIZE, FW89_SETTING_INT, "resolution", 0, 1, 0, NULL},
-        {AUDIO, FW89_SETTING_INT, "audio", 0, 3, 0, NULL},
-        {DELAY, FW89_SETTING_INT, "delay", 0, 3, 1, NULL},
-        {KEYS, FW89_SETTING_INT, "keys", 0, 1, 0, NULL},
-        {INDICATOR, FW89_SETTING_INT, "indicator", 0, 2, 0, NULL},
-        {STORAGE, FW89_SETTING_INT, "storage", 0, 2, 0, NULL}};
-static const struct fw89_settings_def settings = {"screenrec", 1, options, COUNT(options)};
+static const struct fw89_setting options[] = {{FORMAT, FW89_SETTING_INT, "format", 0, 1, 0, 0, NULL},
+        {QUALITY, FW89_SETTING_INT, "quality", 0, 2, 1, 0, NULL},
+        {SIZE, FW89_SETTING_INT, "resolution", 0, 1, 0, 0, NULL},
+        {AUDIO, FW89_SETTING_INT, "audio", 0, 3, 0, 0, NULL},
+        {DELAY, FW89_SETTING_INT, "delay", 0, 3, 1, 0, NULL},
+        {KEYS, FW89_SETTING_INT, "keys", 0, 1, 0, 0, NULL},
+        {INDICATOR, FW89_SETTING_INT, "indicator", 0, 2, 0, 0, NULL},
+        {STORAGE, FW89_SETTING_INT, "storage", 0, 2, 0, 0, NULL}};
+static const struct fw89_settings_definition settings = {"screenrec", 1, options, COUNT(options)};
 static const char *const names[] = {"screenrec.start", "screenrec.clips", "screenrec.format",
         "screenrec.quality", "screenrec.resolution", "screenrec.audio", "screenrec.delay",
         "screenrec.keys", "screenrec.indicator", "screenrec.storage"};
@@ -53,7 +58,7 @@ struct clip {
 static struct {
 	fw89_app *app;
 	fw89_screen *main, *clips;
-	fw89_timer *tick;
+	int tick;
 	fw89_settings *prefs;
 	unsigned choice, second;
 	bool card, paused;
@@ -67,7 +72,10 @@ static struct {
 	unsigned focus; /* the clip to focus at the next build, from 1 */
 } g;
 static unsigned pref(unsigned id) {
-	return (unsigned)(g.prefs ? fw89_settings_get_int(g.prefs, id) : options[id - 1].def);
+	int32_t value = options[id - 1].default_value;
+	if (g.prefs)
+		fw89_settings_get_int(g.prefs, id, &value);
+	return (unsigned)value;
 }
 static const char *value(unsigned id, unsigned index) {
 	const char *v = values[id][index];
@@ -76,17 +84,17 @@ static const char *value(unsigned id, unsigned index) {
 static void clips_again(void);
 static uint64_t available(void) {
 	uint64_t n, total;
-	return fw89_fs_space(g.card ? FW89_DIR_CARD : FW89_DIR_DATA, &n, &total, NULL) ? n : 0;
+	return fw89_fs_space(g.card ? FW89_FOLDER_CARD : FW89_FOLDER_PHONE, &n, &total, NULL) ? n : 0;
 }
 static void refresh(void) {
-	fw89_app_keep_running(g.app, g.tick != NULL);
-	fw89_app_set_label(
+	fw89_app_set_keep_running(g.app, g.tick > 0);
+	fw89_app_set_switcher_name(
 	        g.app, g.tick ? fw89_tr(g.paused ? "recorder.paused" : "recorder.recording") : NULL);
 	if (g.main)
 		fw89_screen_rebuild(g.main);
 }
 static void not_started(int err) {
-	fw89_error(fw89_tr(err == -ENOSPC     ? "recorder.no_space"
+	fw89_error_show(fw89_tr(err == -ENOSPC     ? "recorder.no_space"
 	                   : err == -EBUSY    ? "recorder.busy"
 	                   : err == -EALREADY ? "screenrec.camera"
 	                   : err == -ENOENT   ? "screenrec.no_card"
@@ -98,7 +106,7 @@ static void not_started(int err) {
 static void finish(int err, bool closing) {
 	if (!closing)
 		fw89_timer_stop(g.tick);
-	g.tick = NULL;
+	g.tick = 0;
 	if (g.fd >= 0) {
 		int end = fw89_screenrec_stop(&g.stats);
 		fw89_screenrec_hide();
@@ -117,13 +125,13 @@ static void finish(int err, bool closing) {
 			fw89_media_rescan();
 		if (!closing) {
 			if (err == -ENODEV)
-				fw89_error(fw89_tr("recorder.removed"));
+				fw89_error_show(fw89_tr("recorder.removed"));
 			else if (err == -ENOSPC)
-				fw89_error(fw89_tr("recorder.full"));
+				fw89_error_show(fw89_tr("recorder.full"));
 			else if ((err && err != -EINTR) || !g.stats.pictures)
-				fw89_error(fw89_tr("screenrec.failed"));
+				fw89_error_show(fw89_tr("screenrec.failed"));
 			else
-				fw89_toast(fw89_tr("screenrec.saved"), FW89_ICON_CHECK);
+				fw89_toast_show(fw89_tr("screenrec.saved"), FW89_ICON_CHECK);
 		}
 	} else if (err && !closing) {
 		not_started(err);
@@ -155,12 +163,12 @@ static int begin(void) {
 	int bad = check();
 	if (bad)
 		return bad;
-	const char *videos = g.card ? FW89_DIR_CARD "/Videos" : FW89_DIR_DATA "/Videos";
-	const char *folder = g.card ? FW89_DIR_CARD CLIP_DIR : FW89_DIR_DATA CLIP_DIR;
+	const char *videos = g.card ? FW89_FOLDER_CARD "/Videos" : FW89_FOLDER_PHONE "/Videos";
+	const char *folder = g.card ? FW89_FOLDER_CARD CLIP_DIR : FW89_FOLDER_PHONE CLIP_DIR;
 	if ((mkdir(videos, 0777) && errno != EEXIST) || (mkdir(folder, 0777) && errno != EEXIST))
 		return -errno;
-	struct fw89_screenrec_config cfg = {.width = (unsigned)fw89_ui_size(FW89_SIZE_SCREEN_W),
-	        .height = (unsigned)fw89_ui_size(FW89_SIZE_SCREEN_H),
+	struct fw89_screenrec_config cfg = {.width = (unsigned)fw89_theme_size(FW89_SIZE_SCREEN_W),
+	        .height = (unsigned)fw89_theme_size(FW89_SIZE_SCREEN_H),
 	        .quality = pref(QUALITY),
 	        .audio = pref(AUDIO),
 	        .avi = pref(FORMAT),
@@ -197,14 +205,14 @@ static void tick(void *ctx) {
 		return;
 	}
 	if (g.fd < 0) {
-		int32_t left = (int32_t)(g.due - fw89_ms());
+		int32_t left = (int32_t)(g.due - fw89_uptime_ms());
 		if (left > 0) {
 			unsigned n = ((unsigned)left + 999) / 1000;
 			if (g.second != n) {
 				g.second = n;
 				char msg[80];
 				snprintf(msg, sizeof(msg), "%s %u", fw89_tr("screenrec.waiting"), n);
-				fw89_toast(msg, FW89_ICON_CLOCK);
+				fw89_toast_show(msg, FW89_ICON_CLOCK);
 			}
 			return;
 		}
@@ -230,13 +238,13 @@ static void tick(void *ctx) {
 			finish(-ENOSPC, false);
 			return;
 		}
-		fw89_list_refresh(g.main);
+		fw89_list_refresh_visible_rows(g.main);
 	}
 }
 static void start(bool quick) {
-	struct fw89_call c;
-	if (!fw89_call_get(&c) && c.state != FW89_CALL_NONE && c.state != FW89_CALL_ENDED) {
-		fw89_error(fw89_tr("recorder.busy"));
+	struct fw89_call_status c;
+	if (!fw89_call_get_status(&c) && c.state != FW89_CALL_NONE && c.state != FW89_CALL_ENDED) {
+		fw89_error_show(fw89_tr("recorder.busy"));
 		return;
 	}
 	int err = check();
@@ -245,10 +253,10 @@ static void start(bool quick) {
 		return;
 	}
 	g.second = 0;
-	g.due = fw89_ms() + (quick ? 0 : delays[pref(DELAY)] * 1000);
-	g.tick = fw89_timer_start(g.app, 70, true, tick, NULL);
-	if (!g.tick) {
-		fw89_error(fw89_tr("ui.no_memory"));
+	g.due = fw89_uptime_ms() + (quick ? 0 : delays[pref(DELAY)] * 1000);
+	g.tick = fw89_timer_start_repeating(g.app, 70, tick, NULL);
+	if (g.tick <= 0) {
+		fw89_error_show(fw89_tr("ui.no_memory"));
 		return;
 	}
 	refresh();
@@ -266,12 +274,12 @@ static void pause_toggle(void) {
 }
 static void on_event(const struct fw89_event *ev, void *ctx) {
 	(void)ctx;
-	if (!g.tick)
+	if (g.tick <= 0)
 		return;
-	if (ev->type == FW89_EV_CALL) {
-		if (ev->u.call.state != FW89_CALL_NONE && ev->u.call.state != FW89_CALL_ENDED)
+	if (ev->type == FW89_EVENT_CALL) {
+		if (ev->data.call.state != FW89_CALL_NONE && ev->data.call.state != FW89_CALL_ENDED)
 			finish(g.fd < 0 ? -EBUSY : -EINTR, false);
-	} else if (g.fd >= 0 && g.card && ev->u.card.state != FW89_CARD_MOUNTED)
+	} else if (g.fd >= 0 && g.card && ev->data.card.state != FW89_CARD_MOUNTED)
 		finish(-ENODEV, false);
 }
 static void clear_clips(fw89_screen *s) {
@@ -293,12 +301,12 @@ static void scan(const char *folder) {
 		return;
 	struct dirent *e;
 	while ((e = readdir(dir))) {
-		const char *ext = fw89_path_ext(e->d_name);
+		const char *ext = fw89_path_extension(e->d_name);
 		if (strcasecmp(ext, "mp4") && strcasecmp(ext, "avi"))
 			continue;
 		char path[512];
 		struct stat st;
-		if (fw89_path_join(path, sizeof(path), folder, e->d_name) || stat(path, &st) ||
+		if (fw89_path_join(folder, e->d_name, path, sizeof(path)) || stat(path, &st) ||
 		        !S_ISREG(st.st_mode))
 			continue;
 		struct clip *items = realloc(g.items, (g.n + 1) * sizeof(*items));
@@ -317,34 +325,34 @@ static void clip_row(fw89_screen *s, unsigned i, struct fw89_row *r) {
 	static char sub[96];
 	char date[48], size[32];
 	struct clip *c = &g.items[i];
-	fw89_format_when(date, sizeof(date), (uint32_t)c->when, true);
+	fw89_format_date_time((uint32_t)c->when, date, sizeof(date));
 	fw89_format_size(size, sizeof(size), c->bytes);
 	snprintf(sub, sizeof(sub), "%s  %s", date, size);
-	r->label = fw89_path_name(c->path);
-	r->sub = sub;
+	r->label = fw89_path_file_name(c->path);
+	r->second_line = sub;
 	r->icon = FW89_ICON_FILM_STRIP;
-	r->flags = FW89_ROW_DATA;
+	r->label_scrolls = true;
 }
 static void clips_build(fw89_screen *s) {
-	fw89_title(s, fw89_tr("screenrec.clips"));
+	fw89_screen_set_title(s, fw89_tr("screenrec.clips"));
 	if (g.n) {
-		fw89_list(s, g.n, FW89_ROW_DOUBLE, clip_row, 0);
+		fw89_screen_set_list(s, g.n, FW89_ROW_DOUBLE, clip_row, 0);
 		if (g.focus)
-			fw89_list_follow(s, g.focus - 1);
+			fw89_list_keep_focus_on_row(s, g.focus - 1);
 	} else {
-		fw89_empty(s, FW89_ICON_FILM_STRIP, fw89_tr("screenrec.empty"), NULL);
+		fw89_screen_set_empty_message(s, FW89_ICON_FILM_STRIP, fw89_tr("screenrec.empty"), NULL);
 	}
-	fw89_softkeys(s, g.n ? fw89_tr("ui.options") : NULL, g.n ? FW89_ICON_PLAY : FW89_ICON_NONE,
+	fw89_screen_set_softkeys(s, g.n ? fw89_tr("ui.options") : NULL, g.n ? FW89_ICON_PLAY : FW89_ICON_NONE,
 	        fw89_tr("ui.back"));
 	g.focus = 0;
 }
 static void play(fw89_screen *s, unsigned i) {
 	(void)s;
-	if (i < g.n && fw89_open_file(g.items[i].path))
-		fw89_error(fw89_tr("files.err_io"));
+	if (i < g.n && fw89_file_open_in_app(g.items[i].path))
+		fw89_error_show(fw89_tr("files.err_io"));
 }
 static void clip_option(fw89_screen *s, int i) {
-	unsigned at = fw89_list_focus(s);
+	unsigned at = fw89_list_focused_row(s);
 	if (at >= g.n)
 		return;
 	if (i == 0)
@@ -353,20 +361,20 @@ static void clip_option(fw89_screen *s, int i) {
 		fw89_app_start("files", g.items[at].path);
 }
 static bool clips_key(fw89_screen *s, const struct fw89_key *k) {
-	if (!g.n || k->role != FW89_ROLE_SOFT_LEFT || k->type != FW89_KEY_PRESS)
+	if (!g.n || k->role != FW89_KEY_ROLE_SOFT_LEFT || k->type != FW89_KEY_PRESS)
 		return false;
 	const char *items[] = {fw89_tr("screenrec.play"), fw89_tr("screenrec.manage")};
 	fw89_sheet(s, fw89_tr("ui.options"), items, 2, 0, clip_option);
 	return true;
 }
-static const struct fw89_screen_def clips_def = {.id = "screenclips",
+static const struct fw89_screen_definition clips_def = {.id = "screenclips",
         .build = clips_build,
         .key = clips_key,
-        .activate = play,
+        .row_chosen = play,
         .destroy = clear_clips};
 static void load(void) {
-	scan(FW89_DIR_CARD CLIP_DIR);
-	scan(FW89_DIR_DATA CLIP_DIR);
+	scan(FW89_FOLDER_CARD CLIP_DIR);
+	scan(FW89_FOLDER_PHONE CLIP_DIR);
 	if (g.n > 1)
 		qsort(g.items, g.n, sizeof(*g.items), compare);
 }
@@ -376,7 +384,7 @@ static void clips_again(void) {
 	if (!s)
 		return;
 	/* Not built since the last time: the list's own focus is still the old one's. */
-	unsigned at = g.focus ? g.focus - 1 : fw89_list_focus(s);
+	unsigned at = g.focus ? g.focus - 1 : fw89_list_focused_row(s);
 	char *path = NULL;
 	if (at < g.n) {
 		path = g.items[at].path;
@@ -393,12 +401,12 @@ static void clips_again(void) {
 static void row(fw89_screen *s, unsigned i, struct fw89_row *r) {
 	(void)s;
 	static char text[32];
-	if (!g.tick) {
+	if (g.tick <= 0) {
 		r->label = fw89_tr(names[i]);
 		if (i < 2)
 			r->icon = i ? FW89_ICON_FILM_STRIP : FW89_ICON_CIRCLE | FW89_ICON_FILL;
 		else {
-			r->tail = FW89_TAIL_VALUE;
+			r->tail = FW89_ROW_TAIL_VALUE;
 			r->value = value(i - 1, pref(i - 1));
 		}
 		return;
@@ -412,7 +420,7 @@ static void row(fw89_screen *s, unsigned i, struct fw89_row *r) {
 		r->icon = g.paused ? FW89_ICON_PLAY : FW89_ICON_PAUSE;
 		return;
 	}
-	r->tail = FW89_TAIL_VALUE;
+	r->tail = FW89_ROW_TAIL_VALUE;
 	r->label = fw89_tr(i == 2   ? "screenrec.duration"
 	                   : i == 3 ? "screenrec.size"
 	                            : "screenrec.free");
@@ -424,14 +432,14 @@ static void row(fw89_screen *s, unsigned i, struct fw89_row *r) {
 	r->value = text;
 }
 static void choose(fw89_screen *s, int index) {
-	if (index < 0 || g.tick)
+	if (index < 0 || g.tick > 0)
 		return;
 	if (!g.prefs || fw89_settings_set_int(g.prefs, (uint16_t)g.choice, index))
-		fw89_error(fw89_tr("files.err_io"));
-	fw89_list_refresh(s);
+		fw89_error_show(fw89_tr("files.err_io"));
+	fw89_list_refresh_visible_rows(s);
 }
 static void activate(fw89_screen *s, unsigned i) {
-	if (g.tick) {
+	if (g.tick > 0) {
 		if (!i)
 			finish(0, false);
 		else if (i == 1)
@@ -454,20 +462,20 @@ static void activate(fw89_screen *s, unsigned i) {
 	}
 }
 static void build(fw89_screen *s) {
-	fw89_title(s, fw89_tr("screenrec.name"));
-	fw89_list(s, g.tick ? (g.fd < 0 ? 1 : 5) : COUNT(names), FW89_ROW_SINGLE, row, 0);
-	fw89_softkeys(s, NULL, FW89_ICON_CHECK, fw89_tr("ui.back"));
+	fw89_screen_set_title(s, fw89_tr("screenrec.name"));
+	fw89_screen_set_list(s, g.tick ? (g.fd < 0 ? 1 : 5) : COUNT(names), FW89_ROW_SINGLE, row, 0);
+	fw89_screen_set_softkeys(s, NULL, FW89_ICON_CHECK, fw89_tr("ui.back"));
 }
-static const struct fw89_screen_def main_def = {
-        .id = "screenrec", .build = build, .activate = activate};
+static const struct fw89_screen_definition main_def = {
+        .id = "screenrec", .build = build, .row_chosen = activate};
 static int create(fw89_app *app) {
 	g.app = app;
 	g.fd = -1;
-	g.prefs = fw89_settings_open(&settings);
+	fw89_settings_open(&settings, &g.prefs);
 	g.main = fw89_screen_push(app, &main_def, NULL);
 	if (!g.main)
 		return -ENOMEM;
-	fw89_subscribe(app, FW89_EV_MASK(FW89_EV_CARD) | FW89_EV_MASK(FW89_EV_CALL), on_event, NULL);
+	fw89_event_subscribe(app, FW89_EVENT_CARD | FW89_EVENT_CALL, on_event, NULL);
 	return 0;
 }
 static void resume(fw89_app *app) {
@@ -481,7 +489,7 @@ static void shortcut(fw89_app *app, const char *arg) {
 	if (!strcmp(arg, "pause"))
 		pause_toggle();
 	else if (!strcmp(arg, "toggle")) {
-		if (g.tick)
+		if (g.tick > 0)
 			finish(0, false);
 		else
 			start(true);
@@ -489,12 +497,12 @@ static void shortcut(fw89_app *app, const char *arg) {
 }
 static void destroy(fw89_app *app) {
 	(void)app;
-	if (g.tick)
+	if (g.tick > 0)
 		finish(0, true);
 	fw89_settings_close(g.prefs);
 	memset(&g, 0, sizeof(g));
 }
-const struct fw89_app_def fw89_app_screenrec = {.id = "screenrec",
+const struct fw89_app_definition fw89_app_screenrec = {.id = "screenrec",
         .name = "screenrec.name",
         .icon = FW89_ICON_FILM_STRIP,
         .create = create,

@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: MIT */
 /* PDF Viewer keeps the current page on a failed turn and closes stale page dialogs. */
+#include <fw89/system/ui.h>
 #include "sdk_stand_in_edit.h"
 #include "../../../apps/pdfviewer/pdfviewer.c"
 
@@ -11,7 +12,7 @@ static struct pdf doc;
 static int open_error;
 
 struct pdf_job *pdf_job_start(const char *path, struct pdf *pdf, unsigned page,
-        const struct fw89_picture_opts *box, int *err) {
+        const struct fw89_picture_options *box, int *err) {
 	(void)path;
 	(void)pdf;
 	(void)page;
@@ -39,11 +40,11 @@ unsigned pdf_pages(const struct pdf *pdf) {
 void pdf_close(struct pdf *pdf) {
 	(void)pdf;
 }
-int fw89_ui_size(int size) {
+int fw89_theme_size(enum fw89_size size) {
 	(void)size;
 	return 100;
 }
-void fw89_title_pill(fw89_screen *s, const char *pill) {
+void fw89_screen_set_title_badge(fw89_screen *s, const char *pill) {
 	(void)s;
 	(void)pill;
 }
@@ -51,18 +52,18 @@ void fw89_textview(fw89_screen *s, const char *text) {
 	(void)s;
 	(void)text;
 }
-fw89_el fw89_panel(fw89_screen *s, int gap) {
+fw89_element fw89_screen_set_panel(fw89_screen *s, enum fw89_gap gap) {
 	(void)s;
 	(void)gap;
-	return (fw89_el){0};
+	return (fw89_element){0};
 }
-fw89_el fw89_el_box(fw89_screen *s, fw89_el parent, unsigned flags, int gap) {
+fw89_element fw89_panel_add_box(fw89_screen *s, fw89_element parent, uint32_t flags, enum fw89_gap gap) {
 	(void)s;
 	(void)flags;
 	(void)gap;
 	return parent;
 }
-fw89_el fw89_el_image(fw89_screen *s, fw89_el parent, unsigned flags, const uint16_t *px, int w,
+fw89_element fw89_panel_add_image(fw89_screen *s, fw89_element parent, uint32_t flags, const uint16_t *px, int w,
         int h, int stride) {
 	(void)s;
 	(void)flags;
@@ -81,8 +82,8 @@ static void finish(void) {
 }
 
 int main(void) {
-	const struct fw89_app_def *app = &fw89_app_pdfviewer;
-	CHECK(app->menu_hidden && !strcmp(app->id, "pdfviewer"));
+	const struct fw89_app_definition *app = &fw89_app_pdfviewer;
+	CHECK(app->hidden_in_menu && !strcmp(app->id, "pdfviewer"));
 	CHECK(app->create(&the_app) == 0);
 	d = the_app.data;
 	fw89_screen *first = the_app.top;
@@ -110,7 +111,7 @@ int main(void) {
 	finish();
 
 	/* A page job that can't start: the page shown and the keys stay. */
-	const struct fw89_key right = {.type = FW89_KEY_PRESS, .role = FW89_ROLE_RIGHT};
+	const struct fw89_key right = {.type = FW89_KEY_PRESS, .role = FW89_KEY_ROLE_RIGHT};
 	no_thread = true;
 	CHECK(key(first, &right) && !d->job && !d->err && d->pdf && d->page == 0);
 	no_thread = false;

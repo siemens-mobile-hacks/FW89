@@ -5,8 +5,8 @@
 
 #include <fw89/package.h>
 
-FW89_CONSOLE("relocs", "1.0");
-FW89_STACK(8192);
+FW89_CONSOLE_PROGRAM("relocs", "1.0");
+FW89_STACK_SIZE(8192);
 
 extern int core_add(int a, int b); /* Thumb in the core */
 extern int core_mul(int a, int b); /* ARM in the core */

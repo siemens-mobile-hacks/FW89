@@ -19,13 +19,13 @@ int ui_package_command(fw89_app *app, int argc, char *argv[]) {
 }
 
 #define STUB(app_id, icon_, status_, hidden, cmd)                                                 \
-	const struct fw89_app_def fw89_pkg_##app_id = {.id = #app_id,                                \
+	const struct fw89_app_definition fw89_pkg_##app_id = {.id = #app_id,                                \
 	        .name = #app_id ".name",                                                           \
-	        .status = status_,                                                                 \
+	        .status_line = status_,                                                                 \
 	        .icon = icon_,                                                                     \
 	        .create = ui_package_create,                                                       \
-	        .menu_hidden = hidden,                                                             \
-	        .command = cmd}
+	        .hidden_in_menu = hidden,                                                             \
+	        .console_command = cmd}
 
 STUB(music, FW89_ICON_MUSIC_NOTES, "music.status", false, NULL);
 STUB(agave, FW89_ICON_GLOBE, "agave.status", false, NULL);

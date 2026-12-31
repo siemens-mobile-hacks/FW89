@@ -39,9 +39,9 @@ struct music {
 	fw89_screen *sender_s, *eq_s;
 	fw89_screen *front; /* the screen built last, while it is in front */
 	uint8_t front_kind; /* enum music_kind */
-	struct fw89_now now;
+	struct fw89_media_now_playing now;
 	struct fw89_playback play;
-	struct fw89_song song; /* now.song's */
+	struct fw89_media_song song; /* now.song's */
 	bool have_song;
 	/* The song changed: play still describes audiod's track old_track, the one before. */
 	bool switching;
@@ -49,7 +49,7 @@ struct music {
 	/* audiod went on to a new track (gapless) before mediad announced its song. */
 	bool track_ahead;
 	/* Now playing's elements, valid while it is in front, and what they were built for. */
-	fw89_el el_pos, el_bar, el_dur, el_of, el_fmt, el_title, el_artist, el_album, el_img;
+	fw89_element el_pos, el_bar, el_dur, el_of, el_fmt, el_title, el_artist, el_album, el_img;
 	int built_edge; /* the cover's edge, 0 for the placeholder */
 	uint8_t built_shuffle, built_repeat;
 	uint32_t cover_key;
@@ -64,7 +64,7 @@ struct music {
 	bool scrubbing;
 	uint32_t scrub_ms, scrub_track;
 	struct music_view *views; /* the open lists' */
-	struct fw89_sender sender;
+	struct fw89_bluetooth_source sender;
 	bool connected; /* sender is one, and its screen the app's first */
 	bool seeking;   /* it was asked to */
 };
@@ -75,7 +75,7 @@ struct music_view {
 	uint32_t parent; /* FW89_MEDIA_NONE too while the library doesn't have it */
 	char *key;       /* the parent's name or path: a new library numbers everything again */
 	struct music_view *next;
-	char title[FW89_MEDIA_TEXT];
+	char title[FW89_MEDIA_TEXT_SIZE];
 };
 
 struct music *music_of(fw89_screen *s);
@@ -84,7 +84,7 @@ void music_built(fw89_screen *s, int kind);
 void music_screen_gone(fw89_screen *s);
 
 /* Screens of the library (library.c). */
-extern const struct fw89_screen_def music_library_def, music_groups_def, music_songs_def,
+extern const struct fw89_screen_definition music_library_def, music_groups_def, music_songs_def,
         music_queue_def, music_info_def;
 /* Pushes a list of a view (groups or songs) with its title on the library's screens. */
 void music_push_view(fw89_app *app, int view, uint32_t parent, const char *title);
@@ -103,7 +103,7 @@ unsigned music_song_items(const char **items);
 void music_song_act(fw89_screen *s, uint32_t song, int i);
 
 /* Between the library's screens and what lies on them (music.c). */
-void music_push_library(fw89_app *app, const struct fw89_screen_def *def, void *ctx);
+void music_push_library(fw89_app *app, const struct fw89_screen_definition *def, void *ctx);
 void music_show_library(fw89_app *app);
 void music_show_now(fw89_app *app);
 /* What a request that starts a song returned: true when it did. Says so when the sound is in use. */

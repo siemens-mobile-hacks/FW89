@@ -3,22 +3,24 @@
  * The prose editor and the terminal's line for test/ui/editor.walk: "ui editor STEP". Texts in the
  * walk have _ for a space.
  */
+#include <fw89/system/ui.h>
+#include <fw89/system/settings.h>
 #include <stdio.h>
 #include <string.h>
 
 #include <fw89/fw89.h>
 #include <fw89/settings.h>
-#include <fw89/t9.h>
+#include <fw89/system/t9.h>
 
 #include "ui/core.h"
 #include "ui/t9.h"
 
 static void blank_build(fw89_screen *s) {
-	fw89_title(s, "Editor");
+	fw89_screen_set_title(s, "Editor");
 }
 
 static void line_build(fw89_screen *s) {
-	fw89_terminal(s, &(struct fw89_term_def){.prompt = "> "});
+	fw89_screen_set_terminal(s, &(struct fw89_terminal_definition){.prompt = "> "});
 }
 
 static bool uncover(fw89_screen *s, const struct fw89_key *k) {
@@ -32,7 +34,7 @@ static int text_is(const char *want) {
 	const char *text = line;
 	unsigned cursor;
 	if (ui_front()->term)
-		fw89_term_line(ui_front(), line, sizeof(line), &cursor);
+		fw89_terminal_get_input(ui_front(), &cursor, line, sizeof(line));
 	else if (ui_editor_mt(ui_front()))
 		text = ui_editor_mt(ui_front())->text;
 	if (!strcmp(text, want))
@@ -43,7 +45,7 @@ static int text_is(const char *want) {
 
 static bool learned(const char *word) {
 	char known[FW89_T9_BYTES];
-	for (unsigned i = 0; fw89_t9_word(i, known, sizeof(known)); i++)
+	for (unsigned i = 0; fw89_t9_dictionary_get_word(i, known, sizeof(known)); i++)
 		if (!strcmp(known, word))
 			return true;
 	return false;
@@ -124,19 +126,20 @@ static int next_is(const char *want) {
 }
 
 static fw89_screen *field(fw89_app *app, const char *kind, const char *text) {
-	struct fw89_editor_def def = {.title = "Text", .text = text, .max = 100};
+	struct fw89_editor_definition def = {.title = "Text", .text = text, .max_characters = 100};
 	if (!strcmp(kind, "secret"))
 		return fw89_secret_push(app, &def, NULL);
 	if (!strcmp(kind, "number"))
 		return fw89_number_push(app, &def, NULL);
-	def.fat_name = !strcmp(kind, "name");
-	def.digits = !strcmp(kind, "digits");
+	if (!strcmp(kind, "name"))
+		def.kind = FW89_EDITOR_FILE_NAME;
+	def.start_with_digits = !strcmp(kind, "digits");
 	return fw89_editor_push(app, &def, NULL);
 }
 
 static int command(fw89_app *app, int argc, char *argv[]) {
-	static const struct fw89_screen_def line = {.id = "line", .build = line_build};
-	static const struct fw89_screen_def cover = {
+	static const struct fw89_screen_definition line = {.id = "line", .build = line_build};
+	static const struct fw89_screen_definition cover = {
 	        .id = "cover", .build = blank_build, .key = uncover};
 	const char *step = argv[0];
 	char arg[128];
@@ -145,13 +148,13 @@ static int command(fw89_app *app, int argc, char *argv[]) {
 		if (*p == '_')
 			*p = ' ';
 	if (!strcmp(step, "open")) {
-		struct fw89_editor_def def = {.title = "Text", .text = arg, .max = 100};
-		fw89_sys_set(FW89_SYS_T9, 1);
+		struct fw89_editor_definition def = {.title = "Text", .text = arg, .max_characters = 100};
+		fw89_system_setting_set(FW89_SYSTEM_SETTING_T9, 1);
 		return fw89_prose_push(app, &def, NULL) ? 0 : -1;
 	}
 	if (!strcmp(step, "prose")) { /* with multi-tap until a T9 mode is chosen */
-		struct fw89_editor_def def = {.title = "Text", .text = arg, .max = 100};
-		fw89_sys_set(FW89_SYS_T9, 0);
+		struct fw89_editor_definition def = {.title = "Text", .text = arg, .max_characters = 100};
+		fw89_system_setting_set(FW89_SYSTEM_SETTING_T9, 0);
 		return fw89_prose_push(app, &def, NULL) ? 0 : -1;
 	}
 	if (!strcmp(step, "field"))
@@ -181,7 +184,7 @@ static int command(fw89_app *app, int argc, char *argv[]) {
 	if (!strcmp(step, "front"))
 		return fw89_app_start("editor", NULL);
 	if (!strcmp(step, "learn"))
-		return fw89_sys_set(FW89_SYS_T9_LEARN, arg[0] == '1');
+		return fw89_system_setting_set(FW89_SYSTEM_SETTING_T9_LEARNING, arg[0] == '1');
 	if (!strcmp(step, "text"))
 		return text_is(arg);
 	if (!strcmp(step, "learned"))
@@ -196,9 +199,9 @@ static int command(fw89_app *app, int argc, char *argv[]) {
 }
 
 static int create(fw89_app *app) {
-	static const struct fw89_screen_def def = {.id = "main", .build = blank_build};
+	static const struct fw89_screen_definition def = {.id = "main", .build = blank_build};
 	return fw89_screen_push(app, &def, NULL) ? 0 : -1;
 }
 
-const struct fw89_app_def fw89_app_editor = {
-        .id = "editor", .name = "about.name", .create = create, .command = command};
+const struct fw89_app_definition fw89_app_editor = {
+        .id = "editor", .name = "about.name", .create = create, .console_command = command};

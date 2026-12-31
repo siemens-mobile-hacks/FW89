@@ -9,27 +9,27 @@
 #define editor_done calculator_editor_done /* the stand-in has one too */
 #include "calculator.c"
 
-int fw89_ui_size(int size) {
+int fw89_theme_size(enum fw89_size size) {
 	(void)size;
 	return 240;
 }
-void fw89_title_pill(fw89_screen *s, const char *pill) {
+void fw89_screen_set_title_badge(fw89_screen *s, const char *pill) {
 	(void)s, (void)pill;
 }
-fw89_el fw89_panel(fw89_screen *s, int gap) {
+fw89_element fw89_screen_set_panel(fw89_screen *s, enum fw89_gap gap) {
 	(void)s, (void)gap;
 	return 0;
 }
-fw89_el fw89_el_box(fw89_screen *s, fw89_el parent, unsigned flags, int gap) {
+fw89_element fw89_panel_add_box(fw89_screen *s, fw89_element parent, uint32_t flags, enum fw89_gap gap) {
 	(void)s, (void)parent, (void)flags, (void)gap;
 	return 0;
 }
-fw89_el fw89_el_text(
-        fw89_screen *s, fw89_el parent, unsigned flags, int style, int color, const char *text) {
+fw89_element fw89_panel_add_text(
+        fw89_screen *s, fw89_element parent, uint32_t flags, enum fw89_text_style style, enum fw89_color color, const char *text) {
 	(void)s, (void)parent, (void)flags, (void)style, (void)color, (void)text;
 	return 0;
 }
-int fw89_copy_text(const char *text) {
+int fw89_clipboard_set_text(const char *text) {
 	(void)text;
 	return 0;
 }

@@ -4,56 +4,67 @@
  *
  * The versions of the SDK's shared structures a module is built with, for its manifest
  * (fw89/package.h, fw89/version.h), and a hash of each one's text at that version:
- *   fw89_alarm 1 003e7f16bae5
- *   fw89_alarm_options 1 79050966d221
- *   fw89_app_def 1 e54e9bf20dc5
- *   fw89_screen_def 1 13a256b7ec37
- *   fw89_playback 1 f29b281e436f
- *   fw89_bt_device 1 86e6d3381726
- *   fw89_bluetooth_status 1 b5cb9d4ae5a8
- *   fw89_bluetooth_details 3 f2fb77810778
- *   fw89_sender 1 41e9e318131c
- *   fw89_status 1 87b16b43416a
- *   fw89_call 1 23d2795ccb44
- *   fw89_event 2 36084841293d
- *   fw89_sim_lock 1 3a5540f7988a
- *   fw89_transmit 1 7fe8b9828ab2
- *   fw89_surface 1 ab2ab4476547
- *   fw89_neigh 1 80993b28f416
- *   fw89_cell 1 7bb05c72b5ce
- *   fw89_contact 1 7baafcb1f121
- *   fw89_birthday 1 94bf069f3deb
+ *   fw89_alarm 1 adff6a5d354f
+ *   fw89_alarm_options 1 dc03be55798c
+ *   fw89_next_alarm 1 11fe1e9af433
+ *   fw89_app_definition 1 f5b348cf7d73
+ *   fw89_archive_entry 1 8016ff6f66da
+ *   fw89_archive_extract_options 1 c88dd85919da
+ *   fw89_playback 1 b57f58bbeaae
+ *   fw89_bluetooth_status 1 8f4e5c3f7db3
+ *   fw89_bluetooth_source 1 bfc4cd33f42b
+ *   fw89_bluetooth_connection 1 89bc1bf4eaf4
+ *   fw89_bluetooth_device 1 fee980b30621
+ *   fw89_bluetooth_paired_device 1 fac15ca895ed
+ *   fw89_call_status 1 18344f3ee045
+ *   fw89_surface 1 828f43b796af
+ *   fw89_cell_neighbor 1 3378c5421ea1
+ *   fw89_cell 1 cbb2e56ef8c8
+ *   fw89_date_time 1 a6f324f62567
+ *   fw89_birthday 1 67a87b23e1cd
+ *   fw89_contact 1 46913330621e
  *   fw89_contact_import 1 9562cee70bd3
- *   fw89_contact_pick 1 c5b1ea08de95
- *   fw89_emoji_font 1 b2856369c98d
- *   fw89_key 1 abd335658623
- *   fw89_java_status 1 27c1bfccf4dc
- *   fw89_java_options 1 b99e979e321a
- *   fw89_song 1 3271ced5432f
- *   fw89_media_group 1 b5dd91bcee73
- *   fw89_media_status 1 b16fc547ffcb
- *   fw89_now 1 e037bffdd3fd
- *   fw89_picture_info 1 4d29616522ce
- *   fw89_picture_opts 1 c74f6d74b43a
- *   fw89_picture 1 a61c53c197ca
+ *   fw89_contact_picker 1 41f9e14557b0
+ *   fw89_emoji_font 1 ef9608f30fa0
+ *   fw89_event 1 f20d862c4a83
+ *   fw89_key 1 8eb0f7a6775e
+ *   fw89_launchable 1 4f973aef4cc3
+ *   fw89_launchable_info 1 a3e0b4f6132f
+ *   fw89_launchable_picker 1 c1f801312281
+ *   fw89_media_song 1 44a2a610f184
+ *   fw89_media_group 1 c3c644931592
+ *   fw89_media_library_status 1 317baba40437
+ *   fw89_media_now_playing 1 16d517c82d0e
+ *   fw89_picture_info 1 782db1f516d7
+ *   fw89_picture_options 1 5f696bd3134d
+ *   fw89_picture 1 d72b6d6a29d4
+ *   fw89_next_reminder 1 cf883215e74e
  *   fw89_reminder 1 c5ba37e9071f
- *   fw89_setting 1 2c8721d8780d
- *   fw89_settings_def 1 83400885e817
- *   fw89_sms 1 e3b5d3280b36
- *   fw89_broadcast 1 79bf72905107
- *   fw89_profile 1 c7728e45a6d9
- *   fw89_datetime 1 7c5706ca3d92
- *   fw89_row 2 e835c5da1021
- *   fw89_glyph 1 8e2750501d22
- *   fw89_editor_def 1 5321dc5c7a43
- *   fw89_folder_pick 1 666885f279d3
- *   fw89_term_def 1 1e947f01b72a
- *   fw89_dialog 1 f6049c50fb90
- *   fw89_ussd 1 4b594a25d82a
- *   fw89_video_info 1 fd1060063bf0
- *   fw89_video_stats 1 d40a6f4f1f5b
+ *   fw89_screen_definition 1 b9f2162d87db
+ *   fw89_setting 1 dfbc69956c22
+ *   fw89_settings_definition 1 b8d8e1b9e8c9
+ *   fw89_sms 1 16aa5b2f0c79
+ *   fw89_sms_length 1 54a48e473120
+ *   fw89_sound_profile 1 a62b9cb6582c
+ *   fw89_translation 1 167cbcbdc7c3
+ *   fw89_key_hint 1 4c90912ffdec
+ *   fw89_row 1 8775a9c08971
+ *   fw89_glyph 1 af279987693a
+ *   fw89_editor_definition 1 887756d02585
+ *   fw89_folder_picker 1 7b3e934dbfa3
+ *   fw89_terminal_definition 1 e1a754799561
+ *   fw89_dialog 1 e6bc2a9875c7
+ *   fw89_menu_item 1 d298336de13c
+ *   fw89_options_menu 1 52574fc784c6
+ *   fw89_progress 1 59c0884854c6
+ *   fw89_file_picker 1 97da2160ab85
+ *   fw89_video_info 1 3d56b31e82c1
+ *   fw89_video_statistics 1 f0625e4350db
+ *   fw89_work_definition 1 58e6b9007c16
  *   fw89_screenrec_config 1 04fb95a81bd3
  *   fw89_screenrec_stats 1 db2820016e35
+ *   fw89_java_status 1 27c1bfccf4dc
+ *   fw89_java_options 1 b99e979e321a
  */
 #pragma once
 
@@ -62,55 +73,66 @@
 #define FW89_STR_(x) #x
 #define FW89_STR(x)  FW89_STR_(x)
 
-#define FW89_ABI_COUNT 50
+#define FW89_ABI_COUNT 61
 #define FW89_ABI_STRUCTS \
 	"fw89_alarm:" FW89_STR(FW89_STRUCT_V_ALARM) "," \
 	"fw89_alarm_options:" FW89_STR(FW89_STRUCT_V_ALARM_OPTIONS) "," \
-	"fw89_app_def:" FW89_STR(FW89_STRUCT_V_APP_DEF) "," \
-	"fw89_screen_def:" FW89_STR(FW89_STRUCT_V_SCREEN_DEF) "," \
+	"fw89_next_alarm:" FW89_STR(FW89_STRUCT_V_NEXT_ALARM) "," \
+	"fw89_app_definition:" FW89_STR(FW89_STRUCT_V_APP_DEFINITION) "," \
+	"fw89_archive_entry:" FW89_STR(FW89_STRUCT_V_ARCHIVE_ENTRY) "," \
+	"fw89_archive_extract_options:" FW89_STR(FW89_STRUCT_V_ARCHIVE_EXTRACT_OPTIONS) "," \
 	"fw89_playback:" FW89_STR(FW89_STRUCT_V_PLAYBACK) "," \
-	"fw89_bt_device:" FW89_STR(FW89_STRUCT_V_BT_DEVICE) "," \
 	"fw89_bluetooth_status:" FW89_STR(FW89_STRUCT_V_BLUETOOTH_STATUS) "," \
-	"fw89_bluetooth_details:" FW89_STR(FW89_STRUCT_V_BLUETOOTH_DETAILS) "," \
-	"fw89_sender:" FW89_STR(FW89_STRUCT_V_SENDER) "," \
-	"fw89_status:" FW89_STR(FW89_STRUCT_V_STATUS) "," \
-	"fw89_call:" FW89_STR(FW89_STRUCT_V_CALL) "," \
-	"fw89_event:" FW89_STR(FW89_STRUCT_V_EVENT) "," \
-	"fw89_sim_lock:" FW89_STR(FW89_STRUCT_V_SIM_LOCK) "," \
-	"fw89_transmit:" FW89_STR(FW89_STRUCT_V_TRANSMIT) "," \
+	"fw89_bluetooth_source:" FW89_STR(FW89_STRUCT_V_BLUETOOTH_SOURCE) "," \
+	"fw89_bluetooth_connection:" FW89_STR(FW89_STRUCT_V_BLUETOOTH_CONNECTION) "," \
+	"fw89_bluetooth_device:" FW89_STR(FW89_STRUCT_V_BLUETOOTH_DEVICE) "," \
+	"fw89_bluetooth_paired_device:" FW89_STR(FW89_STRUCT_V_BLUETOOTH_PAIRED_DEVICE) "," \
+	"fw89_call_status:" FW89_STR(FW89_STRUCT_V_CALL_STATUS) "," \
 	"fw89_surface:" FW89_STR(FW89_STRUCT_V_SURFACE) "," \
-	"fw89_neigh:" FW89_STR(FW89_STRUCT_V_NEIGH) "," \
+	"fw89_cell_neighbor:" FW89_STR(FW89_STRUCT_V_CELL_NEIGHBOR) "," \
 	"fw89_cell:" FW89_STR(FW89_STRUCT_V_CELL) "," \
-	"fw89_contact:" FW89_STR(FW89_STRUCT_V_CONTACT) "," \
+	"fw89_date_time:" FW89_STR(FW89_STRUCT_V_DATE_TIME) "," \
 	"fw89_birthday:" FW89_STR(FW89_STRUCT_V_BIRTHDAY) "," \
+	"fw89_contact:" FW89_STR(FW89_STRUCT_V_CONTACT) "," \
 	"fw89_contact_import:" FW89_STR(FW89_STRUCT_V_CONTACT_IMPORT) "," \
-	"fw89_contact_pick:" FW89_STR(FW89_STRUCT_V_CONTACT_PICK) "," \
+	"fw89_contact_picker:" FW89_STR(FW89_STRUCT_V_CONTACT_PICKER) "," \
 	"fw89_emoji_font:" FW89_STR(FW89_STRUCT_V_EMOJI_FONT) "," \
+	"fw89_event:" FW89_STR(FW89_STRUCT_V_EVENT) "," \
 	"fw89_key:" FW89_STR(FW89_STRUCT_V_KEY) "," \
-	"fw89_java_status:" FW89_STR(FW89_STRUCT_V_JAVA_STATUS) "," \
-	"fw89_java_options:" FW89_STR(FW89_STRUCT_V_JAVA_OPTIONS) "," \
-	"fw89_song:" FW89_STR(FW89_STRUCT_V_SONG) "," \
+	"fw89_launchable:" FW89_STR(FW89_STRUCT_V_LAUNCHABLE) "," \
+	"fw89_launchable_info:" FW89_STR(FW89_STRUCT_V_LAUNCHABLE_INFO) "," \
+	"fw89_launchable_picker:" FW89_STR(FW89_STRUCT_V_LAUNCHABLE_PICKER) "," \
+	"fw89_media_song:" FW89_STR(FW89_STRUCT_V_MEDIA_SONG) "," \
 	"fw89_media_group:" FW89_STR(FW89_STRUCT_V_MEDIA_GROUP) "," \
-	"fw89_media_status:" FW89_STR(FW89_STRUCT_V_MEDIA_STATUS) "," \
-	"fw89_now:" FW89_STR(FW89_STRUCT_V_NOW) "," \
+	"fw89_media_library_status:" FW89_STR(FW89_STRUCT_V_MEDIA_LIBRARY_STATUS) "," \
+	"fw89_media_now_playing:" FW89_STR(FW89_STRUCT_V_MEDIA_NOW_PLAYING) "," \
 	"fw89_picture_info:" FW89_STR(FW89_STRUCT_V_PICTURE_INFO) "," \
-	"fw89_picture_opts:" FW89_STR(FW89_STRUCT_V_PICTURE_OPTS) "," \
+	"fw89_picture_options:" FW89_STR(FW89_STRUCT_V_PICTURE_OPTIONS) "," \
 	"fw89_picture:" FW89_STR(FW89_STRUCT_V_PICTURE) "," \
+	"fw89_next_reminder:" FW89_STR(FW89_STRUCT_V_NEXT_REMINDER) "," \
 	"fw89_reminder:" FW89_STR(FW89_STRUCT_V_REMINDER) "," \
+	"fw89_screen_definition:" FW89_STR(FW89_STRUCT_V_SCREEN_DEFINITION) "," \
 	"fw89_setting:" FW89_STR(FW89_STRUCT_V_SETTING) "," \
-	"fw89_settings_def:" FW89_STR(FW89_STRUCT_V_SETTINGS_DEF) "," \
+	"fw89_settings_definition:" FW89_STR(FW89_STRUCT_V_SETTINGS_DEFINITION) "," \
 	"fw89_sms:" FW89_STR(FW89_STRUCT_V_SMS) "," \
-	"fw89_broadcast:" FW89_STR(FW89_STRUCT_V_BROADCAST) "," \
-	"fw89_profile:" FW89_STR(FW89_STRUCT_V_PROFILE) "," \
-	"fw89_datetime:" FW89_STR(FW89_STRUCT_V_DATETIME) "," \
+	"fw89_sms_length:" FW89_STR(FW89_STRUCT_V_SMS_LENGTH) "," \
+	"fw89_sound_profile:" FW89_STR(FW89_STRUCT_V_SOUND_PROFILE) "," \
+	"fw89_translation:" FW89_STR(FW89_STRUCT_V_TRANSLATION) "," \
+	"fw89_key_hint:" FW89_STR(FW89_STRUCT_V_KEY_HINT) "," \
 	"fw89_row:" FW89_STR(FW89_STRUCT_V_ROW) "," \
 	"fw89_glyph:" FW89_STR(FW89_STRUCT_V_GLYPH) "," \
-	"fw89_editor_def:" FW89_STR(FW89_STRUCT_V_EDITOR_DEF) "," \
-	"fw89_folder_pick:" FW89_STR(FW89_STRUCT_V_FOLDER_PICK) "," \
-	"fw89_term_def:" FW89_STR(FW89_STRUCT_V_TERM_DEF) "," \
+	"fw89_editor_definition:" FW89_STR(FW89_STRUCT_V_EDITOR_DEFINITION) "," \
+	"fw89_folder_picker:" FW89_STR(FW89_STRUCT_V_FOLDER_PICKER) "," \
+	"fw89_terminal_definition:" FW89_STR(FW89_STRUCT_V_TERMINAL_DEFINITION) "," \
 	"fw89_dialog:" FW89_STR(FW89_STRUCT_V_DIALOG) "," \
-	"fw89_ussd:" FW89_STR(FW89_STRUCT_V_USSD) "," \
+	"fw89_menu_item:" FW89_STR(FW89_STRUCT_V_MENU_ITEM) "," \
+	"fw89_options_menu:" FW89_STR(FW89_STRUCT_V_OPTIONS_MENU) "," \
+	"fw89_progress:" FW89_STR(FW89_STRUCT_V_PROGRESS) "," \
+	"fw89_file_picker:" FW89_STR(FW89_STRUCT_V_FILE_PICKER) "," \
 	"fw89_video_info:" FW89_STR(FW89_STRUCT_V_VIDEO_INFO) "," \
-	"fw89_video_stats:" FW89_STR(FW89_STRUCT_V_VIDEO_STATS) "," \
+	"fw89_video_statistics:" FW89_STR(FW89_STRUCT_V_VIDEO_STATISTICS) "," \
+	"fw89_work_definition:" FW89_STR(FW89_STRUCT_V_WORK_DEFINITION) "," \
 	"fw89_screenrec_config:" FW89_STR(1) "," \
-	"fw89_screenrec_stats:" FW89_STR(1) ""
+	"fw89_screenrec_stats:" FW89_STR(1) "," \
+	"fw89_java_status:" FW89_STR(1) "," \
+	"fw89_java_options:" FW89_STR(1) ""

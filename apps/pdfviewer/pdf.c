@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: MIT */
 /* Read one page at a time, following the page tree and painting in content order. */
+#include <fw89/system/app.h>
 #include <ctype.h>
 #include <errno.h>
 #include <stdio.h>
@@ -595,7 +596,7 @@ struct cmap {
 struct text {
 	const struct pdf *doc;
 	struct span fonts;
-	const struct fw89_picture_opts *box;
+	const struct fw89_picture_options *box;
 	struct drawing *draw;
 	unsigned objects, tokens;
 	struct cmap cache[FONTS], *font;
@@ -840,12 +841,12 @@ static struct span inherited(const struct pdf *doc, const struct object *o, cons
 }
 
 static struct drawing *page_drawing(
-        const struct pdf *doc, const struct object *o, const struct fw89_picture_opts *box) {
+        const struct pdf *doc, const struct object *o, const struct fw89_picture_options *box) {
 	struct span s = inherited(doc, o, "/CropBox");
 	if (!s.p)
 		s = inherited(doc, o, "/MediaBox");
-	if (!s.p || !equal(token(&s), "[") || !box->max_w || !box->max_h || box->max_w > 1024 ||
-	        box->max_h > 1024)
+	if (!s.p || !equal(token(&s), "[") || !box->max_width || !box->max_height || box->max_width > 1024 ||
+	        box->max_height > 1024)
 		return NULL;
 	float x = real_number(token(&s)), y = real_number(token(&s));
 	float w = real_number(token(&s)) - x, h = real_number(token(&s)) - y;
@@ -861,7 +862,7 @@ static struct drawing *page_drawing(
 	if (turn == 3)
 		m = (struct matrix){0, -1, -1, 0, h + y, w + x};
 	float width = turn % 2 ? h : w, height = turn % 2 ? w : h;
-	float sx = box->max_w / width, sy = box->max_h / height, k = sx < sy ? sx : sy;
+	float sx = box->max_width / width, sy = box->max_height / height, k = sx < sy ? sx : sy;
 	if (!(k > 0 && k < 10000))
 		return NULL;
 	int pw = (int)(width * k + 0.5f), ph = (int)(height * k + 0.5f);
@@ -914,8 +915,8 @@ static void image_object(struct text *t, const struct object *o) {
 	struct span data = decode_stream(o, &owned, limit, &jpeg);
 	if (data.p && jpeg) {
 		struct fw89_picture *pic = NULL;
-		if (!fw89_picture_open_mem(data.p, (size_t)(data.end - data.p), t->box, &pic)) {
-			draw_image(d, pic->px, pic->w, pic->h, RGB565, 16, false);
+		if (!fw89_picture_open_from_memory(data.p, (size_t)(data.end - data.p), t->box, &pic)) {
+			draw_image(d, pic->pixels, pic->width, pic->height, RGB565, 16, false);
 			fw89_picture_close(pic);
 		}
 	} else if (data.p && raw && (size_t)(data.end - data.p) >= need) {
@@ -999,7 +1000,7 @@ static void content(struct text *t, struct span s, struct span res, unsigned dep
 	bool baseline = false;
 	struct span tok, arg = {0}, prev = {0}, array = {0};
 	while ((tok = token(&s)).p) {
-		if (!(t->tokens++ & 255) && t->box->progress && !t->box->progress(t->box->ctx, 0))
+		if (!(t->tokens++ & 255) && t->box->progress && !t->box->progress(0, t->box->context))
 			return;
 		if (*tok.p == '/') {
 			prev = arg;
@@ -1087,7 +1088,7 @@ static void content(struct text *t, struct span s, struct span res, unsigned dep
 	}
 	newline(t);
 }
-char *pdf_read_page(const struct pdf *d, unsigned page, const struct fw89_picture_opts *box,
+char *pdf_read_page(const struct pdf *d, unsigned page, const struct fw89_picture_options *box,
         struct bitmap **out) {
 	*out = NULL;
 	if (page >= pdf_pages(d))
@@ -1114,7 +1115,7 @@ char *pdf_read_page(const struct pdf *d, unsigned page, const struct fw89_pictur
 		return NULL;
 	t.draw = page_drawing(d, o, box);
 	for (unsigned i = 0; i < 64; i++) {
-		if (box->progress && !box->progress(box->ctx, 0))
+		if (box->progress && !box->progress(0, box->context))
 			break;
 		int id = reference(&s);
 		if (id < 1)

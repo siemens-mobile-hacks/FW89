@@ -14,7 +14,7 @@ written here. Tags (ID3v2 for MP3 and AMR, RIFF INFO for WAV) and the two cover 
 files and PROVENANCE, which lists the encoder versions and the files.
 
 --check doesn't encode: it checks that each file exists, fits the 512 KiB blob limit and
-/data's names (FW89_NAME_MAX_DATA, 126 bytes), and, with FW89's tagdump (test/host/media; default
+/data's names (FW89_FILE_NAME_MAX_UTF16_UNITS, 126 bytes), and, with FW89's tagdump (test/host/media; default
 build/host/media/tagdump, skipped if missing), that lib/tags reads the tags, the duration and
 the cover. The same encoder versions reproduce the files byte for byte.
 
@@ -43,7 +43,7 @@ from PIL import Image
 
 ROOT = Path(__file__).resolve().parents[2]
 MAX_SIZE = 512 * 1024
-DATA_NAME_MAX = 126  # sdk/include/fw89/fs.h FW89_NAME_MAX_DATA
+DATA_NAME_MAX = 126  # sdk/include/fw89/fs.h FW89_FILE_NAME_MAX_UTF16_UNITS
 ARTIST = 'FW89'
 ALBUM = 'FW89 Samples'
 YEAR = 2026

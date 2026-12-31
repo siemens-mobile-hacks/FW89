@@ -1264,7 +1264,7 @@ def sgold_apps(image, packages):
     import appstore
     start, size, block = SGOLD_APPS_START, 0x800000, 0x20000
     elf = image.with_suffix('.elf')
-    version = re.search(r'FW89_API_VERSION_MAJOR (\d+).*?FW89_API_VERSION_MINOR (\d+)',
+    version = re.search(r'FW89_SDK_VERSION_MAJOR (\d+).*?FW89_SDK_VERSION_MINOR (\d+)',
                         (ROOT / 'sdk/include/fw89/version.h').read_text(), re.S)
     core = appstore.core_description(elf, f'{version[1]}.{version[2]}')
     data = bytearray(b'\xff' * size)
@@ -1286,7 +1286,7 @@ def sgold_apps_b(image, packages, first):
     import appstore
     lo, hi = board_images.SGOLD_APPS['b88'][-1]
     block, start = 0x20000, 0xA0000000 + lo
-    version = re.search(r'FW89_API_VERSION_MAJOR (\d+).*?FW89_API_VERSION_MINOR (\d+)',
+    version = re.search(r'FW89_SDK_VERSION_MAJOR (\d+).*?FW89_SDK_VERSION_MINOR (\d+)',
                         (ROOT / 'sdk/include/fw89/version.h').read_text(), re.S)
     core = appstore.core_description(image.with_suffix('.elf'), f'{version[1]}.{version[2]}')
     data = bytearray(b'\xff' * (hi - lo))
@@ -1325,7 +1325,7 @@ def write_apps_image(flashmap, img, pattern, flash, packages=(), shift=0):
         elf = img.with_suffix('.elf')
         if not elf.is_file():
             raise BuildError(f'{elf}: the core ELF is needed to install packages')
-        version = re.search(r'FW89_API_VERSION_MAJOR (\d+).*?FW89_API_VERSION_MINOR (\d+)',
+        version = re.search(r'FW89_SDK_VERSION_MAJOR (\d+).*?FW89_SDK_VERSION_MINOR (\d+)',
                             (ROOT / 'sdk/include/fw89/version.h').read_text(), re.S)
         core = appstore.core_description(elf, f'{version[1]}.{version[2]}')
     runs = apps_image.apps_runs(spans)

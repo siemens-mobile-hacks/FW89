@@ -8,6 +8,22 @@
 
 #include <stdint.h>
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+
+#define FW89_REMINDER_TEXT_SIZE     97
+#define FW89_STRUCT_V_NEXT_REMINDER 1
+struct fw89_next_reminder {
+	uint32_t unix_time; /* notification time, in seconds */
+	char text[FW89_REMINDER_TEXT_SIZE];
+};
+
+/* Copies the next firing time and text together, including birthdays. Returns -ENOENT when none is
+ * scheduled. The caller owns the copy. */
+int fw89_reminder_get_next(struct fw89_next_reminder *out);
+
 #define FW89_REMINDERS     64
 #define FW89_REMINDER_TEXT 97 /* bytes of UTF-8, with the NUL */
 
@@ -28,7 +44,7 @@ struct fw89_reminder {
 	char text[FW89_REMINDER_TEXT];
 };
 
-/* Replaces the reminders of the Calendar app. One that shows stays; a snoozed
-   one goes unless the list has its appointment, with the same text and time. The files are only
-   written when something changed. 0, -EINVAL, or the error of the save, which leaves the old ones. */
-int fw89_reminders_set(const struct fw89_reminder *list, unsigned count);
+
+#ifdef __cplusplus
+}
+#endif

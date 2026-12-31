@@ -33,6 +33,9 @@
  *   store: <name> installed|uninstalled|... (the line for the user)
  *   store: step read|check|room|link|write|finish|remove <ms> ms, <n> erases, <k> KiB programmed
  */
+#include <fw89/system/ui.h>
+#include <fw89/system/ssh.h>
+#include <fw89/system/app.h>
 #include <errno.h>
 #include <fcntl.h>
 #include <pthread.h>
@@ -52,7 +55,7 @@
 
 #include <fw89/app.h>
 #include <fw89/fs.h>
-#include <fw89/program.h>
+#include <fw89/system/program.h>
 #include <fw89/timer.h>
 #include <fw89/system/download.h>
 #include <fw89/system/store.h>
@@ -70,7 +73,7 @@
 /* fw89_store_run's job (below): its screen, NULL once the user closed the dialog or its app went. */
 static struct {
 	fw89_screen *s;
-	fw89_timer *poll;
+	int poll;
 	unsigned shown;
 	char *temporary;
 	char name[48], title[96]; /* what goes, or a temporary file: as the terminal and the user know it */
@@ -131,7 +134,7 @@ static const char *reason(int err) {
 
 #include <fw89/audio.h>
 #include <fw89/bluetooth.h>
-#include <fw89/java.h>
+#include <fw89/system/java.h>
 
 #include "appstore/appstore.h"
 #include "release.h"
@@ -151,7 +154,7 @@ static const char *reason(int err) {
 
 /* For the user: an installed app's own title (fw89_app_at), else NAME. UI thread. */
 static const char *shown_name(const char *name) {
-	const struct fw89_app_def *def;
+	const struct fw89_app_definition *def;
 	for (unsigned i = 0; (def = fw89_app_at(i)) != NULL; i++)
 		if (def->id && def->name && !strcmp(def->id, name))
 			return fw89_tr(def->name);
@@ -1195,8 +1198,8 @@ static void relink_now(const bool *skip) {
 #define RAM_WINDOW (MEMPROT_WINDOW_START + WINDOW_HALF + WINDOW_HALF / 2)
 
 static struct appstore_env store_env(void) {
-	snprintf(g_core_version, sizeof(g_core_version), "%d.%d", FW89_API_VERSION_MAJOR,
-	        FW89_API_VERSION_MINOR);
+	snprintf(g_core_version, sizeof(g_core_version), "%d.%d", FW89_SDK_VERSION_MAJOR,
+	        FW89_SDK_VERSION_MINOR);
 	return (struct appstore_env){.core_version = g_core_version,
 	        .core_id = APPSTORE_CORE + g_core_salt,
 	        .resolve_core = resolve_core,
@@ -1540,20 +1543,21 @@ static uint16_t module_icon(const struct appstore_module *m) {
 	if (m->kind != FW89_MODULE_UI)
 		return FW89_ICON_NONE;
 	if (m->entry >= m->code && m->entry - m->code < m->code_size)
-		at = m->code_size - (m->entry - m->code) >= sizeof(struct fw89_app_def) ? m->entry : 0;
+		at = m->code_size - (m->entry - m->code) >= sizeof(struct fw89_app_definition) ? m->entry : 0;
 	else if (m->entry >= m->data_va && m->entry - m->data_va < m->data_init)
-		at = m->data_init - (m->entry - m->data_va) >= sizeof(struct fw89_app_def)
+		at = m->data_init - (m->entry - m->data_va) >= sizeof(struct fw89_app_definition)
 		             ? m->data + (m->entry - m->data_va)
 		             : 0;
 	if (!at)
 		return FW89_ICON_NONE;
-	memcpy(&icon, (const uint8_t *)(uintptr_t)at + offsetof(struct fw89_app_def, icon), sizeof(icon));
+	memcpy(&icon, (const uint8_t *)(uintptr_t)at + offsetof(struct fw89_app_definition, icon), sizeof(icon));
 	return (icon & 0x3FF) < FW89_ICON_COUNT ? icon & 0x3FF : FW89_ICON_NONE;
 }
 
 /* The firmware's apps with a place of their own, and apps that only open files. */
 static bool module_hidden(const struct appstore_module *m) {
-	return m->kind == FW89_MODULE_UI && appstore_manifest(m, "hidden", 0);
+	return m->kind == FW89_MODULE_UI &&
+               (appstore_manifest(m, "hidden", 0) || appstore_manifest(m, "launcher", 0));
 }
 
 /* A library that the firmware itself opens: a pinned one, or one opened by name, from the codecs
@@ -1589,6 +1593,7 @@ int fw89_store_item(int index, struct fw89_store_item *out) {
 		        .state = m->state,
 		        .icon = module_icon(m),
 		        .hidden = module_hidden(m),
+		        .launcher = m->kind == FW89_MODULE_UI && appstore_manifest(m, "launcher", 0),
 		        .system = module_system(m),
 		        .size = m->size,
 		        .code_size = m->code_size,
@@ -1608,7 +1613,7 @@ bool fw89_store_handler(const char *ext, char *name, size_t len) {
 	const struct appstore_module *m, *best = NULL;
 	for (unsigned i = 0; any() && (m = any_at(i)); i++) {
 		if (m->kind != FW89_MODULE_UI || m->state != APPSTORE_READY ||
-		        (best && strcmp(m->name, best->name) >= 0))
+		        appstore_manifest(m, "launcher", 0) || (best && strcmp(m->name, best->name) >= 0))
 			continue;
 		const char *decl;
 		for (unsigned k = 0; (decl = appstore_manifest(m, "extension", k)); k++)
@@ -1701,6 +1706,7 @@ static struct {
 	atomic_bool ended;
 	int kind, ret;
 	struct fw89_download_buffer ram;
+	char launcher[APPSTORE_NAME_MAX + 1]; /* installed by this job, never a file preview */
 	char arg[512], name[APPSTORE_NAME_MAX + 1], why[160]; /* arg: as long as Files' paths */
 } g_job;
 
@@ -2105,7 +2111,7 @@ static int source_open(const struct source *src, const char *name, struct zip *z
 }
 
 static int install_pkg(const char *path, const struct fw89_download_buffer *ram, bool upgrade,
-        char *why, size_t len) {
+        char *why, size_t len, char *launcher) {
 	struct installing in = {.to = &g_s};
 	stem(path, in.bundle, sizeof(in.bundle));
 	struct source src = {.path = path};
@@ -2133,6 +2139,10 @@ static int install_pkg(const char *path, const struct fw89_download_buffer *ram,
 	if (!ret && in.last[0]) {
 		/* Of several modules the one the package is named after, unless the last one waits. */
 		const struct appstore_module *last = appstore_find(&g_s, in.last);
+		/* Use the installed module's identity, even if the user renamed the file. */
+		if (launcher && last && last->kind == FW89_MODULE_UI &&
+		        last->state == APPSTORE_READY && appstore_manifest(last, "launcher", 0))
+			snprintf(launcher, APPSTORE_NAME_MAX + 1, "%s", last->name);
 		if (!appstore_find(&g_s, name) || (last && last->state == APPSTORE_WAITING))
 			name = in.last;
 	}
@@ -2140,14 +2150,14 @@ static int install_pkg(const char *path, const struct fw89_download_buffer *ram,
 }
 
 static int install(const char *path, const struct fw89_download_buffer *ram, bool upgrade,
-        char *why, size_t len) {
+        char *why, size_t len, char *launcher) {
 	lock();
 	int ret;
 	char name[APPSTORE_NAME_MAX + 1];
 	if (refuse_writes(why, len)) {
 		ret = -EBUSY;
 	} else if (package_path(path)) {
-		ret = install_pkg(path, ram, upgrade, why, len);
+		ret = install_pkg(path, ram, upgrade, why, len, launcher);
 	} else {
 		size_t flen;
 		int err = 0;
@@ -2173,7 +2183,7 @@ static int install(const char *path, const struct fw89_download_buffer *ram, boo
 }
 
 int fw89_store_install(const char *path, char *why, size_t len) {
-	return install(path, NULL, false, why, len);
+	return install(path, NULL, false, why, len, NULL);
 }
 
 /* ARG names a package ("NAME.pkg89", or a bare NAME that a package has) or else a module. */
@@ -2678,7 +2688,7 @@ void sdk_store_make_room(const char *keep, bool (*enough)(void *ctx), void *ctx)
 		return;
 	module_say(text, sizeof(text), dropped > 1 ? "store.made_room_many" : "store.made_room", name, 0,
 	        NULL);
-	fw89_toast(text, FW89_ICON_INFO | FW89_ICON_FILL);
+	fw89_toast_show(text, FW89_ICON_INFO | FW89_ICON_FILL);
 }
 
 /* The job of FW89_STORE_JOB_RUN: ARG is "PATH" or "PATH\nPACKAGE". */
@@ -3149,7 +3159,7 @@ static void close_now(void) {
 		if (g_close.stop & 1u << HOLD_AUDIO) {
 			struct fw89_playback p;
 			sdk_media_call(MEDIAD_REQ_STOP, NULL, NULL);
-			if (!fw89_audio_state(&p) && p.state != FW89_PLAY_STOPPED)
+			if (!fw89_audio_query_playback(&p) && p.state != FW89_PLAYBACK_STOPPED)
 				fw89_audio_stop();
 		}
 		if (g_close.stop & 1u << HOLD_JAVA)
@@ -3165,7 +3175,7 @@ static void close_now(void) {
 	for (unsigned i = 0; i < g_close.n; i++) {
 		snprintf(g_close.closed[i], sizeof(g_close.closed[i]), "%s", shown_name(g_close.name[i]));
 		fw89_app *app = g_run.s ? fw89_screen_app(g_run.s) : NULL;
-		const struct fw89_app_def *def = app ? fw89_app_def(app) : NULL;
+		const struct fw89_app_definition *def = app ? fw89_app_get_definition(app) : NULL;
 		if (def && def->id && !strcmp(def->id, g_close.name[i]))
 			g_run.s = NULL;
 		sdk_ui_close_module(g_close.name[i]);
@@ -3314,7 +3324,8 @@ static int job_work(char *why, size_t len) {
 		return uninstall(g_job.arg, g_job.kind == FW89_STORE_JOB_UNINSTALL_USERS, why, len);
 	if (g_job.kind == FW89_STORE_JOB_RELINK)
 		return relink_job(why, len);
-	return install(g_job.arg, g_job.ram.data ? &g_job.ram : NULL, g_job.upgrade, why, len);
+	return install(g_job.arg, g_job.ram.data ? &g_job.ram : NULL, g_job.upgrade, why, len,
+	        g_job.launcher);
 }
 
 static void *job_main(void *arg) {
@@ -3348,6 +3359,7 @@ static int job_start(
 	if (g_job.upgrade)
 		kind = FW89_STORE_JOB_INSTALL;
 	g_job.kind = kind;
+	g_job.launcher[0] = 0;
 	g_job.ram = ram ? *ram : (struct fw89_download_buffer){0};
 	g_job.ret = 0;
 	g_job.why[0] = 0;
@@ -3814,7 +3826,51 @@ int fw89_store_job_start(int kind, const char *arg) {
 
 /* --- A job with a progress dialog -------------------------------------------------------------- */
 
+#ifdef __NuttX__
+/* Only an interactive install offers home selection. Opening the same module for
+   preview uses normal app navigation and leaves the saved home untouched. */
+static fw89_screen *offered_to;
+static char offered_id[APPSTORE_NAME_MAX + 1];
+
+static void home_chosen(fw89_screen *s, int choice) {
+	if (s != offered_to)
+		return;
+	offered_to = NULL;
+	if (choice < 0)
+		return;
+	struct fw89_store_item item;
+	int index = fw89_store_find(offered_id);
+	if (index < 0 || fw89_store_item(index, &item) || item.memory || !item.launcher ||
+	        item.state != FW89_STORE_READY || strcmp(item.name, offered_id)) {
+		fw89_error_show(fw89_tr("tools.failed"));
+		return;
+	}
+	if (choice == 0) {
+		char path[80], why[160];
+		snprintf(path, sizeof(path), "/app/bin/%s", offered_id);
+		if (fw89_app_start_from_file(path, NULL, why, sizeof(why)))
+			fw89_error_show(why);
+	} else if (choice == 1 && fw89_launcher_select(offered_id)) {
+		fw89_error_show(fw89_tr("tools.failed"));
+	}
+}
+
+static void offer_home(fw89_screen *s) {
+	if (g_job.kind != FW89_STORE_JOB_INSTALL || !g_job.launcher[0] ||
+	        !strcmp(g_job.launcher, fw89_launcher_selected()))
+		return;
+	const char *choices[] = {fw89_tr("files.preview"), fw89_tr("ui.use_launcher")};
+	snprintf(offered_id, sizeof(offered_id), "%s", g_job.launcher);
+	offered_to = s;
+	fw89_sheet(s, fw89_tr("ui.launcher"), choices, 2, 0, home_chosen);
+}
+#endif
+
 void sdk_store_screen_closed(fw89_screen *s) {
+#ifdef __NuttX__
+	if (s == offered_to)
+		offered_to = NULL;
+#endif
 	if (g_run.s == s) {
 		g_run.s = NULL;
 		g_run.done = NULL;
@@ -3843,7 +3899,7 @@ static void run_poll(void *ctx) {
 	}
 	int ret = -EIO;
 	fw89_timer_stop(g_run.poll);
-	g_run.poll = NULL;
+	g_run.poll = 0;
 	fw89_store_job_end(&ret, why, sizeof(why));
 	bool temporary = g_run.temporary != NULL;
 	if (temporary) {
@@ -3862,16 +3918,20 @@ static void run_poll(void *ctx) {
 	fw89_screen *s = g_run.s;
 	g_run.s = NULL;
 	if (s) {
-		fw89_progress_close(s);
+		fw89_progress_dialog_close(s);
+#ifdef __NuttX__
+		if (!ret)
+			offer_home(s);
+#endif
 		if (g_run.done) {
 			g_run.done(s, ret, said);
 			return;
 		}
 	}
 	if (ret)
-		fw89_error(said);
+		fw89_error_show(said);
 	else
-		fw89_toast(said, FW89_ICON_CHECK);
+		fw89_toast_show(said, FW89_ICON_CHECK);
 }
 
 static int store_run(fw89_screen *s, int kind, const char *arg,
@@ -3880,10 +3940,10 @@ static int store_run(fw89_screen *s, int kind, const char *arg,
 	char why[160], name[48];
 	unsigned pct;
 	fw89_app *app = s ? fw89_screen_app(s) : NULL;
-	const struct fw89_app_def *def = app ? fw89_app_def(app) : NULL;
+	const struct fw89_app_definition *def = app ? fw89_app_get_definition(app) : NULL;
 	const char *caller = def && def->id ? def->id : "";
 	bool remove = kind == FW89_STORE_JOB_UNINSTALL || kind == FW89_STORE_JOB_UNINSTALL_USERS;
-	if (!g_run.poll) {
+	if (g_run.poll <= 0) {
 		g_run.title[0] = 0;
 		if (remove && !fw89_store_title(arg, g_run.title, sizeof(g_run.title))) {
 			char buf[sizeof(g_run.name)];
@@ -3891,14 +3951,14 @@ static int store_run(fw89_screen *s, int kind, const char *arg,
 		}
 	}
 	/* Not the app's timer: the job is collected even if the app ends meanwhile. */
-	fw89_timer *poll = g_run.poll ? NULL : fw89_timer_start(NULL, 100, true, run_poll, NULL);
-	int ret = g_run.poll ? -EBUSY : !poll ? -ENOMEM : job_start(kind, arg, caller, ram);
+	int poll = g_run.poll ? 0 : fw89_timer_start_repeating(NULL, 100, run_poll, NULL);
+	int ret = g_run.poll ? -EBUSY : poll < 0 ? poll : job_start(kind, arg, caller, ram);
 	if (ret) {
-		if (poll)
+		if (poll > 0)
 			fw89_timer_stop(poll);
 		module_say(why, sizeof(why), ret == -EBUSY ? "store.busy" : "store.failed", arg, 0,
 		        reason(ret));
-		fw89_error(why);
+		fw89_error_show(why);
 		return ret;
 	}
 	g_run.s = s;
@@ -3907,7 +3967,7 @@ static int store_run(fw89_screen *s, int kind, const char *arg,
 	g_run.done = done;
 	const char *step = "";
 	fw89_store_job_get(name, sizeof(name), &pct, &step);
-	fw89_progress_show(s, remove ? FW89_ICON_TRASH : FW89_ICON_SQUARES_FOUR,
+	fw89_progress_dialog_show(s, remove ? FW89_ICON_TRASH : FW89_ICON_SQUARES_FOUR,
 	        fw89_tr(kind == FW89_STORE_JOB_UPDATE    ? "market.updates"
 	                : kind == JOB_APP_UPDATE         ? "store.updating"
 	                : kind == FW89_STORE_JOB_INSTALL ? "store.installing"
@@ -3927,7 +3987,7 @@ int fw89_store_run(fw89_screen *s, int kind, const char *arg,
 #ifdef __NuttX__
 int fw89_release_run(fw89_screen *s, struct fw89_release *update,
         void (*done)(fw89_screen *, int, const char *)) {
-	if (atomic_load(&g_job_running) || g_run.poll)
+	if (atomic_load(&g_job_running) || g_run.poll > 0)
 		return -EBUSY;
 	g_release = update;
 	int ret = store_run(s, FW89_STORE_JOB_UPDATE, update->r.commit, done, NULL);
@@ -3944,7 +4004,7 @@ static int install_download(fw89_screen *s, const char *path, const char *title,
 	if (!ret) {
 		char buf[sizeof(g_run.name)];
 		snprintf(g_run.name, sizeof(g_run.name), "%s",
-		        bare_name(fw89_path_name(path), buf, sizeof(buf)));
+		        bare_name(fw89_path_file_name(path), buf, sizeof(buf)));
 		snprintf(g_run.title, sizeof(g_run.title), "%s", title);
 		if (s)
 			fw89_progress_update(s, title, "", 0, NULL);
@@ -3977,5 +4037,5 @@ int fw89_store_install_temporary(fw89_screen *s, const char *path, bool upgrade,
 }
 
 bool fw89_store_running(void) {
-	return g_run.poll != NULL;
+	return g_run.poll > 0;
 }

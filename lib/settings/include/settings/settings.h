@@ -118,6 +118,7 @@ void settings_close(struct settings *s);
 int32_t settings_get_int(struct settings *s, uint16_t key);
 bool settings_get_bool(struct settings *s, uint16_t key);
 /* Copies the string into buf (cut on a code-point boundary to fit cap); returns its length. */
+int settings_read_string(struct settings *s, uint16_t key, char *buf, size_t cap);
 size_t settings_get_str(struct settings *s, uint16_t key, char *buf, size_t cap);
 /* Copies up to cap bytes; returns the blob's full length. */
 size_t settings_get_blob(struct settings *s, uint16_t key, void *buf, size_t cap);

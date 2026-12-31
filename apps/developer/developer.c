@@ -1,4 +1,8 @@
 /* SPDX-License-Identifier: MIT */
+#include <fw89/system/app.h>
+#include <fw89/system/ui.h>
+#include <fw89/system/device.h>
+#include <fw89/system/settings.h>
 #include <assert.h>
 #include <errno.h>
 #include <stdio.h>
@@ -11,12 +15,12 @@
 #include "dense.h"
 #include "sim.h"
 
-static const struct fw89_app_def *entries[1];
+static const struct fw89_app_definition *entries[1];
 static unsigned count;
 
 static bool logging(void) {
 	int32_t on;
-	return fw89_sys_get(FW89_SYS_LOGGING, &on) < 0 || on;
+	return fw89_system_setting_get(FW89_SYSTEM_SETTING_LOGGING, &on) < 0 || on;
 }
 
 #define LOG_TAIL 4096
@@ -26,35 +30,36 @@ enum {
 };
 
 static const struct fw89_setting setting_keys[] = {
-        {.id = KEY_LOG_WRAP, .type = FW89_SETTING_BOOL, .name = "log-wrap", .def = 1},
+        {.id = KEY_LOG_WRAP, .type = FW89_SETTING_BOOL, .name = "log-wrap", .default_value = 1},
 };
-static const struct fw89_settings_def settings_def = {
-        .name = "developer", .version = 1, .keys = setting_keys, .count = 1};
+static const struct fw89_settings_definition settings_def = {
+        .name = "developer", .version = 1, .settings = setting_keys, .count = 1};
 static bool log_nowrap, log_shown;
 
-/* The system log's newest lines (fw89_system_log): what dmesg.log gets, also when /data is not
+/* The system log's newest lines (fw89_system_log_read): what dmesg.log gets, also when /data is not
    mounted. Built again when the screen comes back. */
 static void log_build(fw89_screen *s) {
-	fw89_title(s, fw89_tr("developer.log"));
+	fw89_screen_set_title(s, fw89_tr("developer.log"));
 	char *text = logging() ? malloc(LOG_TAIL) : NULL;
-	log_shown = text && fw89_system_log(text, LOG_TAIL);
+	log_shown = text && fw89_system_log_read(text, LOG_TAIL);
 	if (log_shown) {
 		fw89_textview_log(s, text);
-		fw89_textview_wrap(s, !log_nowrap);
+		fw89_text_view_set_line_wrap(s, !log_nowrap);
 	} else if (!logging())
 		fw89_textview(s, fw89_tr("developer.log_off"));
 	else
 		fw89_textview(s, fw89_tr("developer.log_empty"));
 	free(text);
-	fw89_softkeys(s, log_shown ? fw89_tr("ui.options") : NULL, FW89_ICON_NONE, fw89_tr("ui.back"));
+	fw89_screen_set_softkeys(s, log_shown ? fw89_tr("ui.options") : NULL, FW89_ICON_NONE, fw89_tr("ui.back"));
 }
 
 static void log_option(fw89_screen *s, int index) {
 	if (index != 0)
 		return;
 	log_nowrap = !log_nowrap;
-	fw89_textview_wrap(s, !log_nowrap);
-	fw89_settings *st = fw89_settings_open(&settings_def);
+	fw89_text_view_set_line_wrap(s, !log_nowrap);
+	fw89_settings *st;
+	fw89_settings_open(&settings_def, &st);
 	if (st) {
 		fw89_settings_set_bool(st, KEY_LOG_WRAP, !log_nowrap);
 		fw89_settings_close(st);
@@ -62,14 +67,14 @@ static void log_option(fw89_screen *s, int index) {
 }
 
 static bool log_key(fw89_screen *s, const struct fw89_key *k) {
-	if (k->type != FW89_KEY_PRESS || k->role != FW89_ROLE_SOFT_LEFT || !log_shown)
+	if (k->type != FW89_KEY_PRESS || k->role != FW89_KEY_ROLE_SOFT_LEFT || !log_shown)
 		return false;
 	const char *items[] = {fw89_tr(log_nowrap ? "ui.wrap_lines" : "ui.no_wrap")};
 	fw89_sheet(s, fw89_tr("ui.options"), items, 1, 0, log_option);
 	return true;
 }
 
-static const struct fw89_screen_def log_def = {
+static const struct fw89_screen_definition log_def = {
         .id = "developer-log", .build = log_build, .key = log_key};
 
 static const struct {
@@ -96,15 +101,15 @@ static void vibra_row(fw89_screen *s, unsigned i, struct fw89_row *r) {
 	(void)s;
 	r->icon = FW89_ICON_DEVICE_MOBILE;
 	r->label = fw89_tr(pulses[i].label);
-	r->sub = *drive[i] ? drive[i] : NULL;
+	r->second_line = *drive[i] ? drive[i] : NULL;
 }
 
 static void vibra_build(fw89_screen *s) {
-	fw89_title(s, fw89_tr("developer.vibra"));
+	fw89_screen_set_title(s, fw89_tr("developer.vibra"));
 	memset(drive, 0, sizeof(drive));
-	fw89_list(s, PULSES, FW89_ROW_MENU, vibra_row, 0);
-	fw89_list_digits(s, true);
-	fw89_softkeys(s, NULL, FW89_ICON_CHECK, fw89_tr("ui.back"));
+	fw89_screen_set_list(s, PULSES, FW89_ROW_MENU, vibra_row, 0);
+	fw89_list_enable_digit_shortcuts(s);
+	fw89_screen_set_softkeys(s, NULL, FW89_ICON_CHECK, fw89_tr("ui.back"));
 }
 
 static void vibra_activate(fw89_screen *s, unsigned row) {
@@ -112,20 +117,20 @@ static void vibra_activate(fw89_screen *s, unsigned row) {
 	if (ret < 0) {
 		char text[96];
 		snprintf(text, sizeof(text), "%s (%d)", fw89_tr("developer.vibra_failed"), ret);
-		fw89_error(text);
+		fw89_error_show(text);
 		return;
 	}
 	snprintf(drive[row], sizeof(drive[row]), "%d/%d", ret, DRIVE_MAX);
-	fw89_list_refresh(s);
+	fw89_list_refresh_visible_rows(s);
 }
 
 static void vibra_destroy(fw89_screen *s) {
 	fw89_app_vibrate(fw89_screen_app(s), 0, 0);
 }
 
-static const struct fw89_screen_def vibra_def = {.id = "developer-vibration",
+static const struct fw89_screen_definition vibra_def = {.id = "developer-vibration",
         .build = vibra_build,
-        .activate = vibra_activate,
+        .row_chosen = vibra_activate,
         .destroy = vibra_destroy};
 
 #define EXITS_MAX 100
@@ -134,7 +139,7 @@ static const struct fw89_screen_def vibra_def = {.id = "developer-vibration",
 static uint32_t exit_ids[EXITS_MAX], exit_shown;
 
 static bool wide(void) {
-	return fw89_ui_size(FW89_SIZE_SCREEN_W) >= 240;
+	return fw89_theme_size(FW89_SIZE_SCREEN_W) >= 240;
 }
 
 /* One turn-off or crash, a FW89 crash with its report. */
@@ -142,7 +147,7 @@ static void exit_build(fw89_screen *s) {
 	char *text = malloc(EXIT_TEXT), *shown = malloc(EXIT_TEXT);
 	int ret = text && shown ? fw89_exit_log_read(exit_shown, NULL, NULL, 0, text, EXIT_TEXT)
 	                        : -ENOMEM;
-	fw89_title(s, fw89_tr("developer.exits"));
+	fw89_screen_set_title(s, fw89_tr("developer.exits"));
 	if (ret < 0) {
 		fw89_textview(s, fw89_tr("developer.exits_failed"));
 	} else {
@@ -151,10 +156,10 @@ static void exit_build(fw89_screen *s) {
 	}
 	free(text);
 	free(shown);
-	fw89_softkeys(s, NULL, FW89_ICON_NONE, fw89_tr("ui.back"));
+	fw89_screen_set_softkeys(s, NULL, FW89_ICON_NONE, fw89_tr("ui.back"));
 }
 
-static const struct fw89_screen_def exit_def = {.id = "developer-exit", .build = exit_build};
+static const struct fw89_screen_definition exit_def = {.id = "developer-exit", .build = exit_build};
 
 /* The list: a record a line. On a narrow screen the days are captions, so that what happened still
    fits beside the time. */
@@ -194,11 +199,11 @@ static void exits_row(fw89_screen *s, unsigned i, struct fw89_row *r) {
 	r->kind = FW89_ROW_DENSE;
 	r->icon = ret == 0 ? FW89_ICON_POWER : FW89_ICON_WARNING;
 	r->label = ret < 0 ? fw89_tr("developer.exits_failed") : line;
-	r->flags = FW89_ROW_DATA;
+	r->label_scrolls = true;
 }
 
 static void exits_build(fw89_screen *s) {
-	int n = fw89_exit_log(exit_ids, EXITS_MAX);
+	int n = fw89_exit_log_get_ids(exit_ids, EXITS_MAX);
 	uint32_t day = UINT32_MAX;
 	nexit_rows = 0;
 	for (int i = 0; i < n; i++) {
@@ -210,15 +215,15 @@ static void exits_build(fw89_screen *s) {
 		}
 		exit_rows[nexit_rows++] = (uint8_t)i;
 	}
-	fw89_title(s, fw89_tr("developer.exits"));
+	fw89_screen_set_title(s, fw89_tr("developer.exits"));
 	if (n > 0)
-		fw89_list(s, nexit_rows, wide() ? FW89_ROW_DENSE : -1, exits_row, 0);
+		fw89_screen_set_list(s, nexit_rows, wide() ? FW89_ROW_DENSE : -1, exits_row, 0);
 	else
 		fw89_textview(s, fw89_tr(n == 0         ? "developer.exits_empty"
 		                         : n == -ENOSYS ? "developer.exits_ram"
 		                         : n == -ENODEV ? "developer.exits_none"
 		                                        : "developer.exits_failed"));
-	fw89_softkeys(s, NULL, n > 0 ? FW89_ICON_CHECK : FW89_ICON_NONE, fw89_tr("ui.back"));
+	fw89_screen_set_softkeys(s, NULL, n > 0 ? FW89_ICON_CHECK : FW89_ICON_NONE, fw89_tr("ui.back"));
 }
 
 static void exits_activate(fw89_screen *s, unsigned row) {
@@ -226,8 +231,8 @@ static void exits_activate(fw89_screen *s, unsigned row) {
 	fw89_screen_push(fw89_screen_app(s), &exit_def, NULL);
 }
 
-static const struct fw89_screen_def exits_def = {
-        .id = "developer-exits", .build = exits_build, .activate = exits_activate};
+static const struct fw89_screen_definition exits_def = {
+        .id = "developer-exits", .build = exits_build, .row_chosen = exits_activate};
 
 /* A function of its own, so that the report names it. Nothing is mapped at the address. */
 __attribute__((noinline)) static void crash_test(void) {
@@ -244,12 +249,12 @@ static void crash_done(fw89_screen *s, bool left) {
 
 static void ask_crash(fw89_screen *s) {
 	const struct fw89_dialog d = {.icon = FW89_ICON_WARNING,
-	        .tone = FW89_TONE_WARN,
+	        .tone = FW89_DIALOG_WARNING,
 	        .title = fw89_tr("developer.crash_ask"),
 	        .text = fw89_tr("developer.crash_text"),
-	        .left = fw89_tr("developer.crash_do"),
-	        .right = fw89_tr("ui.cancel"),
-	        .done = crash_done};
+	        .accept_label = fw89_tr("developer.crash_do"),
+	        .dismiss_label = fw89_tr("ui.cancel"),
+	        .answered = crash_done};
 	fw89_dialog_show(s, &d);
 }
 
@@ -278,7 +283,7 @@ static void developer_row(fw89_screen *s, unsigned i, struct fw89_row *r) {
 	if (i == count + 1) {
 		r->icon = FW89_ICON_FILE_TEXT;
 		r->label = fw89_tr("developer.logging");
-		r->tail = FW89_TAIL_TOGGLE;
+		r->tail = FW89_ROW_TAIL_TOGGLE;
 		r->on = logging();
 		return;
 	}
@@ -287,18 +292,18 @@ static void developer_row(fw89_screen *s, unsigned i, struct fw89_row *r) {
 		r->label = fw89_tr("developer.log");
 		return;
 	}
-	const struct fw89_app_def *app = entries[i];
+	const struct fw89_app_definition *app = entries[i];
 	r->icon = app->icon;
 	r->label = fw89_tr(app->name);
-	if (app->status)
-		r->sub = fw89_tr(app->status);
+	if (app->status_line)
+		r->second_line = fw89_tr(app->status_line);
 }
 
 static void developer_build(fw89_screen *s) {
-	fw89_title(s, fw89_tr("developer.name"));
-	fw89_list(s, count + 6, FW89_ROW_MENU, developer_row, 0);
-	fw89_list_digits(s, true);
-	fw89_softkeys(s, NULL, FW89_ICON_CHECK, fw89_tr("ui.back"));
+	fw89_screen_set_title(s, fw89_tr("developer.name"));
+	fw89_screen_set_list(s, count + 6, FW89_ROW_MENU, developer_row, 0);
+	fw89_list_enable_digit_shortcuts(s);
+	fw89_screen_set_softkeys(s, NULL, FW89_ICON_CHECK, fw89_tr("ui.back"));
 }
 
 static void developer_activate(fw89_screen *s, unsigned row) {
@@ -311,8 +316,8 @@ static void developer_activate(fw89_screen *s, unsigned row) {
 	else if (row == count + 2)
 		fw89_screen_push(fw89_screen_app(s), &vibra_def, NULL);
 	else if (row == count + 1) {
-		if (fw89_sys_set(FW89_SYS_LOGGING, !logging()) < 0)
-			fw89_error(fw89_tr("developer.logging_failed"));
+		if (fw89_system_setting_set(FW89_SYSTEM_SETTING_LOGGING, !logging()) < 0)
+			fw89_error_show(fw89_tr("developer.logging_failed"));
 		fw89_screen_rebuild(s);
 	} else if (row == count)
 		fw89_screen_push(fw89_screen_app(s), &log_def, NULL);
@@ -320,19 +325,23 @@ static void developer_activate(fw89_screen *s, unsigned row) {
 		fw89_app_start(entries[row]->id, NULL);
 }
 
-static const struct fw89_screen_def developer_def = {
-        .id = "developer", .build = developer_build, .activate = developer_activate};
+static const struct fw89_screen_definition developer_def = {
+        .id = "developer", .build = developer_build, .row_chosen = developer_activate};
 
 static int developer_create(fw89_app *app) {
 	static const char *const ids[] = {"cellmon"};
-	fw89_settings *st = fw89_settings_open(&settings_def);
-	log_nowrap = st && !fw89_settings_get_bool(st, KEY_LOG_WRAP);
+	fw89_settings *st;
+	fw89_settings_open(&settings_def, &st);
+	bool wrap = true;
+	if (st)
+		fw89_settings_get_bool(st, KEY_LOG_WRAP, &wrap);
+	log_nowrap = !wrap;
 	if (st)
 		fw89_settings_close(st);
 	count = 0;
 	for (unsigned i = 0; i < sizeof(ids) / sizeof(ids[0]); i++) {
 		for (unsigned j = 0; j < fw89_app_count(); j++) {
-			const struct fw89_app_def *def = fw89_app_at(j);
+			const struct fw89_app_definition *def = fw89_app_at(j);
 			if (!strcmp(ids[i], def->id)) {
 				entries[count++] = def;
 				break;
@@ -354,11 +363,11 @@ static int developer_command(fw89_app *app, int argc, char *argv[]) {
 	return 0;
 }
 
-const struct fw89_app_def fw89_app_developer = {
+const struct fw89_app_definition fw89_app_developer = {
         .id = "developer",
         .name = "developer.name",
-        .status = "cellmon.name",
+        .status_line = "cellmon.name",
         .icon = FW89_ICON_WAVEFORM,
         .create = developer_create,
-        .command = developer_command,
+        .console_command = developer_command,
 };

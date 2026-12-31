@@ -50,7 +50,7 @@ static void copy(struct fw89_sim_info *out, const struct sim_info *card) {
 	SAME(imsi);
 	SAME(phase);
 	SAME(services);
-	SAME(operator);
+	COPY(out->operator_name, card->operator);
 	SAME(languages);
 	SAME(admin);
 	SAME(location);

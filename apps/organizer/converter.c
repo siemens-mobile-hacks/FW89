@@ -1,4 +1,6 @@
 /* SPDX-License-Identifier: MIT */
+#include <fw89/system/app.h>
+#include <fw89/system/ui.h>
 #include <fw89/ui.h>
 #include "decimal.h"
 #include <errno.h>
@@ -61,10 +63,10 @@ static void row(fw89_screen *s, unsigned index, struct fw89_row *r) {
 	        "utility.category", "utility.from", "utility.to", "utility.amount", "utility.result"};
 	r->label = fw89_tr(labels[index]);
 	r->kind = FW89_ROW_DOUBLE;
-	r->tail = index == 4 ? FW89_TAIL_NONE : FW89_TAIL_NEXT;
+	r->tail = index == 4 ? FW89_ROW_TAIL_NONE : FW89_ROW_TAIL_ARROW;
 	const char *values[] = {fw89_tr(categories[c->category].name), symbol(&units[c->from]),
 	        symbol(&units[c->to]), c->number, c->result};
-	r->sub = values[index];
+	r->second_line = values[index];
 }
 
 static void build(fw89_screen *s) {
@@ -78,9 +80,9 @@ static void build(fw89_screen *s) {
 		        symbol(&categories[c->category].units[c->to]));
 	} else
 		snprintf(c->result, sizeof(c->result), "%s", fw89_tr("utility.out_of_range"));
-	fw89_title(s, fw89_tr("converter.name"));
-	fw89_list(s, 5, FW89_ROW_DOUBLE, row, 0);
-	fw89_softkeys(s, fw89_tr("utility.swap"), FW89_ICON_CHECK, fw89_tr("ui.back"));
+	fw89_screen_set_title(s, fw89_tr("converter.name"));
+	fw89_screen_set_list(s, 5, FW89_ROW_DOUBLE, row, 0);
+	fw89_screen_set_softkeys(s, fw89_tr("utility.swap"), FW89_ICON_CHECK, fw89_tr("ui.back"));
 }
 
 static void category(fw89_screen *s, int choice) {
@@ -97,14 +99,15 @@ static void unit(fw89_screen *s, int choice) {
 	if (choice < 0)
 		return;
 	struct converter *c = fw89_app_data(fw89_screen_app(s));
-	if (fw89_list_focus(s) == 1)
+	if (fw89_list_focused_row(s) == 1)
 		c->from = choice;
 	else
 		c->to = choice;
 	fw89_screen_rebuild(s);
 }
 
-static bool amount(fw89_screen *s, const char *text, const char **why) {
+static bool amount(fw89_screen *s, const char *text, const char **why, void *context) {
+	(void)context;
 	char buf[48];
 	snprintf(buf, sizeof(buf), "%s", text);
 	char *comma = strchr(buf, ',');
@@ -139,21 +142,21 @@ static void activate(fw89_screen *s, unsigned index) {
 		fw89_sheet(s, fw89_tr(index == 1 ? "utility.from" : "utility.to"), labels, count,
 		        index == 1 ? c->from : c->to, unit);
 	} else if (index == 3) {
-		struct fw89_editor_def ed = {.title = fw89_tr("utility.amount"),
+		struct fw89_editor_definition ed = {.title = fw89_tr("utility.amount"),
 		        .text = c->number,
-		        .max = 24,
-		        .digits = true,
+		        .max_characters = 24,
+		        .start_with_digits = true,
 		        .done = amount};
 		fw89_editor_push(app, &ed, NULL);
 	} else if (isfinite(convert(c))) {
 		char text[40];
 		decimal(text, convert(c), 12);
-		fw89_copy_text(text);
+		fw89_clipboard_set_text(text);
 	}
 }
 
 static bool key(fw89_screen *s, const struct fw89_key *k) {
-	if (k->type != FW89_KEY_PRESS || k->role != FW89_ROLE_SOFT_LEFT)
+	if (k->type != FW89_KEY_PRESS || k->role != FW89_KEY_ROLE_SOFT_LEFT)
 		return false;
 	struct converter *c = fw89_app_data(fw89_screen_app(s));
 	double value = convert(c);
@@ -172,8 +175,8 @@ static void close_tool(fw89_screen *s) {
 	free(fw89_app_data(app));
 	fw89_app_set_data(app, NULL);
 }
-static const struct fw89_screen_def screen = {
-        .destroy = close_tool, .id = "converter", .build = build, .activate = activate, .key = key};
+static const struct fw89_screen_definition screen = {
+        .destroy = close_tool, .id = "converter", .build = build, .row_chosen = activate, .key = key};
 
 static int create(fw89_app *app) {
 	struct converter *c = calloc(1, sizeof(*c));
@@ -188,5 +191,5 @@ static int create(fw89_app *app) {
 	return -ENOMEM;
 }
 
-const struct fw89_app_def fw89_app_converter = {
+const struct fw89_app_definition fw89_app_converter = {
         .id = "converter", .name = "converter.name", .icon = FW89_ICON_ARROWS_LEFT_RIGHT, .create = create};

@@ -4,6 +4,7 @@
  *   **04*PIN*new*new#   **042*PIN2*new*new#   **05*PUK*new*new#   **052*PUK2*new*new#
  * Whatever begins like one stays in the phone. Only a complete one goes to the SIM, once.
  */
+#include <fw89/system/sim.h>
 #include <errno.h>
 #include <stdio.h>
 #include <string.h>
@@ -15,7 +16,7 @@
 static const struct code {
 	const char *start;
 	uint8_t first; /* the digits of the code in the first place: at least */
-	int8_t op;     /* enum fw89_sim_code, or -1: the PUK, fw89_telephony_unblock() */
+	int8_t op;     /* enum fw89_sim_code, or -1: the PUK, fw89_sim_unblock_pin() */
 	const char *form;
 } codes[] = {
         {"**04*", 4, FW89_SIM_CHANGE_PIN, "ui.simcode_pin_form"},
@@ -104,8 +105,8 @@ int ui_sim_code_send(const char *text) {
 	} else if (strcmp(next, again)) {
 		ui_error_show(ui_tr("ui.simcode_differ"));
 	} else {
-		err = c->op < 0 ? fw89_telephony_unblock(now, next) :
-		                  fw89_telephony_sim_code((enum fw89_sim_code)c->op, now, next);
+		err = c->op < 0 ? fw89_sim_unblock_pin(now, next) :
+		                  fw89_sim_change_code((enum fw89_sim_code)c->op, now, next);
 		if (err) {
 			ui_error_show(ui_tr(refusal(c, err)));
 		} else {

@@ -8,6 +8,8 @@
  *
  *   test_video_app WORKDIR
  */
+#include <fw89/system/video.h>
+#include <fw89/system/ui.h>
 #include "sdk_stand_in_files.h"
 
 #include <sys/stat.h>
@@ -31,7 +33,7 @@ bool fw89_video_name(const char *name) {
 	const char *dot = strrchr(name, '.');
 	return dot && !strcmp(dot, ".mp4");
 }
-int fw89_video_open_ex(const char *path, unsigned flags, fw89_video **out) {
+int fw89_video_open(const char *path, uint32_t flags, fw89_video **out) {
 	(void)flags;
 	CHECK(opens < 8);
 	snprintf(opened[opens++ % 8], sizeof(opened[0]), "%s", path);
@@ -46,20 +48,20 @@ void fw89_video_close(fw89_video *v) {
 	open_now -= v != NULL;
 	free(v);
 }
-void fw89_video_info(fw89_video *v, struct fw89_video_info *out) {
+void fw89_video_get_info(fw89_video *v, struct fw89_video_info *out) {
 	(void)v;
 	memset(out, 0, sizeof(*out));
-	out->w = 32;
-	out->h = 16;
+	out->width = 32;
+	out->height = 16;
 	out->duration_ms = length_ms;
-	snprintf(out->pix_fmt, sizeof(out->pix_fmt), "%s", failed_fmt ? failed_fmt : "");
-	snprintf(out->audio, sizeof(out->audio), "%s", audio);
+	snprintf(out->pixel_format, sizeof(out->pixel_format), "%s", failed_fmt ? failed_fmt : "");
+	snprintf(out->audio_codec, sizeof(out->audio_codec), "%s", audio);
 }
 int fw89_video_sound_error(fw89_video *v) {
 	(void)v;
 	return sound_err;
 }
-void fw89_video_stats(fw89_video *v, struct fw89_video_stats *out) {
+void fw89_video_get_statistics(fw89_video *v, struct fw89_video_statistics *out) {
 	(void)v;
 	memset(out, 0, sizeof(*out));
 }
@@ -70,7 +72,7 @@ void fw89_video_view(fw89_video *v, int box_w, int box_h, int turns, int *w, int
 	(void)turns;
 	*w = *h = 8;
 }
-bool fw89_video_can_smooth(fw89_video *v) {
+bool fw89_video_can_reduce_size(fw89_video *v) {
 	(void)v;
 	return false;
 }
@@ -86,10 +88,10 @@ int fw89_video_seek(fw89_video *v, uint32_t ms) {
 	v->pos = ms;
 	return 0;
 }
-uint32_t fw89_video_position(fw89_video *v) {
+uint32_t fw89_video_position_ms(fw89_video *v) {
 	return v->pos;
 }
-enum fw89_video_state fw89_video_state(fw89_video *v) {
+enum fw89_video_state fw89_video_get_state(fw89_video *v) {
 	return failed_fmt ? FW89_VIDEO_FAILED : v->playing ? FW89_VIDEO_PLAYING : FW89_VIDEO_PAUSED;
 }
 bool fw89_video_frame(fw89_video *v, uint16_t *px, int stride, uint32_t *seq) {
@@ -100,7 +102,7 @@ bool fw89_video_frame(fw89_video *v, uint16_t *px, int stride, uint32_t *seq) {
 	return false;
 }
 int fw89_video_frame_direct(
-        fw89_video *v, fw89_screen *s, fw89_el el, int x, int y, uint32_t *seq) {
+        fw89_video *v, fw89_screen *s, fw89_element el, int x, int y, uint32_t *seq) {
 	(void)v;
 	(void)s;
 	(void)el;
@@ -110,14 +112,14 @@ int fw89_video_frame_direct(
 	return -1;
 }
 int fw89_video_frame_rgb_direct(
-        fw89_video *v, fw89_screen *s, fw89_el el, int x, int y, uint32_t *seq) {
+        fw89_video *v, fw89_screen *s, fw89_element el, int x, int y, uint32_t *seq) {
 	return fw89_video_frame_direct(v, s, el, x, y, seq);
 }
-int fw89_video_over(fw89_video *v, const uint16_t *mask, int x, int y, int w, int h) {
+int fw89_video_set_text_overlay(fw89_video *v, const uint16_t *mask, int x, int y, int w, int h) {
 	(void)v, (void)mask, (void)x, (void)y, (void)w, (void)h;
 	return -1;
 }
-void fw89_app_keep_screen_on(fw89_app *a, bool on) {
+void fw89_app_set_keep_screen_on(fw89_app *a, bool on) {
 	(void)a;
 	(void)on;
 }
@@ -131,7 +133,7 @@ unsigned fw89_audio_volume(void) {
 const char *fw89_device_model(void) {
 	return "EL71";
 }
-void fw89_el_refresh_area(fw89_screen *s, fw89_el el, int x, int y, int w, int h) {
+void fw89_element_redraw_image_part(fw89_screen *s, fw89_element el, int x, int y, int w, int h) {
 	(void)s;
 	(void)el;
 	(void)x;
@@ -139,34 +141,36 @@ void fw89_el_refresh_area(fw89_screen *s, fw89_el el, int x, int y, int w, int h
 	(void)w;
 	(void)h;
 }
-void fw89_hud(unsigned level, unsigned max) {
+void fw89_volume_overlay_show(unsigned level, unsigned max) {
 	(void)level;
 	(void)max;
 }
 /* Every character ten pixels wide, but the ellipsis six. */
-bool fw89_text_glyph(int style, uint32_t codepoint, struct fw89_glyph *out) {
+bool fw89_text_get_glyph(enum fw89_text_style style, uint32_t codepoint, struct fw89_glyph *out) {
 	(void)style;
-	*out = (struct fw89_glyph){.advance = codepoint == 0x2026 ? 6 : 10, .line = 12, .bpp = 1};
+	*out = (struct fw89_glyph){.advance = codepoint == 0x2026 ? 6 : 10, .line_height = 12, .bits_per_pixel = 1};
 	return true;
 }
-int fw89_text_line(int style) {
+int fw89_text_line_height(enum fw89_text_style style) {
 	(void)style;
 	return 12;
 }
-uint16_t fw89_rgb565(int color) {
+uint16_t fw89_theme_color(enum fw89_color color) {
 	return (uint16_t)color;
 }
-fw89_settings *fw89_settings_open(const struct fw89_settings_def *def) {
+int fw89_settings_open(const struct fw89_settings_definition *def, fw89_settings **out) {
 	(void)def;
-	return NULL;
+	*out = NULL;
+	return *out ? 0 : -1;
 }
 void fw89_settings_close(fw89_settings *st) {
 	(void)st;
 }
-bool fw89_settings_get_bool(fw89_settings *st, uint16_t id) {
+int fw89_settings_get_bool(fw89_settings *st, uint16_t id, bool *out) {
 	(void)st;
 	(void)id;
-	return false;
+	*out = false;
+	return 0;
 }
 int fw89_settings_set_bool(fw89_settings *st, uint16_t id, bool value) {
 	(void)st;
@@ -174,7 +178,7 @@ int fw89_settings_set_bool(fw89_settings *st, uint16_t id, bool value) {
 	(void)value;
 	return 0;
 }
-int fw89_subscribe(fw89_app *a, unsigned mask, fw89_event_fn fn, void *ctx) {
+int fw89_event_subscribe(fw89_app *a, unsigned mask, fw89_event_callback fn, void *ctx) {
 	(void)a;
 	(void)mask;
 	(void)fn;
@@ -220,10 +224,10 @@ static void test_play_again(struct player *p) {
 	opens = 0;
 	failed_fmt = NULL;
 	open_err = -ENOENT;
-	key(FW89_ROLE_CENTER);
+	key(FW89_KEY_ROLE_CENTER);
 	CHECK(opens == 1 && open_now == 0 && the_app.top->empty);
 	open_err = 0;
-	key(FW89_ROLE_CENTER);
+	key(FW89_KEY_ROLE_CENTER);
 	CHECK(opens == 2 && open_now == 1 && !strcmp(opened[1], file("a.mp4")));
 	CHECK(p->fv && p->fv->pos == 41000 && p->fv->playing && p->state == FW89_VIDEO_PLAYING);
 
@@ -232,7 +236,7 @@ static void test_play_again(struct player *p) {
 	fire_timers();
 	failed_fmt = NULL;
 	length_ms = 5000;
-	key(FW89_ROLE_CENTER);
+	key(FW89_KEY_ROLE_CENTER);
 	CHECK(p->fv && p->fv->pos == 0 && p->fv->playing);
 	length_ms = 60000;
 
@@ -240,7 +244,7 @@ static void test_play_again(struct player *p) {
 	open_err = -EINVAL;
 	fw89_app_video.open(&the_app, file("a.mp4"));
 	opens = 0;
-	key(FW89_ROLE_CENTER);
+	key(FW89_KEY_ROLE_CENTER);
 	CHECK(opens == 0);
 	open_err = 0;
 }
@@ -349,7 +353,7 @@ int main(int argc, char **argv) {
 	failed_fmt = NULL;
 	test_play_again(p);
 	test_extra_codecs();
-	key(FW89_ROLE_SOFT_LEFT);
+	key(FW89_KEY_ROLE_SOFT_LEFT);
 	CHECK(!strcmp(sheet_title, "ui.options"));
 
 	while (the_app.top)

@@ -15,8 +15,7 @@
   "build": {
     "firmware": true,
     "sources": [
-      "apps/shortcuts/shortcuts.c",
-      "apps/shortcuts/pick.c"
+      "apps/shortcuts/shortcuts.c"
     ]
   }
 }

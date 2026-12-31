@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: MIT */
 /*
- * Only the places the user changed are in the file, FW89_DIR_APPS/mainmenu.layout, so an update
+ * Only the places the user changed are in the file, FW89_FOLDER_APPS/mainmenu.layout, so an update
  * that gives a place a new default reaches everyone who left it alone. Firmware that doesn't know
  * the softkeys' places skips them.
  */
@@ -35,7 +35,7 @@ static const char *const defaults[FW89_PLACES] = {
 /* A phone whose END opens the switcher has the Phone menu there: END doesn't lead to it. */
 static const char *default_of(unsigned place) {
 	bool unset;
-	if (place == FW89_PLACE_SOFT_RIGHT && !platform_board_key(FW89_ROLE_APP_SWITCHER, &unset))
+	if (place == FW89_PLACE_SOFT_RIGHT && !platform_board_key(FW89_KEY_ROLE_APP_SWITCHER, &unset))
 		return "app:phonemenu";
 	return defaults[place];
 }
@@ -76,7 +76,7 @@ static void loaded_one(const struct target_record *r, void *ctx) {
 }
 
 static int file(char path[128]) {
-	return fw89_fs_app_path("mainmenu", "layout", path, 128);
+	return fw89_app_get_file_path("mainmenu", "layout", path, 128);
 }
 
 static void load(void) {

@@ -65,7 +65,7 @@ enum ui_type {
 	UI_T_HEADLINE,
 	UI_T_DISPLAY,
 	UI_T_SMALL, /* logs: smaller than the caption, which has the characters it lacks */
-	UI_T_MONO, /* the caption in cells of one width (fw89/ui.h FW89_TEXT_MONO) */
+	UI_T_MONO, /* the caption in cells of one width (fw89/ui.h FW89_TEXT_MONOSPACE) */
 	UI_T_COUNT,
 };
 
@@ -221,15 +221,15 @@ struct ui_status {
 	char operator[17];    /* "" when the stack is off */
 	char network[73];     /* operator, whole, and the SIM's provider below it (fw89_network_name) */
 	char provider[73];
-	bool voicemail;       /* a mailbox of the network has something (fw89_sms_waiting) */
+	bool voicemail;       /* a mailbox of the network has something (fw89_sms_get_mailbox_counts) */
 	uint8_t limit;        /* enum ui_limit, while FW89_REG_UNREGISTERED */
 	char msisdn[31];      /* the SIM's own number; "" when none or not read yet */
 	struct ui_zone zone;
-	bool cpu;             /* the CPU widget is on (FW89_SYS_CPU_WIDGET) */
-	bool ram;             /* free RAM in the status bar (FW89_SYS_RAM_WIDGET) */
-	uint8_t battery_percent; /* enum fw89_battery_percent (fw89/settings.h) */
+	bool cpu;             /* the CPU widget is on (FW89_SYSTEM_SETTING_CPU_WIDGET) */
+	bool ram;             /* free RAM in the status bar (FW89_SYSTEM_SETTING_MEMORY_WIDGET) */
+	uint8_t battery_percent; /* enum fw89_battery_percent_place (fw89/settings.h) */
 	bool message;         /* one came since Messages was last in front */
-	bool message_full;    /* one waits for room in the mailbox (fw89_sms_held) */
+	bool message_full;    /* one waits for room in the mailbox (fw89_sms_is_waiting_for_space) */
 };
 extern struct ui_status ui_status;
 
@@ -247,7 +247,7 @@ int64_t ui_utc_min(void);
 int64_t ui_zone_utc(int64_t local_min);
 /* Tells everyone when summer time began or ended. */
 void ui_zone_tick(void);
-/* FW89_EV_SETTING for the apps. */
+/* FW89_EVENT_SYSTEM_SETTING for the apps. */
 void ui_setting_event(int id);
 /* Until the wall clock's next minute (the clock shown changes), UI_TICK_NONE for a test's
    fixed clock. */
@@ -307,7 +307,7 @@ enum ui_overlay {
 struct ui_list_state {
 	unsigned count;
 	int kind;
-	fw89_row_fn row;
+	fw89_row_callback row;
 	unsigned focus;
 	int32_t scroll;
 	bool digits;
@@ -315,6 +315,9 @@ struct ui_list_state {
 };
 
 struct ui_sheet {
+	int ids[UI_SHEET_MAX];
+	void (*closed)(fw89_screen *s);
+	bool by_id;
 	char *title;
 	char *items[UI_SHEET_MAX];
 	unsigned count, focus;
@@ -384,7 +387,7 @@ struct ui_el {
 	uint16_t icon;
 	int16_t parent;
 	int16_t w, h, stride, width;
-	bool placed; /* fw89_el_place */
+	bool placed; /* fw89_element_place_at */
 	lv_area_t place; /* x1, y1 and, in x2 and y2, the width and the height */
 	uint32_t value, max; /* a bar's; a wrapped text's most lines in max */
 	char *text;
@@ -402,7 +405,7 @@ struct ui_panel {
 };
 
 struct fw89_screen {
-	const struct fw89_screen_def *def;
+	const struct fw89_screen_definition *def;
 	void *ctx;
 	struct fw89_app *app; /* NULL for the system screens */
 	struct fw89_screen *below;
@@ -417,13 +420,13 @@ struct fw89_screen {
 	uint16_t sk_icon;
 	enum ui_body body;
 	struct ui_list_state list;
-	char *list_path; /* the path line above the list (fw89_list_path) */
+	char *list_path; /* the path line above the list (fw89_list_set_path_line) */
 	struct ui_icon_preview *preview; /* the strip under the list (fw89_icon_pack_preview) */
 	char *text; /* text view; empty state line */
 	char *hint; /* empty state hint */
 	uint16_t empty_icon;
 	int32_t text_scroll, text_hscroll;
-	bool text_nowrap; /* fw89_textview_wrap */
+	bool text_nowrap; /* fw89_text_view_set_line_wrap */
 	bool text_small;  /* text view: UI_T_SMALL (fw89_textview_log, fw89_textview_dense) */
 	bool text_log;    /* text view: built scrolled to its end (fw89_textview_log) */
 	struct ui_editor *editor;
@@ -446,24 +449,27 @@ struct fw89_screen {
 	void *widget; /* the body widget's state (list, text view) */
 	uint8_t drive_mask, drive_index;
 	lv_obj_t *drive_strip;
-	uint16_t title_done; /* fw89_title_progress(): thousandths + 1; 0: the plain line */
+	uint16_t title_done; /* fw89_screen_set_title_progress(): thousandths + 1; 0: the plain line */
 	lv_obj_t *title_bar; /* its track, with the filled part in it */
 };
 
 struct module;
 
+void ui_translations_clear(fw89_app *app);
+
 struct fw89_app {
-	const struct fw89_app_def *def; /* NULL: a free slot (apps from files come and go) */
-	struct module *module;          /* an app from a file (fw89_app_start_file), or NULL */
-	const struct fw89_app_def *stub; /* a packaged app's stub while its package runs (D131) */
+	struct app_translations *translations;
+	const struct fw89_app_definition *def; /* NULL: a free slot (apps from files come and go) */
+	struct module *module;          /* an app from a file (fw89_app_start_from_file), or NULL */
+	const struct fw89_app_definition *stub; /* a packaged app's stub while its package runs (D131) */
 	bool unload;                    /* closed: its module goes at the next tick */
 	void *data;
-	bool running, keep;
+	bool running, keep, closing;
 	bool pinned; /* ui_app_pin */
 	struct fw89_app *ret; /* where backing out of it returns, if still running */
 	struct fw89_screen *top;
 	uint32_t used;   /* order of use, for the switcher */
-	char label[FW89_APP_LABEL_MAX + 1]; /* fw89_app_set_label's; "" for the def's name */
+	char label[FW89_APP_SWITCHER_NAME_MAX + 1]; /* fw89_app_set_switcher_name's; "" for the def's name */
 	uint16_t *thumb; /* RGB565 snapshot of its screen when it left the front */
 	lv_image_dsc_t thumb_dsc;
 };
@@ -476,7 +482,7 @@ enum { UI_APPS_BUILTIN = 40, UI_APPS_FILES = 8 };
 #define UI_APP_TABLE_FITS \
 	_Static_assert(sizeof(fw89_app_table) / sizeof(fw89_app_table[0]) <= UI_APPS_BUILTIN - 1, \
 	        "raise UI_APPS_BUILTIN")
-extern const struct fw89_app_def *const fw89_app_table[];
+extern const struct fw89_app_definition *const fw89_app_table[];
 /* A packaged app's stub (ui/appmgr/packaged.c) has these as create and, if the app has a console
    command, command. */
 int ui_package_create(fw89_app *app);
@@ -488,18 +494,18 @@ int ui_start_bench(unsigned rounds);
 int ui_relink_test(void);
 
 /* App ID of the image, as its package's definition while that runs, or NULL. */
-const struct fw89_app_def *ui_image_app(const char *id);
+const struct fw89_app_definition *ui_image_app(const char *id);
 /* Its package isn't there: the menus grey it out. */
-bool ui_app_missing(const struct fw89_app_def *def);
+bool ui_app_missing(const struct fw89_app_definition *def);
 /* The page that app ID has become, or NULL. */
 const struct fw89_settings_page *ui_moved_app(const char *id);
 /* NULL past the last. */
-const struct fw89_app_def *ui_image_app_at(unsigned index);
+const struct fw89_app_definition *ui_image_app_at(unsigned index);
 /* Opens an app as the main menu does: Back returns to what is in front now. PAGE: what the app
    opens for ARG stands by itself, without the app's first screen under it (a page of Settings), and
    takes the place of what the app showed. */
 int ui_app_launch(const char *id, const char *arg, bool page);
-/* The same for an installed app that isn't the image's (fw89_app_start_file). */
+/* The same for an installed app that isn't the image's (fw89_app_start_from_file). */
 int ui_file_launch(const char *path, char *why, size_t len);
 
 void ui_appmgr_init(void);
@@ -537,17 +543,22 @@ void ui_status_changed(void);
 /* Only the bars changed (the signal, the network, a registration other than PIN_REQUIRED): the
    status bar is drawn again, not the idle screen or menu under it. */
 void ui_status_bar_changed(void);
-/* The card's answer to the PIN screen's fw89_telephony_pin() (ui/appmgr). */
+/* The card's answer to the PIN screen's fw89_sim_enter_pin() (ui/appmgr). */
 void ui_pin_result(uint8_t result, uint8_t tries);
 /* Builds the screen in front (after a system screen opened or closed). */
 void ui_show_front(void);
+
+struct ui_call_details {
+	uint8_t state, dir, cause;
+	char number[FW89_PHONE_NUMBER_MAX + 1];
+};
 
 /* Calls (ui/appmgr/call.c, doc/ui/README.md "Calls"): the dialler and the call screen. The
  * stack's report is ui_call_state()'s; the screens are system screens: ui_call_screen() is in
  * front of any app while ui_call_shown, ui_dial_screen() over the home screen while
  * ui_dial_shown. */
 struct ui_call {
-	struct fw89_call st;
+	struct ui_call_details st;
 	bool connected;      /* it was connected: its time is shown after it ended too */
 	bool frozen;         /* "ui-status callms=": the time stands still at frozen_ms */
 	uint32_t active_ms;  /* ui_ms() when it connected */
@@ -561,9 +572,9 @@ struct ui_call {
 extern struct ui_call ui_call;
 extern bool ui_call_shown, ui_dial_shown;
 void ui_call_init(void);
-void ui_call_state(const struct fw89_call *c);
+void ui_call_state(const struct ui_call_details *c);
 /* The call changed: tells the apps, then ui_call_state(). */
-void ui_call_event(const struct fw89_call *c);
+void ui_call_event(const struct ui_call_details *c);
 /* The idle screen's digit, or the Send key (NULL): the dialler. */
 void ui_call_open_dialler(const char *digit);
 /* The idle screen's Send key: the dialled calls, or the dialler without the Calls app. */
@@ -617,15 +628,18 @@ uint32_t ui_receive_tick(void);
 #endif
 /* "ui-status call= number= cause= callms=". */
 int ui_call_status_set(const char *k, const char *v);
-/* The string key for a refused dial (fw89_telephony_dial()'s -errno) in the status's words: not
+/* The string key for a refused dial (fw89_call_start()'s -errno) in the status's words: not
  * registered, transmit off, no network. */
 const char *ui_call_refusal(int err);
 /* "ui-bench": render a full screen of list rows n times. */
 void ui_bench(void);
 /* The app's timers and event subscriptions go when it closes (ui/sdk). */
+void ui_launchable_close_app(fw89_app *app);
+void ui_sdk_notify(uint32_t events);
+void ui_sdk_events_tick(void);
 void ui_sdk_app_closed(fw89_app *app);
 /* Drops the timers and event subscriptions whose callbacks are in [start, end): an app from a
-   file is unloaded (fw89_app_start_file). */
+   file is unloaded (fw89_app_start_from_file). */
 void ui_sdk_forget_code(uintptr_t start, uintptr_t end);
 /* The running app's handle (for a console command of its own), NULL when it doesn't run. */
 fw89_app *ui_app_running(const char *id);
@@ -721,7 +735,7 @@ void ui_empty_build(lv_obj_t *parent, uint16_t icon, const char *line, const cha
 
 /* An editor of the system's own, without an app, for Latin text: ui/appmgr/ussd.c. Send is Done,
  * too. */
-fw89_screen *ui_editor_system(const struct fw89_editor_def *def);
+fw89_screen *ui_editor_system(const struct fw89_editor_definition *def);
 void ui_editor_build(fw89_screen *s);
 bool ui_editor_key(fw89_screen *s, const struct fw89_key *k);
 void ui_editor_tick(fw89_screen *s);
@@ -747,7 +761,7 @@ void ui_term_insert(fw89_screen *s, const char *sym);
 void ui_term_free(fw89_screen *s);
 /* Pushes a screen whose editor state is ed (fw89_editor_push). */
 fw89_screen *ui_screen_push_with(
-        fw89_app *app, const struct fw89_screen_def *def, void *ctx, struct ui_editor *ed);
+        fw89_app *app, const struct fw89_screen_definition *def, void *ctx, struct ui_editor *ed);
 
 /* enum fw89_color to the theme's colour for text, icons and bars. */
 enum ui_color ui_sdk_color(int c);
@@ -817,7 +831,7 @@ void ui_charger_changed(void);
 /* powerd stopped charging for a fault: an error, to unplug the charger. */
 void ui_charge_fault(void);
 void ui_toast_show(const char *text, uint16_t icon);
-/* An error over every screen until OK (fw89_error; doc/ui/README.md, "Errors"). */
+/* An error over every screen until OK (fw89_error_show; doc/ui/README.md, "Errors"). */
 void ui_error_show(const char *text);
 /* The phone switches off: the app in front saves what it would when it leaves. */
 void ui_app_pause_front(void);
@@ -886,7 +900,7 @@ struct ui_power {
 	bool inhibit;       /* sent to powerd: no timeouts (test hold, ui-pause, an app's keep) */
 	bool core_inhibit;  /* the core's own reason (ui_power_inhibit) */
 	fw89_app *vibrator; /* last native app to request a pulse */
-	fw89_app *keeper;   /* the app keeping the screen on (fw89_app_keep_screen_on) */
+	fw89_app *keeper;   /* the app keeping the screen on (fw89_app_set_keep_screen_on) */
 	bool swallow;       /* the rest of a key that woke the screen */
 	uint8_t swallow_code;
 	uint16_t mv;
@@ -900,7 +914,7 @@ struct ui_power {
 extern struct ui_power ui_power;
 /* A key: tells powerd, returns false if it only woke the screen. */
 bool ui_power_key(const struct fw89_key *k);
-/* The core's reason for no timeouts; an app's fw89_app_keep_screen_on adds to it. */
+/* The core's reason for no timeouts; an app's fw89_app_set_keep_screen_on adds to it. */
 void ui_power_inhibit(bool on);
 /* A call or an alarm rings: the screen is lit and stays so. */
 void ui_power_ringing(bool on);
@@ -963,17 +977,17 @@ void ui_sdk_bus_in(const struct bus_msg *m);
 void ui_sdk_start(struct bus *bus);
 /* The services started after the UI (ui_core_started): the playback state and the queue again. */
 void ui_sdk_started(void);
-/* The card's state as storaged reported it (enum fw89_card). */
+/* The card's state as storaged reported it (enum fw89_card_state). */
 extern uint8_t ui_card_state;
 /* Free bytes on the mounted card; false without one. */
 bool ui_card_free(uint64_t *bytes);
 /* The last playback state audiod reported, and the queue as mediad reported it. */
 struct fw89_playback;
-struct fw89_now;
+struct fw89_media_now_playing;
 const struct fw89_playback *ui_play_now(void);
-/* The state of the queue's song (enum fw89_play_state), whatever else audiod plays. */
+/* The state of the queue's song (enum fw89_playback_state), whatever else audiod plays. */
 uint8_t ui_song_state(void);
-const struct fw89_now *ui_media_now(void);
+const struct fw89_media_now_playing *ui_media_now(void);
 /* The player of the phone that uses this one as its Bluetooth speaker, while it was the last to play:
    1 it plays, 0 it doesn't; else -1. */
 int ui_sender_state(void);

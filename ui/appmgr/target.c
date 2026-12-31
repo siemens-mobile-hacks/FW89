@@ -4,7 +4,12 @@
  * are there, and opening them; the pages of Settings, the main menu's places and the idle screen's
  * softkeys.
  */
+#include <fw89/system/bus.h>
 #include <errno.h>
+#include <stdlib.h>
+#include <strings.h>
+#include <fw89/launchable.h>
+#include <fw89/system/jars.h>
 #include <stdio.h>
 #include <string.h>
 #include <unistd.h>
@@ -12,7 +17,7 @@
 #include <fw89/bluetooth.h>
 #include <fw89/contacts.h>
 #include <fw89/fs.h>
-#include <fw89/program.h>
+#include <fw89/system/program.h>
 #include <fw89/system/store.h>
 #include <fw89/system/target.h>
 
@@ -91,7 +96,7 @@ static const struct {
 static bool page_here(unsigned i) {
 	if (pages[i].needs != ALWAYS && pages[i].needs != LEGACY && CABLE_IMAGE)
 		return false;
-	return pages[i].needs != BLUETOOTH || (!UI_SHELL_ONLY && fw89_bluetooth_supported());
+	return pages[i].needs != BLUETOOTH || (!UI_SHELL_ONLY && fw89_bluetooth_is_supported());
 }
 
 const struct fw89_settings_page *fw89_settings_page_at(unsigned index) {
@@ -177,19 +182,31 @@ static void copy(char *out, size_t len, const char *s) {
 	out[n] = 0;
 }
 
-const char *fw89_app_menu_name(const struct fw89_app_def *def) {
+const char *fw89_app_menu_name(const struct fw89_app_definition *def) {
 	return ui_tr(!strcmp(def->id, "phonemenu") ? "ui.phone_menu"
 	             : !strcmp(def->id, "music") ? "ui.mediaplayer"
 	             : !strcmp(def->id, "files") ? "ui.explorer"
 	                                         : def->name);
 }
 
-bool ui_app_missing(const struct fw89_app_def *def) {
+bool ui_app_missing(const struct fw89_app_definition *def) {
 	return def->create == ui_package_create && !fw89_store_has(def->id);
 }
 
+bool ui_sim_menu_any(void);
+
+static bool visible_app(const char *id) {
+	const struct fw89_app_definition *def = ui_image_app(id);
+	if (def)
+		return !def->hidden_in_menu && (strcmp(id, "simmenu") || ui_sim_menu_any());
+	struct fw89_store_item it;
+	int i = fw89_store_find(id);
+	return i >= 0 && !fw89_store_item(i, &it) && !it.hidden && !it.launcher &&
+	        it.kind == FW89_MODULE_UI && it.state == FW89_STORE_READY;
+}
+
 static void look_app(const char *id, struct fw89_target_look *out) {
-	const struct fw89_app_def *def = ui_image_app(id);
+	const struct fw89_app_definition *def = ui_image_app(id);
 	out->app = id;
 	if (def) {
 		copy(out->name, sizeof(out->name), fw89_app_menu_name(def));
@@ -201,7 +218,7 @@ static void look_app(const char *id, struct fw89_target_look *out) {
 	int i = fw89_store_find(id);
 	out->icon = FW89_ICON_SQUARES_FOUR;
 	out->data = true;
-	if (i >= 0 && !fw89_store_item(i, &it) && it.kind == FW89_MODULE_UI) {
+	if (i >= 0 && !fw89_store_item(i, &it) && it.kind == FW89_MODULE_UI && it.state == FW89_STORE_READY && !it.launcher) {
 		snprintf(out->name, sizeof(out->name), "%s", it.title ? it.title : it.name);
 		if (it.icon != FW89_ICON_NONE)
 			out->icon = it.icon;
@@ -219,7 +236,7 @@ void fw89_target_look(const struct fw89_target *t, struct fw89_target_look *out)
 		out->data = true;
 	} else if ((s = fw89_target_is(id, FW89_TARGET_NUMBER))) {
 		bool known =
-		        !UI_SHELL_ONLY && fw89_contact_find(s, out->name, sizeof(out->name), NULL) == 1;
+		        !UI_SHELL_ONLY && fw89_contact_find_by_number(s, NULL, out->name, sizeof(out->name)) == 1;
 		if (!known)
 			snprintf(out->name, sizeof(out->name), "%s", s);
 		out->icon = known ? FW89_ICON_USER : FW89_ICON_DEVICE_MOBILE;
@@ -247,17 +264,17 @@ void fw89_target_look(const struct fw89_target *t, struct fw89_target_look *out)
 }
 
 bool fw89_target_app_at(unsigned index, struct fw89_target *out) {
-	const struct fw89_app_def *def;
+	const struct fw89_app_definition *def;
 	struct fw89_store_item it;
 	const char *id = NULL;
 	for (unsigned i = 0; !id && (def = ui_image_app_at(i)); i++) {
 		bool there = def->create != ui_package_create || fw89_store_has(def->id);
-		bool listed = !def->menu_hidden || !strcmp(def->id, "about") || !strcmp(def->id, "phonemenu");
+		bool listed = !def->hidden_in_menu || !strcmp(def->id, "about") || !strcmp(def->id, "phonemenu");
 		if (listed && there && index-- == 0)
 			id = def->id;
 	}
 	for (int i = 0; !id && !fw89_store_item(i, &it); i++)
-		if (it.kind == FW89_MODULE_UI && !it.hidden && !ui_image_app(it.name) && index-- == 0)
+		if (it.kind == FW89_MODULE_UI && !it.hidden && !it.launcher && it.state == FW89_STORE_READY && !ui_image_app(it.name) && index-- == 0)
 			id = it.name;
 	if (!id)
 		return false;
@@ -300,7 +317,7 @@ static int open_java(const struct fw89_target *t, const char *path) {
 	struct fw89_status st;
 	if (access(path, F_OK)) {
 		fw89_status_get(&st);
-		bool card = !strncmp(path, FW89_DIR_CARD "/", sizeof(FW89_DIR_CARD));
+		bool card = !strncmp(path, FW89_FOLDER_CARD "/", sizeof(FW89_FOLDER_CARD));
 		return gone(t, card && st.card != FW89_CARD_MOUNTED ? "target.card_out" : "target.deleted");
 	}
 	if (!ui_image_app("j2me")) {
@@ -328,7 +345,7 @@ int fw89_target_open(const struct fw89_target *t) {
 	if (!t->id[0])
 		return -EINVAL;
 	if ((s = fw89_target_is(id, FW89_TARGET_NUMBER))) {
-		fw89_dial(s);
+		fw89_call_dial(s);
 		return 0;
 	}
 	if ((s = fw89_target_is(id, FW89_TARGET_APP)))
@@ -401,7 +418,7 @@ void fw89_place_label(unsigned place, char *buf, size_t len) {
 	if (!fw89_menu_get(place, &t))
 		return;
 	const char *app = fw89_target_is(t.id, FW89_TARGET_APP);
-	const struct fw89_app_def *def = app ? ui_image_app(app) : NULL;
+	const struct fw89_app_definition *def = app ? ui_image_app(app) : NULL;
 	if (def) {
 		copy(buf, len, ui_tr(def->name));
 	} else if (fw89_target_is(t.id, FW89_TARGET_JAVA) && t.name[0]) {
@@ -411,4 +428,229 @@ void fw89_place_label(unsigned place, char *buf, size_t len) {
 		fw89_target_look(&t, &look);
 		copy(buf, len, look.name);
 	}
+}
+
+/* App names belong to the snapshot. Java entries are indices into a retained cache, so
+ * neither a filter nor sorting copies a 255-byte path per program. */
+struct launch_entry {
+	const struct jars *jars;
+	unsigned index;
+	char *app;
+};
+
+struct fw89_launchable_list {
+	struct fw89_launchable_list *next;
+	fw89_app *owner;
+	struct jars jars;
+	struct launch_entry *items;
+	unsigned count, capacity;
+};
+
+static fw89_launchable_list *snapshots;
+
+static int launch_kind(const struct fw89_launchable *item) {
+	if (!item || !memchr(item->id, 0, sizeof(item->id)) ||
+	        !memchr(item->name, 0, sizeof(item->name)) ||
+	        jar_utf8(item->id, sizeof(item->id)) < 0 || jar_utf8(item->name, sizeof(item->name)) < 0)
+		return -EINVAL;
+	const char *v = strchr(item->id, ':');
+	if (!v || !*++v || !strcmp(v, "..") || !strncmp(v, "../", 3) ||
+	        strstr(v, "/../") || (strlen(v) >= 3 && !strcmp(v + strlen(v) - 3, "/..")) || strchr(v, '\\') || strstr(v, "//"))
+		return -EINVAL;
+	if (fw89_target_is(item->id, FW89_TARGET_APP) && strlen(v) <= 31 &&
+	        !v[strspn(v, "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-." )])
+		return FW89_LAUNCHABLE_KIND_APP;
+	if (fw89_target_is(item->id, FW89_TARGET_NUMBER)) {
+		const char *p = v + (*v == '+');
+		if (*p && strlen(v) <= FW89_PHONE_NUMBER_MAX && !p[strspn(p, "0123456789*#pw")])
+			return FW89_LAUNCHABLE_KIND_PHONE_NUMBER;
+	}
+	if (fw89_target_is(item->id, FW89_TARGET_PAGE) && v[0] != '/' &&
+	        !v[strspn(v, "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-./")])
+		return FW89_LAUNCHABLE_KIND_SETTINGS_PAGE;
+	if (fw89_target_is(item->id, FW89_TARGET_JAVA) &&
+	        (!strncmp(v, "/data/", 6) || !strncmp(v, "/card/", 6)) &&
+	        !strstr(v, "/./") && !strcasecmp(fw89_path_extension(v), "jar"))
+		return FW89_LAUNCHABLE_KIND_JAVA;
+	return -EINVAL;
+}
+
+int fw89_launchable_get_info(const struct fw89_launchable *item, struct fw89_launchable_info *out) {
+	int kind = launch_kind(item);
+	if (!out || kind < 0)
+		return -EINVAL;
+	struct fw89_target t = {0};
+	struct fw89_target_look look = {0};
+	strcpy(t.id, item->id);
+	strcpy(t.name, item->name);
+	if (kind == FW89_LAUNCHABLE_KIND_JAVA) {
+		struct jars jars = {0};
+		look.missing = true;
+		look.data = true;
+		look.icon = FW89_ICON_COFFEE;
+		if (jars_get(&jars)) {
+			for (unsigned i = 0; i < jars.n; i++)
+				if (!strcmp(jars_path(&jars, i), item->id + 5)) {
+					char name[FW89_JAVA_NAME_MAX + 1];
+					copy(look.name, sizeof(look.name), jars_title(&jars, i, name));
+					look.missing = false;
+					break;
+				}
+			jars_put(&jars);
+		}
+	} else {
+		fw89_target_look(&t, &look);
+		if (kind == FW89_LAUNCHABLE_KIND_APP && !visible_app(item->id + 4))
+			look.missing = true;
+	}
+	*out = (struct fw89_launchable_info){.icon = look.icon, .is_missing = look.missing,
+	        .name_scrolls = look.data, .app_id = kind == FW89_LAUNCHABLE_KIND_JAVA ? item->id :
+	                kind == FW89_LAUNCHABLE_KIND_APP ? item->id + 4 : NULL};
+	copy(out->name, sizeof(out->name),
+	        look.missing || !look.name[0] ? (item->name[0] ? item->name : item->id) : look.name);
+	return 0;
+}
+
+static const char *entry_name(const struct launch_entry *e, char *name) {
+	return e->jars ? jars_title(e->jars, e->index, name) : e->app + strlen(e->app) + 1;
+}
+
+static int compare_entries(const void *a, const void *b) {
+	const struct launch_entry *x = a, *y = b;
+	char left[FW89_JAVA_NAME_MAX + 1], right[FW89_JAVA_NAME_MAX + 1];
+	int cmp = fw89_name_compare(entry_name(x, left), entry_name(y, right));
+	if (cmp)
+		return cmp;
+	if (!x->jars || !y->jars)
+		return x->jars ? 1 : y->jars ? -1 : strcmp(x->app, y->app);
+	return strcmp(jars_path(x->jars, x->index), jars_path(y->jars, y->index));
+}
+
+static int append_entry(fw89_launchable_list *list, const char *id, const char *name, unsigned i) {
+	if (list->count == list->capacity) {
+		unsigned capacity = list->capacity ? list->capacity * 2 : 16;
+		struct launch_entry *items = realloc(list->items, capacity * sizeof(*items));
+		if (!items)
+			return -ENOMEM;
+		list->capacity = capacity;
+		list->items = items;
+	}
+	struct launch_entry *e = &list->items[list->count];
+	*e = (struct launch_entry){.jars = id ? NULL : &list->jars, .index = i};
+	if (id) {
+		size_t n = strlen(id) + 1;
+		e->app = malloc(n + strlen(name) + 1);
+		if (!e->app)
+			return -ENOMEM;
+		memcpy(e->app, id, n);
+		strcpy(e->app + n, name);
+	}
+	list->count++;
+	return 0;
+}
+
+void fw89_launchable_list_close(fw89_launchable_list *list) {
+	if (!list)
+		return;
+	fw89_launchable_list **p = &snapshots;
+	while (*p && *p != list)
+		p = &(*p)->next;
+	if (!*p)
+		return;
+	*p = list->next;
+	for (unsigned i = 0; i < list->count; i++)
+		free(list->items[i].app);
+	free(list->items);
+	jars_put(&list->jars);
+	free(list);
+}
+
+void ui_launchable_close_app(fw89_app *app) {
+	fw89_launchable_list *next;
+	for (fw89_launchable_list *list = snapshots; list; list = next) {
+		next = list->next;
+		if (list->owner == app)
+			fw89_launchable_list_close(list);
+	}
+}
+
+bool fw89_name_matches_typed_digits(const char *name, const char *digits) {
+	return name && digits && !digits[strspn(digits, "0123456789")] &&
+	       (!*digits || fw89_name_matches(name, digits));
+}
+
+int fw89_launchable_list_open(fw89_app *app, uint32_t kinds, const char *digits,
+        fw89_launchable_list **out) {
+	if (!out)
+		return -EINVAL;
+	*out = NULL;
+	if (!app || !kinds || (kinds & ~(FW89_LAUNCHABLE_KIND_APP | FW89_LAUNCHABLE_KIND_JAVA)) ||
+	        (digits && digits[strspn(digits, "0123456789")]))
+		return -EINVAL;
+	fw89_launchable_list *list = calloc(1, sizeof(*list));
+	if (!list)
+		return -ENOMEM;
+	list->next = snapshots;
+	snapshots = list;
+	list->owner = app;
+	int err = 0;
+	if ((kinds & FW89_LAUNCHABLE_KIND_JAVA) && ui_image_app("j2me") && !jars_get(&list->jars))
+		err = -EAGAIN;
+	if (kinds & FW89_LAUNCHABLE_KIND_APP) {
+		struct fw89_target t;
+		for (unsigned i = 0; !err && fw89_target_app_at(i, &t); i++) {
+			if (!visible_app(t.id + 4))
+				continue;
+			struct fw89_target_look look;
+			fw89_target_look(&t, &look);
+			if (!look.missing && (!digits || fw89_name_matches_typed_digits(look.name, digits)))
+				err = append_entry(list, t.id, look.name, 0);
+		}
+	}
+	for (unsigned i = 0; !err && i < list->jars.n; i++) {
+		char name[FW89_JAVA_NAME_MAX + 1];
+		const char *title = jars_title(&list->jars, i, name);
+		if (!digits || fw89_name_matches_typed_digits(title, digits))
+			err = append_entry(list, NULL, NULL, i);
+	}
+	if (err) {
+		fw89_launchable_list_close(list);
+		return err;
+	}
+	if (list->count > 1)
+		qsort(list->items, list->count, sizeof(*list->items), compare_entries);
+	*out = list;
+	return 0;
+}
+
+unsigned fw89_launchable_list_count(const fw89_launchable_list *list) {
+	return list ? list->count : 0;
+}
+
+int fw89_launchable_list_get(const fw89_launchable_list *list, unsigned index,
+        struct fw89_launchable *out) {
+	if (!list || !out)
+		return -EINVAL;
+	if (index >= list->count)
+		return -ENOENT;
+	const struct launch_entry *e = &list->items[index];
+	char name[FW89_JAVA_NAME_MAX + 1];
+	*out = (struct fw89_launchable){0};
+	if (e->jars)
+		snprintf(out->id, sizeof(out->id), "java:%s", jars_path(e->jars, e->index));
+	else
+		strcpy(out->id, e->app);
+	copy(out->name, sizeof(out->name), entry_name(e, name));
+	return 0;
+}
+
+int fw89_launchable_open(const struct fw89_launchable *item) {
+	struct fw89_launchable_info info;
+	int err = fw89_launchable_get_info(item, &info);
+	if (err || info.is_missing)
+		return err ? err : -ENOENT;
+	struct fw89_target t;
+	strcpy(t.id, item->id);
+	strcpy(t.name, item->name);
+	return fw89_target_open(&t);
 }

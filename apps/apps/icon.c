@@ -44,7 +44,7 @@ struct icons {
 	/* Under lock. */
 	pthread_t thread;
 	bool running, joinable, quit, fresh;
-	fw89_timer *poll;
+	int poll;
 };
 
 struct icons *icons_new(fw89_app *app, unsigned box, uint32_t bg) {
@@ -163,10 +163,10 @@ static void icons_poll(void *ctx) {
 	c->fresh = false;
 	pthread_mutex_unlock(&c->lock);
 	if (fresh && c->screen)
-		fw89_list_refresh(c->screen);
+		fw89_list_refresh_visible_rows(c->screen);
 	if (!running) {
 		fw89_timer_stop(c->poll);
-		c->poll = NULL;
+		c->poll = 0;
 		join(c);
 	}
 }
@@ -182,7 +182,7 @@ bool icons_wait(struct icons *c, unsigned ms) {
 			return false;
 		usleep(10 * 1000);
 	}
-	if (c->poll)
+	if (c->poll > 0)
 		icons_poll(c);
 	return true;
 }
@@ -200,8 +200,8 @@ static void start(struct icons *c) {
 	c->running = pthread_create(&c->thread, &attr, run, c) == 0;
 	c->joinable = c->running;
 	pthread_attr_destroy(&attr);
-	if (c->running && !c->poll)
-		c->poll = fw89_timer_start(c->app, POLL_MS, true, icons_poll, c);
+	if (c->running && c->poll <= 0)
+		c->poll = fw89_timer_start_repeating(c->app, POLL_MS, icons_poll, c);
 }
 
 /* A place for another icon: with the cache full, that of the one shown longest ago. */
@@ -244,8 +244,8 @@ void icons_row(struct icons *c, const char *path, uint32_t stamp, struct fw89_ro
 		ic->used = ++c->clock;
 	if (ic && ic->state == I_DONE) {
 		row->image = ic->px;
-		row->image_w = ic->w;
-		row->image_h = ic->h;
+		row->image_width = ic->w;
+		row->image_height = ic->h;
 	} else if (ic && ic->state == I_NONE) {
 		ic->state = I_WANTED;
 		start(c);

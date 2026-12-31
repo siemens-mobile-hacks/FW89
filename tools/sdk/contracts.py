@@ -47,6 +47,8 @@ def snapshot(sdk):
 def compare(old, new):
     if old == new:
         return
+    if int(new['sdk'].split('.')[0]) > int(old['sdk'].split('.')[0]):
+        return
     for group in ('public', 'private', 'structures'):
         for name, signature in old[group].items():
             if group == 'public' and name in REMOVED:
@@ -59,4 +61,4 @@ def compare(old, new):
         if gone:
             raise ValueError(f'{group}: missing exports {sorted(gone)}')
     if tuple(map(int, new['sdk'].split('.'))) <= tuple(map(int, old['sdk'].split('.'))):
-        raise ValueError('raise FW89_API_VERSION for new public or internal exports')
+        raise ValueError('raise FW89_SDK_VERSION for new public or internal exports')

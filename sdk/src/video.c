@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: MIT */
 /* fw89/video.h on services/video's engine (video/video.h); its sound goes through the UI's bus
    endpoint (sdk_port_bus()). */
+#include <fw89/system/video.h>
 #include <errno.h>
 #include <fcntl.h>
 #include <stdatomic.h>
@@ -29,6 +30,7 @@ _Static_assert((int)FW89_VIDEO_PAUSED == (int)VIDEO_PAUSED &&
 struct fw89_video {
 	struct video *v;
 	bool asked; /* fw89_video_frame_direct was the last call before fw89_video_frame */
+	bool force_copy;
 	bool stale; /* the last picture went to the panel only, not into the app's pixels */
 	bool direct;
 };
@@ -39,19 +41,17 @@ bool fw89_video_name(const char *name) {
 	return video_name(name);
 }
 
-bool fw89_video_probe(const char *path) {
-	uint8_t head[256]; /* a transport stream's second sync byte, Ogg's codec */
+int fw89_video_probe(const char *path) {
+	uint8_t head[256];
+	if (!path)
+		return -EINVAL;
 	int fd = open(path, O_RDONLY);
-
 	if (fd < 0)
-		return false;
+		return -errno;
 	ssize_t n = read(fd, head, sizeof(head));
+	int result = n < 0 ? -errno : n && video_magic(head, (size_t)n) ? 0 : -ENOEXEC;
 	close(fd);
-	return n > 0 && video_magic(head, (size_t)n);
-}
-
-int fw89_video_open(const char *path, fw89_video **out) {
-	return fw89_video_open_ex(path, 0, out);
+	return result;
 }
 
 struct again {
@@ -67,15 +67,17 @@ static bool opens(void *ctx) {
 	return a->err != -EFBIG && a->err != -ENOMEM;
 }
 
-int fw89_video_open_ex(const char *path, unsigned flags, fw89_video **out) {
+int fw89_video_open(const char *path, uint32_t flags, fw89_video **out) {
 	struct video_config cfg = {0};
 	int err;
 
-	*out = NULL;
-	if (!path || !*path || (flags & ~(FW89_VIDEO_SMOOTH | FW89_VIDEO_DIRECT | FW89_VIDEO_PREVIEW)))
+	if (!out)
 		return -EINVAL;
-	bool preview = flags & FW89_VIDEO_PREVIEW;
-	if (preview && flags != FW89_VIDEO_PREVIEW)
+	*out = NULL;
+	if (!path || !*path || (flags & ~(FW89_VIDEO_REDUCE_SIZE | FW89_VIDEO_DIRECT_DISPLAY | FW89_VIDEO_SILENT_PREVIEW)))
+		return -EINVAL;
+	bool preview = flags & FW89_VIDEO_SILENT_PREVIEW;
+	if (preview && flags != FW89_VIDEO_SILENT_PREVIEW)
 		return -EINVAL;
 	if (atomic_exchange(&open_one, true))
 		return -EBUSY;
@@ -86,13 +88,13 @@ int fw89_video_open_ex(const char *path, unsigned flags, fw89_video **out) {
 	}
 	if (!preview)
 		cfg.bus = sdk_port_bus();
-	cfg.smooth = (flags & FW89_VIDEO_SMOOTH) != 0;
-	if (flags & FW89_VIDEO_DIRECT) {
+	cfg.smooth = (flags & FW89_VIDEO_REDUCE_SIZE) != 0;
+	if (flags & FW89_VIDEO_DIRECT_DISPLAY) {
 		const char *model = fw89_device_model();
 		w->direct = cfg.direct = !strcmp(model, "S75") || !strcmp(model, "C81");
 	}
-	cfg.screen_w = preview ? 96 : fw89_ui_size(FW89_SIZE_SCREEN_W);
-	cfg.screen_h = preview ? 96 : fw89_ui_size(FW89_SIZE_SCREEN_H);
+	cfg.screen_w = preview ? 96 : fw89_theme_size(FW89_SIZE_SCREEN_W);
+	cfg.screen_h = preview ? 96 : fw89_theme_size(FW89_SIZE_SCREEN_H);
 	err = video_open(path, &cfg, &w->v);
 	if (!preview && (err == -EFBIG || err == -ENOMEM)) {
 		struct again a = {path, &cfg, &w->v, err};
@@ -108,7 +110,7 @@ int fw89_video_open_ex(const char *path, unsigned flags, fw89_video **out) {
 	return 0;
 }
 
-bool fw89_video_can_smooth(fw89_video *w) {
+bool fw89_video_can_reduce_size(fw89_video *w) {
 	struct video_info info = {0};
 	video_get_info(w->v, &info);
 	return info.can_smooth;
@@ -126,32 +128,32 @@ int fw89_video_sound_error(fw89_video *w) {
 	return video_sound_error(w->v);
 }
 
-void fw89_video_info(fw89_video *w, struct fw89_video_info *out) {
+void fw89_video_get_info(fw89_video *w, struct fw89_video_info *out) {
 	struct video_info in;
 
 	video_get_info(w->v, &in);
 	memset(out, 0, sizeof(*out));
 	memcpy(out->container, in.container, sizeof(out->container));
-	memcpy(out->video, in.video, sizeof(out->video));
-	memcpy(out->audio, in.audio, sizeof(out->audio));
-	out->w = in.w;
-	out->h = in.h;
-	out->fps_x100 = in.fps_x100;
-	out->video_bps = in.video_bps;
-	out->audio_bps = in.audio_bps;
+	memcpy(out->video_codec, in.video, sizeof(out->video_codec));
+	memcpy(out->audio_codec, in.audio, sizeof(out->audio_codec));
+	out->width = in.w;
+	out->height = in.h;
+	out->frames_per_second_x100 = in.fps_x100;
+	out->video_bits_per_second = in.video_bps;
+	out->audio_bits_per_second = in.audio_bps;
 	out->duration_ms = in.duration_ms;
-	out->audio_rate = in.audio_rate;
+	out->audio_sample_rate_hz = in.audio_rate;
 	out->audio_channels = in.audio_channels;
-	out->sound = in.sound;
-	out->reduced = in.lowres > 0;
-	_Static_assert(sizeof(out->profile) == sizeof(in.profile) &&
-	                       sizeof(out->level) == sizeof(in.level) &&
-	                       sizeof(out->pix_fmt) == sizeof(in.pix_fmt) &&
+	out->has_sound = in.sound;
+	out->reduced_size = in.lowres > 0;
+	_Static_assert(sizeof(out->video_profile) == sizeof(in.profile) &&
+	                       sizeof(out->video_level) == sizeof(in.level) &&
+	                       sizeof(out->pixel_format) == sizeof(in.pix_fmt) &&
 	                       sizeof(out->audio_profile) == sizeof(in.audio_profile),
 	        "fw89/video.h's names are video/video.h's");
-	memcpy(out->profile, in.profile, sizeof(out->profile));
-	memcpy(out->level, in.level, sizeof(out->level));
-	memcpy(out->pix_fmt, in.pix_fmt, sizeof(out->pix_fmt));
+	memcpy(out->video_profile, in.profile, sizeof(out->video_profile));
+	memcpy(out->video_level, in.level, sizeof(out->video_level));
+	memcpy(out->pixel_format, in.pix_fmt, sizeof(out->pixel_format));
 	memcpy(out->audio_profile, in.audio_profile, sizeof(out->audio_profile));
 }
 
@@ -171,11 +173,11 @@ int fw89_video_seek(fw89_video *w, uint32_t ms) {
 	return video_seek(w->v, ms);
 }
 
-enum fw89_video_state fw89_video_state(fw89_video *w) {
+enum fw89_video_state fw89_video_get_state(fw89_video *w) {
 	return (enum fw89_video_state)video_state(w->v);
 }
 
-uint32_t fw89_video_position(fw89_video *w) {
+uint32_t fw89_video_position_ms(fw89_video *w) {
 	return video_position(w->v);
 }
 
@@ -190,7 +192,7 @@ bool fw89_video_frame(fw89_video *w, uint16_t *px, int stride, uint32_t *seq) {
 
 struct direct_to {
 	fw89_screen *s;
-	fw89_el el;
+	fw89_element el;
 	int x, y;
 	enum sdk_video_path path;
 };
@@ -200,7 +202,7 @@ static int send_direct(void *ctx, const void *px, int w, int h, bool vuy) {
 	return sdk_ui_direct_video(d->s, d->el, d->x, d->y, w, h, px, vuy, d->path);
 }
 
-static int frame_direct(fw89_video *w, fw89_screen *s, fw89_el el, int x, int y, uint32_t *seq,
+static int frame_direct(fw89_video *w, fw89_screen *s, fw89_element el, int x, int y, uint32_t *seq,
         enum sdk_video_path path) {
 	struct direct_to d = {s, el, x, y, path};
 	int vw, vh, r = -EPERM;
@@ -224,27 +226,27 @@ static int frame_direct(fw89_video *w, fw89_screen *s, fw89_el el, int x, int y,
 }
 
 int fw89_video_frame_direct(
-        fw89_video *w, fw89_screen *s, fw89_el el, int x, int y, uint32_t *seq) {
+        fw89_video *w, fw89_screen *s, fw89_element el, int x, int y, uint32_t *seq) {
 	return frame_direct(w, s, el, x, y, seq, w->direct ? SDK_VIDEO_YUV : SDK_VIDEO_DEFAULT);
 }
 
 int fw89_video_frame_rgb_direct(
-        fw89_video *w, fw89_screen *s, fw89_el el, int x, int y, uint32_t *seq) {
+        fw89_video *w, fw89_screen *s, fw89_element el, int x, int y, uint32_t *seq) {
 	return frame_direct(w, s, el, x, y, seq, SDK_VIDEO_RGB);
 }
 
-int fw89_video_over(fw89_video *w, const uint16_t *mask, int x, int y, int width, int h) {
+int fw89_video_set_text_overlay(fw89_video *w, const uint16_t *mask, int x, int y, int width, int h) {
 	return video_over(w->v, mask, x, y, width, h);
 }
 
-void fw89_video_stats(fw89_video *w, struct fw89_video_stats *out) {
+void fw89_video_get_statistics(fw89_video *w, struct fw89_video_statistics *out) {
 	struct video_stats st;
 
 	video_get_stats(w->v, &st);
-	out->shown = st.shown;
-	out->dropped = st.dropped + st.skipped;
-	out->av_ms = st.av_ms;
-	out->decoded = st.decoded;
+	out->frames_shown = st.shown;
+	out->frames_dropped = st.dropped + st.skipped;
+	out->picture_delay_ms = st.av_ms;
+	out->frames_decoded = st.decoded;
 }
 
 int fw89_video_use_ffmpeg(const char *package) {
@@ -290,8 +292,8 @@ int fw89_video_decode_all(
 	*frames = *busy_ms = *wall_ms = 0;
 	if (atomic_exchange(&open_one, true))
 		return -EBUSY;
-	cfg.screen_w = fw89_ui_size(FW89_SIZE_SCREEN_W);
-	cfg.screen_h = fw89_ui_size(FW89_SIZE_SCREEN_H);
+	cfg.screen_w = fw89_theme_size(FW89_SIZE_SCREEN_W);
+	cfg.screen_h = fw89_theme_size(FW89_SIZE_SCREEN_H);
 	int err = video_open(path, &cfg, &v);
 	if (err) {
 		open_one = false;
@@ -308,4 +310,42 @@ int fw89_video_decode_all(
 	video_close(v);
 	open_one = false;
 	return s == VIDEO_ENDED ? 0 : -EIO;
+}
+
+void fw89_video_set_view(fw89_video *video, int box_width, int box_height,
+        enum fw89_video_rotation rotation, int *width, int *height) {
+	video_set_view(video->v, box_width, box_height, rotation, width, height);
+}
+
+int fw89_video_copy_frame(fw89_video *video, uint32_t *seq, uint16_t *pixels, size_t stride,
+        size_t capacity) {
+	if (!video || !seq || !pixels || stride > INT32_MAX)
+		return -EINVAL;
+	int w, h;
+	video_view_size(video->v, &w, &h);
+	if (w <= 0 || h <= 0 || stride < (unsigned)w)
+		return -EINVAL;
+	if (capacity < (unsigned)w || (size_t)(h - 1) > (capacity - (unsigned)w) / stride)
+		return -ENOSPC;
+	uint32_t current = video->force_copy ? ~*seq : *seq;
+	if (!fw89_video_frame(video, pixels, (int)stride, &current))
+		return 0;
+	*seq = current;
+	video->force_copy = false;
+	return 1;
+}
+
+enum fw89_video_frame_result fw89_video_show_frame(fw89_video *video, fw89_screen *screen,
+        fw89_element element, int x, int y, uint32_t *seq) {
+	if (!video || !screen || !seq)
+		return FW89_VIDEO_FRAME_MUST_COPY;
+	uint32_t current = *seq;
+	int result = fw89_video_frame_direct(video, screen, element, x, y, &current);
+	if (result < 0) {
+		video->force_copy = current != *seq;
+		return FW89_VIDEO_FRAME_MUST_COPY;
+	}
+	video->force_copy = false;
+	*seq = current;
+	return result ? FW89_VIDEO_FRAME_SHOWN : FW89_VIDEO_FRAME_NOT_NEW;
 }

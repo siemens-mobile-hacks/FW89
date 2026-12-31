@@ -8,7 +8,7 @@
  * Each library is loaded and linked first, then MODULE, whose main(argc, argv) runs; its return
  * value is printed as "exit N". A failure prints "error: <linker's message>" and exits 1. The
  * "core" here is a few newlib functions and the test functions below, Thumb and ARM; --abi sets
- * the version and minimum of the one versioned structure (fw89_app_def) that core_take_app passes.
+ * the version and minimum of the one versioned structure (fw89_app_definition) that core_take_app passes.
  *
  * Built for the host (ELFRUN_HOST) with ASan, it only links: every import resolves to a made-up
  * address, and nothing runs. The tests feed it damaged modules, which must fail cleanly.
@@ -34,7 +34,7 @@ struct loaded {
 static struct loaded libs[MAX_LIBS];
 static unsigned nlibs;
 static const char *core_version = "0.44";
-static struct elfload_abi abi[] = {{"fw89_app_def", 1, 1}};
+static struct elfload_abi abi[] = {{"fw89_app_definition", 1, 1}};
 static unsigned patches;
 
 #ifdef ELFRUN_HOST

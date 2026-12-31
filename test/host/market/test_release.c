@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: MIT */
 #undef NDEBUG
+#include <fw89/system/fs.h>
 #include <assert.h>
 #include <errno.h>
 #include <stdio.h>

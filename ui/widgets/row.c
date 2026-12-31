@@ -27,7 +27,7 @@ int32_t ui_row_height(int kind) {
 }
 
 int32_t ui_row_height_of(const struct fw89_row *r) {
-	if (r->kind == FW89_ROW_KEY && !r->sub)
+	if (r->kind == FW89_ROW_KEY && !r->second_line)
 		return UI_ROW_DOUBLE;
 	if (r->kind != FW89_ROW_NOTE)
 		return ui_row_height(r->kind);
@@ -240,7 +240,7 @@ static void row_image(lv_obj_t *row, const struct fw89_row *r) {
 	lv_obj_t *tile = image_box(row, r);
 	lv_obj_set_style_radius(tile, UI_RADIUS_S, 0);
 	ui_set_bg(tile, UI_C_RAISED, LV_OPA_COVER);
-	ui_rgb565(tile, r->image, r->image_w, r->image_h);
+	ui_rgb565(tile, r->image, r->image_width, r->image_height);
 }
 
 void ui_rgb565(lv_obj_t *tile, const uint16_t *pixels, unsigned width, unsigned height) {
@@ -296,7 +296,7 @@ lv_obj_t *ui_row_create(lv_obj_t *parent, const struct fw89_row *r, bool f, bool
 /* A Bluetooth address that the caption font is too wide for: nobody can tell two devices apart by the
  * start of one. */
 static bool narrow_address(const struct fw89_row *r, const char *s) {
-	if (UI_SCREEN_W > 132 || (r->icon == FW89_ICON_NONE && r->tail == FW89_TAIL_NONE) || !s ||
+	if (UI_SCREEN_W > 132 || (r->icon == FW89_ICON_NONE && r->tail == FW89_ROW_TAIL_NONE) || !s ||
 	        strlen(s) != 17)
 		return false;
 	for (unsigned i = 2; i < 17; i += 3)
@@ -306,8 +306,8 @@ static bool narrow_address(const struct fw89_row *r, const char *s) {
 }
 
 static lv_obj_t *make_row(lv_obj_t *parent, const struct fw89_row *r, bool f, bool sheet) {
-	bool dim = r->flags & FW89_ROW_DIM;
-	bool kv = r->flags & FW89_ROW_KV;
+	bool dim = r->dimmed;
+	bool kv = r->second_line_large;
 	bool menu = r->kind == FW89_ROW_MENU, dense = r->kind == FW89_ROW_DENSE;
 	lv_obj_t *row = ui_row(parent, menu ? UI_SPACE_L : dense ? UI_SPACE_S : UI_SPACE_M);
 	lv_obj_set_size(row, LV_PCT(100), ui_row_height_of(r));
@@ -336,19 +336,19 @@ static lv_obj_t *make_row(lv_obj_t *parent, const struct fw89_row *r, bool f, bo
 	}
 
 	/* Leading part */
-	const char *legend = r->num && r->num[0] == '\t' ? r->num : NULL;
-	if (r->num && !legend) {
-		lv_obj_t *n = ui_label(row, UI_T_CAPTION, UI_C_TEXT3, r->num);
+	const char *legend = r->number && r->number[0] == '\t' ? r->number : NULL;
+	if (r->number && !legend) {
+		lv_obj_t *n = ui_label(row, UI_T_CAPTION, UI_C_TEXT3, r->number);
 		lv_obj_set_width(n, (UI_TYPE_CAPTION_SIZE * 13 + 5) / 10); /* 1.3 em */
 		lv_obj_set_style_text_align(n, LV_TEXT_ALIGN_RIGHT, 0);
 		tint(n, f, UI_C_TEXT_TERTIARY, UI_OPA_SECONDARY, false);
 	}
 	int32_t app_px = menu ? UI_TILE : ui_icon_px(UI_IS_LIST);
-	bool image = r->image && r->image_w && r->image_h && r->image_w <= image_side(r) &&
-	             r->image_h <= image_side(r);
-	lv_obj_t *app = image ? NULL : ui_app_icon(row, r->app, (unsigned)app_px, UI_C_MENU_ICON);
+	bool image = r->image && r->image_width && r->image_height && r->image_width <= image_side(r) &&
+	             r->image_height <= image_side(r);
+	lv_obj_t *app = image ? NULL : ui_app_icon(row, r->app_id, (unsigned)app_px, UI_C_MENU_ICON);
 	if (app) {
-		if (r->flags & FW89_ROW_IMAGE) {
+		if (r->icon_as_wide_as_image) {
 			lv_obj_set_parent(app, image_box(row, r));
 			lv_obj_center(app);
 		}
@@ -364,20 +364,20 @@ static lv_obj_t *make_row(lv_obj_t *parent, const struct fw89_row *r, bool f, bo
 	} else if (image) {
 		row_image(row, r);
 	} else if (r->icon != FW89_ICON_NONE) {
-		lv_obj_t *box = r->flags & FW89_ROW_IMAGE ? image_box(row, r) : row;
+		lv_obj_t *box = r->icon_as_wide_as_image ? image_box(row, r) : row;
 		lv_obj_t *ic = ui_icon(box, r->icon, dense ? UI_IS_INLINE : UI_IS_LIST, UI_C_TEXT2);
 		if (box != row)
 			lv_obj_center(ic);
-		tint(ic, f, r->flags & FW89_ROW_ACCENT ? UI_C_ACCENT_SECONDARY : UI_C_LIST_ICON,
+		tint(ic, f, r->accent_icon ? UI_C_ACCENT_SECONDARY : UI_C_LIST_ICON,
 		        LV_OPA_COVER, dim);
 	}
 
 	/* Text */
-	bool address = narrow_address(r, r->label) || narrow_address(r, r->sub);
+	bool address = narrow_address(r, r->label) || narrow_address(r, r->second_line);
 	/* A single line can take the remaining width directly. The launcher
 	   keeps its text column for ui_menu_recolor(). */
 	lv_obj_t *tx = row;
-	if (menu || r->icon == FW89_ICON_NONE || r->sub || r->usage >= 0 ||
+	if (menu || r->icon == FW89_ICON_NONE || r->second_line || r->usage_per_mille >= 0 ||
 	        r->kind == FW89_ROW_SLIDER || r->kind == FW89_ROW_KEY) {
 		tx = ui_col(row, 0);
 		lv_obj_set_flex_grow(tx, 1);
@@ -391,15 +391,15 @@ static lv_obj_t *make_row(lv_obj_t *parent, const struct fw89_row *r, bool f, bo
 		tint(l, f, UI_C_LIST_FOREGROUND, LV_OPA_COVER, dim);
 		lv_obj_t *v = ui_label(line, UI_T_CAPTION, UI_C_TEXT2, r->value);
 		tint(v, f, UI_C_LIST_SECONDARY_FOREGROUND, UI_OPA_SECONDARY, dim);
-		segments(tx, r->level, r->max, f);
+		segments(tx, r->slider_level, r->slider_max, f);
 	} else {
 		enum ui_type lt = kv || dense                ? UI_T_CAPTION
 		                  : r->kind == FW89_ROW_MENU ? UI_T_BODY_STRONG
 		                                             : UI_T_BODY;
 		/* Leave the switch visible without losing the end of a long translated label. */
-		bool fits = r->tail == FW89_TAIL_TOGGLE || r->tail == FW89_TAIL_RADIO;
+		bool fits = r->tail == FW89_ROW_TAIL_TOGGLE || r->tail == FW89_ROW_TAIL_RADIO;
 		if (fits && r->label && lt == UI_T_BODY && !sheet && r->icon == FW89_ICON_NONE &&
-		        !r->num) {
+		        !r->number) {
 			int32_t room = UI_SCREEN_W - 2 * pad - UI_SCROLLBAR - UI_SPACE_M - UI_ICON_LIST;
 			lv_point_t size;
 			lv_text_get_size(&size, r->label, ui_font(lt), 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
@@ -422,41 +422,56 @@ static lv_obj_t *make_row(lv_obj_t *parent, const struct fw89_row *r, bool f, bo
 		        : menu ? UI_C_MENU_LABEL
 		               : UI_C_LIST_FOREGROUND,
 		        kv ? UI_OPA_SECONDARY : LV_OPA_COVER, dim);
-		if (r->flags & FW89_ROW_DATA)
+		if (r->label_scrolls)
 			data(l, f, true);
 		if (r->kind == FW89_ROW_KEY) {
-			if (r->sub)
-				key_line(tx, FW89_ICON_KEY_PRESS, r->sub, f, dim || r->flags & FW89_ROW_DIM2,
-				        r->flags & FW89_ROW_DATA2);
-			key_line(tx, FW89_ICON_KEY_HOLD, r->value, f, dim || r->flags & FW89_ROW_DIM3,
-			        r->flags & FW89_ROW_DATA2);
-		} else if (r->sub) {
+			if (r->second_line)
+				key_line(tx, FW89_ICON_KEY_PRESS, r->second_line, f, dim || r->second_line_dimmed,
+				        r->second_line_scrolls);
+			key_line(tx, FW89_ICON_KEY_HOLD, r->value, f, dim || r->hold_line_dimmed,
+			        r->second_line_scrolls);
+		} else if (r->second_line) {
 			lv_obj_t *s = ui_label(tx,
-			        narrow_address(r, r->sub) ? UI_T_SMALL : kv ? UI_T_BODY : UI_T_CAPTION, UI_C_TEXT2,
-			        r->sub);
+			        narrow_address(r, r->second_line) ? UI_T_SMALL : kv ? UI_T_BODY : UI_T_CAPTION, UI_C_TEXT2,
+			        r->second_line);
 			lv_obj_set_width(s, LV_PCT(100));
 			enum ui_color c = kv ? UI_C_LIST_FOREGROUND : UI_C_LIST_SECONDARY_FOREGROUND;
 			tint_to(s, f, c, menu ? UI_C_MENU_SELECTION_FOREGROUND : on_focus(c),
-			        kv ? LV_OPA_COVER : UI_OPA_SECONDARY, dim || r->flags & FW89_ROW_DIM2);
-			if (r->flags & FW89_ROW_DATA2)
+			        kv ? LV_OPA_COVER : UI_OPA_SECONDARY, dim || r->second_line_dimmed);
+			if (r->second_line_scrolls)
 				data(s, f, kv);
 		}
-		if (r->usage >= 0)
-			usage_bar(tx, r->usage, f);
+		if (r->usage_per_mille >= 0)
+			usage_bar(tx, r->usage_per_mille, f);
 	}
 
-	if (legend) {
+	if (legend || (r->key_hints && r->key_hint_count)) {
 		lv_obj_t *group = ui_row(row, 1);
 		int space = UI_SCREEN_W / 2;
-		for (const char *key = legend + 1; *key;) {
-			bool hold = *key == '~';
-			if (hold)
-				key++;
+		const char *key = legend ? legend + 1 : NULL;
+		for (unsigned i = 0; key ? *key != 0 : i < r->key_hint_count; i++) {
+			bool hold;
 			char text[8];
-			size_t len = strcspn(key, "\t");
+			const char *label;
+			size_t len;
+			if (key) {
+				hold = *key == '~';
+				label = key + hold;
+				len = strcspn(label, "\t");
+				key = label + len;
+				if (*key)
+					key++;
+			} else {
+				const struct fw89_key_hint *hint = &r->key_hints[i];
+				if (!hint->key)
+					break;
+				hold = hint->hold;
+				label = hint->key;
+				len = strlen(label);
+			}
 			if (!len || len >= sizeof(text))
 				break;
-			memcpy(text, key, len);
+			memcpy(text, label, len);
 			text[len] = 0;
 			lv_obj_t *box = ui_keycap(group, text, hold);
 			space -= lv_obj_get_style_width(box, 0) + 1;
@@ -467,9 +482,6 @@ static lv_obj_t *make_row(lv_obj_t *parent, const struct fw89_row *r, bool f, bo
 			record((struct paint){.o = box, .op = PAINT_FRAME});
 			key_frame(box, f);
 			tint(lv_obj_get_child(box, 0), f, UI_C_LIST_FOREGROUND, LV_OPA_COVER, false);
-			key += len;
-			if (*key)
-				key++;
 		}
 	}
 	/* Tail */
@@ -481,7 +493,7 @@ static lv_obj_t *make_row(lv_obj_t *parent, const struct fw89_row *r, bool f, bo
 				break;
 		}
 		/* fall through */
-		case FW89_TAIL_VALUE: {
+		case FW89_ROW_TAIL_VALUE: {
 			lv_obj_t *v = ui_label(row, UI_T_CAPTION, UI_C_TEXT2, r->value);
 			lv_obj_set_style_max_width(v, LV_PCT(45), 0);
 			lv_label_set_long_mode(v, LV_LABEL_LONG_MODE_DOTS);
@@ -489,20 +501,20 @@ static lv_obj_t *make_row(lv_obj_t *parent, const struct fw89_row *r, bool f, bo
 			tint(v, f, UI_C_LIST_SECONDARY_FOREGROUND, UI_OPA_SECONDARY, dim);
 			break;
 		}
-		case FW89_TAIL_RADIO: {
+		case FW89_ROW_TAIL_RADIO: {
 			lv_obj_t *ic = ui_icon(row, r->on ? FW89_ICON_RADIO_BUTTON | FW89_ICON_FILL : FW89_ICON_CIRCLE,
 			        UI_IS_INLINE, UI_C_TEXT3);
 			tint(ic, f, r->on ? UI_C_TOGGLE_TRACK_ON : UI_C_TOGGLE_TRACK_OFF, LV_OPA_COVER, false);
 			break;
 		}
-		case FW89_TAIL_TOGGLE: {
+		case FW89_ROW_TAIL_TOGGLE: {
 			lv_obj_t *ic = ui_icon(row,
 			        r->on ? FW89_ICON_TOGGLE_RIGHT | FW89_ICON_FILL : FW89_ICON_TOGGLE_LEFT,
 			        UI_IS_LIST, UI_C_TEXT3);
 			tint(ic, f, r->on ? UI_C_TOGGLE_TRACK_ON : UI_C_TOGGLE_TRACK_OFF, LV_OPA_COVER, false);
 			break;
 		}
-		case FW89_TAIL_NEXT: {
+		case FW89_ROW_TAIL_ARROW: {
 			if (address)
 				break;
 			lv_obj_t *ic = ui_icon(row, FW89_ICON_CARET_RIGHT, UI_IS_INLINE, UI_C_TEXT3);

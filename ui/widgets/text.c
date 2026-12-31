@@ -45,10 +45,10 @@ static void place(fw89_screen *s) {
 static void add_parts(lv_obj_t *box, enum ui_type font, const char *text, bool nowrap, bool headings) {
 	for (const char *end; text; text = end) {
 		size_t n = strlen(text);
-		const bool heading = headings && *text == FW89_TEXT_HEADING[0];
+		const bool heading = headings && *text == FW89_TEXT_VIEW_HEADING[0];
 		end = heading ? strchr(text, '\n') : n > PART_BYTES ? strchr(text + PART_BYTES, '\n') : NULL;
 		if (headings && !heading) {
-			const char *next = strstr(text, "\n" FW89_TEXT_HEADING);
+			const char *next = strstr(text, "\n" FW89_TEXT_VIEW_HEADING);
 			if (next && (!end || next < end))
 				end = next;
 		}
@@ -179,13 +179,13 @@ bool ui_textview_key(fw89_screen *s, const struct fw89_key *k) {
 		s->text_scroll -= page;
 	else if (digit == 9)
 		s->text_scroll += page;
-	else if (s->text_nowrap && k->role == FW89_ROLE_LEFT)
+	else if (s->text_nowrap && k->role == FW89_KEY_ROLE_LEFT)
 		s->text_hscroll -= UI_SCREEN_W / 3;
-	else if (s->text_nowrap && k->role == FW89_ROLE_RIGHT)
+	else if (s->text_nowrap && k->role == FW89_KEY_ROLE_RIGHT)
 		s->text_hscroll += UI_SCREEN_W / 3;
-	else if (k->role == FW89_ROLE_UP)
+	else if (k->role == FW89_KEY_ROLE_UP)
 		s->text_scroll -= step;
-	else if (k->role == FW89_ROLE_DOWN)
+	else if (k->role == FW89_KEY_ROLE_DOWN)
 		s->text_scroll += step;
 	else
 		return false;

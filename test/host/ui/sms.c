@@ -4,7 +4,7 @@
 #include <stdio.h>
 #include <string.h>
 
-#include <fw89/sms.h>
+#include <fw89/system/sms.h>
 
 uint32_t sms_arrive(const char *number, const char *text);
 uint32_t sms_command(const char *what);
@@ -31,30 +31,33 @@ static uint32_t add(const char *number, const char *text, uint8_t state) {
 	memmove(box + 1, box, count++ * sizeof(box[0]));
 	/* The newest at 2026-12-08 10:08, the walk's clock, and an hour less for each one before. */
 	for (unsigned i = 1; i < count; i++)
-		box[i].time -= 3600;
-	box[0] = (struct fw89_sms){.id = ++last, .time = 1796724480, .state = state, .unread = state == FW89_SMS_INBOX};
+		box[i].unix_time -= 3600;
+	box[0] = (struct fw89_sms){.sender_is_name = number[strspn(number, "+0123456789")] != 0, .id = ++last, .unix_time = 1796724480, .state = state, .unread = state == FW89_SMS_RECEIVED};
 	snprintf(box[0].number, sizeof(box[0].number), "%s", number);
 	snprintf(box[0].text, sizeof(box[0].text), "%s", text);
 	return last;
 }
 
 uint32_t sms_arrive(const char *number, const char *text) {
-	return add(number, text, FW89_SMS_INBOX);
+	return add(number, text, FW89_SMS_RECEIVED);
 }
 
-int __wrap_fw89_sms_get(unsigned index, struct fw89_sms *out) {
+int __wrap_fw89_sms_get_by_index(unsigned index, struct fw89_sms *out) {
 	if (index >= count)
 		return -ENOENT;
 	*out = box[index];
 	return 0;
 }
 
-int __wrap_fw89_sms_named(uint32_t id) {
+int __wrap_fw89_sms_get_by_id(uint32_t id, struct fw89_sms *out) {
 	const struct fw89_sms *m = by_id(id);
-	return !m ? -ENOENT : m->number[strspn(m->number, "+0123456789")] != 0;
+	if (!m)
+		return -ENOENT;
+	*out = *m;
+	return 0;
 }
 
-int __wrap_fw89_sms_read(uint32_t id) {
+int __wrap_fw89_sms_mark_read(uint32_t id) {
 	struct fw89_sms *m = by_id(id);
 	if (!m)
 		return -ENOENT;
@@ -62,19 +65,13 @@ int __wrap_fw89_sms_read(uint32_t id) {
 	return 0;
 }
 
-int __wrap_fw89_sms_length(const char *text, unsigned *used, unsigned *limit) {
-	*used = (unsigned)strlen(text);
-	*limit = 160;
+int __wrap_fw89_sms_get_length(const char *text, struct fw89_sms_length *out) {
+	*out = (struct fw89_sms_length){(unsigned)strlen(text), 160, 1, true};
 	return 0;
 }
 
-int __wrap_fw89_sms_parts(const char *text) {
-	(void)text;
-	return 1;
-}
-
-int __wrap_fw89_sms_submit_report(
-        const char *number, const char *text, unsigned max_parts, bool report, uint32_t *id) {
+int __wrap_fw89_sms_submit_parts(
+        const char *number, const char *text, unsigned max_parts, uint32_t report, uint32_t *id) {
 	(void)max_parts;
 	(void)report;
 	if (offline)
@@ -92,16 +89,16 @@ int __wrap_fw89_sms_delete(uint32_t id) {
 	return 0;
 }
 
-bool __wrap_fw89_sms_held(void) {
+bool __wrap_fw89_sms_is_waiting_for_space(void) {
 	return held;
 }
 
-unsigned __wrap_fw89_sms_waiting(uint8_t count[FW89_SMS_WAITING_KINDS]) {
+unsigned __wrap_fw89_sms_get_mailbox_counts(uint8_t count[FW89_SMS_WAITING_KINDS]) {
 	memcpy(count, waiting, sizeof(waiting));
 	return told;
 }
 
-int __wrap_fw89_sms_flash(struct fw89_sms *out) {
+int __wrap_fw89_sms_get_flash_message(struct fw89_sms *out) {
 	*out = flash;
 	return flash.id ? 0 : -ENOENT;
 }
@@ -113,8 +110,8 @@ int __wrap_fw89_sms_flash(struct fw89_sms *out) {
 uint32_t sms_command(const char *what) {
 	/* A part of a long message came after it, and isn't told yet. */
 	if (!strcmp(what, "behind")) {
-		uint32_t id = add("1003", "Whole", FW89_SMS_INBOX);
-		add("1004", "Part", FW89_SMS_INBOX);
+		uint32_t id = add("1003", "Whole", FW89_SMS_RECEIVED);
+		add("1004", "Part", FW89_SMS_RECEIVED);
 		return id;
 	}
 	/* A message goes out ("sending") and fails; "interrupted" failed in the run before. */

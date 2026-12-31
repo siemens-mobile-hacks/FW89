@@ -10,820 +10,624 @@
 
 #include <fw89/fw89.h>
 
-#define FW89_API_COUNT 402
+#define FW89_API_COUNT 304
 
 struct fw89_api {
-	unsigned version; /* FW89_API_VERSION */
+	unsigned version; /* FW89_SDK_VERSION */
 	unsigned count;   /* FW89_API_COUNT */
 	void *(*fw89_app_data)(fw89_app *app);
 	void (*fw89_app_set_data)(fw89_app *app, void *data);
-	const struct fw89_app_def *(*fw89_app_def)(fw89_app *app);
-	void (*fw89_app_keep_running)(fw89_app *app, bool keep);
 	void (*fw89_app_close)(fw89_app *app);
 	int (*fw89_app_start)(const char *id, const char *arg);
-	unsigned (*fw89_app_count)(void);
-	const struct fw89_app_def *(*fw89_app_at)(unsigned index);
-	bool (*fw89_app_running)(const char *id);
-	fw89_screen *(*fw89_screen_push)(fw89_app *app, const struct fw89_screen_def *def, void *ctx);
-	void (*fw89_screen_pop)(fw89_screen *s);
-	void (*fw89_screen_rebuild)(fw89_screen *s);
-	void *(*fw89_screen_ctx)(fw89_screen *s);
-	fw89_app *(*fw89_screen_app)(fw89_screen *s);
-	const char *(*fw89_tr)(const char *key);
-	const char *(*fw89_trn)(const char *key, long n, char *buf, size_t len);
-	const char *(*fw89_lang)(void);
-	int (*fw89_audio_open)(const char *path, uint32_t start_ms, bool play);
-	int (*fw89_audio_play)(void);
+	fw89_screen *(*fw89_screen_push)(fw89_app *app, const struct fw89_screen_definition *definition, void *data);
+	void (*fw89_screen_pop)(fw89_screen *screen);
+	void (*fw89_screen_rebuild)(fw89_screen *screen);
+	fw89_app *(*fw89_screen_app)(fw89_screen *screen);
 	int (*fw89_audio_pause)(void);
 	int (*fw89_audio_stop)(void);
 	int (*fw89_audio_seek)(uint32_t ms);
-	int (*fw89_audio_state)(struct fw89_playback *out);
 	int (*fw89_audio_set_volume)(unsigned level);
 	unsigned (*fw89_audio_volume)(void);
-	int (*fw89_audio_set_eq)(int eq);
-	int (*fw89_audio_beep)(int beep);
-	int (*fw89_subscribe)(fw89_app *app, unsigned mask, fw89_event_fn fn, void *ctx);
-	void (*fw89_unsubscribe)(int id);
-	void (*fw89_status_get)(struct fw89_status *out);
-	uint16_t (*fw89_rgb565)(int color);
-	void (*fw89_surface_free)(struct fw89_surface *surf);
-	int (*fw89_fs_app_path)(const char *app_id, const char *name, char *buf, size_t len);
-	int (*fw89_fs_replace)(const char *path, const void *data, size_t len);
-	fw89_file_update *(*fw89_fs_begin)(const char *path);
-	int (*fw89_fs_write)(fw89_file_update *u, const void *data, size_t len);
-	int (*fw89_fs_commit)(fw89_file_update *u);
-	void (*fw89_fs_abort)(fw89_file_update *u);
-	int (*fw89_fs_open)(const char *path, bool (*valid)(const char *tmp, void *ctx), void *ctx);
-	int (*fw89_path_join)(char *dst, size_t cap, const char *base, const char *rel);
-	const char *(*fw89_path_name)(const char *path);
-	size_t (*fw89_path_parent_len)(const char *path);
-	const char *(*fw89_path_ext)(const char *path);
-	bool (*fw89_path_within)(const char *path, const char *dir);
-	fw89_settings *(*fw89_settings_open)(const struct fw89_settings_def *def);
-	void (*fw89_settings_close)(fw89_settings *st);
-	int32_t (*fw89_settings_get_int)(fw89_settings *st, uint16_t id);
-	bool (*fw89_settings_get_bool)(fw89_settings *st, uint16_t id);
-	size_t (*fw89_settings_get_str)(fw89_settings *st, uint16_t id, char *buf, size_t len);
-	int (*fw89_settings_set_int)(fw89_settings *st, uint16_t id, int32_t value);
-	int (*fw89_settings_set_bool)(fw89_settings *st, uint16_t id, bool value);
-	int (*fw89_settings_set_str)(fw89_settings *st, uint16_t id, const char *value);
-	int (*fw89_settings_reset)(fw89_settings *st);
-	int (*fw89_sys_get)(int id, int32_t *value);
-	int (*fw89_sys_set)(int id, int32_t value);
-	void (*fw89_timer_stop)(fw89_timer *t);
-	uint32_t (*fw89_ms)(void);
-	void (*fw89_now)(struct fw89_datetime *t);
-	void (*fw89_format_clock)(char *buf, size_t len);
-	void (*fw89_format_date)(char *buf, size_t len);
-	int (*fw89_ui_size)(int size);
-	void (*fw89_screen_style)(fw89_screen *s, unsigned flags);
-	void (*fw89_title)(fw89_screen *s, const char *title);
-	void (*fw89_title_data)(fw89_screen *s, const char *title);
-	void (*fw89_title_pill)(fw89_screen *s, const char *pill);
-	void (*fw89_softkeys)(fw89_screen *s, const char *left, uint16_t centre, const char *right);
-	void (*fw89_list)(fw89_screen *s, unsigned count, int kind, fw89_row_fn row, unsigned focus);
-	void (*fw89_list_digits)(fw89_screen *s, bool on);
-	unsigned (*fw89_list_focus)(fw89_screen *s);
-	void (*fw89_list_set_focus)(fw89_screen *s, unsigned focus);
-	void (*fw89_textview)(fw89_screen *s, const char *text);
-	void (*fw89_empty)(fw89_screen *s, uint16_t icon, const char *line, const char *hint);
-	fw89_el (*fw89_panel)(fw89_screen *s, int gap);
-	fw89_el (*fw89_el_box)(fw89_screen *s, fw89_el parent, unsigned flags, int gap);
-	void (*fw89_el_set_text)(fw89_screen *s, fw89_el el, const char *text);
-	void (*fw89_el_set_color)(fw89_screen *s, fw89_el el, int color);
-	void (*fw89_el_set_icon)(fw89_screen *s, fw89_el el, uint16_t icon);
-	void (*fw89_el_set_value)(fw89_screen *s, fw89_el el, unsigned value);
-	void (*fw89_el_set_hidden)(fw89_screen *s, fw89_el el, bool hidden);
-	void (*fw89_el_refresh)(fw89_screen *s, fw89_el el);
-	fw89_screen *(*fw89_editor_push)(fw89_app *app, const struct fw89_editor_def *def, void *ctx);
+	int (*fw89_path_join)(const char *base, const char *rel, char *dst, size_t cap);
+	int (*fw89_settings_open)(const struct fw89_settings_definition *definition, fw89_settings **out);
+	void (*fw89_settings_close)(fw89_settings *settings);
+	int (*fw89_settings_get_int)(fw89_settings *settings, uint16_t id, int32_t *out);
+	int (*fw89_settings_get_bool)(fw89_settings *settings, uint16_t id, bool *out);
+	int (*fw89_settings_set_int)(fw89_settings *settings, uint16_t id, int32_t value);
+	int (*fw89_settings_set_bool)(fw89_settings *settings, uint16_t id, bool value);
+	int (*fw89_settings_reset)(fw89_settings *settings);
+	void (*fw89_timer_stop)(int timer_id);
+	fw89_screen *(*fw89_editor_push)(fw89_app *app, const struct fw89_editor_definition *def, void *ctx);
 	void (*fw89_dialog_show)(fw89_screen *s, const struct fw89_dialog *d);
-	void (*fw89_progress_close)(fw89_screen *s);
-	void (*fw89_toast)(const char *text, uint16_t icon);
-	void (*fw89_hud)(unsigned level, unsigned max);
-	unsigned (*fw89_api_version)(void);
-	int (*fw89_media_status)(struct fw89_media_status *out);
 	int (*fw89_media_rescan)(void);
-	uint32_t (*fw89_media_count)(int view, uint32_t parent);
-	uint32_t (*fw89_media_find)(int view, uint32_t parent, uint32_t id);
-	int (*fw89_media_song)(uint32_t id, struct fw89_song *out);
-	int (*fw89_media_group)(int view, uint32_t id, struct fw89_media_group *out);
-	int (*fw89_media_path)(uint32_t id, char *buf, size_t len);
-	uint32_t (*fw89_media_song_at)(const char *path);
-	const char *(*fw89_media_format_name)(int format);
-	int (*fw89_media_cover)(uint32_t cover, int size, uint16_t *px, size_t cap_px);
-	int (*fw89_media_now)(struct fw89_now *out);
-	int (*fw89_media_play)(int view, uint32_t parent, uint32_t index);
+	const char *(*fw89_media_format_name)(enum fw89_media_format format);
 	int (*fw89_media_play_file)(const char *path);
-	int (*fw89_media_play_pause)(void);
-	int (*fw89_media_next)(void);
-	int (*fw89_media_prev)(void);
-	int (*fw89_media_jump)(uint32_t pos);
-	int (*fw89_media_enqueue)(uint32_t song, bool next);
-	int (*fw89_media_dequeue)(uint32_t pos);
-	int (*fw89_media_clear)(void);
 	int (*fw89_media_set_shuffle)(bool on);
-	int (*fw89_media_set_repeat)(int repeat);
-	struct fw89_surface *(*fw89_surface_new)(int w, int h);
-	int (*fw89_sys_reset)(void);
-	int (*fw89_time_set)(const struct fw89_datetime *t);
-	void (*fw89_surface_fill)(struct fw89_surface *surf, int x, int y, int w, int h, uint16_t color);
-	void (*fw89_surface_blit)(struct fw89_surface *surf, int x, int y, const uint16_t *src, int w, int h, int stride);
-	void (*fw89_surface_line)(struct fw89_surface *surf, int x0, int y0, int x1, int y1, uint16_t color);
-	uint32_t (*fw89_media_ids)(int view, uint32_t parent, uint32_t offset, uint32_t *ids, uint32_t n);
-	fw89_timer *(*fw89_timer_start)(fw89_app *app, unsigned ms, bool repeat, void (*fn)(void *ctx), void *ctx);
-	fw89_el (*fw89_el_text)(fw89_screen *s, fw89_el parent, unsigned flags, int style, int color, const char *text);
-	fw89_el (*fw89_el_icon)(fw89_screen *s, fw89_el parent, unsigned flags, uint16_t icon, int size, int color);
-	fw89_el (*fw89_el_image)(fw89_screen *s, fw89_el parent, unsigned flags, const uint16_t *px, int w, int h, int stride);
-	fw89_el (*fw89_el_bar)(fw89_screen *s, fw89_el parent, unsigned flags, int width, unsigned value, unsigned max);
-	void (*fw89_sheet)(fw89_screen *s, const char *title, const char *const *items, unsigned count, unsigned focus, void (*chosen)(fw89_screen *s, int index));
-	void (*fw89_progress_show)(fw89_screen *s, uint16_t icon, const char *title, void (*cancelled)(fw89_screen *s));
-	void (*fw89_progress_update)(fw89_screen *s, const char *item, const char *counts, unsigned percent, const char *bytes);
+	int (*fw89_media_set_repeat)(enum fw89_media_repeat repeat);
 	int (*fw89_wallpaper_set)(const char *path);
-	void (*fw89_format_size)(char *buf, size_t len, uint64_t bytes);
-	int (*fw89_collate)(const char *a, const char *b);
-	bool (*fw89_same_name)(const char *a, const char *b);
-	void (*fw89_list_path)(fw89_screen *s, const char *path);
-	int (*fw89_telephony_pin)(const char *pin);
-	int (*fw89_call_get)(struct fw89_call *out);
-	int (*fw89_telephony_dial)(const char *number);
-	int (*fw89_telephony_answer)(void);
-	int (*fw89_telephony_reject)(void);
-	int (*fw89_telephony_hangup)(void);
-	int (*fw89_telephony_call_clear)(void);
-	int (*fw89_telephony_dtmf)(const char *digits);
-	int (*fw89_tls_trust)(const uint8_t *der, size_t len);
-	fw89_tls *(*fw89_tls_new)(const char *host);
-	int (*fw89_tls_open)(fw89_tls *t, int fd);
-	int (*fw89_tls_read)(fw89_tls *t, void *buf, size_t cap);
-	int (*fw89_tls_write)(fw89_tls *t, const void *buf, size_t len);
-	void (*fw89_tls_close)(fw89_tls *t);
-	enum fw89_tls_error (*fw89_tls_error)(const fw89_tls *t);
-	void (*fw89_tls_error_text)(const fw89_tls *t, char *buf, size_t len);
-	int (*fw89_tls_random)(uint8_t *buf, size_t len);
-	int (*fw89_java_run)(const char *jar, const char *main_class);
-	int (*fw89_java_stop)(void);
-	int (*fw89_java_status)(struct fw89_java_status *out);
-	int (*fw89_java_output)(char *buf, size_t len);
-	int (*fw89_java_run_midlet)(const char *jar);
-	int (*fw89_java_frame_size)(int *w, int *h);
-	int (*fw89_java_key)(const struct fw89_key *key);
-	void (*fw89_app_set_label)(fw89_app *app, const char *label);
-	uint32_t (*fw89_tls_received)(const fw89_tls *t);
-	long (*fw89_inflate)(void *out, size_t out_len, const void *in, size_t in_len);
-	int (*fw89_java_options_get)(const char *jar, struct fw89_java_options *out);
-	int (*fw89_java_options_set)(const char *jar, const struct fw89_java_options *options);
-	int (*fw89_java_shown)(bool shown);
-	bool (*fw89_picture_name)(const char *name);
-	int (*fw89_picture_probe)(const char *path, struct fw89_picture_info *info);
-	const char *(*fw89_picture_format_name)(int format);
-	int (*fw89_picture_open)(const char *path, const struct fw89_picture_opts *o, struct fw89_picture **out);
-	int (*fw89_picture_next)(struct fw89_picture *p);
-	void (*fw89_picture_close)(struct fw89_picture *p);
-	int (*fw89_telephony_radio)(bool on);
-	void (*fw89_app_keep_screen_on)(fw89_app *app, bool on);
-	bool (*fw89_video_name)(const char *name);
-	bool (*fw89_video_probe)(const char *path);
-	int (*fw89_video_open)(const char *path, fw89_video **out);
+	int (*fw89_tls_read)(fw89_tls *tls, void *buffer, size_t capacity);
+	int (*fw89_tls_write)(fw89_tls *tls, const void *data, size_t size);
+	const char *(*fw89_picture_format_name)(enum fw89_picture_format format);
+	int (*fw89_picture_open)(const char *path, const struct fw89_picture_options *options, struct fw89_picture **out);
+	void (*fw89_picture_close)(struct fw89_picture *picture);
+	int (*fw89_video_probe)(const char *path);
+	int (*fw89_video_open)(const char *path, uint32_t flags, fw89_video **out);
 	void (*fw89_video_close)(fw89_video *v);
-	void (*fw89_video_info)(fw89_video *v, struct fw89_video_info *out);
-	void (*fw89_video_view)(fw89_video *v, int box_w, int box_h, int turns, int *w, int *h);
 	int (*fw89_video_play)(fw89_video *v);
 	int (*fw89_video_pause)(fw89_video *v);
 	int (*fw89_video_seek)(fw89_video *v, uint32_t ms);
-	enum fw89_video_state (*fw89_video_state)(fw89_video *v);
-	uint32_t (*fw89_video_position)(fw89_video *v);
-	bool (*fw89_video_frame)(fw89_video *v, uint16_t *px, int stride, uint32_t *seq);
-	void (*fw89_video_stats)(fw89_video *v, struct fw89_video_stats *out);
-	int (*fw89_picture_open_mem)(const void *data, size_t len, const struct fw89_picture_opts *o, struct fw89_picture **out);
-	void (*fw89_list_refresh)(fw89_screen *s);
-	int (*fw89_audio_state_cached)(struct fw89_playback *out);
-	int (*fw89_media_now_cached)(struct fw89_now *out);
-	int (*fw89_text_width)(int style, const char *text, size_t len);
-	int (*fw89_text_line)(int style);
-	void (*fw89_panel_area)(fw89_screen *s, int *w, int *h);
-	void (*fw89_terminal)(fw89_screen *s, const struct fw89_term_def *def);
-	void (*fw89_term_print)(fw89_screen *s, const char *text);
-	void (*fw89_term_clear)(fw89_screen *s);
-	void (*fw89_term_line)(fw89_screen *s, char *buf, size_t len, unsigned *cursor);
-	void (*fw89_term_set_line)(fw89_screen *s, const char *text, unsigned cursor);
-	int (*fw89_term_command)(fw89_screen *s, const char *line);
-	const char *(*fw89_console_at)(unsigned index);
-	void (*fw89_el_refresh_area)(fw89_screen *s, fw89_el el, int x, int y, int w, int h);
-	int (*fw89_video_frame_direct)(fw89_video *v, fw89_screen *s, fw89_el el, int x, int y, uint32_t *seq);
-	int (*fw89_archive_read)(const char *path, const char *dest, int index, fw89_archive_visit visit, fw89_archive_cancel cancel, void *ctx);
-	int (*fw89_archive_zip)(const char *path, fw89_archive_cancel cancel, void *ctx);
-	fw89_el (*fw89_java_frame_el)(fw89_screen *s, fw89_el parent, unsigned flags);
-	int (*fw89_java_frame_show)(fw89_screen *s, fw89_el el);
-	bool (*fw89_has_card_slot)(void);
-	int (*fw89_sms_length)(const char *text, unsigned *used, unsigned *limit);
-	int (*fw89_sms_send)(const char *number, const char *text, uint32_t *id);
-	int (*fw89_sms_get)(unsigned index, struct fw89_sms *out);
-	int (*fw89_sms_read)(uint32_t id);
+	int (*fw89_text_width)(enum fw89_text_style style, const char *text);
 	int (*fw89_sms_delete)(uint32_t id);
-	int (*fw89_ussd_send)(const char *code, uint32_t *id);
-	int (*fw89_ussd_get)(uint32_t id, struct fw89_ussd *out);
-	int (*fw89_ussd_reply)(uint32_t id, const char *text);
-	int (*fw89_ussd_cancel)(uint32_t id);
-	int (*fw89_sim_menu_open)(struct fw89_sim_menu **out);
-	const char *(*fw89_sim_menu_label)(struct fw89_sim_menu *menu, unsigned index);
-	int (*fw89_sim_menu_select)(struct fw89_sim_menu *menu, unsigned index, const char **text);
-	void (*fw89_sim_menu_done)(struct fw89_sim_menu *menu);
-	void (*fw89_sim_menu_close)(struct fw89_sim_menu *menu);
-	bool (*fw89_bluetooth_supported)(void);
-	void (*fw89_bluetooth_status)(struct fw89_bluetooth_status *out);
-	int (*fw89_bluetooth_enable)(bool on);
-	int (*fw89_bluetooth_discover)(void);
-	int (*fw89_bluetooth_connect)(const char *address, const char *pin);
 	int (*fw89_bluetooth_disconnect)(void);
 	int (*fw89_cell_get)(struct fw89_cell *out);
-	unsigned (*fw89_cell_rows)(const struct fw89_cell *c);
-	bool (*fw89_cell_line)(const struct fw89_cell *c, unsigned i, const char **label, char *value, size_t len);
-	int (*fw89_telephony_hold)(void);
-	int (*fw89_telephony_retrieve)(void);
-	int (*fw89_sms_parts)(const char *text);
-	int (*fw89_sms_submit)(const char *number, const char *text, unsigned max_parts, uint32_t *id);
-	int (*fw89_sms_named)(uint32_t id);
-	int (*fw89_sms_submit_report)(const char *number, const char *text, unsigned max_parts, bool report, uint32_t *id);
-	int (*fw89_sms_sim_start)(unsigned record, uint32_t *ticket);
-	int (*fw89_sms_sim_poll)(uint32_t ticket, struct fw89_sms *out);
-	int (*fw89_bluetooth_ssh)(const char *password);
-	int (*fw89_sms_sim_next)(struct fw89_sms_reader **reader, struct fw89_sms *out);
-	void (*fw89_sms_sim_close)(struct fw89_sms_reader *reader);
-	int (*fw89_sms_sim_copy)(uint32_t id, uint32_t *ticket);
-	int (*fw89_sms_sim_result)(uint32_t ticket);
-	int (*fw89_broadcast_subscribe)(const uint16_t *topics, unsigned count);
-	int (*fw89_broadcast_topics)(uint16_t *topics, unsigned capacity);
-	int (*fw89_broadcast_read)(unsigned page, struct fw89_broadcast *out);
-	int (*fw89_telephony_join)(void);
-	size_t (*fw89_system_log)(char *buf, size_t cap);
-	unsigned (*fw89_interrupted_drives)(void);
-	bool (*fw89_fs_space)(const char *dir, uint64_t *avail, uint64_t *total, uint64_t *unit);
-	int (*fw89_module_kind)(const char *path);
-	int (*fw89_program_start)(const char *path, int argc, char *const argv[], int *in, int *out, char *why, size_t len);
-	int (*fw89_program_poll)(int pid, int *status);
-	int (*fw89_program_stop)(int pid);
-	int (*fw89_app_start_file)(const char *path, const char *arg, char *why, size_t len);
-	int (*fw89_video_use_ffmpeg)(const char *package);
-	int (*fw89_video_decode_all)(const char *path, uint32_t *frames, uint32_t *busy_ms, uint32_t *wall_ms);
-	void (*fw89_restart)(void);
-	int (*fw89_telephony_transmit_get)(struct fw89_transmit *out);
-	int (*fw89_telephony_transmit_set)(bool on, struct fw89_transmit *out);
-	bool (*fw89_t9_word)(unsigned index, char *word, size_t capacity);
-	int (*fw89_t9_add)(const char *word);
-	int (*fw89_t9_delete)(const char *word);
-	fw89_screen *(*fw89_prose_push)(fw89_app *app, const struct fw89_editor_def *def, void *ctx);
-	int (*fw89_copy_text)(const char *text);
-	int (*fw89_audio_capture_start)(unsigned rate, unsigned buffer_ms, fw89_capture **out);
-	long (*fw89_audio_capture_read)(fw89_capture *c, int16_t *pcm, size_t cap, uint64_t *t_us, int timeout_ms);
-	uint32_t (*fw89_audio_capture_dropped)(fw89_capture *c);
-	int (*fw89_audio_capture_stop)(fw89_capture *c);
-	int (*fw89_screenshot_folder)(char *buf, size_t len);
-	void (*fw89_screenshot_folder_chosen)(char *buf, size_t len);
-	int (*fw89_screenshot_folder_set)(const char *path);
-	fw89_screen *(*fw89_folder_pick)(fw89_app *app, const struct fw89_folder_pick *def, void *ctx);
-	void (*fw89_folder_display)(char *buf, size_t len, const char *path);
-	int (*fw89_bluetooth_share)(const char *address, const char *pin, unsigned mode);
-	int (*fw89_bluetooth_ssh_control)(unsigned action, char out[20]);
-	int (*fw89_bluetooth_bond)(const char *address, bool remove);
-	int (*fw89_bluetooth_gamepad)(int x, int y, unsigned buttons);
-	unsigned (*fw89_bluetooth_bonds)(char *out, unsigned capacity);
-	int (*fw89_video_open_ex)(const char *path, unsigned flags, fw89_video **out);
-	bool (*fw89_video_can_smooth)(fw89_video *v);
-	int (*fw89_video_frame_rgb_direct)(fw89_video *v, fw89_screen *s, fw89_el el, int x, int y, uint32_t *seq);
-	unsigned (*fw89_bluetooth_devices)(struct fw89_bt_device *out, unsigned capacity);
-	unsigned (*fw89_bluetooth_profile)(void);
 	int (*fw89_bluetooth_stop_search)(void);
-	int (*fw89_bluetooth_preferences)(const char *address, int automatic_mode, unsigned *last, unsigned *used, unsigned *reported, char *name, unsigned size);
-	int (*fw89_bluetooth_find_profiles)(const char *address);
-	int (*fw89_bluetooth_send)(const char *address, const char *path);
-	int (*fw89_bluetooth_transfer)(unsigned id, bool cancel);
-	void (*fw89_bluetooth_details)(struct fw89_bluetooth_details *out);
-	int (*fw89_bluetooth_start)(const char *address, unsigned mode, const char *path, unsigned session);
-	int (*fw89_bluetooth_local)(char name[64], const char *set, int visible);
-	int (*fw89_bluetooth_options)(const char *address, int codec);
-	int (*fw89_bluetooth_mode)(const char *address, int mode);
-	int (*fw89_bluetooth_speed)(unsigned baud);
-	int (*fw89_bluetooth_search)(void);
-	void (*fw89_textview_log)(fw89_screen *s, const char *text);
-	void (*fw89_device_imei_source)(char *buf, size_t len);
-	int (*fw89_sim_name)(char *buf, size_t len);
-	void (*fw89_textview_wrap)(fw89_screen *s, bool on);
-	int (*fw89_open_file)(const char *path);
-	int (*fw89_file_kind)(const char *name);
-	int (*fw89_text_lines)(int style, const char *text, int width, int *widest);
-	void (*fw89_el_set_width)(fw89_screen *s, fw89_el el, int width);
-	void (*fw89_el_set_lines)(fw89_screen *s, fw89_el el, unsigned lines);
-	fw89_screen *(*fw89_secret_push)(fw89_app *app, const struct fw89_editor_def *def, void *ctx);
-	fw89_screen *(*fw89_file_pick)(fw89_app *app, const struct fw89_folder_pick *def, void *ctx);
-	int (*fw89_ui_gap)(int gap);
-	void (*fw89_error)(const char *text);
 	int (*fw89_app_vibrate)(fw89_app *app, unsigned strength, uint32_t ms);
-	unsigned (*fw89_theme_scheme_count)(void);
-	const char *(*fw89_theme_scheme_id)(unsigned index);
-	const char *(*fw89_theme_scheme_name)(unsigned index);
-	unsigned (*fw89_theme_selected)(bool *light);
-	int (*fw89_theme_apply)(unsigned index, bool light);
-	int (*fw89_theme_lookup)(const char *token, uint32_t *argb);
-	unsigned (*fw89_alarms_get)(struct fw89_alarm *out);
-	int (*fw89_alarms_set)(const struct fw89_alarm *alarms, unsigned count);
-	void (*fw89_alarm_options_get)(struct fw89_alarm_options *out);
-	int (*fw89_alarm_options_set)(const struct fw89_alarm_options *options);
-	long (*fw89_alarm_next)(void);
-	int (*fw89_profile_current)(void);
-	int (*fw89_profile_use)(int id, unsigned minutes);
-	unsigned (*fw89_profile_left)(void);
-	int (*fw89_profile_get)(int id, struct fw89_profile *out);
-	int (*fw89_profile_set)(int id, const struct fw89_profile *profile);
-	const char *(*fw89_profile_name)(int id);
-	void (*fw89_ringtone_get)(int use, char *buf, size_t len);
-	int (*fw89_ringtone_set)(int use, const char *tone);
-	void (*fw89_ringtone_name)(const char *tone, char *buf, size_t len);
-	int (*fw89_ringtone_try)(const char *tone, unsigned level);
-	void (*fw89_ringtone_stop)(void);
-	fw89_screen *(*fw89_ringtone_pick)(fw89_app *app, int use);
+	int (*fw89_ringtone_get)(enum fw89_ringtone_use use, char *buf, size_t len);
+	int (*fw89_ringtone_set)(enum fw89_ringtone_use use, const char *tone);
 	int (*fw89_contact_count)(void);
 	uint32_t (*fw89_contact_generation)(void);
 	int (*fw89_contact_search)(const char *query, uint32_t *ids, unsigned max);
 	int (*fw89_contact_get)(uint32_t id, struct fw89_contact *out);
 	int (*fw89_contact_save)(struct fw89_contact *c);
 	int (*fw89_contact_delete)(uint32_t id);
-	int (*fw89_contact_find)(const char *number, char *name, size_t len, uint32_t *id);
-	int (*fw89_contact_export)(const char *path);
-	int (*fw89_contact_set_aside)(char *path, size_t len);
-	fw89_screen *(*fw89_contact_pick)(fw89_app *app, const struct fw89_contact_pick *def, void *ctx);
-	void (*fw89_ima_encode)(int *state, const int16_t *pcm, uint8_t *out);
-	int (*fw89_telephony_unblock)(const char *puk, const char *new_pin);
-	int (*fw89_time_sync_start)(void);
-	int (*fw89_time_sync_result)(void);
-	void (*fw89_dial)(const char *number);
-	fw89_contact_job *(*fw89_contact_import_start)(const char *path);
-	int (*fw89_contact_import_step)(fw89_contact_job *job, unsigned ms, struct fw89_contact_import *out);
-	void (*fw89_contact_import_cancel)(fw89_contact_job *job);
-	bool (*fw89_sms_held)(void);
-	void (*fw89_format_when)(char *buf, size_t len, uint32_t when, bool full);
-	fw89_screen *(*fw89_number_push)(fw89_app *app, const struct fw89_editor_def *def, void *ctx);
-	int (*fw89_editor_text)(fw89_screen *s, char *buf, size_t len);
-	int (*fw89_alarm_ring)(const char *label);
-	int (*fw89_exit_log)(uint32_t *ids, unsigned max);
-	int (*fw89_exit_log_read)(uint32_t id, uint32_t *time, char *name, size_t name_size, char *text, size_t text_size);
-	bool (*fw89_text_glyph)(int style, uint32_t codepoint, struct fw89_glyph *out);
-	int (*fw89_telephony_sim_code)(enum fw89_sim_code op, const char *now, const char *next);
-	int (*fw89_telephony_sim_lock)(struct fw89_sim_lock *out);
-	unsigned (*fw89_sms_waiting)(uint8_t count[FW89_SMS_WAITING_KINDS]);
-	int (*fw89_sms_flash)(struct fw89_sms *out);
-	int (*fw89_fdn_count)(void);
-	int (*fw89_fdn_get)(unsigned place, char name[FW89_FDN_NAME], char number[FW89_FDN_NUMBER]);
-	int (*fw89_fdn_switch)(bool on, const char *pin2);
-	int (*fw89_fdn_write)(unsigned place, const char *name, const char *number, const char *pin2);
-	int (*fw89_network_name)(char name[FW89_NETWORK_NAME], char provider[FW89_NETWORK_NAME]);
-	int (*fw89_video_over)(fw89_video *v, const uint16_t *mask, int x, int y, int w, int h);
-	void (*fw89_textview_dense)(fw89_screen *s, const char *text);
-	void (*fw89_list_follow)(fw89_screen *s, unsigned row);
-	bool (*fw89_alarm_auto_snooze)(void);
-	int (*fw89_alarm_auto_snooze_set)(bool on);
-	int (*fw89_local_time)(uint32_t when, struct fw89_datetime *t);
-	unsigned (*fw89_region_at)(unsigned n);
-	const char *(*fw89_region_name)(unsigned region);
-	int (*fw89_region_offset)(unsigned region);
-	int (*fw89_contact_birthday)(uint32_t id, struct fw89_birthday *out);
-	int (*fw89_contact_save_birthday)(struct fw89_contact *c, const struct fw89_birthday *b);
-	int (*fw89_contact_born)(unsigned month, unsigned day, uint32_t *ids, unsigned max);
-	void (*fw89_t9_learn_name)(const char *name);
-	fw89_screen *(*fw89_name_push)(fw89_app *app, const struct fw89_editor_def *def, void *ctx);
-	int (*fw89_reminders_set)(const struct fw89_reminder *list, unsigned count);
-	void (*fw89_el_place)(fw89_screen *s, fw89_el el, int x, int y, int w, int h);
-	const char *(*fw89_vibration_name)(int use);
-	fw89_screen *(*fw89_vibration_pick)(fw89_app *app, int use);
-	unsigned (*fw89_countdown)(unsigned seconds, int command, unsigned *duration, bool *running);
 	int (*fw89_video_sound_error)(fw89_video *v);
-	fw89_screen *(*fw89_screen_first)(fw89_app *app, const struct fw89_screen_def *def, void *ctx);
-	int (*fw89_sender_get)(struct fw89_sender *out);
-	int (*fw89_sender_key)(int key);
-	int (*fw89_pcm_open)(unsigned rate, unsigned channels, fw89_pcm **out);
-	int (*fw89_pcm_write)(fw89_pcm *stream, const int16_t *samples, size_t frames);
-	size_t (*fw89_pcm_room)(fw89_pcm *stream);
-	size_t (*fw89_pcm_queued)(fw89_pcm *stream);
-	int (*fw89_pcm_close)(fw89_pcm *stream, bool drain);
-	int (*fw89_audio_tone)(unsigned hz, unsigned ms, unsigned level);
-	void (*fw89_code_sync)(const void *address, size_t bytes);
-	fw89_screen *(*fw89_screen_above)(fw89_screen *below, const struct fw89_screen_def *def, void *ctx);
-	int (*fw89_media_enqueue_view)(int view, uint32_t parent, bool next);
-	void (*fw89_title_progress)(fw89_screen *s, int permille);
 	const char *(*fw89_device_model)(void);
 	const char *(*fw89_device_chip)(void);
 	unsigned (*fw89_device_hardware_id)(void);
-	bool (*fw89_device_slider)(void);
 	const char *(*fw89_build_version)(void);
 	const char *(*fw89_build_commit)(void);
 	const char *(*fw89_build_date)(void);
-	void (*fw89_device_imei)(char *buf, size_t len);
+	int (*fw89_alarm_ring_now)(const char *title);
+	void (*fw89_app_set_switcher_name)(fw89_app *app, const char *label);
+	void (*fw89_app_set_keep_running)(fw89_app *app, bool keep);
+	void (*fw89_app_set_keep_screen_on)(fw89_app *app, bool on);
+	int (*fw89_file_open_in_app)(const char *path);
+	bool (*fw89_app_is_running)(const char *id);
+	const char *(*fw89_language_current_code)(void);
+	int (*fw89_name_compare)(const char *a, const char *b);
+	bool (*fw89_name_equals)(const char *a, const char *b);
+	int (*fw89_audio_resume)(void);
+	int (*fw89_audio_query_playback)(struct fw89_playback *out);
+	int (*fw89_audio_get_playback)(struct fw89_playback *out);
+	int (*fw89_audio_set_equalizer)(enum fw89_equalizer eq);
+	int (*fw89_microphone_start)(unsigned rate, unsigned buffer_ms, fw89_microphone **out);
+	unsigned (*fw89_microphone_lost_blocks)(fw89_microphone *c);
+	int (*fw89_microphone_stop)(fw89_microphone *c);
+	int (*fw89_audio_stream_open)(unsigned rate, unsigned channels, fw89_audio_stream **out);
+	size_t (*fw89_audio_stream_writable_frames)(fw89_audio_stream *stream);
+	size_t (*fw89_audio_stream_queued_frames)(fw89_audio_stream *stream);
+	int (*fw89_audio_play_tone)(unsigned hz, unsigned ms, unsigned level);
+	bool (*fw89_bluetooth_is_supported)(void);
+	int (*fw89_bluetooth_start_search)(void);
+	int (*fw89_bluetooth_send_gamepad_state)(int x, int y, unsigned buttons);
+	int (*fw89_bluetooth_source_get)(struct fw89_bluetooth_source *out);
+	void (*fw89_event_unsubscribe)(int subscription_id);
+	uint16_t (*fw89_theme_color)(enum fw89_color color);
+	struct fw89_surface *(*fw89_surface_create)(int w, int h);
+	void (*fw89_surface_destroy)(struct fw89_surface *surf);
+	void (*fw89_surface_fill_rectangle)(struct fw89_surface *surf, int x, int y, int w, int h, uint16_t color);
+	void (*fw89_surface_draw_pixels)(struct fw89_surface *surf, int x, int y, const uint16_t *src, int w, int h, int stride);
+	void (*fw89_surface_draw_line)(struct fw89_surface *surf, int x0, int y0, int x1, int y1, uint16_t color);
+	int (*fw89_contact_search_by_birthday)(unsigned month, unsigned day, uint32_t *ids, unsigned max);
+	fw89_screen *(*fw89_contact_picker_push)(fw89_app *app, const struct fw89_contact_picker *def, void *ctx);
+	bool (*fw89_device_has_slider)(void);
+	bool (*fw89_device_has_card_slot)(void);
+	int (*fw89_app_get_file_path)(const char *app_id, const char *name, char *buf, size_t len);
+	int (*fw89_file_replace)(const char *path, const void *data, size_t len);
+	int (*fw89_file_update_write)(fw89_file_update *update, const void *data, size_t size);
+	int (*fw89_file_update_commit)(fw89_file_update *update);
+	void (*fw89_file_update_cancel)(fw89_file_update *update);
+	const char *(*fw89_path_file_name)(const char *path);
+	size_t (*fw89_path_parent_length)(const char *path);
+	const char *(*fw89_path_extension)(const char *path);
+	enum fw89_file_kind (*fw89_file_get_kind)(const char *name);
+	bool (*fw89_path_is_within)(const char *path, const char *dir);
+	int (*fw89_media_get_library_status)(struct fw89_media_library_status *out);
+	uint32_t (*fw89_media_view_count)(enum fw89_media_view view, uint32_t parent);
+	uint32_t (*fw89_media_view_get_ids)(enum fw89_media_view view, uint32_t parent, uint32_t offset, uint32_t *ids, uint32_t n);
+	int (*fw89_media_get_song)(uint32_t id, struct fw89_media_song *out);
+	int (*fw89_media_get_group)(enum fw89_media_view view, uint32_t id, struct fw89_media_group *out);
+	uint32_t (*fw89_media_find_song_by_path)(const char *path);
+	int (*fw89_media_query_now_playing)(struct fw89_media_now_playing *out);
+	int (*fw89_media_get_now_playing)(struct fw89_media_now_playing *out);
+	int (*fw89_media_play_view)(enum fw89_media_view view, uint32_t parent, uint32_t index);
+	int (*fw89_media_toggle_playback)(void);
+	int (*fw89_media_skip_to_next_song)(void);
+	int (*fw89_media_skip_to_previous_song)(void);
+	int (*fw89_media_queue_play)(uint32_t pos);
+	int (*fw89_media_queue_remove)(uint32_t pos);
+	int (*fw89_media_queue_clear)(void);
+	int (*fw89_picture_get_info)(const char *path, struct fw89_picture_info *out);
+	int (*fw89_picture_open_from_memory)(const void *data, size_t size, const struct fw89_picture_options *options, struct fw89_picture **out);
+	int (*fw89_picture_load_next_frame)(struct fw89_picture *picture);
+	int (*fw89_random_fill)(void *buffer, size_t size);
+	void (*fw89_instruction_cache_sync)(const void *address, size_t size);
+	void *(*fw89_screen_data)(fw89_screen *screen);
+	int (*fw89_screen_pop_to)(fw89_screen *screen);
+	fw89_screen *(*fw89_screen_replace_above)(fw89_screen *below, const struct fw89_screen_definition *definition, void *data);
+	fw89_screen *(*fw89_screen_replace_root)(fw89_app *app, const struct fw89_screen_definition *definition, void *data);
+	int (*fw89_settings_set_string)(fw89_settings *settings, uint16_t id, const char *value);
+	int (*fw89_system_setting_get)(enum fw89_system_setting id, int32_t *value);
+	int (*fw89_sms_mark_read)(uint32_t id);
+	enum fw89_sound_profile_id (*fw89_sound_profile_current)(void);
+	int (*fw89_sound_profile_activate)(enum fw89_sound_profile_id id, unsigned minutes);
+	unsigned (*fw89_sound_profile_minutes_left)(void);
+	int (*fw89_sound_profile_get)(enum fw89_sound_profile_id id, struct fw89_sound_profile *out);
+	const char *(*fw89_sound_profile_name)(enum fw89_sound_profile_id id);
+	int (*fw89_ringtone_start_preview)(const char *tone, unsigned level);
+	void (*fw89_ringtone_stop_preview)(void);
+	uint32_t (*fw89_uptime_ms)(void);
+	void (*fw89_clock_get)(struct fw89_date_time *out);
+	int (*fw89_local_time_from_unix)(uint32_t unix_time, struct fw89_date_time *out);
+	int (*fw89_tls_create)(const char *host, fw89_tls **out);
+	void (*fw89_tls_destroy)(fw89_tls *tls);
+	enum fw89_tls_error (*fw89_tls_get_error)(const fw89_tls *tls);
+	void (*fw89_tls_get_error_text)(const fw89_tls *tls, char *buffer, size_t size);
+	int (*fw89_tls_handshake)(fw89_tls *tls, int socket);
+	uint32_t (*fw89_tls_received_bytes)(const fw89_tls *tls);
+	int (*fw89_theme_gap)(enum fw89_gap gap);
+	void (*fw89_screen_set_title)(fw89_screen *s, const char *title);
+	void (*fw89_screen_set_title_badge)(fw89_screen *s, const char *pill);
+	void (*fw89_screen_set_title_progress)(fw89_screen *s, int permille);
+	void (*fw89_screen_set_softkeys)(fw89_screen *s, const char *left, uint16_t centre, const char *right);
+	unsigned (*fw89_list_focused_row)(fw89_screen *s);
+	void (*fw89_list_set_focused_row)(fw89_screen *s, unsigned focus);
+	void (*fw89_list_keep_focus_on_row)(fw89_screen *s, unsigned row);
+	void (*fw89_list_refresh_visible_rows)(fw89_screen *s);
+	void (*fw89_list_set_path_line)(fw89_screen *s, const char *path);
+	void (*fw89_text_view_set_line_wrap)(fw89_screen *s, bool on);
+	void (*fw89_screen_set_empty_message)(fw89_screen *s, uint16_t icon, const char *line, const char *hint);
+	bool (*fw89_text_get_glyph)(enum fw89_text_style style, uint32_t codepoint, struct fw89_glyph *out);
+	int (*fw89_text_line_height)(enum fw89_text_style style);
+	int (*fw89_text_count_wrapped_lines)(enum fw89_text_style style, const char *text, int width, int *widest);
+	fw89_element (*fw89_screen_set_panel)(fw89_screen *s, enum fw89_gap gap);
+	void (*fw89_panel_get_inner_size)(fw89_screen *s, int *w, int *h);
+	fw89_element (*fw89_panel_add_box)(fw89_screen *s, fw89_element parent, uint32_t flags, enum fw89_gap gap);
+	fw89_element (*fw89_panel_add_text)(fw89_screen *s, fw89_element parent, uint32_t flags, enum fw89_text_style style, enum fw89_color color, const char *text);
+	fw89_element (*fw89_panel_add_icon)(fw89_screen *s, fw89_element parent, uint32_t flags, uint16_t icon, enum fw89_icon_size size, enum fw89_color color);
+	fw89_element (*fw89_panel_add_image)(fw89_screen *s, fw89_element parent, uint32_t flags, const uint16_t *px, int w, int h, int stride);
+	fw89_element (*fw89_panel_add_progress_bar)(fw89_screen *s, fw89_element parent, uint32_t flags, int width, unsigned value, unsigned max);
+	void (*fw89_element_set_width)(fw89_screen *s, fw89_element el, int width);
+	void (*fw89_element_place_at)(fw89_screen *s, fw89_element el, int x, int y, int w, int h);
+	void (*fw89_element_set_max_lines)(fw89_screen *s, fw89_element el, unsigned lines);
+	void (*fw89_element_set_text)(fw89_screen *s, fw89_element el, const char *text);
+	void (*fw89_element_set_color)(fw89_screen *s, fw89_element el, enum fw89_color color);
+	void (*fw89_element_set_icon)(fw89_screen *s, fw89_element el, uint16_t icon);
+	void (*fw89_element_set_progress)(fw89_screen *s, fw89_element el, unsigned value);
+	void (*fw89_element_set_hidden)(fw89_screen *s, fw89_element el, bool hidden);
+	void (*fw89_element_redraw_image)(fw89_screen *s, fw89_element el);
+	void (*fw89_element_redraw_image_part)(fw89_screen *s, fw89_element el, int x, int y, int w, int h);
+	int (*fw89_clipboard_set_text)(const char *text);
+	int (*fw89_editor_get_text)(fw89_screen *s, char *buf, size_t len);
+	fw89_screen *(*fw89_folder_picker_push)(fw89_app *app, const struct fw89_folder_picker *def, void *ctx);
+	void (*fw89_screen_set_terminal)(fw89_screen *s, const struct fw89_terminal_definition *def);
+	void (*fw89_terminal_print)(fw89_screen *s, const char *text);
+	void (*fw89_terminal_clear)(fw89_screen *s);
+	void (*fw89_terminal_set_input)(fw89_screen *s, const char *text, unsigned cursor);
+	void (*fw89_progress_dialog_show)(fw89_screen *s, uint16_t icon, const char *title, fw89_screen_callback cancelled);
+	void (*fw89_progress_dialog_close)(fw89_screen *s);
+	void (*fw89_toast_show)(const char *text, uint16_t icon);
+	void (*fw89_error_show)(const char *text);
+	uint32_t (*fw89_sdk_version)(void);
+	bool (*fw89_video_can_reduce_size)(fw89_video *v);
+	void (*fw89_video_get_info)(fw89_video *v, struct fw89_video_info *out);
+	enum fw89_video_state (*fw89_video_get_state)(fw89_video *v);
+	uint32_t (*fw89_video_position_ms)(fw89_video *v);
+	int (*fw89_video_set_text_overlay)(fw89_video *v, const uint16_t *mask, int x, int y, int w, int h);
+	void (*fw89_video_get_statistics)(fw89_video *v, struct fw89_video_statistics *out);
+	int (*fw89_timer_start_once)(fw89_app *app, unsigned delay_ms, fw89_timer_callback callback, void *context);
+	int (*fw89_timer_start_repeating)(fw89_app *app, unsigned interval_ms, fw89_timer_callback callback, void *context);
+	int (*fw89_format_current_date)(char *buffer, size_t size);
+	int (*fw89_format_current_time)(char *buffer, size_t size);
+	int (*fw89_format_date_time)(uint32_t unix_time, char *buffer, size_t size);
+	int (*fw89_format_date_time_short)(uint32_t unix_time, char *buffer, size_t size);
+	int (*fw89_format_time_of_day)(unsigned minute_of_day, char *buffer, size_t size);
+	void (*fw89_work_cancel)(int work_id);
+	bool (*fw89_work_is_canceled)(int work_id);
+	int (*fw89_work_start)(fw89_app *app, const struct fw89_work_definition *definition, void *context);
+	int (*fw89_sms_get_by_id)(uint32_t id, struct fw89_sms *out);
+	int (*fw89_sms_get_by_index)(unsigned index, struct fw89_sms *out);
+	int (*fw89_sms_get_length)(const char *text, struct fw89_sms_length *out);
+	int (*fw89_sms_submit_parts)(const char *number, const char *text, unsigned max_parts, uint32_t flags, uint32_t *id);
+	unsigned (*fw89_sms_unread_count)(void);
+	int (*fw89_file_update_begin)(const char *path, fw89_file_update **out);
+	int (*fw89_file_open_read)(const char *path);
+	int (*fw89_file_read_all)(const char *path, void *buffer, size_t capacity);
+	bool (*fw89_name_matches_typed_digits)(const char *name, const char *digits);
+	int (*fw89_launchable_get_info)(const struct fw89_launchable *launchable, struct fw89_launchable_info *out);
+	void (*fw89_launchable_list_close)(fw89_launchable_list *list);
+	unsigned (*fw89_launchable_list_count)(const fw89_launchable_list *list);
+	int (*fw89_launchable_list_get)(const fw89_launchable_list *list, unsigned index, struct fw89_launchable *out);
+	int (*fw89_launchable_list_open)(fw89_app *app, uint32_t kinds, const char *digits, fw89_launchable_list **out);
+	int (*fw89_launchable_open)(const struct fw89_launchable *launchable);
+	fw89_screen *(*fw89_launchable_picker_push)(fw89_app *app, const struct fw89_launchable_picker *definition, void *context);
+	void (*fw89_main_menu_open)(void);
+	fw89_element (*fw89_panel_add_launchable_icon)(fw89_screen *screen, fw89_element parent, uint32_t flags, const struct fw89_launchable_info *info, enum fw89_icon_size size, enum fw89_color color);
+	void (*fw89_screen_set_wallpaper_visible)(fw89_screen *s, bool visible);
+	void (*fw89_screen_set_status_bar_clock_visible)(fw89_screen *s, bool visible);
+	void (*fw89_screen_set_list)(fw89_screen *s, unsigned count, enum fw89_row_kind kind, fw89_row_callback row, unsigned focus);
+	void (*fw89_element_set_selected)(fw89_screen *s, fw89_element el, bool selected);
+	int (*fw89_event_subscribe)(fw89_app *app, uint32_t mask, fw89_event_callback callback, void *context);
+	int (*fw89_alarm_get_next)(struct fw89_next_alarm *out);
+	int (*fw89_reminder_get_next)(struct fw89_next_reminder *out);
+	int (*fw89_app_add_translations)(fw89_app *app, const char *language_code, const struct fw89_translation *translations, unsigned count);
+	const char *(*fw89_app_translate)(fw89_app *app, const char *key);
+	int (*fw89_app_translate_plural)(fw89_app *app, const char *key, long count, char *buffer, size_t size);
+	int (*fw89_format_file_size)(uint64_t bytes, char *buffer, size_t size);
+	int (*fw89_alarm_delete)(uint32_t id);
+	void (*fw89_alarm_get_options)(struct fw89_alarm_options *out);
+	int (*fw89_alarm_list)(struct fw89_alarm *out, unsigned capacity);
+	int (*fw89_alarm_save)(struct fw89_alarm *alarm);
+	int (*fw89_alarm_set_options)(const struct fw89_alarm_options *options);
+	void (*fw89_app_stop_vibrating)(fw89_app *app);
+	int (*fw89_app_vibrate_like_midlet)(fw89_app *app, uint32_t duration_ms);
+	int (*fw89_audio_play_file)(const char *path, uint32_t start_ms);
+	int (*fw89_audio_play_system_sound)(enum fw89_system_sound beep);
+	int (*fw89_microphone_read)(fw89_microphone *c, int timeout_ms, uint64_t *t_us, int16_t *pcm, size_t cap);
+	int (*fw89_audio_stream_write)(fw89_audio_stream *stream, const int16_t *samples, size_t frames);
+	int (*fw89_audio_stream_close)(fw89_audio_stream *stream);
+	int (*fw89_audio_stream_finish)(fw89_audio_stream *stream);
+	int (*fw89_audio_stream_error)(fw89_audio_stream *stream);
+	int (*fw89_audio_step_volume)(int steps);
+	void (*fw89_bluetooth_get_status)(struct fw89_bluetooth_status *out);
+	int (*fw89_call_get_status)(struct fw89_call_status *out);
+	void (*fw89_call_dial)(const char *number);
+	int (*fw89_contact_find_by_number)(const char *number, uint32_t *id, char *name, size_t len);
+	bool (*fw89_battery_is_charging)(void);
+	unsigned (*fw89_battery_millivolts)(void);
+	bool (*fw89_keypad_is_locked)(void);
+	enum fw89_card_state (*fw89_card_get_state)(void);
+	int (*fw89_drive_get_space)(const char *path, uint64_t *free_bytes, uint64_t *total_bytes);
+	int (*fw89_media_get_song_path)(uint32_t id, char *buf, size_t len);
+	int (*fw89_media_get_cover)(uint32_t cover, enum fw89_size size, uint16_t *px, size_t cap_px);
+	int (*fw89_media_queue_add_song)(uint32_t song, enum fw89_media_queue_place place);
+	int (*fw89_media_queue_add_view)(enum fw89_media_view view, uint32_t parent, enum fw89_media_queue_place place);
+	int (*fw89_network_get_name)(char *buffer, size_t size);
+	int (*fw89_network_get_provider_name)(char *buffer, size_t size);
+	enum fw89_network_registration (*fw89_network_get_registration)(void);
+	unsigned (*fw89_network_signal_bars)(void);
+	int (*fw89_settings_get_string)(fw89_settings *settings, uint16_t id, char *buffer, size_t size);
+	int (*fw89_theme_size)(enum fw89_size size);
+	int (*fw89_display_width)(void);
+	int (*fw89_display_height)(void);
+	void (*fw89_screen_set_layout)(fw89_screen *s, enum fw89_screen_layout flags);
+	void (*fw89_list_enable_digit_shortcuts)(fw89_screen *s);
+	int (*fw89_terminal_get_input)(fw89_screen *s, unsigned *cursor, char *buf, size_t len);
+	int (*fw89_archive_create_zip)(const char *zip_path, const char *const *sources, unsigned count, unsigned compression_level, fw89_archive_cancel_callback canceled, void *context);
+	int (*fw89_archive_extract)(const char *archive_path, const char *new_folder, const struct fw89_archive_extract_options *options);
+	int (*fw89_archive_inflate)(const void *input, size_t input_size, void *output, size_t capacity);
+	int (*fw89_archive_list)(const char *archive_path, fw89_archive_entry_callback entry, fw89_archive_cancel_callback canceled, void *context);
+	int (*fw89_bluetooth_cancel_transfer)(unsigned transfer_id);
+	int (*fw89_bluetooth_find_paired_device)(const char *address, struct fw89_bluetooth_paired_device *out);
+	void (*fw89_bluetooth_get_connection)(struct fw89_bluetooth_connection *out);
+	int (*fw89_bluetooth_get_found_devices)(struct fw89_bluetooth_device *out, unsigned capacity);
+	int (*fw89_bluetooth_get_name)(char *buffer, size_t size);
+	int (*fw89_bluetooth_get_paired_devices)(struct fw89_bluetooth_paired_device *out, unsigned capacity);
+	bool (*fw89_bluetooth_is_visible)(void);
+	int (*fw89_bluetooth_send_file)(const char *address, const char *path, unsigned replaced_session);
+	int (*fw89_bluetooth_source_control)(enum fw89_bluetooth_source_action action);
+	int (*fw89_bluetooth_start_service)(const char *address, enum fw89_bluetooth_service service, unsigned replaced_session);
+	int (*fw89_bluetooth_transfer_percent)(unsigned transfer_id);
+	int (*fw89_ringtone_get_name)(const char *tone, char *buf, size_t len);
+	int (*fw89_format_path)(const char *path, char *buffer, size_t size);
+	void (*fw89_options_menu_show)(fw89_screen *screen, const struct fw89_options_menu *menu);
+	void (*fw89_progress_dialog_update)(fw89_screen *screen, const struct fw89_progress *progress);
+	fw89_screen *(*fw89_file_picker_push)(fw89_app *app, const struct fw89_file_picker *definition, void *context);
+	void (*fw89_screen_set_text_view)(fw89_screen *screen, const char *text, enum fw89_text_view_style style);
+	void (*fw89_video_set_view)(fw89_video *video, int box_width, int box_height, enum fw89_video_rotation rotation, int *width, int *height);
+	int (*fw89_video_copy_frame)(fw89_video *video, uint32_t *frame_number, uint16_t *pixels, size_t stride_pixels, size_t capacity_pixels);
+	enum fw89_video_frame_result (*fw89_video_show_frame)(fw89_video *video, fw89_screen *screen, fw89_element element, int x, int y, uint32_t *frame_number);
+	int (*fw89_text_part_width)(enum fw89_text_style style, const char *text, size_t len);
+	int (*fw89_battery_percent)(void);
 };
 
 /* The firmware's table (sdk/src/api_table.c). */
 #define FW89_API_TABLE_INIT \
 	{ \
-		FW89_API_VERSION, \
+		FW89_SDK_VERSION, \
 		FW89_API_COUNT, \
 		fw89_app_data, \
 		fw89_app_set_data, \
-		fw89_app_def, \
-		fw89_app_keep_running, \
 		fw89_app_close, \
 		fw89_app_start, \
-		fw89_app_count, \
-		fw89_app_at, \
-		fw89_app_running, \
 		fw89_screen_push, \
 		fw89_screen_pop, \
 		fw89_screen_rebuild, \
-		fw89_screen_ctx, \
 		fw89_screen_app, \
-		fw89_tr, \
-		fw89_trn, \
-		fw89_lang, \
-		fw89_audio_open, \
-		fw89_audio_play, \
 		fw89_audio_pause, \
 		fw89_audio_stop, \
 		fw89_audio_seek, \
-		fw89_audio_state, \
 		fw89_audio_set_volume, \
 		fw89_audio_volume, \
-		fw89_audio_set_eq, \
-		fw89_audio_beep, \
-		fw89_subscribe, \
-		fw89_unsubscribe, \
-		fw89_status_get, \
-		fw89_rgb565, \
-		fw89_surface_free, \
-		fw89_fs_app_path, \
-		fw89_fs_replace, \
-		fw89_fs_begin, \
-		fw89_fs_write, \
-		fw89_fs_commit, \
-		fw89_fs_abort, \
-		fw89_fs_open, \
 		fw89_path_join, \
-		fw89_path_name, \
-		fw89_path_parent_len, \
-		fw89_path_ext, \
-		fw89_path_within, \
 		fw89_settings_open, \
 		fw89_settings_close, \
 		fw89_settings_get_int, \
 		fw89_settings_get_bool, \
-		fw89_settings_get_str, \
 		fw89_settings_set_int, \
 		fw89_settings_set_bool, \
-		fw89_settings_set_str, \
 		fw89_settings_reset, \
-		fw89_sys_get, \
-		fw89_sys_set, \
 		fw89_timer_stop, \
-		fw89_ms, \
-		fw89_now, \
-		fw89_format_clock, \
-		fw89_format_date, \
-		fw89_ui_size, \
-		fw89_screen_style, \
-		fw89_title, \
-		fw89_title_data, \
-		fw89_title_pill, \
-		fw89_softkeys, \
-		fw89_list, \
-		fw89_list_digits, \
-		fw89_list_focus, \
-		fw89_list_set_focus, \
-		fw89_textview, \
-		fw89_empty, \
-		fw89_panel, \
-		fw89_el_box, \
-		fw89_el_set_text, \
-		fw89_el_set_color, \
-		fw89_el_set_icon, \
-		fw89_el_set_value, \
-		fw89_el_set_hidden, \
-		fw89_el_refresh, \
 		fw89_editor_push, \
 		fw89_dialog_show, \
-		fw89_progress_close, \
-		fw89_toast, \
-		fw89_hud, \
-		fw89_api_version, \
-		fw89_media_status, \
 		fw89_media_rescan, \
-		fw89_media_count, \
-		fw89_media_find, \
-		fw89_media_song, \
-		fw89_media_group, \
-		fw89_media_path, \
-		fw89_media_song_at, \
 		fw89_media_format_name, \
-		fw89_media_cover, \
-		fw89_media_now, \
-		fw89_media_play, \
 		fw89_media_play_file, \
-		fw89_media_play_pause, \
-		fw89_media_next, \
-		fw89_media_prev, \
-		fw89_media_jump, \
-		fw89_media_enqueue, \
-		fw89_media_dequeue, \
-		fw89_media_clear, \
 		fw89_media_set_shuffle, \
 		fw89_media_set_repeat, \
-		fw89_surface_new, \
-		fw89_sys_reset, \
-		fw89_time_set, \
-		fw89_surface_fill, \
-		fw89_surface_blit, \
-		fw89_surface_line, \
-		fw89_media_ids, \
-		fw89_timer_start, \
-		fw89_el_text, \
-		fw89_el_icon, \
-		fw89_el_image, \
-		fw89_el_bar, \
-		fw89_sheet, \
-		fw89_progress_show, \
-		fw89_progress_update, \
 		fw89_wallpaper_set, \
-		fw89_format_size, \
-		fw89_collate, \
-		fw89_same_name, \
-		fw89_list_path, \
-		fw89_telephony_pin, \
-		fw89_call_get, \
-		fw89_telephony_dial, \
-		fw89_telephony_answer, \
-		fw89_telephony_reject, \
-		fw89_telephony_hangup, \
-		fw89_telephony_call_clear, \
-		fw89_telephony_dtmf, \
-		fw89_tls_trust, \
-		fw89_tls_new, \
-		fw89_tls_open, \
 		fw89_tls_read, \
 		fw89_tls_write, \
-		fw89_tls_close, \
-		fw89_tls_error, \
-		fw89_tls_error_text, \
-		fw89_tls_random, \
-		fw89_java_run, \
-		fw89_java_stop, \
-		fw89_java_status, \
-		fw89_java_output, \
-		fw89_java_run_midlet, \
-		fw89_java_frame_size, \
-		fw89_java_key, \
-		fw89_app_set_label, \
-		fw89_tls_received, \
-		fw89_inflate, \
-		fw89_java_options_get, \
-		fw89_java_options_set, \
-		fw89_java_shown, \
-		fw89_picture_name, \
-		fw89_picture_probe, \
 		fw89_picture_format_name, \
 		fw89_picture_open, \
-		fw89_picture_next, \
 		fw89_picture_close, \
-		fw89_telephony_radio, \
-		fw89_app_keep_screen_on, \
-		fw89_video_name, \
 		fw89_video_probe, \
 		fw89_video_open, \
 		fw89_video_close, \
-		fw89_video_info, \
-		fw89_video_view, \
 		fw89_video_play, \
 		fw89_video_pause, \
 		fw89_video_seek, \
-		fw89_video_state, \
-		fw89_video_position, \
-		fw89_video_frame, \
-		fw89_video_stats, \
-		fw89_picture_open_mem, \
-		fw89_list_refresh, \
-		fw89_audio_state_cached, \
-		fw89_media_now_cached, \
 		fw89_text_width, \
-		fw89_text_line, \
-		fw89_panel_area, \
-		fw89_terminal, \
-		fw89_term_print, \
-		fw89_term_clear, \
-		fw89_term_line, \
-		fw89_term_set_line, \
-		fw89_term_command, \
-		fw89_console_at, \
-		fw89_el_refresh_area, \
-		fw89_video_frame_direct, \
-		fw89_archive_read, \
-		fw89_archive_zip, \
-		fw89_java_frame_el, \
-		fw89_java_frame_show, \
-		fw89_has_card_slot, \
-		fw89_sms_length, \
-		fw89_sms_send, \
-		fw89_sms_get, \
-		fw89_sms_read, \
 		fw89_sms_delete, \
-		fw89_ussd_send, \
-		fw89_ussd_get, \
-		fw89_ussd_reply, \
-		fw89_ussd_cancel, \
-		fw89_sim_menu_open, \
-		fw89_sim_menu_label, \
-		fw89_sim_menu_select, \
-		fw89_sim_menu_done, \
-		fw89_sim_menu_close, \
-		fw89_bluetooth_supported, \
-		fw89_bluetooth_status, \
-		fw89_bluetooth_enable, \
-		fw89_bluetooth_discover, \
-		fw89_bluetooth_connect, \
 		fw89_bluetooth_disconnect, \
 		fw89_cell_get, \
-		fw89_cell_rows, \
-		fw89_cell_line, \
-		fw89_telephony_hold, \
-		fw89_telephony_retrieve, \
-		fw89_sms_parts, \
-		fw89_sms_submit, \
-		fw89_sms_named, \
-		fw89_sms_submit_report, \
-		fw89_sms_sim_start, \
-		fw89_sms_sim_poll, \
-		fw89_bluetooth_ssh, \
-		fw89_sms_sim_next, \
-		fw89_sms_sim_close, \
-		fw89_sms_sim_copy, \
-		fw89_sms_sim_result, \
-		fw89_broadcast_subscribe, \
-		fw89_broadcast_topics, \
-		fw89_broadcast_read, \
-		fw89_telephony_join, \
-		fw89_system_log, \
-		fw89_interrupted_drives, \
-		fw89_fs_space, \
-		fw89_module_kind, \
-		fw89_program_start, \
-		fw89_program_poll, \
-		fw89_program_stop, \
-		fw89_app_start_file, \
-		fw89_video_use_ffmpeg, \
-		fw89_video_decode_all, \
-		fw89_restart, \
-		fw89_telephony_transmit_get, \
-		fw89_telephony_transmit_set, \
-		fw89_t9_word, \
-		fw89_t9_add, \
-		fw89_t9_delete, \
-		fw89_prose_push, \
-		fw89_copy_text, \
-		fw89_audio_capture_start, \
-		fw89_audio_capture_read, \
-		fw89_audio_capture_dropped, \
-		fw89_audio_capture_stop, \
-		fw89_screenshot_folder, \
-		fw89_screenshot_folder_chosen, \
-		fw89_screenshot_folder_set, \
-		fw89_folder_pick, \
-		fw89_folder_display, \
-		fw89_bluetooth_share, \
-		fw89_bluetooth_ssh_control, \
-		fw89_bluetooth_bond, \
-		fw89_bluetooth_gamepad, \
-		fw89_bluetooth_bonds, \
-		fw89_video_open_ex, \
-		fw89_video_can_smooth, \
-		fw89_video_frame_rgb_direct, \
-		fw89_bluetooth_devices, \
-		fw89_bluetooth_profile, \
 		fw89_bluetooth_stop_search, \
-		fw89_bluetooth_preferences, \
-		fw89_bluetooth_find_profiles, \
-		fw89_bluetooth_send, \
-		fw89_bluetooth_transfer, \
-		fw89_bluetooth_details, \
-		fw89_bluetooth_start, \
-		fw89_bluetooth_local, \
-		fw89_bluetooth_options, \
-		fw89_bluetooth_mode, \
-		fw89_bluetooth_speed, \
-		fw89_bluetooth_search, \
-		fw89_textview_log, \
-		fw89_device_imei_source, \
-		fw89_sim_name, \
-		fw89_textview_wrap, \
-		fw89_open_file, \
-		fw89_file_kind, \
-		fw89_text_lines, \
-		fw89_el_set_width, \
-		fw89_el_set_lines, \
-		fw89_secret_push, \
-		fw89_file_pick, \
-		fw89_ui_gap, \
-		fw89_error, \
 		fw89_app_vibrate, \
-		fw89_theme_scheme_count, \
-		fw89_theme_scheme_id, \
-		fw89_theme_scheme_name, \
-		fw89_theme_selected, \
-		fw89_theme_apply, \
-		fw89_theme_lookup, \
-		fw89_alarms_get, \
-		fw89_alarms_set, \
-		fw89_alarm_options_get, \
-		fw89_alarm_options_set, \
-		fw89_alarm_next, \
-		fw89_profile_current, \
-		fw89_profile_use, \
-		fw89_profile_left, \
-		fw89_profile_get, \
-		fw89_profile_set, \
-		fw89_profile_name, \
 		fw89_ringtone_get, \
 		fw89_ringtone_set, \
-		fw89_ringtone_name, \
-		fw89_ringtone_try, \
-		fw89_ringtone_stop, \
-		fw89_ringtone_pick, \
 		fw89_contact_count, \
 		fw89_contact_generation, \
 		fw89_contact_search, \
 		fw89_contact_get, \
 		fw89_contact_save, \
 		fw89_contact_delete, \
-		fw89_contact_find, \
-		fw89_contact_export, \
-		fw89_contact_set_aside, \
-		fw89_contact_pick, \
-		fw89_ima_encode, \
-		fw89_telephony_unblock, \
-		fw89_time_sync_start, \
-		fw89_time_sync_result, \
-		fw89_dial, \
-		fw89_contact_import_start, \
-		fw89_contact_import_step, \
-		fw89_contact_import_cancel, \
-		fw89_sms_held, \
-		fw89_format_when, \
-		fw89_number_push, \
-		fw89_editor_text, \
-		fw89_alarm_ring, \
-		fw89_exit_log, \
-		fw89_exit_log_read, \
-		fw89_text_glyph, \
-		fw89_telephony_sim_code, \
-		fw89_telephony_sim_lock, \
-		fw89_sms_waiting, \
-		fw89_sms_flash, \
-		fw89_fdn_count, \
-		fw89_fdn_get, \
-		fw89_fdn_switch, \
-		fw89_fdn_write, \
-		fw89_network_name, \
-		fw89_video_over, \
-		fw89_textview_dense, \
-		fw89_list_follow, \
-		fw89_alarm_auto_snooze, \
-		fw89_alarm_auto_snooze_set, \
-		fw89_local_time, \
-		fw89_region_at, \
-		fw89_region_name, \
-		fw89_region_offset, \
-		fw89_contact_birthday, \
-		fw89_contact_save_birthday, \
-		fw89_contact_born, \
-		fw89_t9_learn_name, \
-		fw89_name_push, \
-		fw89_reminders_set, \
-		fw89_el_place, \
-		fw89_vibration_name, \
-		fw89_vibration_pick, \
-		fw89_countdown, \
 		fw89_video_sound_error, \
-		fw89_screen_first, \
-		fw89_sender_get, \
-		fw89_sender_key, \
-		fw89_pcm_open, \
-		fw89_pcm_write, \
-		fw89_pcm_room, \
-		fw89_pcm_queued, \
-		fw89_pcm_close, \
-		fw89_audio_tone, \
-		fw89_code_sync, \
-		fw89_screen_above, \
-		fw89_media_enqueue_view, \
-		fw89_title_progress, \
 		fw89_device_model, \
 		fw89_device_chip, \
 		fw89_device_hardware_id, \
-		fw89_device_slider, \
 		fw89_build_version, \
 		fw89_build_commit, \
 		fw89_build_date, \
-		fw89_device_imei, \
+		fw89_alarm_ring_now, \
+		fw89_app_set_switcher_name, \
+		fw89_app_set_keep_running, \
+		fw89_app_set_keep_screen_on, \
+		fw89_file_open_in_app, \
+		fw89_app_is_running, \
+		fw89_language_current_code, \
+		fw89_name_compare, \
+		fw89_name_equals, \
+		fw89_audio_resume, \
+		fw89_audio_query_playback, \
+		fw89_audio_get_playback, \
+		fw89_audio_set_equalizer, \
+		fw89_microphone_start, \
+		fw89_microphone_lost_blocks, \
+		fw89_microphone_stop, \
+		fw89_audio_stream_open, \
+		fw89_audio_stream_writable_frames, \
+		fw89_audio_stream_queued_frames, \
+		fw89_audio_play_tone, \
+		fw89_bluetooth_is_supported, \
+		fw89_bluetooth_start_search, \
+		fw89_bluetooth_send_gamepad_state, \
+		fw89_bluetooth_source_get, \
+		fw89_event_unsubscribe, \
+		fw89_theme_color, \
+		fw89_surface_create, \
+		fw89_surface_destroy, \
+		fw89_surface_fill_rectangle, \
+		fw89_surface_draw_pixels, \
+		fw89_surface_draw_line, \
+		fw89_contact_search_by_birthday, \
+		fw89_contact_picker_push, \
+		fw89_device_has_slider, \
+		fw89_device_has_card_slot, \
+		fw89_app_get_file_path, \
+		fw89_file_replace, \
+		fw89_file_update_write, \
+		fw89_file_update_commit, \
+		fw89_file_update_cancel, \
+		fw89_path_file_name, \
+		fw89_path_parent_length, \
+		fw89_path_extension, \
+		fw89_file_get_kind, \
+		fw89_path_is_within, \
+		fw89_media_get_library_status, \
+		fw89_media_view_count, \
+		fw89_media_view_get_ids, \
+		fw89_media_get_song, \
+		fw89_media_get_group, \
+		fw89_media_find_song_by_path, \
+		fw89_media_query_now_playing, \
+		fw89_media_get_now_playing, \
+		fw89_media_play_view, \
+		fw89_media_toggle_playback, \
+		fw89_media_skip_to_next_song, \
+		fw89_media_skip_to_previous_song, \
+		fw89_media_queue_play, \
+		fw89_media_queue_remove, \
+		fw89_media_queue_clear, \
+		fw89_picture_get_info, \
+		fw89_picture_open_from_memory, \
+		fw89_picture_load_next_frame, \
+		fw89_random_fill, \
+		fw89_instruction_cache_sync, \
+		fw89_screen_data, \
+		fw89_screen_pop_to, \
+		fw89_screen_replace_above, \
+		fw89_screen_replace_root, \
+		fw89_settings_set_string, \
+		fw89_system_setting_get, \
+		fw89_sms_mark_read, \
+		fw89_sound_profile_current, \
+		fw89_sound_profile_activate, \
+		fw89_sound_profile_minutes_left, \
+		fw89_sound_profile_get, \
+		fw89_sound_profile_name, \
+		fw89_ringtone_start_preview, \
+		fw89_ringtone_stop_preview, \
+		fw89_uptime_ms, \
+		fw89_clock_get, \
+		fw89_local_time_from_unix, \
+		fw89_tls_create, \
+		fw89_tls_destroy, \
+		fw89_tls_get_error, \
+		fw89_tls_get_error_text, \
+		fw89_tls_handshake, \
+		fw89_tls_received_bytes, \
+		fw89_theme_gap, \
+		fw89_screen_set_title, \
+		fw89_screen_set_title_badge, \
+		fw89_screen_set_title_progress, \
+		fw89_screen_set_softkeys, \
+		fw89_list_focused_row, \
+		fw89_list_set_focused_row, \
+		fw89_list_keep_focus_on_row, \
+		fw89_list_refresh_visible_rows, \
+		fw89_list_set_path_line, \
+		fw89_text_view_set_line_wrap, \
+		fw89_screen_set_empty_message, \
+		fw89_text_get_glyph, \
+		fw89_text_line_height, \
+		fw89_text_count_wrapped_lines, \
+		fw89_screen_set_panel, \
+		fw89_panel_get_inner_size, \
+		fw89_panel_add_box, \
+		fw89_panel_add_text, \
+		fw89_panel_add_icon, \
+		fw89_panel_add_image, \
+		fw89_panel_add_progress_bar, \
+		fw89_element_set_width, \
+		fw89_element_place_at, \
+		fw89_element_set_max_lines, \
+		fw89_element_set_text, \
+		fw89_element_set_color, \
+		fw89_element_set_icon, \
+		fw89_element_set_progress, \
+		fw89_element_set_hidden, \
+		fw89_element_redraw_image, \
+		fw89_element_redraw_image_part, \
+		fw89_clipboard_set_text, \
+		fw89_editor_get_text, \
+		fw89_folder_picker_push, \
+		fw89_screen_set_terminal, \
+		fw89_terminal_print, \
+		fw89_terminal_clear, \
+		fw89_terminal_set_input, \
+		fw89_progress_dialog_show, \
+		fw89_progress_dialog_close, \
+		fw89_toast_show, \
+		fw89_error_show, \
+		fw89_sdk_version, \
+		fw89_video_can_reduce_size, \
+		fw89_video_get_info, \
+		fw89_video_get_state, \
+		fw89_video_position_ms, \
+		fw89_video_set_text_overlay, \
+		fw89_video_get_statistics, \
+		fw89_timer_start_once, \
+		fw89_timer_start_repeating, \
+		fw89_format_current_date, \
+		fw89_format_current_time, \
+		fw89_format_date_time, \
+		fw89_format_date_time_short, \
+		fw89_format_time_of_day, \
+		fw89_work_cancel, \
+		fw89_work_is_canceled, \
+		fw89_work_start, \
+		fw89_sms_get_by_id, \
+		fw89_sms_get_by_index, \
+		fw89_sms_get_length, \
+		fw89_sms_submit_parts, \
+		fw89_sms_unread_count, \
+		fw89_file_update_begin, \
+		fw89_file_open_read, \
+		fw89_file_read_all, \
+		fw89_name_matches_typed_digits, \
+		fw89_launchable_get_info, \
+		fw89_launchable_list_close, \
+		fw89_launchable_list_count, \
+		fw89_launchable_list_get, \
+		fw89_launchable_list_open, \
+		fw89_launchable_open, \
+		fw89_launchable_picker_push, \
+		fw89_main_menu_open, \
+		fw89_panel_add_launchable_icon, \
+		fw89_screen_set_wallpaper_visible, \
+		fw89_screen_set_status_bar_clock_visible, \
+		fw89_screen_set_list, \
+		fw89_element_set_selected, \
+		fw89_event_subscribe, \
+		fw89_alarm_get_next, \
+		fw89_reminder_get_next, \
+		fw89_app_add_translations, \
+		fw89_app_translate, \
+		fw89_app_translate_plural, \
+		fw89_format_file_size, \
+		fw89_alarm_delete, \
+		fw89_alarm_get_options, \
+		fw89_alarm_list, \
+		fw89_alarm_save, \
+		fw89_alarm_set_options, \
+		fw89_app_stop_vibrating, \
+		fw89_app_vibrate_like_midlet, \
+		fw89_audio_play_file, \
+		fw89_audio_play_system_sound, \
+		fw89_microphone_read, \
+		fw89_audio_stream_write, \
+		fw89_audio_stream_close, \
+		fw89_audio_stream_finish, \
+		fw89_audio_stream_error, \
+		fw89_audio_step_volume, \
+		fw89_bluetooth_get_status, \
+		fw89_call_get_status, \
+		fw89_call_dial, \
+		fw89_contact_find_by_number, \
+		fw89_battery_is_charging, \
+		fw89_battery_millivolts, \
+		fw89_keypad_is_locked, \
+		fw89_card_get_state, \
+		fw89_drive_get_space, \
+		fw89_media_get_song_path, \
+		fw89_media_get_cover, \
+		fw89_media_queue_add_song, \
+		fw89_media_queue_add_view, \
+		fw89_network_get_name, \
+		fw89_network_get_provider_name, \
+		fw89_network_get_registration, \
+		fw89_network_signal_bars, \
+		fw89_settings_get_string, \
+		fw89_theme_size, \
+		fw89_display_width, \
+		fw89_display_height, \
+		fw89_screen_set_layout, \
+		fw89_list_enable_digit_shortcuts, \
+		fw89_terminal_get_input, \
+		fw89_archive_create_zip, \
+		fw89_archive_extract, \
+		fw89_archive_inflate, \
+		fw89_archive_list, \
+		fw89_bluetooth_cancel_transfer, \
+		fw89_bluetooth_find_paired_device, \
+		fw89_bluetooth_get_connection, \
+		fw89_bluetooth_get_found_devices, \
+		fw89_bluetooth_get_name, \
+		fw89_bluetooth_get_paired_devices, \
+		fw89_bluetooth_is_visible, \
+		fw89_bluetooth_send_file, \
+		fw89_bluetooth_source_control, \
+		fw89_bluetooth_start_service, \
+		fw89_bluetooth_transfer_percent, \
+		fw89_ringtone_get_name, \
+		fw89_format_path, \
+		fw89_options_menu_show, \
+		fw89_progress_dialog_update, \
+		fw89_file_picker_push, \
+		fw89_screen_set_text_view, \
+		fw89_video_set_view, \
+		fw89_video_copy_frame, \
+		fw89_video_show_frame, \
+		fw89_text_part_width, \
+		fw89_battery_percent, \
 	}

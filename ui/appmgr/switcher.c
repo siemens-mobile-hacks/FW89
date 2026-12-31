@@ -34,7 +34,7 @@ static const char *name_of(const struct fw89_app *a) {
 /* The screen it is on; nothing on its main screen, which has its name. */
 static const char *where(const struct fw89_app *a) {
 	fw89_screen *t = a->top;
-	const char *at = !t ? NULL : t->def->where ? t->def->where(t) : t->title;
+	const char *at = !t ? NULL : t->def->switcher_subtitle ? t->def->switcher_subtitle(t) : t->title;
 	return at && strcmp(at, name_of(a)) ? at : "";
 }
 
@@ -216,14 +216,14 @@ static void list(fw89_screen *s, lv_obj_t *body, const struct sw_view *v) {
 		const char *at = where(a);
 		struct fw89_row r = {.kind = UI_SQUARE ? FW89_ROW_SINGLE : FW89_ROW_DOUBLE,
 		        .icon = a->def->icon | FW89_ICON_FILL,
-		        .app = a->def->id,
-		        .num = number,
+		        .app_id = a->def->id,
+		        .number = number,
 		        .label = name_of(a),
-		        .usage = -1};
+		        .usage_per_mille = -1};
 		if (at[0] && !UI_SQUARE) {
-			r.sub = at;
+			r.second_line = at;
 		} else if (at[0] && beside(r.label, at, plays(a))) {
-			r.tail = FW89_TAIL_VALUE;
+			r.tail = FW89_ROW_TAIL_VALUE;
 			r.value = at;
 		}
 		lv_obj_t *row = ui_row_create(body, &r, f, false);
@@ -266,7 +266,7 @@ void sw_view_build(fw89_screen *s, lv_obj_t *body, const struct sw_view *v) {
 		lv_label_set_text(s->counter, buf);
 		lv_obj_set_hidden(s->counter, false);
 	}
-	fw89_sys_get(FW89_SYS_SWITCHER_LIST, &as_list);
+	fw89_system_setting_get(FW89_SYSTEM_SETTING_SWITCHER_LIST, &as_list);
 	if (as_list)
 		list(s, body, v);
 	else
@@ -308,11 +308,11 @@ void sw_ask_others(
 	snprintf(text, sizeof(text), "%.*s%s%s%s%s", mark ? (int)(mark - format) : 0, format, names,
 	        mark ? mark + 7 : "", music ? " " : "", music ? ui_tr("ui.close_music") : "");
 	struct fw89_dialog d = {.icon = FW89_ICON_CARDS,
-	        .tone = FW89_TONE_WARN,
+	        .tone = FW89_DIALOG_WARNING,
 	        .title = title,
 	        .text = text,
-	        .left = ui_tr("ui.close"),
-	        .right = ui_tr("ui.cancel"),
-	        .done = done};
+	        .accept_label = ui_tr("ui.close"),
+	        .dismiss_label = ui_tr("ui.cancel"),
+	        .answered = done};
 	fw89_dialog_show(s, &d);
 }

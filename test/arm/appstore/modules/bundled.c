@@ -4,7 +4,7 @@
 
 #include <fw89/package.h>
 
-FW89_CONSOLE(NAME, "1.0");
+FW89_CONSOLE_PROGRAM(NAME, "1.0");
 FW89_REQUIRES("textlib", "1.0");
 
 extern int textlib_fn(int x);

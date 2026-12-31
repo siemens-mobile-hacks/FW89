@@ -40,5 +40,5 @@ void ui_space_in(const struct bus_msg *m) {
 	        (unsigned long)s.free_kib);
 	if (!low)
 		ui_notice_show(ui_tr("ui.space_low"),
-		        ui_tr(fw89_has_card_slot() ? "ui.space_low_text" : "ui.space_low_text_phone"));
+		        ui_tr(fw89_device_has_card_slot() ? "ui.space_low_text" : "ui.space_low_text_phone"));
 }

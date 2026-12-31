@@ -1,6 +1,9 @@
 /* SPDX-License-Identifier: MIT */
 /* A MIDlet's own options (D74, D68): "Centre on screen", "Scale to screen", "Game size" and "Phone
-   name", kept with fw89_java_options_set() and read when it starts. */
+   name", kept with fw89_java_set_options() and read when it starts. */
+#include <fw89/system/app.h>
+#include <fw89/system/ui.h>
+#include <fw89/system/java.h>
 #include <stdio.h>
 
 #include "apps.h"
@@ -35,8 +38,8 @@ static unsigned choices(unsigned o) {
 		return options[o].count;
 	unsigned n = 0;
 	while (n < sizeof(sizes) / sizeof(sizes[0]) &&
-	        sizes[n][0] <= fw89_ui_size(FW89_SIZE_SCREEN_W) &&
-	        sizes[n][1] <= fw89_ui_size(FW89_SIZE_SCREEN_H))
+	        sizes[n][0] <= fw89_theme_size(FW89_SIZE_SCREEN_W) &&
+	        sizes[n][1] <= fw89_theme_size(FW89_SIZE_SCREEN_H))
 		n++;
 	return n;
 }
@@ -60,7 +63,7 @@ static const char *size_text(char *buf, size_t len, unsigned w, unsigned h) {
 /* --- One option's choices ------------------------------------------------------------------- */
 
 static unsigned option_of(fw89_screen *s) {
-	return (unsigned)(uintptr_t)fw89_screen_ctx(s);
+	return (unsigned)(uintptr_t)fw89_screen_data(s);
 }
 
 static void choice_row(fw89_screen *s, unsigned i, struct fw89_row *r) {
@@ -68,15 +71,15 @@ static void choice_row(fw89_screen *s, unsigned i, struct fw89_row *r) {
 	unsigned o = option_of(s);
 	r->label = o == O_SIZE ? size_text(size, sizeof(size), sizes[i][0], sizes[i][1])
 	                       : fw89_tr(options[o].names[i]);
-	r->tail = FW89_TAIL_RADIO;
+	r->tail = FW89_ROW_TAIL_RADIO;
 	r->on = chosen(o) == i;
 }
 
 static void choice_build(fw89_screen *s) {
 	unsigned o = option_of(s), focus = chosen(o);
-	fw89_title(s, fw89_tr(options[o].title));
-	fw89_softkeys(s, NULL, FW89_ICON_CHECK, fw89_tr("ui.back"));
-	fw89_list(s, choices(o), FW89_ROW_SINGLE, choice_row, focus < choices(o) ? focus : 0);
+	fw89_screen_set_title(s, fw89_tr(options[o].title));
+	fw89_screen_set_softkeys(s, NULL, FW89_ICON_CHECK, fw89_tr("ui.back"));
+	fw89_screen_set_list(s, choices(o), FW89_ROW_SINGLE, choice_row, focus < choices(o) ? focus : 0);
 }
 
 static void choice_activate(fw89_screen *s, unsigned row) {
@@ -93,13 +96,13 @@ static void choice_activate(fw89_screen *s, unsigned row) {
 		g.opt.h = sizes[row][1];
 		g.opt.centre = FW89_JAVA_CENTRE_ON;
 	}
-	if (fw89_java_options_set(g.jar.name, &g.opt) != 0)
-		fw89_error(fw89_tr("j2me.options_failed"));
-	fw89_list_set_focus(s, row);
+	if (fw89_java_set_options(g.jar.name, &g.opt) != 0)
+		fw89_error_show(fw89_tr("j2me.options_failed"));
+	fw89_list_set_focused_row(s, row);
 }
 
-#define CHOICE(id_) {.id = id_, .build = choice_build, .activate = choice_activate}
-static const struct fw89_screen_def choice_defs[O_COUNT] = {
+#define CHOICE(id_) {.id = id_, .build = choice_build, .row_chosen = choice_activate}
+static const struct fw89_screen_definition choice_defs[O_COUNT] = {
         [O_CENTRE] = CHOICE("midlet-centre"),
         [O_SCALE] = CHOICE("midlet-scale"),
         [O_SIZE] = CHOICE("midlet-size"),
@@ -111,30 +114,30 @@ static const struct fw89_screen_def choice_defs[O_COUNT] = {
 static void opt_row(fw89_screen *s, unsigned i, struct fw89_row *r) {
 	static char size[16];
 	(void)s;
-	r->tail = FW89_TAIL_NEXT;
+	r->tail = FW89_ROW_TAIL_ARROW;
 	r->label = fw89_tr(options[i].title);
-	r->sub = i == O_SIZE ? size_text(size, sizeof(size), g.opt.w, g.opt.h)
+	r->second_line = i == O_SIZE ? size_text(size, sizeof(size), g.opt.w, g.opt.h)
 	                     : fw89_tr(options[i].names[chosen(i)]);
 	if ((i == O_SCALE && g.opt.centre == FW89_JAVA_CENTRE_OFF) ||
 	        (i == O_SIZE && g.opt.centre != FW89_JAVA_CENTRE_ON))
-		r->flags |= FW89_ROW_DIM;
+		r->dimmed = true;
 }
 
 static void opt_build(fw89_screen *s) {
 	fw89_title_data(s, g.jar.title);
-	fw89_softkeys(s, NULL, FW89_ICON_NONE, fw89_tr("ui.back"));
-	fw89_list(s, O_COUNT, FW89_ROW_DOUBLE, opt_row, 0);
+	fw89_screen_set_softkeys(s, NULL, FW89_ICON_NONE, fw89_tr("ui.back"));
+	fw89_screen_set_list(s, O_COUNT, FW89_ROW_DOUBLE, opt_row, 0);
 }
 
 static void opt_activate(fw89_screen *s, unsigned row) {
 	fw89_screen_push(fw89_screen_app(s), &choice_defs[row], (void *)(uintptr_t)row);
 }
 
-static const struct fw89_screen_def opt_def = {
-        .id = "midlet-options", .build = opt_build, .activate = opt_activate};
+static const struct fw89_screen_definition opt_def = {
+        .id = "midlet-options", .build = opt_build, .row_chosen = opt_activate};
 
 void java_options_show(fw89_app *app, const struct java_jar *jar) {
 	g.jar = *jar;
-	fw89_java_options_get(jar->name, &g.opt);
+	fw89_java_get_options(jar->name, &g.opt);
 	fw89_screen_push(app, &opt_def, NULL);
 }

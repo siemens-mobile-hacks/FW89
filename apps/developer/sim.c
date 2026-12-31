@@ -1,4 +1,6 @@
 /* SPDX-License-Identifier: MIT */
+#include <fw89/system/app.h>
+#include <fw89/system/ui.h>
 #include "sim.h"
 
 #include <errno.h>
@@ -13,11 +15,11 @@
 #include "sim_text.h"
 
 #define LOOK_MS 1000u
-#define FOLDER  FW89_DIR_VAR "/logs" /* where dmesg.log is, and where it goes while /data is away \
+#define FOLDER  FW89_FOLDER_SYSTEM "/logs" /* where dmesg.log is, and where it goes while /data is away \
 	                                  */
-#define FOLDER2 FW89_DIR_CARD "/fw89var/logs"
+#define FOLDER2 FW89_FOLDER_CARD "/fw89var/logs"
 
-static fw89_timer *timer;
+static int timer;
 static bool sheet;
 static struct fw89_sim_info *shown; /* what the screen says */
 
@@ -43,7 +45,7 @@ static void tick(void *ctx) {
 }
 
 static void sim_build(fw89_screen *s) {
-	fw89_title(s, fw89_tr("developer.sim"));
+	fw89_screen_set_title(s, fw89_tr("developer.sim"));
 	if (!shown)
 		shown = malloc(sizeof(*shown));
 	char *text = shown ? malloc(SIM_TEXT_SIZE) : NULL;
@@ -55,9 +57,9 @@ static void sim_build(fw89_screen *s) {
 		fw89_textview(s, fw89_tr(ret == -ENODEV ? "developer.sim_unused" : "ui.no_memory"));
 	}
 	free(text);
-	fw89_softkeys(s, ret == 0 ? fw89_tr("ui.options") : NULL, FW89_ICON_NONE, fw89_tr("ui.back"));
-	if (!timer && ret == 0) {
-		timer = fw89_timer_start(fw89_screen_app(s), LOOK_MS, true, tick, s);
+	fw89_screen_set_softkeys(s, ret == 0 ? fw89_tr("ui.options") : NULL, FW89_ICON_NONE, fw89_tr("ui.back"));
+	if (timer <= 0 && ret == 0) {
+		timer = fw89_timer_start_repeating(fw89_screen_app(s), LOOK_MS, tick, s);
 		/* The stack reads only what it needs itself: the rest when somebody looks. */
 		if (shown->up && !shown->reading && !shown->gsm_off)
 			fw89_sim_read(false);
@@ -67,7 +69,7 @@ static void sim_build(fw89_screen *s) {
 static void sim_destroy(fw89_screen *s) {
 	(void)s;
 	fw89_timer_stop(timer);
-	timer = NULL;
+	timer = 0;
 	sheet = false;
 	free(shown);
 	shown = NULL;
@@ -111,10 +113,10 @@ static void save(bool numbers) {
 	free(i);
 	if (ret == 0) {
 		snprintf(line, sizeof(line), "%s %s", fw89_tr("developer.sim_saved"), path);
-		fw89_toast(line, FW89_ICON_CHECK);
+		fw89_toast_show(line, FW89_ICON_CHECK);
 	} else {
 		snprintf(line, sizeof(line), "%s (%d)", fw89_tr("developer.sim_save_failed"), ret);
-		fw89_error(line);
+		fw89_error_show(line);
 	}
 }
 
@@ -124,7 +126,7 @@ static void option(fw89_screen *s, int index) {
 		int ret = fw89_sim_read(true);
 
 		if (ret < 0)
-			fw89_error(fw89_tr(ret == -EBUSY      ? "developer.sim_read_busy"
+			fw89_error_show(fw89_tr(ret == -EBUSY      ? "developer.sim_read_busy"
 			                   : ret == -ENETDOWN ? "developer.sim_read_off"
 			                                      : "developer.sim_read_none"));
 		else
@@ -135,7 +137,7 @@ static void option(fw89_screen *s, int index) {
 }
 
 static bool sim_key(fw89_screen *s, const struct fw89_key *k) {
-	if (k->type != FW89_KEY_PRESS || k->role != FW89_ROLE_SOFT_LEFT || !timer)
+	if (k->type != FW89_KEY_PRESS || k->role != FW89_KEY_ROLE_SOFT_LEFT || timer <= 0)
 		return false;
 	const char *items[] = {fw89_tr("developer.sim_read"), fw89_tr("developer.sim_save"),
 	        fw89_tr("developer.sim_save_numbers")};
@@ -144,7 +146,7 @@ static bool sim_key(fw89_screen *s, const struct fw89_key *k) {
 	return true;
 }
 
-const struct fw89_screen_def sim_screen = {
+const struct fw89_screen_definition sim_screen = {
         .id = "developer-sim", .build = sim_build, .key = sim_key, .destroy = sim_destroy};
 
 void sim_print(void) {

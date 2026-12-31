@@ -1,0 +1,39 @@
+# SPDX-License-Identifier: MIT
+cfg noanim=1 hold=0 clock=14:41 date=2026-12-06 lang=en theme=dark
+ui files option /data/launcher.pkg89 files.install_package
+key soft_left
+log store: sample_launcher installed
+sleep 2
+key center
+expect sample_launcher/home
+key end
+expect home
+cfg noanim=1 hold=1 clock=14:41 date=2026-12-06 lang=en theme=dark
+ui app-open settings page:appearance
+expect settings/appearance
+key up
+key center
+expect settings/launcher
+key down
+key center
+expect sample_launcher/home
+key right
+key left
+key up
+expect sample_launcher/search
+key 2
+key star
+key end
+expect sample_launcher/home
+key star
+expect menu
+key soft_right
+expect sample_launcher/home
+key end
+expect home+sheet
+key soft_right
+expect sample_launcher/home
+key end
+key up
+key center
+expect home

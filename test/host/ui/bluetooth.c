@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: MIT */
 /* Settings walkthroughs. Requests complete on the UI test clock. */
+#include <fw89/system/bluetooth.h>
 #include <errno.h>
 #include <stdlib.h>
 #include <string.h>
@@ -8,7 +9,7 @@
 #include <fw89/timer.h>
 #include <bluetooth/service.h>
 
-static struct fw89_bluetooth_status radio;
+static struct fw89_bluetooth_radio_status radio;
 static uint32_t started;
 static unsigned starts, searches, attempts;
 static bool pin_pending;
@@ -84,7 +85,7 @@ int bluetooth_answer(unsigned id, unsigned mode, const char *pin) {
 		pin_pending = false;
 		if (!pin)
 			radio.link = FW89_BT_DISCONNECTED;
-		started = fw89_ms();
+		started = fw89_uptime_ms();
 	} else if ((id == 1 && pin) || (id == 2 && (mode != BT_PAIR_ONLY || !pin || *pin)) ||
 	           (id == 3 && (mode != BT_PAIR_ONLY || !pin || strcmp(pin, "0123"))) ||
 	           (id == 4 && (mode != BT_WRITE || !pin || *pin)))
@@ -99,14 +100,14 @@ unsigned __wrap_fw89_bluetooth_devices(struct fw89_bt_device *out, unsigned capa
 	return n;
 }
 
-bool __wrap_fw89_bluetooth_supported(void) {
+bool __wrap_fw89_bluetooth_is_supported(void) {
 	return getenv("FW89_TEST_BT") != NULL;
 }
 
-void __wrap_fw89_bluetooth_status(struct fw89_bluetooth_status *out) {
+void __wrap_fw89_bluetooth_get_radio_status(struct fw89_bluetooth_radio_status *out) {
 	if (getenv("FW89_TEST_PAIRED"))
 		radio.state = FW89_BT_READY;
-	uint32_t elapsed = fw89_ms() - started;
+	uint32_t elapsed = fw89_uptime_ms() - started;
 	if (radio.link == FW89_BT_CONNECTING && elapsed >= 1000) {
 		radio.link = FW89_BT_PAIRING;
 		pin_pending = !getenv("FW89_TEST_PAIRED");
@@ -144,13 +145,13 @@ void __wrap_fw89_bluetooth_status(struct fw89_bluetooth_status *out) {
 				radio.devices[1] = (struct fw89_bt_device){"02:00:00:00:00:03", ""};
 			}
 		} else if (radio.state == FW89_BT_STOPPING) {
-			radio = (struct fw89_bluetooth_status){0};
+			radio = (struct fw89_bluetooth_radio_status){0};
 		}
 	}
 	*out = radio;
 }
 
-int __wrap_fw89_bluetooth_enable(bool on) {
+int __wrap_fw89_bluetooth_set_enabled(bool on) {
 	if (on) {
 		if (radio.state != FW89_BT_OFF && radio.state != FW89_BT_ERROR)
 			abort();
@@ -161,7 +162,7 @@ int __wrap_fw89_bluetooth_enable(bool on) {
 			abort();
 		radio.state = FW89_BT_STOPPING;
 	}
-	started = fw89_ms();
+	started = fw89_uptime_ms();
 	return 0;
 }
 
@@ -174,13 +175,13 @@ int __wrap_fw89_bluetooth_stop_search(void) {
 	return 0;
 }
 
-int __wrap_fw89_bluetooth_search(void) {
+int __wrap_fw89_bluetooth_start_search(void) {
 	if (radio.state != FW89_BT_READY)
 		abort();
 	searches++;
 	radio.state = FW89_BT_SCANNING;
 	radio.count = 0;
-	started = fw89_ms();
+	started = fw89_uptime_ms();
 	return 0;
 }
 
@@ -225,7 +226,7 @@ int __wrap_fw89_bluetooth_start(const char *address, unsigned mode, const char *
 	strcpy(radio.peer, address);
 	radio.link_error = 0;
 	radio.link = bonded ? FW89_BT_CONFIGURING : FW89_BT_CONNECTING;
-	started = fw89_ms();
+	started = fw89_uptime_ms();
 	return 0;
 }
 
@@ -233,7 +234,7 @@ int __wrap_fw89_bluetooth_disconnect(void) {
 	if (radio.link != FW89_BT_CONNECTED)
 		abort();
 	radio.link = FW89_BT_DISCONNECTING;
-	started = fw89_ms();
+	started = fw89_uptime_ms();
 	return 0;
 }
 

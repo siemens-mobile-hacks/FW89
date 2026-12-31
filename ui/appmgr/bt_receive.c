@@ -4,6 +4,7 @@
  * other are one batch: the app about it (apps/btreceive) runs while the batch lasts. At its end one
  * notice says what came and another what didn't, until the user has seen them.
  */
+#include <fw89/system/app.h>
 #include <errno.h>
 #include <stdio.h>
 #include <string.h>
@@ -113,7 +114,7 @@ static void notice_read(void) {
 
 static void notice_open(void) {
 	/* A program is only shown: running or installing it is the user's to choose there. */
-	if (unread.folder || fw89_open_file(unread.path) < 0)
+	if (unread.folder || fw89_file_open_in_app(unread.path) < 0)
 		fw89_app_start("files", unread.path);
 }
 
@@ -123,7 +124,7 @@ static void received_show(void) {
 	if (unread.folder)
 		fw89_trn("ui.bt_files_received", (long)unread.files, text, sizeof(text));
 	else
-		snprintf(text, sizeof(text), "%s", fw89_path_name(unread.path));
+		snprintf(text, sizeof(text), "%s", fw89_path_file_name(unread.path));
 	unread.shown = ui_notice_keep(ui_tr(unread.folder ? "ui.bt_files_title" : "ui.bt_file_title"), text,
 	        ui_tr("files.open"), notice_open, notice_read);
 }

@@ -3,6 +3,7 @@
    being read, never another program's or a damaged one, and written only when something changed.
    The decoder is a model: the picture is made of the first bytes of the jar and its .jad. Run in an
    empty folder. */
+#include <fw89/system/fs.h>
 #include <errno.h>
 #include <fcntl.h>
 #include <pthread.h>

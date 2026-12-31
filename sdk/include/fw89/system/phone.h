@@ -48,7 +48,7 @@ struct phone_networks {
 	struct phone_network last; /* the one the state is about, from PHONE_NETWORK_TRYING on */
 };
 
-/* -ENETDOWN while GSM is off. The rest is told by phone_networks(), and FW89_EV_TELEPHONY by every change. */
+/* -ENETDOWN while GSM is off. The rest is told by phone_networks(), and FW89_EVENT_NETWORK by every change. */
 int phone_network_search(void);
 int phone_network_choose(const struct phone_network *n);
 int phone_network_automatic(void);

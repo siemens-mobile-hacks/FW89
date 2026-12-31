@@ -6,6 +6,10 @@
  * classes, draws into the frame buffer that a full-screen surface shows, and takes every key of
  * that screen; the End key minimizes it. Leaving the screen ends the program and closes the app.
  */
+#include <fw89/system/app.h>
+#include <fw89/system/ui.h>
+#include <fw89/system/event.h>
+#include <fw89/system/java.h>
 #include <errno.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -24,7 +28,7 @@ struct state {
 	char text[TEXT_MAX + 1];
 	size_t len;
 	fw89_screen *run_screen; /* the run screen while it exists */
-	fw89_el image; /* the MIDlet's frame on it, -1 while there is none */
+	fw89_element image; /* the MIDlet's frame on it, -1 while there is none */
 	bool drew;     /* the MIDlet has drawn: its screen is its frame, also once that is gone */
 	unsigned frame;
 	bool midlet_shown;  /* the run screen shows a MIDlet's frame, not a program's output */
@@ -44,24 +48,24 @@ static void output_build(fw89_screen *s) {
 	struct state *st = fw89_app_data(app);
 	if (!st->current.path[0]) {
 		/* Opened by itself, or with a file it can't run: text says which. */
-		fw89_title(s, fw89_tr("j2me.name"));
-		fw89_empty(s, FW89_ICON_COFFEE,
+		fw89_screen_set_title(s, fw89_tr("j2me.name"));
+		fw89_screen_set_empty_message(s, FW89_ICON_COFFEE,
 		        fw89_tr(st->next_pending ? "j2me.stopping"
 		                : st->len        ? "j2me.failed"
 		                                 : "j2me.no_program"),
 		        st->next_pending ? NULL
 		        : st->len        ? st->text
-		                  : fw89_tr(fw89_has_card_slot() ? "j2me.where" : "j2me.where_phone"));
-		fw89_softkeys(s, fw89_tr("apps.name"), FW89_ICON_NONE, fw89_tr("ui.back"));
+		                  : fw89_tr(fw89_device_has_card_slot() ? "j2me.where" : "j2me.where_phone"));
+		fw89_screen_set_softkeys(s, fw89_tr("apps.name"), FW89_ICON_NONE, fw89_tr("ui.back"));
 		return;
 	}
 	fw89_title_data(s, st->current.name);
 	bool runs = st->started && !st->ended;
-	fw89_softkeys(s, runs ? fw89_tr("j2me.stop") : NULL, FW89_ICON_NONE, fw89_tr("ui.back"));
+	fw89_screen_set_softkeys(s, runs ? fw89_tr("j2me.stop") : NULL, FW89_ICON_NONE, fw89_tr("ui.back"));
 	if (runs)
-		fw89_title_pill(s, fw89_tr("j2me.running"));
+		fw89_screen_set_title_badge(s, fw89_tr("j2me.running"));
 	if (st->len == 0)
-		fw89_empty(s, FW89_ICON_CARDS, st->current.main,
+		fw89_screen_set_empty_message(s, FW89_ICON_CARDS, st->current.main,
 		        fw89_tr(st->ended ? "j2me.ended" : "j2me.waiting"));
 	else
 		fw89_textview_log(s, st->text);
@@ -69,7 +73,7 @@ static void output_build(fw89_screen *s) {
 
 static bool output_key(fw89_screen *s, const struct fw89_key *k) {
 	struct state *st = fw89_app_data(fw89_screen_app(s));
-	if (k->type != FW89_KEY_PRESS || k->role != FW89_ROLE_SOFT_LEFT)
+	if (k->type != FW89_KEY_PRESS || k->role != FW89_KEY_ROLE_SOFT_LEFT)
 		return false;
 	if (!st->current.path[0]) {
 		fw89_app_start("apps", NULL);
@@ -78,7 +82,7 @@ static bool output_key(fw89_screen *s, const struct fw89_key *k) {
 	if (!st->started || st->ended)
 		return false;
 	fw89_java_stop();
-	fw89_toast(fw89_tr("j2me.stopping"), FW89_ICON_INFO);
+	fw89_toast_show(fw89_tr("j2me.stopping"), FW89_ICON_INFO);
 	return true;
 }
 
@@ -89,7 +93,7 @@ static void drain(fw89_app *app, bool changed) {
 	char buf[256];
 	int n;
 
-	while ((n = fw89_java_output(buf, sizeof(buf))) > 0) {
+	while ((n = fw89_java_read_output(buf, sizeof(buf))) > 0) {
 		for (int i = 0; i < n; i++) {
 			unsigned char c = (unsigned char)buf[i];
 			if (c == '\r' || (c < 0x20 && c != '\n' && c != '\t'))
@@ -128,24 +132,24 @@ static void midlet_build(fw89_screen *s) {
 	fw89_app *app = fw89_screen_app(s);
 	struct state *st = fw89_app_data(app);
 	int w, h;
-	if (st->ended && fw89_java_frame_size(&w, &h) < 0) {
+	if (st->ended && fw89_java_has_frame(&w, &h) < 0) {
 		/* Something else was in front since the run ended: its last frame went with this screen. */
 		st->image = -1;
 		fw89_title_data(s, st->current.title);
-		fw89_empty(s, FW89_ICON_CARDS, fw89_tr("j2me.ended"), NULL);
-		fw89_softkeys(s, NULL, FW89_ICON_NONE, fw89_tr("ui.back"));
+		fw89_screen_set_empty_message(s, FW89_ICON_CARDS, fw89_tr("j2me.ended"), NULL);
+		fw89_screen_set_softkeys(s, NULL, FW89_ICON_NONE, fw89_tr("ui.back"));
 		return;
 	}
-	fw89_screen_style(s, FW89_SCREEN_FULLSCREEN);
+	fw89_screen_set_layout(s, FW89_SCREEN_LAYOUT_FULL_SCREEN);
 	/* The frame is shown where javad keeps it: building draws the newest pixels. */
-	st->image = fw89_java_frame_el(s, fw89_panel(s, 0), 0);
+	st->image = fw89_panel_add_java_frame(s, fw89_screen_set_panel(s, 0), 0);
 	st->drew |= st->image >= 0;
 }
 
 /* Every key is the MIDlet's, the End key included only as the way back. */
 static bool midlet_key(fw89_screen *s, const struct fw89_key *k) {
 	struct state *st = fw89_app_data(fw89_screen_app(s));
-	if (k->role == FW89_ROLE_END && k->type == FW89_KEY_PRESS)
+	if (k->role == FW89_KEY_ROLE_END && k->type == FW89_KEY_PRESS)
 		return false;
 	if (st->ended) {
 		/* Not the release of the key that ended it. */
@@ -153,7 +157,7 @@ static bool midlet_key(fw89_screen *s, const struct fw89_key *k) {
 			fw89_screen_pop(s);
 		return true;
 	}
-	fw89_java_key(k);
+	fw89_java_send_key(k);
 	return true;
 }
 
@@ -180,21 +184,21 @@ static void run_destroy(fw89_screen *s) {
 	if (st->started)
 		fw89_java_stop();
 	st->started = false;
-	fw89_app_set_label(st->app, NULL);
+	fw89_app_set_switcher_name(st->app, NULL);
 }
 
 /* The run's screen, on the UI thread, with the error of a start that failed. */
 static void show(struct state *st) {
-	fw89_app_set_label(st->app, st->current.path[0] ? st->current.title : NULL);
+	fw89_app_set_switcher_name(st->app, st->current.path[0] ? st->current.title : NULL);
 	st->image = -1;
 	st->drew = false;
 	if (st->run_screen)
 		fw89_screen_rebuild(st->run_screen);
 	if (st->len && st->midlet_shown)
-		fw89_error(st->text);
+		fw89_error_show(st->text);
 }
 
-/* Starts the jar. 0, or the error of fw89_java_run(). */
+/* Starts the jar. 0, or the error of fw89_java_start_program(). */
 static int start(struct state *st, const struct java_jar *j) {
 	st->len = 0;
 	st->text[0] = 0;
@@ -203,15 +207,15 @@ static int start(struct state *st, const struct java_jar *j) {
 	st->midlet_shown = j->kind != JAR_CLDC;
 	/* What the run before printed after its screen had gone. */
 	char old[64];
-	while (fw89_java_output(old, sizeof(old)) > 0)
+	while (fw89_java_read_output(old, sizeof(old)) > 0)
 		;
-	int ret = j->kind == JAR_CLDC ? fw89_java_run(j->path, j->main) : fw89_java_run_midlet(j->path);
+	int ret = j->kind == JAR_CLDC ? fw89_java_start_program(j->path, j->main) : fw89_java_start_midlet(j->path);
 	st->started = ret == 0;
 	if (ret == 0 && st->paused)
-		fw89_java_shown(false);
+		fw89_java_set_visible(false);
 	if (ret == -EBUSY) {
 		struct fw89_java_status js;
-		bool stuck = fw89_java_status(&js) == 0 && js.state == FW89_JAVA_STUCK;
+		bool stuck = fw89_java_get_status(&js) == 0 && js.state == FW89_JAVA_STUCK;
 		snprintf(st->text, sizeof(st->text), "%s", fw89_tr(stuck ? "j2me.stuck" : "j2me.busy"));
 		st->len = strlen(st->text);
 	} else if (ret != 0) {
@@ -224,14 +228,14 @@ static int start(struct state *st, const struct java_jar *j) {
 
 static bool running(void) {
 	struct fw89_java_status js;
-	return fw89_java_status(&js) == 0 && js.state == FW89_JAVA_RUNNING;
+	return fw89_java_get_status(&js) == 0 && js.state == FW89_JAVA_RUNNING;
 }
 
 /* A file that can't be run, or a run that can't be shown: says why, over a program that runs in a
    dialog. */
 static void fail(struct state *st, const char *key) {
 	if (st->started) {
-		fw89_error(fw89_tr(key));
+		fw89_error_show(fw89_tr(key));
 		return;
 	}
 	memset(&st->current, 0, sizeof(st->current));
@@ -304,16 +308,16 @@ static void request(struct state *st, const struct java_jar *j) {
 	char text[160];
 	stop_text(text, sizeof(text), st->current.title, j->title);
 	struct fw89_dialog d = {.icon = FW89_ICON_CARDS,
-	        .tone = FW89_TONE_WARN,
+	        .tone = FW89_DIALOG_WARNING,
 	        .title = fw89_tr("j2me.stop_title"),
 	        .text = text,
-	        .left = fw89_tr("j2me.stop"),
-	        .right = fw89_tr("ui.cancel"),
-	        .done = stop_chosen};
+	        .accept_label = fw89_tr("j2me.stop"),
+	        .dismiss_label = fw89_tr("ui.cancel"),
+	        .answered = stop_chosen};
 	fw89_dialog_show(st->run_screen, &d);
 }
 
-static void event(const struct fw89_event *ev, void *ctx) {
+static void event(const struct fw89_system_event *ev, void *ctx) {
 	(void)ev;
 	fw89_app *app = ctx;
 	struct state *st = fw89_app_data(app);
@@ -333,7 +337,7 @@ static void event(const struct fw89_event *ev, void *ctx) {
 		if (st->ended && st->drew)
 			return;
 		struct fw89_java_status js;
-		bool known = fw89_java_status(&js) == 0;
+		bool known = fw89_java_get_status(&js) == 0;
 		if (known && js.state == FW89_JAVA_STUCK) {
 			/* Its stop was not taken: what it draws is not to be shown. */
 			st->started = false;
@@ -349,8 +353,8 @@ static void event(const struct fw89_event *ev, void *ctx) {
 			}
 			/* The MIDlet ended by itself: its last frame stays, a key goes back. */
 			if (st->image >= 0)
-				st->frame = (unsigned)fw89_java_frame_show(st->run_screen, st->image);
-			fw89_toast(fw89_tr("j2me.ended"), FW89_ICON_INFO);
+				st->frame = (unsigned)fw89_java_show_new_frame(st->run_screen, st->image);
+			fw89_toast_show(fw89_tr("j2me.ended"), FW89_ICON_INFO);
 			return;
 		}
 		if (st->image < 0) {
@@ -359,10 +363,10 @@ static void event(const struct fw89_event *ev, void *ctx) {
 			fw89_screen_rebuild(st->run_screen);
 			return;
 		}
-		st->frame = (unsigned)fw89_java_frame_show(st->run_screen, st->image);
+		st->frame = (unsigned)fw89_java_show_new_frame(st->run_screen, st->image);
 	} else {
 		struct fw89_java_status js;
-		bool over = st->started && fw89_java_status(&js) == 0 && js.state != FW89_JAVA_RUNNING &&
+		bool over = st->started && fw89_java_get_status(&js) == 0 && js.state != FW89_JAVA_RUNNING &&
 		            js.state != FW89_JAVA_STUCK;
 		bool changed = over && !st->ended;
 		st->ended |= over;
@@ -397,7 +401,7 @@ static void j2me_open(fw89_app *app, const char *arg) {
 		request(st, &j);
 }
 
-static const struct fw89_screen_def run_def = {
+static const struct fw89_screen_definition run_def = {
         .id = "run", .build = run_build, .key = run_key, .destroy = run_destroy};
 
 static int j2me_create(fw89_app *app) {
@@ -410,7 +414,7 @@ static int j2me_create(fw89_app *app) {
 	}
 	st->app = app;
 	st->image = -1;
-	fw89_subscribe(app, FW89_EV_MASK(FW89_EV_JAVA), event, app);
+	fw89_system_event_subscribe(app, FW89_SYSTEM_EVENT_JAVA, event, app);
 	st->run_screen = fw89_screen_push(app, &run_def, NULL);
 	return st->run_screen ? 0 : -ENOMEM;
 }
@@ -423,13 +427,13 @@ static void j2me_destroy(fw89_app *app) {
 static void j2me_pause(fw89_app *app) {
 	struct state *st = fw89_app_data(app);
 	st->paused = true;
-	fw89_java_shown(false);
+	fw89_java_set_visible(false);
 }
 
 static void j2me_resume(fw89_app *app) {
 	struct state *st = fw89_app_data(app);
 	st->paused = false;
-	fw89_java_shown(true);
+	fw89_java_set_visible(true);
 }
 
 /* The console's words for enum fw89_java_scale and enum fw89_java_platform. */
@@ -457,8 +461,8 @@ static int look(void *ctx, const char *path, bool folder) {
 
 /* Looks through the folders of the phone and the card: 1 once look() found the one it wants. */
 static int look_through(struct named *w) {
-	int ret = jars_walk(FW89_DIR_DATA, false, look, w);
-	return ret == 1 ? ret : jars_walk(FW89_DIR_CARD, false, look, w);
+	int ret = jars_walk(FW89_FOLDER_PHONE, false, look, w);
+	return ret == 1 ? ret : jars_walk(FW89_FOLDER_CARD, false, look, w);
 }
 
 /* fw89 j2me list: the jars and their main classes; fw89 j2me run NAME: one of them; fw89 j2me
@@ -477,7 +481,7 @@ static int j2me_command(fw89_app *app, int argc, char *argv[]) {
 	} else if (argc == 3 && strcmp(argv[0], "centre") == 0) {
 		struct fw89_java_options o;
 		unsigned w, h;
-		fw89_java_options_get(argv[1], &o);
+		fw89_java_get_options(argv[1], &o);
 		if (strcmp(argv[2], "auto") == 0) {
 			o.centre = FW89_JAVA_CENTRE_AUTO;
 		} else if (strcmp(argv[2], "off") == 0) {
@@ -490,12 +494,12 @@ static int j2me_command(fw89_app *app, int argc, char *argv[]) {
 			printf("j2me: usage centre JAR auto | off | WxH\n");
 			return -EINVAL;
 		}
-		int ret = fw89_java_options_set(argv[1], &o);
+		int ret = fw89_java_set_options(argv[1], &o);
 		printf("j2me: centre %s %s %d\n", argv[1], argv[2], ret);
 		return ret < 0 ? -1 : 0;
 	} else if (argc == 3 && strcmp(argv[0], "scale") == 0) {
 		struct fw89_java_options o;
-		fw89_java_options_get(argv[1], &o);
+		fw89_java_get_options(argv[1], &o);
 		unsigned i = 0;
 		while (i < N_SCALES && strcmp(argv[2], scale_words[i]) != 0)
 			i++;
@@ -504,12 +508,12 @@ static int j2me_command(fw89_app *app, int argc, char *argv[]) {
 			return -EINVAL;
 		}
 		o.scale = (uint8_t)i;
-		int ret = fw89_java_options_set(argv[1], &o);
+		int ret = fw89_java_set_options(argv[1], &o);
 		printf("j2me: scale %s %s %d\n", argv[1], argv[2], ret);
 		return ret < 0 ? -1 : 0;
 	} else if (argc == 3 && strcmp(argv[0], "platform") == 0) {
 		struct fw89_java_options o;
-		fw89_java_options_get(argv[1], &o);
+		fw89_java_get_options(argv[1], &o);
 		unsigned i = 0;
 		while (i < N_PLATFORMS && strcmp(argv[2], platform_words[i]) != 0)
 			i++;
@@ -518,7 +522,7 @@ static int j2me_command(fw89_app *app, int argc, char *argv[]) {
 			return -EINVAL;
 		}
 		o.platform = (uint8_t)i;
-		int ret = fw89_java_options_set(argv[1], &o);
+		int ret = fw89_java_set_options(argv[1], &o);
 		printf("j2me: platform %s %s %d\n", argv[1], argv[2], ret);
 		return ret < 0 ? -1 : 0;
 	} else if (argc == 2 && strcmp(argv[0], "run") == 0) {
@@ -526,7 +530,7 @@ static int j2me_command(fw89_app *app, int argc, char *argv[]) {
 		if (look_through(&one) != 1)
 			return -ENOENT;
 		struct fw89_java_status js;
-		if (fw89_java_status(&js) == 0 &&
+		if (fw89_java_get_status(&js) == 0 &&
 		        (js.state == FW89_JAVA_RUNNING || js.state == FW89_JAVA_STUCK)) {
 			/* The run going on keeps its screen and its state: leaving that screen still stops
 			   it. */
@@ -550,15 +554,15 @@ static int j2me_command(fw89_app *app, int argc, char *argv[]) {
 	return 0;
 }
 
-const struct fw89_app_def fw89_app_j2me = {
+const struct fw89_app_definition fw89_app_j2me = {
         .id = "j2me",
         .name = "j2me.name",
-        .status = "j2me.status",
+        .status_line = "j2me.status",
         .icon = FW89_ICON_COFFEE,
-        .menu_hidden = true,
+        .hidden_in_menu = true,
         .create = j2me_create,
         .resume = j2me_resume,
         .pause = j2me_pause,
         .destroy = j2me_destroy,
         .open = j2me_open,
-        .command = j2me_command};
+        .console_command = j2me_command};

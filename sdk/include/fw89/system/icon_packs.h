@@ -45,7 +45,7 @@ int fw89_icon_pack_select(enum fw89_icon_group group, const char *id);
 /* FW89's own icons in every group. */
 int fw89_icon_pack_reset(void);
 
-/* In build, after fw89_list() with rows of one kind: a strip under the list with some of the group's
+/* In build, after fw89_screen_set_list() with rows of one kind: a strip under the list with some of the group's
    icons, as they would be with the focused row's pack. pack gives the id of a row's, "" for FW89's
    own icons. */
 typedef const char *(*fw89_icon_pack_row_fn)(fw89_screen *s, unsigned row);

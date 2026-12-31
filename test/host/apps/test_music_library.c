@@ -5,6 +5,9 @@
  * library is a table of songs; a group's id is its place in "order". The menus of songs and groups,
  * and deleting a song.
  */
+#include <fw89/system/app.h>
+#include <fw89/system/bluetooth.h>
+#include <fw89/bluetooth.h>
 #include "sdk_stand_in.h"
 
 #include <sys/stat.h>
@@ -31,41 +34,41 @@ static const char *file; /* the path of an opened file, numbered OPENED */
 #define OPENED UINT32_C(0x80000001)
 
 static bool top(int view) {
-	return view <= FW89_MV_PLAYLISTS;
+	return view <= FW89_MEDIA_VIEW_PLAYLISTS;
 }
 
-uint32_t fw89_media_count(int view, uint32_t parent) {
-	if (view == FW89_MV_QUEUE)
+uint32_t fw89_media_view_count(enum fw89_media_view view, uint32_t parent) {
+	if (view == FW89_MEDIA_VIEW_QUEUE)
 		return queue_len;
 	return top(view) ? n_groups : parent < n_groups ? 1 : 0;
 }
 
 /* A group has the song of its own number. */
-uint32_t fw89_media_ids(int view, uint32_t parent, uint32_t offset, uint32_t *ids, uint32_t n) {
-	if (view == FW89_MV_QUEUE) {
+uint32_t fw89_media_view_get_ids(enum fw89_media_view view, uint32_t parent, uint32_t offset, uint32_t *ids, uint32_t n) {
+	if (view == FW89_MEDIA_VIEW_QUEUE) {
 		uint32_t got = 0;
 		for (; got < n && offset + got < queue_len; got++)
 			ids[got] = queue_ids[offset + got];
 		return got;
 	}
-	if (!n || offset >= fw89_media_count(view, parent))
+	if (!n || offset >= fw89_media_view_count(view, parent))
 		return 0;
 	*ids = top(view) ? offset : parent;
 	return 1;
 }
 
-int fw89_media_group(int view, uint32_t id, struct fw89_media_group *out) {
+int fw89_media_get_group(enum fw89_media_view view, uint32_t id, struct fw89_media_group *out) {
 	memset(out, 0, sizeof(*out));
 	if (id >= n_groups)
 		return -ENOENT;
 	out->id = id;
 	snprintf(out->name, sizeof(out->name), "%s", groups[order[id]].name);
-	snprintf(out->sub, sizeof(out->sub), "%s",
-	        view == FW89_MV_FOLDERS ? groups[order[id]].folder : groups[order[id]].sub);
+	snprintf(out->subtitle, sizeof(out->subtitle), "%s",
+	        view == FW89_MEDIA_VIEW_FOLDERS ? groups[order[id]].folder : groups[order[id]].sub);
 	return 0;
 }
 
-int fw89_media_song(uint32_t id, struct fw89_song *out) {
+int fw89_media_get_song(uint32_t id, struct fw89_media_song *out) {
 	/* The folder queue changed after the page lookup. */
 	if (id == old_file) {
 		old_file_lookups++;
@@ -79,7 +82,7 @@ int fw89_media_song(uint32_t id, struct fw89_song *out) {
 	return 0;
 }
 
-int fw89_media_path(uint32_t id, char *buf, size_t len) {
+int fw89_media_get_song_path(uint32_t id, char *buf, size_t len) {
 	if (id == OPENED && file)
 		return snprintf(buf, len, "%s", file);
 	if (id >= n_groups)
@@ -87,10 +90,10 @@ int fw89_media_path(uint32_t id, char *buf, size_t len) {
 	return snprintf(buf, len, "%s/%u.mp3", groups[order[id]].folder, (unsigned)order[id]);
 }
 
-uint32_t fw89_media_song_at(const char *path) {
-	char song_path[FW89_MEDIA_TEXT + 64];
+uint32_t fw89_media_find_song_by_path(const char *path) {
+	char song_path[FW89_MEDIA_TEXT_SIZE + 64];
 	for (uint32_t id = 0; id < n_groups; id++) {
-		int len = fw89_media_path(id, song_path, sizeof(song_path));
+		int len = fw89_media_get_song_path(id, song_path, sizeof(song_path));
 		if (len >= 0 && (size_t)len < sizeof(song_path) && !strcmp(path, song_path))
 			return id;
 	}
@@ -116,22 +119,24 @@ static bool was_done(const char *what) {
 	return same;
 }
 
-int fw89_media_clear(void) {
+int fw89_media_queue_clear(void) {
 	did("clear ", 0, 0);
 	return 0;
 }
-int fw89_media_dequeue(uint32_t pos) {
+int fw89_media_queue_remove(uint32_t pos) {
 	did("dequeue:%u ", pos, 0);
 	queue_len--;
 	memmove(queue_ids + pos, queue_ids + pos + 1, (queue_len - pos) * sizeof(queue_ids[0]));
 	return 0;
 }
 static int enqueue_answer;
-int fw89_media_enqueue(uint32_t song, bool next) {
+int fw89_media_queue_add_song(uint32_t song, enum fw89_media_queue_place place) {
+	bool next = place == FW89_MEDIA_QUEUE_PLAY_NEXT;
 	did("enqueue:%u,%u ", song, next);
 	return enqueue_answer;
 }
-int fw89_media_enqueue_view(int view, uint32_t parent, bool next) {
+int fw89_media_queue_add_view(enum fw89_media_view view, uint32_t parent, enum fw89_media_queue_place place) {
+	bool next = place == FW89_MEDIA_QUEUE_PLAY_NEXT;
 	did(next ? "next:%u,%u " : "add:%u,%u ", (unsigned)view, parent);
 	return enqueue_answer;
 }
@@ -143,28 +148,28 @@ int fw89_media_rescan(void) {
 	did("rescan ", 0, 0);
 	return 0;
 }
-int fw89_ringtone_set(int use, const char *tone) {
+int fw89_ringtone_set(enum fw89_ringtone_use use, const char *tone) {
 	did("ringtone:%u ", (unsigned)use, 0);
 	CHECK(!strcmp(tone, "/sd/b/1.mp3"));
 	return 0;
 }
-int fw89_file_kind(const char *path) {
+enum fw89_file_kind fw89_file_get_kind(const char *path) {
 	(void)path;
 	return FW89_FILE_AUDIO;
 }
-const char *fw89_path_name(const char *path) {
+const char *fw89_path_file_name(const char *path) {
 	return strrchr(path, '/') + 1;
 }
 void fw89_format_size(char *buf, size_t len, uint64_t bytes) {
 	snprintf(buf, len, "%u B", (unsigned)bytes);
 }
 static bool bluetooth = true;
-static struct fw89_bluetooth_status bt = {.state = FW89_BT_READY};
+static struct fw89_bluetooth_status bt = {.state = FW89_BLUETOOTH_READY};
 static unsigned bonds = 1;
-bool fw89_bluetooth_supported(void) {
+bool fw89_bluetooth_is_supported(void) {
 	return bluetooth;
 }
-void fw89_bluetooth_status(struct fw89_bluetooth_status *out) {
+void fw89_bluetooth_get_status(struct fw89_bluetooth_status *out) {
 	*out = bt;
 }
 unsigned fw89_bluetooth_bonds(char *out, unsigned capacity) {
@@ -177,42 +182,41 @@ static char asked_name[64];
 void fw89_dialog_show(fw89_screen *s, const struct fw89_dialog *d) {
 	(void)s;
 	asked = *d;
-	snprintf(asked_name, sizeof(asked_name), "%s", d->name);
+	snprintf(asked_name, sizeof(asked_name), "%s", d->subject);
 }
-const char *fw89_media_format_name(int format) {
+const char *fw89_media_format_name(enum fw89_media_format format) {
 	(void)format;
 	return "MP3";
 }
-int fw89_media_jump(uint32_t pos) {
+int fw89_media_queue_play(uint32_t pos) {
 	did("jump:%u ", pos, 0);
 	return 0;
 }
-int fw89_media_now(struct fw89_now *out) {
+int fw89_media_query_now_playing(struct fw89_media_now_playing *out) {
 	memset(out, 0, sizeof(*out));
-	out->song = queue_len ? queue_ids[0] : FW89_MEDIA_NONE;
-	out->len = queue_len;
+	out->song_id = queue_len ? queue_ids[0] : FW89_MEDIA_NONE;
+	out->queue_length = queue_len;
 	return 0;
 }
-int fw89_media_now_cached(struct fw89_now *out) {
-	return fw89_media_now(out);
+int fw89_media_get_now_playing(struct fw89_media_now_playing *out) {
+	return fw89_media_query_now_playing(out);
 }
-int fw89_media_play(int view, uint32_t parent, uint32_t index) {
+int fw89_media_play_view(enum fw89_media_view view, uint32_t parent, uint32_t index) {
 	did("play:%u,%u ", (unsigned)view, parent);
-	CHECK(index == (view == FW89_MV_SONGS ? focus : 0)); /* one song in each group */
+	CHECK(index == (view == FW89_MEDIA_VIEW_SONGS ? focus : 0)); /* one song in each group */
 	return 0;
 }
-int fw89_media_status(struct fw89_media_status *out) {
+int fw89_media_get_library_status(struct fw89_media_library_status *out) {
 	memset(out, 0, sizeof(*out));
 	return 0;
 }
-bool fw89_has_card_slot(void) {
+bool fw89_device_has_card_slot(void) {
 	return true;
 }
-void fw89_list_digits(fw89_screen *s, bool on) {
+void fw89_list_enable_digit_shortcuts(fw89_screen *s) {
 	(void)s;
-	(void)on;
 }
-unsigned fw89_list_focus(fw89_screen *s) {
+unsigned fw89_list_focused_row(fw89_screen *s) {
 	(void)s;
 	return focus;
 }
@@ -232,7 +236,7 @@ void music_built(fw89_screen *s, int kind) {
 void music_screen_gone(fw89_screen *s) {
 	(void)s;
 }
-void music_push_library(fw89_app *a, const struct fw89_screen_def *def, void *ctx) {
+void music_push_library(fw89_app *a, const struct fw89_screen_definition *def, void *ctx) {
 	fw89_screen_push(a, def, ctx);
 }
 void music_show_library(fw89_app *a) {
@@ -275,18 +279,18 @@ static void key(uint8_t role) {
 /* The number of the song the list in front has, or -1 without one. */
 static int shown(void) {
 	fw89_screen_rebuild(the_app.top);
-	const struct music_view *v = fw89_screen_ctx(the_app.top);
+	const struct music_view *v = fw89_screen_data(the_app.top);
 	return the_app.top->empty ? -1 : (int)order[v->parent];
 }
 
 static void test_lists(struct music *m) {
-	static const int views[] = {FW89_MV_ARTIST_ALBUMS, FW89_MV_ALBUM_SONGS, FW89_MV_GENRE_SONGS,
-	        FW89_MV_FOLDER_SONGS, FW89_MV_PLAYLIST_SONGS};
+	static const int views[] = {FW89_MEDIA_VIEW_ARTIST_ALBUMS, FW89_MEDIA_VIEW_ALBUM_SONGS, FW89_MEDIA_VIEW_GENRE_SONGS,
+	        FW89_MEDIA_VIEW_FOLDER_SONGS, FW89_MEDIA_VIEW_PLAYLIST_SONGS};
 	static const uint32_t first[] = {0, 1, 2, 3}, again[] = {3, 2, 0, 1}, less[] = {0, 1};
 	for (size_t i = 0; i < sizeof(views) / sizeof(views[0]); i++)
 		for (uint32_t g = 0; g < N; g++) {
 			library(N, first);
-			music_push_view(&the_app, FW89_MV_ALBUMS, FW89_MEDIA_NONE, "Albums"); /* under it */
+			music_push_view(&the_app, FW89_MEDIA_VIEW_ALBUMS, FW89_MEDIA_NONE, "Albums"); /* under it */
 			music_push_view(&the_app, views[i], g, "One");
 			CHECK(shown() == (int)g);
 			library(N, again);
@@ -312,7 +316,7 @@ static void rows(char *buf, size_t len) {
 	for (unsigned i = 0; i < the_app.top->rows && at < len; i++) {
 		struct fw89_row r = {0};
 		the_app.top->row(the_app.top, i, &r);
-		at += (size_t)snprintf(buf + at, len - at, "%s\n", r.sub);
+		at += (size_t)snprintf(buf + at, len - at, "%s\n", r.second_line);
 	}
 }
 
@@ -330,24 +334,24 @@ static void test_info(void) {
 }
 
 static void test_stale_queue_row(struct music *m) {
-	m->now.len = queue_len = 1;
+	m->now.queue_length = queue_len = 1;
 	queue_ids[0] = old_file;
 	fw89_screen *queue = fw89_screen_push(&the_app, &music_queue_def, NULL);
 	CHECK(queue->rows == 1 && queue->row);
 	struct fw89_row row = {0};
 	queue->row(queue, 0, &row);
 	CHECK(old_file_lookups == 1);
-	CHECK(row.label && !strcmp(row.label, "ui.unavailable") && !row.sub);
-	CHECK(row.icon == (FW89_ICON_PLAY | FW89_ICON_FILL) && (row.flags & FW89_ROW_ACCENT));
+	CHECK(row.label && !strcmp(row.label, "ui.unavailable") && !row.second_line);
+	CHECK(row.icon == (FW89_ICON_PLAY | FW89_ICON_FILL) && (row.accent_icon));
 	CHECK(title_done == 250);
 
-	key(FW89_ROLE_SOFT_LEFT);
+	key(FW89_KEY_ROLE_SOFT_LEFT);
 	CHECK(!strcmp(sheet_items, "music.play|music.remove|music.clear_queue|music.song_info|"));
 	sheet_chosen(queue, 0);
 	sheet_chosen(queue, 2);
 	sheet_chosen(queue, 1);
 	CHECK(was_done("jump:0 clear dequeue:0 "));
-	m->now.len = queue_len = 0;
+	m->now.queue_length = queue_len = 0;
 	fw89_screen_pop(queue);
 }
 
@@ -356,9 +360,9 @@ static void test_groups(void) {
 	static const uint32_t ids[] = {0, 1, 2, 3};
 	static const struct {
 		int view, songs;
-	} kinds[] = {{FW89_MV_ARTISTS, FW89_MV_ARTIST_SONGS}, {FW89_MV_ALBUMS, FW89_MV_ALBUM_SONGS},
-	        {FW89_MV_GENRES, FW89_MV_GENRE_SONGS}, {FW89_MV_FOLDERS, FW89_MV_FOLDER_SONGS},
-	        {FW89_MV_PLAYLISTS, FW89_MV_PLAYLIST_SONGS}};
+	} kinds[] = {{FW89_MEDIA_VIEW_ARTISTS, FW89_MEDIA_VIEW_ARTIST_SONGS}, {FW89_MEDIA_VIEW_ALBUMS, FW89_MEDIA_VIEW_ALBUM_SONGS},
+	        {FW89_MEDIA_VIEW_GENRES, FW89_MEDIA_VIEW_GENRE_SONGS}, {FW89_MEDIA_VIEW_FOLDERS, FW89_MEDIA_VIEW_FOLDER_SONGS},
+	        {FW89_MEDIA_VIEW_PLAYLISTS, FW89_MEDIA_VIEW_PLAYLIST_SONGS}};
 	char want[64];
 	library(N, ids);
 	focus = 2;
@@ -367,7 +371,7 @@ static void test_groups(void) {
 		queue_len = 1;
 		queue_ids[0] = 0;
 		music_push_view(&the_app, kinds[i].view, FW89_MEDIA_NONE, "x");
-		key(FW89_ROLE_SOFT_LEFT);
+		key(FW89_KEY_ROLE_SOFT_LEFT);
 		CHECK(!strcmp(
 		        sheet_items, "music.play|music.shuffle|music.play_next_all|music.add_to_queue|"));
 		sheet_chosen(the_app.top, -1);
@@ -401,19 +405,19 @@ static void test_song(struct music *m) {
 	focus = 1;
 	queue_len = 1;
 	queue_ids[0] = 0;
-	music_push_view(&the_app, FW89_MV_SONGS, FW89_MEDIA_NONE, "x");
+	music_push_view(&the_app, FW89_MEDIA_VIEW_SONGS, FW89_MEDIA_NONE, "x");
 	fw89_screen *s = the_app.top;
 	bluetooth = false;
-	key(FW89_ROLE_SOFT_LEFT);
+	key(FW89_KEY_ROLE_SOFT_LEFT);
 	CHECK(!strcmp(sheet_items, "music.play|music.play_next|music.add_to_queue|music.song_info|"
 	                           "music.set_ringtone|files.delete|"));
 	asked = (struct fw89_dialog){0};
 	sheet_chosen(s, 5);
-	CHECK(asked.done && !strcmp(asked_name, "1.mp3"));
-	asked.done(s, false);
+	CHECK(asked.answered && !strcmp(asked_name, "1.mp3"));
+	asked.answered(s, false);
 	CHECK(!m->target && was_done(""));
 	bluetooth = true;
-	key(FW89_ROLE_SOFT_LEFT);
+	key(FW89_KEY_ROLE_SOFT_LEFT);
 	CHECK(strstr(sheet_items, "|music.set_ringtone|files.send_bt|files.delete|"));
 
 	sheet_chosen(s, 0);
@@ -433,10 +437,10 @@ static void test_song(struct music *m) {
 	CHECK(was_done("ringtone:0 ") && !strcmp(last_toast, "music.ringtone_set"));
 
 	/* Files comes in front only if it can send. */
-	bt.state = FW89_BT_OFF;
+	bt.state = FW89_BLUETOOTH_OFF;
 	sheet_chosen(s, 5);
 	CHECK(!started[0] && !strcmp(last_error, "files.enable_bt"));
-	bt.state = FW89_BT_READY;
+	bt.state = FW89_BLUETOOTH_READY;
 	bonds = 0;
 	sheet_chosen(s, 5);
 	CHECK(!started[0] && !strcmp(last_error, "files.pair_bt"));
@@ -460,27 +464,27 @@ static void test_delete(struct music *m, const char *dir) {
 	if (f)
 		fclose(f);
 	file = path;
-	music_push_view(&the_app, FW89_MV_SONGS, FW89_MEDIA_NONE, "x");
+	music_push_view(&the_app, FW89_MEDIA_VIEW_SONGS, FW89_MEDIA_NONE, "x");
 	m->now_s = the_app.top;
 	memcpy(queue_ids, (uint32_t[]){2, OPENED, 3, OPENED}, sizeof(queue_ids));
 	queue_len = 4;
 	music_song_act(the_app.top, OPENED, 3);
-	CHECK(asked.done && !strcmp(asked_name, "a song.mp3") && !stat(path, &st));
-	asked.done(the_app.top, true);
+	CHECK(asked.answered && !strcmp(asked_name, "a song.mp3") && !stat(path, &st));
+	asked.answered(the_app.top, true);
 	CHECK(stat(path, &st) != 0 && was_done("dequeue:3 dequeue:1 rescan "));
 	CHECK(queue_len == 2 && !m->target && !strcmp(last_toast, "files.deleted"));
 	/* The last one queued: Now playing has nothing to show. */
 	queue_ids[0] = OPENED;
 	queue_len = 1;
 	music_song_act(the_app.top, OPENED, 3);
-	asked.done(the_app.top, true);
+	asked.answered(the_app.top, true);
 	CHECK(was_done("dequeue:0 rescan library "));
 	/* A folder can't be deleted this way, and the song stays queued. */
 	file = dir;
 	queue_ids[0] = OPENED;
 	queue_len = 1;
 	music_song_act(the_app.top, OPENED, 3);
-	asked.done(the_app.top, true);
+	asked.answered(the_app.top, true);
 	CHECK(was_done("") && queue_len == 1 && !strcmp(last_error, "files.cant_delete"));
 	m->now_s = NULL;
 	file = NULL;

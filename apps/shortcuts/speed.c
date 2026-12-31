@@ -1,6 +1,8 @@
 /* SPDX-License-Identifier: MIT */
 /* What the digits 1 to 9 do when they are held on the idle screen (doc/ui/README.md, "Speed
    dial"). */
+#include <fw89/system/app.h>
+#include <fw89/system/ui.h>
 #include <errno.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -29,25 +31,26 @@ static void row(fw89_screen *s, unsigned i, struct fw89_row *r) {
 	static const char *const digits[] = {"1", "2", "3", "4", "5", "6", "7", "8", "9"};
 	const struct key *k = &keys[i];
 	(void)s;
-	r->num = digits[i];
-	r->tail = FW89_TAIL_NEXT;
+	r->number = digits[i];
+	r->tail = FW89_ROW_TAIL_ARROW;
 	if (!k->target.id[0]) {
 		r->label = fw89_tr("speeddial.empty");
 		return;
 	}
 	r->label = k->look.name;
 	r->icon = k->look.icon;
-	r->app = k->look.app;
-	r->flags = (k->look.data ? FW89_ROW_DATA : 0) | (k->look.missing ? FW89_ROW_DIM : 0);
+	r->app_id = k->look.app;
+	r->label_scrolls = k->look.data;
+	r->dimmed = k->look.missing;
 }
 
 static void build(fw89_screen *s) {
 	for (unsigned i = 0; i < KEYS; i++)
 		fw89_target_look(&keys[i].target, &keys[i].look);
-	fw89_title(s, fw89_tr("speeddial.name"));
-	fw89_list(s, KEYS, FW89_ROW_SINGLE, row, 0);
-	fw89_list_digits(s, true);
-	fw89_softkeys(s, NULL, FW89_ICON_CHECK, fw89_tr("ui.back"));
+	fw89_screen_set_title(s, fw89_tr("speeddial.name"));
+	fw89_screen_set_list(s, KEYS, FW89_ROW_SINGLE, row, 0);
+	fw89_list_enable_digit_shortcuts(s);
+	fw89_screen_set_softkeys(s, NULL, FW89_ICON_CHECK, fw89_tr("ui.back"));
 }
 
 static const char *title(void) {
@@ -66,7 +69,7 @@ static const char *store(const struct fw89_target *t, void *ctx) {
 		static char text[FW89_TARGET_NAME_MAX + 4];
 		fw89_target_look(t, &keys[selected].look);
 		snprintf(text, sizeof(text), "%u: %s", selected + 1, keys[selected].look.name);
-		fw89_toast(text, FW89_ICON_CHECK);
+		fw89_toast_show(text, FW89_ICON_CHECK);
 	}
 	return NULL;
 }
@@ -79,7 +82,8 @@ static void change(fw89_app *app) {
 	target_pick(app, &p);
 }
 
-static bool typed(fw89_screen *s, const char *number, const char **why) {
+static bool typed(fw89_screen *s, const char *number, const char **why, void *context) {
+	(void)context;
 	static struct fw89_target t;
 	(void)s;
 	snprintf(t.id, sizeof(t.id), FW89_TARGET_NUMBER "%s", number);
@@ -88,9 +92,9 @@ static bool typed(fw89_screen *s, const char *number, const char **why) {
 }
 
 static void edit(fw89_screen *s) {
-	struct fw89_editor_def ed = {.title = title(),
+	struct fw89_editor_definition ed = {.title = title(),
 	        .text = number_of(selected),
-	        .max = FW89_NUMBER_MAX,
+	        .max_characters = FW89_PHONE_NUMBER_MAX,
 	        .done = typed};
 	fw89_number_push(fw89_screen_app(s), &ed, NULL);
 }
@@ -99,7 +103,7 @@ static void clear(fw89_screen *s, bool yes) {
 	if (!yes)
 		return;
 	if (speed_write(selected + 1, NULL)) {
-		fw89_error(fw89_tr("tools.failed"));
+		fw89_error_show(fw89_tr("tools.failed"));
 		return;
 	}
 	keys[selected].target = (struct fw89_target){0};
@@ -119,10 +123,10 @@ static void choose(fw89_screen *s, int index) {
 		change(fw89_screen_app(s));
 	} else {
 		struct fw89_dialog d = {.title = fw89_tr("speeddial.clear"),
-		        .name = keys[selected].look.name,
-		        .left = fw89_tr("ui.clear"),
-		        .right = fw89_tr("ui.cancel"),
-		        .done = clear};
+		        .subject = keys[selected].look.name,
+		        .accept_label = fw89_tr("ui.clear"),
+		        .dismiss_label = fw89_tr("ui.cancel"),
+		        .answered = clear};
 		fw89_dialog_show(s, &d);
 	}
 }
@@ -139,7 +143,7 @@ static void activate(fw89_screen *s, unsigned i) {
 	fw89_sheet(s, keys[i].look.name, options + first, 3 - first, 0, choose);
 }
 
-static const struct fw89_screen_def def = {.id = "speed", .build = build, .activate = activate};
+static const struct fw89_screen_definition def = {.id = "speed", .build = build, .row_chosen = activate};
 
 static bool load(void) {
 	if (!keys)
@@ -151,12 +155,12 @@ static bool load(void) {
 
 void speed_push(fw89_app *app) {
 	if (!load() || !fw89_screen_push(app, &def, NULL))
-		fw89_error(fw89_tr("ui.no_memory"));
+		fw89_error_show(fw89_tr("ui.no_memory"));
 }
 
 void speed_pick(fw89_app *app, char digit) {
 	if (!load()) {
-		fw89_error(fw89_tr("ui.no_memory"));
+		fw89_error_show(fw89_tr("ui.no_memory"));
 		return;
 	}
 	selected = (unsigned)(digit - '1');

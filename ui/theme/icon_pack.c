@@ -3,6 +3,7 @@
  * The .7cicons reader (ui/icon_pack.h). What is accepted is what 7cmOS accepts, except ZIP64;
  * test/host/ui/test_icon_pack.py has the cases.
  */
+#include <fw89/system/app.h>
 #include "ui/icon_pack.h"
 
 #include <errno.h>

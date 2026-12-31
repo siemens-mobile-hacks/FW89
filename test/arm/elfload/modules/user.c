@@ -4,7 +4,7 @@
 
 #include <fw89/package.h>
 
-FW89_CONSOLE("user", "1.0");
+FW89_CONSOLE_PROGRAM("user", "1.0");
 FW89_REQUIRES("mylib", USER_NEEDS);
 
 extern int mylib_twice(int x);

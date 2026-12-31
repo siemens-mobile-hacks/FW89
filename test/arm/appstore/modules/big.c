@@ -6,7 +6,7 @@
 #include <fw89/package.h>
 
 #ifdef CALLER
-FW89_CONSOLE("caller", "1.0");
+FW89_CONSOLE_PROGRAM("caller", "1.0");
 FW89_REQUIRES("big", "1.0");
 extern int big_mark(void);
 

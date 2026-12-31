@@ -4,6 +4,8 @@
  * icons and the status bar, installing one from a .7cicons file, and its details, export and
  * removal.
  */
+#include <fw89/system/app.h>
+#include <fw89/system/ui.h>
 #include <errno.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -19,7 +21,7 @@ static const char *const group_names[FW89_ICON_GROUPS] = {
         "icons.apps", "icons.system", "icons.status"};
 
 static void show_error(int ret) {
-	fw89_error(fw89_tr(ret == -EPROTONOSUPPORT             ? "icons.format_version"
+	fw89_error_show(fw89_tr(ret == -EPROTONOSUPPORT             ? "icons.format_version"
 	                   : ret == -EFBIG                     ? "icons.too_large"
 	                   : ret == -EINVAL || ret == -EBADMSG ? "icons.invalid"
 	                   : ret == -ENOENT || ret == -ELOOP   ? "icons.no_fallback"
@@ -29,7 +31,7 @@ static void show_error(int ret) {
 	                                                       : "icons.failed"));
 }
 
-static bool pressed(const struct fw89_key *k, enum fw89_role role) {
+static bool pressed(const struct fw89_key *k, enum fw89_key_role role) {
 	return k->type == FW89_KEY_PRESS && k->role == role;
 }
 
@@ -50,11 +52,11 @@ struct details {
 	char path[512];                    /* the file to install; "" for an installed pack */
 	char installed[32];                /* the version it replaces */
 	struct fw89_icon_install *install; /* while it runs */
-	fw89_timer *timer;
+	int timer;
 };
 
 static void details_build(fw89_screen *s) {
-	const struct details *d = fw89_screen_ctx(s);
+	const struct details *d = fw89_screen_data(s);
 	const struct fw89_icon_pack_info *i = &d->info;
 	char text[900] = "", count[12];
 	snprintf(count, sizeof(count), "%u", i->images);
@@ -66,40 +68,40 @@ static void details_build(fw89_screen *s) {
 	st_line(text, sizeof(text), "theme.licence", i->licence);
 	st_line(text, sizeof(text), "icons.pictures", count);
 	st_line(text, sizeof(text), "theme.id", i->id);
-	fw89_title(s, fw89_tr(d->path[0] ? "icons.install_title" : "theme.info"));
+	fw89_screen_set_title(s, fw89_tr(d->path[0] ? "icons.install_title" : "theme.info"));
 	fw89_textview(s, text);
 	if (d->path[0])
-		fw89_softkeys(s, fw89_tr(d->installed[0] ? "theme.replace" : "theme.install"),
+		fw89_screen_set_softkeys(s, fw89_tr(d->installed[0] ? "theme.replace" : "theme.install"),
 		        FW89_ICON_CHECK, fw89_tr("ui.cancel"));
 	else
-		fw89_softkeys(s, NULL, FW89_ICON_NONE, fw89_tr("ui.back"));
+		fw89_screen_set_softkeys(s, NULL, FW89_ICON_NONE, fw89_tr("ui.back"));
 }
 
 static void install_end(struct details *d) {
 	fw89_timer_stop(d->timer);
-	d->timer = NULL;
+	d->timer = 0;
 	fw89_icon_install_close(d->install);
 	d->install = NULL;
 }
 
 static void install_cancelled(fw89_screen *s) {
-	install_end(fw89_screen_ctx(s));
+	install_end(fw89_screen_data(s));
 }
 
 static void install_step(void *ctx) {
 	fw89_screen *s = ctx;
-	struct details *d = fw89_screen_ctx(s);
-	uint32_t start = fw89_ms();
+	struct details *d = fw89_screen_data(s);
+	uint32_t start = fw89_uptime_ms();
 	int done;
 	do
 		done = fw89_icon_install_step(d->install);
-	while (done >= 0 && done < 1000 && fw89_ms() - start < STEP_MS);
+	while (done >= 0 && done < 1000 && fw89_uptime_ms() - start < STEP_MS);
 	if (done >= 0 && done < 1000) {
 		fw89_progress_update(s, d->info.name, NULL, (unsigned)done / 10, NULL);
 		return;
 	}
 	install_end(d);
-	fw89_progress_close(s);
+	fw89_progress_dialog_close(s);
 	installed = done > 0;
 	if (done > 0)
 		done = fw89_icon_pack_select(d->info.group, d->info.id);
@@ -108,35 +110,35 @@ static void install_step(void *ctx) {
 		return;
 	}
 	fw89_screen_pop(s);
-	fw89_toast(fw89_tr("icons.done"), FW89_ICON_CHECK_CIRCLE);
+	fw89_toast_show(fw89_tr("icons.done"), FW89_ICON_CHECK_CIRCLE);
 }
 
 static bool install_key(fw89_screen *s, const struct fw89_key *k) {
-	struct details *d = fw89_screen_ctx(s);
-	if (d->install || (!pressed(k, FW89_ROLE_SOFT_LEFT) && !pressed(k, FW89_ROLE_CENTER)))
+	struct details *d = fw89_screen_data(s);
+	if (d->install || (!pressed(k, FW89_KEY_ROLE_SOFT_LEFT) && !pressed(k, FW89_KEY_ROLE_CENTER)))
 		return false;
 	int ret = fw89_icon_install_open(d->path, &d->install);
-	if (!ret && !(d->timer = fw89_timer_start(fw89_screen_app(s), 1, true, install_step, s)))
+	if (!ret && (d->timer = fw89_timer_start_repeating(fw89_screen_app(s), 1, install_step, s)) < 0)
 		ret = -ENOMEM;
 	if (ret) {
 		install_end(d);
 		show_error(ret);
 		return true;
 	}
-	fw89_progress_show(s, FW89_ICON_IMAGES, fw89_tr("icons.install_title"), install_cancelled);
+	fw89_progress_dialog_show(s, FW89_ICON_IMAGES, fw89_tr("icons.install_title"), install_cancelled);
 	fw89_progress_update(s, d->info.name, NULL, 0, NULL);
 	return true;
 }
 
 static void details_destroy(fw89_screen *s) {
-	struct details *d = fw89_screen_ctx(s);
+	struct details *d = fw89_screen_data(s);
 	install_end(d);
 	free(d);
 }
 
-static const struct fw89_screen_def info_def = {
+static const struct fw89_screen_definition info_def = {
         .id = "icon-pack-info", .build = details_build, .destroy = details_destroy};
-static const struct fw89_screen_def install_def = {.id = "icon-pack-install",
+static const struct fw89_screen_definition install_def = {.id = "icon-pack-install",
         .build = details_build,
         .key = install_key,
         .destroy = details_destroy};
@@ -183,7 +185,7 @@ static bool folder_chosen(fw89_screen *s, const char *path, void *ctx) {
 		show_error(ret);
 		return false;
 	}
-	fw89_toast(fw89_path_name(file), FW89_ICON_CHECK_CIRCLE);
+	fw89_toast_show(fw89_path_file_name(file), FW89_ICON_CHECK_CIRCLE);
 	return true;
 }
 
@@ -193,7 +195,7 @@ static bool folder_chosen(fw89_screen *s, const char *path, void *ctx) {
 static char chosen_id[FW89_ICON_PACK_ID_MAX], chosen_name[96];
 
 static enum fw89_icon_group group_of(fw89_screen *s) {
-	return (enum fw89_icon_group)(uintptr_t)fw89_screen_ctx(s);
+	return (enum fw89_icon_group)(uintptr_t)fw89_screen_data(s);
 }
 
 /* Row 0 is FW89's own icons. */
@@ -204,8 +206,8 @@ static const char *row_id(fw89_screen *s, unsigned row) {
 
 static void packs_row(fw89_screen *s, unsigned i, struct fw89_row *r) {
 	r->label = i ? fw89_icon_pack_name(group_of(s), i - 1) : "FW89";
-	r->flags = i ? FW89_ROW_DATA : 0;
-	r->tail = FW89_TAIL_RADIO;
+	r->label_scrolls = i;
+	r->tail = FW89_ROW_TAIL_RADIO;
 	r->on = !strcmp(row_id(s, i), fw89_icon_pack_selected(group_of(s)));
 }
 
@@ -214,13 +216,13 @@ static void packs_build(fw89_screen *s) {
 	for (unsigned i = 0; i < n; i++)
 		if (!strcmp(row_id(s, i), fw89_icon_pack_selected(group_of(s))))
 			focus = i;
-	fw89_title(s, fw89_tr(group_names[group_of(s)]));
-	fw89_list(s, n, FW89_ROW_SINGLE, packs_row, focus);
+	fw89_screen_set_title(s, fw89_tr(group_names[group_of(s)]));
+	fw89_screen_set_list(s, n, FW89_ROW_SINGLE, packs_row, focus);
 	if (installed)
-		fw89_list_set_focus(s, focus);
+		fw89_list_set_focused_row(s, focus);
 	installed = false;
 	fw89_icon_pack_preview(s, group_of(s), row_id);
-	fw89_softkeys(s, fw89_tr("ui.options"), FW89_ICON_CHECK, fw89_tr("ui.back"));
+	fw89_screen_set_softkeys(s, fw89_tr("ui.options"), FW89_ICON_CHECK, fw89_tr("ui.back"));
 }
 
 static void packs_activate(fw89_screen *s, unsigned row) {
@@ -248,7 +250,7 @@ enum {
 
 static void option_chosen(fw89_screen *s, int option) {
 	fw89_app *app = fw89_screen_app(s);
-	struct fw89_folder_pick pick = {.title = fw89_tr("icons.install_title"), .done = file_chosen};
+	struct fw89_folder_picker pick = {.title = fw89_tr("icons.install_title"), .chosen = file_chosen};
 	switch (option) {
 		case O_INSTALL:
 			fw89_file_pick(app, &pick, NULL);
@@ -258,18 +260,18 @@ static void option_chosen(fw89_screen *s, int option) {
 			break;
 		case O_EXPORT:
 			pick.title = fw89_tr("theme.export");
-			pick.new_folder = true;
-			pick.done = folder_chosen;
-			fw89_folder_pick(app, &pick, chosen_id);
+			pick.can_create_folder = true;
+			pick.chosen = folder_chosen;
+			fw89_folder_picker_push(app, &pick, chosen_id);
 			break;
 		case O_DELETE: {
 			struct fw89_dialog d = {.icon = FW89_ICON_TRASH,
-			        .tone = FW89_TONE_DANGER,
+			        .tone = FW89_DIALOG_DANGER,
 			        .title = fw89_tr("icons.delete_ask"),
-			        .name = chosen_name,
-			        .left = fw89_tr("theme.delete"),
-			        .right = fw89_tr("ui.cancel"),
-			        .done = delete_done};
+			        .subject = chosen_name,
+			        .accept_label = fw89_tr("theme.delete"),
+			        .dismiss_label = fw89_tr("ui.cancel"),
+			        .answered = delete_done};
 			fw89_dialog_show(s, &d);
 			break;
 		}
@@ -279,9 +281,9 @@ static void option_chosen(fw89_screen *s, int option) {
 }
 
 static bool packs_key(fw89_screen *s, const struct fw89_key *k) {
-	if (!pressed(k, FW89_ROLE_SOFT_LEFT))
+	if (!pressed(k, FW89_KEY_ROLE_SOFT_LEFT))
 		return false;
-	unsigned row = fw89_list_focus(s);
+	unsigned row = fw89_list_focused_row(s);
 	const char *items[O_COUNT] = {fw89_tr("theme.install_file"), fw89_tr("theme.info"),
 	        fw89_tr("theme.export"), fw89_tr("theme.delete")};
 	if (row) {
@@ -293,23 +295,23 @@ static bool packs_key(fw89_screen *s, const struct fw89_key *k) {
 	return true;
 }
 
-static const struct fw89_screen_def packs_def = {
-        .id = "icon-packs", .build = packs_build, .key = packs_key, .activate = packs_activate};
+static const struct fw89_screen_definition packs_def = {
+        .id = "icon-packs", .build = packs_build, .key = packs_key, .row_chosen = packs_activate};
 
 /* --- The groups ----------------------------------------------------------------------------- */
 
 static void groups_row(fw89_screen *s, unsigned i, struct fw89_row *r) {
 	(void)s;
 	r->label = fw89_tr(group_names[i]);
-	r->sub = selected_name((enum fw89_icon_group)i);
-	r->flags = FW89_ROW_DATA2;
-	r->tail = FW89_TAIL_NEXT;
+	r->second_line = selected_name((enum fw89_icon_group)i);
+	r->second_line_scrolls = true;
+	r->tail = FW89_ROW_TAIL_ARROW;
 }
 
 static void groups_build(fw89_screen *s) {
-	fw89_title(s, fw89_tr("icons.title"));
-	fw89_list(s, FW89_ICON_GROUPS, FW89_ROW_DOUBLE, groups_row, 0);
-	fw89_softkeys(s, NULL, FW89_ICON_CHECK, fw89_tr("ui.back"));
+	fw89_screen_set_title(s, fw89_tr("icons.title"));
+	fw89_screen_set_list(s, FW89_ICON_GROUPS, FW89_ROW_DOUBLE, groups_row, 0);
+	fw89_screen_set_softkeys(s, NULL, FW89_ICON_CHECK, fw89_tr("ui.back"));
 }
 
 void icon_packs_group_push(fw89_app *app, enum fw89_icon_group group) {
@@ -320,8 +322,8 @@ static void groups_activate(fw89_screen *s, unsigned row) {
 	icon_packs_group_push(fw89_screen_app(s), (enum fw89_icon_group)row);
 }
 
-static const struct fw89_screen_def groups_def = {
-        .id = "icons", .build = groups_build, .activate = groups_activate};
+static const struct fw89_screen_definition groups_def = {
+        .id = "icons", .build = groups_build, .row_chosen = groups_activate};
 
 void icon_packs_push(fw89_app *app) {
 	fw89_screen_push(app, &groups_def, NULL);

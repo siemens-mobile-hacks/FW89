@@ -1,4 +1,8 @@
 /* SPDX-License-Identifier: MIT */
+#include <fw89/system/app.h>
+#include <fw89/system/bus.h>
+#include <fw89/system/ui.h>
+#include <fw89/clock.h>
 #include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
@@ -10,7 +14,7 @@
 #include <sys/statvfs.h>
 #include <unistd.h>
 #include <fw89/fw89.h>
-#include <fw89/program.h>
+#include <fw89/system/program.h>
 #include <fw89/system/store.h>
 
 #define LINE     512
@@ -26,9 +30,9 @@ struct session {
 	bool greeted;
 	/* A program running in the terminal (fw89/program.h): its pid, stdin and stdout. */
 	int pid, in, out;
-	fw89_timer *poll;
+	int poll;
 	/* An install or uninstall (a store job): its poll and the progress last printed. */
-	fw89_timer *job;
+	int job;
 	int job_kind;
 	unsigned job_shown;
 	struct session *next; /* of orphans */
@@ -41,7 +45,7 @@ static fw89_screen *term_screen;
 static bool mirror;
 #endif
 static struct session *orphans;
-static fw89_timer *orphan_timer;
+static int orphan_timer;
 
 #define CMD(name, min, max, usage) {#name, "terminal.cmd_" #name, usage, min, max}
 static const struct command {
@@ -60,7 +64,7 @@ static const struct command {
 
 /* In application builds, "fw89 terminal mirror" copies the output to the console for the tests. */
 static void out(fw89_screen *s, const char *text) {
-	fw89_term_print(s, text);
+	fw89_terminal_print(s, text);
 #ifdef FW89_DIAGNOSTICS
 	for (const char *line = text; mirror && *line;) {
 		size_t n = strcspn(line, "\n");
@@ -141,17 +145,17 @@ static int split(char *p, char **argv) {
 }
 
 static int resolve(struct session *t, const char *arg) {
-	int rc = fw89_path_join(t->path, sizeof(t->path), t->cwd, arg);
+	int rc = fw89_path_join(t->cwd, arg, t->path, sizeof(t->path));
 	if (rc < 0)
 		return rc;
-	return fw89_path_within(t->path, FW89_DIR_DATA) || fw89_path_within(t->path, FW89_DIR_CARD) ||
-	                       fw89_path_within(t->path, APP_DIR) || !strcmp(t->path, "/")
+	return fw89_path_is_within(t->path, FW89_FOLDER_PHONE) || fw89_path_is_within(t->path, FW89_FOLDER_CARD) ||
+	                       fw89_path_is_within(t->path, APP_DIR) || !strcmp(t->path, "/")
 	               ? 0
 	               : -EACCES;
 }
 
 static int files(fw89_screen *s, const char *cmd, const char *arg) {
-	struct session *t = fw89_screen_ctx(s);
+	struct session *t = fw89_screen_data(s);
 	int rc = resolve(t, arg);
 	if (rc < 0)
 		return rc;
@@ -193,14 +197,14 @@ static int files(fw89_screen *s, const char *cmd, const char *arg) {
 		print(s, "%s / %s\n", free_space, total);
 		return 0;
 	}
-	if (root || !strcmp(p, FW89_DIR_DATA) || !strcmp(p, FW89_DIR_CARD))
+	if (root || !strcmp(p, FW89_FOLDER_PHONE) || !strcmp(p, FW89_FOLDER_CARD))
 		return -EISDIR;
-	if (fw89_path_within(p, APP_DIR) && strcmp(cmd, "cat") && strcmp(cmd, "play"))
+	if (fw89_path_is_within(p, APP_DIR) && strcmp(cmd, "cat") && strcmp(cmd, "play"))
 		return -EROFS;
 	if (!strcmp(cmd, "mkdir"))
 		return mkdir(p, 0777) < 0 ? -errno : 0;
 	if (!strcmp(cmd, "rmdir")) {
-		if (fw89_path_within(t->cwd, p))
+		if (fw89_path_is_within(t->cwd, p))
 			return -EBUSY;
 		return rmdir(p) < 0 ? -errno : 0;
 	}
@@ -296,7 +300,7 @@ static const char *job_text(int kind) {
 
 static void poll_job(void *ctx) {
 	fw89_screen *s = ctx;
-	struct session *t = fw89_screen_ctx(s);
+	struct session *t = fw89_screen_data(s);
 	const char *what = job_text(t->job_kind);
 	char name[48], why[160] = "";
 	unsigned pct = 0;
@@ -310,7 +314,7 @@ static void poll_job(void *ctx) {
 		return;
 	}
 	fw89_timer_stop(t->job);
-	t->job = NULL;
+	t->job = 0;
 	fw89_store_job_end(&ret, why, sizeof(why));
 	char closed[200];
 	if (fw89_store_job_closed(closed, sizeof(closed)))
@@ -320,9 +324,9 @@ static void poll_job(void *ctx) {
 }
 
 static int start_job(fw89_screen *s, int kind, const char *arg) {
-	struct session *t = fw89_screen_ctx(s);
-	fw89_timer *poll = fw89_timer_start(fw89_screen_app(s), 250, true, poll_job, s);
-	if (!poll)
+	struct session *t = fw89_screen_data(s);
+	int poll = fw89_timer_start_repeating(fw89_screen_app(s), 250, poll_job, s);
+	if (poll <= 0)
 		return -ENOMEM;
 	int rc = fw89_store_job_start(kind, arg);
 	if (rc < 0) {
@@ -344,7 +348,7 @@ static int start_job(fw89_screen *s, int kind, const char *arg) {
 }
 
 static int run(fw89_screen *s, const char *cmd, int n, char **args) {
-	struct session *t = fw89_screen_ctx(s);
+	struct session *t = fw89_screen_data(s);
 	const char *arg = n ? args[0] : "";
 	if (!strcmp(cmd, "ps"))
 		return threads(s);
@@ -375,16 +379,16 @@ static int run(fw89_screen *s, const char *cmd, int n, char **args) {
 	} else if (!strcmp(cmd, "pwd"))
 		print(s, "%s\n", t->cwd);
 	else if (!strcmp(cmd, "clear"))
-		fw89_term_clear(s);
+		fw89_terminal_clear(s);
 	else if (!strcmp(cmd, "exit"))
 		fw89_screen_pop(s);
 	else if (!strcmp(cmd, "date")) {
 		char date[64], clock[32];
-		fw89_format_date(date, sizeof(date));
-		fw89_format_clock(clock, sizeof(clock));
+		fw89_format_current_date(date, sizeof(date));
+		fw89_format_current_time(clock, sizeof(clock));
 		print(s, "%s %s\n", date, clock);
 	} else if (!strcmp(cmd, "uptime")) {
-		unsigned long secs = fw89_ms() / 1000;
+		unsigned long secs = fw89_uptime_ms() / 1000;
 		print(s, "%lu:%02lu:%02lu\n", secs / 3600, secs / 60 % 60, secs % 60);
 	} else if (!strcmp(cmd, "battery")) {
 		struct fw89_status st;
@@ -402,14 +406,14 @@ static int run(fw89_screen *s, const char *cmd, int n, char **args) {
 		        "terminal.set_backlight", "terminal.set_autolock", "terminal.set_cp1251"};
 		for (unsigned i = 0; i < sizeof(keys) / sizeof(*keys); i++) {
 			int32_t val;
-			if (!fw89_sys_get(FW89_SYS_LANGUAGE + i, &val))
+			if (!fw89_system_setting_get(FW89_SYSTEM_SETTING_LANGUAGE + i, &val))
 				print(s, "%s: %ld\n", fw89_tr(keys[i]), (long)val);
 		}
 	} else if (!strcmp(cmd, "apps")) {
 		for (unsigned i = 0; i < fw89_app_count(); i++) {
-			const struct fw89_app_def *app = fw89_app_at(i);
+			const struct fw89_app_definition *app = fw89_app_at(i);
 			print(s, "%s - %s %s\n", app->id, fw89_tr(app->name),
-			        fw89_app_running(app->id) ? TR("running") : "");
+			        fw89_app_is_running(app->id) ? TR("running") : "");
 		}
 	} else if (!strcmp(cmd, "open"))
 		return fw89_app_start(arg, n == 2 ? args[1] : NULL);
@@ -454,26 +458,26 @@ static int run(fw89_screen *s, const char *cmd, int n, char **args) {
 		}
 		print(s, "%u/%u\n", fw89_audio_volume(), FW89_VOLUME_MAX);
 	} else if (!strcmp(cmd, "play") && !n)
-		return fw89_media_play_pause();
+		return fw89_media_toggle_playback();
 	else if (!strcmp(cmd, "pause"))
 		return fw89_audio_pause();
 	else if (!strcmp(cmd, "stop"))
 		return fw89_audio_stop();
 	else if (!strcmp(cmd, "next"))
-		return fw89_media_next();
+		return fw89_media_skip_to_next_song();
 	else if (!strcmp(cmd, "prev"))
-		return fw89_media_prev();
+		return fw89_media_skip_to_previous_song();
 	else if (!strcmp(cmd, "now")) {
-		struct fw89_now now;
-		int rc = fw89_media_now_cached(&now);
+		struct fw89_media_now_playing now;
+		int rc = fw89_media_get_now_playing(&now);
 		if (rc < 0)
 			return rc;
-		print(s, "%lu/%lu %lu s\n", now.len ? (unsigned long)now.pos + 1 : 0,
-		        (unsigned long)now.len, (unsigned long)now.position_ms / 1000);
-		if (now.len && fw89_media_path(now.song, t->path, sizeof(t->path)) >= 0)
+		print(s, "%lu/%lu %lu s\n", now.queue_length ? (unsigned long)now.queue_position + 1 : 0,
+		        (unsigned long)now.queue_length, (unsigned long)now.position_ms / 1000);
+		if (now.queue_length && fw89_media_get_song_path(now.song_id, t->path, sizeof(t->path)) >= 0)
 			print(s, "%s\n", t->path);
 	} else
-		return files(s, cmd, !n && !strcmp(cmd, "cd") ? FW89_DIR_DATA : arg);
+		return files(s, cmd, !n && !strcmp(cmd, "cd") ? FW89_FOLDER_PHONE : arg);
 	return 0;
 }
 
@@ -481,7 +485,7 @@ static int run(fw89_screen *s, const char *cmd, int n, char **args) {
 /* --- Programs (fw89/program.h) --------------------------------------------------------------- */
 
 static void drain(fw89_screen *s, int fd) {
-	struct session *t = fw89_screen_ctx(s);
+	struct session *t = fw89_screen_data(s);
 	ssize_t n;
 	while ((n = read(fd, t->buf, sizeof(t->buf) - 1)) > 0) {
 		t->buf[n] = 0;
@@ -490,13 +494,13 @@ static void drain(fw89_screen *s, int fd) {
 }
 
 static void end_program(fw89_screen *s, int status) {
-	struct session *t = fw89_screen_ctx(s);
+	struct session *t = fw89_screen_data(s);
 	drain(s, t->out);
 	close(t->in);
 	close(t->out);
 	t->pid = 0;
 	fw89_timer_stop(t->poll);
-	t->poll = NULL;
+	t->poll = 0;
 	if (status) {
 		char line[96];
 		snprintf(line, sizeof(line), "%s", fw89_tr("program.exited"));
@@ -518,7 +522,7 @@ static void end_program(fw89_screen *s, int status) {
 
 static void poll_program(void *ctx) {
 	fw89_screen *s = ctx;
-	struct session *t = fw89_screen_ctx(s);
+	struct session *t = fw89_screen_data(s);
 	int status = 0;
 	drain(s, t->out);
 	if (fw89_program_poll(t->pid, &status) != 0)
@@ -543,7 +547,7 @@ static void reap_orphans(void *ctx) {
 	}
 	if (!orphans) {
 		fw89_timer_stop(orphan_timer);
-		orphan_timer = NULL;
+		orphan_timer = 0;
 	}
 }
 
@@ -553,17 +557,17 @@ static bool installed(const char *name);
    an installed program's name with or without ".elf", which a file of that name in the working
    directory hides. A UI app opens on its own. */
 static int run_program(fw89_screen *s, int n, char **argv) {
-	struct session *t = fw89_screen_ctx(s);
+	struct session *t = fw89_screen_data(s);
 	char why[160];
 	struct stat st;
 	int rc = resolve(t, argv[0]);
 	if (!strchr(argv[0], '/') && (rc < 0 || stat(t->path, &st) < 0) && installed(argv[0]))
-		rc = fw89_path_join(t->path, sizeof(t->path), APP_BIN, argv[0]);
+		rc = fw89_path_join(APP_BIN, argv[0], t->path, sizeof(t->path));
 	if (rc < 0)
 		return rc;
 	why[0] = 0;
-	if (fw89_module_kind(t->path) == FW89_MODULE_UI) {
-		if (fw89_app_start_file(t->path, n > 1 ? argv[1] : NULL, why, sizeof(why)) < 0)
+	if (fw89_program_get_kind(t->path) == FW89_MODULE_UI) {
+		if (fw89_app_start_from_file(t->path, n > 1 ? argv[1] : NULL, why, sizeof(why)) < 0)
 			print(s, "%s\n", why[0] ? why : error_text(EIO));
 		return 0;
 	}
@@ -573,7 +577,7 @@ static int run_program(fw89_screen *s, int n, char **argv) {
 		return 0;
 	}
 	t->pid = pid;
-	t->poll = fw89_timer_start(fw89_screen_app(s), 30, true, poll_program, s);
+	t->poll = fw89_timer_start_repeating(fw89_screen_app(s), 30, poll_program, s);
 	fw89_screen_rebuild(s);
 	return 0;
 }
@@ -584,7 +588,7 @@ static bool installed(const char *name) {
 	char path[64];
 	if (strchr(name, '/') || snprintf(path, sizeof(path), "%s/%s", APP_BIN, name) >= (int)sizeof(path))
 		return false;
-	int kind = fw89_module_kind(path);
+	int kind = fw89_program_get_kind(path);
 	return kind == FW89_MODULE_CONSOLE || kind == FW89_MODULE_UI;
 }
 
@@ -595,19 +599,19 @@ static bool is_program(const char *name) {
 }
 
 static void ctrl_c(fw89_screen *s) {
-	struct session *t = fw89_screen_ctx(s);
+	struct session *t = fw89_screen_data(s);
 	if (t->pid > 0 && fw89_program_stop(t->pid) == 0)
 		out(s, "^C\n");
 }
 
 static void submit(fw89_screen *s, const char *line) {
-	struct session *t = fw89_screen_ctx(s);
+	struct session *t = fw89_screen_data(s);
 	char *argv[ARGS];
 	if (strlen(line) >= LINE) {
 		print(s, "%s\n", TR("too_long"));
 		return;
 	}
-	if (t->job) {
+	if (t->job > 0) {
 		print(s, "%s\n", fw89_tr("store.busy"));
 		return;
 	}
@@ -622,7 +626,7 @@ static void submit(fw89_screen *s, const char *line) {
 	if (!strncmp(line, "fw89", 4) && (!line[4] || line[4] == ' ' || line[4] == '\t')) {
 		const char *args = line + 4;
 		args += strspn(args, " \t");
-		int rc = fw89_term_command(s, *args ? line : "fw89 help");
+		int rc = fw89_terminal_run_console_command(s, *args ? line : "fw89 help");
 		if (rc < 0)
 			print(s, "fw89: %s\n", error_text(-rc));
 		return;
@@ -692,9 +696,9 @@ static unsigned characters(const char *p) {
 }
 
 static void complete(fw89_screen *s) {
-	struct session *t = fw89_screen_ctx(s);
+	struct session *t = fw89_screen_data(s);
 	unsigned cursor;
-	fw89_term_line(s, t->line, LINE, &cursor);
+	fw89_terminal_get_input(s, &cursor, t->line, LINE);
 	char *end = t->line, *word = end;
 	bool quoted = false, command = true, prefixed = false;
 	while (*end && cursor) {
@@ -722,7 +726,7 @@ static void complete(fw89_screen *s) {
 	struct matches m = {.prefix = word};
 	if (command && prefixed) {
 		const char *name;
-		for (unsigned i = 0; (name = fw89_console_at(i)); i++)
+		for (unsigned i = 0; (name = fw89_console_command_name(i)); i++)
 			match(s, &m, name, false);
 	} else if (command) {
 		for (const struct command *c = commands; c->name; c++)
@@ -774,28 +778,28 @@ static void complete(fw89_screen *s) {
 	cursor = characters(t->line);
 	strcat(dst, t->buf);
 	if (characters(t->line) <= 120)
-		fw89_term_set_line(s, t->line, cursor);
+		fw89_terminal_set_input(s, t->line, cursor);
 }
 
 static void build(fw89_screen *s) {
-	struct session *t = fw89_screen_ctx(s);
-	static const struct fw89_term_def term = {
-	        .prompt = "> ", .submit = submit, .complete = complete};
-	static const struct fw89_term_def program = {.prompt = "", .submit = submit};
+	struct session *t = fw89_screen_data(s);
+	static const struct fw89_terminal_definition term = {
+	        .prompt = "> ", .line_entered = submit, .complete_word = complete};
+	static const struct fw89_terminal_definition program = {.prompt = "", .line_entered = submit};
 	term_screen = s;
 	if (t->pid > 0)
-		fw89_softkeys(s, fw89_tr("program.ctrl_c"), FW89_ICON_ARROW_RIGHT, fw89_tr("ui.back"));
+		fw89_screen_set_softkeys(s, fw89_tr("program.ctrl_c"), FW89_ICON_ARROW_RIGHT, fw89_tr("ui.back"));
 	else
-		fw89_softkeys(s, TR("history"), FW89_ICON_ARROW_RIGHT, fw89_tr("ui.back"));
-	fw89_terminal(s, t->pid > 0 ? &program : &term);
+		fw89_screen_set_softkeys(s, TR("history"), FW89_ICON_ARROW_RIGHT, fw89_tr("ui.back"));
+	fw89_screen_set_terminal(s, t->pid > 0 ? &program : &term);
 	if (!t->greeted) {
 		print(s, "%s\n", TR("banner"));
 		t->greeted = true;
 	}
 }
 static bool key(fw89_screen *s, const struct fw89_key *k) {
-	struct session *t = fw89_screen_ctx(s);
-	if (t->pid > 0 && k->type == FW89_KEY_PRESS && k->role == FW89_ROLE_SOFT_LEFT) {
+	struct session *t = fw89_screen_data(s);
+	if (t->pid > 0 && k->type == FW89_KEY_PRESS && k->role == FW89_KEY_ROLE_SOFT_LEFT) {
 		ctrl_c(s);
 		return true;
 	}
@@ -803,11 +807,11 @@ static bool key(fw89_screen *s, const struct fw89_key *k) {
 }
 
 static void destroy(fw89_screen *s) {
-	struct session *t = fw89_screen_ctx(s);
+	struct session *t = fw89_screen_data(s);
 	if (term_screen == s)
 		term_screen = NULL;
 	/* A job runs on; the next one collects it. */
-	if (t->job)
+	if (t->job > 0)
 		fw89_timer_stop(t->job);
 	if (t->pid > 0) {
 		/* The program is stopped; a timer of no app reaps it once it has ended. */
@@ -815,19 +819,19 @@ static void destroy(fw89_screen *s) {
 		fw89_program_stop(t->pid);
 		t->next = orphans;
 		orphans = t;
-		if (!orphan_timer)
-			orphan_timer = fw89_timer_start(NULL, 100, true, reap_orphans, NULL);
+		if (orphan_timer <= 0)
+			orphan_timer = fw89_timer_start_repeating(NULL, 100, reap_orphans, NULL);
 		return;
 	}
 	free(t);
 }
 static int create(fw89_app *app) {
-	static const struct fw89_screen_def screen = {
+	static const struct fw89_screen_definition screen = {
 	        .id = "console", .build = build, .key = key, .destroy = destroy};
 	struct session *t = calloc(1, sizeof(*t));
 	if (!t)
 		return -ENOMEM;
-	strcpy(t->cwd, FW89_DIR_DATA);
+	strcpy(t->cwd, FW89_FOLDER_PHONE);
 	if (!fw89_screen_push(app, &screen, t)) {
 		free(t);
 		return -ENOMEM;
@@ -839,7 +843,7 @@ static void open_arg(fw89_app *app, const char *arg) {
 	(void)app;
 	if (!term_screen || strncmp(arg, "run:", 4) != 0)
 		return;
-	struct session *t = fw89_screen_ctx(term_screen);
+	struct session *t = fw89_screen_data(term_screen);
 	if (t->pid > 0)
 		return;
 	char path[PATH_CAP];
@@ -878,13 +882,13 @@ static int command(fw89_app *app, int argc, char *argv[]) {
 }
 #endif
 
-const struct fw89_app_def fw89_app_terminal = {.id = "terminal",
+const struct fw89_app_definition fw89_app_terminal = {.id = "terminal",
         .name = "terminal.name",
-        .status = "terminal.status",
+        .status_line = "terminal.status",
         .icon = FW89_ICON_CARET_RIGHT,
         .create = create,
         .open = open_arg,
 #ifdef FW89_DIAGNOSTICS
-        .command = command,
+        .console_command = command,
 #endif
 };

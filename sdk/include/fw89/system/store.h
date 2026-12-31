@@ -4,7 +4,7 @@
  * Not part of the SDK's table of exports (tools/sdk/gen_api_table.py reads the headers directly in fw89/ only), so
  * no package can install, uninstall or write the apps area. Call from the UI thread.
  *
- * Installed programs run by path: /app/bin/<name> (fw89_program_start, fw89_app_start_file).
+ * Installed programs run by path: /app/bin/<name> (fw89_program_start, fw89_app_start_from_file).
  */
 #pragma once
 
@@ -27,8 +27,9 @@ struct fw89_store_item {
 	const char *name, *version, *bundle, *missing;
 	const char *title; /* friendly name, English (files: their package's), or NULL */
 	int kind, state;
-	uint16_t icon; /* an app's, from its struct fw89_app_def, or FW89_ICON_NONE */
-	bool hidden;   /* not in the Apps menu (FW89_HIDDEN) */
+	uint16_t icon; /* an app's, from its struct fw89_app_definition, or FW89_ICON_NONE */
+	bool launcher; /* UI module eligible to be home when ready */
+	bool hidden;   /* not in the Apps menu (FW89_HIDDEN_IN_MENU) */
 	bool system;   /* a library that the firmware itself opens (codecs, fonts, T9, icon packs) */
 	uint32_t size;      /* in the apps area */
 	uint32_t code_size; /* code and read-only data */

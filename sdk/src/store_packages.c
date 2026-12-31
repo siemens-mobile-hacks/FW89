@@ -10,7 +10,7 @@
 #include <string.h>
 
 #include <fw89/app.h>
-#include <fw89/program.h>
+#include <fw89/system/program.h>
 #include <fw89/system/store.h>
 
 struct model {
@@ -146,7 +146,7 @@ static int by_title(const void *a, const void *b) {
 	const struct fw89_store_package *x = a, *y = b;
 	if (!x->app[0] != !y->app[0])
 		return x->app[0] ? -1 : 1;
-	int d = fw89_collate(x->title, y->title);
+	int d = fw89_name_compare(x->title, y->title);
 	return d ? d : strcmp(x->target, y->target);
 }
 

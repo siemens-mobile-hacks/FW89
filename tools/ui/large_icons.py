@@ -23,9 +23,9 @@ from icon_names import ADD, FIRST, LIST, ROOT, WEIGHTS, constant, icon_names
 
 CHOSEN = ROOT / 'assets/icons/large.toml'
 # Function: the argument with the icon, and the one with its size (None: always large).
-CALLS = {'fw89_empty': (1, None), 'ui_empty_build': (1, None), 'fw89_el_icon': (3, 4),
+CALLS = {'fw89_screen_set_empty_message': (1, None), 'ui_empty_build': (1, None), 'fw89_panel_add_icon': (3, 4),
          'ui_icon': (1, 2), 'ui_icon_own': (1, 2)}
-SMALLER = re.compile(r'(?:FW89_ICONSIZE|UI_IS)_(?!HERO\b)\w+')
+SMALLER = re.compile(r'(?:FW89_ICON_SIZE|UI_IS)_(?!(?:HERO|LARGE)\b)\w+')
 
 
 class Unread(Exception):
@@ -126,7 +126,7 @@ def scan():
         if any(icon == 3 and len(args) > 4 and not is_smaller(args[4])
                for _, args, icon, _ in uses):
             uses += [(m.start(), arguments(text, m.end() - 1), 2, None)
-                     for m in re.finditer(r'\bfw89_el_set_icon\s*\(', text)]
+                     for m in re.finditer(r'\bfw89_element_set_icon\s*\(', text)]
         for start, args, icon, size in uses:
             # A definition or a declaration has types.
             if len(args) <= icon or re.search(r'\bfw89_screen \*|\blv_obj_t \*', args[0]):

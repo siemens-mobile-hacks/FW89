@@ -51,7 +51,7 @@ int main(int argc, char *argv[]) {
 	}
 	assert(calls_read(CALLS_MISSED, e) == CALLS_MAX);
 	assert(e[0].when == 4000 + CALLS_MAX - 1 && e[CALLS_MAX - 1].when == 4000);
-	assert(strlen(e[0].number) == FW89_NUMBER_MAX);
+	assert(strlen(e[0].number) == FW89_PHONE_NUMBER_MAX);
 	assert(!calls_add(CALLS_MISSED, e[CALLS_MAX - 1].number, 5000, 7));
 	assert(calls_read(CALLS_MISSED, e) == CALLS_MAX);
 	assert(e[0].when == 5000 && e[0].times == 2 && e[0].seconds == 7);

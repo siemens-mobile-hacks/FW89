@@ -5,6 +5,7 @@
  * records stay in memory, and the pictures that aren't in the file yet. A thread writes the file
  * anew once no icon was added for a while.
  */
+#include <fw89/system/fs.h>
 #include <errno.h>
 #include <fcntl.h>
 #include <pthread.h>

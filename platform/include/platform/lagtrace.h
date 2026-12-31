@@ -18,12 +18,12 @@
 
 enum lag_step {
 	LAG_KEY,      /* the key press reached the UI thread */
-	LAG_CALL,     /* the app called fw89_media_next(), _prev() or _play_file() */
+	LAG_CALL,     /* the app called fw89_media_skip_to_next_song(), _prev() or _play_file() */
 	LAG_MEDIAD,   /* mediad took the request (auto: audiod's END event) */
 	LAG_NOW_SENT, /* mediad published the NOW event */
 	LAG_REPLY,    /* the app's call returned */
 	LAG_NOW_IN,   /* the UI thread received the NOW event */
-	LAG_SONG,     /* fw89_media_song() returned */
+	LAG_SONG,     /* fw89_media_get_song() returned */
 	LAG_COVER,    /* fw89_media_cover() returned */
 	LAG_UPDATE,   /* the UI changed the screen after the NOW event (rebuilt or in place) */
 	LAG_DRAW,     /* the first area rendered after the update went to the panel */

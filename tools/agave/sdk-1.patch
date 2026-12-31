@@ -1,0 +1,716 @@
+# SPDX-License-Identifier: MIT
+--- a/fw89.json
++++ b/fw89.json
+@@ -11 +11 @@
+-  "sdk": { "min": "0.74" },
++  "sdk": { "min": "1.0" },
+--- a/src/app.c
++++ b/src/app.c
+@@ -61,2 +61,2 @@
+-	fw89_el image;
+-	fw89_timer *fast;
++	fw89_element image;
++	int fast;
+@@ -65 +65 @@
+-	fw89_el stage;
++	fw89_element stage;
+@@ -87,2 +87,2 @@
+-	fw89_screen_style(
+-	        s, FW89_SCREEN_NO_PAD | (u->fullscreen && !u->failed ? FW89_SCREEN_FULLSCREEN : 0));
++	fw89_screen_set_layout(
++	        s, u->fullscreen && !u->failed ? FW89_SCREEN_LAYOUT_FULL_SCREEN : FW89_SCREEN_LAYOUT_NO_PADDING);
+@@ -90,6 +90,6 @@
+-		fw89_title(s, "Page load failed");
+-		fw89_textview(s, p->error);
+-		fw89_softkeys(s, "Options", 0, "Back");
+-		return;
+-	}
+-	fw89_title_data(s, u->loading ? "Agave Browser" : u->caption);
++		fw89_screen_set_title(s, "Page load failed");
++		fw89_screen_set_text_view(s, p->error, FW89_TEXT_VIEW_NORMAL);
++		fw89_screen_set_softkeys(s, "Options", 0, "Back");
++		return;
++	}
++	fw89_screen_set_title(s, u->loading ? "Agave Browser" : u->caption);
+@@ -97 +97 @@
+-		fw89_panel_area(s, &p->w, &p->h);
++		fw89_panel_get_inner_size(s, &p->w, &p->h);
+@@ -99,2 +99,2 @@
+-		fw89_el root = fw89_panel(s, FW89_GAP_0);
+-		int h = p->h - fw89_text_line(FW89_TEXT_CAPTION) - 2 - METER_HEIGHT;
++		fw89_element root = fw89_screen_set_panel(s, FW89_GAP_0);
++		int h = p->h - fw89_text_line_height(FW89_TEXT_CAPTION) - 2 - METER_HEIGHT;
+@@ -102 +102 @@
+-			fw89_el_image(s, root, 0, u->pixels, p->w, h, p->w);
++			fw89_panel_add_image(s, root, 0, u->pixels, p->w, h, p->w);
+@@ -104,2 +104,2 @@
+-			fw89_el box = fw89_el_box(s, root, FW89_EL_FILL | FW89_EL_GROW, FW89_GAP_0);
+-			fw89_el text = fw89_el_text(s, box, FW89_EL_WRAP, FW89_TEXT_BODY, FW89_C_TEXT,
++			fw89_element box = fw89_panel_add_box(s, root, FW89_ELEMENT_FILL | FW89_ELEMENT_GROW, FW89_GAP_0);
++			fw89_element text = fw89_panel_add_text(s, box, FW89_ELEMENT_WRAP, FW89_TEXT_BODY, FW89_COLOR_TEXT,
+@@ -107,4 +107,4 @@
+-			fw89_el_set_lines(s, text, h / fw89_text_line(FW89_TEXT_BODY) - 1);
+-		}
+-		u->stage = fw89_el_text(
+-		        s, root, FW89_EL_CENTER | FW89_EL_COMPACT, FW89_TEXT_CAPTION, FW89_C_TEXT, u->step);
++			fw89_element_set_max_lines(s, text, h / fw89_text_line_height(FW89_TEXT_BODY) - 1);
++		}
++		u->stage = fw89_panel_add_text(
++		        s, root, FW89_ELEMENT_ALIGN_CENTER | FW89_ELEMENT_COMPACT, FW89_TEXT_CAPTION, FW89_COLOR_TEXT, u->step);
+@@ -115,2 +115,2 @@
+-		fw89_screen_style(s, u->fullscreen ? FW89_SCREEN_FULLSCREEN : 0);
+-		fw89_panel_area(s, NULL, &h);
++		fw89_screen_set_layout(s, u->fullscreen ? FW89_SCREEN_LAYOUT_FULL_SCREEN : 0);
++		fw89_panel_get_inner_size(s, NULL, &h);
+@@ -122,5 +122,5 @@
+-			fw89_title_pill(s, percent);
+-		}
+-		fw89_el text = fw89_el_text(s, fw89_panel(s, FW89_GAP_0), FW89_EL_WRAP, FW89_TEXT_CAPTION,
+-		        FW89_C_TEXT2, r->page);
+-		fw89_el_set_lines(s, text, r->rows);
++			fw89_screen_set_title_badge(s, percent);
++		}
++		fw89_element text = fw89_panel_add_text(s, fw89_screen_set_panel(s, FW89_GAP_0), FW89_ELEMENT_WRAP, FW89_TEXT_CAPTION,
++		        FW89_COLOR_TEXT_SECONDARY, r->page);
++		fw89_element_set_max_lines(s, text, r->rows);
+@@ -128 +128 @@
+-		u->image = fw89_el_image(s, fw89_panel(s, FW89_GAP_0), 0, u->pixels, p->w, p->h, p->w);
++		u->image = fw89_panel_add_image(s, fw89_screen_set_panel(s, FW89_GAP_0), 0, u->pixels, p->w, p->h, p->w);
+@@ -130,2 +130,2 @@
+-		fw89_empty(s, FW89_ICON_GLOBE, "Agave Browser", NULL);
+-	fw89_softkeys(s, u->busy ? NULL : "Options", u->busy ? 0 : FW89_ICON_GLOBE,
++		fw89_screen_set_empty_message(s, FW89_ICON_GLOBE, "Agave Browser", NULL);
++	fw89_screen_set_softkeys(s, u->busy ? NULL : "Options", u->busy ? 0 : FW89_ICON_GLOBE,
+@@ -152 +152 @@
+-	u->submitted = cmd == FOCUS || cmd == STEP || cmd == MOVE || u->timing_render ? fw89_ms() : 0;
++	u->submitted = cmd == FOCUS || cmd == STEP || cmd == MOVE || u->timing_render ? fw89_uptime_ms() : 0;
+@@ -158 +158 @@
+-		fw89_title(u->screen, u->caption);
++		fw89_screen_set_title(u->screen, u->caption);
+@@ -161 +161 @@
+-			fw89_el_refresh_area(u->screen, u->image, 0, top, p->w, bottom - top);
++			fw89_element_redraw_image_part(u->screen, u->image, 0, top, p->w, bottom - top);
+@@ -165 +165 @@
+-		        (unsigned)(fw89_ms() - u->submitted), p->focus, p->y, p->x, p->count, p->fit,
++		        (unsigned)(fw89_uptime_ms() - u->submitted), p->focus, p->y, p->x, p->count, p->fit,
+@@ -187,2 +187,2 @@
+-	if ((u->moving || cmd == RENDER || cmd == ACTIVATE) && !u->fast)
+-		u->fast = fw89_timer_start(u->app, u->moving ? 10 : 20, true, quick_poll, u);
++	if ((u->moving || cmd == RENDER || cmd == ACTIVATE) && u->fast <= 0)
++		u->fast = fw89_timer_start_repeating(u->app, u->moving ? 10 : 20, quick_poll, u);
+@@ -256 +256 @@
+-		fw89_el_set_text(u->screen, u->stage, u->step);
++		fw89_element_set_text(u->screen, u->stage, u->step);
+@@ -276 +276 @@
+-				reader_open(&u->reader, p->text, p->w - 2 * fw89_ui_size(FW89_SIZE_PAD));
++				reader_open(&u->reader, p->text, p->w - 2 * fw89_theme_size(FW89_SIZE_SIDE_PADDING));
+@@ -284 +284 @@
+-	if (done && u->fast) {
++	if (done && u->fast > 0) {
+@@ -286 +286 @@
+-		u->fast = NULL;
++		u->fast = 0;
+@@ -290 +290 @@
+-		fw89_toast(p->status, FW89_ICON_GLOBE);
++		fw89_toast_show(p->status, FW89_ICON_GLOBE);
+@@ -297 +297 @@
+-			fw89_title(u->screen, u->caption);
++			fw89_screen_set_title(u->screen, u->caption);
+@@ -299 +299 @@
+-			fw89_el_refresh(u->screen, u->image);
++			fw89_element_redraw_image(u->screen, u->image);
+@@ -308 +308 @@
+-		        u->timing_render ? "render" : "navigation", (unsigned)(fw89_ms() - u->submitted),
++		        u->timing_render ? "render" : "navigation", (unsigned)(fw89_uptime_ms() - u->submitted),
+@@ -315,3 +315,3 @@
+-		        .left = "Save",
+-		        .right = "Cancel",
+-		        .done = confirm_download};
++		        .accept_label = "Save",
++		        .dismiss_label = "Cancel",
++		        .answered = confirm_download};
+@@ -326 +326,2 @@
+-static bool entered(fw89_screen *s, const char *text, const char **why) {
++static bool entered(fw89_screen *s, const char *text, const char **why, void *context) {
++	(void)context;
+@@ -344 +345 @@
+-	struct fw89_editor_def def = {.title = "Address",
++	struct fw89_editor_definition def = {.title = "Address",
+@@ -346,2 +347,2 @@
+-	        .ext = "",
+-	        .max = URL_MAX,
++	        .extension = "",
++	        .max_characters = URL_MAX,
+@@ -354 +355 @@
+-	out->flags = FW89_ROW_DATA;
++	out->label_scrolls = true;
+@@ -357,5 +358,6 @@
+-	fw89_title(s, "Links");
+-	fw89_list(s, state(s)->busy ? 0 : state(s)->p->count, FW89_ROW_SINGLE, row, 0);
+-	fw89_softkeys(s, "Open", FW89_ICON_GLOBE, "Back");
+-}
+-static bool edited(fw89_screen *s, const char *text, const char **why) {
++	fw89_screen_set_title(s, "Links");
++	fw89_screen_set_list(s, state(s)->busy ? 0 : state(s)->p->count, FW89_ROW_SINGLE, row, 0);
++	fw89_screen_set_softkeys(s, "Open", FW89_ICON_GLOBE, "Back");
++}
++static bool edited(fw89_screen *s, const char *text, const char **why, void *context) {
++	(void)context;
+@@ -376,2 +378,2 @@
+-	out->flags = FW89_ROW_DATA;
+-	out->tail = FW89_TAIL_RADIO;
++	out->label_scrolls = true;
++	out->tail = FW89_ROW_TAIL_RADIO;
+@@ -383,3 +385,3 @@
+-	fw89_title(s, "Select");
+-	fw89_list(s, l->choice_count, FW89_ROW_SINGLE, choice_row, l->selected);
+-	fw89_softkeys(s, "Select", FW89_ICON_CHECK, "Back");
++	fw89_screen_set_title(s, "Select");
++	fw89_screen_set_list(s, l->choice_count, FW89_ROW_SINGLE, choice_row, l->selected);
++	fw89_screen_set_softkeys(s, "Select", FW89_ICON_CHECK, "Back");
+@@ -395,2 +397,2 @@
+-static const struct fw89_screen_def choices = {
+-        .id = "select", .build = choice_build, .activate = choose};
++static const struct fw89_screen_definition choices = {
++        .id = "select", .build = choice_build, .row_chosen = choose};
+@@ -413,7 +415,7 @@
+-			fw89_toast("No available choices", FW89_ICON_GLOBE);
+-		return;
+-	}
+-	struct fw89_editor_def def = {
+-	        .title = l->label, .text = l->value, .ext = "", .max = 255, .done = edited};
+-	u->overlay = (l->kind == 3 ? fw89_secret_push(u->app, &def, NULL)
+-	                           : fw89_prose_push(u->app, &def, NULL)) != NULL;
++			fw89_toast_show("No available choices", FW89_ICON_GLOBE);
++		return;
++	}
++	struct fw89_editor_definition def = {
++	        .title = l->label, .text = l->value, .extension = "", .max_characters = 255, .done = edited};
++	def.kind = l->kind == 3 ? FW89_EDITOR_PASSWORD : FW89_EDITOR_PROSE;
++	u->overlay = fw89_editor_push(u->app, &def, NULL) != NULL;
+@@ -427,2 +429,2 @@
+-static const struct fw89_screen_def links = {
+-        .id = "links", .build = links_build, .activate = follow};
++static const struct fw89_screen_definition links = {
++        .id = "links", .build = links_build, .row_chosen = follow};
+@@ -433 +435 @@
+-		fw89_toast("No links", FW89_ICON_GLOBE);
++		fw89_toast_show("No links", FW89_ICON_GLOBE);
+@@ -438 +440,2 @@
+-static bool download_entered(fw89_screen *s, const char *text, const char **why) {
++static bool download_entered(fw89_screen *s, const char *text, const char **why, void *context) {
++	(void)context;
+@@ -485 +488 @@
+-	out->flags = FW89_ROW_DATA;
++	out->label_scrolls = true;
+@@ -489 +492 @@
+-	fw89_title(s, list_names[u->list]);
++	fw89_screen_set_title(s, list_names[u->list]);
+@@ -499,2 +502,2 @@
+-	fw89_list(s, list_count(u), FW89_ROW_SINGLE, library_row, focus);
+-	fw89_softkeys(s, u->list == FILES ? "Save" : "Open", FW89_ICON_GLOBE, "Back");
++	fw89_screen_set_list(s, list_count(u), FW89_ROW_SINGLE, library_row, focus);
++	fw89_screen_set_softkeys(s, u->list == FILES ? "Save" : "Open", FW89_ICON_GLOBE, "Back");
+@@ -514,2 +517,2 @@
+-static const struct fw89_screen_def library_screen = {
+-        .id = "library", .build = library_build, .activate = library_follow};
++static const struct fw89_screen_definition library_screen = {
++        .id = "library", .build = library_build, .row_chosen = library_follow};
+@@ -526 +529 @@
+-		fw89_toast("List is empty", FW89_ICON_GLOBE);
++		fw89_toast_show("List is empty", FW89_ICON_GLOBE);
+@@ -570 +573 @@
+-	        .tone = FW89_TONE_WARN,
++	        .tone = FW89_DIALOG_WARNING,
+@@ -572,3 +575,3 @@
+-	        .left = "Close",
+-	        .right = "Stay",
+-	        .done = confirm_exit};
++	        .accept_label = "Close",
++	        .dismiss_label = "Stay",
++	        .answered = confirm_exit};
+@@ -590 +593 @@
+-			p->h = u->fullscreen ? fw89_ui_size(FW89_SIZE_SCREEN_H) : u->normal_height;
++			p->h = u->fullscreen ? fw89_display_height() : u->normal_height;
+@@ -609 +612 @@
+-			fw89_toast(p->fit ? "Fit width" : "Original layout", FW89_ICON_GLOBE);
++			fw89_toast_show(p->fit ? "Fit width" : "Original layout", FW89_ICON_GLOBE);
+@@ -616 +619 @@
+-			fw89_toast(p->script ? "JavaScript on" : "JavaScript off", FW89_ICON_GLOBE);
++			fw89_toast_show(p->script ? "JavaScript on" : "JavaScript off", FW89_ICON_GLOBE);
+@@ -633 +636 @@
+-				fw89_toast("Open a page first", FW89_ICON_GLOBE);
++				fw89_toast_show("Open a page first", FW89_ICON_GLOBE);
+@@ -648 +651 @@
+-			struct fw89_editor_def def = {.title = "Download URL",
++			struct fw89_editor_definition def = {.title = "Download URL",
+@@ -650,2 +653,2 @@
+-			        .ext = "",
+-			        .max = URL_MAX,
++			        .extension = "",
++			        .max_characters = URL_MAX,
+@@ -658 +661 @@
+-			        .tone = FW89_TONE_WARN,
++			        .tone = FW89_DIALOG_WARNING,
+@@ -661,3 +664,3 @@
+-			        .left = "Clear",
+-			        .right = "Cancel",
+-			        .done = confirm_recent};
++			        .accept_label = "Clear",
++			        .dismiss_label = "Cancel",
++			        .answered = confirm_recent};
+@@ -674 +677 @@
+-			fw89_toast(p->site_data ? "Site data on" : "Site data off", FW89_ICON_GLOBE);
++			fw89_toast_show(p->site_data ? "Site data on" : "Site data off", FW89_ICON_GLOBE);
+@@ -680 +683 @@
+-			        .tone = FW89_TONE_WARN,
++			        .tone = FW89_DIALOG_WARNING,
+@@ -686,3 +689,3 @@
+-			        .left = "Clear",
+-			        .right = "Cancel",
+-			        .done = cookies ? confirm_cookies : confirm_clear};
++			        .accept_label = "Clear",
++			        .dismiss_label = "Cancel",
++			        .answered = cookies ? confirm_cookies : confirm_clear};
+@@ -721,0 +725,2 @@
++static void settings_closed(fw89_screen *s) { settings_option(s, -1); }
++static void menu_closed(fw89_screen *s) { menu_option(s, -1); }
+@@ -787,2 +792,7 @@
+-	fw89_sheet(s, settings ? "Settings" : "Agave Browser", labels, n, 0,
+-	        settings ? settings_option : menu_option);
++	struct fw89_menu_item entries[OPT_COUNT];
++	for (unsigned i = 0; i < n; i++)
++		entries[i] = (struct fw89_menu_item){.id = (int)i, .label = labels[i]};
++	fw89_options_menu_show(s, &(struct fw89_options_menu){
++	        .title = settings ? "Settings" : "Agave Browser", .items = entries, .item_count = n,
++	        .chosen = settings ? settings_option : menu_option,
++	        .closed = settings ? settings_closed : menu_closed});
+@@ -797,2 +807,2 @@
+-	if (((u->ticking && k->type == FW89_KEY_PRESS) || u->moving) && r != FW89_ROLE_END &&
+-	        r != FW89_ROLE_APP_SWITCHER) {
++	if (((u->ticking && k->type == FW89_KEY_PRESS) || u->moving) && r != FW89_KEY_ROLE_END &&
++	        r != FW89_KEY_ROLE_APP_SWITCHER) {
+@@ -802,2 +812,2 @@
+-			if (u->ticking && !u->fast)
+-				u->fast = fw89_timer_start(u->app, 10, true, quick_poll, u);
++			if (u->ticking && u->fast <= 0)
++				u->fast = fw89_timer_start_repeating(u->app, 10, quick_poll, u);
+@@ -808 +818 @@
+-		if (r == FW89_ROLE_SOFT_RIGHT)
++		if (r == FW89_KEY_ROLE_SOFT_RIGHT)
+@@ -810,3 +820,3 @@
+-		return r != FW89_ROLE_END && r != FW89_ROLE_APP_SWITCHER;
+-	}
+-	if (k->type == FW89_KEY_PRESS && r == FW89_ROLE_SOFT_LEFT) {
++		return r != FW89_KEY_ROLE_END && r != FW89_KEY_ROLE_APP_SWITCHER;
++	}
++	if (k->type == FW89_KEY_PRESS && r == FW89_KEY_ROLE_SOFT_LEFT) {
+@@ -817 +827 @@
+-		if (k->type == FW89_KEY_PRESS && r == FW89_ROLE_SOFT_RIGHT) {
++		if (k->type == FW89_KEY_PRESS && r == FW89_KEY_ROLE_SOFT_RIGHT) {
+@@ -826 +836 @@
+-		if (k->type == FW89_KEY_PRESS && r == FW89_ROLE_CENTER && !p->failed_post) {
++		if (k->type == FW89_KEY_PRESS && r == FW89_KEY_ROLE_CENTER && !p->failed_post) {
+@@ -857 +867 @@
+-		if (r == FW89_ROLE_SOFT_RIGHT) {
++		if (r == FW89_KEY_ROLE_SOFT_RIGHT) {
+@@ -867 +877 @@
+-		if (r == FW89_ROLE_CENTER) {
++		if (r == FW89_KEY_ROLE_CENTER) {
+@@ -891,2 +901,2 @@
+-		bool up = r == FW89_ROLE_UP || r == FW89_ROLE_LEFT || d == 2 || d == 3;
+-		bool down = r == FW89_ROLE_DOWN || r == FW89_ROLE_RIGHT || d == 8;
++		bool up = r == FW89_KEY_ROLE_UP || r == FW89_KEY_ROLE_LEFT || d == 2 || d == 3;
++		bool down = r == FW89_KEY_ROLE_DOWN || r == FW89_KEY_ROLE_RIGHT || d == 8;
+@@ -895 +905 @@
+-		bool page = r != FW89_ROLE_UP && r != FW89_ROLE_DOWN;
++		bool page = r != FW89_KEY_ROLE_UP && r != FW89_KEY_ROLE_DOWN;
+@@ -900,2 +910,2 @@
+-	if (p->fit && (r == FW89_ROLE_LEFT || r == FW89_ROLE_RIGHT)) {
+-		submit(u, MOVE, 0, r == FW89_ROLE_LEFT ? -p->h : p->h);
++	if (p->fit && (r == FW89_KEY_ROLE_LEFT || r == FW89_KEY_ROLE_RIGHT)) {
++		submit(u, MOVE, 0, r == FW89_KEY_ROLE_LEFT ? -p->h : p->h);
+@@ -908,3 +918,3 @@
+-	int x = r == FW89_ROLE_LEFT ? -48 : r == FW89_ROLE_RIGHT ? 48 : 0;
+-	int y = r == FW89_ROLE_UP     ? -36
+-	        : r == FW89_ROLE_DOWN ? 36
++	int x = r == FW89_KEY_ROLE_LEFT ? -48 : r == FW89_KEY_ROLE_RIGHT ? 48 : 0;
++	int y = r == FW89_KEY_ROLE_UP     ? -36
++	        : r == FW89_KEY_ROLE_DOWN ? 36
+@@ -915 +925 @@
+-		submit(u, r == FW89_ROLE_UP || r == FW89_ROLE_DOWN ? STEP : MOVE, x, y);
++		submit(u, r == FW89_KEY_ROLE_UP || r == FW89_KEY_ROLE_DOWN ? STEP : MOVE, x, y);
+@@ -920 +930 @@
+-static const struct fw89_screen_def screen = {.id = "page", .key = key, .build = build};
++static const struct fw89_screen_definition screen = {.id = "page", .key = key, .build = build};
+@@ -942,3 +952,3 @@
+-		p->w = fw89_ui_size(FW89_SIZE_SCREEN_W);
+-		p->h = fw89_ui_size(FW89_SIZE_SCREEN_H) - fw89_ui_size(FW89_SIZE_HEADER) -
+-		       fw89_ui_size(FW89_SIZE_STATUS_BAR) - fw89_ui_size(FW89_SIZE_SOFTKEY_BAR);
++		p->w = fw89_display_width();
++		p->h = fw89_display_height() - fw89_theme_size(FW89_SIZE_TITLE_HEIGHT) -
++		       fw89_theme_size(FW89_SIZE_STATUS_BAR_HEIGHT) - fw89_theme_size(FW89_SIZE_SOFTKEY_BAR_HEIGHT);
+@@ -948 +958 @@
+-	size_t n = p->w * fw89_ui_size(FW89_SIZE_SCREEN_H);
++	size_t n = p->w * fw89_display_height();
+@@ -951 +961 @@
+-	if (!u->pixels || !p->back || !fw89_timer_start(app, 100, true, regular_poll, u) ||
++	if (!u->pixels || !p->back || fw89_timer_start_repeating(app, 100, regular_poll, u) < 0 ||
+@@ -986 +996 @@
+-const struct fw89_app_def agave_app = {.id = "agave",
++const struct fw89_app_definition agave_app = {.id = "agave",
+@@ -994 +1004 @@
+-FW89_UI_APP("agave", FW89_APP_VERSION, agave_app);
++FW89_APP("agave", FW89_APP_VERSION, agave_app);
+--- a/src/downloads.c
++++ b/src/downloads.c
+@@ -12 +12 @@
+-static const struct fw89_screen_def detail_screen;
++static const struct fw89_screen_definition detail_screen;
+@@ -59 +59 @@
+-			fw89_toast("Download saved", FW89_ICON_FOLDER_OPEN);
++			fw89_toast_show("Download saved", FW89_ICON_FOLDER_OPEN);
+@@ -93 +93 @@
+-			fw89_toast("Download failed", FW89_ICON_WARNING);
++			fw89_toast_show("Download failed", FW89_ICON_WARNING);
+@@ -120 +120 @@
+-	struct downloads *d = fw89_screen_ctx(s);
++	struct downloads *d = fw89_screen_data(s);
+@@ -123 +123 @@
+-	out->flags = FW89_ROW_DATA;
++	out->label_scrolls = true;
+@@ -126,2 +126,2 @@
+-		out->usage = percent(j) * 10;
+-		out->sub = j->summary;
++		out->usage_per_mille = percent(j) * 10;
++		out->second_line = j->summary;
+@@ -129 +129 @@
+-		out->sub = states[j->state];
++		out->second_line = states[j->state];
+@@ -132,2 +132,2 @@
+-	struct downloads *d = fw89_screen_ctx(s);
+-	fw89_title(s, "Downloads");
++	struct downloads *d = fw89_screen_data(s);
++	fw89_screen_set_title(s, "Downloads");
+@@ -135 +135 @@
+-		fw89_list(s, d->count, FW89_ROW_DOUBLE, row, 0);
++		fw89_screen_set_list(s, d->count, FW89_ROW_DOUBLE, row, 0);
+@@ -137,2 +137,2 @@
+-		fw89_empty(s, FW89_ICON_FOLDER_OPEN, "No downloads", "Press 1 on a page");
+-	fw89_softkeys(s, d->count ? "Open" : NULL, 0, "Back");
++		fw89_screen_set_empty_message(s, FW89_ICON_FOLDER_OPEN, "No downloads", "Press 1 on a page");
++	fw89_screen_set_softkeys(s, d->count ? "Open" : NULL, 0, "Back");
+@@ -141 +141 @@
+-	struct downloads *d = fw89_screen_ctx(s);
++	struct downloads *d = fw89_screen_data(s);
+@@ -146 +146 @@
+-	struct downloads *d = fw89_screen_ctx(s);
++	struct downloads *d = fw89_screen_data(s);
+@@ -149,2 +149,2 @@
+-static const struct fw89_screen_def list_screen = {
+-        .id = "downloads", .build = list_build, .activate = list_open, .destroy = list_destroy};
++static const struct fw89_screen_definition list_screen = {
++        .id = "downloads", .build = list_build, .row_chosen = list_open, .destroy = list_destroy};
+@@ -156 +156 @@
+-	struct downloads *d = fw89_screen_ctx(s);
++	struct downloads *d = fw89_screen_data(s);
+@@ -182 +182 @@
+-	        (key->role != FW89_ROLE_SOFT_LEFT && key->role != FW89_ROLE_CENTER))
++	        (key->role != FW89_KEY_ROLE_SOFT_LEFT && key->role != FW89_KEY_ROLE_CENTER))
+@@ -184 +184 @@
+-	struct downloads *d = fw89_screen_ctx(s);
++	struct downloads *d = fw89_screen_data(s);
+@@ -197 +197,3 @@
+-	fw89_sheet(s, "Download", items, 2, 0, action);
++	struct fw89_menu_item entries[2] = {{.label = items[0]}, {.id = 1, .label = items[1]}};
++	fw89_options_menu_show(s, &(struct fw89_options_menu){.title = "Download", .items = entries,
++	        .item_count = 2, .chosen = action});
+@@ -201 +203 @@
+-	struct downloads *d = fw89_screen_ctx(s);
++	struct downloads *d = fw89_screen_data(s);
+@@ -222 +224 @@
+-	fw89_softkeys(s, d->done ? "Done" : "Options", 0, d->list || d->done ? "Back" : "Hide");
++	fw89_screen_set_softkeys(s, d->done ? "Done" : "Options", 0, d->list || d->done ? "Back" : "Hide");
+@@ -234 +236 @@
+-	uint32_t elapsed = fw89_ms() - j->started;
++	uint32_t elapsed = fw89_uptime_ms() - j->started;
+@@ -262,3 +264,3 @@
+-	fw89_el_set_text(s, d->file, name(j));
+-	fw89_el_set_text(s, d->phase, label);
+-	fw89_el_set_hidden(s, d->bar.id, (!active && !p->total) || j->state == CANCELLED);
++	fw89_element_set_text(s, d->file, name(j));
++	fw89_element_set_text(s, d->phase, label);
++	fw89_element_set_hidden(s, d->bar.id, (!active && !p->total) || j->state == CANCELLED);
+@@ -267,3 +269,3 @@
+-	fw89_el_set_text(s, d->amount, j->state == CANCELLED ? "" : amount);
+-	fw89_el_set_text(s, d->rate, speed);
+-	fw89_el_set_text(s, d->eta, active ? eta : j->file.folder);
++	fw89_element_set_text(s, d->amount, j->state == CANCELLED ? "" : amount);
++	fw89_element_set_text(s, d->rate, speed);
++	fw89_element_set_text(s, d->eta, active ? eta : j->file.folder);
+@@ -272,6 +274,6 @@
+-	struct downloads *u = fw89_screen_ctx(s);
+-	fw89_screen_style(s, FW89_SCREEN_NO_PAD);
+-	fw89_title(s, "Download");
+-	bool large = fw89_ui_size(FW89_SIZE_SCREEN_H) >= 300;
+-	fw89_panel(s, FW89_GAP_0);
+-	fw89_el box = fw89_el_box(s, FW89_EL_ROOT, FW89_EL_GROW | FW89_EL_FILL | FW89_EL_CENTER,
++	struct downloads *u = fw89_screen_data(s);
++	fw89_screen_set_layout(s, FW89_SCREEN_LAYOUT_NO_PADDING);
++	fw89_screen_set_title(s, "Download");
++	bool large = fw89_display_height() >= 300;
++	fw89_screen_set_panel(s, FW89_GAP_0);
++	fw89_element box = fw89_panel_add_box(s, FW89_ELEMENT_ROOT, FW89_ELEMENT_GROW | FW89_ELEMENT_FILL | FW89_ELEMENT_ALIGN_CENTER,
+@@ -280,10 +282,10 @@
+-		fw89_el_icon(s, box, 0, FW89_ICON_FOLDER_OPEN, FW89_ICONSIZE_HERO, FW89_C_ACCENT);
+-	u->file = fw89_el_text(
+-	        s, box, FW89_EL_CENTER | FW89_EL_DATA, FW89_TEXT_BODY_STRONG, FW89_C_TEXT, "Downloads");
+-	u->phase = fw89_el_text(s, box, FW89_EL_CENTER, large ? FW89_TEXT_TITLE : FW89_TEXT_BODY_STRONG,
+-	        FW89_C_ACCENT, "");
+-	u->amount = fw89_el_text(s, box, FW89_EL_CENTER, FW89_TEXT_CAPTION, FW89_C_TEXT, "");
+-	u->rate = fw89_el_text(
+-	        s, box, FW89_EL_CENTER | FW89_EL_DATA, FW89_TEXT_CAPTION, FW89_C_TEXT2, "");
+-	u->eta = fw89_el_text(
+-	        s, box, FW89_EL_CENTER | FW89_EL_DATA, FW89_TEXT_CAPTION, FW89_C_TEXT2, "");
++		fw89_panel_add_icon(s, box, 0, FW89_ICON_FOLDER_OPEN, FW89_ICON_SIZE_LARGE, FW89_COLOR_ACCENT);
++	u->file = fw89_panel_add_text(
++	        s, box, FW89_ELEMENT_ALIGN_CENTER | FW89_ELEMENT_SCROLLS, FW89_TEXT_BODY_STRONG, FW89_COLOR_TEXT, "Downloads");
++	u->phase = fw89_panel_add_text(s, box, FW89_ELEMENT_ALIGN_CENTER, large ? FW89_TEXT_TITLE : FW89_TEXT_BODY_STRONG,
++	        FW89_COLOR_ACCENT, "");
++	u->amount = fw89_panel_add_text(s, box, FW89_ELEMENT_ALIGN_CENTER, FW89_TEXT_CAPTION, FW89_COLOR_TEXT, "");
++	u->rate = fw89_panel_add_text(
++	        s, box, FW89_ELEMENT_ALIGN_CENTER | FW89_ELEMENT_SCROLLS, FW89_TEXT_CAPTION, FW89_COLOR_TEXT_SECONDARY, "");
++	u->eta = fw89_panel_add_text(
++	        s, box, FW89_ELEMENT_ALIGN_CENTER | FW89_ELEMENT_SCROLLS, FW89_TEXT_CAPTION, FW89_COLOR_TEXT_SECONDARY, "");
+@@ -294 +296 @@
+-static const struct fw89_screen_def detail_screen = {
++static const struct fw89_screen_definition detail_screen = {
+@@ -304 +306 @@
+-			fw89_toast("Queue full", FW89_ICON_WARNING);
++			fw89_toast_show("Queue full", FW89_ICON_WARNING);
+@@ -327 +329 @@
+-		fw89_toast("Invalid address", FW89_ICON_WARNING);
++		fw89_toast_show("Invalid address", FW89_ICON_WARNING);
+@@ -340,8 +342,8 @@
+-		struct fw89_folder_pick picker = {.title = "Save to",
+-		        .select = "Save",
+-		        .reset = "Downloads",
+-		        .reset_sub = "Phone memory",
+-		        .new_folder = true,
+-		        .done = chosen};
+-		if (!fw89_folder_pick(d->app, &picker, d))
+-			fw89_toast("Out of memory", FW89_ICON_WARNING);
++		struct fw89_folder_picker picker = {.title = "Save to",
++		        .choose_label = "Save",
++		        .default_label = "Downloads",
++		        .default_subtitle = "Phone memory",
++		        .can_create_folder = true,
++		        .chosen = chosen};
++		if (!fw89_folder_picker_push(d->app, &picker, d))
++			fw89_toast_show("Out of memory", FW89_ICON_WARNING);
+@@ -359 +361 @@
+-			j->started = fw89_ms();
++			j->started = fw89_uptime_ms();
+@@ -377,2 +379,2 @@
+-		fw89_list_refresh(d->list);
+-}
++		fw89_list_refresh_visible_rows(d->list);
++}
+--- a/src/downloads.h
++++ b/src/downloads.h
+@@ -39 +39 @@
+-	fw89_el file, phase, amount, rate, eta;
++	fw89_element file, phase, amount, rate, eta;
+--- a/src/fetch.c
++++ b/src/fetch.c
+@@ -39 +39 @@
+-	uint32_t received; /* fw89_tls_received() when last looked at */
++	uint32_t received; /* fw89_tls_received_bytes() when last looked at */
+@@ -189 +189 @@
+-	uint32_t n = fw89_tls_received(f->tls);
++	uint32_t n = fw89_tls_received_bytes(f->tls);
+@@ -256 +256 @@
+-		ret = fw89_tls_open(f->tls, fd);
++		ret = fw89_tls_handshake(f->tls, fd);
+@@ -270 +270 @@
+-	enum fw89_tls_error error = f->tls ? fw89_tls_error(f->tls) : FW89_TLS_OK;
++	enum fw89_tls_error error = f->tls ? fw89_tls_get_error(f->tls) : FW89_TLS_ERROR_NONE;
+@@ -273,3 +273,3 @@
+-	if (error != FW89_TLS_OK && error != FW89_TLS_ERR_IO) {
+-		res->tls_error = (uint8_t)fw89_tls_error(f->tls);
+-		fw89_tls_error_text(f->tls, res->tls_text, sizeof(res->tls_text));
++	if (error != FW89_TLS_ERROR_NONE && error != FW89_TLS_ERROR_SOCKET) {
++		res->tls_error = (uint8_t)fw89_tls_get_error(f->tls);
++		fw89_tls_get_error_text(f->tls, res->tls_text, sizeof(res->tls_text));
+@@ -534 +534 @@
+-				err = fw89_fs_write(file->out.file, buf + pos, n);
++				err = fw89_file_update_write(file->out.file, buf + pos, n);
+@@ -629 +629 @@
+-		f->tls = fw89_tls_new(f->url.host);
++		fw89_tls_create(f->url.host, &f->tls);
+@@ -793 +793 @@
+-				        f->tls ? (unsigned)fw89_tls_received(f->tls) : 0);
++				        f->tls ? (unsigned)fw89_tls_received_bytes(f->tls) : 0);
+@@ -834 +834 @@
+-			                   : fw89_fs_write(file->out.file, res->body + off,
++			                   : fw89_file_update_write(file->out.file, res->body + off,
+@@ -846 +846 @@
+-		fw89_tls_close(f->tls);
++		fw89_tls_destroy(f->tls);
+--- a/src/fetch.h
++++ b/src/fetch.h
+@@ -67 +67 @@
+-	char tls_text[96]; /* the same in English, for the log (fw89_tls_error_text) */
++	char tls_text[96]; /* the same in English, for the log (fw89_tls_get_error_text) */
+--- a/src/library.c
++++ b/src/library.c
+@@ -13 +13 @@
+-	if (fw89_fs_app_path("agave", name, path, sizeof(path)))
++	if (fw89_app_get_file_path("agave", name, path, sizeof(path)))
+@@ -15 +15 @@
+-	int fd = fw89_fs_open(path, NULL, NULL);
++	int fd = fw89_file_open_read(path);
+@@ -72 +72 @@
+-	int err = fw89_fs_app_path("agave", name, path, sizeof(path));
++	int err = fw89_app_get_file_path("agave", name, path, sizeof(path));
+@@ -85 +85 @@
+-			err = fw89_fs_replace(path, data, size);
++			err = fw89_file_replace(path, data, size);
+@@ -160 +160 @@
+-		out->file = fw89_fs_begin(out->path);
++		fw89_file_update_begin(out->path, &out->file);
+@@ -169 +169 @@
+-		fw89_fs_abort(out->file);
++		fw89_file_update_cancel(out->file);
+@@ -171 +171 @@
+-		error = fw89_fs_commit(out->file);
++		error = fw89_file_update_commit(out->file);
+--- a/src/meter.c
++++ b/src/meter.c
+@@ -6 +6 @@
+-	fw89_panel_area(s, &m->width, &h);
++	fw89_panel_get_inner_size(s, &m->width, &h);
+@@ -10,2 +10,2 @@
+-	m->id = fw89_el_image(
+-	        s, FW89_EL_ROOT, FW89_EL_CENTER, m->pixels, m->width, METER_HEIGHT, m->width);
++	m->id = fw89_panel_add_image(
++	        s, FW89_ELEMENT_ROOT, FW89_ELEMENT_ALIGN_CENTER, m->pixels, m->width, METER_HEIGHT, m->width);
+@@ -19 +19 @@
+-		int phase = fw89_ms() / 100 % 24;
++		int phase = fw89_uptime_ms() / 100 % 24;
+@@ -28 +28 @@
+-	uint16_t fill = fw89_rgb565(FW89_C_ACCENT), track = fw89_rgb565(FW89_C_LINE);
++	uint16_t fill = fw89_theme_color(FW89_COLOR_ACCENT), track = fw89_theme_color(FW89_COLOR_DIVIDER);
+@@ -32 +32 @@
+-	fw89_el_refresh(s, m->id);
++	fw89_element_redraw_image(s, m->id);
+--- a/src/meter.h
++++ b/src/meter.h
+@@ -6 +6 @@
+-	fw89_el id;
++	fw89_element id;
+--- a/src/page.c
++++ b/src/page.c
+@@ -229 +229 @@
+-static bool image_progress(void *context, unsigned permille) {
++static bool image_progress(unsigned permille, void *context) {
+@@ -233 +233 @@
+-static int open_picture(const char *bytes, size_t len, const struct fw89_picture_opts *opts,
++static int open_picture(const char *bytes, size_t len, const struct fw89_picture_options *opts,
+@@ -237 +237 @@
+-		err = fw89_picture_open_mem(bytes, len, opts, out);
++		err = fw89_picture_open_from_memory(bytes, len, opts, out);
+@@ -307,3 +307,3 @@
+-		struct fw89_picture_opts opts = {.max_w = active->w < 240 ? active->w - 8 : 232,
+-		        .max_h = active->h,
+-		        .bg = 0xffffff,
++		struct fw89_picture_options opts = {.max_width = active->w < 240 ? active->w - 8 : 232,
++		        .max_height = active->h,
++		        .background_rgb = 0xffffff,
+@@ -313,2 +313,2 @@
+-		if (!decoded->w || !decoded->h || decoded->w > (unsigned)active->w ||
+-		        decoded->h > (unsigned)active->h) {
++		if (!decoded->width || !decoded->height || decoded->width > (unsigned)active->w ||
++		        decoded->height > (unsigned)active->h) {
+@@ -318,4 +318,4 @@
+-		*w = decoded->w;
+-		*h = decoded->h;
+-		src = decoded->px;
+-		size_t size = decoded->w * decoded->h * 2;
++		*w = decoded->width;
++		*h = decoded->height;
++		src = decoded->pixels;
++		size_t size = decoded->width * decoded->height * 2;
+@@ -564,2 +564,2 @@
+-	struct fw89_picture_opts opts = {
+-	        .max_w = p->w, .max_h = p->h, .bg = 0xffffff, .progress = image_progress};
++	struct fw89_picture_options opts = {
++	        .max_width = p->w, .max_height = p->h, .background_rgb = 0xffffff, .progress = image_progress};
+@@ -568 +568 @@
+-	if (pic->w > (unsigned)p->w || pic->h > (unsigned)p->h) {
++	if (pic->width > (unsigned)p->w || pic->height > (unsigned)p->h) {
+@@ -573,3 +573,3 @@
+-	int x = (p->w - pic->w) / 2, y = (p->h - pic->h) / 2;
+-	for (unsigned i = 0; i < pic->h; i++)
+-		memcpy(p->back + (i + y) * p->w + x, pic->px + i * pic->w, 2 * pic->w);
++	int x = (p->w - pic->width) / 2, y = (p->h - pic->height) / 2;
++	for (unsigned i = 0; i < pic->height; i++)
++		memcpy(p->back + (i + y) * p->w + x, pic->pixels + i * pic->width, 2 * pic->width);
+@@ -581 +581 @@
+-	printf("agave: picture %ux%u %s\n", (unsigned)pic->w, (unsigned)pic->h, p->extension);
++	printf("agave: picture %ux%u %s\n", (unsigned)pic->width, (unsigned)pic->height, p->extension);
+@@ -588 +588 @@
+-	int fd = fw89_fs_open(path, NULL, NULL);
++	int fd = fw89_file_open_read(path);
+@@ -615 +615 @@
+-		err = fw89_fs_write(out.file, p->html + off, p->len - off < 4096 ? p->len - off : 4096);
++		err = fw89_file_update_write(out.file, p->html + off, p->len - off < 4096 ? p->len - off : 4096);
+--- a/src/phone_font.h
++++ b/src/phone_font.h
+@@ -9 +9 @@
+-	bool small = fw89_text_line(FW89_TEXT_BODY) <= 16;
++	bool small = fw89_text_line_height(FW89_TEXT_BODY) <= 16;
+@@ -32,2 +32,2 @@
+-		if (!fw89_text_glyph(style, c, &e.g) && !fw89_text_glyph(style, 0xfffd, &e.g))
+-			fw89_text_glyph(style, '?', &e.g);
++		if (!fw89_text_get_glyph(style, c, &e.g) && !fw89_text_get_glyph(style, 0xfffd, &e.g))
++			fw89_text_get_glyph(style, '?', &e.g);
+@@ -43,2 +43,2 @@
+-		metrics[1] = g.line;
+-		metrics[2] = g.h;
++		metrics[1] = g.line_height;
++		metrics[2] = g.height;
+@@ -69 +69 @@
+-	if (!g.w || !g.h)
++	if (!g.width || !g.height)
+@@ -86,2 +86,2 @@
+-	if (ox + g.w < right) right = ox + g.w;
+-	if (oy + g.h < bottom) bottom = oy + g.h;
++	if (ox + g.width < right) right = ox + g.width;
++	if (oy + g.height < bottom) bottom = oy + g.height;
+@@ -95 +95 @@
+-		unsigned i = (row - oy) * g.w + left - ox;
++		unsigned i = (row - oy) * g.width + left - ox;
+@@ -97 +97 @@
+-			unsigned coverage = g.bpp == 1 ? ((g.pixels[i / 8] >> (7 - i % 8)) & 1) * 255
++			unsigned coverage = g.bits_per_pixel == 1 ? ((g.pixels[i / 8] >> (7 - i % 8)) & 1) * 255
+--- a/src/reader.c
++++ b/src/reader.c
+@@ -28 +28 @@
+-			advance = fw89_text_width(FW89_TEXT_CAPTION, text + i, end - i);
++			advance = fw89_text_part_width(FW89_TEXT_CAPTION, text + i, end - i);
+@@ -55 +55 @@
+-	size_t rows = height / fw89_text_line(FW89_TEXT_CAPTION);
++	size_t rows = height / fw89_text_line_height(FW89_TEXT_CAPTION);
+--- a/src/sites.c
++++ b/src/sites.c
+@@ -48,2 +48,2 @@
+-	if (!fw89_fs_app_path("agave", "sites", path, sizeof(path))) {
+-		int fd = fw89_fs_open(path, NULL, NULL);
++	if (!fw89_app_get_file_path("agave", "sites", path, sizeof(path))) {
++		int fd = fw89_file_open_read(path);
+@@ -74,2 +74,2 @@
+-	if (!fw89_fs_app_path("agave", "sites", path, sizeof(path)) &&
+-	        !fw89_fs_replace(path, &state->disk, sizeof(state->disk)))
++	if (!fw89_app_get_file_path("agave", "sites", path, sizeof(path)) &&
++	        !fw89_file_replace(path, &state->disk, sizeof(state->disk)))

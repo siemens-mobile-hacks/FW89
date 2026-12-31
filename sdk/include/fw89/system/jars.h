@@ -12,7 +12,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
-#include <fw89/java.h>
+#include <fw89/system/java.h>
 
 #define JARS_MAX      512 /* on the phone, and as many on the card */
 #define JAR_TITLE_MAX 96
@@ -91,7 +91,7 @@ int jar_suite(const char *path, const char *jad, struct jar_info *out);
  * The list of them. It is in a file for the phone and one for the card (FW89_VAR_CACHE), so it is
  * complete as soon as someone asks. A thread compares it with the folders: at the start, when a
  * card comes, when files changed (<path/changed.h>, jars_changed()) and when Apps opens. It reads
- * the .jad of a new or changed jar only, and announces another list with FW89_EV_JAVA.
+ * the .jad of a new or changed jar only, and announces another list with FW89_EVENT_LAUNCHABLES.
  */
 struct jars_part;
 struct jars {

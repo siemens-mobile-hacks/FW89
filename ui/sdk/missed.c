@@ -1,4 +1,8 @@
 /* SPDX-License-Identifier: MIT */
+#include <fw89/system/clock.h>
+#include <fw89/system/app.h>
+#include <fw89/system/fs.h>
+#include <fw89/clock.h>
 #include <errno.h>
 #include <fcntl.h>
 #include <stddef.h>
@@ -22,7 +26,7 @@
 struct missed_file {
 	uint32_t magic, check;
 	uint32_t calls, called; /* how many, and when the last one was */
-	char number[FW89_NUMBER_MAX + 1];
+	char number[FW89_PHONE_NUMBER_MAX + 1];
 	uint32_t more; /* items that had no room */
 	uint32_t count;
 	struct missed_item items[ITEMS_MAX];
@@ -64,7 +68,7 @@ static bool complete(const char *path, void *ctx) {
 }
 
 static int path_of(char path[128]) {
-	return fw89_fs_app_path("missed", "unseen", path, 128);
+	return fw89_app_get_file_path("missed", "unseen", path, 128);
 }
 
 static bool empty(void) {
@@ -87,7 +91,7 @@ static void load(void) {
 		f = malloc(sizeof(*f));
 	if (!f)
 		return;
-	int fd = path_of(path) ? -1 : fw89_fs_open(path, complete, f);
+	int fd = path_of(path) ? -1 : fw89_file_open_legacy(path, complete, f);
 	if (fd < 0 || !read_file(fd, f))
 		memset(f, 0, sizeof(*f));
 	drop_empty();
@@ -114,7 +118,7 @@ void ui_missed_save(void) {
 	d->check = check(d);
 	int err = path_of(path);
 	if (!err)
-		err = fw89_fs_replace(path, d, SIZE(d->count));
+		err = fw89_file_replace(path, d, SIZE(d->count));
 	if (err)
 		printf("ui: what was missed isn't saved: %d\n", err);
 	drop_empty();
@@ -150,7 +154,7 @@ static void calls_show(void) {
 }
 
 static bool have_calls(void) {
-	const struct fw89_app_def *def;
+	const struct fw89_app_definition *def;
 	for (unsigned i = 0; (def = fw89_app_at(i)); i++)
 		if (!strcmp(def->id, "calls"))
 			return true;
@@ -161,8 +165,8 @@ static bool have_calls(void) {
 static void show_calls(void) {
 	char name[97] = "", when[64], count[64] = "", text[320];
 	if (!UI_SHELL_ONLY && f->number[0])
-		fw89_contact_find(f->number, name, sizeof(name), NULL);
-	fw89_format_when(when, sizeof(when), f->called, true);
+		fw89_contact_find_by_number(f->number, NULL, name, sizeof(name));
+	fw89_format_message_time(f->called, when, sizeof(when));
 	char *clock = strrchr(when, ',');
 	if (clock)
 		*clock = '\0', clock += 2;
@@ -189,8 +193,8 @@ static void show_item(void) {
 	if (it->kind == MISSED_ALARM) {
 		char today[64];
 		/* On the day itself the short form is the time, later on a date without it. */
-		fw89_format_when(today, sizeof(today), it->at, false);
-		fw89_format_when(when, sizeof(when), it->at, true);
+		fw89_format_date_time_short(it->at, today, sizeof(today));
+		fw89_format_message_time(it->at, when, sizeof(when));
 		snprintf(text, sizeof(text), "%s%s%s", strchr(today, ':') ? today : when,
 		        it->text[0] ? "  " : "", it->text);
 	} else {

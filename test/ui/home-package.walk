@@ -1,0 +1,37 @@
+# SPDX-License-Identifier: MIT
+# A real launcher with a simulated store. Reject an unmarked package and a failed create first.
+cfg noanim=1 hold=1 clock=14:41 date=2026-12-06 lang=en theme=dark
+ui messages try-home
+ui messages preview-home
+expect sample_launcher/home
+key end
+expect home
+ui messages select-home
+expect sample_launcher/home
+key hash:long
+expect home+toast
+key up
+expect home+lock
+key hash:long
+expect sample_launcher/home+toast
+key right
+key left
+key up
+expect sample_launcher/search
+key 2
+key star
+key end
+expect sample_launcher/home
+key star
+expect menu
+key soft_right
+expect sample_launcher/home
+key end
+expect home+sheet
+key soft_right
+expect sample_launcher/home
+key end
+key up
+key center
+expect home
+ui messages restore-home

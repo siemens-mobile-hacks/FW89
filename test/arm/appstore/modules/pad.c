@@ -4,7 +4,7 @@
 
 #include <fw89/package.h>
 
-FW89_CONSOLE(NAME, "1.0");
+FW89_CONSOLE_PROGRAM(NAME, "1.0");
 
 static const char pad[PAD] = {NAME[0]};
 static int runs = 3;

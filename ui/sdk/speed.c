@@ -3,6 +3,7 @@
  * The speed dial keys, a file each (doc/ui/README.md, "Speed dial"). A number is in the first
  * format, struct entry, so that older firmware still reads it; anything else is a target file.
  */
+#include <fw89/system/fs.h>
 #include <errno.h>
 #include <fcntl.h>
 #include <string.h>
@@ -13,7 +14,7 @@
 #include "target_file.h"
 
 struct entry {
-	char number[FW89_NUMBER_MAX + 1];
+	char number[FW89_PHONE_NUMBER_MAX + 1];
 	uint8_t check;
 };
 
@@ -28,13 +29,13 @@ static bool valid(const char *number) {
 	if (*number == '+')
 		number++;
 	size_t n = strspn(number, "0123456789");
-	return n && n == fw89_number_dialled(number) && !number[n + strspn(number + n, "0123456789*#pw")];
+	return n && n == fw89_phone_number_dialed_length(number) && !number[n + strspn(number + n, "0123456789*#pw")];
 }
 
 static bool read_entry(int fd, struct entry *e) {
 	char extra;
 	bool ok = read(fd, e, sizeof(*e)) == sizeof(*e) && read(fd, &extra, 1) == 0;
-	return ok && !e->number[FW89_NUMBER_MAX] && e->check == check(e) &&
+	return ok && !e->number[FW89_PHONE_NUMBER_MAX] && e->check == check(e) &&
 	       (!e->number[0] || valid(e->number));
 }
 
@@ -42,7 +43,7 @@ static int path(unsigned key, char file[128]) {
 	if (!key || key > 9)
 		return -EINVAL;
 	char name[] = {(char)('0' + key), 0};
-	return fw89_fs_app_path("speeddial", name, file, 128);
+	return fw89_app_get_file_path("speeddial", name, file, 128);
 }
 
 static bool is_target_file(int fd) {
@@ -72,7 +73,7 @@ int speed_read(unsigned key, struct fw89_target *t) {
 	if (rc)
 		return rc;
 	struct entry e;
-	int fd = fw89_fs_open(file, complete, &e);
+	int fd = fw89_file_open_legacy(file, complete, &e);
 	if (fd < 0)
 		return fd == -ENOENT ? 0 : fd;
 	bool target = is_target_file(fd);
@@ -102,12 +103,12 @@ int speed_write(unsigned key, const struct fw89_target *t) {
 	}
 	struct entry e = {0};
 	if (number) {
-		if (strlen(number) > FW89_NUMBER_MAX || !valid(number))
+		if (strlen(number) > FW89_PHONE_NUMBER_MAX || !valid(number))
 			return -EINVAL;
 		strcpy(e.number, number);
 	}
 	e.check = check(&e);
-	return fw89_fs_replace(file, &e, sizeof(e));
+	return fw89_file_replace(file, &e, sizeof(e));
 }
 
 int speed_reset(void) {

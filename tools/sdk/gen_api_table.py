@@ -49,8 +49,8 @@ MEMBER = re.compile(r'^\t.*\(\*(fw89_\w+)\)\(.*\);$', re.M)
 def VERSION():
     """The SDK's version, "major.minor" (fw89/version.h)."""
     text = (INCLUDE / 'version.h').read_text()
-    major = re.search(r'FW89_API_VERSION_MAJOR (\d+)', text).group(1)
-    minor = re.search(r'FW89_API_VERSION_MINOR (\d+)', text).group(1)
+    major = re.search(r'FW89_SDK_VERSION_MAJOR (\d+)', text).group(1)
+    minor = re.search(r'FW89_SDK_VERSION_MINOR (\d+)', text).group(1)
     return f'{major}.{minor}'
 
 
@@ -58,6 +58,7 @@ def strip(text):
     text = re.sub(r'/\*.*?\*/', ' ', text, flags=re.S)
     text = re.sub(r'//[^\n]*', ' ', text)
     text = re.sub(r'\\\n', ' ', text)
+    text = re.sub(r'(?m)^#ifdef __cplusplus\s*\n(?:extern "C" \{|\})\s*\n#endif\s*$', '', text)
     return '\n'.join(line for line in text.splitlines() if not line.lstrip().startswith('#'))
 
 
@@ -149,13 +150,13 @@ def render(protos, old_order):
         f'#define FW89_API_COUNT {len(order)}',
         '',
         'struct fw89_api {',
-        '\tunsigned version; /* FW89_API_VERSION */',
+        '\tunsigned version; /* FW89_SDK_VERSION */',
         '\tunsigned count;   /* FW89_API_COUNT */',
     ]
     lines += ['\t' + by_name[n] for n in order]
     lines += ['};', '', '/* The firmware\'s table (sdk/src/api_table.c). */',
               '#define FW89_API_TABLE_INIT \\', '\t{ \\',
-              '\t\tFW89_API_VERSION, \\', '\t\tFW89_API_COUNT, \\']
+              '\t\tFW89_SDK_VERSION, \\', '\t\tFW89_API_COUNT, \\']
     lines += [f'\t\t{n}, \\' for n in order]
     lines += ['\t}', '']
     return '\n'.join(lines)
@@ -163,7 +164,7 @@ def render(protos, old_order):
 
 def contract_headers(include):
     yield from sorted(include.glob('*.h'))
-    for name in ('camera', 'attributes', 'screenrec'):
+    for name in ('camera', 'attributes', 'screenrec', 'java'):
         header = include / 'system' / (name + '.h')
         if header.exists():
             yield header
@@ -175,9 +176,9 @@ def struct_versions(include):
     found, errors = [], []
     for header in contract_headers(include):
         text = header.read_text()
-        defines = dict(re.findall(r'^#define FW89_STRUCT_V_(\w+) (\d+)$', text, re.M))
-        mins = dict(re.findall(r'^#define FW89_STRUCT_MIN_(\w+) (\d+)$', text, re.M))
-        for m in re.finditer(r'^(#define FW89_STRUCT_V_(\w+) (\d+)\n)?struct (fw89_\w+) \{', text,
+        defines = dict(re.findall(r'^#define FW89_STRUCT_V_(\w+)[ \t]+(\d+)$', text, re.M))
+        mins = dict(re.findall(r'^#define FW89_STRUCT_MIN_(\w+)[ \t]+(\d+)$', text, re.M))
+        for m in re.finditer(r'^(#define FW89_STRUCT_V_(\w+)[ \t]+(\d+)\n)?struct (fw89_\w+) \{', text,
                              re.M):
             name = m.group(4)
             suffix = name[len('fw89_'):].upper()
@@ -232,7 +233,7 @@ def render_abi(structs, hashes):
     for i, (name, suffix, version, _) in enumerate(structs):
         sep = ',' if i + 1 < len(structs) else ''
         # Internal structures have no public header in the distributed SDK.
-        token = str(version) if name.startswith('fw89_screenrec_') else f'FW89_STRUCT_V_{suffix}'
+        token = str(version) if name.startswith(('fw89_screenrec_', 'fw89_java_')) else f'FW89_STRUCT_V_{suffix}'
         lines.append(f'\t"{name}:" FW89_STR({token}) "{sep}"'
                      + (' \\' if i + 1 < len(structs) else ''))
     return '\n'.join(lines) + '\n'
@@ -378,8 +379,8 @@ def self_test():
         print(f'self-test: FAIL {what}', *([errors] if errors is not None else []))
         return 1
 
-    if 'fw89_surface_new' not in old_order(TABLE):
-        return fail('fw89_surface_new (returns a struct pointer) is not in the table')
+    if 'fw89_surface_create' not in old_order(TABLE):
+        return fail('fw89_surface_create (returns a struct pointer) is not in the table')
     with tempfile.TemporaryDirectory() as tmp:
         inc = Path(tmp) / 'fw89'
         shutil.copytree(INCLUDE, inc)
@@ -388,7 +389,7 @@ def self_test():
         if check(inc, table):
             return fail('a fresh table does not pass --check', check(inc, table))
         new = ('int fw89_self_test_new(int a,\n        int b);\n',
-               'const struct fw89_app_def *fw89_self_test_struct(void);\n')
+               'const struct fw89_app_definition *fw89_self_test_struct(void);\n')
         with (inc / 'app.h').open('a') as f:
             f.write('\n/* New public functions. */\n' + ''.join(new))
         errors = check(inc, table)
@@ -410,19 +411,19 @@ def self_test():
             if not any(bad in e for e in errors):
                 return fail(f'--check passed an unplaceable declaration "{bad}":', errors)
         abi = inc / 'abi.h'
-        text = (inc / 'java.h').read_text()
-        grown = text.replace('uint32_t ms;', 'uint32_t ms, new_field;')
-        for changed in (grown, text.replace('int16_t code;', 'int32_t code;')):
-            (inc / 'java.h').write_text(changed)
+        text = (inc / 'audio.h').read_text()
+        grown = text.replace('uint32_t position_ms;', 'uint32_t position_ms, new_field;')
+        for changed in (grown, text.replace('int32_t error;', 'int16_t error;')):
+            (inc / 'audio.h').write_text(changed)
             errors = check(inc, table)
-            if changed == text or not any('FW89_STRUCT_V_JAVA_STATUS is still' in e for e in errors):
+            if changed == text or not any('FW89_STRUCT_V_PLAYBACK is still' in e for e in errors):
                 return fail('--check passed a structure that changed at its version:', errors)
-        (inc / 'java.h').write_text(re.sub(
-            r'(FW89_STRUCT_V_JAVA_STATUS) (\d+)', lambda m: f'{m.group(1)} {int(m.group(2)) + 1}', grown))
+        (inc / 'audio.h').write_text(re.sub(
+            r'(FW89_STRUCT_V_PLAYBACK)[ \t]+(\d+)', lambda m: f'{m.group(1)} {int(m.group(2)) + 1}', grown))
         abi.write_text(render_abi(struct_versions(inc)[0], struct_hashes(inc)))
         if check(inc, table):
             return fail('a structure that changed with its version does not pass:', check(inc, table))
-        (inc / 'java.h').write_text(text)
+        (inc / 'audio.h').write_text(text)
     print('self-test: OK')
     return 0
 

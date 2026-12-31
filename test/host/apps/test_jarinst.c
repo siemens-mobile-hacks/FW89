@@ -6,6 +6,7 @@
  *
  *   test_jarinst WORKDIR
  */
+#include <fw89/system/app.h>
 #include <errno.h>
 #include <fcntl.h>
 #include <stdarg.h>
@@ -98,7 +99,7 @@ long fw89_inflate(void *dst, size_t cap, const void *src, size_t len) {
 	return -EBADMSG;
 }
 
-int fw89_picture_open_mem(const void *data, size_t len, const struct fw89_picture_opts *o,
+int fw89_picture_open_from_memory(const void *data, size_t len, const struct fw89_picture_options *o,
         struct fw89_picture **p) {
 	(void)data, (void)len, (void)o, (void)p;
 	return -EINVAL;

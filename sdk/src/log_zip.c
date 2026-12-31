@@ -13,7 +13,7 @@
 #include <fw89/system/fetch.h>
 
 #ifndef MARKET_LOG_PARENT
-#define MARKET_LOG_PARENT FW89_DIR_VAR "/"
+#define MARKET_LOG_PARENT FW89_FOLDER_SYSTEM "/"
 #endif
 
 #define ZIP_LIMIT (2u * 1024 * 1024)

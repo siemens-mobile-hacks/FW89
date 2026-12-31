@@ -10,6 +10,10 @@
  * sharper one (the whole picture, or a window around the view) behind it. An animation's thread
  * keeps decoding the next frame while the screen shows one.
  */
+#include <fw89/system/app.h>
+#include <fw89/system/picture.h>
+#include <fw89/system/ui.h>
+#include <fw89/clock.h>
 #include <dirent.h>
 #include <errno.h>
 #include <pthread.h>
@@ -75,8 +79,8 @@ static float root(float x) {
 }
 
 static uint32_t anim_box(const struct fw89_picture_info *i) {
-	float px = (float)i->w * (float)i->h;
-	uint32_t side = i->w > i->h ? i->w : i->h;
+	float px = (float)i->width * (float)i->height;
+	uint32_t side = i->width > i->height ? i->width : i->height;
 	if (px > ZOOM_PIXELS)
 		side = (uint32_t)((float)side * root((float)ZOOM_PIXELS / px));
 	return side;
@@ -104,7 +108,7 @@ static bool store_preview(const char *path) {
 static const char *picture_label(const char *path) {
 	if (store_preview(path))
 		return fw89_tr("market.shots");
-	return fw89_path_name(path);
+	return fw89_path_file_name(path);
 }
 
 static struct stamp stamp_of(const char *path) {
@@ -148,7 +152,7 @@ static void job_put(struct job *j) {
 	free(j);
 }
 
-static bool job_progress(void *ctx, unsigned permille) {
+static bool job_progress(unsigned permille, void *ctx) {
 	struct job *j = ctx;
 	pthread_mutex_lock(&j->lock);
 	j->permille = permille;
@@ -162,19 +166,19 @@ static bool job_hand(struct job *j, const struct fw89_picture *p, bool preview) 
 	while (j->fresh && !atomic_load(&j->cancel))
 		pthread_cond_wait(&j->cond, &j->lock);
 	bool go = !atomic_load(&j->cancel);
-	if (go && (!j->frame || j->w * j->h != p->w * p->h)) {
+	if (go && (!j->frame || j->w * j->h != p->width * p->height)) {
 		free(j->frame);
-		j->frame = malloc((size_t)p->w * p->h * 2);
+		j->frame = malloc((size_t)p->width * p->height * 2);
 		if (!j->frame) {
 			j->err = -ENOMEM;
 			go = false;
 		}
 	}
 	if (go) {
-		memcpy(j->frame, p->px, (size_t)p->w * p->h * 2);
-		j->w = p->w;
-		j->h = p->h;
-		j->delay_ms = p->delay_ms;
+		memcpy(j->frame, p->pixels, (size_t)p->width * p->height * 2);
+		j->w = p->width;
+		j->h = p->height;
+		j->delay_ms = p->frame_ms;
 		j->preview = preview;
 		j->fresh = true;
 	}
@@ -193,27 +197,27 @@ static void turn_box(unsigned turns, uint32_t *w, uint32_t *h) {
 
 static void *job_run(void *arg) {
 	struct job *j = arg;
-	struct fw89_picture_info info = {.w = j->rect.w, .h = j->rect.h};
+	struct fw89_picture_info info = {.width = j->rect.w, .height = j->rect.h};
 	bool anim = false;
 	int err = 0;
-	if (j->kind < JOB_SHARP && fw89_picture_probe(j->path, &info) == 0) {
-		anim = (info.flags & FW89_PICTURE_ANIMATED) && info.frames > 1;
-		turn_box(info.turns + j->turns, &j->max_w, &j->max_h);
+	if (j->kind < JOB_SHARP && fw89_picture_get_info(j->path, &info) == 0) {
+		anim = (info.animated) && info.frame_count > 1;
+		turn_box(info.quarter_turns + j->turns, &j->max_w, &j->max_h);
 		pthread_mutex_lock(&j->lock);
 		j->info = info;
 		j->have_info = true;
 		/* A prefetch the screen has adopted (the user stepped to it) is the open job now. */
-		if (info.flags & FW89_PICTURE_UNSUPPORTED)
+		if (info.unsupported)
 			err = -ENOTSUP;
 		else if (anim && j->kind == JOB_PREFETCH)
 			err = -EAGAIN;
 		bool thumb = j->kind == JOB_OPEN && !anim && info.format == FW89_PICTURE_JPEG;
 		pthread_mutex_unlock(&j->lock);
 		struct fw89_picture *p = NULL;
-		struct fw89_picture_opts o = {.max_w = j->max_w,
-		        .max_h = j->max_h,
-		        .bg = BG_RGB,
-		        .flags = FW89_PICTURE_OPEN_PREVIEW};
+		struct fw89_picture_options o = {.max_width = j->max_w,
+		        .max_height = j->max_h,
+		        .background_rgb = BG_RGB,
+		        .mode = FW89_PICTURE_MODE_PREVIEW};
 		if (!err && thumb && fw89_picture_open(j->path, &o, &p) == 0) {
 			job_hand(j, p, true);
 			fw89_picture_close(p);
@@ -222,20 +226,21 @@ static void *job_run(void *arg) {
 	struct fw89_picture *p = NULL;
 	if (!err) {
 		/* An animation has one copy, for every zoom: its frames are decoded at that size. */
-		struct fw89_picture_opts o = {.max_w = anim ? anim_box(&info) : j->max_w,
-		        .max_h = anim ? anim_box(&info) : j->max_h,
-		        .bg = BG_RGB,
+		struct fw89_picture_options o = {.max_width = anim ? anim_box(&info) : j->max_w,
+		        .max_height = anim ? anim_box(&info) : j->max_h,
+		        .background_rgb = BG_RGB,
 		        .progress = job_progress,
-		        .ctx = j,
+		        .context = j,
 		        /* Not for a smaller copy, which it makes up to twice as large as asked. */
-		        .flags = !anim && info.w <= j->max_w && info.h <= j->max_h
-		                         ? FW89_PICTURE_OPEN_NATIVE
+		        .mode = !anim && info.width <= j->max_w && info.height <= j->max_h
+		                         ? FW89_PICTURE_MODE_FAST
 		                         : 0};
 		if (j->crop) {
+			o.crop_enabled = true;
 			o.crop.x = j->rect.x;
 			o.crop.y = j->rect.y;
-			o.crop.w = j->rect.w;
-			o.crop.h = j->rect.h;
+			o.crop.width = j->rect.w;
+			o.crop.height = j->rect.h;
 		}
 		err = fw89_picture_open(j->path, &o, &p);
 	}
@@ -243,8 +248,8 @@ static void *job_run(void *arg) {
 	if (!err) {
 		j->info = p->info;
 		j->have_info = true;
-		j->mem_peak = p->mem_peak;
-		j->ms = fw89_ms() - j->started;
+		j->mem_peak = p->peak_memory_bytes;
+		j->ms = fw89_uptime_ms() - j->started;
 	}
 	j->err = err;
 	pthread_mutex_unlock(&j->lock);
@@ -252,8 +257,8 @@ static void *job_run(void *arg) {
 	pthread_mutex_lock(&j->lock);
 	j->done = true;
 	pthread_mutex_unlock(&j->lock);
-	if (go && (p->info.flags & FW89_PICTURE_ANIMATED) && p->info.frames > 1)
-		while (fw89_picture_next(p) == 0 && job_hand(j, p, false))
+	if (go && (p->info.animated) && p->info.frame_count > 1)
+		while (fw89_picture_load_next_frame(p) == 0 && job_hand(j, p, false))
 			;
 	if (p)
 		fw89_picture_close(p);
@@ -271,7 +276,7 @@ static struct job *job_start(enum job_kind kind, const char *path, uint32_t max_
 	j->kind = kind;
 	j->max_w = max_w;
 	j->max_h = max_h;
-	j->started = fw89_ms();
+	j->started = fw89_uptime_ms();
 	atomic_init(&j->refs, 2);
 	atomic_init(&j->cancel, false);
 	pthread_mutex_init(&j->lock, NULL);
@@ -337,7 +342,7 @@ static void lister_put(struct lister *l) {
 }
 
 static int by_name(const void *a, const void *b) {
-	return fw89_collate(*(char *const *)a, *(char *const *)b);
+	return fw89_name_compare(*(char *const *)a, *(char *const *)b);
 }
 
 /* The pictures in the folder, self among them even if its name isn't a picture's. */
@@ -394,7 +399,7 @@ struct cached {
 struct viewer {
 	fw89_app *app;
 	fw89_screen *s;
-	fw89_el img;
+	fw89_element img;
 	fw89_screen *info_s; /* the Info screen while it is open */
 	uint16_t *view;
 	int vw, vh;
@@ -402,7 +407,7 @@ struct viewer {
 	bool reopen;                          /* the pause ended the open job */
 	char pill[24];                        /* the title's pill: "2/5", or the zoom */
 	uint16_t centre;                      /* the centre softkey's icon */
-	fw89_timer *poll;
+	int poll;
 	/* The folder's pictures, by name; or Gallery's, in its order, with an empty dir. */
 	char dir[PATH_MAX_LEN];
 	char **names;
@@ -442,7 +447,7 @@ static struct viewer *viewer_of(fw89_app *app) {
 }
 
 static unsigned total_turns(const struct viewer *v) {
-	return (v->info.turns + v->turns) & 3;
+	return (v->info.quarter_turns + v->turns) & 3;
 }
 
 static void oriented(const struct viewer *v, uint32_t w, uint32_t h, uint32_t *ow, uint32_t *oh) {
@@ -470,7 +475,7 @@ static bool inside(struct rect a, struct rect b) {
 }
 
 static bool animated(const struct viewer *v) {
-	return (v->info.flags & FW89_PICTURE_ANIMATED) && v->info.frames > 1;
+	return (v->info.animated) && v->info.frame_count > 1;
 }
 
 static bool zoomed(const struct viewer *v) {
@@ -479,7 +484,7 @@ static bool zoomed(const struct viewer *v) {
 
 static float fit_scale(const struct viewer *v) {
 	uint32_t ow, oh;
-	oriented(v, v->info.w, v->info.h, &ow, &oh);
+	oriented(v, v->info.width, v->info.height, &ow, &oh);
 	float s = (float)v->vw / (float)ow, t = (float)v->vh / (float)oh;
 	s = s < t ? s : t;
 	return s < 1 ? s : 1;
@@ -490,7 +495,7 @@ static float fit_scale(const struct viewer *v) {
    1:1, or 2:1 for a picture that fits. */
 static unsigned levels(const struct viewer *v, float *out, unsigned *centre) {
 	float one = 1, f = fit_scale(v);
-	float px = (float)v->info.w * (float)v->info.h;
+	float px = (float)v->info.width * (float)v->info.height;
 	if (animated(v) && px > ZOOM_PIXELS)
 		one = root((float)ZOOM_PIXELS / px);
 	unsigned n = 0;
@@ -532,10 +537,10 @@ static void fit_size(uint32_t w, uint32_t h, uint32_t bw, uint32_t bh, uint32_t 
 static bool fits(const struct viewer *v, const struct fw89_picture_info *i, unsigned turns,
         uint32_t w, uint32_t h) {
 	uint32_t bw = (uint32_t)v->vw, bh = (uint32_t)v->vh, tw, th;
-	if (((i->flags & FW89_PICTURE_ANIMATED) && i->frames > 1) || (i->flags & FW89_PICTURE_PREVIEW))
+	if (((i->animated) && i->frame_count > 1) || (i->is_preview))
 		return true;
-	turn_box(i->turns + turns, &bw, &bh);
-	fit_size(i->w, i->h, bw, bh, &tw, &th);
+	turn_box(i->quarter_turns + turns, &bw, &bh);
+	fit_size(i->width, i->height, bw, bh, &tw, &th);
 	return w == tw && h == th;
 }
 
@@ -556,7 +561,7 @@ static void shown_size(const struct viewer *v, uint32_t ow, uint32_t oh, int32_t
 
 static struct place place_of(const struct viewer *v) {
 	struct place p = {0};
-	oriented(v, v->info.w, v->info.h, &p.ow, &p.oh);
+	oriented(v, v->info.width, v->info.height, &p.ow, &p.oh);
 	shown_size(v, p.ow, p.oh, &p.dw, &p.dh);
 	if (p.dw <= v->vw)
 		p.x0 = (v->vw - p.dw) / 2;
@@ -647,7 +652,7 @@ static bool same_size(uint32_t on, int32_t dn, uint32_t n, uint32_t cn) {
    draws only the screen pixels that lie wholly on it. */
 static void draw_copy(struct viewer *v, const struct copy *c, struct place p) {
 	unsigned t = total_turns(v);
-	struct rect r = rect_turn(t, v->info.w, v->info.h, c->r);
+	struct rect r = rect_turn(t, v->info.width, v->info.height, c->r);
 	uint32_t cw, ch;
 	oriented(v, c->w, c->h, &cw, &ch);
 	bool plain = same_size(p.ow, p.dw, r.w, cw) && same_size(p.oh, p.dh, r.h, ch);
@@ -702,7 +707,7 @@ static void draw_copy(struct viewer *v, const struct copy *c, struct place p) {
 static void render(struct viewer *v) {
 	if (!v->has_img || !v->view || !v->s)
 		return;
-	uint32_t t0 = fw89_ms();
+	uint32_t t0 = fw89_uptime_ms();
 	memset(v->view, 0, (size_t)v->vw * v->vh * 2);
 	if (v->fit.px) {
 		struct place p = place_of(v);
@@ -710,14 +715,14 @@ static void render(struct viewer *v) {
 		if (zoomed(v) && v->zoom.px)
 			draw_copy(v, &v->zoom, p);
 	}
-	fw89_el_refresh(v->s, v->img);
-	v->render_ms = fw89_ms() - t0;
+	fw89_element_redraw_image(v->s, v->img);
+	v->render_ms = fw89_uptime_ms() - t0;
 }
 
 /* Keeps the view's centre on the picture after a zoom, a turn or a pan. */
 static void clamp_centre(struct viewer *v) {
 	uint32_t ow, oh;
-	oriented(v, v->info.w, v->info.h, &ow, &oh);
+	oriented(v, v->info.width, v->info.height, &ow, &oh);
 	int32_t dw, dh;
 	shown_size(v, ow, oh, &dw, &dh);
 	int32_t hx = v->vw / 2, hy = v->vh / 2;
@@ -763,7 +768,7 @@ static bool update_bars(struct viewer *v) {
 		snprintf(pill, sizeof(pill), "%u/%u", v->at + 1, v->n);
 	if (v->building) {
 		memcpy(v->pill, pill, sizeof(pill));
-		fw89_title_pill(v->s, pill);
+		fw89_screen_set_title_badge(v->s, pill);
 		return false;
 	}
 	if (v->s && (strcmp(pill, v->pill) || centre_icon(v) != v->centre)) {
@@ -778,10 +783,10 @@ static void poll(void *ctx);
 /* The jobs are polled while there are any and the app is in front: an animation's thread waits
    for the screen to take each frame, so it stops with the timer. */
 static void watch(struct viewer *v) {
-	if (v->poll || v->paused || !(v->job || v->sharp || v->prefetch || v->lister))
+	if (v->poll > 0 || v->paused || !(v->job || v->sharp || v->prefetch || v->lister))
 		return;
-	v->poll = fw89_timer_start(v->app, POLL_MS, true, poll, v);
-	if (v->poll)
+	v->poll = fw89_timer_start_repeating(v->app, POLL_MS, poll, v);
+	if (v->poll > 0)
 		return;
 
 	/* No consumer for the jobs' results. In particular, an animation may be waiting
@@ -791,7 +796,7 @@ static void watch(struct viewer *v) {
 	if (v->sharp)
 		v->zoom_err = -ENOMEM;
 	if (v->shown_progress) {
-		fw89_progress_close(v->s);
+		fw89_progress_dialog_close(v->s);
 		v->shown_progress = false;
 	}
 	job_stop(v->job);
@@ -804,7 +809,7 @@ static void watch(struct viewer *v) {
 
 static void unwatch(struct viewer *v) {
 	fw89_timer_stop(v->poll);
-	v->poll = NULL;
+	v->poll = 0;
 }
 
 /* --- Kept copies ------------------------------------------------------------------------------ */
@@ -927,7 +932,7 @@ static void refit(struct viewer *v) {
 		return;
 	job_stop(v->sharp);
 	v->sharp = NULL;
-	fit_size(v->info.w, v->info.h, w, h, &tw, &th);
+	fit_size(v->info.width, v->info.height, w, h, &tw, &th);
 	for (unsigned i = 0; i < CACHE_N; i++) {
 		struct cached *e = &v->cache[i];
 		if (e->c.px && e->c.w == tw && e->c.h == th && !strcmp(e->path, v->path) &&
@@ -941,10 +946,10 @@ static void refit(struct viewer *v) {
 	stop_prefetch(v);
 	struct job *j = job_start(JOB_REFIT, v->path, w, h);
 	if (j)
-		j->rect = (struct rect){0, 0, v->info.w, v->info.h};
+		j->rect = (struct rect){0, 0, v->info.width, v->info.height};
 	v->sharp = job_go(j);
 	v->sharp_need = 0;
-	v->sharp_started = fw89_ms();
+	v->sharp_started = fw89_uptime_ms();
 	watch(v);
 }
 
@@ -959,7 +964,7 @@ static void sharpen(struct viewer *v) {
 		return;
 	}
 	float need = v->scale < 1 ? v->scale : 1;
-	if (need <= (float)v->fit.w / (float)v->info.w * 1.05f)
+	if (need <= (float)v->fit.w / (float)v->info.width * 1.05f)
 		return;
 	struct rect view = view_rect(v);
 	if (v->zoom.px && (float)v->zoom.w / (float)v->zoom.r.w >= need * 0.95f &&
@@ -967,7 +972,7 @@ static void sharpen(struct viewer *v) {
 		return;
 	if (v->sharp && v->sharp_need >= need * 0.95f && inside(view, v->sharp->rect))
 		return;
-	uint32_t W = v->info.w, H = v->info.h;
+	uint32_t W = v->info.width, H = v->info.height;
 	struct rect r = {0, 0, W, H};
 	bool crop = (float)W * (float)H * need * need > 4.0f * (float)v->vw * (float)v->vh;
 	if (crop) {
@@ -1000,7 +1005,7 @@ static void sharpen(struct viewer *v) {
 	}
 	v->sharp = job_go(j);
 	v->sharp_need = need;
-	v->sharp_started = fw89_ms();
+	v->sharp_started = fw89_uptime_ms();
 	watch(v);
 }
 
@@ -1096,7 +1101,7 @@ static void poll_list(struct viewer *v) {
 		return;
 	v->lister = NULL;
 	if (l->n) {
-		const char *self = fw89_path_name(v->path);
+		const char *self = fw89_path_file_name(v->path);
 		for (unsigned i = 0; i < v->n; i++)
 			free(v->names[i]);
 		free(v->names);
@@ -1119,7 +1124,7 @@ static void show_progress(struct viewer *v, struct job *j, uint32_t now) {
 	if (!v->shown_progress && now - v->started >= SHOW_AFTER_MS) {
 		v->shown_progress = true;
 		v->progress_pct = 101;
-		fw89_progress_show(v->s, FW89_ICON_FILE_IMAGE, fw89_tr("pictures.opening"), cancelled);
+		fw89_progress_dialog_show(v->s, FW89_ICON_FILE_IMAGE, fw89_tr("pictures.opening"), cancelled);
 	}
 	pthread_mutex_lock(&j->lock);
 	unsigned pct = j->permille / 10;
@@ -1139,7 +1144,7 @@ static void poll_open(struct viewer *v) {
 	bool done, fresh;
 	int err;
 	job_news(j, &done, &fresh, &err);
-	uint32_t now = fw89_ms();
+	uint32_t now = fw89_uptime_ms();
 	if (!v->have_info) {
 		pthread_mutex_lock(&j->lock);
 		if (j->have_info) {
@@ -1154,7 +1159,7 @@ static void poll_open(struct viewer *v) {
 	}
 	if (v->shown_progress) {
 		v->shown_progress = false;
-		fw89_progress_close(v->s);
+		fw89_progress_dialog_close(v->s);
 	}
 	if (!fresh) {
 		if (!err)
@@ -1177,7 +1182,7 @@ static void poll_open(struct viewer *v) {
 	if ((int32_t)(now - v->due) < 0)
 		return;
 	pthread_mutex_lock(&j->lock);
-	bool anim = (j->info.flags & FW89_PICTURE_ANIMATED) && j->info.frames > 1;
+	bool anim = (j->info.animated) && j->info.frame_count > 1;
 	bool preview = j->preview, first = !v->fit.px;
 	struct copy *c = &v->fit;
 	if (anim && !j->preview) {
@@ -1199,12 +1204,12 @@ static void poll_open(struct viewer *v) {
 		v->have_info = true;
 		v->took = now - v->started;
 		v->mem_peak = j->mem_peak;
-		if (j->info.flags & FW89_PICTURE_PREVIEW)
-			fw89_toast(fw89_tr("pictures.preview"), FW89_ICON_WARNING | FW89_ICON_FILL);
+		if (j->info.is_preview)
+			fw89_toast_show(fw89_tr("pictures.preview"), FW89_ICON_WARNING | FW89_ICON_FILL);
 	}
 	v->due = now + j->delay_ms;
 	pthread_mutex_unlock(&j->lock);
-	c->r = (struct rect){0, 0, v->info.w, v->info.h};
+	c->r = (struct rect){0, 0, v->info.width, v->info.height};
 	if (first)
 		v->first = now - v->started;
 	bool was_temp = v->fit_temp;
@@ -1263,7 +1268,7 @@ static void poll_sharp(struct viewer *v) {
 		v->sharp_peak = j->mem_peak;
 		v->zoom.px = job_take(j);
 		pthread_mutex_unlock(&j->lock);
-		v->sharp_took = fw89_ms() - v->sharp_started;
+		v->sharp_took = fw89_uptime_ms() - v->sharp_started;
 		job_stop(j);
 		v->sharp = NULL;
 		if (zoomed(v))
@@ -1279,7 +1284,7 @@ static void poll_sharp(struct viewer *v) {
 	}
 	if (err && err != -ECANCELED) {
 		v->zoom_err = err;
-		fw89_toast(fw89_tr(err == -ENOMEM ? "pictures.err_memory" : "pictures.err_big"),
+		fw89_toast_show(fw89_tr(err == -ENOMEM ? "pictures.err_memory" : "pictures.err_big"),
 		        FW89_ICON_WARNING | FW89_ICON_FILL);
 	}
 }
@@ -1295,7 +1300,7 @@ static void poll_prefetch(struct viewer *v) {
 		return;
 	if (fresh) {
 		pthread_mutex_lock(&j->lock);
-		struct copy c = {.w = j->w, .h = j->h, .r = {0, 0, j->info.w, j->info.h}};
+		struct copy c = {.w = j->w, .h = j->h, .r = {0, 0, j->info.width, j->info.height}};
 		struct fw89_picture_info info = j->info;
 		uint32_t took = j->ms, peak = j->mem_peak;
 		c.px = job_take(j);
@@ -1360,7 +1365,7 @@ static void leave_current(struct viewer *v) {
 		cache_put(v, v->path, v->stamp, &v->fit, &v->info, v->took, v->mem_peak);
 	free_copies(v);
 	if (v->shown_progress)
-		fw89_progress_close(v->s);
+		fw89_progress_dialog_close(v->s);
 	v->shown_progress = false;
 }
 
@@ -1388,7 +1393,7 @@ static void open_current(struct viewer *v) {
 	v->have_info = false;
 	v->first = v->took = v->mem_peak = v->sharp_took = 0;
 	memset(&v->info, 0, sizeof(v->info));
-	v->started = fw89_ms();
+	v->started = fw89_uptime_ms();
 	v->due = v->started;
 	struct job *p = v->prefetch;
 	if (e.c.px) {
@@ -1415,7 +1420,7 @@ static void open_current(struct viewer *v) {
 	if (v->prefetch)
 		stop_prefetch(v);
 	v->tried = 0;
-	fw89_app_set_label(v->app, picture_label(v->path));
+	fw89_app_set_switcher_name(v->app, picture_label(v->path));
 	fw89_screen_rebuild(v->s);
 	prefetch(v);
 }
@@ -1433,10 +1438,10 @@ static void load_folder(struct viewer *v, const char *path) {
 	free_names(v);
 	lister_stop(v->lister);
 	v->lister = NULL;
-	size_t pl = fw89_path_parent_len(path);
+	size_t pl = fw89_path_parent_length(path);
 	snprintf(v->dir, sizeof(v->dir), "%.*s", (int)pl, path);
 	v->names = malloc(sizeof(*v->names));
-	if (v->names && (v->names[0] = strdup(fw89_path_name(path))) != NULL)
+	if (v->names && (v->names[0] = strdup(fw89_path_file_name(path))) != NULL)
 		v->n = 1;
 	struct lister *l = calloc(1, sizeof(*l));
 	if (!l)
@@ -1445,7 +1450,7 @@ static void load_folder(struct viewer *v, const char *path) {
 	atomic_init(&l->cancel, false);
 	atomic_init(&l->done, false);
 	snprintf(l->dir, sizeof(l->dir), "%s", v->dir);
-	snprintf(l->self, sizeof(l->self), "%s", fw89_path_name(path));
+	snprintf(l->self, sizeof(l->self), "%s", fw89_path_file_name(path));
 	if (!spawn(lister_run, l, LIST_PRIORITY)) {
 		free(l);
 		return;
@@ -1493,7 +1498,7 @@ static void step(struct viewer *v, int by) {
 
 static void rotate(struct viewer *v) {
 	uint32_t ow, oh;
-	oriented(v, v->info.w, v->info.h, &ow, &oh);
+	oriented(v, v->info.width, v->info.height, &ow, &oh);
 	v->turns = (v->turns + 1) & 3;
 	if (!v->fit.px)
 		return;
@@ -1515,27 +1520,28 @@ struct info {
 };
 
 static void info_row(fw89_screen *s, unsigned i, struct fw89_row *r) {
-	struct info *in = fw89_screen_ctx(s);
+	struct info *in = fw89_screen_data(s);
 	r->label = fw89_tr(in->label[i]);
-	r->sub = in->value[i];
-	r->flags = FW89_ROW_KV | FW89_ROW_DATA2;
+	r->second_line = in->value[i];
+	r->second_line_large = true;
+	r->second_line_scrolls = true;
 }
 
 static void info_build(fw89_screen *s) {
-	struct info *in = fw89_screen_ctx(s);
-	fw89_title(s, fw89_tr("pictures.info_title"));
-	fw89_list(s, in->n, FW89_ROW_DOUBLE, info_row, 0);
-	fw89_softkeys(s, NULL, FW89_ICON_NONE, fw89_tr("ui.back"));
+	struct info *in = fw89_screen_data(s);
+	fw89_screen_set_title(s, fw89_tr("pictures.info_title"));
+	fw89_screen_set_list(s, in->n, FW89_ROW_DOUBLE, info_row, 0);
+	fw89_screen_set_softkeys(s, NULL, FW89_ICON_NONE, fw89_tr("ui.back"));
 }
 
 static void info_destroy(fw89_screen *s) {
 	struct viewer *v = viewer_of(fw89_screen_app(s));
 	if (v && v->info_s == s)
 		v->info_s = NULL;
-	free(fw89_screen_ctx(s));
+	free(fw89_screen_data(s));
 }
 
-static const struct fw89_screen_def info_def = {
+static const struct fw89_screen_definition info_def = {
         .id = "picture-info", .build = info_build, .destroy = info_destroy};
 
 static void info_add(struct info *in, const char *label, const char *value) {
@@ -1549,27 +1555,27 @@ static void push_info(struct viewer *v) {
 	if (!in)
 		return;
 	char a[64], b[64];
-	info_add(in, "pictures.name_label", fw89_path_name(v->path));
+	info_add(in, "pictures.name_label", fw89_path_file_name(v->path));
 	struct fw89_picture_info pi = v->info;
-	if (v->have_info || fw89_picture_probe(v->path, &pi) == 0) {
-		static const struct {
-			uint8_t flag;
+	if (v->have_info || fw89_picture_get_info(v->path, &pi) == 0) {
+		const struct {
+			bool flag;
 			const char *key;
-		} kinds[] = {{FW89_PICTURE_PROGRESSIVE, "pictures.kind_progressive"},
-		        {FW89_PICTURE_INTERLACED, "pictures.kind_interlaced"},
-		        {FW89_PICTURE_ANIMATED, "pictures.kind_animated"}};
+		} kinds[] = {{pi.progressive, "pictures.kind_progressive"},
+		        {pi.interlaced, "pictures.kind_interlaced"},
+		        {pi.animated, "pictures.kind_animated"}};
 		size_t o = (size_t)snprintf(a, sizeof(a), "%s", fw89_picture_format_name(pi.format));
 		for (size_t i = 0; i < sizeof(kinds) / sizeof(kinds[0]); i++)
-			if (pi.flags & kinds[i].flag && o < sizeof(a))
+			if (kinds[i].flag && o < sizeof(a))
 				o += (size_t)snprintf(a + o, sizeof(a) - o, ", %s", fw89_tr(kinds[i].key));
 		if (pi.format == FW89_PICTURE_WEBP && o < sizeof(a))
 			snprintf(a + o, sizeof(a) - o, ", %s",
-			        fw89_tr(pi.flags & FW89_PICTURE_LOSSLESS ? "pictures.kind_lossless"
+			        fw89_tr(pi.lossless ? "pictures.kind_lossless"
 			                                                 : "pictures.kind_lossy"));
 		info_add(in, "pictures.format", a);
 		char w[12], h[12], wh[48];
-		snprintf(w, sizeof(w), "%u", (unsigned)pi.w);
-		snprintf(h, sizeof(h), "%u", (unsigned)pi.h);
+		snprintf(w, sizeof(w), "%u", (unsigned)pi.width);
+		snprintf(h, sizeof(h), "%u", (unsigned)pi.height);
 		subst(wh, sizeof(wh), "pictures.pixels_value", "w", w);
 		const char *at = strstr(wh, "{h}");
 		if (at)
@@ -1577,11 +1583,11 @@ static void push_info(struct viewer *v) {
 		else
 			snprintf(b, sizeof(b), "%s", wh);
 		info_add(in, "pictures.pixels", b);
-		if (pi.frames > 1) {
-			snprintf(a, sizeof(a), "%u", pi.frames);
+		if (pi.frame_count > 1) {
+			snprintf(a, sizeof(a), "%u", pi.frame_count);
 			info_add(in, "pictures.frames", a);
 		}
-		if (pi.flags & FW89_PICTURE_PREVIEW)
+		if (pi.is_preview)
 			info_add(in, "pictures.shown", fw89_tr("pictures.shown_preview"));
 	}
 	struct stat st;
@@ -1589,10 +1595,10 @@ static void push_info(struct viewer *v) {
 		fw89_format_size(a, sizeof(a), (uint64_t)st.st_size);
 		info_add(in, "pictures.file_size", a);
 		if (st.st_mtime > 0) {
-			struct fw89_datetime t = {0};
-			fw89_local_time((uint32_t)st.st_mtime, &t);
+			struct fw89_date_time t = {0};
+			fw89_local_time_from_unix((uint32_t)st.st_mtime, &t);
 			snprintf(
-			        a, sizeof(a), "%02d.%02d.%04d %02d:%02d", t.mday, t.mon, t.year, t.hour, t.min);
+			        a, sizeof(a), "%02d.%02d.%04d %02d:%02d", t.day, t.month, t.year, t.hour, t.minute);
 			info_add(in, "pictures.modified", a);
 		}
 	}
@@ -1603,10 +1609,10 @@ static void push_info(struct viewer *v) {
 /* --- The screen ------------------------------------------------------------------------------- */
 
 static void layout(struct viewer *v) {
-	int w = fw89_ui_size(FW89_SIZE_SCREEN_W), h = fw89_ui_size(FW89_SIZE_SCREEN_H);
+	int w = fw89_theme_size(FW89_SIZE_SCREEN_W), h = fw89_theme_size(FW89_SIZE_SCREEN_H);
 	if (!v->full)
-		h -= fw89_ui_size(FW89_SIZE_STATUS_BAR) + fw89_ui_size(FW89_SIZE_HEADER) +
-		     fw89_ui_size(FW89_SIZE_SOFTKEY_BAR);
+		h -= fw89_theme_size(FW89_SIZE_STATUS_BAR_HEIGHT) + fw89_theme_size(FW89_SIZE_TITLE_HEIGHT) +
+		     fw89_theme_size(FW89_SIZE_SOFTKEY_BAR_HEIGHT);
 	if (w > MAX_VIEW)
 		w = MAX_VIEW;
 	if (w == v->vw && h == v->vh && v->view)
@@ -1626,21 +1632,21 @@ static void view_build(fw89_screen *s) {
 	v->building = true;
 	v->has_img = false;
 	layout(v);
-	fw89_screen_style(s, v->full ? FW89_SCREEN_FULLSCREEN : FW89_SCREEN_NO_PAD);
+	fw89_screen_set_layout(s, v->full ? FW89_SCREEN_LAYOUT_FULL_SCREEN : FW89_SCREEN_LAYOUT_NO_PADDING);
 	fw89_title_data(s, picture_label(v->path));
 	v->centre = centre_icon(v);
-	fw89_softkeys(s, fw89_tr("ui.options"), v->centre, fw89_tr("ui.back"));
+	fw89_screen_set_softkeys(s, fw89_tr("ui.options"), v->centre, fw89_tr("ui.back"));
 	if (v->err && v->err != -ECANCELED) {
 		char why[96];
 		error_text(v, why, sizeof(why));
-		fw89_empty(s, FW89_ICON_WARNING, fw89_tr("pictures.cant_open"), why);
+		fw89_screen_set_empty_message(s, FW89_ICON_WARNING, fw89_tr("pictures.cant_open"), why);
 		update_bars(v);
 	} else if (v->err == -ECANCELED || !v->view) {
-		fw89_empty(s, FW89_ICON_FILE_IMAGE, fw89_path_name(v->path), "");
+		fw89_screen_set_empty_message(s, FW89_ICON_FILE_IMAGE, fw89_path_file_name(v->path), "");
 		update_bars(v);
 	} else {
-		fw89_el root = fw89_panel(s, FW89_GAP_0);
-		v->img = fw89_el_image(s, root, 0, v->view, v->vw, v->vh, v->vw);
+		fw89_element root = fw89_screen_set_panel(s, FW89_GAP_0);
+		v->img = fw89_panel_add_image(s, root, 0, v->view, v->vw, v->vh, v->vw);
 		v->has_img = true;
 		/* The view may have changed size (full screen): the levels with it. */
 		if (v->fit.px)
@@ -1682,9 +1688,9 @@ static void zoom_toggle(struct viewer *v) {
 
 static void set_wallpaper(struct viewer *v) {
 	if (fw89_wallpaper_set(v->path))
-		fw89_error(fw89_tr("pictures.cant_wallpaper"));
+		fw89_error_show(fw89_tr("pictures.cant_wallpaper"));
 	else
-		fw89_toast(fw89_tr("pictures.wallpaper_set"), FW89_ICON_CHECK_CIRCLE | FW89_ICON_FILL);
+		fw89_toast_show(fw89_tr("pictures.wallpaper_set"), FW89_ICON_CHECK_CIRCLE | FW89_ICON_FILL);
 }
 
 static const char *const option_keys[] = {"pictures.full_screen", "pictures.zoom_in",
@@ -1739,22 +1745,22 @@ static bool view_key(fw89_screen *s, const struct fw89_key *k) {
 	bool press = k->type == FW89_KEY_PRESS;
 	int dx = 0, dy = 0;
 	switch (k->role) {
-		case FW89_ROLE_SOFT_LEFT:
+		case FW89_KEY_ROLE_SOFT_LEFT:
 			if (press)
 				options(v);
 			return true;
-		case FW89_ROLE_CENTER:
+		case FW89_KEY_ROLE_CENTER:
 			if (press && v->err == -ECANCELED)
 				open_current(v);
 			else if (press)
 				zoom_toggle(v);
 			return true;
-		case FW89_ROLE_LEFT:
-		case FW89_ROLE_RIGHT:
-		case FW89_ROLE_UP:
-		case FW89_ROLE_DOWN: {
-			bool vertical = k->role == FW89_ROLE_UP || k->role == FW89_ROLE_DOWN;
-			int by = k->role == FW89_ROLE_LEFT || k->role == FW89_ROLE_UP ? -1 : 1;
+		case FW89_KEY_ROLE_LEFT:
+		case FW89_KEY_ROLE_RIGHT:
+		case FW89_KEY_ROLE_UP:
+		case FW89_KEY_ROLE_DOWN: {
+			bool vertical = k->role == FW89_KEY_ROLE_UP || k->role == FW89_KEY_ROLE_DOWN;
+			int by = k->role == FW89_KEY_ROLE_LEFT || k->role == FW89_KEY_ROLE_UP ? -1 : 1;
 			if (zoomed(v))
 				pan(v, vertical ? 0 : by, vertical ? by : 0);
 			else if (press)
@@ -1765,16 +1771,16 @@ static bool view_key(fw89_screen *s, const struct fw89_key *k) {
 			break;
 	}
 	switch (k->code) {
-		case FW89_KC_NUM2:
+		case FW89_KEY_CODE_2:
 			dy = -1;
 			break;
-		case FW89_KC_NUM8:
+		case FW89_KEY_CODE_8:
 			dy = 1;
 			break;
-		case FW89_KC_NUM4:
+		case FW89_KEY_CODE_4:
 			dx = -1;
 			break;
-		case FW89_KC_NUM6:
+		case FW89_KEY_CODE_6:
 			dx = 1;
 			break;
 		default:
@@ -1788,26 +1794,26 @@ static bool view_key(fw89_screen *s, const struct fw89_key *k) {
 	if (!press)
 		return false;
 	switch (k->code) {
-		case FW89_KC_NUM7:
+		case FW89_KEY_CODE_7:
 			zoom_by(v, 1);
 			return true;
-		case FW89_KC_STAR:
+		case FW89_KEY_CODE_STAR:
 			zoom_by(v, -1);
 			return true;
-		case FW89_KC_NUM0:
+		case FW89_KEY_CODE_0:
 			rotate(v);
 			return true;
-		case FW89_KC_NUM1:
+		case FW89_KEY_CODE_1:
 			step(v, -1);
 			return true;
-		case FW89_KC_NUM3:
+		case FW89_KEY_CODE_3:
 			step(v, 1);
 			return true;
-		case FW89_KC_NUM5:
+		case FW89_KEY_CODE_5:
 			push_info(v);
 			return true;
-		case FW89_KC_HASH:
-		case FW89_KC_NUM9:
+		case FW89_KEY_CODE_HASH:
+		case FW89_KEY_CODE_9:
 			toggle_full(v);
 			return true;
 		default:
@@ -1816,7 +1822,7 @@ static bool view_key(fw89_screen *s, const struct fw89_key *k) {
 }
 
 static const char *view_where(fw89_screen *s) {
-	return fw89_path_name(viewer_of(fw89_screen_app(s))->path);
+	return fw89_path_file_name(viewer_of(fw89_screen_app(s))->path);
 }
 
 static void view_destroy(fw89_screen *s) {
@@ -1825,11 +1831,11 @@ static void view_destroy(fw89_screen *s) {
 		v->s = NULL;
 }
 
-static const struct fw89_screen_def view_def = {.id = "picture",
+static const struct fw89_screen_definition view_def = {.id = "picture",
         .build = view_build,
         .key = view_key,
         .destroy = view_destroy,
-        .where = view_where};
+        .switcher_subtitle = view_where};
 
 /* --- The app ---------------------------------------------------------------------------------- */
 
@@ -1858,7 +1864,7 @@ static void pictures_open(fw89_app *app, const char *arg) {
 		load_folder(v, arg);
 		snprintf(v->path, sizeof(v->path), "%s", arg);
 	} else if (!load_list(v, arg + 5, v->path, sizeof(v->path))) {
-		fw89_error(fw89_tr("gallery.open_failed")); /* the one before stays */
+		fw89_error_show(fw89_tr("gallery.open_failed")); /* the one before stays */
 	}
 	open_current(v);
 	watch(v);
@@ -1931,10 +1937,10 @@ static int pictures_command(fw89_app *app, int argc, char *argv[]) {
 			kept += v->cache[i].c.px != NULL;
 		printf("pictures: %s %u/%u %s %ux%u copy %ux%u zoom %u%% turns %u err %d%s ms %u peak "
 		       "%u first %u sharp %ux%u ms %u peak %u render %u kept %u full %d%s%s\n",
-		        fw89_path_name(v->path), v->n ? v->at + 1 : 0, v->n,
-		        fw89_picture_format_name(v->info.format), (unsigned)v->info.w, (unsigned)v->info.h,
+		        fw89_path_file_name(v->path), v->n ? v->at + 1 : 0, v->n,
+		        fw89_picture_format_name(v->info.format), (unsigned)v->info.width, (unsigned)v->info.height,
 		        (unsigned)v->fit.w, (unsigned)v->fit.h, (unsigned)(v->scale * 100 + 0.5f),
-		        total_turns(v), v->err, v->info.flags & FW89_PICTURE_PREVIEW ? " preview" : "",
+		        total_turns(v), v->err, v->info.is_preview ? " preview" : "",
 		        (unsigned)v->took, (unsigned)v->mem_peak, (unsigned)v->first, (unsigned)v->zoom.w,
 		        (unsigned)v->zoom.h, (unsigned)v->sharp_took, (unsigned)v->sharp_peak,
 		        (unsigned)v->render_ms, kept, v->full, v->cached ? " cached" : "",
@@ -1944,14 +1950,14 @@ static int pictures_command(fw89_app *app, int argc, char *argv[]) {
 	return -1;
 }
 
-const struct fw89_app_def fw89_app_pictures = {.id = "pictures",
+const struct fw89_app_definition fw89_app_pictures = {.id = "pictures",
         .name = "pictures.name",
-        .status = "pictures.status",
+        .status_line = "pictures.status",
         .icon = FW89_ICON_IMAGE,
         .create = pictures_create,
         .resume = pictures_resume,
         .pause = pictures_pause,
         .destroy = pictures_destroy,
         .open = pictures_open,
-        .menu_hidden = true,
-        .command = pictures_command};
+        .hidden_in_menu = true,
+        .console_command = pictures_command};

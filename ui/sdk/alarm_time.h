@@ -7,6 +7,19 @@
 
 #include <fw89/alarm.h>
 
+/* Fixed storage layout shared with the v1-v3 files. IDs live in the v4 trailer. */
+struct alarm_entry {
+	uint16_t minute;
+	uint8_t days;
+	bool on;
+	char label[FW89_ALARM_LABEL_SIZE];
+};
+
+struct alarm_policy {
+	uint8_t level, snooze;
+	bool vibrate, rising;
+};
+
 #define ALARM_DAY 1440
 
 /* Local time less UTC, in minutes, at this UTC minute. */
@@ -27,7 +40,7 @@ static inline int64_t alarm_utc(int64_t local, alarm_zone zone) {
 }
 
 /* The first time after `after` at which it rings; -1 when it is off. */
-static inline int64_t alarm_due(const struct fw89_alarm *a, int64_t after, alarm_zone zone) {
+static inline int64_t alarm_due(const struct alarm_entry *a, int64_t after, alarm_zone zone) {
 	if (!a->on)
 		return -1;
 	int64_t day = (after + zone(after)) / ALARM_DAY;
@@ -40,7 +53,7 @@ static inline int64_t alarm_due(const struct fw89_alarm *a, int64_t after, alarm
 }
 
 static inline int64_t alarm_first(
-        const struct fw89_alarm *a, unsigned n, int64_t after, alarm_zone zone) {
+        const struct alarm_entry *a, unsigned n, int64_t after, alarm_zone zone) {
 	int64_t first = -1;
 	for (unsigned i = 0; i < n; i++) {
 		int64_t at = alarm_due(&a[i], after, zone);

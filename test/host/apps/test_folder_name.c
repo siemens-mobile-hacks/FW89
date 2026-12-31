@@ -5,11 +5,13 @@
  *
  *   test_folder_name WORKDIR
  */
+#include <fw89/system/bus.h>
+#include <fw89/system/fs.h>
 #include "sdk_stand_in_edit.h"
 
 #include "../../../ui/sdk/folder_pick.c"
 
-int fw89_file_kind(const char *name) {
+enum fw89_file_kind fw89_file_get_kind(const char *name) {
 	(void)name;
 	return FW89_FILE_OTHER;
 }
@@ -17,32 +19,32 @@ int fw89_file_kind(const char *name) {
 void fw89_status_get(struct fw89_status *out) {
 	*out = (struct fw89_status){.card = FW89_CARD_MOUNTED};
 }
-int fw89_subscribe(fw89_app *app, unsigned mask, fw89_event_fn fn, void *ctx) {
+int fw89_event_subscribe(fw89_app *app, unsigned mask, fw89_event_callback fn, void *ctx) {
 	(void)app;
 	(void)mask;
 	(void)fn;
 	(void)ctx;
 	return 1;
 }
-void fw89_unsubscribe(int id) {
+void fw89_event_unsubscribe(int id) {
 	(void)id;
 }
-unsigned fw89_list_focus(fw89_screen *s) {
+unsigned fw89_list_focused_row(fw89_screen *s) {
 	(void)s;
 	return 0;
 }
-void fw89_list_set_focus(fw89_screen *s, unsigned focus) {
+void fw89_list_set_focused_row(fw89_screen *s, unsigned focus) {
 	(void)s;
 	(void)focus;
 }
-void fw89_list_path(fw89_screen *s, const char *path) {
+void fw89_list_set_path_line(fw89_screen *s, const char *path) {
 	(void)s;
 	(void)path;
 }
-int fw89_collate(const char *a, const char *b) {
+int fw89_name_compare(const char *a, const char *b) {
 	return strcmp(a, b);
 }
-bool fw89_same_name(const char *a, const char *b) {
+bool fw89_name_equals(const char *a, const char *b) {
 	return !strcmp(a, b);
 }
 
@@ -56,21 +58,22 @@ bool fw89_fs_space(const char *dir, uint64_t *avail, uint64_t *total, uint64_t *
 void ui_free_text(char *buf, size_t len, uint64_t bytes) {
 	snprintf(buf, len, "%llu", (unsigned long long)bytes);
 }
-fw89_settings *fw89_settings_open(const struct fw89_settings_def *def) {
+int fw89_settings_open(const struct fw89_settings_definition *def, fw89_settings **out) {
 	(void)def;
-	return NULL;
+	*out = NULL;
+	return *out ? 0 : -1;
 }
 void fw89_settings_close(fw89_settings *st) {
 	(void)st;
 }
-size_t fw89_settings_get_str(fw89_settings *st, uint16_t id, char *buf, size_t len) {
+int fw89_settings_get_string(fw89_settings *st, uint16_t id, char *buf, size_t len) {
 	(void)st;
 	(void)id;
 	(void)len;
 	*buf = '\0';
 	return 0;
 }
-int fw89_settings_set_str(fw89_settings *st, uint16_t id, const char *value) {
+int fw89_settings_set_string(fw89_settings *st, uint16_t id, const char *value) {
 	(void)st;
 	(void)id;
 	(void)value;
@@ -100,12 +103,12 @@ int main(int argc, char **argv) {
 	const char *why = NULL;
 	for (int i = 0; i < 130; i++)
 		strcat(text, "Ж");
-	CHECK(!editor_done(the_app.top, text, &why) && why && !strcmp(why, "files.name_long"));
+	CHECK(!editor_done(the_app.top, text, &why, NULL) && why && !strcmp(why, "files.name_long"));
 	snprintf(cmd, sizeof(cmd), "test -z \"$(ls '%s')\"", work);
 	CHECK(system(cmd) == 0);
 
 	/* The spaces around a name don't count. */
-	CHECK(editor_done(the_app.top, "   Photos   ", &why));
+	CHECK(editor_done(the_app.top, "   Photos   ", &why, NULL));
 	snprintf(cmd, sizeof(cmd), "test -d '%s/Photos'", work);
 	CHECK(system(cmd) == 0);
 	return failures != 0;

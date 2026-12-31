@@ -2,7 +2,7 @@
 /*
  * What the phone's keys do on every screen (doc/ui/README.md, "Keys"), for FW89's own apps: the keys
  * of Settings, Keys and what a press and a hold of each does. A key is known by its role (enum
- * fw89_role). Call from the UI thread.
+ * fw89_key_role). Call from the UI thread.
  *
  * A choice is a target (fw89/system/target.h): an action's, "act:NAME", or the app, the page of
  * Settings or the number that the key opens.
@@ -15,7 +15,7 @@
 
 #define FW89_TARGET_ACTION "act:"
 
-/* The phone's keys in the page's order, the softkeys last; FW89_ROLE_NONE past the end. */
+/* The phone's keys in the page's order, the softkeys last; FW89_KEY_ROLE_NONE past the end. */
 int fw89_keys_at(unsigned index);
 /* "END", "Voice memo": as the phone's own keypad has it. */
 const char *fw89_keys_name(int role);

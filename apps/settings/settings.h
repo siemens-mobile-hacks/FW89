@@ -3,16 +3,17 @@
  * bluetooth.c. */
 #pragma once
 
+#include <fw89/system/event.h>
 #include <stddef.h>
 #include <stdint.h>
 
 #include <fw89/fw89.h>
 #include <fw89/system/icon_packs.h>
 
-/* The phone's settings as last read or set (fw89_sys_get): the screens draw from these, so a
+/* The phone's settings as last read or set (fw89_system_setting_get): the screens draw from these, so a
    service that doesn't answer leaves the default rather than an empty row. */
 int32_t st_get(int id);
-/* Sets a setting and keeps the value; 0 or the error of fw89_sys_set. */
+/* Sets a setting and keeps the value; 0 or the error of fw89_system_setting_set. */
 int st_set(int id, int32_t value);
 
 /* The text of key with "{v}" replaced by v, into buf. */
@@ -61,6 +62,7 @@ void icon_packs_import(fw89_app *app, const char *path);
 
 /* The SIM and the network (phone.c), not in SGOLD images. */
 void phone_start(fw89_app *app);
+void phone_sim_event(const struct fw89_system_event *ev, void *ctx);
 void phone_event(const struct fw89_event *ev);
 void phone_push(fw89_app *app);
 void phone_codes_push(fw89_app *app);

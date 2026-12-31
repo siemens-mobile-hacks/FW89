@@ -28,7 +28,7 @@ enum files_drive {
 	DRIVE_CONFIG = FW89_DRIVE_CONFIG,
 	DRIVE_APPS = FW89_DRIVE_APPS, /* /app, the installed packages (D111): read-only */
 	DRIVE_CARD = FW89_DRIVE_CARD,
-	DRIVE_COUNT = FW89_DRIVES
+	DRIVE_COUNT = FW89_DRIVE_COUNT
 };
 
 struct files_entry {
@@ -118,7 +118,7 @@ struct files_op {
 	fw89_screen *from;   /* the folder screen to show the result on */
 	struct fop_list *list;
 	char src[FOP_PATH_MAX], dst[FOP_PATH_MAX]; /* src: the first of them */
-	fw89_timer *poll;
+	int poll;
 	bool cancelled;
 	enum fop_onto onto;
 	uint32_t both, folders;       /* files and folders whose place is taken, not asked about yet */
@@ -159,15 +159,15 @@ struct files {
 	unsigned clip_index, clip_page;
 	int transfer_kind;
 	int sub;
-	uint8_t card; /* enum fw89_card, as last seen */
+	uint8_t card; /* enum fw89_card_state, as last seen */
 	struct files_folder *folders;
 	fw89_screen *front;
 	struct fop_scan delete_scan;
 	struct fop_there there; /* of the last scan with a destination */
 	bool confirmed_dir;
 	struct files_op op; /* op.op is NULL when nothing runs */
-	fw89_timer *rescan;
-	fw89_timer *store_wait; /* the packages are read again after a store job */
+	int rescan;
+	int store_wait; /* the packages are read again after a store job */
 	unsigned rescan_tries;
 	struct files_edit edit;
 	char dialog_path[FOP_PATH_MAX]; /* target of the install, uninstall or delete question */
@@ -218,7 +218,7 @@ int files_option(fw89_screen *s, const char *key);
 unsigned files_drives(int out[DRIVE_COUNT]);
 /* "Memory card/Music/Кино" for /card/Music/Кино. */
 void files_display_path(char *buf, size_t len, const char *path);
-/* The longest file name the drive takes, in fw89_name_units(). */
+/* The longest file name the drive takes, in fw89_file_name_utf16_units(). */
 size_t files_name_max(int drive);
 /* Free and total bytes of a drive; false when it can't be read. */
 bool files_space(int drive, uint64_t *avail, uint64_t *total, uint64_t *bsize);
@@ -241,7 +241,7 @@ bool files_is_library(const char *name);
 /* Opens the file at P as its type wants: a player, a viewer, Java, a program (S: a Files screen).
  */
 void files_open_file(fw89_screen *s, const char *p);
-/* Whether Java runs the jar at path where it is (fw89_java_run's limits). */
+/* Whether Java runs the jar at path where it is (fw89_java_start_program's limits). */
 bool files_jar_runs_here(const char *path);
 /* Asks to install the jar at path, and the .jad beside it, on the phone (install.c), then runs it
    there. */
@@ -249,7 +249,7 @@ void files_ask_install(fw89_screen *s, const char *path);
 uint16_t files_icon(const char *name, bool dir);
 
 /* Folders (folder.c). */
-extern const struct fw89_screen_def files_drives_def, files_folder_def;
+extern const struct fw89_screen_definition files_drives_def, files_folder_def;
 void files_push_folder(fw89_app *app, const char *path);
 /* A file's size, read the first time it is asked for; "" when it can't be read. */
 const char *files_entry_size(

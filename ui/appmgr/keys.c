@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: MIT */
 /*
  * The keys of Settings, Keys: their names and defaults on this phone, and what the user chose. Only
- * the changed ones are in the file, FW89_DIR_APPS/keys.layout, a record's place being the role
+ * the changed ones are in the file, FW89_FOLDER_APPS/keys.layout, a record's place being the role
  * times two, plus one for a hold.
  */
 #include <errno.h>
@@ -51,7 +51,7 @@ static const struct fw89_key_action actions[UI_ACT_COUNT] = {
 /* --- This phone's keys ------------------------------------------------------------------------ */
 
 static bool softkey(int role) {
-	return role == FW89_ROLE_SOFT_LEFT || role == FW89_ROLE_SOFT_RIGHT;
+	return role == FW89_KEY_ROLE_SOFT_LEFT || role == FW89_KEY_ROLE_SOFT_RIGHT;
 }
 
 static const char *board_name(int role) {
@@ -64,22 +64,22 @@ bool ui_keys_has(int role) {
 }
 
 int fw89_keys_at(unsigned index) {
-	static const uint8_t order[] = {FW89_ROLE_END, FW89_ROLE_APP_SWITCHER, FW89_ROLE_MUSIC,
-	        FW89_ROLE_PLAY_PAUSE, FW89_ROLE_MUSIC, FW89_ROLE_CAMERA, FW89_ROLE_VOLUME_UP,
-	        FW89_ROLE_VOLUME_DOWN, FW89_ROLE_SOFT_LEFT, FW89_ROLE_SOFT_RIGHT};
-	const char *music = board_name(FW89_ROLE_MUSIC);
+	static const uint8_t order[] = {FW89_KEY_ROLE_END, FW89_KEY_ROLE_APP_SWITCHER, FW89_KEY_ROLE_MUSIC,
+	        FW89_KEY_ROLE_PLAY_PAUSE, FW89_KEY_ROLE_MUSIC, FW89_KEY_ROLE_CAMERA, FW89_KEY_ROLE_VOLUME_UP,
+	        FW89_KEY_ROLE_VOLUME_DOWN, FW89_KEY_ROLE_SOFT_LEFT, FW89_KEY_ROLE_SOFT_RIGHT};
+	const char *music = board_name(FW89_KEY_ROLE_MUSIC);
 	/* A key named Music comes before Play/pause, one named Voice memo after it. */
 	unsigned skipped = music && !strcmp(music, "music") ? 4 : 2;
 	for (unsigned i = 0; i < sizeof(order); i++)
 		if (i != skipped && ui_keys_has(order[i]) && index-- == 0)
 			return order[i];
-	return FW89_ROLE_NONE;
+	return FW89_KEY_ROLE_NONE;
 }
 
 const char *fw89_keys_name(int role) {
 	char key[40];
 	if (softkey(role))
-		return ui_tr(role == FW89_ROLE_SOFT_LEFT ? "shortcuts.left" : "shortcuts.right");
+		return ui_tr(role == FW89_KEY_ROLE_SOFT_LEFT ? "shortcuts.left" : "shortcuts.right");
 	const char *name = board_name(role);
 	snprintf(key, sizeof(key), "keys.key.%s", name ? name : "end");
 	return ui_tr(key);
@@ -91,25 +91,25 @@ bool fw89_keys_has_press(int role) {
 
 static enum ui_act default_act(int role, bool hold) {
 	bool unset;
-	if (role == FW89_ROLE_END)
+	if (role == FW89_KEY_ROLE_END)
 		/* A phone without a key for it opens the switcher with END. */
 		return hold                                  ? UI_ACT_BACK
-		       : board_name(FW89_ROLE_APP_SWITCHER) ? UI_ACT_IDLE_MENU
+		       : board_name(FW89_KEY_ROLE_APP_SWITCHER) ? UI_ACT_IDLE_MENU
 		                                            : UI_ACT_SWITCHER;
-	if (role == FW89_ROLE_APP_SWITCHER)
+	if (role == FW89_KEY_ROLE_APP_SWITCHER)
 		return hold ? UI_ACT_STOP : UI_ACT_SWITCHER;
 	if (hold || softkey(role) || !platform_board_key((unsigned)role, &unset) || unset)
 		return UI_ACT_NOTHING;
 	switch (role) {
-		case FW89_ROLE_MUSIC:
+		case FW89_KEY_ROLE_MUSIC:
 			return UI_ACT_NOW_PLAYING;
-		case FW89_ROLE_PLAY_PAUSE:
+		case FW89_KEY_ROLE_PLAY_PAUSE:
 			return UI_ACT_PLAY_PAUSE;
-		case FW89_ROLE_CAMERA:
+		case FW89_KEY_ROLE_CAMERA:
 			return UI_ACT_CAMERA;
-		case FW89_ROLE_VOLUME_UP:
+		case FW89_KEY_ROLE_VOLUME_UP:
 			return UI_ACT_VOLUME_UP;
-		case FW89_ROLE_VOLUME_DOWN:
+		case FW89_KEY_ROLE_VOLUME_DOWN:
 			return UI_ACT_VOLUME_DOWN;
 		default:
 			return UI_ACT_NOTHING;
@@ -118,7 +118,7 @@ static enum ui_act default_act(int role, bool hold) {
 
 /* --- What the user chose ---------------------------------------------------------------------- */
 
-#define PLACES (FW89_ROLE_COUNT * 2)
+#define PLACES (FW89_KEY_ROLE_COUNT * 2)
 
 /* id NULL: the default. */
 struct choice {
@@ -176,7 +176,7 @@ static void load(void) {
 		return;
 	loaded = true;
 	unread = 0;
-	/* As menu_store.c: fw89_fs_app_path() would make the folder. */
+	/* As menu_store.c: fw89_app_get_file_path() would make the folder. */
 	snprintf(path, sizeof(path), "%s/keys.layout", sdk_port_apps_dir());
 	int no_memory = 0, err = target_file_read(path, loaded_one, &no_memory);
 	if (!err)
@@ -211,7 +211,7 @@ static int save(const struct choice *c) {
 	char path[128];
 	struct target_writer w = {0};
 	bool any = false;
-	int err = fw89_fs_app_path("keys", "layout", path, sizeof(path));
+	int err = fw89_app_get_file_path("keys", "layout", path, sizeof(path));
 	if (err)
 		return err;
 	for (unsigned i = 0; i < PLACES; i++) {

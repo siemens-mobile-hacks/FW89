@@ -149,11 +149,21 @@ class AppStore(unittest.TestCase):
         cls.tmp = Path(tempfile.mkdtemp(prefix='appstore-'))
         cls.sdk = cls.tmp / 'sdk'
         cls.sdk.mkdir()
+        # These fixtures emulate the 0.44 core, independently of the development SDK.
+        headers = cls.sdk / 'include'
+        shutil.copytree(ROOT / 'sdk/include', headers)
+        version = headers / 'fw89/version.h'
+        version.write_text('#define FW89_SDK_VERSION_MAJOR 0\n#define FW89_SDK_VERSION_MINOR 44\n')
+        # The fixture core only passes fw89_app_definition. Pin its ABI string so
+        # production SDK growth cannot move filler modules across erase boundaries.
+        (headers / 'fw89/abi.h').write_text(
+            '#define FW89_STR_(x) #x\n#define FW89_STR(x) FW89_STR_(x)\n'
+            '#define FW89_ABI_STRUCTS "fw89_app_definition:1"\n')
         (cls.sdk / 'sdk.json').write_text(
             '{"image": "test", "exports": "exports.txt", "include": ["%s"], "cflags": '
             '["-mcpu=arm926ej-s", "-marm", "-Os", "-ffunction-sections", "-fdata-sections", '
             '"-fno-common", "-fno-unwind-tables", "-fno-asynchronous-unwind-tables", '
-            '"-Wall", "-Werror"]}' % (ROOT / 'sdk/include'))
+            '"-Wall", "-Werror"]}' % headers)
         (cls.sdk / 'exports.txt').write_text('core 0.44\n' + '\n'.join(sorted(CORE)) + '\n')
         srcs = [HARNESS / 'storerun.c', ROOT / 'lib/appstore/src/emit.c',
                 ROOT / 'lib/appstore/src/relocs.c'] + [
@@ -189,7 +199,7 @@ class AppStore(unittest.TestCase):
 
     def store(self, image, *args, host=False, cut=None, core=1, relink=False, readonly=None,
               head=None, late=False, blank=True, fixed=False, app_abi=None, known=None,
-              area=None, flashed_to=None):
+              area=None, flashed_to=None, sdk=None):
         opts = (['--known', known] if known else []) + ['--core-id', str(core)] + (['--cut', str(cut)] if cut is not None else []) + (
             ['--relink'] if relink else []) + (
             ['--readonly', str(readonly)] if readonly is not None else []) + (
@@ -198,6 +208,8 @@ class AppStore(unittest.TestCase):
             ['--flashed-to', hex(flashed_to)] if flashed_to is not None else []) + (
             ['--late'] if late else []) + (['--fixed'] if fixed else []) + (
             ['--app-abi', str(app_abi)] if app_abi is not None else []) + ([] if blank else ['--no-blank'])
+        if sdk:
+            opts.extend(['--core', sdk])
         # Relative fixture paths fit in the semihosting command line under a long TMPDIR.
         cmd = [self.host] if host else ['qemu-arm', '-cpu', 'arm926', self.arm.name]
         script = Path(str(image) + '.cmds')
@@ -298,6 +310,16 @@ class AppStore(unittest.TestCase):
         out = self.ok(img, 'run', 'relocs', 'again', ',', 'run', 'relocs', 'again')
         self.assertEqual(out.count('bss 1 data 5'), 2)
         self.assertEqual(out.count('unmap'), out.count('map data'))
+
+    def test_sdk_generation(self):
+        img = self.image('sdk-generation')
+        elf = self.relocs()
+        p = self.store(img, 'install', elf, sdk='1.0')
+        self.assertIn('requires a different FW89 SDK', p.stdout)
+        self.ok(img, 'install', elf)
+        out = self.ok(img, 'list', sdk='1.0', relink=True)
+        self.assertIn('state needs rebuild', out)
+        self.assertIn('state ready', self.ok(img, 'list'))
 
     def test_needs_newer_core(self):
         """A module that uses what the firmware doesn't have yet: a code of its own."""
@@ -1212,7 +1234,7 @@ class AppStore(unittest.TestCase):
         self.assertIn('title: Bundled app\n', self.fw89pkg('info', app).stdout)
         # Sources with FW89_TITLE; options may add none twice.
         src = self.tmp / 'macro.c'
-        src.write_text('#include <fw89/package.h>\nFW89_CONSOLE("macro", "1.0");\n'
+        src.write_text('#include <fw89/package.h>\nFW89_CONSOLE_PROGRAM("macro", "1.0");\n'
                        'FW89_TITLE("Macro tool");\nFW89_MANIFEST_RECORD("title.ru=Макро\\0");\n'
                        'int main(void) { return 0; }\n')
         obj = self.tmp / 'macro.o'

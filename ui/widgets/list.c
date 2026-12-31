@@ -31,7 +31,7 @@ static int32_t view_h(const fw89_screen *s) {
 static void fill(fw89_screen *s, unsigned i, struct fw89_row *r) {
 	memset(r, 0, sizeof(*r));
 	r->icon = FW89_ICON_NONE;
-	r->usage = -1;
+	r->usage_per_mille = -1;
 	r->kind = (uint8_t)(s->list.kind >= 0 ? s->list.kind : FW89_ROW_SINGLE);
 	s->list.row(s, i, r);
 }
@@ -53,20 +53,20 @@ static uint64_t mix_str(uint64_t h, const char *t) {
 
 static uint64_t row_sum(const struct fw89_row *r) {
 	uint64_t h = 0xCBF29CE484222325ull;
-	uint8_t b[] = {r->kind, r->tail, r->flags, r->on, r->level, r->max};
+	uint8_t b[] = {r->kind, r->tail, r->dimmed, r->label_scrolls, r->second_line_scrolls, r->second_line_dimmed, r->hold_line_dimmed, r->second_line_large, r->accent_icon, r->icon_as_wide_as_image, r->on, r->slider_level, r->slider_max};
 	h = mix(h, b, sizeof(b));
 	h = mix(h, &r->icon, sizeof(r->icon));
-	h = mix(h, &r->usage, sizeof(r->usage));
-	h = mix_str(h, r->num);
+	h = mix(h, &r->usage_per_mille, sizeof(r->usage_per_mille));
+	h = mix_str(h, r->number);
 	h = mix_str(h, r->label);
-	h = mix_str(h, r->sub);
+	h = mix_str(h, r->second_line);
 	h = mix_str(h, r->value);
-	h = mix_str(h, r->app);
+	h = mix_str(h, r->app_id);
 	h = mix(h, &r->image, sizeof(r->image));
-	h = mix(h, &r->image_w, sizeof(r->image_w));
-	h = mix(h, &r->image_h, sizeof(r->image_h));
+	h = mix(h, &r->image_width, sizeof(r->image_width));
+	h = mix(h, &r->image_height, sizeof(r->image_height));
 	if (r->image)
-		h = mix(h, r->image, (size_t)r->image_w * r->image_h * sizeof(uint16_t));
+		h = mix(h, r->image, (size_t)r->image_width * r->image_height * sizeof(uint16_t));
 	return h;
 }
 
@@ -414,16 +414,16 @@ bool ui_list_key(fw89_screen *s, const struct fw89_key *k) {
 		return false;
 	int d = fw89_key_digit(k);
 	switch (k->role) {
-		case FW89_ROLE_UP:
+		case FW89_KEY_ROLE_UP:
 			move(s, w, -1);
 			return true;
-		case FW89_ROLE_DOWN:
+		case FW89_KEY_ROLE_DOWN:
 			move(s, w, 1);
 			return true;
-		case FW89_ROLE_CENTER:
-			if (k->type != FW89_KEY_PRESS || !s->def->activate || !focusable(w, s->list.focus))
+		case FW89_KEY_ROLE_CENTER:
+			if (k->type != FW89_KEY_PRESS || !s->def->row_chosen || !focusable(w, s->list.focus))
 				return false;
-			s->def->activate(s, s->list.focus);
+			s->def->row_chosen(s, s->list.focus);
 			return true;
 		default:
 			break;
@@ -436,8 +436,8 @@ bool ui_list_key(fw89_screen *s, const struct fw89_key *k) {
 			s->list.focus = i;
 			keep_visible(s, w);
 			draw(s, w);
-			if (s->def->activate)
-				s->def->activate(s, i);
+			if (s->def->row_chosen)
+				s->def->row_chosen(s, i);
 			return true;
 		}
 	}

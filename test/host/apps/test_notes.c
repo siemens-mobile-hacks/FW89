@@ -7,13 +7,13 @@
  */
 #include "sdk_stand_in_edit.h"
 
-#undef FW89_DIR_APPS
-#define FW89_DIR_APPS work
+#undef FW89_FOLDER_APPS
+#define FW89_FOLDER_APPS work
 static bool full; /* /data refuses the next save */
 static int replace(const char *path, const void *data, size_t len) {
-	return full ? -ENOSPC : fw89_fs_replace(path, data, len);
+	return full ? -ENOSPC : fw89_file_replace(path, data, len);
 }
-#define fw89_fs_replace replace
+#define fw89_file_replace replace
 #include "notes.c"
 
 static bool is(unsigned id, const char *want) {
@@ -30,14 +30,14 @@ int main(int argc, char **argv) {
 	char cmd[300];
 	snprintf(cmd, sizeof(cmd), "rm -rf '%s' && mkdir -p '%s'", work, work);
 	CHECK(system(cmd) == 0);
-	const struct fw89_app_def *app = &fw89_app_notes;
+	const struct fw89_app_definition *app = &fw89_app_notes;
 	CHECK(app->create(&the_app) == 0);
 
 	/* OK on the empty list writes a note; a full memory is named, and the text stays. */
-	CHECK(key(the_app.top, &(struct fw89_key){.type = FW89_KEY_PRESS, .role = FW89_ROLE_CENTER}));
+	CHECK(key(the_app.top, &(struct fw89_key){.type = FW89_KEY_PRESS, .role = FW89_KEY_ROLE_CENTER}));
 	const char *why = NULL;
 	full = true;
-	CHECK(!save(the_app.top, "zero", &why) && !strcmp(why, "files.err_phone_full"));
+	CHECK(!save(the_app.top, "zero", &why, NULL) && !strcmp(why, "files.err_phone_full"));
 	full = false;
 	fw89_screen_pop(the_app.top);
 

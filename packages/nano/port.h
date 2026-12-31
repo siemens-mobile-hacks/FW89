@@ -24,7 +24,7 @@ struct game {
 	unsigned mv;
 	bool scan, bluetooth;
 	nj_u4 last_scan, last_update;
-	fw89_pcm *feed;
+	fw89_audio_stream *feed;
 	int rate, channels, tone_idx, tone_count;
 	nj_u4 next_tone;
 	nj_audio_tone *tones;

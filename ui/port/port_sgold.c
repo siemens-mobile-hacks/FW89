@@ -124,7 +124,7 @@ int ui_start(void) {
 		struct input_event ev;
 		while (read(fd, &ev, sizeof(ev)) == sizeof(ev)) {
 			struct fw89_key key = {.type = ev.type, .role = ev.role,
-			        .code = ev.key, .count = ev.value};
+			        .code = ev.key, .repeat_count = ev.value};
 			ui_core_key(&key);
 			if (key.type == FW89_KEY_RELEASE) {
 				keys++;

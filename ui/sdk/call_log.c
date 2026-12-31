@@ -1,4 +1,5 @@
 /* SPDX-License-Identifier: MIT */
+#include <fw89/system/fs.h>
 #include <errno.h>
 #include <fcntl.h>
 #include <stdlib.h>
@@ -45,7 +46,7 @@ static bool complete(const char *path, void *ctx) {
 static int path_of(enum calls_list list, char path[128]) {
 	char name[] = {(char)('0' + list), 0};
 
-	return list < CALLS_LISTS ? fw89_fs_app_path("calls", name, path, 128) : -EINVAL;
+	return list < CALLS_LISTS ? fw89_app_get_file_path("calls", name, path, 128) : -EINVAL;
 }
 
 static int load(enum calls_list list, struct file *f) {
@@ -55,7 +56,7 @@ static int load(enum calls_list list, struct file *f) {
 	f->count = 0;
 	if (err)
 		return err;
-	int fd = fw89_fs_open(path, complete, f);
+	int fd = fw89_file_open_legacy(path, complete, f);
 	if (fd == -ENOENT) {
 		f->count = 0;
 		return 0;
@@ -72,7 +73,7 @@ static int store(enum calls_list list, struct file *f) {
 
 	f->magic = MAGIC;
 	f->check = check(f);
-	return err ? err : fw89_fs_replace(path, f, SIZE(f->count));
+	return err ? err : fw89_file_replace(path, f, SIZE(f->count));
 }
 
 int calls_read(enum calls_list list, struct calls_entry e[CALLS_MAX]) {

@@ -33,7 +33,7 @@ static struct {
 	void *work;
 	uint16_t *pixels;
 	pthread_t thread;
-	fw89_capture *mic;
+	fw89_microphone *mic;
 	struct aacenc *aac;
 	int fd;
 	bool monitor, started;
@@ -113,7 +113,7 @@ static int audio_blocks(uint32_t *at) {
 	if (session.mic) {
 		for (unsigned i = 0; i < 150; i++) {
 			uint64_t t;
-			long n = fw89_audio_capture_read(session.mic, pcm, BLOCK, &t, 0);
+			long n = fw89_microphone_read(session.mic, 0, &t, pcm, BLOCK);
 			if (n < 0)
 				return (int)n;
 			if (!n)
@@ -179,7 +179,7 @@ static void *worker(void *arg) {
 	int end = enc_rec_end(session.encoder, (uint64_t)session.ms * 1000);
 	progress();
 	if (session.mic) {
-		fw89_audio_capture_stop(session.mic);
+		fw89_microphone_stop(session.mic);
 		session.mic = NULL;
 	}
 	session.error = err ? err : end;
@@ -189,7 +189,7 @@ static void release(void) {
 	if (session.monitor)
 		audiod_monitor_stop();
 	if (session.mic)
-		fw89_audio_capture_stop(session.mic);
+		fw89_microphone_stop(session.mic);
 	aacenc_close(session.aac);
 	free(session.pixels);
 	free(session.work);
@@ -245,7 +245,7 @@ int fw89_screenrec_start(const struct fw89_screenrec_config *cfg, int fd) {
 			session.monitor = true;
 		}
 		if (cfg->audio & 1) {
-			err = fw89_audio_capture_start(RATE, 3000, &session.mic);
+			err = fw89_microphone_start(RATE, 3000, &session.mic);
 			if (err)
 				goto fail;
 		}
@@ -283,9 +283,9 @@ static void mark_key(const struct fw89_key *k) {
 	static const unsigned roles[] = {0, 0x108421f, 0x1e8fa51, 0x0115440, 0x0475444, 0x04255c4,
 	        0x0447c44, 0x0417d04, 0x1151151, 0, 0x0f4a718, 0x10c7310, 0x0427c84, 0x0007c00,
 	        0x0e88231, 0x1f8d63f};
-	unsigned bits = k->code >= FW89_KC_NUM0 && k->code <= FW89_KC_HASH
-	                        ? symbols[k->code - FW89_KC_NUM0]
-	                : k->role < FW89_ROLE_COUNT ? roles[k->role]
+	unsigned bits = k->code >= FW89_KEY_CODE_0 && k->code <= FW89_KEY_CODE_HASH
+	                        ? symbols[k->code - FW89_KEY_CODE_0]
+	                : k->role < FW89_KEY_ROLE_COUNT ? roles[k->role]
 	                                            : 0;
 	if (!bits || session.cfg.width < 24 || session.cfg.height < 24)
 		return;
@@ -293,7 +293,7 @@ static void mark_key(const struct fw89_key *k) {
 		for (unsigned x = 0; x < 20; x++) {
 			bool ink = x >= 2 && x < 17 && y >= 2 && y < 17 &&
 			           (bits & (1u << (24 - 5 * ((y - 2) / 3) - (x - 2) / 3)));
-			if (k->type == FW89_KEY_LONG && y == 18)
+			if (k->type == FW89_KEY_LONG_PRESS && y == 18)
 				ink = true;
 			session.pixels[(session.cfg.height - 24 + y) * session.cfg.width + session.cfg.width -
 			               24 + x] = ink ? 0xffff : 0;

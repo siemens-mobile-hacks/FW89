@@ -49,11 +49,16 @@ class ElfLoad(unittest.TestCase):
         cls.tmp = Path(tempfile.mkdtemp(prefix='elfload-'))
         cls.sdk = cls.tmp / 'sdk'
         cls.sdk.mkdir()
+        # These fixtures emulate the 0.44 core, independently of the development SDK.
+        headers = cls.sdk / 'include'
+        shutil.copytree(ROOT / 'sdk/include', headers)
+        version = headers / 'fw89/version.h'
+        version.write_text('#define FW89_SDK_VERSION_MAJOR 0\n#define FW89_SDK_VERSION_MINOR 44\n')
         (cls.sdk / 'sdk.json').write_text(
             '{"image": "test", "exports": "exports.txt", "include": ["%s"], "cflags": '
             '["-mcpu=arm926ej-s", "-marm", "-Os", "-ffunction-sections", "-fdata-sections", '
             '"-fno-common", "-fno-unwind-tables", "-fno-asynchronous-unwind-tables", '
-            '"-Wall", "-Werror"]}' % (ROOT / 'sdk/include'))
+            '"-Wall", "-Werror"]}' % headers)
         (cls.sdk / 'exports.txt').write_text('core 0.44\n' + '\n'.join(sorted(CORE)) + '\n')
         cls.arm = cls.tmp / 'elfrun.elf'
         run('arm-none-eabi-gcc', '-mcpu=arm926ej-s', '-marm', '-O1', '-g', '-std=c17', '-Wall',
@@ -88,7 +93,7 @@ class ElfLoad(unittest.TestCase):
         (root / 'vendor/helper.h').write_text('#define RESULT 0\n')
         (src / 'main.c').write_text(
             '#include <fw89/package.h>\n#include <helper.h>\n'
-            'FW89_CONSOLE(FW89_APP_NAME, FW89_APP_VERSION);\n'
+            'FW89_CONSOLE_PROGRAM(FW89_APP_NAME, FW89_APP_VERSION);\n'
             'int main(void) { return RESULT + VALUE; }\n')
         (root / 'data').write_text('welcome')
         manifest = dict(schema=1, name='demo', version='1.2', title={'en': 'Demo', 'ru': 'Пример'},
@@ -134,7 +139,7 @@ class ElfLoad(unittest.TestCase):
         (root / 'src').mkdir(parents=True)
         (root / 'fw89.json').write_text('{"schema":1,"name":"demo","title":"Demo","version":"1"}')
         (root / 'src/main.c').write_text(
-            '#include <fw89/package.h>\nFW89_CONSOLE("demo", "1");\n'
+            '#include <fw89/package.h>\nFW89_CONSOLE_PROGRAM("demo", "1");\n'
             'FW89_REQUIRES("absent", "1");\nint main(void) { return 0; }\n')
         result = run(sys.executable, FW89PKG, 'build', root, '--sdk', self.sdk, check=False)
         self.assertIn('missing bundled library absent', result.stderr)
@@ -210,6 +215,15 @@ class ElfLoad(unittest.TestCase):
         self.assertEqual(p.returncode, 1)
         self.assertIn('error: needs mylib 2.0 or newer, 1.5 is installed', p.stdout)
 
+    def test_sdk_generation_before_imports(self):
+        elf = self.built('other-sdk', 'missing.c')
+        for core in ('1.0', '65536.1', '0.bad'):
+            with self.subTest(core=core):
+                p = self.elfrun('--core', core, elf)
+                self.assertEqual(p.returncode, 1)
+                self.assertIn('incompatible SDK', p.stdout)
+                self.assertNotIn('does not export', p.stdout)
+
     def test_core_too_old(self):
         elf = self.built('abi-core', 'abi.c')
         self.assertIn(('core', '0.44'), fw89pkg.describe(elf32.Elf(elf.read_bytes()))[0]
@@ -235,21 +249,21 @@ class ElfLoad(unittest.TestCase):
 
     def test_structure_versions(self):
         elf = self.built('abi', 'abi.c')
-        self.assertIn('fw89_app_def:1', fw89pkg.describe(elf32.Elf(elf.read_bytes()))[0]['abi'])
+        self.assertIn('fw89_app_definition:1', fw89pkg.describe(elf32.Elf(elf.read_bytes()))[0]['abi'])
         p = self.elfrun(elf)
         self.assertIn('took 1', p.stdout)
         p = self.elfrun('--abi', '2', '1', elf)
         self.assertIn('took 1', p.stdout, 'the firmware still accepts v1')
         p = self.elfrun('--abi', '2', '2', elf)
         self.assertEqual(p.returncode, 1)
-        self.assertIn('error: core_take_app: built with struct fw89_app_def v1, firmware takes '
+        self.assertIn('error: core_take_app: built with struct fw89_app_definition v1, firmware takes '
                       'v2-2\n', p.stdout)
         self.assertNotIn('newer', p.stdout)
 
     def test_file_extensions(self):
         src = self.tmp / 'reader.c'
-        src.write_text('#include <fw89/package.h>\nFW89_UI_APP("reader", "1", reader);\n'
-                       'FW89_FILE_EXTENSION("Md");\nFW89_FILE_EXTENSION("rst");\n'
+        src.write_text('#include <fw89/package.h>\nFW89_APP("reader", "1", reader);\n'
+                       'FW89_OPENS_FILES_WITH_EXTENSION("Md");\nFW89_OPENS_FILES_WITH_EXTENSION("rst");\n'
                        'const int reader = 1;\n')
         elf = self.built('reader', src, opts=['--extension', 'txt'])
         man = fw89pkg.describe(elf32.Elf(elf.read_bytes()))[0]
@@ -258,10 +272,27 @@ class ElfLoad(unittest.TestCase):
             _, result = self.module('invalid', src, opts=['--extension', invalid])
             self.assertNotEqual(result.returncode, 0)
             self.assertIn('file extension', result.stderr)
-        records = [('name', 'reader'), ('version', '1'), ('sdk', '1'), ('kind', 'console'),
+        records = [('name', 'reader'), ('version', '1'), ('sdk', '1.0'), ('kind', 'console'),
                    ('entry', 'main'), ('extension', 'txt')]
         with self.assertRaisesRegex(fw89pkg.Error, 'UI apps'):
             fw89pkg.check_manifest(records, 'console')
+
+    def test_launcher_manifest(self):
+        src = self.tmp / 'home.c'
+        src.write_text('#include <fw89/package.h>\nFW89_APP("home", "1", home);\n'
+                       'FW89_LAUNCHER;\nconst int home = 1;\n')
+        elf = self.built('home', src)
+        man = fw89pkg.describe(elf32.Elf(elf.read_bytes()))[0]
+        self.assertEqual(man['launcher'], '1')
+        base = [('name', 'home'), ('version', '1'), ('sdk', '0.44')]
+        marker = [('launcher', '1')]
+        ui = [('kind', 'ui'), ('entry', 'home')]
+        for bad in (ui + marker * 2, ui + [('launcher', '0')],
+                    [('kind', 'ui'), ('entry', '')] + marker,
+                    [('kind', 'console'), ('entry', 'main')] + marker,
+                    [('kind', 'library'), ('entry', '')] + marker):
+            with self.subTest(bad=bad), self.assertRaises(fw89pkg.Error):
+                fw89pkg.check_manifest(base + bad, 'home')
 
     def test_manifest_from_options(self):
         # Sources without fw89/package.h (an app built outside the firmware): the manifest made
@@ -275,7 +306,7 @@ class ElfLoad(unittest.TestCase):
             '1.0', '--kind', 'console', '-o', elf, obj)
         man = fw89pkg.describe(elf32.Elf(elf.read_bytes()))[0]
         self.assertEqual((man['name'], man['kind'], man['entry']), ('plain', 'console', 'main'))
-        self.assertIn('fw89_app_def:1', man['abi'])
+        self.assertIn('fw89_app_definition:1', man['abi'])
 
     def test_unsupported_relocation(self):
         _, p = self.module('badreloc', 'badreloc.S')
@@ -360,7 +391,7 @@ class ElfLoad(unittest.TestCase):
 
     def test_package_sdk_bounds(self):
         src = self.tmp / 'bounds.c'
-        src.write_text('#include <fw89/package.h>\nFW89_CONSOLE("bounds", "1.0");\n'
+        src.write_text('#include <fw89/package.h>\nFW89_CONSOLE_PROGRAM("bounds", "1.0");\n'
                        'FW89_REQUIRES("core", "0.44.0");\nint main(void) { return 0; }\n')
         elf = self.built('bounds', src)
         catalog = self.tmp / 'null-bounds.json'

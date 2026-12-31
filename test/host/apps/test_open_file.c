@@ -1,6 +1,9 @@
 /* SPDX-License-Identifier: MIT */
 /* What a file is by its name and which app it opens in (ui/sdk/open_file.c), on stand-ins for the
  * SDK calls behind it. */
+#include <fw89/system/picture.h>
+#include <fw89/system/video.h>
+#include <fw89/system/program.h>
 #include <stdio.h>
 #include <string.h>
 #include <unistd.h>
@@ -38,7 +41,7 @@ int fw89_app_start(const char *id, const char *arg) {
 	return 0;
 }
 
-int fw89_app_start_file(const char *module, const char *arg, char *why, size_t len) {
+int fw89_app_start_from_file(const char *module, const char *arg, char *why, size_t len) {
 	(void)why;
 	(void)len;
 	CHECK_INT(strcmp(module, "/app/bin/reader"), 0);
@@ -51,8 +54,8 @@ int fw89_media_play_file(const char *path) {
 	return plays_as;
 }
 
-int fw89_audio_state_cached(struct fw89_playback *out) {
-	*out = (struct fw89_playback){.track = 7};
+int fw89_audio_get_playback(struct fw89_playback *out) {
+	*out = (struct fw89_playback){.track_id = 7};
 	return 0;
 }
 
@@ -64,12 +67,12 @@ bool fw89_picture_name(const char *name) {
 	return strstr(name, ".jpg") || strstr(name, ".PNG");
 }
 
-bool fw89_video_probe(const char *path) {
+int fw89_video_probe(const char *path) {
 	(void)path;
-	return !strcmp(looks_like, "video");
+	return strcmp(looks_like, "video") ? -ENOEXEC : 0;
 }
 
-int fw89_picture_probe(const char *path, struct fw89_picture_info *out) {
+int fw89_picture_get_info(const char *path, struct fw89_picture_info *out) {
 	(void)path;
 	(void)out;
 	return strcmp(looks_like, "picture") ? -EINVAL : 0;
@@ -77,7 +80,7 @@ int fw89_picture_probe(const char *path, struct fw89_picture_info *out) {
 
 static void check_open(const char *path, int result, const char *want, int line) {
 	started[0] = '\0';
-	int r = fw89_open_file(path);
+	int r = fw89_file_open_in_app(path);
 	if (r != result || strcmp(started, want)) {
 		printf("test_open_file.c:%d: %s: %d \"%s\", expected %d \"%s\"\n", line, path, r, started,
 		        result, want);
@@ -139,15 +142,15 @@ static void test_srt(void) {
 	char want[700];
 	const char *path = file("open-file.srt", "SRTF\0\0\4\0\270\1\350\3", 12);
 
-	CHECK_INT(fw89_file_kind("open-file.srt"), FW89_FILE_OTHER);
-	CHECK_INT(fw89_file_kind(path), FW89_FILE_AUDIO);
+	CHECK_INT(fw89_file_get_kind("open-file.srt"), FW89_FILE_OTHER);
+	CHECK_INT(fw89_file_get_kind(path), FW89_FILE_AUDIO);
 	OPENS(path, MUSIC);
 	CHECK_INT(strcmp(played, path), 0);
 	path = file("open-file.srt", "SRTF\372\377\1\0\270\1\144\0\371\377\2\0", 16);
-	CHECK_INT(fw89_file_kind(path), FW89_FILE_AUDIO);
+	CHECK_INT(fw89_file_get_kind(path), FW89_FILE_AUDIO);
 	OPENS(path, MUSIC);
 	path = file("open-file.srt", "1\n00:00:01,000 --> 00:00:02,000\nSRTF\n", 38);
-	CHECK_INT(fw89_file_kind(path), FW89_FILE_OTHER);
+	CHECK_INT(fw89_file_get_kind(path), FW89_FILE_OTHER);
 	snprintf(want, sizeof(want), "viewer %s", path);
 	OPENS(path, want);
 	remove(path);
@@ -158,18 +161,18 @@ int main(void) {
 	OPENS("/data/a.ogg", "reader /data/a.ogg");
 	REFUSES("/data/a.elf", -ENOTSUP);
 	REFUSES("/app/bin/a.md", -ENOTSUP);
-	CHECK_INT(fw89_file_kind("Song.MP3"), FW89_FILE_AUDIO);
-	CHECK_INT(fw89_file_kind("tune.mid"), FW89_FILE_AUDIO);
-	CHECK_INT(fw89_file_kind("clip.3gp"), FW89_FILE_VIDEO);
-	CHECK_INT(fw89_file_kind("a.PNG"), FW89_FILE_PICTURE);
-	CHECK_INT(fw89_file_kind("book.pdf"), FW89_FILE_DOCUMENT);
-	CHECK_INT(fw89_file_kind("notes.pkg89"), FW89_FILE_PROGRAM);
-	CHECK_INT(fw89_file_kind("game.jar"), FW89_FILE_PROGRAM);
-	CHECK_INT(fw89_file_kind("notes.txt"), FW89_FILE_OTHER);
-	CHECK_INT(fw89_file_kind("mp3"), FW89_FILE_OTHER);
-	CHECK_INT(fw89_file_kind(""), FW89_FILE_OTHER);
+	CHECK_INT(fw89_file_get_kind("Song.MP3"), FW89_FILE_AUDIO);
+	CHECK_INT(fw89_file_get_kind("tune.mid"), FW89_FILE_AUDIO);
+	CHECK_INT(fw89_file_get_kind("clip.3gp"), FW89_FILE_VIDEO);
+	CHECK_INT(fw89_file_get_kind("a.PNG"), FW89_FILE_PICTURE);
+	CHECK_INT(fw89_file_get_kind("book.pdf"), FW89_FILE_DOCUMENT);
+	CHECK_INT(fw89_file_get_kind("notes.pkg89"), FW89_FILE_PROGRAM);
+	CHECK_INT(fw89_file_get_kind("game.jar"), FW89_FILE_PROGRAM);
+	CHECK_INT(fw89_file_get_kind("notes.txt"), FW89_FILE_OTHER);
+	CHECK_INT(fw89_file_get_kind("mp3"), FW89_FILE_OTHER);
+	CHECK_INT(fw89_file_get_kind(""), FW89_FILE_OTHER);
 
-	CHECK_INT(fw89_file_kind("book.m4b"), FW89_FILE_AUDIO);
+	CHECK_INT(fw89_file_get_kind("book.m4b"), FW89_FILE_AUDIO);
 	OPENS("/card/a.mp3", MUSIC);
 	plays_as = -EIO;
 	REFUSES("/card/a.mp3", -EIO);

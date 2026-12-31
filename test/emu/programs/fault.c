@@ -8,7 +8,7 @@
 
 #include <fw89/package.h>
 
-FW89_CONSOLE("fault", "1.0");
+FW89_CONSOLE_PROGRAM("fault", "1.0");
 
 /* A RAM boot's paged section (doc/paging.md), which doesn't fill its 8 MiB; no memory otherwise. */
 #define PAGED 0xA9000000

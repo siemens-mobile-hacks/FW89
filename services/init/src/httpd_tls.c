@@ -7,7 +7,7 @@
  * below, so --tls fails there and the linker drops Mbed TLS's server side and the key.
  *
  * The key is in the repository on purpose: it is test material, and nothing trusts that CA
- * but the image's own TLS client, which httpd_tls_trust() tells (fw89_tls_trust). The
+ * but the image's own TLS client, which httpd_tls_trust() tells (fw89_tls_add_trusted_root). The
  * handshake and the record layer run on the server thread, on the accepted socket made
  * non-blocking: httpd_wait_fd observes stop requests and the idle timeout.
  */
@@ -56,7 +56,8 @@ void httpd_tls_close(struct httpd_tls *t) {
 #include <mbedtls/ssl.h>
 #include <mbedtls/x509_crt.h>
 
-#include <fw89/tls.h>
+#include <fw89/random.h>
+#include <fw89/system/tls.h>
 
 #include "httpd_tls.h"
 
@@ -69,10 +70,10 @@ struct httpd_tls {
 	mbedtls_pk_context pk;
 };
 
-/* The server's random numbers: the SDK's source (fw89_tls_random), the client's own. */
+/* The server's random numbers: the SDK's source (fw89_random_fill), the client's own. */
 static int rng(void *ctx, unsigned char *out, size_t len) {
 	(void)ctx;
-	return fw89_tls_random(out, len) ? MBEDTLS_ERR_ENTROPY_SOURCE_FAILED : 0;
+	return fw89_random_fill(out, len) ? MBEDTLS_ERR_ENTROPY_SOURCE_FAILED : 0;
 }
 
 static int send_bio(void *ctx, const unsigned char *buf, size_t len) {
@@ -101,7 +102,7 @@ void httpd_tls_trust(void) {
 	static bool done;
 
 	if (!done) {
-		fw89_tls_trust(httpd_tls_ca, sizeof(httpd_tls_ca));
+		fw89_tls_add_trusted_root(httpd_tls_ca, sizeof(httpd_tls_ca));
 		done = true;
 	}
 }

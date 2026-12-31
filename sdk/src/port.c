@@ -17,7 +17,7 @@
 
 static struct bus *ui_bus;
 static const char *settings_dir = FW89_VAR_SETTINGS;
-static const char *apps_dir = FW89_DIR_APPS;
+static const char *apps_dir = FW89_FOLDER_APPS;
 
 void sdk_port_init(struct bus *bus) {
 	ui_bus = bus;
@@ -40,11 +40,11 @@ const char *sdk_port_apps_dir(void) {
 	return apps_dir;
 }
 
-unsigned fw89_api_version(void) {
-	return FW89_API_VERSION;
+uint32_t fw89_sdk_version(void) {
+	return FW89_SDK_VERSION;
 }
 
-void fw89_code_sync(const void *address, size_t bytes) {
+void fw89_instruction_cache_sync(const void *address, size_t bytes) {
 	if (!bytes)
 		return;
 #ifdef __NuttX__

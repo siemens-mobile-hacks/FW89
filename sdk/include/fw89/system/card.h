@@ -14,7 +14,7 @@ struct fw89_card_format {
 };
 
 /*
- * Begins to format the card, which goes on by itself: the card is gone until then (FW89_EV_CARD).
+ * Begins to format the card, which goes on by itself: the card is gone until then (FW89_EVENT_CARD).
  * Everything on it is lost. 0, -ENODEV without a card, -EBUSY while a PC or the firmware needs it
  * or a format runs, -EROFS for a write-protected one.
  */

@@ -69,7 +69,7 @@
 #endif
 #define JAVA_MIDP_JAR         JAVA_MIDP_DIR "/midp20.jar" /* FW89's MIDP 2.0 classes */
 #define JAVA_RMS_DIR          JAVA_OWN_DIR "/rms" /* a directory per suite, a file per store */
-/* A file per suite, named as its record stores' directory: its options (fw89_java_options_set,
+/* A file per suite, named as its record stores' directory: its options (fw89_java_set_options,
    read by fw89.midp.Centre, which has the path too): "centre=auto|on|off",
    "scale=fit|smooth|integer|fill|off", "size=WxH", "platform=auto|fw89|siemens". */
 #define JAVA_OPTIONS_DIR      JAVA_OWN_DIR "/options"
@@ -125,15 +125,15 @@ struct java_req {
 };
 
 /* A key of the MIDlet's screen as the UI reports it (sdk/include/fw89/input.h's struct
-   fw89_key), as the MIDP launcher wants it (fw89_java_key fills it in): the event types are
+   fw89_key), as the MIDP launcher wants it (fw89_java_send_key fills it in): the event types are
    press 1, release 2 and repeat 3, as the first three of enum fw89_key_type; 0 is no event,
    a long press (4 is the launcher's own event asking it to end). */
 struct java_key {
 	uint8_t type;  /* 1 press, 2 release, 3 repeat, 0 none */
-	uint8_t game;  /* enum fw89_game, FW89_GAME_NONE if none */
+	uint8_t game;  /* enum fw89_game_action, FW89_GAME_NONE if none */
 	uint8_t digit; /* 0-9, 100 for *, 101 for #, 255 for none */
-	uint8_t role;  /* enum fw89_role, FW89_ROLE_NONE if none */
-	uint8_t code;  /* enum fw89_keycode of a key without a role, else 0 */
+	uint8_t role;  /* enum fw89_key_role, FW89_KEY_ROLE_NONE if none */
+	uint8_t code;  /* enum fw89_key_code of a key without a role, else 0 */
 	uint8_t pad[3];
 };
 

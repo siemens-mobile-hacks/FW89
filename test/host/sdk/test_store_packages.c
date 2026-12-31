@@ -4,7 +4,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-#include <fw89/program.h>
+#include <fw89/system/program.h>
 #include <fw89/system/store.h>
 
 #include "check.h"
@@ -91,7 +91,7 @@ int fw89_store_library(int index, unsigned k, char *name, size_t len) {
 	return 1;
 }
 
-int fw89_collate(const char *a, const char *b) {
+int fw89_name_compare(const char *a, const char *b) {
 	return strcmp(a, b);
 }
 

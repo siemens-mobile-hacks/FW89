@@ -1,4 +1,6 @@
 /* SPDX-License-Identifier: MIT */
+#include <fw89/system/bluetooth.h>
+#include <fw89/system/ssh.h>
 #include <stdio.h>
 #include <fw89/bluetooth.h>
 #include <platform/bluetooth.h>
@@ -485,8 +487,8 @@ int platform_bt_write(const uint8_t *data, size_t size) {
 		break;
 	case 0x040c:
 	case 0x040b: {
-		struct fw89_bluetooth_status status;
-		fw89_bluetooth_status(&status);
+		struct fw89_bluetooth_radio_status status;
+		fw89_bluetooth_get_radio_status(&status);
 		assert(status.link != FW89_BT_PAIRING);
 		key_replies++;
 		if (data[1] == 0x0c) {
@@ -503,8 +505,8 @@ int platform_bt_write(const uint8_t *data, size_t size) {
 		break;
 	}
 	case 0x040d: {
-		struct fw89_bluetooth_status status;
-		fw89_bluetooth_status(&status);
+		struct fw89_bluetooth_radio_status status;
+		fw89_bluetooth_get_radio_status(&status);
 		assert(status.link == FW89_BT_PAIRING);
 		event(24, (uint8_t[23]){10,20,30,40,50,60,42}, 23);
 		assert(data[10] == 4 && !memcmp(data + 11, "0123", 4));
@@ -676,10 +678,10 @@ int platform_bt_read(uint8_t *out, size_t size) {
 	return 1;
 }
 
-static struct fw89_bluetooth_status wait_for(enum fw89_bt_state state) {
-	struct fw89_bluetooth_status s;
+static struct fw89_bluetooth_radio_status wait_for(enum fw89_bt_state state) {
+	struct fw89_bluetooth_radio_status s;
 	for (int i = 0; i < 300; i++) {
-		fw89_bluetooth_status(&s);
+		fw89_bluetooth_get_radio_status(&s);
 		if (s.state == state)
 			return s;
 		nanosleep(&(struct timespec){.tv_nsec = 10000000}, NULL);
@@ -688,10 +690,10 @@ static struct fw89_bluetooth_status wait_for(enum fw89_bt_state state) {
 	return s;
 }
 
-static struct fw89_bluetooth_status wait_link(enum fw89_bt_link link) {
-	struct fw89_bluetooth_status s;
+static struct fw89_bluetooth_radio_status wait_link(enum fw89_bt_link link) {
+	struct fw89_bluetooth_radio_status s;
 	for (int i = 0; i < 300; i++) {
-		fw89_bluetooth_status(&s);
+		fw89_bluetooth_get_radio_status(&s);
 		if (s.link == link)
 			return s;
 		nanosleep(&(struct timespec){.tv_nsec = 10000000}, NULL);
@@ -1864,11 +1866,11 @@ static void test_screen_on(void) {
 	bluetooth_restore();
 	reach(&mode, 0);
 	assert(page_scan == 0x10000); /* not found by a search since */
-	struct fw89_bluetooth_status s = {0};
+	struct fw89_bluetooth_radio_status s = {0};
 	for (int i = 0; i < 100 && s.link != FW89_BT_CONNECTED; i++) {
 		bluetooth_screen_on();
 		nanosleep(&(struct timespec){.tv_nsec = 10000000}, NULL);
-		fw89_bluetooth_status(&s);
+		fw89_bluetooth_get_radio_status(&s);
 	}
 	assert(s.link == FW89_BT_CONNECTED);
 }
@@ -1878,9 +1880,9 @@ static void test_failed_search(void) {
 	for (int fail = 1; fail <= 3; fail += 2) {
 		failed_inquiries = fail;
 		assert(!fw89_bluetooth_discover());
-		struct fw89_bluetooth_status s;
+		struct fw89_bluetooth_radio_status s;
 		for (int i = 0; i < 100; i++) {
-			fw89_bluetooth_status(&s);
+			fw89_bluetooth_get_radio_status(&s);
 			if (s.state != FW89_BT_SCANNING)
 				break;
 			elapsed++;
@@ -1897,9 +1899,9 @@ static void test_silent_search(void) {
 		int before = opens;
 		*(name ? &silent_names : &silent_inquiries) = 1;
 		assert(!fw89_bluetooth_discover());
-		struct fw89_bluetooth_status s;
+		struct fw89_bluetooth_radio_status s;
 		for (int i = 0; i < 200; i++) {
-			fw89_bluetooth_status(&s);
+			fw89_bluetooth_get_radio_status(&s);
 			if (s.state == FW89_BT_READY || s.state == FW89_BT_ERROR)
 				break;
 			elapsed++;
@@ -1909,9 +1911,9 @@ static void test_silent_search(void) {
 		assert(opens - before == name);
 	}
 	/* The reset left a lower rate, until Bluetooth restarts. */
-	assert(!fw89_bluetooth_enable(false));
+	assert(!fw89_bluetooth_set_enabled(false));
 	wait_for(FW89_BT_OFF);
-	assert(!fw89_bluetooth_enable(true));
+	assert(!fw89_bluetooth_set_enabled(true));
 	wait_for(FW89_BT_READY);
 }
 
@@ -1930,9 +1932,9 @@ static void test_no_wake(const char *peer) {
 		wait_link(FW89_BT_CONNECTED);
 		assert(!fw89_bluetooth_disconnect());
 		wait_link(FW89_BT_DISCONNECTED);
-		assert(!fw89_bluetooth_enable(false));
+		assert(!fw89_bluetooth_set_enabled(false));
 		wait_for(FW89_BT_OFF);
-		assert(!fw89_bluetooth_enable(true));
+		assert(!fw89_bluetooth_set_enabled(true));
 		wait_for(FW89_BT_READY);
 	}
 	/* The gamepad's device class is written while the phone listens. */
@@ -1951,9 +1953,9 @@ static void test_no_wake(const char *peer) {
 	nanosleep(&(struct timespec){.tv_nsec = 200000000L}, NULL);
 	assert(opens - before == 1 && wait_for(FW89_BT_ERROR).error == -ETIMEDOUT);
 	asleep = 0;
-	assert(!fw89_bluetooth_enable(false));
+	assert(!fw89_bluetooth_set_enabled(false));
 	wait_for(FW89_BT_OFF);
-	assert(!fw89_bluetooth_enable(true));
+	assert(!fw89_bluetooth_set_enabled(true));
 	wait_for(FW89_BT_READY);
 }
 
@@ -2381,11 +2383,11 @@ static void test_start_script(void) {
 		script_fails = cases[i].fails;
 		script_commands = 0;
 		opens = 0;
-		assert(!fw89_bluetooth_enable(true));
+		assert(!fw89_bluetooth_set_enabled(true));
 		wait_for(FW89_BT_READY);
 		assert(script_commands == cases[i].sent && opens == (int)cases[i].opens);
 		assert(baud == 1625000);
-		assert(!fw89_bluetooth_enable(false));
+		assert(!fw89_bluetooth_set_enabled(false));
 		wait_for(FW89_BT_OFF);
 	}
 	script = NULL;
@@ -2408,12 +2410,12 @@ static void test_factory_address(void) {
 		address_refused = cases[i].refused;
 		address_set = cases[i].had;
 		address_writes = page_timeouts = 0;
-		assert(!fw89_bluetooth_enable(true));
+		assert(!fw89_bluetooth_set_enabled(true));
 		wait_for(FW89_BT_READY);
 		bluetooth_status(&s);
 		assert(address_writes == cases[i].writes && !strcmp(s.address, cases[i].address));
 		assert(page_timeouts == 1);
-		assert(!fw89_bluetooth_enable(false));
+		assert(!fw89_bluetooth_set_enabled(false));
 		wait_for(FW89_BT_OFF);
 	}
 	has_factory = address_set = address_refused = false;
@@ -2430,17 +2432,17 @@ static void test_audio_turn(void) {
 static void test_bluemoon(void) {
 	bluemoon = 0;
 	opens = closed = 0;
-	assert(!fw89_bluetooth_enable(true));
+	assert(!fw89_bluetooth_set_enabled(true));
 	assert(wait_for(FW89_BT_ERROR).error == -ETIMEDOUT);
 	assert(opens == 5 && closed >= 5);
 	bluemoon = -EINVAL;
 	opens = 0;
-	assert(!fw89_bluetooth_enable(true));
+	assert(!fw89_bluetooth_set_enabled(true));
 	assert(wait_for(FW89_BT_ERROR).error == -EINVAL && !opens);
 	bluemoon = -ENODEV;
-	assert(!fw89_bluetooth_enable(true));
+	assert(!fw89_bluetooth_set_enabled(true));
 	wait_for(FW89_BT_READY);
-	assert(!fw89_bluetooth_enable(false));
+	assert(!fw89_bluetooth_set_enabled(false));
 	wait_for(FW89_BT_OFF);
 }
 
@@ -2488,23 +2490,23 @@ int main(void) {
 	unlink("test-pan.bin.enabled");
 	unlink("test-pan.bin.peers");
 	unlink("test-pan.bin");
-	assert(!fw89_bluetooth_supported() && fw89_bluetooth_enable(true) == -ENOTSUP);
+	assert(!fw89_bluetooth_is_supported() && fw89_bluetooth_set_enabled(true) == -ENOTSUP);
 	model = "e71";
-	assert(fw89_bluetooth_supported());
+	assert(fw89_bluetooth_is_supported());
 	model = "s75";
-	assert(fw89_bluetooth_supported());
+	assert(fw89_bluetooth_is_supported());
 	model = "s68";
-	assert(fw89_bluetooth_supported());
+	assert(fw89_bluetooth_is_supported());
 	model = "el71";
-	assert(fw89_bluetooth_supported());
+	assert(fw89_bluetooth_is_supported());
 	assert(fw89_bluetooth_discover() == -EBUSY);
 	assert(bluetooth_benchmark(4000000) == -ERANGE);
 	for (int i = 7; i <= 8; i++) {
 		mode = i;
-		assert(!fw89_bluetooth_enable(true));
+		assert(!fw89_bluetooth_set_enabled(true));
 		wait_for(FW89_BT_READY);
 		assert(switches == 2);
-		assert(!fw89_bluetooth_enable(false));
+		assert(!fw89_bluetooth_set_enabled(false));
 		wait_for(FW89_BT_OFF);
 	}
 	assert(closed == 6);
@@ -2514,13 +2516,13 @@ int main(void) {
 	test_bluemoon();
 	closed = 0;
 	mode = 2;
-	assert(!fw89_bluetooth_enable(true));
+	assert(!fw89_bluetooth_set_enabled(true));
 	assert(wait_for(FW89_BT_ERROR).error == -EIO);
 	mode = 0;
-	assert(!fw89_bluetooth_enable(true));
+	assert(!fw89_bluetooth_set_enabled(true));
 	assert(!strcmp(wait_for(FW89_BT_READY).address, "06:05:04:03:02:01"));
 	assert(!fw89_bluetooth_discover());
-	struct fw89_bluetooth_status s = wait_for(FW89_BT_READY);
+	struct fw89_bluetooth_radio_status s = wait_for(FW89_BT_READY);
 	assert(s.count == 1 && !strcmp(s.devices[0].name, "test"));
 	assert(!strcmp(s.devices[0].address, "3C:32:28:1E:14:0A"));
 	const char *peer = s.devices[0].address;
@@ -2694,13 +2696,13 @@ int main(void) {
 	assert(fw89_bluetooth_discover() == -EBUSY);
 	assert(wait_for(FW89_BT_SCANNING).count == 0);
 	nanosleep(&(struct timespec){.tv_nsec = 100000000}, NULL);
-	assert(!fw89_bluetooth_enable(false));
+	assert(!fw89_bluetooth_set_enabled(false));
 	assert(!wait_for(FW89_BT_OFF).address[0]);
 	assert(closed == 9);
 	bluetooth_restore();
 	assert(wait_for(FW89_BT_OFF).state == FW89_BT_OFF);
 	mode = 0;
-	assert(!fw89_bluetooth_enable(true));
+	assert(!fw89_bluetooth_set_enabled(true));
 	wait_for(FW89_BT_READY);
 	assert(!fw89_bluetooth_local(local, NULL, -1) && !strcmp(local, "Телефон"));
 	assert(scan_enable == 2);
@@ -2814,7 +2816,7 @@ int main(void) {
 	assert(!list[0].name[0] && !strcmp(list[1].name, "PC2") && !strcmp(list[2].name, "test"));
 	mode = 0;
 	rounds = 1;
-	assert(!fw89_bluetooth_search());
+	assert(!fw89_bluetooth_start_search());
 	for (int i = 0; i < 100 && rounds < 4; i++)
 		nanosleep(&(struct timespec){.tv_nsec = 10000000}, NULL);
 	assert(rounds == 4 && fw89_bluetooth_devices(list, FW89_BT_DEVICES) == 2);
@@ -2958,9 +2960,9 @@ int main(void) {
 	assert(fw89_bluetooth_bond(peer, false) == 1);
 	rx_fault = true;
 	assert(wait_for(FW89_BT_ERROR).error == -EIO);
-	assert(!fw89_bluetooth_enable(false));
+	assert(!fw89_bluetooth_set_enabled(false));
 	wait_for(FW89_BT_OFF);
-	assert(!fw89_bluetooth_enable(true));
+	assert(!fw89_bluetooth_set_enabled(true));
 	wait_for(FW89_BT_READY);
 	assert(!fw89_bluetooth_speed(115200));
 	wait_for(FW89_BT_READY);
@@ -2970,27 +2972,27 @@ int main(void) {
 	bluetooth_restore();
 	wait_for(FW89_BT_READY);
 	assert(fw89_bluetooth_speed(0) == 1625000);
-	assert(!fw89_bluetooth_enable(false));
+	assert(!fw89_bluetooth_set_enabled(false));
 	wait_for(FW89_BT_OFF);
-	assert(!fw89_bluetooth_enable(true));
+	assert(!fw89_bluetooth_set_enabled(true));
 	wait_for(FW89_BT_READY);
 	test_failed_search();
 	test_silent_search();
 	test_no_wake(peer);
 	test_pages(peer);
-	assert(!fw89_bluetooth_enable(false));
+	assert(!fw89_bluetooth_set_enabled(false));
 	wait_for(FW89_BT_OFF);
 	/* A controller without the sleep works; an idle worker doesn't poll it. */
 	assert(sleep_modes);
 	refuse_sleep = true;
 	int asked = sleep_modes;
 	longest_wait = 0;
-	assert(!fw89_bluetooth_enable(true));
+	assert(!fw89_bluetooth_set_enabled(true));
 	wait_for(FW89_BT_READY);
 	assert(sleep_modes == asked + 1);
 	nanosleep(&(struct timespec){.tv_nsec = 100000000}, NULL);
 	assert(longest_wait > 1000);
-	assert(!fw89_bluetooth_enable(false));
+	assert(!fw89_bluetooth_set_enabled(false));
 	wait_for(FW89_BT_OFF);
 	unlink("test-pan.bin.enabled");
 	unlink("test-pan.bin.peers");

@@ -102,6 +102,7 @@ expect settings/appearance
 key up
 key up
 key up
+key up
 key center
 expect settings/idle-widgets
 shot slots

@@ -1,4 +1,6 @@
 /* SPDX-License-Identifier: MIT */
+#include <fw89/system/app.h>
+#include <fw89/system/ui.h>
 #include <errno.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -9,7 +11,7 @@
 
 struct pdfviewer {
 	fw89_screen *screen, *over;
-	fw89_timer *timer;
+	int timer;
 	struct pdf_job *job;
 	bool reflow;
 	int err;
@@ -18,7 +20,7 @@ struct pdfviewer {
 	struct pdf *pdf;
 	char *text;
 	struct bitmap *scan;
-	struct fw89_picture_opts box;
+	struct fw89_picture_options box;
 };
 
 static void poll_job(void *ctx) {
@@ -41,7 +43,7 @@ static void show_page(struct pdfviewer *d, unsigned page) {
 		d->text = NULL;
 	} else if (d->pdf) {
 		d->err = 0;
-		fw89_error(fw89_tr("tools.failed"));
+		fw89_error_show(fw89_tr("tools.failed"));
 	}
 	fw89_screen_rebuild(d->screen);
 }
@@ -60,46 +62,46 @@ static void clear(struct pdfviewer *d) {
 	d->text = NULL;
 }
 static void build(fw89_screen *s) {
-	struct pdfviewer *d = fw89_screen_ctx(s);
+	struct pdfviewer *d = fw89_screen_data(s);
 	const char *back = fw89_tr("ui.back");
-	fw89_title_data(s, fw89_path_name(d->path));
-	fw89_softkeys(s, NULL, FW89_ICON_NONE, back);
+	fw89_title_data(s, fw89_path_file_name(d->path));
+	fw89_screen_set_softkeys(s, NULL, FW89_ICON_NONE, back);
 	if (d->job) {
-		fw89_empty(s, FW89_ICON_FILE_PDF, fw89_tr("documents.loading"), NULL);
+		fw89_screen_set_empty_message(s, FW89_ICON_FILE_PDF, fw89_tr("documents.loading"), NULL);
 	} else if (d->err) {
-		fw89_empty(s, FW89_ICON_WARNING,
+		fw89_screen_set_empty_message(s, FW89_ICON_WARNING,
 		        fw89_tr(d->err == -ENOTSUP ? "documents.encrypted" : "documents.error"), NULL);
 	} else if (d->pdf) {
 		char pill[24];
 		snprintf(pill, sizeof(pill), "%u/%u", d->page + 1, pdf_pages(d->pdf));
-		fw89_title_pill(s, pill);
+		fw89_screen_set_title_badge(s, pill);
 		if (d->text && (d->reflow || !d->scan))
 			fw89_textview(s, d->text);
 		else if (d->scan) {
 			struct bitmap *pic = d->scan;
-			fw89_el root = fw89_panel(s, FW89_GAP_0);
-			fw89_el box = fw89_el_box(s, root, FW89_EL_FILL | FW89_EL_CENTER, FW89_GAP_0);
-			fw89_el_image(s, box, 0, pic->px, pic->w, pic->h, pic->w);
+			fw89_element root = fw89_screen_set_panel(s, FW89_GAP_0);
+			fw89_element box = fw89_panel_add_box(s, root, FW89_ELEMENT_FILL | FW89_ELEMENT_ALIGN_CENTER, FW89_GAP_0);
+			fw89_panel_add_image(s, box, 0, pic->px, pic->w, pic->h, pic->w);
 		} else
-			fw89_empty(s, FW89_ICON_FILE_TEXT, fw89_tr("documents.no_text"), NULL);
+			fw89_screen_set_empty_message(s, FW89_ICON_FILE_TEXT, fw89_tr("documents.no_text"), NULL);
 		int icon = d->text && d->scan ? (d->reflow ? FW89_ICON_FILE_IMAGE : FW89_ICON_FILE_TEXT)
 		                              : FW89_ICON_NONE;
-		fw89_softkeys(s, pdf_pages(d->pdf) > 1 ? fw89_tr("documents.pages") : NULL, icon, back);
+		fw89_screen_set_softkeys(s, pdf_pages(d->pdf) > 1 ? fw89_tr("documents.pages") : NULL, icon, back);
 	}
 }
 static bool jump_key(fw89_screen *s, const struct fw89_key *k) {
-	struct pdfviewer *d = fw89_screen_ctx(s);
+	struct pdfviewer *d = fw89_screen_data(s);
 	if (k->type != FW89_KEY_PRESS)
 		return false;
 	int digit = fw89_key_digit(k);
 	if (digit >= 0) {
 		if (d->target < 1000)
 			d->target = d->target * 10 + (unsigned)digit;
-	} else if (k->role == FW89_ROLE_SOFT_RIGHT && d->target) {
+	} else if (k->role == FW89_KEY_ROLE_SOFT_RIGHT && d->target) {
 		d->target /= 10;
-	} else if (k->role == FW89_ROLE_CENTER || k->role == FW89_ROLE_SOFT_LEFT) {
+	} else if (k->role == FW89_KEY_ROLE_CENTER || k->role == FW89_KEY_ROLE_SOFT_LEFT) {
 		if (!d->target || d->target > pdf_pages(d->pdf)) {
-			fw89_toast(fw89_tr("documents.invalid"), FW89_ICON_WARNING);
+			fw89_toast_show(fw89_tr("documents.invalid"), FW89_ICON_WARNING);
 			return true;
 		}
 		fw89_screen_pop(s);
@@ -111,25 +113,25 @@ static bool jump_key(fw89_screen *s, const struct fw89_key *k) {
 	return true;
 }
 static void jump_build(fw89_screen *s) {
-	struct pdfviewer *d = fw89_screen_ctx(s);
+	struct pdfviewer *d = fw89_screen_data(s);
 	char range[32], num[12] = "_";
 	snprintf(range, sizeof(range), "1 - %u", pdf_pages(d->pdf));
 	if (d->target)
 		snprintf(num, sizeof(num), "%u", d->target);
-	fw89_title(s, fw89_tr("documents.jump"));
-	fw89_empty(s, FW89_ICON_FILE_TEXT, num, range);
-	fw89_softkeys(
+	fw89_screen_set_title(s, fw89_tr("documents.jump"));
+	fw89_screen_set_empty_message(s, FW89_ICON_FILE_TEXT, num, range);
+	fw89_screen_set_softkeys(
 	        s, fw89_tr("ui.ok"), FW89_ICON_CHECK, fw89_tr(d->target ? "ui.clear" : "ui.back"));
 }
 static void jump_destroy(fw89_screen *s) {
-	struct pdfviewer *d = fw89_screen_ctx(s);
+	struct pdfviewer *d = fw89_screen_data(s);
 	d->over = NULL;
 }
-static const struct fw89_screen_def jump_screen = {
+static const struct fw89_screen_definition jump_screen = {
         .id = "page", .build = jump_build, .key = jump_key, .destroy = jump_destroy};
 
 static void page_choice(fw89_screen *s, int choice) {
-	struct pdfviewer *d = fw89_screen_ctx(s);
+	struct pdfviewer *d = fw89_screen_data(s);
 	if (choice < 0 || d->job || !d->pdf)
 		return;
 	if (!choice) {
@@ -140,24 +142,24 @@ static void page_choice(fw89_screen *s, int choice) {
 	show_page(d, choice == 2 ? pdf_pages(d->pdf) - 1 : 0);
 }
 static bool key(fw89_screen *s, const struct fw89_key *k) {
-	struct pdfviewer *d = fw89_screen_ctx(s);
+	struct pdfviewer *d = fw89_screen_data(s);
 	if (d->job || d->err || k->type != FW89_KEY_PRESS)
 		return false;
-	if (d->pdf && d->text && d->scan && k->role == FW89_ROLE_CENTER) {
+	if (d->pdf && d->text && d->scan && k->role == FW89_KEY_ROLE_CENTER) {
 		d->reflow = !d->reflow;
 		fw89_screen_rebuild(s);
 		return true;
 	}
 	if (d->pdf && pdf_pages(d->pdf) > 1) {
-		if (k->role == FW89_ROLE_SOFT_LEFT) {
+		if (k->role == FW89_KEY_ROLE_SOFT_LEFT) {
 			const char *items[] = {fw89_tr("documents.jump"), fw89_tr("documents.first"),
 			        fw89_tr("documents.last")};
 			fw89_sheet(s, fw89_tr("documents.pages"), items, 3, 0, page_choice);
 			return true;
 		}
-		if (k->role == FW89_ROLE_RIGHT && d->page + 1 < pdf_pages(d->pdf))
+		if (k->role == FW89_KEY_ROLE_RIGHT && d->page + 1 < pdf_pages(d->pdf))
 			show_page(d, d->page + 1);
-		else if (k->role == FW89_ROLE_LEFT && d->page)
+		else if (k->role == FW89_KEY_ROLE_LEFT && d->page)
 			show_page(d, d->page - 1);
 		else
 			return false;
@@ -165,18 +167,18 @@ static bool key(fw89_screen *s, const struct fw89_key *k) {
 	}
 	return false;
 }
-static const struct fw89_screen_def screen = {.id = "pdfviewer", .build = build, .key = key};
+static const struct fw89_screen_definition screen = {.id = "pdfviewer", .build = build, .key = key};
 static int create(fw89_app *app) {
 	struct pdfviewer *d = calloc(1, sizeof(*d));
 	if (!d)
 		return -ENOMEM;
 	fw89_app_set_data(app, d);
-	int pad = 2 * fw89_ui_size(FW89_SIZE_PAD);
-	d->box.max_w = (unsigned)(fw89_ui_size(FW89_SIZE_SCREEN_W) - pad);
-	d->box.max_h = (unsigned)(fw89_ui_size(FW89_SIZE_SCREEN_H) - fw89_ui_size(FW89_SIZE_HEADER) -
-	                          fw89_ui_size(FW89_SIZE_STATUS_BAR) -
-	                          fw89_ui_size(FW89_SIZE_SOFTKEY_BAR) - pad);
-	d->timer = fw89_timer_start(app, 100, true, poll_job, d);
+	int pad = 2 * fw89_theme_size(FW89_SIZE_SIDE_PADDING);
+	d->box.max_width = (unsigned)(fw89_theme_size(FW89_SIZE_SCREEN_W) - pad);
+	d->box.max_height = (unsigned)(fw89_theme_size(FW89_SIZE_SCREEN_H) - fw89_theme_size(FW89_SIZE_TITLE_HEIGHT) -
+	                          fw89_theme_size(FW89_SIZE_STATUS_BAR_HEIGHT) -
+	                          fw89_theme_size(FW89_SIZE_SOFTKEY_BAR_HEIGHT) - pad);
+	d->timer = fw89_timer_start_repeating(app, 100, poll_job, d);
 	d->screen = fw89_screen_push(app, &screen, d);
 	return d->timer && d->screen ? 0 : -ENOMEM;
 }
@@ -209,11 +211,11 @@ static int command(fw89_app *app, int argc, char *argv[]) {
 	return 0;
 }
 
-const struct fw89_app_def fw89_app_pdfviewer = {.id = "pdfviewer",
+const struct fw89_app_definition fw89_app_pdfviewer = {.id = "pdfviewer",
         .name = "pdfviewer.name",
         .icon = FW89_ICON_FILE_PDF,
-        .menu_hidden = true,
+        .hidden_in_menu = true,
         .create = create,
         .open = open_pdf,
-        .command = command,
+        .console_command = command,
         .destroy = destroy};

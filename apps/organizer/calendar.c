@@ -1,5 +1,10 @@
 /* SPDX-License-Identifier: MIT */
 /* 7cmOS month cells and organizer views adapted to FW89's local app storage. */
+#include <fw89/system/app.h>
+#include <fw89/system/ui.h>
+#include <fw89/system/fs.h>
+#include <fw89/system/reminder.h>
+#include <fw89/clock.h>
 #include <fw89/fw89.h>
 #include <errno.h>
 #include <fcntl.h>
@@ -24,11 +29,11 @@ static const char *const weekdays[] = {
         "cal.sun", "cal.mon", "cal.tue", "cal.wed", "cal.thu", "cal.fri", "cal.sat"};
 static const char *const repeats[] = {
         "cal.once", "cal.daily", "cal.weekly", "cal.monthly", "cal.yearly"};
-static const struct fw89_screen_def agenda, form, week;
+static const struct fw89_screen_definition agenda, form, week;
 static int today(void) {
-	struct fw89_datetime now;
-	fw89_now(&now);
-	return pim_date(now.year, now.mon, now.mday);
+	struct fw89_date_time now;
+	fw89_clock_get(&now);
+	return pim_date(now.year, now.month, now.day);
 }
 static void date_string(char out[16], int value) {
 	int y, m, d;
@@ -40,7 +45,7 @@ static void time_string(char out[24], int minute) {
 		snprintf(out, 24, "%s", tr("cal.all_day"));
 	else {
 		int32_t h24 = 1;
-		fw89_sys_get(FW89_SYS_CLOCK_24H, &h24);
+		fw89_system_setting_get(FW89_SYSTEM_SETTING_CLOCK_24H, &h24);
 		int hour = minute / 60;
 		if (h24)
 			snprintf(out, 24, "%02d:%02d", hour, minute % 60);
@@ -67,7 +72,7 @@ static int set_aside(void) {
 		damaged[0] = 0;
 		return -EIO;
 	}
-	return count ? fw89_fs_replace(path, events, count * sizeof(*events)) : 0;
+	return count ? fw89_file_replace(path, events, count * sizeof(*events)) : 0;
 }
 /* Whether a .tmp holds whole events. One that can't be read is kept: load() reports the error. */
 static bool complete(const char *tmp, void *ctx) {
@@ -86,9 +91,9 @@ static bool complete(const char *tmp, void *ctx) {
 /* The events of an FW89 without reminders, whose file stays; damaged ones are left out. */
 static int load_v1(void) {
 	char old[sizeof(path)];
-	if (fw89_fs_app_path("calendar", "events-v1", old, sizeof(old)))
+	if (fw89_app_get_file_path("calendar", "events-v1", old, sizeof(old)))
 		return -EIO;
-	int fd = fw89_fs_open(old, NULL, NULL);
+	int fd = fw89_file_open_read(old);
 	if (fd < 0)
 		return fd == -ENOENT ? 0 : fd;
 	struct event e = {.remind = REMIND};
@@ -107,15 +112,15 @@ static int load_v1(void) {
 		count = 0;
 		return -EIO;
 	}
-	return count ? fw89_fs_replace(path, events, count * sizeof(*events)) : 0;
+	return count ? fw89_file_replace(path, events, count * sizeof(*events)) : 0;
 }
 /* A read error fails; damage doesn't: the calendar opens with the events that are intact. */
 static int load(void) {
 	count = 0;
 	damaged[0] = 0;
-	if (fw89_fs_app_path("calendar", "events-v2", path, sizeof(path)))
+	if (fw89_app_get_file_path("calendar", "events-v2", path, sizeof(path)))
 		return -EIO;
-	int fd = fw89_fs_open(path, complete, NULL);
+	int fd = fw89_file_open_legacy(path, complete, NULL);
 	if (fd < 0)
 		return fd == -ENOENT ? load_v1() : fd;
 	size_t used = 0;
@@ -162,7 +167,7 @@ static bool remind(void) {
 		r->repeat = e->repeat;
 		strcpy(r->text, e->title);
 	}
-	int err = fw89_reminders_set(list, n);
+	int err = fw89_reminder_replace_all(list, n);
 	free(list);
 	return !err;
 }
@@ -176,15 +181,15 @@ static bool store(bool remove) {
 		if (selected == count)
 			n++;
 	}
-	int err = fw89_fs_replace(path, events, n * sizeof(*events));
+	int err = fw89_file_replace(path, events, n * sizeof(*events));
 	if (err) {
 		events[selected] = old;
-		fw89_error(tr(err == -ENOSPC ? "files.err_phone_full" : "tools.failed"));
+		fw89_error_show(tr(err == -ENOSPC ? "files.err_phone_full" : "tools.failed"));
 		return false;
 	}
 	count = n;
 	if (!remind())
-		fw89_error(tr("cal.no_reminder"));
+		fw89_error_show(tr("cal.no_reminder"));
 	return true;
 }
 /* The contacts with a birthday that day; a 29 February's is on the 28th of other years. */
@@ -193,11 +198,11 @@ static unsigned birthdays(int value, uint32_t *ids, unsigned max) {
 	pim_parts(value, &y, &m, &d);
 	if (!ids)
 		max = 0;
-	int n = fw89_contact_born(m, d, ids, max);
+	int n = fw89_contact_search_by_birthday(m, d, ids, max);
 	unsigned have = n > 0 ? n : 0;
 	if (m == 2 && d == 28 && month_days(y, m) == 28) {
 		unsigned copied = have < max ? have : max;
-		n = fw89_contact_born(2, 29, ids ? ids + copied : NULL, max - copied);
+		n = fw89_contact_search_by_birthday(2, 29, ids ? ids + copied : NULL, max - copied);
 		have += n > 0 ? n : 0;
 	}
 	return have;
@@ -218,17 +223,17 @@ static void offer_room(fw89_screen *s) {
 	for (unsigned i = 0; i < count; i++)
 		n += past(&events[i]);
 	if (!n) {
-		fw89_error(tr("cal.full"));
+		fw89_error_show(tr("cal.full"));
 		return;
 	}
 	snprintf(text, sizeof(text), tr("cal.full_past"), n);
 	struct fw89_dialog dialog = {.icon = FW89_ICON_TRASH,
-	        .tone = FW89_TONE_DANGER,
+	        .tone = FW89_DIALOG_DANGER,
 	        .title = tr("cal.full"),
 	        .text = text,
-	        .left = tr("files.delete"),
-	        .right = tr("ui.cancel"),
-	        .done = make_room};
+	        .accept_label = tr("files.delete"),
+	        .dismiss_label = tr("ui.cancel"),
+	        .answered = make_room};
 	fw89_dialog_show(s, &dialog);
 }
 static void edit(fw89_screen *s, unsigned i) {
@@ -252,14 +257,14 @@ static void make_room(fw89_screen *s, bool yes) {
 			events[n++] = events[i];
 			events[i] = e;
 		}
-	int err = fw89_fs_replace(path, events, n * sizeof(*events));
+	int err = fw89_file_replace(path, events, n * sizeof(*events));
 	if (err) {
-		fw89_error(tr(err == -ENOSPC ? "files.err_phone_full" : "tools.failed"));
+		fw89_error_show(tr(err == -ENOSPC ? "files.err_phone_full" : "tools.failed"));
 		return;
 	}
 	count = n;
 	if (!remind())
-		fw89_error(tr("cal.no_reminder"));
+		fw89_error_show(tr("cal.no_reminder"));
 	fw89_screen_rebuild(s);
 	edit(s, count);
 }
@@ -285,23 +290,25 @@ static void field(fw89_screen *s, unsigned i, struct fw89_row *r) {
 	time_string(time, draft.minute);
 	const char *values[] = {draft.title, date, time, tr(remind_key()), tr(repeats[draft.repeat]), ""};
 	r->label = tr(keys[i]);
-	r->sub = values[i];
-	r->tail = FW89_TAIL_NEXT;
-	r->flags = FW89_ROW_DATA;
+	r->second_line = values[i];
+	r->tail = FW89_ROW_TAIL_ARROW;
+	r->label_scrolls = true;
 }
 static void form_build(fw89_screen *s) {
-	fw89_title(s, tr(selected == count ? "cal.new_event" : "cal.event"));
-	fw89_list(s, selected == count ? 5 : 6, FW89_ROW_DOUBLE, field, 0);
-	fw89_softkeys(s, tr("cal.save"), FW89_ICON_PENCIL_SIMPLE, tr("ui.back"));
+	fw89_screen_set_title(s, tr(selected == count ? "cal.new_event" : "cal.event"));
+	fw89_screen_set_list(s, selected == count ? 5 : 6, FW89_ROW_DOUBLE, field, 0);
+	fw89_screen_set_softkeys(s, tr("cal.save"), FW89_ICON_PENCIL_SIMPLE, tr("ui.back"));
 }
 /* The title's limit is in bytes: a Russian letter takes two. */
-static int title_count(const char *value, unsigned *used, unsigned *limit) {
+static int title_count(const char *value, unsigned *used, unsigned *limit, void *context) {
+	(void)context;
 	*used = strlen(value);
 	*limit = sizeof(draft.title) - 1;
 	return *used > *limit ? -E2BIG : 0;
 }
-static bool entered(fw89_screen *s, const char *value, const char **why) {
-	unsigned which = (uintptr_t)fw89_screen_ctx(s);
+static bool entered(fw89_screen *s, const char *value, const char **why, void *context) {
+	(void)context;
+	unsigned which = (uintptr_t)fw89_screen_data(s);
 	*why = tr("cal.invalid");
 	if (!which) {
 		if (!*value || strlen(value) >= sizeof(draft.title))
@@ -330,9 +337,9 @@ static void date_editor(fw89_screen *s, unsigned which, int value) {
 	pim_parts(value, &y, &m, &d);
 	char buf[16];
 	snprintf(buf, sizeof(buf), "%02d%02d%04d", d, m, y);
-	struct fw89_editor_def ed = {.title = tr("tools.date_format"),
-	        .max = 8,
-	        .digits = true,
+	struct fw89_editor_definition ed = {.title = tr("tools.date_format"),
+	        .max_characters = 8,
+	        .start_with_digits = true,
 	        .done = entered,
 	        .text = buf};
 	fw89_editor_push(fw89_screen_app(s), &ed, (void *)(uintptr_t)which);
@@ -359,9 +366,9 @@ static void time_choice(fw89_screen *s, int i) {
 	int t = draft.minute < 0 ? 540 : draft.minute;
 	char buf[16];
 	snprintf(buf, sizeof(buf), "%02d%02d", t / 60, t % 60);
-	struct fw89_editor_def ed = {.title = tr("tools.invalid_time"),
-	        .max = 4,
-	        .digits = true,
+	struct fw89_editor_definition ed = {.title = tr("tools.invalid_time"),
+	        .max_characters = 4,
+	        .start_with_digits = true,
 	        .text = buf,
 	        .done = entered};
 	fw89_editor_push(fw89_screen_app(s), &ed, (void *)2);
@@ -372,9 +379,9 @@ static void confirm(fw89_screen *s, bool yes) {
 }
 static void change(fw89_screen *s, unsigned i) {
 	if (!i) {
-		struct fw89_editor_def ed = {
+		struct fw89_editor_definition ed = {
 		        .title = tr("cal.title"),
-		        .max = sizeof(draft.title) - 1,
+		        .max_characters = sizeof(draft.title) - 1,
 		        .text = draft.title,
 		        .done = entered,
 		        .count = title_count};
@@ -402,9 +409,9 @@ static void change(fw89_screen *s, unsigned i) {
 	} else {
 		struct fw89_dialog dialog = {.title = tr("tools.delete"),
 		        .text = draft.title,
-		        .left = tr("tools.delete"),
-		        .right = tr("ui.cancel"),
-		        .done = confirm};
+		        .accept_label = tr("tools.delete"),
+		        .dismiss_label = tr("ui.cancel"),
+		        .answered = confirm};
 		fw89_dialog_show(s, &dialog);
 	}
 }
@@ -419,17 +426,17 @@ static void discard(fw89_screen *s, bool yes) {
 static bool form_key(fw89_screen *s, const struct fw89_key *k) {
 	if (k->type != FW89_KEY_PRESS)
 		return false;
-	if ((k->role == FW89_ROLE_SOFT_RIGHT || k->role == FW89_ROLE_END) && changed()) {
+	if ((k->role == FW89_KEY_ROLE_SOFT_RIGHT || k->role == FW89_KEY_ROLE_END) && changed()) {
 		struct fw89_dialog d = {.icon = FW89_ICON_WARNING | FW89_ICON_FILL,
-		        .tone = FW89_TONE_WARN,
+		        .tone = FW89_DIALOG_WARNING,
 		        .title = tr("contacts.discard"),
-		        .left = tr("contacts.discard_ok"),
-		        .right = tr("ui.cancel"),
-		        .done = discard};
+		        .accept_label = tr("contacts.discard_ok"),
+		        .dismiss_label = tr("ui.cancel"),
+		        .answered = discard};
 		fw89_dialog_show(s, &d);
 		return true;
 	}
-	if (k->role != FW89_ROLE_SOFT_LEFT)
+	if (k->role != FW89_KEY_ROLE_SOFT_LEFT)
 		return false;
 	if (!draft.title[0])
 		change(s, 0);
@@ -439,8 +446,8 @@ static bool form_key(fw89_screen *s, const struct fw89_key *k) {
 	}
 	return true;
 }
-static const struct fw89_screen_def form = {
-        .id = "event", .build = form_build, .activate = change, .key = form_key};
+static const struct fw89_screen_definition form = {
+        .id = "event", .build = form_build, .row_chosen = change, .key = form_key};
 
 static uint8_t order[LIMIT];
 /* The day's birthdays come first. */
@@ -454,21 +461,21 @@ static void event_row(fw89_screen *s, unsigned i, struct fw89_row *r) {
 	static char time[24];
 	if (i < born_n) {
 		r->label = born[i].name;
-		r->sub = tr("cal.birthday");
-		r->flags = FW89_ROW_DATA;
+		r->second_line = tr("cal.birthday");
+		r->label_scrolls = true;
 		return;
 	}
 	i -= born_n;
 	struct event *event = &events[order[i]];
 	time_string(time, event->minute);
 	r->label = event->title;
-	r->sub = time;
-	r->flags = FW89_ROW_DATA;
+	r->second_line = time;
+	r->label_scrolls = true;
 }
 static void list_day(fw89_screen *s) {
 	char buf[16];
 	date_string(buf, day);
-	fw89_title(s, buf);
+	fw89_screen_set_title(s, buf);
 	unsigned n = 0;
 	for (unsigned i = 0; i < count; i++)
 		if (occurs(&events[i], day)) {
@@ -491,13 +498,13 @@ static void list_day(fw89_screen *s) {
 	}
 	n += born_n;
 	if (n)
-		fw89_list(s, n, FW89_ROW_DOUBLE, event_row, 0);
+		fw89_screen_set_list(s, n, FW89_ROW_DOUBLE, event_row, 0);
 	else
-		fw89_empty(s, FW89_ICON_CALENDAR_BLANK, tr("cal.empty"), NULL);
-	fw89_softkeys(s, tr("tools.new"), n ? FW89_ICON_PENCIL_SIMPLE : FW89_ICON_NONE, tr("ui.back"));
+		fw89_screen_set_empty_message(s, FW89_ICON_CALENDAR_BLANK, tr("cal.empty"), NULL);
+	fw89_screen_set_softkeys(s, tr("tools.new"), n ? FW89_ICON_PENCIL_SIMPLE : FW89_ICON_NONE, tr("ui.back"));
 }
 static bool add(fw89_screen *s, const struct fw89_key *k) {
-	if (k->type != FW89_KEY_PRESS || k->role != FW89_ROLE_SOFT_LEFT)
+	if (k->type != FW89_KEY_PRESS || k->role != FW89_KEY_ROLE_SOFT_LEFT)
 		return false;
 	edit(s, count);
 	return true;
@@ -510,8 +517,8 @@ static void choose(fw89_screen *s, unsigned i) {
 	} else
 		edit(s, order[i - born_n]);
 }
-static const struct fw89_screen_def agenda = {
-        .id = "agenda", .build = list_day, .activate = choose, .key = add};
+static const struct fw89_screen_definition agenda = {
+        .id = "agenda", .build = list_day, .row_chosen = choose, .key = add};
 static int monday(void) {
 	return day - day % 7;
 }
@@ -524,35 +531,35 @@ static void week_row(fw89_screen *s, unsigned i, struct fw89_row *r) {
 	snprintf(label, sizeof(label), "%s %s", tr(weekdays[pim_weekday(value)]), buf);
 	snprintf(num, sizeof(num), "%u", on_day(value) + birthdays(value, NULL, 0));
 	r->label = label;
-	r->tail = FW89_TAIL_VALUE;
+	r->tail = FW89_ROW_TAIL_VALUE;
 	r->value = num;
 }
 static void week_build(fw89_screen *s) {
-	fw89_title(s, tr("cal.week"));
+	fw89_screen_set_title(s, tr("cal.week"));
 	int n = year_start(2201) - monday();
-	fw89_list(s, n < 7 ? n : 7, FW89_ROW_SINGLE, week_row, day % 7);
-	fw89_softkeys(s, NULL, FW89_ICON_CHECK, tr("ui.back"));
+	fw89_screen_set_list(s, n < 7 ? n : 7, FW89_ROW_SINGLE, week_row, day % 7);
+	fw89_screen_set_softkeys(s, NULL, FW89_ICON_CHECK, tr("ui.back"));
 }
 static void view_day(fw89_screen *s, unsigned i) {
 	day = monday() + i;
 	fw89_screen_push(fw89_screen_app(s), &agenda, NULL);
 }
-static const struct fw89_screen_def week = {
-        .id = "week", .build = week_build, .activate = view_day};
+static const struct fw89_screen_definition week = {
+        .id = "week", .build = week_build, .row_chosen = view_day};
 
 /* Keep the grid while browsing. Its element handles are renewed on every build. */
-static fw89_el cells[42], footer;
+static fw89_element cells[42], footer;
 static int start, end, first, painted_today;
 static bool birthday[42];
 
 static int day_color(int value) {
 	if (value == day)
-		return FW89_C_ON_ACCENT;
+		return FW89_COLOR_TEXT_ON_ACCENT;
 	if (value < start || value >= end)
-		return FW89_C_TEXT3;
+		return FW89_COLOR_TEXT_HINT;
 	if (birthday[value - first] || on_day(value))
-		return FW89_C_ACCENT;
-	return value == painted_today || value % 7 >= 5 ? FW89_C_WARN : FW89_C_TEXT;
+		return FW89_COLOR_ACCENT;
+	return value == painted_today || value % 7 >= 5 ? FW89_COLOR_WARNING : FW89_COLOR_TEXT;
 }
 
 static void show_date(fw89_screen *s, int next) {
@@ -569,7 +576,7 @@ static void show_date(fw89_screen *s, int next) {
 		painted_today = now;
 		char title[48];
 		snprintf(title, sizeof(title), "%s %d", tr(months[m - 1]), y);
-		fw89_title(s, title);
+		fw89_screen_set_title(s, title);
 		for (int i = 0; i < 42; i++) {
 			int value = first + i;
 			char label[16] = " ";
@@ -577,46 +584,46 @@ static void show_date(fw89_screen *s, int next) {
 				pim_parts(value, &y, &m, &d);
 				snprintf(label, sizeof(label), "%d", d);
 			}
-			fw89_el_set_text(s, cells[i], label);
+			fw89_element_set_text(s, cells[i], label);
 			birthday[i] = value >= start && value < end && birthdays(value, NULL, 0);
-			fw89_el_set_color(s, cells[i], day_color(value));
+			fw89_element_set_color(s, cells[i], day_color(value));
 		}
 	} else {
-		fw89_el_set_color(s, cells[old - first], day_color(old));
-		fw89_el_set_color(s, cells[day - first], FW89_C_ON_ACCENT);
+		fw89_element_set_color(s, cells[old - first], day_color(old));
+		fw89_element_set_color(s, cells[day - first], FW89_COLOR_TEXT_ON_ACCENT);
 	}
 	char date[16], summary[48];
 	date_string(date, day);
 	snprintf(summary, sizeof(summary), "%s  ·  %u", date, on_day(day) + birthdays(day, NULL, 0));
-	fw89_el_set_text(s, footer, summary);
+	fw89_element_set_text(s, footer, summary);
 }
 
 static void month(fw89_screen *s) {
-	fw89_softkeys(s, tr("ui.options"), FW89_ICON_CHECK, tr("ui.back"));
-	bool full = fw89_ui_size(FW89_SIZE_SCREEN_W) >= 240;
-	bool square = fw89_ui_square();
+	fw89_screen_set_softkeys(s, tr("ui.options"), FW89_ICON_CHECK, tr("ui.back"));
+	bool full = fw89_theme_size(FW89_SIZE_SCREEN_W) >= 240;
+	bool square = fw89_display_is_square();
 	if (square)
-		fw89_screen_style(s, FW89_SCREEN_NO_PAD);
-	fw89_el root = fw89_panel(s, square ? FW89_GAP_0 : full ? FW89_GAP_S : FW89_GAP_XS);
-	unsigned flags = FW89_EL_GROW | FW89_EL_CENTER | FW89_EL_COMPACT;
+		fw89_screen_set_layout(s, FW89_SCREEN_LAYOUT_NO_PADDING);
+	fw89_element root = fw89_screen_set_panel(s, square ? FW89_GAP_0 : full ? FW89_GAP_S : FW89_GAP_XS);
+	unsigned flags = FW89_ELEMENT_GROW | FW89_ELEMENT_ALIGN_CENTER | FW89_ELEMENT_COMPACT;
 	for (int w = -1; w < 6; w++) {
-		fw89_el row = fw89_el_box(s, root, FW89_EL_ROW | FW89_EL_FILL, FW89_GAP_0);
+		fw89_element row = fw89_panel_add_box(s, root, FW89_ELEMENT_ROW | FW89_ELEMENT_FILL, FW89_GAP_0);
 		for (int c = 0; c < 7; c++) {
 			if (w < 0) {
 				const char *name = tr(weekdays[(c + 1) % 7]);
 				char label[16];
 				snprintf(label, sizeof(label), "%.*s",
 				        full ? 12 : ((unsigned char)*name >= 128 ? 4 : 2), name);
-				fw89_el_text(s, row, flags, FW89_TEXT_CAPTION,
-				        c >= 5 ? FW89_C_WARN : FW89_C_TEXT, label);
+				fw89_panel_add_text(s, row, flags, FW89_TEXT_CAPTION,
+				        c >= 5 ? FW89_COLOR_WARNING : FW89_COLOR_TEXT, label);
 			} else {
-				cells[w * 7 + c] = fw89_el_text(s, row, flags,
-				        full ? FW89_TEXT_BODY_STRONG : FW89_TEXT_CAPTION, FW89_C_TEXT, "");
+				cells[w * 7 + c] = fw89_panel_add_text(s, row, flags,
+				        full ? FW89_TEXT_BODY_STRONG : FW89_TEXT_CAPTION, FW89_COLOR_TEXT, "");
 			}
 		}
 	}
-	footer = fw89_el_text(s, root, FW89_EL_CENTER | FW89_EL_FILL, FW89_TEXT_CAPTION,
-	        FW89_C_TEXT2, "");
+	footer = fw89_panel_add_text(s, root, FW89_ELEMENT_ALIGN_CENTER | FW89_ELEMENT_FILL, FW89_TEXT_CAPTION,
+	        FW89_COLOR_TEXT_SECONDARY, "");
 	end = 0;
 	show_date(s, day);
 }
@@ -642,26 +649,26 @@ static bool key(fw89_screen *s, const struct fw89_key *k) {
 	if (k->type != FW89_KEY_PRESS && k->type != FW89_KEY_REPEAT)
 		return false;
 	int next = day;
-	if (k->code == FW89_KC_STAR || k->code == FW89_KC_HASH)
-		next = pim_shift_month(day, k->code == FW89_KC_STAR ? -1 : 1);
+	if (k->code == FW89_KEY_CODE_STAR || k->code == FW89_KEY_CODE_HASH)
+		next = pim_shift_month(day, k->code == FW89_KEY_CODE_STAR ? -1 : 1);
 	else
 		switch (k->role) {
-			case FW89_ROLE_LEFT:
+			case FW89_KEY_ROLE_LEFT:
 				next--;
 				break;
-			case FW89_ROLE_RIGHT:
+			case FW89_KEY_ROLE_RIGHT:
 				next++;
 				break;
-			case FW89_ROLE_UP:
+			case FW89_KEY_ROLE_UP:
 				next -= 7;
 				break;
-			case FW89_ROLE_DOWN:
+			case FW89_KEY_ROLE_DOWN:
 				next += 7;
 				break;
-			case FW89_ROLE_CENTER:
+			case FW89_KEY_ROLE_CENTER:
 				fw89_screen_push(fw89_screen_app(s), &agenda, NULL);
 				return true;
-			case FW89_ROLE_SOFT_LEFT: {
+			case FW89_KEY_ROLE_SOFT_LEFT: {
 				const char *items[] = {
 				        tr("cal.new_event"), tr("cal.week"), tr("cal.today"), tr("cal.jump")};
 				fw89_sheet(s, tr("ui.options"), items, 4, 0, option);
@@ -673,7 +680,7 @@ static bool key(fw89_screen *s, const struct fw89_key *k) {
 	show_date(s, next);
 	return true;
 }
-static const struct fw89_screen_def def = {.id = "calendar", .build = month, .key = key};
+static const struct fw89_screen_definition def = {.id = "calendar", .build = month, .key = key};
 static int create(fw89_app *app) {
 	day = today();
 	if (day < 0)
@@ -684,16 +691,16 @@ static int create(fw89_app *app) {
 	fw89_screen *s = fw89_screen_push(app, &def, NULL);
 	if (s && damaged[0]) {
 		struct fw89_dialog dialog = {.icon = FW89_ICON_WARNING,
-		        .tone = FW89_TONE_WARN,
+		        .tone = FW89_DIALOG_WARNING,
 		        .title = tr("cal.damaged"),
-		        .name = fw89_path_name(damaged),
+		        .subject = fw89_path_file_name(damaged),
 		        .text = tr("cal.damaged_text"),
-		        .right = tr("ui.ok")};
+		        .dismiss_label = tr("ui.ok")};
 		fw89_dialog_show(s, &dialog);
 	}
 	return s ? 0 : -ENOMEM;
 }
-const struct fw89_app_def fw89_app_calendar = {.id = "calendar",
+const struct fw89_app_definition fw89_app_calendar = {.id = "calendar",
         .name = "calendar.name",
         .icon = FW89_ICON_CALENDAR_BLANK,
         .create = create};

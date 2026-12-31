@@ -253,7 +253,7 @@ static int arm_emit(
 	*out++ = 0xe1a00001;
 	*out++ = 0xe8bd0df0;
 	*out++ = 0xe12fff1e;
-	fw89_code_sync(block->code, (out - block->code) * sizeof(*out));
+	fw89_instruction_cache_sync(block->code, (out - block->code) * sizeof(*out));
 	return 1;
 }
 

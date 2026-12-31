@@ -95,7 +95,7 @@ def inputs(sdk, include):
         h.update(f'{name}\0{len(data)}\0'.encode() + data)
     for path in [*sources(), *sorted((ROOT / 'third_party/zlib').glob('*.[ch]')),
                  *(TOOLS / n for n in ('fw89pkg.py', 'project.py', 'elf32.py', 'layout.py')),
-                 ROOT / 'sdk/elf/module.ld', Path(__file__)]:
+                 ROOT / 'sdk/elf/module.ld', Path(__file__), Path(__file__).with_name('sdk-1.patch')]:
         add(str(path.relative_to(ROOT)), path.read_bytes())
     for name, data in include.items():
         add(name, data)
@@ -129,6 +129,9 @@ def make(sdk, include, log):
         dest = tree / path.relative_to(SOURCE)
         dest.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(path, dest)
+    # Port the pinned upstream sources in the disposable build tree.
+    subprocess.run(['patch', '-p1', '-s', '-i', Path(__file__).with_name('sdk-1.patch').resolve()],
+                   cwd=tree, check=True)
     for name, data in include.items():
         dest = own / 'include' / name
         dest.parent.mkdir(parents=True, exist_ok=True)

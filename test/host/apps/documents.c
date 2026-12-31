@@ -1,4 +1,5 @@
 /* SPDX-License-Identifier: MIT */
+#include <fw89/system/archive.h>
 #include <inttypes.h>
 #include <pthread.h>
 #include <errno.h>
@@ -43,23 +44,23 @@ static void until_held(void) {
 
 static atomic_int texts;
 char *__real_pdf_read_page(const struct pdf *pdf, unsigned page,
-        const struct fw89_picture_opts *opts, struct bitmap **out);
+        const struct fw89_picture_options *opts, struct bitmap **out);
 char *__wrap_pdf_read_page(const struct pdf *pdf, unsigned page,
-        const struct fw89_picture_opts *opts, struct bitmap **out) {
+        const struct fw89_picture_options *opts, struct bitmap **out) {
 	atomic_fetch_add(&texts, 1);
 	return __real_pdf_read_page(pdf, page, opts, out);
 }
 
-bool fw89_text_glyph(int style, uint32_t c, struct fw89_glyph *f) {
+bool fw89_text_get_glyph(enum fw89_text_style style, uint32_t c, struct fw89_glyph *f) {
 	(void)style;
 	static const uint8_t pixels[] = {255};
 	*f = (struct fw89_glyph){.pixels = pixels,
-	        .w = c == ' ' ? 0 : 1,
-	        .h = 1,
+	        .width = c == ' ' ? 0 : 1,
+	        .height = 1,
 	        .advance = 1,
 	        .ascent = 1,
 	        .y = -1,
-	        .bpp = 1};
+	        .bits_per_pixel = 1};
 	return true;
 }
 
@@ -74,7 +75,7 @@ int __wrap_pthread_create(
 	return r;
 }
 
-static const struct fw89_picture_opts box = {.max_w = 240, .max_h = 320};
+static const struct fw89_picture_options box = {.max_width = 240, .max_height = 320};
 
 static struct pdf_job *start_job(const char *path, struct pdf *pdf, unsigned page) {
 	int err;

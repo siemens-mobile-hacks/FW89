@@ -1,4 +1,7 @@
 /* SPDX-License-Identifier: MIT */
+#include <fw89/system/app.h>
+#include <fw89/system/bus.h>
+#include <fw89/system/ui.h>
 #include <errno.h>
 #include <pthread.h>
 #include <stdio.h>
@@ -68,7 +71,7 @@ static bool idle(enum state state) {
 
 struct viewfinder {
 	fw89_screen *screen;
-	fw89_timer *timer;
+	int timer;
 	fw89_settings *settings;
 	struct camera_prefs shot; /* the settings, read again when they may have changed */
 	unsigned zoom;            /* step */
@@ -441,18 +444,18 @@ static void update(void *ctx) {
 	v->shown_low = v->low;
 	pthread_mutex_unlock(&v->lock);
 	if (changed) {
-		fw89_app_keep_screen_on(fw89_screen_app(v->screen), v->shown != FAILED);
+		fw89_app_set_keep_screen_on(fw89_screen_app(v->screen), v->shown != FAILED);
 		fw89_screen_rebuild(v->screen);
 	} else {
 		if (tick && v->shown == RECORDING)
 			camera_view_time(v->screen, &v->view, v->shown_s);
 		if (fresh)
-			fw89_el_refresh(v->screen, v->view.image);
+			fw89_element_redraw_image(v->screen, v->view.image);
 	}
 	if (saved[0]) {
 		char path[PHOTO_PATH_SIZE + 32];
 		fw89_folder_display(path, sizeof(path), saved);
-		fw89_toast(path, FW89_ICON_CHECK);
+		fw89_toast_show(path, FW89_ICON_CHECK);
 	}
 }
 
@@ -473,12 +476,12 @@ static const char *message(const struct viewfinder *v, char *buf, size_t len) {
 }
 
 static void build(fw89_screen *s) {
-	struct viewfinder *v = fw89_screen_ctx(s);
+	struct viewfinder *v = fw89_screen_data(s);
 	bool recording = v->shown == RECORDING;
 	if (v->shown == FAILED) {
-		fw89_title(s, fw89_tr("camera.name"));
-		fw89_empty(s, FW89_ICON_WARNING, fw89_tr("camera.failed"), "");
-		fw89_softkeys(s, fw89_tr("camera.settings"), FW89_ICON_NONE, fw89_tr("ui.back"));
+		fw89_screen_set_title(s, fw89_tr("camera.name"));
+		fw89_screen_set_empty_message(s, FW89_ICON_WARNING, fw89_tr("camera.failed"), "");
+		fw89_screen_set_softkeys(s, fw89_tr("camera.settings"), FW89_ICON_NONE, fw89_tr("ui.back"));
 		return;
 	}
 	unsigned w = 0, h = 0;
@@ -499,7 +502,7 @@ static void build(fw89_screen *s) {
 	        .message = message(v, text, sizeof(text)),
 	        .pixels = v->display};
 	camera_view_build(s, &v->layout, &look, &v->view);
-	fw89_softkeys(s, v->shown == SAVING || recording ? NULL : fw89_tr("camera.settings"),
+	fw89_screen_set_softkeys(s, v->shown == SAVING || recording ? NULL : fw89_tr("camera.settings"),
 	        recording        ? FW89_ICON_CHECK_CIRCLE
 	        : idle(v->shown) ? FW89_ICON_CIRCLE
 	                         : FW89_ICON_NONE,
@@ -543,13 +546,13 @@ static void settings_closed(void *ctx) {
    whether k is one of their keys, and *rebuild if it changed something. */
 static bool value_key(struct viewfinder *v, const struct fw89_key *k, bool can, bool *rebuild) {
 	int digit = fw89_key_digit(k), step = 0;
-	bool zoom = k->role == FW89_ROLE_UP || k->role == FW89_ROLE_DOWN;
-	if (!zoom && digit != 2 && digit != 8 && k->code != FW89_KC_STAR)
+	bool zoom = k->role == FW89_KEY_ROLE_UP || k->role == FW89_KEY_ROLE_DOWN;
+	if (!zoom && digit != 2 && digit != 8 && k->code != FW89_KEY_CODE_STAR)
 		return false;
 	if (!can && !(zoom && v->shown == RECORDING && v->state == RECORDING))
 		return true;
 	if (zoom) {
-		if (k->role == FW89_ROLE_UP)
+		if (k->role == FW89_KEY_ROLE_UP)
 			step = fw89_camera_zoom(v->zoom + 1) > 0;
 		else
 			step = v->zoom ? -1 : 0;
@@ -578,19 +581,19 @@ static bool value_key(struct viewfinder *v, const struct fw89_key *k, bool can, 
 }
 
 static bool key(fw89_screen *s, const struct fw89_key *k) {
-	struct viewfinder *v = fw89_screen_ctx(s);
+	struct viewfinder *v = fw89_screen_data(s);
 	bool again =
-	        k->type == FW89_KEY_REPEAT && (k->role == FW89_ROLE_UP || k->role == FW89_ROLE_DOWN);
+	        k->type == FW89_KEY_REPEAT && (k->role == FW89_KEY_ROLE_UP || k->role == FW89_KEY_ROLE_DOWN);
 	if (k->type != FW89_KEY_PRESS && !again)
-		return k->role == FW89_ROLE_SOFT_LEFT || k->role == FW89_ROLE_CAMERA ||
-		       k->role == FW89_ROLE_CENTER || k->role == FW89_ROLE_LEFT ||
-		       k->role == FW89_ROLE_RIGHT || k->role == FW89_ROLE_UP || k->role == FW89_ROLE_DOWN ||
-		       k->code == FW89_KC_NUM2 || k->code == FW89_KC_NUM8 || k->code == FW89_KC_STAR ||
-		       (v->shown == RECORDING && k->role == FW89_ROLE_SOFT_RIGHT);
+		return k->role == FW89_KEY_ROLE_SOFT_LEFT || k->role == FW89_KEY_ROLE_CAMERA ||
+		       k->role == FW89_KEY_ROLE_CENTER || k->role == FW89_KEY_ROLE_LEFT ||
+		       k->role == FW89_KEY_ROLE_RIGHT || k->role == FW89_KEY_ROLE_UP || k->role == FW89_KEY_ROLE_DOWN ||
+		       k->code == FW89_KEY_CODE_2 || k->code == FW89_KEY_CODE_8 || k->code == FW89_KEY_CODE_STAR ||
+		       (v->shown == RECORDING && k->role == FW89_KEY_ROLE_SOFT_RIGHT);
 	pthread_mutex_lock(&v->lock);
 	bool handled = true, rebuild = false;
 	bool can = idle(v->shown) && idle(v->state);
-	bool dark = k->code == FW89_KC_STAR && can && v->flash && !v->shot.video && v->low;
+	bool dark = k->code == FW89_KEY_CODE_STAR && can && v->flash && !v->shot.video && v->low;
 	if (can && (v->state != READY || v->notice)) {
 		/* Any key puts away what the last picture had to say. */
 		v->state = READY;
@@ -599,7 +602,7 @@ static bool key(fw89_screen *s, const struct fw89_key *k) {
 		rebuild = true;
 	}
 	switch (k->role) {
-		case FW89_ROLE_SOFT_LEFT:
+		case FW89_KEY_ROLE_SOFT_LEFT:
 			if (v->shown != SAVING && v->shown != RECORDING && v->state != RECORDING &&
 			        !v->record) {
 				v->parked = true;
@@ -609,8 +612,8 @@ static bool key(fw89_screen *s, const struct fw89_key *k) {
 				return true;
 			}
 			break;
-		case FW89_ROLE_LEFT:
-		case FW89_ROLE_RIGHT:
+		case FW89_KEY_ROLE_LEFT:
+		case FW89_KEY_ROLE_RIGHT:
 			/* Photo and video: the joystick switches, kept for the next start. */
 			if (can || v->state == FAILED) {
 				v->shot.video = !v->shot.video;
@@ -619,14 +622,14 @@ static bool key(fw89_screen *s, const struct fw89_key *k) {
 				rebuild = true;
 			}
 			break;
-		case FW89_ROLE_SOFT_RIGHT:
+		case FW89_KEY_ROLE_SOFT_RIGHT:
 			if (v->state == RECORDING)
 				v->finish = true;
 			else
 				handled = false;
 			break;
-		case FW89_ROLE_CAMERA:
-		case FW89_ROLE_CENTER:
+		case FW89_KEY_ROLE_CAMERA:
+		case FW89_KEY_ROLE_CENTER:
 			if (v->state == RECORDING && v->record) {
 				/* Stopped before the worker began it. */
 				v->record = false;
@@ -666,14 +669,14 @@ static bool key(fw89_screen *s, const struct fw89_key *k) {
 		fw89_screen_rebuild(s);
 	}
 	if (dark)
-		fw89_toast(fw89_tr("camera.flash_low"), FW89_ICON_WARNING);
+		fw89_toast_show(fw89_tr("camera.flash_low"), FW89_ICON_WARNING);
 	return handled;
 }
 
 /* A call ends the recording before it rings: the ring needs the microphone's audio path. */
 static void on_event(const struct fw89_event *ev, void *ctx) {
 	struct viewfinder *v = ctx;
-	if (ev->u.call.state == FW89_CALL_NONE || ev->u.call.state == FW89_CALL_ENDED)
+	if (ev->data.call.state == FW89_CALL_NONE || ev->data.call.state == FW89_CALL_ENDED)
 		return;
 	pthread_mutex_lock(&v->lock);
 	if (v->state == RECORDING && v->record) {
@@ -700,7 +703,7 @@ static void start(fw89_app *app) {
 	v->stop = v->shutter = v->fresh = v->record = v->finish = v->parked = v->hurry = false;
 	v->notice = v->shown_notice = NOTICE_NONE;
 	v->halt = NOTICE_NONE;
-	v->timer = fw89_timer_start(app, UPDATE_MS, true, update, v);
+	v->timer = fw89_timer_start_repeating(app, UPDATE_MS, update, v);
 	pthread_attr_t attr;
 	pthread_attr_init(&attr);
 	pthread_attr_setstacksize(&attr, 16384);
@@ -717,11 +720,11 @@ static void start(fw89_app *app) {
 }
 
 static void pause_camera(fw89_app *app) {
-	fw89_app_keep_screen_on(app, false);
+	fw89_app_set_keep_screen_on(app, false);
 	struct viewfinder *v = fw89_app_data(app);
-	if (v->timer) {
+	if (v->timer > 0) {
 		fw89_timer_stop(v->timer);
-		v->timer = NULL;
+		v->timer = 0;
 	}
 	if (v->started) {
 		pthread_mutex_lock(&v->lock);
@@ -755,7 +758,7 @@ static size_t most_pixels(void) {
 }
 
 static int create(fw89_app *app) {
-	static const struct fw89_screen_def screen = {.id = "viewfinder", .build = build, .key = key};
+	static const struct fw89_screen_definition screen = {.id = "viewfinder", .build = build, .key = key};
 	size_t pixels = most_pixels();
 	struct viewfinder *v = calloc(1, sizeof(*v) + 2 * pixels * sizeof(uint16_t));
 	if (!v)
@@ -785,7 +788,7 @@ static int create(fw89_app *app) {
 		fw89_app_set_data(app, NULL);
 		return -ENOMEM;
 	}
-	fw89_subscribe(app, FW89_EV_MASK(FW89_EV_CALL), on_event, v);
+	fw89_event_subscribe(app, FW89_EVENT_CALL, on_event, v);
 	start(app);
 	return 0;
 }
@@ -793,7 +796,7 @@ static int create(fw89_app *app) {
 static void destroy(fw89_app *app) {
 	struct viewfinder *v = fw89_app_data(app);
 	if (v) {
-		v->timer = NULL; /* ui_sdk_app_closed already removed it. */
+		v->timer = 0; /* ui_sdk_app_closed already removed it. */
 		pause_camera(app);
 		if (v->settings)
 			fw89_settings_close(v->settings);
@@ -804,7 +807,7 @@ static void destroy(fw89_app *app) {
 	}
 }
 
-const struct fw89_app_def fw89_app_camera = {
+const struct fw89_app_definition fw89_app_camera = {
         .id = "camera",
         .name = "camera.name",
         .icon = FW89_ICON_CAMERA,

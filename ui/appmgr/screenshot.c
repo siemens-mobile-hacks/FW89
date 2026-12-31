@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: MIT */
 /* Adapted from 7cmOS os/linux/screenshot.c. Only keep the captured frame
  * while choosing or saving. The worker compresses it one row at a time. */
+#include <fw89/system/fs.h>
 #include <errno.h>
 #include <fcntl.h>
 #include <pthread.h>
@@ -114,7 +115,7 @@ void screenshot_save(void) {
 		struct shot *s = pending;
 		pending = NULL;
 		/* Settings → Storage → Screenshot location, or Screenshots on the card or the phone. */
-		s->fallback = fw89_screenshot_folder(s->folder, sizeof(s->folder)) < 0;
+		s->fallback = fw89_screenshot_get_folder(s->folder, sizeof(s->folder)) < 0;
 		pthread_attr_t attr;
 		pthread_attr_init(&attr);
 		pthread_attr_setstacksize(&attr, 16384);

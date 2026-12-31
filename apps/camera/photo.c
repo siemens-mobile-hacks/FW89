@@ -1,4 +1,5 @@
 /* SPDX-License-Identifier: MIT */
+#include <fw89/clock.h>
 #include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
@@ -17,7 +18,7 @@
 #include "photo.h"
 
 bool photo_on_card(const char *path) {
-	return !strcmp(path, FW89_DIR_CARD) || !strncmp(path, FW89_DIR_CARD "/", sizeof(FW89_DIR_CARD));
+	return !strcmp(path, FW89_FOLDER_CARD) || !strncmp(path, FW89_FOLDER_CARD "/", sizeof(FW89_FOLDER_CARD));
 }
 
 int photo_folder(const char *location, bool card, const char *name, char *buf, size_t len) {
@@ -27,7 +28,7 @@ int photo_folder(const char *location, bool card, const char *name, char *buf, s
 		snprintf(buf, len, "%s", location);
 		return 1;
 	}
-	snprintf(buf, len, "%s/%s", card ? FW89_DIR_CARD : FW89_DIR_DATA, name);
+	snprintf(buf, len, "%s/%s", card ? FW89_FOLDER_CARD : FW89_FOLDER_PHONE, name);
 	return location[0] ? -1 : 0;
 }
 
@@ -75,13 +76,13 @@ int photo_create(const char *folder, const char *prefix, const char *ext, char *
 	time_t now = time(NULL);
 	if (now == (time_t)-1)
 		return -errno;
-	struct fw89_datetime t;
-	int ret = fw89_local_time((uint32_t)now, &t);
+	struct fw89_date_time t;
+	int ret = fw89_local_time_from_unix((uint32_t)now, &t);
 	if (ret < 0)
 		return ret;
 	char stem[sizeof("IMG_20261230_115849")];
-	int len = snprintf(stem, sizeof(stem), "%s_%04d%02d%02d_%02d%02d%02d", prefix, t.year, t.mon,
-	        t.mday, t.hour, t.min, (int)(now % 60));
+	int len = snprintf(stem, sizeof(stem), "%s_%04d%02d%02d_%02d%02d%02d", prefix, t.year, t.month,
+	        t.day, t.hour, t.minute, (int)(now % 60));
 	if (len < 0 || (size_t)len >= sizeof(stem))
 		return -ENAMETOOLONG;
 

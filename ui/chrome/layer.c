@@ -5,6 +5,8 @@
  * (or restart) and charging screens, the error dialog, the keypad-lock card, the volume HUD and
  * toasts (the mockups' modals, .boot, .chg, .lockc, .hud, .toast).
  */
+#include <fw89/system/app.h>
+#include <fw89/system/sim.h>
 #include <errno.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -194,7 +196,7 @@ static void pin_submit(void) {
 	}
 	switch (L.pin_stage) {
 		case PIN_ENTER:
-			if (!pin_sent(fw89_telephony_pin(L.pin)))
+			if (!pin_sent(fw89_sim_enter_pin(L.pin)))
 				return;
 			break;
 		case PUK_ENTER:
@@ -216,7 +218,7 @@ static void pin_submit(void) {
 				L.pin_state = PIN_DIFFER;
 				break;
 			}
-			int ret = fw89_telephony_unblock(L.puk, L.new_pin);
+			int ret = fw89_sim_unblock_pin(L.puk, L.new_pin);
 			pin_wipe();
 			if (!pin_sent(ret))
 				return;
@@ -233,8 +235,8 @@ bool ui_pin_key(const struct fw89_key *k) {
 		return true;
 	if (L.pin_state == PIN_DEAD) {
 		if (k->type == FW89_KEY_PRESS &&
-		    (k->role == FW89_ROLE_SOFT_RIGHT || k->role == FW89_ROLE_END ||
-		     k->role == FW89_ROLE_CENTER || k->role == FW89_ROLE_SOFT_LEFT))
+		    (k->role == FW89_KEY_ROLE_SOFT_RIGHT || k->role == FW89_KEY_ROLE_END ||
+		     k->role == FW89_KEY_ROLE_CENTER || k->role == FW89_KEY_ROLE_SOFT_LEFT))
 			ui_sysmodal_close();
 		return true;
 	}
@@ -249,7 +251,7 @@ bool ui_pin_key(const struct fw89_key *k) {
 			pin_show();
 			return true;
 		}
-		if (k->code == FW89_KC_STAR && L.pin_n) {
+		if (k->code == FW89_KEY_CODE_STAR && L.pin_n) {
 			L.pin[--L.pin_n] = '\0';
 			L.pin_state = PIN_EDIT;
 			pin_show();
@@ -259,13 +261,13 @@ bool ui_pin_key(const struct fw89_key *k) {
 	if (k->type != FW89_KEY_PRESS)
 		return true;
 	switch (k->role) {
-		case FW89_ROLE_SOFT_LEFT:
-		case FW89_ROLE_CENTER:
+		case FW89_KEY_ROLE_SOFT_LEFT:
+		case FW89_KEY_ROLE_CENTER:
 			if (L.pin_state != PIN_CHECKING)
 				pin_submit();
 			return true;
-		case FW89_ROLE_SOFT_RIGHT:
-		case FW89_ROLE_END:
+		case FW89_KEY_ROLE_SOFT_RIGHT:
+		case FW89_KEY_ROLE_END:
 			ui_sysmodal_close();
 			return true;
 		default:
@@ -273,7 +275,7 @@ bool ui_pin_key(const struct fw89_key *k) {
 	}
 }
 
-/* The card's answer (FW89_EV_PIN). After a good one the registration leaves PIN_REQUIRED,
+/* The card's answer (FW89_SYSTEM_EVENT_SIM_PIN). After a good one the registration leaves PIN_REQUIRED,
  * which closes the dialog. */
 void ui_pin_result(uint8_t result, uint8_t tries) {
 	if (result == FW89_PIN_BLOCKED)
@@ -312,7 +314,7 @@ void ui_pin_result(uint8_t result, uint8_t tries) {
 	pin_show();
 }
 
-/* The card's answer to a PUK, or the tries it has (FW89_EV_PUK). */
+/* The card's answer to a PUK, or the tries it has (FW89_SYSTEM_EVENT_SIM_PUK). */
 void ui_puk_result(uint8_t result, uint8_t tries) {
 	if (result == FW89_PIN_OK) {
 		L.pin_tries = L.puk_tries = -1;
@@ -1266,7 +1268,7 @@ void ui_error_show(const char *text) {
 	ui_notice_show(NULL, text);
 }
 
-void fw89_error(const char *text) {
+void fw89_error_show(const char *text) {
 	ui_error_show(text);
 }
 
@@ -1299,18 +1301,18 @@ void ui_notice_close(const char *title) {
 
 void ui_error_key(const struct fw89_key *k) {
 	bool press = k->type == FW89_KEY_PRESS;
-	if (press && (k->role == FW89_ROLE_CENTER || k->role == FW89_ROLE_SOFT_RIGHT)) {
+	if (press && (k->role == FW89_KEY_ROLE_CENTER || k->role == FW89_KEY_ROLE_SOFT_RIGHT)) {
 		ui_error_close();
-	} else if (press && k->role == FW89_ROLE_SOFT_LEFT && error_due() >= 0 &&
+	} else if (press && k->role == FW89_KEY_ROLE_SOFT_LEFT && error_due() >= 0 &&
 	           L.err[error_due()].run) {
 		void (*run)(void) = L.err[error_due()].run;
 		ui_error_close();
 		run();
 	} else if (L.err_thumb && (press || k->type == FW89_KEY_REPEAT) &&
-	           (k->role == FW89_ROLE_UP || k->role == FW89_ROLE_DOWN)) {
+	           (k->role == FW89_KEY_ROLE_UP || k->role == FW89_KEY_ROLE_DOWN)) {
 		int32_t step = 2 * UI_TYPE_BODY_LINE;
 		lv_obj_scroll_by_bounded(
-		        L.err_box, 0, k->role == FW89_ROLE_UP ? step : -step, LV_ANIM_OFF);
+		        L.err_box, 0, k->role == FW89_KEY_ROLE_UP ? step : -step, LV_ANIM_OFF);
 		scroll_thumb(L.err_box, L.err_thumb);
 		ui_changed();
 	}
@@ -1353,7 +1355,7 @@ void ui_toast_show(const char *text, uint16_t icon) {
 	ui_changed();
 }
 
-void fw89_toast(const char *text, uint16_t icon) {
+void fw89_toast_show(const char *text, uint16_t icon) {
 	ui_toast_show(text, icon);
 }
 
@@ -1454,7 +1456,7 @@ static void shutdown_step(int step) {
 }
 
 static bool audio_active(void) {
-	return ui_play_now()->state != FW89_PLAY_STOPPED;
+	return ui_play_now()->state != FW89_PLAYBACK_STOPPED;
 }
 
 void ui_sysmodal_close(void) {

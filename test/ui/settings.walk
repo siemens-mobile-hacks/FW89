@@ -208,6 +208,10 @@ key 2
 expect settings/appearance
 key up
 key center
+expect settings/launcher
+key soft_right
+key up
+key center
 expect settings/switcher
 key down
 key center

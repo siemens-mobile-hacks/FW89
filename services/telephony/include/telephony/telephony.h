@@ -215,7 +215,7 @@ struct telephony_sim_lock {
 #define TELEPHONY_NETWORK_NAME 73
 int telephony_network_name(char name[TELEPHONY_NETWORK_NAME], char provider[TELEPHONY_NETWORK_NAME]);
 
-/* Fixed dialling's list on the SIM and its switch, from any thread: fw89_fdn_count() and the others in
+/* Fixed dialling's list on the SIM and its switch, from any thread: fw89_sim_fixed_dialing_count() and the others in
  * fw89/bus.h. The results are TELEPHONY_EVT_SIM_CODE. */
 #define TELEPHONY_FDN_NAME   64
 #define TELEPHONY_FDN_NUMBER 42

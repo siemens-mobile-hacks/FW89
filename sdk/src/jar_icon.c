@@ -5,6 +5,7 @@
  * either. The jar is a zip: its central directory is read, then the manifest and the icon, each
  * inflated whole.
  */
+#include <fw89/system/app.h>
 #include <errno.h>
 #include <fcntl.h>
 #include <stdlib.h>
@@ -295,17 +296,17 @@ static uint8_t *icon_file(const char *path, const char *jad, uint32_t *len, int 
 
 static int decode(const uint8_t *data, uint32_t len, unsigned box, uint32_t bg, uint16_t **px,
         uint16_t *w, uint16_t *h) {
-	struct fw89_picture_opts o = {.max_w = box, .max_h = box, .bg = bg};
+	struct fw89_picture_options o = {.max_width = box, .max_height = box, .background_rgb = bg};
 	struct fw89_picture *p = NULL;
 	*px = NULL;
-	int err = fw89_picture_open_mem(data, len, &o, &p);
+	int err = fw89_picture_open_from_memory(data, len, &o, &p);
 	if (err)
 		return err;
-	*w = (uint16_t)p->w;
-	*h = (uint16_t)p->h;
-	*px = malloc((size_t)p->w * p->h * sizeof(**px));
+	*w = (uint16_t)p->width;
+	*h = (uint16_t)p->height;
+	*px = malloc((size_t)p->width * p->height * sizeof(**px));
 	if (*px)
-		memcpy(*px, p->px, (size_t)p->w * p->h * sizeof(**px));
+		memcpy(*px, p->pixels, (size_t)p->width * p->height * sizeof(**px));
 	fw89_picture_close(p);
 	if (!*px)
 		return -ENOMEM;

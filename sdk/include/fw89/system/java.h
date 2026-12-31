@@ -1,11 +1,11 @@
 /* SPDX-License-Identifier: MIT */
 /*
  * Java: a jar on the phone's CLDC 1.1 virtual machine (doc/java.md), run by javad
- * (services/java). An app starts a run with fw89_java_run() and reads what the program printed
- * with fw89_java_output(); FW89_EV_JAVA (fw89/bus.h) says there is some, that the state changed
- * (fw89_java_status()) or that a MIDlet flushed a new frame (fw89_java_frame_show()).
+ * (services/java). An app starts a run with fw89_java_start_program() and reads what the program printed
+ * with fw89_java_read_output(); FW89_EV_JAVA (fw89/bus.h) says there is some, that the state changed
+ * (fw89_java_get_status()) or that a MIDlet flushed a new frame (fw89_java_show_new_frame()).
  *
- * Every image has the VM (D61, D66); in a host build without it fw89_java_run() fails with
+ * Every image has the VM (D61, D66); in a host build without it fw89_java_start_program() fails with
  * -ENOENT.
  */
 #pragma once
@@ -16,10 +16,15 @@
 
 #include <fw89/ui.h>
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+
 /* Where games go (doc/java-games.md): a folder FW89_JAVA_FOLDER, ignoring case, on the phone
    (FW89_JAVA_DIR, made at boot when missing) and on the card, holding a folder per game with
    its .jar and .jad ("Java/Chess/Chess.jar"). Apps also lists a jar right in it, and the
-   stock firmware's folders. A jar that fw89_java_run() runs by name is in FW89_JAVA_DIR. */
+   stock firmware's folders. A jar that fw89_java_start_program() runs by name is in FW89_JAVA_DIR. */
 #define FW89_JAVA_FOLDER   "Java"
 #define FW89_JAVA_DIR      "/data/" FW89_JAVA_FOLDER
 #define FW89_JAVA_NAME_MAX 39          /* bytes of a jar's name (without NUL) */
@@ -51,12 +56,12 @@ struct fw89_key;
  * named after it); main_class at most FW89_JAVA_MAIN_MAX. 0 once it started, -ENOENT (no such jar, or
  * this image has no VM), -EBUSY (a run is going on), -EINVAL, -ENOMEM.
  */
-int fw89_java_run(const char *jar, const char *main_class);
+int fw89_java_start_program(const char *jar, const char *main_class);
 /*
  * A MIDlet suite: the jar's MIDlet-1 runs on FW89's MIDP 2.0 classes (doc/java.md), drawing
  * into the frame buffer and taking its keys from the screen in front. Same returns.
  */
-int fw89_java_run_midlet(const char *jar);
+int fw89_java_start_midlet(const char *jar);
 /* Asks the running program to stop: a MIDlet ends when its destroyApp() returns, and the VM
    stops it after 1 s otherwise, a thread that never waits included; a CLDC program's VM stops
    at once. 0 once it has ended, -EINVAL (none runs), -ETIMEDOUT (the VM did not end 2 s after
@@ -64,35 +69,35 @@ int fw89_java_run_midlet(const char *jar);
    waits (the stop goes on). */
 int fw89_java_stop(void);
 /* The last run's state. */
-int fw89_java_status(struct fw89_java_status *out);
+int fw89_java_get_status(struct fw89_java_status *out);
 /*
  * Copies what the program printed since the last call (at most len bytes, not NUL-terminated)
  * into buf and returns their number; 0 when nothing is waiting.
  */
-int fw89_java_output(char *buf, size_t len);
+int fw89_java_read_output(char *buf, size_t len);
 /*
  * The MIDlet's frame: the screen's size, the pixels a MIDlet last flushed, in javad's buffer
- * (its pixel format is the firmware's business: doc/decisions.md D88). fw89_java_frame_size()
+ * (its pixel format is the firmware's business: doc/decisions.md D88). fw89_java_has_frame()
  * gives the size once the running MIDlet has drawn, -ENOENT before. The app shows the frame in
- * a full-screen surface (FW89_SCREEN_FULLSCREEN) as an element of its panel,
- * fw89_java_frame_el(), which shows the buffer where it is (-1 before the first frame), and
- * calls fw89_java_frame_show() after each FW89_EV_JAVA event: what changed goes straight to
+ * a full-screen surface (FW89_SCREEN_LAYOUT_FULL_SCREEN) as an element of its panel,
+ * fw89_panel_add_java_frame(), which shows the buffer where it is (-1 before the first frame), and
+ * calls fw89_java_show_new_frame() after each FW89_EV_JAVA event: what changed goes straight to
  * the panel when nothing covers the element, otherwise the UI draws it under what covers it.
- * fw89_java_frame_show() returns the frame's number (0: none yet) or -ENOENT when no MIDlet has
+ * fw89_java_show_new_frame() returns the frame's number (0: none yet) or -ENOENT when no MIDlet has
  * drawn. The buffer of a run that ended stays while such an element shows it.
  */
-int fw89_java_frame_size(int *w, int *h);
-fw89_el fw89_java_frame_el(fw89_screen *s, fw89_el parent, unsigned flags);
-int fw89_java_frame_show(fw89_screen *s, fw89_el el);
+int fw89_java_has_frame(int *w, int *h);
+fw89_element fw89_panel_add_java_frame(fw89_screen *s, fw89_element parent, unsigned flags);
+int fw89_java_show_new_frame(fw89_screen *s, fw89_element el);
 /* A key for the MIDlet: the screen in front passes every key of a running MIDlet. */
-int fw89_java_key(const struct fw89_key *key);
+int fw89_java_send_key(const struct fw89_key *key);
 /*
  * The app showing the run says whether its screen is in front: false when the app goes to the
  * background (its pause), true when it comes back (its resume). While hidden, the phone idles
  * at its lowest clock between the program's wake-ups (D70); the program itself sees no change.
  * Every run starts shown. 0, or -ENOENT (no VM).
  */
-int fw89_java_shown(bool shown);
+int fw89_java_set_visible(bool shown);
 
 /* Where a MIDlet suite's canvas goes on the screen (doc/decisions.md D74). */
 enum fw89_java_centre {
@@ -131,11 +136,15 @@ struct fw89_java_options {
 };
 
 /*
- * A suite's options, kept per suite in FW89_DIR_VAR "/java" and read when it starts: jar is its
+ * A suite's options, kept per suite in FW89_FOLDER_SYSTEM "/java" and read when it starts: jar is its
  * name or path, with ".jar" or without (the file name counts, as for its record stores). get gives
  * the defaults (FW89_JAVA_CENTRE_AUTO, 132 x 176 or, on a smaller screen, 128 x 128,
  * FW89_JAVA_SCALE_FIT, FW89_JAVA_PLATFORM_AUTO) when none were set. 0, or -EINVAL (a bad name or
  * value), or the error of the save.
  */
-int fw89_java_options_get(const char *jar, struct fw89_java_options *out);
-int fw89_java_options_set(const char *jar, const struct fw89_java_options *options);
+int fw89_java_get_options(const char *jar, struct fw89_java_options *out);
+int fw89_java_set_options(const char *jar, const struct fw89_java_options *options);
+
+#ifdef __cplusplus
+}
+#endif

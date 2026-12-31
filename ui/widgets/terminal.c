@@ -2,10 +2,12 @@
 /*
  * The terminal body (fw89/ui.h, "Terminal"): scrolling output over a command line typed with
  * the editor's multi-tap keys (ui/widgets/mtline.c, doc/ui/README.md, "Multi-tap editor"). The
- * app prints with fw89_term_print and gets each finished line through the def's submit. The
+ * app prints with fw89_terminal_print and gets each finished line through the def's submit. The
  * widget keeps the output, the line, the input history and the scroll position across rebuilds;
  * only the objects of the screen in front exist.
  */
+#include <errno.h>
+#include <fw89/system/ui.h>
 #include <errno.h>
 #ifdef FW89_DIAGNOSTICS
 #include <pthread.h>
@@ -180,7 +182,7 @@ static void draw_line(fw89_screen *s) {
 		ui_mtstrip_letters(t->strip, &t->m);
 
 	if (s->header)
-		fw89_title_pill(s, mt_mode_label(&t->m));
+		fw89_screen_set_title_badge(s, mt_mode_label(&t->m));
 	ui_strset(&s->sk_right, ui_tr(t->m.len ? "ui.clear" : "ui.back"));
 	ui_screen_refresh_softkeys(s);
 	place(s);
@@ -231,7 +233,7 @@ static void history_done(fw89_screen *s, int index) {
 	struct ui_term *t = s->term;
 	if (index < 0 || (unsigned)index >= t->hist_n)
 		return;
-	fw89_term_set_line(s, t->hist[index], ~0u);
+	fw89_terminal_set_input(s, t->hist[index], ~0u);
 }
 
 static void history(fw89_screen *s) {
@@ -256,29 +258,29 @@ bool ui_term_key(fw89_screen *s, const struct fw89_key *k) {
 	if (d >= 0) {
 		if (press)
 			mt_digit(m, d, ui_ms(), UI_MOTION_MULTITAP_COMMIT_MS);
-		else if (k->type == FW89_KEY_LONG && m->pend == d && m->mode != MT_DIGITS) {
+		else if (k->type == FW89_KEY_LONG_PRESS && m->pend == d && m->mode != MT_DIGITS) {
 			mt_hold_digit(m, d);
 		} else
 			return true;
 		draw_line(s);
 		return true;
 	}
-	if (k->code == FW89_KC_HASH) {
+	if (k->code == FW89_KEY_CODE_HASH) {
 		if (press)
 			mt_next_mode(m, false);
-		else if (k->type == FW89_KEY_LONG)
+		else if (k->type == FW89_KEY_LONG_PRESS)
 			mt_set_lang(m, m->lang == MT_RU ? MT_EN : MT_RU);
 		else
 			return true;
 		draw_line(s);
 		return true;
 	}
-	if (k->code == FW89_KC_STAR) {
+	if (k->code == FW89_KEY_CODE_STAR) {
 		if (press) {
 			mt_commit(m);
 			draw_line(s);
 			ui_symbols_open(s);
-		} else if (k->type == FW89_KEY_LONG) {
+		} else if (k->type == FW89_KEY_LONG_PRESS) {
 			mt_commit(m);
 			draw_line(s);
 			if (t->complete)
@@ -287,24 +289,24 @@ bool ui_term_key(fw89_screen *s, const struct fw89_key *k) {
 		return true;
 	}
 	switch (k->role) {
-		case FW89_ROLE_SOFT_RIGHT:
+		case FW89_KEY_ROLE_SOFT_RIGHT:
 			if (m->len == 0)
 				return !press; /* back: the convention pops the screen */
 			if (nav)
 				mt_erase(m);
 			break;
-		case FW89_ROLE_LEFT:
+		case FW89_KEY_ROLE_LEFT:
 			if (nav)
 				mt_left(m);
 			break;
-		case FW89_ROLE_RIGHT:
+		case FW89_KEY_ROLE_RIGHT:
 			if (nav)
 				mt_right(m);
 			break;
-		case FW89_ROLE_UP:
-		case FW89_ROLE_DOWN:
+		case FW89_KEY_ROLE_UP:
+		case FW89_KEY_ROLE_DOWN:
 			if (nav) {
-				if (k->role == FW89_ROLE_UP)
+				if (k->role == FW89_KEY_ROLE_UP)
 					t->back += SCROLL_LINES;
 				else
 					t->back = t->back > SCROLL_LINES ? t->back - SCROLL_LINES : 0;
@@ -312,11 +314,11 @@ bool ui_term_key(fw89_screen *s, const struct fw89_key *k) {
 				ui_changed();
 			}
 			return true;
-		case FW89_ROLE_SOFT_LEFT:
+		case FW89_KEY_ROLE_SOFT_LEFT:
 			if (press)
 				history(s);
 			return true;
-		case FW89_ROLE_CENTER:
+		case FW89_KEY_ROLE_CENTER:
 			if (press)
 				submit(s);
 			return true;
@@ -419,7 +421,7 @@ int ui_console_printf(const char *fmt, ...) {
 }
 #endif
 
-const char *fw89_console_at(unsigned index) {
+const char *fw89_console_command_name(unsigned index) {
 #ifdef FW89_DIAGNOSTICS
 	pthread_mutex_lock(&console.lock);
 	const char *name = console.at ? console.at(index) : NULL;
@@ -431,7 +433,7 @@ const char *fw89_console_at(unsigned index) {
 #endif
 }
 
-int fw89_term_command(fw89_screen *s, const char *line) {
+int fw89_terminal_run_console_command(fw89_screen *s, const char *line) {
 #ifdef FW89_DIAGNOSTICS
 	if (!s->term || !line || strlen(line) >= sizeof(console.line))
 		return -EINVAL;
@@ -472,7 +474,7 @@ void ui_term_tick(fw89_screen *s) {
 		}
 		pthread_mutex_unlock(&console.lock);
 		if (ready)
-			fw89_term_print(s, console.reply);
+			fw89_terminal_print(s, console.reply);
 	}
 #endif
 	struct ui_term *t = s->term;
@@ -539,7 +541,7 @@ void ui_term_free(fw89_screen *s) {
 
 /* --- fw89/ui.h: the terminal ---------------------------------------------------------------- */
 
-void fw89_terminal(fw89_screen *s, const struct fw89_term_def *def) {
+void fw89_screen_set_terminal(fw89_screen *s, const struct fw89_terminal_definition *def) {
 	s->body = UI_BODY_TERMINAL;
 	if (!s->term) {
 		struct ui_term *t = lv_malloc_zeroed(sizeof(*t));
@@ -552,12 +554,12 @@ void fw89_terminal(fw89_screen *s, const struct fw89_term_def *def) {
 		t->out[0] = '\0';
 		s->term = t;
 	}
-	s->term->submit = def->submit;
-	s->term->complete = def->complete;
+	s->term->submit = def->line_entered;
+	s->term->complete = def->complete_word;
 	ui_strset(&s->term->prompt, def->prompt);
 }
 
-void fw89_term_print(fw89_screen *s, const char *text) {
+void fw89_terminal_print(fw89_screen *s, const char *text) {
 	if (!s->term || !text)
 		return;
 	append(s->term, text, strlen(text));
@@ -567,7 +569,7 @@ void fw89_term_print(fw89_screen *s, const char *text) {
 	ui_changed();
 }
 
-void fw89_term_clear(fw89_screen *s) {
+void fw89_terminal_clear(fw89_screen *s) {
 	if (!s->term)
 		return;
 	s->term->len = 0;
@@ -577,14 +579,17 @@ void fw89_term_clear(fw89_screen *s) {
 	ui_changed();
 }
 
-void fw89_term_line(fw89_screen *s, char *buf, size_t len, unsigned *cursor) {
-	if (!s->term)
-		return;
+int fw89_terminal_get_input(fw89_screen *s, unsigned *cursor, char *buf, size_t len) {
+	if (!s || !s->term || !cursor || !buf || !len)
+		return -EINVAL;
+	if (strlen(s->term->m.text) >= len)
+		return -ENOSPC;
 	tx_utf8_copy(buf, len, s->term->m.text);
 	*cursor = s->term->m.cur;
+	return 0;
 }
 
-void fw89_term_set_line(fw89_screen *s, const char *text, unsigned cursor) {
+void fw89_terminal_set_input(fw89_screen *s, const char *text, unsigned cursor) {
 	if (!s->term)
 		return;
 	struct ui_term *t = s->term;

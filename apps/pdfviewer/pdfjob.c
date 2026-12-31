@@ -15,7 +15,7 @@ struct pdf_job {
 	bool open;
 	char path[512];
 	unsigned page;
-	struct fw89_picture_opts box;
+	struct fw89_picture_options box;
 	struct pdf *pdf;
 	char *text;
 	struct bitmap *scan;
@@ -35,7 +35,7 @@ static bool cancelled(struct pdf_job *j) {
 	return atomic_load(&j->cancel);
 }
 
-static bool keep_reading(void *ctx, unsigned permille) {
+static bool keep_reading(unsigned permille, void *ctx) {
 	(void)permille;
 	return !cancelled(ctx);
 }
@@ -52,13 +52,13 @@ static void *run(void *arg) {
 		size_t len;
 		const void *jpeg = pdf_scan(j->pdf, j->page, &len);
 		struct fw89_picture *pic = NULL;
-		if (jpeg && !cancelled(j) && !fw89_picture_open_mem(jpeg, len, &j->box, &pic)) {
-			size_t bytes = pic->w * pic->h * 2;
+		if (jpeg && !cancelled(j) && !fw89_picture_open_from_memory(jpeg, len, &j->box, &pic)) {
+			size_t bytes = pic->width * pic->height * 2;
 			j->scan = malloc(sizeof(*j->scan) + bytes);
 			if (j->scan) {
-				j->scan->w = pic->w;
-				j->scan->h = pic->h;
-				memcpy(j->scan->px, pic->px, bytes);
+				j->scan->w = pic->width;
+				j->scan->h = pic->height;
+				memcpy(j->scan->px, pic->pixels, bytes);
 			}
 			fw89_picture_close(pic);
 		}
@@ -69,7 +69,7 @@ static void *run(void *arg) {
 }
 
 struct pdf_job *pdf_job_start(const char *path, struct pdf *pdf, unsigned page,
-        const struct fw89_picture_opts *box, int *err) {
+        const struct fw89_picture_options *box, int *err) {
 	struct pdf_job *j = calloc(1, sizeof(*j));
 	if (!j || strlen(path) >= sizeof(j->path)) {
 		*err = j ? -ENAMETOOLONG : -ENOMEM;
@@ -84,7 +84,7 @@ struct pdf_job *pdf_job_start(const char *path, struct pdf *pdf, unsigned page,
 	j->page = page;
 	j->box = *box;
 	j->box.progress = keep_reading;
-	j->box.ctx = j;
+	j->box.context = j;
 	j->pdf = pdf;
 	pthread_attr_t attr;
 	pthread_t t;

@@ -6,7 +6,7 @@
 #include <stdint.h>
 
 struct ui_zone {
-	int16_t min;    /* the UTC offset now, summer time included (FW89_SYS_TIMEZONE_MIN) */
+	int16_t min;    /* the UTC offset now, summer time included (FW89_SYSTEM_SETTING_TIME_ZONE_MINUTES) */
 	uint8_t region; /* lib/zones, or 0 */
 	bool away;      /* the network says otherwise than the region: min holds */
 };

@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: MIT */
 /* 7cmOS sdk/src/sms_input.c, adapted for FW89's Siemens keypad and flash storage. */
+#include <fw89/system/t9.h>
 #include <errno.h>
 #include <fcntl.h>
 #include <stdint.h>
@@ -338,7 +339,7 @@ void t9_learn(const char *prev, const char *word) {
 		remember(book->pairs, prev, word, false);
 }
 
-bool fw89_t9_word(unsigned index, char *word, size_t capacity) {
+bool fw89_t9_dictionary_get_word(unsigned index, char *word, size_t capacity) {
 	if (index >= CAPACITY || !load() || !book->words[index].hits ||
 	        capacity <= strlen(book->words[index].word))
 		return false;
@@ -346,7 +347,7 @@ bool fw89_t9_word(unsigned index, char *word, size_t capacity) {
 	return true;
 }
 
-int fw89_t9_add(const char *word) {
+int fw89_t9_dictionary_add_word(const char *word) {
 	char lower[T9_BYTES];
 	if (!t9_normalize(word, lower) || tx_utf8_length(lower) < 2)
 		return -EINVAL;
@@ -357,9 +358,9 @@ int fw89_t9_add(const char *word) {
 	return t9_flush();
 }
 
-void fw89_t9_learn_name(const char *name) {
+void fw89_t9_dictionary_learn_name(const char *name) {
 	int32_t on = 0;
-	if (fw89_sys_get(FW89_SYS_T9_LEARN, &on) || !on)
+	if (fw89_system_setting_get(FW89_SYSTEM_SETTING_T9_LEARNING, &on) || !on)
 		return;
 	/* A word with any other character is none: t9_learn() refuses it. */
 	static const char gaps[] = " \n.,;:-/()'\"&+";

@@ -10,7 +10,7 @@
 #include <unistd.h>
 
 #include <fw89/input.h>
-#include <fw89/java.h>
+#include <fw89/system/java.h>
 #include <fw89/settings.h>
 #include <fw89/system/jars.h>
 #include <fw89/ui.h>
@@ -49,7 +49,7 @@ static bool heap_there(void *ctx) {
 #endif
 
 /* An empty main class means a MIDlet suite (java/java.h). */
-int fw89_java_run(const char *jar, const char *main_class) {
+int fw89_java_start_program(const char *jar, const char *main_class) {
 	struct java_req req;
 
 	static_assert(FW89_JAVA_PATH_MAX == JAVA_PATH_MAX, "fw89/java.h follows java/java.h");
@@ -68,8 +68,8 @@ int fw89_java_run(const char *jar, const char *main_class) {
 	}
 	strcpy(req.main, main_class);
 	int32_t language = 0, h24 = 1;
-	(void)fw89_sys_get(FW89_SYS_LANGUAGE, &language);
-	(void)fw89_sys_get(FW89_SYS_CLOCK_24H, &h24);
+	(void)fw89_system_setting_get(FW89_SYSTEM_SETTING_LANGUAGE, &language);
+	(void)fw89_system_setting_get(FW89_SYSTEM_SETTING_CLOCK_24H, &h24);
 	java_locale_set((struct java_locale){.russian = language != 0, .h12 = !h24});
 #ifdef __NuttX__
 	if (!java_midp_heap_bytes())
@@ -81,15 +81,15 @@ int fw89_java_run(const char *jar, const char *main_class) {
 	return ret;
 }
 
-int fw89_java_run_midlet(const char *jar) {
-	return fw89_java_run(jar, "");
+int fw89_java_start_midlet(const char *jar) {
+	return fw89_java_start_program(jar, "");
 }
 
 int fw89_java_stop(void) {
 	return call(JAVA_REQ_STOP, NULL, NULL);
 }
 
-int fw89_java_status(struct fw89_java_status *out) {
+int fw89_java_get_status(struct fw89_java_status *out) {
 	struct java_status st;
 	int ret = call(JAVA_REQ_STATUS, NULL, &st);
 
@@ -102,33 +102,33 @@ int fw89_java_status(struct fw89_java_status *out) {
 	return 0;
 }
 
-int fw89_java_output(char *buf, size_t len) {
+int fw89_java_read_output(char *buf, size_t len) {
 	return (int)java_output_read(buf, len);
 }
 
-int fw89_java_key(const struct fw89_key *key) {
+int fw89_java_send_key(const struct fw89_key *key) {
 	struct bus *bus = sdk_port_bus();
 	struct java_key k;
 
 	if (!bus || !key)
 		return -ENOENT;
 	static_assert(FW89_KEY_PRESS == 1 && FW89_KEY_RELEASE == 2 && FW89_KEY_REPEAT == 3 &&
-	        FW89_KEY_LONG == 4, "java/java.h's event types follow enum fw89_key_type");
+	        FW89_KEY_LONG_PRESS == 4, "java/java.h's event types follow enum fw89_key_type");
 	memset(&k, 0, sizeof(k));
 	/* The event's type is the MIDP launcher's (java/java.h): a long press is the phone's
 	 * gesture, not a fourth kind of key event. */
-	k.type = key->type == FW89_KEY_LONG ? 0 : key->type;
-	k.game = (uint8_t)fw89_key_game(key);
+	k.type = key->type == FW89_KEY_LONG_PRESS ? 0 : key->type;
+	k.game = (uint8_t)fw89_key_game_action(key);
 	/* 0-9, 100 for *, 101 for # (java/java.h); 255 when the key is none of them. */
-	k.digit = key->code >= FW89_KC_NUM0 && key->code <= FW89_KC_NUM9 ?
-	        (uint8_t)(key->code - FW89_KC_NUM0) : key->code == FW89_KC_STAR ? 100 :
-	        key->code == FW89_KC_HASH ? 101 : 255;
+	k.digit = key->code >= FW89_KEY_CODE_0 && key->code <= FW89_KEY_CODE_9 ?
+	        (uint8_t)(key->code - FW89_KEY_CODE_0) : key->code == FW89_KEY_CODE_STAR ? 100 :
+	        key->code == FW89_KEY_CODE_HASH ? 101 : 255;
 	k.role = key->role;
 	k.code = key->code;
 	return bus_send(bus, BUS_EP_JAVA, JAVA_REQ_KEY, &k, sizeof(k));
 }
 
-int fw89_java_shown(bool shown) {
+int fw89_java_set_visible(bool shown) {
 	struct bus *bus = sdk_port_bus();
 	struct java_shown s = {.shown = shown};
 
@@ -145,14 +145,14 @@ void sdk_java_front(bool front) {
 		bus_send(bus, BUS_EP_JAVA, JAVA_REQ_FRONT, &s, sizeof(s));
 }
 
-int fw89_java_frame_size(int *w, int *h) {
+int fw89_java_has_frame(int *w, int *h) {
 	return java_frame_size(w, h);
 }
 
 static const struct sdk_frame_src frame_src = {
         .hold = java_frame_hold, .release = java_frame_release, .close = java_frame_close};
 
-fw89_el fw89_java_frame_el(fw89_screen *s, fw89_el parent, unsigned flags) {
+fw89_element fw89_panel_add_java_frame(fw89_screen *s, fw89_element parent, unsigned flags) {
 	int w, h;
 	const uint32_t *px = java_frame_open(&w, &h);
 	if (!px)
@@ -165,7 +165,7 @@ void sdk_java_event(uint16_t type) {
 		java_frame_announced();
 }
 
-int fw89_java_frame_show(fw89_screen *s, fw89_el el) {
+int fw89_java_show_new_frame(fw89_screen *s, fw89_element el) {
 	int area[4];
 	int ret = java_frame_take(area);
 	if (ret <= 0 || area[2] <= 0)
@@ -212,13 +212,13 @@ static bool options_valid(const char *tmp, void *ctx) {
 	return n > 0 && text[n - 1] == '\n' && strstr(text, "size=") != NULL;
 }
 
-int fw89_java_options_get(const char *jar, struct fw89_java_options *out) {
+int fw89_java_get_options(const char *jar, struct fw89_java_options *out) {
 	char path[sizeof(JAVA_OPTIONS_DIR) + FW89_JAVA_NAME_MAX + 2];
 	int ret = options_path(jar, path, sizeof(path));
 	if (ret != 0 || !out)
 		return -EINVAL;
 	out->centre = FW89_JAVA_CENTRE_AUTO;
-	bool holds = fw89_ui_size(FW89_SIZE_SCREEN_W) >= 132 && fw89_ui_size(FW89_SIZE_SCREEN_H) >= 176;
+	bool holds = fw89_theme_size(FW89_SIZE_SCREEN_W) >= 132 && fw89_theme_size(FW89_SIZE_SCREEN_H) >= 176;
 	out->w = holds ? 132 : 128;
 	out->h = holds ? 176 : 128;
 	out->scale = FW89_JAVA_SCALE_FIT;
@@ -249,7 +249,7 @@ int fw89_java_options_get(const char *jar, struct fw89_java_options *out) {
 	return 0;
 }
 
-int fw89_java_options_set(const char *jar, const struct fw89_java_options *o) {
+int fw89_java_set_options(const char *jar, const struct fw89_java_options *o) {
 	char path[sizeof(JAVA_OPTIONS_DIR) + FW89_JAVA_NAME_MAX + 2];
 	int ret = options_path(jar, path, sizeof(path));
 	if (ret != 0 || !o || o->centre > FW89_JAVA_CENTRE_OFF || o->w == 0 || o->h == 0 ||

@@ -20,6 +20,8 @@
  *   sent N            for "until": N files went over
  *   settled           for "until": no copy runs, or it asks something
  */
+#include <fw89/system/app.h>
+#include <fw89/system/bluetooth.h>
 #include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
@@ -225,12 +227,12 @@ static struct {
 	int hold, decline, started, sent, busy;
 } bt;
 
-bool __wrap_fw89_bluetooth_supported(void) {
+bool __wrap_fw89_bluetooth_is_supported(void) {
 	return bt.on;
 }
 
-void __wrap_fw89_bluetooth_status(struct fw89_bluetooth_status *out) {
-	*out = (struct fw89_bluetooth_status){.state = bt.on ? FW89_BT_READY : FW89_BT_OFF};
+void __wrap_fw89_bluetooth_get_radio_status(struct fw89_bluetooth_radio_status *out) {
+	*out = (struct fw89_bluetooth_radio_status){.state = bt.on ? FW89_BT_READY : FW89_BT_OFF};
 }
 
 void __wrap_fw89_bluetooth_details(struct fw89_bluetooth_details *out) {
@@ -343,12 +345,12 @@ static char opened[256];
 static fw89_screen *java;
 
 static void java_build(fw89_screen *s) {
-	fw89_title(s, opened);
-	fw89_softkeys(s, NULL, FW89_ICON_NONE, fw89_tr("ui.back"));
+	fw89_screen_set_title(s, opened);
+	fw89_screen_set_softkeys(s, NULL, FW89_ICON_NONE, fw89_tr("ui.back"));
 }
 
 static int java_create(fw89_app *app) {
-	static const struct fw89_screen_def def = {.id = "run", .build = java_build};
+	static const struct fw89_screen_definition def = {.id = "run", .build = java_build};
 	java = fw89_screen_push(app, &def, NULL);
 	return java ? 0 : -1;
 }
@@ -359,9 +361,9 @@ static void java_open(fw89_app *app, const char *arg) {
 	fw89_screen_rebuild(java);
 }
 
-const struct fw89_app_def fw89_app_j2me = {.id = "j2me",
+const struct fw89_app_definition fw89_app_j2me = {.id = "j2me",
         .name = "apps.java",
-        .menu_hidden = true,
+        .hidden_in_menu = true,
         .create = java_create,
         .open = java_open};
 
@@ -509,13 +511,13 @@ static int command(fw89_app *app, int argc, char *argv[]) {
 }
 
 static void blank(fw89_screen *s) {
-	fw89_title(s, "Disk");
+	fw89_screen_set_title(s, "Disk");
 }
 
 static int create(fw89_app *app) {
-	static const struct fw89_screen_def def = {.id = "main", .build = blank};
+	static const struct fw89_screen_definition def = {.id = "main", .build = blank};
 	return fw89_screen_push(app, &def, NULL) ? 0 : -1;
 }
 
-const struct fw89_app_def fw89_app_disk = {
-        .id = "disk", .name = "files.name", .create = create, .command = command};
+const struct fw89_app_definition fw89_app_disk = {
+        .id = "disk", .name = "files.name", .create = create, .console_command = command};

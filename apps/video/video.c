@@ -6,6 +6,9 @@
  * its newest picture into the view and draws the time over it while paused, scrubbing or just after
  * a key, and the technical overlay (*) while it is on.
  */
+#include <fw89/system/app.h>
+#include <fw89/system/video.h>
+#include <fw89/system/ui.h>
 #include <dirent.h>
 #include <errno.h>
 #include <stdarg.h>
@@ -29,9 +32,9 @@
 
 enum { SMOOTH = 1, START_FULL };
 static const struct fw89_setting settings[] = {
-        {SMOOTH, FW89_SETTING_BOOL, "smooth", 0, 1, 0, NULL},
-        {START_FULL, FW89_SETTING_BOOL, "start_full", 0, 1, 0, NULL}};
-static const struct fw89_settings_def prefs = {"video", 1, settings, 2};
+        {SMOOTH, FW89_SETTING_BOOL, "smooth", 0, 1, 0, 0, NULL},
+        {START_FULL, FW89_SETTING_BOOL, "start_full", 0, 1, 0, 0, NULL}};
+static const struct fw89_settings_definition prefs = {"video", 1, settings, 2};
 
 struct player {
 	fw89_app *app;
@@ -42,8 +45,8 @@ struct player {
 	bool s75;
 	bool compact;
 	bool start_full;
-	fw89_timer *tick;
-	fw89_timer *reopen; /* the file suspended in the background, about to be opened again */
+	int tick;
+	int reopen; /* the file suspended in the background, about to be opened again */
 	unsigned tick_ms;
 	char path[PATH_LEN * 2], dir[PATH_LEN];
 	char **names;
@@ -55,7 +58,7 @@ struct player {
 	uint16_t *box; /* the image element's pixels: box_w x box_h, black around the picture */
 	int box_w, box_h, pw, ph, turns; /* the picture: pw x ph, centred in the box */
 	uint32_t seq;
-	fw89_el img;
+	fw89_element img;
 	bool has_img, in_front, fullscreen;
 
 	uint32_t osd_until, osd_drawn; /* osd_drawn: the second shown, VIEW_NONE when hidden */
@@ -241,7 +244,7 @@ static int band_h(const struct osd *o) {
 }
 
 static uint32_t shown_ms(struct player *p) {
-	return p->scrubbing ? p->scrub_ms : fw89_video_position(p->fv);
+	return p->scrubbing ? p->scrub_ms : fw89_video_position_ms(p->fv);
 }
 
 static void draw_osd(struct player *p) {
@@ -254,22 +257,22 @@ static void draw_osd(struct player *p) {
 		}
 	uint32_t pos = shown_ms(p), d = p->info.duration_ms;
 	int bw = o.lw - 4 * sc, done = d ? (int)((uint64_t)bw * (pos < d ? pos : d) / d) : 0;
-	fill(&o, 2 * sc, y0 + sc, bw, sc, fw89_rgb(96, 96, 96));
-	fill(&o, 2 * sc, y0 + sc, done, sc, fw89_rgb565(FW89_C_ACCENT));
+	fill(&o, 2 * sc, y0 + sc, bw, sc, fw89_color_rgb565(96, 96, 96));
+	fill(&o, 2 * sc, y0 + sc, done, sc, fw89_theme_color(FW89_COLOR_ACCENT));
 	char a[16], b[16], line[40];
 	clock_text(a, sizeof(a), pos);
 	clock_text(b, sizeof(b), d);
 	snprintf(line, sizeof(line), d ? "%s/%s" : "%s", a, b);
-	text(&o, 2 * sc, y0 + 3 * sc, line, fw89_rgb(255, 255, 255));
+	text(&o, 2 * sc, y0 + 3 * sc, line, fw89_color_rgb565(255, 255, 255));
 	if (p->state != FW89_VIDEO_PLAYING && !p->scrubbing) {
 		int x = o.lw - 2 * sc - 5 * sc;
-		fill(&o, x, y0 + 3 * sc, 2 * sc, 5 * sc, fw89_rgb(255, 255, 255));
-		fill(&o, x + 3 * sc, y0 + 3 * sc, 2 * sc, 5 * sc, fw89_rgb(255, 255, 255));
+		fill(&o, x, y0 + 3 * sc, 2 * sc, 5 * sc, fw89_color_rgb565(255, 255, 255));
+		fill(&o, x + 3 * sc, y0 + 3 * sc, 2 * sc, 5 * sc, fw89_color_rgb565(255, 255, 255));
 	}
 }
 
 static bool osd_visible(const struct player *p) {
-	bool shown = p->scrubbing || (int32_t)(p->osd_until - fw89_ms()) > 0;
+	bool shown = p->scrubbing || (int32_t)(p->osd_until - fw89_uptime_ms()) > 0;
 	return p->fullscreen ? shown : shown || p->state != FW89_VIDEO_PLAYING;
 }
 
@@ -319,8 +322,8 @@ static void clear_band(struct player *p, const struct osd *o) {
 /* --- The overlay (*) ------------------------------------------------------------------------- */
 
 static bool name_glyph(const char **t, struct fw89_glyph *g) {
-	return fw89_text_glyph(FW89_TEXT_CAPTION, next_cp(t), g) ||
-	       fw89_text_glyph(FW89_TEXT_CAPTION, '?', g);
+	return fw89_text_get_glyph(FW89_TEXT_CAPTION, next_cp(t), g) ||
+	       fw89_text_get_glyph(FW89_TEXT_CAPTION, '?', g);
 }
 
 /* Its width in the caption font, len bytes of it. */
@@ -362,8 +365,8 @@ static void name_fit(char *out, size_t len, const char *name, int width) {
    the mask. None when there is no memory for it. */
 static void name_render(struct player *p, int width) {
 	char t[PATH_LEN];
-	name_fit(t, sizeof(t), fw89_path_name(p->path), width);
-	int w = name_width(t, strlen(t)), h = fw89_text_line(FW89_TEXT_CAPTION), pen = 0;
+	name_fit(t, sizeof(t), fw89_path_file_name(p->path), width);
+	int w = name_width(t, strlen(t)), h = fw89_text_line_height(FW89_TEXT_CAPTION), pen = 0;
 	free(p->ov.name);
 	p->ov.name = w > 0 && h > 0 ? calloc((size_t)w * h, sizeof(*p->ov.name)) : NULL;
 	p->ov.name_w = p->ov.name ? w : 0;
@@ -373,15 +376,15 @@ static void name_render(struct player *p, int width) {
 	for (const char *c = t; p->ov.name && *c; pen += g.advance) {
 		if (!name_glyph(&c, &g))
 			break;
-		unsigned full = (1u << g.bpp) - 1;
-		for (int i = 0; i < g.w * g.h; i++) {
-			unsigned bit = (unsigned)i * g.bpp;
-			unsigned v = (g.pixels[bit / 8] >> (8 - g.bpp - bit % 8) & full) * 255 / full;
-			int x = pen + g.x + i % g.w, y = g.ascent + g.y + i / g.w;
+		unsigned full = (1u << g.bits_per_pixel) - 1;
+		for (int i = 0; i < g.width * g.height; i++) {
+			unsigned bit = (unsigned)i * g.bits_per_pixel;
+			unsigned v = (g.pixels[bit / 8] >> (8 - g.bits_per_pixel - bit % 8) & full) * 255 / full;
+			int x = pen + g.x + i % g.width, y = g.ascent + g.y + i / g.width;
 			/* The faint edge pixels stay the picture's. */
 			if (v >= 64 && x >= 0 && x < w && y >= 0 && y < h)
 				p->ov.name[p->turns ? (size_t)(w - 1 - x) * h + y : (size_t)y * w + x] =
-				        fw89_rgb(v, v, v);
+				        fw89_color_rgb565(v, v, v);
 		}
 	}
 }
@@ -503,21 +506,21 @@ static void compose(struct player *p, bool fresh) {
 	if (!p->has_img || !p->s)
 		return;
 	if (pic_only && p->osd_drawn == VIEW_NONE)
-		fw89_el_refresh_area(p->s, p->img, (p->box_w - p->pw) / 2, (p->box_h - p->ph) / 2,
+		fw89_element_redraw_image_part(p->s, p->img, (p->box_w - p->pw) / 2, (p->box_h - p->ph) / 2,
 		        p->pw, p->ph);
 	else
-		fw89_el_refresh(p->s, p->img);
+		fw89_element_redraw_image(p->s, p->img);
 }
 
 /* The time over the picture for a while; in full screen nothing covers the picture. */
 static void show_osd(struct player *p) {
 	if (!p->fullscreen)
-		p->osd_until = fw89_ms() + OSD_MS;
+		p->osd_until = fw89_uptime_ms() + OSD_MS;
 }
 
 /* After a scrub, seek, play or pause: in full screen too, more briefly. */
 static void show_seek_osd(struct player *p) {
-	p->osd_until = fw89_ms() + (p->fullscreen ? FULL_OSD_MS : OSD_MS);
+	p->osd_until = fw89_uptime_ms() + (p->fullscreen ? FULL_OSD_MS : OSD_MS);
 }
 
 static void fmt(char *buf, size_t len, const char *key, int pairs, ...);
@@ -584,78 +587,78 @@ static void ov_lines(struct player *p) {
 	char a[96], b[96], c[96], d[16], e[16];
 	const char *cand[3];
 
-	fw89_video_info(p->fv, &p->info);
-	struct fw89_video_stats st;
-	fw89_video_stats(p->fv, &st);
+	fw89_video_get_info(p->fv, &p->info);
+	struct fw89_video_statistics st;
+	fw89_video_get_statistics(p->fv, &st);
 	if (p->state != FW89_VIDEO_PLAYING)
 		snprintf(d, sizeof(d), "0");
 	else if (p->ov.fps < 0)
 		snprintf(d, sizeof(d), "-"); /* the first second */
 	else
 		snprintf(d, sizeof(d), "%d", p->ov.fps < 999 ? p->ov.fps : 999);
-	if (vi->fps_x100)
-		snprintf(a, sizeof(a), "%s/%ufps", d, (unsigned)((vi->fps_x100 + 50) / 100));
+	if (vi->frames_per_second_x100)
+		snprintf(a, sizeof(a), "%s/%ufps", d, (unsigned)((vi->frames_per_second_x100 + 50) / 100));
 	else
 		snprintf(a, sizeof(a), "%sfps", d);
-	count_text(d, sizeof(d), st.dropped);
-	count_text(e, sizeof(e), st.shown);
+	count_text(d, sizeof(d), st.frames_dropped);
+	count_text(e, sizeof(e), st.frames_shown);
 	fmt(b, sizeof(b), "video.ov_fps", 3, "fps", a, "dropped", d, "shown", e);
 	cand[0] = b;
 	ov_fit(p->ov.line[0], sizeof(p->ov.line[0]), cand, 1);
 
-	snprintf(a, sizeof(a), "%dx%d=>%dx%d", vi->w, vi->h, p->turns ? p->ph : p->pw,
+	snprintf(a, sizeof(a), "%dx%d=>%dx%d", vi->width, vi->height, p->turns ? p->ph : p->pw,
 	        p->turns ? p->pw : p->ph);
 	cand[0] = a;
 	ov_fit(p->ov.line[1], sizeof(p->ov.line[1]), cand, 1);
 
 	/* H.264 and H.265 levels are "4.1"; MPEG-4 Part 2's "L5"; MPEG-2's "Main@High". */
 	char lv[16] = "";
-	if (vi->level[0] >= 'A')
-		snprintf(lv, sizeof(lv), "@%s", vi->level);
-	else if (vi->level[0])
-		snprintf(lv, sizeof(lv), " %s%s", strcmp(vi->video, "MPEG-4") ? "" : "L", vi->level);
-	rate_text(d, sizeof(d), vi->video_bps);
+	if (vi->video_level[0] >= 'A')
+		snprintf(lv, sizeof(lv), "@%s", vi->video_level);
+	else if (vi->video_level[0])
+		snprintf(lv, sizeof(lv), " %s%s", strcmp(vi->video_codec, "MPEG-4") ? "" : "L", vi->video_level);
+	rate_text(d, sizeof(d), vi->video_bits_per_second);
 	char ab[16];
-	abbreviate(ab, sizeof(ab), vi->profile);
-	const char *sp = vi->profile[0] ? " " : "";
-	snprintf(a, sizeof(a), "%s%s%s%s%s", vi->video, sp, vi->profile, lv, d);
-	snprintf(b, sizeof(b), "%s%s%s%s%s", vi->video, sp, vi->profile[0] ? ab : "", lv, d);
-	snprintf(c, sizeof(c), "%s%s%s%s", vi->video, sp, vi->profile[0] ? ab : "", d);
+	abbreviate(ab, sizeof(ab), vi->video_profile);
+	const char *sp = vi->video_profile[0] ? " " : "";
+	snprintf(a, sizeof(a), "%s%s%s%s%s", vi->video_codec, sp, vi->video_profile, lv, d);
+	snprintf(b, sizeof(b), "%s%s%s%s%s", vi->video_codec, sp, vi->video_profile[0] ? ab : "", lv, d);
+	snprintf(c, sizeof(c), "%s%s%s%s", vi->video_codec, sp, vi->video_profile[0] ? ab : "", d);
 	cand[0] = a;
 	cand[1] = b;
 	cand[2] = c;
 	ov_fit(p->ov.line[2], sizeof(p->ov.line[2]), cand, 3);
 
-	if (!vi->audio[0]) {
+	if (!vi->audio_codec[0]) {
 		snprintf(a, sizeof(a), "%s", fw89_tr("video.ov_no_sound"));
-	} else if (!vi->sound) {
-		fmt(a, sizeof(a), "video.ov_no_play", 1, "codec", vi->audio);
+	} else if (!vi->has_sound) {
+		fmt(a, sizeof(a), "video.ov_no_play", 1, "codec", vi->audio_codec);
 	} else {
-		rate_text(d, sizeof(d), vi->audio_bps);
-		snprintf(a, sizeof(a), "%s%s%s %uk %s%s", vi->audio, vi->audio_profile[0] ? " " : "",
-		        vi->audio_profile, (unsigned)(vi->audio_rate / 1000),
+		rate_text(d, sizeof(d), vi->audio_bits_per_second);
+		snprintf(a, sizeof(a), "%s%s%s %uk %s%s", vi->audio_codec, vi->audio_profile[0] ? " " : "",
+		        vi->audio_profile, (unsigned)(vi->audio_sample_rate_hz / 1000),
 		        fw89_tr(vi->audio_channels > 1 ? "video.ov_stereo" : "video.ov_mono"), d);
-		snprintf(b, sizeof(b), "%s %uk %s%s", vi->audio, (unsigned)(vi->audio_rate / 1000),
+		snprintf(b, sizeof(b), "%s %uk %s%s", vi->audio_codec, (unsigned)(vi->audio_sample_rate_hz / 1000),
 		        fw89_tr(vi->audio_channels > 1 ? "video.ov_stereo" : "video.ov_mono"), d);
 	}
 	cand[0] = a;
 	cand[1] = b;
-	ov_fit(p->ov.line[3], sizeof(p->ov.line[3]), cand, vi->audio[0] && vi->sound ? 2 : 1);
+	ov_fit(p->ov.line[3], sizeof(p->ov.line[3]), cand, vi->audio_codec[0] && vi->has_sound ? 2 : 1);
 	p->ov.dirty = true;
 }
 
 /* Each second: the frames shown since the last sample; the overlay's lines when it is on. */
 static bool ov_sample(struct player *p) {
-	uint32_t now = fw89_ms(), el = now - p->ov.t;
+	uint32_t now = fw89_uptime_ms(), el = now - p->ov.t;
 	if (!p->fv || el < 1000)
 		return false;
-	struct fw89_video_stats st;
-	fw89_video_stats(p->fv, &st);
-	p->ov.fps = st.shown >= p->ov.shown && el < 3000
-	                    ? (int)(((st.shown - p->ov.shown) * 1000 + el / 2) / el)
+	struct fw89_video_statistics st;
+	fw89_video_get_statistics(p->fv, &st);
+	p->ov.fps = st.frames_shown >= p->ov.shown && el < 3000
+	                    ? (int)(((st.frames_shown - p->ov.shown) * 1000 + el / 2) / el)
 	                    : -1;
 	p->ov.t = now;
-	p->ov.shown = st.shown;
+	p->ov.shown = st.frames_shown;
 	if (!p->ov.on)
 		return false;
 	ov_lines(p);
@@ -663,7 +666,7 @@ static bool ov_sample(struct player *p) {
 }
 
 static void ov_reset(struct player *p) {
-	p->ov.t = fw89_ms();
+	p->ov.t = fw89_uptime_ms();
 	p->ov.shown = 0;
 	p->ov.fps = -1;
 }
@@ -671,11 +674,11 @@ static void ov_reset(struct player *p) {
 /* --- Playing ---------------------------------------------------------------------------------- */
 
 static void layout(struct player *p) {
-	p->turns = p->fullscreen && p->info.w >= p->info.h;
-	int w = fw89_ui_size(FW89_SIZE_SCREEN_W), h = fw89_ui_size(FW89_SIZE_SCREEN_H);
+	p->turns = p->fullscreen && p->info.width >= p->info.height;
+	int w = fw89_theme_size(FW89_SIZE_SCREEN_W), h = fw89_theme_size(FW89_SIZE_SCREEN_H);
 	if (!p->fullscreen)
-		h -= fw89_ui_size(FW89_SIZE_STATUS_BAR) + fw89_ui_size(FW89_SIZE_HEADER) +
-		     fw89_ui_size(FW89_SIZE_SOFTKEY_BAR);
+		h -= fw89_theme_size(FW89_SIZE_STATUS_BAR_HEIGHT) + fw89_theme_size(FW89_SIZE_TITLE_HEIGHT) +
+		     fw89_theme_size(FW89_SIZE_SOFTKEY_BAR_HEIGHT);
 	if (w != p->box_w || h != p->box_h || !p->box) {
 		uint16_t *box = calloc((size_t)w * h, 2);
 		if (!box)
@@ -695,7 +698,7 @@ static void layout(struct player *p) {
 	int pw, ph;
 	/* A smaller destination saves both conversion work and panel traffic. */
 	if (p->compact) {
-		int side = p->info.w > p->info.h ? p->info.w : p->info.h;
+		int side = p->info.width > p->info.height ? p->info.width : p->info.height;
 		if (side > 160)
 			side = 160;
 		if (w > side)
@@ -714,8 +717,8 @@ static void layout(struct player *p) {
 /* Why playback stopped. The format of the pictures may be known only once one is decoded: gray and
    planar YUV are shown, and Microsoft Video 1's RGB. */
 static const char *failure_key(struct player *p) {
-	fw89_video_info(p->fv, &p->info);
-	const char *f = p->info.pix_fmt;
+	fw89_video_get_info(p->fv, &p->info);
+	const char *f = p->info.pixel_format;
 	bool shown = !f[0] || !strncmp(f, "yuv", 3) || !strcmp(f, "gray") || !strncmp(f, "rgb555", 6);
 	return shown ? "video.err_read" : "video.err_kind";
 }
@@ -724,11 +727,11 @@ static void set_state(struct player *p, enum fw89_video_state st) {
 	if (st == p->state)
 		return;
 	p->state = st;
-	fw89_app_keep_screen_on(p->app, st == FW89_VIDEO_PLAYING);
+	fw89_app_set_keep_screen_on(p->app, st == FW89_VIDEO_PLAYING);
 	if (p->s)
 		fw89_screen_rebuild(p->s); /* the centre softkey's icon */
 	if (st == FW89_VIDEO_FAILED)
-		fw89_error(fw89_tr(failure_key(p)));
+		fw89_error_show(fw89_tr(failure_key(p)));
 }
 
 static bool clock_in_border(struct player *p) {
@@ -750,7 +753,7 @@ static bool ov_alone(struct player *p) {
 		give = p->ov.w && x >= 0 && y >= 0 && x + p->ov.w <= p->pw && y + p->ov.h <= p->ph;
 	}
 	if (give || p->ov.direct)
-		p->ov.direct = !fw89_video_over(p->fv, give ? p->ov.mask : NULL, x, y, p->ov.w, p->ov.h) &&
+		p->ov.direct = !fw89_video_set_text_overlay(p->fv, give ? p->ov.mask : NULL, x, y, p->ov.w, p->ov.h) &&
 		               give;
 	return p->ov.on ? p->ov.direct : !p->ov.dw;
 }
@@ -769,7 +772,7 @@ static bool pic_alone(struct player *p) {
 static int pull(struct player *p) {
 	if (pic_alone(p)) {
 		int x = (p->box_w - p->pw) / 2, y = (p->box_h - p->ph) / 2;
-		bool rgb = p->s75 && p->compact && !(p->flags & FW89_VIDEO_DIRECT);
+		bool rgb = p->s75 && p->compact && !(p->flags & FW89_VIDEO_DIRECT_DISPLAY);
 		int r = rgb ? fw89_video_frame_rgb_direct(p->fv, p->s, p->img, x, y, &p->seq)
 		            : fw89_video_frame_direct(p->fv, p->s, p->img, x, y, &p->seq);
 		if (r >= 0)
@@ -783,7 +786,7 @@ static void tick(void *ctx) {
 	if (!p->fv || !p->pw || !p->box)
 		return;
 	bool got = pull(p) == 1;
-	set_state(p, fw89_video_state(p->fv));
+	set_state(p, fw89_video_get_state(p->fv));
 	/* The next direct picture brings the new text. */
 	bool ov = ov_sample(p) && !(p->ov.direct && p->state == FW89_VIDEO_PLAYING);
 	uint32_t want = osd_visible(p) ? shown_ms(p) / 1000 : VIEW_NONE;
@@ -794,21 +797,21 @@ static void tick(void *ctx) {
 static void ticking(struct player *p, bool on) {
 	if (!on || !p->fv) {
 		fw89_timer_stop(p->tick);
-		p->tick = NULL;
+		p->tick = 0;
 		return;
 	}
 	/* A full picture takes the panel 31 ms of the 40 at 25 fps: look for the next one soon. */
-	bool fast = p->state == FW89_VIDEO_PLAYING && p->info.fps_x100 >= 2400 &&
+	bool fast = p->state == FW89_VIDEO_PLAYING && p->info.frames_per_second_x100 >= 2400 &&
 	            p->pw * p->ph > 16 * 1024;
 	unsigned ms = fast ? TICK_MS / 2 : TICK_MS;
 	/* Even at 12 fps this checks for a new picture twice per frame. */
 	if ((p->compact || p->fullscreen) && p->state == FW89_VIDEO_PLAYING && !p->ov.on &&
-	        p->info.fps_x100 && p->info.fps_x100 <= 1200)
+	        p->info.frames_per_second_x100 && p->info.frames_per_second_x100 <= 1200)
 		ms = 2 * TICK_MS;
-	if (p->tick && p->tick_ms == ms)
+	if (p->tick > 0 && p->tick_ms == ms)
 		return;
-	fw89_timer *t = fw89_timer_start(p->app, ms, true, tick, p);
-	if (t) {
+	int t = fw89_timer_start_repeating(p->app, ms, tick, p);
+	if (t > 0) {
 		fw89_timer_stop(p->tick);
 		p->tick = t;
 		p->tick_ms = ms;
@@ -818,7 +821,7 @@ static void ticking(struct player *p, bool on) {
 /* *: the overlay on or off; it stays on for the next videos. */
 static void ov_toggle(struct player *p) {
 	p->ov.on = !p->ov.on;
-	if (p->tick)
+	if (p->tick > 0)
 		ticking(p, true);
 	if (p->ov.on && p->fv)
 		ov_lines(p);
@@ -843,7 +846,7 @@ static bool can_retry(const struct player *p) {
 
 static void play_pause(struct player *p) {
 	if (can_retry(p)) {
-		open_current(p, true, p->fv ? fw89_video_position(p->fv) : p->resume_ms);
+		open_current(p, true, p->fv ? fw89_video_position_ms(p->fv) : p->resume_ms);
 		p->call_paused = false;
 		return;
 	}
@@ -869,14 +872,14 @@ static void close_video(struct player *p) {
 	p->state = FW89_VIDEO_PAUSED;
 	p->scrubbing = false;
 	p->lr_role = 0;
-	fw89_app_keep_screen_on(p->app, false);
+	fw89_app_set_keep_screen_on(p->app, false);
 	p->pw = p->ph = 0;
 	p->seq = 0;
 }
 
 static void open_current(struct player *p, bool play, uint32_t start_ms) {
 	fw89_timer_stop(p->reopen);
-	p->reopen = NULL;
+	p->reopen = 0;
 	p->suspended = false;
 	p->resume_ms = start_ms;
 	close_video(p);
@@ -884,21 +887,21 @@ static void open_current(struct player *p, bool play, uint32_t start_ms) {
 		snprintf(p->path, sizeof(p->path), "%s%s%s", p->dir,
 		        p->dir[0] && p->dir[strlen(p->dir) - 1] != '/' ? "/" : "", p->names[p->at]);
 	p->ov.have_name = false;
-	fw89_app_set_label(p->app, fw89_path_name(p->path));
+	fw89_app_set_switcher_name(p->app, fw89_path_file_name(p->path));
 	/* The switcher needs the picture after close. Allocate it before the decoder's
 	   temporary buffers so it doesn't split the space they return to Java. */
 	if (!p->box)
 		layout(p);
-	p->err = fw89_video_open_ex(p->path, p->flags, &p->fv);
+	p->err = fw89_video_open(p->path, p->flags, &p->fv);
 	if (p->err) {
 		p->fv = NULL;
 	} else {
-		fw89_video_info(p->fv, &p->info);
-		if (!p->info.sound && p->info.audio[0]) {
+		fw89_video_get_info(p->fv, &p->info);
+		if (!p->info.has_sound && p->info.audio_codec[0]) {
 			char t[48];
 			int err = fw89_video_sound_error(p->fv);
-			fmt(t, sizeof(t), "video.no_sound", 1, "codec", p->info.audio);
-			fw89_toast(err == -ELIBACC   ? fw89_tr("video.no_sound_extra")
+			fmt(t, sizeof(t), "video.no_sound", 1, "codec", p->info.audio_codec);
+			fw89_toast_show(err == -ELIBACC   ? fw89_tr("video.no_sound_extra")
 			           : err == -ELIBBAD ? fw89_tr("video.no_sound_extra_old")
 			                             : t,
 			        FW89_ICON_INFO | FW89_ICON_FILL);
@@ -910,7 +913,7 @@ static void open_current(struct player *p, bool play, uint32_t start_ms) {
 			fw89_video_seek(p->fv, start_ms);
 		if (play && fw89_video_play(p->fv) == 0)
 			p->state = FW89_VIDEO_PLAYING;
-		fw89_app_keep_screen_on(p->app, p->state == FW89_VIDEO_PLAYING);
+		fw89_app_set_keep_screen_on(p->app, p->state == FW89_VIDEO_PLAYING);
 		show_osd(p);
 		if (p->in_front)
 			ticking(p, true);
@@ -922,7 +925,7 @@ static void open_current(struct player *p, bool play, uint32_t start_ms) {
 /* --- The folder ------------------------------------------------------------------------------- */
 
 static int by_name(const void *a, const void *b) {
-	return fw89_collate(*(char *const *)a, *(char *const *)b);
+	return fw89_name_compare(*(char *const *)a, *(char *const *)b);
 }
 
 static void free_names(struct player *p) {
@@ -936,9 +939,9 @@ static void free_names(struct player *p) {
 /* The videos in path's folder, path among them even if its name isn't a video's. */
 static void load_folder(struct player *p, const char *path) {
 	free_names(p);
-	size_t pl = fw89_path_parent_len(path);
+	size_t pl = fw89_path_parent_length(path);
 	snprintf(p->dir, sizeof(p->dir), "%.*s", (int)pl, path);
-	const char *self = fw89_path_name(path);
+	const char *self = fw89_path_file_name(path);
 	unsigned cap = 0;
 	DIR *d = opendir(p->dir);
 	struct dirent *e;
@@ -983,27 +986,28 @@ struct info {
 };
 
 static void info_row(fw89_screen *s, unsigned i, struct fw89_row *r) {
-	struct info *in = fw89_screen_ctx(s);
+	struct info *in = fw89_screen_data(s);
 	r->label = fw89_tr(in->label[i]);
-	r->sub = in->value[i];
-	r->flags = FW89_ROW_KV | FW89_ROW_DATA2;
+	r->second_line = in->value[i];
+	r->second_line_large = true;
+	r->second_line_scrolls = true;
 }
 
 static void info_build(fw89_screen *s) {
-	struct info *in = fw89_screen_ctx(s);
-	fw89_title(s, fw89_tr("video.info_title"));
-	fw89_list(s, in->n, FW89_ROW_DOUBLE, info_row, 0);
-	fw89_softkeys(s, NULL, FW89_ICON_NONE, fw89_tr("ui.back"));
+	struct info *in = fw89_screen_data(s);
+	fw89_screen_set_title(s, fw89_tr("video.info_title"));
+	fw89_screen_set_list(s, in->n, FW89_ROW_DOUBLE, info_row, 0);
+	fw89_screen_set_softkeys(s, NULL, FW89_ICON_NONE, fw89_tr("ui.back"));
 }
 
 static void info_destroy(fw89_screen *s) {
 	struct player *p = player_of(fw89_screen_app(s));
 	if (p && p->info_s == s)
 		p->info_s = NULL;
-	free(fw89_screen_ctx(s));
+	free(fw89_screen_data(s));
 }
 
-static const struct fw89_screen_def info_def = {
+static const struct fw89_screen_definition info_def = {
         .id = "video-info", .build = info_build, .destroy = info_destroy};
 
 /* The string of key with each {name} replaced by its value; pairs of name and value. */
@@ -1054,69 +1058,69 @@ static void push_info(struct player *p) {
 	struct info *in = calloc(1, sizeof(*in));
 	if (!in)
 		return;
-	fw89_video_info(p->fv, &p->info); /* the profile and format the decoder has found */
+	fw89_video_get_info(p->fv, &p->info); /* the profile and format the decoder has found */
 	const struct fw89_video_info *vi = &p->info;
 	char a[96], b[48], c[16];
-	info_add(in, "video.name_label", fw89_path_name(p->path));
+	info_add(in, "video.name_label", fw89_path_file_name(p->path));
 	info_add(in, "video.container", vi->container);
 	char w[12], h[12];
-	snprintf(w, sizeof(w), "%d", vi->w);
-	snprintf(h, sizeof(h), "%d", vi->h);
-	fmt(a, sizeof(a), "video.picture_value", 3, "codec", vi->video, "w", w, "h", h);
-	if (vi->reduced)
+	snprintf(w, sizeof(w), "%d", vi->width);
+	snprintf(h, sizeof(h), "%d", vi->height);
+	fmt(a, sizeof(a), "video.picture_value", 3, "codec", vi->video_codec, "w", w, "h", h);
+	if (vi->reduced_size)
 		snprintf(a + strlen(a), sizeof(a) - strlen(a), ", %s", fw89_tr("video.reduced"));
 	info_add(in, "video.picture", a);
-	if (vi->profile[0] && vi->level[0])
-		fmt(a, sizeof(a), "video.profile_level", 2, "profile", vi->profile, "level", vi->level);
-	else if (vi->level[0])
-		fmt(a, sizeof(a), "video.level_value", 1, "level", vi->level);
+	if (vi->video_profile[0] && vi->video_level[0])
+		fmt(a, sizeof(a), "video.profile_level", 2, "profile", vi->video_profile, "level", vi->video_level);
+	else if (vi->video_level[0])
+		fmt(a, sizeof(a), "video.level_value", 1, "level", vi->video_level);
 	else
-		snprintf(a, sizeof(a), "%s", vi->profile);
+		snprintf(a, sizeof(a), "%s", vi->video_profile);
 	if (a[0])
 		info_add(in, "video.profile", a);
-	if (vi->pix_fmt[0])
-		info_add(in, "video.pix_fmt", vi->pix_fmt);
+	if (vi->pixel_format[0])
+		info_add(in, "video.pix_fmt", vi->pixel_format);
 	if (p->pw && p->ph) {
 		snprintf(w, sizeof(w), "%d", p->turns ? p->ph : p->pw);
 		snprintf(h, sizeof(h), "%d", p->turns ? p->pw : p->ph);
 		fmt(a, sizeof(a), "video.size_value", 2, "w", w, "h", h);
 		info_add(in, "video.drawn", a);
 	}
-	if (vi->fps_x100) {
-		snprintf(c, sizeof(c), "%u.%02u", (unsigned)(vi->fps_x100 / 100),
-		        (unsigned)(vi->fps_x100 % 100));
+	if (vi->frames_per_second_x100) {
+		snprintf(c, sizeof(c), "%u.%02u", (unsigned)(vi->frames_per_second_x100 / 100),
+		        (unsigned)(vi->frames_per_second_x100 % 100));
 		fmt(a, sizeof(a), "video.fps_value", 1, "fps", c);
 		info_add(in, "video.frame_rate", a);
 	}
-	if (vi->video_bps) {
-		kbps(a, sizeof(a), vi->video_bps);
+	if (vi->video_bits_per_second) {
+		kbps(a, sizeof(a), vi->video_bits_per_second);
 		info_add(in, "video.video_rate", a);
 	}
-	if (!vi->audio[0]) {
+	if (!vi->audio_codec[0]) {
 		info_add(in, "video.sound", fw89_tr("video.sound_none"));
-	} else if (!vi->sound) {
-		fmt(a, sizeof(a), "video.sound_silent", 1, "codec", vi->audio);
+	} else if (!vi->has_sound) {
+		fmt(a, sizeof(a), "video.sound_silent", 1, "codec", vi->audio_codec);
 		info_add(in, "video.sound", a);
 	} else {
-		snprintf(c, sizeof(c), "%u", (unsigned)((vi->audio_rate + 500) / 1000));
+		snprintf(c, sizeof(c), "%u", (unsigned)((vi->audio_sample_rate_hz + 500) / 1000));
 		const char *ch = vi->audio_channels > 1 ? fw89_tr("video.stereo") : fw89_tr("video.mono");
-		fmt(a, sizeof(a), "video.sound_value", 3, "codec", vi->audio, "khz", c, "ch", ch);
+		fmt(a, sizeof(a), "video.sound_value", 3, "codec", vi->audio_codec, "khz", c, "ch", ch);
 		info_add(in, "video.sound", a);
 	}
 	if (vi->audio_profile[0])
 		info_add(in, "video.sound_profile", vi->audio_profile);
-	if (vi->audio_bps && vi->audio[0]) {
-		kbps(a, sizeof(a), vi->audio_bps);
+	if (vi->audio_bits_per_second && vi->audio_codec[0]) {
+		kbps(a, sizeof(a), vi->audio_bits_per_second);
 		info_add(in, "video.sound_rate", a);
 	}
 	if (vi->duration_ms) {
 		clock_text(a, sizeof(a), vi->duration_ms);
 		info_add(in, "video.duration", a);
 	}
-	struct fw89_video_stats st;
-	fw89_video_stats(p->fv, &st);
-	snprintf(b, sizeof(b), "%u", (unsigned)st.dropped);
-	snprintf(c, sizeof(c), "%u", (unsigned)(st.shown + st.dropped));
+	struct fw89_video_statistics st;
+	fw89_video_get_statistics(p->fv, &st);
+	snprintf(b, sizeof(b), "%u", (unsigned)st.frames_dropped);
+	snprintf(c, sizeof(c), "%u", (unsigned)(st.frames_shown + st.frames_dropped));
 	fmt(a, sizeof(a), "video.dropped_value", 2, "dropped", b, "total", c);
 	info_add(in, "video.dropped", a);
 	struct stat sb;
@@ -1134,7 +1138,7 @@ static void push_info(struct player *p) {
 static void rotate(struct player *p) {
 	p->fullscreen = !p->fullscreen;
 	if (p->fullscreen)
-		p->osd_until = fw89_ms(); /* full screen starts with the picture alone */
+		p->osd_until = fw89_uptime_ms(); /* full screen starts with the picture alone */
 	else
 		show_osd(p);
 	if (p->s)
@@ -1174,28 +1178,28 @@ static void view_build(fw89_screen *s) {
 	p->s = s;
 	p->has_img = false;
 	bool open = p->fv || p->suspended;
-	fw89_screen_style(s, p->fullscreen && open ? FW89_SCREEN_FULLSCREEN : FW89_SCREEN_NO_PAD);
-	fw89_title_data(s, fw89_path_name(p->path));
-	fw89_softkeys(s, fw89_tr("ui.options"),
+	fw89_screen_set_layout(s, p->fullscreen && open ? FW89_SCREEN_LAYOUT_FULL_SCREEN : FW89_SCREEN_LAYOUT_NO_PADDING);
+	fw89_title_data(s, fw89_path_file_name(p->path));
+	fw89_screen_set_softkeys(s, fw89_tr("ui.options"),
 	        !open && !can_retry(p)           ? FW89_ICON_NONE
 	        : p->state == FW89_VIDEO_PLAYING ? FW89_ICON_PAUSE
 	                                         : FW89_ICON_PLAY,
 	        fw89_tr("ui.back"));
 	if (!open) {
 		if (p->err)
-			fw89_empty(
+			fw89_screen_set_empty_message(
 			        s, FW89_ICON_WARNING, fw89_tr("video.cant_open"), fw89_tr(error_key(p->err)));
 		else
-			fw89_empty(s, FW89_ICON_PLAY, fw89_path_name(p->path), "");
+			fw89_screen_set_empty_message(s, FW89_ICON_PLAY, fw89_path_file_name(p->path), "");
 		return;
 	}
 	layout(p);
 	if (!p->box)
 		return;
-	fw89_el root = fw89_panel(s, FW89_GAP_0);
-	p->img = fw89_el_image(s, root, 0, p->box, p->box_w, p->box_h, p->box_w);
+	fw89_element root = fw89_screen_set_panel(s, FW89_GAP_0);
+	p->img = fw89_panel_add_image(s, root, 0, p->box, p->box_w, p->box_h, p->box_w);
 	p->has_img = true;
-	if (p->tick)
+	if (p->tick > 0)
 		ticking(p, true);
 	if (p->pw)
 		compose(p, false);
@@ -1206,7 +1210,7 @@ static void scrub(struct player *p, bool forward, unsigned repeats) {
 		return;
 	if (!p->scrubbing) {
 		p->scrubbing = true;
-		p->scrub_ms = fw89_video_position(p->fv);
+		p->scrub_ms = fw89_video_position_ms(p->fv);
 	}
 	uint32_t step = repeats < 20 ? 2000 : repeats < 40 ? 5000 : 10000, d = p->info.duration_ms;
 	if (forward) {
@@ -1235,7 +1239,7 @@ static void volume_step(int d) {
 	else if (d < 0 && v > 0)
 		v--;
 	fw89_audio_set_volume(v);
-	fw89_hud(v, FW89_VOLUME_MAX);
+	fw89_volume_overlay_show(v, FW89_VOLUME_MAX);
 }
 
 static void change_mode(struct player *p, unsigned flags) {
@@ -1243,13 +1247,13 @@ static void change_mode(struct player *p, unsigned flags) {
 	if (!changed)
 		return;
 	p->flags = flags;
-	if ((changed & FW89_VIDEO_SMOOTH) && p->settings)
-		fw89_settings_set_bool(p->settings, SMOOTH, flags & FW89_VIDEO_SMOOTH);
+	if ((changed & FW89_VIDEO_REDUCE_SIZE) && p->settings)
+		fw89_settings_set_bool(p->settings, SMOOTH, flags & FW89_VIDEO_REDUCE_SIZE);
 	if (!p->fv || p->state == FW89_VIDEO_FAILED ||
-	        (changed == FW89_VIDEO_SMOOTH && !fw89_video_can_smooth(p->fv)))
+	        (changed == FW89_VIDEO_REDUCE_SIZE && !fw89_video_can_reduce_size(p->fv)))
 		return;
 	bool playing = p->state == FW89_VIDEO_PLAYING;
-	uint32_t pos = p->state == FW89_VIDEO_ENDED ? 0 : fw89_video_position(p->fv);
+	uint32_t pos = p->state == FW89_VIDEO_ENDED ? 0 : fw89_video_position_ms(p->fv);
 	open_current(p, playing, pos);
 }
 
@@ -1274,36 +1278,36 @@ static void option_chosen(fw89_screen *s, int i) {
 	else if (i == 1)
 		push_info(p);
 	else if (i == 2)
-		change_mode(p, p->flags ^ FW89_VIDEO_SMOOTH);
+		change_mode(p, p->flags ^ FW89_VIDEO_REDUCE_SIZE);
 	else if (i == 3)
 		compact_view(p, !p->compact);
 	else if (i == 4)
 		start_full(p, !p->start_full);
 	else if (i == 5 && p->s75)
-		change_mode(p, p->flags ^ FW89_VIDEO_DIRECT);
+		change_mode(p, p->flags ^ FW89_VIDEO_DIRECT_DISPLAY);
 }
 
 static void options(struct player *p) {
 	const char *items[] = {fw89_tr("video.rotate"), fw89_tr("video.info"),
-	        fw89_tr(p->flags & FW89_VIDEO_SMOOTH ? "video.detail" : "video.smooth"),
+	        fw89_tr(p->flags & FW89_VIDEO_REDUCE_SIZE ? "video.detail" : "video.smooth"),
 	        fw89_tr(p->compact ? "video.fit" : "video.compact"),
 	        fw89_tr(p->start_full ? "video.start_normal" : "video.start_full"),
-	        fw89_tr(p->flags & FW89_VIDEO_DIRECT ? "video.normal_lcd" : "video.direct_lcd")};
+	        fw89_tr(p->flags & FW89_VIDEO_DIRECT_DISPLAY ? "video.normal_lcd" : "video.direct_lcd")};
 	fw89_sheet(p->s, fw89_tr("ui.options"), items, p->s75 ? 6 : 5, 0, option_chosen);
 }
 
 static bool view_key(fw89_screen *s, const struct fw89_key *k) {
 	struct player *p = player_of(fw89_screen_app(s));
 	bool press = k->type == FW89_KEY_PRESS;
-	if (k->role == FW89_ROLE_LEFT || k->role == FW89_ROLE_RIGHT) {
-		bool forward = k->role == FW89_ROLE_RIGHT;
+	if (k->role == FW89_KEY_ROLE_LEFT || k->role == FW89_KEY_ROLE_RIGHT) {
+		bool forward = k->role == FW89_KEY_ROLE_RIGHT;
 		/* A short press goes to the next or previous video at its release; a held one scrubs,
 		   and seeks once at the release. */
 		if (press) {
 			p->lr_role = k->role;
 			p->scrubbing = false;
 		} else if (k->type == FW89_KEY_REPEAT && p->lr_role == k->role) {
-			scrub(p, forward, k->count);
+			scrub(p, forward, k->repeat_count);
 		} else if (k->type == FW89_KEY_RELEASE && p->lr_role == k->role) {
 			p->lr_role = 0;
 			if (p->scrubbing)
@@ -1318,15 +1322,15 @@ static bool view_key(fw89_screen *s, const struct fw89_key *k) {
 	if (k->type != FW89_KEY_PRESS && k->type != FW89_KEY_REPEAT)
 		return false;
 	switch (k->role) {
-		case FW89_ROLE_UP:
-		case FW89_ROLE_DOWN:
-			volume_step(k->role == FW89_ROLE_UP ? 1 : -1);
+		case FW89_KEY_ROLE_UP:
+		case FW89_KEY_ROLE_DOWN:
+			volume_step(k->role == FW89_KEY_ROLE_UP ? 1 : -1);
 			return true;
-		case FW89_ROLE_CENTER:
+		case FW89_KEY_ROLE_CENTER:
 			if (press)
 				play_pause(p);
 			return true;
-		case FW89_ROLE_SOFT_LEFT:
+		case FW89_KEY_ROLE_SOFT_LEFT:
 			if (press)
 				options(p);
 			return true;
@@ -1335,11 +1339,11 @@ static bool view_key(fw89_screen *s, const struct fw89_key *k) {
 	}
 	if (!press)
 		return false;
-	if (k->code == FW89_KC_HASH) {
+	if (k->code == FW89_KEY_CODE_HASH) {
 		rotate(p);
 		return true;
 	}
-	if (k->code == FW89_KC_STAR) {
+	if (k->code == FW89_KEY_CODE_STAR) {
 		ov_toggle(p);
 		return true;
 	}
@@ -1357,7 +1361,7 @@ static bool view_key(fw89_screen *s, const struct fw89_key *k) {
 }
 
 static const char *view_where(fw89_screen *s) {
-	return fw89_path_name(player_of(fw89_screen_app(s))->path);
+	return fw89_path_file_name(player_of(fw89_screen_app(s))->path);
 }
 
 static void view_destroy(fw89_screen *s) {
@@ -1368,19 +1372,19 @@ static void view_destroy(fw89_screen *s) {
 	}
 }
 
-static const struct fw89_screen_def view_def = {.id = "video",
+static const struct fw89_screen_definition view_def = {.id = "video",
         .build = view_build,
         .key = view_key,
         .destroy = view_destroy,
-        .where = view_where};
+        .switcher_subtitle = view_where};
 
 /* --- The app ---------------------------------------------------------------------------------- */
 
 /* A call coming in or going out pauses the video; it stays paused after the call. */
 static void on_event(const struct fw89_event *ev, void *ctx) {
 	struct player *p = ctx;
-	uint8_t st = ev->u.call.state;
-	if (ev->type != FW89_EV_CALL || st == FW89_CALL_NONE || st == FW89_CALL_ENDED)
+	uint8_t st = ev->data.call.state;
+	if (ev->type != FW89_EVENT_CALL || st == FW89_CALL_NONE || st == FW89_CALL_ENDED)
 		return;
 	if (p->state == FW89_VIDEO_PLAYING) {
 		pause_video(p);
@@ -1397,14 +1401,19 @@ static int video_create(fw89_app *app) {
 	p->app = app;
 	const char *model = fw89_device_model();
 	p->s75 = !strcmp(model, "S75") || !strcmp(model, "C81");
-	p->settings = fw89_settings_open(&prefs);
-	if (p->settings && fw89_settings_get_bool(p->settings, SMOOTH))
-		p->flags = FW89_VIDEO_SMOOTH;
-	p->start_full = p->settings && fw89_settings_get_bool(p->settings, START_FULL);
+	fw89_settings_open(&prefs, &p->settings);
+	bool smooth = false;
+	if (p->settings)
+		fw89_settings_get_bool(p->settings, SMOOTH, &smooth);
+	if (smooth)
+		p->flags = FW89_VIDEO_REDUCE_SIZE;
+	p->start_full = false;
+	if (p->settings)
+		fw89_settings_get_bool(p->settings, START_FULL, &p->start_full);
 	p->osd_drawn = VIEW_NONE;
 	p->in_front = true;
 	fw89_app_set_data(app, p);
-	fw89_subscribe(app, FW89_EV_MASK(FW89_EV_CALL), on_event, p);
+	fw89_event_subscribe(app, FW89_EVENT_CALL, on_event, p);
 	p->s = fw89_screen_push(app, &view_def, NULL);
 	return p->s ? 0 : -ENOMEM;
 }
@@ -1416,7 +1425,7 @@ static void open_path(fw89_app *app, const char *arg, bool play) {
 	if (p->info_s)
 		fw89_screen_pop(p->info_s);
 	p->fullscreen = p->start_full;
-	p->osd_until = fw89_ms();
+	p->osd_until = fw89_uptime_ms();
 	p->turns = 0;
 	load_folder(p, arg);
 	snprintf(p->path, sizeof(p->path), "%s", arg);
@@ -1445,11 +1454,11 @@ static void video_pause_app(fw89_app *app) {
 	struct player *p = player_of(app);
 	p->in_front = false;
 	fw89_timer_stop(p->reopen);
-	p->reopen = NULL;
+	p->reopen = 0;
 	/* A hidden decoder can occupy the only block large enough for a MIDlet. Keep the
 	   display buffer until the switcher has taken its thumbnail. */
 	if (p->fv) {
-		p->resume_ms = fw89_video_position(p->fv);
+		p->resume_ms = fw89_video_position_ms(p->fv);
 		p->suspended = true;
 		close_video(p);
 	}
@@ -1457,7 +1466,7 @@ static void video_pause_app(fw89_app *app) {
 
 static void reopen(void *ctx) {
 	struct player *p = ctx;
-	p->reopen = NULL;
+	p->reopen = 0;
 	open_current(p, false, p->resume_ms);
 }
 
@@ -1468,8 +1477,8 @@ static void video_resume(fw89_app *app) {
 	p->in_front = true;
 	if (!p->suspended)
 		return;
-	p->reopen = fw89_timer_start(app, 0, false, reopen, p);
-	if (!p->reopen)
+	p->reopen = fw89_timer_start_once(app, 0, reopen, p);
+	if (p->reopen <= 0)
 		reopen(p);
 }
 
@@ -1493,7 +1502,7 @@ static void settle(struct player *p) {
 		nanosleep(&ten, NULL);
 	}
 	if (p->fv)
-		set_state(p, fw89_video_state(p->fv));
+		set_state(p, fw89_video_get_state(p->fv));
 	if (p->pw && p->box && !(last == 2 && pic_alone(p)))
 		compose(p, false);
 }
@@ -1502,7 +1511,7 @@ static void settle(struct player *p) {
    still frames); play, pause, seek MS, rotate, info, settle; state; overlay (its lines). */
 static int video_command(fw89_app *app, int argc, char *argv[]) {
 	struct player *p = player_of(app);
-	if (p->reopen) {
+	if (p->reopen > 0) {
 		fw89_timer_stop(p->reopen);
 		reopen(p);
 	}
@@ -1516,8 +1525,8 @@ static int video_command(fw89_app *app, int argc, char *argv[]) {
 			} else if (!strcmp(argv[1], "full")) {
 				start_full(p, on);
 			} else {
-				unsigned flag = !strcmp(argv[1], "smooth") ? FW89_VIDEO_SMOOTH
-				        : p->s75 && !strcmp(argv[1], "direct") ? FW89_VIDEO_DIRECT : 0;
+				unsigned flag = !strcmp(argv[1], "smooth") ? FW89_VIDEO_REDUCE_SIZE
+				        : p->s75 && !strcmp(argv[1], "direct") ? FW89_VIDEO_DIRECT_DISPLAY : 0;
 				if (!flag)
 					return -EINVAL;
 				change_mode(p, on ? p->flags | flag : p->flags & ~flag);
@@ -1526,8 +1535,8 @@ static int video_command(fw89_app *app, int argc, char *argv[]) {
 			return -EINVAL;
 		}
 		printf("video mode: smooth=%d direct=%d reduced=%d compact=%d full=%d\n",
-		        !!(p->flags & FW89_VIDEO_SMOOTH), !!(p->flags & FW89_VIDEO_DIRECT),
-		        p->fv && p->info.reduced, p->compact, p->start_full);
+		        !!(p->flags & FW89_VIDEO_REDUCE_SIZE), !!(p->flags & FW89_VIDEO_DIRECT_DISPLAY),
+		        p->fv && p->info.reduced_size, p->compact, p->start_full);
 		return 0;
 	}
 	if (argc == 2 && (!strcmp(argv[0], "open") || !strcmp(argv[0], "cue"))) {
@@ -1562,7 +1571,7 @@ static int video_command(fw89_app *app, int argc, char *argv[]) {
 	}
 	if (argc == 1 && !strcmp(argv[0], "overlay")) {
 		if (p->ov.on && p->fv)
-			printf("video overlay: on | %s | %s | %s | %s | %s\n", fw89_path_name(p->path),
+			printf("video overlay: on | %s | %s | %s | %s | %s\n", fw89_path_file_name(p->path),
 			        p->ov.line[0], p->ov.line[1], p->ov.line[2], p->ov.line[3]);
 		else
 			printf("video overlay: %s\n", p->ov.on ? "on" : "off");
@@ -1570,15 +1579,15 @@ static int video_command(fw89_app *app, int argc, char *argv[]) {
 	}
 	if (argc == 1 && !strcmp(argv[0], "state")) {
 		static const char *const names[] = {"paused", "playing", "ended", "failed"};
-		struct fw89_video_stats st = {0};
+		struct fw89_video_statistics st = {0};
 		if (p->fv)
-			fw89_video_stats(p->fv, &st);
+			fw89_video_get_statistics(p->fv, &st);
 		printf("video: %s %s pos %u dur %u shown %u dropped %u av %d view %dx%d turns %d err "
 		       "%d decoded %u sound %d osd %d%s\n",
-		        fw89_path_name(p->path), p->fv ? names[p->state & 3] : "closed",
-		        (unsigned)(p->fv ? fw89_video_position(p->fv) : 0), (unsigned)p->info.duration_ms,
-		        (unsigned)st.shown, (unsigned)st.dropped, (int)st.av_ms, p->pw, p->ph, p->turns,
-		        p->err, (unsigned)st.decoded, p->fv && p->info.sound, p->fv && osd_visible(p),
+		        fw89_path_file_name(p->path), p->fv ? names[p->state & 3] : "closed",
+		        (unsigned)(p->fv ? fw89_video_position_ms(p->fv) : 0), (unsigned)p->info.duration_ms,
+		        (unsigned)st.frames_shown, (unsigned)st.frames_dropped, (int)st.picture_delay_ms, p->pw, p->ph, p->turns,
+		        p->err, (unsigned)st.frames_decoded, p->fv && p->info.has_sound, p->fv && osd_visible(p),
 		        p->call_paused ? " call" : "");
 		return 0;
 	}
@@ -1588,16 +1597,16 @@ static int video_command(fw89_app *app, int argc, char *argv[]) {
 /* The play/pause key, on any of its screens (ui/appmgr/appmgr.c asks here first). */
 static bool video_key(fw89_app *app, const struct fw89_key *k) {
 	struct player *p = player_of(app);
-	if (k->role != FW89_ROLE_PLAY_PAUSE || !(p->fv || can_retry(p)))
+	if (k->role != FW89_KEY_ROLE_PLAY_PAUSE || !(p->fv || can_retry(p)))
 		return false;
 	if (k->type == FW89_KEY_PRESS)
 		play_pause(p);
 	return true;
 }
 
-const struct fw89_app_def fw89_app_video = {.id = "video",
+const struct fw89_app_definition fw89_app_video = {.id = "video",
         .name = "video.name",
-        .status = "video.status",
+        .status_line = "video.status",
         .icon = FW89_ICON_FILM_STRIP,
         .create = video_create,
         .resume = video_resume,
@@ -1605,5 +1614,5 @@ const struct fw89_app_def fw89_app_video = {.id = "video",
         .destroy = video_destroy,
         .key = video_key,
         .open = video_open_arg,
-        .menu_hidden = true,
-        .command = video_command};
+        .hidden_in_menu = true,
+        .console_command = video_command};

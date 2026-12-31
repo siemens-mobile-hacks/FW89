@@ -26,7 +26,7 @@ static const char *const labels[] = {"Save state", "Load state", "Find integer",
         "Write once", "Freeze value", "Add hex code", "Clear codes"};
 
 static void describe(fw89_screen *s, unsigned i, struct fw89_row *r) {
-	struct game *g = fw89_screen_ctx(s);
+	struct game *g = fw89_screen_data(s);
 	r->label = labels[i];
 	static char value[48];
 	if (i == TOOL_SELECT) {
@@ -39,7 +39,7 @@ static void describe(fw89_screen *s, unsigned i, struct fw89_row *r) {
 		snprintf(value, sizeof(value), "%u/%u @%x = %d", (unsigned)g->index + 1, (unsigned)g->count,
 		        (unsigned)offset, (int)v);
 		r->sub = value;
-		r->flags = FW89_ROW_DATA2;
+		r->second_line_scrolls = true;
 	} else if (i == TOOL_WRITE || i == TOOL_FREEZE || i == TOOL_CODE)
 		r->sub = "May corrupt the game";
 	else if (i == TOOL_FIND)
@@ -48,13 +48,14 @@ static void describe(fw89_screen *s, unsigned i, struct fw89_row *r) {
 		r->sub = g->baseline ? "Replace snapshot" : "For change searches";
 }
 static void build_tools(fw89_screen *s) {
-	struct game *g = fw89_screen_ctx(s);
-	fw89_title(s, "Nano tools");
-	fw89_list(s, g->cheats ? TOOL_TOOLS : 2, FW89_ROW_DOUBLE, describe, 0);
-	fw89_softkeys(s, NULL, FW89_ICON_PLAY, fw89_tr("ui.back"));
+	struct game *g = fw89_screen_data(s);
+	fw89_screen_set_title(s, "Nano tools");
+	fw89_screen_set_list(s, g->cheats ? TOOL_TOOLS : 2, FW89_ROW_DOUBLE, describe, 0);
+	fw89_screen_set_softkeys(s, NULL, FW89_ICON_PLAY, fw89_app_translate(fw89_screen_app(s), "ui.back"));
 }
-static bool submit(fw89_screen *s, const char *text, const char **why) {
-	struct game *g = fw89_screen_ctx(s);
+static bool submit(fw89_screen *s, const char *text, const char **why, void *context) {
+	(void)context;
+	struct game *g = fw89_screen_data(s);
 	nj_vm *vm = g->parked;
 	*why = "Invalid value";
 	if (g->tool == TOOL_CODE)
@@ -82,7 +83,7 @@ static bool submit(fw89_screen *s, const char *text, const char **why) {
 	return true;
 }
 static void choose_tool(fw89_screen *s, unsigned i) {
-	struct game *g = fw89_screen_ctx(s);
+	struct game *g = fw89_screen_data(s);
 	nj_vm *vm = g->parked;
 	if (i == TOOL_SAVE_GAME || i == TOOL_LOAD_GAME) {
 		pthread_mutex_lock(&g->mutex);
@@ -93,7 +94,7 @@ static void choose_tool(fw89_screen *s, unsigned i) {
 	}
 	if ((i == TOOL_WRITE || i == TOOL_FREEZE || i == TOOL_NARROW || i == TOOL_SELECT) &&
 	        !g->count) {
-		fw89_toast("Find a value first", FW89_ICON_NONE);
+		fw89_toast_show("Find a value first", FW89_ICON_NONE);
 		return;
 	}
 	if (i == TOOL_SELECT)
@@ -104,7 +105,7 @@ static void choose_tool(fw89_screen *s, unsigned i) {
 		nj_u4 len = nj_vm_cheat_snapshot(vm, NULL, 0);
 		void *p = realloc(g->baseline, len);
 		if (!p) {
-			fw89_toast("Not enough memory", FW89_ICON_NONE);
+			fw89_toast_show("Not enough memory", FW89_ICON_NONE);
 			return;
 		}
 		g->baseline = p;
@@ -112,7 +113,7 @@ static void choose_tool(fw89_screen *s, unsigned i) {
 		g->count = g->index = 0;
 	} else if (i >= TOOL_CHANGED && i <= TOOL_SHRANK) {
 		if (!g->baseline) {
-			fw89_toast("Record a baseline first", FW89_ICON_NONE);
+			fw89_toast_show("Record a baseline first", FW89_ICON_NONE);
 			return;
 		}
 		g->count = g->count ? nj_vm_cheat_filter_changed(vm, g->offsets, g->count, g->baseline,
@@ -122,7 +123,7 @@ static void choose_tool(fw89_screen *s, unsigned i) {
 		g->index = 0;
 	} else {
 		g->tool = i;
-		struct fw89_editor_def def = {.title = labels[i],
+		struct fw89_editor_definition def = {.title = labels[i],
 		        .text = "",
 		        .ext = "",
 		        .max = 48,
@@ -131,14 +132,14 @@ static void choose_tool(fw89_screen *s, unsigned i) {
 		fw89_editor_push(fw89_screen_app(s), &def, g);
 		return;
 	}
-	fw89_list_refresh(s);
+	fw89_list_refresh_visible_rows(s);
 }
 static void resume_game(fw89_screen *s) {
-	struct game *g = fw89_screen_ctx(s);
+	struct game *g = fw89_screen_data(s);
 	pthread_mutex_lock(&g->mutex);
 	g->tools = false;
 	g->parked = NULL;
 	pthread_mutex_unlock(&g->mutex);
 }
-const struct fw89_screen_def nano_tools = {
-        .id = "tools", .build = build_tools, .activate = choose_tool, .destroy = resume_game};
+const struct fw89_screen_definition nano_tools = {
+        .id = "tools", .build = build_tools, .row_chosen = choose_tool, .destroy = resume_game};

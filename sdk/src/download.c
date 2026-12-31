@@ -1,4 +1,5 @@
 /* SPDX-License-Identifier: MIT */
+#include <fw89/system/fs.h>
 #include <errno.h>
 #include <fcntl.h>
 #include <stdatomic.h>
@@ -73,9 +74,9 @@ void *fw89_download_begin(
 	struct download *d = start(sha);
 	if (!d)
 		return NULL;
-	int ret = card ? begin(d, FW89_DIR_CARD, name, size) : -ENODEV;
+	int ret = card ? begin(d, FW89_FOLDER_CARD, name, size) : -ENODEV;
 	if (ret && ret != -EEXIST)
-		ret = begin(d, FW89_DIR_DATA, name, size);
+		ret = begin(d, FW89_FOLDER_PHONE, name, size);
 	if (ret) {
 		if (ret == -EEXIST)
 			strcpy(path, d->path);

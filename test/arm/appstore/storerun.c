@@ -20,7 +20,7 @@
  * its main(argc, argv): "exit N". The core is a few newlib functions and the test functions of
  * test/arm/elfload; --core-id 2 is a core update that moves core_value and core_add. With --fixed
  * the store isn't told of it, as on the phone (APPSTORE_CORE): it has to see what moved. --app-abi
- * N: the core takes struct fw89_app_def's version N alone. --head N: the
+ * N: the core takes struct fw89_app_definition's version N alone. --head N: the
  * first span starts N bytes later (whole blocks), as when a larger image takes the area's head on
  * the EL71 (image_into_apps); writes below it are an error.
  *
@@ -81,7 +81,7 @@ static uint32_t head;          /* --head */
 static long writes;
 static uint32_t core_id = 1;
 static const char *core_version = "0.44";
-static struct elfload_abi abi[] = {{"fw89_app_def", 1, 1}};
+static struct elfload_abi abi[] = {{"fw89_app_definition", 1, 1}};
 
 static void save(void) {
 	FILE *f = fopen(image, "wb");

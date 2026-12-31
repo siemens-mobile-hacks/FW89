@@ -41,7 +41,7 @@ static void files(void) {
 	memset(now.forbidden, 0xFF, sizeof(now.forbidden));
 	memcpy(now.iccid, iccid, 10), now.have[FW89_SIM_ICCID] = 10;
 	memcpy(now.imsi, imsi, 9), now.have[FW89_SIM_IMSI] = 9;
-	memcpy(now.operator, name, 17), now.have[FW89_SIM_OPERATOR] = 13;
+	memcpy(now.operator_name, name, 17), now.have[FW89_SIM_OPERATOR] = 13;
 	memcpy(now.preferred, networks, 9), now.have[FW89_SIM_PREFERRED] = 96;
 	memcpy(now.forbidden, "\x00\xF1\x30", 3), now.have[FW89_SIM_FORBIDDEN] = 12;
 	memcpy(now.services, "\xFF\x3F\xFF\xFF\x3F\x00\x3C\x03\x3C\x0C", 10), now.have[FW89_SIM_SERVICES] = 10;

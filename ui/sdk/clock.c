@@ -1,9 +1,11 @@
 /* SPDX-License-Identifier: MIT */
 /*
- * Who sets the clock: the user (fw89_time_set), the network ("Automatic time", TELEPHONY_EVT_TIME)
+ * Who sets the clock: the user (fw89_clock_set), the network ("Automatic time", TELEPHONY_EVT_TIME)
  * and, when the user asks, an internet time server. Each change tells the others (ui/ui.h,
  * TIMED_EVT_CLOCK).
  */
+#include <fw89/system/settings.h>
+#include <fw89/system/clock.h>
 #include <errno.h>
 #include <pthread.h>
 #include <stdatomic.h>
@@ -130,7 +132,7 @@ static int64_t told_at(void) {
 
 static void network_apply(void) {
 	int32_t on = 0;
-	if (fw89_sys_get(FW89_SYS_TIME_AUTO, &on) < 0 || !on)
+	if (fw89_system_setting_get(FW89_SYSTEM_SETTING_AUTOMATIC_TIME, &on) < 0 || !on)
 		return;
 	int64_t utc_ms = network.utc * 1000 + now_ms(CLOCK_MONOTONIC) - network.mono_ms;
 	/* A network with a wrong clock is not believed about the zone either. */
@@ -155,9 +157,9 @@ void ui_clock_auto_on(void) {
 
 void ui_clock_region_chosen(void) {
 	int32_t region = 0;
-	if (zone_told() && fw89_sys_get(FW89_SYS_TIME_REGION, &region) == 0 &&
+	if (zone_told() && fw89_system_setting_get(FW89_SYSTEM_SETTING_TIME_REGION, &region) == 0 &&
 	        !zone_agrees((unsigned)region, network.zone_min, told_at()))
-		fw89_sys_set(FW89_SYS_TIME_AUTO, 0);
+		fw89_system_setting_set(FW89_SYSTEM_SETTING_AUTOMATIC_TIME, 0);
 }
 
 static void *sync_thread(void *arg) {
@@ -177,7 +179,7 @@ static void *sync_thread(void *arg) {
 	return NULL;
 }
 
-int fw89_time_sync_start(void) {
+int fw89_clock_sync_start(void) {
 	if (atomic_exchange(&sync_runs, true))
 		return -EBUSY;
 	pthread_t thread;
@@ -192,6 +194,6 @@ int fw89_time_sync_start(void) {
 	return -ret;
 }
 
-int fw89_time_sync_result(void) {
+int fw89_clock_sync_result(void) {
 	return sync_runs ? -EAGAIN : sync_result;
 }

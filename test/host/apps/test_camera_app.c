@@ -3,6 +3,9 @@
  * The Camera app's recording states (apps/camera/camera.c): its keys, its timer's update() and its
  * worker thread, with the SDK's camera and UI replaced. Usage: test_camera_app WORKDIR
  */
+#include <fw89/system/app.h>
+#include <fw89/system/bus.h>
+#include <fw89/system/ui.h>
 #include <stdatomic.h>
 #include <fcntl.h>
 #include <sys/stat.h>
@@ -24,7 +27,7 @@ static struct fw89_status status = {.battery = 80, .battery_mv = 3900};
 static atomic_bool hold_frame, in_frame, stop_in_start;
 static atomic_int start_error, pictures, sound_error;
 static atomic_int still_error;
-static fw89_event_fn on_ev;
+static fw89_event_callback on_ev;
 static char caption[1024], toast[1024];
 static int fake;
 #define FAKE(type) ((type *)(void *)&fake)
@@ -41,17 +44,17 @@ void fw89_app_set_data(fw89_app *app, void *data) {
 	(void)app;
 	app_data = data;
 }
-void fw89_app_keep_screen_on(fw89_app *app, bool on) {
+void fw89_app_set_keep_screen_on(fw89_app *app, bool on) {
 	(void)app;
 	(void)on;
 }
-fw89_screen *fw89_screen_push(fw89_app *app, const struct fw89_screen_def *def, void *ctx) {
+fw89_screen *fw89_screen_push(fw89_app *app, const struct fw89_screen_definition *def, void *ctx) {
 	(void)app;
 	(void)def;
 	(void)ctx;
 	return FAKE(fw89_screen);
 }
-void *fw89_screen_ctx(fw89_screen *s) {
+void *fw89_screen_data(fw89_screen *s) {
 	(void)s;
 	return app_data;
 }
@@ -62,21 +65,21 @@ fw89_app *fw89_screen_app(fw89_screen *s) {
 void fw89_screen_rebuild(fw89_screen *s) {
 	(void)s;
 }
-void fw89_screen_style(fw89_screen *s, unsigned style) {
+void fw89_screen_set_layout(fw89_screen *s, enum fw89_screen_layout style) {
 	(void)s;
 	(void)style;
 }
-void fw89_title(fw89_screen *s, const char *text) {
+void fw89_screen_set_title(fw89_screen *s, const char *text) {
 	(void)s;
 	(void)text;
 }
-void fw89_empty(fw89_screen *s, uint16_t icon, const char *title, const char *text) {
+void fw89_screen_set_empty_message(fw89_screen *s, uint16_t icon, const char *title, const char *text) {
 	(void)s;
 	(void)icon;
 	(void)title;
 	(void)text;
 }
-void fw89_toast(const char *text, uint16_t icon) {
+void fw89_toast_show(const char *text, uint16_t icon) {
 	(void)icon;
 	snprintf(toast, sizeof(toast), "%s", text);
 }
@@ -100,33 +103,41 @@ void camera_view_time(fw89_screen *s, const struct camera_view *v, uint32_t seco
 void fw89_folder_display(char *buf, size_t len, const char *path) {
 	snprintf(buf, len, "shown:%s", path);
 }
-int fw89_subscribe(fw89_app *app, unsigned mask, fw89_event_fn fn, void *ctx) {
+int fw89_event_subscribe(fw89_app *app, unsigned mask, fw89_event_callback fn, void *ctx) {
 	(void)app;
 	(void)ctx;
-	CHECK(mask == FW89_EV_MASK(FW89_EV_CALL));
+	CHECK(mask == FW89_EVENT_CALL);
 	on_ev = fn;
 	return 1;
 }
-void fw89_el_refresh(fw89_screen *s, fw89_el e) {
+void fw89_element_redraw_image(fw89_screen *s, fw89_element e) {
 	(void)s;
 	(void)e;
 }
-void fw89_softkeys(fw89_screen *s, const char *l, uint16_t icon, const char *r) {
+void fw89_screen_set_softkeys(fw89_screen *s, const char *l, uint16_t icon, const char *r) {
 	(void)s;
 	(void)l;
 	(void)icon;
 	(void)r;
 }
-fw89_timer *fw89_timer_start(
+static int start_timer(
         fw89_app *app, uint32_t ms, bool repeat, void (*cb)(void *ctx), void *ctx) {
 	(void)app;
 	(void)ms;
 	(void)repeat;
 	(void)cb;
 	(void)ctx;
-	return FAKE(fw89_timer);
+	return 1;
 }
-void fw89_timer_stop(fw89_timer *t) {
+int fw89_timer_start_once(fw89_app *app, unsigned ms, fw89_timer_callback fn, void *ctx) {
+	return start_timer(app, ms, false, fn, ctx);
+}
+
+int fw89_timer_start_repeating(fw89_app *app, unsigned ms, fw89_timer_callback fn, void *ctx) {
+	return start_timer(app, ms, true, fn, ctx);
+}
+
+void fw89_timer_stop(int t) {
 	(void)t;
 }
 void fw89_status_get(struct fw89_status *st) {
@@ -258,11 +269,11 @@ int fw89_camera_shoot(unsigned index, unsigned zoom, enum fw89_camera_flash flas
 	shot_flash = (int)flash;
 	return still_error;
 }
-static bool press(enum fw89_role role) {
+static bool press(enum fw89_key_role role) {
 	struct fw89_key k = {.type = FW89_KEY_PRESS, .role = role};
 	return key(FAKE(fw89_screen), &k);
 }
-static void press_code(enum fw89_keycode code) {
+static void press_code(enum fw89_key_code code) {
 	struct fw89_key k = {.type = FW89_KEY_PRESS, .code = code};
 	CHECK(key(FAKE(fw89_screen), &k));
 }
@@ -272,7 +283,7 @@ int fw89_camera_record_start(unsigned size, int fd, unsigned flags) {
 	(void)flags;
 	pictures = 0;
 	if (atomic_exchange(&stop_in_start, false))
-		press(FW89_ROLE_CENTER);
+		press(FW89_KEY_ROLE_CENTER);
 	return start_error;
 }
 static atomic_int previews;
@@ -359,12 +370,12 @@ static void clean(void) {
 static void record_and_stop(const char *folder) {
 	pictures = 0;
 	previews = 0;
-	press(FW89_ROLE_CENTER);
+	press(FW89_KEY_ROLE_CENTER);
 	run_pictures(5);
 	for (int i = 5; i < WAITS && !previews; i++)
 		run_pictures(i + 1);
 	CHECK(state_now() == RECORDING && pictures >= 5 && previews);
-	press(FW89_ROLE_CENTER);
+	press(FW89_KEY_ROLE_CENTER);
 	run_idle();
 	struct viewfinder *v = app_data;
 	CHECK(v->state == SAVED && v->notice == NOTICE_NONE && v->path[0]);
@@ -373,8 +384,8 @@ static void record_and_stop(const char *folder) {
 }
 
 static void call(uint8_t to) {
-	struct fw89_event ev = {.type = FW89_EV_CALL};
-	ev.u.call.state = to;
+	struct fw89_event ev = {.type = FW89_EVENT_CALL};
+	ev.data.call.state = to;
 	on_ev(&ev, app_data);
 }
 
@@ -382,7 +393,7 @@ static void call(uint8_t to) {
    right after it. */
 static void test_call(struct viewfinder *v) {
 	pictures = 0;
-	press(FW89_ROLE_CENTER);
+	press(FW89_KEY_ROLE_CENTER);
 	run_pictures(5);
 	call(FW89_CALL_NONE);
 	CHECK(state_now() == RECORDING);
@@ -398,7 +409,7 @@ static void test_call(struct viewfinder *v) {
 	hold_frame = true;
 	for (int i = 0; i < WAITS && !in_frame; i++)
 		usleep(1000);
-	press(FW89_ROLE_CENTER);
+	press(FW89_KEY_ROLE_CENTER);
 	CHECK(state_now() == RECORDING);
 	call(FW89_CALL_INCOMING);
 	hold_frame = false;
@@ -410,13 +421,13 @@ static void test_call(struct viewfinder *v) {
 
 static void photo(void) {
 	caption[0] = toast[0] = '\0';
-	press(FW89_ROLE_CENTER);
+	press(FW89_KEY_ROLE_CENTER);
 	run_idle();
 	build(FAKE(fw89_screen));
 }
 
 static void test_photo(struct viewfinder *v) {
-	press(FW89_ROLE_LEFT);
+	press(FW89_KEY_ROLE_LEFT);
 	CHECK(!v->shot.video);
 	photo();
 	CHECK(v->state == SAVED && !strncmp(toast, "shown:", 6) && !caption[0]);
@@ -429,17 +440,17 @@ static void test_photo(struct viewfinder *v) {
 	CHECK(v->state == SAVE_FAILED && !strcmp(caption, "camera.failed_save") && !toast[0]);
 	still_error = 0;
 	/* Any key puts the message away. */
-	press_code(FW89_KC_NUM2);
+	press_code(FW89_KEY_CODE_2);
 	build(FAKE(fw89_screen));
 	CHECK(v->state == READY && !caption[0]);
-	press_code(FW89_KC_NUM8);
+	press_code(FW89_KEY_CODE_8);
 
 	/* Below the battery's limit the flash stays off, whatever the setting. */
 	status.battery = LOW_BATTERY;
 	update(v);
 	photo();
 	CHECK(v->state == SAVED && shot_flash == FW89_CAMERA_FLASH_OFF);
-	press_code(FW89_KC_STAR);
+	press_code(FW89_KEY_CODE_STAR);
 	CHECK(!strcmp(toast, "camera.flash_low") && v->shot.flash == FW89_CAMERA_FLASH_ON);
 	status.charging = true;
 	update(v);
@@ -464,17 +475,17 @@ static void settle(struct viewfinder *v) {
 
 static void test_values(struct viewfinder *v) {
 	for (int i = 0; i < 5; i++)
-		press(FW89_ROLE_UP);
+		press(FW89_KEY_ROLE_UP);
 	settle(v);
 	CHECK(v->zoom == 2);
 	photo();
 	CHECK(shot_zoom == 2);
 	for (int i = 0; i < 5; i++)
-		press(FW89_ROLE_DOWN);
+		press(FW89_KEY_ROLE_DOWN);
 	settle(v);
 	CHECK(v->zoom == 0);
 	for (int i = 0; i < 5; i++)
-		press_code(FW89_KC_NUM8);
+		press_code(FW89_KEY_CODE_8);
 	settle(v);
 	CHECK(exposure_now == -FW89_CAMERA_EXPOSURE_MAX && kept_exposure == exposure_now);
 	/* Every session starts at 0: the level is set again. */
@@ -486,15 +497,15 @@ static void test_values(struct viewfinder *v) {
 	run_idle();
 	CHECK(exposure_calls == 1);
 	/* While recording only the zoom changes. */
-	press(FW89_ROLE_LEFT);
+	press(FW89_KEY_ROLE_LEFT);
 	settle(v);
 	pictures = 0;
-	press(FW89_ROLE_CENTER);
+	press(FW89_KEY_ROLE_CENTER);
 	run_pictures(5);
-	press_code(FW89_KC_NUM2);
-	press_code(FW89_KC_STAR);
-	press(FW89_ROLE_LEFT);
-	press(FW89_ROLE_DOWN);
+	press_code(FW89_KEY_CODE_2);
+	press_code(FW89_KEY_CODE_STAR);
+	press(FW89_KEY_ROLE_LEFT);
+	press(FW89_KEY_ROLE_DOWN);
 	CHECK(!v->zoom && v->shot.video && v->shot.exposure == -FW89_CAMERA_EXPOSURE_MAX);
 	/* Several presses in a picture's time are one step to the last of them, and a held key steps on
 	   to the end. */
@@ -503,31 +514,31 @@ static void test_values(struct viewfinder *v) {
 		usleep(1000);
 	CHECK(picture_held);
 	int had = aims;
-	struct fw89_key held = {.type = FW89_KEY_REPEAT, .role = FW89_ROLE_UP};
-	press(FW89_ROLE_UP);
+	struct fw89_key held = {.type = FW89_KEY_REPEAT, .role = FW89_KEY_ROLE_UP};
+	press(FW89_KEY_ROLE_UP);
 	for (int i = 0; i < 6; i++)
 		CHECK(key(FAKE(fw89_screen), &held));
 	CHECK(v->zoom == 2 && aims == had && state_now() == RECORDING && v->shown == RECORDING);
 	hold_picture = false;
 	run_pictures(pictures + 5);
 	CHECK(aims == had + 1 && aimed_zoom == 2 && aimed_video);
-	press(FW89_ROLE_UP);
-	press(FW89_ROLE_DOWN);
+	press(FW89_KEY_ROLE_UP);
+	press(FW89_KEY_ROLE_DOWN);
 	run_pictures(pictures + 5);
 	CHECK(aimed_zoom == 1);
-	press(FW89_ROLE_CENTER);
+	press(FW89_KEY_ROLE_CENTER);
 	run_idle();
 	/* The viewfinder stays at the recording's last step, and the next recording starts there. */
 	CHECK(v->state == SAVED && v->zoom == 1);
 	settle(v);
 	CHECK(aimed_zoom == 1);
 	pictures = 0;
-	press(FW89_ROLE_CENTER);
+	press(FW89_KEY_ROLE_CENTER);
 	run_pictures(5);
 	CHECK(aimed_zoom == 1);
-	press(FW89_ROLE_CENTER);
+	press(FW89_KEY_ROLE_CENTER);
 	run_idle();
-	press(FW89_ROLE_DOWN);
+	press(FW89_KEY_ROLE_DOWN);
 	settle(v);
 	clean();
 }
@@ -542,7 +553,7 @@ static void test_shape(struct viewfinder *v) {
 			usleep(1000);
 		}
 		CHECK(in_frame);
-		press(FW89_ROLE_LEFT);
+		press(FW89_KEY_ROLE_LEFT);
 		hold_frame = false;
 		bool drawn = false;
 		for (int i = 0; i < 2000 && !drawn; i++) {
@@ -579,12 +590,12 @@ int main(int argc, char **argv) {
 	for (int i = 0; i < WAITS && !in_frame; i++)
 		usleep(1000);
 	pictures = 0;
-	press(FW89_ROLE_CENTER);
+	press(FW89_KEY_ROLE_CENTER);
 	update(v);
 	hold_frame = false;
 	run_pictures(5);
 	CHECK(state_now() == RECORDING && pictures >= 5);
-	press(FW89_ROLE_CENTER);
+	press(FW89_KEY_ROLE_CENTER);
 	run_idle();
 	CHECK(v->state == SAVED && v->notice == NOTICE_NONE && exists("data"));
 	clean();
@@ -598,14 +609,14 @@ int main(int argc, char **argv) {
 
 	/* L9: stopped before the first picture: no file, nothing shown as saved. */
 	stop_in_start = true;
-	press(FW89_ROLE_CENTER);
+	press(FW89_KEY_ROLE_CENTER);
 	run_idle();
 	CHECK(v->state == READY && !v->path[0] && !exists("data"));
 
 	/* L10: stopped while the start fails: the next recording runs. */
 	start_error = -ENOSPC;
 	stop_in_start = true;
-	press(FW89_ROLE_CENTER);
+	press(FW89_KEY_ROLE_CENTER);
 	run_idle();
 	CHECK(v->state == SAVE_FAILED && v->notice == NOTICE_FAILED && !exists("data"));
 	start_error = 0;
@@ -613,14 +624,14 @@ int main(int argc, char **argv) {
 
 	/* The microphone fails during a recording: it goes on, and the screen says it has no sound. */
 	pictures = 0;
-	press(FW89_ROLE_CENTER);
+	press(FW89_KEY_ROLE_CENTER);
 	run_pictures(5);
 	CHECK(state_now() == RECORDING && !v->shown_mute);
 	sound_error = -EIO;
 	int had = pictures;
 	run_pictures(had + 5);
 	CHECK(state_now() == RECORDING && pictures >= had + 5 && v->shown_mute);
-	press(FW89_ROLE_CENTER);
+	press(FW89_KEY_ROLE_CENTER);
 	run_idle();
 	CHECK(v->state == SAVED && v->notice == NOTICE_NONE && exists("data"));
 	sound_error = 0;
@@ -628,7 +639,7 @@ int main(int argc, char **argv) {
 
 	/* A switch-off ends the sound, and the recording is saved then. */
 	pictures = 0;
-	press(FW89_ROLE_CENTER);
+	press(FW89_KEY_ROLE_CENTER);
 	run_pictures(5);
 	sound_error = -ESHUTDOWN;
 	run_idle();
@@ -639,7 +650,7 @@ int main(int argc, char **argv) {
 	/* The card pulled out during a recording still ends it. */
 	status.card = FW89_CARD_MOUNTED;
 	pictures = 0;
-	press(FW89_ROLE_CENTER);
+	press(FW89_KEY_ROLE_CENTER);
 	run_pictures(5);
 	status.card = FW89_CARD_NONE;
 	run_idle();

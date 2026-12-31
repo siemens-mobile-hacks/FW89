@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: MIT
 """Build FW89 modules and packages (D111, sdk/guide.md).
 
-  fw89pkg.py new DIR [--console]             start a project
+  fw89pkg.py new DIR [--console | --launcher]             start a project
   fw89pkg.py build [DIR] [--sdk DIR]         build a ready-to-install package
   fw89pkg.py check FILE [--sdk DIR]          verify the package and public imports
   fw89pkg.py flags --sdk DIR                 the compiler flags of a module (for a Makefile)
@@ -28,7 +28,7 @@ A module is ARM code linked with `ld -r` (sdk/elf/module.ld) into one section of
 .text, .fw89.hot, .rodata, .data, .bss, plus .fw89.manifest (NUL-separated key=value records,
 fw89/package.h), .fw89.exports (a library's exports) and .fw89.imports (for each name the module
 imports, the name and its provider: "core" or a library). Only the entry point and the exports
-stay global. The manifest comes from the sources (FW89_CONSOLE, FW89_UI_APP, FW89_LIBRARY) or,
+stay global. The manifest comes from the sources (FW89_CONSOLE_PROGRAM, FW89_APP, FW89_LIBRARY) or,
 for sources without one, from the options.
 
 A module or package may have a friendly name for the phone's lists, in English: "title"
@@ -37,7 +37,7 @@ package uses its first program or app in package order. A library-only package u
 named after the package, or the first library if none matches. pkg --title puts the title
 there and into the package manifest.
 
-A program or an app is an .elf, a library an .so. "hidden" (FW89_HIDDEN or --hidden) keeps an app
+A program or an app is an .elf, a library an .so. "hidden" (FW89_HIDDEN_IN_MENU or --hidden) keeps an app
 that only other apps open out of the phone's Apps menu.
 """
 import argparse
@@ -160,7 +160,8 @@ def sdk_limits(low, high):
     """The package manifest's lines for the App store's SDK limits."""
     for version in (low, high):
         if version is not None and (not isinstance(version, str) or
-                                    not re.fullmatch(r'[0-9]{1,5}\.[0-9]{1,5}', version)):
+                                    not re.fullmatch(r'[0-9]{1,5}\.[0-9]{1,5}', version) or
+                                    max(parse_version(version)) > 65535):
             raise Error(f'SDK version "{version}" is not N.N')
     if low and high and parse_version(low) > parse_version(high):
         raise Error(f'--sdk-min {low} is newer than --sdk-max {high}')
@@ -187,21 +188,22 @@ def check_manifest(recs, where):
             if not NAME.match(value):
                 raise Error(f'{where}: uses "{value}": bad library name')
             out['uses'].append(value)
-        elif key in ('title', 'hidden') and key in out:
+        elif key in ('title', 'hidden', 'launcher') and key in out:
             raise Error(f'{where}: manifest has "{key}" twice (FW89_{key.upper()} or --{key} once)')
         elif key in out:
-            raise Error(f'{where}: manifest has "{key}" twice (one FW89_CONSOLE, FW89_UI_APP or '
+            raise Error(f'{where}: manifest has "{key}" twice (one FW89_CONSOLE_PROGRAM, FW89_APP or '
                         'FW89_LIBRARY per module)')
         else:
             out[key] = value
     for key in ('name', 'version', 'kind', 'entry', 'sdk'):
         if key not in out:
-            raise Error(f'{where}: manifest has no "{key}" (FW89_CONSOLE, FW89_UI_APP or '
+            raise Error(f'{where}: manifest has no "{key}" (FW89_CONSOLE_PROGRAM, FW89_APP or '
                         'FW89_LIBRARY, or the --name, --version and --kind options)')
     if not NAME.match(out['name']):
         raise Error(f'{where}: name "{out["name"]}" must be 1-31 of a-z 0-9 . _ - ')
     parse_version(out['version'])
-    parse_version(out['sdk'])
+    sdk_limits(out['sdk'], None)
+    sdk_limits(out.get('sdk-min'), out.get('sdk-max'))
     if out['kind'] not in KINDS:
         raise Error(f'{where}: kind "{out["kind"]}" is not one of {", ".join(KINDS)}')
     if (out['kind'] == 'library') != (out['entry'] == ''):
@@ -215,6 +217,8 @@ def check_manifest(recs, where):
         check_title(out['title'], where)
     if out['extension'] and out['kind'] != 'ui':
         raise Error(f'{where}: file extensions are for UI apps')
+    if 'launcher' in out and (out['kind'] != 'ui' or out['launcher'] != '1'):
+        raise Error(f'{where}: launcher=1 requires a UI app')
     if 'hidden' in out and (out['kind'] != 'ui' or out['hidden'] != '1'):
         raise Error(f'{where}: hidden is for a UI app')
     for item in out.get('abi', '').split(',') if out.get('abi') else []:
@@ -367,6 +371,8 @@ def build_elf(args):
             if recs:
                 man = (man or []) + recs
         man = check_manifest(man or [], 'module')
+        if parse_version(man['sdk'])[0] != parse_version(sdk['core_version'])[0]:
+            raise Error(f'module SDK {man["sdk"]} incompatible with core {sdk["core_version"]}')
         roots = [man['entry']] if man['entry'] else []
         exports = set()
         for p in objs:
@@ -402,7 +408,7 @@ def build_elf(args):
         if man['kind'] == 'console' and entry.type != elf32.STT_FUNC:
             raise Error(f'console entry {man["entry"]} is not a function')
         if man['kind'] == 'ui' and entry.type != elf32.STT_OBJECT:
-            raise Error(f'UI entry {man["entry"]} is not a struct fw89_app_def')
+            raise Error(f'UI entry {man["entry"]} is not a struct fw89_app_definition')
         # Providers: a library given with --lib, else the firmware.
         libs = [library_exports(p) for p in args.lib]
         imports = []
@@ -590,10 +596,14 @@ def prelink(bundle, data):
     sys.path.insert(0, str(ROOT / 'tools/appstore'))
     import appstore
     man, imports, _ = describe(elf32.Elf(data))
-    sdk = man.get('sdk-min') or man.get('sdk') or '0.0'
+    sdk = man['sdk']
+    if man.get('sdk-min') and parse_version(man['sdk-min'])[0] == parse_version(sdk)[0]:
+        sdk = man['sdk-min']
     sdk = max([sdk] + [v for name, v in man['requires'] if name == 'core' and v], key=parse_version)
     if man.get('sdk-max') and parse_version(sdk) > parse_version(man['sdk-max']):
         sdk = man['sdk-max']
+    if parse_version(sdk)[0] != parse_version(man['sdk'])[0]:
+        raise Error(f'{man["name"]}: bounds exclude the build SDK generation')
     base = 0xa1000000
     core = (f'core-version {sdk}\ncore-id 1\ndata-window 0x9f000000 0x800000\n'
             'hot-window 0x9f800000 0x400000\n')
@@ -818,7 +828,7 @@ def show_package(data, indent):
 
 def show(module, indent):
     man, imports, exports = module if isinstance(module, tuple) else describe(module)
-    for key in ('name', 'version', 'kind', 'entry', 'stack', 'sdk', 'hidden'):
+    for key in ('name', 'version', 'kind', 'entry', 'stack', 'sdk', 'hidden', 'launcher'):
         if key in man:
             print(f'{indent}{key}: {man[key]}')
     for key, value in titles_of(man):
@@ -937,9 +947,13 @@ def create_project(args):
     if not NAME.fullmatch(name) or name == 'core':
         raise Error('use a package name for the directory (1-31 lowercase letters, digits, dots, _ or -)')
     template, filename = ('console', 'hello.c') if args.console else ('ui-app', 'counter.c')
+    if args.launcher:
+        template, filename = 'launcher', 'src/main.c'
     (args.directory / 'src').mkdir(parents=True)
     shutil.copyfile(ROOT / 'sdk/templates' / template / filename, args.directory / 'src/main.c')
     manifest = dict(schema=1, name=name, version='1.0', title=name.title())
+    if args.launcher:
+        manifest['launcher'] = True
     (args.directory / 'fw89.json').write_text(json.dumps(manifest, indent=2) + '\n')
     print(f'Created {name}. Run fw89pkg.py build {args.directory}')
 
@@ -978,6 +992,8 @@ def verify_modules(modules, obj):
         version = libraries[name]['version'] if name in libraries else obj['version']
         if (man['name'], man['version']) != (name, version):
             raise Error(f'{path}: expected {name} {version}, got {man["name"]} {man["version"]}')
+        if name == obj['name'] and 'launcher' in obj and obj['launcher'] != ('launcher' in man):
+            raise Error(f'{name}: launcher in fw89.json disagrees with FW89_LAUNCHER')
         if (man['kind'] == 'library') != (name in libraries) or 'firmware' in man:
             raise Error(f'{name}: expected one public app or console program and only libraries beside it')
         exports[name] = set(symbols)
@@ -1096,7 +1112,7 @@ def build_project(args):
     # Compatibility with projects created before fw89.json.
     src = sorted(args.directory.glob('*.c'))
     if not src:
-        raise Error('expected C sources with FW89_UI_APP, FW89_LIBRARY or FW89_CONSOLE')
+        raise Error('expected C sources with FW89_APP, FW89_LIBRARY or FW89_CONSOLE_PROGRAM')
     with tempfile.TemporaryDirectory() as folder:
         tmp = Path(folder)
         objs = []
@@ -1170,7 +1186,9 @@ def main(argv=None):
     sub = p.add_subparsers(dest='cmd', required=True)
     sp = sub.add_parser('new', help='create a UI app or console project')
     sp.add_argument('directory', type=Path)
-    sp.add_argument('--console', action='store_true')
+    kind = sp.add_mutually_exclusive_group()
+    kind.add_argument('--console', action='store_true')
+    kind.add_argument('--launcher', action='store_true')
     sp = sub.add_parser('build', help='compile a C project and package it')
     sp.add_argument('directory', type=Path, nargs='?', default=Path('.'))
     sp.add_argument('--modules-dir', type=Path, help='also keep linked modules here')

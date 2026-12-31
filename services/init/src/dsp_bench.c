@@ -51,7 +51,7 @@ struct job {
 	unsigned char jpeg[32768];
 };
 
-static bool progress(void *ctx, unsigned permille) {
+static bool progress(unsigned permille, void *ctx) {
 	(void)permille;
 	struct job *job = ctx;
 	return !atomic_load(&job->stop);
@@ -60,10 +60,10 @@ static bool progress(void *ctx, unsigned permille) {
 /* Use the Pictures decoder on resident data. Count only completed copies. */
 static void *pictures(void *arg) {
 	struct job *job = arg;
-	struct fw89_picture_opts opts = {.max_w = 160, .max_h = 120, .progress = progress, .ctx = job};
+	struct fw89_picture_options opts = {.max_width = 160, .max_height = 120, .progress = progress, .context = job};
 	while (!atomic_load(&job->stop)) {
 		struct fw89_picture *pic;
-		int rc = fw89_picture_open_mem(job->jpeg, job->size, &opts, &pic);
+		int rc = fw89_picture_open_from_memory(job->jpeg, job->size, &opts, &pic);
 		if (rc) {
 			if (!atomic_load(&job->stop))
 				job->error = rc;

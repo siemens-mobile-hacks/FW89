@@ -5,6 +5,10 @@
  * waits for the thread, which can be long in a read: one that isn't wanted any more ends by itself,
  * after the app if need be (sdk/src/threads.c keeps its code).
  */
+#include <fw89/system/app.h>
+#include <fw89/system/bus.h>
+#include <fw89/system/fs.h>
+#include <fw89/system/ui.h>
 #include <errno.h>
 #include <sched.h>
 #include <stdio.h>
@@ -27,7 +31,7 @@ enum {
 	CACHE = FW89_DRIVE_CACHE,
 	CONFIG = FW89_DRIVE_CONFIG,
 	CARD = FW89_DRIVE_CARD,
-	DRIVES = FW89_DRIVES
+	DRIVES = FW89_DRIVE_COUNT
 };
 
 /* Those without a root aren't shown: the space of Apps is Files' and Settings'. */
@@ -35,10 +39,10 @@ static const struct {
 	const char *root, *name;
 	uint16_t icon;
 } drives[DRIVES] = {
-        [PHONE] = {FW89_DIR_DATA, "files.phone", FW89_ICON_DEVICE_MOBILE},
-        [CACHE] = {FW89_DIR_CACHE, "files.cache", FW89_ICON_DEVICE_MOBILE},
-        [CONFIG] = {FW89_DIR_CONFIG, "files.config", FW89_ICON_GEAR_SIX},
-        [CARD] = {FW89_DIR_CARD, "files.card", FW89_ICON_SIM_CARD},
+        [PHONE] = {FW89_FOLDER_PHONE, "files.phone", FW89_ICON_DEVICE_MOBILE},
+        [CACHE] = {FW89_FOLDER_CACHE, "files.cache", FW89_ICON_DEVICE_MOBILE},
+        [CONFIG] = {FW89_FOLDER_CONFIG, "files.config", FW89_ICON_GEAR_SIX},
+        [CARD] = {FW89_FOLDER_CARD, "files.card", FW89_ICON_SIM_CARD},
 };
 
 struct view {
@@ -69,7 +73,7 @@ static struct {
 	int drive;
 	struct tree_node *tree;
 
-	fw89_timer *poll;
+	int poll;
 	fw89_screen *busy; /* showing the progress dialog */
 	struct job *job;
 	uint64_t used;
@@ -79,12 +83,12 @@ static struct {
 
 	struct tree_node *target; /* asked about, then being deleted */
 	fop *deleting;
-	fw89_timer *delete_poll;
+	int delete_poll;
 	bool stopped;
 	unsigned rescan_tries;
 } g;
 
-static const struct fw89_screen_def folder_def;
+static const struct fw89_screen_definition folder_def;
 
 static bool card_in(void) {
 	struct fw89_status st;
@@ -101,20 +105,20 @@ static bool mounted(int drive) {
 
 static void error(int err) {
 	if (g.drive == CARD && (!card_in() || err == -ENODEV))
-		fw89_error(fw89_tr("files.err_removed"));
+		fw89_error_show(fw89_tr("files.err_removed"));
 	else if (err == -EIO)
-		fw89_error(fw89_tr("files.err_io"));
+		fw89_error_show(fw89_tr("files.err_io"));
 	else if (err == -ENOMEM)
-		fw89_error(fw89_tr("disk_usage.memory"));
+		fw89_error_show(fw89_tr("disk_usage.memory"));
 	else
-		fw89_error(fw89_tr("disk_usage.failed"));
+		fw89_error_show(fw89_tr("disk_usage.failed"));
 }
 
 static void poll_stop(void) {
 	fw89_timer_stop(g.poll);
-	g.poll = NULL;
+	g.poll = 0;
 	if (g.busy)
-		fw89_progress_close(g.busy);
+		fw89_progress_dialog_close(g.busy);
 	g.busy = NULL;
 }
 
@@ -230,8 +234,8 @@ static void delete_drop(void) {
 	fop_drop(g.deleting);
 	g.deleting = NULL;
 	fw89_timer_stop(g.delete_poll);
-	g.delete_poll = NULL;
-	fw89_progress_close(g.top);
+	g.delete_poll = 0;
+	fw89_progress_dialog_close(g.top);
 }
 
 /* Back to the drives; what was read is dropped. */
@@ -257,11 +261,11 @@ static void scan(int drive) {
 	tree_scan_init(&j->scan);
 	j->root = drives[drive].root;
 	j->refs = 2;
-	g.poll = fw89_timer_start(g.app, POLL_MS, true, scan_poll, NULL);
+	g.poll = fw89_timer_start_repeating(g.app, POLL_MS, scan_poll, NULL);
 	int err = g.poll ? thread_start(j) : -ENOMEM;
 	if (err) {
 		fw89_timer_stop(g.poll);
-		g.poll = NULL;
+		g.poll = 0;
 		j->refs = 1;
 		job_put(j);
 		error(err);
@@ -269,7 +273,7 @@ static void scan(int drive) {
 	}
 	g.job = j;
 	g.busy = g.root;
-	fw89_progress_show(g.root, FW89_ICON_FOLDER_OPEN, fw89_tr("disk_usage.reading"), scan_cancelled);
+	fw89_progress_dialog_show(g.root, FW89_ICON_FOLDER_OPEN, fw89_tr("disk_usage.reading"), scan_cancelled);
 	fw89_progress_update(g.root, fw89_tr(drives[drive].name), "…", 0, NULL);
 }
 
@@ -283,17 +287,18 @@ static void share(char *buf, size_t len, uint64_t size, uint64_t all, struct fw8
 		snprintf(buf, len, "%s · <1 %%", text);
 	else
 		snprintf(buf, len, "%s · %u %%", text, mille / 10);
-	r->sub = buf;
-	r->usage = (int16_t)mille;
+	r->second_line = buf;
+	r->usage_per_mille = (int16_t)mille;
 }
 
 static void folder_row(fw89_screen *s, unsigned i, struct fw89_row *r) {
 	static char sub[48], label[48];
-	struct view *v = fw89_screen_ctx(s);
+	struct view *v = fw89_screen_data(s);
 	if (i < v->count) {
 		struct tree_node *n = v->rows[i];
 		r->icon = n->dir ? FW89_ICON_FOLDER_SIMPLE | FW89_ICON_FILL : FW89_ICON_FILE;
-		r->flags = FW89_ROW_DATA | (n->dir ? FW89_ROW_ACCENT : 0);
+		r->label_scrolls = true;
+		r->accent_icon = n->dir;
 		r->label = n->name;
 		share(sub, sizeof(sub), n->size, v->at->size, r);
 	} else if (i == v->count && v->at->rest_files) {
@@ -303,30 +308,30 @@ static void folder_row(fw89_screen *s, unsigned i, struct fw89_row *r) {
 	} else {
 		r->icon = FW89_ICON_WARNING;
 		r->label = fw89_tr("disk_usage.partial");
-		r->sub = fw89_tr("disk_usage.partial_hint");
+		r->second_line = fw89_tr("disk_usage.partial_hint");
 	}
 }
 
 static void folder_build(fw89_screen *s) {
-	struct view *v = fw89_screen_ctx(s);
+	struct view *v = fw89_screen_data(s);
 	if (!v->rows)
 		v->rows = tree_sorted(v->at, &v->count);
 	if (v->at->parent)
 		fw89_title_data(s, v->at->name);
 	else
-		fw89_title(s, fw89_tr(drives[g.drive].name));
+		fw89_screen_set_title(s, fw89_tr(drives[g.drive].name));
 	unsigned rows = v->count + (v->at->rest_files > 0) + v->at->partial;
 	if (rows)
-		fw89_list(s, rows, FW89_ROW_DOUBLE, folder_row, fw89_list_focus(s));
+		fw89_screen_set_list(s, rows, FW89_ROW_DOUBLE, folder_row, fw89_list_focused_row(s));
 	else
-		fw89_empty(s, FW89_ICON_FOLDER_OPEN, fw89_tr("disk_usage.empty"), NULL);
-	fw89_softkeys(s, fw89_tr("ui.options"), v->count ? FW89_ICON_CHECK : FW89_ICON_NONE,
+		fw89_screen_set_empty_message(s, FW89_ICON_FOLDER_OPEN, fw89_tr("disk_usage.empty"), NULL);
+	fw89_screen_set_softkeys(s, fw89_tr("ui.options"), v->count ? FW89_ICON_CHECK : FW89_ICON_NONE,
 	        fw89_tr("ui.back"));
 }
 
 static struct tree_node *focused(fw89_screen *s) {
-	struct view *v = fw89_screen_ctx(s);
-	unsigned i = fw89_list_focus(s);
+	struct view *v = fw89_screen_data(s);
+	unsigned i = fw89_list_focused_row(s);
 	return i < v->count ? v->rows[i] : NULL;
 }
 
@@ -334,7 +339,7 @@ static struct tree_node *focused(fw89_screen *s) {
 static void forget(struct tree_node *n) {
 	tree_remove(n);
 	for (fw89_screen *s = g.top; s != g.root;) {
-		struct view *v = fw89_screen_ctx(s);
+		struct view *v = fw89_screen_data(s);
 		free(v->rows);
 		v->rows = tree_sorted(v->at, &v->count);
 		s = v->below;
@@ -346,7 +351,7 @@ static void rescan(void *ctx) {
 	(void)ctx;
 	/* mediad refuses while a scan runs. */
 	if (fw89_media_rescan() == -EBUSY && ++g.rescan_tries < RESCAN_TRIES)
-		fw89_timer_start(g.app, RESCAN_MS, false, rescan, NULL);
+		fw89_timer_start_once(g.app, RESCAN_MS, rescan, NULL);
 }
 
 static void delete_poll(void *ctx) {
@@ -370,26 +375,26 @@ static void delete_poll(void *ctx) {
 	int err = fop_finish(g.deleting);
 	g.deleting = NULL;
 	fw89_timer_stop(g.delete_poll);
-	g.delete_poll = NULL;
-	fw89_progress_close(g.top);
+	g.delete_poll = 0;
+	fw89_progress_dialog_close(g.top);
 	g.rescan_tries = 0;
 	rescan(NULL);
 	if (!err || (err == -ENOENT && mounted(g.drive))) {
 		forget(n);
-		fw89_toast(fw89_tr("files.deleted"), FW89_ICON_TRASH);
+		fw89_toast_show(fw89_tr("files.deleted"), FW89_ICON_TRASH);
 		return;
 	}
 	/* How much of a folder is left isn't known without reading it. */
 	if (dir)
 		scan(g.drive);
 	if (err == -ECANCELED)
-		fw89_toast(fw89_tr("files.stopped"), FW89_ICON_X);
+		fw89_toast_show(fw89_tr("files.stopped"), FW89_ICON_X);
 	else if (err == -EROFS && g.drive == CARD)
-		fw89_error(fw89_tr("files.err_readonly"));
+		fw89_error_show(fw89_tr("files.err_readonly"));
 	else if (err == -EIO || err == -ENODEV || err == -ENOENT)
 		error(err);
 	else
-		fw89_error(fw89_tr("files.cant_delete"));
+		fw89_error_show(fw89_tr("files.cant_delete"));
 }
 
 static void delete_cancelled(fw89_screen *s) {
@@ -397,7 +402,7 @@ static void delete_cancelled(fw89_screen *s) {
 		return;
 	fop_cancel(g.deleting);
 	g.stopped = true;
-	fw89_progress_show(s, FW89_ICON_X, fw89_tr("files.stopped"), delete_cancelled);
+	fw89_progress_dialog_show(s, FW89_ICON_X, fw89_tr("files.stopped"), delete_cancelled);
 }
 
 static void delete_confirmed(fw89_screen *s, bool left) {
@@ -406,17 +411,17 @@ static void delete_confirmed(fw89_screen *s, bool left) {
 		return;
 	struct fop_scan all = {.files = n->dir ? n->files : 1, .bytes = n->size};
 	int err = -ENOMEM;
-	g.delete_poll = fw89_timer_start(g.app, POLL_MS, true, delete_poll, NULL);
-	if (g.delete_poll)
+	g.delete_poll = fw89_timer_start_repeating(g.app, POLL_MS, delete_poll, NULL);
+	if (g.delete_poll > 0)
 		g.deleting = fop_start(FOP_DELETE, g.path, NULL, &all, SCAN_PRIORITY, &err);
 	if (!g.deleting) {
 		fw89_timer_stop(g.delete_poll);
-		g.delete_poll = NULL;
+		g.delete_poll = 0;
 		error(err);
 		return;
 	}
 	g.stopped = false;
-	fw89_progress_show(s, FW89_ICON_TRASH, fw89_tr("files.deleting"), delete_cancelled);
+	fw89_progress_dialog_show(s, FW89_ICON_TRASH, fw89_tr("files.deleting"), delete_cancelled);
 	fw89_progress_update(s, n->name, "…", 0, NULL);
 }
 
@@ -429,14 +434,14 @@ static void ask_delete(fw89_screen *s, struct tree_node *n) {
 	else
 		snprintf(meta, sizeof(meta), "%s", size);
 	struct fw89_dialog d = {.icon = FW89_ICON_TRASH,
-	        .tone = FW89_TONE_DANGER,
+	        .tone = FW89_DIALOG_DANGER,
 	        .title = fw89_tr(n->dir ? "files.delete_folder" : "files.delete_file"),
-	        .name = n->name,
-	        .meta = meta,
+	        .subject = n->name,
+	        .subject_info = meta,
 	        .text = fw89_tr("files.cant_undo"),
-	        .left = fw89_tr("files.delete"),
-	        .right = fw89_tr("ui.cancel"),
-	        .done = delete_confirmed};
+	        .accept_label = fw89_tr("files.delete"),
+	        .dismiss_label = fw89_tr("ui.cancel"),
+	        .answered = delete_confirmed};
 	g.target = n;
 	fw89_dialog_show(s, &d);
 }
@@ -455,7 +460,7 @@ static void option(fw89_screen *s, int i) {
 		return;
 	}
 	if (!n)
-		n = ((struct view *)fw89_screen_ctx(s))->at;
+		n = ((struct view *)fw89_screen_data(s))->at;
 	if (!tree_path(n, g.path, sizeof(g.path)))
 		return;
 	g.sent = n;
@@ -466,7 +471,7 @@ static void option(fw89_screen *s, int i) {
 static bool folder_key(fw89_screen *s, const struct fw89_key *k) {
 	if (g.deleting) /* its progress is open */
 		return true;
-	if (k->type != FW89_KEY_PRESS || k->role != FW89_ROLE_SOFT_LEFT)
+	if (k->type != FW89_KEY_PRESS || k->role != FW89_KEY_ROLE_SOFT_LEFT)
 		return false;
 	const char *items[] = {fw89_tr("disk_usage.again"), fw89_tr("disk_usage.files"),
 	        fw89_tr("files.delete")};
@@ -475,22 +480,22 @@ static bool folder_key(fw89_screen *s, const struct fw89_key *k) {
 }
 
 static void folder_activate(fw89_screen *s, unsigned row) {
-	struct view *v = fw89_screen_ctx(s);
+	struct view *v = fw89_screen_data(s);
 	if (row < v->count && v->rows[row]->dir)
 		push_folder(v->rows[row]);
 }
 
 static void folder_destroy(fw89_screen *s) {
-	struct view *v = fw89_screen_ctx(s);
+	struct view *v = fw89_screen_data(s);
 	g.top = v->below;
 	free(v->rows);
 	free(v);
 }
 
-static const struct fw89_screen_def folder_def = {.id = "folder",
+static const struct fw89_screen_definition folder_def = {.id = "folder",
         .build = folder_build,
         .key = folder_key,
-        .activate = folder_activate,
+        .row_chosen = folder_activate,
         .destroy = folder_destroy};
 
 /* --- Drives --------------------------------------------------------------------------------- */
@@ -504,25 +509,25 @@ static void drives_row(fw89_screen *s, unsigned i, struct fw89_row *r) {
 	r->icon = drives[d].icon;
 	r->label = fw89_tr(drives[d].name);
 	if (!mounted(d)) {
-		r->sub = fw89_tr("files.not_inserted");
-		r->flags = FW89_ROW_DIM;
+		r->second_line = fw89_tr("files.not_inserted");
+		r->dimmed = true;
 	} else if (fw89_fs_space(drives[d].root, &avail, &total, NULL) && total) {
 		fw89_format_size(used, sizeof(used), total - avail);
 		fw89_format_size(all, sizeof(all), total);
 		snprintf(sub, sizeof(sub), "%s / %s", used, all);
-		r->sub = sub;
-		r->usage = (int16_t)((total - avail) * 1000 / total);
+		r->second_line = sub;
+		r->usage_per_mille = (int16_t)((total - avail) * 1000 / total);
 	}
 }
 
 static void drives_build(fw89_screen *s) {
 	g.nshown = 0;
 	for (int d = 0; d < DRIVES; d++)
-		if (d == CARD ? fw89_has_card_slot() : drives[d].root && mounted(d))
+		if (d == CARD ? fw89_device_has_card_slot() : drives[d].root && mounted(d))
 			g.shown[g.nshown++] = d;
-	fw89_title(s, fw89_tr("disk_usage.name"));
-	fw89_list(s, g.nshown, FW89_ROW_DOUBLE, drives_row, fw89_list_focus(s));
-	fw89_softkeys(s, NULL, FW89_ICON_CHECK, fw89_tr("ui.back"));
+	fw89_screen_set_title(s, fw89_tr("disk_usage.name"));
+	fw89_screen_set_list(s, g.nshown, FW89_ROW_DOUBLE, drives_row, fw89_list_focused_row(s));
+	fw89_screen_set_softkeys(s, NULL, FW89_ICON_CHECK, fw89_tr("ui.back"));
 }
 
 static void drives_activate(fw89_screen *s, unsigned row) {
@@ -532,17 +537,17 @@ static void drives_activate(fw89_screen *s, unsigned row) {
 	if (mounted(g.shown[row]))
 		scan(g.shown[row]);
 	else
-		fw89_toast(fw89_tr("files.insert_card"), FW89_ICON_SIM_CARD);
+		fw89_toast_show(fw89_tr("files.insert_card"), FW89_ICON_SIM_CARD);
 }
 
-static const struct fw89_screen_def drives_def = {
-        .id = "drives", .build = drives_build, .activate = drives_activate};
+static const struct fw89_screen_definition drives_def = {
+        .id = "drives", .build = drives_build, .row_chosen = drives_activate};
 
 /* --- The app -------------------------------------------------------------------------------- */
 
 static void card_changed(const struct fw89_event *ev, void *ctx) {
 	(void)ctx;
-	bool in = ev->u.card.state == FW89_CARD_MOUNTED;
+	bool in = ev->data.card.state == FW89_CARD_MOUNTED;
 	if (in == g.card)
 		return;
 	g.card = in;
@@ -550,7 +555,7 @@ static void card_changed(const struct fw89_event *ev, void *ctx) {
 		scan_drop();
 		delete_drop();
 		close_tree();
-		fw89_error(fw89_tr("files.err_removed"));
+		fw89_error_show(fw89_tr("files.err_removed"));
 	}
 	fw89_screen_rebuild(g.root);
 }
@@ -562,7 +567,7 @@ static int create(fw89_app *app) {
 	g.root = g.top = fw89_screen_push(app, &drives_def, NULL);
 	if (!g.root)
 		return -ENOMEM;
-	fw89_subscribe(app, FW89_EV_MASK(FW89_EV_CARD), card_changed, NULL);
+	fw89_event_subscribe(app, FW89_EVENT_CARD, card_changed, NULL);
 	return 0;
 }
 
@@ -585,12 +590,12 @@ static void resume(fw89_app *app) {
 	g.sent = NULL;
 	if (!n || !n->parent || lstat(g.path, &st) == 0 || errno != ENOENT)
 		return;
-	if (g.top != g.root && ((struct view *)fw89_screen_ctx(g.top))->at == n)
+	if (g.top != g.root && ((struct view *)fw89_screen_data(g.top))->at == n)
 		fw89_screen_pop(g.top);
 	forget(n);
 }
 
-const struct fw89_app_def fw89_app_disk_usage = {.id = "disk_usage",
+const struct fw89_app_definition fw89_app_disk_usage = {.id = "disk_usage",
         .name = "disk_usage.name",
         .icon = FW89_ICON_FOLDER_OPEN,
         .create = create,

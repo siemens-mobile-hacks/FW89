@@ -1,27 +1,54 @@
 /* SPDX-License-Identifier: MIT */
 #pragma once
+
 #include <stdbool.h>
+#include <stddef.h>
 #include <stdint.h>
 
-/* Since 0.36. Call on a worker thread. With dest NULL, visit is called for each
- * relative path (size -1 unknown, -2 directory). Return nonzero to stop.
- * Otherwise extract entry index (zero-based, -1 for all) into a new directory.
- * Index -2 asks visit before each entry, with size -3. Return 1 to include,
- * 0 to skip or a negative error to stop. The usual progress calls follow.
- * A selected directory includes its descendants. visit, if given, then hears how
- * many bytes of an entry are written, from 0 on (-2 directory).
- * Never replaces existing files. On failure completed entries may remain; without
- * one, and when cancelled, the new directory goes again.
- * cancel is optional. Returns zero, visit's error, or a negative errno, -ENOTSUP
- * for an entry with a password. */
-typedef int (*fw89_archive_visit)(void *ctx, const char *name, int64_t size);
-typedef bool (*fw89_archive_cancel)(void *ctx);
-int fw89_archive_read(const char *path, const char *dest, int index, fw89_archive_visit visit,
-        fw89_archive_cancel cancel, void *ctx);
+#ifdef __cplusplus
+extern "C" {
+#endif
 
-/* Create path.zip from one file or directory tree. Fails if path.zip exists. Several entries of
- * one directory go into the archive that the first line of path names, the directory (with its
- * "/") on the second line and an entry on each one after it (SDK 0.93).
- * A second line of @0 through @9 selects compression and absolute source
- * paths on the following lines, stored under their base names. */
-int fw89_archive_zip(const char *path, fw89_archive_cancel cancel, void *ctx);
+#define FW89_STRUCT_V_ARCHIVE_ENTRY 1
+struct fw89_archive_entry {
+	const char *path; /* inside the archive */
+	uint64_t size;    /* bytes */
+	bool size_known;
+	bool is_folder;
+};
+/* 0 to go on, a negative errno to stop with it. */
+typedef int (*fw89_archive_entry_callback)(const struct fw89_archive_entry *entry, void *context);
+/* true to stop. */
+typedef bool (*fw89_archive_cancel_callback)(void *context);
+#define FW89_STRUCT_V_ARCHIVE_EXTRACT_OPTIONS 1
+struct fw89_archive_extract_options {
+	/* Which entries; a folder brings all that is in it. NULL: every entry. */
+	bool (*wanted)(const struct fw89_archive_entry *entry, void *context);
+	/* How much of an entry is written. NULL: not told. */
+	void (*progress)(const struct fw89_archive_entry *entry, uint64_t bytes_written, void *context);
+	fw89_archive_cancel_callback canceled; /* NULL: can't be canceled */
+	void *context;
+};
+
+/* Worker only. Adds count sources at compression level 0–9. Refuses an existing destination. Remove
+ * partial output on error or cancellation. */
+int fw89_archive_create_zip(const char *zip_path, const char *const *sources, unsigned count,
+        unsigned compression_level, fw89_archive_cancel_callback canceled, void *context);
+
+/* Worker only. Creates a fresh folder. Rejects absolute paths, parent traversal and links escaping
+ * it. A canceled extraction returns -ECANCELED and may leave partial output. */
+int fw89_archive_extract(const char *archive_path, const char *new_folder,
+        const struct fw89_archive_extract_options *options);
+
+/* Decodes raw DEFLATE. Returns bytes written, -ENOSPC for insufficient capacity or -EINVAL for
+ * invalid input. Buffers must not overlap. */
+int fw89_archive_inflate(const void *input, size_t input_size, void *output, size_t capacity);
+
+/* Worker only. Calls entry synchronously for each item. Entry and path expire on return. Propagates
+ * callback errors and -ECANCELED. */
+int fw89_archive_list(const char *archive_path, fw89_archive_entry_callback entry,
+        fw89_archive_cancel_callback canceled, void *context);
+
+#ifdef __cplusplus
+}
+#endif

@@ -6,6 +6,7 @@
  * (mediad/msg.h). The index is opened again when mediad announces a new library
  * (sdk_media_library_changed, from the UI's bus handler).
  */
+#include <fw89/system/media.h>
 #include <errno.h>
 #include <stdio.h>
 #include <string.h>
@@ -110,14 +111,14 @@ static int item_call(uint16_t type, uint32_t id, uint8_t flag) {
 	return sdk_media_call(type, &m, NULL);
 }
 
-int fw89_media_status(struct fw89_media_status *out) {
+int fw89_media_get_library_status(struct fw89_media_library_status *out) {
 	struct mediad_msg r;
 	memset(out, 0, sizeof(*out));
 	int err = sdk_media_call(MEDIAD_REQ_STATUS, NULL, &r);
 	if (err)
 		return err;
-	out->generation = r.u.status.generation;
-	out->songs = r.u.status.tracks;
+	out->library_version = r.u.status.generation;
+	out->song_count = r.u.status.tracks;
 	out->scanning = r.u.status.scanning;
 	return 0;
 }
@@ -131,22 +132,22 @@ int fw89_media_rescan(void) {
 /* --- Views ---------------------------------------------------------------------------------- */
 
 static bool via_bus(int view) {
-	return view == FW89_MV_QUEUE || view == FW89_MV_PLAYLIST_SONGS || view == FW89_MV_ARTIST_SONGS;
+	return view == FW89_MEDIA_VIEW_QUEUE || view == FW89_MEDIA_VIEW_PLAYLIST_SONGS || view == FW89_MEDIA_VIEW_ARTIST_SONGS;
 }
 
 static uint32_t mediad_view(int view) {
-	return view == FW89_MV_QUEUE            ? MEDIAD_V_QUEUE
-	       : view == FW89_MV_PLAYLIST_SONGS ? MEDIAD_V_PLAYLIST_TRACKS
-	       : view == FW89_MV_ARTIST_SONGS   ? MEDIAD_V_ARTIST_TRACKS
+	return view == FW89_MEDIA_VIEW_QUEUE            ? MEDIAD_V_QUEUE
+	       : view == FW89_MEDIA_VIEW_PLAYLIST_SONGS ? MEDIAD_V_PLAYLIST_TRACKS
+	       : view == FW89_MEDIA_VIEW_ARTIST_SONGS   ? MEDIAD_V_ARTIST_TRACKS
 	                                        : (uint32_t)view;
 }
 
 static bool top_level(int view) {
-	return view <= FW89_MV_PLAYLISTS || view == FW89_MV_QUEUE;
+	return view <= FW89_MEDIA_VIEW_PLAYLISTS || view == FW89_MEDIA_VIEW_QUEUE;
 }
 
-uint32_t fw89_media_count(int view, uint32_t parent) {
-	if (view < 0 || view >= FW89_MV_COUNT)
+uint32_t fw89_media_view_count(enum fw89_media_view view, uint32_t parent) {
+	if ((unsigned)view >= FW89_MEDIA_VIEW_COUNT)
 		return 0;
 	if (top_level(view))
 		parent = MDX_NONE;
@@ -160,8 +161,8 @@ uint32_t fw89_media_count(int view, uint32_t parent) {
 	return open_index() ? mdx_view_count(&idx, (enum mdx_view)view, parent) : 0;
 }
 
-uint32_t fw89_media_ids(int view, uint32_t parent, uint32_t offset, uint32_t *ids, uint32_t n) {
-	if (view < 0 || view >= FW89_MV_COUNT)
+uint32_t fw89_media_view_get_ids(enum fw89_media_view view, uint32_t parent, uint32_t offset, uint32_t *ids, uint32_t n) {
+	if ((unsigned)view >= FW89_MEDIA_VIEW_COUNT)
 		return 0;
 	if (top_level(view))
 		parent = MDX_NONE;
@@ -184,15 +185,15 @@ uint32_t fw89_media_ids(int view, uint32_t parent, uint32_t offset, uint32_t *id
 }
 
 uint32_t fw89_media_find(int view, uint32_t parent, uint32_t id) {
-	if (view < 0 || view >= FW89_MV_COUNT)
+	if ((unsigned)view >= FW89_MEDIA_VIEW_COUNT)
 		return FW89_MEDIA_NONE;
 	if (top_level(view))
 		parent = MDX_NONE;
 	if (!via_bus(view))
 		return open_index() ? mdx_view_find(&idx, (enum mdx_view)view, parent, id) : MDX_NONE;
-	uint32_t total = fw89_media_count(view, parent), page[MEDIAD_PAGE_MAX];
+	uint32_t total = fw89_media_view_count(view, parent), page[MEDIAD_PAGE_MAX];
 	for (uint32_t off = 0; off < total;) {
-		uint32_t n = fw89_media_ids(view, parent, off, page, MEDIAD_PAGE_MAX);
+		uint32_t n = fw89_media_view_get_ids(view, parent, off, page, MEDIAD_PAGE_MAX);
 		if (!n)
 			break;
 		for (uint32_t i = 0; i < n; i++)
@@ -225,32 +226,32 @@ static void name_of(enum mdx_table t, uint32_t id, char *buf, size_t cap) {
 
 /* A file of the folder that is the queue: the library's entry if it has one, else what mediad
  * knows of it. */
-static int file_song(uint32_t id, struct fw89_song *out) {
+static int file_song(uint32_t id, struct fw89_media_song *out) {
 	static struct mediad_song s; /* off the UI thread's stack */
 	static char path[MDX_PATH_MAX];
 	if (!mediad_file_song(id, &s) || mediad_file_path(id, path, sizeof(path)) < 0)
 		return -ENOENT;
-	uint32_t track = fw89_media_song_at(path);
-	if (track != FW89_MEDIA_NONE && fw89_media_song(track, out) == 0) {
+	uint32_t track = fw89_media_find_song_by_path(path);
+	if (track != FW89_MEDIA_NONE && fw89_media_get_song(track, out) == 0) {
 		out->id = id;
 		return 0;
 	}
 	memset(out, 0, sizeof(*out));
 	out->id = id;
 	out->artist_id = out->album_id = out->genre_id = out->folder_id = FW89_MEDIA_NONE;
-	out->cover = s.cover;
+	out->cover_id = s.cover;
 	out->duration_ms = s.duration_ms;
-	out->size = s.size;
+	out->file_size = s.size;
 	out->year = s.year;
-	out->track_no = s.track_no;
+	out->track_number = s.track_no;
 	out->bitrate_kbps = s.bitrate_kbps;
-	out->disc_no = s.disc_no;
+	out->disc_number = s.disc_no;
 	out->format = s.format;
-	out->cover_source = !s.cover                            ? FW89_COVER_NONE
-	                    : (s.flags & MDX_TF_COVER_EMBEDDED) ? FW89_COVER_EMBEDDED
-	                                                        : FW89_COVER_FOLDER;
-	out->title_from_name = s.flags & MDX_TF_TITLE_FROM_NAME;
-	out->damaged = s.flags & MDX_TF_DAMAGED;
+	out->cover_source = !s.cover                            ? FW89_MEDIA_COVER_NONE
+	                    : (s.flags & MDX_TF_COVER_EMBEDDED) ? FW89_MEDIA_COVER_EMBEDDED
+	                                                        : FW89_MEDIA_COVER_FOLDER;
+	out->title_from_file_name = s.flags & MDX_TF_TITLE_FROM_NAME;
+	out->damaged_tags = s.flags & MDX_TF_DAMAGED;
 	out->tag_types = s.tag_types;
 	tx_utf8_copy(out->title, sizeof(out->title), s.title);
 	tx_utf8_copy(out->artist, sizeof(out->artist), s.artist);
@@ -261,7 +262,7 @@ static int file_song(uint32_t id, struct fw89_song *out) {
 	return 0;
 }
 
-int fw89_media_song(uint32_t id, struct fw89_song *out) {
+int fw89_media_get_song(uint32_t id, struct fw89_media_song *out) {
 	struct mdx_track t;
 	if (mediad_is_file(id))
 		return file_song(id, out);
@@ -275,19 +276,19 @@ int fw89_media_song(uint32_t id, struct fw89_song *out) {
 	out->album_id = t.album;
 	out->genre_id = t.genre;
 	out->folder_id = t.folder;
-	out->cover = t.cover;
+	out->cover_id = t.cover;
 	out->duration_ms = t.duration_ms;
-	out->size = t.size;
+	out->file_size = t.size;
 	out->year = t.year;
-	out->track_no = t.track_no;
+	out->track_number = t.track_no;
 	out->bitrate_kbps = t.bitrate_kbps;
-	out->disc_no = t.disc_no;
+	out->disc_number = t.disc_no;
 	out->format = t.format;
-	out->cover_source = !t.cover                            ? FW89_COVER_NONE
-	                    : (t.flags & MDX_TF_COVER_EMBEDDED) ? FW89_COVER_EMBEDDED
-	                                                        : FW89_COVER_FOLDER;
-	out->title_from_name = t.flags & MDX_TF_TITLE_FROM_NAME;
-	out->damaged = t.flags & MDX_TF_DAMAGED;
+	out->cover_source = !t.cover                            ? FW89_MEDIA_COVER_NONE
+	                    : (t.flags & MDX_TF_COVER_EMBEDDED) ? FW89_MEDIA_COVER_EMBEDDED
+	                                                        : FW89_MEDIA_COVER_FOLDER;
+	out->title_from_file_name = t.flags & MDX_TF_TITLE_FROM_NAME;
+	out->damaged_tags = t.flags & MDX_TF_DAMAGED;
 	out->tag_types = t.tag_types;
 	str(t.title, out->title, sizeof(out->title));
 	name_of(MDX_T_ARTISTS, t.artist, out->artist, sizeof(out->artist));
@@ -298,43 +299,43 @@ int fw89_media_song(uint32_t id, struct fw89_song *out) {
 	return 0;
 }
 
-int fw89_media_group(int view, uint32_t id, struct fw89_media_group *out) {
+int fw89_media_get_group(enum fw89_media_view view, uint32_t id, struct fw89_media_group *out) {
 	memset(out, 0, sizeof(*out));
 	if (!open_index())
 		return -ENOSYS;
 	out->id = id;
 	switch (view) {
-		case FW89_MV_ARTISTS: {
+		case FW89_MEDIA_VIEW_ARTISTS: {
 			struct mdx_artist a;
 			if (mdx_artist(&idx, id, &a) != MDX_OK)
 				return -ENOENT;
 			str(a.name, out->name, sizeof(out->name));
-			out->songs = a.tracks;
-			out->albums = a.count;
+			out->song_count = a.tracks;
+			out->album_count = a.count;
 			return 0;
 		}
-		case FW89_MV_ALBUMS: {
+		case FW89_MEDIA_VIEW_ALBUMS: {
 			struct mdx_album a;
 			if (mdx_album(&idx, id, &a) != MDX_OK)
 				return -ENOENT;
 			str(a.name, out->name, sizeof(out->name));
-			name_of(MDX_T_ARTISTS, a.artist, out->sub, sizeof(out->sub));
-			out->songs = a.count;
+			name_of(MDX_T_ARTISTS, a.artist, out->subtitle, sizeof(out->subtitle));
+			out->song_count = a.count;
 			out->artist_id = a.artist;
-			out->cover = a.cover;
+			out->cover_id = a.cover;
 			out->duration_ms = a.duration_ms;
 			out->year = a.year;
 			return 0;
 		}
-		case FW89_MV_GENRES: {
+		case FW89_MEDIA_VIEW_GENRES: {
 			struct mdx_genre g;
 			if (mdx_genre(&idx, id, &g) != MDX_OK)
 				return -ENOENT;
 			str(g.name, out->name, sizeof(out->name));
-			out->songs = g.count;
+			out->song_count = g.count;
 			return 0;
 		}
-		case FW89_MV_FOLDERS: {
+		case FW89_MEDIA_VIEW_FOLDERS: {
 			struct mdx_folder f;
 			if (mdx_folder(&idx, id, &f) != MDX_OK)
 				return -ENOENT;
@@ -342,17 +343,17 @@ int fw89_media_group(int view, uint32_t id, struct fw89_media_group *out) {
 			str(f.path, path, sizeof(path));
 			const char *slash = strrchr(path, '/');
 			tx_utf8_copy(out->name, sizeof(out->name), slash ? slash + 1 : path);
-			tx_utf8_copy(out->sub, sizeof(out->sub), path);
-			out->songs = f.count;
+			tx_utf8_copy(out->subtitle, sizeof(out->subtitle), path);
+			out->song_count = f.count;
 			return 0;
 		}
-		case FW89_MV_PLAYLISTS: {
+		case FW89_MEDIA_VIEW_PLAYLISTS: {
 			struct mdx_playlist p;
 			if (mdx_playlist(&idx, id, &p) != MDX_OK)
 				return -ENOENT;
 			str(p.name, out->name, sizeof(out->name));
-			str(p.path, out->sub, sizeof(out->sub));
-			out->songs = fw89_media_count(FW89_MV_PLAYLIST_SONGS, id);
+			str(p.path, out->subtitle, sizeof(out->subtitle));
+			out->song_count = fw89_media_view_count(FW89_MEDIA_VIEW_PLAYLIST_SONGS, id);
 			return 0;
 		}
 		default:
@@ -360,32 +361,32 @@ int fw89_media_group(int view, uint32_t id, struct fw89_media_group *out) {
 	}
 }
 
-int fw89_media_path(uint32_t id, char *buf, size_t len) {
+int fw89_media_get_song_path(uint32_t id, char *buf, size_t len) {
 	if (mediad_is_file(id)) {
 		int got = mediad_file_path(id, buf, len);
-		return got < 0 ? -ENOENT : got;
+		return got < 0 ? -ENOENT : (size_t)got >= len ? -ENOSPC : 0;
 	}
 	if (!open_index())
 		return -ENOSYS;
 	int n = mdx_track_path(&idx, id, buf, len);
-	return n < 0 ? -ENOENT : n;
+	return n < 0 ? -ENOENT : (size_t)n >= len ? -ENOSPC : 0;
 }
 
-uint32_t fw89_media_song_at(const char *path) {
+uint32_t fw89_media_find_song_by_path(const char *path) {
 	uint32_t id;
 	if (!open_index() || mdx_find_path(&idx, path, &id) != MDX_OK)
 		return FW89_MEDIA_NONE;
 	return id;
 }
 
-const char *fw89_media_format_name(int format) {
+const char *fw89_media_format_name(enum fw89_media_format format) {
 	static const char *const names[] = {"", "MP3", "AAC", "M4A", "MP4", "FLAC", "Vorbis", "WAV",
 	        "AMR", "AMR-WB", "MIDI", "SRT", "iMelody"};
-	return format >= 0 && (size_t)format < sizeof(names) / sizeof(names[0]) ? names[format] : "";
+	return (size_t)format < sizeof(names) / sizeof(names[0]) ? names[format] : "";
 }
 
-int fw89_media_cover(uint32_t cover, int size, uint16_t *px, size_t cap_px) {
-	unsigned want = size == FW89_SIZE_COVER_THUMB    ? MDT_THUMB
+int fw89_media_get_cover(uint32_t cover, enum fw89_size size, uint16_t *px, size_t cap_px) {
+	unsigned want = size == FW89_SIZE_COVER_THUMBNAIL    ? MDT_THUMB
 	                : size == FW89_SIZE_COVER_WIDGET ? MDT_WIDGET
 	                                                 : MDT_PLAYER;
 	if (!cover)
@@ -408,30 +409,30 @@ int fw89_media_cover(uint32_t cover, int size, uint16_t *px, size_t cap_px) {
 
 /* --- Queue ---------------------------------------------------------------------------------- */
 
-int fw89_media_now(struct fw89_now *out) {
+int fw89_media_query_now_playing(struct fw89_media_now_playing *out) {
 	struct mediad_msg r;
 	memset(out, 0, sizeof(*out));
-	out->song = out->pos = FW89_MEDIA_NONE;
+	out->song_id = out->queue_position = FW89_MEDIA_NONE;
 	int err = sdk_media_call(MEDIAD_REQ_NOW, NULL, &r);
 	if (err)
 		return err;
-	out->song = r.u.now.track;
-	out->pos = r.u.now.pos;
-	out->len = r.u.now.len;
+	out->song_id = r.u.now.track;
+	out->queue_position = r.u.now.pos;
+	out->queue_length = r.u.now.len;
 	out->position_ms = r.u.now.position_ms;
-	out->generation = r.u.now.generation;
+	out->library_version = r.u.now.generation;
 	out->state = r.u.now.state;
 	out->shuffle = r.u.now.shuffle;
 	out->repeat = r.u.now.repeat;
 	return 0;
 }
 
-int fw89_media_play(int view, uint32_t parent, uint32_t index) {
+int fw89_media_play_view(enum fw89_media_view view, uint32_t parent, uint32_t index) {
 	struct mediad_msg m;
-	if (view < 0 || view >= FW89_MV_COUNT)
+	if ((unsigned)view >= FW89_MEDIA_VIEW_COUNT)
 		return -EINVAL;
-	if (view == FW89_MV_QUEUE)
-		return fw89_media_jump(index);
+	if (view == FW89_MEDIA_VIEW_QUEUE)
+		return fw89_media_queue_play(index);
 	memset(&m, 0, sizeof(m));
 	m.u.query.view = mediad_view(view);
 	m.u.query.parent = top_level(view) ? MDX_NONE : parent;
@@ -461,51 +462,57 @@ int fw89_media_play_file(const char *path) {
 	return err;
 }
 
-int fw89_media_play_pause(void) {
+int fw89_media_toggle_playback(void) {
 	struct fw89_playback p;
-	if (fw89_audio_state(&p) == 0) {
-		struct fw89_now now;
+	if (fw89_audio_query_playback(&p) == 0) {
+		struct fw89_media_now_playing now;
 		uint8_t state = p.state;
-		if (state != FW89_PLAY_STOPPED && fw89_media_now(&now) == 0)
+		if (state != FW89_PLAYBACK_STOPPED && fw89_media_query_now_playing(&now) == 0)
 			state = sdk_audio_player_state(&p, now.state);
-		if (state == FW89_PLAY_PLAYING)
+		if (state == FW89_PLAYBACK_PLAYING)
 			return fw89_audio_pause();
-		if (state == FW89_PLAY_PAUSED) {
-			int busy = fw89_audio_play();
+		if (state == FW89_PLAYBACK_PAUSED) {
+			int busy = fw89_audio_resume();
 			return busy == -EBUSY ? -EAGAIN : busy;
 		}
 	}
 	int err = sdk_media_call(MEDIAD_REQ_PLAY, NULL, NULL);
 	if (err == -ERANGE)
-		err = fw89_media_play(FW89_MV_SONGS, FW89_MEDIA_NONE, 0);
+		err = fw89_media_play_view(FW89_MEDIA_VIEW_SONGS, FW89_MEDIA_NONE, 0);
 	return err;
 }
 
-int fw89_media_next(void) {
+int fw89_media_skip_to_next_song(void) {
 	LAG_START(LAG_NEXT);
 	int err = sdk_media_call(MEDIAD_REQ_NEXT, NULL, NULL);
 	LAG_MARK(LAG_REPLY);
 	return err;
 }
 
-int fw89_media_prev(void) {
+int fw89_media_skip_to_previous_song(void) {
 	LAG_START(LAG_PREV);
 	int err = sdk_media_call(MEDIAD_REQ_PREV, NULL, NULL);
 	LAG_MARK(LAG_REPLY);
 	return err;
 }
 
-int fw89_media_jump(uint32_t pos) {
+int fw89_media_queue_play(uint32_t pos) {
 	return item_call(MEDIAD_REQ_QUEUE_JUMP, pos, 0);
 }
 
-int fw89_media_enqueue(uint32_t song, bool next) {
+int fw89_media_queue_add_song(uint32_t song, enum fw89_media_queue_place place) {
+	bool next = place == FW89_MEDIA_QUEUE_PLAY_NEXT;
+	if (!next && place != FW89_MEDIA_QUEUE_AT_END)
+		return -EINVAL;
 	return item_call(MEDIAD_REQ_QUEUE_ADD, song, next);
 }
 
-int fw89_media_enqueue_view(int view, uint32_t parent, bool next) {
+int fw89_media_queue_add_view(enum fw89_media_view view, uint32_t parent, enum fw89_media_queue_place place) {
+	bool next = place == FW89_MEDIA_QUEUE_PLAY_NEXT;
+	if (!next && place != FW89_MEDIA_QUEUE_AT_END)
+		return -EINVAL;
 	struct mediad_msg m;
-	if (view < 0 || view >= FW89_MV_COUNT || view == FW89_MV_QUEUE)
+	if ((unsigned)view >= FW89_MEDIA_VIEW_COUNT || view == FW89_MEDIA_VIEW_QUEUE)
 		return -EINVAL;
 	memset(&m, 0, sizeof(m));
 	m.u.query.view = mediad_view(view);
@@ -514,11 +521,11 @@ int fw89_media_enqueue_view(int view, uint32_t parent, bool next) {
 	return sdk_media_call(MEDIAD_REQ_QUEUE_ADD_VIEW, &m, NULL);
 }
 
-int fw89_media_dequeue(uint32_t pos) {
+int fw89_media_queue_remove(uint32_t pos) {
 	return item_call(MEDIAD_REQ_QUEUE_REMOVE, pos, 0);
 }
 
-int fw89_media_clear(void) {
+int fw89_media_queue_clear(void) {
 	return sdk_media_call(MEDIAD_REQ_QUEUE_CLEAR, NULL, NULL);
 }
 
@@ -526,8 +533,8 @@ int fw89_media_set_shuffle(bool on) {
 	return item_call(MEDIAD_REQ_SHUFFLE, 0, on);
 }
 
-int fw89_media_set_repeat(int repeat) {
-	if (repeat < FW89_REPEAT_OFF || repeat > FW89_REPEAT_ALL)
+int fw89_media_set_repeat(enum fw89_media_repeat repeat) {
+	if ((unsigned)repeat > FW89_MEDIA_REPEAT_ALL)
 		return -EINVAL;
 	return item_call(MEDIAD_REQ_REPEAT, 0, (uint8_t)repeat);
 }
