@@ -116,15 +116,21 @@ void files_prefs_load(struct files *f) {
 }
 void files_prefs_save(struct files *f) {
 	char path[128];
-	if (!f->prefs.restore)
-		for (unsigned i = 0; i < 2; i++) {
-			memset(f->prefs.panels[i].path, 0, sizeof(f->prefs.panels[i].path));
-			memset(f->prefs.panels[i].name, 0, sizeof(f->prefs.panels[i].name));
-		}
-	if (stamp(&f->prefs) == f->prefs_stamp)
+	struct files_prefs *p = malloc(sizeof(*p));
+	if (!p)
 		return;
-	if (f->prefs.version == VERSION && !fw89_fs_app_path("files", "prefs", path, sizeof(path)))
-		fw89_fs_replace(path, &f->prefs, sizeof(f->prefs));
+	*p = f->prefs;
+	if (!p->restore)
+		for (unsigned i = 0; i < 2; i++) {
+			memset(p->panels[i].path, 0, sizeof(p->panels[i].path));
+			memset(p->panels[i].name, 0, sizeof(p->panels[i].name));
+		}
+	uint32_t now = stamp(p);
+	if (now != f->prefs_stamp && p->version == VERSION &&
+	        !fw89_fs_app_path("files", "prefs", path, sizeof(path)) &&
+	        !fw89_fs_replace(path, p, sizeof(*p)))
+		f->prefs_stamp = now;
+	free(p);
 }
 
 static const char *next_char(const char *s) {

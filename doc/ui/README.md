@@ -966,6 +966,8 @@ Extra includes Invert marks, Create ZIP and both drive commands in all views.
 Use Extra to copy the full path,
 refresh the folder or save the current folder as a favorite. In Settings, turn on Open last folders to remember
 each panel’s folder when you exit Files. Leave it off to start at the drive list.
+Favorites, views, filters and those folders are saved when Files leaves the front, also when the
+phone switches off with it in front.
 Cache always appears when the phone has a mounted cache drive. Switching drives recalls
 the last visited folder and focus in each panel during the session. Marks and queued transfers last only for the session. Settings can keep the
 display lit during transfers.

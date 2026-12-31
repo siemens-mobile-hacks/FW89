@@ -86,6 +86,10 @@ def one_start(a, name, flash, walk, damaged):
             failures.append('the boot screen stayed up, or "Battery low" came up')
         if not failures:
             uidemo.walk(phone, a, ROOT / 'build/run' / name, failures, walk)
+            if walk.stem == 'files-panels' and not failures and not uidemo.emu_ok(
+                    'serial', name, '--send', 'fw89 fs ls /data/fw89var/apps\\r',
+                    '--expect', r'fs: ls files\.prefs \d+', '--timeout', 30):
+                failures.append("Files didn't save its settings when it left the front")
     finally:
         uidemo.emu_ok('stop', name)
     return failures
