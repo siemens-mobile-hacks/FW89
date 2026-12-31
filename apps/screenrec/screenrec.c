@@ -40,7 +40,7 @@ static const char *const values[][4] = {[FORMAT] = {"MP4", "AVI"},
         [QUALITY] = {"screenrec.low", "screenrec.normal", "screenrec.high"},
         [SIZE] = {"screenrec.original", "screenrec.half"},
         [AUDIO] = {"screenrec.off", "screenrec.mic", "screenrec.internal", "screenrec.both"},
-        [DELAY] = {"screenrec.off", "3 s", "5 s", "10 s"},
+        [DELAY] = {"screenrec.off", "screenrec.sec3", "screenrec.sec5", "screenrec.sec10"},
         [KEYS] = {"screenrec.off", "screenrec.on"},
         [INDICATOR] = {"screenrec.dot", "screenrec.timer", "screenrec.hidden"},
         [STORAGE] = {"screenrec.auto", "screenrec.phone", "screenrec.card"}};
@@ -64,14 +64,16 @@ static struct {
 	uint64_t free;
 	struct clip *items;
 	unsigned n;
+	unsigned focus; /* the clip to focus at the next build, from 1 */
 } g;
 static unsigned pref(unsigned id) {
 	return (unsigned)(g.prefs ? fw89_settings_get_int(g.prefs, id) : options[id - 1].def);
 }
 static const char *value(unsigned id, unsigned index) {
 	const char *v = values[id][index];
-	return id == FORMAT || (id == DELAY && index) ? v : fw89_tr(v);
+	return id == FORMAT ? v : fw89_tr(v);
 }
+static void clips_again(void);
 static uint64_t available(void) {
 	uint64_t n, total;
 	return fw89_fs_space(g.card ? FW89_DIR_CARD : FW89_DIR_DATA, &n, &total, NULL) ? n : 0;
@@ -82,6 +84,16 @@ static void refresh(void) {
 	        g.app, g.tick ? fw89_tr(g.paused ? "recorder.paused" : "recorder.recording") : NULL);
 	if (g.main)
 		fw89_screen_rebuild(g.main);
+}
+static void not_started(int err) {
+	fw89_error(fw89_tr(err == -ENOSPC     ? "recorder.no_space"
+	                   : err == -EBUSY    ? "recorder.busy"
+	                   : err == -EALREADY ? "screenrec.camera"
+	                   : err == -ENOENT   ? "screenrec.no_card"
+	                   : err == -EINTR    ? "screenrec.battery"
+	                   : err == -ENODEV   ? "screenrec.sound_error"
+	                   : err == -ENOMEM   ? "ui.no_memory"
+	                                      : "screenrec.failed"));
 }
 static void finish(int err, bool closing) {
 	if (!closing)
@@ -114,25 +126,35 @@ static void finish(int err, bool closing) {
 				fw89_toast(fw89_tr("screenrec.saved"), FW89_ICON_CHECK);
 		}
 	} else if (err && !closing) {
-		fw89_error(fw89_tr(err == -ENOSPC   ? "recorder.no_space"
-		                   : err == -EBUSY  ? "recorder.busy"
-		                   : err == -ENODEV ? "screenrec.sound_error"
-		                   : err == -ENOMEM ? "ui.no_memory"
-		                                    : "screenrec.failed"));
+		not_started(err);
 	}
 	g.paused = false;
-	if (!closing)
+	if (!closing) {
+		clips_again();
+		if (g.clips)
+			fw89_screen_rebuild(g.clips);
 		refresh();
+	}
 }
-static int begin(void) {
+static bool flat(const struct fw89_status *st) {
+	return !st->charging && st->battery <= 10;
+}
+/* Chooses the drive; what keeps a recording from starting there. */
+static int check(void) {
 	struct fw89_status st;
 	fw89_status_get(&st);
+	if (flat(&st))
+		return -EINTR;
 	g.card = pref(STORAGE) == 2 || (!pref(STORAGE) && st.card == FW89_CARD_MOUNTED);
 	if (g.card && st.card != FW89_CARD_MOUNTED)
 		return -ENOENT;
 	g.free = available();
-	if (g.free < RESERVE)
-		return -ENOSPC;
+	return g.free < RESERVE ? -ENOSPC : 0;
+}
+static int begin(void) {
+	int bad = check();
+	if (bad)
+		return bad;
 	const char *videos = g.card ? FW89_DIR_CARD "/Videos" : FW89_DIR_DATA "/Videos";
 	const char *folder = g.card ? FW89_DIR_CARD CLIP_DIR : FW89_DIR_DATA CLIP_DIR;
 	if ((mkdir(videos, 0777) && errno != EEXIST) || (mkdir(folder, 0777) && errno != EEXIST))
@@ -170,7 +192,7 @@ static void tick(void *ctx) {
 	(void)ctx;
 	struct fw89_status st;
 	fw89_status_get(&st);
-	if (!st.charging && st.battery <= 10) {
+	if (flat(&st)) {
 		finish(-EINTR, false);
 		return;
 	}
@@ -217,6 +239,11 @@ static void start(bool quick) {
 		fw89_error(fw89_tr("recorder.busy"));
 		return;
 	}
+	int err = check();
+	if (err) {
+		not_started(err);
+		return;
+	}
 	g.second = 0;
 	g.due = fw89_ms() + (quick ? 0 : delays[pref(DELAY)] * 1000);
 	g.tick = fw89_timer_start(g.app, 70, true, tick, NULL);
@@ -243,7 +270,7 @@ static void on_event(const struct fw89_event *ev, void *ctx) {
 		return;
 	if (ev->type == FW89_EV_CALL) {
 		if (ev->u.call.state != FW89_CALL_NONE && ev->u.call.state != FW89_CALL_ENDED)
-			finish(-EINTR, false);
+			finish(g.fd < 0 ? -EBUSY : -EINTR, false);
 	} else if (g.fd >= 0 && g.card && ev->u.card.state != FW89_CARD_MOUNTED)
 		finish(-ENODEV, false);
 }
@@ -300,12 +327,16 @@ static void clip_row(fw89_screen *s, unsigned i, struct fw89_row *r) {
 }
 static void clips_build(fw89_screen *s) {
 	fw89_title(s, fw89_tr("screenrec.clips"));
-	if (g.n)
-		fw89_list(s, g.n, FW89_ROW_DOUBLE, clip_row, fw89_list_focus(s));
-	else
+	if (g.n) {
+		fw89_list(s, g.n, FW89_ROW_DOUBLE, clip_row, 0);
+		if (g.focus)
+			fw89_list_follow(s, g.focus - 1);
+	} else {
 		fw89_empty(s, FW89_ICON_FILM_STRIP, fw89_tr("screenrec.empty"), NULL);
+	}
 	fw89_softkeys(s, g.n ? fw89_tr("ui.options") : NULL, g.n ? FW89_ICON_PLAY : FW89_ICON_NONE,
 	        fw89_tr("ui.back"));
+	g.focus = 0;
 }
 static void play(fw89_screen *s, unsigned i) {
 	(void)s;
@@ -324,7 +355,7 @@ static void clip_option(fw89_screen *s, int i) {
 static bool clips_key(fw89_screen *s, const struct fw89_key *k) {
 	if (!g.n || k->role != FW89_ROLE_SOFT_LEFT || k->type != FW89_KEY_PRESS)
 		return false;
-	const char *items[] = {fw89_tr("recorder.play"), fw89_tr("screenrec.manage")};
+	const char *items[] = {fw89_tr("screenrec.play"), fw89_tr("screenrec.manage")};
 	fw89_sheet(s, fw89_tr("ui.options"), items, 2, 0, clip_option);
 	return true;
 }
@@ -338,6 +369,26 @@ static void load(void) {
 	scan(FW89_DIR_DATA CLIP_DIR);
 	if (g.n > 1)
 		qsort(g.items, g.n, sizeof(*g.items), compare);
+}
+/* Reads the open list of recordings again; the focused one keeps the focus. */
+static void clips_again(void) {
+	fw89_screen *s = g.clips;
+	if (!s)
+		return;
+	/* Not built since the last time: the list's own focus is still the old one's. */
+	unsigned at = g.focus ? g.focus - 1 : fw89_list_focus(s);
+	char *path = NULL;
+	if (at < g.n) {
+		path = g.items[at].path;
+		g.items[at].path = NULL;
+	}
+	clear_clips(NULL);
+	g.clips = s;
+	load();
+	for (unsigned i = 0; path && i < g.n; i++)
+		if (!strcmp(g.items[i].path, path))
+			g.focus = i + 1;
+	free(path);
 }
 static void row(fw89_screen *s, unsigned i, struct fw89_row *r) {
 	(void)s;
@@ -421,12 +472,7 @@ static int create(fw89_app *app) {
 }
 static void resume(fw89_app *app) {
 	(void)app;
-	if (g.clips) {
-		fw89_screen *s = g.clips;
-		clear_clips(NULL);
-		g.clips = s;
-		load();
-	}
+	clips_again();
 }
 static void shortcut(fw89_app *app, const char *arg) {
 	(void)app;

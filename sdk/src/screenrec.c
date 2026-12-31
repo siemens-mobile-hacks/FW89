@@ -201,7 +201,7 @@ int fw89_screenrec_start(const struct fw89_screenrec_config *cfg, int fd) {
 	        cfg->width > 320 || cfg->height > 320)
 		return -EINVAL;
 	if (!recording_claim())
-		return -EBUSY;
+		return -EALREADY;
 	session.cfg = *cfg;
 	session.fd = fd;
 	unsigned step = cfg->half ? 2 : 1;

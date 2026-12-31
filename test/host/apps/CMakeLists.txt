@@ -272,7 +272,9 @@ add_executable(test_recorder_app test_recorder_app.c "${FW89_ROOT}/apps/recorder
 target_include_directories(test_recorder_app PRIVATE "${FW89_ROOT}/apps/recorder"
 	"${FW89_ROOT}/services/encode/include")
 target_link_libraries(test_recorder_app PRIVATE fw89_text)
-foreach(t disk_tree recorder_wav disk_usage_app recorder_app)
+# What the screen recorder says and lists (screenrec.c, included).
+add_executable(test_screenrec_app test_screenrec_app.c)
+foreach(t disk_tree recorder_wav disk_usage_app recorder_app screenrec_app)
 	set_target_properties(test_${t} PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
 	target_include_directories(test_${t} PRIVATE "${FW89_ROOT}/sdk/include")
 	target_compile_definitions(test_${t} PRIVATE _POSIX_C_SOURCE=200809L _DEFAULT_SOURCE)
