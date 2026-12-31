@@ -43,7 +43,7 @@ int main(int argc, char **argv) {
 	int fd = open(argv[1], O_CREAT | O_TRUNC | O_WRONLY, 0600);
 	assert(fd >= 0);
 	assert(!fw89_screenrec_start(&cfg, fd));
-	assert(fw89_screenrec_start(&cfg, fd) == -EBUSY);
+	assert(fw89_screenrec_start(&cfg, fd) == -EALREADY);
 	assert(audiod_monitor_mix() == (audio == 3));
 	struct fw89_screenrec_stats stats;
 	uint16_t frame[132 * 176];

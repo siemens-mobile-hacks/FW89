@@ -199,10 +199,11 @@ void fw89_format_size(char *buf, size_t len, uint64_t bytes) {
 void fw89_folder_display(char *buf, size_t len, const char *path) {
 	snprintf(buf, len, "%s", path);
 }
-void fw89_device_info(struct fw89_device *d) {
-	memset(d, 0, sizeof(*d));
-	strcpy(d->model, "EL71");
-	strcpy(d->commit, "0000000");
+const char *fw89_device_model(void) {
+	return "EL71";
+}
+const char *fw89_build_commit(void) {
+	return "0000000";
 }
 int fw89_ui_size(int what) {
 	return what == FW89_SIZE_SCREEN_W ? 240 : 10;

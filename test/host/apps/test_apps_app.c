@@ -132,8 +132,8 @@ const char *fw89_trn(const char *key, long n, char *buf, size_t len) {
 void fw89_folder_display(char *buf, size_t len, const char *path) {
 	snprintf(buf, len, "%s", path);
 }
-void fw89_device_info(struct fw89_device *d) {
-	memset(d, 0, sizeof(*d));
+const char *fw89_device_model(void) {
+	return "";
 }
 int fw89_camera_size(unsigned i, unsigned *w, unsigned *h) {
 	(void)i;
