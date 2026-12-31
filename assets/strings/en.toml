@@ -1239,6 +1239,9 @@ java_running = "It is running and will be closed."
 java_stuck = "{name} doesn't stop. Restart the phone, then uninstall it."
 
 [store]
+updating = "Updating"
+updated = "{name} updated"
+updated_waiting = "{name} updated, waiting for {detail}"
 installed = "{name} installed"
 waiting = "{name} installed; it waits for {detail}"
 package = "The package"
@@ -2548,6 +2551,9 @@ best = "Best"
 small = "Small files"
 
 [market]
+update_direct = "Update directly"
+update_stage = "Download, then update"
+update_ready = "Ready to update"
 available = "Apps"
 installed = "Installed"
 update = "Update"

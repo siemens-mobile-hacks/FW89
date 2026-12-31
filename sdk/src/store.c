@@ -64,6 +64,9 @@
 #include "pkgzip.h"
 #include "sdk_port.h"
 
+/* The same installer and close rules as a fresh install, with update wording. */
+#define JOB_APP_UPDATE (-2)
+
 /* fw89_store_run's job (below): its screen, NULL once the user closed the dialog or its app went. */
 static struct {
 	fw89_screen *s;
@@ -1694,6 +1697,7 @@ void fw89_store_space(uint32_t *free_bytes, uint32_t *total) {
 static struct {
 	pthread_t thread;
 	bool started; /* not yet collected */
+	bool upgrade;
 	atomic_bool ended;
 	int kind, ret;
 	struct fw89_download_buffer ram;
@@ -1709,12 +1713,20 @@ static int g_ran_kind;
 /* --- Install and uninstall --------------------------------------------------------------------- */
 
 /* A line for the user from the store's outcome for NAME. */
-static int outcome(int ret, const char *name, const char *detail, char *why, size_t len) {
+static int outcome(
+        int ret, const char *name, const char *detail, bool upgrade, char *why, size_t len) {
 	const char *key = "store.failed";
 	long n = 0;
 	if (!ret) {
 		const struct appstore_module *m = appstore_find(&g_s, name);
-		key = m && m->state == APPSTORE_WAITING ? "store.waiting" : "store.installed";
+		bool waiting = m && m->state == APPSTORE_WAITING;
+		if (upgrade) {
+			key = waiting ? "store.updated_waiting" : "store.updated";
+			const char *title = m ? module_title(m) : NULL;
+			if (title && *title)
+				name = title;
+		} else
+			key = waiting ? "store.waiting" : "store.installed";
 		detail = m ? m->missing : "";
 	} else if (ret == -ENOSPC) {
 		uint32_t free_bytes, total;
@@ -2092,8 +2104,8 @@ static int source_open(const struct source *src, const char *name, struct zip *z
 	return ret;
 }
 
-static int install_pkg(
-        const char *path, const struct fw89_download_buffer *ram, char *why, size_t len) {
+static int install_pkg(const char *path, const struct fw89_download_buffer *ram, bool upgrade,
+        char *why, size_t len) {
 	struct installing in = {.to = &g_s};
 	stem(path, in.bundle, sizeof(in.bundle));
 	struct source src = {.path = path};
@@ -2124,18 +2136,18 @@ static int install_pkg(
 		if (!appstore_find(&g_s, name) || (last && last->state == APPSTORE_WAITING))
 			name = in.last;
 	}
-	return outcome(ret, name, in.msg, why, len);
+	return outcome(ret, name, in.msg, upgrade, why, len);
 }
 
-static int install(
-        const char *path, const struct fw89_download_buffer *ram, char *why, size_t len) {
+static int install(const char *path, const struct fw89_download_buffer *ram, bool upgrade,
+        char *why, size_t len) {
 	lock();
 	int ret;
 	char name[APPSTORE_NAME_MAX + 1];
 	if (refuse_writes(why, len)) {
 		ret = -EBUSY;
 	} else if (package_path(path)) {
-		ret = install_pkg(path, ram, why, len);
+		ret = install_pkg(path, ram, upgrade, why, len);
 	} else {
 		size_t flen;
 		int err = 0;
@@ -2143,14 +2155,14 @@ static int install(
 		char msg[160] = "";
 		stem(path, name, sizeof(name));
 		if (!elf) {
-			ret = outcome(err ? err : -EIO, name, "", why, len);
+			ret = outcome(err ? err : -EIO, name, "", false, why, len);
 		} else {
 			ret = appstore_install(&g_s, elf, flen, NULL, msg, sizeof(msg));
 			if (!ret)
 				ret = sdk_preference(g_s.installed, false);
 			if (!ret && g_ram && appstore_find(g_ram, g_s.installed))
 				appstore_uninstall(g_ram, g_s.installed, NULL, 0);
-			ret = outcome(ret, ret ? name : g_s.installed, msg, why, len);
+			ret = outcome(ret, ret ? name : g_s.installed, msg, false, why, len);
 			free(elf);
 		}
 	}
@@ -2161,7 +2173,7 @@ static int install(
 }
 
 int fw89_store_install(const char *path, char *why, size_t len) {
-	return install(path, NULL, why, len);
+	return install(path, NULL, false, why, len);
 }
 
 /* ARG names a package ("NAME.pkg89", or a bare NAME that a package has) or else a module. */
@@ -3302,7 +3314,7 @@ static int job_work(char *why, size_t len) {
 		return uninstall(g_job.arg, g_job.kind == FW89_STORE_JOB_UNINSTALL_USERS, why, len);
 	if (g_job.kind == FW89_STORE_JOB_RELINK)
 		return relink_job(why, len);
-	return install(g_job.arg, g_job.ram.data ? &g_job.ram : NULL, why, len);
+	return install(g_job.arg, g_job.ram.data ? &g_job.ram : NULL, g_job.upgrade, why, len);
 }
 
 static void *job_main(void *arg) {
@@ -3332,6 +3344,9 @@ static int job_start(
 		pthread_join(g_job.thread, NULL);
 	g_job.started = false;
 	snprintf(g_keep, sizeof(g_keep), "%s", caller);
+	g_job.upgrade = kind == JOB_APP_UPDATE;
+	if (g_job.upgrade)
+		kind = FW89_STORE_JOB_INSTALL;
 	g_job.kind = kind;
 	g_job.ram = ram ? *ram : (struct fw89_download_buffer){0};
 	g_job.ret = 0;
@@ -3894,6 +3909,7 @@ static int store_run(fw89_screen *s, int kind, const char *arg,
 	fw89_store_job_get(name, sizeof(name), &pct, &step);
 	fw89_progress_show(s, remove ? FW89_ICON_TRASH : FW89_ICON_SQUARES_FOUR,
 	        fw89_tr(kind == FW89_STORE_JOB_UPDATE    ? "market.updates"
+	                : kind == JOB_APP_UPDATE         ? "store.updating"
 	                : kind == FW89_STORE_JOB_INSTALL ? "store.installing"
 	                : kind == FW89_STORE_JOB_RELINK  ? "store.relink_title"
 	                : kind == FW89_STORE_JOB_RUN     ? "store.loading"
@@ -3922,8 +3938,9 @@ int fw89_release_run(fw89_screen *s, struct fw89_release *update,
 #endif
 
 static int install_download(fw89_screen *s, const char *path, const char *title,
-        const struct fw89_download_buffer *ram, void (*done)(fw89_screen *, int, const char *)) {
-	int ret = store_run(s, FW89_STORE_JOB_INSTALL, path, done, ram);
+        const struct fw89_download_buffer *ram, bool upgrade,
+        void (*done)(fw89_screen *, int, const char *)) {
+	int ret = store_run(s, upgrade ? JOB_APP_UPDATE : FW89_STORE_JOB_INSTALL, path, done, ram);
 	if (!ret) {
 		char buf[sizeof(g_run.name)];
 		snprintf(g_run.name, sizeof(g_run.name), "%s",
@@ -3936,22 +3953,22 @@ static int install_download(fw89_screen *s, const char *path, const char *title,
 }
 
 int fw89_store_install_ram(fw89_screen *s, const struct fw89_download_buffer *ram,
-        const char *title, void (*done)(fw89_screen *, int, const char *)) {
+        const char *title, bool upgrade, void (*done)(fw89_screen *, int, const char *)) {
 	if (!ram->data || !ram->size || ram->size > PKG_MAX || ram->size > ram->capacity)
 		return -EINVAL;
 	/* Same fallback bundle name as a temporary file for packages without a manifest. */
-	return install_download(s, STORE_PACKAGE, title, ram, done);
+	return install_download(s, STORE_PACKAGE, title, ram, upgrade, done);
 }
 
-int fw89_store_install_temporary(
-        fw89_screen *s, const char *path, void (*done)(fw89_screen *, int, const char *)) {
+int fw89_store_install_temporary(fw89_screen *s, const char *path, bool upgrade,
+        void (*done)(fw89_screen *, int, const char *)) {
 	char *copy = strdup(path);
 	if (!copy)
 		return -ENOMEM;
 	char title[sizeof(g_run.title)];
 	if (fw89_store_title(path, title, sizeof(title)))
 		snprintf(title, sizeof(title), "%s", fw89_tr("store.package"));
-	int ret = install_download(s, path, title, NULL, done);
+	int ret = install_download(s, path, title, NULL, upgrade, done);
 	if (ret)
 		free(copy);
 	else

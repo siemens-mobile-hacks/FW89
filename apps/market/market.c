@@ -7,7 +7,7 @@
 #include <unistd.h>
 #include <fw89/fw89.h>
 #include <fw89/system/catalog.h>
-#include <fw89/system/gallery.h>
+#include <fw89/system/market_ui.h>
 #include <fw89/picture.h>
 #include <fw89/system/download.h>
 #include <fw89/system/store.h>
@@ -286,6 +286,25 @@ static void receive(struct market *m, char *body, size_t len) {
 	}
 }
 
+static bool upgrade(const struct fw89_store_package *local, const struct catalog_item *remote) {
+	if (!local || !remote || !*local->version)
+		return false;
+	const char *a = local->version, *b = remote->file.version;
+	for (int part = 0; part < 3; part++) {
+		char *end_a, *end_b;
+		unsigned long have = strtoul(a, &end_a, 10), offered = strtoul(b, &end_b, 10);
+		if (have != offered)
+			return have < offered;
+		a = end_a + (*end_a == '.');
+		b = end_b + (*end_b == '.');
+	}
+	return false;
+}
+
+static bool app_update(const struct market *m) {
+	return m->channel < 0 && !m->bundle && upgrade(m->local, m->item);
+}
+
 static void installed(fw89_screen *s, int ret, const char *why) {
 	if (ret) {
 		fw89_error(why);
@@ -312,9 +331,10 @@ static void confirm(fw89_screen *s, bool yes) {
 		handed_off = !ret;
 	} else if (yes && m->ram.data) {
 		struct catalog_file *f = m->bundle ? &m->item->bundle : &m->item->file;
-		handed_off = !fw89_store_install_ram(s, &m->ram, f->title ? f->title : f->name, installed);
+		handed_off = !fw89_store_install_ram(
+		        s, &m->ram, f->title ? f->title : f->name, app_update(m), installed);
 	} else if (yes) {
-		handed_off = !fw89_store_install_temporary(s, m->path, installed);
+		handed_off = !fw89_store_install_temporary(s, m->path, app_update(m), installed);
 	}
 	release_install(m, handed_off);
 	if (!handed_off)
@@ -375,13 +395,14 @@ static void downloaded(fw89_screen *s) {
 		snprintf(name, sizeof(name), "%s %s", f->title ? f->title : f->name, f->version);
 		fw89_store_close_note(note, sizeof(note));
 	}
+	bool update = app_update(m);
 	m->pending_install = true;
 	fw89_dialog_show(s, &(struct fw89_dialog){.icon = FW89_ICON_CHECK_CIRCLE,
 	                            .tone = FW89_TONE_WARN,
-	                            .title = fw89_tr("market.ready"),
+	                            .title = fw89_tr(update ? "market.update_ready" : "market.ready"),
 	                            .name = name,
 	                            .text = note,
-	                            .left = fw89_tr("files.install"),
+	                            .left = fw89_tr(update ? "market.update" : "files.install"),
 	                            .right = fw89_tr("ui.cancel"),
 	                            .done = confirm});
 }
@@ -832,21 +853,6 @@ static void transfer(fw89_screen *s, enum action action, unsigned shot) {
 	start(m, s, url, size);
 }
 
-static bool upgrade(const struct fw89_store_package *local, const struct catalog_item *remote) {
-	if (!local || !remote || !*local->version)
-		return false;
-	const char *a = local->version, *b = remote->file.version;
-	for (int part = 0; part < 3; part++) {
-		char *end_a, *end_b;
-		unsigned long have = strtoul(a, &end_a, 10), offered = strtoul(b, &end_b, 10);
-		if (have != offered)
-			return have < offered;
-		a = end_a + (*end_a == '.');
-		b = end_b + (*end_b == '.');
-	}
-	return false;
-}
-
 static void removed(fw89_screen *s, int ret, const char *why) {
 	if (ret) {
 		fw89_error(why);
@@ -892,12 +898,14 @@ static void options(fw89_screen *s) {
 			uninstall(s);
 		return;
 	}
-	const char *items[] = {fw89_tr("market.direct"), fw89_tr("market.stage"),
-	        fw89_tr("market.download"), fw89_tr(m->local ? "apps.uninstall" : "market.bundle")};
+	bool update = app_update(m);
+	const char *items[] = {fw89_tr(update ? "market.update_direct" : "market.direct"),
+	        fw89_tr(update ? "market.update_stage" : "market.stage"), fw89_tr("market.download"),
+	        fw89_tr(m->local ? "apps.uninstall" : "market.bundle")};
 	fw89_sheet(s,
-	        fw89_tr(m->bundle                    ? "market.bundle"
-	                : upgrade(m->local, m->item) ? "market.update"
-	                                             : "ui.options"),
+	        fw89_tr(m->bundle ? "market.bundle"
+	                : update  ? "market.update"
+	                          : "ui.options"),
 	        items, extra ? 4 : 3, 0, chosen);
 }
 
@@ -1128,15 +1136,13 @@ static void list_row(fw89_screen *s, unsigned n, struct fw89_row *r) {
 	} else {
 		r->label = i ? i->file.title : p->title;
 		r->icon = i ? i->icon : p->icon;
-		if (upgrade(p, i)) {
-			r->icon = FW89_ICON_ARROW_UP;
-			r->flags |= FW89_ROW_ACCENT;
-		}
 	}
 	if (fw89_ui_size(FW89_SIZE_SCREEN_W) >= 200) {
 		r->tail = FW89_TAIL_VALUE;
 		r->value = p ? p->version : i->file.version;
 	}
+	if (upgrade(p, i))
+		r->tail = FW89_TAIL_UPDATE;
 }
 
 static void list_build(fw89_screen *s) {

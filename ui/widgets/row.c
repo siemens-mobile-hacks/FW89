@@ -4,6 +4,7 @@
  * icon tile, section captions and level sliders, normal or focused (the accent bar).
  */
 #include <string.h>
+#include <fw89/system/market_ui.h>
 
 #include "ui/core.h"
 
@@ -473,6 +474,13 @@ static lv_obj_t *make_row(lv_obj_t *parent, const struct fw89_row *r, bool f, bo
 	}
 	/* Tail */
 	switch (r->tail) {
+		case FW89_TAIL_UPDATE: {
+			lv_obj_t *ic = ui_icon(row, FW89_ICON_ARROW_UP, UI_IS_INLINE, UI_C_TEXT3);
+			tint_to(ic, f, UI_C_ACCENT_SECONDARY, UI_C_LIST_SELECTION_ICON, LV_OPA_COVER, false);
+			if (!r->value)
+				break;
+		}
+		/* fall through */
 		case FW89_TAIL_VALUE: {
 			lv_obj_t *v = ui_label(row, UI_T_CAPTION, UI_C_TEXT2, r->value);
 			lv_obj_set_style_max_width(v, LV_PCT(45), 0);

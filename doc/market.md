@@ -6,9 +6,11 @@ the clock before connecting so TLS can check certificate dates.
 
 **Browse apps** shows up to 25 compatible packages on each page. Use Left and Right
 to switch between **Apps** and **Installed**. The phone matches packages locally.
-An up arrow marks an available update. Open the app and press **Update** to choose
-how to install it. **Options → Uninstall** asks for confirmation before removing
-an installed app. **Search** filters the catalog, including translated listings.
+An up arrow on the right marks an available update. Open the app and press
+**Update** to choose **Update directly** or **Download, then update**. After the
+update, the arrow disappears and the details show the new version.
+**Uninstall** in the **Options** or **Update** menu asks for confirmation before
+removing an installed app. **Search** filters the catalog, including translated listings.
 
 App details show the version, download size, description and screenshots.
 Scroll down for the previews. Use Left and Right to change the selected screenshot,
@@ -200,3 +202,6 @@ Images print `fetch: timeline dns <ms> connect <ms> tls <ms> request <ms> answer
   against a synthetic log larger than the response buffer.
 - **Emulator:** `emu_test market` (`test/emu/market_test.py`) walks the Store offline,
   including editing and resetting the URL.
+  `emu_test market-update` (`test/emu/market_update_test.py`) updates an installed app
+  from a private HTTPS catalog on EL71, S75, S66 and SL65. It checks the update
+  indicator, both download methods, the progress dialogs and the new version.

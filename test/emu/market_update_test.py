@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: MIT
 """Update an installed Alarm from a private HTTPS fixture through the Store's own UI.
 
-EL71 uses “Install directly” and S75 uses “Download, then install”. Screenshots and the serial
+EL71 and S66 update directly. S75 and SL65 download first. Screenshots and the serial
 trace stay in build/run/NAME. Use --update-goldens to accept the stable screens.
 """
 import argparse
@@ -27,7 +27,7 @@ import numpy as np
 
 from uidemo import ROOT, Phone, boot_screen_gone, emu, emu_golden, emu_ok, screen, shot_below_bar
 
-IMAGES = {'el71': 'sgold2-240x320', 's75': 'sgold2-132x176'}
+IMAGES = {'el71': 'sgold2-240x320', 's75': 'sgold2-132x176', 's66': 'sgold', 'sl65': 'sgold'}
 HOST = '10.0.2.2'  # the emulator's route to host loopback
 TLS = ROOT / 'test/fixtures/tls/phone'
 FW89 = [sys.executable, 'tools/fw89.py']
@@ -66,7 +66,9 @@ def catalog(work, image):
                description=manifest['description']['en'], size=len(body), sha256=digest, url=path)
     files = {path: body}
     app['screenshots'] = []
-    for file in manifest['screenshots'][image.name.split('-')[1]][:2]:
+    # The SGOLD listing uses the app's 132x176 previews on both panels.
+    panel = '240x320' if image.name == 'sgold2-240x320' else '132x176'
+    for file in manifest['screenshots'][panel][:2]:
         data = (ROOT / file).read_bytes()
         url = f'/files/{hashlib.sha256(data).hexdigest()}.png'
         files[url] = data
@@ -115,26 +117,41 @@ def flash(work, image, board, base, port):
     settings = work / 'data/fw89var/settings'
     settings.mkdir(parents=True)
     (settings / 'app-market').write_bytes(data + struct.pack('<I', zlib.crc32(data)))
-    packages = ['--package', alarm(work, image, '1.0')]
+    packages = [alarm(work, image, '1.0')]
     for name in ('calculator', 'calendar', 'camera', 'converter', 'countdown', 'date_calc', 'notes'):
-        packages += ['--package', image / f'packages/{name}.elf']
+        packages.append(image / f'packages/{name}.elf')
+    if image.name == 'sgold':
+        # S66 and SL65 share layout A. Their /data is a stock FFS split over two spans.
+        from sgold_audio import with_files
+        from tools import fw89
+        from tools.sgold.full import package
+        firmware = image / 'fw89-sgold.img'
+        stock = with_files(work, Path(base).read_bytes(), work / 'data')
+        package(board, bytes(stock), firmware.read_bytes(), work / 'flash.bin')
+        fw89.write_sgold_apps(firmware, work / 'flash.bin', None, packages)
+        return
     run(*FW89, 'flash', '--board', board, '--base', base, '--no-samples', '--no-default-packages',
-        *packages, '--data-dir', work / 'data', '--out', work / 'flash.bin')
+        *(arg for path in packages for arg in ('--package', path)),
+        '--data-dir', work / 'data', '--out', work / 'flash.bin')
 
 
 def progress(phone, step, update):
     """Require the live bar to advance. Compare the dialog except the moving values."""
     out = phone.log.parent / f'market-{step}.png'
     golden = emu_golden(phone.board, out.name)
-    # Meter bounds in the two layouts. The step text, percentage and received
-    # byte count vary with timing. The title, app name and softkeys must match.
-    x, y, counts, size, bottom = ((17, 150, 160, 180, 196) if phone.board == 'el71'
-                                  else (11, 82, 88, 104, 116))
+    # The square layout has no status bar and fits the dialog more tightly.
+    # Compare the title, app name and softkeys while the meter and counts move.
+    bounds = {
+        (320, 240): (17, 150, 160, 180, 196),
+        (176, 132): (11, 82, 88, 104, 116),
+        (130, 130): (11, 59, 64, 78, 89),
+    }
     first = None
     deadline = emu.PhoneDeadline(phone.name, 60)
     while not deadline.expired():
         emu.shot(phone.name, out)
         actual = screen.load_rgb(out)
+        x, y, counts, size, bottom = bounds[actual.shape[:2]]
         row = actual[y, x:-x]
         filled = np.all(row == (255, 105, 57), axis=1).sum()
         if not 0 < filled < len(row):
@@ -148,9 +165,6 @@ def progress(phone, step, update):
     else:
         raise RuntimeError(f'{step} meter did not advance')
     print(f'{step}: {first} to {filled} of {len(row)} pixels', flush=True)
-    if update:
-        shutil.copyfile(out, golden)
-        return
     mask = np.zeros(actual.shape[:2], dtype=bool)
     mask[y - 1:y + 3, x:-x] = True
     mask[counts:size, x:-x] = True
@@ -160,6 +174,9 @@ def progress(phone, step, update):
     ink = np.all(actual[counts:size] == (165, 170, 181), axis=2)
     require(ink[:, x:actual.shape[1] // 2].any() and ink[:, -4 * x:-x].any(),
             f'{step} missing stage or percentage')
+    if update:
+        shutil.copyfile(out, golden)
+        return
     result = screen.below_status(actual, screen.load_rgb(golden), mask)
     if not result.ok:
         if result.diff is not None:
@@ -201,7 +218,8 @@ def walk(phone, update):
         error = shot_below_bar(name, result, emu_golden(phone.board, result.name), update)
         require(not error, error)
 
-    require(emu_ok('wait', name, '--serial', 'fw89_main: bus OK', '--timeout', 90)
+    boot = 'fw89_main: ui 0' if IMAGES[phone.board] == 'sgold' else 'fw89_main: bus OK'
+    require(emu_ok('wait', name, '--serial', boot, '--timeout', 120)
             and boot_screen_gone(name), 'boot failed')
     error = phone.command('test-cfg trace=1 noanim=1 hold=1 clock=14:41 lang=en theme=dark')
     require(not error, error)
@@ -221,10 +239,13 @@ def walk(phone, update):
     key('center', '-list')
     key('right', '-list')
     shot('available-update')
+    key('down', '-list')
+    shot('update-indicator')
+    key('up', '-list')
     detail()
     shot('update')
     key('soft_left', '-detail+sheet')
-    if phone.board == 's75':
+    if phone.board in ('s75', 'sl65'):
         key('down', '-detail+sheet')
     shot('method')
     at = key('center', '-detail+progress')
@@ -232,10 +253,10 @@ def walk(phone, update):
     wait('-detail+dialog', at)
     shot('confirm')
     at = key('soft_left', '-detail+progress')
-    progress(phone, 'installing', update)
-    require(phone.wait(re.compile(rb'store: alarm installed \(0\)'), at, 90), 'installer failed')
+    progress(phone, 'updating', update)
+    require(phone.wait(re.compile(rb'store: Alarm updated \(0\)'), at, 90), 'installer failed')
     wait('-list+toast', at)
-    shot('installed')
+    shot('updated')
     at = phone.size()
     command('test-cfg hold=0', rb'test-cfg: OK')
     wait('-list', at)
@@ -243,6 +264,8 @@ def walk(phone, update):
     command('test-cfg hold=1', rb'test-cfg: OK')
     detail()
     shot('updated-detail')
+    key('soft_left', '-detail+sheet')
+    shot('current-options')
 
 
 def main():
@@ -258,7 +281,7 @@ def main():
         print(f'SKIP {a.board}: no fullflash')
         return 77
     if not a.no_build:
-        run(*FW89, 'build', '--board', a.board)
+        run(*FW89, 'build', '--board', 'sgold' if IMAGES[a.board] == 'sgold' else a.board)
     image = ROOT / 'build' / IMAGES[a.board]
     with tempfile.TemporaryDirectory(dir=ROOT / 'build') as folder, \
             http.server.ThreadingHTTPServer(('127.0.0.1', 0), Fixture) as server:
@@ -268,7 +291,7 @@ def main():
         serve(server, work)
         try:
             require(emu_ok('start', name, '--device', f'siemens-{a.board}', '--flash', work / 'flash.bin',
-                           '--serial'), 'emulator start failed')
+                           '--serial', '--accessory', 'none'), 'emulator start failed')
             try:
                 walk(Phone(name, a.board), a.update_goldens)
             finally:

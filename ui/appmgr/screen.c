@@ -8,7 +8,7 @@
 #include <string.h>
 
 #include <fw89/system/drive_strip.h>
-#include <fw89/system/gallery.h>
+#include <fw89/system/market_ui.h>
 #include "ui/core.h"
 #include "sdk_port.h"
 

@@ -3,6 +3,10 @@
 
 #include <fw89/app.h>
 
+/* Firmware-only row tail. Keep the app icon on the left and show the update
+ * arrow on the right, before the optional version. */
+#define FW89_TAIL_UPDATE 0x80
+
 struct fw89_thumbnail {
 	unsigned w, h;
 	uint16_t pixels[];

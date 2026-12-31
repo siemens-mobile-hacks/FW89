@@ -1245,6 +1245,9 @@ java_running = "Она сейчас работает и будет закрыт�
 java_stuck = "{name} не останавливается. Перезапустите телефон и удалите программу снова."
 
 [store]
+updating = "Обновление"
+updated = "{name} обновлён"
+updated_waiting = "{name} обновлён, ждёт {detail}"
 installed = "{name} установлен"
 waiting = "{name} установлен; ждёт {detail}"
 package = "Пакет"
@@ -2556,6 +2559,9 @@ best = "Лучшее"
 small = "Небольшие файлы"
 
 [market]
+update_direct = "Обновить сразу"
+update_stage = "Скачать и обновить"
+update_ready = "Готово к обновлению"
 available = "Каталог"
 installed = "Мои"
 update = "Обновить"

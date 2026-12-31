@@ -3,7 +3,7 @@
  * Text view (licence texts; the mockups' .lt) and the empty state (.empty).
  */
 #include <string.h>
-#include <fw89/system/gallery.h>
+#include <fw89/system/market_ui.h>
 
 #include "ui/core.h"
 
