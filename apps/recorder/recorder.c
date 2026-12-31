@@ -530,7 +530,10 @@ static void list_build(fw89_screen *s) {
 
 static void play(struct entry *e) {
 	char path[PATH_MAX_LEN];
-	if (!entry_path(e, path, sizeof(path)) || fw89_open_file(path))
+	int err = entry_path(e, path, sizeof(path)) ? fw89_open_file(path) : -EIO;
+	if (err == -EAGAIN)
+		fw89_toast(fw89_tr("ui.sound_busy"), FW89_ICON_MUSIC_NOTES);
+	else if (err)
 		fw89_error(fw89_tr("files.err_io"));
 }
 

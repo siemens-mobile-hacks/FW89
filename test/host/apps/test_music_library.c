@@ -239,6 +239,9 @@ void music_show_library(fw89_app *a) {
 	(void)a;
 	did("library ", 0, 0);
 }
+bool music_started(int err) {
+	return err >= 0;
+}
 void music_show_now(fw89_app *a) {
 	(void)a;
 	did("now ", 0, 0);

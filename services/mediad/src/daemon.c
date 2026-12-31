@@ -104,6 +104,7 @@ struct daemon {
 	uint8_t astate;    /* audiod's last state for atrack */
 	bool on_card, next_on_card; /* the files audiod has open: atrack and the preloaded track */
 	bool fail_pending; /* the track just opened can't be played */
+	bool busy_pending; /* audiod refused it: the sound is in use */
 	bool at_end;       /* audiod stopped at the end: preloading would start playback */
 	bool follow;       /* audiod went on into the preloaded track: its TRACK event is ours */
 	bool card_away;    /* a PC has it */
@@ -171,7 +172,7 @@ static void op_play(void *ctx, uint32_t track, const char *path, uint32_t start_
 	struct daemon *d = ctx;
 	if (deferred(d, OP_PLAY, track, path, start_ms))
 		return;
-	d->preload_set = d->fail_pending = false;
+	d->preload_set = d->fail_pending = d->busy_pending = false;
 	struct audiod_status st = {0};
 	const struct audiod_open open = {.play = 1, .start_ms = start_ms};
 	int err = audiod_client_open_slot(d->bus, path, &open, &st, CALL_MS);
@@ -185,8 +186,8 @@ static void op_play(void *ctx, uint32_t track, const char *path, uint32_t start_
 	d->next_on_card = false;
 	d->astate = err ? AUDIOD_STOPPED : AUDIOD_PLAYING;
 	d->at_end = d->follow = false;
-	if (err)
-		d->fail_pending = true;
+	d->busy_pending = err == -EBUSY;
+	d->fail_pending = err && !d->busy_pending;
 	d->dirty = true;
 }
 
@@ -236,7 +237,7 @@ static void op_stop(void *ctx) {
 	struct daemon *d = ctx;
 	if (deferred(d, OP_STOP, 0, NULL, 0))
 		return;
-	d->preload_set = d->fail_pending = false;
+	d->preload_set = d->fail_pending = d->busy_pending = false;
 	/* Without a track of mediad's, what plays is another client's. */
 	if (d->atrack)
 		audiod_client_call(d->bus, AUDIOD_REQ_STOP, NULL, 0, NULL, CALL_MS);
@@ -345,7 +346,7 @@ static void track_gone(struct daemon *d) {
 	struct mediad_now now;
 
 	mediad_now(d->md, &now);
-	d->preload_set = false;
+	d->preload_set = d->busy_pending = false;
 	d->atrack = 0;
 	d->astate = AUDIOD_STOPPED;
 	mediad_player_event(d->md, MEDIAD_PE_STOPPED, now.position_ms);
@@ -565,6 +566,27 @@ static bool mutates(uint16_t type) {
 	}
 }
 
+static bool plays(uint16_t type) {
+	switch (type) {
+		case MEDIAD_REQ_QUEUE_SET:
+		case MEDIAD_REQ_QUEUE_JUMP:
+		case MEDIAD_REQ_NEXT:
+		case MEDIAD_REQ_PREV:
+		case MEDIAD_REQ_PLAY:
+		case MEDIAD_REQ_PLAY_FILE:
+			return true;
+		default:
+			return false;
+	}
+}
+
+static bool sound_busy(struct daemon *d) {
+	struct audiod_status st;
+
+	return audiod_client_call(d->bus, AUDIOD_REQ_STATUS, NULL, 0, &st, CALL_MS) == 0 &&
+	       st.flags & AUDIOD_FLAG_BUSY;
+}
+
 static void request_in(struct daemon *d, const struct bus_msg *m) {
 	struct mediad_msg req, reply;
 	memset(&req, 0, sizeof(req));
@@ -593,6 +615,11 @@ static void request_in(struct daemon *d, const struct bus_msg *m) {
 		reply.type = req.type;
 		reply.status = set_legacy(d, req.u.item.flag);
 		reply.u.item.flag = d->legacy;
+	} else if (plays(req.type) && sound_busy(d)) {
+		/* The answer goes out before the player is asked: only now can the user be told. */
+		memset(&reply, 0, sizeof(reply));
+		reply.type = req.type;
+		reply.status = MEDIAD_ESOUND;
 	} else {
 		if (mutates(req.type))
 			d->lost.set = false;
@@ -779,7 +806,7 @@ static void *daemon_main(void *arg) {
 		int step = mediad_step_wait(d->md);
 		bool held = (d->scanning || step == 0) && d->cfg.ui_busy && d->cfg.ui_busy();
 		int wait = held ? HELD_MS : d->scanning ? 0 : step >= 0 ? step : BUS_FOREVER;
-		if (d->fail_pending)
+		if (d->fail_pending || d->busy_pending)
 			wait = 0;
 		if (d->preload_set) {
 			int32_t left = (int32_t)(d->preload_ms - now_ms());
@@ -799,6 +826,8 @@ static void *daemon_main(void *arg) {
 			handle(d, &m);
 		else if (d->fail_pending)
 			song_failed(d);
+		else if (d->busy_pending)
+			track_gone(d);
 		else if (!held && mediad_step_wait(d->md) == 0)
 			mediad_step(d->md);
 		else if (d->scanning && !held)

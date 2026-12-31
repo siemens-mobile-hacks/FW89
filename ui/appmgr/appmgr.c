@@ -1340,10 +1340,8 @@ int ui_app_background(const char *id) {
 static void media_skip(bool next) {
 	if (ui_sender_state() >= 0 && !fw89_sender_key(next ? FW89_SENDER_NEXT : FW89_SENDER_PREV))
 		return;
-	if (next)
-		fw89_media_next();
-	else
-		fw89_media_prev();
+	if ((next ? fw89_media_next() : fw89_media_prev()) == -EAGAIN)
+		ui_toast_show(ui_tr("ui.sound_busy"), FW89_ICON_MUSIC_NOTES);
 }
 
 /* Play or pause; toast: outside the Music app a toast confirms it. */
@@ -1353,8 +1351,10 @@ static void media_toggle(bool toast) {
 	bool sent = sender >= 0 && !fw89_sender_key(was ? FW89_SENDER_PAUSE : FW89_SENDER_PLAY);
 	int err = sent ? 0 : fw89_media_play_pause();
 	if (err < 0) {
-		if (toast || err == -EBUSY)
-			ui_toast_show(ui_tr(err == -EBUSY ? "music.scanning" : "ui.no_music"),
+		if (toast || err == -EBUSY || err == -EAGAIN)
+			ui_toast_show(ui_tr(err == -EBUSY    ? "music.scanning"
+			                    : err == -EAGAIN ? "ui.sound_busy"
+			                                     : "ui.no_music"),
 			        FW89_ICON_MUSIC_NOTES);
 		return;
 	}

@@ -225,6 +225,9 @@ The idle screen and the main menu are not apps.
   it keeps running in the background, at its first screen. Starting playback from the idle
   screen or with the play/pause key starts Music in the background; the screen in front stays the
   switcher's first card, and Music is the next.
+- **While a call or a recording uses the sound,** nothing that starts a song does: play, the next or
+  previous song, a song chosen in Music or Files. The toast *Can't play during a call or recording*
+  says so, and the queue keeps its song and position.
 - **Playing a file from Files** opens Now playing in Music. Backing out of it returns to Files,
   which kept its folder.
 - **Back from what another app opened** returns to that app, also when the opened app was already

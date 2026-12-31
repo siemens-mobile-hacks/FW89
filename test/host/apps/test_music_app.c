@@ -527,8 +527,12 @@ int main(void) {
 	CHECK(elapsed(m) == 0);
 	playback(9, FW89_PLAY_PLAYING, 6);
 	next_answer = -ERANGE; /* the end of the folder */
+	last_toast[0] = 0;
 	switch_song(m, true);
-	CHECK(elapsed(m) == 6);
+	CHECK(elapsed(m) == 6 && !last_toast[0]);
+	next_answer = -EAGAIN; /* a call or a recording has the sound */
+	switch_song(m, true);
+	CHECK(elapsed(m) == 6 && !strcmp(last_toast, "ui.sound_busy"));
 
 	/* audiod's report of the new track was here first. */
 	live = (struct fw89_playback){.state = FW89_PLAY_PLAYING, .track = 10, .position_ms = 20};

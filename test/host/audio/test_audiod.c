@@ -3036,8 +3036,10 @@ static void test_service(void) {
 	CHECK(status(ui).state == AUDIOD_STOPPED);
 	CHECK_INT(call(ui, AUDIOD_REQ_PLAY, NULL, 0, NULL), -EBUSY);
 	CHECK_INT(audiod_client_open(ui, longpath, 1, 0, 0, CALL_MS), -EBUSY);
+	CHECK(status(ui).flags & AUDIOD_FLAG_BUSY);
 	fakeout_limit(&fo, 0);
 	connect_call(ui, false);
+	WAIT_UNTIL(!(status(ui).flags & AUDIOD_FLAG_BUSY));
 	CHECK_INT(audiod_client_open(ui, longpath, 1, 0, 0, CALL_MS), 0);
 	WAIT_UNTIL(!voice_running() && fo.running);
 	CHECK(!voice_running() && fo.running);
@@ -3218,6 +3220,7 @@ static void test_capture_timeout(void) {
 	struct audiod_msg beep = {.u.value = 5};
 	CHECK_INT(call(ui, AUDIOD_REQ_BEEP, &beep, sizeof(beep.u.value), NULL), -EBUSY);
 	CHECK_INT(call(ui, AUDIOD_REQ_PLAY, NULL, 0, NULL), -EBUSY);
+	CHECK(status(ui).flags & AUDIOD_FLAG_BUSY);
 	WAIT_UNTIL(__atomic_load_n(&mic_on, __ATOMIC_SEQ_CST));
 	CHECK(__atomic_load_n(&mic_on, __ATOMIC_SEQ_CST) && !audiod_capture_ended(c));
 	mic_stop_ms = 50;
@@ -3339,6 +3342,7 @@ static void test_ring(void) {
 	CHECK(fo.starts >= starts + 3);
 	CHECK_INT(call(ui, AUDIOD_REQ_PLAY, NULL, 0, NULL), -EBUSY);
 	st = status(ui);
+	CHECK(st.flags & AUDIOD_FLAG_BUSY);
 	CHECK(st.state == AUDIOD_PAUSED && st.position_ms == was.position_ms && st.track == was.track);
 	/* Silenced, playback waits; the end of the call lets it go on. */
 	ring_off(ui, 0);
@@ -3355,6 +3359,7 @@ static void test_ring(void) {
 
 	/* A timed-out request cannot interrupt the message tone or lose the playback resume. */
 	CHECK_INT(audiod_client_ring(ui, NULL, AUDIOD_RING_PING, 10, 20, 0, CALL_MS), 0);
+	CHECK(!(status(ui).flags & AUDIOD_FLAG_BUSY));
 	struct audiod_capture *capture = audiod_capture_create(8000, 4);
 	struct audiod_msg request = {.u.capture.capture = (uintptr_t)capture};
 	__atomic_store_n(&hold_service, true, __ATOMIC_SEQ_CST);
