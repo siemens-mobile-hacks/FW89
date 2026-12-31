@@ -1275,17 +1275,32 @@ static void messages_show(void) {
 static void failure_read(void) {
 }
 
-/* A message that was being sent and now has failed. One that failed before the phone started was
- * never seen being sent. */
+/* The messages that were sent and whose end isn't known here. One is sent at a time, but the next
+ * can start before the event of the last one's end is handled, or be told first. */
+enum { SENDING = 4 };
+static uint32_t sending[SENDING];
+
+void sdk_ui_sms_queued(uint32_t id) {
+	static unsigned next;
+	for (unsigned i = 0; i < SENDING; i++)
+		if (sending[i] == id)
+			return;
+	sending[next++ % SENDING] = id;
+}
+
+/* A message that was sent and now has failed. One that failed before the phone started was never
+ * queued. */
 static void send_result(const struct fw89_sms *m) {
-	static uint32_t sending;
 	if (m->state == FW89_SMS_SENDING) {
-		sending = m->id;
+		sdk_ui_sms_queued(m->id);
 		return;
 	}
-	if (m->id != sending)
+	unsigned i = 0;
+	while (i < SENDING && sending[i] != m->id)
+		i++;
+	if (i == SENDING)
 		return;
-	sending = 0;
+	sending[i] = 0;
 	const fw89_screen *front = ui_front();
 	bool listed = front->app && !strcmp(front->app->def->id, "messages") &&
 	              !strcmp(front->def->id, "messages") && !ui_call_shown;

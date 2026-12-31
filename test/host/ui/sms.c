@@ -8,6 +8,7 @@
 
 uint32_t sms_arrive(const char *number, const char *text);
 uint32_t sms_command(const char *what);
+void sdk_ui_sms_queued(uint32_t id);
 
 static struct fw89_sms box[16];
 static unsigned count;
@@ -79,6 +80,7 @@ int __wrap_fw89_sms_submit_report(
 	if (offline)
 		return -ENETDOWN;
 	*id = add(number, text, fail ? FW89_SMS_FAILED : FW89_SMS_SENT);
+	sdk_ui_sms_queued(*id);
 	return 0;
 }
 
@@ -104,7 +106,7 @@ int __wrap_fw89_sms_flash(struct fw89_sms *out) {
 	return flash.id ? 0 : -ENOENT;
 }
 
-/* "sending", then "failed" or "accepted"; "interrupted". "offline": no send is
+/* "sending", then "failed" or "accepted"; "interrupted". "newest": its event again. "offline": no send is
    taken. "full", "room": the mailbox. "fail",
    "work": the next sends. "flash:TEXT": a class 0 message. "waiting:V,F,E,O": the network's
    mailboxes. */
@@ -128,6 +130,8 @@ uint32_t sms_command(const char *what) {
 			return box[i].id;
 		}
 	}
+	if (!strcmp(what, "newest"))
+		return last;
 	if (!strncmp(what, "flash:", 6)) {
 		flash.id++;
 		snprintf(flash.number, sizeof(flash.number), "+79161234567");

@@ -256,7 +256,43 @@ sms failed
 expect messages/message+error
 key soft_right
 key soft_right
-# The SIM waits for its PIN: a refused send names it.
+# The first of two messages is told after the second one: both failures are.
+key end
+expect home
+sms sending
+sms sending
+sms failed
+expect home+error
+key soft_right
+expect home
+sms failed
+expect home+error
+key soft_right
+expect home
+# One that failed before anything here saw it being sent, as without a message centre's number.
+sms fail
+ui app-open messages to:1006
+expect messages/compose
+key center
+expect messages/editor
+type 44
+key soft_left
+expect messages/compose
+key soft_left
+expect messages/compose+dialog
+key soft_left
+key end
+expect home
+sms newest
+expect home+error
+text @messages.failed
+key soft_right
+sms newest
+expect home
+sms work
+ui app-open messages
+expect messages/messages
+# The SIM waits for its PIN or PUK: a refused send says so.
 status registration=pin
 expect messages/messages+pin
 key soft_right
