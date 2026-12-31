@@ -229,10 +229,12 @@ foreach(board el71 s75)
 		--goldens "${CMAKE_CURRENT_SOURCE_DIR}/goldens/${board}")
 	add_test(NAME ui.network_end.${board} COMMAND ${sname} --walk "${FW89_ROOT}/test/ui/network-end.walk"
 		--out "${CMAKE_CURRENT_BINARY_DIR}/shots-${board}" --prefix network-end-)
+	add_test(NAME ui.missed_widget.${board} COMMAND ${sname} --walk "${FW89_ROOT}/test/ui/missed-widget.walk"
+		--out "${CMAKE_CURRENT_BINARY_DIR}/missed-widget-${board}" --data --prefix missed-widget-)
 	add_test(NAME ui.auto_answer.${board} COMMAND ${sname}
 		--walk "${FW89_ROOT}/test/ui/auto-answer.walk"
 		--out "${CMAKE_CURRENT_BINARY_DIR}/shots-${board}" --prefix answer-)
-	set_tests_properties(ui.phone.${board} ui.network_end.${board} ui.auto_answer.${board} PROPERTIES ENVIRONMENT
+	set_tests_properties(ui.phone.${board} ui.network_end.${board} ui.missed_widget.${board} ui.auto_answer.${board} PROPERTIES ENVIRONMENT
 		"ASAN_OPTIONS=detect_leaks=0:exitcode=99;UBSAN_OPTIONS=print_stacktrace=1:halt_on_error=1:exitcode=98")
 	add_test(NAME ui.history.${board} COMMAND ${sname} --walk "${FW89_ROOT}/test/ui/history.walk"
 		--out "${CMAKE_CURRENT_BINARY_DIR}/shots-${board}" --prefix history-

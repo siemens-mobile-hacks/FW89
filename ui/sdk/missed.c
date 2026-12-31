@@ -130,6 +130,7 @@ static void calls_read(void) {
 		f->calls = 0;
 	unsaved = true;
 	ui_missed_save();
+	ui_status_changed(); /* the idle screen's count */
 }
 
 static void item_read(void) {
@@ -140,6 +141,7 @@ static void item_read(void) {
 		memmove(&f->items[0], &f->items[1], --f->count * sizeof(f->items[0]));
 	unsaved = true;
 	ui_missed_save();
+	ui_status_changed();
 	show();
 }
 
