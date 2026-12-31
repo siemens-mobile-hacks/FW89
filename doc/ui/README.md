@@ -352,7 +352,8 @@ screen adds to the conventions above.
 (time and date), Player, Next alarm, Next reminder, Pinned note, Missed events or None.
 Choosing the other slot's widget swaps them. Both slots can be empty. The status bar
 always shows the time, even when Clock is selected. A locked keypad hides a pinned note.
-Missed events counts calls and organizer alerts waiting for acknowledgement.
+Missed events counts calls and organizer alerts waiting for acknowledgement. Next alarm and Next
+reminder count a snoozed one from when it comes back.
 
 ### Main menu
 
@@ -812,8 +813,9 @@ packages. The SIM menu stays separate.
 Notes holds 128 local UTF-8 files of up to 1023 bytes each. Calendar holds 64
 events with titles up to 96 UTF-8 bytes, which the title's editor counts. Type dates as DDMMYYYY or
 YYYYMMDD and times as HHMM. Events may be all-day, timed or recurring. Editing or deleting a repeating
-event changes the whole series. Each event has a reminder ([Reminders](#reminders)); a new one's comes
-15 minutes before it. A day also shows the birthdays of Contacts, first; Centre opens the contact.
+event changes the whole series. *Back* asks before it drops changes to an event. Each event has a
+reminder ([Reminders](#reminders)); a new one's comes 15 minutes before it. A day also shows the
+birthdays of Contacts, first; Centre opens the contact.
 There are no locked notes. Calendar and the date calculator cover 1900 through 2200. The
 calendar holds 64 events. When it is full, a new one offers to delete those that are over (events that repeat
 stay), and nothing is deleted without that answer. A damaged calendar

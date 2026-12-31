@@ -1,0 +1,15 @@
+# SPDX-License-Identifier: MIT
+# The drives of Files (doc/ui/README.md, "files") on test/host/ui/disk_model.c: the longest sizes fit
+# in each language (host only: ctest ui.files_drives.<board>).
+cfg noanim=1 hold=1 clock=14:41 date=2026-12-07 lang=en theme=dark
+status batt=76 card=1 play=none charging=0 locked=0
+ui disk many
+ui disk space data 124723
+ui disk space card 1022976
+ui app-open files
+expect files/drives
+shot en
+cfg lang=ru
+shot ru
+status card=0
+shot ru-no-card

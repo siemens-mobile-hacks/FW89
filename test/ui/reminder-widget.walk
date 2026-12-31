@@ -1,0 +1,44 @@
+# SPDX-License-Identifier: MIT
+#
+# The idle screen's Upcoming event (doc/ui/README.md, "idle"): what comes first, a snoozed reminder
+# included, redrawn when one is snoozed or stopped. Host only (ctest ui.reminder_widget.<board>).
+svc sound
+svc widget reminder
+cfg noanim=1 hold=1 clock=14:00 date=2026-12-08 lang=en theme=dark
+status batt=76 card=0 play=none charging=0 locked=0 h24=1 signal=4 registration=registered operator=Beeline
+# An event at 14:30 today with a reminder at 14:15, and none after it.
+ui app-open calendar
+key center
+key soft_left
+expect calendar/event
+key center
+type 6
+key soft_left
+key down
+key down
+key center
+key down
+key center
+expect calendar/editor
+key soft_right
+key soft_right
+key soft_right
+key soft_right
+type 1430
+key soft_left
+key soft_left
+expect calendar/agenda
+key end
+expect home
+shot next
+cfg clock=14:15
+expect home+alarm
+# Five minutes later.
+key soft_left
+expect home
+shot snoozed
+cfg clock=14:20
+expect home+alarm
+key soft_right
+expect home
+shot stopped

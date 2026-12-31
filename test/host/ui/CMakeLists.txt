@@ -411,7 +411,7 @@ foreach(board el71 s75)
 		--out "${CMAKE_CURRENT_BINARY_DIR}/browser-${board}")
 	set_tests_properties(ui.files_browser.${board} PROPERTIES ENVIRONMENT
 		"ASAN_OPTIONS=detect_leaks=0:exitcode=99;UBSAN_OPTIONS=halt_on_error=1;DISK_MODEL_DIR=${CMAKE_CURRENT_BINARY_DIR}/disk-browser-${board}")
-	foreach(walk onto select install)
+	foreach(walk onto select install drives)
 		add_test(NAME ui.files_${walk}.${board} COMMAND ${dname}
 			--walk "${FW89_ROOT}/test/ui/files-${walk}.walk"
 			--out "${CMAKE_CURRENT_BINARY_DIR}/shots-${board}" --prefix files-${walk}-
@@ -798,6 +798,10 @@ foreach(board el71 s75)
 		--walk "${FW89_ROOT}/test/ui/reminder.walk"
 		--out "${CMAKE_CURRENT_BINARY_DIR}/reminder-${board}" --data --prefix reminder-
 		--goldens "${CMAKE_CURRENT_SOURCE_DIR}/goldens/${board}")
+	add_test(NAME ui.reminder_widget.${board} COMMAND ${oname}
+		--walk "${FW89_ROOT}/test/ui/reminder-widget.walk"
+		--out "${CMAKE_CURRENT_BINARY_DIR}/reminder-widget-${board}" --data --prefix reminder-widget-
+		--goldens "${CMAKE_CURRENT_SOURCE_DIR}/goldens/${board}")
 	# A full calendar.
 	add_test(NAME ui.calendar_file.${board} COMMAND "${Python3_EXECUTABLE}"
 		"${FW89_ROOT}/test/host/ui/calendar_file.py"
@@ -823,7 +827,7 @@ foreach(board el71 s75)
 		FIXTURES_SETUP ui_missed_after_${board})
 	set_tests_properties(ui.missed_read.${board} PROPERTIES FIXTURES_REQUIRED ui_missed_after_${board})
 	set_tests_properties(ui.missed.${board} ui.missed_after.${board} ui.missed_read.${board}
-		ui.organizer.${board} ui.reminder.${board} ui.calendar.${board} PROPERTIES ENVIRONMENT
+		ui.organizer.${board} ui.reminder.${board} ui.reminder_widget.${board} ui.calendar.${board} PROPERTIES ENVIRONMENT
 		"ASAN_OPTIONS=detect_leaks=0:exitcode=99;UBSAN_OPTIONS=print_stacktrace=1:halt_on_error=1:exitcode=98")
 	# Items missed while the notice that counts the rest is up, with a restart in between.
 	set(dir "${CMAKE_CURRENT_BINARY_DIR}/missed-more-${board}")

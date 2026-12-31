@@ -229,6 +229,18 @@ target_compile_options(test_sim_decode PRIVATE -g -O1 -Wall -Wextra -Werror ${AP
 target_link_options(test_sim_decode PRIVATE ${APPS_SANITIZE})
 add_test(NAME apps.sim_decode COMMAND test_sim_decode)
 
+# How long until an alarm rings (apps/alarm/alarm.c, included), against ui/sdk/alarm_time.h. The app's
+# screens and the SDK they call are left out by the linker, which AddressSanitizer's globals prevent.
+add_executable(test_alarm_app test_alarm_app.c)
+set_target_properties(test_alarm_app PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
+target_include_directories(test_alarm_app PRIVATE "${FW89_ROOT}/apps/alarm" "${FW89_ROOT}/ui/sdk"
+	"${FW89_ROOT}/sdk/include")
+target_compile_definitions(test_alarm_app PRIVATE _POSIX_C_SOURCE=200809L _DEFAULT_SOURCE)
+target_compile_options(test_alarm_app PRIVATE -g -O1 -Wall -Wextra -Werror -ffunction-sections
+	-fdata-sections -fsanitize=undefined -fno-sanitize-recover=all)
+target_link_options(test_alarm_app PRIVATE -fsanitize=undefined -Wl,--gc-sections)
+add_test(NAME apps.test_alarm_app COMMAND test_alarm_app)
+
 # The Camera app's recording states (apps/camera/camera.c, included), the SDK replaced.
 add_executable(test_camera_app test_camera_app.c)
 set_target_properties(test_camera_app PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)

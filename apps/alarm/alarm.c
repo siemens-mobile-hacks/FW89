@@ -4,6 +4,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 
 #include <fw89/fw89.h>
 
@@ -163,17 +164,38 @@ static void edit_activate(fw89_screen *s, unsigned i) {
 	}
 }
 
+/* How far the clocks move between two UTC minutes. */
+static int zone_change(int64_t from, int64_t to) {
+	struct fw89_datetime a, b;
+	if (fw89_local_time((uint32_t)(from * 60), &a) || fw89_local_time((uint32_t)(to * 60), &b))
+		return 0;
+	int moved = (int)((b.hour * 60 + b.min - to - (a.hour * 60 + a.min - from)) % 1440);
+	return moved > 720 ? moved - 1440 : moved < -720 ? moved + 1440 : moved;
+}
+
+/* Minutes until the local clock is `left` minutes on, as the phone rings: an hour that comes twice
+   counts the first time, one that is skipped moves on. */
+static int real_minutes(int left) {
+	int64_t now = time(NULL) / 60;
+	int before = zone_change(now, now + left - 2 * 1440),
+	    after = zone_change(now, now + left + 2 * 1440);
+	int early = left - before, late = left - after;
+	if (before == after || zone_change(now, now + early) == before)
+		return early;
+	return zone_change(now, now + late) == after ? late : early;
+}
+
 /* Minutes. In the minute it is set for it rings the next time. */
 static unsigned rings_in(const struct fw89_alarm *a) {
 	struct fw89_datetime t;
 	fw89_now(&t);
 	int now = t.hour * 60 + t.min;
-	for (int d = 0; d < 7; d++) {
-		int left = d * 1440 + a->minute - now;
+	for (int d = 0; d <= 8; d++) {
+		int left = real_minutes(d * 1440 + a->minute - now);
 		if (left > 0 && (!a->days || a->days >> (t.wday + 6 + d) % 7 & 1))
 			return (unsigned)left;
 	}
-	return (unsigned)(7 * 1440 + a->minute - now);
+	return 0;
 }
 
 static bool edit_key(fw89_screen *s, const struct fw89_key *k) {

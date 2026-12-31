@@ -121,6 +121,7 @@ void lodepng_free(void *ptr);
 #include <fw89/ussd.h>
 #include <telephony/ussd.h>
 #include <fw89/ui.h>
+#include <fw89/system/idle.h>
 #include <fw89/system/speed.h>
 #include "ui/port.h"
 #include "ui_assert.h"
@@ -1288,6 +1289,11 @@ int main(int argc, char *argv[]) {
 			struct bus_msg m = {.h = {.sender = BUS_EP_AUDIOD, .kind = BUS_K_EVENT, .type = AUDIOD_EVT_VOLUME}};
 			memcpy(m.data, &(uint32_t){(uint32_t)atoi(av[2])}, sizeof(uint32_t));
 			ui_sdk_bus_in(&m);
+			continue;
+		}
+		if (!strcmp(av[0], "svc") && ac == 3 && !strcmp(av[1], "widget")) {
+			if (strcmp(av[2], "reminder") || fw89_idle_set(false, FW89_IDLE_REMINDER))
+				fail(walk, lineno, "could not set the idle screen's widget");
 			continue;
 		}
 		if (!strcmp(av[0], "svc") && ac == 2 && !strcmp(av[1], "speed")) {

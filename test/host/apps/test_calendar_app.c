@@ -260,6 +260,40 @@ int main(int argc, char **argv) {
 	while (the_app.top)
 		fw89_screen_pop(the_app.top);
 
+	/* "Back" asks before it drops a change; without one, or with the old text typed again, it doesn't. */
+	const struct fw89_key back = {.type = FW89_KEY_PRESS, .role = FW89_ROLE_SOFT_RIGHT};
+	const struct fw89_key held_end = {.type = FW89_KEY_PRESS, .role = FW89_ROLE_END};
+	write_all(file, ev, 3 * sizeof(*ev));
+	CHECK(create(&the_app) == 0 && count == 3);
+	edit(the_app.top, 0);
+	fw89_screen *shown_form = the_app.top;
+	dialog_title = NULL;
+	CHECK(!form.key(shown_form, &back) && !form.key(shown_form, &held_end) && !dialog_title);
+	change(shown_form, 0);
+	CHECK(editor_save("a much longer title"));
+	CHECK(form.key(shown_form, &back) && dialog_title && !strcmp(dialog_title, "contacts.discard"));
+	dialog_done(shown_form, false);
+	CHECK(the_app.top == shown_form && !strcmp(draft.title, "a much longer title"));
+	dialog_title = NULL;
+	CHECK(form.key(shown_form, &held_end) && dialog_title);
+	change(shown_form, 0);
+	CHECK(editor_save("event 0"));
+	dialog_title = NULL;
+	CHECK(!form.key(shown_form, &back) && !dialog_title);
+	repeat(shown_form, WEEKLY);
+	CHECK(form.key(shown_form, &back) && dialog_title);
+	dialog_done(shown_form, true);
+	CHECK(the_app.top != shown_form && events[0].repeat == ONCE && !strcmp(events[0].title, "event 0"));
+	/* A new event. */
+	edit(the_app.top, count);
+	shown_form = the_app.top;
+	dialog_title = NULL;
+	CHECK(!form.key(shown_form, &back) && !dialog_title);
+	change(shown_form, 0);
+	CHECK(editor_save("new") && form.key(shown_form, &back) && dialog_title);
+	while (the_app.top)
+		fw89_screen_pop(the_app.top);
+
 	printf("test_calendar_app: %s\n", failures ? "FAIL" : "OK");
 	return failures ? 1 : 0;
 }

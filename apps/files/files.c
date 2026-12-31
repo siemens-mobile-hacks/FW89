@@ -120,7 +120,8 @@ const char *files_subst(
 void files_free_text(char *buf, size_t len, uint64_t bytes) {
 	char size[32];
 	fw89_format_size(size, sizeof(size), bytes);
-	files_subst(buf, len, "ui.free", "size", size);
+	files_subst(buf, len, fw89_ui_size(FW89_SIZE_SCREEN_W) < 200 ? "files.free_short" : "ui.free",
+	        "size", size);
 }
 
 /* --- Errors --------------------------------------------------------------------------------- */

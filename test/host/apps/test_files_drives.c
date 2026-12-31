@@ -18,8 +18,10 @@ void fw89_format_size(char *buf, size_t len, uint64_t bytes) {
 	else
 		snprintf(buf, len, "%.1f MB", (double)bytes / (1024 * 1024));
 }
+static uint8_t card = FW89_CARD_NONE;
 void fw89_status_get(struct fw89_status *st) {
 	memset(st, 0, sizeof(*st));
+	st->card = card;
 }
 
 void fw89_store_space(uint32_t *free_bytes, uint32_t *total) {
@@ -41,11 +43,13 @@ const char *files_drive_name(int drive) {
 unsigned files_drives(int out[DRIVE_COUNT]) {
 	out[0] = DRIVE_PHONE;
 	out[1] = DRIVE_APPS;
-	return 2;
+	out[2] = DRIVE_CARD;
+	return 3;
 }
 bool files_space(int drive, uint64_t *avail, uint64_t *total, uint64_t *bsize) {
-	(void)drive;
 	(void)bsize;
+	if (drive == DRIVE_CARD)
+		return false;
 	*avail = 250;
 	*total = 1000;
 	return true;
@@ -95,7 +99,7 @@ int main(void) {
 	fw89_app_set_data(&the_app, &files);
 	fw89_screen_push(&the_app, &files_drives_def, NULL);
 	fw89_screen_rebuild(the_app.top);
-	CHECK(the_app.top->rows == 2);
+	CHECK(the_app.top->rows == 3);
 	CHECK(!strcmp(row(0).sub, "250 free") && row(0).usage == 750);
 
 	/* "store: 40 modules, 14092 of 20480 KiB free" */
@@ -114,6 +118,13 @@ int main(void) {
 	/* Packages in memory in a RAM boot, or an install that runs: no area to measure. */
 	store_free = store_total = 0;
 	CHECK(!strcmp(row(1).sub, "files.read_only") && row(1).usage == -1);
+
+	/* A card that isn't in, or can't be read. */
+	CHECK(!strcmp(row(2).sub, "files.not_inserted") && row(2).usage == -1);
+	card = FW89_CARD_FAILED;
+	CHECK(!strcmp(row(2).sub, "files.card_failed"));
+	screen_w = 132;
+	CHECK(!strcmp(row(2).sub, "files.card_failed_short"));
 	puts(failures ? "test_files_drives: FAIL" : "test_files_drives: ok");
 	return failures != 0;
 }

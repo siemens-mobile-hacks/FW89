@@ -1201,7 +1201,8 @@ static void home_widget(lv_obj_t *c, enum fw89_idle_widget choice, bool compact_
 		} else {
 			int64_t now = ui_alarm_now() / 60;
 			long alarm = fw89_alarm_next();
-			int64_t at = choice == FW89_IDLE_ALARM ? (alarm < 0 ? -1 : now + alarm) : ui_reminder_first(now);
+			int64_t at = choice == FW89_IDLE_ALARM ? (alarm < 0 ? -1 : now + alarm)
+			                                       : ui_reminder_next(now);
 			char when[80];
 			if (at >= 0)
 				fw89_format_when(when, sizeof(when), at * 60, true);

@@ -234,6 +234,8 @@ static void load(void) {
 	if (f.count != d.count) {
 		ui_missed_save();
 		save();
+	} else if (f.count) {
+		ui_status_changed();
 	}
 }
 
@@ -245,6 +247,7 @@ static void save(void) {
 		err = fw89_fs_replace(path, &f, sizeof(f));
 	if (err)
 		printf("ui: the reminders' state isn't saved: %d\n", err);
+	ui_status_changed(); /* the idle screen's widget */
 }
 
 /* --- When they are due ----------------------------------------------------------------------- */
@@ -378,6 +381,13 @@ int64_t ui_reminder_snoozed(void) {
 	for (unsigned i = 0; i < f.count; i++)
 		if (f.due[i].at > now && (first < 0 || f.due[i].at < first))
 			first = f.due[i].at;
+	return first;
+}
+
+int64_t ui_reminder_next(int64_t after) {
+	int64_t first = ui_reminder_first(after), snoozed = ui_reminder_snoozed();
+	if (snoozed >= 0 && (first < 0 || snoozed / 60 < first))
+		first = snoozed / 60;
 	return first;
 }
 
