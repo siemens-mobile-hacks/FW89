@@ -33,6 +33,8 @@ struct prediction {
 	unsigned suggestion;   /* the one of them that Right takes */
 	char before[T9_BYTES]; /* what they follow (t9w_before), "" when it must be looked up again */
 	uint8_t lang;          /* enum mt_lang */
+	unsigned space;        /* where a taken word's own space is or was, or 0 */
+	bool spaced;           /* it is there */
 };
 
 /* Options in the stock's order, so its number keys choose the same; then FW89's own. */
@@ -387,10 +389,13 @@ void ui_editor_free(fw89_screen *s) {
 	s->editor = NULL;
 }
 
+static void fit_space(struct ui_editor *e);
+
 bool ui_editor_insert(fw89_screen *s, const char *sym) {
 	struct ui_editor *e = ed_of(s);
 	if (!e || !mt_insert(&e->m, sym))
 		return false;
+	fit_space(e);
 	redraw(s);
 	return true;
 }
@@ -483,7 +488,30 @@ static void accept_next(struct ui_editor *e) {
 	mt_recase(m, false);
 	if (w->learn)
 		t9_learn(before, word);
-	mt_insert(m, " ");
+	if (mt_insert(m, " ")) {
+		prediction(e)->space = m->cur - 1;
+		prediction(e)->spaced = true;
+	}
+}
+
+/* A mark typed straight after the space of a taken word stands in its place. The key may go on to
+ * a character that needs the space, as "(" does. */
+static void fit_space(struct ui_editor *e) {
+	struct prediction *t = prediction(e);
+	struct mt *m = &e->m;
+	if (!t || !t->space)
+		return;
+	bool there = !t->spaced || mt_char(m, t->space) == ' ';
+	if (there && t->spaced && m->cur == t->space + 1)
+		return;
+	if (!there || m->cur != t->space + t->spaced + 1) {
+		t->space = 0;
+		return;
+	}
+	uint32_t c = mt_char(m, m->cur - 1);
+	bool wanted = c >= 0x80 || !strchr(".,!?:;)", (int)c);
+	if (wanted != t->spaced && mt_space_at(m, t->space, wanted))
+		t->spaced = wanted;
 }
 
 /* Down steps through the next words, Right takes one, any other key goes on as if they weren't
@@ -838,6 +866,7 @@ bool ui_editor_key(fw89_screen *s, const struct fw89_key *k) {
 		remember_method(e);
 	}
 	if (held_key(e, k) || (predicting(e) && prediction_key(s, k, d))) {
+		fit_space(e);
 		redraw(s);
 		return true;
 	}
@@ -848,6 +877,7 @@ bool ui_editor_key(fw89_screen *s, const struct fw89_key *k) {
 			mt_hold_digit(m, d);
 		else
 			return true;
+		fit_space(e);
 		redraw(s);
 		return true;
 	}
@@ -902,6 +932,7 @@ bool ui_editor_key(fw89_screen *s, const struct fw89_key *k) {
 		default:
 			return false;
 	}
+	fit_space(e);
 	redraw(s);
 	return true;
 }

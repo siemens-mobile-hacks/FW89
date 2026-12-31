@@ -204,3 +204,65 @@ key 1
 ui editor open don't_
 ui editor next dog
 ui editor forget
+# 19 A mark right after a taken word stands in place of its space
+ui editor open how_
+key right
+ui editor text how_are_
+key 0
+ui editor text how_are.
+wait 1100
+key 1
+ui editor text how_are._
+# The key goes on to a comma, and to a sign that keeps the space
+ui editor open how_
+key right
+key 0
+key 0
+ui editor text how_are,
+key 0
+key 0
+key 0
+ui editor text how_are_'
+wait 1100
+ui editor text how_are_'
+ui editor open how_
+key right
+key 0
+key soft_left
+ui editor text how_are_'
+# A held 0 is the digit
+ui editor open how_
+key right
+key 0:long
+ui editor text how_are_0
+# From the table: the colon
+ui editor open how_
+key right
+key star
+key left
+key center
+ui editor text how_are:
+# A typed space stays, after the taken word's own too; so does one the cursor came back to
+ui editor open how_
+key 0
+ui editor text how_.
+ui editor open how_
+key right
+key 1
+wait 1100
+key 0
+ui editor text how_are__.
+ui editor open how_
+key right
+key left
+key right
+key right
+key 0
+ui editor text how_are_.
+# A letter taken back leaves the word's own space
+ui editor open how_
+key right
+key 4
+key soft_right
+key 0
+ui editor text how_are.

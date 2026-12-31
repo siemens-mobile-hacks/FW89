@@ -1133,8 +1133,10 @@ The keys give the stock's results; [stock-t9.md](stock-t9.md) has every key (D13
   blank after the last candidate. A spelled word also goes to My dictionary. Centre saves the text.
 - At the end of the text, after a space or a new line and in an empty text, the strip offers a next word
   (`↓ 1/5 how →`): Down steps through them, Right takes one with a space and offers the next. Any other
-  key does what it does without them. Right held takes nothing. In the middle of the text and while
-  text is marked nothing is offered: Down and Right move the cursor there.
+  key does what it does without them. A mark typed straight after a taken word (`. , ! ? : ;` or `)`, with
+  `0` or from the symbol table) stands in place of that space; a space that was typed stays. Right held
+  takes nothing. In the middle of the text and while text is marked nothing is offered: Down and Right
+  move the cursor there.
 - What is offered follows the text alone (`t9w_before`), however it was written: typed with or without
   T9, pasted, or there when the editor opened. It goes by the word before the cursor, whatever its
   case, also with an apostrophe (*I'm*, *don't*): first the pairs learned, then the dictionary's
@@ -1946,12 +1948,12 @@ and sums stay in pieces.
   centre accepted the message. Only a Delivered report confirms receipt by the destination phone. A
   failure stops the sequence. Earlier parts may already have arrived. An interrupted send is never
   retried on restart.
-- The notice of a new message names the contact, else the number or the name the sender gave. A long
-  message has one, when all its parts are here, or a minute after the last one if some are missing. The
 - A message that fails while it is sent gives the notice *Send failed* with the recipient, with the
   message tone; *Show* opens Messages. During a call it waits for the call's end. The list, when it is
   in front, shows the failure itself.
 - While the SIM waits for its PIN, sending says *Enter the PIN first.*, as calling does.
+- The notice of a new message names the contact, else the number or the name the sender gave. A long
+  message has one, when all its parts are here, or a minute after the last one if some are missing. The
   envelope in the status bar stays until the list was in front, over a restart too.
 - Without room for a message that comes, the notice *SMS storage full* asks to delete some, once until
   a message is deleted, with the message tone; the envelope is red meanwhile. The network keeps the
