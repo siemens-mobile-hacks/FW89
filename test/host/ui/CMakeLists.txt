@@ -521,7 +521,7 @@ foreach(board el71 s75)
 	# Contacts, and their names in the calls, Messages (on sms.c's mailbox) and speed dial.
 	set(cname ui_contacts_${board})
 	add_executable(${cname} runner.c contact_photo.c softkey_apps.c sms.c ${FW89_UI_SOURCES} ${sdk_srcs}
-		"${FW89_ROOT}/apps/contacts/contacts.c" "${FW89_ROOT}/apps/messages/messages.c"
+		"${FW89_ROOT}/apps/contacts/contacts.c" "${FW89_ROOT}/apps/messages/messages.c" "${FW89_ROOT}/apps/messages/links.c"
 		"${FW89_ROOT}/apps/calls/calls.c"
 		${ui_shortcuts_srcs} ${ui_srcs_extra}
 		"${CMAKE_CURRENT_BINARY_DIR}/apps_table_contacts.c" "${gen}/ui_tokens.h")

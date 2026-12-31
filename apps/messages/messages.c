@@ -9,6 +9,8 @@
 
 #include <fw89/fw89.h>
 
+#include "links.h"
+
 struct summary {
 	uint32_t id, time;
 	char number[33];
@@ -33,8 +35,8 @@ struct messages {
 	struct summary rows[100 + 64]; /* Stock SMS.dat and existing FW89 records. */
 	unsigned n;
 	struct fw89_sms opened;
-	char links[481];
-	const char *items[24];
+	char links[LINKS_SIZE(481)];
+	const char *items[LINKS_MAX];
 	unsigned nlinks, link;
 	char number[21], text[481], confirm[64];
 	unsigned parts;
@@ -564,60 +566,29 @@ static void link_action(fw89_screen *s, int i) {
 	if (i == 0) {
 		if (fw89_copy_text(value))
 			fw89_error(fw89_tr("tools.failed"));
-	} else if (strstr(value, "://")) {
-		if (fw89_app_start("agave", value))
+	} else if (links_is_url(value)) {
+		char url[7 + sizeof(m->opened.text)];
+		snprintf(url, sizeof(url), "%s%s", strstr(value, "://") ? "" : "http://", value);
+		if (fw89_app_start("agave", url))
 			fw89_error(fw89_tr("tools.failed"));
-	} else
-		fw89_dial(value);
+	} else {
+		char number[LINKS_DIGITS + 2];
+		links_dialled(value, number);
+		fw89_dial(number);
+	}
 }
 static void link_select(fw89_screen *s, int i) {
 	if (i < 0)
 		return;
 	struct messages *m = fw89_screen_ctx(s);
 	m->link = i;
-	bool url = strstr(m->items[i], "://") != NULL;
+	bool url = links_is_url(m->items[i]);
 	const char *opts[] = {fw89_tr("extras.copy"), fw89_tr(url ? "extras.open" : "extras.call")};
 	bool open = !url;
 	for (unsigned j = 0; url && j < fw89_app_count(); j++)
 		if (!strcmp(fw89_app_at(j)->id, "agave"))
 			open = true;
 	fw89_sheet(s, m->items[i], opts, open ? 2 : 1, 0, link_action);
-}
-static void find_links(struct messages *m) {
-	m->nlinks = 0;
-	char *out = m->links;
-	const char *text = m->opened.text;
-	for (const char *p = text; *p && m->nlinks < 24;) {
-		const char *start = p;
-		unsigned scheme = !strncmp(p, "https://", 8) ? 8 : !strncmp(p, "http://", 7) ? 7 : 0;
-		size_t len;
-		if (scheme) {
-			p += strcspn(p, " \r\n\t<>\"");
-			len = p - start;
-			while (len > scheme && strchr(".,!?;:)]", start[len - 1]))
-				len--;
-			if (len <= scheme)
-				continue;
-		} else {
-			if (*p == '+')
-				p++;
-			size_t digits = strspn(p, "0123456789");
-			p += digits;
-			if (p == start) {
-				p++;
-				continue;
-			}
-			if (digits < 3 || digits > 20)
-				continue;
-			len = p - start;
-		}
-		if (len + 1 > sizeof(m->links) - (size_t)(out - m->links))
-			break;
-		m->items[m->nlinks++] = out;
-		memcpy(out, start, len);
-		out[len] = 0;
-		out += len + 1;
-	}
 }
 static void choice(fw89_screen *s, int index) {
 	struct messages *m = fw89_screen_ctx(s);
@@ -660,7 +631,7 @@ static bool view_key(fw89_screen *s, const struct fw89_key *k) {
 	        (k->role != FW89_ROLE_SOFT_LEFT && k->role != FW89_ROLE_CENTER))
 		return false;
 	struct messages *m = fw89_screen_ctx(s);
-	find_links(m);
+	m->nlinks = links_find(m->opened.text, m->links, sizeof(m->links), m->items);
 	const char *const names[] = {[LINKS] = fw89_tr("extras.links"),
 	        [RESEND] = fw89_tr("messages.resend"),
 	        [REPLY] = fw89_tr(

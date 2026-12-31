@@ -1910,8 +1910,11 @@ snoozed; and one while the phone sleeps with its screen off.
 
 ### Messages
 
-**Options → Links and numbers** lists HTTP and HTTPS addresses and phone numbers in a
-message. Choose a value, then Copy, Call or Open. Opening a web link requires Agave.
+**Options → Links and numbers** lists the addresses (`http://`, `https://`, `www.`) and the numbers in a
+message as they are written. Choose a value, then Copy, Call or Open. Opening a web link requires Agave.
+A phone number may be written in groups, parted by a space, a hyphen or parentheses: from `+` or a Russian
+8 on, with the area code in parentheses, or as `495 123-45-67` and `123-45-67`. The digits of dates, times
+and sums stay in pieces.
 
 - A row shows the name or number and, for a received message, when it came (the time today, the date
   before that) and how its text begins; for a sent one its state and time. An unread one has the
