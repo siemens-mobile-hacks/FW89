@@ -123,7 +123,7 @@ static void show_part(const struct files_op *o, const struct fop_progress *p) {
 	bool marked = false;
 	for (unsigned i = 0; i < o->list->n; i++)
 		marked |= o->list->items[i].err && o->list->items[i].err != -ENOENT;
-	marked &= files_drive_ready(files_drive_of(o->src));
+	marked &= !o->list->clipboard && files_drive_ready(files_drive_of(o->src));
 	of_n(line, sizeof(line), "files.part_items", p->items_done, o->list->n);
 	if (marked)
 		snprintf(line + strlen(line), sizeof(line) - strlen(line), " %s",
@@ -1259,7 +1259,7 @@ static void open_created(fw89_screen *s, bool yes) {
 	if (!yes)
 		return;
 	char arg[FOP_PATH_MAX + 6];
-	snprintf(arg, sizeof(arg), "text:%s", f->dialog_path);
+	snprintf(arg, sizeof(arg), "edit:%s", f->dialog_path);
 	if (fw89_app_start("viewer", arg) < 0)
 		fw89_error(fw89_tr("files.cant_open"));
 }
@@ -2391,7 +2391,7 @@ static void review_chosen(fw89_screen *s, int i) {
 	}
 	f->clip_index = base + i - 1;
 	const char *items[] = {fw89_tr("files.remove_link"), fw89_tr("files.change_intent"),
-	        fw89_tr("files.navigate")};
+	        fw89_tr("files.show_in_folder")};
 	fw89_sheet(s, source(f->clip, f->clip_index), items, 3, 0, clip_action);
 }
 static void clip_page(fw89_screen *s, unsigned base) {
@@ -2447,12 +2447,13 @@ static void transfer_ask(fw89_screen *s, struct fop_list *l, int kind, const cha
 	fop_list_put(f->pending_list);
 	f->pending_list = fop_list_hold(l);
 	f->transfer_kind = kind;
-	char buf[64];
+	char buf[64], at[FOP_PATH_MAX + 32];
+	files_display_path(at, sizeof(at), path);
 	struct fw89_dialog dlg = {.title = fw89_tr(l->direct ? (kind == FOP_MOVE ? "files.move_panel"
 	                                                                         : "files.copy_panel")
 	                                                     : "files.paste"),
 	        .name = fw89_trn("files.items", l->n, buf, sizeof(buf)),
-	        .text = path,
+	        .text = at,
 	        .left = fw89_tr("ui.ok"),
 	        .right = fw89_tr("ui.cancel"),
 	        .done = transfer_yes};

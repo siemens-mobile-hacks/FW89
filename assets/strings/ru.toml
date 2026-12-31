@@ -426,6 +426,7 @@ view = "Вид файлов"
 sort = "Порядок и фильтр"
 clipboard = "Буфер обмена"
 navigate = "Ещё"
+show_in_folder = "Показать в папке"
 preferences = "Настройки"
 keys = "Клавиши"
 full = "Полный экран"
@@ -495,6 +496,7 @@ no_card_hint = "Вставьте карту, чтобы увидеть файл�
 cant_open = "Папка не открывается"
 folder_empty = "Папка пуста"
 folder_empty_hint = "Опции → Новая папка"
+filter_none = "Нет таких имён"
 items = { one = "{n} объект", few = "{n} объекта", many = "{n} объектов" }
 items_over = "Больше {n} объектов"
 marked = { one = "Отмечен {n}", few = "Отмечено {n}", many = "Отмечено {n}" }

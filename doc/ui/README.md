@@ -929,7 +929,7 @@ difference:
 | `rename`, `rename-latin`, `rename-empty`, `new-folder` | Multi-tap editor, see below (`rename-empty`: the field erased, so the right softkey reads Back) | see below |
 | `symbols` | Symbol table over the editor, laid out as the stock's (nine columns, on the S75, S68 and C81 eight) | Joystick, centre/left softkey inserts, Back or `*` closes. In a prose editor, with an emoji library installed (SDK `emoji.h`), `#` turns to a page of emoji |
 | `file-info` | Name, the package's friendly name for an `.elf`, a `.pkg89` or a folder of `/app/share`, type, size (with bytes), length for audio, file count for folders, modified, location | scroll |
-| `folder-empty`, `no-card` | Empty states: "Folder is empty / Options → New folder"; "No memory card / Insert a card to see its files", or "Shared with PC / Turn off Disk sharing to see its files" | – |
+| `folder-empty`, `no-card` | Empty states: "Folder is empty / Options → New folder"; "No name matches" and the filter when it hides everything; "No memory card / Insert a card to see its files", or "Shared with PC / Turn off Disk sharing to see its files" | – |
 | `toast` | Toast above the softkey bar; errors are dialogs ([Conventions](#conventions)) | – |
 
 #### Folder shortcuts and views

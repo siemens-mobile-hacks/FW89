@@ -436,8 +436,10 @@ static void folder_build(fw89_screen *s) {
 	}
 	if (!d->n) {
 		d->selecting = false;
-		fw89_empty(s, FW89_ICON_FOLDER_OPEN, fw89_tr("files.folder_empty"),
-		        fw89_tr("files.folder_empty_hint"));
+		bool filtered = d->panel->mask[0];
+		fw89_empty(s, FW89_ICON_FOLDER_OPEN,
+		        fw89_tr(filtered ? "files.filter_none" : "files.folder_empty"),
+		        filtered ? d->panel->mask : fw89_tr("files.folder_empty_hint"));
 		const char *options = fw89_tr("ui.options");
 		fw89_softkeys(s, options, FW89_ICON_NONE, fw89_tr("ui.back"));
 		return;

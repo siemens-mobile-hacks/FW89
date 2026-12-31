@@ -1244,13 +1244,14 @@ static void viewer_resume(fw89_app *app) {
 		fw89_timer_start(app, 0, false, say_changed, v);
 }
 
-/* PATH, "text:PATH" or "hex:PATH". */
+/* PATH, "text:PATH", "hex:PATH", or "edit:PATH": as text, with the editor open. */
 static void viewer_open(fw89_app *app, const char *arg) {
 	struct viewer *v = viewer_of(app);
 	enum mode mode = MODE_AUTO;
 	if (!arg || !v->s)
 		return;
-	if (!strncmp(arg, "text:", 5)) {
+	bool edit = !strncmp(arg, "edit:", 5);
+	if (edit || !strncmp(arg, "text:", 5)) {
 		mode = MODE_TEXT;
 		arg += 5;
 	} else if (!strncmp(arg, "hex:", 4)) {
@@ -1261,6 +1262,8 @@ static void viewer_open(fw89_app *app, const char *arg) {
 		return;
 	open_file(v, arg, mode);
 	fw89_screen_rebuild(v->s);
+	if (edit && !begin_edit(v))
+		fw89_error(fw89_tr("extras.cant_edit"));
 }
 
 static void viewer_destroy(fw89_app *app) {
@@ -1275,7 +1278,7 @@ static void viewer_destroy(fw89_app *app) {
 	free(v);
 }
 
-/* fw89 viewer open [text:|hex:]PATH: as Files opens it; fw89 viewer state: what it shows. */
+/* fw89 viewer open [text:|hex:|edit:]PATH: as Files opens it; fw89 viewer state: what it shows. */
 static int viewer_command(fw89_app *app, int argc, char *argv[]) {
 	struct viewer *v = viewer_of(app);
 	if (argc == 2 && !strcmp(argv[0], "open")) {
