@@ -240,7 +240,7 @@ The idle screen and the main menu are not apps.
     fit around the one in focus.
   - **List,** the default on the smaller screens: a row each with its digit, icon, name and where it
     is. On the square screens the rows are lower, six of them, and where it is stands beside the
-    name, if both fit whole.
+    name, if both fit whole. The longest app names fit whole (`test/ui/switcher-names.walk`).
   - Where the app is isn't said when it is the app's own name.
   - Music has a green mark while it plays: a dot on its icon among the cards, the play icon in the list.
   - An app may name itself there while it runs (`fw89_app_set_label`): Java shows the running MIDlet's
@@ -1747,10 +1747,10 @@ Two screens, both system screens without a header, so the number gets the whole 
   - From the dialling on, Up switches the loudspeaker and Down the microphone; two lines above the
     time say what each key does next, in the accent colour while the loudspeaker is on or the
     microphone off. A headset plugged in takes the call from the loudspeaker.
+  - Right and Left set the call's volume, as the volume keys do. Several SGOLD phones have no volume keys.
   - During an active call, press a digit, * or # to send a tone. The left softkey requests
     *Hold*, then *Resume* when the network confirms the hold. End works while held too.
   - **Incoming:** *Answer* (left softkey, centre or Send) and *Reject* (right softkey or END).
-  - Right and Left set the call's volume, as the volume keys do. Several SGOLD phones have no volume keys.
     The incoming call lights the screen without unlocking it.
     The call screen takes its keys with the keypad locked and with a system dialog up too: the
     low-battery, SIM PIN and charging-details dialogs hide behind the call and show again after

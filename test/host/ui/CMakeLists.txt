@@ -881,6 +881,23 @@ foreach(board el71 s75)
 		set_tests_properties(ui.square_apps.s75 PROPERTIES ENVIRONMENT
 			"FW89_TEST_SQUARE=1;ASAN_OPTIONS=detect_leaks=0:exitcode=99;UBSAN_OPTIONS=halt_on_error=1")
 	endif()
+	set(looks "${board}")
+	if(board STREQUAL "s75")
+		list(APPEND looks square)
+	endif()
+	foreach(lang en ru)
+		foreach(look ${looks})
+			set(test ui.texts_${lang}_switcher_names.${look})
+			set(names_env "ASAN_OPTIONS=detect_leaks=0")
+			if(look STREQUAL "square")
+				list(APPEND names_env "FW89_TEST_SQUARE=1")
+			endif()
+			add_test(NAME ${test} COMMAND ${mname} --texts ${lang}
+				--walk "${FW89_ROOT}/test/ui/switcher-names.walk" --root "${FW89_ROOT}" --data
+				--out "${CMAKE_CURRENT_BINARY_DIR}/texts-${lang}-switcher-names-${look}")
+			set_tests_properties(${test} PROPERTIES ENVIRONMENT "${names_env}")
+		endforeach()
+	endforeach()
 	# A CLDC program's output, with javad and a model of the VM (java_model.c).
 	set(oname ui_j2me_output_${board})
 	add_executable(${oname} runner.c java_model.c ${FW89_UI_SOURCES} ${sdk_srcs}
