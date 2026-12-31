@@ -10182,13 +10182,14 @@
 .text libfw89_app_files.a drives.c.obj .text.drives_key 0x255e8c 152
 .text libfw89_app_files.a drives.c.obj .text.drives_row 0x364c44 432
 .text libfw89_app_files.a drives.c.obj .text.exit_done 0x24347c 24
+.text libfw89_app_files.a drives.c.obj .text.narrow 0xfbb80 32
 .text libfw89_app_files.a files.c.obj .rodata.files_command.str1 0x24e284 240
 .text libfw89_app_files.a files.c.obj .rodata.files_display_path.str1 0x4af3e0 12
 .text libfw89_app_files.a files.c.obj .rodata.files_drive_root.str1 0x4af1c4 12
 .text libfw89_app_files.a files.c.obj .rodata.files_error.str1 0x4af754 12
 .text libfw89_app_files.a files.c.obj .rodata.files_error_text 0x5eeb58 164
 .text libfw89_app_files.a files.c.obj .rodata.files_error_text.str1 0x2512a4 272
-.text libfw89_app_files.a files.c.obj .rodata.files_free_text.str1 0x4af4e0 20
+.text libfw89_app_files.a files.c.obj .rodata.files_free_text.str1 0xfbb14 40
 .text libfw89_app_files.a files.c.obj .rodata.files_icon.str1 0x244714 40
 .text libfw89_app_files.a files.c.obj .rodata.files_is_jar.str1 0x4af77c 8
 .text libfw89_app_files.a files.c.obj .rodata.files_is_library.str1 0x4af7c4 8
@@ -10216,7 +10217,7 @@
 .text libfw89_app_files.a files.c.obj .text.files_drives 0x4af354 56
 .text libfw89_app_files.a files.c.obj .text.files_error 0x243618 92
 .text libfw89_app_files.a files.c.obj .text.files_error_text 0x4af4f4 272
-.text libfw89_app_files.a files.c.obj .text.files_free_text 0x4af4b0 48
+.text libfw89_app_files.a files.c.obj .text.files_free_text 0x4af4b0 68
 .text libfw89_app_files.a files.c.obj .text.files_front 0x4af150 36
 .text libfw89_app_files.a files.c.obj .text.files_icon 0x254634 296
 .text libfw89_app_files.a files.c.obj .text.files_is_jar 0x4af760 28
@@ -20998,6 +20999,7 @@
 .text libfw89_ui.a reminder.c.obj .text.ui_reminder_hide 0x33ffc4 64
 .text libfw89_ui.a reminder.c.obj .text.ui_reminder_key 0x340004 168
 .text libfw89_ui.a reminder.c.obj .text.ui_reminder_moved 0x1cae74 68
+.text libfw89_ui.a reminder.c.obj .text.ui_reminder_next 0xfbb3c 68
 .text libfw89_ui.a reminder.c.obj .text.ui_reminder_shown 0x33fd38 16
 .text libfw89_ui.a reminder.c.obj .text.ui_reminder_snoozed 0x1caf0c 88
 .text libfw89_ui.a reminder.c.obj .text.ui_reminder_take 0x33fb58 332
