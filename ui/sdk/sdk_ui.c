@@ -1256,7 +1256,7 @@ static void flash_message(void) {
 	if (fw89_sms_flash(&m) || m.id == shown)
 		return;
 	shown = m.id;
-	char name[64], text[sizeof(name) + sizeof(m.text) + 2];
+	char name[97], text[sizeof(name) + sizeof(m.text) + 2];
 	bool known = fw89_contact_find(m.number, name, sizeof(name), NULL) > 0;
 	snprintf(text, sizeof(text), "%s\n%s",
 	        known         ? name
@@ -1362,7 +1362,7 @@ void ui_sdk_bus_in(const struct bus_msg *m) {
 				send_result(&msg);
 			if (!err && msg.id == ev.u.sms.id && msg.unread) {
 				ui_message_new(true);
-				char name[64], text[160];
+				char name[97], text[192];
 				bool known = fw89_contact_find(msg.number, name, sizeof(name), NULL) > 0 &&
 				             fw89_sms_named(msg.id) == 0;
 				/* A sender without a name in the contacts: the number, or the name it sent. */

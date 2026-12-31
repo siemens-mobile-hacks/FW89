@@ -14,7 +14,7 @@
 struct summary {
 	uint32_t id, time;
 	char number[33];
-	char name[49]; /* the contact's, or "" */
+	char name[97]; /* the contact's, or "" */
 	char text[48]; /* how it begins, in one line */
 	uint8_t state;
 	bool unread;
