@@ -1562,6 +1562,8 @@ static void menu_row(fw89_screen *s, unsigned i, struct fw89_row *r) {
 	r->icon = a->def->icon;
 	r->app = a->def->id;
 	r->label = fw89_app_menu_name(a->def);
+	if (ui_app_missing(a->def))
+		r->flags = FW89_ROW_DIM;
 	if (UI_SHELL_ONLY)
 		r->sub = a->def->create ? ui_build_commit : ui_tr("ui.unavailable");
 }

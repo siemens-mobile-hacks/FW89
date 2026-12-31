@@ -385,7 +385,8 @@ phone, also in the 3×3 menu.
 - **Other** has everything of the image that the menu doesn't show, About first, then by name in the
   interface's language. An app taken out of the menu is there again (a toast says so), one put into
   the menu leaves it. *Enter PIN* or *Enter PUK* is above About while the SIM waits for it, and the
-  SIM menu is listed when the SIM has one. A new app of the image needs no entry of its own
+  SIM menu is listed when the SIM has one. An app whose package isn't installed is dimmed, as in the
+  menu. A new app of the image needs no entry of its own
   (`collect_other`, `ui/appmgr/appmgr.c`). Installed packages and Java programs that the image has
   no place for are listed in Apps, whether they are in the menu or not.
 - **Storage:** `/data/fw89var/apps/mainmenu.layout` holds only the places the user changed, the idle
