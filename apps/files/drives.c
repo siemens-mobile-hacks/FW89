@@ -4,6 +4,7 @@
 #include <string.h>
 
 #include <fw89/system/store.h>
+#include <fw89/system/usb.h>
 
 #include "files.h"
 
@@ -66,7 +67,9 @@ static void drives_row(fw89_screen *s, unsigned i, struct fw89_row *r) {
 	}
 	fw89_status_get(&st);
 	if (drive == DRIVE_CARD) {
-		r->sub = fw89_tr(st.card == FW89_CARD_FAILED ? "files.card_failed" : "files.not_inserted");
+		r->sub = fw89_tr(st.card == FW89_CARD_FAILED ? "files.card_failed"
+		                 : fw89_usb_has_card()        ? "usb.card"
+		                                              : "files.not_inserted");
 		r->flags |= FW89_ROW_DIM;
 	}
 }
@@ -102,7 +105,8 @@ static void drives_activate(fw89_screen *s, unsigned row) {
 	if (st.card == FW89_CARD_FAILED)
 		fw89_error(fw89_tr("files.card_failed"));
 	else
-		fw89_toast(fw89_tr("files.insert_card"), FW89_ICON_SIM_CARD);
+		fw89_toast(fw89_tr(fw89_usb_has_card() ? "usb.card" : "files.insert_card"),
+		        FW89_ICON_SIM_CARD);
 }
 
 static void exit_done(fw89_screen *s, bool yes) {

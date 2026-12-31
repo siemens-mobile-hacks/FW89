@@ -14,6 +14,7 @@
 #include "install.h"
 #include <fw89/system/drive_strip.h>
 #include <fw89/system/attributes.h>
+#include <fw89/system/usb.h>
 
 /* --- Reading a folder ----------------------------------------------------------------------- */
 
@@ -419,7 +420,9 @@ static void folder_build(fw89_screen *s) {
 	if (!files_drive_ready(files_drive_of(d->path))) {
 		free_entries(d);
 		d->stale = true;
-		fw89_empty(s, FW89_ICON_SIM_CARD, fw89_tr("files.no_card"), fw89_tr("files.no_card_hint"));
+		bool pc = fw89_usb_has_card();
+		fw89_empty(s, FW89_ICON_SIM_CARD, fw89_tr(pc ? "usb.card" : "files.no_card"),
+		        fw89_tr(pc ? "usb.card_hint" : "files.no_card_hint"));
 		fw89_softkeys(s, fw89_tr("ui.options"), FW89_ICON_NONE, fw89_tr("ui.back"));
 		return;
 	}

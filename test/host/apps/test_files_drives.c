@@ -6,6 +6,8 @@
 
 static uint32_t store_free, store_total;
 static int screen_w = 240;
+static struct fw89_usb usb;
+static int drives[] = {DRIVE_PHONE, DRIVE_APPS};
 
 int fw89_ui_size(int which) {
 	CHECK(which == FW89_SIZE_SCREEN_W);
@@ -20,6 +22,10 @@ void fw89_format_size(char *buf, size_t len, uint64_t bytes) {
 }
 void fw89_status_get(struct fw89_status *st) {
 	memset(st, 0, sizeof(*st));
+}
+
+void fw89_usb_get(struct fw89_usb *out) {
+	*out = usb;
 }
 
 void fw89_store_space(uint32_t *free_bytes, uint32_t *total) {
@@ -39,8 +45,8 @@ const char *files_drive_name(int drive) {
 	return drive == DRIVE_APPS ? "Apps" : "Phone";
 }
 unsigned files_drives(int out[DRIVE_COUNT]) {
-	out[0] = DRIVE_PHONE;
-	out[1] = DRIVE_APPS;
+	out[0] = drives[0];
+	out[1] = drives[1];
 	return 2;
 }
 bool files_space(int drive, uint64_t *avail, uint64_t *total, uint64_t *bsize) {
@@ -114,6 +120,15 @@ int main(void) {
 	/* Packages in memory in a RAM boot, or an install that runs: no area to measure. */
 	store_free = store_total = 0;
 	CHECK(!strcmp(row(1).sub, "files.read_only") && row(1).usage == -1);
+
+	/* The card's row, which nothing else than a PC keeps from being mounted. */
+	drives[1] = DRIVE_CARD;
+	fw89_screen_rebuild(the_app.top);
+	CHECK(!strcmp(row(1).sub, "files.not_inserted"));
+	usb = (struct fw89_usb){.disks = true, .phase = FW89_USB_CONNECTED};
+	CHECK(!strcmp(row(1).sub, "usb.card"));
+	usb.phase = FW89_USB_OFF;
+	CHECK(!strcmp(row(1).sub, "files.not_inserted"));
 	puts(failures ? "test_files_drives: FAIL" : "test_files_drives: ok");
 	return failures != 0;
 }
