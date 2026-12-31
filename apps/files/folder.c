@@ -391,6 +391,15 @@ static void drive_indicators(fw89_screen *s, struct files_folder *d) {
 	unsigned mask = (f->available & ~f->prefs.drives) | (1u << current);
 	fw89_title_drives(s, mask, current);
 }
+static void store_free(void *ctx) {
+	struct files *f = ctx;
+	if (fw89_store_running())
+		return;
+	fw89_timer_stop(f->store_wait);
+	f->store_wait = NULL;
+	files_refresh(f);
+}
+
 static void folder_build(fw89_screen *s) {
 	struct files_folder *d = folder_of(s);
 	char buf[96];
@@ -423,7 +432,15 @@ static void folder_build(fw89_screen *s) {
 		fw89_softkeys(s, fw89_tr("ui.options"), FW89_ICON_NONE, fw89_tr("ui.back"));
 		return;
 	}
-	if (d->stale)
+	const bool job = !strcmp(d->path, FILES_PACKAGES) && fw89_store_running();
+	if (job && !f->store_wait)
+		f->store_wait = fw89_timer_start(f->app, 300, true, store_free, f);
+	if (job && d->stale && !d->n) {
+		fw89_empty(s, FW89_ICON_SQUARES_FOUR, fw89_tr("store.busy"), NULL);
+		fw89_softkeys(s, NULL, FW89_ICON_NONE, fw89_tr("ui.back"));
+		return;
+	}
+	if (d->stale && !job)
 		load(d);
 	if (d->err) {
 		fw89_empty(s, FW89_ICON_FOLDER_OPEN, fw89_tr("files.cant_open"),

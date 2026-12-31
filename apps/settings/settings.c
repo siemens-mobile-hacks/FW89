@@ -1294,7 +1294,7 @@ static const struct fw89_screen_def keyboard_def = {
 
 /* The list measures, draws and refocuses the same row. Count packages once
    when entering Settings, including on return from the package manager. */
-static int packages;
+static int packages = -1; /* not counted yet */
 
 /* The second line of the few rows that have one, or NULL. */
 static const char *list_sub(unsigned i) {
@@ -1311,6 +1311,8 @@ static const char *list_sub(unsigned i) {
 			bt_summary(b, n);
 			return b;
 		case R_APPS: {
+			if (packages < 0 && fw89_store_running())
+				return NULL;
 			if (fw89_store_available())
 				snprintf(b, n, "%d %s", packages > 0 ? packages : 0, fw89_tr("settings.apps_installed"));
 			else if (packages > 0)
@@ -1335,7 +1337,8 @@ static void list_row(fw89_screen *s, unsigned i, struct fw89_row *r) {
 
 static void list_build(fw89_screen *s) {
 #if !CABLE_IMAGE
-	packages = fw89_store_packages(NULL);
+	if (!fw89_store_running()) /* a job refuses the question: the last count stays */
+		packages = fw89_store_packages(NULL);
 #endif
 	fw89_title(s, fw89_tr("settings.name"));
 	fw89_list(s, ROOT_COUNT, -1, list_row, 0);

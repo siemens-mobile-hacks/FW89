@@ -20,6 +20,32 @@ static struct {
 	gone_fn gone;
 } g;
 
+static fw89_timer *wait;
+static fw89_screen *waiting;
+
+static void wait_over(void *ctx) {
+	(void)ctx;
+	if (fw89_store_running())
+		return;
+	fw89_screen *s = waiting;
+	packages_wait_end(s);
+	fw89_screen_rebuild(s);
+}
+
+void packages_wait(fw89_screen *s) {
+	waiting = s;
+	if (!wait)
+		wait = fw89_timer_start(fw89_screen_app(s), 300, true, wait_over, NULL);
+}
+
+void packages_wait_end(fw89_screen *s) {
+	if (s != waiting)
+		return;
+	fw89_timer_stop(wait);
+	wait = NULL;
+	waiting = NULL;
+}
+
 static const char *kind_key(int kind) {
 	switch (kind) {
 		case FW89_MODULE_CONSOLE:
@@ -154,6 +180,10 @@ static void uninstall_done(fw89_screen *s, bool left) {
 void package_uninstall(fw89_screen *s, const char *name, gone_fn gone) {
 	struct fw89_store_package p;
 	char text[600];
+	if (fw89_store_running()) {
+		fw89_error(fw89_tr("store.busy"));
+		return;
+	}
 	if (fw89_store_package(name, &p))
 		return;
 	snprintf(g.target, sizeof(g.target), "%s", p.target);
@@ -177,9 +207,16 @@ void package_uninstall(fw89_screen *s, const char *name, gone_fn gone) {
 
 static void info_build(fw89_screen *s) {
 	struct package *v = fw89_screen_ctx(s);
-	fill(v);
+	const bool job = fw89_store_running();
+	if (job)
+		packages_wait(s);
+	else
+		fill(v);
 	fw89_title_data(s, v->p.parts ? v->p.title : v->name);
-	detail_list(s, &v->rows);
+	if (job && !v->p.parts)
+		fw89_empty(s, FW89_ICON_SQUARES_FOUR, fw89_tr("store.busy"), NULL);
+	else
+		detail_list(s, &v->rows);
 	fw89_softkeys(s, v->p.parts ? fw89_tr(v->p.memory ? "apps.remove" : "apps.uninstall") : NULL,
 	        FW89_ICON_NONE, fw89_tr("ui.back"));
 }
@@ -193,6 +230,7 @@ static bool info_key(fw89_screen *s, const struct fw89_key *k) {
 }
 
 static void info_destroy(fw89_screen *s) {
+	packages_wait_end(s);
 	free(fw89_screen_ctx(s));
 }
 

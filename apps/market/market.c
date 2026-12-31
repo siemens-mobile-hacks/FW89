@@ -68,6 +68,8 @@ struct market {
 	struct catalog_item *item;
 	struct catalog_item local_item;
 	struct fw89_store_package *packages, *local;
+	int npackages;
+	fw89_timer *job_wait; /* the list is built again after a store job */
 	struct app_row rows[PAGE];
 	unsigned count, total;
 	bool installed, reveal, removing_users;
@@ -149,8 +151,10 @@ static void clear_pages(struct market_page **pages) {
 
 static void clear_list(struct market *m) {
 	clear_pages(&m->pages);
-	free(m->packages);
-	m->packages = NULL;
+	if (!fw89_store_running()) {
+		free(m->packages);
+		m->packages = NULL;
+	}
 	m->item = NULL;
 	m->local = NULL;
 }
@@ -220,6 +224,17 @@ static void leave(fw89_screen *s) {
 
 static void first_row(fw89_screen *s);
 
+/* A store job refuses every question about the packages: meanwhile they are those of the last
+ * list, if there was one. *OUT may be m->packages itself. */
+static int local_packages(struct market *m, struct fw89_store_package **out) {
+	if (fw89_store_running() && m->packages) {
+		if (out)
+			*out = m->packages;
+		return m->npackages;
+	}
+	return fw89_store_packages(out);
+}
+
 static struct fw89_store_package *lookup(
         struct fw89_store_package *packages, int count, const char *name) {
 	for (int j = 0; j < count; j++)
@@ -253,13 +268,14 @@ static void receive(struct market *m, char *body, size_t len) {
 			return;
 		}
 		struct fw89_store_package *packages = NULL;
-		int n = fw89_store_packages(&packages);
+		int n = local_packages(m, &packages);
 		for (unsigned i = 0; i < p->catalog.count; i++) {
 			bool local = lookup(packages, n, p->catalog.items[i].file.name) != NULL;
 			if (local == m->wanted_installed)
 				m->matched++;
 		}
-		free(packages);
+		if (packages != m->packages)
+			free(packages);
 		if (m->matched < m->wanted_page * PAGE && (!m->wanted_installed || n > 0)) {
 			browse(m, m->list ? m->list : m->home, m->pending + 1, m->requested);
 			return;
@@ -1164,13 +1180,33 @@ static void list_row(fw89_screen *s, unsigned n, struct fw89_row *r) {
 		r->tail = FW89_TAIL_UPDATE;
 }
 
+static void job_over(void *ctx) {
+	struct market *m = ctx;
+	if (fw89_store_running())
+		return;
+	fw89_timer_stop(m->job_wait);
+	m->job_wait = NULL;
+	if (m->list)
+		fw89_screen_rebuild(m->list);
+}
+
 static void list_build(fw89_screen *s) {
 	struct market *m = state(s);
 	int n = 0;
+	bool unknown = false;
 	if (m->channel < 0) {
-		free(m->packages);
-		m->packages = NULL;
-		n = fw89_store_packages(&m->packages);
+		struct fw89_store_package *packages = NULL;
+		n = local_packages(m, &packages);
+		if (packages != m->packages) {
+			free(m->packages);
+			m->packages = packages;
+		}
+		m->npackages = n > 0 ? n : 0;
+		if (fw89_store_running()) {
+			unknown = !m->packages;
+			if (!m->job_wait)
+				m->job_wait = fw89_timer_start(m->app, 300, true, job_over, m);
+		}
 		fw89_title_tabs(s, fw89_tr("market.available"), fw89_tr("market.installed"), m->installed);
 		if (*m->query)
 			fw89_list_path(s, m->query);
@@ -1189,7 +1225,8 @@ static void list_build(fw89_screen *s) {
 	else
 		fw89_empty(s,
 		        m->channel < 0 && *m->query ? FW89_ICON_MAGNIFYING_GLASS_MINUS : FW89_ICON_GLOBE,
-		        fw89_tr(m->channel >= 0              ? "market.no_channels"
+		        fw89_tr(unknown && m->installed      ? "store.busy"
+		                : m->channel >= 0            ? "market.no_channels"
 		                : m->installed && !*m->query ? "market.no_apps"
 		                                             : "market.empty"),
 		        NULL);
@@ -1210,7 +1247,7 @@ static void extend(fw89_screen *s, bool installed, unsigned page) {
 	m->wanted_installed = installed;
 	m->wanted_page = page;
 	m->matched = 0;
-	int n = fw89_store_packages(NULL);
+	int n = local_packages(m, NULL);
 	if (installed == m->installed)
 		m->matched = m->total;
 	else if (n)
@@ -1262,7 +1299,7 @@ static bool list_key(fw89_screen *s, const struct fw89_key *k) {
 		return true;
 	}
 	if (k->role == FW89_ROLE_LEFT || k->role == FW89_ROLE_RIGHT) {
-		if (m->next_page && fw89_store_packages(NULL) > 0) {
+		if (m->next_page && local_packages(m, NULL) > 0) {
 			extend(s, !m->installed, 1);
 			return true;
 		}
@@ -1580,6 +1617,8 @@ static void destroy(fw89_app *app) {
 	stop_background(m);
 	fw89_release_free(m->release);
 	clear_list(m);
+	free(m->packages);
+	fw89_timer_stop(m->job_wait);
 	if (m->preview[0])
 		unlink(m->preview);
 	free(m);

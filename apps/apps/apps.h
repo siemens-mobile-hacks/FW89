@@ -28,6 +28,10 @@ typedef void (*gone_fn)(fw89_screen *s);
 /* packages.c */
 void package_show(fw89_app *app, const char *name);
 void package_uninstall(fw89_screen *s, const char *name, gone_fn gone);
+/* A store job refuses every question about the packages: screen S is built again once it has
+   ended. One screen at a time, the front one; packages_wait_end() when S goes. */
+void packages_wait(fw89_screen *s);
+void packages_wait_end(fw89_screen *s);
 const char *package_state(int state, const char *missing, char *buf, size_t len);
 
 /* java.c */

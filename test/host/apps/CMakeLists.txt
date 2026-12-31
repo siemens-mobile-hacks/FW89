@@ -248,6 +248,15 @@ target_compile_options(test_camera_prefs PRIVATE -Wall -Wextra -Werror ${APPS_SA
 target_link_options(test_camera_prefs PRIVATE ${APPS_SANITIZE})
 add_test(NAME apps.camera_prefs COMMAND test_camera_prefs)
 
+# The Apps list and its packages (apps.c and packages.c, included) during a store job.
+add_executable(test_apps_app test_apps_app.c)
+set_target_properties(test_apps_app PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
+target_include_directories(test_apps_app PRIVATE "${FW89_ROOT}/sdk/include" "${FW89_ROOT}/apps/apps")
+target_compile_definitions(test_apps_app PRIVATE _POSIX_C_SOURCE=200809L _DEFAULT_SOURCE)
+target_compile_options(test_apps_app PRIVATE -g -O1 -Wall -Wextra -Werror ${APPS_SANITIZE})
+target_link_options(test_apps_app PRIVATE ${APPS_SANITIZE})
+add_test(NAME apps.test_apps_app COMMAND test_apps_app)
+
 # Disk usage's tree (apps/disk_usage/tree.c), and the voice recorder's file
 # read back with the player's decoder (apps/recorder/wav.c).
 add_executable(test_disk_tree test_disk_tree.c "${FW89_ROOT}/apps/disk_usage/tree.c"

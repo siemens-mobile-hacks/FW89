@@ -87,11 +87,18 @@ static void empty(fw89_screen *s) {
 
 static void packages_build(fw89_screen *s) {
 	struct packages *l = fw89_screen_ctx(s);
-	free(l->p);
-	l->n = fw89_store_packages(&l->p);
+	const bool job = fw89_store_running();
+	if (job) {
+		packages_wait(s);
+	} else {
+		free(l->p);
+		l->n = fw89_store_packages(&l->p);
+	}
 	fw89_title(s, fw89_tr("settings.apps"));
 	if (l->n > 0)
 		fw89_list(s, (unsigned)l->n, FW89_ROW_DOUBLE, packages_row, 0);
+	else if (job)
+		fw89_empty(s, FW89_ICON_SQUARES_FOUR, fw89_tr("store.busy"), NULL);
 	else
 		empty(s);
 	fw89_softkeys(s, NULL, l->n > 0 ? FW89_ICON_CHECK : FW89_ICON_NONE, fw89_tr("ui.back"));
@@ -105,6 +112,7 @@ static void packages_activate(fw89_screen *s, unsigned row) {
 
 static void packages_destroy(fw89_screen *s) {
 	struct packages *l = fw89_screen_ctx(s);
+	packages_wait_end(s);
 	free(l->p);
 	free(l);
 }
@@ -145,6 +153,7 @@ static struct {
 	struct texts *texts;
 	struct jars jars;
 	bool known;    /* there was a list of the Java programs: before that no row is shown */
+	bool listed;   /* the entries are what was there before a store job */
 	bool updating; /* this build shows another list of them */
 	char focus[FW89_JAVA_PATH_MAX + 1]; /* the name of the entry in focus */
 	struct icons *icons;
@@ -335,17 +344,26 @@ static void list_row(fw89_screen *s, unsigned i, struct fw89_row *r) {
 }
 
 static void list_build(fw89_screen *s) {
+	const bool job = fw89_store_running();
+	bool reading = false;
 	keep_focus();
-	if (!g.updating)
-		jars_open();
-	/* Asked first: once the thread is done, the list is there. */
-	const bool coming = !jars_wait(0);
-	g.known |= jars_get(&g.jars);
-	const bool reading = !g.known && coming;
-	if (reading)
-		clear();
-	else
-		collect();
+	if (job) {
+		packages_wait(s);
+		if (!g.listed)
+			clear();
+	} else {
+		if (!g.updating)
+			jars_open();
+		/* Asked first: once the thread is done, the list is there. */
+		const bool coming = !jars_wait(0);
+		g.known |= jars_get(&g.jars);
+		reading = !g.known && coming;
+		if (reading)
+			clear();
+		else
+			collect();
+		g.listed = !reading;
+	}
 	/* Icons decoded over another theme's colour are made again. */
 	if (!g.icons || g.icons_bg != icons_bg()) {
 		icons_free(g.icons);
@@ -361,6 +379,8 @@ static void list_build(fw89_screen *s) {
 				fw89_list_follow(s, i);
 				break;
 			}
+	} else if (job) {
+		fw89_empty(s, FW89_ICON_SQUARES_FOUR, fw89_tr("store.busy"), NULL);
 	} else if (reading) {
 		fw89_empty(s, FW89_ICON_SQUARES_FOUR, fw89_tr("apps.reading"), NULL);
 	} else {
@@ -473,6 +493,7 @@ static bool list_key(fw89_screen *s, const struct fw89_key *k) {
 
 static void list_destroy(fw89_screen *s) {
 	(void)s;
+	packages_wait_end(s);
 	icons_set_screen(g.icons, NULL);
 	g.screen = NULL;
 }
