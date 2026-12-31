@@ -1586,7 +1586,8 @@ Settings → SIM and network, `test/ui/phone.walk` (goldens `phone-*`, on the st
   *Looking for networks*, then the list with each network's signal, or *Refused this SIM before*). Centre
   on a network connects to it (*Connecting to …*). *Cancel* goes back to the network that the phone had,
   and so do END during the search or its list and three minutes without a choice. END while connecting
-  lets it go on.
+  lets it go on. The search and the list also go on while a call or a notice covers them and while
+  another app is in front.
 - **How it ended** is told over any screen, as it may come after Settings was left
   (`ui/appmgr/network.c`): a toast *Connected to …*, or an error that says what went wrong (nothing
   found, can't be reached, does not accept this SIM, a call is on, no SIM) and what the phone does now:
