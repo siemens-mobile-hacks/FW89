@@ -72,6 +72,7 @@ def serve(tls):
         headers, _, data = req.partition(b'\r\n\r\n')
         assert line == [b'POST', b'/v1/logs', b'HTTP/1.1']
         assert b'Content-Type: application/zip' in headers
+        assert b'User-Agent: FW89/0123456789abcd+ (EL71abc)\r\n' in headers
         length = int(headers.split(b'Content-Length: ')[1].split(b'\r\n')[0])
         assert length > 65536
         while len(data) < length:

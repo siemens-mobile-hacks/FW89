@@ -18,6 +18,7 @@
 #include <time.h>
 #include <unistd.h>
 
+#include <fw89/device.h>
 #include <fw89/system/fetch.h>
 
 #define BUFFER_INITIAL 8192
@@ -33,6 +34,7 @@ struct fetch {
 	struct fetch_result res;
 	struct fetch_sink sink;
 	int (*transform)(struct fetch_result *);
+	char agent[32]; /* "FW89/aea5a04 (EL71)": the store counts phones and builds by it */
 	char request[URL_PATH_MAX + 256];
 	struct url url;
 	fw89_tls *tls;     /* from the handshake to the end of the fetch */
@@ -551,9 +553,10 @@ static void *run(void *arg) {
 		if (err)
 			goto out;
 		snprintf(f->request, sizeof(f->request),
-		        "POST %s HTTP/1.1\r\nHost: %s%s%s\r\nUser-Agent: FW89/0.1\r\n"
+		        "POST %s HTTP/1.1\r\nHost: %s%s%s\r\nUser-Agent: %s\r\n"
 		        "Content-Type: application/zip\r\nContent-Length: %u\r\nConnection: close\r\n\r\n",
-		        f->url.path, f->url.host, f->url.port[0] ? ":" : "", f->url.port, (unsigned)size);
+		        f->url.path, f->url.host, f->url.port[0] ? ":" : "", f->url.port, f->agent,
+		        (unsigned)size);
 		if (cancelled(f)) {
 			err = -ECANCELED;
 			goto out;
@@ -784,18 +787,22 @@ static fetch *launch(const struct url *u, int prio, int *err, const struct fetch
 	f->url = *u;
 	f->upload = upload;
 	f->transform = transform;
+	struct fw89_device device;
+	fw89_device_info(&device);
+	snprintf(f->agent, sizeof(f->agent), "FW89/%s (%s)", device.commit, device.model);
 	if (sink)
 		f->sink = *sink;
 	if (!upload)
 		snprintf(f->request, sizeof(f->request),
 		        "GET %s HTTP/1.1\r\n"
 		        "Host: %s%s%s\r\n"
-		        "User-Agent: FW89/0.1\r\n"
+		        "User-Agent: %s\r\n"
 		        "Accept: text/html, text/plain;q=0.9, */*;q=0.5\r\n"
 		        "Accept-Encoding: %s\r\n"
 		        "Connection: close\r\n"
 		        "\r\n",
-		        u->path, u->host, u->port[0] ? ":" : "", u->port, sink ? "identity" : "gzip");
+		        u->path, u->host, u->port[0] ? ":" : "", u->port, f->agent,
+		        sink ? "identity" : "gzip");
 	pthread_mutex_init(&f->lock, NULL);
 	pthread_attr_init(&attr);
 	pthread_attr_setstacksize(&attr, FETCH_STACK_SIZE);

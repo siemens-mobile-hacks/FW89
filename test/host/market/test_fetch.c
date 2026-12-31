@@ -22,6 +22,7 @@
 #include <time.h>
 #include <unistd.h>
 
+#include <fw89/device.h>
 #include <fw89/tls.h>
 #include <platform/rtc.h>
 
@@ -95,6 +96,12 @@ static volatile int answer_for = A_LENGTH;
 static volatile int served;
 static volatile int hold_ms; /* A_CLOSE: wait before closing, to exercise the timeout */
 
+/* The longest model and commit struct fw89_device holds. */
+void fw89_device_info(struct fw89_device *out) {
+	*out = (struct fw89_device){
+	        .model = "EL71abc", .commit = "0123456789abcd+", .imei = "490154203237518"};
+}
+
 static const char BODY[] = "<html><body><p>Hello, <b>phone</b>!</p></body></html>";
 
 static void send_all(int fd, const char *p, size_t len) {
@@ -156,6 +163,8 @@ static void answer(int fd) {
 			say(fd, "\r\n\r\n");
 			break;
 		case A_LENGTH:
+			CHECK(strncmp(req, "GET ", 4) || /* a TLS hello, in test_https() */
+			      strstr(req, "\r\nUser-Agent: FW89/0123456789abcd+ (EL71abc)\r\n"));
 			n = snprintf(head, sizeof(head), "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\n"
 			              "Content-Length: %zu\r\nConnection: close\r\n\r\n", strlen(BODY));
 			send_all(fd, head, (size_t)n);

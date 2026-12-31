@@ -79,6 +79,7 @@ def catalog(work, image):
 
 class Fixture(http.server.BaseHTTPRequestHandler):
     def do_GET(self):
+        self.server.agents.add(self.headers.get('User-Agent'))
         url = urlsplit(self.path)
         if url.path == '/v1/apps' and parse_qs(url.query).get('limit') != ['25']:
             self.send_error(400)
@@ -317,6 +318,7 @@ def main():
         work = Path(folder)
         server.files = catalog(work, image)
         server.queries = []
+        server.agents = set()
         flash(work, image, a.board, base, server.server_port)
         serve(server, work)
         try:
@@ -324,6 +326,10 @@ def main():
                            '--serial', '--accessory', 'none'), 'emulator start failed')
             try:
                 walk(Phone(name, a.board), a.update_goldens, server.queries)
+                agent, = server.agents
+                require(re.fullmatch(rf'FW89/[0-9a-f]{{7,}}\+? \({a.board.upper()}\)', agent),
+                        f'user agent {agent!r}')
+                print(f'user agent: {agent}', flush=True)
             finally:
                 emu_ok('stop', name)
         finally:

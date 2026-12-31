@@ -153,8 +153,10 @@ allowed include there):
   `fw89_tls_read` and `fw89_tls_write`. A failure
   of the handshake or of the certificate ends the fetch with the TLS client's reason
   (`tls_error`, `tls_text` in the result).
-- A download request is `GET path HTTP/1.1`, `Host`, `User-Agent: FW89/0.1`, an `Accept` for
-  text and `Connection: close`. Buffered GETs advertise `Accept-Encoding: gzip`
+- A download request is `GET path HTTP/1.1`, `Host`, `User-Agent: FW89/COMMIT (MODEL)`, an `Accept` for
+  text and `Connection: close`. The agent, as in `FW89/aea5a04 (EL71)`, goes with every store
+  request, the log upload included. A `+` after the commit marks a build with local changes. The
+  store's access log counts phones by it. Buffered GETs advertise `Accept-Encoding: gzip`
   and also accept plain responses. After HTTP dechunking, the client checks
   the gzip member, CRC and decoded length within 64 KiB. Fixed-size binary
   downloads request `identity` and reject additional content encodings.
