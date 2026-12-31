@@ -309,7 +309,7 @@ key soft_left
 expect messages/compose+dialog
 key soft_left
 expect messages/compose+error
-text @ui.simcode_pin_first
+text @messages.sim_locked
 key soft_right
 status registration=searching
 key soft_left

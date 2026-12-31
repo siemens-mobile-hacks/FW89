@@ -71,7 +71,7 @@ static const char *failure(int err) {
 		case -EAGAIN: return fw89_tr("messages.sim_reading");
 		case -ENETDOWN:
 			fw89_status_get(&now);
-			return fw89_tr(now.registration == FW89_REG_PIN_REQUIRED ? "ui.simcode_pin_first"
+			return fw89_tr(now.registration == FW89_REG_PIN_REQUIRED ? "messages.sim_locked"
 			                                                         : "messages.offline");
 		case -ENOSPC: return fw89_tr("messages.full");
 		case -EBUSY: return fw89_tr("messages.busy");

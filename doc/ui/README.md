@@ -1951,7 +1951,8 @@ and sums stay in pieces.
 - A message that fails while it is sent gives the notice *Send failed* with the recipient, with the
   message tone; *Show* opens Messages. During a call it waits for the call's end. The list, when it is
   in front, shows the failure itself.
-- While the SIM waits for its PIN, sending says *Enter the PIN first.*, as calling does.
+- While the SIM waits for a code, sending says *The SIM waits for its PIN or PUK.* Calling names the one it
+  needs: *Enter the PIN first.*, *Enter PUK*, or that no PUK try is left.
 - The notice of a new message names the contact, else the number or the name the sender gave. A long
   message has one, when all its parts are here, or a minute after the last one if some are missing. The
   envelope in the status bar stays until the list was in front, over a restart too.
