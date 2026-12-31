@@ -12,7 +12,7 @@ uint32_t sms_command(const char *what);
 static struct fw89_sms box[16];
 static unsigned count;
 static uint32_t last;
-static bool held, fail;
+static bool held, fail, offline;
 static uint8_t waiting[FW89_SMS_WAITING_KINDS];
 static unsigned told;
 static struct fw89_sms flash;
@@ -76,6 +76,8 @@ int __wrap_fw89_sms_submit_report(
         const char *number, const char *text, unsigned max_parts, bool report, uint32_t *id) {
 	(void)max_parts;
 	(void)report;
+	if (offline)
+		return -ENETDOWN;
 	*id = add(number, text, fail ? FW89_SMS_FAILED : FW89_SMS_SENT);
 	return 0;
 }
@@ -102,14 +104,29 @@ int __wrap_fw89_sms_flash(struct fw89_sms *out) {
 	return flash.id ? 0 : -ENOENT;
 }
 
-/* "full", "room": the mailbox. "fail", "work": the next sends. "flash:TEXT": a class 0 message.
-   "waiting:V,F,E,O": the network's mailboxes. */
+/* "sending", then "failed" or "accepted"; "interrupted". "offline": no send is
+   taken. "full", "room": the mailbox. "fail",
+   "work": the next sends. "flash:TEXT": a class 0 message. "waiting:V,F,E,O": the network's
+   mailboxes. */
 uint32_t sms_command(const char *what) {
 	/* A part of a long message came after it, and isn't told yet. */
 	if (!strcmp(what, "behind")) {
 		uint32_t id = add("1003", "Whole", FW89_SMS_INBOX);
 		add("1004", "Part", FW89_SMS_INBOX);
 		return id;
+	}
+	/* A message goes out ("sending") and fails; "interrupted" failed in the run before. */
+	if (!strcmp(what, "sending"))
+		return add("+79161234567", "On its way", FW89_SMS_SENDING);
+	if (!strcmp(what, "interrupted"))
+		return add("1005", "Long ago", FW89_SMS_FAILED);
+	if (!strcmp(what, "failed") || !strcmp(what, "accepted")) {
+		for (unsigned i = 0; i < count; i++) {
+			if (box[i].state != FW89_SMS_SENDING)
+				continue;
+			box[i].state = what[0] == 'f' ? FW89_SMS_FAILED : FW89_SMS_SENT;
+			return box[i].id;
+		}
 	}
 	if (!strncmp(what, "flash:", 6)) {
 		flash.id++;
@@ -118,6 +135,8 @@ uint32_t sms_command(const char *what) {
 	} else if (sscanf(what, "waiting:%hhu,%hhu,%hhu,%hhu", &waiting[0], &waiting[1], &waiting[2],
 	                   &waiting[3]) == 4) {
 		told++;
+	} else if (!strcmp(what, "offline")) {
+		offline = true;
 	} else if (!strcmp(what, "full") || !strcmp(what, "room"))
 		held = what[0] == 'f';
 	else

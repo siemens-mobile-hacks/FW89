@@ -1948,6 +1948,10 @@ and sums stay in pieces.
   retried on restart.
 - The notice of a new message names the contact, else the number or the name the sender gave. A long
   message has one, when all its parts are here, or a minute after the last one if some are missing. The
+- A message that fails while it is sent gives the notice *Send failed* with the recipient, with the
+  message tone; *Show* opens Messages. During a call it waits for the call's end. The list, when it is
+  in front, shows the failure itself.
+- While the SIM waits for its PIN, sending says *Enter the PIN first.*, as calling does.
   envelope in the status bar stays until the list was in front, over a restart too.
 - Without room for a message that comes, the notice *SMS storage full* asks to delete some, once until
   a message is deleted, with the message tone; the envelope is red meanwhile. The network keeps the

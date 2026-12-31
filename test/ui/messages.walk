@@ -220,3 +220,63 @@ status registration=registered operator=Beeline provider=
 sms waiting:0,0,0,0
 expect home
 shot voicemail-gone
+
+# A message that fails after Messages was left is told once, one that failed before the start never.
+sms interrupted
+expect home
+sms sending
+expect home
+sms accepted
+expect home
+sms sending
+sms failed
+expect home+error
+text @messages.failed
+shot send-failed
+sms interrupted
+key soft_right
+expect home
+# In a call it waits for the end.
+status number=1001 call=active
+sms sending
+sms failed
+expect call
+status call=none
+expect home+error
+key soft_left
+expect messages/messages
+# The list shows it itself, a message opened from it doesn't.
+sms sending
+sms failed
+expect messages/messages
+sms sending
+key center
+expect messages/message
+sms failed
+expect messages/message+error
+key soft_right
+key soft_right
+# The SIM waits for its PIN: a refused send names it.
+status registration=pin
+expect messages/messages+pin
+key soft_right
+expect messages/messages
+sms offline
+ui app-open messages to:1006
+expect messages/compose
+key center
+expect messages/editor
+type 44
+key soft_left
+expect messages/compose
+key soft_left
+expect messages/compose+dialog
+key soft_left
+expect messages/compose+error
+text @ui.simcode_pin_first
+key soft_right
+status registration=searching
+key soft_left
+key soft_left
+expect messages/compose+error
+text @messages.offline

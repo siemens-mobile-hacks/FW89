@@ -1268,6 +1268,36 @@ static void flash_message(void) {
 	ui_ring_message();
 }
 
+static void messages_show(void) {
+	fw89_app_start("messages", NULL);
+}
+
+static void failure_read(void) {
+}
+
+/* A message that was being sent and now has failed. One that failed before the phone started was
+ * never seen being sent. */
+static void send_result(const struct fw89_sms *m) {
+	static uint32_t sending;
+	if (m->state == FW89_SMS_SENDING) {
+		sending = m->id;
+		return;
+	}
+	if (m->id != sending)
+		return;
+	sending = 0;
+	const fw89_screen *front = ui_front();
+	bool listed = front->app && !strcmp(front->app->def->id, "messages") &&
+	              !strcmp(front->def->id, "messages") && !ui_call_shown;
+	if (m->state != FW89_SMS_FAILED || listed)
+		return;
+	char name[97];
+	bool known = fw89_contact_find(m->number, name, sizeof(name), NULL) > 0;
+	ui_notice_keep(ui_tr("messages.failed"), known ? name : m->number, ui_tr("calls.show"),
+	        messages_show, failure_read);
+	ui_ring_message();
+}
+
 /* One notice of what waits in the network's mailboxes, as long as the network says so. */
 static void mailboxes(void) {
 	static const char *const kinds[] = {
@@ -1328,6 +1358,8 @@ void ui_sdk_bus_in(const struct bus_msg *m) {
 			int err;
 			while (!(err = fw89_sms_get(i, &msg)) && msg.id > ev.u.sms.id)
 				i++;
+			if (!err && msg.id == ev.u.sms.id)
+				send_result(&msg);
 			if (!err && msg.id == ev.u.sms.id && msg.unread) {
 				ui_message_new(true);
 				char name[64], text[160];
