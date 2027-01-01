@@ -732,13 +732,9 @@ def check_playback(phone, codec, seconds, rate, music, camera, opened, offset, d
 
 def send_selected(phone, keys):
     start = phone.size()
-    assert emu_ok('serial', phone.name, '--send', r'fw89 files option /data/ReadOnly.txt files.info\r',
+    assert emu_ok('serial', phone.name, '--send', r'fw89 files option /data/ReadOnly.txt files.send_bt\r',
                   '--expect', 'files: OK', '--timeout', 20)
-    assert phone.wait(re.compile(rb'ui: shown files/file-info(?:\+hud)? keys '), start)
-    keys('soft_right', 'soft_left', 'up', 'up', 'up')  # Send via Bluetooth, before Select and Select all
-    assert emu_ok('shot', phone.name, phone.log.parent / 'send-option.png')
-    keys('center')
-    assert phone.path == 'files/bt-send', phone.path
+    assert phone.wait(re.compile(rb'ui: shown files/bt-send(?:\+hud)? keys '), start)
     keys('center')
 
 

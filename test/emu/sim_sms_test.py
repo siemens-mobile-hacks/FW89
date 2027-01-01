@@ -37,6 +37,7 @@ def copy_text(phone, multipart):
     tail = 'BTailText' if multipart else ''
     text = first + tail
     send = 'send2' if multipart else 'send'
+    sent = phone.log.stat().st_size
     command(f'{send} 1001 {text}', 'send 0 id=')
     deadline = PhoneDeadline(phone.name, 90)
     while not deadline.expired():
@@ -49,6 +50,11 @@ def copy_text(phone, multipart):
         phone_sleep(phone.name, 1)
     else:
         raise Failure('outgoing SMS did not settle')
+    if match[2] == '3':
+        phone.pos = sent
+        phone.await_line(r'ui: shown home\+error keys', timeout=12)
+        phone.shot(phone.log.parent, 'failed')
+        phone.press('kp_enter:180')  # OK: read
     phone.pos = phone.log.stat().st_size
     phone.press('kp_enter:180', '5:180')
     phone.await_line('ui: shown messages/messages keys', timeout=12)

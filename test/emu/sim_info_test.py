@@ -157,7 +157,7 @@ def works(args, flash, storage):
         c.console('fw89 sim lose 1000', 'sim: lose 0')
         c.read()
         c.until(r'^The card stopped answering at \d\d:\d\d', "^State: doesn't answer any more",
-                '^Home network: 001-01', 'no answer: .*not repaired')
+                '^Home network: 001-01', '(no answer|line error): .*not repaired')  # lost before or within an answer
         c.until(r'^Contacts: not readable: .*\(before: 3 of 250\)')
         c.shot('lost')
         c.console('fw89 sim lose 0', 'sim: lose 0')
@@ -176,7 +176,11 @@ def works(args, flash, storage):
         c.shot('gsm-off')
 
         c.console('fw89 logs flush', 'logs: ')
-        log = c.console('cat /data/fw89var/logs/dmesg.log', 'gsm off - signal 0')
+        log = c.console('cat /data/fw89var/logs/dmesg.log; echo log-read', r'(?m)^log-read')
+        if 'gsm off - signal 0' not in log:  # rotated since
+            log += c.console('cat /data/fw89var/logs/dmesg.old.log; echo log-read', r'(?m)^log-read')
+        if 'gsm off - signal 0' not in log:
+            raise Failure(f'{c.phone.name}: GSM off is not in the logs')
         for number in whole:
             if number in log:
                 raise Failure(f'{c.phone.name}: a number of the card is in dmesg.log')
