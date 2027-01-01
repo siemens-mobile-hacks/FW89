@@ -10,7 +10,12 @@
  *     | uninstall-users NAME[.pkg89] | open NAME | call NAME [ARGS...] (its main, while open)
  *     | reset NAME | held NAME | close NAME | data NAME (its variables' checksum)
  *     | scribble NAME (over them) | ram COMMAND | managed (later installs are the factory's)
- *     | bundles (remembers the managed ones) | gone (those of them that are) | fail N
+ *     | bundles (remembers those there) | gone (those of them that are) | fail N
+ *     | plan SDK [-IMPORT] [FILE.bin | BUNDLE:FILE]... | apply
+ *
+ * "plan": a system update to firmware with SDK and without IMPORT, with these modules and packages'
+ * files (of 4N bytes). With the core's own SDK the firmware stays. "apply" installs it, as
+ * sdk/src/release.c does.
  *
  * "fail N": the write after N more ones does nothing and returns an error, once.
  *
@@ -524,6 +529,83 @@ static int emit(struct appstore *s, const char *name, const char *out) {
 	return ret;
 }
 
+/* --- An update --- */
+
+static struct release update;
+static struct input {
+	uint8_t *data;
+	size_t len, at;
+} inputs[APPSTORE_MAX];
+
+static int input_read(void *ctx, void *dst, uint32_t len) {
+	struct input *in = ctx;
+	if (!len)
+		return in->at == in->len ? 0 : -EBADMSG;
+	if (len > in->len - in->at)
+		return -EBADMSG;
+	memcpy(dst, in->data + in->at, len);
+	in->at += len;
+	return 0;
+}
+
+static int plan_update(struct appstore *s, int argc, char **argv) {
+	static const char *const names[] = {"core_add", "core_mul", "core_take_app", "core_value",
+	        "memcpy", "printf", "puts", "snprintf", "strlen", "gone_in_v2"};
+	const char *without = argc > 2 && argv[2][0] == '-' ? argv[2] + 1 : "";
+	memset(&update, 0, sizeof(update));
+	update.sdk = argv[1];
+	update.commit = "new";
+	update.abi[0] = abi[0];
+	update.nabi = 1;
+	for (unsigned i = 0; i < sizeof(names) / sizeof(names[0]); i++) {
+		struct elfload_symbol sym = {0};
+		if (!strcmp(names[i], without) || resolve_core(NULL, names[i], 0, &sym))
+			continue;
+		update.exports[update.nexports].name = (char *)names[i];
+		update.exports[update.nexports].addr = sym.addr;
+		update.exports[update.nexports++].mask = sym.structs;
+	}
+	for (int i = *without ? 3 : 2; i < argc; i++) {
+		struct release_item *item = &update.items[update.count];
+		struct input *in = &inputs[update.count++];
+		char *file = strchr(argv[i], ':');
+		in->at = 0;
+		free(in->data);
+		in->data = read_file(file ? file + 1 : argv[i], &in->len);
+		if (!in->data)
+			return -EIO;
+		if (file) {
+			*file = 0;
+			item->part = (struct appstore_part){
+			        .kind = APPSTORE_RESOURCES, .version = "1", .meta = PAGE, .size = 2 * PAGE};
+			snprintf(item->part.name, sizeof(item->part.name), "%s", argv[i]);
+			snprintf(item->part.bundle, sizeof(item->part.bundle), "%s", argv[i]);
+			item->part.receipt[0] = 1;
+		} else if (appstore_bin_info(in->data, in->len, &item->part, NULL, NULL))
+			return -ENOEXEC;
+		item->part.managed = true;
+		item->low = "0";
+		item->high = item->deps = "-";
+		item->root = item->part.bundle;
+	}
+	bool same = !strcmp(update.sdk, core_version) && !*without;
+	return release_plan(&update, s, same ? "new" : "old", RELEASE_SYSTEM);
+}
+
+static int apply_update(struct appstore *s) {
+	int ret = release_reclaim(&update, s);
+	for (unsigned i = 0; !ret && i < update.count; i++) {
+		struct appstore_part *p = &update.items[i].part;
+		if (!update.items[i].install)
+			continue;
+		ret = p->kind == APPSTORE_RESOURCES
+		              ? appstore_stream_files(s, p, 1, (const char *[]){"file"},
+		                        (uint32_t[]){(uint32_t)inputs[i].len}, input_read, &inputs[i])
+		              : appstore_stream(s, p, input_read, &inputs[i]);
+	}
+	return ret ? ret : release_finish(&update, s);
+}
+
 static int command(struct appstore *s, int argc, char **argv) {
 	char why[160] = "";
 	int ret = 0;
@@ -617,6 +699,21 @@ static int command(struct appstore *s, int argc, char **argv) {
 		for (unsigned i = 0; i < n; i++)
 			printf(" %s", names[i]);
 		printf("\n");
+	} else if (!strcmp(cmd, "plan") && argc >= 2) {
+		ret = plan_update(s, argc, argv);
+		printf("plan %d:", ret);
+		for (unsigned i = 0; !ret && i < update.count; i++)
+			if (update.items[i].install)
+				printf(" +%s%s", update.items[i].part.name,
+				        update.items[i].part.kind == APPSTORE_RESOURCES ? "/" : "");
+		for (unsigned i = 0; !ret && i < s->n; i++)
+			if (update.remove[i])
+				printf(" -%s%s", s->rec[i].name, s->rec[i].kind == APPSTORE_RESOURCES ? "/" : "");
+		printf("%s%s%s\n", !ret && update.reclaim ? " first" : "",
+		        *update.blocked ? " blocked by " : "", update.blocked);
+	} else if (!strcmp(cmd, "apply")) {
+		ret = apply_update(s);
+		printf("apply %d\n", ret);
 	} else if (!strcmp(cmd, "limit") && argc == 2) {
 		ram_limit = (uint32_t)strtoul(argv[1], NULL, 0);
 	} else if (!strcmp(cmd, "open") && argc == 2) {

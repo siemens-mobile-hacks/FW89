@@ -84,8 +84,10 @@ static void leave_out(struct release *r, struct appstore *s, struct release_stat
 
 static int select_items(struct release *r, struct appstore *s, struct release_state *state) {
 	const char *sdk = r->firmware ? r->sdk : s->e.core_version;
-	bool out[APPSTORE_MAX];
+	bool out[APPSTORE_MAX], own[APPSTORE_MAX]; /* own: the user's, which stays as it is */
 	leave_out(r, s, state, out);
+	for (unsigned j = 0; j < s->n; j++)
+		own[j] = s->live[j] && !appstore_replaceable(s, &s->rec[j], sdk);
 	for (unsigned i = 0; i < r->count; i++) {
 		struct release_item *item = &r->items[i];
 		struct appstore_part *p = &item->part;
@@ -99,14 +101,14 @@ static int select_items(struct release *r, struct appstore *s, struct release_st
 				continue;
 			bool same = !strcmp(m->name, p->name) &&
 			            (p->kind == APPSTORE_RESOURCES) == (m->kind == APPSTORE_RESOURCES);
-			if (!strcmp(p->bundle, m->bundle) && !m->managed)
+			if (!strcmp(p->bundle, m->bundle) && own[j])
 				keep = true;
 			if (!same)
 				continue;
 			old = (int)j;
-			if (!m->managed || strcmp(m->bundle, p->bundle) ||
-			        !memcmp(m->receipt, p->receipt, 16) ||
-			        elfload_version_cmp(m->version, p->version) > 0)
+			if (own[j] || (m->managed && (strcmp(m->bundle, p->bundle) ||
+			                                     !memcmp(m->receipt, p->receipt, 16) ||
+			                                     elfload_version_cmp(m->version, p->version) > 0)))
 				keep = true;
 		}
 		if (keep)
@@ -132,7 +134,7 @@ static int select_items(struct release *r, struct appstore *s, struct release_st
 	 * bundle is never a deletion instruction. */
 	for (unsigned j = 0; j < s->n; j++) {
 		struct appstore_module *m = &s->rec[j];
-		if (!s->live[j] || !m->managed || r->remove[j])
+		if (!s->live[j] || own[j] || r->remove[j])
 			continue;
 		bool updating = false, listed = false;
 		for (unsigned i = 0; i < r->count; i++) {
@@ -252,7 +254,7 @@ int release_plan(struct release *r, struct appstore *s, const char *commit, unsi
 		return -ESTALE;
 	r->bytes = r->firmware ? r->core_bytes : 0;
 	r->removals = r->changes = r->workspace = 0;
-	r->removed[0] = 0;
+	r->removed[0] = r->blocked[0] = 0;
 	memset(r->remove, 0, sizeof(r->remove));
 	for (unsigned i = 0; i < r->count; i++)
 		r->items[i].install = false;
@@ -281,9 +283,11 @@ int release_plan(struct release *r, struct appstore *s, const char *commit, unsi
 
 int release_reclaim(struct release *r, struct appstore *s) {
 	int ret = 0;
-	for (unsigned i = 0; r->reclaim && i < s->n && !ret; i++)
-		if (r->remove[i])
-			ret = release_remove(s, i);
+	/* A package's files first: without its programs they would count as the user's own. */
+	for (unsigned programs = 0; r->reclaim && programs < 2; programs++)
+		for (unsigned i = 0; i < s->n && !ret; i++)
+			if (r->remove[i] && (s->rec[i].kind != APPSTORE_RESOURCES) == programs)
+				ret = release_remove(s, i);
 	return ret;
 }
 
@@ -308,7 +312,7 @@ unsigned release_bundles(const struct appstore *s, char (*out)[APPSTORE_NAME_MAX
 	unsigned n = 0;
 	for (unsigned i = 0; i < s->n; i++) {
 		unsigned k = 0;
-		if (!s->live[i] || !s->rec[i].managed)
+		if (!s->live[i])
 			continue;
 		while (k < n && strcmp(out[k], s->rec[i].bundle))
 			k++;
@@ -323,7 +327,7 @@ unsigned release_gone(const struct appstore *s, char (*bundles)[APPSTORE_NAME_MA
 	for (unsigned k = 0; k < n; k++) {
 		bool left = false;
 		for (unsigned i = 0; i < s->n && !left; i++)
-			left = s->live[i] && s->rec[i].managed && !strcmp(s->rec[i].bundle, bundles[k]);
+			left = s->live[i] && !strcmp(s->rec[i].bundle, bundles[k]);
 		if (!left)
 			memmove(bundles[gone++], bundles[k], sizeof(*bundles));
 	}

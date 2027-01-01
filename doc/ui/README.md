@@ -267,7 +267,9 @@ The idle screen and the main menu are not apps.
   - During an active call the switcher key opens the task list. Choose Call to return.
     Incoming calls and the keypad lock retain priority.
   - Dialogs and progress appear on their owning task, including package installation,
-    updates and removal. Switching away keeps the job running.
+    updates and removal. Switching away keeps the job running. The App store also stays open on Back
+    from its first screen while a [system update](../system-updates.md#while-it-runs) runs, and its
+    question waits there. Firmware isn't installed during a package job: the installer says to wait.
 - **Thumbnails** are snapshots taken when an app leaves the foreground, in RGB565: 108 × 144 on the
   240 × 320 screens, 53 × 70 on the 132 × 176 ones and 36 × 36 on the square ones; 30.4, 7.2 or 2.5 KB per
   app, and one more for the idle screen.

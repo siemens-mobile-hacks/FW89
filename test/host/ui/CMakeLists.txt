@@ -711,7 +711,12 @@ foreach(board el71 s75)
 		-Wl,--wrap=fw89_build_commit,--wrap=fw89_release_enabled,--wrap=fw89_release_pending
 		-Wl,--wrap=fw89_release_cached,--wrap=fw89_release_cancel,--wrap=fw89_release_open
 		-Wl,--wrap=fw89_release_free,--wrap=fw89_release_commit,--wrap=fw89_release_check
-		-Wl,--wrap=fw89_store_run,--wrap=fw89_store_running,--wrap=fw89_release_running)
+		-Wl,--wrap=fw89_store_run,--wrap=fw89_store_running,--wrap=fw89_release_running
+		-Wl,--wrap=fw89_release_prepare,--wrap=fw89_release_run,--wrap=fw89_release_show
+		-Wl,--wrap=sdk_store_screen_closed,--wrap=fw89_download_begin_ram
+		-Wl,--wrap=fw89_download_finish,--wrap=fw89_update_read_ram,--wrap=fw89_update_install_ram
+		-Wl,--wrap=fw89_update_ready,--wrap=fw89_release_fault,--wrap=fw89_release_offline
+		-Wl,--wrap=sdk_release_approved)
 	target_link_libraries(${mname} PRIVATE ui_host_assets_${board} ui_host_lvgl ui_host_png
 		${ui_link})
 	set(market_screens ${board})
@@ -1072,6 +1077,12 @@ target_include_directories(test_lock PRIVATE "${FW89_ROOT}/ui/include" "${FW89_R
 target_compile_options(test_lock PRIVATE -g -O1 ${UI_WARNINGS} -Wpedantic ${UI_SANITIZE})
 target_link_options(test_lock PRIVATE ${UI_SANITIZE})
 add_test(NAME ui.test_lock COMMAND test_lock)
+
+add_executable(test_update_retry test_update_retry.c)
+set_target_properties(test_update_retry PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
+target_compile_options(test_update_retry PRIVATE -g -O1 ${UI_WARNINGS} -Wpedantic ${UI_SANITIZE})
+target_link_options(test_update_retry PRIVATE ${UI_SANITIZE})
+add_test(NAME ui.test_update_retry COMMAND test_update_retry)
 
 add_executable(test_multitap test_multitap.c "${FW89_ROOT}/ui/textinput/multitap.c")
 set_target_properties(test_multitap PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)

@@ -10,8 +10,8 @@ Packages the store doesn't list aren't shown; the Apps screen uninstalls them. T
 The Installed tab loads the remaining catalog pages once and puts all available
 updates first, marked with an up arrow. In the unfiltered Installed tab,
 **Options → Update all** installs the category's updates directly, one at a time. It
-checks installed versions after each success and stops on cancellation or
-failure. Completed updates stay installed. Open the app and press
+checks installed versions after each success, also while another app or a call is in front, and stops on
+cancellation or failure. Completed updates stay installed. Open the app and press
 **Options** to choose **Update directly** or **Download, then update**. After the
 update, the arrow disappears and the details show the new version.
 For installed apps, **Options → Run** starts the local version. **Uninstall** asks
@@ -37,7 +37,8 @@ The Store checks space before requesting any payloads. It streams changed defaul
 packages straight to flash and can reopen after reboot to finish an approved update.
 **All builds** marks the installed build and the newer ones of its channel. A build's details
 show its channel, the installed build and the sizes. A release can offer a
-matching bundle of apps as a separate package under Options. After a matching bundle or
+matching bundle of apps as a separate package under Options. While a system update or another
+installation runs, no firmware can be installed by hand. After a matching bundle or
 coordinated app update succeeds, press **OK** to close the Store. A one-off build is in the
 Testing tab under its file name. Installing the
 firmware alone leaves the installed apps in place for the new core to relink.
@@ -106,8 +107,11 @@ of shared files. A bundle needs workspace for one package at a time.
 If there isn't enough RAM, close other apps or choose **Download, then install**.
 
 For disk downloads the phone tries the mounted memory card first, then internal storage if
-space or access prevents starting there. A transfer interrupted after it
-starts must be retried. The names .fw89-install.pkg89, .fw89-install.upd89
+space or access prevents starting there. When the connection breaks during a
+transfer, the store connects again after 5 seconds, and once more after another 20, and goes on where it
+stopped. Cancel ends the wait at once. A transfer that had received nothing fails without a wait, and one
+that fails must be started again. After a question that a call, the battery or another
+installation stood in the way of, the store asks again and keeps the file. The names .fw89-install.pkg89, .fw89-install.upd89
 and .fw89-preview.png plus .fw89-transfer.part in Downloads are reserved.
 The store replaces one that stayed behind, for example because its card was
 pulled during a transfer.
@@ -234,7 +238,8 @@ Images print `fetch: timeline dns <ms> connect <ms> tls <ms> request <ms> answer
   request construction with a custom prefix and port, with ASan and UBSan.
 - `apps.test_fetch` (`test/host/market/test_fetch.c`): the client against a server of the
   test's own (Content-Length, chunked, 302, 404, HTTP/1.0 to the end of the connection, 80 KiB
-  cut at 64 KiB, connections that end early, not HTTP, a timeout) and against the phone's test server (`httpd.c`, the
+  cut at 64 KiB, connections that end early, one that breaks twice and is resumed, one that gives nothing,
+  Cancel during the wait between two connections, not HTTP, a timeout) and against the phone's test server (`httpd.c`, the
   same code), plus connection refused, a name that resolves to nothing, Cancel, and Cancel and
   `fetch_drop` while connecting (a loopback listener with a full backlog). Over
   TLS, against a Python TLS server (`test/host/market/tls_server.py`) with the test
@@ -251,7 +256,16 @@ Images print `fetch: timeline dns <ms> connect <ms> tls <ms> request <ms> answer
   alone. `TEST_VERBOSE=1` prints each GET's result.
 - `test_catalog` and `test_download` in the same folder: the catalog's answers, disk downloads, RAM limits, cancellation and verification.
 - `test_market_app` runs the Store's own code: keys under a transfer's progress, a second transfer, cancelling,
-  why a download failed, and the list during a store job.
+  why a download failed, and the list during a store job. For system updates: the channel before the first
+  choice, what is offered and refused, an update that is hidden, left, refused by the installer or
+  waits for another job, and what the phone's own attempts to finish one show.
+- `test_release` in the same folder runs the update engine on a flash in memory, and `sdk.test_store_run`
+  (`test/host/sdk/test_store_run.c`) who hears how a store job ended. `ui.test_update_retry` checks when the
+  phone tries again.
+- `test/host/tools/test_appstore.py` plans and installs updates with real modules, among apps that no longer
+  run, with a power cut at every write.
+- `ui.updates.*` walks the Updates screens (`test/ui/updates.walk`), and `ui.texts_*_updates.*` fails on
+  any text there that is cut off.
 - The HTTPS test also opens the ZIP received from the client and checks the contents
   against a synthetic log larger than the response buffer.
 - **Emulator:** `emu_test market` (`test/emu/market_test.py`) walks the Store offline,

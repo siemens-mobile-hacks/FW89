@@ -3,7 +3,8 @@
 **App store → Updates** shows the installed build and three rows.
 
 * **Check for updates** asks the chosen channel for its newest release.
-* **Channel** is **Stable** or **Testing**. The phone remembers the choice. Stable is the default.
+* **Channel** is **Stable** or **Testing**. The phone remembers the choice. Before the first choice it is
+  the channel that lists the phone's own build: Testing if only that one does, otherwise Stable.
 * **All builds** lists the builds of each channel under its own tab, newest first, to
   install one by hand. It opens on the chosen channel. Left and Right change the tab.
 
@@ -34,31 +35,49 @@ the apps that would be removed and the reason for a smaller offer.
     Temporary packages live in `/card/Downloads/.fw89-update` or
     `/data/fw89var/updates/packages`.
 
-If the chosen way lacks space or memory, the message names the other one.
+If the chosen way lacks space or memory, the message names the other one. Either way an update of the apps
+needs about 1 KB on the phone's own disk to be remembered. When that disk is full, the Store says so and
+offers the firmware alone.
 
 The list of builds has no dates, so the Store can't tell which of two channels is ahead. If the phone's
 build is from the other channel, the offer is called **Newest build** and says that the phone's build may
 be newer. A channel whose firmware has an older SDK than the phone's gives "Your build is newer than the
-ones in this channel". Its builds can still be chosen under **All builds**. No update starts during a
-call.
+ones in this channel". Its builds can still be chosen under **All builds**.
+
+An app that runs now and wouldn't with the new firmware stops the update. The Store names it, and once it
+is uninstalled the update can go on. An app that doesn't run now, for example because it was made for an
+older SDK, is in nobody's way. It stays as it is, unless the release has it too
+([ownership](#ownership-and-retirement)).
 
 ## While it runs
 
-**Hide** closes the progress and lets the update go on. Until it ends, **Updates** has the row **Update in
-progress**, which shows the progress again. With **Download first**, the phone restarts by itself only if
-the Store is in front when the download is complete. Otherwise it says **Ready to update** and waits for
-the user in the Store.
+Nothing is downloaded while the battery is too low for the firmware installer. The firmware comes first.
+**Cancel** stops that and leaves the offer on the screen. The packages follow. **Hide** closes their progress and lets the update go on, and so does **Back**, to any screen of the
+Store. Until the update ends, **Updates** has the row **Update in progress**, which shows the progress again.
+An update that will restart the phone needs the Store: Back from its first screen leaves it open in the
+background, and ending it, for example in the task switcher, gives the update up. **Only the apps** goes
+on without the Store.
 
-A **Download first** that fails or is left before the restart has changed nothing. Its saved packages are
+If another app is being installed or removed when the packages are due, the update waits for it. No other
+firmware can be installed until the update has ended.
+
+When everything is ready the phone restarts by itself if **Update found** is still on the screen. Otherwise
+the Store asks with **Ready to update**, where **Cancel** gives the update up. It asks again after a call, a
+low battery or a running installation was in the way, and what was downloaded is kept meanwhile.
+
+Other apps are closed only when the first change of the apps area is due. An update that fails before that,
+for example in a download, closes none.
+
+An update that fails or is given up before the restart has changed nothing. Its saved packages and plan are
 deleted, and the next update starts from the beginning.
 
 ## An unfinished update
 
-After an interruption **Updates** is called **Unfinished update**. It shows the approved build and the
-number of apps still to update.
+After an interruption **Updates** is called **Unfinished update**. It shows the approved build, the
+number of apps still to update and why the last attempt failed.
 
 * **Continue update** installs the remaining apps. The phone also
-  [does this by itself](#space-and-recovery) once it is online, and this row does it at once.
+  [does this by itself](#the-phones-own-attempts), and this row does it at once.
 * **Cancel update** asks first, then leaves the remaining apps as they are and relinks them for
   the installed firmware. Completed changes stay installed.
 * **All builds** stays available.
@@ -74,6 +93,23 @@ body CRC. An app that still needs relinking cannot run until the Store finishes
 or the phone successfully relinks it. **Cancel update** attempts that
 relink immediately. If there is too little room for a second copy of an old
 app, free space or finish updating to use it again.
+
+### The phone's own attempts
+
+The phone goes on with an unfinished update when the home screen, the Store's first screen or **Updates**
+is in front and no Store job runs. It looks every two seconds. What is still to be downloaded needs an
+Internet connection: mobile data, Bluetooth or USB. Packages that are already on the card or the phone's
+disk need none.
+
+* After a failure it waits a minute, then twice as long each time, up to an hour. The wait starts when the
+  error is closed, so there is time to cancel the update. Losing the connection and **Continue update** both
+  set it back.
+* Without the card, or with too little space, waiting doesn't help. The phone tries again when a card is
+  inserted, when the phone's disk or the apps area has more free space than at the failed attempts, or when
+  the Store is opened.
+* The first attempt is shown in the Store. After a failure the next ones run behind the home screen. Each
+  reason is shown once until the phone is started again. After that only **Updates** tells it. An attempt
+  behind the home screen that succeeds ends with the message "Update complete".
 
 ## Publishing a release
 
@@ -131,10 +167,14 @@ has a receipt derived from its input, independent of its linked address.
 Reinstalling a file locally does not bestow managed ownership. User data lives outside the
 records being retired.
 
-Uninstalling records the name of every managed package that went in
-`fw89var/updates/omitted`, the users of a library included. If the job stops
-half way, it records those of which nothing is left. The next update completes
-the others. When the name can't be saved, the package stays uninstalled and the
+An update leaves a package that was installed by hand alone while something in it runs. When nothing in it
+runs with the phone's SDK or the new one, it counts as missing: the release's package takes its place and
+is managed from then on. Its data stays.
+
+Uninstalling records the name of every package that went in
+`fw89var/updates/omitted`, the users of a library included, whether it was managed or
+installed by hand. If the job stops half way, it records those of which nothing is left. The next update
+completes the others. When the name can't be saved, the package stays uninstalled and the
 log says so, but the next update installs it again. Explicit installation clears
 the name of that package alone. Others that went with it stay out until the user
 installs them too.
@@ -167,8 +207,8 @@ operate on package IDs. They do not rewrite application data or shortcuts.
 
 The Store downloads the inventory first. Before any payload request it simulates
 record slots, writable runs, erase blocks, RAM windows, moves and relinks on the
-actual layout. It can reclaim approved managed records when keeping both copies
-would exceed capacity. User packages remain protected. No fixed allowance is held
+actual layout. It can reclaim the records it replaces when keeping both copies
+would exceed capacity. Other user packages remain protected. No fixed allowance is held
 back. Firmware-only gets its own check. The selected storage mode is checked before a payload GET.
 
 The Store saves the approved manifest in `/data/fw89var/updates/release.json`.
@@ -177,8 +217,8 @@ choice and the identities of records to skip during startup relinking. A combine
 update saves consent after verifying downloads and before reboot. An apps-only
 update saves it before requesting packages. On restart the Store verifies the
 local manifest against the approved digest. A missing or damaged copy can only
-be replaced from the immutable URL for that digest. Direct installation also
-allows this fallback when only the small consent record fits.
+be replaced from the immutable URL for that digest. Direct installation and a
+download to the card also allow this fallback when only the small consent record fits.
 
 The separate `omitted` file stores package IDs as NUL-terminated names
 and an extra zero. Both binary records have a CRC-32 prefix and use the existing
@@ -207,15 +247,11 @@ relocation, so a changed package still needs a complete download.
 With a separate allocation the old copy normally survives until the new one
 commits. In-place updates mark the old record dead just before the first erase.
 Early reclamation can also remove old records after the first verified input
-block. An interruption can then leave an app temporarily unavailable. After a
-reboot with an approved update the phone starts downloading its apps as soon as there is an Internet
-connection: mobile data, Bluetooth or USB. It looks every two seconds for a default route, the
-end of a Store job and an idle home or Store screen, and doesn't open the Store before.
-After a failure it waits a minute, then twice as long each time, up to an hour. The wait starts when the
-error is closed, so there is time to cancel the update. Losing the connection and **Continue update** both
-set it back. A damaged record of the approval or of the plan is logged and deleted, and the apps are
-relinked for the installed firmware.
+block. An interruption can then leave an app temporarily unavailable, until the phone
+[finishes the update](#the-phones-own-attempts). A damaged record of the approval or of the plan is logged
+and deleted, and the apps are relinked for the installed firmware. If the record can't be read at all, for example while a PC has the
+drive, nothing is deleted and the phone looks again after a minute.
 The planner compares receipts again and restarts an incomplete package.
-Success clears pending consent and cached update files. After the apps finish,
-the Store waits for OK and closes. Preferences survive. The
+Success clears pending consent and cached update files. If the Store is in front when the
+apps finish, it waits for OK and closes. Preferences survive. The
 firmware flash operation has its own [power-loss limits](updates.md).

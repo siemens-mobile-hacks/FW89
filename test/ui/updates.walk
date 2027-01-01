@@ -73,6 +73,18 @@ key down
 key down
 shot found-space-end
 key soft_right
+ui model offer disk
+key center
+shot found-disk
+key down
+key center
+key down
+key down
+key center
+expect market/market-release+error
+shot disk-full
+key center
+key soft_right
 ui model offer memory
 key center
 shot found-memory
@@ -105,6 +117,10 @@ key soft_right
 ui model offer older
 key center
 shot newer
+key center
+ui model offer blocked
+key center
+shot blocked
 key center
 ui model phone 4e59af1
 key down
@@ -189,3 +205,178 @@ key down
 key down
 key center
 shot main-no-names
+# An update that runs. Another package is being installed when its own are due.
+ui model names on
+ui model offer both
+key soft_right
+key soft_right
+expect model/home
+ui app-open market
+key down
+key down
+key down
+key center
+key center
+expect market/market-release
+ui model job other
+key center
+await market/market-release+toast
+shot run-waits
+ui model job none
+await market/market-release+progress+toast
+# After Hide it goes on, on every screen of the Store, and with the Store behind.
+key soft_right
+expect market/market-release
+shot run-hidden
+key soft_right
+expect market/market-updates
+shot run-updates
+key center
+expect market/market-updates+progress
+key soft_right
+# Another firmware can't be installed meanwhile.
+key down
+key center
+key center
+key soft_left
+key center
+shot run-refuses
+key center
+key soft_right
+key soft_right
+key soft_right
+expect market/market
+key soft_right
+expect model/home
+ui model finish ok
+ui app-open market
+expect market/market+dialog+toast
+shot run-ready
+# The battery is low, or there is a call: it can be tried again.
+ui model install battery
+key soft_left
+shot run-battery
+key center
+expect market/market+dialog
+ui model install call
+key soft_left
+shot run-call
+key center
+key soft_right
+expect market/market
+key soft_right
+expect home
+# On the Updates screen the question needs no message, and the update that fails leaves its rows.
+ui app-open market
+key down
+key down
+key down
+key center
+key center
+key center
+await market/market-release+progress
+shot run
+key soft_right
+key soft_right
+ui model finish ok
+expect market/market-updates+dialog
+shot run-ask
+key soft_right
+expect market/market-updates
+key center
+key center
+await market/market-release+progress
+key soft_right
+key soft_right
+key center
+expect market/market-updates+progress
+ui model finish fail
+expect market/market-updates+error
+key center
+expect market/market-updates
+shot run-failed
+# Its battery is asked before anything is downloaded.
+ui model battery low
+key center
+key center
+expect market/market-release+error
+shot battery
+key center
+ui model battery ok
+key soft_right
+# The apps of an update are left. The card with them is out.
+ui model pending 3
+ui model plan there
+ui model retry on
+key soft_right
+key center
+expect market/market-updates
+key center
+expect market/market-updates+progress
+ui model finish card
+expect market/market-updates+error
+shot stuck-card
+key center
+expect market/market-updates
+shot stuck-card-left
+key soft_right
+key soft_right
+expect home
+# The phone waits for a card, and then tries behind the idle screen. What is new it shows once.
+elapse 4000000
+wait 12000
+expect home
+status card=0
+wait 12000
+status card=1
+wait 14000
+expect home
+ui model finish clock
+expect home+error
+shot stuck-clock
+key center
+expect home
+elapse 60000
+wait 3000
+ui model finish clock
+expect home
+elapse 120000
+wait 3000
+ui model finish 404
+expect home+error
+shot stuck-404
+key center
+ui app-open market
+key down
+key down
+key down
+key center
+expect market/market-updates
+shot stuck-404-left
+key center
+ui model finish space
+expect market/market-updates+error
+shot stuck-space
+key center
+ui model offer space
+key center
+expect market/market-updates+error
+shot stuck-apps
+key center
+shot stuck-apps-left
+ui model offer both
+key soft_right
+key soft_right
+expect home
+# More room, or the user who looks, and it goes on. The Store that it started ends with it.
+wait 12000
+expect home
+ui app-open market
+wait 3000
+expect market/market+progress
+key soft_right
+key end
+expect home
+ui model finish ok
+expect home+toast
+shot stuck-done

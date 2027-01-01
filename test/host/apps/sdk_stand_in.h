@@ -55,6 +55,7 @@ static char sheet_title[64];
 static __attribute__((unused)) char sheet_items[400]; /* each with a | after it */
 static __attribute__((unused)) int title_done = -1;   /* fw89_screen_set_title_progress()'s last */
 static char empty_line[64];
+static __attribute__((unused)) bool app_covered; /* another app is in front: nothing is built */
 
 void *fw89_app_data(fw89_app *a) {
 	return a->data;
@@ -73,6 +74,8 @@ void *fw89_screen_data(fw89_screen *s) {
 }
 
 void fw89_screen_rebuild(fw89_screen *s) {
+	if (app_covered)
+		return;
 	s->row = NULL;
 	s->rows = 0;
 	s->empty = false;

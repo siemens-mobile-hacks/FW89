@@ -161,6 +161,22 @@ int sdk_state_load(struct release_state *state) {
 	free(file);
 	return n < 0 ? n : 0;
 }
+/* A full drive is not a full apps area. */
+static int disk_full(int ret) {
+	return ret == -ENOSPC ? -EDQUOT : ret;
+}
+int sdk_state_approval(char digest[65], char channel[8], unsigned *mode) {
+	struct release_state *state = malloc(sizeof(*state));
+	int ret = state ? sdk_state_load(state) : -ENOMEM;
+	if (!ret && state->pending[0]) {
+		memcpy(digest, state->pending, 65);
+		memcpy(channel, state->channel, 8);
+		*mode = state->mode;
+		ret = state->storage ? 2 : 1;
+	}
+	free(state);
+	return ret;
+}
 size_t sdk_consent_size(void) {
 	return sizeof(struct consent) + sizeof(uint32_t);
 }
@@ -190,12 +206,12 @@ int sdk_pending(const struct release *r, bool probe) {
 	memcpy(c->defer, r->state.defer, sizeof(c->defer));
 	int ret = save(PENDING, file, sizeof(*c), probe);
 	free(file);
-	return ret;
+	return disk_full(ret);
 }
 
 int sdk_cache_manifest(const struct fw89_release *u) {
 	int ret = safefile_mkdirs(DIR_UPDATES);
-	return ret ? ret : safefile_replace(CACHE, u->original, u->len);
+	return disk_full(ret ? ret : safefile_replace(CACHE, u->original, u->len));
 }
 
 int sdk_cached_body(char **body, size_t *len) {

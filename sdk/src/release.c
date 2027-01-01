@@ -122,9 +122,10 @@ int fw89_release_cached(char **body, size_t *len) {
 
 int fw89_release_check(struct fw89_release *u, unsigned mode, struct fw89_offer *offer) {
 	int ret = sdk_release_check(u, mode);
+	struct release *r = &u->r;
+	memcpy(offer->blocked, r->blocked, sizeof(offer->blocked));
 	if (ret)
 		return ret;
-	struct release *r = &u->r;
 	*offer = (struct fw89_offer){.bytes = r->bytes,
 	        .core_bytes = r->firmware ? r->core_bytes : 0,
 	        .changes = r->changes,
@@ -235,17 +236,19 @@ int fw89_release_prepare(struct fw89_release *u, bool disk, bool card, bool *use
 	bool apps = r->changes || r->removals;
 	if (apps) {
 		int ret = sdk_cache_manifest(u);
-		/* Direct installation also works with only enough space for consent.
+		/* Without the packages on it the phone's disk needs space only for consent.
 		 * The immutable digest remains the sole authority on a cache miss. */
-		if (ret && disk)
+		if (ret && disk && !card)
 			return ret;
 		ret = sdk_pending(r, true);
-		if (ret && !disk) {
+		if (ret && (!disk || card)) {
 			sdk_clear_manifest();
 			ret = sdk_pending(r, true);
 		}
-		if (ret)
+		if (ret) {
+			sdk_clear_manifest();
 			return ret;
+		}
 	}
 	r->storage = DIRECT;
 	if (!disk)
@@ -262,6 +265,7 @@ int fw89_release_prepare(struct fw89_release *u, bool disk, bool card, bool *use
 		*use_card = dest == CARD_DISK;
 		return 0;
 	}
+	sdk_clear_manifest();
 	return -ENOSPC;
 }
 
@@ -320,6 +324,20 @@ static int cached_package(const char *path, const struct release_item *a) {
 	return ok ? 0 : -EBADMSG;
 }
 
+static bool unwanted(const struct fw89_release *u) {
+	return u->stop && atomic_load(u->stop);
+}
+
+/* A transfer that the phone didn't end itself. */
+static bool transfer_failed(struct fw89_release *u, const struct fetch_result *res) {
+	if (res->err == -ECANCELED ||
+	        (!res->err && res->status == 200 && !res->incomplete && !res->truncated))
+		return false;
+	u->fault = *res;
+	u->fault.body = NULL;
+	return true;
+}
+
 static int stage_one(struct fw89_release *u, const struct release_item *a) {
 	char path[160];
 	cache_path(path, u->r.storage, a->root);
@@ -339,10 +357,19 @@ static int stage_one(struct fw89_release *u, const struct release_item *a) {
 		fetch *request = fetch_stream(&url, 80, &ret, &sink);
 		if (request) {
 			struct fetch_result result;
+			struct fetch_progress progress;
+			for (fetch_get(request, &progress); !progress.finished; fetch_get(request, &progress)) {
+				if (unwanted(u)) {
+					fetch_cancel(request);
+					break;
+				}
+				nanosleep(&(struct timespec){.tv_nsec = 100000000}, NULL);
+			}
 			ret = fetch_finish(request, &result);
 			free(result.body);
-			if (!ret && (result.status != 200 || result.incomplete || result.truncated ||
-			                    st.bytes != a->bytes || !matches(&st.hash, a->root)))
+			if (transfer_failed(u, &result))
+				ret = ret ? ret : -EIO;
+			else if (!ret && (st.bytes != a->bytes || !matches(&st.hash, a->root)))
 				ret = -EBADMSG;
 		}
 	}
@@ -353,18 +380,24 @@ static int stage_one(struct fw89_release *u, const struct release_item *a) {
 	return ret;
 }
 
+static bool card_gone(const struct release *r) {
+	return r->storage == CARD_DISK && access(CARD_ROOT, F_OK);
+}
+
 /* No flash mutation until every needed ZIP is complete and verified. */
 static int stage_all(struct fw89_release *u) {
 	struct release *r = &u->r;
 	if (!r->changes || r->storage == DIRECT)
 		return 0;
-	if (r->storage == CARD_DISK && access(CARD_ROOT, F_OK))
+	if (card_gone(r))
 		return -ENODEV;
 	int ret = safefile_mkdirs(directory(r->storage));
 	bool missing[APPSTORE_MAX] = {0};
 	if (!ret && !fits(r, r->storage, missing))
 		return -ENOSPC;
 	for (unsigned i = 0; !ret && i < r->count;) {
+		if (unwanted(u))
+			return -ECANCELED;
 		unsigned first = i;
 		bool needed = false;
 		do {
@@ -375,7 +408,20 @@ static int stage_all(struct fw89_release *u) {
 		else if (needed && u->cached)
 			u->cached(r->items[first].bytes);
 	}
-	return ret;
+	return ret && card_gone(r) ? -ENODEV : ret;
+}
+
+bool fw89_release_offline(const struct fw89_release *u) {
+	const struct release *r = &u->r;
+	if (r->storage == DIRECT)
+		return false;
+	for (unsigned i = 0; i < r->count && !card_gone(r); i++) {
+		char path[160];
+		cache_path(path, r->storage, r->items[i].root);
+		if (r->items[i].install && access(path, F_OK))
+			return false;
+	}
+	return true;
 }
 
 /* Borrow one HTTP buffer until the flash writer consumes it. No download
@@ -739,7 +785,16 @@ static int read_part(void *ctx, void *dst, uint32_t n) {
 	encode(hex, digest);
 	return strcmp(hex, in->final_digest) ? -EBADMSG : 0;
 }
-static int consume(struct reader *in, struct release *r, struct appstore *s,
+static int start_writing(struct fw89_release *u, struct appstore *s, bool *started) {
+	if (*started)
+		return 0;
+	int ret = u->writing ? u->writing() : 0;
+	if (ret)
+		return ret;
+	*started = true;
+	return release_reclaim(&u->r, s);
+}
+static int consume(struct reader *in, struct fw89_release *u, struct appstore *s,
         struct release_item *items, unsigned count, bool *started) {
 	int ret = index_package(in, items, count);
 	/* The remaining records after the last change are already installed.
@@ -776,12 +831,9 @@ static int consume(struct reader *in, struct release *r, struct appstore *s,
 			}
 			continue;
 		}
-		if (!*started) {
-			ret = release_reclaim(r, s);
-			*started = true;
-			if (ret)
-				break;
-		}
+		ret = start_writing(u, s, started);
+		if (ret)
+			break;
 		in->resources = res;
 		in->final_digest = i + 1 == count ? items->root : NULL;
 		ret = res ? appstore_stream_files(s, p, in->files, in->names, in->lengths, read_part, in)
@@ -812,7 +864,7 @@ static int package(struct fw89_release *u, struct appstore *s, struct release_it
 		}
 		mbedtls_sha256_init(&in->sha);
 		int ret = mbedtls_sha256_starts(&in->sha, 0) ? -EIO
-		                                             : consume(in, &u->r, s, items, count, started);
+		                                             : consume(in, u, s, items, count, started);
 		mbedtls_sha256_free(&in->sha);
 		close(in->fd);
 		free(in);
@@ -836,7 +888,7 @@ static int package(struct fw89_release *u, struct appstore *s, struct release_it
 	if (!ret)
 		in->request = fetch_stream(&url, 80, &ret, &sink);
 	if (in->request) {
-		ret = consume(in, &u->r, s, items, count, started);
+		ret = consume(in, u, s, items, count, started);
 		if (ret) {
 			atomic_store(&in->stop, true);
 			sem_post(&in->consumed);
@@ -844,7 +896,7 @@ static int package(struct fw89_release *u, struct appstore *s, struct release_it
 		}
 		struct fetch_result result;
 		int err = fetch_finish(in->request, &result);
-		if (!ret && (err || result.status != 200 || result.incomplete || result.truncated))
+		if (transfer_failed(u, &result) && !ret)
 			ret = err ? err : -EIO;
 		free(result.body);
 	}
@@ -868,8 +920,10 @@ int sdk_release_apply(struct appstore *s, struct fw89_release *u) {
 		ret = stage_all(u);
 	if (!ret && !r->resume && r->firmware)
 		ret = sdk_pending(r, false);
-	if (ret && r->firmware)
+	if (ret && r->firmware) {
 		sdk_clear_packages(r->storage);
+		sdk_clear_manifest();
+	}
 	if (ret || r->firmware)
 		return ret;
 	bool started = false;
@@ -882,8 +936,8 @@ int sdk_release_apply(struct appstore *s, struct fw89_release *u) {
 		if (needed)
 			ret = package(u, s, &r->items[first], i - first, &started);
 	}
-	if (!ret && !started)
-		ret = release_reclaim(r, s);
+	if (!ret)
+		ret = start_writing(u, s, &started);
 	if (!ret)
 		ret = release_finish(r, s);
 	if (!ret) {
@@ -896,6 +950,7 @@ int sdk_release_apply(struct appstore *s, struct fw89_release *u) {
 #else
 /* Host UI previews have no flash. */
 #include <fw89/system/release.h>
+#include "sdk_port.h"
 const char *fw89_release_commit(const struct fw89_release *u) {
 	(void)u;
 	return "";
@@ -964,10 +1019,20 @@ int fw89_release_show(fw89_screen *s, void (*done)(fw89_screen *, int, const cha
 int fw89_release_cancel(void) {
 	return -ENOSYS;
 }
+int sdk_release_approved(void) {
+	return 0;
+}
 bool fw89_release_pending(char digest[65], char channel[8], unsigned *mode) {
 	(void)digest;
 	(void)channel;
 	(void)mode;
 	return false;
+}
+bool fw89_release_offline(const struct fw89_release *u) {
+	(void)u;
+	return false;
+}
+const struct fetch_result *fw89_release_fault(void) {
+	return NULL;
 }
 #endif

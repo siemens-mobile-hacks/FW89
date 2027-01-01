@@ -221,7 +221,7 @@ A move or relink changes each kept word in a copy of the record and writes the c
 |---|---|
 | ready | linked against what is installed |
 | waiting for X | a library is missing or too old; linked when it arrives |
-| needs rebuild | an import is gone or a structure changed; the other modules keep working |
+| needs rebuild | an import is gone or a structure changed, or it is for another SDK ("Not for this firmware"); the other modules keep working |
 | stale | relinked at the next chance |
 
 Install order is free, circular dependencies are refused, and the last install of a name wins.

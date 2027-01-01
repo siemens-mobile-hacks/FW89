@@ -1988,8 +1988,10 @@ static int stream_record(struct appstore *s, const struct appstore_part *part, a
 	int old = -1;
 	for (unsigned i = 0; i < s->n; i++)
 		if (s->live[i] && same_identity(&m, &s->rec[i])) {
-			if (part->managed && (!s->rec[i].managed || strcmp(s->rec[i].bundle, bundle) ||
-			                             elfload_version_cmp(s->rec[i].version, version) > 0))
+			if (part->managed &&
+			        (s->rec[i].managed ? strcmp(s->rec[i].bundle, bundle) ||
+			                                     elfload_version_cmp(s->rec[i].version, version) > 0
+			                           : !appstore_replaceable(s, &s->rec[i], s->e.core_version)))
 				return -EEXIST;
 			old = (int)i;
 		}
@@ -2673,7 +2675,8 @@ static int install_resources(struct appstore *s, const char *bundle, unsigned co
 	uint32_t old_data = !reader && old >= 0 ? hdr_of(s, &s->rec[old])->code_off : 0;
 	plan(&l, strings_len, 0, 0, 0, 0, count * (uint32_t)sizeof(struct sres), 0, 0, 0, bytes, old_data);
 	if (reader && (in_memory(s) || l.code != part_info->meta || l.size != part_info->size ||
-	                      (old >= 0 && part_info->managed && !s->rec[old].managed)))
+	                      (old >= 0 && part_info->managed &&
+	                              !appstore_replaceable(s, &s->rec[old], s->e.core_version))))
 		return -EPROTO;
 	bool in_place = false;
 	struct part *part = old >= 0 && l.code == old_data ? malloc((count + 1) * sizeof(*part)) : NULL;
@@ -3247,6 +3250,22 @@ bool appstore_has_package(const struct appstore *s, const char *bundle) {
 	return false;
 }
 
+bool appstore_replaceable(
+        const struct appstore *s, const struct appstore_module *m, const char *sdk) {
+	bool module = false;
+	if (m->managed)
+		return true;
+	for (unsigned i = 0; i < s->n; i++) {
+		const struct appstore_module *o = &s->rec[i];
+		if (!s->live[i] || o->kind == APPSTORE_RESOURCES || strcmp(o->bundle, m->bundle))
+			continue;
+		module = true;
+		if (!o->managed && (sdk_accepts(s->e.core_version, o) || sdk_accepts(sdk, o)))
+			return false;
+	}
+	return module;
+}
+
 const struct appstore_module *appstore_find(const struct appstore *s, const char *name) {
 	return live_named((struct appstore *)s, name, false);
 }
@@ -3428,7 +3447,8 @@ void appstore_reset(struct appstore *s, const struct appstore_module *m) {
 }
 
 int release_remove(struct appstore *s, unsigned i) {
-	if (i >= s->n || !s->live[i] || !s->rec[i].managed || readonly_copy(s, i))
+	if (i >= s->n || !s->live[i] || readonly_copy(s, i) ||
+	        !appstore_replaceable(s, &s->rec[i], s->e.core_version))
 		return -EPERM;
 	int ret = retire(s, i);
 	compute_states(s);
@@ -3517,7 +3537,7 @@ static int simulate_replace(struct appstore *s, struct space *sp, struct release
 	struct appstore_module *m = &s->rec[old];
 	struct appstore_part *p = &item->part;
 	const struct appstore_span *span = &s->f.span[span_of(s, m->addr)];
-	if (m->addr + p->size > span->start + span->size)
+	if (!m->managed || m->addr + p->size > span->start + span->size)
 		return 0;
 	uint32_t block = span->block, first = m->addr / block * block;
 	uint32_t end = replacement_end(m->addr, p->size, block);
@@ -3564,6 +3584,7 @@ static int simulate_replace(struct appstore *s, struct space *sp, struct release
 	return 0;
 }
 
+/* An app that doesn't run today can't keep others from their update. */
 static int simulate(struct appstore *s, struct space *sp, struct release *r,
         const struct appstore_env *target, const struct appstore *original) {
 	int ret;
@@ -3577,6 +3598,7 @@ static int simulate(struct appstore *s, struct space *sp, struct release *r,
 		struct appstore_module *m = &s->rec[i];
 		if (!s->live[i] || m->kind >= APPSTORE_RESOURCES)
 			continue;
+		const bool dead = m->state == APPSTORE_REBUILD;
 		if (r->firmware) {
 			struct build b = relink_build(s, m);
 			char provider[NAME_FIELD], min[16];
@@ -3584,8 +3606,11 @@ static int simulate(struct appstore *s, struct space *sp, struct release *r,
 			for (unsigned j = 0; requirement(m->manifest, m->manifest_len, j, provider, min); j++)
 				if (!strcmp(provider, "core") && elfload_version_cmp(r->sdk, min) < 0)
 					bad = true;
-			if (bad && !r->remove[i])
+			if (bad && !r->remove[i] && !dead) {
+				const char *title = appstore_title(m->manifest, m->manifest_len);
+				snprintf(r->blocked, sizeof(r->blocked), "%s", title ? title : m->name);
 				return -EPROTO;
+			}
 			relink[i] = !r->remove[i] && !bad && core_moved(s, m);
 		}
 		if (r->remove[i])
@@ -3602,6 +3627,10 @@ static int simulate(struct appstore *s, struct space *sp, struct release *r,
 				if (r->items[k].install && r->items[k].old == (int)j &&
 				        r->items[k].part.kind == APPSTORE_LIBRARY)
 					replaced = true;
+			if (dead) { /* it may get back what it misses, but never another SDK */
+				after[i] |= !relink[i] && links_to(m, name) && sdk_accepts(s->e.core_version, m);
+				continue;
+			}
 			if (!replaced)
 				return -EBUSY;
 			if (links_to(m, name)) {
@@ -3626,6 +3655,7 @@ static int simulate(struct appstore *s, struct space *sp, struct release *r,
 					for (unsigned i = 0; i < n; i++)
 						if (s->live[i] && !moves[i] && !r->remove[i] &&
 						        s->rec[i].kind < APPSTORE_RESOURCES &&
+						        sdk_accepts(s->e.core_version, &s->rec[i]) &&
 						        links_to(&s->rec[i], s->rec[j].name))
 							moves[i] = changed = true;
 			if (!changed)

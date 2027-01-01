@@ -53,13 +53,14 @@ struct release {
 	unsigned mode, changes, removals;
 	uint32_t bytes, workspace, block_workspace, sequence;
 	char digest[65], removed[256];
+	char blocked[48]; /* the app that would stop working, after -EPROTO */
 };
 int release_plan(struct release *r, struct appstore *s, const char *commit, unsigned mode);
 int release_reclaim(struct release *r, struct appstore *s);
 int release_finish(struct release *r, struct appstore *s);
 int release_space(struct appstore *s, struct release *r, const struct appstore_env *target);
 int release_remove(struct appstore *s, unsigned index);
-/* The packages with managed records, each once, in OUT (room for APPSTORE_MAX): how many. */
+/* The packages that are there, each once, in OUT (room for APPSTORE_MAX): how many. */
 unsigned release_bundles(const struct appstore *s, char (*out)[APPSTORE_NAME_MAX + 1]);
-/* Keeps in BUNDLES those of the N that have no managed record any more: how many. */
+/* Keeps in BUNDLES those of the N that have no record any more: how many. */
 unsigned release_gone(const struct appstore *s, char (*bundles)[APPSTORE_NAME_MAX + 1], unsigned n);

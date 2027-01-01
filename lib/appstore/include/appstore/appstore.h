@@ -276,6 +276,10 @@ unsigned appstore_users(const struct appstore *s, const char *what, bool package
 int appstore_uninstall_users(struct appstore *s, const char *what, bool package, char *why,
         size_t why_len);
 bool appstore_has_package(const struct appstore *s, const char *bundle);
+/* Whether a system update may replace M: a managed module, or a package installed by hand of which
+ * nothing runs, with neither this core's SDK nor SDK. */
+bool appstore_replaceable(
+        const struct appstore *s, const struct appstore_module *m, const char *sdk);
 
 /* Uninstalls package BUNDLE: its programs and apps, its libraries no other package uses, and its
  * resources once nothing of it is left (a library another package uses stays, and the package

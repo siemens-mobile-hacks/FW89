@@ -18,6 +18,7 @@
 
 #include <fw89/fw89.h>
 #include <fw89/system/download.h>
+#include <fw89/system/store.h>
 #include <fw89/system/update.h>
 #include <platform/board.h>
 #include <platform/updater.h>
@@ -43,6 +44,10 @@ int fw89_update_read(const char *path, struct fw89_update_info *out, const char 
 
 int fw89_update_install(const char *path, const char **why) {
 	return fw89_update_read(path, NULL, why);
+}
+
+int fw89_update_ready(const char **why) {
+	return fw89_update_read(NULL, NULL, why);
 }
 
 int fw89_update_read_ram(
@@ -517,6 +522,11 @@ static int install(const char *path, struct ui_upload *upload, const char **why)
 		*why = ui_tr("update.call");
 		return -EBUSY;
 	}
+	if (fw89_store_running()) { /* it writes the application area */
+		free(where);
+		*why = ui_tr("update.busy");
+		return -EBUSY;
+	}
 	void *ram = NULL;
 	if (upload) {
 		u = malloc(sizeof(*u));
@@ -579,6 +589,17 @@ out:
 			close(up.fd);
 	}
 	return ret;
+}
+
+int fw89_update_ready(const char **why) {
+#ifdef FW89_SGOLD_FULL
+	if (!powerd_reads_battery())
+		return 0;
+#endif
+	if (ui_status.battery >= POWERD_UPDATE_PERCENT)
+		return 0;
+	*why = ui_tr("update.battery");
+	return -EAGAIN;
 }
 
 int fw89_update_install(const char *path, const char **why) {

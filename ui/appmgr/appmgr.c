@@ -61,6 +61,7 @@
 #include "module.h"
 #include "sdk_port.h"
 #include "switcher.h"
+#include "update_retry.h"
 #include <platform/board.h>
 #include <platform/paths.h>
 
@@ -3563,12 +3564,15 @@ static bool lacks_network(const char *id) {
 
 #if !defined(FW89_SGOLD_SHELL) && !defined(FW89_RAMBOOT)
 #define RESUME_POLL 2000u /* ms */
-#define RETRY_FIRST 60000u
-#define RETRY_MAX   3600000u
+#define RESUME_BOOT 20000u /* ms: the card is mounted by then, or there is none */
+#define RESUME_LOOK 10000u /* ms: between looks for free space */
+#define SAVED       2
 static int retry_timer;
-static bool approved; /* an update waits for its apps */
-static bool error_open;
-static uint32_t retry_from, retry_wait; /* ms: the last attempt's end, and how long to wait from it */
+static int approved; /* an update waits for its apps: sdk_release_approved() */
+static bool error_open, was_online;
+static bool behind, leave; /* the Store was started for an attempt, which has ended */
+static bool seen;          /* the Store was in front at the last look */
+static struct update_retry retry;
 
 /* A connection's default route: mobile data has a /0, the Bluetooth and USB links a pair of /1. */
 static bool connected(void) {
@@ -3583,47 +3587,85 @@ static bool connected(void) {
 	return found;
 }
 
+static struct update_room update_room(void) {
+	struct update_room room = {.card = ui_card_state == FW89_CARD_MOUNTED};
+	uint64_t total;
+	uint32_t area;
+	fw89_fs_space(FW89_FOLDER_PHONE, &room.disk, &total, NULL);
+	fw89_store_space(&room.apps, &area);
+	return room;
+}
+
+/* The Store begins behind what is in front, and comes forward itself if there is something new to
+ * show. */
+static void continue_update(bool online) {
+	bool was = fw89_app_is_running("market");
+	int err = ui_app_background("market");
+	struct fw89_app *market = ui_app_running("market");
+	if (err || !market)
+		return;
+	if (fg != market)
+		market->def->pause(market); /* it's created as if it were in front */
+	behind |= !was;
+	leave = false;
+	market->def->open(market, online ? "continue" : "offline");
+	seen = fg == market;
+}
+
 static void resume_update(void *ctx) {
 	(void)ctx;
 	retry_timer = 0;
+	static uint32_t room_at;
+	struct fw89_app *market = ui_app_running("market");
+	fw89_screen *front = ui_front();
+	if (!market || fg == market)
+		behind = false; /* the user has it now */
+	if (behind && leave) {
+		close_app(market);
+		market = NULL;
+		behind = false;
+	}
 	bool online = connected();
 	uint32_t now = fw89_uptime_ms();
-	/* A new connection is worth a try at once. */
-	if (!online)
-		retry_wait = 0;
+	if (online && !was_online)
+		retry.wait = 0; /* a new connection is worth a try at once */
+	was_online = online;
 	/* After the error of the last attempt there is time to cancel the update. */
 	bool shown = ui_error_shown();
 	if (fw89_store_running() || (error_open && !shown))
-		retry_from = now;
+		retry.from = now;
+	bool ready = !market || !market->top ||
+	             (market->top->ov == UI_OV_NONE &&
+	                     (!strcmp(market->top->def->id, "market") ||
+	                             !strcmp(market->top->def->id, "market-updates")));
+	bool looks = market && ready && front == market->top;
+	bool opened = market && fg == market;
+	if (opened && !seen)
+		update_retry_free(&retry);
+	seen = opened;
+	if (retry.blocked && !fw89_store_running() && now - room_at >= RESUME_LOOK) {
+		struct update_room room = update_room();
+		update_retry_look(&retry, &room);
+		room_at = now;
+	}
+	bool can = online || (approved == SAVED && now >= RESUME_BOOT);
 	/* The saved approval is read once, then not again before there is a connection. */
-	else if (now - retry_from >= retry_wait && (online || !approved)) {
-		char digest[65], channel[8];
-		unsigned mode;
-		approved = fw89_release_pending(digest, channel, &mode);
-		if (!approved) {
+	if (!fw89_store_running() && update_retry_due(&retry, now) && (can || !approved)) {
+		int known = sdk_release_approved();
+		if (!known) {
 			fw89_release_cancel(); /* what a power cut left of one that wasn't approved yet */
+			approved = 0;
 			return;
 		}
-		struct fw89_app *market = ui_app_running("market");
-		fw89_screen *front = ui_front();
-		bool ready = !market || !market->top ||
-		             (market->top->ov == UI_OV_NONE &&
-		                     (!strcmp(market->top->def->id, "market") ||
-		                             !strcmp(market->top->def->id, "market-updates")));
-		bool tried = false;
-		if (!online || ui_sysmodal_get() != UI_SYS_NONE)
-			;
-		else if (idle_bare() && ready)
-			tried = !fw89_app_start("market", "continue");
-		else if (market && front == market->top && front->ov == UI_OV_NONE && market->def->open &&
-		           (!strcmp(front->def->id, "market") ||
-		                   !strcmp(front->def->id, "market-updates"))) {
-			market->def->open(market, "continue");
-			tried = true;
+		if (known < 0) {
+			retry_timer = fw89_timer_start_once(NULL, UPDATE_RETRY_FIRST, resume_update, NULL);
+			return;
 		}
-		if (tried) {
-			retry_from = now;
-			retry_wait = retry_wait ? LV_MIN(2 * retry_wait, RETRY_MAX) : RETRY_FIRST;
+		if (!approved)
+			approved = known;
+		if (can && ready && ui_sysmodal_get() == UI_SYS_NONE && (idle_bare() || looks)) {
+			update_retry_started(&retry, now);
+			continue_update(online); /* which can end at once */
 		}
 	}
 	error_open = shown;
@@ -3633,10 +3675,24 @@ static void resume_update(void *ctx) {
 
 void fw89_release_schedule(void) {
 #if !defined(FW89_SGOLD_SHELL) && !defined(FW89_RAMBOOT)
-	retry_from = fw89_uptime_ms();
-	retry_wait = RETRY_FIRST;
+	retry = (struct update_retry){.from = fw89_uptime_ms(), .wait = UPDATE_RETRY_FIRST};
+	was_online = true;
 	if (retry_timer <= 0)
 		retry_timer = fw89_timer_start_once(NULL, RESUME_POLL, resume_update, NULL);
+#endif
+}
+
+void fw89_release_ended(int err) {
+	(void)err;
+#if !defined(FW89_SGOLD_SHELL) && !defined(FW89_RAMBOOT)
+	struct update_room room = update_room();
+	update_retry_ended(&retry, fw89_uptime_ms(), err, &room);
+	if (!err) { /* the next look finds no approval and is the last */
+		approved = 0;
+		retry.wait = 0;
+	} else if (err == -ENETUNREACH && approved)
+		approved = 1;
+	leave = true;
 #endif
 }
 

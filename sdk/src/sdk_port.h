@@ -71,10 +71,15 @@ void sdk_store_make_room(const char *keep, bool (*enough)(void *ctx), void *ctx)
    to do; or a negative errno. UI thread. */
 int sdk_store_evacuate(uint32_t limit);
 
-/* Drop a pending store dialog before its screen or app code goes away. */
-void sdk_store_screen_closed(fw89_screen *s);
+/* S is going away: what a store job has there is dropped. An update goes on with BELOW, the screen
+   of the same app under S; without one it is given up if its packages wait for the firmware. */
+void sdk_store_screen_closed(fw89_screen *s, fw89_screen *below);
 /* The user hid the progress on S. */
 void sdk_store_progress_hidden(fw89_screen *s);
+/* Whether the store has an approved update: 1, 2 if its packages were to be downloaded to a drive
+   first, 0, or a negative errno when that can't be told, such as -EBUSY during a store job. UI
+   thread. */
+int sdk_release_approved(void);
 
 /* At start, on the UI thread; bus may be NULL (host tests). */
 void sdk_port_init(struct bus *bus);
