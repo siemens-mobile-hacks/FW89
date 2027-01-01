@@ -410,9 +410,10 @@ a firmware update and a restart go back to 104 MHz first.
 
 **A stop within 30 s is not repeated.** A check can't catch a core that fails at
 208 MHz later, or a bus that hangs. 208 MHz is applied as a trial: the system settings' key
-`cpu_208_trial` is set before the switch and cleared 30 s later (`cpu: 208 MHz ran 30 s, kept`) or
-at a switch-off or restart that was asked for. A start that can't save the key (/data read-only or in
-RAM) stays at 104 MHz (`cpu: no lasting settings, 104 MHz`).
+`cpu_208_trial` is set before the switch and cleared once the phone has run 30 s at that clock
+(`cpu: 208 MHz ran 30 s, kept`), or at a switch-off or restart that was asked for. A dark screen puts
+the clock to 104 MHz: that time doesn't count, and the key is cleared for as long. A start that can't
+save the key (/data read-only or in RAM) stays at 104 MHz (`cpu: no lasting settings, 104 MHz`).
 A start that finds it set with the cap at 208 starts at 104 MHz, sets the cap back and logs
 `cpu: 208 MHz stopped within 30 s last time, 104 MHz; Settings > Processor to try again`
 (ui/sdk/sdk_ui.c). `*` held at power-on still gives 104 MHz for one boot.

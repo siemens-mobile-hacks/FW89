@@ -86,7 +86,7 @@ extern const uint8_t _stext[], _etext[], _sramfunc[], _eramfunc[];
 extern const uint8_t _ssdram_text[], _esdram_text[];
 static struct exitflash g_flash;
 #ifdef CONFIG_DEBUG_FEATURES
-volatile bool fw89_crash_no_exit;
+volatile bool fw89_crash_no_exit, fw89_crash_stack_faults;
 #endif
 static struct exitlog_crash g_exit;
 static struct siesexit_exit g_record;
@@ -498,7 +498,13 @@ static void section(void) {
 			break;
 #endif
 		case HEAD: put_head(); break;
-		case STACK: put_stack(); break;
+		case STACK:
+#if CRASH_EXIT && defined(CONFIG_DEBUG_FEATURES)
+			if (fw89_crash_stack_faults)
+				*(volatile uint32_t *)0xDEAD0000u = 1;
+#endif
+			put_stack();
+			break;
 		case CALLS: put_calls(g.tcb, g.regs[REG_SP], CALLS_MAX); break;
 		case WAIT:
 			if (g.starved)
@@ -540,6 +546,8 @@ static void go_to(void *end) {
 }
 
 static void go_on(void *arg) {
+	const uint8_t at = g.at;
+
 	(void)arg;
 #if CRASH_EXIT
 	if (g.writing) {
@@ -550,13 +558,22 @@ static void go_on(void *arg) {
 		else
 			g_exit.err = SIESEXIT_ERR_IO;
 	}
+	if (!g_crash.fatal) {
+		/* The assertion was to end only its thread, so the report isn't in EXIT. Now the phone
+		 * stops: once more from there, and a second fault goes on behind its section. */
+		g_crash.fatal = true;
+		g_crash.len = 0;
+		g.at = OPEN;
+		hal_vibra_panic_off();
+		hal_rtc_mark_set(HAL_RTC_MARK(HAL_RTC_MARK_REPORT, 0, 0));
+	}
 	if (g.at < HEAD && !g_exit.seq) {
 		g.at = OPEN;
 		if (g.faults < 3)
 			section();
 	}
 #endif
-	put("\n[a fault in %s: %s]\n", g_sections[g.at], g_fault);
+	put("\n[a fault in %s: %s]\n", g_sections[at], g_fault);
 	g.at++;
 	go_to((void *)STOPPED);
 	hal_pmic_wdt_stop();

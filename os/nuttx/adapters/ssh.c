@@ -28,6 +28,9 @@ FW89_EXPORT(platform_ssh_running);
 
 extern int dropbear_main(int argc, char **argv);
 
+/* The UI thread waits in platform_ssh_stop, as does Bluetooth's. */
+#define STOP_MS 2000
+
 /* Serialized by the Bluetooth service. Only the controller worker or Settings
  * changes the server state. Never put the password in the task arguments. */
 static pid_t server = -1;
@@ -56,7 +59,8 @@ static void clear_access(void) {
 int openpty(int *master, int *slave, char *name, const struct termios *term, const struct winsize *win) {
 	int number;
 	char path[24];
-	*master = open("/dev/ptmx", O_RDWR);
+	/* A second shell would inherit it and keep the first one's terminal open. */
+	*master = open("/dev/ptmx", O_RDWR | O_CLOEXEC);
 	if (*master < 0)
 		return -1;
 	if (ioctl(*master, TIOCSPTLCK, 0) >= 0 && ioctl(*master, TIOCGPTN, &number) >= 0) {
@@ -103,40 +107,38 @@ static int load_keys(void) {
 	return rc;
 }
 
+/* The server's threads, and the shells it spawned: tasks of their own, whose parent it stays after
+ * its end. All of them run this package's code. */
+static void find_task(struct tcb_s *tcb, void *arg) {
+	if (tcb->group && (tcb->group->tg_pid == server || tcb->group->tg_ppid == server))
+		*(bool *)arg = true;
+}
+
 bool platform_ssh_running(void) {
-	if (server > 0 && waitpid(server, NULL, WNOHANG) == server) {
+	if (server <= 0)
+		return false;
+	bool running = false;
+	nxsched_foreach(find_task, &running);
+	if (!running) {
+		waitpid(server, NULL, WNOHANG);
 		server = -1;
 		clear_access();
 	}
-	return server > 0;
-}
-
-/* The port spawns NSH as a child task with a separate task group. */
-static void find_shell(struct tcb_s *tcb, void *arg) {
-	if (tcb->group && tcb->group->tg_ppid == server && tcb->group->tg_pid == tcb->pid)
-		*(pid_t *)arg = tcb->pid;
+	return running;
 }
 
 void platform_ssh_stop(void) {
 	/* Let select unwind before freeing its stack. A forced task_delete
-	 * leaves TCP poll callbacks pointing into the old listener task. */
-	while (platform_ssh_running()) {
-		pid_t child = -1;
-		sched_lock();
-		nxsched_foreach(find_shell, &child);
-		if (child > 0)
-			task_delete(child);
-		sched_unlock();
+	 * leaves TCP poll callbacks pointing into the old listener task.
+	 * The server closes the shells' terminals, which ends them. A shell isn't deleted
+	 * either: the lock of a drive it writes to would stay taken. Its command may go on
+	 * past STOP_MS (cp doesn't look at the terminal), and platform_ssh_running says so. */
+	for (unsigned ms = 0; ms < STOP_MS && platform_ssh_running(); ms += 20) {
 		/* Retry if the server was between its stop check and accept,
 		 * or still starting up, when the signal arrived. */
-		if (kill(server, SIGTERM) < 0 && errno == ESRCH) {
-			waitpid(server, NULL, WNOHANG);
-			server = -1;
-			break;
-		}
+		kill(server, SIGTERM);
 		usleep(20000);
 	}
-	clear_access();
 }
 
 int platform_ssh_start(const char *ip, const char *login_password) {

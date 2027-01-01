@@ -18,7 +18,8 @@ bool hal_sgold_motor_on(void) { return motor; }
 bool hal_sgold_keypad_lit(void) { return keys; }
 
 void hal_clock_run_bus(struct hal_clock_bus *now, struct hal_clock_bus *at) {
-	memset(now, 0, sizeof(*now));
+	if (now)
+		memset(now, 0, sizeof(*now));
 	if (at)
 		memset(at, 0, sizeof(*at));
 }
@@ -84,6 +85,22 @@ static void vetoes(void) {
 	CHECK(idle(5) > 0);
 }
 
+/* The checks of a switch to 208 MHz are logged when there was one: with the screen dark there is none. */
+static void checked(void) {
+	static const char *const line = "208 MHz checked, at switch";
+
+	cpu_max_set(CPU_LEVEL_104M);
+	cpu_screen_dark(true);
+	logged[0] = 0;
+	CHECK_INT(cpu_max_set(CPU_LEVEL_208M), 0);
+	CHECK(!strstr(logged, line));
+	cpu_screen_dark(false);
+	cpu_max_set(CPU_LEVEL_104M);
+	logged[0] = 0;
+	CHECK_INT(cpu_max_set(CPU_LEVEL_208M), 0);
+	CHECK(strstr(logged, line) != NULL);
+}
+
 int main(int argc, char **argv) {
 	const char *way = argc > 1 ? argv[1] : "";
 	const uint32_t asleep = HAL_RTC_MARK(HAL_RTC_MARK_ASLEEP_OFF, 50, 7);
@@ -100,6 +117,8 @@ int main(int argc, char **argv) {
 		CHECK(idle(20) > 5);
 		CHECK_INT(stats().stop, CPU_SLEEP_GOES_ON);
 		CHECK_INT(stats().late, 0);
+	} else if (!strcmp(way, "checked")) {
+		checked();
 	} else if (!strcmp(way, "abandoned")) {
 		next.end = HAL_SCCU_ABANDONED;
 		CHECK(idle(20) > 5);

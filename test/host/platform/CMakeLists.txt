@@ -382,7 +382,7 @@ target_include_directories(test_cpu_sgold PRIVATE "${CMAKE_BINARY_DIR}/flashmap/
 target_compile_options(test_cpu_sgold PRIVATE -g -O1 -Wall -Wextra -Wshadow -Werror
 	${FW89_PLATFORM_SANITIZE})
 target_link_options(test_cpu_sgold PRIVATE ${FW89_PLATFORM_SANITIZE})
-foreach(way ok abandoned slow long hung step itcm)
+foreach(way ok abandoned slow long hung step itcm checked)
 	add_test(NAME platform.test_cpu_sgold_${way} COMMAND test_cpu_sgold ${way})
 endforeach()
 
@@ -575,6 +575,20 @@ target_compile_options(test_eefull_write PRIVATE -g -O1 -Wall -Wextra -Wpedantic
 target_link_options(test_eefull_write PRIVATE ${FW89_PLATFORM_SANITIZE})
 add_test(NAME platform.test_eefull_write COMMAND test_eefull_write)
 
+# The readers of the stock EEPROM that hold the flash; the rest of their files is dropped.
+set(gen "${CMAKE_CURRENT_BINARY_DIR}/gen-el71")
+add_executable(test_eeprom_hold test_eeprom_hold.c "${FW89_ROOT}/platform/gsm/siegsm_l1hw.c"
+	"${FW89_ROOT}/platform/gsm/siegsm_l1hw_sgold2.c" "${FW89_ROOT}/platform/power/power.c" "${gen}/board.c")
+set_target_properties(test_eeprom_hold PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
+target_include_directories(test_eeprom_hold PRIVATE "${gen}" "${FW89_ROOT}/hal/include"
+	"${FW89_ROOT}/platform/include" "${FW89_ROOT}/platform/power" "${FW89_ROOT}/platform/gsm"
+	"${SIEGSM}/include" "${FW89_ROOT}/test/host/lib" "${FW89_ROOT}/third_party/bsp/lib/gen"
+	"${FW89_ROOT}/third_party/bsp/lib")
+target_compile_options(test_eeprom_hold PRIVATE -g -O1 -Wall -Wextra -Wpedantic -Wshadow -Werror
+	-ffunction-sections -fdata-sections)
+target_link_options(test_eeprom_hold PRIVATE -Wl,--gc-sections)
+add_test(NAME platform.test_eeprom_hold COMMAND test_eeprom_hold)
+
 # SGOLD's recorder, with the SGOLD image's board description.
 set(gen "${CMAKE_CURRENT_BINARY_DIR}/gen-sgold")
 execute_process(COMMAND "${FW89_PYTHON}" -c
@@ -644,3 +658,12 @@ foreach(test test_sgold_call test_sgold_headset)
 	target_link_options(${test} PRIVATE ${FW89_PLATFORM_SANITIZE})
 	add_test(NAME platform.${test} COMMAND ${test})
 endforeach()
+
+# The resolver's one name server between the operator and a gateway link.
+add_executable(test_resolver test_resolver.c "${FW89_ROOT}/os/nuttx/adapters/net.c")
+set_target_properties(test_resolver PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
+target_include_directories(test_resolver PRIVATE resolver "${FW89_ROOT}/platform/include")
+target_compile_options(test_resolver PRIVATE -g -O1 -Wall -Wextra -Wpedantic -Wshadow -Werror -UNDEBUG
+	${FW89_PLATFORM_SANITIZE})
+target_link_options(test_resolver PRIVATE ${FW89_PLATFORM_SANITIZE})
+add_test(NAME platform.test_resolver COMMAND test_resolver)

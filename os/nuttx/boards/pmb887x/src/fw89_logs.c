@@ -875,12 +875,15 @@ static int writer(int argc, char *argv[]) {
 	(void)argv;
 	bool flash_done = false;
 
+	/* clock_restore() reads the time of the last write: nothing may be written before it. */
+	while (!g_mounts_done)
+		nxsem_wait_uninterruptible(&g_wake);
 	for (;;) {
 		nxmutex_lock(&g_lock);
 		read_switch();
 #if LOGS_EXIT
-		int dir = flash_done || g_dir_ok ? 0 : platform_log_dir();
-		if (!flash_done && (dir == 0 || g_mounts_done)) {
+		if (!flash_done) {
+			int dir = platform_log_dir();
 			g_dir_ok = dir == 0;
 			flash_done = true;
 			nxmutex_lock(&g_exit_lock);
@@ -915,8 +918,6 @@ static int writer(int argc, char *argv[]) {
 		uint32_t wait = UINT32_MAX;
 		if (settling)
 			wait = CRASH_SETTLE / 5;
-		else if (LOGS_EXIT && !flash_done)
-			wait = POLL_MS;
 		else if (g_crash_tries && g_crash.magic)
 			wait = BATCH_MS;
 		else if (pending && ret < 0)
@@ -964,13 +965,10 @@ static void clock_restore(void) {
 
 void fw89_logs_initialize(void) {
 	logfmt_resync(&g_fmt);
-#ifdef CONFIG_RTC
-	clock_restore();
+#ifndef CONFIG_PMB887X_SGOLD_FULL
+	fw89_logs_mounts_done();
 #endif
 	fw89_crash_initialize();
-#ifndef CONFIG_PMB887X_SGOLD_FULL
-	g_mounts_done = true;
-#endif
 	int ret = kthread_create("logs", 60, 8192, writer, NULL);
 	if (ret < 0) {
 		syslog(LOG_ERR, "logs: thread failed %d\n", ret);
@@ -981,6 +979,9 @@ void fw89_logs_initialize(void) {
 }
 
 void fw89_logs_mounts_done(void) {
+#ifdef CONFIG_RTC
+	clock_restore();
+#endif
 	g_mounts_done = true;
 	nxsem_post(&g_wake);
 }

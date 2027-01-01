@@ -80,12 +80,14 @@ the RTC: it reads CNT and T14 to measure the time across a sleep, writes the mar
 each (below), and its set-up acknowledges the RTC's interrupt request ([../sleep.md](../sleep.md)).
 `test/host/hal/test_rtc.c` runs steps 1-4 on a register file that survives a restart, as the RTC
 does with the battery in, with power loss and RTCBAD as well; `test/emu/sgold_rtc_test.py` sets
-the date in the S66's Settings, resets the emulator and reads it back (fact 12); with `--ram` it
-does the same from a RAM boot, booting the image over the cable again after the reset.
+the date in the S66's Settings, resets the emulator and reads it back (fact 12), then stops the
+clock and resets it once more, for the time from the log (below); with `--ram` it sets and reads the
+date in a RAM boot, booting the image over the cable again after the reset.
 
 After a reset (step 2, the battery was out) the clock goes on from the time `dmesg.log` was last
-written, if that is later (`clock_restore()` in `fw89_logs.c`): behind by the time the phone was
-off. The state stays "not-set" (`rtc_next_is_guess()`) until the user or the network sets the time.
+written, if that is later (`clock_restore()` in `fw89_logs.c`, before this start's first write to
+it): behind by the time the phone was off. The state stays "not-set" (`rtc_next_is_guess()`) until
+the user or the network sets the time.
 
 ## The mark
 

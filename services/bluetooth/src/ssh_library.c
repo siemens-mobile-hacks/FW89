@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: MIT */
 /*
  * platform/ssh.h from the "ssh" library package (os/nuttx/adapters/ssh.c, doc/pan-ssh.md): opened
- * from the apps store when the server starts and closed once its task is gone, so that the store
+ * from the apps store when the server starts and closed once its tasks are gone, so that the store
  * can write while no server runs. Its callers take turns (service.c).
  */
 #include <errno.h>
@@ -47,7 +47,7 @@ void platform_ssh_stop(void) {
 	if (!handle)
 		return;
 	((void (*)(void))fn[F_STOP])();
-	library_close();
+	platform_ssh_running(); /* closes it, unless a shell's command still runs in its code */
 }
 
 bool platform_ssh_running(void) {

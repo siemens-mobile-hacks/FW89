@@ -49,9 +49,9 @@ def dhcp(pc, kind):
             return
 
 
-def ssh(pc, identity, port, stop, password=None, refused=False):
+def ssh(pc, identity, port, stop, password=None, refused=False, line=b'pwd'):
     """OpenSSH's client over the PAN: a login with the key identity, or with password; then stop() ends the
-    server under its shell. refused: the login must fail."""
+    server under its shell, once line, which starts with pwd, has answered. refused: the login must fail."""
     with tempfile.TemporaryDirectory() as tmp, socket.socket() as listener:
         listener.bind(('127.0.0.1', 0))
         listener.listen(1)
@@ -73,12 +73,12 @@ def ssh(pc, identity, port, stop, password=None, refused=False):
         with subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, env=env) as client:
             try:
                 with listener.accept()[0] as stream:
-                    relay(pc, stream, client, port, stop, refused)
+                    relay(pc, stream, client, port, stop, refused, line)
             finally:
                 client.terminate()
 
 
-def relay(pc, stream, client, port, stop, refused=False):
+def relay(pc, stream, client, port, stop, refused=False, line=b'pwd'):
     # Minimal ordered TCP endpoint for the lossless test socket.
     seq, ack = 12345, 0
 
@@ -109,7 +109,7 @@ def relay(pc, stream, client, port, stop, refused=False):
             output += chunk
             if not sent and b'nsh>' in output:
                 sent = True
-                client.stdin.write(b'pwd\n')
+                client.stdin.write(line + b'\n')
                 client.stdin.flush()
             if refused and sent:
                 raise RuntimeError('the login was not refused')
@@ -357,6 +357,31 @@ def exercise_package(phone, pc, keys, identity):
     print(f'bluetooth: heap used after each stop: {after}')
     assert after[-1] - after[0] < 4096
     print('PASS key login, the package replaced under its shell, and started again')
+
+    # A command that writes when the server stops ends by itself, and /data stays usable.
+    start_server()
+    ssh(pc, identity, 40014, lambda: keys('center'), line=b'pwd; cp /data/big.bin /data/copy.bin')
+    busy = phone.path.endswith('+error')
+    if busy:
+        shot('busy')
+        keys('center')
+    assert emu_ok('serial', phone.name, '--send', r'echo ok > /data/used.txt\rfw89 net status\r',
+                  '--expect', 'net: OK'), '/data is locked after the stop'
+    for left in reversed(range(60)):
+        try:
+            check_ssh_stopped(phone)
+            break
+        except RuntimeError:
+            assert left, 'the shell never ended'
+            emu_ok('wait', phone.name, '--seconds', 2)
+    start = phone.size()
+    assert emu_ok('serial', phone.name, '--send', 'fw89 fs ls /data\r', '--expect', 'fs: ls done')
+    files = dict(re.findall(rb'fs: ls (\S+) (\d+)\r?\n', phone.log.read_bytes()[start:]))
+    assert files.get(b'copy.bin') == files[b'big.bin'] and files.get(b'used.txt') == b'3', files
+    start_server()
+    keys('center')
+    check_ssh_stopped(phone)
+    print('PASS a copy outlived the stop of its server' + (', which the screen said' if busy else ''))
 
 
 def browse_via_pc(phone, pc):

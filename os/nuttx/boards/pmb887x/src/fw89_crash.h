@@ -33,6 +33,8 @@ void fw89_crash_initialize(void);
 int fw89_hang_test(const char *way);
 /* Debug images, for that test: the next report finds no place in EXIT and clears it. */
 extern volatile bool fw89_crash_no_exit;
+/* The same: every report faults in its stack section. */
+extern volatile bool fw89_crash_stack_faults;
 bool fw89_crash_valid(void);
 /* A thread's assertion: adds NuttX's dump of it, which followed in the ring. */
 void fw89_crash_add_dump(void);

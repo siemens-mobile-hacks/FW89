@@ -11,9 +11,10 @@ NAP at 192.168.89.1/24 and offers one DHCP lease, 192.168.89.2. A static .2 addr
 works. Leave the PC's default route on its existing uplink.
 
 - **Local network** leaves the phone's default route and DNS alone.
-- **PC as gateway** sets both to 192.168.89.2 for this session. The computer must provide IPv4
-  forwarding, NAT or an upstream return route, and a DNS resolver on .2. Permit forwarding from this
-  PAN to the intended uplink only.
+- **PC as gateway** sets both to 192.168.89.2 for this session. Cellular data that connects or
+  changes meanwhile leaves them alone, and its DNS server is used once the session ends. The computer
+  must provide IPv4 forwarding, NAT or an upstream return route, and a DNS resolver on .2. Permit
+  forwarding from this PAN to the intended uplink only.
 
 The NAP role decides only who accepts the Bluetooth network connection. Either side can provide the
 Internet.
@@ -30,10 +31,11 @@ and C81 have it preinstalled. The SGOLD phones get it as a file beside the insta
 screen's **SSH server** row says *Not installed*.
 
 - **When it is opened:** `services/bluetooth/src/ssh_library.c` opens the library when the server is switched
-  on and closes it once the server's task is gone. Running, the server takes about 71 KiB of RAM, and 135 KiB
-  with a shell open. Almost all of it comes back when it stops.
+  on and closes it once the server's task and its shells are gone: both run the library's code. Running, the
+  server takes about 71 KiB of RAM, and 135 KiB with a shell open. Almost all of it comes back when it stops.
 - **The store writes only while no library is open**, so installing, updating or uninstalling any package stops
-  a running server first, and the store says so.
+  a running server first, and the store says so. While a shell's command still runs (below), the store changes
+  nothing and says that it couldn't close the server.
 - **What it consists of:** Dropbear and nshlib as the NuttX tree builds them (`libapps.a`), with
   `os/nuttx/adapters/ssh.c`, linked in `sdk/CMakeLists.txt`. Images link neither. Images have
   NSH for their console besides. `os/nuttx/apps-patches/dropbear.patch` makes Dropbear use its own ciphers and
@@ -50,6 +52,12 @@ SSH is off until you turn it on, in each network session, and dropping PAN stops
 Bluetooth screen shows an address, open **SSH server** and switch it on. From the directly connected
 PC use `ssh -p 2222 fw89@192.168.89.1`; over tethering use the phone's assigned IP. The login gives
 full NSH access. Check the host key, and stop the server when finished.
+
+A stop, by the switch, with PAN or by the store, ends the connections at once, and a shell ends at its prompt.
+A command that doesn't look at the terminal goes on: a long `cp` finishes its copy. It is never cut off, as it
+may hold the lock of the drive it writes to. `platform_ssh_stop()` waits 2 s at most; after that the screen says
+*SSH stops when its running command ends*, and until then the server can't be switched on again. A command that
+never ends runs until the phone is restarted.
 
 The phone's host key is `/data/fw89var/settings/ssh.host`, and the Bluetooth link keys are in
 `/data/fw89var/settings/pan.keys`. Treat both as private.

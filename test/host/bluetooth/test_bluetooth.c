@@ -64,7 +64,7 @@ static atomic_int remote_reason;
 static atomic_bool incoming_during_probe;
 static uint8_t buf[4096];
 static atomic_int online;
-static bool ssh;
+static bool ssh, ssh_busy; /* ssh_busy: a shell's command outlasts the stop */
 static size_t at, end;
 static unsigned baud, requested_baud;
 static uint8_t controller_name[248];
@@ -113,7 +113,7 @@ bool platform_ssh_running(void) { return ssh; }
 void platform_ssh_stop(void) {
 	struct bluetooth_status current;
 	bluetooth_status(&current);
-	ssh = false;
+	ssh = ssh_busy;
 }
 int platform_ssh_start(const char *ip, const char *password) {
 	assert(!strcmp(ip, "192.168.44.2") && strlen(password) == 19 && !strncmp(password, "Fw!7", 4));
@@ -1681,6 +1681,19 @@ static void test_sbc_packets(void) {
 	avdtp_reset();
 }
 
+/* What the UI would find when the service wakes it. */
+static atomic_uint told, told_offer, told_paired;
+
+static void on_change(void) {
+	char address[18];
+	bool paired, enabled;
+	unsigned id = bluetooth_offer(address, &paired, &enabled);
+	told++;
+	if (id)
+		told_offer = id;
+	told_paired += bluetooth_paired_event(address);
+}
+
 static unsigned wait_offer(bool saved) {
 	char address[18];
 	bool paired, enabled;
@@ -1689,6 +1702,9 @@ static unsigned wait_offer(bool saved) {
 		if (id) {
 			wait_link(bluetooth_needs_pin(id) ? FW89_BT_PAIRING : FW89_BT_CONNECTING);
 			assert(enabled && paired == saved && !strcmp(address, "3C:32:28:1E:14:0A"));
+			for (int n = 0; n < 300 && told_offer != id; n++)
+				nanosleep(&(struct timespec){.tv_nsec = 10000000}, NULL);
+			assert(told_offer == id);
 			return id;
 		}
 		nanosleep(&(struct timespec){.tv_nsec = 10000000}, NULL);
@@ -2132,7 +2148,7 @@ int statfs(const char *path, struct statfs *st) {
 	return rc;
 }
 
-static struct bluetooth_inbox told(void) {
+static struct bluetooth_inbox inbox_now(void) {
 	struct bluetooth_inbox now;
 	bluetooth_inbox(&now);
 	return now;
@@ -2140,7 +2156,7 @@ static struct bluetooth_inbox told(void) {
 
 /* One more file failed since BEFORE, for this reason and with this name, and none arrives. */
 static void failed_since(struct bluetooth_inbox before, int why, const char *name) {
-	struct bluetooth_inbox now = told();
+	struct bluetooth_inbox now = inbox_now();
 	assert(!now.active && now.received == before.received && now.failed == before.failed + 1);
 	assert(now.why == why && !strcmp(now.lost, name));
 }
@@ -2152,15 +2168,16 @@ static void inbox_ends_test(void) {
 	uint8_t out[16], connect[] = {OBEX_OP_CONNECT, 0, 7, 0x10, 0, 0x20, 0};
 	const uint8_t abort_op[] = {OBEX_OP_ABORT, 0, 3}, disconnect[] = {OBEX_OP_DISCONNECT, 0, 3};
 	struct inbox *b = inbox_open();
-	struct bluetooth_inbox before = told();
-	assert(put_part(b, false, "off.jpg", 9, "abc") == 0x90 && told().active);
+	struct bluetooth_inbox before = inbox_now();
+	unsigned changes = told;
+	assert(put_part(b, false, "off.jpg", 9, "abc") == 0x90 && inbox_now().active && told == changes + 1);
 	glob_t parts;
 	assert(!glob(PART_GLOB, 0, NULL, &parts) && parts.gl_pathc == 1);
 	globfree(&parts);
 	/* Gone before the peer's next packet, which is refused, as are the files after it, until it
 	 * starts another session. */
 	bluetooth_inbox_cancel();
-	assert(!told().active);
+	assert(!inbox_now().active);
 	inbox_poll(b);
 	assert(glob(PART_GLOB, 0, NULL, &parts) == GLOB_NOMATCH);
 	globfree(&parts);
@@ -2168,7 +2185,7 @@ static void inbox_ends_test(void) {
 	assert(put_part(b, true, "next.jpg", 1, "x") == 0xc3);
 	assert(inbox_request(b, abort_op, 3, out, 4096) == 3 && out[0] == 0xa0);
 	assert(put_part(b, true, "next.jpg", 1, "x") == 0xc3);
-	struct bluetooth_inbox now = told();
+	struct bluetooth_inbox now = inbox_now();
 	assert(!now.active && now.received == before.received && now.failed == before.failed);
 	assert(inbox_request(b, connect, sizeof(connect), out, 4096) == 7);
 	assert(put_part(b, true, "again", 1, "x") == 0xa0);
@@ -2180,21 +2197,23 @@ static void inbox_ends_test(void) {
 	assert(put_part(b, false, "again", 9, "x") == 0x90);
 	bluetooth_inbox_cancel();
 	inbox_reset(b);
-	now = told();
+	now = inbox_now();
 	assert(now.received == before.received + 1 && now.failed == before.failed);
 
-	before = told();
+	before = inbox_now();
 	assert(put_part(b, false, "mind.jpg", 9, "x") == 0x90);
 	assert(inbox_request(b, abort_op, 3, out, 4096) == 3 && out[0] == 0xa0);
 	failed_since(before, BT_INBOX_ABORTED, "mind.jpg");
-	before = told();
+	before = inbox_now();
+	changes = told;
 	assert(put_part(b, false, "mind.jpg", 9, "x") == 0x90);
 	assert(inbox_request(b, disconnect, 3, out, 4096) == 3 && out[0] == 0xa0);
 	failed_since(before, BT_INBOX_ABORTED, "mind.jpg");
-	before = told();
+	assert(told == changes + 2);
+	before = inbox_now();
 	assert(put_part(b, false, "cut.jpg", 9, "x") == 0x90);
 	assert(put_part(b, true, "whole", 1, "x") == 0xa0);
-	assert(told().failed == before.failed + 1 && told().why == BT_INBOX_LOST);
+	assert(inbox_now().failed == before.failed + 1 && inbox_now().why == BT_INBOX_LOST);
 	holds("test-card/Bluetooth/whole", "x");
 	/* A file named like the transfer's staging file survives both completion and abort. */
 	FILE *kept = fopen("test-card/Bluetooth/receiving.part", "wb");
@@ -2209,7 +2228,7 @@ static void inbox_ends_test(void) {
 
 	/* An interrupted transfer leaves a part on the pulled card. Another card can have
 	 * the very same path. Only remove the original part when that card returns. */
-	before = told();
+	before = inbox_now();
 	assert(put_part(b, false, "card.jpg", 9, "x") == 0x90);
 	assert(!glob(PART_GLOB, 0, NULL, &parts) && parts.gl_pathc == 1);
 	const char *part = parts.gl_pathv[0];
@@ -2254,11 +2273,11 @@ static void inbox_test(void) {
 	assert(!memcmp(out, (uint8_t[]){0xa0, 0, 7, 0x10, 0, 0x10, 0}, 7));
 	assert(put_part(b, false, "Привет.txt", 6, NULL) == 0x90);
 	assert(put_part(b, false, NULL, 0, "abc") == 0x90);
-	before = told();
+	before = inbox_now();
 	assert(before.active && before.got == 3 && before.length == 6 && !strcmp(before.name, "Привет.txt"));
 	assert(put_part(b, true, NULL, 0, "def") == 0xa0);
-	assert(!told().active && told().received == before.received + 1 && told().failed == before.failed);
-	assert(!strcmp(told().path, "test-card/Bluetooth/Привет.txt"));
+	assert(!inbox_now().active && inbox_now().received == before.received + 1 && inbox_now().failed == before.failed);
+	assert(!strcmp(inbox_now().path, "test-card/Bluetooth/Привет.txt"));
 	/* The same name again, in one packet, stays beside it. */
 	assert(put_part(b, true, "Привет.txt", 1, "2") == 0xa0);
 	holds("test-card/Bluetooth/Привет (2).txt", "2");
@@ -2291,12 +2310,12 @@ static void inbox_test(void) {
 	holds("test-card/Bluetooth/next", "x");
 	/* A delete, a file with no room, and one cut short by the link leave nothing. */
 	assert(put_part(b, true, "gone", 0, NULL) == 0xc3);
-	before = told();
+	before = inbox_now();
 	room = 1000000;
 	assert(put_part(b, true, "../big.jpg", 1000000, "x") == 0xe0);
 	room = -1;
 	failed_since(before, BT_INBOX_NO_SPACE, "big.jpg");
-	before = told();
+	before = inbox_now();
 	assert(put_part(b, false, "cut", 9, "x") == 0x90);
 	inbox_close(b);
 	failed_since(before, BT_INBOX_LOST, "cut");
@@ -2450,6 +2469,7 @@ int main(void) {
 	/* Left by a run that failed. */
 	unlink("test-pan.bin.ssh");
 	unlink("test-pan.bin.identity");
+	bluetooth_set_listener(on_change);
 	remote_test();
 	inbox_test();
 	push_test(false);
@@ -2570,6 +2590,13 @@ int main(void) {
 	assert(strcmp(first, second));
 	assert(!fw89_bluetooth_ssh_control(FW89_SSH_START, NULL));
 	assert(wait_link(FW89_BT_CONNECTED).ssh);
+	ssh_busy = true;
+	assert(fw89_bluetooth_ssh_control(FW89_SSH_STOP, NULL) == -EBUSY);
+	assert(wait_link(FW89_BT_CONNECTED).ssh);
+	ssh_busy = false;
+	assert(!fw89_bluetooth_ssh_control(FW89_SSH_STOP, NULL));
+	assert(!wait_link(FW89_BT_CONNECTED).ssh);
+	assert(!fw89_bluetooth_ssh_control(FW89_SSH_START, NULL));
 	bluetooth_shutdown();
 	assert(!ssh);
 	wait_for(FW89_BT_OFF);
@@ -2994,6 +3021,7 @@ int main(void) {
 	assert(longest_wait > 1000);
 	assert(!fw89_bluetooth_set_enabled(false));
 	wait_for(FW89_BT_OFF);
+	assert(told_paired);
 	unlink("test-pan.bin.enabled");
 	unlink("test-pan.bin.peers");
 	unlink("test-pan.bin.keys");
