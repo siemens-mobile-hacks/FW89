@@ -769,10 +769,12 @@ static void start(struct market *m, fw89_screen *s, const char *path, unsigned s
 	err = -ENOMEM;
 	stop_background(m);
 	m->owner = s;
-	m->timer = fw89_timer_start_repeating(m->app, 200, tick, m);
+	m->timer = fw89_app_listen(m->app, tick, m);
 	if (m->timer > 0)
 		m->request = m->action == UPLOAD ? fetch_upload_logs(&url, 80, &err)
 		                                 : fetch_stream(&url, 80, &err, m->download ? &sink : NULL);
+	if (m->request)
+		fetch_watch(m->request, fw89_app_post, m->timer);
 	if (!m->request) {
 		if (m->download)
 			fw89_download_abort(m->download);
@@ -1038,7 +1040,9 @@ static void load_shots(struct market *m) {
 		m->thumb_index = i;
 		m->background = fetch_transform(&url, 80, &err, thumbnail);
 		if (m->background)
-			m->poll = fw89_timer_start_repeating(m->app, 200, shot_tick, m);
+			m->poll = fw89_app_listen(m->app, shot_tick, m);
+		if (m->background && m->poll > 0)
+			fetch_watch(m->background, fw89_app_post, m->poll);
 		if (m->poll <= 0)
 			stop_background(m);
 		break;
@@ -1362,7 +1366,9 @@ static void open_channels(struct market *m) {
 	if (!market_endpoint_request(&url, &m->endpoint, path))
 		m->background = fetch_start(&url, 80, &err);
 	if (m->background)
-		m->poll = fw89_timer_start_repeating(m->app, 200, channel_tick, m);
+		m->poll = fw89_app_listen(m->app, channel_tick, m);
+	if (m->background && m->poll > 0)
+		fetch_watch(m->background, fw89_app_post, m->poll);
 	if (m->poll <= 0)
 		stop_background(m);
 	if (!fw89_screen_push(m->app, &updates, NULL)) {

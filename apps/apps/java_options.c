@@ -11,13 +11,21 @@
 static struct {
 	struct java_jar jar;
 	struct fw89_java_options opt;
+	unsigned background;
 } g;
 
 /* The sizes of "Game size", each holding the one before: the screens of the phones most games were
    written for. The page offers those the screen holds. */
 static const uint16_t sizes[][2] = {{128, 128}, {128, 160}, {132, 176}, {176, 220}};
 
-enum { O_CENTRE, O_SCALE, O_SIZE, O_PLATFORM, O_COUNT };
+enum {
+	O_CENTRE,
+	O_SCALE,
+	O_SIZE,
+	O_PLATFORM,
+	O_BACKGROUND,
+	O_COUNT
+};
 
 static const struct {
 	const char *title;
@@ -28,6 +36,8 @@ static const struct {
         [O_SCALE] = {"j2me.scale", 5,
                 {"j2me.scale_fit", "j2me.scale_smooth", "j2me.scale_integer", "j2me.scale_fill",
                         "j2me.scale_off"}},
+        [O_BACKGROUND] = {"j2me.background", 3,
+                {"j2me.run_hidden", "j2me.delay_hidden", "j2me.pause_hidden"}},
         [O_SIZE] = {.title = "j2me.game_size"},
         [O_PLATFORM] = {"j2me.platform", 3,
                 {"j2me.platform_auto", "j2me.platform_fw89", "j2me.platform_siemens"}},
@@ -46,6 +56,8 @@ static unsigned choices(unsigned o) {
 
 /* The option's choice now; for a size that isn't in the list, choices(). */
 static unsigned chosen(unsigned o) {
+	if (o == O_BACKGROUND)
+		return g.background;
 	unsigned v = o == O_CENTRE ? g.opt.centre : o == O_SCALE ? g.opt.scale : g.opt.platform;
 	if (o != O_SIZE)
 		return v < options[o].count ? v : 0;
@@ -84,6 +96,14 @@ static void choice_build(fw89_screen *s) {
 
 static void choice_activate(fw89_screen *s, unsigned row) {
 	unsigned o = option_of(s);
+	if (o == O_BACKGROUND) {
+		if (fw89_java_background_set(g.jar.name, row))
+			fw89_error_show(fw89_tr("j2me.options_failed"));
+		else
+			g.background = row;
+		fw89_list_set_focused_row(s, row);
+		return;
+	}
 	if (o == O_CENTRE) {
 		g.opt.centre = (uint8_t)row;
 	} else if (o == O_SCALE) {
@@ -106,6 +126,7 @@ static const struct fw89_screen_definition choice_defs[O_COUNT] = {
         [O_CENTRE] = CHOICE("midlet-centre"),
         [O_SCALE] = CHOICE("midlet-scale"),
         [O_SIZE] = CHOICE("midlet-size"),
+        [O_BACKGROUND] = CHOICE("midlet-background"),
         [O_PLATFORM] = CHOICE("midlet-platform"),
 };
 
@@ -139,5 +160,6 @@ static const struct fw89_screen_definition opt_def = {
 void java_options_show(fw89_app *app, const struct java_jar *jar) {
 	g.jar = *jar;
 	fw89_java_get_options(jar->name, &g.opt);
+	g.background = fw89_java_background_get(jar->name);
 	fw89_screen_push(app, &opt_def, NULL);
 }

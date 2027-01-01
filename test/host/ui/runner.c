@@ -756,6 +756,9 @@ void ui_assert_failed(void) {
 	abort();
 }
 
+void ui_port_wake(void) {
+}
+
 uint32_t ui_port_us(void) {
 	return now_ms * 1000u;
 }

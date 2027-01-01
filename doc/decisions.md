@@ -2249,3 +2249,17 @@ The shell owns the home role. A UI package may declare eligibility, but the user
 an installed launcher after installation or in Settings. The shell retains the built-in home, reserved keys
 and lock screen. It records a pending launch before starting the replacement so that
 an interrupted start can fall back without repeating the same launch on every boot.
+
+### D224. App visibility controls display timers
+
+The UI thread owns screens, input and app callbacks. Bounded SDK jobs run one priority
+below it on the phone and wake it on completion. A private worker can signal an app-owned
+listener by ID. Closing the app invalidates the ID. The worker must still protect its
+data and finish before its code can unload.
+
+Display-only periodic work opts into foreground timers. They restart with a fresh period
+when the app returns. Regular timers, recording, protocol processing and user-initiated
+jobs can continue in the background. This keeps existing packages compatible and avoids
+suspending threads that may hold locks. Java suites default to running when minimized.
+The user can instead pause a suite immediately or after five seconds. The VM parks between
+time slices and wakes on return or exit.

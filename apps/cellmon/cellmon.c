@@ -64,7 +64,7 @@ static void monitor_build(fw89_screen *s) {
 	fw89_screen_set_softkeys(s, NULL, FW89_ICON_NONE, fw89_tr("ui.back"));
 	shown = s;
 	if (timer <= 0)
-		timer = fw89_timer_start_repeating(fw89_screen_app(s), UPDATE_MS, refresh, s);
+		timer = fw89_timer_start_foreground(fw89_screen_app(s), UPDATE_MS, refresh, s);
 }
 
 static void monitor_destroy(fw89_screen *s) {

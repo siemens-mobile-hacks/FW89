@@ -205,6 +205,7 @@ fw89_attributes_change
 
 # System services imported by bundled UI modules.
 fw89_countdown
+fw89_java_background_set
 fw89_java_get_options
 fw89_java_get_status
 fw89_java_has_frame

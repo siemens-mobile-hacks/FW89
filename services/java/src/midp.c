@@ -200,7 +200,7 @@ static void ev_post(const struct midp_event *ev) {
 			*last = *ev;
 	}
 	pthread_mutex_unlock(&ev_lock);
-	if (fresh)
+	if (fresh || ev->type == MIDP_EV_EXIT)
 		midp_wake();
 }
 

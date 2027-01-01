@@ -267,6 +267,17 @@ anything else (static archives are fine), and a library package can share larger
 modules. `fw89pkg.py info` shows what a module imports, from whom.
 
 Run UI calls on the UI thread. Use `fw89_work_start` for bounded background jobs.
+The worker wakes the UI for completion. Use a foreground timer
+(`fw89_timer_start_foreground`) for periodic display updates. The period starts over
+when the app returns to the front. Ordinary repeating timers keep running while hidden.
+
+For progress from a private worker, call `fw89_app_listen` on the UI thread and give
+the worker the returned positive ID. Publish the latest state under a lock, release the
+lock and call `fw89_app_post(id)`. Several posts can result in one callback, so read
+all pending changes there. The callback also runs while hidden. Stop the listener with
+`fw89_timer_stop` before releasing its context. A late post is harmless. Keep private
+worker data and code alive until the worker has exited.
+
 A console program uses POSIX and the C library from its own task. See the
 [callback and lifetime rules](README.md#rules).
 

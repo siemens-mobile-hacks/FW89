@@ -6,6 +6,8 @@
 .bss - phoneme/lib/ROMImage.o .bss._rom_data_block 0xc4c 2628
 .bss - phoneme/lib/ROMImage.o .bss._rom_method_variable_parts 0x0 3148
 .bss end 0x5f40 0
+.bss libfw89_javavm.a javacall.c.obj .bss.parked 0x5d0c 8
+.bss libfw89_javavm.a javacall.c.obj .bss.tick_resume 0x5d14 28
 .bss libfw89_javavm.a javacall.c.obj .bss.timer 0x546c 24
 .bss libfw89_javavm.a keyscan.c.obj .bss.own 0x4890 16
 .bss libfw89_javavm.a m3g.c.obj .bss.exp2_tab 0x548c 1072
@@ -38,9 +40,11 @@
 .bss libfw89_javavm.a vm.c.obj .bss.floor_hidden 0x1760 8
 .bss libfw89_javavm.a vm.c.obj .bss.floor_run 0x1768 8
 .bss libfw89_javavm.a vm.c.obj .bss.hang_test 0x17fc 8
+.bss libfw89_javavm.a vm.c.obj .bss.hidden_at 0x5cf8 12
 .bss libfw89_javavm.a vm.c.obj .bss.imei 0x1698 20
 .bss libfw89_javavm.a vm.c.obj .bss.jazelle_ready 0x1690 8
 .bss libfw89_javavm.a vm.c.obj .bss.native_low 0x17cc 8
+.bss libfw89_javavm.a vm.c.obj .bss.pause_delay 0x5d04 8
 .bss libfw89_javavm.a vm.c.obj .bss.running 0x17d8 36
 .bss libfw89_javavm.a vm.c.obj .bss.siemens_platform 0x17c4 8
 .bss libfw89_javavm.a vm.c.obj .bss.text 0x16ac 36
@@ -281,6 +285,7 @@
 .data - phoneme/lib/ROMImage.o .data._rom_symbols_end 0x20 8
 .data - phoneme/lib/ROMImage.o .data._rom_symbols_start 0x28 8
 .data end 0x2b00 0
+.data libfw89_javavm.a javacall.c.obj .data.tick_lock 0x29b4 28
 .data libfw89_javavm.a midp.c.obj .data.ev_lock 0x2a4 28
 .data libfw89_javavm.a midp.c.obj .data.midp_rule 0x2c0 24
 .data libfw89_javavm.a vm.c.obj .data.floor_lock 0x288 28
@@ -1502,13 +1507,14 @@
 .rodata libfw89_javavm.a vm.c.obj .rodata.jazelle_wanted.str1 0x28494 64
 .rodata libfw89_javavm.a vm.c.obj .rodata.jvm_fw89_fatal.str1 0x284d4 28
 .rodata libfw89_javavm.a vm.c.obj .rodata.message 0x287fc 56
+.rodata libfw89_javavm.a vm.c.obj .rodata.park_hidden.str1 0x3c384 36
 .rodata libfw89_javavm.a vm.c.obj .rodata.report.str1 0x283dc 8
 .rodata libfw89_javavm.a vm.c.obj .rodata.run.str1 0x285ec 160
 .rodata libfw89_javavm.a vm.c.obj .rodata.siemens_property.str1 0x28400 136
 .rodata libfw89_javavm.a vm.c.obj .rodata.str1 0x28834 1188
 .rodata libfw89_javavm.a vm.c.obj .rodata.values 0x28cd8 136
 .rodata libfw89_javavm.a vm.c.obj .rodata.vm_report_line.str1 0x283b4 40
-.rodata libfw89_javavm.a vm.c.obj .rodata.vm_run.str1 0x286c8 308
+.rodata libfw89_javavm.a vm.c.obj .rodata.vm_run.str1 0x3c3a8 392
 .rodata libfw89_lodepng.a lodepng.c.obj .rodata.CLCL_ORDER 0x3bf88 80
 .rodata libfw89_lodepng.a lodepng.c.obj .rodata.DISTANCEBASE 0x3c058 128
 .rodata libfw89_lodepng.a lodepng.c.obj .rodata.DISTANCEEXTRA 0x3bfd8 128

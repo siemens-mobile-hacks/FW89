@@ -128,6 +128,7 @@ static void *run(void *arg) {
 			}
 		if (!ic) {
 			c->running = false;
+			fw89_app_post(c->poll);
 			break;
 		}
 		ic->state = I_BUSY;
@@ -143,6 +144,7 @@ static void *run(void *arg) {
 		ic->h = h;
 		ic->state = err || !px ? I_FAILED : I_DONE;
 		c->fresh |= ic->state == I_DONE;
+		fw89_app_post(c->poll);
 	}
 	bool left = c->quit;
 	pthread_mutex_unlock(&c->lock);
@@ -162,13 +164,14 @@ static void icons_poll(void *ctx) {
 	bool fresh = c->fresh, running = c->running;
 	c->fresh = false;
 	pthread_mutex_unlock(&c->lock);
-	if (fresh && c->screen)
-		fw89_list_refresh_visible_rows(c->screen);
 	if (!running) {
 		fw89_timer_stop(c->poll);
 		c->poll = 0;
 		join(c);
 	}
+	/* Refreshing rows can start a new worker. */
+	if (fresh && c->screen)
+		fw89_list_refresh_visible_rows(c->screen);
 }
 
 bool icons_wait(struct icons *c, unsigned ms) {
@@ -201,7 +204,7 @@ static void start(struct icons *c) {
 	c->joinable = c->running;
 	pthread_attr_destroy(&attr);
 	if (c->running && c->poll <= 0)
-		c->poll = fw89_timer_start_repeating(c->app, POLL_MS, icons_poll, c);
+		c->poll = fw89_app_listen(c->app, icons_poll, c);
 }
 
 /* A place for another icon: with the cache full, that of the one shown longest ago. */

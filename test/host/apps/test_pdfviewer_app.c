@@ -12,7 +12,9 @@ static struct pdf doc;
 static int open_error;
 
 struct pdf_job *pdf_job_start(const char *path, struct pdf *pdf, unsigned page,
-        const struct fw89_picture_options *box, int *err) {
+        const struct fw89_picture_options *box, int *err, fw89_app *app, int notify) {
+	(void)app;
+	(void)notify;
 	(void)path;
 	(void)pdf;
 	(void)page;

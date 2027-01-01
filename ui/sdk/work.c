@@ -7,9 +7,20 @@
 #include <limits.h>
 #include <pthread.h>
 #include <stddef.h>
+#include <sched.h>
+#include <ui/port.h>
 
-enum { CAPACITY = 8, WORKERS = 2 };
-enum phase { FREE, QUEUED, RUNNING, FINISHED, RELEASING };
+enum {
+	CAPACITY = 8,
+	WORKERS = 2
+};
+enum phase {
+	FREE,
+	QUEUED,
+	RUNNING,
+	FINISHED,
+	RELEASING
+};
 
 struct job {
 	int id;
@@ -35,11 +46,13 @@ int fw89_work_start(fw89_app *app, const struct fw89_work_definition *def, void 
 	for (unsigned i = 0; i < CAPACITY; i++)
 		if (jobs[i].phase == FREE) {
 			id = ++last_id;
-			jobs[i] = (struct job){.id = id, .phase = QUEUED, .app = app, .def = *def,
-			        .context = context};
+			jobs[i] = (struct job){
+			        .id = id, .phase = QUEUED, .app = app, .def = *def, .context = context};
 			break;
 		}
 	pthread_mutex_unlock(&lock);
+	if (id > 0)
+		ui_port_wake();
 	return id;
 }
 
@@ -64,6 +77,7 @@ static void cancel(int id, fw89_app *app) {
 		}
 	}
 	pthread_mutex_unlock(&lock);
+	ui_port_wake();
 }
 
 void fw89_work_cancel(int id) {
@@ -90,6 +104,7 @@ static void *worker(void *arg) {
 	j->status = status;
 	j->phase = FINISHED;
 	pthread_mutex_unlock(&lock);
+	ui_port_wake();
 	return NULL;
 }
 
@@ -105,6 +120,20 @@ static int dispatch(struct job *j) {
 		bytes = 256 * 1024;
 #endif
 	err = pthread_attr_setstacksize(&attr, bytes);
+#ifdef __NuttX__
+	struct sched_param sp;
+	int policy;
+	if (!err)
+		err = pthread_getschedparam(pthread_self(), &policy, &sp);
+	if (!err && sp.sched_priority > sched_get_priority_min(policy)) {
+		sp.sched_priority--;
+		err = pthread_attr_setinheritsched(&attr, PTHREAD_EXPLICIT_SCHED);
+		if (!err)
+			err = pthread_attr_setschedpolicy(&attr, policy);
+		if (!err)
+			err = pthread_attr_setschedparam(&attr, &sp);
+	}
+#endif
 	if (!err)
 		err = pthread_attr_setdetachstate(&attr, PTHREAD_CREATE_DETACHED);
 	pthread_t thread;
@@ -148,6 +177,7 @@ bool ui_work_tick(void) {
 		if (err) {
 			next->status = err;
 			next->phase = FINISHED;
+			ui_port_wake();
 		} else {
 			active++;
 		}

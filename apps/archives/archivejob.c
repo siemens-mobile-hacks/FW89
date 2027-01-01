@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: MIT */
 #include <dirent.h>
 #include <errno.h>
+#include <fw89/timer.h>
 #include <pthread.h>
 #include <stdatomic.h>
 #include <stdio.h>
@@ -14,6 +15,7 @@
 /* Shared by the app and the thread; the last of the two to let go frees it. */
 struct archive_job {
 	atomic_int refs;
+	int notify;
 	atomic_bool done, cancel;
 	enum archive_action action;
 	int index;
@@ -22,6 +24,7 @@ struct archive_job {
 	char *path, at[512];
 	pthread_mutex_t lock; /* the progress */
 	char item[256];
+	uint64_t reported;
 	uint64_t before, bytes; /* of the files before item, and with it */
 	struct archive_result result;
 };
@@ -80,6 +83,10 @@ static void archive_wrote(const struct fw89_archive_entry *entry, uint64_t bytes
 		j->bytes = j->before + (uint64_t)bytes;
 	}
 	pthread_mutex_unlock(&j->lock);
+	if (!bytes || (j->bytes >> 18) != j->reported) {
+		j->reported = j->bytes >> 18;
+		fw89_app_post(j->notify);
+	}
 }
 
 void archive_job_progress(struct archive_job *j, char *item, size_t len, uint64_t *bytes) {
@@ -167,19 +174,28 @@ static int pack(struct archive_job *j) {
 	return err;
 }
 
-static void *archive_run(void *arg) {
+static int archive_run(int id, void *arg) {
+	(void)id;
 	struct archive_job *j = arg;
 	j->result.err = j->action == ARCHIVE_PACK ? pack(j)
 	                : j->action == ARCHIVE_LIST ? fw89_archive_list(j->path, archive_visit,
 	                                                      archive_cancelled, j)
 	                                            : archive_extract(j);
+	return 0;
+}
+static void job_finished(int status, void *ctx) {
+	struct archive_job *j = ctx;
+	if (status)
+		j->result.err = status;
 	atomic_store(&j->done, true);
-	archive_put(j);
-	return NULL;
+	fw89_app_post(j->notify);
+}
+static void job_release(void *ctx) {
+	archive_put(ctx);
 }
 
 static struct archive_job *start_job(enum archive_action action, const char *path, const char *at,
-        int index, const uint8_t *selected, int *err) {
+        int index, const uint8_t *selected, int *err, fw89_app *app, int notify) {
 	struct archive_job *j = calloc(1, sizeof(*j));
 	if (!j || strlen(at) >= sizeof(j->at) || !(j->path = strdup(path))) {
 		*err = j && strlen(at) >= sizeof(j->at) ? -ENAMETOOLONG : -ENOMEM;
@@ -195,17 +211,15 @@ static struct archive_job *start_job(enum archive_action action, const char *pat
 	if (selected)
 		memcpy(j->selected, selected, sizeof(j->selected));
 	strcpy(j->at, at);
-	pthread_attr_t attr;
-	pthread_t t;
-	pthread_attr_init(&attr);
-	int r = pthread_attr_setstacksize(&attr, ARCHIVE_STACK);
-	if (!r)
-		r = pthread_attr_setdetachstate(&attr, PTHREAD_CREATE_DETACHED);
-	if (!r)
-		r = pthread_create(&t, &attr, archive_run, j);
-	pthread_attr_destroy(&attr);
-	*err = -r;
-	if (r) {
+	j->notify = notify;
+	const struct fw89_work_definition def = {.run = archive_run,
+	        .done = job_finished,
+	        .release = job_release,
+	        .stack_bytes = ARCHIVE_STACK};
+	int r = fw89_work_start(app, &def, j);
+
+	*err = r < 0 ? r : 0;
+	if (r < 0) {
 		pthread_mutex_destroy(&j->lock);
 		free(j->path);
 		free(j);
@@ -230,11 +244,11 @@ void archive_job_drop(struct archive_job *j) {
 	archive_put(j);
 }
 
-struct archive_job *archive_job_start(
-        enum archive_action action, const char *path, const char *at, int index, int *err) {
-	return start_job(action, path, at, index, NULL, err);
+struct archive_job *archive_job_start(enum archive_action action, const char *path, const char *at,
+        int index, int *err, fw89_app *app, int notify) {
+	return start_job(action, path, at, index, NULL, err, app, notify);
 }
-struct archive_job *archive_selected(
-        const char *path, const char *at, const uint8_t *selected, int *err) {
-	return start_job(ARCHIVE_EXTRACT, path, at, -2, selected, err);
+struct archive_job *archive_selected(const char *path, const char *at, const uint8_t *selected,
+        int *err, fw89_app *app, int notify) {
+	return start_job(ARCHIVE_EXTRACT, path, at, -2, selected, err, app, notify);
 }

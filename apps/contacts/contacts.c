@@ -22,8 +22,6 @@
 
 #include <fw89/fw89.h>
 #include <fw89/system/contact_photo.h>
-#include <pthread.h>
-#include <stdatomic.h>
 
 enum {
 	ROW_NAME,
@@ -36,9 +34,7 @@ enum {
 };
 
 struct photo_job {
-	pthread_t thread;
-	atomic_bool done;
-	int timer;
+	struct state *owner;
 	unsigned edge;
 	char source[512], dest[128];
 	struct contact_photo image;
@@ -600,7 +596,8 @@ static void deleted(fw89_screen *s, bool yes) {
 	fw89_screen_pop(s);
 }
 
-static void *decode_photo(void *ctx) {
+static int decode_photo(int id, void *ctx) {
+	(void)id;
 	struct photo_job *j = ctx;
 	struct fw89_picture_options o = {.max_width = j->edge, .max_height = j->edge};
 	struct fw89_picture *p;
@@ -611,20 +608,13 @@ static void *decode_photo(void *ctx) {
 		memcpy(j->image.px, p->pixels, p->width * p->height * 2);
 		fw89_picture_close(p);
 	}
-	atomic_store(&j->done, true);
-	return NULL;
+	return j->error;
 }
-static void finish_photo(void *ctx) {
-	struct state *st = ctx;
-	struct photo_job *j = st->photo_job;
-	if (!atomic_load(&j->done))
-		return;
-	fw89_timer_stop(j->timer);
-	pthread_join(j->thread, NULL);
-	int err = j->error;
+static void finish_photo(int err, void *ctx) {
+	struct photo_job *j = ctx;
+	struct state *st = j->owner;
 	if (!err)
 		err = fw89_file_replace(j->dest, &j->image, sizeof(j->image));
-	free(j);
 	st->photo_job = NULL;
 	if (err)
 		failed(err);
@@ -646,18 +636,13 @@ static bool photo_chosen(fw89_screen *s, const char *path, void *ctx) {
 	j->edge = fw89_theme_size(FW89_SIZE_COVER_THUMBNAIL);
 	if (j->edge > PHOTO_EDGE)
 		j->edge = PHOTO_EDGE;
-	atomic_init(&j->done, false);
-	pthread_attr_t attr;
-	pthread_attr_init(&attr);
-	pthread_attr_setstacksize(&attr, 64 * 1024);
-	j->timer = fw89_timer_start_repeating(st->app, 100, finish_photo, st);
-	int rc = j->timer ? pthread_create(&j->thread, &attr, decode_photo, j) : ENOMEM;
-	pthread_attr_destroy(&attr);
-	if (rc) {
-		if (j->timer > 0)
-			fw89_timer_stop(j->timer);
+	j->owner = st;
+	const struct fw89_work_definition def = {
+	        .run = decode_photo, .done = finish_photo, .release = free, .stack_bytes = 64 * 1024};
+	int rc = fw89_work_start(st->app, &def, j);
+	if (rc < 0) {
 		free(j);
-		failed(-rc);
+		failed(rc);
 		return false;
 	}
 	st->photo_job = j;
@@ -1078,10 +1063,6 @@ static void open_arg(fw89_app *app, const char *arg) {
 
 static void destroy(fw89_app *app) {
 	struct state *st = fw89_app_data(app);
-	if (st && st->photo_job) {
-		pthread_join(st->photo_job->thread, NULL);
-		free(st->photo_job);
-	}
 	free(st);
 }
 

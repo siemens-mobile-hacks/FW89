@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: MIT */
 #include <errno.h>
+#include <fw89/timer.h>
 #include <pthread.h>
 #include <stdatomic.h>
 #include <stdlib.h>
@@ -11,6 +12,7 @@
 /* Shared by the app and the thread; the last of the two to let go frees it. */
 struct pdf_job {
 	atomic_int refs;
+	int notify;
 	atomic_bool done, cancel;
 	bool open;
 	char path[512];
@@ -40,7 +42,8 @@ static bool keep_reading(unsigned permille, void *ctx) {
 	return !cancelled(ctx);
 }
 
-static void *run(void *arg) {
+static int run(int id, void *arg) {
+	(void)id;
 	struct pdf_job *j = arg;
 	if (j->open) {
 		j->pdf = pdf_open(j->path);
@@ -63,13 +66,21 @@ static void *run(void *arg) {
 			fw89_picture_close(pic);
 		}
 	}
+	return 0;
+}
+static void job_finished(int status, void *ctx) {
+	struct pdf_job *j = ctx;
+	if (status)
+		j->err = status;
 	atomic_store(&j->done, true);
-	put(j);
-	return NULL;
+	fw89_app_post(j->notify);
+}
+static void job_release(void *ctx) {
+	put(ctx);
 }
 
 struct pdf_job *pdf_job_start(const char *path, struct pdf *pdf, unsigned page,
-        const struct fw89_picture_options *box, int *err) {
+        const struct fw89_picture_options *box, int *err, fw89_app *app, int notify) {
 	struct pdf_job *j = calloc(1, sizeof(*j));
 	if (!j || strlen(path) >= sizeof(j->path)) {
 		*err = j ? -ENAMETOOLONG : -ENOMEM;
@@ -86,17 +97,13 @@ struct pdf_job *pdf_job_start(const char *path, struct pdf *pdf, unsigned page,
 	j->box.progress = keep_reading;
 	j->box.context = j;
 	j->pdf = pdf;
-	pthread_attr_t attr;
-	pthread_t t;
-	pthread_attr_init(&attr);
-	int r = pthread_attr_setstacksize(&attr, STACK_SIZE);
-	if (!r)
-		r = pthread_attr_setdetachstate(&attr, PTHREAD_CREATE_DETACHED);
-	if (!r)
-		r = pthread_create(&t, &attr, run, j);
-	pthread_attr_destroy(&attr);
-	if (r) {
-		*err = -r;
+	j->notify = notify;
+	const struct fw89_work_definition def = {
+	        .run = run, .done = job_finished, .release = job_release, .stack_bytes = STACK_SIZE};
+	int r = fw89_work_start(app, &def, j);
+
+	if (r < 0) {
+		*err = r;
 		free(j);
 		return NULL;
 	}

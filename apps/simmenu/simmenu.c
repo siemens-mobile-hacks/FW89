@@ -17,7 +17,6 @@ struct state {
 	int poll;
 	fw89_app *app;
 	atomic_uint users;
-	atomic_bool ready;
 	bool acknowledge;
 	int result;
 };
@@ -35,7 +34,7 @@ static void *request(void *ctx) {
 		fw89_sim_menu_dismiss_text(m->menu);
 	else
 		m->result = fw89_sim_menu_select_item(m->menu, m->selected, &m->text);
-	atomic_store(&m->ready, true);
+	fw89_app_post(m->poll);
 	release(m);
 	return NULL;
 }
@@ -47,8 +46,7 @@ static void complete(void *ctx);
 static bool start(fw89_screen *s, bool acknowledge) {
 	struct state *m = fw89_screen_data(s);
 	m->acknowledge = acknowledge;
-	atomic_store(&m->ready, false);
-	m->poll = fw89_timer_start_repeating(fw89_screen_app(s), 40, complete, m);
+	m->poll = fw89_app_listen(fw89_screen_app(s), complete, m);
 	if (m->poll <= 0)
 		return false;
 	pthread_attr_t attr;
@@ -126,8 +124,6 @@ static void select_item(fw89_screen *s, unsigned i) {
 
 static void complete(void *ctx) {
 	struct state *m = ctx;
-	if (!atomic_load(&m->ready))
-		return;
 	fw89_timer_stop(m->poll);
 	m->poll = 0;
 	if (m->acknowledge)
@@ -153,7 +149,6 @@ static int create(fw89_app *app) {
 		return -ENOMEM;
 	m->app = app;
 	atomic_init(&m->users, 1);
-	atomic_init(&m->ready, false);
 	fw89_app_set_data(app, m);
 	m->count = fw89_sim_menu_open(&m->menu);
 	return fw89_screen_push(app, &list, m) ? 0 : -ENOMEM;

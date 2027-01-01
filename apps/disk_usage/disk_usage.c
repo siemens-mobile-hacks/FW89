@@ -143,6 +143,7 @@ static void *scan_run(void *arg) {
 	j->result = err;
 	j->found = found;
 	j->finished = true;
+	fw89_app_post(j->scan.signal);
 	pthread_mutex_unlock(&j->scan.lock);
 	job_put(j);
 	return NULL;
@@ -261,8 +262,10 @@ static void scan(int drive) {
 	tree_scan_init(&j->scan);
 	j->root = drives[drive].root;
 	j->refs = 2;
-	g.poll = fw89_timer_start_repeating(g.app, POLL_MS, scan_poll, NULL);
-	int err = g.poll ? thread_start(j) : -ENOMEM;
+	g.poll = fw89_app_listen(g.app, scan_poll, NULL);
+	j->scan.signal = g.poll;
+	j->scan.post = fw89_app_post;
+	int err = g.poll > 0 ? thread_start(j) : -ENOMEM;
 	if (err) {
 		fw89_timer_stop(g.poll);
 		g.poll = 0;
@@ -411,7 +414,7 @@ static void delete_confirmed(fw89_screen *s, bool left) {
 		return;
 	struct fop_scan all = {.files = n->dir ? n->files : 1, .bytes = n->size};
 	int err = -ENOMEM;
-	g.delete_poll = fw89_timer_start_repeating(g.app, POLL_MS, delete_poll, NULL);
+	g.delete_poll = fw89_app_listen(g.app, delete_poll, NULL);
 	if (g.delete_poll > 0)
 		g.deleting = fop_start(FOP_DELETE, g.path, NULL, &all, SCAN_PRIORITY, &err);
 	if (!g.deleting) {
@@ -420,6 +423,7 @@ static void delete_confirmed(fw89_screen *s, bool left) {
 		error(err);
 		return;
 	}
+	fop_watch(g.deleting, fw89_app_post, g.delete_poll);
 	g.stopped = false;
 	fw89_progress_dialog_show(s, FW89_ICON_TRASH, fw89_tr("files.deleting"), delete_cancelled);
 	fw89_progress_update(s, n->name, "…", 0, NULL);

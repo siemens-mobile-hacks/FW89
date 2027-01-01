@@ -249,7 +249,23 @@ int fw89_java_get_options(const char *jar, struct fw89_java_options *out) {
 	return 0;
 }
 
-int fw89_java_set_options(const char *jar, const struct fw89_java_options *o) {
+int fw89_java_background_get(const char *jar) {
+	char path[sizeof(JAVA_OPTIONS_DIR) + FW89_JAVA_NAME_MAX + 2], line[64];
+	if (options_path(jar, path, sizeof(path)))
+		return FW89_JAVA_RUN;
+	FILE *f = fopen(path, "r");
+	int mode = FW89_JAVA_RUN;
+	while (f && fgets(line, sizeof(line), f)) {
+		if (!strcmp(line, "background=pause\n"))
+			mode = FW89_JAVA_PAUSE;
+		if (!strcmp(line, "background=delay\n"))
+			mode = FW89_JAVA_DELAY;
+	}
+	if (f)
+		fclose(f);
+	return mode;
+}
+static int save_options(const char *jar, const struct fw89_java_options *o, int mode) {
 	char path[sizeof(JAVA_OPTIONS_DIR) + FW89_JAVA_NAME_MAX + 2];
 	int ret = options_path(jar, path, sizeof(path));
 	if (ret != 0 || !o || o->centre > FW89_JAVA_CENTRE_OFF || o->w == 0 || o->h == 0 ||
@@ -258,13 +274,25 @@ int fw89_java_set_options(const char *jar, const struct fw89_java_options *o) {
 	static const char *const names[] = {"auto", "on", "off"};
 	static const char *const platforms[] = {"auto", "fw89", "siemens"};
 	char text[96];
-	int n = snprintf(text, sizeof(text), "centre=%s\nscale=%s\nsize=%ux%u\nplatform=%s\n",
+	int n = snprintf(text, sizeof(text), "centre=%s\nscale=%s\nsize=%ux%u\nplatform=%s\n%s",
 	        names[o->centre], scale_names[o->scale], (unsigned)o->w, (unsigned)o->h,
-	        platforms[o->platform]);
+	        platforms[o->platform],
+	        mode == FW89_JAVA_PAUSE   ? "background=pause\n"
+	        : mode == FW89_JAVA_DELAY ? "background=delay\n"
+	                                  : "");
 	safefile_mkdirs(JAVA_OPTIONS_DIR);
 	return safefile_replace(path, text, (size_t)n);
 }
 
+int fw89_java_set_options(const char *jar, const struct fw89_java_options *o) {
+	return save_options(jar, o, fw89_java_background_get(jar));
+}
+int fw89_java_background_set(const char *jar, int mode) {
+	struct fw89_java_options o;
+	if (mode < 0 || mode > FW89_JAVA_PAUSE || fw89_java_get_options(jar, &o))
+		return -EINVAL;
+	return save_options(jar, &o, mode);
+}
 int java_data_path(const char *path, unsigned i, char *out, size_t len) {
 	const char *file = strrchr(path, '/') ? strrchr(path, '/') + 1 : path;
 	int n = (int)java_suite_len(file);

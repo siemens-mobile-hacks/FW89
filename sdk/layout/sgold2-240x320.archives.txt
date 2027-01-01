@@ -17,6 +17,7 @@
 .data end 0xd40 0
 .data libfw89_readers.a crctable.c.obj .data.BZ2_crc32Table 0x0 1068
 .data libfw89_readers.a randtable.c.obj .data.BZ2_rNums 0x42c 2136
+.rodata - obj/archives/archivejob.o .rodata 0xf68c 20
 .rodata - obj/archives/archivejob.o .rodata.archive_run.str1 0x4ac 24
 .rodata - obj/archives/archivejob.o .rodata.archive_wrote.str1 0x4a4 8
 .rodata - obj/archives/archivejob.o .rodata.pack.str1 0xf67c 16
@@ -306,14 +307,16 @@
 .text - obj/archives/archivejob.o .text.archive_job_drop 0x299c 40
 .text - obj/archives/archivejob.o .text.archive_job_finish 0x2968 52
 .text - obj/archives/archivejob.o .text.archive_job_progress 0x28f4 84
-.text - obj/archives/archivejob.o .text.archive_job_start 0x29c4 36
+.text - obj/archives/archivejob.o .text.archive_job_start 0x1144 52
 .text - obj/archives/archivejob.o .text.archive_members_free 0x2724 56
 .text - obj/archives/archivejob.o .text.archive_put 0x275c 72
 .text - obj/archives/archivejob.o .text.archive_run 0x27a4 336
-.text - obj/archives/archivejob.o .text.archive_selected 0x29e8 40
+.text - obj/archives/archivejob.o .text.archive_selected 0x1178 52
 .text - obj/archives/archivejob.o .text.archive_visit 0x2324 192
 .text - obj/archives/archivejob.o .text.archive_wanted 0x22d4 80
 .text - obj/archives/archivejob.o .text.archive_wrote 0x2654 208
+.text - obj/archives/archivejob.o .text.job_finished 0x1114 48
+.text - obj/archives/archivejob.o .text.job_release 0x3d1e8 8
 .text - obj/archives/archivejob.o .text.pack 0x3c940 496
 .text - obj/archives/archivejob.o .text.start_job 0x24f4 352
 .text - obj/archives/archives.o .text.activate 0xf6c 208
@@ -346,7 +349,7 @@
 .text - obj/archives/archives.o .text.row 0x790 220
 .text - obj/archives/archives.o .text.show_options.part 0x2244 144
 .text - obj/archives/archives.o .text.size_order 0xbac 80
-.text - obj/archives/archives.o .text.start 0x1114 764
+.text - obj/archives/archives.o .text.start 0x3cec0 808
 .text - obj/archives/archives.o .text.translation 0x1b0 24
 .text - obj/archives/archives.o .text.tree 0xc30 756
 .text - obj/archives/archives.o .text.tree_focus 0xf24 72

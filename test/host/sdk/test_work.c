@@ -15,10 +15,15 @@ struct state {
 	atomic_int ran;
 	int done, released;
 	bool wait;
+	struct state *next;
 };
 
 static fw89_app app;
 static pthread_t ui;
+static atomic_int wakes;
+void ui_port_wake(void) {
+	atomic_fetch_add(&wakes, 1);
+}
 
 bool ui_work_accepts(const fw89_app *a) {
 	return !a->closed;
@@ -45,6 +50,11 @@ static void release(void *ctx) {
 	s->released++;
 }
 
+static void chain(int status, void *ctx) {
+	struct fw89_work_definition def = {.run = run, .done = done, .release = release};
+	struct state *s = ctx;
+	assert(status == -EIO && !s->released && fw89_work_start(&app, &def, s->next) > 0);
+}
 static void drain(void) {
 	for (int n = 0; n < 5000 && ui_work_tick(); n++)
 		nanosleep(&(struct timespec){.tv_nsec = 1000000}, NULL);
@@ -60,6 +70,7 @@ int main(void) {
 	def.run = NULL;
 	assert(fw89_work_start(&app, &def, &second) == -EINVAL);
 	drain();
+	assert(wakes >= 2);
 	assert(first.ran == 1 && first.done == 1 && first.released == 1);
 	assert(fw89_work_is_canceled(id));
 	def.run = run;
@@ -91,6 +102,13 @@ int main(void) {
 	drain();
 	assert(!live.done && live.released == 1);
 	app.closed = false;
+	struct state followup = {0}, chained = {.next = &followup};
+	def.done = chain;
+	assert(fw89_work_start(&app, &def, &chained) > 0);
+	drain();
+	assert(chained.ran == 1 && !chained.done && chained.released == 1);
+	assert(followup.ran == 1 && followup.done == 1 && followup.released == 1);
+	def.done = done;
 	struct state queued = {0};
 	int count = 0;
 	while ((id = fw89_work_start(&app, &def, &queued)) > 0)

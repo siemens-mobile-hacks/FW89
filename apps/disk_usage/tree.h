@@ -30,6 +30,8 @@ struct tree_node {
 };
 
 struct tree_scan {
+	int signal;
+	void (*post)(int);
 	size_t limit; /* bytes of nodes; TREE_LIMIT */
 	uint64_t small;
 	size_t used;

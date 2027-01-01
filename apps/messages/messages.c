@@ -802,7 +802,7 @@ static void broadcast_build(fw89_screen *s) {
 		fw89_textview(s, m->card_text);
 	} else if (rc == -ENOENT) {
 		if (m->cb_timer <= 0)
-			m->cb_timer = fw89_timer_start_repeating(fw89_screen_app(s), 1000, broadcast_poll, s);
+			m->cb_timer = fw89_timer_start_foreground(fw89_screen_app(s), 1000, broadcast_poll, s);
 		fw89_textview(s, m->cb_timer ? fw89_tr("messages.cb_wait") : failure(-ENOMEM));
 	} else {
 		fw89_textview(s, failure(rc));

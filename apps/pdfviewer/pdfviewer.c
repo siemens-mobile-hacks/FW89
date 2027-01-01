@@ -33,7 +33,8 @@ static void poll_job(void *ctx) {
 }
 
 static void show_page(struct pdfviewer *d, unsigned page) {
-	d->job = pdf_job_start(d->path, d->pdf, page, &d->box, &d->err);
+	d->job = pdf_job_start(
+	        d->path, d->pdf, page, &d->box, &d->err, fw89_screen_app(d->screen), d->timer);
 	if (d->job) {
 		d->page = page;
 		d->pdf = NULL;
@@ -178,9 +179,9 @@ static int create(fw89_app *app) {
 	d->box.max_height = (unsigned)(fw89_theme_size(FW89_SIZE_SCREEN_H) - fw89_theme_size(FW89_SIZE_TITLE_HEIGHT) -
 	                          fw89_theme_size(FW89_SIZE_STATUS_BAR_HEIGHT) -
 	                          fw89_theme_size(FW89_SIZE_SOFTKEY_BAR_HEIGHT) - pad);
-	d->timer = fw89_timer_start_repeating(app, 100, poll_job, d);
+	d->timer = fw89_app_listen(app, poll_job, d);
 	d->screen = fw89_screen_push(app, &screen, d);
-	return d->timer && d->screen ? 0 : -ENOMEM;
+	return d->timer > 0 && d->screen ? 0 : -ENOMEM;
 }
 static void open_pdf(fw89_app *app, const char *path) {
 	struct pdfviewer *d = fw89_app_data(app);

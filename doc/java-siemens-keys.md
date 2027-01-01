@@ -50,7 +50,7 @@ draws them, put in place of a preinstalled game in a copy of the fullflash.
 **FW89** gives a suite of the Siemens set the same codes, game actions and names for the keys its UI
 passes on: the soft keys, the joystick, the digits, `*`, `#` and Send. The volume keys set the
 phone's volume and don't reach the MIDlet, though the set has their codes. The End key minimizes the
-MIDlet, which goes on running and gets `hideNotify()` ([java.md](java.md#minimized)). The camera and side
+MIDlet, which by default goes on running and gets `hideNotify()` ([java.md](java.md#minimized)). The camera and side
 keys aren't passed on. A held key repeats on a canvas at the stock's times (`Display.Held`), for every
 key set; FW89's own lists, forms and text boxes repeat as the rest of the phone does, after 0.5 s and
 every 0.15 s.

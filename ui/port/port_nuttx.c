@@ -5,6 +5,7 @@
  * tick, /dev/keys, the bus endpoint and the console commands of application builds.
  */
 #include <fw89/system/app.h>
+#include <fw89/timer.h>
 #include <errno.h>
 #include <fcntl.h>
 #include <malloc.h>
@@ -840,6 +841,8 @@ static void *ui_thread(void *arg) {
 	int wdt = watchdog_register("ui", WDT_TIMEOUT_MS);
 	if (wake_fd[0] >= 0)
 		watchdog_source(wdt, &wdt_source);
+	uint32_t output_at = 0;
+	bool output_batch = false;
 	for (;;) {
 		watchdog_beat(wdt);
 		atomic_store(&round_ms, lv_tick_get() | 1u);
@@ -909,14 +912,23 @@ static void *ui_thread(void *arg) {
 		/* Until LVGL's next timer (it pauses its refresh and animations when nothing changes),
 		   the UI's next tick, or a key, a message or a command: an idle screen waits. A redraw
 		   after a stuck flush (redraw_all) comes at once. */
-		struct pollfd pfd[3] = {{.fd = keys_fd, .events = POLLIN},
-		                        {.fd = bus ? bus_fd(bus) : -1, .events = POLLIN},
-		                        {.fd = wake_fd[0], .events = POLLIN}};
+		struct pollfd pfd[4] = {{.fd = keys_fd, .events = POLLIN},
+		        {.fd = bus ? bus_fd(bus) : -1, .events = POLLIN},
+		        {.fd = wake_fd[0], .events = POLLIN}, {.fd = ui_terminal_fd, .events = POLLIN}};
 		uint32_t until = ui_tick_min(next == LV_NO_TIMER_READY ? UI_TICK_NONE : next, tick);
 #ifdef FW89_DIAGNOSTICS
 		if (cmd.installing)
 			until = ui_tick_min(until, 100);
 #endif
+		/* Leave backpressure on a continuous writer. Otherwise the UI and
+		 * writer together can starve the program's other threads. */
+		if (output_batch) {
+			uint32_t elapsed = lv_tick_elaps(output_at);
+			if (ui_terminal_fd < 0 || elapsed >= 30)
+				output_batch = false;
+			else
+				until = ui_tick_min(until, 30 - elapsed);
+		}
 		if (redraw_all)
 			until = 0;
 		/* Without the pipe a command can't wake the thread: it looks every 50 ms, as it did. */
@@ -926,7 +938,11 @@ static void *ui_thread(void *arg) {
 		if (wait != 0)
 			watchdog_idle(wdt);
 		atomic_store(&round_ms, 0);
-		poll(pfd, 3, wait);
+		if (poll(pfd, ui_terminal_fd >= 0 && !output_batch ? 4 : 3, wait) > 0 && pfd[3].revents) {
+			output_at = lv_tick_get();
+			output_batch = true;
+			fw89_app_post(ui_terminal_listener);
+		}
 	}
 	return NULL;
 }

@@ -115,7 +115,7 @@ set_tests_properties(sdk.test_pkgzip PROPERTIES ENVIRONMENT
 
 add_executable(test_sdk_work test_work.c "${FW89_ROOT}/ui/sdk/work.c")
 set_target_properties(test_sdk_work PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON C_EXTENSIONS OFF)
-target_include_directories(test_sdk_work PRIVATE "${FW89_ROOT}/sdk/include")
+target_include_directories(test_sdk_work PRIVATE "${FW89_ROOT}/ui/include" "${FW89_ROOT}/sdk/include")
 target_compile_definitions(test_sdk_work PRIVATE _POSIX_C_SOURCE=200809L)
 target_compile_options(test_sdk_work PRIVATE ${SDK_WARNINGS} ${SDK_SANITIZE})
 target_link_options(test_sdk_work PRIVATE ${SDK_SANITIZE})
