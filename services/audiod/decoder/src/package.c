@@ -3,7 +3,7 @@
 #include <fw89/package.h>
 
 FW89_LIBRARY("codecs", "1.4");
-FW89_REQUIRES("core", "0.104");
+FW89_REQUIRES("core", "1.0");
 
 FW89_EXPORT(dec_backend_amr_wb);
 #ifdef FW89_AUDIO_FILTER_EXPORT
